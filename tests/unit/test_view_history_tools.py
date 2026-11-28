@@ -102,7 +102,9 @@ async def test_scope_pinned_version_unavailable_typed_rejection(registry):
     assert "current_in_extent" in result["correction_hint"]
 
 
-async def test_scope_pinned_same_revision_usable(registry):
+async def test_scope_pinned_auto_epoch_honest_refusal(registry):
+    """自动史只有相机/MapSpec revision 弱证据 —— pinned 如实拒绝并引导锚点
+    （分级裁决：数据版本 pin 只在锚点面强成立）。"""
     sid = _sid()
     await _seed_ledger(sid, [
         _vp(1, center=[104.065, 30.659], zoom=10.0,
@@ -110,8 +112,57 @@ async def test_scope_pinned_same_revision_usable(registry):
     ], mutation_revision=7)
     result = await _dispatch(registry, "webgis_view_scope",
                              {"view_ref": "1", "data_mode": "pinned"}, sid)
-    assert result["success"] is True
-    assert result["data_freshness"] == "pinned"
+    assert result["success"] is False
+    assert result["reason"] == "data_version_unavailable"
+    assert "锚点" in result["correction_hint"]
+
+
+async def test_scope_pinned_anchor_strong_semantics(registry):
+    """锚点保存时服务端快照数据集 revision → pinned 逐 ref 对账：
+    全一致 → usable pinned；漂移 → typed 拒绝。"""
+    from app.services.gis_situation.view_history import (
+        save_view_anchor,
+    )
+    from app.services.session_data import session_data_manager as store
+
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85], revision=7),
+    ], mutation_revision=7)
+    await save_view_anchor(
+        sid, label="全市视图",
+        epoch={
+            "epoch_seq": 1, "origin": "user",
+            "camera": {"center": [104.065, 30.659], "zoom": 10.0},
+            "bounds": [103.85, 30.55, 104.25, 30.85],
+            "crosses_antimeridian": False, "map_revision": 7,
+            "camera_quality": "ok",
+        },
+        data_revisions={"ref:ds-a": 3, "ref:ds-b": 5},
+    )
+    # descriptor 缺席 = 不可验证 → typed 拒绝（fail-closed，不冒充 pin）
+    result = await _dispatch(registry, "webgis_view_scope",
+                             {"view_ref": "anchor:全市视图", "data_mode": "pinned"}, sid)
+    assert result["success"] is False
+    assert result["reason"] == "data_version_unavailable"
+    assert "ref:ds-a" in (result.get("missing_refs") or [])
+
+    # descriptor 全一致 → pinned usable（monkeypatch descriptor 读取）
+    async def _fake_desc(sid_, ref):
+        revisions = {"ref:ds-a": 3, "ref:ds-b": 5}
+        return {"content_revision": revisions.get(ref)}
+
+    orig = store.get_ref_descriptor
+    store.get_ref_descriptor = _fake_desc  # type: ignore[method-assign]
+    try:
+        ok = await _dispatch(registry, "webgis_view_scope",
+                             {"view_ref": "anchor:全市视图", "data_mode": "pinned"}, sid)
+    finally:
+        store.get_ref_descriptor = orig  # type: ignore[method-assign]
+    assert ok["success"] is True
+    assert ok["data_freshness"] == "pinned"
+    assert ok["pinned_refs"] == 2
 
 
 async def test_scope_camera_only_epoch_typed_unusable(registry):
@@ -251,6 +302,7 @@ async def test_anchor_save_list_delete_cycle(registry):
                             {"action": "save", "label": "武侯学区",
                              "view_ref": "previous", "note": "框选前"}, sid)
     assert saved["success"] is True
+    assert saved.get("pinned_refs", 0) >= 0
     anchor_id = saved["anchor_id"]
     listed = await _dispatch(registry, "webgis_view_anchor", {"action": "list"}, sid)
     assert listed["count"] == 1

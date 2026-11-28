@@ -100,6 +100,7 @@ def _anchor_items(anchors: Dict[str, Any]) -> List[Dict[str, Any]]:
             "crosses_antimeridian": a.epoch["crosses_antimeridian"],
             "map_revision": a.epoch["map_revision"],
             "camera_quality": a.epoch["camera_quality"],
+            "pinned_refs": len(a.data_revisions),
             "created_at_seq": a.created_at_seq,
         })
     return items
@@ -185,12 +186,18 @@ async def post_view_anchor(
         raise _http(422, f"VIEW_REF_UNRESOLVABLE:{reason}", resolution.get("candidates"))
     epoch = dict(resolution["epoch"])
     try:
+        from app.services.gis_situation.view_history import (
+            collect_data_revisions,
+        )
+
+        data_revisions = await collect_data_revisions(session_id)
         anchor = await save_view_anchor(
             session_id,
             label=body.label,
             epoch=epoch,
             note=body.note,
             created_at_seq=int(epoch.get("epoch_seq") or 0),
+            data_revisions=data_revisions,
         )
     except ViewHistoryError as exc:
         code = "VIEW_ANCHOR_LIMIT" if exc.code == "view_anchor_limit" else "ANCHOR_ERROR"
@@ -204,6 +211,7 @@ async def post_view_anchor(
             "note": anchor.note,
             "epoch_seq": anchor.epoch["epoch_seq"],
             "map_revision": anchor.epoch["map_revision"],
+            "pinned_refs": len(anchor.data_revisions),
         },
     }
 

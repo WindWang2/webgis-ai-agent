@@ -274,18 +274,45 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
             # 不冒充"未漂移"（fail-closed）。
             result["map_drifted"] = None
         if data_mode == "pinned":
-            if result["map_drifted"] is not False:
+            # 分级裁决（诚实）：数据版本 pin 只在**锚点面**强成立 —— 锚点
+            # 保存时服务端快照了数据集 revision，可逐 ref 对账；自动史只有
+            # 相机/MapSpec revision 弱证据，不能冒充数据版本 pin（MapSpec
+            # 变更与数据内容变更互不蕴含）。
+            anchor_id = resolution.get("anchor_id")
+            anchor = (inputs["anchors"] or {}).get(anchor_id) if anchor_id else None
+            if anchor is not None and anchor.data_revisions:
+                from app.services.gis_situation.view_history import (
+                    verify_pinned_data_revisions,
+                )
+
+                pin = await verify_pinned_data_revisions(
+                    session_id, anchor.data_revisions)
+                if not pin.get("pinned"):
+                    result.update({
+                        "success": False, "status": "unusable",
+                        "reason": "data_version_unavailable",
+                        "drifted_refs": pin.get("drifted", [])[:8],
+                        "missing_refs": pin.get("missing", [])[:8],
+                        "correction_hint": (
+                            "锚点保存后的数据已刷新/不可达；替代："
+                            "current_in_extent（当前数据 × 历史范围）"
+                        ),
+                    })
+                    return result
+                result["data_freshness"] = "pinned"
+                result["pinned_refs"] = len(anchor.data_revisions)
+            else:
                 result.update({
                     "success": False, "status": "unusable",
                     "reason": "data_version_unavailable",
                     "correction_hint": (
-                        "当时的数据版本不可达（地图已前进或版本记录缺失）；"
-                        "替代：current_in_extent（当前数据 × 历史范围），或"
-                        "显式恢复当时地图内容后重试"
+                        "自动视图史不能证明当时的数据版本（只有相机/地图"
+                        "revision 弱证据）；要按当时数据 pin，请先命名锚点"
+                        "（webgis_view_anchor action=save，服务端会快照数据"
+                        "版本），或改用 current_in_extent"
                     ),
                 })
                 return result
-            result["data_freshness"] = "pinned"
         else:
             result["data_freshness"] = "current"
         result["data_mode"] = data_mode
@@ -522,12 +549,18 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
                 if resolution.get("status") != "ok":
                     return _unresolvable_result(resolution, view_ref or ref)
                 epoch = dict(resolution["epoch"])
+                from app.services.gis_situation.view_history import (
+                    collect_data_revisions,
+                )
+
+                data_revisions = await collect_data_revisions(session_id)
                 anchor = await save_view_anchor(
                     session_id,
                     label=label,
                     epoch=epoch,
                     note=note,
                     created_at_seq=int(epoch.get("epoch_seq") or 0),
+                    data_revisions=data_revisions,
                 )
                 return {
                     "success": True,
@@ -535,6 +568,7 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
                     "anchor_id": anchor.anchor_id,
                     "label": anchor.label,
                     "epoch_seq": anchor.epoch["epoch_seq"],
+                    "pinned_refs": len(anchor.data_revisions),
                     "message": f"锚点已保存：{anchor.label}（视图代 {anchor.epoch['epoch_seq']}）",
                 }
 

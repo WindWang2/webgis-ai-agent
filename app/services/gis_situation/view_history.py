@@ -69,6 +69,8 @@ __all__ = [
     "load_view_cursor",
     "save_view_cursor",
     "mint_anchor_id",
+    "collect_data_revisions",
+    "verify_pinned_data_revisions",
 ]
 
 # ── 有界常量（投影面/注册表面；用户旅程与字节预算论证见模块尾注）────────
@@ -156,7 +158,13 @@ class ViewAnchorRecord(TypedDict):
 
 
 class ViewAnchor(BaseModel):
-    """用户显式命名锚点（map_state 注册表条目；extra=forbid）。"""
+    """用户显式命名锚点（map_state 注册表条目；extra=forbid）。
+
+    数据 pin 面（GOAL-20261128-04 分级裁决）：``data_revisions`` 是保存
+    时刻**服务端**记录的数据集版本快照（ref_id → content_revision，≤8 条
+    有界）—— 锚点是唯一能诚实提供 pinned 历史数据语义的层级；自动史只有
+    相机/MapSpec revision 弱证据，不冒充数据版本 pin。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -164,6 +172,8 @@ class ViewAnchor(BaseModel):
     label: str = Field(min_length=1, max_length=64)
     note: str = Field(default="", max_length=160)
     epoch: ViewAnchorRecord
+    #: 保存时刻的数据集版本快照（ref_id → content_revision；有界 ≤8）。
+    data_revisions: Dict[str, int] = Field(default_factory=dict)
     #: 保存动作的 ledger 序号上下文（无 wall-clock；确定性审计面）。
     created_at_seq: int = 0
 
@@ -583,6 +593,92 @@ async def load_view_anchors(
     return out
 
 
+async def collect_data_revisions(
+    session_id: str,
+    *,
+    store: Any = None,
+    mapspec_store: Any = None,
+    max_refs: int = 8,
+) -> Dict[str, int]:
+    """保存时刻的数据集版本快照（服务端权威；有界 ≤8 条）。
+
+    来源 = 当前 MapSpec sources 绑定的 session ref descriptor
+    ``content_revision``。读失败/缺席的 ref 如实跳过（不在快照里 = 该 ref
+    不参与 pinned 校验，消费面据此如实披露）。
+    """
+    if store is None:
+        from app.services.session_data import session_data_manager as store
+    if mapspec_store is None:
+        from app.services.mapspec.store import mapspec_store_instance as mapspec_store
+
+    try:
+        spec = await mapspec_store.get_mapspec(session_id)
+    except Exception:  # noqa: BLE001 — 快照是增值面，失败 = 空快照
+        spec = None
+    sources = spec.get("sources") if isinstance(spec, dict) else None
+    if not isinstance(sources, dict):
+        return {}
+    from app.services.mapspec_source import ref as source_ref
+
+    revisions: Dict[str, int] = {}
+    for source in sources.values():
+        if len(revisions) >= max_refs:
+            break
+        if not isinstance(source, dict):
+            continue
+        host_ref = source_ref(source)
+        if not isinstance(host_ref, str) or not host_ref.startswith("ref:"):
+            continue
+        desc_getter = getattr(store, "get_ref_descriptor", None)
+        if not callable(desc_getter):
+            continue
+        try:
+            descriptor = await desc_getter(session_id, host_ref) or {}
+        except Exception:  # noqa: BLE001 — 单 ref 失败不拖垮快照
+            continue
+        revision = descriptor.get("content_revision")
+        if isinstance(revision, (int, float)) and not isinstance(revision, bool):
+            revisions[host_ref] = int(revision)
+    return revisions
+
+
+async def verify_pinned_data_revisions(
+    session_id: str,
+    data_revisions: Mapping[str, int],
+    *,
+    store: Any = None,
+) -> Dict[str, Any]:
+    """锚点快照 vs 当前 descriptor 逐 ref 对账（typed 结论，不猜）。
+
+    全部一致 → ``{"pinned": True}``；任一漂移/缺失 →
+    ``{"pinned": False, "drifted": [...], "missing": [...]}``（消费面转
+    typed data_version_unavailable + 替代 —— 绝不静默换数据）。
+    """
+    if store is None:
+        from app.services.session_data import session_data_manager as store
+
+    desc_getter = getattr(store, "get_ref_descriptor", None)
+    drifted: List[str] = []
+    missing: List[str] = []
+    for ref_id, revision in list(data_revisions.items())[:8]:
+        if not callable(desc_getter):
+            missing.append(ref_id)
+            continue
+        try:
+            descriptor = await desc_getter(session_id, ref_id) or {}
+        except Exception:  # noqa: BLE001 — 读失败 = 不可验证（fail-closed）
+            missing.append(ref_id)
+            continue
+        current = descriptor.get("content_revision")
+        if not isinstance(current, (int, float)) or isinstance(current, bool):
+            missing.append(ref_id)
+        elif int(current) != int(revision):
+            drifted.append(ref_id)
+    if drifted or missing:
+        return {"pinned": False, "drifted": drifted, "missing": missing}
+    return {"pinned": True}
+
+
 async def save_view_anchor(
     session_id: str,
     *,
@@ -590,18 +686,29 @@ async def save_view_anchor(
     epoch: Mapping[str, object],
     note: str = "",
     created_at_seq: int = 0,
+    data_revisions: Optional[Mapping[str, int]] = None,
     store: Any = None,
 ) -> ViewAnchor:
-    """持锁保存锚点（容量检查；超限 typed 拒绝）。"""
+    """持锁保存锚点（容量检查；超限 typed 拒绝）。
+
+    ``data_revisions``：调用方传入的保存时刻数据集版本快照（服务端收集，
+    ≤8 条；None = 不 pin 数据 —— 消费面 pinned 语义如实降级）。
+    """
     if store is None:
         from app.services.session_data import session_data_manager as store
     from app.services.distributed_lock import session_lock_registry
 
+    bounded_revisions = {
+        str(ref)[:128]: int(rev)
+        for ref, rev in list((data_revisions or {}).items())[:8]
+        if isinstance(rev, (int, float)) and not isinstance(rev, bool)
+    }
     anchor = ViewAnchor(
         anchor_id=mint_anchor_id(session_id),
         label=str(label or "").strip()[:64],
         note=str(note or "").strip()[:160],
         epoch=_epoch_snapshot(epoch),
+        data_revisions=bounded_revisions,
         created_at_seq=int(created_at_seq or 0),
     )
     async with session_lock_registry.lock(session_id):
