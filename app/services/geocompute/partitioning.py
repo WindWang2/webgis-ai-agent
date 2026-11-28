@@ -269,7 +269,8 @@ def plan_vector(
     if not (maxx > minx and maxy > miny):
         raise NodeExecutionError(
             "vector partition requires a positive-area input bbox",
-            details={"bbox": [minx, miny, maxx, maxy]},
+            details={"bbox": [minx, miny, maxx, maxy],
+                     "reason": "PARTITION_INPUT_DEGENERATE"},
         )
     tiles = adaptive_tile_count(spec, input_rows=input_rows)
     cols, rows = _grid_dims(tiles, maxx - minx, maxy - miny)
@@ -325,6 +326,12 @@ def representative_point(feature: GeoJSONFeature) -> Optional[tuple[float, float
     xs: list[float] = []
     ys: list[float] = []
     for x, y in _walk(coords):
+        # B 线审查 #2（已复现）：NaN/Inf 坐标曾经混进代表点 —— coordinator
+        # 分桶（assign_features → partition-0 兜底）与 worker 切片规则曾因
+        # 「None vs (nan, nan)」分叉 → 要素被每个 tile 丢弃（静默丢失）。
+        # 统一契约：非有限代表点 = None（两侧同走 partition-0 兜底）。
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return None
         xs.append(x)
         ys.append(y)
     if not xs:
@@ -446,8 +453,9 @@ def merge_vector_payloads(
 
     正确性论证：owner 切片是输入的一个划分（每要素恰属一个 tile），tile
     对 owned 输入的求值与全量执行逐要素一致（ELEMENTWISE/GLOBAL_SECONDARY
-    契约）→ 拼接 ≡ 全量（multiset 相等、顺序 = 分区序 ≡ 源序的分段拼接，
-    tile 完成顺序不影响 —— 本函数只按分区序号排序拼接）。真实重复要素
+    契约）→ 拼接 ≡ 全量（**multiset 相等**；顺序 = 分区序，与全量源序
+    不保证一致 —— tile 完成顺序不影响内容，本函数只按分区序号排序拼
+    接）。真实重复要素
     各自拥有独立 owner → 保留；halo 副本只出现在 NEIGHBORHOOD 契约
     （wired 向量算子暂无），其输出由 owner 裁除，不进合并。
 

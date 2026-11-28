@@ -759,3 +759,320 @@ class ExecutionNodeShim:
         self.category = d.get("category")
         self.operation = d.get("operation", "")
         self.parameters = d.get("parameters", {})
+
+
+# ══════════════════ A 线审查修复回归（F1/F2/F3/F4/F7/F8）══════════════════
+
+
+class TestReviewAFixes:
+    def test_overlay_union_static_rejected(self):
+        """F1：how=union/symmetric_difference 输出含仅第二输入侧要素
+        （每 owner tile 重复生成）→ GLOBAL，校验面 typed 拒绝。"""
+        from app.services.geocompute import graph
+        from app.services.geocompute.plan import ExecutionPlan
+
+        for how in ("union", "symmetric_difference"):
+            plan = ExecutionPlan.model_validate({
+                "plan_id": f"af1-{how}",
+                "nodes": [
+                    {"node_id": "scan", "category": "source_scan",
+                     "operation": "inline", "inputs": [],
+                     "parameters": {"features": []}, "policy": "durable_job"},
+                    {"node_id": "mask", "category": "source_scan",
+                     "operation": "inline", "inputs": [],
+                     "parameters": {"features": []}, "policy": "durable_job"},
+                    {"node_id": "ov", "category": "vector_operation",
+                     "operation": "overlay", "inputs": ["scan", "mask"],
+                     "parameters": {"how": how}, "policy": "durable_job",
+                     "partition": {"scheme": "vector_grid",
+                                   "target_tiles": 2,
+                                   "min_rows_per_tile": 0}},
+                ], "budget": {"max_rows": 100000}})
+            with pytest.raises(graph.PlanValidationError) as exc_info:
+                graph.validate_plan(plan)
+            assert (exc_info.value.details or {}).get("reason") == \
+                "PARTITION_UNSUPPORTED"
+
+    def test_windowed_band_index_out_path_partitioned_oracle(
+            self, engine_env, tmp_path):
+        """F2：显式 out_path 剥离出 tile 参数 —— 此前所有 tile 覆盖同一
+        文件 = 静默错误结果。分区 NDVI ≡ 全量 NDVI。"""
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+
+        h, w = 6, 8
+        red = np.linspace(10, 80, h * w).reshape(h, w).astype("float32")
+        nir = red * 1.6 + 5
+        prof = dict(driver="GTiff", width=w, height=h, count=2,
+                    dtype="float32", crs="EPSG:4326",
+                    transform=from_origin(0.0, float(h), 1.0, 1.0))
+        with rasterio.open(tmp_path / "af2.tif", "w", **prof) as dst:
+            dst.write(red, 1)
+            dst.write(nir, 2)
+        out_path = tmp_path / "af2_ndvi.tif"
+        base_nodes = [
+            {"node_id": "ra", "category": "source_scan",
+             "operation": "inline_raster", "inputs": [],
+             "parameters": {"raster_path": str(tmp_path / "af2.tif")}},
+            {"node_id": "wb", "category": "raster_window_operation",
+             "operation": "windowed_band_index", "inputs": ["ra"],
+             "parameters": {"index_type": "NDVI",
+                            "band_map": {"nir": 2, "red": 1},
+                            "out_path": str(out_path)}},
+        ]
+        full = _run_plan({"plan_id": "af2-full", "nodes": base_nodes,
+                          "budget": {}}, "s-af2-full", owner="u:af2")
+        assert full.status.value == "completed"
+        part_nodes = [
+            dict(base_nodes[0]),
+            {**base_nodes[1], "policy": "durable_job",
+             "partition": {"scheme": "raster_grid", "target_tiles": 2,
+                           "halo_px": 1}},
+        ]
+        part = _run_plan({"plan_id": "af2-part", "nodes": part_nodes,
+                          "budget": {}}, "s-af2-part", owner="u:af2")
+        assert part.status.value == "completed", part.summary_lines()
+        cands = sorted(
+            list(tmp_path.glob("merged-*.tif"))
+            + list(tmp_path.glob("*_ndvi.tif")),
+            key=lambda p: p.stat().st_mtime)
+        with rasterio.open(cands[-1]) as ds:
+            got = ds.read(1)
+        with rasterio.open(out_path) as ds:
+            expected = ds.read(1)
+        np.testing.assert_allclose(got, expected)
+
+    def test_paired_calculator_crs_mismatch_typed_reject(
+            self, engine_env, tmp_path):
+        """F3：A/B 同数值 transform 但 CRS 不同 → typed
+        PARTITION_INPUT_MISALIGNED（此前硬门漏 CRS → 全量成功/分区失败
+        的语义分叉）。"""
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+
+        a = _write_raster(tmp_path / "af3a.tif",
+                          (np.arange(30, dtype="float32").reshape(5, 6)))
+        b_path = tmp_path / "af3b.tif"
+        data = np.arange(30, dtype="float32").reshape(5, 6)
+        with rasterio.open(b_path, "w", driver="GTiff", width=6, height=5,
+                           count=1, dtype="float32", crs="EPSG:3857",
+                           transform=from_origin(0.0, 5.0, 1.0, 1.0)) as dst:
+            dst.write(data, 1)
+        run = _run_plan(self._rplan_pub(a, b_path, expression="A+B"),
+                        "s-af3", owner="u:af3")
+        assert run.status.value == "failed"
+        assert run.evidence["calc"].error_code == "PARTITION_INPUT_MISALIGNED"
+
+    @staticmethod
+    def _rplan_pub(raster_a, raster_b, *, expression):
+        return {
+            "plan_id": "af3",
+            "nodes": [
+                {"node_id": "ra", "category": "source_scan",
+                 "operation": "inline_raster", "inputs": [],
+                 "parameters": {"raster_path": str(raster_a)}},
+                {"node_id": "rb", "category": "source_scan",
+                 "operation": "inline_raster", "inputs": [],
+                 "parameters": {"raster_path": str(raster_b)}},
+                {"node_id": "calc", "category": "raster_window_operation",
+                 "operation": "raster_calculator", "inputs": ["ra", "rb"],
+                 "parameters": {"expression": expression,
+                                "raster_path_b": str(raster_b)},
+                 "policy": "durable_job",
+                 "partition": {"scheme": "raster_grid", "target_tiles": 2,
+                               "halo_px": 1}},
+            ], "budget": {}}
+
+    def test_merged_output_path_unique_per_run(self, engine_env, tmp_path):
+        """F4：merged 文件名含 run 身份 —— 两次不同源的分区 run 不再互相
+        覆盖（run1 的下游 raster_path 不被 run2 偷换）。"""
+        import numpy as np
+        import rasterio
+
+        s1 = _write_raster(tmp_path / "af4a.tif",
+                           (np.ones((5, 6), dtype="float32")))
+        s2 = _write_raster(tmp_path / "af4b.tif",
+                           (np.full((5, 6), 100.0, dtype="float32")))
+        before = set(tmp_path.glob("merged-*.tif"))
+        r1 = _run_plan(self._rplan_pub(s1, s1, expression="A*2"),
+                       "s-af4-r1", owner="u:af4")
+        assert r1.status.value == "completed"
+        new1 = set(tmp_path.glob("merged-*.tif")) - before
+        assert len(new1) == 1
+        r2 = _run_plan(self._rplan_pub(s2, s2, expression="A*2"),
+                       "s-af4-r2", owner="u:af4")
+        assert r2.status.value == "completed"
+        new2 = set(tmp_path.glob("merged-*.tif")) - before - new1
+        assert len(new2) == 1 and new1 != new2
+        with rasterio.open(next(iter(new1))) as ds:
+            np.testing.assert_allclose(ds.read(1), 2.0)  # run1 内容稳定
+
+    def test_degenerate_extent_fallback_full(self, engine_env):
+        """F7：零面积代表点域（单点/共线）→ 默认 typed
+        PARTITION_INPUT_DEGENERATE；fallback_full 政策下回退全量。"""
+        feats = [_feat(116.5, 39.5, {"kind": "keep", "i": 0}),
+                 _feat(116.5, 39.5, {"kind": "keep", "i": 1})]
+        base_nodes = [
+            {"node_id": "scan", "category": "source_scan",
+             "operation": "inline", "inputs": [],
+             "parameters": {"features": feats}, "policy": "durable_job"},
+            {"node_id": "filt", "category": "filter", "operation": "eq",
+             "inputs": ["scan"],
+             "parameters": {"predicate": {"op": "eq", "field": "kind",
+                                          "value": "keep"}},
+             "policy": "durable_job",
+             "partition": {"scheme": "vector_grid", "target_tiles": 2,
+                           "min_rows_per_tile": 0}},
+        ]
+        strict = _run_plan({"plan_id": "af7-strict",
+                            "nodes": [dict(n) for n in base_nodes],
+                            "budget": {"max_rows": 100000}}, "s-af7-s")
+        assert strict.status.value == "failed"
+        assert strict.evidence["filt"].status == "failed"
+        fb_nodes = [dict(n) for n in base_nodes]
+        fb_nodes[1]["partition"]["fallback_full"] = True
+        fb = _run_plan({"plan_id": "af7-fb", "nodes": fb_nodes,
+                        "budget": {"max_rows": 100000}}, "s-af7-f")
+        assert fb.status.value == "completed", fb.summary_lines()
+        assert fb.evidence["filt"].rows_emitted == 2
+        assert fb.evidence["filt"].output_summary.get(
+            "partition_fallback_reason")
+
+    def test_merged_rows_budget_recheck(self, engine_env):
+        """F8：合并总量复核 —— 每 tile 各自通过预算也拦不住 N×max_rows，
+        合并后 typed RESOURCE_BUDGET_EXCEEDED，不发布超预算产物。"""
+        feats = [_feat(116.0 + (i % 2) * 0.5, 39.0 + (i // 2) * 0.5,
+                       {"kind": "keep", "i": i}) for i in range(8)]
+        run = _run_plan({
+            "plan_id": "af8",
+            "nodes": [
+                {"node_id": "scan", "category": "source_scan",
+                 "operation": "inline", "inputs": [],
+                 "parameters": {"features": feats}, "policy": "durable_job"},
+                {"node_id": "filt", "category": "filter", "operation": "eq",
+                 "inputs": ["scan"],
+                 "parameters": {"predicate": {"op": "eq", "field": "kind",
+                                              "value": "keep"}},
+                 "policy": "durable_job",
+                 "partition": {"scheme": "vector_grid", "target_tiles": 2,
+                               "min_rows_per_tile": 0}},
+            # max_rows=5：每 tile 4 行各自通过（per-tile 预算不触发），
+            # 合并 8 行 > 5 → 合并后总量复核 typed 失败（F8 场景）。
+            ], "budget": {"max_rows": 5}}, "s-af8", owner="u:af8")
+        assert run.status.value == "failed"
+        assert run.evidence["filt"].error_code == "RESOURCE_BUDGET_EXCEEDED"
+
+
+class TestReviewBFixes:
+    def test_non_finite_coordinates_complete_without_cache_crash(
+            self, engine_env, monkeypatch):
+        """B#1/#2：NaN 坐标要素曾让 tile 指纹崩溃（绕过 fallback_full）
+        或与 worker 切片规则分叉（静默丢失）。现在：代表点非有限 = None
+        （两侧一致 partition-0 兜底），指纹不可得 = 诚实全派发 —— 分区
+        run 完成、行数守恒、NaN 要素不丢。
+
+        （内联 NaN 参数在校验期即被 strict canonicalize 拒绝 —— NaN 载荷
+        只能经 ref 通道进入，测试用运行时 scan 桩模拟。）"""
+        import math
+
+        from app.services.geocompute.ops import REGISTRY
+        from app.services.geocompute.plan import NodeCategory
+
+        nan_feat = {"type": "Feature",
+                    "geometry": {"type": "Point",
+                                 "coordinates": [float("nan"), 39.0]},
+                    "properties": {"kind": "keep", "i": 2}}
+        feats = [_feat(116.2, 39.2, {"kind": "keep", "i": 0}),
+                 _feat(116.8, 39.8, {"kind": "keep", "i": 1}), nan_feat]
+
+        def _nan_scan(ctx, node, payloads):
+            return {"features": list(feats),
+                    "metadata": {"via": "nan_scan_stub"}}
+
+        monkeypatch.setitem(REGISTRY, NodeCategory.SOURCE_SCAN, _nan_scan)
+        plan_dict = {
+            "plan_id": "bf1",
+            "nodes": [
+                {"node_id": "scan", "category": "source_scan",
+                 "operation": "inline", "inputs": [],
+                 "parameters": {}, "policy": "durable_job"},
+                {"node_id": "filt", "category": "filter", "operation": "eq",
+                 "inputs": ["scan"],
+                 "parameters": {"predicate": {"op": "eq", "field": "kind",
+                                              "value": "keep"}},
+                 "policy": "durable_job",
+                 "partition": {"scheme": "vector_grid", "target_tiles": 2,
+                               "min_rows_per_tile": 0}},
+            ], "budget": {"max_rows": 100000}}
+        run = _run_plan(plan_dict, "s-bf1", owner="u:bf1")
+        assert run.status.value == "completed", run.summary_lines()
+        assert run.evidence["filt"].rows_emitted == 3  # NaN 要素保留
+        # 纯函数断言：非有限代表点 → None（两侧一致）
+        assert P.representative_point(nan_feat) is None
+        assert P.representative_point(_feat(116.2, 39.2, {})) is not None
+        assert not math.isnan(
+            P.representative_point(_feat(116.2, 39.2, {}))[0])
+
+    def test_raster_tile_cache_same_session_only(self, tmp_path,
+                                                 monkeypatch):
+        """B#3：raster tile 条目是会话域的 —— 跨会话命中 = 诚实 miss
+        （此前会在合并期以裸安全异常打挂 run）。"""
+        import hashlib
+
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+
+        from app.models.db_model import Base, Conversation
+        from app.services.geocompute import partition_cache, reuse_index
+
+        eng = create_engine(
+            f"sqlite:///{tmp_path / 'b3.db'}",
+            connect_args={"check_same_thread": False})
+        Base.metadata.create_all(eng)
+        factory = sessionmaker(bind=eng, expire_on_commit=False)
+
+        import contextlib
+
+        @contextlib.contextmanager
+        def fake_db_session():
+            db = factory()
+            try:
+                yield db
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
+            finally:
+                db.close()
+
+        monkeypatch.setattr(reuse_index, "session_factory", fake_db_session)
+        with factory() as db:
+            db.add(Conversation(id="s-b3a"))
+            db.commit()
+
+        tile_path = tmp_path / "b3.tif"
+        tile_path.write_bytes(b"payload")
+        sha = hashlib.sha256(b"payload").hexdigest()
+        fp = partition_cache.compute_tile_fingerprint(
+            node_fingerprint="n", contract_version="1",
+            partition_class="elementwise", tile_meta={"index": 0},
+            input_fingerprints={"src": "x"})
+        assert partition_cache.record_tile(
+            owner_scope="u:b3", tile_fingerprint=fp,
+            result_ref=str(tile_path), session_id="s-b3a",
+            extra={"out_sha256": sha})
+        entry = partition_cache.lookup_tile("u:b3", fp)
+        assert entry is not None
+        # 同会话命中
+        assert partition_cache.resolve_cached_raster(
+            entry, file_sha256=lambda _: sha,
+            session_id="s-b3a") is not None
+        # 跨会话 = miss（不再产生不可解析路径）
+        assert partition_cache.resolve_cached_raster(
+            entry, file_sha256=lambda _: sha,
+            session_id="s-b3b") is None
+        # 死条目卫生：forget 后 lookup 为空
+        assert partition_cache.forget_tile("u:b3", fp)
+        assert partition_cache.lookup_tile("u:b3", fp) is None

@@ -73,9 +73,17 @@ def compute_tile_fingerprint(
     return canonical_fingerprint(payload)
 
 
-def tile_input_fingerprint(features: list[Any]) -> str:
-    """vector 切片内容指纹（canonical JSON sha256；同内容必同键）。"""
-    return canonical_fingerprint(features)
+def tile_input_fingerprint(features: list[Any]) -> Optional[str]:
+    """vector 切片内容指纹（canonical JSON sha256；同内容必同键）。
+
+    不可 canonical 化（非 JSON 值 / NaN / Inf 坐标）→ None —— 调用方
+    诚实放弃本 run 的 tile 缓存（全派发），绝不因指纹失败打挂节点
+    （B 线审查 #1：canonical 异常曾在 fan-out 前崩溃整个分区节点，
+    且绕过 fallback_full 政策）。
+    """
+    from app.lib.data.fingerprints import safe_canonical_fingerprint
+
+    return safe_canonical_fingerprint(features)
 
 
 # ── reuse_index 通道（fail-open 纪律继承）─────────────────────────
@@ -124,6 +132,21 @@ def record_tile(
         return False
 
 
+def forget_tile(owner_scope: str, tile_fingerprint: str) -> bool:
+    """移除死条目（ref 失效/checksum 漂移时的索引卫生；尽力而为）。"""
+    if not owner_scope or owner_scope == "anonymous":
+        return False
+    try:
+        from app.services.geocompute import reuse_index
+
+        return reuse_index.delete_result(owner_scope,
+                                         tile_cache_key(tile_fingerprint))
+    except Exception:  # noqa: BLE001
+        logger.debug("[geocompute] partition tile cache forget failed",
+                     exc_info=True)
+        return False
+
+
 def resolve_cached_vector(
     entry: dict[str, Any],
     *,
@@ -145,15 +168,21 @@ def resolve_cached_raster(
     entry: dict[str, Any],
     *,
     file_sha256: Callable[[str], str],
+    session_id: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
-    """raster tile 命中 → 输出文件存在 + checksum 一致才复用。
+    """raster tile 命中 → 同会话 + 文件存在 + checksum 一致才复用。
 
-    路径是稳定通货但内容可能被外部改写/回收 —— checksum 复核是 exact
-    复用的证明，不匹配/缺失/IO 异常一律视为未命中（诚实重算）。
+    raster tile 路径是**会话域**的（scoped roots）—— 跨会话条目的路径
+    在当前会话不可解析（B 线审查 #3：曾以裸安全异常打挂合并），前置同
+    会话约束。路径是稳定通货但内容可能被外部改写/回收 —— checksum 复
+    核是 exact 复用的证明，不匹配/缺失/IO 异常一律视为未命中（诚实重
+    算）。
     """
     path = entry.get("result_ref")
     expected = (entry.get("upstream_fingerprints") or {}).get("out_sha256")
     if not path or not expected:
+        return None
+    if session_id and entry.get("session_id") and             str(entry["session_id"]) != str(session_id):
         return None
     try:
         actual = file_sha256(str(path))

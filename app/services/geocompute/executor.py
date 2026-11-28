@@ -88,6 +88,28 @@ _UPSTREAM_KEY = "__upstream_fps__"
 #: _execute_one 的计划域键同语义；缺省 = 修复前的旧条目，fail-open）。
 _PLAN_FP_KEY = "__plan_fp__"
 
+#: raster 文件 sha256 的 (path, mtime_ns, size) 有界记忆 —— 大栅格重复
+#: run 不再整文件重读（B 线审查 #7；mtime/size 只是**缓存键**，不参与
+#: 身份声明：键不命中即整读重算，内容真值仍由 sha256 本身承担）。
+_SHA_MEMO_MAX = 64
+_sha_memo: dict[tuple[str, int, int], str] = {}
+
+
+def cached_file_sha256(path: str) -> str:
+    """流式 sha256（进程内有界记忆；统计信息变化即失效）。"""
+    from app.lib.data.fingerprints import sha256_of_file
+
+    st = os.stat(path)
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    hit = _sha_memo.get(key)
+    if hit is not None:
+        return hit
+    digest = sha256_of_file(path)
+    if len(_sha_memo) >= _SHA_MEMO_MAX:
+        _sha_memo.clear()
+    _sha_memo[key] = digest
+    return digest
+
 #: checkpoint 指纹采样参数（输出指纹：count + 首尾样本；有界且确定性）。
 _FP_SAMPLE_HEAD = 16
 _FP_SAMPLE_TAIL = 4
@@ -1426,6 +1448,28 @@ class GeoExecutionEngine:
             _fail("RASTERIO_UNAVAILABLE", str(exc))
             return
         except GeoComputeError as exc:
+            shape_reason = str((exc.details or {}).get("reason") or "")
+            if (spec is not None and spec.fallback_full
+                    and shape_reason in ("PARTITION_INPUT_EMPTY",
+                                         "PARTITION_INPUT_DEGENERATE")):
+                # A 线审查 F7：输入形状退化（零面积代表点域/空输入）在
+                # fallback_full 政策下同样回退全量 —— 政策承诺覆盖
+                # 「本次输入不可分区」，不止「算子不可证明」。
+                tracing.emit("partition_fallback_full", run_id=run.run_id,
+                             node_id=node.node_id, reason=shape_reason)
+                stripped = node.model_copy(update={"partition": None})
+                self._execute_durable(
+                    run, stripped, outputs, outputs_fp, ev,
+                    session_id=session_id, caller=caller,
+                    owner_scope=owner_scope, cancel_token=cancel_token,
+                    node_deadline=node_deadline, governor=governor,
+                    gov_path=gov_path, charge_ledger=charge_ledger,
+                    budget=budget, resource_envelope=resource_envelope,
+                    emit_events=emit_events,
+                )
+                ev.output_summary["partition_fallback_reason"] = shape_reason
+                ev.output_summary["partition_fallback_class"] = "fallback_full"
+                return
             _fail(exc.code, str(exc))
             return
         _emit_run_event(run.run_id, "partition_planned", enabled=emit_events,
@@ -1458,7 +1502,6 @@ class GeoExecutionEngine:
         tile_fps = self._partition_tile_fingerprints(
             node, plan, outputs, contract)
         if tile_fps:
-            from app.lib.data.fingerprints import sha256_of_file
             from app.services.geocompute import partition_cache
 
             for part in plan.parts:
@@ -1474,9 +1517,20 @@ class GeoExecutionEngine:
                         resolver=self._resolve_session_ref,
                     )
                 else:
+                    # B 线审查 #3：raster tile 路径是**会话域**的 —— 跨
+                    # 会话命中会在合并期因 scoped roots 解析失败而以裸
+                    # 异常打挂 run。同会话约束前置（异会话 = 诚实 miss）。
                     payload = partition_cache.resolve_cached_raster(
-                        cached, file_sha256=sha256_of_file)
+                        cached, file_sha256=cached_file_sha256,
+                        session_id=session_id or "",
+                    )
                 if payload is None:
+                    # B 线审查 #8：死条目（ref 失效/文件漂移）即时清除
+                    #（与节点级复用同款索引卫生；尽力而为）。
+                    try:
+                        partition_cache.forget_tile(owner_scope, fp)
+                    except Exception:  # noqa: BLE001
+                        pass
                     continue
                 results[part.index] = payload
                 reused_tiles.add(part.index)
@@ -1614,11 +1668,19 @@ class GeoExecutionEngine:
 
         # ── seam 合并 ──
         try:
+            primary_meta = None
+            psrc = plan.meta.get("primary_src")
+            if psrc:
+                pm = (outputs.get(str(psrc)) or {}).get("metadata")
+                if isinstance(pm, dict):
+                    primary_meta = pm
             payload = self._merge_partition_results(
                 node, plan, results, session_id=session_id,
                 cancel_token=cancel_token,
                 reused_tiles=reused_tiles,
                 pre_skew=plan.meta.get("pre_dispatch_skew"),
+                run_id=run.run_id,
+                primary_meta=primary_meta,
             )
         except RasterioUnavailableError as exc:
             _fail("RASTERIO_UNAVAILABLE", str(exc))
@@ -1631,6 +1693,16 @@ class GeoExecutionEngine:
             ev.error_code = "CANCELLED"
             ev.duration_s = round(time.monotonic() - started_pt, 6)
             return
+        # A 线审查 F8：预算检查此前只在单 tile 内（每 tile 各自 vs 全额
+        # max_rows）—— 合并总量可达 N × max_rows。合并后按总量复核一次
+        #（typed 失败，不发布超预算产物）。
+        if plan.scheme == "vector_grid" and budget is not None                 and getattr(budget, "max_rows", None):
+            merged_rows = len(payload.get("features") or [])
+            if merged_rows > int(budget.max_rows):
+                _fail("RESOURCE_BUDGET_EXCEEDED",
+                      f"partitioned merge emitted {merged_rows} rows > "
+                      f"budget.max_rows={int(budget.max_rows)}")
+                return
         outputs[node.node_id] = payload
         ev.status = "completed"
         ev.rows_emitted = self._count_rows(payload)
@@ -1716,7 +1788,6 @@ class GeoExecutionEngine:
         """
         from app.services.geocompute import partitioning as P
         from app.services.geocompute.partition_contract import PartitionClass
-        from app.lib.data.fingerprints import sha256_of_file
 
         spec = node.partition
         est = node.estimate
@@ -1761,16 +1832,24 @@ class GeoExecutionEngine:
 
                         raster_path_b = _rsp(raster_path_b, session_id=session_id)
                     head_b = raster_header(raster_path_b)
+                    # A 线审查 F3（已复现）：CRS 不等价（同数值 transform、
+                    # 不同坐标系）时全量与分区的逐像素语义分叉 —— 硬门必须
+                    # 连 CRS 一起裁决（None 视为未声明：双 None 放行，单
+                    # None 拒绝）。
+                    crs_a = head.get("crs")
+                    crs_b = head_b.get("crs")
                     if (int(head_b["width"]) != int(head["width"])
                             or int(head_b["height"]) != int(head["height"])
                             or not self._transform_aligned(
-                                head.get("transform"), head_b.get("transform"))):
+                                head.get("transform"), head_b.get("transform"))
+                            or (crs_a or None) != (crs_b or None)):
                         err = NodeExecutionError(
                             "paired raster_calculator partition requires "
-                            "aligned grids (width/height/transform); "
+                            "aligned grids (width/height/transform/CRS); "
                             "refusing cross-grid tile crop",
                             retry_safe=False, node_id=node.node_id,
-                            details={"reason": "PARTITION_INPUT_MISALIGNED"},
+                            details={"reason": "PARTITION_INPUT_MISALIGNED",
+                                     "crs_a": str(crs_a), "crs_b": str(crs_b)},
                         )
                         err.code = "PARTITION_INPUT_MISALIGNED"
                         raise err
@@ -1796,9 +1875,10 @@ class GeoExecutionEngine:
             plan.meta["raster_input_path_b"] = raster_path_b
             # tile 缓存的内容证据：源文件流式 sha256（同窗重跑跳过派发的
             # 证明基础；路径不变内容变 → 指纹变 → 保守重算）。
-            plan.meta["raster_input_sha256"] = sha256_of_file(raster_path)
+            plan.meta["raster_input_sha256"] = cached_file_sha256(raster_path)
             if raster_path_b:
-                plan.meta["raster_input_b_sha256"] = sha256_of_file(raster_path_b)
+                plan.meta["raster_input_b_sha256"] = cached_file_sha256(
+                    raster_path_b)
             # 派发前偏斜证据（raster core 面积分布；均匀网格通常无偏斜）。
             plan.meta["pre_dispatch_skew"] = P.estimate_partition_skew(
                 [p.core_width * p.core_height for p in plan.parts])
@@ -2000,6 +2080,11 @@ class GeoExecutionEngine:
                 idx: partition_cache.tile_input_fingerprint(bucket)
                 for idx, bucket in owned.items()
             }
+            # B 线审查 #1：任何桶不可指纹化（非 JSON 值/非有限坐标）→
+            # None = 诚实放弃整个 tile 缓存（全派发）。绝不允许空串键 ——
+            # 那会让不同内容共享同一缓存键（陈旧命中）。
+            if any(fp is None for fp in bucket_fps.values()):
+                return None
             # 第二输入整域内容指纹（一次计算，并入每 tile）。
             secondary_fp: Optional[str] = None
             secondary_src: Optional[str] = None
@@ -2010,11 +2095,13 @@ class GeoExecutionEngine:
                     # 参数内联 mask/other 已在节点语义指纹内（parameters
                     # 参与指纹）；payload 通道的第二输入在此补内容证据。
                     secondary_fp = partition_cache.tile_input_fingerprint(feats)
+                    if secondary_fp is None:
+                        return None
                     secondary_src = candidate
             for part in plan.parts:
-                fps = {primary_src: bucket_fps.get(part.index, "")}
+                fps = {str(primary_src): bucket_fps[part.index]}
                 if secondary_fp is not None and secondary_src:
-                    fps[secondary_src] = secondary_fp
+                    fps[str(secondary_src)] = secondary_fp
                 input_fps[part.index] = fps
         else:
             src_a = node.inputs[0] if node.inputs else "raster"
@@ -2060,7 +2147,6 @@ class GeoExecutionEngine:
         session_id: str,
     ) -> None:
         """tile 完成 → 缓存记录（fail-open，绝不影响执行结果）。"""
-        from app.lib.data.fingerprints import sha256_of_file
 
         ref = payload.get("ref_id")
         extra: dict[str, str] = {}
@@ -2073,7 +2159,7 @@ class GeoExecutionEngine:
         raster_path = payload.get("raster_path")
         if raster_path:
             try:
-                extra["out_sha256"] = sha256_of_file(str(raster_path))
+                extra["out_sha256"] = cached_file_sha256(str(raster_path))
             except Exception:  # noqa: BLE001 - checksum 不可得 = 不缓存
                 return
             partition_cache.record_tile(
@@ -2159,6 +2245,8 @@ class GeoExecutionEngine:
         cancel_token: Optional[CancellationToken] = None,
         reused_tiles: Optional[set[int]] = None,
         pre_skew: Optional[dict[str, Any]] = None,
+        run_id: Optional[str] = None,
+        primary_meta: Optional[dict[str, Any]] = None,
     ) -> dict[str, Any]:
         """tile 结果 → 单一节点输出（seam 语义的唯一执行点）。
 
@@ -2195,6 +2283,16 @@ class GeoExecutionEngine:
                 )
             ordered = [results[i] for i in sorted(results)]
             payload = P.merge_vector_payloads(ordered, node_id=node.node_id)
+            # A 线审查 F6：durable tile 载荷经 session ref 交接只保留
+            # features（tasks._store_payload 载荷域）—— 业务 metadata 与
+            # 声明 CRS 在往返中丢失（``via: partition_tile`` 占位）。合并
+            # 侧从主输入载荷（协调器进程内可见）回填非分区键 —— 声明 CRS
+            # 是下游 _input_fc/_payloads_fc 的对齐依据，不能丢。
+            if isinstance(primary_meta, dict):
+                for k, v in primary_meta.items():
+                    if k == "via" or k.startswith("partition"):
+                        continue
+                    payload["metadata"].setdefault(k, v)
             merge_meta = payload.get("metadata", {}).get("partition_merge", {})
             meta["partition_dedup_removed"] = int(
                 merge_meta.get("dedup_removed", 0))
@@ -2227,8 +2325,13 @@ class GeoExecutionEngine:
                 "window": part.window(),
             })
         out_dir = os.path.dirname(str(tiles[0]["path"])) or "."
+        # A 线审查 F4（已复现）：仅节点指纹命名会让同会话两次 run 互相
+        # 覆盖同一 merged 文件（run1 的下游 raster_path 悄悄读到 run2 的
+        # 数据）。文件名含 run 身份 → 跨 run/并发互不覆盖；内容身份仍由
+        # 节点语义指纹承担（缓存/证据键不变）。
+        run_tag = str(run_id or "")[:64] or uuid.uuid4().hex[:12]
         out_path = os.path.join(
-            out_dir, f"merged-{node.semantic_fingerprint()}.tif")
+            out_dir, f"merged-{node.semantic_fingerprint()}-{run_tag}.tif")
         if session_id is not None:
             from app.services.scoped_raster_paths import resolve_scoped_raster_path, scoped_raster_roots
 

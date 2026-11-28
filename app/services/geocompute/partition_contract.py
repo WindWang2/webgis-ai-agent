@@ -29,12 +29,14 @@ fail-closed 红线：不在本表或语义含糊的算子一律 GLOBAL（绝不�
 显式允许时的全量回退 + ``partition_fallback_reason`` 证据）。
 
 输出身份政策（oracle 口径）：pass-through 算子（filter/buffer 等）的
-输出要素 id 原样保留，分区 ≡ 全量逐字节；**派生**算子（overlay 配对、
-clip 切片）的输出 ``id`` 由 geo_processor 按输出位置赋值 —— 是呈现层
-artifact 不是数据身份。分区合并按分区序拼接，id↔几何配对因此可与全量
-序不同（id multiset 相同）；等价契约 = 几何 + 属性 multiset 精确相等
-（科学论证：位置性 id 不承载语义，消费者不应依赖派生输出的具体 id 值
-做跨 run 关联 —— 那需要显式稳定身份字段）。
+输出要素 id 原样保留，分区 ≡ 全量的**内容**（canonical multiset 精确
+相等）—— 但不保证 FC **顺序**一致（合并序 = 分区序，非全量源序）；
+**派生**算子（overlay 配对、clip 切片）的输出 ``id`` 由 geo_processor
+按输出位置赋值 —— 是呈现层 artifact 不是数据身份。分区合并按分区序拼
+接，id↔几何配对因此可与全量序不同（id multiset 相同）；等价契约 =
+几何 + 属性 multiset 精确相等（科学论证：位置性 id 不承载语义，消费
+者不应依赖派生输出的具体 id 值做跨 run 关联 —— 那需要显式稳定身份字
+段，或依赖 FC 顺序做跨 run 对齐）。
 """
 from __future__ import annotations
 
@@ -160,6 +162,18 @@ def resolve_partition_contract(
                 rationale="buffer(dissolve=True) merges all geometries; "
                           "no provable local partition",
             )
+        if op == "overlay":
+            # A 线审查 F1（已复现）：how=union/symmetric_difference 的
+            # geopandas 输出含**仅第二输入侧**的 one-sided 要素 —— 每个
+            # owner tile 对整域第二输入求值都会生成它们 → 跨 tile 重复。
+            # 只有输出可按主输入归属的 how 才可分区。
+            how = str((node.parameters or {}).get("how", "intersection")).lower()
+            if how in ("union", "symmetric_difference"):
+                return OperatorPartitionContract(
+                    PartitionClass.GLOBAL,
+                    rationale=f"overlay how='{how}' emits secondary-only "
+                              "one-sided features, duplicated per owner tile",
+                )
         return _CONTRACTS.get(
             ("vector_operation", op),
             OperatorPartitionContract(

@@ -939,8 +939,12 @@ def _prepare_raster_tile_node(
         src_path = resolve_scoped_raster_path(str(src_path), roots=roots)
         tile_path = resolve_scoped_raster_path(tile_path, roots=roots)
     result = crop_raster_window(src_path, dict(part["window"]), tile_path)
+    # GOAL-20261128-05（A 线审查 F2，已复现）：``out_path`` 也必须剥离 ——
+    # 显式输出路径会让**所有 tile 写同一个文件**（互相覆盖），合并读到的
+    # 是最后一个 tile 的内容 = 静默错误结果。tile 输出路径由裁剪 stem 规
+    # 则唯一确定；显式 out_path 是全量（非分区）执行的参数。
     params = {k: v for k, v in node.parameters.items()
-              if k not in ("raster_path", "raster_path_b")}
+              if k not in ("raster_path", "raster_path_b", "out_path")}
     params["raster_path"] = result["output_path"]
     # GOAL-20261128-05（P0 正确性修复）：双输入 raster_calculator 的 B
     # 栅格此前被直接丢弃 —— tile 输出 = 仅 A 表达式，静默错误结果。B 与
