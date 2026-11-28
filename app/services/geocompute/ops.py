@@ -993,8 +993,15 @@ def _apply_partition_slice(
         and all(isinstance(v, (int, float)) for v in halo)
     )
     # 主/次输入按**节点声明**判定（worker 的 payloads dict 是按 src 排序
-    # 构建的，dict 顺序 ≠ inputs 顺序 —— clip mask 可能排在前面）。
-    primary_src = node.inputs[0] if node.inputs else None
+    # 构建的，dict 顺序 ≠ inputs 顺序 —— clip mask 可能排在前面）。主输入
+    # = inputs 顺序中首个携带 features 的载荷（与 coordinator 侧
+    # _build_partition_plan 的 primary 选择规则逐字一致 —— 两端必须对同
+    # 一个载荷做 owner 切片，否则切片/指纹规则漂移 → 等价性失真）。
+    primary_src = next(
+        (s for s in node.inputs
+         if isinstance(payloads.get(s, {}).get("features"), list)),
+        node.inputs[0] if node.inputs else None,
+    )
     sliced: dict[str, NodePayload] = {}
     had_features = False
     any_features_left = False

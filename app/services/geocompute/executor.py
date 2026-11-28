@@ -1862,6 +1862,12 @@ class GeoExecutionEngine:
         plan.meta["contract_version"] = (
             contract.contract_version if contract else None)
         plan.meta["primary_features"] = features
+        # 主输入 src 与切片端（ops._apply_partition_slice）同一规则：
+        # inputs 顺序中首个携带 features 的载荷。
+        plan.meta["primary_src"] = next(
+            (src for src in node.inputs
+             if isinstance(outputs.get(src, {}).get("features"), list)),
+            node.inputs[0] if node.inputs else "")
         owned = P.assign_features(features, plan.parts)
         counts = [len(v) for idx, v in sorted(owned.items())]
         skew = P.estimate_partition_skew(counts)
@@ -1989,7 +1995,8 @@ class GeoExecutionEngine:
         input_fps: dict[int, dict[str, str]] = {}
         if plan.scheme == "vector_grid":
             features = plan.meta.get("primary_features")
-            primary_src = node.inputs[0] if node.inputs else ""
+            primary_src = str(plan.meta.get("primary_src")
+                              or (node.inputs[0] if node.inputs else ""))
             if features is None:
                 return None
             owned = assign_features(features, plan.parts)
