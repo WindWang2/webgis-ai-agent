@@ -182,7 +182,8 @@ def resolve_cached_raster(
     expected = (entry.get("upstream_fingerprints") or {}).get("out_sha256")
     if not path or not expected:
         return None
-    if session_id and entry.get("session_id") and             str(entry["session_id"]) != str(session_id):
+    if (session_id and entry.get("session_id")
+            and str(entry["session_id"]) != str(session_id)):
         return None
     try:
         actual = file_sha256(str(path))

@@ -1702,7 +1702,8 @@ class GeoExecutionEngine:
         # A 线审查 F8：预算检查此前只在单 tile 内（每 tile 各自 vs 全额
         # max_rows）—— 合并总量可达 N × max_rows。合并后按总量复核一次
         #（typed 失败，不发布超预算产物）。
-        if plan.scheme == "vector_grid" and budget is not None                 and getattr(budget, "max_rows", None):
+        if (plan.scheme == "vector_grid" and budget is not None
+                and getattr(budget, "max_rows", None)):
             merged_rows = len(payload.get("features") or [])
             if merged_rows > int(budget.max_rows):
                 _fail("RESOURCE_BUDGET_EXCEEDED",

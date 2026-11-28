@@ -38,4 +38,9 @@
   - F8 陈旧 docstring/PR_BODY 计数刷新 + 空白修整。
   - F9 elementwise 第二 features 载荷 typed 拒绝（原 fail-open 落邻域分支）。
 
-## Round 2 · C 复审修复 diff（进行中）
+## Round 2 · C 复审修复 diff（已完成，verdict: **mergeable**）
+- 闭环矩阵 F1–F9 全部 closed/verified（逐项 file:line 复核）；F5 既有死代码删除安全性由 C 独立确认（零引用/非导出/in_bbox 存活）。
+- 修复 diff 逐行审阅：仅 additive 门/码/投影与测试，无 fan-out/合并/指纹/缓存语义变化；无新缺陷。
+- C 自跑：56 unit + 4 perf + ruff 全绿（exit 0）。
+- 残留 cosmetic crumb（不阻塞）：两处行内空白（已在本线收尾 commit 修整）、两处防御性 raise 的 code 仅在 details（不可达路径）、一个 8 行 guard 无专测（可接受）。
+- **Phase 4 终态：R0（A/B 专家）+ R1（C 全量）+ R2（C 复审）三轮独立审查，P0/P1 清零，可行动 P2 清零，P3 关闭或裁决记录在案。**
