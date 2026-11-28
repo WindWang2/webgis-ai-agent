@@ -1,0 +1,60 @@
+/**
+ * Journey — 成图验收（GOAL-20261128-03）：分层四态面板的真实浏览器旅程。
+ *
+ * REAL-ONLY：真实认证（loginViaApi）→ 真实后端
+ * `GET /api/v1/chat/sessions/{sid}/cartography-acceptance` → 真实 UI
+ * （项目资产 → 质量tab → AcceptancePanel）。与 Pi 工具
+ * `webgis_map_acceptance_inspect` 同一服务面。
+ *
+ * 前置（runner 注入，缺失则显式 skip 并给出理由，绝不静默绿）：
+ *   E2E_ACCEPTANCE_SESSION_ID  该 owner 拥有的活动会话（有已渲染地图）
+ *
+ * 断言的是「验收事实呈现」，不替代服务端证据链测试
+ * （tests/cartography/test_acceptance_journeys.py + 端点回归）；
+ * map 未渲染时面板必须如实显示 unknown，不得伪造 verified。
+ */
+import { test, expect } from 'playwright/test';
+import { loginViaApi, awaitShellReady } from '../helpers/bootstrap';
+import { API_ORIGIN, MODE, REAL_ONLY_REASON } from '../helpers/mode';
+
+const SESSION_ID = process.env.E2E_ACCEPTANCE_SESSION_ID ?? '';
+
+test.describe('journey 成图验收面板', () => {
+  test('real：验收投影经真实后端驱动面板（owner-only + 分层四态）', async ({ page }) => {
+    test.skip(MODE !== 'real', REAL_ONLY_REASON);
+    test.skip(!SESSION_ID,
+      'acceptance journey requires E2E_ACCEPTANCE_SESSION_ID');
+
+    const token = await loginViaApi(page);
+    const headers = { Authorization: `Bearer ${token}` };
+
+    // 1) 服务端验收投影可读（owner-only 端点先经 API 断言，再进 UI）。
+    const resp = await page.request.get(
+      `${API_ORIGIN}/api/v1/chat/sessions/${encodeURIComponent(SESSION_ID)}/cartography-acceptance`,
+      { headers },
+    );
+    expect(resp.ok(), `acceptance failed: ${resp.status()}`).toBeTruthy();
+    const body = await resp.json();
+    expect(body.report.schema_version).toBe('cartography_acceptance.v1');
+    expect(body.report.summary).toHaveProperty('blocking');
+
+    // 2) 真实 UI：shell → 项目资产 → 质量tab → AcceptancePanel。
+    await page.goto('/');
+    await awaitShellReady(page);
+    await page.locator('[role="tab"]').filter({ hasText: '项目' }).first().click();
+    const qualityTab = page.locator('[role="tab"]').filter({ hasText: /质量|quality/i }).first();
+    if (await qualityTab.count()) await qualityTab.click();
+
+    // 3) 面板四态词表出现且与后端摘要一致（不互相替代 —— 数字来自
+    // 同一投影）。
+    const panel = page.locator('section[aria-label="成图验收"]');
+    await expect(panel).toBeVisible({ timeout: 20_000 });
+    const statusText = await panel.locator('[role="status"]').textContent();
+    expect(statusText ?? '').toContain(`${body.report.summary.verified}/${body.report.summary.total}`);
+    if (body.report.summary.blocking > 0) {
+      await expect(panel.locator('text=阻塞').first()).toBeVisible();
+    }
+    // 无写路径：面板内不存在「应用修复」类按钮（修复走既有确认通道）。
+    expect(await panel.locator('button', { hasText: /应用修复|apply fix/i }).count()).toBe(0);
+  });
+});
