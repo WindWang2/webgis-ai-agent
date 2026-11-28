@@ -22,7 +22,20 @@
       长度、恢复延迟 vs 基线（同环境 ≥3 次记录 median）。
 - [ ] A9 双语 i18n + a11y（键盘/触屏/aria）。
 
-## J1–J8 旅程
+## 真实链路证据（回填）
+
+- [x] 真实 Pi/dispatcher ×2：`PI_JOURNEY_E2E=1 pytest tests/integration/
+      test_pi_view_history_journey.py` → passed（vendor pi ef4a1cfcc 真实
+      bridge + stub LLM + 真实 dispatch；step_result 携带实际 verified
+      scope bbox/epoch/origin；restore 命令 + 游标 + MapSpec 零突变）。
+- [x] 浏览器 E2E ×1：`npx playwright test journeys/j27-view-history.journey.ts`
+      → 1 passed（真实手势/相机命令 provenance 上行 + 面板 + restore 命令
+      链 + 锚点保存）。
+- [x] 工具输入对 oracle：后端 J1 用 count_matching（G24 同链）对历史 bbox
+      实际命中数手算对账（武侯 8 / 全市 12）。
+
+## J1–J8 旅程（后端回放层：tests/acceptance/gis_agent/
+test_view_history_journeys.py，10 passed）
 
 - [ ] J1 成都学校：缩放武侯→框选→切专题→“回到刚才那张图，按那个范围算
       密度”——历史范围 ID/数据版本/实际工具输入对 oracle。
