@@ -24,3 +24,21 @@
 - [ ] 环境债：uv 全量重装中（ENOSPC 清缓存后重下 4.8G+）；装完重跑 doctor 六域 + 契约测试
 - [ ] 旧 pin v1.6.1 对照环境（复用兄弟线已构建 v1.6.1 产物只读探测）
 - [ ] WP2 恢复语义测试补强 / WP4 dump 负例与 fault-injection / WP5 旅程
+
+## 2026-11-29 门禁与提交（Phase 2/3 完成）
+
+- [x] venv 纠正安装完成（`uv pip install -c requirements.lock -r requirements-dev.txt`；根因=缺 `-c` 约束时按 ranges 重解析重下 CUDA 轮子 + 首轮 lock 安装与 ENOSPC 竞争致半安装）
+- [x] pi_doctor 六域 PASS（vendor 域 WARN=gitlink 提交前预期 drift；**rpc 域 C25 探针 modelsJsonWarning=true**；surface 619 tools=含他线集成工具）
+- [x] 契约 19/19 + golden 2/2 PASS；stub journeys PASS（133.8s）；g37 strict=0 下 PASS（baseline boot 阻塞甄别见 acceptance.md）；ruff All checks passed；新增单测 54/54
+- [x] 表面纯净测试修复（允许集补 webgis_cartography_status）后绿
+- [x] 语义提交 ×5：f985f52cf（gitlink+矩阵+ADR+runbook+watermark）→ dc6a8f186（能力快照）→ ffe1b268f（C25 投影+doctor 探针+契约文档）→ dc2fa7a30（契约车道+env 白名单）→ c1ddc45f4（planning 台账）
+- [x] 提交后活体哨兵 24/24 绿（gitlink fb0fe8235 落库）
+- [ ] J6 clean clone（后台：clone+github submodule fetch+build+doctor）
+- [ ] Review C 两轮（Round 1 进行中）
+
+## 2026-11-29 J6 与漂移收口
+
+- [x] J6 clean clone 全链 PASS：clone（本线分支）→ submodule init（github canonical URL）→ build（BUILD_EXIT=0；clean-clone entry sha16 6c59868f≠主 worktree 180309a8=已知 esbuild 非字节级复现，矩阵已记观测性 WARN 不影响 pin）→ doctor **六域全 PASS 零 WARN**（vendor: pin ok v1.7.0-0-gfb0fe8235 / manifest consistent / capabilities 16/16）
+- [x] api-docs 漂移：test_api_docs_drift 在集成 master 上本就红（#2290 runtime 端点、#2292 trajectory ×4、#2294 publications 段合并后未重新生成目录）→ 按 gen_api_docs.py 纪律原地刷新（813→831 operations，生成器原文输出）→ 3/3 绿（commit 08ebb8f6d）
+- [x] g37 strict-manifest 基线修复提交（486da5a6a，g40/g44 同款惯例）；无外部 env 复跑绿
+- [ ] Review C Round 1 → 修复 → Round 2

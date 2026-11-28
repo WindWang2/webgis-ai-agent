@@ -28,6 +28,10 @@
   文档化逃生门 `GIS_MANIFEST_STRICT=0`（strict 校验的预期降级路径）。
 - strict=0 下 g37 全绿（130s）：J0 模型切换读回、J3/M06 respawn 后偏好
   重应用 + usage 累计不归零全部验证 —— v1.7.0 会话/恢复语义无回归。
+- **处置升级**：g40/g44 旅程早已在 driver 内 `setdefault("GIS_MANIFEST_STRICT","0")`
+  （同因处置先例）；g37 写作早于该批合并故缺此行。已按同款惯例给 g37
+  driver 补一行（commit 486da5a6a，注释引用根因与 runtime_manifest.py:645），
+  复跑无外部 env 全绿。
 - 移交事项（不属本线范围）：master 集成树的 manifest/capability 注册一致性
   需由引入线或集成 owner 修复；在修复前，任何走 strict 校验的全栈 boot
   在本机均会失败（与 pin 无关）。
