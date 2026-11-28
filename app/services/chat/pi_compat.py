@@ -26,9 +26,9 @@ responses, two-phase extension loading; v1.5.1 adds the $ref-aware
 tool_search corpus, nested-call ``parentToolCallId`` events and the
 clear_queue/ordered-shutdown RPC semantics this repo now consumes).
 ``PI_MIN_VENDOR_TAG`` is the floor this module reports against. The *pin*
-(v1.6.1, ADR-0301) is what ships and is verified; the *floor* stays v1.5.1 so
-an explicit dev override with an older checkout remains legible instead of
-silently unsupported.
+(v1.7.0, ADR-0307; previously v1.6.1 ADR-0301) is what ships and is verified;
+the *floor* stays v1.5.1 so an explicit dev override with an older checkout
+remains legible instead of silently unsupported.
 
 Capability snapshot (ADR-0301 D2): consumers ask ``caps.has(...)`` about
 **features**, never compare versions themselves. The static
@@ -149,6 +149,9 @@ class PiCapability(str, Enum):
     PROVIDER_FAILURE_EVENTS = "provider_failure_events"  # after_provider_response 覆盖 4xx/5xx 与重试
     DECISION_MODEL_CLASSIFY = "decision_model_classify"  # codemode models.classify + responseId
     RPC_LINE_SCAN_FIX = "rpc_line_scan_fix"              # 超大行 O(n²) 扫描修复
+    # ── v1.7.0（ADR-0307；上游 #12523 与 agent-dir-arg.ts 事实）──
+    MODELS_JSON_DIAGNOSTICS = "models_json_diagnostics"  # 无效 models.json → diagnostics warning（RPC 经 stderr 可见）
+    AGENT_DIR_FLAG = "agent_dir_flag"                    # --agent-dir CLI（先于 mode 分发改写 env，rpc 模式同样生效）
 
 
 #: feature → 引入版本。**唯一映射点**；上游 changelog 是事实来源。
@@ -167,6 +170,8 @@ _CAPABILITY_MIN_VERSION: dict[PiCapability, str] = {
     PiCapability.PROVIDER_FAILURE_EVENTS: "v1.6.1",
     PiCapability.DECISION_MODEL_CLASSIFY: "v1.6.1",
     PiCapability.RPC_LINE_SCAN_FIX: "v1.6.1",
+    PiCapability.MODELS_JSON_DIAGNOSTICS: "v1.7.0",
+    PiCapability.AGENT_DIR_FLAG: "v1.7.0",
 }
 
 
