@@ -478,7 +478,7 @@ def merge_vector_payloads(
         if isinstance(m, dict) and m:
             base_meta.update({k: v for k, v in m.items()
                               if k not in ("partition_merge", "partition_slice",
-                                           "partition")})
+                                           "partition", "partition_empty")})
             break
     base_meta.update(meta)
     return {"features": merged, "metadata": base_meta}
