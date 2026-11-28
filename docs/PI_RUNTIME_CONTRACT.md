@@ -1,8 +1,10 @@
 # Pi Native GIS Agent Runtime Contract（G01-PI-NATIVE-RUNTIME）
 
 > 状态：与 `zcode/goal-pi-native-gis-runtime-20261107` 分支代码同步（ADR-0286）；
-> G12（ADR-0288）与 G22 增补。当前 vendor pin **v1.5.2**（gitlink `b4afdddf`，
-> 见 PI_UPSTREAM_COMPAT_MATRIX §4 正式裁决；协议 floor v1.5.1）。
+> G12（ADR-0288）、G22 增补。pin 演进以 `docs/PI_UPSTREAM_COMPAT_MATRIX.md`
+> 版本历史为准——当前 vendor pin **v1.7.0**（gitlink `fb0fe8235`，ADR-0307；
+> 协议 floor v1.5.1；本文 §1–§12 撰写于 v1.5.2，v1.6.x/v1.7.0 两次升级均
+> 零协议漂移，见矩阵 §4.5/§4.6）。
 > 本文是 Pi 运行时的**行为契约**——每条声明都有测试锚点；改动契约须改本文 + 测试。
 
 ## 1. 角色与唯一事实源
@@ -189,3 +191,36 @@ PI_JOURNEY_E2E=1 python -m pytest tests/integration/test_pi_stub_llm_journeys.py
 - **compaction/恢复**：扩展只记账（before/failed 钩子），不注入自定义
   summary；权威重建走 typed assembly 的 `GIS_STATE_REBUILD` 块（MapSpec/
   SessionPlan 现取：图层含隐藏态、待完成能力、证据 refs；缺失不虚构）。
+
+## 13. v1.7.0 消费面（ADR-0307，GOAL-20261128-01）
+
+- **models.json typed 诊断（C25，上游 #12523）**：无效 models.json → vendor
+  diagnostics warning（**不致命**——仅 type:error 才退出），RPC 模式经
+  stderr 在 spawn 启动与 session rebind 两时机可见。宿主消费链：
+  `classify_stderr_diagnostic()`（`pi_rpc_client.py`，封闭词表：
+  `models_config_invalid`/`provider_status`，无锚点行不分类）→
+  `PiStderrDiagnostics.snapshot()` typed 分桶 → `GET /chat/sessions/{id}/runtime`
+  的 `vendor_diagnostics` 块。环存储行经 `redact_paths`+`sanitize_error_msg`
+  —— 诊断消息含 `File: <绝对路径>`，**脱敏是投影硬前提**。
+  测试锚点：`tests/unit/test_pi_stderr_diagnostics.py`（分类/分桶/脱敏）；
+  契约 `test_v170_broken_models_json_warns_and_does_not_misexecute`（J1）；
+  doctor rpc 域 `modelsJsonWarning` 探针（能力门控：<v1.7.0 自动跳过）。
+- **`--agent-dir`（C26）= compatible，不改 spawn**：host 走既有
+  `PI_CODING_AGENT_DIR` env 注入（`pi_rpc_client.py` spawn 链，白名单放行
+  PI_*）；契约 `test_v170_agent_dir_flag_resolves_profile_in_rpc_mode` 锁
+  「flag 在 --mode rpc 生效」的上游事实。上游 flag 无路径校验 → **禁止**
+  把用户可控路径传给该 flag（保持 host 固定 `.pi/agent` 目录语义）。
+- **OSC 7577 program resume（C27）= no-consumer**：terminal interactive 专
+  属；WebGIS RPC 面**永久禁止**嵌入终端 escape/CLI resume 命令。host env
+  白名单默认剥离 `OSC7577_TOKEN`（`tests/unit/test_pi_subprocess_env_allowlist.py`
+  —— vendor 侧在所有模式自删该 token，host 是第一道闸）。
+- **telemetry 移除（C28）**：本仓无 `PI_TELEMETRY`/`enableInstallTelemetry`
+  消费（rg 证据）；vendor 对 provider 的 attribution header 改恒发送，对
+  openai-completions 自建端点无功能影响。
+- **codemode `models.generateImages()`（C30）= 不向 GIS 暴露**：沙箱全局
+  非注册工具——工具面负例 `test_v170_surface_exposes_no_image_generation_tools`
+  锁定 toolsAdded ⊆ {webgis_map_intent, webgis_execute, tool_search,
+  codemode}。文生图**不得**用于地理观测/边界/统计结果生成。
+- **usage `imageOutput` 字段（C30）= defer**：TurnUsageCollector 只消费既有
+  字段；未知字段容忍（vendor additive），缓存节省无 usage 证据 → 不报告
+  （诚实 unknown，不谎报节省）。

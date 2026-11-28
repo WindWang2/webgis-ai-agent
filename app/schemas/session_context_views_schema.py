@@ -133,7 +133,10 @@ class SessionRuntimeResponse(BaseModel):
 
     turns = 账本最近 turn（含 attempt 链）；provider_health = 路由健康表
     白名单投影（进程级，无用户内容）；vendor_session_stats = vendor 视角
-    对账块（不可达时 available=false + reason，不伪造）。
+    对账块（不可达时 available=false + reason，不伪造）；
+    vendor_diagnostics = vendor stderr 有界诊断投影（GOAL-20261128-01 WP3：
+    封闭分类词表计数 + 最后一条 models.json 错误的脱敏有界消息；存储行均
+    已过 redact_paths/sanitize，无内部绝对路径/凭据出 API 面）。
     """
 
     model_config = ConfigDict(extra="allow")
@@ -144,6 +147,7 @@ class SessionRuntimeResponse(BaseModel):
     budget: Dict[str, Any] = Field(default_factory=dict)
     provider_health: Dict[str, Any] = Field(default_factory=dict)
     vendor_session_stats: Dict[str, Any] = Field(default_factory=dict)
+    vendor_diagnostics: Dict[str, Any] = Field(default_factory=dict)
 
 
 # ── G43 上下文资料视图 ────────────────────────────────────────────────────

@@ -255,6 +255,62 @@ def parse_provider_observation(line: "str | bytes") -> Optional[dict]:
     return {"status": status, "retry_after": retry_after}
 
 
+# ── WP3（GOAL-20261128-01，v1.7.0 #12523）：models.json 诊断行分类 ──────────
+#
+# v1.7.0 起 createAgentSessionServices() 把无效 models.json 作为
+# {type:"warning", message:"models.json error: ..."} 推入 runtime diagnostics；
+# RPC 模式经 writeDiagnosticsToStderr 在**启动与 session rebind 两个时机**
+# 落 stderr（main.ts startupDiagnostics + rpc-mode setRebindSession；stdout
+# 永远只走 RPC 协议）。行形态仍是 v1.6.0 的 `Warning: {message}` /
+# `Error: {message}`（diagnostics-stderr.ts），新增的只是这条 message。
+# contextWindow 等类型错误在上游 schema 校验层检出（model-config.ts，
+# v1.6.1→v1.7.0 零 diff）——变化的是"报出来"不是"检出"。
+#
+# 分类是**纯函数、封闭词表**：只钉上游有事实锚点的行形态。其余 Error/Warning
+# 行保持通用 vendor 诊断（不发明没有上游锚点的子类）。severity 直接取前缀
+# （warning ≠ fatal：vendor 只对 type:"error" 才 exit(1)，宿主不得把 warning
+# 升级为致命，也不得吞掉）。
+_MODELS_JSON_ERROR_RE = re.compile(
+    r"^(Error|Warning): models\.json error:( .*)?$", re.DOTALL
+)
+
+
+def classify_stderr_diagnostic(line: "str | bytes") -> Optional[dict]:
+    """stderr 诊断行 → 封闭词表 typed 分类 dict，或 None（无锚点行）。
+
+    返回形状（有界）：
+    - ``{"kind": "models_config_invalid", "severity": "warning"|"error",
+      "message": <≤200 字符>}`` —— v1.7.0 #12523 锚点。message 已由调用方
+      （PiStderrDiagnostics.record → redact_paths/sanitize）脱敏时才是安全
+      投影；本函数自身只做长度截断，**不承担脱敏**。
+    - ``{"kind": "provider_status", "severity": "info", "status": <int>,
+      "retry_after": <float|None>}`` —— 复用 provider-obs 结构化行解析
+      （C24），把状态码明着进诊断面（401/403=认证、429/5xx=不可用的判定
+      由消费方按 status 分桶，本函数不猜语义）。
+    - ``None`` —— 其余行（通用 vendor 诊断，走原有环/日志面）。
+    """
+    if isinstance(line, bytes):
+        line = line.decode("utf-8", errors="replace")
+    plain = _ANSI_ESCAPE_RE.sub("", line).strip()
+    match = _MODELS_JSON_ERROR_RE.match(plain)
+    if match is not None:
+        message = (match.group(2) or "").strip()
+        return {
+            "kind": "models_config_invalid",
+            "severity": "warning" if match.group(1) == "Warning" else "error",
+            "message": message[:200] if message else "",
+        }
+    obs = parse_provider_observation(plain)
+    if obs is not None:
+        return {
+            "kind": "provider_status",
+            "severity": "info",
+            "status": obs["status"],
+            "retry_after": obs["retry_after"],
+        }
+    return None
+
+
 # ── Config (CONFIG-04: env-tunable with safe defaults) ──────────────────────
 
 def _env_float(name: str, default: float) -> float:
@@ -364,7 +420,30 @@ class PiStderrDiagnostics:
         self._total += 1
 
     def snapshot(self) -> dict:
-        return {"total_lines": self._total, "recent": list(self._lines)}
+        """Bounded projection: raw ring + typed buckets（WP3，GOAL-20261128-01）。
+
+        ``kinds`` 是封闭分类词表上的计数（v1.7.0 models.json 诊断 +
+        provider-obs 状态行；无锚点的行不计入）；``models_config`` 携带最后
+        一条 models.json 错误的脱敏有界消息（severity/message）——供
+        /chat/sessions/{id}/runtime 与运维 doctor 定位，不承诺解释未消费的
+        失败类别（其余 stderr 行保持原始环，诚实未知）。
+        """
+        kinds: dict[str, int] = {}
+        models_config_last: Optional[dict] = None
+        for stored in self._lines:
+            classified = classify_stderr_diagnostic(stored)
+            if classified is None:
+                continue
+            kind = classified["kind"]
+            kinds[kind] = kinds.get(kind, 0) + 1
+            if kind == "models_config_invalid":
+                models_config_last = classified
+        snapshot: dict = {"total_lines": self._total, "recent": list(self._lines)}
+        if kinds:
+            snapshot["kinds"] = kinds
+        if models_config_last is not None:
+            snapshot["models_config"] = models_config_last
+        return snapshot
 
     def __len__(self) -> int:
         return len(self._lines)

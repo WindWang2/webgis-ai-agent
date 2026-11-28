@@ -315,6 +315,7 @@ async def get_session_runtime(
         logger.debug("[session-runtime] health snapshot unavailable", exc_info=True)
 
     vendor_stats: dict = {"available": False, "reason": "bridge_unavailable"}
+    bridge = None
     try:
         from app.agent_pi_bridge import get_pi_bridge
 
@@ -348,6 +349,23 @@ async def get_session_runtime(
     except Exception as exc:  # noqa: BLE001 — 诚实降级（超时/桥缺席/RPC 失败）
         vendor_stats = {"available": False, "reason": type(exc).__name__[:40]}
 
+    # WP3（GOAL-20261128-01）：vendor stderr 有界诊断投影。环存储行已脱敏
+    # （redact_paths + sanitize_error_msg，PiStderrDiagnostics.record），分类
+    # 词表封闭（models_config_invalid/provider_status）；桥缺席时如实空——
+    # 不伪造零计数为「无诊断」。
+    vendor_diagnostics: dict = {}
+    if bridge is not None:
+        try:
+            snapshot = bridge.rpc.stderr_diagnostics.snapshot()
+            if isinstance(snapshot, dict):
+                vendor_diagnostics = {
+                    k: snapshot[k]
+                    for k in ("total_lines", "recent", "kinds", "models_config")
+                    if k in snapshot
+                }
+        except Exception:  # noqa: BLE001 — 诊断投影绝不阻断聚合视图
+            logger.debug("[session-runtime] vendor diagnostics unavailable", exc_info=True)
+
     return SessionRuntimeResponse(
         session_id=session_id,
         turns=summary.get("recent_turns", []),
@@ -355,4 +373,5 @@ async def get_session_runtime(
         budget=summary.get("budget", {}),
         provider_health=health_view,
         vendor_session_stats=vendor_stats,
+        vendor_diagnostics=vendor_diagnostics,
     )
