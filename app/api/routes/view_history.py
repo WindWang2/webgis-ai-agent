@@ -171,16 +171,11 @@ async def post_view_anchor(
     )
 
     readings = await _view_history_readings(session_id)
-    ref = str(body.view_ref or "").strip() or "previous"
+    # 缺省语义（与工具一致）：缺省 = 最新一张（命名当前图）。
+    ref = str(body.view_ref or "").strip()
+    if not ref and readings["projection"]["epochs"]:
+        ref = str(readings["projection"]["epochs"][0]["epoch_seq"])
     resolution = _resolve_epoch(session_id, ref, readings)
-    if resolution.get("status") != "ok":
-        if ref == "previous" and resolution.get("reason") == "no_older_view":
-            # 缺省命名当前图：无更旧代时退化为最新一张
-            resolution = _resolve_epoch(
-                session_id,
-                str(readings["projection"]["epochs"][0]["epoch_seq"]),
-                readings,
-            )
     if resolution.get("status") != "ok":
         reason = str(resolution.get("reason") or "unknown_ref")
         raise _http(422, f"VIEW_REF_UNRESOLVABLE:{reason}", resolution.get("candidates"))

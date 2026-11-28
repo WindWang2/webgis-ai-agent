@@ -65,6 +65,7 @@ export function ViewHistoryPanel(): React.ReactElement | null {
     diff: { layers_removed_by_restore: string[]; layers_added_by_restore: string[]; checkpoint_layer_count: number; current_layer_count: number } | null;
   } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const refreshGenerationRef = useRef(0);
 
   useDialogFocus({ open: isOpen, containerRef, onEscape: closePanel, initialFocusSelector: '[data-view-history-focus]' });
 
@@ -76,14 +77,19 @@ export function ViewHistoryPanel(): React.ReactElement | null {
       setError(t('noSession'));
       return;
     }
+    const requestGeneration = ++refreshGenerationRef.current;
     setStatus((prev) => (prev === 'ready' ? 'ready' : 'loading'));
     try {
       const view = await fetchViewHistory(sid, cursor.ownerToken ?? null);
-      if (view.session_id !== sid) throw new Error('session mismatch');
+      // 会话切换/更新在飞响应竞态守卫（P3）：迟到响应只裁同代请求。
+      const now = getMapSpecSessionCursor();
+      if (requestGeneration !== refreshGenerationRef.current) return;
+      if (now.sessionId !== sid || view.session_id !== sid) throw new Error('session mismatch');
       setData(view);
       setStatus('ready');
       setError(null);
     } catch (err) {
+      if (requestGeneration !== refreshGenerationRef.current) return;
       setStatus('error');
       setError(err instanceof Error ? err.message : String(err));
     }

@@ -234,3 +234,53 @@ async def test_restore_content_already_current_typed(client):
             json={"view_ref": "1", "mode": "content"})
     assert preview.status_code == 200
     assert preview.json()["checkpoint"]["code"] == "already_current"
+
+
+async def test_anchor_limit_conflict_409(client):
+    store = MemorySessionStore()
+    _seed(store, "s9", [
+        _vp(1, [104.065, 30.659], 10.0, [103.85, 30.55, 104.25, 30.85])])
+    from app.services.gis_situation.view_history import (
+        ViewAnchor,
+        ANCHOR_REGISTRY_KEY,
+        MAX_VIEW_ANCHORS,
+    )
+    snapshot = {
+        "epoch_seq": 1, "origin": "user",
+        "camera": {"center": [104.065, 30.659], "zoom": 10.0},
+        "bounds": [103.85, 30.55, 104.25, 30.85],
+        "crosses_antimeridian": False, "map_revision": 1,
+        "camera_quality": "ok",
+    }
+    entries = {}
+    for i in range(MAX_VIEW_ANCHORS):
+        a = ViewAnchor(anchor_id=f"vwa-{i:012d}", label=f"锚点{i}", epoch=snapshot)
+        entries[a.anchor_id] = a.model_dump(mode="json")
+    store._map_state.setdefault("s9", {})[ANCHOR_REGISTRY_KEY] = entries
+    with patch("app.services.session_data.session_data_manager", new=store):
+        resp = await client.post(
+            "/api/v1/chat/sessions/s9/view-history/anchors",
+            json={"label": "超限锚点"})
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["code"] == "VIEW_ANCHOR_LIMIT"
+
+
+async def test_restore_invalid_mode_422(client):
+    store = MemorySessionStore()
+    _seed(store, "s10", [
+        _vp(1, [104.065, 30.659], 10.0, [103.85, 30.55, 104.25, 30.85])])
+    with patch("app.services.session_data.session_data_manager", new=store):
+        r1 = await client.post(
+            "/api/v1/chat/sessions/s10/view-history/restore",
+            json={"view_ref": "1", "mode": "explode"})
+        assert r1.status_code == 422
+        assert r1.json()["detail"]["code"] == "INVALID_MODE"
+        r2 = await client.post(
+            "/api/v1/chat/sessions/s10/view-history/restore/preview",
+            json={"view_ref": "1", "mode": "explode"})
+        assert r2.status_code == 422
+        assert r2.json()["detail"]["code"] == "INVALID_MODE"
+        r3 = await client.post(
+            "/api/v1/chat/sessions/s10/view-history/restore/preview",
+            json={"view_ref": "1", "mode": "view"})
+        assert r3.status_code == 200  # 合法面不受负面覆盖影响

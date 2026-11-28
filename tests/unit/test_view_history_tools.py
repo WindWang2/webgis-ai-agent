@@ -213,6 +213,8 @@ async def test_scope_antimeridian_split_boxes(registry):
         pytest.approx([179.0, 29.0, 180.0, 31.0]),
         pytest.approx([-180.0, 29.0, -179.5, 31.0]),
     ]
+    # P3：跨反子午线只带拆分 boxes（raw w>e bbox 不再并存 —— 误用面）
+    assert "bbox" not in result
 
 
 async def test_scope_invalid_data_mode(registry):
@@ -275,6 +277,9 @@ async def test_restore_content_requires_confirmation(registry):
     assert result["success"] is True
     assert result["confirmation_required"] is True
     assert result["command"] is None  # 工具面零突变（REST preview→confirm 才执行）
+    # P2-3：未发生的恢复不写导航游标
+    cursor = await session_data_manager.get_state_field(sid, "_situation_view_cursor")
+    assert cursor is None
 
 
 async def test_restore_invalid_mode(registry):
@@ -396,3 +401,87 @@ async def test_anchor_session_isolation(registry):
                              {"view_ref": "anchor:仅本会话"}, other)
     assert result["success"] is False
     assert result["reason"] in ("unknown_anchor", "empty_history")
+
+
+async def test_anchor_default_ref_names_newest_epoch(registry):
+    """P1-1 回归：缺省（不传 view_ref）= 命名**最新一张** —— 与工具描述
+    「缺省=最新一张」一致；有游标时也不得错挂到 older 代。"""
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85]),
+        _vp(2, center=[104.043, 30.642], zoom=12.0,
+            bounds=[103.95, 30.55, 104.08, 30.72]),
+        _vp(3, center=[104.083, 30.664], zoom=13.0,
+            bounds=[104.02, 30.58, 104.18, 30.75]),
+    ])
+    saved = await _dispatch(registry, "webgis_view_anchor",
+                            {"action": "save", "label": "缺省命名"}, sid)
+    assert saved["success"] is True
+    assert saved["epoch_seq"] == 3  # 最新一张（非 previous 的 2）
+    # 先做一次恢复（写游标 epoch 2），缺省命名仍指向最新代 3。
+    await _dispatch(registry, "webgis_view_restore", {"view_ref": "previous"}, sid)
+    saved2 = await _dispatch(registry, "webgis_view_anchor",
+                             {"action": "save", "label": "缺省命名2"}, sid)
+    assert saved2["success"] is True
+    assert saved2["epoch_seq"] == 3
+
+
+async def test_scope_pinned_anchor_drift_typed_refusal(registry):
+    """P1-3 回归：锚点快照后数据集 revision 前进 → typed 拒绝（逐 ref 列出），
+    绝不静默换数据（审查 C P1-3 的精确负例）。"""
+    from app.services.gis_situation.view_history import save_view_anchor
+    from app.services.session_data import session_data_manager as store
+
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85], revision=7),
+    ], mutation_revision=7)
+    await save_view_anchor(
+        sid, label="漂移视图",
+        epoch={
+            "epoch_seq": 1, "origin": "user",
+            "camera": {"center": [104.065, 30.659], "zoom": 10.0},
+            "bounds": [103.85, 30.55, 104.25, 30.85],
+            "crosses_antimeridian": False, "map_revision": 7,
+            "camera_quality": "ok",
+        },
+        data_revisions={"ref:ds-a": 3},
+    )
+
+    async def _fake_desc(sid_, ref):
+        # 数据已前进：锚点快照 3 → 当前 4（MapSpec revision 未动）
+        return {"content_revision": 4}
+
+    orig = store.get_ref_descriptor
+    store.get_ref_descriptor = _fake_desc  # type: ignore[method-assign]
+    try:
+        result = await _dispatch(registry, "webgis_view_scope",
+                                 {"view_ref": "anchor:漂移视图", "data_mode": "pinned"}, sid)
+    finally:
+        store.get_ref_descriptor = orig  # type: ignore[method-assign]
+    assert result["success"] is False
+    assert result["reason"] == "data_version_unavailable"
+    assert result["drifted_refs"] == ["ref:ds-a"]
+    assert "current_in_extent" in result["correction_hint"]
+
+
+async def test_scope_history_store_read_failed_distinct_reason(registry, monkeypatch):
+    """P3 回归：史面存储读失败 ≠ 空史 —— fail-closed 分型。"""
+    from app.services.session_data import session_data_manager as store
+
+    sid = _sid()
+
+    async def _boom(sid_, field):
+        raise RuntimeError("storage down")
+
+    orig = store.get_state_field
+    store.get_state_field = _boom  # type: ignore[method-assign]
+    try:
+        result = await _dispatch(registry, "webgis_view_scope",
+                                 {"view_ref": "previous"}, sid)
+    finally:
+        store.get_state_field = orig  # type: ignore[method-assign]
+    assert result["success"] is False
+    assert result["reason"] == "view_history_unavailable"

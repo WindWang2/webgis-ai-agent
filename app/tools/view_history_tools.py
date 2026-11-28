@@ -49,7 +49,9 @@ class WebViewScopeArgs(BaseModel):
         "current_in_extent",
         description=(
             "数据模式：current_in_extent=当前数据 × 历史范围（推荐）；"
-            "pinned=当时的数据版本（版本不可达时会被拒绝并给替代）"
+            "pinned=当时的数据版本（只在**命名锚点**上强成立 —— 锚点保存时"
+            "服务端快照了数据集版本；自动视图史的 pinned 会被如实拒绝并"
+            "引导先存锚点）"
         ),
     )
 
@@ -85,12 +87,14 @@ async def _load_view_history_inputs(session_id: str) -> Dict[str, Any]:
     )
     from app.services.session_data import session_data_manager
 
+    ledger_failed = False
     try:
         ledger = await session_data_manager.get_state_field(
             session_id, "_interaction_ir_ledger")
         ledger_events = ledger if isinstance(ledger, list) else []
-    except Exception:  # noqa: BLE001 — 史面读失败 = 句柄不可解析
+    except Exception:  # noqa: BLE001 — 读失败 ≠ 空史（如实分型，P3）
         ledger_events = []
+        ledger_failed = True
     corrupt: List[str] = []
     try:
         anchors = await load_view_anchors(session_id, corrupt=corrupt)
@@ -101,7 +105,7 @@ async def _load_view_history_inputs(session_id: str) -> Dict[str, Any]:
     except Exception:  # noqa: BLE001
         cursor = None
     return {"ledger": ledger_events, "anchors": anchors, "cursor": cursor,
-            "corrupt": corrupt}
+            "corrupt": corrupt, "ledger_read_failed": ledger_failed}
 
 
 def _unresolvable_result(
@@ -162,7 +166,8 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
             "unusable（无范围/句柄不可解析/历史数据版本不可达，附 reason 与"
             "correction_hint，绝不静默换成当前范围或整层分析）。"
             "\n数据模式：current_in_extent=当前数据 × 历史范围（推荐）；"
-            "pinned=当时的数据版本（不可达时拒绝并给替代）。"
+            "pinned=当时的数据版本 —— 只在命名锚点上强成立（锚点保存时快照"
+            "数据版本）；自动史的 pinned 拒绝并引导先存锚点。"
             "\n何时不用：用户指**选择集**（『刚才选的那些学校』）用 "
             "webgis_selection_scope；用户直接给了 bbox 直接用。"
         ),
@@ -180,6 +185,7 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
         failure_modes=("empty_history", "unknown_ref", "epoch_unavailable",
                        "no_older_view", "no_newer_view", "no_cursor",
                        "unknown_anchor", "anchor_ambiguous",
+                       "view_history_unavailable",
                        "no_verified_extent", "data_version_unavailable",
                        "invalid_data_mode"),
     )
@@ -204,6 +210,14 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
         )
 
         inputs = await _load_view_history_inputs(session_id)
+        if inputs.get("ledger_read_failed"):
+            # 存储读失败 ≠ 空史 —— fail-closed 分型（不误导「先浏览地图」）。
+            return {
+                "success": False, "status": "unusable",
+                "reason": "view_history_unavailable",
+                "correction_hint": "视图历史存储暂不可读，请稍后重试",
+                "view_ref": view_ref,
+            }
         projection = project_view_history(inputs["ledger"])
         resolution = resolve_view_ref(
             projection["epochs"], view_ref,
@@ -238,11 +252,12 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
             })
             return result
         if bbox[0] > bbox[2]:  # 跨反子午线（w>e）：拆两箱（selection_handles 同语义）
+            # 只带拆分后的 boxes —— 不再同时返回 raw bbox（w>e 形状喂给
+            # 只认 w<e 的空间工具会静默求反，属误用面；P3）。
             result["boxes"] = [
                 [bbox[0], bbox[1], 180.0, bbox[3]],
                 [-180.0, bbox[1], bbox[2], bbox[3]],
             ]
-            result["bbox"] = bbox  # 原样保留并附 crosses_antimeridian 披露
         else:
             result["bbox"] = bbox
         if epoch.get("camera_quality") == "degraded":
@@ -315,6 +330,39 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
                 return result
         else:
             result["data_freshness"] = "current"
+            # 数据可及性证据（有界）：当前 MapSpec sources 绑定的 ref 逐个
+            # 探活（descriptor 可读即在场；读失败如实计入 missing）。
+            try:
+                from app.services.mapspec.store import mapspec_store_instance
+                from app.services.session_data import session_data_manager
+                from app.services.mapspec_source import ref as source_ref
+
+                spec = await mapspec_store_instance.get_mapspec(session_id)
+                sources = spec.get("sources") if isinstance(spec, dict) else None
+                checked, missing = 0, []
+                if isinstance(sources, dict):
+                    for source in list(sources.values())[:8]:
+                        if not isinstance(source, dict):
+                            continue
+                        host_ref = source_ref(source)
+                        if not (isinstance(host_ref, str) and host_ref.startswith("ref:")):
+                            continue
+                        checked += 1
+                        try:
+                            descriptor = await session_data_manager.get_ref_descriptor(
+                                session_id, host_ref)
+                        except Exception:  # noqa: BLE001 — 探活失败 = 缺席
+                            descriptor = None
+                        if not isinstance(descriptor, dict) or not descriptor:
+                            missing.append(host_ref)
+                result["datasets_checked"] = checked
+                if missing:
+                    result["datasets_missing"] = missing[:8]
+                    result["disclosures"] = (result.get("disclosures") or []) + [
+                        f"{len(missing)} 个数据集不可达（已随当前地图绑定时点披露）",
+                    ]
+            except Exception:  # noqa: BLE001 — 证据面失败不阻断范围解析
+                pass
         result["data_mode"] = data_mode
         result["status"] = "usable"
         return result
@@ -428,17 +476,20 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
             )
             result["confirmation_required"] = True
 
-        # 导航游标（有界单条；previous/next 相对它单调游走 —— 无限环切断）
-        try:
-            newest = max(projection["epochs"], key=lambda e: e["epoch_seq"])
-            await save_view_cursor(
-                session_id,
-                epoch_seq=epoch_seq,
-                base_seq=int(newest["epoch_seq"]),
-            )
-            result["cursor_epoch_seq"] = epoch_seq
-        except Exception:  # noqa: BLE001 — 游标写失败不阻断恢复命令
-            logger.warning("[webgis_view_restore] cursor write failed", exc_info=True)
+        # 导航游标（有界单条；previous/next 相对它单调游走 —— 无限环切断）。
+        # P2-3：只 view 模式写 —— content 在工具面尚未发生（REST 确认门），
+        # 未发生的恢复不得占据导航位置（REST content 路径在回滚成功后自写）。
+        if mode == "view":
+            try:
+                newest = max(projection["epochs"], key=lambda e: e["epoch_seq"])
+                await save_view_cursor(
+                    session_id,
+                    epoch_seq=epoch_seq,
+                    base_seq=int(newest["epoch_seq"]),
+                )
+                result["cursor_epoch_seq"] = epoch_seq
+            except Exception:  # noqa: BLE001 — 游标写失败不阻断恢复命令
+                logger.warning("[webgis_view_restore] cursor write failed", exc_info=True)
         return result
 
     # ── anchor ───────────────────────────────────────────────────────────
@@ -533,19 +584,15 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
                     }
                 inputs = await _load_view_history_inputs(session_id)
                 projection = project_view_history(inputs["ledger"])
-                ref = str(view_ref or "").strip() or "previous"
-                # 缺省语义：没有游标时 previous 退化为最新一张（命名当前图）
+                # 缺省语义（与工具描述一致）：缺省 = **最新一张**（命名当前
+                # 图）—— 不是 previous（那是「上一张」，命名相邻更旧代）。
+                ref = str(view_ref or "").strip()
+                if not ref and projection["epochs"]:
+                    ref = str(projection["epochs"][0]["epoch_seq"])
                 resolution = resolve_view_ref(
                     projection["epochs"], ref,
                     cursor=inputs["cursor"], anchors=inputs["anchors"],
                 )
-                if resolution.get("status") != "ok":
-                    if ref == "previous" and resolution.get("reason") == "no_older_view":
-                        # 缺省命名当前图：无更旧代时退化为最新一张
-                        resolution = resolve_view_ref(
-                            projection["epochs"],
-                            str(projection["epochs"][0]["epoch_seq"]),
-                        )
                 if resolution.get("status") != "ok":
                     return _unresolvable_result(resolution, view_ref or ref)
                 epoch = dict(resolution["epoch"])

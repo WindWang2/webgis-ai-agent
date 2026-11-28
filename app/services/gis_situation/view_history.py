@@ -106,12 +106,15 @@ VIEW_REF_REASON_NO_CURSOR = "no_cursor"
 VIEW_REF_REASON_UNKNOWN_ANCHOR = "unknown_anchor"
 VIEW_REF_REASON_ANCHOR_AMBIGUOUS = "anchor_ambiguous"
 VIEW_REF_REASON_ANCHOR_EVICTED = "anchor_evicted"
+#: 存储读失败（≠ 空史 —— 诚实分型，P3）。
+VIEW_REF_REASON_HISTORY_UNAVAILABLE = "view_history_unavailable"
 VIEW_REF_REASONS = frozenset({
     VIEW_REF_REASON_EMPTY_HISTORY, VIEW_REF_REASON_UNKNOWN_REF,
     VIEW_REF_REASON_EPOCH_UNAVAILABLE, VIEW_REF_REASON_NO_OLDER_VIEW,
     VIEW_REF_REASON_NO_NEWER_VIEW, VIEW_REF_REASON_NO_CURSOR,
     VIEW_REF_REASON_UNKNOWN_ANCHOR, VIEW_REF_REASON_ANCHOR_AMBIGUOUS,
     VIEW_REF_REASON_ANCHOR_EVICTED,
+    VIEW_REF_REASON_HISTORY_UNAVAILABLE,
 })
 
 _ORIGINS = frozenset({"user", "agent"})
@@ -235,14 +238,21 @@ def _camera_of(payload: Mapping[str, object]) -> Optional[ViewCamera]:
 
 
 def _bounds_of(payload: Mapping[str, object]) -> Optional[list[float]]:
-    """载荷 bounds → 4 元有限数值或 None（非法 → None，不猜）。"""
+    """载荷 bounds → 规范化 4 元 [w,s,e,n] 或 None（非法 → None，不猜）。
+
+    s>n 视为客户端坐标序抖动，规范化交换（与 selection_handles._normalise_bbox
+    同语义）；w>e 保留（跨反子午线是合法几何状态，另行披露）。
+    """
     raw = payload.get("bounds")
     if not isinstance(raw, list) or len(raw) != 4:
         return None
     values = [_finite(v) for v in raw]
     if any(v is None for v in values):
         return None
-    return [float(v) for v in values]  # type: ignore[arg-type]
+    w, s, e, n = (float(v) for v in values)  # type: ignore[arg-type]
+    if s > n:
+        s, n = n, s
+    return [w, s, e, n]
 
 
 def _camera_quality(camera: ViewCamera, bounds: Optional[list[float]]) -> str:
@@ -279,10 +289,19 @@ def _visible_span(camera: ViewCamera, bounds: Optional[list[float]]) -> float:
     return max(360.0 / (2.0 ** zoom), 1e-6)
 
 
-def _is_significant(prev: ViewEpoch, camera: ViewCamera,
-                    bounds: Optional[list[float]]) -> bool:
-    """确定性显著性判据（满足其一即开新代）。"""
-    prev_cam = prev["camera"]
+def _is_significant(
+    prev_cam: ViewCamera,
+    prev_bounds: Optional[list[float]],
+    camera: ViewCamera,
+    bounds: Optional[list[float]],
+) -> bool:
+    """确定性显著性判据（满足其一即开新代）。
+
+    基线 = 该代**开代相机/范围**（P2-2）：微动更新不推进基线，否则增量式
+    缓慢平移永不越过「相对基线 25%」，长距离漂移不开代。
+    """
+    if prev_cam is None:
+        return True
     if abs(camera.get("zoom", 0.0) - prev_cam.get("zoom", 0.0)) >= SIGNIFICANT_ZOOM_DELTA:
         return True
     prev_bearing = prev_cam.get("bearing")
@@ -302,7 +321,7 @@ def _is_significant(prev: ViewEpoch, camera: ViewCamera,
         dlon = 360.0 - dlon
     dlat = abs(center[1] - prev_center[1])
     displacement = math.hypot(dlon, dlat)
-    span = _visible_span(prev_cam, prev["bounds"] or bounds)
+    span = _visible_span(prev_cam, prev_bounds if prev_bounds is not None else bounds)
     return displacement >= SIGNIFICANT_CENTER_FRACTION * span
 
 
@@ -357,6 +376,8 @@ def project_view_history(
 
     order = sorted(range(len(events)), key=lambda i: _seq_of(events[i], len(events) + i))
     epochs: List[ViewEpoch] = []
+    # 与 epochs 平行：各代 (开代相机, 开代范围) —— 显著性基线（P2-2）。
+    openings: List[tuple] = []
     skipped = 0
     restores = 0
     sel_state, sel_feed = _selection_tracker()
@@ -384,8 +405,13 @@ def project_view_history(
             and 0 <= revision_raw <= 10_000_000
             else None
         )
-        if epochs and not _is_significant(epochs[-1], camera, bounds):
+        baseline_cam, baseline_bounds = (
+            openings[-1] if openings else (None, None))
+        if epochs and not _is_significant(
+            baseline_cam, baseline_bounds, camera, bounds,
+        ):
             # 微动：原地更新当前代（最新状态胜出；开代序号/来源不变）。
+            # 显著性基线 = 开代相机（见 _is_significant docstring）。
             current = epochs[-1]
             current["camera"] = camera
             current["bounds"] = bounds
@@ -405,10 +431,16 @@ def project_view_history(
             "selection_epoch_seq": sel_state["seq"],
             "camera_quality": _camera_quality(camera, bounds),
         })
+        openings.append((camera, bounds))
+    # P2-4：当前停留代的选择归属回填 —— 开代之后、下一显著代之前的
+    # 选择事件属于**当前代**的停留期（框选发生在当前视口内）。
+    if epochs:
+        epochs[-1]["selection_epoch_seq"] = sel_state["seq"]
     evicted = 0
     if len(epochs) > bounded:
         evicted = len(epochs) - bounded
         epochs = epochs[-bounded:]
+        openings = openings[-bounded:]
     epochs.reverse()  # 新 → 旧输出（与 selection_history 同约定）
     return {
         "epochs": epochs,
@@ -484,6 +516,11 @@ def resolve_view_ref(
         cursor_epoch = _epoch_at(int(cursor.epoch_seq))
         if cursor_epoch is None:
             return {"status": "unresolvable", "reason": VIEW_REF_REASON_EPOCH_UNAVAILABLE}
+        # 恢复后用户又手动前进（出现比恢复时点基准更新的代）：前进链已被
+        # 手动导航覆盖 —— 如实不可解析（不绕回旧代假装前进，P2-1）。
+        newest_seq = max(e["epoch_seq"] for e in epochs)
+        if cursor.base_seq and newest_seq > int(cursor.base_seq):
+            return {"status": "unresolvable", "reason": VIEW_REF_REASON_NO_NEWER_VIEW}
         target = _newer_than(int(cursor.epoch_seq))
         if target is None:
             return {"status": "unresolvable", "reason": VIEW_REF_REASON_NO_NEWER_VIEW}

@@ -79,16 +79,16 @@ test.describe('journey-27 视图历史与受控恢复 @smoke', () => {
       .map((e) => e.payload['origin']);
     expect(origins).toContain('restore');
 
-    // 5) 命名锚点（save）→ 锚点列表渲染（桩回执）。
+    // 5) 命名锚点（save）→ 锚点列表渲染（桩回执）。有史代时输入框必在
+    //（渲染无条件，P3：不做可见性条件跳过）。
     const anchorInput = page.getByTestId('vh-anchor-input');
-    if (await anchorInput.isVisible()) {
-      await anchorInput.fill('武侯学区');
-      await page.getByText('保存当前').click();
-      await expect
-        .poll(() => world.viewHistoryRequests.some(
-          (r) => r.method === 'POST' && r.path === '/view-history/anchors',
-        ))
-        .toBe(true);
-    }
+    await expect(anchorInput).toBeVisible({ timeout: 10_000 });
+    await anchorInput.fill('武侯学区');
+    await page.getByText('保存当前').click();
+    await expect
+      .poll(() => world.viewHistoryRequests.some(
+        (r) => r.method === 'POST' && r.path === '/view-history/anchors',
+      ))
+      .toBe(true);
   });
 });

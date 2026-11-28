@@ -593,7 +593,9 @@ export async function installJourneyStubs(page: Page | BrowserContext, world: Jo
     if (world.viewHistory) return world.viewHistory;
     // 缺省：从已捕获的 viewport_settled 事件确定性合成（真实上行 → 面板有
     // 数据；无事件 → 空态）。
-    const viewports = world.interactionEvents.filter((e) => e.kind === 'viewport_settled');
+    // 与真实投影同语义：restore 落定不开代（导航不是新观测，P2-6）。
+    const viewports = world.interactionEvents.filter(
+      (e) => e.kind === 'viewport_settled' && e.payload['origin'] !== 'restore');
     const epochs = viewports.slice(-8).map((e, i) => ({
       epoch_seq: (viewports.length - Math.min(viewports.length, 8)) + i + 1,
       origin: (e.payload['origin'] as string) ?? 'user',

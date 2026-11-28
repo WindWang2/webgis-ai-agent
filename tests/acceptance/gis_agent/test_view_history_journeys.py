@@ -358,9 +358,10 @@ async def test_j8_antimeridian_and_degraded_disclosure(registry):
         pytest.approx([179.0, 20.0, 180.0, 40.0]),
         pytest.approx([-180.0, 20.0, -179.2, 40.0]),
     ]
-    # 披露在场：粗略范围（degraded）说明在结果里
-    assert any("粗略" in d or "degraded" in d.lower() for d in result.get("disclosures", [])) or \
-        result.get("camera_quality") == "degraded"
+    # 披露在场：粗略范围（degraded）说明**必须**在结果里（合法披露，非可选）
+    assert result.get("camera_quality") == "degraded"
+    assert isinstance(result.get("disclosures"), list) and result["disclosures"]
+    assert any("粗略" in d for d in result["disclosures"])
 
 
 # ── 验收：有界性 / 无限增长 / 高频事件率（性能对照）────────────────────────

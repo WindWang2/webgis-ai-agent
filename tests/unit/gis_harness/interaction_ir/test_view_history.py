@@ -443,3 +443,46 @@ def test_view_history_corpus(scenario_path: Path):
 
 def test_view_history_corpus_present():
     assert len(VH_SCENARIOS) >= 3
+
+
+def test_slow_incremental_drift_opens_epoch():
+    """P2-2 回归：显著性基线 = 开代相机 —— 增量式缓慢平移（每步 ~8% span）
+    累计跨越超过 25% 后必须开新代（基线不随微动推进）。"""
+    events = []
+    # span = 1.0 度（bounds [0,0,1,1]），每步位移 0.08（8% < 25%）
+    for i in range(1, 8):
+        center = [0.5 + i * 0.08, 0.5]
+        events.append(_viewport(i, center=center, zoom=10.0, bounds=[0.0, 0.0, 1.0, 1.0]))
+    result = project_view_history(events)
+    # 开代基线固定在 (0.58, 0.5)（第 1 步）：第 4 步累计位移 0.32 > 25% 开新代
+    seqs = [e["epoch_seq"] for e in result["epochs"]]
+    assert len(seqs) >= 2, f"slow drift must open a new epoch, got {seqs}"
+    assert result["epochs"][0]["camera"]["center"][0] == pytest.approx(0.5 + 7 * 0.08)
+
+
+def test_next_invalidated_by_manual_forward_navigation():
+    """P2-1 回归：恢复后用户又手动前进（出现比 base 更新的代）→ next 如实
+    不可解析（不绕回旧代假装前进）。"""
+    epochs = [_epoch(3), _epoch(7), _epoch(11), _epoch(13)]
+    r = resolve_view_ref(epochs, "next", cursor=ViewCursor(epoch_seq=7, base_seq=11))
+    assert r["status"] == "unresolvable"
+    assert r["reason"] == VIEW_REF_REASON_NO_NEWER_VIEW
+
+
+def test_selection_dwell_backfill_to_newest_epoch():
+    """P2-4 回归：开代之后的框选属于当前代停留期（回填到最新代）。"""
+    events = [
+        _viewport(1, center=CHENGDU, zoom=10.0, bounds=CHENGDU_BOUNDS),
+        _select(2, ["s1", "s2"]),
+    ]
+    epochs = project_view_history(_fold(events).events)["epochs"]
+    assert epochs[0]["epoch_seq"] == 1
+    assert epochs[0]["selection_epoch_seq"] == 2  # 停留期内的选择归属当前代
+
+
+def test_south_north_bounds_normalized():
+    """P3 回归：s>n 视为坐标序抖动，规范化交换（不丢弃合法范围）。"""
+    events = [_viewport(1, center=CHENGDU, zoom=10.0, bounds=[103.85, 30.85, 104.25, 30.55])]
+    epochs = project_view_history(events)["epochs"]
+    assert epochs[0]["bounds"] == [103.85, 30.55, 104.25, 30.85]
+    assert epochs[0]["camera_quality"] == "ok"
