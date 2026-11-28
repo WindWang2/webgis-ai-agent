@@ -13,3 +13,8 @@
 - 基线既有失败（c8d27ebb2 复现）：test_geocompute_execution.py ×1、test_geocompute_executor_v4.py ×3。
 - 共机 stash 事故：误 pop 共享 stash@{0}（GOAL-04 WIP）→ reset --hard 恢复，GOAL-04 stash 原样保留；本线后续禁用 stash。
 - 其余 geocompute 套件（31 文件）：631 passed / 5 skipped / 4 failed —— v6_routes::TestClusterMetrics + v7_cluster::TestAdminSurface ×3 全部在 pristine c8d27ebb2 detached worktree 复现（同全局 DB 环境债：admin 403）。**本线零回归**。
+
+## 交付记录（终态）
+- **PR: https://github.com/WindWang2/webgis-ai-agent/pull/2296**（base master @ c8d27ebb2，head zcode/goal-exact-partition-compute-20261128，14 commit）。
+- 终态门禁：本线核心 56 passed + perf 4 passed（exit 0）；邻接面零回归（6 失败均为 pristine master 复现的环境债）；Ruff 全绿；三轮独立审查（A/B 专家 + C 全量 + C 复审）P0/P1 清零、可行动 P2 清零。
+- 线上 CI 未等待（本地验证为交付依据）；worktree 保留供集成，未自动 merge。
