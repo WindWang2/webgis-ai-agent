@@ -24,5 +24,18 @@
 - 两轮 journey：46 passed ×2（无 flake）+ perf 4 passed ×2。修复后全量 54 unit + 4 perf 绿（commit af904aaae）。
 - 环境事故记录：审查期间 B 曾观察到 data_fabric/security.py 瞬时未解析合并标记 —— 系主 Agent 同窗编辑窗口（共机单写者纪律内），最终 `git diff HEAD` 为空、套件复跑全绿。
 
-## Round 1 · C 独立全量审查（进行中）
-- C 阅读原始需求 + 全部 commit + 完整 diff + 自跑套件；对抗面：指纹碰撞域、重派×缓存并发、secondary-too-large 校验盲区、reuse 证据覆盖、evidence 泄漏面、ADR/PR 数字诚实性。待回填。
+## Round 1 · C 独立全量审查（已完成，verdict: **mergeable**，0 P0/P1）
+- C 自跑：54 unit + 4 perf + ruff 全绿（exit 0）；基线失败清单与本线 triage 完全一致；基准数字与 ADR/PR 文档逐项核对诚实。
+- 对抗面 a-i 全部「verified clean」：tile 指纹域（parameters ∈ node_fp 验证）、重派×缓存并发、secondary-too-large 执行面正确（缺测试 = F2）、门序/证据卫生、复用合并的 metadata 回填、证据无载荷泄漏、死代码（F5）、安全（PartitionSpec 全有界/键服务端派生/匿名拒绝/跨会话前置）、文档诚实（LRU 256 与常量一致；eager caveat 已标注）。
+- 9 项发现（1 P2 + 1 P2 + 7 P3）→ 全部在 39cfeb286 关闭：
+  - F1 partition×非 durable 策略 = 静默丢弃面 → typed 校验拒绝（+测试）。
+  - F2 SECONDARY_TOO_LARGE 零测试覆盖 → strict/fallback 双路测试 + 回执机器码。
+  - F3 形状错误 typed codes 浮出（DEGENERATE/EMPTY/UNRESOLVABLE）+断言钉住。
+  - F4 fallback 集纳入 UNRESOLVABLE；MISALIGNED 排除理由成文。
+  - F5 死代码 owner/halo 切片孪生删除。
+  - F6 dropped_nonowner 标量诚实投影。
+  - F7 J2 钉 partition_tiles；J4 升级为 multiset oracle。
+  - F8 陈旧 docstring/PR_BODY 计数刷新 + 空白修整。
+  - F9 elementwise 第二 features 载荷 typed 拒绝（原 fail-open 落邻域分支）。
+
+## Round 2 · C 复审修复 diff（进行中）
