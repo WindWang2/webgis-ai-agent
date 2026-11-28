@@ -667,6 +667,11 @@ def _layout_item(component: Dict[str, Any], *, revision: int,
             status, ev_class = STATUS_DEGRADED, EVIDENCE_STRUCTURAL
             reason = "component_not_mounted"
             observed = "enabled component not mounted in live DOM"
+        elif status == STATUS_UNKNOWN and mounted:
+            # 无 ACK 时真实 DOM 观察是 L2 证据（closed-loop：newer
+            # observation）—— mounted 即可验收挂载面。
+            status, ev_class = STATUS_VERIFIED, EVIDENCE_STRUCTURAL
+            observed = "component mounted in live DOM at current revision"
 
     # 结构化组件布局 findings（overlap/offscreen —— 既有确定性派生）。
     for finding in (findings_by_id.get(component_id) or [])[:MAX_EVIDENCE_PER_ITEM]:
@@ -736,15 +741,30 @@ def _format_item(fmt: str, spec: Dict[str, Any], *, revision: int,
         )
 
     if fmt == "live":
-        # live verified：身份匹配的真实观察 + style/idle 收敛。
+        # live verified：身份匹配的真实观察 + style/idle 收敛；runtime
+        # error 环非空 = 渲染不完整（J3：缺 glyph/瓦片不得冒充 complete）。
         if obs_ok and isinstance(observation, dict):
             evidence.append(_evidence(EVIDENCE_STRUCTURAL, SOURCE_OBSERVATION,
                                       revision, "live_observation"))
             style_loaded = observation.get("style_loaded") is True
             map_idle = observation.get("map_idle") is not False
-            if style_loaded and map_idle:
+            raw_errors = [
+                e for e in (observation.get("runtime_errors") or [])
+                if isinstance(e, dict)
+            ]
+            if style_loaded and map_idle and not raw_errors:
                 return _base(STATUS_VERIFIED, EVIDENCE_STRUCTURAL,
                              "browser rendering observed at current revision")
+            if style_loaded and map_idle:
+                code, _sev = _runtime_error_classified(
+                    str(raw_errors[0].get("message") or ""))
+                evidence.append(_evidence(EVIDENCE_HEURISTIC,
+                                          SOURCE_RUNTIME_ERROR, revision, code))
+                return _base(
+                    STATUS_DEGRADED, EVIDENCE_STRUCTURAL,
+                    "browser rendering observed at current revision",
+                    observed=f"runtime error ring non-empty ({code})",
+                    reason=code)
             return _base(STATUS_DEGRADED, EVIDENCE_STRUCTURAL,
                          "browser rendering observed at current revision",
                          observed=f"style_loaded={style_loaded} map_idle={map_idle}",

@@ -121,6 +121,15 @@ async def build_acceptance_report(
         observation = None
     apply_ack = observation.get("apply_ack") if observation else None
 
+    # J7 多画幅：请求 frame_id 时从观察 frames 块提取该帧真实观察
+    # （identity 由投影侧统一对账 —— 词表外 mode/非法形状已被 DTO 归 None）。
+    frame_observation: Optional[Dict[str, Any]] = None
+    if frame_id and isinstance(observation, dict):
+        for entry in observation.get("frames") or []:
+            if isinstance(entry, dict) and entry.get("frame_id") == frame_id:
+                frame_observation = entry
+                break
+
     receipts_raw: Any = None
     try:
         plan = await load_session_plan(session_id)
@@ -153,6 +162,7 @@ async def build_acceptance_report(
         apply_ack=apply_ack if isinstance(apply_ack, dict) else None,
         observation=observation,
         export_receipts=receipts,
+        frame_observation=frame_observation,
     )
     return {
         "report": report.to_dict(),

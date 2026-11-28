@@ -136,8 +136,15 @@ def _layer_kind(layer: Dict[str, Any]) -> str:
 
 
 def _is_raster_source_layer(layer: Dict[str, Any]) -> bool:
-    """层是否承载栅格底图/栅格影像（矢量链固有限制的判定输入）。"""
-    return _layer_kind(layer) in ("raster", "raster-dem", "background")
+    """层是否承载栅格**底图/影像**（矢量链固有限制的判定输入）。
+
+    数值栅格表达层（``raster_style`` 在场 —— G26 冻结绑定语义）由混合/
+    真矢量链以地理对齐窗口嵌入（raster_window_embedded），**不是**底图
+    省略语义；无 raster_style 的 raster 层才按底图省略披露。
+    """
+    if _layer_kind(layer) not in ("raster", "raster-dem", "background"):
+        return False
+    return not layer.get("raster_style")
 
 
 def _row(format_: str, scope_kind: str, scope_id: str, support: str,
