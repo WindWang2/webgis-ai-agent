@@ -136,15 +136,18 @@ class TestAssignAndMerge:
         assert len(assigned[0]) == 1  # fail-open：不静默丢失
 
     def test_merge_dedup_and_metadata(self):
+        """GOAL-20261128-05：合并不再做内容去重 —— 源内真实重复保留。"""
         f1 = {"type": "Feature", "geometry": {"type": "Point",
                                               "coordinates": [1, 2]},
               "properties": {"a": 1}}
-        f2 = dict(f1)  # 内容相同（halo 复制）
+        f2 = dict(f1)  # 内容相同 = 源内真实重复（不是 halo 副本）
         payload = P.merge_vector_payloads(
             [{"features": [f1, f1]}, {"features": [f2]}], node_id="n")
-        assert len(payload["features"]) == 1
-        assert payload["metadata"]["partition_merge"]["dedup_removed"] == 2
+        # 三个输入要素全部保留（旧语义塌缩为 1 —— 塌缩真实重复是缺陷）
+        assert len(payload["features"]) == 3
+        assert payload["metadata"]["partition_merge"]["dedup_removed"] == 0
         assert payload["metadata"]["partition_merge"]["tiles"] == 2
+        assert payload["metadata"]["partition_merge"]["rows"] == 3
 
     def test_feature_identity_stable(self):
         f = {"type": "Feature", "geometry": {"type": "Point",
@@ -165,13 +168,40 @@ class TestPartitionGuard:
         with pytest.raises(Exception, match="non-partitionable"):
             P.ensure_partition_supported(node)
 
-    def test_supported_categories_pass(self):
+    def test_supported_operators_pass(self):
+        """GOAL-20261128-05 WP1：资格按**算子**裁决（不再是类别放行）。"""
         from app.services.geocompute.plan import ExecutionNode, NodeCategory
 
-        for cat in (NodeCategory.FILTER, NodeCategory.VECTOR_OPERATION,
-                    NodeCategory.RASTER_WINDOW_OPERATION):
-            node = ExecutionNode(node_id="n", category=cat)
-            P.ensure_partition_supported(node)  # 不抛
+        P.ensure_partition_supported(ExecutionNode(
+            node_id="n", category=NodeCategory.FILTER))  # 不抛
+        P.ensure_partition_supported(ExecutionNode(
+            node_id="n", category=NodeCategory.VECTOR_OPERATION,
+            operation="buffer", parameters={"dissolve": False}))  # 不抛
+        P.ensure_partition_supported(ExecutionNode(
+            node_id="n", category=NodeCategory.VECTOR_OPERATION,
+            operation="clip"))  # 不抛（GLOBAL_SECONDARY 可证明）
+        P.ensure_partition_supported(ExecutionNode(
+            node_id="n", category=NodeCategory.RASTER_WINDOW_OPERATION,
+            operation="raster_calculator"))  # 不抛（单输入）
+
+    def test_unprovable_operators_typed_rejected(self):
+        """dissolve / buffer(dissolve=True) / resample / 未知 op：不可证明
+        → typed PARTITION_UNSUPPORTED（fail-closed，绝不猜）。"""
+        from app.services.geocompute.plan import ExecutionNode, NodeCategory
+
+        for node in (
+            ExecutionNode(node_id="d", category=NodeCategory.VECTOR_OPERATION,
+                          operation="dissolve"),
+            ExecutionNode(node_id="b", category=NodeCategory.VECTOR_OPERATION,
+                          operation="buffer", parameters={"dissolve": True}),
+            ExecutionNode(node_id="r", category=NodeCategory.RASTER_WINDOW_OPERATION,
+                          operation="resample"),
+            ExecutionNode(node_id="v", category=NodeCategory.VECTOR_OPERATION,
+                          operation="voronoi"),  # 未声明算子
+            ExecutionNode(node_id="w", category=NodeCategory.VECTOR_OPERATION),  # 无 op
+        ):
+            with pytest.raises(Exception, match="partition"):
+                P.ensure_partition_supported(node)
 
 
 # ═══════════════════════ executor fan-out（eager 端到端）═════════════════════
@@ -308,15 +338,19 @@ class TestPartitionE2E:
         assert ev.rows_emitted == len(feats)
         assert ev.output_summary.get("partition_dedup_removed", 0) == 0
 
-    def test_vector_partition_halo_dedup(self, engine_env):
-        """halo 邻域复制 → tile 输入超分配 → 合并去重恢复行数守恒。"""
+    def test_vector_partition_halo_owner_exact(self, engine_env):
+        """halo 声明不再复制计算（owner 唯一）：真实重复保留、行数守恒。
+
+        GOAL-20261128-05：旧语义 halo 邻域复制 + 内容指纹去重（塌缩真实
+        重复）；新语义 owner 半开 cell 唯一分配 —— 靠近内界的要素恰属一
+        格，无复制无去重，输出 = 全量过滤。"""
         from app.services.geocompute.executor import GeoExecutionEngine
         from app.services.geocompute.plan import ExecutionPlan, ExecutionRunStatus
         from app.services.geocompute import graph
 
         # bbox 由要素推导（116..117 × 39..40）→ 2×2 网格内界 x=116.5/
         # y=39.5，halo = 0.2×0.5° = 0.1°。放在内界 ±0.0005° 的两个点
-        # 落入相邻格的 halo → 被多个 tile 复制计算 → 合并去重吸收。
+        # 分别被唯一 owner 格负责（旧语义会被邻格 halo 复制再内容去重）。
         feats = [
             {"type": "Feature", "geometry": {"type": "Point",
                                              "coordinates": [116.0, 39.0]},
@@ -341,9 +375,9 @@ class TestPartitionE2E:
         ev = run.evidence["filt"]
         assert ev.status == "completed"
         assert ev.output_summary.get("partition_tiles") == 4
-        # halo 复制被合并去重吸收：最终行数 == 输入行数
+        # owner 精确：输出行数 == 输入行数，无去重发生
         assert ev.rows_emitted == len(feats)
-        assert ev.output_summary.get("partition_dedup_removed", 0) > 0
+        assert ev.output_summary.get("partition_dedup_removed", 0) == 0
 
     def test_partition_on_unsupported_category_fails_honest(self, engine_env):
         from app.services.geocompute.executor import GeoExecutionEngine

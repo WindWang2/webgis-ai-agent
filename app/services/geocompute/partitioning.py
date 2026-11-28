@@ -10,17 +10,24 @@ seam 语义（唯一真相，merge 与 plan 共同遵守）：
   （``halo_px`` 外扩、钳在栅格界内）。分区 job 在 **halo 窗口**上计算，
   合并时只把 **core 窗口**写回输出网格（halo 裁除）；core 并集 = 全幅、
   互不重叠 → 输出确定性，CRS/transform 与源一致。
-- **vector_grid**：bbox 网格；要素按**代表点**（几何 bbox 中心）唯一
-  分配到格（无 halo 时零复制零丢失）；``halo_ratio`` 外扩的 halo bbox
-  用于**邻域复制**（同一要素可进多个分区 job），合并按内容指纹去重 ——
-  内容相同的要素塌缩为一个（诚实边界：真正的源内重复也被塌缩，
-  语义上与「同内容要素」不可区分）。
+- **vector_grid**：bbox 网格；要素按**代表点**用**半开 owner cell**（右/
+  上边界归右/上格，域内最后一行/列闭）唯一分配到恰一个格（owner）——
+  ``halo_ratio`` 外扩的 halo bbox 仅用于 NEIGHBORHOOD 类契约的邻域复制
+  （当前 wired 向量算子无此类；ELEMENTWISE/GLOBAL_SECONDARY 只对 owner
+  格求值）。合并 = 按分区序拼接 owner 输出，**无内容去重** —— 真实
+  重复要素保留、halo 副本按构造即不产生重复输出（GOAL-20261128-05：
+  旧「内容指纹去重」会把源内真实重复塌缩，已废弃）。
 - CRS：分区与合并只携带/回写 CRS 元数据，绝不重投影（重投影是显式
   reproject 节点的职责）。
 
+算子资格：类别词表只是第一道门；每算子的等价类（ELEMENTWISE /
+NEIGHBORHOOD / GLOBAL_SECONDARY / GLOBAL）由 ``partition_contract``
+裁决 —— 不可证明即拒绝（或显式 fallback_full 政策下的全量回退）。
+
 自适应与偏斜：``adaptive_tile_count`` 按内存预算/行数下界收缩 tile 数
-（小输入不值得 fan-out）；``detect_skew`` 在合并后给出偏斜报告（证据，
-不自动重切 —— 重切是后续版本的工作）。
+（小输入不值得 fan-out）；``detect_skew`` 在合并后给出偏斜报告，
+``estimate_partition_skew`` 在**派发前**对 owner 行数分布给出同一口径
+的估计（GOAL-20261128-05 WP4：执行前证据）。
 """
 from __future__ import annotations
 
@@ -52,19 +59,34 @@ PARTITIONABLE_CATEGORIES: frozenset[str] = frozenset({
 
 
 def ensure_partition_supported(node: Any) -> None:
-    """partition 声明 × 类别的支持性校验（执行期；typed 拒绝）。"""
-    category = getattr(node, "category", None)
-    value = getattr(category, "value", str(category))
-    if value not in PARTITIONABLE_CATEGORIES:
+    """partition 声明 × 算子契约的支持性校验（执行期；typed 拒绝）。
+
+    GOAL-20261128-05 WP1：类别词表只是第一道门，真正裁决来自
+    ``partition_contract.require_provable_partition`` —— 每个具体算子
+    必须有可证明的分区等价类，否则 typed ``PARTITION_UNSUPPORTED``
+    （绝不静默按普通/错误语义执行）。
+    """
+    from app.services.geocompute.partition_contract import (
+        PartitionUnsupported,
+        require_provable_partition,
+    )
+
+    try:
+        require_provable_partition(node)
+    except PartitionUnsupported as exc:
         err = NodeExecutionError(
-            f"partition declared on non-partitionable category '{value}' "
-            f"(wired: {', '.join(sorted(PARTITIONABLE_CATEGORIES))})",
+            f"partition declared on an operator without provable "
+            f"partition semantics: {exc.reason}",
             retry_safe=False,
-            details={"node_id": getattr(node, "node_id", ""),
-                     "category": value, "reason": "PARTITION_UNSUPPORTED"},
+            details={
+                "node_id": getattr(node, "node_id", ""),
+                "reason": exc.details.get("reason", "PARTITION_UNSUPPORTED"),
+                **({"category": exc.details["category"]}
+                   if exc.details.get("category") else {}),
+            },
         )
-        err.code = "PARTITION_UNSUPPORTED"  # typed 语义码（证据/REST 投影）
-        raise err
+        err.code = exc.details.get("reason", "PARTITION_UNSUPPORTED")
+        raise err from exc
 
 
 # ═════════════════════════════ 分区计划（纯数据 + 纯函数）═════════════════════════════
@@ -97,13 +119,21 @@ class RasterPartition:
 
 @dataclass(frozen=True)
 class VectorPartition:
-    """vector 分区（bbox 元数据；GeoJSON 坐标域）。"""
+    """vector 分区（bbox 元数据；GeoJSON 坐标域）。
+
+    ``bbox`` 是 **owner cell**：半开域（右/上边界 ``< x1`` 归邻格），仅
+    网格最后一列/行闭（``<= x1``）—— 代表点落在共享边界时恰属一格，
+    所有权判定是**局部**的（worker 只持有本格元数据即可裁决）。
+    """
 
     index: int
-    #: 分配 bbox（代表点落入此格 → 该格负责此要素）
+    #: owner cell（半开；最后一列/行闭）。代表点 ∈ 此格 → 本格负责该要素。
     bbox: tuple[float, float, float, float]
-    #: halo bbox（分配 bbox 外扩；邻域复制的过滤域）
+    #: halo bbox（owner cell 外扩；仅 NEIGHBORHOOD 契约的邻域复制使用）
     halo_bbox: tuple[float, float, float, float]
+    #: 本格是否网格最后一列/行（决定 owner cell 上界的闭/开）
+    last_x: bool = True
+    last_y: bool = True
 
     def to_meta(self) -> VectorPartitionRecord:
         return {"index": self.index, "bbox": list(self.bbox),
@@ -260,6 +290,8 @@ def plan_vector(
                 index=idx,
                 bbox=(x0, y0, x1, y1),
                 halo_bbox=(x0 - hx, y0 - hy, x1 + hx, y1 + hy),
+                last_x=(c == cols - 1),
+                last_y=(r == rows - 1),
             ))
             idx += 1
     return PartitionPlan(scheme="vector_grid", crs=crs, tiles=len(parts),
@@ -309,12 +341,35 @@ def in_bbox(pt: tuple[float, float], bbox: tuple[float, float, float, float],
     return (x0 < x < x1) and (y0 < y < y1)
 
 
+def in_owner_bbox(
+    pt: Optional[tuple[float, float]],
+    owner_bbox: tuple[float, float, float, float],
+    *,
+    last_x: bool = True,
+    last_y: bool = True,
+) -> bool:
+    """半开 owner cell 判定（GOAL-20261128-05 WP2）。
+
+    右/上边界归右/上格（``< x1``）；网格最后一列/行闭（``<= x1``）——
+    共享边界的代表点恰属一格，所有权判定局部且确定。``pt=None`` 返回
+    False（不可判定 → 调用方的 partition-0 兜底规则）。
+    """
+    if pt is None:
+        return False
+    x, y = pt
+    x0, y0, x1, y1 = owner_bbox
+    ok_x = (x0 <= x <= x1) if last_x else (x0 <= x < x1)
+    ok_y = (y0 <= y <= y1) if last_y else (y0 <= y < y1)
+    return ok_x and ok_y
+
+
 def assign_features(
     features: list[GeoJSONFeature], partitions: list[VectorPartition]
 ) -> dict[int, list[GeoJSONFeature]]:
-    """代表点分配（无 halo 时零复制零丢失；代表点无法计算的要素**保留在
-    分区 0** —— fail-open 丢弃会造成静默数据丢失，绝不）。
+    """owner 分配（半开 cell；零复制零丢失）。
 
+    代表点落入恰一个 owner cell；不可判定（几何缺失/域外浮点边界）→
+    **partition 0 兜底** —— fail-open 丢弃会造成静默数据丢失，绝不。
     返回 {partition_index: [feature, ...]}（缺省格为空表）。
     """
     out: dict[int, list[GeoJSONFeature]] = {p.index: [] for p in partitions}
@@ -325,13 +380,41 @@ def assign_features(
         target: Optional[int] = None
         if pt is not None:
             for p in partitions:
-                if in_bbox(pt, p.bbox):
+                if in_owner_bbox(pt, p.bbox, last_x=p.last_x, last_y=p.last_y):
                     target = p.index
                     break
         if target is None:
             target = partitions[0].index
         out[target].append(feature)
     return out
+
+
+def slice_features_for_owner(
+    features: list[GeoJSONFeature],
+    partition: VectorPartition,
+    all_partitions: list[VectorPartition],
+) -> tuple[list[GeoJSONFeature], int]:
+    """owner 切片（worker 侧；ELEMENTWISE/GLOBAL_SECONDARY 契约）。
+
+    只保留 owner == 本分区的要素（判定与 ``assign_features`` 同一规则：
+    半开 cell 局部判定 + partition-0 兜底）。返回 ``(kept,
+    dropped_nonowner)`` —— dropped 仅用于证据（这些要素由它们的 owner
+    格负责，本格按构造不产生其输出）。
+    """
+    fallback_index = all_partitions[0].index if all_partitions else partition.index
+    kept: list[GeoJSONFeature] = []
+    dropped = 0
+    for f in features:
+        pt = representative_point(f)
+        if in_owner_bbox(pt, partition.bbox,
+                         last_x=partition.last_x, last_y=partition.last_y):
+            kept.append(f)
+        elif pt is None and partition.index == fallback_index:
+            # 不可判定 → owner 兜底格（与 assign_features 同一规则）。
+            kept.append(f)
+        else:
+            dropped += 1
+    return kept, dropped
 
 
 def slice_features_for_halo(
@@ -359,33 +442,43 @@ def merge_vector_payloads(
     *,
     node_id: str,
 ) -> dict[str, Any]:
-    """vector 合并：拼接 + 内容指纹去重（seam 语义见模块 docstring）。
+    """vector 合并：**按分区序拼接 owner 输出，无内容去重**（GOAL-20261128-05）。
+
+    正确性论证：owner 切片是输入的一个划分（每要素恰属一个 tile），tile
+    对 owned 输入的求值与全量执行逐要素一致（ELEMENTWISE/GLOBAL_SECONDARY
+    契约）→ 拼接 ≡ 全量（multiset 相等、顺序 = 分区序 ≡ 源序的分段拼接，
+    tile 完成顺序不影响 —— 本函数只按分区序号排序拼接）。真实重复要素
+    各自拥有独立 owner → 保留；halo 副本只出现在 NEIGHBORHOOD 契约
+    （wired 向量算子暂无），其输出由 owner 裁除，不进合并。
 
     tile_payloads：各分区 job 的输出载荷（features）。输出 metadata 记录
-    ``partition`` 合并证据（tiles/输入行/去重后行）。
+    ``partition_merge`` 证据（tiles/输入行/切片裁除数）。
     """
-    seen: set[str] = set()
     merged: list[dict[str, Any]] = []
     input_rows = 0
+    dropped_nonowner = 0
     for payload in tile_payloads:
         feats = payload.get("features") or []
         input_rows += len(feats)
-        for f in feats:
-            ident = feature_identity(f)
-            if ident in seen:
-                continue
-            seen.add(ident)
-            merged.append(f)
+        merged.extend(feats)
+        slice_meta = (payload.get("metadata") or {}).get("partition_slice")
+        if isinstance(slice_meta, dict):
+            dropped_nonowner += int(slice_meta.get("dropped_nonowner", 0) or 0)
     meta = {"partition_merge": {
         "tiles": len(tile_payloads), "input_rows": input_rows,
-        "rows": len(merged), "dedup_removed": input_rows - len(merged),
+        "rows": len(merged),
+        # 旧语义（内容指纹去重）的拆除证据：0 恒成立 —— 去重不再存在。
+        "dedup_removed": 0,
+        "dropped_nonowner": dropped_nonowner,
     }}
     # metadata 合并：分区 job 的业务 metadata（首 tile 基础上叠加）
     base_meta: dict[str, Any] = {}
     for payload in tile_payloads:
         m = payload.get("metadata")
         if isinstance(m, dict) and m:
-            base_meta.update({k: v for k, v in m.items() if k != "partition_merge"})
+            base_meta.update({k: v for k, v in m.items()
+                              if k not in ("partition_merge", "partition_slice",
+                                           "partition")})
             break
     base_meta.update(meta)
     return {"features": merged, "metadata": base_meta}
@@ -416,6 +509,20 @@ def detect_skew(row_counts: list[int]) -> SkewReport | None:
         "mean_rows": round(mean, 1),
         "counts": counts[:64],  # 有界证据
     }
+
+
+def estimate_partition_skew(owned_counts: list[int]) -> SkewReport | None:
+    """**派发前**偏斜估计（WP4）：与 detect_skew 同一阈值/口径，输入是
+    planning 期的 owner 行数分布（不是完成后的真实计数）。
+
+    返回 None = 无偏斜证据（均匀或样本不足）；否则报告携带 ``phase:
+    "pre_dispatch"`` 标记，与事后报告区分。
+    """
+    report = detect_skew(owned_counts)
+    if report is None:
+        return None
+    report["phase"] = "pre_dispatch"
+    return report
 
 
 # ═══════════════════════ raster 裁剪/镶嵌（lib 委托的薄接线）═══════════════════════

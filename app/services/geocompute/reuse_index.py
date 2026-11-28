@@ -30,6 +30,13 @@ logger = logging.getLogger(__name__)
 #: 每 owner 的结果条目上限（写入时按 created_at LRU 剪枝，audit step 3）。
 MAX_RESULTS_PER_OWNER = 64
 
+#: 分区 tile 条目（键带 ``pt`` 前缀，GOAL-20261128-05 WP3）的独立每 owner
+#: 预算 —— 与节点条目分桶剪枝，互不挤占。
+TILE_RESULTS_PER_OWNER = 256
+
+#: tile 键命名空间前缀（partition_cache.tile_cache_key 的写入侧镜像）。
+_TILE_KEY_PREFIX = "pt"
+
 
 def _default_session_factory():
     # 返回 **Session 实例**（jobs 层同一纪律；sessionmaker 在 SQLAlchemy 2.0
@@ -59,6 +66,7 @@ def record_result(
     upstream_fingerprints: Optional[dict[str, str]],
     max_per_owner: int = MAX_RESULTS_PER_OWNER,
     org_id: Optional[str] = None,
+    tile: bool = False,
 ) -> bool:
     """记录（或刷新）一条复用索引；写入时把该 owner 剪枝到 ``max_per_owner``。
 
@@ -70,6 +78,10 @@ def record_result(
     就位前/就位后都用 bulk delete 清掉该键的**全部**既有行（含历史竞态
     留下的重复行）再插入 —— read-one→delete-one 会漏删重复行，让它们
     永久驻留并被无 order_by 的读取方随机消费。
+
+    GOAL-20261128-05：``tile=True``（分区 tile 条目，键带 ``pt`` 前缀）
+    与节点条目在同一表内按命名空间分桶 —— LRU 剪枝互不可见，tile 命中
+    流量不挤占节点级复用预算（tile 域独立 256/owner）。
     """
     if not owner_scope or not node_fingerprint or not result_ref or not session_id:
         return False
@@ -77,6 +89,8 @@ def record_result(
     # 复用别人的 result_ref/session_id。这类 scope 不进跨进程索引。
     if owner_scope == "anonymous":
         return False
+    if tile:
+        max_per_owner = TILE_RESULTS_PER_OWNER
     try:
         with session_factory() as db:
             from app.models.db_model import Conversation, User, GeoComputeNodeResult
@@ -97,7 +111,7 @@ def record_result(
             # 新行（bulk delete 一并清掉竞态重复行）。
             db.query(GeoComputeNodeResult).filter(
                 GeoComputeNodeResult.owner_scope == owner_scope[:40],
-                GeoComputeNodeResult.node_fingerprint == node_fingerprint,
+                GeoComputeNodeResult.node_fingerprint == node_fingerprint[:32],
             ).delete(synchronize_session=False)
             db.flush()
             db.add(GeoComputeNodeResult(
@@ -110,7 +124,8 @@ def record_result(
                 created_at=_utcnow(),
             ))
             db.flush()
-            _prune_owner(db, owner_scope, max_per_owner)
+            _prune_owner(db, owner_scope, max_per_owner,
+                         key_prefix=_TILE_KEY_PREFIX if tile else None)
             db.commit()
             return True
     except Exception:  # noqa: BLE001 - 缓存写入绝不倒灌执行路径
@@ -193,18 +208,34 @@ def _bounded_upstream(upstream: Optional[dict[str, str]]) -> dict[str, str]:
     return out
 
 
-def _prune_owner(db: Any, owner_scope: str, max_per_owner: int) -> None:
-    """按 created_at LRU 把该 owner 的条目剪到 ``max_per_owner``。"""
+def _prune_owner(
+    db: Any, owner_scope: str, max_per_owner: int,
+    *, key_prefix: Optional[str] = None,
+) -> None:
+    """按 created_at LRU 把该 owner 的条目剪到 ``max_per_owner``。
+
+    ``key_prefix``（GOAL-20261128-05）：命名空间分桶 —— 给定时只对该前缀
+    （``pt%``）/ 其补集（节点条目）剪枝，两个域的预算互不可见。
+    """
     from sqlalchemy import select
 
     from app.models.db_model import GeoComputeNodeResult
 
+    q = (
+        select(GeoComputeNodeResult.id)
+        .where(GeoComputeNodeResult.owner_scope == owner_scope[:40])
+    )
+    if key_prefix is None:
+        q = q.where(~GeoComputeNodeResult.node_fingerprint.like(
+            f"{_TILE_KEY_PREFIX}%"))
+    else:
+        q = q.where(GeoComputeNodeResult.node_fingerprint.like(
+            f"{key_prefix}%"))
     stale_ids = list(
         db.execute(
-            select(GeoComputeNodeResult.id)
-            .where(GeoComputeNodeResult.owner_scope == owner_scope[:40])
-            .order_by(
-                GeoComputeNodeResult.created_at.desc(), GeoComputeNodeResult.id.desc()
+            q.order_by(
+                GeoComputeNodeResult.created_at.desc(),
+                GeoComputeNodeResult.id.desc(),
             )
             .offset(max(0, int(max_per_owner)))
         ).scalars()
