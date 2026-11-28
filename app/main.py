@@ -1240,6 +1240,9 @@ app.include_router(diagram_symbol_routes.router, prefix="/api/v1", tags=["地理
 # compile/run/evaluate/adopt 全链零分叉）
 from app.api.routes import method_experiment as method_experiment_routes  # noqa: E402
 app.include_router(method_experiment_routes.router, prefix="/api/v1", tags=["方法实验工作台"])
+# 统计支撑转换工作台（inspect/plan/execute/compare；UI 与 Pi 工具共用同一 service）
+from app.api.routes import support_transform as support_transform_routes  # noqa: E402
+app.include_router(support_transform_routes.router, prefix="/api/v1", tags=["统计支撑转换工作台"])
 # 制图设计规范（goal-carto-design-series WP1；UI 与 Pi 共用同一 service/存储权威）
 from app.api.routes import design_specs as design_specs_routes  # noqa: E402
 app.include_router(design_specs_routes.router, prefix="/api/v1", tags=["制图设计规范"])
