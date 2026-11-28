@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 #: verify-artifact 载荷预算（出版 PDF 可达数十 MB；上限如实披露）。
 MAX_ARTIFACT_BYTES = 48 * 1024 * 1024
 
+#: format_support 行预算（层+组件 × 六格式；与投影条目预算同源）。
+MAX_SUPPORT_ROWS = (128 + 32) * 6
+
 #: verify 支持的格式词（与 export_acceptance 实测器一致）。
 VERIFIABLE_FORMATS = ("png", "svg", "pdf")
 
@@ -42,8 +45,15 @@ class AcceptanceServiceError(Exception):
 
 
 async def _frozen_session(session_id: str) -> Tuple[int, Dict[str, Any], str]:
-    """会话权威代次：revision + MapSpec 文档 + 服务端指纹（单次读）。"""
-    from app.services.mapspec.store import fingerprint_mapspec
+    """会话权威代次：revision + MapSpec 文档 + 服务端指纹（单次读）。
+
+    指纹必须用 ``cartographic_fingerprint``（``carto-sha256:`` 前缀的
+    **投影哈希**）—— 与观察接受门（chat.py）、quality_loop、render_work
+    信封（render_work_supply）同一函数。裸全文档 sha256（store 的 no-op
+    快比较用途）与前端上报的 mapspec_fingerprint **不同语义**，混用会让
+    一切真实观察恒判 stale（R1-P0 指纹语义分裂教训）。
+    """
+    from app.lib.cartography.quality_loop import cartographic_fingerprint
     from app.services.mapspec_store import mapspec_store
     from app.services.raster_authoring.service import current_revision
 
@@ -53,22 +63,24 @@ async def _frozen_session(session_id: str) -> Tuple[int, Dict[str, Any], str]:
         raise AcceptanceServiceError(
             "SOURCE_UNAVAILABLE", "session has no authoritative MapSpec",
             status_code=404)
-    fingerprint = await asyncio.to_thread(fingerprint_mapspec, doc)
+    fingerprint = await asyncio.to_thread(cartographic_fingerprint, doc)
     return int(revision or 0), doc, fingerprint
 
 
-#: lineage receipt 的 format 词 → 投影格式条目映射。receipt 本身不携带
-#: 生成链身份（canvas 上传 / 服务端栅格化 / mixed 链共用词表），因此映射
-#: 只能把条目升到 degraded（回执在场、产物未复验）—— verified 永远需要
-#: verify-artifact 的产物实测（互不冒充：svg receipt 不升 vector_svg，
-#: pdf receipt 不由自身证明是矢量链）。
-_RECEIPT_FORMAT_MAP = {
-    "png": ("canvas_png",),
-    "jpeg": ("canvas_png",),
-    "jpg": ("canvas_png",),
-    "svg": ("browser_svg",),
-    "pdf": ("vector_pdf",),
-}
+#: lineage receipt 的 format 词 + 链身份 → 投影格式条目映射（R1-P2-6）。
+#: receipt 自带 ``vector`` 链身份键（record_export_lineage 加性写入）：
+#: 真矢量链（vector-pdf / mixed publication）= True，浏览器 canvas 位图链
+#: = False。映射只能把条目升到 degraded（回执在场、产物未复验）——
+#: verified 永远需要 verify-artifact 的产物实测；canvas 位图 PDF 无对应
+#: 条目词（不升，诚实 unknown）。
+def _receipt_target_formats(fmt: str, vector: bool) -> Tuple[str, ...]:
+    if fmt in ("png", "jpeg", "jpg"):
+        return ("canvas_png",)
+    if fmt == "svg":
+        return ("vector_svg", "browser_svg") if vector else ("browser_svg",)
+    if fmt == "pdf":
+        return ("vector_pdf",) if vector else ()
+    return ()
 
 
 def _normalize_receipts(raw: Any) -> Tuple[Dict[str, Any], ...]:
@@ -85,10 +97,11 @@ def _normalize_receipts(raw: Any) -> Tuple[Dict[str, Any], ...]:
             revision = 0
         filename = str(entry.get("filename") or "")[:96]
         fmt = str(entry.get("format") or "").strip().lower()
+        vector = entry.get("vector") is True
         out.append({
-            # 投影格式条目词（可能一词多映射 —— png receipt 两条 canvas_png）。
+            # 投影格式条目词（服务层按链身份算好目标条目集）。
             "format": fmt,
-            "target_formats": _RECEIPT_FORMAT_MAP.get(fmt, ()),
+            "target_formats": _receipt_target_formats(fmt, vector),
             "revision": revision,
             "filename": filename,
             "ref": f"ref:export/{filename}" if filename else "",
@@ -167,14 +180,11 @@ async def build_acceptance_report(
     return {
         "report": report.to_dict(),
         "format_support": [r.to_dict()
-                           for r in format_support_rows(doc)[:MAX_ARTIFACT_ROWS]],
+                           for r in format_support_rows(doc)[:MAX_SUPPORT_ROWS]],
         "work_id": envelope.work_id,
         "work_fingerprint": envelope.work_fingerprint,
     }
 
-
-#: 支持行预算（与投影条目预算一致的面）。
-MAX_ARTIFACT_ROWS = 128 * 6 + 32 * 6
 
 
 def verify_artifact_bytes(

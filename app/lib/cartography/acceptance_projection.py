@@ -30,6 +30,7 @@ validate_render_apply_ack、观察在接受门盖章 revision）。本投影再�
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -247,19 +248,24 @@ def _runtime_error_classified(message: str) -> Tuple[str, str]:
     """MapLibre runtime error message → (typed 码, severity)。
 
     启发式分类（evidence_class=heuristic）：词表权威在 render_diagnostics，
-    这里只把自由 message 归入既有码；不可识别 → ("runtime_error_unclassified",
-    "warning")，如实降级，不虚构具体原因。
+    这里只把自由 message 归入既有码。锚定 MapLibre 错误名的**词边界**
+    （R1-P3-10：裸子串会把 "subtile"/"fontSize"/"refetch" 之类无关词误归）；
+    不可识别 → ("runtime_error_unclassified", "warning")，如实降级，
+    不虚构具体原因。
     """
     msg = (message or "").lower()
-    if "webgl" in msg or "context lost" in msg or "contextlost" in msg:
+    if ("webgl" in msg or "context lost" in msg or "contextlost" in msg
+            or "context creation" in msg):
         return "webgl_context_problem", "error"
-    if "tile" in msg and ("error" in msg or "fail" in msg):
+    if re.search(r"\btile[s]?\b", msg) and ("error" in msg or "fail" in msg):
         return "tile_load_failed", "warning"
-    if "glyph" in msg or "sprite" in msg:
+    if re.search(r"\b(glyph|sprite)s?\b", msg):
         return "glyph_or_sprite_missing", "warning"
-    if "font" in msg:
+    if re.search(r"\bfont\b", msg) and ("fail" in msg or "missing" in msg
+                                        or "load" in msg):
         return "font_load_failed", "warning"
-    if "ajax" in msg or "fetch" in msg or "network" in msg or "timeout" in msg:
+    if (re.search(r"\b(ajax|fetch|network|timeout)\b", msg)
+            and ("error" in msg or "fail" in msg or "abort" in msg)):
         return "network_resource_failed", "warning"
     return "runtime_error_unclassified", "warning"
 
@@ -351,8 +357,7 @@ def _entry_by_id(entries: Any, id_key: str) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-def _ack_identity_ok(ack: Optional[Dict[str, Any]], revision: int,
-                     fingerprint: str) -> bool:
+def _ack_identity_ok(ack: Optional[Dict[str, Any]], revision: int) -> bool:
     """ACK 的 revision 与冻结代次一致才可作为当前代证据（stale ACK 不可背书）。"""
     if not isinstance(ack, dict):
         return False
@@ -372,11 +377,6 @@ def _obs_identity(observation: Dict[str, Any], revision: int, fingerprint: str
     return True, ""
 
 
-def _receipt_matches_revision(receipt: Dict[str, Any], revision: int) -> bool:
-    rev = _int_or_none(receipt.get("revision"))
-    return rev is not None and rev == revision
-
-
 def _item_class_from_severity(severity: str) -> str:
     return {"error": "error", "warning": "warning"}.get(severity, "info")
 
@@ -392,7 +392,8 @@ def _content_item(layer: Dict[str, Any], *, revision: int, fingerprint: str,
                   obs_layers: Dict[str, Dict[str, Any]],
                   errors_by_target: Dict[str, List[Dict[str, Any]]],
                   invalidation: Dict[str, Any],
-                  empty_data: bool = False) -> AcceptanceItem:
+                  empty_data: bool = False,
+                  frame_ok: bool = False) -> AcceptanceItem:
     layer_id = _text(layer.get("id"))
     desired_visible = _desired_visible(layer)
     scope = _bounded_scope(layer_id=layer_id)
@@ -497,6 +498,29 @@ def _content_item(layer: Dict[str, Any], *, revision: int, fingerprint: str,
                 status = STATUS_DEGRADED
                 reason = "visibility_diverged"
                 observed = f"observed visible={visible} converged={converged}"
+
+    # ACK applied 但**同代可信观察里该层完全缺席** = 挂载失败（对齐
+    # render_observation 的 F_RENDER_LAYER_MISSING 权威语义）—— applied
+    # 至多 degraded（R1-P1-4：投影不得比它对齐的 oracle 更宽松）。
+    if status == STATUS_VERIFIED and obs_ok and ack_entry is not None \
+            and obs_entry is None and ack_entry.get("status") == "applied":
+        # obs_ok 且观察非空载荷（真有观察）时才可比 —— 空观察 = 无证据
+        # （不虚构缺席）。
+        if isinstance(observation, dict) and observation.get("layers"):
+            status = STATUS_DEGRADED
+            ev_class = EVIDENCE_STRUCTURAL
+            reason = "runtime_entry_missing"
+            observed = "ack applied but layer absent from same-generation " \
+                       "observation (mount failure per render_observation)"
+
+    # frame 帧级证据（J7）：主观察无该层明细、但该帧 live_observed 且身份
+    # 匹配 → 层条目凭帧级 structural 证据 verified（帧级观察无层级明细，
+    # observed 注明证据粒度，不虚构层级 convergence）。
+    if status == STATUS_UNKNOWN and frame_ok and obs_entry is None:
+        status = STATUS_VERIFIED
+        ev_class = EVIDENCE_STRUCTURAL
+        observed = "frame live_observed at current revision (frame-level " \
+            "evidence; no per-layer detail)"
 
     # 数据面确定性判空（inline geojson 才可得；ref 源不解析 → 不虚构）。
     # desired visible 且数据为空：这是 **spec 内确定性事实**（数据面真值），
@@ -723,7 +747,7 @@ def _format_item(fmt: str, spec: Dict[str, Any], *, revision: int,
                  obs_ok: bool, observation: Optional[Dict[str, Any]],
                  receipts: Tuple[Dict[str, Any], ...],
                  artifacts: Tuple[Dict[str, Any], ...],
-                 frame_id: str) -> AcceptanceItem:
+                 frame_id: str, frame_ok: bool = False) -> AcceptanceItem:
     """格式层条目：每个格式凭各自的证据类型验收（互相不可冒充）。"""
     scope = _bounded_scope(format=fmt, frame_id=frame_id)
     evidence: List[EvidenceRef] = []
@@ -741,6 +765,12 @@ def _format_item(fmt: str, spec: Dict[str, Any], *, revision: int,
         )
 
     if fmt == "live":
+        # frame scope：帧 live_observed 且身份匹配 → 帧级 verified（J7）。
+        if frame_id and frame_ok:
+            evidence.append(_evidence(EVIDENCE_STRUCTURAL, SOURCE_OBSERVATION,
+                                      revision, "frame_live_observed"))
+            return _base(STATUS_VERIFIED, EVIDENCE_STRUCTURAL,
+                         "frame rendering observed at current revision")
         # live verified：身份匹配的真实观察 + style/idle 收敛；runtime
         # error 环非空 = 渲染不完整（J3：缺 glyph/瓦片不得冒充 complete）。
         if obs_ok and isinstance(observation, dict):
@@ -887,7 +917,7 @@ def project_acceptance_report(
     revision = _int_or_none(revision) or 0
     fingerprint = _text(fingerprint)
 
-    ack_ok = _ack_identity_ok(apply_ack, revision, fingerprint)
+    ack_ok = _ack_identity_ok(apply_ack, revision)
     ack_layers = _entry_by_id(
         apply_ack.get("layers") if isinstance(apply_ack, dict) else None, "layer_id")
     ack_components = _entry_by_id(
@@ -903,14 +933,21 @@ def project_acceptance_report(
         obs_ok, obs_reason = False, "no_observation"
         obs_effective = None
 
-    # J7：frame 观察在场且身份匹配 → frame 内层以 frame 观察判定。
+    # J7：frame 观察按**真实 DTO 词表**（chat_schema
+    # _normalize_observation_frames 的封闭投影）对账：键是 ``fingerprint``
+    # （非主观察的 mapspec_fingerprint），且只有 ``mode == "live_observed"``
+    # 的帧可背书（snapshot/not_observed/stale_observation 不得冒充实时
+    # 渲染）；source_error 在场的帧不背书。帧证据只覆盖 frame scope 的
+    # 条目 —— 主观察仍兜底 live 格式条目（不替换）。
     frame_ok = False
     if isinstance(frame_observation, dict):
-        frame_ok, _ = _obs_identity(frame_observation, revision, fingerprint)
-        if frame_ok:
-            obs_ok = True
-            obs_effective = frame_observation
-            obs_reason = ""
+        source_error = frame_observation.get("source_error")
+        frame_ok = (
+            frame_observation.get("mode") == "live_observed"
+            and not source_error
+            and _int_or_none(frame_observation.get("mapspec_revision")) == revision
+            and _fingerprint_ok(frame_observation.get("fingerprint"), fingerprint)
+        )
 
     invalidation = _invalidation_of(work_envelope)
     sources = _sources_of(mapspec)
@@ -939,7 +976,7 @@ def project_acceptance_report(
             empty_data=(
                 _desired_visible(layer)
                 and _inline_feature_count(layer_source) == 0
-            )))
+            ), frame_ok=frame_ok))
         empty_item = _empty_data_item(layer, layer_source, revision=revision)
         if empty_item is not None:
             items.append(empty_item)
@@ -957,7 +994,8 @@ def project_acceptance_report(
             fmt, mapspec, revision=revision, fingerprint=fingerprint,
             ack_ok=ack_ok, obs_ok=obs_ok, observation=obs_effective,
             receipts=tuple(export_receipts),
-            artifacts=tuple(artifact_verifications), frame_id=frame_id))
+            artifacts=tuple(artifact_verifications), frame_id=frame_id,
+            frame_ok=frame_ok))
 
     # 整报告 stale：有 ACK/观察载荷但身份不符（并发修改窗口）。
     report_stale = False

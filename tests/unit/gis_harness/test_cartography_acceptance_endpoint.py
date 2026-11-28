@@ -117,8 +117,52 @@ class TestAcceptanceEndpoint:
         assert body["report"]["summary"]["verified"] >= 0
         content = [i for i in body["report"]["items"]
                    if i["layer"] == "content" and i["scope"].get("layer_id") == "L1"]
-        assert content and content[0]["status"] in ("unknown", "verified",
-                                                    "degraded", "blocking")
+        assert content and content[0]["status"] == "unknown", (
+            "无观察证据时内容层必须 unknown（R1-P2-8 精确断言）")
+
+    async def test_report_binds_authoritative_fingerprint(self, client, session_id):
+        """R1-P0 贯通：REST 聚合的指纹必须与观察接受门同源
+        （cartographic_fingerprint）—— 存真实观察后 live/内容条目 verified，
+        不再恒 stale。"""
+        await _seed_spec(session_id)
+        from app.lib.cartography.quality_loop import cartographic_fingerprint
+        from app.services.gis_harness.render_observation import (
+            OBSERVATION_STATE_KEY,
+        )
+        from app.services.mapspec_store import mapspec_store
+
+        doc = await mapspec_store.get_mapspec(session_id)
+        fp = cartographic_fingerprint(doc)
+        observation = {
+            "source": "frontend_runtime",
+            "session_id": session_id,
+            "mapspec_fingerprint": fp,
+            "mapspec_revision": 0,
+            "layers": [{"id": "L1", "visible": True, "source_converged": True,
+                        "style_converged": True, "presentation_converged": True,
+                        "runtime_layer_count": 1}],
+            "components": [{"id": "legend-1", "mounted": True}],
+            "runtime_errors": [],
+            "style_loaded": True, "map_idle": True,
+        }
+        await session_data_manager.set_map_state(
+            session_id, OBSERVATION_STATE_KEY, observation)
+
+        resp = await client.get(
+            f"/api/v1/chat/sessions/{session_id}/cartography-acceptance")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["report"]["mapspec_fingerprint"] == fp, (
+            "验收报告必须用 cartographic_fingerprint（与接受门同源）")
+        assert body["report"]["stale"] is False
+        content = next(i for i in body["report"]["items"]
+                       if i["scope"].get("layer_id") == "L1")
+        assert content["status"] == "verified", (
+            "真实观察（同源指纹）必须验证内容层 —— R1-P0 回归锁定")
+        live = next(i for i in body["report"]["items"]
+                    if i["layer"] == "format"
+                    and i["scope"].get("format") == "live")
+        assert live["status"] == "verified"
 
     async def test_preview_never_fabricates_artifacts(self, client, session_id):
         await _seed_spec(session_id)

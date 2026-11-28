@@ -16,6 +16,7 @@ require_owned_session 属主门；本文件**无任何写路径**）：
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 from typing import List, Optional
@@ -41,6 +42,9 @@ router = APIRouter(prefix="/chat", tags=["AI对话"])
 _RATE_LIMIT_MAX = 60
 _RATE_LIMIT_WINDOW = 60
 _VERIFY_BUDGET = 30
+#: verify 实测并发闸（R1-P2-9）：大 PDF 解析内存放大 ~3x/请求 —— 进程级
+#: 信号量串行化重实测，属主门内并发多请求不再放大到 OOM 面。
+_VERIFY_SEMAPHORE = asyncio.Semaphore(2)
 
 
 def _service_error(exc: AcceptanceServiceError) -> HTTPException:
@@ -139,9 +143,13 @@ async def post_verify_artifact(
             raise AcceptanceServiceError(
                 "PAYLOAD_INVALID", f"invalid base64 payload: {exc}",
                 status_code=422) from exc
-        return verify_artifact_bytes(
-            session_id, revision=revision, fingerprint=fingerprint,
-            format_=req.format, data=data)
+        # pypdf/字节解析在事件循环外执行（大 PDF 实测可到数百 ms ——
+        # 同步执行会停顿整个进程的并发面）；并发闸限重实测内存放大。
+        async with _VERIFY_SEMAPHORE:
+            return await asyncio.to_thread(
+                verify_artifact_bytes,
+                session_id, revision=revision, fingerprint=fingerprint,
+                format_=req.format, data=data)
     except AcceptanceServiceError as exc:
         raise _service_error(exc) from exc
 
@@ -169,6 +177,16 @@ async def post_acceptance_diff(
     from app.lib.cartography.acceptance_projection import (
         diff_acceptance_reports,
     )
+
+    # R1-P3-12：报告身份必须属于路径会话（A 会话路径不得 diff 外来报告）。
+    for side, payload in (("before", req.before), ("after", req.after)):
+        sid = str(payload.get("session_id") or "")
+        if sid and sid != session_id:
+            raise HTTPException(
+                status_code=403,
+                detail={"error": "SESSION_MISMATCH",
+                        "message": f"{side} report belongs to session {sid}"},
+            )
 
     diff = diff_acceptance_reports(req.before, req.after)
     return {"session_id": session_id, **diff}

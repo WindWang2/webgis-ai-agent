@@ -138,13 +138,23 @@ def _layer_kind(layer: Dict[str, Any]) -> str:
 def _is_raster_source_layer(layer: Dict[str, Any]) -> bool:
     """层是否承载栅格**底图/影像**（矢量链固有限制的判定输入）。
 
-    数值栅格表达层（``raster_style`` 在场 —— G26 冻结绑定语义）由混合/
-    真矢量链以地理对齐窗口嵌入（raster_window_embedded），**不是**底图
-    省略语义；无 raster_style 的 raster 层才按底图省略披露。
+    - 数值栅格表达层（``raster_style`` 在场 —— G26 冻结绑定语义）由混合/
+      真矢量链以地理对齐窗口嵌入（raster_window_embedded），**不是**底图
+      省略语义；
+    - ``background`` 层矢量链真实渲染（mapspec_to_svg 画全画布矩形），
+      不属于栅格省略面（R1-P2-5a）；
+    - 无 raster_style 的 raster 层按底图/瓦片语义省略披露。
     """
-    if _layer_kind(layer) not in ("raster", "raster-dem", "background"):
+    if _layer_kind(layer) in ("background",):
+        return False
+    if _layer_kind(layer) not in ("raster", "raster-dem"):
         return False
     return not layer.get("raster_style")
+
+
+def _is_numeric_raster_layer(layer: Dict[str, Any]) -> bool:
+    """数值栅格表达层（raster_style 在场 —— 需要 bindings 才可嵌入）。"""
+    return _layer_kind(layer) == "raster" and bool(layer.get("raster_style"))
 
 
 def _row(format_: str, scope_kind: str, scope_id: str, support: str,
@@ -170,15 +180,23 @@ def _layer_rows_for(format_: str, layer: Dict[str, Any]) -> FormatSupportRow:
         return _row(format_, "layer", scope_id, SUPPORT_FULL)
     if format_ in ("vector_svg", "vector_pdf"):
         if _is_raster_source_layer(layer):
-            # 格式固有限制：矢量链诚实省略栅格（既有披露码）。
+            # 格式固有限制：矢量链诚实省略栅格底图（既有披露码）。
             code = ("basemap_omitted_vector_svg" if format_ == "vector_svg"
                     else "raster_layer_unavailable_vector_pdf")
             return _row(format_, "layer", scope_id, SUPPORT_UNAVAILABLE,
                         reason_code=code, difference_kind=LIMITATION_INHERENT)
+        if _is_numeric_raster_layer(layer):
+            # 条件支持：bindings 在场时以地理对齐窗口嵌入；缺席时导出链
+            # 实际披露 layer_ref_unavailable（R1-P2-5b —— 不虚构无条件 FULL）。
+            return _row(format_, "layer", scope_id, SUPPORT_PARTIAL)
         return _row(format_, "layer", scope_id, SUPPORT_FULL)
     if format_ == "mixed":
-        # G26 统一混合链：矢量 + 数值栅格 + 标注/图例（全量语义）。
-        return _row(format_, "layer", scope_id, SUPPORT_FULL)
+        # G26 混合链：矢量全量；数值栅格需 raster_style 冻结表达 ——
+        # 无表达时真实链披露 numeric_raster_without_expression（R1-P2-5c）。
+        if _is_numeric_raster_layer(layer) or _layer_kind(layer) not in (
+                "raster", "raster-dem"):
+            return _row(format_, "layer", scope_id, SUPPORT_FULL)
+        return _row(format_, "layer", scope_id, SUPPORT_PARTIAL)
     return _row(format_, "layer", scope_id, SUPPORT_UNAVAILABLE,
                 reason_code="format_unknown", difference_kind=LOSS_REAL)
 
@@ -323,9 +341,44 @@ def _verify_svg(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
             lowered = value.strip().lower()
             if lowered.startswith(("http://", "https://", "//", "file:")):
                 external.append(f"{attr}:{value[:80]}")
+        # R1-P2-7：style 属性与 <style> 文本的 CSS 外链（@import/url()）
+        # 同样破坏自包含 —— 属性扫描不足以拦 CSS 通道。
+        for css_source in (
+                element.attrib.get("style") or "",
+                (element.text or "") if str(element.tag).endswith("style") else "",
+        ):
+            for token in _css_url_tokens(css_source):
+                lowered = token.strip().lower()
+                if lowered.startswith(("http://", "https://", "//", "file:")):
+                    external.append(f"css:{token[:80]}")
     rows.append(ArtifactCheckRow("svg_no_external_refs", not external,
                                  {"refs": external[:8]}))
     return tuple(rows)
+
+
+_CSS_URL_MAX_SCAN = 64 * 1024
+
+
+def _css_url_tokens(css: str) -> List[str]:
+    """提取 CSS 文本里 url(...) 与 @import 目标（有界扫描）。"""
+    css = css[:_CSS_URL_MAX_SCAN]
+    tokens: List[str] = []
+    idx = 0
+    lowered = css.lower()
+    for marker in ("url(", "@import"):
+        pos = lowered.find(marker, idx)
+        while pos != -1 and len(tokens) < 16:
+            start = pos + len(marker)
+            # 跳过空白与引号。
+            while start < len(css) and css[start] in " \t\r\n\"'":
+                start += 1
+            end = start
+            while end < len(css) and css[end] not in ")\"' \t\r\n;":
+                end += 1
+            tokens.append(css[start:end])
+            idx = pos + len(marker)
+            pos = lowered.find(marker, idx)
+    return tokens
 
 
 def _verify_pdf(data: bytes) -> Tuple[ArtifactCheckRow, ...]:

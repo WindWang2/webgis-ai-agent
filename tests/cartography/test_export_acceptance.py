@@ -70,13 +70,43 @@ class TestFormatSupportRows:
         assert live.support == SUPPORT_FULL
         assert live.difference_kind == ""
 
-    def test_mixed_supports_raster_expression_layer(self):
-        spec = _spec(layers=[{"id": "raster-1", "type": "raster",
-                              "source": "rsrc"}])
-        rows = format_support_rows(spec)
+    def test_mixed_supports_numeric_raster_with_expression(self):
+        """R1-P2-5c：mixed 对数值栅格的 FULL 需要 raster_style（冻结表达）。"""
+        with_expr = _spec(layers=[{"id": "r1", "type": "raster",
+                                   "source": "rsrc",
+                                   "raster_style": {"mode": "single"}}])
+        rows = format_support_rows(with_expr)
         mixed = next(r for r in rows if r.format == "mixed"
-                     and r.scope_id == "raster-1")
+                     and r.scope_id == "r1")
         assert mixed.support == SUPPORT_FULL
+
+    def test_mixed_partial_without_expression(self):
+        """无 raster_style 的数值栅格：真实链披露 numeric_raster_without_
+        expression —— 支持行不得虚构 FULL。"""
+        bare = _spec(layers=[{"id": "r2", "type": "raster", "source": "rsrc"}])
+        rows = format_support_rows(bare)
+        mixed = next(r for r in rows if r.format == "mixed"
+                     and r.scope_id == "r2")
+        assert mixed.support == SUPPORT_PARTIAL
+
+    def test_vector_partial_for_numeric_raster(self):
+        """R1-P2-5b：真矢量链数值栅格是条件支持（bindings 在场才嵌入）。"""
+        with_expr = _spec(layers=[{"id": "r1", "type": "raster",
+                                   "source": "rsrc",
+                                   "raster_style": {"mode": "single"}}])
+        rows = format_support_rows(with_expr)
+        vsvg = next(r for r in rows if r.format == "vector_svg"
+                    and r.scope_id == "r1")
+        assert vsvg.support == SUPPORT_PARTIAL
+
+    def test_background_layer_not_claimed_omitted(self):
+        """R1-P2-5a：background 层矢量链真实渲染 —— 不得虚假省略披露。"""
+        spec = _spec(layers=[{"id": "bg", "type": "background", "source": ""}])
+        rows = format_support_rows(spec)
+        row = next(r for r in rows if r.format == "vector_svg"
+                   and r.scope_id == "bg")
+        assert row.support == SUPPORT_FULL
+        assert row.reason_code != "basemap_omitted_vector_svg"
 
     def test_rows_are_bounded_and_deterministic(self):
         spec = _spec(layers=[{"id": f"lyr-{n}", "type": "circle", "source": "s"}
@@ -135,6 +165,20 @@ class TestVerifySvg:
             '<image href="data:image/png;base64,iVBORw0KGgo="/><rect')
         result = verify_export_artifact("svg", embedded.encode("utf-8"))
         assert result.ok is True
+
+    def test_css_import_external_rejected(self):
+        """R1-P2-7：CSS @import/url() 外链同样拒绝（自包含不被绕过）。"""
+        evil = MIN_SVG.replace(
+            "</svg>",
+            "<style>@import url(https://evil.example/x.css)</style></svg>")
+        result = verify_export_artifact("svg", evil.encode("utf-8"))
+        assert result.ok is False
+        assert any(r.check == "svg_no_external_refs" and not r.ok
+                   for r in result.rows)
+        evil2 = MIN_SVG.replace(
+            "<rect", '<rect style="mask:url(//evil.example/m.png)"')
+        result2 = verify_export_artifact("svg", evil2.encode("utf-8"))
+        assert result2.ok is False
 
     def test_event_handler_rejected(self):
         evil = MIN_SVG.replace("<rect",

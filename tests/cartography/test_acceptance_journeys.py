@@ -17,7 +17,6 @@ render_publication_pdf），不 mock 渲染；recorded revision/checksum 出现�
 """
 from __future__ import annotations
 
-import io
 import os
 
 import numpy as np
@@ -26,6 +25,7 @@ from rasterio.transform import from_origin
 
 from app.lib.cartography.acceptance_projection import (
     STATUS_BLOCKING,
+    STATUS_DEGRADED,
     STATUS_UNKNOWN,
     STATUS_VERIFIED,
     diff_acceptance_reports,
@@ -277,7 +277,7 @@ class TestJ2NoFalseRendered:
 
 class TestJ3NoFalseComplete:
     def test_missing_glyph_degrades_live(self):
-        doc = _chengdo = _chengdu_spec()
+        doc = _chengdu_spec()
         obs = _obs(errors=[{"message": "Missing glyph for 校", "target": "school-points"}])
         report = project_acceptance_report(
             doc, session_id="j3", revision=1, fingerprint=FP, observation=obs)
@@ -396,23 +396,82 @@ class TestJ6OverlapRepairDiff:
 
 
 class TestJ7FrameScope:
-    def test_frame_observation_drives_frame_report(self):
+    def _frame(self, mode="live_observed", revision=1, fingerprint=FP,
+               source_error=None):
+        """真实 DTO 形状（chat_schema._normalize_observation_frames 投影）。"""
+        entry = {"frame_id": "frame-a4", "mode": mode,
+                 "mapspec_revision": revision, "fingerprint": fingerprint}
+        if source_error:
+            entry["source_error"] = source_error
+        return entry
+
+    def test_frame_live_observed_drives_frame_report(self):
         doc = _chengdu_spec()
-        frame_obs = {
-            "mapspec_fingerprint": FP, "mapspec_revision": 1,
-            "layers": [{"id": "heat-layer", "visible": True,
-                        "source_converged": True, "style_converged": True,
-                        "presentation_converged": True,
-                        "runtime_layer_count": 1}],
-            "components": [], "runtime_errors": [],
-            "style_loaded": True, "map_idle": True,
-        }
         report = project_acceptance_report(
             doc, session_id="j7", revision=1, fingerprint=FP,
-            frame_id="frame-a4", frame_observation=frame_obs)
+            frame_id="frame-a4", frame_observation=self._frame())
         item = next(i for i in report.items
                     if i.scope.get("layer_id") == "heat-layer")
-        assert item.status == STATUS_VERIFIED, "frame 观察在身份匹配时生效"
+        assert item.status == STATUS_VERIFIED, "帧级 live_observed 可背书"
+        assert "frame-level" in item.observed, "帧级证据粒度如实注明"
+        live = next(i for i in report.items
+                    if i.layer_class == "format"
+                    and i.scope.get("format") == "live")
+        assert live.status == STATUS_VERIFIED
+
+    def test_stale_frame_mode_never_verifies(self):
+        """snapshot/stale_observation 帧不得冒充实时渲染（R1-P1-2b）。"""
+        doc = _chengdu_spec()
+        report = project_acceptance_report(
+            doc, session_id="j7", revision=1, fingerprint=FP,
+            frame_id="frame-a4",
+            frame_observation=self._frame(mode="stale_observation"))
+        item = next(i for i in report.items
+                    if i.scope.get("layer_id") == "heat-layer")
+        assert item.status == STATUS_UNKNOWN
+
+    def test_frame_fingerprint_mismatch_rejected(self):
+        doc = _chengdu_spec()
+        report = project_acceptance_report(
+            doc, session_id="j7", revision=1, fingerprint=FP,
+            frame_id="frame-a4",
+            frame_observation=self._frame(
+                fingerprint="carto-sha256:" + "e" * 64))
+        item = next(i for i in report.items
+                    if i.scope.get("layer_id") == "heat-layer")
+        assert item.status == STATUS_UNKNOWN
+
+    def test_frame_source_error_rejected(self):
+        doc = _chengdu_spec()
+        report = project_acceptance_report(
+            doc, session_id="j7", revision=1, fingerprint=FP,
+            frame_id="frame-a4",
+            frame_observation=self._frame(source_error="tile_timeout"))
+        item = next(i for i in report.items
+                    if i.scope.get("layer_id") == "heat-layer")
+        assert item.status == STATUS_UNKNOWN
+
+
+class TestAckAppliedButMissingEntry:
+    def test_applied_without_observation_entry_degrades(self):
+        """R1-P1-4：ACK applied + 同代观察层缺席 = 挂载失败 → degraded。"""
+        doc = _chengdu_spec()
+        ack = {"schema_version": "render_apply_ack.v1", "revision": 1,
+               "status": "applied",
+               "layers": [{"layer_id": "heat-layer", "status": "applied"}],
+               "components": []}
+        # 同代观察存在但该层缺席（其他层在场的形状）。
+        obs = _obs(layers=[{"id": "district-choropleth", "visible": True,
+                            "source_converged": True, "style_converged": True,
+                            "presentation_converged": True,
+                            "runtime_layer_count": 1}])
+        report = project_acceptance_report(
+            doc, session_id="j1x", revision=1, fingerprint=FP,
+            apply_ack=ack, observation=obs)
+        item = next(i for i in report.items
+                    if i.scope.get("layer_id") == "heat-layer")
+        assert item.status == STATUS_DEGRADED
+        assert item.reason_code == "runtime_entry_missing"
 
 
 class TestJ8ForgeryNegative:
