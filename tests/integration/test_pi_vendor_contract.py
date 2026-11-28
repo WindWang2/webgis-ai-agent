@@ -287,9 +287,27 @@ const withNewSession = process.argv.includes('--with-new-session');
 const compactAfterSettled = process.argv.includes('--compact-after-settled');
 const steerMidTurn = process.argv.includes('--steer-mid-turn');
 const continuityCheck = process.argv.includes('--continuity-check');
+// GOAL-20261128-01 (v1.7.0 #12523): write a schema-INVALID models.json
+// (contextWindow as string) — the runtime must surface a typed warning and
+// must NOT mis-execute the turn against a phantom model.
+const brokenModelsJson = process.argv.includes('--broken-models-json');
+// GOAL-20261128-01 (C26): pass the agent dir via the --agent-dir argv flag
+// instead of the PI_CODING_AGENT_DIR env (flag > env; precedes mode dispatch,
+// so --mode rpc honors it). The env var is omitted entirely in this lane.
+const useAgentDirFlag = process.argv.includes('--agent-dir-flag');
 
 const agentDir = mkdtempSync(join(tmpdir(), 'pi-contract-'));
-writeFileSync(join(agentDir, 'models.json'), JSON.stringify({
+writeFileSync(join(agentDir, 'models.json'), JSON.stringify(brokenModelsJson ? {
+  // v1.7.0 #12523 repro shape: contextWindow typed Number in the vendor
+  // schema — a string must fail validation and land in diagnostics.
+  providers: { webgis: {
+    baseUrl: `http://127.0.0.1:${stubPort}/v1`,
+    api: 'openai-completions', apiKey: '$STUB_KEY',
+    compat: { supportsDeveloperRole: false, supportsReasoningEffort: false },
+    models: [{ id: 'stub-model', name: 'stub-model', reasoning: false,
+               contextWindow: '32000' }],
+  } },
+} : {
   providers: { webgis: {
     baseUrl: `http://127.0.0.1:${stubPort}/v1`,
     api: 'openai-completions', apiKey: '$STUB_KEY',
@@ -304,13 +322,22 @@ writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({
 // LLM's second response delay. For abort tests we abort after the FIRST
 // tool_execution_start regardless.
 
-const child = spawn('node', [entry, '--mode', 'rpc', '--no-session',
-  '--no-builtin-tools', '--extension', ext], {
-  env: { ...process.env, PI_CODING_AGENT_DIR: agentDir,
-    PI_SESSION_DIR: join(agentDir, 'sessions'), PI_OFFLINE: '1',
-    PI_SKIP_VERSION_CHECK: '1', WEBGIS_NATIVE_TOOLS_PATH: dump,
-    WEBGIS_API_BASE: process.env.WEBGIS_API_BASE || 'http://127.0.0.1:9',
-    WEBGIS_BRIDGE_SECRET: 'contract-secret', STUB_KEY: 'k' },
+const spawnArgv = [entry, '--mode', 'rpc', '--no-session',
+  '--no-builtin-tools', '--extension', ext];
+if (useAgentDirFlag) {
+  // C26 lane: --agent-dir instead of PI_CODING_AGENT_DIR env. PI_SESSION_DIR
+  // stays env-provided (session dir has no CLI form in v1.7.0).
+  spawnArgv.push('--agent-dir', agentDir);
+}
+const spawnEnv = { ...process.env,
+  PI_SESSION_DIR: join(agentDir, 'sessions'), PI_OFFLINE: '1',
+  PI_SKIP_VERSION_CHECK: '1', WEBGIS_NATIVE_TOOLS_PATH: dump,
+  WEBGIS_API_BASE: process.env.WEBGIS_API_BASE || 'http://127.0.0.1:9',
+  WEBGIS_BRIDGE_SECRET: 'contract-secret', STUB_KEY: 'k' };
+if (!useAgentDirFlag) {
+  spawnEnv.PI_CODING_AGENT_DIR = agentDir;
+}
+const child = spawn('node', spawnArgv, { env: spawnEnv,
   stdio: ['pipe', 'pipe', 'pipe'],
 });
 let out = ''; let err = '';
@@ -412,9 +439,15 @@ const lines = out.split('\n').filter(Boolean);
 const parsed = [];
 for (const line of lines) { try { parsed.push(JSON.parse(line)); } catch { parsed.push({ unparseable: line.slice(0, 120) }); } }
 const providerEvents = err.split('\n').filter((l) => l.includes('provider-obs') || l.includes('provider_response')).slice(-8);
+// GOAL-20261128-01: models.json diagnostic lines (v1.7.0 #12523 surfaces
+// them on stderr at startup and rebind; bounded capture for assertions).
+const modelsJsonWarnings = err.split('\n')
+  .filter((l) => l.includes('models.json error'))
+  .map((l) => l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 200))
+  .slice(-4);
 process.stderr.write('RESULT=' + JSON.stringify({
   lines: parsed, stderrHead: err.split('\n').slice(0, 5).join(' | ').slice(0, 400), aborted,
-  providerEvents, steerSent,
+  providerEvents, steerSent, modelsJsonWarnings,
 }) + '\n');
 """
 
@@ -506,6 +539,8 @@ class _VendorHarness:
                  with_new_session: bool = False,
                  compact_after: bool = False, steer: bool = False,
                  continuity: bool = False,
+                 broken_models_json: bool = False,
+                 agent_dir_flag: bool = False,
                  api_base: str = "http://127.0.0.1:9") -> dict:
         prompt_file = self.tmp / f"prompt_{time.monotonic_ns()}.txt"
         prompt_file.write_text(prompt, encoding="utf-8")
@@ -523,6 +558,10 @@ class _VendorHarness:
             args.append("--steer-mid-turn")
         if continuity:
             args.append("--continuity-check")
+        if broken_models_json:
+            args.append("--broken-models-json")
+        if agent_dir_flag:
+            args.append("--agent-dir-flag")
         env = {**self.stub_env, "WEBGIS_API_BASE": api_base}
         res = subprocess.run(
             args, capture_output=True, text=True, timeout=90, env=env,
@@ -1171,6 +1210,113 @@ async def test_provider_429_exhaustion_fails_honestly(make_harness):
         if "status=429" in line
     ]
     assert len(provider_lines) >= 3, provider_lines
+
+
+async def test_v170_broken_models_json_warns_and_does_not_misexecute(make_harness):
+    """J1 / C25（ADR-0307，v1.7.0 #12523）：非法 models.json（contextWindow
+    字符串）→ ① stderr 出现 `models.json error:` typed 警告（启动时机）；
+    ② 警告**不致命**——进程存活、get_state 正常应答；③ **不误执行**——
+    prompt 诚实失败（success=false + 非空 error），零 agent_settled、零
+    工具执行（不拿幽灵模型跑 turn）。
+
+    本测试即 v1.7.0 升级裁决证据：v1.6.1 上警告行不存在（仅裸 "No API key"
+    类错误），v1.7.0 起根因可定位。
+    """
+    harness = make_harness(mode="tool-then-text")
+    result = harness.run_turn(
+        "broken models json typed warning turn", broken_models_json=True,
+    )
+    # ① typed 警告可达（stderr；多行消息首行含锚点前缀）。
+    warnings = result.get("modelsJsonWarnings") or []
+    assert any("models.json error" in w for w in warnings), result.get("stderrHead")
+    # ② 进程存活：get_state 正常应答（warning ≠ fatal；vendor 仅 type:error
+    #    才退出）。
+    state = next(
+        (r for r in result["lines"]
+         if isinstance(r, dict) and r.get("type") == "response"
+         and r.get("command") == "get_state"), None)
+    assert state is not None and state.get("success") is True, state
+    # ③ 不误执行：prompt 诚实失败，无 agent 事件、无工具执行。
+    prompt_resp = next(
+        (r for r in result["lines"]
+         if isinstance(r, dict) and r.get("type") == "response"
+         and r.get("command") == "prompt"), None)
+    assert prompt_resp is not None and prompt_resp.get("success") is False, prompt_resp
+    assert str(prompt_resp.get("error") or ""), prompt_resp
+    events = _events(result)
+    assert not [e for e in events if e.get("type") == "agent_settled"], events
+    assert not [e for e in events if e.get("type") == "tool_execution_start"], events
+
+
+async def test_v170_agent_dir_flag_resolves_profile_in_rpc_mode(make_harness):
+    """C26（ADR-0307，v1.7.0 agent-dir-arg.ts）：`--agent-dir` 在 --mode rpc
+    下与 PI_CODING_AGENT_DIR env 等效（flag 先于 mode 分发改写 env）。
+
+    本车道**完全不设** PI_CODING_AGENT_DIR env：models.json/settings.json 只
+    存在于 --agent-dir 指向的临时目录 —— 模型解析成功 + 整 turn settle 即
+    证明 vendor 读的是旗标目录的 profile。宿主现状走 env 注入不受影响；
+    本契约锁的是「flag 形态可用」这一上游事实，供未来宿主消费。
+    """
+    harness = make_harness(mode="tool-then-text")
+    result = harness.run_turn(
+        "agent dir flag rpc probe turn", agent_dir_flag=True,
+    )
+    assert not (result.get("modelsJsonWarnings") or []), result.get("stderrHead")
+    state = next(
+        (r for r in result["lines"]
+         if isinstance(r, dict) and r.get("type") == "response"
+         and r.get("command") == "get_state"), None)
+    assert state is not None and state.get("success") is True, state
+    model = ((state.get("data") or {}).get("model") or {})
+    assert model.get("id") == "stub-model", model
+    assert model.get("provider") == "webgis", model
+    settled = [e for e in _events(result) if e.get("type") == "agent_settled"]
+    assert len(settled) == 1 and settled[0].get("aborted") is not True, settled
+    assert any(
+        e.get("type") == "tool_execution_start" for e in _events(result)
+    ), "flag-provided profile must drive a full tool round-trip"
+
+
+async def test_v170_surface_exposes_no_image_generation_tools(harness):
+    """WP4 / C30（ADR-307）：v1.7.0 codemode `models.generateImages()` 是
+    沙箱全局（非注册工具，execute.ts:776-894）——GIS Agent 的 RPC 工具面
+    **不得**出现任何图像生成工具；codemode 工具描述提及 models 全局是文档
+    文本，不是新工具。
+
+    真实 rpc-entry 实证（C26 车道同源证据）：toolsAdded = dump 投影工具
+    （webgis_map_intent/webgis_cartography_status）+ 宿主常驻
+    （webgis_execute）+ vendor 内置发现扩展（tool_search/codemode）——
+    加性锁定：上游未来若把图像能力注册成工具，本车道立即红。
+    """
+    harness_obj = harness
+    result = harness_obj.run_turn("surface purity probe turn")
+    tool_names: set[str] = set()
+    for row in result["lines"]:
+        if not isinstance(row, dict):
+            continue
+        message = row.get("message")
+        if isinstance(message, dict):
+            for added in message.get("toolsAdded") or []:
+                if isinstance(added, dict) and added.get("name"):
+                    tool_names.add(added["name"])
+    assert tool_names, "probe produced no toolsAdded evidence"
+    assert tool_names <= {
+        "webgis_map_intent", "webgis_cartography_status",
+        "webgis_execute", "tool_search", "codemode",
+    }, f"unexpected tools on GIS RPC surface: {sorted(tool_names)}"
+    assert not any(
+        "image" in name.lower() or "generate" in name.lower()
+        for name in tool_names
+    ), f"image-generation capability leaked onto GIS surface: {sorted(tool_names)}"
+    # 负面维度二：事件流里不得出现任何图像工具执行。
+    executed = {
+        e.get("toolName") for e in _events(result)
+        if e.get("type") == "tool_execution_start"
+    }
+    assert not any(
+        name and ("image" in name.lower() or "generate" in name.lower())
+        for name in executed
+    ), executed
 
 
 async def test_graceful_stdin_eof_shutdown_and_adjacent_sigterm(harness):
