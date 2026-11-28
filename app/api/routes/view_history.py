@@ -452,4 +452,3 @@ async def post_view_restore(
                            base_seq=int(newest["epoch_seq"]))
     result["cursor_epoch_seq"] = epoch_seq
     return result
-
