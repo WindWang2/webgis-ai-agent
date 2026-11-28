@@ -438,7 +438,7 @@ if __name__ == "__main__":
 
     _os._exit(code)
 '''
-_DRIVER_PATH = Path(__file__).resolve().parent / "_vh_journey_driver_last.py"
+_DRIVER_STDERR = Path(__file__).resolve().parent / "_vh_journey_driver_stderr.tmp"
 
 
 def test_view_history_pi_journeys():
@@ -454,8 +454,12 @@ def test_view_history_pi_journeys():
             cwd=str(REPO_ROOT),
             env={**os.environ, "PYTHONPATH": str(REPO_ROOT)},
         )
-        (_DRIVER_PATH).write_text(
+        # 调试产物只落临时文件（不进仓库；测试结束即清理）。
+        _DRIVER_STDERR.write_text(
             (proc.stderr or "")[-8000:], encoding="utf-8")
+        import atexit as _atexit
+
+        _atexit.register(lambda: _DRIVER_STDERR.unlink(missing_ok=True))
         verdict_line = None
         for line in (proc.stdout or "").splitlines():
             if line.startswith("VERDICT "):

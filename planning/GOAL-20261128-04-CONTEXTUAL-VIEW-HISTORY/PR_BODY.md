@@ -120,11 +120,15 @@ ruff check（本线全部后端文件）→ All checks passed
 
 ## 独立 review 两轮记录
 
-- R1（审查员 C，独立读全量 diff）：**无 P0**；P1×3 / P2×6 / P3×13（`planning/.../review.md`）。
+- R1（审查员 C，独立读全量 diff，实跑全部新增测试）：**无 P0**；P1×3 / P2×6 / P3×13
+  （`planning/.../review.md` R1 节）。
 - R1 修复（d26ca1688 + fe898b92c）：P1×3 全部关闭（缺省锚点语义、outbox 跨 provenance 合并、
   分级 pinned 语义 + 漂移负例）；P2×6 全部修复；P3 可行动项修复（分型 reason、可及性证据、
   s>n 规范化、AM boxes-only、面板竞态守卫、j27/J8 断言收紧）。
-- R2（复审）：结论见 review.md R2 节（本 PR 提交前完成；P0/P1 清零 + P2 处置记录）。
+- R2（同一审查员 C 复审，独立复跑全部测试含 Pi journey）：**P0=0、P1=0、行动项 P2=0，
+  结论「R2 可合并」**（review.md R2 节）。R2 顺手修已落实：restore 成功回执携带执行时刻的
+  checkpoint 内容摘要（预览时效收口）、`created_at_seq` 语义对齐（= 锚定视图代序号）、
+  Pi journey 调试产物不落仓。
 
 ## 迁移 / 回退 / 兼容
 
@@ -133,13 +137,20 @@ ruff check（本线全部后端文件）→ All checks passed
   不发新键不受影响；situation `view_history` fact default=unknown，旧构造方零改动。
 - IR 词表变更已过 manifest 双闸（backend pytest + JSON + frontend 常量）。
 
-## 已知限制（诚实披露）
+## 已知限制（诚实披露；R2 复审裁决的 P3 全集）
 
-- `360/2^zoom` 仅作为 bounds 缺席时的显著性归一代理（不宣称精确视口跨度）；bounds 缺失的旧事件
-  为 camera-only 层级，不可作分析范围（typed `no_verified_extent`）。
-- 游标在恢复命令下发时写入（服务端无法观测前端实际落定时刻）；落定事实由 origin=restore 上行
-  提供，后续可据此收紧。
-- 自动史的 pinned 数据版本不可证明（分级裁决：锚点面才强成立）。
+- `360/2^zoom` 仅作为 bounds 缺席的 legacy 事件的显著性归一代理（不宣称精确视口跨度）；bounds
+  缺失的旧事件为 camera-only 层级，不可作分析范围（typed `no_verified_extent`）。
+- `selection_epoch_seq` 语义 =「开代时点激活选择 + 末代停留期末回填」（夹心选择模式残留归属
+  到下一显著代 —— 文档口径）。
+- view 恢复的导航游标在命令下发时写入（非前端落定后；服务端无法观测落定时刻，落定事实由
+  origin=restore 上行提供）。
+- 锚点数据 pin 依赖平台不变量「内容变更必推进 content_revision」（session_data V5-E，非本线
+  可修）；自动史的 pinned 数据版本不可证明（分级裁决：锚点面才强成立）。
+- restore preview 与 confirm 之间 diff 可能过期 —— 已收口：成功回执携带执行时刻的
+  `applied_diff`（实读 checkpoint）。
+- REST GET 存储故障当前显示空态（未分型为 unavailable；后续线可补）。
+- e2e 桩合成不做显著性合并（j27 只断言存在性与 provenance，合并语义由后端 30+ 测试覆盖）。
 - `webgis_view_scope` pinned 依赖会话 ref descriptor 当前可读；跨会话/项目级历史数据 pin 不在
   本线范围。
 

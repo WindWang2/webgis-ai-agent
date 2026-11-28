@@ -57,3 +57,13 @@ publication i18n key、carto-ir golden、geoai 键盘、topology i18n），
 
 本会话可观察 token 消耗主 Agent ≈ 数百万级（远低于 3 亿预留）；子 Agent
 已用 1 个只读勘察身份（前端接线面）+ 将用独立审查身份 C。无虚构计数。
+
+## Phase 4 独立 review 记录（两轮）
+
+- **R1**（审查员 C）：无 P0；P1×3 / P2×6 / P3×13。修复见 fe898b92c +
+  d26ca1688（P1×3 关闭、P2×6 修复、P3 可行动项修复）。
+- **R2**（同一审查员 C，独立复跑全部测试）：**P0=0、P1=0、行动项 P2=0，
+  结论「R2 可合并」**。顺手修三项已落实（applied_diff 回执 / created_at_seq
+  语义 / driver 产物不落仓）。R2 独立实测：后端 206 passed、journey 10
+  passed、Pi journey（PI_JOURNEY_E2E=1）1 passed、Vitest 30 passed、
+  j27 Playwright 1 passed —— 与本台账声明一致。

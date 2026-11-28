@@ -177,7 +177,8 @@ class ViewAnchor(BaseModel):
     epoch: ViewAnchorRecord
     #: 保存时刻的数据集版本快照（ref_id → content_revision；有界 ≤8）。
     data_revisions: Dict[str, int] = Field(default_factory=dict)
-    #: 保存动作的 ledger 序号上下文（无 wall-clock；确定性审计面）。
+    #: 锚定视图代的 ledger 序号（= epoch.epoch_seq；无 wall-clock，确定性
+    #: 审计面。非「保存动作」的序号 —— 非 IR 动作无 server_seq 可用）。
     created_at_seq: int = 0
 
 

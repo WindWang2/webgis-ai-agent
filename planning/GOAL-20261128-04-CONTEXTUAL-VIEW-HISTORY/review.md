@@ -181,3 +181,80 @@
 1. P1-1/P1-3 修复后补「数据面漂移下 pinned 拒绝」与「缺省 save=最新代」回归。
 2. P1-2 修复后观察 j27 真实链路事件序（restore 前的 user settle 是否存活）。
 3. P2-1 修复与 `previous` ③ 对称性补测：restore → 手动前进 → next → 应 no_newer_view。
+
+---
+
+# R2（独立审查员 C，2026-11-29）
+
+审查对象：`git diff b5ab154fe..HEAD`（fe898b92c R1 修复、d26ca1688 分级 pinned、5a1e6f876 真实 Pi journey、d7629c5ab/5d6bc5cfa 台账），逐文件读原始 diff；对每项修复做代码级裁决 + 测试真实性核查。
+独立复跑（本环境，非采信声明）：
+- `pytest tests/unit/gis_harness/interaction_ir/ tests/test_gis_situation_selection_history.py tests/unit/test_view_history_tools.py tests/unit/test_view_history_route.py tests/unit/test_view_history_situation.py` → **206 passed**
+- `pytest tests/acceptance/gis_agent/test_view_history_journeys.py tests/integration/test_pi_view_history_journey.py` → **10 passed, 1 skipped**（Pi journey 无门控时显式 skip——「绝不静默绿」属实）
+- `PI_JOURNEY_E2E=1 pytest tests/integration/test_pi_view_history_journey.py` → **1 passed (24.7s)**；`/tmp/vhist_verdict.json` 全部子断言为 true（VH-J1 六项 / VH-J2 六项）
+- `npx vitest run lib/interaction/outbox.test.ts lib/interaction/viewport-origin.test.ts components/workbench/view-history-panel.test.tsx` → **30 passed**（outbox 18/18 属实）
+- `npx playwright test journeys/j27-view-history.journey.ts` → **1 passed (10.4s)**
+
+## 结论：**R2 可合并**
+
+P0=0、P1=0；行动项 P2=0（P2-4/P2-5 残留已裁决降级 P3，见下）。合并前需在 PR 正文披露「已知限制」清单（见文末），其中两项（preview diff 时效、created_at_seq）建议顺手修，不作为合并门槛。
+
+---
+
+## 逐项复核（任务书 7 问）
+
+### 1. P1-1 缺省锚点语义 —— 修复正确，无漏
+
+- 证据：`app/tools/view_history_tools.py:587-595` 与 `app/api/routes/view_history.py:174-177` 同改为「缺省 = `str(epochs[0]["epoch_seq"])`（最新代）」，彻底移除 previous 缺省与 no_older 回退；空史时 ref 保持空 → `empty_history` typed 不变（原 422 测试仍绿）。
+- 回归 `test_anchor_default_ref_names_newest_epoch`：覆盖无游标（3 代史缺省 → epoch 3）与**有游标**（先 restore previous 写游标到 2，再缺省 save → 仍 epoch 3）两条路径 —— R1 指出的「有游标时错挂更旧代」精确覆盖 ✓。
+- 残留（P3-nit）：REST 缺省路径本身无直接测试（与 tool 同形代码）；可补 1 行用例，不设门槛。
+
+### 2. P1-2 outbox 合并键含 origin —— 修复正确，与后端无新分歧
+
+- 证据：`frontend/lib/interaction/outbox.ts:236-250` `coalesceKeyOf` 仅对 `viewport_settled` 追加 origin 维度（缺省 origin 按 user 归键），其余 replace_pending kind（temporal_window_settled）语义不变；`outbox.test.ts` 新用例真实断言 user/restore/agent 三条并存、同 origin 内最新胜出。
+- 后端对账：ingest/ledger 不做 kind 级丢弃（全事件入 128 环），无「每 kind 至多一条」假设 —— FE 每轮最多 3 个 origin 事件不会引发服务端分歧；环填充略快，有界不变。观察项：`interaction_ir/projection.py:296-336` `_recent_interactions` 的 recent 窗仍按 kind-only 合并（ADR-0227 既有面，非本线权威面——视图史读原始 ledger 自行合并），不受影响、无需改。
+
+### 3. P1-3 分级 pinned —— 修复正确，R1 精确负例已被 typed 拒绝
+
+- 证据链：锚点 `data_revisions`（`view_history.py:177-178`，保存时 `collect_data_revisions` 从当前 MapSpec sources 收集 `ref:` 绑定的 descriptor `content_revision`，≤8 有界）→ 消费时 `verify_pinned_data_revisions` 逐 ref 对账（`view_history.py:668-702`，漂移/缺失/不可读全部分型）→ 不一致即 `data_version_unavailable` + `drifted_refs`/`missing_refs`；自动史 pinned 一律 typed 拒绝并引导先存锚点（`view_history_tools.py:316-330`）。R1 的精确负例（数据 rev 3→4 而 MapSpec revision 不动）现被拒绝 —— `test_scope_pinned_anchor_drift_typed_refusal` 真实覆盖（descriptor 返回 4 ≠ 快照 3 → 拒绝 + current_in_extent 替代）✓。原「same_revision usable」测试同步改为诚实拒绝语义（`test_scope_pinned_auto_epoch_honest_refusal`）✓。
+- 「保存→立刻 pin」窗口残留风险评估（按问 3 要求）：快照取**保存时刻**当前 descriptor；保存与验证之间数据刷新 → content_revision 前进 → 验证侧检出 → typed 拒绝，方向为 fail-closed ✓。两点如实披露：① 快照语义是「保存时刻」而非「 viewing 时刻」（锚点是用户显式命名动作，语义自洽且 docstring 已写明「保存时刻」）；② 若存在**不推进 content_revision 的数据内容变更路径**，pin 会假阳——这是 session_data V5-E 平台不变量（content_revision 为权威），不属本线可修，须在 PR 披露为假设。建议在工具 correction_hint 或 docstring 加一句该假设。
+- 小 nit（P3）：无 ref 绑定源的锚点（纯底图视图）或修复前旧锚点 `data_revisions={}` → pinned 落入「自动视图史不能证明…请先命名锚点」分支——对已是锚点的对象，hint 文案误导（应区分「锚点无可 pin 数据快照」）。
+
+### 4. P2 六项逐项裁决
+
+- **P2-1 next 失效裁决** ✓：`view_history.py:519-524` 新增「newest > base_seq → `no_newer_view`」，恢复后手动前进不再绕回旧代；回归 `test_next_invalidated_by_manual_forward_navigation` 真实。与 `previous` ③（回到刚离开的恢复目标）的不对称是自洽的（用户已在新代，前方无可前进）。
+- **P2-2 开代相机基线** ✓：`openings` 平行表与 epochs 同步裁剪（`view_history.py:379-380,434-436,447`），`_is_significant` 改签名取开代相机/范围；回归 `test_slow_incremental_drift_opens_epoch` 数值可手算（0.58 基线、第 4 步累计 0.32>0.25 开代、最新代相机=终态 1.06）——真回归非重言；3 个既有语料期望不受影响（实跑通过）。
+- **P2-3 content 不写游标** ✓：工具面游标写移入 `mode=="view"` 分支（`view_history_tools.py:479-493`），回归断言 content 调用后 cursor 为 None；REST content 分支在回滚**成功后**自写（真实发生的恢复），可接受。
+- **P2-4 selection 回填 —— 部分修复，残留裁决降级 P3**：回填只作用于**最后一代**（`view_history.py:436-440`，停留期内选择归属当前代 ✓，回归真实）。R1 所列 J1 语料模式（选择夹在两个显著代之间 → 引用挂下一锦江代、武侯代 null）**仍保持原状**（语料未改、语义=「开代时点激活选择」对该模式依然成立）；且回填用「流末选择状态」——最后一代若开代后有 deselect，会把开代时点的引用覆写为 None（与前代的开代时点语义不一致）。裁决：主导旅程已修、残余模式语义可辩护但**必须在工具描述/模块文档写明 `selection_epoch_seq` 的确切语义**（开代时点 + 末代停留期末状态），否则下游仍会误读。不设合并门槛。
+- **P2-5 路由负面 —— 2/5 已补，残留降级 P3**：已补 409 容量（`test_anchor_limit_conflict_409`）与 INVALID_MODE 422（restore+preview 双端点）。仍未测：`NO_VERIFIED_CAMERA` 422、confirm 时 checkpoint 不可用 409、rollback 失败 409、owner 门跨租户 404。裁决：均为薄 typed 分支（1-2 行），跨租户门是共享依赖（他线测试覆盖），残留风险低 → P3。
+- **P2-6 e2e 桩过滤 restore** ✓：`api-stubs.ts:596-598` 按 origin 过滤；仍为 1 事件=1 代（无显著性合并），但 j27 只断言存在性不断言代数，分歧无害；如实保留为已知简化。
+
+### 5. 真实 Pi journey（5a1e6f876）—— 真实链路、断言实际工具结果，无假绿
+
+- 架构核实：独立 driver 子进程 = 真 uvicorn（`app.main:app`）+ 真 Pi bridge（vendor entry）+ stub LLM（HTTP SSE 剧本驱动 `tool_search` → 目标工具）；断言对象是 **SSE `step_result` 载荷中的实际工具结果**（武侯 bbox 四个数值逐值在场——stub 参数只有 `view_ref="previous"`，数值只能来自工具结果；`epoch_seq=2`；`set_map_view`+`view_origin=restore`）与 REST 只读面对账（游标 epoch=2、epochs 稳定 3 代=restore 不开代、map_state 无 mapspec 写入）——**非助手文字** ✓。生产同路：真实 chat engine → dispatcher → 工具注册面（含 dormant 工具须先 tool_search 的真实发现链）✓。
+- 门控诚实：无 `PI_JOURNEY_E2E=1` 时显式 skip（实跑确认），node/构建缺席亦显式 skip。
+- 假绿风险扫描（2 处轻微）：① `stub_prompt_has_view_history` 用「视图史」/「view_history」子串匹配 stub 实收 prompt——若 prompt 其它部位（如 situation JSON 字段名）含同串可假阳；建议改为断言渲染行签名（如「最近: #3(user」或「#2(user」）。② 测试向仓库树写 `tests/integration/_vh_journey_driver_last.py`（stderr 尾巴，untracked）与 /tmp verdict——建议改 TEMP 目录。
+- 本环境实测 passed，verdict 全 true（见头部）。
+
+### 6. R1 未修 P3 逐项裁决
+
+| R1 项 | 状态 | 裁决 |
+|---|---|---|
+| P3-2 `360/2^zoom` 代理低估 | 未修 | **可接受为已知限制**：现代 FE 事件恒带 bounds，仅 legacy 无 bounds 事件受影响；代理只归一显著性阈值，不产生错误事实。PR 正文披露即可。 |
+| P3-5 preview diff 不复核时效 | 未修 | **建议本线内修（小）**：confirm 成功响应附 `preview_stale`（当前 revision ≠ preview 时 revision）或重算摘要——~20 行，关掉内容恢复最后一块诚实缺口；不修则必须披露「确认的 diff 可能过期」。 |
+| P3-6 created_at_seq 语义漂移 | 未修 | **建议本线内修（极小）**：传 `_interaction_ir_meta.server_seq` 而非 epoch_seq，或改字段名；审计面语义与注释目前不符。 |
+| P3-13 游标写在命令下发时 | 半修 | content 路径已修（P2-3）；view 路径仍下发即写。裁决：**可接受为已知限制**——仅影响后续 previous/next 的方向基准（无环性不受影响），FE ack 驱动写属跨层改造，披露即可。 |
+| （其余 R1 P3：会话竞态守卫 ✓ 已修；s>n 已按 selection_handles 同语义规范化交换 ✓；跨 AM 不再带 raw bbox ✓；读失败分型工具侧 ✓；J8 断言已收紧 ✓；j27 条件跳过已除 ✓） | | |
+
+R2 新增小项（全部 P3）：① REST `GET /view-history` 的 `_view_history_readings` 仍 fail-open 空史（工具侧已分型，路由侧未跟进——存储故障时面板显示空态，建议后续补 `view_history_unavailable` 披露键）；② 锚点空快照 pinned hint 文案误导（见第 3 节）；③ Pi journey prompt 断言特异性与产物落仓（见第 5 节）。
+
+### 7. 全量回归 —— 独立复跑全绿（命令与结果见本节头部）
+
+PROGRESS.md 声明的数字与实测一致（interaction_ir 目录+selection+工具+路由+情境 206；验收 10；outbox 18；j27 1 passed）。台账（FINDINGS/PROGRESS/ACCEPTANCE）与代码事实对账无虚报：ACCEPTANCE 仅对有命令佐证项打 [x]，其余保持未勾——诚实。
+
+---
+
+## R2 最终裁决
+
+- **P0：0；P1：0；行动项 P2：0**（P2-4/P2-5 残留已裁决降级 P3 并给出披露要求）。
+- **结论：R2 可合并。**
+- 合并前 PR 正文须披露的已知限制（全部 P3）：`360/2^zoom` 代理仅用于无 bounds 的 legacy 事件归一；selection_epoch_seq 语义=「开代时点激活选择 + 末代停留期末回填」；view 恢复游标在命令下发时写入（非前端落定后）；锚点数据 pin 依赖「内容变更必推进 content_revision」的平台不变量；preview 与 confirm 之间 diff 可能过期（建议顺手修）；created_at_seq 现值为 epoch_seq（建议顺手修）；REST GET 存储故障显示空态（后续补分型）；e2e 桩无显著性合并（j27 只断言存在性）。

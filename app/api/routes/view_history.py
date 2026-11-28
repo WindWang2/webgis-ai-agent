@@ -442,6 +442,13 @@ async def post_view_restore(
             raise _http(409, "ROLLBACK_FAILED", rb.get("summary") or rb.get("message"))
         result["checkpoint_id"] = checkpoint_id
         result["applied"] = True
+        # 预览时效收口：回执携带**执行时刻**的 checkpoint 内容摘要（预览与
+        # 确认之间 checkpoint 可能被裁剪/替换 —— 以执行时实读为准）。
+        try:
+            applied_diff = await _content_diff_summary(session_id, checkpoint_id)
+            result["applied_diff"] = applied_diff
+        except Exception:  # noqa: BLE001 — 回执摘要失败不阻断已成功的回滚
+            pass
         result["note"] = "已回滚到该版本快照（MapSpec CAS；回执见 map-operations）"
     else:
         raise _http(422, "INVALID_MODE", "mode 词表：view / content")
