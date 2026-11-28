@@ -16,7 +16,8 @@ AlgorithmRegistry（app/lib/gis）是 harness 域算法目录、不参与执行�
 - **NEIGHBORHOOD**：输出依赖有界邻域（核半径 r）。tile 在 core+halo
   （halo ≥ r）上计算、合并只写 core ≡ 全量（栅格 core 写回天然携带
   provenance；向量 NEIGHBORHOOD 需要素级 provenance 管道，当前未接线 ——
-  保守拒绝）。raster_calculator 双输入属于此类（逐像素但需 B 同窗对齐）。
+  保守拒绝）。当前 wired 算子无此类（双输入 raster_calculator 是逐像素
+  ELEMENTWISE —— 对齐由 planner 硬门保证，见 ELEMENTWISE 行）。
 - **GLOBAL_SECONDARY**：主输入逐要素，但第二输入（clip mask / overlay
   other）是全局参照 —— tile 必须**整域**拿到第二输入（对它做 halo 切片
   会用残缺 mask 切割跨界要素 ≠ 全量）。第二输入字节超预算 → 不可分区

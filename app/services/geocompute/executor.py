@@ -1427,6 +1427,8 @@ class GeoExecutionEngine:
                     emit_events=emit_events,
                 )
                 ev.output_summary["partition_fallback_reason"] = exc.reason[:200]
+                # C 轮 F2：回执同时携带机器码（人类消息不做匹配键）。
+                ev.output_summary["partition_fallback_code"] = reason
                 ev.output_summary["partition_fallback_class"] = "fallback_full"
                 return
             _fail(reason, exc.reason)
@@ -1451,10 +1453,13 @@ class GeoExecutionEngine:
             shape_reason = str((exc.details or {}).get("reason") or "")
             if (spec is not None and spec.fallback_full
                     and shape_reason in ("PARTITION_INPUT_EMPTY",
-                                         "PARTITION_INPUT_DEGENERATE")):
-                # A 线审查 F7：输入形状退化（零面积代表点域/空输入）在
-                # fallback_full 政策下同样回退全量 —— 政策承诺覆盖
-                # 「本次输入不可分区」，不止「算子不可证明」。
+                                         "PARTITION_INPUT_DEGENERATE",
+                                         "PARTITION_INPUT_UNRESOLVABLE")):
+                # A 线审查 F7 + C 轮 F4：输入形状退化/空/不可解析（如 rows
+                # 形状载荷）在 fallback_full 政策下同样回退全量 —— 政策承
+                # 诺覆盖「本次输入不可分区」。**MISALIGNED 刻意排除**：跨
+                # 网格 B 的全量执行本身语义不同（逐像素配对错位），回退会
+                # 把「无法证明」变成「不同的答案」，fail-closed 才诚实。
                 tracing.emit("partition_fallback_full", run_id=run.run_id,
                              node_id=node.node_id, reason=shape_reason)
                 stripped = node.model_copy(update={"partition": None})
@@ -1468,6 +1473,7 @@ class GeoExecutionEngine:
                     emit_events=emit_events,
                 )
                 ev.output_summary["partition_fallback_reason"] = shape_reason
+                ev.output_summary["partition_fallback_code"] = shape_reason
                 ev.output_summary["partition_fallback_class"] = "fallback_full"
                 return
             _fail(exc.code, str(exc))
@@ -1800,11 +1806,13 @@ class GeoExecutionEngine:
                     raster_path = str(rp)
                     break
             if not raster_path:
-                raise NodeExecutionError(
+                err = NodeExecutionError(
                     "raster partition requires an upstream raster_path input",
                     retry_safe=False, node_id=node.node_id,
                     details={"reason": "PARTITION_INPUT_UNRESOLVABLE"},
                 )
+                err.code = "PARTITION_INPUT_UNRESOLVABLE"
+                raise err
             from app.lib.geo_analysis.raster_mosaic import raster_header
 
             if session_id is not None:
@@ -1895,17 +1903,21 @@ class GeoExecutionEngine:
                 features = feats
                 break
         if features is None:
-            raise NodeExecutionError(
+            err = NodeExecutionError(
                 "vector partition requires an upstream inline features input",
                 retry_safe=False, node_id=node.node_id,
                 details={"reason": "PARTITION_INPUT_UNRESOLVABLE"},
             )
+            err.code = "PARTITION_INPUT_UNRESOLVABLE"
+            raise err
         if not features:
-            raise NodeExecutionError(
+            err = NodeExecutionError(
                 "vector partition input is empty",
                 retry_safe=False, node_id=node.node_id,
                 details={"reason": "PARTITION_INPUT_EMPTY"},
             )
+            err.code = "PARTITION_INPUT_EMPTY"
+            raise err
         xs: list[float] = []
         ys: list[float] = []
         for f in features:
@@ -1914,11 +1926,13 @@ class GeoExecutionEngine:
                 xs.append(pt[0])
                 ys.append(pt[1])
         if not xs:
-            raise NodeExecutionError(
+            err = NodeExecutionError(
                 "vector partition input has no resolvable geometries",
                 retry_safe=False, node_id=node.node_id,
                 details={"reason": "PARTITION_INPUT_EMPTY"},
             )
+            err.code = "PARTITION_INPUT_EMPTY"
+            raise err
         bbox = (min(xs), min(ys), max(xs), max(ys))
         tiles = P.adaptive_tile_count(
             spec, est_total_mem_mb=est_mem or None, input_rows=len(features))
@@ -2296,6 +2310,10 @@ class GeoExecutionEngine:
             merge_meta = payload.get("metadata", {}).get("partition_merge", {})
             meta["partition_dedup_removed"] = int(
                 merge_meta.get("dedup_removed", 0))
+            # C 轮 F6：dropped_nonowner 经 durable ref 往返（载荷域仅
+            # features）目前恒 0 —— 诚实投影为标量证据而非假装有数。
+            meta["partition_dropped_nonowner"] = int(
+                merge_meta.get("dropped_nonowner", 0))
             skew = P.detect_skew([
                 len(p.get("features") or []) for p in ordered
             ])

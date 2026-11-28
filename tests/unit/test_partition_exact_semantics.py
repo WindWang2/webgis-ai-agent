@@ -304,6 +304,7 @@ class TestJ2ClipOverlayOracle:
         assert full_run.status.value == "completed", full_run.summary_lines()
         ev = part_run.evidence["vop"]
         full_ev = full_run.evidence["vop"]
+        assert ev.output_summary.get("partition_tiles") == 2  # 真分区执行
         assert ev.rows_emitted == full_ev.rows_emitted
         assert ev.rows_emitted >= 1
 
@@ -553,11 +554,20 @@ class TestJ4IncrementalReuse:
         assert ev2.output_summary.get("partition_reused_tiles") == 1
         assert ev2.output_summary.get("partition_recomputed_tiles") == 1
 
-        # 增量结果 == 全量 oracle
+        # 增量结果 == 全量 oracle（multiset 精确比较，非仅行数）
         r_oracle = _run_plan(self._plan(feats2, plan_id="j4-oracle"),
                              "s-j4-oracle", owner="u:incr-other")
         assert r_oracle.status.value == "completed"
         assert r_oracle.evidence["filt"].rows_emitted == ev2.rows_emitted
+        from app.services.geocompute._async_bridge import run_coro_sync
+        from app.services.session_data import session_data_manager
+
+        inc = run_coro_sync(session_data_manager.get("s-j4", ev2.output_ref))
+        full = run_coro_sync(session_data_manager.get(
+            "s-j4-oracle", r_oracle.evidence["filt"].output_ref))
+        inc_feats = inc.get("features") if isinstance(inc, dict) else inc
+        full_feats = full.get("features") if isinstance(full, dict) else full
+        assert _feature_multiset(inc_feats) == _feature_multiset(full_feats)
 
     def test_move_feature_invalidates_both_ends(self, engine_env):
         """J5a：要素跨 cell 移动 → 旧/新两端格都失效（无任何复用）。"""
@@ -930,7 +940,8 @@ class TestReviewAFixes:
                             "nodes": [dict(n) for n in base_nodes],
                             "budget": {"max_rows": 100000}}, "s-af7-s")
         assert strict.status.value == "failed"
-        assert strict.evidence["filt"].status == "failed"
+        assert strict.evidence["filt"].error_code == \
+            "PARTITION_INPUT_DEGENERATE"
         fb_nodes = [dict(n) for n in base_nodes]
         fb_nodes[1]["partition"]["fallback_full"] = True
         fb = _run_plan({"plan_id": "af7-fb", "nodes": fb_nodes,
@@ -1076,3 +1087,78 @@ class TestReviewBFixes:
         # 死条目卫生：forget 后 lookup 为空
         assert partition_cache.forget_tile("u:b3", fp)
         assert partition_cache.lookup_tile("u:b3", fp) is None
+
+
+class TestReviewCFixes:
+    def test_partition_requires_durable_policy(self):
+        """C-F1：partition 声明 + 非 durable 策略 = 指令被静默丢弃的面 →
+        校验面 typed 拒绝（fan-out 仅 durable）。"""
+        from app.services.geocompute import graph
+        from app.services.geocompute.plan import ExecutionPlan
+
+        plan = ExecutionPlan.model_validate({
+            "plan_id": "cf1",
+            "nodes": [
+                {"node_id": "scan", "category": "source_scan",
+                 "operation": "inline", "inputs": [],
+                 "parameters": {"features": []}},
+                {"node_id": "filt", "category": "filter", "operation": "eq",
+                 "inputs": ["scan"],
+                 "parameters": {"predicate": {"op": "eq", "field": "kind",
+                                              "value": "a"}},
+                 "partition": {"scheme": "vector_grid", "target_tiles": 2}},
+            ], "budget": {"max_rows": 1000}})
+        with pytest.raises(graph.PlanValidationError) as exc_info:
+            graph.validate_plan(plan)
+        assert "durable_job" in str(exc_info.value)
+
+    def test_secondary_too_large_typed_and_fallback(self, engine_env,
+                                                    monkeypatch):
+        """C-F2：GLOBAL_SECONDARY 第二输入超整域广播预算 → 严格模式
+        typed PARTITION_SECONDARY_TOO_LARGE；fallback_full 政策回退全量
+        且回执携带机器码（人类消息不做匹配键）。"""
+        from app.services.geocompute import partition_contract
+        from app.services.geocompute.partition_contract import (
+            OperatorPartitionContract,
+            PartitionClass,
+        )
+
+        clipped = OperatorPartitionContract(
+            PartitionClass.GLOBAL_SECONDARY, secondary_budget_bytes=10,
+            rationale="test clamp")
+        monkeypatch.setitem(partition_contract._CONTRACTS,
+                            ("vector_operation", "clip"), clipped)
+        feats = [_feat(0.5, 0.5, {"i": 0}), _feat(1.5, 1.5, {"i": 1}),
+                 _feat(5.5, 5.5, {"i": 2})]
+        mask = [_feat(0, 0, {"m": 0}, "Polygon",
+                      [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0],
+                        [0.0, 0.0]]])]
+        base_nodes = [
+            {"node_id": "scan", "category": "source_scan",
+             "operation": "inline", "inputs": [],
+             "parameters": {"features": feats}, "policy": "durable_job"},
+            {"node_id": "mask", "category": "source_scan",
+             "operation": "inline", "inputs": [],
+             "parameters": {"features": mask}, "policy": "durable_job"},
+            {"node_id": "clip", "category": "vector_operation",
+             "operation": "clip", "inputs": ["scan", "mask"],
+             "parameters": {}, "policy": "durable_job",
+             "partition": {"scheme": "vector_grid", "target_tiles": 2,
+                           "min_rows_per_tile": 0}},
+        ]
+        strict = _run_plan({"plan_id": "cf2-strict",
+                            "nodes": [dict(n) for n in base_nodes],
+                            "budget": {"max_rows": 100000}}, "s-cf2-s")
+        assert strict.status.value == "failed"
+        assert strict.evidence["clip"].error_code == \
+            "PARTITION_SECONDARY_TOO_LARGE"
+
+        fb_nodes = [dict(n) for n in base_nodes]
+        fb_nodes[2]["partition"]["fallback_full"] = True
+        fb = _run_plan({"plan_id": "cf2-fb", "nodes": fb_nodes,
+                        "budget": {"max_rows": 100000}}, "s-cf2-f")
+        assert fb.status.value == "completed", fb.summary_lines()
+        ev = fb.evidence["clip"]
+        assert ev.output_summary.get("partition_fallback_code") == \
+            "PARTITION_SECONDARY_TOO_LARGE"
+        assert ev.output_summary.get("partition_fallback_reason")

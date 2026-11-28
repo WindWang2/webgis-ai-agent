@@ -115,6 +115,16 @@ def _validate_node_contract(node: ExecutionNode) -> None:
             f"node '{node.node_id}' ({node.category.value}) does not support "
             "durable_job policy (payload handoff is session-ref features/rows only)"
         )
+    if node.partition is not None and node.policy is not ExecutionPolicyKind.DURABLE_JOB:
+        # C 轮 F1：partition 声明只在 durable 执行面生效（executor 仅在
+        # durable 分支 fan-out）—— in_process 节点声明分区 = 指令被静默
+        # 丢弃（WP5 接线后该面可达）。typed 拒绝，不静默降级。
+        raise PlanValidationError(
+            f"node '{node.node_id}' declares partition but policy is not "
+            "durable_job (fan-out is durable-only)",
+            details={"node_id": node.node_id,
+                     "reason": "PARTITION_UNSUPPORTED"},
+        )
     if node.partition is not None and not node.partition.fallback_full:
         # GOAL-20261128-05（WP1 静态门）：分区资格在**校验期**按算子契约
         # 裁决 —— 不可证明（dissolve/resample/未知 op/未接线类别）在校验

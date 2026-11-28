@@ -267,11 +267,13 @@ def plan_vector(
     """vector_grid 计划：bbox 均分网格 + halo_ratio 外扩。"""
     minx, miny, maxx, maxy = (float(v) for v in bbox)
     if not (maxx > minx and maxy > miny):
-        raise NodeExecutionError(
+        err = NodeExecutionError(
             "vector partition requires a positive-area input bbox",
             details={"bbox": [minx, miny, maxx, maxy],
                      "reason": "PARTITION_INPUT_DEGENERATE"},
         )
+        err.code = "PARTITION_INPUT_DEGENERATE"
+        raise err
     tiles = adaptive_tile_count(spec, input_rows=input_rows)
     cols, rows = _grid_dims(tiles, maxx - minx, maxy - miny)
     ratio = float(spec.halo_ratio)
@@ -394,47 +396,6 @@ def assign_features(
             target = partitions[0].index
         out[target].append(feature)
     return out
-
-
-def slice_features_for_owner(
-    features: list[GeoJSONFeature],
-    partition: VectorPartition,
-    all_partitions: list[VectorPartition],
-) -> tuple[list[GeoJSONFeature], int]:
-    """owner 切片（worker 侧；ELEMENTWISE/GLOBAL_SECONDARY 契约）。
-
-    只保留 owner == 本分区的要素（判定与 ``assign_features`` 同一规则：
-    半开 cell 局部判定 + partition-0 兜底）。返回 ``(kept,
-    dropped_nonowner)`` —— dropped 仅用于证据（这些要素由它们的 owner
-    格负责，本格按构造不产生其输出）。
-    """
-    fallback_index = all_partitions[0].index if all_partitions else partition.index
-    kept: list[GeoJSONFeature] = []
-    dropped = 0
-    for f in features:
-        pt = representative_point(f)
-        if in_owner_bbox(pt, partition.bbox,
-                         last_x=partition.last_x, last_y=partition.last_y):
-            kept.append(f)
-        elif pt is None and partition.index == fallback_index:
-            # 不可判定 → owner 兜底格（与 assign_features 同一规则）。
-            kept.append(f)
-        else:
-            dropped += 1
-    return kept, dropped
-
-
-def slice_features_for_halo(
-    features: list[GeoJSONFeature], partition: VectorPartition
-) -> list[GeoJSONFeature]:
-    """halo 过滤（worker 侧）：代表点 ∈ halo_bbox 的要素进入本分区 job。
-
-    输入**已是**本分区分配结果（executor 先按 assign 切好）时，halo
-    复制由 executor 对相邻格重放 assign 完成 —— 这里只做谓词过滤。
-    """
-    return [f for f in features
-            if (pt := representative_point(f)) is None
-            or in_bbox(pt, partition.halo_bbox)]
 
 
 def feature_identity(feature: GeoJSONFeature) -> str:

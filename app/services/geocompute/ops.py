@@ -1035,6 +1035,15 @@ def _apply_partition_slice(
                 # 是正确性缺陷（对它切片会让跨界要素对错误 mask 求值）。
                 sliced[src] = payload
                 continue
+            if partition_class == "elementwise":
+                # C 轮 F9：ELEMENTWISE 契约不消费第二 features 载荷 ——
+                # 静默落进邻域复制分支是 fail-open（错误形状切片）。
+                raise NodeExecutionError(
+                    f"elementwise partition got unexpected second features "
+                    f"input '{src}' (contract violation)",
+                    retry_safe=False, node_id=part.get("node_id", ""),
+                    details={"reason": "PARTITION_UNSUPPORTED"},
+                )
             # NEIGHBORHOOD（未接线，保守保留路径）：闭合 halo 邻域复制。
             bbox = tuple(part["halo_bbox"])
             kept = [

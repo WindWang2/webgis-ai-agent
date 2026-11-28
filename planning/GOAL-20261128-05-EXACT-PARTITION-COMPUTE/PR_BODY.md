@@ -21,7 +21,7 @@
 ## 测试命令与退出码（2026-11-28 实测）
 | 套件 | 命令（worktree 内） | 结果 |
 |---|---|---|
-| 本线核心 | `pytest tests/unit/test_geocompute_v8_partition.py tests/unit/test_partition_exact_semantics.py tests/unit/test_partition_entries.py -q -p no:cacheprovider --no-cov` | **46 passed**（exit 0） |
+| 本线核心 | `pytest tests/unit/test_geocompute_v8_partition.py tests/unit/test_partition_exact_semantics.py tests/unit/test_partition_entries.py -q -p no:cacheprovider --no-cov` | **56 passed**（exit 0；终态计数，含 R0/R1 审查修复回归） |
 | 基准 | `pytest tests/benchmarks/test_partition_benchmark.py -m perf -q --no-cov -s` | **4 passed**（exit 0） |
 | 邻接面 | geocompute routes/authz/governance×3/v8 acceptance/exchange/1718/1724/behavioral tools/driver recompute/refresh routes | 见 progress.md 实跑记录 |
 | Ruff | `ruff check app/services/geocompute/ app/schemas/... tests/...` | All checks passed |
