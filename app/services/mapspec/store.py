@@ -161,6 +161,12 @@ def _fingerprint_sync(mapspec: Dict[str, Any]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+#: 公开别名（GOAL-20261128-03）：验收投影等服务面需要**同一**指纹语义
+#: 做 evidence↔spec 身份对账 —— 公开化避免调用方各自复制 canonical-JSON
+#: 语义（第二指纹真相）。仍是纯函数、调用方在线程内执行。
+fingerprint_mapspec = _fingerprint_sync
+
+
 # #687：no-op 快比较的磁盘 sidecar（内容为 _fingerprint_sync 的输出）。
 _FP_SIDECAR_NAME = "mapspec.json.fp"
 
