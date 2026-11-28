@@ -222,6 +222,21 @@ class TestAcceptanceEndpoint:
         assert empty.status_code in (413, 422)
 
 
+class TestDiffSessionBinding:
+    async def test_diff_foreign_session_rejected(self, client, session_id):
+        """R2-P3-G：路径会话不得 diff 外来会话报告（403 SESSION_MISMATCH）。"""
+        foreign = {"session_id": "other-sess", "mapspec_revision": 1,
+                   "mapspec_fingerprint": "x", "items": []}
+        local = {"session_id": session_id, "mapspec_revision": 1,
+                 "mapspec_fingerprint": "x", "items": []}
+        resp = await client.post(
+            f"/api/v1/chat/sessions/{session_id}/cartography-acceptance/diff",
+            json={"before": foreign, "after": local},
+        )
+        assert resp.status_code == 403
+        assert resp.json()["detail"]["error"] == "SESSION_MISMATCH"
+
+
 class TestReceiptBinding:
     async def test_receipt_at_current_revision_upgrades_format_item(
             self, client, session_id):

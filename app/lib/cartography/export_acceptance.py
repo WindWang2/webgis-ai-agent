@@ -180,9 +180,14 @@ def _layer_rows_for(format_: str, layer: Dict[str, Any]) -> FormatSupportRow:
         return _row(format_, "layer", scope_id, SUPPORT_FULL)
     if format_ in ("vector_svg", "vector_pdf"):
         if _is_raster_source_layer(layer):
-            # 格式固有限制：矢量链诚实省略栅格底图（既有披露码）。
-            code = ("basemap_omitted_vector_svg" if format_ == "vector_svg"
-                    else "raster_layer_unavailable_vector_pdf")
+            # 格式固有限制：矢量链诚实省略栅格底图（既有披露码）；
+            # raster-dem（hillshade）用其专属码（R2 nit：词表语义对齐）。
+            if _layer_kind(layer) == "raster-dem":
+                code = "hillshade_not_vectorizable"
+            else:
+                code = ("basemap_omitted_vector_svg"
+                        if format_ == "vector_svg"
+                        else "raster_layer_unavailable_vector_pdf")
             return _row(format_, "layer", scope_id, SUPPORT_UNAVAILABLE,
                         reason_code=code, difference_kind=LIMITATION_INHERENT)
         if _is_numeric_raster_layer(layer):
@@ -360,12 +365,17 @@ _CSS_URL_MAX_SCAN = 64 * 1024
 
 
 def _css_url_tokens(css: str) -> List[str]:
-    """提取 CSS 文本里 url(...) 与 @import 目标（有界扫描）。"""
+    """提取 CSS 文本里 url(...) 与 @import 目标（有界扫描）。
+
+    每 marker 独立游标（R2-P2-C：共享游标会让排在所有 url() 之前的
+    @import 字符串型目标漏检 —— CSS 规范要求 @import 在样式块开头，
+    该序在真实文档中必然出现）。
+    """
     css = css[:_CSS_URL_MAX_SCAN]
     tokens: List[str] = []
-    idx = 0
     lowered = css.lower()
     for marker in ("url(", "@import"):
+        idx = 0
         pos = lowered.find(marker, idx)
         while pos != -1 and len(tokens) < 16:
             start = pos + len(marker)

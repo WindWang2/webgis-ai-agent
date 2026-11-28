@@ -367,6 +367,10 @@ RENDER_DIAGNOSTICS: Dict[str, RenderDiagnosticSpec] = {
             "可见图层数据为空（0 要素），该层无内容可渲染",
         ),
         RenderDiagnosticSpec(
+            "runtime_entry_missing", "warning",
+            "apply 已确认但同代观察中该条目缺席（挂载失败，{detail}）",
+        ),
+        RenderDiagnosticSpec(
             "vector_pdf_unavailable", "warning",
             "服务端矢量 PDF 引擎不可用，已回退栅格导出",
         ),
@@ -709,6 +713,7 @@ EMITTER_REGISTRY: Dict[str, Tuple[str, ...]] = {
         "app.lib.cartography.acceptance_projection",
     ),
     "empty_layer_data": ("app.lib.cartography.acceptance_projection",),
+    "runtime_entry_missing": ("app.lib.cartography.acceptance_projection",),
 }
 
 

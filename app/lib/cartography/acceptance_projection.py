@@ -502,6 +502,8 @@ def _content_item(layer: Dict[str, Any], *, revision: int, fingerprint: str,
     # ACK applied 但**同代可信观察里该层完全缺席** = 挂载失败（对齐
     # render_observation 的 F_RENDER_LAYER_MISSING 权威语义）—— applied
     # 至多 degraded（R1-P1-4：投影不得比它对齐的 oracle 更宽松）。
+    # R2-P3-F：观察 layers=[] 空载荷豁免 —— DTO 无法区分「未上报」与
+    # 「真零层」（组件卸载会清空挂载集），空载荷按无证据处理（不虚构缺席）。
     if status == STATUS_VERIFIED and obs_ok and ack_entry is not None \
             and obs_entry is None and ack_entry.get("status") == "applied":
         # obs_ok 且观察非空载荷（真有观察）时才可比 —— 空观察 = 无证据
@@ -697,6 +699,15 @@ def _layout_item(component: Dict[str, Any], *, revision: int,
             status, ev_class = STATUS_VERIFIED, EVIDENCE_STRUCTURAL
             observed = "component mounted in live DOM at current revision"
 
+    # R2-P3-E（层语义对称）：ACK applied 但同代可信观察的 components 载荷
+    # 非空且该组件缺席 = 挂载失败 → degraded（空载荷 = 未上报，不虚构）。
+    if status == STATUS_VERIFIED and obs_ok and ack_entry is not None             and ack_entry.get("status") == "applied" and obs_entry is None             and isinstance(observation, dict) and observation.get("components"):
+        status = STATUS_DEGRADED
+        ev_class = EVIDENCE_STRUCTURAL
+        reason = "runtime_entry_missing"
+        observed = "ack applied but component absent from same-generation " \
+                   "observation (mount failure per render_observation)"
+
     # 结构化组件布局 findings（overlap/offscreen —— 既有确定性派生）。
     for finding in (findings_by_id.get(component_id) or [])[:MAX_EVIDENCE_PER_ITEM]:
         severity = str(finding.get("severity") or "warning")
@@ -827,10 +838,21 @@ def _format_item(fmt: str, spec: Dict[str, Any], *, revision: int,
                                   revision, _text(r.get("ref") or r.get("receipt_id"))))
 
     if fmt == "vector_svg":
-        kind_by_receipt = [k for k in kind_by_receipt
-                           if k in ("vector", "mixed_manifest", "publication")]
+        # 链身份已由服务层 target_formats 裁决（receipt.vector=True）时
+        # 不再做 kind 过滤 —— 否则矢量回执会被虚假标注为 canvas 容器
+        # （R2-P2-A）。kind 过滤仅对未带链身份的旧形状 receipt 兜底。
+        chain_identities_vector = any(
+            isinstance(r, dict) and "vector_svg" in (
+                tuple(r.get("target_formats") or ())
+                if isinstance(r.get("target_formats"), (tuple, list)) else ())
+            for r in fmt_receipts
+        )
+        if not chain_identities_vector:
+            kind_by_receipt = [k for k in kind_by_receipt
+                               if k in ("vector", "mixed_manifest",
+                                        "publication")]
         if not kind_by_receipt:
-            if fmt_receipts:
+            if fmt_receipts and not chain_identities_vector:
                 evidence.append(_evidence(
                     EVIDENCE_STRUCTURAL, SOURCE_EXPORT_RECEIPT, None,
                     "canvas_container_not_vector"))

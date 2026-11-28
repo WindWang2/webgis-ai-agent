@@ -452,6 +452,40 @@ class TestJ7FrameScope:
         assert item.status == STATUS_UNKNOWN
 
 
+class TestR2Fixes:
+    def test_vector_receipt_not_misattributed_as_canvas(self):
+        """R2-P2-A：链身份 receipt（vector=True svg）不得被虚假标注为
+        canvas 容器 —— 应升 degraded（receipt 在场、产物未复验）。"""
+        doc = _chengdu_spec()
+        receipt = {"format": "svg", "target_formats": ("vector_svg", "browser_svg"),
+                   "revision": 1, "filename": "v.svg", "ref": "ref:export/v.svg"}
+        report = project_acceptance_report(
+            doc, session_id="r2a", revision=1, fingerprint=FP,
+            export_receipts=(receipt,))
+        vsvg = next(i for i in report.items
+                    if i.layer_class == "format"
+                    and i.scope.get("format") == "vector_svg")
+        assert vsvg.status == "degraded"
+        assert vsvg.reason_code != "canvas_svg_not_vector", (
+            "矢量回执不得被虚假标注为 canvas 容器")
+
+    def test_component_applied_but_missing_degrades(self):
+        """R2-P3-E：ACK applied 组件 + 同代观察组件缺席 → degraded。"""
+        doc = _chengdu_spec()
+        ack = {"schema_version": "render_apply_ack.v1", "revision": 1,
+               "status": "applied", "layers": [], "components": [
+                   {"component_id": "legend-1", "status": "applied"}]}
+        # 同代观察 components 非空但该组件缺席。
+        obs = _obs(components=[{"id": "title-1", "mounted": True}])
+        report = project_acceptance_report(
+            doc, session_id="r2e", revision=1, fingerprint=FP,
+            apply_ack=ack, observation=obs)
+        comp = next(i for i in report.items
+                    if i.scope.get("component_id") == "legend-1")
+        assert comp.status == STATUS_DEGRADED
+        assert comp.reason_code == "runtime_entry_missing"
+
+
 class TestAckAppliedButMissingEntry:
     def test_applied_without_observation_entry_degrades(self):
         """R1-P1-4：ACK applied + 同代观察层缺席 = 挂载失败 → degraded。"""

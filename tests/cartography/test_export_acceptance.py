@@ -180,6 +180,17 @@ class TestVerifySvg:
         result2 = verify_export_artifact("svg", evil2.encode("utf-8"))
         assert result2.ok is False
 
+    def test_css_import_before_url_rejected(self):
+        """R2-P2-C：@import 字符串型排在 url() 之前不得漏检（独立游标）。"""
+        evil = MIN_SVG.replace(
+            "</svg>",
+            "<style>@import \"https://evil.example/x.css\" "
+            ".a{fill:url(#ok.local/grad)}</style></svg>")
+        result = verify_export_artifact("svg", evil.encode("utf-8"))
+        assert result.ok is False
+        assert any(r.check == "svg_no_external_refs" and not r.ok
+                   for r in result.rows)
+
     def test_event_handler_rejected(self):
         evil = MIN_SVG.replace("<rect",
                                '<rect onload="alert(1)"')

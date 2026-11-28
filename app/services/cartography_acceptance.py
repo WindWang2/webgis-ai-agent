@@ -74,6 +74,12 @@ async def _frozen_session(session_id: str) -> Tuple[int, Dict[str, Any], str]:
 #: verified 永远需要 verify-artifact 的产物实测；canvas 位图 PDF 无对应
 #: 条目词（不升，诚实 unknown）。
 def _receipt_target_formats(fmt: str, vector: bool) -> Tuple[str, ...]:
+    """receipt 词 → 投影条目映射。
+
+    ``mixed`` 无独立 receipt 词（R2-P3-13 裁决接受）：混合交付的实际验收
+    由 vector_pdf / canvas_png 条目承载（mixed 条目恒 honest unknown，
+    不虚构混合链回执语义）。
+    """
     if fmt in ("png", "jpeg", "jpg"):
         return ("canvas_png",)
     if fmt == "svg":
