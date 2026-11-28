@@ -6,3 +6,9 @@
 - [ ] 必跑：test_geocompute_v8_partition.py、test_driver_recompute_service.py、geocompute/refresh/job/security 相关、新增 oracle/chaos。
 - [ ] ≥1 条真实 Pi/dispatch journey（J9）+ 1 条 REST/UI job evidence journey。
 - [ ] 性能对照记录真实壁钟/CPU/内存（不伪造提升%）。
+
+## 实测记录（2026-11-28）
+- 本线核心 46 passed（v8 23 / exact 17 / entries 6，exit 0）；perf benchmark 4 passed（exit 0）。
+- 邻接面 15 套件 182 passed / 2 failed（authz ×2 = 本机全局 dev sqlite schema 陈旧缺列 `messages.attachments`，隔离运行同失败，环境债非本线）。
+- 基线既有失败（c8d27ebb2 复现）：test_geocompute_execution.py ×1、test_geocompute_executor_v4.py ×3。
+- 共机 stash 事故：误 pop 共享 stash@{0}（GOAL-04 WIP）→ reset --hard 恢复，GOAL-04 stash 原样保留；本线后续禁用 stash。
