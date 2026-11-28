@@ -46,6 +46,10 @@ class ExecutionNodeIn(BaseModel):
     # lineage 边（{ref_id, kind}，≤16）—— 与 api.build_plan_from_json 同一
     # 契约；缺省时构建侧从参数里的可证源身份诚实派生（或为空）。
     lineage_inputs: list[Dict[str, str]] = Field(default_factory=list, max_length=16)
+    # GOAL-20261128-05（WP5 可达性修复）：V8 空间分区声明（PartitionSpec
+    # 形状 dict）。此前字段缺失 —— REST 分区节点被静默丢弃成普通节点。
+    # 词表校验在 plan 构建侧（PartitionSpec extra=forbid → 未知字段 typed）。
+    partition: Optional[Dict[str, Any]] = None
 
 
 class ExecutionPlanIn(BaseModel):

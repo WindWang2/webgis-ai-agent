@@ -324,8 +324,11 @@ class TestJ2ClipOverlayOracle:
             _feature_multiset(full_features, ignore_positional_ids=True)
 
     def test_dissolve_fallback_full_policy(self, engine_env):
-        """J2 负例：dissolve 无分区证明 → 默认 typed PARTITION_UNSUPPORTED；
-        fallback_full=True 显式政策 → 全量执行 + 证据留痕。"""
+        """J2 负例：dissolve 无分区证明 → 默认在校验面 typed 拒绝；
+        fallback_full=True 显式政策 → 放行校验、全量执行 + 证据留痕。"""
+        from app.services.geocompute import graph
+        from app.services.geocompute.plan import ExecutionPlan
+
         feats = [_feat(0.5, 0.5, {"g": "a"}), _feat(1.5, 1.5, {"g": "a"})]
         base_nodes = [
             {"node_id": "scan", "category": "source_scan",
@@ -337,11 +340,14 @@ class TestJ2ClipOverlayOracle:
              "partition": {"scheme": "vector_grid", "target_tiles": 2,
                            "min_rows_per_tile": 0}},
         ]
-        strict = _run_plan({"plan_id": "j2-d-strict",
-                            "nodes": [dict(n) for n in base_nodes],
-                            "budget": {"max_rows": 100000}}, "s-j2-d-strict")
-        assert strict.status.value == "failed"
-        assert strict.evidence["dis"].error_code == "PARTITION_UNSUPPORTED"
+        strict_plan = ExecutionPlan.model_validate({
+            "plan_id": "j2-d-strict",
+            "nodes": [dict(n) for n in base_nodes],
+            "budget": {"max_rows": 100000}})
+        with pytest.raises(graph.PlanValidationError) as exc_info:
+            graph.validate_plan(strict_plan)
+        assert (exc_info.value.details or {}).get("reason") == \
+            "PARTITION_UNSUPPORTED"
 
         fallback_nodes = [dict(n) for n in base_nodes]
         fallback_nodes[1]["partition"]["fallback_full"] = True
@@ -359,7 +365,6 @@ class TestJ2ClipOverlayOracle:
 
 
 def _write_raster(path, data, transform=None, nodata=None):
-    import numpy as np
     import rasterio
     from rasterio.transform import from_origin
 

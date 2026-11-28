@@ -995,7 +995,6 @@ def _apply_partition_slice(
     # 主/次输入按**节点声明**判定（worker 的 payloads dict 是按 src 排序
     # 构建的，dict 顺序 ≠ inputs 顺序 —— clip mask 可能排在前面）。
     primary_src = node.inputs[0] if node.inputs else None
-    secondary_srcs = set(node.inputs[1:])
     sliced: dict[str, NodePayload] = {}
     had_features = False
     any_features_left = False

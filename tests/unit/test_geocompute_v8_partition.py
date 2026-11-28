@@ -380,9 +380,10 @@ class TestPartitionE2E:
         assert ev.output_summary.get("partition_dedup_removed", 0) == 0
 
     def test_partition_on_unsupported_category_fails_honest(self, engine_env):
-        from app.services.geocompute.executor import GeoExecutionEngine
-        from app.services.geocompute.plan import ExecutionPlan, ExecutionRunStatus
+        """GOAL-20261128-05：不可分区类别现在在**校验期**即被 typed 拒绝
+        （PLAN_INVALID + reason=PARTITION_UNSUPPORTED）—— 不必等到执行。"""
         from app.services.geocompute import graph
+        from app.services.geocompute.plan import ExecutionPlan
 
         feats = _features_grid(count_per_cell=1)
         plan_dict = _plan_scan_filter_partition(
@@ -391,13 +392,10 @@ class TestPartitionE2E:
             "scheme": "vector_grid", "target_tiles": 2,
         }
         plan = ExecutionPlan.model_validate(plan_dict)
-        graph.validate_plan(plan)
-        engine = GeoExecutionEngine()
-        run = engine.execute_plan(plan, session_id="s-part-3",
-                                  owner_scope_override="u:part")
-        assert run.status is ExecutionRunStatus.FAILED
-        ev = run.evidence["filt"]
-        assert ev.error_code == "PARTITION_UNSUPPORTED"
+        with pytest.raises(graph.PlanValidationError) as exc_info:
+            graph.validate_plan(plan)
+        assert (exc_info.value.details or {}).get("reason") == \
+            "PARTITION_UNSUPPORTED"
 
     def test_partition_semantic_fingerprint_changes(self):
         """分区方案进语义指纹（seam 语义影响输出 → 后代失效正确）。"""

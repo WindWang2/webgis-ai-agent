@@ -88,6 +88,10 @@ _UPSTREAM_KEY = "__upstream_fps__"
 #: _execute_one 的计划域键同语义；缺省 = 修复前的旧条目，fail-open）。
 _PLAN_FP_KEY = "__plan_fp__"
 
+#: 最近一次 tile 派发失败的类型化原因（线程内单飞扇出消费；诊断证据，
+#: 不进指纹/缓存键）。
+_LAST_DISPATCH_ERROR: dict[str, str] = {}
+
 #: checkpoint 指纹采样参数（输出指纹：count + 首尾样本；有界且确定性）。
 _FP_SAMPLE_HEAD = 16
 _FP_SAMPLE_TAIL = 4
@@ -1347,7 +1351,6 @@ class GeoExecutionEngine:
         resource_envelope = effective_dispatch_envelope(
             resource_envelope, node.estimate)
         started_pt = time.monotonic()
-        from app.services.geocompute import partitioning as P
         from app.services.geocompute.partition_contract import (
             PartitionClass,
             PartitionUnsupported,
@@ -1547,7 +1550,8 @@ class GeoExecutionEngine:
                     # 派发失败按「可重派」处理（消耗 attempt 预算，与
                     # _dispatch_tile 的异常捕获语义一致）
                     st = {"status": "stale", "payload": {},
-                          "error": "dispatch failed"}
+                          "error": _LAST_DISPATCH_ERROR.pop("reason", None)
+                          or "dispatch failed"}
                 if st is None:
                     still[idx] = entry
                     continue
@@ -1715,10 +1719,7 @@ class GeoExecutionEngine:
         绝不同窗裁剪错位网格）。
         """
         from app.services.geocompute import partitioning as P
-        from app.services.geocompute.partition_contract import (
-            PartitionClass,
-            PartitionUnsupported,
-        )
+        from app.services.geocompute.partition_contract import PartitionClass
         from app.lib.data.fingerprints import sha256_of_file
 
         spec = node.partition
@@ -1974,7 +1975,6 @@ class GeoExecutionEngine:
         **全量**内容指纹并入每个 tile 的输入指纹（mask 变 → 全部 tile
         失效，保守正确）。raster：源文件 sha256 + header + 窗口。
         """
-        from app.lib.data.fingerprints import canonical_fingerprint
         from app.services.geocompute import partition_cache
         from app.services.geocompute.partitioning import assign_features
 
@@ -2092,7 +2092,13 @@ class GeoExecutionEngine:
         owner_scope: str,
         caller: Optional[dict[str, Any]] = None,
     ) -> Optional[int]:
-        """派发单个 tile job；返回 job_id（派发失败 None → tile 重试）。"""
+        """派发单个 tile job；返回 job_id（派发失败 None → tile 重试）。
+
+        派发异常的类型化原因经 ``ev.reuse_skipped_reason`` 同款纪律记录到
+        ``tile_node.description``（不可行 —— description 进指纹）→ 改为
+        记入 tracing + 返回 None 时由调用方把 ``_LAST_DISPATCH_ERROR``
+        挂在条目上（诚实诊断：此前只写 "dispatch failed"，原因被吞）。
+        """
         from app.services.geocompute import durable
 
         try:
@@ -2111,10 +2117,26 @@ class GeoExecutionEngine:
                 owner_scope=owner_scope,
                 caller=caller,
             )
-        except GeoComputeError:
+        except GeoComputeError as exc:
             # 派发异常（DB 抖动/快照超限等）→ None = 消耗一次 tile attempt
             # （fan-out 循环按 stale 语义重派，预算耗尽才终局）—— 与单节点
             # durable 路径的分类重试纪律一致，不再让异常逃逸线程裸失败。
+            # 诊断原因随 tile 失败证据浮出（不再吞成 "dispatch failed"）。
+            tracing.emit("partition_tile_dispatch_failed",
+                         run_id=run.run_id, node_id=tile_node.node_id,
+                         tile=tile_node.parameters.get("_partition", {})
+                         .get("index"),
+                         error_code=exc.code, reason=str(exc)[:200])
+            _LAST_DISPATCH_ERROR["reason"] = f"{exc.code}: {exc}"[:200]
+            return None
+        except Exception as exc:  # noqa: BLE001 - 同上，保留诊断原因
+            tracing.emit("partition_tile_dispatch_failed",
+                         run_id=run.run_id, node_id=tile_node.node_id,
+                         tile=tile_node.parameters.get("_partition", {})
+                         .get("index"),
+                         error_code="DISPATCH_EXCEPTION",
+                         reason=str(exc)[:200])
+            _LAST_DISPATCH_ERROR["reason"] = f"{type(exc).__name__}: {exc}"[:200]
             return None
         try:
             return int(ret.get("job_id"))
