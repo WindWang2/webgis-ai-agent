@@ -1139,6 +1139,84 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
                 "tests/unit/lib/test_dasymetric_reallocation.py::test_negative_values_clamped",
             ],
             ),
+
+        # ── GOAL-20261128-02：统计支撑转换（面→面面积插值，WP1-WP5）──────
+
+        AlgorithmDescriptor(
+            # ── Science V4（契约 ratchet W1）：声明式资源/取消/容差 ──
+            resource_envelope=ResourceEnvelope(
+                bytes_per_feature=96, max_pairs=5_000_000,
+                hard_max_features=20_000,
+                notes="源/目标面数硬顶 2 万（先拒绝不 OOM）；sindex 候选对 "
+                      "500 万分块计数超限拒绝"),
+            cancellation_profile="chunk_boundary",
+            tolerance=NumericalTolerance(rtol=1e-6, atol=1e-6, policy="conformance"),
+            id="interpolation.support_transform",
+            name="统计支撑转换（面→面面积插值）", category="interpolation",
+            capabilities=["areal_interpolation"],
+            input_artifact_types=["admin_aggregate_table", "admin_boundary_set",
+                                  "polygon_feature_set"],
+            output_artifact_type="polygon_feature_set",
+            geometry_requirements=["polygon"],
+            parameter_contract_ref="support_transform_execute",
+            tool_candidates=["support_transform_execute",
+                             "support_transform_inspect",
+                             "support_transform_plan",
+                             "support_transform_compare"],
+            cpu_cost="medium", memory_cost="medium", io_cost="low",
+            preferred_execution_policy="THREAD",
+            compatible_map_models=["administrative_choropleth"],
+            priority=13,
+            algorithm_family="areal_interpolation",
+            method_references=["tobler1979"],
+            assumptions=[
+                "目标层必须是互斥真分区：任一两两相交面积 > tolerance_m2 → "
+                "overlap_target 结构化拒绝（边界接触面积≈0 不算重叠）",
+                "权重 = ∩面积/源面积（Tobler 面积插值）：源面内部密度均质是"
+                "方法上界，输出是估计而非观测（estimate=true 恒在 metadata）",
+                "只作用于面积可加语义（extensive/count）；率 = 分子、分母各自"
+                "面积转换后逐目标相除（绝不直接面积加权率值）",
+                "分母 ≤ 0 或缺失 → 率=null（no_value：零分母不是零率，不冒充 0）",
+                "整数计数 largest_remainder 舍入保整数总量（余数并列按 "
+                "target_id 升序决胜）；float 估计值恒在场",
+                "面积/相交在单一投影米制帧内完成（两层必须同帧）",
+            ],
+            limitations=[
+                "v1 支撑范围：单 UTM 带（经度跨度 >6°）与极区（|lat|>84°）→ "
+                "extent_unsupported 诚实拒绝，不做跨带/极区近似",
+                "地理输入经 to_utm_gdf 自动投影后执行；跨带自动 UTM 的投影"
+                "失真记入回执 lineage.area_crs 披露",
+                "目标层未覆盖的源区域全部进残差账本（residual），绝不强行守恒；"
+                "源未覆盖的目标标记 no_source_coverage",
+                "intensive_mean/序数/名义字段不满足面积可加性 → 结构化拒绝，"
+                "绝不静默面积加权",
+                "比较协议（compare）只产描述性统计：不做跨尺度显著性检验、"
+                "无概率设计绝不生成置信区间",
+                "率字段（每万人学校数等）在 v1 工具面不合成 —— 由 "
+                "spatial_aggregate + 字段计算承担；本工具只转换分子/分母总量",
+            ],
+            crs_class="PROJECTED_REQUIRED",
+            uncertainty_outputs=[],
+            random_seed_policy="deterministic",
+            numerical_tolerance="同输入逐位一致（固定累加序：源输入序×行内 "
+                                "target_id 升序）；守恒相对误差 ≤1e-9（full "
+                                "coverage）；手算 oracle 钉住",
+            scientific_status="VALIDATED",
+            conformance_tests=[
+                "tests/unit/support_transform/test_kernel_crosswalk.py"
+                "::test_oracle_pop_allocation_and_conservation",
+                "tests/unit/support_transform/test_kernel_crosswalk.py"
+                "::test_oracle_households_largest_remainder",
+                "tests/unit/support_transform/test_tools_e2e.py"
+                "::test_j1_execute_matches_metric_oracle",
+                "tests/unit/support_transform/test_tools_e2e.py"
+                "::test_j2_compare_nested_grid_spearman_and_conservation",
+                "tests/unit/support_transform/test_tools_e2e.py"
+                "::test_j3_partial_coverage_residual_identity",
+                "tests/unit/support_transform/test_tools_e2e.py"
+                "::test_j4_structured_refusal_matrix",
+            ],
+            ),
 ]
 
 # ── 参数契约（§12；工具签名与契约参数名一致 —— parity 门校验）────────
@@ -1491,6 +1569,52 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
             ParameterSpec(
                 name="weight_field", type="string", default="",
                 description="控制面权重字段名（空 = 纯面积权重插值）",
+            ),
+        ],
+    ),
+    # ── GOAL-20261128-02：统计支撑转换（面→面面积插值）────────────────
+    ParameterContract(
+        id="support_transform_execute", version=1,
+        description=(
+            "统计支撑转换：源统计面可加总量按 ∩面积权重转换到真分区目标层"
+            "（估计语义；率=分子分母分别转换；残差账本不强行守恒）。"
+            "source/target 数据面在本契约之外（四个工具共有的 value 口径"
+            "在此声明 —— §43 parity 门逐工具对账）"),
+        parameters=[
+            ParameterSpec(
+                name="value_field", type="string", required=True,
+                description="源面值字段名（面积可加语义）",
+            ),
+            ParameterSpec(
+                name="value_semantics", type="enum", required=True,
+                enum_values=["extensive", "count"],
+                description="值语义：extensive=可加总量；count=整数计数"
+                            "（rate 在 v1 工具面不暴露）",
+            ),
+            ParameterSpec(
+                name="target_id_field", type="string", default="",
+                description="目标 stable id 属性名（空=自动 id/name/code→行序）",
+            ),
+            ParameterSpec(
+                name="rounding", type="enum", default="none",
+                enum_values=["none", "largest_remainder"],
+                description="count 语义舍入：none=只出 float 估计；"
+                            "largest_remainder=最大余数法保整数总量",
+            ),
+            ParameterSpec(
+                name="tolerance_m2", type="number", default=1e-6,
+                minimum=1e-9, maximum=1000.0, unit="meters",
+                description="退化相交面积下界（m²）：小于该值的相交按边界"
+                            "接触丢弃",
+            ),
+            ParameterSpec(
+                name="allow_negative", type="boolean", default=False,
+                description="是否允许负值源（默认 False：负值结构化拒绝）",
+            ),
+            ParameterSpec(
+                name="confirm", type="boolean", default=False,
+                description="两段式执行确认：False=只回计划投影；True=真正"
+                            "执行并产出目标面 FC",
             ),
         ],
     ),
