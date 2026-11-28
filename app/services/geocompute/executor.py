@@ -1768,13 +1768,15 @@ class GeoExecutionEngine:
                             or int(head_b["height"]) != int(head["height"])
                             or not self._transform_aligned(
                                 head.get("transform"), head_b.get("transform"))):
-                        raise NodeExecutionError(
+                        err = NodeExecutionError(
                             "paired raster_calculator partition requires "
                             "aligned grids (width/height/transform); "
                             "refusing cross-grid tile crop",
                             retry_safe=False, node_id=node.node_id,
                             details={"reason": "PARTITION_INPUT_MISALIGNED"},
                         )
+                        err.code = "PARTITION_INPUT_MISALIGNED"
+                        raise err
             spec_eff = spec
             if spec.per_tile_mem_budget_mb and est_mem:
                 # raster 自适应（内存维）：单 tile 估计超预算 → 增加网格
@@ -1874,9 +1876,10 @@ class GeoExecutionEngine:
             owned2 = P.assign_features(features, regridded.parts)
             counts2 = [len(v) for idx, v in sorted(owned2.items())]
             skew2 = P.estimate_partition_skew(counts2)
-            new_ratio = (skew2 or {}).get("ratio", 0.0)
-            old_ratio = skew.get("ratio", 0.0)
-            if new_ratio < old_ratio:
+            # 接受准则 = **峰值 tile 负载严格下降**（重切的科学目标是
+            # 压最慢 tile 的负载上限；max/mean 比值随网格细化天然变差，
+            # 不是可用判据）。峰值不降 → 保留原布局（保守，只报告）。
+            if counts2 and (not counts or max(counts2) < max(counts)):
                 regridded.meta.update({
                     "partition_class": plan.meta["partition_class"],
                     "contract_version": plan.meta["contract_version"],

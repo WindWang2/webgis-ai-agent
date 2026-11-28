@@ -27,6 +27,14 @@ AlgorithmRegistry（app/lib/gis）是 harness 域算法目录、不参与执行�
 fail-closed 红线：不在本表或语义含糊的算子一律 GLOBAL（绝不猜）。声明
 分区但不满足契约 → typed ``PARTITION_UNSUPPORTED``（或 spec.fallback_full
 显式允许时的全量回退 + ``partition_fallback_reason`` 证据）。
+
+输出身份政策（oracle 口径）：pass-through 算子（filter/buffer 等）的
+输出要素 id 原样保留，分区 ≡ 全量逐字节；**派生**算子（overlay 配对、
+clip 切片）的输出 ``id`` 由 geo_processor 按输出位置赋值 —— 是呈现层
+artifact 不是数据身份。分区合并按分区序拼接，id↔几何配对因此可与全量
+序不同（id multiset 相同）；等价契约 = 几何 + 属性 multiset 精确相等
+（科学论证：位置性 id 不承载语义，消费者不应依赖派生输出的具体 id 值
+做跨 run 关联 —— 那需要显式稳定身份字段）。
 """
 from __future__ import annotations
 

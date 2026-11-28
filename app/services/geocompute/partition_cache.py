@@ -116,6 +116,7 @@ def record_tile(
             result_ref=result_ref[:512],
             session_id=str(session_id),
             upstream_fingerprints=dict(extra or {}),
+            tile=True,
         )
     except Exception:  # noqa: BLE001
         logger.debug("[geocompute] partition tile cache record failed",
