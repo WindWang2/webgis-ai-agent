@@ -3,9 +3,10 @@
 > G01-PI-NATIVE-RUNTIME / PI-10；G12 更新（ADR-0288）；G22 升级 v1.5.2；
 > 01 线升级 v1.6.0（ADR-0305）。
 > goal-pi-native-gis-host-20261125 升级 v1.6.1（ADR-0301）。
-> 当前 pin：**v1.6.1**（gitlink `ef4a1cfcca62b77ad3558337ff3e1c7f6beeadfe`，
+> goal-pi-v170-gis-host-20261128 升级 v1.7.0（ADR-0307）。
+> 当前 pin：**v1.7.0**（gitlink `fb0fe823539f6d04850f6e34748c01f01f212e1f`，
 > 上游 `earendil-works/pi`，原 `badlogic/pi-mono`；lightweight tag，
-> published 2026-11-25T13:41:35Z）。协议 floor 仍 **v1.5.1**
+> published 2026-11-27T17:01:43Z）。协议 floor 仍 **v1.5.1**
 > （`PI_MIN_VENDOR_TAG`——floor 是「已消费协议的最低下限」声明，pin/floor
 > 解耦：floor 不盲随 pin 上移，旧 checkout 仍可经 PI_VENDOR_DIR 开发
 > override 使用且身份可追溯）。
@@ -174,6 +175,85 @@
 | C23 | 手动 `compact` wire 契约（v1.6.1 实测）：`compaction_start(reason="manual")` → `compaction_end`（result 含 summary/tokensBefore/estimatedTokensAfter；失败/中止时 result 缺席 + errorMessage/aborted）→ response(success, data=result)；**keepRecentTokens(20k) 从尾部保留——单条超限消息整条进保留区会诚实拒绝 "session too small"** | `tests/integration/test_pi_vendor_contract.py::test_manual_compaction_contract_and_post_compaction_usability`（真实 rpc-entry：N 个中等 turn 累积历史 → compact → 压缩后回话仍 settle → get_state 一致） | 同左（C23 专测） |
 | C24 | provider 失败/重试可观测（v1.6.1）：`auto_retry_start/end` wire 事件 + `after_provider_response` 扩展事件覆盖 HTTP 4xx/5xx 与每次重试（含 `retry-after`）→ 扩展有界 stderr 行 `provider_response status=<n> retry_after=<n|->`（仅整数化 status/retry-after，不透传其他 header/请求全文）→ 宿主 `PiStderrDiagnostics` 有界环；mapper 侧 auto_retry 进有界 typed 诊断 | `test_provider_429_retry_observability`（429×2→成功，attempts 1,2，settled 恰一次）+ `test_provider_429_exhaustion_fails_honestly`（持续 429 → 重试耗尽 → auto_retry_end success=false + 非空 finalError + 诚实 settled；≥3× status=429 观测）+ `test_pi_v16x_diagnostics.py::test_auto_retry_events_enter_typed_diagnostics` | 同左 |
 
+## 4.6 v1.6.1 → v1.7.0 差异裁决（ADR-0307，2026-11-28）
+
+> goal-pi-v170-gis-host-20261128；基线 origin/master `c8d27ebb2`。
+> 上游事实（双源独立校验）：`gh api releases/latest` → tag **v1.7.0**，
+> published **2026-11-27T17:01:43Z**，prerelease=false，draft=false；
+> `git ls-remote --tags` → `refs/tags/v1.7.0` 直指 commit `fb0fe8235`
+>（无 `^{}` 行 = **lightweight tag**）。v1.6.1 与 v1.7.0 之间无其他正式版
+>（逐版本评估 = 单步）。diff 规模 781 commits / 1400 files，大头在宿主
+> 无关的上游新 `apps/chord`（apps/ 900 files、packages/chord 344）——
+> **不以 compare 规模声称宿主变更**；下表逐项为实读 diff 的裁决。
+
+四栏口径：
+
+- **已消费协议（C1–C24）：零漂移**——协议四文档
+  `packages/coding-agent/docs/{json,rpc,rpc-extension-ui,rpc-commands}.md`
+  在 ef4a1cfc..fb0fe8235 **逐字节一致**（本机 git diff 核实）；且
+  `modes/rpc`、`agent-session-runtime`、`agent-session`、`session-manager`
+  源码逐字节零 diff（A 线实读）→ agent_settled 终判、abort 批量终态、
+  new_session/switch/fork 生命周期、disposition、clear_queue/有序停机
+  语义全部保持。
+- **新能力（本仓消费）**：C25（models.json 诊断 stderr 投影）、C26
+  （`--agent-dir` RPC 可用，compatible 记账）。
+- **破坏性变化（评估后不触及本仓消费面）**：C28 telemetry 移除
+  （`PI_TELEMETRY`/`enableInstallTelemetry`/`/api/report-install` 全删；
+  本仓 rg 零消费；副作用 = pi 对 provider 的 attribution header 从条件
+  发送改**恒发送**（client-identity.ts:12），对自建 openai-completions
+  端点无功能影响）；扩展组件 `render()` 返回类型变化（本仓扩展 headless）。
+- **项目采纳**：**升级 pin v1.6.1 → v1.7.0**（gitlink `fb0fe8235`，
+  mode 160000 保持）。floor **不动**（仍 v1.5.1——所有 C 项消费面在
+  v1.5.1/v1.6.x 即存在，v1.7.0 新增面按 feature 门控）。
+
+### 逐条裁决（C1–C24 复核 + 新增）
+
+| # | 项 | v1.7.0 状态 | 证据（v1.7.0 侧 file:line） | 裁决 |
+|---|---|---|---|---|
+| C1–C10 | RPC wire/事件词表/disposition/delta/schema 校验/两段加载/registerTool/CLI flags/set_model/abort | **不变**（协议文档+rpc 源码零 diff） | `git diff ef4a1cfc fb0fe8235 -- packages/coding-agent/docs/{json,rpc,rpc-extension-ui,rpc-commands}.md` = 空 | 保持，无宿主改动 |
+| C11–C16 | 发现/嵌套/停机/原生 exposure/lockfile | 不变（extensions/types.ts、packages/schema、packages/agent 零 diff，仅版本 bump） | A 线 diff 实读 | 保持 |
+| C17–C24 | gitlink 形态/manifest/版本探针/能力快照/会话生命周期/provider 可观测/compaction | 不变（session/runtime 源码零 diff） | 同上 | 保持 |
+| **C25** | **models.json 诊断（#12523）**：无效 models.json → `{type:"warning", message:"models.json error: ..."}` 进 diagnostics；RPC 经 **stderr** 在启动（main.ts:1010-1012）与 rebind（rpc-mode.ts:318-322）可见；warning 不致命（type:error 才 exit(1)，main.ts:1013-1019）；contextWindow 类型错误仍在 model-config.ts:60-61 schema 检出（该文件零 diff，变的是上报不是检出） | 新增 | `agent-session-services.ts:194-200`；`diagnostics-stderr.ts:6-11` | **consume**：`classify_stderr_diagnostic()` typed 分类（封闭词表 models_config_invalid/provider_status）→ `PiStderrDiagnostics.snapshot()` 分桶 → `GET /chat/sessions/{id}/runtime` `vendor_diagnostics`（存储行已 redact_paths+sanitize，消息含 `File: <绝对路径>` 必须脱敏）。**J1 契约**：`test_v170_broken_models_json_warns_and_does_not_misexecute`（真实 v1.7.0 rpc-entry 实证：警告 3 行 + prompt success=false + 零 settled 零工具执行） |
+| **C26** | **`--agent-dir <dir>`**：PI_CODING_AGENT_DIR 的 CLI 形态；`main.ts:608-615` 第一条业务逻辑改写 `process.env[PI_CODING_AGENT_DIR]` → flag>env；先于 mode 分发 → **rpc 模式生效**；仅 tilde+resolve，**无存在性校验**（宿主不得透传用户可控路径） | 新增 | `cli/agent-dir-arg.ts:19-23`；`config.ts:637-648` | **compatible**（env 注入已覆盖，宿主 spawn 不改）；探针契约 `test_v170_agent_dir_flag_resolves_profile_in_rpc_mode`（无 env、仅 flag → stub-model 解析 + 全 turn settle 实证）。OSC 7577 resume 携带 flag 是 terminal-interactive 面（C27），宿主不消费 |
+| **C27** | **OSC 7577 program resume**：reporter 仅 interactive（interactive-mode.ts:733）；`takeProgramResumeToken`（program-resume.ts:35-39）在**所有模式**删除 `OSC7577_TOKEN`（含 RPC）；RPC headless 无任何 OSC 输出 | 新增（terminal-only） | 同左 | **no-consumer**：WebGIS RPC 禁止嵌入终端 escape/CLI resume；唯一行为影响 = vendor 从自身 env 移除 token（宿主 env 副本不受影响） |
+| **C28** | **telemetry 移除（breaking）**：`core/telemetry.ts` 整删 + settings 三文件删 `enableInstallTelemetry` + docs 删 `PI_TELEMETRY`；全树无残留读取路径；attribution header 恒发（client-identity.ts:12） | 移除 | `git show fb0fe8235 -- core/telemetry.ts`（删） | **记账**：本仓 `rg "PI_TELEMETRY|enableInstallTelemetry"` 零命中（env allowlist 前缀 PI_ 不受影响——env 不存在时行为不变）；无清理面 |
+| **C29** | **catalog 漂移**：cloudflare 默认 `@cf/zai-org/glm-5.3`、ant-ling 默认 Ling-3.1-flash（thinkingFormat "ant-ling" 别名归一 deepseek，compat-schema.ts:270 仍接受）、qwen4-max 替换 preview | 行为变更 | `model-resolver.ts:21,52-53`；`qwen-token-plan-individual.ts:22` | **no-consumer**：catalog 是 fallback 非强约束；宿主 models.json 显式 pin 模型 id（model_config.py 生成面不含上述 provider 默认）→ 无行为影响 |
+| **C30** | **usage 新字段 `imageOutput`**（types.ts:490）+ Copilot prompt cache（thinking/tools 变更保留缓存）+ codemode `models.generateImages()`（沙箱全局，**非注册工具**，execute.ts:776-894；工具注册表面不变） | 新增 | 同左 | **defer/负例**：缓存节省无 usage 字段证据 → 不报告（诚实 unknown）；imageOutput 暂不进账本词表；WP4 dump 负例锁「GIS 工具面无图像工具」 |
+| **C31** | **Bedrock/Copilot provider 修复**（#12462 thinking、#12418 reasoning 回放）：改动隔离在 `amazon-bedrock*.ts`/`github-copilot.ts`/`openai-completions.ts` reasoning 字段优先序 | 行为变更 | A 线 diff 实读 | **no-consumer**：宿主 provider 走 openai-completions 自建端点（models.json compat 显式声明），不触及 |
+| **C32** | **Windows Ctrl+Break 有序关机**（#12133）：仅 `interactive-mode.ts:4663-4663+`（win32 SIGBREAK 追加）；Linux SIGTERM 路径零变化 | 修复 | 同左 | **no-consumer**（宿主 Linux 停机语义不变；跨平台核对记录在案） |
+
+能力快照：`PiCapabilitySnapshot` 新增 `MODELS_JSON_DIAGNOSTICS`、
+`AGENT_DIR_FLAG`（min **v1.7.0**，唯一映射点 `_CAPABILITY_MIN_VERSION`；
+证据 = entry_probe/describe，v1.6.1 判 unsupported）。program-resume /
+telemetry 移除 / catalog / imageOutput **不进**快照（非宿主可消费 feature
+或非加性能力）。矩阵纪律：未在 release 证据 + 契约车道双绿前不消费
+C25 之外的 stderr 新行形态。
+
+### 升级证据（本机实测，2026-11-28/29）
+
+- `bash scripts/build-vendor-pi.sh --reinstall`：npm ci（root lockfile）+
+  build OK；manifest pin=`fb0fe8235…` describe=`v1.7.0` node=v24.21.0
+  entry_sha16=`180309a8abcad75d`。（首跑在 packages/ai generate-models 因
+  radius.pi.dev TLS 瞬时抖动失败，原样重跑成功——见 runbook §3。）
+- pi_doctor 六域全 PASS：build/extension/surface/rpc/env PASS；surface
+  619 tools / native 7/7 / deferred 612；rpc 域事件词表全量 +
+  **C25 探针 `modelsJsonWarning=true`**（v1.7.0 实证）。vendor 域在
+  gitlink 提交前 WARN drift（预期，提交后消除）。
+- `test_pi_vendor_contract.py` **19/19 PASS**（16 既有全绿 + 3 新增：
+  J1 broken-models-json / C26 agent-dir / 表面纯净）；
+  `test_pi_schema_coercion_golden.py` 2/2 PASS。
+- `PI_JOURNEY_E2E=1 test_pi_stub_llm_journeys.py` PASS（成都小学全真旅程）。
+- g37 session model journeys：master 集成树 baseline boot 失败
+  （`validate_runtime_manifest_strict` capability_id_dangling ×14，他线
+  工具声明——与 pin 无关，崩点在 Pi 接线之前）；文档化逃生门
+  `GIS_MANIFEST_STRICT=0` 下 **PASS**（J0/J3/M06 respawn 偏好重应用）。
+- 旧→新 pin 性能对照（交错 3×2 中位数）：startup 460→443ms、
+  prompt→settled 98→96ms、峰值 RSS 149.9→151.4MB —— 平价。
+- 能力快照：v1.7.0 下 16/16（+models_json_diagnostics +agent_dir_flag）。
+- 回退：gitlink 回 `ef4a1cfc`（v1.6.1）+ `build-vendor-pi.sh --reinstall` +
+  doctor/契约复跑（floor 不动；C25/C26 消费方按能力快照自动降级为
+  unsupported——分类器对 v1.6.1 stderr 无锚点行返回 None，行为回旧态）。
+
 ## 5. 版本历史
 
 | pin | 引入 | 备注 |
@@ -183,7 +263,8 @@
 | v1.5.1 | G12（ADR-0288） | 原生工具发现/嵌套调用/有序停机契约面（C11–C16）以此为准；floor 下限 |
 | v1.5.2 | G22（2026-11-11） | pin-only 升级；消费面零漂移（§4 正式裁决）；interactive missing-cwd UX/导入清理不触及 rpc 面 |
 | v1.6.0 | 01 线（ADR-0305，2026-11-25） | 行为修复升级（C17–C20）；wire 文档零漂移；前置修复 master broken symlink（1b3f9e415 回归） |
-| **v1.6.1**（当前） | goal-pi-native-gis-host-20261125（ADR-0301，2026-11-26） | 先修 #2169 symlink 回归再升 pin；消费面零漂移（§4.5 裁决，json/rpc/rpc-extension-ui 文档逐字节一致）；新契约面 C17–C24（供应链守卫/manifest/版本探针/能力快照/v1.6.x 生命周期与 provider 事件）|
+| v1.6.1 | goal-pi-native-gis-host-20261125（ADR-0301，2026-11-26） | 先修 #2169 symlink 回归再升 pin；消费面零漂移（§4.5 裁决，json/rpc/rpc-extension-ui 文档逐字节一致）；新契约面 C17–C24（供应链守卫/manifest/版本探针/能力快照/v1.6.x 生命周期与 provider 事件）|
+| **v1.7.0**（当前） | goal-pi-v170-gis-host-20261128（ADR-0307，2026-11-28） | 协议四文档 + rpc/session/扩展/schema 源码零 diff（C1–C24 全保持）；新契约面 C25（models.json 诊断 stderr 投影）+ C26（--agent-dir compatible）；C27–C32 记账（OSC 7577 terminal-only / telemetry 移除 / catalog / imageOutput / provider 修复 / Ctrl+Break）；能力快照 +2 |
 
 ## 6. 能力消费与决策治理（goal-pi-native-decision-governance，2026-11-27）
 

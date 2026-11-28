@@ -1,14 +1,14 @@
 # Pi vendor 升级 / 降级 Runbook（ADR-0301）
 
 > 适用范围：`vendor/pi` 子模块的升级、降级、构建与供应链故障排查。
-> 契约依据：`docs/PI_UPSTREAM_COMPAT_MATRIX.md`（C1–C24）、`docs/adr/0301-pi-v161-native-gis-host.md`。
+> 契约依据：`docs/PI_UPSTREAM_COMPAT_MATRIX.md`（C1–C32）、`docs/adr/0301-pi-v161-native-gis-host.md`、`docs/adr/0307-pi-v170-stable-upgrade-host-consumption.md`。
 > 纪律：不擅自升级——每个 pin 移动必须附矩阵裁决 + 契约车道证据。
 
 ## 0. 术语
 
 | 术语 | 含义 | 判定位置 |
 |---|---|---|
-| **pin** | 超项目 gitlink 记录的 vendor/pi commit（当前 `ef4a1cfc` = tag v1.6.1） | `git ls-tree HEAD vendor/pi`（type 必须是 `commit`，mode 必须 `160000`） |
+| **pin** | 超项目 gitlink 记录的 vendor/pi commit（当前 `fb0fe8235` = tag v1.7.0，ADR-0307） | `git ls-tree HEAD vendor/pi`（type 必须是 `commit`，mode 必须 `160000`） |
 | **floor** | 本仓桥协议可接受的最低上游版本（`PI_MIN_VENDOR_TAG=v1.5.1`） | `app/services/chat/pi_compat.py`（pin/floor 解耦，floor 不盲随 pin） |
 | **manifest** | `.build-manifest.json`（构建事实：pin/node/lock/entry 指纹），子模块工作树内、不入超项目 git | `scripts/build-vendor-pi.sh` / Dockerfile pi-builder |
 | **能力快照** | typed feature→supported 判定（14 项封闭词表），按 feature 不按版本号分支 | `pi_compat.pi_capability_snapshot()` |
@@ -66,6 +66,7 @@ python -m pytest tests/integration/test_pi_vendor_contract.py
 |---|---|---|
 | `vendor/pi tree entry is mode 120000, not a gitlink`（vendor 域 FAIL） | #2169 回归类：merge 冲突把本机 symlink 提交进库；fresh clone 全链失效 | `git rm --cached vendor/pi && git update-index --add --cacheinfo 160000,<pin>,vendor/pi && git submodule update --init vendor/pi`（历史先例 ADR-0301） |
 | `build manifest disagreement (pin_mismatch)`（FAIL） | 清单 pin ≠ 子模块 checkout（checkout 漂移/镜像串版） | `bash scripts/build-vendor-pi.sh --reinstall` |
+| `npm run build` 在 `packages/ai` 的 `generate-models --strict` 处 ECONNRESET（v1.7.0 起） | 模型目录生成走外网源（models.dev/NVIDIA/OpenRouter/Vercel/**radius.pi.dev**），`--strict` 下任一源瞬时失败即中止构建（v1.7.0 实证：radius.pi.dev TLS 抖动一次，curl 复测 200，重跑成功） | 原样重跑 `build-vendor-pi.sh --reinstall`；持续失败属网络封锁，按离线构建流程处置并如实记录 |
 | `entry_drift`（WARN，不 FAIL） | 上游 esbuild 产物非字节级可复现（chunk hash 随构建变化）或入口被替换 | rebuild 刷新清单即可；若频繁出现且伴随行为异常再查篡改 |
 | `manifest absent`（WARN，git 在场时） | 旧构建（v1.6.1 前脚本）/ 未走脚本构建 | rebuild |
 | `manifest_only`（PASS，无 git 环境） | 镜像内无 .git，清单是唯一 pin 证据 | 核对部署流水线传了 `PI_VENDOR_PIN`（production.yml 自动传 gitlink SHA） |
@@ -88,7 +89,7 @@ git clone https://github.com/WindWang2/webgis-ai-agent.git /tmp/wt-clean && cd /
 git checkout <本分支>
 git submodule update --init vendor/pi            # github 拉取，pin 即 gitlink SHA
 bash scripts/build-vendor-pi.sh                  # npm ci + build + manifest
-python scripts/pi_doctor.py                      # 期望：六域 PASS，version=1.6.1(entry_probe)
+python scripts/pi_doctor.py                      # 期望：六域 PASS，version=1.7.0(entry_probe)
 ```
 
 任一步失败 → 按第 3 节词表处置；不要跳过 doctor 直接接流量。
