@@ -21,7 +21,6 @@ from app.services.gis_harness.interaction_ir.ingest import apply_event
 from app.services.gis_situation.view_history import (
     MAX_VIEW_EPOCHS,
     VIEW_REF_REASON_ANCHOR_AMBIGUOUS,
-    VIEW_REF_REASON_ANCHOR_EVICTED,
     VIEW_REF_REASON_EMPTY_HISTORY,
     VIEW_REF_REASON_EPOCH_UNAVAILABLE,
     VIEW_REF_REASON_NO_CURSOR,

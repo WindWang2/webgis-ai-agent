@@ -166,7 +166,6 @@ async def post_view_anchor(
     """保存命名锚点（map_state 注册表；容量 ≤12 typed 拒绝）。"""
     from app.services.gis_situation.view_history import (
         ViewHistoryError,
-        resolve_view_ref,
         save_view_anchor,
     )
 
@@ -313,7 +312,6 @@ async def _content_diff_summary(
     import json
 
     from app.services.mapspec.store import mapspec_store_instance
-    from app.services.session_data import session_data_manager
 
     def _read_json_sync(path):
         try:
@@ -330,12 +328,12 @@ async def _content_diff_summary(
         return {"readable": False, "message": "checkpoint spec 不可读（已损坏/被裁剪）"}
     current = await mapspec_store_instance.get_mapspec(session_id)
     current_layers = (
-        [str(l.get("id")) for l in current.get("layers", [])]
+        [str(layer.get("id")) for layer in current.get("layers", [])]
         if isinstance(current, dict) and isinstance(current.get("layers"), list)
         else []
     )
     ckpt_layers = (
-        [str(l.get("id")) for l in ckpt_spec.get("layers", [])]
+        [str(layer.get("id")) for layer in ckpt_spec.get("layers", [])]
         if isinstance(ckpt_spec.get("layers"), list) else []
     )
     added = [lid for lid in current_layers if lid not in set(ckpt_layers)][:8]

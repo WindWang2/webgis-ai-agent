@@ -234,6 +234,14 @@ export const JOURNEYS: JourneyEntry[] = [
     modes: ['mock'],
     owner: 'goal-gis-topology-authoring',
   },
+  {
+    id: 'j27',
+    file: 'journeys/j27-view-history.journey.ts',
+    title: '视图历史：拖拽上行 origin=user → 面板投影 → restore 命令链 → origin=restore 上报 → 锚点',
+    smoke: true,
+    modes: ['mock'],
+    owner: 'goal-contextual-view-history',
+  },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

@@ -209,6 +209,12 @@ export class JourneyWorld {
   situationView: Record<string, unknown> | null = null;
   turnChainView: Record<string, unknown> | null = null;
   /**
+   * GOAL-20261128-04：视图历史桩状态（GET /view-history 缺省 = 从已捕获
+   * interactionEvents 确定性合成；restore/anchors 请求记录供旅程断言）。
+   */
+  viewHistory: Record<string, unknown> | null = null;
+  viewHistoryRequests: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
+  /**
    * G22-P6（恢复可读性）：会话详情 GET 仅在请求方显式带 `?recovery=1` 时
    * 附挂的恢复摘要（recovery-banner 自水合）。默认 null = 不附挂，其它
    * journey 的会话详情响应形状不变。
@@ -581,6 +587,68 @@ export async function installJourneyStubs(page: Page | BrowserContext, world: Jo
         user_explicit: 0, agent_receipts: 0, agent_pending: 0, executed_observed: 0,
       },
     });
+  // ── GOAL-20261128-04：视图历史端点（只读投影 + 锚点 CRUD + 受控恢复）──
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/view-history(\?|$)/, async (_url: URL, method: string) => {
+    world.viewHistoryRequests.push({ method, path: '/view-history' });
+    if (world.viewHistory) return world.viewHistory;
+    // 缺省：从已捕获的 viewport_settled 事件确定性合成（真实上行 → 面板有
+    // 数据；无事件 → 空态）。
+    const viewports = world.interactionEvents.filter((e) => e.kind === 'viewport_settled');
+    const epochs = viewports.slice(-8).map((e, i) => ({
+      epoch_seq: (viewports.length - Math.min(viewports.length, 8)) + i + 1,
+      origin: (e.payload['origin'] as string) ?? 'user',
+      camera: {
+        center: (e.payload['center'] as number[]) ?? [0, 0],
+        zoom: (e.payload['zoom'] as number) ?? 0,
+      },
+      bounds: (e.payload['bounds'] as number[]) ?? null,
+      crosses_antimeridian: false,
+      map_revision: (e.payload['map_revision'] as number) ?? null,
+      selection_epoch_seq: null,
+      camera_quality: 'ok',
+    }));
+    return {
+      schema_version: 'view_history.v1',
+      session_id: 's-j1',
+      epochs,
+      anchors: [],
+      cursor: null,
+      disclosures: {
+        evicted: 0, skipped_malformed: 0, restore_settlements: 0,
+        corrupt_anchor_entries: [], max_epochs: 8, max_anchors: 12,
+      },
+    };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/view-history\/anchors(\?|$)/, async (_url: URL, method: string, body: string) => {
+    let parsed: Record<string, unknown> = {};
+    try { parsed = JSON.parse(body) as Record<string, unknown>; } catch { /* 空体 */ }
+    world.viewHistoryRequests.push({ method, path: '/view-history/anchors', body: parsed });
+    return {
+      schema_version: 'view_history.v1', saved: true,
+      anchor: {
+        anchor_id: 'vwa-e2e0001', label: String(parsed['label'] ?? ''),
+        note: String(parsed['note'] ?? ''), epoch_seq: 1, map_revision: null,
+      },
+    };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/view-history\/anchors\/[^/]+(\?|$)/, async (_url: URL, method: string) => {
+    world.viewHistoryRequests.push({ method, path: '/view-history/anchors/:id' });
+    return { schema_version: 'view_history.v1', deleted: true, anchor_id: 'vwa-e2e0001' };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/view-history\/restore(\?|$)/, async (_url: URL, method: string, body: string) => {
+    let parsed: Record<string, unknown> = {};
+    try { parsed = JSON.parse(body) as Record<string, unknown>; } catch { /* 空体 */ }
+    world.viewHistoryRequests.push({ method, path: '/view-history/restore', body: parsed });
+    const params = {
+      center: [104.043, 30.642], zoom: 12,
+      bounds: [103.95, 30.55, 104.08, 30.72], view_origin: 'restore',
+    };
+    return {
+      schema_version: 'view_history.v1', epoch_seq: 1, mode: 'view',
+      command: { command: 'set_map_view', params, view_origin: 'restore' },
+      cursor_epoch_seq: 1,
+    };
+  });
   await api(/\/api\/v1\/chat\/sessions\/[^/]+(\?|$)/, async (url: URL) => {
     // G22-P6：?recovery=1 才附挂摘要（默认响应字节不变，与后端路由同语义）。
     if (url.searchParams.get('recovery') === '1' && world.recoverySummary) {

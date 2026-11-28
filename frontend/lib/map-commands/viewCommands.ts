@@ -2,6 +2,48 @@ import type { CommandEntry, MapCommandContext, MapCommandResult } from './types'
 import * as navigation from '@/lib/map-kit/navigation';
 import { isUserGesturing, onUserGestureStart, waitForGestureEnd } from './camera-arbitration';
 import { checkViewport } from '@/lib/map-product/finalizer';
+// GOAL-20261128-04：程序性相机落定以显式 provenance 上报（agent/restore）——
+// FE-3 的诚实语义不放松：这类 settled 事实**不是**用户手势，但 Agent 定位
+// 过的视图必须可被历史指代（「回到刚才那张图」）。
+import { emitViewportSettled } from '@/lib/interaction/bus';
+import { nextViewportSeq, viewportSeqTracker } from '@/lib/utils/viewport-seq';
+import { getMapSpecSessionCursor } from '@/lib/mapspec/session-cursor';
+
+/** 相机命令落定的 provenance 上报（有会话才发；观察层绝不阻塞命令链路）。 */
+function emitCameraCommandSettled(
+  map: any,
+  origin: 'agent' | 'restore',
+): void {
+  try {
+    const center = map.getCenter();
+    const bounds = map.getBounds();
+    emitViewportSettled({
+      center: [center.lng, center.lat],
+      zoom: map.getZoom(),
+      bearing: map.getBearing(),
+      pitch: map.getPitch(),
+      bounds: bounds
+        ? [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]
+        : undefined,
+      viewportSeq: nextViewportSeq(viewportSeqTracker),
+      origin,
+      mapRevision: (() => {
+        try {
+          return getMapSpecSessionCursor().revision ?? undefined;
+        } catch {
+          return undefined;
+        }
+      })(),
+    });
+  } catch {
+    // 观察层绝不阻塞命令链路。
+  }
+}
+
+/** 读取 params 中的恢复标记（restore 工具/REST 返回的命令携带）。 */
+function cameraOriginOf(params: Record<string, unknown> | undefined): 'agent' | 'restore' {
+  return params?.view_origin === 'restore' ? 'restore' : 'agent';
+}
 
 /**
  * View commands: camera/navigation.
@@ -168,6 +210,10 @@ function runCameraCommand(
             settle({ status: 'failed', error: 'interrupted' });
             return;
           }
+          // GOAL-20261128-04：成功落定的程序性相机移动以显式 provenance 入
+          // 交互 IR（restore 命令 → restore；其余 → agent）。收敛失败/被用户
+          // 接管不 emit（没到的相机不是事实；用户自己的手势会另行上报 user）。
+          emitCameraCommandSettled(map, cameraOriginOf(ctx.params as Record<string, unknown> | undefined));
           settle({ status: 'succeeded', result: settledVp });
         }, 0);
       });

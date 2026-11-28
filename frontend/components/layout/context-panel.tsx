@@ -43,6 +43,7 @@ import { useHudStore } from '@/lib/store/useHudStore';
 import { sidebarWidthLimit } from '@/lib/store/slices/uiSlice';
 import { useSidebarWidthLimit } from '@/lib/hooks/use-sidebar-width-limit';
 import { useT } from '@/lib/i18n/useT';
+import { useChatSendBridge } from '@/lib/hooks/use-chat-send-bridge';
 import type { AiStatus } from '@/lib/store/hud-types';
 import type { AgentRuntime } from '@/lib/agent-runtime';
 import type { SessionPlanViewState } from '@/lib/session/session-plan-delta';
@@ -191,6 +192,13 @@ export function ContextPanel({
   layoutMode = 'desktop',
 }: ContextPanelProps) {
   const t = useT('layout');
+  // GOAL-20261128-04：面板→对话发送桥注册（视图历史面板的「按此范围分析」
+  // 经本组件持有的真实 onSend 进既有对话链路；卸载注销，不留悬挂引用）。
+  const registerChatSend = useChatSendBridge((s) => s.registerSend);
+  useEffect(() => {
+    registerChatSend(onSend);
+    return () => registerChatSend(null);
+  }, [registerChatSend, onSend]);
   const activeTab = useHudStore((s) => s.activeLeftTab);
   const leftPanelOpen = useHudStore((s) => s.leftPanelOpen);
   const toggleLeftPanel = useHudStore((s) => s.toggleLeftPanel);

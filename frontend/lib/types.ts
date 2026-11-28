@@ -183,6 +183,7 @@ export interface MapActionPayload {
     mapspec_fingerprint?: string;
     observation_sequence?: number;
     patch_fingerprint?: string;
+    view_origin?: string;  // GOAL-20261128-04：restore 相机命令标记（viewCommands 落定 provenance 上报）
     repair_patches?: Array<{
       layer_id: string;
       mapspec_layer_id: string;

@@ -64,6 +64,7 @@ import zhFieldContracts from '@/messages/zh-CN/fieldContracts.json'
 import zhCartogram from '@/messages/zh-CN/cartogram.json'
 import zhModelBuilder from '@/messages/zh-CN/modelBuilder.json'
 import zhDesignSeries from '@/messages/zh-CN/designSeries.json'
+import zhViewHistory from '@/messages/zh-CN/viewHistory.json'
 import zhSamplingAccuracy from '@/messages/zh-CN/samplingAccuracy.json'
 import zhProjectExchange from '@/messages/zh-CN/projectExchange.json'
 import enCommon from '@/messages/en-US/common.json'
@@ -116,6 +117,7 @@ import enFieldContracts from '@/messages/en-US/fieldContracts.json'
 import enCartogram from '@/messages/en-US/cartogram.json'
 import enModelBuilder from '@/messages/en-US/modelBuilder.json'
 import enDesignSeries from '@/messages/en-US/designSeries.json'
+import enViewHistory from '@/messages/en-US/viewHistory.json'
 import enSamplingAccuracy from '@/messages/en-US/samplingAccuracy.json'
 import enProjectExchange from '@/messages/en-US/projectExchange.json'
 import type { AppLocale } from './config'
@@ -174,6 +176,7 @@ export interface AppMessages {
   cartogram: typeof zhCartogram
   modelBuilder: typeof zhModelBuilder
   designSeries: typeof zhDesignSeries
+  viewHistory: typeof zhViewHistory
   samplingAccuracy: typeof zhSamplingAccuracy
   projectExchange: typeof zhProjectExchange
 }
@@ -203,6 +206,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     fieldContracts: zhFieldContracts,
     cartogram: zhCartogram,
     designSeries: zhDesignSeries,
+    viewHistory: zhViewHistory,
     projectExchange: zhProjectExchange,
     dataImport: zhDataImport,
     fieldCompute: zhFieldCompute,
@@ -261,6 +265,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     fieldContracts: enFieldContracts as unknown as AppMessages['fieldContracts'],
     cartogram: enCartogram as unknown as AppMessages['cartogram'],
     designSeries: enDesignSeries as unknown as AppMessages['designSeries'],
+    viewHistory: enViewHistory as unknown as AppMessages['viewHistory'],
     projectExchange: enProjectExchange as unknown as AppMessages['projectExchange'],
     dataImport: enDataImport as unknown as AppMessages['dataImport'],
     fieldCompute: enFieldCompute as unknown as AppMessages['fieldCompute'],

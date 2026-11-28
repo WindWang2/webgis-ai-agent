@@ -148,6 +148,7 @@ import {
 import {
   getCommittedMapSpec,
   getMapSpecLiveGeneration,
+  getMapSpecSessionCursor,
   getPendingPresentation,
   getPendingRemoved,
   subscribeMapSpecLive,
@@ -1802,6 +1803,16 @@ export function MapPanel({
           pitch: evt.viewState.pitch,
           bounds,
           viewportSeq: nextViewportSeq(viewportSeqTracker),
+          // GOAL-20261128-04：用户手势 provenance + 落定时 MapSpec revision
+          // （视图史代的身份上下文；服务端有界复核，越域丢键）。
+          origin: 'user',
+          mapRevision: (() => {
+            try {
+              return getMapSpecSessionCursor().revision ?? undefined;
+            } catch {
+              return undefined;
+            }
+          })(),
         })
       }
       // Phase 8: 视口稳定后（100ms debounce）对大型内联 GeoJSON source
