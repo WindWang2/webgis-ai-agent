@@ -752,6 +752,15 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/method-experiment/sessions/{session_id}/compare/{experiment_id}` | Compare Experiment | object |
 | `POST` | `/api/v1/method-experiment/sessions/{session_id}/adopt` | Adopt Experiment | object |
 
+### 统计支撑转换工作台
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/support-transform/sessions/{session_id}/inspect` | Inspect Support Layers | object |
+| `POST` | `/api/v1/support-transform/sessions/{session_id}/plan` | Plan Support Transform | object |
+| `POST` | `/api/v1/support-transform/sessions/{session_id}/execute` | Execute Support Transform | object |
+| `POST` | `/api/v1/support-transform/sessions/{session_id}/compare` | Compare Support Transforms | object |
+
 ### 制图设计规范
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -828,6 +837,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/chat/sessions/{session_id}/model` | Get Session Model | SessionModelViewResponse |
 | `PUT` | `/api/v1/chat/sessions/{session_id}/model` | Put Session Model | SessionModelPutResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/usage` | Get Session Usage | SessionUsageResponse |
+| `GET` | `/api/v1/chat/sessions/{session_id}/runtime` | Get Session Runtime | SessionRuntimeResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/context-sources` | Get Context Sources | ContextSourcesResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/context-policy` | Get Context Policy | ContextPolicyResponse |
 | `PUT` | `/api/v1/chat/sessions/{session_id}/context-policy` | Put Context Policy | ContextPolicyResponse |
@@ -844,6 +854,10 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/chat/sessions/{session_id}/flow-product/inspect` | Inspect Flow | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/flow-product/preview` | Preview Flow | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/flow-product/query` | Query Flow | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/trajectory/inspect` | Inspect Trajectory | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/trajectory/build` | Build Trajectory | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/trajectory/apply` | Apply Trajectory | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/trajectory/query` | Query Trajectory | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/interaction-events` | Push Interaction Events | InteractionIngestResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/interaction-events/projection` | Get Interaction Projection | InteractionProjectionResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/situation` | Get Situation View | object |
@@ -993,6 +1007,24 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 |---|---|---|---|
 | `POST` | `/api/v1/atlas/jobs` | Submit Atlas Export Job | AtlasSubmitResponse |
 | `GET` | `/api/v1/atlas/jobs/{job_id}` | Get Atlas Export Job | AtlasJobDetailResponse |
+
+### 只读地图发布
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/publications/preview` | Preview Publication | object |
+| `POST` | `/api/v1/publications` | Create Publication Draft | object |
+| `POST` | `/api/v1/publications/{publication_id}/publish` | Publish Publication | object |
+| `POST` | `/api/v1/publications/{publication_id}/link` | Create Share Link | object |
+| `DELETE` | `/api/v1/publications/{publication_id}/link` | Delete Share Link | object |
+| `POST` | `/api/v1/publications/{publication_id}/revoke` | Revoke Publication Route | object |
+| `GET` | `/api/v1/publications/{publication_id}` | Get Publication Route | object |
+| `GET` | `/api/v1/publications/sessions/{session_id}` | List Session Publications | object |
+| `GET` | `/api/v1/publications/shared/{share_code}` | Get Shared Publication | object |
+| `GET` | `/api/v1/publications/shared/{share_code}/map` | Get Shared Publication Map | object |
+| `GET` | `/api/v1/publications/shared/{share_code}/layers/{layer_id}/data` | Get Shared Layer Data | object |
+| `GET` | `/api/v1/publications/shared/{share_code}/layers/{layer_id}/features` | Get Shared Layer Features | object |
+| `GET` | `/api/v1/publications/shared/{share_code}/summary` | Get Shared Summary | object |
 
 ### 数据上传
 
@@ -1705,6 +1737,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：813（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：835（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->
