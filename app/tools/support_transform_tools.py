@@ -621,6 +621,11 @@ def register_support_transform_tools(registry: ToolRegistry):
         )
         payload["command"] = "add_layer"
         payload["type_hint"] = "administrative_choropleth"
+        # 工具层展示投影决定（域层注释职责）：产物保持米制工作帧，声明
+        # crs member 让下游工具/展示按同帧解析（不静默回 4326 误读）。
+        payload["crs"] = {"type": "name",
+                          "properties": {"name": receipt.lineage.get(
+                              "area_crs", "")}}
         payload["summary"] = (
             f"支撑转换完成：{ledger.get('source_total', 0):g} {value_unit or ''} "
             f"→ {len(payload.get('features', []))} 个目标面；"
