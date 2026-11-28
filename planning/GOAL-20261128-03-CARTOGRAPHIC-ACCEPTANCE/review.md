@@ -40,3 +40,31 @@
   逐一对照，**全部基线既有**）。
 
 ## R2（复审进行中）
+
+## R2（复审，2026-11-29）
+
+结论：**需小修后合并**（R1 修复自身引入/暴露 3×P2）。
+
+### R1 处置判定
+P0-1 CLOSED（动态红测锁定实锤：patch 回裸 sha256 → 贯通测试 4 断言全红）；
+P1-2 PARTIAL（投影侧三分之二修毕；残余=G25 live 帧行 fingerprint null ——
+生产侧前端补报，另开跟进）；P1-3/P1-4/P2-5/6/8/9/P3-10/12/14/15 CLOSED；
+P3-11/P3-13 裁决接受为披露性设计。
+
+### R2 新发现与处置（commit 7f1109f76）
+- R2-P2-A vector_svg kind 过滤与服务归一矛盾 → CLOSED（链身份免过滤 + 测试）
+- R2-P2-B runtime_entry_missing 词表外造码（红线 6）→ CLOSED（注册+发射器；死码门 165 绿）
+- R2-P2-C CSS @import 字符串型漏检（共享游标）→ CLOSED（独立游标 + 测试）
+- R2-P3-D mixed svg vector=False 欠升 → CLOSED
+- R2-P3-E 组件对称洞 → CLOSED + 测试
+- R2-P3-F 空层豁免注释 → CLOSED
+- R2-P3-G diff 403 无测试 → CLOSED + 测试
+- P2-5 nit raster-dem 码 → CLOSED（hillshade_not_vectorizable）
+
+### 已知跟进项（非阻塞，披露）
+1. G25 live 帧行 fingerprint=null（frontend/lib/cartography/frame-observation.ts:62）
+   —— 帧级验收生产接线需前端补报 spec 指纹（他线模块）。
+2. verify-artifact 结果落 session lineage（导出格式 verified 的 REST 面可达性）。
+3. ASGI 层 Content-Length 早拒（当前 pydantic max_length + Semaphore 承担）。
+
+## R3（终验进行中）
