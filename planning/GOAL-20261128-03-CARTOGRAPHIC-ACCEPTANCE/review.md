@@ -68,3 +68,13 @@ P3-11/P3-13 裁决接受为披露性设计。
 3. ASGI 层 Content-Length 早拒（当前 pydantic max_length + Semaphore 承担）。
 
 ## R3（终验进行中）
+
+## R3（终验，2026-11-29）—— **可合并**
+
+- R2 三处 P2 全部 CLOSED（实跑验证：死码门 165 绿、CSS 独立游标双 token
+  提取、链身份 receipt degraded 且 canvas 负例仍 unknown）。
+- 顺带项（mixed svg vector / 组件对称洞 / hillshade 码 / diff 403 测试 /
+  空层豁免注释）全部 CLOSED。
+- 验收线 7 文件 113 passed + 死码门 165 passed（合计 278 例全绿）。
+- 13/15 R1 发现 CLOSED；2 条（P3-11/P3-13）裁决接受为披露性设计。
+- 遗留非阻塞跟进项 3 条（ledger 在案）。
