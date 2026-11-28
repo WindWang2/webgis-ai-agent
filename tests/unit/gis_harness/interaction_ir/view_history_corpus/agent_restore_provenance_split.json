@@ -1,0 +1,35 @@
+{
+  "name": "agent_restore_provenance_split",
+  "description": "provenance 三分：用户视图 → agent 相机命令落定（开代，origin=agent）→ 两次 restore 落定（不开代、不改代）→ 投影 2 代；restore_settlements=2。",
+  "events": [
+    {
+      "event_id": "vhpr-0001", "client_instance_id": "tab-pr001122", "client_seq": 1,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.065, 30.659], "zoom": 10.0, "bounds": [103.85, 30.55, 104.25, 30.85]}
+    },
+    {
+      "event_id": "vhpr-0002", "client_instance_id": "tab-pr001122", "client_seq": 2,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.083, 30.664], "zoom": 13.0, "bounds": [104.02, 30.58, 104.18, 30.75], "origin": "agent", "map_revision": 9}
+    },
+    {
+      "event_id": "vhpr-0003", "client_instance_id": "tab-pr001122", "client_seq": 3,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.065, 30.659], "zoom": 10.0, "bounds": [103.85, 30.55, 104.25, 30.85], "origin": "restore"}
+    },
+    {
+      "event_id": "vhpr-0004", "client_instance_id": "tab-pr001122", "client_seq": 4,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.083, 30.664], "zoom": 13.0, "bounds": [104.02, 30.58, 104.18, 30.75], "origin": "restore"}
+    }
+  ],
+  "expect": {
+    "epochs": [
+      {"epoch_seq": 2, "origin": "agent", "map_revision": 9},
+      {"epoch_seq": 1, "origin": "user", "map_revision": null}
+    ],
+    "evicted": 0,
+    "skipped_malformed": 0,
+    "restore_settlements": 2
+  }
+}

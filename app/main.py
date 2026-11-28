@@ -41,6 +41,7 @@ from app.api.routes import mission_runtime as mission_runtime_routes  # noqa: E4
 from app.api.routes import map_operations as map_operations_routes  # noqa: E402  # ADR-0278
 from app.api.routes import display_confirmation as display_confirmation_routes  # noqa: E402  # ADR-0278
 from app.api.routes import situation_views as situation_views_routes  # noqa: E402  # ADR-0285
+from app.api.routes import view_history as view_history_routes  # noqa: E402  # GOAL-20261128-04
 from app.api.routes import project_runtime as project_runtime_routes  # noqa: E402  # ADR-0226
 from app.api.routes import project_data_refresh as project_data_refresh_routes  # noqa: E402  # G10
 from app.api.routes import project_knowledge as project_knowledge_routes  # noqa: E402
@@ -1259,6 +1260,7 @@ from app.api.routes import moving_object as moving_object_routes  # noqa: E402
 app.include_router(moving_object_routes.router, prefix="/api/v1", tags=["AI对话"])
 app.include_router(interaction_events_routes.router, prefix="/api/v1", tags=["AI对话"])  # ADR-0227 Interaction IR V1
 app.include_router(situation_views_routes.router, prefix="/api/v1", tags=["AI对话"])  # ADR-0285 situation/turn-chain 只读视图
+app.include_router(view_history_routes.router, prefix="/api/v1", tags=["AI对话"])  # GOAL-20261128-04 视图历史只读投影/锚点/受控恢复
 # G05：情境化多方案候选工作台（scenario_harness 只读/采纳面 —— 与 Pi 工具同链）
 from app.api.routes import scenario_harness as scenario_harness_routes  # noqa: E402
 app.include_router(scenario_harness_routes.router, prefix="/api/v1", tags=["AI对话"])

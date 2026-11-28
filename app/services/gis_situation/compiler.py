@@ -265,6 +265,9 @@ def compile_geographic(
     mapspec: Dict[str, Any],
     pre_turn: Optional[Dict[str, Any]],
     evidence: SituationEvidence,
+    *,
+    view_anchors: Optional[Dict[str, Any]] = None,
+    view_cursor: Optional[Any] = None,
 ) -> GeographicContext:
     # viewport 取数优先级：pre-turn 前端快照（本轮最新用户声明）>
     # WS 连续通道 map_state["viewport"]。runtime observation.viewport 是
@@ -319,9 +322,48 @@ def compile_geographic(
     ) if zoom is not None else unknown(source="derived.zoom")
 
     crs = unknown(source="ref_descriptor.crs")  # 有数据时由 _compile_data 回填
+
+    # GOAL-20261128-04：有界视图史摘要（纯投影；选择真相仍在 selection 面，
+    # 这里只引用激活选择代）。anchors/cursor 由 compile_situation 异步预载
+    # （best-effort；缺席 = unknown 语义，不猜）。
+    view_history = unknown(source="gis_situation.view_history")
+    try:
+        from app.services.gis_situation.view_history import project_view_history
+
+        ledger = map_state.get("_interaction_ir_ledger")
+        projection = project_view_history(ledger if isinstance(ledger, list) else [])
+        recent = []
+        for e in projection["epochs"][:3]:
+            camera = e.get("camera") or {}
+            center = camera.get("center") or [None, None]
+            recent.append({
+                "seq": int(e["epoch_seq"]),
+                "origin": str(e.get("origin") or "user"),
+                "zoom": round(float(camera.get("zoom") or 0.0), 2),
+                "center": [round(float(center[0]), 4), round(float(center[1]), 4)]
+                if isinstance(center[0], (int, float)) and isinstance(center[1], (int, float))
+                else None,
+                "map_revision": e.get("map_revision"),
+            })
+        if recent:
+            cursor_seq = getattr(view_cursor, "epoch_seq", None)
+            view_history = known(
+                {
+                    "recent": recent,
+                    "anchor_count": len(view_anchors or {}),
+                    "cursor_epoch_seq": int(cursor_seq) if cursor_seq else None,
+                    "evicted": int(projection.get("evicted") or 0),
+                    "skipped_malformed": int(projection.get("skipped_malformed") or 0),
+                },
+                source="gis_situation.view_history",
+            )
+    except Exception:  # noqa: BLE001 — 摘要是增值事实，失败显式 unknown
+        view_history = unknown(source="gis_situation.view_history")
+
     return GeographicContext(
         viewport=viewport_fact, framed_view=framed, scope_name=scope_name,
         user_location=user_location, scale=scale, crs=crs,
+        view_history=view_history,
     )
 
 
@@ -922,7 +964,24 @@ async def compile_situation(
     observation = map_state.get("_cartographic_observation")
     observation = observation if isinstance(observation, dict) else None
 
-    geographic = compile_geographic(map_state, spec, pre_turn, evidence)
+    # GOAL-20261128-04：视图史锚点/游标预载（best-effort；缺席 = unknown）
+    view_anchors: Optional[Dict[str, Any]] = None
+    view_cursor: Any = None
+    try:
+        from app.services.gis_situation.view_history import (
+            load_view_anchors,
+            load_view_cursor,
+        )
+
+        view_anchors = await load_view_anchors(session_id, store=store)
+        view_cursor = await load_view_cursor(session_id, store=store)
+    except Exception:  # noqa: BLE001 — 增值事实，失败降级 unknown
+        view_anchors, view_cursor = None, None
+
+    geographic = compile_geographic(
+        map_state, spec, pre_turn, evidence,
+        view_anchors=view_anchors, view_cursor=view_cursor,
+    )
     user_goal = compile_user_goal(plan, revision.mutation_revision)
     temporal = compile_temporal(map_state, plan, evidence)
     map_ctx = compile_map(map_state, spec, observation, evidence)

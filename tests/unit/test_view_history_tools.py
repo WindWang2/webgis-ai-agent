@@ -1,0 +1,346 @@
+"""视图历史工具族测试（GOAL-20261128-04 WP2/WP3）。
+
+真实 registry dispatch + 真实 in-memory session store（与
+test_interaction_scope_tool 同款）：注册面、历史范围解析、camera-only /
+pinned 版本不可达 typed 拒绝、恢复命令与导航游标、锚点容量/重名。
+"""
+from __future__ import annotations
+
+import uuid
+
+import pytest
+
+from app.services.gis_harness.interaction_ir.contracts import LedgerState
+from app.services.gis_harness.interaction_ir.ingest import apply_event, LEDGER_KEY
+from app.services.session_data import session_data_manager
+from app.tools.registry import ToolRegistry
+from app.tools.view_history_tools import register_view_history_tools
+
+
+def _sid() -> str:
+    return f"vhist-{uuid.uuid4().hex[:10]}"
+
+
+@pytest.fixture()
+def registry():
+    reg = ToolRegistry()
+    register_view_history_tools(reg)
+    return reg
+
+
+def _vp(seq: int, *, center, zoom, bounds=None, origin=None, revision=None) -> dict:
+    payload: dict = {"center": center, "zoom": zoom}
+    if bounds is not None:
+        payload["bounds"] = bounds
+    if origin is not None:
+        payload["origin"] = origin
+    if revision is not None:
+        payload["map_revision"] = revision
+    return {
+        "event_id": f"vt-{seq:08d}", "client_instance_id": "t-vh000001",
+        "client_seq": seq, "kind": "viewport_settled", "payload": payload,
+    }
+
+
+async def _seed_ledger(sid: str, events: list, *, mutation_revision=None) -> None:
+    state = LedgerState()
+    for e in events:
+        apply_event(state, e)
+    await session_data_manager.set_map_state(sid, LEDGER_KEY, state.events)
+    await session_data_manager.set_map_state(sid, "_interaction_ir_meta", {
+        "server_seq": state.server_seq, "dropped": 0,
+    })
+    if mutation_revision is not None:
+        await session_data_manager.set_map_state(
+            sid, "_cartographic_mutation_revision", mutation_revision)
+
+
+async def _dispatch(registry, name: str, args: dict, sid: str) -> dict:
+    return await registry.dispatch(name, args, session_id=sid)
+
+
+# ── webgis_view_scope ─────────────────────────────────────────────────────
+
+
+async def test_scope_registered(registry):
+    assert "webgis_view_scope" in registry._tools
+    assert registry._models.get("webgis_view_scope") is not None
+
+
+async def test_scope_previous_view_usable_current_mode(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85], revision=3),
+        _vp(2, center=[104.043, 30.642], zoom=12.0,
+            bounds=[103.95, 30.55, 104.08, 30.72], revision=3),
+    ], mutation_revision=3)
+    result = await _dispatch(registry, "webgis_view_scope",
+                             {"view_ref": "previous"}, sid)
+    assert result["success"] is True
+    assert result["status"] == "usable"
+    assert result["epoch_seq"] == 1
+    assert result["bbox"] == pytest.approx([103.85, 30.55, 104.25, 30.85])
+    assert result["data_mode"] == "current_in_extent"
+    assert result["data_freshness"] == "current"
+    assert result["map_drifted"] is False
+
+
+async def test_scope_pinned_version_unavailable_typed_rejection(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85], revision=3),
+        _vp(2, center=[104.043, 30.642], zoom=12.0,
+            bounds=[103.95, 30.55, 104.08, 30.72], revision=5),
+    ], mutation_revision=5)
+    result = await _dispatch(registry, "webgis_view_scope",
+                             {"view_ref": "1", "data_mode": "pinned"}, sid)
+    assert result["success"] is False
+    assert result["status"] == "unusable"
+    assert result["reason"] == "data_version_unavailable"
+    assert "current_in_extent" in result["correction_hint"]
+
+
+async def test_scope_pinned_same_revision_usable(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85], revision=7),
+    ], mutation_revision=7)
+    result = await _dispatch(registry, "webgis_view_scope",
+                             {"view_ref": "1", "data_mode": "pinned"}, sid)
+    assert result["success"] is True
+    assert result["data_freshness"] == "pinned"
+
+
+async def test_scope_camera_only_epoch_typed_unusable(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0),  # 无 bounds（旧事件）
+        _vp(2, center=[104.043, 30.642], zoom=12.0,
+            bounds=[103.95, 30.55, 104.08, 30.72]),
+    ])
+    result = await _dispatch(registry, "webgis_view_scope",
+                             {"view_ref": "1"}, sid)
+    assert result["success"] is False
+    assert result["reason"] == "no_verified_extent"
+
+
+async def test_scope_out_of_range_bounds_not_usable(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[-5000.0, 30.55, 104.25, 30.85]),
+    ])
+    result = await _dispatch(registry, "webgis_view_scope", {"view_ref": "1"}, sid)
+    assert result["success"] is False
+    assert result["reason"] == "no_verified_extent"
+
+
+async def test_scope_empty_history_typed(registry):
+    sid = _sid()
+    result = await _dispatch(registry, "webgis_view_scope",
+                             {"view_ref": "previous"}, sid)
+    assert result["success"] is False
+    assert result["reason"] == "empty_history"
+
+
+async def test_scope_antimeridian_split_boxes(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[179.5, 30.0], zoom=10.0,
+            bounds=[179.0, 29.0, -179.5, 31.0], revision=2),
+        _vp(2, center=[104.043, 30.642], zoom=12.0,
+            bounds=[103.95, 30.55, 104.08, 30.72], revision=2),
+    ], mutation_revision=2)
+    result = await _dispatch(registry, "webgis_view_scope",
+                             {"view_ref": "previous"}, sid)
+    assert result["success"] is True
+    assert result["crosses_antimeridian"] is True
+    assert result["boxes"] == [
+        pytest.approx([179.0, 29.0, 180.0, 31.0]),
+        pytest.approx([-180.0, 29.0, -179.5, 31.0]),
+    ]
+
+
+async def test_scope_invalid_data_mode(registry):
+    sid = _sid()
+    result = await _dispatch(registry, "webgis_view_scope",
+                             {"view_ref": "previous", "data_mode": "freeze"}, sid)
+    assert result["reason"] == "invalid_data_mode"
+
+
+# ── webgis_view_restore ───────────────────────────────────────────────────
+
+
+async def test_restore_view_returns_camera_command_and_cursor(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85], revision=3),
+        _vp(2, center=[104.043, 30.642], zoom=12.0,
+            bounds=[103.95, 30.55, 104.08, 30.72], revision=3),
+    ])
+    result = await _dispatch(registry, "webgis_view_restore",
+                             {"view_ref": "previous"}, sid)
+    assert result["success"] is True
+    assert result["command"] == "set_map_view"
+    assert result["params"]["center"] == pytest.approx([104.065, 30.659])
+    assert result["view_origin"] == "restore"
+    assert result["cursor_epoch_seq"] == 1
+    cursor = await session_data_manager.get_state_field(sid, "_situation_view_cursor")
+    assert cursor == {"epoch_seq": 1, "base_seq": 2}
+
+
+async def test_restore_previous_after_cursor_walks_older(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85]),
+        _vp(2, center=[104.043, 30.642], zoom=12.0,
+            bounds=[103.95, 30.55, 104.08, 30.72]),
+        _vp(3, center=[104.083, 30.664], zoom=13.0,
+            bounds=[104.02, 30.58, 104.18, 30.75]),
+    ])
+    r1 = await _dispatch(registry, "webgis_view_restore", {"view_ref": "previous"}, sid)
+    assert r1["epoch_seq"] == 2
+    r2 = await _dispatch(registry, "webgis_view_restore", {"view_ref": "previous"}, sid)
+    assert r2["epoch_seq"] == 1  # 单调向旧（无 ping-pong）
+    r3 = await _dispatch(registry, "webgis_view_restore", {"view_ref": "previous"}, sid)
+    assert r3["success"] is False and r3["reason"] == "no_older_view"
+
+
+async def test_restore_content_requires_confirmation(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85], revision=2),
+        _vp(2, center=[104.043, 30.642], zoom=12.0,
+            bounds=[103.95, 30.55, 104.08, 30.72], revision=4),
+    ])
+    result = await _dispatch(registry, "webgis_view_restore",
+                             {"view_ref": "1", "mode": "content"}, sid)
+    assert result["success"] is True
+    assert result["confirmation_required"] is True
+    assert result["command"] is None  # 工具面零突变（REST preview→confirm 才执行）
+
+
+async def test_restore_invalid_mode(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85])])
+    result = await _dispatch(registry, "webgis_view_restore",
+                             {"view_ref": "1", "mode": "hard"}, sid)
+    assert result["reason"] == "invalid_mode"
+
+
+# ── webgis_view_anchor ────────────────────────────────────────────────────
+
+
+async def test_anchor_save_list_delete_cycle(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85], revision=3),
+        _vp(2, center=[104.043, 30.642], zoom=12.0,
+            bounds=[103.95, 30.55, 104.08, 30.72], revision=3),
+    ])
+    saved = await _dispatch(registry, "webgis_view_anchor",
+                            {"action": "save", "label": "武侯学区",
+                             "view_ref": "previous", "note": "框选前"}, sid)
+    assert saved["success"] is True
+    anchor_id = saved["anchor_id"]
+    listed = await _dispatch(registry, "webgis_view_anchor", {"action": "list"}, sid)
+    assert listed["count"] == 1
+    assert listed["anchors"][0]["label"] == "武侯学区"
+    deleted = await _dispatch(registry, "webgis_view_anchor",
+                              {"action": "delete", "anchor_id": anchor_id}, sid)
+    assert deleted["success"] is True
+    empty = await _dispatch(registry, "webgis_view_anchor", {"action": "list"}, sid)
+    assert empty["count"] == 0
+
+
+async def test_anchor_save_requires_label(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85])])
+    result = await _dispatch(registry, "webgis_view_anchor",
+                             {"action": "save"}, sid)
+    assert result["reason"] == "label_required"
+
+
+async def test_anchor_duplicate_labels_resolvable_not_random(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85]),
+        _vp(2, center=[104.043, 30.642], zoom=12.0,
+            bounds=[103.95, 30.55, 104.08, 30.72]),
+        _vp(3, center=[104.083, 30.664], zoom=13.0,
+            bounds=[104.02, 30.58, 104.18, 30.75]),
+    ])
+    await _dispatch(registry, "webgis_view_anchor",
+                    {"action": "save", "label": "我的视图", "view_ref": "3"}, sid)
+    await _dispatch(registry, "webgis_view_anchor",
+                    {"action": "save", "label": "我的视图", "view_ref": "2"}, sid)
+    # scope 解析重名 → 候选（不随机挑）
+    result = await _dispatch(registry, "webgis_view_scope",
+                             {"view_ref": "anchor:我的视图"}, sid)
+    assert result["success"] is False
+    assert result["reason"] == "anchor_ambiguous"
+    assert len(result["candidates"]) == 2
+    # 按 anchor_id 删除其一后可唯一解析
+    listed = await _dispatch(registry, "webgis_view_anchor", {"action": "list"}, sid)
+    victim = next(a["anchor_id"] for a in listed["anchors"] if a["epoch_seq"] == 2)
+    await _dispatch(registry, "webgis_view_anchor",
+                    {"action": "delete", "anchor_id": victim}, sid)
+    ok = await _dispatch(registry, "webgis_view_scope",
+                         {"view_ref": "anchor:我的视图"}, sid)
+    assert ok["success"] is True and ok["epoch_seq"] == 3
+
+
+async def test_anchor_capacity_limit_typed(registry):
+    sid = _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85])])
+    from app.services.gis_situation.view_history import (
+        ViewAnchor,
+        ANCHOR_REGISTRY_KEY,
+        MAX_VIEW_ANCHORS,
+    )
+    camera = {"center": [104.065, 30.659], "zoom": 10.0}
+    snapshot = {
+        "epoch_seq": 1, "origin": "user", "camera": camera,
+        "bounds": [103.85, 30.55, 104.25, 30.85],
+        "crosses_antimeridian": False, "map_revision": 1,
+        "camera_quality": "ok",
+    }
+    entries = {}
+    for i in range(MAX_VIEW_ANCHORS):
+        a = ViewAnchor(anchor_id=f"vwa-{i:012d}", label=f"锚点{i}", epoch=snapshot)
+        entries[a.anchor_id] = a.model_dump(mode="json")
+    await session_data_manager.set_map_state(sid, ANCHOR_REGISTRY_KEY, entries)
+    result = await _dispatch(registry, "webgis_view_anchor",
+                             {"action": "save", "label": "超限"}, sid)
+    assert result["success"] is False
+    assert result["reason"] == "view_anchor_limit"
+
+
+async def test_anchor_session_isolation(registry):
+    """锚点属于会话注册表 —— 另一会话不可见（owner 隔离 by construction）。"""
+    sid, other = _sid(), _sid()
+    await _seed_ledger(sid, [
+        _vp(1, center=[104.065, 30.659], zoom=10.0,
+            bounds=[103.85, 30.55, 104.25, 30.85])])
+    await _dispatch(registry, "webgis_view_anchor",
+                    {"action": "save", "label": "仅本会话"}, sid)
+    listed = await _dispatch(registry, "webgis_view_anchor", {"action": "list"}, other)
+    assert listed["count"] == 0
+    result = await _dispatch(registry, "webgis_view_scope",
+                             {"view_ref": "anchor:仅本会话"}, other)
+    assert result["success"] is False
+    assert result["reason"] in ("unknown_anchor", "empty_history")

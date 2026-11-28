@@ -1,0 +1,39 @@
+{
+  "name": "micro_move_merge_and_malformed",
+  "description": "微动合并与畸形披露：一次手势多次 flush（3 个相邻微 settled）→ 单代原地更新；畸形相机（center 1 元 / zoom 字符串）跳过并计数。",
+  "events": [
+    {
+      "event_id": "vhmm-0001", "client_instance_id": "tab-mm334455", "client_seq": 1,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.065, 30.659], "zoom": 10.0, "bounds": [103.85, 30.55, 104.25, 30.85]}
+    },
+    {
+      "event_id": "vhmm-0002", "client_instance_id": "tab-mm334455", "client_seq": 2,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.066, 30.660], "zoom": 10.05}
+    },
+    {
+      "event_id": "vhmm-0003", "client_instance_id": "tab-mm334455", "client_seq": 3,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.0], "zoom": 10.1}
+    },
+    {
+      "event_id": "vhmm-0004", "client_instance_id": "tab-mm334455", "client_seq": 4,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.068, 30.661], "zoom": "10.2"}
+    },
+    {
+      "event_id": "vhmm-0005", "client_instance_id": "tab-mm334455", "client_seq": 5,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.070, 30.662], "zoom": 10.15, "map_revision": 15}
+    }
+  ],
+  "expect": {
+    "epochs": [
+      {"epoch_seq": 1, "origin": "user", "camera": {"center": [104.07, 30.662], "zoom": 10.15}, "map_revision": 15}
+    ],
+    "evicted": 0,
+    "skipped_malformed": 2,
+    "restore_settlements": 0
+  }
+}

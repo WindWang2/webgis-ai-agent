@@ -93,6 +93,12 @@ class GeographicContext(BaseModel):
     user_location: SitFact
     scale: SitFact          # zoom → 档位（derived.zoom，不是新事实源）
     crs: SitFact            # v1 无权威 CRS 事实 → 显式 unknown
+    # GOAL-20261128-04 additive：有界视图史摘要（最近 ≤3 代 seq/origin/zoom/
+    # center/revision + 锚点计数 + 导游标 + 淘汰披露）。「回到刚才那张图」的
+    # 指代面；句柄解析权威在 gis_situation.view_history（工具按需取）。
+    # default_factory=unknown：旧构造方（测试/既有调用）零改动兼容。
+    view_history: SitFact = Field(
+        default_factory=lambda: unknown(source="gis_situation.view_history"))
 
 
 class TemporalContext(BaseModel):
