@@ -65,6 +65,7 @@ import zhCartogram from '@/messages/zh-CN/cartogram.json'
 import zhModelBuilder from '@/messages/zh-CN/modelBuilder.json'
 import zhDesignSeries from '@/messages/zh-CN/designSeries.json'
 import zhSamplingAccuracy from '@/messages/zh-CN/samplingAccuracy.json'
+import zhAcceptance from '@/messages/zh-CN/acceptance.json'
 import zhProjectExchange from '@/messages/zh-CN/projectExchange.json'
 import enCommon from '@/messages/en-US/common.json'
 import enSettings from '@/messages/en-US/settings.json'
@@ -117,6 +118,7 @@ import enCartogram from '@/messages/en-US/cartogram.json'
 import enModelBuilder from '@/messages/en-US/modelBuilder.json'
 import enDesignSeries from '@/messages/en-US/designSeries.json'
 import enSamplingAccuracy from '@/messages/en-US/samplingAccuracy.json'
+import enAcceptance from '@/messages/en-US/acceptance.json'
 import enProjectExchange from '@/messages/en-US/projectExchange.json'
 import type { AppLocale } from './config'
 
@@ -175,6 +177,7 @@ export interface AppMessages {
   modelBuilder: typeof zhModelBuilder
   designSeries: typeof zhDesignSeries
   samplingAccuracy: typeof zhSamplingAccuracy
+  acceptance: typeof zhAcceptance
   projectExchange: typeof zhProjectExchange
 }
 
@@ -235,6 +238,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     publication: zhPublication,
     modelBuilder: zhModelBuilder,
     samplingAccuracy: zhSamplingAccuracy,
+    acceptance: zhAcceptance,
   },
   'en-US': {
     // en 与 zh 的 catalog 结构由 test/i18n/key-completeness.test.ts 强制一致。
@@ -293,5 +297,6 @@ export const messages: Record<AppLocale, AppMessages> = {
     publication: enPublication as unknown as AppMessages['publication'],
     modelBuilder: enModelBuilder as unknown as AppMessages['modelBuilder'],
     samplingAccuracy: enSamplingAccuracy as unknown as AppMessages['samplingAccuracy'],
+    acceptance: enAcceptance as unknown as AppMessages['acceptance'],
   },
 }

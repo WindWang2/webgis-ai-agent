@@ -16,6 +16,7 @@ import { DatasetManager } from './dataset-manager';
 import { ArtifactCenter } from './artifact-center';
 import { SnapshotTimeline } from './snapshot-timeline';
 import { QualityPanel } from './quality-panel';
+import { AcceptancePanel } from './acceptance-panel';
 import { TopologyWorkbenchPanel } from './topology-workbench-panel';
 import { DataGcPanel } from './gc-panel';
 import { DataRefreshPanel } from './data-refresh-panel';
@@ -110,14 +111,20 @@ export function ProjectAssetsSection({
         )}
         {tab === 'snapshots' && <SnapshotTimeline projectId={projectId} sessionId={sessionId} authed={authed} />}
         {tab === 'quality' && (
-          <QualityPanel
-            projectId={projectId}
-            authed={authed}
-            onLocateArtifact={(id) => {
-              setLocalFocus(id);
-              onTabChange('artifacts');
-            }}
-          />
+          <>
+            <QualityPanel
+              projectId={projectId}
+              authed={authed}
+              onLocateArtifact={(id) => {
+                setLocalFocus(id);
+                onTabChange('artifacts');
+              }}
+            />
+            {/* GOAL-20261128-03：证据绑定的成图验收（只读；与 Pi 工具同服务面）。 */}
+            <div className="mt-3 border-t border-edge-subtle pt-3">
+              <AcceptancePanel sessionId={sessionId} />
+            </div>
+          </>
         )}
         {tab === 'topology' && (
           <TopologyWorkbenchPanel

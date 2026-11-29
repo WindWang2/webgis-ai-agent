@@ -171,6 +171,14 @@ export const JOURNEYS: JourneyEntry[] = [
     owner: 'g25-interactive-frame-runtime',
   },
   {
+    id: 'j19',
+    file: 'journeys/j19-acceptance.journey.ts',
+    title: '成图验收：真实后端投影驱动 AcceptancePanel（分层四态/owner-only）',
+    smoke: false,
+    modes: ['real'],
+    owner: 'goal-cartographic-acceptance-20261128',
+  },
+  {
     id: 'j22',
     file: 'journeys/j22-restore-continuity.journey.ts',
     title: '恢复连续性：刷新恢复保留约束→只改第二幅标题（隐藏层/手动标注不动）',

@@ -335,6 +335,41 @@ RENDER_DIAGNOSTICS: Dict[str, RenderDiagnosticSpec] = {
             "basemap_tiles_missing", "warning",
             "底图瓦片缺失（{detail}；计数+样本有界，非全量清单）",
         ),
+        # —— GOAL-20261128-03 WP2：真实浏览器观测族（runtime error 环的
+        # typed 归类；发射器 = acceptance_projection 分类器，服务端消费
+        # render_observation 的 runtime_errors 后落入验收投影）——
+        RenderDiagnosticSpec(
+            "tile_load_failed", "warning",
+            "图层瓦片加载失败，该范围可能渲染不全（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "glyph_or_sprite_missing", "warning",
+            "符号/雪碧图资源缺失，部分标注或图标未绘制（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "font_load_failed", "warning",
+            "字体加载失败，文本以回退字体渲染（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "network_resource_failed", "warning",
+            "网络资源加载失败（超时/中断），相关内容未进入渲染（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "webgl_context_problem", "error",
+            "WebGL 上下文异常（丢失/创建失败），地图渲染中断（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "runtime_error_unclassified", "warning",
+            "浏览器报告未归类运行时错误，已如实降级不虚构原因（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "empty_layer_data", "error",
+            "可见图层数据为空（0 要素），该层无内容可渲染",
+        ),
+        RenderDiagnosticSpec(
+            "runtime_entry_missing", "warning",
+            "apply 已确认但同代观察中该条目缺席（挂载失败，{detail}）",
+        ),
         RenderDiagnosticSpec(
             "vector_pdf_unavailable", "warning",
             "服务端矢量 PDF 引擎不可用，已回退栅格导出",
@@ -666,6 +701,19 @@ EMITTER_REGISTRY: Dict[str, Tuple[str, ...]] = {
     "basemap_tiles_missing": (
         "frontend/lib/map-kit/exporter.ts",
     ),
+    # GOAL-20261128-03 WP2：真实浏览器观测族（发射器 =
+    # acceptance_projection 的 runtime error 分类器与数据面判空 ——
+    # 服务端消费 render_observation.runtime_errors 后落 typed 码）。
+    "tile_load_failed": ("app.lib.cartography.acceptance_projection",),
+    "glyph_or_sprite_missing": ("app.lib.cartography.acceptance_projection",),
+    "font_load_failed": ("app.lib.cartography.acceptance_projection",),
+    "network_resource_failed": ("app.lib.cartography.acceptance_projection",),
+    "webgl_context_problem": ("app.lib.cartography.acceptance_projection",),
+    "runtime_error_unclassified": (
+        "app.lib.cartography.acceptance_projection",
+    ),
+    "empty_layer_data": ("app.lib.cartography.acceptance_projection",),
+    "runtime_entry_missing": ("app.lib.cartography.acceptance_projection",),
 }
 
 

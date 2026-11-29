@@ -59,6 +59,7 @@ from app.api.routes import ws_collab
 from app.api.routes import review_proposals
 from app.api.routes import visual_context  # G36 视觉上下文证据（ADR-0291）
 from app.api.routes import visual_repairs
+from app.api.routes import cartography_acceptance  # GOAL-20261128-03 成图验收投影（只读）
 from app.api.routes import extensions_marketplace as extensions_marketplace_routes
 from app.api.routes import lakehouse_datasets as lakehouse_datasets_routes
 # V9 data-lifecycle（ADR-0140）：质量规则引擎 / 统一生命周期策略 —— 新增路由
@@ -1275,6 +1276,8 @@ app.include_router(display_confirmation_routes.router, prefix="/api/v1", tags=["
 app.include_router(review_proposals.router, prefix="/api/v1", tags=["审查会签"])
 # F15（ADR-0263）：user-approved visual repair + 截图 ref-only 通道。
 app.include_router(visual_repairs.router, prefix="/api/v1", tags=["AI对话"])
+# GOAL-20261128-03：证据绑定的成图验收投影/预检/产物实测（只读面）。
+app.include_router(cartography_acceptance.router, prefix="/api/v1", tags=["AI对话"])
 # G36（ADR-0291）：视觉上下文证据受权入口（当前图/局部/参考图 → Pi 原生 images）。
 app.include_router(visual_context.router, prefix="/api/v1", tags=["AI对话"])
 app.include_router(workflow_resume_routes.router, prefix="/api/v1", tags=["AI对话"])

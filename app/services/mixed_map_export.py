@@ -636,7 +636,10 @@ async def persist_mixed_export(
                 filename=filename, ext=artifact["extension"],
                 user_id=user_id or "unknown", db=db, owner_token=owner_token,
                 title=f"mixed map export ({manifest.get('format')})",
-                vector=manifest.get("format") == "pdf",
+                # R2-P3-D：mixed svg 与 pdf 同一 compile 链（真矢量产物）
+                # —— 链身份都记 vector=True（svg 记 False 会让真矢量回执
+                # 只升 browser_svg 而欠升 vector_svg）。
+                vector=manifest.get("format") in ("pdf", "svg"),
                 pages=int((manifest.get("renderer") or {}).get("pages") or 0),
                 target_dpi=int(manifest.get("target_dpi") or 0) or 0,
                 degradation_codes=[
