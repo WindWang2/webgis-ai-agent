@@ -170,6 +170,42 @@ class TestHandComputed:
         # 且等待包络严格优于慢速爬行（32461.5）
         assert before.arrival_s < 32_461.5
 
+    def test_envelope_monotone_slow_window_to_faster_fallback(self):
+        """R2-P1 回归：显式慢窗 → 更快 fallback 边界的包络单调。
+
+        R1 原探针场景 A：500m 边，显式窗 [8,9h)=28.8km/h，fallback
+        36km/h（其余时段）。慢窗内出发者等 1s 到 9:00 按快档通行 →
+        exit=32450；慢窗尾出发 exit=32400+50=32450 —— 单调。
+        （立即出发候选在窗边界下跳至 32450，被等待候选 32450 覆盖。）
+        """
+        profile = EdgeTimeProfile(
+            edge_id="eSlow2Fast", fallback_speed_kmh=36.0,
+            windows=[SpeedWindow(start_s=8 * 3600, end_s=9 * 3600,
+                                 speed_kmh=28.8)],
+        )
+        g = build_graph([("eSlow2Fast", "A", "B", 500.0, 36.0)])
+        router = TimeDependentRouter(g, RoadTimeModel(spec_with_profiles([profile])))
+        before = router.route("A", "B", departure_s=9 * 3600 - 1)
+        at = router.route("A", "B", departure_s=9 * 3600)
+        assert before.arrival_s == at.arrival_s == 32_450.0
+
+    def test_envelope_monotone_day_end_wrap(self):
+        """R2-P1 绕回变体：显式慢窗贴日尾 → 次日 0 点更快 fallback。"""
+        profile = EdgeTimeProfile(
+            edge_id="eWrap2", fallback_speed_kmh=36.0,
+            windows=[SpeedWindow(start_s=23 * 3600, end_s=SECONDS_PER_DAY,
+                                 speed_kmh=28.8)],
+        )
+        g = build_graph([("eWrap2", "A", "B", 500.0, 36.0)])
+        router = TimeDependentRouter(g, RoadTimeModel(spec_with_profiles([profile])))
+        # 跨窗对比：日尾（慢窗内）出发 vs 次日 0 点出发 —— 包络使前者
+        # 等待 1s 按快档通行，到达不晚于后者（绕回单调）
+        before = router.route("A", "B", departure_s=SECONDS_PER_DAY - 1)
+        after = router.route("A", "B", departure_s=SECONDS_PER_DAY)  # 次日 0 点
+        assert before.arrival_s == SECONDS_PER_DAY + 50  # 等 1s → 快档 50s
+        assert after.arrival_s == SECONDS_PER_DAY + 50   # 立即 fallback 50s
+        assert before.arrival_s <= after.arrival_s
+
     def test_adjacent_zero_windows_advance(self):
         """R1-P3：相邻双零窗口——等待跨过第一个零窗后继续等第二个。"""
         profile = EdgeTimeProfile(

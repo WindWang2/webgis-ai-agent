@@ -199,9 +199,12 @@ def _walk_only_route(
         leg.leg_type = "walk"
     res.total_walk_s = res.total_road_s
     res.total_road_s = 0.0
-    # 信封转换：node id → origin/destination 语义
+    # 信封转换（R2-P3 与多模式一致）：origin/destination 标注首末 leg
     res.origin_id = "origin"
     res.destination_id = "destination"
+    if res.legs:
+        res.legs[0].from_id = "origin"
+        res.legs[-1].to_id = "destination"
     return res
 
 
@@ -549,9 +552,12 @@ def register_temporal_network_tools(registry: ToolRegistry):
             summary["mode"] = "inline"
             summary["per_demand"] = result.per_demand[:50]
             summary["metric_definitions"] = {
-                "coverage": "开放且容量>0 的设施在 cutoff 内 → 需求被服务",
+                "coverage": "开放且容量>0 的设施在 cutoff 内 → 需求被服务"
+                            "（开放/容量按**到达时刻**评估，跨午夜随到达日推进）",
                 "opportunity": "cutoff 内地理可到设施数（不看开放/容量）",
-                "facility_pressure": "被达需求权重/窗口容量（informational，非分配）",
+                "facility_pressure": "被达需求权重/窗口容量（informational，非分配）；"
+                                     "分母容量按**窗口出发时刻**评估（与覆盖的到达时刻"
+                                     "口径并存，两者显式分离）",
             }
             return summary
         except Exception as e:

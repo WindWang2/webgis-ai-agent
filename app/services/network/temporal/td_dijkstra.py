@@ -75,15 +75,16 @@ class RoadTimeModel:
     def _arrival_speed_windows(
         profile: EdgeTimeProfile, length_m: float, enter_s: float
     ) -> float:
-        """入口等待包络（R1-P1 FIFO 化）：
+        """入口等待包络（R1-P1 FIFO 化；R2 补齐正速窗结束候选）：
 
         ``exit(t) = min over 候选出发时刻 t' >= t of (t' + L / v(t'))``
 
         候选集合 = {立即可行} ∪ {每个正速窗口的下一次开口} ∪ {所含零窗
-        口结束后的 fallback 通行}。每个候选都是 t 的非递减函数（斜率 0
-        或 1），有限个非递减函数的逐点最小值仍非递减 —— **可证明 FIFO**。
-        这修复了 R1 指出的增速跳变下跳（立即出发语义在 v 升档处晚出发
-        者先到）：包络语义允许入口等待至更快窗口，单调性由构造保证。
+        口结束} ∪ {**所在正速窗口结束**（R2-P1：慢窗→更快 fallback 边界
+        上"立即出发"候选自身下跳，必须补"等到窗结束按该时刻速度通行"的
+        候选，实现才等于声明的包络）}。除立即可行外每个候选都是 t 的
+        非递减函数（斜率 0）；立即可行候选的下跳被上述等待候选覆盖 ——
+        逐点 min 仍非递减，**可证明 FIFO**。
         """
         length = float(length_m)
         sec = int(enter_s) % SECONDS_PER_DAY
@@ -105,6 +106,21 @@ class RoadTimeModel:
             else:
                 open_abs = day_base + SECONDS_PER_DAY + w.start_s
             candidates.append(open_abs + _travel_hours(w.speed_kmh))
+        # R2-P1：所在正速窗口结束候选（慢窗→更快 fallback / 后续快窗的
+        # 边界闭合）。速度取窗口结束时刻的实际速度（下一窗/fallback）。
+        for w in profile.windows:
+            if w.speed_kmh <= 0 or not (w.start_s <= sec < w.end_s):
+                continue
+            if w.end_s < SECONDS_PER_DAY:
+                v_end = profile.speed_at(w.end_s)
+                if v_end > 0:
+                    candidates.append(day_base + w.end_s + _travel_hours(v_end))
+            else:
+                # 贴日尾正窗：次日 0 点按当时速度通行（fallback 或首窗）
+                v_next = profile.speed_at(0)
+                if v_next > 0:
+                    candidates.append(day_base + SECONDS_PER_DAY
+                                      + _travel_hours(v_next))
         # 当前处于零窗口：窗口结束候选取**该时刻的实际速度**（R1-P3：
         # 相邻零窗链上 end 时刻仍为 0 → 该候选无效跳过，由后续正速窗口
         # 候选继续推进；fallback 只在窗口外生效）

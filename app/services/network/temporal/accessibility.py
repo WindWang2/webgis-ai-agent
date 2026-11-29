@@ -405,7 +405,7 @@ class TemporalAccessibilityService:
             analysis_id=f"temporal_access_{service_date.isoformat()}",
             service_date=service_date.isoformat(),
             timezone=self._schedule.timezone if self._schedule else (
-                self._spec.timezone if self._spec else "Asia/Shanghai"),
+                self._spec.timezone if self._spec else "unspecified (walk-only)"),
             windows=window_metrics,
             per_demand=per_demand_rows,
             demand_count=n_demands,

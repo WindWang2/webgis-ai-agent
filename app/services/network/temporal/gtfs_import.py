@@ -146,6 +146,18 @@ def _read_dir_tables(source: Union[str, Path]) -> Dict[str, str]:
     root = Path(source)
     if not root.is_dir():
         raise GTFSSchemaViolation(f"GTFS 目录不存在: {root}")
+    # R2-P3：目录源与 zip 源同资格 —— 语义表（frequencies 等）typed 拒绝
+    for extra in ("frequencies.txt", "transfers.txt", "pathways.txt", "levels.txt"):
+        if (root / extra).is_file():
+            raise GTFSSchemaViolation(
+                f"GTFS 含最小支持子集之外的语义表: {extra}"
+                "（frequencies/headway、transfers、pathways、levels "
+                "不在本导入的可证明范围内）",
+                guidance=(
+                    "将 frequencies 展开为显式时刻表（每班一行 stop_times）后再导入",
+                    "或将换乘约束改为查询参数 min_transfer_time_s 显式传入",
+                ),
+            )
     out: Dict[str, str] = {}
     for name in list(REQUIRED_TABLES) + ["calendar.txt", "calendar_dates.txt"]:
         p = root / name
