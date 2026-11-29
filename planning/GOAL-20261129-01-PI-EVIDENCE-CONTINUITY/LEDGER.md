@@ -47,7 +47,8 @@
 | 6 | WP4 | 再验证词表+typed 计划（f3d6b797a） | 8 passed（28 全车道） | ✅ |
 | 7 | WP5 | native 工具+路由 flag+UI 面板（d69aed9be） | 5 passed + vitest 3 + eslint/typecheck/i18n | ✅ |
 | 8 | WP6 | 全真旅程+窗口投影修复+perf（cd54f2bed） | KA/KB/KC 全真旅程 EXIT=0；perf 3 passed；窗口投影单测 2 | ✅ |
-| 9 | ADR | ADR-0308 + 0306 撞号消解 + 矩阵 §8（95c8ab969/deccc49e5） | numbering contract 13 passed（BASE 红→绿） | ✅ |
+| 9 | ADR | ADR-0308 + 0306 撞号消解 + 矩阵 §8（95c8ab969/deccc49e5） | numbering contract 3 passed（BASE 红→绿；R1 P3-4 勘误：该文件共 3 个
+  测试用例） | ✅ |
 
 ### WP6 旅程证据（2026-11-30 实测，PI_JOURNEY_E2E=1 + LLM_CONTEXT_WINDOW=24000）
 
