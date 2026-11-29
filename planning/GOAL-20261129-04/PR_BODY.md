@@ -40,7 +40,7 @@
 
 | 命令（worktree 根 / frontend） | 结果 | 退出码 |
 |---|---|---|
-| `pytest tests/cartography/ tests/unit/tools/test_acceptance_tools.py tests/unit/gis_harness/test_cartography_acceptance_endpoint.py tests/unit/gis_harness/test_visual_repair_endpoint.py -q -n 2 --dist loadgroup --no-cov` | **4280 passed / 5 failed / 6 skipped / 2 xfailed / 1 xpassed**（5 failed=master 基线：component_variants×3+label_authoring+scale_portrayal corpus，BASE 逐条核对） | 0 |
+| `pytest tests/cartography/ tests/unit/tools/test_acceptance_tools.py tests/unit/gis_harness/test_cartography_acceptance_endpoint.py tests/unit/gis_harness/test_visual_repair_endpoint.py -q -n 2 --dist loadgroup --no-cov` | **4242 passed / 5 failed / 6 skipped / 2 xfailed / 1 xpassed**（5 failed=master 基线逐条一致：component_variants×3+label_authoring+scale_portrayal corpus；R2 独立复验） | 0 |
 | `pytest tests/cartography/test_remediation_{planning,service,export_loop,journeys_chengdu}.py tests/cartography/test_acceptance_required_components.py -q --no-cov` | 51 passed | 0 |
 | `vitest run acceptance-panel / cartography-acceptance / frame-observation / acceptance-real-translator` | 46 passed | 0 |
 | `vitest run test/i18n/`（key-completeness/no-raw-cjk/pseudo-locale） | 全绿（本线登记 27 配额 + 最小修 master 既有红 publication.author.copy） | 0 |
@@ -54,9 +54,13 @@
 
 plan <10s 断言（实测亚秒）；apply 每 mutation 顺序 CAS、数量 = 可执行候选 ≤12（MAX_CANDIDATES）、计划 ≤4 FIFO、决策 ≤16；verify 实测沿用 Semaphore(2)+48MB 预算。
 
-## Review 轮次
+## Review 轮次（独立身份 C，未参与实现；详见 planning/GOAL-20261129-04/REVIEW.md）
 
-（见 planning/GOAL-20261129-04/REVIEW.md——R1/R2/R3 记录，独立身份 C 未参与实现。）
+- **R1：需修复后合并**——8 发现（P1×1 + P2×3 + P3×4）。P1（持久产物实测跨 revision 被消费为 verified，reviewer 本地 repro 实证）+ P2（否决被同 id 重 plan 洗掉后 auto-safe 零交互应用；幽灵工具引用；j20 计划失败漂洗成 skip）+ P3×4。全部处置（commit e1fa8caa8）。
+- **R2：可合并**——8/8 CLOSED；P1 经同一攻击序列 repro 复验确认封死；C 独立实跑后端全量 4242/5（=master 基线）+ 针对性 145 passed、前端 66 passed；修复提交零新问题。3 条 P3 级非阻塞观察裁决接受并披露（无 revision 行声明式放行契约 / 否决门对同批候选的保守外溢 / kind↔catalog 声明式棘轮）。
+- **R3：终验确认**——R2 后零修复改动（HEAD 未变），无 delta。评审闭环。
+
+终态 HEAD：`bdf1e2582`（review 记录 commit）。
 
 ## 基线与环境披露
 
