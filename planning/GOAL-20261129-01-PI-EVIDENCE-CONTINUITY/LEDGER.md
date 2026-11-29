@@ -84,7 +84,13 @@
 - [x] R1 review → fix（b9e819c8c：P1×3/P2×3/P3 关闭）→ R2 **mergeable**
 - [x] R2 残余处理（28c491f2f：P2-b to_thread / P3-a 注释 / P3-c 本整理）
 - [x] R3 final：**PASS**（可创建 ready PR）
-- [ ] PR 创建
+- [x] PR 创建：**#2301**（2026-11-30，base master @ 5c3d95a4f 零漂移；CI not_waited）
+
+## 交付终态
+
+- HEAD：`5ea333817`（PR #2301）；BASE：`5c3d95a4f`；vendor/pi pin：v1.7.0（fb0fe823，未动）
+- 16 commits；R1 needs-fixes → R2 mergeable → R3 **PASS**（无 P0/P1 残留）
+- worktree 保留：`/home/kevin/projects/webgis/webgis-pi-evidence-continuity-20261129-20261129T140105Z`（不删，供 review 响应）
 
 ## Token 记录
 
