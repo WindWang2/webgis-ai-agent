@@ -294,6 +294,7 @@ async def get_session_runtime(
     session_id: str,
     _conv: Conversation = Depends(require_owned_session),
     db: AsyncSession = Depends(get_async_db),
+    revalidate: bool = False,
 ):
     """运行质量聚合投影（WP4，只读）：既有权威的有界投影，非第二事实源。
 
@@ -382,12 +383,14 @@ async def get_session_runtime(
         vendor_session_stats=vendor_stats,
         vendor_diagnostics=vendor_diagnostics,
         continuation=await _continuation_view(
-            session_id, vendor_stats=vendor_stats,
+            session_id, vendor_stats=vendor_stats, revalidate=revalidate,
         ),
     )
 
 
-async def _continuation_view(session_id: str, *, vendor_stats: dict) -> dict:
+async def _continuation_view(
+    session_id: str, *, vendor_stats: dict, revalidate: bool = False,
+) -> dict:
     """GOAL-20261129-01 WP3：续作位置 + token 可见性（只读加性投影）。
 
     - continuation 检查点四态位置（owner-scoped；缺席/不可用 typed 如实）；
@@ -409,6 +412,24 @@ async def _continuation_view(session_id: str, *, vendor_stats: dict) -> dict:
                 "task_position": inspection.get("task_position") or {},
                 "next_step_candidates": inspection.get("next_step_candidates") or [],
             })
+            if revalidate:
+                # GOAL-20261129-01 WP5：``?revalidate=1`` → 附 WP4 全量
+                # 再验证 verdicts + typed 计划（同一只读投影；计划不是
+                # 执行——写操作仍走 dispatch 既有 CAS/权限/幂等链）。
+                from app.services.chat.continuation_checkpoint import (
+                    revalidate_continuation,
+                )
+
+                reval = await revalidate_continuation(session_id)
+                if reval.get("status") == "ok":
+                    view["revalidation"] = {
+                        "map_verdict": reval.get("map_verdict"),
+                        "map_verdict_reason": reval.get("map_verdict_reason") or "",
+                        "ref_verdicts": reval.get("ref_verdicts") or {},
+                        "job_verdicts": reval.get("job_verdicts") or [],
+                        "user_lock_verdict": reval.get("user_lock_verdict") or {},
+                    }
+                    view["plan"] = reval.get("plan") or {}
         else:
             view["reason"] = str(inspection.get("status") or "absent")
     except Exception as exc:  # noqa: BLE001 — 投影绝不阻断聚合视图
