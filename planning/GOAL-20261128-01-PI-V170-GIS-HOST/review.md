@@ -682,3 +682,203 @@ E2E 探针（真实 vendor，schema 与 composition 两形态）：`_handle_resp
   需收窄。
 - 基线既有问题（生产 app 默认 strict 下无法启动、SSE 词汇表三项未登记、
   api-docs 曾漂移）均非本线引入，台账披露如实。
+
+## Round 4（增量复审，2026-11-29，HEAD `e7b2e16d1`）
+
+### C 的复审方法与实测记录
+
+- 新提交恰为请求所列三个（`f8ce0be6c`、`4e3476f82`、`e7b2e16d1`）；读完
+  `git diff 2238448e0...HEAD`（12 files，+784/−66）与完整
+  `git diff origin/master...HEAD`。Round 3 文本被提交时未改动。
+- J2 不依赖台账：C 在**两个 pin 上独立重跑集成浏览器探针共 5 次**（NEW×2、
+  OLD×3；OLD 用 `PI_VENDOR_DIR` 指向兄弟线已构建的 v1.6.1 checkout），每次
+  的 vendor 身份取自**后端启动日志**（`describe=v1.6.1-0-gef4a1cfcc …
+  match=False` / `describe=v1.7.0-0-gfb0fe8235 … match=True`）；另做一组
+  30 秒时间序列采样地图读数。重跑用的是入库探针的 /tmp scratch 副本（只改
+  了 C 自己需要的观测点，仓库文件未动）。
+- 入库探针本体按其文档用法**原样**跑过一次（见 R4-P2-1）。
+
+实跑（全部在 `e7b2e16d1`，代码树与门禁提交 `4e3476f82` 相同，重命令经 flock）：
+
+| 门禁 | 结果 |
+|---|---|
+| 契约 + golden + fixture gate | 27 passed（与 PR_BODY 一致） |
+| 单测超集：全部 `tests/unit/test_pi_*.py` + 桥集成 + taxonomy / model_runtime / SSE / runtime_view / g43 | 947 passed / 1 xfailed / **1 failed**（即基线 SSE 词表项） |
+| 隔离 / 取消 / 混沌 / 交互批 B | 112 passed |
+| J2 stub journeys / J3 g37 旅程 | 1 passed / 1 passed |
+| api-docs 漂移 | 3 passed |
+| doctor | 六域全 PASS 零 WARN，16/16 |
+| ruff（全部改动 .py，含入库探针按项目配置）/ 导入边界 / `git diff --check` | 全过 |
+| J2 集成浏览器探针（C 的 scratch 副本，NEW×2 / OLD×3） | 见下文裁定 |
+
+### Round 3 发现逐条关闭状态
+
+| Round 3 | 状态 | 独立核实依据 |
+|---|---|---|
+| R3-P3-1 `config_error` 证据门过宽 | **closed** | `MODELS_JSON_PROMPT_BLOCKING_CATEGORIES`（`pi_rpc_client.py:308`）四类；桥侧 `:1801` 以该集合判定；`test_prompt_send_failure_evidence_gate_excludes_non_blocking_categories` 六类逐一（含 `availability_refresh` / `unknown` + 瞬态拒绝 → `pi_send_error`）并断言真子集关系。§13 同步 |
+| R3-P3-2 读循环未绑定本代环 | **closed** | `_read_stderr(proc, *, ring=None)`（`:1102-1127`），`start()` 在 `:781` 显式传入本代环——实参在协程创建时求值，绑定的是换代后的新环；`record()` 只在该处调用。`test_stderr_reader_records_into_its_own_generation_ring` 直接验证迟到行落旧环。该路径下不再有进新环的窗口 |
+| R3-P3-3 低报 `provider_composition` 证据 | **closed** | 注释（`:289-291`）与 §13 改为「仅 `availability_refresh` 源码锚定」；契约车道补第 4 形态（`test_pi_vendor_contract.py:1432-1444`，断言 `detail == ["provider webgis"]` 且无 `baseUrl` 文本）。C 实跑绿 |
+| R3-P3-4 非流式正例缺测；§13.1 未注明仅流式可达 | **closed** | `test_prompt_nonstream_config_error_records_fine_class` 一类：以 monkeypatch 的 `TurnEvidence` 观察非流式 `prompt()` 的 rt_ev 细类（`outcome` 是 `OutcomeRecorder`，断言有效非空转），同时 `prompt()` 照旧抛 `PiRpcError`；§13 / §13.1 注明非流式 HTTP 面仍 502 |
+| R3-P3-5 J2 浏览器一步 | **实质 closed**（集成运行已做，缺口如实保留并移交）；但入库的探针与台账措辞各有一处需改，见 R4-P2-1、R4-P3-2 |
+
+**对四个阻断类别的判断**（请求第 1 项）：四类都满足「重试无用」门槛，包括
+`provider_composition`。理由：宿主每次 spawn 写入的 models.json 只有
+`BUNDLED_PI_PROVIDER = "webgis"` 一个 provider（`pi_rpc_client.py:155`、
+`:927-928`），组合错只可能落在会话唯一的 provider 上——上游
+`composeProvider` 抛错后回退到同名 builtin（不存在）→ 该 provider 的模型
+不可解析 → `session.model` 为占位 → 每个 prompt 在 auth 校验处确定性被拒
+（Round 3 C 的真实端到端探针 `compose` 形态已证）。前提是「单 provider」；
+若将来 models.json 增加非会话 provider，可把门再收紧为 detail 的
+`provider <id>` 须等于会话 provider——属可选加固，不要求本线做。
+
+### 对第 5 项（J2 集成浏览器运行）的裁定
+
+**(a) 披露是否诚实充分——诚实；充分性有两处需修正。**
+
+- 诚实之处：明确写出「图例未渲染」、探针的图例断言在两个 pin 上都失败
+  且保留；PLAN 把 J2 标为 `[~]` 部分证明；缺口移交制图验收线。没有把
+  未到达的阶段写成已证明。
+- C 复核后确认的事实：`PROBE_STEP_RESULTS=["webgis_map_intent",
+  "query_local_poi","webgis_map_product"]`、`PROBE_STEP_ERRORS=[]`、
+  图层名 `分析结果: query_local_poi` ×2、标题在、图例计数 0——五个样本
+  逐项一致；主 Agent 的截图 `.scratch/j2_integrated_final_state.png` 所示
+  （标题 / 图层 2 可见 1 / 武侯·锦江 / 比例尺 2 km / 指北针 / 三档设计方案
+  候选 / 待地图验证 / 蓝色点位 / 无图例）C 逐项看到，属实。后端日志在
+  `tool_calls=`、`finalization_started`、`map_product` 等关键模式上两 pin
+  计数相同。ingest 48 行亦复现。
+- 需修正之处：(i) 入库探针不可执行且不是产生证据的代码（R4-P2-1）；
+  (ii) 「两个 pin 各跑两次、逐项一致……浏览器飞到成都、点位渲染」对 OLD pin
+  超出其留存证据（R4-P3-2）。
+
+**(b) 「图例未渲染」是否与本 PR 有关——没有理由怀疑；A/B 的机制有效，但
+它的证明范围要说清。**
+
+- A/B 机制有效：`vendor_pi_dir()`（`pi_rpc_client.py:84-97`）尊重
+  `PI_VENDOR_DIR`，后端子进程继承该环境变量。C 的三次 OLD 运行后端启动日志
+  均为 `describe=v1.6.1-0-gef4a1cfcc expected=fb0fe8235… match=False`，NEW
+  为 `describe=v1.7.0 … match=True`——「后端日志确认 describe=v1.6.1」
+  成立。注：主 Agent 留存的 pytest 日志里没有身份行（该行在后端自己的
+  `backend.log`，临时目录已删），所以这一点此前无法从 artifact 核实，现由
+  C 的运行补上。
+- 证明范围：图例所在阶段在**两个 pin 上都未被脚本到达**，A/B 对它不构成
+  证据——它证明的是「已执行范围内两 pin 一致」。「与本 PR 无关」的真正依据
+  是 diff 未触及任何前端 / MapSpec / 产品流程代码（本 PR 无 frontend 文件）。
+  建议台账按此表述，而不是让 A/B 承担它承担不了的结论。
+- 时序可变项：C 的第一组里 OLD 在抓取时刻尚未飞到成都（读数
+  `39.9042, 116.4074 │ Z4.0`，截图为默认视野），随后两次 OLD 在抓取起点
+  即已在成都（`30.6025, 104.0426 │ Z12.0`）；NEW 两次均已飞到。即「飞到
+  成都」与 pin 无关但与时机有关；revision 采样 2/3 亦与 pin 无关（主 Agent
+  三组日志 NEW/OLD 分别为 1/1、2/3、3/2）。
+
+**(c) 把「按设计会失败」的探针提交到 planning/tools 是否恰当——原则上可以，
+但当前这份不合适。**
+
+- 可以的条件：① 能跑到它设计的那次失败；② 明确标成期望失败；③ 不依赖
+  本机路径；④ 默认不被收集（属实：`pytest.ini` `testpaths = tests`）。
+- 当前违反 ①（见 R4-P2-1）与 ③，② 未做（见 R4-P3-1）。修好后作为证据存档
+  是合理的。
+
+### 第 6 项（探针文件风险）核实
+
+- 「裸 `pytest` 不会收集」：属实（`testpaths = tests`）。但显式给路径即被
+  收集——C 实跑：按文档用法 3.2s 失败。
+- 「CI ruff 范围不含 planning/」：属实（`production.yml:164`：
+  `ruff check … app/ tests/ scripts/ main.py manage.py`；无 pre-commit；
+  pyproject 无 `include`/`extend-exclude`）。入库探针在项目 ruff 配置下
+  亦通过。
+- `exec` 加载 `_DRIVER_SOURCE`：对象是仓内自有测试代码，C 用 AST 列出其
+  顶层语句——stdlib import、`REPO_ROOT = Path(sys.argv[1])`、
+  `WORK = Path(tempfile.mkdtemp(prefix='pi-journey-'))`、`sys.path.insert`、
+  `os.environ['PI_AUTOSTART'] = 'true'`，`__main__` 守卫生效（`main()` 不跑）。
+  无安全风险；有一处卫生问题与一处脆弱性，见 R4-P3-3。
+- 临时 journey 写进 `frontend/e2e/journeys/`（未跟踪、未被忽略），`finally`
+  删除；C 五次运行后工作区均无残留。硬杀（SIGKILL）时可能遗留——低风险。
+
+### 第 7 项（最终门禁与 PR_BODY）
+
+- 数字全部复现：27 / 112 / 1 / 1 / 3；批 A 的唯一失败即基线 SSE 词表项；
+  doctor 六域零 WARN；ruff / 导入边界 / diff-check 全过。「门禁运行于
+  `4e3476f82`，其后仅 planning 变化」属实。
+- 并行线交集仍为 0；越界 / 凭据 / 无限重试 / telemetry 扫描干净。
+- PR_BODY 无新引入的事实错误；需改的是 J2 段的两处措辞（见上）。
+
+### 新发现（Round 4）
+
+#### R4-P2-1 入库的证据探针不可执行，且不是产生证据的那份代码
+
+- **severity**: P2（J2 的唯一存档证据脚本无法按其文档用法复现；修复很小，
+  但须修并重跑一次）。
+- **evidence**:
+  - `planning/GOAL-20261128-01-PI-V170-GIS-HOST/tools/j2_integrated_browser_probe.py:227`
+    的 ingest 子进程代码串为 `"import json; _LOG.info(json.dumps(…))"`，
+    而 `_LOG` 只存在于父进程模块 → 子进程 `NameError` → `:230`
+    `assert ingest.returncode == 0` 失败。按文档用法原样运行：
+    ```
+    GIS_MANIFEST_STRICT=0 .venv/bin/python -m pytest planning/…/tools/j2_integrated_browser_probe.py \
+        -q -s --no-cov -p no:cacheprovider --rootdir=. -c /dev/null
+    # → AssertionError: synthetic POI ingest failed … NameError: name '_LOG' is not defined
+    #   1 failed in 3.20s
+    ```
+  - 实际执行过的版本不是这样：`.scratch/browser_j2_integrated3_NEW.log` 的
+    traceback 源码显示同一行是 `print(...)`。即入库前做过一次
+    `print → _LOG.info` 改写（项目 ruff 规则并未要求——入库探针本就通过项目
+    配置），把子进程代码串也替换了。副作用之二：`_LOG.info` 被 pytest 捕获，
+    通过的运行不再回显任何 `PROBE_*` 行（C 用修正版跑通时日志为空，只能去
+    临时目录读 `playwright.log`）。
+  - `:41` `REPO_ROOT = Path("/home/kevin/projects/webgis/webgis-pi-v170-gis-host-20261128")`
+    ——硬编码本 worktree 的绝对路径，别处无法运行；仓内同类 driver 的写法是
+    `Path(__file__).resolve().parents[2]`（`test_g37_browser_journey.py:28`）。
+  - `:1` 文档串仍写「(not committed)」，与已入库矛盾。
+  - 三处台账（acceptance、LEDGER、PR_BODY:46）把它称为存档的证据脚本。
+- **fix**: 子进程串改回 `print(...)`；`REPO_ROOT` 由 `__file__` 推导
+  （该文件在 `planning/<goal>/tools/` 下，取 `parents[3]`）；改文档串；
+  恢复 `print`（或文档注明 `-o log_cli=true`）；并**在运行中打印 vendor 身份**
+  （后端启动行 `pi vendor: … describe=… match=…`）以留存 A/B 证据；修后按
+  文档用法重跑一次，确认它停在图例断言而不是 ingest，并把结果记入台账。
+
+#### R4-P3-1 按设计失败的 pytest 函数未标注期望失败，且其后的语句永不执行
+
+- **severity**: P3。
+- **evidence**: journey 的图例轮询（`:118`）必败 → playwright rc=1 → `:283`
+  `assert proc.returncode == 0` 必败。显式给路径运行得到的是「1 failed」，
+  与回归无法区分。`PROBE_MAP_TITLE_COUNT` 与截图（`:120-122`）排在必败断言
+  之后，入库探针永远执行不到——台账引用的截图不是它产出的。
+- **fix**: 拆成「已证明范围」的通过用例 + 图例用 `pytest.mark.xfail(strict=True,
+  reason=…)`（或 `pytest.xfail(...)`）；截图与地图读数移到图例轮询之前。
+
+#### R4-P3-2 台账对 OLD pin「飞到成都 / 点位渲染」的陈述超出其留存证据；A/B 的覆盖面表述需收窄
+
+- **severity**: P3（结论经 C 补测后成立，但原陈述没有对应证据）。
+- **evidence**: 入库探针不记录地图状态（坐标 / 缩放 / 比例尺）；唯一截图的
+  坐标（30.6062N 104.0426E Z12.0）与 C 的 NEW 运行逐位相同 → 来自 NEW。
+  C 的 5 个样本：飞到成都 NEW 2/2、OLD 2/3（抓取时刻）。`acceptance.md:135`、
+  `PR_BODY.md:73` 写的是「两个 pin 各跑两次、逐项一致……浏览器飞到成都」。
+- **fix**: 探针打印地图读数与 vendor 身份；台账改为「两 pin 在已执行范围内
+  一致；飞到成都为时序可变项（C 样本 NEW 2/2、OLD 2/3）」，并注明
+  「与本 PR 无关的依据是 diff 未触及前端 / 产品流程代码，A/B 不覆盖图例
+  所在阶段」。
+
+#### R4-P3-3 `exec` 复用 `_DRIVER_SOURCE` 的耦合与进程内副作用（可接受，建议注明）
+
+- **severity**: P3。
+- **evidence**: 顶层 `tempfile.mkdtemp(prefix='pi-journey-')` 每次运行留一个
+  临时目录；`os.environ['PI_AUTOSTART'] = 'true'` 改写 pytest 进程环境（若
+  该文件被并入更大的 pytest 会话会外溢到其它用例——默认不收集所以当前无
+  影响）；按私有名（`STUB_JS`、`TURN_SCRIPTS`、`_seed_*`、argv 约定）耦合
+  那份 driver 源码，对方重构时会 `KeyError`。
+- **fix**: 文件头注明「证据存档、非维护资产、依赖 stub journeys driver 的
+  私有名」；exec 后 `shutil.rmtree(WORK, ignore_errors=True)`。
+
+### Round 4 总裁决
+
+**PASS-with-fixes**。
+
+- P0：0；P1：0；P2：1（R4-P2-1 入库探针不可执行）；P3：3（R4-P3-1 期望
+  失败未标注、R4-P3-2 台账措辞超出证据、R4-P3-3 exec 耦合）。
+- Round 3 的 5 条 P3 全部 closed；其中 R3-P3-1..4 经代码与实跑证实，
+  R3-P3-5 的实质（集成运行已做、缺口如实保留）成立。
+- J2 裁定：披露诚实，结论（Pi 宿主段已证明、专题图与图例未证明、移交）
+  C 独立复现后认可；「图例未渲染」与本 PR 无关，依据是 diff 未触及该段
+  代码，A/B 只对已执行范围负责。合并前需把存档探针修到可运行并重跑一次，
+  以及修正台账两处措辞。
+- 产品代码本轮无新发现；最终门禁数字全部复现。

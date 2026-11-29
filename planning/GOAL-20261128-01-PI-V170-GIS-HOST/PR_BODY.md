@@ -58,6 +58,7 @@ GIS Agent 用户在 Web 上与 Pi 驱动的会话交互。本 PR 后：
 | 会话模型旅程 | `PI_JOURNEY_E2E=1 pytest tests/integration/test_pi_g37_session_model_journeys.py` | 1 passed（退出码 0） |
 | **真实浏览器车道** | `PI_JOURNEY_E2E=1 REQUIRE_BROWSER=1 GIS_MANIFEST_STRICT=0 pytest tests/integration/test_g37_browser_journey.py` | **1 passed**：真实 Chromium → `next dev` → 生产 uvicorn → 真实 Pi v1.7.0 → SSE → UI（主 Agent 与 C 各独立跑通） |
 | 浏览器 MapSpec 旅程（mock 档） | `E2E_PORT=3917 playwright test e2e/journeys/j15-pi-mapspec-stub.journey.ts` | 1 passed / 1 skipped（real 档按设计 skip）：对话后 revision 递增、图层可见、图例存在 |
+| J2 集成探针（证据存档，非门禁） | `PI_JOURNEY_E2E=1 GIS_MANIFEST_STRICT=0 pytest planning/GOAL-20261128-01-PI-V170-GIS-HOST/tools/j2_integrated_browser_probe.py -q -rA --no-cov -p no:cacheprovider --rootdir=. -c /dev/null` | 新旧 pin 均 **1 passed / 1 xfailed**（退出码 0）：已证明范围通过；图例缺口为显式期望失败，探针自报被测 vendor |
 | Pi 单测批次 A（19 个文件） | taxonomy / 桥集成 / rpc client / model runtime / G43 回执 / 诊断 / 能力快照 / surface / SSE 契约等 | **422 passed / 1 xfailed（既有）/ 1 failed**（退出码 1）——失败的是基线项，见下 |
 | 隔离 / 取消 / 混沌 / 交互批次 B | `pytest tests/test_runtime_chaos_pi.py tests/unit/test_pi_cancellation_unified.py tests/unit/test_pi_turn_state_machine.py tests/unit/test_g29_runtime_interaction.py tests/integration/test_cross_tenant_isolation.py tests/integration/test_cross_tenant_matrix.py` | **112 passed**，零 skip（退出码 0） |
 | api-docs 漂移 | `pytest tests/test_api_docs_drift.py` | 3 passed（退出码 0） |
@@ -70,7 +71,7 @@ GIS Agent 用户在 Web 上与 Pi 驱动的会话交互。本 PR 后：
 - **J1 非法 models.json 不误执行**：真实 rpc-entry 上 stderr 警告可达、进程存活、prompt 诚实失败、零 `agent_settled`、零工具执行。真实 vendor stderr 字节经宿主真实读循环后得到正确 typed 块（schema_invalid / parse_error / load_error / provider_composition 四形态）；parse 形态里紧挨语法错的字面密钥片段零命中。流式桥用例：`config_error` + 如实文案，vendor 原文不进 SSE；非流式 rt_ev 记同一细类。
 - **J2 成都小学分布**：
   - 后端全链 PASS（stub journeys：真 rpc-entry / 真扩展 / 真 ToolDispatchService HTTP / MapSpec 记账）。
-  - **集成浏览器运行（部分证明）**：真实 Chromium → 真实 Pi → 脚本化**原生**工具调用 → 真实 dispatch，v1.6.1 与 v1.7.0 各跑两次、逐项一致——`webgis_map_intent`、`query_local_poi`、`webgis_map_product` 全部成功、零 step_error；浏览器飞到成都，图层面板列出结果图层，点位渲染，产品外壳（标题 / 比例尺 / 指北针 / 设计方案候选）在位。
+  - **集成浏览器运行（部分证明）**：真实 Chromium → 真实 Pi → 脚本化**原生**工具调用 → 真实 dispatch。入库探针（`planning/…/tools/j2_integrated_browser_probe.py`）按其文档用法在 v1.6.1 与 v1.7.0 上各实跑，均 `1 passed, 1 xfailed`，探针自报被测 vendor：`webgis_map_intent`、`query_local_poi`、`webgis_map_product` 按序成功、零 step_error；MapSpec revision 前进；图层面板列出结果图层；产品外壳（标题 / 比例尺 / 指北针 / 设计方案候选）在位。两个 pin 在已执行范围内读数一致。飞到成都属时序可变项，只记录不断言。
   - **未证明**：专题图本体与**图例**没有渲染——既有脚本止于产品组装（设计方案待用户选定）。探针的图例断言在两个 pin 上以相同方式失败，保留以让缺口可见。属产品流程后续阶段，移交制图验收线（#2295），不是本 PR 引入。
 - **J3 双会话双模型 + 重启恢复**：g37 PASS（respawn 后偏好重应用、usage 累计不归零）。
 - **J4 abort / 单回执 / 写不重复**：契约 abort 两条 + 取消统一 9 条 + 混沌 16 条 + 跨租户隔离。
@@ -100,7 +101,8 @@ GIS Agent 用户在 Web 上与 Pi 驱动的会话交互。本 PR 后：
 - **Round 1**：PASS-with-fixes，P0=0 / P1=1 / P2=1 / P3=6。P1 = `vendor_diagnostics` 把 worker 级 stderr 环的原始行投影给任意会话。P2 = J6 clean clone 未跑。
 - **Round 2**：PASS-with-fixes，P0=0 / P1=0 / P2=1 / P3=6。Round 1 的 P1 以 typed-only 投影关闭，C 裁定"强于其 Round 1 的字面修复建议"；J6 由 C 独立重跑全链关闭。新 P2 = GOAL WP3「区分失败类别」未 typed 落地。
 - **Round 3**：**PASS**，P0=0 / P1=0 / P2=0 / P3=5。两处范围扩大（`FailureKind` 扩展、`config_error`）均裁定接受；C 用真实 vendor 端到端探针证实证据链。5 条 P3 全部修复（证据门收窄到四个确定性类别、读循环绑定本代环、composition 形态进契约、非流式正例、J2 集成运行）。
-- **Round 4**：（待填）
+- **Round 4**：PASS-with-fixes，P0=0 / P1=0 / P2=1 / P3=3。Round 3 的 5 条 P3 全部关闭；四个阻断类别（含 `provider_composition`）经 C 确认满足「重试无用」门槛；J2 披露被裁定为诚实。P2 = 我入库的证据探针不可执行、且不是产生证据的那份代码（批量替换误伤了子进程代码串；硬编码 worktree 路径）。已重写并按文档用法在两个 pin 上重跑。
+- **Round 5**：（待填）
 
 处置细节见 `planning/GOAL-20261128-01-PI-V170-GIS-HOST/{review,LEDGER,acceptance}.md`。
 

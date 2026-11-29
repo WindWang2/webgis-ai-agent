@@ -96,3 +96,16 @@ C 对两处范围扩大的裁定：(A) `FailureKind.AUTH` / `NOT_FOUND`——**�
 - R3-P3-1..4：见上表对应行（commit `f8ce0be6c`）。
 - R3-P3-5（J2 浏览器一步）：在本地搭了集成装配并做新旧 pin A/B，结果与边界如实记在 acceptance「J2 集成浏览器运行」节——Pi 宿主段跑通且与 pin 无关；专题图本体与图例未被脚本化流程驱动到，缺口保留并移交。
 - 附带发现 j15 real 档为基线失败（两个 pin 一致；nightly stub 直接按名调用 deferred 工具），移交。
+
+## 2026-11-29 独立审查 Round 4 处置（C：PASS-with-fixes，P0=0 / P1=0 / P2=1 / P3=3）
+
+Round 3 的 5 条 P3 全部 closed；四个阻断类别（含 `provider_composition`）经 C 确认满足「重试无用」门槛（宿主 models.json 恒为单 provider `BUNDLED_PI_PROVIDER="webgis"`）；J2 披露被裁定为诚实。
+
+| 发现 | 处置 | 证据 |
+|---|---|---|
+| R4-P2-1 入库的证据探针不可执行，且不是产生证据的那份代码（批量替换把 ingest 子进程代码串里的 `print` 换成了仅父进程存在的 `_LOG`；硬编码本 worktree 路径；文档串仍写「not committed」） | 重写探针：`REPO_ROOT` 由 `__file__` 推导；子进程代码串用 `print`；运行时打印 vendor 身份；读数与截图随产物目录留存（`J2_PROBE_ARTIFACTS_DIR`）。**按文档用法在两个 pin 上重跑**，均 `1 passed, 1 xfailed` | `.scratch/j2_probe_{NEW,OLD}.log`、`.scratch/j2_{NEW,OLD}/readings.log`（含 `PROBE_VENDOR_IDENTITY`） |
+| R4-P3-1 按设计失败的用例未标注期望失败；截图排在必败断言之后 | 拆为「proven scope」通过用例 + 「legend gap」用例；后者只在运行**到达图例断言**时才 `pytest.xfail`（更早的失败保持红；图例一旦渲染则 `pytest.fail`）；截图与地图读数移到图例断言之前 | 探针 `test_j2_integrated_{proven_scope,legend_gap}` |
+| R4-P3-2 台账对 OLD pin「飞到成都 / 点位渲染」的陈述超出留存证据 | 探针记录地图读数（坐标 / 比例尺 / 图层计数）与 vendor 身份；acceptance / PR_BODY / PLAN 改为「两 pin 在已执行范围内一致；飞到成都与 revision 2/3 为时序可变项（只记录不断言）；A/B 只对已执行范围负责，『与本 PR 无关』的依据是 diff 未触及前端与产品流程代码」 | acceptance「J2 集成浏览器运行」节 |
+| R4-P3-3 `exec` 复用 `_DRIVER_SOURCE` 的耦合与进程内副作用 | 接受（证据存档、非维护资产）；已在文件头注明副作用与「一次只跑一个探针」 | 探针 docstring |
+
+重跑中还暴露并修掉一个探针自身的缺陷：脚本化 stub 的步进计数器按「消息键 × stub 进程」计，模块级 fixture 让两个用例共用 stub，第二个用例拿到的脚本位置已到末尾；改为给图例用例使用别名消息键（同脚本、独立计数器）。该缺陷第一次是被新加的「到达图例断言才算 xfail」检查拦成红色的，没有被 xfail 掩盖。

@@ -43,7 +43,7 @@
 
 ### WP5 旅程
 - [x] J1 非法 models.json 不误执行：contract（真实 rpc-entry：警告可达、进程存活、prompt 诚实失败、零 settled 零工具执行）+ 真实字节 typed 投影 + SSE `config_error` 流式用例
-- [~] J2 成都小学分布 → 原生发现 → GIS tool → MapSpec → 浏览器显示：**部分证明**。后端全链 PASS（stub journeys：真 rpc-entry / 真扩展 / 真 dispatch HTTP / MapSpec 记账）。集成浏览器运行（真实 Chromium → 真实 Pi → 脚本化原生工具调用 → 真实 dispatch，新旧 pin A/B 一致）：三个原生工具成功、浏览器飞到成都、结果图层与点位渲染、产品外壳在位；**专题图本体与图例未渲染**（脚本止于产品组装 / 设计方案待选定），缺口保留并移交制图验收线。详见 acceptance「J2 集成浏览器运行」节
+- [~] J2 成都小学分布 → 原生发现 → GIS tool → MapSpec → 浏览器显示：**部分证明**。后端全链 PASS（stub journeys：真 rpc-entry / 真扩展 / 真 dispatch HTTP / MapSpec 记账）。集成浏览器运行（真实 Chromium → 真实 Pi → 脚本化原生工具调用 → 真实 dispatch，新旧 pin A/B 一致）：三个原生工具按序成功、图层面板列出结果图层、产品外壳在位（飞到成都为时序可变项，只记录不断言）；**专题图本体与图例未渲染**（脚本止于产品组装 / 设计方案待选定），缺口保留并移交制图验收线。详见 acceptance「J2 集成浏览器运行」节
 - [x] J3 双会话双模型 + 重启恢复：g37 journeys PASS（strict-manifest opt-out 后；基线甄别见 acceptance）
 - [x] J4 队列 abort / 部分返回 / 重试单回执、写不重复：contract abort 两条 + 取消/混沌既有车道（见 acceptance）
 - [x] J5 provider 不可用降级 + honest diagnostics：contract 429 两条 + fixture gate（401 → `auth_failure`）+ 配置无效 `config_error`
