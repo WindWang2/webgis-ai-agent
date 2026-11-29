@@ -102,6 +102,8 @@ _TOOL_MODULES = [
     ("app.tools.project_tools", "register_project_tools"),
     ("app.tools.network_tools", "register_network_tools"),
     ("app.tools.temporal_tools", "register_temporal_tools"),
+    # GOAL-20261129-03：时变交通网络/时段可达性工具面（独立模块防并发冲突）。
+    ("app.tools.temporal_network_tools", "register_temporal_network_tools"),
     # GOAL-20261127-02：移动对象轨迹/时空事件工具面（独立模块防并发冲突）。
     ("app.tools.moving_object_tools", "register_moving_object_tools"),
     ("app.tools.spatial_decision_tools", "register_spatial_decision_tools"),

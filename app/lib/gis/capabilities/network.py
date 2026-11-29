@@ -159,4 +159,35 @@ CAPABILITIES: List[CapabilityDescriptor] = [
             deterministic=False,
             purpose_template="实时路况查询",
         ),
+
+        # ── GOAL-20261129-03：时变交通网络域（时间表/FIFO 分时成本）────
+        CapabilityDescriptor(
+            id="temporal_network_inspection", name="时变网络体检", category="network",
+            domain="network",
+            description="时刻表结构/服务日/跨午夜班次/分时窗口覆盖的资格预览"
+                        "（只读口径检查，不产生分析结果）。",
+            input_artifact_types=["line_feature_set"],
+            output_artifact_types=["stats_table"],
+            purpose_template="时变网络资格检查",
+        ),
+
+        CapabilityDescriptor(
+            id="temporal_route", name="时变最早到达路径", category="network",
+            domain="network",
+            description="给定出发时刻的多模式 earliest-arrival 路径：步行网接驳"
+                        "+ 时刻表公交（候车/换乘/接驳显式分解，FIFO 保证早出发不晚到）。",
+            input_artifact_types=["line_feature_set", "point_feature_set"],
+            output_artifact_types=["line_feature_set"],
+            purpose_template="时变路径规划",
+        ),
+
+        CapabilityDescriptor(
+            id="temporal_accessibility", name="时段可达性与供需", category="network",
+            domain="network",
+            description="多 departure window 的服务覆盖/可达机会/供给压力与分区"
+                        "差异（时间表驱动，容量与开放时段显式入模）。",
+            input_artifact_types=["line_feature_set", "point_feature_set"],
+            output_artifact_types=["stats_table"],
+            purpose_template="时段可达性分析",
+        ),
 ]
