@@ -38,6 +38,35 @@
 - 前端无 runtime_mode 徽章、无四态任务位置 UI → WP5 缺口
 - `session_before_compact` 扩展只记账 return {}（ADR-0288 W09）→ 保持，不注入自定义 summary
 
+## 进展补录（2026-11-29/30）
+
+| # | 轮次 | 改动 | 验证 | 通过? |
+|---|---|---|---|---|
+| 4 | WP2 | 检查点投影+settle seam（74f4fb496） | 11 passed + 结算邻接 86 passed | ✅ |
+| 5 | WP3 | compaction 语义消费+token 可见性（c29b57410） | 9 passed + 邻接 51 passed | ✅ |
+| 6 | WP4 | 再验证词表+typed 计划（f3d6b797a） | 8 passed（28 全车道） | ✅ |
+| 7 | WP5 | native 工具+路由 flag+UI 面板（d69aed9be） | 5 passed + vitest 3 + eslint/typecheck/i18n | ✅ |
+| 8 | WP6 | 全真旅程+窗口投影修复+perf（cd54f2bed） | KA/KB/KC 全真旅程 EXIT=0；perf 3 passed；窗口投影单测 2 | ✅ |
+| 9 | ADR | ADR-0308 + 0306 撞号消解 + 矩阵 §8（95c8ab969/deccc49e5） | numbering contract 13 passed（BASE 红→绿） | ✅ |
+
+### WP6 旅程证据（2026-11-30 实测，PI_JOURNEY_E2E=1 + LLM_CONTEXT_WINDOW=24000）
+
+- KA：descriptor 24k 窗口 → 长文本 turn 内 **真实自动压缩**（reason=threshold，
+  tokensBefore 28471 → estimatedTokensAfter 27306）→ 检查点 compaction 事实
+  落账 + 序列 1→6
+- KB：SIGKILL vendor 子进程 → 首轮诚实 task_error（respawn 退避）→ 重试在新
+  vendor 进程 settle；检查点存续 sequence_3=8 ≥ KA 的 6
+- KC：无 token 404 fail-closed；新会话检查点诚实（completed=0/pending=0）；
+  revalidate ok；verdicts 封闭词表；plan 四桶齐备
+- perf：small/medium/large build 0.20/0.22/0.33ms；inspect 0.13ms；
+  revalidate 0.15ms；est tokens 785/2117/2120（3 passed）
+
+### 旅程暴露并修复的产品缺陷
+
+1. models.json 未投影 descriptor contextWindow → vendor 自动压缩按默认 128k
+   跑（与真实窗口脱钩）→ 已修（缺席不写键）
+2. mid-turn 压缩事实被同 turn settle 刷新抹掉 → compaction 向前携带已修
+
 ## 待办（依序）
 
 - [ ] WP1：上游 stable 双源核查 → vendor 构建 + doctor + 契约车道 → pin 裁决
@@ -45,8 +74,8 @@
 - [ ] WP3：compaction 消费 + token 报告
 - [ ] WP4：再验证词表 + CAS gate
 - [ ] WP5：UI + 工具
-- [ ] WP6：三旅程 + 基准
-- [ ] R1→R2→R3 review
+- [x] WP6：三旅程 + 基准（KA/KB/KC EXIT=0；perf 3 passed）
+- [ ] R1→R2→R3 review（Agent C 独立终审进行中）
 - [ ] PR
 
 ## Token 记录
