@@ -271,12 +271,23 @@ def _runtime_error_classified(message: str) -> Tuple[str, str]:
 
 
 def _inline_feature_count(source: Any) -> Optional[int]:
-    """inline GeoJSON 源的确定性要素数（ref 源返回 None —— 不解析数据）。"""
+    """inline GeoJSON 源的确定性要素数（ref 源返回 None —— 不解析数据）。
+
+    GOAL-20261129-04 修正：schema 权威键是 ``inlineData``
+    （mapspec_schema.py GeojsonSource），lifecycle 真实提交全部落在该键；
+    旧投影只读 ``data`` —— 空数据门在真实链 spec 上从不触发（J2 口径
+    失效）。现读 ``inlineData`` 为权威、``data`` 保留为旧 fixture 回退。
+    """
     if not isinstance(source, dict):
         return None
-    if source.get("ref_id") or not isinstance(source.get("data"), dict):
+    if source.get("ref_id"):
         return None
-    features = source["data"].get("features")
+    payload = source.get("inlineData")
+    if not isinstance(payload, dict):
+        payload = source.get("data")
+    if not isinstance(payload, dict):
+        return None
+    features = payload.get("features")
     return len(features) if isinstance(features, list) else None
 
 
