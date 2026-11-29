@@ -232,14 +232,26 @@ export function createInteractionOutbox(options: InteractionOutboxOptions): Inte
   const coalescePolicyOf = (event: InteractionEventV1): string =>
     KIND_COALESCE_POLICY[event.kind] ?? 'none';
 
+  // GOAL-20261128-04：viewport_settled 的合并键含 provenance（origin）——
+  // user 手势落定与 agent/restore 落定是**不同事实**，跨 origin 互相覆盖
+  // 会让视图史系统性漏代（浏览 → 面板恢复核心旅程即触发）。其余
+  // replace_pending kind（temporal_window_settled）合并语义不变。
+  const coalesceKeyOf = (event: InteractionEventV1): string => {
+    if (event.kind !== 'viewport_settled') return event.kind;
+    const origin = (event.payload as Record<string, unknown> | undefined)?.['origin'];
+    return `viewport_settled#${typeof origin === 'string' && origin ? origin : 'user'}`;
+  };
+
   const enqueue = (event: InteractionEventV1): void => {
     // replace_pending：同 kind 未发条目被本条取代（风暴合并 —— 500 次
     // pan/zoom 只发最后 settled 态）。
     if (coalescePolicyOf(event) === 'replace_pending') {
       const currentSession = getSessionId();
+      const eventKey = coalesceKeyOf(event);
       const before = queue.length;
       queue = queue.filter(
-        (item) => !(item.event.kind === event.kind && item.sessionId === currentSession),
+        (item) => !(item.event.kind === event.kind && item.sessionId === currentSession
+          && coalesceKeyOf(item.event) === eventKey),
       );
       if (before !== queue.length) {
         logEvent('coalesced pending', { kind: event.kind, dropped: before - queue.length });

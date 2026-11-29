@@ -105,6 +105,48 @@ def _viewport_line(value: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _view_history_line(value: Any) -> Optional[str]:
+    """有界视图史摘要单行（GOAL-20261128-04；来源标签 + 淘汰披露）。"""
+    if not isinstance(value, dict):
+        return None
+    recent = value.get("recent")
+    if not isinstance(recent, list) or not recent:
+        return None
+    parts = []
+    for e in recent[:3]:
+        if not isinstance(e, dict):
+            continue
+        seq = e.get("seq")
+        origin = e.get("origin")
+        zoom = e.get("zoom")
+        center = e.get("center")
+        seg = f"#{seq}({origin}"
+        if isinstance(zoom, (int, float)):
+            seg += f" z{_fmt_num(zoom)}"
+        if isinstance(center, (list, tuple)) and len(center) == 2 and all(
+            isinstance(c, (int, float)) for c in center
+        ):
+            seg += f" {float(center[0]):.2f},{float(center[1]):.2f}"
+        rev = e.get("map_revision")
+        if isinstance(rev, (int, float)):
+            seg += f" rev{_fmt_num(rev)}"
+        seg += ")"
+        parts.append(seg)
+    if not parts:
+        return None
+    line = "最近: " + ", ".join(parts)
+    extras = []
+    anchor_count = value.get("anchor_count")
+    if isinstance(anchor_count, (int, float)) and anchor_count:
+        extras.append(f"锚点{int(anchor_count)}")
+    evicted = value.get("evicted")
+    if isinstance(evicted, (int, float)) and evicted:
+        extras.append(f"更早{int(evicted)}代已淘汰")
+    if extras:
+        line += "（" + "；".join(extras) + "）"
+    return line
+
+
 def _scope_line(v: Any) -> str:
     """ClaimedScope 有界单行渲染（ADR-0285 D1；ids 截断披露，不含几何本体）。"""
     if not isinstance(v, dict):
@@ -379,6 +421,10 @@ def render_situation_for_context(
                 fence_tag="crs", untrusted=True)
     r.fact_line("geographic", "framed_view", geo.framed_view, "agent 取景",
                 lambda v: _compact(v))
+    # GOAL-20261128-04：有界视图史摘要（「回到刚才那张图」的指代面；
+    # 值本身已是有界行集 —— recent ≤3 × ~80B）。
+    r.fact_line("geographic", "view_history", geo.view_history, "视图史",
+                _view_history_line)
 
     # ── 数据 ─────────────────────────────────────────────────────────
     data = situation.data

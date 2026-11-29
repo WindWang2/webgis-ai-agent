@@ -57,5 +57,6 @@
   },
   "dataJoin": "Data Join Workbench",
   "linkedExploration": "Linked Exploration Workbench",
-  "coordinateOperations": "Coordinate operations & reprojection"
+  "coordinateOperations": "Coordinate operations & reprojection",
+  "viewHistory": "Open view history (go back to a previous view)"
 }
