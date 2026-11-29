@@ -52,6 +52,9 @@ class TurnErrorClass(str, Enum):
     max_rounds = "max_rounds"
     #: 模型侧异常/停滞（vendor 停滞、auto-retry 耗尽）。
     provider_error = "provider_error"
+    #: 服务端 Agent 运行配置无效（如 models.json 非法；v1.7.0 起 vendor 有
+    #: typed 诊断）。确定性失败：重发只会复现，需管理员修复配置 —— 不可重试。
+    config_error = "config_error"
     #: 未分类（兜底：未知异常、分类器失败）。诚实降级，绝不标成可重试。
     internal_error = "internal_error"
 
@@ -104,6 +107,10 @@ _TURN_FAILURE_CLASS_MAP = {
     # 模型/新会话，自动重发只会复现。
     "model_apply_error": TurnErrorClass.policy_reject,
     "session_budget_exceeded": TurnErrorClass.policy_reject,
+    # GOAL-20261128-01 WP3：vendor 明确拒绝 prompt 且 stderr 环有 models.json
+    # typed 配置诊断 —— 配置无效不是传输故障，不得标成可重试的
+    # transport_error（"可能已部分启动；请重试" 对它是误导）。
+    "pi_models_config_error": TurnErrorClass.config_error,
     # ADR-0282：Pi ≥0.99 的 prompt 响应携带 disposition；handled = 输入被
     # 扩展 input handler 消费、**无 agent run 启动**（agent_settled 永不到
     # 达）。诚实结算为失败而非伪装完成/挂满总预算。

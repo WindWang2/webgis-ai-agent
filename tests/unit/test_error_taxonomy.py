@@ -68,6 +68,9 @@ class TestTurnFailureMapping:
             ("pi_process_died", "transport_error"),
             ("process_died", "transport_error"),
             ("pi_send_error", "transport_error"),
+            # GOAL-20261128-01 WP3：vendor 拒绝 prompt 且环里有 models.json typed
+            # 配置诊断 —— 配置无效不是传输故障，不得标成可重试类。
+            ("pi_models_config_error", "config_error"),
             ("pi_unclassified_error", "internal_error"),
             ("pi_turn_error", "internal_error"),
             # pi_abort_<source> 家族
@@ -97,6 +100,8 @@ class TestRetryable:
             ("max_rounds", False),
             ("agent_abort", False),
             ("policy_reject", False),
+            # 服务端配置无效：重发只会复现，需管理员修复
+            ("config_error", False),
             ("internal_error", False),
             ("tool_error", False),
         ],

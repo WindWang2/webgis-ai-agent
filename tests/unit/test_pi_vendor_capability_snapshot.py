@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 
@@ -59,7 +60,30 @@ def test_snapshot_v160_and_v161_boundaries():
     assert v161.has(PiCapability.PROVIDER_FAILURE_EVENTS)
     assert v161.has(PiCapability.DECISION_MODEL_CLASSIFY)
     assert v161.has(PiCapability.RPC_LINE_SCAN_FIX)
-    assert v161.unsupported_names() == []
+    # v1.7.0 能力（ADR-0307）在 v1.6.1 上必须不可用（feature-gated，不随 pin 上移漂移）。
+    assert not v161.has(PiCapability.MODELS_JSON_DIAGNOSTICS)
+    assert not v161.has(PiCapability.AGENT_DIR_FLAG)
+    assert v161.unsupported_names() == [
+        "agent_dir_flag",
+        "models_json_diagnostics",
+    ]
+
+
+def test_snapshot_v170_boundaries():
+    """ADR-0307：v1.7.0 新增消费面（#12523 models.json 诊断 + --agent-dir）。"""
+    v161 = capabilities_for_version("1.6.1", "entry_probe")
+    assert not v161.has(PiCapability.MODELS_JSON_DIAGNOSTICS)
+    assert not v161.has(PiCapability.AGENT_DIR_FLAG)
+
+    v170 = capabilities_for_version("1.7.0", "entry_probe")
+    assert v170.has(PiCapability.MODELS_JSON_DIAGNOSTICS)
+    assert v170.has(PiCapability.AGENT_DIR_FLAG)
+    assert v170.unsupported_names() == []
+    assert (
+        v170.evidence[PiCapability.MODELS_JSON_DIAGNOSTICS.value]
+        == "entry_probe>=v1.7.0"
+    )
+    assert v170.evidence[PiCapability.AGENT_DIR_FLAG.value] == "entry_probe>=v1.7.0"
 
 
 def test_snapshot_unknown_version_supports_nothing():
@@ -108,15 +132,25 @@ def test_snapshot_falls_back_to_describe_when_probe_fails(monkeypatch, tmp_path)
         called["probe"] = True
         return None, "unknown"
     monkeypatch.setattr(pc, "probe_pi_entry_version", _fail_probe)
-    vendor_dir = pc.VENDOR_PI_DIR
+    # 期望值取自**被解析的 vendor root** 自身（含 PI_VENDOR_DIR override）：
+    # describe 给出什么版本就按那个版本授能。本测试锁的是回退机制，不是 pin
+    # —— 硬编码 pin 版本在 override 指向旧 checkout 时是环境相关的假红
+    # （review R2-P3-4）。
+    vendor_dir, _root_source = pc._vendor_root()
+    assert vendor_dir.exists()  # 事实来源与 override 解析一致
+    described = pc._describe(vendor_dir)
+    tag = re.match(r"^v\d+\.\d+\.\d+", described or "")
+    if tag is None:
+        pytest.skip(f"resolved vendor root has no release tag to describe: {vendor_dir}")
     caps = pc.pi_capability_snapshot(entry_path=str(tmp_path / "nonexistent.js"))
     assert called.get("probe") is True
     assert caps.version_source == "describe"
-    # describe --tags --long 形如 "v1.6.1-0-gef4a1cfcc" → 截取 "v1.6.1"
+    # describe --tags --long 形如 "v1.7.0-0-gfb0fe8235" → 截取 "v1.7.0"
     #（前缀保留；能力判定按数字元组比较，v 前缀无影响）。
-    assert caps.observed_version == "v1.6.1"
-    assert caps.has(PiCapability.PROVIDER_FAILURE_EVENTS)
-    assert vendor_dir.exists()  # 事实来源与 override 解析一致
+    assert caps.observed_version == tag.group(0)
+    assert caps.supported_names() == capabilities_for_version(
+        tag.group(0), "describe",
+    ).supported_names()
 
 
 def test_snapshot_accepts_injected_version_without_probe(monkeypatch):
@@ -320,24 +354,34 @@ def test_vendor_root_ignores_invalid_override(tmp_path, monkeypatch):
     assert path == pi_compat.VENDOR_PI_DIR
 
 
-# ── live 本 checkout 的真相（gitlink 已恢复 @v1.6.1）─────────────────────────
+# ── live 本 checkout 的真相（gitlink @v1.7.0，ADR-0307）─────────────────────
 
 @pytest.mark.skipif(
     shutil.which("node") is None,
     reason="entry --version probe needs node on PATH (lane contract: self-skip)",
 )
-def test_this_checkout_is_gitlink_at_v161():
-    """本仓库 checkout 自身：vendor/pi 必须已是 gitlink 且 describe=v1.6.1。
+def test_this_checkout_is_gitlink_at_v170():
+    """本仓库 checkout 自身：vendor/pi 必须已是 gitlink 且 describe=v1.7.0。
 
-    这是 #2169 symlink 回归的长期哨兵：谁再把 gitlink 换回 symlink/其他形态，
-    单测车道立即红，不必等 doctor/CI 镜像构建暴露。
+    这是 #2169 symlink 回归的长期哨兵（ADR-0301 引入，ADR-0307 随升级推进
+    pin）：谁再把 gitlink 换回 symlink/其他形态，单测车道立即红，不必等
+    doctor/CI 镜像构建暴露。
     """
     pin, source, mode = _expected_pin()
     assert source == "git"
     assert mode == GITLINK_MODE
-    assert pin == "ef4a1cfcca62b77ad3558337ff3e1c7f6beeadfe"
+    assert pin == "fb0fe823539f6d04850f6e34748c01f01f212e1f"
+    # PI_VENDOR_DIR 开发 override（runbook §4）把入口探针指向另一 checkout：
+    # gitlink 真相已在上面断言完毕，探针版本反映的是 override 目标而非本
+    # checkout —— 对它断言 pin 版本只会得到与环境相关的假红（review R1-P3-5）。
+    _vendor_dir, vendor_source = _vendor_root()
+    if vendor_source == "env_override":
+        pytest.skip(
+            "PI_VENDOR_DIR override active: entry probe reflects the override "
+            "checkout, not this checkout's gitlink (runbook §4)"
+        )
     ident = pi_compat.pi_vendor_identity()
     assert ident.vendor_tree_not_gitlink is False
-    assert ident.observed_version == "1.6.1"
+    assert ident.observed_version == "1.7.0"
     assert ident.observed_version_source == "entry_probe"
     assert ident.manifest_state in ("consistent", "manifest_only", "absent")

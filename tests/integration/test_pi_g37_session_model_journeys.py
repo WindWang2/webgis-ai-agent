@@ -91,6 +91,11 @@ import uuid
 RUN = "g37" + uuid.uuid4().hex[:8]
 
 os.environ["PI_AUTOSTART"] = "true"
+# 集成 master 上他线工具（scenario/diagram/paper-scale 等）声明的能力尚不在
+# CapabilityRegistry —— strict manifest 会 fail-fast 挡住任何全栈旅程 boot
+# （capability_id_dangling ×14，崩溃点在 Pi 接线之前，与本旅程语义无关）。
+# 与 g40/g44 同款：显式 opt-out 文档化逃生门（runtime_manifest.py:645）。
+os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 # G37 目录：两个获准文本模型（同一 stub 端点），预算上限可自设。
 os.environ["LLM_MODEL"] = "g37-a"
 os.environ["SESSION_MODEL_CATALOG_EXTRA"] = "g37-b"

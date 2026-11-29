@@ -30,9 +30,19 @@ class FailureKind(str, Enum):
     MODEL_REFUSAL = "model_refusal"        # 模型内容拒绝（finish=content_filter）
     MALFORMED_OUTPUT = "malformed_output"  # 流断裂/重复 chunk/无法解析的工具参数
     UNKNOWN = "unknown"
+    # GOAL-20261128-01 WP3「区分失败类别」：此前 401/403 落 unknown、404 落
+    # unsupported —— 认证失败与「模型/端点不存在」无法同配置无效、能力不支持
+    # 区分开（v1.7.0 #12523 之前，坏 models.json 正是伪装成 "No API key" /
+    # "Model not found"）。两类**只改标签**：健康表对它们沿用此前 unknown /
+    # unsupported 所走的通用路径（计数 + 冷却），不引入新的路由分支。
+    AUTH = "auth_failure"                  # 401 / 403：凭据无效或无权
+    NOT_FOUND = "not_found"                # 404：模型或端点不存在（换模型/改 baseUrl）
 
 
 _STATUS_MAP = {
+    401: FailureKind.AUTH,
+    403: FailureKind.AUTH,
+    404: FailureKind.NOT_FOUND,
     408: FailureKind.TIMEOUT,
     429: FailureKind.RATE_LIMIT,
     500: FailureKind.PROVIDER_UNAVAILABLE,
@@ -60,8 +70,6 @@ def classify_status_failure(status: int, body_text: str = "") -> FailureKind:
         if any(h in lowered for h in _SCHEMA_HINTS):
             return FailureKind.INVALID_TOOL_SCHEMA
         return FailureKind.UNSUPPORTED
-    if status == 404:
-        return FailureKind.UNSUPPORTED  # 模型不存在 → 换模型才有用
     return FailureKind.UNKNOWN
 
 

@@ -301,7 +301,10 @@ async def get_session_runtime(
     - provider_health：进程内路由健康表快照的白名单投影（进程级运营元数据，
       无用户内容；UI/API 双入口共用）；
     - vendor_session_stats：vendor 视角 usage 汇总对账块 —— RPC 不可达时
-      ``{"available": false, "reason": ...}`` 如实降级（不伪造空值）。
+      ``{"available": false, "reason": ...}`` 如实降级（不伪造空值）；
+    - vendor_diagnostics：vendor stderr 诊断的 typed 投影（进程级配置诊断，
+      与 provider_health 同类；原始 stderr 行不出进程）—— 桥缺席/环不可读
+      时同样 ``available=false + reason``。
     """
     summary = await session_usage_summary(db, session_id)
 
@@ -315,6 +318,7 @@ async def get_session_runtime(
         logger.debug("[session-runtime] health snapshot unavailable", exc_info=True)
 
     vendor_stats: dict = {"available": False, "reason": "bridge_unavailable"}
+    bridge = None
     try:
         from app.agent_pi_bridge import get_pi_bridge
 
@@ -348,6 +352,27 @@ async def get_session_runtime(
     except Exception as exc:  # noqa: BLE001 — 诚实降级（超时/桥缺席/RPC 失败）
         vendor_stats = {"available": False, "reason": type(exc).__name__[:40]}
 
+    # WP3（GOAL-20261128-01）/ R1-P1-1：vendor stderr 诊断的 **typed** 投影。
+    # stderr 环是 worker 进程级累计状态（池默认 1，所有会话共用；含他会话 turn
+    # 的 provider 观测行与扩展文本）—— 原始行**不出进程**，API 只拿
+    # typed_projection() 的封闭词表结果（配置诊断块 + 计数；行在入环时已经
+    # redact_paths + sanitize_error_msg，出投影前再过 URL/秘密形态净化）。
+    # 投影内容是进程级配置诊断，与同一响应里的 provider_health 同属「进程级
+    # 运营元数据、无用户内容」一类，故不设会话绑定门控（门控只针对会话专属
+    # 数据，见上 vendor_session_stats）—— models.json 配置错误对所有会话同样
+    # 生效，把它藏在"当前是否绑定 worker"之后只会让受影响用户看不到根因。
+    # 桥缺席/环不可读 → 如实 available=false，不伪造空集冒充「无诊断」。
+    vendor_diagnostics: dict = {"available": False, "reason": "bridge_unavailable"}
+    if bridge is not None:
+        try:
+            vendor_diagnostics = {
+                "available": True,
+                **bridge.rpc.stderr_diagnostics.typed_projection(),
+            }
+        except Exception:  # noqa: BLE001 — 诊断投影绝不阻断聚合视图
+            vendor_diagnostics = {"available": False, "reason": "diagnostics_unavailable"}
+            logger.debug("[session-runtime] vendor diagnostics unavailable", exc_info=True)
+
     return SessionRuntimeResponse(
         session_id=session_id,
         turns=summary.get("recent_turns", []),
@@ -355,4 +380,5 @@ async def get_session_runtime(
         budget=summary.get("budget", {}),
         provider_health=health_view,
         vendor_session_stats=vendor_stats,
+        vendor_diagnostics=vendor_diagnostics,
     )

@@ -198,6 +198,15 @@ class PiRpcError(Exception):
     pass
 
 
+class PiVendorReportedError(PiRpcError):
+    """The vendor process is alive and answered this RPC with ``success:false``.
+
+    Distinguishes a vendor-side rejection from host-side transport/process
+    failures (both still surface as plain :class:`PiRpcError`). Every existing
+    ``except PiRpcError`` handler keeps working unchanged.
+    """
+
+
 class PiTurnContextUnavailable(PiRpcError):
     """A verified callback has no matching local turn caller authority."""
 
@@ -1752,6 +1761,54 @@ class PiBridge:
             self._last_confirmed_model = result.effective_model or ""
         return result
 
+    #: prompt 发送失败的既有客户端文案（INV-7 / errors.py 红线：固定短语，
+    #: 原始 PiRpcError 文本只进日志）。
+    _PROMPT_SEND_ERROR_TEXT = (
+        "Pi agent failed to receive the prompt. The agent may "
+        "have partially started; please retry."
+    )
+
+    def _prompt_send_failure(self, exc: BaseException) -> "tuple[str, str]":
+        """prompt RPC 抛错后的 ``(failure_class, 客户端文案)``。
+
+        GOAL-20261128-01 WP3：vendor 进程存活并**明确拒绝**了 prompt
+        (:class:`PiVendorReportedError`)，且本代 stderr 环里有 models.json
+        typed 配置诊断 → 配置无效。它是确定性失败：重发只会复现，所以不得标成
+        可重试的 ``transport_error``，也不得说"可能已部分启动；请重试"。文案
+        只带封闭词表 ``category``，不出任何自由文本。
+
+        证据门只认 ``MODELS_JSON_PROMPT_BLOCKING_CATEGORIES``（四个让会话
+        模型无法成立的类别）：vendor 也有**瞬态**的 prompt 拒绝（压缩进行中 /
+        "Agent is already processing" / 扩展 input handler 抛错 / OAuth 网络
+        不可用），环里若是 availability_refresh 或 unknown 块，配置文件可能
+        合法，不得把瞬态拒绝判成"重试无用"（review R3-P3-1）。
+
+        宿主侧传输/进程失败，或环里没有配置块 → 沿用 ``pi_send_error``
+        （分类失败同样如此，绝不猜）。与 ``pi_prompt_handled`` 同款：rt_ev /
+        SSE 面带细类，kernel settle 缝合面沿用 ``send_failed`` 派生的粗类。
+        """
+        if isinstance(exc, PiVendorReportedError):
+            try:
+                from app.services.chat.pi_rpc_client import (
+                    MODELS_JSON_PROMPT_BLOCKING_CATEGORIES,
+                )
+
+                block = self._rpc.stderr_diagnostics.typed_projection().get("models_config")
+            except Exception:  # noqa: BLE001 — 分类失败按既有 send_error 处理
+                block = None
+            if (
+                isinstance(block, dict)
+                and block.get("category") in MODELS_JSON_PROMPT_BLOCKING_CATEGORIES
+            ):
+                return (
+                    "pi_models_config_error",
+                    "The agent's model configuration is invalid (models.json "
+                    f"{block['category']}), so the request could not start. "
+                    "Retrying will not help; an administrator must fix the "
+                    "model configuration.",
+                )
+        return "pi_send_error", self._PROMPT_SEND_ERROR_TEXT
+
     def _on_provider_observation(self, obs: dict) -> None:
         """WP2：stderr 结构化 provider 观测 → 路由健康表（G2 闭合）。
 
@@ -3079,7 +3136,9 @@ class PiBridge:
                         ) or _ns_receipt_read
                         rt_ev.settle(
                             Outcome.FAILED,
-                            failure_class="pi_send_error",
+                            # GOAL-20261128-01：vendor 明确拒绝且环里有 models.json
+                            # typed 配置诊断 → pi_models_config_error；否则沿用。
+                            failure_class=self._prompt_send_failure(send_exc)[0],
                             detail=str(send_exc)[:200],
                         )
                         raise
@@ -3885,15 +3944,15 @@ class PiBridge:
                         ))
                         # INV-7 + errors.py 红线：error 事件携带 error_class；文案
                         # 固定短语，原始 PiRpcError 文本只进日志（不内插进 SSE）。
+                        # GOAL-20261128-01：vendor 明确拒绝且环里有 models.json
+                        # typed 配置诊断 → config_error（确定性、不可重试）。
+                        _send_failure_class, _send_failure_text = self._prompt_send_failure(e)
                         yield sse_event("task_error", {
                             "task_id": turn_sid,
                             "session_id": turn_sid,
                             "turn_id": turn_id,
-                            "error": (
-                                "Pi agent failed to receive the prompt. The agent may "
-                                "have partially started; please retry."
-                            ),
-                            "error_class": error_class_for_turn_failure("pi_send_error"),
+                            "error": _send_failure_text,
+                            "error_class": error_class_for_turn_failure(_send_failure_class),
                         })
                         yield sse_event("done", {"session_id": turn_sid})
                         return

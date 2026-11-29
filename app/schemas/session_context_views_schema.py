@@ -133,7 +133,14 @@ class SessionRuntimeResponse(BaseModel):
 
     turns = 账本最近 turn（含 attempt 链）；provider_health = 路由健康表
     白名单投影（进程级，无用户内容）；vendor_session_stats = vendor 视角
-    对账块（不可达时 available=false + reason，不伪造）。
+    对账块（不可达时 available=false + reason，不伪造）；
+    vendor_diagnostics = vendor stderr 诊断的 typed 投影（GOAL-20261128-01
+    WP3）：进程级配置诊断，与 provider_health 同属「进程级运营元数据」；
+    ``available=true`` 时含环内行数、vendor 诊断行计数与最后一条 models.json
+    诊断块（``models_config{category, severity, detail}``：category 为封闭词表，
+    detail 只含正则提取的 token、形态校验的 typebox 条目与常量
+    ``File: <path>``），不可达时 available=false + reason。**原始 stderr 行与
+    锚点行自由文本都不出进程**；出面的文本经路径/URL/秘密形态净化。
     """
 
     model_config = ConfigDict(extra="allow")
@@ -144,6 +151,7 @@ class SessionRuntimeResponse(BaseModel):
     budget: Dict[str, Any] = Field(default_factory=dict)
     provider_health: Dict[str, Any] = Field(default_factory=dict)
     vendor_session_stats: Dict[str, Any] = Field(default_factory=dict)
+    vendor_diagnostics: Dict[str, Any] = Field(default_factory=dict)
 
 
 # ── G43 上下文资料视图 ────────────────────────────────────────────────────

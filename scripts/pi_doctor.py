@@ -42,6 +42,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -487,6 +488,71 @@ process.stderr.write(JSON.stringify(result));
 """
 
 
+#: C25 探针预算（秒）：阻塞式 readline 只能靠子进程出声/退出返回，预算须
+#: 覆盖 node 冷启动 + ~10MiB bundle 加载 + 服务初始化（既有 stub boot 死线
+#: 10s）。取 15s 留余量 —— 重载/冷缓存机上把"慢"误判成"C25 消费破损"是假 FAIL。
+_MODELS_JSON_PROBE_BUDGET_S = 15.0
+
+
+def _probe_models_json_warning(entry: str, extension: Path, td_path: Path) -> tuple[bool, str, list[str]]:
+    """C25（ADR-0307）：坏 models.json → stderr typed 警告可见性探针。
+
+    在临时 agent dir 写入 schema 无效的 models.json（contextWindow 字符串，
+    上游 #12523 的复现形状），启动 rpc-entry（无需 stub LLM——诊断在启动
+    时机落 stderr，先于任何 prompt），有界收集 stderr 后强退。返回
+    (ok, detail, 有界警告行)。
+    """
+    agent_dir = td_path / "diag-broken-models-json"
+    agent_dir.mkdir()
+    (agent_dir / "models.json").write_text(json.dumps({
+        "providers": {"webgis": {
+            "baseUrl": "http://127.0.0.1:9/v1",  # 不可达即可：诊断与 provider 无关
+            "api": "openai-completions", "apiKey": "$NO_KEY",
+            "models": [{"id": "m", "name": "m", "reasoning": False,
+                        "contextWindow": "32000"}],
+        }},
+    }), encoding="utf-8")
+    env = {
+        **os.environ,
+        "PI_CODING_AGENT_DIR": str(agent_dir),
+        "PI_SESSION_DIR": str(agent_dir / "sessions"),
+        "PI_OFFLINE": "1", "PI_SKIP_VERSION_CHECK": "1",
+    }
+    proc = subprocess.Popen(
+        ["node", str(entry), "--mode", "rpc", "--no-session",
+         "--no-builtin-tools", "--extension", str(extension)],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        env=env,
+    )
+    # Watchdog：阻塞式 readline 只能靠子进程出声/退出返回 —— 子进程静默
+    # 挂起时由 watchdog 强杀触发 EOF，保证 doctor 本身不被探针吊死。
+    watchdog = threading.Timer(_MODELS_JSON_PROBE_BUDGET_S, proc.kill)
+    watchdog.start()
+    try:
+        deadline = time.monotonic() + _MODELS_JSON_PROBE_BUDGET_S
+        lines: list[str] = []
+        while time.monotonic() < deadline:
+            raw = proc.stderr.readline()
+            if not raw:
+                break
+            text = raw.decode("utf-8", errors="replace").strip()
+            if text:
+                lines.append(text[:200])
+            if any("models.json error" in ln for ln in lines):
+                break
+    finally:
+        watchdog.cancel()
+        try:
+            proc.kill()
+            proc.wait(timeout=3)
+        except Exception:  # noqa: BLE001
+            pass
+    warning_lines = [ln for ln in lines if "models.json error" in ln]
+    if warning_lines:
+        return True, "warning visible on stderr", warning_lines[:3]
+    return False, f"no models.json warning in {len(lines)} stderr lines", lines[:3]
+
+
 def check_rpc() -> Report:
     from app.services.chat.pi_compat import pi_vendor_identity
     from app.services.chat.pi_native_surface import pi_surface_for_spawn
@@ -555,10 +621,51 @@ def check_rpc() -> Report:
                 "vendor protocol drifted — compare against tests/integration/test_pi_vendor_contract.py",
                 payload,
             )
+
+        # C25（ADR-0307，v1.7.0 #12523）：models.json 诊断可见性探针。
+        # Feature-gated：仅当能力快照判定本 pin 支持（>=v1.7.0）才断言；
+        # 旧 pin 自然跳过（无锚点行为 = 旧态，不算 FAIL）。
+        diag_facts: dict = {}
+        try:
+            from app.services.chat.pi_compat import (
+                PiCapability,
+                capabilities_for_version,
+            )
+
+            caps = capabilities_for_version(
+                ident.observed_version, ident.observed_version_source,
+            )
+            if caps.has(PiCapability.MODELS_JSON_DIAGNOSTICS):
+                diag_ok, diag_detail, models_json_lines = _probe_models_json_warning(
+                    ident.entry_path, EXTENSION_PATH, td_path,
+                )
+                diag_facts["modelsJsonWarning"] = diag_ok
+                diag_facts["modelsJsonStderr"] = models_json_lines
+                if not diag_ok:
+                    problems.append(
+                        "models.json typed warning not visible on stderr "
+                        f"({diag_detail}); C25 consumption broken — on a heavily "
+                        "loaded machine re-run once before concluding"
+                    )
+            else:
+                diag_facts["modelsJsonWarning"] = "skipped_by_capability"
+        except Exception as exc:  # noqa: BLE001 — 诊断探针失败要显式 FAIL，不静默
+            problems.append(f"models.json diagnostics probe error: {exc}")
+
+        if problems:
+            return Report(
+                "rpc", FAIL, "; ".join(problems),
+                "vendor protocol drifted — compare against tests/integration/test_pi_vendor_contract.py",
+                {**payload, **diag_facts},
+            )
         return Report(
             "rpc", PASS,
             f"handshake/turn/settled ok; events: {','.join(payload['eventVocabulary'][:10])}",
-            facts={"events": payload["eventVocabulary"], "stderr": payload.get("stderrHead", "")},
+            facts={
+                "events": payload["eventVocabulary"],
+                "stderr": payload.get("stderrHead", ""),
+                **diag_facts,
+            },
         )
 
 
