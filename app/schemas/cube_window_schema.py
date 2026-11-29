@@ -38,3 +38,30 @@ class CubeViewportOpenRequest(BaseModel):
     max_cells: int = Field(default=1_000_000, ge=1, le=8_000_000)
     use_cache: bool = True
     extra: Optional[Dict[str, Any]] = Field(default=None, max_length=8)
+
+
+class CubeCompareRequest(BaseModel):
+    """跨时相定量比较（源分辨率；typed 对齐/单位/除零契约）。"""
+
+    session_id: str = Field(min_length=1, max_length=128)
+    ref: str = Field(min_length=1, max_length=256)
+    time_a: str = Field(min_length=1, max_length=64)
+    time_b: str = Field(min_length=1, max_length=64)
+    bbox: List[float] = Field(min_items=4, max_items=4)
+    bbox_crs: str = Field(default="EPSG:4326", max_length=64)
+    variables: Optional[List[str]] = Field(default=None, max_items=4)
+    operation: str = Field(default="difference", pattern="^(difference|relative_change|ratio)$")
+    assume_compatible: bool = False
+    max_cells: int = Field(default=1_000_000, ge=1, le=8_000_000)
+    ref_b: Optional[str] = Field(default=None, max_length=256)
+
+
+class CubeSeriesRequest(BaseModel):
+    """锚点全时相序列（源像元最近邻；缺步 null）。"""
+
+    session_id: str = Field(min_length=1, max_length=128)
+    ref: str = Field(min_length=1, max_length=256)
+    lon: float
+    lat: float
+    crs: str = Field(default="EPSG:4326", max_length=64)
+    variables: Optional[List[str]] = Field(default=None, max_items=4)

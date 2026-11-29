@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from types import SimpleNamespace
 
 from app.api.routes import cube_window as cube_window_routes
+from app.services.lakehouse.cube_window import invalidate_cube_window_cache
 
 pytest.importorskip("zarr")
 
@@ -105,3 +106,47 @@ def test_route_bad_body_422(client):
         "bbox": [100.0, 48.0, 103.0],
     })
     assert r.status_code == 422  # pydantic min_items
+
+
+@pytest.mark.asyncio
+async def test_route_compare_happy_and_typed(client, cube_labeled):
+    invalidate_cube_window_cache()
+    r = client.post("/api/v1/cube-window/compare", json={
+        "session_id": "sess-win", "ref": cube_labeled["ref"],
+        "time_a": "2024-01", "time_b": "2024-02",
+        "bbox": [100.0, 48.0, 103.0, 50.0],
+        "variables": ["temp"], "operation": "difference",
+    })
+    assert r.status_code == 200
+    body = r.json()
+    arr = np.asarray(body["data"]["temp"])
+    assert arr.shape == (2, 3)
+    assert float(arr[0, 0]) == pytest.approx(100.0)
+    assert body["variables"]["temp"]["valid_pixels"] == 6
+
+    r = client.post("/api/v1/cube-window/compare", json={
+        "session_id": "sess-win", "ref": cube_labeled["ref"],
+        "time_a": "2024-01", "time_b": "2024-13",
+        "bbox": [100.0, 48.0, 103.0, 50.0],
+    })
+    assert r.status_code == 422
+    assert r.json()["detail"]["code"] == "CUBE_COMPARE_TIME_UNKNOWN"
+
+
+@pytest.mark.asyncio
+async def test_route_series_point(client, cube_v6):
+    invalidate_cube_window_cache()
+    r = client.post("/api/v1/cube-window/series", json={
+        "session_id": "sess-win", "ref": cube_v6["ref"],
+        "lon": 101.5, "lat": 48.5,
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["variables"]["b1"]["values"] == pytest.approx([11.0, 111.0, 211.0])
+    assert body["times"] == ["2024-01", "2024-02", "2024-03"]
+
+    r = client.post("/api/v1/cube-window/series", json={
+        "session_id": "sess-other", "ref": cube_v6["ref"],
+        "lon": 101.5, "lat": 48.5,
+    })
+    assert r.status_code == 404  # 非 owner fail-closed

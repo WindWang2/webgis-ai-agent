@@ -402,6 +402,20 @@
     },
     "toast": {
       "mounted": "活窗口帧已上图"
-    }
+    },
+    "compareTitle": "跨时相定量比较（源分辨率）",
+    "compareTimeA": "时相 A",
+    "compareTimeB": "时相 B",
+    "compareOp": "比较方式",
+    "opDifference": "差值 (B−A)",
+    "opRelative": "相对变化",
+    "opRatio": "比值 (B/A)",
+    "runCompare": "比较",
+    "comparing": "比较中…",
+    "compareCanvasAria": "两时相差值图",
+    "compareScaleNote": "以源像元分辨率比较（绝不用显示重采样）",
+    "compareStats": "有效 {valid} 像元 · NaN {nan} 像元 · 缺失率 {missing}",
+    "loadSeries": "本像元时间序列",
+    "seriesTitle": "像元 ({row},{col}) · 源分辨率 {res}"
   }
 }

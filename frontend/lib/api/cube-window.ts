@@ -158,3 +158,120 @@ export function asCubeWindowError(err: unknown): CubeWindowApiError {
     message: (typeof detail === 'string' ? detail : anyErr?.message) || 'cube window request failed',
   };
 }
+
+// ── 跨时相定量比较 / 锚点序列（VS3）────────────────────────────────────
+
+export interface CubeCompareReceipt {
+  success: true;
+  ref: string;
+  operation: 'difference' | 'relative_change' | 'ratio';
+  request: {
+    time_a: string;
+    time_b: string;
+    bbox: [number, number, number, number];
+    bbox_crs: string;
+    variables: string[];
+    max_cells: number;
+  };
+  grid: {
+    crs: string;
+    bbox_cube_crs: [number, number, number, number] | null;
+    bbox_match: string;
+    shape: number[];
+    resolution: { x: number; y: number; units: string } | null;
+    comparison_scale: string;
+  };
+  variables: Record<string, {
+    valid_pixels: number;
+    total_pixels: number;
+    missing_rate: number;
+    nodata_masked_pixels: number;
+    nan_pixels: number;
+    units_declared: boolean;
+    units?: string;
+    unit_of_result?: string;
+  }>;
+  selection: {
+    cells: number;
+    cells_returned: number;
+    touched_chunks: number;
+    total_chunks: number;
+    chunk_bytes: number | null;
+    approx_bytes: number;
+  };
+  warnings: string[];
+  data: Record<string, number[][]>;
+}
+
+export interface CubeSeriesReceipt {
+  success: true;
+  ref: string;
+  point: { lon: number; lat: number; crs: string };
+  cell: { row: number; col: number; method: string };
+  grid: { crs: string; resolution: { x: number; y: number; units: string } | null };
+  times: string[];
+  variables: Record<string, {
+    values: (number | null)[];
+    units_declared: boolean;
+    units?: string;
+    nodata?: number;
+  }>;
+  warnings: string[];
+}
+
+export async function compareCubeTimes(
+  sessionId: string,
+  ref: string,
+  params: {
+    time_a: string;
+    time_b: string;
+    bbox: [number, number, number, number];
+    bbox_crs?: string;
+    variables?: string[];
+    operation?: 'difference' | 'relative_change' | 'ratio';
+    assume_compatible?: boolean;
+    max_cells?: number;
+    ref_b?: string;
+  },
+  signal?: AbortSignal,
+): Promise<CubeCompareReceipt> {
+  return apiFetch<CubeCompareReceipt>('/api/v1/cube-window/compare', {
+    method: 'POST',
+    body: {
+      session_id: sessionId,
+      ref,
+      time_a: params.time_a,
+      time_b: params.time_b,
+      bbox: params.bbox,
+      bbox_crs: params.bbox_crs ?? 'EPSG:4326',
+      ...(params.variables ? { variables: params.variables } : {}),
+      ...(params.operation ? { operation: params.operation } : {}),
+      ...(params.assume_compatible ? { assume_compatible: true } : {}),
+      ...(params.max_cells !== undefined ? { max_cells: params.max_cells } : {}),
+      ...(params.ref_b ? { ref_b: params.ref_b } : {}),
+    },
+    signal,
+    timeoutMs: 60_000,
+  });
+}
+
+export async function fetchCubePointSeries(
+  sessionId: string,
+  ref: string,
+  params: { lon: number; lat: number; crs?: string; variables?: string[] },
+  signal?: AbortSignal,
+): Promise<CubeSeriesReceipt> {
+  return apiFetch<CubeSeriesReceipt>('/api/v1/cube-window/series', {
+    method: 'POST',
+    body: {
+      session_id: sessionId,
+      ref,
+      lon: params.lon,
+      lat: params.lat,
+      crs: params.crs ?? 'EPSG:4326',
+      ...(params.variables ? { variables: params.variables } : {}),
+    },
+    signal,
+    timeoutMs: 60_000,
+  });
+}

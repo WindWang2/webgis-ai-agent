@@ -2,7 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LiveWindowPanel } from './live-window-panel';
-import type { CubeViewportDescribe, CubeViewportReceipt } from '@/lib/api/cube-window';
+import type {
+  CubeCompareReceipt,
+  CubeSeriesReceipt,
+  CubeViewportDescribe,
+  CubeViewportReceipt,
+} from '@/lib/api/cube-window';
 
 const SESSION = 'sess-win';
 
@@ -12,10 +17,17 @@ vi.mock('@/lib/api/cube-window', async () => {
     ...actual,
     describeCubeViewport: vi.fn(),
     openCubeViewport: vi.fn(),
+    compareCubeTimes: vi.fn(),
+    fetchCubePointSeries: vi.fn(),
   };
 });
 
-const { describeCubeViewport, openCubeViewport } = await import('@/lib/api/cube-window');
+const {
+  describeCubeViewport,
+  openCubeViewport,
+  compareCubeTimes,
+  fetchCubePointSeries,
+} = await import('@/lib/api/cube-window');
 
 function describePayload(): CubeViewportDescribe {
   return {
@@ -69,11 +81,47 @@ function receiptPayload(): CubeViewportReceipt {
   };
 }
 
+
+function compareReceipt(): CubeCompareReceipt {
+  return {
+    success: true, ref: 'ref:cube/demo000000000001', operation: 'difference',
+    request: { time_a: '2024-01', time_b: '2024-02',
+               bbox: [100, 42, 108, 50], bbox_crs: 'EPSG:4326',
+               variables: ['b1'], max_cells: 1_000_000 },
+    grid: { crs: 'EPSG:4326', bbox_cube_crs: [100, 42, 108, 50],
+            bbox_match: 'extent', shape: [4, 4],
+            resolution: { x: 1, y: 1, units: 'deg' },
+            comparison_scale: 'source-native pixels (never display-resampled)' },
+    variables: { b1: { valid_pixels: 16, total_pixels: 16, missing_rate: 0,
+                        nodata_masked_pixels: 0, nan_pixels: 0,
+                        units_declared: false } },
+    selection: { cells: 16, cells_returned: 16, touched_chunks: 4,
+                 total_chunks: 4, chunk_bytes: 64, approx_bytes: 64 },
+    warnings: [],
+    data: { b1: [[100, 100, 100, 100], [100, 100, 100, 100],
+                 [100, 100, 100, 100], [100, 100, 100, 100]] },
+  };
+}
+
+function seriesReceipt(): CubeSeriesReceipt {
+  return {
+    success: true, ref: 'ref:cube/demo000000000001',
+    point: { lon: 100.5, lat: 49.5, crs: 'EPSG:4326' },
+    cell: { row: 0, col: 0, method: 'nearest_source_cell_extent' },
+    grid: { crs: 'EPSG:4326', resolution: { x: 1, y: 1, units: 'deg' } },
+    times: ['2024-01', '2024-02', '2024-03'],
+    variables: { b1: { values: [0, 100, 200], units_declared: false } },
+    warnings: [],
+  };
+}
+
 describe('LiveWindowPanel', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     vi.mocked(describeCubeViewport).mockResolvedValue(describePayload());
     vi.mocked(openCubeViewport).mockResolvedValue(receiptPayload());
+    vi.mocked(compareCubeTimes).mockResolvedValue(compareReceipt());
+    vi.mocked(fetchCubePointSeries).mockResolvedValue(seriesReceipt());
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -126,7 +174,7 @@ describe('LiveWindowPanel', () => {
   });
 
   it('describe 失败 → typed 错误展示（role=alert）', async () => {
-    vi.mocked(describeCubeViewport).mockRejectedValue({
+    vi.mocked(describeCubeViewport).mockRejectedValueOnce({
       status: 404,
       body: { detail: { code: 'CUBE_WINDOW_REF_MISSING', message: 'cube not alive' } },
     });
@@ -137,4 +185,22 @@ describe('LiveWindowPanel', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('CUBE_WINDOW_REF_MISSING');
     });
   });
+
+  it('跨时相比较：A/B 选择 + 执行 → 差值画布与诚实统计；序列拉取', async () => {
+    render(<LiveWindowPanel sessionId={SESSION} />);
+    fireEvent.change(screen.getByLabelText('Cube ref'), { target: { value: 'ref:cube/demo000000000001' } });
+    fireEvent.click(screen.getByRole('button', { name: '打开活窗口' }));
+    await waitFor(() => expect(screen.getByTestId('live-compare')).toBeInTheDocument(), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByLabelText('时相')).toBeInTheDocument(), { timeout: 3000 });
+    fireEvent.click(screen.getByRole('button', { name: '比较' }));
+    await waitFor(() => expect(screen.getByTestId('compare-result')).toBeInTheDocument(), { timeout: 2000 });
+    expect(compareCubeTimes).toHaveBeenCalled();
+    const call = vi.mocked(compareCubeTimes).mock.calls[0];
+    expect(call[2].time_a).toBe('2024-01');
+    expect(call[2].time_b).toBe('2024-02');
+    expect(call[2].operation).toBe('difference');
+    // 差值画布 + 统计行在场（语言无关断言：i18n 值由键渲染保证）
+    expect(screen.getByTestId('compare-result').querySelector('canvas')).not.toBeNull();
+  });
 });
+

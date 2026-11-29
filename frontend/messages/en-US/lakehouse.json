@@ -402,6 +402,20 @@
     },
     "toast": {
       "mounted": "Live window frame mounted"
-    }
+    },
+    "compareTitle": "Compare two time steps (source resolution)",
+    "compareTimeA": "Time A",
+    "compareTimeB": "Time B",
+    "compareOp": "Operation",
+    "opDifference": "Difference (B−A)",
+    "opRelative": "Relative change",
+    "opRatio": "Ratio (B/A)",
+    "runCompare": "Compare",
+    "comparing": "Comparing…",
+    "compareCanvasAria": "Difference map between the two time steps",
+    "compareScaleNote": "Compared at source pixels (never display-resampled)",
+    "compareStats": "valid {valid} px · NaN {nan} px · missing {missing}",
+    "loadSeries": "Time series at this cell",
+    "seriesTitle": "Cell ({row},{col}) · source res {res}"
   }
 }

@@ -31,11 +31,22 @@ import {
 import {
   describeCubeViewport,
   asCubeWindowError,
+  compareCubeTimes,
+  fetchCubePointSeries,
   type CubeViewportDescribe,
+  type CubeCompareReceipt,
+  type CubeSeriesReceipt,
 } from '@/lib/api/cube-window';
 import type { ColorRampName } from '@/lib/map-kit/raster-canvas';
+import dynamic from 'next/dynamic';
 
 const RAMPS: ColorRampName[] = ['viridis', 'inferno', 'grayscale'];
+
+/** recharts 只在此处经 next/dynamic 按需加载（bundle 常载面最小化）。 */
+const SeriesChart = dynamic(() => import('./series-chart'), {
+  ssr: false,
+  loading: () => null,
+});
 const OUT_SIZE = 768;
 
 interface CellReadout {
@@ -62,6 +73,12 @@ export function LiveWindowPanel({ sessionId }: { sessionId?: string | null }) {
   const [frame, setFrame] = useState<LiveWindowFrame | null>(null);
   const [stats, setStats] = useState<LiveWindowStats | null>(null);
   const [readout, setReadout] = useState<CellReadout | null>(null);
+  const [compareA, setCompareA] = useState(0);
+  const [compareB, setCompareB] = useState(1);
+  const [compareOp, setCompareOp] = useState<'difference' | 'relative_change' | 'ratio'>('difference');
+  const [compare, setCompare] = useState<CubeCompareReceipt | null>(null);
+  const [series, setSeries] = useState<CubeSeriesReceipt | null>(null);
+  const [compareBusy, setCompareBusy] = useState(false);
 
   const clientRef = useRef<ReturnType<typeof createLiveWindowClient> | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -236,6 +253,53 @@ export function LiveWindowPanel({ sessionId }: { sessionId?: string | null }) {
       setReadout({ value: masked ? null : v, col, row, masked });
     });
   }, [frame, variable, describe]);
+
+  // ── 跨时相定量比较（后端源分辨率；回执诚实披露）─────────────────────
+  const runCompare = useCallback(async () => {
+    const bbox = latestBBoxRef.current;
+    if (!bbox || timeLabels.length < 2) return;
+    setCompareBusy(true);
+    setSeries(null);
+    try {
+      const receipt = await compareCubeTimes(
+        sessionId ?? '', refInput.trim(),
+        {
+          time_a: timeLabels[Math.min(compareA, timeLabels.length - 1)],
+          time_b: timeLabels[Math.min(compareB, timeLabels.length - 1)],
+          bbox,
+          variables: variable ? [variable] : undefined,
+          operation: compareOp,
+        },
+      );
+      setCompare(receipt);
+    } catch (err) {
+      const e = asCubeWindowError(err);
+      setError({ code: e.code, message: e.message });
+    } finally {
+      setCompareBusy(false);
+    }
+  }, [sessionId, refInput, timeLabels, compareA, compareB, compareOp, variable]);
+
+  // ── 锚点全时相序列（读数像元；缺步 null）────────────────────────────
+  const loadSeries = useCallback(async () => {
+    const bbox = latestBBoxRef.current;
+    if (!bbox || !readout) return;
+    const [minx, miny, maxx, maxy] = bbox;
+    const h = frame?.grid.length ?? 0;
+    const w = frame?.grid[0]?.length ?? 0;
+    if (!w || !h) return;
+    const lon = minx + ((readout.col + 0.5) / w) * (maxx - minx);
+    const lat = maxy - ((readout.row + 0.5) / h) * (maxy - miny);
+    try {
+      const receipt = await fetchCubePointSeries(
+        sessionId ?? '', refInput.trim(), { lon, lat },
+      );
+      setSeries(receipt);
+    } catch (err) {
+      const e = asCubeWindowError(err);
+      setError({ code: e.code, message: e.message });
+    }
+  }, [frame, readout, sessionId, refInput]);
 
   // ── 上图（既有 HeatmapRasterSource 通道；同引擎帧 → 地图层）───────
   const mountToMap = useCallback(() => {
@@ -437,6 +501,116 @@ export function LiveWindowPanel({ sessionId }: { sessionId?: string | null }) {
             </div>
           )}
 
+          {/* 跨时相定量比较（源分辨率；回执披露） */}
+          {timeLabels.length >= 2 && (
+            <div className="rounded border px-2 py-2" data-testid="live-compare">
+              <div className="mb-1 text-[11px] font-medium opacity-70">{t('live.compareTitle')}</div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  className="rounded border px-1 py-0.5"
+                  value={compareA}
+                  onChange={(e) => setCompareA(Number(e.target.value))}
+                  aria-label={t('live.compareTimeA')}
+                >
+                  {timeLabels.map((lb, i) => <option key={lb} value={i}>{lb}</option>)}
+                </select>
+                <span className="opacity-50">→</span>
+                <select
+                  className="rounded border px-1 py-0.5"
+                  value={compareB}
+                  onChange={(e) => setCompareB(Number(e.target.value))}
+                  aria-label={t('live.compareTimeB')}
+                >
+                  {timeLabels.map((lb, i) => <option key={lb} value={i}>{lb}</option>)}
+                </select>
+                <select
+                  className="rounded border px-1 py-0.5"
+                  value={compareOp}
+                  onChange={(e) => setCompareOp(e.target.value as typeof compareOp)}
+                  aria-label={t('live.compareOp')}
+                >
+                  <option value="difference">{t('live.opDifference')}</option>
+                  <option value="relative_change">{t('live.opRelative')}</option>
+                  <option value="ratio">{t('live.opRatio')}</option>
+                </select>
+                <button
+                  type="button"
+                  className="rounded bg-blue-600 px-2 py-0.5 text-white disabled:opacity-40"
+                  disabled={compareBusy}
+                  onClick={runCompare}
+                >
+                  {compareBusy ? t('live.comparing') : t('live.runCompare')}
+                </button>
+              </div>
+              {compare && (
+                <div className="mt-2" data-testid="compare-result">
+                  <canvas
+                    className="w-full rounded border"
+                    role="img"
+                    aria-label={t('live.compareCanvasAria')}
+                    ref={(el) => {
+                      // 差值画布：对称域 [−max, max]（difference）或数据域
+                      if (!el) return;
+                      import('@/lib/map-kit/raster-canvas').then(({ gridToRgba }) => {
+                        const grid = compare.data[variable ?? Object.keys(compare.data)[0]];
+                        if (!grid) return;
+                        const flat = grid.flat();
+                        const finite = flat.filter((v) => Number.isFinite(v));
+                        const mag = Math.max(
+                          Math.abs(Math.min(...(finite.length ? finite : [0]))),
+                          Math.abs(Math.max(...(finite.length ? finite : [0]))),
+                        );
+                        const domain = compareOp === 'difference'
+                          ? { min: -mag, max: mag }
+                          : { min: Math.min(...(finite.length ? finite : [0])), max: Math.max(...(finite.length ? finite : [0])) };
+                        const { pixels, width, height } = gridToRgba(grid, { domain, ramp });
+                        // jsdom 降级纪律同主画布
+                        const ctx = el.getContext('2d');
+                        if (!ctx || typeof ctx.createImageData !== 'function'
+                            || typeof ctx.putImageData !== 'function') return;
+                        el.width = width;
+                        el.height = height;
+                        const image = ctx.createImageData(width, height);
+                        image.data.set(pixels);
+                        ctx.putImageData(image, 0, 0);
+                      }).catch(() => undefined);
+                    }}
+                  />
+                  <div className="mt-1 text-[11px] opacity-70">
+                    {t('live.compareScaleNote')} · {t('live.compareStats', {
+                      valid: Object.values(compare.variables)[0]?.valid_pixels ?? 0,
+                      nan: Object.values(compare.variables)[0]?.nan_pixels ?? 0,
+                      missing: Object.values(compare.variables)[0]?.missing_rate ?? 0,
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 读数 → 全时相序列（recharts 折线；缺步 null 断线） */}
+          {readout && (
+            <button
+              type="button"
+              className="rounded border px-2 py-0.5 text-xs"
+              onClick={loadSeries}
+            >
+              {t('live.loadSeries')}
+            </button>
+          )}
+          {series && (
+            <div data-testid="live-series" className="rounded border px-2 py-2">
+              <div className="mb-1 text-[11px] opacity-70">
+                {t('live.seriesTitle', {
+                  row: series.cell.row, col: series.cell.col,
+                  res: series.grid.resolution
+                    ? `${series.grid.resolution.x}${series.grid.resolution.units}` : '—',
+                })}
+              </div>
+              <SeriesChart series={series} variable={variable} />
+            </div>
+          )}
+
           {/* 视口跟随 + 上图 */}
           <div className="flex items-center gap-2 text-xs">
             <label className="flex items-center gap-1">
@@ -474,3 +648,5 @@ export function LiveWindowPanel({ sessionId }: { sessionId?: string | null }) {
     </div>
   );
 }
+
+
