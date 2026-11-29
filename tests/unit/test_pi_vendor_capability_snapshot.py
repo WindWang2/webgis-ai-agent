@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 
@@ -131,16 +132,25 @@ def test_snapshot_falls_back_to_describe_when_probe_fails(monkeypatch, tmp_path)
         called["probe"] = True
         return None, "unknown"
     monkeypatch.setattr(pc, "probe_pi_entry_version", _fail_probe)
-    vendor_dir = pc.VENDOR_PI_DIR
+    # 期望值取自**被解析的 vendor root** 自身（含 PI_VENDOR_DIR override）：
+    # describe 给出什么版本就按那个版本授能。本测试锁的是回退机制，不是 pin
+    # —— 硬编码 pin 版本在 override 指向旧 checkout 时是环境相关的假红
+    # （review R2-P3-4）。
+    vendor_dir, _root_source = pc._vendor_root()
+    assert vendor_dir.exists()  # 事实来源与 override 解析一致
+    described = pc._describe(vendor_dir)
+    tag = re.match(r"^v\d+\.\d+\.\d+", described or "")
+    if tag is None:
+        pytest.skip(f"resolved vendor root has no release tag to describe: {vendor_dir}")
     caps = pc.pi_capability_snapshot(entry_path=str(tmp_path / "nonexistent.js"))
     assert called.get("probe") is True
     assert caps.version_source == "describe"
     # describe --tags --long 形如 "v1.7.0-0-gfb0fe8235" → 截取 "v1.7.0"
     #（前缀保留；能力判定按数字元组比较，v 前缀无影响）。
-    assert caps.observed_version == "v1.7.0"
-    assert caps.has(PiCapability.PROVIDER_FAILURE_EVENTS)
-    assert caps.has(PiCapability.MODELS_JSON_DIAGNOSTICS)
-    assert vendor_dir.exists()  # 事实来源与 override 解析一致
+    assert caps.observed_version == tag.group(0)
+    assert caps.supported_names() == capabilities_for_version(
+        tag.group(0), "describe",
+    ).supported_names()
 
 
 def test_snapshot_accepts_injected_version_without_probe(monkeypatch):

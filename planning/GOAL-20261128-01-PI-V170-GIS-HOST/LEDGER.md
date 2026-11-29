@@ -57,3 +57,24 @@
 | R1-P3-6 ownership.json 丢 EOF 换行 | 补回；diff 仅剩 watermark 一行 | `git diff origin/master -- docs/integration/ownership.json` |
 
 C 的上游声明抽查与本线一致（零冲突）；C 的 P3-6 后半（vendor 侧 `.build-manifest.json` 未入子模块 ignore）按 C 裁定不改——属上游仓库，超出「vendor 只动 gitlink」边界。
+
+## 2026-11-29 独立审查 Round 2 处置（C：PASS-with-fixes，P0=0 / P1=0 / P2=1 / P3=6）
+
+C 对 R1-P1-1 偏离处置（typed-only、不加绑定门控）的裁定：**接受，且强于其 Round 1 的字面修复建议**；R1-P1-1、R1-P2-1（J6，C 独立重跑全链）均 closed。
+
+| 发现 | 处置 | 证据 |
+|---|---|---|
+| R2-P2-1「区分失败类别」未 typed 落地 | ① `models_config` 块加封闭词表 `category`（`MODELS_JSON_CATEGORIES`：schema_invalid / parse_error / load_error / provider_composition / availability_refresh / unknown，逐项挂上游字面锚点；前三类经真实 rpc-entry 实测，后两类仅源码锚定）。② 写「六类失败」权威面映射表（`PI_RUNTIME_CONTRACT.md` §13.1）。③ 核实映射时发现两处真实缺口并补齐：(a) `FailureKind` 无认证失败类别——401/403 落 `unknown`；404 落 `unsupported` 与能力不支持混同 → 在既有词表上加 `auth_failure` / `not_found`（**只改标签、路由中性**，逐字段测试锁定）；(b) **models.json 无效时客户端收到的是可重试的 `transport_error`**（`pi_send_error → transport_error ∈ RETRYABLE_ERROR_CLASSES`），文案还称"可能已部分启动；请重试" → vendor 明确拒绝（新子类 `PiVendorReportedError`）∧ 本代环里有配置块 → `pi_models_config_error → config_error`（不可重试），文案如实；无证据一律沿用 `pi_send_error`；与 `pi_prompt_handled` 同款观测面拆分（rt_ev / SSE 细类，kernel 缝合面粗类不改签名）；stderr 环改按 spawn 代重置，杜绝陈旧配置块误判 | `test_pi_stderr_diagnostics.py`（类别词表表驱动）；`test_pi_integration.py`（流式正例 / 无证据负例 / 分类器契约）；`test_model_runtime_v2.py`（分类 + 路由中性）；`test_error_taxonomy.py`；`test_pi_rpc_client.py`（子类 + 按代重置）；`test_pi_provider_fixture_gate.py` 401 用例改为断言 `auth_failure` |
+| R2-P3-1 parse 类首行带 JSON.parse 源码片段 | 块内**取消自由文本通道**：`message` 字段移除，锚点行只出正则提取的 token（解析位置 / errno / provider id），其余文本丢弃 | `test_parse_error_keeps_position_token_drops_source_snippet`；契约 `test_v170_typed_projection_eats_real_vendor_stderr_bytes`（真实 vendor 字节，字面值零命中） |
+| R2-P3-2 FORCE_COLOR 下 detail 丢失 | 投影前对每行剥 ANSI；纯 ANSI 的"空行"不计入 `window_lines` | `test_force_color_lines_are_unwrapped` |
+| R2-P3-3 续行按前缀放行任意 `- `/`File: ` 行 | 续行改按形态校验：`schema_invalid` 块只接纳 `- <path>: <msg>`（path 为无空白无冒号的 token）；其余类别不接纳条目；`File:` 行只出常量 `File: <path>`。提交说明 a88c69246 中"arbitrary stderr cannot be laundered"措辞强于当时的实现——不改写历史，在此更正：**形态校验把面收窄到 typebox 条目形态，不是来源认证** | `test_foreign_dash_and_file_lines_do_not_enter_block` / `test_file_line_projects_constant_only` |
+| R2-P3-4 describe 回退测试 override 假红 | 期望值取自被解析的 vendor root 自身的 describe；无 tag 可 describe 时 skip | 两个兄弟 checkout 复跑：有 tag → 1 passed + 1 skipped；无 tag → 2 skipped（此前 1 failed） |
+| R2-P3-5 文档残留 | 矩阵 C19「断言 1.6.1」→ 随 pin 推进的表述；C32 行号 `:4662-4670`（对照 vendor 实体）；计时口径在各台账标注 `--no-cov` / 带 coverage | 各文件 |
+| R2-P3-6 复审请求未披露的两个提交 | 属我方请求的披露不完整（称"新增两个"实为四个）；内容经 C 核实无问题。后续复审请求列全提交 | 本轮 Round 3 请求 |
+
+C 的建议「补一条真实 stderr 字节 golden」已落地为契约测试（真实 rpc-entry → 真实 `_read_stderr` → `typed_projection`，三类形态；独立核实非空转：三形态合计 2.3s，无超时等待）。
+
+### 本轮新增的基线失败甄别（非本线引入）
+
+- `tests/unit/test_sse_contracts.py::TestVocabulary::test_vocabulary_covers_every_emitted_event`：`attachment_receipt` / `model_status` / `turn_context_receipt` 三个已发射事件类型不在 `CHAT_EVENT_TYPES`。**基线复现**：在临时 worktree（detached @ `c8d27ebb2`，用后即删）同命令同报错。三个事件来自他线（G36/G37/G43），本线未新增任何事件类型 → 不代改（涉及前端事件契约），移交引入线。
+- C 的邻接观察与本线 Round 1 甄别一致：集成 master 上生产 app 在默认 `GIS_MANIFEST_STRICT=1` 下无法启动（14 条 `capability_id_dangling`，均他线工具），本线 J3 证据在 strict=0 下取得。

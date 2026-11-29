@@ -83,7 +83,46 @@
 - **邻接路径取证（主 Agent）**：只加绑定门控不够——
   - `writeDiagnosticsToStderr` 把整条多行诊断交给一次 `console.error`，stderr 按行到达：块续行（`- <path>: <msg>`、`File: <path>`）无 `models.json error:` 锚点，只存在于原始环；
   - 环是 worker **进程级累计**状态，`PI_BRIDGE_POOL_SIZE` 默认 1，所有会话共用一个 worker（`agent_pi_bridge.py:4603`）；`_bound_gis_session_id` 在 isolate 时置位、保持到下一会话 isolate（`:1673`/`:1645`）→ 被绑定会话照样读到此前他会话 turn 的 provider 观测行/模型回退行/扩展文本。
-- **处置**：API 只暴露 `typed_projection()` 的封闭词表结果——`window_lines`、`vendor_diagnostic_lines`（只计数）与最后一条 `models_config{severity,message,detail}`；**原始 stderr 行不出进程**（`snapshot()` 语义不变，仅供进程内停机日志）。provider 状态码不再进该块（权威在路由健康表，GOAL 要求不重复 provider router）。
+- **处置**：API 只暴露 `typed_projection()` 的封闭词表结果——`window_lines`、`vendor_diagnostic_lines`（只计数）与最后一条 `models_config{category,severity,detail}`（Round 2 后块内无自由文本通道，见下节）；**原始 stderr 行不出进程**（`snapshot()` 语义不变，仅供进程内停机日志）。provider 状态码不再进该块（权威在路由健康表，GOAL 要求不重复 provider router）。
 - **门控裁定**：typed 块是进程级配置诊断，与同一响应里不设门控的 `provider_health` 同属「进程级运营元数据、无用户内容」（#2290 R1-P1-1 判例：门控针对会话专属数据）；models.json 配置错误对所有会话同样生效，藏在"当前是否绑定 worker"之后只会让受影响用户看不到根因。故**不设**会话绑定门控——与 C 的字面修复建议不同，理由与负例一并提交 Round 2 复审。
 - **净化**：行入环时 `redact_paths`+`sanitize_error_msg`（既有）；出投影前再过 URL 整体替换（私有 baseUrl/查询串）与仓内唯一权威秘密形态净化 `app/lib/redaction.scrub_secret_strings`（ADR-0262）。
 - **测试**：`tests/unit/test_pi_stderr_diagnostics.py`（分类/块续行/截断/8 行上限/原始行不出投影/URL/秘密/路径脱敏）；`tests/unit/test_session_runtime_view.py`（端点：非绑定会话——stats 拒答而配置诊断照发、整个响应无环内原始行；绑定会话——同一 typed 块且同样无原始行；桥缺席 `bridge_unavailable`；环不可读 `diagnostics_unavailable`）。
+
+## Round 2 处置与证据（2026-11-29，HEAD 待提交）
+
+### WP3「区分失败类别」——六类的 typed 权威面
+
+| 失败类别 | typed 权威面 | 本线动作 |
+|---|---|---|
+| 配置无效（models.json） | SSE `task_error.error_class = config_error`；`/runtime` `vendor_diagnostics.models_config.category` | 新增（category 封闭词表 + turn 级分类） |
+| provider unavailable | `provider_health[].last_failure_kind` ∈ provider_unavailable / rate_limit / timeout / transport | 既有（#2290） |
+| 认证失败 | `last_failure_kind = auth_failure`（401/403） | 既有词表加 typed 标签（此前 `unknown`） |
+| 模型不存在 | 宿主层 `catalog_item_unavailable`；provider 层 `not_found`（404） | 既有词表加 typed 标签（404 此前 `unsupported`） |
+| capability unsupported | `unsupported` / `invalid_tool_schema` / `context_too_large` + `capability_mismatch`；宿主层 `tools_unsupported` | 既有 |
+| 进程启动失败 | `/health` `agent_runtime_mode=unavailable` + `RUNTIME_MODE_REASONS` | 既有 |
+
+- [x] `models_config.category` 封闭词表（`MODELS_JSON_CATEGORIES`），表驱动单测以六类真实首行逐一锚定。
+- [x] 真实 vendor stderr 字节经**真实读循环**的契约测试：schema_invalid / parse_error / load_error 三形态各出正确 typed 块（独立核实：三形态合计 2.3s，非超时空转）。
+- [x] parse 形态的字面密钥片段零命中（Node JSON.parse 报错内嵌 ~20 字符源码片段——锚点行自由文本整体不出面）。
+- [x] `FailureKind` + `auth_failure` / `not_found`：路由中性逐字段锁定（`test_auth_and_not_found_kinds_are_routing_neutral`）。
+- [x] **SSE 误分类修复**：models.json 无效 + vendor 拒绝 prompt → `config_error`（不可重试）、文案如实；无证据（宿主侧失败 / 环无配置块 / 环不可读 / MagicMock 环）一律沿用 `pi_send_error → transport_error`。stderr 环按 spawn 代重置。
+- 已知限制（如实）：配置合法但环境变量缺席时 vendor 在 prompt 阶段报 "No API key found"——无 typed 信号，仍归 `pi_send_error`；仓内先例不做报错文本匹配。
+
+### Round 2 其余项
+
+- [x] R2-P3-1 块内取消自由文本（`message` 字段移除，只出正则 token）。
+- [x] R2-P3-2 FORCE_COLOR：投影前剥 ANSI；纯 ANSI 行不计数。
+- [x] R2-P3-3 续行改按形态校验（typebox 条目 `- <path>: <msg>`；`File:` 只出常量）；负例锁定。
+- [x] R2-P3-4 describe 回退测试在两个兄弟 checkout 的 override 下不再假红（有 tag → passed；无 tag → skipped）。
+- [x] R2-P3-5 文档残留（矩阵 C19 / C32 行号）；计时口径：本文件与 EVIDENCE 中的旅程耗时为**带 coverage** 的早期运行，PR_BODY 表中为最终树 `--no-cov` 运行。
+
+### 基线失败甄别（第三项，非本线引入）
+
+- `tests/unit/test_sse_contracts.py::TestVocabulary::test_vocabulary_covers_every_emitted_event` 红：`attachment_receipt` / `model_status` / `turn_context_receipt` 未登记 `CHAT_EVENT_TYPES`。临时 worktree（detached @ c8d27ebb2）同命令同报错 → 基线既有；事件来自他线，本线未新增事件类型，不代改，移交。
+
+## 浏览器车道与补充证据批次（2026-11-29）
+
+- [x] **真实浏览器车道 g37（real 档）PASS**：`PI_JOURNEY_E2E=1 REQUIRE_BROWSER=1 GIS_MANIFEST_STRICT=0 pytest tests/integration/test_g37_browser_journey.py` → 1 passed（87.1s，PYTEST_EXIT=0）。链路：真实 Chromium → `next dev` 前端 → 生产 uvicorn（临时 sqlite，alembic upgrade head + 真实 /auth/login）→ 真实 Pi v1.7.0（stub LLM 边界）→ SSE → UI；Playwright 自身断言 `1 passed`。`GIS_MANIFEST_STRICT=0` 仅为绕过上述基线启动阻塞。前端依赖在本 worktree 按 lockfile 冻结安装（全部命中本地存储）。日志 `.scratch/browser_g37_v170.log`。
+- [x] **j15 Pi MapSpec 旅程 mock 档 PASS**：`E2E_PORT=3917 playwright test e2e/journeys/j15-pi-mapspec-stub.journey.ts` → 1 passed / 1 skipped（real 档在 mock 模式按设计 skip），PW_EXIT=0；断言：对话提交后 MapSpec revision 递增、图层可见、图例存在。
+- **J2「浏览器正确显示」一步的口径**：组合证据 = 后端全链（stub journeys：真实 Pi + 真实 dispatch + MapSpec via HTTP）+ 真实浏览器链（g37 real 档）+ 地图渲染链（j15 mock 档）。**工具驱动地图渲染的单次集成浏览器运行 not_run**：其 nightly 编排不在仓内脚本中（`scripts/quality_runner.py` 是后端质量车道），未为此新造 harness。
+- [x] 隔离 / 取消 / 混沌 / 交互证据批次：`tests/test_runtime_chaos_pi.py` + `tests/unit/test_pi_cancellation_unified.py` + `tests/unit/test_pi_turn_state_machine.py` + `tests/unit/test_g29_runtime_interaction.py` + `tests/integration/test_cross_tenant_isolation.py` + `tests/integration/test_cross_tenant_matrix.py` → **112 passed，零 skip**（23s）。支撑 WP2 双会话/跨租户负例与 J4 单回执/取消确定性的勾选。

@@ -207,6 +207,269 @@
   白名单、OSC7577/image-gen 隔离）全部亲核为真且实测绿；唯一阻塞性问题是
   新增 API 投影的 owner 门控。
 
-## Round 2（修复后复审）
+## Round 2（修复后复审，2026-11-29，HEAD `160e6cdf0`）
 
-- [ ] 待 Round 1 发现修复后回填
+### C 的复审方法与实测记录
+
+- 自 Round 1 基点 `c1ddc45f4` 之后实际有 **4** 个新提交（请求中只提及 2 个）：
+  `486da5a6a`（g37 旅程 strict-manifest opt-out）、`08ebb8f6d`（api-docs 目录
+  再生成）、`a88c69246`（typed-only 投影）、`160e6cdf0`（Round 1 follow-ups）。
+  四个逐一读完；完整 `git diff c1ddc45f4...HEAD`（20 files，+877/−177）与
+  `git diff origin/master...HEAD`（27 files，+2264/−38）均已过目。
+- Round 1 文本被提交时未被改动（`git show 160e6cdf0 -- review.md` 无删除行）。
+- 复审时工作区另有两处**未提交**的台账改动（`PR_BODY.md`、`overlap.md`：
+  并行线 #2295/#2296/#2297 文件交集预检），无代码变化，不在本次复审范围。
+- 上游对照一律读 vendor/pi 实体（`fb0fe8235`）；另用**真实 rpc-entry + 真实
+  webgis-tools 扩展**跑坏 models.json 五种形态，原始 stderr 走真实
+  `PiRpcClient._read_stderr()` 再看 `typed_projection()`（非手写模拟行）。
+
+实跑（全部在 `160e6cdf0`，重命令经 flock 串行）：
+
+| 门禁 | 结果 |
+|---|---|
+| `tests/integration/test_pi_vendor_contract.py` | 19 passed（207.5s） |
+| PR_BODY 单测批次 8 文件 + `test_session_runtime_view.py` | 156 passed / 1 xfailed |
+| `tests/test_api_docs_drift.py` | 3 passed（与上合并跑：159 passed / 1 xfailed） |
+| `test_pi_schema_coercion_golden.py` | 2 passed |
+| `PI_JOURNEY_E2E=1 test_pi_stub_llm_journeys.py`（J2） | 1 passed |
+| `PI_JOURNEY_E2E=1 test_pi_g37_session_model_journeys.py` | 1 passed（driver 内 `setdefault` strict=0） |
+| 同上，显式 `GIS_MANIFEST_STRICT=1` | 1 failed：`boot: app/bridge did not become ready`（基线阻塞复现，见下） |
+| `scripts/pi_doctor.py`（主 worktree） | 六域全 PASS 零 WARN，16/16，exit 0 |
+| **J6 独立重跑**：clone 本分支 → `git submodule update --init vendor/pi`（canonical URL，GitHub 新克隆）→ `build-vendor-pi.sh` → doctor | gitlink `160000 fb0fe8235`、子模块树净、BUILD_EXIT=0、doctor 六域全 PASS 零 WARN、exit 0 |
+| ruff（全部改动 .py）、`check_import_boundaries.py` | All checks passed / OK |
+
+### Round 1 发现逐条关闭状态
+
+| Round 1 | 状态 | 独立核实依据 |
+|---|---|---|
+| R1-P1-1 跨会话原始 stderr 投影（P1） | **closed** | 用 Round 1 同一复现脚本打新 HEAD（非绑定桥 + 他会话 provider-obs/回退/扩展标记行）：`vendor_diagnostics` 仅余 `{available, window_lines, vendor_diagnostic_lines, models_config{severity,message,detail}}`；`status=401`/`provider-obs`/模型 id/`FOREIGN_RAW_MARKER`/`/srv/private` 在**整个响应 JSON** 中零命中；`vendor_session_stats` 仍 `session_not_bound` 拒答且未发 RPC。偏离处置的裁定见下节 |
+| R1-P2-1 J6 clean clone 未跑（P2） | **closed** | C 独立重跑全链通过（上表）。entry sha16 三次构建三个值（主 worktree `180309a8…`、主 Agent clean clone `6c59868f…`、C 的 `62075d26a7511965`），lockfile sha16 三者同为 `2a2523fdeacf04cc`——与矩阵所记「esbuild 非字节级可复现」一致 |
+| R1-P3-1 契约 §13 表面纯净集 | **closed** | §13 现列 5 元素，与测试允许集一致 |
+| R1-P3-2 文档计数/行号 ×4 | **closed** | runbook 16 项、ADR 16+3、矩阵 C30 `packages/ai/src/types.ts:495`、schema/agent 措辞均已改；C 复核两包 diff 仅 CHANGELOG.md + package.json。同类残留另记 R2-P3-5 |
+| R1-P3-3 PLAN diff 规模 | **closed** | 现为 62 files +1497/−234（src 28 +372/−135），与 C Round 1 实测一致 |
+| R1-P3-4 doctor 探针预算 | **closed** | `_MODELS_JSON_PROBE_BUDGET_S = 15.0`（watchdog 与 deadline 同源），FAIL 文案加重跑提示 |
+| R1-P3-5 哨兵 override 假红 | **部分 closed → 转 R2-P3-4（open）** | 哨兵在 override 下确已 skip（C 复现 `1 skipped`）；但同文件 `test_snapshot_falls_back_to_describe_when_probe_fails` 仍假红（C 复现 `1 failed`），修复不完整 |
+| R1-P3-6 ownership.json EOF 换行 | **closed** | 对 master 的 diff 仅 watermark 一行，无 `\ No newline` |
+
+### 对 R1-P1-1 偏离处置的裁定（typed-only，不加绑定门控）
+
+**接受该偏离，且它强于 C 在 Round 1 给出的字面修复建议。** 理由：
+
+1. C Round 1 建议的「`bound == session_id` 才投影」**不足以关闭这一类泄漏**：
+   环是 worker 进程级累计状态，`_bound_gis_session_id` 只在 isolate 时变化
+   （Round 1 C 已核实 `agent_pi_bridge.py:1673/:1645`），被绑定会话照样读到
+   此前他会话的行。门控只能缩小暴露面。typed-only 把原始行从 API 面整体
+   移除，才是对「类」的关闭。这一点是 C Round 1 修复建议的不足。
+2. 剩余对任意会话可见的内容逐项看过：`window_lines` / `vendor_diagnostic_lines`
+   只是计数（同响应里不设门控的 `provider_health` 已暴露更细的进程级聚合）；
+   `models_config` 的 message/detail 是**进程级配置**诊断——models.json 由宿主
+   在每次 spawn 时写入固定的 `PI_AGENT_DIR`（`pi_rpc_client.py:~840`），
+   对所有会话同样生效。故**不需要**绑定门控，与主 Agent 的论证 (a)(c)(d) 一致。
+3. 但 typed 块里仍有三处 C 认为不该原样出面或规则过宽的内容，按 P3 记在
+   R2-P3-1/2/3——它们是「净化/规则」问题，不是「门控」问题。
+
+### 重点验证项结论
+
+1. **块续行规则**（`pi_rpc_client.py:423-428, 466-489`）：真实 vendor 五种
+   形态（schema 非法 / JSON 语法错 / provider 组合错 / 文件不可读 / 带
+   FORCE_COLOR）实测——前四种块都在真实后续行处正确终止（`Warning: No
+   models available…` 或 `[webgis-tools] active surface…`），`File:` 行均
+   脱敏为 `<path>`；矩阵所称「警告 3 行」属实。J1「进程存活」不依赖环境：
+   坏 models.json 下 `session.model` 是占位 `unknown` 对象，`get_state` 正常
+   应答、`prompt` 诚实失败。残留两条见 R2-P3-2、R2-P3-3。
+2. **`_redact_for_api`**（`:283-288`）：链路为入环 `sanitize_error_msg →
+   redact_paths → 截 200`，出投影 `URL 整体替换 → scrub_secret_strings`，
+   与文档描述一致；URL/路径/OpenAI 形态与 GitHub token 形态均有测试且 C
+   复核有效。发现一处不覆盖的形态，见 R2-P3-1。
+3. **测试断言松紧**：`test_raw_lines_never_leave_process` 与端点 4 条对投影
+   做**字典全等**断言，并在**整个响应 JSON** 上做标记行零命中——对「原始行/
+   状态码/模型 id 不出响应」的证明是充分的，不松。未覆盖的只有下文三条
+   P3 对应的形态（parse 片段、FORCE_COLOR、按构造放行的 `- ` 行），以及
+   「宿主侧 typed_projection 从未在测试里吃过真实 vendor 字节」（现有测试
+   全是手写行；C 本次手工实证通过，建议补一条真实 stderr 字节 golden）。
+4. **doctor 预算 / 哨兵 skip**：预算常量改法无问题；哨兵 skip 本身正确，
+   但同文件另一测试漏改，见 R2-P3-4。
+5. **文档**：PI_RUNTIME_CONTRACT §13、矩阵 C25/C30/C20、ADR-0307、runbook、
+   PR_BODY 与代码互相吻合，未发现新引入的事实错误；Round 1 未逐条核过的
+   上游行号锚点（C25 `model-config.ts:60-61`、C26 `config.ts:637-648`、
+   C29 `model-resolver.ts:21,52-53` / `compat-schema.ts:270` /
+   `qwen-token-plan-individual.ts:22`、基线 `c8d27ebb2`、master gitlink
+   `ef4a1cfc`）本轮补核全部属实。残留见 R2-P3-5。
+6. **越界/凭据/无限重试/telemetry**：`c1ddc45f4...HEAD` 未触碰
+   migrations/frontend/`app/lib/gis`；新增代码无 `while True`/重试循环；
+   无 telemetry；无凭据形态字面量；`/home/kevin` 仅出现在 redaction 负例
+   fixture。`require_owned_session` 仍在路由签名上；`/runtime` 无前端消费者。
+
+### 新发现（Round 2）
+
+#### R2-P2-1 GOAL WP3「区分失败类别」未以 typed 形式落地，且台账无裁决（Round 1 C 漏检，补记）
+
+- **severity**: P2（GOAL 明列验收项；要么实现，要么显式裁决留痕）。
+- **evidence**:
+  - `PLAN.md:32`：「models.json typed warning → 宿主有界脱敏投影（**区分 6 类
+    失败**）」；GOAL 要点「区分失败类别」。
+  - 代码只有一种 kind，块形状恒为 `{severity, message, detail}`
+    （`pi_rpc_client.py:466-489`），没有 category 字段。类别只存在于
+    `message` 的上游自由文本前缀里——真实 vendor 实测 4 种 + 源码 2 种：
+    `Invalid models.json schema:` / `Failed to parse models.json: …` /
+    `Failed to load models.json: …` / `Provider "<id>": …`（组合错）/
+    `Availability refresh: …` / 内层 `Unknown schema error`。
+  - 没有任何测试枚举类别；LEDGER / acceptance / PR_BODY 对「6 类」只字未提
+    （既没说做了，也没说裁决不做）。内部 kind 名 `models_config_invalid`
+    还把组合错/可用性错一并装进去（未出面，仅命名失准）。
+  - 复现（纯函数，无需 node）：
+    ```python
+    from app.services.chat.pi_rpc_client import PiStderrDiagnostics
+    for line in ('Warning: models.json error: Invalid models.json schema:',
+                 'Warning: models.json error: Failed to parse models.json: x',
+                 'Warning: models.json error: Provider "webgis": y'):
+        r = PiStderrDiagnostics(); r.record(line)
+        print(sorted(r.typed_projection()['models_config']))
+    # 三行输出相同：['detail', 'message', 'severity']
+    ```
+- **影响**: API/前端/doctor 想按类别分支只能对上游自由文本做子串匹配，
+  而矩阵自己声明上游文本形态需锚点才可依赖；这与本线「封闭词表」的纪律
+  不一致。
+- **fix**: 块内加 `category`，封闭词表、逐项挂上游字面锚点：
+  `schema_invalid | parse_error | load_error | provider_composition |
+  availability_refresh | unknown`；用上面 6 条真实首行做表驱动测试；
+  §13 / 矩阵 C25 写明词表。若裁决不做，须在 LEDGER 与 acceptance 写明
+  「message 自由文本即类别载体」的理由，不能让验收项无声消失。
+  该字段也是 R2-P3-1 的自然修复点。
+
+#### R2-P3-1 parse 失败类的首行消息携带 models.json 源码片段，净化链不覆盖
+
+- **severity**: P3（宿主生成路径不可达；属加固 + 文档表述过宽）。
+- **evidence**（真实 vendor，Node v24.21.0）：临时 agent dir 写入
+  `{"…"apiKey":: "TOPSECRETVALUE1234567890"…}`（语法错紧挨 key 值），启动
+  `--mode rpc --no-session --no-extensions`，stderr 实得
+  `Warning: models.json error: Failed to parse models.json: Unexpected token
+  ':', ..." "apiKey":: "TOPSECR"... is not valid JSON`；`typed_projection()`
+  的 `message` 原样带出 `"apiKey":: "TOPSECR"`（值的 14 个字符穿过整条链）。
+  根因：Node 的 `JSON.parse` 报错内嵌 ~20 字符**源码片段**；
+  `sanitize_error_msg` 的 `_KEY_VALUE_SECRET_RE` 要求 `key[=:]value` 相邻，
+  JSON 形态的 `"apiKey": "…"` 永不命中；`SECRET_STRING_PATTERNS` 不含非
+  OpenAI 形态（`AIza…`、`gsk_…`、`xai-…`、JWT 等）。纯函数复现：把上面
+  那行 stderr 喂 `record()` 后打印 `typed_projection()['models_config']`。
+- **可达性**: 宿主在每次 spawn 用 `json.dumps` 重写 models.json 且
+  `apiKey` 恒为 `$OPENAI_API_KEY` 引用（`pi_rpc_client.py:~840`），故正常
+  流程不会出现语法错、也不会有字面密钥。仅当宿主未写该文件（LLM 未配置）
+  且运维手写了含字面密钥的 models.json 并在密钥旁犯语法错时可达。
+- **fix**: parse 类不投影原始解析消息，只留类别 + 位置
+  （正则取 `\(line \d+ column \d+\)` / `at position \d+`），丢弃 `Unexpected
+  token` 之后的内容；补一条以真实消息为输入的测试。同时把 schema docstring
+  与 §13 的「文本均已脱敏（路径/URL/秘密形态）…是硬前提」收窄为实际覆盖面，
+  或随修复一并成立。
+
+#### R2-P3-2 FORCE_COLOR 下 detail 全部丢失（续行前缀匹配前未剥 ANSI）
+
+- **severity**: P3（FORCE_COLOR 不在 `_pi_subprocess_env` 白名单，仅经
+  `PI_ENV_PASSTHROUGH` 显式放行才可达）。
+- **evidence**: 带 `FORCE_COLOR=1` 跑 schema 非法用例，环内每行被 chalk
+  分别包裹：`'\x1b[33m  - providers.webgis…\x1b[39m'`、空行变成
+  `'\x1b[33m\x1b[39m'`。`_models_config_block` 在 `pi_rpc_client.py:473` 用
+  `stored.strip()` 后直接 `startswith(("- ", "File: "))`，带 ANSI 前缀即不
+  命中 → 实测 `detail: []`，且空行被计入 `window_lines`（实测 7 行里多了
+  1 行）。锚点行分类走了 `_ANSI_ESCAPE_RE`，所以 message 正确——同一函数里
+  两条路径对 ANSI 的处理不一致。纯函数复现：以 `\x1b[33m` 包裹的四行
+  `record()` 后 `typed_projection()['models_config']['detail'] == []`。
+- **fix**: `:473` 改为
+  `candidate = _ANSI_ESCAPE_RE.sub("", stored).strip()`（顺带避免 `\x1b[39m`
+  进入 API 文本）；补一条 FORCE_COLOR 形态的用例。
+
+#### R2-P3-3 块续行规则按构造放行任何以 `- ` / `File: ` 开头的 stderr 行（uncertain：未找到可达路径）
+
+- **severity**: P3（设计余量 + 提交说明措辞过强）。
+- **evidence**: `_BLOCK_CONTINUATION_PREFIXES = ("- ", "File: ")`（`:428`）+
+  `startswith`（`:473-476`）：紧跟锚点块之后、以这两个记号开头的**任何**
+  stderr 行都会进 `detail`。纯函数复现：锚点 `Failed to load models.json:
+  EACCES…` 之后 `record('- FOREIGN list item from some other stderr
+  writer')` 与 `record('File: /srv/private/other/session-A.txt')` →
+  `detail: ['- FOREIGN list item from some other stderr writer', 'File:
+  <path>']`。a88c69246 提交说明写的是「any other line ends the block, so
+  arbitrary stderr cannot be laundered into it」——比代码实际保证的强。
+  C 实测的五种真实流程里块都被紧随的诊断行/扩展行终止，未观察到洗白路径；
+  扩展的 `console.error("…", err)` 三处（`index.mjs:257/458/649`）续行以空白
+  或 `Error:` 开头，也不符合前缀。
+- **fix**: 把前缀收紧到上游真实形态：typebox 条目
+  `^-[A-Za-z_$][\w$]*(\.[\w$]+|\[\d+\])*:\s` 与 `^File:\s`；补一条「短块后
+  紧跟外来 `- ` 行不进 detail」的负例；提交说明/注释改为与实现一致。
+
+#### R2-P3-4 R1-P3-5 修复不完整：同文件 describe 回退测试在 override 下仍假红
+
+- **severity**: P3（单测车道在 `PI_VENDOR_DIR` override 下仍不可用，与
+  R1-P3-5 同一性质）。
+- **evidence**: `test_snapshot_falls_back_to_describe_when_probe_fails`
+  （`tests/unit/test_pi_vendor_capability_snapshot.py:123-143`）断言
+  `caps.observed_version == "v1.7.0"` 与 `has(MODELS_JSON_DIAGNOSTICS)`，而
+  `pi_capability_snapshot` 的 describe 回退取 `_vendor_root()[0]`
+  （`pi_compat.py:296`，尊重 override）。复现（只读借用兄弟线的 v1.6.1
+  checkout，不改其任何文件）：
+  ```
+  PI_VENDOR_DIR=/home/kevin/projects/webgis/webgis-wt-pi-native-gis-host-20261125/vendor/pi \
+    .venv/bin/python -m pytest tests/unit/test_pi_vendor_capability_snapshot.py -q \
+    -p no:cacheprovider -k "this_checkout or falls_back_to_describe" --no-cov
+  # → 1 failed（AssertionError: assert 'v1.6.1' == 'v1.7.0'，:140）, 1 skipped
+  ```
+  skipped 的是哨兵（修复生效），failed 的是漏改的这条。
+- **fix**: 该测试的目的只是回退机制（`version_source == "describe"`、不崩），
+  期望值应取自被解析的 vendor root 自身：
+  `expected = re.match(r"^v\d+\.\d+\.\d+", pc._describe(pc._vendor_root()[0]))`，
+  不再硬编码 pin 版本（顺带免去每次升 pin 都要改此测试），并去掉或条件化
+  `has(MODELS_JSON_DIAGNOSTICS)` 断言。
+
+#### R2-P3-5 文档残留（其中第 1 条为 Round 1 C 漏检）
+
+- **severity**: P3。
+- **evidence/fix**:
+  - `docs/PI_UPSTREAM_COMPAT_MATRIX.md:171`（C19 行）仍写「同上（live 本
+    checkout 断言 **1.6.1**）」——哨兵自 f985f52cf 起断言 1.7.0。改 1.7.0。
+    此行在 Round 1 时即已过时，C 当时未查出。
+  - 矩阵 C32「`interactive-mode.ts:4663-4663+`」：实际
+    `registerSignalHandlers()` 在 :4662，SIGBREAK 入列在 :4670；行号略偏且
+    区间写法不规范。改为 `:4662-4670`。
+  - 台账计时口径不一：EVIDENCE.md 记 J2 133.8s / g37 124.3s（与 C 带
+    coverage 的 130.8s / 128.1s 同量级），PR_BODY 记 38.3s / 36.4s（应为
+    不带 coverage）。两处都没注明口径，建议各加一句「with/without coverage」。
+
+#### R2-P3-6 Round 2 请求未披露的两个提交（内容经核实无问题）
+
+- **severity**: P3（披露完整性）。
+- **evidence**: 请求称「新增两个」提交，`git log --oneline c1ddc45f4..HEAD`
+  实为四个。未提及的两个 C 已核实：
+  - `486da5a6a` g37 driver 加
+    `os.environ.setdefault("GIS_MANIFEST_STRICT", "0")`：origin/master 上
+    已有 **12** 个旅程 driver 同款（g26/g30/g31/g33/g34/g35/g36/g39/g40/
+    g41/g42/g44）；`app/lib/gis/runtime_manifest.py:645` 是文档化逃生门；
+    只影响该测试自己拉起的 app。基线阻塞为真——C 在进程内直接编译
+    manifest：**14 条 fatal，全部 `capability_id_dangling`**（scenario ×8、
+    diagram-symbol ×3、paper-scale ×3，均他线工具），strict=1 抛
+    RuntimeError，`=0` 降级为日志；显式 `GIS_MANIFEST_STRICT=1` 跑 g37
+    亦复现 `boot: app/bridge did not become ready`。
+  - `08ebb8f6d` api-docs 目录再生成：C 跑 `tests/test_api_docs_drift.py`
+    3/3 绿；内容为生成器原文，含他线端点（813→831）。
+- **fix**: 无需改代码。LEDGER 已如实列出两条；后续复审请求请列全提交，
+  尤其是改动既有测试行为的提交。
+
+### 邻接观察（非本线发现，供合并排期参考）
+
+- 本树（= 集成 master 基线）上，生产 app 在默认 `GIS_MANIFEST_STRICT=1`
+  下**无法启动**（上述 14 条 fatal，`app/main.py:427` fail-fast，早于 Pi
+  接线）。根因在引入这些工具的他线，不在本 GOAL 的排他边界内；但本线 J3
+  证据是在 strict=0 下取得的，合并后若他线未先修复，线上需同样逃生或阻断。
+- 三次独立构建的 entry sha16 互不相同（见 R1-P2-1 行）——已记录的既有
+  限制，这里只是再确认一次；pin 与 lockfile 指纹稳定。
+
+### Round 2 总裁决
+
+**PASS-with-fixes**。
+
+- P0：0；P1：0；P2：1（R2-P2-1 「区分失败类别」需实现 typed category 或
+  显式裁决留痕）；P3：6（R2-P3-1 parse 片段、R2-P3-2 FORCE_COLOR、
+  R2-P3-3 续行收紧、R2-P3-4 override 漏改、R2-P3-5 文档残留、
+  R2-P3-6 披露）。
+- Round 1 唯一 P1 已关闭且经 C 用原复现脚本证实；偏离处置（typed-only、
+  不加门控）裁定为接受。Round 1 P2（J6）经 C 独立重跑全链证实关闭。
+- Round 1 的 R1-P3-5 未完全关闭，转为 R2-P3-4。
+- C 自身两处 Round 1 漏检（「区分失败类别」验收项、矩阵 C19 过时行）已在
+  本轮补记，分别计入 R2-P2-1 与 R2-P3-5。
