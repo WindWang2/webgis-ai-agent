@@ -130,7 +130,7 @@ async def post_verify_artifact(
     req: VerifyArtifactRequest,
     _conv: Conversation = Depends(require_owned_session),
 ) -> dict:
-    """真实产物字节实测 + 冻结代次对账（revizing drift → typed 409）。"""
+    """真实产物字节实测 + 冻结代次对账（revision drift → typed 409）。"""
     from app.services.cartography_acceptance import _frozen_session
 
     try:

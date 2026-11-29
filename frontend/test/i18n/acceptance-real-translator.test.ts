@@ -44,3 +44,32 @@ describe.each([
     expect(t('acceptance.remediation.applied', { count: 1 })).toContain('1');
   });
 });
+
+/**
+ * R1-P3-7：remediation_planning 的封闭 kind 词表 ↔ catalog 一一对应。
+ * 后端词表（app/lib/cartography/remediation_planning.py）新增 kind 时本
+ * 断言红 —— 新 kind 必须补 zh/en 文案（否则真实 UI 渲染裸键路径）。
+ */
+// 与后端封闭词表 app/lib/cartography/remediation_planning.py 的候选 kind
+// 一一对应（面板 t(`remediation.kind.${kind}`) 的消费面）；后端新增 kind
+// 而未补文案时，本断言与配额棘轮一起红。
+const PLANNING_KINDS = [
+  'runtime_presentation_restore',
+  'component_placement',
+  'component_upsert',
+  'export_then_verify',
+  'needs_observation',
+  'needs_user_data',
+  'accept_limitation_or_alt_format',
+] as const;
+
+describe('remediation planning kinds ⊆ acceptance catalog（双 locale）', () => {
+  for (const [locale, t] of [['zh-CN', translatorFor('zh-CN')], ['en-US', translatorFor('en-US')]] as const) {
+    it(`${locale}: 每个 kind 都有非裸键文案`, () => {
+      for (const kind of PLANNING_KINDS) {
+        const out = t(`acceptance.remediation.kind.${kind}`);
+        expect(out, `kind ${kind} missing in ${locale}`).not.toBe(`acceptance.remediation.kind.${kind}`);
+      }
+    });
+  }
+});

@@ -79,11 +79,18 @@ test.describe('journey 修复事务面板', () => {
     await expect(remediation).toBeVisible();
 
     // 2) 生成计划：候选渲染（可能为空 —— 会话已修复时诚实空态，skip）。
+    //    R1-P2-4：计划请求失败不得漂洗成 skip —— 先断言 plan 落定
+    //    （按钮切换为「重新生成计划」= plan 已装载；出现错误告示 = 硬失败
+    //    而非 skip）。仅在「无错误且候选为空」时诚实 skip。
     await remediation.getByRole('button', { name: /生成修复计划|重新生成计划|build remediation|rebuild plan/i }).click();
+    await expect(
+      remediation.getByRole('button', { name: /重新生成计划|rebuild plan/i }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(remediation.locator('.text-red-600, [class*="error"]')).toHaveCount(0);
     const firstCandidate = remediation.locator('[data-testid^="remediation-candidate:"]').first();
-    const candidateVisible = await firstCandidate.isVisible({ timeout: 15_000 }).catch(() => false);
+    const candidateVisible = await firstCandidate.isVisible({ timeout: 5_000 }).catch(() => false);
     test.skip(!candidateVisible,
-      'session has no executable remediation candidates (already fixed) — re-seed to rerun');
+      'plan loaded with zero candidates (session already fixed) — honest skip');
 
     // 3) 两步批准门：应用（武装）→ 确认执行出现 → 点击执行。
     const applyButton = firstCandidate.getByTestId(

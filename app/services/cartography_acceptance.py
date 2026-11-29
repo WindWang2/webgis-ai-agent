@@ -297,16 +297,27 @@ async def verify_and_persist_artifact(
     data: bytes,
     filename: str = "",
     persist: bool = True,
+    revision: Optional[int] = None,
+    fingerprint: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """实测 + 冻结代次对账 + （默认）持久关联 —— WP4 闭环面。"""
+    """实测 + 冻结代次对账 + （默认）持久关联 —— WP4 闭环面。
+
+    R1-P1（review）：``revision``/``fingerprint`` 可由导出面显式传入
+    （导出 CAS 冻结的那个代次）—— 实测在字节解析之后才盖章，若事后重读
+    current revision，导出与盖章之间的并发 mutation 会把旧字节记到新代
+    名下。显式传入时**一次性贯穿** verify→persist；缺席时回退当前冻结代次
+    （REST 调用方路径，窗口与既有调用方持有语义一致）。
+    """
     result = verify_artifact_bytes(
         session_id, revision=0, fingerprint="", format_=format_, data=data)
-    revision, fingerprint = 0, ""
-    rev, _doc, fp = await _frozen_session(session_id)
-    revision, fingerprint = rev, fp
+    if revision is not None:
+        rev = int(revision)
+        fp = str(fingerprint or "")[:96]
+    else:
+        rev, _doc, fp = await _frozen_session(session_id)
     return await _attach_and_persist(
         session_id, fmt=format_, result=result, filename=filename,
-        revision=revision, fingerprint=fingerprint, persist=persist)
+        revision=rev, fingerprint=fp, persist=persist)
 
 
 async def build_acceptance_report(

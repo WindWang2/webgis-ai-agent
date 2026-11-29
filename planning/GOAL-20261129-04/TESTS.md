@@ -9,7 +9,7 @@
 | 命令（工作目录 = worktree 根） | 结果 | 时间 |
 |---|---|---|
 | `pytest tests/cartography/`（全量，--no-cov，xdist -n2）——WP6 后终态 | **4280 passed / 5 failed（= master 基线，见 BASELINE.md）/ 6 skipped / 2 xfailed / 1 xpassed** | 64s |
-| `pytest tests/cartography/ tests/unit/tools/test_acceptance_tools.py tests/unit/gis_harness/test_cartography_acceptance_endpoint.py tests/unit/gis_harness/test_visual_repair_endpoint.py`（终回归） | 同上 5 failed 全为 master 基线 | 64s |
+| `pytest tests/cartography/`（R1 后复跑，含新增红测） | **4239 passed / 5 failed（=master 基线）/ 6 skipped / 2 xfailed / 1 xpassed**（总例数 4253；早前台账 4280 为含 unit/tools+endpoint 附加套件的合并计数，口径勘误） | 74s |
 | `pytest tests/cartography/test_remediation_planning.py tests/cartography/test_acceptance_required_components.py` | 31 passed | 4–8s |
 | `pytest tests/cartography/test_remediation_service.py` | 9 passed | 4.5s |
 | `pytest tests/cartography/test_remediation_export_loop.py` | 5 passed（含真实 dispatcher→pdf→verify→lineage→verified 链） | 8s |
@@ -32,7 +32,7 @@
 
 - **j19 REAL PASS**（Playwright Chromium + 生产 Next + 真实后端 8011）：面板由真实后端投影驱动（摘要数字与 API 一致）、修复事务区在场、未武装前无一键确认按钮。
 - **j20 REAL PASS（幂等重跑两轮）**：真实登录 → 选中会话/项目 → 质量tab → 生成修复计划 → 真实候选（图例 upsert「需确认」）→ 应用（武装）→ 确认执行 → 真实 POST /cartography-remediation/apply（lifecycle CAS 提交图例 upsert）→ 回执「已应用 1 项」→ 重新检查 → 新投影。跨轮 revision 单调推进，终态 0 blocking。
-- 实跑暴露并修复的真实产品 bug：acceptance i18n `{{var}}` 非法 ICU（真实 UI 渲染裸键，vitest mock 掩盖）；remediation.kind.* 扁平点键；messages.ts en-US 漏登记 acceptance；j19 tab 定位随 shell 演进失配。全部修复 + `acceptance-real-translator.test.ts` 全键真 translator 回归闸。
+- 实跑暴露并修复的真实产品 bug：acceptance i18n `{{var}}` 非法 ICU（真实 UI 渲染裸键，vitest mock 掩盖）；remediation.kind.* 扁平点键；j19 tab 定位随 shell 演进失配。全部修复 + `acceptance-real-translator.test.ts` 全键真 translator 回归闸 + kind↔catalog 封闭词表断言。（勘误 R1-P3-6：messages.ts 对 master 零 diff——en-US 的 acceptance 登记本就存在，初判有误。）
 
 ## 基线披露（非本线问题，如实记录）
 

@@ -8,8 +8,10 @@
 preview / diff 三模式零写路径。修复事务面（GOAL-20261129-04）：
 ``webgis_map_remediation_plan``（只读 plan/preview）→
 ``webgis_map_remediation_apply``（显式 approved + CAS 写）—— 权限层级
-inspect < plan/preview < apply；呈现面微变异另有 webgis_visual_repair_plan /
-apply 工具族（healer 四类），两族互不替代。
+inspect < plan/preview < apply。healer 四类呈现面（label_collision/
+contrast/layer_order/opacity）的用户批准通道是 REST
+``/visual-repairs/plan|apply``（无独立 Pi 工具，R1-P2-3 更正此前
+docstring 的幽灵工具名），两族互不替代。
 """
 from __future__ import annotations
 
@@ -228,7 +230,7 @@ def _register_remediation_tools(registry: ToolRegistry) -> None:
             "\n何时用：inspect 发现 blocking/degraded 后，向用户解释"
             "「能修什么、怎么修、哪些必须用户确认」之前。"
             "\n何时不用：healer 四类呈现面（label_collision/contrast/"
-            "layer_order/opacity）走 webgis_visual_repair_plan/apply。"
+            "layer_order/opacity）的用户批准修复走 REST /visual-repairs 面。"
         ),
     )
     async def webgis_map_remediation_plan(

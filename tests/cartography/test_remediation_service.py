@@ -327,3 +327,53 @@ async def test_kind_outside_apply_vocabulary_is_typed_refused(session_id):
     receipt = await apply_remediation(session_id, plan["plan_id"])
     assert receipt["applied"] == []
     assert receipt["refused"][0]["reason"] == "kind_not_supported_yet"
+
+
+@pytest.mark.asyncio
+async def test_rejected_finding_reapply_requires_explicit_approval(session_id):
+    """R1-P2 红测：否决过的 finding 重 plan 后，auto-safe 候选的 apply 必须
+    结构性要求显式 approved=true（拒绝不是建议性标注）。"""
+    await _seed_thematic(session_id)
+    plan = await plan_remediation(session_id)
+    out = await reject_remediation(session_id, plan["plan_id"], reason="no")
+    assert out["rejected"] is True
+
+    # 重 plan（同 fingerprint+同代 → 同 plan_id，否决标记不随行 —— 结构
+    # 约束在 apply 面查决策账本）。构造纯 auto-safe 场景（requires_user=
+    # False）验证：否决过的 finding 即使是安全项，approved 缺省也必须被拒。
+    replan = await plan_remediation(session_id)
+    assert all(c.get("previously_rejected") is True
+               for c in replan["candidates"]
+               if c["finding_id"] == "layout:required_component:legend")
+    replan["candidates"] = [{
+        "candidate_id": "cand:safe-after-reject",
+        "finding_id": "layout:required_component:legend",
+        "finding_check": "layout_required_component_present",
+        "finding_status": "blocking", "severity": "error",
+        "kind": "component_upsert",
+        "capability_ref": "mutation:patch_component",
+        "executable": True, "requires_user": False,
+        "evidence": {"grade": "deterministic", "stale": False},
+        "scope": {"component_id": "legend"},
+        "params": {"component_type": "legend"},
+        "impact": "add legend", "risk": "low",
+        "expected_invariant": "no semantic change",
+        "rationale": "safe item after rejection",
+        "previously_rejected": True,
+        "rejected_by_plan_id": plan["plan_id"],
+    }]
+    replan["base_revision"] = int(
+        (await session_data_manager.get_map_state(session_id))
+        .get("_cartographic_mutation_revision", 0))
+    from app.services.cartography_remediation import _save_plan
+    assert await _save_plan(session_id, replan)
+
+    with pytest.raises(RemediationServiceError) as exc:
+        await apply_remediation(session_id, replan["plan_id"],
+                                approved=False)
+    assert exc.value.code == "REJECTED_FINDING_APPROVAL_REQUIRED"
+    assert exc.value.status_code == 403
+    # 显式 approved=true = 用户改变主意的合法路径
+    receipt = await apply_remediation(session_id, replan["plan_id"],
+                                      approved=True)
+    assert receipt["applied"], receipt

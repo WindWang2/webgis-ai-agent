@@ -979,8 +979,18 @@ def _format_item(fmt: str, spec: Dict[str, Any], *, revision: int,
                      observed="no same-revision export receipt")
 
     # 产物实测（WP3 verify_export_artifact 注入；无实测 → unknown 不虚构）。
-    fmt_artifacts = [a for a in artifacts
-                     if isinstance(a, dict) and a.get("format") == fmt]
+    # R1-P1（GOAL-20261129-04 review）：产物实测必须**同代** —— 持久实测
+    # 自带 revision，跨代消费会把 rev N 的旧字节“验”到 rev N+1 的新回执上
+    # （falsely verified，R1 repro 证实）。与 receipt 的同代门对齐：
+    # 带 revision 的条目必须 == 当前 revision（不同代 = 未实测走 degraded）；
+    # 无 revision 的条目是 #2295 旧形状（调用方经 verify-artifact 的 CAS
+    # 后自持，注入即声明同代）—— 保持原语义。
+    fmt_artifacts = [
+        a for a in artifacts
+        if isinstance(a, dict) and a.get("format") == fmt
+        and (a.get("revision") is None
+             or _int_or_none(a.get("revision")) == revision)
+    ]
     if not fmt_artifacts:
         return _base(STATUS_DEGRADED, EVIDENCE_STRUCTURAL,
                      f"{fmt} artifact verified against manifest",

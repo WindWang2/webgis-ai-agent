@@ -379,3 +379,65 @@ async def test_rest_verify_artifact_persists_by_default(client, session_id):
     items = resp.json()["report"]["items"]
     png = [i for i in items if i["id"].startswith("format:canvas_png")]
     assert png[0]["status"] == "verified"
+
+
+@pytest.mark.asyncio
+async def test_stale_verification_never_verifies_new_revision(session_id):
+    """R1-P1 红测：rev N 的持久实测不得把 rev N+1 的回执“验”成 verified。
+
+    触发序列 = 正常用法：rev N 导出+verify → spec 前进 → rev N+1 植入
+    未实测回执 → 该格式条目必须仍是 degraded/artifact_not_verified，
+    绝不 verified。
+    """
+    from app.services.cartography_acceptance import (
+        build_acceptance_report,
+        verify_and_persist_artifact,
+    )
+
+    revision = await _seed_spec_with_plan(session_id)
+    await _seed_receipt(session_id, revision, fmt="png", vector=False)
+    result = await verify_and_persist_artifact(
+        session_id, format_="png", data=_MIN_PNG, persist=True)
+    assert result["ok"] is True and result["persisted"] is True
+
+    body = await build_acceptance_report(session_id)
+    png = [i for i in body["report"]["items"]
+           if i["id"].startswith("format:canvas_png")][0]
+    assert png["status"] == "verified"
+
+    # spec 前进（真实 mutation）→ rev N+1 植入新 receipt（未实测）
+    from app.services.mapspec.lifecycle_engine import (
+        MapSpecLifecycleEngine,
+        PatchComponentIntent,
+    )
+    engine = MapSpecLifecycleEngine()
+    r = await engine.apply_mutation(
+        session_id,
+        PatchComponentIntent(component_id="c-t", component_type="title",
+                             position="top-center", upsert=True,
+                             options={"text": "成都小学"}),
+        origin="agent")
+    new_rev = int(r.mutation_revision)
+    await _seed_receipt(session_id, new_rev, fmt="png", vector=False)
+
+    body2 = await build_acceptance_report(session_id)
+    png2 = [i for i in body2["report"]["items"]
+            if i["id"].startswith("format:canvas_png")][0]
+    assert png2["status"] == "degraded", png2
+    assert png2["reason_code"] == "artifact_not_verified", (
+        "跨代旧实测不得消费为新回执的 verified 证据")
+
+
+@pytest.mark.asyncio
+async def test_explicit_revision_stamp_survives_verification(session_id):
+    """R1-P1 TOCTOU：显式 revision 贯穿 verify→persist（导出面语义）。"""
+    revision = await _seed_spec_with_plan(session_id)
+    await _seed_receipt(session_id, revision, fmt="png", vector=False)
+    from app.services.cartography_acceptance import verify_and_persist_artifact
+
+    result = await verify_and_persist_artifact(
+        session_id, format_="png", data=_MIN_PNG, persist=True,
+        revision=revision, fingerprint="carto-sha256:explicit")
+    assert result["expected_revision"] == revision
+    assert result["expected_fingerprint"] == "carto-sha256:explicit"
+    assert result["persisted"] is True

@@ -517,6 +517,24 @@ async def apply_remediation(
                 "APPROVAL_REQUIRED",
                 "selected candidates require explicit approved=true",
                 status_code=403)
+        # R1-P2：被用户否决过的 finding 重新进入计划后，apply 必须**结构性**
+        # 要求显式批准 —— 拒绝不是建议性标注（auto-safe 候选也不例外）。
+        decisions = await _load_decisions(session_id)
+        rejected_findings = {
+            str(fid)
+            for d in decisions
+            if str(d.get("decision")) == _DECISION_REJECTED
+            for fid in (d.get("finding_ids") or [])
+        }
+        if rejected_findings and approved is not True and any(
+                str(c.get("finding_id")) in rejected_findings
+                for c in candidates):
+            raise RemediationServiceError(
+                "REJECTED_FINDING_APPROVAL_REQUIRED",
+                "a selected finding was previously rejected by the user; "
+                "re-apply requires explicit approved=true",
+                status_code=403,
+                details={"rejected_finding_ids": sorted(rejected_findings)[:8]})
 
         doc = await mapspec_store.get_mapspec(session_id)
         if not isinstance(doc, dict):
@@ -769,7 +787,11 @@ async def _apply_export_verify(
     from app.services import export_paths
 
     def _read() -> bytes:
-        path = os.path.join(str(export_paths.exports_root()), filename)
+        # R1-P3：路径包容断言（防御性；filename 当前来自服务端导出回执）。
+        root = os.path.realpath(str(export_paths.exports_root()))
+        path = os.path.realpath(os.path.join(root, filename))
+        if path != root and not path.startswith(root + os.sep):
+            raise ValueError("export filename escapes exports root")
         with open(path, "rb") as handle:
             return handle.read(_VERIFY_MAX_BYTES + 1)
 
@@ -779,9 +801,12 @@ async def _apply_export_verify(
 
     from app.services.cartography_acceptance import verify_and_persist_artifact
 
+    # R1-P1：显式贯穿导出 CAS 冻结的 revision（一次性盖章，杜绝导出→盖章
+    # 窗口内的并发 mutation 把旧字节记到新代名下）。
     verification = await verify_and_persist_artifact(
         session_id, format_=export_fmt, data=data, filename=filename,
-        persist=True)
+        persist=True, revision=int(expected_revision),
+        fingerprint="")
     manifest_checksum = str(raw.get("checksum") or "")[:80]
     detail: Dict[str, Any] = {
         "format": export_fmt,
