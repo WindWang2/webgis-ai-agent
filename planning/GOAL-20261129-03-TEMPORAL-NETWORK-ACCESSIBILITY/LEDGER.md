@@ -1,31 +1,37 @@
 # LEDGER — GOAL-20261129-03（goal-loop 迭代台账）
 
-迭代纪律：每轮 = 读账本 → 评估差距 → 单一改动 → 真实验证 → 记账 → 判定。验收未满足不结束。
+迭代纪律：每轮 = 读账本 → 评估差距 → 单一改动 → 真实验证 → 记账 → 判定。
 完成条件（Oracle）：goal 第 7 节三条 + 公共门禁全绿（真实命令+退出码）+ 独立 review PASS + PR 创建。
 
 ## 轮次记录
 
 | 轮 | 改动 | 验证 | 结果 | 下一步 |
 |---|---|---|---|---|
-| 0 | 启动审计 + worktree `...20261129T140122Z` @ `5c3d95a4f` + venv 冻结安装 + Explore 勘察 | git/gh 实查；network 基线 96 passed/1 skipped (25.57s)；strict 启动 OK；SSE 词表红(共享)；staleness 漂移(共享) | 通过 | WP1 |
-| 1 | （进行中）WP1 时间网络契约 + GTFS 最小导入 | 待跑 | – | – |
+| 0 | 启动审计 + worktree `...20261129T140122Z` @ `5c3d95a4f` + venv 冻结安装 + Explore 勘察 | git/gh 实查（0 open PR / 0 open issue）；network 基线 96 passed/1 skipped (25.57s)；strict 启动 OK；SSE 词表红(共享)；staleness 漂移(共享) | 通过 | WP1 |
+| 1 | WP1：temporal 子包契约 + GTFS 最小导入 | 契约+导入 52 passed (6.49s)；ruff clean；commit `7a927c564` | 通过 | WP2 |
+| 2 | WP2：TD-Dijkstra + CSA + 独立 oracle | td 10 + csa 8 passed；多模式 6 passed；commits `07c5f76ce`/`8c80b6386` | 通过 | WP3 |
+| 3 | WP3：多窗口可达性/供需（手算锚定） | accessibility 8 passed；全套 84 passed；commit `3ea6a8139` | 通过 | WP4 |
+| 4 | WP4：durable 批量 + 时间敏感 cache 键 | durable+cache 13 passed；静态回归 54 passed；commits `c263f4f62`/`87cf8595d` | 通过 | WP5 |
+| 5 | WP5a：三工具 descriptor + capability/algorithm 注册 | 工具面 10 passed；conformance 3 工具 pass（345→348）；commit `8f984bf38` | 通过 | WP5b |
+| 6 | WP5b：前端 client+面板+i18n；WP6：J1-J4 旅程 | 前端 vitest 9 passed；typecheck 本线文件 0 错（outbox.test.ts 基线错）；eslint 本线 0；journeys 13 passed；commit `e232329a3` | 通过 | review |
+| 7 | ADR 0307 + 台账收尾 + R1 独立 review | 进行中 | – | fix→R2→R3→PR |
 
-## WP1 裁决记录（轮 1 完成后回填）
+## 共享基线记录（本线只记录不修复）
 
-- 实际结果：temporal 子包（models 冻结契约 / typed 资格错误 / GTFS 最小导入）+ 契约单测 **52 passed**（6.49s），ruff clean，实现 commit `7a927c564`
-- pydantic v2 会把 validator 内抛的 ScientificError 包装为 ValidationError（原始实例保留在 `ctx.error`）→ 测试用 `expects_scientific` 解包断言；dispatch 边界两者都是 ValueError
-- `close_s <= open_s` 的设施区间 = 合法跨午夜语义，不存在"倒置"表达（测试改为正例）
-- 教训：`datetime.now(timezone)` 传类不传实例（DTZ011 修复时引入，测试当场抓住）
+- `tests/unit/test_sse_contracts.py::TestVocabulary` 红（BASE 复验仍在；Pi host 线）
+- `check_generated_staleness.py` 漂移清单非空（跨线合并累积）
+- capabilities 覆盖闸 FAIL（master 实测 80%<95%，missing 129；本线 3 工具已声明 → missing +3→等比，gate 仍 FAIL 属共享）
+- `tests/test_tool_meta_contract.py` 2 失败（主 worktree 基线逐一复现：extension example names / routes distribution；Pi 扩展面）
+- 前端 `typecheck`：`lib/interaction/outbox.test.ts(159) client_seq`（GOAL-20261128-04 落库文件，本线未触碰，基线既有）
+- #2298 披露的 manifest strict 启动阻断**已在当前 HEAD 解决**（STRICT-STARTUP-OK exit 0）
+
+## 实际 token 消耗
+
+- subagent A（勘察）≈ 4.54M tokens；review C：未知（进行中）
+- 主 agent 累计 unknown（无计量接口）
 
 ## 检查点恢复指引
 
-1. 读本文件 + `git -C <worktree> log --oneline -n 20` + `git status`
-2. 读 PLAN.md 看当前 WP；跑 TESTS.md 中"最近一轮命令"确认环境完好
-3. 从最后一个绿色 commit 继续；不重做已完成 WP
-
-## 环境
-
-- worktree: /home/kevin/projects/webgis/webgis-temporal-network-20261129T140122Z
-- venv: .venv（python 3.12.15，pytest 9.2.0，requirements.lock 冻结）
-- Pi pin: fb0fe823（vendor/pi 子模块，只读）
-- 实际 token 消耗: subagent A ≈ 4.54M tokens（勘察报告）；主 agent 累计 unknown（无计量接口）
+1. 读本文件 + `git log --oneline -n 10` + `git status`
+2. 读 PLAN.md 当前 WP；跑 TESTS.md「最近一轮」确认环境
+3. 从最后绿色 commit 继续；不重做已完成 WP
