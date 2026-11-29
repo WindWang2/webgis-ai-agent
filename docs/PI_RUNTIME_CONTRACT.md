@@ -206,8 +206,9 @@ PI_JOURNEY_E2E=1 python -m pytest tests/integration/test_pi_stub_llm_journeys.py
   - `models_config{category, severity, detail[, detail_truncated]}`：最后一条
     models.json 诊断。`category` 封闭词表 = `MODELS_JSON_CATEGORIES`
     （`schema_invalid` / `parse_error` / `load_error` / `provider_composition`
-    / `availability_refresh` / `unknown`，逐项挂上游字面锚点：前三类经真实
-    rpc-entry 实测，后两类仅源码锚定 model-runtime.ts:515-519）。
+    / `availability_refresh` / `unknown`，逐项挂上游字面锚点：前四类均在
+    真实 rpc-entry 上复现并进契约车道；`availability_refresh` 仅源码锚定
+    model-runtime.ts:519）。
   **块内没有自由文本通道**：detail 只含锚点行里正则提取的 token（解析位置 /
   errno / provider id）、`schema_invalid` 块里按 `- <path>: <msg>` 形态校验的
   typebox 条目、常量 `File: <path>`；其余任何行终止块。锚点行自由文本不出面
@@ -223,7 +224,7 @@ PI_JOURNEY_E2E=1 python -m pytest tests/integration/test_pi_stub_llm_journeys.py
   续行形态/截断/原始行与锚点文本不出投影/FORCE_COLOR/净化）；
   `tests/unit/test_session_runtime_view.py`（端点）；契约
   `test_v170_typed_projection_eats_real_vendor_stderr_bytes`（真实 vendor
-  stderr 字节经真实读循环 → 投影，schema/parse/load 三形态）、
+  stderr 字节经真实读循环 → 投影，schema/parse/load/composition 四形态）、
   `test_v170_broken_models_json_warns_and_does_not_misexecute`（J1）；doctor
   rpc 域 `modelsJsonWarning` 探针（能力门控：<v1.7.0 自动跳过）。
 - **配置无效的 turn 级分类（C25 → SSE）**：vendor 进程存活并以
@@ -233,13 +234,22 @@ PI_JOURNEY_E2E=1 python -m pytest tests/integration/test_pi_stub_llm_journeys.py
   （**不可重试**），文案如实说明"请求未能启动、重试无用、需管理员修复"，
   只带封闭词表 category。此前该情形归 `pi_send_error → transport_error`
   （可重试）且文案称"可能已部分启动；请重试"——对确定性配置失败是误导。
-  无证据不猜：宿主侧传输/进程失败，或 vendor 拒绝但环里无配置块，一律沿用
-  `pi_send_error`（不做 vendor 报错文本匹配——仓内先例以类型/证据分类）。
+  **证据门只认 `MODELS_JSON_PROMPT_BLOCKING_CATEGORIES`**（schema_invalid /
+  parse_error / load_error / provider_composition —— 让会话模型无法成立的
+  四类）：vendor 也有瞬态的 prompt 拒绝（压缩进行中 / "Agent is already
+  processing" / 扩展 input handler 抛错 / OAuth 网络不可用），环里若是
+  `availability_refresh` 或 `unknown` 块，配置文件可能合法，不得判成
+  "重试无用"。宿主侧传输/进程失败，或环里无配置块，同样沿用 `pi_send_error`
+  （不做 vendor 报错文本匹配——仓内先例以类型/证据分类）。
   与 `pi_prompt_handled` 同款观测面拆分：rt_ev / SSE 带细类，kernel settle
-  缝合面沿用 `send_failed` 派生的粗类（共享信号面不改签名）。
+  缝合面沿用 `send_failed` 派生的粗类（共享信号面不改签名）；**非流式 HTTP
+  面对任何 PiRpcError 仍是 502**（与改动前、与 `pi_prompt_handled` 一致），
+  细类只经流式 SSE 与 rt_ev 可达。stderr 环按 spawn 代重置，且读循环绑定
+  本代环对象（lazy respawn 不先 stop 旧读循环，迟到行不进新环）。
   测试锚点：`tests/test_pi_integration.py`（流式正例 + 无证据负例 + 分类器
-  契约）、`tests/unit/test_error_taxonomy.py`、`tests/unit/test_pi_rpc_client.py`
-  （子类 + 环按代重置）。
+  契约 + 证据门排除瞬态类别 + 非流式 rt_ev 细类）、
+  `tests/unit/test_error_taxonomy.py`、`tests/unit/test_pi_rpc_client.py`
+  （子类 + 环按代重置 + 读循环绑定环）。
 
 ### 13.1 失败类别区分（WP3）
 
@@ -247,7 +257,7 @@ GOAL 要求可区分的六类失败，各自的 typed 权威面（扩既有词�
 
 | 失败类别 | typed 权威面 | 备注 |
 |---|---|---|
-| 配置无效（models.json） | SSE `task_error.error_class = config_error`；`/runtime` `vendor_diagnostics.models_config.category` | 本线新增；v1.7.0 前只表现为 "No API key" / "Model not found"，且被归成可重试的 `transport_error` |
+| 配置无效（models.json） | 流式 SSE `task_error.error_class = config_error`；`/runtime` `vendor_diagnostics.models_config.category` | 本线新增；v1.7.0 前只表现为 "No API key" / "Model not found"，且被归成可重试的 `transport_error`。细类仅流式 SSE 与 rt_ev 可达——非流式 HTTP 面仍为 502（与改动前一致）；证据门只认四个让会话模型无法成立的类别 |
 | provider unavailable | `provider_health[<provider/model>].last_failure_kind` ∈ `provider_unavailable` / `rate_limit` / `timeout` / `transport` | `model_runtime/provider.py` `FailureKind`；turn 记录 `last_provider_failure_kind` |
 | 认证失败 | `last_failure_kind = auth_failure`（401 / 403） | 本线在既有词表上加的 typed 标签（此前落 `unknown`） |
 | 模型不存在 | 宿主层 `set_model` 拒因 `catalog_item_unavailable`；provider 层 `last_failure_kind = not_found`（404） | 本线把 404 从 `unsupported` 改为 typed 标签；404 无法区分"模型不存在"与"端点不存在"，故命名 `not_found` |

@@ -287,8 +287,8 @@ _URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 
 #: category 封闭词表 → 上游字面锚点（model-config.ts load() 的三种失败 +
 #: model-runtime.ts getError() 的两类附加来源）。顺序即优先级；全部不中 →
-#: "unknown"（诚实未知，不猜）。前三类经真实 rpc-entry 实测（契约车道）；
-#: 后两类仅源码锚定（model-runtime.ts:515-519），未在真实 vendor 上复现。
+#: "unknown"（诚实未知，不猜）。前四类均在真实 rpc-entry 上复现（前三类见
+#: 契约车道）；availability_refresh 仅源码锚定（model-runtime.ts:519）。
 _MODELS_JSON_CATEGORY_ANCHORS: "tuple[tuple[str, re.Pattern[str]], ...]" = (
     ("schema_invalid", re.compile(r"^Invalid models\.json schema:")),
     ("parse_error", re.compile(r"^Failed to parse models\.json:")),
@@ -299,6 +299,15 @@ _MODELS_JSON_CATEGORY_ANCHORS: "tuple[tuple[str, re.Pattern[str]], ...]" = (
 MODELS_JSON_CATEGORIES = tuple(
     name for name, _ in _MODELS_JSON_CATEGORY_ANCHORS
 ) + ("unknown",)
+
+#: 使会话模型无法成立的配置失败类别（宿主 models.json 单 provider）：vendor
+#: 对这类配置下的**每个** prompt 都是确定性拒绝，"重试无用"为真。另两类
+#: （availability_refresh / unknown）下配置文件可能合法 —— 一次瞬态拒绝
+#: （压缩进行中 / "Agent is already processing" / 扩展 input handler 抛错 /
+#: OAuth 网络不可用）不得据此被判成确定性的配置错误（review R3-P3-1）。
+MODELS_JSON_PROMPT_BLOCKING_CATEGORIES = frozenset({
+    "schema_invalid", "parse_error", "load_error", "provider_composition",
+})
 
 #: typebox 条目形态（上游格式串 ``  - ${formatValidationPath(error)}:
 #: ${error.message}``，model-config.ts:197）：path 是 instancePath 的 ``.``
@@ -767,7 +776,10 @@ class PiRpcClient:
         # 实测暴露的既有竞态）。
         _proc = self._process
         self._reader_task = asyncio.create_task(self._read_responses(_proc))
-        self._stderr_task = asyncio.create_task(self._read_stderr(_proc))
+        # stderr 读循环绑定本代环对象（环在本次 start() 开头换新）。
+        self._stderr_task = asyncio.create_task(
+            self._read_stderr(_proc, ring=self._stderr_diagnostics)
+        )
 
         # Yield to let the reader task start (avoid race where _send_request writes
         # to stdin before the reader is ready to consume the response).
@@ -1087,10 +1099,19 @@ class PiRpcClient:
                 pass
             self._stderr_task = None
 
-    async def _read_stderr(self, proc: Optional[subprocess.Popen] = None) -> None:
+    async def _read_stderr(
+        self,
+        proc: Optional[subprocess.Popen] = None,
+        *,
+        ring: Optional[PiStderrDiagnostics] = None,
+    ) -> None:
         """Read and log stderr lines from Pi subprocess to prevent OS pipe deadlock.
 
-        G37（世代钉扎）：与 _read_responses 同款 —— 只读自己代际的 stderr。
+        G37（世代钉扎）：与 _read_responses 同款 —— 只读自己代际的 stderr，
+        并把行记进**本代的环对象**（``ring``）：环按 spawn 代重置，lazy
+        respawn 不先 stop() 旧读循环，旧进程 EOF 前的迟到行若在记录时才取
+        ``self._stderr_diagnostics``，会落进新环、成为配置诊断的伪证据
+        （review R3-P3-2）。未显式传入时取当前环（单测与旧调用形态）。
 
         v1.6.0 起 RPC 模式 rebind 后运行时诊断经 ``writeDiagnosticsToStderr``
         写 stderr（vendor/packages/coding-agent/src/modes/diagnostics-stderr.ts：
@@ -1103,6 +1124,7 @@ class PiRpcClient:
         """
         if proc is None:
             proc = self._process
+        ring = ring if ring is not None else self._stderr_diagnostics
         try:
             while proc and proc.stderr:
                 line = await asyncio.get_running_loop().run_in_executor(None, proc.stderr.readline)
@@ -1113,7 +1135,7 @@ class PiRpcClient:
                     # 二进制管道 → bytes；诊断匹配/日志前先解码（errors=replace
                     # 保证坏字节不炸读循环）。
                     text = line.decode("utf-8", errors="replace") if isinstance(line, bytes) else line
-                    self._stderr_diagnostics.record(text)
+                    ring.record(text)
                     # WP2：结构化 provider 观测行 → 注入 sink（消费方为桥，
                     # 回写路由健康表）。解析失败/非观测行零开销直通。
                     _obs = parse_provider_observation(text)

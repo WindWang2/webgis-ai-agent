@@ -484,6 +484,89 @@ class TestPiBridgeSubprocessFlow:
             PiVendorReportedError("y"),
         ) == ("pi_send_error", PiBridge._PROMPT_SEND_ERROR_TEXT)
 
+    def test_prompt_send_failure_evidence_gate_excludes_non_blocking_categories(self):
+        """review R3-P3-1：证据门只认让会话模型无法成立的四个类别。vendor 也有
+        **瞬态**的 prompt 拒绝（压缩进行中 / "Agent is already processing" /
+        扩展 input handler 抛错 / OAuth 网络不可用）——环里若是
+        availability_refresh 或 unknown 块，配置文件可能合法，不得把瞬态
+        拒绝判成"重试无用"的 config_error。"""
+        from app.agent_pi_bridge import PiVendorReportedError
+        from app.services.chat.pi_rpc_client import (
+            MODELS_JSON_CATEGORIES,
+            MODELS_JSON_PROMPT_BLOCKING_CATEGORIES,
+            PiStderrDiagnostics,
+        )
+
+        transient = PiVendorReportedError(
+            "Agent is already processing. Specify streamingBehavior ('steer' or "
+            "'followUp') to queue the message."
+        )
+        for line, expected in (
+            ("Warning: models.json error: Invalid models.json schema:", "pi_models_config_error"),
+            ("Warning: models.json error: Failed to parse models.json: oops", "pi_models_config_error"),
+            ("Warning: models.json error: Failed to load models.json: EACCES", "pi_models_config_error"),
+            ('Warning: models.json error: Provider "webgis": "baseUrl" is required', "pi_models_config_error"),
+            ("Warning: models.json error: Availability refresh: network unreachable", "pi_send_error"),
+            ("Warning: models.json error: something no anchor covers", "pi_send_error"),
+        ):
+            ring = PiStderrDiagnostics()
+            ring.record(line)
+            rpc = MagicMock()
+            rpc.events = asyncio.Queue()
+            rpc.stderr_diagnostics = ring
+            failure_class, text = PiBridge(rpc=rpc)._prompt_send_failure(transient)
+            assert failure_class == expected, line
+            assert ("Retrying will not help" in text) == (expected == "pi_models_config_error")
+        # 词表关系：证据门是封闭 category 词表的真子集
+        assert MODELS_JSON_PROMPT_BLOCKING_CATEGORIES < set(MODELS_JSON_CATEGORIES)
+        assert MODELS_JSON_PROMPT_BLOCKING_CATEGORIES == {
+            "schema_invalid", "parse_error", "load_error", "provider_composition",
+        }
+
+    @pytest.mark.asyncio
+    async def test_prompt_nonstream_config_error_records_fine_class(self, monkeypatch):
+        """非流式分支（HTTP 面仍 502，与改动前一致）：rt_ev 记细类
+        ``pi_models_config_error``，prompt() 照旧抛 PiRpcError，失败后仍发
+        abort（#790 B-6 对齐不变）。review R3-P3-4。"""
+        import app.agent_pi_bridge as bridge_mod
+        from app.agent_pi_bridge import PiVendorReportedError
+        from app.lib.runtime.evidence import TurnEvidence
+        from app.services.chat.pi_rpc_client import PiStderrDiagnostics
+
+        created = []
+
+        class _RecordingTurnEvidence(TurnEvidence):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                created.append(self)
+
+        monkeypatch.setattr(bridge_mod, "TurnEvidence", _RecordingTurnEvidence)
+
+        ring = PiStderrDiagnostics()
+        ring.record("Warning: models.json error: Invalid models.json schema:")
+        rpc = MagicMock()
+        commands = []
+
+        async def request(cmd, data=None):
+            commands.append(cmd)
+            if cmd == "prompt":
+                raise PiVendorReportedError("No API key found for the selected model")
+            return {"ok": True}
+
+        rpc.request = AsyncMock(side_effect=request)
+        rpc.events = asyncio.Queue()
+        rpc.stderr_diagnostics = ring
+        bridge = PiBridge(rpc=rpc)
+
+        with pytest.raises(PiRpcError, match="No API key found"):
+            await bridge.prompt("hi", session_id="sess-cfg-invalid")
+
+        assert created, "non-stream path must build a TurnEvidence"
+        assert created[-1].outcome.failure_class == "pi_models_config_error"
+        assert commands.count("prompt") == 1
+        # 失败后仍发 abort 的 #790 B-6 对齐由 test_pi_bridge_lock.py::
+        # test_prompt_send_failure_sends_abort 锁定（abort 走 issue()，不经 request）。
+
     @pytest.mark.asyncio
     async def test_stream_prompt_total_budget_error_carries_error_class(self, monkeypatch):
         """INV-7: whole-turn budget exhaustion error carries error_class

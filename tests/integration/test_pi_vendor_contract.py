@@ -1371,13 +1371,16 @@ async def _real_stderr_typed_projection(tmp: Path, models_json: "str | None") ->
 
 async def test_v170_typed_projection_eats_real_vendor_stderr_bytes(tmp_path: Path):
     """C25 / review round 2：宿主 typed 投影吃**真实 vendor stderr 字节**
-    （经真实读循环），三类配置失败各自的 category 与 detail 形态。
+    （经真实读循环），四类配置失败各自的 category 与 detail 形态。
 
     - schema_invalid：typebox 条目按形态出面，路径出常量 ``File: <path>``；
     - parse_error：Node ``JSON.parse`` 报错内嵌 ~20 字符**源码片段**（实测可
       带出 models.json 字面值）—— 锚点行自由文本整体不出面，字面值零命中；
-    - load_error：只出 errno token。
-    三类都不得出现服务器绝对路径。
+    - load_error：只出 errno token；
+    - provider_composition：schema 合法但 compose 失败（自定义 provider 缺
+      baseUrl）—— 只出 provider id token。
+    四类都不得出现服务器绝对路径。availability_refresh 仅源码锚定，未在真实
+    vendor 上复现，不在本车道内。
     """
     from app.services.chat.pi_rpc_client import MODELS_JSON_CATEGORIES
 
@@ -1424,6 +1427,20 @@ async def test_v170_typed_projection_eats_real_vendor_stderr_bytes(tmp_path: Pat
     assert block["category"] == "load_error", block
     assert "errno EISDIR" in block["detail"], block
     assert block["detail"][-1] == "File: <path>", block
+    _assert_closed(proj)
+
+    # 4) provider 组合错：schema 合法但自定义 provider 缺 baseUrl（compose 失败）
+    proj = await _real_stderr_typed_projection(tmp_path, json.dumps({
+        "providers": {"webgis": {
+            "api": "openai-completions", "apiKey": "$STUB_KEY",
+            "models": [{"id": "stub-model", "name": "stub-model", "reasoning": False}],
+        }},
+    }))
+    block = proj["models_config"]
+    assert block["category"] == "provider_composition", block
+    # 只出 provider id token；组合错的自由文本不出面
+    assert block["detail"] == ["provider webgis"], block
+    assert "baseUrl" not in json.dumps(proj)
     _assert_closed(proj)
 
 

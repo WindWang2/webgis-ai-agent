@@ -17,6 +17,7 @@ import unittest.mock
 from app.services.chat.pi_rpc_client import (
     PiRpcClient,
     PiRpcError,
+    PiStderrDiagnostics,
     PiVendorReportedError,
 )
 
@@ -374,6 +375,33 @@ async def test_start_resets_stderr_diagnostics_per_generation(monkeypatch, tmp_p
     assert client.stderr_diagnostics.typed_projection() == {
         "window_lines": 0, "vendor_diagnostic_lines": 0,
     }
+
+
+@pytest.mark.asyncio
+async def test_stderr_reader_records_into_its_own_generation_ring(tmp_path):
+    """review R3-P3-2：读循环绑定**本代**环对象。lazy respawn 不先 stop() 旧读
+    循环 —— 旧进程 EOF 前的迟到行必须落进旧环，不得进新环成为伪证据。"""
+    client = PiRpcClient(pi_rpc_entry=tmp_path / "rpc-entry.js")
+    old_ring = client.stderr_diagnostics
+    # 模拟 respawn 换环后，旧读循环才读到旧进程的迟到行
+    client._stderr_diagnostics = PiStderrDiagnostics()
+    late = MagicMock()
+    late.stderr = DummyPipe([
+        "Warning: models.json error: Invalid models.json schema:",
+        "listening on rpc",
+    ])
+
+    await client._read_stderr(late, ring=old_ring)
+
+    assert "models_config" in old_ring.typed_projection()
+    assert client.stderr_diagnostics.typed_projection() == {
+        "window_lines": 0, "vendor_diagnostic_lines": 0,
+    }
+    # 未显式传环的旧调用形态：落进当前环
+    fresh = MagicMock()
+    fresh.stderr = DummyPipe(["Error: model fallback engaged (a -> b)"])
+    await client._read_stderr(fresh)
+    assert client.stderr_diagnostics.typed_projection()["vendor_diagnostic_lines"] == 1
 
 
 async def test_pi_rpc_client_fail_all_pending_resolves_futures():

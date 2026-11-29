@@ -1773,22 +1773,33 @@ class PiBridge:
 
         GOAL-20261128-01 WP3：vendor 进程存活并**明确拒绝**了 prompt
         (:class:`PiVendorReportedError`)，且本代 stderr 环里有 models.json
-        typed 配置诊断（v1.7.0 #12523）→ 配置无效。它是确定性失败：重发只会
-        复现，所以不得标成可重试的 ``transport_error``，也不得说"可能已部分
-        启动；请重试"。文案只带封闭词表 ``category``，不出任何自由文本。
+        typed 配置诊断 → 配置无效。它是确定性失败：重发只会复现，所以不得标成
+        可重试的 ``transport_error``，也不得说"可能已部分启动；请重试"。文案
+        只带封闭词表 ``category``，不出任何自由文本。
 
-        宿主侧传输/进程失败，或环里没有配置诊断 → 沿用 ``pi_send_error``
+        证据门只认 ``MODELS_JSON_PROMPT_BLOCKING_CATEGORIES``（四个让会话
+        模型无法成立的类别）：vendor 也有**瞬态**的 prompt 拒绝（压缩进行中 /
+        "Agent is already processing" / 扩展 input handler 抛错 / OAuth 网络
+        不可用），环里若是 availability_refresh 或 unknown 块，配置文件可能
+        合法，不得把瞬态拒绝判成"重试无用"（review R3-P3-1）。
+
+        宿主侧传输/进程失败，或环里没有配置块 → 沿用 ``pi_send_error``
         （分类失败同样如此，绝不猜）。与 ``pi_prompt_handled`` 同款：rt_ev /
         SSE 面带细类，kernel settle 缝合面沿用 ``send_failed`` 派生的粗类。
         """
         if isinstance(exc, PiVendorReportedError):
             try:
-                from app.services.chat.pi_rpc_client import MODELS_JSON_CATEGORIES
+                from app.services.chat.pi_rpc_client import (
+                    MODELS_JSON_PROMPT_BLOCKING_CATEGORIES,
+                )
 
                 block = self._rpc.stderr_diagnostics.typed_projection().get("models_config")
             except Exception:  # noqa: BLE001 — 分类失败按既有 send_error 处理
                 block = None
-            if isinstance(block, dict) and block.get("category") in MODELS_JSON_CATEGORIES:
+            if (
+                isinstance(block, dict)
+                and block.get("category") in MODELS_JSON_PROMPT_BLOCKING_CATEGORIES
+            ):
                 return (
                     "pi_models_config_error",
                     "The agent's model configuration is invalid (models.json "
