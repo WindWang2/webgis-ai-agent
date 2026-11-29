@@ -40,8 +40,31 @@ j28 Playwright passed。
 
 ## R2（2026-11-30，评审 commit b308616f4）
 
+**VERDICT: blocked**（1×P1 新引入回归 + 5×P3）。
+
+R1 七项实质关闭全部核实（评审者重推 P1-1 守卫逻辑确认无静默丢失路径；
+P1-2 语义含 fingerprint 稳定性核实）。新问题：
+
+- **P1（修复自身引入）**：delete 必填 expected_revision 后前端未接线
+  —— 面板删除按钮 422（vitest mock 客户端 + j28 无删除腿掩盖）。
+- P3-2：两项声称关闭未落地（schema docstring 替换未对准文件实态；
+  工具侧 cache_key 守卫只改了路由侧）。
+- P3-3/4：幂等复用路径不推进锚（同内容覆写场景粘性 stale 残窗）；
+  扫描中 revision 变更 + confirm_stale 会把中间态内容钉到新锚（建议改为拒绝）。
+- P3-5/6：事务内复检路径无回归覆盖（预检即拦）；两处格式拼接残留。
+
+## R2 修复（commit 2407b5f05）
+
+- P1：deleteQueryView 客户端/面板接线 CAS 令牌；j28 增删除腿
+  （waitForRequest 断言 query param）；api-stubs DELETE 处理。
+- P3-2a/b、P3-3（advance_anchor：只前进 + fingerprint CAS + 并发先行
+  幂等）、P3-4（采纳更安全方案：mid-scan 变更即使 confirm 也拒绝）、
+  P3-5（monkeypatch 行窗口回归：status+delete 双路径事务内复检）、
+  P3-6 全部关闭。
+
+回归：后端本线 112 passed + R1/R2 回归 8 passed；j28 passed（含删除腿）；
+panel vitest 5 passed。
+
+## R3（终审，评审 commit 2407b5f05）
+
 （进行中。）
-
-## R3（终审）
-
-（待 R2。）
