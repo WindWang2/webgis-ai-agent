@@ -61,6 +61,12 @@ python -m pytest tests/cartography/ -q -n 2 --dist loadgroup -p no:cacheprovider
 
 ruff 基线：ownership 文件 + healer/mutation/undo/goal_repair/export_lineage 全部 `All checks passed`。
 
+### 前端基线（2026-11-30T00:49Z）
+
+- vitest（cartography-acceptance + acceptance-panel）：**12 passed**。
+- `tsc --noEmit`：**2 错误，BASE 既有**（主仓同 SHA 同样失败）：`lib/api/generated-files.ts(1,30)/(2,38)` 找不到 `mdast-util-from-markdown` / `mdast-util-to-string` 模块（node_modules 中未安装该包；#2295 基线时报 0 错误，之后依赖面漂移）。非本线引入、不阻塞本线 tsc 断言（本线文件无新增错误）；不在本线修（package.json/lockfile 为共享文件，跨线冲突风险）。
+- eslint（本线文件）：0 错误。
+
 ## 资源契约
 
 - 编译/重测并行 ≤4（全机 5 线共享）；本线 pytest 用 `-n 2`。
