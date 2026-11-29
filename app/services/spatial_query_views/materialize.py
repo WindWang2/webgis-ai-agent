@@ -215,11 +215,30 @@ async def materialize(
 ) -> Dict[str, Any]:
     """物化：查询 → 新派生 ref（幂等）→ 行内 snapshot 指针更新。
 
+    - **单飞**：per-session 互斥锁（SessionLockRegistry，Redis 跨 pod /
+      进程内 fallback）—— 并发物化串行进入，幂等键复用既有 ref。
     - 源前进 → typed ``stale``（带 diff 证据），除非 ``confirm_stale=True``
       （用户/Agent 显式确认切换版本）。
     - 同定义+参数+源版本 → content sha 相同 → 幂等返回既有 ref。
     - 结果落 ``sqv`` 前缀 ref；artifact 台账 + lineage 溯源 additive。
     """
+    from app.services.distributed_lock import session_lock_registry
+
+    async with session_lock_registry.lock(
+            f"{session_id}:sqv-materialize:{view_id}"):
+        return await _materialize_locked(
+            session_id, actor, view_id,
+            param_values=param_values, confirm_stale=confirm_stale)
+
+
+async def _materialize_locked(
+    session_id: str,
+    actor: Dict[str, Any],
+    view_id: str,
+    *,
+    param_values: Optional[Dict[str, Any]] = None,
+    confirm_stale: bool = False,
+) -> Dict[str, Any]:
     view = await view_store.get_view(view_id, session_id)
     resolved, features, receipt = await _run_and_collect(
         session_id, view, param_values)

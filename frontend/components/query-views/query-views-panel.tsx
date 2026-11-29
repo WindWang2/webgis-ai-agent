@@ -221,7 +221,12 @@ export function QueryViewsPanel(): React.ReactElement | null {
 
   const doApply = async (view: QueryViewRow) => {
     const cursor = getMapSpecSessionCursor();
-    if (!cursor.sessionId || !cursor.revision) { setNotice({ kind: 'error', text: t('noSession') }); return; }
+    if (!cursor.sessionId) { setNotice({ kind: 'error', text: t('noSession') }); return; }
+    if (!cursor.revision) {
+      // user CAS 纪律：上图是 user-origin MapSpec 突变，必须有已提交版本。
+      setNotice({ kind: 'error', text: t('noMapspecRevision') });
+      return;
+    }
     setBusy(`apply:${view.view_id}`);
     setNotice(null);
     try {
