@@ -497,6 +497,213 @@ async def _revalidate_ref(session_id: str, entry: Dict[str, Any]) -> str:
     return "unchanged" if entry.get("fingerprint") else "unknown"
 
 
+async def _revalidate_ref_full(session_id: str, entry: Dict[str, Any]) -> str:
+    """WP4 全量 ref 再验证（指纹比对，语义与 ingest 生产侧同源）。
+
+    指纹比较用 ``compute_payload_fingerprint``（data_ingest 生产侧的
+    dedup 指纹，``source_fingerprints[].fingerprint`` 的同一语义）。
+    偏差方向安全：形状不匹配/现读失败都落 ``unknown``/``rebind_required``
+    （要求再验证），绝不误判 ``unchanged``。
+    """
+    verdict = await _revalidate_ref(session_id, entry)
+    if verdict != "unchanged":
+        return verdict
+    ref = str(entry.get("ref") or "")
+    stored_fp = str(entry.get("fingerprint") or "")
+    if not stored_fp:
+        return "unknown"
+    try:
+        from app.services.session_data import session_data_manager
+
+        content = await session_data_manager.get(session_id, ref)
+    except Exception:  # noqa: BLE001
+        return "unknown"
+    if content is None:
+        # has() 与 get() 不一致：保守要求再验证，不猜。
+        return "unknown"
+    try:
+        from app.services.data_ingest.pipeline import compute_payload_fingerprint
+
+        current_fp = compute_payload_fingerprint(content)
+    except Exception:  # noqa: BLE001
+        return "unknown"
+    return "unchanged" if current_fp == stored_fp else "rebind_required"
+
+
+_JOB_TERMINAL_NOW = frozenset({
+    "completed", "succeeded", "failed", "cancelled", "aborted", "done",
+})
+
+
+def _continue_plan_from(
+    pending: List[Dict[str, Any]],
+    *,
+    map_verdict: str,
+    ref_verdicts: Dict[str, str],
+    unsettled: List[Dict[str, Any]],
+    blocked: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """从已提交检查点生成下一步计划（typed；**计划不是执行**）。
+
+    保守规则：任何漂移（map rebind_required / 任一 ref 非 unchanged）→
+    全部 pending 进 ``requires_replan``（重新规划，重锚到现权威）；无漂移
+    → ``resumable``。悬挂 mutation 步骤按 resume.py 分类进
+    ``requires_receipt_check``（同 mutation_id 幂等重放建议——由人/模型
+    下一 turn 决策，绝不自动重跑）。
+    """
+    drifted = map_verdict == "rebind_required" or any(
+        v != "unchanged" for v in ref_verdicts.values())
+    if drifted:
+        resumable: List[Dict[str, Any]] = []
+        requires_replan = [
+            {**p, "suggestion": "replan"}
+            for p in pending
+        ]
+    else:
+        resumable = [{**p, "suggestion": "resume"} for p in pending]
+        requires_replan = []
+    receipt_check = [
+        {**u, "suggestion": "replay_with_same_mutation_id"}
+        for u in unsettled
+        if u.get("classification") in (
+            "settled_receipt_present", "needs_receipt_check",
+            "safe_replay",
+        )
+    ]
+    return {
+        "resumable": resumable,
+        "requires_replan": requires_replan,
+        "requires_receipt_check": receipt_check,
+        "blocked": list(blocked),
+    }
+
+
+async def revalidate_continuation(
+    session_id: str,
+    *,
+    store: Any = None,
+) -> Dict[str, Any]:
+    """全量再验证（只读；verify-not-assume）。
+
+    - refs：liveness + 指纹比对（``_revalidate_ref_full``）；
+    - map revision：用户改图层 → ``rebind_required``（已完成写操作永不
+      重复执行——plan 里只含 pending 步骤，completed 由 journal receipt
+      幂等保护）；
+    - durable jobs：非终态条目对现取终态再校验；
+    - 用户锁：锁定层从 workbench 消失 → ``lost_layers`` 如实。
+    词表 ``revoked`` 为**保留词**：当前无权威生产者（ref 撤销信号源
+    未接入），不发明判定；接入后在此收口。
+    """
+    checkpoint = await load_continuation_checkpoint(session_id, store=store)
+    if checkpoint is None:
+        return {"status": "absent", "session_id": session_id}
+    if checkpoint.get("_unavailable"):
+        return {"status": "blocked", "reason_code": "store_unavailable",
+                "session_id": session_id}
+    if checkpoint.get("_unknown_version"):
+        return {"status": "blocked", "reason_code": "unknown_checkpoint_version",
+                "session_id": session_id}
+
+    current = await _mapspec_facts(session_id)
+    cp_revision = (checkpoint.get("mapspec") or {}).get("revision")
+    now_revision = current.get("revision")
+    if cp_revision is None or now_revision is None:
+        map_verdict = "unknown"
+        map_verdict_reason = "revision evidence unavailable on one side"
+    elif int(now_revision) == int(cp_revision):
+        map_verdict = "unchanged"
+        map_verdict_reason = ""
+    else:
+        map_verdict = "rebind_required"
+        map_verdict_reason = (
+            f"mapspec revision drifted checkpoint={cp_revision} now={now_revision}"
+        )
+
+    ref_verdicts: Dict[str, str] = {}
+    for entry in checkpoint.get("refs", [])[:MAX_REFS]:
+        ref_verdicts[str(entry.get("ref") or "")] = await _revalidate_ref_full(
+            session_id, entry)
+
+    fresh = await _summary_facts(session_id)
+    fresh_jobs = {
+        str(j.get("id") or ""): str(j.get("status") or "")
+        for j in fresh.get("durable_jobs", [])
+    }
+    job_verdicts: List[Dict[str, Any]] = []
+    for job in checkpoint.get("jobs", []):
+        jid = str(job.get("id") or "")
+        now_status = fresh_jobs.get(jid)
+        if now_status is None:
+            verdict = "gone"
+        elif now_status in _JOB_TERMINAL_NOW:
+            verdict = "terminal_now"
+        elif now_status == str(job.get("status") or ""):
+            verdict = "unchanged"
+        else:
+            verdict = "changed"
+        job_verdicts.append({
+            "id": jid, "status_at_checkpoint": job.get("status") or "",
+            "status_now": now_status, "verdict": verdict,
+        })
+
+    now_locked = [
+        str(x) for x in (current.get("user_locks", {}) or {}).get(
+            "locked_layers", [])
+    ]
+    cp_locked = [
+        str(x) for x in (checkpoint.get("user_locks") or {}).get(
+            "locked_layers", [])
+    ]
+    user_lock_verdict = {
+        "lost_layers": [x for x in cp_locked if x not in now_locked],
+        "retained_layers": [x for x in cp_locked if x in now_locked],
+    }
+
+    blocked: List[Dict[str, Any]] = []
+    plan_authority = await _load_plan(session_id, store=store)
+    if plan_authority is None:
+        blocked.append({
+            "authority": "session_plan",
+            "reason": "plan envelope absent — continue requires new plan",
+        })
+    plan = _continue_plan_from(
+        checkpoint.get("pending", []) or [],
+        map_verdict=map_verdict,
+        ref_verdicts=ref_verdicts,
+        unsettled=checkpoint.get("unsettled", []) or [],
+        blocked=blocked,
+    )
+    return {
+        "status": "ok",
+        "session_id": session_id,
+        "checkpoint_id": checkpoint.get("checkpoint_id") or "",
+        "fingerprint": checkpoint.get("fingerprint") or "",
+        "verdict_vocabulary": list(REVALIDATION_VERDICTS),
+        "map_verdict": map_verdict,
+        "map_verdict_reason": map_verdict_reason,
+        "ref_verdicts": ref_verdicts,
+        "job_verdicts": job_verdicts,
+        "user_lock_verdict": user_lock_verdict,
+        "plan": plan,
+    }
+
+
+async def continue_plan(
+    session_id: str,
+    *,
+    store: Any = None,
+) -> Dict[str, Any]:
+    """从已提交检查点生成下一步计划（typed；绝不执行副作用）。"""
+    out = await revalidate_continuation(session_id, store=store)
+    if out.get("status") != "ok":
+        return {
+            "status": out.get("status"),
+            "reason_code": out.get("reason_code", ""),
+            "session_id": session_id,
+        }
+    return {"status": "ok", **out["plan"]}
+
+
 def _bound_error_text(value: Any, limit: int = 160) -> str:
     """vendor errorMessage 的有界净化（控制字符剥离；只进事实块）。"""
     text = str(value or "")
