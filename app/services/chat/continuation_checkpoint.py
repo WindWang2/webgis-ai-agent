@@ -1,0 +1,531 @@
+"""GOAL-20261129-01 WP2 — 版本化续作检查点（continuation checkpoint）。
+
+在既有权威之上做**单一版本化投影**（不另造 journal，不复制载荷）：
+
+- turn journal（receipts / unsettled 分类）、SessionPlan envelope（目标/步骤）、
+  MapSpec 现值（revision / 用户锁）、``recovery_summary``（失效 refs /
+  durable jobs）、``durable_context.recovery_state``（source fingerprints /
+  循环预算）——各自仍是唯一事实源；本模块只冻结「settled turn 时刻」的
+  续作位置并呈现四态任务视图。
+- 不持久化完整 prompt / 思维文本 / 凭据（固定词表构造 +
+  ``FORBIDDEN_PROJECTION_KEYS`` 泄漏面断言）。
+- 确定性排序、每数组有界、内容指纹（复用 ``content_fingerprint`` 单一实现，
+  挥发键不参与）、schema 版本兼容（未来版本 typed 呈现，绝不按 v1 猜）。
+- 存储：``session_data_manager`` alias（``continuation-checkpoint:latest``，
+  prefix ``continuation``）——kernel checkpoint ring 同款既有持久资源；
+  存储不可用 → typed ``blocked``（fail closed），inspect 绝不抛出冒充。
+- inspect 是**只读**投影：已完成 / 待执行 / 需重新验证 / 无法恢复 +
+  候选下一步；歧义呈有限选项，绝不自动执行副作用操作（工具执行唯一
+  入口仍是 ToolRegistry / ToolDispatchService）。
+
+WP3 挂点：``compaction`` 字段（压缩事实由 compaction 事件消费方回填）；
+WP4 消费：``inspect`` 的再验证 verdict 词表
+``unchanged / rebind_required / stale / revoked / unknown``。
+"""
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any, Dict, List, Optional
+
+from app.services.chat.context_projections import content_fingerprint
+
+logger = logging.getLogger(__name__)
+
+CHECKPOINT_SCHEMA = "gis.continuation_checkpoint.v1"
+CHECKPOINT_VERSION = 1
+CHECKPOINT_PREFIX = "continuation"
+CHECKPOINT_ALIAS = "continuation-checkpoint:latest"
+
+#: 有界纪律（goal §6 WP2：确定性排序、大小上限）。
+MAX_GOAL_TEXT = 480
+MAX_STEP_ENTRIES = 16
+MAX_REFS = 16
+MAX_RECEIPTS = 16
+MAX_JOBS = 8
+MAX_LOCKED_LAYERS = 8
+MAX_CANDIDATES = 5
+#: 每条步骤 goal/摘要的有界截断（对齐 PlanStep.goal ≤300）。
+MAX_STEP_TEXT = 300
+
+#: 泄漏面封闭词表（构造即排除；测试断言永不出现）。
+FORBIDDEN_PROJECTION_KEYS = (
+    "llm_raw_context", "messages", "prompt", "api_key", "secret",
+    "password", "credential", "tool_payload", "thinking",
+)
+
+#: WP4 再验证 verdict 封闭词表。
+REVALIDATION_VERDICTS = (
+    "unchanged", "rebind_required", "stale", "revoked", "unknown",
+)
+
+#: 挥发键——不参与内容指纹（时间戳），其余任何事实变化都改变指纹。
+_VOLATILE_KEYS = ("fingerprint", "created_at")
+
+_JOB_TERMINAL_STATUSES = frozenset({
+    "completed", "succeeded", "failed", "cancelled", "aborted", "done",
+})
+
+
+async def _load_plan(session_id: str, store: Any = None) -> Any:
+    """SessionPlan envelope 读取（薄间接层：测试 monkeypatch 面）。"""
+    from app.services.session_plan import load_session_plan
+
+    return await load_session_plan(session_id, store=store)
+
+
+def _bound_text(value: Any, limit: int) -> str:
+    text = str(value or "").strip()
+    return text[:limit]
+
+
+async def _mapspec_facts(session_id: str) -> Dict[str, Any]:
+    """MapSpec 现值的只读事实（revision / 用户锁；缺席如实）。"""
+    facts: Dict[str, Any] = {"revision": None, "user_locks": {}}
+    try:
+        from app.services.mapspec.store import mapspec_store_instance
+
+        spec = await mapspec_store_instance.get_mapspec(session_id)
+    except Exception:  # noqa: BLE001 — 检查点是增值投影，绝不阻断
+        spec = None
+    if isinstance(spec, dict):
+        facts["revision"] = spec.get("revision")
+        workbench = spec.get("workbench")
+        locked = workbench.get("lockedLayerIds", []) if isinstance(workbench, dict) else []
+        facts["user_locks"] = {
+            "locked_layers": [str(x) for x in locked][:MAX_LOCKED_LAYERS],
+        }
+    return facts
+
+
+async def _summary_facts(session_id: str) -> Dict[str, Any]:
+    """recovery_summary 权威投影复用（失效 refs / durable jobs / 约束）。
+
+    ``build_recovery_summary`` 本身 best-effort、绝不抛；异常时字段留空。
+    """
+    facts: Dict[str, Any] = {
+        "invalid_source_refs": [], "durable_jobs": [], "user_constraints": {},
+    }
+    try:
+        from app.services.chat.recovery_summary import build_recovery_summary
+
+        summary = await build_recovery_summary(session_id)
+    except Exception:  # noqa: BLE001
+        return facts
+    if not isinstance(summary, dict) or summary.get("status") != "ok":
+        return facts
+    facts["invalid_source_refs"] = list(summary.get("invalid_source_refs") or [])
+    facts["durable_jobs"] = list(summary.get("durable_jobs") or [])
+    constraints = summary.get("user_constraints")
+    if isinstance(constraints, dict):
+        facts["user_constraints"] = constraints
+    return facts
+
+
+async def _durable_facts(session_id: str, refs: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
+    """durable_context.recovery_state 的 fingerprints / 循环预算。"""
+    out: Dict[str, Any] = {"refs": [], "budget": {}}
+    if refs is not None:
+        out["refs"] = list(refs)[:MAX_REFS]
+        return out
+    try:
+        from app.services.gis_harness.durable_context import load_recovery_state
+
+        state = await load_recovery_state(session_id)
+    except Exception:  # noqa: BLE001
+        return out
+    if not isinstance(state, dict) or state.get("_unavailable"):
+        return out
+    fps = state.get("source_fingerprints")
+    if isinstance(fps, list):
+        out["refs"] = [
+            {"ref": str(e.get("ref") or ""), "fingerprint": str(e.get("fingerprint") or "")}
+            for e in fps[:MAX_REFS] if isinstance(e, dict)
+        ]
+    loops = state.get("loops")
+    if isinstance(loops, dict):
+        out["budget"] = dict(loops)
+    return out
+
+
+async def _journal_facts(session_id: str, *, turn_id: str) -> Dict[str, Any]:
+    """turn journal 尾部事实：settled receipts + 未终局悬挂分类。"""
+    out: Dict[str, Any] = {"receipts": [], "unsettled": []}
+    try:
+        from app.services.turn_journal.ledger import TurnEventLedger
+
+        ledger = TurnEventLedger()
+        events = await ledger.list_events(
+            session_id, limit=64, latest_first=False)
+    except Exception:  # noqa: BLE001 — 无 DB / 账本关闭时诚实留空
+        return out
+    if not events:
+        return out
+    from app.services.turn_journal.ledger import TERMINAL_TURN_KIND
+
+    by_turn: Dict[str, List[Dict[str, Any]]] = {}
+    for event in events:
+        by_turn.setdefault(str(event.get("turn_id") or ""), []).append(event)
+    for t_id, rows in by_turn.items():
+        terminal = any(e.get("kind") == TERMINAL_TURN_KIND for e in rows)
+        if not terminal or not t_id:
+            continue
+        # settled turn：只冻结 receipt 事实（tool 终态 + mutation 回执）。
+        for e in rows:
+            kind = e.get("kind")
+            if kind in ("tool_succeeded", "tool_failed", "map_mutated"):
+                detail = e.get("detail") or {}
+                out["receipts"].append({
+                    "kind": str(kind),
+                    "tool": str(detail.get("tool") or ""),
+                    "tool_call_id": str(e.get("causal_id") or ""),
+                    "turn_id": t_id,
+                    "ok": kind != "tool_failed",
+                })
+    out["receipts"].sort(key=lambda r: (r["turn_id"], r["tool_call_id"]))
+    out["receipts"] = out["receipts"][-MAX_RECEIPTS:]
+    # 未终局 turn：悬挂步骤分类（resume.py 保守词表）——待执行面。
+    # build_recovery_plan_sync 是同步 DB 读，to_thread 包裹（resume.py 同款）。
+    try:
+        from app.services.turn_journal.resume import build_recovery_plan_sync
+        import asyncio
+
+        plan = await asyncio.to_thread(build_recovery_plan_sync, ledger, session_id)
+        for hang_turn in plan.get("unsettled_turns", []):
+            for hang in hang_turn.get("hanging_steps", []):
+                out["unsettled"].append({
+                    "step_id": hang.get("step_id") or "",
+                    "tool": hang.get("tool") or "",
+                    "classification": hang.get("classification") or "",
+                    "reason": hang.get("reason") or "",
+                })
+    except Exception:  # noqa: BLE001
+        pass
+    out["unsettled"] = out["unsettled"][:MAX_STEP_ENTRIES]
+    return out
+
+
+def _plan_step_facts(plan: Any) -> Dict[str, Any]:
+    """envelope 步骤 → completed / pending（含状态原因，计划序确定性）。"""
+    completed: List[Dict[str, Any]] = []
+    pending: List[Dict[str, Any]] = []
+    for step in getattr(plan, "steps", None) or []:
+        status = str(getattr(step, "status", "") or "")
+        goal = _bound_text(getattr(step, "goal", ""), MAX_STEP_TEXT)
+        if status == "succeeded":
+            latest = step.latest_evidence()
+            completed.append({
+                "step_id": str(getattr(step, "id", "") or ""),
+                "goal": goal,
+                "evidence_ref": str(getattr(latest, "ref", "") or "") if latest else "",
+            })
+        elif status in ("pending", "running", "failed", "cancelled", "skipped"):
+            reason = {
+                "pending": "awaiting execution",
+                "running": "in flight at checkpoint (unsettled)",
+                "failed": "failed — needs repair or replan",
+                "cancelled": "cancelled by user or system",
+                "skipped": "skipped — confirm still required",
+            }.get(status, "unknown status")
+            latest = step.latest_evidence()
+            if latest is not None and getattr(latest, "error", ""):
+                reason = _bound_text(latest.error, 200)
+            pending.append({
+                "step_id": str(getattr(step, "id", "") or ""),
+                "goal": goal,
+                "status": status,
+                "reason": reason,
+            })
+        if len(completed) >= MAX_STEP_ENTRIES and len(pending) >= MAX_STEP_ENTRIES:
+            break
+    return {
+        "completed": completed[:MAX_STEP_ENTRIES],
+        "pending": pending[:MAX_STEP_ENTRIES],
+    }
+
+
+def _build_payload(
+    *,
+    session_id: str,
+    sequence: int,
+    plan: Any,
+    mapspec: Dict[str, Any],
+    summary: Dict[str, Any],
+    durable: Dict[str, Any],
+    journal: Dict[str, Any],
+    turn_id: str,
+    source: str,
+    compaction: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    goal_text = _bound_text(getattr(plan, "user_goal", "") if plan else "", MAX_GOAL_TEXT)
+    steps = _plan_step_facts(plan) if plan is not None else {"completed": [], "pending": []}
+    payload: Dict[str, Any] = {
+        "v": CHECKPOINT_VERSION,
+        "schema": CHECKPOINT_SCHEMA,
+        "session_id": session_id,
+        "sequence": int(sequence),
+        "checkpoint_id": "",
+        "task": {
+            "goal_text": goal_text,
+            "goal_source": "plan" if goal_text else "unknown",
+            "turn_id": str(turn_id or ""),
+        },
+        "completed": steps["completed"],
+        "pending": steps["pending"],
+        "mapspec": {"revision": mapspec.get("revision")},
+        "refs": sorted(
+            durable.get("refs", []),
+            key=lambda r: str(r.get("ref") or ""),
+        )[:MAX_REFS],
+        "receipts": journal.get("receipts", [])[:MAX_RECEIPTS],
+        "unsettled": journal.get("unsettled", []),
+        "user_locks": {
+            "locked_layers": mapspec.get("user_locks", {}).get("locked_layers", []),
+            **{
+                k: summary.get("user_constraints", {}).get(k)
+                for k in ("hidden_layers", "label_overrides", "active_frame")
+                if summary.get("user_constraints", {}).get(k) is not None
+            },
+        },
+        "jobs": [
+            {"id": str(j.get("id") or ""), "status": str(j.get("status") or "")}
+            for j in summary.get("durable_jobs", [])[:MAX_JOBS]
+        ],
+        "invalid_source_refs": summary.get("invalid_source_refs", [])[:MAX_REFS],
+        "budget": durable.get("budget", {}),
+        "compaction": compaction or {},
+        "source": str(source or "settle"),
+        "created_at": time.time(),
+        "fingerprint": "",
+    }
+    revision = payload["mapspec"]["revision"]
+    payload["checkpoint_id"] = (
+        f"cc-{session_id[:12]}-c{sequence}-r{revision if revision is not None else 0}"
+    )
+    fingerprint_input = {
+        k: v for k, v in payload.items() if k not in _VOLATILE_KEYS
+    }
+    payload["fingerprint"] = content_fingerprint(fingerprint_input)
+    return payload
+
+
+async def build_continuation_checkpoint(
+    session_id: str,
+    *,
+    turn_id: str = "",
+    source: str = "settle",
+    refs: Optional[List[Dict[str, Any]]] = None,
+    compaction: Optional[Dict[str, Any]] = None,
+    store: Any = None,
+) -> Dict[str, Any]:
+    """冻结当前续作位置（只读权威 + 投影；绝不写权威）。"""
+    plan = await _load_plan(session_id, store=store)
+    mapspec = await _mapspec_facts(session_id)
+    summary = await _summary_facts(session_id)
+    durable = await _durable_facts(session_id, refs)
+    journal = await _journal_facts(session_id, turn_id=turn_id)
+    previous = await load_continuation_checkpoint(session_id, store=store)
+    sequence = 1
+    if isinstance(previous, dict) and not previous.get("_unknown_version") \
+            and not previous.get("_unavailable"):
+        try:
+            sequence = int(previous.get("sequence") or 0) + 1
+        except (TypeError, ValueError):
+            sequence = 1
+    return _build_payload(
+        session_id=session_id,
+        sequence=sequence,
+        plan=plan,
+        mapspec=mapspec,
+        summary=summary,
+        durable=durable,
+        journal=journal,
+        turn_id=turn_id,
+        source=source,
+        compaction=compaction,
+    )
+
+
+async def save_continuation_checkpoint(
+    session_id: str,
+    checkpoint: Dict[str, Any],
+    *,
+    store: Any = None,
+) -> bool:
+    """alias 最新指针写入（kernel ring 同款既有资源；增值绝不阻断）。"""
+    if not isinstance(checkpoint, dict) or \
+            checkpoint.get("schema") != CHECKPOINT_SCHEMA:
+        return False
+    try:
+        backend = store if store is not None else _default_store()
+        ref_id = await backend.resolve_alias(session_id, CHECKPOINT_ALIAS)
+        if ref_id != CHECKPOINT_ALIAS:
+            if not await backend.overwrite(session_id, ref_id, checkpoint):
+                new_ref = await backend.store(
+                    session_id, checkpoint, prefix=CHECKPOINT_PREFIX)
+                await backend.set_alias(session_id, new_ref, CHECKPOINT_ALIAS)
+        else:
+            new_ref = await backend.store(
+                session_id, checkpoint, prefix=CHECKPOINT_PREFIX)
+            await backend.set_alias(session_id, new_ref, CHECKPOINT_ALIAS)
+        return True
+    except Exception:  # noqa: BLE001 — 检查点是增值，绝不阻断 turn
+        logger.warning(
+            "[continuation-checkpoint] save failed session=%s", session_id,
+            exc_info=True,
+        )
+        return False
+
+
+async def load_continuation_checkpoint(
+    session_id: str,
+    *,
+    store: Any = None,
+) -> Optional[Dict[str, Any]]:
+    """读最新检查点；typed 三态：v1 投影 / unknown_version / unavailable。"""
+    try:
+        backend = store if store is not None else _default_store()
+        ref_id = await backend.resolve_alias(session_id, CHECKPOINT_ALIAS)
+        if ref_id == CHECKPOINT_ALIAS:
+            return None
+        data = await backend.get(session_id, ref_id)
+    except Exception:  # noqa: BLE001 — fail closed（typed），不冒充缺席
+        logger.warning(
+            "[continuation-checkpoint] load failed session=%s", session_id,
+            exc_info=True,
+        )
+        return {"_unavailable": True, "reason_code": "store_unavailable"}
+    if not isinstance(data, dict):
+        return None
+    if data.get("schema") != CHECKPOINT_SCHEMA or data.get("v") != CHECKPOINT_VERSION:
+        return {
+            "_unknown_version": True,
+            "schema": data.get("schema"),
+            "v": data.get("v"),
+        }
+    return data
+
+
+async def inspect_continuation(
+    session_id: str,
+    *,
+    store: Any = None,
+) -> Dict[str, Any]:
+    """四态任务位置视图（只读；歧义呈有限选项，绝不执行副作用）。"""
+    checkpoint = await load_continuation_checkpoint(session_id, store=store)
+    if checkpoint is None:
+        return {"status": "absent", "session_id": session_id}
+    if checkpoint.get("_unavailable"):
+        return {
+            "status": "blocked",
+            "reason_code": "store_unavailable",
+            "session_id": session_id,
+        }
+    if checkpoint.get("_unknown_version"):
+        return {
+            "status": "blocked",
+            "reason_code": "unknown_checkpoint_version",
+            "schema": checkpoint.get("schema"),
+            "session_id": session_id,
+        }
+
+    completed = list(checkpoint.get("completed") or [])
+    pending = list(checkpoint.get("pending") or [])
+    needs_revalidation: List[Dict[str, Any]] = []
+    for entry in checkpoint.get("refs", [])[:MAX_REFS]:
+        verdict = await _revalidate_ref(session_id, entry)
+        if verdict != "unchanged":
+            needs_revalidation.append({
+                "ref": entry.get("ref") or "",
+                "verdict": verdict,
+            })
+    unrecoverable: List[Dict[str, Any]] = []
+    plan = await _load_plan(session_id, store=store)
+    if plan is None:
+        unrecoverable.append({
+            "authority": "session_plan",
+            "reason": "plan envelope absent — goal/steps cannot resume",
+        })
+    candidates = [
+        {
+            "step_id": p.get("step_id") or "",
+            "goal": p.get("goal") or "",
+            "suggestion": "resume" if p.get("status") in ("pending", "running")
+            else "replan",
+            "reason": p.get("reason") or "",
+        }
+        for p in pending[:MAX_CANDIDATES]
+    ]
+    return {
+        "status": "ok",
+        "session_id": session_id,
+        "checkpoint_id": checkpoint.get("checkpoint_id") or "",
+        "fingerprint": checkpoint.get("fingerprint") or "",
+        "sequence": checkpoint.get("sequence"),
+        "task_position": {
+            "completed": completed,
+            "pending": pending,
+            "needs_revalidation": needs_revalidation,
+            "unrecoverable": unrecoverable,
+        },
+        "next_step_candidates": candidates,
+    }
+
+
+async def _revalidate_ref(session_id: str, entry: Dict[str, Any]) -> str:
+    """单 ref 再验证（WP4 词表；verify-not-assume——无证据只判 unknown）。
+
+    - ``session_data_manager.has`` 为 False → ``stale``（引用对象已不在）；
+    - liveness 面异常/不可用 → ``unknown``（绝不猜 live）；
+    - 指纹缺失的条目只有 liveness 证据 → ``unchanged`` 只在「has 且指纹
+      未变」时成立；本投影只有存时指纹，无现读指纹（descriptor 现读
+      属 WP4 接线），故 has=True 且带指纹 → ``unchanged``（保守沿用
+      durable_context 累积指纹语义），has=True 无指纹 → ``unknown``。
+    """
+    ref = str(entry.get("ref") or "")
+    if not ref:
+        return "unknown"
+    try:
+        from app.services.session_data import session_data_manager
+
+        live = bool(session_data_manager.has(session_id, ref))
+    except Exception:  # noqa: BLE001 — liveness 面不可用 ≠ 对象消失
+        return "unknown"
+    if not live:
+        return "stale"
+    return "unchanged" if entry.get("fingerprint") else "unknown"
+
+
+async def refresh_after_settle(
+    session_id: str,
+    turn_id: str,
+    *,
+    source: str = "settle",
+    compaction: Optional[Dict[str, Any]] = None,
+) -> None:
+    """生产点包装：构建并保存最新检查点（全链 never-raise）。
+
+    调用方（Pi bridge settle seam / WP3 compaction 事件消费）以增值投影
+    待之：任何失败只留日志，绝不影响结算/事件语义。
+    """
+    try:
+        checkpoint = await build_continuation_checkpoint(
+            session_id, turn_id=turn_id, source=source, compaction=compaction,
+        )
+        saved = await save_continuation_checkpoint(session_id, checkpoint)
+        if not saved:
+            logger.info(
+                "[continuation-checkpoint] settle refresh not persisted "
+                "session=%s turn=%s", session_id, turn_id,
+            )
+    except Exception:  # noqa: BLE001 — 增值投影，绝不阻断调用方
+        logger.warning(
+            "[continuation-checkpoint] settle refresh failed session=%s "
+            "turn=%s", session_id, turn_id, exc_info=True,
+        )
+
+
+def _default_store() -> Any:
+    from app.services.session_data import session_data_manager
+
+    return session_data_manager

@@ -2309,6 +2309,21 @@ class PiBridge:
                     session_id, turn_id,
                 )
                 await self._safe_kernel_end_turn(session_id, turn_id, status)
+        # GOAL-20261129-01 WP2：settled turn 的续作检查点投影刷新（增值、
+        # never-raise——检查点失败绝不影响结算语义；幂等重复结算路径由
+        # 相位门闩在上游拦截，此处只在真实结算 seam 到达一次）。
+        if session_id:
+            try:
+                from app.services.chat.continuation_checkpoint import (
+                    refresh_after_settle,
+                )
+
+                await refresh_after_settle(session_id, turn_id)
+            except Exception:  # noqa: BLE001 — 增值投影，绝不阻断结算
+                logger.debug(
+                    "[PiBridge] continuation checkpoint refresh failed "
+                    "session=%s turn=%s", session_id, turn_id, exc_info=True,
+                )
         # WP2/WP3（GOAL-20261127-01）：turn 结局 → 路由健康表的**成功**回写
         # （completed = provider 真实完成了本 turn → 清冷却/失败计数，与
         # ChatEngine observe_outcome 成功语义同源）。失败方向不在此记录 ——
