@@ -14,7 +14,11 @@ import pytest
 from unittest.mock import MagicMock, patch, AsyncMock
 import unittest.mock
 
-from app.services.chat.pi_rpc_client import PiRpcClient, PiRpcError
+from app.services.chat.pi_rpc_client import (
+    PiRpcClient,
+    PiRpcError,
+    PiVendorReportedError,
+)
 
 
 class DummyPipe:
@@ -311,6 +315,65 @@ async def test_start_can_respawn_after_natural_death(monkeypatch, tmp_path):
 
     # start() did NOT early-return - it assigned the spawned process.
     assert client._process is mock_proc, "start() should have spawned a new process, not early-returned"
+
+
+@pytest.mark.asyncio
+async def test_vendor_rejection_raises_vendor_reported_subclass(monkeypatch, tmp_path):
+    """GOAL-20261128-01：vendor 以 success:false 明确拒绝 → PiVendorReportedError
+    （PiRpcError 子类：既有 except PiRpcError 处理照旧生效）。"""
+    client = PiRpcClient(pi_rpc_entry=tmp_path / "rpc-entry.js")
+    future: asyncio.Future = asyncio.get_running_loop().create_future()
+    client._pending_requests["7"] = future
+
+    await client._handle_response({
+        "id": "7", "type": "response", "command": "prompt",
+        "success": False, "error": "No API key found for the selected model",
+    })
+
+    exc = future.exception()
+    assert isinstance(exc, PiVendorReportedError)
+    assert isinstance(exc, PiRpcError)
+    assert str(exc) == "No API key found for the selected model"
+    assert client._pending_requests == {}
+    # 成功响应不受影响
+    ok: asyncio.Future = asyncio.get_running_loop().create_future()
+    client._pending_requests["8"] = ok
+    await client._handle_response({"id": "8", "type": "response", "success": True, "data": {"x": 1}})
+    assert ok.result() == {"x": 1}
+
+
+@pytest.mark.asyncio
+async def test_start_resets_stderr_diagnostics_per_generation(monkeypatch, tmp_path):
+    """GOAL-20261128-01：stderr 诊断环按代归属 —— respawn 即新环。否则上一代
+    的 models.json 配置块会残留，把新一代的传输失败误判成配置错误。"""
+    import app.api.routes.pi_tools  # noqa: F401 — 同上：预热 import 链
+
+    entry = tmp_path / "rpc-entry.js"
+    entry.write_text("// stub", encoding="utf-8")
+    monkeypatch.setattr(
+        "app.services.chat.pi_native_surface.dump_surface_file",
+        lambda _p: tmp_path / "native-tools.json",
+    )
+    client = PiRpcClient(pi_rpc_entry=entry)
+    previous_ring = client.stderr_diagnostics
+    previous_ring.record("Warning: models.json error: Invalid models.json schema:")
+    assert "models_config" in previous_ring.typed_projection()
+
+    mock_proc = MagicMock()
+    mock_proc.poll.return_value = None
+    mock_proc.stdin = MagicMock()
+
+    with patch.object(PiRpcClient, "_read_responses", new_callable=AsyncMock), \
+         patch.object(PiRpcClient, "_read_stderr", new_callable=AsyncMock), \
+         patch("app.services.chat.pi_rpc_client.subprocess.Popen", return_value=mock_proc), \
+         patch("app.api.routes.pi_tools.get_bridge_secret", return_value="test-secret"), \
+         patch.object(PiRpcClient, "_wait_for_ready", new_callable=AsyncMock):
+        await client.start()
+
+    assert client.stderr_diagnostics is not previous_ring
+    assert client.stderr_diagnostics.typed_projection() == {
+        "window_lines": 0, "vendor_diagnostic_lines": 0,
+    }
 
 
 async def test_pi_rpc_client_fail_all_pending_resolves_futures():

@@ -33,16 +33,25 @@ v1.6.1→v1.7.0 的 diff 规模（781 commits、1400 files、+115317/−23832）
 2. **唯一新增消费面（C25）**：无效 models.json →
    `{type:"warning", message:"models.json error: ..."}` 进 runtime diagnostics，
    RPC 模式经 stderr 在启动与 rebind 两时机可见（上游 #12523；warning 不致命）。
-   宿主消费：`classify_stderr_diagnostic()` 纯分类（只认 models.json 锚点）→
-   `PiStderrDiagnostics.typed_projection()` 从**已脱敏**的环内存储行派生
-   封闭词表投影（配置诊断块 severity/message/detail + 计数）→
-   `GET /chat/sessions/{id}/runtime` 的 `vendor_diagnostics`。**原始 stderr 行
-   不出进程**：环是 worker 进程级累计状态（池默认 1，所有会话共用），含他会话
-   turn 的 provider 观测行与扩展文本，绑定门控挡不住被绑定会话读到此前他会话
-   的行；typed 块是进程级配置诊断，与同响应的 `provider_health` 同属「进程级
-   运营元数据」，故不设会话绑定门控。provider 失败视图的权威在路由健康表，
-   不在此重复。诊断消息含 `File: <绝对路径>`，脱敏（路径/URL/秘密形态）是
-   投影硬前提。
+   宿主消费：`classify_stderr_diagnostic()` 纯分类（只认 models.json 锚点；
+   typed `category` 封闭词表）→ `PiStderrDiagnostics.typed_projection()` 从
+   **已脱敏**的环内存储行派生封闭词表投影（`models_config{category,
+   severity, detail}` + 计数）→ `GET /chat/sessions/{id}/runtime` 的
+   `vendor_diagnostics`。**块内没有自由文本通道，原始 stderr 行不出进程**：
+   环是 worker 进程级累计状态（池默认 1，所有会话共用，按 spawn 代重置），
+   含他会话 turn 的 provider 观测行与扩展文本，绑定门控挡不住被绑定会话读到
+   此前他会话的行；锚点行自由文本形态不可预期（Node `JSON.parse` 报错内嵌
+   源码片段）。typed 块是进程级配置诊断，与同响应的 `provider_health` 同属
+   「进程级运营元数据」，故不设会话绑定门控。provider 失败视图的权威在路由
+   健康表，不在此重复。
+   turn 级：vendor 明确拒绝 prompt（`PiVendorReportedError`）且本代环里有配置
+   块 → `pi_models_config_error` → SSE `error_class = config_error`（不可重试）。
+   此前该情形归 `pi_send_error → transport_error`（可重试）。
+2b. **失败类别区分（WP3）**：在既有词表上加 typed 标签——`FailureKind`
+   增 `auth_failure`（401/403，此前 `unknown`）、`not_found`（404，此前
+   `unsupported`），`TurnErrorClass` 增 `config_error`。前两者只改标签、
+   路由中性（健康表沿用原通用路径，逐字段测试锁定）。六类失败的权威面映射
+   见 `docs/PI_RUNTIME_CONTRACT.md` §13.1。
 3. **`--agent-dir`（C26）= compatible**：flag 先于 mode 分发改写
    `process.env[PI_CODING_AGENT_DIR]` → RPC 模式可用；但宿主 spawn 已用 env
    注入同一机制，**不改 spawn**。探针契约锁「flag 形态可用」事实；上游无

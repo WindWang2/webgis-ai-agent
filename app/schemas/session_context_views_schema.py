@@ -137,8 +137,10 @@ class SessionRuntimeResponse(BaseModel):
     vendor_diagnostics = vendor stderr 诊断的 typed 投影（GOAL-20261128-01
     WP3）：进程级配置诊断，与 provider_health 同属「进程级运营元数据」；
     ``available=true`` 时含环内行数、vendor 诊断行计数与最后一条 models.json
-    诊断块（severity + 有界 message/detail），不可达时 available=false +
-    reason。**原始 stderr 行不出进程**；文本均已脱敏（路径/URL/秘密形态）。
+    诊断块（``models_config{category, severity, detail}``：category 为封闭词表，
+    detail 只含正则提取的 token、形态校验的 typebox 条目与常量
+    ``File: <path>``），不可达时 available=false + reason。**原始 stderr 行与
+    锚点行自由文本都不出进程**；出面的文本经路径/URL/秘密形态净化。
     """
 
     model_config = ConfigDict(extra="allow")

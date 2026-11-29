@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -1317,6 +1318,113 @@ async def test_v170_surface_exposes_no_image_generation_tools(harness):
         name and ("image" in name.lower() or "generate" in name.lower())
         for name in executed
     ), executed
+
+
+async def _real_stderr_typed_projection(tmp: Path, models_json: "str | None") -> dict:
+    """真实 rpc-entry 的 stderr **字节** → 宿主真实 ``PiRpcClient._read_stderr``
+    读循环 → ``typed_projection()``。
+
+    单测里的投影用例喂的是手写行；本helper 让宿主投影吃真实 vendor 字节
+    （review round 2 建议的 stderr 字节 golden）。``models_json=None`` 表示把
+    models.json 建成**目录**（load_error 形态）。不带 --extension：只看 vendor
+    自身的配置诊断，避免扩展噪声。
+    """
+    import subprocess as sp
+
+    from app.services.chat.pi_rpc_client import PiRpcClient
+
+    agent_dir = tmp / f"agentdir_{time.monotonic_ns()}"
+    agent_dir.mkdir()
+    target = agent_dir / "models.json"
+    if models_json is None:
+        target.mkdir()
+    else:
+        target.write_text(models_json, encoding="utf-8")
+    env = {
+        **os.environ,
+        "PI_CODING_AGENT_DIR": str(agent_dir),
+        "PI_SESSION_DIR": str(agent_dir / "sessions"),
+        "PI_OFFLINE": "1", "PI_SKIP_VERSION_CHECK": "1",
+    }
+    proc = sp.Popen(
+        ["node", str(_vendor_entry()), "--mode", "rpc", "--no-session",
+         "--no-builtin-tools"],
+        stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.PIPE, env=env,  # 二进制管道（同生产）
+    )
+    client = PiRpcClient(pi_rpc_entry=tmp / "unused-entry.js")
+    reader = asyncio.ensure_future(client._read_stderr(proc))
+    try:
+        # File 行紧跟锚点行（同一次 console.error）—— 它到齐即块完整。
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            block = client.stderr_diagnostics.typed_projection().get("models_config")
+            if block and "File: <path>" in block["detail"]:
+                break
+            await asyncio.sleep(0.1)
+        await asyncio.sleep(0.3)  # 让紧随其后的诊断行（块终止行）也进环
+    finally:
+        proc.kill()
+        proc.wait(timeout=10)
+        await asyncio.wait_for(reader, 10)  # kill → EOF → 读循环自行退出
+    return client.stderr_diagnostics.typed_projection()
+
+
+async def test_v170_typed_projection_eats_real_vendor_stderr_bytes(tmp_path: Path):
+    """C25 / review round 2：宿主 typed 投影吃**真实 vendor stderr 字节**
+    （经真实读循环），三类配置失败各自的 category 与 detail 形态。
+
+    - schema_invalid：typebox 条目按形态出面，路径出常量 ``File: <path>``；
+    - parse_error：Node ``JSON.parse`` 报错内嵌 ~20 字符**源码片段**（实测可
+      带出 models.json 字面值）—— 锚点行自由文本整体不出面，字面值零命中；
+    - load_error：只出 errno token。
+    三类都不得出现服务器绝对路径。
+    """
+    from app.services.chat.pi_rpc_client import MODELS_JSON_CATEGORIES
+
+    def _assert_closed(proj: dict) -> None:
+        """块外只剩计数；块里只有 category/severity/detail；服务器路径不出面。"""
+        assert set(proj) == {"window_lines", "vendor_diagnostic_lines", "models_config"}
+        assert set(proj["models_config"]) == {"category", "severity", "detail"}
+        assert proj["models_config"]["category"] in MODELS_JSON_CATEGORIES
+        assert str(tmp_path) not in json.dumps(proj)
+
+    # 1) schema 非法（上游 #12523 的复现形状）
+    proj = await _real_stderr_typed_projection(tmp_path, json.dumps({
+        "providers": {"webgis": {
+            "baseUrl": "http://127.0.0.1:9/v1", "api": "openai-completions",
+            "apiKey": "$STUB_KEY",
+            "models": [{"id": "stub-model", "name": "stub-model", "reasoning": False,
+                        "contextWindow": "32000"}],
+        }},
+    }))
+    block = proj["models_config"]
+    assert block["category"] == "schema_invalid", block
+    assert block["severity"] == "warning"
+    assert block["detail"] == [
+        "- providers.webgis.models.0.contextWindow: must be number",
+        "File: <path>",
+    ], block
+    _assert_closed(proj)
+
+    # 2) JSON 语法错紧挨字面密钥：片段不得穿过投影
+    proj = await _real_stderr_typed_projection(
+        tmp_path, '{"providers": {"webgis": {"apiKey":: "TOPSECRETVALUE1234567890"}}}',
+    )
+    block = proj["models_config"]
+    assert block["category"] == "parse_error", block
+    assert block["detail"][-1] == "File: <path>", block
+    blob = json.dumps(proj, ensure_ascii=False)
+    for leaked in ("TOPSECR", "TOPSECRETVALUE", "apiKey", "Unexpected token"):
+        assert leaked not in blob, leaked
+    _assert_closed(proj)
+
+    # 3) models.json 不可读（建成目录 → EISDIR）
+    proj = await _real_stderr_typed_projection(tmp_path, None)
+    block = proj["models_config"]
+    assert block["category"] == "load_error", block
+    assert "errno EISDIR" in block["detail"], block
+    assert block["detail"][-1] == "File: <path>", block
+    _assert_closed(proj)
 
 
 async def test_graceful_stdin_eof_shutdown_and_adjacent_sigterm(harness):

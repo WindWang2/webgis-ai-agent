@@ -282,8 +282,8 @@ async def test_runtime_vendor_diagnostics_typed_only_for_unbound_session(
     assert diag["window_lines"] == 6
     assert diag["vendor_diagnostic_lines"] == 2
     assert diag["models_config"] == {
+        "category": "schema_invalid",
         "severity": "warning",
-        "message": "Invalid models.json schema:",
         "detail": [
             "- providers.webgis.models.0.contextWindow: must be number",
             "File: <path>",

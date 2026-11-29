@@ -35,7 +35,7 @@ import weakref
 from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
-from app.agent_pi_bridge import PiRpcError
+from app.agent_pi_bridge import PiRpcError, PiVendorReportedError
 from app.lib.redaction import scrub_secret_strings
 
 
@@ -274,13 +274,43 @@ def parse_provider_observation(line: "str | bytes") -> Optional[dict]:
 # 其余 vendor 诊断不发明子类。severity 直接取前缀（warning ≠ fatal：vendor
 # 只对 type:"error" 才 exit(1)，宿主不得把 warning 升级为致命，也不得吞掉）。
 #
-# **原始 stderr 行不出进程**（GOAL-20261128-01 R1-P1-1）：环是 worker 进程级
-# 累计状态（PI_BRIDGE_POOL_SIZE 默认 1 —— 所有会话共用一个 worker），含他会话
-# turn 的 provider 观测行与扩展文本；绑定门控挡不住"被绑定会话读到此前他会话
-# 的行"。API 面只暴露 typed_projection() 的封闭词表投影（配置诊断块 + 计数）；
-# provider 失败的权威视图在路由健康表（GOAL-20261127-01），不在此重复。
+# **原始 stderr 行与锚点行自由文本都不出进程**（GOAL-20261128-01 R1-P1-1 /
+# R2-P3-1）：环是 worker 进程级累计状态（PI_BRIDGE_POOL_SIZE 默认 1 —— 所有
+# 会话共用一个 worker），含他会话 turn 的 provider 观测行与扩展文本；而锚点行
+# 自由文本形态不可预期（Node JSON.parse 的报错会内嵌 ~20 字符**源码片段**，
+# 可带出 models.json 里的字面值）。API 面只暴露 typed_projection()：封闭词表
+# category + 按形态校验的 typebox 条目 + 正则提取的 token + 常量；全文留在
+# 进程内（停机日志 / `[PiStderrDiagnostic]` WARNING 日志）。provider 失败的
+# 权威视图在路由健康表（GOAL-20261127-01），不在此重复。
 _MODELS_JSON_ERROR_RE = re.compile(r"^(Error|Warning): models\.json error:( .*)?$")
 _URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+
+#: category 封闭词表 → 上游字面锚点（model-config.ts load() 的三种失败 +
+#: model-runtime.ts getError() 的两类附加来源）。顺序即优先级；全部不中 →
+#: "unknown"（诚实未知，不猜）。前三类经真实 rpc-entry 实测（契约车道）；
+#: 后两类仅源码锚定（model-runtime.ts:515-519），未在真实 vendor 上复现。
+_MODELS_JSON_CATEGORY_ANCHORS: "tuple[tuple[str, re.Pattern[str]], ...]" = (
+    ("schema_invalid", re.compile(r"^Invalid models\.json schema:")),
+    ("parse_error", re.compile(r"^Failed to parse models\.json:")),
+    ("load_error", re.compile(r"^Failed to load models\.json:")),
+    ("provider_composition", re.compile(r'^Provider "')),
+    ("availability_refresh", re.compile(r"^Availability refresh: ")),
+)
+MODELS_JSON_CATEGORIES = tuple(
+    name for name, _ in _MODELS_JSON_CATEGORY_ANCHORS
+) + ("unknown",)
+
+#: typebox 条目形态（上游格式串 ``  - ${formatValidationPath(error)}:
+#: ${error.message}``，model-config.ts:197）：path 是 instancePath 的 ``.``
+#: 连接串 —— 无空白、无冒号。只有 schema_invalid 类的块接纳条目。
+_TYPEBOX_ITEM_RE = re.compile(r"^- (?P<path>[^\s:]{1,200}): (?P<message>\S.*)$")
+#: 锚点行自由文本里允许出面的 token（只投影匹配到的那一小段，其余丢弃）。
+_PARSE_POSITION_RES = (
+    re.compile(r"\(line (?P<line>\d+) column (?P<column>\d+)\)"),
+    re.compile(r"\bat position (?P<position>\d+)"),
+)
+_ERRNO_CODE_RE = re.compile(r"\bE[A-Z]{2,11}\b")
+_COMPOSITION_PROVIDER_RE = re.compile(r'^Provider "(?P<provider>[A-Za-z0-9_.-]{1,64})"')
 
 
 def _redact_for_api(text: str) -> str:
@@ -289,13 +319,34 @@ def _redact_for_api(text: str) -> str:
     return scrub_secret_strings(_URL_RE.sub("<url>", text))
 
 
+def _anchor_tokens(category: str, text: str) -> list[str]:
+    """锚点行自由文本 → 允许出面的 token（匹配不到即空；其余文本丢弃）。"""
+    tokens: list[str] = []
+    if category == "parse_error":
+        for pattern in _PARSE_POSITION_RES:
+            match = pattern.search(text)
+            if match:
+                tokens.append(
+                    "at " + " ".join(f"{k} {v}" for k, v in match.groupdict().items())
+                )
+    elif category == "load_error":
+        match = _ERRNO_CODE_RE.search(text)
+        if match:
+            tokens.append(f"errno {match.group(0)}")
+    elif category == "provider_composition":
+        match = _COMPOSITION_PROVIDER_RE.match(text)
+        if match:
+            tokens.append(f"provider {match.group('provider')}")
+    return tokens
+
+
 def classify_stderr_diagnostic(line: "str | bytes") -> Optional[dict]:
     """stderr 行 → models.json 诊断锚点的 typed 分类，或 None（非锚点行）。
 
-    返回 ``{"kind": "models_config_invalid", "severity": "warning"|"error",
-    "message": <≤200 字符>}``。本函数**只做分类与长度截断，不承担脱敏**：
-    安全投影由 :meth:`PiStderrDiagnostics.typed_projection` 对环内已脱敏的
-    存储行派生。
+    返回 ``{"kind": "models_config_diagnostic", "category": <封闭词表
+    MODELS_JSON_CATEGORIES>, "severity": "warning"|"error", "text": <锚点后
+    ≤200 字符>}``。``text`` 只供进程内派生 token，**绝不直接出面**（见模块
+    注释）。本函数只做分类与长度截断，不承担脱敏。
     """
     if isinstance(line, bytes):
         line = line.decode("utf-8", errors="replace")
@@ -303,11 +354,16 @@ def classify_stderr_diagnostic(line: "str | bytes") -> Optional[dict]:
     match = _MODELS_JSON_ERROR_RE.match(plain)
     if match is None:
         return None
-    message = (match.group(2) or "").strip()
+    text = (match.group(2) or "").strip()[:200]
+    category = next(
+        (name for name, anchor in _MODELS_JSON_CATEGORY_ANCHORS if anchor.match(text)),
+        "unknown",
+    )
     return {
-        "kind": "models_config_invalid",
+        "kind": "models_config_diagnostic",
+        "category": category,
         "severity": "warning" if match.group(1) == "Warning" else "error",
-        "message": message[:200],
+        "text": text,
     }
 
 
@@ -419,13 +475,8 @@ class PiStderrDiagnostics:
         del self._lines[:-self._max_lines]
         self._total += 1
 
-    #: models.json 诊断块投影的续行上限（每行在 record 时已截断至 MAX_LINE_CHARS）。
+    #: models.json 诊断块投影的 detail 上限（typebox 条目 + token + File 行合计）。
     MODELS_CONFIG_MAX_DETAIL = 8
-    #: 块续行形态（上游事实，model-config.ts）：typebox 条目 ``- <path>: <msg>``
-    #: 与 ``File: <path>``。读循环入环前已 strip；这里按 strip 后形态判定，
-    #: 只认这两种前缀；其余行（含扩展 stderr 噪声、多源错误的自由文本）一律
-    #: 终止块，不进投影。
-    _BLOCK_CONTINUATION_PREFIXES = ("- ", "File: ")
 
     def snapshot(self) -> dict:
         return {"total_lines": self._total, "recent": list(self._lines)}
@@ -435,53 +486,67 @@ class PiStderrDiagnostics:
 
         从环内**已脱敏**的存储行派生（无第二状态），词表封闭：
 
-        - ``window_lines``：环内行数（≤ MAX_LINES）；
+        - ``window_lines``：环内非空行数（ANSI 剥离后；≤ MAX_LINES）；
         - ``vendor_diagnostic_lines``：其中 ``Error: `` / ``Warning: `` 前缀的
           vendor 诊断行数 —— **只计数**（文本不出进程）；
         - ``models_config``：**最后一条** models.json 诊断的 typed 块
-          ``{severity, message, detail[, detail_truncated]}``（无则缺席）。
-          message = 首行锚点后的文本；detail = 紧随其后的块续行。
+          ``{category, severity, detail[, detail_truncated]}``（无则缺席）。
 
-        原始环（含他会话 turn 的 provider 观测行、扩展文本）只经 ``snapshot()``
-        进程内停机日志，绝不进本投影 —— 诊断的可定位性靠 typed 块的 detail
-        （字段路径 + 校验消息），不靠回放原始行。
+        块内**没有自由文本通道**：category 是封闭词表（上游字面锚点）；detail
+        只含 ①锚点行里正则提取的 token（解析位置 / errno / provider id），
+        ②schema_invalid 块里按 ``- <path>: <msg>`` 形态校验的 typebox 条目，
+        ③常量 ``File: <path>``。其余任何行（下一条诊断、扩展 stderr、多源错误
+        的自由文本）都终止块，不进投影。锚点行自由文本与原始环只留在进程内
+        （停机日志 / ``[PiStderrDiagnostic]`` WARNING 日志）。
         """
-        window = list(self._lines)
+        plain_lines = [
+            plain
+            for plain in (
+                _ANSI_ESCAPE_RE.sub("", stored).strip() for stored in self._lines
+            )
+            if plain
+        ]
         vendor_diagnostic_lines = 0
         last_anchor: int | None = None
-        for idx, stored in enumerate(window):
-            if not is_stderr_diagnostic_line(stored):
+        for idx, plain in enumerate(plain_lines):
+            if not is_stderr_diagnostic_line(plain):
                 continue
             vendor_diagnostic_lines += 1
-            if classify_stderr_diagnostic(stored) is not None:
+            if classify_stderr_diagnostic(plain) is not None:
                 last_anchor = idx
         projection: dict = {
-            "window_lines": len(window),
+            "window_lines": len(plain_lines),
             "vendor_diagnostic_lines": vendor_diagnostic_lines,
         }
         if last_anchor is not None:
-            projection["models_config"] = self._models_config_block(window, last_anchor)
+            projection["models_config"] = self._models_config_block(plain_lines, last_anchor)
         return projection
 
-    def _models_config_block(self, window: list[str], start: int) -> dict:
-        anchor = classify_stderr_diagnostic(window[start])
+    def _models_config_block(self, plain_lines: list[str], start: int) -> dict:
+        anchor = classify_stderr_diagnostic(plain_lines[start])
         if anchor is None:  # defensive: caller passes a classified index
             return {}
-        detail: list[str] = []
+        detail = _anchor_tokens(anchor["category"], anchor["text"])
         truncated = False
-        for stored in window[start + 1:]:
-            candidate = stored.strip()
-            if is_stderr_diagnostic_line(stored) or not candidate.startswith(
-                self._BLOCK_CONTINUATION_PREFIXES
-            ):
+        for candidate in plain_lines[start + 1:]:
+            item: Optional[str] = None
+            if candidate.startswith("File: "):
+                item = "File: <path>"  # 常量：路径文本不出面
+            elif anchor["category"] == "schema_invalid":
+                typebox = _TYPEBOX_ITEM_RE.match(candidate)
+                if typebox:
+                    item = _redact_for_api(
+                        f"- {typebox.group('path')}: {typebox.group('message')}"
+                    )
+            if item is None:  # 下一条诊断 / 非续行形态 → 块结束
                 break
             if len(detail) >= self.MODELS_CONFIG_MAX_DETAIL:
                 truncated = True
                 continue
-            detail.append(_redact_for_api(candidate))
+            detail.append(item)
         block: dict = {
+            "category": anchor["category"],
             "severity": anchor["severity"],
-            "message": _redact_for_api(anchor["message"]),
             "detail": detail,
         }
         if truncated:
@@ -675,6 +740,11 @@ class PiRpcClient:
         # （reader finally 里与 flag 一起 set 的 event，这里与 flag 一起 clear）。
         self._process_died = False
         self._process_died_event.clear()
+        # ADR-0301 D5 / GOAL-20261128-01：stderr 诊断环按**代**归属 —— respawn
+        # 即新环：stop() 的 "this generation" 对账名副其实；typed 投影里的
+        # models.json 配置诊断也不会跨代残留，把新一代的传输失败误判成上一代
+        # 的配置错误（_prompt_send_failure 以环内有无配置块为证据）。
+        self._stderr_diagnostics = PiStderrDiagnostics()
         # G36（ADR-0291）：spawn 代计数（vision gate 的 get_state 缓存锚点；
         # 每次 respawn 自增，目录核对按新代重做）。
         # G37：新 spawn = 新运行代（respawn 后 vendor 会话/模型全部回到
@@ -1215,7 +1285,12 @@ class PiRpcClient:
             if response.get("success"):
                 future.set_result(response.get("data"))
             else:
-                future.set_exception(PiRpcError(response.get("error", "Unknown error")))
+                # vendor 进程存活并以 success:false 明确拒绝 —— 与宿主侧传输/
+                # 进程失败（下方各处 raise PiRpcError）区分为子类；既有
+                # `except PiRpcError` 处理全部照旧。
+                future.set_exception(
+                    PiVendorReportedError(response.get("error", "Unknown error"))
+                )
 
     def _fail_all_pending(self, reason: str) -> None:
         """审计 AGENT-05：Pi 退出时主动 fail 所有 pending future。"""

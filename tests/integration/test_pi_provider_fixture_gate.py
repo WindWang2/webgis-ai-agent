@@ -213,9 +213,9 @@ def test_provider_fixture_500_matrix(make_harness):
 
 
 def test_provider_fixture_401_no_blind_retry_signal(make_harness):
-    """F4：401 —— 观测面如实记录（宿主 classify=unknown 词表）；turn 恰一次
-    终态。重试策略权在 vendor（不盲重试的语义由 vendor 决定），宿主只保证
-    信号不丢、不伪造成功。"""
+    """F4：401 —— 观测面如实记录（宿主 classify=auth_failure；GOAL-20261128-01
+    WP3 起 typed，此前落 unknown）；turn 恰一次终态。重试策略权在 vendor
+    （不盲重试的语义由 vendor 决定），宿主只保证信号不丢、不伪造成功。"""
     from app.services.chat.model_runtime.health import get_llm_provider_health
     from app.services.chat.model_runtime.provider import classify_status_failure
 
@@ -235,9 +235,10 @@ def test_provider_fixture_401_no_blind_retry_signal(make_harness):
     health.reset()
     try:
         failure = classify_status_failure(401)
+        assert failure.value == "auth_failure"  # 认证失败（与配置无效/模型不存在可区分）
         health.record_failure("webgis", "m-fixture", kind=failure.value)
         snap = health.snapshot()["webgis/m-fixture"]
-        assert snap["last_failure_kind"] == failure.value  # unknown（诚实词表）
+        assert snap["last_failure_kind"] == "auth_failure"
         assert snap["rate_limited_recently"] is False
     finally:
         health.reset()

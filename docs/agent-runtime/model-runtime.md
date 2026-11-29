@@ -64,6 +64,9 @@ decision.fallback_chain # 有界候选链
 - `FailureKind`（§20 十类）：transport / timeout / rate_limit /
   provider_unavailable / unsupported / context_too_large /
   invalid_tool_schema / model_refusal / malformed_output / unknown；
+  另有 GOAL-20261128-01 WP3 的两类 typed 标签（**只改标签，路由中性**——
+  健康表对它们沿用此前 unknown / unsupported 的通用路径）：
+  `auth_failure`（401 / 403）、`not_found`（404：模型或端点不存在）；
 - `classify_status_failure(status, body)` / `classify_exception(exc)`；
 - `normalize_finish_reason` / `view_response`（归一化视图，replay/评测共用）；
 - `sanitize_provider_error(text)` —— **provider 错误体是不可信输入**（§39）：

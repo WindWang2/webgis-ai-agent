@@ -362,6 +362,129 @@ class TestPiBridgeSubprocessFlow:
         assert event_types[-1] == "done"
 
     @pytest.mark.asyncio
+    async def test_stream_prompt_rejected_with_models_config_diagnostic_is_config_error(self):
+        """GOAL-20261128-01 WP3 / J1：vendor 明确拒绝 prompt
+        (PiVendorReportedError) 且本代 stderr 环里有 models.json typed 配置
+        诊断 → 配置无效。此前它被归成可重试的 transport_error，文案还说
+        "可能已部分启动；请重试" —— 对确定性配置失败是误导。
+
+        error_class 必须是 config_error（不可重试），文案如实说明"未能启动、
+        重试无用"，只带封闭词表 category；原始 vendor 报错文本绝不进 SSE。
+        """
+        from app.agent_pi_bridge import PiVendorReportedError
+        from app.services.chat.error_taxonomy import is_retryable
+        from app.services.chat.pi_rpc_client import PiStderrDiagnostics
+
+        ring = PiStderrDiagnostics()
+        for raw in (
+            "Warning: models.json error: Invalid models.json schema:",
+            "  - providers.webgis.models.0.contextWindow: must be number",
+        ):
+            ring.record(raw)
+        rpc = MagicMock()
+        rpc.request = AsyncMock(side_effect=PiVendorReportedError(
+            "No API key found for the selected model.\n\nUse /login; see "
+            "/srv/secret/webgis/vendor/pi/docs/providers.md"
+        ))
+        rpc.events = asyncio.Queue()
+        rpc.stderr_diagnostics = ring
+        bridge = PiBridge(rpc=rpc)
+
+        events = [ev async for ev in bridge.stream_prompt("test")]
+
+        error_ev = next(e for e in events if "task_error" in e)
+        error_data = json.loads(error_ev.split("data: ", 1)[1])
+        assert error_data["error_class"] == "config_error"
+        assert is_retryable(error_data["error_class"]) is False
+        assert error_data["error"] == (
+            "The agent's model configuration is invalid (models.json "
+            "schema_invalid), so the request could not start. Retrying will "
+            "not help; an administrator must fix the model configuration."
+        )
+        # 原始 vendor 报错文本与 typebox 细节都不进 SSE 负载
+        for leaked in ("No API key", "Use /login", "/srv/secret", "contextWindow"):
+            assert leaked not in error_ev, leaked
+        event_types = [e.split("\n")[0].replace("event: ", "") for e in events if e.strip()]
+        assert event_types[-1] == "done"
+
+    @pytest.mark.asyncio
+    async def test_stream_prompt_send_failure_without_config_evidence_stays_transport_error(self):
+        """无证据不猜（分类失败的默认是既有 send_error，不是新类）：
+        ① 宿主侧 PiRpcError（传输/进程失败）—— 环里即使有配置块也沿用；
+        ② vendor 拒绝但环里没有配置块 —— 同样沿用（不做 vendor 报错文本
+        匹配：仓内先例以类型/证据分类，不解析文案）。"""
+        from app.agent_pi_bridge import PiVendorReportedError
+        from app.services.chat.pi_rpc_client import PiStderrDiagnostics
+
+        cases = [
+            ("host_side_failure_with_config_block",
+             PiRpcError("Pi process stopped"), True),
+            ("vendor_rejected_without_config_block",
+             PiVendorReportedError("No API key found for the selected model"), False),
+        ]
+        for name, exc, with_block in cases:
+            rpc = MagicMock()
+            rpc.request = AsyncMock(side_effect=exc)
+            rpc.events = asyncio.Queue()
+            ring = PiStderrDiagnostics()
+            if with_block:
+                ring.record("Warning: models.json error: Invalid models.json schema:")
+            rpc.stderr_diagnostics = ring
+            bridge = PiBridge(rpc=rpc)
+
+            events = [ev async for ev in bridge.stream_prompt("test")]
+
+            error_ev = next(e for e in events if "task_error" in e)
+            error_data = json.loads(error_ev.split("data: ", 1)[1])
+            assert error_data["error_class"] == "transport_error", name
+            assert error_data["error"] == PiBridge._PROMPT_SEND_ERROR_TEXT, name
+            assert "model configuration" not in error_ev, name
+
+    def test_prompt_send_failure_classifier_contract(self):
+        """``_prompt_send_failure`` 的封闭契约（非流路径的 ``rt_ev.settle``
+        同用它）：只有「vendor 明确拒绝」∧「环里有合法 typed 配置块」才判
+        配置无效；其余一律 ``pi_send_error``，且分类器自身绝不抛。"""
+        from app.agent_pi_bridge import PiVendorReportedError
+        from app.services.chat.pi_rpc_client import PiStderrDiagnostics
+
+        def _bridge(ring):
+            rpc = MagicMock()
+            rpc.events = asyncio.Queue()
+            if ring is not None:
+                rpc.stderr_diagnostics = ring
+            return PiBridge(rpc=rpc)
+
+        with_block = PiStderrDiagnostics()
+        with_block.record("Warning: models.json error: Failed to parse models.json: oops SECRET")
+        failure_class, text = _bridge(with_block)._prompt_send_failure(
+            PiVendorReportedError("vendor said SECRET"),
+        )
+        assert failure_class == "pi_models_config_error"
+        assert "models.json parse_error" in text
+        assert "SECRET" not in text and "oops" not in text  # 自由文本不出面
+
+        assert _bridge(with_block)._prompt_send_failure(
+            PiRpcError("Pi process stopped"),   # 宿主侧失败：有配置块也不改判
+        ) == ("pi_send_error", PiBridge._PROMPT_SEND_ERROR_TEXT)
+        assert _bridge(PiStderrDiagnostics())._prompt_send_failure(
+            PiVendorReportedError("y"),          # vendor 拒绝但无配置块
+        )[0] == "pi_send_error"
+        assert _bridge(None)._prompt_send_failure(
+            PiVendorReportedError("y"),          # 未打桩的 MagicMock 环：非 dict 块不采信
+        )[0] == "pi_send_error"
+
+        class _BrokenRpc:
+            events = asyncio.Queue()
+
+            @property
+            def stderr_diagnostics(self):
+                raise RuntimeError("ring unavailable")
+
+        assert PiBridge(rpc=_BrokenRpc())._prompt_send_failure(
+            PiVendorReportedError("y"),
+        ) == ("pi_send_error", PiBridge._PROMPT_SEND_ERROR_TEXT)
+
+    @pytest.mark.asyncio
     async def test_stream_prompt_total_budget_error_carries_error_class(self, monkeypatch):
         """INV-7: whole-turn budget exhaustion error carries error_class
         (pi_turn_budget → turn_timeout), even while events keep flowing."""
