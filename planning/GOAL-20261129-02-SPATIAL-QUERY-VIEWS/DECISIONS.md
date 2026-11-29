@@ -41,8 +41,11 @@ federation/pushdown 不复制。fabric `QuerySpecV2` 空间谓词是远程源真
 CODE_REVIEW V2 红线 1（>500ms 空间运算不得在路由进程内直接执行）+ feature_pages 先例
 （有界扫描预算 `WINDOW_SCAN_BUDGET=10_000`/请求，asyncio.to_thread）折中：
 - preview/page/count：有界扫描（预算与 feature_pages 同阶），进程内 to_thread；
-- materialize/refresh（可能全扫 + 大载荷写）：`submit_durable_job` 幂等键
-  `sha256(task_type+session+owner+params)`，状态/取消/重试走既有 `/jobs` 面。
+- materialize/refresh（可能全扫 + 大载荷写）：**R1 复核后最终裁决** —— v1
+  走 registry 线程池有界执行（asyncio.to_thread，非路由进程事件循环；
+  250k 要素帽 + 会话字节帽；循 feature_pages TOTAL_EXACT_LIMIT 先例），
+  并以 session_lock_registry 单飞锁收敛并发；durable-job 包装列为后续
+  增强（ADR-0309「违背/张力」如实记录）。
 
 ## D6 物化 = 新 ref + artifact 台账 + lineage 溯源；源永不改写
 
@@ -81,7 +84,9 @@ payload 字节帽，超限 typed `over_budget` 拒绝。
 `register_spatial_query_view_tools(registry)` 进 `_TOOL_MODULES`；tier-2；`session_id` 注入
 永不由 LLM 提供；不进 `NATIVE_TOOL_NAMES`（长尾走 `webgis_execute` 既有通道）；
 新增 capability_id 必须同时入 CapabilityRegistry（strict manifest gate 红线）。
-工具域关键词进 `tool_catalog.DOMAIN_KEYWORDS`（`query_views`）。
+工具域关键词进 `tool_catalog.DOMAIN_KEYWORDS` 的 **dataset** 域
+（R1 P3 同步：实际接线用 dataset 域 —— 与工具 `domains=["dataset","mapspec"]`
+一致，不新建域名）。
 
 ## D11 模板 = definition 工厂，非第二模型器
 

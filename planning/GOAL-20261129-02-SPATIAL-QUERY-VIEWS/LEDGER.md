@@ -25,8 +25,7 @@
 
 ## 进行中
 
-- WP0：ADR 撞号修复（0306-project-package-exchange → 0307；本线新 ADR 顺延 0308）
-- WP1：`app/services/spatial_query_views/` contract + spatial_eval + compile
+（已全部完成；review 轮次见 REVIEW.md。）
 
 ## 剩余
 

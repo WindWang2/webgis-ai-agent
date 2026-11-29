@@ -21,6 +21,12 @@ class QueryViewPreviewRequest(BaseModel):
     cursor: Optional[str] = Field(None, max_length=512)
 
 
+class QueryViewTemplateBuildRequest(BaseModel):
+    source_ref: str = Field(..., min_length=4, max_length=255)
+    kwargs: Optional[Dict[str, Any]] = Field(
+        default=None, description="模板具名参数（字段/类别/时间界/距离等）")
+
+
 class QueryViewInspectRequest(BaseModel):
     source_ref: str = Field(..., min_length=4, max_length=255)
 

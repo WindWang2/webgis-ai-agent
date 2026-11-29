@@ -14,7 +14,8 @@ from app.services.spatial_query_views.contract import definition_from_raw, resol
 from app.services.spatial_query_views.errors import QueryViewError
 from app.services.spatial_query_views.execute import collect_matches, page_matches
 
-pytestmark = pytest.mark.asyncio
+# 异步用例由 pytest.ini asyncio_mode=auto 自动识别（模块内含同步
+# oracle 测试，不需要模块级 pytestmark —— R1 P3）。
 
 WUHOU = {
     "type": "Polygon",
@@ -265,7 +266,8 @@ async def test_view_operations_scope_isolation():
             if op == "get":
                 await sqv_store.get_view(view["view_id"], other)
             elif op == "delete":
-                await sqv_store.delete_view(view["view_id"], other)
+                await sqv_store.delete_view(
+                    view["view_id"], other, expected_revision=1)
             else:
                 await sqv_materialize.preview(other, view["view_id"])
         assert ei.value.code == "not_found"

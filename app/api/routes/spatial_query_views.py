@@ -30,6 +30,7 @@ from app.models.db_model import Conversation
 from app.schemas.spatial_query_views_schema import (
     QueryViewApplyLayerRequest,
     QueryViewInspectRequest,
+    QueryViewTemplateBuildRequest,
     QueryViewMaterializeRequest,
     QueryViewPreviewDiffRequest,
     QueryViewPreviewRequest,
@@ -119,7 +120,9 @@ async def preview_adhoc_query(
     live_revision = descriptor.get("content_revision")
     import asyncio
 
-    cache_key = (resolved_ref, str(live_revision))
+    cache_key = (
+        (resolved_ref, str(live_revision))
+        if isinstance(live_revision, int) else None)
     page = await asyncio.to_thread(
         page_matches, fc, resolved,
         limit=request.limit, cursor=request.cursor, cache_key=cache_key)
@@ -168,6 +171,54 @@ async def inspect_source_for_query(
         "feature_count": descriptor.get("feature_count"),
         "fields": _sample_source_fields(fc),
         "scope_note": "字段类型来自前 200 要素采样（粗类型）",
+    }
+
+
+@router.get("/sessions/{session_id}/query-views-templates")
+async def list_query_view_templates(
+    session_id: str,
+    _conversation: Conversation = Depends(require_owned_session),
+) -> Dict[str, Any]:
+    """可用模板清单（id + 说明；实例化走 build）。"""
+    from app.services.spatial_query_views.templates import (
+        TEMPLATE_FACTORIES, TEMPLATE_IDS,
+    )
+
+    return {
+        "success": True,
+        "templates": [
+            {"id": tid, "factory": TEMPLATE_FACTORIES[tid].__name__}
+            for tid in TEMPLATE_IDS
+        ],
+    }
+
+
+@router.post("/sessions/{session_id}/query-views-templates/{template_id}/build")
+async def build_query_view_template(
+    session_id: str,
+    template_id: str,
+    request: QueryViewTemplateBuildRequest,
+    _conversation: Conversation = Depends(require_owned_session),
+) -> Dict[str, Any]:
+    """模板实例化（definition JSON；**不落库**——保存走 POST /query-views）。"""
+    from app.services.spatial_query_views.errors import QueryViewError
+    from app.services.spatial_query_views.templates import build_template
+
+    kwargs = dict(request.kwargs or {})
+    kwargs.setdefault("source_ref", request.source_ref)
+    try:
+        definition = build_template(template_id, **kwargs)
+    except QueryViewError as e:
+        raise HTTPException(status_code=_http_status(e), detail=e.to_payload()) from e
+    except TypeError as e:
+        raise HTTPException(status_code=422, detail={
+            "error": "bad_param", "message": f"模板参数不匹配: {e}"}) from e
+    return {
+        "success": True,
+        "template_id": template_id,
+        "definition": definition.model_dump(mode="json"),
+        "params": [p.model_dump(mode="json") for p in definition.params],
+        "scope_note": "实例化未落库；确认后以该 definition 调 POST /query-views 保存",
     }
 
 
@@ -269,12 +320,14 @@ async def set_query_view_status(
 async def delete_query_view(
     session_id: str,
     view_id: str,
+    expected_revision: int,
     _conversation: Conversation = Depends(require_owned_session),
 ) -> Dict[str, Any]:
     from app.services.spatial_query_views import store as view_store
 
     try:
-        out = await view_store.delete_view(view_id, session_id)
+        out = await view_store.delete_view(
+            view_id, session_id, expected_revision=expected_revision)
     except QueryViewError as e:
         raise HTTPException(status_code=_http_status(e), detail=e.to_payload()) from e
     return {"success": True, **out}

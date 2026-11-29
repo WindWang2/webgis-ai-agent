@@ -138,13 +138,17 @@ def explain_plan(resolved: ResolvedQuery, feature_count: Optional[int] = None) -
 class _Scanner:
     """编译谓词一次、逐要素判定（页面/全量共用同一内核）。"""
 
-    __slots__ = ("prepared", "envelope", "where")
+    __slots__ = ("prepared", "envelope", "where", "prefilter_bypassed")
 
     def __init__(self, resolved: ResolvedQuery) -> None:
         self.prepared: Optional[PreparedSpatial] = (
             build_prepared(resolved.spatial) if resolved.spatial is not None else None)
         self.envelope = (
             prefilter_envelope(self.prepared) if self.prepared is not None else None)
+        # 反经线守卫（R1 P1）：包络不可保守构造 → 预筛旁路（全量精确判定），
+        # 证据面显式披露，绝不冒充 exact。
+        self.prefilter_bypassed = (
+            self.prepared is not None and self.envelope is None)
         self.where = resolved.where
 
     def explain(self, feature: Any) -> Tuple[str, str]:
@@ -156,7 +160,9 @@ class _Scanner:
         invalid_geometry**（不参与预筛归因 —— 诚实计数优先于预筛开销）。"""
         if self.prepared is not None:
             geom = feature.get("geometry") if isinstance(feature, dict) else None
-            if not isinstance(geom, dict):
+            if not isinstance(geom, dict) or "coordinates" not in geom:
+                # 无几何/null 几何/无坐标：invalid（R1 P3 归因修正 ——
+                # 不落进 prefilter_rejected 的保守超集语义）。
                 return INVALID_GEOMETRY, "invalid_geometry"
         if self.envelope is not None and not _feature_intersects_bbox(feature, self.envelope):
             return NOT_MATCHED, "prefilter"
@@ -253,6 +259,7 @@ def page_matches(
         "scan_budget": PAGE_SCAN_BUDGET,
         "truncated": truncated,
         "positional_ids": positional_ids,
+        "prefilter_bypassed": scanner.prefilter_bypassed,
         **counts,
     }
     if not has_more and not truncated:
@@ -340,6 +347,7 @@ def collect_matches(
         "total_matching": counts["matched"],
         "total_exact": True,
         "positional_ids": positional_ids,
+        "prefilter_bypassed": scanner.prefilter_bypassed,
         **counts,
     }
     return ExecutionResult(out, evidence, None)
@@ -364,6 +372,7 @@ def count_matches(fc: Any, resolved: ResolvedQuery) -> Dict[str, Any]:
         "total_exact": True,
         "feature_count": n,
         "invalid_geometry": invalid,
+        "prefilter_bypassed": scanner.prefilter_bypassed,
         "fingerprint": resolved.fingerprint,
     }
 

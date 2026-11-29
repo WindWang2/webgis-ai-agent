@@ -167,10 +167,18 @@ class TestViewCrud:
                 view["view_id"], SESSION, status="bogus",
                 expected_revision=archived["revision"])
         assert ei.value.code == "bad_definition"
-        out = await sqv_store.delete_view(view["view_id"], SESSION)
+        out = await sqv_store.delete_view(
+            view["view_id"], SESSION,
+            expected_revision=archived["revision"])
         assert out["deleted"] is True
         with pytest.raises(QueryViewError):
             await sqv_store.get_view(view["view_id"], SESSION)
+        # delete 需要 CAS（R1 P2）：错 revision typed 拒绝。
+        view2 = await _make_view()
+        with pytest.raises(QueryViewError) as ei2:
+            await sqv_store.delete_view(
+                view2["view_id"], SESSION, expected_revision=99)
+        assert ei2.value.code == "conflict"
 
 
 # ─── 物化：幂等 / stale / diff ──────────────────────────────────────────────

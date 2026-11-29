@@ -98,7 +98,7 @@ def _utm_transformer(geom: BaseGeometry) -> Tuple[int, Any]:
 
 
 def _transform_geom(geom: BaseGeometry, transformer: Any) -> BaseGeometry:
-    import shapely
+    import shapely.ops
 
     return shapely.ops.transform(transformer.transform, geom)
 
@@ -149,6 +149,11 @@ def prefilter_envelope(
     ×1.25 保守余量）——预筛只做粗筛，精确判定仍由 :func:`feature_verdict`
     在投影平面完成；换算误差只会放大预筛、不会漏要素。
     within/intersects/touches：谓词几何原始包络（平面语义下即精确边界）。
+
+    反经线守卫（R1 P1）：逆变换角点经度跨 ±180（跨度 > 180°）时，
+    min/max 拉平会把真实邻域**展开成不含它的平面区间**——预筛将漏掉
+    真匹配且 `total_exact` 仍宣称精确。此时返回 None（调用方跳过预筛，
+    全量走精确判定），绝不冒充 exact。
     """
     minx, miny, maxx, maxy = prepared.pred_bounds
     if prepared.kind != "distance_within":
@@ -170,8 +175,16 @@ def prefilter_envelope(
                inv.transform(maxx, miny), inv.transform(maxx, maxy)]
     lons = [c[0] for c in corners] + [lon_c]
     lats = [c[1] for c in corners] + [lat_c]
-    return (min(lons) - pad_lon, min(lats) - pad_lat,
-            max(lons) + pad_lon, max(lats) + pad_lat)
+    # 终态包络（含 padding）校验：越出经度域（>180/<-180，如带边缘点补
+    # padding 后出现 180.05）或跨度跨反经线 → 平面区间不保守（要么排除真
+    # 邻域、要么含无效经度）→ 放弃预筛（诚实 > 便宜；全量走精确判定，
+    # evidence 披露 prefilter_bypassed）。
+    env_min_lon = min(lons) - pad_lon
+    env_max_lon = max(lons) + pad_lon
+    if env_max_lon > 180.0 or env_min_lon < -180.0             or (env_max_lon - env_min_lon) > 180.0:
+        return None
+    return (env_min_lon, min(lats) - pad_lat,
+            env_max_lon, max(lats) + pad_lat)
 
 
 def _inverse_transformer(epsg: int) -> Any:

@@ -25,7 +25,7 @@ import numpy as np
 from PIL import Image
 import rasterio
 from rasterio.warp import reproject, Resampling, transform_bounds
-from rasterio.windows import Window
+from rasterio.windows import Window, from_bounds
 
 
 def _window_from_bounds(left: float, bottom: float, right: float, top: float,

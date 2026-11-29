@@ -90,19 +90,20 @@ def _check_revision(row: Any, expected_revision: Optional[int]) -> None:
         )
 
 
-# ─── 源锚（保存时钉 live revision —— 不无声追新） ───────────────────────────
+# ─── 源锚（保存时钉 canonical ref + live revision —— 不无声追新） ──────────
 
 
-async def _resolve_anchor_revision(
+async def _resolve_anchor(
     session_id: str, source_ref: str, pinned: Optional[int]
-) -> int:
-    """视图源锚：显式钉版优先；否则保存时刻的源 live revision。
+) -> "tuple[str, int]":
+    """视图源锚：**canonical resolved ref_id**（R1 P1：裸 alias 可被重绑，
+    指向 revision 碰巧相同的另一数据集 → 绕过 stale 门）+ live revision。
 
+    显式钉版（definition.source_revision）仍然作为 revision 锚优先；
+    ref 恒为解析后的 canonical 形态（alias 重绑不再影响已存视图）。
     源不可解析 → typed ``source_unavailable``（保存一个无锚视图会让后续
     stale 语义失效 —— fail-closed 而不是锚 1 假装新鲜）。
     """
-    if pinned is not None:
-        return int(pinned)
     from app.services.session_data import session_data_manager
 
     resolved = await session_data_manager.resolve_alias(session_id, source_ref)
@@ -114,7 +115,7 @@ async def _resolve_anchor_revision(
             "源 ref 无 content_revision（不可锚定）；请先以强版本 ref 保存数据",
             source_ref=resolved,
         )
-    return int(revision)
+    return resolved, int(pinned) if pinned is not None else int(revision)
 
 
 # ─── CRUD ───────────────────────────────────────────────────────────────────
@@ -138,7 +139,7 @@ async def save_view(
             "bad_definition",
             f"定义过大（{_json_bytes(blob)} B > {ROW_JSON_MAX_BYTES}）")
     title = (title or definition.title or "").strip()[:200]
-    anchor_revision = await _resolve_anchor_revision(
+    canonical_ref, anchor_revision = await _resolve_anchor(
         session_id, resolved.source_ref, resolved.source_revision)
 
     def _insert() -> Any:
@@ -158,7 +159,7 @@ async def save_view(
                 definition_digest=resolved.definition_digest,
                 params=definition.model_dump(mode="json").get("params") or [],
                 fingerprint=resolved.fingerprint,
-                source_ref=resolved.source_ref,
+                source_ref=canonical_ref,
                 source_revision=anchor_revision,
             )
             db.add(row)
@@ -186,14 +187,15 @@ async def list_views(
         from app.models.spatial_query_view import SpatialQueryView
 
         with SessionLocal() as db:
-            stmt = (
-                sa_select(SpatialQueryView)
-                .where(SpatialQueryView.session_id == session_id)
-                .order_by(SpatialQueryView.created_at.desc())
-                .limit(LIST_PAGE_LIMIT)
-            )
+            stmt = sa_select(SpatialQueryView).where(
+                SpatialQueryView.session_id == session_id)
+            if not include_archived:
+                # 归档过滤下推 LIMIT 之前（R1 P3：归档行不得挤占活跃行配额）。
+                stmt = stmt.where(SpatialQueryView.status != "archived")
+            stmt = stmt.order_by(
+                SpatialQueryView.created_at.desc()).limit(LIST_PAGE_LIMIT)
             rows = db.scalars(stmt).all()
-            return [r for r in rows if include_archived or r.status != "archived"]
+            return list(rows)
 
     rows = await asyncio.to_thread(_query)
     return [_row_to_view(r) for r in rows]
@@ -222,14 +224,14 @@ async def update_view(
             raise QueryViewError(
                 "bad_definition",
                 f"定义过大（{_json_bytes(blob)} B > {ROW_JSON_MAX_BYTES}）")
-        anchor_revision = await _resolve_anchor_revision(
+        canonical_ref, anchor_revision = await _resolve_anchor(
             session_id, resolved.source_ref, resolved.source_revision)
         update_fields.update({
             "definition": blob,
             "definition_digest": resolved.definition_digest,
             "params": definition.model_dump(mode="json").get("params") or [],
             "fingerprint": resolved.fingerprint,
-            "source_ref": resolved.source_ref,
+            "source_ref": canonical_ref,
             "source_revision": anchor_revision,
             # 定义变了 → 旧物化不再是本定义的结果（snapshot 保留可复现，
             # 但行内指纹切换后语义归位为「未物化」）。
@@ -283,6 +285,11 @@ async def set_view_status(
             live = db.get(type(row), view_id)
             if live is None:
                 raise QueryViewError("not_found", "视图已删除", view_id=view_id)
+            # G46 同款事务内 CAS 复检（R1 P2：读-写两事务间的并发提交）。
+            if int(live.revision) != int(row.revision):
+                raise QueryViewError(
+                    "conflict", "视图 revision 已被并发修改",
+                    current_revision=live.revision)
             live.status = status
             live.revision = int(live.revision) + 1
             db.commit()
@@ -293,18 +300,29 @@ async def set_view_status(
     return _row_to_view(live)
 
 
-async def delete_view(view_id: str, session_id: str) -> Dict[str, Any]:
-    """删除行（已物化 ref 不删 —— 派生数据是会话资产，撤销只删定义）。"""
+async def delete_view(
+    view_id: str, session_id: str, *, expected_revision: int,
+) -> Dict[str, Any]:
+    """删除行（已物化 ref 不删 —— 派生数据是会话资产，撤销只删定义）。
+
+    ``expected_revision`` 必填（G46 同款 CAS；并发修改 → typed conflict）。
+    """
     row = await _owned_row(view_id, session_id)
+    _check_revision(row, expected_revision)
 
     def _delete() -> None:
         from app.core.database import SessionLocal
 
         with SessionLocal() as db:
             live = db.get(type(row), view_id)
-            if live is not None:
-                db.delete(live)
-                db.commit()
+            if live is None:
+                return
+            if int(live.revision) != int(row.revision):
+                raise QueryViewError(
+                    "conflict", "视图 revision 已被并发修改",
+                    current_revision=live.revision)
+            db.delete(live)
+            db.commit()
 
     await asyncio.to_thread(_delete)
     return {"deleted": True, "view_id": view_id}
@@ -317,8 +335,17 @@ async def record_snapshot(
     snapshot: Dict[str, Any],
     snapshot_digest: str,
     preview: Optional[Dict[str, Any]] = None,
+    expect_fingerprint: Optional[str] = None,
+    advance_source_revision: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """物化/预览证据回写（store 内部用；有界帽在此强制）。"""
+    """物化证据回写（store 内部用；有界帽 + CAS 在此强制）。
+
+    - ``expect_fingerprint``（R1 P2 TOCTOU）：物化起点读到的行 fingerprint；
+      落库时行 fingerprint 已变（定义被并发更新）→ typed ``conflict``，
+      snapshot ref 保留为会话产物但不挂到已换定义的行上。
+    - ``advance_source_revision``（R1 P2 粘性 stale）：确认切换后把行锚
+      前进到本次物化使用的源版本，后续物化不再重复索要确认。
+    """
     if _json_bytes(snapshot) > ROW_JSON_MAX_BYTES:
         raise QueryViewError(
             "over_budget", "snapshot 证据超出行内帽", max_bytes=ROW_JSON_MAX_BYTES)
@@ -336,11 +363,52 @@ async def record_snapshot(
             live = db.get(type(row), view_id)
             if live is None:
                 raise QueryViewError("not_found", "视图已删除", view_id=view_id)
+            if expect_fingerprint is not None                     and str(live.fingerprint) != str(expect_fingerprint):
+                raise QueryViewError(
+                    "conflict",
+                    "定义已被并发更新（本物化基于旧定义；ref 保留，请重新物化）",
+                    current_fingerprint=str(live.fingerprint),
+                    expected_fingerprint=str(expect_fingerprint),
+                )
             live.snapshot = snapshot
             live.snapshot_digest = snapshot_digest
+            if advance_source_revision is not None:
+                live.source_revision = int(advance_source_revision)
             if preview is not None:
                 live.preview = preview
                 live.preview_digest = fingerprint_of_preview(preview)
+            db.commit()
+            db.refresh(live)
+            return live
+
+    live = await asyncio.to_thread(_update)
+    return _row_to_view(live)
+
+
+async def record_preview(
+    view_id: str,
+    session_id: str,
+    *,
+    preview: Dict[str, Any],
+) -> Dict[str, Any]:
+    """preview 证据回写：**只写 preview/preview_digest 两列**（R1 P2
+    lost-update：preview 零突变承诺覆盖行内证据，不回写旧 snapshot 指针）。"""
+    if _json_bytes(preview) > PREVIEW_JSON_MAX_BYTES:
+        preview = {"truncated": True,
+                   "note": "diff 证据超帽，仅保留计数",
+                   **{k: v for k, v in preview.items()
+                      if isinstance(v, (int, float, bool, str))}}
+    row = await _owned_row(view_id, session_id)
+
+    def _update() -> Any:
+        from app.core.database import SessionLocal
+
+        with SessionLocal() as db:
+            live = db.get(type(row), view_id)
+            if live is None:
+                raise QueryViewError("not_found", "视图已删除", view_id=view_id)
+            live.preview = preview
+            live.preview_digest = fingerprint_of_preview(preview)
             db.commit()
             db.refresh(live)
             return live

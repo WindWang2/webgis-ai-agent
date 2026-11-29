@@ -860,6 +860,8 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/chat/sessions/{session_id}/view-history/restore` | Post View Restore | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/query-views/preview` | Preview Adhoc Query | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/query-views/inspect` | Inspect Source For Query | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/query-views-templates` | List Query View Templates | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views-templates/{template_id}/build` | Build Query View Template | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/query-views` | Save Query View | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/query-views` | List Query Views | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}` | Get Query View | object |
@@ -1748,6 +1750,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：851（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：853（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

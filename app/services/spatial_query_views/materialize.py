@@ -144,20 +144,40 @@ async def _run_and_collect(
     view: Dict[str, Any],
     param_values: Optional[Dict[str, Any]],
 ) -> Tuple[Any, List[Any], Dict[str, Any]]:
-    """绑定定义 → 解析源（fail-closed）→ 全量收集 → receipt。"""
+    """绑定定义 → 解析源（fail-closed）→ 全量收集 → receipt。
+
+    取数后复查 revision（R1 P2 TOCTOU）：先读 revision 再取数会让「覆写
+    落在两读之间」呈现为 stale=False × 新内容（不安全向）；复查落在收集
+    之后，错配 → 安全侧的 stale 标记/拒绝。
+    """
     definition = definition_from_raw(view["definition"])
     resolved = resolve_definition(definition, param_values)
-    resolved_ref, descriptor, fc = await _resolve_source_fc(session_id, resolved.source_ref)
+    # 执行源 = 行锚 canonical ref（R1 P1：定义里可能是裸 alias，重绑可换
+    # 数据集；行锚在保存时已解析为 canonical，别名重绑不影响已存视图）。
+    canonical_source = str(view.get("source_ref") or resolved.source_ref)
+    resolved_ref, descriptor, fc = await _resolve_source_fc(session_id, canonical_source)
     live_revision = descriptor.get("content_revision")
     result = await asyncio.to_thread(collect_matches, fc, resolved)
+    # 复查（canonical ref 直读，别名重绑不再影响）。
+    from app.services.session_data import session_data_manager
+
+    live_descriptor = await session_data_manager.get_ref_descriptor(
+        session_id, resolved_ref)
+    after_revision = (live_descriptor or {}).get("content_revision")
+    revision_changed = (
+        isinstance(live_revision, int) and isinstance(after_revision, int)
+        and after_revision != live_revision
+    )
+    effective_revision = after_revision if revision_changed else live_revision
     receipt = {
         "source_ref": resolved_ref,
-        "source_revision": live_revision,
+        "source_revision": effective_revision,
+        "revision_changed_during_scan": revision_changed,
         "anchor_revision": view.get("source_revision"),
         "stale": (
-            live_revision is not None
+            effective_revision is not None
             and view.get("source_revision") is not None
-            and int(live_revision) != int(view["source_revision"])
+            and int(effective_revision) != int(view["source_revision"])
         ),
         "field_profile": _sample_source_fields(fc),
         "evidence": result.evidence,
@@ -196,12 +216,7 @@ async def preview(
         "changed_count": diff["changed_count"],
         "source_revision": receipt["source_revision"],
     }
-    await view_store.record_snapshot(
-        view_id, session_id,
-        snapshot=snapshot if snapshot else {"empty": True},
-        snapshot_digest=view.get("snapshot_digest") or "",
-        preview=preview_payload,
-    )
+    await view_store.record_preview(view_id, session_id, preview=preview_payload)
     return receipt
 
 
@@ -306,6 +321,8 @@ async def _materialize_locked(
             "materialized": True,
             "source_revision": receipt["source_revision"],
         },
+        expect_fingerprint=view.get("fingerprint"),
+        advance_source_revision=receipt["source_revision"],
     )
 
     # additive 证据面：台账 + 溯源（失败降级日志，绝不阻断主链）。
@@ -407,11 +424,21 @@ def _condition_note(view: Dict[str, Any]) -> str:
             "within": "范围内",
             "intersects": "与范围相交",
             "touches": "与范围接壤",
-            "distance_within": f"{spatial.get('distance_m')}m 内",
+            "distance_within": (
+                f"{_bound_repr(spatial.get('distance_m'))}m 内"),
         }.get(kind, kind)
         if note:
             parts.append(note)
     return " 且 ".join(parts) if parts else "全部要素"
+
+
+def _bound_repr(value: Any) -> str:
+    """条件说明的值渲染：占位符 → ``<参数名>``（不把内部 JSON 漏进 UI）。"""
+    if isinstance(value, dict) and isinstance(value.get("$param"), str):
+        return f"<{value['$param']}>"
+    if isinstance(value, list):
+        return "、".join(_bound_repr(v) for v in value[:5])
+    return str(value)
 
 
 def _where_note(where: Dict[str, Any], depth: int = 0) -> str:
@@ -431,14 +458,14 @@ def _where_note(where: Dict[str, Any], depth: int = 0) -> str:
     }.get(op)
     if op == "in":
         values = where.get("values") or []
-        shown = "、".join(str(v) for v in values[:5])
+        shown = "、".join(_bound_repr(v) for v in values[:5])
         return f"{field}∈{{{shown}}}"
     if op == "between":
-        return f"{field}∈[{where.get('gte')},{where.get('lte')}]"
+        return f"{field}∈[{_bound_repr(where.get('gte'))},{_bound_repr(where.get('lte'))}]"
     value = where.get("value", where.get("values"))
     if op_note:
-        return f"{field} {op_note} {value}"
-    return f"{field} {op} {value}"
+        return f"{field} {op_note} {_bound_repr(value)}"
+    return f"{field} {op} {_bound_repr(value)}"
 
 
 async def apply_layer(

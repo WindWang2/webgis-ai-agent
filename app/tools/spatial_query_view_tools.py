@@ -118,7 +118,8 @@ class ApplyArgs(ViewIdArgs):
 
 
 class DeleteArgs(ViewIdArgs):
-    pass
+    expected_revision: int = Field(
+        ..., ge=1, description="视图 revision CAS 令牌（views 返回的 revision）")
 
 
 def _parse_json_obj(raw: Optional[str], what: str) -> Dict[str, Any]:
@@ -623,7 +624,7 @@ def register_spatial_query_view_tools(registry: ToolRegistry) -> None:
         domains=["dataset", "mapspec"],
         description=(
             "删除命名查询视图（只删定义；已物化的派生 ref 不删 —— 派生数据"
-            "是会话资产）。"
+            "是会话资产）。需 expected_revision（CAS：并发修改 typed 拒绝）。"
         ),
         args_model=DeleteArgs,
         side_effect="destructive",
@@ -641,13 +642,15 @@ def register_spatial_query_view_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_query_view_delete(
         view_id: str,
+        expected_revision: int,
         session_id: str = "",
     ) -> Dict[str, Any]:
         if not session_id:
             return {"error": "Missing session_id context"}
         from app.services.spatial_query_views import store as view_store
 
-        out = await view_store.delete_view(view_id, session_id)
+        out = await view_store.delete_view(
+            view_id, session_id, expected_revision=expected_revision)
         return {"success": True, **out}
 
 

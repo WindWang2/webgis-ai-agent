@@ -239,8 +239,11 @@ async def test_save_list_materialize_apply_full_chain(registry):
     assert applied["condition_note"]
     assert "类型" in applied["condition_note"] or "学生数" in applied["condition_note"]
 
+    listing2 = await _dispatch(registry, "webgis_query_view_views", {}, sid)
+    rev = listing2["views"][0]["revision"]
     deleted = await _dispatch(registry, "webgis_query_view_delete",
-                              {"view_id": saved["view_id"]}, sid)
+                              {"view_id": saved["view_id"],
+                               "expected_revision": rev}, sid)
     assert deleted["success"] is True
     gone = await _dispatch(registry, "webgis_query_view_views", {}, sid)
     assert gone["count"] == 0

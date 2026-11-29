@@ -123,7 +123,8 @@ async def test_save_list_get_update_delete_cycle(seeded_session, client):
     assert updated["revision"] == 2 and updated["title"] == "新名"
 
     gone = (await client.delete(
-        f"/api/v1/chat/sessions/{sid}/query-views/{view_id}")).json()
+        f"/api/v1/chat/sessions/{sid}/query-views/{view_id}",
+        params={"expected_revision": 2})).json()
     assert gone["success"] is True
 
 

@@ -1,19 +1,36 @@
 {
+  "group": {
+    "panel": "Panels",
+    "edit": "Edit",
+    "tools": "Tools",
+    "session": "Session",
+    "file": "File",
+    "recent": "Recent"
+  },
+  "searchCrossSession": "Cross-session search",
+  "editHistory": "Open edit history (undo/redo timeline)",
+  "queryConsole": "Open advanced query console",
+  "newSession": "New session",
+  "storyView": "Open current session in story view",
+  "dialog": {
+    "label": "Command palette"
+  },
+  "input": {
+    "ariaLabel": "Search commands",
+    "placeholder": "Type a command name or keyword…"
+  },
+  "param": {
+    "ariaLabel": "Command parameter",
+    "back": "Back"
+  },
+  "list": {
+    "ariaLabel": "Command list",
+    "empty": "No matching commands"
+  },
   "announcer": {
     "item": "Item {index} of {total}: {title}",
     "total": "{total} items"
   },
-  "conflict": {
-    "alert": "{count} shortcut conflicts detected: {details}",
-    "item": "{shortcut} ({titles})",
-    "separator": "; "
-  },
-  "coordinateOperations": "Coordinate operations & reprojection",
-  "dataJoin": "Data Join Workbench",
-  "dialog": {
-    "label": "Command palette"
-  },
-  "editHistory": "Open edit history (undo/redo timeline)",
   "export": {
     "png": {
       "title": "Publish & export PNG",
@@ -26,24 +43,6 @@
       "title": "Publish & export PDF"
     }
   },
-  "group": {
-    "panel": "Panels",
-    "edit": "Edit",
-    "tools": "Tools",
-    "session": "Session",
-    "file": "File",
-    "recent": "Recent"
-  },
-  "input": {
-    "ariaLabel": "Search commands",
-    "placeholder": "Type a command name or keyword…"
-  },
-  "linkedExploration": "Linked Exploration Workbench",
-  "list": {
-    "ariaLabel": "Command list",
-    "empty": "No matching commands"
-  },
-  "newSession": "New session",
   "overview": {
     "dialog": "Keyboard shortcuts",
     "title": "Keyboard shortcuts",
@@ -51,13 +50,14 @@
     "empty": "No shortcuts registered yet",
     "footnote": "The map toolbar has additional single-key shortcuts (zoom/measure, etc. — see the map toolbar hint); this list only shows commands declared in the registry."
   },
-  "param": {
-    "ariaLabel": "Command parameter",
-    "back": "Back"
+  "conflict": {
+    "alert": "{count} shortcut conflicts detected: {details}",
+    "item": "{shortcut} ({titles})",
+    "separator": "; "
   },
-  "queryConsole": "Open advanced query console",
-  "queryViews": "Open spatial query views (save / materialize / add derived layer)",
-  "searchCrossSession": "Cross-session search",
-  "storyView": "Open current session in story view",
-  "viewHistory": "Open view history (go back to a previous view)"
+  "dataJoin": "Data Join Workbench",
+  "linkedExploration": "Linked Exploration Workbench",
+  "coordinateOperations": "Coordinate operations & reprojection",
+  "viewHistory": "Open view history (go back to a previous view)",
+  "queryViews": "Open spatial query views (save / materialize / add derived layer)"
 }
