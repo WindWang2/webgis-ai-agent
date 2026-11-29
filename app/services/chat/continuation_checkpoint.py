@@ -326,6 +326,17 @@ async def build_continuation_checkpoint(
     journal = await _journal_facts(session_id, turn_id=turn_id)
     previous = await load_continuation_checkpoint(session_id, store=store)
     sequence = 1
+    # compaction 事实向前携带：mid-turn compaction 事件消费（source=
+    # compaction）落账后，同 turn 的 settle 刷新（source=settle，无新压缩
+    # 事实）不得把它抹掉 —— 压缩记录是会话级「最近一次压缩」事实，向前
+    # 携带到被下一次真实压缩替换为止。
+    carried_compaction = compaction
+    if carried_compaction is None and isinstance(previous, dict) \
+            and not previous.get("_unknown_version") \
+            and not previous.get("_unavailable"):
+        prev_comp = previous.get("compaction")
+        if isinstance(prev_comp, dict) and prev_comp:
+            carried_compaction = prev_comp
     if isinstance(previous, dict) and not previous.get("_unknown_version") \
             and not previous.get("_unavailable"):
         try:
@@ -342,7 +353,7 @@ async def build_continuation_checkpoint(
         journal=journal,
         turn_id=turn_id,
         source=source,
-        compaction=compaction,
+        compaction=carried_compaction,
     )
 
 

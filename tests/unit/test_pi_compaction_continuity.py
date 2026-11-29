@@ -149,6 +149,33 @@ async def test_compaction_event_updates_checkpoint(monkeypatch):
     assert cp3["sequence"] == seq_before
 
 
+async def test_compaction_facts_survive_settle_refresh(monkeypatch):
+    """mid-turn 压缩事实在 settle 刷新后向前携带（不被 source=settle 抹掉）。"""
+    import app.services.chat.continuation_checkpoint as cc
+
+    async def _no_plan(session_id, store=None):
+        return None
+
+    monkeypatch.setattr(cc, "_load_plan", _no_plan)
+    fake_store = _FakeContinuationStore()
+    monkeypatch.setattr(cc, "_default_store", lambda: fake_store)
+
+    await observe_compaction_event(SID, "t-c1", _COMPACT_END_OK)
+    # settle 刷新（无新压缩事实）—— compaction 记录必须仍在。
+    await cc.refresh_after_settle(SID, "t-c2")
+    cp = await load_continuation_checkpoint(SID)
+    assert cp["compaction"]["ok"] is True
+    assert cp["compaction"]["tokens_before"] == 90000
+    assert cp["source"] == "settle"
+    # 下一次真实压缩替换记录（不叠加）。
+    await observe_compaction_event(SID, "t-c4", {
+        "type": "compaction_end", "reason": "manual",
+        "result": {"tokensBefore": 5000, "estimatedTokensAfter": 1200},
+    })
+    cp2 = await load_continuation_checkpoint(SID)
+    assert cp2["compaction"]["tokens_before"] == 5000
+
+
 class _FakeContinuationStore:
     """session_data_manager 形状的最小替身（_default_store 注入面）。"""
 
