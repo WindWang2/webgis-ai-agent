@@ -1,4 +1,6 @@
-# 0306. 项目级工程包交换与可移植复现（webgis-project-package）
+# 0308. 项目级工程包交换与可移植复现（webgis-project-package）
+
+> 重编号记录：原 0306，与 moving-object 线（ADR-0306）撞号；2026-11-29 GOAL-20261129-02 修复为 0308（0307 已被 pi-v170 占用）。
 
 **Date:** 2026-11-28
 **Status:** Proposed

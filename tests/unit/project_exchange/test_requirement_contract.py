@@ -79,6 +79,6 @@ class TestRequirementContract:
         assert "Base.metadata.create_all" not in src
 
     def test_adr_registered(self):
-        adr = _read("docs/adr/0306-project-package-exchange.md")
+        adr = _read("docs/adr/0308-project-package-exchange.md")
         assert "webgis-project-package" in adr
-        assert "# 0306." in adr
+        assert "# 0308." in adr
