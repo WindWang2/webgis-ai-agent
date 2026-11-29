@@ -65,6 +65,24 @@ REQUIRED_COLUMNS: Dict[str, Tuple[str, ...]] = {
 DateLike = Union[str, Path, bytes, BinaryIO]
 
 
+def _reject_semantic_table(name: str) -> None:
+    """R2-P3：影响时刻/接驳语义的合法 GTFS 表 typed 拒绝（zip/目录同资格）。
+
+    frequencies（headway 班次）按单一实例导入会静默低估可达性；
+    transfers（站间最小换乘）忽略会改变换乘语义。feed_info/fare_rules
+    等纯元数据表不影响求解语义，容忍忽略。
+    """
+    raise GTFSSchemaViolation(
+        f"GTFS 含最小支持子集之外的语义表: {name}"
+        "（frequencies/headway、transfers、pathways、levels "
+        "不在本导入的可证明范围内）",
+        guidance=(
+            "将 frequencies 展开为显式时刻表（每班一行 stop_times）后再导入",
+            "或将换乘约束改为查询参数 min_transfer_time_s 显式传入",
+        ),
+    )
+
+
 def _read_zip_members(source: DateLike) -> Dict[str, str]:
     """定位 zip 中六表成员并以文本返回（utf-8-sig）；全程不落盘。"""
     if isinstance(source, (str, Path)):
@@ -90,20 +108,7 @@ def _read_zip_members(source: DateLike) -> Dict[str, str]:
         base = PurePosixName(info.filename)
         if base in ("frequencies.txt", "transfers.txt", "pathways.txt",
                     "levels.txt"):
-            # R1-P2：影响时刻/接驳语义的合法 GTFS 表必须 typed 拒绝，不静默
-            # 忽略 —— frequencies（headway 班次）按单一实例导入会静默低估
-            # 可达性；transfers.txt（站间最小换乘）忽略会改变换乘语义。
-            # feed_info/fare_rules/attributions 等纯元数据表不影响求解语义，
-            # 容忍忽略。
-            raise GTFSSchemaViolation(
-                f"GTFS 含最小支持子集之外的语义表: {base}"
-                "（frequencies/headway、transfers、pathways、levels "
-                "不在本导入的可证明范围内）",
-                guidance=(
-                    "将 frequencies 展开为显式时刻表（每班一行 stop_times）后再导入",
-                    "或将换乘约束改为查询参数 min_transfer_time_s 显式传入",
-                ),
-            )
+            _reject_semantic_table(base)
         if base in REQUIRED_TABLES or base in ("calendar.txt", "calendar_dates.txt"):
             if base in members:
                 raise GTFSSchemaViolation(
@@ -149,15 +154,7 @@ def _read_dir_tables(source: Union[str, Path]) -> Dict[str, str]:
     # R2-P3：目录源与 zip 源同资格 —— 语义表（frequencies 等）typed 拒绝
     for extra in ("frequencies.txt", "transfers.txt", "pathways.txt", "levels.txt"):
         if (root / extra).is_file():
-            raise GTFSSchemaViolation(
-                f"GTFS 含最小支持子集之外的语义表: {extra}"
-                "（frequencies/headway、transfers、pathways、levels "
-                "不在本导入的可证明范围内）",
-                guidance=(
-                    "将 frequencies 展开为显式时刻表（每班一行 stop_times）后再导入",
-                    "或将换乘约束改为查询参数 min_transfer_time_s 显式传入",
-                ),
-            )
+            _reject_semantic_table(extra)
     out: Dict[str, str] = {}
     for name in list(REQUIRED_TABLES) + ["calendar.txt", "calendar_dates.txt"]:
         p = root / name

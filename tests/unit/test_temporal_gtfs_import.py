@@ -183,6 +183,34 @@ class TestSchemaRejections:
             _import(tables, extra_members={"../evil.txt": b"payload"})
 
 
+class TestSemanticTableRejection:
+    """R2-P3 钉子：语义表（frequencies 等）zip/目录双路径 typed 拒绝。"""
+
+    def test_zip_with_frequencies_rejected(self):
+        tables = simple_feed()
+        with pytest.raises(GTFSSchemaViolation, match="frequencies"):
+            _import(tables, extra_members={"frequencies.txt": b"trip_id,headway_secs\nT1,600\n"})
+
+    def test_zip_with_transfers_rejected(self):
+        tables = simple_feed()
+        with pytest.raises(GTFSSchemaViolation, match="transfers"):
+            _import(tables, extra_members={"transfers.txt": b"from_stop_id,to_stop_id\nS1,S2\n"})
+
+    def test_dir_with_frequencies_rejected(self, tmp_path):
+        import io
+        import zipfile as _zipfile
+
+        feed_bytes = build_gtfs_zip(simple_feed())
+        d = tmp_path / "feed"
+        d.mkdir()
+        with _zipfile.ZipFile(io.BytesIO(feed_bytes)) as zf:
+            for name in zf.namelist():
+                (d / name).write_bytes(zf.read(name))
+        (d / "frequencies.txt").write_text("trip_id,headway_secs\nT1,600\n", encoding="utf-8")
+        with pytest.raises(GTFSSchemaViolation, match="frequencies"):
+            import_gtfs_zip(d, timezone=TZ)
+
+
 class TestZipSafety:
     def test_no_disk_extraction(self, tmp_path):
         """导入过程不在工作目录产生任何解压文件。"""

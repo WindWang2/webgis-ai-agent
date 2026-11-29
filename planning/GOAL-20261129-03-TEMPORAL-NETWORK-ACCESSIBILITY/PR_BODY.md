@@ -18,7 +18,7 @@
 
 - BASE_SHA: `5c3d95a4f9e94f90202722ee7de87ca9cc6ca7d7`（= origin/master @ 审计与 PR 时刻，两次 fetch 复核无漂移）
 - Pi pin: `fb0fe823539f6d04850f6e34748c01f01f212e1f`（vendor/pi 只读）
-- HEAD: `1ed33bb68`（R2 close-out）
+- HEAD: 最终 commit（含 R3 残余 P3 闭环：raster 误伤还原/语义表钉子×3/guidance helper；SHA 见 git log 与 PR）
 - Worktree: `/home/kevin/projects/webgis/webgis-temporal-network-20261129T140122Z`
 - Branch: `zcode/goal-temporal-network-accessibility-20261129-20261129T140122Z`
 
@@ -39,8 +39,8 @@
 
 | 门禁 | 命令 | 结果 |
 |---|---|---|
-| 本线后端全量 | `pytest tests/unit/test_temporal_*.py tests/test_temporal_journeys.py --no-cov -q` | **131 passed**（0 skip/xfail） |
-| 静态回归 | `pytest tests/test_network.py tests/test_network_temporal_harness.py tests/unit/test_network_*.py --no-cov -q` | 54 passed（行为不变） |
+| 本线后端全量 | `pytest tests/unit/test_temporal_*.py tests/test_temporal_journeys.py --no-cov -q` | **134 passed**（0 skip/xfail；含 R3 钉子） |
+| 静态回归 | `pytest tests/test_network.py tests/test_network_temporal_harness.py tests/unit/test_network_*.py --no-cov -q` | 145 passed（131+14 同命令实跑，行为不变） |
 | ruff | `ruff check app/services/network/temporal/ app/tools/temporal_network_tools.py tests/...` | All checks passed |
 | mypy | `python -m mypy` | Success（38 files） |
 | import boundaries | `scripts/check_import_boundaries.py` | OK |
@@ -68,7 +68,7 @@ CI not_waited（仓库纪律）。所有门禁数字可在 `planning/GOAL-202611
 
 - **R1**（角色 C 独立终审，未参与实现）：blocked —— P0×1 + P1×3 + P2×4 + P3×9 → 全部闭环（REVIEW_R1.md 含逐条对照与钉子测试）
 - **R2**：mergeable-after-fixes —— 残余 P1×1（包络候选）+ P3×5 → 全部闭环（REVIEW_R2.md）
-- **R3**：终审裁决 <见 REVIEW_R3.md / PR 评论>
+- **R3**：mergeable（FIFO 探针 A/B/绕回全 0 违例；残余 P3×3 已在合并前闭环——见 REVIEW_R3.md）
 
 ## 残留风险
 
