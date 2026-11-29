@@ -18,6 +18,7 @@ from app.services.geocompute.plan import (
     LineageLink,
     NodeCategory,
     NodeReusePolicy,
+    PartitionSpec,
     PayloadKind,
     ResourceBudget,
     ResourceClass,
@@ -96,10 +97,13 @@ def build_plan_from_json(data: dict[str, Any]) -> ExecutionPlan:
         accepts_raw = raw.get("accepts") or []
         rc_raw = raw.get("resource_class") or {}
         estimate_raw = raw.get("estimate")
+        partition_raw = raw.get("partition")
         if retry and not isinstance(retry, dict):
             raise GeoComputeError("node retry policy must be an object")
         if estimate_raw and not isinstance(estimate_raw, dict):
             raise GeoComputeError("node estimate must be an object")
+        if partition_raw is not None and not isinstance(partition_raw, dict):
+            raise GeoComputeError("node partition must be an object")
         nodes.append(
             ExecutionNode(
                 node_id=str(raw["node_id"]),
@@ -123,6 +127,11 @@ def build_plan_from_json(data: dict[str, Any]) -> ExecutionPlan:
                 accepts=[PayloadKind(a) for a in accepts_raw][:8],
                 resource_class=ResourceClass(**rc_raw) if rc_raw else ResourceClass(),
                 deterministic=bool(raw.get("deterministic", True)),
+                # GOAL-20261128-05（WP5 可达性修复）：partition 声明此前在
+                # 本入口被静默丢弃 —— 工具/REST 提交的分区节点会悄悄退化为
+                # 普通节点。现在经同一 PartitionSpec 词表解析（未知字段 =
+                # typed 422，pydantic extra=forbid）。
+                partition=PartitionSpec(**partition_raw) if partition_raw else None,
                 upstream_fingerprints={
                     str(k): str(v)
                     for k, v in (raw.get("upstream_fingerprints") or {}).items()

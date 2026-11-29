@@ -1,0 +1,107 @@
+{
+  "iterations_per_cell": 3,
+  "env_note": "eager celery (in_process durable), sqlite store, OMP/BLAS threads=1; wall=perf_counter, cpu=process_time, rss=ru_maxrss delta (process-wide)",
+  "results": [
+    {
+      "fixture": "uniform",
+      "full_median_wall_s": 0.1432,
+      "part_median_wall_s": 0.1417,
+      "full_median_cpu_s": 0.1368,
+      "part_median_cpu_s": 0.1387,
+      "peak_rss_kb_delta_max": 77832,
+      "rows": 400,
+      "tiles": 4,
+      "pre_skew_ratio": null,
+      "regrid_from": null,
+      "iterations": 3
+    },
+    {
+      "fixture": "heavy_skew",
+      "full_median_wall_s": 0.1441,
+      "part_median_wall_s": 0.1461,
+      "full_median_cpu_s": 0.1389,
+      "part_median_cpu_s": 0.1403,
+      "peak_rss_kb_delta_max": 512,
+      "rows": 400,
+      "tiles": 4,
+      "pre_skew_ratio": null,
+      "regrid_from": null,
+      "iterations": 3
+    },
+    {
+      "fixture": "duplicates",
+      "full_median_wall_s": 0.1099,
+      "part_median_wall_s": 0.1105,
+      "full_median_cpu_s": 0.1042,
+      "part_median_cpu_s": 0.1105,
+      "peak_rss_kb_delta_max": 256,
+      "rows": 300,
+      "tiles": 4,
+      "pre_skew_ratio": null,
+      "regrid_from": null,
+      "iterations": 3
+    },
+    {
+      "fixture": "long_lines",
+      "full_median_wall_s": 0.0702,
+      "part_median_wall_s": 0.0779,
+      "full_median_cpu_s": 0.0662,
+      "part_median_cpu_s": 0.0734,
+      "peak_rss_kb_delta_max": 128,
+      "rows": 120,
+      "tiles": 4,
+      "pre_skew_ratio": null,
+      "regrid_from": null,
+      "iterations": 3
+    },
+    {
+      "fixture": "overlap",
+      "full_median_wall_s": 0.1323,
+      "part_median_wall_s": 0.0976,
+      "full_median_cpu_s": 0.1291,
+      "part_median_cpu_s": 0.0911,
+      "peak_rss_kb_delta_max": 5228,
+      "rows": 20,
+      "tiles": 4,
+      "pre_skew_ratio": null,
+      "regrid_from": null,
+      "iterations": 3
+    },
+    {
+      "fixture": "partial_update_run1_cold",
+      "wall_s": 0.4974,
+      "cpu_s": 0.4873,
+      "peak_rss_kb_delta": 128,
+      "rows": 400,
+      "tiles": 4,
+      "reused": 0,
+      "recomputed": 4,
+      "regrid_from": null,
+      "pre_skew_ratio": null,
+      "output_ref": "ref:geocompute-part-1a8a3980b06f3c0d-7116e6e49273489b",
+      "iterations": 1
+    },
+    {
+      "fixture": "partial_update_run2_incremental",
+      "wall_s": 0.3376,
+      "cpu_s": 0.3204,
+      "peak_rss_kb_delta": 1024,
+      "rows": 400,
+      "tiles": 4,
+      "reused": 3,
+      "recomputed": 1,
+      "regrid_from": null,
+      "pre_skew_ratio": null,
+      "output_ref": "ref:geocompute-part-1a8a3980b06f3c0d-9122b4897b984e9e",
+      "iterations": 1
+    },
+    {
+      "fixture": "raster_multi_tile",
+      "full_median_wall_s": 0.0283,
+      "part_median_wall_s": 0.0633,
+      "tiles": 4,
+      "iterations": 3,
+      "oracle": "merged == A*2 exact"
+    }
+  ]
+}

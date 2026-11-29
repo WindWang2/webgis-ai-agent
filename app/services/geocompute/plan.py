@@ -176,6 +176,11 @@ class PartitionSpec(BaseModel):
     per_tile_mem_budget_mb: Optional[float] = Field(default=None, gt=0)
     #: 单 tile 最小行数（低于则收缩 tile 数 —— 防 fan-out 开销倒挂）
     min_rows_per_tile: int = Field(default=1000, ge=0)
+    #: GOAL-20261128-05：算子契约不可证明时的显式全量回退政策。False
+    #:（默认）= typed PARTITION_UNSUPPORTED（fail-closed）；True = 退回
+    #: 单节点全量执行 + ``partition_fallback_reason`` 证据（绝不默默按
+    #: 错误的分区语义执行）。
+    fallback_full: bool = False
 
 
 class ExecutionNode(BaseModel):

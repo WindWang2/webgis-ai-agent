@@ -29,7 +29,8 @@ def register_geocompute_tools(registry: ToolRegistry):
             "不执行。类别需为已接线执行器（query/filter/aggregate/spatial_join/"
             "attribute_join/vector_operation/raster_window_operation/interpolation/"
             "materialize/artifact_register/source_scan），其余类别执行期会诚实报 "
-            "OPERATION_UNSUPPORTED。"
+            "OPERATION_UNSUPPORTED。节点声明 partition 时按算子契约静态裁决分区"
+            "资格（不可证明 → typed PARTITION_UNSUPPORTED）。"
             "\n返回：{plan_id, graph_fingerprint, node_fingerprints, waves, wired_categories}"
         ),
         param_descriptions={
@@ -76,11 +77,15 @@ def register_geocompute_tools(registry: ToolRegistry):
             "执行统一 Geo 执行计划（波次并行、预算准入、取消/deadline、节点结果复用）。"
             "大输出必须以 materialize 节点显式落存为 session ref —— 工具应答只含"
             "有界证据（行数/引用/状态），绝不内联大数据。"
+            "\n空间分区：节点可声明 partition {scheme: vector_grid|raster_grid, "
+            "target_tiles, halo_px?, halo_ratio?, fallback_full?} —— 资格按**算子**"
+            "契约裁决（不可证明的算子 typed 拒绝，或 fallback_full=true 显式回退"
+            "全量）；完成后证据携带实际 reused/recomputed tile 数与偏斜/回退原因。"
             "\n返回：{status, run_id, evidence, summary_lines}"
         ),
         param_descriptions={
             "plan_id": "计划的稳定标识",
-            "nodes": "节点列表（同 validate_execution_plan）",
+            "nodes": "节点列表（同 validate_execution_plan；可选 partition 声明）",
             "budget": "可选预算 {max_rows, max_bytes, deadline_s, max_nodes}",
             "session_id": (
                 "会话上下文（materialize / durable_job 策略必需）。省略时取调用方"

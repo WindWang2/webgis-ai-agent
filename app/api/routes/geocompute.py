@@ -70,6 +70,7 @@ def _plan_from_request(data: ExecutionPlanIn):
         NodeCategory,
         ExecutionPolicyKind,
         NodeReusePolicy,
+        PartitionSpec,
         ResourceBudget,
         ResourceEstimate,
         RetryPolicy,
@@ -95,6 +96,10 @@ def _plan_from_request(data: ExecutionPlanIn):
                 locality_hint=n.locality_hint,
                 description=n.description,
                 lineage_inputs=n.lineage_inputs[:16],
+                # GOAL-20261128-05（WP5）：REST 分区声明此前被静默丢弃 ——
+                # 同一 PartitionSpec 词表解析（未知字段 → pydantic 校验
+                # 失败 → typed 422）。
+                partition=PartitionSpec(**n.partition) if n.partition else None,
             )
         )
     return ExecutionPlan(
