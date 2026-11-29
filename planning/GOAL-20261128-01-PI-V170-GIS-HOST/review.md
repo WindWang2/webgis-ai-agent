@@ -882,3 +882,106 @@ E2E 探针（真实 vendor，schema 与 composition 两形态）：`_handle_resp
   代码，A/B 只对已执行范围负责。合并前需把存档探针修到可运行并重跑一次，
   以及修正台账两处措辞。
 - 产品代码本轮无新发现；最终门禁数字全部复现。
+
+## Round 5（增量复审，2026-11-29，HEAD `dcc484598`）
+
+### C 的复审方法与实测记录
+
+- 新提交恰为请求所列一个（`dcc484598`），只动 `planning/…/` 下的探针与
+  台账；`git diff --stat e7b2e16d1...HEAD -- app tests docs scripts migrations
+  frontend` 为空，故 Round 4 的门禁结果对本 HEAD 仍然有效。Round 4 文本被
+  提交时未改动。
+- 入库探针按文档用法**原样**在两个 pin 上各跑一次（`-q -rA`，带
+  `J2_PROBE_ARTIFACTS_DIR`；旧 pin 用 `PI_VENDOR_DIR` 指向兄弟线已构建的
+  v1.6.1 checkout），串行、flock。
+- 另跑一次 /tmp 下的 scratch 变体（去掉别名键、仓库文件未动）以实证
+  「守卫拦红」的说法。
+
+| 运行 | 结果 | 探针自报身份（`readings.log`） |
+|---|---|---|
+| 新 pin，文档用法 | `1 passed, 1 xfailed`，退出码 0（79.8s） | `version=1.7.0(entry_probe) describe=v1.7.0-0-gfb0fe8235 head=fb0fe823539f dir_source=default matches_expected_pin=True` |
+| 旧 pin，`PI_VENDOR_DIR` | `1 passed, 1 xfailed`，退出码 0（78.2s） | `version=1.6.1(entry_probe) describe=v1.6.1-0-gef4a1cfcc head=ef4a1cfcca62 dir_source=env_override matches_expected_pin=False` |
+| scratch 无别名变体（新 pin） | `1 failed, 1 passed`，退出码 1 | 见下文 |
+
+两 pin 的稳定项逐项一致：两个 journey 均
+`PROBE_STEP_RESULTS=["webgis_map_intent","query_local_poi","webgis_map_product"]`、
+`PROBE_STEP_ERRORS=[]`、图层 `分析结果: query_local_poi` ×2、
+`PROBE_LEGEND_COUNTS=[0,0,0]`、`PROBE_MAP_TITLE_COUNT=5`、revision 采样
+`[2,2,2]`。时序可变项与台账描述一致：C 这一组里新 pin 两个 journey 都
+未飞到成都（`LNG 116.40740 LAT 39.90420 ZOOM 4.0`），旧 pin 的 proven scope
+未飞、legend gap 已飞（`LNG 104.04256 LAT 30.60251 ZOOM 12.0`，`1:62,300`）
+——同一 pin 内两个用例读数不同，印证「非 pin 决定」。四张截图 C 均看过：
+标题 / 比例尺 / 指北针 / 三档设计方案候选 / 「待地图验证」在两个 pin 上
+都在位，图例在两个 pin 上都不在。
+
+### Round 4 发现逐条关闭状态
+
+| Round 4 | 状态 | 独立核实依据 |
+|---|---|---|
+| R4-P2-1 入库探针不可执行、不是产生证据的代码 | **closed** | `REPO_ROOT = Path(__file__).resolve().parents[3]`（`:64`）并自行插入 `sys.path`；子进程串 `_INGEST_CHILD` 用 `print`（`:78-81`）；文档串改为「ARCHIVED EVIDENCE」并写明用法。按文档用法原样运行两 pin 各 `1 passed, 1 xfailed`。`readings.log` 首行即 `PROBE_VENDOR_IDENTITY …`，A/B 的被测身份从此随产物留存。项目 ruff 配置下通过；`git diff --check` 干净 |
+| R4-P3-1 按设计失败的用例未标注期望失败 | **closed** | 拆为 `proven scope`（通过）与 `legend gap`；后者 `:416` 先断言输出含 `PROBE_LEGEND_COUNTS=`（确已到达图例断言），rc==0 时 `pytest.fail`（`:421`，图例已渲染→必须撤掉期望），否则 `pytest.xfail`（`:422`）。截图与地图读数在图例断言之前。因文件名不匹配 `test_*.py`，`pytest planning/…/tools/` 也收集不到（C 实测 `no tests collected`），只有显式给文件路径才运行 |
+| R4-P3-2 台账对 OLD pin「飞到成都 / 点位渲染」的陈述超出证据 | **closed** | 探针记录地图读数（坐标 / 比例尺 / 图层计数）与 vendor 身份；acceptance / PR_BODY / PLAN 改为「两 pin 在已执行范围内一致；飞到成都与 revision 为时序可变项，只记录不断言；A/B 只对已执行范围负责，『与本 PR 无关』的依据是 diff 未触及前端与产品流程代码」。与 C 本轮及 Round 4 的样本一致，未见新的过度陈述 |
+| R4-P3-3 `exec` 复用 `_DRIVER_SOURCE` 的耦合与副作用 | **closed** | 文件头 `:26-32` 注明 exec 耦合、`pi-journey-*` 临时目录与 `os.environ` 改写、临时 journey、「一次只跑一个」。C 曾建议的 exec 后清理临时目录未做——可选项，不要求 |
+
+### 「别名键」方案与「被守卫拦红」说法的核实
+
+- **说法属实（实证）。** scratch 变体去掉别名并让 legend-gap journey 用
+  原键重跑：第二个 journey `PROBE_STEP_RESULTS=[]`、`PROBE_STEP_ERRORS=[]`，
+  在 `drive()` 的步骤断言处失败，`PROBE_LEGEND_COUNTS=` 从未输出，Python 侧
+  以 `AssertionError: legend-gap run failed before reaching the legend
+  assertion` 判**红**（`1 failed, 1 passed`）。即守卫确实把这个问题拦成了
+  红色，没有被 xfail 掩盖。
+- **机制与描述一致。** `STUB_JS` 以最后一条 user 消息的首行为键，
+  `counters[base] += 1`、`steps[min(count-1, len-1)]`——越界后停在脚本最后
+  一步（纯文本），同键重放自然得到空步骤列表。
+- **别名方案恰当。** 本探针的「模型」是脚本化 stub，提示语的语义不参与
+  工具调用；两个 journey 的 `drive()` 都断言同一工具链按序成功、零
+  step_error，读数证实别名 journey 执行的是同一条链（C 的旧 pin 截图里
+  别名 journey 的地图标题仍是「成都小学分布」）。相比每个用例重启 stub
+  （多一次装配），别名是最小改动，且已在源码与台账注明。需知悉的一点：
+  legend-gap journey 发送的不是 J2 的字面提示语——对「图例缺口检测器」
+  无影响；若将来要让 stub 按会话计数，属 stub-journeys driver 的改动，
+  不在本线范围。
+
+### 新发现（Round 5）
+
+#### R5-P3-1 图例缺口检测是瞬时计数，对「稍后渲染」不敏感
+
+- **severity**: P3（不影响现有结论；影响的是缺口闭合时能否被察觉）。
+- **evidence**: `:193` 在 `expectMapReady` + 截图之后立即
+  `count()`，没有等待或轮询（Round 4 之前的版本是 20s 的 `expect.poll`）。
+  若图例在抓取之后才渲染，用例仍会 xfail，「缺口闭合→判红」的通道会漏报。
+  现有「图例不在」的结论本身有支撑：C Round 4 的 scratch 版本轮询 20s 仍为 0，
+  且脚本止于产品组装。
+- **fix**: 计数前做有界轮询（如 ≤15s，命中即止），再记 `PROBE_LEGEND_COUNTS`
+  并断言；守卫逻辑不变。
+
+#### R5-P3-2 `proven scope` 的用例名/文档声称「产品外壳显示」，但外壳未被断言
+
+- **severity**: P3。
+- **evidence**: 该 journey 的断言只有 `expectMapReady`、图层面板首个复选框
+  可见、`rev > 0`；`PROBE_MAP_TITLE_COUNT`（`:170`）与地图读数只记录。标题 /
+  比例尺 / 指北针 / 设计方案候选「在位」目前是截图证据（C 两 pin 四图均
+  看到），不是通过条件。文档串「shows the map-product shell」与用例名略强
+  于断言。
+- **fix**: 加 `expect(titleCount).toBeGreaterThan(0)` 与一个外壳标记
+  （如「设计方案候选」可见）；或把措辞改为「截图留存」。
+
+#### R5-P3-3 小项：`PROBE_ARTIFACTS dir=…` 不进 `readings.log`
+
+- **severity**: P3（nit）。
+- **evidence**: `:386` 在 `finally` 移除 FileHandler 之后才记录，只进 pytest
+  捕获的 stdout。
+- **fix**: 移到 `yield` 之前记录。
+
+### Round 5 总裁决
+
+**PASS**。
+
+- P0：0；P1：0；P2：0；P3：3（R5-P3-1 轮询、R5-P3-2 外壳断言或措辞、
+  R5-P3-3 nit；均可选）。
+- Round 4 的 1 条 P2 与 3 条 P3 全部 closed，均经原样实跑或实证核实。
+- **可以推送并创建 PR。** 附带提醒（非阻塞）：PR_BODY 的「Round 5」与
+  「最终门禁」占位待填；基线既有问题的披露（默认 `GIS_MANIFEST_STRICT=1`
+  下生产 app 无法启动、SSE 词汇表三项未登记、nightly 车道失败、线上 CI
+  未等待）请在 PR 正文中保留，合并排期需知悉。

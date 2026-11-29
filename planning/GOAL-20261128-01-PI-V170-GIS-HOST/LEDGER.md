@@ -109,3 +109,13 @@ Round 3 的 5 条 P3 全部 closed；四个阻断类别（含 `provider_composit
 | R4-P3-3 `exec` 复用 `_DRIVER_SOURCE` 的耦合与进程内副作用 | 接受（证据存档、非维护资产）；已在文件头注明副作用与「一次只跑一个探针」 | 探针 docstring |
 
 重跑中还暴露并修掉一个探针自身的缺陷：脚本化 stub 的步进计数器按「消息键 × stub 进程」计，模块级 fixture 让两个用例共用 stub，第二个用例拿到的脚本位置已到末尾；改为给图例用例使用别名消息键（同脚本、独立计数器）。该缺陷第一次是被新加的「到达图例断言才算 xfail」检查拦成红色的，没有被 xfail 掩盖。
+
+## 2026-11-29 独立审查 Round 5 处置（C：**PASS**，P0=0 / P1=0 / P2=0 / P3=3 且均为可选）
+
+C 在两个 pin 上按文档用法原样实跑入库探针（均 `1 passed, 1 xfailed`，退出码 0；`readings.log` 自报被测 vendor），Round 4 的 1 条 P2 + 3 条 P3 全部 closed，并裁定「可以推送并创建 PR」。C 另用去掉别名的 scratch 变体重跑，实证了「第二个 journey 未到达图例断言被判 `1 failed`、没有被 xfail 掩盖」与别名键方案的恰当性。
+
+| 发现 | 处置（提交后按文档用法在两个 pin 上重跑，均 `1 passed, 1 xfailed`） |
+|---|---|
+| R5-P3-1 图例检测是瞬时计数，对「稍后渲染」不敏感 | 改为 20s 有界轮询后再判定；等待前后各留一张截图（`legend-gap.png` / `legend-gap-verdict.png`）。结论口径改为「20s 有界等待内未渲染」，两 pin 均 `PROBE_LEGEND_COUNTS=[0,0,0]` |
+| R5-P3-2 `proven scope` 用例名声称「产品外壳显示」但只记录不断言 | 补断言：地图标题「成都小学分布」与「设计方案候选」面板标题可见（20s 自动重试）；两 pin 均通过 |
+| R5-P3-3 nit：`PROBE_ARTIFACTS` 读数在 handler 移除后才记录 | 挪到 handler 挂载后；已进 `readings.log` |

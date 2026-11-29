@@ -12,13 +12,15 @@ What it measures (identical on v1.6.1 ``ef4a1cfc`` and v1.7.0 ``fb0fe8235``):
 - ``proven scope`` (expected to PASS): the two scripted turns drive
   ``webgis_map_intent -> query_local_poi -> webgis_map_product`` through real
   Pi with no step errors; MapSpec revision advances; the browser lists the
-  result layers and shows the map-product shell. Flying to Chengdu is
-  timing-dependent and is logged, not asserted.
+  result layers and shows the product shell (map title + design-candidate
+  panel are asserted). Flying to Chengdu is timing-dependent and is logged,
+  not asserted.
 - ``legend gap`` (expected to FAIL, via an explicit ``pytest.xfail`` that is
   only taken when the run reaches the legend assertion): the script stops at
   product assembly (design scheme awaiting user choice), so no legend /
-  thematic render is reached. An earlier failure stays red; a rendered legend
-  fails the test so the expectation gets removed — never silently green.
+  thematic render appears within a bounded 20s wait. An earlier failure stays
+  red; a rendered legend fails the test so the expectation gets removed —
+  never silently green.
 
 This probe does NOT close J2's "专题图 + 图例正确显示"; that stage belongs to
 the product flow (cartography acceptance line).
@@ -168,6 +170,10 @@ test('proven scope: 原生工具 -> MapSpec -> 结果图层与产品外壳显示
   await expectMapReady(page);
   console.log('PROBE_MAP_STATUS=' + JSON.stringify(await readMapStatus(page)));
   console.log('PROBE_MAP_TITLE_COUNT=' + (await page.getByText('成都小学分布', { exact: true }).count()));
+  // Product shell (review R5-P3-2 — the test name claims it, so assert it):
+  // map title and the design-candidate panel heading are visible.
+  await expect(page.getByText('成都小学分布', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('设计方案候选', { exact: true }).first()).toBeVisible({ timeout: 20000 });
   await page.locator('[role="tab"][aria-label*="图层"]').first().click();
   const layerBoxes = page.getByRole('checkbox');
   await expect(layerBoxes.first()).toBeVisible({ timeout: 20_000 });
@@ -190,8 +196,18 @@ test('legend gap: 专题图图例渲染', async ({ page }) => {
   const chrome = page.locator('[data-testid="spec-chrome-legend"], [data-testid="spec-chrome-bivariate-legend"]');
   const thematic = page.locator('[data-testid="legend-unit"], [data-testid="cat-swatch"]');
   const named = page.getByRole('img', { name: /图例|legend/i });
-  const counts = [await chrome.count(), await thematic.count(), await named.count()];
+  // Bounded wait (review R5-P3-1): an instant count could miss a legend that
+  // renders a little later. Poll up to 20s; the verdict is about "not rendered
+  // within 20s", and the verdict-time screenshot is kept too.
+  const legendCounts = async () => [await chrome.count(), await thematic.count(), await named.count()];
+  const deadline = Date.now() + 20000;
+  let counts = await legendCounts();
+  while (counts[0] + counts[1] + counts[2] === 0 && Date.now() < deadline) {
+    await page.waitForTimeout(1000);
+    counts = await legendCounts();
+  }
   console.log('PROBE_LEGEND_COUNTS=' + JSON.stringify(counts));
+  await page.screenshot({ path: `${shotDir}/legend-gap-verdict.png`, fullPage: false });
   expect(counts[0] + counts[1] + counts[2]).toBeGreaterThan(0);
 });
 """
@@ -274,6 +290,7 @@ def stack(tmp_path_factory):
     _LOG.addHandler(readings)
     _LOG.setLevel(logging.INFO)
     try:
+        _LOG.info("PROBE_ARTIFACTS dir=%s", work)
         _log_vendor_identity()  # after the handler: the pin under test is evidence too
     except BaseException:
         _LOG.removeHandler(readings)
@@ -383,7 +400,6 @@ def stack(tmp_path_factory):
         _terminate(stub)
         _LOG.removeHandler(readings)
         readings.close()
-    _LOG.info("PROBE_ARTIFACTS dir=%s", work)
 
 
 def _run_journey(stack: dict, grep: str) -> subprocess.CompletedProcess:

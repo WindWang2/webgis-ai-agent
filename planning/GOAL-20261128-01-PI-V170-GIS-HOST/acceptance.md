@@ -134,11 +134,12 @@
 - **链路**：真实 Chromium → `next dev` → 生产 uvicorn（临时 sqlite、`alembic upgrade head`、真实 `/auth/login`）→ 真实 Pi → stub journeys 的脚本化 LLM（**按 Pi 面规则调用原生工具**）→ 真实 ToolDispatchService。数据 = 既有合成 POI zip + 行政边界本地目录，走真实 `ingest_gd_poi(force=True)`（48 行，GCJ→WGS + GPKG）。
 - **按文档用法在两个 pin 上各实跑**（`PI_JOURNEY_E2E=1 GIS_MANIFEST_STRICT=0 .venv/bin/python -m pytest <探针> -q -rA --no-cov -p no:cacheprovider --rootdir=. -c /dev/null`）。探针自报被测 vendor：新 pin `version=1.7.0(entry_probe) head=fb0fe823539f matches_expected_pin=True`；旧 pin `version=1.6.1(entry_probe) head=ef4a1cfcca62 dir_source=env_override matches_expected_pin=False`。两个 pin 均 **`1 passed, 1 xfailed`（退出码 0）**：
   - `proven scope`（通过）：`PROBE_STEP_RESULTS=["webgis_map_intent","query_local_poi","webgis_map_product"]`、`PROBE_STEP_ERRORS=[]`；MapSpec revision ≥ 2；图层面板 2 个「分析结果: query_local_poi」、状态栏「图层 1/2」。
-  - `legend gap`（期望失败——仅当运行**到达图例断言**才记 xfail；更早的失败保持红）：`PROBE_LEGEND_COUNTS=[0,0,0]`。
+  - `legend gap`（期望失败——仅当运行**到达图例断言**才记 xfail；更早的失败保持红）：图例经 20s 有界轮询后计数仍为 `PROBE_LEGEND_COUNTS=[0,0,0]`（等待前后各留一张截图）。
+  - `proven scope` 另断言产品外壳：地图标题「成都小学分布」与「设计方案候选」面板标题可见（Round 5 后补；两 pin 通过）。
   - 模型侧工具面含 `query_local_poi` / `get_local_admin_boundary` / `webgis_map_product` / `tool_search` / `webgis_execute` 等（stub 请求记录）——原生发现成立。
 - **时序可变项（非 pin 决定，探针只记录、不断言）**：是否飞到成都（`LNG 104.04256 LAT 30.60251 ZOOM 12.0`、比例尺 `1:62,300`）与读到 revision 2 还是 3，取决于抓取时刻的沉降。两个 pin 的多次运行里两个取值都出现过（同一 pin 内两个用例的读数也会不同）；C 的 5 次独立重跑样本：飞到成都 NEW 2/2、OLD 2/3（抓取时刻）。
 - **A/B 的覆盖面**：只对已执行范围负责（工具链、零 step_error、MapSpec revision 前进、结果图层、产品外壳）；图例阶段两个 pin 都未到达。「图例未渲染与本 PR 无关」的依据是本 PR 的 diff 未触及前端与产品流程代码，而不是 A/B。
-- **未达成（如实）**：**图例未渲染**。脚本止于产品组装（设计方案候选待用户选定，「告诉 Agent『就用某个方案』即可固化」），专题图本体与图例没有出现。因此 **J2「→ MapSpec → 浏览器正确显示」只证明了 Pi 宿主段（原生发现 → 真实 GIS 工具 → MapSpec → 结果图层与产品外壳显示），「专题图 + 图例正确显示」未被证明**；它属于产品流程的后续阶段（设计方案应用/渲染），不在本线排他边界内，移交制图验收线（#2295）。
+- **未达成（如实）**：**图例在 20s 有界等待内未渲染**。脚本止于产品组装（设计方案候选待用户选定，「告诉 Agent『就用某个方案』即可固化」），专题图本体与图例没有出现。因此 **J2「→ MapSpec → 浏览器正确显示」只证明了 Pi 宿主段（原生发现 → 真实 GIS 工具 → MapSpec → 结果图层与产品外壳显示），「专题图 + 图例正确显示」未被证明**；它属于产品流程的后续阶段（设计方案应用/渲染），不在本线排他边界内，移交制图验收线（#2295）。
 - 过程记录：首次集成运行里 `query_local_poi` 报 `step_error`「本地 POI 库未生成（gd_pois.gpkg 缺失）」——是我这套装配漏了既有驱动在进程内执行的真实 ingest，补上后消失；新旧 pin 在此之前也一致。
 - Round 4 更正（C R4-P2-1 / R4-P3-1 / R4-P3-2）：此前入库的探针不可执行（批量替换把 ingest 子进程代码串里的 `print` 也换成了仅父进程存在的 `_LOG`），且不是产生证据的那份代码，并硬编码了本 worktree 路径；台账曾把「飞到成都 / 点位渲染」写成两个 pin 逐项一致，超出留存证据。已重写探针（`REPO_ROOT` 由 `__file__` 推导、读数与截图随产物留存、通过用例 + 显式 xfail）并按文档用法在两个 pin 上重跑，以上为重跑后的读数。留存：`.scratch/j2_{NEW,OLD}/{readings.log,proven-scope.png,legend-gap.png}`、`.scratch/j2_probe_{NEW,OLD}.log`。
 
