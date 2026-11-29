@@ -43,11 +43,11 @@
 3. **OSC 7577**：reporter 仅 interactive（interactive-mode.ts:733）；`takeProgramResumeToken`（program-resume.ts:35-39）所有模式删 `OSC7577_TOKEN`；RPC headless 无任何 OSC 输出/协议影响。
 4. **telemetry 移除**：core/telemetry.ts 整删 + settings 三文件删项 + docs 删 PI_TELEMETRY；无残留读取路径。**副作用：`client-identity.ts:12` pi attribution header 对 provider 从条件发送改为恒发送**（对自建 openai-completions 无功能影响，记账）。
 5. **codemode generateImages**：沙箱全局注入（execute.ts:776-894），**非注册工具，工具注册表面不变**；codemode 扩展仍只注册一个 LLM 工具（tool.ts:425）。GIS 工具面无需 gating，只需 dump 负例断言。
-6. **Copilot 缓存**：无新 cache usage 字段；唯一新 usage 字段 `imageOutput`（types.ts:490）；get_session_stats 形状不变 → 缓存节省不可谎报，usage ledger 兼容性只需容忍未知字段。
+6. **Copilot 缓存**：无新 cache usage 字段；唯一新 usage 字段 `imageOutput`（`packages/ai/src/types.ts:495`）；get_session_stats 形状不变 → 缓存节省不可谎报，usage ledger 兼容性只需容忍未知字段。
 7. **catalog**：fallback 非强约束（未知 id → 新默认 base 改名 + warning）；宿主 models.json 显式 pin 模型不受影响；thinkingFormat "ant-ling" 别名仍被 compat-schema.ts:270 接受。
 8. **Bedrock/#12418**：改动隔离在 amazon-bedrock/bedrock-converse-stream/github-copilot provider 文件；对 openai-completions 自建 provider 无影响。
 9. **RPC 生命周期零漂移（逐字节）**：modes/rpc、agent-session-runtime、agent-session、session-manager 全部零 diff → C1–C16/C21–C24 语义全部保持；Ctrl+Break 修复仅 interactive-mode.ts:4663-4670（win32 SIGBREAK），Linux 无连带。
-10/11. **扩展 API 与 pi-schema/agent 包零 diff**（仅版本 bump）→ registerTool/exposure/annotations/pi.events/classify/session_start/strict 谓词完全一致。
+10/11. **扩展 API 与 pi-schema/agent 包源码零 diff**（`core/extensions/types.ts` 逐字节零 diff；`packages/schema`、`packages/agent` 仅 CHANGELOG 与版本元数据 bump）→ registerTool/exposure/annotations/pi.events/classify/session_start/strict 谓词完全一致。
 12. **快照建议**：C25 models-json-diagnostics（consume@v1.7.0）、C26 agent-dir flag（compatible/可选消费）、C27 program-resume（terminal-only 不可纳入）、C28 telemetry-removed（breaking 记账+attribution 恒发）、C29 catalog-drift（记账）、C30 imageOutput usage（defer）、C31 协议冻结（record：RPC 客户端零适配换 pin）。
 
 ## WP4 fault-injection 裁决（2026-11-29）
@@ -63,17 +63,18 @@ goal 列举的 RPC 故障面在既有车道已覆盖，不重复造：
 
 ## WP5 goal 旅程 → 本仓权威车道映射
 
-| goal J | 权威车道 | v1.7.0 状态 |
+| goal J | 权威车道 | v1.7.0 实跑结果（2026-11-29） |
 |---|---|---|
-| J1 非法 models.json 不误执行 | 本线新增 contract J1 + doctor 探针 + typed 投影单测 | 手动实证后钉测试；pytest 待跑 |
-| J2 成都小学分布→原生发现→GIS tool→MapSpec→浏览器 | `PI_JOURNEY_E2E=1 test_pi_stub_llm_journeys.py` journey J1（全真边界：真 rpc-entry/真扩展/真 dispatch HTTP） | 待跑 |
-| J3 双会话双模型+重启恢复 | g37 journeys（M06 respawn 偏好重应用）+ 本线 C26 车道 | 待跑 |
-| J4 队列 abort 单回执写不重复 | contract abort 车道（mid-tool/batch）+ `test_pi_cancellation_unified.py` + chaos SSE | 待跑 |
-| J5 provider 不可用诚实降级 | contract 429 两条 + `provider.py` FailureKind + 健康表（#2290 权威） | 待跑 |
-| J6 clean clone + build + doctor | runbook §5；本线提交后执行 | 待跑 |
+| J1 非法 models.json 不误执行 | 本线新增 contract J1 + doctor 探针 + typed 投影单测 + 端点级测试 | contract PASS；doctor `modelsJsonWarning=true`；单测/端点测试 PASS |
+| J2 成都小学分布→原生发现→GIS tool→MapSpec→浏览器 | `PI_JOURNEY_E2E=1 test_pi_stub_llm_journeys.py` journey J1（全真边界：真 rpc-entry/真扩展/真 dispatch HTTP） | PASS（133.8s） |
+| J3 双会话双模型+重启恢复 | g37 journeys（M06 respawn 偏好重应用）+ 本线 C26 车道 | g37 PASS（124.3s；driver 内 strict-manifest opt-out，见 acceptance 基线甄别）；C26 contract PASS |
+| J4 队列 abort 单回执写不重复 | contract abort 车道（mid-tool/batch）+ `test_pi_cancellation_unified.py` + chaos SSE | contract abort 两条 PASS（19/19 内） |
+| J5 provider 不可用诚实降级 | contract 429 两条 + `provider.py` FailureKind + 健康表（#2290 权威） | contract 429 两条 PASS（19/19 内） |
+| J6 clean clone + build + doctor | runbook §5 | clone→submodule→build→doctor 六域全 PASS 零 WARN |
 
-## 基线（新 pin v1.7.0，B 产出后回填）
+## 基线（新 pin v1.7.0）
 
-- build/manifest：待 B。
-- pi_doctor 六域：待 B（.scratch/doctor_v170_baseline.log）。
-- vendor contract + golden：待 B（.scratch/contract_v170_baseline.log）。
+- build/manifest：`build-vendor-pi.sh --reinstall` OK；pin fb0fe8235 / describe v1.7.0 / node v24.21.0 / entry_sha16 180309a8abcad75d（主 worktree）。首跑在 packages/ai generate-models 因 radius.pi.dev TLS 抖动失败，重跑成功。
+- pi_doctor 六域：PASS（rpc 域 C25 探针 modelsJsonWarning=true；surface 619 tools）。
+- vendor contract + golden：19/19 + 2/2 PASS。
+- stub journeys：PASS；g37 journeys：PASS（strict-manifest opt-out 后）。

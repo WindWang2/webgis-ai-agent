@@ -11,7 +11,7 @@
 | **pin** | 超项目 gitlink 记录的 vendor/pi commit（当前 `fb0fe8235` = tag v1.7.0，ADR-0307） | `git ls-tree HEAD vendor/pi`（type 必须是 `commit`，mode 必须 `160000`） |
 | **floor** | 本仓桥协议可接受的最低上游版本（`PI_MIN_VENDOR_TAG=v1.5.1`） | `app/services/chat/pi_compat.py`（pin/floor 解耦，floor 不盲随 pin） |
 | **manifest** | `.build-manifest.json`（构建事实：pin/node/lock/entry 指纹），子模块工作树内、不入超项目 git | `scripts/build-vendor-pi.sh` / Dockerfile pi-builder |
-| **能力快照** | typed feature→supported 判定（14 项封闭词表），按 feature 不按版本号分支 | `pi_compat.pi_capability_snapshot()` |
+| **能力快照** | typed feature→supported 判定（16 项封闭词表；ADR-0301 的 14 项 + ADR-0307 的 2 项 v1.7.0 能力），按 feature 不按版本号分支 | `pi_compat.pi_capability_snapshot()` |
 
 ## 1. 升级（pin X → Y）
 

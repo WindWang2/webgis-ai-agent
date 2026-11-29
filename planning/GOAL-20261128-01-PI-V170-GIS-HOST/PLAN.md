@@ -8,7 +8,7 @@
 ## 上游裁决速记（Phase 0 实证）
 
 - 协议文档 json.md / rpc.md / rpc-extension-ui.md / rpc-commands.md 在 v1.6.1→v1.7.0 **逐字节一致**（本机 git diff 核实）→ 已消费 wire 面零漂移。
-- 781 commits、1400 files（+115317/-23832），大头在 `apps/`（900，新增 chord app）与 `packages/chord`（344）——与宿主无关；coding-agent src 46 files +1153/-488。
+- 781 commits、1400 files（+115317/-23832），大头在 `apps/`（900，新增 chord app）与 `packages/chord`（344）——与宿主无关；`packages/coding-agent` 整包 62 files +1497/−234（含 test/docs；其中 `src/` 28 files +372/−135）。
 - 宿主相关：#12523 models.json 诊断（`createAgentSessionServices` diagnostics warning，全模式）、`--agent-dir` CLI（PI_CODING_AGENT_DIR 的命令行形态）、OSC 7577 program resume（terminal-only，OSC7577_TOKEN 从子进程 env 移除）、telemetry 移除（breaking：`/api/report-install`、`enableInstallTelemetry`、`PI_TELEMETRY`）、Copilot prompt cache（thinking level/tools/cache warming）、codemode `models.generateImages()` Radius/OpenRouter（GIS 默认不激活）、catalog 变更（cloudflare/ant-ling/qwen4-max）、Bedrock thinking 修复、Windows Ctrl+Break 有序关机。
 
 ## WP 分解与验收（勾选制）

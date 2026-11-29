@@ -40,7 +40,7 @@
 
 - stderr 诊断三行：`Warning: models.json error: Invalid models.json schema:` / `  - providers.webgis.models.0.contextWindow: must be number` / `File: /tmp/pi-contract-*/models.json`；随后 `Warning: No models available.`。
 - get_state success=true（进程存活，model=unknown）；prompt success=false + 非空 error（"No API key found..."）；**零 agent_settled、零 tool_execution_start**。
-- 契约测试：`test_v170_broken_models_json_warns_and_does_not_misexecute`；doctor rpc 域探针（能力门控）+ 宿主 typed 投影单测。
+- 契约测试：`test_v170_broken_models_json_warns_and_does_not_misexecute`；doctor rpc 域探针（能力门控）+ 宿主 typed 投影单测 + 端点级测试（见「R1-P1-1 处置」）。
 
 ## C26（--agent-dir RPC 生效）— 真实实验
 
@@ -49,7 +49,7 @@
 
 ## C30（图像生成不进 GIS 面）— 实证 + 契约
 
-- C26 车道 toolsAdded == {webgis_map_intent, webgis_execute, tool_search, codemode}（无任何图像工具）；codemode 工具描述提及 models 全局属文档文本。
+- 手动最小 dump（仅 webgis_map_intent）车道：toolsAdded == {webgis_map_intent, webgis_execute, tool_search, codemode}（无任何图像工具）；契约车道用 CONTRACT_DUMP（含 webgis_cartography_status）断言 toolsAdded ⊆ 5 元素允许集。codemode 工具描述提及 models 全局属文档文本。
 - 契约测试：`test_v170_surface_exposes_no_image_generation_tools`（加性锁定：上游未来把图像注册成工具即红）。
 
 ## 性能对照（交错 3×2，中位数；2026-11-28 本机，stub=本地 node，同一 dump/extension/env）
@@ -74,5 +74,16 @@
 ## 供应链（WP1/J6 观察项）
 
 - [x] vendor/pi 无源码修改（B：`git status --porcelain` 仅 ?? .build-manifest.json；HEAD=fb0fe8235）
-- [x] v1.7.0 构建新增外网目录源 radius.pi.dev（`--strict` 下 TLS 抖动致首跑失败，重跑成功）→ runbook §3 故障表已记；J6 clean-clone 时如实复验
-- [ ] clean clone 端到端（J6）：待跑
+- [x] v1.7.0 构建新增外网目录源 radius.pi.dev（`--strict` 下 TLS 抖动致首跑失败，重跑成功）→ runbook §3 故障表已记；clean-clone 复跑一次成功
+- [x] clean clone 端到端（J6，2026-11-29）：clone 本分支 → `git submodule update --init vendor/pi`（canonical URL）→ `build-vendor-pi.sh`（BUILD_EXIT=0）→ doctor **六域全 PASS 零 WARN**（vendor: pin ok v1.7.0-0-gfb0fe8235 / floor v1.5.1 / version 1.7.0 entry_probe / manifest consistent / capabilities 16/16）。clean-clone entry sha16 `6c59868f6d373d79` ≠ 主 worktree `180309a8abcad75d` = 已知 esbuild 非字节级可复现（矩阵 §4.5 记录的观测性 WARN 事由），pin 对账不受影响
+
+## R1-P1-1 处置（独立审查 Round 1 唯一 P1）
+
+- **发现**（C 实证）：`vendor_diagnostics` 原实现把 worker 级 stderr 环的原始行投影给任意 owned 会话，缺 `vendor_session_stats` 的绑定门控。
+- **邻接路径取证（主 Agent）**：只加绑定门控不够——
+  - `writeDiagnosticsToStderr` 把整条多行诊断交给一次 `console.error`，stderr 按行到达：块续行（`- <path>: <msg>`、`File: <path>`）无 `models.json error:` 锚点，只存在于原始环；
+  - 环是 worker **进程级累计**状态，`PI_BRIDGE_POOL_SIZE` 默认 1，所有会话共用一个 worker（`agent_pi_bridge.py:4603`）；`_bound_gis_session_id` 在 isolate 时置位、保持到下一会话 isolate（`:1673`/`:1645`）→ 被绑定会话照样读到此前他会话 turn 的 provider 观测行/模型回退行/扩展文本。
+- **处置**：API 只暴露 `typed_projection()` 的封闭词表结果——`window_lines`、`vendor_diagnostic_lines`（只计数）与最后一条 `models_config{severity,message,detail}`；**原始 stderr 行不出进程**（`snapshot()` 语义不变，仅供进程内停机日志）。provider 状态码不再进该块（权威在路由健康表，GOAL 要求不重复 provider router）。
+- **门控裁定**：typed 块是进程级配置诊断，与同一响应里不设门控的 `provider_health` 同属「进程级运营元数据、无用户内容」（#2290 R1-P1-1 判例：门控针对会话专属数据）；models.json 配置错误对所有会话同样生效，藏在"当前是否绑定 worker"之后只会让受影响用户看不到根因。故**不设**会话绑定门控——与 C 的字面修复建议不同，理由与负例一并提交 Round 2 复审。
+- **净化**：行入环时 `redact_paths`+`sanitize_error_msg`（既有）；出投影前再过 URL 整体替换（私有 baseUrl/查询串）与仓内唯一权威秘密形态净化 `app/lib/redaction.scrub_secret_strings`（ADR-0262）。
+- **测试**：`tests/unit/test_pi_stderr_diagnostics.py`（分类/块续行/截断/8 行上限/原始行不出投影/URL/秘密/路径脱敏）；`tests/unit/test_session_runtime_view.py`（端点：非绑定会话——stats 拒答而配置诊断照发、整个响应无环内原始行；绑定会话——同一 typed 块且同样无原始行；桥缺席 `bridge_unavailable`；环不可读 `diagnostics_unavailable`）。

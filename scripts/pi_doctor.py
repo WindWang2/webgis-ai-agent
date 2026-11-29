@@ -488,6 +488,12 @@ process.stderr.write(JSON.stringify(result));
 """
 
 
+#: C25 探针预算（秒）：阻塞式 readline 只能靠子进程出声/退出返回，预算须
+#: 覆盖 node 冷启动 + ~10MiB bundle 加载 + 服务初始化（既有 stub boot 死线
+#: 10s）。取 15s 留余量 —— 重载/冷缓存机上把"慢"误判成"C25 消费破损"是假 FAIL。
+_MODELS_JSON_PROBE_BUDGET_S = 15.0
+
+
 def _probe_models_json_warning(entry: str, extension: Path, td_path: Path) -> tuple[bool, str, list[str]]:
     """C25（ADR-0307）：坏 models.json → stderr typed 警告可见性探针。
 
@@ -520,10 +526,10 @@ def _probe_models_json_warning(entry: str, extension: Path, td_path: Path) -> tu
     )
     # Watchdog：阻塞式 readline 只能靠子进程出声/退出返回 —— 子进程静默
     # 挂起时由 watchdog 强杀触发 EOF，保证 doctor 本身不被探针吊死。
-    watchdog = threading.Timer(8.0, proc.kill)
+    watchdog = threading.Timer(_MODELS_JSON_PROBE_BUDGET_S, proc.kill)
     watchdog.start()
     try:
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + _MODELS_JSON_PROBE_BUDGET_S
         lines: list[str] = []
         while time.monotonic() < deadline:
             raw = proc.stderr.readline()
@@ -638,7 +644,8 @@ def check_rpc() -> Report:
                 if not diag_ok:
                     problems.append(
                         "models.json typed warning not visible on stderr "
-                        f"({diag_detail}); C25 consumption broken"
+                        f"({diag_detail}); C25 consumption broken — on a heavily "
+                        "loaded machine re-run once before concluding"
                     )
             else:
                 diag_facts["modelsJsonWarning"] = "skipped_by_capability"

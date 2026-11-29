@@ -361,6 +361,15 @@ def test_this_checkout_is_gitlink_at_v170():
     assert source == "git"
     assert mode == GITLINK_MODE
     assert pin == "fb0fe823539f6d04850f6e34748c01f01f212e1f"
+    # PI_VENDOR_DIR 开发 override（runbook §4）把入口探针指向另一 checkout：
+    # gitlink 真相已在上面断言完毕，探针版本反映的是 override 目标而非本
+    # checkout —— 对它断言 pin 版本只会得到与环境相关的假红（review R1-P3-5）。
+    _vendor_dir, vendor_source = _vendor_root()
+    if vendor_source == "env_override":
+        pytest.skip(
+            "PI_VENDOR_DIR override active: entry probe reflects the override "
+            "checkout, not this checkout's gitlink (runbook §4)"
+        )
     ident = pi_compat.pi_vendor_identity()
     assert ident.vendor_tree_not_gitlink is False
     assert ident.observed_version == "1.7.0"

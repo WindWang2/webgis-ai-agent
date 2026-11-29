@@ -42,3 +42,18 @@
 - [x] api-docs 漂移：test_api_docs_drift 在集成 master 上本就红（#2290 runtime 端点、#2292 trajectory ×4、#2294 publications 段合并后未重新生成目录）→ 按 gen_api_docs.py 纪律原地刷新（813→831 operations，生成器原文输出）→ 3/3 绿（commit 08ebb8f6d）
 - [x] g37 strict-manifest 基线修复提交（486da5a6a，g40/g44 同款惯例）；无外部 env 复跑绿
 - [ ] Review C Round 1 → 修复 → Round 2
+
+## 2026-11-29 独立审查 Round 1 处置（C：PASS-with-fixes，P0=0 / P1=1 / P2=1 / P3=6）
+
+| 发现 | 处置 | 证据 |
+|---|---|---|
+| R1-P1-1 `vendor_diagnostics` 把 worker 级 stderr 环原始行投影给任意 owned 会话 | **改为 typed-only 投影**（未按字面加绑定门控——邻接路径取证表明门控不够，详见 acceptance「R1-P1-1 处置」）：`typed_projection()` 只出封闭词表结果（配置诊断块 + 计数）；原始行与 provider 状态码不出进程；不设会话绑定门控（进程级配置诊断，与 `provider_health` 同类） | `test_pi_stderr_diagnostics.py`（原始行/状态码/模型 id 不出投影）+ `test_session_runtime_view.py`（非绑定/绑定会话、桥缺席、环不可读）；ruff + import-boundaries OK |
+| R1-P2-1 J6 clean clone 未跑 | 已跑：clone→submodule→build→doctor 六域全 PASS 零 WARN | acceptance.md「供应链」节；矩阵 §4.6 升级证据 |
+| R1-P3-1 契约 §13 表面纯净集漏 webgis_cartography_status | 补齐，注明以测试允许集为准 | `docs/PI_RUNTIME_CONTRACT.md` §13 |
+| R1-P3-2 文档计数/行号漂移 ×4 | runbook「14 项」→16；ADR「16+2」→16+3；矩阵 C30 `types.ts:490`→`packages/ai/src/types.ts:495`；「零 diff（仅版本 bump）」→「源码零 diff，仅 CHANGELOG 与版本元数据 bump」（主 Agent 复核：schema/agent 仅 CHANGELOG.md + package.json 变化）；矩阵 C20 加注「引入时 14 项；ADR-0307 扩至 16 项」 | 各文件 |
+| R1-P3-3 PLAN diff 规模不可复现 | 改为可复现口径：coding-agent 整包 62 files +1497/−234（src 28 files +372/−135） | PLAN.md |
+| R1-P3-4 doctor 探针 8s 预算偏紧 | 常量 `_MODELS_JSON_PROBE_BUDGET_S = 15.0`（watchdog + deadline 同值）；FAIL 文案提示重载机重跑 | `scripts/pi_doctor.py`；doctor 六域 PASS |
+| R1-P3-5 哨兵在 PI_VENDOR_DIR override 下假红 | 先复现（v1.6.1 override → `'1.6.1' == '1.7.0'` 红）→ gitlink 断言保留，override 生效时带原因 skip | 复跑：1 skipped |
+| R1-P3-6 ownership.json 丢 EOF 换行 | 补回；diff 仅剩 watermark 一行 | `git diff origin/master -- docs/integration/ownership.json` |
+
+C 的上游声明抽查与本线一致（零冲突）；C 的 P3-6 后半（vendor 侧 `.build-manifest.json` 未入子模块 ignore）按 C 裁定不改——属上游仓库，超出「vendor 只动 gitlink」边界。

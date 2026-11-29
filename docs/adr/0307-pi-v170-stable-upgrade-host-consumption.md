@@ -26,16 +26,23 @@ v1.6.1→v1.7.0 的 diff 规模（781 commits、1400 files、+115317/−23832）
 
 1. **已消费协议零漂移**：协议四文档（json/rpc/rpc-extension-ui/rpc-commands.md）
    逐字节一致；`modes/rpc`、`agent-session-runtime`、`agent-session`、
-   `session-manager`、`core/extensions/types.ts`、`packages/schema`、
-   `packages/agent` 源码零 diff → C1–C24 语义（agent_settled 终判、abort 批量
-   终态、会话生命周期、disposition、发现 merge、嵌套事件、有序停机）全部保持。
+   `session-manager`、`core/extensions/types.ts` 源码逐字节零 diff；
+   `packages/schema`、`packages/agent` 源码零 diff（仅 CHANGELOG 与版本元数据
+   bump）→ C1–C24 语义（agent_settled 终判、abort 批量终态、会话生命周期、
+   disposition、发现 merge、嵌套事件、有序停机）全部保持。
 2. **唯一新增消费面（C25）**：无效 models.json →
    `{type:"warning", message:"models.json error: ..."}` 进 runtime diagnostics，
    RPC 模式经 stderr 在启动与 rebind 两时机可见（上游 #12523；warning 不致命）。
-   宿主消费：`classify_stderr_diagnostic()` 纯分类（封闭词表）→
-   `PiStderrDiagnostics.snapshot()` typed 分桶 → `GET /chat/sessions/{id}/runtime`
-   的 `vendor_diagnostics` 投影。存储行本就经 `redact_paths` +
-   `sanitize_error_msg`（消息含 `File: <绝对路径>`，脱敏是硬要求）。
+   宿主消费：`classify_stderr_diagnostic()` 纯分类（只认 models.json 锚点）→
+   `PiStderrDiagnostics.typed_projection()` 从**已脱敏**的环内存储行派生
+   封闭词表投影（配置诊断块 severity/message/detail + 计数）→
+   `GET /chat/sessions/{id}/runtime` 的 `vendor_diagnostics`。**原始 stderr 行
+   不出进程**：环是 worker 进程级累计状态（池默认 1，所有会话共用），含他会话
+   turn 的 provider 观测行与扩展文本，绑定门控挡不住被绑定会话读到此前他会话
+   的行；typed 块是进程级配置诊断，与同响应的 `provider_health` 同属「进程级
+   运营元数据」，故不设会话绑定门控。provider 失败视图的权威在路由健康表，
+   不在此重复。诊断消息含 `File: <绝对路径>`，脱敏（路径/URL/秘密形态）是
+   投影硬前提。
 3. **`--agent-dir`（C26）= compatible**：flag 先于 mode 分发改写
    `process.env[PI_CODING_AGENT_DIR]` → RPC 模式可用；但宿主 spawn 已用 env
    注入同一机制，**不改 spawn**。探针契约锁「flag 形态可用」事实；上游无
@@ -55,7 +62,8 @@ v1.6.1→v1.7.0 的 diff 规模（781 commits、1400 files、+115317/−23832）
 ## Consequences
 
 - 升级门禁（全部本机实测）：`build-vendor-pi.sh --reinstall` + `pi_doctor`
-  六域 + vendor contract（16 既有 + 2 新增探针）+ schema coercion golden +
+  六域 + vendor contract（16 既有 + 3 新增车道：J1 坏 models.json / C26
+  `--agent-dir` / 表面纯净）+ schema coercion golden +
   `PI_JOURNEY_E2E=1` stub journeys。证据清单见矩阵 §4.6「升级证据」。
 - 旧→新 pin 对照（startup/first event/tool settlement/取消延迟）记录于
   `planning/GOAL-20261128-01-PI-V170-GIS-HOST/acceptance.md`，仅报告实测。

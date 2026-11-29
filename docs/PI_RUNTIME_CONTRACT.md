@@ -196,15 +196,26 @@ PI_JOURNEY_E2E=1 python -m pytest tests/integration/test_pi_stub_llm_journeys.py
 
 - **models.json typed 诊断（C25，上游 #12523）**：无效 models.json → vendor
   diagnostics warning（**不致命**——仅 type:error 才退出），RPC 模式经
-  stderr 在 spawn 启动与 session rebind 两时机可见。宿主消费链：
-  `classify_stderr_diagnostic()`（`pi_rpc_client.py`，封闭词表：
-  `models_config_invalid`/`provider_status`，无锚点行不分类）→
-  `PiStderrDiagnostics.snapshot()` typed 分桶 → `GET /chat/sessions/{id}/runtime`
-  的 `vendor_diagnostics` 块。环存储行经 `redact_paths`+`sanitize_error_msg`
-  —— 诊断消息含 `File: <绝对路径>`，**脱敏是投影硬前提**。
-  测试锚点：`tests/unit/test_pi_stderr_diagnostics.py`（分类/分桶/脱敏）；
-  契约 `test_v170_broken_models_json_warns_and_does_not_misexecute`（J1）；
-  doctor rpc 域 `modelsJsonWarning` 探针（能力门控：<v1.7.0 自动跳过）。
+  stderr 在 spawn 启动与 session rebind 两时机可见；整条多行诊断按行到达
+  （首行带锚点，续行 `- <path>: <msg>` / `File: <path>` 无锚点）。宿主消费链：
+  `classify_stderr_diagnostic()`（`pi_rpc_client.py`，纯函数，只认
+  `models.json error:` 锚点，其余 vendor 诊断不发明子类）→
+  `PiStderrDiagnostics.typed_projection()` 从**已脱敏**的环内存储行派生
+  封闭词表投影（`window_lines` / `vendor_diagnostic_lines` 计数 + 最后一条
+  `models_config{severity,message,detail}`）→ `GET /chat/sessions/{id}/runtime`
+  的 `vendor_diagnostics` 块（不可达时 `available=false + reason`）。
+  **原始 stderr 行不出进程**：环是 worker 进程级累计状态（池默认 1，所有
+  会话共用），含他会话 turn 的 provider 观测行与扩展文本——绑定门控挡不住
+  被绑定会话读到此前他会话的行，所以 API 只拿 typed 结果；provider 失败
+  视图的权威在路由健康表。typed 块属进程级配置诊断，与 `provider_health`
+  同类，不设会话绑定门控。投影前路径/URL/秘密形态净化（`redact_paths` +
+  `sanitize_error_msg` 入环，`typed_projection` 出投影前再过 URL 替换与
+  `app/lib/redaction`）是硬前提——诊断消息含 `File: <绝对路径>`。
+  测试锚点：`tests/unit/test_pi_stderr_diagnostics.py`（分类/块续行/截断/
+  原始行不出投影/脱敏）；`tests/unit/test_session_runtime_view.py`（端点：
+  非绑定与绑定会话均无原始行、桥缺席、环不可读）；契约
+  `test_v170_broken_models_json_warns_and_does_not_misexecute`（J1）；doctor
+  rpc 域 `modelsJsonWarning` 探针（能力门控：<v1.7.0 自动跳过）。
 - **`--agent-dir`（C26）= compatible，不改 spawn**：host 走既有
   `PI_CODING_AGENT_DIR` env 注入（`pi_rpc_client.py` spawn 链，白名单放行
   PI_*）；契约 `test_v170_agent_dir_flag_resolves_profile_in_rpc_mode` 锁
@@ -219,8 +230,9 @@ PI_JOURNEY_E2E=1 python -m pytest tests/integration/test_pi_stub_llm_journeys.py
   openai-completions 自建端点无功能影响。
 - **codemode `models.generateImages()`（C30）= 不向 GIS 暴露**：沙箱全局
   非注册工具——工具面负例 `test_v170_surface_exposes_no_image_generation_tools`
-  锁定 toolsAdded ⊆ {webgis_map_intent, webgis_execute, tool_search,
-  codemode}。文生图**不得**用于地理观测/边界/统计结果生成。
+  锁定 toolsAdded ⊆ {webgis_map_intent, webgis_cartography_status,
+  webgis_execute, tool_search, codemode}（dump 投影工具 + 宿主常驻代理 +
+  vendor 内置发现扩展；以测试允许集为准）。文生图**不得**用于地理观测/边界/统计结果生成。
 - **usage `imageOutput` 字段（C30）= defer**：TurnUsageCollector 只消费既有
   字段；未知字段容忍（vendor additive），缓存节省无 usage 证据 → 不报告
   （诚实 unknown，不谎报节省）。
