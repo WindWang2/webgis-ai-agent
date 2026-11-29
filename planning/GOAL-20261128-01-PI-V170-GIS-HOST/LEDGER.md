@@ -89,7 +89,7 @@ C 对两处范围扩大的裁定：(A) `FailureKind.AUTH` / `NOT_FOUND`——**�
 | R3-P3-2 stderr 读循环未绑定所属代的环对象（lazy respawn 不先 stop 旧读循环，迟到行可落新环） | `_read_stderr(proc, *, ring=...)`；`start()` 创建读循环时显式传入本代环 | `test_stderr_reader_records_into_its_own_generation_ring` |
 | R3-P3-3 低报 `provider_composition` 的证据 | 更正陈述：前四类均已在真实 rpc-entry 复现；把"自定义 provider 缺 baseUrl"形态补进真实字节契约车道；仅 `availability_refresh` 为源码锚定 | 契约 `test_v170_typed_projection_eats_real_vendor_stderr_bytes` 四形态 |
 | R3-P3-4 非流式正例无端到端测试；§13.1 未注明细类仅流式可达 | 补非流式正例（rt_ev 记 `pi_models_config_error`，prompt 照旧抛 PiRpcError）；§13 / §13.1 注明非流式 HTTP 面仍为 502 | `test_prompt_nonstream_config_error_records_fine_class` |
-| R3-P3-5 J2 浏览器一步为组合证据 | 见下「j15 real 档」记录 | — |
+| R3-P3-5 J2 浏览器一步为组合证据 | 本地搭集成装配做新旧 pin A/B：Pi 宿主段（三个原生工具 → MapSpec → 结果图层与产品外壳显示）跑通且与 pin 无关；专题图本体与图例未渲染（脚本止于产品组装），缺口保留并移交。探针存档 `tools/j2_integrated_browser_probe.py` | acceptance「J2 集成浏览器运行」节；`.scratch/browser_j2_integrated3_{NEW,OLD}.log`、`.scratch/j2_integrated_final_state.png` |
 
 ## 2026-11-29 Round 3 的 P3 处置与 J2 集成浏览器运行
 
