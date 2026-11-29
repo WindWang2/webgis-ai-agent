@@ -44,8 +44,16 @@ from app.services.spatial_query_views.errors import (
     QueryViewError,
     error_payload,
 )
+from app.services.spatial_query_views.templates import (
+    TEMPLATE_FACTORIES,
+    TEMPLATE_IDS,
+    build_template,
+)
 
 __all__ = [
+    "TEMPLATE_FACTORIES",
+    "TEMPLATE_IDS",
+    "build_template",
     "DEFINITION_SCHEMA_VERSION",
     "MAX_DEFINITION_JSON_BYTES",
     "MAX_DISTANCE_M",
