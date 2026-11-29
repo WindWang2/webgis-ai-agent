@@ -628,6 +628,101 @@ def _empty_data_item(layer: Dict[str, Any], source: Any, *, revision: int
     )
 
 
+# 出版件组件词表（消费方语义对齐 app/services/gis_harness/map_critique.py
+# _PUBLICATION_COMPONENTS / C_EXPORT_COMPLETENESS —— 本库保持纯函数、不反向
+# 依赖 services 层，词表以引用注释锁定同源；两处任一变更必须同步评审）。
+_PUBLICATION_COMPONENT_TYPES: Tuple[str, ...] = ("title", "north_arrow", "scale_bar")
+RC_EXPORT_COMPONENT_MISSING = "export_component_missing"
+RC_THEMATIC_LEGEND_MISSING = "thematic_legend_missing"
+SUGGESTED_ADD_COMPONENT = "add_component"
+
+
+def _declares_publication_export(mapspec: Dict[str, Any]) -> bool:
+    """exports 声明含出版格式（镜像 map_critique 同名判定：str/dict 双形状）。"""
+    for e in (mapspec.get("exports") or []):
+        fmt = ""
+        if isinstance(e, str):
+            fmt = e.lower()
+        elif isinstance(e, dict):
+            for key in ("fmt", "format", "type"):
+                v = e.get(key)
+                if isinstance(v, str):
+                    fmt = v.lower()
+                    break
+        if fmt in ("png", "pdf", "svg", "jpg"):
+            return True
+    return False
+
+
+def _enabled_component_types(components: List[Dict[str, Any]]) -> set:
+    return {
+        _text(c.get("type")) for c in components if c.get("enabled") is not False
+    }
+
+
+def _required_component_items(
+    mapspec: Dict[str, Any],
+    spec_components: List[Dict[str, Any]],
+    *,
+    revision: int,
+) -> List[AcceptanceItem]:
+    """缺位必需组件的确定性条目（GOAL-20261129-04 WP1 加性）。
+
+    两道门均与既有权威同源：出版三件套门镜像
+    ``map_critique.check_publication_components``（声明出版导出 + 组件
+    缺席）；专题图例门按 closed-loop 权威 —— ``legend_spec`` 是专题分类
+    的唯一权威（docs/cartographic-closed-loop.md），visible 的分类层
+    在场而无启用 legend 组件时不得 verified 冒充已成图。
+    """
+    items: List[AcceptanceItem] = []
+    layers = _spec_layers(mapspec)
+    if not spec_components and not _declares_publication_export(mapspec) \
+            and not any(isinstance(layer.get("legend_spec"), dict)
+                        for layer in layers):
+        return items
+    present = _enabled_component_types(spec_components)
+
+    if _declares_publication_export(mapspec):
+        for comp_type in _PUBLICATION_COMPONENT_TYPES:
+            if comp_type in present:
+                continue
+            items.append(AcceptanceItem(
+                id=f"layout:required_component:{comp_type}",
+                check="layout_required_component_present",
+                layer_class=LAYER_LAYOUT,
+                scope=_bounded_scope(component_id=comp_type),
+                status=STATUS_DEGRADED, evidence_class=EVIDENCE_DETERMINISTIC,
+                evidence=(_evidence(EVIDENCE_DETERMINISTIC, SOURCE_MAPSPEC, revision),),
+                expected=f"publication export declared: '{comp_type}' component enabled",
+                observed=f"component '{comp_type}' absent from spec layout",
+                reason_code=RC_EXPORT_COMPONENT_MISSING,
+                repairability=REPAIR_PROPOSAL,
+                suggested_action=SUGGESTED_ADD_COMPONENT,
+                severity="warning",
+            ))
+
+    legend_wanted = any(
+        isinstance(layer.get("legend_spec"), dict) and _desired_visible(layer)
+        for layer in layers
+    )
+    if legend_wanted and "legend" not in present:
+        items.append(AcceptanceItem(
+            id="layout:required_component:legend",
+            check="layout_required_component_present",
+            layer_class=LAYER_LAYOUT,
+            scope=_bounded_scope(component_id="legend"),
+            status=STATUS_BLOCKING, evidence_class=EVIDENCE_DETERMINISTIC,
+            evidence=(_evidence(EVIDENCE_DETERMINISTIC, SOURCE_MAPSPEC, revision),),
+            expected="classified layers (legend_spec) require an enabled legend",
+            observed="legend_spec present on visible layer(s) but no enabled legend component",
+            reason_code=RC_THEMATIC_LEGEND_MISSING,
+            repairability=REPAIR_PROPOSAL,
+            suggested_action=SUGGESTED_ADD_COMPONENT,
+            severity="error",
+        ))
+    return items
+
+
 def _layout_item(component: Dict[str, Any], *, revision: int,
                  ack_ok: bool, ack_components: Dict[str, Dict[str, Any]],
                  obs_ok: bool, observation: Optional[Dict[str, Any]],
@@ -1010,6 +1105,11 @@ def project_acceptance_report(
             obs_ok=obs_ok, observation=obs_effective,
             obs_components=obs_components, findings_by_id=findings,
             invalidation=invalidation))
+
+    # WP1 加性：缺位必需组件（出版三件套/专题图例）——确定性 spec 面检查，
+    # 与组件挂载/布局条目正交（不覆盖任何既有条目）。
+    items.extend(_required_component_items(
+        mapspec, spec_components, revision=revision))
 
     for fmt in FORMATS[:MAX_FORMAT_ITEMS]:
         items.append(_format_item(
