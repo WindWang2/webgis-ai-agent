@@ -56,6 +56,10 @@
 - master 主 worktree 前端 typecheck 另有 mdast-util 缺失（该 worktree
   安装不完整；本 worktree 全量安装无此错误）。
 
+- `tests/test_deploy_migration_wiring.py::test_migrated_schema_matches_models`
+  —— master 同红（lifecycle_policies 模型索引漂移，遗留）；本线
+  spatial_query_views 表在漂移清单中**无条目**（模型↔迁移一致）。
+
 ## 环境与资源
 
 - 编译/测试资源上限：-j4（默认 -j2）；pytest 单进程或 `-p no:randomly` 顺序跑；
