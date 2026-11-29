@@ -827,9 +827,10 @@ def _layout_item(component: Dict[str, Any], *, revision: int,
     suggested = ""
     if status in (STATUS_BLOCKING, STATUS_DEGRADED) and reason:
         if reason.startswith("component_") or reason in (
-                "apply_failed", "apply_skipped"):
+                "apply_failed", "apply_skipped", "layout_conflict"):
             # 布局级问题走既有 visual repair plan/apply 用户确认通道；
-            # 锁冲突由服务层注入 repairability 降级（本层不查锁）。
+            # GOAL-20261129-04：layout_conflict 同为组件级 placement 修复
+            # 输入（remediation planning 映射表 D4），词表补齐。
             repairability = REPAIR_PROPOSAL
             suggested = "plan_visual_repair_then_apply_with_confirmation"
 
