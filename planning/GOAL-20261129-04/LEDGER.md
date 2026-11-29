@@ -29,10 +29,14 @@ unknown（平台未提供计量）。子代理 A 报告消耗 ~5.6M tokens（平
 
 ## 剩余任务
 
-- 浏览器旅程（j19 real）结果落 TESTS.md（Next 构建进行中）
-- J4 mock vs 真链分报告（TESTS.md 骨架已立）
-- R1/R2/R3 独立 review（子代理 C）
-- REview.md + PR_BODY.md + PR
+无 —— 交付完成（PR #2302 已创建，不 merge、worktree 保留）。
+
+## 最终交付记录
+
+- PR：https://github.com/WindWang2/webgis-ai-agent/pull/2302（base master，未等待线上 CI）
+- HEAD：`bdf1e2582`（基线 `5c3d95a4f`，9 commits，35 文件 +5470/-41 + planning 增量）
+- Review：R1 需修复（8 发现）→ e1fa8caa8 全部关闭 → R2 可合并（8/8 CLOSED，P1 repro 复验封死）→ R3 无 delta 确认
+- 完成条件对照（goal §7）：三类修复事务均有真实前后证据（图例缺位 upsert / 遮挡 placement / 导出 verify+lineage）；成都 J1 全链（候选采纳→专题图+图例→产物检查）后端真链 + 浏览器真链双通道；用户锁/科学口径保护（J2/J3 红测）；既有四态验收与 visual healer 仍为权威（零重写）；导出回执 lineage 可追溯；独立评审 PASS（R2 可合并）。
 
 ## 恢复点约定
 
