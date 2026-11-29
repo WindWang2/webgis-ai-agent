@@ -140,10 +140,13 @@ export async function updateQueryView(
 export async function deleteQueryView(
   sessionId: string,
   viewId: string,
+  body: { expected_revision: number },
   ownerToken?: string | null,
 ): Promise<{ deleted: boolean; view_id: string }> {
+  // CAS 令牌走 query param（REST 契约：required int query parameter）。
   return apiFetch<{ deleted: boolean; view_id: string }>(
-    `${_base(sessionId)}/query-views/${encodeURIComponent(viewId)}`,
+    `${_base(sessionId)}/query-views/${encodeURIComponent(viewId)}`
+      + `?expected_revision=${encodeURIComponent(String(body.expected_revision))}`,
     { method: 'DELETE', ownerToken, label: 'Query view delete error' },
   );
 }

@@ -1,9 +1,8 @@
 """空间查询视图 HTTP 契约（GOAL-20261129-02 WP4b）。
 
-请求体显式边界（min_length/max_length/有界 JSON）；响应模型逐字段镜像
-服务层回执形状（selection_handles_schema 同款 extra="allow" 纪律：
-路由以 TypedDict/有界投影构造响应，response_model 声明 OpenAPI 契约 +
-挂模门禁，不改变运行时序列化）。
+请求体显式边界（min_length/max_length/有界 JSON）。响应模型为
+**契约镜像声明**（供 OpenAPI/客户端代码生成参考；当前路由以有界 dict
+投影直接返回，未挂 response_model —— 形状以服务层回执为准，随测试同步）。
 """
 from __future__ import annotations
 

@@ -248,7 +248,10 @@ export function QueryViewsPanel(): React.ReactElement | null {
     if (!cursor.sessionId) return;
     setBusy(`del:${view.view_id}`);
     try {
-      await deleteQueryView(cursor.sessionId, view.view_id, cursor.ownerToken ?? null);
+      // delete = CAS（R2 P1：令牌取自行 revision，并发修改 typed 409）。
+      await deleteQueryView(
+        cursor.sessionId, view.view_id,
+        { expected_revision: view.revision }, cursor.ownerToken ?? null);
       await refreshViews();
     } catch (err) {
       setNotice({ kind: 'error', text: errMessage(err) });

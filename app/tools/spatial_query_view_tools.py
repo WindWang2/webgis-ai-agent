@@ -307,7 +307,10 @@ def register_spatial_query_view_tools(registry: ToolRegistry) -> None:
             resolved_ref, descriptor, fc = await _resolve_source(
                 session_id, resolved.source_ref)
             live_revision = descriptor.get("content_revision")
-            cache_key = (resolved_ref, str(live_revision))
+            # 无 content_revision 不建派生缓存键（R2 P3：防跨覆写脏排序缓存）。
+            cache_key = (
+                (resolved_ref, str(live_revision))
+                if isinstance(live_revision, int) else None)
             page = await _to_thread_call(
                 page_matches, fc, resolved, limit=limit, cursor=cursor,
                 cache_key=cache_key)

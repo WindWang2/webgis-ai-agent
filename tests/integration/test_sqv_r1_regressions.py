@@ -203,3 +203,59 @@ async def test_status_and_delete_cas_in_transaction():
             view["view_id"], sid, status="archived",
             expected_revision=view["revision"])
     assert ei.value.code == "conflict"
+
+
+# ─── R2-5：事务内 CAS 复检（monkeypatch 行读取快照模拟读-写窗口） ────────────
+
+
+async def test_in_transaction_recheck_for_status_and_delete():
+    """_owned_row 返回旧行快照、DB 行已前进 → 事务内复检 typed conflict
+    （R2 P3：R1 的回归只在预检触发，未覆盖事务内路径）。"""
+    from unittest.mock import patch
+
+    sid = SID + "-recheck"
+    fc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"_wfid": "r-1", "学生数": 600},
+         "geometry": {"type": "Point", "coordinates": [104.05, 30.65]}}]}
+    ref = await session_data_manager.store(sid, fc, prefix="sqvfc")
+    view = await sqv_store.save_view(sid, ACTOR, _def(ref), title="复检视图")
+    # 取真 ORM 行（模型类推导需要），篡改 revision 属性为旧快照值。
+    real_row = await sqv_store._owned_row(view["view_id"], sid)
+    real_row.revision = view["revision"]  # 伪造读-写窗口的旧行
+    stale_row = real_row
+    # 并发更新推进 DB 行到 revision=2。
+    await sqv_store.update_view(
+        view["view_id"], sid, expected_revision=view["revision"], title="并发")
+    with patch("app.services.spatial_query_views.store._owned_row",
+               return_value=stale_row):
+        # 预检被绕过（stale_row.revision == expected 1）→ 事务内复检兜底。
+        with pytest.raises(QueryViewError) as ei:
+            await sqv_store.set_view_status(
+                view["view_id"], sid, status="archived",
+                expected_revision=view["revision"])
+        assert ei.value.code == "conflict"
+        with pytest.raises(QueryViewError) as ei2:
+            await sqv_store.delete_view(
+                view["view_id"], sid, expected_revision=view["revision"])
+        assert ei2.value.code == "conflict"
+
+
+# ─── R2-3：幂等复用路径推进锚（同内容覆写 revision 前进场景） ───────────────
+
+
+async def test_idempotent_reuse_advances_anchor():
+    sid = SID + "-reuse-adv"
+    fc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"_wfid": "u-1", "学生数": 600},
+         "geometry": {"type": "Point", "coordinates": [104.05, 30.65]}}]}
+    ref = await session_data_manager.store(sid, fc, prefix="sqvfc")
+    view = await sqv_store.save_view(sid, ACTOR, _def(ref), title="复用视图")
+    await sqv_materialize.materialize(sid, ACTOR, view["view_id"])
+    # 同内容覆写（revision 前进、digest 不变）→ 确认一次。
+    fc_same = json.loads(json.dumps(fc))
+    assert await session_data_manager.overwrite(sid, ref, fc_same) is True
+    await sqv_materialize.materialize(
+        sid, ACTOR, view["view_id"], confirm_stale=True)
+    # 锚已随复用推进：再次物化（同内容同版本）不再索要 confirm。
+    third = await sqv_materialize.materialize(sid, ACTOR, view["view_id"])
+    assert third["idempotent_reuse"] is True

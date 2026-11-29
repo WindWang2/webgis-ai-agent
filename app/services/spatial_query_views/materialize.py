@@ -257,6 +257,17 @@ async def _materialize_locked(
     view = await view_store.get_view(view_id, session_id)
     resolved, features, receipt = await _run_and_collect(
         session_id, view, param_values)
+    if receipt.get("revision_changed_during_scan"):
+        # R2 P3：扫描期间源被覆写 → 收集内容与 revision 标记处于中间态
+        #（v1 内容配 v2 锚）。安全向：拒绝并请重试（下一次扫描读到
+        # 稳定版本），绝不把中间态钉成锚。
+        raise QueryViewError(
+            "stale",
+            "扫描期间源数据再次变更（请重试；本次未物化）",
+            anchor_revision=receipt["anchor_revision"],
+            live_revision=receipt["source_revision"],
+            fingerprint=resolved.fingerprint,
+        )
     if receipt["stale"] and not confirm_stale:
         # 显式差异证据供确认（重新跑一次 preview 是浪费 —— 直接算 diff
         # 需要旧 snapshot 要素；行内只有样本 → 引导先 preview）。
@@ -282,6 +293,21 @@ async def _materialize_locked(
         receipt["idempotent_reuse"] = True
         receipt["snapshot_ref"] = snapshot["ref_id"]
         receipt["content_digest"] = content_digest
+        # R2 P3：复用路径同样推进锚（同内容覆写令 revision 前进时，
+        # 旧行锚会让后续每次物化重复索要 confirm）。
+        if view.get("source_revision") is not None                 and receipt.get("source_revision") is not None                 and int(receipt["source_revision"]) != int(view["source_revision"]):
+            await view_store.record_preview(
+                view_id, session_id,
+                preview={
+                    "anchor_advanced_to": receipt["source_revision"],
+                    "idempotent_reuse": True,
+                    "fingerprint": resolved.fingerprint,
+                })
+            await view_store.advance_anchor(
+                view_id, session_id,
+                revision=int(receipt["source_revision"]),
+                expect_fingerprint=view.get("fingerprint"),
+            )
         return receipt
 
     from app.services.session_data import session_data_manager

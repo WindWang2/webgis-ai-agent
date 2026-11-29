@@ -181,7 +181,8 @@ def prefilter_envelope(
     # evidence 披露 prefilter_bypassed）。
     env_min_lon = min(lons) - pad_lon
     env_max_lon = max(lons) + pad_lon
-    if env_max_lon > 180.0 or env_min_lon < -180.0             or (env_max_lon - env_min_lon) > 180.0:
+    if env_max_lon > 180.0 or env_min_lon < -180.0 \
+            or (env_max_lon - env_min_lon) > 180.0:
         return None
     return (env_min_lon, min(lats) - pad_lat,
             env_max_lon, max(lats) + pad_lat)

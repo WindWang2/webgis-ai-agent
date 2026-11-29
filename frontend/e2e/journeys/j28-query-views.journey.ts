@@ -77,5 +77,13 @@ test.describe('journey-28 空间查询视图 @smoke', () => {
     const applyReq = world.requests.find(
       (r) => r.method === 'POST' && r.path.endsWith('/apply-layer'));
     expect(applyReq).toBeUndefined();
+
+    // 8) 删除：CAS 令牌上行（expected_revision query param；R2 P1 回归腿）。
+    const delRequest = page.waitForRequest(
+      (r) => r.method() === 'DELETE' && r.url().includes('/query-views/'),
+      { timeout: 10_000 });
+    await page.getByTestId('query-views-delete').click();
+    const del = await delRequest;
+    expect(del.url()).toContain('expected_revision=1');
   });
 });

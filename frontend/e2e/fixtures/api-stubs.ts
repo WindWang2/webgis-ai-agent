@@ -704,6 +704,21 @@ export async function installJourneyStubs(page: Page | BrowserContext, world: Jo
   }));
 
   // ── query views（GOAL-20261129-02：有界 mock 面，状态收敛在 world）──────
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/[^/]+(\?|$)/, async (url, method) => {
+    if (method !== 'DELETE') {
+      return { success: true, view_id: '', deleted: false };
+    }
+    const vid = url.pathname.split('/query-views/')[1]?.split('?')[0];
+    const idx = world.queryViews.findIndex((v) => v['view_id'] === vid);
+    const expected = url.searchParams.get('expected_revision');
+    if (!expected) {
+      return { success: false, error: 'bad_param', message: 'expected_revision required' };
+    }
+    if (idx >= 0) {
+      world.queryViews.splice(idx, 1);
+    }
+    return { success: true, deleted: true, view_id: vid };
+  });
   await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/inspect(\?|$)/, async () => ({
     success: true,
     source_ref: 'ref:sqvfc-mock',

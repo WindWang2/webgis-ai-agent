@@ -363,7 +363,8 @@ async def record_snapshot(
             live = db.get(type(row), view_id)
             if live is None:
                 raise QueryViewError("not_found", "视图已删除", view_id=view_id)
-            if expect_fingerprint is not None                     and str(live.fingerprint) != str(expect_fingerprint):
+            if expect_fingerprint is not None \
+                    and str(live.fingerprint) != str(expect_fingerprint):
                 raise QueryViewError(
                     "conflict",
                     "定义已被并发更新（本物化基于旧定义；ref 保留，请重新物化）",
@@ -377,6 +378,40 @@ async def record_snapshot(
             if preview is not None:
                 live.preview = preview
                 live.preview_digest = fingerprint_of_preview(preview)
+            db.commit()
+            db.refresh(live)
+            return live
+
+    live = await asyncio.to_thread(_update)
+    return _row_to_view(live)
+
+
+async def advance_anchor(
+    view_id: str,
+    session_id: str,
+    *,
+    revision: int,
+    expect_fingerprint: Optional[str] = None,
+) -> Dict[str, Any]:
+    """行源锚只前进（revision 单调向新）；CAS fingerprint（R2 P3：
+    幂等复用路径的锚推进与 record_snapshot 同纪律）。"""
+    row = await _owned_row(view_id, session_id)
+
+    def _update() -> Any:
+        from app.core.database import SessionLocal
+
+        with SessionLocal() as db:
+            live = db.get(type(row), view_id)
+            if live is None:
+                raise QueryViewError("not_found", "视图已删除", view_id=view_id)
+            if expect_fingerprint is not None \
+                    and str(live.fingerprint) != str(expect_fingerprint):
+                raise QueryViewError(
+                    "conflict", "定义已被并发更新（锚不推进）",
+                    current_fingerprint=str(live.fingerprint))
+            if int(live.source_revision) > revision:
+                return live  # 已更新（并发物化先行）—— 幂等不回退
+            live.source_revision = revision
             db.commit()
             db.refresh(live)
             return live

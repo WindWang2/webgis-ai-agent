@@ -80,10 +80,16 @@ feat(spatial-query): 可复用空间查询、派生图层与数据探索 Harness
   capability conformance 14 dangling、descriptors capabilities 80%、
   eslint 2 处、outbox.test TS2339 —— 全部在 master 同态复现，非本线引入）。
 
-## Review 轮次
+## Review 轮次（独立 reviewer C，未参与实现）
 
-- R1（独立 reviewer C）：见 REVIEW.md —— findings 与关闭记录。
-- R2/R3：修复后复评，P0-P2 全关，PR 创建前最终 verdict PASS。
+- **R1：VERDICT blocked**（2×P1 + 5×P2 + 8×P3）—— 全部关闭（commit
+  b308616f4），新增 tests/integration/test_sqv_r1_regressions.py 6 项钉住：
+  P1-1 距离预筛反经线假阴性（评审 repro 数值对账，终态包络校验 + 旁路
+  披露）；P1-2 行锚存 canonical ref（alias 重绑免疫，执行路径同修）；
+  P2 粘性 stale/物化×更新 TOCTOU CAS/preview 列隔离/status·delete 事务内
+  CAS/扫描后 revision 复查；P3 全批次（所有权回退、键序恢复、模板 REST
+  面、文档同步、归因/缓存/标注 nit）。
+- **R2 / R3**：见 REVIEW.md（PR 创建前以最终 PASS 为准；CI not_waited）。
 
 ## 残留风险
 
