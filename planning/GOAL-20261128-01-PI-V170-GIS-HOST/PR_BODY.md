@@ -96,7 +96,7 @@ GIS Agent 用户在 Web 上与 Pi 驱动的会话交互。本 PR 后：
 3. **`tests/unit/test_sse_contracts.py::TestVocabulary::test_vocabulary_covers_every_emitted_event` 红**（即上方单测批次 A 的 1 failed）：`attachment_receipt` / `model_status` / `turn_context_receipt` 未登记 `CHAT_EVENT_TYPES`。临时 worktree（detached @ c8d27ebb2）同命令同报错，C 另以 `git grep origin/master` 复核 → 基线既有。本 PR 未新增任何事件类型，**未代改**（涉及前端事件契约）。
 4. **nightly 的 j15 real 档在两个 pin 上以相同方式失败**：确定性 stub 直接按名调用 `hotspot_analysis`，而它在 Pi 面上是 `exposure=deferred`、不在默认激活集；Pi 回未知工具错误，turn 以 `tool_calls=0`「succeeded」收尾、无图层。master 上最近一次 nightly 调度（2026-11-28T10:42Z）conclusion=failure。未代改。
 
-## Review 记录（独立审查 C，四轮）
+## Review 记录（独立审查 C，六轮）
 
 - **Round 1**：PASS-with-fixes，P0=0 / P1=1 / P2=1 / P3=6。P1 = `vendor_diagnostics` 把 worker 级 stderr 环的原始行投影给任意会话。P2 = J6 clean clone 未跑。
 - **Round 2**：PASS-with-fixes，P0=0 / P1=0 / P2=1 / P3=6。Round 1 的 P1 以 typed-only 投影关闭，C 裁定"强于其 Round 1 的字面修复建议"；J6 由 C 独立重跑全链关闭。新 P2 = GOAL WP3「区分失败类别」未 typed 落地。
