@@ -14,11 +14,9 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.services.chat.continuation_checkpoint import (
-    CHECKPOINT_SCHEMA,
     build_continuation_checkpoint,
     save_continuation_checkpoint,
 )
-from app.services.data_ingest.pipeline import compute_payload_fingerprint
 
 SID = "sess-g01-wp5"
 SID_OTHER = "sess-g01-wp5-other"
