@@ -473,3 +473,212 @@
 - Round 1 的 R1-P3-5 未完全关闭，转为 R2-P3-4。
 - C 自身两处 Round 1 漏检（「区分失败类别」验收项、矩阵 C19 过时行）已在
   本轮补记，分别计入 R2-P2-1 与 R2-P3-5。
+
+## Round 3（复审，2026-11-29，HEAD `2238448e0`）
+
+### C 的复审方法与实测记录
+
+- 新提交恰为请求所列两个（`2c541b584`、`2238448e0`）；逐一读完
+  `git diff 160e6cdf0...HEAD`（24 files，+1296/−262）与完整
+  `git diff origin/master...HEAD`（36 files）。Round 2 文本被提交时未改动。
+- 对 (B) 另做**真实端到端探针**：真实 rpc-entry + 坏 models.json → 真实
+  `_read_stderr` → 真实 stdout 响应经真实 `_handle_response` →
+  `_prompt_send_failure`，并测量「配置块入环」与「拒绝到达」的先后。
+- 基线失败声称改用 `git show` / `git grep origin/master` 直接核实（不建
+  worktree）；并行线交集用 `gh pr view --json files` 重算（只读）。
+
+实跑（全部在 `2238448e0`，重命令经 flock 串行）：
+
+| 门禁 | 结果 |
+|---|---|
+| `tests/integration/test_pi_vendor_contract.py` | 20 passed（212s；含新增的真实 stderr 字节车道） |
+| 单测批：stderr / rpc_client / capability_snapshot / runtime_view / error_taxonomy / model_runtime_v2 + `test_pi_integration` + api-docs | 216 passed |
+| 全部 `tests/unit/test_pi_*.py` | 790 passed / 1 xfailed |
+| `test_pi_provider_fixture_gate.py` | 5 passed |
+| `test_pi_schema_coercion_golden.py` | 2 passed |
+| `test_pi_bridge_lock.py` + `test_g43_turn_receipt_lifecycle.py`（非流式负例所在） | 12 passed |
+| 隔离 / 取消 / 混沌 / 交互批 | 112 passed（与 PR_BODY 一致） |
+| J2 stub journeys / J3 g37 会话模型旅程 | 1 passed / 1 passed |
+| g37 **真实浏览器**车道（`PI_JOURNEY_E2E=1 REQUIRE_BROWSER=1 GIS_MANIFEST_STRICT=0`） | 1 passed（66.7s） |
+| j15 MapSpec 旅程 mock 档（独立端口 3921） | 1 passed / 1 skipped（real 档按设计 skip），PW_EXIT=0 |
+| `scripts/pi_doctor.py` | 六域全 PASS 零 WARN，16/16 |
+| ruff（全部改动 .py）/ 导入边界 / `git diff --check` | 全过 |
+| `tests/unit/test_sse_contracts.py` | 19 passed / **1 failed**（即下文基线项） |
+| override 复现（R2-P3-4） | 有 tag 的 v1.6.1 checkout：1 passed + 1 skipped；无 tag：2 skipped；默认：2 passed |
+
+### Round 2 发现逐条关闭状态
+
+| Round 2 | 状态 | 独立核实依据 |
+|---|---|---|
+| R2-P2-1「区分失败类别」未 typed 落地（P2） | **closed** | `MODELS_JSON_CATEGORIES` 六类封闭词表，逐项挂上游字面锚点（`pi_rpc_client.py:292-301`；与 `model-config.ts:179/189/199`、`model-runtime.ts:517/519` 的字面一致）；`test_every_category_projects_typed_block` 表驱动六类；§13.1 权威面表所引 8 个既有标识符（`catalog_item_unavailable` 等）C 逐一 grep 确认既有且非本 PR 引入 |
+| R2-P3-1 parse 源码片段 | **closed** | `message` 字段移除，块键恒为 `{category, severity, detail}`；锚点文本只出正则 token（`:322-339`）；契约车道以真实 vendor 字节断言 `TOPSECR` / `apiKey` / `Unexpected token` 零命中（C 实跑绿） |
+| R2-P3-2 FORCE_COLOR | **closed** | 投影前逐行剥 ANSI、纯 ANSI 行不计数（`:484-523`）；`test_force_color_lines_are_unwrapped` |
+| R2-P3-3 续行按前缀放行 | **closed** | 改按形态：仅 `schema_invalid` 接纳 `_TYPEBOX_ITEM_RE`（path 为无空白无冒号 token，`:306`），`File:` 只出常量；C Round 2 的复现脚本现得 `['errno EACCES']`；负例 `test_foreign_dash_and_file_lines_do_not_enter_block`。LEDGER 已如实更正为「形态收窄，不是来源认证」——C 认可该表述 |
+| R2-P3-4 override 假红 | **closed** | 见上表；期望值改取被解析 vendor root 自身的 describe，无 tag 时 skip |
+| R2-P3-5 文档残留 | **closed** | 矩阵 C19 改为「随 pin 推进」表述、C32 改 `:4662-4670`；计时口径在 acceptance 与 PR_BODY 标注 |
+| R2-P3-6 披露 | **closed** | 本轮请求列全；`git log 160e6cdf0..HEAD` 恰两个 |
+| C Round 2 建议：真实 stderr 字节 golden | **已落地** | 契约 `test_v170_typed_projection_eats_real_vendor_stderr_bytes`（三形态），C 实跑确认吃的是真实读循环 |
+
+### 对范围扩大的裁定
+
+**(A) `FailureKind.AUTH` / `NOT_FOUND` —— 接受，不越界。**
+
+- 路由中性声称属实：`LLMProviderHealth.record_failure`（`health.py:110-131`）
+  只有两处分支——`kind == "rate_limit"` 与
+  `kind in (capability_mismatch, context_too_large, invalid_tool_schema)`；
+  `unknown` / `unsupported` 走通用路径，`auth_failure` / `not_found` 亦然。
+  `FailureKind` 在 app 内的消费者仅 `_on_provider_observation`（传 `.value`
+  给健康表）、`_observe_retry_health`（字符串透传）与 `llm_client.py:429`
+  （只判 `CONTEXT_TOO_LARGE`）；前端零消费者。
+- 持久化面：`chat_turn_runtime.last_provider_failure_kind` 为 `String(32)`、
+  无枚举 / CHECK，无需迁移（本 PR 未触碰 migrations）。
+- 唯一可见变化是 `/runtime` `provider_health[].last_failure_kind` 的取值
+  标签（401/403：`unknown`→`auth_failure`；404：`unsupported`→`not_found`），
+  加性，已在 `model-runtime.md`、§13.1、PR_BODY 披露。
+- 边界：属「在既有词表上扩展、不造第二套路由」，与「复用 #2290」一致；
+  §13.1 把「认证失败」「模型不存在」列为六类之二，落在 WP3 之内。
+  ownership.json 对相关共享文件无规则覆盖；与 #2295 / #2296 / #2297 的文件
+  交集 C 重算仍为 0（本 PR 现 36 files）。
+- `test_auth_and_not_found_kinds_are_routing_neutral` 的逐字段比较是有效
+  锁定（只排除 `last_failure_kind` 与时间相关的 `cooldown_remaining_s`）。
+
+**(B) `config_error` —— 接受；一处证据门需收窄（R3-P3-1）。**
+
+1. **证据条件会不会误判。** vendor 对 `prompt` 回 `success:false` 只发生在
+   preflight 之前的抛错（`rpc-mode.ts:409-435`；preflight 成功后的错误走
+   事件面）。逐条读 `agent-session.ts` 的 `prompt()` / `_preparePrompt`
+   （:2177-2275），**瞬态的拒绝有四种**：compaction 进行中（:2196，文案自带
+   "retry"）、"Agent is already processing"（:2244）、扩展 input handler
+   抛错（:2222 起）、OAuth 的 "network is unavailable"（:2268）。它们被
+   误判需要**同时**本代环里有配置块：
+   - `schema_invalid / parse_error / load_error / provider_composition`：配置
+     确实无效；宿主单 provider 的 models.json 下会话模型无法成立，任何拒绝
+     都伴随真实配置问题，「重试无用」为真——即使近因是上面四种之一。
+   - `availability_refresh / unknown`：配置文件可能合法，一次瞬态拒绝会被
+     贴上确定性的 `config_error`——这两类不满足「重试无用」的证据门槛。
+     可达性低（前者只在启动期无网络 refresh 抛错或 `/reload` 后出现，后者
+     无锚点），故 P3。
+   - 反方向（漏判）：环尚未入块时回落到既有的 `transport_error`。C 探针
+     实测最早的现实时序下配置块 0.432s 入环、拒绝 0.433s 到达（启动诊断
+     先于握手应答），竞态方向良性。
+2. **环按代重置。** 消费者只有 `/runtime` 的 typed 投影与 stop() 对账日志
+   （grep 核实）；stop() 的 "this generation" 文案由此名副其实（此前同一
+   client 实例跨 respawn 累计，反而与文案不符）。崩溃-respawn 路径下旧环
+   内容不再进停机摘要，但每行在读入时已落 WARNING/DEBUG 日志，无信息
+   丢失。残留见 R3-P3-2。
+3. **MagicMock 防御。** 充分：`isinstance(block, dict)` + 封闭词表成员判断
+   （`:1791`）；MagicMock 的 `__eq__` 默认按身份比较，不会命中最小字符串；
+   取环抛错走 `except`。`test_prompt_send_failure_classifier_contract`
+   覆盖未打桩的 MagicMock 环与抛错的属性。
+4. **非流式无端到端测试。** 可接受：负例路径由既有 `tests/test_pi_bridge_lock.py`
+   的失败 prompt 用例驱动（C 实跑 12 passed）；改动只是把一个经单测的分类器
+   结果传给 `rt_ev.settle`。「照 `pi_prompt_handled` 先例」属实
+   （`agent_pi_bridge.py:3141-3153` 同为 rt_ev 细类、kernel 缝合面粗类）。
+   需知悉的不对称见 R3-P3-4。
+
+E2E 探针（真实 vendor，schema 与 composition 两形态）：`_handle_response`
+产出 `PiVendorReportedError`（`isinstance PiRpcError` 为真）→
+`pi_models_config_error`，文案只含 category token，vendor 原文
+"No API key found…" 不出现。`collect()`（`:1437-1447`）只把超时转成
+`PiRpcError`，future 的异常原样透传，子类身份不丢。`type(exc).__name__`
+的既有消费点（runtime 视图 reason、非流式兜底 settle）映射结果不变。
+
+### 基线失败与浏览器证据
+
+- **SSE 词汇表红——确认为基线既有。** origin/master（`c8d27ebb2`）的
+  `app/services/chat/sse_contracts.py` 未登记 `attachment_receipt` /
+  `model_status` / `turn_context_receipt`，而三者的 `sse_event(...)` 发射点
+  在 master 上已存在（分别来自 `eed3fec55` G36、`b0e2c6d3f` G37、
+  `7f5b24db8` G43），HEAD 计数相同；本 PR 对 `sse_contracts.py` 与
+  `test_sse_contracts.py` 零改动，新增行里没有任何新的 `sse_event("…")`
+  名。C 实跑的缺失集合恰为这三个，无其它。不代改的处置与「基线 vs 本线」
+  纪律一致。
+- **浏览器证据披露——诚实，且在仓内惯例下充分。** 两个测试文件均
+  pre-exist（未新造 harness）；`frontend/e2e/helpers/mode.ts` 的 ADR-0146
+  契约明文「mock twin covers PRs，real 档走 nightly」，real 档编排确在
+  `.github/workflows/quality-e2e.yml` 而非本地脚本。C 独立复跑两条车道均
+  绿。保留项：J2 的「工具驱动地图渲染」单次集成浏览器运行确为 not_run，
+  目前是组合证据（R3-P3-5）。
+
+### 新发现（Round 3）
+
+#### R3-P3-1 `config_error` 证据门放行了不满足「重试无用」的两个类别
+
+- **severity**: P3（可达性低；但语义错误，修复只改一行）。
+- **evidence**: `agent_pi_bridge.py:1791` 以
+  `category in MODELS_JSON_CATEGORIES` 判定，词表含 `availability_refresh`
+  与 `unknown`；文案固定称 "model configuration is invalid … Retrying will
+  not help"。纯函数复现：
+  ```python
+  ring = PiStderrDiagnostics()
+  ring.record("Warning: models.json error: Availability refresh: offline")
+  rpc = MagicMock(); rpc.stderr_diagnostics = ring
+  exc = PiVendorReportedError("Agent is already processing. …")   # 瞬态拒绝
+  PiBridge(rpc=rpc)._prompt_send_failure(exc)
+  # → ('pi_models_config_error', 'The agent's model configuration is invalid
+  #     (models.json availability_refresh) … Retrying will not help …')
+  ```
+  `unknown` 同样输出 `pi_models_config_error`。
+- **fix**: 判定集改为 `{schema_invalid, parse_error, load_error,
+  provider_composition}`，其余两类沿用 `pi_send_error`；补一条负例；同步
+  改 §13 与函数注释。
+
+#### R3-P3-2 stderr 读循环未绑定所属代的环对象
+
+- **severity**: P3（未复现；理论窗口极小）。
+- **evidence**: `pi_rpc_client.py:1116` 每次记录时才取
+  `self._stderr_diagnostics`；`start()` 在 `:747` 换环、`:768-770` 直接覆盖
+  `_stderr_task` 而不等待旧的。lazy respawn 路径
+  （`agent_pi_bridge.py:2438`）不先 `stop()`（recycle 路径 `:2524` 会先
+  stop）。旧进程 EOF 前的迟到行可落入新环，成为 `_prompt_send_failure`
+  的伪证据。
+- **fix**: `_read_stderr` 入口处 `ring = self._stderr_diagnostics` 并改用
+  `ring.record(...)`；或 `start()` 先 cancel + await 旧 `_stderr_task`。
+
+#### R3-P3-3 台账与代码注释低报了 `provider_composition` 的证据
+
+- **severity**: P3（方向保守，但陈述不实）。
+- **evidence**: `pi_rpc_client.py:290-291`、§13、PR_BODY「已知限制」、
+  acceptance 均称后两类「仅源码锚定，未在真实 vendor 上复现」。C 在
+  Round 2 与本轮都在真实 rpc-entry 上复现了 `provider_composition`
+  （自定义 models 缺 `baseUrl` →
+  `Warning: models.json error: Provider "webgis": Provider webgis: "baseUrl"
+  is required…`；本轮并经真实 `_handle_response` 走到
+  `pi_models_config_error`）。只有 `availability_refresh` 是纯源码锚定。
+- **fix**: 改为「provider_composition 可复现（C 探针），尚未进契约车道；
+  availability_refresh 仅源码锚定」；把缺 `baseUrl` 形态加进真实字节
+  契约车道。
+
+#### R3-P3-4 非流式正例无端到端测试；§13.1 未说明 typed 面仅流式可达
+
+- **severity**: P3。
+- **evidence**: 非流式分支（`agent_pi_bridge.py:3130`）正例只靠分类器
+  单测；非流式 HTTP 面对任何 `PiRpcError` 一律 502「Agent bridge error」
+  （`chat.py:1310-1312`）。§13.1 把 `config_error` 列为「配置无效」的
+  typed 权威面，未注明只有流式 SSE 出细类。与改动前一致、无回归。
+- **fix**: 用 `tests/test_pi_bridge_lock.py` 同款桩补一条非流式正例
+  （`PiVendorReportedError` + 真实环 → 检查 rt_ev / receipt 的
+  failure_class）；§13.1 加一句「非流式 HTTP 面仍为 502（与
+  pi_prompt_handled 同）」。
+
+#### R3-P3-5 J2 浏览器一步为组合证据，集成运行 not_run
+
+- **severity**: P3（已如实披露；按 ADR-0146 可接受）。
+- **evidence**: `acceptance.md:127`、`PR_BODY.md:73`。j15 的 real 档
+  （`j15-pi-mapspec-stub.journey.ts:98`）正是该步骤的既有专用车道，本地
+  未跑。
+- **fix**: 合并前若想闭合 J2，可用 g37 pytest driver 同款编排跑 j15
+  real 档；否则维持现状——交 nightly，PR_BODY 保留 not_run 与「线上 CI
+  未等待」声明。C 不要求为此阻塞。
+
+### Round 3 总裁决
+
+**PASS**（无阻塞项；下列 P3 为建议，其中 R3-P3-1 改动一行，建议随手修）。
+
+- P0：0；P1：0；P2：0；P3：5。
+- Round 2 的 1 条 P2 与 6 条 P3 全部 closed，并经 C 独立复现 / 实跑证实。
+- 范围扩大 (A)(B) 均裁定接受：(A) 路由中性属实、加性、披露齐全；(B)
+  证据链经真实 vendor 端到端探针证实，四项重点问题中仅「类别门过宽」
+  需收窄。
+- 基线既有问题（生产 app 默认 strict 下无法启动、SSE 词汇表三项未登记、
+  api-docs 曾漂移）均非本线引入，台账披露如实。

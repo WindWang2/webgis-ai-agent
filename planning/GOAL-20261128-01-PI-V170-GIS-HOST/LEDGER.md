@@ -64,7 +64,7 @@ C 对 R1-P1-1 偏离处置（typed-only、不加绑定门控）的裁定：**接
 
 | 发现 | 处置 | 证据 |
 |---|---|---|
-| R2-P2-1「区分失败类别」未 typed 落地 | ① `models_config` 块加封闭词表 `category`（`MODELS_JSON_CATEGORIES`：schema_invalid / parse_error / load_error / provider_composition / availability_refresh / unknown，逐项挂上游字面锚点；前三类经真实 rpc-entry 实测，后两类仅源码锚定）。② 写「六类失败」权威面映射表（`PI_RUNTIME_CONTRACT.md` §13.1）。③ 核实映射时发现两处真实缺口并补齐：(a) `FailureKind` 无认证失败类别——401/403 落 `unknown`；404 落 `unsupported` 与能力不支持混同 → 在既有词表上加 `auth_failure` / `not_found`（**只改标签、路由中性**，逐字段测试锁定）；(b) **models.json 无效时客户端收到的是可重试的 `transport_error`**（`pi_send_error → transport_error ∈ RETRYABLE_ERROR_CLASSES`），文案还称"可能已部分启动；请重试" → vendor 明确拒绝（新子类 `PiVendorReportedError`）∧ 本代环里有配置块 → `pi_models_config_error → config_error`（不可重试），文案如实；无证据一律沿用 `pi_send_error`；与 `pi_prompt_handled` 同款观测面拆分（rt_ev / SSE 细类，kernel 缝合面粗类不改签名）；stderr 环改按 spawn 代重置，杜绝陈旧配置块误判 | `test_pi_stderr_diagnostics.py`（类别词表表驱动）；`test_pi_integration.py`（流式正例 / 无证据负例 / 分类器契约）；`test_model_runtime_v2.py`（分类 + 路由中性）；`test_error_taxonomy.py`；`test_pi_rpc_client.py`（子类 + 按代重置）；`test_pi_provider_fixture_gate.py` 401 用例改为断言 `auth_failure` |
+| R2-P2-1「区分失败类别」未 typed 落地 | ① `models_config` 块加封闭词表 `category`（`MODELS_JSON_CATEGORIES`：schema_invalid / parse_error / load_error / provider_composition / availability_refresh / unknown，逐项挂上游字面锚点；前四类均在真实 rpc-entry 上复现并进契约车道——`provider_composition` 由 C 在 Round 2/3 复现、主 Agent 随后补入契约；`availability_refresh` 仅源码锚定）。② 写「六类失败」权威面映射表（`PI_RUNTIME_CONTRACT.md` §13.1）。③ 核实映射时发现两处真实缺口并补齐：(a) `FailureKind` 无认证失败类别——401/403 落 `unknown`；404 落 `unsupported` 与能力不支持混同 → 在既有词表上加 `auth_failure` / `not_found`（**只改标签、路由中性**，逐字段测试锁定）；(b) **models.json 无效时客户端收到的是可重试的 `transport_error`**（`pi_send_error → transport_error ∈ RETRYABLE_ERROR_CLASSES`），文案还称"可能已部分启动；请重试" → vendor 明确拒绝（新子类 `PiVendorReportedError`）∧ 本代环里有配置块 → `pi_models_config_error → config_error`（不可重试），文案如实；无证据一律沿用 `pi_send_error`；与 `pi_prompt_handled` 同款观测面拆分（rt_ev / SSE 细类，kernel 缝合面粗类不改签名）；stderr 环改按 spawn 代重置，杜绝陈旧配置块误判 | `test_pi_stderr_diagnostics.py`（类别词表表驱动）；`test_pi_integration.py`（流式正例 / 无证据负例 / 分类器契约）；`test_model_runtime_v2.py`（分类 + 路由中性）；`test_error_taxonomy.py`；`test_pi_rpc_client.py`（子类 + 按代重置）；`test_pi_provider_fixture_gate.py` 401 用例改为断言 `auth_failure` |
 | R2-P3-1 parse 类首行带 JSON.parse 源码片段 | 块内**取消自由文本通道**：`message` 字段移除，锚点行只出正则提取的 token（解析位置 / errno / provider id），其余文本丢弃 | `test_parse_error_keeps_position_token_drops_source_snippet`；契约 `test_v170_typed_projection_eats_real_vendor_stderr_bytes`（真实 vendor 字节，字面值零命中） |
 | R2-P3-2 FORCE_COLOR 下 detail 丢失 | 投影前对每行剥 ANSI；纯 ANSI 的"空行"不计入 `window_lines` | `test_force_color_lines_are_unwrapped` |
 | R2-P3-3 续行按前缀放行任意 `- `/`File: ` 行 | 续行改按形态校验：`schema_invalid` 块只接纳 `- <path>: <msg>`（path 为无空白无冒号的 token）；其余类别不接纳条目；`File:` 行只出常量 `File: <path>`。提交说明 a88c69246 中"arbitrary stderr cannot be laundered"措辞强于当时的实现——不改写历史，在此更正：**形态校验把面收窄到 typebox 条目形态，不是来源认证** | `test_foreign_dash_and_file_lines_do_not_enter_block` / `test_file_line_projects_constant_only` |
@@ -78,3 +78,21 @@ C 的建议「补一条真实 stderr 字节 golden」已落地为契约测试（
 
 - `tests/unit/test_sse_contracts.py::TestVocabulary::test_vocabulary_covers_every_emitted_event`：`attachment_receipt` / `model_status` / `turn_context_receipt` 三个已发射事件类型不在 `CHAT_EVENT_TYPES`。**基线复现**：在临时 worktree（detached @ `c8d27ebb2`，用后即删）同命令同报错。三个事件来自他线（G36/G37/G43），本线未新增任何事件类型 → 不代改（涉及前端事件契约），移交引入线。
 - C 的邻接观察与本线 Round 1 甄别一致：集成 master 上生产 app 在默认 `GIS_MANIFEST_STRICT=1` 下无法启动（14 条 `capability_id_dangling`，均他线工具），本线 J3 证据在 strict=0 下取得。
+
+## 2026-11-29 独立审查 Round 3 处置（C：**PASS**，P0=0 / P1=0 / P2=0 / P3=5）
+
+C 对两处范围扩大的裁定：(A) `FailureKind.AUTH` / `NOT_FOUND`——**接受，不越界**（路由中性属实、加性、披露齐全）；(B) `config_error`——**接受**，并用真实 vendor 端到端探针证实证据链成立；一处证据门需收窄。C 另确认：SSE 词汇表红为基线既有；浏览器证据披露"诚实且充分"。Round 2 的 1 条 P2 + 6 条 P3 全部 closed。
+
+| 发现 | 处置 | 证据 |
+|---|---|---|
+| R3-P3-1 `config_error` 证据门放行了 `availability_refresh` / `unknown`（会把 vendor 的**瞬态** prompt 拒绝标成"重试无用"） | 证据门收窄为 `MODELS_JSON_PROMPT_BLOCKING_CATEGORIES` = {schema_invalid, parse_error, load_error, provider_composition}；另两类沿用 `pi_send_error`。主 Agent 在等待 Round 3 期间独立读 vendor `agent-session.ts:2177-2275` 得出同一结论（瞬态拒绝：压缩进行中 / "Agent is already processing" / 扩展 input handler 抛错 / OAuth 网络不可用） | `test_prompt_send_failure_evidence_gate_excludes_non_blocking_categories`（六类逐一） |
+| R3-P3-2 stderr 读循环未绑定所属代的环对象（lazy respawn 不先 stop 旧读循环，迟到行可落新环） | `_read_stderr(proc, *, ring=...)`；`start()` 创建读循环时显式传入本代环 | `test_stderr_reader_records_into_its_own_generation_ring` |
+| R3-P3-3 低报 `provider_composition` 的证据 | 更正陈述：前四类均已在真实 rpc-entry 复现；把"自定义 provider 缺 baseUrl"形态补进真实字节契约车道；仅 `availability_refresh` 为源码锚定 | 契约 `test_v170_typed_projection_eats_real_vendor_stderr_bytes` 四形态 |
+| R3-P3-4 非流式正例无端到端测试；§13.1 未注明细类仅流式可达 | 补非流式正例（rt_ev 记 `pi_models_config_error`，prompt 照旧抛 PiRpcError）；§13 / §13.1 注明非流式 HTTP 面仍为 502 | `test_prompt_nonstream_config_error_records_fine_class` |
+| R3-P3-5 J2 浏览器一步为组合证据 | 见下「j15 real 档」记录 | — |
+
+## 2026-11-29 Round 3 的 P3 处置与 J2 集成浏览器运行
+
+- R3-P3-1..4：见上表对应行（commit `f8ce0be6c`）。
+- R3-P3-5（J2 浏览器一步）：在本地搭了集成装配并做新旧 pin A/B，结果与边界如实记在 acceptance「J2 集成浏览器运行」节——Pi 宿主段跑通且与 pin 无关；专题图本体与图例未被脚本化流程驱动到，缺口保留并移交。
+- 附带发现 j15 real 档为基线失败（两个 pin 一致；nightly stub 直接按名调用 deferred 工具），移交。

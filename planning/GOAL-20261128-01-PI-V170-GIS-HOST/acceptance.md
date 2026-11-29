@@ -126,3 +126,20 @@
 - [x] **j15 Pi MapSpec 旅程 mock 档 PASS**：`E2E_PORT=3917 playwright test e2e/journeys/j15-pi-mapspec-stub.journey.ts` → 1 passed / 1 skipped（real 档在 mock 模式按设计 skip），PW_EXIT=0；断言：对话提交后 MapSpec revision 递增、图层可见、图例存在。
 - **J2「浏览器正确显示」一步的口径**：组合证据 = 后端全链（stub journeys：真实 Pi + 真实 dispatch + MapSpec via HTTP）+ 真实浏览器链（g37 real 档）+ 地图渲染链（j15 mock 档）。**工具驱动地图渲染的单次集成浏览器运行 not_run**：其 nightly 编排不在仓内脚本中（`scripts/quality_runner.py` 是后端质量车道），未为此新造 harness。
 - [x] 隔离 / 取消 / 混沌 / 交互证据批次：`tests/test_runtime_chaos_pi.py` + `tests/unit/test_pi_cancellation_unified.py` + `tests/unit/test_pi_turn_state_machine.py` + `tests/unit/test_g29_runtime_interaction.py` + `tests/integration/test_cross_tenant_isolation.py` + `tests/integration/test_cross_tenant_matrix.py` → **112 passed，零 skip**（23s）。支撑 WP2 双会话/跨租户负例与 J4 单回执/取消确定性的勾选。
+
+## J2 集成浏览器运行（2026-11-29，本地复刻 nightly real 档的轻量装配；新旧 pin A/B）
+
+为把 J2「浏览器正确显示」从组合证据推进到单次集成运行，按 `.github/workflows/quality-e2e.yml` 的 real 档思路在本地搭了轻量装配（sqlite + `USE_REDIS=false` + `next dev`，同 g37 驱动），脚本存档于 `tools/j2_integrated_browser_probe.py`（临时 Playwright journey 运行时写入、结束即删，不入库）。
+
+- **链路**：真实 Chromium → `next dev` → 生产 uvicorn（临时 sqlite、`alembic upgrade head`、真实 `/auth/login`）→ 真实 Pi → stub journeys 的脚本化 LLM（**按 Pi 面规则调用原生工具**）→ 真实 ToolDispatchService。数据 = 既有合成 POI zip + 行政边界本地目录，走真实 `ingest_gd_poi(force=True)`（48 行，GCJ→WGS + GPKG）。
+- **两个 pin 各跑两次，逐项一致**：
+  - `PROBE_STEP_RESULTS=["webgis_map_intent","query_local_poi","webgis_map_product"]`、`PROBE_STEP_ERRORS=[]`；
+  - 模型侧工具面含 `query_local_poi` / `get_local_admin_boundary` / `webgis_map_product` / `tool_search` / `webgis_execute` 等（stub 请求记录）——原生发现成立；
+  - 浏览器飞到成都（武侯/锦江，比例尺 2 km），地图标题「成都小学分布」，图层面板「总图层 2 · 可见 1」（`分析结果: query_local_poi`），合成学校点位渲染，产品外壳（比例尺、指北针、设计方案候选面板、状态「等待地图验证」）在位；截图 `.scratch/j2_integrated_final_state.png`；
+  - MapSpec revision：两个 pin 上都观察到过 2 与 3（异步变更落地时序，**非 pin 决定**）。
+- **未达成（如实）**：**图例未渲染**。脚本止于产品组装（设计方案候选待用户选定，「告诉 Agent『就用某个方案』即可固化」），专题图本体与图例没有出现——探针的图例断言在两个 pin 上都以相同方式失败（保留该断言，让缺口可见而不是静默通过）。因此 **J2「→ MapSpec → 浏览器正确显示」只证明了 Pi 宿主段（原生发现 → 真实 GIS 工具 → MapSpec → 结果图层与产品外壳显示），「专题图 + 图例正确显示」未被证明**；它属于产品流程的后续阶段（设计方案应用/渲染），不在本线排他边界内，移交制图验收线（#2295）。
+- 过程记录：首次集成运行里 `query_local_poi` 报 `step_error`「本地 POI 库未生成（gd_pois.gpkg 缺失）」——是我这套装配漏了既有驱动在进程内执行的真实 ingest，补上后消失；新旧 pin 在此之前也一致。
+
+### 附带发现的基线问题（A/B 证实与 pin 无关，移交）
+
+- **j15 real 档**（`frontend/e2e/journeys/j15-pi-mapspec-stub.journey.ts` 的 real 用例，nightly 专用车道）在 v1.6.1 与 v1.7.0 上以相同方式失败：nightly 的确定性 stub（`frontend/e2e/tools/llm-stub.mjs`）直接按名调用 `hotspot_analysis`，而它在 Pi spawn 面上是 `exposure=deferred`、不在默认激活集（默认激活 7 个），Pi 把它当未知工具回错误结果，turn 以 `tool_calls=0`「succeeded」收尾、无图层。master 上最近一次 nightly 调度（2026-11-28T10:42Z，`schedule`）conclusion=failure。属 nightly stub 与 Pi 面（长尾即 deferred，G12/ADR-0288）的既有不匹配，本 PR 未新增任何事件/工具面变化，未代改。
