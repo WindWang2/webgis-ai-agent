@@ -22,12 +22,9 @@ from app.services.network.temporal.batch import (
     should_defer_to_job,
     submit_temporal_accessibility,
 )
-from tests.unit.temporal_gtfs_fixture import build_gtfs_zip, weekday_calendar_rows
-from app.services.network.temporal.gtfs_import import import_gtfs_zip
 from tests.unit.test_temporal_multimodal import (
     LON_A,
     STEP,
-    build_walk_chain,
 )
 
 TZ = "Asia/Shanghai"
@@ -202,13 +199,13 @@ class TestDurableSubmit:
         assert windows_data[0]["total_demand"] == 1.0
 
     def test_different_departure_different_cache_fingerprint(self, job_env):
-        resp1 = submit_temporal_accessibility(
+        submit_temporal_accessibility(
             network_input=_walk_graph_input(), schedule_input=None,
             timezone=TZ, service_date_iso="2026-11-30",
             demands=DEMANDS, facilities=FACILITIES, windows=WINDOWS,
             session_id="fp-test",
         )
-        resp2 = submit_temporal_accessibility(
+        submit_temporal_accessibility(
             network_input=_walk_graph_input(), schedule_input=None,
             timezone=TZ, service_date_iso="2026-11-30",
             demands=DEMANDS, facilities=FACILITIES,
