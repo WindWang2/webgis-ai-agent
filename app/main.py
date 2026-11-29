@@ -72,6 +72,7 @@ from app.api.routes import topology_workbench as topology_workbench_routes  # no
 from app.api.routes import field_compute as field_compute_routes  # noqa: E402
 from app.api.routes import raster_sampling as raster_sampling_routes  # noqa: E402
 from app.api.routes import survey_sampling as survey_sampling_routes  # noqa: E402  # GOAL-20261127-03 概率抽样调查
+from app.api.routes import cube_window as cube_window_routes  # noqa: E402  # GOAL-20261129-05 cube 活窗口视口交付
 from app.api.routes import georeferencing as georeferencing_routes  # noqa: E402
 from app.api.routes import data_lifecycle as data_lifecycle_routes
 from app.api.routes import template_versions as template_versions_routes
@@ -1326,6 +1327,7 @@ app.include_router(selection_handles_routes.router, prefix="/api/v1", tags=["图
 app.include_router(topology_workbench_routes.router, prefix="/api/v1", tags=["跨图层拓扑工作台 G31"])
 app.include_router(lakehouse_routes.router, prefix="/api/v1", tags=["Lakehouse / 空间数据湖仓"])
 app.include_router(lakehouse_datasets_routes.router, prefix="/api/v1", tags=["Lakehouse / 数据集版本（V8）"])
+app.include_router(cube_window_routes.router, prefix="/api/v1", tags=["Cube 活窗口（GOAL-20261129-05）"])
 app.include_router(extensions_marketplace_routes.router, prefix="/api/v1", tags=["Extension Marketplace / 扩展市场（只读）"])
 app.include_router(geocompute_routes.router, prefix="/api/v1", tags=["GeoCompute / 执行平面"])
 app.include_router(workflow_runtime_routes.router, prefix="/api/v1", tags=["Workflow Runtime V5"])
