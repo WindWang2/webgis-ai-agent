@@ -44,6 +44,18 @@
   → 共享跨线故障：本线新 ADR 用 **0309**（0307 已被 pi-v170 占用、0308 给撞号修复），并以最小根因修复解决撞号
   （重编号 project-exchange 0306→0308 + 更新引用），不关闭 guard、不 skip。已修复并验证（13 passed）。注意：初次编号审计在旧树执行漏掉 0307-pi-v170，被契约测试抓住——编号裁决必须以测试验证收尾。
 
+## 基线补充（门禁执行中核实，均与 master 同态对账，非本线引入）
+
+- 前端 vitest 全仓：master 基线 **51 failed**（13 文件）；本线分支
+  52 failed/12 文件 —— 逐文件对账差异仅为 master 侧两个
+  generated-files 测试（主 worktree node_modules 不全所致），本线零新增失败。
+- `tests/unit/gis_tool_conformance/test_live_registry_audit.py` 两项
+  （no_structural_fail / completeness_ratchet）+ `test_e2e_raster_ndvi_scenario`
+  —— master 与本线同红（capability 14 dangling 遗留）。
+- `tests/unit/test_tool_meta_contract.py` 两项 extension 契约 —— master 同红。
+- master 主 worktree 前端 typecheck 另有 mdast-util 缺失（该 worktree
+  安装不完整；本 worktree 全量安装无此错误）。
+
 ## 环境与资源
 
 - 编译/测试资源上限：-j4（默认 -j2）；pytest 单进程或 `-p no:randomly` 顺序跑；
