@@ -118,3 +118,9 @@ R1 独立终审（Agent C，未参与实现）→ fix → R2 → fix → R3 fina
 - `revoked` verdict 为保留词（无权威生产者，不发明判定；接入后收口）。
 - SSE resume ring 进程内易失（既有事实）；跨 pod 重放依赖既有 Last-Event-ID +
   turn evidence ring。
+- **P2-a（R2 评审，产品裁决：接受为保守设计边界）**：`drifted` 规则把
+  `unknown` 与 `rebind_required` 同待遇——mapspec 链绑定的会话（其
+  source_fingerprints 存 ref-id 哈希、结构上无法验证内容漂移）恒走
+  `requires_replan`，resumable 快路径不可达（ingest 链会话不受影响，已实测
+  走通）。方向安全（不假 unchanged）。后续 goal 建议：mapspec 绑定改存真实
+  载荷指纹，或 drifted 规则区分"形状不可验证"与"证据不可得"。

@@ -29,6 +29,27 @@
   numbering contract 实为 3 个测试 3 passed；commit 区间以 git log 实数）。
   复测：本线 12 文件 **157 passed**；ruff **26 errors = BASE 原数**。
 
-## R2（2026-11-30，同一独立 Agent C 带上下文复审，进行中）
+## R2（2026-11-30，同一独立 Agent C 带上下文复审）— **mergeable**
 
-- 结果：（待审）
+- 范围：`git diff 908d29efb..b9e819c8c`（R1 close-out 单 commit，10 文件）
+- 逐项复核：R1 的 3×P1/3×P2/7×P3 **全部确认修复**（含评审实机复跑全部
+  6 指纹形状 + 漂移场景；`_evt_type` 残余引用 grep 清零；浅版函数全仓无
+  残留）；指定新问题检查：前缀比对碰撞界可接受（2^-128/2^-64）、
+  receipts/unsettled 按 turn 终局性互斥不重复；新测试实跑 PASSED
+- 评审实跑：37 passed（5 文件套件）/ 34 passed（contract+mapper+runtime
+  view）/ 邻接 86 passed / perf 3 passed / vitest 3 passed / ruff 26=BASE
+- 残余（不阻塞）：P2-a drifted 规则含 unknown（mapspec 链恒 requires_replan
+  ——文档化保守设计，需产品裁决）；P2-b 大载荷同步哈希（性能卫生）；
+  P3-a 跨哈希形状陷阱 / P3-b repr 兜底跨进程（信息项）/ P3-c LEDGER 滞后
+
+## R3（2026-11-30，同一独立 Agent C 终审）— **PASS（可创建 ready PR）**
+
+- 范围：`git diff b9e819c8c..HEAD`（R2 残余处理 28c491f2f + planning）+
+  `5c3d95a4f..HEAD` 全量扫视（33 文件，无新增未审改动面）
+- 复核：P2-b to_thread 后 verdict/异常矩阵逐项一致（6 场景实跑）；
+  P3-a 注释钉住；P3-c 整理；P2-a 产品裁决记录确认（行为零改动）
+- 评审实跑：37 passed / 点名测试 PASSED / 本线 17 文件 ruff clean /
+  py_compile OK
+- R3 要求的 PR 创建前动作：REVIEW.md 回填（本节）✅、PR_BODY 残留风险补
+  P2-a ✅、LEDGER 勾选 ✅
+- 三轮闭环：R1 needs-fixes → R2 mergeable → R3 **PASS**，无 P0/P1 残留

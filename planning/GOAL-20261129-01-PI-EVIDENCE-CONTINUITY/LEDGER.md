@@ -82,8 +82,9 @@
 - [x] WP5：工具 + 路由 flag + UI（d69aed9be）
 - [x] WP6：三旅程 + 基准（cd54f2bed）
 - [x] R1 review → fix（b9e819c8c：P1×3/P2×3/P3 关闭）→ R2 **mergeable**
-- [ ] R2 残余处理（P2-b to_thread / P3-a 注释 / P3-c 本整理）+ R3 final
-- [ ] PR
+- [x] R2 残余处理（28c491f2f：P2-b to_thread / P3-a 注释 / P3-c 本整理）
+- [x] R3 final：**PASS**（可创建 ready PR）
+- [ ] PR 创建
 
 ## Token 记录
 
