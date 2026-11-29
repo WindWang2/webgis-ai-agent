@@ -33,3 +33,13 @@
 - temporal 全套 9 文件: **107 passed**（7.95s @ commit 8f984bf38）
 - 静态网络基线回归: **54 passed**（test_network*.py 4 文件，行为不变）
 - 前端 vitest 新增 9 passed；eslint（本线文件）0 错；typecheck（本线文件）0 错
+
+## 仓库级门禁（@ commit 408d99b09 / 454f8ccb7）
+
+| 门禁 | 结果 | 基线对照（主 worktree @ 567786f57） |
+|---|---|---|
+| mypy | **Success: no issues found in 38 source files** | – |
+| import boundaries | OK | – |
+| debt_ratchet | FAIL（god_modules: advanced_spatial/registry/remote_sensing） | **同 FAIL（逐一复现）→ 共享基线** |
+| dependency bounds | FAIL（pandas/sqlalchemy 上界） | **同 FAIL → 共享基线** |
+| next build（pnpm run build） | **exit 0** | – |
