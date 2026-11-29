@@ -22,3 +22,13 @@ C 独立实跑核验（不采信台账）：后端全量 4239/5（=master 基线
 ## R2（进行中）
 
 R1 修复 commit `e1fa8caa8`；C 复审同代门 refined 语义（无 revision 旧形状豁免的取舍）、否决门实现与回归测试。
+
+### R2 判决：**可合并**（8/8 CLOSED）
+
+- P1 复验：C 的原 repro 原样重跑 → `degraded/artifact_not_verified`（R1 时为 verified）——漂白路径封死。
+- 独立实跑：后端全量 4242/5（=master 基线逐条一致）+ 针对性 145 passed；前端 66 passed；修复提交零新问题。
+- 3 条 P3 级非阻塞观察（裁决接受并披露）：①无 revision 行的声明式放行契约（生产注入器恒盖章，fail-closed）；②否决门对同批未否决候选的保守外溢（方向安全，面板单候选 apply 不受影响）；③kind↔catalog 为声明式棘轮非自动交叉检查（注释已更正措辞）。
+
+## R3（终验确认，2026-11-30T03:5xZ）
+
+R2 后零修复改动（HEAD 未变）——终验即 R2 状态的再确认：`git log -1` = `e1fa8caa8`（R2 所审 commit），无漂移。评审闭环：R1 需修复 → 全部关闭 → R2 可合并 → R3 无 delta 确认。

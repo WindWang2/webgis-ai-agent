@@ -49,6 +49,7 @@ describe.each([
  * R1-P3-7：remediation_planning 的封闭 kind 词表 ↔ catalog 一一对应。
  * 后端词表（app/lib/cartography/remediation_planning.py）新增 kind 时本
  * 断言红 —— 新 kind 必须补 zh/en 文案（否则真实 UI 渲染裸键路径）。
+ * 声明式棘轮（R2-P3）：字面列表需与本词表手动同步，非自动交叉检查。
  */
 // 与后端封闭词表 app/lib/cartography/remediation_planning.py 的候选 kind
 // 一一对应（面板 t(`remediation.kind.${kind}`) 的消费面）；后端新增 kind
