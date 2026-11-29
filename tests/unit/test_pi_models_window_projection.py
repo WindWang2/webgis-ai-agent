@@ -11,18 +11,10 @@ from app.services.visual_context.profile import model_entry_declares_image
 
 
 def _entry_with_window(mid: str) -> dict:
-    # 与 pi_rpc_client._entry_with_window 同一逻辑的测试镜像（spawn 私有
-    # 函数经模块级 re-import 太重；这里直接驱动 registry 断言投影语义）。
-    from app.services.chat.model_runtime.descriptors import (
-        get_model_descriptor_registry,
-    )
+    # R1 P3-5：直接驱动 pi_rpc_client 的模块级真函数（无镜像漂移面）。
+    from app.services.chat.pi_rpc_client import models_json_entry_with_window
 
-    entry = {"id": mid, "name": mid, "reasoning": True}
-    desc = get_model_descriptor_registry().get(mid)
-    window = getattr(desc, "context_window", None) if desc else None
-    if isinstance(window, int) and 0 < window <= 10_000_000:
-        entry["contextWindow"] = int(window)
-    return entry
+    return models_json_entry_with_window(mid)
 
 
 def test_window_projection_from_descriptor(monkeypatch):

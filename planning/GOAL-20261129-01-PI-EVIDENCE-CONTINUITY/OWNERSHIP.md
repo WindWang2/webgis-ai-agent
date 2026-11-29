@@ -25,6 +25,15 @@
 
 ## 共享文件（最小加性接线，保持邻线可独立合并）
 
+实际改动登记（R1 P3-3）：
+- `app/api/routes/session_model_views.py`：runtime 路由加性 `continuation`
+  块 + `?revalidate=1` flag（WP3/WP5 HTTP 面）
+- `app/schemas/session_context_views_schema.py`：SessionRuntimeResponse 加性
+  `continuation` 字段（extra=allow 模型加性键）
+- `app/lib/gis/capabilities/platform.py`：5 条 planned capability 登记共享
+  文件
+- `docs/adr/0309-moving-object-trajectory-events.md`（自 0306 重编号）
+
 - `app/main.py`、`app/tools/__init__.py`、manifest/catalog、API generated docs、
   i18n root、前端导航、测试旅程 registry：仅必要加性接线，不重排/不格式化全文
 - 新 ADR：先查 `docs/adr/` 最高编号与在途线，按仓库规则分配

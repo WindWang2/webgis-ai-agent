@@ -101,6 +101,34 @@ def pi_rpc_entry_candidates(vendor_dir: Path | None = None) -> tuple[Path, ...]:
     return (base / "bundle" / "rpc-entry.js", base / "rpc-entry.js")
 
 
+def models_json_entry_with_window(mid: str) -> dict:
+    """spawn ``models.json`` 条目 + descriptor 确证 contextWindow（WP3）。
+
+    此前 vendor 对未知模型一律按默认 128k 窗口跑自动压缩
+    （provider-composer 兜底），与真实模型窗口脱钩；descriptor 确证窗口
+    经 models.json 进 vendor。描述符缺席/异常/非法值 → 不写该键（vendor
+    默认不变，绝不编造）。
+    """
+    from app.services.visual_context.profile import model_catalog_entry
+
+    entry = model_catalog_entry(mid, mid, True)
+    try:
+        from app.services.chat.model_runtime.descriptors import (
+            get_model_descriptor_registry,
+        )
+
+        desc = get_model_descriptor_registry().get(mid)
+        window = getattr(desc, "context_window", None) if desc else None
+        if isinstance(window, int) and 0 < window <= 10_000_000:
+            entry["contextWindow"] = int(window)
+    except Exception:  # noqa: BLE001 — 投影增值，绝不阻断 spawn
+        logger.debug(
+            "[PiRpcClient] contextWindow projection unavailable for %s",
+            mid, exc_info=True,
+        )
+    return entry
+
+
 def resolve_pi_rpc_entry() -> Path:
     """First built Pi RPC entry that exists (bundle preferred), else the
     canonical bundle path (so the FileNotFoundError names the primary target)."""
@@ -892,8 +920,8 @@ class PiRpcClient:
             # 时给模型条目加性补 input/inputLimits（Pi 目录省略 input 默认
             # text-only）。spawn 锚点记录声明结果：此后描述符换代 → 与锚点
             # 不一致 → 送图前拒绝（V11），文本不受影响。
+            # model_catalog_entry 经模块级 models_json_entry_with_window 消费。
             from app.services.visual_context.profile import (
-                model_catalog_entry,
                 model_entry_declares_image,
             )
 
@@ -915,30 +943,8 @@ class PiRpcClient:
             # G36 × G37：视觉投影必须覆盖目录中的每一项 —— 会话选择任一
             # vision 模型时，Pi 侧目录也必须声明 image input；非 vision 项
             # 保持 Pi 默认 text-only。
-            def _entry_with_window(mid: str) -> dict:
-                # GOAL-20261129-01 WP3：descriptor 确证的 contextWindow 进
-                # models.json —— 此前 vendor 对未知模型一律按默认 128k 窗口
-                # 跑自动压缩（provider-composer 兜底），与真实模型窗口脱钩；
-                # 描述符缺席/异常 → 不写该键（vendor 默认不变，绝不编造）。
-                entry = model_catalog_entry(mid, mid, True)
-                try:
-                    from app.services.chat.model_runtime.descriptors import (
-                        get_model_descriptor_registry,
-                    )
-
-                    desc = get_model_descriptor_registry().get(mid)
-                    window = getattr(desc, "context_window", None) if desc else None
-                    if isinstance(window, int) and 0 < window <= 10_000_000:
-                        entry["contextWindow"] = int(window)
-                except Exception:  # noqa: BLE001 — 投影增值，绝不阻断 spawn
-                    logger.debug(
-                        "[PiRpcClient] contextWindow projection unavailable for %s",
-                        mid, exc_info=True,
-                    )
-                return entry
-
             _model_entries = [
-                _entry_with_window(mid) for mid in catalog_model_ids
+                models_json_entry_with_window(mid) for mid in catalog_model_ids
             ]
             _model_entry = _model_entries[0]
             self.spawn_model_id = llm_model

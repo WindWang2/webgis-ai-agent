@@ -35,7 +35,9 @@ firstKeptEntryId` 全部丢弃；vendor 对未知模型一律按默认 128k 窗�
    compaction 挂点——**turn 内事件才可达**；turn 外 manual compact 的残留
    事件按 `_drain_stale_events` 既有归属守卫丢弃，本 ADR 不改该守卫）。
    compaction 事实**向前携带**：mid-turn 压缩落账后同 turn 的 settle 刷新
-   不得抹掉压缩记录（下一次真实压缩才替换）。
+   不得抹掉压缩记录（下一次真实压缩才替换——含失败压缩：失败压缩不改
+   变上下文形状，但按「最近一次压缩事实」语义替换记录，成功压缩的形状
+   锚点（tokens/first_kept）随之让位，直到下次成功压缩恢复）。
 
 3. **诚实压缩披露**：`compaction_end` 失败/中止（result 缺席，C23）→ SSE
    诚实「[上下文压缩未完成（将重试或已中止）]」+ typed 事实块，绝不宣成

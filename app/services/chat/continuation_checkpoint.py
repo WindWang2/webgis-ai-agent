@@ -155,8 +155,10 @@ async def _journal_facts(session_id: str, *, turn_id: str) -> Dict[str, Any]:
         from app.services.turn_journal.ledger import TurnEventLedger
 
         ledger = TurnEventLedger()
+        # R1 P1-3：尾读（latest_first=True 先取最新 64 行再反转为因果序）
+        # —— 头读会在 >64 行的长任务会话里永远冻结最老 receipts。
         events = await ledger.list_events(
-            session_id, limit=64, latest_first=False)
+            session_id, limit=64, latest_first=True)
     except Exception:  # noqa: BLE001 — 无 DB / 账本关闭时诚实留空
         return out
     if not events:
@@ -182,7 +184,8 @@ async def _journal_facts(session_id: str, *, turn_id: str) -> Dict[str, Any]:
                     "turn_id": t_id,
                     "ok": kind != "tool_failed",
                 })
-    out["receipts"].sort(key=lambda r: (r["turn_id"], r["tool_call_id"]))
+    # 保持账本因果序（事件列表本身按 id 升序返回；turn_id 是随机串，
+    # 字典序与时间无关——按其排序取"尾 16"是 R1 P1-3 指出的错误语义）。
     out["receipts"] = out["receipts"][-MAX_RECEIPTS:]
     # 未终局 turn：悬挂步骤分类（resume.py 保守词表）——待执行面。
     # build_recovery_plan_sync 是同步 DB 读，to_thread 包裹（resume.py 同款）。
@@ -444,7 +447,7 @@ async def inspect_continuation(
     pending = list(checkpoint.get("pending") or [])
     needs_revalidation: List[Dict[str, Any]] = []
     for entry in checkpoint.get("refs", [])[:MAX_REFS]:
-        verdict = await _revalidate_ref(session_id, entry)
+        verdict = await _revalidate_ref_full(session_id, entry)
         if verdict != "unchanged":
             needs_revalidation.append({
                 "ref": entry.get("ref") or "",
@@ -484,16 +487,25 @@ async def inspect_continuation(
     }
 
 
-async def _revalidate_ref(session_id: str, entry: Dict[str, Any]) -> str:
-    """单 ref 再验证（WP4 词表；verify-not-assume——无证据只判 unknown）。
+async def _revalidate_ref_full(session_id: str, entry: Dict[str, Any]) -> str:
+    """单 ref 全量再验证（WP4 词表；verify-not-assume——无证据只判 unknown）。
 
     - ``session_data_manager.has`` 为 False → ``stale``（引用对象已不在）；
     - liveness 面异常/不可用 → ``unknown``（绝不猜 live）；
-    - 指纹缺失的条目只有 liveness 证据 → ``unchanged`` 只在「has 且指纹
-      未变」时成立；本投影只有存时指纹，无现读指纹（descriptor 现读
-      属 WP4 接线），故 has=True 且带指纹 → ``unchanged``（保守沿用
-      durable_context 累积指纹语义），has=True 无指纹 → ``unknown``。
+
+    指纹语义（R1 P1-1 修正，与**两条真实生产链**同源）：
+
+    - ingest 链（``data_ingest/pipeline.py`` → ``context_bridge`` →
+      ``recovery_state.source_fingerprints``）存的是
+      ``compute_payload_fingerprint`` 的 **32-hex 截断** → 判定用 hex 前缀
+      比对（≥16 位才可信；前缀匹配 = unchanged，不匹配 = rebind_required）；
+    - mapspec 链（``mapspec_store``）存 ``"ref-sha256:"+sha256(ref_id)`` ——
+      是 **ref id 的哈希、非载荷指纹**，结构上无法验证内容漂移 → 诚实
+      ``unknown``（不发明 rebind_required 假警报，也不假 unchanged）；
+    - 其他形状/现读失败/has-get 不一致 → ``unknown``。
     """
+    import re as _re
+
     ref = str(entry.get("ref") or "")
     if not ref:
         return "unknown"
@@ -505,27 +517,10 @@ async def _revalidate_ref(session_id: str, entry: Dict[str, Any]) -> str:
         return "unknown"
     if not live:
         return "stale"
-    return "unchanged" if entry.get("fingerprint") else "unknown"
-
-
-async def _revalidate_ref_full(session_id: str, entry: Dict[str, Any]) -> str:
-    """WP4 全量 ref 再验证（指纹比对，语义与 ingest 生产侧同源）。
-
-    指纹比较用 ``compute_payload_fingerprint``（data_ingest 生产侧的
-    dedup 指纹，``source_fingerprints[].fingerprint`` 的同一语义）。
-    偏差方向安全：形状不匹配/现读失败都落 ``unknown``/``rebind_required``
-    （要求再验证），绝不误判 ``unchanged``。
-    """
-    verdict = await _revalidate_ref(session_id, entry)
-    if verdict != "unchanged":
-        return verdict
-    ref = str(entry.get("ref") or "")
-    stored_fp = str(entry.get("fingerprint") or "")
+    stored_fp = str(entry.get("fingerprint") or "").strip()
     if not stored_fp:
         return "unknown"
     try:
-        from app.services.session_data import session_data_manager
-
         content = await session_data_manager.get(session_id, ref)
     except Exception:  # noqa: BLE001
         return "unknown"
@@ -538,12 +533,14 @@ async def _revalidate_ref_full(session_id: str, entry: Dict[str, Any]) -> str:
         current_fp = compute_payload_fingerprint(content)
     except Exception:  # noqa: BLE001
         return "unknown"
-    return "unchanged" if current_fp == stored_fp else "rebind_required"
+    if _re.fullmatch(r"[0-9a-f]{16,64}", stored_fp):
+        # hex 指纹（生产为 32 位截断）：前缀比对（同源语义）。
+        return "unchanged" if current_fp.startswith(stored_fp) else "rebind_required"
+    # 非 payload 指纹形状（如 ref-id 哈希）：无法验证内容漂移 → 诚实 unknown。
+    return "unknown"
 
 
-_JOB_TERMINAL_NOW = frozenset({
-    "completed", "succeeded", "failed", "cancelled", "aborted", "done",
-})
+
 
 
 def _continue_plan_from(
@@ -573,13 +570,18 @@ def _continue_plan_from(
     else:
         resumable = [{**p, "suggestion": "resume"} for p in pending]
         requires_replan = []
+    #: R1 P3-6：settled_receipt_present = mutation 回执已落账（已生效）——
+    #: 诚实建议是 no_action；replay 建议只属于真正悬挂的两类。
+    _RECEIPT_CHECK_SUGGESTIONS = {
+        "settled_receipt_present": "no_action",
+        "needs_receipt_check": "replay_with_same_mutation_id",
+        "safe_replay": "replay",
+    }
     receipt_check = [
-        {**u, "suggestion": "replay_with_same_mutation_id"}
+        {**u, "suggestion": _RECEIPT_CHECK_SUGGESTIONS.get(
+            u.get("classification"), "replan")}
         for u in unsettled
-        if u.get("classification") in (
-            "settled_receipt_present", "needs_receipt_check",
-            "safe_replay",
-        )
+        if u.get("classification") in _RECEIPT_CHECK_SUGGESTIONS
     ]
     return {
         "resumable": resumable,
@@ -646,7 +648,7 @@ async def revalidate_continuation(
         now_status = fresh_jobs.get(jid)
         if now_status is None:
             verdict = "gone"
-        elif now_status in _JOB_TERMINAL_NOW:
+        elif now_status in _JOB_TERMINAL_STATUSES:
             verdict = "terminal_now"
         elif now_status == str(job.get("status") or ""):
             verdict = "unchanged"

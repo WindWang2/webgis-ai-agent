@@ -517,8 +517,11 @@ def _handle_compaction_end(event: dict, session_id: str, cache_lookup: Optional[
 
     facts = extract_compaction_facts(event)
     if facts is None:
+        # 防御兜底（正常路由只进 compaction_end dict）：按 C23「result 缺席
+        # ≠ 完成」的收紧语义，兜底也不得宣成完成（R1 P3-2）。
         return sse_event("content", {
-            "content": COMPACTION_END_MSG,
+            "content": COMPACTION_END_FAILED_MSG,
+            "compaction": {"ok": False, "reason": "unparsed_event"},
             "session_id": session_id,
         })
     content = COMPACTION_END_MSG if facts.get("ok") else COMPACTION_END_FAILED_MSG

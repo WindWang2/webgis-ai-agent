@@ -65,7 +65,10 @@ def register_continuation_tools(registry: ToolRegistry) -> None:
         ),
         side_effect="cacheable_read",
         network=False,
-        deterministic=True,
+        # R1 P2-3：读的是**活世界状态**（ref 指纹/job 终态/revision 随时间
+        # 变化）——非确定性；cacheable_read 目前只派生 readOnlyHint（无结果
+        # 缓存层），若未来引入结果缓存必须先排除本工具。
+        deterministic=False,
         latency_class="medium",
         memory_class="light",
         scale_class="small",

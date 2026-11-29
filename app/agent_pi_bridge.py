@@ -4177,7 +4177,9 @@ class PiBridge:
                                         )
                                 # GOAL-20261129-01 WP3：compaction 事件 →
                                 # 续作检查点刷新（证据保持；never-raise）。
-                                if str(_evt_type or "").startswith("compaction"):
+                                # R1 P1-2：_evt_type 是交互服务门内条件赋值
+                                # （门降级为 None 时未绑定）——此处内联读取。
+                                if str(event.get("type") or "").startswith("compaction"):
                                     try:
                                         from app.services.chat.continuation_checkpoint import (
                                             observe_compaction_event,

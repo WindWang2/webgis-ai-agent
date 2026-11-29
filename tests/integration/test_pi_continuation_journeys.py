@@ -351,6 +351,10 @@ def main() -> int:
         ka["sse_compaction_lines"] = sse2.count("[上下文压缩")
         rt2 = _runtime(ka_sid, tok)
         cont2 = rt2.get("continuation") or {}
+        # R1 P2-2：kill 前记录 completed 数——「零丢失」断言必须锚定
+        # 进程死亡**之前**的状态（respawn 后读数是恒真断言）。
+        kb["completed_before"] = len(
+            (cont2.get("task_position") or {}).get("completed") or [])
         comp = cont2.get("compaction") or {}
         ka["compaction_facts"] = {
             k: comp.get(k) for k in (
@@ -388,10 +392,6 @@ def main() -> int:
         kb["task_complete"] = "task_complete" in names3
         kb["step_errors"] = sum(
             1 for e in ev3 if e["event"] == "step_error")
-        rt2b = _runtime(ka_sid, tok)
-        kb["completed_before"] = len(
-            ((rt2b.get("continuation") or {}).get("task_position") or {}).get(
-                "completed") or [])
         rt3 = _runtime(ka_sid, tok)
         cont3 = rt3.get("continuation") or {}
         kb["continuation_available"] = cont3.get("available") is True

@@ -161,15 +161,24 @@ async def _seed_checkpoint(monkeypatch, store, *, refs, steps=(),
 
 async def test_revalidate_ref_fingerprint_verdicts(monkeypatch):
     """unchanged（指纹一致）/ rebind_required（内容变）/ stale（消失）/ unknown。"""
+    fp42 = compute_payload_fingerprint({"rows": 42})
+    fp999 = compute_payload_fingerprint({"rows": 999})
     store = _FakeStore()
     store.content["ref-ok"] = {"rows": 42}
     store.content["ref-drift"] = {"rows": 1}
     store.content["ref-nofp"] = {"rows": 5}  # 在场但检查点无指纹 → unknown
+    store.content["ref-refidhash"] = {"rows": 7}
+    store.content["ref-full"] = {"rows": 42}
     refs = [
-        {"ref": "ref-ok", "fingerprint": compute_payload_fingerprint({"rows": 42})},
-        {"ref": "ref-drift", "fingerprint": compute_payload_fingerprint({"rows": 999})},
+        # 生产形状：32-hex 截断（ingest pipeline `[:32]` → context_bridge）
+        {"ref": "ref-ok", "fingerprint": fp42[:32]},
+        {"ref": "ref-drift", "fingerprint": fp999[:32]},
         {"ref": "ref-gone", "fingerprint": "deadbeef"},
         {"ref": "ref-nofp", "fingerprint": ""},
+        # mapspec 生产形状：ref id 哈希（非载荷指纹）→ 无法验证漂移 → unknown
+        {"ref": "ref-refidhash", "fingerprint": "ref-sha256:" + "a" * 64},
+        # 64-hex 全量（前缀匹配语义同样成立）
+        {"ref": "ref-full", "fingerprint": fp42},
     ]
     await _seed_checkpoint(monkeypatch, store, refs=refs)
     store.content["ref-drift"] = {"rows": 2}  # 检查点之后内容被改写
@@ -181,6 +190,8 @@ async def test_revalidate_ref_fingerprint_verdicts(monkeypatch):
     assert verdicts["ref-drift"] == "rebind_required"
     assert verdicts["ref-gone"] == "stale"
     assert verdicts["ref-nofp"] == "unknown"
+    assert verdicts["ref-refidhash"] == "unknown"
+    assert verdicts["ref-full"] == "unchanged"
     assert "revoked" in out["verdict_vocabulary"]  # 保留词如实声明
 
 
@@ -194,7 +205,8 @@ async def test_map_revision_drift_blocks_completed_write_replay(monkeypatch):
     ]
     store = _FakeStore()
     store.content["ref-live"] = {"rows": 7}
-    refs = [{"ref": "ref-live", "fingerprint": compute_payload_fingerprint({"rows": 7})}]
+    refs = [{"ref": "ref-live",
+             "fingerprint": compute_payload_fingerprint({"rows": 7})[:32]}]
     await _seed_checkpoint(monkeypatch, store, refs=refs, steps=steps)
     # 检查点之后用户加了图层 → revision 13。
     _patch_mapspec(monkeypatch, MAPSPEC_REV_13)
@@ -222,7 +234,8 @@ async def test_no_drift_pending_steps_are_resumable(monkeypatch):
     steps = [PlanStep(id="s2", goal="密度图", status="pending")]
     store = _FakeStore()
     store.content["ref-live"] = {"rows": 7}
-    refs = [{"ref": "ref-live", "fingerprint": compute_payload_fingerprint({"rows": 7})}]
+    refs = [{"ref": "ref-live",
+             "fingerprint": compute_payload_fingerprint({"rows": 7})[:32]}]
     await _seed_checkpoint(monkeypatch, store, refs=refs, steps=steps)
 
     _patch_session_data(monkeypatch, store)
@@ -274,6 +287,47 @@ async def test_liveness_backend_down_is_unknown_not_stale(monkeypatch):
     _patch_session_data(monkeypatch, store)
     out = await revalidate_continuation(SID, store=store)
     assert out["ref_verdicts"]["ref-live"] == "unknown"
+
+
+async def test_settled_receipt_suggestion_is_no_action(monkeypatch):
+    """R1 P3-6：回执已落账 = 已生效——建议是 no_action 而非幂等重放。"""
+    import app.services.chat.continuation_checkpoint as cc
+
+    store = _FakeStore()
+
+    async def _journal(session_id, turn_id=""):
+        return {"receipts": [], "unsettled": [
+            {"step_id": "h1", "tool": "webgis_map_product",
+             "classification": "settled_receipt_present", "reason": "journaled"},
+            {"step_id": "h2", "tool": "add_layer",
+             "classification": "needs_receipt_check", "reason": "hanging"},
+        ]}
+
+    async def _no_plan(session_id, store=None):
+        return None
+
+    async def _mapspec(sid, state_hint=None):
+        return MAPSPEC_REV_12 if sid == SID else None
+
+    async def _durable(session_id, refs_arg=None):
+        return {"refs": [], "budget": {}}
+
+    async def _summary(session_id):
+        return {"invalid_source_refs": [], "durable_jobs": [],
+                "user_constraints": {}}
+
+    monkeypatch.setattr(cc, "_load_plan", _no_plan)
+    monkeypatch.setattr(cc, "_mapspec_facts", _mapspec)
+    monkeypatch.setattr(cc, "_durable_facts", _durable)
+    monkeypatch.setattr(cc, "_summary_facts", _summary)
+    monkeypatch.setattr(cc, "_journal_facts", _journal)
+    monkeypatch.setattr(cc, "_default_store", lambda: store)
+    cp = await build_continuation_checkpoint(SID, store=store)
+    await save_continuation_checkpoint(SID, cp, store=store)
+    plan = await continue_plan(SID, store=store)
+    by_id = {u["step_id"]: u for u in plan["requires_receipt_check"]}
+    assert by_id["h1"]["suggestion"] == "no_action"
+    assert by_id["h2"]["suggestion"] == "replay_with_same_mutation_id"
 
 
 async def test_revalidate_absent_checkpoint_typed(monkeypatch):
