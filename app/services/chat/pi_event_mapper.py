@@ -504,9 +504,27 @@ def _handle_compaction_start(event: dict, session_id: str, cache_lookup: Optiona
     })
 
 
+#: 失败/中止压缩的诚实词（C23：result 缺席 + errorMessage/aborted ——
+#: 失败压缩绝不能宣成「完成」）。
+COMPACTION_END_FAILED_MSG = "[上下文压缩未完成（将重试或已中止）]\n"
+
+
 def _handle_compaction_end(event: dict, session_id: str, cache_lookup: Optional[Callable], *, turn_stats: Optional[Callable[[], dict]] = None) -> Optional[str]:
+    # GOAL-20261129-01 WP3：typed 有界事实加性披露（tokens/kept 锚点/失败
+    # 原因）；vendor summary 文本不进 SSE（有界事实，不携带内容）。纯函数
+    # ——事实只来自事件本体。
+    from app.services.chat.continuation_checkpoint import extract_compaction_facts
+
+    facts = extract_compaction_facts(event)
+    if facts is None:
+        return sse_event("content", {
+            "content": COMPACTION_END_MSG,
+            "session_id": session_id,
+        })
+    content = COMPACTION_END_MSG if facts.get("ok") else COMPACTION_END_FAILED_MSG
     return sse_event("content", {
-        "content": COMPACTION_END_MSG,
+        "content": content,
+        "compaction": facts,
         "session_id": session_id,
     })
 

@@ -3278,6 +3278,22 @@ class PiBridge:
                                             "[PiBridge] usage observe failed turn=%s",
                                             turn_id, exc_info=True,
                                         )
+                                # GOAL-20261129-01 WP3：compaction 事件 →
+                                # 续作检查点刷新（证据保持；never-raise）。
+                                if str(event_type or "").startswith("compaction"):
+                                    try:
+                                        from app.services.chat.continuation_checkpoint import (
+                                            observe_compaction_event,
+                                        )
+
+                                        await observe_compaction_event(
+                                            turn_sid, turn_id, event,
+                                        )
+                                    except Exception:  # noqa: BLE001
+                                        logger.debug(
+                                            "[PiBridge] compaction observe failed turn=%s",
+                                            turn_id, exc_info=True,
+                                        )
                                 # WP3/R1-P3-2：非流式 attempt 链计数（去重语义
                                 # 与流式一致 —— HTTP 状态类失败由 stderr obs
                                 # 通道记，这里只兜底非 HTTP 类）。
@@ -4157,6 +4173,22 @@ class PiBridge:
                                     except Exception:  # noqa: BLE001 — 记账绝不打断流
                                         logger.debug(
                                             "[PiBridge] usage observe failed turn=%s",
+                                            turn_id, exc_info=True,
+                                        )
+                                # GOAL-20261129-01 WP3：compaction 事件 →
+                                # 续作检查点刷新（证据保持；never-raise）。
+                                if str(_evt_type or "").startswith("compaction"):
+                                    try:
+                                        from app.services.chat.continuation_checkpoint import (
+                                            observe_compaction_event,
+                                        )
+
+                                        await observe_compaction_event(
+                                            turn_sid, turn_id, event,
+                                        )
+                                    except Exception:  # noqa: BLE001
+                                        logger.debug(
+                                            "[PiBridge] compaction observe failed turn=%s",
                                             turn_id, exc_info=True,
                                         )
                                 # WP2：vendor auto-retry 事件 → attempt 计数 +

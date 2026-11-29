@@ -462,6 +462,7 @@ async def inspect_continuation(
         "checkpoint_id": checkpoint.get("checkpoint_id") or "",
         "fingerprint": checkpoint.get("fingerprint") or "",
         "sequence": checkpoint.get("sequence"),
+        "compaction": checkpoint.get("compaction") or {},
         "task_position": {
             "completed": completed,
             "pending": pending,
@@ -494,6 +495,73 @@ async def _revalidate_ref(session_id: str, entry: Dict[str, Any]) -> str:
     if not live:
         return "stale"
     return "unchanged" if entry.get("fingerprint") else "unknown"
+
+
+def _bound_error_text(value: Any, limit: int = 160) -> str:
+    """vendor errorMessage 的有界净化（控制字符剥离；只进事实块）。"""
+    text = str(value or "")
+    cleaned = "".join(ch if ch.isprintable() else " " for ch in text)
+    return cleaned.strip()[:limit]
+
+
+def extract_compaction_facts(event: Any) -> Optional[Dict[str, Any]]:
+    """``compaction_end`` 事件 → 有界 typed 事实（纯函数；WP3 证据保持）。
+
+    C23 wire 契约：成功时 ``result`` 携带
+    ``{summary, firstKeptEntryId, tokensBefore, estimatedTokensAfter, …}``；
+    失败/中止时 ``result`` 缺席 + ``errorMessage``/``aborted``。vendor
+    summary 文本**不进**事实块（有界事实，不携带内容——压缩摘要的事实
+    话语权归权威重建，ADR-0288 W09）。非 compaction_end → None。
+    """
+    if not isinstance(event, dict) or event.get("type") != "compaction_end":
+        return None
+    result = event.get("result")
+    ok = isinstance(result, dict)
+    tokens_before: Optional[int] = None
+    tokens_after: Optional[int] = None
+    first_kept: Optional[str] = None
+    if ok:
+        try:
+            tokens_before = int(result.get("tokensBefore"))
+        except (TypeError, ValueError):
+            tokens_before = None
+        try:
+            tokens_after = int(result.get("estimatedTokensAfter"))
+        except (TypeError, ValueError):
+            tokens_after = None
+        kept = str(result.get("firstKeptEntryId") or "").strip()
+        first_kept = kept[:64] or None
+    facts: Dict[str, Any] = {
+        "ok": ok,
+        "reason": str(event.get("reason") or "")[:24],
+        "tokens_before": tokens_before,
+        "estimated_tokens_after": tokens_after,
+        "first_kept_entry_id": first_kept,
+        "aborted": bool(event.get("aborted")),
+        "will_retry": bool(event.get("willRetry")),
+    }
+    if not ok:
+        facts["error"] = _bound_error_text(event.get("errorMessage"))
+    return facts
+
+
+async def observe_compaction_event(
+    session_id: str,
+    turn_id: str,
+    event: Any,
+) -> None:
+    """bridge drain 挂点：``compaction_end`` → 事实抽取 + 检查点刷新。
+
+    压缩改变上下文形状的那一刻刷新续作位置（证据保持）：压缩前完成的
+    工作、待执行步骤与 ref 指纹随之冻结进新序列；失败压缩同样落账
+    （诚实记录，不隐瞒 partial/unknown）。全链 never-raise。
+    """
+    facts = extract_compaction_facts(event)
+    if facts is None:
+        return
+    await refresh_after_settle(
+        session_id, turn_id, source="compaction", compaction=facts,
+    )
 
 
 async def refresh_after_settle(
