@@ -32,12 +32,12 @@ const { useHudStore } = vi.hoisted(() => ({
 vi.mock('@/lib/store/useHudStore', () => ({ useHudStore }));
 
 vi.mock('@/lib/i18n/useT', () => ({
-  useT: () => ({
-    t: (key: string, params?: Record<string, unknown>) => {
+  // useT 直接返回 TranslateFn（与 lib/i18n/useT 真实形态一致）
+  useT: () =>
+    (key: string, params?: Record<string, unknown>) => {
       if (params && 'walk' in params) return `decompose ${JSON.stringify(params)}`;
       return key;
     },
-  }),
 }));
 
 import TemporalNetworkPanel from './temporal-network-panel';
