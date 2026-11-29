@@ -623,6 +623,12 @@ export function ContextPanel({
         {activeTab === 'analysis' && (
           <PanelErrorBoundary label={t('panel.boundary.analysis')}>
             <AnalysisTab onSend={onSend} aiStatus={aiStatus} />
+            {/* GOAL-20261129-03：时变面板（底部 rail 变体的第二渲染路径） */}
+            <div className="mt-3">
+              <PanelErrorBoundary label="temporal-network">
+                <TemporalNetworkPanel sessionId={sessionId ?? undefined} ownerToken={ownerToken ?? undefined} />
+              </PanelErrorBoundary>
+            </div>
           </PanelErrorBoundary>
         )}
         {/* #463: sessionId/ownerToken are threaded into the Data Sources tab so

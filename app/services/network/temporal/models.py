@@ -364,9 +364,16 @@ class PiecewiseLinearTravelTime(BaseModel):
                     f"违反 FIFO（早出发者会被晚出发者超越）",
                     guidance=(
                         "τ(t) 分段线性需满足每个分段 1 + dτ/dt >= 0",
-                        "或改用分段常速窗口参数化（构造期自动 FIFO）",
+                        "或改用分段常速窗口参数化（求解层以入口等待包络 FIFO 化）",
                     ),
                 )
+        # R1-P1 同根项：当日循环绕回处的单调性（τ(86400) <= τ(0)），
+        # 否则日尾出发者会晚于次日 0 点出发者到达（跨午夜 FIFO 破坏）
+        if pts[-1][1] > pts[0][1]:
+            raise NonFIFOTravelTime(
+                f"edge_id={self.edge_id} 绕回违反 FIFO：τ(86400)={pts[-1][1]} "
+                f"> τ(0)={pts[0][1]}（日尾出发会被次日绕回出发者超越）"
+            )
         return self
 
     def travel_time_at(self, second_of_day: float) -> float:

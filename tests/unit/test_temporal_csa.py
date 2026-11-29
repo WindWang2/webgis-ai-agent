@@ -97,6 +97,39 @@ class TestHandComputed:
         assert res.total_walk_s == 300.0
         assert res.total_wait_s == 120.0
 
+    def test_mid_trip_boarding_leg_semantics(self):
+        """R1-P2：中途登乘的 transit 段 enter/wait 用登乘连接（不虚增）。
+
+        班次 S1 8:00→S2 8:10→S3 8:20；乘客 8:05 从 S2 登乘：
+        leg.enter_s = 8:10（S2 发车）、wait = 300s（8:05→8:10），
+        travel = 600s（S2→S3）—— 不是首站的 8:00/1200s。
+        """
+        tables = simple_feed()
+        tables["stops.txt"].append(
+            {"stop_id": "S3", "stop_name": "终", "stop_lat": "30.68", "stop_lon": "104.09"})
+        tables["stop_times.txt"] = [
+            {"trip_id": "T1", "arrival_time": "08:00:00", "departure_time": "08:00:00",
+             "stop_id": "S1", "stop_sequence": "1", "timepoint": "1"},
+            {"trip_id": "T1", "arrival_time": "08:10:00", "departure_time": "08:10:00",
+             "stop_id": "S2", "stop_sequence": "2", "timepoint": "1"},
+            {"trip_id": "T1", "arrival_time": "08:20:00", "departure_time": "08:20:00",
+             "stop_id": "S3", "stop_sequence": "3", "timepoint": "1"},
+        ]
+        _sched, transit = transit_of(tables)
+        res = scan_earliest_arrival(
+            transit,
+            # 乘客已在 S2（8:05 到站，无接驳步行）—— layer0 直达 S2
+            origin_arrivals={"S2": 8 * 3600 + 300},
+            dest_walk_s={"S3": 0.0},
+        )
+        assert res.reachable and res.arrival_s == 8 * 3600 + 1200
+        leg = res.legs[0]
+        assert leg.from_id == "S2"
+        assert leg.enter_s == 8 * 3600 + 600  # 8:10 S2 发车（非首站 8:00）
+        assert leg.exit_s == 8 * 3600 + 1200
+        assert leg.travel_time_s == 600
+        assert leg.wait_s == 300  # 8:05 到站 → 8:10 发车
+
     def test_max_legs_constraint(self):
         """max_legs=1 时两段公交 journey 被拒；max_legs=2 找到。"""
         tables = simple_feed()

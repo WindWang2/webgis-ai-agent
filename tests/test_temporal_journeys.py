@@ -276,6 +276,11 @@ class TestJ1SyntheticTimetable:
         assert all(w >= 0 for w in waits)
         if len(transit_legs) >= 2:
             assert res.transfers >= 1
+            # R1-P3 数值锚：8:00 出发 → 步 0 到 W → 1A 8:00 发（wait 0）→
+            # 8:06 到 C → 2A 8:20 发（wait 840s）→ 8:26 到 N
+            assert res.total_wait_s == 840.0
+            assert transit_legs[0].wait_s == 0.0
+            assert transit_legs[1].wait_s == 840.0
 
 
 # ── J2：成都学校/医疗（合成）────────────────────────────────────────

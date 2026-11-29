@@ -447,10 +447,11 @@ def _reconstruct(
             conn = _conn_into(transit, trip_id, alight_stop, alight_arr)
             assert conn is not None
             leg_start_stop = conn.from_stop
-            # board_dep 取该 trip 首连接的 dep
-            first_conn = min(transit.trip_conns[trip_id], key=lambda c: c.seq)
-            enter_s = float(first_conn.dep_s)
-            # 等待 = dep - 到达登乘站的时刻（pred 记录）
+            # R1-P2：enter_s 取**本 journey 登乘连接**的发车时刻（中途登乘
+            # ≠ trip 首连接；trip 首站登乘时两者相同）。候车 = 登乘 dep −
+            # 到达登乘站的时刻（pred 记录），不再虚增首站起的 travel/wait。
+            enter_s = float(conn.dep_s)
+            # 等待 = 登乘 dep - 到达登乘站的时刻（pred 记录）
             board_k, board_stop = trip_board_pred[trip_id]
             prior = pred.get((board_k, board_stop))
             prior_arr = float(prior[-1]) if prior is not None else enter_s

@@ -37,5 +37,8 @@
   "export": "导出 GeoJSON",
   "durable": "输入规模较大，已转后台任务；完成结果稍后可查询",
   "networkLayer": "路网图层",
-  "pickLayer": "选择会话中的线要素图层…"
+  "pickLayer": "选择会话中的线要素图层…",
+  "badCoords": "起终点格式应为 lon,lat（如 104.06,30.65）",
+  "gtfsPath": "GTFS zip 路径（data/ 下；公交模式需提供）",
+  "timezone": "IANA 时区（提供 GTFS 时必填）"
 }

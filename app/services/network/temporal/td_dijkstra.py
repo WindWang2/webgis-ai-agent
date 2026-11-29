@@ -1,18 +1,23 @@
-"""Time-dependent FIFO 道路求解器（WP2）。
+"""Time-dependent FIFO 道路求解器（WP2；R1-P1 修订为入口等待包络语义）。
 
 科学口径（可证明性）：
 
 - 每条有向边的到达函数 ``a(t)``（enter 时刻 → exit 时刻）满足
-  **FIFO/非递减**：分段常速窗口天然 FIFO（同窗内 a 严格增、窗口边界
-  处 a 只向上跳）；``PiecewiseLinearTravelTime`` 在构造期已证
-  ``1 + dτ/dt >= 0``。封闭窗口按 **FIFO-with-waiting** 处理：入口等待
-  至窗口结束再以出口时刻的速度通行 —— 仍是单调到达函数。
+  **FIFO/非递减**：
+  - τ 曲线（``PiecewiseLinearTravelTime``）：构造期已证每段
+    ``1 + dτ/dt >= 0`` 且跨午夜绕回 ``τ(86400) <= τ(0)``，立即出发语义
+    下单调；
+  - 分段常速窗口：**入口等待包络**
+    ``exit(t) = min_{t' >= t}(t' + L/v(t'))`` —— 增速跳变处"立即出发"
+    会产生下跳（R1 实证：晚出发者先到），包络允许入口等待至更快窗口，
+    每个候选都是 t 的非递减函数、有限个候选的逐点 min 仍非递减，
+    单调性由构造保证；
+  - 封闭窗口是包络的特例（零窗内立行候选缺席，等待至窗口结束）。
 - 在 FIFO 到达函数上，Dijkstra 的 label-setting 顺序正确（经典
-  time-dependent Dijkstra 定理）：已 settle 节点的到达时间不会再被
-  后继改进；未列 profile 的边回退静态 ``travel_time_s``（既有行为，
-  数值不变）。
-- ``travel_time_s`` 的静态回退与 graph_builder 的静态语义逐字一致，
-  保证「无时变 profile 的网络 = 既有静态行为」（回归基线）。
+  time-dependent Dijkstra 定理）；未列 profile 的边回退静态
+  ``travel_time_s``（既有行为，数值不变）。
+- 语义声明：包络 = "入口处允许等待" 的最早离开时刻（等待是行程的
+  显式部分，不吸收进速度）；节点间不自愿等待不引入。
 """
 from __future__ import annotations
 
@@ -70,51 +75,55 @@ class RoadTimeModel:
     def _arrival_speed_windows(
         profile: EdgeTimeProfile, length_m: float, enter_s: float
     ) -> float:
-        sec = int(enter_s) % SECONDS_PER_DAY
-        speed = profile.speed_at(sec)
-        exit_base = enter_s
-        if speed <= 0:
-            delta = RoadTimeModel._next_open_delta(profile, sec)
-            if delta is None:
-                return _INF
-            exit_base = enter_s + delta
-            speed = profile.speed_at(int(exit_base) % SECONDS_PER_DAY)
-            if speed <= 0:  # 防御：_next_open_delta 保证 > 0
-                return _INF
-        return exit_base + length_m / ((speed * 1000.0) / 3600.0)
+        """入口等待包络（R1-P1 FIFO 化）：
 
-    @staticmethod
-    def _next_open_delta(
-        profile: EdgeTimeProfile, sec: int, _wrapped: bool = False
-    ) -> Optional[int]:
-        """从当日钟面秒 ``sec`` 到下一个 speed>0 时刻的间隔；永不开口返回 None。
+        ``exit(t) = min over 候选出发时刻 t' >= t of (t' + L / v(t'))``
 
-        窗口按日循环：贴日尾的零窗口绕到次日 0 点后只绕一圈（``_wrapped``
-        防护）—— 全天循环封闭则永不开口（None）。
+        候选集合 = {立即可行} ∪ {每个正速窗口的下一次开口} ∪ {所含零窗
+        口结束后的 fallback 通行}。每个候选都是 t 的非递减函数（斜率 0
+        或 1），有限个非递减函数的逐点最小值仍非递减 —— **可证明 FIFO**。
+        这修复了 R1 指出的增速跳变下跳（立即出发语义在 v 升档处晚出发
+        者先到）：包络语义允许入口等待至更快窗口，单调性由构造保证。
         """
-        if profile.fallback_speed_kmh > 0:
+        length = float(length_m)
+        sec = int(enter_s) % SECONDS_PER_DAY
+        day_base = enter_s - sec
+
+        def _travel_hours(speed_kmh: float) -> float:
+            return length / ((speed_kmh * 1000.0) / 3600.0)
+
+        candidates: List[float] = []
+        speed_now = profile.speed_at(sec)
+        if speed_now > 0:
+            candidates.append(enter_s + _travel_hours(speed_now))
+        # 每个正速窗口的下一次开口（当日晚于 sec 的取当日，否则次日绕回）
+        for w in profile.windows:
+            if w.speed_kmh <= 0:
+                continue
+            if w.start_s > sec:
+                open_abs = day_base + w.start_s
+            else:
+                open_abs = day_base + SECONDS_PER_DAY + w.start_s
+            candidates.append(open_abs + _travel_hours(w.speed_kmh))
+        # 当前处于零窗口：窗口结束候选取**该时刻的实际速度**（R1-P3：
+        # 相邻零窗链上 end 时刻仍为 0 → 该候选无效跳过，由后续正速窗口
+        # 候选继续推进；fallback 只在窗口外生效）
+        if speed_now <= 0:
             for w in profile.windows:
                 if w.start_s <= sec < w.end_s and w.speed_kmh <= 0:
-                    if w.end_s >= SECONDS_PER_DAY:
-                        if _wrapped:
-                            return None  # 次日同一位置仍是零窗口 → 永不开口
-                        delta0 = (0 if profile.speed_at(0) > 0
-                                  else RoadTimeModel._next_open_delta(profile, 0, True))
-                        if delta0 is None:
-                            return None
-                        return (SECONDS_PER_DAY - sec) + delta0
-                    return w.end_s - sec
-            return 0  # 未在任何零窗口内 → fallback > 0，立即可行
-        # fallback 也是 0：只有显式正窗口可通行
-        candidates = [w.start_s - sec for w in profile.windows
-                      if w.speed_kmh > 0 and w.start_s > sec]
-        if candidates:
-            return min(candidates)
-        if _wrapped:
-            return None
-        wraps = [w.start_s + SECONDS_PER_DAY - sec for w in profile.windows
-                 if w.speed_kmh > 0]
-        return min(wraps) if wraps else None
+                    if w.end_s < SECONDS_PER_DAY:
+                        v_end = profile.speed_at(w.end_s)
+                        if v_end > 0:
+                            candidates.append(day_base + w.end_s
+                                              + _travel_hours(v_end))
+                    # 贴日尾零窗：次日 0 点候选由正速窗口/fallback@0 覆盖
+                    elif profile.speed_at(0) > 0:
+                        candidates.append(day_base + SECONDS_PER_DAY
+                                          + _travel_hours(profile.speed_at(0)))
+                    break
+        if not candidates:
+            return _INF  # 全日无可行窗口（永不开口）
+        return min(candidates)
 
 
 class TimeDependentRouter:

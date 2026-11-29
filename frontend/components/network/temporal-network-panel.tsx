@@ -34,7 +34,7 @@ const WALK_SPEED_M_S = 4.8 / 3.6;
 export default function TemporalNetworkPanel({
   sessionId,
 }: TemporalNetworkPanelProps) {
-  const t = useT();
+  const t = useT('temporalNetwork');
   const layers = useHudStore((s) => s.layers);
   const [networkLayerId, setNetworkLayerId] = useState('');
   const lineLayers = useMemo(
@@ -63,6 +63,8 @@ export default function TemporalNetworkPanel({
   const [transferM, setTransferM] = useState(500);
   const [maxLegs, setMaxLegs] = useState(4);
   const [cutoffMin, setCutoffMin] = useState(15);
+  const [gtfsPath, setGtfsPath] = useState('');
+  const [tz, setTz] = useState('');
   const [originText, setOriginText] = useState('');
   const [destText, setDestText] = useState('');
   const [route, setRoute] = useState<TemporalRouteSummary | null>(null);
@@ -87,13 +89,13 @@ export default function TemporalNetworkPanel({
     setError(null);
     const network = await resolveNetwork();
     if (!network) {
-      setError(t('temporal.noNetwork'));
+      setError(t('noNetwork'));
       return;
     }
     const origin = parseLonLat(originText);
     const dest = parseLonLat(destText);
     if (!origin || !dest) {
-      setError(t('temporal.badCoords'));
+      setError(t('badCoords'));
       return;
     }
     setBusy(true);
@@ -108,6 +110,8 @@ export default function TemporalNetworkPanel({
         max_egress_walk_m: egressM,
         max_transfer_walk_m: transferM,
         max_legs: maxLegs,
+        gtfs_path: gtfsPath || undefined,
+        timezone: tz || undefined,
         session_id: sessionId,
       });
       if (isToolError(res)) {
@@ -122,20 +126,21 @@ export default function TemporalNetworkPanel({
       setBusy(false);
     }
   }, [resolveNetwork, originText, destText, serviceDate, departureSeconds,
-      accessM, egressM, transferM, maxLegs, sessionId, parseLonLat, t]);
+      accessM, egressM, transferM, maxLegs, gtfsPath, tz, sessionId,
+      parseLonLat, t]);
 
   const runAccessibility = useCallback(async () => {
     setError(null);
     const network = await resolveNetwork();
     if (!network) {
-      setError(t('temporal.noNetwork'));
+      setError(t('noNetwork'));
       return;
     }
     // 手动入口：单需求点/单设施口径验证；批量需求走 Pi/工具面
     const origin = parseLonLat(originText);
     const dest = parseLonLat(destText);
     if (!origin || !dest) {
-      setError(t('temporal.badCoords'));
+      setError(t('badCoords'));
       return;
     }
     setBusy(true);
@@ -159,6 +164,8 @@ export default function TemporalNetworkPanel({
         max_egress_walk_m: egressM,
         max_transfer_walk_m: transferM,
         max_legs: maxLegs,
+        gtfs_path: gtfsPath || undefined,
+        timezone: tz || undefined,
         session_id: sessionId,
       });
       if (isToolError(res)) {
@@ -174,7 +181,7 @@ export default function TemporalNetworkPanel({
     }
   }, [resolveNetwork, originText, destText, serviceDate, departureSeconds,
       departureHm, cutoffMin, mode, accessM, egressM, transferM, maxLegs,
-      sessionId, parseLonLat, t]);
+      gtfsPath, tz, sessionId, parseLonLat, t]);
 
   const exportRouteGeojson = useCallback(() => {
     if (!route?.geometry?.preview_coordinates) return;
@@ -223,18 +230,18 @@ export default function TemporalNetworkPanel({
     >
       <h3 className="mb-2 flex items-center gap-1.5 font-medium">
         <Clock className="size-3.5" aria-hidden />
-        {t('temporal.title')}
+        {t('title')}
       </h3>
 
       <label className="mb-2 flex flex-col gap-0.5">
-        <span>{t('temporal.networkLayer')}</span>
+        <span>{t('networkLayer')}</span>
         <select
           value={networkLayerId}
           onChange={(e) => setNetworkLayerId(e.target.value)}
           data-testid="temporal-network-layer"
           className="rounded border px-1.5 py-0.5"
         >
-          <option value="">{t('temporal.pickLayer')}</option>
+          <option value="">{t('pickLayer')}</option>
           {lineLayers.map((l) => (
             <option key={l.id} value={l.id}>{l.name || l.id}</option>
           ))}
@@ -243,7 +250,7 @@ export default function TemporalNetworkPanel({
 
       <div className="mb-2 grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-0.5">
-          <span>{t('temporal.serviceDate')}</span>
+          <span>{t('serviceDate')}</span>
           <input
             type="date"
             value={serviceDate}
@@ -253,7 +260,7 @@ export default function TemporalNetworkPanel({
           />
         </label>
         <label className="flex flex-col gap-0.5">
-          <span>{t('temporal.departure')}</span>
+          <span>{t('departure')}</span>
           <input
             type="time"
             value={departureHm}
@@ -263,19 +270,19 @@ export default function TemporalNetworkPanel({
           />
         </label>
         <label className="flex flex-col gap-0.5">
-          <span>{t('temporal.mode')}</span>
+          <span>{t('mode')}</span>
           <select
             value={mode}
             onChange={(e) => setMode(e.target.value as 'walk' | 'transit')}
             data-testid="temporal-mode"
             className="rounded border px-1.5 py-0.5"
           >
-            <option value="walk">{t('temporal.modeWalk')}</option>
-            <option value="transit">{t('temporal.modeTransit')}</option>
+            <option value="walk">{t('modeWalk')}</option>
+            <option value="transit">{t('modeTransit')}</option>
           </select>
         </label>
         <label className="flex flex-col gap-0.5">
-          <span>{t('temporal.cutoff')}</span>
+          <span>{t('cutoff')}</span>
           <input
             type="number"
             min={1}
@@ -287,7 +294,7 @@ export default function TemporalNetworkPanel({
           />
         </label>
         <label className="flex flex-col gap-0.5">
-          <span>{t('temporal.origin')}</span>
+          <span>{t('origin')}</span>
           <input
             value={originText}
             onChange={(e) => setOriginText(e.target.value)}
@@ -297,7 +304,7 @@ export default function TemporalNetworkPanel({
           />
         </label>
         <label className="flex flex-col gap-0.5">
-          <span>{t('temporal.destination')}</span>
+          <span>{t('destination')}</span>
           <input
             value={destText}
             onChange={(e) => setDestText(e.target.value)}
@@ -310,36 +317,48 @@ export default function TemporalNetworkPanel({
 
       <details className="mb-2">
         <summary className="cursor-pointer text-gray-600">
-          {t('temporal.advanced')}
+          {t('advanced')}
         </summary>
         <div className="mt-1.5 grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-0.5">
-            <span>{t('temporal.accessRadius')}</span>
+            <span>{t('accessRadius')}</span>
             <input type="number" min={50} max={5000} value={accessM}
               onChange={(e) => setAccessM(Number(e.target.value) || 800)}
               data-testid="temporal-access" className="rounded border px-1.5 py-0.5" />
           </label>
           <label className="flex flex-col gap-0.5">
-            <span>{t('temporal.egressRadius')}</span>
+            <span>{t('egressRadius')}</span>
             <input type="number" min={50} max={5000} value={egressM}
               onChange={(e) => setEgressM(Number(e.target.value) || 300)}
               data-testid="temporal-egress" className="rounded border px-1.5 py-0.5" />
           </label>
           <label className="flex flex-col gap-0.5">
-            <span>{t('temporal.transferRadius')}</span>
+            <span>{t('transferRadius')}</span>
             <input type="number" min={50} max={5000} value={transferM}
               onChange={(e) => setTransferM(Number(e.target.value) || 500)}
               data-testid="temporal-transfer" className="rounded border px-1.5 py-0.5" />
           </label>
           <label className="flex flex-col gap-0.5">
-            <span>{t('temporal.maxLegs')}</span>
+            <span>{t('maxLegs')}</span>
             <input type="number" min={0} max={8} value={maxLegs}
               onChange={(e) => setMaxLegs(Number(e.target.value) || 0)}
               data-testid="temporal-legs" className="rounded border px-1.5 py-0.5" />
           </label>
+          <label className="flex flex-col gap-0.5">
+            <span>{t('gtfsPath')}</span>
+            <input value={gtfsPath} onChange={(e) => setGtfsPath(e.target.value)}
+              placeholder="data/city-gtfs.zip"
+              data-testid="temporal-gtfs-path" className="rounded border px-1.5 py-0.5" />
+          </label>
+          <label className="flex flex-col gap-0.5">
+            <span>{t('timezone')}</span>
+            <input value={tz} onChange={(e) => setTz(e.target.value)}
+              placeholder="Asia/Shanghai"
+              data-testid="temporal-timezone" className="rounded border px-1.5 py-0.5" />
+          </label>
         </div>
         <p className="mt-1 text-gray-500">
-          {t('temporal.walkNote', { speed: WALK_SPEED_M_S.toFixed(2) })}
+          {t('walkNote', { speed: WALK_SPEED_M_S.toFixed(2) })}
         </p>
       </details>
 
@@ -351,7 +370,7 @@ export default function TemporalNetworkPanel({
           className="flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-white disabled:opacity-50"
         >
           <Route className="size-3.5" aria-hidden />
-          {t('temporal.runRoute')}
+          {t('runRoute')}
         </button>
         <button
           onClick={runAccessibility}
@@ -359,7 +378,7 @@ export default function TemporalNetworkPanel({
           data-testid="temporal-run-access"
           className="flex items-center gap-1 rounded bg-gray-700 px-2 py-1 text-white disabled:opacity-50"
         >
-          {t('temporal.runAccess')}
+          {t('runAccess')}
         </button>
       </div>
 
@@ -372,7 +391,7 @@ export default function TemporalNetworkPanel({
       {route && (
         <div className="mb-2" data-testid="temporal-route-result">
           <div className="mb-1 flex items-center justify-between">
-            <span className="font-medium">{t('temporal.routeResult')}</span>
+            <span className="font-medium">{t('routeResult')}</span>
             {route.geometry?.preview_coordinates && (
               <button
                 onClick={exportRouteGeojson}
@@ -380,18 +399,18 @@ export default function TemporalNetworkPanel({
                 className="flex items-center gap-1 rounded border px-1.5 py-0.5"
               >
                 <Download className="size-3" aria-hidden />
-                {t('temporal.export')}
+                {t('export')}
               </button>
             )}
           </div>
           {route.reachable ? (
             <>
               <p>
-                {t('temporal.arrive')} {formatClockSeconds(route.arrival_s)}
-                {' · '}{t('temporal.total')} {Math.round(route.total_time_s)}s
+                {t('arrive')} {formatClockSeconds(route.arrival_s)}
+                {' · '}{t('total')} {Math.round(route.total_time_s)}s
               </p>
               <p className="text-gray-600">
-                {t('temporal.decompose', {
+                {t('decompose', {
                   walk: Math.round(route.total_walk_s),
                   transit: Math.round(route.total_transit_s),
                   wait: Math.round(route.total_wait_s),
@@ -402,12 +421,12 @@ export default function TemporalNetworkPanel({
                 <thead>
                   <tr className="text-left text-gray-500">
                     <th className="border px-1">#</th>
-                    <th className="border px-1">{t('temporal.legType')}</th>
-                    <th className="border px-1">{t('temporal.from')}</th>
-                    <th className="border px-1">{t('temporal.to')}</th>
-                    <th className="border px-1">{t('temporal.dep')}</th>
-                    <th className="border px-1">{t('temporal.arr')}</th>
-                    <th className="border px-1">{t('temporal.wait')}</th>
+                    <th className="border px-1">{t('legType')}</th>
+                    <th className="border px-1">{t('from')}</th>
+                    <th className="border px-1">{t('to')}</th>
+                    <th className="border px-1">{t('dep')}</th>
+                    <th className="border px-1">{t('arr')}</th>
+                    <th className="border px-1">{t('wait')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -430,7 +449,7 @@ export default function TemporalNetworkPanel({
             </>
           ) : (
             <p className="text-amber-700" data-testid="temporal-unreachable">
-              {t('temporal.unreachable')}: {route.unreachable_reason}
+              {t('unreachable')}: {route.unreachable_reason}
             </p>
           )}
           {route.warnings?.length ? (
@@ -443,9 +462,9 @@ export default function TemporalNetworkPanel({
 
       {access && (
         <div data-testid="temporal-access-result">
-          <span className="font-medium">{t('temporal.accessResult')}</span>
+          <span className="font-medium">{t('accessResult')}</span>
           {access.mode === 'durable_job' ? (
-            <p className="text-blue-700">{t('temporal.durable')} job_id={access.job_id}</p>
+            <p className="text-blue-700">{t('durable')} job_id={access.job_id}</p>
           ) : (
             <WindowTable windows={access.windows} />
           )}
@@ -456,17 +475,17 @@ export default function TemporalNetworkPanel({
 }
 
 function WindowTable({ windows }: { windows: WindowMetrics[] }) {
-  const t = useT();
+  const t = useT('temporalNetwork');
   return (
     <table className="mt-1 w-full border-collapse" data-testid="temporal-windows">
       <thead>
         <tr className="text-left text-gray-500">
-          <th className="border px-1">{t('temporal.window')}</th>
-          <th className="border px-1">{t('temporal.dep')}</th>
-          <th className="border px-1">{t('temporal.coverage')}</th>
-          <th className="border px-1">{t('temporal.served')}</th>
-          <th className="border px-1">{t('temporal.unserved')}</th>
-          <th className="border px-1">{t('temporal.meanMin')}</th>
+          <th className="border px-1">{t('window')}</th>
+          <th className="border px-1">{t('dep')}</th>
+          <th className="border px-1">{t('coverage')}</th>
+          <th className="border px-1">{t('served')}</th>
+          <th className="border px-1">{t('unserved')}</th>
+          <th className="border px-1">{t('meanMin')}</th>
         </tr>
       </thead>
       <tbody>

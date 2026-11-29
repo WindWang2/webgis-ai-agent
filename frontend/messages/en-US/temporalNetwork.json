@@ -37,5 +37,8 @@
   "export": "Export GeoJSON",
   "durable": "Input exceeds inline budget; submitted as a background job — query it for the result",
   "networkLayer": "Road network layer",
-  "pickLayer": "Pick a line layer from the session…"
+  "pickLayer": "Pick a line layer from the session…",
+  "badCoords": "Origin/destination must be lon,lat (e.g. 104.06,30.65)",
+  "gtfsPath": "GTFS zip path (under data/; required for transit)",
+  "timezone": "IANA timezone (required with GTFS)"
 }

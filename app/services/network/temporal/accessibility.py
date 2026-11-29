@@ -21,7 +21,7 @@ demands ≤ 2000、facilities ≤ 500、windows ≤ 12。
 from __future__ import annotations
 
 import statistics
-from datetime import date
+from datetime import date, timedelta
 from typing import Dict, List, Optional, Tuple
 
 import networkx as nx
@@ -269,6 +269,7 @@ class TemporalAccessibilityService:
         # ── 逐窗口聚合 ──────────────────────────────────────────────
         window_metrics: List[WindowMetrics] = []
         per_demand_rows: List[dict] = []
+        cap_index = _build_capacity_index(facility_binds)
         reachable_pairs = 0
         unreachable_pairs = 0
         for w in windows:
@@ -325,10 +326,17 @@ class TemporalAccessibilityService:
                 unreachable_pairs += max(0, n_facilities - len(times))
 
                 # 服务覆盖：cutoff 内且该窗口开放（容量 > 0）的设施
-                open_reachable = {
-                    fid: t for fid, t in times.items()
-                    if _facility_capacity(facility_binds, fid, service_date, dep) > 0
-                }
+                # R1-P2：开放/容量按**到达时刻**评估（“可达时正开放”才是
+                # 服务覆盖语义）；跨午夜时星期随到达日推进
+                open_reachable = {}
+                for fid, t in times.items():
+                    arrival_clock = dep + t
+                    arrival_day = service_date + timedelta(
+                        days=int(arrival_clock // SECONDS_PER_DAY))
+                    if _facility_capacity(facility_binds, fid,
+                                          arrival_day, arrival_clock,
+                                          _index=cap_index) > 0:
+                        open_reachable[fid] = t
                 if open_reachable:
                     best_fid = min(open_reachable, key=lambda k: open_reachable[k])
                     best_t = open_reachable[best_fid]
@@ -357,7 +365,10 @@ class TemporalAccessibilityService:
             facility_pressure = []
             for f in active_facilities:
                 fid = f["facility_id"]
-                cap = _facility_capacity(facility_binds, fid, service_date, dep)
+                # 压力分母 = 窗口出发时刻的容量（显式口径，与覆盖的到达
+                # 时刻口径并存；两个口径都在 metric_definitions 声明）
+                cap = _facility_capacity(facility_binds, fid, service_date,
+                                         dep, _index=cap_index)
                 load = facility_load.get(fid, 0.0)
                 facility_pressure.append({
                     "facility_id": fid,
@@ -410,11 +421,27 @@ def _bind_distance(bind: dict) -> str:
     return f"{d:.0f}" if isinstance(d, (int, float)) else "?"
 
 
-def _facility_capacity(facility_binds: List[dict], fid: str, day: date, dep: int) -> float:
-    for f in facility_binds:
+def _build_capacity_index(facility_binds: List[dict]) -> Dict[str, tuple]:
+    """R1-P3：需求循环内不再线性扫全设施表（预索引 O(1) 查询）。"""
+    return {
+        str(f.get("facility_id")): (f.get("hours"),
+                                    float(f.get("capacity", 1.0)))
+        for f in facility_binds if f.get("facility_id") is not None
+    }
+
+
+def _facility_capacity(binds, fid: str, day: date, at_s: int,
+                       _index: Optional[Dict[str, tuple]] = None) -> float:
+    if _index is not None:
+        entry = _index.get(fid)
+        if entry is None:
+            return 0.0
+        hours, flat = entry
+        return _capacity_at(hours, flat, day, at_s)
+    for f in binds:
         if f.get("facility_id") == fid:
             return _capacity_at(f.get("hours"), float(f.get("capacity", 1.0)),
-                                day, dep)
+                                day, at_s)
     return 0.0
 
 

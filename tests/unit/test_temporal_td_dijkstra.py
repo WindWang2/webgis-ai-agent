@@ -11,6 +11,7 @@ from typing import Dict, List, Tuple
 import networkx as nx
 import pytest
 
+from app.services.network.temporal.errors import NonFIFOTravelTime
 from app.services.network.temporal.models import (
     SECONDS_PER_DAY,
     EdgeTimeProfile,
@@ -121,16 +122,70 @@ class TestHandComputed:
         assert res.reachable
 
     def test_curve_rush_hour_hand_computed(self):
-        # τ 曲线: [0,8h) τ=60s; [8h, 9h] τ 60→600 线性; [9h,24h) τ=600
-        # 8:30 出发 → τ = 60 + (600-60)*0.5 = 330
+        # τ 曲线（绕回一致：τ(86400)=τ(0)=600）：[0,8h) τ=600；
+        # [8h,9h] 600→1200 线性；[9h,24h) τ=600
+        # 8:30 出发 → τ = 600 + (1200-600)*0.5 = 900
         curve = PiecewiseLinearTravelTime(
             edge_id="eAB",
-            points=[(0, 60.0), (8 * 3600, 60.0), (9 * 3600, 600.0), (SECONDS_PER_DAY, 600.0)],
+            points=[(0, 600.0), (8 * 3600, 600.0), (9 * 3600, 1200.0), (SECONDS_PER_DAY, 600.0)],
         )
         g = build_graph([("eAB", "A", "B", 500.0, 36.0)])
         router = TimeDependentRouter(g, RoadTimeModel(spec_with_profiles([curve])))
         res = router.route("A", "B", departure_s=8 * 3600 + 1800)
-        assert res.arrival_s == 8 * 3600 + 1800 + 330
+        assert res.arrival_s == 8 * 3600 + 1800 + 900
+
+    def test_curve_wrap_violation_rejected(self):
+        """R1-P1 同根项：τ(86400) > τ(0) 的绕回在构造期 typed 拒绝。"""
+
+        from tests.unit.test_temporal_network_models import expects_scientific
+
+        with expects_scientific(NonFIFOTravelTime):
+            PiecewiseLinearTravelTime(
+                edge_id="eWrap",
+                points=[(0, 60.0), (8 * 3600, 60.0), (9 * 3600, 600.0),
+                        (SECONDS_PER_DAY, 600.0)],
+            )
+
+    def test_envelope_monotone_at_speedup_boundary(self):
+        """R1-P1 核心回归：增速跳变处到达函数单调（入口等待包络）。
+
+        C 的实证探针场景：500m 边，8-9 点 28.8km/h、9 点后 36km/h。
+        立即出发语义下 dep 32400 → 32450、dep 32399 → 32461.5（下跳，
+        非 FIFO）。包络语义：32399 出发者等到 9:00 以快档通行 →
+        exit = 32450，单调成立。
+        """
+        profile = EdgeTimeProfile(
+            edge_id="eJump", fallback_speed_kmh=28.8,
+            windows=[
+                SpeedWindow(start_s=0, end_s=9 * 3600, speed_kmh=28.8),
+                SpeedWindow(start_s=9 * 3600, end_s=SECONDS_PER_DAY, speed_kmh=36.0),
+            ],
+        )
+        g = build_graph([("eJump", "A", "B", 500.0, 36.0)])
+        router = TimeDependentRouter(g, RoadTimeModel(spec_with_profiles([profile])))
+        before = router.route("A", "B", departure_s=9 * 3600 - 1)
+        at = router.route("A", "B", departure_s=9 * 3600)
+        # 手算：等 1s → 32400 + 50 = 32450；恰好 9:00 出发 → 32400 + 50
+        assert before.arrival_s == at.arrival_s == 32_450.0
+        # 且等待包络严格优于慢速爬行（32461.5）
+        assert before.arrival_s < 32_461.5
+
+    def test_adjacent_zero_windows_advance(self):
+        """R1-P3：相邻双零窗口——等待跨过第一个零窗后继续等第二个。"""
+        profile = EdgeTimeProfile(
+            edge_id="eZero2", fallback_speed_kmh=36.0,
+            windows=[
+                SpeedWindow(start_s=3600, end_s=7200, speed_kmh=0.0),
+                SpeedWindow(start_s=7200, end_s=10800, speed_kmh=0.0),
+                SpeedWindow(start_s=10800, end_s=46800, speed_kmh=36.0),
+            ],
+        )
+        g = build_graph([("eZero2", "A", "B", 500.0, 36.0)])
+        router = TimeDependentRouter(g, RoadTimeModel(spec_with_profiles([profile])))
+        # 1:01 进入（第一零窗）→ 2:00 候选无效（第二零窗仍封闭）→
+        # 继续等到 3:00 正窗 + 50s
+        res = router.route("A", "B", departure_s=3600 + 60)
+        assert res.arrival_s == 10800 + 50
 
     def test_static_fallback_matches_static_semantics(self):
         # 无 profile 的边：到达时间 = 出发 + travel_time_s（既有静态语义逐字不变）

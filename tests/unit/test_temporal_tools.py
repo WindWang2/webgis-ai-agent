@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date
 from pathlib import Path
 
 import pytest
@@ -16,12 +15,10 @@ from app.tools import init_tools
 from tests.unit.temporal_gtfs_fixture import (
     build_gtfs_zip,
     simple_feed,
-    weekday_calendar_rows,
 )
 from tests.unit.test_temporal_multimodal import (
     LON_A,
     STEP,
-    build_walk_chain,
 )
 
 TZ = "Asia/Shanghai"
@@ -69,6 +66,65 @@ def _run(registry, name, **kwargs):
     assert entry is not None, f"工具 {name} 未注册"
     fn = entry["handler"] if isinstance(entry, dict) else entry
     return asyncio.run(fn(**kwargs))
+
+
+async def _dispatch(registry, name, **kwargs):
+    """R1-P0 钉子：走**唯一真实执行入口** registry.dispatch（/chat/tools/
+    execute 与 Pi 同路径）。handler 直调会绕过 args_model 校验 —— 本测试
+    防止参数面回退。"""
+    result = await registry.dispatch(name, kwargs)
+    return result
+
+
+class TestDispatchEntry:
+    def test_route_via_dispatch_full_params(self, registry, gtfs_zip_path):
+        res = asyncio.run(_dispatch(
+            registry, "network_temporal_route",
+            network=_walk_network(),
+            origin=[LON_A, 30.65],
+            destination=[LON_A + 5 * STEP, 30.65],
+            service_date=MONDAY, departure_s=8 * 3600,
+            gtfs_path=gtfs_zip_path, timezone=TZ,
+            max_access_walk_m=250, max_egress_walk_m=250,
+            max_transfer_walk_m=250, max_legs=4,
+        ))
+        assert not (isinstance(res, dict) and res.get("type") == "error"), res
+        assert "reachable" in res
+
+    def test_walk_only_route_via_dispatch_no_gtfs(self, registry):
+        """R1-P2：无 GTFS → walk-only 回退（路网时间），不再硬性要求时刻表。"""
+        res = asyncio.run(_dispatch(
+            registry, "network_temporal_route",
+            network=_walk_network(),
+            origin=[LON_A, 30.65],
+            destination=[LON_A + 2 * STEP, 30.65],
+            service_date=MONDAY, departure_s=8 * 3600,
+        ))
+        assert not (isinstance(res, dict) and res.get("type") == "error"), res
+        assert res["reachable"] is True
+        assert all(leg["leg_type"] == "walk" for leg in res["legs"])
+
+    def test_accessibility_via_dispatch(self, registry):
+        res = asyncio.run(_dispatch(
+            registry, "network_temporal_accessibility",
+            network=_walk_network(),
+            demand_points=[{"demand_id": "D1", "lon": LON_A, "lat": 30.65,
+                            "weight": 1.0}],
+            facilities=[{"facility_id": "F1", "lon": LON_A + 2 * STEP,
+                         "lat": 30.65, "capacity": 5.0}],
+            windows=[{"label": "am", "departure_s": 8 * 3600,
+                      "cutoff_minutes": 15, "mode": "walk"}],
+            service_date=MONDAY,
+        ))
+        assert not (isinstance(res, dict) and res.get("type") == "error"), res
+        assert res.get("mode") == "inline"
+
+    def test_inspect_via_dispatch(self, registry, gtfs_zip_path):
+        res = asyncio.run(_dispatch(
+            registry, "network_temporal_inspect",
+            network=_walk_network(), gtfs_path=gtfs_zip_path, timezone=TZ,
+        ))
+        assert res.get("success") is True, res
 
 
 class TestInspect:

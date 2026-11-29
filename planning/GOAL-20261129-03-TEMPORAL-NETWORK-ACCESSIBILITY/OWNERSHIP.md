@@ -9,7 +9,7 @@
 | `tests/unit/test_temporal_network_*.py`、`tests/test_network_temporal_*.py` | 本线单测/契约/旅程测试 |
 | `tests/fixtures/temporal/` | 合成 GTFS/网络 fixture（明确标注合成与版本） |
 | `frontend/components/network/temporal-*`、`frontend/lib/network/temporal-*.ts` | 前端时变子面板与 API 客户端（新增文件） |
-| `frontend/e2e/journeys/jN-network-temporal-*.journey.ts` | 本线 journey（registry 加性登记） |
+| `frontend/e2e/journeys/j20-network-temporal.journey.ts` | 本线 journey（registry 加性登记；mock 档已跑通，real-Pi 档 not_run——开发机无 Redis/Celery/Pi rpc 栈） |
 | `docs/adr/0307-temporal-network-accessibility.md` | 本线 ADR（0307 = 当前最高 0306 撞号后的下一个空号） |
 | `planning/GOAL-20261129-03-TEMPORAL-NETWORK-ACCESSIBILITY/` | 本线台账 |
 

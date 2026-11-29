@@ -198,6 +198,38 @@ class TestDurableSubmit:
         assert windows_data, "结果必须包含窗口聚合"
         assert windows_data[0]["total_demand"] == 1.0
 
+    def test_different_network_different_cache_fingerprint(self, job_env):
+        """R1-P1 钉子：同一 session、不同路网 → 不同执行键（不跨路网复用）。"""
+        net_a = _walk_graph_input()
+        net_b = {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature",
+                 "properties": {"id": "x0", "speed_kmh": 4.8},
+                 "geometry": {"type": "LineString",
+                              "coordinates": [[104.05, 30.65], [104.06, 30.65]]}},
+            ],
+        }
+        submit_temporal_accessibility(
+            network_input=net_a, schedule_input=None,
+            timezone=TZ, service_date_iso="2026-11-30",
+            demands=DEMANDS, facilities=FACILITIES, windows=WINDOWS,
+            session_id="net-iso",
+        )
+        submit_temporal_accessibility(
+            network_input=net_b, schedule_input=None,
+            timezone=TZ, service_date_iso="2026-11-30",
+            demands=DEMANDS, facilities=FACILITIES, windows=WINDOWS,
+            session_id="net-iso",
+        )
+        from app.models.db_model import AnalysisTask
+
+        with job_env["db"]() as db:
+            rows = db.query(AnalysisTask).order_by(AnalysisTask.id).all()
+            assert len(rows) >= 2
+            fps = [r.parameters.get("cache_fingerprint") for r in rows[-2:]]
+            assert fps[0] != fps[1], "不同路网不得共享执行键"
+
     def test_different_departure_different_cache_fingerprint(self, job_env):
         submit_temporal_accessibility(
             network_input=_walk_graph_input(), schedule_input=None,

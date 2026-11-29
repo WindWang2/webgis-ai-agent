@@ -131,23 +131,22 @@ class TestSpeedWindows:
 
 class TestPiecewiseLinearFIFO:
     def test_valid_curve_passes(self):
-        # 手算: [0,3600] τ=600 常数；[3600,86400] τ 从 600 线性升到 1200
-        # 各段斜率 = 600/82800 ≈ 0.0072 > -1 → FIFO 合格
+        # 手算: τ 恒 600；绕回 τ(86400)=600 <= τ(0)=600 ✓；各段斜率 0 ≥ -1
         curve = PiecewiseLinearTravelTime(
             edge_id="E2",
-            points=[(0, 600.0), (3600, 600.0), (SECONDS_PER_DAY, 1200.0)],
+            points=[(0, 600.0), (3600, 600.0), (SECONDS_PER_DAY, 600.0)],
         )
         assert curve.travel_time_at(0) == 600.0
         assert curve.travel_time_at(3600) == 600.0
 
     def test_travel_time_interpolation_hand_computed(self):
-        # 手算: 在 [3600, 86400] 上 τ 从 600 到 1200 线性；t=45000 →
-        # ratio = (45000-3600)/82800 = 0.5 → τ = 900
+        # 手算: [0,3600] τ 从 1200 降到 600（斜率 -1/6 ≥ -1 ✓，绕回
+        # τ(86400)=600 <= τ(0)=1200 ✓）；[3600,86400] 恒 600 → t=45000 → τ=600
         curve = PiecewiseLinearTravelTime(
             edge_id="E2",
-            points=[(0, 600.0), (3600, 600.0), (SECONDS_PER_DAY, 1200.0)],
+            points=[(0, 1200.0), (3600, 600.0), (SECONDS_PER_DAY, 600.0)],
         )
-        assert curve.travel_time_at(45_000) == pytest.approx(900.0)
+        assert curve.travel_time_at(45_000) == pytest.approx(600.0)
 
     def test_violating_slope_rejected(self):
         # 手算: τ 从 600 在 600 秒内降到 0 → 斜率 -1.0 → 恰好非 FIFO 边界

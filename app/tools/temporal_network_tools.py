@@ -16,6 +16,7 @@
   不做任何网络抓取；
 - transit 模式必须显式传 timezone（不猜测时区）。
 """
+import hashlib
 import logging
 from datetime import date as _date
 from pathlib import Path
@@ -30,6 +31,7 @@ from app.services.network.models import TravelProfile
 from app.services.network.temporal.accessibility import (
     TemporalAccessibilityService,
 )
+from app.services.network.temporal.contracts import TemporalRouteResult
 from app.services.network.temporal.batch import should_defer_to_job
 from app.services.network.temporal.gtfs_import import import_gtfs_zip
 from app.services.network.temporal.models import TemporalScheduleNetwork
@@ -44,18 +46,76 @@ TOOL_MAX_WINDOWS = 6
 TOOL_MAX_STOPS_ROUTE = 400
 
 
-class _TemporalNetworkArgs(BaseModel):
-    """共用输入：步行网（GeoJSON）+ 可选 GTFS zip（服务器本地路径）。"""
+class _InspectArgs(BaseModel):
+    """network_temporal_inspect 的完整 LLM/dispatch 参数面。
+
+    R1-P0：args_model 同时决定 LLM schema 与 dispatch 校验
+    （registry.py:667/677 + :1661-1673 对非 extra="allow" 模型拒绝未知
+    参数）——每工具必须声明**完整**参数面，否则经 registry.dispatch
+    一律拒收必需参数（测试直调 handler 会绕过该校验，已补 dispatch 级
+    测试钉住）。
+    """
 
     network: Any = Field(..., description="步行/底图路网 GeoJSON FeatureCollection")
     gtfs_path: Optional[str] = Field(
         default=None,
-        description="GTFS zip 的服务器本地路径（data/ 或 tmp/ 下）；transit 模式必填",
+        description="GTFS zip 的服务器本地路径（data/ 或 tmp/ 下）",
     )
     timezone: Optional[str] = Field(
         default=None,
         description="IANA 时区（GTFS 钟面基准）；提供 gtfs_path 时必填",
     )
+    session_id: str = Field(default="", description="会话 id（可选）")
+
+
+class _RouteArgs(BaseModel):
+    """network_temporal_route 的完整 LLM/dispatch 参数面。"""
+
+    network: Any = Field(..., description="步行/底图路网 GeoJSON FeatureCollection")
+    origin: List[float] = Field(..., description="起点 [lon, lat]（WGS84）")
+    destination: List[float] = Field(..., description="终点 [lon, lat]（WGS84）")
+    service_date: str = Field(..., description="服务日 YYYY-MM-DD")
+    departure_s: int = Field(..., description="出发时刻（服务日钟面秒；25:xx=90000 表跨午夜）")
+    gtfs_path: Optional[str] = Field(
+        default=None,
+        description="GTFS zip 本地路径；缺省=纯步行路径（公交段需时刻表）",
+    )
+    timezone: Optional[str] = Field(
+        default=None, description="IANA 时区；提供 gtfs_path 时必填"
+    )
+    max_access_walk_m: float = Field(default=800.0, ge=0, description="起点步行接驳半径（米）")
+    max_egress_walk_m: float = Field(default=800.0, ge=0, description="终点步行接驳半径（米）")
+    max_transfer_walk_m: float = Field(default=500.0, ge=0, description="换乘步行半径（米）")
+    max_legs: int = Field(default=4, ge=0, le=8, description="最多公交段数")
+    session_id: str = Field(default="", description="会话 id（可选）")
+
+
+class _AccessibilityArgs(BaseModel):
+    """network_temporal_accessibility 的完整 LLM/dispatch 参数面。"""
+
+    network: Any = Field(..., description="步行/底图路网 GeoJSON FeatureCollection")
+    demand_points: List[Dict[str, Any]] = Field(
+        ..., description="需求点 [{demand_id, lon, lat, weight?, zone_id?, periods?}]"
+    )
+    facilities: List[Dict[str, Any]] = Field(
+        ..., description="设施 [{facility_id, lon, lat, capacity?, hours?}]"
+    )
+    windows: List[Dict[str, Any]] = Field(
+        ...,
+        description="departure 窗口 [{label, departure_s, cutoff_minutes, mode(walk|transit)}]",
+    )
+    service_date: str = Field(..., description="服务日 YYYY-MM-DD")
+    gtfs_path: Optional[str] = Field(
+        default=None, description="GTFS zip 本地路径；transit 窗口必填"
+    )
+    timezone: Optional[str] = Field(
+        default=None, description="IANA 时区；提供 gtfs_path 时必填"
+    )
+    max_access_walk_m: float = Field(default=800.0, ge=0)
+    max_egress_walk_m: float = Field(default=300.0, ge=0)
+    max_transfer_walk_m: float = Field(default=500.0, ge=0)
+    max_legs: int = Field(default=4, ge=0, le=8)
+    session_id: str = Field(default="", description="会话 id（可选）")
 
 
 def _load_schedule(
@@ -84,6 +144,65 @@ def _build_walk_graph(network: Any):
         use_cache=False,
     )
     return graph
+
+
+def _walk_only_route(
+    graph,
+    origin: List[float],
+    destination: List[float],
+    departure_s: int,
+    max_access_walk_m: float,
+    max_egress_walk_m: float,
+):
+    """无时刻表时的纯步行路径（R1-P2）：沿步行网 Dijkstra（路网时间），
+    origin/dest 快照超界 typed 不可达 —— 与多模式路径同一条信封。"""
+    import math as _math
+
+    from app.services.network.temporal.routing import _haversine_m
+    from app.services.network.temporal.td_dijkstra import RoadTimeModel, TimeDependentRouter
+
+    def nearest_within(xy, radius):
+        best_node, best_d = None, _math.inf
+        # 节点坐标从边几何聚合（graph_builder 节点无坐标属性）
+        coords = {}
+        for u, v, data in graph.edges(data=True):
+            cs = (data.get("geometry") or {}).get("coordinates") or []
+            if cs:
+                coords.setdefault(u, (float(cs[0][0]), float(cs[0][1])))
+                coords.setdefault(v, (float(cs[-1][0]), float(cs[-1][1])))
+        for node, (x, y) in coords.items():
+            d = _haversine_m(xy[0], xy[1], x, y)
+            if d < best_d:
+                best_d, best_node = d, node
+        if best_node is None or best_d > radius:
+            return None, best_d
+        return best_node, best_d
+
+    src_node, d_o = nearest_within((float(origin[0]), float(origin[1])), max_access_walk_m)
+    dst_node, d_d = nearest_within((float(destination[0]), float(destination[1])), max_egress_walk_m)
+    if src_node is None:
+        return TemporalRouteResult(
+            origin_id="origin", destination_id="destination",
+            departure_s=float(departure_s), arrival_s=None, reachable=False,
+            unreachable_reason="origin_beyond_walk_radius")
+    if dst_node is None:
+        return TemporalRouteResult(
+            origin_id="origin", destination_id="destination",
+            departure_s=float(departure_s), arrival_s=None, reachable=False,
+            unreachable_reason="destination_beyond_walk_radius")
+    router = TimeDependentRouter(graph, RoadTimeModel(None))
+    res = router.route(src_node, dst_node, float(departure_s))
+    if not res.reachable:
+        return res
+    # 语义标注：步行网上的 road 边即步行段（诚实 leg_type）
+    for leg in res.legs:
+        leg.leg_type = "walk"
+    res.total_walk_s = res.total_road_s
+    res.total_road_s = 0.0
+    # 信封转换：node id → origin/destination 语义
+    res.origin_id = "origin"
+    res.destination_id = "destination"
+    return res
 
 
 def _geometry_descriptor(geometry: Optional[dict], max_vertices: int = 300) -> dict:
@@ -115,7 +234,7 @@ def register_temporal_network_tools(registry: ToolRegistry):
         ),
         tier=2,
         domains=["network"],
-        args_model=_TemporalNetworkArgs,
+        args_model=_InspectArgs,
         execution_policy=ToolExecutionPolicy.ASYNC,
         side_effect="deterministic_compute",
         deterministic=True,
@@ -185,13 +304,14 @@ def register_temporal_network_tools(registry: ToolRegistry):
         registry,
         name="network_temporal_route",
         description=(
-            "多模式最早到达路径：给定出发时刻（服务日钟面秒），沿步行网"
-            "接驳公交时刻表（候车/换乘/接驳时间显式分解）。早出发不晚到"
-            "（FIFO 保证）；错过班车会如实反映在到达时刻里。"
+            "时变最早到达路径：给定出发时刻（服务日钟面秒）。提供 GTFS 时"
+            "沿步行网接驳公交时刻表（候车/换乘/接驳显式分解）；不提供 "
+            "GTFS 时退化为纯步行路径（仍是路网时间，非直线距离）。早出发"
+            "不晚到（入口等待包络保证 FIFO）；错过班车如实反映在到达时刻。"
         ),
         tier=2,
         domains=["network"],
-        args_model=_TemporalNetworkArgs,
+        args_model=_RouteArgs,
         execution_policy=ToolExecutionPolicy.ASYNC,
         side_effect="deterministic_compute",
         deterministic=True,
@@ -230,7 +350,7 @@ def register_temporal_network_tools(registry: ToolRegistry):
                         f"得到 {departure_s}；25:xx 用 {25 * 3600} 表示跨午夜"
                     ),
                 }
-            schedule = _load_schedule(gtfs_path, timezone, need_transit=True)
+            schedule = _load_schedule(gtfs_path, timezone, need_transit=False)
             graph = _build_walk_graph(network)
             if graph.number_of_nodes() > TOOL_MAX_STOPS_ROUTE:
                 return {
@@ -240,21 +360,29 @@ def register_temporal_network_tools(registry: ToolRegistry):
                         f"{TOOL_MAX_STOPS_ROUTE}；请子网提取后重试"
                     ),
                 }
-            router = TemporalMultimodalRouter(graph, schedule)
-            res = router.route(
-                service_date=_date.fromisoformat(service_date),
-                origin_xy=(float(origin[0]), float(origin[1])),
-                dest_xy=(float(destination[0]), float(destination[1])),
-                departure_s=int(departure_s),
-                max_access_walk_m=max_access_walk_m,
-                max_egress_walk_m=max_egress_walk_m,
-                max_transfer_walk_m=max_transfer_walk_m,
-                max_legs=max_legs,
-            )
+            if schedule is None:
+                # R1-P2：无 GTFS → walk-only 路径（路网时间，typed 快照拒绝），
+                # 不再硬性要求时刻表 —— UI 手动路径据此可用
+                res = _walk_only_route(
+                    graph, origin, destination, int(departure_s),
+                    max_access_walk_m, max_egress_walk_m)
+            else:
+                router = TemporalMultimodalRouter(graph, schedule)
+                res = router.route(
+                    service_date=_date.fromisoformat(service_date),
+                    origin_xy=(float(origin[0]), float(origin[1])),
+                    dest_xy=(float(destination[0]), float(destination[1])),
+                    departure_s=int(departure_s),
+                    max_access_walk_m=max_access_walk_m,
+                    max_egress_walk_m=max_egress_walk_m,
+                    max_transfer_walk_m=max_transfer_walk_m,
+                    max_legs=max_legs,
+                )
             summary = res.bounded_summary()
             summary["geometry"] = _geometry_descriptor(res.geometry)
             summary["time_semantics"] = {
-                "timezone": schedule.timezone,
+                "timezone": schedule.timezone if schedule else (
+                    timezone or "unspecified (walk-only, no timetable)"),
                 "service_date": service_date,
                 "departure_clock": res.departure_s,
                 "arrival_clock": res.arrival_s,
@@ -275,7 +403,7 @@ def register_temporal_network_tools(registry: ToolRegistry):
         ),
         tier=2,
         domains=["network"],
-        args_model=_TemporalNetworkArgs,
+        args_model=_AccessibilityArgs,
         execution_policy=ToolExecutionPolicy.ASYNC,
         side_effect="deterministic_compute",
         deterministic=True,
@@ -333,7 +461,6 @@ def register_temporal_network_tools(registry: ToolRegistry):
             need_transit = any(w.get("mode") == "transit" for w in windows)
             schedule = _load_schedule(gtfs_path, timezone,
                                       need_transit=need_transit)
-            graph = _build_walk_graph(network)
 
             constraints = {
                 "max_access_walk_m": max_access_walk_m,
@@ -341,9 +468,37 @@ def register_temporal_network_tools(registry: ToolRegistry):
                 "max_transfer_walk_m": max_transfer_walk_m,
                 "max_legs": max_legs,
             }
+            # R1-P3：defer 判定先于建图（durable 任务自己重建图，工具进程
+            # 不白付建图成本）；服务层规模闸在提交前预检（先拒绝后物化）
             if should_defer_to_job(
                 len(demand_points), len(facilities), len(windows)
             ):
+                from app.services.network.temporal.accessibility import (
+                    MAX_DEMANDS as SVC_MAX_DEMANDS,
+                    MAX_FACILITIES as SVC_MAX_FACILITIES,
+                    MAX_WINDOWS as SVC_MAX_WINDOWS,
+                )
+                if (len(demand_points) > SVC_MAX_DEMANDS
+                        or len(facilities) > SVC_MAX_FACILITIES
+                        or len(windows) > SVC_MAX_WINDOWS):
+                    return {
+                        "type": "error",
+                        "message": (
+                            "输入超出服务层规模闸（先拒绝后物化）：demands<=2000、"
+                            f"facilities<=500、windows<=12（得到 "
+                            f"{len(demand_points)}/{len(facilities)}/{len(windows)}）"
+                        ),
+                    }
+                # R1-P1：网络/时刻表指纹**必须**入执行键 —— 否则同一 session
+                # 用不同路网提交会幂等复用旧 job（跨路网错误复用）
+                network_fp = NetworkGraphBuilder().compute_fingerprint(
+                    network, TravelProfile(name="walking"),
+                    snap_tolerance=1e-5, split_intersections=False)
+                timetable_fp = ""
+                if schedule is not None:
+                    timetable_fp = hashlib.sha256(
+                        schedule.model_dump_json().encode("utf-8")
+                    ).hexdigest()[:16]
                 # 大输入：durable job（进度/取消/幂等），返回 job 引用
                 from app.services.network.temporal.batch import (
                     submit_temporal_accessibility,
@@ -353,12 +508,14 @@ def register_temporal_network_tools(registry: ToolRegistry):
                     network_input=network,
                     schedule_input=schedule.model_dump(mode="json")
                     if schedule else None,
-                    timezone=timezone or "Asia/Shanghai",
+                    timezone=timezone or "",
                     service_date_iso=service_date,
                     demands=demand_points,
                     facilities=facilities,
                     windows=windows,
                     constraints=constraints,
+                    network_fingerprint=network_fp,
+                    timetable_version=timetable_fp,
                     session_id=session_id or None,
                 )
                 return {
@@ -371,11 +528,12 @@ def register_temporal_network_tools(registry: ToolRegistry):
                         "用 job 查询接口获取进度与结果，可取消"
                     ),
                     "cache_semantics": (
-                        "执行键含 departure/timezone/时刻表版本/算法版本；"
-                        "时间敏感结果不复用静态缓存"
+                        "执行键含网络/时刻表指纹+departure/timezone/算法版本；"
+                        "时间敏感结果不复用静态缓存或异路网缓存"
                     ),
                 }
 
+            graph = _build_walk_graph(network)
             service = TemporalAccessibilityService(graph, schedule=schedule)
             result = service.accessibility_by_window(
                 demand_points=demand_points,

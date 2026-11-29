@@ -53,6 +53,24 @@ def submit_temporal_accessibility(
     from app.services.jobs.submit import submit_durable_job
     from app.services.spatial_tasks import run_temporal_accessibility
 
+    # R1-P1 防御纵深：调用方未提供指纹时在此计算 —— 网络/时刻表**必须**
+    # 入执行键，任何路径都不可能跨路网/跨时刻表幂等复用
+    if not network_fingerprint:
+        from app.services.network.graph_builder import NetworkGraphBuilder
+        from app.services.network.models import TravelProfile
+
+        network_fingerprint = NetworkGraphBuilder().compute_fingerprint(
+            network_input, TravelProfile(name="walking"),
+            snap_tolerance=1e-5, split_intersections=False)
+    if not timetable_version and schedule_input:
+        import hashlib as _hashlib
+
+        timetable_version = _hashlib.sha256(
+            __import__("json").dumps(schedule_input, sort_keys=True,
+                                     ensure_ascii=False,
+                                     separators=(",", ":")).encode("utf-8")
+        ).hexdigest()[:16]
+
     fp = build_temporal_cache_fingerprint(
         network_fingerprint=network_fingerprint,
         timetable_version=timetable_version,
