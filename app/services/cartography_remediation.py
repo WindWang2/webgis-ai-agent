@@ -40,12 +40,21 @@ DECISIONS_STORE_KEY = "_remediation_decisions"
 MAX_PLANS = 4
 MAX_DECISIONS = 16
 
-#: 本服务可执行执行的候选 kind 封闭词表（WP4 增补 export_then_verify）。
+#: 本服务可执行执行的候选 kind 封闭词表（WP4 接线 export_then_verify）。
 SUPPORTED_APPLY_KINDS = (
     "component_placement",
     "component_upsert",
     "runtime_presentation_restore",
+    "export_then_verify",
 )
+
+#: 投影格式条目词 → webgis_map_export 导出格式（浏览器链词不在服务端
+#: 导出面 —— typed 拒绝，不冒充）。
+_EXPORT_FMT_BY_WORD = {
+    "canvas_png": "png",
+    "vector_svg": "svg",
+    "vector_pdf": "pdf",
+}
 
 _DECISION_APPROVED = "approved"
 _DECISION_REJECTED = "rejected"
@@ -428,7 +437,16 @@ async def apply_remediation(
     approved: bool = False,
     candidate_ids: Sequence[str] = (),
     expected_revision: Optional[int] = None,
+    owner_id: Optional[str] = None,
+    owner_token: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """修复事务执行（顺序 CAS；首败即停并如实报部分状态）。
+
+    ``owner_id`` / ``owner_token``：调用方属主身份（REST 从
+    require_owned_session 的 Conversation 注入；Pi 路径取 current_origin）
+    —— 导出类候选的 lineage 跨租户守卫需要真实身份，缺席时导出面
+    fail-closed（不写 lineage，回执如实披露）。
+    """
     """修复事务执行（顺序 CAS；首败即停并如实报部分状态）。"""
     from app.contracts.workbench_locks import (
         locked_component_ids_of,
@@ -538,6 +556,30 @@ async def apply_remediation(
             if kind not in SUPPORTED_APPLY_KINDS:
                 refused.append({"candidate_id": cand_id, "kind": kind,
                                 "reason": "kind_not_supported_yet"})
+                continue
+
+            if kind == "export_then_verify":
+                fmt_word = str(params.get("format") or "")[:24]
+                export_fmt = _EXPORT_FMT_BY_WORD.get(fmt_word)
+                if export_fmt is None:
+                    refused.append({"candidate_id": cand_id, "kind": kind,
+                                    "reason": "unsupported_export_format_word"})
+                    continue
+                receipt = await _apply_export_verify(
+                    session_id, export_fmt, base,
+                    owner_id=owner_id, owner_token=owner_token)
+                if receipt.get("ok"):
+                    applied.append({
+                        "candidate_id": cand_id, "kind": kind,
+                        **receipt.get("detail", {}),
+                    })
+                else:
+                    partial = True
+                    stop_reason = str(receipt.get("reason")
+                                      or "export_failed")[:48]
+                    refused.append({"candidate_id": cand_id, "kind": kind,
+                                    "reason": stop_reason})
+                    break
                 continue
 
             try:
@@ -670,6 +712,98 @@ async def apply_remediation(
             "mutation_revision": rev,
             "reverify": "visual_repair" if applied else "",
         }
+
+
+async def _apply_export_verify(
+    session_id: str, export_fmt: str, expected_revision: int,
+    *, owner_id: Optional[str] = None, owner_token: Optional[str] = None,
+) -> Dict[str, Any]:
+    """导出类候选：webgis_map_export（dispatcher 唯一入口）→ 真实产物
+    字节实测 → lineage 持久关联（WP4 闭环）。
+
+    产物字节读自本服务刚落盘的导出文件（exports_root，session 所有）；
+    checksum 与 manifest 回执交叉核对（不一致如实披露，判定以实测行为准）。
+    """
+    from app.agent_pi_bridge import _get_shared_dispatch_service
+    from app.services.cartography_acceptance import MAX_ARTIFACT_BYTES \
+        as _VERIFY_MAX_BYTES
+    from app.services.jobs.context import JobOrigin, current_origin, use_origin
+
+    import os
+
+    tc = {
+        "id": f"remed-export-{session_id[:8]}-{export_fmt}"[:64],
+        "function": {
+            "name": "webgis_map_export",
+            "arguments": {
+                "format": export_fmt,
+                "expected_revision": int(expected_revision),
+                "partial_policy": "blocking",
+            },
+        },
+    }
+    origin = current_origin()
+    if origin is None:
+        origin = JobOrigin(
+            session_id=session_id or None, owner_id=owner_id or None,
+            owner_token=owner_token or None,
+            run_id="cartography_remediation",
+            tool_name="cartography_remediation")
+    service = _get_shared_dispatch_service()
+    executed: set = set()
+    with use_origin(origin):
+        result = await service.dispatch(tc, session_id, executed)
+    raw = getattr(result, "raw_result", None)
+    if not isinstance(raw, dict):
+        llm = getattr(result, "llm_payload", None)
+        raw = llm if isinstance(llm, dict) else {}
+    if not raw.get("success"):
+        status = str(raw.get("code") or raw.get("status")
+                     or "EXPORT_FAILED")[:48]
+        return {"ok": False, "reason": status}
+
+    filename = str(raw.get("filename") or "")[:128]
+    if not filename:
+        return {"ok": False, "reason": "export_receipt_missing_filename"}
+
+    from app.services import export_paths
+
+    def _read() -> bytes:
+        path = os.path.join(str(export_paths.exports_root()), filename)
+        with open(path, "rb") as handle:
+            return handle.read(_VERIFY_MAX_BYTES + 1)
+
+    data = await asyncio.to_thread(_read)
+    if not data or len(data) > _VERIFY_MAX_BYTES:
+        return {"ok": False, "reason": "artifact_unreadable_or_oversized"}
+
+    from app.services.cartography_acceptance import verify_and_persist_artifact
+
+    verification = await verify_and_persist_artifact(
+        session_id, format_=export_fmt, data=data, filename=filename,
+        persist=True)
+    manifest_checksum = str(raw.get("checksum") or "")[:80]
+    detail: Dict[str, Any] = {
+        "format": export_fmt,
+        "artifact_ok": verification.get("ok") is True,
+        "artifact_checksum": str(verification.get("checksum") or "")[:80],
+        "persisted": verification.get("persisted") is True,
+        "targets": list(verification.get("targets") or ()),
+        "exported_revision": raw.get("mapspec_revision"),
+        # 有界实测行（≤8：check/ok/severity —— 诊断与披露双用途）。
+        "artifact_rows": [
+            {"check": str(r.get("check"))[:40], "ok": r.get("ok") is True,
+             "severity": str(r.get("severity"))[:8]}
+            for r in (verification.get("rows") or [])[:8]
+            if isinstance(r, dict)
+        ],
+    }
+    if manifest_checksum and verification.get("checksum") \
+            and manifest_checksum != str(verification.get("checksum"))[:80]:
+        detail["checksum_mismatch_with_manifest"] = True
+    return {"ok": verification.get("ok") is True,
+            "reason": "" if verification.get("ok") else "artifact_verification_failed",
+            "detail": detail}
 
 
 async def _apply_intent(

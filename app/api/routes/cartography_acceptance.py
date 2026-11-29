@@ -9,7 +9,12 @@ require_owned_session 属主门；本文件**无任何写路径**）：
   只读预检（每格式将包含/省略计划；**不产文件、不虚构交付存在**）。
 - ``POST /chat/sessions/{sid}/cartography-acceptance/verify-artifact`` ——
   对调用方提供的**真实导出字节**做结构实测（PNG/SVG/PDF）+ 冻结代次
-  对账。返回实测行 + checksum；不落库（调用方拿回执/验收查询注入）。
+  对账；默认把实测回执持久关联到会话 lineage（``persist=false`` 恢复
+  旧调用方持有行为），验收查询可注入产物实测证据。
+
+- ``POST /chat/sessions/{sid}/cartography-remediation/{plan,preview,
+  apply,reject}`` —— GOAL-20261129-04 修复事务面（finding→候选→预览→
+  CAS 应用/否决；详见 app/services/cartography_remediation.py）。
 
 诚实纪律：无 MapSpec → 404 typed；产物字节超预算 → 413 typed；格式词
 表外 → 422 typed；无证据条目恒 unknown，绝不虚构 verified。
@@ -47,11 +52,13 @@ _VERIFY_BUDGET = 30
 _VERIFY_SEMAPHORE = asyncio.Semaphore(2)
 
 
-def _service_error(exc: AcceptanceServiceError) -> HTTPException:
+def _service_error(exc: Exception) -> HTTPException:
+    """Acceptance/Remediation typed 错误 → HTTP（同形状 detail）。"""
     return HTTPException(
-        status_code=exc.status_code,
-        detail={"error": exc.code, "message": exc.message,
-                **({"details": exc.details} if exc.details else {})},
+        status_code=getattr(exc, "status_code", 422),
+        detail={"error": getattr(exc, "code", "INTERNAL"),
+                "message": str(getattr(exc, "message", exc)),
+                **({"details": exc.details} if getattr(exc, "details", None) else {})},
     )
 
 
@@ -73,6 +80,10 @@ class VerifyArtifactRequest(BaseModel):
     format: str = Field(max_length=8)
     data_b64: str = Field(max_length=(MAX_ARTIFACT_BYTES // 3 + 4) * 4)
     expected_revision: Optional[int] = Field(default=None, ge=0)
+    # WP4：默认把实测回执持久关联到会话 lineage（用户重开可查验收状态）。
+    # 响应新增 persisted/targets/vector_chain 加性字段；显式 false 恢复
+    # 旧「调用方持回执」行为。
+    persist: bool = Field(default=True)
 
     @field_validator("format")
     @classmethod
@@ -146,10 +157,19 @@ async def post_verify_artifact(
         # pypdf/字节解析在事件循环外执行（大 PDF 实测可到数百 ms ——
         # 同步执行会停顿整个进程的并发面）；并发闸限重实测内存放大。
         async with _VERIFY_SEMAPHORE:
-            return await asyncio.to_thread(
+            result = await asyncio.to_thread(
                 verify_artifact_bytes,
                 session_id, revision=revision, fingerprint=fingerprint,
                 format_=req.format, data=data)
+        if req.persist:
+            from app.services.cartography_acceptance import (
+                _attach_and_persist,
+            )
+
+            result = await _attach_and_persist(
+                session_id, fmt=req.format, result=result, filename="",
+                revision=revision, fingerprint=fingerprint, persist=True)
+        return result
     except AcceptanceServiceError as exc:
         raise _service_error(exc) from exc
 
@@ -190,6 +210,127 @@ async def post_acceptance_diff(
 
     diff = diff_acceptance_reports(req.before, req.after)
     return {"session_id": session_id, **diff}
+
+
+# ═════════════════════════════════════════════════════════════════════
+# Remediation 事务面（GOAL-20261129-04 WP3/WP4：plan → preview → apply /
+# reject；与 visual-repairs 同族决策语义，写路径经既有 lifecycle 事务）
+# ═════════════════════════════════════════════════════════════════════
+
+
+class RemediationPlanRequest(BaseModel):
+    """修复计划请求（可选按 finding 定向）。"""
+
+    finding_ids: List[str] = Field(default_factory=list, max_length=16)
+
+    @field_validator("finding_ids")
+    @classmethod
+    def _bounded_ids(cls, value: List[str]) -> List[str]:
+        return [str(x or "")[:120] for x in value if str(x or "").strip()]
+
+
+class RemediationPreviewRequest(BaseModel):
+    """只读 before/after 预览请求。"""
+
+    plan_id: str = Field(min_length=1, max_length=96)
+    candidate_ids: List[str] = Field(default_factory=list, max_length=16)
+
+
+class RemediationApplyRequest(BaseModel):
+    """修复事务请求（requires_user 候选必须显式 approved=true）。"""
+
+    plan_id: str = Field(min_length=1, max_length=96)
+    approved: bool = Field(default=False)
+    candidate_ids: List[str] = Field(default_factory=list, max_length=16)
+    expected_revision: Optional[int] = Field(default=None, ge=0)
+
+
+class RemediationRejectRequest(BaseModel):
+    """用户否决请求（决策入账；下一轮 plan 如实标注）。"""
+
+    plan_id: str = Field(min_length=1, max_length=96)
+    reason: str = Field(default="", max_length=200)
+
+
+@router.post("/sessions/{session_id}/cartography-remediation/plan")
+async def post_remediation_plan(
+    session_id: str,
+    req: RemediationPlanRequest,
+    _conv: Conversation = Depends(require_owned_session),
+) -> dict:
+    """验收 finding → 有界修复计划（提案持久化；零 mutation）。"""
+    from app.services.cartography_remediation import (
+        RemediationServiceError,
+        plan_remediation,
+    )
+
+    try:
+        return await plan_remediation(session_id, finding_ids=req.finding_ids)
+    except RemediationServiceError as exc:
+        raise _service_error(exc) from exc
+    except AcceptanceServiceError as exc:
+        raise _service_error(exc) from exc
+
+
+@router.post("/sessions/{session_id}/cartography-remediation/preview")
+async def post_remediation_preview(
+    session_id: str,
+    req: RemediationPreviewRequest,
+    _conv: Conversation = Depends(require_owned_session),
+) -> dict:
+    """只读 before/after 预览（不改持久 MapSpec）。"""
+    from app.services.cartography_remediation import (
+        RemediationServiceError,
+        preview_remediation,
+    )
+
+    try:
+        return await preview_remediation(
+            session_id, req.plan_id, candidate_ids=req.candidate_ids)
+    except RemediationServiceError as exc:
+        raise _service_error(exc) from exc
+
+
+@router.post("/sessions/{session_id}/cartography-remediation/apply")
+async def post_remediation_apply(
+    session_id: str,
+    req: RemediationApplyRequest,
+    _conv: Conversation = Depends(require_owned_session),
+) -> dict:
+    """修复事务执行（显式 approved 门 + CAS + 部分状态如实披露）。"""
+    from app.services.cartography_remediation import (
+        RemediationServiceError,
+        apply_remediation,
+    )
+
+    try:
+        return await apply_remediation(
+            session_id, req.plan_id, approved=req.approved,
+            candidate_ids=req.candidate_ids,
+            expected_revision=req.expected_revision,
+            owner_id=str(getattr(_conv, "user_id", "") or "") or None,
+            owner_token=None)
+    except RemediationServiceError as exc:
+        raise _service_error(exc) from exc
+
+
+@router.post("/sessions/{session_id}/cartography-remediation/reject")
+async def post_remediation_reject(
+    session_id: str,
+    req: RemediationRejectRequest,
+    _conv: Conversation = Depends(require_owned_session),
+) -> dict:
+    """用户否决提案（决策入账）。"""
+    from app.services.cartography_remediation import (
+        RemediationServiceError,
+        reject_remediation,
+    )
+
+    try:
+        return await reject_remediation(
+            session_id, req.plan_id, reason=req.reason)
+    except RemediationServiceError as exc:
+        raise _service_error(exc) from exc
 
 
 __all__ = ["router"]

@@ -975,14 +975,24 @@ def _format_item(fmt: str, spec: Dict[str, Any], *, revision: int,
                      f"{fmt} artifact verified against manifest",
                      observed="receipt present but artifact not re-verified",
                      reason="artifact_not_verified")
+    # GOAL-20261129-04：行级 severity 对齐 ArtifactCheckRow 契约 ——
+    # warning 级失败是**披露**（如纯几何 PDF 无文本层），不推翻产物结构
+    # 有效性；只有 error 级失败才 blocking。旧「任何失败行 → blocking」
+    # 与 export_acceptance 的行级语义矛盾，会让无文本层合法产物永远
+    # 阻塞（实测：pdf_text_present warning → 恒 blocking）。
     verified_ok = True
+    disclosed: List[str] = []
     for artifact in fmt_artifacts[:MAX_EVIDENCE_PER_ITEM]:
         rows = artifact.get("rows")
         checks = rows if isinstance(rows, list) else []
         evidence.append(_evidence(EVIDENCE_DETERMINISTIC, SOURCE_ARTIFACT,
                                   revision, _text(artifact.get("checksum"))))
         for row in checks:
-            if isinstance(row, dict) and row.get("ok") is False:
+            if not (isinstance(row, dict) and row.get("ok") is False):
+                continue
+            if str(row.get("severity") or "error") == "warning":
+                disclosed.append(_text(row.get("check")))
+            else:
                 verified_ok = False
     if not verified_ok:
         return _base(STATUS_BLOCKING, EVIDENCE_DETERMINISTIC,
@@ -990,9 +1000,12 @@ def _format_item(fmt: str, spec: Dict[str, Any], *, revision: int,
                      observed="artifact verification rows report failure",
                      reason="artifact_verification_failed",
                      severity="error")
+    observed = f"artifact verified ({len(fmt_artifacts)} file(s))"
+    if disclosed:
+        observed += "; disclosed: " + ", ".join(disclosed[:4])
     return _base(STATUS_VERIFIED, EVIDENCE_DETERMINISTIC,
                  f"{fmt} artifact verified against manifest",
-                 observed=f"artifact verified ({len(fmt_artifacts)} file(s))")
+                 observed=observed)
 
 
 def _stale_identity_report(revision: int) -> AcceptanceReport:

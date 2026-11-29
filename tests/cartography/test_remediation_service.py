@@ -296,23 +296,27 @@ async def test_preview_component_placement_before_after(session_id):
 
 @pytest.mark.asyncio
 async def test_kind_outside_apply_vocabulary_is_typed_refused(session_id):
-    """WP3 切片：export_then_verify 尚未接线 → apply 面 typed 拒绝。"""
+    """apply 词表封闭：词表外 kind（词表外造的候选）typed 拒绝不执行。
+
+    （export_then_verify 已在 WP4 接线并有真实导出闭环用例覆盖。）
+    """
     await _seed_thematic(session_id)
     plan = await plan_remediation(session_id)
-    # 直接构造带 export 候选的提案（WP4 将接线并替换本红测）。
+    # 直接构造词表外 kind 的提案（映射表受 KNOWN_CAPABILITIES 封闭；
+    # 本用例防 apply 面被改坏后外泄未知执行面）。
     plan["candidates"] = [{
-        "candidate_id": "cand:format:vector_pdf:default",
-        "finding_id": "format:vector_pdf:default",
-        "finding_check": "format_deliverable_vector_pdf",
-        "finding_status": "degraded", "severity": "warning",
-        "kind": "export_then_verify",
-        "capability_ref": "export:webgis_map_export+acceptance:verify_artifact_bytes",
+        "candidate_id": "cand:fabricated-legend",
+        "finding_id": "layout:component:legend",
+        "finding_check": "layout_component_present",
+        "finding_status": "blocking", "severity": "error",
+        "kind": "legend_remake_experimental",
+        "capability_ref": "mutation:patch_component",
         "executable": True, "requires_user": False,
-        "evidence": {"grade": "structural", "stale": False},
-        "scope": {"format": "vector_pdf"},
-        "params": {"format": "vector_pdf"},
-        "impact": "x", "risk": "low", "expected_invariant": "spec unchanged",
-        "rationale": "verify receipt",
+        "evidence": {"grade": "deterministic", "stale": False},
+        "scope": {"component_id": "legend"},
+        "params": {},
+        "impact": "x", "risk": "high", "expected_invariant": "none",
+        "rationale": "fabricated",
     }]
     plan["base_revision"] = int(
         (await session_data_manager.get_map_state(session_id))

@@ -246,7 +246,12 @@ async def record_export_lineage(
         async with session_lock_registry.lock(session_id, fail_on_degraded=True) as lock:
             if not lock.lost:
                 fresh = await load_session_plan(session_id)
-                if fresh is not None and isinstance(fresh.gis_chapter, dict):
+                if fresh is not None:
+                    # GOAL-20261129-04 加性：信封在而章节缺席（空会话）→
+                    # 初始化空容器承载回执（不加性初始化时空会话的导出
+                    # 永远不落 receipt —— 修复面/终验证据随之永久缺失）。
+                    if not isinstance(fresh.gis_chapter, dict):
+                        fresh.gis_chapter = {}
                     fresh.gis_chapter["export_receipts"] = _merge_receipts(
                         fresh.gis_chapter.get("export_receipts"),
                         _receipt(revision, filename, fmt, vector=vector),
