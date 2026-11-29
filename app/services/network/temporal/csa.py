@@ -193,30 +193,22 @@ class CsaResult:
         self.warnings = warnings
 
 
-def scan_earliest_arrival(
+def _scan_core(
     transit: TransitConnections,
     origin_arrivals: Dict[str, float],
-    dest_walk_s: Dict[str, float],
-    max_legs: int = 4,
+    K: int,
     min_transfer_s: int = 0,
     cutoff_s: Optional[float] = None,
-) -> CsaResult:
-    """CSA 主扫描。
+) -> Tuple[List[Dict[str, float]], Dict[Tuple[int, str], Tuple], Dict[str, Tuple[int, str]], int]:
+    """CSA 扫描核心（earliest-arrival 与全站到达图共用）。
 
-    Args:
-        origin_arrivals: {stop_id: 到站钟面秒}（步行接驳后可达的起点站）。
-        dest_walk_s: {stop_id: 该站到最终目的地的步行秒}。
-        max_legs: 公交腿数上限（乘以段数，非换乘语义的换算见结果 transfers）。
-        min_transfer_s: 同站/换乘最少留候秒。
-        cutoff_s: 总时长上限（相对最早 origin_arrivals），超出剪枝。
+    返回 (best 分层 label, pred, trip_board_pred, connections_scanned)。
+    连接按出发序单遍扫描；每次扫描同时检查更少 leg 的重新登乘
+    （后到 label 只能影响更晚连接 → 时刻单调性保证正确性）。
     """
-    K = min(max_legs, MAX_TRANSIT_LEGS)
-    if K < 0:
-        raise ValueError("max_legs 不能为负")
     deadline = (min(origin_arrivals.values()) + cutoff_s) if cutoff_s else None
 
     best: List[Dict[str, float]] = [dict() for _ in range(K + 1)]
-    # pred[(k, stop)] = ("origin", arr) | ("walk", from, walk_s, arr) | ("ride", trip, arr)
     pred: Dict[Tuple[int, str], Tuple] = {}
     trip_leg: Dict[str, int] = {}
     trip_board_dep: Dict[str, float] = {}
@@ -245,7 +237,6 @@ def scan_earliest_arrival(
         boarded_dep = trip_board_dep.get(conn.trip_id, _INF)
         if boarded_dep <= conn.dep_s:
             legs = trip_leg[conn.trip_id]
-        # 更少 leg 的重新登乘（后到 label 只能影响更晚连接 → 单调正确）
         for k in range(0, K):
             t0 = best[k].get(conn.from_stop, _INF)
             if t0 == _INF:
@@ -263,6 +254,59 @@ def scan_earliest_arrival(
             best[legs][conn.to_stop] = arr
             pred[(legs, conn.to_stop)] = ("ride", conn.trip_id, arr)
             relax_walk(legs, conn.to_stop, arr)
+    return best, pred, trip_board_pred, scanned
+
+
+def scan_arrival_map(
+    transit: TransitConnections,
+    origin_arrivals: Dict[str, float],
+    max_legs: int = 4,
+    min_transfer_s: int = 0,
+    cutoff_s: Optional[float] = None,
+) -> Dict[str, float]:
+    """单源 → 全站最早到达图（可达性/供需批量原语）。
+
+    每个需求点每窗口一次扫描即可得到到所有站的到达时刻（供可达机会
+    与供给压力聚合）；比逐对 point-to-point 查询便宜一个数量级。
+    """
+    K = min(max_legs, MAX_TRANSIT_LEGS)
+    if K < 0:
+        raise ValueError("max_legs 不能为负")
+    best, _pred, _board, _scanned = _scan_core(
+        transit, origin_arrivals, K, min_transfer_s=min_transfer_s,
+        cutoff_s=cutoff_s,
+    )
+    merged: Dict[str, float] = {}
+    for layer in best:
+        for stop, arr in layer.items():
+            if arr < merged.get(stop, _INF):
+                merged[stop] = arr
+    return merged
+
+
+def scan_earliest_arrival(
+    transit: TransitConnections,
+    origin_arrivals: Dict[str, float],
+    dest_walk_s: Dict[str, float],
+    max_legs: int = 4,
+    min_transfer_s: int = 0,
+    cutoff_s: Optional[float] = None,
+) -> CsaResult:
+    """CSA 主扫描（单对 earliest arrival + journey 重建）。
+
+    Args:
+        origin_arrivals: {stop_id: 到站钟面秒}（步行接驳后可达的起点站）。
+        dest_walk_s: {stop_id: 该站到最终目的地的步行秒}。
+        max_legs: 公交腿数上限；min_transfer_s: 同站/换乘最少留候秒。
+        cutoff_s: 总时长上限（相对最早 origin_arrivals），超出剪枝。
+    """
+    K = min(max_legs, MAX_TRANSIT_LEGS)
+    if K < 0:
+        raise ValueError("max_legs 不能为负")
+    best, pred, trip_board_pred, scanned = _scan_core(
+        transit, origin_arrivals, K, min_transfer_s=min_transfer_s,
+        cutoff_s=cutoff_s,
+    )
 
     # ── 终点聚合：min_k best[k][stop] + dest_walk ──────────────────
     reachable_dest = sum(1 for s in dest_walk_s if any(
@@ -296,7 +340,7 @@ def scan_earliest_arrival(
 
     total_arrival, dest_k, dest_stop = best_choice
     legs_list, totals = _reconstruct(
-        transit, pred, trip_board_pred, trip_leg,
+        transit, pred, trip_board_pred, None,
         dest_k, dest_stop, origin_arrivals,
     )
     return CsaResult(

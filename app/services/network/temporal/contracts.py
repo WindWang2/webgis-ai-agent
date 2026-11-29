@@ -97,3 +97,67 @@ class TemporalRouteResult(BaseModel):
             "geometry_vertices_total": self.geometry_vertices_total,
             "warnings": list(self.warnings),
         }
+
+
+class WindowMetrics(BaseModel):
+    """单个 departure window 的可达性/供需聚合。
+
+    指标分离纪律：coverage（服务覆盖，开放且容量>0）、opportunity
+    （可达设施数，不看开放/容量）、facility_pressure（被达需求权重 /
+    窗口容量，informational —— 不是容量分配结果）三组字段互不代入。
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    label: str
+    departure_s: int
+    cutoff_minutes: float
+    mode: str
+    total_demand: float
+    served_demand: float
+    unserved_demand: float
+    coverage_percentage: Optional[float] = None
+    served_demand_count: int = 0
+    #: 服务旅行时间统计（仅被服务样本；样本数显式，不足不下结论）
+    mean_travel_min: Optional[float] = None
+    median_travel_min: Optional[float] = None
+    travel_sample_count: int = 0
+    #: 可达机会（地理口径，不看开放/容量）
+    mean_opportunity: float = 0.0
+    #: 供给压力（informational；capacity=0（不开放）时 pressure=None）
+    facility_pressure: List[dict] = Field(default_factory=list)
+    #: 分组覆盖差异（只输出数字，不自动生成公平性判语）
+    zone_metrics: List[dict] = Field(default_factory=list)
+
+
+class TemporalAccessibilityResult(BaseModel):
+    """多窗口时段可达性/供需结果。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    analysis_id: str
+    service_date: str
+    timezone: str
+    windows: List[WindowMetrics] = Field(default_factory=list)
+    per_demand: List[dict] = Field(default_factory=list)
+    demand_count: int = 0
+    facility_count: int = 0
+    reachable_pair_count: int = 0
+    unreachable_pair_count: int = 0
+    warnings: List[str] = Field(default_factory=list)
+    algorithm_version: str = Field(default="temporal-net-v1")
+
+    def bounded_summary(self) -> dict:
+        """进 LLM 上下文的有界摘要（per_demand 明细不进）。"""
+        return {
+            "analysis_id": self.analysis_id,
+            "service_date": self.service_date,
+            "timezone": self.timezone,
+            "demand_count": self.demand_count,
+            "facility_count": self.facility_count,
+            "reachable_pair_count": self.reachable_pair_count,
+            "unreachable_pair_count": self.unreachable_pair_count,
+            "windows": [w.model_dump() for w in self.windows],
+            "per_demand_row_count": len(self.per_demand),
+            "warnings": list(self.warnings),
+        }
