@@ -310,6 +310,14 @@ async def compare_cube_times(
                 "bbox_cube_crs": [round(float(v), 7) for v in bbox_cube],
                 "bbox_match": bbox_match,
                 "shape": [int(s) for s in next(iter(data.values())).shape],
+                # 窗口局部 affine（冻结物化 / 复现专题图必需 —— 原点平移
+                # 到窗口首像元；与 open 回执同语义）。
+                "transform": ([
+                    transform[0], 0.0,
+                    transform[2] + transform[0] * int(clamped["x"].start),
+                    0.0, transform[4],
+                    transform[5] + transform[4] * int(clamped["y"].start),
+                ] if transform else None),
                 "resolution": ({"x": abs(transform[0]), "y": abs(transform[4]),
                                 "units": "cube CRS units"} if transform else None),
                 "comparison_scale": "source-native pixels (never display-resampled)",

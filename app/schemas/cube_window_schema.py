@@ -65,3 +65,22 @@ class CubeSeriesRequest(BaseModel):
     lat: float
     crs: str = Field(default="EPSG:4326", max_length=64)
     variables: Optional[List[str]] = Field(default=None, max_items=4)
+
+
+class CubeFreezeRequest(BaseModel):
+    """比较成果冻结：物化 numeric_raster ref + MapSpec 表达层（单事务）。"""
+
+    session_id: str = Field(min_length=1, max_length=128)
+    ref: str = Field(min_length=1, max_length=256)
+    time_a: str = Field(min_length=1, max_length=64)
+    time_b: str = Field(min_length=1, max_length=64)
+    bbox: List[float] = Field(min_items=4, max_items=4)
+    bbox_crs: str = Field(default="EPSG:4326", max_length=64)
+    variables: Optional[List[str]] = Field(default=None, max_items=4)
+    operation: str = Field(default="difference", pattern="^(difference|relative_change|ratio)$")
+    assume_compatible: bool = False
+    max_cells: int = Field(default=1_000_000, ge=1, le=8_000_000)
+    layer_id: Optional[str] = Field(default=None, max_length=128)
+    expected_revision: Optional[int] = Field(default=None, ge=0)
+    mutation_id: Optional[str] = Field(default=None, max_length=128)
+    colormap: str = Field(default="viridis", max_length=64)

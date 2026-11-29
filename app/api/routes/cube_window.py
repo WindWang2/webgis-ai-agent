@@ -27,6 +27,7 @@ from app.api.cube_response import CubeResponseTooLarge, cube_json_response
 from app.core.auth import get_async_db, get_current_user_optional, get_owner_token
 from app.schemas.cube_window_schema import (
     CubeCompareRequest,
+    CubeFreezeRequest,
     CubeSeriesRequest,
     CubeViewportDescribeRequest,
     CubeViewportOpenRequest,
@@ -197,4 +198,44 @@ async def cube_window_series(
         raise _http_from(
             e,
             not_found_codes=("CUBE_WINDOW_REF_MISSING",),
+        ) from e
+
+
+@router.post("/freeze")
+async def freeze_cube_window(
+    req: CubeFreezeRequest,
+    _user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+    db: AsyncSession = Depends(get_async_db),
+) -> Dict[str, Any]:
+    """比较成果 → 物化 ref + MapSpec 表达层（单事务；CAS 幂等）。"""
+    session_id = str(req.session_id).strip()
+    if not session_id:
+        raise HTTPException(status_code=422, detail="session_id is required")
+    conv = await verify_session_owner(
+        db, session_id,
+        user_id=_user.get("user_id"), owner_token=owner_token,
+    )
+    _ = conv.id
+    from app.services.lakehouse.cube_freeze import freeze_cube_comparison
+    from app.services.lakehouse.cube_window import CubeWindowError
+
+    try:
+        return await freeze_cube_comparison(
+            session_id, req.ref,
+            time_a=req.time_a, time_b=req.time_b,
+            bbox=list(req.bbox), bbox_crs=req.bbox_crs,
+            variables=req.variables, operation=req.operation,
+            assume_compatible=req.assume_compatible,
+            max_cells=req.max_cells,
+            layer_id=req.layer_id,
+            expected_revision=req.expected_revision,
+            owner_token=owner_token,
+            mutation_id=req.mutation_id,
+            colormap=req.colormap,
+        )
+    except CubeWindowError as e:
+        raise _http_from(
+            e,
+            not_found_codes=("CUBE_WINDOW_REF_MISSING", "CUBE_WINDOW_NO_INTERSECTION"),
         ) from e

@@ -416,6 +416,9 @@
     "compareScaleNote": "Compared at source pixels (never display-resampled)",
     "compareStats": "valid {valid} px · NaN {nan} px · missing {missing}",
     "loadSeries": "Time series at this cell",
-    "seriesTitle": "Cell ({row},{col}) · source res {res}"
+    "seriesTitle": "Cell ({row},{col}) · source res {res}",
+    "freeze": "Freeze as thematic layer",
+    "freezing": "Freezing…",
+    "freezeDone": "Frozen as layer {layer} (reusable ref committed)"
   }
 }

@@ -46,8 +46,7 @@ def data_dir(tmp_path, monkeypatch):
     return tmp_path / "data"
 
 
-@pytest.fixture()
-def cube_v6(data_dir):
+async def build_v6_cube(session_id: str, data_dir):
     """3 步 V6 cube（梯度步进 0/100/200；同网格 8×8 @ [100,42,108,50]）。"""
     from app.services.lakehouse.cube_service import build_session_cube
 
@@ -58,13 +57,17 @@ def cube_v6(data_dir):
          "source": write_gradient_slice(src / f"t{i}.tif", step=100.0 * i)}
         for i, label in enumerate(V6_TIMESTEPS)
     ]
-    return asyncio.run(build_session_cube(
-        "sess-win", time_sources=time_sources, title="gradient-cube",
-    ))
+    return await build_session_cube(
+        session_id, time_sources=time_sources, title="gradient-cube",
+    )
 
 
 @pytest.fixture()
-def cube_labeled(data_dir):
+def cube_v6(data_dir):
+    return asyncio.run(build_v6_cube("sess-win", data_dir))
+
+
+async def build_labeled_cube(session_id: str, data_dir, *, cube_id: str = "labeled01"):
     """labeled cube（2 时相 × 2 变量；units 声明走 additivity 通道）。
 
     temp[t] = 100*t + r*10 + c；quality_mask = 1（uint8，nodata 255）。
@@ -76,8 +79,8 @@ def cube_labeled(data_dir):
     from app.services.lakehouse.cube_store import write_labeled_cube
 
     h, w, t = 8, 8, 2
-    ref = "ref:cube/labeled01"
-    store = cube_store_path("sess-win", ref)
+    ref = f"ref:cube/{cube_id}"
+    store = cube_store_path(session_id, ref)
     store.parent.mkdir(parents=True, exist_ok=True)
     ys = [Y_ORIGIN - (i + 0.5) * PX for i in range(h)]
     xs = [X_ORIGIN + (j + 0.5) * PX for j in range(w)]
@@ -100,12 +103,17 @@ def cube_labeled(data_dir):
         nodata_per_variable={"temp": -9999.0, "quality_mask": 255.0},
         extra_attrs={"units_per_variable": {"temp": "K"}},
     )
-    asyncio.run(register_artifact(
-        "sess-win", artifact_id=ref, artifact_type="lakehouse_cube",
+    await register_artifact(
+        session_id, artifact_id=ref, artifact_type="lakehouse_cube",
         producer_capability="lakehouse.cube_build",
         producer_tool="write_labeled_cube",
         descriptor={"feature_count": t},
         metadata={"title": "labeled-cube", "times": times,
-                  "cube_id": "labeled01"},
-    ))
+                  "cube_id": cube_id},
+        )
     return {"ref": ref, "path": str(store), "times": times, "shape": (t, h, w)}
+
+
+@pytest.fixture()
+def cube_labeled(data_dir):
+    return asyncio.run(build_labeled_cube("sess-win", data_dir))

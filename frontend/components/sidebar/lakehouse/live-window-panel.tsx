@@ -33,6 +33,7 @@ import {
   asCubeWindowError,
   compareCubeTimes,
   fetchCubePointSeries,
+  freezeCubeComparison,
   type CubeViewportDescribe,
   type CubeCompareReceipt,
   type CubeSeriesReceipt,
@@ -79,6 +80,7 @@ export function LiveWindowPanel({ sessionId }: { sessionId?: string | null }) {
   const [compare, setCompare] = useState<CubeCompareReceipt | null>(null);
   const [series, setSeries] = useState<CubeSeriesReceipt | null>(null);
   const [compareBusy, setCompareBusy] = useState(false);
+  const [freezeBusy, setFreezeBusy] = useState(false);
 
   const clientRef = useRef<ReturnType<typeof createLiveWindowClient> | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -576,6 +578,36 @@ export function LiveWindowPanel({ sessionId }: { sessionId?: string | null }) {
                       }).catch(() => undefined);
                     }}
                   />
+                  <button
+                    type="button"
+                    className="mb-1 rounded bg-amber-600 px-2 py-0.5 text-xs text-white disabled:opacity-40"
+                    disabled={freezeBusy}
+                    onClick={async () => {
+                      setFreezeBusy(true);
+                      try {
+                        const receipt = await freezeCubeComparison(
+                          sessionId ?? '', refInput.trim(),
+                          {
+                            time_a: timeLabels[Math.min(compareA, timeLabels.length - 1)],
+                            time_b: timeLabels[Math.min(compareB, timeLabels.length - 1)],
+                            bbox: latestBBoxRef.current ?? compare.request.bbox,
+                            variables: variable ? [variable] : undefined,
+                            operation: compareOp,
+                          },
+                        );
+                        addToast(t('live.freezeDone', {
+                          layer: receipt.freeze.layer_id,
+                        }), 'success');
+                      } catch (err) {
+                        const e = asCubeWindowError(err);
+                        setError({ code: e.code, message: e.message });
+                      } finally {
+                        setFreezeBusy(false);
+                      }
+                    }}
+                  >
+                    {freezeBusy ? t('live.freezing') : t('live.freeze')}
+                  </button>
                   <div className="mt-1 text-[11px] opacity-70">
                     {t('live.compareScaleNote')} · {t('live.compareStats', {
                       valid: Object.values(compare.variables)[0]?.valid_pixels ?? 0,

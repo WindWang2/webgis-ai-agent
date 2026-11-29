@@ -275,3 +275,55 @@ export async function fetchCubePointSeries(
     timeoutMs: 60_000,
   });
 }
+
+export interface CubeFreezeReceipt extends Record<string, unknown> {
+  success: true;
+  committed: boolean;
+  freeze: {
+    mutation_id: string;
+    layer_id: string;
+    derived_ref: string;
+    source_ref: string;
+    operation: string;
+    times: string[];
+    comparison_scale: string | null;
+  };
+  mapspec_revision?: number;
+  legend?: unknown;
+}
+
+export async function freezeCubeComparison(
+  sessionId: string,
+  ref: string,
+  params: {
+    time_a: string;
+    time_b: string;
+    bbox: [number, number, number, number];
+    bbox_crs?: string;
+    variables?: string[];
+    operation?: string;
+    layer_id?: string;
+    mutation_id?: string;
+    colormap?: string;
+  },
+  signal?: AbortSignal,
+): Promise<CubeFreezeReceipt> {
+  return apiFetch<CubeFreezeReceipt>('/api/v1/cube-window/freeze', {
+    method: 'POST',
+    body: {
+      session_id: sessionId,
+      ref,
+      time_a: params.time_a,
+      time_b: params.time_b,
+      bbox: params.bbox,
+      bbox_crs: params.bbox_crs ?? 'EPSG:4326',
+      ...(params.variables ? { variables: params.variables } : {}),
+      ...(params.operation ? { operation: params.operation } : {}),
+      ...(params.layer_id ? { layer_id: params.layer_id } : {}),
+      ...(params.mutation_id ? { mutation_id: params.mutation_id } : {}),
+      ...(params.colormap ? { colormap: params.colormap } : {}),
+    },
+    signal,
+    timeoutMs: 60_000,
+  });
+}
