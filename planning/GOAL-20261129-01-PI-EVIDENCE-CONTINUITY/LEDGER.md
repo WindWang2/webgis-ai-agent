@@ -75,8 +75,14 @@
 - [ ] WP3：compaction 消费 + token 报告
 - [ ] WP4：再验证词表 + CAS gate
 - [ ] WP5：UI + 工具
-- [x] WP6：三旅程 + 基准（KA/KB/KC EXIT=0；perf 3 passed）
-- [ ] R1→R2→R3 review（Agent C 独立终审进行中）
+- [x] WP1：pin 裁决 + doctor 六域 + 契约 22
+- [x] WP2：检查点投影 + settle seam（74f4fb496）
+- [x] WP3：压缩消费 + token 可见性（c29b57410）
+- [x] WP4：再验证 + typed 计划（f3d6b797a）
+- [x] WP5：工具 + 路由 flag + UI（d69aed9be）
+- [x] WP6：三旅程 + 基准（cd54f2bed）
+- [x] R1 review → fix（b9e819c8c：P1×3/P2×3/P3 关闭）→ R2 **mergeable**
+- [ ] R2 残余处理（P2-b to_thread / P3-a 注释 / P3-c 本整理）+ R3 final
 - [ ] PR
 
 ## Token 记录

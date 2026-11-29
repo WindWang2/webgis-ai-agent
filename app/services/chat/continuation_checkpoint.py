@@ -24,6 +24,7 @@ WP4 消费：``inspect`` 的再验证 verdict 词表
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any, Dict, List, Optional
@@ -530,11 +531,17 @@ async def _revalidate_ref_full(session_id: str, entry: Dict[str, Any]) -> str:
     try:
         from app.services.data_ingest.pipeline import compute_payload_fingerprint
 
-        current_fp = compute_payload_fingerprint(content)
+        # R2 P2-b：大载荷 json.dumps+sha256 卸载线程（与 ingest pipeline
+        # 同纪律）——runtime 路由水合/工具调用都在事件循环上。
+        current_fp = await asyncio.to_thread(
+            compute_payload_fingerprint, content)
     except Exception:  # noqa: BLE001
         return "unknown"
     if _re.fullmatch(r"[0-9a-f]{16,64}", stored_fp):
-        # hex 指纹（生产为 32 位截断）：前缀比对（同源语义）。
+        # hex 指纹（生产为 32 位截断）：前缀比对（同源语义）。仅接受
+        # compute_payload_fingerprint 形状——R2 P3-a：其他哈希语义的短 hex
+        # 值（如 content_fingerprint 的 sha256[:16]）当前无生产者如此存储；
+        # 未来引入会恒假警报（安全向），届时须先统一生产侧形状。
         return "unchanged" if current_fp.startswith(stored_fp) else "rebind_required"
     # 非 payload 指纹形状（如 ref-id 哈希）：无法验证内容漂移 → 诚实 unknown。
     return "unknown"
