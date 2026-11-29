@@ -221,6 +221,178 @@ async def test_runtime_vendor_stats_whitelisted_projection(
     assert stats["tokens"] == {"input": 10, "output": 5}
 
 
+def _foreign_session_stderr_ring():
+    """worker 级 stderr 环的典型内容：他会话 turn 留下的 provider 观测行、
+    模型回退行、扩展文本（池默认 1 —— 所有会话共用一个 worker，环跨会话
+    累计），以及一条进程级 models.json 配置诊断。"""
+    from app.services.chat.pi_rpc_client import PiStderrDiagnostics
+
+    ring = PiStderrDiagnostics()
+    for raw in (
+        "[webgis-tools][provider-obs] status=401 retry_after=-",
+        "Error: model fallback engaged (tenant-b-gpt -> webgis/tenant-b-other)",
+        "[webgis-tools] setActiveTools failed (FOREIGN_RAW_MARKER)",
+        "Warning: models.json error: Invalid models.json schema:",
+        "  - providers.webgis.models.0.contextWindow: must be number",
+        "File: /srv/private/.pi/agent/models.json",
+    ):
+        ring.record(raw)
+    return ring
+
+
+_FOREIGN_RAW_MARKERS = (
+    "status=401", "provider-obs", "tenant-b-gpt", "tenant-b-other",
+    "FOREIGN_RAW_MARKER", "/srv/private",
+)
+
+
+@pytest.mark.asyncio
+async def test_runtime_vendor_diagnostics_typed_only_for_unbound_session(
+    db_factory, monkeypatch, clean_health,
+):
+    """GOAL-20261128-01 R1-P1-1：stderr 环是 worker 进程级累计状态 ——
+    非绑定会话不得拿到原始行/状态码/模型 id，只拿 typed 配置诊断块
+    （进程级，对所有会话同样生效，故与 vendor_session_stats 的会话专属
+    门控不同：stats 拒答、配置诊断照发）。"""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.api.routes.session_model_views import get_session_runtime
+
+    bridge = SimpleNamespace(
+        _bound_gis_session_id="someone-else",
+        _active_turn_sid=None,
+        rpc=SimpleNamespace(
+            request=AsyncMock(return_value={"totalMessages": 99}),
+            stderr_diagnostics=_foreign_session_stderr_ring(),
+        ),
+    )
+
+    async def _fake(session_id=None, extension_paths=None):
+        return bridge
+
+    import app.agent_pi_bridge as bridge_mod
+
+    monkeypatch.setattr(bridge_mod, "get_pi_bridge", _fake)
+    async with db_factory() as db:
+        resp = await get_session_runtime("s-rt5", _conv=None, db=db)
+    payload = json.loads(resp.model_dump_json())
+    diag = payload["vendor_diagnostics"]
+    assert diag["available"] is True
+    assert diag["window_lines"] == 6
+    assert diag["vendor_diagnostic_lines"] == 2
+    assert diag["models_config"] == {
+        "severity": "warning",
+        "message": "Invalid models.json schema:",
+        "detail": [
+            "- providers.webgis.models.0.contextWindow: must be number",
+            "File: <path>",
+        ],
+    }
+    # 会话专属数据仍被既有门控拒答（对照），且未为 stats 发起 RPC
+    assert payload["vendor_session_stats"] == {
+        "available": False, "reason": "session_not_bound",
+    }
+    bridge.rpc.request.assert_not_awaited()
+    # 整个响应不得携带环内任何原始行文本；原始环键不存在
+    assert "recent" not in diag
+    blob = json.dumps(payload, ensure_ascii=False)
+    for marker in _FOREIGN_RAW_MARKERS:
+        assert marker not in blob, marker
+
+
+@pytest.mark.asyncio
+async def test_runtime_vendor_diagnostics_bound_session_gets_same_typed_block(
+    db_factory, monkeypatch, clean_health,
+):
+    """绑定会话拿到的是同一个 typed 块 —— 绑定不改变「原始行不出进程」
+    （环跨会话累计，绑定门控本身挡不住被绑定会话读到此前他会话的行）。"""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.api.routes.session_model_views import get_session_runtime
+
+    bridge = SimpleNamespace(
+        _bound_gis_session_id="s-rt6",
+        _active_turn_sid=None,
+        rpc=SimpleNamespace(
+            request=AsyncMock(return_value={"totalMessages": 3}),
+            stderr_diagnostics=_foreign_session_stderr_ring(),
+        ),
+    )
+
+    async def _fake(session_id=None, extension_paths=None):
+        return bridge
+
+    import app.agent_pi_bridge as bridge_mod
+
+    monkeypatch.setattr(bridge_mod, "get_pi_bridge", _fake)
+    async with db_factory() as db:
+        resp = await get_session_runtime("s-rt6", _conv=None, db=db)
+    payload = json.loads(resp.model_dump_json())
+    assert payload["vendor_session_stats"]["available"] is True
+    assert payload["vendor_diagnostics"]["available"] is True
+    assert payload["vendor_diagnostics"]["models_config"]["detail"][-1] == "File: <path>"
+    blob = json.dumps(payload, ensure_ascii=False)
+    for marker in _FOREIGN_RAW_MARKERS:
+        assert marker not in blob, marker
+
+
+@pytest.mark.asyncio
+async def test_runtime_vendor_diagnostics_bridge_absent_is_honest(
+    db_factory, monkeypatch, clean_health,
+):
+    """桥缺席 → available=false + reason（不伪造空集冒充「无诊断」）。"""
+    from app.api.routes.session_model_views import get_session_runtime
+
+    async def _fake_bridge(session_id=None, extension_paths=None):
+        raise RuntimeError("bridge pool down")
+
+    import app.agent_pi_bridge as bridge_mod
+
+    monkeypatch.setattr(bridge_mod, "get_pi_bridge", _fake_bridge)
+    async with db_factory() as db:
+        resp = await get_session_runtime("s-rt7", _conv=None, db=db)
+    payload = resp.model_dump()
+    assert payload["vendor_diagnostics"] == {
+        "available": False, "reason": "bridge_unavailable",
+    }
+    # 其余块照常（诊断块绝不阻断聚合视图）
+    assert payload["vendor_session_stats"]["available"] is False
+    assert payload["session_id"] == "s-rt7"
+
+
+@pytest.mark.asyncio
+async def test_runtime_vendor_diagnostics_ring_unreadable_degrades(
+    db_factory, monkeypatch, clean_health,
+):
+    """环不可读 → diagnostics_unavailable；stats 不受影响。"""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.api.routes.session_model_views import get_session_runtime
+
+    bridge = SimpleNamespace(  # rpc 无 stderr_diagnostics（旧桩/异常桥）
+        _bound_gis_session_id="s-rt8",
+        _active_turn_sid=None,
+        rpc=SimpleNamespace(request=AsyncMock(return_value={"totalMessages": 1})),
+    )
+
+    async def _fake(session_id=None, extension_paths=None):
+        return bridge
+
+    import app.agent_pi_bridge as bridge_mod
+
+    monkeypatch.setattr(bridge_mod, "get_pi_bridge", _fake)
+    async with db_factory() as db:
+        resp = await get_session_runtime("s-rt8", _conv=None, db=db)
+    payload = resp.model_dump()
+    assert payload["vendor_diagnostics"] == {
+        "available": False, "reason": "diagnostics_unavailable",
+    }
+    assert payload["vendor_session_stats"]["available"] is True
+
+
 @pytest.fixture
 def clean_health():
     from app.services.chat.model_runtime.health import get_llm_provider_health

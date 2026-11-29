@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
 from app.agent_pi_bridge import PiRpcError
+from app.lib.redaction import scrub_secret_strings
 
 
 class IssuedRequest(NamedTuple):
@@ -261,54 +262,53 @@ def parse_provider_observation(line: "str | bytes") -> Optional[dict]:
 # {type:"warning", message:"models.json error: ..."} 推入 runtime diagnostics；
 # RPC 模式经 writeDiagnosticsToStderr 在**启动与 session rebind 两个时机**
 # 落 stderr（main.ts startupDiagnostics + rpc-mode setRebindSession；stdout
-# 永远只走 RPC 协议）。行形态仍是 v1.6.0 的 `Warning: {message}` /
+# 永远只走 RPC 协议）。行前缀仍是 v1.6.0 的 `Warning: {message}` /
 # `Error: {message}`（diagnostics-stderr.ts），新增的只是这条 message。
+# 整条多行诊断交给一次 console.error，到 stderr 后**按行到达**：首行带前缀与
+# `models.json error:` 锚点，续行（typebox 条目 `- <path>: <msg>`、
+# `File: <path>`）无锚点 —— 只存在于环内。
 # contextWindow 等类型错误在上游 schema 校验层检出（model-config.ts，
 # v1.6.1→v1.7.0 零 diff）——变化的是"报出来"不是"检出"。
 #
-# 分类是**纯函数、封闭词表**：只钉上游有事实锚点的行形态。其余 Error/Warning
-# 行保持通用 vendor 诊断（不发明没有上游锚点的子类）。severity 直接取前缀
-# （warning ≠ fatal：vendor 只对 type:"error" 才 exit(1)，宿主不得把 warning
-# 升级为致命，也不得吞掉）。
-_MODELS_JSON_ERROR_RE = re.compile(
-    r"^(Error|Warning): models\.json error:( .*)?$", re.DOTALL
-)
+# 分类是**纯函数**：只钉上游有事实锚点的行形态（models.json 诊断首行）；
+# 其余 vendor 诊断不发明子类。severity 直接取前缀（warning ≠ fatal：vendor
+# 只对 type:"error" 才 exit(1)，宿主不得把 warning 升级为致命，也不得吞掉）。
+#
+# **原始 stderr 行不出进程**（GOAL-20261128-01 R1-P1-1）：环是 worker 进程级
+# 累计状态（PI_BRIDGE_POOL_SIZE 默认 1 —— 所有会话共用一个 worker），含他会话
+# turn 的 provider 观测行与扩展文本；绑定门控挡不住"被绑定会话读到此前他会话
+# 的行"。API 面只暴露 typed_projection() 的封闭词表投影（配置诊断块 + 计数）；
+# provider 失败的权威视图在路由健康表（GOAL-20261127-01），不在此重复。
+_MODELS_JSON_ERROR_RE = re.compile(r"^(Error|Warning): models\.json error:( .*)?$")
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+
+
+def _redact_for_api(text: str) -> str:
+    """typed 投影出进程前的末道净化：URL 整体替换（私有 baseUrl 与查询串
+    不出面）+ 仓内唯一权威的秘密形态净化（app/lib/redaction，ADR-0262）。"""
+    return scrub_secret_strings(_URL_RE.sub("<url>", text))
 
 
 def classify_stderr_diagnostic(line: "str | bytes") -> Optional[dict]:
-    """stderr 诊断行 → 封闭词表 typed 分类 dict，或 None（无锚点行）。
+    """stderr 行 → models.json 诊断锚点的 typed 分类，或 None（非锚点行）。
 
-    返回形状（有界）：
-    - ``{"kind": "models_config_invalid", "severity": "warning"|"error",
-      "message": <≤200 字符>}`` —— v1.7.0 #12523 锚点。message 已由调用方
-      （PiStderrDiagnostics.record → redact_paths/sanitize）脱敏时才是安全
-      投影；本函数自身只做长度截断，**不承担脱敏**。
-    - ``{"kind": "provider_status", "severity": "info", "status": <int>,
-      "retry_after": <float|None>}`` —— 复用 provider-obs 结构化行解析
-      （C24），把状态码明着进诊断面（401/403=认证、429/5xx=不可用的判定
-      由消费方按 status 分桶，本函数不猜语义）。
-    - ``None`` —— 其余行（通用 vendor 诊断，走原有环/日志面）。
+    返回 ``{"kind": "models_config_invalid", "severity": "warning"|"error",
+    "message": <≤200 字符>}``。本函数**只做分类与长度截断，不承担脱敏**：
+    安全投影由 :meth:`PiStderrDiagnostics.typed_projection` 对环内已脱敏的
+    存储行派生。
     """
     if isinstance(line, bytes):
         line = line.decode("utf-8", errors="replace")
     plain = _ANSI_ESCAPE_RE.sub("", line).strip()
     match = _MODELS_JSON_ERROR_RE.match(plain)
-    if match is not None:
-        message = (match.group(2) or "").strip()
-        return {
-            "kind": "models_config_invalid",
-            "severity": "warning" if match.group(1) == "Warning" else "error",
-            "message": message[:200] if message else "",
-        }
-    obs = parse_provider_observation(plain)
-    if obs is not None:
-        return {
-            "kind": "provider_status",
-            "severity": "info",
-            "status": obs["status"],
-            "retry_after": obs["retry_after"],
-        }
-    return None
+    if match is None:
+        return None
+    message = (match.group(2) or "").strip()
+    return {
+        "kind": "models_config_invalid",
+        "severity": "warning" if match.group(1) == "Warning" else "error",
+        "message": message[:200],
+    }
 
 
 # ── Config (CONFIG-04: env-tunable with safe defaults) ──────────────────────
@@ -419,31 +419,74 @@ class PiStderrDiagnostics:
         del self._lines[:-self._max_lines]
         self._total += 1
 
-    def snapshot(self) -> dict:
-        """Bounded projection: raw ring + typed buckets（WP3，GOAL-20261128-01）。
+    #: models.json 诊断块投影的续行上限（每行在 record 时已截断至 MAX_LINE_CHARS）。
+    MODELS_CONFIG_MAX_DETAIL = 8
+    #: 块续行形态（上游事实，model-config.ts）：typebox 条目 ``- <path>: <msg>``
+    #: 与 ``File: <path>``。读循环入环前已 strip；这里按 strip 后形态判定，
+    #: 只认这两种前缀；其余行（含扩展 stderr 噪声、多源错误的自由文本）一律
+    #: 终止块，不进投影。
+    _BLOCK_CONTINUATION_PREFIXES = ("- ", "File: ")
 
-        ``kinds`` 是封闭分类词表上的计数（v1.7.0 models.json 诊断 +
-        provider-obs 状态行；无锚点的行不计入）；``models_config`` 携带最后
-        一条 models.json 错误的脱敏有界消息（severity/message）——供
-        /chat/sessions/{id}/runtime 与运维 doctor 定位，不承诺解释未消费的
-        失败类别（其余 stderr 行保持原始环，诚实未知）。
+    def snapshot(self) -> dict:
+        return {"total_lines": self._total, "recent": list(self._lines)}
+
+    def typed_projection(self) -> dict:
+        """API-safe typed projection (WP3，GOAL-20261128-01) — no raw lines.
+
+        从环内**已脱敏**的存储行派生（无第二状态），词表封闭：
+
+        - ``window_lines``：环内行数（≤ MAX_LINES）；
+        - ``vendor_diagnostic_lines``：其中 ``Error: `` / ``Warning: `` 前缀的
+          vendor 诊断行数 —— **只计数**（文本不出进程）；
+        - ``models_config``：**最后一条** models.json 诊断的 typed 块
+          ``{severity, message, detail[, detail_truncated]}``（无则缺席）。
+          message = 首行锚点后的文本；detail = 紧随其后的块续行。
+
+        原始环（含他会话 turn 的 provider 观测行、扩展文本）只经 ``snapshot()``
+        进程内停机日志，绝不进本投影 —— 诊断的可定位性靠 typed 块的 detail
+        （字段路径 + 校验消息），不靠回放原始行。
         """
-        kinds: dict[str, int] = {}
-        models_config_last: Optional[dict] = None
-        for stored in self._lines:
-            classified = classify_stderr_diagnostic(stored)
-            if classified is None:
+        window = list(self._lines)
+        vendor_diagnostic_lines = 0
+        last_anchor: int | None = None
+        for idx, stored in enumerate(window):
+            if not is_stderr_diagnostic_line(stored):
                 continue
-            kind = classified["kind"]
-            kinds[kind] = kinds.get(kind, 0) + 1
-            if kind == "models_config_invalid":
-                models_config_last = classified
-        snapshot: dict = {"total_lines": self._total, "recent": list(self._lines)}
-        if kinds:
-            snapshot["kinds"] = kinds
-        if models_config_last is not None:
-            snapshot["models_config"] = models_config_last
-        return snapshot
+            vendor_diagnostic_lines += 1
+            if classify_stderr_diagnostic(stored) is not None:
+                last_anchor = idx
+        projection: dict = {
+            "window_lines": len(window),
+            "vendor_diagnostic_lines": vendor_diagnostic_lines,
+        }
+        if last_anchor is not None:
+            projection["models_config"] = self._models_config_block(window, last_anchor)
+        return projection
+
+    def _models_config_block(self, window: list[str], start: int) -> dict:
+        anchor = classify_stderr_diagnostic(window[start])
+        if anchor is None:  # defensive: caller passes a classified index
+            return {}
+        detail: list[str] = []
+        truncated = False
+        for stored in window[start + 1:]:
+            candidate = stored.strip()
+            if is_stderr_diagnostic_line(stored) or not candidate.startswith(
+                self._BLOCK_CONTINUATION_PREFIXES
+            ):
+                break
+            if len(detail) >= self.MODELS_CONFIG_MAX_DETAIL:
+                truncated = True
+                continue
+            detail.append(_redact_for_api(candidate))
+        block: dict = {
+            "severity": anchor["severity"],
+            "message": _redact_for_api(anchor["message"]),
+            "detail": detail,
+        }
+        if truncated:
+            block["detail_truncated"] = True
+        return block
 
     def __len__(self) -> int:
         return len(self._lines)
