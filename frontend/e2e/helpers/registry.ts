@@ -179,6 +179,14 @@ export const JOURNEYS: JourneyEntry[] = [
     owner: 'goal-cartographic-acceptance-20261128',
   },
   {
+    id: 'j20',
+    file: 'journeys/j20-remediation.journey.ts',
+    title: '修复事务：验收候选两步批准真实应用（plan→preview→confirm→recheck）',
+    smoke: false,
+    modes: ['real'],
+    owner: 'goal-carto-actionable-acceptance-20261129',
+  },
+  {
     id: 'j22',
     file: 'journeys/j22-restore-continuity.journey.ts',
     title: '恢复连续性：刷新恢复保留约束→只改第二幅标题（隐藏层/手动标注不动）',

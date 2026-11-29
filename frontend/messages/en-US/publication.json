@@ -102,6 +102,7 @@
     "linkFailed": "Link operation failed",
     "linkRevoked": "Link revoked",
     "revoked": "Publication revoked",
-    "revokeFailed": "Revoke failed"
+    "revokeFailed": "Revoke failed",
+    "copy": "Copy"
   }
 }

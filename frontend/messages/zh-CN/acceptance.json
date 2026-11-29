@@ -32,9 +32,9 @@
   "error": "验收状态读取失败",
   "retry": "重新检查",
   "summary": {
-    "passing": "{{verified}}/{{total}} 项已验收",
-    "blockingCount": "{{count}} 项阻塞",
-    "unknownCount": "{{count}} 项未验证",
+    "passing": "{verified}/{total} 项已验收",
+    "blockingCount": "{count} 项阻塞",
+    "unknownCount": "{count} 项未验证",
     "reportStale": "地图已更新 —— 旧验收不再有效，请重新检查"
   },
   "evidence": {
@@ -69,17 +69,19 @@
     "after": "修复后",
     "beforeNone": "无（新增）",
     "afterNone": "无（移除/无形状）",
-    "applied": "已应用 {{count}} 项",
+    "applied": "已应用 {count} 项",
     "noneApplied": "未应用任何项",
     "partial": "部分状态",
-    "refused": "{{count}} 项被拒绝",
+    "refused": "{count} 项被拒绝",
     "recheck": "重新检查",
-    "kind.component_upsert": "新增组件",
-    "kind.component_placement": "调整组件位置",
-    "kind.runtime_presentation_restore": "运行时呈现恢复",
-    "kind.export_then_verify": "导出并复测",
-    "kind.needs_observation": "需重新观察",
-    "kind.needs_user_data": "需用户决策数据口径",
-    "kind.accept_limitation_or_alt_format": "固有限制/建议替代格式"
+    "kind": {
+      "component_upsert": "新增组件",
+      "component_placement": "调整组件位置",
+      "runtime_presentation_restore": "运行时呈现恢复",
+      "export_then_verify": "导出并复测",
+      "needs_observation": "需重新观察",
+      "needs_user_data": "需用户决策数据口径",
+      "accept_limitation_or_alt_format": "固有限制/建议替代格式"
+    }
   }
 }

@@ -14,19 +14,25 @@
 
 ## Commit 台账
 
-（空——尚无 commit）
+| commit | 内容 |
+|---|---|
+| `6af76e019` | WP1 remediation candidate 纯函数编译器 + 必需组件验收条目 + 31 红测 |
+| `364290e11` | WP2 live 帧认证指纹（#2295 跟进项①闭环）+ 10 vitest |
+| `3673025ab` | WP3 plan/preview/apply/reject 事务服务 + layout_conflict 词表补齐 + 9 测试 |
+| `00daad33a` | WP4 verify→lineage 持久 + export 修复闭环 + REST remediation 四面 + 行级 severity 对齐（#2295 跟进项②闭环） |
+| `63feac8ac` | WP5 Pi 工具 plan/apply + AcceptancePanel 操作区 + api client + i18n + j19 两步批准门断言 |
+| `04bbcb887` | WP6 成都真实旅程 J1/J2/J3 + inlineData 空数据门修正（#2295 投影真实缺陷） |
 
 ## 实际 token 消耗
 
-unknown（平台未提供计量）。
+unknown（平台未提供计量）。子代理 A 报告消耗 ~5.6M tokens（平台回执可读，非本线主预算）。
 
 ## 剩余任务
 
-- 子代理 A 报告回填 PLAN/DECISIONS
-- WP1–WP6 全部
-- 独立 review C：R1→fix→R2→fix→R3 final
-- 前端基线（WP5 前补）
-- PR
+- 浏览器旅程（j19 real）结果落 TESTS.md（Next 构建进行中）
+- J4 mock vs 真链分报告（TESTS.md 骨架已立）
+- R1/R2/R3 独立 review（子代理 C）
+- REview.md + PR_BODY.md + PR
 
 ## 恢复点约定
 

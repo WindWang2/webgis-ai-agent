@@ -6,6 +6,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // GOAL-20261129-04：显式 pin Turbopack workspace root 到本 app 目录
+  //（官方 monorepo 修复）。缺省自动探测在 worktree checkout（同仓多
+  // worktree）下解析歧义导致 next 包解析失败；显式 root 对常规 checkout
+  // 零行为变化（探测结果本就是本目录）。
+  turbopack: {
+    root: __dirname,
+  },
   transpilePackages: ["react-map-gl"],
   output: "standalone",
   experimental: {

@@ -41,9 +41,25 @@ test.describe('journey 成图验收面板', () => {
     // 2) 真实 UI：shell → 项目资产 → 质量tab → AcceptancePanel。
     await page.goto('/');
     await awaitShellReady(page);
-    await page.locator('[role="tab"]').filter({ hasText: '项目' }).first().click();
-    const qualityTab = page.locator('[role="tab"]').filter({ hasText: /质量|quality/i }).first();
-    if (await qualityTab.count()) await qualityTab.click();
+    // GOAL-20261129-04：shell 的 tab 文本渲染在 aria-hidden span 内，
+    // hasText 匹配不到（随 shell 演进的旅程失配）—— 改用可访问名定位。
+    // 面板的 sessionId = 工作台活动会话 —— 先经历史记录把活动会话对齐
+    // E2E_ACCEPTANCE_SESSION_ID（nightly lane 同一路径，真实 UI 交互）。
+    await page.getByRole('button', { name: '历史记录' }).click();
+    const sessionItem = page.getByRole('button', { name: /chengdu-journey/ }).first();
+    await expect(sessionItem).toBeVisible({ timeout: 15_000 });
+    await sessionItem.click();
+    await page.getByRole('tab', { name: '项目' }).click();
+    // 项目上下文：资产区（含质量tab）在活动项目就绪后渲染。
+    const projectSelect = page.getByRole('combobox', { name: '当前项目' });
+    if (await projectSelect.count()) {
+      const current = await projectSelect.inputValue().catch(() => '');
+      if (!current) {
+        await projectSelect.selectOption({ label: '成都小学验收旅程' });
+      }
+    }
+    const qualityTab = page.getByRole('tab', { name: /质量|quality/i });
+    await qualityTab.click({ timeout: 15_000 });
 
     // 3) 面板四态词表出现且与后端摘要一致（不互相替代 —— 数字来自
     // 同一投影）。

@@ -32,9 +32,9 @@
   "error": "Failed to read acceptance state",
   "retry": "Re-check",
   "summary": {
-    "passing": "{{verified}}/{{total}} items verified",
-    "blockingCount": "{{count}} blocking",
-    "unknownCount": "{{count}} not evaluated",
+    "passing": "{verified}/{total} items verified",
+    "blockingCount": "{count} blocking",
+    "unknownCount": "{count} not evaluated",
     "reportStale": "Map has changed — previous acceptance no longer valid, re-check"
   },
   "evidence": {
@@ -69,17 +69,19 @@
     "after": "After",
     "beforeNone": "None (added)",
     "afterNone": "None (removed/no shape)",
-    "applied": "Applied {{count}} item(s)",
+    "applied": "Applied {count} item(s)",
     "noneApplied": "Nothing applied",
     "partial": "Partial state",
-    "refused": "{{count}} refused",
+    "refused": "{count} refused",
     "recheck": "Re-check",
-    "kind.component_upsert": "Add component",
-    "kind.component_placement": "Move component",
-    "kind.runtime_presentation_restore": "Runtime presentation restore",
-    "kind.export_then_verify": "Export and re-verify",
-    "kind.needs_observation": "Needs re-observation",
-    "kind.needs_user_data": "Needs user data decision",
-    "kind.accept_limitation_or_alt_format": "Inherent limitation / alternative format"
+    "kind": {
+      "component_upsert": "Add component",
+      "component_placement": "Move component",
+      "runtime_presentation_restore": "Runtime presentation restore",
+      "export_then_verify": "Export and re-verify",
+      "needs_observation": "Needs re-observation",
+      "needs_user_data": "Needs user data decision",
+      "accept_limitation_or_alt_format": "Inherent limitation / alternative format"
+    }
   }
 }
