@@ -65,6 +65,7 @@ import zhCartogram from '@/messages/zh-CN/cartogram.json'
 import zhModelBuilder from '@/messages/zh-CN/modelBuilder.json'
 import zhDesignSeries from '@/messages/zh-CN/designSeries.json'
 import zhViewHistory from '@/messages/zh-CN/viewHistory.json'
+import zhQueryViews from '@/messages/zh-CN/queryViews.json'
 import zhSamplingAccuracy from '@/messages/zh-CN/samplingAccuracy.json'
 import zhAcceptance from '@/messages/zh-CN/acceptance.json'
 import zhProjectExchange from '@/messages/zh-CN/projectExchange.json'
@@ -119,6 +120,7 @@ import enCartogram from '@/messages/en-US/cartogram.json'
 import enModelBuilder from '@/messages/en-US/modelBuilder.json'
 import enDesignSeries from '@/messages/en-US/designSeries.json'
 import enViewHistory from '@/messages/en-US/viewHistory.json'
+import enQueryViews from '@/messages/en-US/queryViews.json'
 import enSamplingAccuracy from '@/messages/en-US/samplingAccuracy.json'
 import enAcceptance from '@/messages/en-US/acceptance.json'
 import enProjectExchange from '@/messages/en-US/projectExchange.json'
@@ -179,6 +181,7 @@ export interface AppMessages {
   modelBuilder: typeof zhModelBuilder
   designSeries: typeof zhDesignSeries
   viewHistory: typeof zhViewHistory
+  queryViews: typeof zhQueryViews
   samplingAccuracy: typeof zhSamplingAccuracy
   acceptance: typeof zhAcceptance
   projectExchange: typeof zhProjectExchange
@@ -210,6 +213,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     cartogram: zhCartogram,
     designSeries: zhDesignSeries,
     viewHistory: zhViewHistory,
+    queryViews: zhQueryViews,
     projectExchange: zhProjectExchange,
     dataImport: zhDataImport,
     fieldCompute: zhFieldCompute,
@@ -270,6 +274,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     cartogram: enCartogram as unknown as AppMessages['cartogram'],
     designSeries: enDesignSeries as unknown as AppMessages['designSeries'],
     viewHistory: enViewHistory as unknown as AppMessages['viewHistory'],
+    queryViews: enQueryViews as unknown as AppMessages['queryViews'],
     projectExchange: enProjectExchange as unknown as AppMessages['projectExchange'],
     dataImport: enDataImport as unknown as AppMessages['dataImport'],
     fieldCompute: enFieldCompute as unknown as AppMessages['fieldCompute'],

@@ -39,6 +39,8 @@ import { useUndoHistoryStore } from '@/lib/hooks/use-undo-history';
 import { UndoFlash, UndoHistoryPanel } from '@/components/workbench/undo-history-panel';
 import { ViewHistoryPanel } from '@/components/workbench/view-history-panel';
 import { useViewHistoryPanelStore } from '@/lib/hooks/use-view-history-panel';
+import { QueryViewsPanel } from '@/components/query-views/query-views-panel';
+import { useQueryViewsPanelStore } from '@/lib/hooks/use-query-views-panel';
 import { OnboardingRoot } from '@/components/onboarding/onboarding-root';
 import { HintQueue } from '@/components/onboarding/hint-queue';
 import { useT } from '@/lib/i18n/useT';
@@ -309,6 +311,13 @@ export default function Home() {
         group: tCmd('group.panel'),
         keywords: 'view history shitu lishi anchor viewport back',
         run: () => useViewHistoryPanelStore.getState().openPanel(),
+      },
+      {
+        id: 'panel.queryViews',
+        title: tCmd('queryViews'),
+        group: tCmd('group.panel'),
+        keywords: 'query view filter spatial chaxun shitu chaxunshit view',
+        run: () => useQueryViewsPanelStore.getState().openPanel(),
       },
       {
         id: 'tools.queryConsole',
@@ -605,6 +614,7 @@ export default function Home() {
       {/* ADR-0147：操作历史弹层 + 撤销/重做可见反馈 */}
       <UndoHistoryPanel />
       <ViewHistoryPanel />
+      <QueryViewsPanel />
       <UndoFlash />
 
       {/* ADR-0147：首次运行引导 + 上下文提示队列（重看入口在设置 → 系统） */}

@@ -29,6 +29,7 @@ from fastapi.responses import JSONResponse
 from app.models.db_model import Conversation
 from app.schemas.spatial_query_views_schema import (
     QueryViewApplyLayerRequest,
+    QueryViewInspectRequest,
     QueryViewMaterializeRequest,
     QueryViewPreviewDiffRequest,
     QueryViewPreviewRequest,
@@ -141,6 +142,32 @@ async def preview_adhoc_query(
         "total_exact": count.get("total_exact"),
         "warnings": list(resolved.warnings),
         "scope_note": "预览零持久化；保存为视图后才能物化/上图",
+    }
+
+
+@router.post("/sessions/{session_id}/query-views/inspect")
+async def inspect_source_for_query(
+    session_id: str,
+    request: QueryViewInspectRequest,
+    _conversation: Conversation = Depends(require_owned_session),
+) -> Dict[str, Any]:
+    """源字段画像（构建器资格面输入；有界采样，零持久化）。"""
+    from app.services.spatial_query_views.materialize import (
+        _resolve_source_fc,
+        _sample_source_fields,
+    )
+
+    try:
+        resolved, descriptor, fc = await _resolve_source_fc(session_id, request.source_ref)
+    except QueryViewError as e:
+        raise HTTPException(status_code=_http_status(e), detail=e.to_payload()) from e
+    return {
+        "success": True,
+        "source_ref": resolved,
+        "content_revision": descriptor.get("content_revision"),
+        "feature_count": descriptor.get("feature_count"),
+        "fields": _sample_source_fields(fc),
+        "scope_note": "字段类型来自前 200 要素采样（粗类型）",
     }
 
 

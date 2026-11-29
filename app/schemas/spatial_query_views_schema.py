@@ -21,6 +21,10 @@ class QueryViewPreviewRequest(BaseModel):
     cursor: Optional[str] = Field(None, max_length=512)
 
 
+class QueryViewInspectRequest(BaseModel):
+    source_ref: str = Field(..., min_length=4, max_length=255)
+
+
 class QueryViewSaveRequest(BaseModel):
     definition: str = Field(..., min_length=2, max_length=32_768)
     title: str = Field("", max_length=200)
