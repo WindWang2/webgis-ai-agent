@@ -48,5 +48,38 @@
   "formatNote": {
     "inherent": "Inherent format limitation (disclosed)",
     "real_loss": "Real semantic loss"
+  },
+  "remediation": {
+    "title": "Remediation",
+    "plan": "Build remediation plan",
+    "replan": "Rebuild plan",
+    "hint": "Compile acceptance findings into previewable, confirmable, undoable repair candidates.",
+    "empty": "No compilable candidates right now (needs manual handling or insufficient evidence).",
+    "failed": "Remediation operation failed",
+    "preview": "Preview",
+    "apply": "Apply",
+    "applySafe": "Apply safe item",
+    "confirmApply": "Confirm apply",
+    "cancel": "Cancel",
+    "reject": "Reject this plan",
+    "requiresUser": "Needs confirmation",
+    "autoSafe": "Safe item",
+    "previouslyRejected": "Previously rejected",
+    "before": "Before",
+    "after": "After",
+    "beforeNone": "None (added)",
+    "afterNone": "None (removed/no shape)",
+    "applied": "Applied {{count}} item(s)",
+    "noneApplied": "Nothing applied",
+    "partial": "Partial state",
+    "refused": "{{count}} refused",
+    "recheck": "Re-check",
+    "kind.component_upsert": "Add component",
+    "kind.component_placement": "Move component",
+    "kind.runtime_presentation_restore": "Runtime presentation restore",
+    "kind.export_then_verify": "Export and re-verify",
+    "kind.needs_observation": "Needs re-observation",
+    "kind.needs_user_data": "Needs user data decision",
+    "kind.accept_limitation_or_alt_format": "Inherent limitation / alternative format"
   }
 }

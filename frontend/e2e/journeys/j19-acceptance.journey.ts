@@ -54,7 +54,13 @@ test.describe('journey 成图验收面板', () => {
     if (body.report.summary.blocking > 0) {
       await expect(panel.locator('text=阻塞').first()).toBeVisible();
     }
-    // 无写路径：面板内不存在「应用修复」类按钮（修复走既有确认通道）。
-    expect(await panel.locator('button', { hasText: /应用修复|apply fix/i }).count()).toBe(0);
+    // 无一键执行：修复事务区存在（GOAL-20261129-04），但 requires_user
+    // 候选走两步批准（先「应用」武装，再「确认执行」）—— 未武装前
+    // 不存在一键确认按钮，用户批准是结构门槛而非 UI 礼仪。
+    const remediation = panel.locator('[data-testid="remediation-section"]');
+    await expect(remediation).toBeVisible();
+    expect(
+      await remediation.locator('button', { hasText: /确认执行|confirm apply/i }).count(),
+    ).toBe(0);
   });
 });
