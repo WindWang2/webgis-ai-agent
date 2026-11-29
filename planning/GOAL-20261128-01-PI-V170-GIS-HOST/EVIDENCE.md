@@ -27,7 +27,7 @@
   - Bedrock Kimi K3.1/GLM 5.3 thinking level 修复（#12462）；Copilot openai-completions reasoning 跨 turn 修复（#12418）。
   - Windows Ctrl+Break 有序关机（#12133）。
 
-## 宿主现状锚点（初查，细节待 B findings）
+## 宿主现状锚点（初查；完整接线细节见 `B_host_wiring_findings.md`）
 
 - `PI_CODING_AGENT_DIR` 宿主注入点：`app/services/chat/pi_rpc_client.py:646`（env 注入；固定 PI_AGENT_DIR）。
 - 仓内 `PI_TELEMETRY`/`enableInstallTelemetry` rg 零命中（-g '!vendor/**' -g '!planning/**'）→ telemetry 移除的仓内清理面初步为空，待 docs/doctor 复核。

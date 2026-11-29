@@ -103,7 +103,7 @@ GIS Agent 用户在 Web 上与 Pi 驱动的会话交互。本 PR 后：
 - **Round 3**：**PASS**，P0=0 / P1=0 / P2=0 / P3=5。两处范围扩大（`FailureKind` 扩展、`config_error`）均裁定接受；C 用真实 vendor 端到端探针证实证据链。5 条 P3 全部修复（证据门收窄到四个确定性类别、读循环绑定本代环、composition 形态进契约、非流式正例、J2 集成运行）。
 - **Round 4**：PASS-with-fixes，P0=0 / P1=0 / P2=1 / P3=3。Round 3 的 5 条 P3 全部关闭；四个阻断类别（含 `provider_composition`）经 C 确认满足「重试无用」门槛；J2 披露被裁定为诚实。P2 = 我入库的证据探针不可执行、且不是产生证据的那份代码（批量替换误伤了子进程代码串；硬编码 worktree 路径）。已重写并按文档用法在两个 pin 上重跑。
 - **Round 5**：**PASS**，P0=0 / P1=0 / P2=0 / P3=3（均为可选）。C 在两个 pin 上按文档用法原样实跑入库探针（各 `1 passed / 1 xfailed`），Round 4 的 P2 与 P3 全部关闭，裁定「可以推送并创建 PR」。三条可选 P3 已处理（图例改 20s 有界轮询后判定；`proven scope` 补产品外壳断言；读数 nit），处理后再次在两个 pin 上重跑，结果不变。
-- **Round 6**：（待填）
+- **Round 6**：**PASS**，P0=0 / P1=0 / P2=0 / P3=0。Round 5 的三条可选 P3 全部关闭；C 再次在两个 pin 上按文档用法实跑探针（各 `1 passed / 1 xfailed`，轮询后图例计数仍为 `[0,0,0]`，产品外壳断言通过），裁定「可以推送并创建 PR」。
 
 处置细节见 `planning/GOAL-20261128-01-PI-V170-GIS-HOST/{review,LEDGER,acceptance}.md`。
 

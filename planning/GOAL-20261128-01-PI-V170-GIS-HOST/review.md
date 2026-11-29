@@ -985,3 +985,54 @@ E2E 探针（真实 vendor，schema 与 composition 两形态）：`_handle_resp
   「最终门禁」占位待填；基线既有问题的披露（默认 `GIS_MANIFEST_STRICT=1`
   下生产 app 无法启动、SSE 词汇表三项未登记、nightly 车道失败、线上 CI
   未等待）请在 PR 正文中保留，合并排期需知悉。
+
+## Round 6（增量复审，2026-11-29，HEAD `6c85da100`）
+
+### C 的复审方法与实测记录
+
+- 新提交恰为请求所列一个（`6c85da100`），只动 `planning/…/` 下的探针与
+  LEDGER / PR_BODY / acceptance；`git diff --stat dcc484598...HEAD -- app tests
+  docs scripts migrations frontend` 为空，产品代码与门禁结果不变。Round 5
+  文本被提交时未改动。
+- 入库探针按文档用法原样在两个 pin 上各跑一次（串行、flock、带
+  `J2_PROBE_ARTIFACTS_DIR`）：
+
+| 运行 | 结果 | 关键读数 |
+|---|---|---|
+| 新 pin | `1 passed, 1 xfailed`，退出码 0（99.2s） | `PROBE_VENDOR_IDENTITY version=1.7.0(entry_probe) … matches_expected_pin=True`；proven scope 飞到成都（Z12）、revision `[3,3,3]`；legend gap 未飞（Z4）、`[2,2,2]`；轮询后 `PROBE_LEGEND_COUNTS=[0,0,0]`（journey 35.8s） |
+| 旧 pin（`PI_VENDOR_DIR`） | `1 passed, 1 xfailed`，退出码 0（99.3s） | `PROBE_VENDOR_IDENTITY version=1.6.1(entry_probe) … dir_source=env_override matches_expected_pin=False`；proven scope 飞到成都、`[2,3,3]`；legend gap 飞到成都、`[2,2,2]`；轮询后 `PROBE_LEGEND_COUNTS=[0,0,0]`（journey 36.7s） |
+
+两个 pin 的稳定项一致：两个 journey 均三个工具按序成功、零 step_error。
+产物目录各有 `readings.log` 与三张截图（`proven-scope.png`、
+`legend-gap.png`、`legend-gap-verdict.png`）；判定时刻截图 C 看过：成都
+Z12、点位在、产品外壳在、等待 20s 后仍无图例。项目 ruff 配置下通过，
+`git diff --check` 干净，运行后工作区无残留。
+
+### Round 5 发现逐条关闭状态
+
+| Round 5 | 状态 | 独立核实依据 |
+|---|---|---|
+| R5-P3-1 图例检测为瞬时计数 | **closed** | `:202-208`：每秒一次、至多 20s 的有界轮询，命中即止；之后再记 `PROBE_LEGEND_COUNTS` 并断言。`:210` 判定时刻另存 `legend-gap-verdict.png`。文档串与 acceptance 的口径改为「20s 有界等待内未渲染」。两 pin 轮询后均 `[0,0,0]` |
+| R5-P3-2 `proven scope` 未断言产品外壳 | **closed** | `:175-176`：断言地图标题「成都小学分布」与「设计方案候选」可见（各 20s 自动重试）；两 pin 带断言通过 |
+| R5-P3-3 `PROBE_ARTIFACTS` 不进 `readings.log` | **closed** | `:293`：在 handler 挂载后、身份行之前记录；两 pin 的 `readings.log` 首行即 `PROBE_ARTIFACTS dir=…`，次行 `PROBE_VENDOR_IDENTITY …` |
+
+### 台账复核
+
+- PR_BODY 的 Round 5 行、LEDGER 的 Round 5 处置表、acceptance 的
+  legend gap / proven scope / 未达成三段，与代码改动和 C 的读数一致，
+  未见新的过度陈述。
+- 一处仅在复审请求里、不在入库台账的措辞：请求称「readings 首行自报
+  version=…」——自 R5-P3-3 起 `PROBE_ARTIFACTS` 是首行，身份行在第二行。
+  不构成发现。
+
+### 新发现（Round 6）
+
+无。
+
+### Round 6 总裁决
+
+**PASS**。P0：0；P1：0；P2：0；P3：0。
+
+- Round 5 的 3 条可选 P3 全部 closed，均经两个 pin 原样实跑核实。
+- **可以推送并创建 PR。**（PR_BODY 的「Round 6」与「最终门禁」占位待填；
+  基线既有问题的披露请在 PR 正文保留。）

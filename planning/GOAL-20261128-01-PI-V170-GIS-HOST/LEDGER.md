@@ -119,3 +119,7 @@ C 在两个 pin 上按文档用法原样实跑入库探针（均 `1 passed, 1 xf
 | R5-P3-1 图例检测是瞬时计数，对「稍后渲染」不敏感 | 改为 20s 有界轮询后再判定；等待前后各留一张截图（`legend-gap.png` / `legend-gap-verdict.png`）。结论口径改为「20s 有界等待内未渲染」，两 pin 均 `PROBE_LEGEND_COUNTS=[0,0,0]` |
 | R5-P3-2 `proven scope` 用例名声称「产品外壳显示」但只记录不断言 | 补断言：地图标题「成都小学分布」与「设计方案候选」面板标题可见（20s 自动重试）；两 pin 均通过 |
 | R5-P3-3 nit：`PROBE_ARTIFACTS` 读数在 handler 移除后才记录 | 挪到 handler 挂载后；已进 `readings.log` |
+
+## 2026-11-29 独立审查 Round 6（C：**PASS**，P0=0 / P1=0 / P2=0 / P3=0）
+
+Round 5 的三条可选 P3 全部 closed；C 再次在两个 pin 上按文档用法原样实跑入库探针（各 `1 passed, 1 xfailed`），台账与代码、读数一致，未见过度陈述；裁定「可以推送并创建 PR」。审查闭环：六轮，P0 全程为 0；P1 在 Round 2 清零；P2 在 Round 3 清零（Round 4 的 1 条 P2 于 Round 5 关闭）；P3 于本轮清零。
