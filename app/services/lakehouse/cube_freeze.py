@@ -58,6 +58,15 @@ async def freeze_cube_comparison(
     """比较 → 物化 GTiff → numeric_raster ref → MapSpec 表达层（单事务）。"""
     from app.services.lakehouse.cube_window import CubeWindowError
 
+    # 多变目拒绝前置（review R2 P3-4）：单波段表达契约在**读之前**即可
+    # 判定 —— 不为必然拒绝的请求花有界 IO。
+    if variables is not None and len(list(variables)) > 1:
+        raise CubeWindowError(
+            f"freeze materializes a single variable (single-band expression "
+            f"contract); got {sorted(str(v) for v in variables)} — freeze "
+            "one variable at a time",
+            code="CUBE_WINDOW_VARIABLE_UNKNOWN",
+        )
     # 变量集上限由 compare 的既有闸（≤4）把守
     compare = await compare_cube_times(
         session_id, ref,

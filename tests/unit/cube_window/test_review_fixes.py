@@ -143,21 +143,22 @@ async def test_compare_time_axis_by_variable_dims(data_dir):
     from app.services.lakehouse.cube_store import write_labeled_cube
 
     sess = "sess-r1-axis-" + uuid.uuid4().hex[:8]
-    h, w, t = 4, 4, 2
+    h, w, t, b = 4, 4, 2, 2
     ref = "ref:cube/axiscube00000001"
     store = cube_store_path(sess, ref)
     store.parent.mkdir(parents=True, exist_ok=True)
     ys = [50.0 - (i + 0.5) for i in range(h)]
     xs = [100.0 + (j + 0.5) for j in range(w)]
     times = ["2024-01", "2024-02"]
-    # band0 = 1，band1 = 2（常量）；time 步进 +100 → 差值恒 100
+    # (band, time, y, x)：band0 = 1，band1 = 2（常量）；time 步进 +100
+    # → 沿 time 轴的差值恒 100。time 是第 1 轴（非 0）—— 旧实现按第 0
+    # 轴切片会错拿 band 0/1 当两期（差 -1），此即回归目标。
     arr = np.stack([
-        np.stack([np.full((h, w), 1.0), np.full((h, w), 2.0)], axis=0)
-        + 100.0 * i
-        for i in range(t)
-    ])  # (time, band, y, x)
+        np.full((h, w), 1.0 + 0.0 * j) for j in range(b)
+    ])  # (band, y, x) 基体
+    arr = np.stack([arr + 100.0 * i for i in range(t)], axis=1)  # (band, time, y, x)
     write_labeled_cube(
-        {"temp": (["time", "band", "y", "x"], arr)},
+        {"temp": (["band", "time", "y", "x"], arr)},
         {"time": times, "band": ["b0", "b1"], "y": ys, "x": xs},
         str(store),
         crs="EPSG:4326",
@@ -255,3 +256,54 @@ async def test_freeze_multi_variable_typed_refusal(data_dir, store_root, owner_r
         mutation_id="r1-freeze-0001",
     )
     assert receipt["committed"] is True
+
+
+# ── R2 补充：P3-2 CRS 别名 / P3-3 多 band 序列披露 ──────────────────
+
+
+async def test_point_series_crs_alias(data_dir):
+    """point-series 的 crs 别名归一（裸 "4326" 不再得到误导性 422）。"""
+    sess = "sess-r2-alias-" + uuid.uuid4().hex[:8]
+    cube = await build_labeled_cube(sess, data_dir)
+    receipt = await cube_point_series(sess, cube["ref"], lon=101.5, lat=48.5,
+                                      crs="4326")
+    assert receipt["variables"]["temp"]["values"] == pytest.approx(
+        [11.0, 111.0])
+
+
+async def test_point_series_multi_band_typed(data_dir):
+    """(band,time,y,x) 变量 → typed 拒绝（不静默读 band0 —— R2 P3-3）。"""
+    from app.services.artifact_registry import cube_store_path, register_artifact
+    from app.services.lakehouse.cube_store import write_labeled_cube
+
+    sess = "sess-r2-band-" + uuid.uuid4().hex[:8]
+    h, w, t, b = 4, 4, 2, 2
+    ref = "ref:cube/bandseries000001"
+    store = cube_store_path(sess, ref)
+    store.parent.mkdir(parents=True, exist_ok=True)
+    ys = [50.0 - (i + 0.5) for i in range(h)]
+    xs = [100.0 + (j + 0.5) for j in range(w)]
+    times = ["2024-01", "2024-02"]
+    arr = np.stack([np.full((h, w), 1.0 + j) for j in range(b)])
+    arr = np.stack([arr + 100.0 * i for i in range(t)], axis=1)
+    write_labeled_cube(
+        {"temp": (["band", "time", "y", "x"], arr)},
+        {"time": times, "band": ["b0", "b1"], "y": ys, "x": xs},
+        str(store),
+        crs="EPSG:4326",
+        transform=[1.0, 0.0, 100.0, 0.0, -1.0, 50.0],
+        chunks={"time": 1, "band": 1, "y": 2, "x": 2},
+    )
+    await register_artifact(
+        sess, artifact_id=ref, artifact_type="lakehouse_cube",
+        producer_capability="lakehouse.cube_build",
+        producer_tool="write_labeled_cube",
+        descriptor={"feature_count": t},
+        metadata={"title": "band-series", "times": times,
+                  "cube_id": "bandseries000001"},
+    )
+    with pytest.raises(CubeWindowError) as ei:
+        await cube_point_series(sess, ref, lon=101.5, lat=48.5,
+                                variables=["temp"])
+    assert ei.value.code == "CUBE_WINDOW_BBOX_INVALID"
+    assert "band" in str(ei.value)

@@ -8,8 +8,9 @@
   cube 仅接受 labeled 投影 ``require_aligned`` 通过的对 —— V6 双 cube
   无对齐入口，typed 拒绝（提示先经既有 revise/重建通道），错位像元
   永不相减；
-- **单位红线**：比较变量 units 声明不一致 → warning + 调用方显式
-  ``assume_compatible`` 才放行（无声明 = unknown，如实披露不臆造）；
+- **单位纪律**：units 未声明 → warning 诚实 unknown（不臆造）；
+  调用方显式 ``assume_compatible`` 放行并永久披露（跨变量单位的自动
+  mismatch **检测不存在** —— 不冒充能做物理量纲校验）；
 - **除零诚实**：ratio / relative_change 的零基 / nodata 基 → NaN 掩膜
   （绝不补 0 / 补 1），回执披露 NaN 像元数与缺失率；
 - **有界**：变量数 ≤4、cells ≤ 既有窗口预算；结果随 receipt 返回
@@ -26,6 +27,7 @@ import numpy as np
 from app.services.lakehouse.cube_window import (
     CubeWindowError,
     _axis_time_labels,
+    _normalize_crs,
     _center_match_slices,
     _coords_from_summary,
     _cube_store_path,
@@ -268,8 +270,10 @@ async def compare_cube_times(
             vd = spec.get("dims") if isinstance(spec, Mapping) else (spec or [])
             var_dims[str(name)] = [str(d) for d in vd]
         if not attrs.get("labeled"):
+            # V6：每 band 一个 (time,y,x) 数组 —— band 是跨数组维，不在
+            # 单数组 dims 里（投影的 "data" 变量键与 band 名不一致）。
             for name in raw:
-                var_dims.setdefault(str(name), ["time", "band", "y", "x"])
+                var_dims.setdefault(str(name), ["time", "y", "x"])
 
         units_warnings: List[str] = []
         data: Dict[str, Any] = {}
@@ -456,7 +460,8 @@ async def _cube_point_series_inner(
 
         try:
             xs, ys = _warp_transform(
-                str(crs), str(crs_cube), [float(lon)], [float(lat)],
+                _normalize_crs(str(crs)), _normalize_crs(str(crs_cube)),
+                [float(lon)], [float(lat)],
             )
         except Exception as e:  # noqa: BLE001 — rasterio 异常归一
             raise CubeWindowError(
@@ -523,8 +528,9 @@ async def _cube_point_series_inner(
         vd = spec.get("dims") if isinstance(spec, Mapping) else (spec or [])
         var_dims[str(name)] = [str(d) for d in vd]
     if not attrs.get("labeled"):
+        # V6：每 band 一个 (time,y,x) 数组（band 是跨数组维）。
         for name in wanted:
-            var_dims.setdefault(str(name), ["time", "band", "y", "x"])
+            var_dims.setdefault(str(name), ["time", "y", "x"])
     for name in wanted:
         if name not in raw:
             continue
@@ -533,6 +539,16 @@ async def _cube_point_series_inner(
             raise CubeWindowError(
                 f"variable {name!r} has dims {dims} without a time axis — "
                 "point series is undefined for it",
+                code="CUBE_WINDOW_BBOX_INVALID",
+            )
+        extra_axes = [d for d in dims if d not in ("time", "y", "x")]
+        if extra_axes:
+            # 单 cell 序列无法同时呈现多 band/polarization —— typed 拒绝
+            # 而非静默读 band0（review R2 P3-3：诚实失败优于伪造）。
+            raise CubeWindowError(
+                f"variable {name!r} has extra axes {extra_axes} — point "
+                "series reads one (time,y,x) cell; select a single band "
+                "variable or use compare",
                 code="CUBE_WINDOW_BBOX_INVALID",
             )
         arr = np.asarray(raw[name], dtype="float64")

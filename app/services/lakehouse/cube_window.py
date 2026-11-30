@@ -1066,12 +1066,12 @@ def _open_viewport_sync(
         variables_receipt[str(name)] = meta
 
     approx_bytes = int(sum(int(arr.nbytes) for arr in payload.values()))
-    warnings: List[str] = list(clamp_notes)
+    receipt_warnings: List[str] = list(clamp_notes)
     if wanted_vars and len(payload) != len(var_names):
-        warnings.append("variable post-filter applied after a full-scope "
-                        "budget read")
+        receipt_warnings.append("variable post-filter applied after a "
+                                "full-scope budget read")
     if bbox_match == "center":
-        warnings.append(
+        receipt_warnings.append(
             "bbox matched by cell centers (grid not invertible to extents) — "
             "viewport edges may lack boundary cells"
         )
@@ -1119,7 +1119,7 @@ def _open_viewport_sync(
             "chunk_bytes": plan["plan"].get("touched_bytes"),
             "approx_bytes": approx_bytes,
         },
-        "warnings": warnings,
+        "warnings": receipt_warnings,
         "cache": {"hit": False, "key": key},
     }
     if use_cache:
