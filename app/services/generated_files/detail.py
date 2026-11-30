@@ -542,7 +542,7 @@ async def _detail_brief(
     *,
     authorized_session: Optional[str] = None,
 ) -> GeneratedFileDetail:
-    from app.models.db_model import MapBriefRelease
+    from app.models.map_brief import MapBriefRelease
 
     release_id, _, facts = rest.partition(":")
     row = await db.get(MapBriefRelease, release_id)

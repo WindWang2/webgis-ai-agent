@@ -227,7 +227,7 @@ async def _brief_release_payload(db: AsyncSession, file_id: str) -> bytes:
     """brief 兑换（授权已过解析器；CAS digest 校验读，载荷有界）。"""
     import json as _json
 
-    from app.models.db_model import MapBriefRelease
+    from app.models.map_brief import MapBriefRelease
     from app.services.durable_blob_store import get_filesystem_blob_store
 
     release_id, _, facts = file_id.split(":", 1)[1].partition(":")
@@ -338,7 +338,7 @@ async def download_batch_archive(
         claims.binding.startswith("u:") and claims.binding[2:] == user_id
     ):
         raise HTTPException(status_code=404, detail="下载票据无效或已过期")
-    registered = _BATCH_ARCHIVE_S.pop(file_id, None)
+    registered = _BATCH_ARCHIVE_S.pop(str(file_id), None)
     if registered is None:
         raise HTTPException(status_code=404, detail="收取包不存在或已清理")
     path, _sig, _binding, _exp, size = registered
