@@ -82,12 +82,12 @@ COPY --from=pi-builder /app/vendor/pi/node_modules/jiti ./vendor/pi/node_modules
 # 基线；alpine 的 musl 二进制不可用）只复制 node 单二进制 —— 运行时只需
 # `node server.js` 与 Pi RPC 的 `node rpc-entry.js`，npm/corepack 不入
 # 镜像以控制体积。digest 与 Dockerfile.prod 的 node-runtime 阶段一致。
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS node-runtime
+FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS node-runtime
 
 # Stage 4c: Pi RPC runtime builder（ADR-0282；同 Dockerfile.prod 的
 # pi-builder —— bundle 及其锁定的 jiti 扩展加载器；backend-builder（compose api 目标）
 # 与 runner 两个消费者都复制该目录）。
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS pi-builder
+FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS pi-builder
 WORKDIR /app
 COPY vendor/pi/package.json vendor/pi/package-lock.json ./vendor/pi/
 RUN cd vendor/pi && npm ci --no-audit --no-fund && rm -rf node_modules
