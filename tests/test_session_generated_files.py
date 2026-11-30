@@ -2,6 +2,8 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
+import json
+
 import pytest
 from fastapi import FastAPI, HTTPException, Request
 from httpx import ASGITransport, AsyncClient
@@ -489,3 +491,102 @@ async def test_ticket_delivery_member_and_report(catalog):
     anon = await client.post(
         "/api/v1/files/download-ticket", json={"file_id": "report:ready"})
     assert anon.status_code == 401
+
+
+# ── GOAL-20261130-02 WP4：批量收取与安全预览 ─────────────────────────
+
+async def test_batch_collection_builds_authorized_zip(catalog):
+    client, _ = catalog
+    response = await client.post(
+        "/api/v1/files/batch-collection",
+        json={"file_ids": ["ref:export/result.pdf", "report:ready",
+                           "delivery:21:city-21.csv",
+                           "ref:export/guest.png", "report:processing"]},
+        headers=OWNER,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    accepted_ids = [i["file_id"] for i in body["accepted"]]
+    rejected_ids = [i["file_id"] for i in body["rejected"]]
+    # guest.png（他人会话 owner）与 processing（无字节）typed 拒绝。
+    assert set(rejected_ids) == {"ref:export/guest.png", "report:processing"}
+    assert set(accepted_ids) == {"ref:export/result.pdf", "report:ready", "delivery:21:city-21.csv"}
+    assert body["archive_url"] and body["archive_url"].startswith("/api/v1/files/batch-download?")
+    # 整包兑换（同一授权调用方）。
+    archive = await client.get(body["archive_url"], headers=OWNER)
+    assert archive.status_code == 200
+    import io as _io
+    import zipfile as _zipfile
+    with _zipfile.ZipFile(_io.BytesIO(archive.content)) as zf:
+        names = zf.namelist()
+        assert "manifest.json" in names
+        manifest = json.loads(zf.read("manifest.json"))
+        assert manifest["kind"] == "webgis-batch-collection"
+        assert len(manifest["members"]) == 3
+        assert any(m["file_id"] == "delivery:21:city-21.csv" for m in manifest["members"])
+        # 成员字节与单文件一致（收发对账）。
+        pdf_entry = next(m["entry"] for m in manifest["members"] if m["file_id"] == "ref:export/result.pdf")
+        assert zf.read(pdf_entry) == b"result.pdf"
+    # 无 STORED 二次压缩纪律：member entry compress_type == 0（STORED）。
+    with _zipfile.ZipFile(_io.BytesIO(archive.content)) as zf:
+        for info in zf.infolist():
+            if info.filename != "manifest.json":
+                assert info.compress_type == 0
+    # 整包票据不可重复兑换（一次性登记，防重放盘剥）。
+    replay = await client.get(body["archive_url"], headers=OWNER)
+    assert replay.status_code == 404
+
+
+async def test_preview_bounded_text_geojson_and_unknown(catalog, tmp_path):
+    client, _ = catalog
+    from app.services import export_paths
+
+    # CSV：有界行 + 截断标注。
+    csv_path = export_paths.exports_root() / "preview_test.csv"
+    rows = "id,name\n" + "\n".join(f"{i},行{i}数据" for i in range(500))
+    csv_path.write_text(rows, encoding="utf-8")
+    export_storage.set_export_owner("preview_test.csv", "alice")
+    records_preview = catalog_module = None  # noqa: F841 — 占位避免误用
+    resp = await client.get(
+        "/api/v1/files/preview", params={"file_id": "ref:export/preview_test.csv"},
+        headers=OWNER)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["media_type"].startswith("text/")
+    assert body["truncated"] is True
+    assert body["content"].count("\n") <= 201
+    # geojson：结构化画像（bbox/count/字段/样例）。
+    geo_path = export_paths.exports_root() / "preview_test.geojson"
+    geo_path.write_text(json.dumps({
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "properties": {"school": "a", "n": 1},
+             "geometry": {"type": "Point", "coordinates": [104.0, 30.5]}},
+            {"type": "Feature", "properties": {"school": "b"},
+             "geometry": {"type": "Point", "coordinates": [104.2, 30.7]}},
+        ],
+    }), encoding="utf-8")
+    export_storage.set_export_owner("preview_test.geojson", "alice")
+    geo = await client.get(
+        "/api/v1/files/preview", params={"file_id": "ref:export/preview_test.geojson"},
+        headers=OWNER)
+    geo_body = geo.json()
+    assert geo_body["geo"]["feature_count"] == 2
+    assert geo_body["geo"]["bbox"] == [104.0, 30.5, 104.2, 30.7]
+    assert "school" in geo_body["geo"]["fields"]
+    # report 下载路径在 REPORT_DIR 下 —— 文本预览走 report resolver。
+    # （report:ready 的 md 文件在 fixture 里已存在。）
+    rp = await client.get(
+        "/api/v1/files/preview", params={"file_id": "report:ready"}, headers=OWNER)
+    assert rp.status_code == 200
+    assert rp.json()["content"] == "report bytes"
+    # 未知格式（pdf 无预览内容分支）→ typed 仅下载（content=None）。
+    pdf = await client.get(
+        "/api/v1/files/preview", params={"file_id": "ref:export/result.pdf"},
+        headers=OWNER)
+    assert pdf.json()["content"] is None
+    # 他人文件 → 404。
+    deny = await client.get(
+        "/api/v1/files/preview", params={"file_id": "ref:export/guest.png"},
+        headers=OWNER)
+    assert deny.status_code == 404

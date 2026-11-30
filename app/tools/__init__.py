@@ -112,6 +112,8 @@ _TOOL_MODULES = [
     ("app.tools.data_fabric_tools", "register_data_fabric_tools"),
     # G18：ref 驱动的多格式数据成果交付工具面（预览/提交/回执/能力）
     ("app.tools.data_delivery_tools", "register_data_delivery_tools"),
+    # GOAL-20261130-02：生成文件目录工具面（列表/详情/收取资格；refs-only）
+    ("app.tools.generated_files_tools", "register_generated_files_tools"),
     # GOAL-02：OGC 开放服务与远程资产工具面（发现/coverage 读/COG 物化/瓦片上图）
     ("app.tools.ogc_service_tools", "register_ogc_service_tools"),
     ("app.tools.data_discovery", "register_data_discovery_tools"),

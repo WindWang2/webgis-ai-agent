@@ -18,6 +18,7 @@ EXPORT_MEDIA_TYPES: dict[str, str] = {
     ".zip": "application/zip",
     ".geojson": "application/geo+json",
     ".json": "application/json",
+    ".csv": "text/csv; charset=utf-8",
     ".svg": "image/svg+xml",
 }
 

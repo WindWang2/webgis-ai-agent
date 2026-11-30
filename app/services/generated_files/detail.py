@@ -90,7 +90,10 @@ def _lifecycle(
 async def _own_session(
     db: AsyncSession, session_id: str, user_id: Optional[str], owner_token: Optional[str],
 ) -> None:
-    await verify_session_owner(db, session_id, user_id=user_id, owner_token=owner_token)
+    try:
+        await verify_session_owner(db, session_id, user_id=user_id, owner_token=owner_token)
+    except Exception as exc:  # noqa: BLE001 — 404/403/DB 瞬态统一 typed 404
+        raise FileResolutionError("forbidden_session") from exc
 
 
 def _evidence_from_path(
