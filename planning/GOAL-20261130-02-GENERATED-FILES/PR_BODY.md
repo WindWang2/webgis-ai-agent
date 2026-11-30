@@ -53,7 +53,7 @@
 
 ## Review 发现与修复（R1/R2）
 
-见 `planning/GOAL-20261130-02-GENERATED-FILES/REVIEW_R1.md` / `REVIEW_R2.md`（三向独立评审：correctness/security/UI-e2e；修复逐条 confirmed 处置 + 回归测试）。
+**R1（三向独立评审：correctness/安全并发/UI-e2e，均未参与实现）**：无 P0、无越权/注入/穿越。4×P1（georef 票据通道断裂、AsyncSession 并发、批量包双泄漏、匿名 delivery 兑换死路）+ 12×P2 + 全部 P3 已逐条 confirmed 修复并附盲区回归（georef 全链 / 匿名 delivery sha 对账 / sessionless 409 / evidence 缓存污染）；2 项 partia（旧面板 lockstep 部署假设、delivery service LIMIT 改造属他线只读面）与 3 项 deferred（chat 链接无稳定 id、progress 展示、API_BASE 分域单测）如实记录于 `REVIEW_R1.md` 处置矩阵。**R2**：独立复审人对 R1 修复 diff 复审 + 核心测试交叉复跑 + 跨线冲突检查，结论见 `REVIEW_R2.md`。
 
 ## 风险与后续依赖
 
