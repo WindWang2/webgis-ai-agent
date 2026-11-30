@@ -98,9 +98,15 @@ PR 再生成修复）。详见 TESTS.md 附 master 复现证据。
 
 ## 审查发现与修复
 
-R1（独立 3-reviewer correctness/security/UI 真链评审）与 R2 结论见
-`planning/…/REVIEW_R1.md` / `REVIEW_R2.md`；逐条 confirmed/disproved
-处置记录在同一文件。
+R1（独立 3-reviewer：A 正确性/架构、B 安全/并发、C UI/真链/测试盲区）
+共 25 项发现：**22 confirmed-fixed**（commit 25033607d——事件循环阻塞
+三处、kill switch 谎报 up_to_date、无锁读 None 竞窗、ring 噪音、池截断
+诚实、deprecate 并发幂等 + canonical version、blocked 分支确定性测试、
+journey 接入 nightly 车道等）、**3 confirmed-wontfix**（快照 churn 流程项、
+refresh.py 既有缓存写入风格、ADR-0100 supersession 标注——均已披露）。
+R2（全新独立复审：最终 diff 重读 + 反例攻击 + 核心测试交叉运行 + 跨线
+冲突核验）结论见 `planning/…/REVIEW_R2.md`。逐条处置在
+`planning/…/REVIEW_R1.md`。
 
 ## 风险与后续
 

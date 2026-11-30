@@ -31,6 +31,22 @@
 - 早前一次 `compile→init_tools→load_skills→refresh` 自死锁（threading.Lock
   不可重入）在回归批跑中暴露并修复（非阻塞取锁）。
 
+## 流程教训（R1-C7）
+
+openapi.json 是单文件整体再生成：本线基线时快照已落后 master（#2300-#2310
+未再生成），本线再生成把基线漂移一并卷入 PR diff（34k 行 churn）。并行线
+各自 rebase 后重生成必然在此文件冲突——唯一收敛方式是合并后统一重跑
+`API_SNAPSHOT_UPDATE=1`。后续批次建议：重基线的线在 PR 前置说明里声明
+"快照需合并后统一重生成"，或把基线漂移修复拆独立先行 PR。
+
+## R1/R2 摘要
+
+- R1（三 reviewer，25 项发现）：22 confirmed-fixed（commit 25033607d）、
+  3 confirmed-wontfix（快照 churn 流程项 / refresh.py 既有缓存写入风格 /
+  ADR-0100 supersession 标注）——见 REVIEW_R1.md。
+- R2：独立复审 + 反例攻击 + 核心测试交叉运行 + 跨线冲突核验，
+  结论见 REVIEW_R2.md。
+
 ## 已知阻塞/未完成
 
 无核心验收阻塞。见 TESTS.md 的 baseline 失败清单（非本线回归，均有
