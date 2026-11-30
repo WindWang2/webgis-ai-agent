@@ -59,3 +59,20 @@ TS2399×3 —— master 上已存在（在 raster-cube worktree 上同样复现�
 - guides 收集 32 组件：p95 < 2ms ✅
 - 32 组件全帧 diffPlans：p95 < 16ms ✅
 - 绝对时序仅在吞吐校准 ≥ 0.2MB/ms 的进程内可信（低于即 SKIP，纪律同 raster-timeline）。
+
+## 终验口径（2026-12-01 补充）
+
+| 门禁 | 命令 | 结果 |
+|---|---|---|
+| 前端 vitest 全量（本域+i18n 守卫） | `pnpm vitest run lib/print-layout components/workbench/print-layout-{panel,overlay}.test.tsx test/i18n` | **114 passed (16 files)** |
+| 前端 tsc | `pnpm exec tsc --noEmit` | 干净（j28 基线失败除外，03 线文件） |
+| 前端 eslint（全部触碰文件） | 见 LEDGER | 0 error 0 warning |
+| 浏览器旅程 j53 | `playwright test j53` | **2 passed**（拖动→最小 op CAS、Esc、键盘 nudge、草稿预览徽标、导出下载、暗色） |
+| 邻近 journey 回归 | `playwright test j16` | 1 passed（studio 改动无副作用） |
+| 后端全量本域 | direct_authoring + paper_production + journey + apply_chain + tools | **31 passed** |
+| G34 oracle 回归 | print_layout_authoring + pi_journey | **39 passed, 1 env-skip** |
+| ruff（本线文件） | `ruff check <本线文件>` | **All checks passed** |
+| ruff（repo-wide, ci-local --fast 同命令） | master 同环境同命令 | **基线即红：26 个 ::error 全在他人线既有文件**（lakehouse rs_cube E741、test_r1/r2、tests/unit/lib 等）；本线引入的 2 个 F401 已修，未批量修他人文件（边界纪律） |
+| ci-local --fast 其余 lane | eslint/typecheck/vitest | 手动逐一跑过（见上）；脚本在 ruff lane 因基线红提前退出，如实记录 |
+
+**修正记录**：journey 排障发现并修复两个真实产品缺陷（层叠陷阱、指针委托缺失）与一个测试基建缺陷（stub glob 缺 `**`），全部证据与机制写进 DECISIONS/代码注释。
