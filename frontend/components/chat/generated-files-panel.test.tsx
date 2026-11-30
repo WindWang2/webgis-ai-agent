@@ -120,6 +120,7 @@ describe('GeneratedFilesPanel', () => {
       ownerToken: 'owner-a',
       signal: expect.any(AbortSignal),
       sizeBytes: map.size_bytes,
+      sessionId: null,
     });
     fireEvent.click(button);
     await waitFor(() => expect(button).toBeEnabled());

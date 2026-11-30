@@ -117,14 +117,16 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
  */
 export async function requestDownloadTicket(
   fileId: string,
-  options: Pick<ApiFetchOptions, 'ownerToken' | 'signal'> = {},
+  options: Pick<ApiFetchOptions, 'ownerToken' | 'signal'> & { sessionId?: string | null } = {},
 ): Promise<{ ticketUrl: string; expiresAt: number; filename: string; sizeBytes: number | null }> {
+  // R2 F-2：georef 等会话锚权威需要解析 hint —— mint 失败时调用方仍可
+  // 回退 Blob 路径（downloadWithTicketFallback 已兜底）。
   const response = await apiFetch<{ ticket_url: string; expires_at: number; filename: string; size_bytes: number | null }>(
     '/api/v1/files/download-ticket',
     {
       ...options,
       method: 'POST',
-      body: { file_id: fileId },
+      body: { file_id: fileId, session_id: options.sessionId || undefined },
     },
   );
   return {
@@ -172,6 +174,8 @@ export async function downloadWithTicketFallback(
     filename?: string;
     fallbackFilename?: string;
     sizeBytes?: number | null;
+    /** georef 等会话锚权威的解析 hint（随 mint body 透传）。 */
+    sessionId?: string | null;
   } = {},
 ): Promise<'native' | 'blob'> {
   const fallbackName = options.filename ?? options.fallbackFilename;
@@ -181,6 +185,7 @@ export async function downloadWithTicketFallback(
       const { ticketUrl } = await requestDownloadTicket(fileId, {
         ownerToken: options.ownerToken,
         signal: options.signal,
+        sessionId: options.sessionId,
       });
       options.signal?.throwIfAborted();
       triggerNativeDownload(ticketUrl, options.filename ?? fallbackName);

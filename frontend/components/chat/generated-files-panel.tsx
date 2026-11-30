@@ -222,12 +222,17 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
       // GOAL-20261130-02：大文件走票据+原生导航（字节不进 JS 堆，浏览器
       // 接管进度/续传）；小文件保持 Blob 路径。native 分支成功即"已发起
       // 下载"——浏览器落盘结果不在前端可观测面，不虚报"已保存"。
+      // georef 条目的下载 URL 携带 session_id（会话锚权威的解析 hint）。
+      const geoSession = file.download_url?.match(/[?&]session_id=([^&]+)/)?.[1];
       const channel = await downloadWithTicketFallback(file.id, {
         url: file.download_url,
         fallbackFilename: file.name,
         ownerToken,
         signal: controller.signal,
         sizeBytes: file.size_bytes,
+        sessionId: file.source === 'georef'
+          ? (geoSession ? decodeURIComponent(geoSession) : sessionId)
+          : null,
       });
       if (channel === 'native' && !controller.signal.aborted) {
         setStartedNotice(t('downloadStarted', { name: file.name }));

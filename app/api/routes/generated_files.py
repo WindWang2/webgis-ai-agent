@@ -178,13 +178,6 @@ async def mint_download_ticket(
         range_requests=detail.capabilities.range_requests,
         inline_downgraded=inline_downgraded,
     )
-    url, exp = tickets.ticket_url(
-        req.file_id, binding, disposition=req.disposition)
-    return DownloadTicketResponse(
-        ticket_url=url, expires_at=exp, filename=detail.name,
-        size_bytes=detail.evidence.size_bytes, media_type=detail.media_type,
-        range_requests=detail.capabilities.range_requests,
-    )
 
 
 @router.get("/files/download")

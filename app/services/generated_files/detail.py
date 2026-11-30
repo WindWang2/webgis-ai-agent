@@ -163,7 +163,9 @@ async def _detail_export(
         raise FileResolutionError("forbidden")
     exists = path.is_file() and not path.is_symlink()
     record: Optional[artifact_registry.ArtifactRecord] = None
-    probe_session = session_hint or session_id
+    # R2 F-3：元数据 probe 只用**授权链派生**的会话（owner sidecar 或票据
+    # 断言），忽略外来 hint —— 防"猜中他者会话 id + 同名 ref"的窄探测面。
+    probe_session = session_id
     if probe_session:
         try:
             record = await artifact_registry.get_artifact(probe_session, ref)
