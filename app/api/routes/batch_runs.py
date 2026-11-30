@@ -388,6 +388,7 @@ def _bounded_child_status(children: list) -> list:
             "labels": dict(r.get("labels") or {}),
             "instance_id": str(r.get("instance_id") or "")[:64],
             "child_session": str(r.get("child_session") or "")[:96],
+            "reuse_nodes": int(r.get("reuse_nodes") or 0),
             "output_refs": {
                 str(k)[:64]: str(v)[:96]
                 for k, v in list((r.get("output_refs") or {}).items())[:4]

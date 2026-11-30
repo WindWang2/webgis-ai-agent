@@ -145,6 +145,10 @@ class TestBuildSummary:
         assert out2["totals"]["row_count"]["sum"] == 7
         assert out2["totals"]["row_count"]["unit"] == "count"
         assert out2["totals"]["row_count"]["children_counted"] == 2
+        # 逐 child 值在 rows[].metrics（扁平；持久深度预算内）
+        got = {r["child_key"]: r["metrics"]["row_count"]
+               for r in out2["rows"]}
+        assert got == {"a": 3.0, "b": 4.0}
         assert out2["totals_reason"] == ""
 
     def test_partial_success_blocks_totals(self) -> None:
@@ -178,5 +182,5 @@ class TestBuildSummary:
         out = asyncio.run(build_summary(
             _manifest(summary_fields=fields, region_disjoint=True), receipts))
         row = out["rows"][0]
-        assert row["metrics"]["row_count"]["value"] is None
-        assert row["metrics"]["row_count"]["reason"] == "output_unreadable"
+        assert row["metrics"]["row_count"] is None
+        assert row["metric_reasons"]["row_count"] == "output_unreadable"

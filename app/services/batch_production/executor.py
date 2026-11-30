@@ -198,9 +198,12 @@ async def default_child_runner(
                     f"BIND_{first[1].get('code', 'FAILED')}",
                     f"node {first[0]!r}: {first[1].get('code', '')}")
 
-        # 4) 运行（既有 runtime；取消经 cancel_requested 收敛）
+        # 4) 运行（既有 runtime；取消经 cancel_requested 收敛）。
+        # param_values 必须显式传递 —— run_model_instance 缺省 {} 会按包
+        # 默认执行（sweep 子实例会全部按默认参数算，指纹相同 → 假复用）。
         result = await authoring.run_model_instance(
             instance_id=instance_id, owner_scope=ctx["owner_scope"],
+            param_values=dict(spec.get("param_values") or {}),
             deadline_s=ctx["deadline_per_child_s"])
         run_summary = result.get("run") or {}
         status = str(run_summary.get("status") or "")
@@ -211,8 +214,13 @@ async def default_child_runner(
         receipt["error_detail"] = str(run_summary.get("error_detail")
                                       or final_inst.get("error_detail")
                                       or "")[:200]
-        # 5) 产物 refs + 复用计数（有界投影）
-        nodes = final_inst.get("nodes") or run_summary.get("nodes") or []
+        # 5) 产物 refs + 复用计数（有界投影；instance record 不含 nodes，
+        #    直接读 store —— receipt 的 output_refs 是汇总/审计的事实源）
+        try:
+            nodes = await asyncio.to_thread(
+                runtime.store.get_nodes, instance_id)
+        except Exception:  # noqa: BLE001 — 投影失败保留其余 receipt 字段
+            nodes = []
         out_refs: Dict[str, str] = {}
         reuse_count = 0
         for n in nodes:
@@ -257,17 +265,33 @@ class ChildFailure(Exception):
 
 
 def summarize_receipts(receipts: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """计数按**每 child 最新 attempt**（重试历史如实保留、不污染分母）。
+
+    - ``children_total`` = 逻辑 child 数（去重 child_key）；
+    - receipts 数组可含历史 attempt 行（审计链），计数千籍取各 child
+      attempt 最大行的状态；
+    - 成功分母只计真实 succeeded；失败/取消/跳过不折算、不填 0。
+    """
+    latest: Dict[str, Dict[str, Any]] = {}
+    for r in receipts:
+        key = str(r.get("child_key") or "")
+        if not key:
+            continue
+        prev = latest.get(key)
+        if prev is None or int(r.get("attempt") or 0) >= int(
+                prev.get("attempt") or 0):
+            latest[key] = r
     counts: Dict[str, int] = {
         "succeeded": 0, "failed": 0, "cancelled": 0, "skipped": 0,
         "unknown": 0}
-    for r in receipts:
+    for r in latest.values():
         status = str(r.get("status") or "unknown")
         counts[status if status in counts else "unknown"] += 1
     return {
-        "children_total": len(receipts),
+        "children_total": len(latest),
         "counts": counts,
-        "denominator_note": "成功分母只计真实 succeeded；失败/取消/跳过"
-                            "不折算、不填 0。",
+        "denominator_note": "成功分母只计真实 succeeded（每 child 取最新 "
+                            "attempt）；失败/取消/跳过不折算、不填 0。",
     }
 
 

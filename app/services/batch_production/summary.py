@@ -29,6 +29,7 @@ _MAX_PAYLOAD_BYTES = 1_000_000
 async def extract_metric(
     field: str, output_refs: Dict[str, str],
     input_map: Dict[str, str], child_session: str,
+    *, node_id: str = "",
 ) -> Tuple[Optional[float], str]:
     """从 child 输出（优先）或绑定输入回退提取标量度量。
 
@@ -41,7 +42,7 @@ async def extract_metric(
     """
     if not field:
         return None, "field_not_declared"
-    ref = _resolve_ref(field, output_refs, input_map)
+    ref = _resolve_ref(field, output_refs, input_map, node_id=node_id)
     if not ref:
         return None, "output_unreadable"
     from app.services.session_data import session_data_manager
@@ -61,9 +62,11 @@ async def extract_metric(
 
 
 def _resolve_ref(field: str, output_refs: Dict[str, str],
-                 input_map: Dict[str, str]) -> str:
-    """field → ref：具名节点输出优先，否则首个输出，再退首个输入。"""
+                 input_map: Dict[str, str], *, node_id: str = "") -> str:
+    """声明节点输出优先 → 字段名同名节点 → 首个输出 → 首个输入。"""
     for source in (output_refs, input_map):
+        if node_id and node_id in source:
+            return str(source[node_id])
         if field in source:
             return str(source[field])
         vals = [v for v in source.values() if v]
@@ -78,8 +81,17 @@ def _scalar_from_payload(field: str, payload: Any) -> Tuple[Optional[float],
         feats = payload.get("features") if isinstance(payload, dict) else None
         if isinstance(feats, list):
             return float(len(feats)), ""
+        rows = payload.get("rows") if isinstance(payload, dict) else None
+        if isinstance(rows, list):
+            return float(len(rows)), ""
         if isinstance(payload, list):
             return float(len(payload)), ""
+        return None, "output_not_scalar"
+    # 统计表形态（analysis 节点产物：{"type":"table","rows":[{...}]}）
+    if isinstance(payload, dict) and isinstance(payload.get("rows"), list):
+        rows = payload["rows"]
+        if len(rows) == 1 and isinstance(rows[0], dict):
+            return _num(rows[0].get(field))
         return None, "output_not_scalar"
     if isinstance(payload, dict):
         feats = payload.get("features")
@@ -110,6 +122,17 @@ async def build_summary(manifest: Dict[str, Any],
     """receipts → 汇总投影（行 + 计数 + 可比性裁决；仅 session ref 读）。"""
     fields = [f for f in (manifest.get("summary_fields") or [])
               if isinstance(f, dict)]
+    # 每 child 取最新 attempt（重试历史行保留在 receipts，不进汇总行）
+    latest: Dict[str, Dict[str, Any]] = {}
+    for r in receipts:
+        key = str(r.get("child_key") or "")
+        if not key:
+            continue
+        prev = latest.get(key)
+        if prev is None or int(r.get("attempt") or 0) >= int(
+                prev.get("attempt") or 0):
+            latest[key] = r
+    receipts = list(latest.values())
     sorted_receipts = sorted(
         receipts,
         key=lambda r: (str(r.get("labels") or {}),
@@ -117,7 +140,9 @@ async def build_summary(manifest: Dict[str, Any],
     rows: List[Dict[str, Any]] = []
     for r in sorted_receipts:
         status = str(r.get("status") or "unknown")
-        metrics: Dict[str, Dict[str, Any]] = {}
+        metrics: Dict[str, Optional[float]] = {}
+        metric_reasons: Dict[str, str] = {}
+        metric_units: Dict[str, str] = {}
         if status == "succeeded" and fields:
             for f in fields:
                 name = str(f.get("field") or "")
@@ -126,17 +151,21 @@ async def build_summary(manifest: Dict[str, Any],
                 value, reason = await extract_metric(
                     name, dict(r.get("output_refs") or {}),
                     dict(r.get("input_map") or {}),
-                    str(r.get("child_session") or ""))
-                metrics[name] = {
-                    "value": value,
-                    "unit": str(f.get("unit") or ""),
-                    "reason": reason,
-                }
+                    str(r.get("child_session") or ""),
+                    node_id=str(f.get("node_id") or ""))
+                metrics[name] = value
+                if reason:
+                    metric_reasons[name] = reason
+                metric_units[name] = str(f.get("unit") or "")
+        # 扁平形状（jobs redaction MAX_DEPTH=6：metrics.value 必须落在
+        # 深度 ≤6；嵌套 {value,unit,reason} 会被截成 [TRUNCATED_DEPTH]）
         rows.append({
             "child_key": str(r.get("child_key") or ""),
             "labels": dict(r.get("labels") or {}),
             "status": status,
             "metrics": metrics,
+            "metric_reasons": metric_reasons,
+            "metric_units": metric_units,
             "error_code": str(r.get("error_code") or "")[:64] or None,
             "instance_id": str(r.get("instance_id") or "")[:64] or None,
             "output_refs": {
@@ -174,26 +203,26 @@ async def build_summary(manifest: Dict[str, Any],
 
 def _sum_rows(fields: List[Dict[str, Any]],
               rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """跨 child 求和（扁平 totals；by_child 不落持久投影 —— 逐 child 值
+    已在 rows[].metrics，result_summary 深度预算有限）。"""
     totals: Dict[str, Any] = {}
     for f in fields:
         name = str(f.get("field") or "")
         if not name:
             continue
-        values = [(r["labels"], r["metrics"].get(name, {}))
+        values = [(r["metric_units"].get(name, ""),
+                   r["metrics"].get(name))
                   for r in rows if r["status"] == "succeeded"]
-        measured = [(l, m) for l, m in values
-                    if m.get("value") is not None]
+        measured = [(u, v) for u, v in values if v is not None]
         if len(measured) != len(values) or not measured:
             return {}  # 任一成功 child 缺度量 → 全体不可求和（诚实阻断）
-        units = {str(m.get("unit") or "") for _, m in measured}
+        units = {str(u or "") for u, _ in measured}
         if len(units) != 1:
             return {}
         totals[name] = {
-            "sum": float(sum(m["value"] for _, m in measured)),
+            "sum": float(sum(v for _, v in measured)),
             "unit": units.pop(),
             "children_counted": len(measured),
-            "by_child": {str((l or {}).get("region") or i): m["value"]
-                         for i, (l, m) in enumerate(measured)},
         }
     return totals
 

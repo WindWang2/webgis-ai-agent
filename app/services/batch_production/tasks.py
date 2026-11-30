@@ -77,12 +77,29 @@ def retry_batch_child_task(
     from app.services.batch_production.child_retry import execute_child_retry
     from app.services.jobs.worker import AlreadyFinished, durable_job, finish_job
 
-    _ = job_id  # 重试 job 自身 id（durable_job 语义需要）
-    if parent_job_id is None or not child_key or not manifest:
-        return {"status": "rejected",
-                "message": "child retry requires parent_job_id/child_key/manifest"}
+    _ = parent_job_id, child_key, attempt, manifest  # 兼容直传（eager 测试）
     try:
         with durable_job(int(job_id), celery_task=self) as job:
+            # 参数事实源 = 本重试 job 行的 parameters（提交面写入）——
+            # task kwargs 只注入 job_id（submit_durable_job 纪律），
+            # 大 manifest 走行内 JSON 不进消息体（无 dispatch 截断风险）。
+            if not (parent_job_id and child_key and manifest):
+                from app.services.jobs.store import DurableJobStore
+                from app.tools._utils import db_session
+
+                with db_session() as db:
+                    row = DurableJobStore.get_sync(db, int(job_id))
+                    params = getattr(row, "parameters", None) or {}
+                parent_job_id = params.get("parent_job_id")
+                child_key = str(params.get("child_key") or "")
+                attempt = int(params.get("attempt") or 1)
+                manifest = params.get("manifest")
+            if not (parent_job_id and child_key and manifest):
+                finish_job(int(job_id), result={
+                    "status": "rejected",
+                    "message": "child retry requires parent params"})
+                return {"status": "rejected",
+                        "message": "child retry requires parent params"}
             result = execute_child_retry(
                 int(parent_job_id), child_key, int(attempt),
                 dict(manifest), job=job)
