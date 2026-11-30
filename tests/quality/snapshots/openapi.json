@@ -1790,6 +1790,11 @@
       ],
       "title": "Archive Expires At"
      },
+     "archive_omitted": {
+      "default": false,
+      "title": "Archive Omitted",
+      "type": "boolean"
+     },
      "archive_url": {
       "anyOf": [
        {
@@ -11121,7 +11126,7 @@
    },
    "DownloadTicketRequest": {
     "additionalProperties": false,
-    "description": "下载票据申请（body：稳定 file id + 期望呈现）。",
+    "description": "下载票据申请（body：稳定 file id + 期望呈现）。\n\n``session_id``：georef 等按会话存储权威的解析 hint（铸造时仍过\n属主校验；其余 kind 忽略）。成员身份由 file_id 的\n``delivery:{job}:{member}`` 段承载，无独立 member 字段。",
     "properties": {
      "disposition": {
       "default": "attachment",
@@ -11138,17 +11143,17 @@
       "title": "File Id",
       "type": "string"
      },
-     "member": {
+     "session_id": {
       "anyOf": [
        {
-        "maxLength": 255,
+        "maxLength": 128,
         "type": "string"
        },
        {
         "type": "null"
        }
       ],
-      "title": "Member"
+      "title": "Session Id"
      }
     },
     "required": [
@@ -11168,6 +11173,11 @@
      "filename": {
       "title": "Filename",
       "type": "string"
+     },
+     "inline_downgraded": {
+      "default": false,
+      "title": "Inline Downgraded",
+      "type": "boolean"
      },
      "media_type": {
       "anyOf": [
@@ -71663,6 +71673,23 @@
        "default": "attachment",
        "title": "Disposition",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Session Id"
       }
      },
      {

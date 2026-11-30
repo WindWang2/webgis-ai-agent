@@ -3334,6 +3334,7 @@
   "__model__": "BatchCollectionResponse",
   "accepted": "array<BatchCollectionItem>",
   "archive_expires_at": "integer|null",
+  "archive_omitted": "boolean",
   "archive_url": "null|string",
   "rejected": "array<BatchCollectionItem>",
   "total_bytes": "integer"
@@ -3342,6 +3343,7 @@
   "__model__": "DownloadTicketResponse",
   "expires_at": "integer",
   "filename": "string",
+  "inline_downgraded": "boolean",
   "media_type": "null|string",
   "range_requests": "boolean",
   "size_bytes": "integer|null",
