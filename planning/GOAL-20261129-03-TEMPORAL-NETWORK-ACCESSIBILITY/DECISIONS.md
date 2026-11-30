@@ -25,5 +25,5 @@
 - **D6 分时可达性**：复用 accessibility/allocation 的数学框架与 scale guard，把"OD 时间矩阵来源"替换为按 departure window 批量的时变矩阵；可达机会指标（可到设施数/机会数）与容量分配（MILP）输出分离，不混用。
 - **D7 批量与持久化**：大范围分时可达性/OD 走 `submit_durable_job`（幂等键 = build_execution_key 惯例 + timetable/network 版本 + departure/timezone + 算法版本）；小查询走同步 solve 缝。
 - **D8 时间口径**：全程显式 timezone + naive 本地时间语义（GTFS 25:xx = 服务日次日 HH:MM）；跨午夜 trip 按 service_id+calendar_dates 展开服务日；DST 由显式 tz + zoneinfo 处理，歧义/跳变时刻 typed 标注。
-- **D9 ADR**：0307（当前最高 0306 撞号已存在，0307 为下一空号；PR 前复查）。
+- **D9 ADR**：0310（合并 #2301 后 0307 为 pi-v170、0308/0309 由 #2301 占号，本 ADR 顺延为 0310）。
 - **D10 fixture**：全部合成数据，文件头注明"synthetic, no real-world license restrictions"；成都场景仅借用行政区划概念与坐标范围，不使用真实时刻表。

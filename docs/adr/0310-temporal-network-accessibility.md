@@ -1,4 +1,4 @@
-# 0307. 时变交通网络、公共服务可达性与供需分析 Harness（temporal network 域）
+# 0310. 时变交通网络、公共服务可达性与供需分析 Harness（temporal network 域）
 
 **Date:** 2026-11-29
 **Status:** Proposed
@@ -52,5 +52,5 @@
 - 静态网络分析行为不变（基线 96 passed 复验）；新增能力全部加性。
 - 后续方向（真实 GTFS-RT、动态重計划、公平性指数）可在本契约上叠加，
   不需要改动静态层。
-- 0306 撞号（moving-object / project-package）遗留；本 ADR 取 0307，
+- 0306 撞号（moving-object / project-package）遗留（其中 moving-object 在 #2301 改号为 0309，0307 为 pi-v170，0308 为 #2301 占号）；本 ADR 取 0310，
   不回填历史编号。
