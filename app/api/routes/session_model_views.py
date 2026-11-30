@@ -294,6 +294,7 @@ async def get_session_runtime(
     session_id: str,
     _conv: Conversation = Depends(require_owned_session),
     db: AsyncSession = Depends(get_async_db),
+    revalidate: bool = False,
 ):
     """运行质量聚合投影（WP4，只读）：既有权威的有界投影，非第二事实源。
 
@@ -381,4 +382,96 @@ async def get_session_runtime(
         provider_health=health_view,
         vendor_session_stats=vendor_stats,
         vendor_diagnostics=vendor_diagnostics,
+        continuation=await _continuation_view(
+            session_id, vendor_stats=vendor_stats, revalidate=revalidate,
+        ),
     )
+
+
+async def _continuation_view(
+    session_id: str, *, vendor_stats: dict, revalidate: bool = False,
+) -> dict:
+    """GOAL-20261129-01 WP3：续作位置 + token 可见性（只读加性投影）。
+
+    - continuation 检查点四态位置（owner-scoped；缺席/不可用 typed 如实）；
+    - token_visibility：estimated（``plan_budget`` 确定性规划，窗口未知 →
+      保守 8k + window_unknown，绝不编造厂商规格）分列 actual（vendor
+      ``contextUsage`` 对账块指针——本响应 vendor_session_stats 已含）。
+    """
+    view: dict = {"available": False}
+    try:
+
+        inspection = await _continuation_inspection(session_id)
+        if inspection.get("status") == "ok":
+            view.update({
+                "available": True,
+                "checkpoint_id": inspection.get("checkpoint_id") or "",
+                "fingerprint": inspection.get("fingerprint") or "",
+                "sequence": inspection.get("sequence"),
+                "compaction": inspection.get("compaction") or {},
+                "task_position": inspection.get("task_position") or {},
+                "next_step_candidates": inspection.get("next_step_candidates") or [],
+            })
+            if revalidate:
+                # GOAL-20261129-01 WP5：``?revalidate=1`` → 附 WP4 全量
+                # 再验证 verdicts + typed 计划（同一只读投影；计划不是
+                # 执行——写操作仍走 dispatch 既有 CAS/权限/幂等链）。
+                from app.services.chat.continuation_checkpoint import (
+                    revalidate_continuation,
+                )
+
+                reval = await revalidate_continuation(session_id)
+                if reval.get("status") == "ok":
+                    view["revalidation"] = {
+                        "map_verdict": reval.get("map_verdict"),
+                        "map_verdict_reason": reval.get("map_verdict_reason") or "",
+                        "ref_verdicts": reval.get("ref_verdicts") or {},
+                        "job_verdicts": reval.get("job_verdicts") or [],
+                        "user_lock_verdict": reval.get("user_lock_verdict") or {},
+                    }
+                    view["plan"] = reval.get("plan") or {}
+        else:
+            view["reason"] = str(inspection.get("status") or "absent")
+    except Exception as exc:  # noqa: BLE001 — 投影绝不阻断聚合视图
+        view = {"available": False, "reason": type(exc).__name__[:40]}
+        logger.debug("[session-runtime] continuation view unavailable", exc_info=True)
+
+    # token 可见性（estimated vs actual 分列）。
+    estimated: dict = {}
+    window_unknown = True
+    try:
+        from app.core.config import settings
+        from app.services.chat.context_budget import plan_budget
+
+        window = getattr(settings, "LLM_CONTEXT_WINDOW", None)
+        max_output = int(getattr(settings, "LLM_MAX_TOKENS", 0) or 0)
+        plan = plan_budget(window, max_output)
+        window_unknown = not plan.window_known
+        estimated = {
+            "context_window": plan.context_window,
+            "reserved_output": plan.reserved_output,
+            "usable": plan.usable,
+            "category_budgets": dict(plan.category_budgets),
+        }
+    except Exception:  # noqa: BLE001
+        logger.debug("[session-runtime] token plan unavailable", exc_info=True)
+
+    stats = vendor_stats.get("stats") if isinstance(vendor_stats, dict) else None
+    context_usage = stats.get("contextUsage") if isinstance(stats, dict) else None
+    view["token_visibility"] = {
+        "window_unknown": window_unknown,
+        "estimated": estimated,
+        "actual": {
+            "available": isinstance(vendor_stats, dict)
+            and vendor_stats.get("available") is True
+            and isinstance(context_usage, dict),
+            "contextUsage": context_usage if isinstance(context_usage, dict) else None,
+        },
+    }
+    return view
+
+
+async def _continuation_inspection(session_id: str) -> dict:
+    from app.services.chat.continuation_checkpoint import inspect_continuation
+
+    return await inspect_continuation(session_id)

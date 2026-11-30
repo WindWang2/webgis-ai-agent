@@ -32,6 +32,7 @@ import {
 import { CitationSourcesProvider, CitationSourceList, splitCitationBlocks, type CitationSource } from '@/components/chat/citation';
 import { ChatAnnouncer } from '@/components/chat/chat-announcer';
 import { RecoveryBanner } from '@/components/chat/recovery-banner';
+import { ContinuationPanel } from '@/components/chat/continuation-panel';
 import { SessionModelSelector } from '@/components/chat/session-model-selector';
 import { TurnContextPanel } from '@/components/chat/turn-context-panel';
 import { TurnContextSources } from '@/components/chat/turn-context-sources';
@@ -648,6 +649,9 @@ export function ChatTab({ messages, aiStatus, onSend, onCancel, onPlanAction, on
           `?recovery=1`，未恢复 / 拉取失败整条隐藏（同 SessionPlanPanel 降级
           约定），技术 id 只进 title 诊断属性。 */}
       <RecoveryBanner sessionId={sessionId} ownerToken={ownerToken} />
+      {/* GOAL-20261129-01 WP5（续作位置）：四态任务位置 + 再验证操作 ——
+          只读投影，检查点缺席/失败整卡隐藏（同 RecoveryBanner 降级约定）。 */}
+      <ContinuationPanel sessionId={sessionId} ownerToken={ownerToken} />
       {/* Messages scroll area */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
 

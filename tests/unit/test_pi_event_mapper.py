@@ -237,10 +237,21 @@ def test_map_compaction_start_and_end():
     assert "event: content" in sse_start
     assert "[压缩上下文...]" in sse_start
 
+    # GOAL-20261129-01 WP3（C23 语义收紧）：``compaction_end`` 成功必然
+    # 携带 ``result``；result 缺席 = 失败/中止形态 → 诚实「未完成」+
+    # typed 事实块，绝不把失败压缩宣成完成。
     sse_end = map_event_to_sse({"type": "compaction_end"}, session_id="s1")
     assert sse_end is not None
     assert "event: content" in sse_end
-    assert "[上下文压缩完成]" in sse_end
+    assert "[上下文压缩未完成（将重试或已中止）]" in sse_end
+    assert '"ok": false' in sse_end
+
+    sse_ok = map_event_to_sse({
+        "type": "compaction_end", "reason": "threshold",
+        "result": {"tokensBefore": 9000, "estimatedTokensAfter": 2400},
+    }, session_id="s1")
+    assert "[上下文压缩完成]" in sse_ok
+    assert '"tokens_before": 9000' in sse_ok
 
 
 def test_sanitize_error_text():

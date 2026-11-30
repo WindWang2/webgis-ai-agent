@@ -327,3 +327,23 @@ C25 之外的 stderr 新行形态。
   （rpc-types.ts）、auto-retry 沿用同模型（`_prepareRetry` continue）——
   宿主模型切换只在 turn 边界（`apply_session_model` 现有安全点），不做
   mid-turn 透明重发（WP2 安全点裁定）。
+
+## 8. 上下文连续性与压缩消费（goal-pi-evidence-continuity，2026-11-29）
+
+> 基线 5c3d95a4f（#2299 后）；上游双源实查仍 v1.7.0 最新 stable → **pin
+> 不动**。本节记录宿主对 v1.7.0 既有能力的**新增消费**（协议面零变更）。
+
+- **C23 语义消费升级**：`compaction_start/end` 不再只折叠成两条 SSE 行——
+  typed 事实（ok/reason/tokensBefore/estimatedTokensAfter/firstKeptEntryId/
+  aborted/error≤160）进续作检查点 + SSE 加性块；失败/中止诚实披露（result
+  缺席 ≠ 完成）；vendor summary 文本不进事实块（ADR-0288 W09 不变）。消费
+  面只在 **turn 内 drain** 可达（turn 外 manual compact 残留事件被
+  `_drain_stale_events` 既有归属守卫丢弃——记录为边界，不改守卫）。
+- **vendor 压缩窗口对齐（models.json `contextWindow` 投影）**：spawn 的
+  models.json 条目补 descriptor 确证窗口（`model-config.ts:60-61` schema
+  既有字段）；此前 vendor 对未知模型一律按 `provider-composer.ts:246` 的
+  默认 128k 跑自动压缩，与真实模型窗口脱钩。descriptor 缺席 → 不写键，
+  vendor 默认不变（不编造）。
+- **会话压缩事实权威投影**：`gis.continuation_checkpoint.v1`（ADR-0308）
+  以既有权威（turn journal/durable_context/MapSpec/kernel envelope）为源，
+  每 settle 与每次压缩刷新；不另造会话持久化（`--no-session` 语义保持）。
