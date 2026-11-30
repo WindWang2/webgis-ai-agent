@@ -417,3 +417,45 @@ async def test_j3_report_owner_chain(journey_env, tmp_path, monkeypatch):
     redeem = await client.get(mint.json()["ticket_url"])
     assert redeem.status_code == 200
     assert hashlib.sha256(redeem.content).hexdigest() == hashlib.sha256("报告字节".encode()).hexdigest()
+
+
+async def test_j3_project_scope_membership_gate(journey_env):
+    """项目范围目录：owner 可见、他人 404、成员交付 receipt 投影。"""
+    client = journey_env["client"]
+    sync_factory = journey_env["sync_factory"]
+    from app.models.db_model import User
+    from app.models.project import Project
+
+    with sync_factory() as db:
+        db.add(User(id="user-1", username="u1", email="u1@test.local",
+                    role="editor", org_id=None, is_active=True))
+        db.add(Project(id="proj-1", owner_id="user-1", name="P1", status="active"))
+        db.commit()
+
+    ref = await _seed_fc("sess-1")
+    submit = await client.post(
+        "/api/v1/data-delivery/jobs",
+        json={"spec": {"source": {"kind": "session_ref", "session_id": "sess-1",
+                                  "ref": ref},
+                       "format": "csv", "filename": "proj-csv",
+                       "crs": {"allow_unknown_source_crs": True}},
+              "acknowledged_losses": ["crs_label_unknown"], "project_id": "proj-1"},
+        headers={"X-Test-User": "user-1"},
+    )
+    assert submit.status_code in (200, 202), submit.text
+    job_id = submit.json()["job_id"]
+    await _wait_job(job_id)
+
+    ok = await client.get(
+        "/api/v1/files/projects/proj-1", headers={"X-Test-User": "user-1"})
+    assert ok.status_code == 200, ok.text
+    items = ok.json()["items"]
+    members = [i for i in items if i["id"].startswith(f"delivery:{job_id}:")]
+    assert members and all(i["status"] == "ready" for i in members)
+
+    other = await client.get(
+        "/api/v1/files/projects/proj-1", headers={"X-Test-User": "intruder"})
+    assert other.status_code == 404, "非成员统一 404（不泄漏存在性）"
+    missing = await client.get(
+        "/api/v1/files/projects/proj-absent", headers={"X-Test-User": "user-1"})
+    assert missing.status_code == 404
