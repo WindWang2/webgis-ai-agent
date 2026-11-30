@@ -183,11 +183,64 @@ class PackageRegistry:
             logger.warning("[WorkflowRuntime] publish db busy", exc_info=True)
             return None
 
+    def deprecate(
+        self, package_id: str, version: str, *, owner_scope: str,
+    ) -> PackageRecord | None:
+        """published → deprecated（D6，GOAL-20261130-01；幂等；不可逆）。
+
+        PKG_DEPRECATED 词表自 #2277 起就绪但无专职入口 —— 本方法是该词表
+        的最小服务面（append-only，不改 register/publish/resolve 语义）：
+
+        - 仅 **published** 行可弃用（draft 未发布即弃用 = 直接删草稿，既有
+          语义；已 deprecated = 幂等原样返回）；
+        - 不存在（或 owner 不符）→ None（typed 层据实拒绝，不伪造成功）；
+        - ``resolve(require_published=True)`` 天然跳过 deprecated（含显式
+          version 分支 —— D6 修正后同语义）；不可逆：无 undeprecate，同 id
+          新版本发布即可绕行（semver 前进）。
+        """
+        from app.models.db_model import WorkflowPackageRow
+
+        if len(owner_scope) > 40:
+            raise ValueError("owner_scope exceeds40 characters")
+
+        try:
+            with self._factory() as db:
+                updated = db.execute(
+                    sa.update(WorkflowPackageRow)
+                    .where(
+                        WorkflowPackageRow.package_id == package_id,
+                        WorkflowPackageRow.version == version,
+                        WorkflowPackageRow.owner_scope == owner_scope,
+                        WorkflowPackageRow.status == PKG_PUBLISHED,
+                    )
+                    .values(status=PKG_DEPRECATED)
+                )
+                db.commit()
+                if updated.rowcount == 0:
+                    return None
+                row = db.query(WorkflowPackageRow).filter(
+                    WorkflowPackageRow.package_id == package_id,
+                    WorkflowPackageRow.version == version,
+                    WorkflowPackageRow.owner_scope == owner_scope,
+                ).first()
+                return _row_to_dict(row) if row is not None else None
+        except OperationalError:
+            logger.warning("[WorkflowRuntime] deprecate db busy", exc_info=True)
+            return None
+
     def resolve(
         self, package_id: str, *, owner_scope: str,
         version: str = "", require_published: bool = False,
     ) -> PackageRecord | None:
-        """解析包行（version 缺省 = 最新发布版 → 最新 draft）。"""
+        """解析包行（version 缺省 = 最新发布版 → 最新 draft）。
+
+        D6（GOAL-20261130-01）：``require_published=True`` 且**显式 version**
+        时同样执行 published 状态过滤 —— 此前状态过滤只挂在无 version 分支
+        （``elif``），显式弃用版本会绕过检查被解析出来。破坏性语义变更面：
+        显式 version + require_published 的既有调用方若曾依赖「弃用版本仍可
+        解析」，现在得到 None（typed MODEL_NOT_PUBLISHED 拒绝）—— 这正是
+        弃用的定义。
+        """
         from app.models.db_model import WorkflowPackageRow
 
         with self._factory() as db:
@@ -197,8 +250,8 @@ class PackageRegistry:
             )
             if version:
                 q = q.filter(WorkflowPackageRow.version == version[:16])
-            elif require_published:
-                q = q.filter(WorkflowPackageRow.status == PKG_PUBLISHED)
+                if require_published:
+                    q = q.filter(WorkflowPackageRow.status == PKG_PUBLISHED)
             rows: List[Any] = q.order_by(
                 WorkflowPackageRow.created_at.desc()).limit(64).all()
             if not rows:
@@ -216,6 +269,13 @@ class PackageRegistry:
                     return parse_semver(r.version) or (0, 0, 0)
 
                 pool = published or rows
+                # D6（GOAL-20261130-01）：require_published 下绝不回落到
+                # 非 published 行（draft/deprecated）—— 全部发布版被弃用时
+                # 结果是 None（typed 拒绝），而不是把弃用行当最新发布版。
+                if require_published:
+                    pool = published
+                if not pool:
+                    return None
                 row = max(pool, key=lambda r: (_semver_key(r), r.created_at))
             out = _row_to_dict(row)
             out["compiled_form"] = dict(row.compiled_form or {})
