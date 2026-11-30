@@ -36,14 +36,14 @@
 
 | 面 | 结果 |
 |---|---|
-| `pytest tests/test_session_generated_files.py tests/test_generated_files_journeys.py tests/test_generated_files_tools.py tests/test_generated_files_scale.py -q --no-cov` | **24 passed** |
-| 邻接面（delivery 全量/导出下载鉴权/存储边界） | **104 passed** |
+| `pytest tests/test_session_generated_files.py tests/test_generated_files_journeys.py tests/test_generated_files_tools.py tests/test_generated_files_scale.py -q --no-cov` | **29 passed**（14+10+2+3） |
+| 邻接面（delivery 全量/导出下载鉴权/存储边界/契约快照/字段契约） | **120 passed**（冻结终验 HEAD=9738ee055） |
 | 契约与所有权（api_compatibility/api_contract/ownership/sec08） | 102 passed +1 failed（**基线遗留**，见下）+1 skipped |
 | OpenAPI+字段契约快照 | 再生后 **16 passed**（零 breaking） |
-| frontend 目标 vitest（panel/generated-files/authenticated-download） | **47 passed** |
+| frontend 目标 vitest（panel/generated-files/authenticated-download 三文件） | **43 passed**（28+5+10）；panel+lib+i18n 合并跑 90 passed |
 | frontend lib+components 全量 vitest | 476 passed |
 | i18n（key-completeness/no-raw-cjk/pseudo-locale） | 15 passed |
-| `pnpm exec playwright test --grep journey-31` | **2 passed**（真实 chromium） |
+| `pnpm exec playwright test --grep journey-52` | **1 passed**（真实 chromium；冻结终验连续 2 次绿） |
 | ruff（本线文件） | clean；eslint（改动文件）clean |
 | 性能 | 10k 目录分页 <1.5s 断言实测（scale 测试内固定预算） |
 
