@@ -9,8 +9,6 @@ JSON serializable）—— 任何含浮点坐标的真实 GeoJSON 上传 + regis
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 FC = {
     "type": "FeatureCollection",
     "features": [
