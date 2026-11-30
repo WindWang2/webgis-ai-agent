@@ -241,4 +241,3 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
             "within_budget": total <= batch_svc.MAX_BATCH_TOTAL_BYTES,
             "hint": "实际收取走 REST POST /api/v1/files/batch-collection 或交付面板",
         }
-
