@@ -56,7 +56,6 @@ import type { WhereAst } from '@/lib/temporal-map/filter';
 const ROW_HEIGHT = 28;
 /** 可见列帽（列宽固定 + 横向滚动；schema 本身 ≤100 键）。 */
 const MAX_VISIBLE_COLUMNS = 40;
-const OVERSCAN = 8;
 
 type SortState = { key: string; dir: 'asc' | 'desc' } | null;
 
@@ -161,12 +160,11 @@ export function AttributeTablePanel() {
     return Array.from(keys).map((name) => ({ name, type: 'string' as const, nullCount: null }));
   }, [src.fields, src.channel, src.paged.rows, src.inlineRows]);
 
-  const { displayRows, shownCount, matchedText, fidOf, idField } = useMemo(() => {
+  const { displayRows, matchedText, fidOf, idField } = useMemo(() => {
     if (src.channel === 'ref') {
       if (selectionViewActive && selTable.status !== 'error') {
         return {
           displayRows: selTable.rows as unknown as RefRow[],
-          shownCount: selTable.rows.length,
           matchedText: selTable.countExact && selTable.count != null
             ? tp('paged.selectionCountSuffix', { count: selTable.count })
             : tp('paged.selectionCountUnknown'),
@@ -178,7 +176,6 @@ export function AttributeTablePanel() {
       const matched = src.paged.totalMatching;
       return {
         displayRows: src.paged.rows as unknown as RefRow[],
-        shownCount: src.paged.rows.length,
         matchedText: filtering
           ? (matched != null ? tp('paged.matchedSuffix', { matched }) : tp('paged.matchedUnknown'))
           : '',
@@ -198,7 +195,6 @@ export function AttributeTablePanel() {
       : searched;
     return {
       displayRows: sorted as unknown as RefRow[],
-      shownCount: sorted.length,
       matchedText: (q || conditions.length > 0)
         ? tp('paged.matchedSuffix', { matched: sorted.length })
         : '',

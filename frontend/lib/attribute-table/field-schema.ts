@@ -172,7 +172,7 @@ export function defaultFilterKind(type: AttributeField['type']): AttributeField[
 }
 
 /** 按字段筛选语义的封闭操作符词表（与服务端 where allowlist 子集对齐）。 */
-export function filterOpsForField(field: Pick<AttributeField, 'type' | 'filterKind'>): Array<
+export function filterOpsForField(field: Pick<AttributeField, 'name' | 'type' | 'filterKind'>): Array<
   'between' | 'eq' | 'gte' | 'lte' | 'in' | 'contains' | 'startswith'
 > {
   const kind = field.filterKind ?? defaultFilterKind(field.type);

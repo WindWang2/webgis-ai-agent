@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useAttributeTableSource } from './use-attribute-table-source';
+import type { ColumnCondition } from './column-filter';
 import { setSessionIdentity } from '@/lib/store/session-identity';
 import type { Layer } from '@/lib/types/layer';
 
@@ -24,12 +25,12 @@ function inlineLayer(featureCount: number, overrides: Partial<Layer> = {}): Laye
   } as Layer;
 }
 
-const noArgs = { sort: null, searchText: '', columnConditions: [] };
+const noArgs = { sort: null, searchText: '', columnConditions: [] as ColumnCondition[] };
 
 describe('useAttributeTableSource（WP1 源适配）', () => {
   beforeEach(() => {
     // 无会话身份：ref 通道进入诚实 error 壳（无网络）；inline 通道不受影响。
-    setSessionIdentity({ sessionId: null, ownerToken: null });
+    setSessionIdentity(undefined, null);
   });
 
   it('inline 层 → inline 通道：全量有界 schema（中文键/类型判定/精确行数）', () => {
@@ -51,10 +52,10 @@ describe('useAttributeTableSource（WP1 源适配）', () => {
       (props) => useAttributeTableSource(props),
       { initialProps: { layer: inlineLayer(10), ...noArgs } },
     );
-    rerender({ layer: inlineLayer(10), ...noArgs, columnConditions: [{ field: '学生数', op: 'gte', value: 50 }] });
+    rerender({ layer: inlineLayer(10), ...noArgs, columnConditions: [{ field: '学生数', op: 'gte', value: 50 }] as ColumnCondition[] });
     // 学生数 = (10-i)*10：>=50 → i ∈ {0..5} → 6 行
     expect(result.current.inlineRows).toHaveLength(6);
-    rerender({ layer: inlineLayer(10), ...noArgs, columnConditions: [{ field: '公办', op: 'eq', value: true }] });
+    rerender({ layer: inlineLayer(10), ...noArgs, columnConditions: [{ field: '公办', op: 'eq', value: true }] as ColumnCondition[] });
     expect(result.current.inlineRows).toHaveLength(5);
   });
 
@@ -63,7 +64,7 @@ describe('useAttributeTableSource（WP1 源适配）', () => {
       (props) => useAttributeTableSource(props),
       { initialProps: { layer: inlineLayer(5), ...noArgs } },
     );
-    rerender({ layer: inlineLayer(5), ...noArgs, columnConditions: [{ field: '学生数', op: 'gte', value: Number.NaN }] });
+    rerender({ layer: inlineLayer(5), ...noArgs, columnConditions: [{ field: '学生数', op: 'gte', value: Number.NaN }] as ColumnCondition[] });
     expect(result.current.conditionsValid).toBe(false);
     expect(result.current.inlineRows).toHaveLength(0); // 无效条件不应用（返回空，UI 需回显）
   });

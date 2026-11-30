@@ -8,7 +8,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useHudStore } from '@/lib/store/useHudStore';
-import { getSelection, publishSelection, resetSelectionStore } from '@/lib/selection/selection-store';
+import { getSelection, resetSelectionStore } from '@/lib/selection/selection-store';
 import { setSessionIdentity } from '@/lib/store/session-identity';
 import { PagedRevisionConflict } from '@/lib/data-plane/paged-features';
 import { AttributeTablePanel } from './attribute-table-panel';
@@ -97,7 +97,7 @@ beforeEach(() => {
   resetSelectionStore();
   useHudStore.getState().resetDockState();
   mockFetch.mockReset();
-  setSessionIdentity({ sessionId: 'session-v8-test-0001', ownerToken: 'tok-v8' });
+  setSessionIdentity('session-v8-test-0001', 'tok-v8');
   act(() => useHudStore.setState({ layers: [] as never }));
 });
 

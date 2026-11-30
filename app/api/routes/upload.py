@@ -1,6 +1,7 @@
 """用户数据上传 API 路由"""
 import asyncio
 import hashlib
+from decimal import Decimal
 import logging
 import shutil
 import uuid
@@ -48,9 +49,27 @@ router = APIRouter()
 
 def _load_geojson_features(path: Path) -> list:
     """流式解析 GeoJSON 的 features —— 同步 CPU+IO 密集（50MB 上限），
-    必须在 worker 线程执行（计算隔离不变式 1）。"""
+    必须在 worker 线程执行（计算隔离不变式 1）。
+
+    GOAL-20261130-03 最小共享修复：ijson 3.x（含 yajl2_c 后端）默认把浮点
+    解析为 Decimal，浮点坐标/属性进入 payload 后 session store 的 JSON 序列
+    化直接失败（`STORE_FAILED: Object of type Decimal is not JSON
+    serializable` —— 任何含浮点坐标的真实 GeoJSON 上传 + register_ref 全部
+    踩中）。C 后端不接受 parse_float kwarg —— 在流式迭代处按要素做
+    Decimal→float 归一（对齐标准 json.loads 语义；整数路径不受影响）。"""
     with open(path, "rb") as f:
-        return list(ijson.items(f, "features.item"))
+        return [_normalize_ijson_decimals(feat) for feat in ijson.items(f, "features.item")]
+
+
+def _normalize_ijson_decimals(value: Any) -> Any:
+    """Decimal→float 递归归一（ijson 数值语义；其余类型原样）。"""
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, dict):
+        return {k: _normalize_ijson_decimals(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_normalize_ijson_decimals(v) for v in value]
+    return value
 
 
 def _write_upload_bytes(path: Path, content: bytes) -> str:

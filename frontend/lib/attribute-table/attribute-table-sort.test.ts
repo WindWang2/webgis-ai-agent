@@ -61,6 +61,6 @@ describe('sortInlineRows（稳定 tie-break：比较相等保持 FC 自然序）
     const big = Array.from({ length: 100_000 }, (_, i) => row(`f-${i}`, { v: (i * 2654435761) % 100_000 }, i));
     const out = sortInlineRows(big, 'v', 'number', 1);
     expect(out).toHaveLength(100_000);
-    expect(out[0].props.v).toBeLessThanOrEqual(out[1].props.v);
+    expect(Number(out[0].props.v)).toBeLessThanOrEqual(Number(out[1].props.v));
   });
 });

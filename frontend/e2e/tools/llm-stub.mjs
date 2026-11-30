@@ -86,12 +86,27 @@ const INLINE_FC = {
   })),
 };
 
-function toolCallChunk(id) {
-  const args = JSON.stringify({
+// GOAL-20261130-03（加性）：J53 旅程的 turn 用会话上传 ref 走真实工具链
+// （真实 hotspot on 真实 6k 上传要素 —— 非 INLINE_FC）。
+const J53_TURN_PREFIX = 'J53 属性表';
+
+function toolCallArgs(text) {
+  if (text.startsWith(J53_TURN_PREFIX)) {
+    return JSON.stringify({
+      geojson: 'ref:upload-1',
+      value_field: 'students',
+      distance_band: 5000,
+    });
+  }
+  return JSON.stringify({
     geojson: INLINE_FC,
     value_field: 'value',
     distance_band: 5000,
   });
+}
+
+function toolCallChunk(id, text = '') {
+  const args = toolCallArgs(text);
   return {
     id,
     object: 'chat.completion.chunk',
@@ -142,7 +157,7 @@ function writeStream(res, id, body) {
       model: 'quality-e2e-stub',
       choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }],
     }));
-    res.write(sseEvent(toolCallChunk(id)));
+    res.write(sseEvent(toolCallChunk(id, turn.text)));
     res.write(sseEvent({
       id,
       object: 'chat.completion.chunk',
@@ -195,7 +210,7 @@ function blockingResponse(res, body) {
               type: 'function',
               function: {
                 name: 'hotspot_analysis',
-                arguments: JSON.stringify({ geojson: INLINE_FC, value_field: 'value', distance_band: 5000 }),
+                arguments: toolCallArgs(turn.text),
               },
             }],
           },

@@ -285,9 +285,9 @@ export const JOURNEYS: JourneyEntry[] = [
   {
     id: 'j53',
     file: 'journeys/j53-attribute-workbench.journey.ts',
-    title: '专业属性表：权威分页 + typed 排序/筛选下推 + 选择 handle + 保存视图 + 409 冲突恢复 + 100k 虚拟化',
+    title: '专业属性表：权威分页 + typed 排序/筛选下推 + 选择 handle + 保存视图 + 409 冲突恢复 + 100k 虚拟化（real：手算 oracle + 对抗 guard）',
     smoke: true,
-    modes: ['mock'],
+    modes: ['mock', 'real'],
     owner: 'goal-20261130-03',
   },
 ];

@@ -100,7 +100,7 @@ describe('evaluateColumnConditions（inline 层本地显示过滤；与服务端
   ];
 
   it('数值 between：非有限/缺席不命中（与后端 evaluate_where 一致）', () => {
-    const keep = evaluateColumnConditions(rows, [{ field: 'score', op: 'between', gte: 5, lte: 20 }]);
+    const keep = evaluateColumnConditions(rows, [{ field: 'score', op: 'between', gte: 5, lte: 20 }])!;
     expect(keep).toHaveLength(2);
     expect(keep[0].name).toBe('成都七中');
     expect(keep[1].name).toBe('石室中学');
@@ -117,7 +117,7 @@ describe('evaluateColumnConditions（inline 层本地显示过滤；与服务端
   });
 
   it('date between：ISO 字符串字典序区间；缺席不命中', () => {
-    const keep = evaluateColumnConditions(rows, [{ field: 'day', op: 'between', dateFrom: '2024-01-01', dateTo: '2024-12-31' }]);
+    const keep = evaluateColumnConditions(rows, [{ field: 'day', op: 'between', dateFrom: '2024-01-01', dateTo: '2024-12-31' }])!;
     expect(keep).toHaveLength(2);
   });
 

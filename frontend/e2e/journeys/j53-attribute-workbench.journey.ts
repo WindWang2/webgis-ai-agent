@@ -11,9 +11,11 @@
  * 排序/筛选语义的权威验证在 backend pytest（test_layer_query_v2_http）与
  * vitest（attribute-table 模块）—— 本旅程保护的是 **UI 编排与网络契约**。
  */
-import { test, expect, type Page, type Route } from 'playwright/test';
-import { bootstrapMock, defaultWorld, awaitShellReady, sendChat } from '../helpers/bootstrap';
-import { MODE, REAL_ONLY_REASON } from '../helpers/mode';
+import { test, expect, type Page, type Request as PWRequest, type Route } from 'playwright/test';
+import { bootstrapMock, defaultWorld, awaitShellReady, sendChat, loginViaApi } from '../helpers/bootstrap';
+import { MODE, REAL_ONLY_REASON, API_ORIGIN } from '../helpers/mode';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { overrideRefRoutes, openAttributeTable, makeFeature, refUrlPattern, pagedResponse, descriptorResponse, type DatasetSpec } from '../helpers/attribute-stubs';
 
 test.use({ trace: 'off' });
@@ -196,5 +198,193 @@ test.describe('journey-53 属性表工作台 @smoke', () => {
     await expect(page.getByTestId('attribute-row-count')).toBeVisible();
     await page.getByRole('grid').evaluate((el) => { el.scrollTop = 0; });
     await expect(page.getByTestId('attribute-row-0')).toBeVisible({ timeout: 10_000 });
+  });
+});
+
+/* ── real 档（nightly/本地真实栈）：真实 FastAPI + SQLite + 真实分页服务 ──
+ * 手算 oracle：students = ((i*37)%90)*10（i∈[0,6000)）—— 37 与 90 互素，
+ * 6000 = 66×90 + 60：每完整 90 行区间各残差恰一次 → {30..60} 残差 31 个/段。
+ * 排序/匹配期望值由测试侧独立按同一公式重算（与服务端实现互为 oracle）。 */
+const REAL_TOTAL = 6000;
+function realStudents(i: number): number { return ((i * 37) % 90) * 10; }
+function realName(i: number): string { return `school-${i}`; }
+/** composer 空闲 —— busy 时发送按钮被停止按钮替换；可见即空闲。 */
+async function waitComposerIdle(page: Page): Promise<void> {
+  await expect(page.locator('button[aria-label="发送消息"]')).toBeVisible({ timeout: 120_000 });
+}
+
+function expectedMatchCount(lo: number, hi: number): number {
+  let n = 0;
+  for (let i = 0; i < REAL_TOTAL; i += 1) {
+    const v = realStudents(i);
+    if (v >= lo && v <= hi) n += 1;
+  }
+  return n;
+}
+
+test.describe('journey-53 属性表 real 档（真实后端）', () => {
+  test.skip(MODE !== 'real', REAL_ONLY_REASON);
+
+  /** 真实栈播种：登录 → warmup turn（建立会话）→ DB 读回会话 id（只读旁路；
+   *  SSE 流是长驻连接，响应体无法在旅程内收敛）→ API 上传 6k（register_ref=
+   *  true，真实 V3 摄入管线 → 会话 ref）。 */
+  function latestConversationId(): string {
+    // worker cwd 不确定 —— 用环境锚定（运行命令注入 J53_REPO_ROOT；
+    // 缺省按标准 worktree 布局回溯）。
+    const repoRoot = process.env.J53_REPO_ROOT
+      ?? path.resolve(process.cwd(), 'webgis-attribute-workbench-20261130T181419Z');
+    const out = execFileSync(
+      path.join(repoRoot, '.venv/bin/python'),
+      ['-c', "import sqlite3;d=sqlite3.connect('data/webgis.db');print(d.execute('select id from conversations order by created_at desc limit 1').fetchone()[0])"],
+      { cwd: repoRoot, encoding: 'utf8' },
+    ).trim();
+    return out;
+  }
+
+  async function seedRealRef(page: Page): Promise<{ sid: string; bearer: string; refId: string }> {
+    const bearer = await loginViaApi(page);
+    await page.goto('/');
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await awaitShellReady(page);
+    // warmup turn：建立真实会话（stub LLM 全脚本化；无工具）。
+    // turn 之间等发送按钮恢复可用（首轮含 RAG 模型加载 ~10s；busy 态点发送无效）。
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await sendChat(page, attempt === 0 ? '建立会话' : `建立会话 ${attempt}`);
+      await waitComposerIdle(page);
+      await page.waitForTimeout(2_000);
+      if (latestConversationId()) break;
+    }
+    const sid = latestConversationId();
+    expect(sid, 'no conversation created by warmup turn').toBeTruthy();
+
+    const upload = await page.request.post(`${API_ORIGIN}/api/v1/upload?session_id=${encodeURIComponent(sid)}`, {
+      headers: { Authorization: `Bearer ${bearer}` },
+      multipart: {
+        files: {
+          name: 'chengdu-schools-6k.geojson',
+          mimeType: 'application/geo+json',
+          buffer: Buffer.from(JSON.stringify({
+            type: 'FeatureCollection',
+            features: Array.from({ length: REAL_TOTAL }, (_, i) => ({
+              type: 'Feature',
+              properties: { name: realName(i), students: realStudents(i), kind: i % 2 ? '小学' : '中学' },
+              geometry: { type: 'Point', coordinates: [104.04 + (i % 40) * 0.005, 30.65 + Math.floor(i / 40) * 0.005] },
+            })),
+          }), 'utf8'),
+        },
+        session_id: sid,
+        crs: 'EPSG:4326',
+        register_ref: 'true',
+        dedup: 'false',
+      },
+    });
+    expect(upload.ok(), `upload failed: ${upload.status()} ${await upload.text()}`).toBeTruthy();
+    const uploaded = (await upload.json()) as { session_ref?: string };
+    const refId = uploaded.session_ref ?? '';
+    expect(refId).toBeTruthy();
+    return { sid, bearer, refId };
+  }
+
+  test('real：上传 6k（真实摄入）→ chat 工具挂载 → 权威分页 + typed 排序（手算 oracle）+ typed 筛选=独立重算', async ({ page }) => {
+    test.setTimeout(300_000);
+    await seedRealRef(page);
+
+    // chat turn：stub 工具以真实上传 ref 调 hotspot（真实工具链执行真实数据）。
+    // 完成信号 = 图层树出现挂载行（SSE 流长驻，旅程以 UI 落定信号收敛）。
+    await waitComposerIdle(page);
+    await sendChat(page, 'J53 属性表 加载');
+    await page.locator('[role="tab"][aria-label*="图层"]').first().click();
+    await expect(page.locator('[data-testid^="layer-row-"]').first()).toBeVisible({ timeout: 240_000 });
+
+    // 图层树打开停靠属性表（结果层 ref → MVT/ref 通道 → 真实 /features）
+    await page.waitForTimeout(3_000);
+    await page.locator('[role="tab"][aria-label*="图层"]').first().click();
+    const row = page.locator('[data-testid^="layer-row-"]').first();
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await row.getByRole('button', { name: /更多操作/ }).click();
+    await page.locator('[data-testid^="layer-more-"]').first().getByRole('button', { name: /属性表/ }).click();
+    await expect(page.getByTestId('attribute-table-panel')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('attribute-table-panel')).toHaveAttribute('data-channel', 'ref');
+
+    // 权威总数（descriptor）
+    await expect(page.getByTestId('attribute-row-count')).toContainText('6,000', { timeout: 30_000 });
+
+    // typed 排序 asc（服务端 order 下推）→ 首行 = 全局最小 students 行（手算 oracle）
+    let minI = 0;
+    for (let i = 1; i < REAL_TOTAL; i += 1) if (realStudents(i) < realStudents(minI)) minI = i;
+    await page.getByRole('columnheader', { name: /students/ }).click();
+    await expect(page.getByTestId('attribute-row-0')).toContainText(realName(minI), { timeout: 30_000 });
+
+    // typed 筛选 between 300–600 → 匹配数 = 测试侧独立重算（服务端 where 求值互为 oracle）
+    const expected = expectedMatchCount(300, 600);
+    await page.getByTestId('attribute-col-menu-btn-students').click();
+    await page.getByLabel('下限').fill('300');
+    await page.getByLabel('上限').fill('600');
+    await page.getByText('应用', { exact: true }).click();
+    await expect(page.getByTestId('attribute-row-count')).toContainText(`匹配 ${expected}`, { timeout: 30_000 });
+  });
+
+  test('real：对抗 —— descriptor 权威 schema + 服务端排序首行=手算 oracle + 错误 revision → 409 + 畸形 where → 400', async ({ page }) => {
+    test.setTimeout(300_000);
+    const seeded = await seedRealRef(page);
+    const base = `${API_ORIGIN}/api/v1`;
+
+    // chat turn 挂载（真实工具链执行真实 6k 上传数据），dock 表读取时页面
+    // 自己的请求携带 SSE 签发的鉴权头 —— 捕获之（replay 给对抗面）。
+    const captured: { descriptor?: Record<string, unknown>; token?: string; sid?: string; orderedFirst?: unknown } = {};
+    const onReq = (r: PWRequest): void => {
+      if (r.url().includes('/layers/descriptor/')) captured.token = r.headers()['x-session-token'];
+      if (r.url().includes('/features?')) {
+        captured.token = r.headers()['x-session-token'] ?? captured.token;
+        const u = new URL(r.url());
+        captured.sid = u.searchParams.get('session_id') ?? captured.sid;
+      }
+    };
+    page.on('request', onReq);
+
+    // chat turn：stub 工具以真实上传 ref 调 hotspot（真实工具链执行真实数据）。
+    await waitComposerIdle(page);
+    await sendChat(page, 'J53 属性表 加载');
+    await page.locator('[role="tab"][aria-label*="图层"]').first().click();
+    await expect(page.locator('[data-testid^="layer-row-"]').first()).toBeVisible({ timeout: 240_000 });
+
+    // 打开停靠属性表 → 页面自身发起 descriptor/features（真实鉴权）
+    const row = page.locator('[data-testid^="layer-row-"]').first();
+    await row.getByRole('button', { name: /更多操作/ }).click();
+    await page.locator('[data-testid^="layer-more-"]').first().getByRole('button', { name: /属性表/ }).click();
+    await expect(page.getByTestId('attribute-table-panel')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('attribute-row-count')).toContainText('6,000', { timeout: 30_000 });
+    page.off('request', onReq);
+    expect(captured.token, 'expected a captured x-session-token from page requests').toBeTruthy();
+    expect(captured.sid).toBeTruthy();
+    
+    // 权威 descriptor（页面上下文 replay 真实鉴权头）：schema/计数/revision
+    const descResp = await page.request.get(`${base}/layers/descriptor/${encodeURIComponent(seeded.refId)}?session_id=${encodeURIComponent(captured.sid ?? seeded.sid)}`, { headers: { 'X-Session-Token': captured.token! } });
+    expect(descResp.status()).toBe(200);
+    const desc = (await descResp.json()) as { feature_count?: number; field_schema?: Record<string, { type?: string }>; content_revision?: number };
+    expect(desc.feature_count).toBe(REAL_TOTAL);
+    expect(desc.field_schema?.students?.type).toBe('number');
+    expect(desc.content_revision ?? 0).toBeGreaterThan(0);
+
+    // 服务端排序真实生效：order=students 首要素 = 手算最小值行
+    let minI = 0;
+    for (let i = 1; i < REAL_TOTAL; i += 1) if (realStudents(i) < realStudents(minI)) minI = i;
+    const sorted = await page.request.get(`${base}/layers/data/${encodeURIComponent(seeded.refId)}/features?session_id=${encodeURIComponent(captured.sid ?? seeded.sid)}&limit=3&order=students`, { headers: { 'X-Session-Token': captured.token! } });
+    expect(sorted.status()).toBe(200);
+    const sortedJson = (await sorted.json()) as { features?: Array<{ properties?: Record<string, unknown> }> };
+    captured.orderedFirst = sortedJson.features?.[0]?.properties?.name;
+    expect(captured.orderedFirst).toBe(realName(minI));
+
+    // 错误 revision guard → 409 revision_conflict（typed）
+    const conflict = await page.request.get(`${base}/layers/data/${encodeURIComponent(seeded.refId)}/features?session_id=${encodeURIComponent(captured.sid ?? seeded.sid)}&limit=5&v=99999`, { headers: { 'X-Session-Token': captured.token! } });
+    expect(conflict.status()).toBe(409);
+    const conflictBody = (await conflict.json()) as { detail?: { error?: string; current_revision?: number } };
+    expect(conflictBody.detail?.error).toBe('revision_conflict');
+    expect(conflictBody.detail?.current_revision).toBe(desc.content_revision);
+
+    // 畸形 where AST → 400（服务端 allowlist 真实校验）
+    const badWhere = await page.request.get(`${base}/layers/data/${encodeURIComponent(seeded.refId)}/features?session_id=${encodeURIComponent(captured.sid ?? seeded.sid)}&limit=5&where=${encodeURIComponent('{"op":"$where"}')}`, { headers: { 'X-Session-Token': captured.token! } });
+    expect(badWhere.status()).toBe(400);
   });
 });
