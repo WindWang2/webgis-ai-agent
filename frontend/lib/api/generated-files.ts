@@ -8,9 +8,16 @@ export interface GeneratedFile {
   id: string;
   name: string;
   format: string;
-  source: 'export' | 'report' | 'delivery' | 'chat';
+  source: 'export' | 'report' | 'delivery' | 'chat' | 'georef' | 'brief';
   created_at: number | null;
   download_url: string | null;
+  /** GOAL-20261130-02 additive：生命周期投影（旧服务端可能缺席 → null）。 */
+  status: 'ready' | 'pending' | 'verifying' | 'failed' | 'cancelled'
+    | 'expired' | 'superseded' | 'stale' | 'corrupt' | 'unavailable'
+    | 'unknown' | null;
+  size_bytes: number | null;
+  media_type: string | null;
+  progress: number | null;
 }
 
 interface FileMessage {
@@ -35,8 +42,23 @@ export async function listGeneratedFiles(
   );
   return response.items.map((file) => ({
     ...file,
+    status: file.status ?? null,
+    size_bytes: file.size_bytes ?? null,
+    media_type: file.media_type ?? null,
+    progress: file.progress ?? null,
     download_url: file.download_url ? downloadPath(file.download_url) : null,
   }));
+}
+
+/**
+ * GOAL-20261130-02：下载资格 = 声明状态可下载 + URL 在场。pending/
+ * failed/cancelled 等条目仍展示（生成中/失败可见），但不可触发下载。
+ * status 缺席（旧服务端/消息链接）→ 仅凭 URL 判定（向后兼容）。
+ */
+export function isDownloadableFile(file: GeneratedFile): boolean {
+  if (!file.download_url) return false;
+  if (file.status == null) return true;
+  return ['ready', 'superseded', 'stale'].includes(file.status);
 }
 
 type MarkdownNode = ReturnType<typeof fromMarkdown>['children'][number];
@@ -72,7 +94,12 @@ function messageFiles(message: FileMessage): GeneratedFile[] {
     const title = label && label !== url ? label : urlInfo.pathname.split('/').at(-2);
     const name = filename === 'download' && title ? title : filename;
     const format = name.match(/\.([a-z0-9]{1,10})$/i)?.[1].toLowerCase() || '';
-    files.push({ id: key, name, format, source: 'chat', created_at: created, download_url: path });
+    // 消息链接没有权威生命周期锚 —— 诚实 unknown（不冒充 ready）。
+    files.push({
+      id: key, name, format, source: 'chat', created_at: created,
+      download_url: path, status: null, size_bytes: null,
+      media_type: null, progress: null,
+    });
   }
 
   function collectDefinitions(node: MarkdownNode) {

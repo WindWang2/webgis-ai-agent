@@ -1,5 +1,5 @@
 import type { ApiFetchOptions } from './transport';
-import { apiFetchBlob } from './transport';
+import { apiFetch, apiFetchBlob } from './transport';
 import { isFirstPartyUrl, toApiPath } from './first-party';
 
 /**
@@ -12,7 +12,15 @@ import { isFirstPartyUrl, toApiPath } from './first-party';
  * hard 401. These helpers route those fetches through the transport so the
  * Bearer (and refresh-on-401) machinery applies — same credential channel as
  * the upload side.
+ *
+ * GOAL-20261130-02: large files take the ticket path — the server mints a
+ * short-lived single-resource capability URL during an authenticated fetch,
+ * then the browser downloads natively (progress + resume, bytes never enter
+ * the JS heap). Small files keep the existing Blob path.
  */
+
+/** Files above this size use the ticket/native-navigation branch (32 MiB). */
+export const NATIVE_DOWNLOAD_THRESHOLD_BYTES = 32 * 1024 * 1024;
 
 function isProtectedPath(path: string): boolean {
   // F-15: never match on the raw string — `/api/v1/export/download/../../x`
@@ -93,4 +101,71 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Request a short-lived download ticket for a stable file id. The mint call
+ * is an authenticated fetch (Bearer / X-Session-Token both apply); the
+ * returned URL is redeemable by bare native navigation only.
+ */
+export async function requestDownloadTicket(
+  fileId: string,
+  options: Pick<ApiFetchOptions, 'ownerToken' | 'signal'> = {},
+): Promise<{ ticketUrl: string; expiresAt: number; filename: string; sizeBytes: number | null }> {
+  const response = await apiFetch<{ ticket_url: string; expires_at: number; filename: string; size_bytes: number | null }>(
+    '/api/v1/files/download-ticket',
+    {
+      ...options,
+      method: 'POST',
+      body: { file_id: fileId },
+    },
+  );
+  return {
+    ticketUrl: response.ticket_url,
+    expiresAt: response.expires_at,
+    filename: response.filename,
+    sizeBytes: response.size_bytes,
+  };
+}
+
+/** Navigate natively to `url` and let the browser own the download. */
+export function triggerNativeDownload(url: string): void {
+  if (!isFirstPartyUrl(url)) return;
+  const a = document.createElement('a');
+  a.href = url;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+/**
+ * Size-aware download: large files stream natively via a server-issued
+ * ticket (no JS-heap buffering); small files keep the Blob path with its
+ * refresh-on-401 machinery. `sizeBytes` unknown → Blob path (conservative:
+ * the blob branch is the only one with progress feedback today).
+ */
+export async function downloadWithTicketFallback(
+  fileId: string,
+  options: ApiFetchOptions & {
+    url?: string;
+    filename?: string;
+    fallbackFilename?: string;
+    sizeBytes?: number | null;
+  } = {},
+): Promise<'native' | 'blob'> {
+  const size = options.sizeBytes;
+  if (size != null && size > NATIVE_DOWNLOAD_THRESHOLD_BYTES) {
+    const { ticketUrl } = await requestDownloadTicket(fileId, {
+      ownerToken: options.ownerToken,
+      signal: options.signal,
+    });
+    options.signal?.throwIfAborted();
+    triggerNativeDownload(ticketUrl);
+    return 'native';
+  }
+  if (!options.url) throw new Error('download requires url for the blob path');
+  await downloadWithAuth(options.url, options);
+  return 'blob';
 }

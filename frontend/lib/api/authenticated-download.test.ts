@@ -3,6 +3,9 @@ import {
   isProtectedDownloadUrl,
   filenameFromUrl,
   downloadWithAuth,
+  downloadWithTicketFallback,
+  triggerNativeDownload,
+  NATIVE_DOWNLOAD_THRESHOLD_BYTES,
 } from './authenticated-download';
 import { isFirstPartyUrl, toApiPath } from './first-party';
 
@@ -10,8 +13,10 @@ import { isFirstPartyUrl, toApiPath } from './first-party';
 // report download routes can never attach the Bearer header → hard 401.
 // These helpers route the fetch through the transport (auth + 401 refresh).
 const apiFetchBlobMock = vi.fn();
+const apiFetchMock = vi.fn();
 vi.mock('./transport', () => ({
   apiFetchBlob: (...args: unknown[]) => apiFetchBlobMock(...args),
+  apiFetch: (...args: unknown[]) => apiFetchMock(...args),
 }));
 
 // API_BASE is '' in production and an absolute origin in dev.
@@ -226,5 +231,75 @@ describe('F-15: protected-path predicate is not fooled by dot segments', () => {
     expect(isProtectedDownloadUrl('/api/v1/export/download/map_1.png')).toBe(true);
     expect(isProtectedDownloadUrl('/api/v1/export/download/地图.v2.png')).toBe(true);
     expect(isProtectedDownloadUrl('/api/v1/reports/r1/download')).toBe(true);
+  });
+});
+
+// GOAL-20261130-02 WP3：大文件票据 + 原生导航（字节不进 JS 堆）。
+describe('downloadWithTicketFallback', () => {
+  beforeEach(() => {
+    apiFetchBlobMock.mockReset();
+    apiFetchMock.mockReset();
+    apiFetchBlobMock.mockResolvedValue({ blob: new Blob(['data']), filename: null });
+    apiFetchMock.mockResolvedValue({
+      ticket_url: '/api/v1/files/download?file_id=x&sig=abc',
+      expires_at: 1,
+      filename: 'big.tif',
+      size_bytes: NATIVE_DOWNLOAD_THRESHOLD_BYTES + 1,
+    });
+  });
+
+  it('large files mint a ticket and navigate natively (no blob buffering)', async () => {
+    const appendSpy = vi.spyOn(document.body, 'appendChild').mockImplementation(((el: any) => el) as any);
+    const removeSpy = vi.spyOn(document.body, 'removeChild').mockImplementation(((el: any) => el) as any);
+    let anchor: HTMLAnchorElement | null = null;
+    appendSpy.mockImplementation(((el: any) => {
+      if (el instanceof HTMLAnchorElement) anchor = el;
+      return el;
+    }) as any);
+
+    const result = await downloadWithTicketFallback('delivery:1:data.tif', {
+      url: '/api/v1/data-delivery/jobs/1/download',
+      sizeBytes: NATIVE_DOWNLOAD_THRESHOLD_BYTES + 1,
+    });
+
+    expect(result).toBe('native');
+    expect(apiFetchMock).toHaveBeenCalledWith('/api/v1/files/download-ticket', expect.objectContaining({ method: 'POST' }));
+    expect(apiFetchBlobMock).not.toHaveBeenCalled();
+    expect(anchor).not.toBeNull();
+    expect(anchor!.href).toContain('/api/v1/files/download?');
+    expect(anchor!.download).toBe('');
+    appendSpy.mockRestore();
+    removeSpy.mockRestore();
+  });
+
+  it('small and unknown sizes keep the Blob path', async () => {
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-small');
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const small = await downloadWithTicketFallback('report:1', {
+      url: exportUrl('r.pdf'),
+      sizeBytes: 1024,
+    });
+    expect(small).toBe('blob');
+    expect(apiFetchBlobMock).toHaveBeenCalled();
+    expect(apiFetchMock).not.toHaveBeenCalled();
+
+    const unknown = await downloadWithTicketFallback('report:2', {
+      url: exportUrl('r.pdf'),
+      sizeBytes: null,
+    });
+    expect(unknown).toBe('blob');
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    createSpy.mockRestore();
+    revokeSpy.mockRestore();
+  });
+
+  it('native navigation refuses foreign-origin URLs', () => {
+    const appendSpy = vi.spyOn(document.body, 'appendChild').mockImplementation(((el: any) => el) as any);
+    const removeSpy = vi.spyOn(document.body, 'removeChild').mockImplementation(((el: any) => el) as any);
+    // @ts-expect-error — 运行时非法 URL：first-party 判据必须直接拒绝。
+    triggerNativeDownload('https://evil.example/api/v1/files/download?sig=x');
+    expect(appendSpy).not.toHaveBeenCalled();
+    appendSpy.mockRestore();
+    removeSpy.mockRestore();
   });
 });

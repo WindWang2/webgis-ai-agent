@@ -26,7 +26,22 @@
       "export": "地图导出",
       "report": "报告",
       "chat": "聊天",
-      "delivery": "数据交付"
+      "delivery": "数据交付",
+      "georef": "地理配准",
+      "brief": "简报专报"
+    },
+    "status": {
+      "ready": "就绪",
+      "pending": "生成中",
+      "verifying": "校验中",
+      "failed": "生成失败",
+      "cancelled": "已取消",
+      "expired": "已过期",
+      "superseded": "已被新版本取代",
+      "stale": "已过期（陈旧）",
+      "corrupt": "文件损坏",
+      "unavailable": "文件缺失",
+      "unknown": "状态未知"
     }
   },
   "welcome": "你好！我是 GeoAgent。\n\n我感知地图、分析空间、生成洞察——地图上的一切都是我的一部分。",

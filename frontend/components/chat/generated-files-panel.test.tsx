@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneratedFilesPanel } from './generated-files-panel';
-import { downloadWithAuth } from '@/lib/api/authenticated-download';
+import { downloadWithTicketFallback } from '@/lib/api/authenticated-download';
 import { listGeneratedFiles, type GeneratedFile } from '@/lib/api/generated-files';
 
 vi.mock('@/lib/api/generated-files', async importOriginal => ({
@@ -10,19 +10,20 @@ vi.mock('@/lib/api/generated-files', async importOriginal => ({
 }));
 vi.mock('@/lib/api/authenticated-download', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/api/authenticated-download')>(),
-  downloadWithAuth: vi.fn(),
+  downloadWithTicketFallback: vi.fn(),
 }));
 
 const list = vi.mocked(listGeneratedFiles);
-const download = vi.mocked(downloadWithAuth);
+const download = vi.mocked(downloadWithTicketFallback);
 const panel = { sessionId: 'first', ownerToken: 'owner-a', messages: [], onBack: vi.fn() };
 const map: GeneratedFile = {
   id: 'map', name: 'Zoning.png', format: 'png', source: 'export', created_at: 1700000000,
   download_url: '/api/v1/export/download/Zoning.png',
+  status: 'ready', size_bytes: 1024, media_type: 'image/png', progress: null,
 };
 const report: GeneratedFile = {
   id: 'report', name: 'Atlas.pdf', format: 'pdf', source: 'report', created_at: null,
-  download_url: null,
+  download_url: null, status: 'pending', size_bytes: null, media_type: null, progress: 30,
 };
 const messages = [{
   id: 'reply', role: 'assistant', content: '[roads.csv](/api/v1/export/download/roads.csv)',
@@ -113,11 +114,25 @@ describe('GeneratedFilesPanel', () => {
     const button = await screen.findByRole('button', { name: '下载 Zoning.png' });
     fireEvent.click(button);
     expect(await screen.findByRole('alert')).toHaveTextContent('无法下载 Zoning.png');
-    expect(download).toHaveBeenCalledWith(map.download_url, { fallbackFilename: map.name, ownerToken: 'owner-a', signal: expect.any(AbortSignal) });
+    expect(download).toHaveBeenCalledWith(map.id, {
+      url: map.download_url,
+      fallbackFilename: map.name,
+      ownerToken: 'owner-a',
+      signal: expect.any(AbortSignal),
+      sizeBytes: map.size_bytes,
+    });
     fireEvent.click(button);
     await waitFor(() => expect(button).toBeEnabled());
     expect(download).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows lifecycle state and hides the download button for pending files', async () => {
+    list.mockResolvedValue([{ ...report, status: 'pending', progress: 30 }, map]);
+    render(<GeneratedFilesPanel {...panel} />);
+    expect(await screen.findByText('生成中')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '下载 Atlas.pdf' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '下载 Zoning.png' })).toBeEnabled();
   });
 
   it('cancels an in-flight download when leaving the session', async () => {

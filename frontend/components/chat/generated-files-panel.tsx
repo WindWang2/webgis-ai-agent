@@ -5,8 +5,8 @@ import { ArrowLeft, Download, File, FileText, FolderOpen, LoaderCircle, Map, Pac
 import { EmptyState } from '@/components/shared/empty-state';
 import { IconButton } from '@/components/shared/icon-button';
 import { InlineNotice } from '@/components/shared/inline-notice';
-import { downloadWithAuth } from '@/lib/api/authenticated-download';
-import { filesFromMessages, generatedFileKey, listGeneratedFiles, mergeGeneratedFiles, type GeneratedFile } from '@/lib/api/generated-files';
+import { downloadWithTicketFallback } from '@/lib/api/authenticated-download';
+import { filesFromMessages, generatedFileKey, isDownloadableFile, listGeneratedFiles, mergeGeneratedFiles, type GeneratedFile } from '@/lib/api/generated-files';
 import { useLocale, useT } from '@/lib/i18n/useT';
 
 type GeneratedFilesPanelProps = {
@@ -17,8 +17,32 @@ type GeneratedFilesPanelProps = {
 };
 
 type CatalogResult = { revision: number; files: GeneratedFile[]; failed: boolean };
-const SOURCE_ICONS = { export: Map, report: FileText, chat: File, delivery: Package };
+const SOURCE_ICONS = { export: Map, report: FileText, chat: File, delivery: Package, georef: Map, brief: FileText };
 const fieldClass = 'min-h-9 min-w-0 rounded-md border border-edge-subtle bg-surface-raised px-2 text-meta text-ink focus-visible:ring-2 focus-visible:ring-status-accent';
+const STATUS_TONE: Record<string, string> = {
+  ready: 'text-status-success',
+  pending: 'text-status-warning',
+  verifying: 'text-status-warning',
+  failed: 'text-status-danger',
+  cancelled: 'text-ink-muted',
+  expired: 'text-ink-muted',
+  superseded: 'text-ink-muted',
+  stale: 'text-ink-muted',
+  corrupt: 'text-status-danger',
+  unavailable: 'text-ink-muted',
+  unknown: 'text-ink-muted',
+};
+
+function formatBytes(bytes: number, locale: string): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: value >= 100 || unit === 0 ? 0 : 1 }).format(value)} ${units[unit]}`;
+}
 
 export function GeneratedFilesPanel(props: GeneratedFilesPanelProps) {
   // Drop the old list and any active downloads before rendering another session.
@@ -103,7 +127,16 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
     setFailedDownload(null);
     setDownloading(file.id);
     try {
-      await downloadWithAuth(file.download_url, { fallbackFilename: file.name, ownerToken, signal: controller.signal });
+      // GOAL-20261130-02：大文件走票据+原生导航（字节不进 JS 堆，浏览器
+      // 接管进度/续传）；小文件保持 Blob 路径。native 分支成功即"已发起
+      // 下载"——浏览器落盘结果不在前端可观测面，不虚报"已保存"。
+      await downloadWithTicketFallback(file.id, {
+        url: file.download_url,
+        fallbackFilename: file.name,
+        ownerToken,
+        signal: controller.signal,
+        sizeBytes: file.size_bytes,
+      });
     } catch {
       if (!controller.signal.aborted) setFailedDownload(file.name);
     } finally {
@@ -164,15 +197,19 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
                       <p className="mt-0.5 flex flex-wrap gap-x-2 text-meta text-ink-muted">
                         {file.format && <span>{file.format.toUpperCase()}</span>}
                         <span>{t(`source.${file.source}`)}</span>
+                        {file.size_bytes != null && <span>{formatBytes(file.size_bytes, locale)}</span>}
                         {date && !Number.isNaN(date.getTime()) && <time dateTime={date.toISOString()}>{dateFormat.format(date)}</time>}
                         {!file.download_url && <span>{t('unavailable')}</span>}
+                        {file.status && file.status !== 'ready' && (
+                          <span className={STATUS_TONE[file.status] ?? 'text-ink-muted'}>{t(`status.${file.status}`)}</span>
+                        )}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center">
                       <IconButton icon={Pin} active={isPinned} aria-pressed={isPinned}
                         label={t(isPinned ? 'unpin' : 'pin', { name: file.name })}
                         onClick={() => togglePin(key)} className="min-h-11 min-w-11" />
-                      {file.download_url && <IconButton icon={pending ? LoaderCircle : Download}
+                      {isDownloadableFile(file) && <IconButton icon={pending ? LoaderCircle : Download}
                         label={t(pending ? 'downloading' : 'download', { name: file.name })} disabled={downloading !== null}
                         onClick={() => void download(file)} className="min-h-11 min-w-11" />}
                     </div>
