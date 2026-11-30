@@ -179,6 +179,14 @@ export const JOURNEYS: JourneyEntry[] = [
     owner: 'goal-cartographic-acceptance-20261128',
   },
   {
+    id: 'j20',
+    file: 'journeys/j20-network-temporal.journey.ts',
+    title: '时变交通网络面板：analysis tab 渲染/时间口径控制/未选层禁用（GOAL-20261129-03）',
+    smoke: false,
+    modes: ['mock', 'real'],
+    owner: 'goal-temporal-network-accessibility-20261129',
+  },
+  {
     id: 'j22',
     file: 'journeys/j22-restore-continuity.journey.ts',
     title: '恢复连续性：刷新恢复保留约束→只改第二幅标题（隐藏层/手动标注不动）',
