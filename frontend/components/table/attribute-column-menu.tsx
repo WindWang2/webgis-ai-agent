@@ -23,6 +23,8 @@ interface ColumnMenuProps {
   onClear: () => void;
   /** 'asc'|'desc'=排序指令；null=取消该列排序。 */
   onSort: (dir: 'asc' | 'desc' | null) => void;
+  /** 字段详情抽屉（WP4；可选 —— 测试/简化场景可缺省）。 */
+  onShowDetail?: () => void;
   onClose: () => void;
 }
 
@@ -51,7 +53,7 @@ function blankInputs(op: ColumnFilterOp): Partial<ColumnCondition> {
   }
 }
 
-export function AttributeColumnMenu({ field, active, onApply, onClear, onSort, onClose }: ColumnMenuProps) {
+export function AttributeColumnMenu({ field, active, onApply, onClear, onSort, onShowDetail, onClose }: ColumnMenuProps) {
   const t = useT('table');
   const ops = useMemo(() => filterOpsForField(field), [field]);
   const [op, setOp] = useState<ColumnFilterOp>((active?.op as ColumnFilterOp) ?? ops[0]);
@@ -126,6 +128,16 @@ export function AttributeColumnMenu({ field, active, onApply, onClear, onSort, o
         >
           <X size={11} aria-hidden /> {t('colMenu.sortNone')}
         </button>
+        {onShowDetail && (
+          <button
+            type="button"
+            data-testid={`attribute-col-detail-${field.name}`}
+            className="ml-auto rounded-xs px-1.5 py-0.5 text-micro text-status-accent hover:bg-surface-hover"
+            onClick={() => { onShowDetail(); onClose(); }}
+          >
+            {t('colMenu.detail')}
+          </button>
+        )}
       </div>
 
       {/* 筛选（typed 操作符） */}

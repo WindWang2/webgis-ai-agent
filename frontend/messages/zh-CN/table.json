@@ -72,6 +72,35 @@
     "copyFailed": "创建副本失败",
     "openFieldCompute": "新增/计算字段（数据准备 → 字段计算）"
   },
+  "detail": {
+    "title": "字段详情 —— {field}",
+    "type": "类型",
+    "label": "别名",
+    "unit": "单位",
+    "nullCount": "缺失数",
+    "nullable": "可空",
+    "yes": "是",
+    "no": "否",
+    "min": "最小值",
+    "max": "最大值",
+    "domain": "值域（合同）",
+    "samples": "样本值",
+    "unknown": "未知",
+    "topValues": "分组统计（服务端，前 {count} 组内）",
+    "nullKey": "（缺失）",
+    "moreGroups": "…另有 {count} 组未列出",
+    "scanComplete": "全量扫描 {scanned} 行（口径=全表）",
+    "scanPartial": "部分扫描 {scanned} 行（受预算限制 —— 不是全表口径）",
+    "nullKeys": "缺失键 {count} 行",
+    "aggLoading": "统计计算中…",
+    "aggFailed": "统计失败（预算/权限）",
+    "deepStatsHint": "均值/标准差/唯一值等深剖面请使用「数据质量」报告能力（同一数据源）；本抽屉不重复计算。"
+  },
+  "exportSelected": "导出所选",
+  "exportFiltered": "导出过滤结果",
+  "exportScopeSelected": "范围：所选行（{count} 行，id 集合）",
+  "exportScopeFiltered": "范围：当前过滤结果（typed 谓词下推）",
+  "exportUnavailable": "导出入口仅限有会话 ref 的图层",
   "colMenu": {
     "open": "{column} 列操作",
     "sortAsc": "升序",
@@ -96,6 +125,7 @@
     "clear": "清除该列筛选",
     "invalid": "条件无效 —— 请检查输入",
     "dateHint": "日期按 ISO 定宽字符串比较（YYYY-MM-DD）",
-    "sortSemanticsTitle": "排序：缺失恒最后，文本按码点序，数据版本内稳定"
+    "sortSemanticsTitle": "排序：缺失恒最后，文本按码点序，数据版本内稳定",
+    "detail": "详情"
   }
 }

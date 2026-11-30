@@ -25,6 +25,7 @@ import {
   DeliveryFormat,
   DeliveryJobView,
   DeliveryPreview,
+  DeliveryScope,
   DeliverySourceRef,
   DeliverySpec,
   getDeliveryJob,
@@ -42,6 +43,14 @@ export interface DataDeliveryDialogProps {
   sourceLabel?: string;
   /** 项目归属（登记交付成果；历史列表过滤）。 */
   projectId?: string | null;
+  /**
+   * 预绑定的交付范围（GOAL-20261130-03 加性：属性表「导出所选/导出过滤
+   * 结果」入口）。在场时 spec 固定携带该 scope（并披露范围）；缺省 = 既有
+   * 全量行为，既有调用方不受影响。
+   */
+  presetScope?: DeliveryScope;
+  /** 预绑定范围的人类可读说明（随 scope 披露）。 */
+  presetScopeNote?: string;
 }
 
 const FORMAT_OPTIONS: { value: DeliveryFormat; labelKey: string }[] = [
@@ -67,6 +76,8 @@ export function DataDeliveryDialog({
   source,
   sourceLabel,
   projectId,
+  presetScope,
+  presetScopeNote,
 }: DataDeliveryDialogProps) {
   const t = useT('dataDelivery');
   const tCommon = useT('common');
@@ -108,6 +119,8 @@ export function DataDeliveryDialog({
         },
         ...(format === 'shapefile_zip' ? { geometry_grouping: grouping } : {}),
         ...(format === 'csv' ? { spreadsheet_safe: spreadsheetSafe } : {}),
+        // GOAL-20261130-03：预绑定范围（属性表所选/过滤结果）；缺省不携带 = 全量。
+        ...(presetScope ? { scope: presetScope } : {}),
       }
     : null;
 
@@ -247,6 +260,11 @@ export function DataDeliveryDialog({
               {sourceLabel || source.ref || source.artifact_id}
               {source.revision_no ? ` · ${t('revision')} ${source.revision_no}` : ''}
             </p>
+            {presetScope && (
+              <p className="text-meta text-status-accent" data-testid="delivery-preset-scope-note">
+                {presetScopeNote || t('presetScopeDefaultNote')}
+              </p>
+            )}
           </div>
           <button
             type="button"

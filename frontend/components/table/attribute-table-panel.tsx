@@ -45,6 +45,8 @@ import { buildColumnFilter, composeAndWhere } from '@/lib/attribute-table/column
 import { cellText } from './attribute-table-cells';
 import { AttributeColumnMenu } from './attribute-column-menu';
 import { AttributeEditDialog } from './attribute-edit-dialog';
+import { AttributeFieldDetail } from './attribute-field-detail';
+import { DataDeliveryDialog, type DataDeliveryDialogProps } from '@/components/data-delivery/delivery-dialog';
 import { openDataPrepareSubtab } from '@/lib/attribute-table/nav';
 import { useT } from '@/lib/i18n/useT';
 import type { TranslateFn } from '@/lib/i18n/translator';
@@ -93,6 +95,8 @@ export function AttributeTablePanel() {
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [detailField, setDetailField] = useState<string | null>(null);
+  const [deliveryPreset, setDeliveryPreset] = useState<{ scope: NonNullable<DataDeliveryDialogProps['presetScope']>; note: string } | null>(null);
 
   // 图层/会话切换：排序/筛选/多选草稿随之失效（不隐式把 A 层的操作带到 B 层）。
   const layerId = layer?.id ?? '';
@@ -332,6 +336,23 @@ export function AttributeTablePanel() {
     }
   };
 
+  // ── 导出（既有 data-delivery 权威面：只预绑 scope，不改 downloader）──────
+  const openDelivery = (mode: 'selected' | 'filtered') => {
+    if (!layer?._refId) return;
+    if (mode === 'selected') {
+      const ids = Array.from(selectedIds).slice(0, 5000);
+      setDeliveryPreset({
+        scope: { type: 'ids', ids, id_field: idField === '$id' ? undefined : idField ?? undefined },
+        note: t('exportScopeSelected', { count: ids.length }),
+      });
+    } else {
+      setDeliveryPreset({
+        scope: { type: 'filter', predicate: composedFilterAst ?? undefined },
+        note: t('exportScopeFiltered'),
+      });
+    }
+  };
+
   // map→table：首个选中 id 的行滚动定位（revision 键控，重选也重新定位）。
   const gridSelLocate = useSelectionLocate(selectedIds, displayRows, fidOf);
 
@@ -433,6 +454,30 @@ export function AttributeTablePanel() {
           >
             {t('editSelected')}
           </button>
+        )}
+        {src.channel === 'ref' && layer?._refId && (
+          <>
+            {selectedIds.size > 0 && (
+              <button
+                type="button"
+                data-testid="attribute-export-selected"
+                className="rounded-xs px-1.5 py-0.5 text-micro text-ink-secondary hover:bg-surface-hover hover:text-ink"
+                onClick={() => openDelivery('selected')}
+              >
+                {t('exportSelected')}
+              </button>
+            )}
+            {composedFilterAst && (
+              <button
+                type="button"
+                data-testid="attribute-export-filtered"
+                className="rounded-xs px-1.5 py-0.5 text-micro text-ink-secondary hover:bg-surface-hover hover:text-ink"
+                onClick={() => openDelivery('filtered')}
+              >
+                {t('exportFiltered')}
+              </button>
+            )}
+          </>
         )}
         {hasHandleForLayer && (
           <button
@@ -543,6 +588,7 @@ export function AttributeTablePanel() {
                       onApply={applyCondition}
                       onClear={() => clearCondition(c.name)}
                       onSort={(dir) => handleMenuSort(c.name, dir)}
+                      onShowDetail={() => setDetailField(c.name)}
                       onClose={() => setMenuColumn(null)}
                     />
                   )}
@@ -639,6 +685,28 @@ export function AttributeTablePanel() {
           onClose={() => setEditOpen(false)}
           onCommitted={() => src.paged.reload()}
           onOpenFieldCompute={() => { setEditOpen(false); openDataPrepareSubtab(); }}
+        />
+      )}
+      {detailField && (() => {
+        const f = src.fields.get(detailField);
+        return f ? (
+          <AttributeFieldDetail
+            field={f}
+            refId={src.channel === 'ref' ? (layer?._refId ?? undefined) : undefined}
+            sessionId={sessionId || undefined}
+            ownerToken={ownerToken}
+            onClose={() => setDetailField(null)}
+          />
+        ) : null;
+      })()}
+      {deliveryPreset && layer?._refId && (
+        <DataDeliveryDialog
+          open
+          onClose={() => setDeliveryPreset(null)}
+          source={{ kind: 'session_ref', session_id: sessionId || undefined, ref: layer._refId }}
+          sourceLabel={layer.name || layer.id}
+          presetScope={deliveryPreset.scope}
+          presetScopeNote={deliveryPreset.note}
         />
       )}
     </div>

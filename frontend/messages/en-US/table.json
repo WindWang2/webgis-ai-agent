@@ -72,6 +72,35 @@
     "copyFailed": "Failed to create the copy",
     "openFieldCompute": "Add/compute fields (Data prep → Field compute)"
   },
+  "detail": {
+    "title": "Field detail — {field}",
+    "type": "Type",
+    "label": "Label",
+    "unit": "Unit",
+    "nullCount": "Nulls",
+    "nullable": "Nullable",
+    "yes": "yes",
+    "no": "no",
+    "min": "Min",
+    "max": "Max",
+    "domain": "Domain (contract)",
+    "samples": "Samples",
+    "unknown": "unknown",
+    "topValues": "Grouped stats (server, top {count} groups)",
+    "nullKey": "(null)",
+    "moreGroups": "…and {count} more groups",
+    "scanComplete": "Full scan of {scanned} rows (whole-table scope)",
+    "scanPartial": "Partial scan of {scanned} rows (budget-limited — not whole-table)",
+    "nullKeys": "{count} rows with missing key",
+    "aggLoading": "Computing stats…",
+    "aggFailed": "Stats failed (budget/permission)",
+    "deepStatsHint": "Use the Data Quality report capability for mean/std/unique deep profiles (same source); this drawer does not recompute them."
+  },
+  "exportSelected": "Export selected",
+  "exportFiltered": "Export filtered",
+  "exportScopeSelected": "Scope: selected rows ({count}, id set)",
+  "exportScopeFiltered": "Scope: current filtered rows (typed predicate pushdown)",
+  "exportUnavailable": "Export entry requires a session-ref layer",
   "colMenu": {
     "open": "{column} column actions",
     "sortAsc": "Ascending",
@@ -96,6 +125,7 @@
     "clear": "Clear this column filter",
     "invalid": "Invalid condition — check the input",
     "dateHint": "Dates compare as fixed-width ISO strings (YYYY-MM-DD)",
-    "sortSemanticsTitle": "Sort: missing last, codepoint text order, stable within data revision"
+    "sortSemanticsTitle": "Sort: missing last, codepoint text order, stable within data revision",
+    "detail": "Detail"
   }
 }
