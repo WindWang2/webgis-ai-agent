@@ -90,5 +90,10 @@ def test_thousand_descriptor_anchored_refresh_budget(monkeypatch):
         )
     finally:
         reset_epoch_transitions_for_tests()
-        if saved is not None:
-            set_tool_registry(saved)
+        set_tool_registry(saved)  # None 亦重置注入点
+        if saved is None:
+            from app.lib.gis.runtime_manifest import (
+                invalidate_runtime_manifest_cache,
+            )
+
+            invalidate_runtime_manifest_cache()

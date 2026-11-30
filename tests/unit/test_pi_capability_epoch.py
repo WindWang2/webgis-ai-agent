@@ -97,7 +97,20 @@ def test_load_skills_refreshes_anchored_registry_generation(tmp_path, monkeypatc
             "换代检测对技能漂移永久失明）"
         )
     finally:
-        set_tool_registry(saved_registry) if saved_registry is not None else None
+        set_tool_registry(saved_registry)  # None 亦重置注入点
+        if saved_registry is None:
+            from app.lib.gis.runtime_manifest import (
+                invalidate_runtime_manifest_cache,
+            )
+
+            # master 默认态 = 缓存失效、下个读者按当下全局源惰性重建
+            # （惰性编译依赖当下单例状态，提前刷新会钉住还原时刻指纹）。
+            invalidate_runtime_manifest_cache()
+        from app.services.chat.pi_capability_epoch import (
+            reset_epoch_transitions_for_tests,
+        )
+
+        reset_epoch_transitions_for_tests()
 
 
 def test_load_skills_without_anchor_is_noop(tmp_path):
@@ -169,8 +182,20 @@ def test_same_name_schema_change_flips_generation(monkeypatch):
             "同名 schema 变化必须翻 generation（否则 worker 永远看到旧 schema）"
         )
     finally:
-        if saved is not None:
-            set_tool_registry(saved)
+        set_tool_registry(saved)  # None 亦重置注入点
+        if saved is None:
+            from app.lib.gis.runtime_manifest import (
+                invalidate_runtime_manifest_cache,
+            )
+
+            # master 默认态 = 缓存失效、下个读者按当下全局源惰性重建
+            # （惰性编译依赖当下单例状态，提前刷新会钉住还原时刻指纹）。
+            invalidate_runtime_manifest_cache()
+        from app.services.chat.pi_capability_epoch import (
+            reset_epoch_transitions_for_tests,
+        )
+
+        reset_epoch_transitions_for_tests()
 
 
 def test_same_name_permission_change_flips_generation(monkeypatch):
@@ -205,8 +230,20 @@ def test_same_name_permission_change_flips_generation(monkeypatch):
             "权限变化必须翻 generation（旧权限披露必须可感知）"
         )
     finally:
-        if saved is not None:
-            set_tool_registry(saved)
+        set_tool_registry(saved)  # None 亦重置注入点
+        if saved is None:
+            from app.lib.gis.runtime_manifest import (
+                invalidate_runtime_manifest_cache,
+            )
+
+            # master 默认态 = 缓存失效、下个读者按当下全局源惰性重建
+            # （惰性编译依赖当下单例状态，提前刷新会钉住还原时刻指纹）。
+            invalidate_runtime_manifest_cache()
+        from app.services.chat.pi_capability_epoch import (
+            reset_epoch_transitions_for_tests,
+        )
+
+        reset_epoch_transitions_for_tests()
 
 
 # ── D3：闭词表状态与有界观测面 ────────────────────────────────────────────
@@ -390,4 +427,17 @@ def test_capability_epoch_refresh_kill_switch(tmp_path, monkeypatch):
             "kill switch 关闭时不得重算（回滚路径必须真实存在）"
         )
     finally:
-        set_tool_registry(saved_registry) if saved_registry is not None else None
+        set_tool_registry(saved_registry)  # None 亦重置注入点
+        if saved_registry is None:
+            from app.lib.gis.runtime_manifest import (
+                invalidate_runtime_manifest_cache,
+            )
+
+            # master 默认态 = 缓存失效、下个读者按当下全局源惰性重建
+            # （惰性编译依赖当下单例状态，提前刷新会钉住还原时刻指纹）。
+            invalidate_runtime_manifest_cache()
+        from app.services.chat.pi_capability_epoch import (
+            reset_epoch_transitions_for_tests,
+        )
+
+        reset_epoch_transitions_for_tests()

@@ -1,0 +1,69 @@
+# TESTS — GOAL-20261130-01 实测记录
+
+环境：worktree `/home/kevin/projects/webgis/webgis-pi-capability-epoch-20261130T154817Z`，
+Python 3.12.15（uv venv），node v24.21.0，vendor build pin `fb0fe8235`
+（`.build-manifest.json` entry sha16 `ca5b56e35be1e586`）。
+统一 env：`JWT_SECRET_KEY=ci-test-secret-key-32-chars-ok ENV=development
+LLM_API_KEY=test-key-not-real OMP_NUM_THREADS=2`。
+
+## 新增测试（全部绿）
+
+| 文件 | 数量 | 覆盖 |
+|---|---|---|
+| tests/unit/test_pi_capability_epoch.py | 9 | D1 anchored refresh（red→green：修复前 generation 逐位相同 `3706…==3706…`）、无锚 no-op、编译中非阻塞、D2 同名 schema/权限翻 generation（red→green：v4 断言 `4==5` 失败）、kill switch、状态词表矩阵、ring 有界/隐私、diff 分桶、worker 防御式 unknown、池不构建、digest 段、refresh_evidence |
+| tests/unit/test_pi_capability_epoch_workers.py | 4 | WP3 A/B/C（不误杀/不误报/安全换代/同代不重复回收）、回收失败保留 worker + honest unavailable、旧 receipt/grant 不跨 turn + 容量逐出 typed EVICTED、撤销工具 typed UNKNOWN_TOOL |
+| tests/unit/test_pi_capability_epoch_lifecycle.py | 1 | 扩展激活/停用 → generation 位移 + ring 证据（extension:<id>.<event>，added/removed） |
+| tests/unit/workflow_runtime/test_package_deprecate.py | 4 | D6 弃用契约（弃用后 require_published 显式版本不可得——red→green、不可逆/仅 published、新版本绕行、service typed + 幂等） |
+| tests/integration/test_pi_capability_epoch_journey.py | 1 | 真实进程全链（PI_JOURNEY_E2E=1）：真实 G1→真实技能→G2→dump v2 指纹同源→旧代调用错误终态→新代真实 dispatch 返回 `{"x":1}` + receipt 缓存 |
+| tests/benchmarks/test_pi_capability_epoch_perf.py | 1 (perf) | 1k 合成 descriptors：anchored 重编译 ≤2.5s 实测 ~1.5s；编译期间 generation 读 p95 ≤50ms 实测 <1ms |
+| frontend/…/pi-capability-epoch-card.test.tsx | 3 | worker 状态渲染、诚实空态、错误态；指纹不渲染 |
+
+## 修改的既有测试（对齐新契约）
+
+- test_pi_cancellation_unified.py：两层真相断言升级为 mode 四态（refreshed=False 事实保持）。
+- test_session_runtime_view.py：capability_epoch 块（用户级两状态词、无指纹）。
+- test_capability_binding_conformance.py / test_scientific_contracts_vnext.py：MANIFEST_VERSION 4→5 + v5 投影覆盖。
+
+## 关键门禁结果（2026-11-30/12-01 实测）
+
+- vendor 构建：`bash scripts/build-vendor-pi.sh` exit 0；rpc-entry `--version` = 1.7.0；**pi_doctor 六域全 PASS**（vendor pin/floor/manifest、build、extension loads+2 tools、surface 643 tools native 7/7 direct=7 deferred=636、真实 rpc handshake/turn/settled、env）。
+- ruff（CI pin 0.16.8，repo 全量）：**25 findings，全部为 master baseline**（rs_cube E741×5、既有测试 F401 等；clean master 同命令同数；本线边际 = 0）。
+- mypy（repo 车道）：1 error @ app/core/tenancy.py:149 —— **baseline**（文件不在本线 diff；最后 touched by 45393a075）。
+- pytest 精选车道：
+  - `tests/unit/test_pi_capability_epoch*.py` + lifecycle + perf + surface_refresh + tool_spec + dynamic_surface + cancellation_unified + session_runtime_view + test_config_routes + skill_lock_quarantine + test_skills + test_skill_sandbox + gis/test_capability_binding_conformance + gis/test_scientific_contracts_vnext（含 1 baseline 失败见下）+ workflow_runtime + model_authoring（556 passed）+ extensions_platform（36 passed）
+  - Pi 家族大批（`tests/unit -k pi`，ad-hoc 批非 CI 车道）：2484 passed / 12 failed —— 其中 **master 同批 11 failed**（见 baseline 清单）；差异集见下方"批污染对照"。
+- 前端：typecheck 本线文件 0 error（j28 journey 3 errors = #2303 baseline，clean HEAD 同）；eslint 本线文件 0；vitest 定向 5 passed（新卡 3 + runtime-badge 2）。
+- 契约/快照：`API_SNAPSHOT_UPDATE=1` + `API_CONTRACT_FIELDS_UPDATE=1` + `python scripts/gen_api_docs.py` 后，api-docs drift 3 passed、field contract passed、api compatibility 14 passed。
+
+## baseline 失败清单（master 同环境复现，非本线回归）
+
+| 测试 | master 证据 | 根因归属 |
+|---|---|---|
+| tests/unit/gis/test_scientific_contracts_vnext.py::TestDescriptorVNextValidation::test_seed_vnext_fields_clean | clean HEAD 同失败 | #2300 时变网络算法元数据（method `delling2009time` 不在词表等 11 项） |
+| tests/unit/api_contract/test_response_model_coverage.py::test_all_json_endpoints_have_response_model | clean HEAD 同失败 | diagram-symbols/publications 端点缺 response_model（#2287/#2294 系） |
+| tests/unit/test_pi_abi_adversarial.py::test_kill_switch_dump_and_surface_match_master | 基线树同失败 | kill-switch 等价钉死面随 #2300-#2310 工具集漂移 |
+| tests/unit/test_tier_guardrail_678.py::test_schema_count_and_token_bound_for_typical_query | 基线树同失败 | schema 计数 pin 随新增工具漂移 |
+| tests/unit/test_mapspec_store.py::test_validate_and_compile | 基线树同失败 | #2302/#2294 制图面 |
+| tests/unit/test_brief_tools.py::TestPiAdapterChain::test_dispatch_via_pi_http_callback_adapter | 基线树同失败 | dispatch 适配面 |
+| evaluation corpus pins ×2、methodology corpus pins ×2、test_algo_conformance_v2 ingest rejection | 大批内失败（污染敏感） | pinned corpus/registry 单例污染（master 同批同败） |
+| frontend j28-query-views.journey.ts TS errors ×3 | clean HEAD 同 | #2303 journey 类型漂移 |
+
+批污染对照（`tests/unit -k pi` ad-hoc 大批）：master 11 failed / 本线 12 failed；
+失败集高度重叠（bridge_leak 在两侧不同 param 上失败、corpus pins 两侧同败），
+属全局单例（manifest cache/registry 注入/corpus registry）的既有批序敏感；
+单文件/单测运行全部通过（含 runtime_v2_manifest solo pass、本线全部测试 solo pass）。
+本线已将恢复语义统一为"saved=None 亦重置注入点（manifest 惰性重建默认态）+
+ring 重置"，未加重污染。
+
+## 真实/fixture/mock 边界
+
+- 真实：vendor rpc-entry 子进程、webgis-tools 扩展、/pi-tools/execute（真实
+  bridge secret 常量时比较 + 真实 HMAC turn token + 真实 live-turn 登记 +
+  真实 ToolDispatchService）、uvicorn、真实 FastAPI、ExtensionHost 状态机、
+  PackageRegistry（SQLite 真行）、stub LLM（确定性 node 脚本）。
+- fixture/合成：技能文件（tmp + 真实 skills-lock 批准流）、合成 descriptors
+  （benchmark）、duck-typed registry（D6 service 语义单测）、fake rpc（多
+  worker 回收时序）。
+- 未跑：真实 LLM（无凭据——stub 车道为仓库既定替代）、Playwright 浏览器
+  journey（本线无新增浏览器面；既有 j15/j23 车道未触碰）、全量 pytest
+  （22k+ 用例的完整仓库车道未整跑，按 lane 精选；差异已用 master 对照法归属）。

@@ -671,6 +671,19 @@ def refresh_runtime_manifest(
     return get_runtime_manifest(refresh=True, tool_registry=tool_registry)
 
 
+def invalidate_runtime_manifest_cache() -> None:
+    """失效进程 manifest 缓存（GOAL-20261130-01 测试/热替场语义）。
+
+    置空后下一个读者按当时真实 registry 源惰性重建 —— 与 master 的
+    compile-once 首读语义一致。测试注入还原时优先用它而不是立即刷新：
+    惰性路径的编译结果依赖当时全局单例状态，提前刷新会把"还原时刻"的
+    指纹钉进缓存，与后续读者自己的重建产生分叉。
+    """
+    global _cached_manifest
+    with _lock:
+        _cached_manifest = None
+
+
 def refresh_runtime_manifest_if_anchored(
     tool_registry: Optional[Any] = None,
 ) -> Optional[CompiledRuntimeManifest]:
