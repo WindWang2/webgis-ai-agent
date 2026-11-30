@@ -69,7 +69,9 @@ class FileEvidence(BaseModel):
     sha256: Optional[str] = None
     #: 深度校验（全量 hash 复核）时间戳；None = 未做过（诚实未知）。
     verified_at: Optional[float] = None
-    verified_outcome: Optional[Literal["match", "mismatch"]] = None
+    #: match/mismatch = 与权威 sha 比对结果；missing/error = 文件/读取失败；
+    #: None = 未执行（预算外或无预期 sha）。
+    verified_outcome: Optional[Literal["match", "mismatch", "missing", "error"]] = None
 
 
 class FileCapabilities(BaseModel):
@@ -122,6 +124,9 @@ class GeneratedFileDetail(BaseModel):
     members: List["GeneratedFileMember"] = Field(default_factory=list)
     #: 同一权威的历史代次（id 有序，旧→新）。
     versions: List[str] = Field(default_factory=list)
+    #: 内部通道：解析器校验后的物理路径（服务端绝对路径）。
+    #: exclude=True —— 永不出现在任何序列化面；票据兑换取流用。
+    path: Optional[str] = Field(default=None, exclude=True)
 
 
 class GeneratedFileMember(BaseModel):

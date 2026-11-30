@@ -9,7 +9,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.api.routes import chat_session_views, data_delivery, map as map_routes, report as report_routes
+from app.api.routes import (
+    chat_session_views,
+    data_delivery,
+    generated_files as generated_files_routes,
+    map as map_routes,
+    report as report_routes,
+)
 from app.core import auth, database
 from app.core.auth import get_current_user, get_current_user_optional, get_current_user_optional_with_version
 from app.core.config import settings
@@ -51,6 +57,7 @@ async def catalog(tmp_path, monkeypatch):
 
     app = FastAPI()
     app.include_router(chat_session_views.router, prefix="/api/v1/chat")
+    app.include_router(generated_files_routes.router, prefix="/api/v1")
     app.include_router(map_routes.router, prefix="/api/v1")
     app.include_router(report_routes.router, prefix="/api/v1")
     app.include_router(data_delivery.router, prefix="/api/v1")
@@ -292,3 +299,193 @@ async def test_geojson_export_registers_lineage_and_enters_catalog(catalog, monk
     )
     assert plain.status_code == 200
     assert recorded == []
+
+
+# ── GOAL-20261130-02 WP2：v2 目录（分页/过滤）与 detail ──────────────
+
+async def test_v2_catalog_pagination_and_filters(catalog):
+    client, _ = catalog
+    # 过滤：仅 report、仅 pending。
+    only_reports = await client.get("/api/v1/files/sessions/owned?source=report", headers=OWNER)
+    assert only_reports.status_code == 200
+    assert [i["source"] for i in only_reports.json()["items"]] == ["report", "report", "report"]
+    pending = await client.get("/api/v1/files/sessions/owned?status=pending", headers=OWNER)
+    assert [i["id"] for i in pending.json()["items"]] == ["report:processing"]
+    ready = await client.get("/api/v1/files/sessions/owned?status=ready", headers=OWNER)
+    assert all(i["status"] == "ready" for i in ready.json()["items"])
+    # keyset 分页：limit=2 顺序稳定，跟随 next_cursor 无重复无遗漏。
+    page1 = await client.get("/api/v1/files/sessions/owned?limit=2", headers=OWNER)
+    body1 = page1.json()
+    assert len(body1["items"]) == 2
+    assert body1["meta"]["next_cursor"]
+    ids = [i["id"] for i in body1["items"]]
+    cursor = body1["meta"]["next_cursor"]
+    while cursor:
+        page = await client.get(
+            "/api/v1/files/sessions/owned?limit=2&cursor=" + cursor, headers=OWNER)
+        body = page.json()
+        ids.extend(i["id"] for i in body["items"])
+        cursor = body["meta"]["next_cursor"]
+    full = await client.get("/api/v1/files/sessions/owned", headers=OWNER)
+    assert ids == [i["id"] for i in full.json()["items"]]
+    # 不带 limit → meta 缺席（旧形状）。
+    assert full.json().get("meta") is None
+    # 畸形 cursor 按无 cursor 处理（不 500）。
+    bad = await client.get("/api/v1/files/sessions/owned?limit=5&cursor=%21%21", headers=OWNER)
+    assert bad.status_code == 200
+
+
+async def test_v2_detail_projections_and_cross_tenant_404(catalog):
+    client, _ = catalog
+    # export：owner 匹配 → detail（evidence + provenance）。
+    detail = await client.get(
+        "/api/v1/files/detail",
+        params={"file_id": "ref:export/result.pdf"},
+        headers=OWNER,
+    )
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["source"] == "export" and body["lifecycle"]["status"] == "ready"
+    assert body["capabilities"]["download"] is True
+    assert body["provenance"]["kind"] == "export"
+    # report：会话属主链（report → session → owner 校验）。
+    rdetail = await client.get(
+        "/api/v1/files/detail", params={"file_id": "report:ready"}, headers=OWNER)
+    assert rdetail.status_code == 200
+    assert rdetail.json()["lifecycle"]["status"] == "ready"
+    # bob 无权（session 404 语义）→ 统一 404。
+    denied = await client.get(
+        "/api/v1/files/detail", params={"file_id": "report:ready"},
+        headers={"X-Test-User": "bob"})
+    assert denied.status_code == 404
+    # 交付成员 detail：receipt 成员投影 + sha 证据。
+    mdetail = await client.get(
+        "/api/v1/files/detail",
+        params={"file_id": "delivery:21:city-21.csv"}, headers=OWNER)
+    assert mdetail.status_code == 200, mdetail.text
+    mbody = mdetail.json()
+    assert mbody["name"] == "city-21.csv"
+    assert mbody["evidence"]["attestation"] == "stat_only"
+    assert mbody["members"], "成员清单应投影"
+    # 畸形/未知 file id → 统一 404。
+    for bad_id in [" nonsense", "unknown:x", "ref:layer/1", "delivery:99999"]:
+        resp = await client.get(
+            "/api/v1/files/detail", params={"file_id": bad_id}, headers=OWNER)
+        assert resp.status_code == 404, bad_id
+
+
+# ── GOAL-20261130-02 WP3：短时下载票据 ───────────────────────────────
+
+REDEEM = "/api/v1/files/download"
+
+
+async def test_ticket_mint_and_native_redemption(catalog):
+    """登录主体：铸造 → 无 header 原生兑换 → 字节/头/Range 语义。"""
+    client, _ = catalog
+    mint = await client.post(
+        "/api/v1/files/download-ticket",
+        json={"file_id": "ref:export/result.pdf"},
+        headers=OWNER,
+    )
+    assert mint.status_code == 200, mint.text
+    body = mint.json()
+    assert body["filename"] == "result.pdf"
+    assert body["size_bytes"] == len(b"result.pdf")
+    assert body["ticket_url"].startswith("/api/v1/files/download?")
+    # 原生导航语义：不带任何身份 header。
+    redeem = await client.get(body["ticket_url"])
+    assert redeem.status_code == 200
+    assert redeem.content == b"result.pdf"
+    assert "attachment" in redeem.headers["content-disposition"]
+    assert "filename*=UTF-8''result.pdf" in redeem.headers["content-disposition"]
+    assert redeem.headers["x-content-type-options"] == "nosniff"
+    assert redeem.headers["cache-control"] == "private, no-store"
+    # Range 续传（FileResponse 字节语义）。
+    ranged = await client.get(body["ticket_url"], headers={"Range": "bytes=0-3"})
+    assert ranged.status_code == 206
+    assert ranged.content == b"resu"
+    # 兑换可重放（TTL 内断点续传需要）。
+    again = await client.get(body["ticket_url"])
+    assert again.status_code == 200
+
+
+async def test_ticket_anonymous_session_and_binding_isolation(catalog):
+    """匿名会话（X-Session-Token 铸造）→ 原生兑换；票据不可跨主体重放。"""
+    client, _ = catalog
+    mint = await client.post(
+        "/api/v1/files/download-ticket",
+        json={"file_id": "ref:export/guest.png"},
+        headers=TOKEN,
+    )
+    assert mint.status_code == 200, mint.text
+    url = mint.json()["ticket_url"]
+    redeem = await client.get(url)
+    assert redeem.status_code == 200
+    assert redeem.content == b"guest.png"
+    # 票据绑定 s:digest —— 其他登录用户在场时不可重放（纵深）。
+    hijack = await client.get(url, headers={"X-Test-User": "bob"})
+    assert hijack.status_code == 404
+    # alice（登录）重放匿名票据 → 绑定不匹配 → 404。
+    hijack_alice = await client.get(url, headers=OWNER)
+    assert hijack_alice.status_code == 404
+    # bob 无法为自己没有的文件铸造（解析器 404）。
+    deny = await client.post(
+        "/api/v1/files/download-ticket",
+        json={"file_id": "ref:export/guest.png"}, headers={"X-Test-User": "bob"})
+    assert deny.status_code == 404
+
+
+async def test_ticket_tamper_and_expiry(catalog):
+    client, _ = catalog
+    mint = await client.post(
+        "/api/v1/files/download-ticket",
+        json={"file_id": "ref:export/result.pdf"}, headers=OWNER)
+    url = mint.json()["ticket_url"]
+    # 换资源（query 参数替换）→ 签名破坏。
+    tampered = url.replace("result.pdf", "old.pdf")
+    assert (await client.get(tampered)).status_code == 404
+    # 篡改 sig。
+    bad_sig = url.replace("sig=", "sig=x0")
+    assert (await client.get(bad_sig)).status_code == 404
+    # 过期票据。
+    from urllib.parse import urlparse, parse_qs
+    params = parse_qs(urlparse(url).query)
+    from app.services.generated_files import tickets
+    stale = tickets.ticket_url("ref:export/result.pdf", f"u:alice")
+    forged = (
+        f"{REDEEM}?file_id=ref%3Aexport%2Fresult.pdf&disposition=attachment"
+        f"&binding=u%3Aalice&exp={int(params['exp'][0])}"
+    )
+    # 用真实签名但 exp 已过期 → 404。
+    import time as _time
+    old_exp = int(_time.time()) - 10
+    from app.services.generated_files.tickets import TicketClaims, _signature
+    sig = _signature(TicketClaims(file_id="ref:export/result.pdf",
+                                  disposition="attachment", binding="u:alice", exp=old_exp))
+    expired = f"{REDEEM}?file_id=ref%3Aexport%2Fresult.pdf&disposition=attachment&binding=u%3Aalice&exp={old_exp}&sig={sig}"
+    assert (await client.get(expired)).status_code == 404
+
+
+async def test_ticket_delivery_member_and_report(catalog):
+    client, _ = catalog
+    # delivery 成员票据（登录）→ 兑换带 sha 头。
+    mint = await client.post(
+        "/api/v1/files/download-ticket",
+        json={"file_id": "delivery:21:city-21.csv"}, headers=OWNER)
+    assert mint.status_code == 200, mint.text
+    redeem = await client.get(mint.json()["ticket_url"])
+    assert redeem.status_code == 200
+    assert redeem.text == "city-21.csv"
+    assert redeem.headers["content-type"].startswith("text/csv")
+    # report 票据（伪身份走常规会话属主链）。
+    rmint = await client.post(
+        "/api/v1/files/download-ticket",
+        json={"file_id": "report:ready"}, headers=OWNER)
+    assert rmint.status_code == 200, rmint.text
+    rredeem = await client.get(rmint.json()["ticket_url"])
+    assert rredeem.status_code == 200
+    assert rredeem.content == b"report bytes"
+    # 未认证铸造 → 401。
+    anon = await client.post(
+        "/api/v1/files/download-ticket", json={"file_id": "report:ready"})
+    assert anon.status_code == 401
