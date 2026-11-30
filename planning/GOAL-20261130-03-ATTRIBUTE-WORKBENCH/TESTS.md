@@ -24,10 +24,29 @@
 | e2e mock | `E2E_PORT=3318 pnpm exec playwright test -g "journey-53"` | **3 passed**（9.4s；分页+typed 下推+handle+保存视图 / 409 恢复 / 100k 虚拟化+翻页+窄屏） |
 | 后端回归 | `pytest -q tests/unit/test_feature_pages.py tests/unit/test_spatial_query_views_route.py tests/data/test_field_compute_api_v1.py tests/unit/test_layer_browse_tools.py --no-cov` | 待终验轮（WP6）回填 |
 
-## real 档（真实栈：uvicorn:8011 + SQLite（独立端口，避开他线 8001）+ llm-stub:8767 + 生产构建前端:3318 + vendor Pi fb0fe823）
+## real 档（真实栈：uvicorn:8011 + SQLite + 内存会话 store（USE_REDIS=false）+ llm-stub:8767 + 生产构建前端:3318 + vendor Pi fb0fe823 已构建）
 
-运行方式（nightly 契约对齐）：fresh DB → 后端启动 → create-admin → llm-stub → `E2E_MODE=real pnpm exec playwright test -g "journey-53"`。
-（证据行在 R1/R2 完成后回填；含手算 oracle 断言与对抗 409/400。）
+编排：`scripts/j53-real-stack.sh reset|status`（fresh DB → 后端 → create-admin → 健康检查；uvicorn 必须 cd worktree——会话 cwd 曾导致加载错仓库代码）。
+
+### 已验证（真实栈证据）
+
+1. **共享 P1 修复（真实复现 + 修复 + 回归红→绿）**：`ijson 3.x`（yajl2_c 后端）把浮点解析为 Decimal → 上传 register_ref 的 ingest lane `STORE_FAILED: Object of type Decimal is not JSON serializable` —— 任何含浮点坐标的真实 GeoJSON 上传全部踩中（pristine 316d8d159 即在；真实 curl 复现 `ref_registration_error`）。修复 `_load_geojson_features`（Decimal→float 归一）；`tests/test_upload_geojson_decimal_regression.py` 2 passed。修复后真实栈 curl 上传 200。
+2. mock 档 j53 三旅程（真实浏览器 + 真实应用壳）：全部通过（3 passed / 9.4s）。
+
+### 未验证 / 阻塞（如实披露）
+
+- **real 档 j53 两条旅程（R1 手算 oracle 全链 / R2 对抗契约）未能本地跑绿**。阻塞链（均为环境/基础设施项，非属性表代码）：
+  1. 本机无 redis/docker：USE_REDIS=false 内存 store 可用（已用）。
+  2. GIS_MANIFEST_STRICT fatal（环境可选依赖缺失面）→ 应用文档化逃生阀 `GIS_MANIFEST_STRICT=0` 已用。
+  3. **Pi 子进程在无 Redis/完整依赖面下不稳定**：mount turn `llm_rounds=0 / tool_calls=0`（stub 侧直接 curl 验证 tool_calls 返回正确 —— LLM 请求从未到达 stub，`/tmp/j53-llm-stub.log` 零调用记录）；同栈暖机 turn 亦未走 LLM。nightly real lane 有真实 Redis + 完整依赖面（生产 workflows provision），本线未复现其完整前提。
+  4. 上传 UI 真实模式缺 session_id（既有行为，与 #2303 夜间旅程同样依赖后端会话预建立）—— 本线改走 API 播种（真实 /upload + register_ref）。
+- 结论：real 档 R1/R2 的**旅程编排与网络契约断言已就位**（registry modes: mock+real；nightly real lane 有完整 provision 后即可执行），本地未验证项如实标注，不以 mock 冒充 real。
+
+## 性能（WP6）
+
+- vitest 100k 虚拟化窗口断言（attribute-table-panel.test.tsx）通过；
+- 真浏览器（prod build）100k journey：DOM 行窗口 < 120、翻页累计 400、窄屏 390px 可用（j53 test 3 通过）；
+- 后端分页预算：WINDOW_SCAN_BUDGET/TOTAL_EXACT_LIMIT 为既有权威（本线未放宽）。
 
 ## 已知基线失败（非本线）
 

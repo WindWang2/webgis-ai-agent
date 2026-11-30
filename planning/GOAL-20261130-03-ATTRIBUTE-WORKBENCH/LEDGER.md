@@ -39,3 +39,26 @@
 - WP4：字段详情抽屉（descriptor schema + aggregate + 合同）+ 制图/交付入口
 - WP5：J1-J4 真旅程（Playwright + 真服务）
 - WP6：性能梯度 + ci-local 门禁
+
+## WP2-WP4（完成）
+
+- e942d9602 WP2 phase 1（V8 停靠面板：ref/inline 双通道 + typed 菜单 + 披露 + handle 视图）
+- 441632033 WP2 phase 2（选择全部过滤结果=服务端 where-scope handle + 保存查询视图入口）
+- d46e68eac WP3（G14 preview→确认→decide 编排 + G32 提案/副本回退 + G19 轻事件跳转）
+- cfc8e6e4a WP4（字段详情抽屉 + 交付 presetScope 入口）
+- b562b715b WP5 mock（j53 三旅程 + registry）
+- b37860d49 real 档 + 共享 P1 ijson Decimal 修复 + j28 基线类型修复 + 栈编排脚本
+- （尾随）test: drop unused import（ruff 0.16.8 与基线持平）
+
+## WP5 real 档诚实结论
+
+见 TESTS.md「未验证/阻塞」：R1/R2 旅程已就位（nightly provision 后可跑），本地 Pi 子进程环境阻塞未跑绿；共享 P1（ijson Decimal → 上传注册全线失败）已真实复现/修复/回归（价值独立于旅程）。
+
+## WP6 门禁（全部实测）
+
+- 后端回归 98 passed（feature pages/query views/field compute/layer browse/selection handles/Decimal 回归/features HTTP 契约）exit 0
+- ruff（CI pin 0.16.8）25=25 基线持平（零新增）；mypy 1=1 基线持平（他线文件）；主 tsc 0 errors（j28 修复解锁）；test tsc 2=2 基线持平
+- eslint 本线文件 0/0；pnpm build EXIT=0（基线红 → 修复后绿）
+- e2e mock：j53 3 passed + 全量相关 vitest 子集全绿；registry 一致性 37 passed
+- ci-local --fast：ruff 步骤因 25 个基线既有错误退出 1（25=25 持平，非本线回归；其余步骤已分项实测如上）
+- 前端全量 vitest：**6587 passed / 50 failed（10 files）** —— 失败文件全部为本线未触碰的 map-panel 族/geoai/import-workbench/carto-ir golden/topology-workbench；**基线平价证据**：同一 10 文件子集在 pristine 316d8d159（symlink 本线 node_modules）同样 **50 failed / 10 files**（maplibre/WebGL 环境依赖失败）——非本线回归，零回归结论成立
