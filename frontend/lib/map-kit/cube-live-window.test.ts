@@ -79,7 +79,6 @@ function harness(maxCacheBytes = 1024): Harness & { client: ReturnType<typeof cr
     debounceMs: 10,
     outSize: 4,
     maxCacheBytes,
-    prefetchTimes: 1,
     onFrame: (f) => frames.push(f),
     onError: (e) => errors.push(e),
     onStats: (s) => stats.push(s),
@@ -204,6 +203,39 @@ describe('createLiveWindowClient', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(h.errors).toHaveLength(1);
     expect(h.errors[0].code).toBe('CUBE_WINDOW_ANTIMERIDIAN_UNSUPPORTED');
+    h.client.destroy();
+  });
+
+  it('同键在途合并：重复视口共享 promise 且响应照常出帧（P2-7 回归）', async () => {
+    const h = harness();
+    // 第一个请求发出（在途）
+    h.client.setViewport([100, 40, 108, 50]);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(h.client.stats().requests).toBe(1);
+    // 同量化 bbox 的第二次显式请求 → 命中同一 in-flight（合并，零新请求）
+    h.client.requestNow([100, 40, 108, 50]);
+    expect(h.client.stats().requests).toBe(1);
+    // 响应到达：合并请求的帧必须渲染（不得被逐键新鲜度误判为过期）
+    h.resolveLatest(makeReceipt([100, 40, 108, 50], 42));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.frames).toHaveLength(1);
+    expect(h.frames[0].grid[0][0]).toBe(42);
+    expect(h.client.stats().staleDrops).toBe(0);
+    h.client.destroy();
+  });
+
+  it('不同键在途：旧键迟到响应仍被丢弃（新鲜度语义不回退）', async () => {
+    const h = harness();
+    h.client.setViewport([100, 40, 108, 50]);
+    await vi.advanceTimersByTimeAsync(50);
+    h.client.requestNow([110, 40, 118, 50]); // 新键取代
+    h.resolveOldest(makeReceipt([100, 40, 108, 50], 1)); // 旧键迟到
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.frames).toHaveLength(0);
+    expect(h.client.stats().staleDrops).toBe(1);
+    h.resolveLatest(makeReceipt([110, 40, 118, 50], 2)); // 新键到达
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.frames).toHaveLength(1);
     h.client.destroy();
   });
 

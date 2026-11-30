@@ -6,8 +6,9 @@
  *
  * - **防抖**（默认 300ms，与 ViewportContext 同节奏）：连续 pan/zoom
  *   只发尾态请求；
- * - **单调 seq 过期丢弃**：响应回来时若视口/切片已变化 → 丢弃不渲染
- *   （abort 只能取消传输，seq 保证"迟到的旧帧绝不覆盖新视图"）；
+ * - **逐键新鲜度过期丢弃**：响应回来时若更新的视口/切片已取代本键
+ *   → 丢弃不渲染（abort 只能取消传输，逐键比较保证"迟到的旧帧绝不覆盖
+ *   新视图"，同时同键在途合并的响应不被误判）；
  * - **同键在途合并**：相同数据身份的重复请求共享同一 promise；
  * - **滑动时相预取**：时间游标推进时后台预取相邻步（复用
  *   raster-timeline 的 LruCache 语义 —— 本模块自带字节有界 LRU）；
@@ -119,7 +120,9 @@ export function createLiveWindowClient(opts: LiveWindowOptions): LiveWindowClien
 
   const cache = new Map<string, CacheEntry>(); // 插入序 = LRU 序
   let cachedBytes = 0;
-  let seq = 0;
+  // 最新请求的数据身份键（逐键新鲜度权威 —— 取代全局 seq：同键在途
+  // 合并的响应不得被误判为迟到旧帧，review P2-7）。
+  let latestKey: string | null = null;
   let requests = 0;
   let cacheHits = 0;
   let staleDrops = 0;
@@ -190,7 +193,6 @@ export function createLiveWindowClient(opts: LiveWindowOptions): LiveWindowClien
     const pending = inFlight.get(key);
     if (pending) return pending;
     requests += 1;
-    const mySeq = seq;
     const p = fetchOpen(
       opts.sessionId,
       opts.ref,
@@ -205,8 +207,11 @@ export function createLiveWindowClient(opts: LiveWindowOptions): LiveWindowClien
       .then((receipt: CubeViewportReceipt) => {
         inFlight.delete(key);
         if (destroyed) return;
-        if (mySeq !== seq) {
-          // 视口已变化：迟到的旧帧绝不覆盖新视图（seq 权威）。
+        // 逐键新鲜度：同一数据身份的重复请求共享 in-flight promise
+        // （合并正确），其响应只在**更新的视口/切片已取代本键**时才
+        // 过期 —— 全局 seq 会把"同键合并"误判为迟到旧帧（review P2-7：
+        // pan 量化 bbox 与在途相同、或时相点击撞上在途预取时丢帧）。
+        if (latestKey !== null && latestKey !== key) {
           staleDrops += 1;
           emitStats();
           return;
@@ -234,7 +239,7 @@ export function createLiveWindowClient(opts: LiveWindowOptions): LiveWindowClien
       .catch((err) => {
         inFlight.delete(key);
         if (destroyed) return;
-        if (mySeq !== seq) {
+        if (latestKey !== null && latestKey !== key) {
           staleDrops += 1;
           emitStats();
           return;
@@ -266,7 +271,8 @@ export function createLiveWindowClient(opts: LiveWindowOptions): LiveWindowClien
       debounceTimer = setTimeout(() => {
         debounceTimer = null;
         if (destroyed || !lastRequest) return;
-        seq += 1;
+        latestKey = cacheKey(lastRequest.bbox, lastRequest.timeLabels,
+                             lastRequest.variables);
         void fetchFrame(lastRequest.bbox, lastRequest.timeLabels, lastRequest.variables);
       }, debounceMs);
     },
@@ -276,13 +282,13 @@ export function createLiveWindowClient(opts: LiveWindowOptions): LiveWindowClien
         clearTimeout(debounceTimer);
         debounceTimer = null;
       }
-      seq += 1;
       // 显式请求同样是最新视口事实 —— 预取以它为参照（时相点击后 ±1）。
       lastRequest = {
         bbox,
         timeLabels: requestOpts?.timeLabels ?? null,
         variables: requestOpts?.variables ?? null,
       };
+      latestKey = cacheKey(bbox, lastRequest.timeLabels, lastRequest.variables);
       void fetchFrame(
         bbox,
         requestOpts?.timeLabels ?? null,
@@ -295,7 +301,7 @@ export function createLiveWindowClient(opts: LiveWindowOptions): LiveWindowClien
       const variables = lastRequest.variables;
       const key = cacheKey(bbox, [label], variables);
       if (cache.has(key) || inFlight.has(key)) return;
-      // 预取不计 seq（失败静默 —— 命中与否都不得干扰当前帧）。
+      // 预取不改 latestKey（失败静默 —— 命中与否都不得干扰当前帧）。
       requests += 1;
       const p = fetchOpen(
         opts.sessionId,
