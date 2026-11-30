@@ -688,7 +688,43 @@ def refresh_runtime_manifest_if_anchored(
         _lock.release()
     if not anchored:
         return None
-    return get_runtime_manifest(refresh=True, tool_registry=tool_registry)
+    # 权威优先：投影始终对齐 set_tool_registry 注入的权威 registry —— 调用方
+    # （如 load_skills）传入非注入对象时（测试替身）绝不污染全局投影。
+    source = tool_registry
+    try:
+        from app.agent_pi_bridge import try_get_tool_registry
+
+        injected = try_get_tool_registry()
+        if injected is not None:
+            source = injected
+    except Exception:  # noqa: BLE001 — 注入点缺席按调用方 registry 编译
+        pass
+    with _lock:
+        before = _cached_manifest
+    manifest = get_runtime_manifest(refresh=True, tool_registry=source)
+    # 变更证据（GOAL-20261130-01 WP2）：有界 ring —— "没有代事实不能宣称
+    # 已更新"。失败只降级为无记录，绝不阻断刷新。
+    try:
+        from app.services.chat.pi_capability_epoch import (
+            diff_tool_projections,
+            record_capability_transition,
+        )
+
+        diff = diff_tool_projections(
+            dict(getattr(before, "tools", {}) or {}),
+            dict(getattr(manifest, "tools", {}) or {}),
+        )
+        record_capability_transition(
+            reason="anchored_refresh",
+            before_fingerprint=str(getattr(before, "fingerprint", "") or ""),
+            after_fingerprint=str(getattr(manifest, "fingerprint", "") or ""),
+            added=diff["added"],
+            removed=diff["removed"],
+            changed=diff["changed"],
+        )
+    except Exception:  # noqa: BLE001 — 证据面绝不阻断权威刷新
+        logger.debug("[runtime-manifest] transition record skipped", exc_info=True)
+    return manifest
 
 
 def validate_runtime_manifest_strict(manifest: CompiledRuntimeManifest) -> None:

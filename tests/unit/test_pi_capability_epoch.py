@@ -211,6 +211,111 @@ def test_same_name_permission_change_flips_generation(monkeypatch):
             set_tool_registry(saved)
 
 
+# ── D3：闭词表状态与有界观测面 ────────────────────────────────────────────
+
+
+def test_epoch_state_vocabulary_matrix():
+    """状态判定纯函数：全矩阵按契约词表落位。"""
+    from app.services.chat.pi_capability_epoch import (
+        EPOCH_BLOCKED,
+        EPOCH_PENDING,
+        EPOCH_STALE,
+        EPOCH_UNAVAILABLE,
+        EPOCH_UNKNOWN,
+        EPOCH_UP_TO_DATE,
+        epoch_state,
+    )
+
+    assert epoch_state("g1", "g1", auto_recycle_armed=True) == EPOCH_UP_TO_DATE
+    assert epoch_state("g1", "g2", auto_recycle_armed=True) == EPOCH_STALE
+    assert epoch_state(
+        "g1", "g2", auto_recycle_armed=True, turn_in_flight=True,
+    ) == EPOCH_PENDING
+    assert epoch_state(
+        "g1", "g2", auto_recycle_armed=False,
+    ) == EPOCH_BLOCKED
+    assert epoch_state("", "g2", auto_recycle_armed=True) == EPOCH_UNKNOWN
+    assert epoch_state("g1", "", auto_recycle_armed=True) == EPOCH_UNKNOWN
+    assert epoch_state(
+        "g1", "g2", auto_recycle_armed=True, worker_alive=False,
+    ) == EPOCH_UNAVAILABLE
+
+
+def test_transition_ring_is_bounded_and_ordered():
+    """变更历史：有界（32）、新→旧、名字清单截断如实披露。"""
+    from app.services.chat.pi_capability_epoch import (
+        _RING_CAPACITY,
+        epoch_transitions_snapshot,
+        record_capability_transition,
+        reset_epoch_transitions_for_tests,
+    )
+
+    reset_epoch_transitions_for_tests()
+    try:
+        for i in range(_RING_CAPACITY + 8):
+            record_capability_transition(
+                reason="test", before_fingerprint=f"f{i:06d}", after_fingerprint="g",
+                added=[f"tool_{j}" for j in range(20)],  # 超上限 → 截断
+            )
+        snap = epoch_transitions_snapshot()
+        assert len(snap) == _RING_CAPACITY
+        assert snap[0]["after_fp"] == "g"  # 最新在前
+        assert len(snap[0]["added"]) == 16
+        assert snap[0]["truncated"]["added"] is True
+        # 无凭据/路径/会话字段（高基数隐私纪律）
+        for entry in snap:
+            assert set(entry.keys()) <= {
+                "at_unix", "reason", "before_fp", "after_fp",
+                "added", "removed", "changed", "truncated",
+            }
+    finally:
+        reset_epoch_transitions_for_tests()
+
+
+def test_diff_tool_projections_buckets():
+    from app.services.chat.pi_capability_epoch import diff_tool_projections
+
+    before = {"a": {"descriptor_fingerprint": "x"}, "b": {"v": 1}, "c": {"v": 2}}
+    after = {"a": {"descriptor_fingerprint": "y"}, "c": {"v": 2}, "d": {"v": 3}}
+    diff = diff_tool_projections(before, after)
+    assert diff["added"] == ["d"]
+    assert diff["removed"] == ["b"]
+    assert diff["changed"] == ["a"]  # 同名内容变化（v5 含契约摘要）
+
+
+def test_bridge_epoch_state_defensive_against_absent_facts():
+    """worker 侧无 spawn 代际事实（v2 dump）→ unknown，绝不假装。"""
+    from unittest.mock import MagicMock
+
+    from app.services.chat.pi_capability_epoch import (
+        EPOCH_UNKNOWN,
+        bridge_epoch_state,
+    )
+
+    rpc = MagicMock()
+    rpc.spawn_surface_generation = ""
+    rpc.spawn_config_generation = ""
+    bridge = MagicMock()
+    bridge._rpc = rpc
+    bridge.is_alive.return_value = True
+    bridge._active_turn_sid = None
+    state = bridge_epoch_state(bridge)
+    assert state["surface"]["state"] == EPOCH_UNKNOWN
+    assert state["config"]["state"] == EPOCH_UNKNOWN
+    assert state["alive"] is True
+
+
+def test_pool_epoch_snapshot_never_creates_pool():
+    """池未初始化 → 空 workers（绝不为观测而构建进程）。"""
+    from app.services.chat.pi_capability_epoch import pool_epoch_snapshot
+
+    snap = pool_epoch_snapshot(bridges=[])
+    assert snap["workers"] == []
+    assert snap["worker_count"] == 0
+    assert isinstance(snap["hot_recycle_enabled"], bool)
+    assert isinstance(snap["anchored_refresh_enabled"], bool)
+
+
 def test_capability_epoch_refresh_kill_switch(tmp_path, monkeypatch):
     """PI_CAPABILITY_EPOCH_REFRESH=0 → 完全回到 master 行为（不重算）。"""
     from app.agent_pi_bridge import set_tool_registry, try_get_tool_registry

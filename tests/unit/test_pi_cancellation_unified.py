@@ -297,6 +297,17 @@ def test_refresh_skill_surface_reports_both_layers_truthfully():
     # 注册表层：立即刷新，经 webgis_execute 可达
     assert layers["registry_layer"]["refreshed"] is True
     assert layers["registry_layer"]["reachable_via"] == "webgis_execute"
-    # native schema 面：如实报告冻结 —— 不假装刷新成功
+    # native schema 面：dump 在 spawn 冻结的事实不变（refreshed=False 不假装），
+    # "何时可见"由 mode 如实回答（GOAL-20261130-01 D4 —— 旧报告永远宣称
+    # "frozen / 需 operator respawn"，与 turn 边界自动换代（ADR-0286 D4）
+    # 矛盾；现在按代际事实分模式：up_to_date / pending_recycle / blocked /
+    # unknown。
     assert layers["native_schema_layer"]["refreshed"] is False
-    assert "respawn" in layers["native_schema_layer"]["requires"]
+    mode = layers["native_schema_layer"]["mode"]
+    assert mode in {"up_to_date", "pending_recycle", "blocked", "unknown"}
+    if mode == "blocked":
+        # 只有 kill switch 分支才真的需要人工 respawn
+        assert "respawn" in layers["native_schema_layer"]["requires"]
+    if mode == "pending_recycle":
+        assert layers["native_schema_layer"]["generation_changed"] is True
+    assert result["capability_epoch"]["mode"] == mode
