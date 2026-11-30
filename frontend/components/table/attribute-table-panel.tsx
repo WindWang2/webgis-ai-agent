@@ -44,6 +44,8 @@ import { buildSearchFilter } from '@/lib/data-plane/paged-features';
 import { buildColumnFilter, composeAndWhere } from '@/lib/attribute-table/column-filter';
 import { cellText } from './attribute-table-cells';
 import { AttributeColumnMenu } from './attribute-column-menu';
+import { AttributeEditDialog } from './attribute-edit-dialog';
+import { openDataPrepareSubtab } from '@/lib/attribute-table/nav';
 import { useT } from '@/lib/i18n/useT';
 import type { TranslateFn } from '@/lib/i18n/translator';
 import type { Layer } from '@/lib/types/layer';
@@ -90,6 +92,7 @@ export function AttributeTablePanel() {
   const [multiDraft, setMultiDraft] = useState<string[]>([]);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
 
   // 图层/会话切换：排序/筛选/多选草稿随之失效（不隐式把 A 层的操作带到 B 层）。
   const layerId = layer?.id ?? '';
@@ -126,6 +129,14 @@ export function AttributeTablePanel() {
   }, [hasHandleForLayer]);
 
   const selTable = useSelectionHandleTable({ layer: (layer ?? { _refId: '' } as unknown as Layer), handle: selectionViewActive ? (selection?.handle ?? '') : '' });
+
+  // 编辑入口：ref 通道 + native id（稳定身份可跨版本寻址）+ 有选中行。
+  const editAvailable = src.channel === 'ref'
+    && !!layer?._refId
+    && src.paged.idMode !== 'positional'
+    && selectedIds.size > 0;
+  const sessionId = getSessionIdentity().sessionId ?? '';
+  const ownerToken = getSessionIdentity().ownerToken ?? null;
 
   // ── 行集 ────────────────────────────────────────────────────────────────
   const columns = useMemo<AttributeField[]>(() => {
@@ -413,6 +424,16 @@ export function AttributeTablePanel() {
             {notice.text}
           </span>
         )}
+        {editAvailable && (
+          <button
+            type="button"
+            data-testid="attribute-edit-selected"
+            className="rounded-xs px-1.5 py-0.5 text-micro text-ink-secondary hover:bg-surface-hover hover:text-ink"
+            onClick={() => setEditOpen(true)}
+          >
+            {t('editSelected')}
+          </button>
+        )}
         {hasHandleForLayer && (
           <button
             type="button"
@@ -605,6 +626,20 @@ export function AttributeTablePanel() {
         <div className="shrink-0 pb-1 text-micro text-ink-muted" role="note">
           {t('mvtNote')}
         </div>
+      )}
+      {editOpen && layer && (
+        <AttributeEditDialog
+          layerId={layer.id}
+          layerName={layer.name || layer.id}
+          refId={layer._refId ?? ''}
+          wfids={Array.from(selectedIds)}
+          fields={src.fields}
+          sessionId={sessionId}
+          ownerToken={ownerToken}
+          onClose={() => setEditOpen(false)}
+          onCommitted={() => src.paged.reload()}
+          onOpenFieldCompute={() => { setEditOpen(false); openDataPrepareSubtab(); }}
+        />
       )}
     </div>
   );

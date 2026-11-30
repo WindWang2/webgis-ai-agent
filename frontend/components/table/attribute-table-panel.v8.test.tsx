@@ -323,3 +323,24 @@ describe('AttributeTablePanel V8 动作', () => {
     expect(screen.getByTestId('attribute-action-notice').textContent).toContain('60');
   });
 });
+
+describe('AttributeTablePanel V8 编辑入口', () => {
+  it('ref+native+选中 → 编辑所选按钮；无选中不显示', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0), makeFeature(1)]));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    expect(screen.queryByTestId('attribute-edit-selected')).toBeNull();
+    fireEvent.click(screen.getByTestId('attribute-row-0'));
+    expect(screen.getByTestId('attribute-edit-selected')).toBeTruthy();
+  });
+
+  it('positional 数据集 → 编辑入口不出现（无稳定身份，诚实降级）', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)], { idMode: 'positional', reasonCodes: ['positional_id_projected'] }));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('attribute-row-0'));
+    expect(screen.queryByTestId('attribute-edit-selected')).toBeNull();
+  });
+});
