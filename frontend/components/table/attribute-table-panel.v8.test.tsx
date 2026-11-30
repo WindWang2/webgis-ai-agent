@@ -243,3 +243,83 @@ describe('AttributeTablePanel V8 inline 通道 typed 能力', () => {
     expect(screen.getByText(/矢量瓦片（MVT）通道/)).toBeTruthy();
   });
 });
+
+// ── 选择全部过滤结果 / 保存为查询视图（WP2 phase 2）─────────────────────────
+vi.mock('@/lib/api/selection-handles', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/selection-handles')>();
+  return { ...actual, createSelectionHandle: vi.fn(), fetchSelectionFeatures: vi.fn() };
+});
+vi.mock('@/lib/api/query-views', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/query-views')>();
+  return { ...actual, saveQueryView: vi.fn() };
+});
+
+import { createSelectionHandle, fetchSelectionFeatures } from '@/lib/api/selection-handles';
+import { saveQueryView } from '@/lib/api/query-views';
+
+describe('AttributeTablePanel V8 动作', () => {
+  beforeEach(() => {
+    vi.mocked(createSelectionHandle).mockReset();
+    vi.mocked(fetchSelectionFeatures).mockReset();
+    vi.mocked(saveQueryView).mockReset();
+  });
+
+  it('选择全部过滤结果（ref）：建 where-scope handle + 首页样本发布（handle 语义）', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0), makeFeature(1)]));
+    vi.mocked(createSelectionHandle).mockResolvedValue({
+      handle: 'sel-h-1', count: 42, count_exact: true, revision: 7, scope: {}, ttl_seconds: 900,
+    });
+    vi.mocked(fetchSelectionFeatures).mockResolvedValue({
+      features: [makeFeature(3), makeFeature(5)],
+      nextCursor: null, hasMore: false, isComplete: true, truncated: false,
+      count: 42, countExact: true, revision: 7, reasonCodes: [],
+    });
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('过滤属性行'), { target: { value: '学校' } });
+    fireEvent.click(screen.getByTestId('attribute-select-all-filtered'));
+    await waitFor(() => expect(screen.getByTestId('attribute-action-notice')).toBeTruthy());
+    // scope = where AST（search or-contains）
+    const scopeArg = vi.mocked(createSelectionHandle).mock.calls[0][0].scope as { kind: string; where?: unknown };
+    expect(scopeArg.kind).toBe('where');
+    expect(scopeArg.where).toBeDefined();
+    // publish 携带 handle + 权威计数 + 首页样本
+    const sel = getSelection();
+    expect(sel?.handle).toBe('sel-h-1');
+    expect(sel?.handle_count).toBe(42);
+    expect(sel?.handle_count_exact).toBe(true);
+    expect(sel?.selected_ids).toHaveLength(2);
+  });
+
+  it('保存为查询视图（ref）：definition 绑定 source_ref + where AST', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    vi.mocked(saveQueryView).mockResolvedValue({
+      view_id: 'qv-1', session_id: 's', source_ref: 'ref:schools', title: 't', definition: '{}',
+      fingerprint: 'f', revision: 1, created_at: '', success: true,
+    } as never);
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('过滤属性行'), { target: { value: '学校' } });
+    fireEvent.click(screen.getByTestId('attribute-save-as-view'));
+    await waitFor(() => expect(screen.getByTestId('attribute-action-notice')).toBeTruthy());
+    const body = vi.mocked(saveQueryView).mock.calls[0][1];
+    const def = JSON.parse(body.definition);
+    expect(def.schema_version).toBe(1);
+    expect(def.source_ref).toBe('ref:schools');
+    expect(def.where).toBeDefined();
+    expect(def.spatial).toBeNull();
+  });
+
+  it('inline 选择全部过滤结果：≤50 有界发布 + 超限截断披露', async () => {
+    seedInlineLayer(60);
+    render(<AttributeTablePanel />);
+    fireEvent.change(screen.getByLabelText('过滤属性行'), { target: { value: '学校' } });
+    fireEvent.click(screen.getByTestId('attribute-select-all-filtered'));
+    await waitFor(() => expect(screen.getByTestId('attribute-action-notice')).toBeTruthy());
+    const sel = getSelection();
+    expect(sel?.selected_ids).toHaveLength(50);
+    expect(screen.getByTestId('attribute-action-notice').textContent).toContain('60');
+  });
+});

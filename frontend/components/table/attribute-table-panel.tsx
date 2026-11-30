@@ -36,12 +36,18 @@ import {
   publishSelection,
   subscribeSelection,
 } from '@/lib/selection/selection-store';
-import { resolveFeatureIdField } from '@/lib/layers/feature-id';
+import { resolveFeatureId, resolveFeatureIdField } from '@/lib/layers/feature-id';
+import { createSelectionHandle, fetchSelectionFeatures } from '@/lib/api/selection-handles';
+import { saveQueryView } from '@/lib/api/query-views';
+import { getSessionIdentity } from '@/lib/store/session-identity';
+import { buildSearchFilter } from '@/lib/data-plane/paged-features';
+import { buildColumnFilter, composeAndWhere } from '@/lib/attribute-table/column-filter';
 import { cellText } from './attribute-table-cells';
 import { AttributeColumnMenu } from './attribute-column-menu';
 import { useT } from '@/lib/i18n/useT';
 import type { TranslateFn } from '@/lib/i18n/translator';
 import type { Layer } from '@/lib/types/layer';
+import type { WhereAst } from '@/lib/temporal-map/filter';
 
 const ROW_HEIGHT = 28;
 /** 可见列帽（列宽固定 + 横向滚动；schema 本身 ≤100 键）。 */
@@ -82,6 +88,8 @@ export function AttributeTablePanel() {
   const [menuColumn, setMenuColumn] = useState<string | null>(null);
   const [selectionView, setSelectionView] = useState(false);
   const [multiDraft, setMultiDraft] = useState<string[]>([]);
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
 
   // 图层/会话切换：排序/筛选/多选草稿随之失效（不隐式把 A 层的操作带到 B 层）。
   const layerId = layer?.id ?? '';
@@ -226,6 +234,93 @@ export function AttributeTablePanel() {
     publishSelection('clear_selection', { source: 'table', layer_id: layerId });
   };
 
+  // ── 组合筛选 AST（列筛选 × 搜索）—— ref 通道下推已在 hook 内完成；
+  // 这里同源重建一份用于「选择全部过滤结果」（服务端 where scope handle）与
+  // 「保存为查询视图」。无筛选 → undefined（动作禁用，不伪造全集）。──
+  const hasFiltersSrc = conditions.length > 0 || !!search.trim();
+  const composedFilterAst = useMemo(() => {
+    if (!hasFiltersSrc) return undefined;
+    const columnAst = buildColumnFilterAst(conditions);
+    const searchAst = buildSearchFilterAst(search, columns.map((c) => c.name));
+    return composeAndWhere([columnAst, searchAst]);
+  }, [conditions, search, columns, hasFiltersSrc]);
+
+  /** 选择全部过滤结果：ref → 服务端 selection handle（where scope，权威全集）；
+   *  inline → 有界本地发布（>50 截断披露）。 */
+  const selectAllFiltered = async () => {
+    if (!layer || !composedFilterAst) return;
+    setBusyAction('select-all');
+    setNotice(null);
+    try {
+      if (src.channel === 'ref' && layer._refId) {
+        const { sessionId, ownerToken } = getSessionIdentity();
+        if (!sessionId) throw new Error('no-session');
+        const meta = await createSelectionHandle({
+          sessionId, refId: layer._refId,
+          scope: { kind: 'where', where: composedFilterAst },
+          revision: src.revision, ownerToken,
+        });
+        // 首页样本 ids（G24 语义：selected_ids 只是首批样本，全集由 handle 寻址）。
+        const page = await fetchSelectionFeatures({ sessionId, refId: layer._refId, handle: meta.handle, limit: MAX_SELECTED_IDS, ownerToken });
+        const sample = page.features.map((f) => {
+          const props = (f.properties ?? {}) as Record<string, unknown>;
+          const id = resolveFeatureId(props, f.id as string | number | undefined);
+          return id != null ? String(id) : '';
+        }).filter(Boolean);
+        publishSelection('select', {
+          source: 'table', layer_id: layer.id,
+          selected_ids: sample,
+          id_field: idField === '$id' ? '$id' : idField ?? undefined,
+          handle: meta.handle,
+          handle_count: meta.count ?? undefined,
+          handle_count_exact: meta.count_exact === true,
+          artifact_ref: `ref:${layer._refId}`,
+        });
+        setNotice({ kind: 'ok', text: t('selectAllDone', { count: meta.count ?? sample.length }) });
+      } else {
+        // inline：displayRows 即当前筛选结果；≤50 有界发布（截断如实披露）。
+        const ids = displayRows.map((row) => fidOf(row)).filter(Boolean);
+        if (ids.length === 0) {
+          setNotice({ kind: 'error', text: t('selectAllEmpty') });
+          return;
+        }
+        publishSelection('select', {
+          source: 'table', layer_id: layer.id,
+          selected_ids: ids.slice(0, MAX_SELECTED_IDS),
+          id_field: idField === '$id' ? '$id' : idField ?? undefined,
+          matched_count: ids.length,
+        });
+        setNotice(ids.length > MAX_SELECTED_IDS
+          ? { kind: 'error', text: t('selectAllTruncated', { cap: MAX_SELECTED_IDS, total: ids.length }) }
+          : { kind: 'ok', text: t('selectAllDone', { count: ids.length }) });
+      }
+    } catch {
+      setNotice({ kind: 'error', text: t('selectAllFailed') });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  /** 保存当前筛选为查询视图（#2303 权威面；应用/物化走 query-views-panel）。 */
+  const saveAsQueryView = async () => {
+    if (!layer?._refId || !composedFilterAst) return;
+    setBusyAction('save-view');
+    setNotice(null);
+    try {
+      const { sessionId, ownerToken } = getSessionIdentity();
+      if (!sessionId) throw new Error('no-session');
+      await saveQueryView(sessionId, {
+        definition: JSON.stringify({ schema_version: 1, source_ref: layer._refId, where: composedFilterAst, spatial: null }),
+        title: `${layer.name || layer.id} · ${t('savedViewSuffix')}`,
+      }, ownerToken);
+      setNotice({ kind: 'ok', text: t('savedAsView') });
+    } catch {
+      setNotice({ kind: 'error', text: t('saveViewFailed') });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   // map→table：首个选中 id 的行滚动定位（revision 键控，重选也重新定位）。
   const gridSelLocate = useSelectionLocate(selectedIds, displayRows, fidOf);
 
@@ -258,7 +353,6 @@ export function AttributeTablePanel() {
   }
 
   const pagedError = src.channel === 'ref' ? src.paged.error : null;
-  const hasFilters = conditions.length > 0 || !!search.trim();
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-1" data-testid="attribute-table-panel" data-channel={src.channel}>
@@ -282,15 +376,42 @@ export function AttributeTablePanel() {
           aria-label={t('filterAria')}
           className="h-control-sm w-40 rounded-xs border border-edge-subtle bg-surface-sunken px-1.5 text-micro text-ink focus:outline-none"
         />
-        {hasFilters && (
+        {hasFiltersSrc && (
           <button
             type="button"
             className="flex items-center gap-0.5 rounded-xs px-1.5 py-0.5 text-micro text-ink-secondary hover:bg-surface-hover hover:text-ink"
-            onClick={() => { setConditions([]); setSearch(''); }}
+            onClick={() => { setConditions([]); setSearch(''); setNotice(null); }}
           >
             <X aria-hidden size={11} />
             {t('clearFilters')}
           </button>
+        )}
+        {composedFilterAst && (
+          <button
+            type="button"
+            disabled={busyAction === 'select-all'}
+            data-testid="attribute-select-all-filtered"
+            className="rounded-xs px-1.5 py-0.5 text-micro text-ink-secondary hover:bg-surface-hover hover:text-ink disabled:opacity-60"
+            onClick={() => { void selectAllFiltered(); }}
+          >
+            {t('selectAllFiltered')}
+          </button>
+        )}
+        {composedFilterAst && layer?._refId && (
+          <button
+            type="button"
+            disabled={busyAction === 'save-view'}
+            data-testid="attribute-save-as-view"
+            className="rounded-xs px-1.5 py-0.5 text-micro text-ink-secondary hover:bg-surface-hover hover:text-ink disabled:opacity-60"
+            onClick={() => { void saveAsQueryView(); }}
+          >
+            {t('saveAsView')}
+          </button>
+        )}
+        {notice && (
+          <span role="status" data-testid="attribute-action-notice" className={`text-micro ${notice.kind === 'ok' ? 'text-status-accent' : 'text-status-danger'}`}>
+            {notice.text}
+          </span>
         )}
         {hasHandleForLayer && (
           <button
@@ -497,6 +618,17 @@ function isBrowsableLayer(layer: { source?: unknown; _refId?: string }): boolean
   if (!src || typeof src !== 'object' || Array.isArray(src) || !('features' in (src as Record<string, unknown>))) return false;
   const arr = (src as { features?: unknown[] }).features;
   return Array.isArray(arr) && arr.length > 0;
+}
+
+/** 列筛选/搜索 → AST 对象（与下推同源构造器的 JSON 解析）。 */
+function buildColumnFilterAst(conditions: ColumnCondition[]): WhereAst | undefined {
+  const s = buildColumnFilter(conditions);
+  return s ? (JSON.parse(s) as WhereAst) : undefined;
+}
+
+function buildSearchFilterAst(text: string, columns: string[]): WhereAst | undefined {
+  const s = buildSearchFilter(text, columns);
+  return s ? (JSON.parse(s) as WhereAst) : undefined;
 }
 
 /** ref 通道 id_field：positional → '$id'；链内 id → 行样例解析；
