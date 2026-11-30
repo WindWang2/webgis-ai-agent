@@ -47,3 +47,7 @@
 3. **jobs redaction 20 项截断**：>20 child 的 manifest 在行内 JSON 被静默截断（perf 脚本暴露）—— manifest 改走 session ref + sha256 指纹校验（MANIFEST_FINGERPRINT typed 拒绝）。
 4. **manifest_ref 进幂等键**：重复提交不再复用（ref 每次不同）—— ref/fp 移入 task_kwargs（dispatch_spec 落行，retry 可见）。
 5. **终态 result 16KB 字节闸**：>~40 child 的 receipts 在 finish_job 被截 —— final 投影 slim 行 + children_omitted + 全量 receipts 落 summary ref；reconcile 三源合并（row ∪ result_ref ∪ batch.summary_ref）。
+
+## 迁移实测（补录）
+
+`alembic -c <scratch> upgrade head`（SQLite，exit 0）→ `PRAGMA` 断言 `workflow_instances.batch_job_id/batch_child_key` 列与 `ix_workflow_instances_batch_job_id` 索引在场 → `downgrade -1`（exit 0，列/索引移除）→ `upgrade head`（exit 0，re-entrant 重入成功）。真实 PostGIS 未跑（本机无服务；如实标注）。
