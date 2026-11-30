@@ -28,7 +28,16 @@ def make_projection_refresher(tool_registry: Any) -> ProjectionHook:
         from app.lib.gis import runtime_manifest as rm
         from app.tools.meta_tools import refresh_list_available_tools_args
 
-        refresh_list_available_tools_args(tool_registry)
+        # 装饰面（list_available_tools 词表枚举）是 best-effort：它缺席
+        # （最小 registry / 测试替身）绝不能中断权威 manifest 重编译与
+        # 变更证据 —— 投影刷新的核心承诺是"权威视图与 registry 一致"。
+        try:
+            refresh_list_available_tools_args(tool_registry)
+        except Exception:  # noqa: BLE001 — 装饰面失败不阻断权威刷新
+            logger.debug(
+                "[extensions] list_available_tools refresh skipped",
+                exc_info=True,
+            )
         # GOAL-20261130-01：扩展投影变化也是能力代际事件 —— 刷新前取旧指纹，
         # 刷新后把 before/after + 工具面差异记入有界变更历史（证据面，绝不
         # 阻断投影刷新本身）。
