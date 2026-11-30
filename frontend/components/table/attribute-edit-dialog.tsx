@@ -44,8 +44,10 @@ export interface AttributeEditDialogProps {
   sessionId: string;
   ownerToken: string | null;
   onClose: () => void;
-  /** approve 成功（或副本/提案成功）后回调 —— 面板 reload。 */
-  onCommitted: () => void;
+  /** approve 成功（或副本/提案成功）后回调；参数 = 服务端回执的
+   *  content_revision_after（面板据此锚定一次静默 reload，不复用 409 横幅
+   *  路径 —— R1-B P3-3）。 */
+  onCommitted: (revisionAfter?: number) => void;
   /** 跳转字段计算面板（G19 既有入口）。 */
   onOpenFieldCompute: () => void;
 }
@@ -95,7 +97,7 @@ export function AttributeEditDialog(props: AttributeEditDialogProps) {
     try {
       const result = await commitTableCellEdit({ sessionId, ownerToken, planId: preview.plan_id });
       setDecision(result);
-      onCommitted();
+      onCommitted(result.receipt?.content_revision_after);
     } catch {
       setError(t('edit.commitFailed'));
     } finally {

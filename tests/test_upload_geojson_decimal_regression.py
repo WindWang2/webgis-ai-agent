@@ -65,3 +65,32 @@ def test_ingest_pipeline_store_succeeds_with_float_coords() -> None:
     result = asyncio.run(run())
     assert not result.error_code, f"ingest failed: {result.error}"
     assert result.ref_id, "expected a session ref"
+
+
+def test_ingest_rejects_nonfinite_property_numbers() -> None:
+    """R1-B P2-2：超大指数（1e400 → Decimal → inf）必须在上传期 typed 拒绝，
+    绝不入库（放行会以 Infinity 字面量毒化 features 读路径）。"""
+    import asyncio
+    import json
+
+    from app.services.data_ingest.pipeline import get_ingest_pipeline
+
+    fc = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"score": 1e400},
+                "geometry": {"type": "Point", "coordinates": [104.06, 30.66]},
+            }
+        ],
+    }
+
+    async def run():
+        return await get_ingest_pipeline().ingest(
+            "aw-fix-session-02", fc, name="inf.geojson", crs="EPSG:4326"
+        )
+
+    result = asyncio.run(run())
+    assert result.error_code, "non-finite property values must be rejected at upload"
+    assert result.ref_id is None or result.ref_id == "", "no ref may be minted"

@@ -132,3 +132,31 @@ describe('evaluateColumnConditions（inline 层本地显示过滤；与服务端
     expect(evaluateColumnConditions(rows, [{ field: 'score', op: 'eq', value: Number.NaN }])).toBeNull();
   });
 });
+
+describe('服务端预算镜像（R1-B P2-1）与语义对齐（P3-6/P3-7）', () => {
+  it('叶数 >16 → typed 拒绝（不发送必然 400 的 where）', () => {
+    const many: ColumnCondition[] = Array.from({ length: 17 }, (_, i) => ({
+      field: `c${i}`, op: 'eq' as const, value: i,
+    }));
+    expect(buildColumnFilter(many)).toBeUndefined();
+    expect(buildColumnFilter(many.slice(0, 16))).toBeDefined();
+  });
+
+  it('in 序列化字节 >2048 → typed 拒绝', () => {
+    const big: ColumnCondition = { field: 'k', op: 'in', values: Array.from({ length: 64 }, (_, i) => `x${i}`.padEnd(60, 'y')) };
+    expect(buildColumnFilter([big])).toBeUndefined();
+    expect(buildColumnFilter([{ field: 'k', op: 'in', values: ['a', 'b'] }])).toBeDefined();
+  });
+
+  it('contains/startswith 仅命中字符串值（服务端语义对齐，数值不强转）', () => {
+    const rows = [{ n: 123 }, { n: 'abc' }];
+    const kept = evaluateColumnConditions(rows, [{ field: 'n', op: 'contains', text: 'b' }])!;
+    expect(kept).toHaveLength(1);
+    expect(kept[0].n).toBe('abc');
+  });
+
+  it('date between 倒置区间 typed 拒绝', () => {
+    expect(buildColumnFilter([{ field: 'd', op: 'between', dateFrom: '2024-01-01', dateTo: '2023-01-01' }])).toBeUndefined();
+    expect(buildColumnFilter([{ field: 'd', op: 'between', dateFrom: '2023-01-01', dateTo: '2024-01-01' }])).toBeDefined();
+  });
+});

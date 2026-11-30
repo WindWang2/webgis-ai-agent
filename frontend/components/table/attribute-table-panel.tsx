@@ -41,7 +41,7 @@ import { createSelectionHandle, fetchSelectionFeatures } from '@/lib/api/selecti
 import { saveQueryView } from '@/lib/api/query-views';
 import { getSessionIdentity } from '@/lib/store/session-identity';
 import { buildSearchFilter } from '@/lib/data-plane/paged-features';
-import { buildColumnFilter, composeAndWhere } from '@/lib/attribute-table/column-filter';
+import { buildColumnFilter, composeAndWhere, filterAstWithinBudget } from '@/lib/attribute-table/column-filter';
 import { cellText } from './attribute-table-cells';
 import { AttributeColumnMenu } from './attribute-column-menu';
 import { AttributeEditDialog } from './attribute-edit-dialog';
@@ -99,6 +99,9 @@ export function AttributeTablePanel() {
 
   // 图层/会话切换：排序/筛选/多选草稿随之失效（不隐式把 A 层的操作带到 B 层）。
   const layerId = layer?.id ?? '';
+  // R1-B P3-8：动作发起时锚定图层，await 后核对 —— 旧层闭包不得发布进新层图面。
+  const layerIdRef = useRef('');
+  layerIdRef.current = layerId;
   useEffect(() => {
     setSort(null);
     setConditions([]);
@@ -134,10 +137,15 @@ export function AttributeTablePanel() {
   const selTable = useSelectionHandleTable({ layer: (layer ?? { _refId: '' } as unknown as Layer), handle: selectionViewActive ? (selection?.handle ?? '') : '' });
 
   // 编辑入口：ref 通道 + native id（稳定身份可跨版本寻址）+ 有选中行。
+  // 服务端选择集 handle（>样本数）不开放表内批量编辑 —— G14 计划面按显式
+  // ids 寻址，静默缩到 50 样本是危险降级（R1-B P3-4）：显式禁用 + 原因。
+  const handleOversizedSelection = !!(selection?.handle
+    && (selection.handle_count ?? 0) > selection.selected_ids.length);
   const editAvailable = src.channel === 'ref'
     && !!layer?._refId
     && src.paged.idMode !== 'positional'
-    && selectedIds.size > 0;
+    && selectedIds.size > 0
+    && !handleOversizedSelection;
   const sessionId = getSessionIdentity().sessionId ?? '';
   const ownerToken = getSessionIdentity().ownerToken ?? null;
 
@@ -260,6 +268,7 @@ export function AttributeTablePanel() {
    *  inline → 有界本地发布（>50 截断披露）。 */
   const selectAllFiltered = async () => {
     if (!layer || !composedFilterAst) return;
+    const capturedLayerId = layerId;
     setBusyAction('select-all');
     setNotice(null);
     try {
@@ -287,6 +296,7 @@ export function AttributeTablePanel() {
           handle_count_exact: meta.count_exact === true,
           artifact_ref: `ref:${layer._refId}`,
         });
+        if (layerIdRef.current !== capturedLayerId) return; // 旧层闭包：迟到发布丢弃
         setNotice({ kind: 'ok', text: t('selectAllDone', { count: meta.count ?? sample.length }) });
       } else {
         // inline：displayRows 即当前筛选结果；≤50 有界发布（截断如实披露）。
@@ -295,6 +305,7 @@ export function AttributeTablePanel() {
           setNotice({ kind: 'error', text: t('selectAllEmpty') });
           return;
         }
+        if (layerIdRef.current !== capturedLayerId) return;
         publishSelection('select', {
           source: 'table', layer_id: layer.id,
           selected_ids: ids.slice(0, MAX_SELECTED_IDS),
@@ -336,10 +347,12 @@ export function AttributeTablePanel() {
   const openDelivery = (mode: 'selected' | 'filtered') => {
     if (!layer?._refId) return;
     if (mode === 'selected') {
-      const ids = Array.from(selectedIds).slice(0, 5000);
+      const ids = Array.from(selectedIds);
       setDeliveryPreset({
         scope: { type: 'ids', ids, id_field: idField === '$id' ? undefined : idField ?? undefined },
-        note: t('exportScopeSelected', { count: ids.length }),
+        note: handleOversizedSelection
+          ? t('exportScopeSelectedHandle', { count: ids.length, total: selection?.handle_count ?? ids.length })
+          : t('exportScopeSelected', { count: ids.length }),
       });
     } else {
       setDeliveryPreset({
@@ -354,7 +367,17 @@ export function AttributeTablePanel() {
 
   // ── 列菜单动作 ──────────────────────────────────────────────────────────
   const applyCondition = (cond: ColumnCondition) => {
-    setConditions((prev) => [...prev.filter((c) => c.field !== cond.field), cond]);
+    // R1-B P2-1：合成面预算预检（列条件 × 当前搜索）—— 超过服务端
+    // terms/字节预算的条件组合拒绝入列（用户可减条件或清搜索）。
+    const candidate = [...conditions.filter((c) => c.field !== cond.field), cond];
+    const columnAst = buildColumnFilterAst(candidate);
+    const searchAst = buildSearchFilterAst(search, columns.map((c) => c.name));
+    const composed = composeAndWhere([columnAst, searchAst]);
+    if (composed && !filterAstWithinBudget(composed as unknown as Parameters<typeof filterAstWithinBudget>[0])) {
+      setNotice({ kind: 'error', text: t('overBudget') });
+      return;
+    }
+    setConditions(candidate);
   };
   const clearCondition = (field: string) => {
     setConditions((prev) => prev.filter((c) => c.field !== field));
@@ -679,7 +702,7 @@ export function AttributeTablePanel() {
           sessionId={sessionId}
           ownerToken={ownerToken}
           onClose={() => setEditOpen(false)}
-          onCommitted={() => src.paged.reload()}
+          onCommitted={(revisionAfter) => src.paged.reload(revisionAfter)}
           onOpenFieldCompute={() => { setEditOpen(false); openDataPrepareSubtab(); }}
         />
       )}
@@ -743,14 +766,16 @@ function refIdFieldOf(rows: RefRow[]): string | null {
   return sample.some((row) => row.rowId.startsWith('h-')) ? null : '$id';
 }
 
-const haystackCache = new WeakMap<InlineRow, string>();
+const haystackCache = new WeakMap<InlineRow, { colsKey: string; text: string }>();
 function haystackOf(row: InlineRow, cols: string[]): string {
+  // 缓存键含列集签名（R1-B P3-9）：列集变化而行对象延续时不得复用旧 haystack。
+  const colsKey = cols.join('\u0000');
   const cached = haystackCache.get(row);
-  if (cached && cached.length) return cached;
+  if (cached && cached.colsKey === colsKey) return cached.text;
   const fidText = row.fid ?? '';
   const parts = cols.map((k) => cellText(row.props[k]));
   const h = `${fidText}\u0000${parts.join('\u0000')}`.toLowerCase();
-  haystackCache.set(row, h);
+  haystackCache.set(row, { colsKey, text: h });
   return h;
 }
 

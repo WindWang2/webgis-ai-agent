@@ -66,7 +66,7 @@ function Harness({ layer, order }: { layer: Layer; order?: string }) {
       <div data-testid="error">{table.error ? `${table.error.kind}:${table.error.currentRevision ?? ''}` : ''}</div>
       <div data-testid="matched">{table.totalMatching ?? '?'}</div>
       <button type="button" data-testid="more" onClick={table.loadMore}>more</button>
-      <button type="button" data-testid="reload" onClick={table.reload}>reload</button>
+      <button type="button" data-testid="reload" onClick={() => table.reload()}>reload</button>
     </div>
   );
 }

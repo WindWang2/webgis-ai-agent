@@ -127,5 +127,7 @@
     "dateHint": "日期按 ISO 定宽字符串比较（YYYY-MM-DD）",
     "sortSemanticsTitle": "排序：缺失恒最后，文本按码点序，数据版本内稳定",
     "detail": "详情"
-  }
+  },
+  "overBudget": "筛选组合超出服务端预算 —— 请减少条件或清空搜索后再应用",
+  "exportScopeSelectedHandle": "范围：所选行（本地 {count} 行，服务端选择集共 {total} 行 —— 仅导出已加载样本 id）"
 }

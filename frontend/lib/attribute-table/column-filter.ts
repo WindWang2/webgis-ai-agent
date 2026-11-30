@@ -100,6 +100,7 @@ function buildLeaf(cond: ColumnCondition): ColumnFilterAst | null {
         const from = isoOrNull(cond.dateFrom);
         const to = isoOrNull(cond.dateTo);
         if (!from || !to) return null;
+        if (from > to) return null; // 倒置区间 typed 拒绝（与数值路径一致，R1-B P3-7）
         return { field: cond.field, op: 'between', gte: from, lte: to };
       }
       const g = finiteOrNull(cond.gte);
@@ -132,33 +133,8 @@ function buildLeaf(cond: ColumnCondition): ColumnFilterAst | null {
   }
 }
 
-/**
- * 列条件组 → where AST JSON 串。多条件平面 and；单条件不加壳；
- * 任一条件无效 → undefined（typed 拒绝，不发送半成品筛选）。
- */
-export function buildColumnFilter(conditions: ColumnCondition[]): string | undefined {
-  const terms: ColumnFilterAst[] = [];
-  for (const cond of conditions) {
-    const leaf = buildLeaf(cond);
-    if (!leaf) return undefined; // 无效条件：整体拒绝（调用方回显校验错误）
-    terms.push(leaf);
-  }
-  if (!terms.length) return undefined;
-  return terms.length === 1 ? JSON.stringify(terms[0]) : JSON.stringify({ op: 'and', terms } satisfies ColumnFilterAst);
-}
-
 /** 平面 and 合成 —— 委托 where 域属主原语（lib/temporal-map/linkage），不建平行实现。 */
 export { composeWhereAnd as composeAndWhere } from '@/lib/temporal-map/linkage';
-
-/** 当前条件组是否全部合法（UI 实时校验提示用）。 */
-export function validateConditions(conditions: ColumnCondition[]): boolean {
-  return conditions.every((c) => buildLeaf(c) !== null);
-}
-
-/** 条件是否携带实际约束（空值输入不算约束）。 */
-export function conditionHasConstraint(cond: ColumnCondition): boolean {
-  return buildLeaf(cond) !== null;
-}
 
 /* ─── inline 层本地显示求值（与服务端 evaluate_where 同语义的封闭子集）──────
  * inline FeatureCollection 不经服务端推送，列条件在客户端对内存行求值。
@@ -208,12 +184,13 @@ function evaluateLeaf(row: Record<string, unknown>, leaf: ColumnFilterAst): bool
       return n < leaf.value;
     }
     case 'contains': {
-      if (value == null || typeof value === 'object') return false;
-      return String(value).toLowerCase().includes(leaf.value.toLowerCase());
+      // 服务端 evaluate_where 只对字符串值命中 —— 数值/布尔不 String() 强转（R1-B P3-6 语义对齐）。
+      if (typeof value !== 'string') return false;
+      return value.toLowerCase().includes(leaf.value.toLowerCase());
     }
     case 'startswith': {
-      if (value == null || typeof value === 'object') return false;
-      return String(value).toLowerCase().startsWith(leaf.value.toLowerCase());
+      if (typeof value !== 'string') return false;
+      return value.toLowerCase().startsWith(leaf.value.toLowerCase());
     }
     case 'in': {
       if (typeof value === 'boolean' || value == null) return false;
@@ -252,11 +229,36 @@ function identityPick<T>(row: T): Record<string, unknown> {
   return (typeof row === 'object' && row !== null ? row : {}) as Record<string, unknown>;
 }
 
-/** 字段筛选语义 → 条件初值（列菜单打开时）。 */
-export function emptyConditionFor(field: AttributeField): ColumnCondition {
-  const kind = field.filterKind ?? (field.type === 'number' ? 'number' : field.type === 'boolean' ? 'boolean' : 'text');
-  if (kind === 'number') return { field: field.name, op: 'between' };
-  if (kind === 'boolean') return { field: field.name, op: 'eq' };
-  if (kind === 'date') return { field: field.name, op: 'between', dateFrom: '', dateTo: '' };
-  return { field: field.name, op: 'contains', text: '' };
+/* ─── 服务端预算镜像（feature_pages：TERMS=16 / JSON_BYTES=2048 / in≤64）────
+ * R1-B P2-1：逐叶校验不设防聚合面 —— 40 列各一条件（+搜索 or 项）展平后
+ * 超过服务端 16 terms 门 → 每次 fetch 400、重试死循环。合成处必须按服务端
+ * 同一预算拒绝，超限由 UI 显式披露（绝不静默截断/嵌套规避）。 */
+export const FILTER_MAX_TERMS = 16;
+export const FILTER_MAX_JSON_BYTES = 2048;
+
+export function countFilterLeaves(ast: ColumnFilterAst): number {
+  if (ast.op === 'and' || ast.op === 'or') return ast.terms.reduce((n, t) => n + countFilterLeaves(t), 0);
+  return 1;
+}
+
+/** 与服务端同一预算的合成面校验（叶数 + 序列化字节）。 */
+export function filterAstWithinBudget(ast: ColumnFilterAst): boolean {
+  if (countFilterLeaves(ast) > FILTER_MAX_TERMS) return false;
+  return new TextEncoder().encode(JSON.stringify(ast)).length <= FILTER_MAX_JSON_BYTES;
+}
+
+/**
+ * 列条件组 → where AST JSON 串。多条件平面 and；单条件不加壳；
+ * 任一条件无效或合成面超服务端预算（terms/字节）→ undefined。
+ */
+export function buildColumnFilter(conditions: ColumnCondition[]): string | undefined {
+  const terms: ColumnFilterAst[] = [];
+  for (const cond of conditions) {
+    const leaf = buildLeaf(cond);
+    if (!leaf) return undefined; // 无效条件：整体拒绝（调用方回显校验错误）
+    terms.push(leaf);
+  }
+  if (!terms.length) return undefined;
+  const ast: ColumnFilterAst = terms.length === 1 ? terms[0] : { op: 'and', terms };
+  return filterAstWithinBudget(ast) ? JSON.stringify(ast) : undefined;
 }

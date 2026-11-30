@@ -119,7 +119,10 @@ export interface UsePagedTableArgs {
 
 export function usePagedLayerTable({ layer, sort, searchText, bbox, columnWhere }: UsePagedTableArgs): PagedTableState & {
   loadMore: () => void;
-  reload: () => void;
+  /** reload()：沿用当前锚；reloadAt(rev)：以服务端给定 revision 为新锚
+   *  （GOAL-20261130-03：编辑提交成功流用 content_revision_after 静默落新数据，
+   *  不复用 409 冲突横幅路径）。 */
+  reload: (anchorRevision?: number) => void;
 } {
   const refId = layer._refId ?? '';
   const descriptorRevision = layer._descriptor?.content_revision ?? null;
@@ -266,7 +269,8 @@ export function usePagedLayerTable({ layer, sort, searchText, bbox, columnWhere 
     })();
   }, [state.status, state.nextCursor, state.loadingMore, state.revision, sessionId, refId, orderParam, effectiveWhere, bbox, ownerToken]);
 
-  const reload = useCallback(() => {
+  const reload = useCallback((anchorRevision?: number) => {
+    if (typeof anchorRevision === 'number') conflictRevisionRef.current = anchorRevision;
     setReloadNonce((n) => n + 1);
   }, []);
 

@@ -1,6 +1,7 @@
 """用户数据上传 API 路由"""
 import asyncio
 import hashlib
+import math
 from decimal import Decimal
 import logging
 import shutil
@@ -62,9 +63,18 @@ def _load_geojson_features(path: Path) -> list:
 
 
 def _normalize_ijson_decimals(value: Any) -> Any:
-    """Decimal→float 递归归一（ijson 数值语义；其余类型原样）。"""
+    """Decimal→float 递归归一（ijson 数值语义；其余类型原样）。
+
+    非有限浮点（如 1e400 → inf）typed 拒绝（R1-B P2-2）：放行会以
+    allow_nan 序列化出 `Infinity` 字面量毒化读路径（浏览器 JSON.parse 抛错
+    / 严格序列化面 500）—— 上传期响亮失败，绝不铸 ref。"""
     if isinstance(value, Decimal):
-        return float(value)
+        f = float(value)
+        if not math.isfinite(f):
+            raise ValueError(
+                f"non-finite number in geojson values: {value} (upload rejected)"
+            )
+        return f
     if isinstance(value, dict):
         return {k: _normalize_ijson_decimals(v) for k, v in value.items()}
     if isinstance(value, list):

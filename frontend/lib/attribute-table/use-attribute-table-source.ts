@@ -55,7 +55,7 @@ export interface AttributeTableSource {
   rowCount: RowCountDisclosure;
   revision: number | null;
   /** ref 通道：分页状态（列筛选/搜索/时窗已下推；inline 通道为 idle 壳）。 */
-  paged: PagedTableState & { loadMore: () => void; reload: () => void };
+  paged: PagedTableState & { loadMore: () => void; reload: (anchorRevision?: number) => void };
   /** inline 通道：typed 过滤后的行视图（排序仍由面板按字段类型执行）。 */
   inlineRows: InlineRow[];
   /** 筛选条件是否全部有效（无效时 UI 需回显校验错误而非静默忽略）。 */

@@ -127,5 +127,7 @@
     "dateHint": "Dates compare as fixed-width ISO strings (YYYY-MM-DD)",
     "sortSemanticsTitle": "Sort: missing last, codepoint text order, stable within data revision",
     "detail": "Detail"
-  }
+  },
+  "overBudget": "Filter combination exceeds the server budget — remove conditions or clear search",
+  "exportScopeSelectedHandle": "Scope: selected rows ({count} local of {total} server-selection rows — only loaded sample ids are exported)"
 }
