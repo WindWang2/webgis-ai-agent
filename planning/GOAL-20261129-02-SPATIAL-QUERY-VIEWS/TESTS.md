@@ -4,7 +4,14 @@
 `-p no:cacheprovider --no-cov`；前端 pnpm（lockfile 冻结安装）。
 ruff 版本对齐 CI pin（0.16.8；0.17 产生与本线无关的基线噪音）。
 
-## 后端（全部真实执行，2026-11-29/30）
+## 后端（全部真实执行，2026-11-29/30，最终态）
+
+最终 PR 前回归（含 R1+R2+R3 评审修复与回归）：本线全家桶
+`contract+execute+templates+adversarial+tools+route+service_journey+
+r1_regressions+chengdu_journeys+adr+alembic+api_docs`
+= **113 passed**（14.52s，OMP=1）。ruff：本线文件干净；`app/ tests/`
+剩余 27 处报错与 master 逐条一致（12 处非 rs_cube/raster_tile 计数
+两边相同 = 基线既有，零新增）。
 
 | 命令 | 结果 | 时间 |
 |---|---|---|
