@@ -1,4 +1,4 @@
-# 0309. 可复用空间查询视图：持久定义、精确空间谓词与派生图层（spatial_query_views 域）
+# 0311. 可复用空间查询视图：持久定义、精确空间谓词与派生图层（spatial_query_views 域）
 
 **Date:** 2026-11-30
 **Status:** Proposed
