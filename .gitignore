@@ -331,3 +331,6 @@ frontend/package-lock.json
 /.workbuddy/
 /.zwork/
 .task-fusion-20261124/
+
+# GOAL-20261129-05：cube 活窗口基准脚本（J2 证据生成）
+!/scripts/bench_cube_live_window.py

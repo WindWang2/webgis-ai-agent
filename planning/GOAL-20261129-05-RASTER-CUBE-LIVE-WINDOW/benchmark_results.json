@@ -1,0 +1,54 @@
+{
+  "note": "样本量 N=3 <10 → 只报中位数，不报 p95；同机同数据同配置",
+  "cube": {
+    "times": 36,
+    "shape": [
+      64,
+      64
+    ],
+    "chunks": {
+      "time": 1,
+      "y": 8,
+      "x": 8
+    }
+  },
+  "viewports": [
+    [
+      101.0,
+      47.0,
+      105.0,
+      49.0
+    ],
+    [
+      100.0,
+      45.0,
+      112.0,
+      50.0
+    ],
+    [
+      100.5,
+      46.0,
+      108.0,
+      49.0
+    ],
+    [
+      103.0,
+      44.0,
+      110.0,
+      47.0
+    ]
+  ],
+  "old_full_window": {
+    "median_ms": 476.36,
+    "total_cells": 16384,
+    "peak_rss_mb": 0.52
+  },
+  "new_viewport": {
+    "median_ms": 250.01,
+    "total_cells": 226,
+    "cache_hits": 4,
+    "peak_rss_mb": 0.29
+  },
+  "speedup_median": 1.91,
+  "cells_ratio": 0.0138
+}

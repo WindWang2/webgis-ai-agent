@@ -202,6 +202,9 @@ async def _seed_session(session_id: str) -> dict:
 def main() -> int:
     stub_js = WORK / "journey_stub.mjs"
     stub_js.write_text(STUB_JS, encoding="utf-8")
+    # stub 每次请求读 script 文件 —— 启动前必须先落盘（空脚本即可，
+    # 否则 readFileSync ENOENT 直接打挂 stub 进程）。
+    (WORK / "journey_script.json").write_text("{}", encoding="utf-8")
 
     with open(WORK / "stub_err.log", "w") as fh:
         stub = subprocess.Popen(
@@ -227,6 +230,40 @@ def main() -> int:
 
     api_port = _free_port()
     os.environ["WEBGIS_API_BASE"] = "http://127.0.0.1:{}".format(api_port)
+
+    # 单进程旅程的锁 seam：Pi writer gate（fail_on_degraded=True）生产上
+    # 要求跨 pod 互斥的 Redis 会话锁；本 driver 是单进程（互斥平凡成立），
+    # 以进程内锁替代（与 tests/test_chat_api.py 对同一 registry 的
+    # monkeypatch 惯例一致）—— 不触碰 Pi host / dispatcher / registry。
+    import app.services.distributed_lock as _dl
+
+    class _InProcLock:
+        def __init__(self, key: str) -> None:
+            self._key = key
+            self._lock = __import__("asyncio").Lock()
+            self._entered = False
+
+        async def acquire(self, timeout_s=None) -> None:
+            await self._lock.acquire()
+            self._entered = True
+
+        def release(self) -> None:
+            if self._entered:
+                self._entered = False
+                self._lock.release()
+
+        async def __aenter__(self):
+            await self.acquire()
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            self.release()
+
+    class _InProcRegistry:
+        def lock(self, session_id, *args, **kwargs):
+            return _InProcLock(session_id)
+
+    _dl.session_lock_registry = _InProcRegistry()
 
     import uvicorn
 
