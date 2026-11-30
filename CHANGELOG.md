@@ -1,4 +1,9 @@
 # Changelog
+
+## [Unreleased] - GOAL-20261130-05
+
+### Added
+- 有界参数批次生产（ADR-0313）：对已发布 GIS 模型提交 ≤100 实例的有界批次（显式清单或维度笛卡尔/zip 展开），零写预览（发布包/参数/ref 可读性/需求态/预算校验）、幂等提交、逐实例状态与产物 refs、诚实汇总（成功分母只计真实 succeeded、区域重叠禁跨实例求和、不可比 typed 披露）、选择性 child 重试与恢复对账。REST `/api/v1/batch-runs`、Pi 工具 `webgis_batch_*` 六件套、Model Builder 批量入口与任务中心批次视图（zh-CN/en-US）。
 ## [0.1.4] - 2026-11-06
 
 ### Added

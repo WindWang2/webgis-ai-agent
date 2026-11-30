@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 BATCH_TASK_TYPE = "batch_production"
 
 
-def submit_batch_run(
+async def submit_batch_run(
     *, request_dict: Dict[str, Any], plan: Dict[str, Any],
     owner_id: Optional[str] = None,
     owner_token: Optional[str] = None, session_id: Optional[str] = None,
@@ -42,6 +42,17 @@ def submit_batch_run(
     manifest["owner_scope"] = owner_scope
     if org_id:
         manifest["org_id"] = org_id
+    # jobs redaction 对行内 JSON 列表 20 项截断（MAX_SEQUENCE_ITEMS）——
+    # manifest 走 source session ref 承载（>20 child 必需），行内只留
+    # ref + sha256 指纹（executor 加载时校验完整性）。
+    from app.services.session_data import session_data_manager
+
+    manifest_ref = await session_data_manager.store(
+        manifest.get("source_session_id") or "", manifest,
+        prefix="batch_manifest")
+    from app.services.batch_production.executor import manifest_fingerprint
+
+    manifest_fp = manifest_fingerprint(manifest)
 
     fingerprint = str(plan.get("fingerprint") or "")
     idem_params = {
@@ -53,15 +64,19 @@ def submit_batch_run(
         BATCH_TASK_TYPE, session_id or manifest.get("source_session_id") or None,
         idem_params, owner_id=owner_id, org_id=org_id)
 
+    # 幂等参数**只含稳定字段**（manifest_ref 每次 store 都是新 ref ——
+    # 进幂等键会破坏重复提交回同一 job 的语义）。ref/fp 走 task_kwargs
+    # （dispatch_spec 落行 → retry 重发可见；executor 从行内合并读取）。
     params = {
-        # 幂等键人读摘要（脱敏由 jobs redaction 统一处理）
         "plan_fingerprint": fingerprint,
         "model_slug": manifest["model_slug"],
         "children_count": len(manifest["children"]),
         "failure_policy": manifest["failure_policy"],
         "max_concurrency": manifest["max_concurrency"],
-        # manifest 是 executor 的事实源（JSON 列，无 dispatch 截断风险）
-        "manifest": manifest,
+    }
+    task_kwargs = {
+        "manifest_ref": manifest_ref,
+        "manifest_fp": manifest_fp,
     }
 
     from app.services.batch_production.tasks import run_batch_production
@@ -72,6 +87,7 @@ def submit_batch_run(
         display_name=(f"批量生产 {manifest['model_slug']} "
                       f"×{len(manifest['children'])}")[:120],
         params=params,
+        task_kwargs=task_kwargs,
         kind=_batch_job_kind(),
         session_id=session_id or manifest.get("source_session_id") or None,
         idempotent=True,

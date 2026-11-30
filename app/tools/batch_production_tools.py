@@ -255,12 +255,14 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
 
         origin = current_origin()
         with use_origin(origin):
-            result = submit_batch_run(
+            from app.core.async_runner import run_sync
+
+            result = run_sync(submit_batch_run(
                 request_dict=kwargs, plan=plan,
                 owner_id=owner["owner_id"], owner_token=owner["owner_token"],
                 session_id=source_session_id, org_id=_origin_org(),
                 project_id=project_id,
-                owner_scope=_origin_owner_scope())
+                owner_scope=_origin_owner_scope()))
         return {
             "status": result.get("status", "submitted"),
             "job_id": result.get("job_id"),

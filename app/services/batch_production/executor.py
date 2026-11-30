@@ -24,6 +24,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional
@@ -95,18 +97,95 @@ def build_manifest(
     }
 
 
-def load_manifest(parameters: Any) -> Dict[str, Any]:
-    """job 行 parameters → manifest（缺manifest/版本不符 = typed 拒绝）。"""
-    if not isinstance(parameters, dict) or "manifest" not in parameters:
+def manifest_fingerprint(manifest: Dict[str, Any]) -> str:
+    """manifest 规范化 sha256（前 32 hex）—— ref 加载后的完整性校验。"""
+    payload = json.dumps(manifest, sort_keys=True, ensure_ascii=False,
+                         default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+
+
+def _load_manifest_payload_sync(parameters: Any,
+                                source_session_id: str) -> Any:
+    """同步上下文取 manifest 载荷（inline 直读；ref 走 run_sync 桥）。"""
+    if not isinstance(parameters, dict):
+        return None
+    manifest_ref = str(parameters.get("manifest_ref") or "")
+    if not manifest_ref:
+        return parameters.get("manifest")
+    from app.services.session_data import session_data_manager
+
+    try:
+        from app.core.async_runner import run_sync
+
+        return run_sync(session_data_manager.get(source_session_id,
+                                                 manifest_ref))
+    except Exception as exc:  # noqa: BLE001 — 读取失败证据化
         raise BatchExecutionError(
-            "MANIFEST_MISSING", "job row carries no batch manifest")
-    manifest = parameters["manifest"]
+            "MANIFEST_UNAVAILABLE",
+            f"manifest ref unreadable: {exc}") from exc
+
+
+async def _load_manifest_payload_async(parameters: Any,
+                                       source_session_id: str) -> Any:
+    """事件循环内取 manifest 载荷（await session 读；run_sync 会炸 loop）。"""
+    if not isinstance(parameters, dict):
+        return None
+    manifest_ref = str(parameters.get("manifest_ref") or "")
+    if not manifest_ref:
+        return parameters.get("manifest")
+    from app.services.session_data import session_data_manager
+
+    try:
+        return await session_data_manager.get(source_session_id, manifest_ref)
+    except Exception as exc:  # noqa: BLE001 — 读取失败证据化
+        raise BatchExecutionError(
+            "MANIFEST_UNAVAILABLE",
+            f"manifest ref unreadable: {exc}") from exc
+
+
+def _validate_manifest(parameters: Any, manifest: Any) -> Dict[str, Any]:
+    if not isinstance(parameters, dict):
+        raise BatchExecutionError(
+            "MANIFEST_MISSING", "job row carries no batch parameters")
+    if manifest is None:
+        if "manifest" not in parameters and "manifest_ref" not in parameters:
+            raise BatchExecutionError(
+                "MANIFEST_MISSING", "job row carries no batch manifest")
+        raise BatchExecutionError(
+            "MANIFEST_UNAVAILABLE",
+            "manifest ref not readable in source session")
+    expected_fp = str(parameters.get("manifest_fp") or "")
+    if expected_fp and manifest_fingerprint(manifest) != expected_fp:
+        raise BatchExecutionError(
+            "MANIFEST_FINGERPRINT",
+            "manifest payload does not match submitted fingerprint")
     if not isinstance(manifest, dict) or manifest.get("manifest_version") != 1:
         raise BatchExecutionError(
             "MANIFEST_VERSION", "unsupported manifest_version")
     if not manifest.get("children"):
         raise BatchExecutionError("MANIFEST_EMPTY", "no children in manifest")
     return manifest
+
+
+def load_manifest(parameters: Any, *, source_session_id: str = "") -> Dict[str, Any]:
+    """job 行 parameters → manifest（同步上下文；ref 优先，inline 兼容）。
+
+    jobs redaction 对行内 JSON 有 20 项列表截断（MAX_SEQUENCE_ITEMS）——
+    >20 child 的 manifest 走 **session ref** 承载（submit 时写入 source
+    session），行内只留 ref + sha256 指纹；加载后校验指纹（不一致 =
+    MANIFEST_FINGERPRINT typed 拒绝，绝不带伤执行）。事件循环内调用方
+    用 ``load_manifest_async``（run_sync 不能嵌套 loop）。
+    """
+    manifest = _load_manifest_payload_sync(parameters, source_session_id)
+    return _validate_manifest(parameters, manifest)
+
+
+async def load_manifest_async(parameters: Any, *,
+                              source_session_id: str = "") -> Dict[str, Any]:
+    """load_manifest 的 async 变体（_drive 路径；await session 读）。"""
+    manifest = await _load_manifest_payload_async(parameters,
+                                                  source_session_id)
+    return _validate_manifest(parameters, manifest)
 
 
 # ── child runner（默认实现 + 测试注入面）────────────────────────────
@@ -309,7 +388,25 @@ def execute_batch_production(
     ``store``：InstanceStore 注入面（生产默认进程单例工厂；测试注入
     同库工厂以便 reconcile 验证真实实例终态）。
     """
-    manifest = _load_manifest_for_job(job_id)
+    from app.services.jobs.store import DurableJobStore
+    from app.tools._utils import db_session as _db_session_scope
+
+    with _db_session_scope() as db:
+        row = DurableJobStore.get_sync(db, int(job_id))
+        parameters = getattr(row, "parameters", None) \
+            if row is not None else None
+        source_session_id = str(getattr(row, "session_id", "") or "") \
+            if row is not None else ""
+        # manifest ref/fp 在 task_kwargs（幂等参数只含稳定字段）——
+        # retry 重发经 dispatch_spec 落行可见。
+        ds = getattr(row, "dispatch_spec", None) if row is not None else None
+        kw = ds.get("kwargs") if isinstance(ds, dict) else None
+        if isinstance(parameters, dict) and isinstance(kw, dict):
+            for k in ("manifest_ref", "manifest_fp"):
+                if kw.get(k) and not parameters.get(k):
+                    parameters[k] = kw[k]
+    if row is None:
+        raise BatchExecutionError("JOB_NOT_FOUND", str(job_id))
     if runner is None:
         if authoring is None or runtime is None:
             from app.services.model_authoring.service import get_service \
@@ -321,7 +418,8 @@ def execute_batch_production(
             runtime = runtime or _get_runtime()
         runner = _make_default_runner(authoring, runtime)
     result = _run_async_blocking(
-        _drive(job_id, manifest, job, runner, runtime=runtime, store=store))
+        _drive(job_id, parameters, job, runner, runtime=runtime,
+               store=store, source_session_id=source_session_id))
     return result
 
 
@@ -339,19 +437,24 @@ def _load_manifest_for_job(job_id: int) -> Dict[str, Any]:
     with db_session() as db:
         row = DurableJobStore.get_sync(db, int(job_id))
         # 属性在 session 存活期内读取（commit 后过期 → 关闭后读会 detach 报错）
-        parameters = getattr(row, "parameters", None) if row is not None             else None
+        parameters = getattr(row, "parameters", None) if row is not None else None
+        source_session_id = str(getattr(row, "session_id", "") or "") \
+            if row is not None else ""
     if row is None:
         raise BatchExecutionError("JOB_NOT_FOUND", str(job_id))
-    return load_manifest(parameters)
+    return load_manifest(parameters, source_session_id=source_session_id)
 
 
 async def _drive(
-    job_id: int, manifest: Dict[str, Any], job: Any,
+    job_id: int, parameters: Dict[str, Any], job: Any,
     runner: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]],
     *, runtime: Any = None, store: Any = None,
+    source_session_id: str = "",
 ) -> Dict[str, Any]:
     from app.services.workflow_runtime.store import InstanceStore
 
+    manifest = await load_manifest_async(parameters,
+                                         source_session_id=source_session_id)
     if store is None:
         store = InstanceStore()
     owner_scope = manifest.get("owner_scope") or ""
@@ -366,7 +469,8 @@ async def _drive(
 
     # reconcile：succeeded-verified 的 prior receipt 跳过；全部 prior
     # （含 failed/cancelled）保留作 attempt 序号种子。
-    prior = _load_prior_receipts(job_id)
+    prior = _load_prior_receipts(job_id,
+                                 source_session_id=source_session_id)
     prior_by_key: Dict[str, Dict[str, Any]] = {}
     verified_succeeded: Dict[str, Dict[str, Any]] = {}
     for r in prior:
@@ -476,13 +580,15 @@ async def _drive(
         except BaseException:  # noqa: BLE001 — 观察协程收尾，不遮蔽主异常
             pass
 
-    final = _projection(list(receipts.values()), manifest, phase="final")
+    final = _projection(list(receipts.values()), manifest, phase="final",
+                        child_cap=100, slim=True)
     # 汇总投影（WP3）：真实 receipts 聚合 + 诚实可比性；summary ref 落
     # source session（有界表）。失败证据化，绝不阻断批次终态。
     try:
         from app.services.batch_production.summary import build_summary
 
         summary = await build_summary(manifest, list(receipts.values()))
+        summary["receipts"] = list(receipts.values())
         summary_ref = await _store_summary_ref(manifest, summary)
         final["batch"]["summary"] = {
             "rows": summary["rows"][:50],
@@ -536,31 +642,94 @@ def _next_attempt(prior: Optional[Dict[str, Any]], default: int) -> int:
     return int(prior.get("attempt") or 0) + 1
 
 
-def _load_prior_receipts(job_id: int) -> List[Dict[str, Any]]:
+def _load_prior_receipts(job_id: int, *,
+                         source_session_id: str = "") -> List[Dict[str, Any]]:
+    """prior receipts 三源合并：result_summary（可能被字节闸截断）∪
+    result_ref/summary_ref 载荷（全量）—— 每 child 取最新 attempt。"""
     from app.services.jobs.store import DurableJobStore
     from app.tools._utils import db_session
 
+    rows: List[Dict[str, Any]] = []
     with db_session() as db:
         row = DurableJobStore.get_sync(db, int(job_id))
         rs = getattr(row, "result_summary", None) if row is not None \
             else None
+        result_ref = str(getattr(row, "result_ref", "") or "") \
+            if row is not None else ""
+        batch_ref = ""
+        if isinstance(rs, dict):
+            b = rs.get("batch")
+            batch_ref = str((b or {}).get("summary_ref") or "") \
+                if isinstance(b, dict) else ""
     if row is None:
         return []
-    if not isinstance(rs, dict):
-        return []
-    children = rs.get("children")
-    if not isinstance(children, list):
-        return []
-    return [c for c in children if isinstance(c, dict)]
+    if isinstance(rs, dict) and isinstance(rs.get("children"), list):
+        rows.extend(c for c in rs["children"] if isinstance(c, dict))
+    for ref in (result_ref, batch_ref):
+        if not ref:
+            continue
+        try:
+            payload = _load_summary_payload(source_session_id, ref)
+        except Exception:  # noqa: BLE001 — 证据源读取失败不炸对账
+            payload = None
+        if isinstance(payload, dict):
+            extra = payload.get("receipts")
+            if isinstance(extra, list):
+                rows.extend(c for c in extra if isinstance(c, dict))
+    # 按 (child_key, attempt) 去重，保留最新 attempt
+    latest: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        key = str(r.get("child_key") or "")
+        if not key:
+            continue
+        prev = latest.get(key)
+        if prev is None or int(r.get("attempt") or 0) >= int(
+                prev.get("attempt") or 0):
+            latest[key] = r
+    return list(latest.values())
+
+
+def _load_summary_payload(source_session_id: str, ref: str) -> Any:
+    from app.services.session_data import session_data_manager
+
+    try:
+        from app.core.async_runner import run_sync
+
+        return run_sync(session_data_manager.get(source_session_id, ref))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _slim_receipt(r: Dict[str, Any]) -> Dict[str, Any]:
+    """终态投影行的最小形态（result_summary 16KB 预算内可预测）。"""
+    return {
+        "child_key": str(r.get("child_key") or "")[:96],
+        "attempt": int(r.get("attempt") or 0),
+        "status": str(r.get("status") or "unknown"),
+        "error_code": str(r.get("error_code") or "")[:64],
+        "instance_id": str(r.get("instance_id") or "")[:64],
+        "child_session": str(r.get("child_session") or "")[:96],
+        "reuse_nodes": int(r.get("reuse_nodes") or 0),
+        "duration_ms": int(r.get("duration_ms") or 0),
+    }
 
 
 def _projection(receipts: Any, manifest: Dict[str, Any],
-                *, phase: str) -> Dict[str, Any]:
+                *, phase: str, child_cap: int = 100,
+                slim: bool = False) -> Dict[str, Any]:
     if isinstance(receipts, dict):
         items = list(receipts.values())
     else:
         items = list(receipts)
     items = sorted(items, key=lambda r: str(r.get("child_key") or ""))
+    # 终态 result 经 jobs redaction 字节闸（MAX_RESULT_BYTES 16KB）——
+    # children 有界截断，全量证据在 summary ref（result_ref 列不受限）。
+    omitted = max(0, len(items) - int(child_cap))
+    if omitted:
+        items = items[:child_cap]
+    if slim:
+        items = [_slim_receipt(c) if isinstance(c, dict) else c
+                 for c in items]
     return {
         "batch": {
             "plan_fingerprint": manifest.get("plan_fingerprint", ""),
@@ -572,7 +741,10 @@ def _projection(receipts: Any, manifest: Dict[str, Any],
             "phase": phase,
         },
         "children": items,
-        **summarize_receipts(items),
+        "children_omitted": omitted,
+        # 计数来自全量 receipts（截断只影响展示数组，不污染分母）
+        **summarize_receipts(receipts if not isinstance(receipts, dict)
+                             else list(receipts.values())),
     }
 
 
@@ -585,6 +757,8 @@ async def _store_summary_ref(manifest: Dict[str, Any],
         "kind": "batch_production_summary_v1",
         "plan_fingerprint": manifest.get("plan_fingerprint", ""),
         "model_slug": manifest.get("model_slug", ""),
+        # 全量 receipts（对账事实源之一；result_summary 有字节闸）
+        "receipts": list(summary.get("receipts") or []),
         "rows": summary["rows"],
         "counts": summary["counts"],
         "totals": summary["totals"],
@@ -645,6 +819,7 @@ def _run_async_blocking(coro: Awaitable[Any]) -> Any:
 
 __all__ = [
     "execute_batch_production", "build_manifest", "load_manifest",
+    "manifest_fingerprint", "load_manifest_async",
     "default_child_runner", "BatchExecutionError", "ChildFailure",
     "BATCH_FATAL_ERROR_CODES", "CHILD_SESSION_PREFIX",
 ]

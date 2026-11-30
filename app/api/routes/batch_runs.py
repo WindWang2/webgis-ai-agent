@@ -178,8 +178,6 @@ async def submit_batch_run_route(
             status_code=400,
             detail={"code": exc.code, "message": exc.detail})
 
-    import asyncio
-
     from app.services.batch_production.submit import submit_batch_run
     from app.services.jobs.context import JobOrigin, use_origin
 
@@ -191,16 +189,15 @@ async def submit_batch_run_route(
     )
     request_dict = body.model_dump(mode="json")
 
-    def _submit() -> Dict[str, Any]:
-        with use_origin(origin):
-            return submit_batch_run(
-                request_dict=request_dict, plan=plan,
-                owner_id=user_id, owner_token=owner_token,
-                session_id=body.source_session_id,
-                org_id=_org_id(user), project_id=body.project_id,
-                owner_scope=owner_scope)
-
-    result = await asyncio.to_thread(_submit)
+    # submit 是 async（manifest 走 session 存储）；直接 await（请求循环内
+    # session_data_manager 同一 loop 语义），JobOrigin 经 contextvar 注入。
+    with use_origin(origin):
+        result = await submit_batch_run(
+            request_dict=request_dict, plan=plan,
+            owner_id=user_id, owner_token=owner_token,
+            session_id=body.source_session_id,
+            org_id=_org_id(user), project_id=body.project_id,
+            owner_scope=owner_scope)
     job_id = str(result.get("job_id") or "")
     return BatchSubmitResponse(
         job_id=job_id,

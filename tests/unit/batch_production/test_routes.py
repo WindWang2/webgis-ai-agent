@@ -345,6 +345,8 @@ class TestBatchSubmitE2E:
         assert r1.status_code == 200
         r2 = client.post("/api/v1/batch-runs/submit", json=body)
         assert r2.status_code == 200
+        print("R1:", r1.json())
+        print("R2:", r2.json())
         assert r2.json()["idempotent_reuse"] is True
         assert r2.json()["job_id"] == r1.json()["job_id"]
 

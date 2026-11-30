@@ -25,8 +25,10 @@ logger = logging.getLogger(__name__)
     bind=True,
 )
 def run_batch_production(
-    self, job_id: int | None = None,
+    self, job_id: int | None = None, **_extra: JsonValue,
 ) -> dict[str, JsonValue]:  # noqa: ANN201
+    # ``**_extra``：task_kwargs（如 manifest_ref/fp）随 dispatch_spec 落行
+    # 供 executor 读取；任务体只消费 job_id（其余忽略，不进业务路径）。
     """有界参数批次生产（durable job；幂等/取消/重试由框架承载）。"""
     from app.services.batch_production.executor import (
         BatchExecutionError,

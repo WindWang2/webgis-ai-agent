@@ -36,10 +36,18 @@ def retry_single_child(job_id: int, child_key: str,
             if row is not None else None
         parent_session = getattr(row, "session_id", "") \
             if row is not None else ""
+        # manifest ref/fp 在 task_kwargs（submit 幂等参数只含稳定字段）
+        ds = getattr(row, "dispatch_spec", None) if row is not None else None
+        kw = ds.get("kwargs") if isinstance(ds, dict) else None
+        if isinstance(parameters, dict) and isinstance(kw, dict):
+            for k in ("manifest_ref", "manifest_fp"):
+                if kw.get(k) and not parameters.get(k):
+                    parameters[k] = kw[k]
     if row is None:
         return {"ok": False, "code": "JOB_NOT_FOUND", "detail": str(job_id)}
     try:
-        manifest = load_manifest(parameters)
+        manifest = load_manifest(parameters,
+                                 source_session_id=str(parent_session or ""))
     except BatchExecutionError as exc:
         return {"ok": False, "code": exc.code, "detail": exc.detail}
     spec = next((c for c in manifest["children"]
