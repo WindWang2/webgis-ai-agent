@@ -31,19 +31,19 @@ import {
   subscribeMapSpecLive,
 } from '@/lib/mapspec/session-cursor';
 import {
-  draftFieldErrors, defaultPrintLayout, isDraftDirty,
+  applyPageOverrides, defaultPrintLayout, draftFieldErrors, isDraftDirty,
   initialPrintLayoutState, reducePrintLayout,
   type FrameMm, type PrintComponent, type PrintLayoutV1,
 } from '@/lib/print-layout/contracts';
 import { previewScale } from '@/lib/print-layout/units';
-import { diffPlans } from '@/lib/print-layout/plan-diff';
+import { diffPageOverrides, diffPlans } from '@/lib/print-layout/plan-diff';
 import {
   alignFrames, distributeFrames,
 } from '@/lib/print-layout/paper-geometry';
 import { PrintLayoutOverlay } from '@/components/workbench/print-layout-overlay';
 import {
   asPrintLayoutError, fetchCapabilities, fetchInspect, fetchPages,
-  postApply, postPreview, postPropose, postExport, postTemplate,
+  postApply, postAuthorContext, postPreview, postPropose, postExport, postTemplate,
   type Capabilities, type PagesResult, type PrintLayoutApiContext,
 } from '@/lib/print-layout/api';
 
@@ -150,12 +150,31 @@ export function PrintLayoutPanel({ onClose }: Props) {
 
   // ── 交互提交的最小 operation 集（WP1 diffPlans；不可表达退 replace_plan）──
   const buildOperations = useCallback((draft: PrintLayoutV1): Array<Record<string, unknown>> => {
-    const diff = diffPlans(state.committed, draft);
-    if (diff.fallbackReplace) {
+    const base = diffPlans(state.committed, draft);
+    const pageDiff = diffPageOverrides(state.committed, draft);
+    if (base.fallbackReplace || pageDiff.fallbackReplace) {
       return [{ op: 'replace_plan', plan: draft }];
     }
-    return diff.operations;
+    // 页覆写先于基础组件（set_pages 语义独立；后端整笔原子）。
+    return [...pageDiff.operations, ...base.operations];
   }, [state.committed]);
+
+  // WP3：把编辑现场（页/选中/草稿存在性）显式发布给后端（Agent 只读投影）。
+  // 400ms 防抖；发布失败静默（缺席 = 未发布，是诚实语义）。
+  useEffect(() => {
+    if (!state.committed) return;
+    const timer = window.setTimeout(() => {
+      const ctx = ctxOf();
+      if (!ctx) return;
+      postAuthorContext(ctx, {
+        pageId: state.pageId,
+        selectedIds: state.selectedIds,
+        revisionSeen: state.revision,
+        draftDirty: dirty,
+      });
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [state.pageId, state.selectedIds, state.revision, dirty, state.committed]);
 
   // 草稿防抖 propose（只读校验；不提交、不改后端）。手势连续 move 不触发
   // （只依赖 draft 的最终状态）；propose 失败展示 typed issues。
@@ -187,9 +206,13 @@ export function PrintLayoutPanel({ onClose }: Props) {
     if (!ctx || !state.draft) return;
     const generation = state.generation;
     dispatch({ type: 'preview-start' });
+    // WP3：草稿在手时显式预览**草稿**（服务端只读编译、plan_source=draft），
+    // 绝不拿旧 committed SVG 冒充新草稿已经渲染；干净草稿预览 committed。
+    const previewingDraft = dirty;
     try {
       const out = await postPreview({ ...ctx, signal: abortRef.current?.signal }, {
         page_id: state.pageId, dpi: state.dpi, include_svg: true,
+        ...(previewingDraft && state.draft ? { plan: state.draft } : {}),
       });
       if (generation !== genRef.current) return;  // 旧页回包丢弃
       if (!out.success || !out.svg) {
@@ -199,13 +222,13 @@ export function PrintLayoutPanel({ onClose }: Props) {
         return;
       }
       dispatch({ type: 'preview-ok', generation: state.generation,
-        svg: out.svg, receipt: out.receipt ?? {},
+        svg: out.svg, receipt: { ...(out.receipt ?? {}), plan_source: out.plan_source },
         fingerprint: out.svg_sha256 ?? '' });
     } catch (err) {
       dispatch({ type: 'preview-failed', generation: state.generation,
         error: asPrintLayoutError(err).code });
     }
-  }, [state.draft, state.dpi, state.generation, state.pageId]);
+  }, [state.draft, state.dpi, state.generation, state.pageId, dirty]);
 
   const runApply = useCallback(async () => {
     const ctx = ctxOf();
@@ -275,47 +298,54 @@ export function PrintLayoutPanel({ onClose }: Props) {
     dispatch({ type: 'patch-component', id, patch });
   }, []);
 
-  /** 把一组帧集（绝对目标）作为一次原子手势提交进 draft（含 undo 记录）。 */
+  /** 把一组帧集（绝对目标）作为一次原子手势提交进 draft（含 undo 记录）。
+   *  pageId 非空 = 页作用域（写该页 overrides，不误改其他页/基础版式）。 */
   const commitFrameSet = useCallback((frames: Record<string, FrameMm>) => {
     dispatch({ type: 'gesture-begin' });
-    dispatch({ type: 'gesture-commit', frames });
-  }, []);
+    dispatch({ type: 'gesture-commit', frames, pageId: state.pageId });
+  }, [state.pageId]);
 
   const handleGestureCommit = useCallback((frames: Record<string, FrameMm>) => {
     commitFrameSet(frames);
   }, [commitFrameSet]);
 
-  /** 键盘 nudge：与拖动同一事务语义（一次原子帧集提交 + undo 记录）。 */
+  /** 键盘 nudge：与拖动同一事务语义（一次原子帧集提交 + undo 记录）。
+   *  读写基于**页生效帧**（基础+override），作用域跟随当前页。 */
   const handleNudge = useCallback((ids: string[], dxMm: number, dyMm: number) => {
     const draft = state.draft;
     if (!draft) return;
+    const page = draft.atlas.pages.find((p) => p.page_id === state.pageId);
+    const effective = applyPageOverrides(draft.components, page);
+    const paper = page?.paper_profile ? draft.paper : draft.paper;
     const frames: Record<string, FrameMm> = {};
-    for (const c of draft.components) {
+    for (const c of effective) {
       if (!ids.includes(c.id) || c.locked) continue;
       frames[c.id] = {
         x: Math.min(Math.max(0, Math.round((c.frame.x + dxMm) * 1000) / 1000),
-          draft.paper.width_mm - c.frame.width),
+          paper.width_mm - c.frame.width),
         y: Math.min(Math.max(0, Math.round((c.frame.y + dyMm) * 1000) / 1000),
-          draft.paper.height_mm - c.frame.height),
+          paper.height_mm - c.frame.height),
         width: c.frame.width,
         height: c.frame.height,
       };
     }
     if (Object.keys(frames).length > 0) commitFrameSet(frames);
-  }, [state.draft, commitFrameSet]);
+  }, [state.draft, state.pageId, commitFrameSet]);
 
   /** 对齐/等距：后端 op 语义的前端镜像（paper-geometry），本地先预览。 */
   const applyFrameTransform = useCallback((ids: string[], transform:
     (frames: FrameMm[]) => FrameMm[]) => {
     const draft = state.draft;
     if (!draft) return;
-    const targets = draft.components.filter((c) => ids.includes(c.id) && !c.locked);
+    const page = draft.atlas.pages.find((p) => p.page_id === state.pageId);
+    const effective = applyPageOverrides(draft.components, page);
+    const targets = effective.filter((c) => ids.includes(c.id) && !c.locked);
     if (targets.length === 0) return;
     const next = transform(targets.map((c) => ({ ...c.frame })));
     const frames: Record<string, FrameMm> = {};
     targets.forEach((c, i) => { frames[c.id] = next[i]; });
     commitFrameSet(frames);
-  }, [state.draft, commitFrameSet]);
+  }, [state.draft, state.pageId, commitFrameSet]);
 
   const alignSelected = useCallback((edge: string) => {
     if (!state.draft || state.selectedIds.length < 2) return;
@@ -453,8 +483,15 @@ export function PrintLayoutPanel({ onClose }: Props) {
   const lockedIdSet = useMemo(
     () => new Set(state.draft?.components.filter((c) => c.locked).map((c) => c.id) ?? []),
     [state.draft]);
+  // 页生效组件（基础+override）：overlay/inspector/手势读写都走这里；
+  // 基础版式编辑只在「主计划页」（pageId=''）发生。
+  const effectiveComponents = useMemo(
+    () => applyPageOverrides(
+      state.draft?.components ?? [],
+      state.draft?.atlas.pages.find((p) => p.page_id === state.pageId)),
+    [state.draft, state.pageId]);
   const primaryId = state.selectedIds[state.selectedIds.length - 1] ?? '';
-  const primary = state.draft?.components.find((c) => c.id === primaryId) ?? null;
+  const primary = effectiveComponents.find((c) => c.id === primaryId) ?? null;
 
   const overlayLabels = useMemo(() => ({
     lockedHint: t('workbench.printLayout.locked'),
@@ -599,7 +636,21 @@ export function PrintLayoutPanel({ onClose }: Props) {
                  aria-label={t('workbench.printLayout.previewSection')}>
           <div className="mb-2 flex items-center justify-between text-meta">
             <span>{paper.width_mm} × {paper.height_mm} mm</span>
-            <span>{t('workbench.printLayout.previewHint')}</span>
+            <span className="flex items-center gap-2">
+              {state.previewSvg && (
+                <span className="rounded border border-edge-subtle px-1"
+                      data-testid="print-layout-preview-source"
+                      data-source={String(
+                        (state.previewReceipt as Record<string, unknown> | null)
+                          ?.plan_source ?? 'committed')}>
+                  {String((state.previewReceipt as Record<string, unknown> | null)
+                    ?.plan_source ?? 'committed') === 'draft'
+                    ? t('workbench.printLayout.previewDraft')
+                    : t('workbench.printLayout.previewCommitted')}
+                </span>
+              )}
+              <span>{t('workbench.printLayout.previewHint')}</span>
+            </span>
           </div>
           <div className="relative mx-auto border border-edge bg-white shadow-sm"
                data-testid="print-layout-paper"
@@ -629,7 +680,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
             {/* 直接交互 overlay（拖动/缩放/框选/吸附/键盘 nudge） */}
             {state.draft && (
               <PrintLayoutOverlay
-                components={state.draft.components}
+                components={effectiveComponents}
                 ghostFrames={state.ghostFrames}
                 selectedIds={state.selectedIds}
                 scale={scale}

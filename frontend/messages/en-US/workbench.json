@@ -164,7 +164,9 @@
     "redoDraft": "Redo draft",
     "driftBanner": "The committed version was updated by another author (or the Agent); your draft is kept — rebase or reload",
     "rebase": "Rebase my changes onto the new version",
-    "rebased": "Draft changes rebased onto the new version"
+    "rebased": "Draft changes rebased onto the new version",
+    "previewDraft": "Preview: draft (uncommitted)",
+    "previewCommitted": "Preview: committed"
   },
   "journalLayers": "Layers: {names}",
   "journalUndo": "Undo: {label}",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultPrintLayout, type PrintLayoutV1 } from './contracts';
-import { diffPlans } from './plan-diff';
+import { diffPageOverrides, diffPlans } from './plan-diff';
 
 function clone(plan: PrintLayoutV1): PrintLayoutV1 {
   return structuredClone(plan);
@@ -146,5 +146,37 @@ describe('G34 plan diff → minimal operations', () => {
     const r = diffPlans(committed, draft);
     expect(r.fallbackReplace).toBe(true);
     expect(r.operations).toEqual([]);
+  });
+});
+
+describe('G34 page override diff (WP4)', () => {
+  it('override change on one page emits a single set_pages op', () => {
+    const committed = defaultPrintLayout();
+    committed.atlas.pages = [{
+      page_id: 'p2', enabled: true, order: 1, title: 'P2',
+      overrides: [], binding_digest: 'd',
+    }];
+    const draft = structuredClone(committed);
+    draft.atlas.pages[0].overrides = [
+      { component_id: 'legend', frame: { x: 180, y: 150, width: 100, height: 40 } },
+    ];
+    const r = diffPageOverrides(committed, draft);
+    expect(r.fallbackReplace).toBe(false);
+    expect(r.operations).toHaveLength(1);
+    expect(r.operations[0]).toEqual({
+      op: 'set_pages',
+      pages: [{ page_id: 'p2', overrides: [{ component_id: 'legend', frame: { x: 180, y: 150, width: 100, height: 40 } }] }],
+    });
+    expect(r.changedIds).toEqual(['legend']);
+  });
+
+  it('identical overrides and page-set changes are handled honestly', () => {
+    const committed = defaultPrintLayout();
+    const same = structuredClone(committed);
+    expect(diffPageOverrides(committed, same).operations).toEqual([]);
+    const addedPage = structuredClone(committed);
+    addedPage.atlas.pages.push({ page_id: 'pX', enabled: true, order: 9, title: '', overrides: [], binding_digest: '' });
+    expect(diffPageOverrides(committed, addedPage).fallbackReplace).toBe(true);
+    expect(diffPageOverrides(null, same).fallbackReplace).toBe(true);
   });
 });

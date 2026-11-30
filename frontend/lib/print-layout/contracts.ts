@@ -91,8 +91,41 @@ export interface PrintPage {
   original_title?: string;
   paper_profile?: string | null;
   template_id?: string | null;
-  overrides: Array<Record<string, unknown>>;
+  overrides: PageOverride[];
   binding_digest: string;
+}
+
+/** 页级覆写条目（TS 镜像；frame/typography/text/legend/visible）。 */
+export interface PageOverride {
+  component_id: string;
+  frame?: FrameMm;
+  typography?: Partial<Typography>;
+  text?: Partial<PrintText>;
+  legend?: Partial<LegendLayout>;
+  visible?: boolean;
+}
+
+/**
+ * 页生效组件 = 基础组件 + 该页 overrides（后端 pages.apply_page_overrides
+ * 同一优先级的 TS 镜像；后端 validator/编译器仍是权威）。
+ */
+export function applyPageOverrides(
+  components: PrintComponent[], page: PrintPage | undefined,
+): PrintComponent[] {
+  const out = structuredClone(components);
+  const byId = new Map(out.map((c) => [c.id, c]));
+  for (const raw of (page?.overrides ?? []) as PageOverride[]) {
+    const comp = byId.get(raw.component_id);
+    if (!comp) continue;
+    if (raw.frame) comp.frame = { ...raw.frame };
+    if (raw.typography && comp.typography) {
+      comp.typography = { ...comp.typography, ...raw.typography };
+    }
+    if (raw.text && comp.text) comp.text = { ...comp.text, ...raw.text };
+    if (raw.legend && comp.legend) comp.legend = { ...comp.legend, ...raw.legend };
+    if (raw.visible !== undefined) comp.visible = raw.visible;
+  }
+  return out;
 }
 
 export interface PrintLayoutV1 {
@@ -233,9 +266,9 @@ export interface PrintLayoutState {
   ghostFrames: Record<string, FrameMm> | null;
   /** 活跃手势标记（panel 用于 pointercancel/blur 恢复）。 */
   gestureActive: boolean;
-  /** 草稿级局部撤销栈（只存被改组件的 before 帧集），上限 DRAFT_UNDO_LIMIT。 */
-  draftUndo: Array<Record<string, FrameMm>>;
-  draftRedo: Array<Record<string, FrameMm>>;
+  /** 草稿级局部撤销栈（只存被改组件的 before 帧集+作用页），上限 50。 */
+  draftUndo: Array<DraftFrameEdit>;
+  draftRedo: Array<DraftFrameEdit>;
   /** 外部提交（agent/他端）到达且与本地 revision 不一致时的冲突标记。 */
   externalDrift: boolean;
   previewSvg: string | null;
@@ -253,6 +286,12 @@ export interface PrintLayoutState {
 /** 草稿级撤销深度（有界；提交后的撤销走系统 undo/checkpoint，第二栈禁止）。 */
 export const DRAFT_UNDO_LIMIT = 50;
 
+/** 一次草稿帧编辑：作用页（'' = 基础版式）+ 改动帧集。 */
+export interface DraftFrameEdit {
+  pageId: string;
+  frames: Record<string, FrameMm>;
+}
+
 export type PrintLayoutAction =
   | { type: 'load-start'; generation?: number }
   | { type: 'load-ok'; plan: PrintLayoutV1 | null; revision: number; generation: number }
@@ -265,7 +304,7 @@ export type PrintLayoutAction =
   | { type: 'page-switch'; pageId: string }
   | { type: 'gesture-begin' }
   | { type: 'gesture-ghost'; frames: Record<string, FrameMm> }
-  | { type: 'gesture-commit'; frames: Record<string, FrameMm> }
+  | { type: 'gesture-commit'; frames: Record<string, FrameMm>; pageId: string }
   | { type: 'gesture-cancel' }
   | { type: 'undo-draft' }
   | { type: 'redo-draft' }
@@ -312,10 +351,45 @@ function applyFrameSet(state: PrintLayoutState, frames: Record<string, FrameMm>)
   return touched > 0 ? draft : null;
 }
 
-function pushUndo(state: PrintLayoutState, before: Record<string, FrameMm>): Pick<PrintLayoutState, 'draftUndo' | 'draftRedo'> {
-  const draftUndo = [...state.draftUndo, before];
+function pushUndo(state: PrintLayoutState, edit: DraftFrameEdit): Pick<PrintLayoutState, 'draftUndo' | 'draftRedo'> {
+  const draftUndo = [...state.draftUndo, edit];
   if (draftUndo.length > DRAFT_UNDO_LIMIT) draftUndo.shift();
   return { draftUndo, draftRedo: [] };
+}
+
+/** 把一帧集换入 draft（基础或页覆写作用域），返回 {draft, before}。 */
+function swapFrames(state: PrintLayoutState, entry: DraftFrameEdit): {
+  draft: PrintLayoutV1; before: Record<string, FrameMm>;
+} | null {
+  const draft = structuredClone(state.draft!);
+  const before: Record<string, FrameMm> = {};
+  if (entry.pageId) {
+    const page = draft.atlas.pages.find((p) => p.page_id === entry.pageId);
+    if (!page) return null;
+    const effective = applyPageOverrides(draft.components, page);
+    const effById = new Map(effective.map((c) => [c.id, c]));
+    for (const [id, f] of Object.entries(entry.frames)) {
+      const cur = effById.get(id);
+      if (!cur) continue;
+      before[id] = { ...cur.frame };
+      const override = page.overrides.find((o) => o.component_id === id);
+      const base = draft.components.find((c) => c.id === id);
+      if (override) {
+        if (base?.locked) continue;
+        override.frame = { ...f };
+      } else if (base && !base.locked) {
+        page.overrides.push({ component_id: id, frame: { ...f } });
+      }
+    }
+    return { draft, before };
+  }
+  for (const c of draft.components) {
+    const f = entry.frames[c.id];
+    if (!f || c.locked) continue;
+    before[c.id] = { ...c.frame };
+    c.frame = { ...f };
+  }
+  return Object.keys(before).length > 0 ? { draft, before } : null;
 }
 
 /** generation 不匹配的异步回包一律丢弃（页面/会话切换后的旧请求）。 */
@@ -388,16 +462,48 @@ export function reducePrintLayout(
       return { ...state, ghostFrames: action.frames };
     case 'gesture-commit': {
       if (!state.gestureActive) return state;
+      if (!state.draft) return { ...state, gestureActive: false, ghostFrames: null };
       const before: Record<string, FrameMm> = {};
-      for (const c of state.draft?.components ?? []) {
-        if (action.frames[c.id] && !c.locked) before[c.id] = { ...c.frame };
+      let draft = structuredClone(state.draft);
+      const scopePageId = action.pageId || '';
+      if (scopePageId) {
+        // 页作用域：写该页 overrides（后端 set_pages 同语义）；锁组件跳过。
+        const page = draft.atlas.pages.find((p) => p.page_id === scopePageId);
+        if (!page) return { ...state, gestureActive: false, ghostFrames: null };
+        const effective = applyPageOverrides(draft.components, page);
+        for (const c of effective) {
+          if (action.frames[c.id] && !c.locked) before[c.id] = { ...c.frame };
+        }
+        let touched = 0;
+        for (const raw of page.overrides) {
+          const f = action.frames[raw.component_id];
+          if (!f) continue;
+          const base = draft.components.find((c) => c.id === raw.component_id);
+          if (base?.locked) continue;
+          raw.frame = { ...f };
+          touched += 1;
+        }
+        for (const [id, f] of Object.entries(action.frames)) {
+          const hasOverride = page.overrides.some((o) => o.component_id === id);
+          const base = draft.components.find((c) => c.id === id);
+          if (!hasOverride && base && !base.locked) {
+            page.overrides.push({ component_id: id, frame: { ...f } });
+            touched += 1;
+          }
+        }
+        if (touched === 0) return { ...state, gestureActive: false, ghostFrames: null };
+      } else {
+        for (const c of draft.components) {
+          if (action.frames[c.id] && !c.locked) before[c.id] = { ...c.frame };
+        }
+        const baseApplied = applyFrameSet(state, action.frames);
+        if (!baseApplied) return { ...state, gestureActive: false, ghostFrames: null };
+        draft = baseApplied;
       }
-      const draft = applyFrameSet(state, action.frames);
-      if (!draft) return { ...state, gestureActive: false, ghostFrames: null };
       return {
         ...state, gestureActive: false, ghostFrames: null,
         draft, phase: 'draft', previewSvg: null, errors: [],
-        ...pushUndo(state, before),
+        ...pushUndo(state, { pageId: scopePageId, frames: before }),
       };
     }
     case 'gesture-cancel':
@@ -405,37 +511,27 @@ export function reducePrintLayout(
       //（pointerdown 起未写 draft，无需恢复）。
       return { ...state, gestureActive: false, ghostFrames: null };
     case 'undo-draft': {
-      const before = state.draftUndo[state.draftUndo.length - 1];
-      if (!before || !state.draft) return state;
-      const after: Record<string, FrameMm> = {};
-      const draft = structuredClone(state.draft);
-      for (const c of draft.components) {
-        const b = before[c.id];
-        if (!b) continue;
-        after[c.id] = { ...c.frame };
-        c.frame = { ...b };
-      }
+      const entry = state.draftUndo[state.draftUndo.length - 1];
+      if (!entry || !state.draft) return state;
+      const swapped = swapFrames(state, entry);
+      if (!swapped) return state;
       const draftUndo = state.draftUndo.slice(0, -1);
       return {
-        ...state, draft, draftUndo,
-        draftRedo: [...state.draftRedo, after].slice(-DRAFT_UNDO_LIMIT),
+        ...state, draft: swapped.draft, draftUndo,
+        draftRedo: [...state.draftRedo, { pageId: entry.pageId, frames: swapped.before }]
+          .slice(-DRAFT_UNDO_LIMIT),
         phase: 'draft', previewSvg: null, errors: [],
       };
     }
     case 'redo-draft': {
-      const after = state.draftRedo[state.draftRedo.length - 1];
-      if (!after || !state.draft) return state;
-      const before: Record<string, FrameMm> = {};
-      const draft = structuredClone(state.draft);
-      for (const c of draft.components) {
-        const a = after[c.id];
-        if (!a) continue;
-        before[c.id] = { ...c.frame };
-        c.frame = { ...a };
-      }
+      const entry = state.draftRedo[state.draftRedo.length - 1];
+      if (!entry || !state.draft) return state;
+      const swapped = swapFrames(state, entry);
+      if (!swapped) return state;
       return {
-        ...state, draft, draftRedo: state.draftRedo.slice(0, -1),
-        draftUndo: [...state.draftUndo, before].slice(-DRAFT_UNDO_LIMIT),
+        ...state, draft: swapped.draft, draftRedo: state.draftRedo.slice(0, -1),
+        draftUndo: [...state.draftUndo, { pageId: entry.pageId, frames: swapped.before }]
+          .slice(-DRAFT_UNDO_LIMIT),
         phase: 'draft', previewSvg: null, errors: [],
       };
     }

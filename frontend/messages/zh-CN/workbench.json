@@ -164,7 +164,9 @@
     "redoDraft": "重做草稿",
     "driftBanner": "已提交版本已被其他作者（或 Agent）更新；你的草稿仍保留，可重套或刷新",
     "rebase": "以新版本重套我的改动",
-    "rebased": "已把草稿改动套用到新版本"
+    "rebased": "已把草稿改动套用到新版本",
+    "previewDraft": "预览：草稿（未提交）",
+    "previewCommitted": "预览：已提交"
   },
   "journalLayers": "图层: {names}",
   "journalUndo": "撤销：{label}",

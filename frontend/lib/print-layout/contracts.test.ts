@@ -123,8 +123,52 @@ describe('G34 gesture transaction (WP1)', () => {
     expect(state.draft!.components.find((c) => c.id === 'title')!.frame.x).toBe(40);
     expect(state.draft!.components.find((c) => c.id === 'scale')!.frame.width).toBe(62);
     expect(state.draftUndo).toHaveLength(1);
-    expect(Object.keys(state.draftUndo[0]).sort()).toEqual(['scale', 'title']);
+    expect(Object.keys(state.draftUndo[0].frames).sort()).toEqual(['scale', 'title']);
+    expect(state.draftUndo[0].pageId).toBe('');
     expect(state.draftRedo).toEqual([]);
+  });
+
+  it('page-scoped gesture commit writes page overrides, never the base frames', () => {
+    const plan = defaultPrintLayout();
+    plan.atlas.pages = [{
+      page_id: 'p2', enabled: true, order: 1, title: '第二页',
+      overrides: [], binding_digest: 'd2',
+    }];
+    let state = reducePrintLayout(initialPrintLayoutState(), {
+      type: 'load-ok', generation: 0, plan, revision: 2,
+    });
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-commit',
+      frames: { legend: { x: 180, y: 150, width: 100, height: 40 } },
+      pageId: 'p2',
+    });
+    // 页生效帧 = 覆写后的值
+    const page = state.draft!.atlas.pages.find((p) => p.page_id === 'p2')!;
+    expect(page.overrides[0]).toEqual({
+      component_id: 'legend',
+      frame: { x: 180, y: 150, width: 100, height: 40 },
+    });
+    // 基础版式不动（其他页/主计划页不受影响）
+    expect(state.draft!.components.find((c) => c.id === 'legend')!.frame.x).toBe(15);
+    expect(state.draftUndo[0].pageId).toBe('p2');
+    // undo 恢复页作用域的覆写前状态
+    state = reducePrintLayout(state, { type: 'undo-draft' });
+    const pageAfterUndo = state.draft!.atlas.pages.find((p) => p.page_id === 'p2')!;
+    expect(pageAfterUndo.overrides.find((o) => o.component_id === 'legend')?.frame?.x).toBe(15);
+  });
+
+  it('page-scoped commit ignores unknown pages (backend PAGE_NOT_FOUND 语义前端镜像)', () => {
+    let state = loadedState();
+    const beforeJson = JSON.stringify(state.draft);
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-commit',
+      frames: { legend: { x: 180, y: 150, width: 100, height: 40 } },
+      pageId: 'ghost-page',
+    });
+    expect(JSON.stringify(state.draft)).toBe(beforeJson);  // 零写入
+    expect(state.gestureActive).toBe(false);
   });
 
   it('locked components are skipped by the gesture frame set', () => {

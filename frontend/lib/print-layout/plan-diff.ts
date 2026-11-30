@@ -158,3 +158,38 @@ export function diffPlans(committed: PrintLayoutV1 | null, draft: PrintLayoutV1)
   }
   return { operations, fallbackReplace: false, changedIds };
 }
+
+
+/**
+ * 页级覆写 diff（WP4）：overrides 结构变化的页 → 一个 set_pages op
+ * （页级覆写必须以页为单位原子提交；组件身份不在覆写里的新增/删除
+ * 也走这里）。页集合变化（新增/删除页）不可最小表达 → fallbackReplace。
+ */
+export function diffPageOverrides(
+  committed: PrintLayoutV1 | null, draft: PrintLayoutV1,
+): PlanDiffResult {
+  const operations: Array<Record<string, unknown>> = [];
+  if (!committed) return { operations: [], fallbackReplace: true, changedIds: [] };
+  const baseById = new Map((committed.atlas.pages ?? []).map((p) => [p.page_id, p]));
+  const nextPages = draft.atlas.pages ?? [];
+  if ((committed.atlas.pages ?? []).length !== nextPages.length
+    || nextPages.some((p) => !baseById.has(p.page_id))) {
+    return { operations: [], fallbackReplace: true, changedIds: [] };
+  }
+  const changedIds: string[] = [];
+  for (const page of nextPages) {
+    const before = baseById.get(page.page_id)!;
+    const beforeJson = JSON.stringify(before.overrides ?? []);
+    const afterJson = JSON.stringify(page.overrides ?? []);
+    if (beforeJson === afterJson) continue;
+    for (const raw of page.overrides ?? []) {
+      const cid = String((raw as { component_id?: unknown }).component_id ?? '');
+      if (cid && !changedIds.includes(cid)) changedIds.push(cid);
+    }
+    operations.push({
+      op: 'set_pages',
+      pages: [{ page_id: page.page_id, overrides: structuredClone(page.overrides ?? []) }],
+    });
+  }
+  return { operations, fallbackReplace: false, changedIds };
+}
