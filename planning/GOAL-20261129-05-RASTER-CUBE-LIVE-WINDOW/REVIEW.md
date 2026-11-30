@@ -55,7 +55,7 @@ ownership（共享文件 append-only）、测试诚实性（无 mock 伪装真�
 
 ## 门禁证据
 
-- `pytest tests/unit/cube_window -q` → 67 passed（R1 后，含 5 条新回归）
+- `pytest tests/unit/cube_window -q` → 68 passed（R1 后，含 6 条新回归）
 - `pytest tests/unit/raster_authoring tests/unit/test_raster_tile_service.py` → 98 passed + 1 基线既有失败（mixed_map_export，04 线）
 - `ruff check`（本线文件）→ 0；仓库级基线债务（rs_cube E741×5、tests/** 20 项）未动
 - 前端：`vitest`（lakehouse + engine）66 passed；`tsc --noEmit` 0；`eslint --max-warnings 0` 0

@@ -11,8 +11,8 @@ LLM_API_KEY=test-key-not-real OMP_NUM_THREADS=1`（CI 同值）。
 
 | 命令 | 结果 | 退出码 |
 |---|---|---|
-| `pytest tests/unit/cube_window -q` | **67 passed**（contract 24 / routes 7 / compare 11 / freeze 3 / tools 8 / acceptance 9 / review-fixes 5） | 0 |
-| `pytest tests/unit/cube_window -q`（带 cov，门禁轮） | 67 passed（~85s，插桩开销） | 0 |
+| `pytest tests/unit/cube_window -q` | **68 passed**（contract 24 / routes 8 / compare 11 / freeze 3 / tools 8 / acceptance 9 / review-fixes 5） | 0 |
+| `pytest tests/unit/cube_window -q`（带 cov，门禁轮） | 68 passed（~85s，插桩开销） | 0 |
 | `pytest tests/unit/raster_authoring tests/unit/test_raster_tile_service.py -q` | 98 passed + 1 failed（`test_mixed_map_export_service.py::test_png_real_rasterization` —— 基线既有，04 线制图导出版面敏感断言，BASE_SHA 实测复现） | 1 |
 | `pytest tests/unit/raster_authoring tests/unit/lib/test_rs_cube_* tests/data/test_lakehouse_* tests/unit/test_raster_tile_service.py tests/unit/lib/test_geo_raster_v6.py -q` | 232 passed + 1 failed（同上基线） | 1 |
 | `pytest tests/unit/test_capability_registry_parity.py -q` | 5 passed + 1 failed（26 条 issue 无一涉及本线工具；独立 reviewer 在 base `5c3d95a4f` 实测同集合） | 1 |

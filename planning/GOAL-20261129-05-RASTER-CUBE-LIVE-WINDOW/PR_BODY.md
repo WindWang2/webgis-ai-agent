@@ -51,7 +51,7 @@ window canvas 与整帧播放器：**可持续导航的多维栅格数据交付 
 
 ## 测试（命令 / 退出码 / 结果）
 
-- `pytest tests/unit/cube_window -q` → **67 passed**（contract 24 / routes 7 /
+- `pytest tests/unit/cube_window -q` → **68 passed**（contract 24 / routes 8 /
   compare 11 / freeze 3 / tools 8 / acceptance 9 / review-fixes 5）
 - `pytest tests/unit/raster_authoring tests/unit/test_raster_tile_service.py -q`
   → 98 passed + 1 failed（`test_png_real_rasterization` —— 基线既有，BASE_SHA
