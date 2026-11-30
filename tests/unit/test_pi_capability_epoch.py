@@ -441,3 +441,29 @@ def test_capability_epoch_refresh_kill_switch(tmp_path, monkeypatch):
         )
 
         reset_epoch_transitions_for_tests()
+
+
+def test_refresh_skill_surface_blocked_branch_when_recycle_off(monkeypatch):
+    """D4 blocked 分支：kill switch 关闭时报告必须如实要求人工 respawn。"""
+    import asyncio
+
+    from app.tools.registry import ToolRegistry, confirm_tier3
+    from app.tools.skill_surface_refresh import register_skill_surface_refresh
+
+    monkeypatch.setenv("PI_SURFACE_HOT_RECYCLE", "0")
+    reg = ToolRegistry()
+    register_skill_surface_refresh(reg)
+
+    async def call():
+        with confirm_tier3():
+            return await reg.dispatch("refresh_skill_surface", {"reason": "t"})
+
+    result = asyncio.run(call())
+    layer = (result.get("layers") or {}).get("native_schema_layer") or {}
+    mode = layer.get("mode")
+    if mode == "blocked":
+        assert "respawn" in layer.get("requires", "")
+        assert layer["generation_changed"] is True
+    else:
+        # 无代际事实（全局 manifest 未锚定等）→ unknown，不得谎报 blocked
+        assert mode == "unknown", f"kill switch 下不得报告 {mode}"
