@@ -2,7 +2,7 @@
 
 与 test_pi_g39_raster_sampling_journey.py 同架构（node stub LLM →
 uvicorn 生产 app（真实 vendor/pi bridge）→ HTTP/SSE 旅程），聚焦本线
-新能力（GOAL-20261129-05 / ADR-0311）：
+新能力（GOAL-20261129-05 / ADR-0312）：
 
 J-CUBE（双入口同一服务层的 Pi 面）：
   driver 服务端种子（已知值 labeled cube → ref:cube/*）

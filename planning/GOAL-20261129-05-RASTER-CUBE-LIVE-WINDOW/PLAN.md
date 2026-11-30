@@ -46,7 +46,7 @@
 - J3 真 Pi+backend+browser 全旅程（Playwright real mode，stub 模型）：选 cube→活图层→两期对比→像元/ROI 曲线→锁色阶→冻结→导出→验证图例/时段/mask/单位；普通 UI 复现。
 - J4 对抗：非同网格、反经线、DST/缺帧、不兼容单位、分类 nodata、跨租户、猜 ref、过期源、重复 freeze、重启恢复。
 - 基准：3–4 种窗口/数据规模，旧全窗口 fetch vs 新 viewport 路径（同机同数据同配置），报样本量/中位数/必要 p95/峰值 RSS/实际读块数与 bytes。
-- ADR-0311 + README/文档 + 漂移门禁（如有生成物）。
+- ADR-0312 + README/文档 + 漂移门禁（如有生成物）。
 
 ### Review 与门禁（预算 15M）
 - C 独立 review R1→fix→R2→fix→R3（P0–P2 全关）；最终：ci-local --fast + 本线 pytest 全量 + 前端 vitest/typecheck/lint/build + Playwright 本线 journey + `git diff --check` + PR。

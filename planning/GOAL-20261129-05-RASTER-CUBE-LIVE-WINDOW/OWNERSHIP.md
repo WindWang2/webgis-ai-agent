@@ -26,7 +26,7 @@
 - `frontend/components/map/map-panel.tsx`：如既有感知通道无 moveend 暴露，最小 append 一个视口广播（复用 publishMapClick 模式，单点 hook）
 - `frontend/messages/{en-US,zh-CN}/lakehouse.json`：新增 key（i18n 根文件为共享面，只 append）
 - `tests/` journey registry：按既有 registry append
-- 文档：`docs/adr/0311-cube-live-window-viewport.md`（新文件）、README 路线段落最小更新（若既有措辞已覆盖则不动）
+- 文档：`docs/adr/0312-cube-live-window-viewport.md`（新文件）、README 路线段落最小更新（若既有措辞已覆盖则不动）
 
 ## 仅消费（只读调用，不修改）
 

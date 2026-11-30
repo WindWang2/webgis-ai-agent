@@ -1,4 +1,4 @@
-"""cube 活窗口 Pi 工具族（GOAL-20261129-05 WP5, ADR-0311）。
+"""cube 活窗口 Pi 工具族（GOAL-20261129-05 WP5, ADR-0312）。
 
 多维栅格活图层的 Agent 面：describe / open / series / compare / freeze。
 纪律：

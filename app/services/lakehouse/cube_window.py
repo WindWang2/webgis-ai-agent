@@ -1,4 +1,4 @@
-"""cube 活窗口 — 地理视口有界交付 adapter（GOAL-20261129-05, ADR-0311）。
+"""cube 活窗口 — 地理视口有界交付 adapter（GOAL-20261129-05, ADR-0312）。
 
 多维 cube 的**活图层**读路径：以真实数据身份、地理 bbox、声明精度为
 权威的视口请求 → 有界窗口读 + typed 回执。与既有
@@ -229,7 +229,7 @@ def _require_ordered_bbox(
 
 
 def _reject_antimeridian(minx: float, maxx: float) -> None:
-    """请求 bbox 跨 ±180 typed 拒绝（栅格栈无跨经线读原语 —— ADR-0311）。"""
+    """请求 bbox 跨 ±180 typed 拒绝（栅格栈无跨经线读原语 —— ADR-0312）。"""
     if minx > maxx:
         raise CubeWindowError(
             f"bbox crosses the antimeridian (minx {minx} > maxx {maxx}) — "

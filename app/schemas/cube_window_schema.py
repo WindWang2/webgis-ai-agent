@@ -1,4 +1,4 @@
-"""Cube live-window REST schemas（GOAL-20261129-05, ADR-0311）。
+"""Cube live-window REST schemas（GOAL-20261129-05, ADR-0312）。
 
 有界请求模型 —— 预算上限与既有 ``LabeledWindowRequest`` 同源收紧：
 视口是高频面（pan/zoom），单请求默认 1M cells（既有窗口读 8M 闸仍为

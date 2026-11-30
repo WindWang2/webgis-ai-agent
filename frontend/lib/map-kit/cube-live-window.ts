@@ -1,5 +1,5 @@
 /**
- * Cube live-window engine（GOAL-20261129-05 / ADR-0311）。
+ * Cube live-window engine（GOAL-20261129-05 / ADR-0312）。
  *
  * 可持续导航的多维栅格数据交付原语：视口（bbox）驱动 + 时相/变量切片
  * → 有界窗口读。纪律：

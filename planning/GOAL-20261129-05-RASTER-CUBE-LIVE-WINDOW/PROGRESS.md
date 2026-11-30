@@ -17,7 +17,7 @@
 - VS2 要点：engine 防抖/seq 丢弃/合并/LRU/预取；requestNow 亦为预取参照；panel 7 子页签第 6 位；ImageData 走 createImageData 降级（jsdom 纪律）
 - zarr 本地装（3.4.2，CI 同既有 lakehouse 档 importorskip）；pytest 80s 主因 --cov 插桩
 
-- R3（11-30T10:50）| VS6 提交（6aa228998：验收矩阵/ADR-0311/基准/J31 E2E）+ j31 registry 登记（4d094125f）| 后端 cube_window 62 绿；前端全量 6476 passed / 52 failed（基线 53，失败集合与基线一致 + import-workbench 抖动转绿；changed-lanes 曾因新旅程未登记转红 → 已修）；j31 Playwright mock 旅程实测通过；tsc/eslint 0 | done | 独立 review R1
+- R3（11-30T10:50）| VS6 提交（6aa228998：验收矩阵/ADR-0312/基准/J31 E2E）+ j31 registry 登记（4d094125f）| 后端 cube_window 62 绿；前端全量 6476 passed / 52 failed（基线 53，失败集合与基线一致 + import-workbench 抖动转绿；changed-lanes 曾因新旅程未登记转红 → 已修）；j31 Playwright mock 旅程实测通过；tsc/eslint 0 | done | 独立 review R1
 - Pi 真运行时旅程状态（诚实记录）：vendor Pi 已构建（pin fb0fe82，entry=bundle，v1.7.0）；本地无 Redis → writer gate（fail_on_degraded=True）拒绝 → driver 增加进程内锁 seam（与 test_chat_api 对同一 registry 的 monkeypatch 惯例一致）；seam 后 warmup 通过（真实 Pi bridge 活），但 stub 返回的 tool_search 调用未被 vendored agent 回传执行（turn 以 content "done" step_count 0 结束）。对照实验：既有已知良好的 G39 旅程在同环境同样失败（本地 SQLite schema 缺列 → 持久化 INSERT 失败，execute_completed 之后全红）。结论：完整 Pi 旅程在本机不可完成（环境阻塞：无 Redis + 本地 DB schema 与 app 期望不符），非本线代码缺陷；旅程测试保留 opt-in 门控（PI_JOURNEY_E2E=1 + vendor 构建 skip），供 nightly lane（有 redis service container）执行。
 - 基准证据（J2，样本 3 <10 → 仅中位数）：旧全窗口 median 474.69ms / 16384 cells / 峰值 0.52MB；新视口 median 247.25ms / 226 cells / 4 缓存命中 / 峰值 0.29MB；cells 比 1.38%，墙钟 1.92x。
 

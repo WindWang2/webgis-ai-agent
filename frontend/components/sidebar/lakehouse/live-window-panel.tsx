@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Cube live-window panel（GOAL-20261129-05 / ADR-0311）。
+ * Cube live-window panel（GOAL-20261129-05 / ADR-0312）。
  *
  * 「数据湖 → 活窗口」子页签：以真实数据版本、地理视口与声明精度为
  * 权威的多维栅格活图层。UI 与 Pi 共享同一后端 /cube-window 契约。

@@ -16,7 +16,8 @@
 
 - 开放 PR：#2301（01 线 Pi 上下文连续性）、#2300（03 线时变网络）。均与本线（05 栅格 cube 窗口）无文件交集（02 线空间查询视图、04 线制图验收尚无 PR，但 worktree 在）。
 - 历史合并：#2292 轨迹、#2291 抽样、#2296 exact partition、#2297 view history、#2298 Pi v1.7.0、#2299 showcase。无任何已合并/进行中的「cube 活窗口」交付 —— 本线无重复。
-- ADR 编号占用（实测）：master 已有 0307-pi-v170；#2300 占 `0307-temporal-network-accessibility`（编号冲突存在于在途 PR 间，非本线造成）；#2301 占 `0308-pi-continuation-checkpoint-harness` + `0309-moving-object-trajectory-events`；02 线 worktree 占 `0308-project-package-exchange` + `0309-spatial-query-views`；04 线 worktree 尚未占号。**本线用 0311**（0307–0310 均已被占/留给先启动的 04 线），PR 前重查。
+- ADR 编号占用（启动时实测）：master 已有 0307-pi-v170；#2300 占 `0307-temporal-network-accessibility`；#2301 占 `0308-pi-continuation-checkpoint-harness` + `0309-moving-object-trajectory-events`；02 线 worktree 占 `0308-project-package-exchange` + `0309-spatial-query-views`；04 线尚未占号。
+- **PR 前刷新（2026-11-30）**：01–04 线 PR 全部合并（#2300–#2303），origin/master 前进至 `3e39658b2`；新 master ADR 占至 **0311**（02 线 spatial-query-views 重编号占用）——本线由 0311 **改号 0312**（`e17e78431`）。
 
 ## 能力现状判定（implemented / partial / absent —— 文件:行证据见 DECISIONS.md 附录）
 

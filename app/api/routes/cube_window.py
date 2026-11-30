@@ -1,4 +1,4 @@
-"""Cube live-window REST routes（GOAL-20261129-05, ADR-0311）。
+"""Cube live-window REST routes（GOAL-20261129-05, ADR-0312）。
 
 ``/api/v1/cube-window/*`` —— 活窗口有界视口交付（describe / open）。
 

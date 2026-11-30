@@ -1,5 +1,5 @@
 /**
- * Cube live-window API client（GOAL-20261129-05 / ADR-0311）。
+ * Cube live-window API client（GOAL-20261129-05 / ADR-0312）。
  *
  * 与 lakehouse.ts 同构的 transport 纪律：apiFetch（owner token 注入、
  * 超时、401 恢复）。视口是高频面 —— open 走 POST（有界请求体）+
