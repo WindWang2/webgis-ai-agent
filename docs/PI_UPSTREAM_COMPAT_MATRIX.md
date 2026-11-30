@@ -347,3 +347,20 @@ C25 之外的 stderr 新行形态。
 - **会话压缩事实权威投影**：`gis.continuation_checkpoint.v1`（ADR-0308）
   以既有权威（turn journal/durable_context/MapSpec/kernel envelope）为源，
   每 settle 与每次压缩刷新；不另造会话持久化（`--no-session` 语义保持）。
+
+## 8. stable 复核（goal-pi-capability-epoch-20261130，2026-11-30）
+
+双源核验（复核，非升级）：`gh api repos/earendil-works/pi/releases/latest`
+→ v1.7.0（draft=false，prerelease=false，published 2026-11-27T17:01:43Z，
+target=main）；`git ls-remote --tags` → 最新 tag `v1.7.0` =
+`fb0fe823539f6d04850f6e34748c01f01f212e1f`（lightweight tag 直指 commit）。
+两源与当前 gitlink 完全一致 → **pin 不变**。
+
+上游 `main` 调研（不 pin）：`fb0fe823..main` 领先 351 commits（bare clone
+`rev-list --count` 实测），内容以 p3 桌面壳（macOS/Windows WebView host
+bridge）、chord 会话工作台与零星 ai provider 修复为主，均未进 stable
+release、不触及本仓库消费的 rpc/extension/tool_search 契约面。无升级动作。
+
+本线同批交付的能力代际治理（工具/技能/扩展/模型包变化 → generation →
+turn 边界换代）见 §9（runbook 增补在 `docs/agent-runtime/tool-surface.md`
+「能力代际治理」节）；本节只记录上游事实，不引入新契约面。
