@@ -642,10 +642,25 @@ def get_runtime_manifest(
     ``tool_registry`` 显式传入时按该 registry 编译（set_tool_registry /
     anchored refresh 的权威对齐路径）；缺省保持惰性构建（pre-injection
     兼容，#1084 语义不变）。
+
+    WP6（GOAL-20261130-01）读路径纪律：缓存命中时**无锁直读**（快照引用
+    发布后只读，CPython 引用读原子）；锁被编译持有时观测读返回**旧代快照**
+    而不是阻塞等整轮编译 —— 1k descriptors 量级的重编译不得阻塞 turn 准入
+    的 generation 读取（read-mostly 无惊群；基准见
+    tests/benchmarks/test_pi_capability_epoch_perf.py）。缓存缺席（冷启动）
+    才阻塞等待首次编译。
     """
     global _cached_manifest
+    if not refresh and _cached_manifest is not None:
+        if _lock.acquire(blocking=False):
+            try:
+                return _cached_manifest
+            finally:
+                _lock.release()
+        # 编译进行中：旧代快照（绝不等待）
+        return _cached_manifest
     with _lock:
-        if _cached_manifest is None or refresh:
+        if refresh or _cached_manifest is None:
             _cached_manifest = compile_runtime_manifest(tool_registry)
         return _cached_manifest
 
@@ -699,8 +714,14 @@ def refresh_runtime_manifest_if_anchored(
             source = injected
     except Exception:  # noqa: BLE001 — 注入点缺席按调用方 registry 编译
         pass
-    with _lock:
-        before = _cached_manifest
+    # 变更基线：非阻塞取锁（编译进行中 → 无基线，跳过本轮 diff 记录）。
+    if _lock.acquire(blocking=False):
+        try:
+            before = _cached_manifest
+        finally:
+            _lock.release()
+    else:
+        before = None
     manifest = get_runtime_manifest(refresh=True, tool_registry=source)
     # 变更证据（GOAL-20261130-01 WP2）：有界 ring —— "没有代事实不能宣称
     # 已更新"。失败只降级为无记录，绝不阻断刷新。
