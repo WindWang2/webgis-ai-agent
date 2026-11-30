@@ -1,0 +1,245 @@
+/**
+ * AttributeTablePanel V8（GOAL-20261130-03 WP2）新能力契约：
+ * - ref 层（_refId）→ 服务端分页体：列 schema、翻页、typed 列筛选下推、
+ *   409 冲突横幅、位置 id 披露与 '$id' 选择发布；
+ * - inline 层 → typed 列菜单排序/筛选（本地求值，与后端同语义）；
+ * - ctrl/cmd 多选（≤50 有界）；计数披露行。
+ */
+import { describe, expect, it, beforeEach, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useHudStore } from '@/lib/store/useHudStore';
+import { getSelection, publishSelection, resetSelectionStore } from '@/lib/selection/selection-store';
+import { setSessionIdentity } from '@/lib/store/session-identity';
+import { PagedRevisionConflict } from '@/lib/data-plane/paged-features';
+import { AttributeTablePanel } from './attribute-table-panel';
+
+vi.mock('@/lib/data-plane/paged-features', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/data-plane/paged-features')>();
+  return {
+    ...actual,
+    fetchFeaturePage: vi.fn(),
+  };
+});
+
+import { fetchFeaturePage } from '@/lib/data-plane/paged-features';
+const mockFetch = vi.mocked(fetchFeaturePage);
+
+function makeFeature(i: number) {
+  return {
+    type: 'Feature',
+    id: i + 1,
+    properties: { name: `学校${i}`, students: (i * 37) % 900, kind: i % 2 ? '小学' : '中学' },
+    geometry: { type: 'Point', coordinates: [104 + (i % 30) * 0.01, 30.6] },
+  };
+}
+
+function pageOf(features: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) {
+  return {
+    features,
+    nextCursor: null,
+    hasMore: false,
+    revision: 7,
+    featureCount: 120,
+    bboxMode: null,
+    totalMatching: null,
+    isComplete: true,
+    truncated: false,
+    reasonCodes: [],
+    idMode: 'native' as const,
+    duplicateIdCount: 0,
+    ...extra,
+  };
+}
+
+function seedRefLayer() {
+  act(() => {
+    useHudStore.setState({
+      layers: [{
+        id: 'L-ref',
+        name: '成都学校(ref)',
+        type: 'vector',
+        visible: true,
+        opacity: 1,
+        source: { type: 'vector' },
+        _tileUrl: '/api/v1/layers/data/ref:schools/tiles/{z}/{x}/{y}.mvt?session_id=session-v8-test-0001',
+        _refId: 'ref:schools',
+        _descriptor: { mvt_capable: true, feature_count: 120, content_revision: 7 },
+      }] as never,
+    });
+  });
+}
+
+function seedInlineLayer(n: number) {
+  act(() => {
+    useHudStore.setState({
+      layers: [{
+        id: 'L-inline',
+        name: '内联学校',
+        type: 'vector',
+        visible: true,
+        opacity: 1,
+        source: {
+          type: 'FeatureCollection',
+          features: Array.from({ length: n }, (_, i) => ({
+            type: 'Feature',
+            id: `f-${i}`,
+            geometry: { type: 'Point', coordinates: [104, 30] },
+            properties: { name: `学校${i}`, students: (n - i) * 10, 公办: i % 2 === 0 },
+          })),
+        },
+      }] as never,
+    });
+  });
+}
+
+beforeEach(() => {
+  cleanup();
+  resetSelectionStore();
+  useHudStore.getState().resetDockState();
+  mockFetch.mockReset();
+  setSessionIdentity({ sessionId: 'session-v8-test-0001', ownerToken: 'tok-v8' });
+  act(() => useHudStore.setState({ layers: [] as never }));
+});
+
+describe('AttributeTablePanel V8 ref 通道', () => {
+  it('ref 层走服务端分页：渲染页行 + 总数披露 + 翻页追加', async () => {
+    seedRefLayer();
+    mockFetch
+      .mockResolvedValueOnce(pageOf([makeFeature(0), makeFeature(1)], { nextCursor: 'cur-2', hasMore: true }))
+      .mockResolvedValueOnce(pageOf([makeFeature(2)]));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    expect(screen.getByRole('columnheader', { name: /students/ })).toBeTruthy();
+    // 总数披露（descriptor feature_count exact）
+    expect(screen.getByTestId('attribute-row-count').textContent).toContain('120');
+    fireEvent.click(screen.getByTestId('attribute-load-more'));
+    await waitFor(() => expect(screen.getByTestId('attribute-row-2')).toBeTruthy());
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    // 第二次请求带 cursor 续页
+    const second = mockFetch.mock.calls[1][0];
+    expect(second.cursor).toBe('cur-2');
+    // revision guard 锚
+    expect(second.revision).toBe(7);
+  });
+
+  it('typed 列筛选下推：between 应用后 fetch 带 where AST（and 组合）', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(1)]));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId('attribute-col-menu-btn-students'));
+    const menu = screen.getByTestId('attribute-col-menu-students');
+    expect(menu).toBeTruthy();
+    // between 需要双边（后端契约）：填 gte/lte 后应用。
+    fireEvent.change(screen.getByLabelText('下限'), { target: { value: '300' } });
+    fireEvent.change(screen.getByLabelText('上限'), { target: { value: '800' } });
+    fireEvent.click(screen.getByText('应用'));
+
+    await waitFor(() => {
+      const call = mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0];
+      expect(call.where).toBeDefined();
+      const ast = JSON.parse(call.where!);
+      expect(ast.op).toBe('between');
+      expect(ast.gte).toBe(300);
+      expect(ast.lte).toBe(800);
+    });
+    // 筛选激活徽标 + 无效计数披露（totalMatching null → 匹配数未知）
+    expect(screen.getByTestId('attribute-row-count').textContent).toContain('匹配数未知');
+  });
+
+  it('409 冲突 → typed 横幅 + 重载按钮采纳 revision', async () => {
+    seedRefLayer();
+    mockFetch
+      .mockRejectedValueOnce(new PagedRevisionConflict(9))
+      .mockResolvedValueOnce(pageOf([makeFeature(0)], { revision: 9 }));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-error-banner')).toBeTruthy());
+    fireEvent.click(screen.getByText('重新加载'));
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    // 重载请求带服务端 current_revision 9
+    const call = mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0];
+    expect(call.revision).toBe(9);
+  });
+
+  it('行点击发布 table 选择：native id 用链内字段；positional → $id', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('attribute-row-0'));
+    let sel = getSelection();
+    expect(sel?.source).toBe('table');
+    expect(sel?.id_field).toBe('$id'); // properties 无链键 → 顶层 id（非 h-）→ '$id'
+    expect(sel?.selected_ids).toEqual(['1']);
+
+    // positional 数据集：清理旧实例与选择后重新渲染
+    cleanup();
+    resetSelectionStore();
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)], { idMode: 'positional', reasonCodes: ['positional_id_projected'] }));
+    seedRefLayer();
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-positional-note')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('attribute-row-0'));
+    sel = getSelection();
+    expect(sel?.id_field).toBe('$id');
+  });
+});
+
+describe('AttributeTablePanel V8 inline 通道 typed 能力', () => {
+  it('列菜单本地类型化排序：students 升序后首行是最小值行', () => {
+    seedInlineLayer(12);
+    render(<AttributeTablePanel />);
+    fireEvent.click(screen.getByTestId('attribute-col-menu-btn-students'));
+    fireEvent.click(screen.getByText('升序'));
+    // students = (12-i)*10 → 升序首行 = i=11（10 分）；列序 = schema 插入序（name 先）
+    const firstRow = screen.getByTestId('attribute-row-0');
+    expect(firstRow.getAttribute('aria-selected')).toBeNull();
+    const cells = firstRow.querySelectorAll('[role="gridcell"]');
+    expect(cells[0]?.textContent).toBe('学校11'); // 首行是最小值行（i=11）
+    expect(cells[1]?.textContent).toBe('10');
+  });
+
+  it('列菜单 between 筛选（本地求值）：只保留区间内行 + 清除全部筛选恢复', () => {
+    seedInlineLayer(10);
+    render(<AttributeTablePanel />);
+    fireEvent.click(screen.getByTestId('attribute-col-menu-btn-students'));
+    fireEvent.change(screen.getByLabelText('下限'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('上限'), { target: { value: '80' } });
+    fireEvent.click(screen.getByText('应用'));
+    const count = screen.getByTestId('attribute-row-count');
+    const shown = Number(count.textContent?.match(/显示\s*([\d,]+)/)?.[1]?.replace(/,/g, ''));
+    // students = (10-i)*10 → [50,80] → i∈{2,3,4,5} → 4 行
+    expect(shown).toBe(4);
+    fireEvent.click(screen.getByText('清除全部筛选'));
+    const restored = Number(screen.getByTestId('attribute-row-count').textContent?.match(/显示\s*([\d,]+)/)?.[1]?.replace(/,/g, ''));
+    expect(restored).toBe(10);
+  });
+
+  it('ctrl/cmd 多选：两行加入选择（≤50 有界），清除高亮一键清空', () => {
+    seedInlineLayer(5);
+    render(<AttributeTablePanel />);
+    const r0 = screen.getByTestId('attribute-row-0');
+    fireEvent.click(r0, { ctrlKey: true });
+    fireEvent.click(screen.getByTestId('attribute-row-1'), { metaKey: true });
+    const sel = getSelection();
+    expect(sel?.selected_ids).toHaveLength(2);
+    expect(sel?.selected_ids).toEqual(['f-0', 'f-1']);
+    fireEvent.click(screen.getByText(/清除高亮/));
+    expect(getSelection()).toBeNull();
+  });
+
+  it('无 ref 无内联的瓦片层 → mvtNote 披露（不伪造空表）', () => {
+    act(() => {
+      useHudStore.setState({
+        layers: [{
+          id: 'L-mvt', name: '瓦片层', type: 'vector', visible: true, opacity: 1,
+          source: { type: 'vector' }, _tileUrl: 'http://x/{z}/{x}/{y}.mvt?session_id=session-v8-test-0001',
+        }] as never,
+      });
+    });
+    render(<AttributeTablePanel />);
+    expect(screen.getByText(/矢量瓦片（MVT）通道/)).toBeTruthy();
+  });
+});
