@@ -680,5 +680,3 @@ export function LiveWindowPanel({ sessionId }: { sessionId?: string | null }) {
     </div>
   );
 }
-
-

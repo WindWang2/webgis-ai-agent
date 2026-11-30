@@ -91,6 +91,11 @@ POST,/api/v1/config/rag/test,admin:write,Y,N
 GET,/api/v1/config/skills,admin:read,Y,N
 POST,/api/v1/config/skills/refresh,admin:write,Y,N
 POST,/api/v1/config/skills/upload,admin:write,Y,N
+POST,/api/v1/cube-window/describe,lakehouse:read,N,Y
+POST,/api/v1/cube-window/open,lakehouse:read,N,Y
+POST,/api/v1/cube-window/compare,lakehouse:read,N,Y
+POST,/api/v1/cube-window/series,lakehouse:read,N,Y
+POST,/api/v1/cube-window/freeze,lakehouse:write,N,Y
 GET,/api/v1/data-delivery/capabilities,gis:read,N,Y
 GET,/api/v1/data-delivery/jobs,gis:read,N,Y
 POST,/api/v1/data-delivery/jobs,gis:write,N,Y

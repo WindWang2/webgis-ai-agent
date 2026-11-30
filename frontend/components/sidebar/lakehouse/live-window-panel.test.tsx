@@ -203,4 +203,3 @@ describe('LiveWindowPanel', () => {
     expect(screen.getByTestId('compare-result').querySelector('canvas')).not.toBeNull();
   });
 });
-
