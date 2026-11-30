@@ -64,12 +64,23 @@ class PreviewBody(_SessionBody):
     page_id: str = Field(default="", max_length=128)
     dpi: int = Field(default=300, ge=72, le=600)
     include_svg: bool = True
+    # WP3 additive：只读草稿预览（服务端零持久化；回执 plan_source=draft）。
+    plan: Optional[Dict[str, Any]] = None
 
 
 class ExportBody(_SessionBody):
     format: str = Field(default="pdf", pattern="^(pdf|svg|png)$")
     dpi: int = Field(default=300, ge=72, le=600)
     page_id: str = Field(default="", max_length=128)
+
+
+class AuthorContextBody(_SessionBody):
+    """WP3：UI 发布的纸面编辑现场（有界；Agent 只读，不能写）。"""
+
+    page_id: str = Field(default="", max_length=128)
+    selected_ids: List[str] = Field(default_factory=list, max_length=32)
+    revision_seen: int = Field(default=0, ge=0)
+    draft_dirty: bool = False
 
 
 class TemplateBody(_SessionBody):
@@ -164,7 +175,7 @@ async def preview(
 ):
     result = await _call(service.preview(
         body.session_id, page_id=body.page_id, dpi=body.dpi,
-        include_svg=body.include_svg))
+        include_svg=body.include_svg, plan_override=body.plan))
     _raise(result)
     return result
 
@@ -190,6 +201,42 @@ async def export(
         }))
     _raise(result)
     return result
+
+
+@router.post("/author-context")
+async def publish_author_context(
+    body: AuthorContextBody,
+    owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
+    conv: Conversation = Depends(require_owned_session),
+):
+    """UI 显式发布编辑现场（选择/页/草稿存在性）。
+
+    只进进程内有界注册表，供 inspect / Pi 工具 / situation 投影读取；
+    不持久化、不进 MapSpec、Agent 无写入口。
+    """
+    from app.services.print_layout_authoring import author_context
+
+    try:
+        return author_context.publish(body.session_id, {
+            "page_id": body.page_id,
+            "selected_ids": body.selected_ids,
+            "revision_seen": body.revision_seen,
+            "draft_dirty": body.draft_dirty,
+        })
+    except author_context.AuthorContextError as ex:
+        raise HTTPException(status_code=422, detail={
+            "success": False, "code": ex.code, "message": ex.message}) from ex
+
+
+@router.delete("/author-context")
+async def clear_author_context(
+    session_id: str = Query(..., min_length=1, max_length=128),
+    owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
+    conv: Conversation = Depends(require_owned_session),
+):
+    from app.services.print_layout_authoring import author_context
+
+    return author_context.clear(session_id)
 
 
 @router.post("/templates", response_model=PrintLayoutProposalReceipt)

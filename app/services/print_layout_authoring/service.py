@@ -155,6 +155,9 @@ async def inspect(session_id: str, *, sync_planner: bool = False,
     from app.services.print_layout_authoring.pages import page_numbering
 
     numbering = page_numbering(plan)
+    # WP3：作者上下文投影（UI 显式发布的编辑现场；缺席=None，不猜）。
+    from app.services.print_layout_authoring import author_context
+
     return {
         "success": True, "status": "configured",
         "schema_version": plan.get("version"),
@@ -162,6 +165,7 @@ async def inspect(session_id: str, *, sync_planner: bool = False,
         "locks": locks,
         "mapspec_revision": await _spec_revision(session_id, mapspec),
         "font_asset_version": font_asset_version(),
+        "author_context": author_context.project(session_id, plan, locks),
         "validation": {
             "ok": verdict.ok,
             "issues": [{"code": i.code, "message": i.message, "severity": i.severity,
@@ -363,10 +367,18 @@ async def apply(session_id: str, proposal: Dict[str, Any], *,
 
 async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
                   include_svg: bool = False,
-                  cancel_event: Any = None) -> Dict[str, Any]:
+                  cancel_event: Any = None,
+                  plan_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """纸面预览：真实编译一页，返回有界回执（+ 可选 SVG 供 UI 使用）。
 
     取消 / 字体资源不可用 → 明确终态，绝不返回虚假 completed。
+
+    ``plan_override``（WP3 additive）：**只读草稿预览** —— UI 传本地草稿
+    计划时，服务端对该计划做同一套校验 + 编译，但**零持久化**（不进
+    MapSpec store、不产生 mutation、不影响 CAS）。回执带
+    ``plan_source="draft"`` 与 plan fingerprint，与 committed 预览明确
+    区分，绝不拿旧 SVG 冒充新草稿已经渲染。缺省路径（None）行为与
+    旧版本逐字节一致。
     """
     def _cancelled() -> bool:
         return bool(cancel_event is not None and getattr(cancel_event, "is_set",
@@ -376,6 +388,20 @@ async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
         return {"success": False, "status": "cancelled", "code": "CANCELLED"}
     mapspec = await load_mapspec(session_id)
     plan = plan_of(mapspec)
+    plan_source = "committed"
+    if plan_override is not None:
+        verdict = validate_print_layout(plan_override)
+        if not verdict.ok:
+            return {
+                "success": False, "status": "blocked",
+                "code": "PRINT_LAYOUT_INVALID",
+                "plan_source": "draft",
+                "issues": [{"code": i.code, "message": i.message,
+                            "severity": i.severity, "component_id": i.component_id}
+                           for i in verdict.issues],
+            }
+        plan = copy.deepcopy(plan_override)
+        plan_source = "draft"
     if plan is None:
         return {"success": False, "status": "not_configured",
                 "code": "PRINT_LAYOUT_NOT_CONFIGURED"}
@@ -416,6 +442,7 @@ async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
     out: Dict[str, Any] = {
         "success": True, "status": "preview_ready", "committed": False,
         "page_id": page_id, "dpi": dpi_i,
+        "plan_source": plan_source,
         "paper_mm": {"width": pw, "height": ph},
         "sample_px": {"width": round(mm_to_sample_px(pw, dpi_i)),
                       "height": round(mm_to_sample_px(ph, dpi_i))},
@@ -428,6 +455,8 @@ async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
                          "issues": c["font"]["issues"]}
                         for c in report["components"]],
     }
+    if plan_source == "draft":
+        out["plan_fingerprint"] = template_mod.template_fingerprint(plan)
     if include_svg and svg_bytes <= MAX_PREVIEW_BYTES:
         out["svg"] = comp.svg
     return out

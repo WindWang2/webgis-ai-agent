@@ -135,6 +135,11 @@ class MapContext(BaseModel):
     # agent 情境，否则 agent 会凭旧认知覆盖。additive，缺省 unknown。
     layout: SitFact = Field(
         default_factory=lambda: SitFact(source="mapspec.layout.components"))
+    # GOAL-20261130-04 WP3：纸面作者编辑现场（UI 经 REST 显式发布的
+    # 当前页/选中组件（含毫米框+锁投影）/草稿存在性）。absent=未发布，
+    # 不是无人编辑；未提交草稿内容不可见。缺省 unknown，旧构造方零改动。
+    print_authoring: SitFact = Field(
+        default_factory=lambda: SitFact(source="map_state._print_layout_author_context"))
 
 
 class AnalysisContext(BaseModel):
