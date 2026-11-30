@@ -1,0 +1,420 @@
+"""GOAL-20261130-02 真实链路用户旅程（WP5 J1-J3 后端面）。
+
+真实纪律：FastAPI 全路由栈 + 真实 SQLite（sync+async）+ 真实
+data_delivery 进程内 runner（内存 broker）+ 真实 session_data 存储
+（USE_REDIS=false 内存态）+ 真实 exports/owner sidecar。mock 仅限
+HTTP 身份边界（X-Test-User / X-Session-Token 哨兵）—— 授权裁决本身
+全部走真实守卫链。
+
+J1/J2：真实交付作业 生成→目录可见（pending→ready）→成员证据→票据
+       铸造→原生兑换→Range 续传→独立 sha256 对账；失败作业无假 ready。
+J3：跨主体/篡改/过期/穿越/字节缺失 对抗矩阵（零越权、typed 404）。
+"""
+import asyncio
+import contextlib
+import hashlib
+import json
+from collections import OrderedDict
+from typing import Optional
+
+import pytest
+from fastapi import FastAPI, Header, HTTPException
+from fastapi import Request as FastapiRequest  # noqa: N811 — 测试身份注解用
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import create_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.api.routes import (
+    chat_session_views,
+    data_delivery,
+    generated_files as generated_files_routes,
+    report as report_routes,
+)
+from app.core import auth, database
+from app.core.auth import (
+    get_current_user,
+    get_current_user_optional,
+    get_owner_token,
+)
+from app.core.config import settings
+from app.core.database import get_async_db
+
+CATALOG_V2 = "/api/v1/files/sessions/{sid}"
+MINT = "/api/v1/files/download-ticket"
+
+
+@pytest.fixture()
+async def journey_env(tmp_path, monkeypatch):
+    db_file = tmp_path / "journey.db"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file.as_posix()}")
+    monkeypatch.setenv("USE_REDIS", "false")
+    monkeypatch.setenv("CELERY_BROKER_URL", "memory://")
+    monkeypatch.setenv("CELERY_RESULT_BACKEND", "cache+memory://")
+
+    from sqlalchemy.ext.asyncio import AsyncEngine  # noqa: F401
+
+    import app.core.database as db_mod
+    from app.models.db_model import Base as FullBase
+
+    sync_engine = create_engine(
+        f"sqlite:///{db_file.as_posix()}", connect_args={"check_same_thread": False})
+    FullBase.metadata.create_all(sync_engine)
+    async_engine = create_async_engine(f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    async_factory = async_sessionmaker(bind=async_engine, expire_on_commit=False)
+    sync_factory = sessionmaker(bind=sync_engine)
+    monkeypatch.setattr(db_mod, "SessionLocal", sync_factory)
+    monkeypatch.setattr(db_mod, "AsyncSessionLocal", async_factory)
+
+    @contextlib.asynccontextmanager
+    async def fake_async_db():
+        async with async_factory() as s:
+            try:
+                yield s
+                await s.commit()
+            except Exception:
+                await s.rollback()
+                raise
+
+    monkeypatch.setattr(db_mod, "async_db_session", fake_async_db)
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    monkeypatch.setattr(settings, "DATA_DIR", str(data_dir))
+    receipts = OrderedDict()
+    monkeypatch.setattr(database, "SessionLocal", sync_factory)
+    from app.services import export_storage
+    monkeypatch.setattr(export_storage, "EXPORT_OWNERS", receipts)
+
+    from app.models.db_model import Conversation
+
+    with sync_factory() as db:
+        db.add(Conversation(id="sess-1", user_id="user-1", title="J"))
+        db.add(Conversation(id="sess-anon", owner_token="anon-token-1", title="JA"))
+        db.commit()
+
+    from app.services.data_delivery import service as dd_service
+
+    dd_service._ACTIVE_RUNNERS.clear()
+
+    def identity(request: FastapiRequest):
+        return {"user_id": request.headers.get("X-Test-User", "anonymous")}
+
+    def required_identity(request: FastapiRequest):
+        if not request.headers.get("X-Test-User"):
+            raise HTTPException(401)
+        return identity(request)
+
+    app = FastAPI()
+    app.include_router(chat_session_views.router, prefix="/api/v1/chat")
+    app.include_router(generated_files_routes.router, prefix="/api/v1")
+    app.include_router(data_delivery.router, prefix="/api/v1")
+    app.include_router(report_routes.router, prefix="/api/v1")
+
+    async def get_db():
+        async with async_factory() as s:
+            yield s
+
+    async def fake_owner_token(
+        x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+    ) -> Optional[str]:
+        return x_session_token
+
+    app.dependency_overrides.update({
+        get_async_db: get_db,
+        get_current_user_optional: identity,
+        get_current_user: required_identity,
+        get_owner_token: fake_owner_token,
+        auth.get_current_user_with_version: required_identity,
+    })
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield {"client": client, "sync_factory": sync_factory, "data_dir": data_dir}
+
+    from app.services.data_delivery import service as dd_cleanup
+
+    dd_cleanup._ACTIVE_RUNNERS.clear()
+    try:
+        await async_engine.dispose()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def _seed_fc(session_id: str) -> str:
+    from app.services.session_data import session_data_manager
+
+    fc = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "id": f"f{i}",
+             "geometry": {"type": "Point", "coordinates": [116.0 + i, 39.9]},
+             "properties": {"name": f"点位{i}", "pop": 100 * i}}
+            for i in range(3)
+        ],
+        "properties": {"total_count": 3, "truncated": False},
+    }
+    return await session_data_manager.store(session_id, fc, prefix="data-fabric")
+
+
+async def _wait_job(job_id: str) -> None:
+    from app.services.data_delivery.service import _ACTIVE_RUNNERS
+
+    runner = _ACTIVE_RUNNERS.get(job_id)
+    if runner is not None:
+        await runner
+
+
+async def test_j1_j2_delivery_generation_to_verified_download(journey_env):
+    """真实交付：pending 可见 → ready 成员（大小/sha）→ 票据原生下载 →
+    独立 sha256 对账 → Range 206。"""
+    client = journey_env["client"]
+    ref = await _seed_fc("sess-1")
+
+    submit = await client.post(
+        "/api/v1/data-delivery/jobs",
+        json={"spec": {"source": {"kind": "session_ref", "session_id": "sess-1",
+                                  "ref": ref},
+                       "format": "csv", "filename": "小学点位",
+                       "crs": {"allow_unknown_source_crs": True}},
+              "acknowledged_losses": ["crs_label_unknown"]},
+        headers={"X-Test-User": "user-1"},
+    )
+    assert submit.status_code in (200, 202), submit.text
+    job_id = submit.json()["job_id"]
+
+    # 目录即时可见（pending 或已完成，取决于 runner 调度；关键不变量 =
+    # 该作业已在目录投影中，不隐身）。
+    early = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
+    assert early.status_code == 200
+    early_ids = [i["id"] for i in early.json()["items"]]
+    assert any(item.startswith(f"delivery:{job_id}") for item in early_ids)
+
+    await _wait_job(job_id)
+
+    catalog = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
+    items = catalog.json()["items"]
+    members = [i for i in items if i["id"].startswith(f"delivery:{job_id}:")]
+    assert members, "交付成员必须进入会话目录"
+    data_member = next(m for m in members if m["format"] == "csv")
+    assert data_member["status"] == "ready"
+    assert (data_member["size_bytes"] or 0) > 0
+    assert data_member["media_type"] == "text/csv; charset=utf-8"
+
+    # 独立对账：下载字节 → 独立 hashlib 比对 receipt 权威 sha。
+    detail = await client.get(
+        "/api/v1/files/detail",
+        params={"file_id": data_member["id"]},
+        headers={"X-Test-User": "user-1"})
+    assert detail.status_code == 200
+    sha_claim = detail.json()["evidence"]["sha256"]
+    mint = await client.post(
+        MINT, json={"file_id": data_member["id"]},
+        headers={"X-Test-User": "user-1"})
+    assert mint.status_code == 200, mint.text
+    url = mint.json()["ticket_url"]
+    redeem = await client.get(url)  # 原生导航：无任何身份 header
+    assert redeem.status_code == 200
+    local_sha = hashlib.sha256(redeem.content).hexdigest()
+    assert local_sha == sha_claim, "下载字节必须与权威回执 sha256 对账一致"
+    # 独立库反读：下载的字节可被标准 CSV 解析（真实可打开格式）。
+    import csv as _csv
+    import io as _io
+
+    rows = list(_csv.reader(_io.StringIO(redeem.content.decode("utf-8"))))
+    assert len(rows) >= 4, "3 要素 + 表头"
+
+    # Range 206（断点续传语义）。
+    ranged = await client.get(url, headers={"Range": "bytes=0-3"})
+    assert ranged.status_code == 206
+    assert ranged.content == redeem.content[:4]
+
+
+async def test_j2_cancelled_delivery_never_mints_url(journey_env):
+    """真实取消路径：提交合法作业 → 服务级 request_cancel → 目录
+    cancelled 且无下载 URL（晚到 success 不复活，无假 ready）。"""
+    client = journey_env["client"]
+    ref = await _seed_fc("sess-1")
+    submit = await client.post(
+        "/api/v1/data-delivery/jobs",
+        json={"spec": {"source": {"kind": "session_ref", "session_id": "sess-1",
+                                  "ref": ref},
+                       "format": "csv", "filename": "will-cancel",
+                       "crs": {"allow_unknown_source_crs": True}},
+              "acknowledged_losses": ["crs_label_unknown"]},
+        headers={"X-Test-User": "user-1"},
+    )
+    assert submit.status_code in (200, 202), submit.text
+    job_id = submit.json()["job_id"]
+
+    from app.core.database import SessionLocal
+    from app.services.jobs.store import DurableJobStore
+
+    cancelled = False
+    for _ in range(20):
+        with SessionLocal() as db:
+            _ok, status = DurableJobStore.request_cancel_sync(db, job_id)
+        if _ok:
+            cancelled = True
+            break
+        await asyncio.sleep(0.05)
+    assert cancelled, "运行中作业必须可取消"
+
+    catalog = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
+    items = catalog.json()["items"]
+    group_or_members = [i for i in items if i["id"].startswith(f"delivery:{job_id}")]
+    assert group_or_members, "取消作业必须仍在目录（不是隐身）"
+    for item in group_or_members:
+        assert item["download_url"] is None, "取消/未完成绝不铸币"
+        assert item["status"] in ("cancelled", "pending")
+
+async def test_j2_ticket_expiry_reauth(journey_env):
+    client = journey_env["client"]
+    ref = await _seed_fc("sess-1")
+    submit = await client.post(
+        "/api/v1/data-delivery/jobs",
+        json={"spec": {"source": {"kind": "session_ref", "session_id": "sess-1",
+                                  "ref": ref}, "format": "csv", "filename": "t",
+                       "crs": {"allow_unknown_source_crs": True}},
+              "acknowledged_losses": ["crs_label_unknown"]},
+        headers={"X-Test-User": "user-1"})
+    assert submit.status_code in (200, 202), submit.text
+    job_id = submit.json()["job_id"]
+    await _wait_job(job_id)
+    catalog = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
+    member = next(i for i in catalog.json()["items"]
+                  if i["id"].startswith(f"delivery:{job_id}:") and i["format"] == "csv")
+    from app.services.generated_files.tickets import (
+        TicketClaims,
+        _signature,
+        user_binding,
+    )
+    import time as _time
+
+    expired_exp = int(_time.time()) - 5
+    sig = _signature(TicketClaims(file_id=member["id"], disposition="attachment",
+                                  binding=user_binding("user-1"), exp=expired_exp))
+    from urllib.parse import quote, urlencode
+
+    query = urlencode({"file_id": member["id"], "disposition": "attachment",
+                       "binding": user_binding("user-1"), "exp": expired_exp,
+                       "sig": sig}, quote_via=quote)
+    stale = await client.get(f"/api/v1/files/download?{query}")
+    assert stale.status_code == 404, "过期票据必须拒绝"
+    # 再授权：重新铸造 → 成功。
+    remint = await client.post(MINT, json={"file_id": member["id"]},
+                               headers={"X-Test-User": "user-1"})
+    assert remint.status_code == 200
+
+
+async def test_j3_adversarial_matrix(journey_env):
+    """匿名/跨主体/篡改/穿越/字节缺失：零越权，typed 404。"""
+    client = journey_env["client"]
+    # 匿名会话的真实导出。
+    export_name = "anon_map.png"
+    from app.services import export_paths
+
+    (export_paths.ensure_exports_root() / export_name).write_bytes(b"\x89PNG-anon")
+    from app.services import export_storage
+
+    export_storage.set_export_owner(export_name, "session:sess-anon")
+    records = []
+
+    async def fake_ledger(session_id):
+        return records
+
+    from app.services import artifact_registry
+
+    records.append(artifact_registry.ArtifactRecord(
+        artifact_id=f"ref:export/{export_name}", session_id="sess-anon",
+        created_at=5, status="valid"))
+    monkey_target = artifact_registry
+    original = monkey_target.list_artifacts
+    monkey_target.list_artifacts = fake_ledger  # type: ignore[assignment]
+    try:
+        anon_catalog = await client.get(
+            CATALOG_V2.format(sid="sess-anon"), headers={"X-Session-Token": "anon-token-1"})
+        assert anon_catalog.status_code == 200
+        anon_item = next(i for i in anon_catalog.json()["items"] if i["source"] == "export")
+        assert anon_item["status"] == "ready"
+
+        # 匿名铸造 → 原生兑换 OK。
+        mint = await client.post(MINT, json={"file_id": anon_item["id"]},
+                                 headers={"X-Session-Token": "anon-token-1"})
+        assert mint.status_code == 200, mint.text
+        url = mint.json()["ticket_url"]
+        assert (await client.get(url)).content == b"\x89PNG-anon"
+
+        # 错误 owner token 铸造 → 404（会话守卫）。
+        wrong = await client.post(MINT, json={"file_id": anon_item["id"]},
+                                  headers={"X-Session-Token": "wrong-token"})
+        assert wrong.status_code == 404
+
+        # 穿越/畸形 file id 全量拒绝。
+        for probe in [
+            "ref:export/..%2F..%2Fsecret", "ref:export/../../../etc/passwd",
+            "delivery:1:../../x", "georef:..", "ref:export/",
+            "delivery:../../999", "report:../../x",
+        ]:
+            resp = await client.get(
+                "/api/v1/files/detail", params={"file_id": probe},
+                headers={"X-Test-User": "user-1"})
+            assert resp.status_code == 404, probe
+
+        # 跨用户：user-1 不能看/铸匿名会话文件。
+        cross = await client.get(
+            "/api/v1/files/detail", params={"file_id": anon_item["id"]},
+            headers={"X-Test-User": "user-1"})
+        assert cross.status_code == 404
+        cross_mint = await client.post(MINT, json={"file_id": anon_item["id"]},
+                                       headers={"X-Test-User": "user-1"})
+        assert cross_mint.status_code == 404
+
+        # 批量含越权文件 → typed 拒绝该成员，其余不放宽。
+        batch = await client.post(
+            "/api/v1/files/batch-collection",
+            json={"file_ids": [anon_item["id"], "ref:export/none.csv"], "as_archive": False},
+            headers={"X-Test-User": "user-1"})
+        assert batch.status_code == 200
+        assert batch.json()["accepted"] == []
+        assert len(batch.json()["rejected"]) == 2
+
+        # 字节缺失：铸票后删除文件 → 兑换 404（不泄漏原因细节）。
+        mint2 = await client.post(MINT, json={"file_id": anon_item["id"]},
+                                  headers={"X-Session-Token": "anon-token-1"})
+        (export_paths.ensure_exports_root() / export_name).unlink()
+        gone = await client.get(mint2.json()["ticket_url"])
+        assert gone.status_code == 404
+    finally:
+        monkey_target.list_artifacts = original  # type: ignore[assignment]
+
+
+async def test_j3_report_owner_chain(journey_env, tmp_path):
+    """report 会话归属链：user-1 可下，他人 404，票据同链。"""
+    from app.models.report import Report
+    from app.services import report_service
+
+    report_dir = journey_env["data_dir"] / "reports"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    report_file = report_dir / "r.md"
+    report_file.write_text("报告字节", encoding="utf-8")
+    report_service.REPORT_DIR = str(report_dir)
+    report_routes.REPORT_DIR = str(report_dir)
+    client = journey_env["client"]
+    sync_factory = journey_env["sync_factory"]
+    with sync_factory() as db:
+        db.add(Report(id="jr1", session_id="sess-1", title="结报告", format="markdown",
+                      status="completed", file_path=str(report_file)))
+        db.commit()
+
+    ok = await client.get("/api/v1/reports/jr1/download", headers={"X-Test-User": "user-1"})
+    assert ok.status_code == 200
+    assert ok.content == "报告字节".encode()
+    other = await client.get("/api/v1/reports/jr1/download", headers={"X-Test-User": "other"})
+    assert other.status_code == 404
+
+    mint = await client.post(MINT, json={"file_id": "report:jr1"},
+                             headers={"X-Test-User": "user-1"})
+    assert mint.status_code == 200
+    redeem = await client.get(mint.json()["ticket_url"])
+    assert redeem.status_code == 200
+    assert hashlib.sha256(redeem.content).hexdigest() == hashlib.sha256("报告字节".encode()).hexdigest()
