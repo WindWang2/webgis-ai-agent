@@ -1,12 +1,22 @@
 'use client';
 
 /**
- * G34 专业纸面版式与图册编排工作台（WP09）。
+ * G34 专业纸面版式与图册编排工作台（WP09）+ 直接交互工作台（GOAL-20261130-04 WP2）。
  *
  * 单一真相 = committed MapSpec.layout.print_layout（后端 REST 读取，随
  * map-state 恢复；绝不建 localStorage 作者文档）。所有写经 /print-layout/apply
  * → 后端 service → apply_gis_mutation(SetLayoutIntent) 一次 CAS，与 Pi 工具
  * 同一服务/锁/撤销栈。
+ *
+ * 直接交互分层（WP1/WP2）：
+ * * 手势（拖动/缩放/框选/nudge）只改本地 draft + 渲染 ghost（reducer
+ *   gesture-* 事务，pointercancel/Esc 零写入）；提交 = diffPlans 得出的
+ *   **最小 operation 集**（无法表达时退回 replace_plan），仍走
+ *   propose→apply 单 CAS；后端锁/约束是权威。
+ * * 草稿变更 500ms 防抖 propose 一次（只读校验回执展示 typed issues，
+ *   不提交）；真实 SVG 预览仍由显式「预览」按钮触发（渲染 committed）。
+ * * 外部提交（agent/他端）经 session-cursor revision 对账：不覆盖本地
+ *   草稿，标记 externalDrift + 提供「以新版本为基线重套我的改动」。
  *
  * 四态可见：committed / draft / font_unavailable / export_unavailable。
  * 页面切换递增 generation，旧缩略图/字体请求返回即丢弃。
@@ -16,13 +26,21 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useT } from '@/lib/i18n/useT';
 import { useToastStore } from '@/components/ui/toast';
-import { getMapSpecSessionCursor, setMapSpecRevision } from '@/lib/mapspec/session-cursor';
+import {
+  getMapSpecSessionCursor, getMapSpecLiveGeneration, setMapSpecRevision,
+  subscribeMapSpecLive,
+} from '@/lib/mapspec/session-cursor';
 import {
   draftFieldErrors, defaultPrintLayout, isDraftDirty,
   initialPrintLayoutState, reducePrintLayout,
-  type PrintComponent,
+  type FrameMm, type PrintComponent, type PrintLayoutV1,
 } from '@/lib/print-layout/contracts';
 import { previewScale } from '@/lib/print-layout/units';
+import { diffPlans } from '@/lib/print-layout/plan-diff';
+import {
+  alignFrames, distributeFrames,
+} from '@/lib/print-layout/paper-geometry';
+import { PrintLayoutOverlay } from '@/components/workbench/print-layout-overlay';
 import {
   asPrintLayoutError, fetchCapabilities, fetchInspect, fetchPages,
   postApply, postPreview, postPropose, postExport, postTemplate,
@@ -49,15 +67,36 @@ function numberInput(raw: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** 订阅 session-cursor live generation（useSyncExternalStore 等效范式）。 */
+function useSyncExternalGeneration(): number {
+  const [gen, setGen] = useState(() => getMapSpecLiveGeneration());
+  useEffect(() => subscribeMapSpecLive(() => setGen(getMapSpecLiveGeneration())), []);
+  return gen;
+}
+
 export function PrintLayoutPanel({ onClose }: Props) {
   const t = useT();
   const [state, dispatch] = useReducer(reducePrintLayout, undefined, initialPrintLayoutState);
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [pages, setPages] = useState<PagesResult | null>(null);
   const [validation, setValidation] = useState<string[]>([]);
+  const [snapEnabled, setSnapEnabled] = useState(true);
   const genRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const toast = useToastStore((s) => s.addToast);
+
+  // 外部 revision 对账：SSE/他端提交 → cursor revision 变化。草稿在手时
+  // 只标记 drift，不覆盖本地编辑（用户改动优先，任务 WP3 纪律）。
+  const liveGen = useSyncExternalGeneration();
+  useEffect(() => {
+    if (liveGen === 0) return;
+    const cursor = getMapSpecSessionCursor();
+    if (!cursor.sessionId || !state.committed) return;
+    if (cursor.revision > state.revision) {
+      dispatch({ type: 'external-drift', drift: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveGen]);
 
   const reload = useCallback(async () => {
     const ctx = ctxOf();
@@ -109,6 +148,40 @@ export function PrintLayoutPanel({ onClose }: Props) {
   const exportUnavailable = state.phase === 'font_unavailable' || fontsUnavailable
     || !state.committed || fieldErrors.length > 0;
 
+  // ── 交互提交的最小 operation 集（WP1 diffPlans；不可表达退 replace_plan）──
+  const buildOperations = useCallback((draft: PrintLayoutV1): Array<Record<string, unknown>> => {
+    const diff = diffPlans(state.committed, draft);
+    if (diff.fallbackReplace) {
+      return [{ op: 'replace_plan', plan: draft }];
+    }
+    return diff.operations;
+  }, [state.committed]);
+
+  // 草稿防抖 propose（只读校验；不提交、不改后端）。手势连续 move 不触发
+  // （只依赖 draft 的最终状态）；propose 失败展示 typed issues。
+  useEffect(() => {
+    if (!dirty || !state.draft || fieldErrors.length > 0) return;
+    const ctx = ctxOf();
+    if (!ctx) return;
+    const draftAtSchedule = state.draft;
+    const timer = window.setTimeout(async () => {
+      try {
+        const operations = buildOperations(draftAtSchedule);
+        const dry = await postPropose({ ...ctx, signal: abortRef.current?.signal }, {
+          operations, initialize: false, dpi: state.dpi,
+        });
+        if (state.draft !== draftAtSchedule) return;  // 草稿已变，旧回执丢弃
+        if (!dry.success) {
+          setValidation((dry.issues ?? []).map((e) => String(e.code)));
+        } else {
+          setValidation([]);
+        }
+      } catch { /* 校验通道失败不阻塞编辑；apply 时仍会权威复核 */ }
+    }, 500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.draft, dirty, fieldErrors.length]);
+
   const runPreview = useCallback(async () => {
     const ctx = ctxOf();
     if (!ctx || !state.draft) return;
@@ -143,7 +216,8 @@ export function PrintLayoutPanel({ onClose }: Props) {
     }
     // CAS 基线用 **inspect 回来的 state.revision**，不是全局 session cursor：
     // cursor 可能比本面板的草稿基线旧（误报 SUPERSEDED）或更新（覆盖他人写入）。
-    const operations = [{ op: 'replace_plan', plan: state.draft }];
+    // 交互改动走最小 op；不可表达（模板/页册/组件增删）退回整份 replace_plan。
+    const operations = buildOperations(state.draft);
     dispatch({ type: 'apply-start' });
     try {
       const dry = await postPropose({ ...ctx, signal: abortRef.current?.signal }, {
@@ -175,7 +249,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
     } catch (err) {
       dispatch({ type: 'apply-failed', error: asPrintLayoutError(err).code });
     }
-  }, [state.draft, state.committed, state.dpi, state.revision, fieldErrors, toast, t]);
+  }, [state.draft, state.committed, state.dpi, state.revision, fieldErrors, toast, t, buildOperations]);
 
   const runExport = useCallback(async (format: 'pdf' | 'svg' | 'png') => {
     const ctx = ctxOf();
@@ -201,28 +275,79 @@ export function PrintLayoutPanel({ onClose }: Props) {
     dispatch({ type: 'patch-component', id, patch });
   }, []);
 
+  /** 把一组帧集（绝对目标）作为一次原子手势提交进 draft（含 undo 记录）。 */
+  const commitFrameSet = useCallback((frames: Record<string, FrameMm>) => {
+    dispatch({ type: 'gesture-begin' });
+    dispatch({ type: 'gesture-commit', frames });
+  }, []);
+
+  const handleGestureCommit = useCallback((frames: Record<string, FrameMm>) => {
+    commitFrameSet(frames);
+  }, [commitFrameSet]);
+
+  /** 键盘 nudge：与拖动同一事务语义（一次原子帧集提交 + undo 记录）。 */
+  const handleNudge = useCallback((ids: string[], dxMm: number, dyMm: number) => {
+    const draft = state.draft;
+    if (!draft) return;
+    const frames: Record<string, FrameMm> = {};
+    for (const c of draft.components) {
+      if (!ids.includes(c.id) || c.locked) continue;
+      frames[c.id] = {
+        x: Math.min(Math.max(0, Math.round((c.frame.x + dxMm) * 1000) / 1000),
+          draft.paper.width_mm - c.frame.width),
+        y: Math.min(Math.max(0, Math.round((c.frame.y + dyMm) * 1000) / 1000),
+          draft.paper.height_mm - c.frame.height),
+        width: c.frame.width,
+        height: c.frame.height,
+      };
+    }
+    if (Object.keys(frames).length > 0) commitFrameSet(frames);
+  }, [state.draft, commitFrameSet]);
+
+  /** 对齐/等距：后端 op 语义的前端镜像（paper-geometry），本地先预览。 */
+  const applyFrameTransform = useCallback((ids: string[], transform:
+    (frames: FrameMm[]) => FrameMm[]) => {
+    const draft = state.draft;
+    if (!draft) return;
+    const targets = draft.components.filter((c) => ids.includes(c.id) && !c.locked);
+    if (targets.length === 0) return;
+    const next = transform(targets.map((c) => ({ ...c.frame })));
+    const frames: Record<string, FrameMm> = {};
+    targets.forEach((c, i) => { frames[c.id] = next[i]; });
+    commitFrameSet(frames);
+  }, [state.draft, commitFrameSet]);
+
   const alignSelected = useCallback((edge: string) => {
     if (!state.draft || state.selectedIds.length < 2) return;
-    // 对齐在后端 operations 上原子执行；前端先给出本地预览结果。
-    const frames = state.draft.components
-      .filter((c) => state.selectedIds.includes(c.id))
-      .map((c) => ({ ...c.frame }));
-    const target = edge === 'left' ? Math.min(...frames.map((f) => f.x))
-      : edge === 'top' ? Math.min(...frames.map((f) => f.y))
-        : edge === 'center-x'
-          ? frames.reduce((a, f) => a + f.x + f.width / 2, 0) / frames.length
-          : edge === 'center-y'
-            ? frames.reduce((a, f) => a + f.y + f.height / 2, 0) / frames.length
-            : 0;
-    const draft = structuredClone(state.draft);
-    for (const c of draft.components) {
-      if (!state.selectedIds.includes(c.id) || c.locked) continue;
-      if (edge === 'left') c.frame.x = target;
-      else if (edge === 'top') c.frame.y = target;
-      else if (edge === 'center-x') c.frame.x = target - c.frame.width / 2;
-      else if (edge === 'center-y') c.frame.y = target - c.frame.height / 2;
-    }
-    dispatch({ type: 'patch-plan', patch: { components: draft.components } });
+    const map: Record<string, { axis: 'x' | 'y'; mode: 'min' | 'max' | 'center' }> = {
+      left: { axis: 'x', mode: 'min' }, top: { axis: 'y', mode: 'min' },
+      right: { axis: 'x', mode: 'max' }, bottom: { axis: 'y', mode: 'max' },
+      'center-x': { axis: 'x', mode: 'center' }, 'center-y': { axis: 'y', mode: 'center' },
+    };
+    const m = map[edge];
+    if (!m) return;
+    applyFrameTransform(state.selectedIds, (fs) => alignFrames(fs, m.axis, m.mode));
+  }, [state.draft, state.selectedIds, applyFrameTransform]);
+
+  const distributeSelected = useCallback((axis: 'x' | 'y') => {
+    if (!state.draft || state.selectedIds.length < 3) return;
+    applyFrameTransform(state.selectedIds, (fs) => distributeFrames(fs, axis));
+  }, [state.draft, state.selectedIds, applyFrameTransform]);
+
+  /** z-order（仅显式按钮；reorder op 语义 = 全组件 0..n-1 归一化）。 */
+  const reorderSelected = useCallback((to: 'front' | 'back') => {
+    const draft = state.draft;
+    if (!draft || state.selectedIds.length === 0) return;
+    const selected = new Set(state.selectedIds);
+    const next = structuredClone(draft);
+    const rest = next.components.filter((c) => !selected.has(c.id) || c.locked);
+    const movable = next.components.filter((c) => selected.has(c.id) && !c.locked);
+    if (movable.length === 0) return;
+    const ordered = to === 'front'
+      ? [...rest, ...movable]
+      : [...movable, ...rest];
+    ordered.forEach((c, i) => { c.z = i; });
+    dispatch({ type: 'patch-plan', patch: { components: next.components } });
   }, [state.draft, state.selectedIds]);
 
   const initializePlan = useCallback(() => {
@@ -231,6 +356,43 @@ export function PrintLayoutPanel({ onClose }: Props) {
     dispatch({ type: 'init-draft', plan: defaultPrintLayout() });
     dispatch({ type: 'select', ids: [] });
   }, []);
+
+  /** 外部提交后的重提案：把本地草稿 op 套到**新 committed** 上（一次 CAS）。 */
+  const rebaseDraft = useCallback(async () => {
+    const ctx = ctxOf();
+    if (!ctx || !state.draft) return;
+    // load-ok 会以新 committed 重建 draft —— 先取本地草稿快照再刷新。
+    const draftSnapshot = structuredClone(state.draft);
+    try {
+      const inspect = await fetchInspect({ ...ctx, signal: abortRef.current?.signal }, true);
+      const fresh = inspect.plan ?? null;
+      const freshRevision = inspect.mapspec_revision;
+      const diff = diffPlans(fresh, draftSnapshot);
+      const operations = diff.fallbackReplace
+        ? [{ op: 'replace_plan', plan: draftSnapshot }]
+        : diff.operations;
+      dispatch({ type: 'apply-start' });
+      const out = await postApply({ ...ctx, signal: abortRef.current?.signal }, {
+        operations, initialize: fresh === null,
+        expected_revision: freshRevision, dpi: state.dpi,
+      });
+      if (!out.success || !out.committed) {
+        dispatch({ type: 'apply-failed', error: out.code ?? 'apply_failed' });
+        setValidation((out.validation?.errors ?? []).map((e) => String(e.code)));
+        dispatch({ type: 'load-ok', generation: genRef.current,
+          plan: fresh, revision: freshRevision });
+        return;
+      }
+      if (typeof out.mutation_revision === 'number') {
+        setMapSpecRevision(out.mutation_revision);
+      }
+      dispatch({ type: 'load-ok', generation: genRef.current,
+        plan: draftSnapshot, revision: out.mutation_revision ?? freshRevision });
+      toast(t('workbench.printLayout.rebased'), 'success');
+    } catch (err) {
+      dispatch({ type: 'apply-failed', error: asPrintLayoutError(err).code });
+    }
+  }, [state.draft, state.dpi, toast, t]);
 
   const saveTemplate = useCallback(async () => {
     const ctx = ctxOf();
@@ -265,6 +427,17 @@ export function PrintLayoutPanel({ onClose }: Props) {
     }
   }, [state.pageId, state.revision, toast, t, reload]);
 
+  // 面板级键盘：Ctrl+Z/Ctrl+Shift+Z 只作用于**未提交草稿**（局部撤回）；
+  // 输入控件聚焦时跳过。提交后的撤销走系统 undo/checkpoint，不建第二栈。
+  const onKeyDownPanel = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA') return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      dispatch({ type: e.shiftKey ? 'redo-draft' : 'undo-draft' });
+    }
+  }, []);
+
   const statusLabel = useMemo(() => {
     if (state.phase === 'font_unavailable') return 'font_unavailable';
     if (state.phase === 'cancelled') return 'cancelled';
@@ -277,10 +450,27 @@ export function PrintLayoutPanel({ onClose }: Props) {
 
   const paper = state.draft?.paper ?? { width_mm: 297, height_mm: 210 };
   const scale = previewScale(state.zoom);
+  const lockedIdSet = useMemo(
+    () => new Set(state.draft?.components.filter((c) => c.locked).map((c) => c.id) ?? []),
+    [state.draft]);
+  const primaryId = state.selectedIds[state.selectedIds.length - 1] ?? '';
+  const primary = state.draft?.components.find((c) => c.id === primaryId) ?? null;
+
+  const overlayLabels = useMemo(() => ({
+    lockedHint: t('workbench.printLayout.locked'),
+    snapOn: t('workbench.printLayout.snapOn'),
+    snapOff: t('workbench.printLayout.snapOff'),
+    selectFrame: (id: string, kind: string, frame: FrameMm) =>
+      `${id} (${kind}) — ${t('workbench.printLayout.frameAt')}: ${frame.x},${frame.y} ${frame.width}×${frame.height} mm`,
+    dimensions: (frame: FrameMm) =>
+      `${Math.round(frame.x * 10) / 10},${Math.round(frame.y * 10) / 10} · ${Math.round(frame.width * 10) / 10}×${Math.round(frame.height * 10) / 10} mm`,
+    marqueeHint: t('workbench.printLayout.overlayHint'),
+  }), [t]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-3 text-body"
-         data-testid="print-layout-panel">
+         data-testid="print-layout-panel"
+         onKeyDown={onKeyDownPanel}>
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-subtitle font-semibold text-ink">
@@ -302,6 +492,23 @@ export function PrintLayoutPanel({ onClose }: Props) {
           )}
         </div>
       </header>
+
+      {state.externalDrift && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-400/60 bg-amber-400/10 p-2 text-meta"
+             data-testid="print-layout-drift-banner">
+          <span>{t('workbench.printLayout.driftBanner')}</span>
+          <button type="button" className="btn btn-ghost text-meta"
+                  data-testid="print-layout-rebase"
+                  disabled={!dirty || state.busy}
+                  onClick={() => void rebaseDraft()}>
+            {t('workbench.printLayout.rebase')}
+          </button>
+          <button type="button" className="btn btn-ghost text-meta"
+                  onClick={() => void reload()}>
+            {t('workbench.printLayout.reload')}
+          </button>
+        </div>
+      )}
 
       {/* 纸张 / 模板 / DPI / 缩放 */}
       <section className="flex flex-wrap items-center gap-2 rounded-md border border-edge-subtle bg-surface-sunken p-2"
@@ -387,7 +594,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
           )}
         </section>
 
-        {/* 可缩放纸面预览：纸边 / 安全区 / 组件框 / 真实 SVG */}
+        {/* 可缩放纸面预览：纸边 / 安全区 / 交互 overlay / 真实 SVG */}
         <section className="min-h-0 overflow-auto rounded-md border border-edge-subtle bg-surface-sunken p-2"
                  aria-label={t('workbench.printLayout.previewSection')}>
           <div className="mb-2 flex items-center justify-between text-meta">
@@ -410,7 +617,8 @@ export function PrintLayoutPanel({ onClose }: Props) {
                      bottom: state.draft.safe_area.bottom * scale,
                    }} />
             )}
-            {/* 真实 SVG（同一作者决定，来自生产编译器） */}
+            {/* 真实 SVG（同一作者决定，来自生产编译器；渲染 committed——
+                草稿形状由 overlay ghost 独立表达，二者不冒充彼此） */}
             {state.previewSvg && (
               <div className="absolute inset-0 [&>svg]:h-full [&>svg]:w-full"
                    data-testid="print-layout-svg"
@@ -418,36 +626,32 @@ export function PrintLayoutPanel({ onClose }: Props) {
                    // SVG 由后端生产编译器生成并转义；不含用户注入脚本。
                    dangerouslySetInnerHTML={{ __html: state.previewSvg }} />
             )}
-            {/* 可编辑组件框（键盘可选、数值可改） */}
-            {state.draft?.components.map((c) => (
-              <button key={c.id} type="button"
-                      className={`absolute border text-[9px] leading-none ${
-                        state.selectedIds.includes(c.id)
-                          ? 'border-accent bg-accent/10 text-ink'
-                          : 'border-sky-400/60 bg-sky-400/5 text-ink-muted'
-                      } ${c.locked ? 'cursor-not-allowed opacity-70' : ''}`}
-                      data-testid={`print-layout-component-${c.id}`}
-                      data-locked={c.locked ? 'true' : 'false'}
-                      style={{
-                        left: c.frame.x * scale, top: c.frame.y * scale,
-                        width: c.frame.width * scale, height: c.frame.height * scale,
-                      }}
-                      onKeyDown={stopMapKeys}
-                      onClick={(e) => {
-                        const ids = e.shiftKey
-                          ? (state.selectedIds.includes(c.id)
-                            ? state.selectedIds.filter((i) => i !== c.id)
-                            : [...state.selectedIds, c.id])
-                          : [c.id];
-                        dispatch({ type: 'select', ids });
-                      }}>
-                {c.id}{c.locked ? ' 🔒' : ''}
-              </button>
-            ))}
+            {/* 直接交互 overlay（拖动/缩放/框选/吸附/键盘 nudge） */}
+            {state.draft && (
+              <PrintLayoutOverlay
+                components={state.draft.components}
+                ghostFrames={state.ghostFrames}
+                selectedIds={state.selectedIds}
+                scale={scale}
+                paperW={state.draft.paper.width_mm}
+                paperH={state.draft.paper.height_mm}
+                safeArea={state.draft.safe_area}
+                snapEnabled={snapEnabled}
+                lockedIds={lockedIdSet}
+                labels={overlayLabels}
+                onSelect={(ids) => dispatch({ type: 'select', ids })}
+                onGestureBegin={() => dispatch({ type: 'gesture-begin' })}
+                onGestureGhost={(frames) => dispatch({ type: 'gesture-ghost', frames })}
+                onGestureCommit={handleGestureCommit}
+                onGestureCancel={() => dispatch({ type: 'gesture-cancel' })}
+                onNudge={handleNudge}
+                onSnapToggle={() => setSnapEnabled((s) => !s)}
+              />
+            )}
           </div>
         </section>
 
-        {/* 组件表 + 数值属性 + 验证提示 */}
+        {/* 组件表 + 数值属性 + 选中组件 inspector + 验证提示 */}
         <section className="min-h-0 overflow-auto rounded-md border border-edge-subtle p-2"
                  aria-label={t('workbench.printLayout.componentsSection')}>
           <h3 className="mb-2 text-meta font-semibold text-ink">
@@ -463,6 +667,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
             <div key={c.id} className="mb-2 rounded border border-edge-subtle p-1.5 text-meta">
               <div className="mb-1 flex items-center justify-between">
                 <button type="button" className="font-medium text-ink"
+                        data-testid={`print-layout-list-${c.id}`}
                         onClick={() => dispatch({ type: 'select', ids: [c.id] })}>
                   {c.id} <span className="text-ink-muted">({c.kind})</span>
                 </button>
@@ -526,15 +731,151 @@ export function PrintLayoutPanel({ onClose }: Props) {
               )}
             </div>
           ))}
+
+          {/* 选中组件的扩展 inspector（能力裁剪：按组件实际字段渲染） */}
+          {primary && (
+            <div className="mt-2 rounded border border-accent/50 bg-surface-raised p-1.5 text-meta"
+                 data-testid="print-layout-inspector">
+              <div className="mb-1 flex items-center justify-between">
+                <span className="font-medium text-ink">
+                  {t('workbench.printLayout.inspector')}: {primary.id}
+                </span>
+                <label className="flex items-center gap-1 text-[10px] text-ink-muted">
+                  <input type="checkbox" disabled={primary.locked}
+                         checked={primary.visible}
+                         data-testid="print-layout-inspector-visible"
+                         onChange={(e) => patchComponent(primary.id, { visible: e.target.checked })} />
+                  {t('workbench.printLayout.visible')}
+                </label>
+              </div>
+              {primary.text && (
+                <label className="mt-1 flex flex-col text-[10px] text-ink-muted">
+                  {primary.text.mode === 'binding'
+                    ? t('workbench.printLayout.bindingText')
+                    : t('workbench.printLayout.literalText')}
+                  {primary.text.mode === 'literal' ? (
+                    <textarea className="input input-sm mt-0.5 text-[11px]" rows={2}
+                              maxLength={2048} disabled={primary.locked}
+                              value={primary.text.value} onKeyDown={stopMapKeys}
+                              data-testid="print-layout-inspector-text"
+                              onChange={(e) => patchComponent(primary.id, {
+                                text: { ...primary.text!, value: e.target.value },
+                              })} />
+                  ) : (
+                    <span className="text-[11px] text-ink">
+                      {primary.text.binding} · {primary.text.format}
+                    </span>
+                  )}
+                </label>
+              )}
+              {primary.typography && (
+                <div className="mt-1 grid grid-cols-3 gap-1">
+                  <label className="flex flex-col text-[10px] text-ink-muted">
+                    {t('workbench.printLayout.lineHeight')}
+                    <input className="input input-sm px-1 py-0.5 text-[11px]"
+                           type="number" min={1} max={3} step={0.05}
+                           disabled={primary.locked}
+                           value={primary.typography.line_height} onKeyDown={stopMapKeys}
+                           onChange={(e) => {
+                             const v = numberInput(e.target.value);
+                             if (v == null) return;
+                             patchComponent(primary.id, {
+                               typography: { ...primary.typography!, line_height: v },
+                             });
+                           }} />
+                  </label>
+                  <label className="flex flex-col text-[10px] text-ink-muted">
+                    {t('workbench.printLayout.alignText')}
+                    <select className="input input-sm px-1 py-0.5 text-[11px]"
+                            disabled={primary.locked}
+                            value={primary.typography.align} onKeyDown={stopMapKeys}
+                            onChange={(e) => patchComponent(primary.id, {
+                              typography: { ...primary.typography!, align: e.target.value as never },
+                            })}>
+                      {(['left', 'center', 'right'] as const).map((a) => (
+                        <option key={a} value={a}>{a}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col text-[10px] text-ink-muted">
+                    {t('workbench.printLayout.weight')}
+                    <select className="input input-sm px-1 py-0.5 text-[11px]"
+                            disabled={primary.locked}
+                            value={primary.typography.weight} onKeyDown={stopMapKeys}
+                            onChange={(e) => patchComponent(primary.id, {
+                              typography: { ...primary.typography!, weight: e.target.value as never },
+                            })}>
+                      {(['normal', 'bold'] as const).map((w) => (
+                        <option key={w} value={w}>{w}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
+              {primary.map_slot && (
+                <label className="mt-1 flex items-center gap-1 text-[10px] text-ink-muted">
+                  {t('workbench.printLayout.mapFit')}
+                  <select className="input input-sm px-1 py-0.5 text-[11px]"
+                          disabled={primary.locked}
+                          value={primary.map_slot.fit} onKeyDown={stopMapKeys}
+                          onChange={(e) => patchComponent(primary.id, {
+                            map_slot: { ...primary.map_slot!, fit: e.target.value as never },
+                          })}>
+                    {(['contain', 'crop'] as const).map((f) => (
+                      <option key={f} value={f}>{f}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {/* 对齐/等距/层次：语义与后端 align/distribute/reorder op 一致 */}
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {(['left', 'right', 'top', 'bottom', 'center-x', 'center-y'] as const).map((edge) => (
+                  <button key={edge} type="button"
+                          className="btn btn-ghost px-1.5 py-0.5 text-[10px]"
+                          data-testid={`print-layout-align-${edge}`}
+                          disabled={state.selectedIds.length < 2}
+                          onClick={() => alignSelected(edge)}>
+                    {t(`workbench.printLayout.align.${edge}`)}
+                  </button>
+                ))}
+                {(['x', 'y'] as const).map((axis) => (
+                  <button key={`dist-${axis}`} type="button"
+                          className="btn btn-ghost px-1.5 py-0.5 text-[10px]"
+                          data-testid={`print-layout-distribute-${axis}`}
+                          disabled={state.selectedIds.length < 3}
+                          onClick={() => distributeSelected(axis)}>
+                    {t(`workbench.printLayout.distribute.${axis}`)}
+                  </button>
+                ))}
+                {(['front', 'back'] as const).map((to) => (
+                  <button key={`z-${to}`} type="button"
+                          className="btn btn-ghost px-1.5 py-0.5 text-[10px]"
+                          data-testid={`print-layout-z-${to}`}
+                          disabled={state.selectedIds.length === 0 || state.selectedIds.some(
+                            (id) => lockedIdSet.has(id))}
+                          onClick={() => reorderSelected(to)}>
+                    {t(`workbench.printLayout.zOrder.${to}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="mt-2 flex flex-wrap gap-1">
-            {(['left', 'top', 'center-x', 'center-y'] as const).map((edge) => (
-              <button key={edge} type="button" className="btn btn-ghost px-1.5 py-0.5 text-[10px]"
-                      disabled={state.selectedIds.length < 2}
-                      onClick={() => alignSelected(edge)}>
-                {t(`workbench.printLayout.align.${edge}`)}
-              </button>
-            ))}
+            <button type="button" className="btn btn-ghost px-1.5 py-0.5 text-[10px]"
+                    data-testid="print-layout-undo-draft"
+                    disabled={state.draftUndo.length === 0}
+                    onClick={() => dispatch({ type: 'undo-draft' })}>
+              {t('workbench.printLayout.undoDraft')}
+            </button>
+            <button type="button" className="btn btn-ghost px-1.5 py-0.5 text-[10px]"
+                    data-testid="print-layout-redo-draft"
+                    disabled={state.draftRedo.length === 0}
+                    onClick={() => dispatch({ type: 'redo-draft' })}>
+              {t('workbench.printLayout.redoDraft')}
+            </button>
           </div>
+
           {(fieldErrors.length > 0 || validation.length > 0 || state.errors.length > 0) && (
             <ul className="mt-2 rounded border border-danger/40 bg-danger/5 p-1.5 text-[10px] text-danger"
                 data-testid="print-layout-validation">

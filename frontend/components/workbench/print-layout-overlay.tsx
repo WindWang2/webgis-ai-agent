@@ -24,7 +24,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { FrameMm } from '@/lib/print-layout/contracts';
 import {
-  collectGuides, framesInMarquee, moveFrame, resizeFrame, snapToleranceMm,
+  collectGuides, framesInMarquee, resizeFrame, snapToleranceMm,
   snapTranslate, unionFrame,
   type PaperTransform, type ResizeHandle,
 } from '@/lib/print-layout/paper-geometry';
@@ -104,6 +104,10 @@ export function PrintLayoutOverlay(props: Props) {
   const [guides, setGuides] = useState<{ hitX: number[]; hitY: number[] } | null>(null);
   const [tooltip, setTooltip] = useState<{ frame: FrameMm; handle: boolean } | null>(null);
   const [lockedFlash, setLockedFlash] = useState<string | null>(null);
+  // 稳定的 cancel 句柄：手势状态在 ref（跨渲染存活）；任何重渲染（包括
+  // ghost 引发的）不得经由 effect cleanup 取消活跃手势 —— 只有
+  // Esc / pointercancel / lostpointercapture / 缩放变化 / 卸载这五个显式入口可以。
+  const cancelRef = useRef<(emit: boolean) => void>(() => undefined);
 
   const effectiveFrames = useCallback((id: string, base: FrameMm): FrameMm => (
     ghostFrames?.[id] ?? base
@@ -118,15 +122,17 @@ export function PrintLayoutOverlay(props: Props) {
     setTooltip(null);
     if (g && g.mode !== 'marquee' && emit) onGestureCancel();
   }, [onGestureCancel]);
+  cancelRef.current = cancelGesture;
 
   // 缩放变化打断活跃手势：scale 是 pointerdown 快照的一部分，变化即取消。
+  //（只依赖 scale；cancel 经稳定 ref，避免 cleanup 连带取消。）
   useEffect(() => {
     const g = gestureRef.current;
-    if (g && g.startScale !== scale) cancelGesture(true);
-  }, [scale, cancelGesture]);
+    if (g && g.startScale !== scale) cancelRef.current(true);
+  }, [scale]);
 
-  // 组件卸载 / 意外失焦：活跃手势作废（零写入）。
-  useEffect(() => () => cancelGesture(false), [cancelGesture]);
+  // 组件卸载：活跃手势作废（零写入、不回调）。unmount-only，依赖恒空。
+  useEffect(() => () => cancelRef.current(false), []);
 
   const guidesFor = useCallback((selectedOnly: ReadonlySet<string>) => collectGuides(
     components.map((c) => ({ id: c.id, frame: effectiveFrames(c.id, c.frame) })),
@@ -143,12 +149,14 @@ export function PrintLayoutOverlay(props: Props) {
       const cur = gestureRef.current;
       if (!cur || cur !== g) return;
       cur.rafPending = false;
-      if (cur.lastGhost) onGestureGhost(cur.lastGhost);
+      const ghost = cur.lastGhost;
+      if (!ghost) return;
+      onGestureGhost(ghost);
       setGuides(cur.lastGuides);
-      const ids = Object.keys(cur.lastGhost);
+      const ids = Object.keys(ghost);
       if (ids.length > 0) {
         const src = components.find((c) => c.id === ids[0]);
-        if (src) setTooltip({ frame: cur.lastGhost[ids[0]], handle: cur.mode === 'resize' });
+        if (src) setTooltip({ frame: ghost[ids[0]], handle: cur.mode === 'resize' });
       }
     });
   }, [components, onGestureGhost]);
@@ -185,8 +193,11 @@ export function PrintLayoutOverlay(props: Props) {
     const target = e.target as HTMLElement;
     const box = target.closest<HTMLElement>('[data-print-component-id]');
     const handleEl = target.closest<HTMLElement>('[data-print-handle]');
-    if (handleEl && box) {
-      const id = box.dataset.printComponentId!;
+    if (handleEl) {
+      // 把手是选中框的**兄弟节点**（框外 8px 中心定位），不能靠 closest 找
+      // 组件 —— 组件 id 由把手自己的 data-print-handle-for 携带。
+      const id = handleEl.dataset.printHandleFor ?? box?.dataset.printComponentId;
+      if (!id) return;
       const comp = components.find((c) => c.id === id);
       if (!comp || comp.locked || lockedIds.has(id)) return;
       const handle = handleEl.dataset.printHandle as ResizeHandle;
@@ -449,7 +460,7 @@ export function PrintLayoutOverlay(props: Props) {
             data-testid={`print-layout-component-${c.id}`}
             data-locked={locked ? 'true' : 'false'}
             data-selected={selected ? 'true' : 'false'}
-            className={`absolute cursor-${locked ? 'not-allowed' : 'move'} ${
+            className={`absolute ${locked ? 'cursor-not-allowed' : 'cursor-move'} ${
               selected ? 'outline outline-2 outline-accent' : 'outline outline-1 outline-sky-400/50'
             } ${lockedFlash === c.id ? 'animate-pulse' : ''}`}
             style={{
@@ -484,6 +495,7 @@ export function PrintLayoutOverlay(props: Props) {
             <div
               key={h}
               data-print-handle={h}
+              data-print-handle-for={single.id}
               data-testid={`print-layout-handle-${single.id}-${h}`}
               className={`absolute z-20 rounded-sm border border-white bg-accent ${
                 h.includes('n') || h.includes('s') ? 'cursor-ns-resize' : ''

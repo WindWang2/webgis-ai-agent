@@ -11,6 +11,8 @@ import userEvent from '@testing-library/user-event';
 vi.mock('@/lib/mapspec/session-cursor', () => ({
   getMapSpecSessionCursor: () => ({ sessionId: 'sess-print', ownerToken: 'tok' }),
   setMapSpecRevision: vi.fn(),
+  getMapSpecLiveGeneration: vi.fn(() => 0),
+  subscribeMapSpecLive: vi.fn(() => () => undefined),
 }));
 
 vi.mock('@/lib/print-layout/api', () => ({
