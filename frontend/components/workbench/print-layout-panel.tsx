@@ -978,7 +978,8 @@ export function PrintLayoutPanel({ onClose }: Props) {
         ))}
         {state.exportRefs?.download_url && (
           <a className="text-meta text-accent underline"
-             href={state.exportRefs.download_url} target="_blank" rel="noreferrer">
+             href={state.exportRefs.download_url} target="_blank" rel="noreferrer"
+             data-testid="print-layout-download">
             {t('workbench.printLayout.download')}
           </a>
         )}

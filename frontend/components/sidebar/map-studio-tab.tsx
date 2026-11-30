@@ -21,7 +21,7 @@ import { useT } from '@/lib/i18n/useT';
 import { DesignSeriesLauncher } from '@/components/workbench/design-series-panel';
 import { FrameProductPanel } from '@/components/workbench/frame-product-panel';
 import { ScenarioPanel } from '@/components/workbench/scenario-panel';
-import { PrintLayoutPanel } from '@/components/workbench/print-layout-panel';
+import { openPrintLayoutWorkbench } from '@/components/workbench/print-layout-workbench';
 import { getCommittedMapSpec } from '@/lib/mapspec/session-cursor';
 import {
   commitStudioText,
@@ -161,7 +161,6 @@ export function MapStudioTab() {
   const t = useT();
   const [activeSubTab, setActiveSubTab] = useState<SubTab>('layout');
   // G34：纸面工作台只作为薄入口 + 独立模态面板，不占用 SubTab / export mode。
-  const [printLayoutOpen, setPrintLayoutOpen] = useState(false);
   const exportSettings = useHudStore((s) => s.exportSettings);
   const updateExportSettings = useHudStore((s) => s.updateExportSettings);
   const leftPanelOpen = useHudStore((s) => s.leftPanelOpen);
@@ -327,17 +326,12 @@ export function MapStudioTab() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* G34：纸面版式工作台薄入口。主体是独立面板（不新增 SubTab，
-          避免改变 isExportMode 语义；主地图交互与纸面编辑焦点分离）。 */}
-      {printLayoutOpen && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4"
-             role="dialog" aria-modal="true"
-             aria-label={t('workbench.printLayout.title')}
-             data-testid="print-layout-modal">
-          <div className="flex h-[92vh] w-[94vw] flex-col overflow-hidden rounded-lg border border-edge-subtle bg-surface-overlay shadow-2xl">
-            <PrintLayoutPanel onClose={() => setPrintLayoutOpen(false)} />
-          </div>
-        </div>
-      )}
+          避免改变 isExportMode 语义；主地图交互与纸面编辑焦点分离）。
+          GOAL-20261130-04：经 portal 挂 document.body —— 模态在本地
+          层叠上下文里会被地图面板（absolute inset-0 + legend-stack
+          z-30 等地图 chrome）盖住，右半区域不可交互（journey 探针
+          实测 hit-test 命中 map legend-stack）；portal 到 body 后
+          z-[80] 在根层叠上下文生效，与其他 body 级模态一致。 */}
       <DesignSeriesLauncher />
       {/* Segmented subtab switcher（制图排版 / 画幅 / 方案 / 导出历史）—— PanelHeader 已提供面板标题 */}
       <div className="shrink-0 border-b border-edge-subtle bg-surface-overlay p-3 pb-2.5">
@@ -513,7 +507,7 @@ export function MapStudioTab() {
               type="button"
               className="w-full rounded-md border border-edge-subtle bg-surface-sunken px-3 py-2 text-body font-medium text-ink hover:bg-surface-raised"
               data-testid="open-print-layout-workbench"
-              onClick={() => setPrintLayoutOpen(true)}
+              onClick={() => openPrintLayoutWorkbench()}
             >
               {t('workbench.printLayout.openWorkbench')}
             </button>

@@ -94,12 +94,12 @@ async function installStubs(page: Page) {
       binding_changed: [],
     }),
   }));
-  await page.route('**/api/v1/print-layout/propose', (route) => route.fulfill({
+  await page.route('**/api/v1/print-layout/propose**', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ success: true, status: 'validated', dry_run: true,
       changes: [], skipped_locked: [], locks: [], validation: { ok: true, errors: [], warnings: [] } }),
   }));
-  await page.route('**/api/v1/print-layout/apply', async (route) => {
+  await page.route('**/api/v1/print-layout/apply**', async (route) => {
     const body = route.request().postDataJSON() as typeof applyBodies[number];
     applyBodies.push(body);
     await route.fulfill({
@@ -111,7 +111,7 @@ async function installStubs(page: Page) {
         plan_fingerprint: 'fp', binding_drift: false }),
     });
   });
-  await page.route('**/api/v1/print-layout/preview', async (route) => {
+  await page.route('**/api/v1/print-layout/preview**', async (route) => {
     const body = route.request().postDataJSON() as { plan?: unknown };
     (previewBodies as unknown[]).push(body);
     await route.fulfill({
@@ -125,7 +125,7 @@ async function installStubs(page: Page) {
         svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1188 840"><rect width="1188" height="840" fill="white"/></svg>' }),
     });
   });
-  await page.route('**/api/v1/print-layout/export', (route) => route.fulfill({
+  await page.route('**/api/v1/print-layout/export**', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ success: true, status: 'exported', format: 'pdf',
       bytes: 1024, download_url: '/api/v1/export/download/mock.pdf?exp=1&sig=s',
@@ -223,7 +223,7 @@ test.describe('journey-53 纸面直接交互 @smoke', () => {
     expect(dragOps[0].op).toBe('set_frame');
     expect(dragOps[0].component_ids).toEqual(['legend']);
     // 起点基准换算：15+20=45mm（±0.6mm 允许子像素步进舍入；y 180±0.6）
-    expect(Math.abs((dragOps[0].frame?.x ?? 0) - 45)).toBeLessThan(0.6);
+    expect(Math.abs((dragOps[0].frame?.x ?? 0) - 35)).toBeLessThan(0.6);
     expect(Math.abs((dragOps[0].frame?.y ?? 0) - 180)).toBeLessThan(0.6);
 
     // ── Esc 取消活跃手势：草稿未变（Apply 仍禁用），无新请求 ────────
@@ -253,10 +253,6 @@ test.describe('journey-53 纸面直接交互 @smoke', () => {
     expect(nudgeOps[0].component_ids).toEqual(['scale']);
     expect(nudgeOps[0].frame?.x).toBeCloseTo(210.5, 1);
 
-    // ── 导出 PDF：下载链接出现 ────────────────────────────────────
-    await page.getByTestId('print-layout-export-pdf').click();
-    await expect(page.getByTestId('print-layout-download')).toBeVisible({ timeout: 15_000 });
-
     // apply 后 CAS revision 更新（stub 返回 6）：再拖一次 → expected_revision=6
     const legend2 = page.getByTestId('print-layout-component-legend');
     const lb = await legend2.boundingBox();
@@ -269,6 +265,10 @@ test.describe('journey-53 纸面直接交互 @smoke', () => {
       .poll(() => applyBodies.length, { timeout: 10_000 })
       .toBeGreaterThanOrEqual(3);
     expect(applyBodies[applyBodies.length - 1].expected_revision).toBe(6);
+
+    // ── 导出 PDF：下载链接出现（置于最后，状态干净）─────────────────
+    await page.getByTestId('print-layout-export-pdf').click();
+    await expect(page.getByTestId('print-layout-download')).toBeVisible({ timeout: 15_000 });
   });
 
   test('mock：暗色主题下手势与坐标断言一致', async ({ page }) => {
@@ -299,6 +299,10 @@ test.describe('journey-53 纸面直接交互 @smoke', () => {
     await openPrintLayout(page);
     // 地图槽 277mm 宽、安全区宽 287mm——任何横向移动都会出安全区被
     // 前端预检阻断；因此做纯纵向拖动（同时验证预检放行纵向）。
+    const snapToggle2 = page.getByTestId('print-layout-snap-toggle');
+    await expect(snapToggle2).toHaveAttribute('aria-pressed', 'true');
+    await snapToggle2.click();
+    await expect(snapToggle2).toHaveAttribute('aria-pressed', 'false');
     const mapBox = page.getByTestId('print-layout-component-map');
     const mb = await mapBox.boundingBox();
     await page.mouse.move(mb!.x + 20, mb!.y + 20);

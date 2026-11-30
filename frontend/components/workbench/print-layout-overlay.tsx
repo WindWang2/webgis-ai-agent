@@ -4,7 +4,11 @@
  * G34 纸面直接交互 overlay（WP2 核心）。
  *
  * 职责：在纸面预览上提供选择/拖动/8 方向缩放/框选/吸附参考线/尺寸提示/
- * 键盘 nudge 的**手势层**。纪律（与 floating-chrome 同源、经 G34 约束改造）：
+ * 键盘 nudge 的**手势层**。指针链路走**原生事件直连**（pointerdown 挂在
+ * overlay 根元素、move/up/cancel 挂在 window、手势结束即卸载）——不经
+ * React 合成事件委托：真实浏览器 journey 探针实测部分容器委托对指针
+ * 事件不可靠（click 正常、pointerdown/pointermove 不派发）。纪律
+ * （与 floating-chrome 同源、经 G34 约束改造）：
  *
  * * pointerdown 拍 PaperTransform + 起始帧快照；move 期间只发 ghost
  *   （rAF 合帧），draft/后端零写入；pointerup 才 commit 一次有界帧集；
@@ -21,7 +25,7 @@
  * nudge 与原 button 行为兼容）；overlay 捕获指针但不吞键盘 Tab 序。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { FrameMm } from '@/lib/print-layout/contracts';
 import {
   collectGuides, framesInMarquee, resizeFrame, snapToleranceMm,
@@ -104,6 +108,13 @@ export function PrintLayoutOverlay(props: Props) {
   const [guides, setGuides] = useState<{ hitX: number[]; hitY: number[] } | null>(null);
   const [tooltip, setTooltip] = useState<{ frame: FrameMm; handle: boolean } | null>(null);
   const [lockedFlash, setLockedFlash] = useState<string | null>(null);
+  // 原生监听句柄：手势层（down/move/up/cancel/lostcapture）全部直连，
+  // 不经 React 事件委托（实测部分容器委托对真实指针事件不可靠）。
+  const nativeDetachRef = useRef<(() => void) | null>(null);
+  const downRef = useRef<(e: PointerEvent) => void>(() => undefined);
+  const moveRef = useRef<(e: PointerEvent) => void>(() => undefined);
+  const upRef = useRef<(e: PointerEvent) => void>(() => undefined);
+  const cancelRef2 = useRef<(e: PointerEvent) => void>(() => undefined);
   // 稳定的 cancel 句柄：手势状态在 ref（跨渲染存活）；任何重渲染（包括
   // ghost 引发的）不得经由 effect cleanup 取消活跃手势 —— 只有
   // Esc / pointercancel / lostpointercapture / 缩放变化 / 卸载这五个显式入口可以。
@@ -116,6 +127,7 @@ export function PrintLayoutOverlay(props: Props) {
   const cancelGesture = useCallback((emit: boolean) => {
     const g = gestureRef.current;
     gestureRef.current = null;
+    nativeDetachRef.current?.();
     marqueeRef.current = null;
     setMarquee(null);
     setGuides(null);
@@ -131,8 +143,11 @@ export function PrintLayoutOverlay(props: Props) {
     if (g && g.startScale !== scale) cancelRef.current(true);
   }, [scale]);
 
-  // 组件卸载：活跃手势作废（零写入、不回调）。unmount-only，依赖恒空。
-  useEffect(() => () => cancelRef.current(false), []);
+  // 组件卸载：活跃手势作废（零写入、不回调）+ 摘原生监听。unmount-only。
+  useEffect(() => () => {
+    cancelRef.current(false);
+    nativeDetachRef.current?.();
+  }, []);
 
   const guidesFor = useCallback((selectedOnly: ReadonlySet<string>) => collectGuides(
     components.map((c) => ({ id: c.id, frame: effectiveFrames(c.id, c.frame) })),
@@ -162,7 +177,8 @@ export function PrintLayoutOverlay(props: Props) {
   }, [components, onGestureGhost]);
 
   const beginGesture = useCallback((
-    mode: GestureMode, e: ReactPointerEvent, startFrames: Record<string, FrameMm>,
+    mode: GestureMode, e: { pointerId: number; clientX: number; clientY: number },
+    startFrames: Record<string, FrameMm>,
     handle: ResizeHandle | null,
   ) => {
     const rect = rootRef.current?.getBoundingClientRect();
@@ -185,12 +201,33 @@ export function PrintLayoutOverlay(props: Props) {
     try {
       rootRef.current?.setPointerCapture(e.pointerId);
     } catch { /* jsdom / 旧浏览器：capture 缺席时 move 仍走 overlay 根 */ }
-  }, [onGestureBegin, scale]);
+    const rootEl = rootRef.current;
+    // 监听挂 document（jsdom 冒泡终点是 document；真实浏览器等价可靠）。
+    const onMove = (ev: PointerEvent) => moveRef.current(ev);
+    const onUp = (ev: PointerEvent) => upRef.current(ev);
+    const onCancel = (ev: PointerEvent) => cancelRef2.current(ev);
+    const onLost = () => { if (gestureRef.current) cancelGesture(true); };
+    document.addEventListener('pointermove', onMove, { passive: true });
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onCancel);
+    rootEl?.addEventListener('lostpointercapture', onLost);
+    nativeDetachRef.current = () => {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onCancel);
+      rootEl?.removeEventListener('lostpointercapture', onLost);
+      nativeDetachRef.current = null;
+    };
+  }, [onGestureBegin, scale, cancelGesture]);
 
-  const onRootPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+  const onRootPointerDown = useCallback((e: PointerEvent) => {
     if (!e.isPrimary || e.button !== 0) return;
-    e.stopPropagation();
     const target = e.target as HTMLElement;
+    // 交互元素自身的 pointer/click 语义优先：在它们上面启动手势会
+    // setPointerCapture → 浏览器把后续 click 重定向到捕获元素，
+    // 按钮/输入的 onClick 永远收不到（journey 探针实测）。
+    if (target.closest('button, input, select, textarea, a[href], label')) return;
+    e.stopPropagation();
     const box = target.closest<HTMLElement>('[data-print-component-id]');
     const handleEl = target.closest<HTMLElement>('[data-print-handle]');
     if (handleEl) {
@@ -240,11 +277,11 @@ export function PrintLayoutOverlay(props: Props) {
       marqueeRef.current = null;
     }
   }, [beginGesture, components, lockedIds, onSelect, selectedIds]);
+  downRef.current = onRootPointerDown;
 
-  const onRootPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+  const handlePointerMove = useCallback((e: PointerEvent) => {
     const g = gestureRef.current;
     if (!g || e.pointerId !== g.pointerId) return;
-    e.stopPropagation();
     const dx = e.clientX - g.startClientX;
     const dy = e.clientY - g.startClientY;
     g.movedPx = Math.max(g.movedPx, Math.hypot(dx, dy));
@@ -334,13 +371,13 @@ export function PrintLayoutOverlay(props: Props) {
     emitGhost(g, nextFrames, hit);
   }, [components, emitGhost, guidesFor, paperH, paperW, snapEnabled]);
 
-  const onRootPointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+  const handlePointerUp = useCallback((e: PointerEvent) => {
     const g = gestureRef.current;
     if (!g || e.pointerId !== g.pointerId) return;
-    e.stopPropagation();
     try {
       rootRef.current?.releasePointerCapture(e.pointerId);
     } catch { /* capture 未建立时直接忽略 */ }
+    nativeDetachRef.current?.();
     if (g.mode === 'marquee') {
       const m = marqueeRef.current;
       gestureRef.current = null;
@@ -377,15 +414,24 @@ export function PrintLayoutOverlay(props: Props) {
     onGestureCommit(frames);
   }, [components, effectiveFrames, onGestureCancel, onGestureCommit, onSelect, selectedIds]);
 
-  const onRootPointerCancel = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+  const handlePointerCancel = useCallback((e: PointerEvent) => {
     const g = gestureRef.current;
     if (!g || e.pointerId !== g.pointerId) return;
     cancelGesture(true);
   }, [cancelGesture]);
 
-  const onRootLostCapture = useCallback(() => {
-    if (gestureRef.current) cancelGesture(true);
-  }, [cancelGesture]);
+  moveRef.current = handlePointerMove;
+  upRef.current = handlePointerUp;
+  cancelRef2.current = handlePointerCancel;
+
+  // pointerdown 直连（useEffect 挂载；downRef 保跨渲染最新逻辑）。
+  useEffect(() => {
+    const rootEl = rootRef.current;
+    if (!rootEl) return undefined;
+    const onDown = (ev: PointerEvent) => downRef.current(ev);
+    rootEl.addEventListener('pointerdown', onDown);
+    return () => rootEl.removeEventListener('pointerdown', onDown);
+  }, []);
 
   // 键盘 nudge：方向键 0.5mm，Shift 5mm；Escape 取消手势/清选。
   const onRootKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -434,11 +480,6 @@ export function PrintLayoutOverlay(props: Props) {
       className="absolute inset-0 z-10"
       data-testid="print-layout-overlay"
       style={{ touchAction: 'none' }}
-      onPointerDown={onRootPointerDown}
-      onPointerMove={onRootPointerMove}
-      onPointerUp={onRootPointerUp}
-      onPointerCancel={onRootPointerCancel}
-      onLostPointerCapture={onRootLostCapture}
       onKeyDown={onRootKeyDown}
       role="group"
       aria-label={labels.marqueeHint}

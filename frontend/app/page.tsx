@@ -37,6 +37,7 @@ import { useCoordinateOperationsStore } from '@/lib/hooks/use-coordinate-operati
 import { useSearchDrawerStore } from '@/lib/hooks/use-search-drawer';
 import { useUndoHistoryStore } from '@/lib/hooks/use-undo-history';
 import { UndoFlash, UndoHistoryPanel } from '@/components/workbench/undo-history-panel';
+import { PrintLayoutWorkbenchHost } from '@/components/workbench/print-layout-workbench';
 import { ViewHistoryPanel } from '@/components/workbench/view-history-panel';
 import { useViewHistoryPanelStore } from '@/lib/hooks/use-view-history-panel';
 import { QueryViewsPanel } from '@/components/query-views/query-views-panel';
@@ -611,6 +612,10 @@ export default function Home() {
       {/* ADR-0147：跨会话搜索（本地索引 + 跳转恢复；handleSelectSession 内含抽屉关闭语义） */}
       <SearchDrawer onSelectSession={handleSelectSession} />
 
+      {/* G34/GOAL-20261130-04：纸面版式工作台宿主 —— shell 层挂载，
+          避免 context-panel aside 的 transform 层叠陷阱（详见
+          print-layout-workbench.tsx 头注释）。 */}
+      <PrintLayoutWorkbenchHost />
       {/* ADR-0147：操作历史弹层 + 撤销/重做可见反馈 */}
       <UndoHistoryPanel />
       <ViewHistoryPanel />
