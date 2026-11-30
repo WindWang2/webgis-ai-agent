@@ -29,8 +29,34 @@ def make_projection_refresher(tool_registry: Any) -> ProjectionHook:
         from app.tools.meta_tools import refresh_list_available_tools_args
 
         refresh_list_available_tools_args(tool_registry)
+        # GOAL-20261130-01：扩展投影变化也是能力代际事件 —— 刷新前取旧指纹，
+        # 刷新后把 before/after + 工具面差异记入有界变更历史（证据面，绝不
+        # 阻断投影刷新本身）。
+        try:
+            before_fp = str(getattr(rm._cached_manifest, "fingerprint", "") or "")
+            before_tools = dict(getattr(rm._cached_manifest, "tools", {}) or {})
+        except Exception:  # noqa: BLE001
+            before_fp, before_tools = "", {}
         manifest = rm.compile_runtime_manifest(tool_registry)
         rm._cached_manifest = manifest
+        try:
+            from app.services.chat.pi_capability_epoch import (
+                diff_tool_projections,
+                record_capability_transition,
+            )
+
+            diff = diff_tool_projections(before_tools,
+                                        dict(getattr(manifest, "tools", {}) or {}))
+            record_capability_transition(
+                reason=f"extension:{str(extension_id)[:40]}.{str(event)[:16]}",
+                before_fingerprint=before_fp,
+                after_fingerprint=str(getattr(manifest, "fingerprint", "") or ""),
+                added=diff["added"],
+                removed=diff["removed"],
+                changed=diff["changed"],
+            )
+        except Exception:  # noqa: BLE001 — 证据面绝不阻断权威刷新
+            logger.debug("[extensions] transition record skipped", exc_info=True)
         try:
             rm.validate_runtime_manifest_strict(manifest)
         except Exception as exc:  # noqa: BLE001 - 运行期 gate 降级为告警
