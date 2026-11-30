@@ -38,7 +38,9 @@ class SkillSurfaceRefreshArgs(BaseModel):
 def _native_layer_mode(
     gen_before: str, gen_after: str, hot_recycle: bool
 ) -> str:
-    """闭词表模式（= pi_capability_epoch 状态词，全域同词表）。
+    """闭词表模式（= pi_capability_epoch 状态词，全域同词表；canonical
+    计算见 ``pi_capability_epoch.refresh_evidence`` —— 两处逻辑必须
+    保持一致，改动需同步）。
 
     unknown：任一侧无代际事实（PI_TOOL_ABI 关 / manifest 不可用）——
     不能宣称已换代，也不能宣称无需换代。
