@@ -387,6 +387,7 @@ class ModelAuthoringService:
         session_id: str, org_id: Optional[str] = None, version: str = "",
         param_values: Optional[Dict[str, Any]] = None,
         input_bindings: Optional[Dict[str, str]] = None,
+        batch_job_id: str = "", batch_child_key: str = "",
     ) -> Dict[str, Any]:
         draft = await self.get_draft(project_id, model_slug)
         # P3-7：已发布包是不可变事实，草稿删除不废其可实例化性 —— 无草稿
@@ -427,7 +428,9 @@ class ModelAuthoringService:
         inst = await asyncio.to_thread(
             self.runtime.instantiate, row["package_id"],
             owner_scope=owner_scope, session_id=session_id,
-            version=row["version"], project_id=project_id, org_id=org_id)
+            version=row["version"], project_id=project_id, org_id=org_id,
+            batch_job_id=str(batch_job_id or ""),
+            batch_child_key=str(batch_child_key or ""))
         inst_id = inst["instance_id"]
         bindings: Dict[str, Dict[str, Any]] = {}
         if input_bindings:

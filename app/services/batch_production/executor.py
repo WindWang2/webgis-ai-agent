@@ -174,7 +174,9 @@ async def default_child_runner(
             project_id=ctx["project_id"], model_slug=ctx["model_slug"],
             owner_scope=ctx["owner_scope"], session_id=child_session,
             org_id=ctx.get("org_id"), version=ctx["package"]["version"],
-            param_values=dict(spec.get("param_values") or {}))
+            param_values=dict(spec.get("param_values") or {}),
+            batch_job_id=str(ctx["job_id"]),
+            batch_child_key=str(ctx["child_key"])[:96])
         instance_id = str((inst.get("instance") or {}).get("instance_id")
                           or inst.get("instance_id") or "")
         if not instance_id:

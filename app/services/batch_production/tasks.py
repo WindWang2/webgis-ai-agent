@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import logging
-from typing import JsonValue
+from pydantic import JsonValue
 
 from app.services.task_queue import celery_app
 
@@ -54,4 +54,43 @@ def run_batch_production(
         # 全部 child 失败等批次级 typed 失败：child 证据已在
         # result_summary；这里只落单行错误摘要（§24 纪律）。
         logger.error("[batch] job=%s failed: %s", job_id, exc)
+        raise
+
+
+@celery_app.task(
+    name="app.services.batch_production.tasks.retry_batch_child_task",
+    bind=True,
+)
+def retry_batch_child_task(
+    self, job_id: int | None = None,
+    parent_job_id: int | None = None,
+    child_key: str = "",
+    attempt: int = 1,
+    manifest: dict | None = None,
+) -> dict[str, JsonValue]:  # noqa: ANN201
+    """单 child 选择性重试（durable；receipt 合并回父 result_summary）。
+
+    提交面（``child_retry.retry_single_child``）把 parent/child/attempt
+    放进 params；本任务体收到的 ``job_id`` 是**重试 job**自身 id，父 id
+    经 ``parent_job_id`` 显式传递。
+    """
+    from app.services.batch_production.child_retry import execute_child_retry
+    from app.services.jobs.worker import AlreadyFinished, durable_job, finish_job
+
+    _ = job_id  # 重试 job 自身 id（durable_job 语义需要）
+    if parent_job_id is None or not child_key or not manifest:
+        return {"status": "rejected",
+                "message": "child retry requires parent_job_id/child_key/manifest"}
+    try:
+        with durable_job(int(job_id), celery_task=self) as job:
+            result = execute_child_retry(
+                int(parent_job_id), child_key, int(attempt),
+                dict(manifest), job=job)
+            job.progress(100, f"child {child_key} 重试完成")
+            finish_job(int(job_id), result={
+                "child_key": child_key, "attempt": int(attempt),
+                "status": (result.get("receipt") or {}).get("status", "?"),
+            })
+            return result
+    except AlreadyFinished:
         raise
