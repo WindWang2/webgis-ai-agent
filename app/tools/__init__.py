@@ -41,6 +41,9 @@ _TOOL_MODULES = [
     ("app.tools.nature_resources", "register_nature_resource_tools"),
     # 批量图册发布（atlas durable job 提交面）
     ("app.tools.atlas_export_tools", "register_atlas_export_tools"),
+    # GOAL-20261130-05（ADR-0313）：有界参数批次生产（plan/submit/status/
+    # cancel/retry_child/results 六工具族；与 REST /batch-runs 同服务面）
+    ("app.tools.batch_production_tools", "register_batch_production_tools"),
     # 04 线（GOAL-20261127-04）：交互式只读地图发布 —— inspect/prepare/draft/validate
     # （全只读/私有草稿；发布与链接签发是作者显式动作，工具族不提供）
     ("app.tools.publication_tools", "register_publication_tools"),
