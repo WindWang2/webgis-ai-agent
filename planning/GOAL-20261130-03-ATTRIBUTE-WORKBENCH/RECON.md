@@ -54,9 +54,33 @@
 - 虚拟化：自研 `use-virtual-rows.ts`（81 行，行高 28/overscan 8/ResizeObserver/translateY），无 react-window。
 - 关键既有测试：attribute-table-panel.test.tsx（空态/列头/行点击发布/搜索排序/高亮/100k 虚拟化）、table-panel*.test.tsx ×4、selection 测试族、mvt-pick.test、query-views-panel.test、field-compute.test、e2e j28。
 
-## 3. 权威编辑/字段链（子代理 C 回报待整合）
+## 3. 权威编辑/字段链（子代理 B/C 回报整合，2026-11-30T19:0xZ）
 
-（占位：G14 后端、G32 后端、G19 后端、G44 field_contracts、data profile/quality、权限体系、MapSpec 字段引用 stale 机制、durable jobs/ref 概要。）
+### 3.1 后端 feature_pages 补充（子代理 B）
+
+- cursor：v1=自然序 `{"v":1,"i":idx}`、v2=排序序 `{"v":2,"o":order_digest,"i":idx}`；预算 `WINDOW_SCAN_BUDGET=10_000`、`ORDER_SCAN_LIMIT=500_000`、`TOTAL_EXACT_LIMIT=250_000`（超限 total_matching=None）。
+- `fields` 投影上限 64；where 预算 JSON≤2048B/terms≤16/depth≤4/values≤64。
+- FEATURE_ID_KEYS 后端链（feature_pages.py:73-81）= `('_wfid','id','OBJECTID','fid','osm_id','@id','featureId','feature_id')` —— **与前端链差一个 'FID'**（前端 feature-id.ts 多 'FID'）。既有不一致，本线不改链（改会跨线影响编辑身份），在 UI 披露层面无感。
+- WFID 生成：`wf1-`+sha256(fingerprint:index)[:16]（feature_edit/identity.py:28-30），确定性物化。
+- 数据源×权威读取：inline/upload/geojson ref → `/features` 契约内；MVT=显示通道（同一 ref）；PMTiles **无属性读通道**（metadata-only tile）；GeoParquet adapter 无属性分页（data-fabric catalog keyset 另族）；`ref:table-` 非空间表 **完全在 /features 契约外**（`columns` payload，无分页 route）——真实缺口候选。
+- Pi 工具面：`layer_browse_tools`（webgis_layer_features_page 分页/typed 过滤）+ `selection_tools`（pick_detail/selection_inspect）已覆盖读面；G44 tools 已注册。
+
+### 3.2 编辑/字段/权限（子代理 C）
+
+- G14 route `app/api/routes/feature_edits.py`：preview L47 / decision L98（Idempotency-Key；approve→commit_plan；TTL 600s→410）/ undo L157 / redo L176 / history L195 / datasets+editable-copy+qualification+lineage / constraints+impact。
+- G14 语义：`ATTRIBUTE_OPS={set_fields,rename_field}`、`STRUCTURAL_OPS={create,delete,replace_geometry,split,merge}`（contracts.py:60-73）；policy `confirm_all|allow_safe_attribute`；commit CAS（expected_content_revision+expected_fingerprint→409 stale_revision）；锁=分布式→进程内；G44 冷读复核内嵌；journal undo/redo 保真 + fingerprint 校验。
+- G32：route 全生命周期 + audit 导出；状态机 draft→submitted→{changes_requested|approved|rejected|withdrawn}→merging→merged/recovery_required；上限 50 提案/会话、8 ops/提案、200 feature_ids；**提案拒绝 rename_field**（typed 拒绝指引走即时入口）；批量=单提案多 op。
+- G19：route catalog/describe/plan/preview/execute(background→durable job)/cancel/result/project-results；IR `g19-ir-1` 预算 64 节点/深 12/8 列/50k 行；no-collision（FIELD_EXISTS/DUPLICATE_COLUMN/保留字段拒绝）；DIVISION_BY_ZERO（error_policy null|abort）；preview ≤50 行+`confirmation.params_fingerprint`；execute 幂等键=(session,plan,fingerprint)；取消=进程内+durable 桥；发布闸门+失败回滚 `_rollback_unpublished`；**结果写新 ref，原件不覆写**；单位 `units.py` 跨量纲 UNIT_INCOMPATIBLE。
+- G44：合同字段 `field,type(string|number|integer|boolean|date|datetime),required,nullable,empty_string,enum(≤256),min/max±exclusive,min/max_length,label,description,unit,default,form_control`（field_contracts_schema.py:25-50）；**唯一含 unit/alias(label)/domain(enum)/nullability 的面**；binding 端点 `GET /sessions/{sid}/field-contracts/datasets/{ref}/binding`（field_contracts.py:96）；状态机 draft/active/retired/superseded；激活需 assessment completed+零违反；DB 行不可变+CAS；G14 commit/undo/redo 强制合同复核，rename 命中合同字段→`contract_rename_blocked`。
+- 三字段类型权威口径不同（descriptor/profiler/G44）互不引用 —— adapter 合并策略见 DECISIONS。
+- data profile：`POST /data-quality/profile`（data_quality.py:512）+ `DatasetProfiler.profile_session_ref`（shallow=descriptor 零扫描/deep=单趟）；FieldProfile 含 null_rate/unique_count(±cap)/mean/std/temporal_hint/unit_hint。
+- 权限：`require_owned_session` dependency（metadata-only 404 不泄存在性）；匿名+owner_token 合法；`authorize_session_write`；只读源 `payload["read_only"]`（commit 期复核）→ 派生可编辑副本 `create_editable_copy`。
+- MapSpec stale：G14 提交后 `RefreshDataRevisionIntent` 盖章（mutation_handlers.py:1727）+ WS `dataset_updated`；下游 artifact 依赖图 valid→stale（data_lifecycle/service.py:259）；**无逐 style 字段重绑器**（fail-open 表达式 + rename 三重防护）。
+- durable jobs：`DurableJobStore`（analysis_tasks 表）+ Celery 提交 + `DELETE /tasks/jobs/{id}` 取消；G19 execute 已接线。
+
+### 3.3 后端测试位置
+
+feature pages：tests/unit/test_feature_pages.py、tests/test_layer_features_page.py、tests/test_layer_query_v2_http.py、tests/test_data_plane_boundaries.py、tests/unit/test_layer_browse_tools.py、tests/unit/test_selection_handles*.py。query views：tests/unit/test_spatial_query_views_*.py。G14/G32/G44/G19 与 profile 测试族位置见子代理报告（§9 原文）。
 
 ## 3. 排重结论（初步）
 
