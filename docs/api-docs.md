@@ -694,6 +694,8 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/print-layout/preview` | Preview | PrintLayoutPreviewResponse |
 | `POST` | `/api/v1/print-layout/export` | Export | PrintLayoutExportResponse |
 | `POST` | `/api/v1/print-layout/templates` | Templates | PrintLayoutProposalReceipt |
+| `POST` | `/api/v1/print-layout/author-context` | AuthorContext | `{success, published}`（有界编辑现场发布；`extra=allow`） |
+| `DELETE` | `/api/v1/print-layout/author-context` | ClearAuthorContext | `{success, cleared}` |
 
 ### 双变量与可靠性作者工作台
 

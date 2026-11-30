@@ -947,10 +947,12 @@ export function PrintLayoutPanel({ onClose }: Props) {
           {t('workbench.printLayout.cancel')}
         </button>
         <button type="button" className="btn btn-ghost text-meta"
+                data-testid="print-layout-preview"
                 disabled={!state.draft || state.busy} onClick={() => void runPreview()}>
           {t('workbench.printLayout.preview')}
         </button>
         <button type="button" className="btn btn-primary text-meta"
+                data-testid="print-layout-apply"
                 disabled={!dirty || state.busy || fieldErrors.length > 0}
                 onClick={() => void runApply()}>
           {t('workbench.printLayout.apply')}
