@@ -282,6 +282,14 @@ export const JOURNEYS: JourneyEntry[] = [
     modes: ['mock'],
     owner: 'goal-raster-cube-live-window',
   },
+  {
+    id: 'j53',
+    file: 'journeys/j53-attribute-workbench.journey.ts',
+    title: '专业属性表：权威分页 + typed 排序/筛选下推 + 选择 handle + 保存视图 + 409 冲突恢复 + 100k 虚拟化',
+    smoke: true,
+    modes: ['mock'],
+    owner: 'goal-20261130-03',
+  },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);
