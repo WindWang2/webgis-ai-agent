@@ -150,3 +150,60 @@ async def test_route_series_point(client, cube_v6):
         "lon": 101.5, "lat": 48.5,
     })
     assert r.status_code == 404  # 非 owner fail-closed
+
+
+@pytest.fixture()
+def store_root(tmp_path, monkeypatch):
+    import app.services.mapspec.store as store_module
+
+    root = tmp_path / "mapspec_store"
+    root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(store_module, "BASE_STORAGE_DIR", root, raising=False)
+    return root
+
+
+@pytest.fixture()
+def owner_root(tmp_path, monkeypatch):
+    root = tmp_path / "raster_owner"
+    root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "app.services.scoped_raster_paths.scoped_raster_roots",
+        lambda **kwargs: [root, tmp_path],
+    )
+    monkeypatch.setattr(
+        "app.services.session_data_protocol._conversation_owner_kind",
+        lambda sid: "none",
+    )
+    return root
+
+
+@pytest.mark.asyncio
+async def test_route_freeze_happy(client, data_dir, store_root, owner_root):
+    """REST freeze 全链路：owner_token 路径（trusted_dispatch=False）+
+    单变量 → committed + layer 身份。"""
+    from tests.unit.cube_window.conftest import build_labeled_cube
+
+    invalidate_cube_window_cache()
+    # client fixture 的 owned 集合只含 sess-win —— 用 sess-win 建 cube。
+    cube = await build_labeled_cube("sess-win", data_dir)
+    r = client.post("/api/v1/cube-window/freeze", json={
+        "session_id": "sess-win", "ref": cube["ref"],
+        "time_a": "2024-01", "time_b": "2024-02",
+        "bbox": [100.0, 48.0, 103.0, 50.0],
+        "variables": ["temp"], "operation": "difference",
+        "mutation_id": "route-freeze-0001",
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["success"] is True
+    assert body["committed"] is True
+    assert body["freeze"]["layer_id"].startswith("cube-freeze-")
+    assert body["freeze"]["derived_ref"].startswith("ref:raster")
+
+    # 非 owner → 404 fail-closed
+    r = client.post("/api/v1/cube-window/freeze", json={
+        "session_id": "sess-other", "ref": cube["ref"],
+        "time_a": "2024-01", "time_b": "2024-02",
+        "bbox": [100.0, 48.0, 103.0, 50.0],
+    })
+    assert r.status_code == 404
