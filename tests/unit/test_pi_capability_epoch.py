@@ -132,6 +132,85 @@ def test_refresh_during_compile_is_nonblocking_noop():
         rm._lock.release()
 
 
+def test_same_name_schema_change_flips_generation(monkeypatch):
+    """D2（red→green）：同名工具契约变化（schema）必翻 generation。
+
+    v4 投影盲区（red 已证）：input schema/权限/副作用变化不进指纹 →
+    generation 不变 → turn 边界换代检测对同名契约漂移失明。v5 投影含
+    descriptor_fingerprint（registry 全契约摘要）。
+    """
+    from app.agent_pi_bridge import set_tool_registry, try_get_tool_registry
+    from app.lib.gis.runtime_manifest import (
+        MANIFEST_VERSION,
+        refresh_runtime_manifest_if_anchored,
+    )
+    from app.services.chat.pi_tool_spec import current_registry_generation
+    from app.tools.registry import ToolRegistry
+
+    assert MANIFEST_VERSION == 5, "D2 语义要求 v5 投影"
+    saved = try_get_tool_registry()
+    registry = ToolRegistry()
+    try:
+
+        @registry.tool("epoch_contract_tool", "probe", tier=2, domains=["meta"])
+        def _v1(x: int = 1):
+            return {"x": x}
+
+        set_tool_registry(registry)
+        gen1 = current_registry_generation()
+
+        # 同名替换（unregister+register = 既有扩展/技能重注册语义）：schema 变化
+        assert registry.unregister("epoch_contract_tool") is True
+
+        @registry.tool("epoch_contract_tool", "probe", tier=2, domains=["meta"])
+        def _v2(x: int = 1, y: str = "a"):
+            return {"x": x, "y": y}
+
+        refresh_runtime_manifest_if_anchored(registry)
+        assert current_registry_generation() != gen1, (
+            "同名 schema 变化必须翻 generation（否则 worker 永远看到旧 schema）"
+        )
+    finally:
+        if saved is not None:
+            set_tool_registry(saved)
+
+
+def test_same_name_permission_change_flips_generation(monkeypatch):
+    """D2：同名工具 required_permission 收紧必翻 generation —— 权限披露
+    旧面必须可被换代检测感知（写/危险权限变更 fail-closed 的投影前提）。"""
+    from app.agent_pi_bridge import set_tool_registry, try_get_tool_registry
+    from app.lib.gis.runtime_manifest import refresh_runtime_manifest_if_anchored
+    from app.services.chat.pi_tool_spec import current_registry_generation
+    from app.tools.registry import ToolRegistry
+
+    saved = try_get_tool_registry()
+    registry = ToolRegistry()
+    try:
+
+        @registry.tool("epoch_perm_tool", "probe", tier=2, domains=["meta"])
+        def _p1(x: int = 1):
+            return {"x": x}
+
+        set_tool_registry(registry)
+        gen1 = current_registry_generation()
+        assert registry.unregister("epoch_perm_tool") is True
+
+        @registry.tool(
+            "epoch_perm_tool", "probe", tier=2, domains=["meta"],
+            required_permission="admin",
+        )
+        def _p2(x: int = 1):
+            return {"x": x}
+
+        refresh_runtime_manifest_if_anchored(registry)
+        assert current_registry_generation() != gen1, (
+            "权限变化必须翻 generation（旧权限披露必须可感知）"
+        )
+    finally:
+        if saved is not None:
+            set_tool_registry(saved)
+
+
 def test_capability_epoch_refresh_kill_switch(tmp_path, monkeypatch):
     """PI_CAPABILITY_EPOCH_REFRESH=0 → 完全回到 master 行为（不重算）。"""
     from app.agent_pi_bridge import set_tool_registry, try_get_tool_registry

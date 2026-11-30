@@ -44,7 +44,12 @@ logger = logging.getLogger(__name__)
 
 # v4（ADR-0204）：capability↔tool 绑定双声明面（算法候选链 + 工具 capabilities
 # 声明）在编译期收敛对账 —— 绑定面进指纹属解析语义变化，版本号随之升级。
-MANIFEST_VERSION = 4
+# v5（GOAL-20261130-01 D2）：工具投影增 descriptor_fingerprint（registry 全
+# 契约摘要：input schema/side_effect/required_permission/requires_confirmation/
+# description…）—— 同名工具 schema/权限/副作用变化此前对指纹盲（generation
+# 不翻 → turn 边界换代不触发 → Pi 持续看到旧 schema/旧权限披露）。v5 起
+# 任意契约变化必翻指纹，持久计划经 is_stale_plan 诚实判 stale（v3/v4 同惯例）。
+MANIFEST_VERSION = 5
 
 
 def capture_runtime_env() -> Dict[str, str]:
@@ -267,7 +272,7 @@ def _project_algorithm(algo) -> Dict[str, Any]:
     }
 
 
-def _project_tool(meta: Any) -> Dict[str, Any]:
+def _project_tool(meta: Any, descriptor_fingerprint: str = "") -> Dict[str, Any]:
     def _get(key: str, default):
         if isinstance(meta, dict):
             return meta.get(key, default) or default
@@ -288,6 +293,11 @@ def _project_tool(meta: Any) -> Dict[str, Any]:
         # v4（ADR-0204）：输出契约面（同 capability 多 provider 等价性
         # 披露与 abi profile 的数据源；空串 = 未声明）。
         "output_semantic_type": str(_get("output_semantic_type", "") or ""),
+        # v5（GOAL-20261130-01 D2）：全契约摘要 —— schema/权限/副作用/
+        # 确认要求的同名变化必翻工具投影 → 翻 manifest 指纹 → registry
+        # generation 变化 → turn 边界换代接管。键恒在（确定性投影），
+        # registry 不支持时 ""（与 output_semantic_type 同缺省纪律）。
+        "descriptor_fingerprint": str(descriptor_fingerprint or ""),
     }
 
 
@@ -367,13 +377,21 @@ def compile_runtime_manifest(tool_registry: Optional[Any] = None) -> CompiledRun
         else:
             tool_names = set(getattr(tool_registry, "_tools", {}).keys())
         meta_getter = getattr(tool_registry, "metadata", None)
+        dfp_getter = getattr(tool_registry, "descriptor_fingerprint", None)
         raw_tool_meta: Dict[str, Any] = {}
         for name in sorted(tool_names):
             meta = meta_getter(name) if callable(meta_getter) else None
             if meta is None:
                 meta = {}
             raw_tool_meta[name] = meta
-            manifest.tools[name] = _project_tool(meta)
+            # v5（GOAL-20261130-01 D2）：全契约摘要进投影（见 _project_tool）。
+            dfp = ""
+            if callable(dfp_getter):
+                try:
+                    dfp = str(dfp_getter(name) or "")
+                except Exception:  # noqa: BLE001 — 单工具摘要失败不阻断编译
+                    dfp = ""
+            manifest.tools[name] = _project_tool(meta, descriptor_fingerprint=dfp)
             # v4（ADR-0204）：声明面溯源（声明为空不占条目）。
             declared = manifest.tools[name]["capabilities"]
             if declared:

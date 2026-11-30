@@ -549,7 +549,9 @@ class TestManifestV4:
         )
         # v4（ADR-0204）：capability↔tool 绑定双声明面收敛进编译期投影，
         # 绑定面进指纹属解析语义变化 —— 版本随之 3→4。
-        assert MANIFEST_VERSION == 4
+        # v5（GOAL-20261130-01 D2）：工具投影增 descriptor_fingerprint
+        # （全契约摘要），版本随之 4→5。
+        assert MANIFEST_VERSION == 5
         manifest = get_runtime_manifest()
         kriging = manifest.algorithms.get("interpolation.kriging")
         assert kriging is not None
