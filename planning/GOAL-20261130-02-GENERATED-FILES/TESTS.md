@@ -18,6 +18,7 @@
 | `npx tsc --noEmit` | 仅基线 3 个错误（j28 journey 文件，#2303 遗留） | |
 | `npx eslint <本线改动文件>` | clean | |
 | `ruff check <本线文件>` | All checks passed | |
+| `scripts/ci-local.sh --fast` | exit 1 —— 仓级 ruff 25 个 F401 **全部位于本线未触碰的基线文件**（tests/unit/test_medoid_composite.py、test_sar_*.py、test_pi_issue2215.py 等；日志 grep 本线文件名零命中） | |
 | `mypy <本线文件>` | 28 errors —— **仓库 mypy 门禁是白名单棘轮（pyproject files=[app/core,…]），本线文件不在白名单**；已修两个真实问题（MapBriefRelease 导入路径、tools 返回约定） | |
 
 ## 基线失败（同环境同命令区分）
