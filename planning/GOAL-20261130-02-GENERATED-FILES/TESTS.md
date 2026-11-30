@@ -7,12 +7,12 @@
 | 命令 | 结果 | 覆盖 |
 |---|---|---|
 | `pytest tests/test_session_generated_files.py -q --no-cov` | 14 passed | 目录聚合、旧契约兼容、additive 字段、v2 分页/过滤、detail、票据、批量、预览 |
-| `pytest tests/test_generated_files_journeys.py -q --no-cov` | 5 passed | J1/J2 真实交付链（runner→目录→票据→兑换→sha 对账→Range 206）、真实 cancel、过期再授权、J3 对抗矩阵、report 属主链 |
+| `pytest tests/test_generated_files_journeys.py -q --no-cov` | 10 passed | J1/J2 真实交付链（runner→目录→票据→兑换→sha 对账→Range 206）、真实 cancel、过期再授权、J3 对抗矩阵、report 属主链、**R1 盲区回归**：匿名 delivery 全链 sha 对账、georef 全链（hint 通道/跨会话 404/字节缺失）、sessionless 409、evidence 缓存污染/失效 |
 | `pytest tests/test_generated_files_tools.py -q --no-cov` | 2 passed | Agent 工具 refs-only 回归 |
 | `pytest tests/test_generated_files_scale.py -q --no-cov` | 3 passed | 10/1k/10k 分页预算、全量遍历、畸形 cursor |
 | `pytest tests/delivery/ tests/test_map_export_download_auth.py tests/unit/test_export_storage_boundary.py -q --no-cov` | 104 passed | 邻接面回归（交付运行时/导出下载鉴权/存储边界） |
 | `pytest tests/quality/test_api_compatibility.py tests/unit/api_contract/ tests/test_session_ownership.py tests/test_sec08_session_owner_token.py tests/test_ownership_guard_light_525.py -q --no-cov` | 102 passed + 1 failed(基线) + 1 skipped | OpenAPI/字段契约（快照已再生）、会话所有权回归；唯一 failed = `test_response_model_coverage` 的 20 个**基线遗留**端点（publications/diagram-symbols 等，见下） |
-| `pnpm vitest run components/chat/generated-files-panel.test.tsx lib/api/generated-files.test.ts lib/api/authenticated-download.test.ts` | 47 passed | 面板 10 例（含 pending 不可下载/票据分支）、目录合并、下载分支 |
+| `pnpm vitest run components/chat/generated-files-panel.test.tsx lib/api/generated-files.test.ts lib/api/authenticated-download.test.ts` | 47+ passed（R1 修复后 90，含 i18n） | 面板 10 例（含 pending 不可下载/票据分支）、目录合并、下载分支（native origin 解析/异源 throw/Blob 回退） |
 | `pnpm test`（全量） | 486 passed + 51 failed（**与本线无关**，见基线说明） | |
 | `pnpm exec playwright test --grep journey-31` | 2 passed（含真实 chromium journey） | 浏览器旅程：渲染→状态→票据→原生下载→批量收取 |
 | `npx tsc --noEmit` | 仅基线 3 个错误（j28 journey 文件，#2303 遗留） | |
