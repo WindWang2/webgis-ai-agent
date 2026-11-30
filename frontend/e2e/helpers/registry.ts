@@ -274,6 +274,14 @@ export const JOURNEYS: JourneyEntry[] = [
     modes: ['mock'],
     owner: 'goal-spatial-query-views',
   },
+  {
+    id: 'j31',
+    file: 'journeys/j31-cube-live-window.journey.ts',
+    title: 'cube 活窗口：describe→视口开窗→帧画布→跨时相比较（mock 档；real 档见 Pi 旅程）',
+    smoke: false,
+    modes: ['mock'],
+    owner: 'goal-raster-cube-live-window',
+  },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

@@ -15,6 +15,7 @@ import { StacExplorer } from './stac-explorer';
 import { VersionWorkbench } from './version-workbench';
 import { OpsPanel } from './ops-panel';
 import { useLakehouseCatalog, EMPTY_CATALOG_FILTERS, CATALOG_PAGE_SIZE, type CatalogFilters } from './use-lakehouse-catalog';
+import { LiveWindowPanel } from './live-window-panel';
 import { useT } from '@/lib/i18n/useT';
 
 /**
@@ -35,6 +36,7 @@ export const LAKEHOUSE_SUBTABS = [
   { key: 'query', labelKey: 'kjkvb2' },
   { key: 'stac', labelKey: 'stac' },
   { key: 'publish', labelKey: 'kfoxg' },
+  { key: 'live', labelKey: 'live.tab' },
   { key: 'ops', labelKey: 'kqqis' },
 ] as const;
 
@@ -263,6 +265,17 @@ export function LakehouseTab({ sessionId, ownerToken }: LakehouseTabProps) {
             objectIdHint={queryTarget}
             onHintConsumed={() => setQueryTarget(null)}
           />
+        </div>
+      )}
+
+      {activeSubTab === 'live' && (
+        <div
+          role="tabpanel"
+          id="lakehouse-panel-live"
+          aria-labelledby="lakehouse-tab-live"
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <LiveWindowPanel sessionId={sessionId} />
         </div>
       )}
 

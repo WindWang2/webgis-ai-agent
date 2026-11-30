@@ -63,11 +63,13 @@ function fireTabKey(key: string) {
 }
 
 describe('子页签 tablist（WAI-APG）', () => {
-  it('渲染 6 个子页签，默认目录激活（roving tabindex）', () => {
+  it('渲染 7 个子页签（含活窗口），默认目录激活（roving tabindex）', () => {
     lakehouseApi.searchCatalog.mockResolvedValue(emptyCatalogPage);
     render(<LakehouseTab sessionId={SESSION_ID} ownerToken={OWNER_TOKEN} />);
     const tabs = screen.getAllByRole('tab');
-    expect(tabs).toHaveLength(6);
+    expect(tabs).toHaveLength(7);
+    // GOAL-20261129-05：活窗口子页签在场（活图层入口）。
+    expect(tabs.some((tb) => tb.textContent === '活窗口')).toBe(true);
     const active = tabs.find((t) => t.getAttribute('aria-selected') === 'true');
     expect(active).toHaveTextContent('目录');
     expect(active).toHaveAttribute('tabIndex', '0');
