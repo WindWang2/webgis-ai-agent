@@ -33,3 +33,24 @@
 ## Token 用量
 
 ZCode 无 token 计数接口可读 → unknown（不编造）。三个 R1 评审 subagent + 两个 WP0 勘察 subagent 各自消耗见各自 output 记录（主上下文无访问）。
+
+## 终验对账（终验 A–H，任务书 §9）
+
+| 项 | 结论 | 证据 |
+|---|---|---|
+| A. ≥3 类真实 producer/多成员统一稳定 ID 收录、项目/会话授权一致 | ✅ | export/report/delivery(+members)+georef+brief 五类进目录；`tests/test_session_generated_files.py`（owner 矩阵）+ `test_j3_project_scope_membership_gate`（项目 membership） |
+| B. 生成/取消/失败/重试/过期/历史恢复/版本关系真实 | ✅ 大部分 | 真实 runner 生成→pending→ready；真实 request_cancel；失败/过期投影；georef superseded_artifacts versions 投影。重试=新 attempt 复用 durable 既有语义（未新增面） |
+| C. 大文件流式下载、中文名/Range 语义 | ✅ | 票据+原生导航（32MiB 阈值）；FileResponse Range 206 实测；中文名 `filename*=UTF-8''`（map/export 既有 + 票据同款）；512MB+ 实测列为资源受限未验证项 |
+| D. owner/token/路径/票据/撤销/GC 对抗零越权 | ✅ | R1-B 专项评审无越权；J3 对抗矩阵 + R2 复审；撤销=owner rotate 后 u:/s: 票据纵深拒绝 |
+| E. 真实消息/面板/项目入口和预览/批量收取，Agent refs-only | ✅ | journey-52 真实 chromium；预览端点有界；Agent 工具 refs-only 有测试 |
+| F. 实际文件独立读回、哈希/来源可追溯 | ✅ | 下载字节独立 hashlib 对账 receipt sha；stdlib CSV 反读；manifest 入包 |
+| G. 兼容旧下载/项目包/成图验收；性能指标与本地审查通过 | ✅ | 旧端点字节兼容（4+1 additive 字段）；契约快照零 breaking；10k 分页预算实测；R1/R2 独立审查通过 |
+| H. PR | ✅ | **PR #2311**（见下） |
+
+## 交付终态
+
+- **PR**: https://github.com/WindWang2/webgis-ai-agent/pull/2311（open，未合并，`CI: not_waited`）
+- **最终 HEAD**: `178549983`（代码与冻结验证 HEAD `9738ee055` 一致，其后仅 docs commit）
+- **commits**: 25（origin/master..HEAD）
+- **审查**: R1 三向独立（A/B/C）+ R2 独立复审，均落盘；结论 ready
+- **已知残留（跟进）**: chat 链接无稳定 file_id（回退 Blob 兜底）；progress 字段 UI 展示；API_BASE 分域拓扑 e2e；delivery service 会话路径 LIMIT（他线只读面）；批量包断连孤儿 tombstone；旧面板 lockstep 部署假设
