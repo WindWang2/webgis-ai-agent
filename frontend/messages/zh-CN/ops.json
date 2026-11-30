@@ -247,5 +247,19 @@
   "running": "进行中",
   "cancelRunTitle": "取消此运行？",
   "cancelRunDescription": "取消后将停止此运行中待执行的任务。",
-  "cancelRunFailed": "取消运行失败，请重试。"
+  "cancelRunFailed": "取消运行失败，请重试。",
+  "piCapabilityEpoch": "Pi 能力代际",
+  "apiV1MetricsDigestPiCapabilityEpoch": "/api/v1/metrics/digest · pi_capability_epoch（30s，admin）",
+  "piEpochWorkers": "worker 数",
+  "piEpochWorker": "worker",
+  "piEpochSurface": "工具面",
+  "piEpochConfig": "模型配置",
+  "piEpochTurnInFlight": "turn 执行中",
+  "piEpochAnchoredRefresh": "代际刷新",
+  "piEpochEnabled": "已启用",
+  "piEpochDisabled": "已关闭",
+  "piEpochHotRecycleOff": "自动回收已关闭",
+  "piEpochNoWorkers": "池未初始化（无可观测 worker）",
+  "piEpochTransitions": "最近代际变更",
+  "piEpochDigestUnavailable": "能力代际投影不可用"
 }

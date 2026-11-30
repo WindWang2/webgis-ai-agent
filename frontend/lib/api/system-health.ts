@@ -56,6 +56,45 @@ export interface MetricsDigest {
   spatial_cache: Record<string, unknown>;
   harness_enabled: boolean;
   harness_metrics: Record<string, unknown>;
+  /** GOAL-20261130-01 WP5：能力代际段（admin；additive，后端缺席时为空） */
+  pi_capability_epoch?: PiCapabilityEpochDigest;
+}
+
+/** 能力代际闭词表状态（与后端 pi_capability_epoch 同词表，只读投影） */
+export type PiCapabilityEpochState =
+  | 'up_to_date'
+  | 'stale'
+  | 'pending'
+  | 'blocked'
+  | 'unknown'
+  | 'unavailable';
+
+export interface PiCapabilityEpochWorker {
+  worker: number;
+  alive: boolean;
+  turn_in_flight: boolean;
+  surface: { spawned: string; current: string; state: PiCapabilityEpochState };
+  config: { spawned: string; current: string; state: PiCapabilityEpochState };
+}
+
+export interface PiCapabilityEpochTransition {
+  at_unix: number;
+  reason: string;
+  before_fp: string;
+  after_fp: string;
+  added: string[];
+  removed: string[];
+  changed: string[];
+}
+
+export interface PiCapabilityEpochDigest {
+  pool: {
+    workers: PiCapabilityEpochWorker[];
+    worker_count: number;
+    hot_recycle_enabled: boolean;
+    anchored_refresh_enabled: boolean;
+  };
+  recent_transitions?: PiCapabilityEpochTransition[];
 }
 
 export async function getHealthBasic(opts: { signal?: AbortSignal } = {}): Promise<HealthBasic> {
