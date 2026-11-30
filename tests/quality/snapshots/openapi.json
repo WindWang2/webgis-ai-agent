@@ -1794,7 +1794,14 @@
       "title": "Page",
       "type": "integer"
      },
+     "total": {
+      "default": 0,
+      "description": "批次 child 实例行总数（含 attempt 链）",
+      "title": "Total",
+      "type": "integer"
+     },
      "total_returned": {
+      "description": "本页行数",
       "title": "Total Returned",
       "type": "integer"
      }
@@ -2203,6 +2210,14 @@
       ],
       "title": "Failure Policy",
       "type": "string"
+     },
+     "input_bindings": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "共享输入绑定（{node: ref}）——axes 展开的每个 child 继承；显式 children 的自身绑定优先",
+      "title": "Input Bindings",
+      "type": "object"
      },
      "max_concurrency": {
       "default": 2,

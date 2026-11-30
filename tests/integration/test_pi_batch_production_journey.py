@@ -197,7 +197,6 @@ def _buffer_model_doc():
         BoundedValue,
         ModelDocument,
         ModelEdge,
-        ModelLayoutPos,
         ModelNode,
         ModelNodeParams,
         ModelParamSpec,

@@ -30,8 +30,8 @@ BATCH_FAILURE_POLICIES = ("continue_independent", "stop_on_fatal")
 #: 交互默认实例上限（预览全量明细的界；超过走 counts-only 摘要）。
 PREVIEW_DETAIL_LIMIT = 20
 
-#: 请求级实例上限。>100 需显式 env（BATCH_PRODUCTION_MAX_CHILDREN）且
-#: 硬顶 MAX_CHILDREN_HARD —— 不随意抬升旧门禁。
+#: 请求级实例上限（schema 静态；服务级 planner 默认同值且不可超此上限
+#: —— 抬升需要改本常量并走评审，不存在隐式 env 旁路）。
 MAX_BATCH_CHILDREN = 100
 MAX_CHILDREN_HARD = 200
 
@@ -104,7 +104,9 @@ class BatchChildSpec(BaseModel):
     @classmethod
     def _key_lexical(cls, v: str) -> str:
         if not _KEY_RE.fullmatch(v or ""):
-            raise ValueError("key must match [a-z][a-z0-9_]{0,31}")
+            raise ValueError(
+                "key must match [a-z][a-z0-9_=_.-]{0,79} (slug or "
+                "axis=value__… expansion form)")
         return v
 
     @field_validator("param_values")
@@ -196,6 +198,10 @@ class BatchRunRequest(BaseModel):
                          description="显式发布版本 pin；空 = latest published")
     children: Optional[List[BatchChildSpec]] = None
     axes: Optional[List[BatchAxis]] = None
+    input_bindings: Dict[str, str] = Field(
+        default_factory=dict,
+        description="共享输入绑定（{node: ref}）——axes 展开的每个 child "
+                    "继承；显式 children 的自身绑定优先")
     expand_mode: Literal["cartesian", "zip"] = "cartesian"
     failure_policy: Literal["continue_independent", "stop_on_fatal"] = (
         "continue_independent")
@@ -229,6 +235,18 @@ class BatchRunRequest(BaseModel):
         names = [a.name for a in v]
         if len(set(names)) != len(names):
             raise ValueError("duplicate axis names")
+        return v
+
+    @field_validator("input_bindings")
+    @classmethod
+    def _base_bindings_bounded(cls, v: Dict[str, str]) -> Dict[str, str]:
+        if len(v) > _MAX_BINDINGS:
+            raise ValueError(f"input_bindings exceeds {_MAX_BINDINGS} refs")
+        for node, ref in v.items():
+            if not str(ref or "").strip():
+                raise ValueError(f"binding for {node!r} is empty")
+            if len(str(ref)) > 96:
+                raise ValueError(f"binding ref for {node!r} exceeds 96 chars")
         return v
 
     @field_validator("summary_fields")
@@ -302,8 +320,18 @@ def expand_children(
         out.append(BatchChildSpec(
             key="__".join(key_parts),
             param_values=dict(combo),
-            input_bindings={},
+            input_bindings=dict(request.input_bindings or {}),
             labels=labels))
+    # 展开 key 也必须唯一（_key_token 折叠可能碰撞，如 "a 1" vs "a_1"）——
+    # 碰撞 = typed 拒绝（同 key 会话碰撞 → supersede 假失败 + 分母失真），
+    # 绝不静默合并 child。
+    keys = [c.key for c in out]
+    dup = {k for k in keys if keys.count(k) > 1}
+    if dup:
+        raise BatchExpansionError(
+            "DUPLICATE_CHILD_KEY",
+            f"axis value tokens collapse to duplicate keys: "
+            f"{sorted(dup)[:4]}")
     return out
 
 

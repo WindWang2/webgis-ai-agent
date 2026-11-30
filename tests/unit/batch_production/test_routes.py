@@ -378,3 +378,32 @@ class TestBatchSummaryE2E:
         s2 = d2.get("summary") or {}
         assert s2.get("totals") == {}
         assert s2.get("totals_reason") == "region_disjoint_false"
+
+
+class TestAxesSubmitE2E:
+    """R1 P0 回归：axes 模式 submit 此前产出空 manifest → MANIFEST_EMPTY。"""
+
+    def test_axes_submit_runs_expanded_children(self, submit_env) -> None:
+        client, ref = submit_env
+        body = {
+            "model_slug": "route_model", "project_id": "proj-1",
+            "source_session_id": "src-sess",
+            "children": None,
+            "input_bindings": {"facilities": ref},
+            "axes": [{"name": "buf_m", "values": [300, 600]}],
+            "expand_mode": "cartesian",
+        }
+        resp = client.post("/api/v1/batch-runs/submit", json=body)
+        assert resp.status_code == 200, resp.text
+        job_id = resp.json()["job_id"]
+        assert resp.json()["children_total"] == 2
+        detail = client.get(f"/api/v1/batch-runs/{job_id}").json()
+        failed = [c for c in detail["child_status"]
+                  if c["status"] != "succeeded"]
+        assert detail["counts"].get("succeeded") == 2, [
+            (c["child_key"], c["status"], c["error_code"])
+            for c in failed]
+        kids = client.get(f"/api/v1/batch-runs/{job_id}/children").json()
+        assert kids["total"] == 2
+        keys = {r["batch_child_key"] for r in kids["children"]}
+        assert keys == {"buf_m=300", "buf_m=600"}

@@ -7,21 +7,14 @@
 """
 from __future__ import annotations
 
-import asyncio
-import os
-import tempfile
 import time
-from typing import Any, Dict, List
+from typing import List
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
-from app.core.database import Base
 
 from tests.unit.batch_production.test_executor import (
     FakeJob,
-    _DbSession,
     _factory,
     _make_runner,
     _manifest,

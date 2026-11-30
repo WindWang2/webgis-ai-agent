@@ -68,9 +68,20 @@ def build_manifest(
 ) -> Dict[str, Any]:
     """计划 + 请求 → 执行 manifest（可 JSON 序列化；进 job 行 parameters）。
 
-    不携带 job_id：durable job 行 id 在提交时才产生；executor 以任务体
-    收到的真实 job_id 为准（child session 命名/对账全部用真实 id）。
+    child 清单经合同层 ``expand_children`` 物化（axes/cartesian/zip 与
+    planner 校验/指纹用的**同一展开**——计划面与执行面零漂移）。不携带
+    job_id：durable job 行 id 在提交时才产生；executor 以任务体收到的
+    真实 job_id 为准（child session 命名/对账全部用真实 id）。
     """
+    from app.schemas.batch_production_schema import (
+        BatchRunRequest,
+        expand_children,
+    )
+
+    req = BatchRunRequest(**request_dict)
+    expanded = [
+        c.model_dump(mode="json") for c in expand_children(req)
+    ]
     return {
         "manifest_version": 1,
         "plan_fingerprint": plan["fingerprint"],
@@ -87,12 +98,12 @@ def build_manifest(
         "region_disjoint": bool(request_dict.get("region_disjoint", False)),
         "children": [
             {
-                "key": c["key"],
+                "key": str(c.get("key") or ""),
                 "param_values": dict(c.get("param_values") or {}),
                 "input_bindings": dict(c.get("input_bindings") or {}),
                 "labels": dict(c.get("labels") or {}),
             }
-            for c in (request_dict.get("children") or [])
+            for c in expanded
         ],
     }
 
@@ -263,6 +274,13 @@ async def default_child_runner(
         receipt["instance_id"] = instance_id
         if isinstance(slot, dict):
             slot["instance_id"] = instance_id
+        # 实例化后取消复查（copy/instantiate 期间取消到达的窗口收口）
+        if ctx.get("cancel_event") is not None and ctx["cancel_event"].is_set():
+            try:
+                await runtime.cancel_instance(
+                    instance_id, owner_scope=ctx["owner_scope"])
+            except Exception:  # noqa: BLE001 — 收敛走 driver 波次边界
+                pass
 
         # 3) 输入绑定（ref 已复制进 child session）
         if input_map:
@@ -469,8 +487,8 @@ async def _drive(
 
     # reconcile：succeeded-verified 的 prior receipt 跳过；全部 prior
     # （含 failed/cancelled）保留作 attempt 序号种子。
-    prior = _load_prior_receipts(job_id,
-                                 source_session_id=source_session_id)
+    prior = await _load_prior_receipts(
+        job_id, source_session_id=source_session_id)
     prior_by_key: Dict[str, Dict[str, Any]] = {}
     verified_succeeded: Dict[str, Dict[str, Any]] = {}
     for r in prior:
@@ -484,8 +502,21 @@ async def _drive(
             if inst is not None and inst.get("status") == "succeeded":
                 verified_succeeded[key] = r  # 真实终态 succeeded → 零重复写
     if job is not None:
-        _persist(job_id, _projection(list(verified_succeeded.values()),
-                                     manifest, phase="reconciled"))
+        proj = _projection(list(verified_succeeded.values()),
+                           manifest, phase="reconciled")
+        # reconcile 写不丢既有指针：summary_ref 指针 + 未验证 receipts
+        # （failed/cancelled 历史）原样带过，crash 序列不丢证据。
+        prev = _load_row_summary(job_id)
+        prev_batch = prev.get("batch") if isinstance(prev, dict) else None
+        if isinstance(prev_batch, dict) and prev_batch.get("summary_ref"):
+            proj["batch"]["summary_ref"] = prev_batch["summary_ref"]
+            proj["batch"]["summary"] = prev_batch.get("summary")
+        for r in prior_by_key.values():
+            if str(r.get("status")) != "succeeded" and \
+                    r.get("child_key") not in verified_succeeded:
+                proj["children"].append(r)
+        proj["children"].sort(key=lambda r: str(r.get("child_key") or ""))
+        _persist(job_id, proj)
 
     sem = asyncio.Semaphore(
         max(1, min(int(manifest.get("max_concurrency", 2)), 8)))
@@ -547,7 +578,9 @@ async def _drive(
 
     async def _watch() -> None:
         while not all(t.done() for t in tasks.values()):
-            if job is not None and job.poll_cancel():
+            # 读内存 token（看门狗线程按 2.5s 周期推 DB 取消事实）——
+            # 不在 0.25s 循环里直打 DB（每批次 4 读/秒 × 全程不可接受）
+            if job is not None and (job.cancelled or job.poll_cancel()):
                 if not state["cancelled"]:
                     state["cancelled"] = True
                     cancel_event.set()
@@ -572,7 +605,24 @@ async def _drive(
     watcher = asyncio.ensure_future(_watch())
     try:
         if tasks:
-            await asyncio.gather(*tasks.values())
+            results = await asyncio.gather(*tasks.values(),
+                                           return_exceptions=True)
+            # 单 child 协程异常（progress/persist 等 runner 外路径）→
+            # 证据化 receipt，绝不孤儿化兄弟任务或在跑实例。
+            for key, res in zip(tasks.keys(), results):
+                if isinstance(res, BaseException) and key not in receipts:
+                    receipts[key] = {
+                        "child_key": key, "attempt": 1,
+                        "status": "failed",
+                        "error_code": "CHILD_DRIVER_ERROR",
+                        "error_detail": str(res)[:200],
+                        "instance_id": (inflight.get(key) or {}).get(
+                            "instance_id", ""),
+                        "child_session": "", "param_values": {},
+                        "labels": specs.get(key, {}).get("labels", {}),
+                        "input_map": {}, "output_refs": {},
+                        "output_refs_truncated": 0, "reuse_nodes": 0,
+                        "duration_ms": 0}
     finally:
         watcher.cancel()
         try:
@@ -617,6 +667,16 @@ async def _drive(
     return final
 
 
+def _load_row_summary(job_id: int) -> Dict[str, Any]:
+    from app.services.jobs.store import DurableJobStore
+    from app.tools._utils import db_session
+
+    with db_session() as db:
+        row = DurableJobStore.get_sync(db, int(job_id))
+        rs = getattr(row, "result_summary", None) if row is not None else None
+    return rs if isinstance(rs, dict) else {}
+
+
 async def _cancel_instance(runtime: Any, instance_id: str,
                            owner_scope: str) -> None:
     if not instance_id or runtime is None:
@@ -642,8 +702,9 @@ def _next_attempt(prior: Optional[Dict[str, Any]], default: int) -> int:
     return int(prior.get("attempt") or 0) + 1
 
 
-def _load_prior_receipts(job_id: int, *,
-                         source_session_id: str = "") -> List[Dict[str, Any]]:
+async def _load_prior_receipts(job_id: int, *,
+                               source_session_id: str = ""
+                               ) -> List[Dict[str, Any]]:
     """prior receipts 三源合并：result_summary（可能被字节闸截断）∪
     result_ref/summary_ref 载荷（全量）—— 每 child 取最新 attempt。"""
     from app.services.jobs.store import DurableJobStore
@@ -669,7 +730,9 @@ def _load_prior_receipts(job_id: int, *,
         if not ref:
             continue
         try:
-            payload = _load_summary_payload(source_session_id, ref)
+            from app.services.session_data import session_data_manager
+
+            payload = await session_data_manager.get(source_session_id, ref)
         except Exception:  # noqa: BLE001 — 证据源读取失败不炸对账
             payload = None
         if isinstance(payload, dict):
@@ -689,15 +752,7 @@ def _load_prior_receipts(job_id: int, *,
     return list(latest.values())
 
 
-def _load_summary_payload(source_session_id: str, ref: str) -> Any:
-    from app.services.session_data import session_data_manager
 
-    try:
-        from app.core.async_runner import run_sync
-
-        return run_sync(session_data_manager.get(source_session_id, ref))
-    except Exception:  # noqa: BLE001
-        return None
 
 
 def _slim_receipt(r: Dict[str, Any]) -> Dict[str, Any]:

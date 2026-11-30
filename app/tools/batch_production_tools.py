@@ -8,8 +8,9 @@
 digest（计数/指纹/前 20 child 摘要），详细载荷走 ref/分页，不进上下文。
 """
 import json
+from types import SimpleNamespace
 import logging
-from typing import Optional
+from typing import Any, Optional
 
 from app.tools.registry import ToolRegistry, tool
 
@@ -299,18 +300,11 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
         failure_modes=("not_found", "forbidden"),
     )
     def webgis_batch_status(job_id: str) -> dict:
-        from app.services.jobs.store import DurableJobStore, JobNotFound
-        from app.tools._utils import db_session
-
-        with db_session() as db:
-            row = DurableJobStore.get_sync(db, int(job_id))
-            status = str(getattr(row, "status", "")) if row is not None else ""
-            parameters = getattr(row, "parameters", None) \
-                if row is not None else None
-            result_summary = getattr(row, "result_summary", None) \
-                if row is not None else None
+        row = _owned_job_or_none(job_id)
         if row is None:
             return {"error": f"job {job_id} not found", "code": "not_found"}
+        status = str(getattr(row, "status", ""))
+        result_summary = getattr(row, "result_summary", None)
         summary = result_summary if isinstance(result_summary, dict) else {}
         children = summary.get("children") \
             if isinstance(summary.get("children"), list) else []
@@ -361,6 +355,8 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
         failure_modes=("not_found", "already_terminal"),
     )
     def webgis_batch_cancel(job_id: str) -> dict:
+        if _owned_job_or_none(job_id) is None:
+            return {"error": f"job {job_id} not found", "code": "not_found"}
         from app.services.jobs.store import DurableJobStore
         from app.tools._utils import db_session
 
@@ -400,6 +396,8 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
         failure_modes=("not_found", "child_not_found", "batch_still_active"),
     )
     def webgis_batch_retry_child(job_id: str, child_key: str) -> dict:
+        if _owned_job_or_none(job_id) is None:
+            return {"error": f"job {job_id} not found", "code": "not_found"}
         from app.services.batch_production.child_retry import retry_single_child
 
         result = retry_single_child(int(job_id), child_key)
@@ -442,11 +440,14 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
     )
     def webgis_batch_results(job_id: str, page: int = 1, limit: int = 20,
                              child_key: str = "") -> dict:
+        row = _owned_job_or_none(job_id)
+        if row is None:
+            return {"error": f"job {job_id} not found", "code": "not_found"}
         limit_bounded = max(1, min(int(limit), 50))
         store = _results_store()
         rows = store.list_batch_instances(
-            str(job_id), owner_scope=_origin_owner_scope() or None,
-            child_key=child_key, limit=500)
+            str(job_id), owner_scope=_origin_owner_scope(),
+            child_key=child_key, limit=512)
         start = (max(1, int(page)) - 1) * limit_bounded
         page_rows = rows[start:start + limit_bounded]
         return {
@@ -467,6 +468,36 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
             "hint": "产物 payload 经 session ref 读取（child_session + "
                     "output ref；见 webgis_batch_status.summary_ref 汇总表）",
         }
+
+
+def _owned_job_or_none(job_id: str) -> Any:
+    """同步面属主校验（与 jobs._ownership_predicate 同谓词）：
+    creator_id == origin.owner_id 或 owner_token == origin.owner_token；
+    不匹配 → None（与 REST 非 owner 404 同语义：不泄露存在性）。"""
+    from app.services.jobs.context import current_origin
+    from app.services.jobs.store import DurableJobStore
+    from app.tools._utils import db_session
+
+    origin = current_origin()
+    if origin is None:
+        return None
+    with db_session() as db:
+        row = DurableJobStore.get_sync(db, int(job_id))
+        if row is None:
+            return None
+        # 属性在 session 存活期内读取（防 commit 过期 → detach 报错）
+        snap = SimpleNamespace(
+            status=str(getattr(row, "status", "") or ""),
+            result_summary=getattr(row, "result_summary", None),
+            creator_id=str(getattr(row, "creator_id", "") or ""),
+            owner_token=str(getattr(row, "owner_token", "") or ""))
+    owner_id = getattr(origin, "owner_id", None)
+    owner_token = getattr(origin, "owner_token", None)
+    if owner_id and snap.creator_id == str(owner_id):
+        return snap
+    if owner_token and snap.owner_token == str(owner_token):
+        return snap
+    return None
 
 
 def _results_store():

@@ -49,7 +49,7 @@ class TestMetricExtraction:
             for _ in range(7)]}
         ref = asyncio.run(session_data_manager.store("cs1", fc))
         value, reason = asyncio.run(extract_metric(
-            "row_count", {"out": ref}, {}, "cs1"))
+            "row_count", {"out": ref}, {}, "cs1", node_id="out"))
         assert value == 7 and reason == ""
 
     def test_scalar_property_from_single_object(self) -> None:
@@ -59,7 +59,7 @@ class TestMetricExtraction:
         ref = asyncio.run(session_data_manager.store(
             "cs2", {"total": 12, "unit_note": "schools"}))
         value, reason = asyncio.run(extract_metric(
-            "total", {"out": ref}, {}, "cs2"))
+            "total", {"out": ref}, {}, "cs2", node_id="out"))
         assert value == 12 and reason == ""
 
     def test_property_from_single_feature(self) -> None:
@@ -71,14 +71,14 @@ class TestMetricExtraction:
              "properties": {"area_km2": 61.5}}]}
         ref = asyncio.run(session_data_manager.store("cs3", fc))
         value, reason = asyncio.run(extract_metric(
-            "area_km2", {"in": ref}, {}, "cs3"))
+            "area_km2", {"in": ref}, {}, "cs3", node_id="in"))
         assert value == pytest.approx(61.5) and reason == ""
 
     def test_missing_payload_typed_reason(self) -> None:
         from app.services.batch_production.summary import extract_metric
 
         value, reason = asyncio.run(extract_metric(
-            "total", {"out": "ref:missing"}, {}, "csX"))
+            "total", {"out": "ref:missing"}, {}, "csX", node_id="out"))
         assert value is None
         assert reason == "output_unreadable"
 
@@ -91,7 +91,7 @@ class TestMetricExtraction:
              "properties": {"cnt": i}} for i in range(3)]}
         ref = asyncio.run(session_data_manager.store("cs4", fc))
         value, reason = asyncio.run(extract_metric(
-            "cnt", {"out": ref}, {}, "cs4"))
+            "cnt", {"out": ref}, {}, "cs4", node_id="out"))
         assert value is None
         assert reason == "output_not_scalar"
 

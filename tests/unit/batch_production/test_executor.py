@@ -195,7 +195,6 @@ def job_env(monkeypatch):
             store.transition_node(
                 inst["instance_id"], "n1", C.NodeState.SUCCEEDED,
                 reason="TEST", complete=True)
-            from app.services.workflow_runtime import contracts as CC
             # 实例行终态直更（测试构造；真实收敛路径由 driver 负责）
             with fac() as db:
                 from app.models.db_model import WorkflowInstanceRow

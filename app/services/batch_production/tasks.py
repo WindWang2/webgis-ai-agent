@@ -79,7 +79,8 @@ def retry_batch_child_task(
     from app.services.batch_production.child_retry import execute_child_retry
     from app.services.jobs.worker import AlreadyFinished, durable_job, finish_job
 
-    _ = parent_job_id, child_key, attempt, manifest  # 兼容直传（eager 测试）
+    child_ordinal = 0
+    _ = manifest  # 兼容直传（eager 测试）
     try:
         with durable_job(int(job_id), celery_task=self) as job:
             # 参数事实源 = 本重试 job 行的 parameters（提交面写入）——
@@ -95,6 +96,7 @@ def retry_batch_child_task(
                 parent_job_id = params.get("parent_job_id")
                 child_key = str(params.get("child_key") or "")
                 attempt = int(params.get("attempt") or 1)
+                child_ordinal = int(params.get("child_ordinal") or 0)
                 manifest = params.get("manifest")
             if not (parent_job_id and child_key and manifest):
                 finish_job(int(job_id), result={
@@ -104,7 +106,7 @@ def retry_batch_child_task(
                         "message": "child retry requires parent params"}
             result = execute_child_retry(
                 int(parent_job_id), child_key, int(attempt),
-                dict(manifest), job=job)
+                dict(manifest), job=job, child_ordinal=child_ordinal)
             job.progress(100, f"child {child_key} 重试完成")
             finish_job(int(job_id), result={
                 "child_key": child_key, "attempt": int(attempt),

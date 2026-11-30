@@ -173,7 +173,7 @@ class TestBatchPlannerHappyPath:
     def test_axes_plan_expands(self, env) -> None:
         svc, runtime, planner, fac = env
         _publish(svc)
-        ref = _store_ref()
+        _store_ref()  # axes 展开未绑定 ref —— 预期数据需求 not_searched
         req = BatchRunRequest(**_request(
             children=None,
             axes=[{"name": "buf_m", "values": [500, 1000, 2000]}],
@@ -290,6 +290,7 @@ class TestBatchPlannerBoundedPreview:
     def test_region_disjoint_false_blocks_sum(self, env) -> None:
         svc, runtime, planner, fac = env
         _publish(svc)
+        ref = _store_ref()
         ref = _store_ref()
         ref = _store_ref()
         req = BatchRunRequest(**_request(children=[

@@ -15,7 +15,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from app.services.batch_production.executor import build_manifest
-from app.services.jobs.submit import build_execution_key, submit_durable_job
+from app.services.jobs.submit import submit_durable_job
 
 logger = logging.getLogger(__name__)
 
@@ -55,14 +55,6 @@ async def submit_batch_run(
     manifest_fp = manifest_fingerprint(manifest)
 
     fingerprint = str(plan.get("fingerprint") or "")
-    idem_params = {
-        "plan_fingerprint": fingerprint,
-        "model_slug": manifest["model_slug"],
-        "children_count": len(manifest["children"]),
-    }
-    idem_key = build_execution_key(
-        BATCH_TASK_TYPE, session_id or manifest.get("source_session_id") or None,
-        idem_params, owner_id=owner_id, org_id=org_id)
 
     # 幂等参数**只含稳定字段**（manifest_ref 每次 store 都是新 ref ——
     # 进幂等键会破坏重复提交回同一 job 的语义）。ref/fp 走 task_kwargs

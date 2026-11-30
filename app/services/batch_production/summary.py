@@ -1,8 +1,10 @@
 """批次汇总投影 —— child receipts → 有界汇总（诚实可比性，WP3）。
 
 语义纪律（任务书红线）：
-- 按 (labels, child_key) 稳定排序；同一指标检查单位/分母/时相/覆盖，
-  不可比 = typed 原因，**不填 0、不计入成功分母**；
+- 按 (labels, child_key) 稳定排序；可比性裁决 = region_disjoint 声明 +
+  全部成功 child 度量齐全 + **声明单位一致**（payload 内嵌单位的提取
+  不在批次层做 —— 那是各模型 analysis 节点的职责）；不可比 = typed
+  原因，**不填 0、不计入成功分母**；
 - 跨 child 求和仅在 ``region_disjoint=True`` 且全部成功 child 度量齐全
   时给出（重叠区域计数直接相加 = 冒充全域总数，明令禁止）；
 - 度量提取只做**有界读取**（payload ≤ 1MB；FeatureCollection 行数、
@@ -42,9 +44,16 @@ async def extract_metric(
     """
     if not field:
         return None, "field_not_declared"
-    ref = _resolve_ref(field, output_refs, input_map, node_id=node_id)
+    # 度量只认 **output_refs**（声明节点优先，其次字段同名节点）——
+    # 绝不回退到其他输出节点或输入载荷：错误节点上的"看起来像的值"
+    # 比诚实失败更危险（input_map 的 FC 行数会被冒充为输出度量）。
+    ref = ""
+    if node_id and node_id in output_refs:
+        ref = str(output_refs[node_id])
+    elif field in output_refs:
+        ref = str(output_refs[field])
     if not ref:
-        return None, "output_unreadable"
+        return None, "output_ref_missing"
     from app.services.session_data import session_data_manager
 
     try:
@@ -61,18 +70,7 @@ async def extract_metric(
     return _scalar_from_payload(field, payload)
 
 
-def _resolve_ref(field: str, output_refs: Dict[str, str],
-                 input_map: Dict[str, str], *, node_id: str = "") -> str:
-    """声明节点输出优先 → 字段名同名节点 → 首个输出 → 首个输入。"""
-    for source in (output_refs, input_map):
-        if node_id and node_id in source:
-            return str(source[node_id])
-        if field in source:
-            return str(source[field])
-        vals = [v for v in source.values() if v]
-        if vals:
-            return str(vals[0])
-    return ""
+
 
 
 def _scalar_from_payload(field: str, payload: Any) -> Tuple[Optional[float],

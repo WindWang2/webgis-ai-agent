@@ -25,11 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user_optional, get_owner_token
 from app.core.database import get_async_db
-from app.schemas.batch_production_schema import (
-    MAX_BATCH_CHILDREN,
-    PREVIEW_DETAIL_LIMIT,
-    BatchRunRequest,
-)
+from app.schemas.batch_production_schema import BatchRunRequest
 from app.services.auth_history_bridge import verify_session_owner
 from app.services.jobs.store import DurableJobStore, JobNotFound
 from app.services.jobs.views import job_from_record
@@ -79,7 +75,8 @@ class BatchRunDetailResponse(BaseModel):
 
 class BatchChildrenPageResponse(BaseModel):
     job_id: str
-    total_returned: int
+    total_returned: int = Field(description="本页行数")
+    total: int = Field(0, description="批次 child 实例行总数（含 attempt 链）")
     page: int
     limit: int
     children: list = Field(default_factory=list)
@@ -231,12 +228,13 @@ async def get_batch_run(
         if isinstance(record.result_summary, dict) else {}
     children = summary.get("children") \
         if isinstance(summary.get("children"), list) else []
+
     from app.services.batch_production.executor import summarize_receipts
 
     return BatchRunDetailResponse(
         job=view.model_dump(),
         child_status=_bounded_child_status(children),
-        children_total=len(children),
+        children_total=summarize_receipts(children)["children_total"],
         counts=dict(summary.get("counts") or {}),
         batch_meta=dict(summary.get("batch") or {}),
         summary=(summary.get("batch") or {}).get("summary")
@@ -262,7 +260,8 @@ async def list_batch_run_children(
     """child 实例分页（权威 = workflow_instances 批次指针列）。"""
     user_id = _owner_id(user)
     try:
-        record = await DurableJobStore.get_for_owner(
+        # 归属门（非属主 404）；记录本身不经此路由使用
+        await DurableJobStore.get_for_owner(
             db, job_id, owner_id=user_id, owner_token=owner_token)
     except JobNotFound:
         raise HTTPException(
@@ -272,12 +271,13 @@ async def list_batch_run_children(
     rows = await asyncio_to_thread(
         store.list_batch_instances, str(job_id),
         owner_scope=_owner_scope(user_id), child_key=child_key,
-        limit=500)
+        limit=512)
     start = (page - 1) * limit
     page_rows = rows[start:start + limit]
     return BatchChildrenPageResponse(
         job_id=str(job_id),
         total_returned=len(page_rows),
+        total=len(rows),
         page=page,
         limit=limit,
         children=[_child_row(r) for r in page_rows],
@@ -310,17 +310,16 @@ async def retry_batch_child(
             status_code=409,
             detail={"code": "batch_still_active",
                     "message": "父批次仍在执行；等待终态或取消后再重试 child"})
-    import asyncio
-
     from app.services.batch_production.child_retry import retry_single_child
 
     result = await asyncio_to_thread(
         retry_single_child, int(job_id), child_key,
         owner_scope=_owner_scope(user_id))
     if not result.get("ok"):
+        code = str(result.get("code") or "child_retry_failed")
         raise HTTPException(
-            status_code=400,
-            detail={"code": str(result.get("code") or "child_retry_failed"),
+            status_code=409 if code == "CHILD_ALREADY_SUCCEEDED" else 400,
+            detail={"code": code,
                     "message": str(result.get("detail") or "")})
     return BatchChildRetryResponse(
         job_id=str(job_id),

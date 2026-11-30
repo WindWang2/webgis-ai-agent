@@ -967,7 +967,7 @@ class InstanceStore:
                     WorkflowInstanceRow.batch_child_key == child_key[:96])
             rows = q.order_by(WorkflowInstanceRow.created_at.asc(),
                               WorkflowInstanceRow.instance_id.asc()) \
-                .limit(max(1, min(int(limit), 256))).all()
+                .limit(max(1, min(int(limit), 512))).all()
             return [_row_to_instance(r) for r in rows]
 
     @staticmethod

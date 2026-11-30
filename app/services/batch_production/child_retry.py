@@ -60,6 +60,22 @@ def retry_single_child(job_id: int, child_key: str,
         if isinstance(c, dict) and c.get("child_key") == child_key]
     next_attempt = (max((int(c.get("attempt") or 0)
                          for c in prior_attempts), default=0) + 1)
+    # 已成功 child 不可无守卫重跑（重跑失败会把最新 attempt 拉回 failed，
+    # 回退成功计数）—— 显式重跑已成功 child 需走"新批次"。
+    latest_status = ""
+    if prior_attempts:
+        latest = max(prior_attempts,
+                     key=lambda c: int(c.get("attempt") or 0))
+        latest_status = str(latest.get("status") or "")
+    if latest_status == "succeeded":
+        return {"ok": False, "code": "CHILD_ALREADY_SUCCEEDED",
+                "detail": f"{child_key} 最新 attempt 已 succeeded；"
+                          "重跑请提交新批次（新 execution key）"}
+    # 会话名序数 = manifest 内 child 下标（与 executor 同构；
+    # 固定 0 会让并发重试的不同 child 落同一 session → supersede 假失败）
+    child_ordinal = next(
+        (i for i, c in enumerate(manifest["children"])
+         if c["key"] == child_key), 0)
     child_manifest = dict(manifest)
     child_manifest["children"] = [spec]
     child_manifest["failure_policy"] = "continue_independent"
@@ -68,6 +84,7 @@ def retry_single_child(job_id: int, child_key: str,
         "parent_job_id": int(job_id),
         "child_key": child_key,
         "attempt": next_attempt,
+        "child_ordinal": child_ordinal,
         "manifest": child_manifest,
         "task_type": "batch_child_retry",
     }
@@ -94,16 +111,14 @@ def retry_single_child(job_id: int, child_key: str,
 
 def execute_child_retry(parent_job_id: int, child_key: str,
                         attempt: int, child_manifest: Dict[str, Any],
-                        job: Any = None) -> Dict[str, Any]:
+                        job: Any = None,
+                        child_ordinal: int = 0) -> Dict[str, Any]:
     """任务体：跑单 child → 合并 receipt 回父 result_summary。
 
     合并纪律：读父行（单事务）→ 追加/替换同 attempt receipt → 重算
     counts → 写回。父已终态 ⇒ 无并发 executor 写者。
     """
-    import asyncio
-
     from app.services.batch_production.executor import (
-        _projection,
         default_child_runner,
         summarize_receipts,
     )
@@ -123,7 +138,7 @@ def execute_child_retry(parent_job_id: int, child_key: str,
     async def _run() -> Dict[str, Any]:
         ctx = {
             "job_id": parent_job_id,
-            "child_index": 0,
+            "child_index": int(child_ordinal),
             "child_key": child_key,
             "attempt": attempt,
             "spec": spec,
@@ -148,7 +163,9 @@ def execute_child_retry(parent_job_id: int, child_key: str,
     receipt.setdefault("duration_ms", 0)
 
     with db_session() as db:
-        row = db.get(AnalysisTask, int(parent_job_id))
+        # FOR UPDATE：并发 child-retry 的合并单写者化（PG 行锁；
+        # SQLite 库级锁等效）—— 双写者丢 receipt 是审计链损坏。
+        row = db.get(AnalysisTask, int(parent_job_id), with_for_update=True)
         if row is None:
             return {"ok": False, "code": "PARENT_NOT_FOUND",
                     "detail": str(parent_job_id)}
@@ -165,6 +182,12 @@ def execute_child_retry(parent_job_id: int, child_key: str,
         new_summary = dict(summary)
         new_summary["children"] = children
         new_summary.update(summarize_receipts(children))
+        # 汇总行/totals 基于 attempt-1 证据 —— retry 后标记 stale，
+        # 诚实口径（counts 是新的；rows/totals 未重算）。
+        batch = new_summary.get("batch")
+        if isinstance(batch, dict):
+            batch["summary_stale"] = True
+            new_summary["batch"] = batch
         db.execute(
             _sa_update(AnalysisTask)
             .where(AnalysisTask.id == int(parent_job_id))

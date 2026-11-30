@@ -153,12 +153,14 @@ def _batch_child_status(record: AnalysisTask) -> Optional[list[dict]]:
         if not isinstance(raw, dict):
             continue
         err = raw.get("error_detail")
+        error_code = str(raw.get("error_code") or "")[:64]
         out.append({
             "child_key": str(raw.get("child_key") or "")[:96],
             "attempt": int(raw.get("attempt") or 0),
             "status": str(raw.get("status") or "")[:24],
-            "error_code": (str(raw.get("error_code") or "")[:64] or None),
-            "error": (str(err).splitlines()[0][:160] if err else None),
+            "error_code": error_code or None,
+            "error": (str(err).splitlines()[0][:160] if err
+                      else (error_code or None)),
             "labels": {str(k)[:32]: str(v)[:64]
                        for k, v in list((raw.get("labels") or {}).items())[:4]},
             "instance_id": str(raw.get("instance_id") or "")[:64] or None,
