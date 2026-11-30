@@ -42,7 +42,13 @@
       "corrupt": "文件损坏",
       "unavailable": "文件缺失",
       "unknown": "状态未知"
-    }
+    },
+    "batchDownload": "打包下载 {count} 个文件",
+    "batchClear": "取消选择",
+    "batchBusy": "正在打包…",
+    "batchNone": "所选文件均不可收取，请逐个下载。",
+    "batchError": "打包下载失败，请重试。",
+    "batchSelect": "选择 {name}"
   },
   "welcome": "你好！我是 GeoAgent。\n\n我感知地图、分析空间、生成洞察——地图上的一切都是我的一部分。",
   "authImageFailed": "图片加载失败（请先登录后重试）",

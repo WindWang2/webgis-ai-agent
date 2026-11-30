@@ -42,7 +42,13 @@
       "corrupt": "Corrupted",
       "unavailable": "Missing",
       "unknown": "Unknown"
-    }
+    },
+    "batchDownload": "Bundle {count} files",
+    "batchClear": "Clear selection",
+    "batchBusy": "Bundling…",
+    "batchNone": "None of the selected files can be collected; download them individually.",
+    "batchError": "Bundle download failed; please retry.",
+    "batchSelect": "Select {name}"
   },
   "welcome": "Hi! I'm GeoAgent.\n\nI perceive the map, analyze space, and generate insights — everything on the map is part of me.",
   "authImageFailed": "Image failed to load (sign in first, then retry)",

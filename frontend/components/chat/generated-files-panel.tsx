@@ -5,7 +5,8 @@ import { ArrowLeft, Download, File, FileText, FolderOpen, LoaderCircle, Map, Pac
 import { EmptyState } from '@/components/shared/empty-state';
 import { IconButton } from '@/components/shared/icon-button';
 import { InlineNotice } from '@/components/shared/inline-notice';
-import { downloadWithTicketFallback } from '@/lib/api/authenticated-download';
+import { apiFetch } from '@/lib/api/transport';
+import { downloadWithTicketFallback, triggerNativeDownload } from '@/lib/api/authenticated-download';
 import { filesFromMessages, generatedFileKey, isDownloadableFile, listGeneratedFiles, mergeGeneratedFiles, type GeneratedFile } from '@/lib/api/generated-files';
 import { useLocale, useT } from '@/lib/i18n/useT';
 
@@ -61,6 +62,11 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
   const [sort, setSort] = useState('newest');
   const [downloading, setDownloading] = useState<string | null>(null);
   const [failedDownload, setFailedDownload] = useState<string | null>(null);
+  // GOAL-20261130-02：批量收取（受控组包；一次一个收取请求）。
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchError, setBatchError] = useState<string | null>(null);
+  const batchAbort = useRef<AbortController | null>(null);
   const pinStorageKey = sessionId ? 'webgis.generated-files.pins.v1:' + encodeURIComponent(sessionId) : null;
   const [pinned, setPinned] = useState<Set<string>>(() => {
     try {
@@ -73,7 +79,10 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
 
   useEffect(() => {
     back.current?.focus();
-    return () => currentDownload.current?.abort();
+    return () => {
+      currentDownload.current?.abort();
+      batchAbort.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -117,6 +126,45 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
       else localStorage.removeItem(pinStorageKey);
     } catch {
       // The current view still supports pinning when browser storage is unavailable.
+    }
+  }
+
+  function toggleSelected(file: GeneratedFile) {
+    const next = new Set(selected);
+    if (next.has(file.id)) next.delete(file.id);
+    else if (isDownloadableFile(file) && file.source !== 'chat') next.add(file.id);
+    setSelected(next);
+  }
+
+  // GOAL-20261130-02：受控组包收取（POST 一次 → 整包票据 → 原生下载）。
+  async function batchDownload() {
+    if (batchBusy || selected.size === 0) return;
+    const controller = new AbortController();
+    batchAbort.current = controller;
+    setBatchBusy(true);
+    setBatchError(null);
+    try {
+      const response = await apiFetch<{ archive_url: string | null }>(
+        '/api/v1/files/batch-collection',
+        {
+          method: 'POST',
+          body: { file_ids: [...selected], as_archive: true },
+          ownerToken,
+          signal: controller.signal,
+        },
+      );
+      if (response.archive_url) {
+        // 已发起收取包下载 —— 浏览器落盘结果不在前端可观测面。
+        triggerNativeDownload(response.archive_url);
+        setSelected(new Set());
+      } else {
+        setBatchError(t('batchNone'));
+      }
+    } catch {
+      if (!controller.signal.aborted) setBatchError(t('batchError'));
+    } finally {
+      if (!controller.signal.aborted) setBatchBusy(false);
+      batchAbort.current = null;
     }
   }
 
@@ -177,9 +225,24 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
         {loading && <p role="status" className="px-3 py-2 text-meta text-ink-muted">{t('loading')}</p>}
         {catalog?.failed && !loading && <InlineNotice variant="error" className="m-3">{t('loadError')}</InlineNotice>}
         {failedDownload && <InlineNotice variant="error" className="m-3">{t('downloadError', { name: failedDownload })}</InlineNotice>}
+        {batchError && <InlineNotice variant="error" className="m-3">{batchError}</InlineNotice>}
         {visible.length > 0 ? (
           <>
-            <p role="status" className="px-3 pt-3 text-meta font-medium text-ink-muted">{t('count', { count: visible.length })}</p>
+            <div className="flex items-center gap-2 px-3 pt-3">
+              <p role="status" className="min-w-0 flex-1 text-meta font-medium text-ink-muted">{t('count', { count: visible.length })}</p>
+              {selected.size > 0 && (
+                <>
+                  <button type="button" onClick={() => void batchDownload()} disabled={batchBusy}
+                    className="min-h-9 rounded-md bg-status-accent px-3 text-meta font-medium text-ink focus-visible:ring-2 focus-visible:ring-status-accent disabled:opacity-60">
+                    {batchBusy ? t('batchBusy') : t('batchDownload', { count: selected.size })}
+                  </button>
+                  <button type="button" onClick={() => setSelected(new Set())} disabled={batchBusy}
+                    className="min-h-9 rounded-md px-2 text-meta text-ink-muted focus-visible:ring-2 focus-visible:ring-status-accent">
+                    {t('batchClear')}
+                  </button>
+                </>
+              )}
+            </div>
             <ul className="divide-y divide-edge-subtle px-3">
               {visible.map(file => {
                 const Icon = SOURCE_ICONS[file.source];
@@ -187,8 +250,14 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
                 const pending = downloading === file.id;
                 const key = generatedFileKey(file);
                 const isPinned = pinned.has(key);
+                const selectable = isDownloadableFile(file) && file.source !== 'chat';
                 return (
                   <li key={key} className="flex items-center gap-2 py-2">
+                    {selectable && (
+                      <input type="checkbox" aria-label={t('batchSelect', { name: file.name })}
+                        checked={selected.has(file.id)} onChange={() => toggleSelected(file)}
+                        disabled={batchBusy} className="size-4 shrink-0 accent-current" />
+                    )}
                     <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-sunken text-ink-secondary">
                       <Icon size={16} />
                     </span>
