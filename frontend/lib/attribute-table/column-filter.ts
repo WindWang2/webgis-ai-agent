@@ -51,7 +51,8 @@ export type ColumnFilterAst =
   | { field: string; op: 'between'; gte: number | string; lte: number | string }
   | { field: string; op: 'gte' | 'gt' | 'lte' | 'lt'; value: number }
   | { field: string; op: 'contains' | 'startswith'; value: string }
-  | { op: 'and' | 'or'; terms: ColumnFilterAst[] };
+  | { op: 'and'; terms: ColumnFilterAst[] }
+  | { op: 'or'; terms: ColumnFilterAst[] };
 
 function validField(field: string): boolean {
   return (
@@ -146,20 +147,8 @@ export function buildColumnFilter(conditions: ColumnCondition[]): string | undef
   return terms.length === 1 ? JSON.stringify(terms[0]) : JSON.stringify({ op: 'and', terms } satisfies ColumnFilterAst);
 }
 
-/** 平面 and 合成：展平嵌套 and 项；单项直通；全空 → undefined。 */
-export function composeAndWhere(
-  parts: Array<ColumnFilterAst | undefined | null>,
-): ColumnFilterAst | undefined {
-  const terms: ColumnFilterAst[] = [];
-  for (const part of parts) {
-    if (!part) continue;
-    if (part.op === 'and' && Array.isArray(part.terms)) terms.push(...part.terms);
-    else terms.push(part);
-  }
-  if (!terms.length) return undefined;
-  if (terms.length === 1) return terms[0];
-  return { op: 'and', terms };
-}
+/** 平面 and 合成 —— 委托 where 域属主原语（lib/temporal-map/linkage），不建平行实现。 */
+export { composeWhereAnd as composeAndWhere } from '@/lib/temporal-map/linkage';
 
 /** 当前条件组是否全部合法（UI 实时校验提示用）。 */
 export function validateConditions(conditions: ColumnCondition[]): boolean {
@@ -169,6 +158,98 @@ export function validateConditions(conditions: ColumnCondition[]): boolean {
 /** 条件是否携带实际约束（空值输入不算约束）。 */
 export function conditionHasConstraint(cond: ColumnCondition): boolean {
   return buildLeaf(cond) !== null;
+}
+
+/* ─── inline 层本地显示求值（与服务端 evaluate_where 同语义的封闭子集）──────
+ * inline FeatureCollection 不经服务端推送，列条件在客户端对内存行求值。
+ * 求值对象就是 buildLeaf 产出的同一 AST（wire 形状），不是平行表示 ——
+ * 语义漂移面收敛在一处。缺席/非有限/类型不符一律不命中（后端同纪律：
+ * 值分桶 typed，bool/NaN/容器/缺席永不进入数值/文本比较）。 */
+
+function rowNumber(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function evaluateLeaf(row: Record<string, unknown>, leaf: ColumnFilterAst): boolean {
+  if (leaf.op === 'and' || leaf.op === 'or') {
+    const results = leaf.terms.map((t) => evaluateLeaf(row, t));
+    return leaf.op === 'and' ? results.every(Boolean) : results.some(Boolean);
+  }
+  const value = row[leaf.field];
+  switch (leaf.op) {
+    case 'eq':
+    case 'ne': {
+      let equal: boolean;
+      if (typeof leaf.value === 'boolean') equal = typeof value === 'boolean' && value === leaf.value;
+      else if (typeof leaf.value === 'number') {
+        const n = rowNumber(value);
+        equal = n !== null && n === leaf.value;
+      } else equal = typeof value === 'string' && value === leaf.value;
+      return leaf.op === 'eq' ? equal : !equal;
+    }
+    case 'between': {
+      if (typeof leaf.gte === 'number' && typeof leaf.lte === 'number') {
+        const n = rowNumber(value);
+        return n !== null && n >= leaf.gte && n <= leaf.lte;
+      }
+      // 定宽 ISO 字符串字典序（后端日期窗口约定）；缺席/非字符串不命中。
+      if (typeof value !== 'string') return false;
+      return value >= (leaf.gte as string) && value <= (leaf.lte as string);
+    }
+    case 'gte':
+    case 'gt':
+    case 'lte':
+    case 'lt': {
+      const n = rowNumber(value);
+      if (n === null) return false;
+      if (leaf.op === 'gte') return n >= leaf.value;
+      if (leaf.op === 'gt') return n > leaf.value;
+      if (leaf.op === 'lte') return n <= leaf.value;
+      return n < leaf.value;
+    }
+    case 'contains': {
+      if (value == null || typeof value === 'object') return false;
+      return String(value).toLowerCase().includes(leaf.value.toLowerCase());
+    }
+    case 'startswith': {
+      if (value == null || typeof value === 'object') return false;
+      return String(value).toLowerCase().startsWith(leaf.value.toLowerCase());
+    }
+    case 'in': {
+      if (typeof value === 'boolean' || value == null) return false;
+      if (typeof value === 'number' && !Number.isFinite(value)) return false;
+      return (leaf.values as Array<string | number>).some((v) => v === value);
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * inline 行集的本地列条件求值。任一条件无效 → null（typed 拒绝，调用方
+ * 不应用半成品筛选）；空条件 → 原行集（同一数组引用）。
+ * `pick` 缺省为恒等（裸属性行）；行对象封装（如 InlineRow.props）经 pick 取值。
+ */
+export function evaluateColumnConditions<T>(
+  rows: T[],
+  conditions: ColumnCondition[],
+  pick: (row: T) => Record<string, unknown> = identityPick,
+): T[] | null {
+  const leaves: ColumnFilterAst[] = [];
+  for (const cond of conditions) {
+    const leaf = buildLeaf(cond);
+    if (!leaf) return null;
+    leaves.push(leaf);
+  }
+  if (!leaves.length) return rows;
+  return rows.filter((row) => {
+    const record = pick(row);
+    return leaves.every((leaf) => evaluateLeaf(record, leaf));
+  });
+}
+
+function identityPick<T>(row: T): Record<string, unknown> {
+  return (typeof row === 'object' && row !== null ? row : {}) as Record<string, unknown>;
 }
 
 /** 字段筛选语义 → 条件初值（列菜单打开时）。 */

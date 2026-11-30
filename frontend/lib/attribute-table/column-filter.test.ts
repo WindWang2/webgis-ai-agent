@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildColumnFilter, composeAndWhere, type ColumnCondition } from './column-filter';
+import {
+  buildColumnFilter,
+  composeAndWhere,
+  evaluateColumnConditions,
+  type ColumnCondition,
+} from './column-filter';
 
 describe('buildColumnFilter（typed 列筛选 → FilterAst JSON）', () => {
   it('number eq → 叶子 AST；非有限数值 typed 拒绝（NaN 不伪装为 0）', () => {
@@ -83,5 +88,47 @@ describe('composeAndWhere（列筛选 × 搜索 × 时窗平面合成）', () =>
     expect(composeAndWhere([a])).toEqual(a);
     expect(composeAndWhere([])).toBeUndefined();
     expect(composeAndWhere([undefined, undefined])).toBeUndefined();
+  });
+});
+
+describe('evaluateColumnConditions（inline 层本地显示过滤；与服务端 AST 同语义）', () => {
+  const rows = [
+    { name: '成都七中', score: 12, ok: true, kind: 'A', day: '2024-03-01' },
+    { name: '石室中学', score: 7, ok: false, kind: 'B', day: '2024-11-15' },
+    { name: '七中育才', score: Number.NaN, kind: 'A' }, // score 非有限 → 数值算子不命中
+    { name: '泡桐树小学' }, // score 缺席
+  ];
+
+  it('数值 between：非有限/缺席不命中（与后端 evaluate_where 一致）', () => {
+    const keep = evaluateColumnConditions(rows, [{ field: 'score', op: 'between', gte: 5, lte: 20 }]);
+    expect(keep).toHaveLength(2);
+    expect(keep[0].name).toBe('成都七中');
+    expect(keep[1].name).toBe('石室中学');
+  });
+
+  it('文本 contains 大小写不敏感；startswith 前缀', () => {
+    expect(evaluateColumnConditions(rows, [{ field: 'name', op: 'contains', text: '七中' }])).toHaveLength(2);
+    expect(evaluateColumnConditions(rows, [{ field: 'name', op: 'startswith', text: '石室' }])).toHaveLength(1);
+  });
+
+  it('in 类别集合；boolean eq 严格类型', () => {
+    expect(evaluateColumnConditions(rows, [{ field: 'kind', op: 'in', values: ['A'] }])).toHaveLength(2);
+    expect(evaluateColumnConditions(rows, [{ field: 'ok', op: 'eq', value: true }])).toHaveLength(1);
+  });
+
+  it('date between：ISO 字符串字典序区间；缺席不命中', () => {
+    const keep = evaluateColumnConditions(rows, [{ field: 'day', op: 'between', dateFrom: '2024-01-01', dateTo: '2024-12-31' }]);
+    expect(keep).toHaveLength(2);
+  });
+
+  it('多条件 and；空条件全集返回', () => {
+    const keep = evaluateColumnConditions(rows, [
+      { field: 'kind', op: 'in', values: ['A', 'B'] },
+      { field: 'score', op: 'gte', value: 10 },
+    ]);
+    expect(keep).toHaveLength(1);
+    expect(evaluateColumnConditions(rows, [])).toHaveLength(rows.length);
+    // 无效条件（如 NaN）→ typed 拒绝返回 null（调用方不应用半成品）
+    expect(evaluateColumnConditions(rows, [{ field: 'score', op: 'eq', value: Number.NaN }])).toBeNull();
   });
 });

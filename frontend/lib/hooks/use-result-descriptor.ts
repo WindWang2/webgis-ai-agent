@@ -33,7 +33,12 @@ function cacheKey(ref: string, sessionId: string | null | undefined): string {
   return `${sessionId ?? '_'}::${ref}`;
 }
 
-async function fetchDescriptor(
+/**
+ * 有界 descriptor 读取（模块级 dedup + 30s 正缓存 + 404 短负缓存）。
+ * GOAL-20261130-03：导出给属性表源适配复用同一缓存/单飞通道
+ * （此前仅本 hook 内部使用；行为不变）。
+ */
+export async function fetchDescriptor(
   ref: string,
   sessionId: string | null | undefined,
   ownerToken: string | null | undefined,

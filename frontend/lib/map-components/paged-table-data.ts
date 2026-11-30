@@ -18,7 +18,13 @@ import {
   buildSearchFilter,
   fetchFeaturePage,
 } from '@/lib/data-plane/paged-features';
-import { mergeWhereAst, subscribeTemporalWindow, temporalWindowForRef, whereParam } from '@/lib/temporal-map/linkage';
+import {
+  composeWhereAnd,
+  subscribeTemporalWindow,
+  temporalWindowForRef,
+  whereParam,
+} from '@/lib/temporal-map/linkage';
+import type { WhereAst } from '@/lib/temporal-map/filter';
 import { resolveRowId, MAX_TABLE_COLUMNS, type TableRow } from '@/lib/map-components/table-data';
 import { getSessionIdentity } from '@/lib/store/session-identity';
 import type { Layer } from '@/lib/types/layer';
@@ -107,9 +113,11 @@ export interface UsePagedTableArgs {
   searchText: string;
   /** 视口窗口过滤（null = 关闭）。 */
   bbox: [number, number, number, number] | null;
+  /** typed 列筛选 where JSON（GOAL-20261130-03 加性；与搜索/时间窗平面 and 合成）。 */
+  columnWhere?: string;
 }
 
-export function usePagedLayerTable({ layer, sort, searchText, bbox }: UsePagedTableArgs): PagedTableState & {
+export function usePagedLayerTable({ layer, sort, searchText, bbox, columnWhere }: UsePagedTableArgs): PagedTableState & {
   loadMore: () => void;
   reload: () => void;
 } {
@@ -141,10 +149,11 @@ export function usePagedLayerTable({ layer, sort, searchText, bbox }: UsePagedTa
     () => '',
   );
   const effectiveWhere = useMemo(() => {
-    const searchAst = where ? (JSON.parse(where) as Parameters<typeof mergeWhereAst>[0]) : undefined;
-    return whereParam(mergeWhereAst(searchAst, temporalWindowForRef(refId).where));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 身份 = 搜索 where 串 + temporalKey
-  }, [where, temporalKey, refId]);
+    const searchAst = where ? (JSON.parse(where) as WhereAst) : undefined;
+    const columnAst = columnWhere ? (JSON.parse(columnWhere) as WhereAst) : undefined;
+    return whereParam(composeWhereAnd([columnAst, searchAst, temporalWindowForRef(refId).where]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 身份 = 列筛选 + 搜索 where 串 + temporalKey
+  }, [where, columnWhere, temporalKey, refId]);
 
   const [state, setState] = useState<PagedTableState>({
     status: 'loading', rows: [], columns: [], nextCursor: null,
