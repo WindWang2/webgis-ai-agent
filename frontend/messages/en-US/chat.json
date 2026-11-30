@@ -488,6 +488,24 @@
     "estimateNote": "Token counts are render estimates, not vendor billing.",
     "historyNote": "This list covers the newly assembled scope only; it is not the model's full context and removes nothing from history."
   },
+  "continuation": {
+    "title": "Continuation · done {done} · pending {pending} · revalidate {reval} · unrecoverable {lost}",
+    "needsAttention": "Items need re-validation",
+    "revalidate": "Re-validate",
+    "revalidating": "Validating…",
+    "revalidateAria": "Re-validate continuation checkpoint and world state",
+    "completedAria": "Completed steps",
+    "pendingAria": "Pending steps",
+    "moreCount": "…{n} more",
+    "needsRevalidation": "{n} data refs need re-validation",
+    "unrecoverable": "{n} authorities absent — cannot recover",
+    "nextHint": "Next step candidate: {next}",
+    "windowUnknown": "Provider context window unknown (conservative 8k estimate)",
+    "mapVerdict": "Map state re-validation: {verdict}",
+    "locksLost": "{n} user lock(s) lost",
+    "planSummary": "Plan: resumable {resume} · needs replan {replan}",
+    "planNotExecution": "Plan is advisory — continue in the conversation"
+  },
   "sources": {
     "label": "Session materials",
     "explicitBadge": "customized",
