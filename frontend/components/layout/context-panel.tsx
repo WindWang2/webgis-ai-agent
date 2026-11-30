@@ -68,6 +68,7 @@ import { OpsConsole } from '@/components/sidebar/ops/ops-console';
 import { AgentOpsCockpit } from '@/components/cockpit/agent-ops-cockpit';
 import { MarketTab } from '@/components/sidebar/market/market-tab';
 import { ModelOpsTab } from '@/components/sidebar/modelops/modelops-tab';
+import TemporalNetworkPanel from '@/components/network/temporal-network-panel';
 import { ModelBuilderTab } from '@/components/model-builder/model-builder-tab';
 import { SamplingAccuracyPanel } from '@/components/sidebar/sampling-accuracy/sampling-accuracy-panel';
 import { PanelErrorBoundary } from '@/components/layout/panel-error-boundary';
@@ -469,6 +470,12 @@ export function ContextPanel({
           {activeTab === 'analysis' && (
             <PanelErrorBoundary label={t('panel.boundary.analysis')}>
               <AnalysisTab onSend={onSend} aiStatus={aiStatus} />
+              {/* GOAL-20261129-03：时变交通网络子面板（加性区块，独立边界） */}
+              <div className="mt-3">
+                <PanelErrorBoundary label="temporal-network">
+                  <TemporalNetworkPanel sessionId={sessionId ?? undefined} ownerToken={ownerToken ?? undefined} />
+                </PanelErrorBoundary>
+              </div>
             </PanelErrorBoundary>
           )}
           {activeTab === 'data_sources' && (
@@ -616,6 +623,12 @@ export function ContextPanel({
         {activeTab === 'analysis' && (
           <PanelErrorBoundary label={t('panel.boundary.analysis')}>
             <AnalysisTab onSend={onSend} aiStatus={aiStatus} />
+            {/* GOAL-20261129-03：时变面板（底部 rail 变体的第二渲染路径） */}
+            <div className="mt-3">
+              <PanelErrorBoundary label="temporal-network">
+                <TemporalNetworkPanel sessionId={sessionId ?? undefined} ownerToken={ownerToken ?? undefined} />
+              </PanelErrorBoundary>
+            </div>
           </PanelErrorBoundary>
         )}
         {/* #463: sessionId/ownerToken are threaded into the Data Sources tab so

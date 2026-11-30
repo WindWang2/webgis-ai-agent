@@ -2309,6 +2309,21 @@ class PiBridge:
                     session_id, turn_id,
                 )
                 await self._safe_kernel_end_turn(session_id, turn_id, status)
+        # GOAL-20261129-01 WP2：settled turn 的续作检查点投影刷新（增值、
+        # never-raise——检查点失败绝不影响结算语义；幂等重复结算路径由
+        # 相位门闩在上游拦截，此处只在真实结算 seam 到达一次）。
+        if session_id:
+            try:
+                from app.services.chat.continuation_checkpoint import (
+                    refresh_after_settle,
+                )
+
+                await refresh_after_settle(session_id, turn_id)
+            except Exception:  # noqa: BLE001 — 增值投影，绝不阻断结算
+                logger.debug(
+                    "[PiBridge] continuation checkpoint refresh failed "
+                    "session=%s turn=%s", session_id, turn_id, exc_info=True,
+                )
         # WP2/WP3（GOAL-20261127-01）：turn 结局 → 路由健康表的**成功**回写
         # （completed = provider 真实完成了本 turn → 清冷却/失败计数，与
         # ChatEngine observe_outcome 成功语义同源）。失败方向不在此记录 ——
@@ -3263,6 +3278,22 @@ class PiBridge:
                                             "[PiBridge] usage observe failed turn=%s",
                                             turn_id, exc_info=True,
                                         )
+                                # GOAL-20261129-01 WP3：compaction 事件 →
+                                # 续作检查点刷新（证据保持；never-raise）。
+                                if str(event_type or "").startswith("compaction"):
+                                    try:
+                                        from app.services.chat.continuation_checkpoint import (
+                                            observe_compaction_event,
+                                        )
+
+                                        await observe_compaction_event(
+                                            turn_sid, turn_id, event,
+                                        )
+                                    except Exception:  # noqa: BLE001
+                                        logger.debug(
+                                            "[PiBridge] compaction observe failed turn=%s",
+                                            turn_id, exc_info=True,
+                                        )
                                 # WP3/R1-P3-2：非流式 attempt 链计数（去重语义
                                 # 与流式一致 —— HTTP 状态类失败由 stderr obs
                                 # 通道记，这里只兜底非 HTTP 类）。
@@ -4142,6 +4173,24 @@ class PiBridge:
                                     except Exception:  # noqa: BLE001 — 记账绝不打断流
                                         logger.debug(
                                             "[PiBridge] usage observe failed turn=%s",
+                                            turn_id, exc_info=True,
+                                        )
+                                # GOAL-20261129-01 WP3：compaction 事件 →
+                                # 续作检查点刷新（证据保持；never-raise）。
+                                # R1 P1-2：_evt_type 是交互服务门内条件赋值
+                                # （门降级为 None 时未绑定）——此处内联读取。
+                                if str(event.get("type") or "").startswith("compaction"):
+                                    try:
+                                        from app.services.chat.continuation_checkpoint import (
+                                            observe_compaction_event,
+                                        )
+
+                                        await observe_compaction_event(
+                                            turn_sid, turn_id, event,
+                                        )
+                                    except Exception:  # noqa: BLE001
+                                        logger.debug(
+                                            "[PiBridge] compaction observe failed turn=%s",
                                             turn_id, exc_info=True,
                                         )
                                 # WP2：vendor auto-retry 事件 → attempt 计数 +

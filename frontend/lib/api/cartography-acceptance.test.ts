@@ -93,3 +93,56 @@ describe('diffAcceptanceReports', () => {
     });
   });
 });
+
+/* ══ GOAL-20261129-04：修复事务面请求形状 ══ */
+import {
+  applyRemediation,
+  planRemediation,
+  previewRemediation,
+  rejectRemediation,
+} from './cartography-acceptance';
+
+describe('remediation api', () => {
+  it('planRemediation POST finding_ids（会话 id URL 编码）', async () => {
+    apiFetch.apiFetch.mockResolvedValue({ plan_id: 'remed-x' });
+    await planRemediation('a/b', ['layout:required_component:legend']);
+    const [url, init] = apiFetch.apiFetch.mock.calls[0];
+    expect(url).toBe(
+      '/api/v1/chat/sessions/a%2Fb/cartography-remediation/plan');
+    expect(init.method).toBe('POST');
+    expect(init.body).toEqual({
+      finding_ids: ['layout:required_component:legend'],
+    });
+  });
+
+  it('previewRemediation POST plan_id + candidate_ids', async () => {
+    apiFetch.apiFetch.mockResolvedValue({ previews: [], refusals: [] });
+    await previewRemediation('sess-1', 'remed-x', ['cand:1']);
+    expect(apiFetch.apiFetch.mock.calls[0][1].body).toEqual({
+      plan_id: 'remed-x', candidate_ids: ['cand:1'],
+    });
+  });
+
+  it('applyRemediation 透传 approved / 子集 / CAS 基线（缺省省略键）', async () => {
+    apiFetch.apiFetch.mockResolvedValue({ applied: [] });
+    await applyRemediation('sess-1', 'remed-x', {
+      approved: true, candidateIds: ['cand:1'], expectedRevision: 3,
+    });
+    expect(apiFetch.apiFetch.mock.calls[0][1].body).toEqual({
+      plan_id: 'remed-x', approved: true,
+      candidate_ids: ['cand:1'], expected_revision: 3,
+    });
+    await applyRemediation('sess-1', 'remed-x', { approved: false });
+    expect(apiFetch.apiFetch.mock.calls[1][1].body).toEqual({
+      plan_id: 'remed-x', approved: false,
+    });
+  });
+
+  it('rejectRemediation POST plan_id + reason', async () => {
+    apiFetch.apiFetch.mockResolvedValue({ rejected: true });
+    await rejectRemediation('sess-1', 'remed-x', 'user wants manual');
+    expect(apiFetch.apiFetch.mock.calls[0][1].body).toEqual({
+      plan_id: 'remed-x', reason: 'user wants manual',
+    });
+  });
+});

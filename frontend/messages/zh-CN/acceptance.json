@@ -32,9 +32,9 @@
   "error": "验收状态读取失败",
   "retry": "重新检查",
   "summary": {
-    "passing": "{{verified}}/{{total}} 项已验收",
-    "blockingCount": "{{count}} 项阻塞",
-    "unknownCount": "{{count}} 项未验证",
+    "passing": "{verified}/{total} 项已验收",
+    "blockingCount": "{count} 项阻塞",
+    "unknownCount": "{count} 项未验证",
     "reportStale": "地图已更新 —— 旧验收不再有效，请重新检查"
   },
   "evidence": {
@@ -48,5 +48,40 @@
   "formatNote": {
     "inherent": "格式固有限制（如实披露）",
     "real_loss": "真实语义丢失"
+  },
+  "remediation": {
+    "title": "修复建议",
+    "plan": "生成修复计划",
+    "replan": "重新生成计划",
+    "hint": "把验收发现的问题编译为可预览、可确认、可撤销的修复候选。",
+    "empty": "当前验收没有可编译的修复候选（问题需要人工处理或证据不足）。",
+    "failed": "修复计划操作失败",
+    "preview": "预览",
+    "apply": "应用",
+    "applySafe": "应用安全项",
+    "confirmApply": "确认执行",
+    "cancel": "取消",
+    "reject": "否决本计划",
+    "requiresUser": "需确认",
+    "autoSafe": "安全项",
+    "previouslyRejected": "曾被否决",
+    "before": "修复前",
+    "after": "修复后",
+    "beforeNone": "无（新增）",
+    "afterNone": "无（移除/无形状）",
+    "applied": "已应用 {count} 项",
+    "noneApplied": "未应用任何项",
+    "partial": "部分状态",
+    "refused": "{count} 项被拒绝",
+    "recheck": "重新检查",
+    "kind": {
+      "component_upsert": "新增组件",
+      "component_placement": "调整组件位置",
+      "runtime_presentation_restore": "运行时呈现恢复",
+      "export_then_verify": "导出并复测",
+      "needs_observation": "需重新观察",
+      "needs_user_data": "需用户决策数据口径",
+      "accept_limitation_or_alt_format": "固有限制/建议替代格式"
+    }
   }
 }

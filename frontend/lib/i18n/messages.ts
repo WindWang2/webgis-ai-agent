@@ -55,9 +55,11 @@ import zhDataJoin from '@/messages/zh-CN/dataJoin.json'
 import zhDataFusion from '@/messages/zh-CN/dataFusion.json'
 import zhLinkedExploration from '@/messages/zh-CN/linkedExploration.json'
 import zhCoordinateOperations from '@/messages/zh-CN/coordinateOperations.json'
+import zhTemporalNetwork from '@/messages/zh-CN/temporalNetwork.json'
 import zhMethodExperiment from '@/messages/zh-CN/methodExperiment.json'
 import zhTaskSupply from '@/messages/zh-CN/taskSupply.json'
 import enCoordinateOperations from '@/messages/en-US/coordinateOperations.json'
+import enTemporalNetwork from '@/messages/en-US/temporalNetwork.json'
 import enMethodExperiment from '@/messages/en-US/methodExperiment.json'
 import enTaskSupply from '@/messages/en-US/taskSupply.json'
 import zhFieldContracts from '@/messages/zh-CN/fieldContracts.json'
@@ -134,6 +136,7 @@ export interface AppMessages {
   chat: typeof zhChat
   tweaks: typeof zhTweaks
   sidebar: typeof zhSidebar
+  temporalNetwork: typeof zhTemporalNetwork
   map: typeof zhMap
   mapTable: typeof zhMapTable
   mapChart: typeof zhMapChart
@@ -196,6 +199,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     chat: zhChat,
     tweaks: zhTweaks,
     sidebar: zhSidebar,
+    temporalNetwork: zhTemporalNetwork,
     map: zhMap,
     mapTable: zhMapTable,
     mapChart: zhMapChart,
@@ -257,6 +261,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     chat: enChat as unknown as AppMessages['chat'],
     tweaks: enTweaks as unknown as AppMessages['tweaks'],
     sidebar: enSidebar as unknown as AppMessages['sidebar'],
+    temporalNetwork: enTemporalNetwork as unknown as AppMessages['temporalNetwork'],
     map: enMap as unknown as AppMessages['map'],
     mapTable: enMapTable as unknown as AppMessages['mapTable'],
     mapChart: enMapChart as unknown as AppMessages['mapChart'],

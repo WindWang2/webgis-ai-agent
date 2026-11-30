@@ -194,3 +194,146 @@ export function diffAcceptanceReports(
     body: { before, after },
   });
 }
+
+/* ══ GOAL-20261129-04：修复事务面（plan → preview → apply / reject）══ */
+
+/** 一条修复候选（finding 绑定 + 能力引用 + 风险/不变量）。 */
+export interface RemediationCandidate {
+  candidate_id: string;
+  finding_id: string;
+  finding_check: string;
+  finding_status: 'verified' | 'blocking' | 'degraded' | 'unknown';
+  severity: string;
+  kind: string;
+  capability_ref: string;
+  executable: boolean;
+  requires_user: boolean;
+  evidence: { grade: string; stale: boolean };
+  scope: Record<string, string>;
+  params: Record<string, unknown>;
+  impact: string;
+  risk: string;
+  expected_invariant: string;
+  rationale: string;
+  unsupported_reason?: string;
+  previously_rejected?: boolean;
+  rejected_by_plan_id?: string;
+}
+
+export interface RemediationPlan {
+  schema_version: string;
+  plan_id: string;
+  session_id: string;
+  base_revision: number;
+  report_stale: boolean;
+  report_stale_reason?: string;
+  plan_fingerprint: string;
+  candidates: RemediationCandidate[];
+  skipped: Array<{ finding_id: string; reason: string; scope: Record<string, string> }>;
+  summary: {
+    finding_total: number;
+    candidate_total: number;
+    executable: number;
+    requires_user: number;
+    skipped: number;
+    omitted: number;
+  };
+}
+
+export interface RemediationPreview {
+  session_id: string;
+  plan_id: string;
+  base_revision: number;
+  previews: Array<{
+    candidate_id: string;
+    kind: string;
+    component_id?: string;
+    before: Record<string, unknown> | null;
+    after: Record<string, unknown> | null;
+  }>;
+  refusals: Array<{ candidate_id: string; reason: string }>;
+}
+
+export interface RemediationApplyReceipt {
+  session_id: string;
+  plan_id: string;
+  applied: Array<Record<string, unknown>>;
+  refused: Array<{ candidate_id: string; kind: string; reason: string }>;
+  partial: boolean;
+  stop_reason?: string;
+  mutation_revision: number;
+  reverify: string;
+}
+
+export interface RemediationRejectReceipt {
+  session_id: string;
+  plan_id: string;
+  rejected: boolean;
+}
+
+function remediationBase(sessionId: string): string {
+  return `/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/cartography-remediation`;
+}
+
+/** 验收 finding → 有界修复计划（提案持久化；零 mutation）。 */
+export function planRemediation(
+  sessionId: string,
+  findingIds: string[] = [],
+): Promise<RemediationPlan> {
+  return apiFetch<RemediationPlan>(
+    `${remediationBase(sessionId)}/plan`,
+    { method: 'POST', body: { finding_ids: findingIds } },
+  );
+}
+
+/** 只读 before/after 槽位投影（不改持久 MapSpec）。 */
+export function previewRemediation(
+  sessionId: string,
+  planId: string,
+  candidateIds: string[] = [],
+): Promise<RemediationPreview> {
+  return apiFetch<RemediationPreview>(
+    `${remediationBase(sessionId)}/preview`,
+    { method: 'POST', body: { plan_id: planId, candidate_ids: candidateIds } },
+  );
+}
+
+/** 修复事务执行（requires_user 候选必须显式 approved=true）。 */
+export function applyRemediation(
+  sessionId: string,
+  planId: string,
+  options: {
+    approved: boolean;
+    candidateIds?: string[];
+    expectedRevision?: number;
+  },
+): Promise<RemediationApplyReceipt> {
+  return apiFetch<RemediationApplyReceipt>(
+    `${remediationBase(sessionId)}/apply`,
+    {
+      method: 'POST',
+      body: {
+        plan_id: planId,
+        approved: options.approved,
+        ...(options.candidateIds?.length
+          ? { candidate_ids: options.candidateIds }
+          : {}),
+        ...(options.expectedRevision !== undefined
+          ? { expected_revision: options.expectedRevision }
+          : {}),
+      },
+    },
+  );
+}
+
+/** 用户否决提案（决策入账；下一轮计划如实标注）。 */
+export function rejectRemediation(
+  sessionId: string,
+  planId: string,
+  reason = '',
+): Promise<RemediationRejectReceipt> {
+  return apiFetch<RemediationRejectReceipt>(
+    `${remediationBase(sessionId)}/reject`,
+    { method: 'POST', body: { plan_id: planId, reason } },
+  );
+}

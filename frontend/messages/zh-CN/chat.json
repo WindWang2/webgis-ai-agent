@@ -488,6 +488,24 @@
     "estimateNote": "tokens 为渲染估算，不是供应商计费。",
     "historyNote": "清单为本轮新装配范围；不代表模型完整读过的全部上下文，也不从历史中移除内容。"
   },
+  "continuation": {
+    "title": "续作位置 · 已完成 {done} · 待执行 {pending} · 需重验 {reval} · 不可恢复 {lost}",
+    "needsAttention": "有需要重新验证的内容",
+    "revalidate": "重新验证",
+    "revalidating": "验证中…",
+    "revalidateAria": "重新验证续作检查点与世界状态",
+    "completedAria": "已完成步骤",
+    "pendingAria": "待执行步骤",
+    "moreCount": "…还有 {n} 项",
+    "needsRevalidation": "{n} 个数据引用需要重新验证",
+    "unrecoverable": "{n} 项权威缺席，无法恢复",
+    "nextHint": "下一步候选：{next}",
+    "windowUnknown": "Provider 上下文窗口未知（保守估算 8k）",
+    "mapVerdict": "地图状态再验证：{verdict}",
+    "locksLost": "{n} 个用户锁已失效",
+    "planSummary": "计划：可续 {resume} · 需重规划 {replan}",
+    "planNotExecution": "计划是建议，继续工作请在对话中推进"
+  },
   "sources": {
     "label": "会话资料选择",
     "explicitBadge": "已自定义",

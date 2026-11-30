@@ -10,7 +10,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AcceptancePanel } from './acceptance-panel';
 
-const api = vi.hoisted(() => ({ fetchAcceptance: vi.fn() }));
+const api = vi.hoisted(() => ({
+  fetchAcceptance: vi.fn(),
+  planRemediation: vi.fn(),
+  previewRemediation: vi.fn(),
+  applyRemediation: vi.fn(),
+  rejectRemediation: vi.fn(),
+}));
 vi.mock('@/lib/api/cartography-acceptance', () => api);
 vi.mock('@/lib/i18n/useT', () => ({
   useT: () => (key: string, params?: Record<string, unknown>) => {
@@ -158,5 +164,159 @@ describe('AcceptancePanel', () => {
       )).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: 'retry' })).toBeInTheDocument();
+  });
+});
+
+/* ══ GOAL-20261129-04 WP5：修复事务操作区（两步批准门 + 预览 + 回执）══ */
+
+const PLAN = {
+  schema_version: 'cartography_remediation.v1',
+  plan_id: 'remed-abc-3',
+  session_id: 'sess-1',
+  base_revision: 3,
+  report_stale: false,
+  plan_fingerprint: 'remed-sha256:x',
+  candidates: [
+    {
+      candidate_id: 'cand:layout:required_component:legend',
+      finding_id: 'layout:required_component:legend',
+      finding_check: 'layout_required_component_present',
+      finding_status: 'blocking',
+      severity: 'error',
+      kind: 'component_upsert',
+      capability_ref: 'mutation:patch_component',
+      executable: true,
+      requires_user: true,
+      evidence: { grade: 'deterministic', stale: false },
+      scope: { component_id: 'legend' },
+      params: { component_type: 'legend' },
+      impact: '新增图例组件',
+      risk: '版面变化用户可见',
+      expected_invariant: '既有组件零修改',
+      rationale: 'legend_spec 在场而无启用图例 —— 组件 upsert 通道。',
+      previously_rejected: true,
+      rejected_by_plan_id: 'remed-old-2',
+    },
+    {
+      candidate_id: 'cand:format:vector_pdf:default',
+      finding_id: 'format:vector_pdf:default',
+      finding_check: 'format_deliverable_vector_pdf',
+      finding_status: 'degraded',
+      severity: 'warning',
+      kind: 'export_then_verify',
+      capability_ref: 'export:webgis_map_export+acceptance:verify_artifact_bytes',
+      executable: true,
+      requires_user: false,
+      evidence: { grade: 'structural', stale: false },
+      scope: { format: 'vector_pdf' },
+      params: { format: 'vector_pdf' },
+      impact: '导出并复测',
+      risk: '低',
+      expected_invariant: 'MapSpec 零修改',
+      rationale: '回执在场但产物未实测。',
+    },
+  ],
+  skipped: [],
+  summary: { finding_total: 4, candidate_total: 2, executable: 2, requires_user: 1, skipped: 0, omitted: 0 },
+};
+
+describe('AcceptancePanel remediation section', () => {
+  it('渲染操作区提示（无计划时）', async () => {
+    api.fetchAcceptance.mockResolvedValue(INSPECTION);
+    render(<AcceptancePanel sessionId="sess-1" />);
+    await waitFor(() => {
+      expect(screen.getByTestId('remediation-section')).toBeInTheDocument();
+    });
+    expect(screen.getByText('remediation.hint')).toBeInTheDocument();
+  });
+
+  it('计划候选渲染：requires_user 徽标 + 曾被否决标记', async () => {
+    api.fetchAcceptance.mockResolvedValue(INSPECTION);
+    api.planRemediation.mockResolvedValue(PLAN);
+    render(<AcceptancePanel sessionId="sess-1" />);
+    await waitFor(() => {
+      expect(screen.getByTestId('remediation-section')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'remediation.plan' }));
+    await waitFor(() => {
+      expect(screen.getByText('remediation.kind.component_upsert')).toBeInTheDocument();
+    });
+    expect(screen.getByText('remediation.requiresUser')).toBeInTheDocument();
+    expect(screen.getByText('remediation.previouslyRejected')).toBeInTheDocument();
+    // 未武装前无一键确认按钮（两步批准门）。
+    expect(
+      screen.queryByTestId('remediation-confirm:cand:layout:required_component:legend'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('requires_user 两步批准：先武装再确认，approved=true 上行', async () => {
+    api.fetchAcceptance.mockResolvedValue(INSPECTION);
+    api.planRemediation.mockResolvedValue(PLAN);
+    api.applyRemediation.mockResolvedValue({
+      session_id: 'sess-1', plan_id: 'remed-abc-3',
+      applied: [{ candidate_id: 'cand:layout:required_component:legend' }],
+      refused: [], partial: false, mutation_revision: 4, reverify: 'visual_repair',
+    });
+    render(<AcceptancePanel sessionId="sess-1" />);
+    await waitFor(() => {
+      expect(screen.getByTestId('remediation-section')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'remediation.plan' }));
+    const applyBtn = await screen.findByTestId(
+      'remediation-apply:cand:layout:required_component:legend');
+    fireEvent.click(applyBtn);
+    const confirmBtn = await screen.findByTestId(
+      'remediation-confirm:cand:layout:required_component:legend');
+    fireEvent.click(confirmBtn);
+    await waitFor(() => {
+      expect(api.applyRemediation).toHaveBeenCalledWith(
+        'sess-1', 'remed-abc-3',
+        expect.objectContaining({ approved: true }),
+      );
+    });
+    const receiptEl = await screen.findByTestId('remediation-receipt');
+    expect(receiptEl.textContent).toContain('remediation.applied');
+  });
+
+  it('安全项一键应用（approved=false）+ 预览投影', async () => {
+    api.fetchAcceptance.mockResolvedValue(INSPECTION);
+    api.previewRemediation.mockResolvedValue({
+      session_id: 'sess-1', plan_id: 'remed-abc-3', base_revision: 3,
+      previews: [{
+        candidate_id: 'cand:format:vector_pdf:default',
+        kind: 'export_then_verify',
+        before: null,
+        after: { action: 'export_reverify', format: 'vector_pdf' },
+      }],
+      refusals: [],
+    });
+    api.applyRemediation.mockResolvedValue({
+      session_id: 'sess-1', plan_id: 'remed-abc-3',
+      applied: [{ candidate_id: 'cand:format:vector_pdf:default' }],
+      refused: [], partial: false, mutation_revision: 3, reverify: '',
+    });
+    render(<AcceptancePanel sessionId="sess-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'remediation.plan' }));
+    const applySafe = await screen.findByTestId(
+      'remediation-apply:cand:format:vector_pdf:default');
+    fireEvent.click(applySafe);
+    await waitFor(() => {
+      expect(api.applyRemediation).toHaveBeenCalledWith(
+        'sess-1', 'remed-abc-3',
+        expect.objectContaining({ approved: false }),
+      );
+    });
+  });
+
+  it('计划为空 → 空态文案（不虚构候选）', async () => {
+    api.fetchAcceptance.mockResolvedValue(INSPECTION);
+    api.planRemediation.mockResolvedValue({
+      ...PLAN, candidates: [], summary: { ...PLAN.summary, candidate_total: 0 },
+    });
+    render(<AcceptancePanel sessionId="sess-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'remediation.plan' }));
+    await waitFor(() => {
+      expect(screen.getByText('remediation.empty')).toBeInTheDocument();
+    });
   });
 });

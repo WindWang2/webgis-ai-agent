@@ -122,3 +122,102 @@ def test_diff_requires_both_reports(session_id):
     ))
     assert result["success"] is False
     assert result["code"] == "PAYLOAD_INVALID"
+
+
+# ═══ GOAL-20261129-04 WP5：修复事务 Pi 工具族（plan/preview/apply）═══
+
+
+def test_remediation_tools_registered():
+    reg = _registry()
+    for name in ("webgis_map_remediation_plan",
+                 "webgis_map_remediation_apply"):
+        assert name in reg._tools
+
+
+def test_remediation_plan_journey_via_dispatch(session_id):
+    """seed（图例缺位）→ plan → upsert 候选绑定 finding 与能力引用。"""
+    asyncio.run(session_data_manager.clear_session(session_id))
+    from app.services.mapspec.lifecycle_engine import (
+        InitProjectIntent,
+        MapSpecLifecycleEngine,
+        UpsertLayerIntent,
+    )
+
+    async def _seed():
+        engine = MapSpecLifecycleEngine()
+        await engine.apply_mutation(session_id, InitProjectIntent())
+        await engine.apply_mutation(
+            session_id,
+            UpsertLayerIntent(
+                layer={"id": "L1", "source": "s1", "type": "fill",
+                       "paint": {},
+                       "legend_spec": {"kind": "graduated"}},
+                source_data={"type": "FeatureCollection",
+                             "features": [{"type": "Feature",
+                                           "geometry": {"type": "Point",
+                                                        "coordinates": [104.0, 30.6]},
+                                           "properties": {}}]},
+            ),
+            origin="agent",
+        )
+        from app.services.session_plan import ensure_session_plan_slot
+
+        await ensure_session_plan_slot(session_id)
+
+    asyncio.run(_seed())
+    reg = _registry()
+    result = asyncio.run(reg.dispatch(
+        "webgis_map_remediation_plan", {"mode": "plan"},
+        session_id=session_id,
+    ))
+    assert result["success"] is True, result
+    assert result["plan_id"].startswith("remed-")
+    kinds = [c["kind"] for c in result["candidates"]]
+    assert "component_upsert" in kinds
+    upsert = next(c for c in result["candidates"]
+                  if c["kind"] == "component_upsert")
+    assert upsert["finding_id"] == "layout:required_component:legend"
+    assert upsert["capability_ref"] == "mutation:patch_component"
+    assert upsert["requires_user"] is True
+
+    # preview：upsert 候选给出 before=None / after created 投影（零修改）。
+    preview = asyncio.run(reg.dispatch(
+        "webgis_map_remediation_plan",
+        {"mode": "preview", "plan_id": result["plan_id"]},
+        session_id=session_id,
+    ))
+    assert preview["success"] is True
+    assert any(p["kind"] == "component_upsert" for p in preview["previews"])
+
+    # 未批准 apply → typed APPROVAL_REQUIRED（agent 不可替用户批准）。
+    denied = asyncio.run(reg.dispatch(
+        "webgis_map_remediation_apply",
+        {"plan_id": result["plan_id"], "approved": False},
+        session_id=session_id,
+    ))
+    assert denied["success"] is False
+    assert denied["code"] == "APPROVAL_REQUIRED"
+    assert "Ask the user first" in denied["correction_hint"]
+
+    # 批准 apply → 真实提交（mutation revision = base+1）。
+    applied = asyncio.run(reg.dispatch(
+        "webgis_map_remediation_apply",
+        {"plan_id": result["plan_id"], "approved": True,
+         "expected_revision": result["base_revision"]},
+        session_id=session_id,
+    ))
+    assert applied["success"] is True, applied
+    assert applied["applied"], applied
+    assert applied["mutation_revision"] == result["base_revision"] + 1
+    assert "inspect" in applied["note"]
+
+
+def test_remediation_plan_without_mapspec_is_typed(session_id):
+    asyncio.run(session_data_manager.clear_session(session_id))
+    reg = _registry()
+    result = asyncio.run(reg.dispatch(
+        "webgis_map_remediation_plan", {"mode": "plan"},
+        session_id=session_id,
+    ))
+    assert result["success"] is False
+    assert result["code"] == "SOURCE_UNAVAILABLE"
