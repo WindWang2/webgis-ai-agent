@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from app.lib.runtime.context import current_runtime_context
 from app.tools.registry import ToolRegistry, tool
 
 from pydantic import BaseModel, Field
@@ -40,6 +41,8 @@ class CubeOpenArgs(_CubeRefArgs):
     time_index_range: Optional[List[int]] = Field(default=None, min_items=2, max_items=2)
     variables: Optional[List[str]] = Field(default=None, max_items=16)
     bbox_crs: str = Field(default="EPSG:4326", max_length=64)
+    # 降采样是显式声明（缺省 = 源分辨率读；绝不静默 decimate）。
+    decimate: bool = False
     decimate_method: str = Field(default="nearest", pattern="^(nearest|mean)$")
     decimate_out_size: int = Field(default=768, ge=16, le=2048)
     max_cells: int = Field(default=1_000_000, ge=1, le=8_000_000)
@@ -82,8 +85,22 @@ class CubeFreezeArgs(_CubeRefArgs):
 
 
 
+def _resolve_session_id(provided: Optional[str]) -> Optional[str]:
+    """调用方实际被授权的 session id（与 upload_tools 同纪律）。
+
+    LLM 传入的 ``session_id`` 不可信（提示注入可诱导模型指认他人会话）；
+    runtime context 携带本 turn 绑定的已校验 id —— 不一致即拒
+    （fail-closed），绝不跨会话读/冻。
+    """
+    ctx = current_runtime_context()
+    verified = getattr(ctx, "session_id", None)
+    if verified:
+        return verified if provided in (None, verified) else None
+    return None
+
+
 def _sid(session_id: Optional[str]) -> str:
-    return str(session_id or "").strip()
+    return _resolve_session_id(session_id) or ""
 
 
 def _err(code: str, message: str, **extra: Any) -> Dict[str, Any]:
@@ -157,8 +174,8 @@ def register_cube_window_tools(registry: ToolRegistry) -> None:
         args_model=CubeOpenArgs,
         name="webgis_cube_window_open",
         description=(
-            "打开 cube 活窗口：地理 bbox（声明 CRS）→ 有界窗口读（源分辨率"
-            "或声明式降采样）→ typed 回执。LLM 收到窗口摘要（形状/分辨率/"
+            "打开 cube 活窗口：地理 bbox（声明 CRS）→ 有界窗口读（缺省源分辨率；"
+            "decimate=true 时声明式降采样）→ typed 回执。LLM 收到窗口摘要（形状/分辨率/"
             "nodata/触达块数/字节），数据网格留在会话侧。"
             "\n何时用：用户要看某区域某时相的栅格面（配合 UI 活窗口挂图）。"
             "\n何时不用：像元级查值 — webgis_cube_window_series；"
@@ -187,6 +204,7 @@ def register_cube_window_tools(registry: ToolRegistry) -> None:
         time_index_range: Optional[List[int]] = None,
         variables: Optional[List[str]] = None,
         bbox_crs: str = "EPSG:4326",
+        decimate: bool = False,
         decimate_method: str = "nearest",
         decimate_out_size: int = 768,
         max_cells: int = 1_000_000,
@@ -206,8 +224,11 @@ def register_cube_window_tools(registry: ToolRegistry) -> None:
                 bbox=[float(v) for v in bbox], bbox_crs=str(bbox_crs),
                 time_labels=time_labels, time_index_range=time_index_range,
                 variables=variables,
-                decimate={"method": str(decimate_method),
-                          "out_size": int(decimate_out_size)},
+                # 显式 decimate=True 才降采样（缺省源分辨率 —— 工具描述
+                # 与能力一致，review P1-5）。
+                decimate=({"method": str(decimate_method),
+                           "out_size": int(decimate_out_size)}
+                          if decimate else None),
                 max_cells=int(max_cells),
             )
         except CubeWindowError as e:

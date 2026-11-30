@@ -46,6 +46,10 @@ logger = logging.getLogger(__name__)
 #: 单次比较的变量上限（回执 + JSON 体积双界）。
 MAX_COMPARE_VARIABLES = 4
 
+#: 单次点序列的时间步上限（与 cube_window 视口请求同时相预算同源 ——
+#: 工具描述对 LLM 承诺的 ≤64 步在此强制）。
+MAX_SERIES_STEPS = 64
+
 #: 比较域 typed 拒绝 → HTTP 状态（routes 层与窗口域词表合并消费）。
 STATUS_BY_CODE = {
     "CUBE_COMPARE_GRID_MISMATCH": 422,
@@ -60,14 +64,28 @@ NAN_DISCLOSURE = (
 )
 
 
-def _valid_mask(arr: np.ndarray, attrs: Mapping[str, Any], name: str) -> np.ndarray:
-    """有效像元掩膜：nodata（逐变量 → 全局）+ 非有限值。"""
+def _valid_mask(
+    arr: np.ndarray,
+    attrs: Mapping[str, Any],
+    name: str,
+    projection: Optional[Mapping[str, Any]] = None,
+) -> np.ndarray:
+    """有效像元掩膜：nodata（逐变量 → 全局 → V6 投影）+ 非有限值。
+
+    V6 cube 的 nodata 写在**每 band 数组 attrs**（write_cube 契约）且
+    group attrs 不携带 —— 与 cube_window.open/describe 同构回退：
+    逐变量 → root attrs → labeled 投影（V6 合成投影已投影 nodata，
+    见 xarray_adapter.labeled_projection_from_store）。
+    """
     work = np.asarray(arr, dtype="float64")
     mask = np.isfinite(work)
     per_var = attrs.get("nodata_per_variable")
     nd = per_var.get(str(name)) if isinstance(per_var, Mapping) else None
     if nd is None:
         nd = attrs.get("nodata")
+    if nd is None and projection is not None:
+        # V6 合成投影的 nodata（labeled_projection_from_store 已回填）。
+        nd = projection.get("nodata")
     if nd is not None:
         tol = max(1e-6, abs(float(nd)) * 1e-6)
         mask &= np.abs(work - float(nd)) > tol
@@ -241,21 +259,45 @@ async def compare_cube_times(
                 code="CUBE_WINDOW_NO_INTERSECTION",
             )
         pos_a, pos_b = ia - lo, ib - lo
+        # 变量维度表（labeled 投影）：time 轴位置按变量自身 dims 定位
+        # —— 变量维度只需以 (y,x) 结尾（cube_schema 契约），time 可以
+        # 不在第 0 轴（如 (band, time, y, x)）。V6 合成投影的变量 dims
+        # 恒为 (time, band, y, x)（per-band 数组 (time,y,x)）。
+        var_dims: Dict[str, List[str]] = {}
+        for name, spec in (projection.get("variables") or {}).items():
+            vd = spec.get("dims") if isinstance(spec, Mapping) else (spec or [])
+            var_dims[str(name)] = [str(d) for d in vd]
+        if not attrs.get("labeled"):
+            for name in raw:
+                var_dims.setdefault(str(name), ["time", "band", "y", "x"])
 
         units_warnings: List[str] = []
         data: Dict[str, Any] = {}
         per_var: Dict[str, Any] = {}
         for name in raw:
             arr = np.asarray(raw[name])
-            if arr.ndim < 3 or arr.shape[0] <= max(pos_a, pos_b):
+            dims = var_dims.get(str(name)) or []
+            if "time" not in dims:
                 raise CubeWindowError(
-                    f"variable {name!r} lacks the requested time steps",
+                    f"variable {name!r} has dims {dims} without a time axis — "
+                    "cross-time comparison is undefined for it",
                     code="CUBE_COMPARE_TIME_UNKNOWN",
                 )
-            a = np.asarray(arr[pos_a], dtype="float64")
-            b = np.asarray(arr[pos_b], dtype="float64")
-            mask_a = _valid_mask(a, attrs, str(name))
-            mask_b = _valid_mask(b, attrs, str(name))
+            # time 轴位置（该变量的第几轴）；切两步帧。
+            t_axis = dims.index("time")
+            n_t = int(arr.shape[t_axis]) if t_axis < arr.ndim else 0
+            if n_t <= max(pos_a, pos_b):
+                raise CubeWindowError(
+                    f"variable {name!r} lacks the requested time steps "
+                    f"(has {n_t})",
+                    code="CUBE_COMPARE_TIME_UNKNOWN",
+                )
+            a = np.asarray(
+                np.take(arr, pos_a, axis=t_axis), dtype="float64")
+            b = np.asarray(
+                np.take(arr, pos_b, axis=t_axis), dtype="float64")
+            mask_a = _valid_mask(a, attrs, str(name), projection)
+            mask_b = _valid_mask(b, attrs, str(name), projection)
             both = mask_a & mask_b
             valid = int(both.sum())
             total = int(both.size)
@@ -326,8 +368,11 @@ async def compare_cube_times(
             "selection": {
                 "cells": int(plan["cells"]),
                 "cells_returned": int(sum(int(v.size) for v in data.values())),
-                "touched_chunks": int(plan["plan"]["touched_chunks"]),
-                "total_chunks": int(plan["plan"]["total_chunks"]),
+                # 投影无 chunk 布局时 planner 回 -1（降级形态）—— 与
+                # cube_window.open 的 _positive_or 同纪律，绝不把 -1 当
+                # 块数上报。
+                "touched_chunks": max(0, int(plan["plan"]["touched_chunks"])),
+                "total_chunks": max(0, int(plan["plan"]["total_chunks"])),
                 "chunk_bytes": plan["plan"].get("touched_bytes"),
                 "approx_bytes": int(sum(int(v.nbytes) for v in data.values())),
             },
@@ -358,6 +403,30 @@ async def cube_point_series(
     缺时相（nodata / 非有限）如实呈现 null —— 不补值、不插值；nodata
     哨兵值也映射为 null 并披露。
     """
+    try:
+        return await _cube_point_series_inner(
+            session_id, ref, lon=lon, lat=lat,
+            variables=variables, crs=crs,
+        )
+    except CubeWindowError:
+        raise
+    except (ValueError, KeyError, IndexError) as e:
+        # typed 防线：结构异常（轴/形状/维度不符）→ 422 语义，绝不 500
+        raise CubeWindowError(
+            f"{type(e).__name__}: {e}",
+            code="CUBE_WINDOW_BBOX_INVALID",
+        ) from e
+
+
+async def _cube_point_series_inner(
+    session_id: str,
+    ref: str,
+    *,
+    lon: float,
+    lat: float,
+    variables: Optional[Sequence[str]],
+    crs: str,
+) -> Dict[str, Any]:
     from app.services.lakehouse.cube_service import (
         read_session_cube_window,
         read_session_labeled_window,
@@ -426,6 +495,12 @@ async def cube_point_series(
 
     times = _axis_time_labels(attrs, root)
     n_t = len(times) or 1
+    if n_t > MAX_SERIES_STEPS:
+        raise CubeWindowError(
+            f"cube declares {n_t} time steps — point series is bounded to "
+            f"{MAX_SERIES_STEPS} per request (split the axis or use compare)",
+            code="CUBE_WINDOW_BBOX_INVALID",
+        )
     slices = {"time": slice(0, n_t), "y": slice(row, row + 1),
               "x": slice(col, col + 1)}
     if attrs.get("labeled"):
@@ -442,16 +517,39 @@ async def cube_point_series(
         )
         raw = result.get("bands") or {}
     series: Dict[str, Any] = {}
+    # 变量维度表（time 轴按变量自身 dims 定位 —— 与 compare 同纪律）。
+    var_dims: Dict[str, List[str]] = {}
+    for name, spec in (projection.get("variables") or {}).items():
+        vd = spec.get("dims") if isinstance(spec, Mapping) else (spec or [])
+        var_dims[str(name)] = [str(d) for d in vd]
+    if not attrs.get("labeled"):
+        for name in wanted:
+            var_dims.setdefault(str(name), ["time", "band", "y", "x"])
     for name in wanted:
         if name not in raw:
             continue
-        cube = np.asarray(raw[name], dtype="float64").reshape(n_t, -1)
+        dims = var_dims.get(str(name)) or []
+        if "time" not in dims:
+            raise CubeWindowError(
+                f"variable {name!r} has dims {dims} without a time axis — "
+                "point series is undefined for it",
+                code="CUBE_WINDOW_BBOX_INVALID",
+            )
+        arr = np.asarray(raw[name], dtype="float64")
+        t_axis = dims.index("time")
+        # 沿 time 轴取该 cell 的全时相序列（其余轴恰为 1）。
+        axis_values = np.take(arr, indices=range(n_t), axis=t_axis) \
+            if t_axis < arr.ndim else arr
+        flat = np.reshape(axis_values, (n_t, -1))[:, 0]
         per_nd = attrs.get("nodata_per_variable")
         nd = per_nd.get(str(name)) if isinstance(per_nd, Mapping) else None
         if nd is None:
             nd = attrs.get("nodata")
+        if nd is None:
+            # V6：nodata 在合成投影（labeled_projection_from_store 回填）。
+            nd = projection.get("nodata")
         values: List[Optional[float]] = []
-        for v in cube[:, 0]:
+        for v in flat:
             if not np.isfinite(v) or (nd is not None
                                       and abs(v - float(nd)) <= max(1e-6, abs(float(nd)) * 1e-6)):
                 values.append(None)

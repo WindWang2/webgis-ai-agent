@@ -233,6 +233,9 @@ async def freeze_cube_window(
             owner_token=owner_token,
             mutation_id=req.mutation_id,
             colormap=req.colormap,
+            # HTTP 路径恒走 owner_token 校验（trusted_dispatch 仅 @tool
+            # 面 —— resolve_source 契约）。
+            trusted_dispatch=False,
         )
     except CubeWindowError as e:
         raise _http_from(

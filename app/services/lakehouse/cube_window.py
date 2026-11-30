@@ -36,6 +36,7 @@ import logging
 import math
 import os
 import threading
+import warnings
 from collections import OrderedDict
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -242,6 +243,16 @@ def _reject_antimeridian(minx: float, maxx: float) -> None:
         )
 
 
+def _normalize_crs(crs: str) -> str:
+    """CRS 别名归一（裸 "4326" → "EPSG:4326" —— rasterio 的
+    ``CRS.from_string`` 不接受无命名空间的数字串，直接传会得到误导性的
+    transform-failed 422）。"""
+    text = str(crs).strip()
+    if text and text[0].isdigit():
+        return f"EPSG:{text}"
+    return text
+
+
 def _transform_bbox(
     bbox: Tuple[float, float, float, float], src_crs: str, dst_crs: str,
 ) -> Tuple[float, float, float, float]:
@@ -251,7 +262,8 @@ def _transform_bbox(
 
     try:
         left, bottom, right, top = transform_bounds(
-            CRS.from_string(src_crs), CRS.from_string(dst_crs),
+            CRS.from_string(_normalize_crs(src_crs)),
+            CRS.from_string(_normalize_crs(dst_crs)),
             bbox[0], bbox[1], bbox[2], bbox[3],
         )
     except Exception as e:  # noqa: BLE001 — rasterio 异常族归一 typed
@@ -501,8 +513,11 @@ def _decimate_grid(arr: np.ndarray, method: str, out_size: int) -> np.ndarray:
         )
     th, tw = int(work.shape[-2]) // ys, int(work.shape[-1]) // xs
     blocks = work.reshape(work.shape[:-2] + (th, ys, tw, xs))
-    axes = (-3, -1) if work.ndim == 3 else (-3, -1)
-    with np.errstate(invalid="ignore"):
+    axes = (-3, -1)
+    with np.errstate(invalid="ignore"), warnings.catch_warnings():
+        # 全缺块触发 numpy "Mean of empty slice" RuntimeWarning —— 语义
+        # 即 NaN 输出（期望行为），抑制噪声（-W error 下不误伤）。
+        warnings.simplefilter("ignore", RuntimeWarning)
         out = np.nanmean(blocks, axis=axes)
     return out
 
@@ -844,6 +859,14 @@ def _open_viewport_sync(
             "viewport does not intersect the cube grid",
             code="CUBE_WINDOW_NO_INTERSECTION",
         )
+    # 索引越界钳制如实披露（请求回显保留原值 —— 两者并列可辨）。
+    clamp_notes = [
+        f"{d} index slice clamped to [{int(s.start)}, {int(s.stop)}) "
+        f"of {int(size_of.get(d, 0))}"
+        for d, s in clamped.items()
+        if int(s.start) != int(slices[d].start)
+        or int(s.stop) != int(slices[d].stop)
+    ]
 
     # 变量请求（typed；V6 = band 名，labeled = 投影变量名）
     var_names = (
@@ -1043,7 +1066,7 @@ def _open_viewport_sync(
         variables_receipt[str(name)] = meta
 
     approx_bytes = int(sum(int(arr.nbytes) for arr in payload.values()))
-    warnings: List[str] = []
+    warnings: List[str] = list(clamp_notes)
     if wanted_vars and len(payload) != len(var_names):
         warnings.append("variable post-filter applied after a full-scope "
                         "budget read")

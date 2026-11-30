@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Sequence
 
 import numpy as np
@@ -52,6 +53,7 @@ async def freeze_cube_comparison(
     actor: str = "cube_freeze",
     mutation_id: Optional[str] = None,
     colormap: str = "viridis",
+    trusted_dispatch: bool = True,
 ) -> Dict[str, Any]:
     """比较 → 物化 GTiff → numeric_raster ref → MapSpec 表达层（单事务）。"""
     from app.services.lakehouse.cube_window import CubeWindowError
@@ -70,6 +72,14 @@ async def freeze_cube_comparison(
         raise CubeWindowError(
             "comparison produced no variables to freeze",
             code="CUBE_WINDOW_NO_INTERSECTION",
+        )
+    if len(data) > 1:
+        # G20 单波段连续表达契约：物化 GTiff count=1 —— 多变目会静默
+        # 丢弃（review P1-4）→ typed 拒绝，调用方逐变量冻结。
+        raise CubeWindowError(
+            f"freeze materializes a single variable (single-band expression "
+            f"contract); got {sorted(data)} — freeze one variable at a time",
+            code="CUBE_WINDOW_VARIABLE_UNKNOWN",
         )
 
     # 物化（窗口局部 transform；float32；NaN→nodata）
@@ -94,12 +104,12 @@ async def freeze_cube_comparison(
     revision = expected_revision
     if revision is None:
         revision = await current_revision(session_id)
-    receipt = await commit_expression(
-        session_id, ref_id, layer,
-        request={
+    try:
+        receipt = await commit_expression(
+            session_id, ref_id, layer,
+            request={
             **default_expression_request_from(compare),
             "colormap": colormap,
-            "band_labels": {str(name): f"{operation} {name}" for name in data},
             "provenance": {
                 "kind": "cube_live_window_compare",
                 "source_ref": ref,
@@ -117,12 +127,20 @@ async def freeze_cube_comparison(
                 "warnings": compare.get("warnings") or [],
             },
         },
-        expected_revision=revision,
-        owner_token=owner_token,
-        origin=origin, actor=actor,
-        mutation_id=mutation,
-        trusted_dispatch=True,
-    )
+            expected_revision=revision,
+            owner_token=owner_token,
+            origin=origin, actor=actor,
+            mutation_id=mutation,
+            trusted_dispatch=trusted_dispatch,
+        )
+    except Exception:
+        # 孤儿防护：commit 失败（CAS/表达式拒绝）不得留下无引用 GTiff
+        # （review P2-8 —— DATA_DIR/<session>/raster/ 无界累积）。
+        try:
+            Path(tif_path).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("[cube-freeze] orphan cleanup failed: %s", tif_path)
+        raise
     receipt["freeze"] = {
         "mutation_id": mutation,
         "layer_id": layer,

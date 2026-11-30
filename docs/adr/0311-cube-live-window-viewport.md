@@ -76,16 +76,23 @@ max_cells）——**不含色阶/透明度等表达**（表达全在客户端）
 - 对齐：同 cube 内 A/B 时相同网格（同一 transform）；跨 cube 仅接受
   labeled `require_aligned` 通过的对（V6 对无对齐入口 → typed 拒绝，
   提示先 revise/重建）—— 错位像元永不相减；
-- nodata 联合掩膜 + 除零/无效基 NaN 掩膜（绝不补 0/补 1，回执披露
+- nodata 联合掩膜（回退链：逐变量 `nodata_per_variable` → group attrs
+  `nodata` → V6 合成投影 `nodata` —— V6 cube 的 nodata 写在每 band
+  数组 attrs、group attrs 不携带，与 open/describe 同构回退，绝不让
+  哨兵值当数据）+ 除零/无效基 NaN 掩膜（绝不补 0/补 1，回执披露
   `nan_pixels` 与 `missing_rate`）；
 - 单位：未声明 → warning 诚实 unknown；`assume_compatible` 显式放行
   并永久披露；
 - 锚点全时相序列（`cube_point_series`）：单 cell 读，缺步 null（不补
-  值不插值），CRS 换算 typed。
+  值不插值），CRS 换算 typed；time 轴按变量自身 dims 定位
+  （`(band,time,y,x)` 等不错位），无 time 轴变量 typed 拒绝，单请求
+  ≤64 步（`MAX_SERIES_STEPS`）。
 
 ### 5. 冻结（`lakehouse/cube_freeze.py`）
 
-比较成果 → 有界 GTiff（窗口局部 transform、float32、NaN→nodata 哨兵）
+单变量契约（G20 单波段连续表达 —— 多变目 typed 拒绝，不静默丢弃）；
+commit 失败清理孤儿 GTiff。比较成果 → 有界 GTiff（窗口局部 transform、
+float32、NaN→nodata 哨兵）
 → session `numeric_raster` ref → **G20 `commit_expression` 单事务**
 （UpsertLayerIntent + numeric_raster source 同笔落库；CAS/幂等/stale
 语义全部继承既有契约）。不新建导出/图例管线。`expected_revision=None`
@@ -95,7 +102,9 @@ max_cells）——**不含色阶/透明度等表达**（表达全在客户端）
 
 `webgis_cube_window_{describe,open,series,compare,freeze}`，全部
 `result_size_policy=inline_small` + bounded summary + ref —— **数值
-网格绝不入 LLM 上下文**。`ref:cube/…` 是 disk-cursor（artifact
+网格绝不入 LLM 上下文**。`open` 缺省读源分辨率，`decimate=true` 才
+声明式降采样（能力与描述一致）；session 经 `_resolve_session_id`
+（runtime context 已校验 id，LLM 提供的不一致即拒）。`ref:cube/…` 是 disk-cursor（artifact
 registry 派生路径），args model 字段声明 `json_schema_extra=
 {"ref_cursor": True}` 走既有声明式豁免通道（零 registry 核心改动）。
 freeze 的 G20 错误归一 `CAS_SUPERSEDED` + correction_hint。

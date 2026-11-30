@@ -129,6 +129,7 @@ async def test_freeze_revision_cas_typed(data_dir, freeze_session):
             freeze_session, cube["ref"],
             time_a="2024-01", time_b="2024-02",
             bbox=[100.0, 48.0, 103.0, 50.0],
+            variables=["temp"],
             expected_revision=999,
             mutation_id="freeze-cas-0001",
         )
