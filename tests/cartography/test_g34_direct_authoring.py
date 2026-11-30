@@ -237,7 +237,7 @@ def test_situation_projection_renders_print_authoring_line():
     from app.services.gis_situation.contract import (
         AnalysisContext, CartographicContext, ConstraintsContext,
         DataContext, DeliveryContext, GeographicContext,
-        InteractionContext, MapContext, SituationEvidence, SituationIdentity,
+        InteractionContext, SituationEvidence, SituationIdentity,
         SituationRevision, TemporalContext, UserGoalContext, GISSituation,
     )
     from app.services.gis_situation.compiler import compile_map
