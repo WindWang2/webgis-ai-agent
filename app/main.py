@@ -1262,6 +1262,9 @@ app.include_router(moving_object_routes.router, prefix="/api/v1", tags=["AI对�
 app.include_router(interaction_events_routes.router, prefix="/api/v1", tags=["AI对话"])  # ADR-0227 Interaction IR V1
 app.include_router(situation_views_routes.router, prefix="/api/v1", tags=["AI对话"])  # ADR-0285 situation/turn-chain 只读视图
 app.include_router(view_history_routes.router, prefix="/api/v1", tags=["AI对话"])  # GOAL-20261128-04 视图历史只读投影/锚点/受控恢复
+# GOAL-20261129-02 可复用空间查询视图（预览/CRUD/差异/物化/上图；与 Pi 工具同服务面）
+from app.api.routes import spatial_query_views as spatial_query_views_routes  # noqa: E402
+app.include_router(spatial_query_views_routes.router, prefix="/api/v1", tags=["AI对话"])
 # G05：情境化多方案候选工作台（scenario_harness 只读/采纳面 —— 与 Pi 工具同链）
 from app.api.routes import scenario_harness as scenario_harness_routes  # noqa: E402
 app.include_router(scenario_harness_routes.router, prefix="/api/v1", tags=["AI对话"])

@@ -266,6 +266,14 @@ export const JOURNEYS: JourneyEntry[] = [
     modes: ['mock'],
     owner: 'goal-contextual-view-history',
   },
+  {
+    id: 'j28',
+    file: 'journeys/j28-query-views.journey.ts',
+    title: '空间查询视图：选源 → 条件 → 预览证据 → 保存 → diff → 物化上图',
+    smoke: true,
+    modes: ['mock'],
+    owner: 'goal-spatial-query-views',
+  },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

@@ -130,6 +130,8 @@ DOMAIN_KEYWORDS: dict[str, list[str]] = {
     "dataset": [
         "数据集", "数据源", "上传", "编目", "物化", "属性表", "要素详情", "分页",
         "dataset", "data source", "materialize",
+        # GOAL-20261129-02：可复用空间查询视图
+        "查询视图", "保存为视图", "空间筛选", "query view", "query views",
     ],
     # What-if 情景模拟与空间决策
     "what_if": [

@@ -853,6 +853,24 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/chat/sessions/{session_id}/interaction-events/projection` | Get Interaction Projection | InteractionProjectionResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/situation` | Get Situation View | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/turn-chain` | Get Turn Chain | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/view-history` | Get View History | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/view-history/anchors` | Post View Anchor | object |
+| `DELETE` | `/api/v1/chat/sessions/{session_id}/view-history/anchors/{anchor_id}` | Delete View Anchor | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/view-history/restore/preview` | Post Restore Preview | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/view-history/restore` | Post View Restore | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/preview` | Preview Adhoc Query | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/inspect` | Inspect Source For Query | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/query-views-templates` | List Query View Templates | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views-templates/{template_id}/build` | Build Query View Template | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views` | Save Query View | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/query-views` | List Query Views | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}` | Get Query View | object |
+| `PUT` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}` | Update Query View | object |
+| `DELETE` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}` | Delete Query View | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}/status` | Set Query View Status | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}/preview-diff` | Preview Query View Diff | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}/materialize` | Materialize Query View | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}/apply-layer` | Apply Query View Layer | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/scenario/overview` | Get Scenario Overview | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/scenario/compare` | Get Scenario Compare | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/scenario/candidates` | Post Scenario Candidate | object |
@@ -914,6 +932,10 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/chat/sessions/{session_id}/visual-repairs/apply` | Apply Visual Repair | VisualRepairApplyResponse |
 | `POST` | `/api/v1/chat/sessions/{session_id}/visual-repairs/reject` | Reject Visual Repair | VisualRepairRejectResponse |
 | `POST` | `/api/v1/chat/sessions/{session_id}/visual-snapshots` | Upload Visual Snapshot | VisualScreenshotUploadResponse |
+| `GET` | `/api/v1/chat/sessions/{session_id}/cartography-acceptance` | Get Cartography Acceptance | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-acceptance/preview-check` | Post Preview Check | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-acceptance/verify-artifact` | Post Verify Artifact | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-acceptance/diff` | Post Acceptance Diff | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/visual-context/evidence` | Intake Visual Evidence | VisualEvidenceResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/visual-context/evidence` | List Visual Evidence | VisualEvidenceListResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/visual-context/evidence/{evidence_id}/image` | Read Visual Evidence Image | object |
@@ -1728,6 +1750,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：831（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：853（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

@@ -522,10 +522,14 @@ class MapSpecStore:
         origin: str = "agent",
         actor: str = "mapspec_adapter",
         mutation_id: Optional[str] = None,
+        expected_revision: Optional[int] = None,
     ) -> Dict[str, Any]:
+        # GOAL-20261129-02：expected_revision 透传（origin="user" 的 CAS
+        # 纪律 —— 引擎要求 user 突变必须带期望 revision）。
         res = await self._apply(
             session_id, UpsertLayerIntent(layer=layer, source_data=source_data),
             origin=origin, actor=actor, mutation_id=mutation_id,
+            expected_revision=expected_revision,
         )
         # Find processed layer in updated mapspec
         processed_layer = layer

@@ -195,6 +195,8 @@ export class JourneyWorld {
   uploads: Array<Record<string, unknown>> = [];
   /** Stateful project datasets behind attach/list (#1555 UI attach leg). */
   datasets: Array<Record<string, unknown>> = [];
+  /** Stateful named query views behind /query-views (GOAL-20261129-02). */
+  queryViews: Array<Record<string, unknown>> = [];
   /** Request log for contract assertions (method+path), most recent last. */
   requests: Array<{ method: string; path: string }> = [];
   /**
@@ -699,6 +701,97 @@ export async function installJourneyStubs(page: Page | BrowserContext, world: Jo
     jobs: world.jobs,
     has_active: world.jobs.some((j) => j.active),
     poll_after_ms: null,
+  }));
+
+  // ── query views（GOAL-20261129-02：有界 mock 面，状态收敛在 world）──────
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/[^/]+(\?|$)/, async (url, method) => {
+    if (method !== 'DELETE') {
+      return { success: true, view_id: '', deleted: false };
+    }
+    const vid = url.pathname.split('/query-views/')[1]?.split('?')[0];
+    const idx = world.queryViews.findIndex((v) => v['view_id'] === vid);
+    const expected = url.searchParams.get('expected_revision');
+    if (!expected) {
+      return { success: false, error: 'bad_param', message: 'expected_revision required' };
+    }
+    if (idx >= 0) {
+      world.queryViews.splice(idx, 1);
+    }
+    return { success: true, deleted: true, view_id: vid };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/inspect(\?|$)/, async () => ({
+    success: true,
+    source_ref: 'ref:sqvfc-mock',
+    content_revision: 1,
+    feature_count: 4,
+    fields: { 学生数: 'number', 类型: 'string', 名称: 'string' },
+  }));
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/preview(\?|$)/, async (_url, _method, body) => {
+    const parsed = JSON.parse(body || '{}') as { definition?: string };
+    let def: Record<string, unknown> = {};
+    try { def = JSON.parse(parsed.definition ?? '{}') as Record<string, unknown>; } catch { /* typed 422 面走 error 分支 */ }
+    return {
+      success: true,
+      source_ref: def['source_ref'] ?? 'ref:sqvfc-mock',
+      source_revision: 1,
+      fingerprint: 'fp-mock00000000001',
+      features: [{ type: 'Feature', properties: { _wfid: 'w-1', 名称: '一小' } }],
+      pagination: { next_cursor: null, returned: 1, limit: 10 },
+      evidence: { matched: 1, scanned: 4, invalid_geometry: 0, prefilter_rejected: 0 },
+      total_matching: 1,
+      total_exact: true,
+    };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views(\?|$)/, async (_url, method, body) => {
+    if (method === 'GET') {
+      return { success: true, views: world.queryViews, count: world.queryViews.length };
+    }
+    if (method === 'POST') {
+      const parsed = JSON.parse(body || '{}') as Record<string, unknown>;
+      const row = {
+        view_id: 'v-' + (world.queryViews.length + 1),
+        title: (parsed['title'] as string) || '',
+        status: 'draft',
+        revision: 1,
+        definition_digest: 'dd-mock',
+        fingerprint: 'fp-mock00000000002',
+        source_ref: 'ref:sqvfc-mock',
+        source_revision: 1,
+        snapshot: null,
+      };
+      world.queryViews.push(row);
+      return { success: true, ...row };
+    }
+    return { success: true, views: [], count: 0 };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/[^/]+\/preview-diff(\?|$)/, async () => ({
+    success: true,
+    stale: false,
+    mutation: 'none',
+    diff: { added_count: 0, removed_count: 0, changed_count: 0, unchanged_count: 1 },
+    compile: { field_eligibility: 'eligible' },
+  }));
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/[^/]+\/materialize(\?|$)/, async (url) => {
+    const vid = url.pathname.split('/query-views/')[1]?.split('/')[0];
+    const row = world.queryViews.find((v) => v['view_id'] === vid);
+    if (row) {
+      row['snapshot'] = { ref_id: 'ref:sqv-mock0001', feature_count: 1, source_revision: 1 };
+    }
+    return {
+      success: true,
+      snapshot_ref: 'ref:sqv-mock0001',
+      feature_count: 1,
+      content_digest: 'cd-mock',
+      idempotent_reuse: false,
+      source_revision: 1,
+    };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/[^/]+\/apply-layer(\?|$)/, async () => ({
+    success: true,
+    layer_id: 'sqv-v-1',
+    condition_note: '学生数 >= 550 且 范围内',
+    feature_count: 1,
+    snapshot_ref: 'ref:sqv-mock0001',
   }));
 
   // ── layers ───────────────────────────────────────────────────────────────
