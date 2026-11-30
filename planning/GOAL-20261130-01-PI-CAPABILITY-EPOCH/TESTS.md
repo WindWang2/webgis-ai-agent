@@ -55,6 +55,15 @@ LLM_API_KEY=test-key-not-real OMP_NUM_THREADS=2`。
 本线已将恢复语义统一为"saved=None 亦重置注入点（manifest 惰性重建默认态）+
 ring 重置"，未加重污染。
 
+## 额外基线门禁（与 master 输出逐字相同 → 非本线）
+
+- `python scripts/debt_ratchet.py check`：god_modules registry.py
+  2101→2243 / remote_sensing.py 2675→2731 超 slack —— master 基线树
+  同输出（ratchet 基线需随 #2300-#2310 更新，非本线义务）。
+- `python scripts/check_dependency_bounds.py`：FAIL 5 处（含 pypdf
+  lock 7.1.1 vs 约束 >=7.2.0 漂移——#2310 dependabot 改约束未同步
+  lock），master 基线树同输出。
+
 ## 真实/fixture/mock 边界
 
 - 真实：vendor rpc-entry 子进程、webgis-tools 扩展、/pi-tools/execute（真实
