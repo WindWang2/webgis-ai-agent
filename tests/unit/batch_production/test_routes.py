@@ -209,6 +209,99 @@ class TestBatchRoutes:
         assert resp.json()["detail"]["code"] == "MODEL_NOT_PUBLISHED"
 
 
+@pytest.fixture
+def submit_env(client_env, monkeypatch, tmp_path):
+    """db_session(sync) 与 get_async_db(async) 指向**同一** sqlite 文件。
+
+    submit/eager 执行链走 sync db_session（jobs 惯例）；detail/
+    children 路由走 async session（get_for_owner 是 async）。
+    """
+    client, ref = client_env
+    db_path = tmp_path / "batch_submit_e2e.db"
+    url_sync = f"sqlite:///{db_path}"
+    fac = _factory_at(url_sync)
+    import contextlib
+
+    @contextlib.contextmanager
+    def fake_db_session():
+        db = fac()
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    # submit/worker/executor 各自 import 了 db_session（模块级绑定 +
+    # 惰性读取并存）—— 全部替换（tests/jobs/test_job_celery_e2e.py 同法）
+    monkeypatch.setattr("app.tools._utils.db_session", fake_db_session)
+    monkeypatch.setattr("app.services.jobs.submit.db_session",
+                        fake_db_session)
+    monkeypatch.setattr("app.services.jobs.worker._default_session_factory",
+                        fake_db_session)
+
+    # runtime/authoring 单例重绑到**同一** fac（client_env 的单例绑的是
+    # 它自己的临时库 —— 实例行必须与本测试的 analysis_tasks 同库）。
+    from app.services.workflow_runtime import service as SV
+    from app.services.workflow_runtime.registry import PackageRegistry
+    from app.services.workflow_runtime.reuse import ReuseIndex
+    from app.services.workflow_runtime.store import InstanceStore
+    from app.services.model_authoring.service import ModelAuthoringService
+    from app.services.model_authoring.store import ModelDraftStore
+
+    runtime2 = SV.WorkflowRuntimeService(
+        store=InstanceStore(factory=fac),
+        registry=PackageRegistry(factory=fac),
+        reuse_index=ReuseIndex(factory=fac))
+    authoring2 = ModelAuthoringService(
+        store=ModelDraftStore(session_factory=fac), runtime=runtime2)
+    import app.services.model_authoring.service as MAS
+    import app.services.workflow_runtime.service as WRS
+
+    monkeypatch.setattr(MAS, "_service", authoring2, raising=False)
+    monkeypatch.setattr(WRS, "_service", runtime2, raising=False)
+    _publish_route_model(authoring2, scope_for_tester())
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    aengine = create_async_engine(f"sqlite+aiosqlite:///{db_path}")
+    amaker = async_sessionmaker(aengine, expire_on_commit=False)
+
+    async def _fake_async_db():
+        async with amaker() as session:
+            yield session
+
+    from fastapi import FastAPI
+
+    from app.core.auth import get_current_user_optional, get_owner_token
+    from app.core.database import get_async_db
+
+    test_app = FastAPI()
+    test_app.include_router(batch_runs_routes.router, prefix="/api/v1")
+
+    async def _fake_user():
+        return {"user_id": "tester", "org_id": None}
+
+    async def _fake_token() -> str:
+        return "test-token"
+
+    test_app.dependency_overrides[get_current_user_optional] = _fake_user
+    test_app.dependency_overrides[get_owner_token] = _fake_token
+    test_app.dependency_overrides[get_async_db] = _fake_async_db
+
+    from app.services.workflow_runtime.store import InstanceStore as _IS
+
+    monkeypatch.setattr(batch_runs_routes, "_children_store",
+                        lambda: _IS(factory=fac), raising=False)
+
+    from starlette.testclient import TestClient as _TC
+
+    return _TC(test_app), ref
+
+
 class TestBatchSubmitE2E:
     """submit → eager 执行 → receipts（真实 Celery eager + 真实模型执行）。
 
@@ -216,97 +309,7 @@ class TestBatchSubmitE2E:
     simulation —— 任务体全代码路径真实；无独立 worker 进程/broker。
     """
 
-    @pytest.fixture
-    def submit_env(self, client_env, monkeypatch, tmp_path):
-        """db_session(sync) 与 get_async_db(async) 指向**同一** sqlite 文件。
 
-        submit/eager 执行链走 sync db_session（jobs 惯例）；detail/
-        children 路由走 async session（get_for_owner 是 async）。
-        """
-        client, ref = client_env
-        db_path = tmp_path / "batch_submit_e2e.db"
-        url_sync = f"sqlite:///{db_path}"
-        fac = _factory_at(url_sync)
-        import contextlib
-
-        @contextlib.contextmanager
-        def fake_db_session():
-            db = fac()
-            try:
-                yield db
-                db.commit()
-            except Exception:
-                db.rollback()
-                raise
-            finally:
-                db.close()
-
-        # submit/worker/executor 各自 import 了 db_session（模块级绑定 +
-        # 惰性读取并存）—— 全部替换（tests/jobs/test_job_celery_e2e.py 同法）
-        monkeypatch.setattr("app.tools._utils.db_session", fake_db_session)
-        monkeypatch.setattr("app.services.jobs.submit.db_session",
-                            fake_db_session)
-        monkeypatch.setattr("app.services.jobs.worker._default_session_factory",
-                            fake_db_session)
-
-        # runtime/authoring 单例重绑到**同一** fac（client_env 的单例绑的是
-        # 它自己的临时库 —— 实例行必须与本测试的 analysis_tasks 同库）。
-        from app.services.workflow_runtime import service as SV
-        from app.services.workflow_runtime.registry import PackageRegistry
-        from app.services.workflow_runtime.reuse import ReuseIndex
-        from app.services.workflow_runtime.store import InstanceStore
-        from app.services.model_authoring.service import ModelAuthoringService
-        from app.services.model_authoring.store import ModelDraftStore
-
-        runtime2 = SV.WorkflowRuntimeService(
-            store=InstanceStore(factory=fac),
-            registry=PackageRegistry(factory=fac),
-            reuse_index=ReuseIndex(factory=fac))
-        authoring2 = ModelAuthoringService(
-            store=ModelDraftStore(session_factory=fac), runtime=runtime2)
-        import app.services.model_authoring.service as MAS
-        import app.services.workflow_runtime.service as WRS
-
-        monkeypatch.setattr(MAS, "_service", authoring2, raising=False)
-        monkeypatch.setattr(WRS, "_service", runtime2, raising=False)
-        _publish_route_model(authoring2, scope_for_tester())
-
-        from sqlalchemy.ext.asyncio import async_sessionmaker
-        from sqlalchemy.ext.asyncio import create_async_engine
-
-        aengine = create_async_engine(f"sqlite+aiosqlite:///{db_path}")
-        amaker = async_sessionmaker(aengine, expire_on_commit=False)
-
-        async def _fake_async_db():
-            async with amaker() as session:
-                yield session
-
-        from fastapi import FastAPI
-
-        from app.core.auth import get_current_user_optional, get_owner_token
-        from app.core.database import get_async_db
-
-        test_app = FastAPI()
-        test_app.include_router(batch_runs_routes.router, prefix="/api/v1")
-
-        async def _fake_user():
-            return {"user_id": "tester", "org_id": None}
-
-        async def _fake_token() -> str:
-            return "test-token"
-
-        test_app.dependency_overrides[get_current_user_optional] = _fake_user
-        test_app.dependency_overrides[get_owner_token] = _fake_token
-        test_app.dependency_overrides[get_async_db] = _fake_async_db
-
-        from app.services.workflow_runtime.store import InstanceStore as _IS
-
-        monkeypatch.setattr(batch_runs_routes, "_children_store",
-                            lambda: _IS(factory=fac), raising=False)
-
-        from starlette.testclient import TestClient as _TC
-
-        return _TC(test_app), ref
 
     def test_submit_runs_children_and_writes_receipts(self, submit_env) -> None:
         client, ref = submit_env
@@ -344,3 +347,32 @@ class TestBatchSubmitE2E:
         assert r2.status_code == 200
         assert r2.json()["idempotent_reuse"] is True
         assert r2.json()["job_id"] == r1.json()["job_id"]
+
+
+class TestBatchSummaryE2E:
+    def test_summary_totals_from_real_outputs(self, submit_env) -> None:
+        """真实模型输出 → row_count 汇总（region_disjoint 才求和）。"""
+        client, ref = submit_env
+        body = _plan_body(ref, children=2)
+        body["summary_fields"] = [{"node_id": "out",
+                                   "field": "row_count",
+                                   "unit": "count"}]
+        body["region_disjoint"] = True
+        resp = client.post("/api/v1/batch-runs/submit", json=body)
+        assert resp.status_code == 200, resp.text
+        job_id = resp.json()["job_id"]
+        detail = client.get(f"/api/v1/batch-runs/{job_id}").json()
+        summary = detail.get("summary") or {}
+        assert summary.get("counts", {}).get("succeeded") == 2
+        totals = summary.get("totals") or {}
+        assert totals.get("row_count", {}).get("sum") == 2, totals
+        assert totals["row_count"]["unit"] == "count"
+        assert detail.get("summary_ref"), "summary ref 已登记"
+        # 拒绝求和路径：不声明 disjoint
+        body2 = _plan_body(ref, children=2)
+        body2["summary_fields"] = body["summary_fields"]
+        r2 = client.post("/api/v1/batch-runs/submit", json=body2)
+        d2 = client.get(f"/api/v1/batch-runs/{r2.json()['job_id']}").json()
+        s2 = d2.get("summary") or {}
+        assert s2.get("totals") == {}
+        assert s2.get("totals_reason") == "region_disjoint_false"

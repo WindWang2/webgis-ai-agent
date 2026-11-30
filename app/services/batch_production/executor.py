@@ -453,6 +453,24 @@ async def _drive(
             pass
 
     final = _projection(list(receipts.values()), manifest, phase="final")
+    # 汇总投影（WP3）：真实 receipts 聚合 + 诚实可比性；summary ref 落
+    # source session（有界表）。失败证据化，绝不阻断批次终态。
+    try:
+        from app.services.batch_production.summary import build_summary
+
+        summary = await build_summary(manifest, list(receipts.values()))
+        summary_ref = await _store_summary_ref(manifest, summary)
+        final["batch"]["summary"] = {
+            "rows": summary["rows"][:50],
+            "counts": summary["counts"],
+            "totals": summary["totals"],
+            "totals_reason": summary["totals_reason"],
+            "denominator_note": summary["denominator_note"],
+        }
+        final["batch"]["summary_ref"] = summary_ref
+    except Exception as exc:  # noqa: BLE001 — 汇总失败不吞批次成功
+        logger.warning("[batch] summary build failed job=%s: %s", job_id, exc)
+        final["batch"]["summary_error"] = str(exc)[:160]
     _persist(job_id, final)
     if state["cancelled"]:
         raise OperationCancelled("batch cancelled by owner")
@@ -532,6 +550,26 @@ def _projection(receipts: Any, manifest: Dict[str, Any],
         "children": items,
         **summarize_receipts(items),
     }
+
+
+async def _store_summary_ref(manifest: Dict[str, Any],
+                             summary: Dict[str, Any]) -> str:
+    """有界汇总表 → source session ref（用户可从批次详情 drill 到原始 ref）。"""
+    from app.services.session_data import session_data_manager
+
+    payload = {
+        "kind": "batch_production_summary_v1",
+        "plan_fingerprint": manifest.get("plan_fingerprint", ""),
+        "model_slug": manifest.get("model_slug", ""),
+        "rows": summary["rows"],
+        "counts": summary["counts"],
+        "totals": summary["totals"],
+        "totals_reason": summary["totals_reason"],
+        "denominator_note": summary["denominator_note"],
+    }
+    return await session_data_manager.store(
+        manifest.get("source_session_id") or "", payload,
+        prefix="batch_summary")
 
 
 def _persist(job_id: int, payload: Dict[str, Any]) -> None:

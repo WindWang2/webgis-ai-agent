@@ -71,6 +71,8 @@ class BatchRunDetailResponse(BaseModel):
     children_total: int = 0
     counts: Dict[str, Any] = Field(default_factory=dict)
     batch_meta: Dict[str, Any] = Field(default_factory=dict)
+    summary: Optional[Dict[str, Any]] = None
+    summary_ref: Optional[str] = None
     poll_url: str = ""
     cancel_url: str = ""
 
@@ -240,6 +242,11 @@ async def get_batch_run(
         children_total=len(children),
         counts=dict(summary.get("counts") or {}),
         batch_meta=dict(summary.get("batch") or {}),
+        summary=(summary.get("batch") or {}).get("summary")
+        if isinstance((summary.get("batch") or {}).get("summary"), dict)
+        else None,
+        summary_ref=str((summary.get("batch") or {}).get("summary_ref")
+                        or "") or None,
         poll_url=f"/api/v1/batch-runs/{job_id}",
         cancel_url=f"/api/v1/tasks/jobs/{job_id}",
     )
