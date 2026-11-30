@@ -7,8 +7,10 @@
 定量比较一个实际区域或像元，并冻结成可复现专题图。区别于 ADR-0141 的一次性
 window canvas 与整帧播放器：**可持续导航的多维栅格数据交付 + 视图—分析一致性**。
 
-- 基线 SHA：`5c3d95a4f9e94f90202722ee7de87ca9cc6ca7d7`（origin/master，#2299 merge）
-- 本线 HEAD：见 PR commits（20 commits；R1 闭环 `0644a707b`，R2 闭环 `83b1fa0ae`）
+- 基线 SHA（启动）：`5c3d95a4f9e94f90202722ee7de87ca9cc6ca7d7`（#2299 merge）
+- PR 前基线（rebase 后）：`3e39658b2dafa1aaf02467ac98e582a4da382c75`（01–04 线
+  PR 全部合并后；本线已 rebase，22 commits）
+- R1 闭环 `0644a707b`；R2 闭环 `83b1fa0ae`；ADR 改号 `4d454ec6b`（0311→0312）
 - vendor/pi pin：`fb0fe823539f6d04850f6e34748c01f01f212e1f`（v1.7.0，未改）
 - worktree：`/home/kevin/projects/webgis/webgis-raster-cube-live-window-20261129T164158Z`
 - 分支：`zcode/goal-raster-cube-live-window-20261129-20261129T164158Z`
@@ -64,11 +66,14 @@ window canvas 与整帧播放器：**可持续导航的多维栅格数据交付 
 - `playwright e2e/journeys/j31-cube-live-window.journey.ts` → **1 passed**（mock 档实测）
 - `ruff check`（本线文件）0；仓库级基线债务（rs_cube E741×5、tests/** 20 项）
   未动；本线所有权邻域 `raster_tile_service.py` F401 已清
-- 已知基线门禁红（BASE_SHA 同败，非本线引入）：endpoint-scope-matrix 余 368 条
-  他线债务（本线 5 条已登记）、api_compatibility 快照漂移（`mapspec/mutations`
-  的 `apply_trajectory_product` —— 02 线已合并代码未刷快照；本线 additive 未碰
-  快照，避免抢写他线）、capability_registry_parity 26 条（独立 reviewer 在
-  base 实测同集合，无一涉及本线工具）
+- 已知门禁红（**新 master 基线同败**，非本线引入；均经 base worktree 实测）：
+  `endpoint-scope-matrix` 余 368 条他线债务（本线 5 条已登记）；
+  `api_compatibility` OpenAPI 快照漂移（`mapspec/mutations` 的
+  `apply_trajectory_product` —— 02 线已合并代码未刷快照；本线 additive 未碰
+  共享快照）；`capability_registry_parity` 26 条（无一涉及本线工具）；
+  前端 `tsc` 2 处错误在 02 线 `j28-query-views.journey.ts`（其合并债务）；
+  `mixed_map_export::test_png_real_rasterization` 仍红（04 线制图导出版面
+  敏感断言，新旧 base 同败）。
 
 ## 基准（J2，同机同数据同配置，样本 N=3 <10 → 仅中位数）
 
