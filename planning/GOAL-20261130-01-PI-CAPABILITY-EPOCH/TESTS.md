@@ -10,7 +10,7 @@ LLM_API_KEY=test-key-not-real OMP_NUM_THREADS=2`。
 
 | 文件 | 数量 | 覆盖 |
 |---|---|---|
-| tests/unit/test_pi_capability_epoch.py | 9 | D1 anchored refresh（red→green：修复前 generation 逐位相同 `3706…==3706…`）、无锚 no-op、编译中非阻塞、D2 同名 schema/权限翻 generation（red→green：v4 断言 `4==5` 失败）、kill switch、状态词表矩阵、ring 有界/隐私、diff 分桶、worker 防御式 unknown、池不构建、digest 段、refresh_evidence |
+| tests/unit/test_pi_capability_epoch.py | 14（含 R1 修复后确定性 blocked 分支重写） | D1 anchored refresh（red→green：修复前 generation 逐位相同 `3706…==3706…`）、无锚 no-op、编译中非阻塞、D2 同名 schema/权限翻 generation（red→green：v4 断言 `4==5` 失败）、kill switch、状态词表矩阵、ring 有界/隐私、diff 分桶、worker 防御式 unknown、池不构建、digest 段、refresh_evidence |
 | tests/unit/test_pi_capability_epoch_workers.py | 4 | WP3 A/B/C（不误杀/不误报/安全换代/同代不重复回收）、回收失败保留 worker + honest unavailable、旧 receipt/grant 不跨 turn + 容量逐出 typed EVICTED、撤销工具 typed UNKNOWN_TOOL |
 | tests/unit/test_pi_capability_epoch_lifecycle.py | 1 | 扩展激活/停用 → generation 位移 + ring 证据（extension:<id>.<event>，added/removed） |
 | tests/unit/workflow_runtime/test_package_deprecate.py | 4 | D6 弃用契约（弃用后 require_published 显式版本不可得——red→green、不可逆/仅 published、新版本绕行、service typed + 幂等） |
@@ -63,6 +63,15 @@ ring 重置"，未加重污染。
 - `python scripts/check_dependency_bounds.py`：FAIL 5 处（含 pypdf
   lock 7.1.1 vs 约束 >=7.2.0 漂移——#2310 dependabot 改约束未同步
   lock），master 基线树同输出。
+
+## R1 修复后复验（2026-12-01，commit 25033607d）
+
+- 受影响车道 3251 passed / 1 skipped（capability epoch 全家 +
+  cancellation_unified + workflow_runtime + model_authoring +
+  extensions_platform + session_runtime_view + surface_refresh + perf）。
+- journey（PI_JOURNEY_E2E=1）1 passed；vitest（epoch 卡）3 passed。
+- 新增断言：blocked 分支确定性钉死 requires/note；bridge=None 的
+  capability_epoch 诚实降级；deprecate 并发幂等回读。
 
 ## 真实/fixture/mock 边界
 
