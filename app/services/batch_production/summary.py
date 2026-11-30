@@ -63,9 +63,11 @@ async def extract_metric(
     if payload is None:
         return None, "output_unreadable"
     try:
-        if len(str(payload)) > _MAX_PAYLOAD_BYTES:
+        from app.lib.json_size import estimate_json_bytes
+
+        if estimate_json_bytes(payload) > _MAX_PAYLOAD_BYTES:
             return None, "output_unreadable"
-    except TypeError:
+    except Exception:  # noqa: BLE001 — 计长失败按未超限处理（后续形态裁决）
         pass
     return _scalar_from_payload(field, payload)
 

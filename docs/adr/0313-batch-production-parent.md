@@ -27,4 +27,4 @@ what-if 多方案采纳（scenario_harness）、atlas 图册、export batch 队�
 ## 后果
 
 - 生产批次第一次拥有可验证的父子关系、逐实例审计链与诚实汇总；重复/失败/取消的语义全部继承既有 job/实例状态机，无平行真相。
-- 已知边界：子实例输入为运行期复制（大载荷会有复制开销，≤16 refs/child 有界）；workflow 级复用对**参数不同**的 child 不共享计算（指纹含参数，正确行为），相同参数 child 串行执行才命中（并发窗口内第二实例尚未落缓存属诚实 miss）；栅格类 child 走 geocompute 通道的 tile 级复用不受本 ADR 影响。
+- 已知边界：执行 manifest 以 session ref 承载（行内 JSON 受 jobs redaction 20 项截断）——session TTL/驱逐期与批次排队时延的交叠窗口存在 `MANIFEST_UNAVAILABLE` typed 失败风险（重提交即恢复；durable 化列后续改造）；子实例输入为运行期复制（大载荷会有复制开销，≤16 refs/child 有界）；workflow 级复用对**参数不同**的 child 不共享计算（指纹含参数，正确行为），相同参数 child 串行执行才命中（并发窗口内第二实例尚未落缓存属诚实 miss）；栅格类 child 走 geocompute 通道的 tile 级复用不受本 ADR 影响。
