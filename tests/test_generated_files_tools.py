@@ -120,7 +120,8 @@ async def test_batch_eligibility_reports_rejections(tool_env, monkeypatch):
         file_ids=["ref:export/result.pdf", "report:missing"], session_id="owned")
     assert result["status"] == "success"
     assert [a["file_id"] for a in result["accepted"]] == ["ref:export/result.pdf"]
-    assert result["rejected"][0]["error"] in ("not_found", "forbidden_session")
+    # R1-B F-5：拒绝理由统一枚举（不外泄存在性细分）。
+    assert result["rejected"][0]["error"] == "not_available"
     assert "hint" in result and "ticket_url" not in str(result)
 
 

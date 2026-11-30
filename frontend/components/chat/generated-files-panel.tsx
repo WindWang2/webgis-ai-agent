@@ -5,7 +5,7 @@ import { ArrowLeft, Download, File, FileText, FolderOpen, LoaderCircle, Map, Pac
 import { EmptyState } from '@/components/shared/empty-state';
 import { IconButton } from '@/components/shared/icon-button';
 import { InlineNotice } from '@/components/shared/inline-notice';
-import { apiFetch } from '@/lib/api/transport';
+import { ApiError, apiFetch } from '@/lib/api/transport';
 import { downloadWithTicketFallback, triggerNativeDownload } from '@/lib/api/authenticated-download';
 import { filesFromMessages, generatedFileKey, isDownloadableFile, listGeneratedFiles, mergeGeneratedFiles, type GeneratedFile } from '@/lib/api/generated-files';
 import { useLocale, useT } from '@/lib/i18n/useT';
@@ -27,12 +27,16 @@ const STATUS_TONE: Record<string, string> = {
   failed: 'text-status-danger',
   cancelled: 'text-ink-muted',
   expired: 'text-ink-muted',
-  superseded: 'text-ink-muted',
-  stale: 'text-ink-muted',
+  superseded: 'text-status-warning',
+  stale: 'text-status-warning',
   corrupt: 'text-status-danger',
   unavailable: 'text-ink-muted',
   unknown: 'text-ink-muted',
 };
+
+// R1-C P2：per-(locale, digits) 缓存 formatter（10k 行列表每 render 新建
+// Intl.NumberFormat 的主线程/GC 开销）。
+const nfCache: Record<string, Intl.NumberFormat> = {};
 
 function formatBytes(bytes: number, locale: string): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -42,7 +46,14 @@ function formatBytes(bytes: number, locale: string): string {
     value /= 1024;
     unit += 1;
   }
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: value >= 100 || unit === 0 ? 0 : 1 }).format(value)} ${units[unit]}`;
+  const digits = value >= 100 || unit === 0 ? 0 : 1;
+  const key = `${locale}:${digits}`;
+  let nf = nfCache[key];
+  if (!nf) {
+    nf = new Intl.NumberFormat(locale, { maximumFractionDigits: digits });
+    nfCache[key] = nf;
+  }
+  return `${nf.format(value)} ${units[unit]}`;
 }
 
 export function GeneratedFilesPanel(props: GeneratedFilesPanelProps) {
@@ -66,6 +77,8 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchError, setBatchError] = useState<string | null>(null);
+  // R1-C P3：native 分支一次性"已发起下载"播报（不虚报落盘结果）。
+  const [startedNotice, setStartedNotice] = useState<string | null>(null);
   const batchAbort = useRef<AbortController | null>(null);
   const pinStorageKey = sessionId ? 'webgis.generated-files.pins.v1:' + encodeURIComponent(sessionId) : null;
   const [pinned, setPinned] = useState<Set<string>>(() => {
@@ -104,6 +117,18 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
   const loading = !!sessionId && catalog?.revision !== revision;
   const messageFiles = useMemo(() => filesFromMessages(messages), [messages]);
   const files = useMemo(() => mergeGeneratedFiles(catalog?.files ?? [], messageFiles), [catalog, messageFiles]);
+  // R1-C P2：目录刷新后剪枝幽灵选择（failed/corrupt 化的 id 不再入包）。
+  useEffect(() => {
+    setSelected(previous => {
+      const next = new Set(
+        [...previous].filter(id =>
+          files.some(file => file.id === id && isDownloadableFile(file) && file.source !== 'chat'),
+        ),
+      );
+      return next.size === previous.size ? previous : next;
+    });
+  }, [files]);
+
   const formats = [...new Set(files.map(file => file.format.toUpperCase()).filter(Boolean))].sort();
   const needle = query.trim().toLocaleLowerCase(locale);
   const visible = files.filter(file =>
@@ -144,7 +169,11 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
     setBatchBusy(true);
     setBatchError(null);
     try {
-      const response = await apiFetch<{ archive_url: string | null }>(
+      const response = await apiFetch<{
+        archive_url: string | null;
+        archive_omitted?: boolean;
+        rejected: { file_id: string; error: string }[];
+      }>(
         '/api/v1/files/batch-collection',
         {
           method: 'POST',
@@ -153,15 +182,29 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
           signal: controller.signal,
         },
       );
+      // R1-C P2：typed rejected 如实呈现（3 选 1 入包不再静默）。
+      const rejectedCount = response.rejected?.length ?? 0;
       if (response.archive_url) {
         // 已发起收取包下载 —— 浏览器落盘结果不在前端可观测面。
         triggerNativeDownload(response.archive_url);
         setSelected(new Set());
+        setBatchError(rejectedCount > 0
+          ? t('batchPartial', { count: rejectedCount })
+          : null);
+        setStartedNotice(t('downloadStarted', { name: t('batchArchive') }));
+      } else if (response.archive_omitted) {
+        setBatchError(t('batchOmitted'));
       } else {
         setBatchError(t('batchNone'));
       }
-    } catch {
-      if (!controller.signal.aborted) setBatchError(t('batchError'));
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        if (err instanceof ApiError && err.status === 401) {
+          setBatchError(t('authRequired'));
+        } else {
+          setBatchError(t('batchError'));
+        }
+      }
     } finally {
       if (!controller.signal.aborted) setBatchBusy(false);
       batchAbort.current = null;
@@ -173,20 +216,31 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
     const controller = new AbortController();
     currentDownload.current = controller;
     setFailedDownload(null);
+    setStartedNotice(null);
     setDownloading(file.id);
     try {
       // GOAL-20261130-02：大文件走票据+原生导航（字节不进 JS 堆，浏览器
       // 接管进度/续传）；小文件保持 Blob 路径。native 分支成功即"已发起
       // 下载"——浏览器落盘结果不在前端可观测面，不虚报"已保存"。
-      await downloadWithTicketFallback(file.id, {
+      const channel = await downloadWithTicketFallback(file.id, {
         url: file.download_url,
         fallbackFilename: file.name,
         ownerToken,
         signal: controller.signal,
         sizeBytes: file.size_bytes,
       });
-    } catch {
-      if (!controller.signal.aborted) setFailedDownload(file.name);
+      if (channel === 'native' && !controller.signal.aborted) {
+        setStartedNotice(t('downloadStarted', { name: file.name }));
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        // R1-C P2：401 给可操作文案（先登录/重开会话），其余归"请重试"。
+        if (err instanceof ApiError && err.status === 401) {
+          setFailedDownload(t('authRequired'));
+        } else {
+          setFailedDownload(file.name);
+        }
+      }
     } finally {
       if (!controller.signal.aborted) setDownloading(null);
       currentDownload.current = null;
@@ -225,27 +279,32 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
         {loading && <p role="status" className="px-3 py-2 text-meta text-ink-muted">{t('loading')}</p>}
         {catalog?.failed && !loading && <InlineNotice variant="error" className="m-3">{t('loadError')}</InlineNotice>}
         {failedDownload && <InlineNotice variant="error" className="m-3">{t('downloadError', { name: failedDownload })}</InlineNotice>}
+        {startedNotice && <p role="status" className="px-3 py-2 text-meta text-status-success">{startedNotice}</p>}
         {batchError && <InlineNotice variant="error" className="m-3">{batchError}</InlineNotice>}
         {visible.length > 0 ? (
           <>
             <div className="flex items-center gap-2 px-3 pt-3">
               <p role="status" className="min-w-0 flex-1 text-meta font-medium text-ink-muted">{t('count', { count: visible.length })}</p>
               {selected.size > 0 && (
-                <>
-                  <button type="button" onClick={() => void batchDownload()} disabled={batchBusy}
-                    className="min-h-9 rounded-md bg-status-accent px-3 text-meta font-medium text-ink focus-visible:ring-2 focus-visible:ring-status-accent disabled:opacity-60">
+                <div role="status" aria-live="polite" className="flex shrink-0 items-center gap-1">
+                  <button type="button" onClick={() => void batchDownload()}
+                    disabled={batchBusy || downloading !== null}
+                    className="min-h-9 shrink-0 whitespace-nowrap rounded-md bg-status-accent px-3 text-meta font-medium text-ink focus-visible:ring-2 focus-visible:ring-status-accent disabled:opacity-60">
                     {batchBusy ? t('batchBusy') : t('batchDownload', { count: selected.size })}
                   </button>
-                  <button type="button" onClick={() => setSelected(new Set())} disabled={batchBusy}
-                    className="min-h-9 rounded-md px-2 text-meta text-ink-muted focus-visible:ring-2 focus-visible:ring-status-accent">
+                  <button type="button" onClick={() => setSelected(new Set())}
+                    disabled={batchBusy || downloading !== null}
+                    className="min-h-9 shrink-0 whitespace-nowrap rounded-md px-2 text-meta text-ink-muted focus-visible:ring-2 focus-visible:ring-status-accent">
                     {t('batchClear')}
                   </button>
-                </>
+                </div>
               )}
             </div>
             <ul className="divide-y divide-edge-subtle px-3">
               {visible.map(file => {
-                const Icon = SOURCE_ICONS[file.source];
+                // 未知 source（未来后端 kind）回退 File 图标，不崩面板
+                // （R1-A P2-6 前端侧纵深；旧面板依赖部署 lockstep）。
+                const Icon = SOURCE_ICONS[file.source] ?? File;
                 const date = file.created_at == null ? null : new Date(file.created_at * 1000);
                 const pending = downloading === file.id;
                 const key = generatedFileKey(file);
@@ -254,9 +313,11 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
                 return (
                   <li key={key} className="flex items-center gap-2 py-2">
                     {selectable && (
-                      <input type="checkbox" aria-label={t('batchSelect', { name: file.name })}
-                        checked={selected.has(file.id)} onChange={() => toggleSelected(file)}
-                        disabled={batchBusy} className="size-4 shrink-0 accent-current" />
+                      <span className="flex min-h-11 min-w-11 shrink-0 items-center justify-center">
+                        <input type="checkbox" aria-label={t('batchSelect', { name: file.name })}
+                          checked={selected.has(file.id)} onChange={() => toggleSelected(file)}
+                          disabled={batchBusy} className="size-4 accent-current" />
+                      </span>
                     )}
                     <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-sunken text-ink-secondary">
                       <Icon size={16} />
@@ -279,7 +340,7 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
                         label={t(isPinned ? 'unpin' : 'pin', { name: file.name })}
                         onClick={() => togglePin(key)} className="min-h-11 min-w-11" />
                       {isDownloadableFile(file) && <IconButton icon={pending ? LoaderCircle : Download}
-                        label={t(pending ? 'downloading' : 'download', { name: file.name })} disabled={downloading !== null}
+                        label={t(pending ? 'downloading' : 'download', { name: file.name })} disabled={downloading !== null || batchBusy}
                         onClick={() => void download(file)} className="min-h-11 min-w-11" />}
                     </div>
                   </li>

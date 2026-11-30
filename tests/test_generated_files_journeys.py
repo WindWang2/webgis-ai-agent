@@ -459,3 +459,184 @@ async def test_j3_project_scope_membership_gate(journey_env):
     missing = await client.get(
         "/api/v1/files/projects/proj-absent", headers={"X-Test-User": "user-1"})
     assert missing.status_code == 404
+
+
+async def test_j2_anonymous_delivery_ticket_end_to_end(journey_env):
+    """R1-B F-1/F-3 回归：匿名 delivery 铸票 → 无 header 原生兑换 → sha 对账；
+    无会话锚 delivery 铸票 → 409（不签发死票据）。"""
+    client = journey_env["client"]
+    # REST 提交面要求登录（get_current_user）——匿名会话的交付作业来自
+    # 工具面/会话 runner。此处按权威事实构造：真实 receipt + 带 owner
+    # digest 的真实 durable 行，铸票/兑换走真实解析器链。
+    from app.models.db_model import AnalysisTask
+    from app.services.data_delivery import store as delivery_store
+
+    delivery_id = "a" * 32
+    directory = delivery_store.final_dir(delivery_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "anon.csv").write_text("anon,x\n1,2\n", encoding="utf-8")
+    delivery_store.write_receipt(directory, {
+        "delivery_id": delivery_id, "job_id": "888", "status": "completed",
+        "format": "csv", "filename": "匿名交付",
+        "members": [{"path": "anon.csv", "role": "data",
+                     "bytes": len(b"anon,x\n1,2\n"),
+                     "sha256": __import__("hashlib").sha256(b"anon,x\n1,2\n").hexdigest()}],
+        "content_sha256": __import__("hashlib").sha256(b"anon,x\n1,2\n").hexdigest(),
+    })
+    with journey_env["sync_factory"]() as db:
+        db.add(AnalysisTask(
+            id=888, task_type="data_delivery", status="completed",
+            session_id="sess-anon", owner_token="anon-token-1",
+            parameters={"delivery_id": delivery_id, "format": "csv",
+                        "filename": "匿名交付"}))
+        db.commit()
+    job_id = 888
+
+    catalog = await client.get(
+        CATALOG_V2.format(sid="sess-anon"), headers={"X-Session-Token": "anon-token-1"})
+    member = next(i for i in catalog.json()["items"]
+                  if i["id"].startswith(f"delivery:{job_id}:") and i["format"] == "csv")
+    assert member["status"] == "ready"
+
+    mint = await client.post(MINT, json={"file_id": member["id"]},
+                             headers={"X-Session-Token": "anon-token-1"})
+    assert mint.status_code == 200, mint.text
+    redeem = await client.get(mint.json()["ticket_url"])  # 原生导航：无 header
+    assert redeem.status_code == 200, "匿名 delivery 票据必须可兑换（R1-B F-1）"
+    detail = await client.get(
+        "/api/v1/files/detail", params={"file_id": member["id"]},
+        headers={"X-Session-Token": "anon-token-1"})
+    assert hashlib.sha256(redeem.content).hexdigest() == detail.json()["evidence"]["sha256"]
+
+
+async def test_georef_kind_full_chain(journey_env, tmp_path):
+    """georef kind：目录 → detail（state sha 证据）→ 票据（带 session hint）
+    → 原生兑换 → 404 兑换（字节缺失）。"""
+    client = journey_env["client"]
+    # 构造真实 georef state（store API 写入会话目录）。
+    from app.schemas.georeferencing_schema import GeorefArtifactRecord, GeorefDraftPlan
+    from app.services.georeferencing import store as georef_store
+
+    tif = journey_env["data_dir"] / "georef_out.tif"
+    tif.write_bytes(b"GEO-TIFF-BYTES")
+    import hashlib as _hashlib
+
+    sha = _hashlib.sha256(b"GEO-TIFF-BYTES").hexdigest()
+    artifact = GeorefArtifactRecord(
+        artifact_id="art-1", plan_id="plan-1", execution_id="exec-1",
+        session_id="sess-1", target_crs="EPSG:4326", width=2, height=2,
+        bands=1, dtype="uint8", has_alpha=False, nodata_mode="none",
+        sha256=sha, byte_size=len(b"GEO-TIFF-BYTES"), blob_key="k",
+        file_path=str(tif), raster_ref="ref:raster/x",
+        bounds_target_crs=[0, 0, 1, 1], bounds_wgs84=[0, 0, 1, 1],
+        footprint_wgs84={}, created_at="2026-12-01T00:00:00+00:00",
+    )
+    plan = GeorefDraftPlan(
+        plan_id="plan-1", session_id="sess-1", source_id="src-1",
+        created_at="2026-12-01T00:00:00+00:00",
+        updated_at="2026-12-01T00:00:00+00:00", latest_artifact=artifact)
+    georef_store.save_plan_new(plan)
+
+    catalog = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
+    georef_items = [i for i in catalog.json()["items"] if i["source"] == "georef"]
+    assert georef_items and georef_items[0]["status"] == "ready"
+    assert georef_items[0]["media_type"] == "image/tiff"
+
+    detail = await client.get(
+        "/api/v1/files/detail",
+        params={"file_id": "georef:art-1", "session_id": "sess-1"},
+        headers={"X-Test-User": "user-1"})
+    assert detail.status_code == 200
+    assert detail.json()["evidence"]["attestation"] == "state_sha256"
+
+    mint = await client.post(
+        MINT, json={"file_id": "georef:art-1", "session_id": "sess-1"},
+        headers={"X-Test-User": "user-1"})
+    assert mint.status_code == 200, mint.text
+    redeem = await client.get(mint.json()["ticket_url"])
+    assert redeem.status_code == 200
+    assert redeem.content == b"GEO-TIFF-BYTES"
+    # 跨会话 hint 拒绝。
+    wrong = await client.post(
+        MINT, json={"file_id": "georef:art-1", "session_id": "sess-anon"},
+        headers={"X-Session-Token": "anon-token-1"})
+    assert wrong.status_code == 404
+    # 字节缺失 → 兑换 404。
+    tif.unlink()
+    gone = await client.get(mint.json()["ticket_url"])
+    assert gone.status_code == 404
+
+
+async def test_batch_refuses_sessionless_anonymous_delivery(journey_env):
+    """R1-B F-3：无会话锚 delivery 的匿名铸票 → 409（不签死票据）。"""
+    client = journey_env["client"]
+    # 构造无 session 的完成态交付行（receipt 齐备）。
+    from app.services.data_delivery import store as delivery_store
+
+    delivery_id = "f" * 32
+    directory = delivery_store.final_dir(delivery_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "solo.csv").write_text("solo", encoding="utf-8")
+    delivery_store.write_receipt(directory, {
+        "delivery_id": delivery_id, "job_id": "777", "status": "completed",
+        "format": "csv", "filename": "solo",
+        "members": [{"path": "solo.csv", "role": "data"}],
+    })
+    from app.models.db_model import AnalysisTask
+
+    with journey_env["sync_factory"]() as db:
+        db.add(AnalysisTask(
+            id=777, task_type="data_delivery", status="completed",
+            owner_token="anon-token-1",
+            parameters={"delivery_id": delivery_id, "format": "csv",
+                        "filename": "solo"}))
+        db.commit()
+
+    mint = await client.post(
+        MINT, json={"file_id": "delivery:777:solo.csv"},
+        headers={"X-Session-Token": "anon-token-1"})
+    assert mint.status_code == 409, "无会话锚 → 拒绝铸造（R1-B F-3）"
+    # 登录用户仍可走 u: 链铸造（creator 四链）。
+    # 登录用户与该作业无归属交集 → 统一 404（creator 链不成立）。
+    mint_user = await client.post(
+        MINT, json={"file_id": "delivery:777:solo.csv"},
+        headers={"X-Test-User": "user-1"})
+    assert mint_user.status_code == 404
+
+
+async def test_evidence_cache_detects_same_stat_replacement():
+    """R1-A P2：同 (path, mtime_ns, size) 缓存只存 digest —— outcome 按每次
+    expected 现算，跨 expected 不复用结论；mtime 变化失效重算。"""
+    import hashlib as _hashlib
+    import time as _time
+
+    from app.services.generated_files.evidence import deep_verify
+
+    probe = journey_tmp_file()
+    probe.write_bytes(b"alpha-content")
+    sha_alpha = _hashlib.sha256(b"alpha-content").hexdigest()
+    sha_beta = _hashlib.sha256(b"beta-content").hexdigest()
+
+    outcome, digest = deep_verify(probe, sha_alpha)
+    assert (outcome, digest) == ("match", sha_alpha)
+    # 同文件不同 expected：digest 复用、结论现算（不污染）。
+    outcome2, digest2 = deep_verify(probe, sha_beta)
+    assert (outcome2, digest2) == ("mismatch", sha_alpha)
+    # 替换内容 + mtime 前移 → 缓存失效、digest 重算。
+    future = _time.time() + 10
+    import os as _os
+
+    probe.write_bytes(b"beta-content")
+    _os.utime(probe, (future, future))
+    outcome3, digest3 = deep_verify(probe, sha_beta)
+    assert (outcome3, digest3) == ("match", sha_beta)
+    probe.unlink()
+
+
+def journey_tmp_file():
+    import tempfile
+    from pathlib import Path
+
+    handle = tempfile.NamedTemporaryFile(suffix=".bin", delete=False)
+    handle.close()
+    return Path(handle.name)

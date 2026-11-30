@@ -87,7 +87,8 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
                     db, target_session,
                     user_id=origin_user or None, owner_token=origin_token or None)
             except Exception as exc:  # noqa: BLE001 — typed 404
-                _type = "NOT_FOUND" if "404" in str(getattr(exc, "status_code", "")) or "Session" in str(exc) else "UNAUTHORIZED"
+                code = getattr(exc, "status_code", None)
+                _type = "NOT_FOUND" if code == 404 else "UNAUTHORIZED"
                 return {"status": "error", "error_type": _type,
                         "error": "会话不存在或不可访问"}
             items = await catalog.list_session_files(db, target_session, actor_user, origin_token)
@@ -215,8 +216,9 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
                 try:
                     detail = await resolve_file_detail(
                         db, file_id, actor_user, origin_token, session_hint=session_id)
-                except FileResolutionError as exc:
-                    rejected.append({"file_id": file_id, "error": exc.reason})
+                except FileResolutionError:
+                    # R1-B F-5：统一枚举（细分 reason 不外泄给 LLM）。
+                    rejected.append({"file_id": file_id, "error": "not_available"})
                     continue
                 if not detail.path or not detail.capabilities.download:
                     rejected.append({"file_id": file_id, "error": "not_downloadable"})

@@ -38,7 +38,7 @@
       "cancelled": "已取消",
       "expired": "已过期",
       "superseded": "已被新版本取代",
-      "stale": "已过期（陈旧）",
+      "stale": "已陈旧（可能有新版本）",
       "corrupt": "文件损坏",
       "unavailable": "文件缺失",
       "unknown": "状态未知"
@@ -48,7 +48,12 @@
     "batchBusy": "正在打包…",
     "batchNone": "所选文件均不可收取，请逐个下载。",
     "batchError": "打包下载失败，请重试。",
-    "batchSelect": "选择 {name}"
+    "batchSelect": "选择 {name}",
+    "downloadStarted": "已开始下载 {name}",
+    "authRequired": "请先登录或重新打开会话后再试。",
+    "batchPartial": "已打包，{count} 个文件未入包（无权或不可收取）。",
+    "batchOmitted": "所选文件总大小超限，未打包；请分批下载。",
+    "batchArchive": "收取包"
   },
   "welcome": "你好！我是 GeoAgent。\n\n我感知地图、分析空间、生成洞察——地图上的一切都是我的一部分。",
   "authImageFailed": "图片加载失败（请先登录后重试）",

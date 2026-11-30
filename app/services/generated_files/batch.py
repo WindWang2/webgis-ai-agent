@@ -20,7 +20,7 @@ import os
 import tempfile
 import uuid
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -58,12 +58,15 @@ class _BatchResult:
     response: BatchCollectionResponse
     archive_path: Optional[Path] = None
     archive_name: Optional[str] = None
-    cleanup_paths: list[Path] = field(default_factory=list)
+    #: 总量超限截断时显式标注（accepted 项存在但整包未产出 —— R1-A P2-7）。
+    archive_omitted: bool = False
 
 
 def _entry_name(name: str, used: set[str]) -> str:
-    """ZIP 成员名 = 展示名（权威已限字符）；重名追加序号保持可区分。"""
-    safe = name.replace("/", "_").replace("\\", "_") or "file"
+    """ZIP 成员名 = 展示名（权威已限字符）；``..`` 段中和（B F-12 纵深）
+    + 重名追加序号保持可区分。"""
+    safe = (name.replace("/", "_").replace("\\", "_")
+            .replace("..", "_").strip(".") or "file")
     candidate = safe
     index = 1
     while candidate in used:
@@ -94,9 +97,10 @@ async def collect_batch(
         try:
             resolved = await file_detail.resolve_file_detail(
                 db, file_id, user, owner_token, session_hint=session_hint)
-        except file_detail.FileResolutionError as exc:
+        except file_detail.FileResolutionError:
+            # R1-B F-5：统一枚举，不泄漏存在性/授权细分（明细仅日志面）。
             rejected.append(BatchCollectionItem(
-                file_id=file_id, ok=False, error=exc.reason))
+                file_id=file_id, ok=False, error="not_available"))
             continue
         path = resolved.path
         if path is None:
@@ -129,8 +133,11 @@ async def collect_batch(
             file_id=file_id, ok=True, size_bytes=size))
 
     if oversize_total:
+        # R1-A P2-7：截断时 accepted 仍逐项 ok=true（单项资格真实），
+        # 但 archive_omitted=True 显式披露"整包未产出"。
         return _BatchResult(response=BatchCollectionResponse(
-            accepted=accepted, rejected=rejected, total_bytes=total))
+            accepted=accepted, rejected=rejected, total_bytes=total,
+            archive_omitted=True), archive_omitted=True)
 
     if not as_archive or not members:
         return _BatchResult(response=BatchCollectionResponse(
@@ -147,7 +154,6 @@ async def collect_batch(
             accepted=accepted, rejected=rejected, total_bytes=total + archive_size),
         archive_path=archive_path,
         archive_name=archive_file,
-        cleanup_paths=[archive_path],
     )
 
 

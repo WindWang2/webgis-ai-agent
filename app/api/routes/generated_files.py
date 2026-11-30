@@ -11,6 +11,7 @@ file 级端点在解析路径内按权威复核（detail.resolver 内聚）。
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from typing import Annotated, Optional
 from urllib.parse import quote
@@ -125,17 +126,21 @@ async def mint_download_ticket(
     if not real_user and not owner_token:
         raise HTTPException(status_code=401, detail="Authentication required")
     try:
-        detail = await file_detail.resolve_file_detail(db, req.file_id, user, owner_token)
+        detail = await file_detail.resolve_file_detail(
+            db, req.file_id, user, owner_token, session_hint=req.session_id)
     except file_detail.FileResolutionError as exc:
         raise _file_http_error(exc) from exc
     if not detail.capabilities.download:
         raise HTTPException(status_code=409, detail="文件当前不可下载")
+    inline_downgraded = False
     if req.disposition == "inline" and (
         not detail.media_type or detail.media_type.split(";")[0].strip()
         not in media_types.INLINE_MEDIA_TYPES
     ):
-        # inline 仅限白名单媒体；其余一律 attachment（不给注入面）。
+        # inline 仅限白名单媒体；其余一律 attachment（不给注入面），
+        # 响应体显式披露降级（R1-A P3）。
         req.disposition = "attachment"
+        inline_downgraded = True
 
     from app.services.generated_files import tickets
 
@@ -148,13 +153,31 @@ async def mint_download_ticket(
         if detail.source == "delivery":
             job_session = await file_detail._delivery_job_session(
                 detail.provenance.authority_id)
-            binding = tickets.session_binding(
-                owner_digest, job_session or "-")
+            if not job_session:
+                # R1-B F-3：无会话锚的 delivery 无法构造可兑换的 s: 绑定
+                # —— 拒绝铸造（fail-closed），不签发结构性死票据。
+                raise HTTPException(
+                    status_code=409,
+                    detail="该交付无会话锚点，请登录后按用户身份下载")
+            binding = tickets.session_binding(owner_digest, str(job_session))
         else:
             session_id = detail.provenance.session_id
             if not session_id:
                 raise HTTPException(status_code=409, detail="文件无会话锚点，无法铸造匿名票据")
             binding = tickets.session_binding(owner_digest, str(session_id))
+    url, exp = tickets.ticket_url(
+        req.file_id, binding, disposition=req.disposition)
+    # georef 等会话锚权威的解析 hint 随票携带（query 追加，不在签名内：
+    # u: 路径兑换时仍走真实属主链，s: 路径 hint 被票据会话覆写 —— 均无
+    # 注入面；R1-A P1 / R1-B F-6）。
+    if req.session_id and "?" in url:
+        url = f"{url}&session_id={quote(req.session_id, safe='')}"
+    return DownloadTicketResponse(
+        ticket_url=url, expires_at=exp, filename=detail.name,
+        size_bytes=detail.evidence.size_bytes, media_type=detail.media_type,
+        range_requests=detail.capabilities.range_requests,
+        inline_downgraded=inline_downgraded,
+    )
     url, exp = tickets.ticket_url(
         req.file_id, binding, disposition=req.disposition)
     return DownloadTicketResponse(
@@ -171,6 +194,7 @@ async def redeem_download_ticket(
     exp: Annotated[int, Query()],
     sig: Annotated[str, Query(max_length=128)],
     disposition: Annotated[str, Query()] = "attachment",
+    session_id: Annotated[Optional[str], Query(max_length=128)] = None,
     # 原生导航无 header —— 两者默认匿名；若恰好携带了真实身份（fetch 重放），
     # 下方纵深断言要求与票据绑定一致。
     user: dict = Depends(get_current_user_optional),
@@ -192,9 +216,18 @@ async def redeem_download_ticket(
     ):
         raise HTTPException(status_code=404, detail="下载票据无效或已过期")
     pseudo_user, authorized_session = tickets.identity_from_binding(claims)
+    if pseudo_user is not None:
+        # R1-B F-2：u: 绑定兑换回填调用方 org_id（DB 实时取值，与
+        # _live_identity 同源）—— 否则 delivery 项目 org 链收窄成死票据。
+        org_id = await file_detail._user_org_id(pseudo_user["user_id"])
+        if org_id is not None:
+            pseudo_user = {**pseudo_user, "org_id": org_id}
     try:
         detail = await file_detail.resolve_file_detail(
             db, file_id, pseudo_user or {"user_id": None}, None,
+            # s: 路径 hint 恒为票据会话（覆写 query）；u: 路径 hint 来自
+            # 铸造时随票携带的 session_id（属主链照常复核）。
+            session_hint=authorized_session or session_id,
             authorized_session=authorized_session,
         )
     except file_detail.FileResolutionError as exc:
@@ -233,6 +266,9 @@ async def _brief_release_payload(db: AsyncSession, file_id: str) -> bytes:
     release_id, _, facts = file_id.split(":", 1)[1].partition(":")
     row = await db.get(MapBriefRelease, release_id)
     if row is None:
+        raise HTTPException(status_code=404, detail="文件不存在或不可访问")
+    # R1-A P3：票期内 release 转 failed → 不再出 CAS 字节（诚实降级）。
+    if str(getattr(row, "status", "") or "").lower() == "failed":
         raise HTTPException(status_code=404, detail="文件不存在或不可访问")
     store = get_filesystem_blob_store()
     if facts:
@@ -280,6 +316,7 @@ async def create_batch_collection(
         as_archive=req.as_archive, archive_name=req.archive_name,
     )
     if result.archive_path is None:
+        result.response.archive_omitted = result.response.archive_omitted or result.archive_omitted
         return Response(
             status_code=200,
             content=result.response.model_dump_json(),
@@ -303,19 +340,43 @@ async def create_batch_collection(
     result.response.archive_url = f"/api/v1/files/batch-download?{query}"
     result.response.archive_expires_at = exp
     # 保存签名与路径供 batch-download 兑换（同进程内存表；进程重启即失效，
-    # 兑换端有 HMAC 验签 + 存在性检查兜底）。
+    # 兑换端有 HMAC 验签 + 存在性检查兜底）。登记有界（R1-B F-4）：
+    # TTL 30min 过期清扫 + 容量帽 8（LRU 驱逐即删文件）。
+    _batch_registry_sweep()
     _BATCH_ARCHIVE_S[result.archive_name] = (
         str(result.archive_path), sig, binding, exp,
-        result.response.total_bytes)
+        result.response.total_bytes, time.time())
+    while len(_BATCH_ARCHIVE_S) > _BATCH_ARCHIVE_MAX:
+        _oldest = min(_BATCH_ARCHIVE_S.items(), key=lambda kv: kv[1][5])
+        _evicted = _BATCH_ARCHIVE_S.pop(_oldest[0])
+        _unlink_quiet(_evicted[0])
     return Response(
         status_code=200,
         content=result.response.model_dump_json(),
         media_type="application/json")
 
 
-#: 进程内整包登记（path → (path, sig, binding, exp, size)）；有界清理由
-#: _write 侧临时文件生命周期 + 兑换端存在性检查兜底。
-_BATCH_ARCHIVE_S: dict[str, tuple[str, str, str, int, int]] = {}
+#: 进程内整包登记（name → (path, sig, binding, exp, size, mint_ts)）。
+#: 有界：TTL 30min 扫描 + 容量帽 8；驱逐/兑换后均 unlink 文件
+#: （R1-B F-4：防磁盘/内存双泄漏）。
+_BATCH_ARCHIVE_S: dict[str, tuple[str, str, str, int, int, float]] = {}
+_BATCH_ARCHIVE_MAX = 8
+_BATCH_ARCHIVE_TTL_S = 30 * 60
+
+
+def _unlink_quiet(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _batch_registry_sweep() -> None:
+    now = time.time()
+    for name, entry in list(_BATCH_ARCHIVE_S.items()):
+        if now - entry[5] > _BATCH_ARCHIVE_TTL_S:
+            _BATCH_ARCHIVE_S.pop(name, None)
+            _unlink_quiet(entry[0])
 
 
 @router.get("/files/batch-download")
@@ -341,7 +402,7 @@ async def download_batch_archive(
     registered = _BATCH_ARCHIVE_S.pop(str(file_id), None)
     if registered is None:
         raise HTTPException(status_code=404, detail="收取包不存在或已清理")
-    path, _sig, _binding, _exp, size = registered
+    path, _sig, _binding, _exp, size, _mint_ts = registered
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="收取包不存在或已清理")
     headers = {
@@ -351,7 +412,12 @@ async def download_batch_archive(
         "Content-Security-Policy": "sandbox; default-src 'none'",
         "Cache-Control": "private, no-store",
     }
-    return FileResponse(path, media_type="application/zip", headers=headers)
+    # 一次性兑换：响应发送完成后删除物理文件（R1-B F-4）。整包字节级
+    # 断点续传需重新收取（typed 404，文档明示的权衡）。
+    from starlette.background import BackgroundTask
+
+    return FileResponse(path, media_type="application/zip", headers=headers,
+                        background=BackgroundTask(_unlink_quiet, path))
 
 
 @router.get("/files/preview", response_model=FilePreviewResponse)

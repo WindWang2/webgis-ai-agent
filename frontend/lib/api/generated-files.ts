@@ -94,7 +94,8 @@ function messageFiles(message: FileMessage): GeneratedFile[] {
     const title = label && label !== url ? label : urlInfo.pathname.split('/').at(-2);
     const name = filename === 'download' && title ? title : filename;
     const format = name.match(/\.([a-z0-9]{1,10})$/i)?.[1].toLowerCase() || '';
-    // 消息链接没有权威生命周期锚 —— 诚实 unknown（不冒充 ready）。
+    // 消息链接无权威锚：status=null = "URL 即事实"（可下载、无 chip；
+    // 与显式 unknown="有权威但不可判别"语义不同，文档口径见 isDownloadableFile）。
     files.push({
       id: key, name, format, source: 'chat', created_at: created,
       download_url: path, status: null, size_bytes: null,

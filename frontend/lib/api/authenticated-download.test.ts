@@ -296,8 +296,10 @@ describe('downloadWithTicketFallback', () => {
   it('native navigation refuses foreign-origin URLs', () => {
     const appendSpy = vi.spyOn(document.body, 'appendChild').mockImplementation(((el: any) => el) as any);
     const removeSpy = vi.spyOn(document.body, 'removeChild').mockImplementation(((el: any) => el) as any);
-    // @ts-expect-error — 运行时非法 URL：first-party 判据必须直接拒绝。
-    triggerNativeDownload('https://evil.example/api/v1/files/download?sig=x');
+    // C-2：异源 URL 硬错误（拒绝必须可观测，不能静默 no-op）。
+    expect(() =>
+      triggerNativeDownload('https://evil.example/api/v1/files/download?sig=x'),
+    ).toThrow(/non-first-party/);
     expect(appendSpy).not.toHaveBeenCalled();
     appendSpy.mockRestore();
     removeSpy.mockRestore();

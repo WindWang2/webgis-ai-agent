@@ -51,10 +51,11 @@ def _secret() -> bytes:
 
 
 def _signature(claims: TicketClaims) -> str:
-    msg = (
-        f"{claims.file_id}|{claims.disposition}|{claims.binding}|{claims.exp}"
-    ).encode("utf-8")
-    return hmac.new(_secret(), msg, hashlib.sha256).hexdigest()
+    # R1-B F-10（纵深）：长度前缀拼接消除 `|` 歧义 —— 当前各 id 生产方
+    # 不产生 `|`，此加固防未来 id 引入分隔符时的签名歧义。
+    parts = (claims.file_id, claims.disposition, claims.binding)
+    msg = "".join(f"{len(p)}:{p}" for p in parts) + f"|{claims.exp}"
+    return hmac.new(_secret(), msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def user_binding(user_id: str | None) -> str:

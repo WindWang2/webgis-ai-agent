@@ -169,12 +169,17 @@ SessionGeneratedFilesPageResponse.model_rebuild()
 
 
 class DownloadTicketRequest(BaseModel):
-    """下载票据申请（body：稳定 file id + 期望呈现）。"""
+    """下载票据申请（body：稳定 file id + 期望呈现）。
+
+    ``session_id``：georef 等按会话存储权威的解析 hint（铸造时仍过
+    属主校验；其余 kind 忽略）。成员身份由 file_id 的
+    ``delivery:{job}:{member}`` 段承载，无独立 member 字段。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     file_id: str = Field(..., min_length=1, max_length=512)
-    member: Optional[str] = Field(None, max_length=255)
+    session_id: Optional[str] = Field(None, max_length=128)
     #: attachment（默认）/ inline 仅白名单 media 允许。
     disposition: Literal["attachment", "inline"] = "attachment"
 
@@ -190,6 +195,8 @@ class DownloadTicketResponse(BaseModel):
     size_bytes: Optional[int] = None
     media_type: Optional[str] = None
     range_requests: bool = False
+    #: inline 请求被白名单降级为 attachment 时显式披露（R1-A P3）。
+    inline_downgraded: bool = False
 
 
 class BatchCollectionItem(BaseModel):
@@ -222,6 +229,8 @@ class BatchCollectionResponse(BaseModel):
     #: as_archive=True 且 accepted 非空时下发（短时票据 URL）。
     archive_url: Optional[str] = None
     archive_expires_at: Optional[int] = None
+    #: 总量超限截断：accepted 逐项真实，但整包未产出（R1-A P2-7）。
+    archive_omitted: bool = False
 
 
 class FilePreviewResponse(BaseModel):

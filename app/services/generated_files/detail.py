@@ -12,7 +12,9 @@ members/versions）。授权在解析路径内复核（复用各权威守卫）�
 """
 from __future__ import annotations
 
+import asyncio
 import os
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -127,6 +129,7 @@ def _evidence_from_path(
     return FileEvidence(
         attestation="producer_receipt" if expected_sha256 else "stat_only",
         size_bytes=size, sha256=digest,
+        verified_at=time.time(),
         verified_outcome="match" if outcome == "match" else None,
     )
 
@@ -169,7 +172,10 @@ async def _detail_export(
     status = GeneratedFileStatus.READY if exists else GeneratedFileStatus.UNAVAILABLE
     if record is not None:
         status = catalog_export_status(record.status, exists)
-    evidence = _evidence_from_path(path) if exists else FileEvidence(attestation="none")
+    evidence = (
+        await asyncio.to_thread(_evidence_from_path, path)
+        if exists else FileEvidence(attestation="none")
+    )
     download_url = export_storage.export_download_url(path.name, owner) if exists else None
     return GeneratedFileDetail(
         id=ref, name=path.name, format=media_types.file_ext(path.name),
@@ -263,7 +269,7 @@ async def _detail_report(
     if status is None:
         status = GeneratedFileStatus.READY if path_ok else GeneratedFileStatus.UNAVAILABLE
     evidence = (
-        _evidence_from_path(Path(row.file_path))
+        await asyncio.to_thread(_evidence_from_path, Path(row.file_path))
         if path_ok else FileEvidence(attestation="none")
     )
     url = report_service.report_download_url(row.id) if path_ok else None
@@ -298,13 +304,18 @@ async def _detail_delivery(
     from app.services.data_delivery.service import DeliveryError
 
     job_id, _, member = rest.partition(":")
-    try:
-        view = await get_delivery_job(job_id, actor)
-    except DeliveryError as exc:
-        raise FileResolutionError(exc.error_code or "not_found") from exc
     if authorized_session is not None:
-        if await _delivery_job_session(job_id) != authorized_session:
+        # R1-B F-1（P1）：票据 s: 绑定兑换必须跳过四链（空 actor 必 404
+        # 于 creator/session/project 任一支）——归属断言本身就是授权。
+        job_session = await _delivery_job_session(job_id)
+        if job_session != authorized_session:
             raise FileResolutionError("forbidden")
+        view = await _delivery_view_by_row(job_id)
+    else:
+        try:
+            view = await get_delivery_job(job_id, actor)
+        except DeliveryError as exc:
+            raise FileResolutionError(exc.error_code or "not_found") from exc
     status_map = {
         "pending": GeneratedFileStatus.PENDING,
         "queued": GeneratedFileStatus.PENDING,
@@ -404,6 +415,90 @@ async def _detail_delivery(
     return base
 
 
+async def _delivery_view_by_row(job_id: str) -> Any:
+    """票据 s: 兑换专用：行 + receipt 直接构造视图（无四链）。
+
+    调用方已完成 `_delivery_job_session == 票据会话` 归属断言 —— 该断言
+    即授权（tickets.py 设计声明）。仅投影只读面，download_url 不铸
+    （票据兑换走 member_path，不依赖此 URL）。
+    """
+    from sqlalchemy import select as sa_select
+
+    from app.core.database import SessionLocal
+    from app.models.db_model import AnalysisTask
+    from app.schemas.data_delivery_schema import DeliveryJobView, DeliveryReceipt
+    from app.services.data_delivery import contracts as dl_contracts
+    from app.services.data_delivery import store as dl_store
+
+    def _build() -> Any:
+        with SessionLocal() as sync_db:
+            record = sync_db.execute(
+                sa_select(AnalysisTask).where(
+                    AnalysisTask.id == job_id,
+                    AnalysisTask.task_type == "data_delivery",
+                )
+            ).scalar_one_or_none()
+            if record is None:
+                return None
+            params = record.parameters if isinstance(record.parameters, dict) else {}
+            receipt = None
+            if record.status == "completed":
+                delivery_id = params.get("delivery_id") or (
+                    (record.result_summary or {}).get("delivery_id"))
+                receipt_data = dl_store.read_receipt(str(delivery_id)) if delivery_id else None
+                if receipt_data is not None:
+                    try:
+                        receipt = DeliveryReceipt(**receipt_data)
+                    except Exception:  # noqa: BLE001 — 损坏回执 → 诚实 UNKNOWN
+                        receipt = None
+            error_trace = record.error_trace
+            return DeliveryJobView(
+                job_id=str(record.id), status=record.status,
+                progress=record.progress or 0,
+                progress_message=record.progress_message,
+                stage=record.progress_message[:64] if record.progress_message else record.status,
+                created_at=record.created_at.isoformat() if record.created_at else None,
+                completed_at=record.completed_at.isoformat() if record.completed_at else None,
+                spec_fingerprint=params.get("spec_fingerprint"),
+                format=params.get("format"), filename=params.get("filename"),
+                receipt=receipt, download_url=None,
+                error_code=dl_contracts.ERR_SOURCE_NOT_FOUND if error_trace else None,
+                error=error_trace[:500] if error_trace else None,
+            )
+
+    import asyncio
+
+    view = await asyncio.to_thread(_build)
+    if view is None:
+        raise FileResolutionError("not_found")
+    return view
+
+
+async def _user_org_id(user_id: Optional[str]) -> Optional[int]:
+    """u: 绑定兑换时回填调用方 org_id（delivery 项目 org 链需要；
+    DB 实时取值 —— 与 _live_identity 同源，不信任票据载荷）。"""
+    if not user_id:
+        return None
+    from sqlalchemy import select as sa_select
+
+    from app.core.database import SessionLocal
+    from app.models.db_model import User
+
+    def _query() -> Optional[int]:
+        with SessionLocal() as sync_db:
+            row = sync_db.execute(
+                sa_select(User.org_id).where(User.id == str(user_id))
+            ).first()
+            return int(row[0]) if row and row[0] is not None else None
+
+    import asyncio
+
+    try:
+        return await asyncio.to_thread(_query)
+    except Exception:  # noqa: BLE001 — org 缺席 = 链收窄（方向安全）
+        return None
+
+
 async def _delivery_job_session(job_id: str) -> Optional[str]:
     """job → session（票据兑换路径的归属断言用；单行有界查询）。"""
     from sqlalchemy import select as sa_select
@@ -489,7 +584,8 @@ async def _detail_georef(
     for plan in plans:
         artifact = plan.latest_artifact
         if artifact is not None and artifact.artifact_id == artifact_id:
-            exists = os.path.isfile(artifact.file_path)
+            artifact_path = Path(artifact.file_path)
+            exists = artifact_path.is_file() and not artifact_path.is_symlink()
             evidence = (
                 FileEvidence(
                     attestation="state_sha256",
@@ -508,7 +604,7 @@ async def _detail_georef(
                 format="tif", source="georef", media_type="image/tiff",
                 created_at=_iso_epoch(artifact.created_at),
                 download_url=url,
-                path=str(artifact.file_path) if exists else None,
+                path=str(artifact_path) if exists else None,
                 lifecycle=_lifecycle(
                     GeneratedFileStatus.READY if exists else GeneratedFileStatus.UNAVAILABLE,
                     superseded_by=f"georef:{plan.plan_id}" if plan.active_job_id else None,

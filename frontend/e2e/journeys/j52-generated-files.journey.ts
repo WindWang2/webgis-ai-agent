@@ -1,11 +1,11 @@
 /**
- * Journey 31 — 生成文件目录/生命周期/批量收取（GOAL-20261130-02）@smoke.
+ * Journey 52 — 生成文件目录/生命周期/批量收取（GOAL-20261130-02）@smoke.
  *
  * 真实浏览器链（mock API，状态收敛在 JourneyWorld）：打开生成文件面板 →
  * 目录渲染（ready/生命周期 chip/大小）→ pending 条目不可下载 → 大文件
  * 单文件下载走票据（/files/download-ticket POST）→ 多选批量收取（
  * /files/batch-collection POST → 整包原生下载）。运行：mock 档
- * `pnpm exec playwright test --grep journey-31`。
+ * `pnpm exec playwright test --grep journey-52`。
  */
 import { test, expect } from 'playwright/test';
 import { bootstrapMock, defaultWorld, awaitShellReady, sendChat } from '../helpers/bootstrap';
@@ -13,7 +13,7 @@ import { MODE, REAL_ONLY_REASON } from '../helpers/mode';
 
 test.use({ trace: 'off' });
 
-test.describe('journey-31 生成文件目录 @smoke', () => {
+test.describe('journey-52 生成文件目录 @smoke', () => {
   test.skip(MODE !== 'mock', REAL_ONLY_REASON);
 
   test('mock：目录渲染 → 状态可见性 → 票据下载 → 批量收取', async ({ page }) => {
@@ -22,7 +22,8 @@ test.describe('journey-31 生成文件目录 @smoke', () => {
     await page.goto('/');
     await awaitShellReady(page);
     await sendChat(page, '生成成都小学分布图并导出');
-    await page.waitForTimeout(1200);
+    // 等待会话视图就绪的具体 UI 条件（替代魔法等待，R1-C P3）。
+    await expect(page.getByRole('button', { name: /生成的文件/ })).toBeVisible({ timeout: 15_000 });
 
     // 1) 打开生成文件面板。
     await page.getByRole('button', { name: /生成的文件/ }).click();
@@ -55,7 +56,8 @@ test.describe('journey-31 生成文件目录 @smoke', () => {
     );
     await page.getByRole('button', { name: /打包下载 2 个文件/ }).click();
     const batch = await (await batchRequest).response();
-    expect(batch.status()).toBe(200);
+    expect(batch, 'batch-collection must respond').not.toBeNull();
+    expect(batch!.status()).toBe(200);
     await expect(page.getByRole('button', { name: /打包下载/ })).toHaveCount(0);
   });
 });

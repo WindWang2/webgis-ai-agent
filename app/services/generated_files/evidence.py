@@ -20,11 +20,12 @@ from typing import Optional
 #: 单次深度校验的字节预算（detail 端点；超过 → 显式 unverified + 原因）。
 DEEP_VERIFY_BUDGET_BYTES = 64 * 1024 * 1024
 
-#: 校验结果缓存上界（跨请求复用；OSD page cache 之外的进程内记忆）。
+#: 校验结果缓存上界（跨请求复用；OS page cache 之外的进程内记忆）。
+#: R1-A P2：只缓存 **digest**（键 = path+mtime_ns+size），outcome 每次按
+#: 调用方 expected 现算 —— 避免"先对 sha A 验 match、后对 sha B 仍
+#: 返回 match"的结论污染；mtime_ns 消除同秒替换盲区。
 _VERIFY_CACHE_MAX = 1024
-_VERIFY_CACHE: OrderedDict[tuple, tuple[str, float]] = OrderedDict()
-#: mtime 粒度防抖（同秒内替换 + 同 size 极端边界按未命中处理）。
-_MTIME_EPS = 1e-6
+_VERIFY_CACHE: OrderedDict[tuple, str] = OrderedDict()
 
 
 def deep_verify(
@@ -35,7 +36,7 @@ def deep_verify(
 ) -> tuple[str, Optional[str]]:
     """全量/预算内 hash 复核 → (outcome, sha256_hex | None)。
 
-    outcome ∈ match / mismatch / too_large / missing / error。
+    outcome ∈ match / mismatch / too_large / missing / error / computed。
     expected 缺席时仍计算 sha（供 evidence 固化），outcome="computed"。
     """
     try:
@@ -44,27 +45,27 @@ def deep_verify(
         return "missing", None
     if stat.st_size > budget_bytes:
         return "too_large", None
-    cache_key = (str(path), stat.st_mtime, stat.st_size)
-    cached = _VERIFY_CACHE.get(cache_key)
-    if cached is not None:
-        outcome, digest = cached
+    cache_key = (str(path), stat.st_mtime_ns, stat.st_size)
+    cached_digest = _VERIFY_CACHE.get(cache_key)
+    if cached_digest is not None:
         _VERIFY_CACHE.move_to_end(cache_key)
-        return outcome, digest
-    digest = hashlib.sha256()
-    try:
-        with open(path, "rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
-    except OSError:
-        return "error", None
-    hexdigest = digest.hexdigest()
+        hexdigest = cached_digest
+    else:
+        digest = hashlib.sha256()
+        try:
+            with open(path, "rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        except OSError:
+            return "error", None
+        hexdigest = digest.hexdigest()
+        _VERIFY_CACHE[cache_key] = hexdigest
+        while len(_VERIFY_CACHE) > _VERIFY_CACHE_MAX:
+            _VERIFY_CACHE.popitem(last=False)
     if expected_sha256:
         outcome = "match" if hmac_eq(hexdigest, expected_sha256) else "mismatch"
     else:
         outcome = "computed"
-    _VERIFY_CACHE[cache_key] = (outcome, hexdigest)
-    while len(_VERIFY_CACHE) > _VERIFY_CACHE_MAX:
-        _VERIFY_CACHE.popitem(last=False)
     return outcome, hexdigest
 
 
@@ -75,16 +76,11 @@ def hmac_eq(left: str, right: str) -> bool:
 
 
 def evidence_outcome_for(path: Path, expected_sha256: Optional[str]) -> tuple[str, Optional[str], Optional[float]]:
-    """(attestation, outcome, verified_at) —— cache 命中时回填时间。"""
+    """(attestation, outcome, verified_at) —— 结果如实回填时间戳。"""
     outcome, digest = deep_verify(path, expected_sha256)
     if outcome in ("match", "computed"):
-        try:
-            stat = path.stat()
-            key = (str(path), stat.st_mtime, stat.st_size)
-            _VERIFY_CACHE.setdefault(key, (outcome, digest))
-        except OSError:
-            pass
-        return ("producer_receipt" if expected_sha256 else "stat_only"), outcome, time.time()
+        return ("producer_receipt" if expected_sha256 else "stat_only"), (
+            "match" if outcome == "match" else None), time.time()
     if outcome == "too_large":
         return ("producer_receipt" if expected_sha256 else "stat_only"), None, None
     return "none", outcome, None

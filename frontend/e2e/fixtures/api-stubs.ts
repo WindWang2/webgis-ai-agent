@@ -972,18 +972,23 @@ export async function installJourneyStubs(page: Page | BrowserContext, world: Jo
   }));
 
   await api(/\/api\/v1\/files\/sessions\/[^/]+(\?|$)/, async (url) => {
+    // 与后端 paginate 同契约：全量含 pending、稳定排序（newest-first,
+    // id 升序）、页尾项 id 作 next_cursor（R1-C P3：消除宽松分页）。
     const cursor = url.searchParams.get('cursor');
     const limit = Number(url.searchParams.get('limit') ?? '0');
-    let items = world.generatedFiles.filter((f) => f.status !== 'pending' || Boolean(f.progress));
+    const ordered = [...world.generatedFiles].sort((a, b) =>
+      (Number(b.created_at ?? 0) - Number(a.created_at ?? 0))
+      || String(a.id).localeCompare(String(b.id)));
+    let start = 0;
     if (cursor) {
-      const start = world.generatedFiles.findIndex((f) => f.id === cursor) + 1;
-      items = items.filter((f) => world.generatedFiles.indexOf(f) >= start);
+      const anchor = ordered.findIndex((f) => f.id === cursor);
+      start = anchor >= 0 ? anchor + 1 : ordered.length;
     }
-    if (limit > 0) items = items.slice(0, limit);
-    const next = limit > 0 && items.length === limit
-      ? world.generatedFiles[Math.min(world.generatedFiles.length - 1, items.length)]?.id ?? null
+    const window = limit > 0 ? ordered.slice(start, start + limit) : ordered.slice(start);
+    const next = limit > 0 && start + window.length < ordered.length
+      ? window[window.length - 1]?.id ?? null
       : null;
-    return { items, meta: limit > 0 ? { next_cursor: next, total_estimate: world.generatedFiles.length } : null };
+    return { items: window, meta: limit > 0 ? { next_cursor: next, total_estimate: ordered.length } : null };
   });
   await api(/\/api\/v1\/files\/download-ticket(\?|$)/, async (_url, method: string, body: string) => {
     if (method !== 'POST') return { detail: 'method not allowed' };

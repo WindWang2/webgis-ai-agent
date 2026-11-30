@@ -142,9 +142,10 @@ def apply_filters(
             continue
         if wanted_fmt and item.format.lower() != wanted_fmt:
             continue
-        if since is not None and item.created_at is not None and item.created_at < since:
+        # R1-A P3：时间过滤对无时间戳条目 = 不匹配（诚实过滤，不放行）。
+        if since is not None and (item.created_at is None or item.created_at < since):
             continue
-        if until is not None and item.created_at is not None and item.created_at > until:
+        if until is not None and (item.created_at is None or item.created_at > until):
             continue
         out.append(item)
     return out
@@ -175,6 +176,16 @@ def _epoch(created: datetime | None) -> float | None:
     return created.timestamp()
 
 
+def _parse_dt(value: Any) -> float | None:
+    """宽容 ISO 解析（权威脏数据 → None，绝不 500 整个目录）。"""
+    if not value:
+        return None
+    try:
+        return _epoch(datetime.fromisoformat(str(value)))
+    except ValueError:
+        return None
+
+
 def _safe_delivery_name(name: str) -> bool:
     return 0 < len(name) <= 255 and name != "." and all(
         part not in name for part in ("/", "\\", "..", ":", "\0")
@@ -193,7 +204,7 @@ def _delivery_files(jobs: Sequence[DeliveryJobView]) -> list[GeneratedFileItem]:
         if not receipt.members:
             continue
         primary = next((m for m in receipt.members if m.role == "data"), receipt.members[0])
-        created = _epoch(datetime.fromisoformat(job.created_at)) if job.created_at else None
+        created = _parse_dt(job.created_at)
         for member in receipt.members:
             name = member.path
             if not _safe_delivery_name(name):
@@ -332,11 +343,11 @@ def _report_items(reports: Sequence[Report]) -> list[GeneratedFileItem]:
         )
         if path_ok:
             url = report_service.report_download_url(report.id)
+        # ck_report_status 只允许 pending/processing/completed/failed。
         status_map = {
             "pending": GeneratedFileStatus.PENDING,
             "processing": GeneratedFileStatus.PENDING,
             "failed": GeneratedFileStatus.FAILED,
-            "cancelled": GeneratedFileStatus.CANCELLED,
         }
         status = status_map.get(str(report.status or "").lower())
         if status is None:
@@ -457,22 +468,37 @@ async def list_session_files(
 ) -> list[GeneratedFileItem]:
     actor = DeliveryActor.from_user_dict(user)
     actor.owner_token = owner_token
-    deliveries, pending_rows, records, reports, brief_rows = await asyncio.gather(
+    # R1-A P1：同一 AsyncSession 严禁并发使用（asyncpg 下第二查询在途
+    # 即失败；aiosqlite 串行化会掩盖）——db 系查询串行 await，其余
+    # （内存 runner / Redis 台账）可并行。
+    deliveries, pending_rows, records = await asyncio.gather(
         list_completed_session_deliveries(actor, session_id),
         _pending_delivery_rows(session_id),
         artifact_registry.list_artifacts(session_id),
-        _session_reports(db, session_id, actor),
-        _brief_rows(db, session_id),
     )
-    items = [
+    reports = await _session_reports(db, session_id, actor)
+    brief_rows = await _brief_rows(db, session_id)
+    # R1-A P3：逐文件 stat/is_file 是阻塞调用（export×2 + delivery 成员
+    # + georef isfile 面），整体移出事件循环（与 #427 纪律一致）。
+    items = await asyncio.to_thread(_aggregate_items, (
+        deliveries, pending_rows, records, reports, brief_rows,
+        session_id, actor.user_id,
+    ))
+    return sorted(items, key=_sort_key)
+
+
+def _aggregate_items(
+    payload: tuple,
+) -> list[GeneratedFileItem]:
+    deliveries, pending_rows, records, reports, brief_rows, session_id, user_id = payload
+    return [
         *_delivery_files(deliveries),
         *_pending_delivery_items(pending_rows),
-        *_export_items(records, session_id, actor.user_id),
+        *_export_items(records, session_id, user_id),
         *_report_items(reports),
         *_georef_items(session_id),
         *_brief_items(brief_rows, session_id),
     ]
-    return sorted(items, key=_sort_key)
 
 
 async def _pending_delivery_rows(session_id: str) -> list[AnalysisTask]:
@@ -496,4 +522,6 @@ async def _session_reports(
     # Report downloads also require a signed-in identity, even on a token-owned session.
     if not actor.user_id:
         return []
-    return list((await db.scalars(select(Report).where(Report.session_id == session_id))).all())
+    return list((await db.scalars(select(Report).where(
+        Report.session_id == session_id,
+    ).order_by(Report.created_at.desc()).limit(_MAX_PER_SOURCE))).all())

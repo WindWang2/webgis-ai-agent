@@ -1,5 +1,6 @@
 import type { ApiFetchOptions } from './transport';
 import { apiFetch, apiFetchBlob } from './transport';
+import { API_BASE } from './config';
 import { isFirstPartyUrl, toApiPath } from './first-party';
 
 /**
@@ -37,6 +38,9 @@ function isProtectedPath(path: string): boolean {
   // /api/v1/georeferencing/artifacts/{id}/download
   if (/^\/api\/v1\/georeferencing\/artifacts\/[^/]+\/download$/.test(path)) return true;
   if (/^\/api\/v1\/data-delivery\/jobs\/[^/]+\/download$/.test(path)) return true;
+  // GOAL-20261130-02：简报专报（HTML + facts.csv，require_owned_session 面）。
+  if (/^\/api\/v1\/chat\/sessions\/[^/]+\/releases\/[^/]+\/download$/.test(path)) return true;
+  if (/^\/api\/v1\/chat\/sessions\/[^/]+\/releases\/[^/]+\/facts\.csv$/.test(path)) return true;
   return false;
 }
 
@@ -106,7 +110,10 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
 /**
  * Request a short-lived download ticket for a stable file id. The mint call
  * is an authenticated fetch (Bearer / X-Session-Token both apply); the
- * returned URL is redeemable by bare native navigation only.
+ * returned URL is redeemable by bare native navigation only. The server
+ * answers with an origin-relative URL — resolve it against API_BASE so
+ * native navigation reaches the API origin in split-origin topologies
+ * (dev / reverse-proxy splits), mirroring the blob path's buildRequest.
  */
 export async function requestDownloadTicket(
   fileId: string,
@@ -128,11 +135,23 @@ export async function requestDownloadTicket(
   };
 }
 
-/** Navigate natively to `url` and let the browser own the download. */
-export function triggerNativeDownload(url: string): void {
-  if (!isFirstPartyUrl(url)) return;
+/**
+ * Navigate natively to `url` and let the browser own the download. `url`
+ * may be origin-relative (resolved against API_BASE) — a relative URL in
+ * an anchor would otherwise hit the PAGE origin (Next), not the API.
+ * Non-first-party absolute URLs are a hard error, never a silent no-op.
+ */
+export function triggerNativeDownload(url: string, filename?: string): void {
+  const base = API_BASE || window.location.origin;
+  const resolved = new URL(url, base);
+  if (!isFirstPartyUrl(resolved.href)) {
+    throw new Error('non-first-party download url refused');
+  }
   const a = document.createElement('a');
-  a.href = url;
+  a.href = resolved.href;
+  // Content-Disposition 建议名为主；download 属性兜底（否则兑换端错误
+  // JSON 会以页面形式整页呈现，SPA 被替换）。
+  if (filename) a.download = filename;
   a.rel = 'noopener';
   a.style.display = 'none';
   document.body.appendChild(a);
@@ -155,15 +174,22 @@ export async function downloadWithTicketFallback(
     sizeBytes?: number | null;
   } = {},
 ): Promise<'native' | 'blob'> {
+  const fallbackName = options.filename ?? options.fallbackFilename;
   const size = options.sizeBytes;
-  if (size != null && size > NATIVE_DOWNLOAD_THRESHOLD_BYTES) {
-    const { ticketUrl } = await requestDownloadTicket(fileId, {
-      ownerToken: options.ownerToken,
-      signal: options.signal,
-    });
-    options.signal?.throwIfAborted();
-    triggerNativeDownload(ticketUrl);
-    return 'native';
+  if (size != null && size > NATIVE_DOWNLOAD_THRESHOLD_BYTES && options.url) {
+    try {
+      const { ticketUrl } = await requestDownloadTicket(fileId, {
+        ownerToken: options.ownerToken,
+        signal: options.signal,
+      });
+      options.signal?.throwIfAborted();
+      triggerNativeDownload(ticketUrl, options.filename ?? fallbackName);
+      return 'native';
+    } catch (err) {
+      // R1-A P1：铸造失败（如 georef 缺会话 hint / 暂不可下载）不吞下载
+      // —— 回退 Blob 路径（可鉴权重试），mint 404 不再等于下载失败。
+      if (options.signal?.aborted) throw err;
+    }
   }
   if (!options.url) throw new Error('download requires url for the blob path');
   await downloadWithAuth(options.url, options);
