@@ -295,7 +295,9 @@ async def _materialize_locked(
         receipt["content_digest"] = content_digest
         # R2 P3：复用路径同样推进锚（同内容覆写令 revision 前进时，
         # 旧行锚会让后续每次物化重复索要 confirm）。
-        if view.get("source_revision") is not None                 and receipt.get("source_revision") is not None                 and int(receipt["source_revision"]) != int(view["source_revision"]):
+        if view.get("source_revision") is not None \
+                and receipt.get("source_revision") is not None \
+                and int(receipt["source_revision"]) != int(view["source_revision"]):
             await view_store.record_preview(
                 view_id, session_id,
                 preview={

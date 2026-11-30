@@ -67,4 +67,23 @@ panel vitest 5 passed。
 
 ## R3（终审，评审 commit 2407b5f05）
 
-（进行中。）
+**VERDICT: mergeable**（4×P3 记录，无阻断）。
+
+R2 关闭全部核实（P1 前端 delete CAS 三处接线含 journey 网络断言、
+P3-2a/b、advance_anchor 单调+CAS 语义、mid-scan 拒绝、事务内复检回归、
+格式清理）。独立复跑：后端 98 + perf 2 + 门禁 14 + vitest 5 +
+j28 3 连过。剩余 P3：
+1. j28 一次不稳定性观察（后续 3 连过；真因实为 `test.use` 误置于
+   describe 组内导致强制新 worker —— 已在收尾 commit 修正为顶层声明）。
+2. 格式拼接残留在修复自身新代码复现（materialize.py 复用路径条件行）
+   —— 收尾 commit 已清理。
+3. mid-scan 拒绝路径无回归 —— 收尾 commit 已补
+   （test_mid_scan_revision_change_rejects_even_confirmed：monkeypatch
+   get_ref_descriptor 令复查探到再次前进，即使 confirm_stale 也拒绝，
+   且行不钉中间态 snapshot）。
+4. 复用路径的 preview 标记覆盖差异证据列（与物化既有约定一致，记录接受）。
+
+## 最终
+
+- R1→R2→R3 三轮全部 PASS（R1/R2 的 blocked 均已真实关闭并回归钉住）。
+- PR 创建：见 LEDGER/PR_BODY。CI not_waited（仓内纪律）。

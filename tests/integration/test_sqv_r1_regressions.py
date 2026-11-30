@@ -259,3 +259,50 @@ async def test_idempotent_reuse_advances_anchor():
     # 锚已随复用推进：再次物化（同内容同版本）不再索要 confirm。
     third = await sqv_materialize.materialize(sid, ACTOR, view["view_id"])
     assert third["idempotent_reuse"] is True
+
+
+# ─── R3-3：扫描中 revision 变更 → 即使 confirm 也拒绝（中间态不钉锚） ────────
+
+
+async def test_mid_scan_revision_change_rejects_even_confirmed():
+    sid = SID + "-midscan"
+    fc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"_wfid": "m-1", "学生数": 600},
+         "geometry": {"type": "Point", "coordinates": [104.05, 30.65]}}]}
+    ref = await session_data_manager.store(sid, fc, prefix="sqvfc")
+    view = await sqv_store.save_view(sid, ACTOR, _def(ref), title="中途变更视图")
+    # 等等——先让行锚落后（源前进）以进入 stale 面的前提，再让
+    # 「扫描后复查」探到第二次变更：monkeypatch get_ref_descriptor
+    # 使第二次读取返回再前进的 revision。
+    fc2 = json.loads(json.dumps(fc))
+    fc2["features"][0]["properties"]["学生数"] = 650
+    assert await session_data_manager.overwrite(sid, ref, fc2) is True
+    import itertools
+
+
+    real = session_data_manager.get_ref_descriptor
+    counter = itertools.count()
+
+    async def bump_after_first(session_id, ref_id):
+        result = await real(session_id, ref_id)
+        if next(counter) >= 1:
+            # 模拟「扫描后复查探到再次前进」：人为 +1。
+            bumped = dict(result or {})
+            if isinstance(bumped.get("content_revision"), int):
+                bumped["content_revision"] += 1
+            return bumped
+        return result
+
+    with patch.object(session_data_manager, "get_ref_descriptor",
+                      bump_after_first):
+        with pytest.raises(QueryViewError) as ei:
+            await sqv_materialize.materialize(
+                sid, ACTOR, view["view_id"], confirm_stale=True)
+    assert ei.value.code == "stale"
+    assert "再次变更" in ei.value.message or "重试" in ei.value.message
+    # 行未被钉上中间态（无 snapshot）。
+    fresh = await sqv_store.get_view(view["view_id"], sid)
+    assert not (fresh.get("snapshot") or {}).get("ref_id")
+
+
+from unittest.mock import patch  # noqa: E402  （mid-scan 用例置于文件尾）

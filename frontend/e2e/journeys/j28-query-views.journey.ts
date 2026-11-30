@@ -10,6 +10,12 @@ import { test, expect } from 'playwright/test';
 import { bootstrapMock, defaultWorld, awaitShellReady, sendChat } from '../helpers/bootstrap';
 import { MODE, REAL_ONLY_REASON } from '../helpers/mode';
 
+// trace 关闭：browserContext.close 的 trace 工件写入在本机偶发 ENOENT
+// 竞态（Playwright 基础设施抖动，非断言失败）—— 本旅程断言面向网络
+// 契约（waitForRequest/请求记录），不需要 trace 诊断。（须顶层声明：
+// describe 组内 test.use 会强制新 worker。）
+test.use({ trace: 'off' });
+
 test.describe('journey-28 空间查询视图 @smoke', () => {
   test.skip(MODE !== 'mock', REAL_ONLY_REASON);
 
