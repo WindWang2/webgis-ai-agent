@@ -8,7 +8,7 @@
 window canvas 与整帧播放器：**可持续导航的多维栅格数据交付 + 视图—分析一致性**。
 
 - 基线 SHA：`5c3d95a4f9e94f90202722ee7de87ca9cc6ca7d7`（origin/master，#2299 merge）
-- 本线 HEAD：见 PR commits（14 commits；R1 review 闭环于 `0644a707b`）
+- 本线 HEAD：见 PR commits（20 commits；R1 闭环 `0644a707b`，R2 闭环 `83b1fa0ae`）
 - vendor/pi pin：`fb0fe823539f6d04850f6e34748c01f01f212e1f`（v1.7.0，未改）
 - worktree：`/home/kevin/projects/webgis/webgis-raster-cube-live-window-20261129T164158Z`
 - 分支：`zcode/goal-raster-cube-live-window-20261129-20261129T164158Z`
@@ -51,8 +51,8 @@ window canvas 与整帧播放器：**可持续导航的多维栅格数据交付 
 
 ## 测试（命令 / 退出码 / 结果）
 
-- `pytest tests/unit/cube_window -q` → **68 passed**（contract 24 / routes 8 /
-  compare 11 / freeze 3 / tools 8 / acceptance 9 / review-fixes 5）
+- `pytest tests/unit/cube_window -q` → **70 passed**（contract 24 / routes 8 /
+  compare 11 / freeze 3 / tools 8 / acceptance 9 / review-fixes 7）
 - `pytest tests/unit/raster_authoring tests/unit/test_raster_tile_service.py -q`
   → 98 passed + 1 failed（`test_png_real_rasterization` —— 基线既有，BASE_SHA
   实测复现，04 线制图导出版面敏感断言）
@@ -90,7 +90,12 @@ cells 为旧路径 1.38%、墙钟 1.92×；证据 `planning/.../benchmark_result
 - **R1 修复**（`0644a707b`）：全部 P0/P1/P2 关闭 + 5 条新回归；P3 部分处理
   （CRS 别名 / RuntimeWarning / series ≤64 步 / 负值钳制 / 索引钳制披露），
   余项在 REVIEW.md 明示延期。
-- **R2**：见 REVIEW_R2.md。
+- **R2**（验证轮）：MERGEABLE_WITH_FIXES —— 1 个必修（P1-2 回归测试原为
+  vacuous：dims 写在 time 0 轴，pre-fix 也过 → 改为真 `(band,time,y,x)`，
+  已在 pre-fix 树实测 5/5 回归失败）+ 3 个建议项（point-series CRS 别名、
+  多 band typed 拒绝、freeze 拒绝前置）全部关闭（`83b1fa0ae`）。
+- **R3 final**：70 passed / 邻域 98 过 + 1 基线败 / 前端 66 绿 /
+  tsc+eslint 0 / J31 E2E 1 passed。详见 REVIEW_R2.md。
 
 ## 并行冲突 / 协调点
 
