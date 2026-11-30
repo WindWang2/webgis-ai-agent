@@ -676,9 +676,15 @@ class GeneratedFileItem(BaseModel):
     id: str
     name: str
     format: str
-    source: Literal["export", "report", "delivery"]
+    source: Literal["export", "report", "delivery", "georef", "brief"]
     created_at: float | None
     download_url: str | None
+    # GOAL-20261130-02 additive：生命周期/大小/媒体类型投影。旧客户端
+    # 忽略未知键；None = 权威暂不可判别（诚实 unknown，不冒充 ready）。
+    status: str | None = None
+    size_bytes: int | None = None
+    media_type: str | None = None
+    progress: int | None = None
 
 
 class SessionGeneratedFilesResponse(BaseModel):
