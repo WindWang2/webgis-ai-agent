@@ -11,3 +11,8 @@
 | 2026-12-01 | WP0 | 基线实测：pytest jobs+ADR 258 passed；pnpm typecheck 基线 3 处既有 TS 错（j28 journey）；vitest 基线 50 failed/6522 passed（map-panel 系既有失败） | RECON.md §F |
 | 2026-12-01 | WP0 | 环境就绪：.venv py3.12.15 + requirements/dev 装齐；frontend pnpm 装齐（pnpm-lock 无关变更已还原） | git status clean |
 | 2026-12-01 | WP1 | 合同层 red→green（29 tests）+ BatchPlanner red→green（11 tests，含零写断言/typed 拒绝/有界预览） | 367a0e66a + 本 commit |
+| 2026-12-01 | WP1-WP6 | 合同/planner/迁移0111/executor/REST/Pi工具/汇总/前端/旅程/规模全部落地；后端 921→925+，前端 450 | 各 WP commit |
+| 2026-12-01 | R1 | 双独立 reviewer 共 29 项（P0×1/P1×5/P2×11/P3×12）；P0/P1/P2 全修 + 回归测试，P3 修 9 项；共享基建修复：driver 跨会话复用物化、scope-matrix 24 域补规则（基线 385 端点未标注 → 全绿） | 3f96b490, REVIEW_R1.md |
+| 2026-12-01 | R1 后验证 | 后端受影响域全绿（含 OpenAPI 刷新/scope 8/8）；前端 450；perf 100=9.7ms/27.5s e2e 有界 | TESTS.md |
+| 2026-12-01 | R2 | 独立 reviewer 复核终态 diff + 自跑核心测试 + 跨线冲突核查 | 进行中 |
+| 2026-12-01 | overlap | 再 fetch：origin/master 未动（316d8d1590）；open PR 仅 #2311(02线)；兄弟线交集仅加性/可再生文件 | PR_BODY.md |
