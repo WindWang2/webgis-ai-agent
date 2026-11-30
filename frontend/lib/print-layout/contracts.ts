@@ -229,6 +229,15 @@ export interface PrintLayoutState {
   committed: PrintLayoutV1 | null;
   draft: PrintLayoutV1 | null;
   selectedIds: string[];
+  /** 手势期间只渲染用的 ghost 帧（id→mm）；绝不写进 draft，也不进预览。 */
+  ghostFrames: Record<string, FrameMm> | null;
+  /** 活跃手势标记（panel 用于 pointercancel/blur 恢复）。 */
+  gestureActive: boolean;
+  /** 草稿级局部撤销栈（只存被改组件的 before 帧集），上限 DRAFT_UNDO_LIMIT。 */
+  draftUndo: Array<Record<string, FrameMm>>;
+  draftRedo: Array<Record<string, FrameMm>>;
+  /** 外部提交（agent/他端）到达且与本地 revision 不一致时的冲突标记。 */
+  externalDrift: boolean;
   previewSvg: string | null;
   previewReceipt: Record<string, unknown> | null;
   previewFingerprint: string | null;
@@ -241,6 +250,9 @@ export interface PrintLayoutState {
   exportRefs: { download_url?: string; manifest_url?: string; format?: string } | null;
 }
 
+/** 草稿级撤销深度（有界；提交后的撤销走系统 undo/checkpoint，第二栈禁止）。 */
+export const DRAFT_UNDO_LIMIT = 50;
+
 export type PrintLayoutAction =
   | { type: 'load-start'; generation?: number }
   | { type: 'load-ok'; plan: PrintLayoutV1 | null; revision: number; generation: number }
@@ -251,6 +263,13 @@ export type PrintLayoutAction =
   | { type: 'init-draft'; plan: PrintLayoutV1 }
   | { type: 'restore-committed' }
   | { type: 'page-switch'; pageId: string }
+  | { type: 'gesture-begin' }
+  | { type: 'gesture-ghost'; frames: Record<string, FrameMm> }
+  | { type: 'gesture-commit'; frames: Record<string, FrameMm> }
+  | { type: 'gesture-cancel' }
+  | { type: 'undo-draft' }
+  | { type: 'redo-draft' }
+  | { type: 'external-drift'; drift: boolean }
   | { type: 'preview-start' }
   | { type: 'preview-ok'; svg: string; receipt: Record<string, unknown>;
       fingerprint: string; generation: number }
@@ -269,10 +288,34 @@ export type PrintLayoutAction =
 export function initialPrintLayoutState(): PrintLayoutState {
   return {
     phase: 'idle', generation: 0, pageId: '', committed: null, draft: null,
-    selectedIds: [], previewSvg: null, previewReceipt: null,
+    selectedIds: [], ghostFrames: null, gestureActive: false,
+    draftUndo: [], draftRedo: [], externalDrift: false,
+    previewSvg: null, previewReceipt: null,
     previewFingerprint: null, dpi: 300, zoom: 1, revision: 0, busy: false,
     errors: [], warnings: [], exportRefs: null,
   };
+}
+
+/** 把「改动帧集」应用到 draft.components（单一 structuredClone，原子）。 */
+function applyFrameSet(state: PrintLayoutState, frames: Record<string, FrameMm>): PrintLayoutV1 | null {
+  if (!state.draft) return null;
+  const ids = Object.keys(frames);
+  if (ids.length === 0) return null;
+  const draft = structuredClone(state.draft);
+  let touched = 0;
+  for (const c of draft.components) {
+    const f = frames[c.id];
+    if (!f || c.locked) continue;  // 锁组件手势层直接不动（后端仍权威复核）
+    c.frame = { ...f };
+    touched += 1;
+  }
+  return touched > 0 ? draft : null;
+}
+
+function pushUndo(state: PrintLayoutState, before: Record<string, FrameMm>): Pick<PrintLayoutState, 'draftUndo' | 'draftRedo'> {
+  const draftUndo = [...state.draftUndo, before];
+  if (draftUndo.length > DRAFT_UNDO_LIMIT) draftUndo.shift();
+  return { draftUndo, draftRedo: [] };
 }
 
 /** generation 不匹配的异步回包一律丢弃（页面/会话切换后的旧请求）。 */
@@ -288,6 +331,8 @@ export function reducePrintLayout(
         ...state, phase: action.plan ? 'committed' : 'idle', busy: false,
         committed: action.plan, draft: action.plan ? structuredClone(action.plan) : null,
         revision: action.revision, previewSvg: null, previewReceipt: null,
+        ghostFrames: null, gestureActive: false,
+        draftUndo: [], draftRedo: [], externalDrift: false,
         errors: [], warnings: [],
       };
     case 'load-failed':
@@ -321,15 +366,81 @@ export function reducePrintLayout(
       return {
         ...state, draft: state.committed ? structuredClone(state.committed) : null,
         phase: state.committed ? 'committed' : 'idle', previewSvg: null,
+        ghostFrames: null, gestureActive: false,
+        draftUndo: [], draftRedo: [], externalDrift: false,
         errors: [], warnings: [],
       };
     case 'page-switch':
       // 页面/会话切换：递增 generation，作废所有在途缩略图/字体请求。
+      // 活跃手势随切页作废（ghost 丢弃，未提交的 draft 保留到返回本页）。
       return {
         ...state, generation: state.generation + 1, pageId: action.pageId,
         previewSvg: null, previewReceipt: null, previewFingerprint: null,
+        ghostFrames: null, gestureActive: false,
         busy: false, errors: [], warnings: [],
       };
+    case 'gesture-begin':
+      // pointerdown：拍快照由 panel 持有；reducer 只标记活跃并清旧 ghost。
+      return { ...state, gestureActive: true, ghostFrames: null };
+    case 'gesture-ghost':
+      if (!state.gestureActive) return state;
+      // 逐帧只更新渲染 ghost（不写 draft、不清 preview、不改 phase）。
+      return { ...state, ghostFrames: action.frames };
+    case 'gesture-commit': {
+      if (!state.gestureActive) return state;
+      const before: Record<string, FrameMm> = {};
+      for (const c of state.draft?.components ?? []) {
+        if (action.frames[c.id] && !c.locked) before[c.id] = { ...c.frame };
+      }
+      const draft = applyFrameSet(state, action.frames);
+      if (!draft) return { ...state, gestureActive: false, ghostFrames: null };
+      return {
+        ...state, gestureActive: false, ghostFrames: null,
+        draft, phase: 'draft', previewSvg: null, errors: [],
+        ...pushUndo(state, before),
+      };
+    }
+    case 'gesture-cancel':
+      // Esc / pointercancel / blur：丢弃 ghost；draft 保持手势前状态
+      //（pointerdown 起未写 draft，无需恢复）。
+      return { ...state, gestureActive: false, ghostFrames: null };
+    case 'undo-draft': {
+      const before = state.draftUndo[state.draftUndo.length - 1];
+      if (!before || !state.draft) return state;
+      const after: Record<string, FrameMm> = {};
+      const draft = structuredClone(state.draft);
+      for (const c of draft.components) {
+        const b = before[c.id];
+        if (!b) continue;
+        after[c.id] = { ...c.frame };
+        c.frame = { ...b };
+      }
+      const draftUndo = state.draftUndo.slice(0, -1);
+      return {
+        ...state, draft, draftUndo,
+        draftRedo: [...state.draftRedo, after].slice(-DRAFT_UNDO_LIMIT),
+        phase: 'draft', previewSvg: null, errors: [],
+      };
+    }
+    case 'redo-draft': {
+      const after = state.draftRedo[state.draftRedo.length - 1];
+      if (!after || !state.draft) return state;
+      const before: Record<string, FrameMm> = {};
+      const draft = structuredClone(state.draft);
+      for (const c of draft.components) {
+        const a = after[c.id];
+        if (!a) continue;
+        before[c.id] = { ...c.frame };
+        c.frame = { ...a };
+      }
+      return {
+        ...state, draft, draftRedo: state.draftRedo.slice(0, -1),
+        draftUndo: [...state.draftUndo, before].slice(-DRAFT_UNDO_LIMIT),
+        phase: 'draft', previewSvg: null, errors: [],
+      };
+    }
+    case 'external-drift':
+      return { ...state, externalDrift: action.drift };
     case 'preview-start':
       return { ...state, busy: true, phase: 'preview', errors: [] };
     case 'preview-ok':
@@ -351,6 +462,8 @@ export function reducePrintLayout(
       return {
         ...state, busy: false, phase: 'committed', committed: action.plan,
         draft: structuredClone(action.plan), revision: action.revision,
+        ghostFrames: null, gestureActive: false,
+        draftUndo: [], draftRedo: [], externalDrift: false,
         errors: [], previewSvg: null,
       };
     case 'apply-failed':

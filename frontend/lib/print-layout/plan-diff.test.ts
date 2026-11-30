@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import { defaultPrintLayout, type PrintLayoutV1 } from './contracts';
+import { diffPlans } from './plan-diff';
+
+function clone(plan: PrintLayoutV1): PrintLayoutV1 {
+  return structuredClone(plan);
+}
+
+describe('G34 plan diff → minimal operations', () => {
+  it('identical plans produce no operations and no fallback', () => {
+    const plan = defaultPrintLayout();
+    const r = diffPlans(plan, clone(plan));
+    expect(r.operations).toEqual([]);
+    expect(r.fallbackReplace).toBe(false);
+    expect(r.changedIds).toEqual([]);
+  });
+
+  it('single frame change → one set_frame op for that component', () => {
+    const committed = defaultPrintLayout();
+    const draft = clone(committed);
+    draft.components[1].frame = { x: 20, y: 40, width: 270, height: 150 };
+    const r = diffPlans(committed, draft);
+    expect(r.fallbackReplace).toBe(false);
+    expect(r.changedIds).toEqual(['map']);
+    expect(r.operations).toEqual([
+      { op: 'set_frame', component_ids: ['map'], frame: { x: 20, y: 40, width: 270, height: 150 } },
+    ]);
+  });
+
+  it('same typography value on several components batches into one op', () => {
+    const committed = defaultPrintLayout();
+    const draft = clone(committed);
+    const typo = { ...committed.components[0].typography!, size_pt: 20 };
+    draft.components[0].typography = typo;
+    draft.components[3].typography = typo;
+    const r = diffPlans(committed, draft);
+    expect(r.fallbackReplace).toBe(false);
+    expect(r.operations).toEqual([
+      { op: 'set_typography', component_ids: ['title', 'scale'], typography: typo },
+    ]);
+  });
+
+  it('different typography values produce per-component ops', () => {
+    const committed = defaultPrintLayout();
+    const draft = clone(committed);
+    draft.components[0].typography = { ...committed.components[0].typography!, size_pt: 20 };
+    draft.components[3].typography = { ...committed.components[3].typography!, size_pt: 8 };
+    const r = diffPlans(committed, draft);
+    expect(r.operations).toHaveLength(2);
+    expect(r.operations[0].component_ids).toEqual(['title']);
+    expect(r.operations[1].component_ids).toEqual(['scale']);
+  });
+
+  it('visibility toggles batch only when the target value is uniform', () => {
+    const committed = defaultPrintLayout();
+    const draft = clone(committed);
+    draft.components[0].visible = false;
+    draft.components[2].visible = false;
+    let r = diffPlans(committed, draft);
+    expect(r.operations).toEqual([
+      { op: 'set_visibility', component_ids: ['title', 'legend'], visible: false },
+    ]);
+    // 混合目标值：committed 里 scale 本来就隐藏 → draft 恢复 true，
+    // 与 title→false 值不同 → 每组件一个 op。
+    const committed2 = clone(committed);
+    committed2.components[3].visible = false;
+    const draft2 = clone(committed2);
+    draft2.components[0].visible = false;
+    draft2.components[3].visible = true;
+    r = diffPlans(committed2, draft2);
+    expect(r.operations).toHaveLength(2);
+    expect(r.operations.map((o) => o.component_ids)).toEqual([['title'], ['scale']]);
+  });
+
+  it('z reorder expresses as reorder op only for contiguous 0..k-1 z', () => {
+    const committed = defaultPrintLayout();
+    const draft = clone(committed);
+    draft.components[0].z = 1;
+    draft.components[1].z = 0;
+    let r = diffPlans(committed, draft);
+    expect(r.fallbackReplace).toBe(true);
+    const draft2 = clone(committed);
+    draft2.components[0].z = 0;
+    draft2.components[1].z = 1;
+    draft2.components[2].z = 2;
+    draft2.components[3].z = 3;
+    draft2.components[4].z = 4;
+    r = diffPlans(committed, draft2);
+    expect(r.fallbackReplace).toBe(false);
+    expect(r.operations).toEqual([
+      { op: 'reorder', component_ids: ['title', 'map', 'legend', 'scale', 'attribution'],
+        order: ['title', 'map', 'legend', 'scale', 'attribution'] },
+    ]);
+  });
+
+  it('paper change becomes set_paper op', () => {
+    const committed = defaultPrintLayout();
+    const draft = clone(committed);
+    draft.paper = { profile: 'a3_landscape', width_mm: 420, height_mm: 297, orientation: 'landscape' };
+    const r = diffPlans(committed, draft);
+    expect(r.fallbackReplace).toBe(false);
+    expect(r.operations).toContainEqual({
+      op: 'set_paper', profile: 'a3_landscape', width_mm: 420, height_mm: 297,
+    });
+  });
+
+  it('component added/removed or atlas/template edits fall back to replace_plan', () => {
+    const committed = defaultPrintLayout();
+    const added = clone(committed);
+    added.components.push({
+      id: 'north', kind: 'north_arrow', frame: { x: 260, y: 10, width: 20, height: 20 },
+      z: 0, locked: false, visible: true,
+    });
+    expect(diffPlans(committed, added).fallbackReplace).toBe(true);
+    const atlasEdit = clone(committed);
+    atlasEdit.atlas.toc = true;
+    expect(diffPlans(committed, atlasEdit).fallbackReplace).toBe(true);
+    const legendDefaults = clone(committed);
+    legendDefaults.legend_defaults.columns = 3;
+    expect(diffPlans(committed, legendDefaults).fallbackReplace).toBe(true);
+  });
+
+  it('null committed (initialize path) falls back to replace_plan', () => {
+    const r = diffPlans(null, defaultPrintLayout());
+    expect(r.fallbackReplace).toBe(true);
+    expect(r.operations).toEqual([]);
+  });
+
+  it('more than 32 ops degrades to a single replace_plan', () => {
+    const committed = defaultPrintLayout();
+    const draft = clone(committed);
+    // 默认计划只有 5 个组件 → 先补满 32 个（同 id 集合约束：这里直接在
+    // 两份计划里同步补，保持身份一致）。
+    for (let i = 0; i < 30; i += 1) {
+      const comp = {
+        id: `extra${i}`, kind: 'text_block' as const,
+        frame: { x: 10 + i, y: 100, width: 10, height: 5 },
+        z: 0, locked: false, visible: true,
+      };
+      committed.components.push(comp);
+      draft.components.push({ ...comp });
+    }
+    for (const c of draft.components) {
+      c.frame = { ...c.frame, x: c.frame.x + 1 };
+    }
+    const r = diffPlans(committed, draft);
+    expect(r.fallbackReplace).toBe(true);
+    expect(r.operations).toEqual([]);
+  });
+});

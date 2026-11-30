@@ -1,0 +1,564 @@
+'use client';
+
+/**
+ * G34 纸面直接交互 overlay（WP2 核心）。
+ *
+ * 职责：在纸面预览上提供选择/拖动/8 方向缩放/框选/吸附参考线/尺寸提示/
+ * 键盘 nudge 的**手势层**。纪律（与 floating-chrome 同源、经 G34 约束改造）：
+ *
+ * * pointerdown 拍 PaperTransform + 起始帧快照；move 期间只发 ghost
+ *   （rAF 合帧），draft/后端零写入；pointerup 才 commit 一次有界帧集；
+ *   Esc / pointercancel / lostpointercapture / 缩放变化 → 取消（零写入）。
+ * * 所有几何换算走 lib/print-layout/paper-geometry（μm 舍入，起点基准
+ *   单次换算，不累计漂移）；缩放只改 scale，不改持久毫米。
+ * * 锁定组件：可选中（看属性），拖动/缩放被拒并给出原因（后端
+ *   PRINT_LAYOUT_LOCKED_COMPONENT 仍是权威，这里只是 UX 前门）。
+ * * 无位移的 pointerup = 普通点击选择；多选拖动整体平移；resize 仅单选。
+ * * 不支持旋转（print_layout.v1 无 rotation 字段）——不提供旋转把手，
+ *   typed 不支持而非静默忽略。
+ *
+ * 可访问性：组件框保留 role="button" + tabIndex + aria 语义（键盘选择/
+ * nudge 与原 button 行为兼容）；overlay 捕获指针但不吞键盘 Tab 序。
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import type { FrameMm } from '@/lib/print-layout/contracts';
+import {
+  collectGuides, framesInMarquee, moveFrame, resizeFrame, snapToleranceMm,
+  snapTranslate, unionFrame,
+  type PaperTransform, type ResizeHandle,
+} from '@/lib/print-layout/paper-geometry';
+
+export type PrintComponentLike = {
+  id: string;
+  kind: string;
+  frame: FrameMm;
+  z: number;
+  locked: boolean;
+  visible: boolean;
+};
+
+type Props = {
+  components: PrintComponentLike[];
+  ghostFrames: Record<string, FrameMm> | null;
+  selectedIds: string[];
+  scale: number;
+  paperW: number;
+  paperH: number;
+  safeArea: { top: number; right: number; bottom: number; left: number };
+  snapEnabled: boolean;
+  lockedIds: ReadonlySet<string>;
+  labels: {
+    lockedHint: string;
+    snapOn: string;
+    snapOff: string;
+    selectFrame: (id: string, kind: string, frame: FrameMm) => string;
+    dimensions: (frame: FrameMm) => string;
+    marqueeHint: string;
+  };
+  onSelect: (ids: string[], additive: boolean) => void;
+  onGestureBegin: () => void;
+  onGestureGhost: (frames: Record<string, FrameMm>) => void;
+  onGestureCommit: (frames: Record<string, FrameMm>) => void;
+  onGestureCancel: () => void;
+  onNudge: (ids: string[], dxMm: number, dyMm: number) => void;
+  onSnapToggle: () => void;
+};
+
+type GestureMode = 'drag' | 'resize' | 'marquee';
+
+interface GestureState {
+  mode: GestureMode;
+  pointerId: number;
+  transform: PaperTransform;
+  startClientX: number;
+  startClientY: number;
+  /** 拖动：所有参与组件的起始帧；缩放：单组件起始帧。 */
+  startFrames: Record<string, FrameMm>;
+  handle: ResizeHandle | null;
+  /** 无位移判定死区（屏幕 px）。 */
+  movedPx: number;
+  /** 本帧 ghost 是否已排队（rAF 合帧）。 */
+  rafPending: boolean;
+  lastGhost: Record<string, FrameMm> | null;
+  lastGuides: { hitX: number[]; hitY: number[] } | null;
+  startScale: number;
+}
+
+const DEAD_ZONE_PX = 2;
+const SNAP_TOLERANCE_PX = 6;
+const HANDLE_PX = 8;
+
+export function PrintLayoutOverlay(props: Props) {
+  const {
+    components, ghostFrames, selectedIds, scale, paperW, paperH, safeArea,
+    snapEnabled, lockedIds, labels,
+    onSelect, onGestureBegin, onGestureGhost, onGestureCommit, onGestureCancel,
+    onNudge, onSnapToggle,
+  } = props;
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const gestureRef = useRef<GestureState | null>(null);
+  const marqueeRef = useRef<FrameMm | null>(null);
+  const [marquee, setMarquee] = useState<FrameMm | null>(null);
+  const [guides, setGuides] = useState<{ hitX: number[]; hitY: number[] } | null>(null);
+  const [tooltip, setTooltip] = useState<{ frame: FrameMm; handle: boolean } | null>(null);
+  const [lockedFlash, setLockedFlash] = useState<string | null>(null);
+
+  const effectiveFrames = useCallback((id: string, base: FrameMm): FrameMm => (
+    ghostFrames?.[id] ?? base
+  ), [ghostFrames]);
+
+  const cancelGesture = useCallback((emit: boolean) => {
+    const g = gestureRef.current;
+    gestureRef.current = null;
+    marqueeRef.current = null;
+    setMarquee(null);
+    setGuides(null);
+    setTooltip(null);
+    if (g && g.mode !== 'marquee' && emit) onGestureCancel();
+  }, [onGestureCancel]);
+
+  // 缩放变化打断活跃手势：scale 是 pointerdown 快照的一部分，变化即取消。
+  useEffect(() => {
+    const g = gestureRef.current;
+    if (g && g.startScale !== scale) cancelGesture(true);
+  }, [scale, cancelGesture]);
+
+  // 组件卸载 / 意外失焦：活跃手势作废（零写入）。
+  useEffect(() => () => cancelGesture(false), [cancelGesture]);
+
+  const guidesFor = useCallback((selectedOnly: ReadonlySet<string>) => collectGuides(
+    components.map((c) => ({ id: c.id, frame: effectiveFrames(c.id, c.frame) })),
+    selectedOnly, paperW, paperH, safeArea,
+  ), [components, effectiveFrames, paperW, paperH, safeArea]);
+
+  const emitGhost = useCallback((g: GestureState, frames: Record<string, FrameMm>,
+    hit: { hitX: number[]; hitY: number[] } | null) => {
+    g.lastGhost = frames;
+    g.lastGuides = hit;
+    if (g.rafPending) return;
+    g.rafPending = true;
+    requestAnimationFrame(() => {
+      const cur = gestureRef.current;
+      if (!cur || cur !== g) return;
+      cur.rafPending = false;
+      if (cur.lastGhost) onGestureGhost(cur.lastGhost);
+      setGuides(cur.lastGuides);
+      const ids = Object.keys(cur.lastGhost);
+      if (ids.length > 0) {
+        const src = components.find((c) => c.id === ids[0]);
+        if (src) setTooltip({ frame: cur.lastGhost[ids[0]], handle: cur.mode === 'resize' });
+      }
+    });
+  }, [components, onGestureGhost]);
+
+  const beginGesture = useCallback((
+    mode: GestureMode, e: ReactPointerEvent, startFrames: Record<string, FrameMm>,
+    handle: ResizeHandle | null,
+  ) => {
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    onGestureBegin();
+    gestureRef.current = {
+      mode,
+      pointerId: e.pointerId,
+      transform: { offsetX: rect.left, offsetY: rect.top, scale },
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startFrames,
+      handle,
+      movedPx: 0,
+      rafPending: false,
+      lastGhost: null,
+      lastGuides: null,
+      startScale: scale,
+    };
+    try {
+      rootRef.current?.setPointerCapture(e.pointerId);
+    } catch { /* jsdom / 旧浏览器：capture 缺席时 move 仍走 overlay 根 */ }
+  }, [onGestureBegin, scale]);
+
+  const onRootPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    e.stopPropagation();
+    const target = e.target as HTMLElement;
+    const box = target.closest<HTMLElement>('[data-print-component-id]');
+    const handleEl = target.closest<HTMLElement>('[data-print-handle]');
+    if (handleEl && box) {
+      const id = box.dataset.printComponentId!;
+      const comp = components.find((c) => c.id === id);
+      if (!comp || comp.locked || lockedIds.has(id)) return;
+      const handle = handleEl.dataset.printHandle as ResizeHandle;
+      onSelect([id], false);
+      beginGesture('resize', e, { [id]: { ...comp.frame } }, handle);
+      return;
+    }
+    if (box) {
+      const id = box.dataset.printComponentId!;
+      const comp = components.find((c) => c.id === id);
+      if (!comp) return;
+      const additive = e.shiftKey;
+      const already = selectedIds.includes(id);
+      const nextSel = additive
+        ? (already ? selectedIds.filter((s) => s !== id) : [...selectedIds, id])
+        : (already ? selectedIds : [id]);
+      onSelect(nextSel, additive);
+      if (comp.locked || lockedIds.has(id)) {
+        setLockedFlash(id);
+        window.setTimeout(() => setLockedFlash(null), 1200);
+        return; // 锁定：只选择，不启动手势
+      }
+      const movable = nextSel.filter((sid) => {
+        const sc = components.find((c) => c.id === sid);
+        return sc && !sc.locked && !lockedIds.has(sid);
+      });
+      if (movable.length === 0) return;
+      const startFrames: Record<string, FrameMm> = {};
+      for (const sid of movable) {
+        const sc = components.find((c) => c.id === sid);
+        if (sc) startFrames[sid] = { ...sc.frame };
+      }
+      beginGesture('drag', e, startFrames, null);
+      return;
+    }
+    // 空白纸面：框选（Escape 语义由根级键盘处理；右键/非主键忽略）。
+    if (!box && !handleEl) {
+      onSelect([], false);
+      beginGesture('marquee', e, {}, null);
+      marqueeRef.current = null;
+    }
+  }, [beginGesture, components, lockedIds, onSelect, selectedIds]);
+
+  const onRootPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (!g || e.pointerId !== g.pointerId) return;
+    e.stopPropagation();
+    const dx = e.clientX - g.startClientX;
+    const dy = e.clientY - g.startClientY;
+    g.movedPx = Math.max(g.movedPx, Math.hypot(dx, dy));
+
+    if (g.mode === 'marquee') {
+      const rect = rootRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const p0 = {
+        x: (g.startClientX - rect.left) / g.transform.scale,
+        y: (g.startClientY - rect.top) / g.transform.scale,
+      };
+      const p1 = {
+        x: (e.clientX - rect.left) / g.transform.scale,
+        y: (e.clientY - rect.top) / g.transform.scale,
+      };
+      const m: FrameMm = {
+        x: Math.min(p0.x, p1.x), y: Math.min(p0.y, p1.y),
+        width: Math.abs(p1.x - p0.x), height: Math.abs(p1.y - p0.y),
+      };
+      marqueeRef.current = m;
+      setMarquee(m);
+      return;
+    }
+
+    const toleranceMm = snapEnabled ? snapToleranceMm(SNAP_TOLERANCE_PX, g.transform.scale) : 0;
+    const ids = Object.keys(g.startFrames);
+    const primary = components.find((c) => c.id === ids[0]);
+    const nextFrames: Record<string, FrameMm> = {};
+    let hit: { hitX: number[]; hitY: number[] } | null = null;
+
+    if (g.mode === 'resize' && primary && g.handle) {
+      const raw = resizeFrame(g.startFrames[primary.id], g.handle,
+        g.startClientX, g.startClientY, e.clientX, e.clientY,
+        g.transform, paperW, paperH);
+      // resize 吸附：只吸附动边（handle 决定的那条边/角）。
+      let cx = e.clientX;
+      let cy = e.clientY;
+      hit = null;
+      if (snapEnabled && toleranceMm > 0) {
+        const gs = guidesFor(new Set(ids));
+        const snapX = g.handle.includes('w') || g.handle.includes('e')
+          ? singleEdgeSnap(
+            g.handle.includes('w') ? raw.x : raw.x + raw.width,
+            gs.guidesX, toleranceMm)
+          : { adjusted: false, d: 0, hits: [] as number[] };
+        const snapY = g.handle.includes('n') || g.handle.includes('s')
+          ? singleEdgeSnap(
+            g.handle.includes('n') ? raw.y : raw.y + raw.height,
+            gs.guidesY, toleranceMm)
+          : { adjusted: false, d: 0, hits: [] as number[] };
+        // 修正叠加到 client 位移上：d(mm)×scale(px/mm) 与 rawDx 同轴同号。
+        cx += snapX.adjusted ? snapX.d * g.transform.scale : 0;
+        cy += snapY.adjusted ? snapY.d * g.transform.scale : 0;
+        if (snapX.adjusted || snapY.adjusted) {
+          hit = { hitX: snapX.hits, hitY: snapY.hits };
+        }
+      }
+      nextFrames[primary.id] = resizeFrame(g.startFrames[primary.id], g.handle,
+        g.startClientX, g.startClientY, cx, cy, g.transform, paperW, paperH);
+    } else if (primary) {
+      // drag：主组件算吸附 delta，全体成员同 delta（多选整体平移）。
+      const rawDx = (e.clientX - g.startClientX) / g.transform.scale;
+      const rawDy = (e.clientY - g.startClientY) / g.transform.scale;
+      let ddx = rawDx;
+      let ddy = rawDy;
+      if (snapEnabled && toleranceMm > 0) {
+        const primaryFrame = g.startFrames[primary.id];
+        const gs = guidesFor(new Set(Object.keys(g.startFrames)));
+        const s = snapTranslate(primaryFrame, rawDx, rawDy, {
+          enabled: true, toleranceMm, gridMm: null,
+          guidesX: gs.guidesX, guidesY: gs.guidesY,
+        });
+        ddx = s.dx;
+        ddy = s.dy;
+        hit = { hitX: s.hitX, hitY: s.hitY };
+      }
+      for (const id of ids) {
+        const start = g.startFrames[id];
+        nextFrames[id] = {
+          x: Math.min(Math.max(0, Math.round((start.x + ddx) * 1000) / 1000), paperW - start.width),
+          y: Math.min(Math.max(0, Math.round((start.y + ddy) * 1000) / 1000), paperH - start.height),
+          width: start.width,
+          height: start.height,
+        };
+      }
+    }
+    emitGhost(g, nextFrames, hit);
+  }, [components, emitGhost, guidesFor, paperH, paperW, snapEnabled]);
+
+  const onRootPointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (!g || e.pointerId !== g.pointerId) return;
+    e.stopPropagation();
+    try {
+      rootRef.current?.releasePointerCapture(e.pointerId);
+    } catch { /* capture 未建立时直接忽略 */ }
+    if (g.mode === 'marquee') {
+      const m = marqueeRef.current;
+      gestureRef.current = null;
+      marqueeRef.current = null;
+      setMarquee(null);
+      if (m && (m.width > 1 || m.height > 1)) {
+        const hits = framesInMarquee(
+          components.map((c) => ({ id: c.id, frame: effectiveFrames(c.id, c.frame) })), m);
+        const nextSel = e.shiftKey
+          ? [...new Set([...selectedIds, ...hits])]
+          : hits;
+        onSelect(nextSel, false);
+      }
+      return;
+    }
+    if (g.movedPx < DEAD_ZONE_PX) {
+      // 无位移 = 点击选择（已在 pointerdown 选过）→ 仅清理手势。
+      gestureRef.current = null;
+      setGuides(null);
+      setTooltip(null);
+      onGestureCancel();
+      return;
+    }
+    // 终局几何：吸附在 pointerup 重新评估一次（floating-chrome 同纪律）。
+    const ids = Object.keys(g.startFrames);
+    const frames = g.lastGhost ? { ...g.lastGhost } : {};
+    gestureRef.current = null;
+    setGuides(null);
+    setTooltip(null);
+    if (ids.length === 0 || Object.keys(frames).length === 0) {
+      onGestureCancel();
+      return;
+    }
+    onGestureCommit(frames);
+  }, [components, effectiveFrames, onGestureCancel, onGestureCommit, onSelect, selectedIds]);
+
+  const onRootPointerCancel = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (!g || e.pointerId !== g.pointerId) return;
+    cancelGesture(true);
+  }, [cancelGesture]);
+
+  const onRootLostCapture = useCallback(() => {
+    if (gestureRef.current) cancelGesture(true);
+  }, [cancelGesture]);
+
+  // 键盘 nudge：方向键 0.5mm，Shift 5mm；Escape 取消手势/清选。
+  const onRootKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      if (gestureRef.current) cancelGesture(true);
+      else if (selectedIds.length > 0) onSelect([], false);
+      return;
+    }
+    const stepMm = e.shiftKey ? 5 : 0.5;
+    const delta = { ArrowLeft: [-stepMm, 0], ArrowRight: [stepMm, 0], ArrowUp: [0, -stepMm], ArrowDown: [0, stepMm] }[
+      e.key as 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'];
+    if (!delta) return;
+    const movable = selectedIds.filter((id) => {
+      const c = components.find((cc) => cc.id === id);
+      return c && !c.locked && !lockedIds.has(id);
+    });
+    if (movable.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onNudge(movable, delta[0], delta[1]);
+  }, [cancelGesture, components, lockedIds, onNudge, onSelect, selectedIds]);
+
+  // 渲染顺序按 z 升序（与编译器一致），选中框/把手在最后渲染保证命中。
+  const ordered = [...components].sort((a, b) => a.z - b.z || a.id.localeCompare(b.id));
+  const single = selectedIds.length === 1
+    ? components.find((c) => c.id === selectedIds[0]) : undefined;
+  const singleFrame = single ? effectiveFrames(single.id, single.frame) : undefined;
+  const selectionUnion = selectedIds.length > 1
+    ? unionFrame(selectedIds.map((id) => {
+      const c = components.find((cc) => cc.id === id);
+      return c ? effectiveFrames(id, c.frame) : { x: 0, y: 0, width: 0, height: 0 };
+    }))
+    : undefined;
+
+  const handles: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+  const handlePos = (h: ResizeHandle, f: FrameMm): { left: number; top: number } => {
+    const x = h.includes('w') ? f.x : h.includes('e') ? f.x + f.width : f.x + f.width / 2;
+    const y = h.includes('n') ? f.y : h.includes('s') ? f.y + f.height : f.y + f.height / 2;
+    return { left: x * scale, top: y * scale };
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      className="absolute inset-0 z-10"
+      data-testid="print-layout-overlay"
+      style={{ touchAction: 'none' }}
+      onPointerDown={onRootPointerDown}
+      onPointerMove={onRootPointerMove}
+      onPointerUp={onRootPointerUp}
+      onPointerCancel={onRootPointerCancel}
+      onLostPointerCapture={onRootLostCapture}
+      onKeyDown={onRootKeyDown}
+      role="group"
+      aria-label={labels.marqueeHint}
+    >
+      {/* 组件交互框（含键盘语义；锁定框显示原因） */}
+      {ordered.filter((c) => c.visible).map((c) => {
+        const f = effectiveFrames(c.id, c.frame);
+        const selected = selectedIds.includes(c.id);
+        const locked = c.locked || lockedIds.has(c.id);
+        return (
+          <div
+            key={c.id}
+            role="button"
+            tabIndex={0}
+            aria-pressed={selected}
+            aria-label={labels.selectFrame(c.id, c.kind, f)}
+            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+            data-print-component-id={c.id}
+            data-testid={`print-layout-component-${c.id}`}
+            data-locked={locked ? 'true' : 'false'}
+            data-selected={selected ? 'true' : 'false'}
+            className={`absolute cursor-${locked ? 'not-allowed' : 'move'} ${
+              selected ? 'outline outline-2 outline-accent' : 'outline outline-1 outline-sky-400/50'
+            } ${lockedFlash === c.id ? 'animate-pulse' : ''}`}
+            style={{
+              left: f.x * scale, top: f.y * scale,
+              width: f.width * scale, height: f.height * scale,
+            }}
+          >
+            {locked && (
+              <span className="pointer-events-none absolute right-0 top-0 bg-amber-400/90 px-0.5 text-[8px] text-black"
+                  data-testid={`print-layout-locked-${c.id}`}>
+                🔒
+              </span>
+            )}
+          </div>
+        );
+      })}
+
+      {/* 多选包围盒 */}
+      {selectionUnion && (
+        <div className="pointer-events-none absolute border border-dashed border-accent/70"
+             style={{
+               left: selectionUnion.x * scale, top: selectionUnion.y * scale,
+               width: selectionUnion.width * scale, height: selectionUnion.height * scale,
+             }} />
+      )}
+
+      {/* 单选 resize 把手（能力裁剪：无旋转把手——schema 无 rotation） */}
+      {single && singleFrame && !single.locked && !lockedIds.has(single.id) && (
+        handles.map((h) => {
+          const p = handlePos(h, singleFrame);
+          return (
+            <div
+              key={h}
+              data-print-handle={h}
+              data-testid={`print-layout-handle-${single.id}-${h}`}
+              className={`absolute z-20 rounded-sm border border-white bg-accent ${
+                h.includes('n') || h.includes('s') ? 'cursor-ns-resize' : ''
+              } ${h.includes('e') || h.includes('w') ? 'cursor-ew-resize' : ''} ${
+                h === 'nw' || h === 'se' ? 'cursor-nwse-resize' : ''
+              } ${h === 'ne' || h === 'sw' ? 'cursor-nesw-resize' : ''}`}
+              style={{
+                left: p.left - HANDLE_PX / 2, top: p.top - HANDLE_PX / 2,
+                width: HANDLE_PX, height: HANDLE_PX,
+              }}
+            />
+          );
+        })
+      )}
+
+      {/* 吸附参考线 */}
+      {guides?.hitX.map((gx) => (
+        <div key={`gx-${gx}`} className="pointer-events-none absolute top-0 h-full w-px bg-fuchsia-500/80"
+             style={{ left: gx * scale }} data-testid={`print-layout-guide-x-${gx}`} />
+      ))}
+      {guides?.hitY.map((gy) => (
+        <div key={`gy-${gy}`} className="pointer-events-none absolute left-0 h-px w-full bg-fuchsia-500/80"
+             style={{ top: gy * scale }} data-testid={`print-layout-guide-y-${gy}`} />
+      ))}
+
+      {/* 框选矩形 */}
+      {marquee && (
+        <div className="pointer-events-none absolute border border-accent bg-accent/10"
+             data-testid="print-layout-marquee"
+             style={{
+               left: marquee.x * scale, top: marquee.y * scale,
+               width: marquee.width * scale, height: marquee.height * scale,
+             }} />
+      )}
+
+      {/* 尺寸/位置 tooltip */}
+      {tooltip && (
+        <div
+          className="pointer-events-none absolute z-30 rounded bg-black/80 px-1 py-0.5 font-mono text-[10px] text-white"
+          data-testid="print-layout-dimensions"
+          style={{
+            left: tooltip.frame.x * scale,
+            top: Math.max(0, (tooltip.frame.y * scale) - 14),
+          }}
+        >
+          {labels.dimensions(tooltip.frame)}
+        </div>
+      )}
+
+      {/* 吸附开关（避免与其他把手重叠，放在纸面左上角内侧） */}
+      <button
+        type="button"
+        className="absolute left-1 top-1 z-30 rounded border border-edge-subtle bg-surface-raised/90 px-1 text-[9px] text-ink-muted"
+        data-testid="print-layout-snap-toggle"
+        aria-pressed={snapEnabled}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={onSnapToggle}
+      >
+        {snapEnabled ? labels.snapOn : labels.snapOff}
+      </button>
+    </div>
+  );
+}
+
+/** resize 动边吸附：把动边坐标吸到最近参考线（返回应叠加的修正 px 位移）。 */
+function singleEdgeSnap(
+  edgeValue: number, guides: number[], toleranceMm: number,
+): { adjusted: boolean; d: number; hits: number[] } {
+  let best: { d: number; gap: number; hit: number } | null = null;
+  for (const g of guides) {
+    const gap = Math.abs(edgeValue - g);
+    if (gap <= toleranceMm && (best === null || gap < best.gap)) {
+      best = { d: g - edgeValue, gap, hit: g };
+    }
+  }
+  if (!best) return { adjusted: false, d: 0, hits: [] };
+  return { adjusted: true, d: Math.round(best.d * 1000) / 1000, hits: [best.hit] };
+}

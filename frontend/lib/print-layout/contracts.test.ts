@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  defaultPrintLayout, draftFieldErrors, initialPrintLayoutState,
+  DRAFT_UNDO_LIMIT, defaultPrintLayout, draftFieldErrors, initialPrintLayoutState,
   isDraftDirty, reducePrintLayout,
 } from './contracts';
 
@@ -81,5 +81,128 @@ describe('G34 print layout state machine', () => {
     expect(state.phase).toBe('cancelled');
     expect(state.errors).toContain('cancelled');
     expect(state.busy).toBe(false);
+  });
+});
+
+describe('G34 gesture transaction (WP1)', () => {
+  function loadedState() {
+    return reducePrintLayout(initialPrintLayoutState(), {
+      type: 'load-ok', generation: 0, plan: defaultPrintLayout(), revision: 5,
+    });
+  }
+
+  it('ghost frames render without touching the draft until commit', () => {
+    let state = loadedState();
+    const before = JSON.stringify(state.draft);
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    expect(state.gestureActive).toBe(true);
+    state = reducePrintLayout(state, {
+      type: 'gesture-ghost', frames: { title: { x: 30, y: 10, width: 180, height: 18 } },
+    });
+    expect(state.ghostFrames?.title.x).toBe(30);
+    expect(JSON.stringify(state.draft)).toBe(before);       // draft 未动
+    expect(state.phase).toBe('committed');                  // phase 未动
+    state = reducePrintLayout(state, { type: 'gesture-cancel' });
+    expect(state.ghostFrames).toBeNull();
+    expect(state.gestureActive).toBe(false);
+    expect(JSON.stringify(state.draft)).toBe(before);       // 取消零写入
+  });
+
+  it('gesture commit applies the frame set atomically and records undo', () => {
+    let state = loadedState();
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-commit',
+      frames: {
+        title: { x: 40, y: 12, width: 180, height: 18 },
+        scale: { x: 220, y: 186, width: 62, height: 12 },
+      },
+    });
+    expect(state.gestureActive).toBe(false);
+    expect(state.phase).toBe('draft');
+    expect(state.draft!.components.find((c) => c.id === 'title')!.frame.x).toBe(40);
+    expect(state.draft!.components.find((c) => c.id === 'scale')!.frame.width).toBe(62);
+    expect(state.draftUndo).toHaveLength(1);
+    expect(Object.keys(state.draftUndo[0]).sort()).toEqual(['scale', 'title']);
+    expect(state.draftRedo).toEqual([]);
+  });
+
+  it('locked components are skipped by the gesture frame set', () => {
+    const plan = defaultPrintLayout();
+    plan.components.find((c) => c.id === 'title')!.locked = true;
+    let state = reducePrintLayout(initialPrintLayoutState(), {
+      type: 'load-ok', generation: 0, plan, revision: 1,
+    });
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-commit', frames: { title: { x: 99, y: 99, width: 5, height: 5 } },
+    });
+    expect(state.draft!.components.find((c) => c.id === 'title')!.frame.x).toBe(15);
+    expect(state.gestureActive).toBe(false);
+  });
+
+  it('draft undo/redo restores frames in LIFO order', () => {
+    let state = loadedState();
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-commit', frames: { title: { x: 30, y: 10, width: 180, height: 18 } },
+    });
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-commit', frames: { title: { x: 50, y: 14, width: 180, height: 18 } },
+    });
+    expect(state.draft!.components.find((c) => c.id === 'title')!.frame.x).toBe(50);
+    state = reducePrintLayout(state, { type: 'undo-draft' });
+    expect(state.draft!.components.find((c) => c.id === 'title')!.frame.x).toBe(30);
+    state = reducePrintLayout(state, { type: 'undo-draft' });
+    expect(state.draft!.components.find((c) => c.id === 'title')!.frame.x).toBe(15);
+    state = reducePrintLayout(state, { type: 'redo-draft' });
+    expect(state.draft!.components.find((c) => c.id === 'title')!.frame.x).toBe(30);
+    state = reducePrintLayout(state, { type: 'redo-draft' });
+    expect(state.draft!.components.find((c) => c.id === 'title')!.frame.x).toBe(50);
+    // 两次 undo 把栈清空后再 undo 是 no-op（同引用）。
+    state = reducePrintLayout(state, { type: 'undo-draft' });
+    state = reducePrintLayout(state, { type: 'undo-draft' });
+    const stuck = reducePrintLayout(state, { type: 'undo-draft' });
+    expect(stuck).toBe(state);
+    // restore-committed 清栈（提交后的撤销走系统机制，不建第二栈）。
+    state = reducePrintLayout(state, { type: 'restore-committed' });
+    expect(state.draftUndo).toEqual([]);
+    expect(state.draftRedo).toEqual([]);
+  });
+
+  it('undo/redo stack is bounded at DRAFT_UNDO_LIMIT entries', () => {
+    let state = loadedState();
+    for (let i = 0; i < DRAFT_UNDO_LIMIT + 5; i += 1) {
+      state = reducePrintLayout(state, { type: 'gesture-begin' });
+      state = reducePrintLayout(state, {
+        type: 'gesture-commit',
+        frames: { title: { x: 15 + i, y: 10, width: 180, height: 18 } },
+      });
+    }
+    expect(state.draftUndo.length).toBe(DRAFT_UNDO_LIMIT);
+    expect(state.draft!.components.find((c) => c.id === 'title')!.frame.x).toBe(15 + DRAFT_UNDO_LIMIT + 4);
+  });
+
+  it('page switch aborts an active gesture (ghost dropped, draft kept)', () => {
+    let state = loadedState();
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-ghost', frames: { title: { x: 44, y: 10, width: 180, height: 18 } },
+    });
+    state = reducePrintLayout(state, { type: 'page-switch', pageId: 'p2' });
+    expect(state.gestureActive).toBe(false);
+    expect(state.ghostFrames).toBeNull();
+    expect(state.draft!.components.find((c) => c.id === 'title')!.frame.x).toBe(15);
+  });
+
+  it('external drift clears on the next authoritative load', () => {
+    let state = loadedState();
+    state = reducePrintLayout(state, { type: 'external-drift', drift: true });
+    expect(state.externalDrift).toBe(true);
+    state = reducePrintLayout(state, {
+      type: 'load-ok', generation: state.generation, plan: defaultPrintLayout(), revision: 6,
+    });
+    expect(state.externalDrift).toBe(false);
   });
 });
