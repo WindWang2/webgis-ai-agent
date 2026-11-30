@@ -276,3 +276,27 @@ def diff_tool_projections(
         "removed": removed[:_DIFF_NAMES_MAX],
         "changed": changed[:_DIFF_NAMES_MAX],
     }
+
+
+def refresh_evidence(gen_before: str, gen_after: str) -> Dict[str, Any]:
+    """技能上传/刷新响应的有界代际证据（无凭据/路径/会话；指纹只出前缀）。
+
+    ``native_mode`` 与 D4 报告同规则：unknown / up_to_date / pending_recycle
+    / blocked —— "没有代事实不能宣称已更新"。
+    """
+    before = str(gen_before or "")
+    after = str(gen_after or "")
+    if not before or not after:
+        native_mode = EPOCH_UNKNOWN
+    elif before == after:
+        native_mode = EPOCH_UP_TO_DATE
+    else:
+        native_mode = (
+            EPOCH_PENDING if hot_recycle_enabled() else EPOCH_BLOCKED
+        )
+    return {
+        "generation_before": before[:_FP_DISPLAY_LEN],
+        "generation_after": after[:_FP_DISPLAY_LEN],
+        "generation_changed": bool(before and after and before != after),
+        "native_mode": native_mode,
+    }

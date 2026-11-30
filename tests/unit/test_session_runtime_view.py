@@ -83,7 +83,14 @@ async def test_runtime_projection_full(db_factory, monkeypatch, clean_health):
         _bound_gis_session_id = "s-rt"
         _active_turn_sid = None
 
+        # GOAL-20261130-01 WP5：epoch 投影读取的 spawn 锚定字段（v2 dump 形态
+        # —— 无代际事实 → unknown，诚实降级）
+        rpc_spawn_surface_generation = ""
+
         class rpc:  # noqa: N801
+            spawn_surface_generation = ""
+            spawn_config_generation = ""
+
             @staticmethod
             async def request(cmd, data=None):
                 assert cmd == "get_session_stats"
@@ -91,6 +98,9 @@ async def test_runtime_projection_full(db_factory, monkeypatch, clean_health):
                         "tokens": {"input": 999, "output": 5},
                         "sessionFile": "/srv/x.jsonl", "sessionId": "v-1",
                         "unknown_vendor_key": {"deep": {"nested": 1}}}
+
+        def is_alive(self) -> bool:
+            return True
 
     async def _fake_bridge(session_id=None, extension_paths=None):
         return _StubBridge()
@@ -111,6 +121,13 @@ async def test_runtime_projection_full(db_factory, monkeypatch, clean_health):
     assert payload["vendor_session_stats"]["available"] is True
     stats = payload["vendor_session_stats"]["stats"]
     assert stats["totalMessages"] == 3
+    # GOAL-20261130-01 WP5：能力代际块 —— 用户级只有两个闭词表状态词，
+    # 无指纹/worker 计数；v2 dump 形态（无 spawn 事实）→ unknown 诚实降级。
+    epoch = payload["capability_epoch"]
+    assert epoch["available"] is True
+    assert set(epoch.keys()) == {"available", "surface_state", "config_state"}
+    assert epoch["surface_state"] == "unknown"
+    assert epoch["config_state"] == "unknown"
     # R1-P2-2：路径/内部 id/白名单外字段都不出 API 面
     assert "sessionFile" not in stats and "sessionId" not in stats
     assert "unknown_vendor_key" not in stats

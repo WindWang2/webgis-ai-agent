@@ -38,7 +38,7 @@ class SkillSurfaceRefreshArgs(BaseModel):
 def _native_layer_mode(
     gen_before: str, gen_after: str, hot_recycle: bool
 ) -> str:
-    """闭词表模式（与 pi_capability_epoch 状态词同域语义）。
+    """闭词表模式（= pi_capability_epoch 状态词，全域同词表）。
 
     unknown：任一侧无代际事实（PI_TOOL_ABI 关 / manifest 不可用）——
     不能宣称已换代，也不能宣称无需换代。
@@ -47,7 +47,7 @@ def _native_layer_mode(
         return "unknown"
     if gen_before == gen_after:
         return "up_to_date"
-    return "pending_recycle" if hot_recycle else "blocked"
+    return "pending" if hot_recycle else "blocked"
 
 
 _NATIVE_LAYER_NOTES = {
@@ -55,7 +55,7 @@ _NATIVE_LAYER_NOTES = {
         "registry generation unchanged (no tool-surface change detected); "
         "native schema layer needs nothing."
     ),
-    "pending_recycle": (
+    "pending": (
         "registry generation changed; the worker serving the NEXT turn "
         "recycles at the turn boundary automatically "
         "(PI_SURFACE_HOT_RECYCLE on). New native schemas become "

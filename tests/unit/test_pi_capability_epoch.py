@@ -316,6 +316,55 @@ def test_pool_epoch_snapshot_never_creates_pool():
     assert isinstance(snap["anchored_refresh_enabled"], bool)
 
 
+def test_metrics_digest_carries_capability_epoch_section():
+    """digest（admin）包含有界 pi_capability_epoch 段（pool + 变更历史）。"""
+    from fastapi.testclient import TestClient
+
+    from app.core.auth import require_admin
+    from app.main import app
+    from app.services.chat.pi_capability_epoch import (
+        record_capability_transition,
+        reset_epoch_transitions_for_tests,
+    )
+
+    reset_epoch_transitions_for_tests()
+    record_capability_transition(
+        reason="test", before_fingerprint="a" * 64, after_fingerprint="b" * 64,
+        added=["some_tool"],
+    )
+    client = TestClient(app)
+    app.dependency_overrides[require_admin] = lambda: {"user_id": "a", "role": "admin"}
+    try:
+        resp = client.get("/api/v1/metrics/digest")
+        assert resp.status_code == 200
+        body = resp.json()
+        section = body.get("pi_capability_epoch") or {}
+        assert "pool" in section
+        assert "worker_count" in section["pool"]
+        assert section["pool"]["worker_count"] <= 16
+        transitions = section.get("recent_transitions") or []
+        assert transitions and transitions[0]["reason"] == "test"
+        assert transitions[0]["before_fp"] == "a" * 16  # 指纹只出前缀
+        assert transitions[0]["after_fp"] == "b" * 16
+    finally:
+        app.dependency_overrides.pop(require_admin, None)
+        reset_epoch_transitions_for_tests()
+
+
+def test_refresh_evidence_vocabulary():
+    """refresh_evidence：闭词表 native_mode + 指纹前缀。"""
+    from app.services.chat.pi_capability_epoch import refresh_evidence
+
+    ev = refresh_evidence("a" * 64, "b" * 64)
+    assert ev["generation_changed"] is True
+    assert ev["generation_before"] == "a" * 16
+    assert ev["generation_after"] == "b" * 16
+    assert ev["native_mode"] in {"pending", "blocked"}
+    assert refresh_evidence("a" * 64, "a" * 64)["native_mode"] == "up_to_date"
+    assert refresh_evidence("", "b" * 64)["native_mode"] == "unknown"
+    assert refresh_evidence("a" * 64, "")["generation_changed"] is False
+
+
 def test_capability_epoch_refresh_kill_switch(tmp_path, monkeypatch):
     """PI_CAPABILITY_EPOCH_REFRESH=0 → 完全回到 master 行为（不重算）。"""
     from app.agent_pi_bridge import set_tool_registry, try_get_tool_registry

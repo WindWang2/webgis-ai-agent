@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, ConfigDict
 
@@ -193,6 +193,10 @@ class SkillUploadResponse(BaseModel):
     status: str
     filename: str
     security: str
+    #: GOAL-20261130-01 WP2/WP5：技能驱动的代际证据（有界：指纹前缀 +
+    #: changed 布尔 + native_mode 闭词表；无凭据/路径/会话）。None = 旧客户端
+    #: 兼容缺省（探测失败时不伪造代际事实）。
+    capability_epoch: Optional[Dict[str, Any]] = None
 
 
 class RefreshSkillsResponse(BaseModel):
@@ -203,3 +207,5 @@ class RefreshSkillsResponse(BaseModel):
     )
 
     status: str
+    #: GOAL-20261130-01 WP2/WP5：同 SkillUploadResponse.capability_epoch。
+    capability_epoch: Optional[Dict[str, Any]] = None

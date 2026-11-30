@@ -304,7 +304,7 @@ def test_refresh_skill_surface_reports_both_layers_truthfully():
     # unknown。
     assert layers["native_schema_layer"]["refreshed"] is False
     mode = layers["native_schema_layer"]["mode"]
-    assert mode in {"up_to_date", "pending_recycle", "blocked", "unknown"}
+    assert mode in {"up_to_date", "pending", "blocked", "unknown"}
     if mode == "blocked":
         # 只有 kill switch 分支才真的需要人工 respawn
         assert "respawn" in layers["native_schema_layer"]["requires"]

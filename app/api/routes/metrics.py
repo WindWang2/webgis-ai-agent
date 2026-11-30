@@ -45,6 +45,22 @@ async def get_metrics_digest(_user: dict = Depends(require_admin)) -> Dict[str, 
     except Exception:  # noqa: BLE001 — 指标段缺席不影响既有 digest
         pi_vendor_events = {}
 
+    # GOAL-20261130-01 WP5：能力代际段（admin；有界 workers 投影 + 变更历史
+    # ring 的前 16 条 —— 指纹只出前缀，无 session/owner/路径）。与 pi_surface
+    # 同模式：进程内、只读、缺席不影响既有 digest。
+    try:
+        from app.services.chat.pi_capability_epoch import (
+            epoch_transitions_snapshot,
+            pool_epoch_snapshot,
+        )
+
+        pi_capability_epoch = {
+            "pool": pool_epoch_snapshot(),
+            "recent_transitions": epoch_transitions_snapshot(limit=16),
+        }
+    except Exception:  # noqa: BLE001 — 指标段缺席不影响既有 digest
+        pi_capability_epoch = {}
+
     return {
         "success": True,
         "tool_metrics": snapshot,
@@ -54,4 +70,5 @@ async def get_metrics_digest(_user: dict = Depends(require_admin)) -> Dict[str, 
         "harness_metrics": harness_metrics,
         "pi_surface": pi_surface,
         "pi_vendor_events": pi_vendor_events,
+        "pi_capability_epoch": pi_capability_epoch,
     }
