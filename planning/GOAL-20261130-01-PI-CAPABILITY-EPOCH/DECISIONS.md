@@ -31,7 +31,7 @@ fail-open 语义不变：观测面绝不阻断；词表只描述事实，不改�
 
 ## D4 refresh_skill_surface 报告升级的边界
 
-现状断言（test_pi_cancellation_unified.py:278）钉死 `native_schema_layer.refreshed is False` 且 reason="frozen"——这在 D1 落地后与自动 turn 边界回收矛盾（报告说需要 operator，实际下一 turn 会自动换代）。升级为三态真实报告：`auto_recycle`（默认：下一 turn 边界自动生效）/ `manual_required`（kill switch）/ `unknown`（无 bridge 事实）。保留"绝不本工具内 respawn"（会杀活 turn）——报告事实，不执行回收。
+现状断言（test_pi_cancellation_unified.py:278）钉死 `native_schema_layer.refreshed is False` 且 reason="frozen"——这在 D1 落地后与自动 turn 边界回收矛盾（报告说需要 operator，实际下一 turn 会自动换代）。升级为三态真实报告：``pending`（默认：下一 turn 边界自动生效）/ `blocked`（kill switch）/ `unknown`（无 bridge 事实）。保留"绝不本工具内 respawn"（会杀活 turn）——报告事实，不执行回收。
 
 ## D5 可见性字段白名单（防泄漏）
 
@@ -41,7 +41,7 @@ fail-open 语义不变：观测面绝不阻断；词表只描述事实，不改�
 
 ## D6 模型包 deprecate 的最小语义
 
-`deprecate(pkg_id, version)`：仅 published（或 draft？——裁决：仅 published；draft 直接 delete/覆盖语义已有）→ deprecated；幂等（重复 deprecate 同版本 no-op True）；不存在 → typed KeyError 对齐 register/publish 风格；owner/org 校验复用 register/publish 既有隔离。不可逆（无 undeprecate；新版本发布即可绕行——与 semver 语义一致）。instantiate 的 `resolve(require_published=True)` 天然跳过 deprecated → typed `MODEL_NOT_PUBLISHED`（不新造错误码）。工具层 `webgis_model_deprecate` 走与 publish 相同的 `_authorize_project_write` + tier=2。
+`deprecate(pkg_id, version)`：仅 published → deprecated（draft 不适用：未发布即弃用走既有 delete/覆盖语义）；幂等（重复 deprecate 同版本 no-op True）；不存在 → typed KeyError 对齐 register/publish 风格；owner/org 校验复用 register/publish 既有隔离。不可逆（无 undeprecate；新版本发布即可绕行——与 semver 语义一致）。instantiate 的 `resolve(require_published=True)` 天然跳过 deprecated → typed `MODEL_NOT_PUBLISHED`（不新造错误码）。工具层 `webgis_model_deprecate` 走与 publish 相同的 `_authorize_project_write` + tier=2。
 
 边界核查：模型包不是 Pi 工具面成员 → 弃用**不**触发 surface 代际变化（正确语义）；一致性由 resolve 语义 + 弃用证据测试保证。
 

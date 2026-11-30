@@ -11,7 +11,7 @@
 - **D3 能力代际投影（只读）**：新模块 `pi_capability_epoch.py`：闭词表 `up_to_date/pending/stale/unknown/blocked/unavailable`；`worker_epoch_state(bridge)` 与 `pool_epoch_snapshot()` 只读投影 spawn vs current（surface+config 双代际）；有界 transition ring（≤32 条：reason、before/after fp12、added/removed/changed ≤16）；kill switch 时状态 `blocked`（诚实披露而非假装 up_to_date）。
 - **D4 诚实两层报告**：`refresh_skill_surface` 报告升级——registry 层 refreshed 照旧；native 层从静态 "frozen, operator decision" 改为真实 per-worker 状态（`refresh_runtime_manifest_if_anchored` 后 generation 已变 → 下一 turn 边界自动回收；`PI_SURFACE_HOT_RECYCLE=0` 时如实报 blocked/manual）。修正与 ADR-0286 D4 自动回收的事实矛盾。
 - **D5 可见性**：digest 增 `pi_capability_epoch` 段（admin，additive，缺席不破坏）；`/chat/sessions/{id}/runtime` 增 `capability_epoch` 有界块（用户级状态词，不含指纹/路径）；config 技能上传/刷新响应增变更证据字段；runbook + 矩阵复核注；前端最小徽标/admin 卡（实现时选最小侵入槽位）+ zh/en i18n。
-- **D6 模型包弃用**：`PackageRegistry.deprecate()`（draft/published→deprecated，幂等，不可逆；owner/org 校验复用既有）+ model_authoring service `deprecate_model` + `webgis_model_deprecate` 工具（对齐 publish 授权模式）；语义证据：deprecated 版本 resolve(require_published) typed 拒绝、无版本 resolve 跳过 deprecated。
+- **D6 模型包弃用**：`PackageRegistry.deprecate()`（draft/published→deprecated，幂等，不可逆；owner/org 校验复用既有）+ model_authoring service `deprecate_model` + `webgis_model_builder_deprecate` 工具（对齐 publish 授权模式）；语义证据：deprecated 版本 resolve(require_published) typed 拒绝、无版本 resolve 跳过 deprecated。
 - **D7 证据优先（WP3/WP4/WP6）**：多 worker A/B/C 集成测试（pool=2，fake rpc）、真实 rpc journey（PI_JOURNEY_E2E，技能注册→新代可见→dispatch→receipt）、撤销/伪造/重复 mutation id 负例、1k descriptors benchmark。
 
 ## 实施顺序（每步小 commit + 回归测试）

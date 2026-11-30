@@ -45,8 +45,14 @@ def _native_layer_mode(
     unknown：任一侧无代际事实（PI_TOOL_ABI 关 / manifest 不可用）——
     不能宣称已换代，也不能宣称无需换代。
     """
+    from app.services.chat.pi_capability_epoch import anchored_refresh_enabled
+
     if not gen_before or not gen_after:
         return "unknown"
+    if not anchored_refresh_enabled():
+        # F2（R1-B）：anchored refresh 关闭 → generation 不反映真相，
+        # "无变化"不是"无需动作"的证据 —— 如实报 blocked。
+        return "blocked"
     if gen_before == gen_after:
         return "up_to_date"
     return "pending" if hot_recycle else "blocked"
@@ -65,10 +71,12 @@ _NATIVE_LAYER_NOTES = {
         "until it settles."
     ),
     "blocked": (
-        "registry generation changed but PI_SURFACE_HOT_RECYCLE is off — "
-        "no automatic recycle. Worker respawn (operator decision) is "
-        "required for new native schemas; respawns terminate active turns "
-        "on that worker."
+        "capability epoch handling is not acting on generation drift — "
+        "either PI_SURFACE_HOT_RECYCLE is off (no automatic recycle) or "
+        "PI_CAPABILITY_EPOCH_REFRESH is off (generation frozen; the "
+        "registry truth is not projected). Worker respawn (operator "
+        "decision) is required for new native schemas; respawns terminate "
+        "active turns on that worker."
     ),
     "unknown": (
         "no generation facts available (PI_TOOL_ABI off or manifest "
@@ -109,10 +117,15 @@ def register_skill_surface_refresh(registry: ToolRegistry) -> None:
         except Exception:  # noqa: BLE001 — 观测面绝不阻断
             gen_before = ""
         try:
+            import asyncio
+
             from app.tools.skills import load_skills
 
             before = set(registry.list_tools())
-            load_skills(registry)
+            # F1（R1-B）：目录扫描 + anchored 全量编译是同步 CPU 工作，
+            # 本工具是 async 工具（registry 直接在 loop 上 await）—— 必须
+            # 入线程，否则同进程所有并发请求/SSE 在编译期间冻结。
+            await asyncio.to_thread(load_skills, registry)
             after = set(registry.list_tools())
             added = sorted(after - before)
         except Exception as e:  # noqa: BLE001 — 刷新失败如实报告

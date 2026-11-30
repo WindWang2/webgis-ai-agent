@@ -443,27 +443,66 @@ def test_capability_epoch_refresh_kill_switch(tmp_path, monkeypatch):
         reset_epoch_transitions_for_tests()
 
 
-def test_refresh_skill_surface_blocked_branch_when_recycle_off(monkeypatch):
-    """D4 blocked 分支：kill switch 关闭时报告必须如实要求人工 respawn。"""
+def test_refresh_skill_surface_blocked_branch_when_recycle_off(
+    monkeypatch,
+):
+    """C1（R1-C）/D4：blocked 分支确定性覆盖 —— 锚定 registry + 强制
+    generation 位移 + PI_SURFACE_HOT_RECYCLE=0 → mode 必为 blocked，
+    requires/note 内容被钉住（不再有批序敏感的条件断言）。"""
     import asyncio
 
+    from app.agent_pi_bridge import set_tool_registry, try_get_tool_registry
+    from app.lib.gis.runtime_manifest import (
+        invalidate_runtime_manifest_cache,
+    )
+    from app.services.chat.pi_capability_epoch import (
+        reset_epoch_transitions_for_tests,
+    )
+    from app.services.chat.pi_tool_spec import current_registry_generation
     from app.tools.registry import ToolRegistry, confirm_tier3
     from app.tools.skill_surface_refresh import register_skill_surface_refresh
 
     monkeypatch.setenv("PI_SURFACE_HOT_RECYCLE", "0")
+    monkeypatch.setenv("PI_CAPABILITY_EPOCH_REFRESH", "1")
+    reset_epoch_transitions_for_tests()
+    saved = try_get_tool_registry()
     reg = ToolRegistry()
-    register_skill_surface_refresh(reg)
+    try:
+        set_tool_registry(reg)
+        gen_before = current_registry_generation()
+        assert gen_before, "锚定后必须有代际事实"
+        register_skill_surface_refresh(reg)
 
-    async def call():
-        with confirm_tier3():
-            return await reg.dispatch("refresh_skill_surface", {"reason": "t"})
+        # 同 registry 强制 generation 位移（注册新工具）
+        @reg.tool("epoch_blocked_probe", "probe", tier=2, domains=["meta"])
+        def _probe(x: int = 1):
+            return {"x": x}
 
-    result = asyncio.run(call())
-    layer = (result.get("layers") or {}).get("native_schema_layer") or {}
-    mode = layer.get("mode")
-    if mode == "blocked":
+        async def call():
+            with confirm_tier3():
+                return await reg.dispatch(
+                    "refresh_skill_surface", {"reason": "blocked-branch"})
+
+        result = asyncio.run(call())
+        layer = (result.get("layers") or {}).get("native_schema_layer") or {}
+        assert layer.get("mode") == "blocked", (
+            f"kill switch 下必须如实报 blocked（实际 {layer.get('mode')}）"
+        )
+        assert layer.get("refreshed") is False
+        assert layer.get("generation_changed") is True
         assert "respawn" in layer.get("requires", "")
-        assert layer["generation_changed"] is True
-    else:
-        # 无代际事实（全局 manifest 未锚定等）→ unknown，不得谎报 blocked
-        assert mode == "unknown", f"kill switch 下不得报告 {mode}"
+        assert "PI_SURFACE_HOT_RECYCLE" in layer.get("note", "")
+        assert result["capability_epoch"]["mode"] == "blocked"
+    finally:
+        set_tool_registry(saved)  # None 亦重置注入点
+        if saved is None:
+            from app.lib.gis.runtime_manifest import (
+                invalidate_runtime_manifest_cache,
+            )
+
+            invalidate_runtime_manifest_cache()
+        from app.services.chat.pi_capability_epoch import (
+            reset_epoch_transitions_for_tests,
+        )
+
+        reset_epoch_transitions_for_tests()

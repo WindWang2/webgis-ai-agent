@@ -205,7 +205,7 @@ class PackageRegistry:
 
         try:
             with self._factory() as db:
-                updated = db.execute(
+                db.execute(
                     sa.update(WorkflowPackageRow)
                     .where(
                         WorkflowPackageRow.package_id == package_id,
@@ -216,14 +216,18 @@ class PackageRegistry:
                     .values(status=PKG_DEPRECATED)
                 )
                 db.commit()
-                if updated.rowcount == 0:
-                    return None
                 row = db.query(WorkflowPackageRow).filter(
                     WorkflowPackageRow.package_id == package_id,
                     WorkflowPackageRow.version == version,
                     WorkflowPackageRow.owner_scope == owner_scope,
                 ).first()
-                return _row_to_dict(row) if row is not None else None
+                # F7（R1-B）：rowcount==0 时回读 —— 并发竞窗下败者见到的
+                # 是"已被他人弃用"，返回该行（service 层凭自身前置状态检查
+                # 区分首次翻转与并发幂等），而不是 typed DEPRECATE_FAILED
+                # 误报。仍不存在/owner 不符 → None（按实拒绝）。
+                if row is not None and row.status == PKG_DEPRECATED:
+                    return _row_to_dict(row)
+                return None
         except OperationalError:
             logger.warning("[WorkflowRuntime] deprecate db busy", exc_info=True)
             return None

@@ -651,14 +651,13 @@ def get_runtime_manifest(
     才阻塞等待首次编译。
     """
     global _cached_manifest
-    if not refresh and _cached_manifest is not None:
-        if _lock.acquire(blocking=False):
-            try:
-                return _cached_manifest
-            finally:
-                _lock.release()
-        # 编译进行中：旧代快照（绝不等待）
-        return _cached_manifest
+    if not refresh:
+        # C5（R1-C）：快照发布后只读、CPython 引用读原子 —— 缓存命中即
+        # 真无锁直读。F3（R1-B）：invalidate 并发竞窗下本地引用可能为
+        # None —— 回退阻塞慢路径（签名承诺非 None）。
+        snapshot = _cached_manifest
+        if snapshot is not None:
+            return snapshot
     with _lock:
         if refresh or _cached_manifest is None:
             _cached_manifest = compile_runtime_manifest(tool_registry)
@@ -744,6 +743,11 @@ def refresh_runtime_manifest_if_anchored(
             record_capability_transition,
         )
 
+        if before is None or str(before.fingerprint) == str(manifest.fingerprint):
+            # F4（R1-B）+ P3-6（R1-A）：零变化不记证据；before 基线缺失
+            # （锁忙）也不记 —— 否则 diff 把全量工具当 added，噪音挤掉
+            # ring 里的真实变更历史。
+            return manifest
         diff = diff_tool_projections(
             dict(getattr(before, "tools", {}) or {}),
             dict(getattr(manifest, "tools", {}) or {}),

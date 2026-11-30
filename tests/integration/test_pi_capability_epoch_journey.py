@@ -85,8 +85,15 @@ def epoch_registry(monkeypatch):
     try:
         yield registry
     finally:
-        if saved is not None:
-            set_tool_registry(saved)
+        # F6（R1-B）：与 lifecycle/perf 单测同一恢复纪律 —— None 亦重置
+        # 注入点并失效缓存，绝不留下最小 registry 指纹污染同进程后续测试。
+        set_tool_registry(saved)
+        if saved is None:
+            from app.lib.gis.runtime_manifest import (
+                invalidate_runtime_manifest_cache,
+            )
+
+            invalidate_runtime_manifest_cache()
 
 
 def _tool_names(dump: dict) -> set:
@@ -219,6 +226,27 @@ def test_skill_registration_becomes_native_at_new_generation(
     asyncio.run(register_active_pi_turn(
         session_id, turn_id, token=CancellationToken(), bridge=None))
 
+    try:
+        _run_epoch_probe_phases(
+            tmp_path, dump_v1, dump_v2, real_bridge_app,
+            session_id, turn_id, prompt,
+        )
+    finally:
+        # F6（R1-B）：active-turn 登记与 receipt 缓存随 turn 终态清理，
+        # 断言失败也不泄漏到同进程后续测试。
+        import asyncio as _asyncio
+
+        from app.agent_pi_bridge import _dispatch_result_cache as _cache
+
+        _asyncio.run(unregister_active_pi_turn(session_id, turn_id))
+        for key in [k for k in list(_cache) if k[0] == session_id]:
+            _cache.pop(key, None)
+
+
+def _run_epoch_probe_phases(
+    tmp_path, dump_v1, dump_v2, real_bridge_app,
+    session_id, turn_id, prompt,
+):
     harness1 = _C._VendorHarness(0, tmp_path, mode="tool-then-text",
                                  tool=PROBE_TOOL,
                                  tool_args='{"x": 1}',
@@ -268,5 +296,3 @@ def test_skill_registration_becomes_native_at_new_generation(
     assert (session_id, call_id) in _dispatch_result_cache, (
         "真实 dispatch 必须留下 turn receipt 缓存（结果对账面）"
     )
-    # 清理：turn 终态（receipt/grant 随 turn 回收）
-    asyncio.run(unregister_active_pi_turn(session_id, turn_id))

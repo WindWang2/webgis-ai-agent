@@ -500,7 +500,11 @@ async def create_new_skill(module_name: str, code: str, description: str) -> str
     app_registry = try_get_app_registry()
     if app_registry is not None:
         # 刷新 .md 技能面；quarantine 子目录不被扫描，.py 不会被执行。
-        load_skills(app_registry)
+        # F1（R1-B）：async 工具内同步 load_skills（含 anchored 编译）会
+        # 阻塞事件循环 —— 入线程。
+        import asyncio
+
+        await asyncio.to_thread(load_skills, app_registry)
     return (
         f"{result}\n"
         f"注意：技能已写入 quarantine 目录（{quarantine_dir}），需管理员将其 "
@@ -692,5 +696,9 @@ async def fetch_remote_skills(registry: ToolRegistry, repo_url: str):
 
     app_registry = try_get_app_registry()
     if app_registry is not None:
-        load_skills(app_registry)
+        # F1（R1-B）残面：async 工具内同步 load_skills（含 anchored 编译）
+        # 会阻塞事件循环 —— 入线程（stub 面同样守纪律）。
+        import asyncio
+
+        await asyncio.to_thread(load_skills, app_registry)
     return {"status": "success", "count": 0}

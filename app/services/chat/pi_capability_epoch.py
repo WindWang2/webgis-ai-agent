@@ -142,14 +142,18 @@ def bridge_epoch_state(bridge: Any) -> Dict[str, Any]:
         alive = False
     turn_in_flight = getattr(bridge, "_active_turn_sid", None) is not None
     armed = hot_recycle_enabled()
+    # P3-7（R1-A）：每维度读一次 current 存局部 —— 展示值与状态判定同源，
+    # 不因两次读跨越一次并发换代而不一致。
+    current_surface = _current_surface_generation()
+    current_config = _current_config_generation()
     return {
         "alive": alive,
         "turn_in_flight": bool(turn_in_flight),
         "surface": {
             "spawned": _fp16(spawn_surface),
-            "current": _fp16(_current_surface_generation()),
+            "current": _fp16(current_surface),
             "state": epoch_state(
-                spawn_surface, _current_surface_generation(),
+                spawn_surface, current_surface,
                 auto_recycle_armed=armed,
                 worker_alive=alive,
                 turn_in_flight=turn_in_flight,
@@ -157,9 +161,9 @@ def bridge_epoch_state(bridge: Any) -> Dict[str, Any]:
         },
         "config": {
             "spawned": _fp16(spawn_config),
-            "current": _fp16(_current_config_generation()),
+            "current": _fp16(current_config),
             "state": epoch_state(
-                spawn_config, _current_config_generation(),
+                spawn_config, current_config,
                 auto_recycle_armed=armed,
                 worker_alive=alive,
                 turn_in_flight=turn_in_flight,
@@ -204,9 +208,12 @@ def pool_epoch_snapshot(bridges: Optional[List[Any]] = None) -> Dict[str, Any]:
             }
         entry["worker"] = idx
         workers.append(entry)
+    total = len(list(bridges or []))
     return {
         "workers": workers,
-        "worker_count": len(workers),
+        # F5（R1-B）：worker_count 反映真实池规模；workers 面截断时如实标注
+        "worker_count": total,
+        "truncated": total > len(workers),
         "hot_recycle_enabled": hot_recycle_enabled(),
         "anchored_refresh_enabled": anchored_refresh_enabled(),
     }
@@ -281,13 +288,17 @@ def diff_tool_projections(
 def refresh_evidence(gen_before: str, gen_after: str) -> Dict[str, Any]:
     """技能上传/刷新响应的有界代际证据（无凭据/路径/会话；指纹只出前缀）。
 
-    ``native_mode`` 与 D4 报告同规则：unknown / up_to_date / pending_recycle
-    / blocked —— "没有代事实不能宣称已更新"。
+    ``native_mode`` 与 D4 报告同规则：unknown / up_to_date / pending / blocked —— "没有代事实不能宣称已更新"。
     """
     before = str(gen_before or "")
     after = str(gen_after or "")
     if not before or not after:
         native_mode = EPOCH_UNKNOWN
+    elif not anchored_refresh_enabled():
+        # F2（R1-B）：anchored refresh 被关闭时 generation 不再反映 registry
+        # 真相 —— "before == after" 不能当作"无需动作"的证据，诚实报
+        # blocked（有漂移不可见且不自动处理），note/证据面指向开关。
+        native_mode = EPOCH_BLOCKED
     elif before == after:
         native_mode = EPOCH_UP_TO_DATE
     else:

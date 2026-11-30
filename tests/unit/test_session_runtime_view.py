@@ -374,6 +374,10 @@ async def test_runtime_vendor_diagnostics_bridge_absent_is_honest(
     assert payload["vendor_diagnostics"] == {
         "available": False, "reason": "bridge_unavailable",
     }
+    # C3（R1-C）：capability_epoch 同样如实 available=false（不伪造）
+    assert payload["capability_epoch"] == {
+        "available": False, "reason": "bridge_unavailable",
+    }
     # 其余块照常（诊断块绝不阻断聚合视图）
     assert payload["vendor_session_stats"]["available"] is False
     assert payload["session_id"] == "s-rt7"

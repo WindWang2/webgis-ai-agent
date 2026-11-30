@@ -417,11 +417,17 @@ class ModelAuthoringService:
                 f"{row.get('status')!r}); only published versions can be "
                 "deprecated")
         deprecated = await asyncio.to_thread(
-            self.registry.deprecate, pkg_id, version, owner_scope=owner_scope)
+            self.registry.deprecate, pkg_id, row["version"],
+            owner_scope=owner_scope)
         if deprecated is None:
             raise ModelAuthoringError(
                 "DEPRECATE_FAILED",
                 f"{model_slug}@{version} not deprecable in current state")
+        # F7（R1-B）：前置检查已见 published；registry.deprecate 现在对
+        # "并发先手已翻转"回读返回行而非 None —— 本调用无论自身 UPDATE
+        # 还是并发先手完成翻转，都如实返回成功（语义等价，不再 typed
+        # DEPRECATE_FAILED 误报）。already_deprecated=True 仅出自上方
+        # 的 pre-check 早退路径（调用前即已弃用）。
         return {
             "model_slug": model_slug,
             "package_id": deprecated["package_id"],

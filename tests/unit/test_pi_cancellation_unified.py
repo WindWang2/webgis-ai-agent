@@ -300,7 +300,7 @@ def test_refresh_skill_surface_reports_both_layers_truthfully():
     # native schema 面：dump 在 spawn 冻结的事实不变（refreshed=False 不假装），
     # "何时可见"由 mode 如实回答（GOAL-20261130-01 D4 —— 旧报告永远宣称
     # "frozen / 需 operator respawn"，与 turn 边界自动换代（ADR-0286 D4）
-    # 矛盾；现在按代际事实分模式：up_to_date / pending_recycle / blocked /
+    # 矛盾；现在按代际事实分模式：up_to_date / pending / blocked /
     # unknown。
     assert layers["native_schema_layer"]["refreshed"] is False
     mode = layers["native_schema_layer"]["mode"]
@@ -308,6 +308,6 @@ def test_refresh_skill_surface_reports_both_layers_truthfully():
     if mode == "blocked":
         # 只有 kill switch 分支才真的需要人工 respawn
         assert "respawn" in layers["native_schema_layer"]["requires"]
-    if mode == "pending_recycle":
+    if mode == "pending":
         assert layers["native_schema_layer"]["generation_changed"] is True
     assert result["capability_epoch"]["mode"] == mode

@@ -90,7 +90,9 @@ export interface PiCapabilityEpochTransition {
 export interface PiCapabilityEpochDigest {
   pool: {
     workers: PiCapabilityEpochWorker[];
+    /** 真实池规模（workers 面截断到 16 时与 workers.length 不同） */
     worker_count: number;
+    truncated?: boolean;
     hot_recycle_enabled: boolean;
     anchored_refresh_enabled: boolean;
   };

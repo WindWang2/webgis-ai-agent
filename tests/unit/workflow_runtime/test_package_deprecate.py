@@ -78,8 +78,10 @@ def test_deprecate_is_irreversible_and_rejects_non_published(reg):
     """仅 published 可弃用；重复弃用 → None（幂等由 service 层标注）。"""
     _published(reg, "1.0.0")
     assert reg.deprecate("umodel_alpha", "1.0.0", owner_scope="u:abc") is not None
-    # 已 deprecated：状态过滤不命中 → None（不可逆：无 undeprecate）
-    assert reg.deprecate("umodel_alpha", "1.0.0", owner_scope="u:abc") is None
+    # 已 deprecated：F7（R1-B）幂等回读 —— 返回该行（不可逆：无 undeprecate；
+    # service 层凭前置状态检查区分首次翻转与并发幂等）
+    again = reg.deprecate("umodel_alpha", "1.0.0", owner_scope="u:abc")
+    assert again is not None and again["status"] == RG.PKG_DEPRECATED
     # draft 不可弃用
     reg.register(_FakePkg(version="2.0.0"), owner_scope="u:abc")
     assert reg.deprecate("umodel_alpha", "2.0.0", owner_scope="u:abc") is None

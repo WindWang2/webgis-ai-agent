@@ -171,7 +171,7 @@ unavailable`）在 `app/services/chat/pi_capability_epoch.py` —— 只读，
 
 **生效语义（新增/升级/撤销工具与技能）**
 
-1. 动态注册（技能上传 `/config/skills`、`/skills/refresh`、
+1. 动态注册（技能上传 `POST /config/skills/upload`、`POST /config/skills/refresh`、
    `refresh_skill_surface` 工具、扩展投影变化）会重算权威 manifest
    （anchored refresh；`PI_CAPABILITY_EPOCH_REFRESH=0` 可关闭回到旧行为）；
 2. generation 变化后，**下一 turn 边界**既有回收路径自动 stop+start 该
@@ -191,7 +191,8 @@ unavailable`）在 `app/services/chat/pi_capability_epoch.py` —— 只读，
   （只两个状态词，无指纹）；`refresh_skill_surface` 的
   `native_schema_layer.mode` 如实回答"何时对模型可见"；
 - 运维级：`GET /api/v1/metrics/digest` 的 `pi_capability_epoch` 段
-  （每 worker surface/config 状态 + 有界变更历史 ring ≤32，指纹只出
+  （每 worker surface/config 状态 + 有界变更历史 ring，容量 ≤32、
+  digest 只出最近 16 条；指纹只出
   前缀）；前端「系统健康 → Pi 能力代际」卡消费同源。
 
 **监控阈值（同环境基线，越界即排查）**
@@ -199,7 +200,7 @@ unavailable`）在 `app/services/chat/pi_capability_epoch.py` —— 只读，
 | 指标 | 预算 | 依据 |
 |---|---|---|
 | 1k descriptors anchored 重编译 | p95 ≤ 2.5s | `tests/benchmarks/test_pi_capability_epoch_perf.py` |
-| 编译期间 generation 读 | p95 ≤ 50ms（旧代快照，不阻塞） | 同上（读路径无锁快照语义） |
+| 编译期间 generation 读 | p95 ≤ 50ms（旧代快照，不阻塞） | 同上（缓存命中无锁直读；编译期间非阻塞旧代快照） |
 | 同代重复回收 | 0 次（同 generation 不 recycle） | `tests/unit/test_pi_surface_refresh.py` |
 | surface_recycles | 仅随真实代变化 +1（按 reason 可归因） | digest `pi_surface.surface_recycles` |
 
