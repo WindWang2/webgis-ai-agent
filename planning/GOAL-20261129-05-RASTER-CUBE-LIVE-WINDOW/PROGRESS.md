@@ -23,3 +23,5 @@
 
 - R4（11-30T11:30）| R1 独立 review 闭环（0644a707b + 3b53e5e33）| P0-1（V6 nodata 掩膜，reviewer 实复的 -10021/-9999 假数据已修）+ P1-2（time 轴按 dims）+ P1-3（无 time 轴 typed 拒 + ValueError 防线）+ P1-4（freeze 单变量契约）+ P1-5（Pi open 缺省源分辨率）+ P2-6（_resolve_session_id）+ P2-7（前端逐键新鲜度）+ P2-8（孤儿 GTiff 清理）+ P2-9（REST owner_token）+ P2-10（tsc test 残留）+ P3 部分（CRS 别名/RuntimeWarning/series ≤64 步/负值钳制/索引钳制披露）| tests/unit/cube_window 68 绿（新增 6 条 R1 回归 + 1 条 freeze 路由）；前端 66 绿；tsc/eslint 0；raster_tile_service 基线 F401 顺带清理（tests 仅基线 mixed_map_export 红）| R1 CLOSED 待 R2 验证
 - R5（11-30T12:10）| 补 freeze REST 路由测试（d6421a331，R1 trust 模式变更的路由层验证）+ 矩阵登记补提交 + EOF 空白修复 + 文档计数同步 | 68 绿；J31 E2E 复跑 1 passed；前端 scoped 66 绿；tsc 0 | done | 待 R2 复审结论
+
+- R6（11-30T13:00，终结）| rebase 至新 master 3e39658b2（01–04 线已全部合并；唯一冲突 = registry.ts 尾部双方 append，保留双方条目）；ADR 改号 0311→0312（02 线 #2303 占用）；门禁复跑：cube_window 70 绿、前端 scoped 103 绿、J31 E2E 1 passed、eslint 0；j28 tsc 2 错误实证为新 master 基线债务（02 线）；push + **PR #2304 已创建**（base master，head 本分支，22 commits）。不 merge、不删 worktree（按任务约定）。
