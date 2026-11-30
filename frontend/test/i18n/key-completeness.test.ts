@@ -207,6 +207,11 @@ describe('i18n 代码引用键 ⊆ catalog（#1748）', () => {
       'components/settings/map-config.tsx': 2,
       'components/sidebar/modelops/modelops-model-detail.tsx': 7,
       'components/workbench/review-drawer.tsx': 3,
+      // GOAL-20261129-04：acceptance-panel 的候选种类键 `t(`remediation.kind.${kind}`)`
+      // 由 remediation_planning 的封闭词表驱动（kind 枚举 ↔ catalog 一一对应，
+      // 由 acceptance-real-translator.test.ts 全键真 translator 解析兜住）——
+      // 静态扫描器天然不可判定，登记实际数（棘轮：增长即失败）。
+      'components/sidebar/project/acceptance-panel.tsx': 27,
     }
 
     const failures: string[] = []

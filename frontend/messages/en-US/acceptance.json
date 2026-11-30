@@ -32,9 +32,9 @@
   "error": "Failed to read acceptance state",
   "retry": "Re-check",
   "summary": {
-    "passing": "{{verified}}/{{total}} items verified",
-    "blockingCount": "{{count}} blocking",
-    "unknownCount": "{{count}} not evaluated",
+    "passing": "{verified}/{total} items verified",
+    "blockingCount": "{count} blocking",
+    "unknownCount": "{count} not evaluated",
     "reportStale": "Map has changed — previous acceptance no longer valid, re-check"
   },
   "evidence": {
@@ -48,5 +48,40 @@
   "formatNote": {
     "inherent": "Inherent format limitation (disclosed)",
     "real_loss": "Real semantic loss"
+  },
+  "remediation": {
+    "title": "Remediation",
+    "plan": "Build remediation plan",
+    "replan": "Rebuild plan",
+    "hint": "Compile acceptance findings into previewable, confirmable, undoable repair candidates.",
+    "empty": "No compilable candidates right now (needs manual handling or insufficient evidence).",
+    "failed": "Remediation operation failed",
+    "preview": "Preview",
+    "apply": "Apply",
+    "applySafe": "Apply safe item",
+    "confirmApply": "Confirm apply",
+    "cancel": "Cancel",
+    "reject": "Reject this plan",
+    "requiresUser": "Needs confirmation",
+    "autoSafe": "Safe item",
+    "previouslyRejected": "Previously rejected",
+    "before": "Before",
+    "after": "After",
+    "beforeNone": "None (added)",
+    "afterNone": "None (removed/no shape)",
+    "applied": "Applied {count} item(s)",
+    "noneApplied": "Nothing applied",
+    "partial": "Partial state",
+    "refused": "{count} refused",
+    "recheck": "Re-check",
+    "kind": {
+      "component_upsert": "Add component",
+      "component_placement": "Move component",
+      "runtime_presentation_restore": "Runtime presentation restore",
+      "export_then_verify": "Export and re-verify",
+      "needs_observation": "Needs re-observation",
+      "needs_user_data": "Needs user data decision",
+      "accept_limitation_or_alt_format": "Inherent limitation / alternative format"
+    }
   }
 }
