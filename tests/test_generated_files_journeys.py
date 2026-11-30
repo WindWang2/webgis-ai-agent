@@ -13,7 +13,6 @@ J3：跨主体/篡改/过期/穿越/字节缺失 对抗矩阵（零越权、type
 import asyncio
 import contextlib
 import hashlib
-import json
 from collections import OrderedDict
 from typing import Optional
 
@@ -388,7 +387,7 @@ async def test_j3_adversarial_matrix(journey_env):
         monkey_target.list_artifacts = original  # type: ignore[assignment]
 
 
-async def test_j3_report_owner_chain(journey_env, tmp_path):
+async def test_j3_report_owner_chain(journey_env, tmp_path, monkeypatch):
     """report 会话归属链：user-1 可下，他人 404，票据同链。"""
     from app.models.report import Report
     from app.services import report_service
@@ -397,8 +396,8 @@ async def test_j3_report_owner_chain(journey_env, tmp_path):
     report_dir.mkdir(parents=True, exist_ok=True)
     report_file = report_dir / "r.md"
     report_file.write_text("报告字节", encoding="utf-8")
-    report_service.REPORT_DIR = str(report_dir)
-    report_routes.REPORT_DIR = str(report_dir)
+    monkeypatch.setattr(report_service, "REPORT_DIR", str(report_dir))
+    monkeypatch.setattr(report_routes, "REPORT_DIR", str(report_dir))
     client = journey_env["client"]
     sync_factory = journey_env["sync_factory"]
     with sync_factory() as db:

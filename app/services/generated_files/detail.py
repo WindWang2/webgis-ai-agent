@@ -29,7 +29,6 @@ from app.schemas.generated_files_schema import (
     GeneratedFileStatus,
 )
 from app.services import artifact_registry, export_storage, report_service
-from app.services.auth_history_bridge import verify_session_owner
 from app.services.data_delivery import store as delivery_store
 from app.services.data_delivery.source_resolver import DeliveryActor
 from app.services.generated_files import media_types
@@ -90,6 +89,10 @@ def _lifecycle(
 async def _own_session(
     db: AsyncSession, session_id: str, user_id: Optional[str], owner_token: Optional[str],
 ) -> None:
+    # 惰性导入（调用点解析）：测试可以 patch 源模块属性，与本仓库
+    # 跨层调用的 lazy-import 纪律一致（避免模块级绑定固化）。
+    from app.services.auth_history_bridge import verify_session_owner
+
     try:
         await verify_session_owner(db, session_id, user_id=user_id, owner_token=owner_token)
     except Exception as exc:  # noqa: BLE001 — 404/403/DB 瞬态统一 typed 404

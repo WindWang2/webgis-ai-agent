@@ -449,16 +449,7 @@ async def test_ticket_tamper_and_expiry(catalog):
     # 篡改 sig。
     bad_sig = url.replace("sig=", "sig=x0")
     assert (await client.get(bad_sig)).status_code == 404
-    # 过期票据。
-    from urllib.parse import urlparse, parse_qs
-    params = parse_qs(urlparse(url).query)
-    from app.services.generated_files import tickets
-    stale = tickets.ticket_url("ref:export/result.pdf", f"u:alice")
-    forged = (
-        f"{REDEEM}?file_id=ref%3Aexport%2Fresult.pdf&disposition=attachment"
-        f"&binding=u%3Aalice&exp={int(params['exp'][0])}"
-    )
-    # 用真实签名但 exp 已过期 → 404。
+    # 过期票据：用真实签名但 exp 已过期 → 404。
     import time as _time
     old_exp = int(_time.time()) - 10
     from app.services.generated_files.tickets import TicketClaims, _signature

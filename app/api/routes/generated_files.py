@@ -11,7 +11,6 @@ file 级端点在解析路径内按权威复核（detail.resolver 内聚）。
 from __future__ import annotations
 
 import os
-import time
 from pathlib import Path
 from typing import Annotated, Optional
 from urllib.parse import quote
@@ -23,7 +22,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import get_current_user, get_current_user_optional
 from app.core.database import get_async_db
 from app.models.db_model import Conversation
-from app.schemas.chat_schema import SessionGeneratedFilesResponse
 from app.schemas.generated_files_schema import (
     BatchCollectionRequest,
     BatchCollectionResponse,
@@ -240,7 +238,7 @@ async def _brief_release_payload(db: AsyncSession, file_id: str) -> bytes:
     if facts:
         try:
             manifest = _json.loads(row.manifest)
-        except json.JSONDecodeError:
+        except _json.JSONDecodeError:
             raise HTTPException(status_code=404, detail="文件不存在或不可访问")
         csv_entry = next((f for f in manifest.get("files", [])
                           if f.get("kind") == "csv" and f.get("sha256")), None)
@@ -298,9 +296,6 @@ async def create_batch_collection(
     # 整包票据的资源 id 与单文件不同 —— 用 batch: 前缀与同款验签域。
     from urllib.parse import quote, urlencode
 
-    claims = tickets.TicketClaims(
-        file_id=result.archive_name or "", disposition="attachment",
-        binding=binding, exp=exp)
     query = urlencode({
         "file_id": result.archive_name, "disposition": "attachment",
         "binding": binding, "exp": exp, "sig": sig,

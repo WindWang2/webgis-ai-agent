@@ -13,7 +13,7 @@
 （user_id/owner_token），无上下文时匿名（工具在会话内执行）。
 """
 import logging
-from typing import Any, Dict, Optional
+from typing import Optional
 
 from app.tools.registry import ToolRegistry, tool
 
