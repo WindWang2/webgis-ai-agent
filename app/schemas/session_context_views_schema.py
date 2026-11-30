@@ -152,6 +152,10 @@ class SessionRuntimeResponse(BaseModel):
     provider_health: Dict[str, Any] = Field(default_factory=dict)
     vendor_session_stats: Dict[str, Any] = Field(default_factory=dict)
     vendor_diagnostics: Dict[str, Any] = Field(default_factory=dict)
+    #: GOAL-20261129-01 WP3：续作位置（检查点四态投影）+ token 可见性
+    #: （estimated plan_budget 分列 actual vendor contextUsage）。
+    #: 检查点缺席/存储不可用 → available=false + reason（不伪造）。
+    continuation: Dict[str, Any] = Field(default_factory=dict)
 
 
 # ── G43 上下文资料视图 ────────────────────────────────────────────────────

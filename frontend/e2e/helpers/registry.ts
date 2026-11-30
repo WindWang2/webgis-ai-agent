@@ -180,7 +180,15 @@ export const JOURNEYS: JourneyEntry[] = [
   },
   {
     id: 'j20',
-    file: 'journeys/j20-remediation.journey.ts',
+    file: 'journeys/j20-network-temporal.journey.ts',
+    title: '时变交通网络面板：analysis tab 渲染/时间口径控制/未选层禁用（GOAL-20261129-03）',
+    smoke: false,
+    modes: ['mock', 'real'],
+    owner: 'goal-temporal-network-accessibility-20261129',
+  },
+  {
+    id: 'j21',
+    file: 'journeys/j21-remediation.journey.ts',
     title: '修复事务：验收候选两步批准真实应用（plan→preview→confirm→recheck）',
     smoke: false,
     modes: ['real'],

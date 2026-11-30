@@ -102,6 +102,8 @@ _TOOL_MODULES = [
     ("app.tools.project_tools", "register_project_tools"),
     ("app.tools.network_tools", "register_network_tools"),
     ("app.tools.temporal_tools", "register_temporal_tools"),
+    # GOAL-20261129-03：时变交通网络/时段可达性工具面（独立模块防并发冲突）。
+    ("app.tools.temporal_network_tools", "register_temporal_network_tools"),
     # GOAL-20261127-02：移动对象轨迹/时空事件工具面（独立模块防并发冲突）。
     ("app.tools.moving_object_tools", "register_moving_object_tools"),
     ("app.tools.spatial_decision_tools", "register_spatial_decision_tools"),
@@ -155,6 +157,8 @@ _TOOL_MODULES = [
     ("app.tools.scene_orchestration_tools", "register_scene_orchestration_tools"),
     # ADR-0215：情境重验证 / mission 跨 session 续接工具面（独立模块防并发冲突）
     ("app.tools.context_revalidation_tools", "register_context_revalidation_tools"),
+    # GOAL-20261129-01：续作检视工具面（只读三合一；独立模块防并发冲突）
+    ("app.tools.continuation_tools", "register_continuation_tools"),
     # G05：情境化多方案候选工具面（inspect/propose/execute/compare/adopt/abandon/lock）
     ("app.tools.scenario_harness_tools", "register_scenario_harness_tools"),
     # F07：ExecutionCatalog 只读发现工具面（capability-first discovery，

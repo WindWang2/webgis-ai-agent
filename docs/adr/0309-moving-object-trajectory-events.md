@@ -1,4 +1,9 @@
-# 0306. 移动对象轨迹、时空事件与地理过程分析（moving_object 域）
+# 0309. 移动对象轨迹、时空事件与地理过程分析（moving_object 域）
+
+> 编号沿革：曾以 `0306` 与 project-package-exchange 撞号入库（2026-11-29
+> 同日合并）；按 `RENUMBERING_MAP.md` 规则 1（引用数多者保留原号——
+> project-package-exchange 被 `test_requirement_contract.py` 钉住）本篇
+> 改号 0309（GOAL-20261129-01 基线协调，零外部散文引用）。
 
 **Date:** 2026-11-28
 **Status:** Proposed

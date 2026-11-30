@@ -845,3 +845,90 @@ def run_sync_tool_isolated(self, tool_name: str, arguments: dict):
     with use_origin(restore_origin(getattr(self.request, "headers", None))):
         func = _worker_sync_tool(tool_name)
         return func(**(arguments or {}))
+
+
+# ── GOAL-20261129-03：时变可达性批量求解（durable，temporal 域专用）────
+
+@celery_app.task(name="app.services.spatial_tasks.run_temporal_accessibility", bind=True)
+def run_temporal_accessibility(
+    self,
+    network_input,
+    schedule_input,
+    timezone: str,
+    service_date_iso: str,
+    demands: List[Dict],
+    facilities: List[Dict],
+    windows: List[Dict],
+    constraints: Dict,
+    session_id: Optional[str] = None,
+    job_id: Optional[int] = None,
+):
+    """批量时变可达性（多 departure window）：重建图 → 分窗口求解 → 落盘。
+
+    执行键含 departure/timezone/时刻表版本/算法版本（cache_keys.py）——
+    时间敏感结果绝不复用静态或异时缓存。取消经 durable_job checkpoint
+    协作生效（窗口边界检查）。
+    """
+    if job_id is None:
+        return {"success": False, "error": "temporal job requires durable job_id"}
+
+    try:
+        with durable_job(job_id, celery_task=self) as job:
+            job.progress(10, "重建步行网与时刻表", phase="prepare")
+            job.checkpoint()
+            from datetime import date as _date
+
+            from app.services.network.graph_builder import NetworkGraphBuilder
+            from app.services.network.models import TravelProfile
+            from app.services.network.temporal.accessibility import (
+                TemporalAccessibilityService,
+            )
+            from app.services.network.temporal.models import (
+                TemporalScheduleNetwork,
+            )
+
+            builder = NetworkGraphBuilder()
+            graph, _ds = builder.build_graph(
+                network_input,
+                profile=TravelProfile(name="walking"),
+                split_intersections=False,
+                use_cache=False,
+            )
+            schedule = (
+                TemporalScheduleNetwork.model_validate(schedule_input)
+                if schedule_input else None
+            )
+            service = TemporalAccessibilityService(graph, schedule=schedule)
+            job.progress(40, "分窗口求解", phase="solve")
+            result = service.accessibility_by_window(
+                demand_points=demands,
+                facilities=facilities,
+                service_date=_date.fromisoformat(service_date_iso),
+                windows=windows,
+                **(constraints or {}),
+            )
+            job.ensure_not_cancelled()
+            job.progress(85, "汇总窗口结果", phase="persist")
+            payload = result.model_dump(mode="json")
+
+        status = finish_job(job_id, result=payload,
+                            worker_id=job.worker_id, attempt=job.attempt)
+        return {
+            "success": status.value == "completed",
+            "job_id": str(job_id),
+            "status": status.value,
+            "data": payload,
+            "status_desc": "时变可达性批量求解完成。",
+        }
+    except AlreadyFinished as e:
+        logger.info(f"run_temporal_accessibility skipped: {e}")
+        return {"success": False, "skipped": True, "job_id": str(job_id), "error": str(e)}
+    except OperationCancelled:
+        logger.info(f"run_temporal_accessibility cancelled job_id={job_id}")
+        return {"success": False, "cancelled": True, "job_id": str(job_id)}
+    except SoftTimeLimitExceeded:
+        logger.warning(f"run_temporal_accessibility soft time limit job_id={job_id}")
+        raise
+    except Exception as e:
+        logger.error(f"run_temporal_accessibility failed: {e}", exc_info=True)
+        return {"success": False, "job_id": str(job_id), "error": str(e)}

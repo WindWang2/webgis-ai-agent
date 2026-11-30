@@ -798,7 +798,82 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
             deterministic=False,
             scientific_status="EXPERIMENTAL",
         ),
+    # ── GOAL-20261129-03：时变网络算法 ─────────────────────────────
+    AlgorithmDescriptor(
+        id="network.temporal_route", name="时变最早到达路径", category="network_analysis",
+        capabilities=["temporal_route"],
+        output_artifact_type="line_feature_set", tool_candidates=["network_temporal_route"],
+        cpu_cost="medium", memory_cost="high", io_cost="medium",
+        preferred_execution_policy="ASYNC", priority=10,
+        algorithm_family="time_dependent_shortest_path",
+        method_references=["dijkstra1959", "delling2009time"],
+        assumptions=[
+            "边到达函数满足 FIFO（分段常速窗口构造期成立；τ 曲线构造期已证 1+dτ/dt>=0）",
+            "封闭窗口按 FIFO-with-waiting：入口等待至窗口结束再通行",
+            "步行接驳沿步行网（静态 travel_time），不用直线距离冒充路网时间",
+        ],
+        limitations=[
+            "步行速度当日恒定（显式边界）；无实时交通/晚点模型",
+            "transit 段为计划时刻表（CSA earliest arrival），错过班车如实反映",
+        ],
+        crs_class="GEODESIC",
+        uncertainty_outputs=[],
+        random_seed_policy="deterministic",
+        scientific_status="VALIDATED",
+        conformance_tests=[
+            "tests/unit/test_temporal_td_dijkstra.py",
+            "tests/unit/test_temporal_csa.py",
+            "tests/unit/test_temporal_multimodal.py",
+        ],
+    ),
+    AlgorithmDescriptor(
+        id="network.temporal_accessibility", name="时段可达性与供需", category="network_analysis",
+        capabilities=["temporal_accessibility"],
+        output_artifact_type="stats_table", tool_candidates=["network_temporal_accessibility"],
+        cpu_cost="high", memory_cost="high", io_cost="medium",
+        preferred_execution_policy="ASYNC", priority=10,
+        algorithm_family="time_windowed_accessibility",
+        method_references=["luo2009e2sfca"],
+        assumptions=[
+            "每窗口独立求解（departure/cutoff/mode 显式）；步行 OD 当日恒定跨窗口复用",
+            "服务覆盖只计开放且容量>0 的设施；可达机会只看地理可达；两者分离输出",
+        ],
+        limitations=[
+            "供给压力是被达需求权重/容量（informational），不是容量分配（allocation 域 MILP）",
+            "transit 模式每需求点每窗口一次 CSA 全站扫描；规模闸先拒绝后物化",
+        ],
+        crs_class="GEODESIC",
+        uncertainty_outputs=[],
+        random_seed_policy="deterministic",
+        scientific_status="VALIDATED",
+        conformance_tests=[
+            "tests/unit/test_temporal_accessibility.py",
+        ],
+    ),
+    AlgorithmDescriptor(
+        id="network.temporal_inspect", name="时变网络体检", category="network_analysis",
+        capabilities=["temporal_network_inspection"],
+        output_artifact_type="stats_table", tool_candidates=["network_temporal_inspect"],
+        cpu_cost="low", memory_cost="medium", io_cost="medium",
+        preferred_execution_policy="ASYNC", priority=20,
+        algorithm_family="qualification_preview",
+        method_references=[],
+        assumptions=[
+            "只读资格预览：时刻表结构/服务日/跨午夜/无障碍 unknown 计数",
+        ],
+        limitations=[
+            "不产生分析结果；GTFS 超出最小支持子集（插值时刻等）typed 拒绝",
+        ],
+        crs_class="GEODESIC",
+        uncertainty_outputs=[],
+        random_seed_policy="deterministic",
+        scientific_status="VALIDATED",
+        conformance_tests=[
+            "tests/unit/test_temporal_gtfs_import.py",
+        ],
+    ),
 ]
+
 
 # ── 参数契约（§12；参数名与工具签名逐字对齐 —— parity 门校验）────────
 # 只为工具签名里真实存在的参数立契约（不虚构）：
