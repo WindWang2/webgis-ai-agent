@@ -23,7 +23,7 @@ jsonschema>=4.26.0
 mypy>=2.4.1,<2.5
 
 # In-memory Redis fake for unit tests (tests/test_async_session_data.py 等使用)
-fakeredis[lua]>=2.40.0
+fakeredis[lua]>=2.41.0
 
 # Excel parsing for local stats / yearbook ingest tests
 openpyxl>=3.1.5
