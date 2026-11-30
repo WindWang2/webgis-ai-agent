@@ -39,7 +39,6 @@ def _register_synthetic_tools(registry, count: int) -> None:
 def test_thousand_descriptor_anchored_refresh_budget(monkeypatch):
     """1k descriptors：anchored 重编译墙钟预算 + 编译期间读路径不阻塞。"""
     from app.agent_pi_bridge import set_tool_registry, try_get_tool_registry
-    from app.lib.gis import runtime_manifest as rm
     from app.services.chat.pi_capability_epoch import (
         reset_epoch_transitions_for_tests,
     )

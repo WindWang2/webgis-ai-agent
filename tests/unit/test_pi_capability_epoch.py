@@ -107,8 +107,6 @@ def test_load_skills_without_anchor_is_noop(tmp_path):
     registry = _make_registry_with_seed()
     # 不经过 set_tool_registry：若进程缓存恰好为 None，anchored 刷新必须跳过。
     if rm._cached_manifest is None:
-        from app.tools.skills import load_skills
-
         skill = tmp_path / "noop.py"
         skill.write_text("def register_skills(registry):\n    registry.marker = 'x'\n",
                          encoding="utf-8")

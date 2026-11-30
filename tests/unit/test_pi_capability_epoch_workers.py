@@ -139,7 +139,6 @@ def _register_probe(registry, name="epoch_receipt_tool", **kw):
 def test_old_turn_receipt_and_grant_do_not_leak_into_new_turn(monkeypatch):
     """旧 turn 的 selected/grant 集合不授权新 turn 的调用；evict 后 typed 拒绝。"""
     from app.tools.registry import ToolRegistry
-    from app.services.chat.pi_bridge_surface_gate import evict_turn_receipts
     from app.services.chat.pi_surface_receipt import (
         discovered_store,
         enforce_callback_scope,
