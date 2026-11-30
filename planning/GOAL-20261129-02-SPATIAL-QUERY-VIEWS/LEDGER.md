@@ -9,7 +9,8 @@
 - BASE_SHA：`5c3d95a4f9e94f90202722ee7de87ca9cc6ca7d7`
 - HEAD：见 `git log`（WP0 撞号修复 → WP1/2 契约执行 → WP3 持久化 →
   WP4a 工具/WP4b 路由/WP4c 前端 → WP5 模板 → WP6 旅程/规模/Pi/browser）
-- 阶段：**WP0-WP6 全部实现并测试，进入 review×3 + 最终门禁 + PR**
+- 阶段：**PR 已创建（#2303）** —— WP0-WP6 全部交付，R1/R2 blocked→全修，
+  R3 verdict=mergeable，最终门禁全绿。
 - token 计量：本会话无可靠计量 → unknown（不刷量、不虚构）
 
 ## 已完成
@@ -27,11 +28,13 @@
 
 （已全部完成；review 轮次见 REVIEW.md。）
 
-## 剩余
+## 交付物
 
-review×3（独立 agent C）→ 最终门禁（改动范围全量 + contract tier + 前端
-门禁 + 迁移/文档/能力一致性）→ PR_BODY → push + gh pr create。
-测试证据全表见 TESTS.md。
+- PR: https://github.com/WindWang2/webgis-ai-agent/pull/2303
+- 分支（已 push，未 merge）：zcode/goal-spatial-query-views-20261129-20261129T140039Z
+- 最终 HEAD：见 git log（fa7d7e00f TESTS 定稿；d829c4f36 R3 P3 收尾）
+- 测试证据全表见 TESTS.md；评审轮次见 REVIEW.md；基线与故障对账见
+  BASELINE.md；裁决与去重见 DECISIONS.md / DEDUP_MATRIX.md。
 
 ## 日志（append-only）
 
@@ -48,3 +51,8 @@ review×3（独立 agent C）→ 最终门禁（改动范围全量 + contract ti
   - 91bf4536b WP6 旅程/规模/Pi/browser（J1/J2 4 + J3 9 + perf 2 +
     真 Pi journey passed + j28 passed）
   - ADR-0309 撰写；vendor/pi 初始化于 pin fb0fe8235（本线消费，未改 gitlink）
+
+- [2026-11-30] PR #2303 创建：feat(spatial-query): 可复用空间查询、派生图层与
+  数据探索 Harness (GOAL-20261129-02)。push + gh pr create 完成；
+  CI not_waited（仓内纪律）。R1→R2→R3 三轮独立评审（reviewer C 未参与
+  实现）全部关闭/通过。worktree 保留（按任务书不删除）。
