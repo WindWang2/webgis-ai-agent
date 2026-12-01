@@ -269,6 +269,20 @@ async def test_named_restore_is_session_scoped():
 
 
 @pytest.mark.asyncio
+async def test_named_scene_saved_at_revision_zero_still_detects_later_drift():
+    sid = _sid()
+    active = await put_scene(sid, _request(), 0)
+    named = await save_named_scene(sid, "revision-zero")
+    assert named.mapspec_revision == 0
+    await _seed_map(sid)
+
+    with pytest.raises(SceneError) as caught:
+        await restore_named_scene(sid, named.scene_ref_id, active.version)
+    assert caught.value.code == "named_scene_stale"
+    assert caught.value.verifications[0].note == "mapspec_revision_drifted"
+
+
+@pytest.mark.asyncio
 async def test_history_anchor_with_drifted_data_pin_is_not_verified():
     sid = _sid()
     await _seed_map(sid)

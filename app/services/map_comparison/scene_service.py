@@ -677,7 +677,7 @@ async def _verify_named_scene(
         else 0
     )
     pins = await verify_pinned_data_revisions(session_id, named.data_revisions, store=store)
-    revision_drifted = named.mapspec_revision > 0 and named.mapspec_revision != current_revision
+    revision_drifted = named.mapspec_revision != current_revision
     if revision_drifted or not pins.get("pinned", False):
         if not verifications:
             raise SceneError("named_scene_stale", "命名场景的数据版本或地图版本已漂移")
