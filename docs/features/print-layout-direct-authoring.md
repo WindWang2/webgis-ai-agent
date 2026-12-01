@@ -92,7 +92,7 @@
 | 后端作者上下文/草稿预览/投影 | `tests/cartography/test_g34_direct_authoring.py` | `pytest tests/cartography/test_g34_direct_authoring.py` |
 | 页作用域/导出 oracle | `tests/cartography/test_g34_paper_production.py` | `pytest tests/cartography/test_g34_paper_production.py` |
 | 真实服务旅程 J1/J3 | `tests/integration/test_g34_direct_authoring_journey.py` | `pytest tests/integration/test_g34_direct_authoring_journey.py`（重阶段锁内跑媒体编码） |
-| 浏览器旅程 J4 | `frontend/e2e/journeys/j53-print-layout-direct.journey.ts` | `pnpm exec playwright test j53`（registry: `goal-carto-direct-authoring`） |
+| 浏览器旅程 J4 | `frontend/e2e/journeys/j54-print-layout-direct.journey.ts` | `pnpm exec playwright test j54`（registry: `goal-carto-direct-authoring`） |
 | 既有 G34 产物 oracle | `tests/cartography/test_g34_print_layout_authoring.py` 等 | 见 `planning/GOAL-20261130-04-CARTO-DIRECT-AUTHORING/TESTS.md` |
 
 ### 设计取舍记录

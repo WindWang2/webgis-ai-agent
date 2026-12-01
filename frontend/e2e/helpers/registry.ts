@@ -283,8 +283,8 @@ export const JOURNEYS: JourneyEntry[] = [
     owner: 'goal-raster-cube-live-window',
   },
   {
-    id: 'j53',
-    file: 'journeys/j53-print-layout-direct.journey.ts',
+    id: 'j54',
+    file: 'journeys/j54-print-layout-direct.journey.ts',
     title: '纸面直接交互：拖动/键盘 nudge 最小 op CAS、Esc 取消、草稿预览、导出、暗色（mock 档；real 档见集成旅程）',
     smoke: true,
     modes: ['mock'],

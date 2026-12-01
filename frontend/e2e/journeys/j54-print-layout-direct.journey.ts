@@ -1,5 +1,5 @@
 /**
- * Journey 53 — 纸面版式直接交互（GOAL-20261130-04）@smoke.
+ * Journey 54 — 纸面版式直接交互（GOAL-20261130-04）@smoke.
  *
  * mock 档（print-layout REST 全部 stub；后端真实链由
  * tests/integration/test_g34_direct_authoring_journey.py 覆盖）。断言面向
@@ -156,7 +156,7 @@ async function openPrintLayout(page: Page) {
     'data-status', 'committed', { timeout: 10_000 });
 }
 
-test.describe('journey-53 纸面直接交互 @smoke', () => {
+test.describe('journey-54 纸面直接交互 @smoke', () => {
   test.skip(MODE !== 'mock', REAL_ONLY_REASON);
 
   test('mock：拖动→最小op CAS；Esc取消；键盘nudge；草稿预览；导出', async ({ page }) => {
