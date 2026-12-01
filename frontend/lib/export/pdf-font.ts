@@ -72,6 +72,8 @@ export function ensurePublicationFont(
     addFileToVFS?: (name: string, data: string) => void;
     addFont?: (file: string, family: string, style: string) => void;
     setFont: (family: string, style?: string) => void;
+    /** jsPDF exposes the active font; when present it verifies swallowed TTF errors. */
+    getFont?: () => { metadata?: { Unicode?: boolean | Record<string, unknown> } };
   },
   fontB64: string | null,
 ): boolean {
@@ -84,8 +86,22 @@ export function ensurePublicationFont(
     doc.addFileToVFS(PUBLICATION_FONT_FILE, fontB64);
     doc.addFont(PUBLICATION_FONT_FILE, PUBLICATION_FONT_FAMILY, 'normal');
     doc.setFont(PUBLICATION_FONT_FAMILY, 'normal');
+    // jsPDF's PubSub may log a TTF parse error without throwing. Its active
+    // font metadata is empty in that case, so a normal return is not success.
+    // This proves Unicode-capable registration, not coverage of every glyph.
+    if (typeof doc.getFont === 'function') {
+      const unicode = doc.getFont().metadata?.Unicode;
+      // Real jsPDF stores Unicode metrics as an object; a swallowed parse
+      // failure leaves it absent. Either form proves registration, not glyph coverage.
+      if (!unicode || (typeof unicode !== 'boolean' && typeof unicode !== 'object')) {
+        doc.setFont('helvetica', 'normal');
+        return false;
+      }
+    }
     return true;
   } catch {
+    // A partially selected custom font must not leak into the fallback path.
+    try { doc.setFont('helvetica', 'normal'); } catch { /* keep original failure */ }
     return false;
   }
 }

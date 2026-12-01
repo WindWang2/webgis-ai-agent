@@ -159,6 +159,30 @@ describe('PDF 文本层（ADR-0157 P3：CJK 子集嵌入）', () => {
     expect(fake.addFont).toHaveBeenCalled();
   });
 
+  it('字体字节可用但实际文档注册失败 → 不声称嵌入，CJK 走栅格兜底', async () => {
+    __setPublicationFontCacheForTests(
+      btoa(String.fromCharCode(0, 1, 0, 0) + 'fontdata'.padEnd(8, '\0')),
+    );
+    const { fake, calls } = makeJsPdfMock({ withFontApi: true });
+    fake.addFont!.mockImplementation(() => { throw new Error('font registration failed'); });
+    currentFake = fake;
+    stubUpload();
+    const deps = createDeps();
+    const composeSpy = vi.spyOn(MapExporterEngine, 'composeLayout');
+
+    const outcome = await runExport(deps, { title: '成都市学校分布图', format: 'pdf' });
+
+    expect(outcome.ok).toBe(true);
+    expect(fake.addFileToVFS).toHaveBeenCalled();
+    expect(fake.addFont).toHaveBeenCalled();
+    expect(calls.text).not.toContain('成都市学校分布图');
+    expect((composeSpy.mock.calls[0][3] as { skipTitle?: boolean }).skipTitle).toBeFalsy();
+    expect(fake.addImage).toHaveBeenCalled();
+    const finalMsg = (deps.getHudState().setPendingSystemMessage as Mock).mock.calls.at(-1)![0] as string;
+    expect(finalMsg).not.toContain('pdf_cjk_font_embedded');
+    expect(finalMsg).toContain('pdf_text_rasterized_cjk');
+  });
+
   it('字体不可用 → W6 兜底语义保持：CJK 栅格化 + pdf_text_rasterized_cjk', async () => {
     // 缓存为 null（加载失败）—— pdf_text_rasterized_cjk 作为最后兜底。
     __setPublicationFontCacheForTests(null);

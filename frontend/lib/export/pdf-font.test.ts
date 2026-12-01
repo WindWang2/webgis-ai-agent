@@ -100,10 +100,43 @@ describe('ensurePublicationFont', () => {
     expect(calls).toEqual(['vfs', 'font', `set:${PUBLICATION_FONT_FAMILY}`]);
   });
 
+  it('真实 jsPDF 的 Unicode 度量对象 → 注册成功', () => {
+    const doc = {
+      addFileToVFS: vi.fn(),
+      addFont: vi.fn(),
+      setFont: vi.fn(),
+      getFont: vi.fn(() => ({ metadata: { Unicode: { encoding: {}, widths: [] } } })),
+    };
+    expect(ensurePublicationFont(doc, fontB64)).toBe(true);
+  });
+
   it('实例缺 VFS API → false（调用方回退标准字体 + 栅格化兜底）', () => {
     const doc = { setFont: vi.fn() };
     expect(ensurePublicationFont(doc, fontB64)).toBe(false);
     expect(doc.setFont).not.toHaveBeenCalled();
+  });
+
+  it('jsPDF 吞掉 TTF 解析错误但未注册 Unicode 字体 → false', () => {
+    const doc = {
+      addFileToVFS: vi.fn(),
+      addFont: vi.fn(),
+      setFont: vi.fn(),
+      getFont: vi.fn(() => ({ metadata: {} })),
+    };
+    expect(ensurePublicationFont(doc, fontB64)).toBe(false);
+  });
+
+  it('真实 jsPDF 对损坏 TTF 只记录 PubSub 错误 → false 且恢复标准字体', async () => {
+    const { jsPDF } = await import('jspdf');
+    const doc = new jsPDF();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(ensurePublicationFont(doc, fontB64)).toBe(false);
+      expect(doc.getFont().fontName).toBe('helvetica');
+      expect(errorSpy).toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('fontB64 缺席 → false 且不触碰实例', () => {
