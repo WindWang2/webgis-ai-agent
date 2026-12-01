@@ -1,20 +1,20 @@
 {
  "artifacts": {
   "docs/integration/RELEASE_READINESS.json": {
-   "content_fingerprint": "fd5b3c6db6449ef484e95653c60bde0d8f90a56139138fa5bafa741beb124771",
+   "content_fingerprint": "7ad84f720c1c2745865e0dba9e38bdb41b3a8c3edf07197d80765afa502833b8",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
-   "input_fingerprint": "f321e7debc94234d4a8819fefbd256cbf7d46a8377d5b99c7f9a9478bb7c5880",
+   "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
    "inputs": [
     "scripts/gen_release_readiness.py"
    ],
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.md": {
-   "content_fingerprint": "b7b59c1c139fd8a613d5f2516b658aa1884d8e522a4b843e7f59471362a3acaf",
+   "content_fingerprint": "5a375c4dd31e7a61cdde29fbc83923e86a5bf4fc84b64930b5972bbc939faed7",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
-   "input_fingerprint": "f321e7debc94234d4a8819fefbd256cbf7d46a8377d5b99c7f9a9478bb7c5880",
+   "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
    "inputs": [
     "scripts/gen_release_readiness.py"
    ],
@@ -24,17 +24,17 @@
    "content_fingerprint": "e98b39f593f4d4f09eeebc9f59a5b98f75bf931007828598bc894592727c0de1",
    "generator": "scripts/gen_frontend_behavior.py",
    "generator_version": 1,
-   "input_fingerprint": "53ef2e5aa4075af73d596304d38c0d48371b548bda68d42404f42e8d876907c8",
+   "input_fingerprint": "94ad23f1ff7baf9fad8ce25fcb358b1551a7e724c13213bd90228bc9bd7b29db",
    "inputs": [
     "frontend/tests/behavioral"
    ],
    "scope": "global"
   },
   "docs/quality/CONTRACT_DRIFT_REPORT.md": {
-   "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
+   "content_fingerprint": "e903559c2d1f83eaf5132985d50b2db8ce16ec683c488a813a4bef5b92b9be3c",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "65ea4ccb807b08e5b492a0780e88b0777ae896076c3f3ca99400b3912c641b3b",
+   "input_fingerprint": "eda6fa038682c37b3ca6bcd7b1646d40b125bf906e4750e4b9a8083a7c4b9a45",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -42,10 +42,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_MANIFEST.md": {
-   "content_fingerprint": "f661796abee50a7c3868a3fc8eb3099ab15aca6cd5b8716b518c0d8467af0bc1",
+   "content_fingerprint": "d327bd07c51cf314e1c91d1093369d9a16792862663f1ccff1ff900ebaa5d634",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "63202b9c1df662fefe1b31fa0e961a7baca2f8a9b13edd5eb2c10dd30a449514",
+   "input_fingerprint": "d85716b4853c9d98d70c295a055247b1399e788b828106c3697926b209b62ca2",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -57,10 +57,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_REPORT.md": {
-   "content_fingerprint": "7ed8a2bc13f14eeeabf18777907db42b398960f9dbf75146cf6fe2025211dc8d",
+   "content_fingerprint": "649e8b7a27f94912aaeaa000ed7791db208f91ffbb350ea765389f0fa34fee4f",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "83c61330587f690253b332a5a0dc6210bc4fe00c023a2b587934c0355623ddfe",
+   "input_fingerprint": "95423f66eccaac4ecbb28c532efa2a8f18542a09b28d2e4b36249d86043209b6",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -69,10 +69,10 @@
    "scope": "global"
   },
   "docs/quality/certifications/CANCELLATION_COVERAGE.md": {
-   "content_fingerprint": "ba7197aea9b605933c2350afd614f11e1d1a98003d358ed4c28828dd39bed9c1",
+   "content_fingerprint": "0d9cf6937cdcb548348f7a0098e1a185a35c0db3ffef2870173494040e643b50",
    "generator": "scripts/gen_resource_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "1bf383058683145e3f4266692a744754a3da419c30b3fa6d0ade11d27fd9dc31",
+   "input_fingerprint": "98137ff632f0fa03df4c50528f4bbb12afdb2ab9a1dacdbff392f1344def8b02",
    "inputs": [
     "app/lib/cancellation.py",
     "app/lib/geo_analysis"
@@ -90,20 +90,20 @@
    "scope": "global"
   },
   "docs/quality/certifications/DETERMINISM.md": {
-   "content_fingerprint": "766eaa017780b2b084bb68221c598062c979d4fd2eed5598e34e6be522d85e1a",
+   "content_fingerprint": "034420542ddb0ea4c07e1d3d2e3898a3b49e15fb37acbc6ba2086bbe6166743f",
    "generator": "scripts/gen_determinism_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "06a0ee62465d69f2c2632c603bf72fb3335a9defb2d7e6cf762ab1dcf1443080",
+   "input_fingerprint": "481a580907123d8b67a738c2b48f4bb37d06ed96452c230c0df78ae141ba1cce",
    "inputs": [
     "app/lib/gis/algorithms"
    ],
    "scope": "global"
   },
   "docs/quality/certifications/RESOURCE_SAFETY.md": {
-   "content_fingerprint": "5c8af030ea17b9fa462339f2b963f1fce08a62101bf01f0265c777cc1331a7e2",
+   "content_fingerprint": "fcb603e79d435ba5b82eb92d29b065a7877d4db9002e2847ffaef4aa9e94c6c4",
    "generator": "scripts/gen_resource_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "1bf383058683145e3f4266692a744754a3da419c30b3fa6d0ade11d27fd9dc31",
+   "input_fingerprint": "98137ff632f0fa03df4c50528f4bbb12afdb2ab9a1dacdbff392f1344def8b02",
    "inputs": [
     "app/lib/cancellation.py",
     "app/lib/geo_analysis"
@@ -111,20 +111,20 @@
    "scope": "global"
   },
   "docs/quality/certifications/SECURITY_CONTROLS.md": {
-   "content_fingerprint": "5d50e6a9282f493c4e0b692aa0d7e83cc213f412d95f76fa3c6856fc9afa0826",
+   "content_fingerprint": "6322ab144ce9feb826a5f7dd4ca1727706c0f5a5ba5484dfbfbff18b91aa3bd4",
    "generator": "scripts/gen_security_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "441876ca32d4396dc873b56e41b5f4659d76b4c84ab8a99b98273e6f6bacb6ea",
+   "input_fingerprint": "ce79b551aa03e50f9f0a0d1cd749894217125c591f5421192b4076ea67bf88f2",
    "inputs": [
     "app/lib/quality/security_manifest.py"
    ],
    "scope": "global"
   },
   "docs/quality/contract-drift-report.json": {
-   "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
+   "content_fingerprint": "75fe3a19a9dbc50f0151a91104a86655d82ba02374c748e776d7650e2205d65b",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "65ea4ccb807b08e5b492a0780e88b0777ae896076c3f3ca99400b3912c641b3b",
+   "input_fingerprint": "eda6fa038682c37b3ca6bcd7b1646d40b125bf906e4750e4b9a8083a7c4b9a45",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -132,10 +132,10 @@
    "scope": "global"
   },
   "docs/quality/quality-manifest.json": {
-   "content_fingerprint": "185229a273b818d635259af9c1957c51f12f5629992ae8f2cb3059c16c00d605",
+   "content_fingerprint": "d9225bf32a9068af09535fdedc5eeb5e64b00a407b123725763521abc2c7db6b",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "63202b9c1df662fefe1b31fa0e961a7baca2f8a9b13edd5eb2c10dd30a449514",
+   "input_fingerprint": "d85716b4853c9d98d70c295a055247b1399e788b828106c3697926b209b62ca2",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -147,10 +147,10 @@
    "scope": "global"
   },
   "docs/quality/quality-report.json": {
-   "content_fingerprint": "e80a4b61a7509500a86882e32be9a9bed26879e82cd784c21c86239123d94a0f",
+   "content_fingerprint": "120d45a01877f142c60556e9a3069839fd3e2c08df2eeab28b8525a1ed860b78",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "83c61330587f690253b332a5a0dc6210bc4fe00c023a2b587934c0355623ddfe",
+   "input_fingerprint": "95423f66eccaac4ecbb28c532efa2a8f18542a09b28d2e4b36249d86043209b6",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -159,10 +159,10 @@
    "scope": "global"
   },
   "docs/science/BENCHMARK_MANIFEST.md": {
-   "content_fingerprint": "36d35331b7bb057b7f2fdb46c8541932809ae35cc0fc83929b2250fac0c57009",
+   "content_fingerprint": "314132747ccf0afb8a49bd3ce1ba6f4840d454f59a0ec479f751647243ae1615",
    "generator": "scripts/gen_science_benchmark_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "0ba5180861dd024f846438985006094de91bf3d9b9dc24d8229854e89fae1e4f",
+   "input_fingerprint": "0e6005fe37977102566d8f536569644597b47ac1c358a90651ed9a3757901508",
    "inputs": [
     "app/lib/gis/algorithm_registry.py",
     "app/lib/gis/algorithms"
@@ -170,10 +170,10 @@
    "scope": "global"
   },
   "docs/science/CAPABILITY_CATALOG.md": {
-   "content_fingerprint": "02d2c3391215fcfcdff7bbb8c4644f3fde3c2c467161d340c27469476593fd23",
+   "content_fingerprint": "3040d82e80729d39ced806116bc2a4c787b1ada1033184fcd990c9121035efd1",
    "generator": "scripts/gen_capability_catalog.py",
    "generator_version": 1,
-   "input_fingerprint": "16fd0d988d8b935d799de3dd3e306a8a7b3a2eed82bfe5018ecc72508441fb98",
+   "input_fingerprint": "b72c8fa17afa28663011c33d621fdd37dc06e4db14ec7d449b95ac553c6d80d9",
    "inputs": [
     "app/lib/gis/capability_registry.py",
     "app/lib/gis/capabilities",
@@ -187,10 +187,10 @@
    "scope": "global"
   },
   "tests/quality/snapshots/realtime-contract.json": {
-   "content_fingerprint": "7ce9e438ca423873220aa803179943e21464e6eb4d42714cbd93712f85e9fa90",
+   "content_fingerprint": "974194cf31b769ff81ced3339546d069c7a7ea00c272bec838dee8915a5f11a5",
    "generator": "app/lib/quality/api_compat.py",
    "generator_version": 1,
-   "input_fingerprint": "11a5c8153e4ae612724a363b266784d44970fa5c936ba870b8119b23465e3c9a",
+   "input_fingerprint": "0e3812bd344e3904cc419b6f29c8bf6875769ad544e751ad1734c36beb879cf6",
    "inputs": [
     "app/services/ws_service.py",
     "app/api/routes/ws.py",
