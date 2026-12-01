@@ -28,9 +28,14 @@ class TestBufferFootParams:
         assert chain and "factor=0.3048" in chain[0]
 
     def test_normalize_ft_us_hand_computed(self):
+        # 期望 = 精确分数的浮点（Fraction(50·1200/3937) 正确舍入）——
+        # 不是 float 因子的 naive 乘积（双重舍入可差 1 ulp）。
+        from fractions import Fraction
+        expected = float(Fraction(50 * 1200, 3937))
         vm, chain = normalize_distance_params(50, "ft_us")
-        assert vm == pytest.approx(50 * FT_US, rel=1e-15)
-        assert chain and "ftUS" in chain[0]
+        assert vm == expected
+        # 链格式沿用裸单位名族（锁定格式 "0.5km→500.0m(factor=1000)" 同族）。
+        assert chain and "ft_us" in chain[0] and chain[0].endswith("m(factor=0.304801)")
 
     def test_parse_expression_ft_variants(self):
         assert parse_distance_expression("100 feet")[2] == 100 * FT

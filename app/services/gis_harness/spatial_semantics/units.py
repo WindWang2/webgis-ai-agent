@@ -19,12 +19,15 @@ international ft 与 US survey ft_us 显式区分）——本模块只做词表�
 from __future__ import annotations
 
 import re
+from fractions import Fraction
 from typing import Dict, List, Optional, Tuple
 
+from app.lib.gis import unit_authority as _auth
 from app.lib.gis.unit_authority import (
     AREA_TO_M2,
     LENGTH_TO_M,
     UNIT_DISPLAY,
+    convert_length,
 )
 from app.services.gis_harness.spatial_semantics.vocabulary import (
     AREA_UNIT_VOCABULARY,
@@ -99,27 +102,34 @@ def parse_distance_expression(
 def normalize_distance_params(
     distance: float, unit: str,
 ) -> Tuple[float, List[str]]:
-    """工具参数（值, 单位）→ (米值, 换算链)；单位越词表即拒。"""
+    """工具参数（值, 单位）→ (米值, 换算链)；单位越词表即拒。
+
+    换算经 unit_authority 的 Fraction 精确路径（单次舍入；float 因子表
+    仅作展示/词表引用，不参与乘法 —— 双重舍入在 ft_us 上可差 1 ulp）。
+    """
     u = str(unit or "").strip().lower()
     if u not in DISTANCE_UNIT_TO_M:
         raise ValueError(
             f"距离单位 {unit!r} 不在词表 {DISTANCE_UNIT_VOCABULARY} —— 拒绝执行而非猜米"
         )
-    value_m = float(distance) * DISTANCE_UNIT_TO_M[u]
+    value_m = convert_length(float(distance), u, "m")
     chain: List[str] = []
     if u != "m":
-        chain.append(f"{distance}{u}→{value_m}m(factor={DISTANCE_UNIT_TO_M[u]:g})")
+        chain.append(
+            f"{distance}{u}→{value_m}m(factor={float(LENGTH_TO_M[u]):g})")
     return value_m, chain
 
 
 def convert_area(value: float, from_unit: str, to_unit: str) -> float:
-    """面积换算（词表外单位 → ValueError）。"""
-    if from_unit not in AREA_UNIT_FACTORS or to_unit not in AREA_UNIT_FACTORS:
+    """面积换算（词表外单位 → ValueError；经 unit_authority 精确路径）。"""
+    fu = str(from_unit or "").strip()
+    tu = str(to_unit or "").strip()
+    if fu not in AREA_UNIT_FACTORS or tu not in AREA_UNIT_FACTORS:
         raise ValueError(
             f"面积单位越词表: {from_unit!r}→{to_unit!r}"
             f"（词表 {AREA_UNIT_VOCABULARY}）"
         )
-    return float(value) * AREA_UNIT_FACTORS[from_unit] / AREA_UNIT_FACTORS[to_unit]
+    return _auth.convert_area(float(value), fu, tu)
 
 
 def area_conversion_chain(
@@ -129,10 +139,10 @@ def area_conversion_chain(
     if from_unit == to_unit:
         return []
     converted = convert_area(value, from_unit, to_unit)
-    factor = AREA_UNIT_FACTORS[from_unit] / AREA_UNIT_FACTORS[to_unit]
+    factor = AREA_TO_M2[from_unit] / AREA_TO_M2[to_unit]
     return [f"{value}{AREA_UNIT_DISPLAY.get(from_unit, from_unit)}"
             f"→{converted}{AREA_UNIT_DISPLAY.get(to_unit, to_unit)}"
-            f"(factor={factor:g})"]
+            f"(factor={float(factor):g})"]
 
 
 def compose_density_unit(
@@ -148,14 +158,22 @@ def compose_density_unit(
 def convert_density(
     value: float, from_denom_unit: str, to_denom_unit: str,
 ) -> float:
-    """面积分母单位换算下的密度值换算（per_m² → per_km² ×1e6）。"""
+    """面积分母单位换算下的密度值换算（per_m² → per_km² ×1e6）。
+
+    分母比经 unit_authority Fraction 精确（避免 float 因子比的双重舍入）。
+    """
     if from_denom_unit == to_denom_unit:
         return float(value)
     if from_denom_unit == "population" or to_denom_unit == "population":
         raise ValueError("人口分母密度不做单位换算（口径切换需重新聚合）")
+    if from_denom_unit not in AREA_TO_M2 or to_denom_unit not in AREA_TO_M2:
+        raise ValueError(
+            f"密度分母单位越词表: {from_denom_unit!r}→{to_denom_unit!r}"
+            f"（词表 {AREA_UNIT_VOCABULARY}）"
+        )
     # per_from → per_to：分母放大 N 倍 ⇒ 密度值 ÷ N
-    n = AREA_UNIT_FACTORS[from_denom_unit] / AREA_UNIT_FACTORS[to_denom_unit]
-    return float(value) / n
+    n = AREA_TO_M2[from_denom_unit] / AREA_TO_M2[to_denom_unit]
+    return float(Fraction(float(value)) / n)
 
 
 __all__ = [
