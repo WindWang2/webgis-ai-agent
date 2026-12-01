@@ -144,6 +144,9 @@ async def mint_download_ticket(
 
     from app.services.generated_files import tickets
 
+    # GOAL-20261201-04 D1：铸票锚定被选中资源的**不可变字节身份** ——
+    # 同一 file_id 字节变化后旧票验签即失效（typed 404），不悄悄出新字节。
+    version = file_detail.version_anchor_for(detail.evidence)
     if real_user:
         binding = tickets.user_binding(user_id)
     else:
@@ -166,7 +169,7 @@ async def mint_download_ticket(
                 raise HTTPException(status_code=409, detail="文件无会话锚点，无法铸造匿名票据")
             binding = tickets.session_binding(owner_digest, str(session_id))
     url, exp = tickets.ticket_url(
-        req.file_id, binding, disposition=req.disposition)
+        req.file_id, binding, disposition=req.disposition, version=version)
     # georef 等会话锚权威的解析 hint 随票携带（query 追加，不在签名内：
     # u: 路径兑换时仍走真实属主链，s: 路径 hint 被票据会话覆写 —— 均无
     # 注入面；R1-A P1 / R1-B F-6）。
@@ -176,7 +179,7 @@ async def mint_download_ticket(
         ticket_url=url, expires_at=exp, filename=detail.name,
         size_bytes=detail.evidence.size_bytes, media_type=detail.media_type,
         range_requests=detail.capabilities.range_requests,
-        inline_downgraded=inline_downgraded,
+        inline_downgraded=inline_downgraded, version=version or None,
     )
 
 
@@ -187,6 +190,8 @@ async def redeem_download_ticket(
     exp: Annotated[int, Query()],
     sig: Annotated[str, Query(max_length=128)],
     disposition: Annotated[str, Query()] = "attachment",
+    # GOAL-20261201-04 D1：不可变字节身份锚（铸票时钉死；兑换复核）。
+    v: Annotated[Optional[str], Query(max_length=128)] = None,
     session_id: Annotated[Optional[str], Query(max_length=128)] = None,
     # 原生导航无 header —— 两者默认匿名；若恰好携带了真实身份（fetch 重放），
     # 下方纵深断言要求与票据绑定一致。
@@ -197,7 +202,9 @@ async def redeem_download_ticket(
     """票据兑换 → 流式交付（FileResponse 继承 Range/206/416/ETag 语义）。"""
     from app.services.generated_files import tickets
 
-    claims = tickets.verify_ticket(file_id, binding, disposition, exp, sig)
+    version = str(v or "")
+    claims = tickets.verify_ticket(file_id, binding, disposition, exp, sig,
+                                   version=version)
     if claims is None:
         raise HTTPException(status_code=404, detail="下载票据无效或已过期")
     # 纵深：真实身份在场时必须与票据绑定一致（票据不可跨主体重放；
@@ -208,7 +215,12 @@ async def redeem_download_ticket(
         claims.binding.startswith("u:") and claims.binding[2:] == user_id
     ):
         raise HTTPException(status_code=404, detail="下载票据无效或已过期")
-    pseudo_user, authorized_session = tickets.identity_from_binding(claims)
+    identity = tickets.identity_from_binding(claims)
+    if identity.pseudo_user is None and identity.authorized_session is None:
+        # 畸形绑定（非 u:/s: 结构）→ 票据不可派生身份，fail-closed 404
+        # （此前隐式依赖解析器拒绝，本线显式化）。
+        raise HTTPException(status_code=404, detail="下载票据无效或已过期")
+    pseudo_user, authorized_session, authorized_digest = identity
     if pseudo_user is not None:
         # R1-B F-2：u: 绑定兑换回填调用方 org_id（DB 实时取值，与
         # _live_identity 同源）—— 否则 delivery 项目 org 链收窄成死票据。
@@ -222,9 +234,26 @@ async def redeem_download_ticket(
             # 铸造时随票携带的 session_id（属主链照常复核）。
             session_hint=authorized_session or session_id,
             authorized_session=authorized_session,
+            authorized_digest=authorized_digest,
         )
     except file_detail.FileResolutionError as exc:
         raise _file_http_error(exc) from exc
+    if detail.source != "brief" and not detail.path:
+        # 字节缺失 → 既有 404 语义（先于版本复核：missing ≠ changed）。
+        raise _file_http_error(file_detail.FileResolutionError("no_bytes"))
+    # D1：字节身份复核 —— 权威证据（预算内 digest / stat size）与票据
+    # 锚不符 = 资源已再生/替换 → typed 409（用户重新铸票取当前版），
+    # 绝不悄悄回退到最新字节。
+    actual_size = detail.evidence.size_bytes
+    if actual_size is None and detail.path:
+        try:
+            actual_size = os.path.getsize(detail.path)
+        except OSError:
+            actual_size = None
+    if file_detail.version_matches_evidence(
+        version, detail.evidence, expected_size=actual_size,
+    ) is False:
+        raise HTTPException(status_code=409, detail="文件内容已更新，请重新获取下载")
     disposition_type = (
         "inline" if claims.disposition == "inline"
         and detail.media_type and detail.media_type.split(";")[0].strip()
@@ -243,8 +272,6 @@ async def redeem_download_ticket(
         data = await _brief_release_payload(db, file_id)
         return Response(content=data, media_type=detail.media_type or "application/octet-stream",
                         headers=headers)
-    if not detail.path:
-        raise _file_http_error(file_detail.FileResolutionError("no_bytes"))
     return FileResponse(detail.path, media_type=detail.media_type
                         or "application/octet-stream", headers=headers)
 
@@ -322,13 +349,19 @@ async def create_batch_collection(
     else:
         binding = tickets.session_binding(
             tickets.owner_digest_for_token(owner_token), "-")
-    sig, exp = tickets.mint_ticket(result.archive_name or "", binding)
+    # D1：整包票据锚定物理 ZIP 的 size 身份（进程内登记的文件在 mint 后
+    # 不再变化 —— 驱逐即删除；size 锚防登记路径被占位/替换后误发）。
+    # 注意锚 = ZIP 文件自身大小（非 total_bytes —— 后者含成员原始字节）。
+    archive_version = f"size:{result.archive_path.stat().st_size}"
+    sig, exp = tickets.mint_ticket(result.archive_name or "", binding,
+                                   version=archive_version)
     # 整包票据的资源 id 与单文件不同 —— 用 batch: 前缀与同款验签域。
     from urllib.parse import quote, urlencode
 
     query = urlencode({
         "file_id": result.archive_name, "disposition": "attachment",
         "binding": binding, "exp": exp, "sig": sig,
+        "v": archive_version,
     }, quote_via=quote)
     result.response.archive_url = f"/api/v1/files/batch-download?{query}"
     result.response.archive_expires_at = exp
@@ -378,13 +411,15 @@ async def download_batch_archive(
     binding: Annotated[str, Query(max_length=512)],
     exp: Annotated[int, Query()],
     sig: Annotated[str, Query(max_length=128)],
+    v: Annotated[Optional[str], Query(max_length=128)] = None,
     user: dict = Depends(get_current_user_optional),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> Response:
     """整包兑换：HMAC 验签 + 进程内路径复核（无登记 = 已清理/未授权 404）。"""
     from app.services.generated_files import tickets
 
-    claims = tickets.verify_ticket(file_id, binding, "attachment", exp, sig)
+    claims = tickets.verify_ticket(file_id, binding, "attachment", exp, sig,
+                                   version=str(v or ""))
     if claims is None:
         raise HTTPException(status_code=404, detail="下载票据无效或已过期")
     user_id = (user or {}).get("user_id")
@@ -398,6 +433,16 @@ async def download_batch_archive(
     path, _sig, _binding, _exp, size, _mint_ts = registered
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="收取包不存在或已清理")
+    # D1：物理包 size 与票据锚复核（登记被占位/替换 → typed 404）。
+    try:
+        actual = os.path.getsize(path)
+    except OSError:
+        raise HTTPException(status_code=404, detail="收取包不存在或已清理")
+    if file_detail.version_matches_evidence(
+        str(v or ""), file_detail.FileEvidence(
+            attestation="stat_only", size_bytes=actual),
+    ) is False:
+        raise HTTPException(status_code=409, detail="收取包身份不符，请重新收取")
     headers = {
         "Content-Disposition":
             f"attachment; filename*=UTF-8''{quote(file_id, safe='')}",

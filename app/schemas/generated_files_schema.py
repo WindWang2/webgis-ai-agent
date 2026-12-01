@@ -185,7 +185,7 @@ class DownloadTicketRequest(BaseModel):
 
 
 class DownloadTicketResponse(BaseModel):
-    """短时、单资源、绑定主体的下载票据。"""
+    """短时、单资源、绑定主体、锚定字节身份的下载票据。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -197,6 +197,10 @@ class DownloadTicketResponse(BaseModel):
     range_requests: bool = False
     #: inline 请求被白名单降级为 attachment 时显式披露（R1-A P3）。
     inline_downgraded: bool = False
+    #: GOAL-20261201-04 D1：不可变字节身份锚（``{sha256}@{size}`` /
+    #: ``size:{n}``）。None = 权威无锚（既有行为）。兑换端据此复核，
+    #: 字节已变 → typed 拒绝，不悄悄出新字节。
+    version: Optional[str] = None
 
 
 class BatchCollectionItem(BaseModel):
