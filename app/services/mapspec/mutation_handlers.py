@@ -869,6 +869,13 @@ async def _handle_setlayout(ctx: MutationContext) -> HandlerOut:
 
         from app.lib.cartography.mapspec_schema import MapLabelConfig
 
+        if len(intent.labels) > 16 or _estimate_component_bytes(intent.labels) > 8192:
+            return MapSpecResult(
+                is_error=True,
+                origin=origin,
+                error_msg="layout.labels exceeds the 16-key/8KB budget",
+                correction_hint="Use only bounded collision/maxLabels/obstaclePolicy/forbiddenZones fields.",
+            )
         prev_labels = layout.get("labels")
         merged_labels = (
             {**prev_labels, **intent.labels}

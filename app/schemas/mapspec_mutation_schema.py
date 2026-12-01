@@ -168,7 +168,7 @@ class SetLayoutBody(ClientMutationIdMixin):
     controls: Optional[list[dict[str, Any]]] = Field(default=None, max_length=64)
     margins: Optional[dict[str, Any]] = None
     # 导出标签通道；None = 不触碰，局部 merge。
-    labels: Optional[dict[str, Any]] = None
+    labels: Optional[dict[str, Any]] = Field(default=None, max_length=16)
     # CartographyComponent 列表（id/type/enabled/position/priority/style/options）
     components: Optional[list[dict[str, Any]]] = Field(default=None, max_length=128)
     # G15：spec 级 atlas 帧整表写入（MapSpecFrame 列表；None = 不触碰）

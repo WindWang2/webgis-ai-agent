@@ -155,6 +155,11 @@ async def test_layout_labels_partial_merge_and_validation():
     )
     assert invalid.is_error is True
     assert "layout.labels invalid" in invalid.error_msg
+    oversized = await engine.apply_mutation(
+        sid, SetLayoutIntent(labels={"future_payload": "x" * 9000})
+    )
+    assert oversized.is_error is True
+    assert "budget" in oversized.error_msg
 
 
 def test_webgis_layout_set_exposes_labels_parameter():

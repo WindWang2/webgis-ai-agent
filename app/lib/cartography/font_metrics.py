@@ -30,6 +30,7 @@ MAX_MISSING_GLYPHS = 32
 MAX_CACHED_TEXT_GRAPHEMES = 4096
 MAX_CACHED_TEXT_CODE_POINTS = 16384
 MAX_MEASURE_CODE_POINTS = 16384
+MAX_FONT_BYTES = 4 * 1024 * 1024
 
 
 class FontResourceError(RuntimeError):
@@ -217,7 +218,11 @@ class FontMetricsAuthority:
         if self._font is not None:
             return
         try:
+            if BUNDLED_FONT_PATH.stat().st_size > MAX_FONT_BYTES:
+                raise FontResourceError("bundled font exceeds byte budget")
             raw = BUNDLED_FONT_PATH.read_bytes()
+        except FontResourceError:
+            raise
         except OSError as exc:
             raise FontResourceError("bundled font is unavailable") from exc
         if hashlib.sha256(raw).hexdigest() != EXPECTED_FONT_SHA256:
@@ -417,6 +422,7 @@ __all__ = [
     "EXPECTED_FONT_SHA256",
     "MAX_CACHED_TEXT_GRAPHEMES",
     "MAX_CACHED_TEXT_CODE_POINTS",
+    "MAX_FONT_BYTES",
     "MAX_MEASURE_CODE_POINTS",
     "MAX_MISSING_GLYPHS",
     "FontMetricsAuthority",
