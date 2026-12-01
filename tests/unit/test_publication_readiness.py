@@ -105,3 +105,14 @@ async def test_store_failure_fail_open(seeded, monkeypatch):
     # 单源读失败按 descriptor_missing 披露（fail-open，不阻断出版）。
     assert out["verdict"] == "partial"
     assert out["sources"][0]["status"] == "descriptor_missing"
+
+
+@pytest.mark.asyncio
+async def test_url_carried_ref_is_evaluated(seeded):
+    """url 重载承载 ref: 的源必须按 ref 评估（不是 not_ref）。"""
+    out = await evaluate_publication_readiness(
+        _payload({"type": "geojson", "url": seeded["ref"],
+                  "descriptor_fingerprint": seeded["fp"]}),
+        seeded["sid"])
+    assert out["sources"][0]["status"] == "fresh"
+    assert out["verdict"] == "fresh"

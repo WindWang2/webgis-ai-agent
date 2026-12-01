@@ -1376,6 +1376,7 @@ async def evaluate_publication_readiness(
         return disclosure
     try:
         from app.services.dataset_semantics import get_dataset_semantic_store
+        from app.services.mapspec_source import ref as source_ref
 
         store = get_dataset_semantic_store()
         entries: List[Dict[str, Any]] = []
@@ -1386,7 +1387,9 @@ async def evaluate_publication_readiness(
             if stype not in ("geojson", "vector"):
                 continue
             recorded = str(src.get("descriptor_fingerprint") or "")
-            ref = src.get("ref") or src.get("ref_id")
+            # 权威 ref 提取（ref_id/ref/url/dataPath 全覆盖；url 的 ref:
+            # 重载是既有载体形态 —— 只看 ref/ref_id 会漏判）。
+            ref = source_ref(src)
             if not (isinstance(ref, str) and ref.startswith("ref:")):
                 entries.append({"source": str(key)[:64], "status": "not_ref"})
                 continue
