@@ -16,3 +16,5 @@
 | 2026-12-01 | R1 后验证 | 后端受影响域全绿（含 OpenAPI 刷新/scope 8/8）；前端 450；perf 100=9.7ms/27.5s e2e 有界 | TESTS.md |
 | 2026-12-01 | R2 | 独立 reviewer 复核终态 diff + 自跑核心测试 + 跨线冲突核查 | 进行中 |
 | 2026-12-01 | overlap | 再 fetch：origin/master 未动（316d8d1590）；open PR 仅 #2311(02线)；兄弟线交集仅加性/可再生文件 | PR_BODY.md |
+| 2026-12-01 | R2 | 独立终审 PASS：自跑 745+29+63 全绿；4 P3 非阻断，3 个随手修复（typed 展开映射/Pi shared bindings/死参数） | REVIEW_R2.md |
+| 2026-12-01 | browser | Playwright Chromium j51 真实浏览器计划预览旅程 1 passed（6.5s）；提交/监控由 REST e2e 覆盖 | frontend/e2e/journeys/j51-batch-run.journey.ts |

@@ -44,6 +44,8 @@ export interface BatchRunRequest {
   version?: string;
   children?: BatchChildInput[];
   axes?: BatchAxis[];
+  /** 共享输入绑定：axes 展开的每个 child 继承；显式 child 自身绑定优先。 */
+  input_bindings?: Record<string, string>;
   expand_mode: BatchExpandMode;
   failure_policy: BatchFailurePolicy;
   /** 1–8；后端缺省 2。 */
@@ -178,6 +180,8 @@ export interface BatchRunDetailResponse {
   children_total: number;
   counts: BatchRunCounts;
   batch_meta: Record<string, unknown>;
+  /** child 重试后 rows/totals 可能仍是 attempt-1 证据（诚实 stale 标记）。 */
+  summary_stale?: boolean;
   summary: BatchRunSummary | null;
   summary_ref: string | null;
   poll_url: string;
@@ -200,6 +204,8 @@ export interface BatchChildRecord {
 export interface BatchChildrenPageResponse {
   job_id: string;
   total_returned: number;
+  /** 批次 child 实例行总数（含 attempt 链）。 */
+  total?: number;
   page: number;
   limit: number;
   children: BatchChildRecord[];

@@ -79,9 +79,15 @@ def build_manifest(
     )
 
     req = BatchRunRequest(**request_dict)
-    expanded = [
-        c.model_dump(mode="json") for c in expand_children(req)
-    ]
+    try:
+        expanded = [c.model_dump(mode="json") for c in expand_children(req)]
+    except Exception as exc:  # noqa: BLE001 — 与 planner 同 typed 映射
+        from app.schemas.batch_production_schema import BatchExpansionError
+
+        if isinstance(exc, BatchExpansionError):
+            raise BatchExecutionError(exc.code, exc.detail) from exc
+        raise BatchExecutionError(
+            "EXPANSION_INVALID", str(exc)[:200]) from exc
     return {
         "manifest_version": 1,
         "plan_fingerprint": plan["fingerprint"],

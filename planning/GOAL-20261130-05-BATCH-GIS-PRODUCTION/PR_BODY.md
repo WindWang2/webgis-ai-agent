@@ -17,7 +17,7 @@
 ## 基线与最终 SHA
 
 - BASE `origin/master = 316d8d1590c016150d586059d2f2f9ca004d6266`（与任务书参考快照一致）；Pi vendor pin `fb0fe823539f6d04850f6e34748c01f01f212e1f`。
-- 最终 HEAD：`3f96b490`（R1 修复后）。分支 `zcode/goal-parameterized-batch-analysis-20261130-20261130T184953Z`。
+- 最终 HEAD：见本分支最新提交（R1/R2 修复后）。分支 `zcode/goal-parameterized-batch-analysis-20261130-20261130T184953Z`。
 
 ## 最新排重 / 文件所有权
 
@@ -48,7 +48,7 @@
 
 | 套件 | 结果 |
 |---|---|
-| `pytest tests/unit/batch_production/`（合同/planner/store/executor/routes/tools/summary/scale/R1 回归） | 89 passed |
+| `pytest tests/unit/batch_production/`（合同/planner/store/executor/routes/tools/summary/scale/R1 回归） | 88 passed |
 | `pytest tests/integration/test_pi_batch_production_journey.py`（heavy，真实 GIS） | 5 passed |
 | `pytest tests/unit/workflow_runtime/`（含跨会话复用新回归） | 403 passed |
 | `pytest tests/jobs/ tests/unit/model_authoring/` | 405 passed |
@@ -57,7 +57,9 @@
 | `pnpm exec eslint components/batch lib/api/batch-runs.ts --max-warnings 0` | clean |
 | `pnpm typecheck` | 与基线持平（3 处 master 既有 j28 错误） |
 
-**真实性边界**：Celery eager worker simulation（任务体全代码路径/durable 状态机/watchdog/取消真实；无独立 worker 进程与 broker 重投——同仓库 §47 惯例）；real_services lane 未跑（本机无 Redis/Postgres 服务，marker 自跳，如实标注）；GIS oracle 为手算构造；Playwright 真浏览器未跑（前端以 vitest 行为测试覆盖）。
+**真实浏览器**：Playwright Chromium `j51-batch-run.journey.ts` 1 passed（6.5s）——analyze 模式、rail 入口、清单录入、计划预览。
+
+**真实性边界**：Celery eager worker simulation（任务体全代码路径/durable 状态机/watchdog/取消真实；无独立 worker 进程与 broker 重投——同仓库 §47 惯例）；real_services lane 未跑（本机无 Redis/Postgres 服务，marker 自跳，如实标注）；GIS oracle 为手算构造；Playwright 真浏览器计划预览已跑，submit/监控浏览器域由 REST 端到端覆盖。
 
 ## 性能（单进程 eager 实测，机器负载有波动）
 
@@ -65,7 +67,7 @@ plan 展开 100 children = **9.7ms**；submit e2e 10×4=0.63s、50×4=7.2s、100
 
 ## 评审发现与修复（R1 双独立 reviewer + 全部闭环）
 
-R1 共 29 项：**P0×1**（axes manifest 空表）、**P1×5**（axes 键碰撞、并发重试丢更新/会话碰撞、Pi 工具缺属主校验、度量错误回退）、**P2×11**、P3×12 —— P0/P1/P2 全部修复并附回归测试；P3 修复 9 项，其余记录（明细 `planning/.../REVIEW_R1.md`）。R2 复核（独立 reviewer 重读终态 diff + 自跑核心测试 + 跨线冲突核查）结论见 PR 评论/REVIEW_R2.md。
+R1 共 29 项：**P0×1**（axes manifest 空表）、**P1×5**（axes 键碰撞、并发重试丢更新/会话碰撞、Pi 工具缺属主校验、度量错误回退）、**P2×11**、P3×12 —— P0/P1/P2 全部修复并附回归测试；P3 修复 9 项，其余记录（明细 `planning/.../REVIEW_R1.md`）。R2 独立复核 **PASS**（reviewer 自跑 745+29+63 全绿；4 个 P3 中 3 个已随手修复，余 1 个为白名单外 typing debt），详见 `planning/.../REVIEW_R2.md`。
 
 ## 风险与后续依赖
 

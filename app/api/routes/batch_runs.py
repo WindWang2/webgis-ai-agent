@@ -313,8 +313,7 @@ async def retry_batch_child(
     from app.services.batch_production.child_retry import retry_single_child
 
     result = await asyncio_to_thread(
-        retry_single_child, int(job_id), child_key,
-        owner_scope=_owner_scope(user_id))
+        retry_single_child, int(job_id), child_key)
     if not result.get("ok"):
         code = str(result.get("code") or "child_retry_failed")
         raise HTTPException(

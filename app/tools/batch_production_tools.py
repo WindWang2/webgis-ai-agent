@@ -35,6 +35,7 @@ def _plan_request_kwargs(
     children_json: str, axes_json: str, expand_mode: str,
     failure_policy: str, max_concurrency: int, deadline_per_child_s: int,
     version: str, summary_fields_json: str, region_disjoint: bool,
+    input_bindings_json: str = "{}",
 ) -> dict:
     """工具平铺参数 → BatchRunRequest kwargs（JSON 串解析 + 形状校验）。"""
     children = _parse_json_arg(children_json, field="children")
@@ -43,12 +44,15 @@ def _plan_request_kwargs(
         children = [children]
     summary_fields = _parse_json_arg(summary_fields_json,
                                      field="summary_fields")
+    input_bindings = _parse_json_arg(input_bindings_json,
+                                     field="input_bindings")
     from app.schemas.batch_production_schema import BatchRunRequest
 
     req = BatchRunRequest(
         model_slug=model_slug, project_id=project_id,
         source_session_id=source_session_id, version=version or "",
         children=children or None, axes=axes or None,
+        input_bindings=input_bindings or {},
         expand_mode=expand_mode, failure_policy=failure_policy,
         max_concurrency=max_concurrency,
         deadline_per_child_s=deadline_per_child_s,
@@ -115,6 +119,7 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
     def webgis_batch_plan(
         project_id: str, model_slug: str, source_session_id: str,
         children_json: str = "[]", axes_json: str = "[]",
+        input_bindings_json: str = "{}",
         expand_mode: str = "cartesian",
         failure_policy: str = "continue_independent",
         max_concurrency: int = 2, deadline_per_child_s: int = 300,
@@ -137,7 +142,8 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
                 max_concurrency=max_concurrency,
                 deadline_per_child_s=deadline_per_child_s,
                 version=version, summary_fields_json=summary_fields_json,
-                region_disjoint=region_disjoint)
+                region_disjoint=region_disjoint,
+                input_bindings_json=input_bindings_json)
         except ValueError as exc:
             return {"error": str(exc), "code": "invalid_args"}
         from app.schemas.batch_production_schema import BatchRunRequest
@@ -207,7 +213,8 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
     def webgis_batch_submit(
         project_id: str, model_slug: str, source_session_id: str,
         confirm: bool = False, children_json: str = "[]",
-        axes_json: str = "[]", expand_mode: str = "cartesian",
+        axes_json: str = "[]", input_bindings_json: str = "{}",
+        expand_mode: str = "cartesian",
         failure_policy: str = "continue_independent",
         max_concurrency: int = 2, deadline_per_child_s: int = 300,
         version: str = "", summary_fields_json: str = "[]",
