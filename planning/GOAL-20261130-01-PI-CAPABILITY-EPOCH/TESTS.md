@@ -64,6 +64,20 @@ ring 重置"，未加重污染。
   lock 7.1.1 vs 约束 >=7.2.0 漂移——#2310 dependabot 改约束未同步
   lock），master 基线树同输出。
 
+## R2 交叉验收（2026-12-01）
+
+- R2 核心单测 584 passed；epoch journey 1 passed；card+system-health
+  vitest 13 passed；12 项反例攻击全部 PASS。
+- G30 真实技能作业旅程：1 passed（R2 独立运行，26.81s）。
+- user model 真实旅程：初跑暴露本线新增 deprecate 工具后 fixture 仍钉死
+  8 个工具的回归；修复为必需 9 工具集合，并补 publish→run→deprecate→
+  explicit-version instantiate typed MODEL_NOT_PUBLISHED→catalog deprecated。
+  主 Agent 与 R2 分别实跑 1 passed（8.20s / 8.32s）。
+- cube window 真实旅程：R2 首次受外层 600s 预算截断（非产品失败，自有
+  子进程已清理）；主 Agent 已以 1200s 独立预算重跑，结果待回填。
+- 真实浏览器 journey j51 已新增（real-only）；mock 档独立验证 1 skipped
+  （exit 0），真实隔离服务实跑结果待回填。
+
 ## R1 修复后复验（2026-12-01，commit 25033607d）
 
 - 受影响车道 3251 passed / 1 skipped（capability epoch 全家 +
