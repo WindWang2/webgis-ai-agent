@@ -310,3 +310,35 @@ async def test_forge_binding_digest_rejected(versions_env):
     }, quote_via=quote)
     resp = await client.get(f"/api/v1/files/download?{query}")
     assert resp.status_code == 404, "内嵌他人 digest 的票据必须被权威复核拒绝"
+
+
+async def test_physical_replacement_detected_without_authority_update(versions_env):
+    """R1 P1：物理字节替换而权威回执未变 → 兑换仍须 409（独立磁盘 digest）。"""
+    client = versions_env["client"]
+    _seed_export("v_phys.png", b"physical-original", "sess-1")
+    mint = await _mint(client, "ref:export/v_phys.png", user="user-1")
+    assert mint.status_code == 200
+    # 直接覆盖物理字节（不更新任何权威记录；同长度不同内容）。
+    _seed_export("v_phys.png", b"physical-replaced", "sess-1")
+    stale = await client.get(mint.json()["ticket_url"])
+    assert stale.status_code == 409, "独立磁盘 digest 必须识别物理替换"
+
+
+def test_old_three_part_ticket_signature_rejected():
+    """旧格式（3 段签名、无 version）票据验签失败（部署窗口内重新铸票）。"""
+    import hashlib
+    import hmac as hmac_mod
+    import time as time_mod
+
+    from app.services.generated_files import tickets as tk
+
+    secret = tk._secret()
+    binding = tk.user_binding("user-1")
+    exp = int(time_mod.time()) + 300
+    old_msg = "".join(f"{len(p)}:{p}" for p in (
+        "ref:export/x.png", "attachment", binding,
+    )) + f"|{exp}"
+    old_sig = hmac_mod.new(secret, old_msg.encode(), hashlib.sha256).hexdigest()
+    assert tk.verify_ticket(
+        "ref:export/x.png", binding, "attachment", exp, old_sig,
+        version="") is None

@@ -235,6 +235,9 @@ class BatchCollectionRequest(BaseModel):
     #: True → 服务端组包 ZIP（store 模式，不二次压缩）；False → 仅逐项资格校验。
     as_archive: bool = True
     archive_name: Optional[str] = Field(None, max_length=120)
+    #: GOAL-20261201-04：会话锚权威（temporal 组/成员）的解析 hint
+    #: （组内成员继承该锚；仍过 owner 链复核，不放宽）。
+    session_id: Optional[str] = Field(None, max_length=128)
 
 
 class BatchCollectionResponse(BaseModel):

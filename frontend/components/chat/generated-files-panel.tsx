@@ -181,6 +181,18 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
   );
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }), [locale]);
 
+  // 目录刷新 = 权威可能演进：作废 detail 缓存与展开态，避免成员/版本
+  // 停留在面板生命周期的旧快照（R1 P3）。
+  function refreshCatalog() {
+    // 保持 ref 对象同一身份（unmount cleanup 持有同一引用 —— R2 P3），
+    // 只清空键，不整体替换。
+    for (const controller of Object.values(detailAborts.current)) controller.abort();
+    for (const key of Object.keys(detailAborts.current)) delete detailAborts.current[key];
+    setDetails({});
+    setExpanded(new Set());
+    setRevision(value => value + 1);
+  }
+
   function togglePin(key: string) {
     const next = new Set(pinned);
     if (next.has(key)) next.delete(key);
@@ -291,7 +303,7 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
         '/api/v1/files/batch-collection',
         {
           method: 'POST',
-          body: { file_ids: [...selected], as_archive: true },
+          body: { file_ids: [...selected], as_archive: true, session_id: sessionId || undefined },
           ownerToken,
           signal: controller.signal,
         },
@@ -372,7 +384,7 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
         <IconButton ref={back} icon={ArrowLeft} label={t('back')} onClick={onBack} className="min-h-11 min-w-11" />
         <h2 className="min-w-0 flex-1 text-title font-semibold text-ink">{t('title')}</h2>
         <IconButton icon={RefreshCw} label={t('refresh')} disabled={!sessionId || loading}
-          onClick={() => setRevision(value => value + 1)} className="min-h-11 min-w-11" />
+          onClick={refreshCatalog} className="min-h-11 min-w-11" />
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {files.length > 0 && (

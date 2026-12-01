@@ -146,9 +146,18 @@ async def mint_download_ticket(
 
     from app.services.generated_files import tickets
 
-    # GOAL-20261201-04 D1：铸票锚定被选中资源的**不可变字节身份** ——
-    # 同一 file_id 字节变化后旧票验签即失效（typed 404），不悄悄出新字节。
-    version = file_detail.version_anchor_for(detail.evidence)
+    # GOAL-20261201-04 D1：铸票锚定**兑换端实际会读取的那份字节**的
+    # 不可变身份（R2 P2：delivery 组等复合 receipt 证据 ≠ 将被服务的主
+    # 成员字节 —— 曾导致多成员组票必然 409）。path 在场 → 预算内读盘
+    # 求证据；无 path（brief CAS）→ 权威证据（其锚为空）。
+    if detail.path:
+        import asyncio as _asyncio
+
+        mint_evidence = await _asyncio.to_thread(
+            file_detail._evidence_from_path, Path(detail.path))
+        version = file_detail.version_anchor_for(mint_evidence)
+    else:
+        version = file_detail.version_anchor_for(detail.evidence)
     if real_user:
         binding = tickets.user_binding(user_id)
     else:
@@ -243,19 +252,24 @@ async def redeem_download_ticket(
     if detail.source != "brief" and not detail.path:
         # 字节缺失 → 既有 404 语义（先于版本复核：missing ≠ changed）。
         raise _file_http_error(file_detail.FileResolutionError("no_bytes"))
-    # D1：字节身份复核 —— 权威证据（预算内 digest / stat size）与票据
-    # 锚不符 = 资源已再生/替换 → typed 409（用户重新铸票取当前版），
-    # 绝不悄悄回退到最新字节。
-    actual_size = detail.evidence.size_bytes
-    if actual_size is None and detail.path:
-        try:
-            actual_size = os.path.getsize(detail.path)
-        except OSError:
-            actual_size = None
-    if file_detail.version_matches_evidence(
-        version, detail.evidence, expected_size=actual_size,
-    ) is False:
-        raise HTTPException(status_code=409, detail="文件内容已更新，请重新获取下载")
+    # D1：字节身份复核 —— **独立读取磁盘字节**（预算内重新计算 digest），
+    # 不拿权威声明的 sha 自证（R1 P1：delivery/georef 的 receipt sha 可能
+    # 滞后于物理字节）；超预算 → stat 级 size 相等（诚实降级，响应头
+    # 披露期望 sha）。不符 = 资源已再生/替换 → typed 409（重新铸票取
+    # 当前版），绝不悄悄回退到最新字节。
+    if version:
+        if detail.path:
+            import asyncio as _asyncio
+
+            disk_evidence = await _asyncio.to_thread(
+                file_detail._evidence_from_path, Path(detail.path))
+            anchored = file_detail.version_matches_evidence(
+                version, disk_evidence, expected_size=disk_evidence.size_bytes)
+        else:
+            # 无本地字节（CAS 面如 brief）：仅权威证据可比（其锚为空）。
+            anchored = file_detail.version_matches_evidence(version, detail.evidence)
+        if anchored is False:
+            raise HTTPException(status_code=409, detail="文件内容已更新，请重新获取下载")
     disposition_type = (
         "inline" if claims.disposition == "inline"
         and detail.media_type and detail.media_type.split(";")[0].strip()
@@ -336,6 +350,7 @@ async def create_batch_collection(
     result = await batch.collect_batch(
         db, req.file_ids, user, owner_token,
         as_archive=req.as_archive, archive_name=req.archive_name,
+        session_hint=req.session_id,
     )
     if result.archive_path is None:
         result.response.archive_omitted = result.response.archive_omitted or result.archive_omitted
@@ -536,11 +551,17 @@ async def list_project_generated_files(
     # GOAL-20261201-04 WP7：项目范围同时投影项目关联的 atlas/batch 作业
     # （AnalysisTask.project_id 权威；membership 已在上方裁决 —— 项目内
     # 成员共享项目产物的可见性，逐 job 归属不再叠加 creator 限制）。
-    items.extend(await _project_job_items(project_id))
-    return SessionGeneratedFilesPageResponse(items=sorted(
-        items,
-        key=lambda item: (item.created_at is None, -(item.created_at or 0), item.id),
-    ))
+    job_items, job_capped = await _project_job_items(project_id)
+    items.extend(job_items)
+    return SessionGeneratedFilesPageResponse(
+        items=sorted(
+            items,
+            key=lambda item: (item.created_at is None, -(item.created_at or 0), item.id),
+        ),
+        meta=GeneratedFilesPageMeta(
+            truncated_sources=["atlas", "batch"] if job_capped else None,
+        ) if job_capped else None,
+    )
 
 
 async def _project_delivery_items(actor: DeliveryActor, project_id: str) -> list:
@@ -559,8 +580,8 @@ async def _project_delivery_items(actor: DeliveryActor, project_id: str) -> list
     )
 
 
-async def _project_job_items(project_id: str) -> list:
-    """atlas/batch 项目关联作业 → 目录行（只读投影，复用 producers 生效面）。
+async def _project_job_items(project_id: str) -> tuple[list, bool]:
+    """atlas/batch 项目关联作业 → (目录行, 是否命中 200 行帽)。
 
     有界 200；temporal 为会话锚文件系统权威（无项目关联字段）——不冒充
     项目产物（诚实缺席）。
@@ -580,13 +601,15 @@ async def _project_job_items(project_id: str) -> list:
                 sa_select(AnalysisTask).where(
                     AnalysisTask.project_id == project_id,
                     AnalysisTask.task_type.in_(("atlas_export", "batch_production")),
-                ).order_by(AnalysisTask.created_at.desc()).limit(200),
+                ).order_by(AnalysisTask.created_at.desc()).limit(201),
             ).scalars().all())
+        capped = len(rows) > 200
+        rows = rows[:200]
         atlas = [r for r in rows if r.task_type == "atlas_export"]
         batch = [r for r in rows if r.task_type == "batch_production"]
-        return atlas, batch
+        return atlas, batch, capped
 
-    atlas_rows, batch_rows = await run_in_threadpool(_query)
+    atlas_rows, batch_rows, capped = await run_in_threadpool(_query)
     items = producers.atlas_list_items(atlas_rows, None, None)
     for item in items:
         # 项目成员 ≠ 作业属主：legacy 导出 URL 对非属主 403、票据铸造需
@@ -595,4 +618,4 @@ async def _project_job_items(project_id: str) -> list:
         if item.source == "atlas":
             item.download_url = None
     items.extend(producers.batch_list_items(batch_rows))
-    return items
+    return items, capped

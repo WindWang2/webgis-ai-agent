@@ -99,6 +99,7 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
             "status": "success",
             "total": total,
             "truncated": total > len(window),
+            "truncated_sources": items.truncated_sources or None,
             "files": [
                 {
                     "id": item.id, "name": item.name, "format": item.format,
@@ -214,10 +215,12 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
         # LLM 面只回资格投影，不回凭据/URL）。
         queue = list(ids)
         seen: set[str] = set()
+        queued_ids: set[str] = set(queue)
         factory = async_sessionmaker(bind=get_thread_async_engine(), expire_on_commit=False)
         async with factory() as db:
+            expanded_total = 0
             index = 0
-            while index < len(queue) and len(queue) <= 50 + batch_svc.MAX_EXPANDED_MEMBERS:
+            while index < len(queue):
                 file_id = queue[index]
                 index += 1
                 if file_id in seen:
@@ -231,8 +234,18 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
                     rejected.append({"file_id": file_id, "error": "not_available"})
                     continue
                 if batch_svc.is_group_file_id(file_id) and detail.members:
-                    queue.extend(m.id for m in detail.members
-                                 if m.id not in seen)
+                    # R1 P1：索引推进 + 剩余预算帽；超帽成员逐项披露，
+                    # 绝不因 append 触发旧守卫而整组静默丢弃。排队去重
+                    # 覆盖未处理队列（R2 P3：防重复占预算/重复 skip 行）。
+                    room = max(0, batch_svc.MAX_EXPANDED_MEMBERS - expanded_total)
+                    added = [m.id for m in detail.members[:room]
+                             if m.id not in seen and m.id not in queued_ids]
+                    queue.extend(added)
+                    queued_ids.update(added)
+                    expanded_total += len(added)
+                    for dropped in detail.members[room:]:
+                        rejected.append({"file_id": dropped.id,
+                                         "error": "expansion_truncated"})
                     continue
                 if not detail.path or not detail.capabilities.download:
                     rejected.append({"file_id": file_id, "error": "not_downloadable"})

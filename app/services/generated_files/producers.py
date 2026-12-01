@@ -200,6 +200,21 @@ def _export_url_for(path: Path, owner: Optional[str]) -> Optional[str]:
     return export_storage.export_download_url(path.name, owner)
 
 
+def _owner_allowed_for_caller(
+    owner: Optional[str], session_id: Optional[str], user_id: Optional[str],
+) -> bool:
+    """URL 铸造的 owner 口径（与 catalog._export_items 同款，R1 P2）：
+
+    仅当 owner == 当前会话（session:{sid}）或 owner == 当前用户时铸币；
+    其余（他人 user / series: 等异形语法）→ 不铸 URL（fail-closed）。
+    """
+    if not owner:
+        return False
+    if session_id and owner == f"session:{session_id}":
+        return True
+    return bool(user_id) and owner == user_id
+
+
 def _atlas_member_defs(row: AnalysisTask) -> list[tuple[str, str]]:
     """completed atlas job → [(artifact_key, filename)]（权威 result_summary）。"""
     summary = row.result_summary if isinstance(row.result_summary, dict) else {}
@@ -231,7 +246,8 @@ def atlas_list_items(
                 url = None
                 if evidence.attestation != "none":
                     owner = _export_owner_of(filename)
-                    url = _export_url_for(path, owner)
+                    if _owner_allowed_for_caller(owner, session_id, user_id):
+                        url = _export_url_for(path, owner)
                 items.append(GeneratedFileItem(
                     id=f"atlas:{job_id}:manifest",
                     name=filename,
@@ -302,7 +318,10 @@ async def atlas_detail(
         paths[key] = path
         evidence = await asyncio.to_thread(_detail_evidence, path)
         owner = _export_owner_of(filename)
-        url = _export_url_for(path, owner) if evidence.attestation != "none" else None
+        url = (_export_url_for(path, owner)
+               if evidence.attestation != "none"
+               and _owner_allowed_for_caller(owner, session_id,
+                                             user.get("user_id") or None) else None)
         ready = evidence.attestation != "none"
         ready_by_key[key] = ready
         members.append(_member_entry(
@@ -401,7 +420,8 @@ def temporal_list_items(session_id: str) -> tuple[list[GeneratedFileItem], bool]
                 artifact = artifacts.get(key)
                 if not isinstance(artifact, dict):
                     continue
-                item = _temporal_member_item(job_id, key, artifact, created)
+                item = _temporal_member_item(job_id, key, artifact, created,
+                                             session_id=session_id)
                 if item is not None:
                     items.append(item)
         else:
@@ -427,6 +447,7 @@ def _temporal_status(raw: str) -> GeneratedFileStatus:
 
 def _temporal_member_item(
     job_id: str, key: str, artifact: dict, created: Optional[float],
+    *, session_id: Optional[str] = None,
 ) -> Optional[GeneratedFileItem]:
     filename = _safe_filename(artifact.get("filename"))
     if not filename:
@@ -437,7 +458,8 @@ def _temporal_member_item(
     url = None
     if evidence.attestation != "none":
         owner = _export_owner_of(filename)
-        url = _export_url_for(path, owner)
+        if _owner_allowed_for_caller(owner, session_id, None):
+            url = _export_url_for(path, owner)
     return GeneratedFileItem(
         id=f"temporal:{job_id}:{key}",
         name=filename,
@@ -523,7 +545,9 @@ async def temporal_detail(
         sha = _sha_from_checksum(artifact.get("checksum"))
         evidence = await asyncio.to_thread(_detail_evidence, path, sha)
         owner = _export_owner_of(filename)
-        url = _export_url_for(path, owner) if evidence.attestation != "none" else None
+        url = (_export_url_for(path, owner)
+               if evidence.attestation != "none"
+               and _owner_allowed_for_caller(owner, session_hint, None) else None)
         ready = evidence.attestation != "none"
         members.append(_member_entry(
             f"temporal:{job_id}:{key}", filename,
@@ -670,12 +694,10 @@ def _resolve_child_ref(
         path = _exports_root() / filename
         if not (path.is_file() and not path.is_symlink()):
             return None
-        owner = _export_owner_of(filename)
-        if not owner:
-            # 无 sidecar = 归属不可核验 → 仅票据通道（detail.path），
-            # 不给可能 403 的伪 URL。
-            return path, media_types.export_media_type(path.suffix), None
-        return path, media_types.export_media_type(path.suffix), _export_url_for(path, owner)
+        # 子产物 owner 是**合成 child 会话**（bpx-…），既非当前会话也非
+        # 调用用户 —— 按 owner 口径不铸 legacy URL（R2 P2）；字节仍可经
+        # 票据通道（detail.path）由批次属主下载。
+        return path, media_types.export_media_type(path.suffix), None
     if artifact_registry.is_raster_ref(ref):
         path = artifact_registry.raster_png_path(child_session, ref)
         if path is None or not (path.is_file() and not path.is_symlink()):
@@ -758,7 +780,8 @@ async def batch_detail(
         lifecycle=_lifecycle(
             GeneratedFileStatus.READY if members else GeneratedFileStatus.UNAVAILABLE),
         evidence=FileEvidence(attestation="stat_only"),
-        capabilities=_caps(bool(members)),
+        # 组本身无物理通道（成员各自成票）；组铸票必须 409 而非死票（R2 P2）。
+        capabilities=_caps(False),
         provenance=FileProvenance(
             kind="batch", authority_id=job_id,
             producer_tool="batch_production", session_id=session_id,
@@ -833,9 +856,20 @@ async def _owned_job_row(
         owner_id: Optional[str] = None
         token: Optional[str] = None
     else:
-        session_ids = [session_hint] if session_hint else None
         owner_id = user.get("user_id") or None
         token = owner_token
+        session_ids = None
+        if session_hint:
+            # R1 P0 修复：session_id 查询参数**不是**归属证明（#1109 IDOR
+            # 纪律）。先按会话权威复核属主，再把它作为 job 归属链之一 ——
+            # 否则知道他人 session id 即可读其 atlas/batch 作业元数据。
+            from app.services.generated_files.detail import _own_session
+
+            try:
+                await _own_session(db, session_hint, owner_id, token)
+            except Exception as exc:  # noqa: BLE001 — typed 404
+                raise FileResolutionErrorLocal("forbidden_session") from exc
+            session_ids = [session_hint]
     try:
         return await DurableJobStore.get_for_owner(
             db, job_id, owner_id=owner_id, owner_token=token,

@@ -456,6 +456,11 @@ async def test_batch_group_members_and_failed_child_honesty(producers_env, monke
     member_ids = [m["id"] for m in body["members"]]
     assert member_ids == ["batch:9:0", "batch:9:1"]
 
+    # 组本身无物理通道 → 组铸票 409（不给结构性死票，R2 P2）。
+    group_mint = await client.post(MINT, json={"file_id": "batch:9"},
+                                   headers={"X-Test-User": "user-1"})
+    assert group_mint.status_code == 409, group_mint.text
+
     # 成员聚焦 → 物理通道 + 票据兑换字节对账（raster 走票据通道）。
     raster_index = member_names.index("r1.png")
     focused = await client.get(DETAIL, params={"file_id": f"batch:9:{raster_index}"},
@@ -469,11 +474,11 @@ async def test_batch_group_members_and_failed_child_honesty(producers_env, monke
     assert redeem.status_code == 200
     assert redeem.content == seed["raster_bytes"]
 
-    # export-ref 成员有 signed URL（既有面），票据通道同样可兑换（字节对账）。
+    # export-ref 子产物 owner 是合成 child 会话（非当前会话/用户）→ 按
+    # owner 口径不铸 legacy URL（R2 P2）；票据通道仍可兑换（字节对账）。
     map_index = member_names.index(seed["child_map"])
     map_member = body["members"][map_index]
-    assert map_member["download_url"], "export-ref 成员应带既有签名 URL"
-    assert map_member["download_url"].startswith("/api/v1/export/download/")
+    assert map_member["download_url"] is None, "child-session owner 不得铸 legacy URL"
     map_mint = await client.post(MINT, json={"file_id": f"batch:9:{map_index}"},
                                  headers={"X-Test-User": "user-1"})
     assert map_mint.status_code == 200, map_mint.text
@@ -675,3 +680,140 @@ async def test_project_scope_includes_linked_atlas_batch_jobs(producers_env, mon
     intruder = await client.get("/api/v1/files/projects/proj-1",
                                 headers={"X-Test-User": "intruder"})
     assert intruder.status_code == 404
+
+
+# ── R1 回归：session hint 不是归属证明（P0）────────────────────────
+
+
+async def test_foreign_session_hint_cannot_read_jobs(producers_env, monkeypatch):
+    """知道他人 session_id 不足以读其 atlas/batch 作业（IDOR 纪律 #1109）。"""
+    client = producers_env["client"]
+    sync_factory = producers_env["sync_factory"]
+    pdf_name, manifest_name, _, _ = await _seed_atlas_bytes(monkeypatch)
+    _patch_export_ledger(monkeypatch, pdf_name)
+    _seed_atlas_job(sync_factory, job_id=7, status="completed",
+                    pdf=pdf_name, manifest=manifest_name)
+    await _seed_batch_job(producers_env, monkeypatch)
+
+    # 其他登录用户 + 受害者 session hint → 404（hint 先过会话属主校验）。
+    for file_id in ("atlas:7", "batch:9"):
+        resp = await client.get(DETAIL, params={
+            "file_id": file_id, "session_id": "sess-1"},
+            headers={"X-Test-User": "intruder"})
+        assert resp.status_code == 404, (file_id, resp.text)
+        mint = await client.post(MINT, json={
+            "file_id": file_id, "session_id": "sess-1"},
+            headers={"X-Test-User": "intruder"})
+        assert mint.status_code == 404, file_id
+
+    # 匿名攻击者：自己的 token + 受害者 session hint → 404。
+    anon = await client.get(DETAIL, params={
+        "file_id": "atlas:7", "session_id": "sess-1"},
+        headers={"X-Session-Token": "attacker-token"})
+    assert anon.status_code == 404
+
+    # 正主仍可访问（hint 校验不误伤）。
+    ok = await client.get(DETAIL, params={
+        "file_id": "atlas:7", "session_id": "sess-1"},
+        headers={"X-Test-User": "user-1"})
+    assert ok.status_code == 200, ok.text
+
+
+# ── R1 回归：展开帽与 ZIP skipped（P1/P2）──────────────────────────
+
+
+async def test_group_expansion_cap_discloses_truncation(producers_env, monkeypatch):
+    """展开帽命中 → 超帽成员逐项 expansion_truncated，绝不整组静默。"""
+    import app.services.generated_files.batch as batch_svc
+
+    client = producers_env["client"]
+    _seed_temporal_job(job_id="tjob1", status="completed",
+                       animation=b"GIF89a-cap-test")
+    monkeypatch.setattr(batch_svc, "MAX_EXPANDED_MEMBERS", 1)
+    resp = await client.post(
+        "/api/v1/files/batch-collection",
+        json={"file_ids": ["temporal:tjob1"], "as_archive": False,
+              "session_id": "sess-anon"},
+        headers={"X-Session-Token": "anon-token-1"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert len(body["accepted"]) == 1
+    # 种子 temporal job 有 2 个 artifacts（animation+manifest）→ cap=1 时
+    # 恰有 1 个被截断并显式披露。
+    truncated = [i for i in body["rejected"] if i.get("error") == "expansion_truncated"]
+    assert len(truncated) == 1, body
+
+
+async def test_zip_manifest_records_skipped_members(producers_env, monkeypatch):
+    """manifest.skipped 记录未入包成员及原因（收件方可独立对账）。"""
+    import io
+    import zipfile
+
+    from app.services import export_paths
+
+    client = producers_env["client"]
+    sync_factory = producers_env["sync_factory"]
+    pdf_name, manifest_name, _, _ = await _seed_atlas_bytes(monkeypatch)
+    _patch_export_ledger(monkeypatch, pdf_name)
+    _seed_atlas_job(sync_factory, job_id=7, status="completed",
+                    pdf=pdf_name, manifest=manifest_name)
+    # manifest 字节缺失 → 该成员拒绝且写入 skipped。
+    (export_paths.ensure_exports_root() / manifest_name).unlink()
+
+    resp = await client.post(
+        "/api/v1/files/batch-collection",
+        json={"file_ids": ["atlas:7"], "as_archive": True},
+        headers={"X-Test-User": "user-1"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert any(i["file_id"] == "atlas:7:manifest" and not i["ok"] for i in body["rejected"])
+    archive = await client.get(body["archive_url"])
+    manifest = json.loads(zipfile.ZipFile(io.BytesIO(archive.content)).read("manifest.json"))
+    skipped_ids = {s["file_id"] for s in manifest["skipped"]}
+    assert "atlas:7:manifest" in skipped_ids
+    assert manifest["total_skipped"] >= 1
+
+
+async def test_delivery_group_ticket_serves_primary_member(producers_env):
+    """R2 回归：多成员 delivery 组票据锚定**将被服务的主成员字节** ——
+    复合 receipt 证据（成员 sha/总字节）不得让组票必然 409。"""
+    from app.models.db_model import AnalysisTask
+    from app.services.data_delivery import store as delivery_store
+
+    import hashlib as _hashlib
+
+    client = producers_env["client"]
+    sync_factory = producers_env["sync_factory"]
+    delivery_id = "b" * 32
+    directory = delivery_store.final_dir(delivery_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    primary = b"primary-rows,a\n1,2\n"
+    extra = b'{"schema":"member"}'
+    (directory / "primary.csv").write_bytes(primary)
+    (directory / "meta.json").write_bytes(extra)
+    delivery_store.write_receipt(directory, {
+        "delivery_id": delivery_id, "job_id": "777", "status": "completed",
+        "format": "csv", "filename": "multi",
+        "members": [
+            {"path": "primary.csv", "role": "data", "bytes": len(primary),
+             "sha256": _hashlib.sha256(primary).hexdigest()},
+            {"path": "meta.json", "role": "metadata", "bytes": len(extra),
+             "sha256": _hashlib.sha256(extra).hexdigest()},
+        ],
+        "content_sha256": _hashlib.sha256(primary).hexdigest(),
+    })
+    with sync_factory() as db:
+        db.add(AnalysisTask(
+            id=777, task_type="data_delivery", status="completed",
+            session_id="sess-anon", owner_token="anon-token-1", parameters={},
+            result_summary={"delivery_id": delivery_id}))
+        db.commit()
+
+    mint = await client.post(MINT, json={"file_id": "delivery:777"},
+                             headers={"X-Session-Token": "anon-token-1"})
+    assert mint.status_code == 200, mint.text
+    anchor = mint.json()["version"]
+    assert anchor == f"{_hashlib.sha256(primary).hexdigest()}@{len(primary)}"
+    redeem = await client.get(mint.json()["ticket_url"])
+    assert redeem.status_code == 200, redeem.text
+    assert redeem.content == primary

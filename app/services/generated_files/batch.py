@@ -65,38 +65,12 @@ def is_group_file_id(file_id: str) -> bool:
 
 
 @dataclass
-class _ResolvedMember:
-    file_id: str
-    entry_name: str
-    path: Path
-    size_bytes: int
-    sha256: Optional[str] = None
-    source: str = ""
-    media_type: Optional[str] = None
-
-
-@dataclass
 class _BatchResult:
     response: BatchCollectionResponse
     archive_path: Optional[Path] = None
     archive_name: Optional[str] = None
     #: 总量超限截断时显式标注（accepted 项存在但整包未产出 —— R1-A P2-7）。
     archive_omitted: bool = False
-
-
-def _entry_name(name: str, used: set[str]) -> str:
-    """ZIP 成员名 = 展示名（权威已限字符）；``..`` 段中和（B F-12 纵深）
-    + 重名追加序号保持可区分。"""
-    safe = (name.replace("/", "_").replace("\\", "_")
-            .replace("..", "_").strip(".") or "file")
-    candidate = safe
-    index = 1
-    while candidate in used:
-        stem, dot, ext = safe.rpartition(".")
-        candidate = f"{stem or safe}_{index}{dot}{ext}" if dot else f"{safe}_{index}"
-        index += 1
-    used.add(candidate)
-    return candidate
 
 
 @dataclass
@@ -115,8 +89,12 @@ class _ResolvedMember:
 
 def _entry_name(name: str, used: set[str]) -> str:
     """ZIP 成员名 = 展示名（权威已限字符）；``..`` 段中和（B F-12 纵深）
-    + 重名追加序号保持可区分。"""
-    safe = (name.replace("/", "_").replace("\\", "_")
+    + 控制字符/``:`` 归一（Windows 解压面/替代数据流）+ 重名追加序号。"""
+    safe = "".join(
+        "_" if (ord(ch) < 0x20 or ord(ch) == 0x7f or ch == ":") else ch
+        for ch in str(name)
+    )
+    safe = (safe.replace("/", "_").replace("\\", "_")
             .replace("..", "_").strip(".") or "file")
     candidate = safe
     index = 1
@@ -146,25 +124,40 @@ async def collect_batch(
     #: 已收取物理路径去重（同资产多入口 → 单次入包，不重复计费）。
     seen_paths: set[str] = set()
 
-    # 组展开（有界：外层 ≤50 输入，展开后成员再受 MAX_EXPANDED_MEMBERS 帽）。
-    queue: list[str] = list(file_ids[:50])
+    # 组展开（有界：外层 ≤50 输入，展开后成员总数再受 MAX_EXPANDED_MEMBERS
+    # 帽）。队列按索引推进（R1 修复：旧守卫在 append 后立即退出，>约 99
+    # 成员的组会整组静默丢弃）；超帽成员逐项 typed skip，绝不静默。
+    # 队列元素 = (file_id, 会话 hint)。组成员继承组权威的会话锚
+    # （temporal 等会话锚权威的成员解析需要 hint；组解析本身已过授权，
+    # 成员解析仍逐项复核 owner 链 —— 不放宽）。
+    queue: list[tuple[str, Optional[str]]] = [
+        (fid, session_hint) for fid in file_ids[:50]
+    ]
+    queued_ids = {fid for fid, _ in queue}
+    expanded_total = 0
     index = 0
-    while index < len(queue) and len(queue) <= 50 + MAX_EXPANDED_MEMBERS:
-        file_id = queue[index]
+    while index < len(queue):
+        file_id, item_hint = queue[index]
         index += 1
         try:
             resolved = await file_detail.resolve_file_detail(
-                db, file_id, user, owner_token, session_hint=session_hint)
+                db, file_id, user, owner_token, session_hint=item_hint)
         except file_detail.FileResolutionError:
             # R1-B F-5：统一枚举，不泄漏存在性/授权细分（明细仅日志面）。
             rejected.append(BatchCollectionItem(
                 file_id=file_id, ok=False, error="not_available"))
             continue
         if is_group_file_id(file_id) and resolved.members:
-            # 成员逐项解析（授权逐项复核）—— 失败成员带自身状态跳过。
-            for member in resolved.members:
-                if member.id not in queue:
-                    queue.append(member.id)
+            member_hint = resolved.provenance.session_id or item_hint
+            room = max(0, MAX_EXPANDED_MEMBERS - expanded_total)
+            for member in resolved.members[:room]:
+                if member.id not in queued_ids:
+                    queue.append((member.id, member_hint))
+                    queued_ids.add(member.id)
+                    expanded_total += 1
+            for dropped in resolved.members[room:]:
+                rejected.append(BatchCollectionItem(
+                    file_id=dropped.id, ok=False, error="expansion_truncated"))
             continue
         path = resolved.path
         if path is None:
@@ -220,7 +213,8 @@ async def collect_batch(
             accepted=accepted, rejected=rejected, total_bytes=total))
 
     async with _inflight:
-        archive_path, archive_size = await asyncio.to_thread(_write_archive, members, archive_name)
+        archive_path, archive_size = await asyncio.to_thread(
+            _write_archive, members, archive_name, rejected)
     archive_id = uuid.uuid4().hex[:12]
     stem = (archive_name or "collected-files").strip() or "collected-files"
     stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in stem)[:80]
@@ -233,8 +227,15 @@ async def collect_batch(
     )
 
 
-def _write_archive(members: list[_ResolvedMember], archive_name: Optional[str]) -> tuple[Path, int]:
-    """ZIP_STORED 组包（成员逐个流式写入，不整载内存）+ manifest。"""
+def _write_archive(
+    members: list[_ResolvedMember], archive_name: Optional[str],
+    rejected: Optional[list[BatchCollectionItem]] = None,
+) -> tuple[Path, int]:
+    """ZIP_STORED 组包（成员逐个流式写入，不整载内存）+ manifest。
+
+    manifest 同时记录 **skipped**（未入包成员及 typed 原因，含组展开
+    截断）—— 收件方可独立对账"哪些没进来、为什么"（R1 P2）。
+    """
     handle = tempfile.NamedTemporaryFile(prefix="wg-batch-", suffix=".zip", delete=False)
     handle.close()
     archive = Path(handle.name)
@@ -256,6 +257,11 @@ def _write_archive(members: list[_ResolvedMember], archive_name: Optional[str]) 
             "note": "收集已生成成果的传输包（非 #2293 可复现工程包）",
             "members": manifest_entries,
             "total_members": len(manifest_entries),
+            "skipped": [
+                {"file_id": item.file_id, "error": item.error}
+                for item in (rejected or [])
+            ],
+            "total_skipped": len(rejected or []),
         }
         zf.writestr("manifest.json", json.dumps(
             manifest, ensure_ascii=False, indent=1))
