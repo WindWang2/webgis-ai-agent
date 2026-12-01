@@ -45,7 +45,7 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
         ),
         param_descriptions={
             "session_id": "目标会话 id（缺省 = 当前会话）",
-            "source": "可选过滤：export|report|delivery|georef|brief",
+            "source": "可选过滤：export|report|delivery|georef|brief|atlas|temporal|batch",
             "status": "可选过滤：ready|pending|failed|cancelled|expired|superseded|stale|corrupt|unavailable|unknown",
             "limit": "可选上限（1-200，默认 50）",
         },
@@ -92,7 +92,7 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
                 return {"status": "error", "error_type": _type,
                         "error": "会话不存在或不可访问"}
             items = await catalog.list_session_files(db, target_session, actor_user, origin_token)
-        filtered = catalog.apply_filters(items, source=source, status=status)
+        filtered = catalog.apply_filters(items.items, source=source, status=status)
         total = len(filtered)
         window = filtered[:capped]
         return {

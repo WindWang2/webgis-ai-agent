@@ -64,9 +64,9 @@ async def list_session_generated_files_v2(
 ) -> SessionGeneratedFilesPageResponse:
     """会话生成文件目录（分页/过滤投影；状态从权威推导，不做第二状态机）。"""
     response.headers["Cache-Control"] = "private, no-store"
-    items = await catalog.list_session_files(db, session_id, user, owner_token)
+    result = await catalog.list_session_files(db, session_id, user, owner_token)
     filtered = catalog.apply_filters(
-        items, source=source, status=status, fmt=format, since=since, until=until,
+        result.items, source=source, status=status, fmt=format, since=since, until=until,
     )
     page = catalog.paginate(filtered, limit=limit, cursor=cursor)
     return SessionGeneratedFilesPageResponse(
@@ -76,6 +76,8 @@ async def list_session_generated_files_v2(
             total_estimate=page.total_estimate,
             # snapshot 语义明示：单请求内聚合一致；跨页集合可因权威演进而变。
             snapshot_hint="request-scoped aggregation; newest-first stable order",
+            # D4：命中单源行帽的来源显式披露（total_estimate 不含被帽条目）。
+            truncated_sources=result.truncated_sources or None,
         ) if limit is not None else None,
     )
 

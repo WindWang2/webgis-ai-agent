@@ -54,7 +54,8 @@ def parse_file_id(file_id: str) -> tuple[str, str]:
     if not file_id or len(file_id) > 512 or ":" not in file_id:
         raise FileResolutionError("malformed")
     kind, rest = file_id.split(":", 1)
-    if kind not in ("ref", "report", "delivery", "georef", "brief"):
+    if kind not in ("ref", "report", "delivery", "georef", "brief",
+                    "atlas", "temporal", "batch"):
         raise FileResolutionError("unknown_kind")
     if not rest or len(rest) > 480:
         raise FileResolutionError("malformed")
@@ -842,5 +843,22 @@ async def resolve_file_detail(
             session_hint = authorized_session
         return await _detail_georef(db, rest, user_id, owner_token, session_hint,
                                     authorized_session=authorized_session)
+    if kind in ("atlas", "temporal", "batch"):
+        # GOAL-20261201-04：新 producer adapter（producers.py 内聚各自
+        # 权威与归属；typed 异常映射回统一 404 语义）。
+        from app.services.generated_files import producers
+        from app.services.generated_files.producers import FileResolutionErrorLocal
+
+        resolver = {
+            "atlas": producers.atlas_detail,
+            "temporal": producers.temporal_detail,
+            "batch": producers.batch_detail,
+        }[kind]
+        try:
+            return await resolver(db, rest, user, owner_token,
+                                  session_hint,
+                                  authorized_session=authorized_session)
+        except FileResolutionErrorLocal as exc:
+            raise FileResolutionError(exc.reason) from exc
     return await _detail_brief(db, rest, user_id, owner_token,
                                authorized_session=authorized_session)

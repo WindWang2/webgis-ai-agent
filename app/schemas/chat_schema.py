@@ -676,7 +676,13 @@ class GeneratedFileItem(BaseModel):
     id: str
     name: str
     format: str
-    source: Literal["export", "report", "delivery", "georef", "brief"]
+    # GOAL-20261201-04 additive：atlas/temporal/batch 为真实生产者投影
+    # （图册 / 时序动画 / 参数化批量分析）。旧客户端按既有五值过滤不受
+    # 影响（未知值自然不匹配）。
+    source: Literal[
+        "export", "report", "delivery", "georef", "brief",
+        "atlas", "temporal", "batch",
+    ]
     created_at: float | None
     download_url: str | None
     # GOAL-20261130-02 additive：生命周期/大小/媒体类型投影。旧客户端

@@ -141,6 +141,13 @@ class GeneratedFileMember(BaseModel):
     sha256: Optional[str] = None
     media_type: Optional[str] = None
     download_url: Optional[str] = None
+    #: GOAL-20261201-04 additive：成员生命周期投影（缺失/失败成员如实
+    #: 标注，不混同 ready）；旧客户端忽略未知键。
+    status: Optional[str] = None
+    error_code: Optional[str] = None
+    #: 同一物理资产的既有台账身份（如 atlas PDF 的 ref:export/*）——
+    #: 多入口去重/alias 声明，不重复计配额。
+    alias_of: Optional[str] = None
 
 
 class GeneratedFilesPageMeta(BaseModel):
@@ -152,6 +159,9 @@ class GeneratedFilesPageMeta(BaseModel):
     next_cursor: Optional[str] = None
     total_estimate: Optional[int] = None
     snapshot_hint: Optional[str] = None
+    #: GOAL-20261201-04 D4：命中单源行帽的来源（诚实披露截断 ——
+    #: total_estimate 不含被帽截掉的条目，避免"可见总数"误导）。
+    truncated_sources: Optional[List[str]] = None
 
 
 class SessionGeneratedFilesPageResponse(BaseModel):
