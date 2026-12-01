@@ -449,9 +449,16 @@ def _handle_agent_settled(event: dict, session_id: str, cache_lookup: Optional[C
         except Exception:  # noqa: BLE001 — 投影失败只少一键
             pass
     # GOAL-20261201-01（WP06）：组合执行摘要（加性；tracker 终态快照经
-    # turn_stats 注入）。缺席 / 无组合活动 → 键省略（旧消费者零漂移）。
+    # turn_stats 注入）。只有**真实嵌套活动**（子调用或嵌套拒绝）才发射 ——
+    # 纯顶层工具调用不是组合（tracker 也从事件泵记录顶层，仅用于父子对账）。
     comp_summary = stats.get("composition_summary")
-    if isinstance(comp_summary, dict) and comp_summary.get("parents"):
+    if (
+        isinstance(comp_summary, dict)
+        and (
+            int(comp_summary.get("nested_calls") or 0) > 0
+            or int(comp_summary.get("nested_rejected") or 0) > 0
+        )
+    ):
         payload["composition_summary"] = _bounded_composition_summary(comp_summary)
     return sse_event("task_complete", _base_step_payload(event, session_id, payload))
 

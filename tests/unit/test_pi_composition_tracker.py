@@ -35,7 +35,6 @@ from app.services.chat.pi_composition.tracker import (
     _HARD_MAX_CHILDREN,
     _HARD_MAX_DEPTH,
     _HARD_MAX_OUTPUT_BYTES,
-    _HARD_MAX_WALL_S,
 )
 from app.tools.descriptor import SideEffectClass, ToolStatus
 
@@ -61,6 +60,9 @@ class _FakeRegistry:
         if name not in self._tools:
             raise KeyError(name)
         return self._tools[name]
+
+    def list_tools(self) -> list[str]:
+        return sorted(self._tools)
 
 
 def _registry(**overrides: _FakeDesc) -> _FakeRegistry:
@@ -155,13 +157,16 @@ class TestNestedId:
         assert parse_parent_id("call/abc") is None  # 非数字段不命中
         assert parse_parent_id("call_abc/") is None
 
-    def test_unknown_parent_treated_as_top_level(self) -> None:
-        """父未注册（迟到/伪造嵌套 id）→ 顶层，不伪造父子。"""
+    def test_unknown_parent_creates_provisional_parent(self) -> None:
+        """父未注册（codemode 等 vendor 内置工具无宿主回调）：按 vendor id
+        约定建 provisional 父 —— 子 depth 正确、nested 闸生效（fail-closed；
+        占位不影响任何会话数据，仅本地树/预算）。"""
         tracker = CompositionTracker("s", "t")
         adm = tracker.register_call("ghost/1", "read_tool", _registry())
         assert adm.allowed
-        assert adm.parent_id is None
-        assert adm.depth == 0
+        assert adm.parent_id == "ghost"
+        assert adm.depth == 1
+        assert tracker._nodes["ghost"].provisional is True
 
     def test_depth_chain_and_envelope(self) -> None:
         reg = _registry()
@@ -243,16 +248,18 @@ class TestBudgets:
                                    max_output_bytes=100, max_wall_s=10**9)
         tracker = CompositionTracker("s", "t", budget)
         tracker.register_call("root", "pure_tool", reg)
-        tracker.complete_call("root", ok=True, output_bytes=10**9)
+        tracker.register_call("root/1", "read_tool", reg)
+        tracker.complete_call("root/1", ok=True, output_bytes=10**9)
         assert tracker.summary()["output_bytes"] == 100
 
-    def test_wall_budget(self) -> None:
+    def test_wall_budget_nested_only(self) -> None:
         reg = _registry()
         budget = CompositionBudget(max_depth=8, max_children=32,
                                    max_output_bytes=10**9, max_wall_s=0)
         tracker = CompositionTracker("s", "t", budget)
-        adm = tracker.register_call("root", "pure_tool", reg)
-        # wall=0 → 立即超限（单调时钟差 > 0）。
+        # 顶层不受组合墙钟约束（turn 预算治理）；嵌套调用立即超限。
+        assert tracker.register_call("root", "pure_tool", reg).allowed
+        adm = tracker.register_call("root/1", "read_tool", reg)
         assert not adm.allowed and adm.reason_code == REJECT_WALL
 
     def test_nested_mutating_rejected_but_top_level_passes(self) -> None:
@@ -274,8 +281,9 @@ class TestCompletion:
         reg = _registry()
         tracker = CompositionTracker("s", "t")
         tracker.register_call("root", "pure_tool", reg)
-        tracker.complete_call("root", ok=True, output_bytes=5)
-        tracker.complete_call("root", ok=True, output_bytes=999)  # 重复 end 不覆盖
+        tracker.register_call("root/1", "read_tool", reg)
+        tracker.complete_call("root/1", ok=True, output_bytes=5)
+        tracker.complete_call("root/1", ok=True, output_bytes=999)  # 重复 end 不覆盖
         tracker.complete_call("ghost", ok=True)  # 无 start 的 end
         s = tracker.summary()
         assert s["output_bytes"] == 5
@@ -433,6 +441,86 @@ class TestKernelDetailShape:
 
 def _unused(*args: Any, **kwargs: Any) -> None:  # pragma: no cover
     _ = field, Optional
+
+
+# ---------------------------------------------------------------------------
+# 双源注册（事件泵 + HTTP 回调）：幂等 / provisional 父 / 顶层预算豁免。
+# ---------------------------------------------------------------------------
+
+class TestDualSourceRegistration:
+    def test_idempotent_register_does_not_duplicate(self) -> None:
+        reg = _registry()
+        tracker = CompositionTracker("s", "t")
+        a1 = tracker.register_call("root", "pure_tool", reg)
+        a2 = tracker.register_call("root", "pure_tool", reg)
+        assert a1.allowed and a2.allowed
+        assert len(tracker._nodes) == 1
+        assert tracker.summary()["parents"] == 1
+
+    def test_provisional_parent_upgraded_by_later_registration(self) -> None:
+        """codemode 无 HTTP 回调：子调用先到 → provisional 父；事件泵后
+        补注册真实父 → 升级身份、深度不变。"""
+        reg = _registry()
+        tracker = CompositionTracker("s", "t")
+        child = tracker.register_call("call_codemode/1", "read_tool", reg)
+        assert child.allowed and child.depth == 1
+        assert tracker.envelope_for("call_codemode")["depth"] == 0
+        parent = tracker.register_call("call_codemode", "codemode", reg)
+        assert parent.allowed and parent.depth == 0
+        node = tracker._nodes["call_codemode"]
+        assert node.name == "codemode"
+        assert node.provisional is False
+        assert tracker.envelope_for("call_codemode/1") == {
+            "depth": 1, "parent_tool_call_id": "call_codemode",
+        }
+
+    def test_top_level_not_rejected_by_composition_output_budget(self) -> None:
+        """组合输出预算只限额嵌套子调用；顶层调用不被组合历史拒绝。"""
+        reg = _registry()
+        budget = CompositionBudget(max_depth=8, max_children=32,
+                                   max_output_bytes=100, max_wall_s=10**9)
+        tracker = CompositionTracker("s", "t", budget)
+        tracker.register_call("root", "pure_tool", reg)
+        tracker.register_call("root/1", "read_tool", reg)
+        tracker.complete_call("root/1", ok=True, output_bytes=100)
+        # 嵌套被拒 —— 顶层仍放行。
+        assert not tracker.register_call("root/2", "read_tool", reg).allowed
+        assert tracker.register_call("root_b", "pure_tool", reg).allowed
+
+    def test_event_helper_registers_start_and_completes_end(self) -> None:
+        import app.agent_pi_bridge as bridge_mod
+
+        from app.services.chat.pi_composition import pop_tracker
+
+        reg = _registry()
+        previous = bridge_mod.try_get_tool_registry()
+        bridge_mod.set_tool_registry(reg)
+        sid = "sess-event-helper"
+        try:
+            bridge_mod._record_composition_event(sid, "turn-ev", {
+                "type": "tool_execution_start",
+                "toolCallId": "call_cm", "toolName": "codemode",
+            })
+            bridge_mod._record_composition_event(sid, "turn-ev", {
+                "type": "tool_execution_start",
+                "toolCallId": "call_cm/1", "toolName": "read_tool",
+                "parentToolCallId": "call_cm",
+            })
+            bridge_mod._record_composition_event(sid, "turn-ev", {
+                "type": "tool_execution_end",
+                "toolCallId": "call_cm/1", "toolName": "read_tool",
+                "parentToolCallId": "call_cm", "isError": False,
+            })
+            tracker = peek_tracker(sid)
+            assert tracker is not None
+            summary = tracker.summary()
+            assert summary["parents"] == 1
+            assert summary["nested_calls"] == 1
+            assert summary["nested_ok"] == 1
+        finally:
+            pop_tracker(sid)
+            if previous is not None:
+                bridge_mod.set_tool_registry(previous)
 
 
 # ---------------------------------------------------------------------------

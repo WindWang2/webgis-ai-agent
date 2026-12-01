@@ -78,9 +78,12 @@ async def test_cross_session_parent_is_not_trusted(registry):
     b = await dispatch_tool(_req("adv_root_a/1", READ, "adv-s2"))
     assert not b.isError
     comp_b = (b.details or {}).get("resultAbi", {}).get("composition")
-    assert comp_b == {"depth": 0}  # 父在会话 A 的树里 → B 中不认
+    # 会话 B 只有本地 provisional 父占位（无 A 的数据）；嵌套判定 fail-closed。
+    assert comp_b == {"depth": 1, "parent_tool_call_id": "adv_root_a"}
     assert peek_tracker("adv-s1").envelope_for("adv_root_a")["depth"] == 0
-    assert peek_tracker("adv-s2").envelope_for("adv_root_a/1")["depth"] == 0
+    local = peek_tracker("adv-s2")
+    assert local._nodes["adv_root_a"].provisional is True
+    assert "children" in local.envelope_for("adv_root_a")
 
 
 def test_budget_env_cannot_widen_or_disable(monkeypatch):
@@ -136,11 +139,18 @@ async def test_malformed_ids_do_not_crash_or_forge_parents(registry):
     ]
     for i, cid in enumerate(weird_ids):
         resp = await dispatch_tool(_req(cid, READ, "adv-s4", turn=f"t-{i}"))
-        # 不崩溃；未知父一律顶层（不伪造父子）。
+        # 不崩溃；嵌套 id 语义 fail-closed：depth == '/' 数；超深链被预算拒绝。
         assert resp is not None
         comp = (resp.details or {}).get("resultAbi", {}).get("composition")
         if comp is not None:
-            assert comp.get("depth") == 0, cid
+            # vendor 正则命中 → depth == '/' 数；未命中（如尾部斜杠）→ 顶层。
+            expected = cid.count("/") if parse_parent_id(cid) is not None else 0
+            assert comp.get("depth") == expected, cid
+            assert comp["depth"] <= 8, cid
+        else:
+            # 超深链（10 层）→ COMPOSITION_DEPTH_EXCEEDED typed 拒绝
+            assert resp.isError
+            assert resp.details.get("error") == "COMPOSITION_DEPTH_EXCEEDED"
     # 极端深度链：父不存在 → 顶层；预算不因怪异 id 失效。
     assert parse_parent_id("x" * 400 + "/1") == "x" * 400
 

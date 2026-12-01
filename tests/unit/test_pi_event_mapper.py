@@ -524,3 +524,15 @@ def test_task_complete_omits_composition_summary_when_absent():
     )
     assert sse2 is not None
     assert "composition_summary" not in sse2
+
+
+def test_task_complete_omits_composition_summary_for_top_level_only():
+    """纯顶层工具调用不是组合：nested_calls=0 且无拒绝 → 键缺席。"""
+    sse = map_event_to_sse(
+        {"type": "agent_settled"}, session_id="s1",
+        turn_stats=lambda: {"composition_summary": {
+            "parents": 3, "nested_calls": 0, "nested_rejected": 0,
+            "incomplete": False}},
+    )
+    assert sse is not None
+    assert "composition_summary" not in sse

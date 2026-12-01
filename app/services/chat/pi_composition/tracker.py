@@ -133,6 +133,9 @@ class CompositionNode:
     error_code: str = ""
     output_bytes: int = 0
     duration_ms: Optional[int] = None
+    #: True = 仅由子调用 id 反推的父占位（vendor 内置工具如 codemode 不回调
+    #: 宿主，只能从事件流补注册；占位仅用于树/预算，不伪造工具身份）。
+    provisional: bool = False
 
 
 @dataclass(frozen=True)
@@ -175,14 +178,46 @@ class CompositionTracker:
     def register_call(
         self, call_id: str, name: str, registry: Any
     ) -> Admission:
-        """dispatch 准入：解析父子 + 资格/预算裁决。拒绝时节点不入树
-        （但 rejected 计数入 summary，披露面完整）。"""
+        """dispatch/事件双源准入：解析父子 + 资格/预算裁决。
+
+        幂等：同一 call_id 二次注册（事件泵先见 start、HTTP 回调后来；或反之）
+        返回既有节点结论，不重复计预算。
+
+        vendor 内置工具（codemode 等）不回调宿主 —— 其顶层调用只从事件泵注册。
+        若子调用回调先到（竞态），按 vendor id 约定建 provisional 父占位
+        （id 由 vendor 构造，非模型可控；占位只影响树/预算，不伪造工具身份）。
+        """
+        existing = self._nodes.get(call_id)
+        if existing is not None:
+            if existing.provisional and name:
+                # 事件泵/回调补全真实身份（深度不变）。
+                existing.name = name[:128]
+                existing.eligibility = classify_tool(registry, name)
+                existing.provisional = False
+            return Admission(True, "", existing.parent_id, existing.depth)
+
         parent_id = parse_parent_id(call_id)
         if parent_id is not None and parent_id in self._nodes:
             depth = self._nodes[parent_id].depth + 1
+        elif parent_id is not None:
+            # 父未注册（codemode 等 vendor 内置工具无宿主回调；竞态窗口）：
+            # 依 vendor id 约定建 provisional 父（depth = 父 id 的 '/' 数），
+            # 子调用真实深度 = 父 depth + 1。id 由 vendor 构造 —— 模型不能
+            # 指定 parentToolCallId/嵌套 id 的父段（provider 顶层 id 恰含 '/'
+            # 只会导致**更保守**的 nested 判定，方向 fail-closed）。
+            parent_depth = parent_id.count("/")
+            grand = parse_parent_id(parent_id)
+            self._nodes[parent_id[:160]] = CompositionNode(
+                call_id=parent_id[:160],
+                name="",
+                parent_id=grand if grand is not None and grand in self._nodes else None,
+                depth=parent_depth,
+                eligibility=classify_tool(registry, ""),
+                started_monotonic=time.monotonic(),
+                provisional=True,
+            )
+            depth = parent_depth + 1
         else:
-            # 父不在树（迟到/未知父/顶层 provider id 恰好含 '/'）→ 按顶层
-            # 处理：绝不从未证实的 id 推断父子（红线：不从叙述猜）。
             parent_id = None
             depth = 0
 
@@ -192,16 +227,16 @@ class CompositionTracker:
         if depth >= 1 and not eligibility.nested_allowed:
             return self._reject(Admission(False, REJECT_MUTATING_NESTED, parent_id, depth))
 
-        # -- 预算（只拒新调用；已运行分支不受影响） -------------------------
+        # -- 预算（只拒新子调用；顶层与已运行分支不受影响） -----------------
         if depth > self.budget.max_depth:
             return self._reject(Admission(False, REJECT_DEPTH, parent_id, depth))
         if len(self._nodes) >= _MAX_NODES:
             return self._reject(Admission(False, REJECT_NODE_CAP, parent_id, depth))
         if depth >= 1 and self._nested_count() >= self.budget.max_children:
             return self._reject(Admission(False, REJECT_CHILDREN, parent_id, depth))
-        if self._output_bytes >= self.budget.max_output_bytes:
+        if depth >= 1 and self._output_bytes >= self.budget.max_output_bytes:
             return self._reject(Admission(False, REJECT_OUTPUT, parent_id, depth))
-        if (time.monotonic() - self._started_monotonic) > self.budget.max_wall_s:
+        if depth >= 1 and (time.monotonic() - self._started_monotonic) > self.budget.max_wall_s:
             return self._reject(Admission(False, REJECT_WALL, parent_id, depth))
 
         self._nodes[call_id] = CompositionNode(
@@ -234,7 +269,10 @@ class CompositionTracker:
             return  # 幂等：重复 end 不覆盖终态
         node.duration_ms = int((time.monotonic() - node.started_monotonic) * 1000)
         node.output_bytes = max(0, min(int(output_bytes or 0), self.budget.max_output_bytes))
-        self._output_bytes += node.output_bytes
+        # 聚合输出预算只计**嵌套**子调用（组合的内部结果面）；顶层调用由
+        # 既有 turn 预算治理，不因组合历史被拒。
+        if node.depth >= 1:
+            self._output_bytes += node.output_bytes
         if cancelled:
             node.status = STATUS_CANCELLED
         elif ok:

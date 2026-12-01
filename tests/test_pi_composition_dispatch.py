@@ -108,14 +108,19 @@ async def test_nested_call_tracks_parent_and_executes(registry):
 
 
 @pytest.mark.asyncio
-async def test_unknown_parent_nested_id_is_top_level(registry):
-    """伪造/迟到嵌套 id：父未注册 → 顶层，不伪造父子（红线）。"""
+async def test_unknown_parent_gets_provisional_parent(registry):
+    """父未注册（vendor 内置 parent 无 HTTP 回调 / 竞态窗口）：按 vendor id
+    约定建 provisional 父 —— 子 depth=1、nested 闸生效（fail-closed），
+    占位不伪造工具身份（name 为空，receipt 只有 depth/parent id）。"""
     resp = await dispatch_tool(
         _req("ghost_parent/1", READ_TOOL, "sess-c3", "turn-c3")
     )
     assert not resp.isError, resp.content
     comp = (resp.details or {}).get("resultAbi", {}).get("composition")
-    assert comp == {"depth": 0}
+    assert comp == {"depth": 1, "parent_tool_call_id": "ghost_parent"}
+    tracker = peek_tracker("sess-c3")
+    assert tracker is not None
+    assert tracker._nodes["ghost_parent"].provisional is True
 
 
 @pytest.mark.asyncio

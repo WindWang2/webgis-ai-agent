@@ -562,6 +562,34 @@ def _composition_reject_response(
     )
 
 
+def _record_composition_event(session_id: str, turn_id: str, event: dict) -> None:
+    """GOAL-20261201-01（WP03）：事件泵组合注册（双源之一）。
+
+    vendor 内置工具（codemode/tool_search）不回调宿主 HTTP 面 —— 其
+    tool_execution_start/end 只出现在事件流。顶层调用由此补注册（真实身份），
+    内建工具执行中的嵌套调用回调随后即可正确认父（否则被误判顶层，
+    nested mutating 拒绝与聚合预算全部失效）。never-raise。
+    """
+    try:
+        etype = str(event.get("type") or "")
+        if etype not in ("tool_execution_start", "tool_execution_end"):
+            return
+        call_id = str(event.get("toolCallId") or "")
+        if not call_id or not session_id or not turn_id:
+            return
+        from app.services.chat.pi_composition import tracker_for
+
+        tracker = tracker_for(session_id, turn_id)
+        if etype == "tool_execution_start":
+            tracker.register_call(
+                call_id, str(event.get("toolName") or ""), get_tool_registry()
+            )
+        else:
+            tracker.complete_call(call_id, ok=not bool(event.get("isError")))
+    except Exception:  # noqa: BLE001 — 组合记账绝不阻断事件泵
+        logger.debug("[PiBridge] composition event record failed", exc_info=True)
+
+
 async def dispatch_tool(request: PiToolRequest, *, _strict_turn_scope: bool = False) -> PiToolResponse:
     """Dispatch a GIS tool call via ToolDispatchService, cache the result for the SSE adapter.
 
@@ -3463,6 +3491,9 @@ class PiBridge:
                                 # PI-01（ADR-0286）：tool_execution_start/end 驱动
                                 # TOOL_WAIT⇀RUNNING（仅在相应相位起作用）。
                                 _phase.observe_tool_event(event_type)
+                                # GOAL-20261201-01（WP03）：组合双源注册
+                                # （vendor 内置工具无 HTTP 回调）。
+                                _record_composition_event(turn_sid, turn_id, event)
                                 if event_type == "agent_settled":
                                     _drained_complete = True
                                     break
@@ -4371,6 +4402,9 @@ class PiBridge:
                                 # PI-01（ADR-0286）：tool_execution_start/end 驱动
                                 # TOOL_WAIT⇀RUNNING（仅在相应相位起作用）。
                                 _phase.observe_tool_event(str(event.get("type") or ""))
+                                # GOAL-20261201-01（WP03）：组合双源注册
+                                # （vendor 内置工具无 HTTP 回调）。
+                                _record_composition_event(turn_sid, turn_id, event)
                                 # PI-04（ADR-0286 D2）：重复终结事件去重 —— 同一
                                 # toolCallId 的 tool_execution_end 首见放行、重复
                                 # 丢弃（不再补发降级 step_result、不重复计数）。
