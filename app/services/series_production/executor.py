@@ -230,14 +230,19 @@ async def _render_member(
 
     # 出版链（无 print_layout 成员）：水合 ref → 真实 PDF
     from app.services.publication_export import (
+        evaluate_publication_readiness,
         hydrate_ref_sources,
         render_publication_pdf,
     )
 
     payload = await hydrate_ref_sources(document, str(member.session_id))
+    # GOAL-20261201-02 WP09/F：出版前就绪披露（stale 语义不静默出版）。
+    readiness = await evaluate_publication_readiness(
+        payload, str(member.session_id))
     result = await asyncio.to_thread(
         render_publication_pdf, payload,
         title=str(member.title or ""), target_dpi=int(dpi),
+        readiness=readiness,
     )
     pdf_bytes = result.pdf
     if not pdf_bytes:
