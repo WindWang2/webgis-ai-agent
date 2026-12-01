@@ -18,7 +18,8 @@
 ## 基线与最终 SHA
 
 - BASE origin/master = `316d8d159`（= 任务书只读快照，无漂移）；Pi pin `fb0fe823`（submodule 未动）。
-- 最终 HEAD = 本分支最后 commit（见下方 commits）；12 commits，47 files，+5000/−367。
+- 最终 HEAD = `a34ea489e`（后续仅 planning 文档更新）；17 commits，55 files，+5703/−221（代码与测试）。
+- **PR 状态：draft**。产品代码 R1/R2 已无未解决 P1/P2，但 real 档两条核心旅程在本机 Pi 环境阻塞下未验证，按任务规则不以 mock 冒充 real。
 
 ## 去重结论（细节见 DEDUP_MATRIX.md）
 
@@ -38,8 +39,8 @@ D1 前端统一源适配复用既有 hook/端点（不加后端编排层）；D2
 
 | 套件 | 命令（worktree 内） | 结果 |
 |---|---|---|
-| 后端回归（触及权威面） | `pytest tests/unit/test_feature_pages.py tests/unit/test_spatial_query_views_route.py tests/data/test_field_compute_api_v1.py tests/unit/test_layer_browse_tools.py tests/unit/test_selection_handles.py tests/unit/test_selection_handle_routes.py tests/test_upload_geojson_decimal_regression.py tests/test_layer_features_page.py tests/test_layer_query_v2_http.py --no-cov -q` | **98 passed**, exit 0 |
-| 本线前端 vitest | `pnpm vitest run components/table lib/attribute-table lib/map-components lib/selection lib/i18n test/i18n tests/e2e-lanes` | 全绿（99-147 视子集；registry 一致性 37 passed） |
+| 后端回归（触及权威面） | `pytest tests/unit/test_feature_pages.py tests/unit/test_spatial_query_views_route.py tests/data/test_field_compute_api_v1.py tests/unit/test_layer_browse_tools.py tests/unit/test_selection_handles.py tests/unit/test_selection_handle_routes.py tests/test_upload_geojson_decimal_regression.py tests/test_layer_features_page.py tests/test_layer_query_v2_http.py tests/data/test_g03_review_fixes.py --no-cov -q` | **121 passed**, exit 0 |
+| 本线前端 vitest（串行） | `pnpm vitest run components/table lib/attribute-table lib/map-components lib/temporal-map lib/selection test/i18n tests/e2e-lanes --maxWorkers=1` | **56 files / 454 tests passed** |
 | 主 tsc | `npx tsc --noEmit` | **0 errors**（修复 j28 基线 3 个 TS2339 后） |
 | test tsc | `npx tsc --noEmit -p tsconfig.test.json` | 2 errors = 基线既有（他线两文件，2=2 持平） |
 | eslint | 本线全部触碰文件 | 0 errors / 0 warnings |
@@ -59,21 +60,21 @@ D1 前端统一源适配复用既有 hook/端点（不加后端编排层）；D2
 ## 真实服务链与未验证项（如实披露）
 
 - **已建真实栈**（uvicorn:8011+SQLite+内存会话 store、llm-stub:8767、生产前端:3318、vendor Pi 已构建；编排脚本 `scripts/j53-real-stack.sh`）。
-- **共享 P1 修复（真实复现→修复→回归）**：ijson 3.x 把浮点解析为 Decimal → 上传 register_ref `STORE_FAILED: … Decimal is not JSON serializable`（任何含浮点坐标的真实 GeoJSON 上传全部踩中；pristine 基线即有）。修复 + `tests/test_upload_geojson_decimal_regression.py`（2 passed）+ 真实栈 curl 200 复验。
+- **共享 P1 修复（真实复现→修复→回归）**：ijson 3.x 把浮点解析为 Decimal → 上传 register_ref `STORE_FAILED: … Decimal is not JSON serializable`（任何含浮点坐标的真实 GeoJSON 上传全部踩中；pristine 基线即有）。修复 + `tests/test_upload_geojson_decimal_regression.py`（3 passed，含非有限属性拒绝）+ 真实栈 curl 200 复验。
 - **未验证项**：real 档 R1（手算 oracle 全链）/R2（对抗 409/400）两条旅程本地未跑绿。阻塞在环境：本机无 redis/docker（内存 store 已用）、GIS_MANIFEST_STRICT fatal 用应用文档化逃生阀关闭后，**Pi 子进程仍不稳定**（mount turn `llm_rounds=0/tool_calls=0`；LLM stub 零调用记录；直接 curl stub 验证 tool_calls 返回正确——请求从未到达）。nightly real lane 有真实 Redis+完整依赖面，旅程已注册 `modes:['mock','real']`，provision 后即可执行。不以 mock 冒充 real；该两条旅程记为**未验证**。
 
-## 审查发现与修复（R1）
+## 审查发现与修复（R1/R2）
 
-见 planning/…/REVIEW_R1.md（三项独立评审：正确性/架构/GIS 语义、安全/并发/权限、UI/旅程/测试盲区；逐条 confirmed/disproved-with-evidence 处置记录）。
+见 planning/…/REVIEW_R1.md 与 REVIEW_R2.md。三项独立评审完成两轮 review-fix-review：R1 全部 P1/P2 已修复；R2 残余 6 项全部关闭，三位原评审最终均回复“通过”。
 
 ## 风险与后续依赖
 
 - real 档旅程依赖 nightly provision（真实 Redis + 完整依赖面）——后续在 nightly lane 验证。
-- 后端 FEATURE_ID_KEYS 与前端链差一个 'FID'（既有不一致，本线未动，改则影响编辑身份权威——需独立评估）。
+- 后端 FEATURE_ID_KEYS 与前端链仍有 'FID' 差异（本线仅在前端共享行解析中补齐，未改后端权威链；跨端统一需独立评估）。
 - `ref:table-` 非空间表无分页端点（DEDUP D7 记录为后续候选，诚实披露不进属性表）。
 
 ## 提交清单
 
-见 `git log origin/master..HEAD`（12 commits：WP0 规划 ×3、WP1 ×2、WP2 ×2、WP3、WP4、WP5 mock、real 档+共享修复、ruff parity）。
+见 `git log origin/master..HEAD`（17 commits：WP0-WP6、共享修复、R1/R2 review closure 与规划证据）。
 
 CI: not_waited

@@ -39,3 +39,7 @@ B 复核通过：Decimal 非有限双闸、content_revision_after 静默 reload�
 
 R2 提出的 P1/P2 已全部修复并补回归。产品代码层面无未解决 P0/P1/P2。
 **PR 状态仍为 draft**：real 档两条核心旅程在本机 Pi 子进程环境阻塞下未验证（见 TESTS.md），且仓库既有 map/selection 套件基线红（50=50 平价证据）；按任务规则不以 mock 冒充 real、不谎称 ready。
+
+## 最终确认
+
+R2 修复提交 `a34ea489e` 后，原 R2-A/B/C 三位评审分别复核各自残余项，均回复“通过”。最终无未解决 P0/P1/P2（产品代码）；draft 原因仅为 real 档环境未验证与仓库既有基线红。
