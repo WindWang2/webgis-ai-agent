@@ -172,6 +172,7 @@ class CompositionTracker:
         self._unknown_completions = 0
         self._rejected_count = 0
         self._last_reject_reason = ""
+        self._rejected_ids: set[str] = set()
 
     # -- 注册（dispatch 回调入口） ----------------------------------------
 
@@ -187,6 +188,9 @@ class CompositionTracker:
         若子调用回调先到（竞态），按 vendor id 约定建 provisional 父占位
         （id 由 vendor 构造，非模型可控；占位只影响树/预算，不伪造工具身份）。
         """
+        if not call_id:
+            # 空 id（畸形回调）：不建节点、不计数 —— 无身份可追踪。
+            return Admission(False, "EMPTY_CALL_ID", None, 0)
         existing = self._nodes.get(call_id)
         if existing is not None:
             if existing.provisional and name:
@@ -225,19 +229,19 @@ class CompositionTracker:
 
         # -- 资格（nested mutating 拒绝；顶层交给既有闸） -------------------
         if depth >= 1 and not eligibility.nested_allowed:
-            return self._reject(Admission(False, REJECT_MUTATING_NESTED, parent_id, depth))
+            return self._reject(Admission(False, REJECT_MUTATING_NESTED, parent_id, depth), call_id)
 
         # -- 预算（只拒新子调用；顶层与已运行分支不受影响） -----------------
         if depth > self.budget.max_depth:
-            return self._reject(Admission(False, REJECT_DEPTH, parent_id, depth))
+            return self._reject(Admission(False, REJECT_DEPTH, parent_id, depth), call_id)
         if len(self._nodes) >= _MAX_NODES:
-            return self._reject(Admission(False, REJECT_NODE_CAP, parent_id, depth))
+            return self._reject(Admission(False, REJECT_NODE_CAP, parent_id, depth), call_id)
         if depth >= 1 and self._nested_count() >= self.budget.max_children:
-            return self._reject(Admission(False, REJECT_CHILDREN, parent_id, depth))
+            return self._reject(Admission(False, REJECT_CHILDREN, parent_id, depth), call_id)
         if depth >= 1 and self._output_bytes >= self.budget.max_output_bytes:
-            return self._reject(Admission(False, REJECT_OUTPUT, parent_id, depth))
+            return self._reject(Admission(False, REJECT_OUTPUT, parent_id, depth), call_id)
         if depth >= 1 and (time.monotonic() - self._started_monotonic) > self.budget.max_wall_s:
-            return self._reject(Admission(False, REJECT_WALL, parent_id, depth))
+            return self._reject(Admission(False, REJECT_WALL, parent_id, depth), call_id)
 
         self._nodes[call_id] = CompositionNode(
             call_id=call_id[:160],
@@ -262,6 +266,10 @@ class CompositionTracker:
     ) -> None:
         node = self._nodes.get(call_id)
         if node is None:
+            if call_id in self._rejected_ids:
+                # admission 已拒绝的调用：其 vendor end 事件不是「未知完成」，
+                # 已在 nested_rejected 计数 —— 不重复记 unknown。
+                return
             # 无 start 的 end（C17 abort 批尾）/迟到回执：诚实计数，不伪造节点。
             self._unknown_completions += 1
             return
@@ -338,9 +346,17 @@ class CompositionTracker:
 
     # -- 内部 ---------------------------------------------------------------
 
-    def _reject(self, admission: Admission) -> Admission:
+    def _reject(self, admission: Admission, call_id: str = "") -> Admission:
         self._rejected_count += 1
         self._last_reject_reason = admission.reason_code
+        # 有界记录被拒 id（≤256）：其后续 vendor end 事件不再计入
+        # unknown_completions（拒绝已如实计数）。
+        if (
+            admission.reason_code != "EMPTY_CALL_ID"
+            and call_id
+            and len(self._rejected_ids) < 256
+        ):
+            self._rejected_ids.add(call_id)
         return admission
 
     def _nested_count(self) -> int:

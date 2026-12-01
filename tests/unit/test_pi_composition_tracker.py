@@ -597,3 +597,24 @@ class TestJournalProjection:
         for key in ("parents", "nested_calls", "nested_ok", "nested_failed"):
             assert live[key] == rebuilt[key], key
         assert live["incomplete"] == rebuilt["incomplete"]
+
+
+class TestRejectedCompletionAccounting:
+    def test_rejected_call_end_not_counted_as_unknown(self) -> None:
+        """被拒子调用的 vendor end 事件不污染 unknown_completions。"""
+        reg = _registry()
+        tracker = CompositionTracker("s", "t")
+        tracker.register_call("root", "pure_tool", reg)
+        adm = tracker.register_call("root/1", "mutate_tool", reg)
+        assert not adm.allowed
+        tracker.complete_call("root/1", ok=False)  # vendor end for rejected child
+        s = tracker.summary()
+        assert s["nested_rejected"] == 1
+        assert s["unknown_completions"] == 0
+
+    def test_empty_call_id_not_tracked(self) -> None:
+        reg = _registry()
+        tracker = CompositionTracker("s", "t")
+        adm = tracker.register_call("", "pure_tool", reg)
+        assert not adm.allowed and adm.reason_code == "EMPTY_CALL_ID"
+        assert tracker.summary()["parents"] == 0
