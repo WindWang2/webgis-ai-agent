@@ -79,3 +79,42 @@ async def test_repair_tool_conflict_on_stale_preview_anchor(registry):
     recheck = out["readiness_recheck"]
     assert recheck["status"] == "conflict"
     assert recheck["conflict_reason"]
+
+
+def _empty_fc() -> dict:
+    return {"type": "FeatureCollection", "features": [],
+            "crs": {"type": "name", "properties": {"name": "EPSG:4326"}}}
+
+
+@pytest.mark.asyncio
+async def test_second_repair_chain_remove_empty(registry):
+    """第二条修复链：remove_empty（空几何剔除）→ 再验证。"""
+    fc = _bowtie_fc()
+    fc["features"].append({
+        "type": "Feature", "geometry": None,
+        "properties": {"name": "no-geom"},
+    })
+    out = await registry.dispatch(
+        "repair_spatial_dataset",
+        {"geojson": fc, "operations": ["make_valid", "remove_empty"],
+         "issue_codes": ["invalid_geometry", "empty_geometry"]},
+    )
+    recheck = out["readiness_recheck"]
+    assert set(out["operations_applied"]) == {"make_valid", "remove_empty"}
+    assert recheck["status"] in ("resolved", "partially_resolved")
+    assert recheck["before_gate"] in ("degraded", "blocked")
+    assert "invalid_geometry" in recheck["resolved_codes"]
+
+
+@pytest.mark.asyncio
+async def test_unfixable_dataset_honest_unresolved(registry):
+    """不可修复链：空数据集（EMPTY_PAYLOAD 不可修复）→ unresolved，绝不 resolved。"""
+    out = await registry.dispatch(
+        "repair_spatial_dataset",
+        {"geojson": _empty_fc(), "operations": ["make_valid"],
+         "issue_codes": ["empty_payload"]},
+    )
+    recheck = out["readiness_recheck"]
+    assert recheck["after_gate"] == "blocked"
+    assert recheck["status"] == "unresolved"
+    assert "empty_payload" in recheck["unresolved_codes"]

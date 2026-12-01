@@ -92,3 +92,25 @@ async def test_route_passes_analysis_kind_and_scope(seeded, monkeypatch):
     assert "PREFLIGHT_DENSITY_NEEDS_DENOMINATOR" in out["reason_codes"]
     assert "PREFLIGHT_SCOPE_MISMATCH" in out["reason_codes"]
     assert out["verdict"] == "gaps"
+
+
+@pytest.mark.asyncio
+async def test_agent_tool_matches_route_projection(seeded):
+    """普通用户（REST 投影）与 Agent 工具同口径：同一函数、同一裁决。"""
+    from app.services.dataset_semantics.readiness_projection import (
+        project_dataset_readiness,
+    )
+    from app.tools.registry import ToolRegistry
+    from app.tools.semantic_tools import register_semantic_tools
+
+    registry = ToolRegistry()
+    register_semantic_tools(registry)
+    out = await registry.dispatch(
+        "inspect_dataset_readiness", {}, session_id=seeded["sid"])
+    proj = (await project_dataset_readiness(
+        seeded["sid"])).to_bounded_dict()
+    assert out["success"] is True
+    assert out["verdict"] == proj["verdict"] == "ready"
+    assert out["refs"][0]["ref"] == proj["refs"][0]["ref"]
+    assert out["evidence_tiers"] == proj["evidence_tiers"]
+    assert out["version"] == proj["version"]
