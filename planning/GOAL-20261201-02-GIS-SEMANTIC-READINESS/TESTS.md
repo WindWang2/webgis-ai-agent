@@ -51,3 +51,10 @@
    净增压至 +16 行。
 5. `scripts/check_dependency_bounds.py`：master 的 requirements.txt 已要求
    pypdf>=7.2.0（#2310），但 requirements.lock 仍 7.1.1 —— lock 陈旧，基线既有。
+6. `scripts/check_import_boundaries.py`：master 既有 print_layout_schema.py 违规
+   （本线未触碰该文件；clean base 同输出）。
+7. `scripts/check_tool_descriptor_coverage.py`：capabilities 78%/missing 143
+   在 clean base 同样 FAIL（本线新增工具带完整 capabilities，未加剧）。
+8. `tests/test_endpoint_scope_matrix.py`：master 缺 files/print-layout 域规则 →
+   矩阵 stale（10 端点）。本线重生成矩阵（生成器补域规则，机械回填 + 本线
+   dataset-readiness），测试转绿（8 passed）。

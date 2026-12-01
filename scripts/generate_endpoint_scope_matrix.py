@@ -100,6 +100,14 @@ DOMAIN_RULES: dict[str, tuple[str, str] | str] = {
     # 数据准备域（inspect/plan/execute/bindings）：会话内数据面读写，
     # 与 data-quality 同族语义（上传同款 optional auth + 会话所有权检查）
     "data-preparation": ("gis:read", "gis:write"),
+    # GOAL-20261201-02：会话级统一就绪投影（读语义证据；与 data-quality
+    # 同族——POST 形态但只读投影，会话所有权另行校验）。
+    "dataset-readiness": ("gis:read", "gis:write"),
+    # 基线回填（GOAL-20261201-02 重生成时发现）：files/print-layout 域
+    # 在 master 已存在端点但缺域规则，矩阵因此 stale。均为数据面/制图面
+    # 读写（与 data-delivery、print-layout 工作台同族），按方法分读写。
+    "files": ("gis:read", "gis:write"),
+    "print-layout": ("gis:read", "gis:write"),
     "task-data-supply": ("gis:read", "gis:write"),
     "diagram-symbols": ("gis:read", "gis:write"),
     # G19 类型化字段计算：与准备域同族（会话内数据面读写 + 会话所有权检查）
