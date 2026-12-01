@@ -55,6 +55,18 @@ test.describe('journey-51 Pi 能力代际运维卡', () => {
     const pool = digest!.pi_capability_epoch!.pool;
     expect(pool.workers.length).toBeGreaterThan(0);
 
+    // 先切暗色（设置面板未打开，顶栏 UI 调整可见），再进入设置验证卡片。
+    await page.locator('button[aria-label="UI 调整"]').first().click();
+    const darkRadio = page
+      .locator('[role="radiogroup"][aria-label="主题"] button[role="radio"]')
+      .filter({ hasText: '暗色' });
+    await expect(darkRadio).toBeVisible();
+    await darkRadio.click();
+    await page.locator('[role="dialog"]').getByRole('button', { name: '关闭' }).click();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
+      .toBe(true);
+
     // 键盘走生产导航路径（Settings → System → Cluster health）。
     const settingsButton = page.getByRole('button', { name: '设置', exact: true });
     await settingsButton.focus();
@@ -80,19 +92,6 @@ test.describe('journey-51 Pi 能力代际运维卡', () => {
         await expect(row).not.toContainText(worker.surface.spawned);
       }
     }
-
-    // 暗色主题仍使用语义 token，卡片与状态保持可读。
-    await page.locator('button[aria-label="UI 调整"]').first().click();
-    const darkRadio = page
-      .locator('[role="radiogroup"][aria-label="主题"] button[role="radio"]')
-      .filter({ hasText: '暗色' });
-    await expect(darkRadio).toBeVisible();
-    await darkRadio.click();
-    await page.locator('[role="dialog"]').getByRole('button', { name: '关闭' }).click();
-    await expect
-      .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
-      .toBe(true);
-    await expect(card).toBeVisible();
 
     // 窄屏：设置面板内的运维卡不丢失 worker 状态。
     await page.setViewportSize({ width: 390, height: 844 });
