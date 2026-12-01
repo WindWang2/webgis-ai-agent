@@ -78,15 +78,23 @@ async def producers_env(tmp_path, monkeypatch):
     def identity(request: FastapiRequest):
         return {"user_id": request.headers.get("X-Test-User", "anonymous")}
 
+    def required_identity(request: FastapiRequest):
+        if not request.headers.get("X-Test-User"):
+            raise HTTPException(401)
+        return identity(request)
+
     async def fake_owner_token(
         x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
     ) -> Optional[str]:
         return x_session_token
 
     app.include_router(generated_files_routes.router, prefix="/api/v1")
+    from app.core.auth import get_current_user
+
     app.dependency_overrides.update({
         get_async_db: get_db,
         get_current_user_optional: identity,
+        get_current_user: required_identity,
         get_owner_token: fake_owner_token,
         auth.get_current_user_with_version: identity,
     })
@@ -625,3 +633,46 @@ async def test_manifest_preview_budget_fallback(producers_env, monkeypatch):
     out = preview_mod.manifest_summary(big, media_type="application/json")
     assert out.meta == {"parse": "skipped_budget"}
     assert out.truncated is True
+
+
+# ── WP7：项目范围目录（atlas/batch 项目关联作业）────────────────────
+
+
+async def test_project_scope_includes_linked_atlas_batch_jobs(producers_env, monkeypatch):
+    client = producers_env["client"]
+    sync_factory = producers_env["sync_factory"]
+    from app.models.db_model import AnalysisTask, User
+    from app.models.project import Project
+
+    with sync_factory() as db:
+        db.add(User(id="user-1", username="u1", email="u1@test.local",
+                    role="editor", org_id=None, is_active=True))
+        db.add(Project(id="proj-1", owner_id="user-1", name="P1", status="active"))
+        db.commit()
+
+    pdf_name, manifest_name, _, _ = await _seed_atlas_bytes(monkeypatch)
+    _patch_export_ledger(monkeypatch, pdf_name)
+    _seed_atlas_job(sync_factory, job_id=7, status="completed",
+                    pdf=pdf_name, manifest=manifest_name)
+    await _seed_batch_job(producers_env, monkeypatch)
+    with sync_factory() as db:
+        for job_id in (7, 9):
+            row = db.get(AnalysisTask, job_id)
+            row.project_id = "proj-1"
+        db.commit()
+
+    ok = await client.get("/api/v1/files/projects/proj-1",
+                          headers={"X-Test-User": "user-1"})
+    assert ok.status_code == 200, ok.text
+    items = ok.json()["items"]
+    atlas_rows = [i for i in items if i["source"] == "atlas"]
+    batch_rows = [i for i in items if i["source"] == "batch"]
+    assert [i["id"] for i in atlas_rows] == ["atlas:7:manifest"]
+    assert [i["id"] for i in batch_rows] == ["batch:9"]
+    # 项目成员 ≠ 作业属主：legacy URL 不投影（下载走各自授权链）。
+    assert atlas_rows[0]["download_url"] is None
+    assert batch_rows[0]["download_url"] is None
+
+    intruder = await client.get("/api/v1/files/projects/proj-1",
+                                headers={"X-Test-User": "intruder"})
+    assert intruder.status_code == 404

@@ -533,7 +533,14 @@ async def list_project_generated_files(
         raise HTTPException(status_code=404, detail="项目不存在或不可访问")
     actor = DeliveryActor.from_user_dict(user)
     items = await _project_delivery_items(actor, project_id)
-    return SessionGeneratedFilesPageResponse(items=items)
+    # GOAL-20261201-04 WP7：项目范围同时投影项目关联的 atlas/batch 作业
+    # （AnalysisTask.project_id 权威；membership 已在上方裁决 —— 项目内
+    # 成员共享项目产物的可见性，逐 job 归属不再叠加 creator 限制）。
+    items.extend(await _project_job_items(project_id))
+    return SessionGeneratedFilesPageResponse(items=sorted(
+        items,
+        key=lambda item: (item.created_at is None, -(item.created_at or 0), item.id),
+    ))
 
 
 async def _project_delivery_items(actor: DeliveryActor, project_id: str) -> list:
@@ -550,3 +557,42 @@ async def _project_delivery_items(actor: DeliveryActor, project_id: str) -> list
         items,
         key=lambda item: (item.created_at is None, -(item.created_at or 0), item.id),
     )
+
+
+async def _project_job_items(project_id: str) -> list:
+    """atlas/batch 项目关联作业 → 目录行（只读投影，复用 producers 生效面）。
+
+    有界 200；temporal 为会话锚文件系统权威（无项目关联字段）——不冒充
+    项目产物（诚实缺席）。
+    """
+    from fastapi.concurrency import run_in_threadpool
+
+    from app.services.generated_files import producers
+
+    def _query() -> tuple[list, list]:
+        from sqlalchemy import select as sa_select
+
+        from app.core.database import SessionLocal
+        from app.models.db_model import AnalysisTask
+
+        with SessionLocal() as sync_db:
+            rows = list(sync_db.execute(
+                sa_select(AnalysisTask).where(
+                    AnalysisTask.project_id == project_id,
+                    AnalysisTask.task_type.in_(("atlas_export", "batch_production")),
+                ).order_by(AnalysisTask.created_at.desc()).limit(200),
+            ).scalars().all())
+        atlas = [r for r in rows if r.task_type == "atlas_export"]
+        batch = [r for r in rows if r.task_type == "batch_production"]
+        return atlas, batch
+
+    atlas_rows, batch_rows = await run_in_threadpool(_query)
+    items = producers.atlas_list_items(atlas_rows, None, None)
+    for item in items:
+        # 项目成员 ≠ 作业属主：legacy 导出 URL 对非属主 403、票据铸造需
+        # job 归属 —— 项目面如实提供可见性（状态/大小/来源），下载走
+        # 各自授权链（与 ADR-0143 artifact-center 的只读展示一致）。
+        if item.source == "atlas":
+            item.download_url = None
+    items.extend(producers.batch_list_items(batch_rows))
+    return items
