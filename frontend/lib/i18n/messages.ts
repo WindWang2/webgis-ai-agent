@@ -72,6 +72,7 @@ import zhSamplingAccuracy from '@/messages/zh-CN/samplingAccuracy.json'
 import zhAcceptance from '@/messages/zh-CN/acceptance.json'
 import zhProjectExchange from '@/messages/zh-CN/projectExchange.json'
 import zhBatchRuns from '@/messages/zh-CN/batchRuns.json'
+import zhMapComparison from '@/messages/zh-CN/mapComparison.json'
 import enCommon from '@/messages/en-US/common.json'
 import enSettings from '@/messages/en-US/settings.json'
 import enErrors from '@/messages/en-US/errors.json'
@@ -128,6 +129,7 @@ import enSamplingAccuracy from '@/messages/en-US/samplingAccuracy.json'
 import enAcceptance from '@/messages/en-US/acceptance.json'
 import enProjectExchange from '@/messages/en-US/projectExchange.json'
 import enBatchRuns from '@/messages/en-US/batchRuns.json'
+import enMapComparison from '@/messages/en-US/mapComparison.json'
 import type { AppLocale } from './config'
 
 export interface AppMessages {
@@ -191,6 +193,7 @@ export interface AppMessages {
   acceptance: typeof zhAcceptance
   projectExchange: typeof zhProjectExchange
   batchRuns: typeof zhBatchRuns
+  mapComparison: typeof zhMapComparison
 }
 
 export const messages: Record<AppLocale, AppMessages> = {
@@ -255,6 +258,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     samplingAccuracy: zhSamplingAccuracy,
     acceptance: zhAcceptance,
     batchRuns: zhBatchRuns,
+    mapComparison: zhMapComparison,
   },
   'en-US': {
     // en 与 zh 的 catalog 结构由 test/i18n/key-completeness.test.ts 强制一致。
@@ -318,5 +322,6 @@ export const messages: Record<AppLocale, AppMessages> = {
     samplingAccuracy: enSamplingAccuracy as unknown as AppMessages['samplingAccuracy'],
     acceptance: enAcceptance as unknown as AppMessages['acceptance'],
     batchRuns: enBatchRuns as unknown as AppMessages['batchRuns'],
+    mapComparison: enMapComparison as unknown as AppMessages['mapComparison'],
   },
 }

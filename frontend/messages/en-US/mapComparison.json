@@ -1,0 +1,95 @@
+{
+  "pane": {
+    "left": "Left",
+    "right": "Right",
+    "baseline": "Baseline",
+    "comparee": "Comparee",
+    "roleBaseline": "Baseline view",
+    "roleComparee": "Comparison view",
+    "current": "Current map",
+    "candidate": "Candidate",
+    "historyAnchor": "History view",
+    "checkpoint": "Map revision r{rev}",
+    "unavailable": "Pane unavailable",
+    "loading": "Loading pane data…",
+    "ready": "Displayed",
+    "frameAt": "Time: {label}",
+    "timeLinked": "Time: follows main map",
+    "revAt": "Map revision r{rev}",
+    "selectAllOnPane": "Make this the active pane",
+    "candidateState": {
+      "draft": "Draft",
+      "running": "Computing",
+      "comparable": "Comparable",
+      "adopted": "Adopted",
+      "stale": "Baseline moved",
+      "failed": "Partially failed",
+      "cancelled": "Cancelled",
+      "archived": "Archived"
+    },
+    "candidateImpact": {
+      "current": "Baseline unchanged",
+      "recompute_required": "Recompute required",
+      "adopt_blocked": "Adoption blocked",
+      "unresolvable": "Not adoptable"
+    },
+    "reviewOnly": "Review view · not published or exported"
+  },
+  "unavailable": {
+    "frame_no_temporal_config": "This pane's data source has no temporal configuration; time {frame_id} cannot be shown",
+    "frame_not_in_series": "Time {frame_id} is not in this pane's frame series",
+    "layer_family_missing": "Layer family \"{family}\" does not exist in this source",
+    "source_loading": "Loading source…",
+    "candidate_unavailable": "Candidate cannot be viewed: {reason}",
+    "anchor_unavailable": "View anchor unavailable: {reason}",
+    "checkpoint_unavailable": "The snapshot of map revision r{rev} is not readable"
+  },
+  "sync": {
+    "title": "View linking",
+    "pan": "Pan",
+    "zoom": "Zoom",
+    "bearing": "Bearing",
+    "pitch": "Pitch",
+    "time": "Time",
+    "lockedHint": "linked",
+    "freeHint": "independent"
+  },
+  "actions": {
+    "swap": "Swap left/right",
+    "resetCamera": "Align views",
+    "fitCommonExtent": "Zoom to shared extent",
+    "close": "Close comparison",
+    "saveScene": "Save comparison scene",
+    "restoreScene": "Restore comparison scene",
+    "sceneName": "Scene name",
+    "sceneSaved": "Comparison scene saved: {name}",
+    "sceneSaveFailed": "Failed to save the comparison scene",
+    "sceneRestored": "Comparison scene restored: {name}",
+    "sceneRestoreFailed": "Failed to restore the comparison scene",
+    "noScenes": "No saved comparison scenes yet"
+  },
+  "comparability": {
+    "title": "Comparability",
+    "comparable": "Comparable",
+    "visual_only": "Visual only",
+    "not_comparable": "Not comparable",
+    "unknown": "Insufficient evidence",
+    "localHint": "local assessment",
+    "reasons": {
+      "different_time_window": "Different time windows",
+      "different_data_revision": "Different data revisions",
+      "different_classification": "Different classification / color scale",
+      "different_layer_family": "Different layers",
+      "extent_disjoint": "Disjoint extents",
+      "extent_unknown": "Extent unknown",
+      "review_only_source": "Contains a review-only source",
+      "candidate_stale": "Candidate baseline moved",
+      "unverified_source": "Unverified source"
+    }
+  },
+  "time": {
+    "label": "Right pane time",
+    "linked": "Follow main map",
+    "independent": "Independent time"
+  }
+}

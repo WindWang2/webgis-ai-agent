@@ -1,0 +1,95 @@
+{
+  "pane": {
+    "left": "左图",
+    "right": "右图",
+    "baseline": "基准",
+    "comparee": "对照",
+    "roleBaseline": "基准视图",
+    "roleComparee": "对照视图",
+    "current": "当前地图",
+    "candidate": "候选方案",
+    "historyAnchor": "历史视图",
+    "checkpoint": "历史版本 r{rev}",
+    "unavailable": "窗格不可用",
+    "loading": "正在载入窗格数据…",
+    "ready": "已显示",
+    "frameAt": "时相：{label}",
+    "timeLinked": "时相：跟随主图",
+    "revAt": "地图版本 r{rev}",
+    "selectAllOnPane": "设为当前操作窗格",
+    "candidateState": {
+      "draft": "草稿",
+      "running": "计算中",
+      "comparable": "可比较",
+      "adopted": "已采纳",
+      "stale": "基准已漂移",
+      "failed": "部分失败",
+      "cancelled": "已取消",
+      "archived": "已归档"
+    },
+    "candidateImpact": {
+      "current": "基准未变",
+      "recompute_required": "需要重算",
+      "adopt_blocked": "采纳受阻",
+      "unresolvable": "不可采纳"
+    },
+    "reviewOnly": "审阅视图 · 不发布不导出"
+  },
+  "unavailable": {
+    "frame_no_temporal_config": "该窗格的数据源没有时态配置，无法显示时相 {frame_id}",
+    "frame_not_in_series": "时相 {frame_id} 不在该窗格的帧序列中",
+    "layer_family_missing": "图层「{family}」在该来源中不存在",
+    "source_loading": "来源载入中…",
+    "candidate_unavailable": "候选不可查看：{reason}",
+    "anchor_unavailable": "视图锚点不可用：{reason}",
+    "checkpoint_unavailable": "地图版本 r{rev} 的快照不可读"
+  },
+  "sync": {
+    "title": "视图联动",
+    "pan": "平移",
+    "zoom": "缩放",
+    "bearing": "旋转",
+    "pitch": "倾角",
+    "time": "时相",
+    "lockedHint": "已联动",
+    "freeHint": "独立"
+  },
+  "actions": {
+    "swap": "交换左右",
+    "resetCamera": "对齐视图",
+    "fitCommonExtent": "定位到共同范围",
+    "close": "关闭对比",
+    "saveScene": "保存比较现场",
+    "restoreScene": "恢复比较现场",
+    "sceneName": "现场名称",
+    "sceneSaved": "已保存比较现场：{name}",
+    "sceneSaveFailed": "保存比较现场失败",
+    "sceneRestored": "已恢复比较现场：{name}",
+    "sceneRestoreFailed": "恢复比较现场失败",
+    "noScenes": "暂无已保存的比较现场"
+  },
+  "comparability": {
+    "title": "可比性",
+    "comparable": "可比",
+    "visual_only": "仅视觉对照",
+    "not_comparable": "不可比",
+    "unknown": "证据不足",
+    "localHint": "本地判定",
+    "reasons": {
+      "different_time_window": "两侧时相不同",
+      "different_data_revision": "数据版本不同",
+      "different_classification": "分级/色标不同",
+      "different_layer_family": "图层不同",
+      "extent_disjoint": "两侧范围不相交",
+      "extent_unknown": "范围未知",
+      "review_only_source": "含审阅用途来源",
+      "candidate_stale": "候选基准已漂移",
+      "unverified_source": "来源未经验证"
+    }
+  },
+  "time": {
+    "label": "右图时相",
+    "linked": "跟随主图",
+    "independent": "独立时相"
+  }
+}

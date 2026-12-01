@@ -82,6 +82,54 @@ export function clampSwipePosition(value: number): number {
 /** 键盘步进（ArrowLeft/Right ±0.02，role=slider 的 step 契约）。 */
 export const SWIPE_KEYBOARD_STEP = 0.02;
 
+/** 对比相机同步维度（GOAL-20261201-06 WP03：pan=center，bearing/pitch 独立）。 */
+export interface SyncDims {
+  pan: boolean;
+  zoom: boolean;
+  bearing: boolean;
+  pitch: boolean;
+}
+
+/**
+ * 按维度推导相机补丁（`resolveSyncPair` 的四维推广）。
+ *
+ * 等价性：`resolveSyncPair(s, t, pan, zoom)` ≡
+ * `resolveSyncPairByDims(s, t, {pan, zoom, bearing: pan, pitch: pan})`
+ * （旧实现把 bearing/pitch 归在 pan 分支内一并同步）——由测试在取值网格上锁定。
+ * 同样保持幂等收敛：启用维度上已一致（含容差）→ null，不产生反馈环。
+ */
+export function resolveSyncPairByDims(
+  source: CameraSnapshot,
+  target: CameraSnapshot,
+  dims: SyncDims,
+): CameraPatch | null {
+  if (!dims.pan && !dims.zoom && !dims.bearing && !dims.pitch) return null;
+  const patch: CameraPatch = {};
+  let changed = false;
+  if (dims.pan) {
+    if (
+      Math.abs(source.center[0] - target.center[0]) > EPSILON ||
+      Math.abs(source.center[1] - target.center[1]) > EPSILON
+    ) {
+      patch.center = [source.center[0], source.center[1]];
+      changed = true;
+    }
+  }
+  if (dims.bearing && Math.abs(source.bearing - target.bearing) > EPSILON) {
+    patch.bearing = source.bearing;
+    changed = true;
+  }
+  if (dims.pitch && Math.abs(source.pitch - target.pitch) > EPSILON) {
+    patch.pitch = source.pitch;
+    changed = true;
+  }
+  if (dims.zoom && Math.abs(source.zoom - target.zoom) > EPSILON) {
+    patch.zoom = source.zoom;
+    changed = true;
+  }
+  return changed ? patch : null;
+}
+
 /** MapLibre 实例 → 快照（IO 适配层；同步决策只走纯函数）。 */
 export function readCamera(map: {
   getCenter: () => { lng: number; lat: number };

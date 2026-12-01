@@ -50,13 +50,14 @@ import {
 import {
   getCommittedMapSpec,
   getMapSpecLiveGeneration,
+  getMapSpecSessionCursor,
   getPendingPresentation,
   getPendingRemoved,
   subscribeMapSpecLive,
 } from '@/lib/mapspec/session-cursor';
-import type { MapSpec, MapSpecSource } from '@/lib/mapspec-compiler/types';
 import { LegendStack, type LegendStackEntry } from '@/components/map/legend-stack';
 import { useT } from '@/lib/i18n/useT';
+import { t as tNow } from '@/lib/i18n/t';
 import {
   clearComparisonExport,
   setComparisonExport,
@@ -66,9 +67,22 @@ import {
   clampSwipePosition,
   comparisonFamilyId,
   readCamera,
-  resolveSyncPair,
+  resolveSyncPairByDims,
   SWIPE_KEYBOARD_STEP,
 } from './comparison-sync';
+import {
+  comparisonSyncDims,
+  type ComparisonSyncDims,
+  type PaneBinding,
+} from '@/lib/map-comparison/binding';
+import { resolvePaneSpec, type PaneResolution } from '@/lib/map-comparison/resolve-pane-spec';
+import {
+  getLiveTemporalFrame,
+  subscribeLiveTemporal,
+  getLiveTemporalGeneration,
+} from '@/lib/temporal-map/live-frame';
+import { readTemporalView } from '@/lib/temporal-map/contract';
+import type { TemporalFrame } from '@/lib/mapspec-compiler/types';
 import { mapInstanceRegistry } from '@/components/map/frames/frame-instance-registry';
 import { devOnly } from '@/lib/utils/logger';
 
@@ -93,6 +107,34 @@ function clsxPill(activePill: boolean): string {
   return activePill
     ? 'rounded-pill bg-status-accent-soft px-2 py-0.5 text-micro font-medium text-status-accent'
     : 'rounded-pill px-2 py-0.5 text-micro text-ink-secondary hover:bg-surface-hover hover:text-ink';
+}
+
+/**
+ * 窗格 unavailable 的本地化原因（code + params → mapComparison.unavailable.* 字面键）。
+ * 模块级 helper 用命令式 tNow（i18n 键引用须可静态判定；语言切换时组件经
+ * useT 的 t 身份变化整体重渲染，此处随之重算）。
+ */
+export function unavailableText(
+  resolution: Extract<PaneResolution, { status: 'unavailable' }>,
+): string {
+  const { code, params } = resolution;
+  if (code === 'frame_unavailable') {
+    const frameId = String(params.frame_id ?? '');
+    return params.reason === 'no_temporal_config'
+      ? tNow('mapComparison.unavailable.frame_no_temporal_config', { frame_id: frameId })
+      : tNow('mapComparison.unavailable.frame_not_in_series', { frame_id: frameId });
+  }
+  if (code === 'layer_family_missing') {
+    return tNow('mapComparison.unavailable.layer_family_missing', { family: String(params.family ?? '') });
+  }
+  if (code === 'checkpoint_unavailable') {
+    return tNow('mapComparison.unavailable.checkpoint_unavailable', { rev: Number(params.rev ?? 0) });
+  }
+  const reason = String(params.reason ?? '');
+  if (code === 'candidate_unavailable') return tNow('mapComparison.unavailable.candidate_unavailable', { reason });
+  if (code === 'anchor_unavailable') return tNow('mapComparison.unavailable.anchor_unavailable', { reason });
+  if (code === 'source_loading') return tNow('mapComparison.unavailable.source_loading');
+  return tNow('mapComparison.pane.unavailable');
 }
 
 interface ComparisonViewProps {
@@ -136,6 +178,13 @@ export function ComparisonView({
   const secondaryLayerId = useHudStore((s: HudState) => s.comparison?.secondaryLayerId ?? null);
   const syncPan = useHudStore((s: HudState) => s.comparison?.syncPan ?? true);
   const syncZoom = useHudStore((s: HudState) => s.comparison?.syncZoom ?? true);
+  // GOAL-20261201-06：加性同步维度与窗格绑定（缺席 = 旧 layer-only 对比）。
+  const syncBearing = useHudStore((s: HudState) => s.comparison?.syncBearing);
+  const syncPitch = useHudStore((s: HudState) => s.comparison?.syncPitch);
+  const syncTime = useHudStore((s: HudState) => s.comparison?.syncTime);
+  const rightBinding: PaneBinding | undefined = useHudStore(
+    (s: HudState) => s.comparison?.panes?.right,
+  );
   const updateComparison = useHudStore((s: HudState) => s.updateComparison);
   const exitComparison = useHudStore((s: HudState) => s.exitComparison);
   // 选择器禁止内联分配（`?? []` 每次 getSnapshot 造新数组 → useSyncExternalStore
@@ -180,16 +229,25 @@ export function ComparisonView({
   const primaryName = useMemo(() => layerNameOf(layers, primaryLayerId), [layers, primaryLayerId]);
   const secondaryName = useMemo(() => layerNameOf(layers, secondaryLayerId), [layers, secondaryLayerId]);
 
-  // ── 副图业务图层挂载（只挂副图层族；diff/patch 全权交给 MapSpecRuntime）──
-  // Review R1（perf MAJOR-5）：compose → 族过滤提升到 useMemo —— compose 的
-  // 输入身份 memo 在 resolved 未变时返回同一对象，族过滤也只依赖
-  // (resolved, secondaryLayerId)；过滤产物身份稳定 → reconcileAsync 的
-  // appliedSpec === nextSpec 门在无关变更（如图层选中）时短路，不再每轮
-  // 支付共享 diff worker 的全量 diff。
-  const filteredSpec = useMemo(() => {
-    if (!active || !secondaryLayerId) return null;
-    // W6 parity：is3D/terrain、图例过滤、选择过滤与主图同款状态透传 ——
-    // 副视图不再是不带 filter/terrain 的简化镜像。
+  // ── 右窗格解析（来源 spec + 绑定 + 族过滤 → 渲染 spec / typed unavailable）──
+  // Review R1（perf MAJOR-5）：compose → 解析提升到 useMemo —— compose 的
+  // 输入身份 memo 在 resolved 未变时返回同一对象，解析产物身份稳定 →
+  // reconcileAsync 的 appliedSpec === nextSpec 门在无关变更时短路。
+  // GOAL-20261201-06 WP05：时相过滤经 resolvePaneSpec 注入（linked 跟随主图
+  // 有效帧 —— 修复副图无时间过滤的 parity 缺陷；independent 用窗格自己的帧）。
+  const liveTemporalGeneration = useSyncExternalStore(
+    subscribeLiveTemporal,
+    getLiveTemporalGeneration,
+    getLiveTemporalGeneration,
+  );
+  const syncDims = useMemo<ComparisonSyncDims>(
+    () => comparisonSyncDims({ syncPan, syncZoom, syncBearing, syncPitch, syncTime }),
+    [syncPan, syncZoom, syncBearing, syncPitch, syncTime],
+  );
+  const rightResolution = useMemo<PaneResolution | null>(() => {
+    if (!active) return null;
+    // 旧 layer-only 对比：既无族也无绑定 = 无可对比对象（保持既有 no-op）。
+    if (!secondaryLayerId && !rightBinding) return null;
     const spec0 = composeLiveMapSpec(
       getCommittedMapSpec(),
       {
@@ -202,35 +260,39 @@ export function ComparisonView({
       getPendingPresentation(),
       getPendingRemoved(),
     );
+    const committed = getCommittedMapSpec();
+    const mainFrame: TemporalFrame | null
+      = getLiveTemporalFrame() ?? readTemporalView(committed)?.cursorFrame ?? null;
+    const cursor = getMapSpecSessionCursor();
+    const resolution = resolvePaneSpec({
+      side: 'right',
+      binding: rightBinding,
+      family: secondaryLayerId,
+      base: spec0,
+      mainFrame,
+      mapspecRevision: cursor.revision,
+      mapspecFingerprint: cursor.mapspecFingerprint,
+    });
+    if (resolution.status !== 'ready') return resolution;
     // HUD 已挂靠的 ref 由 live-spec 合并；解析器只兜底无挂靠的（同一 refId
     // 全局缓存去重 —— 双图不重复拉取同一份数据）。
     const hudOwnedRefs = new Set(
       layers.filter((l) => typeof l._refId === 'string').map((l) => l._refId as string),
     );
     const resolved = injectResolvedRefSources(
-      spec0,
+      resolution.spec,
       sessionId
         ? { sessionId, ownerToken: ownerToken ?? sessionTokenRef?.current ?? null }
         : null,
       hudOwnedRefs,
     );
-    // 层族过滤（`${family}__${sub}`）+ 只保留被引用的源（ref-only 且无消费者
-    // 的源不进入副图，避免多余的解析/拉取）。
-    const familyLayers = (resolved.layers || []).filter(
-      (l) => String(l.id || '').split('__')[0] === secondaryLayerId,
-    );
-    const usedSources = new Set(familyLayers.map((l) => String(l.source || '')));
-    const sources: Record<string, MapSpecSource> = {};
-    for (const [sid, source] of Object.entries(resolved.sources || {})) {
-      if (usedSources.has(sid)) sources[sid] = source;
-    }
-    return { ...resolved, sources, layers: familyLayers } as MapSpec;
+    return resolved === resolution.spec ? resolution : { ...resolution, spec: resolved };
     // styleEpoch 是 style 恢复后的刻意重算信号。
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refSourcesGeneration/liveGeneration 驱动重读
-  }, [active, secondaryLayerId, layers, liveGeneration, refSourcesGeneration, styleEpoch, sessionId, ownerToken, activeFilters, selectionFilters, is3D]);
+  }, [active, secondaryLayerId, rightBinding, layers, liveGeneration, refSourcesGeneration, liveTemporalGeneration, styleEpoch, sessionId, ownerToken, activeFilters, selectionFilters, is3D]);
 
   useEffect(() => {
-    if (!active || !secondaryReady || !secondaryLayerId) return;
+    if (!active || !secondaryReady) return;
     const secondary = secondaryMapRef.current?.getMap();
     if (!secondary) return;
     if (!runtimeRef.current) {
@@ -238,12 +300,14 @@ export function ComparisonView({
         onStyleRecovery: () => setStyleEpoch((e) => e + 1),
       });
     }
-    if (!filteredSpec) return;
+    // 无可对比对象（旧 layer-only 且未选族）不 reconcile；unavailable 用清空
+    // spec 摘掉上一有效绑定残留的层（不留陈旧图层冒充当前绑定）。
+    if (!rightResolution) return;
     void runtimeRef.current
-      .reconcileAsync(filteredSpec)
+      .reconcileAsync(rightResolution.spec)
       // #1746-10：生产环境不得直接打印 reconcile 错误对象（devOnly 卫生约定）。
       .catch((e) => devOnly.warn('[comparison] secondary reconcile failed:', e));
-  }, [active, secondaryReady, secondaryLayerId, filteredSpec, styleEpoch]);
+  }, [active, secondaryReady, rightResolution, styleEpoch]);
 
   // 底图样式身份变化 → 失效 runtime 样式缓存（对齐 map-panel 的 invalidateStyle 时机）。
   useEffect(() => {
@@ -286,7 +350,7 @@ export function ComparisonView({
         bearing: evt.viewState.bearing ?? 0,
         pitch: evt.viewState.pitch ?? 0,
       };
-      const patch = resolveSyncPair(source, readCamera(primary), syncPan, syncZoom);
+      const patch = resolveSyncPairByDims(source, readCamera(primary), syncDims);
       if (!patch) return;
       isSyncingRef.current = true;
       try {
@@ -296,7 +360,7 @@ export function ComparisonView({
       }
       void secondary;
     },
-    [primaryMapRef, syncPan, syncZoom],
+    [primaryMapRef, syncDims],
   );
 
   // ── 相机同步：主图 move → 副图（主图实例事件通道；overlay 激活期间挂载）。──
@@ -307,7 +371,7 @@ export function ComparisonView({
     if (!primary || !secondary) return;
     const onPrimaryMove = () => {
       if (isSyncingRef.current) return; // 同步写入引发的 move → 吞掉（防环）
-      const patch = resolveSyncPair(readCamera(primary), readCamera(secondary), syncPan, syncZoom);
+      const patch = resolveSyncPairByDims(readCamera(primary), readCamera(secondary), syncDims);
       if (!patch) return;
       isSyncingRef.current = true;
       try {
@@ -320,7 +384,7 @@ export function ComparisonView({
     return () => {
       primary.off('move', onPrimaryMove);
     };
-  }, [active, mapLoaded, primaryMapRef, syncPan, syncZoom, secondaryReady]);
+  }, [active, mapLoaded, primaryMapRef, syncDims, secondaryReady]);
 
   // W12 a11y：Escape 退出对比（键盘路径与可见关闭按钮等价 —— WCAG 2.1.1）。
   useEffect(() => {
@@ -340,16 +404,14 @@ export function ComparisonView({
     if (!primary || !secondary) return;
     isSyncingRef.current = true;
     try {
-      applyCameraPatch(secondary, {
-        center: [primary.getCenter().lng, primary.getCenter().lat],
-        zoom: primary.getZoom(),
-        bearing: primary.getBearing(),
-        pitch: primary.getPitch(),
-      });
+      // GOAL-20261201-06：只对齐已启用的维度 —— 维度锁在就绪/重挂时同样生效
+      // （关闭联动的维度不得被初次对齐悄悄改写）。
+      const patch = resolveSyncPairByDims(readCamera(primary), readCamera(secondary), syncDims);
+      if (patch) applyCameraPatch(secondary, patch);
     } finally {
       isSyncingRef.current = false;
     }
-  }, [primaryMapRef]);
+  }, [primaryMapRef, syncDims]);
 
   // ── W8（ADR-0118）：对比态注册到导出组合 registry（module 级 get/set/clear，
   // 关闭/卸载即清 —— 只持 canvas 访问器闭包，不持 Map 实例，防泄漏）。
@@ -480,6 +542,26 @@ export function ComparisonView({
           attributionControl={false}
           transformRequest={transformRequest}
         />
+        {/* GOAL-20261201-06：右窗格状态披露 —— typed unavailable 可见（含原因与
+            修复线索）；ready 时收成 sr-only（数据属性供观测与测试）。空图不
+            冒充有效对比：绑定缺失/帧不存在必须让用户看见。 */}
+        {rightResolution && (
+          <div
+            data-testid="comparison-pane-status-right"
+            data-status={rightResolution.status}
+            data-code={rightResolution.status === 'unavailable' ? rightResolution.code : undefined}
+            role={rightResolution.status === 'unavailable' ? 'status' : undefined}
+            className={
+              rightResolution.status === 'unavailable'
+                ? 'pointer-events-none absolute left-2 top-2 z-[6] max-w-[70%] rounded-agent-sm border border-status-warning/80 bg-surface-raised/95 px-2 py-1 text-micro text-status-warning'
+                : 'sr-only'
+            }
+          >
+            {rightResolution.status === 'unavailable'
+              ? `${t('mapComparison.pane.unavailable')} · ${unavailableText(rightResolution)}`
+              : t('mapComparison.pane.ready')}
+          </div>
+        )}
         {/* W6 legend parity：副图层族图例（同一 LegendStack 组件，不建第二实现）。 */}
         {sideBySide && secondaryLegendEntries.length > 0 && (
           <div className="pointer-events-none absolute bottom-6 left-2 z-[5] max-h-[40%] max-w-[45%] overflow-hidden rounded-agent-sm border border-map-chrome-border bg-surface-raised/90 p-1 text-[11px]">
