@@ -1,0 +1,63 @@
+{
+  "title": "数据就绪",
+  "subtitle": "分析前的证据化检查（与 Agent 同口径）",
+  "refresh": "重新检查",
+  "refreshing": "检查中…",
+  "sampling": "含抽样质量检查",
+  "samplingHint": "对最多 4 个数据集做有界抽样（≤400 要素），仅检查、不修改数据",
+  "empty": {
+    "title": "暂无会话数据",
+    "description": "导入或选择数据后，这里会显示 CRS、字段、时间与统计口径的就绪裁决。"
+  },
+  "error": {
+    "title": "就绪检查不可用",
+    "retry": "重试"
+  },
+  "verdict": {
+    "ready": "就绪",
+    "gaps": "存在缺口",
+    "unknown": "证据不足",
+    "blocked": "已阻断"
+  },
+  "verdictHint": {
+    "ready": "全部判据通过，可进入分析",
+    "gaps": "有结构化缺口——按下方建议处理后重试",
+    "unknown": "证据不足不等于没问题；补充元数据或启用抽样后再判",
+    "blocked": "记录损坏或关键事实缺失——不得据此产出结论"
+  },
+  "refs": {
+    "title": "数据集（{{count}}）",
+    "readStatus": {
+      "ok": "可读",
+      "missing": "缺少语义记录",
+      "corrupt": "记录损坏",
+      "unsupported": "版本不支持",
+      "not_in_session": "不在当前会话"
+    },
+    "features": "{{count}} 要素",
+    "fields": "{{count}} 字段",
+    "time": "时间字段",
+    "noTime": "无时间证据",
+    "quality": "质量：{{gate}}（{{count}} 问题）",
+    "qualityGate": {
+      "ready": "就绪",
+      "degraded": "降级",
+      "blocked": "阻断",
+      "unknown": "未知"
+    }
+  },
+  "gaps": {
+    "title": "缺口与建议（{{count}}）",
+    "action": "建议",
+    "noGaps": "未发现结构化缺口"
+  },
+  "evidence": {
+    "tier": "证据级别",
+    "descriptor": "描述符：元数据",
+    "preflight": "预检：元数据",
+    "qualityRun": "质量：有界抽样",
+    "qualityNotRun": "质量：未运行"
+  },
+  "reasonCodes": "原因码",
+  "footer": "同一份裁决由普通界面与 Agent 工具共同消费；unknown ≠ 通过。"
+}

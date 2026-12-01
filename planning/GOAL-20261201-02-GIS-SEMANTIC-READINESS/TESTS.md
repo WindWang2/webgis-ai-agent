@@ -19,3 +19,24 @@
 | D | `pytest tests/unit/dataset_semantics/ tests/unit/test_dataset_readiness_route.py tests/unit/gis/test_platform_capabilities.py -k "not plan_workflow_orchestration"` | 107+ passed（含 D 新增 13） |
 
 （持续追加；终验执行 scripts/ci-local.sh --fast + 本线 full lane。）
+
+## 基线既有红灯（clean origin/master 复现，非本线引入）
+
+1. `tests/unit/gis/test_platform_capabilities.py::...[plan_workflow_orchestration]`
+   —— master 的 `webgis_batch_*` 工具未进 platform binding（`grep -c webgis_batch` = 0）。
+2. `frontend` typecheck：`e2e/journeys/j28-query-views.journey.ts` 3 处 TS2339
+   （clean master worktree + 同一 node_modules 复现；#2314 正在修该文件）。
+3. `scripts/check_generated_staleness.py`：16 项生成物 stale，clean master
+   worktree 输出与本线完全一致（RELEASE_READINESS/CAPABILITY_CATALOG/
+   QUALITY_MANIFEST/realtime-contract 等）。本线不集中重生成（跨线大规模 diff）。
+
+## 本线新增测试（累计）
+
+- WP-A：`tests/unit/gis/test_unit_authority.py` 20；`test_foot_units_wiring.py` 5
+- WP-B：`tests/unit/tools/test_annotation_geodesic_oracle.py` 14
+- WP-C：`test_remediation_receipt_v1.py` 7；`test_repair_readiness_recheck.py` 2
+- WP-D：`test_readiness_projection_v1.py` 10；`test_dataset_readiness_route.py` 3
+- WP-E：`test_execution_evidence_wiring.py` 11
+- WP-F：`test_publication_readiness.py` 6
+- WP-G：`test_wp10_scenarios_v1.py` 10
+- WP-H：`readiness-panel.test.tsx` 6；`dataset-readiness.test.ts` 2

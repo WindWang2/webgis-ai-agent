@@ -17,3 +17,5 @@
 - [x] WP-E 执行面一致性：overlay 双层 preflight + temporal 量纲溯源 + zonal 栅格元数据（176+11 passed）
 - [x] WP-F 出版就绪披露：publication-readiness.v1 + series 链（6 passed）
 - [x] WP-G WP10 场景矩阵：成都双口径手算 oracle / CRS84 等价（修复 OGC:CRS84 前缀误判）/ 反经线诚实化 / store 并发（90 passed dataset_semantics）
+- [x] WP-H 就绪 UI：ReadinessPanel（与 Agent 同投影）+ 新 i18n namespace + session 快照修复（16 vitest passed）
+- [x] WP-I 部分：ADR-0314 分配（watermark 313→314）；基线生成物 stale 16 项已在 clean master 复现（记录 TESTS.md）
