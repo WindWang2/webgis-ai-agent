@@ -20,6 +20,11 @@
 | 264a2e613 | 1k descriptors 性能预算 + 读路径无锁快照（编译不再阻塞 turn 准入读） | WP6 |
 | 4f37a9a07 | 上游复核注 + 能力代际 runbook | WP6 |
 | 8b11e6ad9 | ruff 边际清零（3 个未用 import） | 终验 |
+| 25033607d | R1 22 项修复（loop/诚实报告/幂等/证据/UI/CI 车道） | R1 |
+| 454bd98cd | 真实浏览器 journey + 权限态回归 | WP5/WP6 |
+| 583217e25 | model 真实 publish/run/deprecate 旅程闭环 | WP4/E |
+| ca83250af | cube driver 共享测试清理（防孤儿残留掩盖 verdict） | 共享门禁 |
+| 15927f9b6 | 浏览器 journey 顺序修复（先暗色再开设置） | WP5/WP6 |
 
 ## 事故记录（如实）
 
@@ -44,8 +49,10 @@ openapi.json 是单文件整体再生成：本线基线时快照已落后 master
 - R1（三 reviewer，25 项发现）：22 confirmed-fixed（commit 25033607d）、
   3 confirmed-wontfix（快照 churn 流程项 / refresh.py 既有缓存写入风格 /
   ADR-0100 supersession 标注）——见 REVIEW_R1.md。
-- R2：独立复审 + 反例攻击 + 核心测试交叉运行 + 跨线冲突核验，
-  结论见 REVIEW_R2.md。
+- R2：独立复审 + 12 反例攻击 + 核心测试交叉运行 + 跨线冲突核验；
+  model fixture 回归已修复并独立复跑。成都小学/地图、G39 真实栅格、
+  user model 全生命周期、j51 真实浏览器均 PASS；cube 为 master 基线
+  同 verdict 失败（非本线回归）。结论见 REVIEW_R2.md。
 
 ## 已知阻塞/未完成
 

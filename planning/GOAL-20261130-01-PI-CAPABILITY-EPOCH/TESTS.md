@@ -73,10 +73,15 @@ ring 重置"，未加重污染。
   8 个工具的回归；修复为必需 9 工具集合，并补 publish→run→deprecate→
   explicit-version instantiate typed MODEL_NOT_PUBLISHED→catalog deprecated。
   主 Agent 与 R2 分别实跑 1 passed（8.20s / 8.32s）。
-- cube window 真实旅程：R2 首次受外层 600s 预算截断（非产品失败，自有
-  子进程已清理）；主 Agent 已以 1200s 独立预算重跑，结果待回填。
-- 真实浏览器 journey j51 已新增（real-only）；mock 档独立验证 1 skipped
-  （exit 0），真实隔离服务实跑结果待回填。
+- cube window 真实旅程：**baseline FAIL（非本线回归）**。缺 zarr 时 driver
+  快速失败但残留进程导致外层超时；补 CI 依赖 zarr 与 finally 清理后，
+  warmup=true、cube describe 及后续=false；master 基线同一 driver 得到
+  完全相同 verdict。第二栅格域由 G39 真实旅程满足。
+- 真实浏览器 journey j51：mock 档 1 skipped（exit 0）；真实隔离 FastAPI +
+  Pi pool + Chromium **1 passed（48.4s）**，覆盖 digest 对账/键盘/暗色/390px。
+- 成都小学/地图 stub-LLM journey：**1 passed（30.03s）**。
+- G39 raster sampling：安装 CI 所需 zarr/pyarrow，启动真实 redislite
+  Redis + Celery worker（隔离端口/DB/queue）后 **1 passed（61.26s）**。
 
 ## R1 修复后复验（2026-12-01，commit 25033607d）
 
