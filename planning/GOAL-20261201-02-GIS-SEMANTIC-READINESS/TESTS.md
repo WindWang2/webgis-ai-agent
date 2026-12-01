@@ -58,3 +58,7 @@
 8. `tests/test_endpoint_scope_matrix.py`：master 缺 files/print-layout 域规则 →
    矩阵 stale（10 端点）。本线重生成矩阵（生成器补域规则，机械回填 + 本线
    dataset-readiness），测试转绿（8 passed）。
+9. `tests/coordinate_operations/test_review_fixes.py::TestDisplayFabricCleanup::*`（2 项）
+   与 `test_kernel_and_candidates.py::TestGeometryKernel::test_staging_stream_and_verify`
+   —— clean origin/master worktree + 同 venv 逐项复现；本线未触碰
+   app/services/coordinate_operations 与对应测试（git diff 为空）。
