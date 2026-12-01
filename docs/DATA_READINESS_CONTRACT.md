@@ -113,7 +113,7 @@ CapabilityRegistry 对账，非平行词表。
 - 组合：`collect_session_evidence`（descriptor 记录面）→ `session_role_binding`
   （角色）→ `preflight_multi_dataset`（**显式下传** `analysis_kind` 与
   `task_scope` —— 修复此前唯一调用点不传导致的密度/范围判据生产休眠）→
-  可选 tier-2 `build_profile_for_payload`（有界抽样 ≤400 特征/≤200 样本）；
+  可选 tier-2 `build_profile_for_payload`（单趟有界扫描 ≤50k 行；值样本 ≤200/字段）；
 - `verdict`（ready/gaps/unknown/blocked）是**便捷聚合**，权威细粒度读
   `preflight`/`refs`/`roles` 字段本身；`unknown` 绝不等于 pass；
 - 证据分级 `evidence_tiers`：descriptor/preflight = metadata；

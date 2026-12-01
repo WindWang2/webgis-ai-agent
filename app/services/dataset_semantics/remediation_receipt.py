@@ -8,8 +8,8 @@
 本模块补齐闭环的**再验证段**（不改执行器、不造第二质量引擎）：
 
 1. before/after 双画像：两侧都走统一 ``build_profile_for_payload``
-   （bounded sampling ≤400 特征/≤200 样本/≤256 字段；语义+lib 检查聚合，
-   与 DQH v1 同一 gate 四态）；
+   （单趟有界扫描：≤50k 行确定性步长采样；值样本 ≤200/字段、字段 ≤256；
+   语义+lib 检查聚合，与 DQH v1 同一 gate 四态）；
 2. 冲突检测：预览期内容锚（``expected_content_digest``）与执行输入锚
    （``content_digest_before``）不一致 → ``conflict``，绝不把旧预览的
    收据挂到已变化的数据上（WP10 场景 7）；

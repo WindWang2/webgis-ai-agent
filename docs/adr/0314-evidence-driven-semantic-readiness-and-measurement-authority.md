@@ -35,7 +35,7 @@
 | D2 量测主值 | measure_distance/area 主值改 WGS84 椭球测地（pyproj.Geod），球面近似仅作交叉核对披露（`measurement_evidence`） | `app/tools/annotation.py` |
 | D3 统一就绪投影 | `dataset-readiness.v1`：descriptor 记录 + 角色绑定 + preflight（显式下传 analysis_kind/task_scope）+ 可选有界抽样质量 gate；`verdict` 是确定性便捷聚合，权威细粒度仍读字段本身；unknown ≠ pass | `app/services/dataset_semantics/readiness_projection.py` |
 | D4 双入口同源 | Agent 工具 `inspect_dataset_readiness`（tier-1 只读）与 REST `POST /api/v1/dataset-readiness/preflight` 调用同一投影函数；SEC-08 会话所有权守卫 | `app/tools/semantic_tools.py`、`app/api/routes/dataset_readiness.py` |
-| D5 修复闭环 | `remediation-receipt.v1`：before/after 统一质量画像（bounded ≤400 特征/≤200 样本）+ 预览锚冲突（conflict）+ 修复产物 descriptor 铸造；`resolved` 仅在再评 gate=ready 且 addressed 码清零时成立；unknown → unresolved | `app/services/dataset_semantics/remediation_receipt.py`，接工具/REST/artifact metadata |
+| D5 修复闭环 | `remediation-receipt.v1`：before/after 统一质量画像（单趟有界 ≤50k 行步长采样；值样本 ≤200/字段）+ 预览锚冲突（conflict）+ 修复产物 descriptor 铸造；`resolved` 仅在再评 gate=ready 且 addressed 码清零时成立；unknown → unresolved | `app/services/dataset_semantics/remediation_receipt.py`，接工具/REST/artifact metadata |
 | D6 执行面证据 | overlay 双层 preflight（与 spatial_join 同款）；temporal_change 跨快照量纲裁决（field_missing/kind_changed/unit_changed/scale_suspect≥100×/unverified/consistent）；zonal 栅格侧有界元数据（crs/分辨率/nodata/对齐/非面积加权披露） | `app/tools/{advanced_spatial,temporal_tools}.py` |
 | D7 出版披露 | `publication-readiness.v1`：逐 geojson 源对账记录面指纹 vs store 当前头（fresh/stale/descriptor_missing/not_ref），fail-open 不阻断但 stale 不静默 | `app/services/publication_export.py`、series 出版链 |
 | D8 预检诚实化 | CRS 前缀归一（OGC:CRS84/URN 等价 EPSG:4326）；反经线贴边 bbox 降级 unknown；分类/序数字段不参与单位冲突判据 | `app/services/dataset_semantics/preflight.py` |
@@ -52,7 +52,7 @@
 ## 后果
 
 - 修复/量测/出版三条链首次共享同一 readiness 证据面；
-- 代价：修复与抽样多一次 bounded 扫描（≤400 特征，独立于修复本身的扫描），
+- 代价：修复与抽样多一次有界扫描（单趟 ≤50k 行步长采样，独立于修复本身的扫描），
   以 `evidence_tier` 披露；纯 metadata 路径不扫描数据；
 - 回退：revert 本 PR，无 schema 迁移（全部加性）。
 

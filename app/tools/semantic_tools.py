@@ -623,7 +623,7 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
                 },
                 "include_sampling": {
                     "type": "boolean",
-                    "description": "Run bounded-sample quality profiling (≤4 refs, ≤400 features each)",
+                    "description": "Run bounded-sample quality profiling (≤4 refs; single-pass ≤50k rows each)",
                 },
             },
         },

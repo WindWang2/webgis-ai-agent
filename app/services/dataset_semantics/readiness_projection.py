@@ -11,8 +11,9 @@ Agent 工具（``inspect_dataset_readiness``）消费同一函数、同一词表
 - 多数据预检：``preflight_multi_dataset`` —— 本投影**显式传入**
   ``analysis_kind`` 与 ``task_scope``（修复 2026-12-01 基线发现的生产
   休眠：唯一既有调用点从不传这两个参数，导致密度/范围判据不可达）；
-- 质量画像（可选 tier-2）：``build_profile_for_payload`` 有界抽样
-  （≤400 特征/≤200 样本/≤256 字段），逐 ref gate 四态。
+- 质量画像（可选 tier-2）：``build_profile_for_payload`` 单趟有界扫描
+  （≤50k 行确定性步长采样；值样本 ≤200/字段、字段 ≤256），逐 ref
+  gate 四态。
 
 证据分级诚实标注（``evidence_tiers``）：descriptor/preflight = metadata；
 quality = bounded_sample（仅 opt-in）或 not_run。证据不足 → unknown，
@@ -37,7 +38,7 @@ PROJECTION_VERSION = "dataset-readiness.v1"
 MAX_PROJECTION_REFS = 16
 MAX_PROJECTION_ROLES = 8
 MAX_REASON_CODES = 16
-#: tier-2 抽样成本帽：最多对多少个 ref 跑质量画像（每次 ≤400 特征扫描）。
+#: tier-2 抽样成本帽：最多对多少个 ref 跑质量画像（每次单趟 ≤50k 行）。
 MAX_SAMPLING_REFS = 4
 
 VERDICT_READY = "ready"
