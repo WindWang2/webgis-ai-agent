@@ -27,6 +27,9 @@ MAX_SELECTED_IDS = 32
 _AUTHOR_CONTEXTS: "Dict[str, Dict[str, Any]]" = {}
 #: 插入序即淘汰序（超过上限先清最旧会话）。
 _SESSION_ORDER: "List[str]" = []
+#: clear 后保留的有界序号墓碑：迟到的旧 POST 不能复活已关闭编辑现场。
+_CLEARED_SEQUENCES: "Dict[str, int]" = {}
+_CLEARED_ORDER: "List[str]" = []
 
 
 class AuthorContextError(Exception):
@@ -51,6 +54,24 @@ def _normalize_ids(raw: Any) -> List[str]:
         if item not in out:
             out.append(item)
     return out
+
+
+def _remember_cleared_sequence(session_id: str, sequence: int) -> int:
+    previous = _CLEARED_SEQUENCES.get(session_id)
+    tombstone = max(sequence, previous) if previous is not None else sequence
+    if session_id not in _CLEARED_SEQUENCES:
+        _CLEARED_ORDER.append(session_id)
+        while len(_CLEARED_ORDER) > MAX_AUTHOR_CONTEXT_SESSIONS:
+            oldest = _CLEARED_ORDER.pop(0)
+            _CLEARED_SEQUENCES.pop(oldest, None)
+    _CLEARED_SEQUENCES[session_id] = tombstone
+    return tombstone
+
+
+def _forget_cleared_sequence(session_id: str) -> None:
+    _CLEARED_SEQUENCES.pop(session_id, None)
+    if session_id in _CLEARED_ORDER:
+        _CLEARED_ORDER.remove(session_id)
 
 
 def publish(session_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -84,6 +105,16 @@ def publish(session_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         raise AuthorContextError(
             "AUTHOR_CONTEXT_STALE_SEQUENCE",
             f"sequence {sequence} is older than {previous_sequence}")
+    tombstone = _CLEARED_SEQUENCES.get(session_id)
+    if tombstone is not None:
+        if sequence is None:
+            raise AuthorContextError(
+                "AUTHOR_CONTEXT_SEQUENCE_REQUIRED",
+                "sequence is required after author context was cleared")
+        if sequence <= tombstone:
+            raise AuthorContextError(
+                "AUTHOR_CONTEXT_STALE_SEQUENCE",
+                f"sequence {sequence} must be greater than cleared sequence {tombstone}")
     entry: Dict[str, Any] = {
         "page_id": str(page_id or ""),
         "selected_ids": selected_ids,
@@ -93,6 +124,7 @@ def publish(session_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         "sequence": sequence if sequence is not None else previous_sequence,
         "published_at": int(time.time()),
     }
+    _forget_cleared_sequence(session_id)
     if session_id not in _AUTHOR_CONTEXTS:
         _SESSION_ORDER.append(session_id)
         while len(_SESSION_ORDER) > MAX_AUTHOR_CONTEXT_SESSIONS:
@@ -103,17 +135,26 @@ def publish(session_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def clear(session_id: str) -> Dict[str, Any]:
-    """会话切换/关闭时清除（幂等）。"""
-    _AUTHOR_CONTEXTS.pop(session_id or "", None)
-    if session_id in _SESSION_ORDER:
-        _SESSION_ORDER.remove(session_id)
-    return {"success": True, "cleared": True}
+    """会话切换/关闭时清除（幂等），并保留序号墓碑拒绝迟到发布。"""
+    sid = session_id or ""
+    entry = _AUTHOR_CONTEXTS.pop(sid, None)
+    if sid in _SESSION_ORDER:
+        _SESSION_ORDER.remove(sid)
+    if not sid:
+        return {"success": True, "cleared": True}
+    sequence = entry.get("sequence") if isinstance(entry, dict) else None
+    if not isinstance(sequence, int) or isinstance(sequence, bool):
+        sequence = _CLEARED_SEQUENCES.get(sid, -1)
+    tombstone = _remember_cleared_sequence(sid, sequence)
+    return {"success": True, "cleared": True, "sequence_tombstone": tombstone}
 
 
 def reset_for_tests() -> None:
     """测试隔离入口（生产不可用）。"""
     _AUTHOR_CONTEXTS.clear()
     _SESSION_ORDER.clear()
+    _CLEARED_SEQUENCES.clear()
+    _CLEARED_ORDER.clear()
 
 
 def peek(session_id: str) -> Optional[Dict[str, Any]]:

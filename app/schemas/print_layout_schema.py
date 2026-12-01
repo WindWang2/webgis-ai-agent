@@ -42,7 +42,7 @@ class PrintLayoutInspectResponse(BaseModel):
     schema_version: Optional[str] = None
     note: Optional[str] = None
     code: Optional[str] = None
-    locks: Dict[str, Any] = Field(default_factory=dict)
+    locks: List[str] = Field(default_factory=list)
     font_asset_version: Optional[str] = None
     mapspec_revision: Optional[int] = None
     plan: Optional[Dict[str, Any]] = None
@@ -88,7 +88,7 @@ class PrintLayoutProposalReceipt(BaseModel):
     issues: List[Dict[str, Any]] = Field(default_factory=list)
     changes: List[Dict[str, Any]] = Field(default_factory=list)
     skipped_locked: List[Any] = Field(default_factory=list)
-    locks: Optional[Dict[str, Any]] = None
+    locks: List[str] = Field(default_factory=list)
     adopted_values: Optional[Dict[str, Any]] = None
     validation: Optional[Dict[str, Any]] = None
     mutation_revision: Optional[int] = None

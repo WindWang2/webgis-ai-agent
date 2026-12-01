@@ -84,3 +84,11 @@ TS2399×3 —— master 上已存在（在 raster-cube worktree 上同样复现�
 - j54：**2 passed**（Escape 现在同时关闭 modal；旅程验证关闭后可直接重开）
 - tsc：干净（j28 既有基线错误除外）
 - eslint / ruff（本线文件）：全部通过
+
+## R2 修复后最终门禁
+
+- 后端 G34 + 真实 HTTP 契约：**98 passed**
+- 前端本域 + i18n：**170 passed / 17 files**
+- j54：**2 passed**
+- app tsc 与 test tsc：无本线错误（j28 等既有基线除外）
+- eslint / ruff（本线文件）：全部通过

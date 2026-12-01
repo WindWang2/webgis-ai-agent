@@ -25,3 +25,12 @@ R2 采用轮换独立审查（reviewer 复审非本人实现的修复）。
 ## 状态
 
 修复进行中。必须重新运行真实 HTTP 契约、后端全量、前端核心与浏览器旅程，并由未实现该轮修复的 reviewer 再做一次独立复核；在此之前不得标 ready。
+
+## R2 修复验证
+
+- 所有 POST 路由 query/body session 绑定；真实 ASGI HTTP 契约测试覆盖 locks List 与 mismatch 拒绝。
+- apply 逐启用页校验有效 text/font/legend/frame；部分页 override 与前端合并语义对齐；重复/orphan override 拒绝。
+- author-context clear tombstone；前端高水位时间戳 + abort signal。
+- rebase 使用完整支持集三方合并（fresh 为底，仅应用 local-vs-base delta），冲突/结构变化拒绝且保留草稿；迟到 rebase 保留新编辑。
+- overlay 页有效纸张、stale preview busy、propose 代次、多选 nudge 共享 clamp、非帧编辑清空草稿 undo、权威锁传入 diff。
+- 验证：后端 **98 passed**；前端 **170 passed / 17 files**；j54 **2 passed**；app/test tsc 无本线错误；eslint/ruff 本线文件全绿。

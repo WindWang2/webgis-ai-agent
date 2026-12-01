@@ -308,7 +308,7 @@ export type PrintLayoutAction =
   | { type: 'page-switch'; pageId: string }
   | { type: 'gesture-begin' }
   | { type: 'gesture-ghost'; frames: Record<string, FrameMm> }
-  | { type: 'gesture-commit'; frames: Record<string, FrameMm>; pageId: string }
+  | { type: 'gesture-commit'; frames: Record<string, FrameMm>; pageId?: string }
   | { type: 'gesture-cancel' }
   | { type: 'undo-draft' }
   | { type: 'redo-draft' }
@@ -318,6 +318,7 @@ export type PrintLayoutAction =
       fingerprint: string; generation: number }
   | { type: 'preview-failed'; error: string; generation: number;
       fontUnavailable?: boolean }
+  | { type: 'preview-stale'; generation: number }
   | { type: 'apply-start' }
   | { type: 'apply-ok'; plan: PrintLayoutV1; revision: number }
   | { type: 'apply-ok-preserve-draft'; plan: PrintLayoutV1; revision: number }
@@ -479,15 +480,20 @@ export function reducePrintLayout(
       return { ...state, phase: 'failed', busy: false, errors: [action.error] };
     case 'select':
       return { ...state, selectedIds: action.ids };
-    case 'patch-component':
-      return patchComponentState(state, action.id, action.patch);
-    case 'patch-component-page':
-      return patchPageComponentState(state, action.id, action.patch, action.pageId);
+    case 'patch-component': {
+      const patched = patchComponentState(state, action.id, action.patch);
+      return patched === state ? state : { ...patched, draftUndo: [], draftRedo: [] };
+    }
+    case 'patch-component-page': {
+      const patched = patchPageComponentState(state, action.id, action.patch, action.pageId);
+      return patched === state ? state : { ...patched, draftUndo: [], draftRedo: [] };
+    }
     case 'patch-plan': {
       if (!state.draft) return state;
       return {
         ...state, draft: { ...structuredClone(state.draft), ...action.patch },
         phase: 'draft', previewSvg: null, errors: [],
+        draftUndo: [], draftRedo: [],
       };
     }
     case 'init-draft':
@@ -496,6 +502,7 @@ export function reducePrintLayout(
       return {
         ...state, draft: structuredClone(action.plan),
         phase: 'draft', previewSvg: null, errors: [],
+        draftUndo: [], draftRedo: [],
       };
     case 'restore-committed':
       return {
@@ -621,6 +628,14 @@ export function reducePrintLayout(
         ...state, busy: false,
         phase: action.fontUnavailable ? 'font_unavailable' : 'blocked',
         errors: [action.error], previewSvg: null,
+      };
+    case 'preview-stale':
+      if (action.generation !== state.generation) return state;
+      return {
+        ...state, busy: false,
+        phase: state.phase === 'preview'
+          ? (isDraftDirty(state.committed, state.draft) ? 'draft' : 'committed')
+          : state.phase,
       };
     case 'apply-start':
       return { ...state, busy: true, errors: [] };

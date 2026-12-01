@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultPrintLayout, type PrintLayoutV1 } from './contracts';
-import { diffPageOverrides, diffPlanChanges, diffPlans } from './plan-diff';
+import { diffPageOverrides, diffPlanChanges, diffPlans, mergePageOverrideDeltas } from './plan-diff';
 
 function clone(plan: PrintLayoutV1): PrintLayoutV1 {
   return structuredClone(plan);
@@ -187,6 +187,49 @@ describe('G34 plan diff → minimal operations', () => {
     expect(draft.components.find((c) => c.id === 'title')?.z).toBe(4);
   });
 
+  it('authoritative workbench locks prevent reorder even when component projection is stale', () => {
+    const committed = defaultPrintLayout();
+    const draft = clone(committed);
+    draft.components[0].z = 1;
+    draft.components[1].z = 0;
+    draft.components[2].z = 2;
+    draft.components[3].z = 3;
+    draft.components[4].z = 4;
+    expect(draft.components[0].locked).toBe(false);
+    const r = diffPlans(committed, draft, ['title']);
+    expect(r.fallbackReplace).toBe(true);
+    expect(r.operations).toEqual([]);
+    expect(r.replacementPlan?.components.find((c) => c.id === 'title')?.z).toBe(0);
+  });
+
+  it('authoritative locks block reorder targets even when the locked z is unchanged', () => {
+    const committed = defaultPrintLayout();
+    const draft = clone(committed);
+    draft.components[0].z = 1;
+    draft.components[1].z = 0;
+    draft.components[2].z = 2;
+    draft.components[3].z = 3;
+    draft.components[4].z = 4;
+    const r = diffPlans(committed, draft, new Set(['map']));
+    expect(r.fallbackReplace).toBe(true);
+    expect(r.operations).toEqual([]);
+    expect(r.replacementPlan?.components.find((c) => c.id === 'map')?.z).toBe(0);
+  });
+
+  it('authoritative locks use bidirectional workbench family matching', () => {
+    const committed = defaultPrintLayout();
+    committed.components[2].id = 'legend__v2';
+    const draft = clone(committed);
+    draft.components[0].z = 1;
+    draft.components[1].z = 0;
+    draft.components[2].z = 2;
+    draft.components[3].z = 3;
+    draft.components[4].z = 4;
+    const r = diffPlanChanges(committed, draft, 32, ['legend']);
+    expect(r.fallbackReplace).toBe(true);
+    expect(r.replacementPlan?.components.find((c) => c.id === 'legend__v2')?.z).toBe(0);
+  });
+
   it('more than 32 ops degrades to a single replace_plan', () => {
     const committed = defaultPrintLayout();
     const draft = clone(committed);
@@ -207,6 +250,219 @@ describe('G34 plan diff → minimal operations', () => {
     const r = diffPlans(committed, draft);
     expect(r.fallbackReplace).toBe(true);
     expect(r.operations).toEqual([]);
+  });
+});
+
+describe('G34 three-way page override merge', () => {
+  function withPages(overrides: PrintLayoutV1['atlas']['pages'][number]['overrides'][] = [[], []]) {
+    const plan = defaultPrintLayout();
+    plan.atlas.pages = overrides.map((pageOverrides, index) => ({
+      page_id: `p${index + 1}`, enabled: true, order: index + 1,
+      title: `Page ${index + 1}`, overrides: pageOverrides, binding_digest: `d${index + 1}`,
+    }));
+    return plan;
+  }
+
+  it('merges a local base frame change while preserving external title text', () => {
+    const base = defaultPrintLayout();
+    const local = clone(base);
+    local.components[1].frame = { x: 20, y: 40, width: 270, height: 150 };
+    const fresh = clone(base);
+    fresh.components[0].text = {
+      ...fresh.components[0].text!, mode: 'literal', value: 'external title',
+    };
+    const merged = mergePageOverrideDeltas(base, local, fresh);
+    expect(merged?.plan.components[1].frame).toEqual(local.components[1].frame);
+    expect(merged?.plan.components[0].text?.value).toBe('external title');
+  });
+
+  it('merges local paper changes while preserving external component changes', () => {
+    const base = defaultPrintLayout();
+    const local = clone(base);
+    local.paper = { profile: 'a3_landscape', width_mm: 420, height_mm: 297, orientation: 'landscape' };
+    const fresh = clone(base);
+    fresh.components[2].frame = { x: 25, y: 180, width: 100, height: 20 };
+    const merged = mergePageOverrideDeltas(base, local, fresh);
+    expect(merged?.plan.paper).toEqual(local.paper);
+    expect(merged?.plan.components[2].frame).toEqual(fresh.components[2].frame);
+  });
+
+  it('returns null when fresh changed a z that local also changed', () => {
+    const base = defaultPrintLayout();
+    const local = clone(base);
+    local.components[0].z = 1;
+    local.components[1].z = 0;
+    const fresh = clone(base);
+    fresh.components[0].z = 2;
+    expect(mergePageOverrideDeltas(base, local, fresh)).toBeNull();
+  });
+
+  it('preserves fresh added components while applying local field changes', () => {
+    const base = defaultPrintLayout();
+    const local = clone(base);
+    local.components[1].frame.x = 20;
+    const fresh = clone(base);
+    fresh.components.push({
+      id: 'north', kind: 'north_arrow', frame: { x: 260, y: 10, width: 20, height: 20 },
+      z: 5, locked: false, visible: true,
+    });
+    const merged = mergePageOverrideDeltas(base, local, fresh);
+    expect(merged?.plan.components.find((c) => c.id === 'north')).toEqual(fresh.components[5]);
+    expect(merged?.plan.components[1].frame.x).toBe(20);
+  });
+
+  it('rejects local structural component changes', () => {
+    const base = defaultPrintLayout();
+    const local = clone(base);
+    local.components.push({
+      id: 'north', kind: 'north_arrow', frame: { x: 260, y: 10, width: 20, height: 20 },
+      z: 5, locked: false, visible: true,
+    });
+    expect(mergePageOverrideDeltas(base, local, clone(base))).toBeNull();
+  });
+
+  it('merges local map_slot and group_id fields while preserving fresh unrelated fields', () => {
+    const base = defaultPrintLayout();
+    const local = clone(base);
+    local.components[1].map_slot = { fit: 'crop' };
+    local.components[0].group_id = 'header-group';
+    const fresh = clone(base);
+    fresh.components[1].visible = false;
+    const merged = mergePageOverrideDeltas(base, local, fresh);
+    expect(merged?.plan.components[1].map_slot?.fit).toBe('crop');
+    expect(merged?.plan.components[1].visible).toBe(false);
+    expect(merged?.plan.components[0].group_id).toBe('header-group');
+  });
+
+  it('preserves fresh unrelated component overrides on the same page', () => {
+    const base = withPages([[
+      { component_id: 'title', visible: false },
+    ], []]);
+    const local = clone(base);
+    local.atlas.pages[0].overrides.push({
+      component_id: 'legend', frame: { x: 180, y: 150, width: 100, height: 40 },
+    });
+    const fresh = clone(base);
+    fresh.atlas.pages[0].overrides.push({ component_id: 'scale', visible: false });
+
+    const merged = mergePageOverrideDeltas(base, local, fresh);
+    expect(merged?.changedPageIds).toEqual(['p1']);
+    expect(merged?.plan.atlas.pages[0].overrides).toEqual([
+      { component_id: 'title', visible: false },
+      { component_id: 'scale', visible: false },
+      { component_id: 'legend', frame: { x: 180, y: 150, width: 100, height: 40 } },
+    ]);
+    expect(merged?.plan.atlas.pages[1].overrides).toEqual([]);
+  });
+
+  it('preserves a fresh unrelated field on the same component', () => {
+    const base = withPages([[
+      { component_id: 'legend', frame: { x: 15, y: 186, width: 110, height: 14 }, visible: true },
+    ]]);
+    const local = clone(base);
+    local.atlas.pages[0].overrides[0].frame = { x: 30, y: 180, width: 100, height: 20 };
+    const fresh = clone(base);
+    fresh.atlas.pages[0].overrides[0].visible = false;
+
+    const merged = mergePageOverrideDeltas(base, local, fresh);
+    expect(merged?.plan.atlas.pages[0].overrides[0]).toEqual({
+      component_id: 'legend', frame: { x: 30, y: 180, width: 100, height: 20 }, visible: false,
+    });
+  });
+
+  it('applies local field deletion without disturbing fresh fields', () => {
+    const base = withPages([[
+      { component_id: 'legend', frame: { x: 15, y: 186, width: 110, height: 14 }, visible: false },
+    ]]);
+    const local = clone(base);
+    delete local.atlas.pages[0].overrides[0].visible;
+    const fresh = clone(base);
+    fresh.atlas.pages[0].overrides[0].frame = { x: 20, y: 180, width: 100, height: 20 };
+
+    const merged = mergePageOverrideDeltas(base, local, fresh);
+    expect(merged?.plan.atlas.pages[0].overrides[0]).toEqual({
+      component_id: 'legend', frame: { x: 20, y: 180, width: 100, height: 20 },
+    });
+  });
+
+  it('creates a local override and preserves fresh fields on that component', () => {
+    const base = withPages();
+    const local = clone(base);
+    local.atlas.pages[0].overrides.push({
+      component_id: 'legend', frame: { x: 30, y: 180, width: 100, height: 20 },
+    });
+    const fresh = clone(base);
+    fresh.atlas.pages[0].overrides.push({ component_id: 'legend', visible: false });
+
+    const merged = mergePageOverrideDeltas(base, local, fresh);
+    expect(merged?.plan.atlas.pages[0].overrides).toEqual([{
+      component_id: 'legend', visible: false,
+      frame: { x: 30, y: 180, width: 100, height: 20 },
+    }]);
+  });
+
+  it('deletes a whole local override when fresh did not change it', () => {
+    const base = withPages([[
+      { component_id: 'legend', frame: { x: 15, y: 186, width: 110, height: 14 }, visible: false },
+      { component_id: 'title', visible: true },
+    ]]);
+    const local = clone(base);
+    local.atlas.pages[0].overrides = local.atlas.pages[0].overrides.filter(
+      (override) => override.component_id !== 'legend');
+    const fresh = clone(base);
+    fresh.atlas.pages[0].overrides[1].visible = false;
+
+    const merged = mergePageOverrideDeltas(base, local, fresh);
+    expect(merged?.plan.atlas.pages[0].overrides).toEqual([
+      { component_id: 'title', visible: false },
+    ]);
+  });
+
+  it('returns null on a same-field conflict instead of losing either edit', () => {
+    const base = withPages([[
+      { component_id: 'legend', frame: { x: 15, y: 186, width: 110, height: 14 } },
+    ]]);
+    const local = clone(base);
+    local.atlas.pages[0].overrides[0].frame = { x: 30, y: 180, width: 100, height: 20 };
+    const fresh = clone(base);
+    fresh.atlas.pages[0].overrides[0].frame = { x: 40, y: 170, width: 90, height: 25 };
+    expect(mergePageOverrideDeltas(base, local, fresh)).toBeNull();
+  });
+
+  it('returns null for unsafe page set or metadata changes', () => {
+    const base = withPages();
+    const local = clone(base);
+    const fresh = clone(base);
+    fresh.atlas.pages[0].title = 'External rename';
+    expect(mergePageOverrideDeltas(base, local, fresh)).toBeNull();
+
+    const added = clone(base);
+    added.atlas.pages.push({
+      page_id: 'p3', enabled: true, order: 3, title: '', overrides: [], binding_digest: '',
+    });
+    expect(mergePageOverrideDeltas(base, local, added)).toBeNull();
+    expect(mergePageOverrideDeltas(base, added, fresh)).toBeNull();
+  });
+
+  it('reports only pages whose merged overrides differ from fresh', () => {
+    const base = withPages();
+    const local = clone(base);
+    local.atlas.pages[1].overrides.push({ component_id: 'scale', visible: false });
+    const fresh = clone(base);
+    fresh.atlas.pages[0].overrides.push({ component_id: 'title', visible: false });
+    const merged = mergePageOverrideDeltas(base, local, fresh);
+    expect(merged?.changedPageIds).toEqual(['p2']);
+    expect(merged?.plan.atlas.pages[0].overrides).toEqual(fresh.atlas.pages[0].overrides);
+  });
+
+  it('rejects duplicate component override ids as ambiguous', () => {
+    const base = withPages();
+    const local = clone(base);
+    local.atlas.pages[0].overrides.push(
+      { component_id: 'legend', visible: false },
+      { component_id: 'legend', visible: true },
+    );
+    expect(mergePageOverrideDeltas(base, local, clone(base))).toBeNull();
   });
 });
 

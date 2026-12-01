@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import hashlib
+import json
 import re
 import subprocess
 import tempfile
@@ -31,7 +32,7 @@ from app.services.print_layout_authoring.fonts import (
     FONT_IDS, font_asset_version, font_resource_status,
 )
 from app.services.print_layout_authoring.pages import (
-    page_plan, sync_pages,
+    page_numbering, page_plan, sync_pages,
 )
 from app.services.print_layout_authoring.units import (
     clamp_dpi, mm_to_sample_px, units_corpus,
@@ -238,6 +239,73 @@ async def prepare_pages(session_id: str, atlas: Any = None) -> Dict[str, Any]:
     }
 
 
+def _page_validation_issue(issue: Dict[str, Any], default_page_id: str) -> Dict[str, Any]:
+    """Attach the real page identity to a typed validation issue."""
+    out = dict(issue)
+    message = str(out.get("message") or "")
+    page_id = default_page_id
+    marker = " on page "
+    if marker in message:
+        page_id = message.split(marker, 1)[1].split(" (", 1)[0]
+    out["page_id"] = page_id
+    return out
+
+
+def _validate_candidate_all_pages(mapspec: Dict[str, Any], plan: Dict[str, Any],
+                                  *, dpi: int) -> Dict[str, Any]:
+    """Validate base plus every enabled page's effective authoring semantics.
+
+    ``validate_authoring(page_id=...)`` resolves the same page overrides used by
+    preview/export for text, font, legend and map-slot checks; model validation
+    inside it also rechecks effective frame bounds. Issues are aggregated with
+    explicit page_id so a bad page cannot be hidden by a valid base plan.
+    """
+    base = validate_authoring(mapspec, plan, dpi=dpi)
+    errors: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, Any]] = []
+    seen_errors: set[str] = set()
+    seen_warnings: set[str] = set()
+
+    def add(bucket: List[Dict[str, Any]], seen: set[str],
+            issue: Dict[str, Any], page_id: str) -> None:
+        normalized = _page_validation_issue(issue, page_id)
+        key = json.dumps(normalized, ensure_ascii=False, sort_keys=True, default=str)
+        if key not in seen:
+            seen.add(key)
+            bucket.append(normalized)
+
+    for issue in base["errors"]:
+        add(errors, seen_errors, issue, "")
+    for issue in base["warnings"]:
+        add(warnings, seen_warnings, issue, "")
+
+    numbering = page_numbering(plan)
+    for row in numbering["toc"]:
+        page_id = str(row["page_id"])
+        report = validate_authoring(
+            mapspec, plan, dpi=dpi, page_id=page_id,
+            page_number=int(row["page_number"]),
+            page_count=int(numbering["page_count"]),
+        )
+        for issue in report["errors"]:
+            add(errors, seen_errors, issue, page_id)
+        for issue in report["warnings"]:
+            add(warnings, seen_warnings, issue, page_id)
+    pages = [{
+        "page_id": str(row["page_id"]),
+        "ok": not any(i.get("page_id") == str(row["page_id"]) for i in errors),
+        "error_count": sum(i.get("page_id") == str(row["page_id"]) for i in errors),
+        "warning_count": sum(i.get("page_id") == str(row["page_id"]) for i in warnings),
+    } for row in numbering["toc"]]
+    return {
+        **base,
+        "ok": not errors,
+        "errors": errors,
+        "warnings": warnings,
+        "pages": pages,
+    }
+
+
 def _evaluate(mapspec: Dict[str, Any], plan: Dict[str, Any],
               ops: Any, *, dpi: int = 300,
               allow_empty: bool = False) -> Dict[str, Any]:
@@ -262,7 +330,7 @@ def _evaluate(mapspec: Dict[str, Any], plan: Dict[str, Any],
                 "code": result["issues"][0]["code"] if result["issues"] else "INVALID_PROPOSAL",
                 "issues": result["issues"], "changes": [], "skipped_locked": []}
     candidate = result["plan"]
-    report = validate_authoring(mapspec, candidate, dpi=dpi)
+    report = _validate_candidate_all_pages(mapspec, candidate, dpi=dpi)
     first_error = next((e for e in report["errors"] if e), {})
     return {
         "success": True, "status": "validated" if report["ok"] else "blocked",

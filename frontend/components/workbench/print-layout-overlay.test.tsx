@@ -28,7 +28,7 @@ function pointerEvent(
 }
 
 function firePointer(
-  node: Element, type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  node: Node, type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
   opts: { pointerId?: number; clientX?: number; clientY?: number; button?: number; isPrimary?: boolean; shiftKey?: boolean },
 ): boolean {
   return fireEvent(node, pointerEvent(type, opts));
@@ -144,7 +144,7 @@ describe('PrintLayoutOverlay (WP2 direct manipulation)', () => {
     firePointer(root, 'pointerup', { clientX: 70, clientY: 46 });
     expect(trace.join(' | ')).not.toContain('windowerr');
     expect(onCommit).toHaveBeenCalledTimes(1);
-    const frames = onCommit.mock.calls[0][0] as Record<string, { x: number; y: number }>;
+    const frames = onCommit.mock.calls[0][0] as Record<string, { x: number; y: number; width: number }>;
     // title 起始 (15,10)；位移 = (70-30)/2=20mm, (46-20)/2=13mm → (35,23)
     expect(frames.title.x).toBe(35);
     expect(frames.title.y).toBe(23);
@@ -161,7 +161,7 @@ describe('PrintLayoutOverlay (WP2 direct manipulation)', () => {
     // No rAF flush: the final position exists only on pointerup.
     firePointer(root, 'pointerup', { clientX: 70, clientY: 46 });
     expect(onCommit).toHaveBeenCalledTimes(1);
-    const frames = onCommit.mock.calls[0][0] as Record<string, { x: number; y: number }>;
+    const frames = onCommit.mock.calls[0][0] as Record<string, { x: number; y: number; width: number }>;
     expect(frames.title).toMatchObject({ x: 35, y: 23 });
   });
 
@@ -390,7 +390,7 @@ describe('PrintLayoutOverlay (WP2 direct manipulation)', () => {
     firePointer(root, 'pointermove', { clientX: 50, clientY: 30 });
     firePointer(root, 'pointerup', { clientX: 50, clientY: 30 });
     expect(onCommit).toHaveBeenCalledTimes(1);
-    const frames = onCommit.mock.calls[0][0] as Record<string, { x: number; y: number }>;
+    const frames = onCommit.mock.calls[0][0] as Record<string, { x: number; y: number; width: number }>;
     expect(Object.keys(frames).sort()).toEqual(['legend', 'title']);
     expect(frames.title.x).toBe(25);   // 15 + 10
     expect(frames.legend.x).toBe(25);  // 15 + 10（同 delta）

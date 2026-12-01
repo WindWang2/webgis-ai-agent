@@ -15,9 +15,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.lib.cartography.print_layout_schema import validate_print_layout
+from app.lib.cartography.print_layout_schema import (
+    PrintLayoutV1, empty_print_layout, validate_print_layout,
+)
 from app.services.mapspec_store import mapspec_store
-from app.services.print_layout_authoring import operations, service
+from app.services.print_layout_authoring import operations, service, validate as validate_mod
+from app.services.print_layout_authoring.pages import apply_page_overrides, page_plan
 
 
 async def _seed_with_plan(sid: str) -> int:
@@ -147,6 +150,199 @@ def test_p1d_disabled_page_geometry_is_not_validated_and_old_plans_are_unchanged
     legacy_before = copy.deepcopy(legacy)
     assert validate_print_layout(legacy).ok is True
     assert legacy == legacy_before
+
+
+def _validation_mapspec() -> dict:
+    return {
+        "version": "2.1", "layers": [], "sources": {},
+        "view": {"bounds": [100.0, 20.0, 110.0, 30.0]},
+    }
+
+
+def test_p1e_partial_page_overrides_merge_with_base_in_all_consumers():
+    components = [{
+        "id": "title", "kind": "title",
+        "frame": {"x": 15.0, "y": 10.0, "width": 180.0, "height": 18.0},
+        "typography": {"size_pt": 18.0, "align": "left", "overflow_policy": "expand"},
+        "text": {"mode": "binding", "value": "", "binding": "map_title", "format": "plain"},
+    }, {
+        "id": "legend", "kind": "legend",
+        "frame": {"x": 15.0, "y": 186.0, "width": 110.0, "height": 14.0},
+        "legend": {"columns": 1, "column_gap_mm": 4.0},
+    }]
+    page = {
+        "page_id": "p2", "enabled": True, "order": 1,
+        "overrides": [
+            {"component_id": "title", "typography": {"align": "right"},
+             "text": {"mode": "literal", "value": "Page title"}},
+            {"component_id": "legend", "legend": {"columns": 3}},
+        ],
+    }
+    effective = apply_page_overrides(components, page)
+    title = effective[0]
+    assert title["typography"] == {
+        "size_pt": 18.0, "align": "right", "overflow_policy": "expand",
+    }
+    assert title["text"] == {
+        "mode": "literal", "value": "Page title", "binding": "map_title", "format": "plain",
+    }
+    assert effective[1]["legend"] == {"columns": 3, "column_gap_mm": 4.0}
+
+    plan = {
+        "paper": {"width_mm": 297.0, "height_mm": 210.0},
+        "safe_area": {"top": 5.0, "right": 5.0, "bottom": 5.0, "left": 5.0},
+        "components": components, "legend_defaults": {},
+        "atlas": {"pages": [page], "toc": False, "page_number_start": 1},
+    }
+    assert page_plan(plan, "p2")["components"] == effective
+
+
+def test_p1f_plan_validator_rejects_duplicate_and_orphan_override_ids():
+    duplicate = _page_geometry_plan()
+    duplicate["atlas"]["pages"][0]["overrides"] = [
+        {"component_id": "map", "frame": {"x": 20.0, "y": 34.0, "width": 50.0, "height": 40.0}},
+        {"component_id": "map", "visible": False},
+    ]
+    with pytest.raises(ValueError, match="duplicate override component_id"):
+        PrintLayoutV1.model_validate(duplicate)
+    verdict = validate_print_layout(duplicate)
+    assert verdict.ok is False
+    assert "duplicate override component_id" in verdict.issues[0].message
+
+    orphan = _page_geometry_plan()
+    orphan["atlas"]["pages"][0]["overrides"] = [{"component_id": "ghost", "visible": False}]
+    with pytest.raises(ValueError, match="orphan override component_id"):
+        PrintLayoutV1.model_validate(orphan)
+    verdict = validate_print_layout(orphan)
+    assert verdict.ok is False
+    assert "orphan override component_id" in verdict.issues[0].message
+
+
+def test_p1g_evaluate_aggregates_page_text_overflow_and_is_zero_write():
+    plan = empty_print_layout()
+    plan["atlas"] = {"pages": [{
+        "page_id": "p2", "enabled": True, "order": 1,
+        "overrides": [{
+            "component_id": "title",
+            "frame": {"x": 15.0, "y": 10.0, "width": 5.0, "height": 5.0},
+            "typography": {"overflow_policy": "block"},
+            "text": {"mode": "literal", "value": "This text cannot fit in the tiny page frame"},
+        }],
+    }], "toc": False, "page_number_start": 1}
+    before = copy.deepcopy(plan)
+    result = service._evaluate(_validation_mapspec(), plan, [], allow_empty=True)
+    assert result["status"] == "blocked"
+    assert any(i["code"] == "TEXT_OVERFLOW_BLOCKED" and i.get("page_id") == "p2"
+               for i in result["issues"]), result
+    assert plan == before
+
+
+def test_p1h_evaluate_aggregates_page_font_issues(monkeypatch):
+    original = validate_mod.resolve_font
+
+    def resolve(font_id, weight, style):
+        report = original(font_id, weight, style)
+        if font_id == "dejavu-sans":
+            report = {**report, "available": False}
+        return report
+
+    monkeypatch.setattr(validate_mod, "resolve_font", resolve)
+    plan = empty_print_layout()
+    plan["atlas"] = {"pages": [{
+        "page_id": "p2", "enabled": True, "order": 1,
+        "overrides": [{"component_id": "title", "typography": {"font_id": "dejavu-sans"}}],
+    }], "toc": False, "page_number_start": 1}
+    result = service._evaluate(_validation_mapspec(), plan, [], allow_empty=True)
+    assert result["status"] == "blocked"
+    assert any(i["code"] == "FONT_RESOURCE_UNAVAILABLE" and i.get("page_id") == "p2"
+               for i in result["issues"]), result
+
+
+def test_p1i_evaluate_aggregates_page_frame_issues():
+    plan = _page_geometry_plan()
+    plan["atlas"]["pages"][0]["overrides"] = [{
+        "component_id": "map",
+        "frame": {"x": 200.0, "y": 34.0, "width": 50.0, "height": 40.0},
+    }]
+    result = service._evaluate(_validation_mapspec(), plan, [], allow_empty=True)
+    assert result["status"] == "blocked"
+    assert any(i["code"] == "PRINT_LAYOUT_FRAME_OUTSIDE_PAPER"
+               and i.get("page_id") == "p2" for i in result["issues"]), result
+
+
+def test_p1j_evaluate_aggregates_page_legend_issues():
+    mapspec = _validation_mapspec()
+    mapspec["layers"] = [{
+        "id": "schools", "type": "circle",
+        "legend_spec": {
+            "type": "categorical", "title": "Schools", "unit": "所",
+            "categories": [
+                {"key": "a", "color": "#225588", "label": "Public"},
+                {"key": "b", "color": "#f59e0b", "label": "Private"},
+            ],
+        },
+    }]
+    plan = empty_print_layout()
+    plan["atlas"] = {"pages": [{
+        "page_id": "p2", "enabled": True, "order": 1,
+        "overrides": [{
+            "component_id": "legend",
+            "frame": {"x": 15.0, "y": 186.0, "width": 20.0, "height": 2.0},
+            "legend": {"continuation": "block"},
+        }],
+    }], "toc": False, "page_number_start": 1}
+    result = service._evaluate(mapspec, plan, [], allow_empty=True)
+    assert result["status"] == "blocked"
+    assert any(i["code"] == "PRINT_LEGEND_OVERFLOW_BLOCKED"
+               and i.get("page_id") == "p2" for i in result["issues"]), result
+
+
+def test_p1k_evaluate_aggregates_multiple_page_issues():
+    plan = empty_print_layout()
+    plan["atlas"] = {"pages": [{
+        "page_id": "p2", "enabled": True, "order": 1,
+        "overrides": [{
+            "component_id": "title",
+            "frame": {"x": 15.0, "y": 10.0, "width": 5.0, "height": 5.0},
+            "typography": {"overflow_policy": "block"},
+            "text": {"mode": "literal", "value": "This text cannot fit in the tiny page frame"},
+        }],
+    }, {
+        "page_id": "p3", "enabled": True, "order": 2, "paper_profile": "a4_portrait",
+        "overrides": [{
+            "component_id": "map",
+            "frame": {"x": 200.0, "y": 34.0, "width": 277.0, "height": 150.0},
+        }],
+    }], "toc": False, "page_number_start": 1}
+    result = service._evaluate(_validation_mapspec(), plan, [], allow_empty=True)
+    assert result["status"] == "blocked"
+    page_ids = {i.get("page_id") for i in result["issues"]}
+    assert {"p2", "p3"} <= page_ids, result
+
+
+async def test_p1l_apply_page_validation_failure_is_zero_write():
+    sid = "g34-wp4-zero-" + uuid.uuid4().hex[:8]
+    await _seed_with_plan(sid)
+    revision = int((await service.inspect(sid))["mapspec_revision"])
+    before = copy.deepcopy(await mapspec_store.get_mapspec(sid))
+    invalid = empty_print_layout()
+    invalid["atlas"] = {"pages": [{
+        "page_id": "p2", "enabled": True, "order": 1,
+        "overrides": [{
+            "component_id": "title",
+            "frame": {"x": 15.0, "y": 10.0, "width": 5.0, "height": 5.0},
+            "typography": {"overflow_policy": "block"},
+            "text": {"mode": "literal", "value": "This text cannot fit in the tiny page frame"},
+        }],
+    }], "toc": False, "page_number_start": 1}
+    rejected = await service.apply(sid, {"operations": [
+        {"op": "replace_plan", "plan": invalid},
+    ]}, expected_revision=revision)
+    assert rejected["committed"] is False
+    assert rejected["code"] == "TEXT_OVERFLOW_BLOCKED"
+    assert any(i.get("page_id") == "p2" for i in rejected["issues"])
+    assert await mapspec_store.get_mapspec(sid) == before
+    assert int((await service.inspect(sid))["mapspec_revision"]) == revision
 
 
 async def test_p2_page_override_isolates_pages_in_real_preview():

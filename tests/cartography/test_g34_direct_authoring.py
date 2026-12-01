@@ -14,15 +14,20 @@ from __future__ import annotations
 import copy
 import uuid
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from httpx import ASGITransport, AsyncClient
 
+from app.api.routes import print_layout as print_layout_route
 from app.api.routes.print_layout import (
     AuthorContextBody,
     clear_author_context,
     publish_author_context,
 )
+from app.core.auth import get_current_user_optional
+from app.services.auth_history_bridge import require_owned_session
 from app.services.mapspec_store import mapspec_store
 from app.services.print_layout_authoring import author_context, service
 
@@ -124,6 +129,36 @@ def test_ac_older_sequence_cannot_overwrite_newer_publish():
         author_context.publish("s1", {"selected_ids": ["title"], "sequence": 7})
 
 
+def test_ac_clear_tombstone_rejects_late_publish_until_higher_sequence():
+    author_context.publish("s1", {"selected_ids": ["legend"], "sequence": 5})
+    cleared = author_context.clear("s1")
+    assert cleared["sequence_tombstone"] == 5
+    assert author_context.clear("s1")["sequence_tombstone"] == 5
+
+    for payload, code in [
+        ({"selected_ids": ["title"]}, "AUTHOR_CONTEXT_SEQUENCE_REQUIRED"),
+        ({"selected_ids": ["title"], "sequence": 4}, "AUTHOR_CONTEXT_STALE_SEQUENCE"),
+        ({"selected_ids": ["title"], "sequence": 5}, "AUTHOR_CONTEXT_STALE_SEQUENCE"),
+    ]:
+        with pytest.raises(author_context.AuthorContextError) as exc:
+            author_context.publish("s1", payload)
+        assert exc.value.code == code
+        assert author_context.peek("s1") is None
+
+    author_context.publish("s1", {"selected_ids": ["scale"], "sequence": 6})
+    assert author_context.peek("s1")["selected_ids"] == ["scale"]
+    assert author_context.peek("s1")["sequence"] == 6
+
+
+def test_ac_cleared_sequence_tombstones_are_bounded_fifo():
+    for i in range(author_context.MAX_AUTHOR_CONTEXT_SESSIONS + 8):
+        author_context.clear(f"cleared-{i}")
+    assert "cleared-0" not in author_context._CLEARED_SEQUENCES
+    assert "cleared-8" in author_context._CLEARED_SEQUENCES
+    assert f"cleared-{author_context.MAX_AUTHOR_CONTEXT_SESSIONS + 7}" in \
+        author_context._CLEARED_SEQUENCES
+
+
 def test_ac_clear_is_idempotent():
     author_context.publish("s1", {"selected_ids": []})
     assert author_context.clear("s1")["success"] is True
@@ -207,6 +242,82 @@ async def test_author_context_routes_use_verified_query_session():
         session_id="s1", owner_token=None, conv=SimpleNamespace(id="s1"))
     assert cleared["cleared"] is True
     assert author_context.peek("s1") is None
+
+
+def _print_layout_http_app() -> FastAPI:
+    app = FastAPI()
+    app.include_router(print_layout_route.router, prefix="/api/v1")
+
+    async def fake_owned(session_id: str):
+        return SimpleNamespace(id=session_id)
+
+    app.dependency_overrides[require_owned_session] = fake_owned
+    app.dependency_overrides[get_current_user_optional] = lambda: None
+    return app
+
+
+@pytest.mark.parametrize(("path", "body", "service_attr"), [
+    ("/propose", {"session_id": "other", "operations": []}, "propose"),
+    ("/apply", {"session_id": "other", "operations": [], "expected_revision": 1}, "apply"),
+    ("/preview", {"session_id": "other"}, "preview"),
+    ("/export", {"session_id": "other", "format": "svg"}, "submit_export"),
+    ("/templates", {"session_id": "other", "action": "scope"}, "templates"),
+    ("/author-context", {"session_id": "other", "selected_ids": []}, None),
+])
+async def test_every_post_route_rejects_body_query_session_mismatch(
+    monkeypatch, path, body, service_attr,
+):
+    mocks = []
+    for attr in ("propose", "apply", "preview", "submit_export", "templates"):
+        mock = AsyncMock()
+        monkeypatch.setattr(print_layout_route.service, attr, mock)
+        mocks.append(mock)
+    publish_mock = AsyncMock()
+    monkeypatch.setattr(author_context, "publish", publish_mock)
+
+    app = _print_layout_http_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            f"/api/v1/print-layout{path}?session_id=s1", json=body)
+    assert response.status_code == 422, response.text
+    expected_code = ("AUTHOR_CONTEXT_SESSION_MISMATCH" if service_attr is None
+                     else "PRINT_LAYOUT_SESSION_MISMATCH")
+    assert response.json()["detail"]["code"] == expected_code
+    for mock in [*mocks, publish_mock]:
+        mock.assert_not_called()
+
+
+async def test_post_route_requires_query_session_id(monkeypatch):
+    propose = AsyncMock()
+    monkeypatch.setattr(print_layout_route.service, "propose", propose)
+    app = _print_layout_http_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/print-layout/propose",
+            json={"session_id": "s1", "operations": []})
+    assert response.status_code == 422, response.text
+    propose.assert_not_called()
+
+
+async def test_http_response_contract_accepts_lock_lists(monkeypatch):
+    monkeypatch.setattr(print_layout_route.service, "inspect", AsyncMock(return_value={
+        "success": True, "status": "configured", "locks": [],
+        "mapspec_revision": 1,
+    }))
+    monkeypatch.setattr(print_layout_route.service, "propose", AsyncMock(return_value={
+        "success": True, "status": "validated", "locks": [],
+    }))
+    app = _print_layout_http_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        inspected = await client.get("/api/v1/print-layout/inspect?session_id=s1")
+        proposed = await client.post(
+            "/api/v1/print-layout/propose?session_id=s1",
+            json={"session_id": "s1", "operations": []},
+        )
+    assert inspected.status_code == 200, inspected.text
+    assert inspected.json()["locks"] == []
+    assert proposed.status_code == 200, proposed.text
+    assert proposed.json()["locks"] == []
 
 
 # ── inspect 携带作者上下文 ────────────────────────────────────────────────

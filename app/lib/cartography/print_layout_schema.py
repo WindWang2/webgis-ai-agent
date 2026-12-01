@@ -388,6 +388,22 @@ class PrintLayoutV1(_Closed):
             raise ValueError("print_layout component ids must be unique")
         return self
 
+    @model_validator(mode="after")
+    def _valid_page_override_ids(self) -> "PrintLayoutV1":
+        known = {c.id for c in self.components}
+        for page in self.atlas.pages:
+            seen: set[str] = set()
+            for override in page.overrides:
+                cid = override.component_id
+                if cid in seen:
+                    raise ValueError(
+                        f"duplicate override component_id {cid!r} on page {page.page_id!r}")
+                seen.add(cid)
+                if cid not in known:
+                    raise ValueError(
+                        f"orphan override component_id {cid!r} on page {page.page_id!r}")
+        return self
+
 
 # ── 显式校验入口（关闭版本 / 页边界 / 安全区 / 组件框）───────────────────
 

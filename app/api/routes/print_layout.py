@@ -112,14 +112,29 @@ async def _call(coro: Any) -> Any:
         _raise(ex.to_dict())
 
 
-def _verified_session_id(session_id: str, conv: Conversation) -> str:
+def _verified_session_id(session_id: str, conv: Conversation, *,
+                         code: str = "AUTHOR_CONTEXT_SESSION_MISMATCH") -> str:
     """返回所有权守卫已核验的 query session，拒绝任何旁路身份。"""
     verified = str(getattr(conv, "id", session_id))
     if verified != session_id:
         raise HTTPException(status_code=422, detail={
             "success": False,
-            "code": "AUTHOR_CONTEXT_SESSION_MISMATCH",
+            "code": code,
             "message": "session_id does not match the verified session",
+        })
+    return verified
+
+
+def _verified_body_session(body_session_id: str, session_id: str,
+                           conv: Conversation, *,
+                           code: str = "PRINT_LAYOUT_SESSION_MISMATCH") -> str:
+    """POST 身份只认已验证 query session；body 仅作一致性断言。"""
+    verified = _verified_session_id(session_id, conv, code=code)
+    if body_session_id != verified:
+        raise HTTPException(status_code=422, detail={
+            "success": False,
+            "code": code,
+            "message": "body session_id does not match the verified session",
         })
     return verified
 
@@ -180,21 +195,25 @@ async def pages(
 @router.post("/propose", response_model=PrintLayoutProposalReceipt)
 async def propose(
     body: ProposeBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
 ):
-    return await _call(service.propose(body.session_id, body.model_dump()))
+    verified = _verified_body_session(body.session_id, session_id, conv)
+    return await _call(service.propose(verified, body.model_dump()))
 
 
 @router.post("/apply", response_model=PrintLayoutProposalReceipt)
 async def apply(
     body: ApplyBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
 ):
+    verified = _verified_body_session(body.session_id, session_id, conv)
     payload = body.model_dump()
     result = await _call(service.apply(
-        body.session_id, payload,
+        verified, payload,
         expected_revision=body.expected_revision, origin="user",
         actor="ui:print-layout-workbench"))
     _raise(result)
@@ -205,13 +224,15 @@ async def apply(
 async def preview(
     request: Request,
     body: PreviewBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
 ):
+    verified = _verified_body_session(body.session_id, session_id, conv)
     cancel_event, watcher = await _disconnect_event(request)
     try:
         result = await _call(service.preview(
-            body.session_id, page_id=body.page_id, dpi=body.dpi,
+            verified, page_id=body.page_id, dpi=body.dpi,
             include_svg=body.include_svg, plan_override=body.plan,
             cancel_event=cancel_event))
         _raise(result)
@@ -224,10 +245,12 @@ async def preview(
 async def export(
     request: Request,
     body: ExportBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     user: Any = Depends(get_current_user_optional),
     conv: Conversation = Depends(require_owned_session),
 ):
+    verified = _verified_body_session(body.session_id, session_id, conv)
     # F7（评审）：透传调用者身份 —— 符号资产冻结解析按属主 scope（此前
     # 回落匿名 → 属主 DB 资产在版式导出中 symbol_asset_unavailable）。
     from app.core.auth import actor_ids
@@ -236,7 +259,7 @@ async def export(
     cancel_event, watcher = await _disconnect_event(request)
     try:
         result = await _call(service.submit_export(
-            body.session_id, fmt=body.format, dpi=body.dpi, page_id=body.page_id,
+            verified, fmt=body.format, dpi=body.dpi, page_id=body.page_id,
             cancel_event=cancel_event,
             asset_identity={
                 "user_id": user_id or None,
@@ -264,13 +287,9 @@ async def publish_author_context(
     """
     from app.services.print_layout_authoring import author_context
 
-    verified_session_id = _verified_session_id(session_id, conv)
-    if body.session_id != verified_session_id:
-        raise HTTPException(status_code=422, detail={
-            "success": False,
-            "code": "AUTHOR_CONTEXT_SESSION_MISMATCH",
-            "message": "body session_id does not match the verified session",
-        })
+    verified_session_id = _verified_body_session(
+        body.session_id, session_id, conv,
+        code="AUTHOR_CONTEXT_SESSION_MISMATCH")
     try:
         return author_context.publish(verified_session_id, {
             "page_id": body.page_id,
@@ -298,11 +317,13 @@ async def clear_author_context(
 @router.post("/templates", response_model=PrintLayoutProposalReceipt)
 async def templates(
     body: TemplateBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
 ):
+    verified = _verified_body_session(body.session_id, session_id, conv)
     proposal = {k: v for k, v in body.model_dump().items()
                 if v is not None and k not in ("session_id", "action")}
-    result = await _call(service.templates(body.session_id, body.action, proposal))
+    result = await _call(service.templates(verified, body.action, proposal))
     _raise(result)
     return result

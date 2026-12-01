@@ -110,6 +110,26 @@ describe('G34 print layout state machine', () => {
     expect(state.busy).toBe(false);
   });
 
+  it('preview-stale releases busy without clobbering a newer operation', () => {
+    const plan = defaultPrintLayout();
+    let state = reducePrintLayout(initialPrintLayoutState(), {
+      type: 'load-ok', generation: 0, plan, revision: 1,
+    });
+    state = reducePrintLayout(state, {
+      type: 'patch-component', id: 'title', patch: { visible: false },
+    });
+    state = reducePrintLayout(state, { type: 'preview-start' });
+    expect(state.busy).toBe(true);
+    state = reducePrintLayout(state, { type: 'preview-stale', generation: 0 });
+    expect(state.busy).toBe(false);
+    expect(state.phase).toBe('draft');
+
+    const staleGeneration = reducePrintLayout(state, {
+      type: 'preview-stale', generation: 99,
+    });
+    expect(staleGeneration).toBe(state);
+  });
+
   it('successful older apply updates committed but preserves newer draft and undo stacks', () => {
     const plan = defaultPrintLayout();
     let state = reducePrintLayout(initialPrintLayoutState(), {
@@ -310,6 +330,56 @@ describe('G34 gesture transaction (WP1)', () => {
     });
     expect(state.draft!.components.find((c) => c.id === 'title')!.frame.x).toBe(15);
     expect(state.gestureActive).toBe(false);
+  });
+
+  it('property and plan patches invalidate frame undo/redo snapshots', () => {
+    let state = loadedState();
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-commit', frames: { title: { x: 30, y: 10, width: 180, height: 18 } },
+    });
+    state = reducePrintLayout(state, { type: 'undo-draft' });
+    expect(state.draftRedo).toHaveLength(1);
+    state = reducePrintLayout(state, {
+      type: 'patch-component', id: 'title', patch: { visible: false },
+    });
+    expect(state.draftUndo).toEqual([]);
+    expect(state.draftRedo).toEqual([]);
+    expect(state.draft!.components[0].visible).toBe(false);
+
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-commit', frames: { title: { x: 40, y: 10, width: 180, height: 18 } },
+    });
+    state = reducePrintLayout(state, {
+      type: 'patch-plan', patch: { paper: { ...state.draft!.paper, profile: 'custom' } },
+    });
+    expect(state.draftUndo).toEqual([]);
+    expect(state.draftRedo).toEqual([]);
+  });
+
+  it('page property patches invalidate prior override snapshots so undo cannot delete them', () => {
+    const plan = defaultPrintLayout();
+    plan.atlas.pages = [{
+      page_id: 'p2', enabled: true, order: 1, title: '第二页',
+      overrides: [], binding_digest: 'd2',
+    }];
+    let state = reducePrintLayout(initialPrintLayoutState(), {
+      type: 'load-ok', generation: 0, plan, revision: 2,
+    });
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-commit', pageId: 'p2',
+      frames: { title: { x: 35, y: 10, width: 180, height: 18 } },
+    });
+    state = reducePrintLayout(state, {
+      type: 'patch-component-page', pageId: 'p2', id: 'title', patch: { visible: false },
+    });
+    expect(state.draftUndo).toEqual([]);
+    const before = state;
+    state = reducePrintLayout(state, { type: 'undo-draft' });
+    expect(state).toBe(before);
+    expect(state.draft!.atlas.pages[0].overrides[0].visible).toBe(false);
   });
 
   it('draft undo/redo restores frames in LIFO order', () => {

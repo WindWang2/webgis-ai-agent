@@ -16,7 +16,7 @@
  *  （CAS + 锁收口仍是权威）。
  */
 
-import type { PrintComponent, PrintLayoutV1 } from './contracts';
+import type { PageOverride, PrintComponent, PrintLayoutV1 } from './contracts';
 import { frameEq } from './paper-geometry';
 
 /** 与后端 apply_operations 的 32 op/笔 上限一致（operations.py L396）。 */
@@ -69,6 +69,29 @@ const HANDLED_COMPONENT_KEYS = new Set([
 ]);
 const MAP_SLOT_KEYS = new Set(['fit', 'frame_id', 'frame_index']);
 
+function authoritativeLocks(lockedIds?: Iterable<string>): ReadonlySet<string> {
+  return new Set([...(lockedIds ?? [])].filter((id) => typeof id === 'string' && id.length > 0));
+}
+
+/** 与后端 workbench lock 同口径：精确命中 + 双向显式 `__` 族前缀。 */
+function lockMatches(lockId: string, componentId: string): boolean {
+  return lockId === componentId
+    || componentId.startsWith(`${lockId}__`)
+    || lockId.startsWith(`${componentId}__`);
+}
+
+function componentIsLocked(
+  component: PrintComponent,
+  before: PrintComponent | undefined,
+  lockedIds: ReadonlySet<string>,
+): boolean {
+  if (component.locked || before?.locked) return true;
+  for (const lockId of lockedIds) {
+    if (lockMatches(lockId, component.id)) return true;
+  }
+  return false;
+}
+
 function fallback(changedIds: string[] = [], replacementPlan?: PrintLayoutV1): PlanDiffResult {
   return {
     operations: [], fallbackReplace: true, changedIds,
@@ -86,20 +109,23 @@ function atlasMetadata(plan: PrintLayoutV1): unknown {
 
 /** 锁定组件不可参与 reorder；整份回退计划保留其 committed z。 */
 function lockPreservingReorderPlan(
-  committed: PrintLayoutV1, draft: PrintLayoutV1,
+  committed: PrintLayoutV1, draft: PrintLayoutV1, lockedIds: ReadonlySet<string>,
 ): PrintLayoutV1 {
   const replacement = structuredClone(draft);
   const base = componentById(committed);
   for (const component of replacement.components) {
     const before = base.get(component.id);
-    if (before && (component.locked || before.locked)) component.z = before.z;
+    if (before && componentIsLocked(component, before, lockedIds)) component.z = before.z;
   }
   return replacement;
 }
 
-export function diffPlans(committed: PrintLayoutV1 | null, draft: PrintLayoutV1): PlanDiffResult {
+export function diffPlans(
+  committed: PrintLayoutV1 | null, draft: PrintLayoutV1, lockedIds?: Iterable<string>,
+): PlanDiffResult {
   const operations: Array<Record<string, unknown>> = [];
   const changedIds: string[] = [];
+  const locks = authoritativeLocks(lockedIds);
   if (!committed) return fallback();
   const base = componentById(committed);
   const next = componentById(draft);
@@ -207,8 +233,8 @@ export function diffPlans(committed: PrintLayoutV1 | null, draft: PrintLayoutV1)
     if (!normalizable) return fallback(changedIds);
     // reorder 会锁定全部 targets；即使某个锁定组件 z 恰好不变也会被后端拒绝。
     // 回退为保留锁定 z 的整份计划，绝不发出必然失败的 reorder。
-    if (draft.components.some((c) => c.locked || base.get(c.id)?.locked)) {
-      return fallback(changedIds, lockPreservingReorderPlan(committed, draft));
+    if (draft.components.some((c) => componentIsLocked(c, base.get(c.id), locks))) {
+      return fallback(changedIds, lockPreservingReorderPlan(committed, draft, locks));
     }
     operations.push({
       op: 'reorder',
@@ -233,9 +259,9 @@ export function diffPlans(committed: PrintLayoutV1 | null, draft: PrintLayoutV1)
  */
 export function diffPlanChanges(
   committed: PrintLayoutV1 | null, draft: PrintLayoutV1,
-  maxOperations = MAX_DIFF_OPERATIONS,
+  maxOperations = MAX_DIFF_OPERATIONS, lockedIds?: Iterable<string>,
 ): PlanDiffResult {
-  const base = diffPlans(committed, draft);
+  const base = diffPlans(committed, draft, lockedIds);
   if (base.fallbackReplace) return base;
   const pages = diffPageOverrides(committed, draft);
   if (pages.fallbackReplace) return pages;
@@ -251,6 +277,203 @@ export function diffPlanChanges(
   };
 }
 
+
+export interface PageOverrideMergeResult {
+  plan: PrintLayoutV1;
+  changedPageIds: string[];
+}
+
+const PAGE_OVERRIDE_FIELDS = ['frame', 'typography', 'text', 'legend', 'visible'] as const;
+
+function overrideMap(overrides: PageOverride[]): Map<string, PageOverride> | null {
+  const result = new Map<string, PageOverride>();
+  for (const override of overrides) {
+    const id = String(override.component_id ?? '');
+    if (!id || result.has(id)) return null;
+    result.set(id, override);
+  }
+  return result;
+}
+
+function fieldState(value: unknown, present: boolean): {
+  present: boolean; value?: unknown; json: string;
+} {
+  if (!present || value === undefined) return { present: false, json: 'absent' };
+  return { present: true, value, json: JSON.stringify(value) ?? 'undefined' };
+}
+
+function objectFieldState(value: object | undefined, field: string): ReturnType<typeof fieldState> {
+  const record = value as Record<string, unknown> | undefined;
+  return fieldState(record?.[field], Boolean(record && Object.hasOwn(record, field)));
+}
+
+function sameField(a: object | undefined, b: object | undefined, field: string): boolean {
+  const left = objectFieldState(a, field);
+  const right = objectFieldState(b, field);
+  return left.present === right.present && left.json === right.json;
+}
+
+function chooseField(
+  base: object | undefined, local: object | undefined, fresh: object | undefined, field: string,
+): ReturnType<typeof fieldState> | null {
+  const mine = objectFieldState(local, field);
+  const theirs = objectFieldState(fresh, field);
+  if (sameField(local, base, field)) return theirs;
+  if (sameField(fresh, base, field) || sameField(fresh, local, field)) return mine;
+  return null;
+}
+
+function mergeOverrides(
+  baseOverrides: PageOverride[], localOverrides: PageOverride[], freshOverrides: PageOverride[],
+): PageOverride[] | null {
+  const base = overrideMap(baseOverrides);
+  const local = overrideMap(localOverrides);
+  const fresh = overrideMap(freshOverrides);
+  if (!base || !local || !fresh) return null; // 重复 component_id 的页无法安全三方合并。
+
+  // 保留 fresh 顺序；本地新建条目按 local 顺序追加；base-only 条目也要检查冲突。
+  const orderedIds = [
+    ...fresh.keys(),
+    ...[...local.keys()].filter((id) => !fresh.has(id)),
+    ...[...base.keys()].filter((id) => !fresh.has(id) && !local.has(id)),
+  ];
+  const merged: PageOverride[] = [];
+  for (const id of orderedIds) {
+    const before = base.get(id);
+    const mine = local.get(id);
+    const theirs = fresh.get(id);
+    const override: Record<string, unknown> = { component_id: id };
+    let hasField = false;
+    for (const field of PAGE_OVERRIDE_FIELDS) {
+      const chosen = chooseField(before, mine, theirs, field);
+      if (chosen === null) return null;
+      if (chosen.present) {
+        override[field] = structuredClone(chosen.value);
+        hasField = true;
+      }
+    }
+    if (hasField) merged.push(override as unknown as PageOverride);
+  }
+  return merged;
+}
+
+const SUPPORTED_COMPONENT_MERGE_FIELDS = [
+  'frame', 'typography', 'text', 'legend', 'map_slot', 'visible', 'group_id',
+] as const;
+const SUPPORTED_COMPONENT_KEYS = new Set<string>([
+  'id', 'kind', 'locked', 'z', ...SUPPORTED_COMPONENT_MERGE_FIELDS,
+]);
+const STRUCTURAL_PLAN_KEYS: Array<keyof PrintLayoutV1> = [
+  'version', 'render_path', 'legend_defaults', 'templates', 'template_id', 'template_version',
+];
+
+function componentMap(components: PrintComponent[]): Map<string, PrintComponent> | null {
+  const result = new Map<string, PrintComponent>();
+  for (const component of components) {
+    if (!component.id || result.has(component.id)) return null;
+    result.set(component.id, component);
+  }
+  return result;
+}
+
+function componentChanged(before: PrintComponent, local: PrintComponent): boolean {
+  const keys = new Set([...Object.keys(before), ...Object.keys(local)]);
+  for (const key of keys) {
+    if (key === 'locked') continue; // 只读投影不是作者 delta。
+    if (!sameField(before, local, key)) return true;
+  }
+  return false;
+}
+
+function mergeSupportedPlan(
+  base: PrintLayoutV1, local: PrintLayoutV1, fresh: PrintLayoutV1,
+): PrintLayoutV1 | null {
+  for (const key of STRUCTURAL_PLAN_KEYS) {
+    if (!shallowEq(base[key], local[key]) || !shallowEq(base[key], fresh[key])) return null;
+  }
+  const plan = structuredClone(fresh);
+  for (const field of ['paper', 'safe_area'] as const) {
+    const chosen = chooseField(base, local, fresh, field);
+    if (chosen === null) return null;
+    if (chosen.present) (plan as unknown as Record<string, unknown>)[field] =
+      structuredClone(chosen.value);
+  }
+
+  const baseComponents = componentMap(base.components);
+  const localComponents = componentMap(local.components);
+  const freshComponents = componentMap(fresh.components);
+  if (!baseComponents || !localComponents || !freshComponents) return null;
+  // 本地组件身份/kind 变化没有安全的最小合并语义；fresh 的新增组件则原样保留。
+  if (baseComponents.size !== localComponents.size
+      || [...baseComponents.keys()].some((id) => !localComponents.has(id))) {
+    return null;
+  }
+  for (const [id, mine] of localComponents) {
+    const before = baseComponents.get(id)!;
+    if (mine.kind !== before.kind) return null;
+    const keys = new Set([...Object.keys(before), ...Object.keys(mine)]);
+    for (const key of keys) {
+      if (SUPPORTED_COMPONENT_KEYS.has(key)) continue;
+      if (!sameField(before, mine, key)) return null;
+    }
+  }
+
+  for (let index = 0; index < fresh.components.length; index += 1) {
+    const theirs = fresh.components[index];
+    const before = baseComponents.get(theirs.id);
+    if (!before) continue; // fresh 新增组件：完整保留。
+    const mine = localComponents.get(theirs.id)!;
+    if (theirs.kind !== before.kind) return null;
+    const target = plan.components[index];
+    for (const field of SUPPORTED_COMPONENT_MERGE_FIELDS) {
+      const chosen = chooseField(before, mine, theirs, field);
+      if (chosen === null) return null;
+      if (chosen.present) (target as unknown as Record<string, unknown>)[field] =
+        structuredClone(chosen.value);
+      else delete (target as unknown as Record<string, unknown>)[field];
+    }
+    if (mine.z !== before.z) {
+      // fresh 只要动过本地涉及的 z 就视为顺序冲突，不能拿旧本地顺序覆盖新顺序。
+      if (theirs.z !== before.z) return null;
+      target.z = mine.z;
+    }
+  }
+  for (const [id, before] of baseComponents) {
+    if (freshComponents.has(id)) continue;
+    if (componentChanged(before, localComponents.get(id)!)) return null;
+  }
+  return plan;
+}
+
+/**
+ * 三方合并受支持的作者计划：从 fresh 出发，只应用 local 相对 base 的
+ * paper/safe_area、组件字段与页 override delta。fresh 无关字段/新增组件保留；
+ * 结构/模板/atlas 元数据变化、同字段冲突或本地涉及 z 的 fresh 顺序变化返回 null。
+ */
+export function mergePageOverrideDeltas(
+  base: PrintLayoutV1, local: PrintLayoutV1, fresh: PrintLayoutV1,
+): PageOverrideMergeResult | null {
+  const plan = mergeSupportedPlan(base, local, fresh);
+  if (!plan || !shallowEq(atlasMetadata(base), atlasMetadata(local))
+      || !shallowEq(atlasMetadata(base), atlasMetadata(fresh))) {
+    return null;
+  }
+  const changedPageIds: string[] = [];
+  for (let index = 0; index < fresh.atlas.pages.length; index += 1) {
+    const freshPage = fresh.atlas.pages[index];
+    const merged = mergeOverrides(
+      base.atlas.pages[index].overrides ?? [],
+      local.atlas.pages[index].overrides ?? [],
+      freshPage.overrides ?? [],
+    );
+    if (merged === null) return null;
+    if (!shallowEq(merged, freshPage.overrides ?? [])) {
+      plan.atlas.pages[index].overrides = merged;
+      changedPageIds.push(freshPage.page_id);
+    }
+  }
+  return { plan, changedPageIds };
+}
 
 /**
  * 页级覆写 diff（WP4）：overrides 结构变化的页 → 一个 set_pages op
