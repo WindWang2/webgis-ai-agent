@@ -1,6 +1,13 @@
 {
   "generatedFiles": {
     "title": "Generated files",
+    "members": "Members of {name}",
+    "version": "Version r{n}",
+    "expand": "Expand members",
+    "collapse": "Collapse members",
+    "membersError": "Failed to load members",
+    "membersEmpty": "No members to list here",
+    "membersLoading": "Loading members…",
     "back": "Back to chat",
     "refresh": "Refresh files",
     "search": "Search by filename",
@@ -29,7 +36,10 @@
       "delivery": "Data delivery",
       "georef": "Georeferencing",
       "brief": "Brief"
-    },
+    ,
+      "atlas": "Atlas",
+      "temporal": "Temporal animation",
+      "batch": "Batch analysis"},
     "status": {
       "ready": "Ready",
       "pending": "Generating",
