@@ -36,12 +36,14 @@ import {
   publishSelection,
   subscribeSelection,
 } from '@/lib/selection/selection-store';
-import { resolveFeatureId, resolveFeatureIdField } from '@/lib/layers/feature-id';
+import { resolveRowId, resolveRowIdField } from '@/lib/map-components/table-data';
+import { temporalWindowForRef, subscribeTemporalWindow } from '@/lib/temporal-map/linkage';
 import { createSelectionHandle, fetchSelectionFeatures } from '@/lib/api/selection-handles';
 import { saveQueryView } from '@/lib/api/query-views';
 import { getSessionIdentity } from '@/lib/store/session-identity';
 import { buildSearchFilter } from '@/lib/data-plane/paged-features';
 import { buildColumnFilter, composeAndWhere, filterAstWithinBudget } from '@/lib/attribute-table/column-filter';
+import { whereAstWithinBudget } from '@/lib/temporal-map/linkage';
 import { cellText } from './attribute-table-cells';
 import { AttributeColumnMenu } from './attribute-column-menu';
 import { AttributeEditDialog } from './attribute-edit-dialog';
@@ -89,6 +91,7 @@ export function AttributeTablePanel() {
   const [search, setSearch] = useState('');
   const [conditions, setConditions] = useState<ColumnCondition[]>([]);
   const [menuColumn, setMenuColumn] = useState<string | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
   const [selectionView, setSelectionView] = useState(false);
   const [multiDraft, setMultiDraft] = useState<string[]>([]);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -170,9 +173,11 @@ export function AttributeTablePanel() {
 
   const { displayRows, matchedText, fidOf, idField } = useMemo(() => {
     if (src.channel === 'ref') {
-      if (selectionViewActive && selTable.status !== 'error') {
+      if (selectionViewActive) {
+        // stale/error 时保留空数据面 + 独立横幅；绝不回退全表冒充选中集（R1-A/C）。
+        const usable = selTable.status === 'ready' || selTable.status === 'loading';
         return {
-          displayRows: selTable.rows as unknown as RefRow[],
+          displayRows: usable ? (selTable.rows as unknown as RefRow[]) : [],
           matchedText: selTable.countExact && selTable.count != null
             ? tp('paged.selectionCountSuffix', { count: selTable.count })
             : tp('paged.selectionCountUnknown'),
@@ -256,18 +261,26 @@ export function AttributeTablePanel() {
   // ── 组合筛选 AST（列筛选 × 搜索）—— ref 通道下推已在 hook 内完成；
   // 这里同源重建一份用于「选择全部过滤结果」（服务端 where scope handle）与
   // 「保存为查询视图」。无筛选 → undefined（动作禁用，不伪造全集）。──
-  const hasFiltersSrc = conditions.length > 0 || !!search.trim();
+  const temporalKey = useSyncExternalStore(subscribeTemporalWindow,
+    () => (layer?._refId ? temporalWindowForRef(layer._refId).key : ''), () => '');
+  const temporalWhere = useMemo(() => {
+    void temporalKey; // 身份键：同 ref 的时窗变化必须重算 where
+    return layer?._refId ? temporalWindowForRef(layer._refId).where : undefined;
+  }, [layer?._refId, temporalKey]);
+  const hasFiltersSrc = conditions.length > 0 || !!search.trim() || !!temporalWhere;
   const composedFilterAst = useMemo(() => {
     if (!hasFiltersSrc) return undefined;
     const columnAst = buildColumnFilterAst(conditions);
     const searchAst = buildSearchFilterAst(search, columns.map((c) => c.name));
-    return composeAndWhere([columnAst, searchAst]);
-  }, [conditions, search, columns, hasFiltersSrc]);
+    return composeAndWhere([columnAst, searchAst, temporalWhere as never]);
+  }, [conditions, search, columns, hasFiltersSrc, temporalWhere]);
+  const composedWithinBudget = !composedFilterAst
+    || whereAstWithinBudget(composedFilterAst as never);
 
   /** 选择全部过滤结果：ref → 服务端 selection handle（where scope，权威全集）；
    *  inline → 有界本地发布（>50 截断披露）。 */
   const selectAllFiltered = async () => {
-    if (!layer || !composedFilterAst) return;
+    if (!layer || !composedFilterAst || !composedWithinBudget) return;
     const capturedLayerId = layerId;
     setBusyAction('select-all');
     setNotice(null);
@@ -282,21 +295,27 @@ export function AttributeTablePanel() {
         });
         // 首页样本 ids（G24 语义：selected_ids 只是首批样本，全集由 handle 寻址）。
         const page = await fetchSelectionFeatures({ sessionId, refId: layer._refId, handle: meta.handle, limit: MAX_SELECTED_IDS, ownerToken });
-        const sample = page.features.map((f) => {
+        const identities = page.features.map((f) => {
           const props = (f.properties ?? {}) as Record<string, unknown>;
-          const id = resolveFeatureId(props, f.id as string | number | undefined);
-          return id != null ? String(id) : '';
-        }).filter(Boolean);
+          const topId = f.id as string | number | undefined;
+          return { id: resolveRowId(props, topId), field: resolveRowIdField(props, topId) };
+        }).filter((x) => !x.id.startsWith('h-'));
+        const sample = identities.map((x) => x.id);
+        const sampleFields = new Set(identities.map((x) => x.field).filter(Boolean));
+        if (sampleFields.size > 1) {
+          setNotice({ kind: 'error', text: t('mixedIdentity') });
+          return; // 混合身份字段：禁止发布，避免地图/编辑定位错行
+        }
+        if (layerIdRef.current !== capturedLayerId) return;
         publishSelection('select', {
           source: 'table', layer_id: layer.id,
           selected_ids: sample,
-          id_field: idField === '$id' ? '$id' : idField ?? undefined,
+          id_field: sampleFields.size === 1 ? Array.from(sampleFields)[0]! : undefined,
           handle: meta.handle,
           handle_count: meta.count ?? undefined,
           handle_count_exact: meta.count_exact === true,
           artifact_ref: `ref:${layer._refId}`,
         });
-        if (layerIdRef.current !== capturedLayerId) return; // 旧层闭包：迟到发布丢弃
         setNotice({ kind: 'ok', text: t('selectAllDone', { count: meta.count ?? sample.length }) });
       } else {
         // inline：displayRows 即当前筛选结果；≤50 有界发布（截断如实披露）。
@@ -325,7 +344,8 @@ export function AttributeTablePanel() {
 
   /** 保存当前筛选为查询视图（#2303 权威面；应用/物化走 query-views-panel）。 */
   const saveAsQueryView = async () => {
-    if (!layer?._refId || !composedFilterAst) return;
+    if (!layer?._refId || !composedFilterAst || !composedWithinBudget) return;
+    const capturedLayerId = layerId;
     setBusyAction('save-view');
     setNotice(null);
     try {
@@ -335,6 +355,7 @@ export function AttributeTablePanel() {
         definition: JSON.stringify({ schema_version: 1, source_ref: layer._refId, where: composedFilterAst, spatial: null }),
         title: `${layer.name || layer.id} · ${t('savedViewSuffix')}`,
       }, ownerToken);
+      if (layerIdRef.current !== capturedLayerId) return;
       setNotice({ kind: 'ok', text: t('savedAsView') });
     } catch {
       setNotice({ kind: 'error', text: t('saveViewFailed') });
@@ -345,7 +366,7 @@ export function AttributeTablePanel() {
 
   // ── 导出（既有 data-delivery 权威面：只预绑 scope，不改 downloader）──────
   const openDelivery = (mode: 'selected' | 'filtered') => {
-    if (!layer?._refId) return;
+    if (!layer?._refId || !composedWithinBudget) return;
     if (mode === 'selected') {
       const ids = Array.from(selectedIds);
       setDeliveryPreset({
@@ -464,7 +485,7 @@ export function AttributeTablePanel() {
             {notice.text}
           </span>
         )}
-        {editAvailable && (
+        {editAvailable && !handleOversizedSelection && (
           <button
             type="button"
             data-testid="attribute-edit-selected"
@@ -476,7 +497,7 @@ export function AttributeTablePanel() {
         )}
         {src.channel === 'ref' && layer?._refId && (
           <>
-            {selectedIds.size > 0 && (
+            {selectedIds.size > 0 && !handleOversizedSelection && (
               <button
                 type="button"
                 data-testid="attribute-export-selected"
@@ -498,6 +519,11 @@ export function AttributeTablePanel() {
             )}
           </>
         )}
+        {handleOversizedSelection && (
+          <span role="note" data-testid="attribute-handle-scope-note" className="text-micro text-status-danger">
+            {t('handleScopeLimited')}
+          </span>
+        )}
         {hasHandleForLayer && (
           <button
             type="button"
@@ -513,9 +539,13 @@ export function AttributeTablePanel() {
           {t('countsLine', {
             shown: displayRows.length.toLocaleString(),
             matched: matchedText,
-            total: totalCount.kind === 'exact' && totalCount.value != null
-              ? tp('paged.totalSuffix', { total: totalCount.value.toLocaleString() })
-              : t('totalUnknown'),
+            total: selectionViewActive
+              ? (selTable.countExact && selTable.count != null
+                ? t('totalExact', { total: selTable.count.toLocaleString() })
+                : t('totalUnknown'))
+              : totalCount.kind === 'exact' && totalCount.value != null
+                ? t('totalExact', { total: totalCount.value.toLocaleString() })
+                : t('totalUnknown'),
             selected: selectedIds.size > 0 ? t('selectedSuffix', { selected: selectedIds.size }) : '',
           })}
         </span>
@@ -532,7 +562,13 @@ export function AttributeTablePanel() {
       </div>
 
       {/* typed 横幅：错误 / 冲突 / 披露 */}
-      {pagedError ? (
+      {selectionViewActive && (selTable.status === 'stale' || selTable.status === 'error') ? (
+        <div role="alert" data-testid="attribute-selection-error" className="flex items-center gap-2 rounded-xs border border-status-danger/40 bg-status-danger-soft/30 px-2 py-1.5 text-micro">
+          <span>{selTable.status === 'stale' ? t('selectionStale') : t('selectionFailed')}</span>
+          <button type="button" className="rounded-xs border border-edge-subtle px-2 py-0.5" onClick={() => setSelectionView(false)}>{t('backToAll')}</button>
+          {selTable.status !== 'stale' && <button type="button" className="rounded-xs border border-edge-subtle px-2 py-0.5" onClick={selTable.reload}>{t('retry')}</button>}
+        </div>
+      ) : pagedError ? (
         <AttributeErrorBanner
           kind={pagedError.kind}
           currentRevision={pagedError.currentRevision}
@@ -559,11 +595,12 @@ export function AttributeTablePanel() {
 
       {/* 虚拟化网格（role=grid；固定行高窗口渲染；横向滚动列） */}
       <div
-        role="grid"
+        role="table"
         ref={(el) => { virtual.scrollRef(el); gridSelLocate.gridRef.current = el; }}
         onScroll={() => virtual.onScroll()}
         aria-label={t('gridAria', { name: layer.name || layer.id })}
-        aria-rowcount={totalCount.kind === 'exact' ? totalCount.value ?? undefined : undefined}
+        aria-rowcount={displayRows.length + 1}
+        aria-colcount={columns.length + 1}
         className="min-h-0 flex-1 overflow-y-auto overflow-x-auto rounded-xs border border-edge-subtle"
       >
         <div style={{ minWidth: 56 + columns.length * 112 }}>
@@ -572,7 +609,7 @@ export function AttributeTablePanel() {
             className="sticky top-0 z-10 flex items-center gap-0 border-b border-edge-subtle bg-surface-subtle px-2 text-micro font-medium text-ink-secondary"
             style={{ height: ROW_HEIGHT }}
           >
-            <span className="w-14 shrink-0 tabular-nums" aria-hidden>#</span>
+            <span role="columnheader" className="w-14 shrink-0 tabular-nums">#</span>
             {columns.map((c) => {
               const activeCond = conditions.find((x) => x.field === c.name) ?? null;
               return (
@@ -596,12 +633,13 @@ export function AttributeTablePanel() {
                     aria-expanded={menuColumn === c.name}
                     data-testid={`attribute-col-menu-btn-${c.name}`}
                     className="shrink-0 rounded-xs p-0.5 text-ink-secondary hover:bg-surface-hover hover:text-ink"
-                    onClick={() => setMenuColumn((cur) => (cur === c.name ? null : c.name))}
+                    onClick={(e) => { setMenuAnchor(e.currentTarget); setMenuColumn((cur) => (cur === c.name ? null : c.name)); }}
                   >
                     <MoreVertical size={11} aria-hidden />
                   </button>
                   {menuColumn === c.name && (
                     <AttributeColumnMenu
+                      anchor={menuAnchor}
                       field={c}
                       active={activeCond}
                       onApply={applyCondition}
@@ -615,7 +653,7 @@ export function AttributeTablePanel() {
               );
             })}
           </div>
-          <div role="presentation" style={{ height: virtual.totalHeight, position: 'relative' }}>
+          <div role="presentation" data-testid="attribute-virtual-spacer" style={{ height: virtual.totalHeight, position: 'relative' }}>
             <div role="presentation" style={{ transform: `translateY(${virtual.offsetY}px)` }}>
               {displayRows.slice(virtual.start, virtual.end).map((row, i) => {
                 const rowIndex = virtual.start + i;
@@ -627,7 +665,7 @@ export function AttributeTablePanel() {
                     role="row"
                     tabIndex={0}
                     aria-selected={highlighted || undefined}
-                    aria-rowindex={rowIndex + 1}
+                    aria-rowindex={rowIndex + 2}
                     data-testid={`attribute-row-${rowIndex}`}
                     onClick={(e) => fid && handleRowClick(row, fid, e)}
                     onKeyDown={(e) => {
@@ -641,11 +679,11 @@ export function AttributeTablePanel() {
                     }`}
                     style={{ height: ROW_HEIGHT }}
                   >
-                    <span className="w-14 shrink-0 text-ink-disabled">{rowIndex + 1}</span>
+                    <span role="rowheader" className="w-14 shrink-0 text-ink-disabled">{rowIndex + 1}</span>
                     {columns.map((c) => {
                       const cell = cellText(row.props[c.name]);
                       return (
-                        <span key={c.name} role="gridcell" className="w-28 min-w-0 shrink-0 truncate" title={cell}>
+                        <span key={c.name} role="cell" className="w-28 min-w-0 shrink-0 truncate" title={cell}>
                           {cell}
                         </span>
                       );
@@ -711,6 +749,7 @@ export function AttributeTablePanel() {
         return f ? (
           <AttributeFieldDetail
             field={f}
+            revision={src.revision ?? undefined}
             refId={src.channel === 'ref' ? (layer?._refId ?? undefined) : undefined}
             sessionId={sessionId || undefined}
             ownerToken={ownerToken}
@@ -758,12 +797,15 @@ function buildSearchFilterAst(text: string, columns: string[]): WhereAst | undef
 function refIdFieldOf(rows: RefRow[]): string | null {
   if (rows.length === 0) return null;
   const sample = rows.slice(0, 5);
+  const keys = ['_wfid', 'id', 'OBJECTID', 'fid', 'FID', 'osm_id', '@id', 'featureId', 'feature_id'];
+  let sawTopLevel = false;
   for (const row of sample) {
-    const field = resolveFeatureIdField(row.props, undefined);
-    if (field) return field;
+    if (row.rowId.startsWith('h-')) return null;
+    const key = keys.find((k) => row.props[k] != null && String(row.props[k]) === row.rowId);
+    if (key) return key;
+    sawTopLevel = true; // resolveRowId 优先顶层 id；无属性键命中即 '$id'
   }
-  // properties 无链键：rowId 由顶层 id 解析（'h-' 内容哈希除外）。
-  return sample.some((row) => row.rowId.startsWith('h-')) ? null : '$id';
+  return sawTopLevel ? '$id' : null;
 }
 
 const haystackCache = new WeakMap<InlineRow, { colsKey: string; text: string }>();

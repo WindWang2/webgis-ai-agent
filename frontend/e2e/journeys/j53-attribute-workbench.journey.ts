@@ -188,7 +188,10 @@ test.describe('journey-53 属性表工作台 @smoke', () => {
     // 第 250 行（虚拟化的正确行为 —— DOM 恒为窗口）。
     await page.getByTestId('attribute-load-more').click();
     await expect(page.getByTestId('attribute-row-count')).toContainText('显示 400', { timeout: 15_000 });
-    await page.getByRole('grid').evaluate((el) => { el.scrollTop = 250 * 28; });
+    // 计数文本先于布局稳定：等真实内容高度达到 400×28，避免 scrollTop 被旧布局钳制。
+    await expect.poll(() => page.getByTestId('attribute-virtual-spacer').evaluate((el) =>
+      Number.parseFloat((el as HTMLElement).style.height)), { timeout: 15_000 }).toBe(400 * 28);
+    await page.getByRole('table').evaluate((el) => { el.scrollTop = 250 * 28; });
     await page.waitForTimeout(1500);
     await expect(page.getByTestId('attribute-row-250')).toBeVisible({ timeout: 15_000 });
 
@@ -196,7 +199,7 @@ test.describe('journey-53 属性表工作台 @smoke', () => {
     //（虚拟化语义：窗口外行为不存在，不伪造）。
     await page.setViewportSize({ width: 390, height: 720 });
     await expect(page.getByTestId('attribute-row-count')).toBeVisible();
-    await page.getByRole('grid').evaluate((el) => { el.scrollTop = 0; });
+    await page.getByRole('table').evaluate((el) => { el.scrollTop = 0; });
     await expect(page.getByTestId('attribute-row-0')).toBeVisible({ timeout: 10_000 });
   });
 });

@@ -71,7 +71,6 @@ def test_ingest_rejects_nonfinite_property_numbers() -> None:
     """R1-B P2-2：超大指数（1e400 → Decimal → inf）必须在上传期 typed 拒绝，
     绝不入库（放行会以 Infinity 字面量毒化 features 读路径）。"""
     import asyncio
-    import json
 
     from app.services.data_ingest.pipeline import get_ingest_pipeline
 

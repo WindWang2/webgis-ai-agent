@@ -8,7 +8,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useHudStore } from '@/lib/store/useHudStore';
-import { getSelection, resetSelectionStore } from '@/lib/selection/selection-store';
+import { getSelection, publishSelection, resetSelectionStore } from '@/lib/selection/selection-store';
 import { setSessionIdentity } from '@/lib/store/session-identity';
 import { PagedRevisionConflict } from '@/lib/data-plane/paged-features';
 import { AttributeTablePanel } from './attribute-table-panel';
@@ -196,7 +196,7 @@ describe('AttributeTablePanel V8 inline 通道 typed 能力', () => {
     // students = (12-i)*10 → 升序首行 = i=11（10 分）；列序 = schema 插入序（name 先）
     const firstRow = screen.getByTestId('attribute-row-0');
     expect(firstRow.getAttribute('aria-selected')).toBeNull();
-    const cells = firstRow.querySelectorAll('[role="gridcell"]');
+    const cells = firstRow.querySelectorAll('[role="cell"]');
     expect(cells[0]?.textContent).toBe('学校11'); // 首行是最小值行（i=11）
     expect(cells[1]?.textContent).toBe('10');
   });
@@ -342,5 +342,137 @@ describe('AttributeTablePanel V8 编辑入口', () => {
     await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
     fireEvent.click(screen.getByTestId('attribute-row-0'));
     expect(screen.queryByTestId('attribute-edit-selected')).toBeNull();
+  });
+});
+
+describe('AttributeTablePanel R1 修复回归', () => {
+  it('计数行不重复 total：显示 N · 共 N', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    const text = screen.getByTestId('attribute-row-count').textContent ?? '';
+    expect(text).toBe('显示 1 · 共 120');
+  });
+
+  it('顶层 id 与 _wfid 并存：行选择与 handle 样本统一 resolveRowId（顶层 id 优先）', async () => {
+    seedRefLayer();
+    const feature = { ...makeFeature(0), id: 1, properties: { ...makeFeature(0).properties, _wfid: 'wf-1' } };
+    mockFetch.mockResolvedValue(pageOf([feature]));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('attribute-row-0'));
+    expect(getSelection()?.selected_ids).toEqual(['1']);
+    expect(getSelection()?.id_field).toBe('$id');
+  });
+
+  it('列菜单 Escape 不冒泡到外层 Dock', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    const outerKey = vi.fn();
+    render(<div onKeyDown={outerKey}><AttributeTablePanel /></div>);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('attribute-col-menu-btn-students'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('attribute-col-menu-students')).toBeNull();
+    expect(outerKey).not.toHaveBeenCalled();
+  });
+
+  it('handle 权威计数 > 样本数：编辑/导出所选禁用并披露原因', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    act(() => {
+      publishSelection('select', {
+        source: 'table', layer_id: 'L-ref', selected_ids: ['1'], id_field: '$id',
+        handle: 'h-1', handle_count: 1000, handle_count_exact: true,
+      });
+    });
+    expect(screen.queryByTestId('attribute-edit-selected')).toBeNull();
+    expect(screen.queryByTestId('attribute-export-selected')).toBeNull();
+    expect(screen.getByTestId('attribute-handle-scope-note')).toBeTruthy();
+  });
+});
+
+
+describe('AttributeTablePanel 选择视图故障态（R1-A/C）', () => {
+  beforeEach(() => {
+    vi.mocked(fetchSelectionFeatures).mockReset();
+  });
+
+  it('stale：显式失效横幅，不静默显示空表/全表', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    const { SelectionHandleStale } = await import('@/lib/api/selection-handles');
+    vi.mocked(fetchSelectionFeatures).mockRejectedValue(new SelectionHandleStale('stale', 8));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    act(() => publishSelection('select', {
+      source: 'table', layer_id: 'L-ref', selected_ids: ['1'], id_field: '$id',
+      handle: 'h-stale', handle_count: 10, handle_count_exact: true,
+    }));
+    fireEvent.click(screen.getByTestId('attribute-selection-view-toggle'));
+    await waitFor(() => expect(screen.getByTestId('attribute-selection-error')).toBeTruthy());
+    expect(screen.getByTestId('attribute-selection-error').textContent).toContain('失效');
+    expect(screen.queryByTestId('attribute-row-0')).toBeNull();
+  });
+
+  it('error：明确错误 + 返回全部，不回退全表冒充选中集', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    vi.mocked(fetchSelectionFeatures).mockRejectedValue(new Error('network'));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    act(() => publishSelection('select', {
+      source: 'table', layer_id: 'L-ref', selected_ids: ['1'], id_field: '$id',
+      handle: 'h-error', handle_count: 10, handle_count_exact: true,
+    }));
+    fireEvent.click(screen.getByTestId('attribute-selection-view-toggle'));
+    await waitFor(() => expect(screen.getByTestId('attribute-selection-error')).toBeTruthy());
+    expect(screen.queryByTestId('attribute-row-0')).toBeNull();
+    fireEvent.click(screen.getByText('返回全部'));
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+  });
+});
+
+describe('AttributeTablePanel 时窗范围一致（R1-A P1）', () => {
+  it('选择全部过滤结果/保存视图的 where 包含当前时窗谓词', async () => {
+    const { commitMapSpecDocument } = await import('@/lib/mapspec/session-cursor');
+    commitMapSpecDocument({
+      version: '2', layers: [], sources: {},
+      temporal: {
+        enabled: true, source_ref: 'ref:schools', time_field: 'when',
+        time_semantics: 'valid_time', time_representation: 'iso_string',
+        granularity: 'day', extent: ['2024-01-01T00:00:00Z', '2024-12-31T23:59:59Z'],
+        frames: [{ id: 'f1', label: '2024', start: '2024-01-01T00:00:00Z', end: '2024-02-01T00:00:00Z' }],
+        cursor_frame: 'f1',
+      },
+    });
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    vi.mocked(createSelectionHandle).mockResolvedValue({ handle: 'h-time', count: 1, count_exact: true, revision: 7, scope: {}, ttl_seconds: 900 });
+    vi.mocked(fetchSelectionFeatures).mockResolvedValue({ features: [makeFeature(0)], nextCursor: null, hasMore: false, isComplete: true, truncated: false, count: 1, countExact: true, revision: 7, reasonCodes: [] });
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('attribute-select-all-filtered'));
+    await waitFor(() => expect(vi.mocked(createSelectionHandle)).toHaveBeenCalled());
+    const where = vi.mocked(createSelectionHandle).mock.calls[0][0].scope as { where: { terms: Array<{ field?: string }> } };
+    const fields = JSON.stringify(where.where).match(/"field":"when"/g) ?? [];
+    expect(fields.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('AttributeColumnMenu 浮层定位（R1-C P2）', () => {
+  it('菜单 Portal 到 body，不被 Dock overflow 裁剪', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('attribute-col-menu-btn-students'));
+    const menu = screen.getByTestId('attribute-col-menu-students');
+    expect(document.body.contains(menu)).toBe(true);
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu.getAttribute('style')).not.toContain('-9999');
   });
 });

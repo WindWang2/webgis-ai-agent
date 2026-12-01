@@ -20,6 +20,7 @@ import {
 } from '@/lib/data-plane/paged-features';
 import {
   composeWhereAnd,
+  whereAstWithinBudget,
   subscribeTemporalWindow,
   temporalWindowForRef,
   whereParam,
@@ -82,7 +83,7 @@ function classifyError(err: unknown): PagedTableError {
   if (status === 429) return { kind: 'rate', currentRevision: null };
   if (status === 403) return { kind: 'forbidden', currentRevision: null };
   if (status === 404) return { kind: 'notfound', currentRevision: null };
-  if (status === 400) return { kind: 'badQuery', currentRevision: null };
+  if (status === 400 || status === 422) return { kind: 'badQuery', currentRevision: null };
   return { kind: 'network', currentRevision: null };
 }
 
@@ -151,10 +152,14 @@ export function usePagedLayerTable({ layer, sort, searchText, bbox, columnWhere 
     () => temporalWindowForRef(refId).key,
     () => '',
   );
-  const effectiveWhere = useMemo(() => {
+  const { effectiveWhere, overBudget } = useMemo(() => {
     const searchAst = where ? (JSON.parse(where) as WhereAst) : undefined;
     const columnAst = columnWhere ? (JSON.parse(columnWhere) as WhereAst) : undefined;
-    return whereParam(composeWhereAnd([columnAst, searchAst, temporalWindowForRef(refId).where]));
+    const combined = composeWhereAnd([columnAst, searchAst, temporalWindowForRef(refId).where]);
+    return {
+      effectiveWhere: combined && whereAstWithinBudget(combined) ? whereParam(combined) : undefined,
+      overBudget: !!combined && !whereAstWithinBudget(combined),
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 身份 = 列筛选 + 搜索 where 串 + temporalKey
   }, [where, columnWhere, temporalKey, refId]);
 
@@ -173,6 +178,12 @@ export function usePagedLayerTable({ layer, sort, searchText, bbox, columnWhere 
 
   // 首页（查询身份变化即重取并作废旧请求）。
   useEffect(() => {
+    if (overBudget) {
+      abortRef.current?.abort();
+      setState((s) => ({ ...s, status: 'error', rows: [], columns: [], nextCursor: null,
+        error: { kind: 'badQuery', currentRevision: null }, loadingMore: false }));
+      return;
+    }
     if (!refId || !sessionId) {
       abortRef.current?.abort();
       setColumnsState([]);
@@ -230,7 +241,7 @@ export function usePagedLayerTable({ layer, sort, searchText, bbox, columnWhere 
     };
     // bbox 以值键参与身份（视口 bbox 每帧新数组身份，值不变不该重取）。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refId, sessionId, descriptorRevision, orderParam, where, effectiveWhere, bbox?.join(','), reloadNonce]);
+  }, [refId, sessionId, descriptorRevision, orderParam, where, effectiveWhere, overBudget, bbox?.join(','), reloadNonce]);
 
   // 续页（游标追加；不重置已累积行）。沿用首页请求的 controller ——
   // 查询身份变化/卸载时统一作废。

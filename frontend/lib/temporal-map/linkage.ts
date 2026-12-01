@@ -75,6 +75,23 @@ export function composeWhereAnd(
   return { op: 'and', terms };
 }
 
+/** 服务端 where 预算（feature_pages：terms≤16 / JSON≤2048B）。 */
+export const WHERE_MAX_TERMS = 16;
+export const WHERE_MAX_JSON_BYTES = 2048;
+
+function whereLeafCount(ast: WhereAst): number {
+  if ((ast.op === 'and' || ast.op === 'or') && Array.isArray(ast.terms)) {
+    return ast.terms.reduce<number>((n, term) => n + whereLeafCount(term as WhereAst), 0);
+  }
+  return 1;
+}
+
+/** 合成面预算校验（搜索/列筛选/时窗共用同一权威门）。 */
+export function whereAstWithinBudget(ast: WhereAst): boolean {
+  return whereLeafCount(ast) <= WHERE_MAX_TERMS
+    && new TextEncoder().encode(JSON.stringify(ast)).length <= WHERE_MAX_JSON_BYTES;
+}
+
 /** AST → 服务端 where 参数（JSON 串）。 */
 export function whereParam(ast: WhereAst | undefined): string | undefined {
   return ast ? JSON.stringify(ast) : undefined;

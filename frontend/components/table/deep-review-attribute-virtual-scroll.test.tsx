@@ -14,7 +14,7 @@ function makeFeatures(n: number) {
 }
 
 /**
- * FE-05 回归：虚拟窗口的 scrollRef/onScroll 未接到 role=grid 滚动容器上，
+ * FE-05 回归：虚拟窗口的 scrollRef/onScroll 未接到 role=table 滚动容器上，
  * 滚动事件不会更新 scrollTop 状态 —— 超过 ~39 行后滚下去是空白。
  */
 describe('AttributeTablePanel 虚拟滚动接线（FE-05）', () => {
@@ -27,7 +27,7 @@ describe('AttributeTablePanel 虚拟滚动接线（FE-05）', () => {
     });
   });
 
-  it('滚动 role=grid 容器后挂载更靠后的行窗口', () => {
+  it('滚动 role=table 容器后挂载更靠后的行窗口', () => {
     useHudStore.setState({
       layers: [{
         id: 'L1',
@@ -43,7 +43,7 @@ describe('AttributeTablePanel 虚拟滚动接线（FE-05）', () => {
     // 初始窗口只覆盖前 ~39 行
     expect(screen.queryByTestId('attribute-row-300')).toBeNull();
 
-    const grid = screen.getByRole('grid');
+    const grid = screen.getByRole('table');
     grid.scrollTop = 300 * 28;
     fireEvent.scroll(grid);
 

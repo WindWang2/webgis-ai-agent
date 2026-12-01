@@ -9,7 +9,7 @@
  * - date 语义 = 定宽 ISO 字符串 between（后端字典序约定，UI 明示格式）；
  * - 任何无效输入返回 undefined（调用方不发送该筛选），绝不静默修正。
  */
-import type { AttributeField } from './types';
+import { whereAstWithinBudget } from '@/lib/temporal-map/linkage';
 
 /** 服务端单值标量上限（feature_pages FILTER_FIELD/MAX_VALUES 同族余量）。 */
 const MAX_FIELD_LEN = 64;
@@ -134,7 +134,7 @@ function buildLeaf(cond: ColumnCondition): ColumnFilterAst | null {
 }
 
 /** 平面 and 合成 —— 委托 where 域属主原语（lib/temporal-map/linkage），不建平行实现。 */
-export { composeWhereAnd as composeAndWhere } from '@/lib/temporal-map/linkage';
+export { composeWhereAnd as composeAndWhere, whereAstWithinBudget } from '@/lib/temporal-map/linkage';
 
 /* ─── inline 层本地显示求值（与服务端 evaluate_where 同语义的封闭子集）──────
  * inline FeatureCollection 不经服务端推送，列条件在客户端对内存行求值。
@@ -241,10 +241,9 @@ export function countFilterLeaves(ast: ColumnFilterAst): number {
   return 1;
 }
 
-/** 与服务端同一预算的合成面校验（叶数 + 序列化字节）。 */
+/** 与服务端同一预算的合成面校验（委托 where 域属主，避免两套预算真相）。 */
 export function filterAstWithinBudget(ast: ColumnFilterAst): boolean {
-  if (countFilterLeaves(ast) > FILTER_MAX_TERMS) return false;
-  return new TextEncoder().encode(JSON.stringify(ast)).length <= FILTER_MAX_JSON_BYTES;
+  return whereAstWithinBudget(ast as unknown as Record<string, unknown>);
 }
 
 /**

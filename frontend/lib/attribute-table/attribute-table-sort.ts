@@ -17,7 +17,7 @@ export type SortDir = 1 | -1;
 function sortKeyOf(value: unknown, type: 'number' | 'boolean' | 'string'): number | string | null {
   if (type === 'number') return typeof value === 'number' && Number.isFinite(value) ? value : null;
   if (type === 'boolean') return typeof value === 'boolean' ? (value ? 1 : 0) : null;
-  return typeof value === 'string' && value.length > 0 ? value : null;
+  return typeof value === 'string' ? value : null;
 }
 
 /**

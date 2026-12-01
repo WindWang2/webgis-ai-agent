@@ -16,9 +16,10 @@
  * 字段计算（新增字段）不在此重写 —— 跳转既有「数据准备 → 字段计算」面板
  * （G19 preview fingerprint/单位/零分母门 全在其内）。
  */
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useT } from '@/lib/i18n/useT';
+import { useDialogFocus } from '@/lib/hooks/use-dialog-focus';
 import type { AttributeField } from '@/lib/attribute-table/types';
 import {
   parseCellValue,
@@ -57,6 +58,8 @@ const SAMPLE_LIMIT = 5;
 export function AttributeEditDialog(props: AttributeEditDialogProps) {
   const { layerName, refId, wfids, fields, sessionId, ownerToken, onClose, onCommitted, onOpenFieldCompute } = props;
   const t = useT('table');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus({ open: true, containerRef: dialogRef, onEscape: onClose, initialFocusSelector: 'select' });
   const editable = useMemo(() => editableFieldsOf(fields), [fields]);
   const [fieldName, setFieldName] = useState<string>('');
   const [rawValue, setRawValue] = useState('');
@@ -143,8 +146,19 @@ export function AttributeEditDialog(props: AttributeEditDialogProps) {
   const previewItems = preview?.preview ?? [];
 
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/30" role="presentation" data-testid="attribute-edit-dialog">
-      <div role="dialog" aria-modal="true" aria-label={t('edit.title')} className="w-96 max-w-[92%] rounded-sm border border-edge-subtle bg-surface-panel p-3 shadow-xl">
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/30"
+      role="presentation"
+      data-testid="attribute-edit-dialog"
+      onKeyDownCapture={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation(); // 先于 Dock React onKeyDown 消费，只关最内层（R1-C P1）
+          onClose();
+        }
+      }}
+    >
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('edit.title')} className="w-96 max-w-[92%] rounded-sm border border-edge-subtle bg-surface-panel p-3 shadow-xl">
         <div className="flex items-center justify-between pb-1.5">
           <span className="text-micro font-medium text-ink">{t('edit.title', { layer: layerName })}</span>
           <button type="button" aria-label={t('edit.close')} onClick={onClose} className="rounded-xs p-0.5 text-ink-secondary hover:bg-surface-hover">

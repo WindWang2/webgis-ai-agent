@@ -91,7 +91,7 @@ describe('AttributeEditDialog', () => {
     vi.mocked(previewFeatureEdit).mockResolvedValue({
       plan_id: 'plan-1', committable: true, n_targets: 2, preview: [], validation: [],
     });
-    vi.mocked(decideFeatureEditPlan).mockResolvedValue({ status: 'applied', plan_id: 'plan-1' } as never);
+    vi.mocked(decideFeatureEditPlan).mockResolvedValue({ status: 'applied', plan_id: 'plan-1', receipt: { content_revision_after: 8 } } as never);
     fireEvent.click(screen.getByText('预览修改'));
     await waitFor(() => expect(screen.getByTestId('attribute-edit-approve')).toBeTruthy());
     fireEvent.click(screen.getByTestId('attribute-edit-approve'));
@@ -128,5 +128,62 @@ describe('AttributeEditDialog', () => {
   it('无选中行 → 需要选择披露', () => {
     renderDialog({ wfids: [] });
     expect(screen.getByText(/先在表中选择要编辑的行/)).toBeTruthy();
+  });
+});
+
+
+describe('AttributeEditDialog R1 修复', () => {
+  it('Esc 只关闭对话框（stopImmediatePropagation），不折叠外层 Dock', () => {
+    const onClose = vi.fn();
+    const outerKey = vi.fn();
+    render(<div onKeyDown={outerKey}><AttributeEditDialog layerId="L1" layerName="层" refId="ref:x" wfids={['a']} fields={fields} sessionId="s" ownerToken={null} onClose={onClose} onCommitted={() => undefined} onOpenFieldCompute={() => undefined} /></div>);
+    fireEvent.keyDown(screen.getByTestId('attribute-edit-dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(outerKey).not.toHaveBeenCalled();
+  });
+
+  it('提交成功把 content_revision_after 传给面板锚定 reload', async () => {
+    const onCommitted = vi.fn();
+    renderDialog({ onCommitted });
+    fireEvent.change(screen.getByLabelText('选择要修改的字段'), { target: { value: '学生数' } });
+    fireEvent.change(screen.getByLabelText('新值'), { target: { value: '250' } });
+    vi.mocked(previewFeatureEdit).mockResolvedValue({ plan_id: 'plan-1', committable: true, n_targets: 2, preview: [], validation: [] });
+    vi.mocked(decideFeatureEditPlan).mockResolvedValue({ status: 'applied', receipt: { content_revision_after: 8 } } as never);
+    fireEvent.click(screen.getByText('预览修改'));
+    await waitFor(() => expect(screen.getByTestId('attribute-edit-approve')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('attribute-edit-approve'));
+    await waitFor(() => expect(onCommitted).toHaveBeenCalledWith(8));
+  });
+});
+
+describe('AttributeEditDialog 提交对抗', () => {
+  it(' approve 请求失败：不回报成功，不触发 onCommitted', async () => {
+    const onCommitted = vi.fn();
+    renderDialog({ onCommitted });
+    fireEvent.change(screen.getByLabelText('选择要修改的字段'), { target: { value: '学生数' } });
+    fireEvent.change(screen.getByLabelText('新值'), { target: { value: '250' } });
+    vi.mocked(previewFeatureEdit).mockResolvedValue({ plan_id: 'plan-1', committable: true, n_targets: 2, preview: [], validation: [] });
+    vi.mocked(decideFeatureEditPlan).mockRejectedValue(new Error('409 stale'));
+    fireEvent.click(screen.getByText('预览修改'));
+    await waitFor(() => expect(screen.getByTestId('attribute-edit-approve')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('attribute-edit-approve'));
+    await waitFor(() => expect(screen.getByText(/提交失败/)).toBeTruthy());
+    expect(onCommitted).not.toHaveBeenCalled();
+  });
+
+  it('提交 busy 期间 approve 禁用，不能重复提交', async () => {
+    renderDialog();
+    fireEvent.change(screen.getByLabelText('选择要修改的字段'), { target: { value: '学生数' } });
+    fireEvent.change(screen.getByLabelText('新值'), { target: { value: '250' } });
+    vi.mocked(previewFeatureEdit).mockResolvedValue({ plan_id: 'plan-1', committable: true, n_targets: 2, preview: [], validation: [] });
+    let resolve!: (v: never) => void;
+    vi.mocked(decideFeatureEditPlan).mockImplementation(() => new Promise((r) => { resolve = r; }) as never);
+    fireEvent.click(screen.getByText('预览修改'));
+    await waitFor(() => expect(screen.getByTestId('attribute-edit-approve')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('attribute-edit-approve'));
+    expect(screen.getByTestId('attribute-edit-approve').hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByTestId('attribute-edit-approve'));
+    expect(vi.mocked(decideFeatureEditPlan)).toHaveBeenCalledTimes(1);
+    resolve({ status: 'applied' } as never);
   });
 });

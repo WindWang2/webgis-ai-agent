@@ -8,7 +8,7 @@
   "sortTitle": "Sort by {column}",
   "noLayer": "No layer with inline attributes yet — attribute tables become available once analysis results land",
   "mvtNote": "This layer uses the vector tile (MVT) channel — no inline attributes. The attribute table is only available when the data is mounted inline as GeoJSON.",
-  "countsLine": "Showing {shown}{matched} · total {total}{selected}",
+  "countsLine": "Showing {shown}{matched}{total}{selected}",
   "matchedSuffix": " · matched {matched}",
   "matchedUnknown": " · matched unknown",
   "totalUnknown": " · total unknown",
@@ -129,5 +129,11 @@
     "detail": "Detail"
   },
   "overBudget": "Filter combination exceeds the server budget — remove conditions or clear search",
-  "exportScopeSelectedHandle": "Scope: selected rows ({count} local of {total} server-selection rows — only loaded sample ids are exported)"
+  "exportScopeSelectedHandle": "Scope: selected rows ({count} local of {total} server-selection rows — only loaded sample ids are exported)",
+  "handleScopeLimited": "Server selection active (ids are samples only) — batch edit/export-selected disabled; use Export filtered or narrow the selection.",
+  "selectionStale": "Selection expired or stale — rebuild the selection.",
+  "selectionFailed": "Failed to read selection — not falling back to all rows.",
+  "backToAll": "Back to all",
+  "retry": "Retry",
+  "mixedIdentity": "Selection contains mixed identity fields — publication rejected; normalize the primary key first."
 }

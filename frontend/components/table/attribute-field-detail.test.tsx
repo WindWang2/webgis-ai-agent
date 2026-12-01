@@ -46,10 +46,10 @@ describe('AttributeFieldDetail', () => {
       groupCount: 3, isComplete: true, truncated: false, scanned: 120,
       totalMatching: 120, nullKeyCount: 3, nonNumericCount: 0, revision: 7, reasonCodes: [],
     });
-    render(<AttributeFieldDetail field={catField} refId="ref:schools" sessionId="sess-detail-test-0001" ownerToken="tok" onClose={() => undefined} />);
+    render(<AttributeFieldDetail field={catField} revision={7} refId="ref:schools" sessionId="sess-detail-test-0001" ownerToken="tok" onClose={() => undefined} />);
     await waitFor(() => expect(screen.getByTestId('attribute-field-agg')).toBeTruthy());
     expect(mockAgg).toHaveBeenCalledWith(expect.objectContaining({
-      sessionId: 'sess-detail-test-0001', refId: 'ref:schools', groupBy: 'kind', maxGroups: 16,
+      sessionId: 'sess-detail-test-0001', refId: 'ref:schools', groupBy: 'kind', maxGroups: 16, revision: 7,
     }));
     const aggBox = screen.getByTestId('attribute-field-agg');
     expect(aggBox.textContent).toContain('70');
@@ -63,7 +63,7 @@ describe('AttributeFieldDetail', () => {
       groupCount: 9, isComplete: false, truncated: true, scanned: 2000,
       totalMatching: null, nullKeyCount: 0, nonNumericCount: 0, revision: 7, reasonCodes: ['scan_budget_stop'],
     });
-    render(<AttributeFieldDetail field={catField} refId="ref:schools" sessionId="sess-detail-test-0001" ownerToken="tok" onClose={() => undefined} />);
+    render(<AttributeFieldDetail field={catField} revision={7} refId="ref:schools" sessionId="sess-detail-test-0001" ownerToken="tok" onClose={() => undefined} />);
     await waitFor(() => expect(screen.getByTestId('attribute-field-agg').textContent).toContain('部分扫描'));
   });
 });
@@ -72,7 +72,19 @@ describe('DataDeliveryDialog presetScope（加性参数）', () => {
   it('spec 携带预绑 scope + 披露行（不改既有全量行为）', async () => {
     vi.mock('@/lib/api/data-delivery', async (importOriginal) => {
       const actual = await importOriginal<typeof import('@/lib/api/data-delivery')>();
-      return { ...actual, previewDataDelivery: vi.fn().mockResolvedValue({ ok: true, estimated_bytes: 1, row_count: 5, losses: [], scope_note: 'ids' }), listDeliveryJobs: vi.fn().mockResolvedValue([]), fetchDeliveryCapabilities: vi.fn().mockResolvedValue({ formats: [], crs_required: false }) };
+      return {
+        ...actual,
+        previewDataDelivery: vi.fn().mockResolvedValue({
+          spec_fingerprint: 'fp-1',
+          source: { kind: 'session_ref', label: '成都学校', row_count: 2, is_table: false, crs: 'EPSG:4326', crs_known: true, fields: [] },
+          requested_format: { format: 'geojson', available: true, constrained: false },
+          formats: [{ format: 'geojson', available: true, constrained: false }],
+          estimated_rows: 2, estimated_bytes: 128, losses: [], blocking_issues: [],
+          required_acknowledgments: [], scope_note: 'ids',
+        }),
+        listDeliveryJobs: vi.fn().mockResolvedValue([]),
+        fetchDeliveryCapabilities: vi.fn().mockResolvedValue({ formats: [], limits: {}, writer_versions: {} }),
+      };
     });
     const { DataDeliveryDialog } = await import('@/components/data-delivery/delivery-dialog');
     const { previewDataDelivery } = await import('@/lib/api/data-delivery');

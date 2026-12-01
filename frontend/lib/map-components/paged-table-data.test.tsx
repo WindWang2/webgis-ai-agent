@@ -6,7 +6,7 @@
  * - 400（畸形谓词）→ badQuery 不重试。
  */
 import { describe, expect, it, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
+import { render, renderHook, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import { usePagedLayerTable } from '@/lib/map-components/paged-table-data';
 import { PagedRevisionConflict } from '@/lib/data-plane/paged-features';
 import { setSessionIdentity } from '@/lib/store/session-identity';
@@ -209,5 +209,30 @@ describe('usePagedLayerTable', () => {
       revision: 3,
       limit: 200,
     });
+  });
+});
+
+
+describe('usePagedLayerTable 合成预算（R1-B P2-1）', () => {
+  it('列筛选 + 12 列搜索超过 16 terms：typed badQuery，不发超预算请求', async () => {
+    const layer = makeLayer();
+    const columnWhere = JSON.stringify({
+      op: 'and',
+      terms: Array.from({ length: 10 }, (_, i) => ({ field: `c${i}`, op: 'eq', value: i })),
+    });
+    mockFetch.mockResolvedValue(pageOf([{
+      id: 'a',
+      properties: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i}`, 'x'])),
+    }]));
+    const { result } = renderHook(() => usePagedLayerTable({
+      layer, sort: null, searchText: 'x', bbox: null, columnWhere,
+    }));
+    await waitFor(() => expect(result.current.error?.kind).toBe('badQuery'));
+    // 只允许列集未知时的首次无 where 请求；列集就绪后超预算必须本地阻断。
+    const calls = mockFetch.mock.calls.map(([p]) => p.where).filter(Boolean);
+    expect(calls.every((w) => {
+      const ast = JSON.parse(w as string) as { terms?: unknown[] };
+      return (ast.terms?.length ?? 1) <= 16;
+    })).toBe(true);
   });
 });

@@ -8,7 +8,8 @@
  * 输入禁用应用按钮（绝不发送半成品 where）。排序指令经 onSort 交面板统一
  * 裁决（ref 通道服务端下推 / inline 通道本地 typed 排序）。
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { useT } from '@/lib/i18n/useT';
 import { filterOpsForField } from '@/lib/attribute-table/field-schema';
@@ -16,6 +17,7 @@ import { buildColumnFilter, type ColumnCondition, type ColumnFilterOp } from '@/
 import type { AttributeField } from '@/lib/attribute-table/types';
 
 interface ColumnMenuProps {
+  anchor: HTMLButtonElement | null;
   field: AttributeField;
   /** 该列当前生效条件（无则 null）。 */
   active: ColumnCondition | null;
@@ -53,7 +55,7 @@ function blankInputs(op: ColumnFilterOp): Partial<ColumnCondition> {
   }
 }
 
-export function AttributeColumnMenu({ field, active, onApply, onClear, onSort, onShowDetail, onClose }: ColumnMenuProps) {
+export function AttributeColumnMenu({ anchor, field, active, onApply, onClear, onSort, onShowDetail, onClose }: ColumnMenuProps) {
   const t = useT('table');
   const ops = useMemo(() => filterOpsForField(field), [field]);
   const [op, setOp] = useState<ColumnFilterOp>((active?.op as ColumnFilterOp) ?? ops[0]);
@@ -62,17 +64,33 @@ export function AttributeColumnMenu({ field, active, onApply, onClear, onSort, o
   );
 
   const ref = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!anchor || !ref.current) return;
+    const r = anchor.getBoundingClientRect();
+    const menu = ref.current.getBoundingClientRect();
+    const left = Math.max(4, Math.min(r.right - menu.width, window.innerWidth - menu.width - 4));
+    const below = r.bottom + 4;
+    const top = below + menu.height <= window.innerHeight - 4
+      ? below
+      : Math.max(4, r.top - menu.height - 4);
+    setPos({ left, top });
+  }, [anchor]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation(); // 不让 Escape 冒泡到 Dock 折叠整个面板（R1-C P1）
+        onClose();
+      }
     };
     const onClick = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     document.addEventListener('mousedown', onClick);
     return () => {
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('mousedown', onClick);
     };
   }, [onClose]);
@@ -97,13 +115,15 @@ export function AttributeColumnMenu({ field, active, onApply, onClear, onSort, o
 
   const isDateBetween = op === 'between' && field.filterKind === 'date';
 
-  return (
+  if (typeof document === 'undefined') return null;
+  return createPortal(
     <div
       ref={ref}
       role="dialog"
       aria-label={t('colMenu.open', { column: field.label ?? field.name })}
       data-testid={`attribute-col-menu-${field.name}`}
-      className="absolute right-0 top-full z-30 mt-1 w-60 rounded-xs border border-edge-subtle bg-surface-panel p-2 shadow-lg"
+      className="fixed z-[70] w-60 rounded-xs border border-edge-subtle bg-surface-panel p-2 shadow-lg"
+      style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}
     >
       {/* 排序 */}
       <div className="flex items-center gap-1 pb-1.5" title={t('colMenu.sortSemanticsTitle')}>
@@ -226,6 +246,7 @@ export function AttributeColumnMenu({ field, active, onApply, onClear, onSort, o
           <span role="note" className="text-[10px] leading-tight text-status-danger">{t('colMenu.invalid')}</span>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

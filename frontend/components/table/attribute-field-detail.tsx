@@ -11,9 +11,10 @@
  * - 数值 mean/std/unique 等深剖面不在本抽屉重算 —— 指向既有数据质量报告
  *   入口（诚实披露能力边界）。
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useT } from '@/lib/i18n/useT';
+import { useDialogFocus } from '@/lib/hooks/use-dialog-focus';
 import { fetchLayerAggregate, type LayerAggregate } from '@/lib/data-plane/paged-features';
 import { cellText } from './attribute-table-cells';
 import type { AttributeField } from '@/lib/attribute-table/types';
@@ -22,6 +23,8 @@ export interface AttributeFieldDetailProps {
   field: AttributeField;
   /** ref 通道参数（inline 通道只显示本地 schema 统计）。 */
   refId?: string;
+  /** 表格锚定的 source revision（统计必须与 schema 同版）。 */
+  revision?: number;
   sessionId?: string;
   ownerToken?: string | null;
   onClose: () => void;
@@ -29,8 +32,10 @@ export interface AttributeFieldDetailProps {
 
 const MAX_GROUPS = 16;
 
-export function AttributeFieldDetail({ field, refId, sessionId, ownerToken, onClose }: AttributeFieldDetailProps) {
+export function AttributeFieldDetail({ field, refId, revision, sessionId, ownerToken, onClose }: AttributeFieldDetailProps) {
   const t = useT('table');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus({ open: true, containerRef: dialogRef, onEscape: onClose });
   const [agg, setAgg] = useState<LayerAggregate | null>(null);
   const [aggError, setAggError] = useState<string | null>(null);
   const kind = field.filterKind ?? (field.type === 'number' ? 'number' : field.type === 'boolean' ? 'boolean' : 'text');
@@ -47,7 +52,7 @@ export function AttributeFieldDetail({ field, refId, sessionId, ownerToken, onCl
           agg: field.type === 'number' ? 'mean' : 'count',
           aggField: field.type === 'number' ? field.name : undefined,
           maxGroups: MAX_GROUPS,
-          revision: undefined,
+          revision,
           ownerToken,
           signal: controller.signal,
         });
@@ -60,7 +65,7 @@ export function AttributeFieldDetail({ field, refId, sessionId, ownerToken, onCl
       alive = false;
       controller.abort();
     };
-  }, [wantAgg, refId, sessionId, ownerToken, field.name, field.type]);
+  }, [wantAgg, refId, revision, sessionId, ownerToken, field.name, field.type]);
 
   const nullRate = useMemo(() => {
     if (field.nullCount == null || !field.rowCountScanned) return null;
@@ -84,8 +89,19 @@ export function AttributeFieldDetail({ field, refId, sessionId, ownerToken, onCl
   }, [field, nullRate, t]);
 
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/30" role="presentation" data-testid="attribute-field-detail">
-      <div role="dialog" aria-modal="true" aria-label={t('detail.title', { field: field.label ?? field.name })} className="w-96 max-w-[92%] rounded-sm border border-edge-subtle bg-surface-panel p-3 shadow-xl">
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/30"
+      role="presentation"
+      data-testid="attribute-field-detail"
+      onKeyDownCapture={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('detail.title', { field: field.label ?? field.name })} className="w-96 max-w-[92%] rounded-sm border border-edge-subtle bg-surface-panel p-3 shadow-xl">
         <div className="flex items-center justify-between pb-1.5">
           <span className="text-micro font-medium text-ink">{t('detail.title', { field: field.label ?? field.name })}</span>
           <button type="button" aria-label={t('edit.close')} onClick={onClose} className="rounded-xs p-0.5 text-ink-secondary hover:bg-surface-hover">

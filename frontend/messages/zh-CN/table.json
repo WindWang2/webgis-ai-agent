@@ -8,7 +8,7 @@
   "sortTitle": "按 {column} 排序",
   "noLayer": "暂无含内联属性的图层 —— 分析结果落地后可在此查看属性表",
   "mvtNote": "该图层走矢量瓦片（MVT）通道，无内联属性 —— 属性表仅在数据以 GeoJSON 内联挂载时可用。",
-  "countsLine": "显示 {shown}{matched} · 共 {total}{selected}",
+  "countsLine": "显示 {shown}{matched}{total}{selected}",
   "matchedSuffix": " · 匹配 {matched}",
   "matchedUnknown": " · 匹配数未知",
   "totalUnknown": " · 总数未知",
@@ -129,5 +129,11 @@
     "detail": "详情"
   },
   "overBudget": "筛选组合超出服务端预算 —— 请减少条件或清空搜索后再应用",
-  "exportScopeSelectedHandle": "范围：所选行（本地 {count} 行，服务端选择集共 {total} 行 —— 仅导出已加载样本 id）"
+  "exportScopeSelectedHandle": "范围：所选行（本地 {count} 行，服务端选择集共 {total} 行 —— 仅导出已加载样本 id）",
+  "handleScopeLimited": "当前为服务端选择集（ids 仅为样本）—— 批量编辑/导出所选已禁用；请改用「导出过滤结果」或先缩小选择范围。",
+  "selectionStale": "选择集已失效（数据版本变化或过期）—— 请重新建立选择。",
+  "selectionFailed": "选择集读取失败 —— 未回退到全表。",
+  "backToAll": "返回全部",
+  "retry": "重试",
+  "mixedIdentity": "选择集包含混合身份字段 —— 已拒绝发布，请先统一数据主键。"
 }

@@ -23,7 +23,7 @@ describe('typedCompareValues（与后端 sorted_permutation 同语义：缺失�
   it('string：码点序（中文确定性）；非字符串缺失', () => {
     expect(typedCompareValues('成都', '石室', 'string')).toBeLessThan(0);
     expect(typedCompareValues('a', 'B', 'string')).toBeGreaterThan(0); // 码点：a(97) > B(66)
-    expect(typedCompareValues('', 'a', 'string')).toBeGreaterThan(0); // 空串缺失
+    expect(typedCompareValues('', 'a', 'string')).toBeLessThan(0); // 空串是有效字符串桶（后端 parity）
     expect(typedCompareValues(5, 'a', 'string')).toBeGreaterThan(0);
   });
 
