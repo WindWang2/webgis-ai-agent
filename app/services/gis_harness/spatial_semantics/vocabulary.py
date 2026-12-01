@@ -32,8 +32,11 @@ CRS_SOURCE_VOCABULARY: Tuple[str, ...] = (
 AXIS_ORDER_VOCABULARY: Tuple[str, ...] = ("lon_lat", "lat_lon", "unknown")
 
 # ── 单位（名称引用 measurement.CANONICAL_UNITS 键；此处只封口径枚举）────────
-DISTANCE_UNIT_VOCABULARY: Tuple[str, ...] = ("m", "km")
-AREA_UNIT_VOCABULARY: Tuple[str, ...] = ("m2", "km2", "ha")
+# GOAL-20261201-02 WP03：distance/area 词表扩展 foot 族与权威换算表对齐
+# （因子唯一来源 app/lib/gis/unit_authority.py；international ft 与
+# US survey ft_us 必须显式区分，不存在裸 "foot" 归属猜测）。
+DISTANCE_UNIT_VOCABULARY: Tuple[str, ...] = ("m", "km", "ft", "ft_us")
+AREA_UNIT_VOCABULARY: Tuple[str, ...] = ("m2", "km2", "ha", "ft2", "ft_us2", "acre")
 DENOMINATOR_VOCABULARY: Tuple[str, ...] = ("none", "area", "population", "count")
 DENSITY_DENOMINATOR_UNIT: Dict[str, str] = {
     # 请求口径 → 分母单位（area 族；population 族分母单位是人，不换算）

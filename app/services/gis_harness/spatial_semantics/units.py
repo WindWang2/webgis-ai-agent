@@ -1,14 +1,18 @@
-"""空间语义单位解析与换算（GOAL 01 · M2/M3）。
+"""空间语义单位解析与换算（GOAL 01 · M2/M3；WP03 扩展 foot 族）。
 
 职责（纯函数、零 IO、确定性）：
 
 - ``parse_distance_expression``：自然语言距离 → (值, 单位, 米值, 换算链)
   —— intent 层距离至今是原始字符串（intent_semantic.py:991-993
   SlotConstraint value="500米"），这里补上归一（BASELINE G10）；
-- ``convert_area`` / ``AREA_UNIT_FACTORS``：m²/km²/公顷 换算（display 名
-  引用 measurement.CANONICAL_UNITS，不建第二注册表）；
+- ``convert_area`` / ``AREA_UNIT_FACTORS``：m²/km²/公顷/英尺族/英亩 换算
+  （display 名引用 measurement.CANONICAL_UNITS，不建第二注册表）；
 - ``compose_density_unit``：分子 × 分母 → 图例口径串（"个/km²"）；
 - ``convert_density``：分母单位换算下密度值换算（per_m² → per_km² ×1e6）。
+
+换算因子唯一来源 ``app/lib/gis/unit_authority.py``（Fraction 精确定义；
+international ft 与 US survey ft_us 显式区分）——本模块只做词表适配，
+不复刻因子。
 
 纪律：词表外单位 → ``ValueError``（fail-closed），绝不猜（决策 D2/D4）。
 """
@@ -17,29 +21,47 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional, Tuple
 
+from app.lib.gis.unit_authority import (
+    AREA_TO_M2,
+    LENGTH_TO_M,
+    UNIT_DISPLAY,
+)
 from app.services.gis_harness.spatial_semantics.vocabulary import (
     AREA_UNIT_VOCABULARY,
     DISTANCE_UNIT_VOCABULARY,
 )
 
 #: 距离单位 → 米（封闭；解析词表之外的输入直接拒绝）。
-DISTANCE_UNIT_TO_M: Dict[str, float] = {"m": 1.0, "km": 1000.0}
+#: 因子经 unit_authority 精确定义（ft=0.3048；ft_us=1200/3937）。
+DISTANCE_UNIT_TO_M: Dict[str, float] = {
+    u: float(LENGTH_TO_M[u]) for u in DISTANCE_UNIT_VOCABULARY
+}
 
 #: 面积单位 → m²（display 名见 measurement.CANONICAL_UNITS 同名条目）。
-AREA_UNIT_FACTORS: Dict[str, float] = {"m2": 1.0, "km2": 1e6, "ha": 1e4}
+AREA_UNIT_FACTORS: Dict[str, float] = {
+    u: float(AREA_TO_M2[u]) for u in AREA_UNIT_VOCABULARY
+}
 
 #: 面积单位图例显示（与 measurement.CANONICAL_UNITS display 同源同值；
 #: 单独成表只因 measurement 的键是 square_kilometers 全名族，本模块口径
 #: 是换算短名族 —— 值必须与 legend_unit_display 一致，测试锁定）。
-AREA_UNIT_DISPLAY: Dict[str, str] = {"m2": "m²", "km2": "km²", "ha": "公顷"}
+_AREA_DISPLAY_OVERRIDES: Dict[str, str] = {"m2": "m²", "km2": "km²", "ha": "公顷"}
+AREA_UNIT_DISPLAY: Dict[str, str] = {
+    u: _AREA_DISPLAY_OVERRIDES.get(u, UNIT_DISPLAY.get(u, u))
+    for u in AREA_UNIT_VOCABULARY
+}
 
-# 自然语言距离模式（中英；"500米"/"500 m"/"0.5km"/"0.5 公里"/"1千米"）。
+# 自然语言距离模式（中英；"500米"/"500 m"/"0.5km"/"0.5 公里"/"1千米"/
+# "100 ft"/"50 ft_us"——裸 "foot/英尺" 歧义缺席，需显式国际/测绘归属）。
 _DISTANCE_RE = re.compile(
-    r"^\s*(?P<value>\d+(?:\.\d+)?)\s*(?P<unit>m|米|km|公里|千米)\s*$",
+    r"^\s*(?P<value>\d+(?:\.\d+)?)\s*"
+    r"(?P<unit>m|米|km|公里|千米|ft_us|ftUS|ft|feet|foot)\s*$",
     re.IGNORECASE,
 )
 _UNIT_ALIASES: Dict[str, str] = {
     "m": "m", "米": "m", "km": "km", "公里": "km", "千米": "km",
+    "ft": "ft", "feet": "ft", "foot": "ft", "ftus": "ft_us",
+    "ft_us": "ft_us",
 }
 
 
