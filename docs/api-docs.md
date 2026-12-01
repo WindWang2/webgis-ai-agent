@@ -1662,6 +1662,19 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/exchange/plan` | Plan Project Exchange | ExchangePlanResponse |
 | `POST` | `/api/v1/projects/{project_id}/exchange/export` | Export Project Package | ExportSubmitResponse |
 
+### 生成文件目录 (GOAL-20261130-02)
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `GET` | `/api/v1/files/sessions/{session_id}` | List Session Generated Files V2 | SessionGeneratedFilesPageResponse |
+| `GET` | `/api/v1/files/detail` | Get Generated File Detail | GeneratedFileDetail |
+| `POST` | `/api/v1/files/download-ticket` | Mint Download Ticket | DownloadTicketResponse |
+| `GET` | `/api/v1/files/download` | Redeem Download Ticket | object |
+| `POST` | `/api/v1/files/batch-collection` | Create Batch Collection | BatchCollectionResponse |
+| `GET` | `/api/v1/files/batch-download` | Download Batch Archive | object |
+| `GET` | `/api/v1/files/preview` | Preview Generated File | FilePreviewResponse |
+| `GET` | `/api/v1/files/projects/{project_id}` | List Project Generated Files | SessionGeneratedFilesPageResponse |
+
 ### PI工具
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1788,6 +1801,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：867（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：875（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->
