@@ -251,7 +251,9 @@
     "rowDetailsAria": "{tool} details",
     "viewRunAria": "View run {runId} in the ModelOps panel",
     "copyToClipboard": "Copy to clipboard",
-    "copiedToClipboard": "Copied to clipboard"
+    "copiedToClipboard": "Copied to clipboard",
+    "nestedCalls": "nested calls",
+    "nestedCallsAria": "Contains {count} nested calls"
   },
   "toolNames": {
     "queryOsmPoi": "POI query",

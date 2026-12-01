@@ -125,6 +125,8 @@ export interface NewToolCall {
   stepId?: string;
   /** ADR-0288：嵌套调用的父 step_id（渲染为子行；顶层缺席）。 */
   parentStepId?: string;
+  /** 组合嵌套深度（仅嵌套调用载荷携带；1 = 第一层，2 = 更深）。 */
+  depth?: number;
   startedAt: number;
 }
 
@@ -136,13 +138,14 @@ export function appendToolCall(
   prev: ChatStreamMessage[],
   args: { messageId: string; toolCall: NewToolCall },
 ): ChatStreamMessage[] {
-  const { tool, arguments: toolArgs, stepId, parentStepId, startedAt } = args.toolCall;
+  const { tool, arguments: toolArgs, stepId, parentStepId, depth, startedAt } = args.toolCall;
   if (!tool) return prev;
   const idx = findIndexById(prev, args.messageId);
   if (idx === -1) return prev;
   const existing = prev[idx].toolCalls ?? [];
   if (stepId && existing.some((c) => c.stepId === stepId)) return prev;
-  const next = [...existing, {
+  // depth 为组合嵌套的 additive 字段（顶层行缺席）—— 只在数字在场时落库。
+  const entry: ToolCallEntry = {
     id: `tc-${existing.length + 1}`,
     tool,
     arguments: typeof toolArgs === 'string' ? toolArgs : undefined,
@@ -150,10 +153,25 @@ export function appendToolCall(
     startedAt,
     ...(stepId ? { stepId } : {}),
     ...(parentStepId ? { parentStepId } : {}),
-  }];
+    ...(typeof depth === 'number' ? { depth } : {}),
+  };
+  const next: ToolCallEntry[] = [...existing, entry];
   const copy = [...prev];
   copy[idx] = { ...prev[idx], toolCalls: next };
   return copy;
+}
+
+/**
+ * GOAL-20261201-01：统计挂靠在指定父 stepId 下的直接子调用数（父行
+ * 「N 个子调用」徽标）。parentStepId 为空或无匹配时返回 0。
+ */
+export function groupedChildCount(calls: ToolCallEntry[], parentStepId: string): number {
+  if (!parentStepId) return 0;
+  let count = 0;
+  for (const call of calls) {
+    if (call.parentStepId === parentStepId) count += 1;
+  }
+  return count;
 }
 
 /**

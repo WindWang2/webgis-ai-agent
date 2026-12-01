@@ -15,6 +15,7 @@ import {
   Check,
   Boxes,
 } from 'lucide-react';
+import { groupedChildCount } from '@/lib/chat/message-reducer';
 import { CartographyResultCard } from './cartography-result-card';
 import { H3LisaResultCard } from './h3-lisa-result-card';
 import { IsochroneResultCard } from './isochrone-result-card';
@@ -32,8 +33,12 @@ export interface ToolCallEntry {
   startedAt?: number;
   completedAt?: number;
   layerId?: string;
+  /** V7：后端 step_id（父行徽标按它聚合直接子调用）。 */
+  stepId?: string;
   /** ADR-0288：嵌套调用的父 step_id（渲染为子行；顶层缺席）。 */
   parentStepId?: string;
+  /** 组合嵌套深度（GOAL-20261201-01；1 = 第一层，2 = 更深；顶层缺席）。 */
+  depth?: number;
 }
 
 function formatDuration(ms: number): string {
@@ -191,7 +196,16 @@ function ModelOpsRunLink({ runId }: { runId: string }) {
   );
 }
 
-export function ToolCallRow({ call, expanded }: { call: ToolCallEntry; expanded: boolean }) {
+export function ToolCallRow({
+  call,
+  expanded,
+  nestedCount = 0,
+}: {
+  call: ToolCallEntry;
+  expanded: boolean;
+  /** GOAL-20261201-01：挂靠在本父行下的直接子调用数（0 = 不渲染徽标）。 */
+  nestedCount?: number;
+}) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const duration =
@@ -260,6 +274,14 @@ export function ToolCallRow({ call, expanded }: { call: ToolCallEntry; expanded:
         <span className="font-mono text-ink-secondary font-medium text-caption">
           <ToolName name={call.tool} />
         </span>
+        {nestedCount > 0 && (
+          <span
+            className="inline-flex items-center px-1.5 py-0.2 rounded text-micro bg-status-accent-soft text-status-accent font-medium border border-status-accent-border/40"
+            aria-label={t('chat.toolCall.nestedCallsAria', { count: nestedCount })}
+          >
+            {nestedCount} {t('chat.toolCall.nestedCalls')}
+          </span>
+        )}
         {call.hasGeojson && (
           <span className="px-1.5 py-0.2 rounded text-micro bg-status-accent-soft text-status-accent font-medium border border-status-accent-border/40">
             GeoJSON
@@ -395,6 +417,11 @@ export function ToolCallChain({ calls }: { calls: ToolCallEntry[] }) {
   // which breaks the aria-controls relationship; useId() keeps it unique per instance.
   const chainListId = useId();
 
+  // GOAL-20261201-01：父行徽标 —— 直接子行数按父 stepId 聚合（子行缩进不变；
+  // 行数很小，复用 reducer 的纯 helper 保持单一实现）。
+  const nestedCountFor = (tc: ToolCallEntry): number =>
+    tc.stepId ? groupedChildCount(calls, tc.stepId) : 0;
+
   return (
     <div
       className="my-2 rounded-md border border-edge-subtle bg-surface-raised shadow-raised overflow-hidden transition-all"
@@ -454,10 +481,19 @@ export function ToolCallChain({ calls }: { calls: ToolCallEntry[] }) {
             // 视觉上归属父调用（codemode 等）；复用既有 token，不动主题。
             tc.parentStepId ? (
               <div key={tc.id} className="ml-4 border-l border-edge-subtle pl-2">
-                <ToolCallRow call={tc} expanded={expanded} />
+                <ToolCallRow
+                  call={tc}
+                  expanded={expanded}
+                  nestedCount={nestedCountFor(tc)}
+                />
               </div>
             ) : (
-              <ToolCallRow key={tc.id} call={tc} expanded={expanded} />
+              <ToolCallRow
+                key={tc.id}
+                call={tc}
+                expanded={expanded}
+                nestedCount={nestedCountFor(tc)}
+              />
             ),
           )}
         </div>

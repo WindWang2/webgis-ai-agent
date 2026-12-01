@@ -251,7 +251,9 @@
     "rowDetailsAria": "{tool} 详细信息",
     "viewRunAria": "在 ModelOps 面板查看运行 {runId}",
     "copyToClipboard": "复制到剪贴板",
-    "copiedToClipboard": "已复制到剪贴板"
+    "copiedToClipboard": "已复制到剪贴板",
+    "nestedCalls": "个子调用",
+    "nestedCallsAria": "包含 {count} 个嵌套子调用"
   },
   "toolNames": {
     "queryOsmPoi": "POI 查询",
