@@ -110,7 +110,9 @@ export interface CausalEntry {
 // 'cockpit' 为 Agent 运行控制台追加的 rail tab（append-only，居词表尾）。
 // 'model' 为可视化 GIS 模型构建器追加的 rail tab（append-only，居词表尾）。
 // 'survey' 为概率抽样调查与精度核查工作台追加的 rail tab（append-only，居词表尾）。
-export type LeftTab = 'chat' | 'project' | 'layers' | 'components' | 'analysis' | 'exports' | 'export_layout' | 'data_sources' | 'tasks' | 'results' | 'lakehouse' | 'market' | 'modelops' | 'ops' | 'cockpit' | 'model' | 'survey';
+// 'batch' 为批量生产工作台（GOAL-20261130-05 WP4b）追加的 rail tab（append-only，
+// 紧随 'tasks'；仅 analyze 模式可见，见 workbenchSlice MODE_TABS）。
+export type LeftTab = 'chat' | 'project' | 'layers' | 'components' | 'analysis' | 'exports' | 'export_layout' | 'data_sources' | 'tasks' | 'batch' | 'results' | 'lakehouse' | 'market' | 'modelops' | 'ops' | 'cockpit' | 'model' | 'survey';
 export type SettingsTab = 'llm' | 'skills' | 'rag' | 'map' | 'system' | 'account';
 
 // Workspace V2（Goal C5）：dock 基座 —— 工作区 UI 状态，与语义组件状态分离。

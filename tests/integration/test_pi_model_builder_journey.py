@@ -141,7 +141,20 @@ def journey_env(monkeypatch, tmp_path):
     register_model_authoring_tools(registry)
     registered = [n for n in registry.tool_names()
                   if n.startswith("webgis_model_builder_")]
-    assert len(registered) == 8, registered
+    # GOAL-20261130-01 D6：新增 deprecate 后工具数为 9。用必需集合而非
+    # 精确数量钉死，避免未来加性工具再次阻断真实旅程。
+    required_tools = {
+        "webgis_model_builder_capabilities",
+        "webgis_model_builder_create_draft",
+        "webgis_model_builder_inspect",
+        "webgis_model_builder_patch",
+        "webgis_model_builder_validate",
+        "webgis_model_builder_publish",
+        "webgis_model_builder_deprecate",
+        "webgis_model_builder_instantiate_run",
+        "webgis_model_builder_list_models",
+    }
+    assert required_tools <= set(registered), registered
 
     from app.services.tool_dispatch_service import ToolDispatchService
 
@@ -408,3 +421,39 @@ class TestPiModelBuilderJourney:
         assert draft_after["revision_no"] == draft_before["revision_no"]
         assert (draft_after["document_fingerprint"]
                 == draft_before["document_fingerprint"])
+
+        # ── 10. 弃用已发布版本 → 显式版本实例化 typed 拒绝 ────────────
+        # 真实 user model 生命周期收尾：deprecate 工具与 publish 同授权/
+        # dispatch 链；弃用后 require_published 解析（含显式 version）必须
+        # 拒绝，不能复活旧版本。
+        deprecated = await _dispatch_ok(
+            dispatch, "webgis_model_builder_deprecate",
+            {"project_id": PROJECT_ID, "model_slug": MODEL_SLUG,
+             "version": published["version"]},
+            session_a)
+        assert deprecated["status"] == "deprecated"
+        assert deprecated["already_deprecated"] is False
+
+        rejected = await _dispatch(
+            dispatch, "webgis_model_builder_instantiate_run",
+            {"project_id": PROJECT_ID, "model_slug": MODEL_SLUG,
+             "version": published["version"],
+             "input_bindings": json.dumps({"facilities": ref_b}),
+             "deadline_s": 120.0},
+            session_b)
+        assert rejected["status"] == "error", rejected
+        raw_rejected = rejected["raw"]
+        if isinstance(raw_rejected, dict):
+            assert raw_rejected.get("error") == "MODEL_NOT_PUBLISHED", raw_rejected
+        else:
+            assert "MODEL_NOT_PUBLISHED" in (rejected["error_msg"] or ""), rejected
+
+        catalog_after = await _dispatch_ok(
+            dispatch, "webgis_model_builder_list_models",
+            {"project_id": PROJECT_ID},
+            session_a)
+        entry_after = next(m for m in catalog_after["models"]
+                           if m["model_slug"] == MODEL_SLUG)
+        assert any(v["version"] == published["version"]
+                   and v["status"] == "deprecated"
+                   for v in entry_after.get("versions", []))

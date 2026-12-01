@@ -112,6 +112,9 @@
   "__model__": "ModelDeleteResponse",
   "success": "boolean"
  },
+ "DELETE /api/v1/print-layout/author-context": {
+  "__type__": "unknown"
+ },
  "DELETE /api/v1/projects/artifacts/{artifact_id}/pin": {
   "__model__": "ArtifactPinResponse",
   "artifact_id": "string",
@@ -143,6 +146,9 @@
   "home": "string",
   "snapshot_id": "string",
   "status": "string"
+ },
+ "DELETE /api/v1/publications/{publication_id}/link": {
+  "__type__": "unknown"
  },
  "DELETE /api/v1/reports/{report_id}/share": {
   "__model__": "ApiResponse",
@@ -194,6 +200,27 @@
   "role": "null|string",
   "user_id": "null|string",
   "username": "null|string"
+ },
+ "GET /api/v1/batch-runs/{job_id}": {
+  "__model__": "BatchRunDetailResponse",
+  "batch_meta": "object",
+  "cancel_url": "string",
+  "child_status": "array<unknown>",
+  "children_total": "integer",
+  "counts": "object",
+  "job": "object",
+  "poll_url": "string",
+  "summary": "null|object",
+  "summary_ref": "null|string"
+ },
+ "GET /api/v1/batch-runs/{job_id}/children": {
+  "__model__": "BatchChildrenPageResponse",
+  "children": "array<unknown>",
+  "job_id": "string",
+  "limit": "integer",
+  "page": "integer",
+  "total": "integer",
+  "total_returned": "integer"
  },
  "GET /api/v1/bivariate-reliability/sessions/{session_id}/layers/{layer_id}/inspect": {
   "__model__": "BivariateInspectResponse",
@@ -573,12 +600,25 @@
   "policy": "object",
   "proposal": "object"
  },
+ "GET /api/v1/chat/sessions/{session_id}/runtime": {
+  "__model__": "SessionRuntimeResponse",
+  "budget": "object",
+  "capability_epoch": "object",
+  "continuation": "object",
+  "provider_health": "object",
+  "session_id": "string",
+  "totals": "object",
+  "turns": "array<object>",
+  "vendor_diagnostics": "object",
+  "vendor_session_stats": "object"
+ },
  "GET /api/v1/chat/sessions/{session_id}/table-artifacts/{ref_id}": {
   "__model__": "TableArtifactResponse",
   "table": "unknown"
  },
  "GET /api/v1/chat/sessions/{session_id}/usage": {
   "__model__": "SessionUsageResponse",
+  "budget": "object",
   "cost_source": "string",
   "cost_total_micro_usd": "integer|null",
   "coverage": "object",
@@ -993,6 +1033,46 @@
   "__model__": "FieldComputePlanListResponse",
   "plans": "array<FieldComputePlanOut>"
  },
+ "GET /api/v1/files/batch-download": {
+  "__type__": "unknown"
+ },
+ "GET /api/v1/files/detail": {
+  "__model__": "GeneratedFileDetail",
+  "capabilities": "FileCapabilities",
+  "created_at": "null|number",
+  "download_url": "null|string",
+  "evidence": "FileEvidence",
+  "format": "string",
+  "id": "string",
+  "lifecycle": "FileLifecycle",
+  "media_type": "null|string",
+  "members": "array<GeneratedFileMember>",
+  "name": "string",
+  "provenance": "FileProvenance",
+  "source": "string",
+  "versions": "array<string>"
+ },
+ "GET /api/v1/files/download": {
+  "__type__": "unknown"
+ },
+ "GET /api/v1/files/preview": {
+  "__model__": "FilePreviewResponse",
+  "content": "null|string",
+  "geo": "null|object",
+  "media_type": "string",
+  "size_bytes": "integer|null",
+  "truncated": "boolean"
+ },
+ "GET /api/v1/files/projects/{project_id}": {
+  "__model__": "SessionGeneratedFilesPageResponse",
+  "items": "array<GeneratedFileItem>",
+  "meta": "GeneratedFilesPageMeta|null"
+ },
+ "GET /api/v1/files/sessions/{session_id}": {
+  "__model__": "SessionGeneratedFilesPageResponse",
+  "items": "array<GeneratedFileItem>",
+  "meta": "GeneratedFilesPageMeta|null"
+ },
  "GET /api/v1/geocompute/cluster/metrics": {
   "__model__": "ClusterMetricsResponse"
  },
@@ -1317,7 +1397,7 @@
   "code": "null|string",
   "font_asset_version": "null|string",
   "issues": "array<object>",
-  "locks": "object",
+  "locks": "array<string>",
   "mapspec_revision": "integer|null",
   "note": "null|string",
   "numbering": "null|object",
@@ -1330,7 +1410,7 @@
  },
  "GET /api/v1/print-layout/pages": {
   "__model__": "PrintLayoutPagesResponse",
-  "binding_changed": "boolean",
+  "binding_changed": "array<string>",
   "disabled_pages": "array<object>",
   "exceeds_budget": "boolean",
   "page_budget": "integer",
@@ -1340,6 +1420,56 @@
   "status": "string",
   "success": "boolean",
   "toc": "array<object>"
+ },
+ "GET /api/v1/project-exchange/exports/{package_id}/receipt": {
+  "__model__": "ExportStatusResponse",
+  "bytes": "integer",
+  "counts": "object",
+  "created_at": "string",
+  "download_path": "string",
+  "filename": "string",
+  "package_id": "string",
+  "project_id": "string",
+  "reproduction": "object",
+  "sha256": "string"
+ },
+ "GET /api/v1/project-exchange/imports/{import_id}/receipt": {
+  "__model__": "ImportStatusResponse",
+  "created_at": "string",
+  "import_id": "string",
+  "job_id": "string",
+  "mapping": "object",
+  "package_id": "string",
+  "project_id": "string",
+  "session_writebacks": "array<object>",
+  "skipped": "array<object>",
+  "target_name": "string",
+  "verification": "object"
+ },
+ "GET /api/v1/project-exchange/jobs/{job_id}/export-receipt": {
+  "__model__": "ExportStatusResponse",
+  "bytes": "integer",
+  "counts": "object",
+  "created_at": "string",
+  "download_path": "string",
+  "filename": "string",
+  "package_id": "string",
+  "project_id": "string",
+  "reproduction": "object",
+  "sha256": "string"
+ },
+ "GET /api/v1/project-exchange/jobs/{job_id}/import-receipt": {
+  "__model__": "ImportStatusResponse",
+  "created_at": "string",
+  "import_id": "string",
+  "job_id": "string",
+  "mapping": "object",
+  "package_id": "string",
+  "project_id": "string",
+  "session_writebacks": "array<object>",
+  "skipped": "array<object>",
+  "target_name": "string",
+  "verification": "object"
  },
  "GET /api/v1/projects": {
   "__model__": "Page_ProjectSummary_",
@@ -1583,6 +1713,27 @@
  "GET /api/v1/projects/{project_id}/workspace/snapshots/{snapshot_id}": {
   "__model__": "WorkspaceSnapshotInspectResponse"
  },
+ "GET /api/v1/publications/sessions/{session_id}": {
+  "__type__": "unknown"
+ },
+ "GET /api/v1/publications/shared/{share_code}": {
+  "__type__": "unknown"
+ },
+ "GET /api/v1/publications/shared/{share_code}/layers/{layer_id}/data": {
+  "__type__": "unknown"
+ },
+ "GET /api/v1/publications/shared/{share_code}/layers/{layer_id}/features": {
+  "__type__": "unknown"
+ },
+ "GET /api/v1/publications/shared/{share_code}/map": {
+  "__type__": "unknown"
+ },
+ "GET /api/v1/publications/shared/{share_code}/summary": {
+  "__type__": "unknown"
+ },
+ "GET /api/v1/publications/{publication_id}": {
+  "__type__": "unknown"
+ },
  "GET /api/v1/raster-authoring/descriptor/{ref_id}": {
   "__model__": "RasterDescriptorResponse",
   "band_count": "integer",
@@ -1781,6 +1932,31 @@
   "metadata": "StoryMapMetadata",
   "schema_version": "string"
  },
+ "GET /api/v1/survey/frames": {
+  "__model__": "FrameListResponse",
+  "frames": "array<object>",
+  "success": "boolean"
+ },
+ "GET /api/v1/survey/{survey_id}": {
+  "__model__": "SurveyDetailResponse",
+  "success": "boolean",
+  "survey": "object"
+ },
+ "GET /api/v1/survey/{survey_id}/estimates": {
+  "__model__": "EstimatesListResponse",
+  "estimates": "array<object>",
+  "success": "boolean"
+ },
+ "GET /api/v1/survey/{survey_id}/progress": {
+  "__model__": "ProgressResponse",
+  "progress": "object",
+  "success": "boolean"
+ },
+ "GET /api/v1/surveys": {
+  "__model__": "SurveyListResponse",
+  "success": "boolean",
+  "surveys": "array<object>"
+ },
  "GET /api/v1/tasks": {
   "__model__": "TaskListResponse",
   "tasks": "array<TaskStatusResponse>"
@@ -1800,6 +1976,7 @@
   "background_job_ids": "array<string>",
   "cancel_requested_at": "null|string",
   "cancellable": "boolean",
+  "child_status": "array<object>|null",
   "created_at": "null|string",
   "error": "null|string",
   "finished_at": "null|string",
@@ -2142,6 +2319,39 @@
   "refresh_token": "null|string",
   "token_type": "string",
   "user": "UserInfo"
+ },
+ "POST /api/v1/batch-runs/plan": {
+  "__model__": "BatchPlanResponse",
+  "budget": "object",
+  "children_preview": "array<unknown>",
+  "counts": "object",
+  "data_demand": "array<unknown>",
+  "fingerprint": "string",
+  "package": "object",
+  "summary_plan": "object",
+  "warnings": "array<unknown>",
+  "zero_write": "boolean"
+ },
+ "POST /api/v1/batch-runs/submit": {
+  "__model__": "BatchSubmitResponse",
+  "cancel_url": "string",
+  "children_total": "integer",
+  "idempotent_reuse": "boolean",
+  "job_id": "string",
+  "message": "string",
+  "plan_fingerprint": "string",
+  "poll_url": "string",
+  "status": "string",
+  "success": "boolean"
+ },
+ "POST /api/v1/batch-runs/{job_id}/children/{child_key}/retry": {
+  "__model__": "BatchChildRetryResponse",
+  "child_key": "string",
+  "job_id": "string",
+  "message": "string",
+  "poll_url": "string",
+  "status": "string",
+  "success": "boolean"
  },
  "POST /api/v1/bivariate-reliability/sessions/{session_id}/layers/{layer_id}/commit": {
   "__model__": "BivariateExpressionReceipt",
@@ -2699,10 +2909,12 @@
  },
  "POST /api/v1/config/skills/refresh": {
   "__model__": "RefreshSkillsResponse",
+  "capability_epoch": "null|object",
   "status": "string"
  },
  "POST /api/v1/config/skills/upload": {
   "__model__": "SkillUploadResponse",
+  "capability_epoch": "null|object",
   "filename": "string",
   "security": "string",
   "status": "string"
@@ -2816,6 +3028,12 @@
   "ref": "null|string",
   "rows": "integer|null",
   "state": "string"
+ },
+ "POST /api/v1/cube-window/compare": {
+  "__type__": "unknown"
+ },
+ "POST /api/v1/cube-window/open": {
+  "__type__": "unknown"
  },
  "POST /api/v1/data-delivery/jobs [202]": {
   "__model__": "DeliveryJobCreateResponse",
@@ -3173,6 +3391,25 @@
   "cancelled": "boolean",
   "plan_id": "string"
  },
+ "POST /api/v1/files/batch-collection": {
+  "__model__": "BatchCollectionResponse",
+  "accepted": "array<BatchCollectionItem>",
+  "archive_expires_at": "integer|null",
+  "archive_omitted": "boolean",
+  "archive_url": "null|string",
+  "rejected": "array<BatchCollectionItem>",
+  "total_bytes": "integer"
+ },
+ "POST /api/v1/files/download-ticket": {
+  "__model__": "DownloadTicketResponse",
+  "expires_at": "integer",
+  "filename": "string",
+  "inline_downgraded": "boolean",
+  "media_type": "null|string",
+  "range_requests": "boolean",
+  "size_bytes": "integer|null",
+  "ticket_url": "string"
+ },
  "POST /api/v1/geocompute/cluster/ledger/limits": {
   "__model__": "LedgerLimitsResponse"
  },
@@ -3399,7 +3636,7 @@
   "correction_hint": "null|string",
   "dry_run": "boolean|null",
   "issues": "array<object>",
-  "locks": "null|object",
+  "locks": "array<string>",
   "message": "null|string",
   "mutation_revision": "integer|null",
   "plan_fingerprint": "null|string",
@@ -3410,6 +3647,9 @@
   "status": "null|string",
   "success": "boolean",
   "validation": "null|object"
+ },
+ "POST /api/v1/print-layout/author-context": {
+  "__type__": "unknown"
  },
  "POST /api/v1/print-layout/export": {
   "__model__": "PrintLayoutExportResponse",
@@ -3456,7 +3696,7 @@
   "correction_hint": "null|string",
   "dry_run": "boolean|null",
   "issues": "array<object>",
-  "locks": "null|object",
+  "locks": "array<string>",
   "message": "null|string",
   "mutation_revision": "integer|null",
   "plan_fingerprint": "null|string",
@@ -3478,7 +3718,7 @@
   "correction_hint": "null|string",
   "dry_run": "boolean|null",
   "issues": "array<object>",
-  "locks": "null|object",
+  "locks": "array<string>",
   "message": "null|string",
   "mutation_revision": "integer|null",
   "plan_fingerprint": "null|string",
@@ -3489,6 +3729,55 @@
   "status": "null|string",
   "success": "boolean",
   "validation": "null|object"
+ },
+ "POST /api/v1/project-exchange/imports": {
+  "__model__": "ImportSubmitResponse",
+  "idempotent_reuse": "boolean",
+  "job_id": "string",
+  "message": "string",
+  "status": "string"
+ },
+ "POST /api/v1/project-exchange/imports/inspect": {
+  "__model__": "ImportInspectResponse",
+  "classification_counts": "object",
+  "conflicts": "object",
+  "created_at": "string",
+  "declared_total_bytes": "integer",
+  "disclosure": "object",
+  "format": "string",
+  "format_version": "integer",
+  "licenses": "array<object>",
+  "limits": "ExchangeLimits",
+  "origin": "object",
+  "package_id": "string",
+  "project_name": "string",
+  "reproduction": "object",
+  "totals": "object"
+ },
+ "POST /api/v1/project-exchange/imports/plan": {
+  "__model__": "ImportPlanResponse",
+  "classification_counts": "object",
+  "conflicts": "object",
+  "created_at": "string",
+  "declared_total_bytes": "integer",
+  "default_target": "object",
+  "disclosure": "object",
+  "format": "string",
+  "format_version": "integer",
+  "licenses": "array<object>",
+  "limits": "ExchangeLimits",
+  "origin": "object",
+  "package_id": "string",
+  "project_name": "string",
+  "reproduction": "object",
+  "totals": "object"
+ },
+ "POST /api/v1/project-exchange/packages/upload": {
+  "__model__": "PackageUploadResponse",
+  "bytes": "integer",
+  "filename": "string",
+  "package_upload_id": "string",
+  "sha256": "string"
  },
  "POST /api/v1/projects [201]": {
   "__model__": "ProjectResponse",
@@ -3640,6 +3929,45 @@
   "source_ref": "null|string",
   "source_type": "string",
   "version_fingerprint": "null|string"
+ },
+ "POST /api/v1/projects/{project_id}/exchange/export": {
+  "__model__": "ExportSubmitResponse",
+  "idempotent_reuse": "boolean",
+  "job_id": "string",
+  "message": "string",
+  "status": "string"
+ },
+ "POST /api/v1/projects/{project_id}/exchange/inspect": {
+  "__model__": "ExchangeInspectionResponse",
+  "classification_counts": "object",
+  "disclosure": "array<object>",
+  "estimated_payload_bytes": "integer",
+  "estimated_unknown_bytes_count": "integer",
+  "exportable": "boolean",
+  "project_id": "string",
+  "project_name": "string",
+  "reproduction_level": "string",
+  "runnable_workflows": "integer",
+  "selection": "object",
+  "totals": "object",
+  "truncated": "object"
+ },
+ "POST /api/v1/projects/{project_id}/exchange/plan": {
+  "__model__": "ExchangePlanResponse",
+  "artifacts": "array<object>",
+  "datasets": "array<object>",
+  "disclosure": "array<object>",
+  "estimated_payload_bytes": "integer",
+  "estimated_unknown_bytes_count": "integer",
+  "limits": "ExchangeLimits",
+  "maps": "array<object>",
+  "project_id": "string",
+  "project_name": "string",
+  "reproduction_level": "string",
+  "selection": "object",
+  "standard_files": "object",
+  "truncated": "object",
+  "workflows": "array<object>"
  },
  "POST /api/v1/projects/{project_id}/knowledge/rebuild": {
   "__model__": "RebuildResponse",
@@ -3905,6 +4233,21 @@
  "POST /api/v1/projects/{project_id}/workspace/snapshots/{snapshot_id}/restore": {
   "__model__": "WorkspaceSnapshotRestoreResponse"
  },
+ "POST /api/v1/publications": {
+  "__type__": "unknown"
+ },
+ "POST /api/v1/publications/preview": {
+  "__type__": "unknown"
+ },
+ "POST /api/v1/publications/{publication_id}/link": {
+  "__type__": "unknown"
+ },
+ "POST /api/v1/publications/{publication_id}/publish": {
+  "__type__": "unknown"
+ },
+ "POST /api/v1/publications/{publication_id}/revoke": {
+  "__type__": "unknown"
+ },
  "POST /api/v1/raster-authoring/export": {
   "__model__": "RasterExportResponse",
   "bytes": "integer",
@@ -4111,6 +4454,47 @@
  },
  "POST /api/v1/storymap/sessions/{session_id}/spec": {
   "__type__": "unknown"
+ },
+ "POST /api/v1/survey/create": {
+  "__model__": "SurveyCreateResponse",
+  "allocation": "object",
+  "backup_per_stratum": "integer",
+  "design_digest": "string",
+  "frame_digest": "string",
+  "main_count": "integer",
+  "sample_count": "integer",
+  "success": "boolean",
+  "survey_id": "string"
+ },
+ "POST /api/v1/survey/design/preview": {
+  "__model__": "DesignPreviewResponse",
+  "preview": "object",
+  "success": "boolean"
+ },
+ "POST /api/v1/survey/frame": {
+  "__model__": "SurveyFrameResponse",
+  "payload": "object",
+  "success": "boolean"
+ },
+ "POST /api/v1/survey/{survey_id}/adjudicate": {
+  "__model__": "RecordResponse",
+  "result": "object",
+  "success": "boolean"
+ },
+ "POST /api/v1/survey/{survey_id}/estimate": {
+  "__model__": "EstimateResponse",
+  "estimate": "object",
+  "success": "boolean"
+ },
+ "POST /api/v1/survey/{survey_id}/records": {
+  "__model__": "RecordResponse",
+  "result": "object",
+  "success": "boolean"
+ },
+ "POST /api/v1/survey/{survey_id}/records/import": {
+  "__model__": "ImportResponse",
+  "result": "object",
+  "success": "boolean"
  },
  "POST /api/v1/tasks/jobs/{job_id}/retry": {
   "__model__": "JobRetryResponse",

@@ -41,6 +41,9 @@ _TOOL_MODULES = [
     ("app.tools.nature_resources", "register_nature_resource_tools"),
     # 批量图册发布（atlas durable job 提交面）
     ("app.tools.atlas_export_tools", "register_atlas_export_tools"),
+    # GOAL-20261130-05（ADR-0313）：有界参数批次生产（plan/submit/status/
+    # cancel/retry_child/results 六工具族；与 REST /batch-runs 同服务面）
+    ("app.tools.batch_production_tools", "register_batch_production_tools"),
     # 04 线（GOAL-20261127-04）：交互式只读地图发布 —— inspect/prepare/draft/validate
     # （全只读/私有草稿；发布与链接签发是作者显式动作，工具族不提供）
     ("app.tools.publication_tools", "register_publication_tools"),
@@ -112,6 +115,8 @@ _TOOL_MODULES = [
     ("app.tools.data_fabric_tools", "register_data_fabric_tools"),
     # G18：ref 驱动的多格式数据成果交付工具面（预览/提交/回执/能力）
     ("app.tools.data_delivery_tools", "register_data_delivery_tools"),
+    # GOAL-20261130-02：生成文件目录工具面（列表/详情/收取资格；refs-only）
+    ("app.tools.generated_files_tools", "register_generated_files_tools"),
     # GOAL-02：OGC 开放服务与远程资产工具面（发现/coverage 读/COG 物化/瓦片上图）
     ("app.tools.ogc_service_tools", "register_ogc_service_tools"),
     ("app.tools.data_discovery", "register_data_discovery_tools"),

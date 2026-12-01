@@ -1296,6 +1296,9 @@ app.include_router(jobs_routes.router, prefix="/api/v1", tags=["任务管理"])
 # G30：可执行技能作业工作台（目录/prepare/start/运行回看/预设）。
 app.include_router(skill_job_routes.router, prefix="/api/v1", tags=["技能作业"])
 app.include_router(atlas_jobs_routes.router, prefix="/api/v1", tags=["地图制图"])
+# GOAL-20261130-05（ADR-0313）：有界参数批次生产（plan 零写/submit 幂等/child 分页）
+from app.api.routes import batch_runs as batch_runs_routes  # noqa: E402
+app.include_router(batch_runs_routes.router, prefix="/api/v1", tags=["批量生产"])
 # 04 线（GOAL-20261127-04）：交互式只读地图发布（作者面 UI/Pi 共用 service；
 # 读者面匿名 + share_code + 限流 —— 本产品唯一新增只读读者入口）
 from app.api.routes import publications as publication_routes  # noqa: E402
@@ -1358,6 +1361,11 @@ from app.api.routes import project_exchange as project_exchange_routes  # noqa: 
 
 app.include_router(project_exchange_routes.router, prefix="/api/v1", tags=["Project Exchange / 工程包交换"])
 app.include_router(project_exchange_routes.exchange_sub, prefix="/api/v1", tags=["Project Exchange / 工程包交换"])
+# GOAL-20261130-02：生成文件目录 v2（分页/过滤/detail/票据/批量收取；
+# 与 #2289 旧端点并行，旧契约字节不变）。
+from app.api.routes import generated_files as generated_files_routes  # noqa: E402
+
+app.include_router(generated_files_routes.router, prefix="/api/v1", tags=["生成文件目录 (GOAL-20261130-02)"])
 app.include_router(pi_tools.router, tags=["PI工具"])
 app.include_router(pi_interactions_routes.router, prefix="/api/v1", tags=["AI对话"])  # G29 运行中交互用户面
 app.include_router(pi_interactions_routes.pi_router, tags=["PI工具"])  # G29 扩展回调面（bridge secret）
