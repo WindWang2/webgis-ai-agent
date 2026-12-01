@@ -72,8 +72,11 @@ from app.lib.cartography.label_field_guard import (
 from app.lib.cartography.label_field_guard import (
     inline_source_field_set as _inline_source_field_set,
 )
+from app.lib.cartography.font_metrics import get_bundled_font_profile
 from app.lib.cartography.label_typography import (
+    measure_label_layout,
     wrap_label_multilingual as _wrap_label_multilingual,
+    wrap_label_text_layout,
 )
 from app.lib.cartography.render_scene import (
     MAX_LEGEND_ITEMS_PER_BOX as _MAX_LEGEND_ITEMS_PER_BOX,
@@ -1690,6 +1693,9 @@ def compile_mapspec_to_svg_detailed(
     _layout_cfg = mapspec.get("layout") if isinstance(mapspec, dict) else None
     _labels_cfg = _layout_cfg.get("labels") if isinstance(_layout_cfg, dict) else None
     collision_mode = isinstance(_labels_cfg, dict) and _labels_cfg.get("collision") == "deterministic"
+    # G34 纸面路径固定使用 vendored 字体；只有 opt-in print_layout 才启用实测
+    # 标签度量，legacy 导出继续走冻结的 estimate golden。
+    _measured_font_profile = get_bundled_font_profile() if print_layout else None
     # G16（v2.1 additive）：geometry_v1 = 带身份线/面边界/circle/禁入面/
     # 页面组件障碍 + 公平预算交错 + 自身墨迹豁免；缺省 circles_legacy
     # 行为逐字节不变（新规则只在显式声明下生效）。
@@ -2798,7 +2804,10 @@ def compile_mapspec_to_svg_detailed(
                             font_size = _fmt_num(base_size * dpi_scale)
                             color = _escape_svg_attr(_resolve_paint_value(paint.get("text-color") or layout.get("text-color") or paint.get("labelColor") or layout.get("labelColor"), props, "#000000"))
                             opacity = _escape_svg_attr(_fmt_num(_safe_float(_resolve_paint_value(paint.get("text-opacity") or layout.get("text-opacity") or paint.get("labelOpacity") or layout.get("labelOpacity"), props, 1.0), 1.0)))
-                            font_raw = layout.get("text-font") or paint.get("text-font") or "sans-serif"
+                            font_raw = layout.get("text-font") or paint.get("text-font") or (
+                                "Noto Sans SC Embedded, Noto Sans CJK SC, sans-serif"
+                                if _measured_font_profile is not None else "sans-serif"
+                            )
                             font_family = _escape_svg_attr(", ".join(font_raw) if isinstance(font_raw, list) else font_raw)
 
                             raw_anchor = str(layout.get("text-anchor") or paint.get("text-anchor") or "center")
@@ -2872,20 +2881,50 @@ def compile_mapspec_to_svg_detailed(
                                 #    MapLibre symbol-spacing 缺省 250px 等距
                                 #    生成 ≤4 个锚点候选（对齐 live 沿线多贴；
                                 #    非 line placement 保持单中点锚）。
-                                wrap_lines = _wrap_label_multilingual(
-                                    text_value, max_chars=13, max_lines=2)
-                                # 折行宽度预算 13 窄字符位（≈8em）保证单行
-                                # ≤~21 code points，恒低于 MAX_SVG_LABEL_CHARS；
-                                # >60 的整文本已在上文 legacy 口径发射
-                                # label_truncated。15-59 字名折行截尾
-                                # （R3 评审：静默丢字读者无从得知）→ 补发
-                                # wrapped 口径诊断（区分 legacy 的 60 截断）。
-                                if sum(len(_wl) for _wl in wrap_lines) < len(text_value):
-                                    _emit_diag(
-                                        "label_truncated",
-                                        detail=f"layer={_lid} wrapped-drop len={len(text_value)}",
-                                        layer_id=_lid,
+                                if _measured_font_profile is not None:
+                                    _measured_wrap = wrap_label_text_layout(
+                                        text_value,
+                                        max_width=base_size * dpi_scale * 8.0,
+                                        max_lines=2,
+                                        font_size=base_size * dpi_scale,
+                                        font_profile=_measured_font_profile,
+                                        ellipsis="…",
+                                        wrap_mode="auto",
                                     )
+                                    wrap_lines = list(_measured_wrap.lines)
+                                    if _measured_wrap.truncated:
+                                        _emit_diag(
+                                            "label_truncated",
+                                            detail=(
+                                                f"layer={_lid} measured-wrap-drop "
+                                                f"len={len(text_value)}"
+                                            ),
+                                            layer_id=_lid,
+                                        )
+                                    if _measured_wrap.missing_glyphs:
+                                        _emit_diag(
+                                            "glyph_or_sprite_missing",
+                                            detail=(
+                                                f"layer={_lid} glyphs="
+                                                f"{','.join(_measured_wrap.missing_glyphs)}"
+                                            ),
+                                            layer_id=_lid,
+                                        )
+                                else:
+                                    wrap_lines = _wrap_label_multilingual(
+                                        text_value, max_chars=13, max_lines=2)
+                                    # 折行宽度预算 13 窄字符位（≈8em）保证单行
+                                    # ≤~21 code points，恒低于 MAX_SVG_LABEL_CHARS；
+                                    # >60 的整文本已在上文 legacy 口径发射
+                                    # label_truncated。15-59 字名折行截尾
+                                    # （R3 评审：静默丢字读者无从得知）→ 补发
+                                    # wrapped 口径诊断（区分 legacy 的 60 截断）。
+                                    if sum(len(_wl) for _wl in wrap_lines) < len(text_value):
+                                        _emit_diag(
+                                            "label_truncated",
+                                            detail=f"layer={_lid} wrapped-drop len={len(text_value)}",
+                                            layer_id=_lid,
+                                        )
                                 _coll_text = "\n".join(wrap_lines)
 
                                 _label_cfg = layer.get("label")
@@ -3196,8 +3235,18 @@ def compile_mapspec_to_svg_detailed(
                 [0.0, 0.0, float(scaled_width), float(scaled_height)],
                 max_labels=_labels_budget,
                 obstacles=solve_obstacles,
+                font_profile=_measured_font_profile,
             )
             by_id = {r["id"]: r for r in label_requests}
+            for diagnostic in solution.diagnostics[:128]:
+                _emit_diag(
+                    str(diagnostic.get("code") or "glyph_or_sprite_missing"),
+                    detail=(
+                        f"label={diagnostic.get('label_id')} "
+                        f"glyphs={','.join(diagnostic.get('glyphs') or [])}"
+                    ),
+                    layer_id=diagnostic.get("layer_id"),
+                )
             parts: List[str] = []
             callout_parts: List[str] = []
             for p in solution.placements:
@@ -3208,7 +3257,14 @@ def compile_mapspec_to_svg_detailed(
                 # 之下；引线不参与碰撞/障碍 —— 不是允许文字重叠的借口，
                 # 端点=要素锚点与标签盒边（可解释））。
                 if r.get("callout"):
-                    _w_c, _h_c = _estimate_collision_box(r["text"], r["font_px"])
+                    if _measured_font_profile is not None:
+                        _callout_layout = measure_label_layout(
+                            r["text"], font_size=r["font_px"],
+                            font_profile=_measured_font_profile,
+                        )
+                        _w_c, _h_c = _callout_layout.width, _callout_layout.height
+                    else:
+                        _w_c, _h_c = _estimate_collision_box(r["text"], r["font_px"])
                     if r["kind"] == "point":
                         _bx1, _by1 = p.x, p.y
                     else:

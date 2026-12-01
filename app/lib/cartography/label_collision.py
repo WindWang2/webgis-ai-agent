@@ -25,6 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field as _dc_field
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.lib.cartography.font_metrics import FontProfile
 from app.lib.cartography.label_typography import (
     DECLUTTER_CANDIDATE_OFFSETS,
     Box,
@@ -34,6 +35,7 @@ from app.lib.cartography.label_typography import (
     estimate_label_box,
     inside_viewport as _inside_viewport,
     keep_upright_export_twin as _keep_upright,
+    measure_label_layout,
     overlaps as _overlaps,
 )
 
@@ -92,6 +94,9 @@ class CollisionLabel:
     y: float
     angle: float = 0.0        # line/polygon 沿线角（度，调用方 keep-upright 后传入）
     font_size: float = 12.0
+    letter_spacing: float = 0.0
+    line_height: float = 1.2
+    halo: float = 0.0
     priority: int = 0         # 小值优先；同 priority 按 id 字典序
     # ── G16 authoring（additive optional）──────────────────────────────
     hidden: Optional[bool] = None
@@ -130,6 +135,7 @@ class CollisionPlacement:
 class CollisionSolution:
     placements: List[CollisionPlacement] = _dc_field(default_factory=list)
     stats: Dict[str, int] = _dc_field(default_factory=dict)
+    diagnostics: List[Dict[str, Any]] = _dc_field(default_factory=list)
     budget_exceeded: bool = False
 
     @property
@@ -143,6 +149,7 @@ def solve_export_labels(
     *,
     max_labels: int = MAX_LABELS_PER_EXPORT,
     obstacles: Optional[List[Any]] = None,
+    font_profile: Optional[FontProfile] = None,
 ) -> CollisionSolution:
     """确定性导出标签求解（单遍贪心；同输入恒同输出）。
 
@@ -244,6 +251,31 @@ def solve_export_labels(
                 return True
         return False
 
+    diagnostics: List[Dict[str, Any]] = []
+
+    def _dimensions(label: CollisionLabel) -> Tuple[float, float]:
+        if font_profile is None:
+            return estimate_label_box(label.text, label.font_size)
+        layout = measure_label_layout(
+            label.text,
+            font_size=label.font_size,
+            font_profile=font_profile,
+            letter_spacing=label.letter_spacing,
+            line_height=label.line_height,
+            halo=label.halo,
+        )
+        if layout.missing_glyphs and len(diagnostics) < 128:
+            diagnostics.append({
+                "code": "missing_glyphs",
+                "severity": "warning",
+                "label_id": label.id,
+                "layer_id": label.layer_id,
+                "glyphs": list(layout.missing_glyphs),
+                "font": layout.font_identity,
+                "fallback_used": layout.fallback_used,
+            })
+        return layout.width, layout.height
+
     # ── 尺寸准备（pinned + auto 同批参与格网 cell 定径）─────────────────
     pinned_prepared: List[Tuple[CollisionLabel, float, float]] = []
     pinned_conflicts = 0
@@ -256,7 +288,7 @@ def solve_export_labels(
                 status="suppressed", reason="empty_text",
             ))
             continue
-        w, h = estimate_label_box(f.text, f.font_size)
+        w, h = _dimensions(f)
         pinned_prepared.append((f, w, h))
 
     prepared: List[Tuple[CollisionLabel, float, float]] = []
@@ -268,7 +300,7 @@ def solve_export_labels(
                 id=f.id, x=f.x, y=f.y, angle=0.0, status="suppressed", reason="empty_text",
             ))
             continue
-        w, h = estimate_label_box(f.text, f.font_size)
+        w, h = _dimensions(f)
         prepared.append((f, w, h))
 
     all_sized = pinned_prepared + prepared
@@ -385,8 +417,13 @@ def solve_export_labels(
             stats["pinned_obstacle_overlaps"] = pinned_obstacle_overlaps
         if pinned_offscreen:
             stats["pinned_offscreen"] = pinned_offscreen
+    if font_profile is not None:
+        stats["missing_glyph_labels"] = sum(
+            1 for item in diagnostics if item.get("code") == "missing_glyphs"
+        )
     return CollisionSolution(
         placements=placements,
         stats=stats,
+        diagnostics=diagnostics,
         budget_exceeded=budget_exceeded,
     )

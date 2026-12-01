@@ -172,7 +172,11 @@ async def _seed(profile: str) -> tuple[str, int, int]:
     ]
     result = await apply_gis_mutation(
         session_id,
-        SetLayoutIntent(components=components, print_layout=_print_plan(profile)),
+        SetLayoutIntent(
+            components=components,
+            print_layout=_print_plan(profile),
+            labels={"collision": "deterministic", "obstaclePolicy": "geometry_v1"},
+        ),
         origin="user",
         actor="test:typography-journey",
         expected_revision=revision,

@@ -864,6 +864,27 @@ async def _handle_setlayout(ctx: MutationContext) -> HandlerOut:
             if isinstance(prev_margins, dict)
             else dict(intent.margins)
         )
+    if intent.labels is not None:
+        from pydantic import ValidationError
+
+        from app.lib.cartography.mapspec_schema import MapLabelConfig
+
+        prev_labels = layout.get("labels")
+        merged_labels = (
+            {**prev_labels, **intent.labels}
+            if isinstance(prev_labels, dict)
+            else dict(intent.labels)
+        )
+        try:
+            validated_labels = MapLabelConfig.model_validate(merged_labels)
+        except ValidationError as exc:
+            return MapSpecResult(
+                is_error=True,
+                origin=origin,
+                error_msg=f"layout.labels invalid: {exc}",
+                correction_hint="Use collision/maxLabels/obstaclePolicy/forbiddenZones from MapLabelConfig.",
+            )
+        layout["labels"] = validated_labels.model_dump(exclude_none=True)
     if intent.components is not None:
         # 回归（深度评审 omission 绕过）：锁投影只看 intent.components
         # 里声明的 id —— 不含被锁组件的整表替换会静默删除之，此处对
