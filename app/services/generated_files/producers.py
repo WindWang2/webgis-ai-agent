@@ -25,7 +25,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from pathlib import Path
 from typing import Any, Optional
 
@@ -214,7 +213,7 @@ def _atlas_member_defs(row: AnalysisTask) -> list[tuple[str, str]]:
 
 
 def atlas_list_items(
-    rows: list[AnalysisTask], session_id: str, user_id: Optional[str],
+    rows: list[AnalysisTask], session_id: Optional[str], user_id: Optional[str],
 ) -> list[GeneratedFileItem]:
     """目录行：completed → manifest 成员行（PDF 走既有 ref:export 行，不重发）；
     非 completed → 组行（pending/failed/cancelled 可见性，同 delivery 先例）。"""
@@ -434,7 +433,6 @@ def _temporal_member_item(
         return None
     path = _exports_root() / filename
     sha = _sha_from_checksum(artifact.get("checksum"))
-    size = _safe_int(artifact.get("bytes"))
     evidence = _stat_evidence(path, expected_sha256=sha)
     url = None
     if evidence.attestation != "none":

@@ -13,7 +13,7 @@ from typing import Optional
 from urllib.parse import parse_qsl, quote, urlparse
 
 import pytest
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header
 from fastapi import Request as FastapiRequest  # noqa: N811 — 测试身份注解用
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import create_engine
@@ -23,7 +23,6 @@ from sqlalchemy.orm import sessionmaker
 from app.api.routes import generated_files as generated_files_routes
 from app.core import auth
 from app.core.auth import get_current_user_optional, get_owner_token
-from app.core.config import settings
 from app.core.database import get_async_db
 
 CATALOG_V2 = "/api/v1/files/sessions/{sid}"
@@ -226,7 +225,6 @@ async def test_owner_rotate_revokes_outstanding_ticket(versions_env):
     assert ok.status_code == 200
 
     # rotate：会话凭据更新为新 raw token（列自动 digest）。
-    from app.core.owner_tokens import owner_token_digest
     from app.models.db_model import Conversation
 
     with sync_factory() as db:
@@ -297,7 +295,6 @@ async def test_forge_binding_digest_rejected(versions_env):
     _seed_export("v_forge.png", b"forge-check", "sess-anon")
     mint = await _mint(client, "ref:export/v_forge.png", token="anon-token-1")
     assert mint.status_code == 200
-    url = mint.json()["ticket_url"]
     # 用错误 token 的 digest 重签：票据验签能过（自签），但兑换权威
     # 复核当前会话 digest ≠ 票据内嵌 digest → 404。
     from app.core.owner_tokens import owner_token_digest

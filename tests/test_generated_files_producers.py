@@ -183,7 +183,7 @@ async def test_atlas_group_members_and_alias_dedup(producers_env, monkeypatch):
     items = catalog.json()["items"]
     atlas_ids = [i["id"] for i in items if i["source"] == "atlas"]
     # 目录行只有 manifest 成员；PDF 由 ref:export 台账行承载（不重复）。
-    assert atlas_ids == [f"atlas:7:manifest"]
+    assert atlas_ids == ["atlas:7:manifest"]
     export_ids = [i["id"] for i in items if i["source"] == "export"]
     assert f"ref:export/{pdf_name}" in export_ids
     manifest_row = next(i for i in items if i["id"] == "atlas:7:manifest")
@@ -585,7 +585,7 @@ async def test_batch_collection_selective_member(producers_env, monkeypatch):
     import zipfile
 
     client = producers_env["client"]
-    seed = await _seed_batch_job(producers_env, monkeypatch)
+    await _seed_batch_job(producers_env, monkeypatch)
     resp = await client.post(
         "/api/v1/files/batch-collection",
         json={"file_ids": ["batch:9:1"], "as_archive": True},
@@ -625,7 +625,6 @@ async def test_manifest_preview_budget_fallback(producers_env, monkeypatch):
     """超预算 manifest → 有界文本 + parse=skipped_budget（不整载解析）。"""
     from app.services import export_paths
 
-    client = producers_env["client"]
     big = export_paths.ensure_exports_root() / "big.manifest.json"
     big.write_bytes(b'{"schema":"x","pad":"' + b"a" * (3 * 1024 * 1024) + b'"}')
     from app.services.generated_files import preview as preview_mod
