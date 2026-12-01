@@ -32,7 +32,17 @@ export function isCjk(ch: string): boolean {
  *
  * 多行（"\n" 分行；Track B 导出折行）：宽 = 最宽行、高 = 行数 × 1.2em
  * —— 与 Python ``estimate_label_box`` 逐常量一致（parity 冻结）。 */
-export function estimateLabelBox(text: string, fontSize: number): [number, number] {
+export function estimateLabelBox(
+  text: string,
+  fontSize: number,
+  measured?: MeasuredLabelOptions,
+): [number, number] {
+  if (measured) {
+    const layout = measureLabelLayout(text, { ...measured, fontSize });
+    return layout.rotationDeg === 0
+      ? [layout.width, layout.height]
+      : [layout.box[2] - layout.box[0], layout.box[3] - layout.box[1]];
+  }
   if (text.includes("\n")) {
     const lines = text.split("\n");
     let w = 0;
@@ -58,7 +68,15 @@ function cjkRatio(text: string): number {
  *  与 Python wrap_label_text 同口径，避免浮点累加漂移破坏确定性边界）。
  *  code point 口径（for-of 按 Unicode 码点迭代）：astral 字符不被劈成
  *  孤立代理项（R3 评审 —— 与 Python len()/切片语义对齐）。 */
-export function wrapLabelText(text: string, maxChars: number, maxLines: number): string[] {
+export function wrapLabelText(
+  text: string,
+  maxChars: number,
+  maxLines: number,
+  measured?: MeasuredLabelOptions,
+): string[] {
+  if (measured) return wrapLabelTextLayout(text, {
+    ...measured, maxLines, wrapMode: 'cjk_char',
+  }).lines;
   const lines = Math.max(1, maxLines);
   const budget = Math.max(1, maxChars) * 6;
   const out: string[] = [];
@@ -85,7 +103,9 @@ export function wrapLabelMultilingual(
   text: string,
   maxChars: number,
   maxLines: number,
+  measured?: MeasuredLabelOptions,
 ): string[] {
+  if (measured) return wrapLabelTextLayout(text, { ...measured, maxLines }).lines;
   const lines = Math.max(1, maxLines);
   const chars = Math.max(1, maxChars);
   const mode = cjkRatio(text) >= 0.3 ? "cjk_char" : "latin_word";
@@ -211,4 +231,397 @@ export class SpatialGrid {
     }
     return false;
   }
+}
+
+// ── Opt-in measured typography (ADR-0164; Python label_typography twin) ──────
+
+export const MAX_LABEL_CODE_POINTS = 16_384;
+
+function assertLabelTextBound(text: string): void {
+  if (text.length > MAX_LABEL_CODE_POINTS) {
+    throw new Error(`label text exceeds ${MAX_LABEL_CODE_POINTS} code units`);
+  }
+}
+
+export interface LabelFontIdentity {
+  fontId: string;
+  family: string;
+  weight: string;
+  style: string;
+  sha256: string;
+  upem: number;
+  ascent: number;
+  descent: number;
+  embedded: boolean;
+  coverage: 'complete' | 'partial' | 'unknown';
+}
+
+export interface LabelTextMeasurement {
+  width: number;
+  missingGlyphs?: readonly string[];
+  fallbackUsed?: boolean;
+  fallbackReasons?: readonly string[];
+}
+
+/** Renderer-owned metrics adapter. No font path, URL, or network is accepted. */
+export interface LabelFontProfile {
+  identity: LabelFontIdentity;
+  measure: (text: string, options: { fontSize: number; letterSpacing: number }) => LabelTextMeasurement;
+  missingGlyphs?: (text: string) => readonly string[];
+  fallbackUsed?: boolean;
+  fallbackReasons?: readonly string[];
+}
+
+export interface MeasuredLabelOptions {
+  fontProfile: LabelFontProfile;
+  /** Required for wrapping/fitting; unused for explicit-line measurement. */
+  maxWidth?: number;
+  fontSize?: number;
+  minFontSize?: number;
+  shrinkStep?: number;
+  letterSpacing?: number;
+  lineHeight?: number;
+  halo?: number;
+  rotationDeg?: number;
+  alignment?: LabelAlignment;
+  baseline?: LabelBaseline;
+  ellipsis?: string;
+  wrapMode?: LabelWrapMode;
+}
+
+export type LabelAlignment = 'start' | 'center' | 'end' | 'left' | 'right';
+export type LabelBaseline = 'alphabetic' | 'top' | 'middle' | 'bottom' | 'hanging' | 'ideographic';
+export type LabelWrapMode = 'auto' | 'cjk_char' | 'latin_word';
+
+export interface MeasuredLabelLayout {
+  lines: string[];
+  lineWidths: number[];
+  visibleText: string;
+  box: Box;
+  fontSize: number;
+  appliedFontSize: number;
+  width: number;
+  height: number;
+  lineHeight: number;
+  ascent: number;
+  descent: number;
+  alignment: LabelAlignment;
+  baseline: LabelBaseline;
+  halo: number;
+  rotationDeg: number;
+  fontIdentity: LabelFontIdentity;
+  missingGlyphs: string[];
+  fallbackUsed: boolean;
+  fallbackReasons: string[];
+  truncated: boolean;
+  overflow: boolean;
+  omittedText: string;
+  truncatedGraphemes: number;
+  sourceText: string;
+}
+
+interface SegmenterLike {
+  segment: (text: string) => Iterable<{ segment: string }>;
+}
+
+/** Extended grapheme clusters, with a deterministic UAX-X29 subset fallback. */
+export function iterGraphemes(text: string): string[] {
+  assertLabelTextBound(text);
+  const Segmenter = (Intl as unknown as { Segmenter?: new (locale?: string, options?: { granularity: 'grapheme' }) => SegmenterLike }).Segmenter;
+  if (Segmenter) return Array.from(new Segmenter('und', { granularity: 'grapheme' }).segment(text), part => part.segment);
+  const out: string[] = [];
+  let cluster = '';
+  let regionalCount = 0;
+  let previous = '';
+  let previousTag = false;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    const mark = /\p{Mark}/u.test(ch);
+    const regional = cp >= 0x1f1e6 && cp <= 0x1f1ff;
+    const variation = (cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0xe0100 && cp <= 0xe01ef);
+    const modifier = cp >= 0x1f3fb && cp <= 0x1f3ff;
+    const tag = cp >= 0xe0020 && cp <= 0xe007f;
+    const join = Boolean(cluster) && (
+      (ch === '\n' && previous === '\r') || previous === '\u200d' || mark ||
+      variation || modifier || tag || previousTag || (regional && regionalCount === 1) || ch === '\u200d'
+    );
+    if (cluster && !join) {
+      out.push(cluster);
+      cluster = '';
+      regionalCount = 0;
+    }
+    cluster += ch;
+    regionalCount = regional ? regionalCount + 1 : 0;
+    previous = ch;
+    previousTag = tag;
+  }
+  if (cluster) out.push(cluster);
+  return out;
+}
+
+const OPEN_PUNCTUATION = new Set([...'（《「『【〔〈“‘([{']);
+const CLOSE_PUNCTUATION = new Set([...'，。、；：？！）》」』】〕〉”’…,.!?;:%‰°℃℉']);
+const NUMBER_UNIT = /^[+-]?(?:\d+(?:[.,]\d+)*)(?:\s*(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*))?$/;
+const BARE_NUMBER = /^[+-]?(?:\d+(?:[.,]\d+)*)$/;
+const UNIT = /^(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*)$/;
+
+interface Token { text: string; start: number; end: number }
+
+function wideGrapheme(grapheme: string): boolean {
+  return [...grapheme].some(ch => {
+    const cp = ch.codePointAt(0)!;
+    return isCjk(ch) || (cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0xa4cf) ||
+      (cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0xf900 && cp <= 0xfaff) ||
+      (cp >= 0xfe10 && cp <= 0xfe6f) || (cp >= 0xff00 && cp <= 0xff60) ||
+      (cp >= 0xffe0 && cp <= 0xffe6) || cp >= 0x1f300;
+  });
+}
+
+function tokenizeParagraph(paragraph: string, base: number): Token[] {
+  const graphemes = iterGraphemes(paragraph);
+  const raw: Token[] = [];
+  let cursor = 0;
+  let offset = 0;
+  const offsets: number[] = [];
+  for (const grapheme of graphemes) {
+    offsets.push(offset);
+    offset += grapheme.length;
+  }
+  offsets.push(offset);
+  while (cursor < graphemes.length) {
+    const start = offsets[cursor];
+    let end = offsets[cursor + 1];
+    if (/^\s+$/u.test(graphemes[cursor])) {
+      cursor += 1;
+      while (cursor < graphemes.length && /^\s+$/u.test(graphemes[cursor])) end = offsets[++cursor];
+    } else if (wideGrapheme(graphemes[cursor]) || OPEN_PUNCTUATION.has(graphemes[cursor]) || CLOSE_PUNCTUATION.has(graphemes[cursor])) {
+      cursor += 1;
+    } else {
+      cursor += 1;
+      while (cursor < graphemes.length && !/^\s+$/u.test(graphemes[cursor]) &&
+        !wideGrapheme(graphemes[cursor]) && !OPEN_PUNCTUATION.has(graphemes[cursor]) && !CLOSE_PUNCTUATION.has(graphemes[cursor])) {
+        end = offsets[++cursor];
+      }
+    }
+    raw.push({ text: paragraph.slice(start, end), start: base + start, end: base + end });
+  }
+  const coherent: Token[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    if (i + 2 < raw.length && BARE_NUMBER.test(raw[i].text) && /^\s+$/u.test(raw[i + 1].text) && UNIT.test(raw[i + 2].text)) {
+      coherent.push({ text: raw[i].text + raw[i + 1].text + raw[i + 2].text, start: raw[i].start, end: raw[i + 2].end });
+      i += 2;
+    } else coherent.push(raw[i]);
+  }
+  const tokens: Token[] = [];
+  let pendingOpen: Token | null = null;
+  for (const token of coherent) {
+    const tokenIsOpen = OPEN_PUNCTUATION.has(token.text[0]);
+    const combined: Token = pendingOpen
+      ? { text: pendingOpen.text + token.text, start: pendingOpen.start, end: token.end }
+      : token;
+    pendingOpen = null;
+    if (tokenIsOpen) pendingOpen = combined;
+    else if (CLOSE_PUNCTUATION.has(combined.text[0]) && tokens.length && !/^\s+$/u.test(tokens[tokens.length - 1].text)) {
+      const previous = tokens.pop()!;
+      tokens.push({ text: previous.text + combined.text, start: previous.start, end: combined.end });
+    } else tokens.push(combined);
+  }
+  if (pendingOpen) tokens.push(pendingOpen);
+  return tokens;
+}
+
+function validateIdentity(identity: LabelFontIdentity): void {
+  if (!identity.fontId || !identity.family || !/^[a-f0-9]{64}$/i.test(identity.sha256) ||
+    !Number.isFinite(identity.upem) || identity.upem <= 0 ||
+    !Number.isFinite(identity.ascent) || !Number.isFinite(identity.descent) ||
+    !['complete', 'partial', 'unknown'].includes(identity.coverage)) {
+    throw new Error('invalid measured font identity');
+  }
+}
+
+function validateMeasured(options: MeasuredLabelOptions): Required<Omit<MeasuredLabelOptions, 'minFontSize' | 'fontProfile'>> {
+  const fontSize = options.fontSize ?? 12;
+  const minFontSize = options.minFontSize;
+  const shrinkStep = options.shrinkStep ?? 1;
+  const letterSpacing = options.letterSpacing ?? 0;
+  const lineHeight = options.lineHeight ?? 1.2;
+  const halo = options.halo ?? 0;
+  const rotationDeg = options.rotationDeg ?? 0;
+  const alignment = options.alignment ?? 'start';
+  const baseline = options.baseline ?? 'alphabetic';
+  const wrapMode = options.wrapMode ?? 'auto';
+  if (options.maxWidth !== undefined && (!Number.isFinite(options.maxWidth) || options.maxWidth <= 0)) throw new Error('maxWidth must be finite and positive');
+  if (!Number.isFinite(fontSize) || fontSize <= 0) throw new Error('fontSize must be finite and positive');
+  if (minFontSize !== undefined && (!Number.isFinite(minFontSize) || minFontSize <= 0 || minFontSize > fontSize)) throw new Error('invalid minFontSize');
+  if (!Number.isFinite(shrinkStep) || shrinkStep <= 0) throw new Error('invalid shrinkStep');
+  if (!Number.isFinite(letterSpacing)) throw new Error('letterSpacing must be finite');
+  if (!Number.isFinite(lineHeight) || lineHeight <= 0) throw new Error('invalid lineHeight');
+  if (!Number.isFinite(halo) || halo < 0) throw new Error('invalid halo');
+  if (!Number.isFinite(rotationDeg)) throw new Error('invalid rotationDeg');
+  if (!['start', 'center', 'end', 'left', 'right'].includes(alignment)) throw new Error('unsupported alignment');
+  if (!['alphabetic', 'top', 'middle', 'bottom', 'hanging', 'ideographic'].includes(baseline)) throw new Error('unsupported baseline');
+  if (!['auto', 'cjk_char', 'latin_word'].includes(wrapMode)) throw new Error('unsupported wrapMode');
+  validateIdentity(options.fontProfile.identity);
+  return { maxWidth: options.maxWidth ?? Number.POSITIVE_INFINITY, fontSize, shrinkStep, letterSpacing, lineHeight, halo, rotationDeg, alignment, baseline, wrapMode, ellipsis: options.ellipsis ?? '…' };
+}
+
+function measureText(text: string, profile: LabelFontProfile, fontSize: number, letterSpacing: number): LabelTextMeasurement {
+  const result = profile.measure(text, { fontSize, letterSpacing });
+  if (!Number.isFinite(result.width) || result.width < 0) throw new Error('measure callback must return a finite non-negative width');
+  return result;
+}
+
+function makeMeasuredLayout(
+  sourceText: string,
+  lines: string[],
+  options: MeasuredLabelOptions,
+  config: ReturnType<typeof validateMeasured>,
+  fontSize: number,
+  truncated: boolean,
+  omittedText: string,
+): MeasuredLabelLayout {
+  const profile = options.fontProfile;
+  const measurements = lines.map(line => measureText(line, profile, fontSize, config.letterSpacing));
+  const lineWidths = measurements.map(item => item.width);
+  const width = Math.max(0, ...lineWidths) + 2 * config.halo;
+  const height = lines.length * fontSize * config.lineHeight + 2 * config.halo;
+  const missingGlyphs = [...new Set([
+    ...(profile.missingGlyphs?.(sourceText) ?? []),
+    ...measurements.flatMap(item => item.missingGlyphs ?? []),
+  ])];
+  const fallbackReasons = [...new Set([
+    ...(profile.fallbackReasons ?? []),
+    ...measurements.flatMap(item => item.fallbackReasons ?? []),
+    ...(missingGlyphs.length ? ['MISSING_GLYPHS'] : []),
+  ])];
+  const identity = { ...profile.identity, coverage: missingGlyphs.length ? 'partial' as const : profile.identity.coverage };
+  return {
+    lines, lineWidths, visibleText: lines.join('\n'),
+    box: config.rotationDeg === 0 ? [0, 0, width, height] : centeredBox(0, 0, width, height, config.rotationDeg),
+    fontSize: config.fontSize, appliedFontSize: fontSize, width, height,
+    lineHeight: config.lineHeight,
+    ascent: profile.identity.ascent / profile.identity.upem * fontSize,
+    descent: profile.identity.descent / profile.identity.upem * fontSize,
+    alignment: config.alignment, baseline: config.baseline, halo: config.halo,
+    rotationDeg: config.rotationDeg, fontIdentity: identity, missingGlyphs,
+    fallbackUsed: Boolean(profile.fallbackUsed || missingGlyphs.length || measurements.some(item => item.fallbackUsed)),
+    fallbackReasons, truncated,
+    overflow: truncated || lineWidths.some(lineWidth => lineWidth > config.maxWidth + 1e-6),
+    omittedText, truncatedGraphemes: iterGraphemes(omittedText).length, sourceText,
+  };
+}
+
+/** Measure explicit newline-separated lines with complete typography metadata. */
+export function measureLabelLayout(text: string, options: MeasuredLabelOptions): MeasuredLabelLayout {
+  assertLabelTextBound(text);
+  const config = validateMeasured(options);
+  return makeMeasuredLayout(text, text.split(/\r\n|\r|\n/), options, config, config.fontSize, false, '');
+}
+
+function splitLongToken(token: Token, maxWidth: number, measure: (text: string) => number): Token[] {
+  if (NUMBER_UNIT.test(token.text)) return [token];
+  const pieces: Token[] = [];
+  let current = '';
+  let start = token.start;
+  let offset = 0;
+  for (const grapheme of iterGraphemes(token.text)) {
+    if (current && measure(current + grapheme) > maxWidth + 1e-6) {
+      pieces.push({ text: current, start, end: token.start + offset });
+      current = '';
+      start = token.start + offset;
+    }
+    current += grapheme;
+    offset += grapheme.length;
+  }
+  if (current) pieces.push({ text: current, start, end: token.end });
+  return pieces.length ? pieces : [token];
+}
+
+function packTokens(tokens: Token[], maxWidth: number, measure: (text: string) => number): Token[][] {
+  const lines: Token[][] = [];
+  let current: Token[] = [];
+  const flush = () => { if (current.length) lines.push(current); current = []; };
+  for (const token of tokens) {
+    if (/^\s+$/u.test(token.text)) {
+      if (current.length && measure(current.map(item => item.text).join('') + token.text) <= maxWidth + 1e-6) current.push(token);
+      else flush();
+      continue;
+    }
+    const pieces = measure(token.text) > maxWidth + 1e-6 ? splitLongToken(token, maxWidth, measure) : [token];
+    for (const piece of pieces) {
+      const candidate = current.map(item => item.text).join('') + piece.text;
+      if (!current.length || measure(candidate) <= maxWidth + 1e-6) current.push(piece);
+      else { flush(); current = [piece]; }
+    }
+  }
+  flush();
+  return lines.length ? lines : [[]];
+}
+
+function fitPrefix(tokens: Token[], budget: number, measure: (text: string) => number): { text: string; omittedOffset: number } {
+  let text = '';
+  let omittedOffset = tokens[0]?.start ?? 0;
+  for (const token of tokens) {
+    if (/^\s+$/u.test(token.text)) {
+      if (text && measure(text + token.text) <= budget + 1e-6) text += token.text;
+      omittedOffset = token.end;
+      continue;
+    }
+    const pieces = !text && measure(token.text) > budget + 1e-6 ? splitLongToken(token, budget, measure) : [token];
+    for (const piece of pieces) {
+      if (measure(text + piece.text) <= budget + 1e-6) {
+        text += piece.text;
+        omittedOffset = piece.end;
+      } else return { text: text.trimEnd(), omittedOffset };
+    }
+  }
+  return { text: text.trimEnd(), omittedOffset };
+}
+
+function wrapAtSize(text: string, options: MeasuredLabelOptions, config: ReturnType<typeof validateMeasured>, fontSize: number): { lines: string[]; truncated: boolean; omittedText: string } {
+  const measure = (value: string) => measureText(value, options.fontProfile, fontSize, config.letterSpacing).width;
+  const paragraphs = text.split(/(\r\n|\r|\n)/);
+  const packed: Token[][] = [];
+  for (let i = 0; i < paragraphs.length; i += 2) {
+    const tokens = tokenizeParagraph(paragraphs[i], paragraphs.slice(0, i).join('').length);
+    packed.push(...(tokens.length ? packTokens(tokens, config.maxWidth, measure) : [[]]));
+  }
+  const maxLines = (options as MeasuredLabelOptions & { maxLines?: number }).maxLines ?? 2;
+  if (packed.length <= maxLines) return { lines: packed.map(line => line.map(token => token.text).join('').trimEnd()), truncated: false, omittedText: '' };
+  const kept = packed.slice(0, maxLines);
+  const tail = packed.slice(maxLines - 1).flat();
+  const ellipsis = config.ellipsis;
+  const budget = Math.max(0, config.maxWidth - measure(ellipsis) - (ellipsis && tail.length ? config.letterSpacing : 0));
+  const prefix = fitPrefix(tail, budget, measure);
+  const omittedText = text.slice(prefix.omittedOffset);
+  return {
+    lines: [...kept.slice(0, -1).map(line => line.map(token => token.text).join('').trimEnd()), prefix.text + ellipsis],
+    truncated: true, omittedText,
+  };
+}
+
+export interface MeasuredWrapOptions extends MeasuredLabelOptions { maxLines?: number }
+
+/** Grapheme-safe wrapping with CJK punctuation and Latin coherence rules. */
+export function wrapLabelTextLayout(text: string, options: MeasuredWrapOptions): MeasuredLabelLayout {
+  assertLabelTextBound(text);
+  if (options.maxWidth === undefined) throw new Error('maxWidth is required for wrapping');
+  const config = validateMeasured(options);
+  const maxLines = options.maxLines ?? 2;
+  if (!Number.isInteger(maxLines) || maxLines < 1) throw new Error('maxLines must be at least 1');
+  let size = config.fontSize;
+  let result = wrapAtSize(text, options, config, size);
+  if ((result.truncated || result.lines.some(line => measureText(line, options.fontProfile, size, config.letterSpacing).width > config.maxWidth + 1e-6)) && options.minFontSize !== undefined) {
+    while (size - config.shrinkStep >= options.minFontSize - 1e-9) {
+      size = Math.max(options.minFontSize, size - config.shrinkStep);
+      result = wrapAtSize(text, options, config, size);
+      if (!result.truncated && result.lines.every(line => measureText(line, options.fontProfile, size, config.letterSpacing).width <= config.maxWidth + 1e-6)) break;
+    }
+  }
+  return makeMeasuredLayout(text, result.lines, options, config, size, result.truncated, result.omittedText);
+}
+
+/** Single-line measured fit; omittedText discloses all omitted source content. */
+export function fitLabelTextLayout(text: string, options: MeasuredWrapOptions): MeasuredLabelLayout {
+  return wrapLabelTextLayout(text, { ...options, maxLines: 1, wrapMode: 'latin_word' });
 }
