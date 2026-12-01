@@ -28,7 +28,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { FrameMm } from '@/lib/print-layout/contracts';
 import {
-  collectGuides, framesInMarquee, resizeFrame, snapToleranceMm,
+  clamp, collectGuides, framesInMarquee, resizeFrame, snapToleranceMm,
   snapTranslate, unionFrame,
   type PaperTransform, type ResizeHandle,
 } from '@/lib/print-layout/paper-geometry';
@@ -92,6 +92,10 @@ interface GestureState {
 const DEAD_ZONE_PX = 2;
 const SNAP_TOLERANCE_PX = 6;
 const HANDLE_PX = 8;
+// A gesture-lifetime document capture listener marks Escape before React's
+// delegated handler runs. The event still bubbles to the dialog focus hook so
+// one Escape both cancels the gesture and closes the modal.
+const gestureEscapes = new WeakSet<KeyboardEvent>();
 
 export function PrintLayoutOverlay(props: Props) {
   const {
@@ -132,7 +136,7 @@ export function PrintLayoutOverlay(props: Props) {
     setMarquee(null);
     setGuides(null);
     setTooltip(null);
-    if (g && g.mode !== 'marquee' && emit) onGestureCancel();
+    if (g && emit) onGestureCancel();
   }, [onGestureCancel]);
   cancelRef.current = cancelGesture;
 
@@ -206,15 +210,22 @@ export function PrintLayoutOverlay(props: Props) {
     const onMove = (ev: PointerEvent) => moveRef.current(ev);
     const onUp = (ev: PointerEvent) => upRef.current(ev);
     const onCancel = (ev: PointerEvent) => cancelRef2.current(ev);
+    const onEscape = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape' || !gestureRef.current) return;
+      gestureEscapes.add(ev);
+      cancelGesture(true);
+    };
     const onLost = () => { if (gestureRef.current) cancelGesture(true); };
     document.addEventListener('pointermove', onMove, { passive: true });
     document.addEventListener('pointerup', onUp);
     document.addEventListener('pointercancel', onCancel);
+    document.addEventListener('keydown', onEscape, true);
     rootEl?.addEventListener('lostpointercapture', onLost);
     nativeDetachRef.current = () => {
       document.removeEventListener('pointermove', onMove);
       document.removeEventListener('pointerup', onUp);
       document.removeEventListener('pointercancel', onCancel);
+      document.removeEventListener('keydown', onEscape, true);
       rootEl?.removeEventListener('lostpointercapture', onLost);
       nativeDetachRef.current = null;
     };
@@ -279,33 +290,8 @@ export function PrintLayoutOverlay(props: Props) {
   }, [beginGesture, components, lockedIds, onSelect, selectedIds]);
   downRef.current = onRootPointerDown;
 
-  const handlePointerMove = useCallback((e: PointerEvent) => {
-    const g = gestureRef.current;
-    if (!g || e.pointerId !== g.pointerId) return;
-    const dx = e.clientX - g.startClientX;
-    const dy = e.clientY - g.startClientY;
-    g.movedPx = Math.max(g.movedPx, Math.hypot(dx, dy));
-
-    if (g.mode === 'marquee') {
-      const rect = rootRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const p0 = {
-        x: (g.startClientX - rect.left) / g.transform.scale,
-        y: (g.startClientY - rect.top) / g.transform.scale,
-      };
-      const p1 = {
-        x: (e.clientX - rect.left) / g.transform.scale,
-        y: (e.clientY - rect.top) / g.transform.scale,
-      };
-      const m: FrameMm = {
-        x: Math.min(p0.x, p1.x), y: Math.min(p0.y, p1.y),
-        width: Math.abs(p1.x - p0.x), height: Math.abs(p1.y - p0.y),
-      };
-      marqueeRef.current = m;
-      setMarquee(m);
-      return;
-    }
-
+  const framesAt = useCallback((g: GestureState, clientX: number, clientY: number):
+    { frames: Record<string, FrameMm>; hit: { hitX: number[]; hitY: number[] } | null } => {
     const toleranceMm = snapEnabled ? snapToleranceMm(SNAP_TOLERANCE_PX, g.transform.scale) : 0;
     const ids = Object.keys(g.startFrames);
     const primary = components.find((c) => c.id === ids[0]);
@@ -314,12 +300,11 @@ export function PrintLayoutOverlay(props: Props) {
 
     if (g.mode === 'resize' && primary && g.handle) {
       const raw = resizeFrame(g.startFrames[primary.id], g.handle,
-        g.startClientX, g.startClientY, e.clientX, e.clientY,
+        g.startClientX, g.startClientY, clientX, clientY,
         g.transform, paperW, paperH);
       // resize 吸附：只吸附动边（handle 决定的那条边/角）。
-      let cx = e.clientX;
-      let cy = e.clientY;
-      hit = null;
+      let cx = clientX;
+      let cy = clientY;
       if (snapEnabled && toleranceMm > 0) {
         const gs = guidesFor(new Set(ids));
         const snapX = g.handle.includes('w') || g.handle.includes('e')
@@ -343,13 +328,13 @@ export function PrintLayoutOverlay(props: Props) {
         g.startClientX, g.startClientY, cx, cy, g.transform, paperW, paperH);
     } else if (primary) {
       // drag：主组件算吸附 delta，全体成员同 delta（多选整体平移）。
-      const rawDx = (e.clientX - g.startClientX) / g.transform.scale;
-      const rawDy = (e.clientY - g.startClientY) / g.transform.scale;
+      const rawDx = (clientX - g.startClientX) / g.transform.scale;
+      const rawDy = (clientY - g.startClientY) / g.transform.scale;
       let ddx = rawDx;
       let ddy = rawDy;
       if (snapEnabled && toleranceMm > 0) {
         const primaryFrame = g.startFrames[primary.id];
-        const gs = guidesFor(new Set(Object.keys(g.startFrames)));
+        const gs = guidesFor(new Set(ids));
         const s = snapTranslate(primaryFrame, rawDx, rawDy, {
           enabled: true, toleranceMm, gridMm: null,
           guidesX: gs.guidesX, guidesY: gs.guidesY,
@@ -358,18 +343,64 @@ export function PrintLayoutOverlay(props: Props) {
         ddy = s.dy;
         hit = { hitX: s.hitX, hitY: s.hitY };
       }
+      // Clamp one shared delta to the intersection of every member's legal
+      // range. Per-frame clamping would distort a multi-selection at an edge.
+      const starts = Object.values(g.startFrames);
+      const minDx = Math.min(...starts.map((f) => -f.x));
+      const maxDx = Math.min(...starts.map((f) => paperW - f.x - f.width));
+      const minDy = Math.min(...starts.map((f) => -f.y));
+      const maxDy = Math.min(...starts.map((f) => paperH - f.y - f.height));
+      ddx = clamp(ddx, minDx, maxDx);
+      ddy = clamp(ddy, minDy, maxDy);
       for (const id of ids) {
         const start = g.startFrames[id];
         nextFrames[id] = {
-          x: Math.min(Math.max(0, Math.round((start.x + ddx) * 1000) / 1000), paperW - start.width),
-          y: Math.min(Math.max(0, Math.round((start.y + ddy) * 1000) / 1000), paperH - start.height),
+          x: Math.round((start.x + ddx) * 1000) / 1000,
+          y: Math.round((start.y + ddy) * 1000) / 1000,
           width: start.width,
           height: start.height,
         };
       }
     }
-    emitGhost(g, nextFrames, hit);
-  }, [components, emitGhost, guidesFor, paperH, paperW, snapEnabled]);
+    return { frames: nextFrames, hit };
+  }, [components, guidesFor, paperH, paperW, snapEnabled]);
+
+  const marqueeAt = useCallback((g: GestureState, clientX: number, clientY: number):
+    FrameMm | null => {
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const p0 = {
+      x: (g.startClientX - rect.left) / g.transform.scale,
+      y: (g.startClientY - rect.top) / g.transform.scale,
+    };
+    const p1 = {
+      x: (clientX - rect.left) / g.transform.scale,
+      y: (clientY - rect.top) / g.transform.scale,
+    };
+    return {
+      x: Math.min(p0.x, p1.x), y: Math.min(p0.y, p1.y),
+      width: Math.abs(p1.x - p0.x), height: Math.abs(p1.y - p0.y),
+    };
+  }, []);
+
+  const handlePointerMove = useCallback((e: PointerEvent) => {
+    const g = gestureRef.current;
+    if (!g || e.pointerId !== g.pointerId) return;
+    const dx = e.clientX - g.startClientX;
+    const dy = e.clientY - g.startClientY;
+    g.movedPx = Math.max(g.movedPx, Math.hypot(dx, dy));
+
+    if (g.mode === 'marquee') {
+      const m = marqueeAt(g, e.clientX, e.clientY);
+      if (!m) return;
+      marqueeRef.current = m;
+      setMarquee(m);
+      return;
+    }
+
+    const { frames, hit } = framesAt(g, e.clientX, e.clientY);
+    emitGhost(g, frames, hit);
+  }, [emitGhost, framesAt, marqueeAt]);
 
   const handlePointerUp = useCallback((e: PointerEvent) => {
     const g = gestureRef.current;
@@ -378,8 +409,12 @@ export function PrintLayoutOverlay(props: Props) {
       rootRef.current?.releasePointerCapture(e.pointerId);
     } catch { /* capture 未建立时直接忽略 */ }
     nativeDetachRef.current?.();
+    g.movedPx = Math.max(g.movedPx, Math.hypot(
+      e.clientX - g.startClientX, e.clientY - g.startClientY));
     if (g.mode === 'marquee') {
-      const m = marqueeRef.current;
+      // Recompute from pointerup too: the last move may share this frame and
+      // therefore have no rendered marquee yet.
+      const m = marqueeAt(g, e.clientX, e.clientY);
       gestureRef.current = null;
       marqueeRef.current = null;
       setMarquee(null);
@@ -389,8 +424,9 @@ export function PrintLayoutOverlay(props: Props) {
         const nextSel = e.shiftKey
           ? [...new Set([...selectedIds, ...hits])]
           : hits;
-        onSelect(nextSel, false);
+        onSelect(nextSel, e.shiftKey);
       }
+      onGestureCancel();
       return;
     }
     if (g.movedPx < DEAD_ZONE_PX) {
@@ -401,18 +437,19 @@ export function PrintLayoutOverlay(props: Props) {
       onGestureCancel();
       return;
     }
-    // 终局几何：吸附在 pointerup 重新评估一次（floating-chrome 同纪律）。
-    const ids = Object.keys(g.startFrames);
-    const frames = g.lastGhost ? { ...g.lastGhost } : {};
+    // Terminal geometry is always derived synchronously from the start
+    // snapshot and pointerup coordinates, never from a potentially stale rAF.
+    const { frames } = framesAt(g, e.clientX, e.clientY);
     gestureRef.current = null;
     setGuides(null);
     setTooltip(null);
-    if (ids.length === 0 || Object.keys(frames).length === 0) {
+    if (Object.keys(frames).length === 0) {
       onGestureCancel();
       return;
     }
     onGestureCommit(frames);
-  }, [components, effectiveFrames, onGestureCancel, onGestureCommit, onSelect, selectedIds]);
+  }, [components, effectiveFrames, framesAt, marqueeAt,
+    onGestureCancel, onGestureCommit, onSelect, selectedIds]);
 
   const handlePointerCancel = useCallback((e: PointerEvent) => {
     const g = gestureRef.current;
@@ -436,9 +473,26 @@ export function PrintLayoutOverlay(props: Props) {
   // 键盘 nudge：方向键 0.5mm，Shift 5mm；Escape 取消手势/清选。
   const onRootKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
+      // The gesture-lifetime document listener already cancelled and marked
+      // this event. Let it continue to the dialog so Escape also closes it.
+      if (gestureEscapes.has(e.nativeEvent)) return;
       e.stopPropagation();
       if (gestureRef.current) cancelGesture(true);
       else if (selectedIds.length > 0) onSelect([], false);
+      return;
+    }
+    const target = e.target as HTMLElement;
+    const box = target.closest<HTMLElement>('[data-print-component-id]');
+    if (box && (e.key === 'Enter' || e.key === ' ')) {
+      const id = box.dataset.printComponentId!;
+      const additive = e.shiftKey;
+      const already = selectedIds.includes(id);
+      const nextSel = additive
+        ? (already ? selectedIds.filter((s) => s !== id) : [...selectedIds, id])
+        : [id];
+      e.preventDefault();
+      e.stopPropagation();
+      onSelect(nextSel, additive);
       return;
     }
     const stepMm = e.shiftKey ? 5 : 0.5;

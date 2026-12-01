@@ -271,6 +271,10 @@ def _render_print_authoring(value: Any) -> Optional[str]:
     if not isinstance(selected, list):
         selected = []
     parts = [f"page={page}"]
+    if value.get("stale"):
+        parts.append(f"STALE(revision_seen={value.get('revision_seen')},current={value.get('current_revision')})")
+    if value.get("page_found") is False:
+        parts.append("page_unavailable")
     if value.get("draft_dirty"):
         parts.append("draft=dirty")
     for row in selected[:8]:

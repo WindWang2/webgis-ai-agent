@@ -13,9 +13,16 @@ from __future__ import annotations
 
 import copy
 import uuid
+from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 
+from app.api.routes.print_layout import (
+    AuthorContextBody,
+    clear_author_context,
+    publish_author_context,
+)
 from app.services.mapspec_store import mapspec_store
 from app.services.print_layout_authoring import author_context, service
 
@@ -101,10 +108,104 @@ def test_ac_session_budget_is_bounded_fifo():
     assert author_context.peek(f"sess-{author_context.MAX_AUTHOR_CONTEXT_SESSIONS + 7}") is not None
 
 
+def test_ac_older_sequence_cannot_overwrite_newer_publish():
+    author_context.publish("s1", {"selected_ids": ["legend"], "sequence": 8})
+    with pytest.raises(author_context.AuthorContextError) as exc:
+        author_context.publish("s1", {"selected_ids": ["title"], "sequence": 7})
+    assert exc.value.code == "AUTHOR_CONTEXT_STALE_SEQUENCE"
+    assert author_context.peek("s1")["selected_ids"] == ["legend"]
+    assert author_context.peek("s1")["sequence"] == 8
+
+    # 缺省 sequence 的旧客户端仍可发布，且不得清掉已知顺序。
+    author_context.publish("s1", {"selected_ids": ["scale"]})
+    assert author_context.peek("s1")["selected_ids"] == ["scale"]
+    assert author_context.peek("s1")["sequence"] == 8
+    with pytest.raises(author_context.AuthorContextError):
+        author_context.publish("s1", {"selected_ids": ["title"], "sequence": 7})
+
+
 def test_ac_clear_is_idempotent():
     author_context.publish("s1", {"selected_ids": []})
     assert author_context.clear("s1")["success"] is True
     assert author_context.clear("s1")["success"] is True
+    assert author_context.peek("s1") is None
+
+
+def test_ac_project_uses_page_overrides_lock_family_and_revision_staleness():
+    author_context.publish("s1", {
+        "page_id": "p2", "selected_ids": ["legend__v2"], "revision_seen": 7,
+    })
+    plan = {
+        "components": [{
+            "id": "legend__v2", "kind": "legend",
+            "frame": {"x": 15.0, "y": 186.0, "width": 110.0, "height": 14.0},
+        }],
+        "atlas": {"pages": [{
+            "page_id": "p2", "enabled": True,
+            "overrides": [{
+                "component_id": "legend__v2",
+                "frame": {"x": 200.0, "y": 100.0, "width": 50.0, "height": 20.0},
+            }],
+        }]},
+    }
+    stale = author_context.project(
+        "s1", plan, ["legend"], current_revision=8)
+    assert stale is not None
+    assert stale["page_found"] is True
+    assert stale["selected"][0]["frame_mm"]["x"] == 200.0
+    assert stale["selected"][0]["locked"] is True
+    assert stale["revision_seen"] == 7
+    assert stale["current_revision"] == 8
+    assert stale["revision_status"] == "stale"
+    assert stale["stale"] is True
+
+    current = author_context.project(
+        "s1", plan, ["legend"], current_revision=7)
+    assert current is not None
+    assert current["revision_status"] == "current"
+    assert current["stale"] is False
+
+    unknown = author_context.project("s1", plan, ["legend"])
+    assert unknown is not None
+    assert unknown["revision_status"] == "unknown"
+    assert unknown["stale"] is False
+
+
+async def test_author_context_route_rejects_body_query_session_mismatch():
+    body = AuthorContextBody(
+        session_id="victim", page_id="p2", selected_ids=["legend"],
+        revision_seen=1, draft_dirty=True)
+    with pytest.raises(HTTPException) as exc:
+        await publish_author_context(
+            body=body, session_id="attacker", owner_token=None,
+            conv=SimpleNamespace(id="attacker"))
+    assert exc.value.status_code == 422
+    assert exc.value.detail["code"] == "AUTHOR_CONTEXT_SESSION_MISMATCH"
+    assert author_context.peek("victim") is None
+    assert author_context.peek("attacker") is None
+
+
+async def test_author_context_routes_use_verified_query_session():
+    body = AuthorContextBody(
+        session_id="s1", page_id="p2", selected_ids=["legend"],
+        revision_seen=1, draft_dirty=True, sequence=3)
+    published = await publish_author_context(
+        body=body, session_id="s1", owner_token=None,
+        conv=SimpleNamespace(id="s1"))
+    assert published["success"] is True
+    assert author_context.peek("s1")["selected_ids"] == ["legend"]
+    assert author_context.peek("s1")["sequence"] == 3
+
+    with pytest.raises(HTTPException) as exc:
+        await clear_author_context(
+            session_id="s1", owner_token=None,
+            conv=SimpleNamespace(id="other"))
+    assert exc.value.status_code == 422
+    assert author_context.peek("s1") is not None
+
+    cleared = await clear_author_context(
+        session_id="s1", owner_token=None, conv=SimpleNamespace(id="s1"))
+    assert cleared["cleared"] is True
     assert author_context.peek("s1") is None
 
 
@@ -118,13 +219,17 @@ async def test_inspect_carries_author_context_when_published():
     assert before["author_context"] is None, "absent until UI publishes"
 
     author_context.publish(sid, {"selected_ids": ["legend"],
-                                 "revision_seen": 1, "draft_dirty": True})
+                                 "revision_seen": max(0, before["mapspec_revision"] - 1),
+                                 "draft_dirty": True})
     after = await service.inspect(sid)
     ctx = after["author_context"]
     assert ctx is not None
     assert [r["id"] for r in ctx["selected"]] == ["legend"]
     assert ctx["selected"][0]["frame_mm"]["width"] == 110.0
     assert ctx["draft_dirty"] is True
+    assert ctx["current_revision"] == before["mapspec_revision"]
+    assert ctx["revision_status"] == "stale"
+    assert ctx["stale"] is True
 
 
 # ── 草稿预览（只读、零持久化） ────────────────────────────────────────────
@@ -227,6 +332,12 @@ async def test_situation_print_authoring_fact_roundtrip():
     assert [r["id"] for r in value["selected"]] == ["legend", "scale"]
     assert value["draft_dirty"] is False
 
+    # 提交推进后未重新发布：情境必须标 stale，不能冒充当前编辑现场。
+    ctx_stale = compile_map({"_cartographic_mutation_revision": 6}, spec, None,
+                            SituationEvidence(), session_id=sid)
+    assert ctx_stale.print_authoring.status == "stale"
+    assert ctx_stale.print_authoring.value["stale"] is True
+
     # 旧构造方（不传 session_id / 无计划）零改动兼容
     ctx_legacy = compile_map({}, {"layers": []}, None, SituationEvidence())
     assert ctx_legacy.print_authoring.status == "unknown"
@@ -252,7 +363,7 @@ def test_situation_projection_renders_print_authoring_line():
              "frame": {"x": 15.0, "y": 186.0, "width": 110.0, "height": 14.0}},
         ],
     }}}
-    author_context.publish(sid, {"selected_ids": ["legend"], "draft_dirty": True})
+    author_context.publish(sid, {"selected_ids": ["legend"], "revision_seen": 3, "draft_dirty": True})
     ctx = compile_map({"_cartographic_mutation_revision": 3}, spec, None,
                       SituationEvidence(), session_id=sid)
 

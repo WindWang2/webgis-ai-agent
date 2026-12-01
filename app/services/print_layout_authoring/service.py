@@ -15,6 +15,7 @@ import hashlib
 import re
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -41,6 +42,16 @@ from app.services.print_layout_authoring.validate import (
 
 MAX_PREVIEW_BYTES = 8 * 1024 * 1024
 MAX_EXPORT_BYTES = 50 * 1024 * 1024
+
+# PNG 栅格化是内存放大点：rsvg 会按 w×h 解码像素。采用严格、可解释的
+# 上限：32MP 允许 A3@300dpi（约 25.3MP），拒绝 A2 及以上高 DPI；SVG 输入
+# 沿用预览 8MiB，PNG 文件 32MiB；整个进程最多 2 个 rsvg 子进程，超额立即
+# 返回 busy，避免线程池/子进程堆积。
+MAX_PNG_DECODED_PIXELS = 32_000_000
+MAX_PNG_SVG_BYTES = 8 * 1024 * 1024
+MAX_PNG_FILE_BYTES = 32 * 1024 * 1024
+MAX_PNG_RENDER_CONCURRENCY = 2
+_PNG_RENDER_SEMAPHORE = threading.BoundedSemaphore(MAX_PNG_RENDER_CONCURRENCY)
 
 
 class PrintLayoutServiceError(Exception):
@@ -158,14 +169,16 @@ async def inspect(session_id: str, *, sync_planner: bool = False,
     # WP3：作者上下文投影（UI 显式发布的编辑现场；缺席=None，不猜）。
     from app.services.print_layout_authoring import author_context
 
+    revision = await _spec_revision(session_id, mapspec)
     return {
         "success": True, "status": "configured",
         "schema_version": plan.get("version"),
         "plan": plan,
         "locks": locks,
-        "mapspec_revision": await _spec_revision(session_id, mapspec),
+        "mapspec_revision": revision,
         "font_asset_version": font_asset_version(),
-        "author_context": author_context.project(session_id, plan, locks),
+        "author_context": author_context.project(
+            session_id, plan, locks, current_revision=revision),
         "validation": {
             "ok": verdict.ok,
             "issues": [{"code": i.code, "message": i.message, "severity": i.severity,
@@ -501,6 +514,12 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
                 "message": "authoring plan required before paper export"}
     dpi_i = int(clamp_dpi(dpi))
     pw, ph = _paper_for(plan, page_id)
+    if fmt == "png":
+        try:
+            _png_sample_dimensions(pw, ph, dpi_i)
+        except PrintLayoutServiceError as ex:
+            return {"success": False, "status": "blocked", "code": ex.code,
+                    "message": ex.message}
     geo_bounds = list((mapspec.get("view") or {}).get("bounds") or [100.0, 20.0, 110.0, 30.0])
     if len(geo_bounds) != 4:
         geo_bounds = [100.0, 20.0, 110.0, 30.0]
@@ -635,6 +654,52 @@ def _with_physical_size(svg: str, width_mm: float, height_mm: float) -> str:
     return svg[:m.start()] + new_tag + svg[m.end():]
 
 
+def _png_sample_dimensions(width_mm: float, height_mm: float, dpi: int) -> tuple:
+    """Return raster dimensions or reject before rsvg allocates decoded pixels."""
+    w_px = max(1, int(round(mm_to_sample_px(width_mm, dpi))))
+    h_px = max(1, int(round(mm_to_sample_px(height_mm, dpi))))
+    if w_px * h_px > MAX_PNG_DECODED_PIXELS:
+        raise PrintLayoutServiceError(
+            "PNG_PIXEL_BUDGET_EXCEEDED",
+            f"PNG raster {w_px}x{h_px} exceeds {MAX_PNG_DECODED_PIXELS} pixels",
+            422)
+    return w_px, h_px
+
+
+def _check_png_svg_budget(svg: str) -> bytes:
+    """Bound renderer input before SVG rewriting/encoding allocates another copy."""
+    payload = svg.encode("utf-8")
+    if len(payload) > MAX_PNG_SVG_BYTES:
+        raise PrintLayoutServiceError(
+            "PNG_SVG_BUDGET_EXCEEDED",
+            f"PNG SVG input exceeds {MAX_PNG_SVG_BYTES} bytes",
+            422)
+    return payload
+
+
+def _read_png_bounded(path: Path) -> bytes:
+    """Stat then read at most cap+1 bytes, closing the stat/read TOCTOU gap."""
+    try:
+        if path.stat().st_size > MAX_PNG_FILE_BYTES:
+            raise PrintLayoutServiceError(
+                "PNG_FILE_BUDGET_EXCEEDED",
+                f"PNG output exceeds {MAX_PNG_FILE_BYTES} bytes",
+                422)
+        with path.open("rb") as fh:
+            payload = fh.read(MAX_PNG_FILE_BYTES + 1)
+    except PrintLayoutServiceError:
+        raise
+    except OSError as ex:
+        raise PrintLayoutServiceError(
+            "PNG_RENDER_FAILED", f"{type(ex).__name__}: {str(ex)[:200]}", 500) from ex
+    if len(payload) > MAX_PNG_FILE_BYTES:
+        raise PrintLayoutServiceError(
+            "PNG_FILE_BUDGET_EXCEEDED",
+            f"PNG output exceeds {MAX_PNG_FILE_BYTES} bytes",
+            422)
+    return payload
+
+
 def _svg_to_png(svg: str, width_mm: float, height_mm: float, dpi: int) -> bytes:
     """真实 rsvg-convert 栅格化（不 mock 渲染主链）。"""
     exe = "rsvg-convert"
@@ -643,34 +708,47 @@ def _svg_to_png(svg: str, width_mm: float, height_mm: float, dpi: int) -> bytes:
     if shutil.which(exe) is None:
         raise PrintLayoutServiceError("PNG_RENDERER_UNAVAILABLE",
                                       "rsvg-convert not installed", 503)
-    w_px = max(1, int(round(mm_to_sample_px(width_mm, dpi))))
-    h_px = max(1, int(round(mm_to_sample_px(height_mm, dpi))))
-    with tempfile.TemporaryDirectory(prefix="g34-png-") as td:
-        src = Path(td) / "page.svg"
-        dst = Path(td) / "page.png"
-        # G40：librsvg CLI 缩放 ≠ 内在尺寸时丢 pattern 内容（实证回归）
-        # —— 含纹理标记时改写根 width/height 为采样像素后按内在尺寸渲染
-        #（像素等价；既有无纹理页面路径与字节不变）。
-        from app.lib.cartography.symbol_asset_svg import prepare_svg_for_rasterize
-        src.write_bytes(prepare_svg_for_rasterize(
-            svg, w_px, h_px).encode("utf-8"))
-        try:
-            proc = subprocess.run(
-                [exe, "-w", str(w_px), "-h", str(h_px), "-o", str(dst), str(src)],
-                capture_output=True, timeout=60,
-            )
-        except subprocess.TimeoutExpired as ex:
-            raise PrintLayoutServiceError(
-                "PNG_RENDER_TIMEOUT", f"rsvg-convert timed out after {ex.timeout}s",
-                504) from ex
-        except OSError as ex:
-            raise PrintLayoutServiceError(
-                "PNG_RENDER_FAILED", f"{type(ex).__name__}: {str(ex)[:200]}",
-                500) from ex
-        if proc.returncode != 0 or not dst.is_file():
-            raise PrintLayoutServiceError(
-                "PNG_RENDER_FAILED", proc.stderr.decode("utf-8", "replace")[:200], 500)
-        return dst.read_bytes()
+    w_px, h_px = _png_sample_dimensions(width_mm, height_mm, dpi)
+    _check_png_svg_budget(svg)
+    if not _PNG_RENDER_SEMAPHORE.acquire(blocking=False):
+        raise PrintLayoutServiceError(
+            "PNG_RENDERER_BUSY",
+            f"PNG renderer busy (max {MAX_PNG_RENDER_CONCURRENCY} concurrent)",
+            503)
+    try:
+        with tempfile.TemporaryDirectory(prefix="g34-png-") as td:
+            src = Path(td) / "page.svg"
+            dst = Path(td) / "page.png"
+            # G40：librsvg CLI 缩放 ≠ 内在尺寸时丢 pattern 内容（实证回归）
+            # —— 含纹理标记时改写根 width/height 为采样像素后按内在尺寸渲染
+            #（像素等价；既有无纹理页面路径与字节不变）。
+            from app.lib.cartography.symbol_asset_svg import prepare_svg_for_rasterize
+            prepared = prepare_svg_for_rasterize(svg, w_px, h_px).encode("utf-8")
+            if len(prepared) > MAX_PNG_SVG_BYTES:
+                raise PrintLayoutServiceError(
+                    "PNG_SVG_BUDGET_EXCEEDED",
+                    f"PNG SVG input exceeds {MAX_PNG_SVG_BYTES} bytes",
+                    422)
+            src.write_bytes(prepared)
+            try:
+                proc = subprocess.run(
+                    [exe, "-w", str(w_px), "-h", str(h_px), "-o", str(dst), str(src)],
+                    capture_output=True, timeout=60,
+                )
+            except subprocess.TimeoutExpired as ex:
+                raise PrintLayoutServiceError(
+                    "PNG_RENDER_TIMEOUT", f"rsvg-convert timed out after {ex.timeout}s",
+                    504) from ex
+            except OSError as ex:
+                raise PrintLayoutServiceError(
+                    "PNG_RENDER_FAILED", f"{type(ex).__name__}: {str(ex)[:200]}",
+                    500) from ex
+            if proc.returncode != 0 or not dst.is_file():
+                raise PrintLayoutServiceError(
+                    "PNG_RENDER_FAILED", proc.stderr.decode("utf-8", "replace")[:200], 500)
+            return _read_png_bounded(dst)
+    finally:
+        _PNG_RENDER_SEMAPHORE.release()
 
 
 def _svg_to_pdf(svg: str, width_mm: float, height_mm: float, title: str) -> bytes:

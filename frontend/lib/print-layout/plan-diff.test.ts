@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultPrintLayout, type PrintLayoutV1 } from './contracts';
-import { diffPageOverrides, diffPlans } from './plan-diff';
+import { diffPageOverrides, diffPlanChanges, diffPlans } from './plan-diff';
 
 function clone(plan: PrintLayoutV1): PrintLayoutV1 {
   return structuredClone(plan);
@@ -126,6 +126,67 @@ describe('G34 plan diff → minimal operations', () => {
     expect(r.operations).toEqual([]);
   });
 
+  it('map_slot changes emit set_map_slot with backend-supported keys', () => {
+    const committed = defaultPrintLayout();
+    const draft = clone(committed);
+    draft.components[1].map_slot = { fit: 'crop', frame_id: 'frame-2', frame_index: 2 };
+    const r = diffPlans(committed, draft);
+    expect(r.fallbackReplace).toBe(false);
+    expect(r.changedIds).toEqual(['map']);
+    expect(r.operations).toEqual([{
+      op: 'set_map_slot', component_ids: ['map'],
+      fit: 'crop', frame_id: 'frame-2', frame_index: 2,
+    }]);
+  });
+
+  it('unhandled component fields fall back instead of producing an empty successful diff', () => {
+    const committed = defaultPrintLayout();
+    const groupChange = clone(committed);
+    groupChange.components[0].group_id = 'group-1';
+    expect(diffPlans(committed, groupChange)).toMatchObject({
+      fallbackReplace: true, operations: [],
+    });
+
+    const kindChange = clone(committed);
+    kindChange.components[0].kind = 'subtitle';
+    expect(diffPlans(committed, kindChange)).toMatchObject({
+      fallbackReplace: true, operations: [],
+    });
+
+    const extra = clone(committed);
+    (extra.components[0] as unknown as Record<string, unknown>).unexpected = { value: 1 };
+    expect(diffPlans(committed, extra)).toMatchObject({
+      fallbackReplace: true, operations: [],
+    });
+  });
+
+  it('map_slot removal or unsupported keys fall back because set_map_slot cannot express them', () => {
+    const committed = defaultPrintLayout();
+    const removed = clone(committed);
+    removed.components[1].map_slot = undefined;
+    expect(diffPlans(committed, removed).fallbackReplace).toBe(true);
+
+    const unsupported = clone(committed);
+    unsupported.components[1].map_slot = { fit: 'crop', unknown: true } as never;
+    expect(diffPlans(committed, unsupported).fallbackReplace).toBe(true);
+  });
+
+  it('locked reorder falls back to a whole plan that preserves locked z', () => {
+    const committed = defaultPrintLayout();
+    committed.components[0].locked = true;
+    const draft = clone(committed);
+    draft.components[0].z = 4;
+    draft.components[1].z = 0;
+    draft.components[2].z = 1;
+    draft.components[3].z = 2;
+    draft.components[4].z = 3;
+    const r = diffPlans(committed, draft);
+    expect(r.fallbackReplace).toBe(true);
+    expect(r.operations).toEqual([]);
+    expect(r.replacementPlan?.components.find((c) => c.id === 'title')?.z).toBe(0);
+    expect(draft.components.find((c) => c.id === 'title')?.z).toBe(4);
+  });
+
   it('more than 32 ops degrades to a single replace_plan', () => {
     const committed = defaultPrintLayout();
     const draft = clone(committed);
@@ -168,6 +229,84 @@ describe('G34 page override diff (WP4)', () => {
       pages: [{ page_id: 'p2', overrides: [{ component_id: 'legend', frame: { x: 180, y: 150, width: 100, height: 40 } }] }],
     });
     expect(r.changedIds).toEqual(['legend']);
+  });
+
+  it('override-only changes are ignored by base diff and emitted by page diff', () => {
+    const committed = defaultPrintLayout();
+    committed.atlas.pages = [{
+      page_id: 'p2', enabled: true, order: 1, title: 'P2',
+      overrides: [], binding_digest: 'd',
+    }];
+    const draft = structuredClone(committed);
+    draft.atlas.pages[0].overrides = [
+      { component_id: 'legend', frame: { x: 180, y: 150, width: 100, height: 40 } },
+    ];
+    expect(diffPlans(committed, draft)).toEqual({
+      operations: [], fallbackReplace: false, changedIds: [],
+    });
+    expect(diffPageOverrides(committed, draft).operations).toHaveLength(1);
+  });
+
+  it('page metadata or ordering changes still force whole-plan fallback', () => {
+    const committed = defaultPrintLayout();
+    committed.atlas.pages = [
+      { page_id: 'p1', enabled: true, order: 1, title: 'One', overrides: [], binding_digest: 'a' },
+      { page_id: 'p2', enabled: true, order: 2, title: 'Two', overrides: [], binding_digest: 'b' },
+    ];
+    const metadata = structuredClone(committed);
+    metadata.atlas.pages[0].title = 'Renamed';
+    expect(diffPlans(committed, metadata).fallbackReplace).toBe(true);
+    const reordered = structuredClone(committed);
+    reordered.atlas.pages.reverse();
+    expect(diffPlans(committed, reordered).fallbackReplace).toBe(true);
+  });
+
+  it('combined base and page operations share the 32-op budget', () => {
+    const committed = defaultPrintLayout();
+    for (let i = 0; i < 27; i += 1) {
+      committed.components.push({
+        id: `extra${i}`, kind: 'text_block',
+        frame: { x: 10 + i, y: 100, width: 10, height: 5 },
+        z: 0, locked: false, visible: true,
+      });
+    }
+    committed.atlas.pages = [
+      { page_id: 'p1', enabled: true, order: 1, title: '', overrides: [], binding_digest: '' },
+      { page_id: 'p2', enabled: true, order: 2, title: '', overrides: [], binding_digest: '' },
+    ];
+    const draft = structuredClone(committed);
+    for (const component of draft.components) component.frame.x += 1;
+    draft.atlas.pages[0].overrides = [{ component_id: 'title', visible: false }];
+    draft.atlas.pages[1].overrides = [{ component_id: 'legend', visible: false }];
+    // 32 base frame ops + 2 page ops：分别看都合法，合并后必须回退。
+    expect(diffPlans(committed, draft).fallbackReplace).toBe(false);
+    expect(diffPageOverrides(committed, draft).operations).toHaveLength(2);
+    expect(diffPlanChanges(committed, draft)).toMatchObject({
+      fallbackReplace: true, operations: [],
+    });
+    expect(diffPlanChanges(committed, draft, 100).fallbackReplace).toBe(true);
+  });
+
+  it('combined diff emits page ops before base ops at the exact budget boundary', () => {
+    const committed = defaultPrintLayout();
+    for (let i = 0; i < 26; i += 1) {
+      committed.components.push({
+        id: `extra${i}`, kind: 'text_block',
+        frame: { x: 10 + i, y: 100, width: 10, height: 5 },
+        z: 0, locked: false, visible: true,
+      });
+    }
+    committed.atlas.pages = [{
+      page_id: 'p1', enabled: true, order: 1, title: '', overrides: [], binding_digest: '',
+    }];
+    const draft = structuredClone(committed);
+    for (const component of draft.components) component.frame.x += 1;
+    draft.atlas.pages[0].overrides = [{ component_id: 'title', visible: false }];
+    const r = diffPlanChanges(committed, draft);
+    expect(r.fallbackReplace).toBe(false);
+    expect(r.operations).toHaveLength(32);
+    expect(r.operations[0].op).toBe('set_pages');
+    expect(r.operations.at(-1)?.op).toBe('set_frame');
   });
 
   it('identical overrides and page-set changes are handled honestly', () => {

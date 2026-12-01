@@ -290,14 +290,18 @@ export const DRAFT_UNDO_LIMIT = 50;
 export interface DraftFrameEdit {
   pageId: string;
   frames: Record<string, FrameMm>;
+  /** 页作用域编辑前的完整 override 结构；undo/redo 原样恢复（含新条目的删除）。 */
+  priorOverrides?: PageOverride[];
 }
 
 export type PrintLayoutAction =
   | { type: 'load-start'; generation?: number }
-  | { type: 'load-ok'; plan: PrintLayoutV1 | null; revision: number; generation: number }
+  | { type: 'load-ok'; plan: PrintLayoutV1 | null; revision: number; generation: number;
+      pageId?: string }
   | { type: 'load-failed'; error: string; generation: number }
   | { type: 'select'; ids: string[] }
   | { type: 'patch-component'; id: string; patch: Partial<PrintComponent> }
+  | { type: 'patch-component-page'; id: string; patch: Partial<PrintComponent>; pageId: string }
   | { type: 'patch-plan'; patch: Partial<PrintLayoutV1> }
   | { type: 'init-draft'; plan: PrintLayoutV1 }
   | { type: 'restore-committed' }
@@ -316,6 +320,7 @@ export type PrintLayoutAction =
       fontUnavailable?: boolean }
   | { type: 'apply-start' }
   | { type: 'apply-ok'; plan: PrintLayoutV1; revision: number }
+  | { type: 'apply-ok-preserve-draft'; plan: PrintLayoutV1; revision: number }
   | { type: 'apply-failed'; error: string }
   | { type: 'export-start' }
   | { type: 'export-ok'; refs: PrintLayoutState['exportRefs'] }
@@ -357,9 +362,10 @@ function pushUndo(state: PrintLayoutState, edit: DraftFrameEdit): Pick<PrintLayo
   return { draftUndo, draftRedo: [] };
 }
 
-/** 把一帧集换入 draft（基础或页覆写作用域），返回 {draft, before}。 */
+/** 把一帧集换入 draft（基础或页覆写作用域），返回 undo/redo 所需的精确前态。 */
 function swapFrames(state: PrintLayoutState, entry: DraftFrameEdit): {
   draft: PrintLayoutV1; before: Record<string, FrameMm>;
+  beforeOverrides?: PageOverride[];
 } | null {
   const draft = structuredClone(state.draft!);
   const before: Record<string, FrameMm> = {};
@@ -368,20 +374,28 @@ function swapFrames(state: PrintLayoutState, entry: DraftFrameEdit): {
     if (!page) return null;
     const effective = applyPageOverrides(draft.components, page);
     const effById = new Map(effective.map((c) => [c.id, c]));
-    for (const [id, f] of Object.entries(entry.frames)) {
+    for (const id of Object.keys(entry.frames)) {
       const cur = effById.get(id);
-      if (!cur) continue;
-      before[id] = { ...cur.frame };
+      if (cur) before[id] = { ...cur.frame };
+    }
+    if (Object.keys(before).length === 0) return null;
+    const beforeOverrides = structuredClone(page.overrides);
+    if (entry.priorOverrides) {
+      // 完整恢复页 override 数组：新手势创建的条目会被删除，顺序/其它字段不漂移。
+      page.overrides = structuredClone(entry.priorOverrides);
+      return { draft, before, beforeOverrides };
+    }
+    // 兼容旧栈条目：没有快照时仍按帧集更新/创建 override。
+    for (const [id, f] of Object.entries(entry.frames)) {
       const override = page.overrides.find((o) => o.component_id === id);
       const base = draft.components.find((c) => c.id === id);
       if (override) {
-        if (base?.locked) continue;
-        override.frame = { ...f };
+        if (!base?.locked) override.frame = { ...f };
       } else if (base && !base.locked) {
         page.overrides.push({ component_id: id, frame: { ...f } });
       }
     }
-    return { draft, before };
+    return { draft, before, beforeOverrides };
   }
   for (const c of draft.components) {
     const f = entry.frames[c.id];
@@ -392,17 +406,68 @@ function swapFrames(state: PrintLayoutState, entry: DraftFrameEdit): {
   return Object.keys(before).length > 0 ? { draft, before } : null;
 }
 
+function patchComponentState(
+  state: PrintLayoutState, id: string, patch: Partial<PrintComponent>,
+): PrintLayoutState {
+  if (!state.draft) return state;
+  const draft = structuredClone(state.draft);
+  const idx = draft.components.findIndex((c) => c.id === id);
+  if (idx < 0) return state;
+  draft.components[idx] = { ...draft.components[idx], ...patch };
+  return { ...state, draft, phase: 'draft', previewSvg: null, errors: [] };
+}
+
+const PAGE_PATCH_KEYS = ['frame', 'typography', 'text', 'legend', 'visible'] as const;
+
+/** 页作用域属性编辑：只写对应 override，基础组件保持只读。 */
+function patchPageComponentState(
+  state: PrintLayoutState, id: string, patch: Partial<PrintComponent>, pageId: string,
+): PrintLayoutState {
+  if (!pageId) return patchComponentState(state, id, patch);
+  if (!state.draft) return state;
+  const draft = structuredClone(state.draft);
+  const page = draft.atlas.pages.find((p) => p.page_id === pageId);
+  const base = draft.components.find((c) => c.id === id);
+  if (!page || !base || base.locked) return state;
+  const effective = applyPageOverrides(draft.components, page).find((c) => c.id === id);
+  if (!effective) return state;
+  let override = page.overrides.find((o) => o.component_id === id);
+  let touched = false;
+  for (const key of PAGE_PATCH_KEYS) {
+    const value = patch[key];
+    if (value === undefined) continue;
+    if (!override) override = { component_id: id };
+    if (key === 'frame') override.frame = { ...(value as FrameMm) };
+    else if (key === 'typography') {
+      override.typography = { ...(override.typography ?? {}), ...(value as Partial<Typography>) };
+    } else if (key === 'text') {
+      override.text = { ...(override.text ?? {}), ...(value as Partial<PrintText>) };
+    } else if (key === 'legend') {
+      override.legend = { ...(override.legend ?? {}), ...(value as Partial<LegendLayout>) };
+    } else override.visible = value as boolean;
+    touched = true;
+  }
+  if (!touched || !override) return state;
+  if (!page.overrides.some((o) => o.component_id === id)) page.overrides.push(override);
+  return { ...state, draft, phase: 'draft', previewSvg: null, errors: [] };
+}
+
 /** generation 不匹配的异步回包一律丢弃（页面/会话切换后的旧请求）。 */
 export function reducePrintLayout(
   state: PrintLayoutState, action: PrintLayoutAction,
 ): PrintLayoutState {
   switch (action.type) {
     case 'load-start':
-      return { ...state, phase: 'loading', busy: true, errors: [] };
+      return {
+        ...state,
+        ...(action.generation !== undefined ? { generation: action.generation } : {}),
+        phase: 'loading', busy: true, errors: [],
+      };
     case 'load-ok':
       if (action.generation !== state.generation) return state;
       return {
         ...state, phase: action.plan ? 'committed' : 'idle', busy: false,
+        ...(action.pageId !== undefined ? { pageId: action.pageId } : {}),
         committed: action.plan, draft: action.plan ? structuredClone(action.plan) : null,
         revision: action.revision, previewSvg: null, previewReceipt: null,
         ghostFrames: null, gestureActive: false,
@@ -414,14 +479,10 @@ export function reducePrintLayout(
       return { ...state, phase: 'failed', busy: false, errors: [action.error] };
     case 'select':
       return { ...state, selectedIds: action.ids };
-    case 'patch-component': {
-      if (!state.draft) return state;
-      const draft = structuredClone(state.draft);
-      const idx = draft.components.findIndex((c) => c.id === action.id);
-      if (idx < 0) return state;
-      draft.components[idx] = { ...draft.components[idx], ...action.patch };
-      return { ...state, draft, phase: 'draft', previewSvg: null, errors: [] };
-    }
+    case 'patch-component':
+      return patchComponentState(state, action.id, action.patch);
+    case 'patch-component-page':
+      return patchPageComponentState(state, action.id, action.patch, action.pageId);
     case 'patch-plan': {
       if (!state.draft) return state;
       return {
@@ -466,10 +527,12 @@ export function reducePrintLayout(
       const before: Record<string, FrameMm> = {};
       let draft = structuredClone(state.draft);
       const scopePageId = action.pageId || '';
+      let priorOverrides: PageOverride[] | undefined;
       if (scopePageId) {
         // 页作用域：写该页 overrides（后端 set_pages 同语义）；锁组件跳过。
         const page = draft.atlas.pages.find((p) => p.page_id === scopePageId);
         if (!page) return { ...state, gestureActive: false, ghostFrames: null };
+        priorOverrides = structuredClone(page.overrides);
         const effective = applyPageOverrides(draft.components, page);
         for (const c of effective) {
           if (action.frames[c.id] && !c.locked) before[c.id] = { ...c.frame };
@@ -503,7 +566,10 @@ export function reducePrintLayout(
       return {
         ...state, gestureActive: false, ghostFrames: null,
         draft, phase: 'draft', previewSvg: null, errors: [],
-        ...pushUndo(state, { pageId: scopePageId, frames: before }),
+        ...pushUndo(state, {
+          pageId: scopePageId, frames: before,
+          ...(priorOverrides ? { priorOverrides } : {}),
+        }),
       };
     }
     case 'gesture-cancel':
@@ -518,8 +584,10 @@ export function reducePrintLayout(
       const draftUndo = state.draftUndo.slice(0, -1);
       return {
         ...state, draft: swapped.draft, draftUndo,
-        draftRedo: [...state.draftRedo, { pageId: entry.pageId, frames: swapped.before }]
-          .slice(-DRAFT_UNDO_LIMIT),
+        draftRedo: [...state.draftRedo, {
+          pageId: entry.pageId, frames: swapped.before,
+          ...(swapped.beforeOverrides ? { priorOverrides: swapped.beforeOverrides } : {}),
+        }].slice(-DRAFT_UNDO_LIMIT),
         phase: 'draft', previewSvg: null, errors: [],
       };
     }
@@ -530,8 +598,10 @@ export function reducePrintLayout(
       if (!swapped) return state;
       return {
         ...state, draft: swapped.draft, draftRedo: state.draftRedo.slice(0, -1),
-        draftUndo: [...state.draftUndo, { pageId: entry.pageId, frames: swapped.before }]
-          .slice(-DRAFT_UNDO_LIMIT),
+        draftUndo: [...state.draftUndo, {
+          pageId: entry.pageId, frames: swapped.before,
+          ...(swapped.beforeOverrides ? { priorOverrides: swapped.beforeOverrides } : {}),
+        }].slice(-DRAFT_UNDO_LIMIT),
         phase: 'draft', previewSvg: null, errors: [],
       };
     }
@@ -561,6 +631,15 @@ export function reducePrintLayout(
         ghostFrames: null, gestureActive: false,
         draftUndo: [], draftRedo: [], externalDrift: false,
         errors: [], previewSvg: null,
+      };
+    case 'apply-ok-preserve-draft':
+      // 旧 Apply 成功只更新 committed 基线；提交后产生的新草稿与局部撤销栈必须保留。
+      return {
+        ...state, busy: false,
+        phase: isDraftDirty(action.plan, state.draft) ? 'draft' : 'committed',
+        committed: action.plan, revision: action.revision,
+        ghostFrames: null, gestureActive: false, externalDrift: false,
+        errors: [], previewSvg: null, previewReceipt: null, previewFingerprint: null,
       };
     case 'apply-failed':
       return { ...state, busy: false, phase: 'blocked', errors: [action.error] };

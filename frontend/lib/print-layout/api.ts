@@ -147,9 +147,17 @@ export function postApply(ctx: PrintLayoutApiContext, body: Record<string, unkno
 }
 
 /** WP3：UI 显式发布纸面编辑现场（有界；Agent 只读）。失败静默（现场非关键）。 */
+/** 清除编辑现场（关闭/会话切换）；失败静默。 */
+export function deleteAuthorContext(ctx: { sessionId: string; ownerToken: string | null }): void {
+  void apiFetch<Record<string, unknown>>(`/api/v1/print-layout/author-context${q(ctx)}`, {
+    ...opts(ctx), method: 'DELETE',
+  }).catch(() => { /* absent 是诚实语义 */ });
+}
+
 export function postAuthorContext(
   ctx: PrintLayoutApiContext, payload: {
     pageId: string; selectedIds: string[]; revisionSeen: number; draftDirty: boolean;
+    sequence?: number;
   },
 ): void {
   void apiFetch<Record<string, unknown>>(`/api/v1/print-layout/author-context${q(ctx)}`, {
@@ -158,6 +166,7 @@ export function postAuthorContext(
       session_id: ctx.sessionId, page_id: payload.pageId,
       selected_ids: payload.selectedIds.slice(0, 32),
       revision_seen: payload.revisionSeen, draft_dirty: payload.draftDirty,
+      sequence: payload.sequence,
     }),
   }).catch(() => { /* 编辑现场缺席是诚实语义；发布失败不打扰用户 */ });
 }

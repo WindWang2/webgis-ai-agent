@@ -5,7 +5,7 @@
  * 避免整份覆盖把无关字段（他人在别页的 override、模板表等）一并重写。
  *
  * 策略（纯函数，draft 与 committed 都来自同一 UI 会话的 clone）：
- * * 组件级 diff（frame/typography/text/legend/visible）→ 对应 set_* op；
+ * * 组件级 diff（frame/typography/text/legend/map_slot/visible）→ 对应 set_* op；
  *   同族且**目标值完全相等**的组件合成一个批量 op（后端 op 对全体
  *   component_ids 生效），值不同则每组件一个 op（≤32 op 预算由调用方把
  *   组件帽 32 与单组件单 op 对齐）。
@@ -28,6 +28,11 @@ export interface PlanDiffResult {
   fallbackReplace: boolean;
   /** 参与 diff 的组件 id（诊断/测试用）。 */
   changedIds: string[];
+  /**
+   * 仅锁约束导致回退时提供：保留 committed 锁定组件 z 的整份计划。
+   * 调用方应优先使用它，而不是原样 replace_plan（否则后端锁校验会拒绝）。
+   */
+  replacementPlan?: PrintLayoutV1;
 }
 
 function shallowEq(a: unknown, b: unknown): boolean {
@@ -53,42 +58,100 @@ function groupByValue(
 }
 
 const RESERVED_KEYS: Array<keyof PrintLayoutV1> = [
-  'legend_defaults', 'templates', 'atlas', 'template_id', 'template_version',
+  'legend_defaults', 'templates', 'template_id', 'template_version',
   'source', 'font_asset_version', 'updated_at', 'version', 'render_path',
 ];
+
+/** diffPlans 能无损映射的组件字段；其余字段变化必须整笔回退。 */
+const HANDLED_COMPONENT_KEYS = new Set([
+  'id', 'kind', 'frame', 'z', 'locked', 'visible',
+  'typography', 'text', 'legend', 'map_slot',
+]);
+const MAP_SLOT_KEYS = new Set(['fit', 'frame_id', 'frame_index']);
+
+function fallback(changedIds: string[] = [], replacementPlan?: PrintLayoutV1): PlanDiffResult {
+  return {
+    operations: [], fallbackReplace: true, changedIds,
+    ...(replacementPlan ? { replacementPlan: structuredClone(replacementPlan) } : {}),
+  };
+}
+
+/** 页册结构/元数据比较：只剔除由 diffPageOverrides 专门处理的 overrides。 */
+function atlasMetadata(plan: PrintLayoutV1): unknown {
+  return {
+    ...plan.atlas,
+    pages: plan.atlas.pages.map(({ overrides: _overrides, ...metadata }) => metadata),
+  };
+}
+
+/** 锁定组件不可参与 reorder；整份回退计划保留其 committed z。 */
+function lockPreservingReorderPlan(
+  committed: PrintLayoutV1, draft: PrintLayoutV1,
+): PrintLayoutV1 {
+  const replacement = structuredClone(draft);
+  const base = componentById(committed);
+  for (const component of replacement.components) {
+    const before = base.get(component.id);
+    if (before && (component.locked || before.locked)) component.z = before.z;
+  }
+  return replacement;
+}
 
 export function diffPlans(committed: PrintLayoutV1 | null, draft: PrintLayoutV1): PlanDiffResult {
   const operations: Array<Record<string, unknown>> = [];
   const changedIds: string[] = [];
-  if (!committed) {
-    return { operations: [], fallbackReplace: true, changedIds: [] };
-  }
+  if (!committed) return fallback();
   const base = componentById(committed);
   const next = componentById(draft);
   // 身份集合变化（新增/删除组件）没有交互 op。
   if (base.size !== next.size || [...base.keys()].some((id) => !next.has(id))) {
-    return { operations: [], fallbackReplace: true, changedIds: [] };
+    return fallback();
   }
+  // 页级 overrides 由 diffPageOverrides 发 set_pages；页集合/顺序/元数据仍须回退。
+  if (!shallowEq(atlasMetadata(committed), atlasMetadata(draft))) return fallback();
 
   const frames: Array<{ id: string; value: unknown }> = [];
   const typos: Array<{ id: string; value: unknown }> = [];
   const texts: Array<{ id: string; value: unknown }> = [];
   const legends: Array<{ id: string; value: unknown }> = [];
+  const mapSlots: Array<{ id: string; value: unknown }> = [];
   const visibles: Array<{ id: string; value: unknown }> = [];
   const zChanged: Array<{ id: string; z: number }> = [];
 
   for (const [id, c] of next) {
     const b = base.get(id)!;
     const changed: string[] = [];
+    const keys = new Set([...Object.keys(b), ...Object.keys(c)]);
+    for (const key of keys) {
+      if (HANDLED_COMPONENT_KEYS.has(key) || key === 'locked') continue;
+      if (!shallowEq((b as unknown as Record<string, unknown>)[key],
+                     (c as unknown as Record<string, unknown>)[key])) {
+        return fallback(changedIds);
+      }
+    }
+    if (b.kind !== c.kind) return fallback([...changedIds, id]);
     if (!frameEq(c.frame, b.frame)) { changed.push('frame'); frames.push({ id, value: c.frame }); }
     if (!shallowEq(c.typography ?? null, b.typography ?? null)) {
-      changed.push('typography'); typos.push({ id, value: c.typography ?? null });
+      // set_typography 是 merge，无法删除整个字段。
+      if (c.typography == null) return fallback([...changedIds, id]);
+      changed.push('typography'); typos.push({ id, value: c.typography });
     }
     if (!shallowEq(c.text ?? null, b.text ?? null)) {
-      changed.push('text'); texts.push({ id, value: c.text ?? null });
+      if (c.text == null) return fallback([...changedIds, id]);
+      changed.push('text'); texts.push({ id, value: c.text });
     }
     if (!shallowEq(c.legend ?? null, b.legend ?? null)) {
-      changed.push('legend'); legends.push({ id, value: c.legend ?? null });
+      if (c.legend == null) return fallback([...changedIds, id]);
+      changed.push('legend'); legends.push({ id, value: c.legend });
+    }
+    if (!shallowEq(c.map_slot ?? null, b.map_slot ?? null)) {
+      if (c.map_slot == null) return fallback([...changedIds, id]);
+      const previousKeys = Object.keys(b.map_slot ?? {});
+      if (previousKeys.some((key) => !Object.hasOwn(c.map_slot!, key))
+          || Object.keys(c.map_slot).some((key) => !MAP_SLOT_KEYS.has(key))) {
+        return fallback([...changedIds, id]); // set_map_slot 只能写入/置空已知键。
+      }
+      changed.push('map_slot'); mapSlots.push({ id, value: c.map_slot });
     }
     if (c.visible !== b.visible) {
       changed.push('visible'); visibles.push({ id, value: c.visible });
@@ -97,7 +160,7 @@ export function diffPlans(committed: PrintLayoutV1 | null, draft: PrintLayoutV1)
     if (changed.length > 0) changedIds.push(id);
   }
 
-  if (shallowEq(committed.paper, draft.paper) === false) {
+  if (!shallowEq(committed.paper, draft.paper)) {
     operations.push({
       op: 'set_paper',
       profile: draft.paper.profile,
@@ -105,7 +168,7 @@ export function diffPlans(committed: PrintLayoutV1 | null, draft: PrintLayoutV1)
       height_mm: draft.paper.height_mm,
     });
   }
-  if (shallowEq(committed.safe_area, draft.safe_area) === false) {
+  if (!shallowEq(committed.safe_area, draft.safe_area)) {
     operations.push({ op: 'set_safe_area', safe_area: draft.safe_area });
   }
   // set_typography/set_text 是合并 patch（后端 {**old, **patch}）；同值组直接批量。
@@ -115,10 +178,13 @@ export function diffPlans(committed: PrintLayoutV1 | null, draft: PrintLayoutV1)
   for (const g of groupByValue(texts)) {
     operations.push({ op: 'set_text', component_ids: g.ids, text: g.value });
   }
-  // set_legend 是整体替换（后端直接赋值），同值组批量；null（清除）没有干净语义 → fallback。
   for (const g of groupByValue(legends)) {
-    if (g.value === null) return { operations: [], fallbackReplace: true, changedIds };
     operations.push({ op: 'set_legend', component_ids: g.ids, legend: g.value });
+  }
+  for (const g of groupByValue(mapSlots)) {
+    operations.push({
+      op: 'set_map_slot', component_ids: g.ids, ...(g.value as Record<string, unknown>),
+    });
   }
   for (const g of groupByValue(visibles)) {
     operations.push({ op: 'set_visibility', component_ids: g.ids, visible: g.value });
@@ -133,12 +199,17 @@ export function diffPlans(committed: PrintLayoutV1 | null, draft: PrintLayoutV1)
     // 能精确复现 draft 顺序时产出单个 reorder op；稀疏 z 不可复现 → fallback。
     const identitySame = committed.components.length === draft.components.length
       && committed.components.every((c, i) => draft.components[i]?.id === c.id);
-    if (!identitySame) return { operations: [], fallbackReplace: true, changedIds };
+    if (!identitySame) return fallback(changedIds);
     const orderAll = [...draft.components]
       .map((c, i) => ({ id: c.id, z: c.z, i }))
       .sort((a, b) => a.z - b.z || a.i - b.i);
     const normalizable = orderAll.every((e, i) => e.z === i);
-    if (!normalizable) return { operations: [], fallbackReplace: true, changedIds };
+    if (!normalizable) return fallback(changedIds);
+    // reorder 会锁定全部 targets；即使某个锁定组件 z 恰好不变也会被后端拒绝。
+    // 回退为保留锁定 z 的整份计划，绝不发出必然失败的 reorder。
+    if (draft.components.some((c) => c.locked || base.get(c.id)?.locked)) {
+      return fallback(changedIds, lockPreservingReorderPlan(committed, draft));
+    }
     operations.push({
       op: 'reorder',
       component_ids: orderAll.map((e) => e.id),
@@ -146,17 +217,38 @@ export function diffPlans(committed: PrintLayoutV1 | null, draft: PrintLayoutV1)
     });
   }
 
-  // 顶层保留字段的差异没有最小 op（模板表/图册结构/legend_defaults/source…）。
+  // 顶层保留字段的差异没有最小 op（模板表/legend_defaults/source…）。
+  // atlas 已单独比较，override-only 差异刻意留给 diffPageOverrides。
   for (const key of RESERVED_KEYS) {
-    if (shallowEq(committed[key], draft[key]) === false) {
-      return { operations, fallbackReplace: true, changedIds };
-    }
+    if (!shallowEq(committed[key], draft[key])) return fallback(changedIds);
   }
   // 后端 apply_operations 上限 32 op/笔；超了就退回单笔 replace_plan。
-  if (operations.length > MAX_DIFF_OPERATIONS) {
-    return { operations: [], fallbackReplace: true, changedIds };
-  }
+  if (operations.length > MAX_DIFF_OPERATIONS) return fallback(changedIds);
   return { operations, fallbackReplace: false, changedIds };
+}
+
+/**
+ * 基础组件 + 页级 override 的合并 diff。set_pages 必须先于基础 op；
+ * 两族 operation 共用后端单笔 32 op 预算，不能各自通过后再相加超限。
+ */
+export function diffPlanChanges(
+  committed: PrintLayoutV1 | null, draft: PrintLayoutV1,
+  maxOperations = MAX_DIFF_OPERATIONS,
+): PlanDiffResult {
+  const base = diffPlans(committed, draft);
+  if (base.fallbackReplace) return base;
+  const pages = diffPageOverrides(committed, draft);
+  if (pages.fallbackReplace) return pages;
+  const operations = [...pages.operations, ...base.operations];
+  const budget = Math.max(0, Math.min(maxOperations, MAX_DIFF_OPERATIONS));
+  if (operations.length > budget) {
+    return fallback([...base.changedIds, ...pages.changedIds]);
+  }
+  return {
+    operations,
+    fallbackReplace: false,
+    changedIds: [...new Set([...base.changedIds, ...pages.changedIds])],
+  };
 }
 
 

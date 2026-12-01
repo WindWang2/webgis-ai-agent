@@ -523,12 +523,17 @@ def compile_map(
                 session_id,
                 mapspec["layout"].get("print_layout"),
                 mapspec.get("workbench", {}).get("lockedComponentIds") or [],
+                current_revision=revision,
             )
             if projection_ctx is not None:
-                print_authoring_fact = known(
-                    projection_ctx,
-                    source="map_state._print_layout_author_context",
-                    revision=revision,
+                print_authoring_fact = (
+                    stale(projection_ctx,
+                          source="map_state._print_layout_author_context",
+                          revision=revision)
+                    if projection_ctx.get("stale") else
+                    known(projection_ctx,
+                          source="map_state._print_layout_author_context",
+                          revision=revision)
                 )
         except Exception:  # noqa: BLE001 — 投影缺席绝不阻断情境编译
             print_authoring_fact = unknown(source="map_state._print_layout_author_context")

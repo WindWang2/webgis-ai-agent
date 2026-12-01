@@ -5,7 +5,7 @@
  * - 清空数值输入不得把 0/NaN 写进版式草稿。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('@/lib/mapspec/session-cursor', () => ({
@@ -20,6 +20,8 @@ vi.mock('@/lib/print-layout/api', () => ({
   fetchCapabilities: vi.fn(),
   fetchPages: vi.fn(),
   postApply: vi.fn(),
+  postAuthorContext: vi.fn(),
+  deleteAuthorContext: vi.fn(),
   postPreview: vi.fn(),
   postPropose: vi.fn(),
   postExport: vi.fn(),
@@ -29,7 +31,7 @@ vi.mock('@/lib/print-layout/api', () => ({
 
 import { PrintLayoutPanel } from './print-layout-panel';
 import { defaultPrintLayout, type PrintLayoutV1 } from '@/lib/print-layout/contracts';
-import { fetchCapabilities, fetchInspect, fetchPages } from '@/lib/print-layout/api';
+import { fetchCapabilities, fetchInspect, fetchPages, postApply, postPropose } from '@/lib/print-layout/api';
 import type { Capabilities, PagesResult } from '@/lib/print-layout/api';
 
 const mocked = vi.mocked;
@@ -52,6 +54,7 @@ function capabilities(fonts: Capabilities['fonts'] = [{
 }
 
 function inspect(plan: PrintLayoutV1 | null = defaultPrintLayout(), revision = 5) {
+  if (plan) plan.atlas.pages = [{ page_id: 'main', enabled: true, order: 0, title: '主图', overrides: [], binding_digest: 'd' }];
   return {
     success: true, status: 'configured' as const, plan, locks: [],
     mapspec_revision: revision, font_asset_version: '',
@@ -69,6 +72,7 @@ beforeEach(() => {
   mocked(fetchInspect).mockResolvedValue(inspect());
   mocked(fetchCapabilities).mockResolvedValue(capabilities());
   mocked(fetchPages).mockResolvedValue(PAGES);
+  mocked(postPropose).mockResolvedValue({ success: true, status: 'validated' } as never);
 });
 
 async function renderLoaded() {
@@ -105,5 +109,21 @@ describe('PrintLayoutPanel', () => {
     const zoom = screen.getAllByRole('spinbutton')[0];
     await user.clear(zoom);
     expect(zoom).toHaveValue(1);
+  });
+  it('late Apply success preserves edits made while the request was pending', async () => {
+    let resolveApply!: (value: unknown) => void;
+    mocked(postApply).mockImplementation(() => new Promise((resolve) => { resolveApply = resolve; }) as never);
+    await renderLoaded();
+    const x = screen.getByLabelText('title-x');
+    fireEvent.change(x, { target: { value: '20' } });
+    fireEvent.click(screen.getByTestId('print-layout-apply'));
+    await waitFor(() => expect(postApply).toHaveBeenCalledTimes(1));
+    // 请求在途时继续编辑到 30
+    fireEvent.change(x, { target: { value: '30' } });
+    resolveApply({ success: true, committed: true, mutation_revision: 6 });
+    await waitFor(() => expect(screen.getByTestId('print-layout-status')).toHaveAttribute('data-status', 'draft'));
+    expect(x).toHaveValue(30);
+    // committed 已推进，但较新的草稿仍在（apply 再次可用）
+    expect(screen.getByTestId('print-layout-apply')).toBeEnabled();
   });
 });

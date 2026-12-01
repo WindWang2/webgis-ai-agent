@@ -76,3 +76,11 @@ TS2399×3 —— master 上已存在（在 raster-cube worktree 上同样复现�
 | ci-local --fast 其余 lane | eslint/typecheck/vitest | 手动逐一跑过（见上）；脚本在 ruff lane 因基线红提前退出，如实记录 |
 
 **修正记录**：journey 排障发现并修复两个真实产品缺陷（层叠陷阱、指针委托缺失）与一个测试基建缺陷（stub glob 缺 `**`），全部证据与机制写进 DECISIONS/代码注释。
+
+## R1 修复后复验
+
+- 后端 G34 全量（direct_authoring + paper_production + journey + apply_chain + tools + oracle）：**80 passed**（212.2s）
+- 前端本域 + i18n：**139 passed / 17 files**
+- j54：**2 passed**（Escape 现在同时关闭 modal；旅程验证关闭后可直接重开）
+- tsc：干净（j28 既有基线错误除外）
+- eslint / ruff（本线文件）：全部通过

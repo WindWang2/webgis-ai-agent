@@ -50,11 +50,9 @@ describe('G34 直接交互性能门禁（WP6）', () => {
     }
     for (const n of [1, 16, 32]) {
       const comps = componentsOf(n);
-      const guides = collectGuides(comps, new Set(['c0']), 297, 210,
-        { top: 5, right: 5, bottom: 5, left: 5 });
       const cfg = {
         enabled: true, toleranceMm: snapToleranceMm(6, 2), gridMm: null,
-        guidesX: guides.guidesX, guidesY: guides.guidesY,
+        guidesX: [] as number[], guidesY: [] as number[],
       };
       const startFrame = comps[0].frame;
       const samples: number[] = [];
@@ -62,6 +60,11 @@ describe('G34 直接交互性能门禁（WP6）', () => {
         const cx = 100 + (i % 40) * 3;
         const cy = 50 + (i % 25) * 4;
         const t0 = performance.now();
+        // 与生产 pointermove 同工作集：参考线收集也在计时内。
+        const guides = collectGuides(comps, new Set(['c0']), 297, 210,
+          { top: 5, right: 5, bottom: 5, left: 5 });
+        cfg.guidesX = guides.guidesX;
+        cfg.guidesY = guides.guidesY;
         const mm = mmFromClient(T, cx, cy);          // 换算
         const moved = moveFrame(startFrame, 100, 50, cx, cy, T, 297, 210);
         const snapped = snapTranslate(startFrame, mm.x - startFrame.x, mm.y - startFrame.y, cfg);

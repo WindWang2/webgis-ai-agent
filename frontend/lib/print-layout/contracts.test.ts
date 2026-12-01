@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DRAFT_UNDO_LIMIT, defaultPrintLayout, draftFieldErrors, initialPrintLayoutState,
+  DRAFT_UNDO_LIMIT, applyPageOverrides, defaultPrintLayout, draftFieldErrors, initialPrintLayoutState,
   isDraftDirty, reducePrintLayout,
 } from './contracts';
 
@@ -60,6 +60,33 @@ describe('G34 print layout state machine', () => {
     expect(fresh.previewFingerprint).toBe('current-page');
   });
 
+  it('load-start can adopt a newer generation without an extra increment', () => {
+    let state = reducePrintLayout(initialPrintLayoutState(), {
+      type: 'load-ok', generation: 0, plan: defaultPrintLayout(), revision: 1,
+    });
+    state = reducePrintLayout(state, { type: 'page-switch', pageId: 'p2' });
+    expect(state.generation).toBe(1);
+    state = reducePrintLayout(state, { type: 'load-start', generation: 7 });
+    expect(state.generation).toBe(7);
+    expect(state.phase).toBe('loading');
+    const stale = reducePrintLayout(state, {
+      type: 'load-ok', generation: 1, plan: defaultPrintLayout(), revision: 2,
+    });
+    expect(stale).toBe(state);
+  });
+
+  it('load-ok adopts an explicit first page without incrementing generation', () => {
+    const state = reducePrintLayout(initialPrintLayoutState(), {
+      type: 'load-start', generation: 4,
+    });
+    const loaded = reducePrintLayout(state, {
+      type: 'load-ok', generation: 4, plan: defaultPrintLayout(), revision: 2, pageId: 'p2',
+    });
+    expect(loaded.generation).toBe(4);
+    expect(loaded.pageId).toBe('p2');
+    expect(loaded.phase).toBe('committed');
+  });
+
   it('draft is dirty until cancelled or committed', () => {
     const plan = defaultPrintLayout();
     let state = reducePrintLayout(initialPrintLayoutState(), {
@@ -81,6 +108,37 @@ describe('G34 print layout state machine', () => {
     expect(state.phase).toBe('cancelled');
     expect(state.errors).toContain('cancelled');
     expect(state.busy).toBe(false);
+  });
+
+  it('successful older apply updates committed but preserves newer draft and undo stacks', () => {
+    const plan = defaultPrintLayout();
+    let state = reducePrintLayout(initialPrintLayoutState(), {
+      type: 'load-ok', generation: 0, plan, revision: 3,
+    });
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-commit', frames: { title: { x: 30, y: 10, width: 180, height: 18 } },
+    });
+    // 模拟旧 Apply 在途时用户又产生新编辑。
+    state = reducePrintLayout(state, {
+      type: 'patch-component', id: 'title', patch: { visible: false },
+    });
+    const draftBefore = state.draft;
+    const undoBefore = state.draftUndo;
+    const redoBefore = state.draftRedo;
+    const applied = structuredClone(plan);
+    applied.components[1].frame.x = 20;
+    state = reducePrintLayout(state, {
+      type: 'apply-ok-preserve-draft', plan: applied, revision: 4,
+    });
+    expect(state.committed).toEqual(applied);
+    expect(state.revision).toBe(4);
+    expect(state.draft).toBe(draftBefore);
+    expect(state.draftUndo).toBe(undoBefore);
+    expect(state.draftRedo).toBe(redoBefore);
+    expect(state.busy).toBe(false);
+    expect(state.externalDrift).toBe(false);
+    expect(state.phase).toBe('draft');
   });
 });
 
@@ -152,10 +210,79 @@ describe('G34 gesture transaction (WP1)', () => {
     // 基础版式不动（其他页/主计划页不受影响）
     expect(state.draft!.components.find((c) => c.id === 'legend')!.frame.x).toBe(15);
     expect(state.draftUndo[0].pageId).toBe('p2');
-    // undo 恢复页作用域的覆写前状态
+    expect(state.draftUndo[0].priorOverrides).toEqual([]);
+    // undo 恢复页作用域的完整覆写前结构：新建的 override 必须被删除。
     state = reducePrintLayout(state, { type: 'undo-draft' });
     const pageAfterUndo = state.draft!.atlas.pages.find((p) => p.page_id === 'p2')!;
-    expect(pageAfterUndo.overrides.find((o) => o.component_id === 'legend')?.frame?.x).toBe(15);
+    expect(pageAfterUndo.overrides).toEqual([]);
+    state = reducePrintLayout(state, { type: 'redo-draft' });
+    const pageAfterRedo = state.draft!.atlas.pages.find((p) => p.page_id === 'p2')!;
+    expect(pageAfterRedo.overrides).toEqual([{
+      component_id: 'legend',
+      frame: { x: 180, y: 150, width: 100, height: 40 },
+    }]);
+  });
+
+  it('page-scoped property patch writes only the override and preserves base fields', () => {
+    const plan = defaultPrintLayout();
+    plan.atlas.pages = [{
+      page_id: 'p2', enabled: true, order: 1, title: '第二页',
+      overrides: [{ component_id: 'title', frame: { x: 30, y: 10, width: 180, height: 18 } }],
+      binding_digest: 'd2',
+    }];
+    let state = reducePrintLayout(initialPrintLayoutState(), {
+      type: 'load-ok', generation: 0, plan, revision: 2,
+    });
+    const baseBefore = structuredClone(state.draft!.components[0]);
+    state = reducePrintLayout(state, {
+      type: 'patch-component-page', pageId: 'p2', id: 'title',
+      patch: { frame: { x: 40, y: 12, width: 170, height: 18 }, visible: false },
+    });
+    expect(state.draft!.components[0]).toEqual(baseBefore);
+    const page = state.draft!.atlas.pages[0];
+    expect(page.overrides).toEqual([{
+      component_id: 'title',
+      frame: { x: 40, y: 12, width: 170, height: 18 },
+      visible: false,
+    }]);
+    const effective = applyPageOverrides(state.draft!.components, page)[0];
+    expect(effective.frame.x).toBe(40);
+    expect(effective.visible).toBe(false);
+  });
+
+  it('page-scoped property patch with empty pageId delegates to base component semantics', () => {
+    let state = reducePrintLayout(initialPrintLayoutState(), {
+      type: 'load-ok', generation: 0, plan: defaultPrintLayout(), revision: 1,
+    });
+    state = reducePrintLayout(state, {
+      type: 'patch-component-page', pageId: '', id: 'title', patch: { visible: false },
+    });
+    expect(state.draft!.components[0].visible).toBe(false);
+    expect(state.draft!.atlas.pages).toEqual([]);
+  });
+
+  it('page-scoped undo restores exact prior override order and unrelated fields', () => {
+    const plan = defaultPrintLayout();
+    plan.atlas.pages = [{
+      page_id: 'p2', enabled: true, order: 1, title: '第二页',
+      overrides: [
+        { component_id: 'scale', visible: false },
+        { component_id: 'legend', frame: { x: 20, y: 180, width: 100, height: 14 } },
+      ],
+      binding_digest: 'd2',
+    }];
+    let state = reducePrintLayout(initialPrintLayoutState(), {
+      type: 'load-ok', generation: 0, plan, revision: 2,
+    });
+    const prior = structuredClone(state.draft!.atlas.pages[0].overrides);
+    state = reducePrintLayout(state, { type: 'gesture-begin' });
+    state = reducePrintLayout(state, {
+      type: 'gesture-commit', pageId: 'p2',
+      frames: { title: { x: 35, y: 10, width: 180, height: 18 } },
+    });
+    expect(state.draft!.atlas.pages[0].overrides).toHaveLength(3);
+    state = reducePrintLayout(state, { type: 'undo-draft' });
+    expect(state.draft!.atlas.pages[0].overrides).toEqual(prior);
   });
 
   it('page-scoped commit ignores unknown pages (backend PAGE_NOT_FOUND 语义前端镜像)', () => {

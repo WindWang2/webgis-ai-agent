@@ -9,9 +9,10 @@
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
 from app.core.auth import get_current_user_optional
 from pydantic import BaseModel, Field
@@ -37,11 +38,13 @@ def _raise(payload: Dict[str, Any]) -> None:
         return
     code = str(payload.get("code") or "PRINT_LAYOUT_FAILED")
     status = 503 if code in ("SOURCE_UNAVAILABLE", "PNG_RENDERER_UNAVAILABLE",
-                             "VECTOR_PDF_UNAVAILABLE") else 409 if code in (
+                             "PNG_RENDERER_BUSY", "VECTOR_PDF_UNAVAILABLE") else 409 if code in (
         "SUPERSEDED", "MISSING_EXPECTED_REVISION", "PRINT_LAYOUT_LOCKED_COMPONENT",
         "MUTATION_REJECTED") else 422 if code.startswith("PRINT_LAYOUT") or code in (
         "INVALID_PROPOSAL", "ATLAS_PLAN_FAILED", "UNSUPPORTED_FORMAT",
-        "TEXT_OVERFLOW_BLOCKED", "PRINT_LEGEND_INCOMPLETE") else 400
+        "TEXT_OVERFLOW_BLOCKED", "PRINT_LEGEND_INCOMPLETE",
+        "PNG_PIXEL_BUDGET_EXCEEDED", "PNG_SVG_BUDGET_EXCEEDED",
+        "PNG_FILE_BUDGET_EXCEEDED") else 400
     raise HTTPException(status_code=status, detail=payload)
 
 
@@ -81,6 +84,8 @@ class AuthorContextBody(_SessionBody):
     selected_ids: List[str] = Field(default_factory=list, max_length=32)
     revision_seen: int = Field(default=0, ge=0)
     draft_dirty: bool = False
+    # UI 每次发布递增；乱序旧包不得覆盖新现场。缺省保持旧客户端兼容。
+    sequence: Optional[int] = Field(default=None, ge=0)
 
 
 class TemplateBody(_SessionBody):
@@ -105,6 +110,35 @@ async def _call(coro: Any) -> Any:
         return await coro
     except PrintLayoutServiceError as ex:
         _raise(ex.to_dict())
+
+
+def _verified_session_id(session_id: str, conv: Conversation) -> str:
+    """返回所有权守卫已核验的 query session，拒绝任何旁路身份。"""
+    verified = str(getattr(conv, "id", session_id))
+    if verified != session_id:
+        raise HTTPException(status_code=422, detail={
+            "success": False,
+            "code": "AUTHOR_CONTEXT_SESSION_MISMATCH",
+            "message": "session_id does not match the verified session",
+        })
+    return verified
+
+
+async def _disconnect_event(request: Request) -> tuple[asyncio.Event, asyncio.Task]:
+    """把 HTTP 客户端断开映射为服务端取消信号（渲染后持久化前复核）。"""
+    event = asyncio.Event()
+
+    async def watch() -> None:
+        while not event.is_set():
+            try:
+                if await request.is_disconnected():
+                    event.set()
+                    return
+            except Exception:  # noqa: BLE001 — 观察失败不阻断正常请求
+                return
+            await asyncio.sleep(0.1)
+
+    return event, asyncio.create_task(watch())
 
 
 @router.get("/capabilities", response_model=PrintLayoutCapabilitiesResponse)
@@ -169,19 +203,26 @@ async def apply(
 
 @router.post("/preview", response_model=PrintLayoutPreviewResponse)
 async def preview(
+    request: Request,
     body: PreviewBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
 ):
-    result = await _call(service.preview(
-        body.session_id, page_id=body.page_id, dpi=body.dpi,
-        include_svg=body.include_svg, plan_override=body.plan))
-    _raise(result)
-    return result
+    cancel_event, watcher = await _disconnect_event(request)
+    try:
+        result = await _call(service.preview(
+            body.session_id, page_id=body.page_id, dpi=body.dpi,
+            include_svg=body.include_svg, plan_override=body.plan,
+            cancel_event=cancel_event))
+        _raise(result)
+        return result
+    finally:
+        watcher.cancel()
 
 
 @router.post("/export", response_model=PrintLayoutExportResponse)
 async def export(
+    request: Request,
     body: ExportBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     user: Any = Depends(get_current_user_optional),
@@ -192,36 +233,51 @@ async def export(
     from app.core.auth import actor_ids
 
     user_id, org_id = actor_ids(user if isinstance(user, dict) else None)
-    result = await _call(service.submit_export(
-        body.session_id, fmt=body.format, dpi=body.dpi, page_id=body.page_id,
-        asset_identity={
-            "user_id": user_id or None,
-            "org_id": org_id,
-            "role": user.get("role") if isinstance(user, dict) else None,
-        }))
-    _raise(result)
-    return result
+    cancel_event, watcher = await _disconnect_event(request)
+    try:
+        result = await _call(service.submit_export(
+            body.session_id, fmt=body.format, dpi=body.dpi, page_id=body.page_id,
+            cancel_event=cancel_event,
+            asset_identity={
+                "user_id": user_id or None,
+                "org_id": org_id,
+                "role": user.get("role") if isinstance(user, dict) else None,
+            }))
+        _raise(result)
+        return result
+    finally:
+        watcher.cancel()
 
 
 @router.post("/author-context")
 async def publish_author_context(
     body: AuthorContextBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
 ):
     """UI 显式发布编辑现场（选择/页/草稿存在性）。
 
     只进进程内有界注册表，供 inspect / Pi 工具 / situation 投影读取；
-    不持久化、不进 MapSpec、Agent 无写入口。
+    不持久化、不进 MapSpec、Agent 无写入口。body.session_id 必须与
+    已通过所有权守卫的 query session 一致，禁止跨会话注入编辑现场。
     """
     from app.services.print_layout_authoring import author_context
 
+    verified_session_id = _verified_session_id(session_id, conv)
+    if body.session_id != verified_session_id:
+        raise HTTPException(status_code=422, detail={
+            "success": False,
+            "code": "AUTHOR_CONTEXT_SESSION_MISMATCH",
+            "message": "body session_id does not match the verified session",
+        })
     try:
-        return author_context.publish(body.session_id, {
+        return author_context.publish(verified_session_id, {
             "page_id": body.page_id,
             "selected_ids": body.selected_ids,
             "revision_seen": body.revision_seen,
             "draft_dirty": body.draft_dirty,
+            "sequence": body.sequence,
         })
     except author_context.AuthorContextError as ex:
         raise HTTPException(status_code=422, detail={
@@ -236,7 +292,7 @@ async def clear_author_context(
 ):
     from app.services.print_layout_authoring import author_context
 
-    return author_context.clear(session_id)
+    return author_context.clear(_verified_session_id(session_id, conv))
 
 
 @router.post("/templates", response_model=PrintLayoutProposalReceipt)

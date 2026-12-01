@@ -52,6 +52,7 @@ function Harness(props: {
   components: PrintComponentLike[];
   onCommit?: (frames: Record<string, { x: number; y: number; width: number; height: number }>) => void;
   onSelect?: (ids: string[], additive: boolean) => void;
+  onGestureCancel?: () => void;
   snapEnabled?: boolean;
   lockedIds?: ReadonlySet<string>;
   trace?: string[];
@@ -76,7 +77,7 @@ function Harness(props: {
         onGestureBegin={() => { setGhost(null); props.trace?.push('begin'); }}
         onGestureGhost={(frames) => { props.trace?.push(`ghost=${Object.keys(frames)}:${JSON.stringify(frames.title ?? '')}`); setGhost(frames); }}
         onGestureCommit={(frames) => { setGhost(null); props.onCommit?.(frames); }}
-        onGestureCancel={() => setGhost(null)}
+        onGestureCancel={() => { setGhost(null); props.trace?.push('cancel'); props.onGestureCancel?.(); }}
         onNudge={(ids, dx, dy) => {
           const frames: Record<string, PrintComponentLike['frame']> = {};
           for (const c of props.components) {
@@ -150,6 +151,78 @@ describe('PrintLayoutOverlay (WP2 direct manipulation)', () => {
     expect(frames.title.width).toBe(180);
   });
 
+  it('pointerup commits terminal coordinates before a ghost rAF runs', () => {
+    const onCommit = vi.fn();
+    render(<Harness components={baseComponents()} snapEnabled={false} onCommit={onCommit} />);
+    const box = screen.getByTestId('print-layout-component-title');
+    firePointer(box, 'pointerdown', { clientX: 30, clientY: 20 });
+    const root = overlayRoot();
+    firePointer(root, 'pointermove', { clientX: 40, clientY: 26 });
+    // No rAF flush: the final position exists only on pointerup.
+    firePointer(root, 'pointerup', { clientX: 70, clientY: 46 });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    const frames = onCommit.mock.calls[0][0] as Record<string, { x: number; y: number }>;
+    expect(frames.title).toMatchObject({ x: 35, y: 23 });
+  });
+
+  it('pointerup reapplies snap to the terminal coordinates', () => {
+    const onCommit = vi.fn();
+    render(<Harness components={baseComponents()} snapEnabled onCommit={onCommit} />);
+    const box = screen.getByTestId('print-layout-component-title');
+    firePointer(box, 'pointerdown', { clientX: 30, clientY: 20 });
+    const root = overlayRoot();
+    firePointer(root, 'pointermove', { clientX: 40, clientY: 25 });
+    // Terminal dy=5mm snaps title bottom (28) to map top (34), hence y=16.
+    firePointer(root, 'pointerup', { clientX: 40, clientY: 30 });
+    const frames = onCommit.mock.calls[0][0] as Record<string, { y: number }>;
+    expect(frames.title.y).toBe(16);
+  });
+
+  it('multi-drag clamps one shared delta at the group boundary', () => {
+    const onCommit = vi.fn();
+    render(<Harness components={baseComponents()} snapEnabled={false} onCommit={onCommit} />);
+    const title = screen.getByTestId('print-layout-component-title');
+    firePointer(title, 'pointerdown', { clientX: 30, clientY: 20 });
+    let root = overlayRoot();
+    firePointer(root, 'pointerup', { clientX: 30, clientY: 20 });
+    const legend = screen.getByTestId('print-layout-component-legend');
+    firePointer(legend, 'pointerdown', { clientX: 40, clientY: 380, shiftKey: true });
+    root = overlayRoot();
+    firePointer(root, 'pointerup', { clientX: 40, clientY: 380 });
+    firePointer(title, 'pointerdown', { clientX: 30, clientY: 20 });
+    // +150mm is legal for legend but not title; both must stop at +102mm.
+    firePointer(root, 'pointerup', { clientX: 330, clientY: 20 });
+    const frames = onCommit.mock.calls[0][0] as Record<string, { x: number }>;
+    expect(frames.title.x).toBe(117);
+    expect(frames.legend.x).toBe(117);
+  });
+
+  it('document Escape cancels an active gesture and detaches its listeners', () => {
+    const onCommit = vi.fn();
+    const onGestureCancel = vi.fn();
+    render(<Harness components={baseComponents()} onCommit={onCommit}
+      onGestureCancel={onGestureCancel} />);
+    const box = screen.getByTestId('print-layout-component-title');
+    firePointer(box, 'pointerdown', { clientX: 30, clientY: 20 });
+    firePointer(overlayRoot(), 'pointermove', { clientX: 80, clientY: 60 });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onGestureCancel).toHaveBeenCalledTimes(1);
+    firePointer(document, 'pointerup', { clientX: 80, clientY: 60 });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onGestureCancel).toHaveBeenCalledTimes(1);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('Enter and Space activate a component button for selection', () => {
+    const onSelect = vi.fn();
+    render(<Harness components={baseComponents()} onSelect={onSelect} />);
+    const box = screen.getByTestId('print-layout-component-legend');
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onSelect).toHaveBeenLastCalledWith(['legend'], false);
+    fireEvent.keyDown(box, { key: ' ' });
+    expect(onSelect).toHaveBeenLastCalledWith(['legend'], false);
+  });
+
   it('Esc during a gesture cancels without commit', () => {
     const onCommit = vi.fn();
     render(<Harness components={baseComponents()} onCommit={onCommit} />);
@@ -179,9 +252,11 @@ describe('PrintLayoutOverlay (WP2 direct manipulation)', () => {
     expect(screen.getByTestId('print-layout-locked-title')).toBeTruthy();
   });
 
-  it('marquee on empty paper selects intersecting components', () => {
+  it('marquee on empty paper selects intersecting components and closes the gesture', () => {
     const onSelect = vi.fn();
-    render(<Harness components={baseComponents()} onSelect={onSelect} />);
+    const onGestureCancel = vi.fn();
+    render(<Harness components={baseComponents()} onSelect={onSelect}
+      onGestureCancel={onGestureCancel} />);
     const root = overlayRoot();
     // 空白区域：title 在 (15,10)-(195,28)mm → px (30,20)-(390,56)；取 (30,300) 起。
     firePointer(root, 'pointerdown', { clientX: 20, clientY: 300 });
@@ -192,6 +267,22 @@ describe('PrintLayoutOverlay (WP2 direct manipulation)', () => {
     const ids = onSelect.mock.calls.map((c) => c[0] as string[]).at(-1)!;
     expect(ids).toContain('legend');   // (15,186)-(125,200)mm → px (30,372)-(250,400) ✓
     expect(ids).not.toContain('title');
+    expect(onGestureCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('marquee pointercancel closes the gesture without selecting', () => {
+    const onSelect = vi.fn();
+    const onGestureCancel = vi.fn();
+    render(<Harness components={baseComponents()} onSelect={onSelect}
+      onGestureCancel={onGestureCancel} />);
+    const root = overlayRoot();
+    firePointer(root, 'pointerdown', { clientX: 20, clientY: 300 });
+    onSelect.mockClear();
+    firePointer(root, 'pointermove', { clientX: 400, clientY: 420 });
+    firePointer(root, 'pointercancel', { clientX: 400, clientY: 420 });
+    expect(onGestureCancel).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('print-layout-marquee')).toBeNull();
   });
 
   it('keyboard nudge on a focused selected box moves the frame by 0.5mm (Shift 5mm)', async () => {

@@ -52,7 +52,7 @@ const A4_PLAN = {
   ],
   legend_defaults: { columns: 1, column_gap_mm: 4, row_gap_mm: 1.5, swatch_mm: 4,
     symbol_mm: 6, group_by_layer: false, continuation: 'expand', title_wrap: true },
-  atlas: { pages: [], toc: false, page_number_start: 1 },
+  atlas: { pages: [{ page_id: 'main', enabled: true, order: 0, title: '主图', overrides: [], binding_digest: 'd' }], toc: false, page_number_start: 1 },
   templates: [],
   updated_at: '',
 };
@@ -67,7 +67,12 @@ const CAPABILITIES = {
   budgets: { max_components: 32, max_atlas_pages: 20 },
 };
 
-interface AppliedOp { op?: string; component_ids?: string[]; frame?: Record<string, number> }
+interface AppliedOp {
+  op?: string;
+  component_ids?: string[];
+  frame?: Record<string, number>;
+  pages?: Array<{ page_id: string; overrides: Array<{ component_id: string; frame?: Record<string, number> }> }>;
+}
 let applyBodies: Array<{ operations: AppliedOp[]; expected_revision?: number; initialize?: boolean }>;
 
 async function installStubs(page: Page) {
@@ -220,11 +225,13 @@ test.describe('journey-54 纸面直接交互 @smoke', () => {
     expect(dragApply.initialize).toBe(false);
     const dragOps = dragApply.operations;
     expect(dragOps).toHaveLength(1);
-    expect(dragOps[0].op).toBe('set_frame');
-    expect(dragOps[0].component_ids).toEqual(['legend']);
-    // 起点基准换算：15+20=45mm（±0.6mm 允许子像素步进舍入；y 180±0.6）
-    expect(Math.abs((dragOps[0].frame?.x ?? 0) - 35)).toBeLessThan(0.6);
-    expect(Math.abs((dragOps[0].frame?.y ?? 0) - 180)).toBeLessThan(0.6);
+    expect(dragOps[0].op).toBe('set_pages');
+    expect(dragOps[0].pages?.[0]?.page_id).toBe('main');
+    const dragOverride = dragOps[0].pages?.[0]?.overrides?.[0];
+    expect(dragOverride?.component_id).toBe('legend');
+    // 起点基准换算：15+20=35mm（±0.6mm 允许子像素步进舍入；y 180±0.6）
+    expect(Math.abs((dragOverride?.frame?.x ?? 0) - 35)).toBeLessThan(0.6);
+    expect(Math.abs((dragOverride?.frame?.y ?? 0) - 180)).toBeLessThan(0.6);
 
     // ── Esc 取消活跃手势：草稿未变（Apply 仍禁用），无新请求 ────────
     const title = page.getByTestId('print-layout-component-title');
@@ -234,9 +241,12 @@ test.describe('journey-54 纸面直接交互 @smoke', () => {
     await page.mouse.move(tb!.x + 60, tb!.y + 20, { steps: 3 });
     await page.keyboard.press('Escape');
     await page.mouse.up();
-    await page.waitForTimeout(300);
-    await expect(page.getByTestId('print-layout-apply')).toBeDisabled();
+    // R1：Escape 既取消手势，也按 modal 语义关闭工作台。
+    await expect(page.getByTestId('print-layout-modal')).toBeHidden({ timeout: 10_000 });
     expect(applyBodies.length).toBe(1);
+    await page.getByTestId('open-print-layout-workbench').click();
+    await expect(page.getByTestId('print-layout-modal')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('print-layout-status')).toHaveAttribute('data-status', 'committed', { timeout: 10_000 });
 
     // ── 键盘 nudge：点选 scale 后按 ArrowRight（+0.5mm）→ Apply ────
     const scale = page.getByTestId('print-layout-component-scale');
@@ -249,9 +259,10 @@ test.describe('journey-54 纸面直接交互 @smoke', () => {
       .poll(() => applyBodies.length, { timeout: 10_000 })
       .toBeGreaterThanOrEqual(2);
     const nudgeOps = applyBodies[applyBodies.length - 1].operations;
-    expect(nudgeOps[0].op).toBe('set_frame');
-    expect(nudgeOps[0].component_ids).toEqual(['scale']);
-    expect(nudgeOps[0].frame?.x).toBeCloseTo(210.5, 1);
+    expect(nudgeOps[0].op).toBe('set_pages');
+    const nudgeOverride = nudgeOps[0].pages?.[0]?.overrides?.[0];
+    expect(nudgeOverride?.component_id).toBe('scale');
+    expect(nudgeOverride?.frame?.x).toBeCloseTo(210.5, 1);
 
     // apply 后 CAS revision 更新（stub 返回 6）：再拖一次 → expected_revision=6
     const legend2 = page.getByTestId('print-layout-component-legend');
@@ -315,9 +326,10 @@ test.describe('journey-54 纸面直接交互 @smoke', () => {
       .poll(() => applyBodies.length, { timeout: 10_000 })
       .toBeGreaterThanOrEqual(1);
     const ops = applyBodies[applyBodies.length - 1].operations;
-    expect(ops[0].op).toBe('set_frame');
-    expect(ops[0].component_ids).toEqual(['map']);
-    expect(ops[0].frame?.x).toBe(10);
-    expect(Math.abs((ops[0].frame?.y ?? 0) - 44)).toBeLessThan(0.6);
+    expect(ops[0].op).toBe('set_pages');
+    const mapOverride = ops[0].pages?.[0]?.overrides?.[0];
+    expect(mapOverride?.component_id).toBe('map');
+    expect(mapOverride?.frame?.x).toBe(10);
+    expect(Math.abs((mapOverride?.frame?.y ?? 0) - 44)).toBeLessThan(0.6);
   });
 });

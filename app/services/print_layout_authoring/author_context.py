@@ -18,6 +18,9 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, List, Optional
 
+from app.contracts.workbench_locks import _lock_matches
+from app.services.print_layout_authoring.pages import apply_page_overrides
+
 MAX_AUTHOR_CONTEXT_SESSIONS = 256
 MAX_SELECTED_IDS = 32
 
@@ -69,11 +72,25 @@ def publish(session_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     draft_dirty = payload.get("draft_dirty")
     if draft_dirty is not None and not isinstance(draft_dirty, bool):
         raise AuthorContextError("INVALID_AUTHOR_CONTEXT", "draft_dirty must be bool")
+    sequence = payload.get("sequence")
+    if sequence is not None and (
+            not isinstance(sequence, int) or isinstance(sequence, bool) or sequence < 0):
+        raise AuthorContextError("INVALID_AUTHOR_CONTEXT",
+                                 "sequence must be a non-negative int")
+    previous = _AUTHOR_CONTEXTS.get(session_id)
+    previous_sequence = previous.get("sequence") if isinstance(previous, dict) else None
+    if (sequence is not None and previous_sequence is not None
+            and sequence < previous_sequence):
+        raise AuthorContextError(
+            "AUTHOR_CONTEXT_STALE_SEQUENCE",
+            f"sequence {sequence} is older than {previous_sequence}")
     entry: Dict[str, Any] = {
         "page_id": str(page_id or ""),
         "selected_ids": selected_ids,
         "revision_seen": int(revision_seen or 0),
         "draft_dirty": bool(draft_dirty),
+        # 旧客户端不传 sequence 时保留已知顺序，避免后续旧序号反超。
+        "sequence": sequence if sequence is not None else previous_sequence,
         "published_at": int(time.time()),
     }
     if session_id not in _AUTHOR_CONTEXTS:
@@ -104,21 +121,36 @@ def peek(session_id: str) -> Optional[Dict[str, Any]]:
 
 
 def project(session_id: str, plan: Optional[Dict[str, Any]],
-            locks: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
+            locks: Optional[List[str]] = None, *,
+            current_revision: Optional[int] = None) -> Optional[Dict[str, Any]]:
     """→ inspect/工具/situation 消费的有界回执；缺席 = None（不猜）。
 
-    对 committed 计划复核：未知组件 id 丢弃并披露；选中项带 locked 投影
-    与毫米框（Agent 需要「选中它在哪」才能提出有界修改）。UI 未发布、
-    会话无计划、或计划被判定非法时返回 None —— absent ≠ 空选择。
+    选中集合在读取时对 committed 计划复核：未知组件 id 丢弃并披露；
+    非主计划页使用该页 override 后的生效组件，毫米框与 UI 所见同源。
+    ``revision_seen`` 与 ``current_revision`` 不一致时显式 ``stale=True``，
+    避免 Agent 把旧编辑现场当成当前事实。旧调用方不传 current_revision
+    时 ``revision_status='unknown'``，不伪造“当前”。
     """
     entry = _AUTHOR_CONTEXTS.get(session_id or "")
     if entry is None or not isinstance(plan, dict) or not plan:
         return None
+
+    page_id = str(entry.get("page_id") or "")
+    page_def: Optional[Dict[str, Any]] = None
+    if page_id:
+        pages = (plan.get("atlas") or {}).get("pages") or []
+        if isinstance(pages, list):
+            page_def = next((p for p in pages
+                             if isinstance(p, dict)
+                             and str(p.get("page_id") or "") == page_id
+                             and p.get("enabled") is not False), None)
+    effective = apply_page_overrides(plan.get("components") or [], page_def)
+
     known: Dict[str, Dict[str, Any]] = {}
-    for c in plan.get("components") or []:
+    for c in effective:
         if isinstance(c, dict) and c.get("id"):
             known[str(c["id"])] = c
-    lock_set = [str(x) for x in (locks or [])]
+    lock_list = [str(x) for x in (locks or [])]
     selected: List[Dict[str, Any]] = []
     unknown_ids: List[str] = []
     for cid in entry.get("selected_ids") or []:
@@ -130,15 +162,29 @@ def project(session_id: str, plan: Optional[Dict[str, Any]],
         selected.append({
             "id": cid,
             "kind": str(comp.get("kind") or ""),
-            "locked": cid in lock_set,
+            "locked": any(_lock_matches(lock, cid) for lock in lock_list),
             "frame_mm": {k: frame.get(k) for k in ("x", "y", "width", "height")},
         })
+
+    revision_seen = int(entry.get("revision_seen") or 0)
+    current: Optional[int] = None
+    if current_revision is not None:
+        try:
+            current = int(current_revision)
+        except (TypeError, ValueError):
+            current = None
+    stale = current is not None and revision_seen != current
+    revision_status = "unknown" if current is None else ("stale" if stale else "current")
     return {
-        "page_id": entry.get("page_id") or "",
+        "page_id": page_id,
+        "page_found": not page_id or page_def is not None,
         "selected": selected,
         "unknown_ids": unknown_ids[:MAX_SELECTED_IDS],
         "draft_dirty": bool(entry.get("draft_dirty")),
-        "revision_seen": int(entry.get("revision_seen") or 0),
+        "revision_seen": revision_seen,
+        "current_revision": current,
+        "revision_status": revision_status,
+        "stale": stale,
         "published_at": int(entry.get("published_at") or 0),
         # 只描述承载机制，防止 Agent 把 absent 当成「无人编辑」。
         "scope": "ui-published editing presence; absent means not published",

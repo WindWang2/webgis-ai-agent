@@ -36,14 +36,15 @@ import {
   type FrameMm, type PrintComponent, type PrintLayoutV1,
 } from '@/lib/print-layout/contracts';
 import { previewScale } from '@/lib/print-layout/units';
-import { diffPageOverrides, diffPlans } from '@/lib/print-layout/plan-diff';
+import { diffPlanChanges, MAX_DIFF_OPERATIONS } from '@/lib/print-layout/plan-diff';
+import { isComponentLocked } from '@/lib/map-kit/constraint-layout-apply';
 import {
   alignFrames, distributeFrames,
 } from '@/lib/print-layout/paper-geometry';
 import { PrintLayoutOverlay } from '@/components/workbench/print-layout-overlay';
 import {
   asPrintLayoutError, fetchCapabilities, fetchInspect, fetchPages,
-  postApply, postAuthorContext, postPreview, postPropose, postExport, postTemplate,
+  postApply, postAuthorContext, deleteAuthorContext, postPreview, postPropose, postExport, postTemplate,
   type Capabilities, type PagesResult, type PrintLayoutApiContext,
 } from '@/lib/print-layout/api';
 
@@ -81,7 +82,14 @@ export function PrintLayoutPanel({ onClose }: Props) {
   const [pages, setPages] = useState<PagesResult | null>(null);
   const [validation, setValidation] = useState<string[]>([]);
   const [snapEnabled, setSnapEnabled] = useState(true);
+  const [authorLocks, setAuthorLocks] = useState<string[]>([]);
+  const lockedIdSet = useMemo(() => new Set(authorLocks), [authorLocks]);
   const genRef = useRef(0);
+  const requestEpochRef = useRef(0);
+  const authorSequenceRef = useRef(0);
+  const sessionRef = useRef('');
+  const currentDraftRef = useRef<PrintLayoutV1 | null>(null);
+  currentDraftRef.current = state.draft;
   const abortRef = useRef<AbortController | null>(null);
   const toast = useToastStore((s) => s.addToast);
 
@@ -91,12 +99,25 @@ export function PrintLayoutPanel({ onClose }: Props) {
   useEffect(() => {
     if (liveGen === 0) return;
     const cursor = getMapSpecSessionCursor();
+    if (sessionRef.current && cursor.sessionId !== sessionRef.current) {
+      // 会话身份变化：绝不复用旧草稿/revision/owner token。
+      const oldSession = sessionRef.current;
+      sessionRef.current = '';
+      requestEpochRef.current += 1;
+      genRef.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = new AbortController();
+      deleteAuthorContext({ sessionId: oldSession, ownerToken: '' });
+      dispatch({ type: 'load-failed', generation: genRef.current, error: 'session_changed' });
+      onClose?.();
+      return;
+    }
     if (!cursor.sessionId || !state.committed) return;
     if (cursor.revision > state.revision) {
       dispatch({ type: 'external-drift', drift: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveGen]);
+  }, [liveGen, onClose]);
 
   const reload = useCallback(async () => {
     const ctx = ctxOf();
@@ -107,9 +128,9 @@ export function PrintLayoutPanel({ onClose }: Props) {
     }
     const generation = genRef.current + 1;
     genRef.current = generation;
-    // page-switch 把 reducer 的 generation 同步到同一个值，作废在途回包。
-    dispatch({ type: 'page-switch', pageId: '' });
-    dispatch({ type: 'load-start' });
+    requestEpochRef.current += 1;
+    sessionRef.current = ctx.sessionId;
+    dispatch({ type: 'load-start', generation });
     try {
       const [inspect, capabilities, pageList] = await Promise.all([
         fetchInspect({ ...ctx, signal: abortRef.current?.signal }, true),
@@ -119,9 +140,13 @@ export function PrintLayoutPanel({ onClose }: Props) {
       if (generation !== genRef.current) return;
       setCaps(capabilities);
       setPages(pageList);
+      setAuthorLocks(inspect.locks ?? []);
+      // 默认选中第一个真实页：所见页即作用域，不隐式写基础版式。
+      const firstPage = String(pageList?.pages?.[0]?.page_id ?? '');
       dispatch({
         type: 'load-ok',
         generation,
+        pageId: firstPage,
         plan: inspect.plan ?? null,
         revision: inspect.mapspec_revision,
       });
@@ -145,25 +170,26 @@ export function PrintLayoutPanel({ onClose }: Props) {
     () => isDraftDirty(state.committed, state.draft), [state.committed, state.draft]);
   const fontList = caps?.fonts ?? [];
   const fontsUnavailable = fontList.length > 0 && fontList.every((f) => !f.available);
-  const exportUnavailable = state.phase === 'font_unavailable' || fontsUnavailable
+  // 草稿尚未提交时禁止导出，避免「预览草稿、导出旧 committed」静默错配。
+  const exportUnavailable = dirty || state.phase === 'font_unavailable' || fontsUnavailable
     || !state.committed || fieldErrors.length > 0;
 
   // ── 交互提交的最小 operation 集（WP1 diffPlans；不可表达退 replace_plan）──
   const buildOperations = useCallback((draft: PrintLayoutV1): Array<Record<string, unknown>> => {
-    const base = diffPlans(state.committed, draft);
-    const pageDiff = diffPageOverrides(state.committed, draft);
-    if (base.fallbackReplace || pageDiff.fallbackReplace) {
-      return [{ op: 'replace_plan', plan: draft }];
+    const diff = diffPlanChanges(state.committed, draft);
+    if (diff.fallbackReplace) {
+      return [{ op: 'replace_plan', plan: diff.replacementPlan ?? draft }];
     }
-    // 页覆写先于基础组件（set_pages 语义独立；后端整笔原子）。
-    return [...pageDiff.operations, ...base.operations];
+    return diff.operations;
   }, [state.committed]);
 
   // WP3：把编辑现场（页/选中/草稿存在性）显式发布给后端（Agent 只读投影）。
   // 400ms 防抖；发布失败静默（缺席 = 未发布，是诚实语义）。
   useEffect(() => {
-    if (!state.committed) return;
+    if (!state.committed || !sessionRef.current) return;
     const timer = window.setTimeout(() => {
+      const cursor = getMapSpecSessionCursor();
+      if (cursor.sessionId !== sessionRef.current) return;
       const ctx = ctxOf();
       if (!ctx) return;
       postAuthorContext(ctx, {
@@ -171,6 +197,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
         selectedIds: state.selectedIds,
         revisionSeen: state.revision,
         draftDirty: dirty,
+        sequence: ++authorSequenceRef.current,
       });
     }, 400);
     return () => window.clearTimeout(timer);
@@ -205,6 +232,8 @@ export function PrintLayoutPanel({ onClose }: Props) {
     const ctx = ctxOf();
     if (!ctx || !state.draft) return;
     const generation = state.generation;
+    const epoch = ++requestEpochRef.current;
+    const submittedDraft = state.draft;
     dispatch({ type: 'preview-start' });
     // WP3：草稿在手时显式预览**草稿**（服务端只读编译、plan_source=draft），
     // 绝不拿旧 committed SVG 冒充新草稿已经渲染；干净草稿预览 committed。
@@ -214,7 +243,8 @@ export function PrintLayoutPanel({ onClose }: Props) {
         page_id: state.pageId, dpi: state.dpi, include_svg: true,
         ...(previewingDraft && state.draft ? { plan: state.draft } : {}),
       });
-      if (generation !== genRef.current) return;  // 旧页回包丢弃
+      if (generation !== genRef.current || epoch !== requestEpochRef.current
+        || currentDraftRef.current !== submittedDraft || sessionRef.current !== ctx.sessionId) return;
       if (!out.success || !out.svg) {
         dispatch({ type: 'preview-failed', generation: state.generation,
           error: out.code ?? 'preview_failed',
@@ -225,6 +255,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
         svg: out.svg, receipt: { ...(out.receipt ?? {}), plan_source: out.plan_source },
         fingerprint: out.svg_sha256 ?? '' });
     } catch (err) {
+      if (epoch !== requestEpochRef.current || currentDraftRef.current !== submittedDraft) return;
       dispatch({ type: 'preview-failed', generation: state.generation,
         error: asPrintLayoutError(err).code });
     }
@@ -241,11 +272,15 @@ export function PrintLayoutPanel({ onClose }: Props) {
     // cursor 可能比本面板的草稿基线旧（误报 SUPERSEDED）或更新（覆盖他人写入）。
     // 交互改动走最小 op；不可表达（模板/页册/组件增删）退回整份 replace_plan。
     const operations = buildOperations(state.draft);
+    const submittedDraft = state.draft;
+    const submittedRevision = state.revision;
+    const epoch = ++requestEpochRef.current;
     dispatch({ type: 'apply-start' });
     try {
       const dry = await postPropose({ ...ctx, signal: abortRef.current?.signal }, {
         operations, initialize: !state.committed, dpi: state.dpi,
       }).catch(() => null);
+      if (epoch !== requestEpochRef.current || sessionRef.current !== ctx.sessionId) return;
       if (dry && !dry.success) {
         dispatch({ type: 'apply-failed', error: dry.code ?? 'propose_failed' });
         setValidation((dry.issues ?? []).map((e) => String(e.code)));
@@ -257,6 +292,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
         expected_revision: state.revision,
         dpi: state.dpi,
       });
+      if (epoch !== requestEpochRef.current || sessionRef.current !== ctx.sessionId) return;
       if (!out.success || !out.committed) {
         dispatch({ type: 'apply-failed', error: out.code ?? 'apply_failed' });
         setValidation((out.validation?.errors ?? []).map((e) => String(e.code)));
@@ -265,11 +301,18 @@ export function PrintLayoutPanel({ onClose }: Props) {
       if (typeof out.mutation_revision === 'number') {
         setMapSpecRevision(out.mutation_revision);
       }
-      dispatch({ type: 'apply-ok', plan: state.draft,
-        revision: out.mutation_revision ?? state.revision });
+      if (currentDraftRef.current === submittedDraft) {
+        dispatch({ type: 'apply-ok', plan: submittedDraft,
+          revision: out.mutation_revision ?? submittedRevision });
+      } else {
+        // 提交期间用户继续编辑：只推进 committed 基线，保留较新的草稿。
+        dispatch({ type: 'apply-ok-preserve-draft', plan: submittedDraft,
+          revision: out.mutation_revision ?? submittedRevision });
+      }
       setValidation([]);
       toast(t('workbench.printLayout.applied'), 'success');
     } catch (err) {
+      if (epoch !== requestEpochRef.current || sessionRef.current !== ctx.sessionId) return;
       dispatch({ type: 'apply-failed', error: asPrintLayoutError(err).code });
     }
   }, [state.draft, state.committed, state.dpi, state.revision, fieldErrors, toast, t, buildOperations]);
@@ -277,10 +320,12 @@ export function PrintLayoutPanel({ onClose }: Props) {
   const runExport = useCallback(async (format: 'pdf' | 'svg' | 'png') => {
     const ctx = ctxOf();
     if (!ctx) return;
+    const epoch = ++requestEpochRef.current;
     dispatch({ type: 'export-start' });
     try {
       const out = await postExport({ ...ctx, signal: abortRef.current?.signal },
         { format, dpi: state.dpi, page_id: state.pageId });
+      if (epoch !== requestEpochRef.current || sessionRef.current !== ctx.sessionId) return;
       if (!out.success) {
         dispatch({ type: 'export-failed', error: out.code ?? 'export_failed' });
         return;
@@ -290,13 +335,18 @@ export function PrintLayoutPanel({ onClose }: Props) {
       } });
       toast(t('workbench.printLayout.exported'), 'success');
     } catch (err) {
+      if (epoch !== requestEpochRef.current || sessionRef.current !== ctx.sessionId) return;
       dispatch({ type: 'export-failed', error: asPrintLayoutError(err).code });
     }
   }, [state.dpi, state.pageId, toast, t]);
 
   const patchComponent = useCallback((id: string, patch: Partial<PrintComponent>) => {
-    dispatch({ type: 'patch-component', id, patch });
-  }, []);
+    if (state.pageId) {
+      dispatch({ type: 'patch-component-page', id, patch, pageId: state.pageId });
+    } else {
+      dispatch({ type: 'patch-component', id, patch });
+    }
+  }, [state.pageId]);
 
   /** 把一组帧集（绝对目标）作为一次原子手势提交进 draft（含 undo 记录）。
    *  pageId 非空 = 页作用域（写该页 overrides，不误改其他页/基础版式）。 */
@@ -316,7 +366,8 @@ export function PrintLayoutPanel({ onClose }: Props) {
     if (!draft) return;
     const page = draft.atlas.pages.find((p) => p.page_id === state.pageId);
     const effective = applyPageOverrides(draft.components, page);
-    const paper = page?.paper_profile ? draft.paper : draft.paper;
+    const profile = page?.paper_profile ? caps?.paper_profiles[page.paper_profile] : undefined;
+    const paper = profile ?? draft.paper;
     const frames: Record<string, FrameMm> = {};
     for (const c of effective) {
       if (!ids.includes(c.id) || c.locked) continue;
@@ -330,7 +381,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
       };
     }
     if (Object.keys(frames).length > 0) commitFrameSet(frames);
-  }, [state.draft, state.pageId, commitFrameSet]);
+  }, [state.draft, state.pageId, caps, commitFrameSet]);
 
   /** 对齐/等距：后端 op 语义的前端镜像（paper-geometry），本地先预览。 */
   const applyFrameTransform = useCallback((ids: string[], transform:
@@ -376,9 +427,19 @@ export function PrintLayoutPanel({ onClose }: Props) {
     const ordered = to === 'front'
       ? [...rest, ...movable]
       : [...movable, ...rest];
-    ordered.forEach((c, i) => { c.z = i; });
+    // 锁组件的 z 是受保护字段：不得参与归一化。保留其原 z，其他组件
+    // 使用剩余 z 值；若无法表达，diff 会诚实退 replace_plan（锁字段未变）。
+    const lockedZ = new Map(next.components.filter((c) => c.locked || lockedIdSet.has(c.id))
+      .map((c) => [c.id, c.z]));
+    let cursor = 0;
+    for (const c of ordered) {
+      if (lockedZ.has(c.id)) { c.z = lockedZ.get(c.id)!; continue; }
+      while ([...lockedZ.values()].includes(cursor)) cursor += 1;
+      c.z = cursor;
+      cursor += 1;
+    }
     dispatch({ type: 'patch-plan', patch: { components: next.components } });
-  }, [state.draft, state.selectedIds]);
+  }, [state.draft, state.selectedIds, lockedIdSet]);
 
   const initializePlan = useCallback(() => {
     // R2 #2182：draft 为 null 时 patch-plan 会被 reducer 丢弃 —— 初始化
@@ -387,42 +448,59 @@ export function PrintLayoutPanel({ onClose }: Props) {
     dispatch({ type: 'select', ids: [] });
   }, []);
 
-  /** 外部提交后的重提案：把本地草稿 op 套到**新 committed** 上（一次 CAS）。 */
+  /** 外部提交后的重提案：只把「旧 committed → 本地草稿」的 delta 套到新 committed。 */
   const rebaseDraft = useCallback(async () => {
     const ctx = ctxOf();
-    if (!ctx || !state.draft) return;
-    // load-ok 会以新 committed 重建 draft —— 先取本地草稿快照再刷新。
+    if (!ctx || !state.draft || !state.committed || sessionRef.current !== ctx.sessionId) return;
     const draftSnapshot = structuredClone(state.draft);
+    // 方向关键：baseline 必须是面板原来的 committed，不能是 fresh。
+    const delta = diffPlanChanges(state.committed, draftSnapshot);
+    if (delta.fallbackReplace) {
+      dispatch({ type: 'apply-failed', error: 'rebase_requires_manual' });
+      setValidation(['rebase_requires_manual']);
+      return; // 结构变化无法安全重套；保留草稿，绝不整份覆盖外部工作
+    }
+    const operations = delta.operations;
+    if (operations.length > MAX_DIFF_OPERATIONS) {
+      dispatch({ type: 'apply-failed', error: 'rebase_requires_manual' });
+      setValidation(['rebase_requires_manual']);
+      return;
+    }
+    if (operations.length === 0) {
+      void reload();
+      return;
+    }
+    const epoch = ++requestEpochRef.current;
+    dispatch({ type: 'apply-start' });
     try {
       const inspect = await fetchInspect({ ...ctx, signal: abortRef.current?.signal }, true);
+      if (epoch !== requestEpochRef.current || sessionRef.current !== ctx.sessionId) return;
       const fresh = inspect.plan ?? null;
       const freshRevision = inspect.mapspec_revision;
-      const diff = diffPlans(fresh, draftSnapshot);
-      const operations = diff.fallbackReplace
-        ? [{ op: 'replace_plan', plan: draftSnapshot }]
-        : diff.operations;
-      dispatch({ type: 'apply-start' });
       const out = await postApply({ ...ctx, signal: abortRef.current?.signal }, {
         operations, initialize: fresh === null,
         expected_revision: freshRevision, dpi: state.dpi,
       });
+      if (epoch !== requestEpochRef.current || sessionRef.current !== ctx.sessionId) return;
       if (!out.success || !out.committed) {
+        // 失败绝不 load-ok(fresh)——那会销毁用户草稿。
         dispatch({ type: 'apply-failed', error: out.code ?? 'apply_failed' });
         setValidation((out.validation?.errors ?? []).map((e) => String(e.code)));
-        dispatch({ type: 'load-ok', generation: genRef.current,
-          plan: fresh, revision: freshRevision });
         return;
       }
-      if (typeof out.mutation_revision === 'number') {
-        setMapSpecRevision(out.mutation_revision);
-      }
+      if (typeof out.mutation_revision === 'number') setMapSpecRevision(out.mutation_revision);
+      // 回读 canonical 计划（包含外部修改 + 本地 delta），不用旧快照冒充。
+      const committed = await fetchInspect({ ...ctx, signal: abortRef.current?.signal }, true);
+      if (epoch !== requestEpochRef.current || sessionRef.current !== ctx.sessionId) return;
+      setAuthorLocks(committed.locks ?? []);
       dispatch({ type: 'load-ok', generation: genRef.current,
-        plan: draftSnapshot, revision: out.mutation_revision ?? freshRevision });
+        plan: committed.plan ?? null, revision: committed.mapspec_revision });
       toast(t('workbench.printLayout.rebased'), 'success');
     } catch (err) {
+      if (epoch !== requestEpochRef.current || sessionRef.current !== ctx.sessionId) return;
       dispatch({ type: 'apply-failed', error: asPrintLayoutError(err).code });
     }
-  }, [state.draft, state.dpi, toast, t]);
+  }, [state.draft, state.committed, state.dpi, toast, t, reload]);
 
   const saveTemplate = useCallback(async () => {
     const ctx = ctxOf();
@@ -478,18 +556,21 @@ export function PrintLayoutPanel({ onClose }: Props) {
     return 'idle';
   }, [state.phase]);
 
-  const paper = state.draft?.paper ?? { width_mm: 297, height_mm: 210 };
+  const currentPage = state.draft?.atlas.pages.find((p) => p.page_id === state.pageId);
+  const pagePaperProfile = currentPage?.paper_profile
+    ? caps?.paper_profiles[currentPage.paper_profile] : undefined;
+  const paper = pagePaperProfile
+    ? { ...state.draft!.paper, ...pagePaperProfile,
+        orientation: pagePaperProfile.height_mm > pagePaperProfile.width_mm ? 'portrait' as const : 'landscape' as const }
+    : state.draft?.paper ?? { width_mm: 297, height_mm: 210, orientation: 'landscape' as const };
   const scale = previewScale(state.zoom);
-  const lockedIdSet = useMemo(
-    () => new Set(state.draft?.components.filter((c) => c.locked).map((c) => c.id) ?? []),
-    [state.draft]);
   // 页生效组件（基础+override）：overlay/inspector/手势读写都走这里；
   // 基础版式编辑只在「主计划页」（pageId=''）发生。
   const effectiveComponents = useMemo(
     () => applyPageOverrides(
       state.draft?.components ?? [],
-      state.draft?.atlas.pages.find((p) => p.page_id === state.pageId)),
-    [state.draft, state.pageId]);
+      currentPage).map((c) => ({ ...c, locked: c.locked || isComponentLocked(c.id, lockedIdSet) })),
+    [state.draft, currentPage, lockedIdSet]);
   const primaryId = state.selectedIds[state.selectedIds.length - 1] ?? '';
   const primary = effectiveComponents.find((c) => c.id === primaryId) ?? null;
 
@@ -714,7 +795,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
               {t('workbench.printLayout.initialize')}
             </button>
           )}
-          {state.draft?.components.map((c) => (
+          {effectiveComponents.map((c) => (
             <div key={c.id} className="mb-2 rounded border border-edge-subtle p-1.5 text-meta">
               <div className="mb-1 flex items-center justify-between">
                 <button type="button" className="font-medium text-ink"
@@ -963,6 +1044,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
           // R2 #2182：同步递增 genRef —— reducer 的 cancel 也 +1 generation，
           // 在途回包（未随 abort 中止的）到达时与双 guard 不匹配即丢弃。
           genRef.current += 1;
+          requestEpochRef.current += 1;
           dispatch({ type: 'cancel' });
         }}>
           {t('workbench.printLayout.cancelOperation')}

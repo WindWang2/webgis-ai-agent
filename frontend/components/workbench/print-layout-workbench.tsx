@@ -16,12 +16,18 @@
  * 开关状态是模块级单例（useSyncExternalStore 范式）；MapStudioTab 只调
  * `openPrintLayoutWorkbench()`，宿主在 shell 层渲染同一份模态标记。
  */
-import { useEffect, useSyncExternalStore, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { PrintLayoutPanel } from '@/components/workbench/print-layout-panel';
+import { useDialogFocus } from '@/lib/hooks/use-dialog-focus';
+import { apiFetch } from '@/lib/api/transport';
+import {
+  getMapSpecSessionCursor, subscribeMapSpecLive,
+} from '@/lib/mapspec/session-cursor';
 import { useT } from '@/lib/i18n/useT';
 
 let workbenchOpen = false;
+let activeContext: { sessionId: string | undefined; ownerToken: string | null } | null = null;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -29,11 +35,29 @@ function emit() {
 }
 
 export function openPrintLayoutWorkbench() {
+  const cursor = getMapSpecSessionCursor();
+  activeContext = { sessionId: cursor.sessionId, ownerToken: cursor.ownerToken };
   workbenchOpen = true;
   emit();
 }
 
+function clearActiveAuthorContext() {
+  const active = activeContext;
+  activeContext = null;
+  if (!active?.sessionId) return;
+  const current = getMapSpecSessionCursor();
+  // A token can attach after the session is bound. Prefer the fresh token for
+  // the same session, but never clear the newly selected session by mistake.
+  const ownerToken = current.sessionId === active.sessionId
+    ? current.ownerToken : active.ownerToken;
+  void apiFetch<Record<string, unknown>>(
+    `/api/v1/print-layout/author-context?session_id=${encodeURIComponent(active.sessionId)}`,
+    { method: 'DELETE', ownerToken, label: 'Print layout author context cleanup' },
+  ).catch(() => { /* cleanup is best-effort; server TTL/eviction remains fallback */ });
+}
+
 export function closePrintLayoutWorkbench() {
+  clearActiveAuthorContext();
   workbenchOpen = false;
   emit();
 }
@@ -49,6 +73,14 @@ function getSnapshot() {
   return workbenchOpen;
 }
 
+function getSessionId() {
+  return getMapSpecSessionCursor().sessionId;
+}
+
+function getServerSessionId() {
+  return undefined;
+}
+
 export function usePrintLayoutWorkbenchOpen() {
   return useSyncExternalStore(subscribe, getSnapshot, () => false);
 }
@@ -56,8 +88,26 @@ export function usePrintLayoutWorkbenchOpen() {
 /** shell 级宿主：在 app/page 挂载一次；打开时渲染工作台模态。 */
 export function PrintLayoutWorkbenchHost() {
   const open = usePrintLayoutWorkbenchOpen();
+  const sessionId = useSyncExternalStore(
+    subscribeMapSpecLive, getSessionId, getServerSessionId);
   const t = useT();
   const modalRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus({ open, containerRef: modalRef, onEscape: closePrintLayoutWorkbench });
+
+  // The shell survives session changes. Never carry an authoring draft or a
+  // published author context from session A into session B.
+  useEffect(() => {
+    if (open && activeContext && activeContext.sessionId !== sessionId) {
+      closePrintLayoutWorkbench();
+    }
+  }, [open, sessionId]);
+
+  // Route teardown unmounts the shell without clicking Close.
+  useEffect(() => () => {
+    clearActiveAuthorContext();
+    workbenchOpen = false;
+    emit();
+  }, []);
 
   // Click 桥：本应用 React 的 click 委托只覆盖原始水合树——shell 级
   // 挂载的模态里，可信（CDP/用户）click 事件不会派发给面板按钮的
