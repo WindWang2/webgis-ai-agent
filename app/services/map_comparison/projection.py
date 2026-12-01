@@ -69,10 +69,15 @@ def _scene_row(scene: Any) -> Optional[Dict[str, Any]]:
     }
 
 
-async def comparison_situation_value(session_id: str, store: Any = None) -> Optional[Dict[str, Any]]:
+async def comparison_situation_value(
+    session_id: str,
+    store: Any = None,
+    *,
+    state_hint: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
     """活动场景 + 命名现场的有界摘要；无记录 → None（unknown，不造空壳）。"""
-    scene = await get_scene(session_id, store=store)
-    named = await list_named_scenes(session_id, store=store)
+    scene = await get_scene(session_id, store=store, state_hint=state_hint)
+    named = await list_named_scenes(session_id, store=store, state_hint=state_hint)
     if scene is None and not named:
         return None
     out: Dict[str, Any] = {
@@ -93,12 +98,17 @@ async def comparison_situation_value(session_id: str, store: Any = None) -> Opti
     return out
 
 
-async def comparison_situation_fact(session_id: str, store: Any = None):
+async def comparison_situation_fact(
+    session_id: str,
+    store: Any = None,
+    *,
+    state_hint: Optional[Dict[str, Any]] = None,
+):
     """→ SitFact（known / unknown；失败降级 unknown，绝不阻断情境编译）。"""
     from app.services.gis_situation.facts import known, unknown
 
     try:
-        value = await comparison_situation_value(session_id, store=store)
+        value = await comparison_situation_value(session_id, store=store, state_hint=state_hint)
     except Exception:  # noqa: BLE001 — 增值上下文，不阻断编译
         return unknown(source="map_state._map_comparison_scene")
     if value is None:

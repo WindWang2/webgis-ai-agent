@@ -1054,7 +1054,9 @@ async def compile_situation(
     try:
         from app.services.map_comparison.projection import comparison_situation_fact
 
-        comparison_fact = await comparison_situation_fact(session_id, store=store)
+        comparison_fact = await comparison_situation_fact(
+            session_id, store=store, state_hint=map_state,
+        )
     except Exception:  # noqa: BLE001 — 增值上下文绝不阻断编译
         comparison_fact = None
     analysis = analysis if comparison_fact is None else analysis.model_copy(

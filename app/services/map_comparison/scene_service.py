@@ -196,8 +196,16 @@ def _finite_vector(values: List[float]) -> bool:
     )
 
 
-async def _load_scene(session_id: str, store: Any) -> Optional[ComparisonScene]:
-    raw = await store.get_state_field(session_id, SCENE_STATE_KEY)
+async def _load_scene(
+    session_id: str,
+    store: Any,
+    state_hint: Optional[Dict[str, Any]] = None,
+) -> Optional[ComparisonScene]:
+    raw = (
+        state_hint.get(SCENE_STATE_KEY)
+        if state_hint is not None
+        else await store.get_state_field(session_id, SCENE_STATE_KEY)
+    )
     if raw is None:
         return None
     try:
@@ -214,9 +222,15 @@ async def _load_scene(session_id: str, store: Any) -> Optional[ComparisonScene]:
 
 
 async def _load_named_scenes(
-    session_id: str, store: Any
+    session_id: str,
+    store: Any,
+    state_hint: Optional[Dict[str, Any]] = None,
 ) -> tuple[Dict[str, NamedScene], int]:
-    raw = await store.get_state_field(session_id, NAMED_SCENES_STATE_KEY)
+    raw = (
+        state_hint.get(NAMED_SCENES_STATE_KEY)
+        if state_hint is not None
+        else await store.get_state_field(session_id, NAMED_SCENES_STATE_KEY)
+    )
     if not isinstance(raw, dict):
         return {}, 0
     scenes: Dict[str, NamedScene] = {}
@@ -297,9 +311,14 @@ async def _write_request_locked(
     return scene
 
 
-async def get_scene(session_id: str, *, store: Any = None) -> Optional[ComparisonScene]:
+async def get_scene(
+    session_id: str,
+    *,
+    store: Any = None,
+    state_hint: Optional[Dict[str, Any]] = None,
+) -> Optional[ComparisonScene]:
     """Read the single active/closed scene record; absent sessions return None."""
-    return await _load_scene(session_id, _store(store))
+    return await _load_scene(session_id, _store(store), state_hint=state_hint)
 
 
 async def put_scene(
@@ -428,9 +447,14 @@ async def save_named_scene(
         return named
 
 
-async def list_named_scenes(session_id: str, *, store: Any = None) -> List[NamedScene]:
+async def list_named_scenes(
+    session_id: str,
+    *,
+    store: Any = None,
+    state_hint: Optional[Dict[str, Any]] = None,
+) -> List[NamedScene]:
     """List valid named scenes without creating or repairing registry entries."""
-    entries, _ = await _load_named_scenes(session_id, _store(store))
+    entries, _ = await _load_named_scenes(session_id, _store(store), state_hint=state_hint)
     return sorted(entries.values(), key=lambda scene: (scene.saved_at, scene.scene_ref_id), reverse=True)
 
 
