@@ -316,6 +316,8 @@ export function ComparisonView({
   const observationSeqRef = useRef(0);
   const lastSyncedSignatureRef = useRef('');
   const syncInFlightRef = useRef(false);
+  const sceneSyncDoneRef = useRef<Promise<void> | null>(null);
+  const closingRef = useRef(false);
   const [syncRetryRevision, setSyncRetryRevision] = useState(0);
 
   const reportViewport = useCallback((binding: PaneBinding | undefined, map: MaplibreMap | null | undefined) => {
@@ -1092,15 +1094,18 @@ export function ComparisonView({
   }, [paneSelection]);
 
   const synchronizeScene = useCallback(async (expectedSignature: string): Promise<boolean> => {
-    if (!sessionId || syncInFlightRef.current) return false;
+    if (!sessionId || syncInFlightRef.current || closingRef.current) return false;
     const body = buildSceneRequest();
     if (!body) return false;
     const sentSignature = sceneRequestContentSignature(body);
+    let markDone!: () => void;
+    sceneSyncDoneRef.current = new Promise<void>((resolve) => { markDone = resolve; });
     syncInFlightRef.current = true;
     try {
       const response = await syncScene(sessionId, body, {
         ownerToken: ownerToken ?? sessionTokenRef?.current ?? null,
       });
+      if (closingRef.current) return false;
       const latest = buildSceneRequest(false);
       if (!latest || sceneRequestContentSignature(latest) !== sentSignature
         || sentSignature !== expectedSignature) {
@@ -1132,6 +1137,8 @@ export function ComparisonView({
       return false;
     } finally {
       syncInFlightRef.current = false;
+      sceneSyncDoneRef.current = null;
+      markDone();
     }
   }, [sessionId, ownerToken, sessionTokenRef, buildSceneRequest]);
 
@@ -1244,10 +1251,25 @@ export function ComparisonView({
   }, [sessionId, sceneBusy, ownerToken, sessionTokenRef, loadSceneOptions]);
 
   const handleClose = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    const pendingSync = sceneSyncDoneRef.current;
     exitComparison?.();
     if (sessionId) {
-      void closeScene(sessionId, { ownerToken: ownerToken ?? sessionTokenRef?.current ?? null })
-        .catch((error) => devOnly.warn('[comparison] close scene failed:', error));
+      void (async () => {
+        try {
+          // 先等在途 PUT 落定，再发 DELETE，避免旧请求在关闭后重新写回 active。
+          if (pendingSync) await pendingSync;
+          await closeScene(sessionId, { ownerToken: ownerToken ?? sessionTokenRef?.current ?? null });
+        } catch (error) {
+          devOnly.warn('[comparison] close scene failed:', error);
+        } finally {
+          closingRef.current = false;
+          setSyncRetryRevision((revision) => revision + 1);
+        }
+      })();
+    } else {
+      closingRef.current = false;
     }
   }, [exitComparison, sessionId, ownerToken, sessionTokenRef]);
 
