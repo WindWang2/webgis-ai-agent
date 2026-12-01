@@ -352,7 +352,7 @@ export function ComparisonView({
       rendered,
       applied_fingerprint: rendered ? resolution.evidence?.mapspec_fingerprint ?? null : null,
       applied_frame: rendered ? resolution.evidence?.frame?.id ?? null : null,
-      code: rendered ? null : runtime?.getLastError() ?? (resolution.status === 'unavailable' ? resolution.code : 'render_unavailable'),
+      code: rendered ? null : (runtime?.getLastError() ?? (resolution.status === 'unavailable' ? resolution.code : 'render_unavailable')).slice(0, 48),
       seq: ++observationSeqRef.current,
     };
     const previous = renderObservationsRef.current[binding.view_id];
