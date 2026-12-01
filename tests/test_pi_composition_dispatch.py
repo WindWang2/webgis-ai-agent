@@ -178,3 +178,39 @@ async def test_direct_call_without_verified_turn_is_untracked(registry):
     assert not resp.isError, resp.content
     assert peek_tracker("sess-comp-dispatch-direct") is None
     assert "composition" not in (resp.details or {}).get("resultAbi", {})
+
+
+FAIL_TOOL = "comp_test_fail"
+
+
+@pytest.mark.asyncio
+async def test_failed_nested_call_can_retry_with_same_args(registry):
+    """失败重试（WP07）：dispatch dedup 对失败调用释放占位 —— 同参重试
+    **真实执行**（组合内「补做失败子步骤」）；成功后同参才被 repeated 短路。"""
+    def _fail(**_kwargs):
+        registry._test_hits["fail"].append(True)
+        raise RuntimeError("deliberate failure")
+
+    registry.register(
+        FAIL_TOOL, "fail", _fail,
+        parameters={"type": "object", "properties": {}},
+        side_effect="cacheable_read",
+    )
+    registry._test_hits["fail"] = []
+
+    root = await dispatch_tool(
+        _req("call_comp_t7", READ_TOOL, "sess-c7", "turn-c7")
+    )
+    assert not root.isError, root.content
+    first = await dispatch_tool(
+        _req("call_comp_t7/1", FAIL_TOOL, "sess-c7", "turn-c7")
+    )
+    assert first.isError
+    retry = await dispatch_tool(
+        _req("call_comp_t7/2", FAIL_TOOL, "sess-c7", "turn-c7")
+    )
+    assert retry.isError
+    assert registry._test_hits["fail"] == [True, True]  # 重试真实执行
+    tracker = peek_tracker("sess-c7")
+    assert tracker is not None
+    assert tracker.summary()["nested_failed"] == 2

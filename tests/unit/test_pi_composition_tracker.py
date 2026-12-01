@@ -433,3 +433,78 @@ class TestKernelDetailShape:
 
 def _unused(*args: Any, **kwargs: Any) -> None:  # pragma: no cover
     _ = field, Optional
+
+
+# ---------------------------------------------------------------------------
+# journal 重建（WP06/WP07）：不依赖新字段，纯派生。
+# ---------------------------------------------------------------------------
+
+class TestJournalProjection:
+    def _events(self):
+        return [
+            {"kind": "tool_started", "causal_id": "call_root", "detail": {}},
+            {"kind": "tool_started", "causal_id": "call_root/1", "detail": {}},
+            {"kind": "tool_succeeded", "causal_id": "call_root/1", "detail": {}},
+            {"kind": "tool_started", "causal_id": "call_root/2", "detail": {}},
+            {"kind": "tool_failed", "causal_id": "call_root/2", "detail": {}},
+            {"kind": "tool_succeeded", "causal_id": "call_root", "detail": {}},
+        ]
+
+    def test_rebuild_matches_tracker_shape(self) -> None:
+        from app.services.chat.pi_composition.journal_projection import (
+            composition_summary_from_events,
+        )
+
+        summary = composition_summary_from_events(self._events())
+        assert summary["parents"] == 1
+        assert summary["nested_calls"] == 2
+        assert summary["nested_ok"] == 1
+        assert summary["nested_failed"] == 1
+        assert summary["incomplete"] is False
+        assert summary["source"] == "journal"
+
+    def test_unknown_parent_and_unclosed(self) -> None:
+        from app.services.chat.pi_composition.journal_projection import (
+            composition_summary_from_events,
+        )
+
+        events = [
+            {"kind": "tool_started", "causal_id": "ghost/1", "detail": {}},
+            {"kind": "tool_succeeded", "causal_id": "ghost/1", "detail": {}},
+            {"kind": "tool_started", "causal_id": "root", "detail": {}},
+            {"kind": "tool_failed", "causal_id": "root/9", "detail": {}},  # 无 start
+        ]
+        summary = composition_summary_from_events(events)
+        # ghost/1 父不在序 → 顶层；root 未闭合 → incomplete。
+        assert summary["parents"] == 2
+        assert summary["nested_calls"] == 0
+        assert summary["unknown_completions"] == 1
+        assert summary["incomplete"] is True
+        assert summary["incomplete_reason"] == "UNCLOSED_STEPS"
+
+    def test_tracker_and_journal_agree_on_tree_shape(self) -> None:
+        """同一事实：tracker 终态摘要与 journal 重建的树形计数一致。"""
+        from app.services.chat.pi_composition.journal_projection import (
+            composition_summary_from_events,
+        )
+
+        reg = _registry()
+        tracker = CompositionTracker("s", "t")
+        tracker.register_call("call_root", "pure_tool", reg)
+        tracker.register_call("call_root/1", "read_tool", reg)
+        tracker.complete_call("call_root/1", ok=True)
+        tracker.register_call("call_root/2", "read_tool", reg)
+        tracker.complete_call("call_root/2", ok=False)
+        tracker.complete_call("call_root", ok=True)
+        live = tracker.summary()
+        rebuilt = composition_summary_from_events([
+            {"kind": "tool_started", "causal_id": "call_root"},
+            {"kind": "tool_started", "causal_id": "call_root/1"},
+            {"kind": "tool_succeeded", "causal_id": "call_root/1"},
+            {"kind": "tool_started", "causal_id": "call_root/2"},
+            {"kind": "tool_failed", "causal_id": "call_root/2"},
+            {"kind": "tool_succeeded", "causal_id": "call_root"},
+        ])
+        for key in ("parents", "nested_calls", "nested_ok", "nested_failed"):
+            assert live[key] == rebuilt[key], key
+        assert live["incomplete"] == rebuilt["incomplete"]
