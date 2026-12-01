@@ -71,3 +71,11 @@
 - R2 三评审复核 R1 修复，发现 6 项残余（100k 布局等待、未知 handle、选择视图 id_field、第17条筛选降级、交付 Esc、菜单焦点）；全部 fixed + 回归，见 REVIEW_R2.md。
 - R2 后最终回归：前端 **454 passed**（串行）；j53 mock **3 passed**；后端 **121 passed**；主 tsc 0；eslint 0/0；production build EXIT=0。
 - PR 状态：**draft**（real 档核心旅程本机 Pi 环境阻塞未验证；仓库 map/selection 既有基线红 50=50，非本线回归）。
+
+## PR 交付
+
+- PR：#2314 — https://github.com/WindWang2/webgis-ai-agent/pull/2314
+- 状态：**draft**（real 档核心旅程本机 Pi 环境未验证；不以 mock 冒充 real）
+- 分支：`zcode/goal-gis-attribute-workbench-20261130-20261130T181419Z`
+- 最终代码提交：`a34ea489e`；最终文档提交：`c16df9046`
+- CI: not_waited
