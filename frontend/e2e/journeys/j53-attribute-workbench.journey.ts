@@ -190,9 +190,10 @@ test.describe('journey-53 属性表工作台 @smoke', () => {
     await expect(page.getByTestId('attribute-row-count')).toContainText('显示 400', { timeout: 15_000 });
     // 计数文本先于布局稳定：等真实内容高度达到 400×28，避免 scrollTop 被旧布局钳制。
     await expect.poll(() => page.getByTestId('attribute-virtual-spacer').evaluate((el) =>
-      Number.parseFloat((el as HTMLElement).style.height)), { timeout: 15_000 }).toBe(400 * 28);
+      el.getBoundingClientRect().height), { timeout: 15_000 }).toBe(400 * 28);
+    await expect.poll(() => page.getByRole('table').evaluate((el) => el.scrollHeight),
+      { timeout: 15_000 }).toBeGreaterThanOrEqual(400 * 28);
     await page.getByRole('table').evaluate((el) => { el.scrollTop = 250 * 28; });
-    await page.waitForTimeout(1500);
     await expect(page.getByTestId('attribute-row-250')).toBeVisible({ timeout: 15_000 });
 
     // 窄屏（移动宽度）面板仍可用：计数可见；滚回顶部后窗口行可见

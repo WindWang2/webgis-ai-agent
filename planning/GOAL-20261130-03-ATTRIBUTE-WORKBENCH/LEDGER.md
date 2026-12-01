@@ -62,3 +62,12 @@
 - e2e mock：j53 3 passed + 全量相关 vitest 子集全绿；registry 一致性 37 passed
 - ci-local --fast：ruff 步骤因 25 个基线既有错误退出 1（25=25 持平，非本线回归；其余步骤已分项实测如上）
 - 前端全量 vitest：**6587 passed / 50 failed（10 files）** —— 失败文件全部为本线未触碰的 map-panel 族/geoai/import-workbench/carto-ir golden/topology-workbench；**基线平价证据**：同一 10 文件子集在 pristine 316d8d159（symlink 本线 node_modules）同样 **50 failed / 10 files**（maplibre/WebGL 环境依赖失败）——非本线回归，零回归结论成立
+
+
+## R1/R2 独立 Review（完成）
+
+- R1 三评审（A/B/C）共报 P1/P2/P3；逐条 confirmed/disproved-with-evidence 见 REVIEW_R1.md。
+- R1 修复提交 b55c33316、b9ae26d2c（身份/时窗/Esc/Portal/选择错误态/ARIA/预算/非有限双闸等）。
+- R2 三评审复核 R1 修复，发现 6 项残余（100k 布局等待、未知 handle、选择视图 id_field、第17条筛选降级、交付 Esc、菜单焦点）；全部 fixed + 回归，见 REVIEW_R2.md。
+- R2 后最终回归：前端 **454 passed**（串行）；j53 mock **3 passed**；后端 **121 passed**；主 tsc 0；eslint 0/0；production build EXIT=0。
+- PR 状态：**draft**（real 档核心旅程本机 Pi 环境阻塞未验证；仓库 map/selection 既有基线红 50=50，非本线回归）。

@@ -476,3 +476,83 @@ describe('AttributeColumnMenu 浮层定位（R1-C P2）', () => {
     expect(menu.getAttribute('style')).not.toContain('-9999');
   });
 });
+
+describe('AttributeTablePanel R2 残余修复回归', () => {
+  it('未知总数 handle：禁用编辑/导出所选并披露', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    act(() => publishSelection('select', {
+      source: 'table', layer_id: 'L-ref', selected_ids: ['1'], id_field: '$id',
+      handle: 'h-unknown', handle_count_exact: false,
+    }));
+    expect(screen.queryByTestId('attribute-edit-selected')).toBeNull();
+    expect(screen.queryByTestId('attribute-export-selected')).toBeNull();
+    expect(screen.getByTestId('attribute-handle-scope-note')).toBeTruthy();
+  });
+
+  it('选择视图行点击沿用 handle 发布的 id_field', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    vi.mocked(fetchSelectionFeatures).mockResolvedValue({
+      features: [{ type: 'Feature', properties: { _wfid: 'wf-1', name: ' only-wfid' } }],
+      nextCursor: null, hasMore: false, isComplete: true, truncated: false,
+      count: 1, countExact: true, revision: 7, reasonCodes: [],
+    });
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    act(() => publishSelection('select', {
+      source: 'table', layer_id: 'L-ref', selected_ids: ['wf-1'], id_field: '_wfid',
+      handle: 'h-wfid', handle_count: 1, handle_count_exact: true,
+    }));
+    fireEvent.click(screen.getByTestId('attribute-selection-view-toggle'));
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    // ctrl 点击避免同一行 toggle-clear，专门核验发布身份字段。
+    fireEvent.click(screen.getByTestId('attribute-row-0'), { ctrlKey: true });
+    expect(getSelection()?.id_field).toBe('_wfid');
+    expect(getSelection()?.selected_ids).toEqual(['wf-1']);
+  });
+
+  it('第 17 条列条件：拒绝新增且不发起降级查询', async () => {
+    const fields = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`c${i}`, { type: 'string', null_count: 0 }]));
+    act(() => useHudStore.setState({
+      layers: [{
+        id: 'L-wide', name: 'wide', type: 'vector', visible: true, opacity: 1,
+        source: { type: 'vector' }, _refId: 'ref:wide',
+        _tileUrl: '/api/v1/layers/data/ref:wide/tiles/{z}/{x}/{y}.mvt?session_id=session-v8-test-0001',
+        _descriptor: { mvt_capable: true, feature_count: 1, content_revision: 7, field_schema: fields, field_schema_complete: true },
+      }] as never,
+    }));
+    mockFetch.mockResolvedValue(pageOf([{ type: 'Feature', id: 1, properties: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`c${i}`, 'x'])) }]));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    for (let i = 0; i < 16; i += 1) {
+      fireEvent.click(screen.getByTestId(`attribute-col-menu-btn-c${i}`));
+      fireEvent.change(screen.getByLabelText('等于'), { target: { value: 'x' } });
+      fireEvent.click(screen.getByText('应用', { exact: true }));
+      await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(i + 2));
+    }
+    const before = mockFetch.mock.calls.length;
+    fireEvent.click(screen.getByTestId('attribute-col-menu-btn-c16'));
+    fireEvent.change(screen.getByLabelText('等于'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByText('应用', { exact: true }));
+    expect(screen.getByTestId('attribute-action-notice').textContent).toContain('超出服务端预算');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mockFetch.mock.calls.length).toBe(before);
+  }, 30_000); // 16 次真实菜单交互 + 每次查询身份重取，串行 UI 回归
+
+  it('Portal 菜单打开后焦点进入，Esc 关闭后归还触发按钮', async () => {
+    seedRefLayer();
+    mockFetch.mockResolvedValue(pageOf([makeFeature(0)]));
+    render(<AttributeTablePanel />);
+    await waitFor(() => expect(screen.getByTestId('attribute-row-0')).toBeTruthy());
+    const trigger = screen.getByTestId('attribute-col-menu-btn-students');
+    trigger.focus();
+    fireEvent.click(trigger);
+    const menu = screen.getByTestId('attribute-col-menu-students');
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+});

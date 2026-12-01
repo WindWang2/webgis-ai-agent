@@ -142,8 +142,11 @@ export function AttributeTablePanel() {
   // 编辑入口：ref 通道 + native id（稳定身份可跨版本寻址）+ 有选中行。
   // 服务端选择集 handle（>样本数）不开放表内批量编辑 —— G14 计划面按显式
   // ids 寻址，静默缩到 50 样本是危险降级（R1-B P3-4）：显式禁用 + 原因。
-  const handleOversizedSelection = !!(selection?.handle
-    && (selection.handle_count ?? 0) > selection.selected_ids.length);
+  const handleOversizedSelection = !!(selection?.handle && (
+    selection.handle_count_exact !== true
+    || selection.handle_count == null
+    || selection.handle_count !== selection.selected_ids.length
+  ));
   const editAvailable = src.channel === 'ref'
     && !!layer?._refId
     && src.paged.idMode !== 'positional'
@@ -182,7 +185,7 @@ export function AttributeTablePanel() {
             ? tp('paged.selectionCountSuffix', { count: selTable.count })
             : tp('paged.selectionCountUnknown'),
           fidOf: (row: RefRow) => row.rowId,
-          idField: src.paged.idMode === 'positional' ? '$id' : refIdFieldOf(src.paged.rows),
+          idField: selection?.id_field ?? (src.paged.idMode === 'positional' ? '$id' : refIdFieldOf(src.paged.rows)),
         };
       }
       const filtering = !!search.trim() || conditions.length > 0;
@@ -214,7 +217,7 @@ export function AttributeTablePanel() {
       fidOf: (row: RefRow) => String((row as unknown as InlineRow).fid ?? ''),
       idField: (sorted[0] as unknown as InlineRow | undefined)?.idField ?? null,
     };
-  }, [src.channel, src.inlineRows, src.fields, src.paged, selectionViewActive, selTable, search, conditions, columns, sort, tp]);
+  }, [src.channel, src.inlineRows, src.fields, src.paged, selectionViewActive, selection?.id_field, selTable, search, conditions, columns, sort, tp]);
 
   const totalCount = src.rowCount;
 
@@ -392,6 +395,12 @@ export function AttributeTablePanel() {
     // terms/字节预算的条件组合拒绝入列（用户可减条件或清搜索）。
     const candidate = [...conditions.filter((c) => c.field !== cond.field), cond];
     const columnAst = buildColumnFilterAst(candidate);
+    if (!columnAst) {
+      // 无效/超预算必须整体拒绝；undefined 不能与搜索 AST 合成后退化成
+      // 「无列筛选」或「仅搜索」的静默宽查询（R2-B P2-1）。
+      setNotice({ kind: 'error', text: t('overBudget') });
+      return;
+    }
     const searchAst = buildSearchFilterAst(search, columns.map((c) => c.name));
     const composed = composeAndWhere([columnAst, searchAst]);
     if (composed && !filterAstWithinBudget(composed as unknown as Parameters<typeof filterAstWithinBudget>[0])) {

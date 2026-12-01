@@ -105,3 +105,15 @@ describe('DataDeliveryDialog presetScope（加性参数）', () => {
     expect((spec as { scope?: unknown }).scope).toEqual({ type: 'ids', ids: ['a', 'b'], id_field: 'id' });
   });
 });
+
+describe('DataDeliveryDialog Escape 隔离（R2-C）', () => {
+  it('Esc 只关闭交付对话框，不连锁折叠外层 Dock', async () => {
+    const { DataDeliveryDialog } = await import('@/components/data-delivery/delivery-dialog');
+    const onClose = vi.fn();
+    const outerKey = vi.fn();
+    render(<div onKeyDown={outerKey}><DataDeliveryDialog open onClose={onClose} source={{ kind: 'session_ref', session_id: 's', ref: 'ref:x' }} /></div>);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(outerKey).not.toHaveBeenCalled();
+  });
+});

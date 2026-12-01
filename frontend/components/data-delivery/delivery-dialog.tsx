@@ -249,6 +249,13 @@ export function DataDeliveryDialog({
       aria-labelledby="data-delivery-title"
       tabIndex={-1}
       className="fixed inset-0 z-[60] flex items-center justify-center bg-surface-scrim p-4"
+      onKeyDownCapture={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation(); // 先于 Dock React bubble，只关交付对话框（R2-C）
+          onClose();
+        }
+      }}
     >
       <div className="flex max-h-[85vh] w-full max-w-2xl flex-col space-y-4 overflow-y-auto rounded-md border border-edge-subtle bg-surface-overlay p-5 shadow-overlay">
         <div className="flex items-start justify-between">

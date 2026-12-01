@@ -15,6 +15,7 @@ import { useT } from '@/lib/i18n/useT';
 import { filterOpsForField } from '@/lib/attribute-table/field-schema';
 import { buildColumnFilter, type ColumnCondition, type ColumnFilterOp } from '@/lib/attribute-table/column-filter';
 import type { AttributeField } from '@/lib/attribute-table/types';
+import { getTabbableIn, trapTabKey } from '@/lib/utils/focus';
 
 interface ColumnMenuProps {
   anchor: HTMLButtonElement | null;
@@ -77,6 +78,12 @@ export function AttributeColumnMenu({ anchor, field, active, onApply, onClear, o
     setPos({ left, top });
   }, [anchor]);
   useEffect(() => {
+    if (!pos || !ref.current) return;
+    const first = getTabbableIn(ref.current)[0];
+    first?.focus();
+    return () => anchor?.focus(); // Portal 关闭后焦点归还触发按钮（R2-C）
+  }, [pos, anchor]);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -122,6 +129,7 @@ export function AttributeColumnMenu({ anchor, field, active, onApply, onClear, o
       role="dialog"
       aria-label={t('colMenu.open', { column: field.label ?? field.name })}
       data-testid={`attribute-col-menu-${field.name}`}
+      onKeyDown={(e) => { if (e.key === 'Tab') trapTabKey(e.nativeEvent, ref.current); }}
       className="fixed z-[70] w-60 rounded-xs border border-edge-subtle bg-surface-panel p-2 shadow-lg"
       style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}
     >
