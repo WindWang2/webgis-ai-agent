@@ -261,13 +261,20 @@ async def project_dataset_readiness(
     by_ref = {str(getattr(r, "ref_id", "") or ""): r for r in records}
     projection.truncated_refs = int(getattr(records, "truncated_refs", 0) or 0)
 
-    # 请求了但不在会话作用域内的 ref：诚实 not_in_session（跨会话 fail-closed）。
-    for requested in [str(r)[:80] for r in refs if str(r) not in by_ref]:
-        projection.refs.append(ReadinessRef(
-            ref=requested, read_status="not_in_session",
-            reason_code="REF_OUT_OF_SCOPE"))
+    requested_refs = [str(r)[:80] for r in refs]
+    # 显式 refs 请求：只投影被请求的 ref（不把会话内其它数据混进回答）；
+    # 缺省（refs 空）= 会话内全部语义记录。
+    selected = ([by_ref[r] for r in requested_refs if r in by_ref]
+                if requested_refs else list(records))
 
-    for rec in records:
+    # 请求了但不在会话作用域内的 ref：诚实 not_in_session（跨会话 fail-closed）。
+    for requested in requested_refs:
+        if requested not in by_ref:
+            projection.refs.append(ReadinessRef(
+                ref=requested, read_status="not_in_session",
+                reason_code="REF_OUT_OF_SCOPE"))
+
+    for rec in selected:
         projection.refs.append(_ref_facts(rec))
     if not projection.refs:
         projection.verdict = VERDICT_UNKNOWN

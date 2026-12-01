@@ -155,6 +155,8 @@ async def test_out_of_scope_ref_honestly_disclosed(seeded):
     d = proj.to_bounded_dict()
     statuses = {r["ref"]: r["read_status"] for r in d["refs"]}
     assert statuses["ref:other-session-secret"] == "not_in_session"
+    # 显式 refs 请求：只回答被请求的 ref，不混入会话内其它数据。
+    assert list(statuses) == ["ref:other-session-secret"]
     assert d["verdict"] == VERDICT_UNKNOWN  # 证据不全不得 ready
 
 

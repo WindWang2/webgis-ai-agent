@@ -227,3 +227,15 @@ class TestScenario7StoreConcurrency:
         assert all(r.ok for r in results)
         versions = await store.list_versions("sess-i", key)
         assert len(versions) == 1
+
+
+class TestScenario2CrsUrnForms:
+    """URN 形式的 EPSG/OGC 标识与短名等价（归一不丢 authority）。"""
+
+    def test_urn_epsg_form_normalizes_to_epsg_class(self):
+        from app.services.dataset_semantics.preflight import _crs_class
+
+        assert _crs_class("urn:ogc:def:crs:EPSG::4326") == _crs_class("EPSG:4326")
+        assert _crs_class("urn:ogc:def:crs:OGC:1.3:CRS84") == _crs_class(
+            "OGC:CRS84")
+        assert _crs_class("urn:ogc:def:crs:OGC::CRS84") == _crs_class("CRS84")

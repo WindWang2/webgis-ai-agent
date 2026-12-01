@@ -74,6 +74,9 @@ def _normalize_crs_token(crs: str) -> str:
     for prefix in _CRS_URN_PREFIXES:
         if low.startswith(prefix):
             low = low[len(prefix):]
+            # URN 前缀剥离后保留 authority：urn:...:epsg::4326 → epsg:4326
+            if "epsg" in prefix:
+                low = f"epsg:{low}"
             break
     if low in ("ogc:crs84", "crs:84"):
         return "crs84"
