@@ -1680,6 +1680,287 @@
     "title": "AutofixRequest",
     "type": "object"
    },
+   "BatchAxis": {
+    "additionalProperties": false,
+    "description": "参数轴：一个已声明参数名 + 有界标量取值序列。",
+    "properties": {
+     "name": {
+      "description": "模型已声明的参数名（轴维度）",
+      "title": "Name",
+      "type": "string"
+     },
+     "values": {
+      "items": {},
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "values"
+    ],
+    "title": "BatchAxis",
+    "type": "object"
+   },
+   "BatchChildRetryResponse": {
+    "properties": {
+     "child_key": {
+      "title": "Child Key",
+      "type": "string"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+     },
+     "poll_url": {
+      "default": "",
+      "title": "Poll Url",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "job_id",
+     "child_key",
+     "status"
+    ],
+    "title": "BatchChildRetryResponse",
+    "type": "object"
+   },
+   "BatchChildSpec": {
+    "additionalProperties": false,
+    "description": "显式单 child：参数值 + 输入绑定 + 汇总维度标签。\n\n``param_values`` 键必须是模型已声明参数（存在性由 planner 对\nModelDocument 校验；本层只做形状与有界）。",
+    "properties": {
+     "input_bindings": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "title": "Input Bindings",
+      "type": "object"
+     },
+     "key": {
+      "description": "稳定 child 标识（batch 内唯一）",
+      "title": "Key",
+      "type": "string"
+     },
+     "labels": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "title": "Labels",
+      "type": "object"
+     },
+     "param_values": {
+      "additionalProperties": true,
+      "title": "Param Values",
+      "type": "object"
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "title": "BatchChildSpec",
+    "type": "object"
+   },
+   "BatchChildrenPageResponse": {
+    "properties": {
+     "children": {
+      "items": {},
+      "title": "Children",
+      "type": "array"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "limit": {
+      "title": "Limit",
+      "type": "integer"
+     },
+     "page": {
+      "title": "Page",
+      "type": "integer"
+     },
+     "total": {
+      "default": 0,
+      "description": "批次 child 实例行总数（含 attempt 链）",
+      "title": "Total",
+      "type": "integer"
+     },
+     "total_returned": {
+      "description": "本页行数",
+      "title": "Total Returned",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "job_id",
+     "total_returned",
+     "page",
+     "limit"
+    ],
+    "title": "BatchChildrenPageResponse",
+    "type": "object"
+   },
+   "BatchCollectionItem": {
+    "additionalProperties": false,
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "file_id": {
+      "title": "File Id",
+      "type": "string"
+     },
+     "member": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Member"
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "size_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Size Bytes"
+     }
+    },
+    "required": [
+     "file_id",
+     "ok"
+    ],
+    "title": "BatchCollectionItem",
+    "type": "object"
+   },
+   "BatchCollectionRequest": {
+    "additionalProperties": false,
+    "description": "批量收取（受控组下载）—— 有界：数量帽 + 总字节帽。",
+    "properties": {
+     "archive_name": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Archive Name"
+     },
+     "as_archive": {
+      "default": true,
+      "title": "As Archive",
+      "type": "boolean"
+     },
+     "file_ids": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "title": "File Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "file_ids"
+    ],
+    "title": "BatchCollectionRequest",
+    "type": "object"
+   },
+   "BatchCollectionResponse": {
+    "additionalProperties": false,
+    "properties": {
+     "accepted": {
+      "items": {
+       "$ref": "#/components/schemas/BatchCollectionItem"
+      },
+      "title": "Accepted",
+      "type": "array"
+     },
+     "archive_expires_at": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Archive Expires At"
+     },
+     "archive_omitted": {
+      "default": false,
+      "title": "Archive Omitted",
+      "type": "boolean"
+     },
+     "archive_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Archive Url"
+     },
+     "rejected": {
+      "items": {
+       "$ref": "#/components/schemas/BatchCollectionItem"
+      },
+      "title": "Rejected",
+      "type": "array"
+     },
+     "total_bytes": {
+      "title": "Total Bytes",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "accepted",
+     "rejected",
+     "total_bytes"
+    ],
+    "title": "BatchCollectionResponse",
+    "type": "object"
+   },
    "BatchCreateResponse": {
     "description": "POST /data-import/batches 响应（创建即枚举成员）。",
     "examples": [
@@ -1887,6 +2168,338 @@
      }
     },
     "title": "BatchListResponse",
+    "type": "object"
+   },
+   "BatchPlanResponse": {
+    "description": "只读计划（零写）：fingerprint 是提交幂等的事实源。",
+    "properties": {
+     "budget": {
+      "additionalProperties": true,
+      "title": "Budget",
+      "type": "object"
+     },
+     "children_preview": {
+      "items": {},
+      "title": "Children Preview",
+      "type": "array"
+     },
+     "counts": {
+      "additionalProperties": true,
+      "title": "Counts",
+      "type": "object"
+     },
+     "data_demand": {
+      "items": {},
+      "title": "Data Demand",
+      "type": "array"
+     },
+     "fingerprint": {
+      "title": "Fingerprint",
+      "type": "string"
+     },
+     "package": {
+      "additionalProperties": true,
+      "title": "Package",
+      "type": "object"
+     },
+     "summary_plan": {
+      "additionalProperties": true,
+      "title": "Summary Plan",
+      "type": "object"
+     },
+     "warnings": {
+      "items": {},
+      "title": "Warnings",
+      "type": "array"
+     },
+     "zero_write": {
+      "default": true,
+      "title": "Zero Write",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "fingerprint",
+     "package",
+     "counts",
+     "budget"
+    ],
+    "title": "BatchPlanResponse",
+    "type": "object"
+   },
+   "BatchRunDetailResponse": {
+    "properties": {
+     "batch_meta": {
+      "additionalProperties": true,
+      "title": "Batch Meta",
+      "type": "object"
+     },
+     "cancel_url": {
+      "default": "",
+      "title": "Cancel Url",
+      "type": "string"
+     },
+     "child_status": {
+      "items": {},
+      "title": "Child Status",
+      "type": "array"
+     },
+     "children_total": {
+      "default": 0,
+      "title": "Children Total",
+      "type": "integer"
+     },
+     "counts": {
+      "additionalProperties": true,
+      "title": "Counts",
+      "type": "object"
+     },
+     "job": {
+      "additionalProperties": true,
+      "title": "Job",
+      "type": "object"
+     },
+     "poll_url": {
+      "default": "",
+      "title": "Poll Url",
+      "type": "string"
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Summary"
+     },
+     "summary_ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Summary Ref"
+     }
+    },
+    "required": [
+     "job"
+    ],
+    "title": "BatchRunDetailResponse",
+    "type": "object"
+   },
+   "BatchRunRequest": {
+    "additionalProperties": false,
+    "description": "有界批次请求（REST/工具共用合同）。\n\n``children``（显式清单）与 ``axes``（维度展开）互斥；两者都空 = typed\n拒绝。``version`` 缺省 = 最新已发布版；显式给出即版本 pin。",
+    "properties": {
+     "axes": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BatchAxis"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Axes"
+     },
+     "children": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BatchChildSpec"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Children"
+     },
+     "deadline_per_child_s": {
+      "default": 300,
+      "maximum": 300.0,
+      "minimum": 1.0,
+      "title": "Deadline Per Child S",
+      "type": "integer"
+     },
+     "display_name": {
+      "default": "",
+      "maxLength": 120,
+      "title": "Display Name",
+      "type": "string"
+     },
+     "expand_mode": {
+      "default": "cartesian",
+      "enum": [
+       "cartesian",
+       "zip"
+      ],
+      "title": "Expand Mode",
+      "type": "string"
+     },
+     "failure_policy": {
+      "default": "continue_independent",
+      "enum": [
+       "continue_independent",
+       "stop_on_fatal"
+      ],
+      "title": "Failure Policy",
+      "type": "string"
+     },
+     "input_bindings": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "共享输入绑定（{node: ref}）——axes 展开的每个 child 继承；显式 children 的自身绑定优先",
+      "title": "Input Bindings",
+      "type": "object"
+     },
+     "max_concurrency": {
+      "default": 2,
+      "maximum": 8.0,
+      "minimum": 1.0,
+      "title": "Max Concurrency",
+      "type": "integer"
+     },
+     "model_slug": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Model Slug",
+      "type": "string"
+     },
+     "project_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Project Id",
+      "type": "string"
+     },
+     "region_disjoint": {
+      "default": false,
+      "description": "声明 child 区域互斥才允许跨 child 求和",
+      "title": "Region Disjoint",
+      "type": "boolean"
+     },
+     "source_session_id": {
+      "description": "输入 ref 的来源会话（只读复制源）",
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Source Session Id",
+      "type": "string"
+     },
+     "summary_fields": {
+      "items": {
+       "$ref": "#/components/schemas/BatchSummaryField"
+      },
+      "title": "Summary Fields",
+      "type": "array"
+     },
+     "version": {
+      "default": "",
+      "description": "显式发布版本 pin；空 = latest published",
+      "maxLength": 16,
+      "title": "Version",
+      "type": "string"
+     }
+    },
+    "required": [
+     "model_slug",
+     "project_id",
+     "source_session_id"
+    ],
+    "title": "BatchRunRequest",
+    "type": "object"
+   },
+   "BatchSubmitResponse": {
+    "properties": {
+     "cancel_url": {
+      "default": "",
+      "title": "Cancel Url",
+      "type": "string"
+     },
+     "children_total": {
+      "default": 0,
+      "title": "Children Total",
+      "type": "integer"
+     },
+     "idempotent_reuse": {
+      "default": false,
+      "title": "Idempotent Reuse",
+      "type": "boolean"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+     },
+     "plan_fingerprint": {
+      "default": "",
+      "title": "Plan Fingerprint",
+      "type": "string"
+     },
+     "poll_url": {
+      "default": "",
+      "title": "Poll Url",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "job_id",
+     "status"
+    ],
+    "title": "BatchSubmitResponse",
+    "type": "object"
+   },
+   "BatchSummaryField": {
+    "additionalProperties": false,
+    "description": "汇总度量声明：从 child 输出 payload 有界提取的列。\n\n未声明 = 不提取度量（批次仍返回状态/refs 汇总）；声明后所有 child\n必须同模型同字段才可聚合比较，否则 not_comparable。",
+    "properties": {
+     "field": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Field",
+      "type": "string"
+     },
+     "node_id": {
+      "maxLength": 64,
+      "title": "Node Id",
+      "type": "string"
+     },
+     "unit": {
+      "default": "",
+      "maxLength": 24,
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "node_id",
+     "field"
+    ],
+    "title": "BatchSummaryField",
     "type": "object"
    },
    "BindLayerIn": {
@@ -10978,6 +11591,101 @@
     "title": "DisplayConfirmationStatusResponse",
     "type": "object"
    },
+   "DownloadTicketRequest": {
+    "additionalProperties": false,
+    "description": "下载票据申请（body：稳定 file id + 期望呈现）。\n\n``session_id``：georef 等按会话存储权威的解析 hint（铸造时仍过\n属主校验；其余 kind 忽略）。成员身份由 file_id 的\n``delivery:{job}:{member}`` 段承载，无独立 member 字段。",
+    "properties": {
+     "disposition": {
+      "default": "attachment",
+      "enum": [
+       "attachment",
+       "inline"
+      ],
+      "title": "Disposition",
+      "type": "string"
+     },
+     "file_id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "File Id",
+      "type": "string"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     }
+    },
+    "required": [
+     "file_id"
+    ],
+    "title": "DownloadTicketRequest",
+    "type": "object"
+   },
+   "DownloadTicketResponse": {
+    "additionalProperties": false,
+    "description": "短时、单资源、绑定主体的下载票据。",
+    "properties": {
+     "expires_at": {
+      "title": "Expires At",
+      "type": "integer"
+     },
+     "filename": {
+      "title": "Filename",
+      "type": "string"
+     },
+     "inline_downgraded": {
+      "default": false,
+      "title": "Inline Downgraded",
+      "type": "boolean"
+     },
+     "media_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Media Type"
+     },
+     "range_requests": {
+      "default": false,
+      "title": "Range Requests",
+      "type": "boolean"
+     },
+     "size_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Size Bytes"
+     },
+     "ticket_url": {
+      "title": "Ticket Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "ticket_url",
+     "expires_at",
+     "filename"
+    ],
+    "title": "DownloadTicketResponse",
+    "type": "object"
+   },
    "DraftPlanUpdateIn": {
     "properties": {
      "clear_target_resolution": {
@@ -14197,6 +14905,322 @@
     "title": "FieldRuleIn",
     "type": "object"
    },
+   "FileCapabilities": {
+    "additionalProperties": false,
+    "description": "下载/预览能力投影（由端点实际支持推导，不虚报）。",
+    "properties": {
+     "download": {
+      "default": false,
+      "title": "Download",
+      "type": "boolean"
+     },
+     "local_only": {
+      "default": false,
+      "title": "Local Only",
+      "type": "boolean"
+     },
+     "native_ticket": {
+      "default": false,
+      "title": "Native Ticket",
+      "type": "boolean"
+     },
+     "preview": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Preview",
+      "type": "array"
+     },
+     "range_requests": {
+      "default": false,
+      "title": "Range Requests",
+      "type": "boolean"
+     }
+    },
+    "title": "FileCapabilities",
+    "type": "object"
+   },
+   "FileEvidence": {
+    "additionalProperties": false,
+    "description": "物化证明（materialization proof）—— 未知 ≠ 空、≠ ready。",
+    "properties": {
+     "attestation": {
+      "enum": [
+       "producer_receipt",
+       "state_sha256",
+       "stat_only",
+       "none"
+      ],
+      "title": "Attestation",
+      "type": "string"
+     },
+     "sha256": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sha256"
+     },
+     "size_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Size Bytes"
+     },
+     "verified_at": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Verified At"
+     },
+     "verified_outcome": {
+      "anyOf": [
+       {
+        "enum": [
+         "match",
+         "mismatch",
+         "missing",
+         "error"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Verified Outcome"
+     }
+    },
+    "required": [
+     "attestation"
+    ],
+    "title": "FileEvidence",
+    "type": "object"
+   },
+   "FileLifecycle": {
+    "description": "单文件生命周期投影（detail 端点；列表只带 status/progress）。",
+    "properties": {
+     "error_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Code"
+     },
+     "expired_at": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expired At"
+     },
+     "progress": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Progress"
+     },
+     "progress_message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Progress Message"
+     },
+     "status": {
+      "$ref": "#/components/schemas/GeneratedFileStatus"
+     },
+     "superseded_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Superseded By"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "FileLifecycle",
+    "type": "object"
+   },
+   "FilePreviewResponse": {
+    "additionalProperties": false,
+    "description": "有界安全预览（text 族有界截断；geo 族只读画像）。",
+    "properties": {
+     "content": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Content"
+     },
+     "geo": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Geo"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "size_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Size Bytes"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "media_type"
+    ],
+    "title": "FilePreviewResponse",
+    "type": "object"
+   },
+   "FileProvenance": {
+    "additionalProperties": false,
+    "description": "来源链投影（只承载交付身份，不重复全量 registry 元数据）。",
+    "properties": {
+     "acceptance": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Acceptance"
+     },
+     "authority_id": {
+      "title": "Authority Id",
+      "type": "string"
+     },
+     "data_refs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Data Refs",
+      "type": "array"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "mapspec_revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mapspec Revision"
+     },
+     "producer_tool": {
+      "default": "",
+      "title": "Producer Tool",
+      "type": "string"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revision"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     }
+    },
+    "required": [
+     "kind",
+     "authority_id"
+    ],
+    "title": "FileProvenance",
+    "type": "object"
+   },
    "FindingOut": {
     "properties": {
      "code": {
@@ -15605,6 +16629,99 @@
     "title": "GenerateReportRequest",
     "type": "object"
    },
+   "GeneratedFileDetail": {
+    "additionalProperties": false,
+    "description": "GET /files/{file_id} —— 富投影（列表项之外的 group/provenance/evidence）。",
+    "properties": {
+     "capabilities": {
+      "$ref": "#/components/schemas/FileCapabilities"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "download_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Download Url"
+     },
+     "evidence": {
+      "$ref": "#/components/schemas/FileEvidence"
+     },
+     "format": {
+      "title": "Format",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "lifecycle": {
+      "$ref": "#/components/schemas/FileLifecycle"
+     },
+     "media_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Media Type"
+     },
+     "members": {
+      "items": {
+       "$ref": "#/components/schemas/GeneratedFileMember"
+      },
+      "title": "Members",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "provenance": {
+      "$ref": "#/components/schemas/FileProvenance"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "versions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Versions",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "format",
+     "source",
+     "lifecycle",
+     "evidence",
+     "capabilities",
+     "provenance"
+    ],
+    "title": "GeneratedFileDetail",
+    "type": "object"
+   },
    "GeneratedFileItem": {
     "properties": {
      "created_at": {
@@ -15637,18 +16754,64 @@
       "title": "Id",
       "type": "string"
      },
+     "media_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Media Type"
+     },
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "progress": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Progress"
+     },
+     "size_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Size Bytes"
      },
      "source": {
       "enum": [
        "export",
        "report",
-       "delivery"
+       "delivery",
+       "georef",
+       "brief"
       ],
       "title": "Source",
       "type": "string"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
      }
     },
     "required": [
@@ -15660,6 +16823,134 @@
      "download_url"
     ],
     "title": "GeneratedFileItem",
+    "type": "object"
+   },
+   "GeneratedFileMember": {
+    "additionalProperties": false,
+    "description": "group 成员（download 资格逐成员授权）。",
+    "properties": {
+     "download_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Download Url"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "media_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Media Type"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "role": {
+      "default": "data",
+      "title": "Role",
+      "type": "string"
+     },
+     "sha256": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sha256"
+     },
+     "size_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Size Bytes"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "GeneratedFileMember",
+    "type": "object"
+   },
+   "GeneratedFileStatus": {
+    "description": "交付生命周期投影（权威推导，不本地持久化）。",
+    "enum": [
+     "ready",
+     "pending",
+     "verifying",
+     "failed",
+     "cancelled",
+     "expired",
+     "superseded",
+     "stale",
+     "corrupt",
+     "unavailable",
+     "unknown"
+    ],
+    "title": "GeneratedFileStatus",
+    "type": "string"
+   },
+   "GeneratedFilesPageMeta": {
+    "additionalProperties": false,
+    "description": "扩展目录响应的元信息（additive；旧客户端可忽略）。",
+    "properties": {
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Cursor"
+     },
+     "snapshot_hint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Snapshot Hint"
+     },
+     "total_estimate": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total Estimate"
+     }
+    },
+    "title": "GeneratedFilesPageMeta",
     "type": "object"
    },
    "GeoJSONExportRequest": {
@@ -18726,6 +20017,21 @@
       "default": false,
       "title": "Cancellable",
       "type": "boolean"
+     },
+     "child_status": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Child Status"
      },
      "created_at": {
       "anyOf": [
@@ -32600,6 +33906,33 @@
     "title": "SessionFeaturePageResponse",
     "type": "object"
    },
+   "SessionGeneratedFilesPageResponse": {
+    "description": "扩展目录端点响应（items 与旧契约同形，meta additive）。",
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/GeneratedFileItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GeneratedFilesPageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "SessionGeneratedFilesPageResponse",
+    "type": "object"
+   },
    "SessionGeneratedFilesResponse": {
     "properties": {
      "items": {
@@ -42885,6 +44218,376 @@
     "tags": [
      "认证",
      "认证"
+    ]
+   }
+  },
+  "/api/v1/batch-runs/plan": {
+   "post": {
+    "description": "只读计划（零写）。需源会话归属（refs 是会话私有数据）。",
+    "operationId": "plan_batch_run_api_v1_batch_runs_plan_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BatchRunRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BatchPlanResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Plan Batch Run",
+    "tags": [
+     "批量生产",
+     "批量生产"
+    ]
+   }
+  },
+  "/api/v1/batch-runs/submit": {
+   "post": {
+    "description": "计划 + 提交（幂等）。计划 typed 拒绝 400；提交回 durable job。",
+    "operationId": "submit_batch_run_route_api_v1_batch_runs_submit_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BatchRunRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BatchSubmitResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Submit Batch Run Route",
+    "tags": [
+     "批量生产",
+     "批量生产"
+    ]
+   }
+  },
+  "/api/v1/batch-runs/{job_id}": {
+   "get": {
+    "description": "批次详情：JobView + 有界 child 投影 + 汇总预览（非属主 404）。",
+    "operationId": "get_batch_run_api_v1_batch_runs__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BatchRunDetailResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Batch Run",
+    "tags": [
+     "批量生产",
+     "批量生产"
+    ]
+   }
+  },
+  "/api/v1/batch-runs/{job_id}/children": {
+   "get": {
+    "description": "child 实例分页（权威 = workflow_instances 批次指针列）。",
+    "operationId": "list_batch_run_children_api_v1_batch_runs__job_id__children_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "default": 1,
+       "minimum": 1,
+       "title": "Page",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "child_key",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 96,
+       "title": "Child Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BatchChildrenPageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Batch Run Children",
+    "tags": [
+     "批量生产",
+     "批量生产"
+    ]
+   }
+  },
+  "/api/v1/batch-runs/{job_id}/children/{child_key}/retry": {
+   "post": {
+    "description": "选择性重试单 child（父批次终态才可用；新 attempt + 新 receipt）。",
+    "operationId": "retry_batch_child_api_v1_batch_runs__job_id__children__child_key__retry_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "child_key",
+      "required": true,
+      "schema": {
+       "title": "Child Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BatchChildRetryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Retry Batch Child",
+    "tags": [
+     "批量生产",
+     "批量生产"
     ]
    }
   },
@@ -69332,6 +71035,40 @@
    "post": {
     "description": "接收 GeoJSON 数据并持久化为可下载文件。",
     "operationId": "export_geojson_api_v1_export_geojson_post",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Session Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -70520,6 +72257,749 @@
     "summary": "Result",
     "tags": [
      "字段计算"
+    ]
+   }
+  },
+  "/api/v1/files/batch-collection": {
+   "post": {
+    "description": "受控组包收取：逐文件权威授权 → ZIP_STORED 传输包 → 短时票据。\n\n逐项 accepted/rejected 如实返回；无半成品（任一整体超限 → 不发包）。\narchive_url 是给**已授权调用方**的短时票据（与单文件票据同信任级），\n不落日志面、不给 LLM。",
+    "operationId": "create_batch_collection_api_v1_files_batch_collection_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BatchCollectionRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BatchCollectionResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Batch Collection",
+    "tags": [
+     "生成文件目录 (GOAL-20261130-02)",
+     "生成文件目录 (GOAL-20261130-02)"
+    ]
+   }
+  },
+  "/api/v1/files/batch-download": {
+   "get": {
+    "description": "整包兑换：HMAC 验签 + 进程内路径复核（无登记 = 已清理/未授权 404）。",
+    "operationId": "download_batch_archive_api_v1_files_batch_download_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "file_id",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "title": "File Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "binding",
+      "required": true,
+      "schema": {
+       "maxLength": 512,
+       "title": "Binding",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "exp",
+      "required": true,
+      "schema": {
+       "title": "Exp",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sig",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "title": "Sig",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Download Batch Archive",
+    "tags": [
+     "生成文件目录 (GOAL-20261130-02)",
+     "生成文件目录 (GOAL-20261130-02)"
+    ]
+   }
+  },
+  "/api/v1/files/detail": {
+   "get": {
+    "description": "按稳定 File ID 读取权威详情（授权在解析路径内按权威复核）。\n\n无会话级前置守卫 —— ref:export（user 自有）/ delivery（四链）等\n权威的归属面不以单一会话为锚；resolver 内统一 404 语义兜底。\n``session_id`` 仅供 georef 等按会话存储的权威作解析 hint（仍过属主校验）。",
+    "operationId": "get_generated_file_detail_api_v1_files_detail_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "file_id",
+      "required": true,
+      "schema": {
+       "maxLength": 512,
+       "title": "File Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Session Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GeneratedFileDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Generated File Detail",
+    "tags": [
+     "生成文件目录 (GOAL-20261130-02)",
+     "生成文件目录 (GOAL-20261130-02)"
+    ]
+   }
+  },
+  "/api/v1/files/download": {
+   "get": {
+    "description": "票据兑换 → 流式交付（FileResponse 继承 Range/206/416/ETag 语义）。",
+    "operationId": "redeem_download_ticket_api_v1_files_download_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "file_id",
+      "required": true,
+      "schema": {
+       "maxLength": 512,
+       "title": "File Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "binding",
+      "required": true,
+      "schema": {
+       "maxLength": 512,
+       "title": "Binding",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "exp",
+      "required": true,
+      "schema": {
+       "title": "Exp",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sig",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "title": "Sig",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "disposition",
+      "required": false,
+      "schema": {
+       "default": "attachment",
+       "title": "Disposition",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Session Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Redeem Download Ticket",
+    "tags": [
+     "生成文件目录 (GOAL-20261130-02)",
+     "生成文件目录 (GOAL-20261130-02)"
+    ]
+   }
+  },
+  "/api/v1/files/download-ticket": {
+   "post": {
+    "description": "为单个 file ref 签发短时、单资源、绑定主体的下载票据。\n\n铸造授权 = 以真实调用方身份过权威解析器（export owner / report 会话\n属主 / delivery 四链 / georef·brief 属主）。匿名会话（X-Session-Token）\n可铸造 —— 兑换用原生导航，浏览器接管进度与续传，字节不进 JS 堆。",
+    "operationId": "mint_download_ticket_api_v1_files_download_ticket_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DownloadTicketRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DownloadTicketResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Mint Download Ticket",
+    "tags": [
+     "生成文件目录 (GOAL-20261130-02)",
+     "生成文件目录 (GOAL-20261130-02)"
+    ]
+   }
+  },
+  "/api/v1/files/preview": {
+   "get": {
+    "description": "安全预览：image/pdf inline 预算直出；text 有界截断；geo 只读画像。",
+    "operationId": "preview_generated_file_api_v1_files_preview_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "file_id",
+      "required": true,
+      "schema": {
+       "maxLength": 512,
+       "title": "File Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Session Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FilePreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Preview Generated File",
+    "tags": [
+     "生成文件目录 (GOAL-20261130-02)",
+     "生成文件目录 (GOAL-20261130-02)"
+    ]
+   }
+  },
+  "/api/v1/files/projects/{project_id}": {
+   "get": {
+    "description": "项目范围可交付文件（复用项目 membership 权威 + delivery 四链）。",
+    "operationId": "list_project_generated_files_api_v1_files_projects__project_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionGeneratedFilesPageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Project Generated Files",
+    "tags": [
+     "生成文件目录 (GOAL-20261130-02)",
+     "生成文件目录 (GOAL-20261130-02)"
+    ]
+   }
+  },
+  "/api/v1/files/sessions/{session_id}": {
+   "get": {
+    "description": "会话生成文件目录（分页/过滤投影；状态从权威推导，不做第二状态机）。",
+    "operationId": "list_session_generated_files_v2_api_v1_files_sessions__session_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maximum": 500,
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Limit"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 1024,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "source",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 32,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Source"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 32,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "in": "query",
+      "name": "format",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 32,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Format"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Until"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionGeneratedFilesPageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Session Generated Files V2",
+    "tags": [
+     "生成文件目录 (GOAL-20261130-02)",
+     "生成文件目录 (GOAL-20261130-02)"
     ]
    }
   },

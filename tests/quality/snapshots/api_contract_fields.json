@@ -198,6 +198,27 @@
   "user_id": "null|string",
   "username": "null|string"
  },
+ "GET /api/v1/batch-runs/{job_id}": {
+  "__model__": "BatchRunDetailResponse",
+  "batch_meta": "object",
+  "cancel_url": "string",
+  "child_status": "array<unknown>",
+  "children_total": "integer",
+  "counts": "object",
+  "job": "object",
+  "poll_url": "string",
+  "summary": "null|object",
+  "summary_ref": "null|string"
+ },
+ "GET /api/v1/batch-runs/{job_id}/children": {
+  "__model__": "BatchChildrenPageResponse",
+  "children": "array<unknown>",
+  "job_id": "string",
+  "limit": "integer",
+  "page": "integer",
+  "total": "integer",
+  "total_returned": "integer"
+ },
  "GET /api/v1/bivariate-reliability/sessions/{session_id}/layers/{layer_id}/inspect": {
   "__model__": "BivariateInspectResponse",
   "algorithm_version": "string",
@@ -1008,6 +1029,46 @@
  "GET /api/v1/field-compute/plans": {
   "__model__": "FieldComputePlanListResponse",
   "plans": "array<FieldComputePlanOut>"
+ },
+ "GET /api/v1/files/batch-download": {
+  "__type__": "unknown"
+ },
+ "GET /api/v1/files/detail": {
+  "__model__": "GeneratedFileDetail",
+  "capabilities": "FileCapabilities",
+  "created_at": "null|number",
+  "download_url": "null|string",
+  "evidence": "FileEvidence",
+  "format": "string",
+  "id": "string",
+  "lifecycle": "FileLifecycle",
+  "media_type": "null|string",
+  "members": "array<GeneratedFileMember>",
+  "name": "string",
+  "provenance": "FileProvenance",
+  "source": "string",
+  "versions": "array<string>"
+ },
+ "GET /api/v1/files/download": {
+  "__type__": "unknown"
+ },
+ "GET /api/v1/files/preview": {
+  "__model__": "FilePreviewResponse",
+  "content": "null|string",
+  "geo": "null|object",
+  "media_type": "string",
+  "size_bytes": "integer|null",
+  "truncated": "boolean"
+ },
+ "GET /api/v1/files/projects/{project_id}": {
+  "__model__": "SessionGeneratedFilesPageResponse",
+  "items": "array<GeneratedFileItem>",
+  "meta": "GeneratedFilesPageMeta|null"
+ },
+ "GET /api/v1/files/sessions/{session_id}": {
+  "__model__": "SessionGeneratedFilesPageResponse",
+  "items": "array<GeneratedFileItem>",
+  "meta": "GeneratedFilesPageMeta|null"
  },
  "GET /api/v1/geocompute/cluster/metrics": {
   "__model__": "ClusterMetricsResponse"
@@ -1912,6 +1973,7 @@
   "background_job_ids": "array<string>",
   "cancel_requested_at": "null|string",
   "cancellable": "boolean",
+  "child_status": "array<object>|null",
   "created_at": "null|string",
   "error": "null|string",
   "finished_at": "null|string",
@@ -2254,6 +2316,39 @@
   "refresh_token": "null|string",
   "token_type": "string",
   "user": "UserInfo"
+ },
+ "POST /api/v1/batch-runs/plan": {
+  "__model__": "BatchPlanResponse",
+  "budget": "object",
+  "children_preview": "array<unknown>",
+  "counts": "object",
+  "data_demand": "array<unknown>",
+  "fingerprint": "string",
+  "package": "object",
+  "summary_plan": "object",
+  "warnings": "array<unknown>",
+  "zero_write": "boolean"
+ },
+ "POST /api/v1/batch-runs/submit": {
+  "__model__": "BatchSubmitResponse",
+  "cancel_url": "string",
+  "children_total": "integer",
+  "idempotent_reuse": "boolean",
+  "job_id": "string",
+  "message": "string",
+  "plan_fingerprint": "string",
+  "poll_url": "string",
+  "status": "string",
+  "success": "boolean"
+ },
+ "POST /api/v1/batch-runs/{job_id}/children/{child_key}/retry": {
+  "__model__": "BatchChildRetryResponse",
+  "child_key": "string",
+  "job_id": "string",
+  "message": "string",
+  "poll_url": "string",
+  "status": "string",
+  "success": "boolean"
  },
  "POST /api/v1/bivariate-reliability/sessions/{session_id}/layers/{layer_id}/commit": {
   "__model__": "BivariateExpressionReceipt",
@@ -3292,6 +3387,25 @@
   "__model__": "FieldComputeCancelResponse",
   "cancelled": "boolean",
   "plan_id": "string"
+ },
+ "POST /api/v1/files/batch-collection": {
+  "__model__": "BatchCollectionResponse",
+  "accepted": "array<BatchCollectionItem>",
+  "archive_expires_at": "integer|null",
+  "archive_omitted": "boolean",
+  "archive_url": "null|string",
+  "rejected": "array<BatchCollectionItem>",
+  "total_bytes": "integer"
+ },
+ "POST /api/v1/files/download-ticket": {
+  "__model__": "DownloadTicketResponse",
+  "expires_at": "integer",
+  "filename": "string",
+  "inline_downgraded": "boolean",
+  "media_type": "null|string",
+  "range_requests": "boolean",
+  "size_bytes": "integer|null",
+  "ticket_url": "string"
  },
  "POST /api/v1/geocompute/cluster/ledger/limits": {
   "__model__": "LedgerLimitsResponse"

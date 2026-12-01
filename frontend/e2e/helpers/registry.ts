@@ -282,6 +282,14 @@ export const JOURNEYS: JourneyEntry[] = [
     modes: ['mock'],
     owner: 'goal-raster-cube-live-window',
   },
+  {
+    id: 'j52',
+    file: 'journeys/j52-generated-files.journey.ts',
+    title: '生成文件目录：生命周期可见性 / 票据原生下载 / 批量收取',
+    smoke: true,
+    modes: ['mock'],
+    owner: 'goal-20261130-02-generated-files',
+  },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

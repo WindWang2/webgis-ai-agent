@@ -923,7 +923,16 @@ def _write_export_file(filepath: str, content: bytes) -> None:
 
 
 @router.post("/export/geojson", tags=["地图制图"], response_model=GeoJSONExportResponse)
-async def export_geojson(req: GeoJSONExportRequest, _user: dict = Depends(get_current_user_with_version)) -> GeoJSONExportResponse:
+async def export_geojson(
+    req: GeoJSONExportRequest,
+    _user: dict = Depends(get_current_user_with_version),
+    # GOAL-20261130-02（ADR-0211 同款可选导出会话）：在场且属主校验通过时
+    # 记录 ref:export/<file>.geojson 血缘 —— 此前 GeoJSON 成品只能在下载
+    # 链可达、会话生成文件目录不可见（_EXPORT_NAME_RE 扩展名漏点）。
+    session_id: Optional[str] = None,
+    owner_token: Optional[str] = Depends(get_owner_token),
+    db: AsyncSession = Depends(get_async_db),
+) -> GeoJSONExportResponse:
     """接收 GeoJSON 数据并持久化为可下载文件。"""
     data = req.geojson
     if not isinstance(data, dict):
@@ -955,6 +964,21 @@ async def export_geojson(req: GeoJSONExportRequest, _user: dict = Depends(get_cu
 
     # 审计 P0：记录文件所有权
     await _publish_export_owner(filename, _user["user_id"])
+
+    # GOAL-20261130-02：会话在场时记录血缘（增值，绝不阻断导出）。
+    if session_id:
+        try:
+            await _record_lineage(
+                filename, "geojson",
+                session_id=session_id,
+                user_id=_user.get("user_id", "unknown"),
+                owner_token=owner_token,
+                db=db,
+                title=str(req.filename or "")[:80],
+            )
+        except Exception:  # noqa: BLE001 — 增值披露
+            logger.warning("[export] geojson lineage recording errored file=%s",
+                           filename, exc_info=True)
 
     return GeoJSONExportResponse(
         filename=filename,

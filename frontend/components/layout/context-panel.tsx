@@ -35,6 +35,7 @@ import {
   Store,
   Cpu,
   Target,
+  Layers3,
   Maximize2,
   Minimize2,
 } from 'lucide-react';
@@ -71,6 +72,8 @@ import { ModelOpsTab } from '@/components/sidebar/modelops/modelops-tab';
 import TemporalNetworkPanel from '@/components/network/temporal-network-panel';
 import { ModelBuilderTab } from '@/components/model-builder/model-builder-tab';
 import { SamplingAccuracyPanel } from '@/components/sidebar/sampling-accuracy/sampling-accuracy-panel';
+// 批量生产工作台（GOAL-20261130-05 WP4b，append-only 注册行）。
+import { BatchRunPanel } from '@/components/batch/batch-run-panel';
 import { PanelErrorBoundary } from '@/components/layout/panel-error-boundary';
 import { BottomSheet } from '@/components/layout/bottom-sheet';
 import type { LayoutMode } from '@/lib/hooks/use-layout-mode';
@@ -172,6 +175,8 @@ const PANEL_META: Record<string, PanelMeta> = {
   modelops: { icon: Cpu },
   // 概率抽样调查与精度核查工作台（append-only 注册行）。
   survey: { icon: Target },
+  // 批量生产工作台（GOAL-20261130-05 WP4b，append-only 注册行）。
+  batch: { icon: Layers3 },
 };
 
 export function ContextPanel({
@@ -493,6 +498,12 @@ export function ContextPanel({
               <TasksTab sessionId={sessionId} ownerToken={ownerToken} />
             </PanelErrorBoundary>
           )}
+          {/* 批量生产工作台（GOAL-20261130-05 WP4b）：预检→提交→监控一体面板。 */}
+          {activeTab === 'batch' && (
+            <PanelErrorBoundary label={t('panel.boundary.batch')}>
+              <BatchRunPanel sessionId={sessionId} ownerToken={ownerToken} />
+            </PanelErrorBoundary>
+          )}
           {activeTab === 'results' && (
             <PanelErrorBoundary label={t('panel.boundary.results')}>
               <ResultsTab sessionId={sessionId} ownerToken={ownerToken} onSend={onSend} />
@@ -652,6 +663,12 @@ export function ContextPanel({
         {activeTab === 'tasks' && (
           <PanelErrorBoundary label={t('panel.boundary.tasks')}>
             <TasksTab sessionId={sessionId} ownerToken={ownerToken} />
+          </PanelErrorBoundary>
+        )}
+        {/* 批量生产工作台（GOAL-20261130-05 WP4b）：预检→提交→监控一体面板。 */}
+        {activeTab === 'batch' && (
+          <PanelErrorBoundary label={t('panel.boundary.batch')}>
+            <BatchRunPanel sessionId={sessionId} ownerToken={ownerToken} />
           </PanelErrorBoundary>
         )}
         {/* ADR-0142：运维控制台（ops-console-v9）。 */}
