@@ -84,9 +84,13 @@ api-docs.md + 2 快照，双方均加性，合并后重跑生成器即可）。
   本线文件 0 error。
 - 性能：1k descriptors anchored 重编译 ~1.5s（预算 2.5s）；编译期间
   generation 读 p95 <1ms（预算 50ms）。
-- 未跑：真实 LLM（无凭据，stub 车道为仓库既定替代）、Playwright
-  （本线无新浏览器面）、全量 22k pytest（按 lane 精选，差异用 master
-  对照法归属）。
+- 真实服务/浏览器：成都小学+地图 stub-LLM journey 1 passed；G39 raster
+  sampling 在真实 redislite Redis + Celery worker + pyarrow GeoParquet
+  环境 1 passed；j51 Playwright 在真实 FastAPI + Pi pool + Chromium
+  1 passed（digest 对账/键盘/暗色/390px）。
+- 未跑：真实 LLM（无凭据，stub 车道为仓库既定替代）、全量 22k pytest
+  （按 lane 精选，差异用 master 对照法归属）。cube window journey 在
+  master 基线同 verdict 失败（非本线回归；第二栅格域由 G39 满足）。
 
 ## baseline 失败（master 同环境复现，非本线回归）
 
@@ -115,6 +119,19 @@ R2（全新独立复审：最终 diff 重读 + 反例攻击 + 核心测试交叉
 - 后续（不阻塞）：manifest 惰性编译对全局单例时序的依赖可在
   init_tools 幂等化后根治；PackageRegistry deprecate 的组织级审计事件
   可复用既有 audit 通道。
+
+## 核心验收逐项结论
+
+| 项 | 结论 | 证据 |
+|---|---|---|
+| A stable 双源核验/pin/doctor | **PASS** | releases API + tags 均为 v1.7.0 `fb0fe8235`；gitlink 不变；pi_doctor 六域 PASS |
+| B 新增/同名变更/移除 generation；旧代写 fail-closed | **PASS** | D1/D2 red→green；同名 schema/权限翻 generation；撤销 typed UNKNOWN_TOOL；旧 echo MISMATCH |
+| C 多 worker 不误杀/不越权/无双执行 | **PASS** | pool=2 A/B/C 测试；R2 12 反例攻击；同代不重复回收 |
+| D native discovery/codemode 统一 dispatch/跨租户拒绝 | **PASS** | 既有 discovery/codemode 车道 + epoch 真实进程 journey；跨 turn/scope/token 负例 |
+| E 两条 GIS 旅程 + 模型生命周期 | **PASS** | 成都小学/地图 1 passed；G39 真实栅格 1 passed；user model publish→run→deprecate→typed reject 1 passed |
+| F UI/诊断 pending/stale/unknown/秘密不泄漏 | **PASS** | runtime/digest/技能响应 + 运维卡；真实浏览器 1 passed；指纹不渲染断言 |
+| G stop/recovery/continuation/provider 回归/资源 | **PASS（baseline 失败已归属）** | 584 核心 + 3251 受影响车道；1k descriptors 编译 ~1.5s/读 p95 <1ms；baseline 清单见 TESTS.md |
+| H review + PR | **PASS** | R1 25 项处置；R2 独立复审/反例/跨线核验；本 PR |
 
 ## 证据
 
