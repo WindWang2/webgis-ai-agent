@@ -70,7 +70,7 @@ G34 既有纸面作者模型（`MapSpec.layout.print_layout`）现在是可交�
 
 ## 审查
 
-R1：三名独立 reviewer 发现 29 项 correctness/security/UI/性能问题，已全部修复并复验（详见 `REVIEW_R1.md`）。R2 正在进行交叉复审。
+R1：三名独立 reviewer 发现 29 项 correctness/security/UI/性能问题，已全部修复并复验（详见 `REVIEW_R1.md`）。R2 交叉复审发现额外 session 绑定/HTTP 契约/页语义/rebase 同页合并问题，正在修复并复验；当前不得视为 ready。
 
 已知资源边界：HTTP 取消保证取消后不持久化；PDF WeasyPrint 线程与已启动 rsvg 子进程不能被强制终止，取消延迟到当前渲染步骤结束。
 
