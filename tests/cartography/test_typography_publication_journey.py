@@ -227,6 +227,7 @@ async def test_measured_typography_cross_format_publication_journey(profile: str
         receipt = await service.submit_export(session_id, fmt=fmt, dpi=150)
         assert receipt["success"] is True, (profile, fmt, receipt)
         assert receipt["checksum"]
+        assert receipt["verification"]["ok"] is True, receipt["verification"]
         exported[fmt] = _read_export(receipt["filename"])
 
     width_mm, height_mm = PAGE_PROFILES[profile]
@@ -261,3 +262,29 @@ async def test_measured_typography_cross_format_publication_journey(profile: str
     document = await mapspec_store.get_mapspec(session_id)
     assert document is not None
     assert int((await service.inspect(session_id))["mapspec_revision"]) == revision
+
+
+async def test_missing_glyph_is_disclosed_in_preview_and_real_artifact_evidence():
+    session_id, revision, _count = await _seed("a4_landscape")
+    applied = await service.apply(
+        session_id,
+        {"operations": [{
+            "op": "set_text", "component_ids": ["title"],
+            "text": {"mode": "literal", "value": "成都学校分布😀"},
+        }]},
+        expected_revision=revision,
+    )
+    assert applied["committed"] is True, applied
+
+    preview = await service.preview(session_id, dpi=150, include_svg=False)
+    assert preview["success"] is True, preview
+    assert any(item.get("code") == "MISSING_GLYPHS" for item in preview["warnings"])
+
+    exported = await service.submit_export(session_id, fmt="svg", dpi=150)
+    assert exported["success"] is True, exported
+    rows = exported["verification"]["rows"]
+    coverage = next(row for row in rows if row["check"] == "typography_font_coverage")
+    assert coverage["ok"] is False and coverage["severity"] == "warning"
+    assert coverage["detail"]["component_id"] == "title"
+    assert coverage["detail"]["missing_glyphs"] == ["😀"]
+    assert coverage["detail"]["measure_source"] == "fontTools:cmap+hmtx"

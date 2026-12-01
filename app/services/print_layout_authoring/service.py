@@ -21,6 +21,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.lib.cartography.export_acceptance import (
+    ArtifactCheckRow, ArtifactVerification, verify_export_artifact,
+)
 from app.lib.cartography.print_layout_schema import (
     MAX_ATLAS_PAGES, PRINT_LAYOUT_SCHEMA_VERSION, PRINT_RENDER_PATH,
     empty_print_layout, validate_print_layout,
@@ -585,6 +588,78 @@ def _paper_for(plan: Dict[str, Any], page_id: str) -> tuple:
             float(paper.get("height_mm") or 210.0))
 
 
+def _typography_artifact_verification(
+    fmt: str, payload: bytes, receipt: Dict[str, Any],
+) -> ArtifactVerification:
+    """既有产物实测 + 有界排版证据行（不新建验收体系）。"""
+    base = verify_export_artifact(fmt, payload)
+    rows = list(base.rows)
+    boxes = receipt.get("component_boxes_mm") or {}
+    for text in (receipt.get("text") or [])[:32]:
+        component_id = str(text.get("component_id") or "")
+        font = text.get("font") if isinstance(text.get("font"), dict) else {}
+        missing = list(font.get("missing_glyphs") or [])[:8]
+        issues = list(font.get("issues") or [])[:8]
+        if missing or issues:
+            rows.append(ArtifactCheckRow(
+                "typography_font_coverage", False,
+                {
+                    "component_id": component_id,
+                    "frame_mm": boxes.get(component_id),
+                    "missing_glyphs": missing,
+                    "font_issues": issues,
+                    "measure_source": "fontTools:cmap+hmtx",
+                    "suggested_action": "选择覆盖所需字符的受控字体或简化文本",
+                },
+                severity="warning",
+            ))
+        if text.get("truncated"):
+            rows.append(ArtifactCheckRow(
+                "typography_text_truncated", False,
+                {
+                    "component_id": component_id,
+                    "frame_mm": boxes.get(component_id),
+                    "truncated_lines": text.get("truncated_lines"),
+                    "measure_source": "fontTools:cmap+hmtx",
+                    "suggested_action": "扩大组件框、换行或改用 overflow_policy=expand",
+                },
+            ))
+    for legend in (receipt.get("legend") or [])[:32]:
+        if legend.get("complete") is not False and legend.get("status") != "blocked":
+            continue
+        rows.append(ArtifactCheckRow(
+            "typography_legend_incomplete", False,
+            {
+                "component_id": legend.get("component_id"),
+                "entries_total": legend.get("entries_total"),
+                "entries_rendered": legend.get("entries_rendered"),
+                "measure_source": "print_layout:legend_layout",
+                "suggested_action": "扩大图例、增加列数或启用合法续排",
+            },
+        ))
+    for diagnostic in (receipt.get("diagnostics") or [])[:32]:
+        if diagnostic.get("code") != "glyph_or_sprite_missing":
+            continue
+        rows.append(ArtifactCheckRow(
+            "typography_label_glyph_missing", False,
+            {
+                "layer_id": diagnostic.get("layer_id"),
+                "detail": diagnostic.get("detail"),
+                "measure_source": "fontTools:cmap+hmtx",
+                "suggested_action": "更换注记字段/文字或选择覆盖字符的字体",
+            },
+            severity="warning",
+        ))
+    rows = rows[:16]
+    return ArtifactVerification(
+        format=fmt,
+        ok=all(row.ok for row in rows if row.severity != "warning"),
+        checksum=base.checksum,
+        size_bytes=base.size_bytes,
+        rows=tuple(rows),
+    )
+
+
 async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
                         page_id: str = "", cancel_event: Any = None,
                         asset_identity: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -672,6 +747,8 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
     if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
         return {"success": False, "status": "cancelled", "code": "CANCELLED"}
     manifest["checksum"] = hashlib.sha256(payload).hexdigest()
+    verification = _typography_artifact_verification(fmt, payload, receipt)
+    manifest["verification"] = verification.to_dict()
     artifact = {"bytes": payload, "media_type": media, "extension": ext,
                 "manifest": manifest}
     from app.services.mixed_map_export import persist_mixed_export
@@ -688,6 +765,7 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
         "manifest_url": delivered.get("manifest_url"),
         "filename": delivered.get("filename"),
         "checksum": manifest["checksum"],
+        "verification": verification.to_dict(),
         "print_layout": receipt,
     }
 
