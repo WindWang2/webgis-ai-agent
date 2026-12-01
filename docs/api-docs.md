@@ -10,7 +10,6 @@
 - [认证 Auth](#认证-auth)
 - [对话 Chat（SSE 流式）](#对话-chatsse-流式)
 - [统一任务中心 /tasks/jobs（ADR-0052）](#统一任务中心-tasksjobsadr-0052)
-- [有界参数批次生产 /batch-runs（ADR-0313）](#有界参数批次生产-batch-runsadr-0313)
 - [内存任务与 Celery 任务 /tasks](#内存任务与-celery-任务-tasks)
 - [图层数据零拷贝提取 /layers](#图层数据零拷贝提取-layers)
 - [栅格图片 /sessions/{sid}/raster](#栅格图片-sessionssidraster)
@@ -140,19 +139,6 @@ event: done
 id: 7
 data: {"session_id": "my-session"}
 ```
-
-## 有界参数批次生产 /batch-runs（ADR-0313）
-
-对一个**已发布 GIS 模型**提交有限的多区域/多时段/多参数实例清单（上限 100），一次提交、逐实例状态/取消/选择性重试、可审阅汇总。父对象 = 统一任务中心的 durable job（kind=`batch_production`）；child = workflow 实例行（`batch_job_id`/`batch_child_key` 指针列，0111 迁移）——子实例状态权威仍在 workflow runtime，父只是派生投影。
-
-- `POST /api/v1/batch-runs/plan` — **只读计划（零写）**：发布包解析、逐 child 参数裁决、输入 ref 源会话可读性、#2286 需求态、预算与 32-hex 计划指纹。
-- `POST /api/v1/batch-runs/submit` — 幂等提交（同指纹回同一 job）。需已认证用户 + 源会话归属。
-- `GET /api/v1/batch-runs/{job_id}` — 父 job + 有界 child 状态投影（≤50）+ 汇总（成功分母只计真实 succeeded、每 child 取最新 attempt；跨 child 求和仅在 `region_disjoint` 且全部度量齐全时给出）+ 汇总 ref。
-- `GET /api/v1/batch-runs/{job_id}/children` — child 实例分页（权威 = workflow_instances 指针列；非属主 404）。
-- `POST /api/v1/batch-runs/{job_id}/children/{child_key}/retry` — 选择性重试单 child（父批次终态才可用；新 attempt，历史 receipt 不覆写）。
-- 取消/整体重试复用 `/tasks/jobs` 既有端点。
-
-失败策略：`continue_independent`（默认）| `stop_on_fatal`（权限/未发布/数据不可读类阻断后停排新 child）。何时用批次 vs what-if（scenario harness）vs atlas（多页图册）见 ADR-0313。
 
 ## 统一任务中心 /tasks/jobs（ADR-0052）
 

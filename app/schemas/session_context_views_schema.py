@@ -156,6 +156,11 @@ class SessionRuntimeResponse(BaseModel):
     #: （estimated plan_budget 分列 actual vendor contextUsage）。
     #: 检查点缺席/存储不可用 → available=false + reason（不伪造）。
     continuation: Dict[str, Any] = Field(default_factory=dict)
+    #: GOAL-20261130-01 WP5：能力代际状态（**用户级有界投影** —— 只两个闭词
+    #: 表状态词 ``surface_state``/``config_state``，不含指纹、worker 计数、
+    #: 路径；admin 细节在 /metrics/digest 的 pi_capability_epoch 段）。
+    #: 桥缺席 → available=false + reason（不伪造）。
+    capability_epoch: Dict[str, Any] = Field(default_factory=dict)
 
 
 # ── G43 上下文资料视图 ────────────────────────────────────────────────────

@@ -374,6 +374,19 @@ async def get_session_runtime(
             vendor_diagnostics = {"available": False, "reason": "diagnostics_unavailable"}
             logger.debug("[session-runtime] vendor diagnostics unavailable", exc_info=True)
 
+    # GOAL-20261130-01 WP5：能力代际状态（用户级有界投影 —— 只两个闭词表状
+    # 态词，无指纹/worker 计数；见 pi_capability_epoch.session_epoch_summary）。
+    # 桥缺席 → 如实 available=false（不伪造 up_to_date）。
+    capability_epoch: dict = {"available": False, "reason": "bridge_unavailable"}
+    if bridge is not None:
+        try:
+            from app.services.chat.pi_capability_epoch import session_epoch_summary
+
+            capability_epoch = {"available": True, **session_epoch_summary(bridge)}
+        except Exception:  # noqa: BLE001 — 观测面绝不阻断运行时聚合视图
+            capability_epoch = {"available": False, "reason": "epoch_unavailable"}
+            logger.debug("[session-runtime] epoch projection unavailable", exc_info=True)
+
     return SessionRuntimeResponse(
         session_id=session_id,
         turns=summary.get("recent_turns", []),
@@ -382,6 +395,7 @@ async def get_session_runtime(
         provider_health=health_view,
         vendor_session_stats=vendor_stats,
         vendor_diagnostics=vendor_diagnostics,
+        capability_epoch=capability_epoch,
         continuation=await _continuation_view(
             session_id, vendor_stats=vendor_stats, revalidate=revalidate,
         ),

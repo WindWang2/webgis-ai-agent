@@ -383,8 +383,20 @@ async def upload_skill(
             await asyncio.to_thread(Path(file_path).unlink, missing_ok=True)
             raise HTTPException(status_code=503, detail="技能完整性锁不可写，技能未获批准")
 
-    # 重新加载
+    # 重新加载（能力代际：先取 before —— load_skills 内部会做 anchored 刷新）
+    try:
+        from app.services.chat.pi_tool_spec import current_registry_generation
+
+        _gen_before = current_registry_generation()
+    except Exception:  # noqa: BLE001 — 观测面绝不阻断
+        _gen_before = ""
     await asyncio.to_thread(load_skills, get_registry(), skills_dir)
+    try:
+        from app.services.chat.pi_capability_epoch import refresh_evidence
+
+        _epoch_evidence = refresh_evidence(_gen_before, current_registry_generation())
+    except Exception:  # noqa: BLE001 — 观测面绝不阻断
+        _epoch_evidence = None
     # Issue #399: 显式 RCE 警示 —— 该文件将在主进程内被 importlib.exec_module
     # 执行（等同 RCE）。AST deny-list 只是防御纵深，不是安全边界；记录上传者
     # 便于审计追溯。
@@ -404,6 +416,7 @@ async def upload_skill(
         security="warning: skill code executes in-process via importlib.exec_module "
         "(RCE-equivalent if malicious); AST deny-list is defense-in-depth, "
         "not a sandbox",
+        capability_epoch=_epoch_evidence,
     )
 
 @router.post("/skills/refresh", response_model=RefreshSkillsResponse)
@@ -411,5 +424,17 @@ async def refresh_skills(_user: dict = Depends(require_admin)) -> RefreshSkillsR
     if settings.is_production():
         raise HTTPException(status_code=403, detail="生产技能请通过审核后的镜像统一发布")
     """手动触发技能刷新（admin only）"""
+    try:
+        from app.services.chat.pi_tool_spec import current_registry_generation
+
+        _gen_before = current_registry_generation()
+    except Exception:  # noqa: BLE001 — 观测面绝不阻断
+        _gen_before = ""
     await asyncio.to_thread(load_skills, get_registry())
-    return RefreshSkillsResponse(status="ok")
+    try:
+        from app.services.chat.pi_capability_epoch import refresh_evidence
+
+        _epoch_evidence = refresh_evidence(_gen_before, current_registry_generation())
+    except Exception:  # noqa: BLE001 — 观测面绝不阻断
+        _epoch_evidence = None
+    return RefreshSkillsResponse(status="ok", capability_epoch=_epoch_evidence)

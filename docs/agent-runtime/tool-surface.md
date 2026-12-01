@@ -158,3 +158,58 @@ descriptor_enrichment / static_analysis 四个高吞吐角色按白名单过滤�
 测试锚点（新增）：`tests/unit/test_pi_surface_budget.py`、
 `tests/unit/test_pi_input_gate.py`、`tests/unit/test_pi_surface_metrics.py`、
 `tests/unit/test_pi_surface_parity.py`。
+
+## 能力代际治理（GOAL-20261130-01，2026-11-30）
+
+**事实源**：工具面代际 = runtime manifest fingerprint（`pi_tool_spec.
+current_registry_generation`，v5 投影含每工具 descriptor 全契约摘要）；
+模型配置代际 = `model_config.config_generation()`。worker 侧 spawn 锚定
+字段在 rpc client（`spawn_surface_generation` / `spawn_config_generation`）。
+状态投影（闭词表 `up_to_date / stale / pending / blocked / unknown /
+unavailable`）在 `app/services/chat/pi_capability_epoch.py` —— 只读，
+不是第二权威。
+
+**生效语义（新增/升级/撤销工具与技能）**
+
+1. 动态注册（技能上传 `POST /config/skills/upload`、`POST /config/skills/refresh`、
+   `refresh_skill_surface` 工具、扩展投影变化）会重算权威 manifest
+   （anchored refresh；`PI_CAPABILITY_EPOCH_REFRESH=0` 可关闭回到旧行为）；
+2. generation 变化后，**下一 turn 边界**既有回收路径自动 stop+start 该
+   worker（`PI_SURFACE_HOT_RECYCLE` 默认 ON；在飞 turn 一律延迟，绝不
+   杀活回合）；
+3. 换代前旧 dump 上的调用：未注册工具在执行真相处 typed
+   `UNKNOWN_TOOL`；schema/权限漂移的 echo 对拍 typed
+   `SURFACE_FINGERPRINT_MISMATCH`（fail-closed）—— 撤销即生效，不依赖
+   worker 重启；
+4. 模型包弃用：`webgis_model_builder_deprecate`（published → deprecated，
+   幂等标注、不可逆）；弃用版本 `resolve(require_published)` typed
+   `MODEL_NOT_PUBLISHED`，同 id 新版本发布即可绕行。
+
+**可见性**
+
+- 用户级：`GET /chat/sessions/{id}/runtime` 的 `capability_epoch` 块
+  （只两个状态词，无指纹）；`refresh_skill_surface` 的
+  `native_schema_layer.mode` 如实回答"何时对模型可见"；
+- 运维级：`GET /api/v1/metrics/digest` 的 `pi_capability_epoch` 段
+  （每 worker surface/config 状态 + 有界变更历史 ring，容量 ≤32、
+  digest 只出最近 16 条；指纹只出
+  前缀）；前端「系统健康 → Pi 能力代际」卡消费同源。
+
+**监控阈值（同环境基线，越界即排查）**
+
+| 指标 | 预算 | 依据 |
+|---|---|---|
+| 1k descriptors anchored 重编译 | p95 ≤ 2.5s | `tests/benchmarks/test_pi_capability_epoch_perf.py` |
+| 编译期间 generation 读 | p95 ≤ 50ms（旧代快照，不阻塞） | 同上（缓存命中无锁直读；编译期间非阻塞旧代快照） |
+| 同代重复回收 | 0 次（同 generation 不 recycle） | `tests/unit/test_pi_surface_refresh.py` |
+| surface_recycles | 仅随真实代变化 +1（按 reason 可归因） | digest `pi_surface.surface_recycles` |
+
+**未知代际应对**：任一侧无代事实（v2 dump / `PI_TOOL_ABI=0` / manifest
+不可用）→ 状态 `unknown`，回收 fail-open 不触发、观测面不谎报 —— 按住
+`pi_doctor --json` 的 surface/vendor 域与 digest 段对账后再操作。
+
+**回滚**：`PI_CAPABILITY_EPOCH_REFRESH=0`（停止 anchored 重算）+
+`PI_SURFACE_HOT_RECYCLE=0`（停止自动换代）恢复 master 行为；
+`PI_TOOL_ABI=0` 为整面回退（v2 dump）。测试锚点：
+`tests/unit/test_pi_capability_epoch*.py`、
+`tests/integration/test_pi_capability_epoch_journey.py`（PI_JOURNEY_E2E=1）。

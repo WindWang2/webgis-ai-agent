@@ -600,6 +600,7 @@
  "GET /api/v1/chat/sessions/{session_id}/runtime": {
   "__model__": "SessionRuntimeResponse",
   "budget": "object",
+  "capability_epoch": "object",
   "continuation": "object",
   "provider_health": "object",
   "session_id": "string",
@@ -2905,10 +2906,12 @@
  },
  "POST /api/v1/config/skills/refresh": {
   "__model__": "RefreshSkillsResponse",
+  "capability_epoch": "null|object",
   "status": "string"
  },
  "POST /api/v1/config/skills/upload": {
   "__model__": "SkillUploadResponse",
+  "capability_epoch": "null|object",
   "filename": "string",
   "security": "string",
   "status": "string"

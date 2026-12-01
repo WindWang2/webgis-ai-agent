@@ -22,11 +22,14 @@ import {
   getReadyProbe,
   getVersionInfo,
   getDetailedStatus,
+  getMetricsDigest,
   type DetailedStatus,
   type HealthBasic,
   type VersionInfo,
   type ComponentHealth,
+  type MetricsDigest,
 } from '@/lib/api/system-health';
+import { PiCapabilityEpochCard } from './pi-capability-epoch-card';
 import { listJobs } from '@/lib/api/jobs';
 import { useBoundedPoll } from '@/lib/hooks/use-cluster-poll';
 import { useClusterMetrics } from '@/lib/hooks/use-cluster-metrics';
@@ -96,6 +99,13 @@ export function SystemHealthPanel({
     },
   });
   const globalMetrics = useClusterMetrics({ ownerToken, pollIntervalMs: 15_000 });
+  // GOAL-20261130-01 WP5：Pi 能力代际（admin；digest 的 additive 段，30s 有界轮询）
+  const epochDigest = useBoundedPoll<MetricsDigest>({
+    enabled: canViewDetails,
+    resetKey: identity,
+    pollIntervalMs: 30_000,
+    fetcher: (signal) => getMetricsDigest({ signal }),
+  });
 
   const channels = useMemo(
     () =>
@@ -225,6 +235,13 @@ export function SystemHealthPanel({
           reason={t('failureTaxonomyRemediationledgerHttpP0')}
         />
       </OpsCard>
+
+      {/* Pi 能力代际（GOAL-20261130-01 WP5；admin 只读投影，加性接线） */}
+      <PiCapabilityEpochCard
+        digest={epochDigest.data?.pi_capability_epoch ?? null}
+        status={epochDigest.status}
+        channel={!canViewDetails ? 'admin-required' : epochDigest.data ? 'live' : epochDigest.error ? 'error' : 'loading'}
+      />
 
       {/* 通道自检 */}
       <OpsCard

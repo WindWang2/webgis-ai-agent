@@ -31340,6 +31340,18 @@
      }
     ],
     "properties": {
+     "capability_epoch": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Capability Epoch"
+     },
      "status": {
       "title": "Status",
       "type": "string"
@@ -34542,6 +34554,11 @@
       "title": "Budget",
       "type": "object"
      },
+     "capability_epoch": {
+      "additionalProperties": true,
+      "title": "Capability Epoch",
+      "type": "object"
+     },
      "continuation": {
       "additionalProperties": true,
       "title": "Continuation",
@@ -36011,6 +36028,18 @@
      }
     ],
     "properties": {
+     "capability_epoch": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Capability Epoch"
+     },
      "filename": {
       "title": "Filename",
       "type": "string"

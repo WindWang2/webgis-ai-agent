@@ -16,7 +16,7 @@ import {
 } from '@/test/fixtures/health-fixtures';
 import { clusterMetricsFixture } from '@/test/fixtures/geocompute-fixtures';
 
-function stubFetch(map: { health?: unknown; ready?: unknown; detailed?: unknown; version?: unknown; jobs?: unknown; metrics?: unknown }) {
+function stubFetch(map: { health?: unknown; ready?: unknown; detailed?: unknown; version?: unknown; jobs?: unknown; metrics?: unknown; digest?: unknown }) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -29,6 +29,22 @@ function stubFetch(map: { health?: unknown; ready?: unknown; detailed?: unknown;
       if (url.pathname === '/api/v1/version') return json(map.version ?? versionInfoFixture);
       if (url.pathname === '/api/v1/tasks/jobs') return json(map.jobs ?? activeJobsFixture);
       if (url.pathname === '/api/v1/geocompute/cluster/metrics') return json(map.metrics ?? clusterMetricsFixture);
+      if (url.pathname === '/api/v1/metrics/digest') return json(map.digest ?? {
+        success: true,
+        tool_metrics: {},
+        spatial_cache: {},
+        harness_enabled: false,
+        harness_metrics: {},
+        pi_capability_epoch: {
+          pool: {
+            workers: [{ worker: 0, alive: true, turn_in_flight: false,
+              surface: { spawned: 'a', current: 'a', state: 'up_to_date' },
+              config: { spawned: 'a', current: 'a', state: 'up_to_date' } }],
+            worker_count: 1, hot_recycle_enabled: true, anchored_refresh_enabled: true,
+          },
+          recent_transitions: [],
+        },
+      });
       throw new Error(`no route: ${url.pathname}`);
     }),
   );
@@ -46,6 +62,9 @@ describe('SystemHealthPanel（P5）', () => {
     expect(within(screen.getByTestId('ops-health-components')).getByRole('status')).toHaveTextContent('需管理员权限');
     expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/status/detailed'))).toHaveLength(0);
     expect(screen.getByTestId('ops-health-components')).not.toHaveTextContent('db');
+    // 非 admin：代际卡显示权限态且不轮询 digest
+    expect(screen.getByTestId('ops-pi-capability-epoch')).toHaveTextContent('需管理员权限');
+    expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/metrics/digest'))).toHaveLength(0);
   });
 
   it('健康卡：状态 / 就绪 / runtime / 版本', async () => {
@@ -109,4 +128,13 @@ describe('SystemHealthPanel（P5）', () => {
     expect(screen.getByText('/tasks/jobs（owner 域）')).toBeInTheDocument();
     expect(screen.getByText('/cluster/metrics（全局）')).toBeInTheDocument();
   });
+
+  it('admin：能力代际卡消费 digest 并显示真实 worker 状态', async () => {
+    stubFetch({});
+    render(<SystemHealthPanel ownerToken="tok" />);
+    await waitFor(() => expect(screen.getByTestId('pi-epoch-worker-0')).toHaveTextContent('up_to_date'));
+    expect(screen.getByTestId('ops-pi-capability-epoch')).toHaveTextContent('Pi 能力代际');
+    expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/metrics/digest')).length).toBeGreaterThan(0);
+  });
+
 });

@@ -380,6 +380,62 @@ class ModelAuthoringService:
             "findings": [f.to_bounded() for f in findings],
         }
 
+    async def deprecate_model(
+        self, *, model_slug: str, version: str, owner_scope: str,
+    ) -> Dict[str, Any]:
+        """弃用已发布版本（D6，GOAL-20261130-01）：published → deprecated。
+
+        PackageRegistry 的 PKG_DEPRECATED 词表 #2277 起就绪、无服务入口 ——
+        本方法是该词表的最小消费面（与 publish 同授权边界；无草稿/指针耦合
+        —— 弃用是包层事实）。语义：
+
+        - 不存在/未发布/owner 不符 → typed MODEL_NOT_PUBLISHED（按实拒绝）；
+        - 已 deprecated → 幂等成功（already_deprecated=True 如实标注）；
+        - 不可逆：无 undeprecate；同 id 新版本 publish 即可绕行（semver）。
+        """
+        pkg_id = f"umodel_{model_slug}"[:64]
+        row = await asyncio.to_thread(
+            self.registry.resolve, pkg_id, owner_scope=owner_scope,
+            version=version)
+        if row is None:
+            raise ModelAuthoringError(
+                "MODEL_NOT_PUBLISHED",
+                f"{model_slug}@{version} not found")
+        if row.get("status") == "deprecated":
+            # 幂等：重复弃用如实标注（不做第二次状态翻转）。
+            return {
+                "model_slug": model_slug,
+                "package_id": row["package_id"],
+                "version": row["version"],
+                "status": "deprecated",
+                "already_deprecated": True,
+            }
+        if row.get("status") != "published":
+            raise ModelAuthoringError(
+                "MODEL_NOT_PUBLISHED",
+                f"{model_slug}@{version} is not published (status="
+                f"{row.get('status')!r}); only published versions can be "
+                "deprecated")
+        deprecated = await asyncio.to_thread(
+            self.registry.deprecate, pkg_id, row["version"],
+            owner_scope=owner_scope)
+        if deprecated is None:
+            raise ModelAuthoringError(
+                "DEPRECATE_FAILED",
+                f"{model_slug}@{version} not deprecable in current state")
+        # F7（R1-B）：前置检查已见 published；registry.deprecate 现在对
+        # "并发先手已翻转"回读返回行而非 None —— 本调用无论自身 UPDATE
+        # 还是并发先手完成翻转，都如实返回成功（语义等价，不再 typed
+        # DEPRECATE_FAILED 误报）。already_deprecated=True 仅出自上方
+        # 的 pre-check 早退路径（调用前即已弃用）。
+        return {
+            "model_slug": model_slug,
+            "package_id": deprecated["package_id"],
+            "version": deprecated["version"],
+            "status": deprecated.get("status", "deprecated"),
+            "already_deprecated": False,
+        }
+
     # ── 实例化 / 运行（既有 runtime adapter）──────────────────────────
 
     async def instantiate_model(
