@@ -17,6 +17,7 @@ export const PUBLICATION_FONT_FILE = 'NotoSansSC-Regular-subset.ttf';
 const PUBLICATION_FONT_URL = `/fonts/${PUBLICATION_FONT_FILE}`;
 const MAX_FONT_B64_BYTES = 4 * 1024 * 1024;
 const MAX_CMAP_GROUPS = 16_384;
+const IGNORABLE_COVERAGE_CHARACTER = /[\p{Mark}\p{Cf}\p{Cc}]/u;
 
 let cachedB64: string | null | undefined;
 let cachedCoverageB64: string | null = null;
@@ -218,7 +219,8 @@ export function publicationGlyphCoverage(
     const seen = new Set<number>();
     for (const character of text) {
       const codePoint = character.codePointAt(0)!;
-      if (seen.has(codePoint) || /\s/u.test(character) || rangeContains(ranges, codePoint)) continue;
+      if (seen.has(codePoint) || /\s/u.test(character)
+        || IGNORABLE_COVERAGE_CHARACTER.test(character) || rangeContains(ranges, codePoint)) continue;
       seen.add(codePoint);
       missing.push(character);
       if (missing.length >= limit) break;

@@ -96,6 +96,9 @@ describe('publicationGlyphCoverage', () => {
     expect(publicationGlyphCoverage(realFontB64, '学校😀𠀀')).toEqual({
       status: 'missing', missing: ['😀', '𠀀'],
     });
+    expect(publicationGlyphCoverage(realFontB64, 'e\u0301 A\uFE0F')).toEqual({
+      status: 'verified', missing: [],
+    });
   });
 
   it('returns unverified for corrupt or absent font bytes', () => {
