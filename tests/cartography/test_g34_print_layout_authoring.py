@@ -203,6 +203,22 @@ def test_t02_versioned_model_rejects_unknown_version_and_fields():
     assert parse_print_layout(plan).version == PRINT_LAYOUT_SCHEMA_VERSION
 
 
+@pytest.mark.parametrize("profile", ["a4_portrait", "a3_portrait"])
+def test_default_print_layout_is_valid_for_portrait_profiles(profile):
+    plan = empty_print_layout(profile)
+    verdict = validate_print_layout(plan)
+    assert verdict.ok, [(issue.code, issue.component_id) for issue in verdict.issues]
+
+
+def test_default_title_requests_an_available_embedded_weight():
+    plan = empty_print_layout()
+    title = next(component for component in plan["components"] if component["id"] == "title")
+    font_id = title["typography"]["font_id"]
+    resolved = resolve_font(font_id, weight=title["typography"]["weight"])
+    assert resolved["available"] is True
+    assert resolved["issues"] == [], "默认标题不应请求内置字体不存在的 bold"
+
+
 def test_t03_units_golden_parity_and_four_planes():
     corpus = units_corpus()
     stored = json.loads(GOLDEN_UNITS.read_text(encoding="utf-8"))

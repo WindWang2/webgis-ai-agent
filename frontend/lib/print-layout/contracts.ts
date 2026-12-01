@@ -174,7 +174,7 @@ export function defaultPrintLayout(): PrintLayoutV1 {
     template_version: 0,
     components: [
       comp('title', 'title', { x: 15, y: 10, width: 180, height: 18 }, {
-        typography: { ...DEFAULT_TYPOGRAPHY, size_pt: 18, weight: 'bold', align: 'center' },
+        typography: { ...DEFAULT_TYPOGRAPHY, size_pt: 18, weight: 'normal', align: 'center' },
         text: {
           mode: 'binding', value: '', binding: 'map_title', format: 'plain',
           missing_placeholder: '〔数据缺失〕',
