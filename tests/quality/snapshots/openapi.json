@@ -1608,6 +1608,78 @@
     "title": "AudioNarrative",
     "type": "object"
    },
+   "AuthorContextBody": {
+    "description": "WP3：UI 发布的纸面编辑现场（有界；Agent 只读，不能写）。",
+    "properties": {
+     "draft_dirty": {
+      "default": false,
+      "title": "Draft Dirty",
+      "type": "boolean"
+     },
+     "page_id": {
+      "default": "",
+      "maxLength": 128,
+      "title": "Page Id",
+      "type": "string"
+     },
+     "revision_seen": {
+      "default": 0,
+      "minimum": 0.0,
+      "title": "Revision Seen",
+      "type": "integer"
+     },
+     "selected_ids": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Selected Ids",
+      "type": "array"
+     },
+     "sequence": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sequence"
+     },
+     "session_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "AuthorContextBody",
+    "type": "object"
+   },
+   "AuthorContextClearBody": {
+    "description": "DELETE 可选 body：UI 关闭前已发布的最高序号。",
+    "properties": {
+     "sequence": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sequence"
+     }
+    },
+    "title": "AuthorContextClearBody",
+    "type": "object"
+   },
    "AutofixRequest": {
     "properties": {
      "crs": {
@@ -26226,9 +26298,11 @@
       "type": "array"
      },
      "locks": {
-      "additionalProperties": true,
+      "items": {
+       "type": "string"
+      },
       "title": "Locks",
-      "type": "object"
+      "type": "array"
      },
      "mapspec_revision": {
       "anyOf": [
@@ -26332,9 +26406,11 @@
     "description": "真实待导出页清单（planner 消费面）。",
     "properties": {
      "binding_changed": {
-      "default": false,
+      "items": {
+       "type": "string"
+      },
       "title": "Binding Changed",
-      "type": "boolean"
+      "type": "array"
      },
      "disabled_pages": {
       "items": {
@@ -26653,16 +26729,11 @@
       "type": "array"
      },
      "locks": {
-      "anyOf": [
-       {
-        "additionalProperties": true,
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Locks"
+      "items": {
+       "type": "string"
+      },
+      "title": "Locks",
+      "type": "array"
      },
      "message": {
       "anyOf": [
@@ -42818,6 +42889,18 @@
       "maxLength": 128,
       "title": "Page Id",
       "type": "string"
+     },
+     "plan": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Plan"
      },
      "session_id": {
       "maxLength": 128,
@@ -84292,6 +84375,172 @@
      }
     ],
     "summary": "Apply",
+    "tags": [
+     "纸面版式工作台",
+     "纸面版式工作台"
+    ]
+   }
+  },
+  "/api/v1/print-layout/author-context": {
+   "delete": {
+    "operationId": "clear_author_context_api_v1_print_layout_author_context_delete",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sequence",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sequence"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/AuthorContextClearBody"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Clear Author Context",
+    "tags": [
+     "纸面版式工作台",
+     "纸面版式工作台"
+    ]
+   },
+   "post": {
+    "description": "UI 显式发布编辑现场（选择/页/草稿存在性）。\n\n只进进程内有界注册表，供 inspect / Pi 工具 / situation 投影读取；\n不持久化、不进 MapSpec、Agent 无写入口。body.session_id 必须与\n已通过所有权守卫的 query session 一致，禁止跨会话注入编辑现场。",
+    "operationId": "publish_author_context_api_v1_print_layout_author_context_post",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AuthorContextBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Publish Author Context",
     "tags": [
      "纸面版式工作台",
      "纸面版式工作台"

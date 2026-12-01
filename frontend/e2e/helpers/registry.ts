@@ -290,6 +290,14 @@ export const JOURNEYS: JourneyEntry[] = [
     modes: ['mock'],
     owner: 'goal-20261130-02-generated-files',
   },
+  {
+    id: 'j54',
+    file: 'journeys/j54-print-layout-direct.journey.ts',
+    title: '纸面直接交互：拖动/键盘 nudge 最小 op CAS、Esc 取消、草稿预览、导出、暗色（mock 档；real 档见集成旅程）',
+    smoke: true,
+    modes: ['mock'],
+    owner: 'goal-carto-direct-authoring',
+  },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

@@ -321,15 +321,48 @@ class PrintTemplate(_Closed):
         return self
 
 
+def _validated_override_patch(raw: Any, model: type[BaseModel], field: str) -> Any:
+    """Validate an override patch without materializing omitted defaults.
+
+    Full component models provide the closed vocabulary and value bounds. Only
+    explicitly supplied keys are retained, so ``align=right`` does not silently
+    reset an 18pt base title to the model's 12pt default after parse/model_dump.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError(f"{field} override must be an object")
+    allowed = set(model.model_fields)
+    if len(raw) > len(allowed) or set(raw) - allowed:
+        raise ValueError(f"{field} override contains unknown fields")
+    validated = model.model_validate(raw)
+    return {key: getattr(validated, key) for key in raw}
+
+
 class PrintComponentOverride(_Closed):
     """页级覆写：只覆盖本领域字段（frame/typography/text/legend/visible）。"""
 
     component_id: str = Field(min_length=1, max_length=128)
     frame: Optional[PrintFrameMm] = None
-    typography: Optional[PrintTypography] = None
-    text: Optional[PrintTextSpec] = None
-    legend: Optional[PrintLegendLayout] = None
+    typography: Optional[Dict[str, Any]] = None
+    text: Optional[Dict[str, Any]] = None
+    legend: Optional[Dict[str, Any]] = None
     visible: Optional[bool] = None
+
+    @field_validator("typography", mode="before")
+    @classmethod
+    def _validate_typography_patch(cls, value: Any) -> Any:
+        return _validated_override_patch(value, PrintTypography, "typography")
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _validate_text_patch(cls, value: Any) -> Any:
+        return _validated_override_patch(value, PrintTextSpec, "text")
+
+    @field_validator("legend", mode="before")
+    @classmethod
+    def _validate_legend_patch(cls, value: Any) -> Any:
+        return _validated_override_patch(value, PrintLegendLayout, "legend")
 
 
 class PrintPage(_Closed):
@@ -388,6 +421,22 @@ class PrintLayoutV1(_Closed):
             raise ValueError("print_layout component ids must be unique")
         return self
 
+    @model_validator(mode="after")
+    def _valid_page_override_ids(self) -> "PrintLayoutV1":
+        known = {c.id for c in self.components}
+        for page in self.atlas.pages:
+            seen: set[str] = set()
+            for override in page.overrides:
+                cid = override.component_id
+                if cid in seen:
+                    raise ValueError(
+                        f"duplicate override component_id {cid!r} on page {page.page_id!r}")
+                seen.add(cid)
+                if cid not in known:
+                    raise ValueError(
+                        f"orphan override component_id {cid!r} on page {page.page_id!r}")
+        return self
+
 
 # ── 显式校验入口（关闭版本 / 页边界 / 安全区 / 组件框）───────────────────
 
@@ -405,8 +454,50 @@ class PrintLayoutValidation(_Closed):
     issues: List[PrintLayoutIssue] = Field(default_factory=list)
 
 
+def _frame_geometry_issues(components: Any, width_mm: float, height_mm: float,
+                           safe_area: PrintSafeArea, *,
+                           page_id: str = "") -> List[PrintLayoutIssue]:
+    """Base/page-effective frame bounds; page errors carry the page in text."""
+    inner_w = width_mm - safe_area.left - safe_area.right
+    inner_h = height_mm - safe_area.top - safe_area.bottom
+    suffix = f" on page {page_id}" if page_id else ""
+    issues: List[PrintLayoutIssue] = []
+    for component in components or []:
+        if isinstance(component, dict):
+            frame = component.get("frame") or {}
+            component_id = str(component.get("id") or "")
+            x, y = float(frame.get("x") or 0.0), float(frame.get("y") or 0.0)
+            width = float(frame.get("width") or 0.0)
+            height = float(frame.get("height") or 0.0)
+        else:
+            frame = component.frame
+            component_id = component.id
+            x, y, width, height = frame.x, frame.y, frame.width, frame.height
+        right, bottom = x + width, y + height
+        if right > width_mm + 0.01 or bottom > height_mm + 0.01:
+            issues.append(PrintLayoutIssue(
+                code="PRINT_LAYOUT_FRAME_OUTSIDE_PAPER",
+                message=(f"frame {x},{y},{width},{height} exceeds "
+                         f"{width_mm}x{height_mm}mm{suffix}"),
+                component_id=component_id))
+        elif (x < safe_area.left - 0.01 or y < safe_area.top - 0.01
+              or right > width_mm - safe_area.right + 0.01
+              or bottom > height_mm - safe_area.bottom + 0.01):
+            issues.append(PrintLayoutIssue(
+                code="PRINT_LAYOUT_FRAME_OUTSIDE_SAFE_AREA",
+                message=(f"frame breaches safe area (printable "
+                         f"{inner_w}x{inner_h}mm){suffix}"),
+                component_id=component_id, severity="warning"))
+    return issues
+
+
 def validate_print_layout(raw: Any) -> PrintLayoutValidation:
-    """校验作者计划；未知版本/未知字段/越界返回 typed issues，绝不静默接受。"""
+    """校验作者计划；未知版本/未知字段/越界返回 typed issues，绝不静默接受。
+
+    页级 paper_profile 会改变物理纸面；因此除基础组件外，还逐个校验
+    启用页的 override 生效组件。只校验 plan.components 会让“基础 A4
+    合法、A4 纵向页被截断”的页面通过预览/导出。
+    """
     if not isinstance(raw, dict):
         return PrintLayoutValidation(ok=False, issues=[
             PrintLayoutIssue(code="PRINT_LAYOUT_NOT_OBJECT", message="print_layout must be an object")])
@@ -419,9 +510,12 @@ def validate_print_layout(raw: Any) -> PrintLayoutValidation:
             )])
     try:
         plan = PrintLayoutV1.model_validate(raw)
-    except Exception as ex:  # pydantic ValidationError + ValueError
+    except Exception as ex:  # noqa: BLE001 - pydantic ValidationError + ValueError
         return PrintLayoutValidation(ok=False, version=str(ver), issues=[
             PrintLayoutIssue(code="PRINT_LAYOUT_INVALID", message=str(ex)[:512])])
+
+    from app.lib.cartography.publication_ir import PAGE_PROFILES
+    from app.services.print_layout_authoring.pages import apply_page_overrides
 
     issues: List[PrintLayoutIssue] = []
     w, h = plan.paper.width_mm, plan.paper.height_mm
@@ -431,19 +525,33 @@ def validate_print_layout(raw: Any) -> PrintLayoutValidation:
         issues.append(PrintLayoutIssue(
             code="PRINT_LAYOUT_SAFE_AREA_EXCEEDS_PAPER",
             message="safe area leaves no printable area"))
-    for c in plan.components:
-        f = c.frame
-        if f.right > w + 0.01 or f.bottom > h + 0.01:
+    issues.extend(_frame_geometry_issues(plan.components, w, h, sa))
+
+    # model_dump 只用于本地校验，不回写 raw：存量计划字节保持原样。
+    plan_dict = plan.model_dump(mode="json", exclude_none=True)
+    pages_by_id = {str(p.get("page_id") or ""): p
+                   for p in plan_dict["atlas"]["pages"]}
+    for page in plan.atlas.pages:
+        if page.enabled is False:
+            continue
+        page_w, page_h = w, h
+        profile = str(page.paper_profile or "")
+        if profile and profile != "custom":
+            wanted = PAGE_PROFILES.get(profile)
+            if wanted is not None:
+                page_w, page_h = float(wanted[0]), float(wanted[1])
+        page_inner_w = page_w - sa.left - sa.right
+        page_inner_h = page_h - sa.top - sa.bottom
+        if page_inner_w <= 0 or page_inner_h <= 0:
             issues.append(PrintLayoutIssue(
-                code="PRINT_LAYOUT_FRAME_OUTSIDE_PAPER",
-                message=f"frame {f.x},{f.y},{f.width},{f.height} exceeds {w}x{h}mm",
-                component_id=c.id))
-        elif (f.x < sa.left - 0.01 or f.y < sa.top - 0.01
-              or f.right > w - sa.right + 0.01 or f.bottom > h - sa.bottom + 0.01):
-            issues.append(PrintLayoutIssue(
-                code="PRINT_LAYOUT_FRAME_OUTSIDE_SAFE_AREA",
-                message=f"frame breaches safe area (printable {inner_w}x{inner_h}mm)",
-                component_id=c.id, severity="warning"))
+                code="PRINT_LAYOUT_SAFE_AREA_EXCEEDS_PAPER",
+                message=(f"safe area leaves no printable area on page {page.page_id} "
+                         f"({page_w}x{page_h}mm)")))
+        effective = apply_page_overrides(
+            plan_dict.get("components") or [], pages_by_id[str(page.page_id)])
+        issues.extend(_frame_geometry_issues(
+            effective, page_w, page_h, sa, page_id=page.page_id))
+
     if len(plan.components) == 0:
         issues.append(PrintLayoutIssue(
             code="PRINT_LAYOUT_NO_COMPONENTS",

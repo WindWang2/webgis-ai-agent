@@ -693,6 +693,8 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/print-layout/apply` | Apply | PrintLayoutProposalReceipt |
 | `POST` | `/api/v1/print-layout/preview` | Preview | PrintLayoutPreviewResponse |
 | `POST` | `/api/v1/print-layout/export` | Export | PrintLayoutExportResponse |
+| `POST` | `/api/v1/print-layout/author-context` | Publish Author Context | object |
+| `DELETE` | `/api/v1/print-layout/author-context` | Clear Author Context | object |
 | `POST` | `/api/v1/print-layout/templates` | Templates | PrintLayoutProposalReceipt |
 
 ### 双变量与可靠性作者工作台
@@ -1787,6 +1789,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：875（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：877（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

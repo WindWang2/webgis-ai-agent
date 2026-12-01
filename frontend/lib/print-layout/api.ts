@@ -88,6 +88,9 @@ export interface PreviewResult {
   receipt?: Record<string, unknown>;
   warnings?: Array<Record<string, unknown>>;
   dpi?: number;
+  /** WP3：draft（只读草稿编译）| committed（默认；旧行为逐字节不变）。 */
+  plan_source?: 'draft' | 'committed';
+  plan_fingerprint?: string;
 }
 
 export interface ExportResult {
@@ -141,6 +144,34 @@ export function postApply(ctx: PrintLayoutApiContext, body: Record<string, unkno
   return apiFetch<ApplyResult>(`/api/v1/print-layout/apply${q(ctx)}`, {
     ...opts(ctx), method: 'POST', body,
   });
+}
+
+/** WP3：UI 显式发布纸面编辑现场（有界；Agent 只读）。失败静默（现场非关键）。 */
+/** 清除编辑现场（关闭/会话切换）；失败静默。 */
+export function deleteAuthorContext(
+  ctx: { sessionId: string; ownerToken: string | null }, sequence?: number,
+): void {
+  const suffix = sequence === undefined ? '' : `&sequence=${encodeURIComponent(String(sequence))}`;
+  void apiFetch<Record<string, unknown>>(`/api/v1/print-layout/author-context${q(ctx)}${suffix}`, {
+    ...opts(ctx), method: 'DELETE',
+  }).catch(() => { /* absent 是诚实语义 */ });
+}
+
+export function postAuthorContext(
+  ctx: PrintLayoutApiContext, payload: {
+    pageId: string; selectedIds: string[]; revisionSeen: number; draftDirty: boolean;
+    sequence?: number;
+  },
+): void {
+  void apiFetch<Record<string, unknown>>(`/api/v1/print-layout/author-context${q(ctx)}`, {
+    ...opts(ctx), method: 'POST',
+    body: JSON.stringify({
+      session_id: ctx.sessionId, page_id: payload.pageId,
+      selected_ids: payload.selectedIds.slice(0, 32),
+      revision_seen: payload.revisionSeen, draft_dirty: payload.draftDirty,
+      sequence: payload.sequence,
+    }),
+  }).catch(() => { /* 编辑现场缺席是诚实语义；发布失败不打扰用户 */ });
 }
 
 export function postPreview(ctx: PrintLayoutApiContext, body: Record<string, unknown>) {

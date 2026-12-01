@@ -12,9 +12,11 @@ from __future__ import annotations
 import asyncio
 import copy
 import hashlib
+import json
 import re
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -30,7 +32,7 @@ from app.services.print_layout_authoring.fonts import (
     FONT_IDS, font_asset_version, font_resource_status,
 )
 from app.services.print_layout_authoring.pages import (
-    page_plan, sync_pages,
+    page_numbering, page_plan, sync_pages,
 )
 from app.services.print_layout_authoring.units import (
     clamp_dpi, mm_to_sample_px, units_corpus,
@@ -41,6 +43,16 @@ from app.services.print_layout_authoring.validate import (
 
 MAX_PREVIEW_BYTES = 8 * 1024 * 1024
 MAX_EXPORT_BYTES = 50 * 1024 * 1024
+
+# PNG 栅格化是内存放大点：rsvg 会按 w×h 解码像素。采用严格、可解释的
+# 上限：32MP 允许 A3@300dpi（约 25.3MP），拒绝 A2 及以上高 DPI；SVG 输入
+# 沿用预览 8MiB，PNG 文件 32MiB；整个进程最多 2 个 rsvg 子进程，超额立即
+# 返回 busy，避免线程池/子进程堆积。
+MAX_PNG_DECODED_PIXELS = 32_000_000
+MAX_PNG_SVG_BYTES = 8 * 1024 * 1024
+MAX_PNG_FILE_BYTES = 32 * 1024 * 1024
+MAX_PNG_RENDER_CONCURRENCY = 2
+_PNG_RENDER_SEMAPHORE = threading.BoundedSemaphore(MAX_PNG_RENDER_CONCURRENCY)
 
 
 class PrintLayoutServiceError(Exception):
@@ -155,13 +167,19 @@ async def inspect(session_id: str, *, sync_planner: bool = False,
     from app.services.print_layout_authoring.pages import page_numbering
 
     numbering = page_numbering(plan)
+    # WP3：作者上下文投影（UI 显式发布的编辑现场；缺席=None，不猜）。
+    from app.services.print_layout_authoring import author_context
+
+    revision = await _spec_revision(session_id, mapspec)
     return {
         "success": True, "status": "configured",
         "schema_version": plan.get("version"),
         "plan": plan,
         "locks": locks,
-        "mapspec_revision": await _spec_revision(session_id, mapspec),
+        "mapspec_revision": revision,
         "font_asset_version": font_asset_version(),
+        "author_context": author_context.project(
+            session_id, plan, locks, current_revision=revision),
         "validation": {
             "ok": verdict.ok,
             "issues": [{"code": i.code, "message": i.message, "severity": i.severity,
@@ -221,6 +239,73 @@ async def prepare_pages(session_id: str, atlas: Any = None) -> Dict[str, Any]:
     }
 
 
+def _page_validation_issue(issue: Dict[str, Any], default_page_id: str) -> Dict[str, Any]:
+    """Attach the real page identity to a typed validation issue."""
+    out = dict(issue)
+    message = str(out.get("message") or "")
+    page_id = default_page_id
+    marker = " on page "
+    if marker in message:
+        page_id = message.split(marker, 1)[1].split(" (", 1)[0]
+    out["page_id"] = page_id
+    return out
+
+
+def _validate_candidate_all_pages(mapspec: Dict[str, Any], plan: Dict[str, Any],
+                                  *, dpi: int) -> Dict[str, Any]:
+    """Validate base plus every enabled page's effective authoring semantics.
+
+    ``validate_authoring(page_id=...)`` resolves the same page overrides used by
+    preview/export for text, font, legend and map-slot checks; model validation
+    inside it also rechecks effective frame bounds. Issues are aggregated with
+    explicit page_id so a bad page cannot be hidden by a valid base plan.
+    """
+    base = validate_authoring(mapspec, plan, dpi=dpi)
+    errors: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, Any]] = []
+    seen_errors: set[str] = set()
+    seen_warnings: set[str] = set()
+
+    def add(bucket: List[Dict[str, Any]], seen: set[str],
+            issue: Dict[str, Any], page_id: str) -> None:
+        normalized = _page_validation_issue(issue, page_id)
+        key = json.dumps(normalized, ensure_ascii=False, sort_keys=True, default=str)
+        if key not in seen:
+            seen.add(key)
+            bucket.append(normalized)
+
+    for issue in base["errors"]:
+        add(errors, seen_errors, issue, "")
+    for issue in base["warnings"]:
+        add(warnings, seen_warnings, issue, "")
+
+    numbering = page_numbering(plan)
+    for row in numbering["toc"]:
+        page_id = str(row["page_id"])
+        report = validate_authoring(
+            mapspec, plan, dpi=dpi, page_id=page_id,
+            page_number=int(row["page_number"]),
+            page_count=int(numbering["page_count"]),
+        )
+        for issue in report["errors"]:
+            add(errors, seen_errors, issue, page_id)
+        for issue in report["warnings"]:
+            add(warnings, seen_warnings, issue, page_id)
+    pages = [{
+        "page_id": str(row["page_id"]),
+        "ok": not any(i.get("page_id") == str(row["page_id"]) for i in errors),
+        "error_count": sum(i.get("page_id") == str(row["page_id"]) for i in errors),
+        "warning_count": sum(i.get("page_id") == str(row["page_id"]) for i in warnings),
+    } for row in numbering["toc"]]
+    return {
+        **base,
+        "ok": not errors,
+        "errors": errors,
+        "warnings": warnings,
+        "pages": pages,
+    }
+
+
 def _evaluate(mapspec: Dict[str, Any], plan: Dict[str, Any],
               ops: Any, *, dpi: int = 300,
               allow_empty: bool = False) -> Dict[str, Any]:
@@ -245,7 +330,7 @@ def _evaluate(mapspec: Dict[str, Any], plan: Dict[str, Any],
                 "code": result["issues"][0]["code"] if result["issues"] else "INVALID_PROPOSAL",
                 "issues": result["issues"], "changes": [], "skipped_locked": []}
     candidate = result["plan"]
-    report = validate_authoring(mapspec, candidate, dpi=dpi)
+    report = _validate_candidate_all_pages(mapspec, candidate, dpi=dpi)
     first_error = next((e for e in report["errors"] if e), {})
     return {
         "success": True, "status": "validated" if report["ok"] else "blocked",
@@ -363,10 +448,18 @@ async def apply(session_id: str, proposal: Dict[str, Any], *,
 
 async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
                   include_svg: bool = False,
-                  cancel_event: Any = None) -> Dict[str, Any]:
+                  cancel_event: Any = None,
+                  plan_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """纸面预览：真实编译一页，返回有界回执（+ 可选 SVG 供 UI 使用）。
 
     取消 / 字体资源不可用 → 明确终态，绝不返回虚假 completed。
+
+    ``plan_override``（WP3 additive）：**只读草稿预览** —— UI 传本地草稿
+    计划时，服务端对该计划做同一套校验 + 编译，但**零持久化**（不进
+    MapSpec store、不产生 mutation、不影响 CAS）。回执带
+    ``plan_source="draft"`` 与 plan fingerprint，与 committed 预览明确
+    区分，绝不拿旧 SVG 冒充新草稿已经渲染。缺省路径（None）行为与
+    旧版本逐字节一致。
     """
     def _cancelled() -> bool:
         return bool(cancel_event is not None and getattr(cancel_event, "is_set",
@@ -376,6 +469,20 @@ async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
         return {"success": False, "status": "cancelled", "code": "CANCELLED"}
     mapspec = await load_mapspec(session_id)
     plan = plan_of(mapspec)
+    plan_source = "committed"
+    if plan_override is not None:
+        verdict = validate_print_layout(plan_override)
+        if not verdict.ok:
+            return {
+                "success": False, "status": "blocked",
+                "code": "PRINT_LAYOUT_INVALID",
+                "plan_source": "draft",
+                "issues": [{"code": i.code, "message": i.message,
+                            "severity": i.severity, "component_id": i.component_id}
+                           for i in verdict.issues],
+            }
+        plan = copy.deepcopy(plan_override)
+        plan_source = "draft"
     if plan is None:
         return {"success": False, "status": "not_configured",
                 "code": "PRINT_LAYOUT_NOT_CONFIGURED"}
@@ -416,6 +523,7 @@ async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
     out: Dict[str, Any] = {
         "success": True, "status": "preview_ready", "committed": False,
         "page_id": page_id, "dpi": dpi_i,
+        "plan_source": plan_source,
         "paper_mm": {"width": pw, "height": ph},
         "sample_px": {"width": round(mm_to_sample_px(pw, dpi_i)),
                       "height": round(mm_to_sample_px(ph, dpi_i))},
@@ -428,6 +536,8 @@ async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
                          "issues": c["font"]["issues"]}
                         for c in report["components"]],
     }
+    if plan_source == "draft":
+        out["plan_fingerprint"] = template_mod.template_fingerprint(plan)
     if include_svg and svg_bytes <= MAX_PREVIEW_BYTES:
         out["svg"] = comp.svg
     return out
@@ -472,6 +582,12 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
                 "message": "authoring plan required before paper export"}
     dpi_i = int(clamp_dpi(dpi))
     pw, ph = _paper_for(plan, page_id)
+    if fmt == "png":
+        try:
+            _png_sample_dimensions(pw, ph, dpi_i)
+        except PrintLayoutServiceError as ex:
+            return {"success": False, "status": "blocked", "code": ex.code,
+                    "message": ex.message}
     geo_bounds = list((mapspec.get("view") or {}).get("bounds") or [100.0, 20.0, 110.0, 30.0])
     if len(geo_bounds) != 4:
         geo_bounds = [100.0, 20.0, 110.0, 30.0]
@@ -606,6 +722,52 @@ def _with_physical_size(svg: str, width_mm: float, height_mm: float) -> str:
     return svg[:m.start()] + new_tag + svg[m.end():]
 
 
+def _png_sample_dimensions(width_mm: float, height_mm: float, dpi: int) -> tuple:
+    """Return raster dimensions or reject before rsvg allocates decoded pixels."""
+    w_px = max(1, int(round(mm_to_sample_px(width_mm, dpi))))
+    h_px = max(1, int(round(mm_to_sample_px(height_mm, dpi))))
+    if w_px * h_px > MAX_PNG_DECODED_PIXELS:
+        raise PrintLayoutServiceError(
+            "PNG_PIXEL_BUDGET_EXCEEDED",
+            f"PNG raster {w_px}x{h_px} exceeds {MAX_PNG_DECODED_PIXELS} pixels",
+            422)
+    return w_px, h_px
+
+
+def _check_png_svg_budget(svg: str) -> bytes:
+    """Bound renderer input before SVG rewriting/encoding allocates another copy."""
+    payload = svg.encode("utf-8")
+    if len(payload) > MAX_PNG_SVG_BYTES:
+        raise PrintLayoutServiceError(
+            "PNG_SVG_BUDGET_EXCEEDED",
+            f"PNG SVG input exceeds {MAX_PNG_SVG_BYTES} bytes",
+            422)
+    return payload
+
+
+def _read_png_bounded(path: Path) -> bytes:
+    """Stat then read at most cap+1 bytes, closing the stat/read TOCTOU gap."""
+    try:
+        if path.stat().st_size > MAX_PNG_FILE_BYTES:
+            raise PrintLayoutServiceError(
+                "PNG_FILE_BUDGET_EXCEEDED",
+                f"PNG output exceeds {MAX_PNG_FILE_BYTES} bytes",
+                422)
+        with path.open("rb") as fh:
+            payload = fh.read(MAX_PNG_FILE_BYTES + 1)
+    except PrintLayoutServiceError:
+        raise
+    except OSError as ex:
+        raise PrintLayoutServiceError(
+            "PNG_RENDER_FAILED", f"{type(ex).__name__}: {str(ex)[:200]}", 500) from ex
+    if len(payload) > MAX_PNG_FILE_BYTES:
+        raise PrintLayoutServiceError(
+            "PNG_FILE_BUDGET_EXCEEDED",
+            f"PNG output exceeds {MAX_PNG_FILE_BYTES} bytes",
+            422)
+    return payload
+
+
 def _svg_to_png(svg: str, width_mm: float, height_mm: float, dpi: int) -> bytes:
     """真实 rsvg-convert 栅格化（不 mock 渲染主链）。"""
     exe = "rsvg-convert"
@@ -614,34 +776,47 @@ def _svg_to_png(svg: str, width_mm: float, height_mm: float, dpi: int) -> bytes:
     if shutil.which(exe) is None:
         raise PrintLayoutServiceError("PNG_RENDERER_UNAVAILABLE",
                                       "rsvg-convert not installed", 503)
-    w_px = max(1, int(round(mm_to_sample_px(width_mm, dpi))))
-    h_px = max(1, int(round(mm_to_sample_px(height_mm, dpi))))
-    with tempfile.TemporaryDirectory(prefix="g34-png-") as td:
-        src = Path(td) / "page.svg"
-        dst = Path(td) / "page.png"
-        # G40：librsvg CLI 缩放 ≠ 内在尺寸时丢 pattern 内容（实证回归）
-        # —— 含纹理标记时改写根 width/height 为采样像素后按内在尺寸渲染
-        #（像素等价；既有无纹理页面路径与字节不变）。
-        from app.lib.cartography.symbol_asset_svg import prepare_svg_for_rasterize
-        src.write_bytes(prepare_svg_for_rasterize(
-            svg, w_px, h_px).encode("utf-8"))
-        try:
-            proc = subprocess.run(
-                [exe, "-w", str(w_px), "-h", str(h_px), "-o", str(dst), str(src)],
-                capture_output=True, timeout=60,
-            )
-        except subprocess.TimeoutExpired as ex:
-            raise PrintLayoutServiceError(
-                "PNG_RENDER_TIMEOUT", f"rsvg-convert timed out after {ex.timeout}s",
-                504) from ex
-        except OSError as ex:
-            raise PrintLayoutServiceError(
-                "PNG_RENDER_FAILED", f"{type(ex).__name__}: {str(ex)[:200]}",
-                500) from ex
-        if proc.returncode != 0 or not dst.is_file():
-            raise PrintLayoutServiceError(
-                "PNG_RENDER_FAILED", proc.stderr.decode("utf-8", "replace")[:200], 500)
-        return dst.read_bytes()
+    w_px, h_px = _png_sample_dimensions(width_mm, height_mm, dpi)
+    _check_png_svg_budget(svg)
+    if not _PNG_RENDER_SEMAPHORE.acquire(blocking=False):
+        raise PrintLayoutServiceError(
+            "PNG_RENDERER_BUSY",
+            f"PNG renderer busy (max {MAX_PNG_RENDER_CONCURRENCY} concurrent)",
+            503)
+    try:
+        with tempfile.TemporaryDirectory(prefix="g34-png-") as td:
+            src = Path(td) / "page.svg"
+            dst = Path(td) / "page.png"
+            # G40：librsvg CLI 缩放 ≠ 内在尺寸时丢 pattern 内容（实证回归）
+            # —— 含纹理标记时改写根 width/height 为采样像素后按内在尺寸渲染
+            #（像素等价；既有无纹理页面路径与字节不变）。
+            from app.lib.cartography.symbol_asset_svg import prepare_svg_for_rasterize
+            prepared = prepare_svg_for_rasterize(svg, w_px, h_px).encode("utf-8")
+            if len(prepared) > MAX_PNG_SVG_BYTES:
+                raise PrintLayoutServiceError(
+                    "PNG_SVG_BUDGET_EXCEEDED",
+                    f"PNG SVG input exceeds {MAX_PNG_SVG_BYTES} bytes",
+                    422)
+            src.write_bytes(prepared)
+            try:
+                proc = subprocess.run(
+                    [exe, "-w", str(w_px), "-h", str(h_px), "-o", str(dst), str(src)],
+                    capture_output=True, timeout=60,
+                )
+            except subprocess.TimeoutExpired as ex:
+                raise PrintLayoutServiceError(
+                    "PNG_RENDER_TIMEOUT", f"rsvg-convert timed out after {ex.timeout}s",
+                    504) from ex
+            except OSError as ex:
+                raise PrintLayoutServiceError(
+                    "PNG_RENDER_FAILED", f"{type(ex).__name__}: {str(ex)[:200]}",
+                    500) from ex
+            if proc.returncode != 0 or not dst.is_file():
+                raise PrintLayoutServiceError(
+                    "PNG_RENDER_FAILED", proc.stderr.decode("utf-8", "replace")[:200], 500)
+            return _read_png_bounded(dst)
+    finally:
+        _PNG_RENDER_SEMAPHORE.release()
 
 
 def _svg_to_pdf(svg: str, width_mm: float, height_mm: float, title: str) -> bytes:

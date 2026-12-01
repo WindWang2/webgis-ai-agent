@@ -138,8 +138,16 @@ def apply_page_overrides(components: List[Dict[str, Any]],
         if comp is None:
             continue
         for key in ("frame", "typography", "text", "legend", "visible"):
-            if key in ov and ov[key] is not None:
-                comp[key] = copy.deepcopy(ov[key])
+            if key not in ov or ov[key] is None:
+                continue
+            value = copy.deepcopy(ov[key])
+            if (key in ("typography", "text", "legend")
+                    and isinstance(comp.get(key), dict) and isinstance(value, dict)):
+                # 页 override 是补丁：未写出的字段继续继承基础组件。前端
+                # applyPageOverrides 使用同一语义，避免 UI/预览/导出分叉。
+                comp[key] = {**comp[key], **value}
+            else:
+                comp[key] = value
     return out
 
 
@@ -155,17 +163,15 @@ def page_plan(plan: Dict[str, Any], page_id: str) -> Dict[str, Any]:
         return {"found": False, "code": "PAGE_DISABLED_OR_UNKNOWN", "page_id": page_id}
     page = next((p for p in plan.get("atlas", {}).get("pages", [])
                  if str(p.get("page_id")) == page_id), {})
-    components = copy.deepcopy(plan.get("components") or [])
-    by_id = {str(c.get("id")): c for c in components}
+    components = apply_page_overrides(plan.get("components") or [], page)
+    by_id = {str(c.get("id")): c for c in plan.get("components") or []}
     applied: List[str] = []
     for ov in page.get("overrides") or []:
         cid = str(ov.get("component_id") or "")
-        c = by_id.get(cid)
-        if c is None:
+        if cid not in by_id:
             continue
         for key in ("frame", "typography", "text", "legend", "visible"):
             if key in ov and ov[key] is not None:
-                c[key] = copy.deepcopy(ov[key])
                 applied.append(f"{cid}.{key}")
     # 页级模板：只影响该页的版式（模板组件由 apply_template(page_id) 写入）
     from app.services.print_layout_authoring.template import template_scope

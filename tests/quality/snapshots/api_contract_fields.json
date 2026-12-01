@@ -112,6 +112,9 @@
   "__model__": "ModelDeleteResponse",
   "success": "boolean"
  },
+ "DELETE /api/v1/print-layout/author-context": {
+  "__type__": "unknown"
+ },
  "DELETE /api/v1/projects/artifacts/{artifact_id}/pin": {
   "__model__": "ArtifactPinResponse",
   "artifact_id": "string",
@@ -1394,7 +1397,7 @@
   "code": "null|string",
   "font_asset_version": "null|string",
   "issues": "array<object>",
-  "locks": "object",
+  "locks": "array<string>",
   "mapspec_revision": "integer|null",
   "note": "null|string",
   "numbering": "null|object",
@@ -1407,7 +1410,7 @@
  },
  "GET /api/v1/print-layout/pages": {
   "__model__": "PrintLayoutPagesResponse",
-  "binding_changed": "boolean",
+  "binding_changed": "array<string>",
   "disabled_pages": "array<object>",
   "exceeds_budget": "boolean",
   "page_budget": "integer",
@@ -3633,7 +3636,7 @@
   "correction_hint": "null|string",
   "dry_run": "boolean|null",
   "issues": "array<object>",
-  "locks": "null|object",
+  "locks": "array<string>",
   "message": "null|string",
   "mutation_revision": "integer|null",
   "plan_fingerprint": "null|string",
@@ -3644,6 +3647,9 @@
   "status": "null|string",
   "success": "boolean",
   "validation": "null|object"
+ },
+ "POST /api/v1/print-layout/author-context": {
+  "__type__": "unknown"
  },
  "POST /api/v1/print-layout/export": {
   "__model__": "PrintLayoutExportResponse",
@@ -3690,7 +3696,7 @@
   "correction_hint": "null|string",
   "dry_run": "boolean|null",
   "issues": "array<object>",
-  "locks": "null|object",
+  "locks": "array<string>",
   "message": "null|string",
   "mutation_revision": "integer|null",
   "plan_fingerprint": "null|string",
@@ -3712,7 +3718,7 @@
   "correction_hint": "null|string",
   "dry_run": "boolean|null",
   "issues": "array<object>",
-  "locks": "null|object",
+  "locks": "array<string>",
   "message": "null|string",
   "mutation_revision": "integer|null",
   "plan_fingerprint": "null|string",
