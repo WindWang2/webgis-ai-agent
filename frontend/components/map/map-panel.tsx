@@ -1487,7 +1487,7 @@ export function MapPanel({
     }
     commitSelection(features[0], point, { additive })
     const comparison = useHudStore.getState().comparison
-    if (comparison.active && comparison.panes?.left && !comparisonLeftExternal) {
+    if (comparison?.active && comparison.panes?.left && !comparisonLeftExternal) {
       recordPaneSelectionAttribution(features[0], {
         side: 'left',
         binding: comparison.panes.left,
