@@ -46,24 +46,36 @@ def composition_summary_from_events(
     - ``incomplete``：仍有 running（journal 未闭合的 turn 才可能出现）。
     """
     nodes: dict[str, dict[str, Any]] = {}   # call_id -> {depth:int, status:str}
+    # 两趟扫描：先建树（start 事件，父序无关 —— 父未到先置 provisional
+    # 深度，父后到再补链），再套终态。读取方即使给出非因果序（latest_first
+    # 尾读的原始形态）也能重建，投影对事件顺序鲁棒。
+    for event in events:
+        if str(event.get("kind") or "") != _START:
+            continue
+        call_id = _call_id_of(event)
+        if not call_id or call_id in nodes:
+            continue
+        parent = parse_parent_id(call_id)
+        depth = nodes[parent]["depth"] + 1 if parent is not None and parent in nodes else (
+            parent.count("/") + 1 if parent is not None else 0
+        )
+        nodes[call_id] = {"depth": int(depth), "status": "running"}
+        # 父未建（乱序）：为父补占位，保证子深度可读（占位随父 start 到齐
+        # 时已被占用 —— 父的 start 若后到会走 call_id in nodes 跳过，深度
+        # 由自身 id 段数决定，与子推导一致）。
+        if parent is not None and parent not in nodes:
+            nodes.setdefault(parent, {
+                "depth": parent.count("/"), "status": "running",
+            })
     unknown = 0
     for event in events:
         kind = str(event.get("kind") or "")
-        if kind not in (_START, _SUCCEEDED, _FAILED, "tool_late"):
+        if kind not in (_SUCCEEDED, _FAILED, "tool_late"):
             continue
         call_id = _call_id_of(event)
         if not call_id:
             continue
         node = nodes.get(call_id)
-        if kind == _START:
-            if node is None:
-                parent = parse_parent_id(call_id)
-                depth = (
-                    int(nodes[parent]["depth"]) + 1
-                    if parent is not None and parent in nodes else 0
-                )
-                nodes[call_id] = {"depth": depth, "status": "running"}
-            continue
         if node is None:
             unknown += 1
             continue

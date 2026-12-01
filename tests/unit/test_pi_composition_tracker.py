@@ -563,9 +563,10 @@ class TestJournalProjection:
             {"kind": "tool_failed", "causal_id": "root/9", "detail": {}},  # 无 start
         ]
         summary = composition_summary_from_events(events)
-        # ghost/1 父不在序 → 顶层；root 未闭合 → incomplete。
+        # ghost/1 父不在序 → provisional 父占位（depth 0）+ 子 depth 1；
+        # root 未闭合 → incomplete；root/9 无 start 的 end → unknown。
         assert summary["parents"] == 2
-        assert summary["nested_calls"] == 0
+        assert summary["nested_calls"] == 1
         assert summary["unknown_completions"] == 1
         assert summary["incomplete"] is True
         assert summary["incomplete_reason"] == "UNCLOSED_STEPS"
