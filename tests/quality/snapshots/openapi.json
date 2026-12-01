@@ -1680,6 +1680,141 @@
     "title": "AutofixRequest",
     "type": "object"
    },
+   "BatchAxis": {
+    "additionalProperties": false,
+    "description": "参数轴：一个已声明参数名 + 有界标量取值序列。",
+    "properties": {
+     "name": {
+      "description": "模型已声明的参数名（轴维度）",
+      "title": "Name",
+      "type": "string"
+     },
+     "values": {
+      "items": {},
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "values"
+    ],
+    "title": "BatchAxis",
+    "type": "object"
+   },
+   "BatchChildRetryResponse": {
+    "properties": {
+     "child_key": {
+      "title": "Child Key",
+      "type": "string"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+     },
+     "poll_url": {
+      "default": "",
+      "title": "Poll Url",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "job_id",
+     "child_key",
+     "status"
+    ],
+    "title": "BatchChildRetryResponse",
+    "type": "object"
+   },
+   "BatchChildSpec": {
+    "additionalProperties": false,
+    "description": "显式单 child：参数值 + 输入绑定 + 汇总维度标签。\n\n``param_values`` 键必须是模型已声明参数（存在性由 planner 对\nModelDocument 校验；本层只做形状与有界）。",
+    "properties": {
+     "input_bindings": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "title": "Input Bindings",
+      "type": "object"
+     },
+     "key": {
+      "description": "稳定 child 标识（batch 内唯一）",
+      "title": "Key",
+      "type": "string"
+     },
+     "labels": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "title": "Labels",
+      "type": "object"
+     },
+     "param_values": {
+      "additionalProperties": true,
+      "title": "Param Values",
+      "type": "object"
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "title": "BatchChildSpec",
+    "type": "object"
+   },
+   "BatchChildrenPageResponse": {
+    "properties": {
+     "children": {
+      "items": {},
+      "title": "Children",
+      "type": "array"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "limit": {
+      "title": "Limit",
+      "type": "integer"
+     },
+     "page": {
+      "title": "Page",
+      "type": "integer"
+     },
+     "total": {
+      "default": 0,
+      "description": "批次 child 实例行总数（含 attempt 链）",
+      "title": "Total",
+      "type": "integer"
+     },
+     "total_returned": {
+      "description": "本页行数",
+      "title": "Total Returned",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "job_id",
+     "total_returned",
+     "page",
+     "limit"
+    ],
+    "title": "BatchChildrenPageResponse",
+    "type": "object"
+   },
    "BatchCollectionItem": {
     "additionalProperties": false,
     "properties": {
@@ -2033,6 +2168,338 @@
      }
     },
     "title": "BatchListResponse",
+    "type": "object"
+   },
+   "BatchPlanResponse": {
+    "description": "只读计划（零写）：fingerprint 是提交幂等的事实源。",
+    "properties": {
+     "budget": {
+      "additionalProperties": true,
+      "title": "Budget",
+      "type": "object"
+     },
+     "children_preview": {
+      "items": {},
+      "title": "Children Preview",
+      "type": "array"
+     },
+     "counts": {
+      "additionalProperties": true,
+      "title": "Counts",
+      "type": "object"
+     },
+     "data_demand": {
+      "items": {},
+      "title": "Data Demand",
+      "type": "array"
+     },
+     "fingerprint": {
+      "title": "Fingerprint",
+      "type": "string"
+     },
+     "package": {
+      "additionalProperties": true,
+      "title": "Package",
+      "type": "object"
+     },
+     "summary_plan": {
+      "additionalProperties": true,
+      "title": "Summary Plan",
+      "type": "object"
+     },
+     "warnings": {
+      "items": {},
+      "title": "Warnings",
+      "type": "array"
+     },
+     "zero_write": {
+      "default": true,
+      "title": "Zero Write",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "fingerprint",
+     "package",
+     "counts",
+     "budget"
+    ],
+    "title": "BatchPlanResponse",
+    "type": "object"
+   },
+   "BatchRunDetailResponse": {
+    "properties": {
+     "batch_meta": {
+      "additionalProperties": true,
+      "title": "Batch Meta",
+      "type": "object"
+     },
+     "cancel_url": {
+      "default": "",
+      "title": "Cancel Url",
+      "type": "string"
+     },
+     "child_status": {
+      "items": {},
+      "title": "Child Status",
+      "type": "array"
+     },
+     "children_total": {
+      "default": 0,
+      "title": "Children Total",
+      "type": "integer"
+     },
+     "counts": {
+      "additionalProperties": true,
+      "title": "Counts",
+      "type": "object"
+     },
+     "job": {
+      "additionalProperties": true,
+      "title": "Job",
+      "type": "object"
+     },
+     "poll_url": {
+      "default": "",
+      "title": "Poll Url",
+      "type": "string"
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Summary"
+     },
+     "summary_ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Summary Ref"
+     }
+    },
+    "required": [
+     "job"
+    ],
+    "title": "BatchRunDetailResponse",
+    "type": "object"
+   },
+   "BatchRunRequest": {
+    "additionalProperties": false,
+    "description": "有界批次请求（REST/工具共用合同）。\n\n``children``（显式清单）与 ``axes``（维度展开）互斥；两者都空 = typed\n拒绝。``version`` 缺省 = 最新已发布版；显式给出即版本 pin。",
+    "properties": {
+     "axes": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BatchAxis"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Axes"
+     },
+     "children": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BatchChildSpec"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Children"
+     },
+     "deadline_per_child_s": {
+      "default": 300,
+      "maximum": 300.0,
+      "minimum": 1.0,
+      "title": "Deadline Per Child S",
+      "type": "integer"
+     },
+     "display_name": {
+      "default": "",
+      "maxLength": 120,
+      "title": "Display Name",
+      "type": "string"
+     },
+     "expand_mode": {
+      "default": "cartesian",
+      "enum": [
+       "cartesian",
+       "zip"
+      ],
+      "title": "Expand Mode",
+      "type": "string"
+     },
+     "failure_policy": {
+      "default": "continue_independent",
+      "enum": [
+       "continue_independent",
+       "stop_on_fatal"
+      ],
+      "title": "Failure Policy",
+      "type": "string"
+     },
+     "input_bindings": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "共享输入绑定（{node: ref}）——axes 展开的每个 child 继承；显式 children 的自身绑定优先",
+      "title": "Input Bindings",
+      "type": "object"
+     },
+     "max_concurrency": {
+      "default": 2,
+      "maximum": 8.0,
+      "minimum": 1.0,
+      "title": "Max Concurrency",
+      "type": "integer"
+     },
+     "model_slug": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Model Slug",
+      "type": "string"
+     },
+     "project_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Project Id",
+      "type": "string"
+     },
+     "region_disjoint": {
+      "default": false,
+      "description": "声明 child 区域互斥才允许跨 child 求和",
+      "title": "Region Disjoint",
+      "type": "boolean"
+     },
+     "source_session_id": {
+      "description": "输入 ref 的来源会话（只读复制源）",
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Source Session Id",
+      "type": "string"
+     },
+     "summary_fields": {
+      "items": {
+       "$ref": "#/components/schemas/BatchSummaryField"
+      },
+      "title": "Summary Fields",
+      "type": "array"
+     },
+     "version": {
+      "default": "",
+      "description": "显式发布版本 pin；空 = latest published",
+      "maxLength": 16,
+      "title": "Version",
+      "type": "string"
+     }
+    },
+    "required": [
+     "model_slug",
+     "project_id",
+     "source_session_id"
+    ],
+    "title": "BatchRunRequest",
+    "type": "object"
+   },
+   "BatchSubmitResponse": {
+    "properties": {
+     "cancel_url": {
+      "default": "",
+      "title": "Cancel Url",
+      "type": "string"
+     },
+     "children_total": {
+      "default": 0,
+      "title": "Children Total",
+      "type": "integer"
+     },
+     "idempotent_reuse": {
+      "default": false,
+      "title": "Idempotent Reuse",
+      "type": "boolean"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+     },
+     "plan_fingerprint": {
+      "default": "",
+      "title": "Plan Fingerprint",
+      "type": "string"
+     },
+     "poll_url": {
+      "default": "",
+      "title": "Poll Url",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "job_id",
+     "status"
+    ],
+    "title": "BatchSubmitResponse",
+    "type": "object"
+   },
+   "BatchSummaryField": {
+    "additionalProperties": false,
+    "description": "汇总度量声明：从 child 输出 payload 有界提取的列。\n\n未声明 = 不提取度量（批次仍返回状态/refs 汇总）；声明后所有 child\n必须同模型同字段才可聚合比较，否则 not_comparable。",
+    "properties": {
+     "field": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Field",
+      "type": "string"
+     },
+     "node_id": {
+      "maxLength": 64,
+      "title": "Node Id",
+      "type": "string"
+     },
+     "unit": {
+      "default": "",
+      "maxLength": 24,
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "node_id",
+     "field"
+    ],
+    "title": "BatchSummaryField",
     "type": "object"
    },
    "BindLayerIn": {
@@ -19550,6 +20017,21 @@
       "default": false,
       "title": "Cancellable",
       "type": "boolean"
+     },
+     "child_status": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Child Status"
      },
      "created_at": {
       "anyOf": [
@@ -43707,6 +44189,376 @@
     "tags": [
      "认证",
      "认证"
+    ]
+   }
+  },
+  "/api/v1/batch-runs/plan": {
+   "post": {
+    "description": "只读计划（零写）。需源会话归属（refs 是会话私有数据）。",
+    "operationId": "plan_batch_run_api_v1_batch_runs_plan_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BatchRunRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BatchPlanResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Plan Batch Run",
+    "tags": [
+     "批量生产",
+     "批量生产"
+    ]
+   }
+  },
+  "/api/v1/batch-runs/submit": {
+   "post": {
+    "description": "计划 + 提交（幂等）。计划 typed 拒绝 400；提交回 durable job。",
+    "operationId": "submit_batch_run_route_api_v1_batch_runs_submit_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BatchRunRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BatchSubmitResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Submit Batch Run Route",
+    "tags": [
+     "批量生产",
+     "批量生产"
+    ]
+   }
+  },
+  "/api/v1/batch-runs/{job_id}": {
+   "get": {
+    "description": "批次详情：JobView + 有界 child 投影 + 汇总预览（非属主 404）。",
+    "operationId": "get_batch_run_api_v1_batch_runs__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BatchRunDetailResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Batch Run",
+    "tags": [
+     "批量生产",
+     "批量生产"
+    ]
+   }
+  },
+  "/api/v1/batch-runs/{job_id}/children": {
+   "get": {
+    "description": "child 实例分页（权威 = workflow_instances 批次指针列）。",
+    "operationId": "list_batch_run_children_api_v1_batch_runs__job_id__children_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "default": 1,
+       "minimum": 1,
+       "title": "Page",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "child_key",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 96,
+       "title": "Child Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BatchChildrenPageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Batch Run Children",
+    "tags": [
+     "批量生产",
+     "批量生产"
+    ]
+   }
+  },
+  "/api/v1/batch-runs/{job_id}/children/{child_key}/retry": {
+   "post": {
+    "description": "选择性重试单 child（父批次终态才可用；新 attempt + 新 receipt）。",
+    "operationId": "retry_batch_child_api_v1_batch_runs__job_id__children__child_key__retry_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "child_key",
+      "required": true,
+      "schema": {
+       "title": "Child Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BatchChildRetryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Retry Batch Child",
+    "tags": [
+     "批量生产",
+     "批量生产"
     ]
    }
   },

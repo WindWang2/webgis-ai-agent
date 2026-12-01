@@ -26,7 +26,8 @@ export type JobKind =
   | 'workflow'
   | 'explorer'
   | 'atlas_export'
-  | 'georeference';
+  | 'georeference'
+  | 'batch_production';
 
 /** 批量图册 job 的页级状态（additive；仅 kind=atlas_export 填充，≤21 条）。 */
 export interface AtlasPageStatusView {
@@ -46,6 +47,19 @@ export interface ImportMemberStatusView {
   input_rows: number | null;
   rejected_rows: number | null;
   output_ref: string | null;
+}
+
+/** 批量生产 job 的 child 级状态（有界安全摘要 ≤50 条；其他 kind 为 null/缺席）。 */
+export interface BatchChildStatusView {
+  child_key: string;
+  attempt: number;
+  status: string;
+  error_code: string | null;
+  labels: Record<string, string>;
+  instance_id: string | null;
+  child_session: string | null;
+  output_refs: string[];
+  duration_ms: number | null;
 }
 
 export interface JobView {
@@ -73,6 +87,8 @@ export interface JobView {
   page_status?: AtlasPageStatusView[] | null;
   /** 数据导入成员级状态（有界安全摘要；其他 kind 为 null/缺席） */
   member_status?: ImportMemberStatusView[] | null;
+  /** 批量生产 child 级状态（有界安全摘要 ≤50；其他 kind 为 null/缺席） */
+  child_status?: BatchChildStatusView[] | null;
   step_count: number;
   created_at: string | null;
   started_at: string | null;

@@ -198,6 +198,27 @@
   "user_id": "null|string",
   "username": "null|string"
  },
+ "GET /api/v1/batch-runs/{job_id}": {
+  "__model__": "BatchRunDetailResponse",
+  "batch_meta": "object",
+  "cancel_url": "string",
+  "child_status": "array<unknown>",
+  "children_total": "integer",
+  "counts": "object",
+  "job": "object",
+  "poll_url": "string",
+  "summary": "null|object",
+  "summary_ref": "null|string"
+ },
+ "GET /api/v1/batch-runs/{job_id}/children": {
+  "__model__": "BatchChildrenPageResponse",
+  "children": "array<unknown>",
+  "job_id": "string",
+  "limit": "integer",
+  "page": "integer",
+  "total": "integer",
+  "total_returned": "integer"
+ },
  "GET /api/v1/bivariate-reliability/sessions/{session_id}/layers/{layer_id}/inspect": {
   "__model__": "BivariateInspectResponse",
   "algorithm_version": "string",
@@ -1951,6 +1972,7 @@
   "background_job_ids": "array<string>",
   "cancel_requested_at": "null|string",
   "cancellable": "boolean",
+  "child_status": "array<object>|null",
   "created_at": "null|string",
   "error": "null|string",
   "finished_at": "null|string",
@@ -2293,6 +2315,39 @@
   "refresh_token": "null|string",
   "token_type": "string",
   "user": "UserInfo"
+ },
+ "POST /api/v1/batch-runs/plan": {
+  "__model__": "BatchPlanResponse",
+  "budget": "object",
+  "children_preview": "array<unknown>",
+  "counts": "object",
+  "data_demand": "array<unknown>",
+  "fingerprint": "string",
+  "package": "object",
+  "summary_plan": "object",
+  "warnings": "array<unknown>",
+  "zero_write": "boolean"
+ },
+ "POST /api/v1/batch-runs/submit": {
+  "__model__": "BatchSubmitResponse",
+  "cancel_url": "string",
+  "children_total": "integer",
+  "idempotent_reuse": "boolean",
+  "job_id": "string",
+  "message": "string",
+  "plan_fingerprint": "string",
+  "poll_url": "string",
+  "status": "string",
+  "success": "boolean"
+ },
+ "POST /api/v1/batch-runs/{job_id}/children/{child_key}/retry": {
+  "__model__": "BatchChildRetryResponse",
+  "child_key": "string",
+  "job_id": "string",
+  "message": "string",
+  "poll_url": "string",
+  "status": "string",
+  "success": "boolean"
  },
  "POST /api/v1/bivariate-reliability/sessions/{session_id}/layers/{layer_id}/commit": {
   "__model__": "BivariateExpressionReceipt",
