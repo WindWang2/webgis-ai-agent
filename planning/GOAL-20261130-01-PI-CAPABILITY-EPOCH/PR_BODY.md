@@ -74,7 +74,7 @@ api-docs.md + 2 快照，双方均加性，合并后重跑生成器即可）。
 
 ## 测试矩阵（真实命令/数量/退出码，详见 planning/…/TESTS.md）
 
-- 新增 24 项后端测试 + 3 项前端 vitest，全绿；关键 red→green 三处
+- 新增 25 项后端测试 + 3 项前端 vitest，全绿；关键 red→green 三处
   （generation 失明、v4 投影盲、弃用版本可解析）。
 - 真实链：`PI_JOURNEY_E2E=1 pytest tests/integration/test_pi_capability_epoch_journey.py`
   exit 0（真实 v1.7.0 rpc-entry + 真实扩展 + 真实 HTTP 鉴权链 + 真实
