@@ -1142,15 +1142,16 @@ export function ComparisonView({
     }
   }, [sessionId, ownerToken, sessionTokenRef, buildSceneRequest]);
 
-  // 本地变更 → 服务端再验证（去抖；sceneVersion>0 表示已同步，不再回环）。
+  // 本地变更 → 服务端再验证（内容签名去重，保留最近版本供 CAS）。
   const sceneSyncSignature = useHudStore((s: HudState) => {
     const c = s.comparison;
-    return c.active ? JSON.stringify({
+    if (!c?.active) return '';
+    return JSON.stringify({
       kind: c.kind, left: c.panes?.left ?? null, right: c.panes?.right ?? null,
       primary: c.primaryLayerId, secondary: c.secondaryLayerId,
       sync: comparisonSyncDims(c), active: c.activePane,
       selection: paneSelection?.selection_revision ?? null,
-    }) : '';
+    });
   });
   const observationSignature = `${JSON.stringify(viewportObservations)}|${renderObservationRevision}`;
   useEffect(() => {

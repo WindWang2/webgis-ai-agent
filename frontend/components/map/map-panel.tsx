@@ -346,6 +346,14 @@ export function MapPanel({
     (s: HudState) => s.comparison?.active === true
       && paneNeedsDetachedHost(s.comparison?.panes?.left),
   )
+  const comparisonSessionRef = useRef(sessionId)
+  useEffect(() => {
+    if (comparisonSessionRef.current === sessionId) return
+    comparisonSessionRef.current = sessionId
+    // pane/source 身份是会话域状态：切会话必须摘掉旧绑定，不能把 A 会话的
+    // candidate/anchor 指代带到 B 会话（服务端也会拒绝，但 UI 不应先冒充）。
+    useHudStore.getState().exitComparison?.('spec')
+  }, [sessionId])
   const [activeFilters, setActiveFilters] = useState<Record<string, number[][]>>({})
   // Workspace V2（Goal D3）：chart→map 类别选择 → per-layer MapLibre 过滤
   // 表达式（与图例 activeFilters 同一 compose/reconcile 通道）。成本语义：

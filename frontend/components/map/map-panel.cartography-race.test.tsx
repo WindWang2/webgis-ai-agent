@@ -34,6 +34,7 @@ const rmg = vi.hoisted(() => ({
 
 const hud = vi.hoisted(() => {
   const initialState = () => ({
+    layers: [] as Layer[],
     is3D: false,
     processLayers: {} as Record<string, unknown>,
     cartographyTitle: null as string | null,
@@ -52,14 +53,14 @@ const hud = vi.hoisted(() => {
     focusLayer: (id: string | null) => hud.setState({ focusLayerId: id }),
   };
   const state: Record<string, unknown> = { ...initialState(), ...actions };
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(state?: Record<string, unknown>) => void>();
   return {
     state,
     listeners,
     getState: () => state,
     setState: (partial: Record<string, unknown>) => {
       Object.assign(state, partial);
-      listeners.forEach((l) => l());
+      listeners.forEach((l) => l(state));
     },
     reset: () => {
       Object.keys(state).forEach((k) => delete state[k]);
@@ -367,6 +368,14 @@ describe('MapPanel — cartographic repair generation safety', () => {
     await flush();
 
     expect(dispatchedIds()).toEqual([]);
+  });
+
+  it('resets pane/source comparison state on session switch', async () => {
+    const view = await mountPanel([], 'session-A');
+    const exitComparison = vi.fn();
+    hud.setState({ exitComparison, comparison: { active: true, kind: 'side-by-side' } });
+    await rerenderPanel(view, [], 'session-B');
+    expect(exitComparison).toHaveBeenCalledWith('spec');
   });
 
   // TEST-3 — duplicate repair_action (same action_id) applied at most once.
