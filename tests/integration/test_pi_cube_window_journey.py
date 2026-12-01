@@ -438,7 +438,22 @@ def main() -> int:
     except Exception as e:  # noqa: BLE001 — 旅程失败如实回传
         verdict["fail"].append(f"{type(e).__name__}: {e}")
     finally:
+        # GOAL-20261130-01 共享测试卫生：verdict 输出后必须显式回收真实
+        # uvicorn/Pi 子进程。否则 driver 已打印 fail（如缺 zarr）却因宿主
+        # 线程/子进程残留挂住，外层 900s 超时掩盖真实结论。
+        server.should_exit = True
+        thread.join(timeout=5)
+        try:
+            from app.agent_pi_bridge import shutdown_pi_bridge
+
+            asyncio.run(shutdown_pi_bridge())
+        except Exception:  # noqa: BLE001 — 清理失败不覆盖原始 verdict
+            pass
         stub.terminate()
+        try:
+            stub.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            stub.kill()
     ok = (verdict.get("journeys", {}).get("warmup_ok", False)
           and verdict["journeys"].get("describe_meta", False)
           and verdict["journeys"].get("open_bounded", False)
