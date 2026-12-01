@@ -321,15 +321,48 @@ class PrintTemplate(_Closed):
         return self
 
 
+def _validated_override_patch(raw: Any, model: type[BaseModel], field: str) -> Any:
+    """Validate an override patch without materializing omitted defaults.
+
+    Full component models provide the closed vocabulary and value bounds. Only
+    explicitly supplied keys are retained, so ``align=right`` does not silently
+    reset an 18pt base title to the model's 12pt default after parse/model_dump.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError(f"{field} override must be an object")
+    allowed = set(model.model_fields)
+    if len(raw) > len(allowed) or set(raw) - allowed:
+        raise ValueError(f"{field} override contains unknown fields")
+    validated = model.model_validate(raw)
+    return {key: getattr(validated, key) for key in raw}
+
+
 class PrintComponentOverride(_Closed):
     """页级覆写：只覆盖本领域字段（frame/typography/text/legend/visible）。"""
 
     component_id: str = Field(min_length=1, max_length=128)
     frame: Optional[PrintFrameMm] = None
-    typography: Optional[PrintTypography] = None
-    text: Optional[PrintTextSpec] = None
-    legend: Optional[PrintLegendLayout] = None
+    typography: Optional[Dict[str, Any]] = None
+    text: Optional[Dict[str, Any]] = None
+    legend: Optional[Dict[str, Any]] = None
     visible: Optional[bool] = None
+
+    @field_validator("typography", mode="before")
+    @classmethod
+    def _validate_typography_patch(cls, value: Any) -> Any:
+        return _validated_override_patch(value, PrintTypography, "typography")
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _validate_text_patch(cls, value: Any) -> Any:
+        return _validated_override_patch(value, PrintTextSpec, "text")
+
+    @field_validator("legend", mode="before")
+    @classmethod
+    def _validate_legend_patch(cls, value: Any) -> Any:
+        return _validated_override_patch(value, PrintLegendLayout, "legend")
 
 
 class PrintPage(_Closed):

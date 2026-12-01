@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.lib.cartography.print_layout_schema import (
-    PrintLayoutV1, empty_print_layout, validate_print_layout,
+    PrintLayoutV1, empty_print_layout, parse_print_layout, validate_print_layout,
 )
 from app.services.mapspec_store import mapspec_store
 from app.services.print_layout_authoring import operations, service, validate as validate_mod
@@ -195,6 +195,52 @@ def test_p1e_partial_page_overrides_merge_with_base_in_all_consumers():
         "atlas": {"pages": [page], "toc": False, "page_number_start": 1},
     }
     assert page_plan(plan, "p2")["components"] == effective
+
+
+def test_p1e2_partial_override_patches_survive_parse_dump_and_compile():
+    from app.services.print_layout_authoring.compile import build_draw_plan
+
+    plan = empty_print_layout()
+    title = next(c for c in plan["components"] if c["id"] == "title")
+    title["typography"]["size_pt"] = 18.0
+    plan["atlas"] = {"pages": [{
+        "page_id": "p2", "enabled": True, "order": 1,
+        "overrides": [{
+            "component_id": "title",
+            "typography": {"align": "right"},
+            "text": {"value": "Page title"},
+        }, {
+            "component_id": "legend",
+            "legend": {"columns": 3},
+        }],
+    }], "toc": False, "page_number_start": 1}
+
+    parsed = parse_print_layout(plan)
+    dumped = parsed.model_dump(mode="json", exclude_none=True)
+    overrides = dumped["atlas"]["pages"][0]["overrides"]
+    assert overrides[0]["typography"] == {"align": "right"}
+    assert overrides[0]["text"] == {"value": "Page title"}
+    assert overrides[1]["legend"] == {"columns": 3}
+
+    draw = build_draw_plan(
+        _validation_mapspec(), dumped, target_dpi=300,
+        geo_bounds=[100.0, 20.0, 110.0, 30.0], page_id="p2",
+    )
+    compiled_title = next(c for c in draw["components"] if c["id"] == "title")
+    assert compiled_title["text"]["size_pt"] == 18.0
+    assert compiled_title["align"] == "right"
+
+
+def test_p1e3_partial_override_patches_reject_unknown_or_invalid_fields():
+    plan = empty_print_layout()
+    plan["atlas"] = {"pages": [{
+        "page_id": "p2", "enabled": True, "order": 1,
+        "overrides": [{"component_id": "title", "typography": {"unknown": 1}}],
+    }], "toc": False, "page_number_start": 1}
+    assert validate_print_layout(plan).ok is False
+
+    plan["atlas"]["pages"][0]["overrides"][0]["typography"] = {"size_pt": 1000}
+    assert validate_print_layout(plan).ok is False
 
 
 def test_p1f_plan_validator_rejects_duplicate_and_orphan_override_ids():

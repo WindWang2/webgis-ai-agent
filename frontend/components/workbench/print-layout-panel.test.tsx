@@ -40,7 +40,7 @@ vi.mock('@/lib/print-layout/api', () => ({
 
 import { PrintLayoutPanel } from './print-layout-panel';
 import { defaultPrintLayout, type PrintLayoutV1 } from '@/lib/print-layout/contracts';
-import { fetchCapabilities, fetchInspect, fetchPages, postApply, postAuthorContext, postPreview, postPropose } from '@/lib/print-layout/api';
+import { deleteAuthorContext, fetchCapabilities, fetchInspect, fetchPages, postApply, postAuthorContext, postPreview, postPropose } from '@/lib/print-layout/api';
 import type { Capabilities, PagesResult } from '@/lib/print-layout/api';
 
 const mocked = vi.mocked;
@@ -207,6 +207,8 @@ describe('PrintLayoutPanel', () => {
     await waitFor(() => expect(postAuthorContext).toHaveBeenCalledTimes(1), { timeout: 3000 });
     const firstSequence = mocked(postAuthorContext).mock.calls[0][1].sequence!;
     first.unmount();
+    expect(deleteAuthorContext).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 'sess-print' }), firstSequence);
     now.mockReturnValue(2_000);
     render(<PrintLayoutPanel />);
     await waitFor(() => expect(screen.getByTestId('print-layout-status')).toHaveAttribute('data-status', 'committed'));

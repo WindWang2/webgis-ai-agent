@@ -134,18 +134,30 @@ def publish(session_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     return {"success": True, "published": dict(entry)}
 
 
-def clear(session_id: str) -> Dict[str, Any]:
-    """会话切换/关闭时清除（幂等），并保留序号墓碑拒绝迟到发布。"""
+def clear(session_id: str, sequence: Optional[int] = None) -> Dict[str, Any]:
+    """清除编辑现场；``sequence`` 是 UI 已发布的最高序号（可高于观察值）。
+
+    墓碑取 observed/provided/existing 三者的最大值，确保 clear 之后迟到的
+    同序号或旧序号 POST 不能复活现场。缺省 sequence 保持旧客户端兼容。
+    """
+    if sequence is not None and (
+            not isinstance(sequence, int) or isinstance(sequence, bool) or sequence < 0):
+        raise AuthorContextError("INVALID_AUTHOR_CONTEXT",
+                                 "sequence must be a non-negative int")
     sid = session_id or ""
-    entry = _AUTHOR_CONTEXTS.pop(sid, None)
+    entry = _AUTHOR_CONTEXTS.get(sid)
+    observed = entry.get("sequence") if isinstance(entry, dict) else None
+    if not isinstance(observed, int) or isinstance(observed, bool):
+        observed = _CLEARED_SEQUENCES.get(sid, -1)
+    candidates = [observed]
+    if sequence is not None:
+        candidates.append(sequence)
+    _AUTHOR_CONTEXTS.pop(sid, None)
     if sid in _SESSION_ORDER:
         _SESSION_ORDER.remove(sid)
     if not sid:
         return {"success": True, "cleared": True}
-    sequence = entry.get("sequence") if isinstance(entry, dict) else None
-    if not isinstance(sequence, int) or isinstance(sequence, bool):
-        sequence = _CLEARED_SEQUENCES.get(sid, -1)
-    tombstone = _remember_cleared_sequence(sid, sequence)
+    tombstone = _remember_cleared_sequence(sid, max(candidates))
     return {"success": True, "cleared": True, "sequence_tombstone": tombstone}
 
 

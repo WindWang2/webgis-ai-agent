@@ -88,6 +88,12 @@ class AuthorContextBody(_SessionBody):
     sequence: Optional[int] = Field(default=None, ge=0)
 
 
+class AuthorContextClearBody(BaseModel):
+    """DELETE 可选 body：UI 关闭前已发布的最高序号。"""
+
+    sequence: Optional[int] = Field(default=None, ge=0)
+
+
 class TemplateBody(_SessionBody):
     action: str = Field(pattern="^(save|apply|scope|reset)$")
     template_id: str = Field(default="", max_length=128)
@@ -306,12 +312,23 @@ async def publish_author_context(
 @router.delete("/author-context")
 async def clear_author_context(
     session_id: str = Query(..., min_length=1, max_length=128),
+    sequence: Optional[int] = None,
+    body: Optional[AuthorContextClearBody] = None,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
 ):
     from app.services.print_layout_authoring import author_context
 
-    return author_context.clear(_verified_session_id(session_id, conv))
+    body_sequence = body.sequence if body is not None else None
+    if sequence is not None and body_sequence is not None and sequence != body_sequence:
+        raise HTTPException(status_code=422, detail={
+            "success": False,
+            "code": "AUTHOR_CONTEXT_SEQUENCE_MISMATCH",
+            "message": "query and body sequence disagree",
+        })
+    highest = body_sequence if body_sequence is not None else sequence
+    return author_context.clear(
+        _verified_session_id(session_id, conv), sequence=highest)
 
 
 @router.post("/templates", response_model=PrintLayoutProposalReceipt)

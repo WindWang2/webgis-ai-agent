@@ -65,7 +65,7 @@ class PrintLayoutPagesResponse(BaseModel):
     toc: List[Dict[str, Any]] = Field(default_factory=list)
     pages: List[Dict[str, Any]] = Field(default_factory=list)
     disabled_pages: List[Dict[str, Any]] = Field(default_factory=list)
-    binding_changed: bool = False
+    binding_changed: List[str] = Field(default_factory=list)
     exceeds_budget: bool = False
 
 

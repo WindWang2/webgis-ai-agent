@@ -23,6 +23,7 @@ from httpx import ASGITransport, AsyncClient
 from app.api.routes import print_layout as print_layout_route
 from app.api.routes.print_layout import (
     AuthorContextBody,
+    AuthorContextClearBody,
     clear_author_context,
     publish_author_context,
 )
@@ -150,6 +151,29 @@ def test_ac_clear_tombstone_rejects_late_publish_until_higher_sequence():
     assert author_context.peek("s1")["sequence"] == 6
 
 
+def test_ac_clear_uses_max_of_observed_and_provided_highest_sequence():
+    author_context.publish("s1", {"selected_ids": ["legend"], "sequence": 8})
+    assert author_context.clear("s1", sequence=6)["sequence_tombstone"] == 8
+    with pytest.raises(author_context.AuthorContextError) as exc:
+        author_context.publish("s1", {"selected_ids": ["title"], "sequence": 8})
+    assert exc.value.code == "AUTHOR_CONTEXT_STALE_SEQUENCE"
+
+    assert author_context.clear("s1", sequence=10)["sequence_tombstone"] == 10
+    with pytest.raises(author_context.AuthorContextError) as exc:
+        author_context.publish("s1", {"selected_ids": ["title"], "sequence": 10})
+    assert exc.value.code == "AUTHOR_CONTEXT_STALE_SEQUENCE"
+    author_context.publish("s1", {"selected_ids": ["title"], "sequence": 11})
+    assert author_context.peek("s1")["sequence"] == 11
+
+
+def test_ac_clear_rejects_delayed_sequence_equal_to_provided_highest():
+    assert author_context.clear("s1", sequence=6)["sequence_tombstone"] == 6
+    with pytest.raises(author_context.AuthorContextError) as exc:
+        author_context.publish("s1", {"selected_ids": ["legend"], "sequence": 6})
+    assert exc.value.code == "AUTHOR_CONTEXT_STALE_SEQUENCE"
+    assert author_context.peek("s1") is None
+
+
 def test_ac_cleared_sequence_tombstones_are_bounded_fifo():
     for i in range(author_context.MAX_AUTHOR_CONTEXT_SESSIONS + 8):
         author_context.clear(f"cleared-{i}")
@@ -244,6 +268,33 @@ async def test_author_context_routes_use_verified_query_session():
     assert author_context.peek("s1") is None
 
 
+async def test_author_context_delete_accepts_query_or_body_sequence():
+    author_context.publish("s1", {"selected_ids": ["legend"], "sequence": 5})
+    cleared = await clear_author_context(
+        session_id="s1", sequence=6, body=None, owner_token=None,
+        conv=SimpleNamespace(id="s1"))
+    assert cleared["sequence_tombstone"] == 6
+
+    author_context.publish("s1", {"selected_ids": ["scale"], "sequence": 7})
+    cleared = await clear_author_context(
+        session_id="s1", sequence=None,
+        body=AuthorContextClearBody(sequence=8), owner_token=None,
+        conv=SimpleNamespace(id="s1"))
+    assert cleared["sequence_tombstone"] == 8
+
+
+async def test_author_context_delete_rejects_conflicting_sequence_sources():
+    author_context.publish("s1", {"selected_ids": ["legend"], "sequence": 9})
+    with pytest.raises(HTTPException) as exc:
+        await clear_author_context(
+            session_id="s1", sequence=9,
+            body=AuthorContextClearBody(sequence=10), owner_token=None,
+            conv=SimpleNamespace(id="s1"))
+    assert exc.value.status_code == 422
+    assert exc.value.detail["code"] == "AUTHOR_CONTEXT_SEQUENCE_MISMATCH"
+    assert author_context.peek("s1")["sequence"] == 9
+
+
 def _print_layout_http_app() -> FastAPI:
     app = FastAPI()
     app.include_router(print_layout_route.router, prefix="/api/v1")
@@ -318,6 +369,37 @@ async def test_http_response_contract_accepts_lock_lists(monkeypatch):
     assert inspected.json()["locks"] == []
     assert proposed.status_code == 200, proposed.text
     assert proposed.json()["locks"] == []
+
+
+async def test_http_pages_response_accepts_non_empty_binding_changed(monkeypatch):
+    monkeypatch.setattr(print_layout_route.service, "prepare_pages", AsyncMock(return_value={
+        "success": True, "status": "ok",
+        "planner_page_count": 2, "page_budget": 20, "page_count": 2,
+        "toc": [], "pages": [], "disabled_pages": [],
+        "binding_changed": ["p2"], "exceeds_budget": False,
+    }))
+    app = _print_layout_http_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/api/v1/print-layout/pages?session_id=s1")
+    assert response.status_code == 200, response.text
+    assert response.json()["binding_changed"] == ["p2"]
+
+
+async def test_http_delete_author_context_accepts_sequence_query_and_body():
+    app = _print_layout_http_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        cleared = await client.delete(
+            "/api/v1/print-layout/author-context?session_id=s1&sequence=6")
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["sequence_tombstone"] == 6
+
+        author_context.publish("s1", {"selected_ids": ["legend"], "sequence": 7})
+        cleared = await client.request(
+            "DELETE", "/api/v1/print-layout/author-context?session_id=s1",
+            json={"sequence": 8},
+        )
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["sequence_tombstone"] == 8
 
 
 # ── inspect 携带作者上下文 ────────────────────────────────────────────────

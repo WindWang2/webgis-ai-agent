@@ -50,6 +50,13 @@ import {
 
 type Props = { onClose?: () => void };
 
+// 跨面板实例共享的单调高水位：同毫秒重开/时钟回拨也不会重复 sequence。
+let lastAuthorSequence = 0;
+function nextAuthorSequence(): number {
+  lastAuthorSequence = Math.max(lastAuthorSequence + 1, Date.now() * 1000);
+  return lastAuthorSequence;
+}
+
 function ctxOf(): PrintLayoutApiContext | null {
   const c = getMapSpecSessionCursor();
   if (!c.sessionId) return null;
@@ -86,8 +93,9 @@ export function PrintLayoutPanel({ onClose }: Props) {
   const lockedIdSet = useMemo(() => new Set(authorLocks), [authorLocks]);
   const genRef = useRef(0);
   const requestEpochRef = useRef(0);
-  const authorSequenceRef = useRef(Date.now() * 1000);
+  const authorSequenceRef = useRef(0);
   const sessionRef = useRef('');
+  const ownerTokenRef = useRef<string | null>('');
   const currentDraftRef = useRef<PrintLayoutV1 | null>(null);
   currentDraftRef.current = state.draft;
   const abortRef = useRef<AbortController | null>(null);
@@ -107,7 +115,8 @@ export function PrintLayoutPanel({ onClose }: Props) {
       genRef.current += 1;
       abortRef.current?.abort();
       abortRef.current = new AbortController();
-      deleteAuthorContext({ sessionId: oldSession, ownerToken: '' });
+      deleteAuthorContext({ sessionId: oldSession, ownerToken: ownerTokenRef.current },
+        authorSequenceRef.current);
       dispatch({ type: 'load-failed', generation: genRef.current, error: 'session_changed' });
       onClose?.();
       return;
@@ -130,6 +139,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
     genRef.current = generation;
     requestEpochRef.current += 1;
     sessionRef.current = ctx.sessionId;
+    ownerTokenRef.current = ctx.ownerToken;
     dispatch({ type: 'load-start', generation });
     try {
       const [inspect, capabilities, pageList] = await Promise.all([
@@ -160,7 +170,14 @@ export function PrintLayoutPanel({ onClose }: Props) {
   useEffect(() => {
     abortRef.current = new AbortController();
     void reload();
-    return () => abortRef.current?.abort();
+    return () => {
+      abortRef.current?.abort();
+      if (sessionRef.current) {
+        deleteAuthorContext(
+          { sessionId: sessionRef.current, ownerToken: ownerTokenRef.current },
+          authorSequenceRef.current);
+      }
+    };
     // 只在挂载时加载一次；后续由显式刷新按钮触发。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -197,7 +214,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
         selectedIds: state.selectedIds,
         revisionSeen: state.revision,
         draftDirty: dirty,
-        sequence: ++authorSequenceRef.current,
+        sequence: authorSequenceRef.current = nextAuthorSequence(),
       });
     }, 400);
     return () => window.clearTimeout(timer);
