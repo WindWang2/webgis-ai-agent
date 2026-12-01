@@ -69,6 +69,8 @@ import {
 import {
   ensurePublicationFont,
   loadPublicationFontB64,
+  publicationGlyphCoverage,
+  type PublicationGlyphCoverage,
 } from '../export/pdf-font';
 export type { ExportFrame, ExportFrameWhere, FrameLayout } from './frame-composer';
 import {
@@ -966,8 +968,11 @@ export interface PreparedPublicationPdf {
   document: jsPDF;
   /** True only after VFS/addFont/setFont succeeded on `document`. */
   fontEmbedded: boolean;
-  /** No cmap/glyf coverage check is performed; registration is not per-glyproof. */
-  glyphCoverage: 'unverified';
+  /** Cmap coverage for the requested text; registration alone is not coverage. */
+  glyphCoverage: 'verified' | 'missing' | 'unverified';
+  missingGlyphs: string[];
+  /** Vector text is safe only when registration and required glyphs both pass. */
+  textReady: boolean;
 }
 
 async function preparePublicationPdf(
@@ -976,6 +981,7 @@ async function preparePublicationPdf(
     paperSize?: 'A4' | 'A3';
     orientation?: 'landscape' | 'portrait';
     colorMode?: 'srgb' | 'cmyk';
+    requiredText?: string;
   },
 ): Promise<PreparedPublicationPdf> {
   const { default: jsPDFCtor } = await import('jspdf');
@@ -993,7 +999,17 @@ async function preparePublicationPdf(
     document as unknown as Parameters<typeof ensurePublicationFont>[0],
     fontB64,
   );
-  return { document, fontEmbedded, glyphCoverage: 'unverified' };
+  const coverage: PublicationGlyphCoverage = fontEmbedded
+    ? publicationGlyphCoverage(fontB64, options.requiredText ?? '')
+    : { status: 'unverified', missing: [] };
+  if (coverage.status === 'missing') document.setFont('helvetica', 'normal');
+  return {
+    document,
+    fontEmbedded,
+    glyphCoverage: coverage.status,
+    missingGlyphs: coverage.missing,
+    textReady: fontEmbedded && coverage.status !== 'missing',
+  };
 }
 
 /**
@@ -1050,11 +1066,12 @@ export async function exportToPDF(
     paperSize,
     orientation,
     colorMode,
+    requiredText: `${title}\n${subtitle ?? ''}`,
   });
   const doc = prepared.document;
   // This receipt belongs to the exact jsPDF instance exported below. A caller
   // that pre-registers must use it for canvas suppression and disclosure too.
-  const fontOk = prepared.fontEmbedded;
+  const fontOk = prepared.textReady;
 
   // trim 尺寸 = 物理页面 − 两侧出血（后续版式坐标全部相对 trim 原点）。
   const pageW = doc.internal.pageSize.getWidth() - bleed * 2;
@@ -1070,7 +1087,8 @@ export async function exportToPDF(
     textVector = false;
     options.onDegradation?.({
       code: 'pdf_text_rasterized_cjk',
-      detail: '标题/副标题含非 WinAnsi 字符，随画布栅格化（PDF 文本层跳过，避免乱码）',
+      detail: '标题/副标题含非 WinAnsi 字符，随画布栅格化（PDF 文本层跳过，避免乱码）'
+        + (prepared.missingGlyphs.length ? `；缺字：${prepared.missingGlyphs.join(' ')}` : ''),
     });
   }
   const textLines = (kind: 'title' | 'subtitle', raw: string, fontSize: number): string[] => {
@@ -1530,6 +1548,7 @@ export function decidePdfTextLayerDisclosure(
   pdfFontEmbedded: boolean,
   pdfVectorText: boolean,
   cjkInText: boolean,
+  missingGlyphs: string[] = [],
 ): ExportDegradation[] {
   if (pdfFontEmbedded && cjkInText) {
     return [
@@ -1544,10 +1563,14 @@ export function decidePdfTextLayerDisclosure(
   // pdf_text_rasterized_cjk —— 该 detail 断言"含非 WinAnsi 字符"，对纯
   // ASCII 标题是事实错误的归因（诚实披露纪律；此前此分支恒发）。
   if (!cjkInText) return [];
+  const coverageDetail = missingGlyphs.length
+    ? `；缺字：${missingGlyphs.join(' ')}`
+    : '';
   return [
     {
       code: 'pdf_text_rasterized_cjk',
-      detail: '标题/副标题含非 WinAnsi 字符，已随画布栅格化（PDF 文本层跳过，避免乱码）',
+      detail: '标题/副标题含非 WinAnsi 字符，已随画布栅格化（PDF 文本层跳过，避免乱码）'
+        + coverageDetail,
     },
   ];
 }
@@ -1722,18 +1745,21 @@ async function runFrameExport(
       paperSize: (ctx.paperSize === 'A3' ? 'A3' : 'A4') as 'A4' | 'A3',
       orientation: ctx.orientation as 'landscape' | 'portrait',
       colorMode: req.color_mode ?? 'srgb',
+      requiredText: [ctx.title, ctx.subtitle ?? '', ...composed.titles].join('\n'),
     });
     // W6（ADR-0118）+ ac-08（ADR-0157 P3）：封面标题 CJK 文本层判定 ——
     // 与单帧路径（decidePdfTextLayerDisclosure）同一口径。出版字体注册
     // 失败且封面标题/副标题含非 WinAnsi 字符时若按缺省 textLayer='vector'
     // 书写，jsPDF 标准 14 字体编码不了 → 乱码且不披露（此前图集路径无
     // 此判定）；改为随画布栅格化 + 显式 pdf_text_rasterized_cjk。
-    const pdfFontEmbedded = preparedPdf.fontEmbedded;
+    const pdfFontEmbedded = preparedPdf.textReady;
     const cjkInText =
       hasNonWinAnsiChars(ctx.title) || hasNonWinAnsiChars(ctx.subtitle ?? '');
     const pdfVectorText = !cjkInText || pdfFontEmbedded;
     pdfDegradations.push(
-      ...decidePdfTextLayerDisclosure(pdfFontEmbedded, pdfVectorText, cjkInText),
+      ...decidePdfTextLayerDisclosure(
+        pdfFontEmbedded, pdfVectorText, cjkInText, preparedPdf.missingGlyphs,
+      ),
     );
     // 文本层跳过时封面标题/副标题随画布栅格化 —— 帧 canvas 自身不带标题
     // （composeFrames 只抓地图），不画即静默丢失；与附加页页标题同一路径。
@@ -2213,9 +2239,10 @@ async function runExportInternal(
           paperSize: paperSize === 'A3' ? 'A3' : 'A4',
           orientation,
           colorMode: (req as { color_mode?: 'srgb' | 'cmyk' }).color_mode ?? 'srgb',
+          requiredText: `${effTitle}\n${effSubtitle}`,
         })
       : null;
-    const pdfFontEmbedded = preparedPdf?.fontEmbedded ?? false;
+    const pdfFontEmbedded = preparedPdf?.textReady ?? false;
     const asciiOnly =
       !hasNonWinAnsiChars(effTitle) && !hasNonWinAnsiChars(effSubtitle);
     const pdfVectorText = asciiOnly || pdfFontEmbedded;
@@ -2557,6 +2584,7 @@ async function runExportInternal(
         pdfFontEmbedded,
         pdfVectorText,
         cjkInText,
+        preparedPdf?.missingGlyphs ?? [],
       );
       // ADR-0081：PDF 文本层 subtitle 与 canvas 同一事实源链（请求参数 >
       // spec 组件 > 空串）—— 此前 PDF 只读请求参数，spec 副标题在 PDF

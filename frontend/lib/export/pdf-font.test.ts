@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   PUBLICATION_FONT_FAMILY,
   PUBLICATION_FONT_FILE,
   __setPublicationFontCacheForTests,
   ensurePublicationFont,
   loadPublicationFontB64,
+  publicationGlyphCoverage,
 } from './pdf-font';
 
 // 最小 TTF 头（0x00010000 magic）——魔数校验通过的最小载荷。
@@ -81,6 +83,28 @@ describe('loadPublicationFontB64（ADR-0157 P3）', () => {
     // 成功入缓存后：第三次不再发起 fetch（计数不增长）。
     expect(await loadPublicationFontB64()).toBe(TTF_LIKE_B64);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('publicationGlyphCoverage', () => {
+  const realFontB64 = readFileSync('public/fonts/NotoSansSC-Regular-subset.ttf').toString('base64');
+
+  it('verifies supported Chinese/ASCII and reports unsupported emoji/Extension-B', () => {
+    expect(publicationGlyphCoverage(realFontB64, '成都小学 A4 2026')).toEqual({
+      status: 'verified', missing: [],
+    });
+    expect(publicationGlyphCoverage(realFontB64, '学校😀𠀀')).toEqual({
+      status: 'missing', missing: ['😀', '𠀀'],
+    });
+  });
+
+  it('returns unverified for corrupt or absent font bytes', () => {
+    expect(publicationGlyphCoverage(TTF_LIKE_B64, '成都')).toEqual({
+      status: 'unverified', missing: [],
+    });
+    expect(publicationGlyphCoverage(null, '成都')).toEqual({
+      status: 'unverified', missing: [],
+    });
   });
 });
 

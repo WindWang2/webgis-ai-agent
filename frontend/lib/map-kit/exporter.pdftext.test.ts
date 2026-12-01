@@ -9,6 +9,7 @@
  *    trim + 2×3mm；栅格件近似披露 cmyk_approximate_raster。
  */
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   runExport,
   exportToPDF,
@@ -181,6 +182,25 @@ describe('PDF 文本层（ADR-0157 P3：CJK 子集嵌入）', () => {
     const finalMsg = (deps.getHudState().setPendingSystemMessage as Mock).mock.calls.at(-1)![0] as string;
     expect(finalMsg).not.toContain('pdf_cjk_font_embedded');
     expect(finalMsg).toContain('pdf_text_rasterized_cjk');
+  });
+
+  it('字体已注册但请求 glyph 缺失 → 不声称完整嵌入，CJK 走栅格并披露缺字', async () => {
+    __setPublicationFontCacheForTests(
+      readFileSync('public/fonts/NotoSansSC-Regular-subset.ttf').toString('base64'),
+    );
+    const { fake, calls } = makeJsPdfMock({ withFontApi: true });
+    currentFake = fake;
+    stubUpload();
+    const deps = createDeps();
+
+    const outcome = await runExport(deps, { title: '成都市学校分布图😀', format: 'pdf' });
+
+    expect(outcome.ok).toBe(true);
+    expect(calls.text).not.toContain('成都市学校分布图😀');
+    const finalMsg = (deps.getHudState().setPendingSystemMessage as Mock).mock.calls.at(-1)![0] as string;
+    expect(finalMsg).not.toContain('pdf_cjk_font_embedded');
+    expect(finalMsg).toContain('pdf_text_rasterized_cjk');
+    expect(finalMsg).toContain('缺字：😀');
   });
 
   it('字体不可用 → W6 兜底语义保持：CJK 栅格化 + pdf_text_rasterized_cjk', async () => {

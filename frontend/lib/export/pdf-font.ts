@@ -15,8 +15,12 @@
 export const PUBLICATION_FONT_FAMILY = 'NotoSansSC';
 export const PUBLICATION_FONT_FILE = 'NotoSansSC-Regular-subset.ttf';
 const PUBLICATION_FONT_URL = `/fonts/${PUBLICATION_FONT_FILE}`;
+const MAX_FONT_B64_BYTES = 4 * 1024 * 1024;
+const MAX_CMAP_GROUPS = 16_384;
 
 let cachedB64: string | null | undefined;
+let cachedCoverageB64: string | null = null;
+let cachedCoverageRanges: Array<[number, number]> = [];
 
 /** ArrayBuffer → base64（0x8000 分块，避免 apply 参数上限）。 */
 function arrayBufferToBase64(buf: ArrayBuffer): string {
@@ -58,9 +62,180 @@ async function loadUncached(): Promise<string | null> {
   }
 }
 
+function decodeFontBase64(fontB64: string): Uint8Array {
+  const binary = atob(fontB64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+function readU16(bytes: Uint8Array, offset: number): number {
+  if (offset < 0 || offset + 2 > bytes.length) throw new Error('truncated font table');
+  return (bytes[offset] << 8) | bytes[offset + 1];
+}
+
+function readU32(bytes: Uint8Array, offset: number): number {
+  if (offset < 0 || offset + 4 > bytes.length) throw new Error('truncated font table');
+  return ((bytes[offset] << 24) | (bytes[offset + 1] << 16)
+    | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
+}
+
+function mergeRanges(points: number[]): Array<[number, number]> {
+  const sorted = [...new Set(points)].sort((left, right) => left - right);
+  const ranges: Array<[number, number]> = [];
+  for (const point of sorted) {
+    const previous = ranges[ranges.length - 1];
+    if (previous && point === previous[1] + 1) previous[1] = point;
+    else ranges.push([point, point]);
+  }
+  return ranges;
+}
+
+function format4Points(bytes: Uint8Array, offset: number): number[] {
+  const length = readU16(bytes, offset + 2);
+  if (length < 16 || offset + length > bytes.length) throw new Error('invalid cmap format 4');
+  const segCount = readU16(bytes, offset + 6) / 2;
+  if (segCount < 1 || segCount > 4096) throw new Error('invalid cmap segment count');
+  const endOffset = offset + 14;
+  const startOffset = endOffset + segCount * 2 + 2;
+  const deltaOffset = startOffset + segCount * 2;
+  const rangeOffset = deltaOffset + segCount * 2;
+  const points: number[] = [];
+  for (let segment = 0; segment < segCount; segment += 1) {
+    const end = readU16(bytes, endOffset + segment * 2);
+    const start = readU16(bytes, startOffset + segment * 2);
+    const delta = readU16(bytes, deltaOffset + segment * 2);
+    const range = readU16(bytes, rangeOffset + segment * 2);
+    if (start > end) continue;
+    for (let codePoint = start; codePoint <= end; codePoint += 1) {
+      let glyph = 0;
+      if (range === 0) {
+        glyph = (codePoint + delta) & 0xffff;
+      } else {
+        const glyphAddress = rangeOffset + segment * 2 + range + (codePoint - start) * 2;
+        glyph = readU16(bytes, glyphAddress);
+        if (glyph !== 0) glyph = (glyph + delta) & 0xffff;
+      }
+      if (glyph !== 0 && codePoint !== 0xffff) points.push(codePoint);
+      if (codePoint === 0xffff) break;
+    }
+  }
+  return points;
+}
+
+function format12Ranges(bytes: Uint8Array, offset: number): Array<[number, number]> {
+  const length = readU32(bytes, offset + 4);
+  const groupCount = readU32(bytes, offset + 12);
+  if (length < 16 || offset + length > bytes.length) throw new Error('invalid cmap format 12');
+  if (groupCount > MAX_CMAP_GROUPS) throw new Error('cmap group budget exceeded');
+  const ranges: Array<[number, number]> = [];
+  for (let group = 0; group < groupCount; group += 1) {
+    const cursor = offset + 16 + group * 12;
+    const start = readU32(bytes, cursor);
+    const end = readU32(bytes, cursor + 4);
+    if (end < start) throw new Error('invalid cmap format 12 group');
+    ranges.push([start, end]);
+  }
+  return ranges;
+}
+
+function parseCoverageRanges(bytes: Uint8Array): Array<[number, number]> {
+  if (bytes.length < 12 || readU32(bytes, 0) !== 0x00010000) {
+    throw new Error('unsupported font format');
+  }
+  const tableCount = readU16(bytes, 4);
+  if (tableCount > 4096) throw new Error('font table budget exceeded');
+  let cmapOffset = 0;
+  for (let table = 0; table < tableCount; table += 1) {
+    const cursor = 12 + table * 16;
+    if (cursor + 16 > bytes.length) throw new Error('truncated font directory');
+    if (readU32(bytes, cursor) === 0x636d6170 /* cmap */) {
+      cmapOffset = readU32(bytes, cursor + 8);
+      break;
+    }
+  }
+  if (!cmapOffset || cmapOffset + 4 > bytes.length) throw new Error('font cmap missing');
+  const encodingCount = readU16(bytes, cmapOffset + 2);
+  if (encodingCount > 256) throw new Error('cmap encoding budget exceeded');
+  let format12Offset = 0;
+  let format4Offset = 0;
+  for (let encoding = 0; encoding < encodingCount; encoding += 1) {
+    const cursor = cmapOffset + 4 + encoding * 8;
+    const platform = readU16(bytes, cursor);
+    const encodingId = readU16(bytes, cursor + 2);
+    const offset = cmapOffset + readU32(bytes, cursor + 4);
+    const format = readU16(bytes, offset);
+    if (format === 12 && (platform === 0 || (platform === 3 && encodingId === 10))) {
+      format12Offset = offset;
+    } else if (format === 4 && (platform === 0 || (platform === 3 && encodingId === 1))) {
+      format4Offset = offset;
+    }
+  }
+  if (format12Offset) return format12Ranges(bytes, format12Offset);
+  if (format4Offset) return mergeRanges(format4Points(bytes, format4Offset));
+  throw new Error('no supported Unicode cmap');
+}
+
+function coverageRanges(fontB64: string): Array<[number, number]> {
+  if (cachedCoverageB64 === fontB64) return cachedCoverageRanges;
+  if (fontB64.length > MAX_FONT_B64_BYTES) throw new Error('font byte budget exceeded');
+  const ranges = parseCoverageRanges(decodeFontBase64(fontB64));
+  cachedCoverageB64 = fontB64;
+  cachedCoverageRanges = ranges;
+  return ranges;
+}
+
+function rangeContains(ranges: Array<[number, number]>, codePoint: number): boolean {
+  let low = 0;
+  let high = ranges.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const [start, end] = ranges[middle];
+    if (codePoint < start) high = middle - 1;
+    else if (codePoint > end) low = middle + 1;
+    else return true;
+  }
+  return false;
+}
+
+export interface PublicationGlyphCoverage {
+  status: 'verified' | 'missing' | 'unverified';
+  missing: string[];
+}
+
+/** Bounded cmap coverage receipt for the exact bundled font bytes. */
+export function publicationGlyphCoverage(
+  fontB64: string | null,
+  text: string,
+  limit = 32,
+): PublicationGlyphCoverage {
+  if (!fontB64 || limit < 1) return { status: 'unverified', missing: [] };
+  try {
+    const ranges = coverageRanges(fontB64);
+    const missing: string[] = [];
+    const seen = new Set<number>();
+    for (const character of text) {
+      const codePoint = character.codePointAt(0)!;
+      if (seen.has(codePoint) || /\s/u.test(character) || rangeContains(ranges, codePoint)) continue;
+      seen.add(codePoint);
+      missing.push(character);
+      if (missing.length >= limit) break;
+    }
+    return { status: missing.length ? 'missing' : 'verified', missing };
+  } catch {
+    return { status: 'unverified', missing: [] };
+  }
+}
+
 /** 测试/预加载注入口（生产代码勿用）。undefined = 清除缓存（恢复未加载态）。 */
 export function __setPublicationFontCacheForTests(b64: string | null | undefined): void {
   cachedB64 = b64;
+  if (b64 === undefined) {
+    cachedCoverageB64 = null;
+    cachedCoverageRanges = [];
+  }
 }
 
 /**
