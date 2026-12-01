@@ -175,7 +175,7 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
             "[{file_id, error}], total_bytes, within_budget}"
         ),
         param_descriptions={
-            "file_ids": "稳定 file id 列表（≤50）",
+            "file_ids": "稳定 file id 列表（≤50；group id 会在服务端展开为成员）",
             "session_id": "georef 类文件的会话 hint（其他类型可省略）",
         },
         side_effect="pure",
@@ -210,15 +210,29 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
         actor_user = {"user_id": origin_user} if origin_user else {"user_id": None}
         accepted, rejected = [], []
         total = 0
+        # group id 展开（与 REST 收取同语义：成员逐项授权，失败成员 skip；
+        # LLM 面只回资格投影，不回凭据/URL）。
+        queue = list(ids)
+        seen: set[str] = set()
         factory = async_sessionmaker(bind=get_thread_async_engine(), expire_on_commit=False)
         async with factory() as db:
-            for file_id in ids:
+            index = 0
+            while index < len(queue) and len(queue) <= 50 + batch_svc.MAX_EXPANDED_MEMBERS:
+                file_id = queue[index]
+                index += 1
+                if file_id in seen:
+                    continue
+                seen.add(file_id)
                 try:
                     detail = await resolve_file_detail(
                         db, file_id, actor_user, origin_token, session_hint=session_id)
                 except FileResolutionError:
                     # R1-B F-5：统一枚举（细分 reason 不外泄给 LLM）。
                     rejected.append({"file_id": file_id, "error": "not_available"})
+                    continue
+                if batch_svc.is_group_file_id(file_id) and detail.members:
+                    queue.extend(m.id for m in detail.members
+                                 if m.id not in seen)
                     continue
                 if not detail.path or not detail.capabilities.download:
                     rejected.append({"file_id": file_id, "error": "not_downloadable"})

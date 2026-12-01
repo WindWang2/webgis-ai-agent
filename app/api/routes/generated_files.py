@@ -487,6 +487,9 @@ async def preview_generated_file(
             truncated=True, size_bytes=detail.evidence.size_bytes)
     if kind == "geojson":
         return preview.geojson_summary(path, media_type=detail.media_type or "application/geo+json")
+    if kind == "manifest":
+        return preview.manifest_summary(
+            path, media_type=detail.media_type or "application/json")
     if kind == "text":
         return preview.bounded_text_preview(
             path, media_type=detail.media_type or "text/plain; charset=utf-8")

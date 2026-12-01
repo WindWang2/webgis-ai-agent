@@ -501,3 +501,127 @@ async def test_unknown_new_kinds_malformed(producers_env):
         resp = await client.get(DETAIL, params={"file_id": probe},
                                 headers={"X-Test-User": "user-1"})
         assert resp.status_code == 404, probe
+
+
+# ── WP5：组展开收取（ZIP 独立对账）────────────────────────────────────
+
+
+async def test_batch_collection_expands_groups_and_dedupes(producers_env, monkeypatch):
+    """group id 收取：成员逐项授权、失败成员跳过、物理路径去重、
+    ZIP manifest 携带 stable id/version/status —— stdlib zipfile 独立对账。"""
+    import io
+    import zipfile
+
+    client = producers_env["client"]
+    sync_factory = producers_env["sync_factory"]
+    pdf_name, manifest_name, pdf_bytes, manifest_bytes = await _seed_atlas_bytes(monkeypatch)
+    _patch_export_ledger(monkeypatch, pdf_name)
+    _seed_atlas_job(sync_factory, job_id=7, status="completed",
+                    pdf=pdf_name, manifest=manifest_name)
+    batch_seed = await _seed_batch_job(producers_env, monkeypatch)
+
+    # atlas 组展开 + 显式 pdf 行混选 → pdf 物理路径只入包一次（去重）。
+    resp = await client.post(
+        "/api/v1/files/batch-collection",
+        json={"file_ids": ["atlas:7", f"ref:export/{pdf_name}"], "as_archive": True},
+        headers={"X-Test-User": "user-1"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    accepted_ids = [i["file_id"] for i in body["accepted"]]
+    # 同物理 PDF 只入包一次（显式 ref 行先解析 → 成员 id 去重跳过；
+    # 反向顺序则成员 id 入包 —— 两入口语义等价，绝不双份）。
+    pdf_reps = set(accepted_ids) & {"atlas:7:pdf", f"ref:export/{pdf_name}"}
+    assert len(pdf_reps) == 1, f"同物理资产必须去重: {accepted_ids}"
+    assert "atlas:7:manifest" in accepted_ids
+    assert len(body["accepted"]) == 2
+    assert all(i.get("version") for i in body["accepted"]), "accepted 应带版本锚"
+
+    archive = await client.get(body["archive_url"])
+    assert archive.status_code == 200
+    zf = zipfile.ZipFile(io.BytesIO(archive.content))
+    names = zf.namelist()
+    assert "manifest.json" in names
+    manifest = json.loads(zf.read("manifest.json"))
+    by_id = {m["file_id"]: m for m in manifest["members"]}
+    pdf_entry = next(m for m in manifest["members"]
+                     if m["file_id"] in {"atlas:7:pdf", f"ref:export/{pdf_name}"})
+    assert pdf_entry["version"]
+    assert pdf_entry["status"] == "ready"
+    assert hashlib.sha256(zf.read(pdf_entry["entry"])).hexdigest() == hashlib.sha256(pdf_bytes).hexdigest()
+    assert by_id["atlas:7:manifest"]["bytes"] == len(manifest_bytes)
+
+    # batch 组展开：succeeded child 的成员入包；failed child 绝不入包。
+    resp2 = await client.post(
+        "/api/v1/files/batch-collection",
+        json={"file_ids": ["batch:9"], "as_archive": True},
+        headers={"X-Test-User": "user-1"})
+    assert resp2.status_code == 200, resp2.text
+    body2 = resp2.json()
+    assert {i["file_id"] for i in body2["accepted"]} == {"batch:9:0", "batch:9:1"}
+    archive2 = await client.get(body2["archive_url"])
+    zf2 = zipfile.ZipFile(io.BytesIO(archive2.content))
+    manifest2 = json.loads(zf2.read("manifest.json"))
+    assert manifest2["total_members"] == 2
+    got = {
+        m["file_id"]: hashlib.sha256(
+            zf2.read(m["entry"])).hexdigest()
+        for m in manifest2["members"]
+    }
+    assert got["batch:9:0"] == hashlib.sha256(batch_seed["raster_bytes"]).hexdigest()
+    assert got["batch:9:1"] == hashlib.sha256(batch_seed["child_bytes"]).hexdigest()
+
+
+async def test_batch_collection_selective_member(producers_env, monkeypatch):
+    """选择性收取：只选一个成员 → 只入包该成员（不整组）。"""
+    import io
+    import zipfile
+
+    client = producers_env["client"]
+    seed = await _seed_batch_job(producers_env, monkeypatch)
+    resp = await client.post(
+        "/api/v1/files/batch-collection",
+        json={"file_ids": ["batch:9:1"], "as_archive": True},
+        headers={"X-Test-User": "user-1"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert [i["file_id"] for i in body["accepted"]] == ["batch:9:1"]
+    archive = await client.get(body["archive_url"])
+    zf = zipfile.ZipFile(io.BytesIO(archive.content))
+    manifest = json.loads(zf.read("manifest.json"))
+    assert manifest["total_members"] == 1
+    assert manifest["members"][0]["file_id"] == "batch:9:1"
+
+
+# ── WP6：manifest 结构化预览 ─────────────────────────────────────────
+
+
+async def test_manifest_preview_structured(producers_env, monkeypatch):
+    client = producers_env["client"]
+    sync_factory = producers_env["sync_factory"]
+    pdf_name, manifest_name, _, _ = await _seed_atlas_bytes(monkeypatch)
+    _seed_atlas_job(sync_factory, job_id=7, status="completed",
+                    pdf=pdf_name, manifest=manifest_name)
+    resp = await client.get(
+        "/api/v1/files/preview",
+        params={"file_id": "atlas:7:manifest", "session_id": "sess-1"},
+        headers={"X-Test-User": "user-1"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["meta"]["parse"] == "ok"
+    assert body["meta"]["schema"] == "atlas_publication_manifest.v1"
+    assert body["meta"]["pages"] == 2  # 种子 manifest 的 pages 标量
+    assert body["content"] is None  # 结构化摘要不夹带原文
+
+
+async def test_manifest_preview_budget_fallback(producers_env, monkeypatch):
+    """超预算 manifest → 有界文本 + parse=skipped_budget（不整载解析）。"""
+    from app.services import export_paths
+
+    client = producers_env["client"]
+    big = export_paths.ensure_exports_root() / "big.manifest.json"
+    big.write_bytes(b'{"schema":"x","pad":"' + b"a" * (3 * 1024 * 1024) + b'"}')
+    from app.services.generated_files import preview as preview_mod
+
+    out = preview_mod.manifest_summary(big, media_type="application/json")
+    assert out.meta == {"parse": "skipped_budget"}
+    assert out.truncated is True

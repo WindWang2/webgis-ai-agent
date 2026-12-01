@@ -1,13 +1,17 @@
-"""受控批量收取（GOAL-20261130-02 WP4）。
+"""受控批量收取（GOAL-20261130-02 WP4；GOAL-20261201-04 WP5 深化）。
 
 语义边界：
 - 这是"收取已生成成果"的**传输组包**，不是 #2293 的可复现 GIS 工程包
   （无 manifest 依赖闭包/标准格式物化/复现证据 —— 那是 exchange 的职责）。
 - 逐文件授权：每个 file_id 都过权威解析器（授权不过 = typed 拒绝，
   绝不整包放宽）；ZIP 成员只含授权通过的字节。
+- **组展开**（GOAL-20261201-04）：group id（``delivery:{job}`` /
+  ``atlas:{job}`` / ``temporal:{job}`` / ``batch:{job}``）在服务端展开为
+  成员逐项解析 —— 成员授权逐项复核，缺字节/失败成员带 typed skip 原因，
+  绝不暗中包含失败文件；同物理路径去重（多入口不重复计费/重复入包）。
 - ZIP 用 **ZIP_STORED**（已压缩大文件不二次压缩）；成员名即展示名
-  （各权威已保证无分隔符/穿越）；manifest.json 入包（file id/大小/
-  sha256/来源 —— 可对账）。
+  （各权威已保证无分隔符/穿越）；manifest.json 入包（file id/version/
+  大小/sha256/来源/状态 —— 可独立对账）。
 - 有界：文件数 ≤50（schema）、总字节 ≤2GiB（超限整体拒绝 + 逐项
   错误），staging 写系统临时目录、响应完成后清理；并发帽防止 worker
   被打包任务占满。
@@ -38,8 +42,26 @@ MAX_BATCH_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
 MAX_BATCH_MEMBER_BYTES = 1 * 1024 * 1024 * 1024
 #: 进行中的批量包进程帽（防 worker 被打包占满；其余 typed 429）。
 _MAX_INFLIGHT = 2
+#: 组展开后的成员总数帽（防一次收取把 1000-child 批次全部展开）。
+MAX_EXPANDED_MEMBERS = 50
 
 _inflight = asyncio.Semaphore(_MAX_INFLIGHT)
+
+#: 允许的组 id 结构（group = 无成员后缀；成员 id 逐项解析）。
+_GROUP_KINDS = ("delivery", "atlas", "temporal", "batch")
+
+
+def is_group_file_id(file_id: str) -> bool:
+    """结构判定（不解析资源）：``{kind}:{job}`` 且 rest 无成员后缀。"""
+    if not isinstance(file_id, str) or ":" not in file_id:
+        return False
+    kind, rest = file_id.split(":", 1)
+    if kind not in _GROUP_KINDS or not rest:
+        return False
+    if kind in ("delivery", "temporal"):
+        return ":" not in rest
+    # atlas/batch：job id 为数字（成员后缀为 :pdf/:manifest/:{idx}）。
+    return rest.isdigit()
 
 
 @dataclass
@@ -77,6 +99,35 @@ def _entry_name(name: str, used: set[str]) -> str:
     return candidate
 
 
+@dataclass
+class _ResolvedMember:
+    file_id: str
+    entry_name: str
+    path: Path
+    size_bytes: int
+    sha256: Optional[str] = None
+    source: str = ""
+    media_type: Optional[str] = None
+    #: 不可变字节身份锚（GOAL-20261201-04 D1；manifest 对账用）。
+    version: str = ""
+    status: str = "ready"
+
+
+def _entry_name(name: str, used: set[str]) -> str:
+    """ZIP 成员名 = 展示名（权威已限字符）；``..`` 段中和（B F-12 纵深）
+    + 重名追加序号保持可区分。"""
+    safe = (name.replace("/", "_").replace("\\", "_")
+            .replace("..", "_").strip(".") or "file")
+    candidate = safe
+    index = 1
+    while candidate in used:
+        stem, dot, ext = safe.rpartition(".")
+        candidate = f"{stem or safe}_{index}{dot}{ext}" if dot else f"{safe}_{index}"
+        index += 1
+    used.add(candidate)
+    return candidate
+
+
 async def collect_batch(
     db: AsyncSession,
     file_ids: list[str],
@@ -92,8 +143,15 @@ async def collect_batch(
     members: list[_ResolvedMember] = []
     total = 0
     oversize_total = False
+    #: 已收取物理路径去重（同资产多入口 → 单次入包，不重复计费）。
+    seen_paths: set[str] = set()
 
-    for file_id in file_ids[:50]:
+    # 组展开（有界：外层 ≤50 输入，展开后成员再受 MAX_EXPANDED_MEMBERS 帽）。
+    queue: list[str] = list(file_ids[:50])
+    index = 0
+    while index < len(queue) and len(queue) <= 50 + MAX_EXPANDED_MEMBERS:
+        file_id = queue[index]
+        index += 1
         try:
             resolved = await file_detail.resolve_file_detail(
                 db, file_id, user, owner_token, session_hint=session_hint)
@@ -102,16 +160,29 @@ async def collect_batch(
             rejected.append(BatchCollectionItem(
                 file_id=file_id, ok=False, error="not_available"))
             continue
+        if is_group_file_id(file_id) and resolved.members:
+            # 成员逐项解析（授权逐项复核）—— 失败成员带自身状态跳过。
+            for member in resolved.members:
+                if member.id not in queue:
+                    queue.append(member.id)
+            continue
         path = resolved.path
         if path is None:
             rejected.append(BatchCollectionItem(
                 file_id=file_id, ok=False, error="no_streamable_bytes"))
+            continue
+        if not resolved.capabilities.download:
+            rejected.append(BatchCollectionItem(
+                file_id=file_id, ok=False, error="not_downloadable"))
             continue
         try:
             size = os.path.getsize(path)
         except OSError:
             rejected.append(BatchCollectionItem(
                 file_id=file_id, ok=False, error="missing"))
+            continue
+        if str(Path(path).resolve()) in seen_paths:
+            # 同物理资产已入包（多入口/组+成员混选）—— 去重，不重复计。
             continue
         if size > MAX_BATCH_MEMBER_BYTES:
             rejected.append(BatchCollectionItem(
@@ -125,12 +196,17 @@ async def collect_batch(
                 size_bytes=size))
             continue
         total += size
+        seen_paths.add(str(Path(path).resolve()))
+        version = file_detail.version_anchor_for(resolved.evidence)
         members.append(_ResolvedMember(
             file_id=file_id, entry_name=resolved.name, path=Path(path),
             size_bytes=size, sha256=resolved.evidence.sha256,
-            source=resolved.source, media_type=resolved.media_type))
+            source=resolved.source, media_type=resolved.media_type,
+            version=version,
+            status=(resolved.lifecycle.status.value
+                    if resolved.lifecycle.status else "ready")))
         accepted.append(BatchCollectionItem(
-            file_id=file_id, ok=True, size_bytes=size))
+            file_id=file_id, ok=True, size_bytes=size, version=version or None))
 
     if oversize_total:
         # R1-A P2-7：截断时 accepted 仍逐项 ok=true（单项资格真实），
@@ -171,6 +247,8 @@ def _write_archive(members: list[_ResolvedMember], archive_name: Optional[str]) 
             manifest_entries.append({
                 "file_id": member.file_id, "entry": entry,
                 "bytes": member.size_bytes, "sha256": member.sha256,
+                "version": member.version or None,
+                "status": member.status,
                 "source": member.source, "media_type": member.media_type,
             })
         manifest = {

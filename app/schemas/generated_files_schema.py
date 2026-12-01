@@ -221,6 +221,9 @@ class BatchCollectionItem(BaseModel):
     ok: bool
     error: Optional[str] = None
     size_bytes: Optional[int] = None
+    #: GOAL-20261201-04：不可变字节身份锚（与下载票据同源；ZIP manifest
+    #: 同字段 —— 收取包可独立对账）。
+    version: Optional[str] = None
 
 
 class BatchCollectionRequest(BaseModel):
@@ -248,7 +251,7 @@ class BatchCollectionResponse(BaseModel):
 
 
 class FilePreviewResponse(BaseModel):
-    """有界安全预览（text 族有界截断；geo 族只读画像）。"""
+    """有界安全预览（text 族有界截断；geo 族只读画像；manifest 摘要）。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -257,6 +260,9 @@ class FilePreviewResponse(BaseModel):
     content: Optional[str] = None
     #: 地理文件只读画像。
     geo: Optional[Dict[str, Any]] = None
+    #: GOAL-20261201-04：manifest/结构化摘要（schema/计数/浅层标量 ——
+    #: 不含成员明细、不含外部引用）。
+    meta: Optional[Dict[str, Any]] = None
     size_bytes: Optional[int] = None
 
 
