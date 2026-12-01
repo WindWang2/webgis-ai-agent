@@ -165,6 +165,19 @@ class TestPreview:
         assert body["effective_payload"]["name"] == "预览规范"
         assert body["resolved_digest"].startswith("dspec-sha256:")
 
+    def test_preview_reports_available_embedded_font_without_probe_failure(self):
+        payload = _payload(
+            name="字体预览规范",
+            typography={"font_resource": "noto-sans-sc-embedded"},
+        )
+        spec = client.post(
+            "/api/v1/design-specs", json={"payload": payload}, headers=_auth()
+        ).json()["spec"]
+        r = client.get(f"/api/v1/design-specs/{spec['id']}/preview", headers=_auth())
+        assert r.status_code == 200, r.text
+        findings = r.json()["render_targets"]["font_findings"]
+        assert findings == [], "可用内置字体不得被误报为 status_probe_failed"
+
     def test_preview_reports_theme_target_conflict(self):
         # 暗色主题不声明 sequential palette 也不声明部分输出目标 → 如实披露
         payload = _payload(name="冲突预览规范")
