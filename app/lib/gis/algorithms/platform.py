@@ -183,8 +183,8 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
     _platform_binding(
         "dataset_profiling_quality", "数据画像与质量（工具面绑定契约）",
         ["audit_spatial_quality", "profile_dataset",
-         "profile_dataset_semantics", "repair_spatial_dataset",
-         "suggest_analysis_patterns"],
+         "profile_dataset_semantics", "inspect_dataset_readiness",
+         "repair_spatial_dataset", "suggest_analysis_patterns"],
     ),
     _platform_binding(
         "crs_transformation", "坐标系转换（工具面绑定契约）",

@@ -206,14 +206,25 @@ def _temporal_overlap(d1: Any, d2: Any) -> str:
     return "overlap" if full_precision else "partial"
 
 
+#: 无量纲可比性的字段类别（分类/序数：同名不同义是正常现象，不产单位缺口）。
+_UNIT_EXEMPT_KINDS = ("category", "ordinal")
+
+
 def _unit_facts(descriptor: Any) -> Dict[str, str]:
-    """{字段名 → canonical unit}（"" = 未知单位；仅数值字段）。"""
+    """{字段名 → canonical unit}（"" = 未知单位；仅量纲字段）。
+
+    WP04：category/ordinal 字段（如都叫 name/type）没有单位可比性 ——
+    把它们纳入同名单位比较会产假 ``PREFLIGHT_UNIT_UNVERIFIED``（基线
+    2026-12-01 实测：两个正常数据集仅因同名字符串字段即被判 unknown）。
+    """
     out: Dict[str, str] = {}
     for f in (getattr(descriptor, "fields", None) or []):
         name = str(getattr(f, "name", "") or "")
         unit = str(getattr(f, "unit", "") or "")
         kind = str(getattr(f, "measurement_kind", "") or "")
-        if name and (unit or kind):
+        if not name or kind in _UNIT_EXEMPT_KINDS:
+            continue
+        if unit or kind:
             out.setdefault(name, unit)
     return out
 
