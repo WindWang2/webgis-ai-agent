@@ -1,0 +1,341 @@
+"""组合执行 tracker（GOAL-20261201-01 WP03/WP04）。
+
+per-turn 进程内派生态：父子关系来自 vendor 嵌套 id 约定
+``<parentToolCallId>/<n>``（vendor/pi nested-tool-calls.ts:187-192）+ 回调入口
+（agent_pi_bridge.dispatch_tool）的注册时机 —— **不从模型叙述猜测父子**。
+
+不是第二账本：tracker 只活在一个 turn 的进程内（随 ``_cleanup_turn_state``
+清理）；持久重建路径是既有 turn_journal 事件的 composition detail（receipts/
+桥接注入），本模块不落盘。
+
+预算（DECISIONS D6）：全部是既有硬帽之内的**收紧层** —— env 可再收紧，
+超过硬上限的 env 值被夹回硬上限（绝不放宽）。超限 = 拒绝**新**子调用
+（typed reason），不打断已运行分支；收尾 ``summary(incomplete=True, reason)``。
+
+语义区分（诚实披露）：
+- ``incomplete``：组合未能跑完（仍有 running 节点 / 预算拒绝过新调用）；
+- ``nested_failed`` / ``nested_cancelled``：部分子步骤失败/取消 —— 与
+  incomplete 独立计数，脚本可自行 catch 继续（vendor codemode 语义），
+  宿主不替它判定整体成败。
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass
+from typing import Any, Optional
+
+from app.services.chat.pi_composition.eligibility import (
+    CompositionEligibility,
+    classify_tool,
+)
+
+logger = logging.getLogger(__name__)
+
+#: vendor 嵌套 id 约定：``<parent>/<n>``（n 为十进制 scope 序号）。顶层模型
+#: 调用 id（provider 形如 call_…/toolu_…）不含该结构 —— 正则不命中 = 顶层。
+_NESTED_ID_RE = re.compile(r"^(.+)/(\d+)$")
+
+#: typed 拒绝/状态词表（封闭；测试与文档钉住）。
+REJECT_DEPTH = "COMPOSITION_DEPTH_EXCEEDED"
+REJECT_CHILDREN = "COMPOSITION_CHILDREN_EXCEEDED"
+REJECT_OUTPUT = "COMPOSITION_OUTPUT_BUDGET_EXCEEDED"
+REJECT_WALL = "COMPOSITION_WALL_BUDGET_EXCEEDED"
+REJECT_MUTATING_NESTED = "MUTATING_NESTED_REJECTED"
+REJECT_NODE_CAP = "COMPOSITION_NODE_CAP_EXCEEDED"
+
+STATUS_RUNNING = "running"
+STATUS_OK = "ok"
+STATUS_FAILED = "failed"
+STATUS_CANCELLED = "cancelled"
+
+#: tracker 注册表上限（与会话 LRU 同量级；泄漏面有界）。
+_MAX_TRACKERS = 128
+#: 单 tracker 节点上限（防御：即使预算被 env 调整也不失控）。
+_MAX_NODES = 512
+
+
+# ---------------------------------------------------------------------------
+# 预算（D6：默认=收紧层；env 只能收紧，超过硬上限被夹回）。
+# ---------------------------------------------------------------------------
+
+_HARD_MAX_DEPTH = 8
+_HARD_MAX_CHILDREN = 128          # ≤ vendor NESTED_CALL_LIMITS.maxCalls=256
+_HARD_MAX_OUTPUT_BYTES = 1024 * 1024
+_HARD_MAX_WALL_S = 300            # ≤ PI_TURN_TOTAL_TIMEOUT 默认
+
+_DEFAULT_MAX_DEPTH = 3
+_DEFAULT_MAX_CHILDREN = 32
+_DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024
+_DEFAULT_MAX_WALL_S = 240
+
+_ENV_DEPTH = "PI_COMPOSITION_MAX_DEPTH"
+_ENV_CHILDREN = "PI_COMPOSITION_MAX_CHILDREN"
+_ENV_OUTPUT = "PI_COMPOSITION_MAX_TOTAL_OUTPUT_BYTES"
+_ENV_WALL = "PI_COMPOSITION_MAX_WALL_S"
+
+
+def _env_int(name: str, default: int, hard_cap: int) -> int:
+    """env 收紧读取：≤0 → 硬上限（组合预算不可用 env 关闭/绕过）；
+    超过硬上限 → 夹回。"""
+    try:
+        raw = os.getenv(name)
+        if raw is None or not raw.strip():
+            return default
+        value = int(raw)
+    except ValueError:
+        return default
+    if value <= 0:
+        return hard_cap
+    return min(value, hard_cap)
+
+
+@dataclass(frozen=True)
+class CompositionBudget:
+    max_depth: int
+    max_children: int
+    max_output_bytes: int
+    max_wall_s: int
+
+    @classmethod
+    def from_env(cls) -> "CompositionBudget":
+        return cls(
+            max_depth=_env_int(_ENV_DEPTH, _DEFAULT_MAX_DEPTH, _HARD_MAX_DEPTH),
+            max_children=_env_int(_ENV_CHILDREN, _DEFAULT_MAX_CHILDREN, _HARD_MAX_CHILDREN),
+            max_output_bytes=_env_int(_ENV_OUTPUT, _DEFAULT_MAX_OUTPUT_BYTES, _HARD_MAX_OUTPUT_BYTES),
+            max_wall_s=_env_int(_ENV_WALL, _DEFAULT_MAX_WALL_S, _HARD_MAX_WALL_S),
+        )
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "max_depth": self.max_depth,
+            "max_children": self.max_children,
+            "max_output_bytes": self.max_output_bytes,
+            "max_wall_s": self.max_wall_s,
+        }
+
+
+# ---------------------------------------------------------------------------
+# 节点与 admission。
+# ---------------------------------------------------------------------------
+
+@dataclass
+class CompositionNode:
+    call_id: str
+    name: str
+    parent_id: Optional[str]
+    depth: int                      # 0 = 顶层模型调用
+    eligibility: CompositionEligibility
+    started_monotonic: float
+    status: str = STATUS_RUNNING
+    error_code: str = ""
+    output_bytes: int = 0
+    duration_ms: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class Admission:
+    allowed: bool
+    reason_code: str = ""
+    parent_id: Optional[str] = None
+    depth: int = 0
+
+
+def parse_parent_id(call_id: str) -> Optional[str]:
+    """vendor 嵌套 id → 父 id；顶层 id → None（正则不命中）。"""
+    if not call_id:
+        return None
+    match = _NESTED_ID_RE.match(call_id)
+    return match.group(1) if match else None
+
+
+class CompositionTracker:
+    """单 (session, turn) 的组合调用树 + 预算记账（进程内，无 await）。"""
+
+    def __init__(
+        self,
+        session_id: str,
+        turn_id: str,
+        budget: Optional[CompositionBudget] = None,
+    ) -> None:
+        self.session_id = session_id
+        self.turn_id = turn_id
+        self.budget = budget or CompositionBudget.from_env()
+        self._nodes: dict[str, CompositionNode] = {}
+        self._started_monotonic = time.monotonic()
+        self._output_bytes = 0
+        self._unknown_completions = 0
+        self._rejected_count = 0
+        self._last_reject_reason = ""
+
+    # -- 注册（dispatch 回调入口） ----------------------------------------
+
+    def register_call(
+        self, call_id: str, name: str, registry: Any
+    ) -> Admission:
+        """dispatch 准入：解析父子 + 资格/预算裁决。拒绝时节点不入树
+        （但 rejected 计数入 summary，披露面完整）。"""
+        parent_id = parse_parent_id(call_id)
+        if parent_id is not None and parent_id in self._nodes:
+            depth = self._nodes[parent_id].depth + 1
+        else:
+            # 父不在树（迟到/未知父/顶层 provider id 恰好含 '/'）→ 按顶层
+            # 处理：绝不从未证实的 id 推断父子（红线：不从叙述猜）。
+            parent_id = None
+            depth = 0
+
+        eligibility = classify_tool(registry, name)
+
+        # -- 资格（nested mutating 拒绝；顶层交给既有闸） -------------------
+        if depth >= 1 and not eligibility.nested_allowed:
+            return self._reject(Admission(False, REJECT_MUTATING_NESTED, parent_id, depth))
+
+        # -- 预算（只拒新调用；已运行分支不受影响） -------------------------
+        if depth > self.budget.max_depth:
+            return self._reject(Admission(False, REJECT_DEPTH, parent_id, depth))
+        if len(self._nodes) >= _MAX_NODES:
+            return self._reject(Admission(False, REJECT_NODE_CAP, parent_id, depth))
+        if depth >= 1 and self._nested_count() >= self.budget.max_children:
+            return self._reject(Admission(False, REJECT_CHILDREN, parent_id, depth))
+        if self._output_bytes >= self.budget.max_output_bytes:
+            return self._reject(Admission(False, REJECT_OUTPUT, parent_id, depth))
+        if (time.monotonic() - self._started_monotonic) > self.budget.max_wall_s:
+            return self._reject(Admission(False, REJECT_WALL, parent_id, depth))
+
+        self._nodes[call_id] = CompositionNode(
+            call_id=call_id[:160],
+            name=name[:128],
+            parent_id=parent_id,
+            depth=depth,
+            eligibility=eligibility,
+            started_monotonic=time.monotonic(),
+        )
+        return Admission(True, "", parent_id, depth)
+
+    # -- 完成（dispatch 返回/取消/异常） ----------------------------------
+
+    def complete_call(
+        self,
+        call_id: str,
+        *,
+        ok: bool = True,
+        output_bytes: int = 0,
+        cancelled: bool = False,
+        error_code: str = "",
+    ) -> None:
+        node = self._nodes.get(call_id)
+        if node is None:
+            # 无 start 的 end（C17 abort 批尾）/迟到回执：诚实计数，不伪造节点。
+            self._unknown_completions += 1
+            return
+        if node.status != STATUS_RUNNING:
+            return  # 幂等：重复 end 不覆盖终态
+        node.duration_ms = int((time.monotonic() - node.started_monotonic) * 1000)
+        node.output_bytes = max(0, min(int(output_bytes or 0), self.budget.max_output_bytes))
+        self._output_bytes += node.output_bytes
+        if cancelled:
+            node.status = STATUS_CANCELLED
+        elif ok:
+            node.status = STATUS_OK
+        else:
+            node.status = STATUS_FAILED
+            node.error_code = str(error_code or "")[:64]
+
+    def mark_cancelled_pending(self) -> None:
+        """turn 终止（abort/settle）时把仍 running 的节点标 cancelled。"""
+        for node in self._nodes.values():
+            if node.status == STATUS_RUNNING:
+                node.status = STATUS_CANCELLED
+                node.duration_ms = int((time.monotonic() - node.started_monotonic) * 1000)
+
+    # -- 投影 --------------------------------------------------------------
+
+    def envelope_for(self, call_id: str) -> dict[str, Any]:
+        """单调用组合证据（resultAbi.composition；有界）。"""
+        node = self._nodes.get(call_id)
+        if node is None:
+            return {}
+        out: dict[str, Any] = {"depth": node.depth}
+        if node.parent_id:
+            out["parent_tool_call_id"] = node.parent_id[:160]
+        children = [n for n in self._nodes.values() if n.parent_id == call_id]
+        if children:
+            # 直接子调用计数（任意深度节点的父行都可读；孙子不入本级）。
+            out["children"] = {
+                "total": len(children),
+                "ok": sum(1 for c in children if c.status == STATUS_OK),
+                "failed": sum(1 for c in children if c.status == STATUS_FAILED),
+                "cancelled": sum(1 for c in children if c.status == STATUS_CANCELLED),
+            }
+        return out
+
+    def summary(self) -> dict[str, Any]:
+        """turn 级组合摘要（task_complete / journal detail；有界封闭字段）。"""
+        nested = [n for n in self._nodes.values() if n.depth >= 1]
+        running = sum(1 for n in self._nodes.values() if n.status == STATUS_RUNNING)
+        incomplete = bool(running or self._rejected_count)
+        out: dict[str, Any] = {
+            "budget": self.budget.to_dict(),
+            "parents": sum(1 for n in self._nodes.values() if n.depth == 0),
+            "parents_cancelled": sum(
+                1 for n in self._nodes.values()
+                if n.depth == 0 and n.status == STATUS_CANCELLED
+            ),
+            "nested_calls": len(nested),
+            "nested_ok": sum(1 for n in nested if n.status == STATUS_OK),
+            "nested_failed": sum(1 for n in nested if n.status == STATUS_FAILED),
+            "nested_cancelled": sum(1 for n in nested if n.status == STATUS_CANCELLED),
+            "nested_rejected": self._rejected_count,
+            "unknown_completions": min(self._unknown_completions, 9999),
+            "output_bytes": self._output_bytes,
+            "wall_ms": int((time.monotonic() - self._started_monotonic) * 1000),
+            "incomplete": incomplete,
+        }
+        reason = self._last_reject_reason or (REJECT_WALL if running else "")
+        if incomplete and reason:
+            out["incomplete_reason"] = reason[:64]
+        return out
+
+    # -- 内部 ---------------------------------------------------------------
+
+    def _reject(self, admission: Admission) -> Admission:
+        self._rejected_count += 1
+        self._last_reject_reason = admission.reason_code
+        return admission
+
+    def _nested_count(self) -> int:
+        return sum(1 for n in self._nodes.values() if n.depth >= 1)
+
+
+# ---------------------------------------------------------------------------
+# per-session tracker 注册表（进程内；turn 换代即替换；上限有界）。
+# ---------------------------------------------------------------------------
+
+_trackers: dict[str, tuple[str, CompositionTracker]] = {}
+
+
+def tracker_for(session_id: str, turn_id: str) -> CompositionTracker:
+    """取（或建）当前 turn 的 tracker。turn 换代 → 旧 tracker 丢弃（终态
+    披露已随该 turn 的 SSE/journal 落地，内存态不跨 turn）。"""
+    existing = _trackers.get(session_id)
+    if existing is not None and existing[0] == turn_id:
+        return existing[1]
+    if len(_trackers) >= _MAX_TRACKERS and existing is None:
+        # 简单有界：满时逐出最旧一条（dict 保插入序）。
+        _trackers.pop(next(iter(_trackers)), None)
+    tracker = CompositionTracker(session_id, turn_id)
+    _trackers[session_id] = (turn_id, tracker)
+    return tracker
+
+
+def pop_tracker(session_id: str) -> Optional[CompositionTracker]:
+    """turn 清理（_cleanup_turn_state）时取走 tracker（调用方可先落终态投影）。"""
+    entry = _trackers.pop(session_id, None)
+    return entry[1] if entry is not None else None
+
+
+def peek_tracker(session_id: str) -> Optional[CompositionTracker]:
+    entry = _trackers.get(session_id)
+    return entry[1] if entry is not None else None
