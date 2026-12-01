@@ -104,3 +104,13 @@ ring 重置"，未加重污染。
 - 未跑：真实 LLM（无凭据——stub 车道为仓库既定替代）、Playwright 浏览器
   journey（本线无新增浏览器面；既有 j15/j23 车道未触碰）、全量 pytest
   （22k+ 用例的完整仓库车道未整跑，按 lane 精选；差异已用 master 对照法归属）。
+
+
+## 最终门禁（提交前）
+
+- 变更 Python 文件 ruff（CI pin 0.16.8）：All checks passed。
+- `git diff --check 316d8d159...HEAD`：exit 0。
+- 后端核心+契约最终集：**3255 passed**（211.89s）。
+- 前端最终集（card + system-health + settings）：**15 passed**；eslint 0。
+- 真实浏览器 j51：**1 passed / 48.4s**。
+- R2 最终裁决：**ready**（无新 P0/P1/P2）。

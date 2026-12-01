@@ -70,5 +70,15 @@
 
 ## 当前裁决
 
-**ready（待最后补丁复核确认）**：R2 唯一发现的 model fixture 阻塞已修复并独立
+**ready**：R2 唯一发现的 model fixture 阻塞已修复并独立
 通过；cube 与真实浏览器两项结果回填后，若无新增 P0/P1/P2 即最终 ready。
+
+
+## 最终补丁复核（R2 独立）
+
+- `ca83250af` cube driver 清理：PASS（仅测试进程卫生；server/thread/stub
+  均在 try 前初始化；清理异常不覆盖 verdict）。
+- J51 最终顺序：PASS（先暗色再开设置；真实浏览器 1 passed / 48.4s）。
+- G39 覆盖第二栅格域；cube 在 master 基线同 verdict 失败，非本线回归。
+- `git diff --check 316d8d159...HEAD` exit 0。
+- **未发现新 P0/P1/P2；R2 最终裁决：ready。**
