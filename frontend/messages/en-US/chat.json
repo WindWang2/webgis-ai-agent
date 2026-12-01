@@ -26,8 +26,34 @@
       "export": "Map export",
       "report": "Report",
       "chat": "Chat",
-      "delivery": "Data delivery"
-    }
+      "delivery": "Data delivery",
+      "georef": "Georeferencing",
+      "brief": "Brief"
+    },
+    "status": {
+      "ready": "Ready",
+      "pending": "Generating",
+      "verifying": "Verifying",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "expired": "Expired",
+      "superseded": "Superseded",
+      "stale": "Stale (newer version may exist)",
+      "corrupt": "Corrupted",
+      "unavailable": "Missing",
+      "unknown": "Unknown"
+    },
+    "batchDownload": "Bundle {count} files",
+    "batchClear": "Clear selection",
+    "batchBusy": "Bundling…",
+    "batchNone": "None of the selected files can be collected; download them individually.",
+    "batchError": "Bundle download failed; please retry.",
+    "batchSelect": "Select {name}",
+    "downloadStarted": "Download started: {name}",
+    "authRequired": "Please sign in or reopen the session first.",
+    "batchPartial": "Bundled; {count} file(s) were not included (unauthorized or unavailable).",
+    "batchOmitted": "Selection exceeds the size cap; nothing was bundled — download in smaller batches.",
+    "batchArchive": "bundle"
   },
   "welcome": "Hi! I'm GeoAgent.\n\nI perceive the map, analyze space, and generate insights — everything on the map is part of me.",
   "authImageFailed": "Image failed to load (sign in first, then retry)",

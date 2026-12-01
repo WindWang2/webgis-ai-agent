@@ -333,7 +333,14 @@ def raster_ref_exists(session_id: str, ref: str) -> bool:
 _EXPORT_REF_PREFIX = "ref:export/"
 # 导出文件名由路由生成（map_export_<ts>_<hex>.<ext>）；硬 charset 白名单
 # 在边界拒绝 `..` 与分隔符（与 raster_png_path 同款纪律）。
-_EXPORT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*\.(png|jpg|jpeg|svg|pdf)\Z")
+# GOAL-20261130-02（additive）：扩展名族纳入实际存在且经 /export/download
+# 下载的成品格式 —— 此前 png/jpg/jpeg/svg/pdf 白名单把 GeoJSON / 时序动画
+# （apng/gif）/ 逐帧 ZIP / 图册 manifest.json / 工程包 ZIP / GeoTIFF 挡在
+# 台账外（下载链可见、会话目录隐身的归档漏点）。charset 边界不变：
+# stem 仍拒绝 `..` 与路径分隔符，扩展名穷举白名单。
+_EXPORT_NAME_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9_-]*\.(png|jpg|jpeg|svg|pdf|geojson|json|csv|zip|gif|apng|tif|tiff)\Z"
+)
 
 
 def is_export_ref(ref: str) -> bool:

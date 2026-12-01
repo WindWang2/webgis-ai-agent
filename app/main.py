@@ -1358,6 +1358,11 @@ from app.api.routes import project_exchange as project_exchange_routes  # noqa: 
 
 app.include_router(project_exchange_routes.router, prefix="/api/v1", tags=["Project Exchange / 工程包交换"])
 app.include_router(project_exchange_routes.exchange_sub, prefix="/api/v1", tags=["Project Exchange / 工程包交换"])
+# GOAL-20261130-02：生成文件目录 v2（分页/过滤/detail/票据/批量收取；
+# 与 #2289 旧端点并行，旧契约字节不变）。
+from app.api.routes import generated_files as generated_files_routes  # noqa: E402
+
+app.include_router(generated_files_routes.router, prefix="/api/v1", tags=["生成文件目录 (GOAL-20261130-02)"])
 app.include_router(pi_tools.router, tags=["PI工具"])
 app.include_router(pi_interactions_routes.router, prefix="/api/v1", tags=["AI对话"])  # G29 运行中交互用户面
 app.include_router(pi_interactions_routes.pi_router, tags=["PI工具"])  # G29 扩展回调面（bridge secret）

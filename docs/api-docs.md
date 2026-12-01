@@ -936,6 +936,10 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/chat/sessions/{session_id}/cartography-acceptance/preview-check` | Post Preview Check | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/cartography-acceptance/verify-artifact` | Post Verify Artifact | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/cartography-acceptance/diff` | Post Acceptance Diff | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-remediation/plan` | Post Remediation Plan | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-remediation/preview` | Post Remediation Preview | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-remediation/apply` | Post Remediation Apply | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-remediation/reject` | Post Remediation Reject | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/visual-context/evidence` | Intake Visual Evidence | VisualEvidenceResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/visual-context/evidence` | List Visual Evidence | VisualEvidenceListResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/visual-context/evidence/{evidence_id}/image` | Read Visual Evidence Image | object |
@@ -1404,6 +1408,16 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/lakehouse/datasets/{dataset_id}/retention/plan` | Plan Lakehouse Dataset Retention | object |
 | `POST` | `/api/v1/lakehouse/datasets/{dataset_id}/retention/execute` | Execute Lakehouse Dataset Retention | object |
 
+### Cube 活窗口（GOAL-20261129-05）
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/cube-window/describe` | Describe Cube Window Viewport | object |
+| `POST` | `/api/v1/cube-window/open` | Open Cube Window Viewport | object |
+| `POST` | `/api/v1/cube-window/compare` | Compare Cube Window | object |
+| `POST` | `/api/v1/cube-window/series` | Cube Window Series | object |
+| `POST` | `/api/v1/cube-window/freeze` | Freeze Cube Window | object |
+
 ### Extension Marketplace / 扩展市场（只读）
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1624,6 +1638,19 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/exchange/plan` | Plan Project Exchange | ExchangePlanResponse |
 | `POST` | `/api/v1/projects/{project_id}/exchange/export` | Export Project Package | ExportSubmitResponse |
 
+### 生成文件目录 (GOAL-20261130-02)
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `GET` | `/api/v1/files/sessions/{session_id}` | List Session Generated Files V2 | SessionGeneratedFilesPageResponse |
+| `GET` | `/api/v1/files/detail` | Get Generated File Detail | GeneratedFileDetail |
+| `POST` | `/api/v1/files/download-ticket` | Mint Download Ticket | DownloadTicketResponse |
+| `GET` | `/api/v1/files/download` | Redeem Download Ticket | object |
+| `POST` | `/api/v1/files/batch-collection` | Create Batch Collection | BatchCollectionResponse |
+| `GET` | `/api/v1/files/batch-download` | Download Batch Archive | object |
+| `GET` | `/api/v1/files/preview` | Preview Generated File | FilePreviewResponse |
+| `GET` | `/api/v1/files/projects/{project_id}` | List Project Generated Files | SessionGeneratedFilesPageResponse |
+
 ### PI工具
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1750,6 +1777,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：853（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：870（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->
