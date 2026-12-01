@@ -34,3 +34,10 @@ R2 采用轮换独立审查（reviewer 复审非本人实现的修复）。
 - rebase 使用完整支持集三方合并（fresh 为底，仅应用 local-vs-base delta），冲突/结构变化拒绝且保留草稿；迟到 rebase 保留新编辑。
 - overlay 页有效纸张、stale preview busy、propose 代次、多选 nudge 共享 clamp、非帧编辑清空草稿 undo、权威锁传入 diff。
 - 验证：后端 **98 passed**；前端 **170 passed / 17 files**；j54 **2 passed**；app/test tsc 无本线错误；eslint/ruff 本线文件全绿。
+
+## 最终闭环结论
+
+- 后端独立复核 PASS：partial override 18pt 保真、clear(sequence=6) 延迟发布拒绝、pages binding_changed List[str] ASGI 200。
+- 前端独立复核 PASS：无剩余 P0/P1/P2；同毫秒重开 sequence 已由模块级单调分配器修复，panel 14/14。
+- 取消边界由独立 reviewer 判定为非阻断：取消保证在持久化提交点前观察则不落盘；已启动 PDF 线程/rsvg 子进程可能完成，但受 timeout/semaphore/序列化约束。
+- 最终门禁：backend **106 passed**；frontend **170 passed / 17 files**；j54 **2 passed**；本线 tsc/eslint/ruff 全绿。

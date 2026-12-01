@@ -21,7 +21,7 @@ G34 既有纸面作者模型（`MapSpec.layout.print_layout`）现在是可交�
 ## 基线与最终 SHA / Pi pin
 
 - base：`316d8d1590c016150d586059d2f2f9ca004d6266`（fetch 复核；任务 pin 一致）
-- 最终候选：`d9031db07`（R1/R2 修复后；最终独立闭环复核中）
+- 最终候选：`8f06ce399`（最终功能代码；R1/R2 修复与独立闭环复核通过，规划证据在其后提交）
 - vendor/pi：`fb0fe823539f6d04850f6e34748c01f01f212e1f`（v1.7.0 pin 一致）
 - branch/worktree：`zcode/goal-carto-direct-authoring-20261130-20261130T154958Z` / `webgis-carto-direct-authoring-20261130T154958Z`
 
@@ -50,7 +50,7 @@ G34 既有纸面作者模型（`MapSpec.layout.print_layout`）现在是可交�
 
 | 命令 | 结果 |
 |---|---|
-| `pytest tests/cartography/test_g34_direct_authoring.py tests/cartography/test_g34_paper_production.py tests/integration/test_g34_direct_authoring_journey.py tests/cartography/test_g34_apply_chain.py tests/unit/tools/test_print_layout_tools_p2_fixes.py` | **98 passed**（含真实 HTTP 契约与 G34 oracle 全量） |
+| `pytest tests/cartography/test_g34_direct_authoring.py tests/cartography/test_g34_paper_production.py tests/integration/test_g34_direct_authoring_journey.py tests/cartography/test_g34_apply_chain.py tests/unit/tools/test_print_layout_tools_p2_fixes.py` | **106 passed**（含真实 HTTP 契约与 G34 oracle 全量） |
 | `pytest tests/cartography/test_g34_print_layout_authoring.py tests/integration/test_pi_g34_print_layout_journey.py` | **39 passed, 1 env-skip** |
 | `pnpm vitest run lib/print-layout components/workbench/print-layout-{panel,overlay}.test.tsx test/i18n` | **170 passed (17 files)** |
 | `pnpm exec playwright test e2e/journeys/j54-print-layout-direct.journey.ts` | **2 passed**（j54；Escape 关闭 modal 后重开亦验证） |
@@ -70,7 +70,9 @@ G34 既有纸面作者模型（`MapSpec.layout.print_layout`）现在是可交�
 
 ## 审查
 
-R1：三名独立 reviewer 发现 29 项 correctness/security/UI/性能问题，已全部修复并复验（详见 `REVIEW_R1.md`）。R2 交叉复审发现的 session 绑定/HTTP 契约/页语义/rebase 同页合并问题已修复并复验（98 backend / 170 frontend / j54 2）。最终独立闭环复核进行中。
+状态：**ready**（核心验收与本地门禁通过；线上 CI 未等待）。
+
+R1：三名独立 reviewer 发现 29 项 correctness/security/UI/性能问题，已全部修复并复验（详见 `REVIEW_R1.md`）。R2 交叉复审发现的 session 绑定/HTTP 契约/页语义/rebase 同页合并问题已修复并复验（98 backend / 170 frontend / j54 2）。最终独立闭环复核 PASS，无剩余 P0/P1/P2。
 
 已知资源边界：HTTP 取消保证取消后不持久化；PDF WeasyPrint 线程与已启动 rsvg 子进程不能被强制终止，取消延迟到当前渲染步骤结束。
 
