@@ -209,6 +209,11 @@ async def test_measured_typography_cross_format_publication_journey(profile: str
     session_id, revision, school_count = await _seed(profile)
     assert school_count == 20
     assert await mapspec_store.get_mapspec(session_id) is not None
+    inspection = await service.inspect(session_id)
+    typography = {item["component_id"]: item for item in inspection["typography"]}
+    assert typography["title"]["font"]["requested_font_id"] == "noto-sans-sc-embedded"
+    assert typography["title"]["text"]["truncated"] is False
+    assert inspection["validation"]["ok"] is True
 
     preview = await service.preview(session_id, dpi=150, include_svg=True)
     assert preview["success"] is True, preview

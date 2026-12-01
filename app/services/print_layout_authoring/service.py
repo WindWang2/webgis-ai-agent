@@ -171,6 +171,28 @@ async def inspect(session_id: str, *, sync_planner: bool = False,
     from app.services.print_layout_authoring import author_context
 
     revision = await _spec_revision(session_id, mapspec)
+    authoring_report = validate_authoring(mapspec, plan)
+    typography = [
+        {
+            "component_id": component.get("component_id"),
+            "kind": component.get("kind"),
+            "locked": component.get("locked"),
+            "font": {
+                "requested_font_id": (component.get("font") or {}).get("requested_font_id"),
+                "applied_font_id": (component.get("font") or {}).get("applied_font_id"),
+                "issues": list((component.get("font") or {}).get("issues") or [])[:8],
+            },
+            "text": {
+                "status": (component.get("text_layout") or {}).get("status"),
+                "truncated": (component.get("text_layout") or {}).get("truncated"),
+                "missing_glyphs": list(
+                    ((component.get("text_layout") or {}).get("font") or {}).get("missing_glyphs") or []
+                )[:8],
+            },
+            "legend": component.get("legend"),
+        }
+        for component in (authoring_report.get("components") or [])[:32]
+    ]
     return {
         "success": True, "status": "configured",
         "schema_version": plan.get("version"),
@@ -180,11 +202,13 @@ async def inspect(session_id: str, *, sync_planner: bool = False,
         "font_asset_version": font_asset_version(),
         "author_context": author_context.project(
             session_id, plan, locks, current_revision=revision),
+        "typography": typography,
         "validation": {
-            "ok": verdict.ok,
-            "issues": [{"code": i.code, "message": i.message, "severity": i.severity,
-                        "component_id": i.component_id}
-                       for i in verdict.issues],
+            "ok": authoring_report["ok"],
+            "issues": [
+                *(authoring_report.get("errors") or []),
+                *(authoring_report.get("warnings") or []),
+            ][:32],
         },
         "numbering": {k: numbering[k] for k in ("page_count", "toc", "toc_enabled")},
         "planner_sync": {k: sync_info.get(k) for k in
