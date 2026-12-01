@@ -138,6 +138,14 @@ def test_too_many_refs_are_bounded_and_unknown():
     assert len(result["evidence"]["left"]["data_refs"]) <= 8
 
 
+def test_explicit_ref_truncation_is_unknown_even_when_rows_fit_budget():
+    evidence = pane()
+    evidence["data_refs_truncated"] = True
+    result = evaluate_comparability(evidence, pane(), extent_evidence=extents())
+    assert result["status"] == "unknown"
+    assert "evidence_too_large" in result["reasons"]
+
+
 def test_duplicate_ref_rows_are_rejected_as_ambiguous():
     refs = [{"ref_id": "parcels-ref", "content_revision": 7}] * 2
     result = evaluate_comparability(pane(data_refs=refs), pane(data_refs=refs))

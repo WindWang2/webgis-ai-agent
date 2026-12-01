@@ -11,7 +11,9 @@ import {
   comparisonSceneSummary,
   comparisonSyncDims,
   isPaneBinding,
+  isReviewOnlySource,
   mintViewId,
+  paneNeedsDetachedHost,
   parsePaneBinding,
   swapPaneBindings,
   type PaneBinding,
@@ -89,6 +91,23 @@ describe('身份与键', () => {
   it('交换左右后绑定对象逐字段不变（身份随 binding 移动）', () => {
     const swapped = swapPaneBindings({ left: CURRENT, right: CANDIDATE });
     expect(swapped).toEqual({ left: CANDIDATE, right: CURRENT });
+  });
+});
+
+describe('宿主与审阅边界', () => {
+  it('current 联动留在主图；current 独立时相与所有外部来源脱离主图', () => {
+    expect(paneNeedsDetachedHost(CURRENT)).toBe(false);
+    expect(paneNeedsDetachedHost({ ...CURRENT, time: { mode: 'independent', frame_id: 'f-2025' } })).toBe(true);
+    expect(paneNeedsDetachedHost(CANDIDATE)).toBe(true);
+    expect(paneNeedsDetachedHost({ ...CURRENT, source: { kind: 'history_anchor', anchor_id: 'vwa-1' } })).toBe(true);
+    expect(paneNeedsDetachedHost({ ...CURRENT, source: { kind: 'checkpoint', map_revision: 1 } })).toBe(true);
+  });
+
+  it('候选与历史来源恒 review-only；current 永不被误标', () => {
+    expect(isReviewOnlySource({ kind: 'current' })).toBe(false);
+    expect(isReviewOnlySource({ kind: 'candidate', candidate_id: 'scn-1' })).toBe(true);
+    expect(isReviewOnlySource({ kind: 'history_anchor', anchor_id: 'vwa-1' })).toBe(true);
+    expect(isReviewOnlySource({ kind: 'checkpoint', map_revision: 1 })).toBe(true);
   });
 });
 

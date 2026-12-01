@@ -135,22 +135,38 @@ describe('ensureExternalPane · candidate', () => {
     expect(state).toMatchObject({ status: 'unavailable', code: 'ref_too_large', spec: null });
   });
 
-  it('ref 404 → unavailable（不泄露分支内其他 ref）', async () => {
+  it('ref 404 → typed ref_unavailable（不泄露分支内其他 ref）', async () => {
     api.fetch.mockResolvedValueOnce(preview()).mockRejectedValueOnce({ status: 404 });
     ensureExternalPane('sess-1', CANDIDATE, null);
     await flush();
     expect(getExternalPane('sess-1', CANDIDATE)).toMatchObject({
-      status: 'unavailable', code: 'candidate_not_found', spec: null,
+      status: 'unavailable', code: 'ref_unavailable', spec: null,
     });
   });
 
-  it('缓存容量 ≤8（已落定条目才淘汰）', async () => {
+  it('缓存容量 ≤8（含在途条目，超限显式 abort）', async () => {
     api.fetch.mockResolvedValue(preview({ spec: { version: '1.0', sources: {}, layers: [] } }));
     for (let i = 0; i < 12; i += 1) {
       ensureExternalPane('sess-1', { kind: 'candidate', candidate_id: `scn-${i}` }, null);
       await flush();
     }
     expect(externalPaneCacheSize()).toBe(8);
+  });
+
+  it('单窗格引用 ref 数 >8 → typed ref_too_large，不静默留未解析源', async () => {
+    const sources: Record<string, unknown> = {};
+    const layers: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < 9; i += 1) {
+      sources[`s${i}`] = { type: 'geojson', ref_id: `ref:r${i}` };
+      layers.push({ id: `s${i}__pts`, source: `s${i}`, type: 'circle' });
+    }
+    api.fetch.mockResolvedValueOnce(preview({ spec: { version: '1.0', sources, layers } }));
+    ensureExternalPane('sess-1', CANDIDATE, null);
+    await flush();
+    expect(getExternalPane('sess-1', CANDIDATE)).toMatchObject({
+      status: 'unavailable', code: 'ref_too_large', spec: null,
+    });
+    expect(api.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('current / 无 session → idle 且不发请求', () => {
@@ -169,6 +185,21 @@ describe('ensureExternalPane · candidate', () => {
     await flush();
     expect(getExternalPane('sess-1', { kind: 'history_anchor', anchor_id: 'vwa-1' })).toMatchObject({
       status: 'unavailable', code: 'checkpoint_unavailable', reviewOnly: true,
+    });
+  });
+
+  it('history anchor：保存时数据 pin 漂移 → data_version_unavailable', async () => {
+    api.fetch.mockResolvedValueOnce({
+      schema_version: 'map_comparison.anchor_binding.v1', available: true, code: 'ok',
+      anchor: { anchor_id: 'vwa-1', map_revision: 2, data_revisions: { 'ref:schools': 3 } },
+      checkpoint: { available: true, code: 'ok' },
+      spec: { version: '1.0', sources: {}, layers: [] },
+      data_versions: { pinned: false, drifted: ['ref:schools'], missing: [] },
+    });
+    ensureExternalPane('sess-1', { kind: 'history_anchor', anchor_id: 'vwa-1' }, null);
+    await flush();
+    expect(getExternalPane('sess-1', { kind: 'history_anchor', anchor_id: 'vwa-1' })).toMatchObject({
+      status: 'unavailable', code: 'data_version_unavailable', reviewOnly: true,
     });
   });
 

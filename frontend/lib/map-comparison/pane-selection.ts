@@ -54,7 +54,7 @@ export function sourceIdentityOf(
   const ref = source?.ref_id ?? source?.ref;
   if (!ref) return null;
   const revision = source?.content_revision;
-  return typeof revision === 'number' && Number.isFinite(revision) ? `${ref}@${revision}` : ref;
+  return typeof revision === 'number' && Number.isFinite(revision) ? `${ref}@${revision}` : null;
 }
 
 export interface PaneFeatureLike {
@@ -68,6 +68,51 @@ export interface PaneSelectionResult {
   published: boolean;
   attribution: PaneSelectionAttribution | null;
   reason?: 'no_feature' | 'no_view_id' | 'no_stable_id';
+}
+
+function attributeSelection(
+  feature: PaneFeatureLike,
+  input: {
+    side: PaneSide;
+    binding: PaneBinding | undefined;
+    sources: Record<string, { ref_id?: string; ref?: string; content_revision?: number }> | undefined;
+  },
+): PaneSelectionAttribution | null {
+  const binding = input.binding;
+  if (!feature || !binding) return null;
+  const layerId = String(feature.layer?.id ?? '');
+  const sourceId = String((feature as { source?: string }).source ?? '');
+  const properties = feature.properties ?? undefined;
+  const id = resolveFeatureId(properties, feature.id);
+  const idField = resolveFeatureIdField(properties, feature.id);
+  if (id == null || !idField) return null;
+  const selection = getSelection();
+  if (!selection) return null;
+  const sourceIdentity = sourceIdentityOf(input.sources, sourceId);
+  const attribution: PaneSelectionAttribution = {
+    view_id: binding.view_id,
+    side: input.side,
+    layer_id: layerId,
+    selection_revision: selection.revision,
+    source_identity: sourceIdentity,
+    id_field: idField,
+    relation: sourceIdentity ? 'same_source' : 'unverified',
+  };
+  current = attribution;
+  emit();
+  return attribution;
+}
+
+/** 主图已有选择发布路径使用：只补窗格归属，不二次写 selection-store。 */
+export function recordPaneSelectionAttribution(
+  feature: PaneFeatureLike,
+  input: {
+    side: PaneSide;
+    binding: PaneBinding | undefined;
+    sources: Record<string, { ref_id?: string; ref?: string; content_revision?: number }> | undefined;
+  },
+): PaneSelectionAttribution | null {
+  return attributeSelection(feature, input);
 }
 
 /**
@@ -87,14 +132,12 @@ export function publishPaneSelection(
   const binding = input.binding;
   if (!feature || !binding) return { published: false, attribution: null, reason: 'no_feature' };
   const layerId = String(feature.layer?.id ?? '');
-  const sourceId = String((feature as { source?: string }).source ?? '');
   const properties = feature.properties ?? undefined;
   const id = resolveFeatureId(properties, feature.id);
   const idField = resolveFeatureIdField(properties, feature.id);
   if (id == null || !idField) {
     return { published: false, attribution: null, reason: 'no_stable_id' };
   }
-  const sourceIdentity = sourceIdentityOf(input.sources, sourceId);
   publishSelection('select', {
     source: 'map',
     layer_id: layerId,
@@ -104,18 +147,7 @@ export function publishPaneSelection(
     id_field: idField,
     properties,
   });
-  const selection = getSelection();
-  const attribution: PaneSelectionAttribution = {
-    view_id: binding.view_id,
-    side: input.side,
-    layer_id: layerId,
-    selection_revision: selection?.revision ?? 0,
-    source_identity: sourceIdentity,
-    id_field: idField,
-    relation: 'same_source',
-  };
-  current = attribution;
-  emit();
+  const attribution = attributeSelection(feature, input);
   return { published: true, attribution };
 }
 
@@ -126,12 +158,13 @@ export function publishPaneSelection(
 export function canProjectSelection(
   selection: SelectionContext | null,
   attribution: PaneSelectionAttribution | null,
-  target: { view_id: string; source_identity: string | null; layer_id: string },
+  target: { view_id: string; source_identity: string | null; layer_id: string; id_field?: string | null },
 ): boolean {
   if (!selection || !attribution || selection.revision !== attribution.selection_revision) return false;
   if (attribution.view_id === target.view_id) return attribution.layer_id === target.layer_id;
   if (!attribution.source_identity || attribution.source_identity !== target.source_identity) return false;
-  return attribution.layer_id === target.layer_id && attribution.id_field != null;
+  return attribution.layer_id === target.layer_id && attribution.id_field != null
+    && attribution.id_field === target.id_field;
 }
 
 /** 选择失效（图层删除/会话切换/窗格关闭）时只清归属，不替选择权威做决定。 */
@@ -162,11 +195,11 @@ export function selectionAllowedForPrimary(
   selection: SelectionContext | null,
   attribution: PaneSelectionAttribution | null,
   primarySources: Record<string, { ref_id?: string; ref?: string; content_revision?: number }> | undefined,
-  primaryLayers: Array<{ id?: string; source?: string }> | undefined,
+  primaryLayers: Array<{ id?: string; source?: string; id_field?: string }> | undefined,
 ): boolean {
   if (!selection || !attribution || selection.revision !== attribution.selection_revision) return true;
-  if (attribution.side !== 'right') return true;
   const layer = primaryLayers?.find((candidate) => candidate.id === attribution.layer_id);
   const identity = sourceIdentityOf(primarySources, String(layer?.source ?? ''));
-  return !!identity && identity === attribution.source_identity;
+  return !!identity && identity === attribution.source_identity
+    && attribution.id_field != null && attribution.id_field === layer?.id_field;
 }

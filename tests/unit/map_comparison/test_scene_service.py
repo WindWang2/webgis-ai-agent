@@ -12,6 +12,7 @@ import uuid
 
 import pytest
 
+from app.services.gis_situation.view_history import save_view_anchor
 from app.services.gis_world_state import apply_gis_mutation
 from app.services.map_comparison import scene_service as scenes
 from app.services.map_comparison.contracts import (
@@ -28,8 +29,9 @@ from app.services.map_comparison.scene_service import (
     put_scene,
     restore_named_scene,
     save_named_scene,
+    verify_scene,
 )
-from app.services.mapspec.intents import UpsertLayerIntent
+from app.services.mapspec.intents import PatchLayerStyleIntent, UpsertLayerIntent
 from app.services.mapspec.store import mapspec_store_instance
 from app.services.session_data import session_data_manager
 
@@ -264,3 +266,43 @@ async def test_named_restore_is_session_scoped():
         await restore_named_scene(other, named.scene_ref_id, 0)
     assert caught.value.code == "named_scene_not_found"
     assert await get_scene(other) is None
+
+
+@pytest.mark.asyncio
+async def test_history_anchor_with_drifted_data_pin_is_not_verified():
+    sid = _sid()
+    await _seed_map(sid)
+    ref_id = await session_data_manager.store(
+        sid, {"type": "FeatureCollection", "features": []}, prefix="cmp-anchor-pin"
+    )
+    anchor = await save_view_anchor(
+        sid,
+        label="pinned",
+        epoch={
+            "epoch_seq": 1,
+            "origin": "user",
+            "camera": {"center": [104.03, 30.61], "zoom": 12.0},
+            "bounds": [104.0, 30.0, 104.1, 30.1],
+            "crosses_antimeridian": False,
+            "map_revision": 1,
+            "camera_quality": "ok",
+        },
+        data_revisions={ref_id: 1},
+    )
+    styled = await apply_gis_mutation(
+        sid,
+        PatchLayerStyleIntent(layer_id="schools", paint={"opacity": 0.4}),
+        origin="agent",
+        actor="test",
+    )
+    assert not styled.is_error, styled.error_msg
+    await session_data_manager.overwrite(
+        sid, ref_id, {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": None}]}
+    )
+
+    request = _request()
+    request["right"]["binding"]["source"] = {"kind": "history_anchor", "anchor_id": anchor.anchor_id}
+    verifications = await verify_scene(sid, request)
+    assert verifications[1].status == "unavailable"
+    assert verifications[1].code == "data_version_unavailable"
+    assert verifications[1].review_only is True

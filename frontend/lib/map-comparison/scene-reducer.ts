@@ -89,8 +89,10 @@ function touch(
   state: ComparisonReducerState,
   origin: ComparisonSceneOrigin,
 ): Partial<ComparisonReducerState> {
-  // 用户面变更把本地场景标记为「未同步」：服务端版本在下次同步后重新赋予。
-  return origin === 'user' ? { sceneOrigin: origin, sceneVersion: 0 } : { sceneOrigin: origin };
+  // 保留最近服务端版本供下一次 CAS；本地是否已同步由 ComparisonView 的
+  // 内容签名判定，不能把 base_version 清零（那会必然与服务端当前版本冲突）。
+  void state;
+  return { sceneOrigin: origin };
 }
 
 /** 绑定/更换某侧窗格。拒绝：未激活、非法 binding、view_id 与另一侧冲突。 */

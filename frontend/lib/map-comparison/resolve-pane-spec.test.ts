@@ -71,6 +71,15 @@ describe('resolvePaneTemporal', () => {
     expect(out.frame?.id).toBe('f-2020');
   });
 
+  it('linked：主图帧不在本来源序列 → frame_unavailable，不用 cursor 冒充', () => {
+    const out = resolvePaneTemporal(spec(), { mode: 'linked' }, {
+      id: 'f-2030', label: '2030', start: '2030-01-01T00:00:00Z', end: '2031-01-01T00:00:00Z',
+    });
+    expect(out.code).toBe('frame_unavailable');
+    expect(out.params).toEqual({ frame_id: 'f-2030', reason: 'frame_not_in_series' });
+    expect(out.spec.layers).toEqual(spec().layers);
+  });
+
   it('independent：帧存在 → 用该帧；帧不存在 → frame_unavailable 且不加任何过滤', () => {
     const ok = resolvePaneTemporal(spec(), { mode: 'independent', frame_id: 'f-2020' }, null);
     expect(ok.frame?.id).toBe('f-2020');

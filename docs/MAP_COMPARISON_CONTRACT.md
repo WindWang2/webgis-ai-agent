@@ -21,6 +21,7 @@ Agent 工具与既有 MapSpec / scenario / view-history / frame-product 权威�
 - `role`：`baseline | comparee`。
 - `source.kind`：`current | candidate | history_anchor | checkpoint`。
 - `time.mode`：`linked | independent`；独立时相帧必须存在于该来源的帧序列。
+- 当前来源的独立时相窗格也使用独立 Map 宿主；主图不会被覆写成副图时相。
 - 合同闭合：不接受 MapSpec、geometry、URL、分支会话 id 或未知字段。
 - 图层族过滤仍在 `ComparisonState.primaryLayerId/secondaryLayerId`；`null` 表示该来源全部图层。
 
@@ -46,6 +47,7 @@ Agent 工具与既有 MapSpec / scenario / view-history / frame-product 权威�
 - 写请求必须带 `base_version`；不符返回 409 `comparison_scene_changed` + 当前场景。
 - 记录只含 refs/小型观测：≤2 panes、≤8 命名现场、≤16KB/条。
 - 选择归属只存 `view_id + selection_revision`；渲染观测存 `applied_fingerprint/applied_frame`。
+- 本地变更保留最近服务端版本供 CAS；同步按内容签名去重，在途旧响应不得覆盖新变更。
 
 ## 3. 同步维度
 
@@ -62,6 +64,7 @@ Agent 工具与既有 MapSpec / scenario / view-history / frame-product 权威�
 - 选择真相仍是 `selection-store`：≤50 ids、predicate、handle、matched_count。
 - pane 归属记录 `view_id / layer_id / selection_revision / ref@revision / id_field`。
 - 跨窗格联动要求同一真实 `ref + content_revision + layer + id_field`。
+- revision 或 id 字段未知时不跨窗格联动；同窗格选择仍可显示。
 - 异源同字符串 id、同名图层、地理接近都不构成实体同一性；显示“未验证对应关系”。
 - hover 只改变临时光标，不写 ledger、不形成分析 scope。
 
@@ -89,7 +92,8 @@ Agent 工具与既有 MapSpec / scenario / view-history / frame-product 权威�
 
 `set_comparison` 是既有 map-command 通道的新增命令；成功只表示状态已提交，
 真实加载由 ComparisonView reconcile 观测确认。GISSituation 增加
-`analysis.comparison` 加性事实（默认 unknown）。
+`analysis.comparison` 加性事实（默认 unknown）。前端在 reconcile 落定与
+`moveend` 后上报有界 render/viewport 观测；观测是客户端报告，不冒充服务端渲染证明。
 
 ## 7. 导出与发布
 
@@ -106,4 +110,7 @@ Agent 工具与既有 MapSpec / scenario / view-history / frame-product 权威�
 - 旧请求由会话 epoch + AbortController + 缓存键身份守卫丢弃。
 - 关闭只释放 runtime/listener/canvas 引用，不删除数据或候选。
 - 命名现场恢复逐项重验来源、帧、族、MapSpec revision、数据 pin；失效拒绝并披露。
+- 历史锚点保存时数据 pin 漂移/缺失 → `data_version_unavailable`，不显示历史画面。
 - 历史 bytes 不可读时保留配置恢复能力，但明确 `checkpoint_unavailable`。
+- 外部窗格单次最多解析 8 个 ref；候选 spec 最多 64 个 source。超限 typed 拒绝，
+  不静默留下未解析源或把截断证据当作完整证据。

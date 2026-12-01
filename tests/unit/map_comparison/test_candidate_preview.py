@@ -220,6 +220,21 @@ async def test_preview_too_large_is_typed_and_omits_payload(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_preview_source_count_limit_is_typed_not_silently_truncated(monkeypatch):
+    parent = _sid()
+    await _seed_map(parent)
+    cand = await _make_candidate(parent)
+    monkeypatch.setattr(cp, "MAX_SOURCE_ROWS", 1)
+
+    out = await candidate_preview(parent, cand.candidate_id)
+
+    assert out["available"] is True
+    assert out["code"] == "candidate_preview_too_large"
+    assert out["sources_truncated"] is True
+    assert out["spec"] is None
+
+
+@pytest.mark.asyncio
 async def test_resolve_candidate_ref_requires_membership_and_prefers_branch_store():
     parent = _sid()
     await _seed_map(parent)

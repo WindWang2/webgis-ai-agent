@@ -139,6 +139,13 @@ describe('evaluateComparability', () => {
     expect(result.evidence.left.data_refs_truncated).toBe(true);
   });
 
+  it('explicit ref truncation stays unknown even when retained rows fit', () => {
+    const result = evaluateComparability(pane({ data_refs_truncated: true }), pane(), extents());
+    expect(result.status).toBe('unknown');
+    expect(result.reasons).toContain('evidence_too_large');
+    expect(result.evidence.left.data_refs_truncated).toBe(true);
+  });
+
   it('duplicate ref rows are rejected as ambiguous', () => {
     const refs = [{ ref_id: 'parcels-ref', content_revision: 7 }, { ref_id: 'parcels-ref', content_revision: 7 }];
     const result = evaluateComparability(pane({ data_refs: refs }), pane({ data_refs: refs }));

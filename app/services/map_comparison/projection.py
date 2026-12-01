@@ -6,7 +6,7 @@
 指代解析：
 - ``left`` / ``左边`` / ``左图`` → 当前布局左侧 pane；
 - ``right`` / ``右边`` / ``右图`` → 当前布局右侧 pane；
-- ``baseline`` / ``基准`` → role=baseline 的 pane（找不到才回退左侧）；
+- ``baseline`` / ``基准`` → role=baseline 的 pane（找不到则报错，不按位置猜）；
 - ``previous_comparison`` / ``之前的对比`` → 最近保存的命名现场；
 - 精确 ``view_id`` / ``scene_ref_id`` → 对应对象。
 歧义返回 ``unresolvable`` + 候选，绝不随机挑。
@@ -157,8 +157,14 @@ async def resolve_comparison_reference(
             return {"status": "ok", "kind": "named_scene", "scene_ref_id": item.scene_ref_id, "label": item.label}
         return unresolved("no_previous_comparison")
     for item in named:
-        if item.scene_ref_id == text or item.label == text:
+        if item.scene_ref_id == text:
             return {"status": "ok", "kind": "named_scene", "scene_ref_id": item.scene_ref_id, "label": item.label}
+    label_matches = [item for item in named if item.label == text]
+    if len(label_matches) > 1:
+        return unresolved("ambiguous_reference")
+    if label_matches:
+        item = label_matches[0]
+        return {"status": "ok", "kind": "named_scene", "scene_ref_id": item.scene_ref_id, "label": item.label}
     return unresolved("unknown_reference")
 
 

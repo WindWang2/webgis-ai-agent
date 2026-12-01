@@ -28,7 +28,8 @@ export type PaneUnavailableCode =
   | 'source_loading'
   | 'candidate_unavailable'
   | 'anchor_unavailable'
-  | 'checkpoint_unavailable';
+  | 'checkpoint_unavailable'
+  | 'data_version_unavailable';
 
 export interface PaneFrameEvidence {
   id: string;
@@ -50,6 +51,7 @@ export interface PaneEvidence {
   temporal_applied: boolean;
   layer_ids: string[];
   data_refs: Array<{ ref_id: string; content_revision?: number }>;
+  data_refs_truncated: boolean;
   /** 该窗格颜色表达式的稳定摘要（分级/色带是否一致的本地证据）。 */
   classification_digest: string | null;
 }
@@ -135,8 +137,8 @@ function frameEvidence(frame: TemporalFrame): PaneFrameEvidence {
 /**
  * 解析时相：返回应用了帧窗口的 spec 与帧证据；指定帧不可得 → code。
  * - independent：帧必须存在于**本窗格来源 spec** 的帧序列；
- * - linked：跟随主图有效帧；主图帧 id 不在本来源帧序列时（如候选 spec 的帧序列
- *   不同）退回本来源自身 cursor —— 如实在证据里标出实际帧。
+ * - linked：跟随主图有效帧；主图帧 id 不在本来源帧序列时返回
+ *   `frame_unavailable`，不用本来源 cursor/最近帧冒充联动成功；
  */
 export function resolvePaneTemporal(
   base: MapSpec,
@@ -170,6 +172,12 @@ export function resolvePaneTemporal(
   const view = readTemporalView(base);
   if (!view) return { spec: base, frame: null, applied: false };
   const config: MapSpecTemporalConfig = view.config;
+  if (mainFrame && !view.frames.some((f) => f.id === mainFrame.id)) {
+    return {
+      spec: base, frame: null, applied: false, code: 'frame_unavailable',
+      params: { frame_id: mainFrame.id, reason: 'frame_not_in_series' },
+    };
+  }
   const followsMain = mainFrame && view.frames.some((f) => f.id === mainFrame.id) ? mainFrame : null;
   const spec = followsMain ? applyTemporalToSpec(base, config, followsMain) : applyTemporalToSpec(base, config);
   return { spec, frame: frameEvidence(followsMain ?? view.cursorFrame), applied: true };
@@ -198,11 +206,16 @@ export function resolvePaneSpec(input: ResolvePaneSpecInput): PaneResolution {
   const usedSources = new Set(familyLayers.map((l) => String(l.source || '')));
   const sources: Record<string, MapSpecSource> = {};
   const dataRefs: PaneEvidence['data_refs'] = [];
+  let dataRefsTruncated = false;
   for (const [sid, source] of Object.entries(temporal.spec.sources || {})) {
     if (!usedSources.has(sid)) continue;
     sources[sid] = source;
     const ref = refOfSource(source);
-    if (ref && dataRefs.length < MAX_EVIDENCE_REFS && !dataRefs.some((r) => r.ref_id === ref)) {
+    if (ref && !dataRefs.some((r) => r.ref_id === ref)) {
+      if (dataRefs.length >= MAX_EVIDENCE_REFS) {
+        dataRefsTruncated = true;
+        continue;
+      }
       const revision = (source as unknown as { content_revision?: unknown }).content_revision;
       dataRefs.push(
         typeof revision === 'number' && Number.isFinite(revision)
@@ -226,6 +239,7 @@ export function resolvePaneSpec(input: ResolvePaneSpecInput): PaneResolution {
       temporal_applied: temporal.applied,
       layer_ids: familyLayers.map((l) => String(l.id ?? '')).slice(0, MAX_EVIDENCE_LAYERS),
       data_refs: dataRefs,
+      data_refs_truncated: dataRefsTruncated,
       classification_digest: classificationDigestOf(familyLayers),
     },
   };

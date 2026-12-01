@@ -119,6 +119,7 @@ export interface PaneComparabilityEvidence {
   frame?: ComparabilityFrameEvidence | null;
   temporal_applied?: boolean;
   data_refs?: PaneEvidence['data_refs'];
+  data_refs_truncated?: boolean;
   classification_digest?: PaneEvidence['classification_digest'];
   classification_applicable?: boolean;
   review_only?: boolean;
@@ -364,10 +365,17 @@ function parsePane(raw: unknown): ParsedPane {
 
   const rawRefs = raw.data_refs;
   const refIssues = new Set<ComparabilityReason>();
+  if (hasOwn(raw, 'data_refs_truncated') && typeof raw.data_refs_truncated !== 'boolean') {
+    parsed.issues.add('invalid_evidence');
+  }
+  if (raw.data_refs_truncated === true) {
+    parsed.dataRefsTruncated = true;
+    refIssues.add('evidence_too_large');
+  }
   if (!Array.isArray(rawRefs) || rawRefs.length === 0) {
     refIssues.add('unknown_data_refs');
   } else {
-    parsed.dataRefsTruncated = rawRefs.length > MAX_EVIDENCE_REFS;
+    parsed.dataRefsTruncated = parsed.dataRefsTruncated || rawRefs.length > MAX_EVIDENCE_REFS;
     if (parsed.dataRefsTruncated) refIssues.add('evidence_too_large');
     const seen = new Set<string>();
     let invalid = false;

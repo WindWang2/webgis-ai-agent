@@ -196,8 +196,10 @@ import {
 import { flowNodeSelectionPayload, getFlowSelectionFilters } from "@/lib/selection/flow-selection"
 import {
   getPaneSelectionAttribution,
+  recordPaneSelectionAttribution,
   selectionAllowedForPrimary,
 } from "@/lib/map-comparison/pane-selection"
+import { paneNeedsDetachedHost } from "@/lib/map-comparison/binding"
 import { committedLayerBbox, flowFamilyLayerIds } from "@/lib/flow/flow-product"
 // G46：联合探索活动过滤（作者条件，与 selection 分立的投影通道）
 import {
@@ -342,8 +344,7 @@ export function MapPanel({
   // ComparisonView 的左覆盖宿主接管，避免 3 个活跃 WebGL context。
   const comparisonLeftExternal = useHudStore(
     (s: HudState) => s.comparison?.active === true
-      && !!s.comparison?.panes?.left
-      && s.comparison.panes.left.source.kind !== "current",
+      && paneNeedsDetachedHost(s.comparison?.panes?.left),
   )
   const [activeFilters, setActiveFilters] = useState<Record<string, number[][]>>({})
   // Workspace V2（Goal D3）：chart→map 类别选择 → per-layer MapLibre 过滤
@@ -1477,6 +1478,14 @@ export function MapPanel({
       })
     }
     commitSelection(features[0], point, { additive })
+    const comparison = useHudStore.getState().comparison
+    if (comparison.active && comparison.panes?.left && !comparisonLeftExternal) {
+      recordPaneSelectionAttribution(features[0], {
+        side: 'left',
+        binding: comparison.panes.left,
+        sources: getCommittedMapSpec()?.sources as never,
+      })
+    }
     const flowHit = features[0]
     const flowProps = flowHit.properties ?? {}
     const flowLayerId = String(flowHit.layer?.id ?? '')
@@ -1512,7 +1521,7 @@ export function MapPanel({
       lngLat: point,
       features: features.slice(0, 5),
     })
-  }, [measureMode, setSelectedFeature, commitSelection, clearScene3dPick, setScene3dPick])
+  }, [measureMode, setSelectedFeature, commitSelection, clearScene3dPick, setScene3dPick, comparisonLeftExternal])
 
   // FRONT-04: 悬浮提示（rAF 节流 hover 查询 + mouseout/卸载清理）下沉至
   // <HoverTooltipOverlay /> 孤立渲染，防止 60fps 指针移动引发 MapPanel 全量重渲染。

@@ -322,7 +322,15 @@ export function comparisonSceneSummary(state: ComparisonSceneLike): ComparisonSc
   };
 }
 
-/** 来源是否为「审阅用途」（不可发布/导出）：未采纳候选、历史 checkpoint。 */
+/** 来源是否为「审阅用途」（不可发布/导出）：未采纳候选、历史锚点/checkpoint。 */
 export function isReviewOnlySource(source: PaneSource): boolean {
-  return source.kind === 'candidate' || source.kind === 'checkpoint';
+  return source.kind === 'candidate' || source.kind === 'history_anchor' || source.kind === 'checkpoint';
+}
+
+/**
+ * 左窗格是否需要脱离主图宿主。外部来源必须独立 Map；当前来源的独立时相
+ * 也必须独立 Map，否则主图会被迫跟随副图时相，破坏「主图零副作用」。
+ */
+export function paneNeedsDetachedHost(binding: PaneBinding | undefined): boolean {
+  return !!binding && (binding.source.kind !== 'current' || binding.time.mode === 'independent');
 }

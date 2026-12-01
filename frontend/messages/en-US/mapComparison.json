@@ -42,6 +42,7 @@
     "source_loading": "Loading source…",
     "candidate_unavailable": "Candidate cannot be viewed: {reason}",
     "anchor_unavailable": "View anchor unavailable: {reason}",
+    "data_version_unavailable": "The anchor's saved data revision drifted or is unavailable; the historical view is refused",
     "checkpoint_unavailable": "The snapshot of map revision r{rev} is not readable"
   },
   "sync": {

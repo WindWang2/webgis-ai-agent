@@ -387,12 +387,12 @@ async def save_named_scene(
     active = await _load_scene(session_id, backend)
     if active is None or active.status != "active":
         raise SceneError("scene_not_active", "没有可保存的活动比较场景")
-    data_revisions = await collect_data_revisions(session_id, store=backend)
 
     async with session_lock_registry.lock(session_id):
         active = await _load_scene(session_id, backend)
         if active is None or active.status != "active":
             raise SceneError("scene_not_active", "没有可保存的活动比较场景")
+        data_revisions = await collect_data_revisions(session_id, store=backend)
         state = await backend.get_map_state(session_id)
         raw_revision = state.get("_cartographic_mutation_revision") if isinstance(state, dict) else 0
         mapspec_revision = (
@@ -495,7 +495,7 @@ def _classification_digest(spec: Dict[str, Any], family: Optional[str]) -> Optio
     return f"{h:08x}"
 
 
-def _data_ref_evidence(spec: Dict[str, Any], family: Optional[str]) -> List[Dict[str, Any]]:
+def _data_ref_evidence(spec: Dict[str, Any], family: Optional[str]) -> tuple[List[Dict[str, Any]], bool]:
     """Refs/revisions actually referenced by the pane's layers (bounded, refs-only)."""
     from app.services.mapspec_source import ref as source_ref
 
@@ -507,20 +507,22 @@ def _data_ref_evidence(spec: Dict[str, Any], family: Optional[str]) -> List[Dict
     }
     sources = spec.get("sources") if isinstance(spec.get("sources"), dict) else {}
     rows: List[Dict[str, Any]] = []
+    truncated = False
     for source_id, source in sources.items():
         if source_id not in used_sources or not isinstance(source, dict):
             continue
         ref_id = source_ref(source)
         if not isinstance(ref_id, str) or not ref_id:
             continue
+        if len(rows) >= 8:
+            truncated = True
+            break
         row: Dict[str, Any] = {"ref_id": ref_id}
         revision = source.get("content_revision")
         if isinstance(revision, int) and not isinstance(revision, bool) and revision >= 0:
             row["content_revision"] = revision
         rows.append(row)
-        if len(rows) >= 8:
-            break
-    return rows
+    return rows, truncated
 
 
 def _candidate_error_code(exc: Exception) -> str:
@@ -577,6 +579,11 @@ async def _verify_pane(session_id: str, pane: PaneScene, store: Any) -> PaneVeri
             verification.review_only = True
             verification.mapspec_revision = projected.get("anchor", {}).get("map_revision")
             verification.data_revisions = dict(projected.get("anchor", {}).get("data_revisions") or {})
+            if projected.get("data_versions", {}).get("pinned") is False:
+                verification.status = "unavailable"
+                verification.code = "data_version_unavailable"
+                verification.note = "anchor_data_version_drifted"
+                return verification
             if not projected.get("checkpoint", {}).get("available") or projected.get("spec") is None:
                 verification.status = "unavailable"
                 verification.code = "checkpoint_unavailable"
@@ -630,7 +637,7 @@ async def _verify_pane(session_id: str, pane: PaneScene, store: Any) -> PaneVeri
         verification.code = "layer_family_missing"
         return verification
     verification.classification_digest = _classification_digest(spec, pane.family)
-    verification.data_refs = _data_ref_evidence(spec, pane.family)
+    verification.data_refs, verification.data_refs_truncated = _data_ref_evidence(spec, pane.family)
     verification.status = "verified"
     verification.code = None
     return verification
@@ -721,14 +728,17 @@ async def restore_named_scene(
         }
     )
     _validate_request(request)
-    verifications = await _verify_named_scene(session_id, named, request, backend)
-    if any(item.status != "verified" for item in verifications):
-        raise SceneError(
-            "named_scene_stale",
-            "命名场景存在不可用来源，拒绝恢复",
-            verifications=verifications,
-        )
     async with session_lock_registry.lock(session_id):
+        # Source/data revisions can change between the initial read and the CAS
+        # write. Revalidate while holding the same session lock so restore never
+        # commits a scene that was verified against an older state.
+        verifications = await _verify_named_scene(session_id, named, request, backend)
+        if any(item.status != "verified" for item in verifications):
+            raise SceneError(
+                "named_scene_stale",
+                "命名场景存在不可用来源，拒绝恢复",
+                verifications=verifications,
+            )
         return await _write_request_locked(
             backend, session_id, request, expected_version, client_seq, origin
         )

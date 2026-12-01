@@ -104,7 +104,7 @@ export interface ComparisonState {
   syncTime?: boolean;
   /** 用户当前选中的窗格（Agent「左边/右边选中的…」的范围锚点）。 */
   activePane?: PaneSide | null;
-  /** 服务端场景身份/版本/最近变更来源（未同步 = null / 0）。 */
+  /** 服务端场景身份/最近已知版本（本地变更保留该版本供 CAS）/最近变更来源。 */
   sceneId?: string | null;
   sceneVersion?: number;
   sceneOrigin?: ComparisonSceneOrigin | null;

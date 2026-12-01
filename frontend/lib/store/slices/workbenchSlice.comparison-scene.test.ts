@@ -189,6 +189,21 @@ describe('comparison scene · Agent/恢复整场景应用', () => {
     expect(store.getState().comparison.panes?.left?.source).toEqual({ kind: 'candidate', candidate_id: 'scn-A' });
   });
 
+  it('本地用户变更保留最近服务端版本供下一次 CAS，不清零 base_version', () => {
+    const store = makeStore();
+    store.getState().applyComparisonScene({
+      kind: 'side-by-side',
+      primaryLayerId: 'a',
+      secondaryLayerId: 'b',
+      panes: { left: candidate('scn-A', 'baseline'), right: candidate('scn-B') },
+      sceneId: 'cmp-77',
+      sceneVersion: 4,
+    }, 'agent');
+    expect(store.getState().setComparisonSync({ bearing: false })).toBeUndefined();
+    expect(store.getState().comparison.sceneVersion).toBe(4);
+    expect(store.getState().comparison.sceneOrigin).toBe('user');
+  });
+
   it('非法 scene（pane 非法 / kind 非法）→ false 且状态不变', () => {
     const store = makeStore();
     const before = store.getState().comparison;

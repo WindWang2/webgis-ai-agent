@@ -37,7 +37,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import Map, { type MapRef } from 'react-map-gl/maplibre';
 import { Columns2 } from 'lucide-react';
 import { useHudStore, type HudState } from '@/lib/store/useHudStore';
-import type { StyleSpecification } from 'maplibre-gl';
+import type { Map as MaplibreMap, StyleSpecification } from 'maplibre-gl';
 import type { Layer } from '@/lib/types/layer';
 import { MapSpecRuntime } from '@/lib/mapspec-runtime';
 import { composeLiveMapSpec } from '@/lib/mapspec/live-spec';
@@ -74,11 +74,13 @@ import {
 import {
   comparisonSyncDims,
   defaultPaneBinding,
+  isReviewOnlySource,
+  paneNeedsDetachedHost,
   type ComparisonSyncDims,
   type PaneBinding,
   type PaneTimeBinding,
 } from '@/lib/map-comparison/binding';
-import { resolvePaneSpec, type PaneResolution } from '@/lib/map-comparison/resolve-pane-spec';
+import { resolvePaneSpec, emptyPaneSpec, type PaneResolution } from '@/lib/map-comparison/resolve-pane-spec';
 import { evaluateComparability, type ComparabilityResult } from '@/lib/map-comparison/comparability';
 import {
   ensureExternalPane,
@@ -110,6 +112,8 @@ import { readTemporalView } from '@/lib/temporal-map/contract';
 import type { TemporalFrame } from '@/lib/mapspec-compiler/types';
 import { mapInstanceRegistry } from '@/components/map/frames/frame-instance-registry';
 import { devOnly } from '@/lib/utils/logger';
+import { useLayoutMode } from '@/lib/hooks/use-layout-mode';
+import { effectivePanelWidth, PANEL_GAP, RAIL_W } from '@/lib/utils/workspace-inset';
 import { ComparisonControls, type ComparisonSceneOption } from './comparison-controls';
 import {
   listNamedScenes,
@@ -117,6 +121,8 @@ import {
   saveNamedScene,
   closeScene,
   syncScene,
+  type PaneRenderObservation,
+  type PaneViewportObservation,
   type SceneSyncRequest,
 } from '@/lib/api/map-comparison';
 
@@ -157,6 +163,9 @@ export function unavailableText(
   if (code === 'checkpoint_unavailable') {
     return tNow('mapComparison.unavailable.checkpoint_unavailable', { rev: Number(params.rev ?? 0) });
   }
+  if (code === 'data_version_unavailable') {
+    return tNow('mapComparison.unavailable.data_version_unavailable');
+  }
   const reason = String(params.reason ?? '');
   if (code === 'candidate_unavailable') return tNow('mapComparison.unavailable.candidate_unavailable', { reason });
   if (code === 'anchor_unavailable') return tNow('mapComparison.unavailable.anchor_unavailable', { reason });
@@ -184,6 +193,35 @@ export function candidateImpactLabel(level: string): string {
   if (level === 'adopt_blocked') return tNow('mapComparison.pane.candidateImpact.adopt_blocked');
   if (level === 'unresolvable') return tNow('mapComparison.pane.candidateImpact.unresolvable');
   return level;
+}
+
+function externalUnavailableCode(
+  source: PaneBinding['source'] | undefined,
+  state: ReturnType<typeof getExternalPane>,
+): Extract<PaneResolution, { status: 'unavailable' }>['code'] {
+  if (state.code === 'data_version_unavailable') return 'data_version_unavailable';
+  if (state.code === 'checkpoint_unavailable' || source?.kind === 'checkpoint') return 'checkpoint_unavailable';
+  if (state.code === 'anchor_unavailable' || source?.kind === 'history_anchor') return 'anchor_unavailable';
+  return 'candidate_unavailable';
+}
+
+function sceneRequestContentSignature(body: SceneSyncRequest): string {
+  const pane = (value: SceneSyncRequest['left']) => value ? {
+    family: value.family,
+    role: value.binding.role,
+    source: value.binding.source,
+    time: value.binding.time,
+  } : null;
+  return JSON.stringify({
+    kind: body.kind,
+    left: pane(body.left),
+    right: pane(body.right),
+    sync: body.sync,
+    active_pane: body.active_pane,
+    selection: body.selection,
+    viewport: body.viewport,
+    renders: body.renders,
+  });
 }
 
 interface ComparisonViewProps {
@@ -244,6 +282,13 @@ export function ComparisonView({
   const t = useT();
   const layersRef = useHudStore((s: HudState) => s.layers);
   const layers = layersRef ?? EMPTY_LAYERS;
+  const layoutMode = useLayoutMode();
+  const leftPanelOpen = useHudStore((s: HudState) => s.leftPanelOpen);
+  const sidebarWidth = useHudStore((s: HudState) => s.sidebarWidth);
+  const panelExpanded = useHudStore((s: HudState) => s.panelExpanded);
+  const controlsOverlayInset = layoutMode === 'thin' && leftPanelOpen
+    ? RAIL_W + effectivePanelWidth(sidebarWidth, panelExpanded) + PANEL_GAP
+    : 0;
   // 主地图 onLoad 后才置 true —— 主图 MapLibre 实例的可用信号（同步监听挂载门）。
   const mapLoaded = useHudStore((s: HudState) => s.mapLoaded ?? false);
   // W6 parity：副图 terrain/3D 跟随主图同款状态（V4 恒 false 的 parity 缺口）。
@@ -263,6 +308,59 @@ export function ComparisonView({
   const clientSeqRef = useRef(0);
   // 底图样式世代（basemap 切换 → setStyle 抹层 → 失效 runtime 缓存并重挂）。
   const [styleEpoch, setStyleEpoch] = useState(0);
+  // WP08：真实 reconcile / moveend 观测。refs 供请求组装，state 驱动去抖同步。
+  const viewportObservationsRef = useRef<Record<string, PaneViewportObservation>>({});
+  const renderObservationsRef = useRef<Record<string, PaneRenderObservation>>({});
+  const [viewportObservations, setViewportObservations] = useState<Record<string, PaneViewportObservation>>({});
+  const [renderObservationRevision, setRenderObservationRevision] = useState(0);
+  const observationSeqRef = useRef(0);
+  const lastSyncedSignatureRef = useRef('');
+  const syncInFlightRef = useRef(false);
+  const [syncRetryRevision, setSyncRetryRevision] = useState(0);
+
+  const reportViewport = useCallback((binding: PaneBinding | undefined, map: MaplibreMap | null | undefined) => {
+    if (!binding || !map) return;
+    try {
+      const bounds = map.getBounds();
+      const observation: PaneViewportObservation = {
+        bbox: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
+        zoom: map.getZoom(),
+        seq: ++observationSeqRef.current,
+      };
+      const previous = viewportObservationsRef.current[binding.view_id];
+      if (previous && previous.bbox.every((value, index) => value === observation.bbox[index])
+        && previous.zoom === observation.zoom) return;
+      viewportObservationsRef.current = { ...viewportObservationsRef.current, [binding.view_id]: observation };
+      setViewportObservations(viewportObservationsRef.current);
+    } catch {
+      // 地图销毁/样式切换瞬间：不伪造 viewport 观测。
+    }
+  }, []);
+
+  const reportRender = useCallback((
+    binding: PaneBinding | undefined,
+    resolution: PaneResolution | null,
+    runtime: MapSpecRuntime | null,
+    renderedOverride?: boolean,
+  ) => {
+    if (!binding || !resolution) return;
+    const rendered = renderedOverride ?? (runtime ? runtime.getAppliedSpec() === resolution.spec : false);
+    const observation: PaneRenderObservation = {
+      view_id: binding.view_id,
+      rendered,
+      applied_fingerprint: rendered ? resolution.evidence?.mapspec_fingerprint ?? null : null,
+      applied_frame: rendered ? resolution.evidence?.frame?.id ?? null : null,
+      code: rendered ? null : runtime?.getLastError() ?? (resolution.status === 'unavailable' ? resolution.code : 'render_unavailable'),
+      seq: ++observationSeqRef.current,
+    };
+    const previous = renderObservationsRef.current[binding.view_id];
+    if (previous && previous.rendered === observation.rendered
+      && previous.applied_fingerprint === observation.applied_fingerprint
+      && previous.applied_frame === observation.applied_frame
+      && previous.code === observation.code) return;
+    renderObservationsRef.current = { ...renderObservationsRef.current, [binding.view_id]: observation };
+    setRenderObservationRevision((revision) => revision + 1);
+  }, []);
 
   // 制图真相世代：committed spec 提交 / ref 数据解析完成 → 副图重 reconcile
   // （与 map-panel 的 reconcile effect 同款订阅对）。
@@ -306,6 +404,9 @@ export function ComparisonView({
   const leftExternalSource = leftBinding?.source;
   const rightExternalSource = rightBinding?.source;
   const leftExternal = !!leftExternalSource && leftExternalSource.kind !== 'current';
+  const leftDetached = paneNeedsDetachedHost(leftBinding);
+  const leftReviewOnly = isReviewOnlySource(leftBinding?.source ?? { kind: 'current' });
+  const rightReviewOnly = isReviewOnlySource(rightBinding?.source ?? { kind: 'current' });
   const leftExternalState = useSyncExternalStore(
     subscribeExternalPanes,
     () => getExternalPane(sessionId, leftExternalSource),
@@ -317,13 +418,18 @@ export function ComparisonView({
     () => getExternalPane(sessionId, externalSource),
     () => getExternalPane(sessionId, externalSource),
   );
-  const primaryHostRef = leftExternal ? leftMapRef : primaryMapRef;
-  const primaryReady = leftExternal ? leftReady : mapLoaded;
+  const primaryHostRef = leftDetached ? leftMapRef : primaryMapRef;
+  const primaryReady = leftDetached ? leftReady : mapLoaded;
   const selectionGeneration = useSyncExternalStore(subscribeSelection, getSelectionGeneration);
   const paneSelection = useSyncExternalStore(subscribePaneSelection, getPaneSelectionAttribution);
   useEffect(() => {
     resetExternalPaneCache();
     resetPaneSelectionAttribution();
+    viewportObservationsRef.current = {};
+    renderObservationsRef.current = {};
+    setViewportObservations({});
+    setRenderObservationRevision((revision) => revision + 1);
+    lastSyncedSignatureRef.current = '';
   }, [sessionId]);
   useEffect(() => {
     if (!active || !leftExternalSource || leftExternalSource.kind === 'current') return;
@@ -343,7 +449,7 @@ export function ComparisonView({
     if (isExternal && externalState.status !== 'ready') {
       return {
         status: 'unavailable',
-        code: 'candidate_unavailable',
+        code: externalUnavailableCode(externalSource, externalState),
         params: { reason: externalState.code ?? 'source_unavailable' },
         spec: { version: '1.0', sources: {}, layers: [] } as never,
         evidence: null,
@@ -380,7 +486,9 @@ export function ComparisonView({
     // 选择投影只在真实数据身份一致时跨窗格；异源同 id 不联动。
     let selectionExpression: unknown[] | null = null;
     if (rightBinding && paneSelection) {
-      const selectedLayer = resolution.spec.layers?.find((candidate) => candidate.id === paneSelection.layer_id);
+      const selectedLayer = resolution.spec.layers?.find((candidate) => candidate.id === paneSelection.layer_id) as
+        | { id?: string; source?: string; id_field?: string }
+        | undefined;
       const identity = sourceIdentityOf(
         resolution.spec.sources as never,
         String(selectedLayer?.source ?? ''),
@@ -389,6 +497,7 @@ export function ComparisonView({
         view_id: rightBinding.view_id,
         source_identity: identity,
         layer_id: paneSelection.layer_id,
+        id_field: selectedLayer?.id_field,
       })) {
         selectionExpression = getSelectionIdFilterExpression(paneSelection.layer_id);
       }
@@ -427,7 +536,7 @@ export function ComparisonView({
   // 的左覆盖 Map 渲染（map-panel 同时卸载主图，活跃 WebGL context 恒为 2）。
   const leftResolution = useMemo<PaneResolution | null>(() => {
     if (!active) return null;
-    if (!leftExternal) {
+    if (!leftDetached) {
       const base = composeLiveMapSpec(
         getCommittedMapSpec(),
         { layers, processLayers: {}, activeFilters: activeFilters ?? {}, selectionFilters: selectionFilters ?? {}, is3D },
@@ -437,76 +546,102 @@ export function ComparisonView({
       const mainFrame = getLiveTemporalFrame() ?? readTemporalView(getCommittedMapSpec())?.cursorFrame ?? null;
       const cursor = getMapSpecSessionCursor();
       return resolvePaneSpec({
-        side: 'left', binding: undefined, family: primaryLayerId, base, mainFrame,
+        side: 'left', binding: leftBinding, family: primaryLayerId, base, mainFrame,
         mapspecRevision: cursor.revision, mapspecFingerprint: cursor.mapspecFingerprint,
       });
     }
-    if (leftExternalState.status === 'loading') return null;
-    if (leftExternalState.status !== 'ready' || !leftExternalState.spec) {
+    if (leftExternal && leftExternalState.status === 'loading') return null;
+    if (leftExternal && (leftExternalState.status !== 'ready' || !leftExternalState.spec)) {
       return {
         status: 'unavailable',
-        code: leftExternalSource?.kind === 'history_anchor' ? 'anchor_unavailable' : 'candidate_unavailable',
+        code: externalUnavailableCode(leftExternalSource, leftExternalState),
         params: { reason: leftExternalState.code ?? 'source_unavailable' },
         spec: { version: '1.0', sources: {}, layers: [] } as never,
         evidence: null,
       };
     }
+    const base = leftExternal && leftExternalState.spec
+      ? leftExternalState.spec
+      : composeLiveMapSpec(
+        getCommittedMapSpec(),
+        { layers, processLayers: {}, activeFilters: activeFilters ?? {}, selectionFilters: selectionFilters ?? {}, is3D },
+        getPendingPresentation(),
+        getPendingRemoved(),
+      );
     const mainFrame = getLiveTemporalFrame() ?? readTemporalView(getCommittedMapSpec())?.cursorFrame ?? null;
+    const cursor = getMapSpecSessionCursor();
     const resolution = resolvePaneSpec({
       side: 'left',
       binding: leftBinding,
       family: primaryLayerId,
-      base: leftExternalState.spec,
+      base,
       mainFrame,
-      mapspecRevision: leftExternalState.revision,
-      mapspecFingerprint: leftExternalState.fingerprint,
+      mapspecRevision: leftExternal ? leftExternalState.revision : cursor.revision,
+      mapspecFingerprint: leftExternal ? leftExternalState.fingerprint : cursor.mapspecFingerprint,
     });
     if (resolution.status !== 'ready') return resolution;
     let selectionExpression: unknown[] | null = null;
     if (leftBinding && paneSelection) {
-      const selectedLayer = resolution.spec.layers?.find((candidate) => candidate.id === paneSelection.layer_id);
+      const selectedLayer = resolution.spec.layers?.find((candidate) => candidate.id === paneSelection.layer_id) as
+        | { id?: string; source?: string; id_field?: string }
+        | undefined;
       const identity = sourceIdentityOf(resolution.spec.sources as never, String(selectedLayer?.source ?? ''));
       if (canProjectSelection(getSelection(), paneSelection, {
         view_id: leftBinding.view_id,
         source_identity: identity,
         layer_id: paneSelection.layer_id,
+        id_field: selectedLayer?.id_field,
       })) {
         selectionExpression = getSelectionIdFilterExpression(paneSelection.layer_id);
       }
     }
-    return applySelectionExpressionToSpec(
+    const withSelection = applySelectionExpressionToSpec(
       resolution.spec,
       selectionExpression,
       new Set(selectionExpression ? [paneSelection?.layer_id ?? ''] : []),
-    ) === resolution.spec ? resolution : {
-      ...resolution,
-      spec: applySelectionExpressionToSpec(
-        resolution.spec,
-        selectionExpression,
-        new Set(selectionExpression ? [paneSelection?.layer_id ?? ''] : []),
-      ),
-    };
+    );
+    const selectedResolution = withSelection === resolution.spec ? resolution : { ...resolution, spec: withSelection };
+    if (leftExternal) return selectedResolution;
+    const hudOwnedRefs = new Set(
+      layers.filter((l) => typeof l._refId === 'string').map((l) => l._refId as string),
+    );
+    const resolved = injectResolvedRefSources(
+      selectedResolution.spec,
+      sessionId
+        ? { sessionId, ownerToken: ownerToken ?? sessionTokenRef?.current ?? null }
+        : null,
+      hudOwnedRefs,
+    );
+    return resolved === selectedResolution.spec ? selectedResolution : { ...selectedResolution, spec: resolved };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, leftExternal, leftExternalState, leftExternalSource, leftBinding, primaryLayerId, layers, liveGeneration, refSourcesGeneration, liveTemporalGeneration, activeFilters, selectionFilters, is3D]);
+  }, [active, leftDetached, leftExternal, leftExternalState, leftExternalSource, leftBinding, primaryLayerId, layers, liveGeneration, refSourcesGeneration, liveTemporalGeneration, activeFilters, selectionFilters, is3D, selectionGeneration, paneSelection, sessionId, ownerToken, sessionTokenRef]);
 
   const comparability = useMemo<ComparabilityResult | null>(() => {
     if (!leftResolution || leftResolution.status !== 'ready' || !rightResolution || rightResolution.status !== 'ready') return null;
     const left = leftResolution.evidence;
     const right = rightResolution.evidence;
+    const leftViewport = leftBinding ? viewportObservations[leftBinding.view_id] : undefined;
+    const rightViewport = rightBinding ? viewportObservations[rightBinding.view_id] : undefined;
+    const extentEvidence = leftViewport && rightViewport
+      ? {
+          left: { bbox: leftViewport.bbox, crs: 'EPSG:4326' },
+          right: { bbox: rightViewport.bbox, crs: 'EPSG:4326' },
+        }
+      : undefined;
     return evaluateComparability({
       ...left,
       verified_status: 'verified',
-      review_only: leftExternalState.reviewOnly || leftExternalSource?.kind === 'candidate' || leftExternalSource?.kind === 'checkpoint',
+      review_only: leftReviewOnly,
       candidate_stale: leftExternalState.candidate?.state === 'stale' || (leftExternalState.impact?.level !== undefined && leftExternalState.impact.level !== 'current'),
       classification_applicable: left.classification_digest !== null,
     }, {
       ...right,
       verified_status: 'verified',
-      review_only: externalState.reviewOnly || externalSource?.kind === 'candidate' || externalSource?.kind === 'checkpoint',
+      review_only: rightReviewOnly,
       candidate_stale: externalState.candidate?.state === 'stale' || (externalState.impact?.level !== undefined && externalState.impact.level !== 'current'),
       classification_applicable: right.classification_digest !== null,
-    });
-  }, [leftResolution, rightResolution, externalState, externalSource, leftExternalState, leftExternalSource]);
+    }, extentEvidence);
+  }, [leftResolution, rightResolution, externalState, leftExternalState, leftBinding, rightBinding, leftReviewOnly, rightReviewOnly, viewportObservations]);
 
   useEffect(() => {
     if (!active || !secondaryReady) return;
@@ -517,17 +652,27 @@ export function ComparisonView({
         onStyleRecovery: () => setStyleEpoch((e) => e + 1),
       });
     }
-    // 无可对比对象（旧 layer-only 且未选族）不 reconcile；unavailable 用清空
-    // spec 摘掉上一有效绑定残留的层（不留陈旧图层冒充当前绑定）。
-    if (!rightResolution) return;
+    // 无可对比对象（旧 layer-only 且未选族）不 reconcile；外部来源 loading 时
+    // 用空 spec 摘掉上一绑定残留层，避免旧候选画面冒充正在载入的新来源。
+    if (!rightResolution) {
+      if (externalState.status === 'loading') {
+        void runtimeRef.current.reconcileAsync(emptyPaneSpec(getCommittedMapSpec()))
+          .catch((e) => devOnly.warn('[comparison] secondary clear failed:', e));
+      }
+      return;
+    }
     void runtimeRef.current
       .reconcileAsync(rightResolution.spec)
+      .then(() => reportRender(rightBinding, rightResolution, runtimeRef.current, rightResolution.status !== 'ready' ? false : undefined))
       // #1746-10：生产环境不得直接打印 reconcile 错误对象（devOnly 卫生约定）。
-      .catch((e) => devOnly.warn('[comparison] secondary reconcile failed:', e));
-  }, [active, secondaryReady, rightResolution, styleEpoch]);
+      .catch((e) => {
+        reportRender(rightBinding, rightResolution, runtimeRef.current, false);
+        devOnly.warn('[comparison] secondary reconcile failed:', e);
+      });
+  }, [active, secondaryReady, rightResolution, styleEpoch, rightBinding, reportRender, externalState.status]);
 
   useEffect(() => {
-    if (!active || !leftExternal || !leftReady) return;
+    if (!active || !leftDetached || !leftReady) return;
     const left = leftMapRef.current?.getMap();
     if (!left) return;
     if (!leftRuntimeRef.current) {
@@ -535,11 +680,40 @@ export function ComparisonView({
         onStyleRecovery: () => setStyleEpoch((e) => e + 1),
       });
     }
-    if (!leftResolution) return;
+    if (!leftResolution) {
+      if (leftExternal && leftExternalState.status === 'loading') {
+        void leftRuntimeRef.current.reconcileAsync(emptyPaneSpec(getCommittedMapSpec()))
+          .catch((e) => devOnly.warn('[comparison] primary clear failed:', e));
+      }
+      return;
+    }
     void leftRuntimeRef.current
       .reconcileAsync(leftResolution.spec)
-      .catch((e) => devOnly.warn('[comparison] primary reconcile failed:', e));
-  }, [active, leftExternal, leftReady, leftResolution, styleEpoch]);
+      .then(() => reportRender(leftBinding, leftResolution, leftRuntimeRef.current, leftResolution.status !== 'ready' ? false : undefined))
+      .catch((e) => {
+        reportRender(leftBinding, leftResolution, leftRuntimeRef.current, false);
+        devOnly.warn('[comparison] primary reconcile failed:', e);
+      });
+  }, [active, leftDetached, leftReady, leftResolution, styleEpoch, leftBinding, reportRender, leftExternal, leftExternalState.status]);
+
+  useEffect(() => {
+    if (!active || leftDetached || !primaryReady || !leftBinding || !leftResolution) return;
+    const primary = primaryMapRef.current?.getMap();
+    if (!primary) return;
+    const observe = () => {
+      if (leftResolution.status !== 'ready') {
+        reportRender(leftBinding, leftResolution, null, false);
+        return;
+      }
+      const rendered = leftResolution.spec.layers.every((layer) => {
+        try { return !!primary.getLayer?.(String(layer.id ?? '')); } catch { return false; }
+      });
+      reportRender(leftBinding, leftResolution, null, rendered);
+    };
+    observe();
+    primary.on('idle', observe);
+    return () => { primary.off('idle', observe); };
+  }, [active, leftDetached, primaryReady, leftBinding, leftResolution, primaryMapRef, reportRender]);
 
   // 底图样式身份变化 → 失效 runtime 样式缓存（对齐 map-panel 的 invalidateStyle 时机）。
   useEffect(() => {
@@ -567,10 +741,10 @@ export function ComparisonView({
     return () => handle.release();
   }, [active, secondaryReady]);
   useEffect(() => {
-    if (!active || !leftExternal || !leftReady) return;
+    if (!active || !leftDetached || !leftReady) return;
     const handle = mapInstanceRegistry.register('comparison', 'comparison-left');
     return () => handle.release();
-  }, [active, leftExternal, leftReady]);
+  }, [active, leftDetached, leftReady]);
   useEffect(() => {
     return () => {
       runtimeRef.current?.dispose();
@@ -636,11 +810,17 @@ export function ComparisonView({
         isSyncingRef.current = false;
       }
     };
+    const onPrimaryMoveEnd = () => reportViewport(leftBinding, primary);
     primary.on('move', onPrimaryMove);
+    if (!leftDetached) {
+      primary.on('moveend', onPrimaryMoveEnd);
+      reportViewport(leftBinding, primary);
+    }
     return () => {
       primary.off('move', onPrimaryMove);
+      if (!leftDetached) primary.off('moveend', onPrimaryMoveEnd);
     };
-  }, [active, primaryReady, primaryHostRef, syncDims, secondaryReady]);
+  }, [active, primaryReady, primaryHostRef, syncDims, secondaryReady, leftBinding, leftDetached, reportViewport]);
 
   // W12 a11y：Escape 退出对比（键盘路径与可见关闭按钮等价 —— WCAG 2.1.1）。
   useEffect(() => {
@@ -667,7 +847,8 @@ export function ComparisonView({
     } finally {
       isSyncingRef.current = false;
     }
-  }, [primaryHostRef, syncDims]);
+    reportViewport(rightBinding, secondary);
+  }, [primaryHostRef, syncDims, rightBinding, reportViewport]);
 
   const handleLeftLoad = useCallback(() => {
     setLeftReady(true);
@@ -681,7 +862,8 @@ export function ComparisonView({
     } finally {
       isSyncingRef.current = false;
     }
-  }, [syncDims]);
+    reportViewport(leftBinding, left);
+  }, [syncDims, leftBinding, reportViewport]);
 
   // ── W8（ADR-0118）：对比态注册到导出组合 registry（module 级 get/set/clear，
   // 关闭/卸载即清 —— 只持 canvas 访问器闭包，不持 Map 实例，防泄漏）。
@@ -705,7 +887,7 @@ export function ComparisonView({
           : undefined,
         revision: leftResolution?.status === 'ready' ? leftResolution.evidence.mapspec_revision : null,
         fingerprint: leftResolution?.status === 'ready' ? leftResolution.evidence.mapspec_fingerprint : null,
-        reviewOnly: leftExternalState.reviewOnly || leftExternalSource?.kind === 'candidate' || leftExternalSource?.kind === 'checkpoint',
+        reviewOnly: leftReviewOnly,
       },
       secondary: {
         title: externalState.candidate?.title ?? secondaryName ?? t('map.compare.secondaryFallback'),
@@ -716,10 +898,9 @@ export function ComparisonView({
           : undefined,
         revision: rightResolution?.status === 'ready' ? rightResolution.evidence.mapspec_revision : null,
         fingerprint: rightResolution?.status === 'ready' ? rightResolution.evidence.mapspec_fingerprint : null,
-        reviewOnly: externalState.reviewOnly || externalSource?.kind === 'candidate' || externalSource?.kind === 'checkpoint',
+        reviewOnly: rightReviewOnly,
       },
-      reviewOnly: leftExternalState.reviewOnly || leftExternalSource?.kind === 'candidate' || leftExternalSource?.kind === 'checkpoint'
-        || externalState.reviewOnly || externalSource?.kind === 'candidate' || externalSource?.kind === 'checkpoint',
+      reviewOnly: leftReviewOnly || rightReviewOnly,
       blockReason: leftExternalSource?.kind === 'candidate' || externalSource?.kind === 'candidate'
         ? '未采纳候选仅限审阅，不纳入正式导出'
         : undefined,
@@ -727,7 +908,7 @@ export function ComparisonView({
     return () => {
       clearComparisonExport();
     };
-  }, [active, secondaryReady, kind, position, primaryName, secondaryName, externalSource, externalState, rightResolution, leftExternalSource, leftExternalState, leftResolution, t, primaryHostRef]);
+  }, [active, secondaryReady, kind, position, primaryName, secondaryName, externalSource, externalState, rightResolution, leftExternalSource, leftExternalState, leftResolution, t, primaryHostRef, leftReviewOnly, rightReviewOnly]);
 
   // ── swipe 分割把手：指针拖拽 + 键盘（role=slider 契约）。──
   const setPosition = useCallback(
@@ -879,11 +1060,18 @@ export function ComparisonView({
     void loadSceneOptions();
   }, [active, sessionId, loadSceneOptions]);
 
-  const buildSceneRequest = useCallback((): SceneSyncRequest | null => {
+  const buildSceneRequest = useCallback((incrementSeq = true): SceneSyncRequest | null => {
     const comparison = useHudStore.getState().comparison;
     if (!comparison.active) return null;
     const left = comparison.panes?.left ?? defaultPaneBinding('baseline');
     const right = comparison.panes?.right ?? defaultPaneBinding('comparee');
+    const knownViewIds = new Set([left.view_id, right.view_id]);
+    const viewport = Object.fromEntries(
+      Object.entries(viewportObservationsRef.current).filter(([viewId]) => knownViewIds.has(viewId)),
+    );
+    const renders = Object.fromEntries(
+      Object.entries(renderObservationsRef.current).filter(([viewId]) => knownViewIds.has(viewId)),
+    );
     return {
       schema_version: 'map_comparison.scene.v1',
       kind: comparison.kind,
@@ -896,19 +1084,30 @@ export function ComparisonView({
         layer_id: paneSelection.layer_id,
         selection_revision: paneSelection.selection_revision,
       } : null,
+      viewport,
+      renders,
       base_version: comparison.sceneVersion ?? 0,
-      client_seq: ++clientSeqRef.current,
+      client_seq: incrementSeq ? ++clientSeqRef.current : clientSeqRef.current,
     };
   }, [paneSelection]);
 
-  const synchronizeScene = useCallback(async (): Promise<boolean> => {
-    if (!sessionId) return false;
+  const synchronizeScene = useCallback(async (expectedSignature: string): Promise<boolean> => {
+    if (!sessionId || syncInFlightRef.current) return false;
     const body = buildSceneRequest();
     if (!body) return false;
+    const sentSignature = sceneRequestContentSignature(body);
+    syncInFlightRef.current = true;
     try {
       const response = await syncScene(sessionId, body, {
         ownerToken: ownerToken ?? sessionTokenRef?.current ?? null,
       });
+      const latest = buildSceneRequest(false);
+      if (!latest || sceneRequestContentSignature(latest) !== sentSignature
+        || sentSignature !== expectedSignature) {
+        // 用户在请求在途期间又改了场景：不能把旧响应覆盖回新状态。
+        setSyncRetryRevision((revision) => revision + 1);
+        return false;
+      }
       const current = useHudStore.getState().comparison;
       if (current.active) {
         // 服务端铸/验证的 view_id 回写本地，避免下次同步重新生成身份。
@@ -926,10 +1125,13 @@ export function ComparisonView({
           sceneVersion: response.scene.version,
         }, response.scene.origin);
       }
+      lastSyncedSignatureRef.current = sentSignature;
       return true;
     } catch (error) {
       devOnly.warn('[comparison] scene sync failed:', error);
       return false;
+    } finally {
+      syncInFlightRef.current = false;
     }
   }, [sessionId, ownerToken, sessionTokenRef, buildSceneRequest]);
 
@@ -943,13 +1145,16 @@ export function ComparisonView({
       selection: paneSelection?.selection_revision ?? null,
     }) : '';
   });
+  const observationSignature = `${JSON.stringify(viewportObservations)}|${renderObservationRevision}`;
   useEffect(() => {
-    if (!active || !sessionId || !sceneSyncSignature) return;
-    const comparison = useHudStore.getState().comparison;
-    if ((comparison.sceneVersion ?? 0) > 0) return;
-    const timer = setTimeout(() => { void synchronizeScene(); }, 400);
+    if (!active || !sessionId || !sceneSyncSignature || syncInFlightRef.current) return;
+    const request = buildSceneRequest(false);
+    if (!request) return;
+    const expectedSignature = sceneRequestContentSignature(request);
+    if (expectedSignature === lastSyncedSignatureRef.current) return;
+    const timer = setTimeout(() => { void synchronizeScene(expectedSignature); }, 400);
     return () => clearTimeout(timer);
-  }, [active, sessionId, sceneSyncSignature, synchronizeScene]);
+  }, [active, sessionId, sceneSyncSignature, observationSignature, syncRetryRevision, synchronizeScene, buildSceneRequest]);
 
   function handleResetCamera() {
     const primary = primaryHostRef.current?.getMap();
@@ -993,7 +1198,9 @@ export function ComparisonView({
     if (!label?.trim()) return;
     setSceneBusy(true);
     try {
-      const synced = await synchronizeScene();
+      const request = buildSceneRequest(false);
+      if (!request) return;
+      const synced = await synchronizeScene(sceneRequestContentSignature(request));
       if (!synced) return;
       await saveNamedScene(sessionId, label.trim(), {
         ownerToken: ownerToken ?? sessionTokenRef?.current ?? null,
@@ -1004,7 +1211,7 @@ export function ComparisonView({
     } finally {
       setSceneBusy(false);
     }
-  }, [sessionId, sceneBusy, synchronizeScene, ownerToken, sessionTokenRef, loadSceneOptions]);
+  }, [sessionId, sceneBusy, synchronizeScene, buildSceneRequest, ownerToken, sessionTokenRef, loadSceneOptions]);
 
   const handleRestoreScene = useCallback(async (sceneRefId: string) => {
     if (!sessionId || sceneBusy) return;
@@ -1083,7 +1290,7 @@ export function ComparisonView({
       className="pointer-events-none absolute inset-0 z-40"
     >
       {/* 左窗格外部来源宿主：map-panel 已卸载主图，避免 3 个活跃 WebGL context。 */}
-      {leftExternal && (
+      {leftDetached && (
         <div
           data-testid="comparison-primary-map"
           className="pointer-events-auto absolute inset-0"
@@ -1095,6 +1302,7 @@ export function ComparisonView({
             initialViewState={DEFAULT_VIEW_STATE}
             onMove={syncPrimaryToSecondary}
             onLoad={handleLeftLoad}
+            onMoveEnd={() => reportViewport(leftBinding, leftMapRef.current?.getMap())}
             onClick={handlePrimaryClick}
             onMouseMove={handlePrimaryMouseMove}
             style={{ position: 'absolute', inset: 0 }}
@@ -1139,6 +1347,7 @@ export function ComparisonView({
           initialViewState={DEFAULT_VIEW_STATE}
           onMove={syncSecondaryToPrimary}
           onLoad={handleSecondaryLoad}
+          onMoveEnd={() => reportViewport(rightBinding, secondaryMapRef.current?.getMap())}
           onClick={handleSecondaryClick}
           onMouseMove={handleSecondaryMouseMove}
           style={{ position: 'absolute', inset: 0 }}
@@ -1236,7 +1445,13 @@ export function ComparisonView({
       ) : null}
 
       {/* 窗格标签 + 对比控制条（普通用户无需对话即可操作同一比较现场） */}
-      <div className="absolute left-1/2 top-14 z-20 -translate-x-1/2">
+      <div
+        className="absolute left-1/2 top-14 z-20 w-max max-w-[calc(100%-1rem)] -translate-x-1/2"
+        style={controlsOverlayInset > 0 ? {
+          left: `calc(50% + ${controlsOverlayInset / 2}px)`,
+          maxWidth: `calc(100vw - ${controlsOverlayInset}px - 1rem)`,
+        } : undefined}
+      >
         <ComparisonControls
           kind={kind}
           primaryName={leftExternalState.candidate?.title ?? primaryName ?? t('map.compare.primaryFallback')}

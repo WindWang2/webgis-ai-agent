@@ -50,7 +50,7 @@ export function ComparisonControls(props: ComparisonControlsProps) {
   return (
     <div
       data-testid="comparison-controls"
-      className="pointer-events-auto max-w-[calc(100vw-1rem)] overflow-x-auto rounded-agent-md border border-edge-subtle bg-surface-raised/95 p-1.5 shadow-agent-md"
+      className="pointer-events-auto max-w-full overflow-x-auto rounded-agent-md border border-edge-subtle bg-surface-raised/95 p-1.5 shadow-agent-md"
     >
       <div className="flex min-w-max items-center gap-1">
         <span className="max-w-32 truncate px-1 text-micro font-medium text-ink" title={primaryName}>{primaryName}</span>

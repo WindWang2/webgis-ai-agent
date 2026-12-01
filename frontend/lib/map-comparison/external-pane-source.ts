@@ -29,7 +29,10 @@ export type ExternalPaneCode =
   | 'anchor_unavailable'
   | 'checkpoint_unavailable'
   | 'ref_too_large'
+  | 'ref_not_referenced'
   | 'ref_unavailable'
+  | 'ref_id_invalid'
+  | 'data_version_unavailable'
   | 'source_unavailable';
 
 export interface ExternalPaneState {
@@ -95,9 +98,15 @@ function cacheKey(sessionId: string, source: PaneSource): string {
 function setEntry(key: string, state: ExternalPaneState, controller: AbortController, entryEpoch: number): void {
   cache.delete(key);
   cache.set(key, { state, controller, epoch: entryEpoch });
-  // 只淘汰已落定条目；在途请求不能被静默丢弃（调用方仍持有 controller）。
-  const settled = [...cache.entries()].filter(([, entry]) => entry.state.status !== 'loading');
-  for (const [oldKey] of settled.slice(0, Math.max(0, settled.length - MAX_SOURCES))) cache.delete(oldKey);
+  // Hard cap includes in-flight entries. Evicted requests are aborted explicitly;
+  // their late responses are rejected by the epoch/controller identity guards.
+  while (cache.size > MAX_SOURCES) {
+    const oldest = cache.keys().next().value as string | undefined;
+    if (!oldest) break;
+    const previous = cache.get(oldest);
+    previous?.controller.abort();
+    cache.delete(oldest);
+  }
   emit();
 }
 
@@ -111,7 +120,15 @@ function isRefOnly(source: MapSpecSource | undefined): source is MapSpecSource &
 }
 
 function errorCodeOf(error: unknown): ExternalPaneCode {
-  const status = (error as { status?: number } | null)?.status;
+  const typed = error as { status?: number; body?: { detail?: { error?: unknown } | unknown } } | null;
+  const detail = typed?.body?.detail;
+  const code = detail && typeof detail === 'object' && 'error' in detail
+    ? (detail as { error?: unknown }).error
+    : undefined;
+  if (code === 'ref_not_referenced' || code === 'ref_unavailable' || code === 'ref_id_invalid') return code;
+  if (code === 'candidate_not_found' || code === 'candidate_ownership_invalid' || code === 'candidate_state_unavailable') return code;
+  if (code === 'data_version_unavailable') return code;
+  const status = typed?.status;
   if (status === 404) return 'candidate_not_found';
   if (status === 403) return 'candidate_ownership_invalid';
   if (status === 409) return 'candidate_preview_too_large';
@@ -129,7 +146,11 @@ async function resolveInlineRefs(
     if (!used.has(sid) || !isRefOnly(source)) continue;
     const ref = source.ref_id ?? source.ref;
     if (ref && !refs.includes(ref)) refs.push(ref);
-    if (refs.length >= MAX_REFS_PER_SOURCE) break;
+  }
+  if (refs.length > MAX_REFS_PER_SOURCE) {
+    throw Object.assign(new Error('pane_ref_budget_exceeded'), {
+      paneState: { ...EMPTY, status: 'unavailable', code: 'ref_too_large' } satisfies ExternalPaneState,
+    });
   }
   if (refs.length === 0) return spec;
   const sources: Record<string, MapSpecSource> = { ...(spec.sources || {}) };
@@ -173,11 +194,12 @@ async function resolveCandidateRefs(
     if (signal.aborted) throw error;
     if ((error as { paneState?: ExternalPaneState } | null)?.paneState) throw error;
     const notFound = (error as { status?: number } | null)?.status === 404;
+    const code = errorCodeOf(error);
     throw Object.assign(new Error('candidate_ref_unavailable'), {
       paneState: {
         ...EMPTY,
         status: 'unavailable',
-        code: notFound ? 'candidate_not_found' : 'ref_unavailable',
+        code: notFound && code === 'candidate_not_found' ? 'ref_unavailable' : code,
         candidate: preview.candidate,
         impact: preview.impact ?? null,
         staleReasons: preview.stale_reasons ?? [],
@@ -224,6 +246,16 @@ export function ensureExternalPane(
           ownerToken, signal: controller.signal,
         });
         if (controller.signal.aborted || entryEpoch !== epoch || cache.get(key)?.controller !== controller) return;
+        if (projected.data_versions?.pinned === false) {
+          setEntry(key, {
+            ...EMPTY,
+            status: 'unavailable',
+            code: 'data_version_unavailable',
+            revision: projected.anchor?.map_revision ?? null,
+            reviewOnly: true,
+          }, controller, entryEpoch);
+          return;
+        }
         if (!projected.available || !projected.spec || !projected.checkpoint?.available) {
           setEntry(key, {
             ...EMPTY,

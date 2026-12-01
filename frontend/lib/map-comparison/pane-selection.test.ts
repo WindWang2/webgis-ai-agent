@@ -114,7 +114,7 @@ describe('canProjectSelection · 异源不猜', () => {
   it('同 ref + 同 revision + 同层 + 同 id 字段 → 跨窗格可投影', () => {
     publishPaneSelection([feature('sch-1')], { side: 'right', binding: BINDING, sources: SOURCES });
     expect(canProjectSelection(getSelection(), getPaneSelectionAttribution(), {
-      view_id: 'pv-0000000l', source_identity: 'ref:schools@3', layer_id: 'schools__pts',
+      view_id: 'pv-0000000l', source_identity: 'ref:schools@3', layer_id: 'schools__pts', id_field: 'id',
     })).toBe(true);
   });
 
@@ -123,10 +123,11 @@ describe('canProjectSelection · 异源不猜', () => {
     const selection = getSelection();
     const attribution = getPaneSelectionAttribution();
     for (const target of [
-      { view_id: 'pv-0000000l', source_identity: 'ref:other@3', layer_id: 'schools__pts' },
-      { view_id: 'pv-0000000l', source_identity: 'ref:schools@4', layer_id: 'schools__pts' },
-      { view_id: 'pv-0000000l', source_identity: 'ref:schools@3', layer_id: 'other__pts' },
-      { view_id: 'pv-0000000l', source_identity: null, layer_id: 'schools__pts' },
+      { view_id: 'pv-0000000l', source_identity: 'ref:other@3', layer_id: 'schools__pts', id_field: 'id' },
+      { view_id: 'pv-0000000l', source_identity: 'ref:schools@4', layer_id: 'schools__pts', id_field: 'id' },
+      { view_id: 'pv-0000000l', source_identity: 'ref:schools@3', layer_id: 'schools__pts', id_field: '$id' },
+      { view_id: 'pv-0000000l', source_identity: 'ref:schools@3', layer_id: 'other__pts', id_field: 'id' },
+      { view_id: 'pv-0000000l', source_identity: null, layer_id: 'schools__pts', id_field: 'id' },
     ]) {
       expect(canProjectSelection(selection, attribution, target)).toBe(false);
     }
@@ -146,25 +147,36 @@ describe('selectionAllowedForPrimary · 右图选择不污染主图', () => {
     publishPaneSelection([feature('sch-1')], { side: 'right', binding: BINDING, sources: SOURCES });
     expect(selectionAllowedForPrimary(getSelection(), getPaneSelectionAttribution(), {
       schools: { ref_id: 'ref:other', content_revision: 3 },
-    }, [{ id: 'schools__pts', source: 'schools' }])).toBe(false);
+    }, [{ id: 'schools__pts', source: 'schools', id_field: 'id' }])).toBe(false);
   });
 
   it('同 ref 同 revision → 主图允许投影', () => {
     publishPaneSelection([feature('sch-1')], { side: 'right', binding: BINDING, sources: SOURCES });
     expect(selectionAllowedForPrimary(getSelection(), getPaneSelectionAttribution(), SOURCES, [
-      { id: 'schools__pts', source: 'schools' },
+      { id: 'schools__pts', source: 'schools', id_field: 'id' },
     ])).toBe(true);
   });
 
   it('无 pane 归属（旧主图选择）→ 保持旧行为', () => {
     expect(selectionAllowedForPrimary(null, null, SOURCES, [])).toBe(true);
   });
+
+  it('左外部候选选择在对比关闭后仍不得污染主图', () => {
+    publishPaneSelection([feature('sch-1')], {
+      side: 'left',
+      binding: { ...BINDING, view_id: 'pv-0000000l', role: 'baseline' },
+      sources: SOURCES,
+    });
+    expect(selectionAllowedForPrimary(getSelection(), getPaneSelectionAttribution(), {
+      schools: { ref_id: 'ref:other', content_revision: 3 },
+    }, [{ id: 'schools__pts', source: 'schools', id_field: 'id' }])).toBe(false);
+  });
 });
 
 describe('sourceIdentityOf / invalidate', () => {
   it('身份只来自真实 ref + revision；名称/层 id 不替代', () => {
     expect(sourceIdentityOf(SOURCES, 'schools')).toBe('ref:schools@3');
-    expect(sourceIdentityOf({ x: { ref_id: 'ref:x' } }, 'x')).toBe('ref:x');
+    expect(sourceIdentityOf({ x: { ref_id: 'ref:x' } }, 'x')).toBeNull();
     expect(sourceIdentityOf({ x: { url: 'https://example.test/x' } }, 'x')).toBeNull();
     expect(sourceIdentityOf(SOURCES, 'missing')).toBeNull();
   });

@@ -62,6 +62,7 @@ export interface CandidatePreviewView {
   spec: MapSpec | null;
   branch?: { revision: number; fingerprint: string; spec_bytes: number };
   sources?: CandidatePreviewSourceRow[];
+  sources_truncated?: boolean;
   layer_ids?: string[];
   layer_count?: number;
   baseline_move?: {
@@ -165,6 +166,21 @@ export interface PaneScenePayload {
   family: string | null;
 }
 
+export interface PaneViewportObservation {
+  bbox: [number, number, number, number];
+  zoom: number;
+  seq: number;
+}
+
+export interface PaneRenderObservation {
+  view_id: string;
+  rendered: boolean;
+  applied_fingerprint?: string | null;
+  applied_frame?: string | null;
+  code?: string | null;
+  seq: number;
+}
+
 export interface SceneSyncRequest {
   schema_version: 'map_comparison.scene.v1';
   kind: 'side-by-side' | 'swipe';
@@ -173,6 +189,8 @@ export interface SceneSyncRequest {
   sync: ComparisonSyncDims;
   active_pane: PaneSide | null;
   selection?: { view_id: string; layer_id: string; selection_revision: number; artifact_ref?: string | null } | null;
+  viewport?: Record<string, PaneViewportObservation>;
+  renders?: Record<string, PaneRenderObservation>;
   base_version: number;
   client_seq: number;
 }
@@ -188,6 +206,7 @@ export interface PaneVerificationView {
   stale_reasons: string[];
   frame: Record<string, string> | null;
   data_revisions: Record<string, number>;
+  data_refs_truncated?: boolean;
   review_only: boolean;
   note: string;
 }

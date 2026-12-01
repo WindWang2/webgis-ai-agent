@@ -248,6 +248,11 @@ def _parse_pane(raw: Any) -> _PaneEvidence:
         parsed.issues.add("unknown_frame")
 
     refs = raw.get("data_refs", _MISSING)
+    refs_truncated = raw.get("data_refs_truncated", _MISSING)
+    if refs_truncated is not _MISSING and not isinstance(refs_truncated, bool):
+        parsed.issues.add("invalid_evidence")
+    if refs_truncated is True:
+        parsed.issues.add("evidence_too_large")
     if not isinstance(refs, list):
         parsed.issues.add("unknown_data_refs")
     elif not refs:

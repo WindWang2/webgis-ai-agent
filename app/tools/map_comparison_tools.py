@@ -230,6 +230,7 @@ def register_map_comparison_tools(registry: ToolRegistry) -> None:
                         "frame": verification.frame,
                         "temporal_applied": verification.temporal_applied,
                         "data_refs": verification.data_refs,
+                        "data_refs_truncated": verification.data_refs_truncated,
                         "classification_digest": verification.classification_digest,
                         "classification_applicable": verification.classification_digest is not None,
                         "review_only": verification.review_only,

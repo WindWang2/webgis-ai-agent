@@ -105,14 +105,16 @@ async def _descriptor(store: Any, session_id: str, ref_id: str) -> Optional[Dict
 
 async def _source_rows(
     parent: str, branch: str, spec: Dict[str, Any], store: Any
-) -> List[Dict[str, Any]]:
-    """分支 spec 的源解析表（有界 ≤ MAX_SOURCE_ROWS）。"""
+) -> tuple[List[Dict[str, Any]], bool]:
+    """分支 spec 的源解析表（有界 ≤ MAX_SOURCE_ROWS）；返回是否被截断。"""
     rows: List[Dict[str, Any]] = []
+    truncated = False
     sources = spec.get("sources")
     if not isinstance(sources, dict):
-        return rows
+        return rows, truncated
     for source_id, source in sources.items():
         if len(rows) >= MAX_SOURCE_ROWS:
+            truncated = True
             break
         if not isinstance(source, dict):
             continue
@@ -136,7 +138,7 @@ async def _source_rows(
                     parent_desc = await _descriptor(store, parent, ref_id)
                     row["resolution"] = "parent" if parent_desc is not None else "missing"
         rows.append(row)
-    return rows
+    return rows, truncated
 
 
 async def _branch_revision(store: Any, branch: str) -> int:
@@ -191,13 +193,14 @@ async def candidate_preview(
         return out
 
     spec_bytes = await asyncio.to_thread(_spec_bytes, spec)
-    sources = await _source_rows(session_id, branch, spec, store)
+    sources, sources_truncated = await _source_rows(session_id, branch, spec, store)
     out["branch"] = {
         "revision": await _branch_revision(store, branch),
         "fingerprint": fingerprint_mapspec(spec)[:16],
         "spec_bytes": spec_bytes,
     }
     out["sources"] = sources
+    out["sources_truncated"] = sources_truncated
     out["layer_ids"] = [
         str(layer.get("id") or "")
         for layer in (spec.get("layers") or [])[:MAX_EVIDENCE_LAYERS]
@@ -221,6 +224,17 @@ async def candidate_preview(
     out["baseline_move"] = move_row
     out["impact"] = impact
     out["stale_reasons"] = list(candidate.stale_reasons)[:8]
+
+    if sources_truncated:
+        out.update(
+            {
+                "available": True,
+                "code": "candidate_preview_too_large",
+                "detail": f"candidate source count exceeds {MAX_SOURCE_ROWS}",
+                "spec": None,
+            }
+        )
+        return out
 
     if spec_bytes > MAX_PREVIEW_BYTES:
         out.update(
@@ -264,7 +278,8 @@ async def resolve_candidate_ref(
     if not isinstance(spec, dict) or not spec:
         raise PreviewError("candidate_state_unavailable", "候选分支的地图不存在或已被回收")
     referenced: Dict[str, str] = {}
-    for row in await _source_rows(session_id, branch, spec, store):
+    source_rows, _ = await _source_rows(session_id, branch, spec, store)
+    for row in source_rows:
         if row["ref_id"]:
             referenced[row["ref_id"]] = row["resolution"]
     resolution = referenced.get(ref)

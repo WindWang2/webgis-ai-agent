@@ -12,7 +12,7 @@ from app.services.map_comparison.projection import (
     comparison_situation_value,
     resolve_comparison_reference,
 )
-from app.services.map_comparison.scene_service import get_scene
+from app.services.map_comparison.scene_service import get_scene, save_named_scene
 from app.tools import _TOOL_MODULES
 from app.tools.map_comparison_tools import register_map_comparison_tools
 from app.tools.registry import ToolRegistry
@@ -165,6 +165,25 @@ async def test_inspect_reference_ambiguity_and_projection(registry):
     ambiguous = await resolve_comparison_reference(sid, "之前的对比")
     assert ambiguous["status"] == "unresolvable"
     assert ambiguous["reason"] == "no_previous_comparison"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_named_labels_are_ambiguous_not_guessed(registry):
+    sid = _sid()
+    await _seed_current(sid)
+    await registry.dispatch(
+        "webgis_comparison_open",
+        {"left": {"source": {"kind": "current"}}, "right": {"source": {"kind": "current"}}},
+        session_id=sid,
+    )
+    first = await save_named_scene(sid, "same label")
+    second = await save_named_scene(sid, "same label")
+    resolved = await resolve_comparison_reference(sid, "same label")
+    assert resolved["status"] == "unresolvable"
+    assert resolved["reason"] == "ambiguous_reference"
+    assert len(resolved["candidates"]) >= 2
+    assert (await resolve_comparison_reference(sid, first.scene_ref_id))["scene_ref_id"] == first.scene_ref_id
+    assert (await resolve_comparison_reference(sid, second.scene_ref_id))["scene_ref_id"] == second.scene_ref_id
 
 
 @pytest.mark.asyncio

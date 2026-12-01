@@ -18,6 +18,7 @@ import {
 } from '@/lib/mapspec/session-cursor';
 import type { MapRef } from 'react-map-gl/maplibre';
 import type { ExternalPaneState } from '@/lib/map-comparison/external-pane-source';
+import { getComparisonExport } from '@/lib/map/comparison-export-registry';
 
 const rmg = vi.hoisted(() => ({
   lastProps: null as Record<string, any> | null,
@@ -161,6 +162,18 @@ describe('ComparisonView · 候选 pane', () => {
     view.unmount();
   });
 
+  it('ready → loading 切换：立即摘掉上一候选层，不留陈旧画面', async () => {
+    setExternal(candidateState());
+    const { secondary, primaryRef } = harness();
+    render(<ComparisonView primaryMapRef={primaryRef} mapStyle={STUB_STYLE} sessionId="sess-1" ownerToken="token" />);
+    await loadSecondary();
+    await waitFor(() => expect(secondary._layers.some((l: any) => l.id === 'schools__pts')).toBe(true));
+    setExternal(candidateState({ status: 'loading', spec: null }));
+    await waitFor(() => {
+      expect(secondary._layers.some((l: any) => l.id === 'schools__pts')).toBe(false);
+    });
+  });
+
   it('loading：不挂载旧层、不宣称 ready', async () => {
     setExternal(candidateState({ status: 'loading', spec: null }));
     const { secondary, primaryRef } = harness();
@@ -200,5 +213,52 @@ describe('ComparisonView · 候选 pane', () => {
       expect(screen.getByTestId('comparison-pane-status-left')).toHaveAttribute('data-status', 'ready');
     });
     expect(getCommittedMapSpec()).toBe(parentBefore);
+  });
+
+  it('左窗格 current 独立时相：脱离主图宿主，父会话 committed spec 不变', async () => {
+    const parentBefore = getCommittedMapSpec();
+    const { primaryRef } = harness();
+    useHudStore.getState().applyComparisonScene({
+      kind: 'side-by-side',
+      primaryLayerId: 'schools',
+      secondaryLayerId: 'schools',
+      panes: {
+        left: {
+          schema_version: 'map_comparison.pane_binding.v1',
+          view_id: 'pv-0000000d', role: 'baseline',
+          source: { kind: 'current' }, time: { mode: 'independent', frame_id: 'f-2020' },
+        },
+        right: {
+          schema_version: 'map_comparison.pane_binding.v1',
+          view_id: 'pv-0000000e', role: 'comparee',
+          source: { kind: 'current' }, time: { mode: 'linked' },
+        },
+      },
+      sync: { pan: true, zoom: true, bearing: true, pitch: true, time: true },
+      activePane: 'left',
+    }, 'agent');
+    render(<ComparisonView primaryMapRef={primaryRef} mapStyle={STUB_STYLE} sessionId="sess-1" ownerToken="token" />);
+    expect(screen.getByTestId('comparison-primary-map')).toBeInTheDocument();
+    await act(async () => { rmg.propsById.get('comparison-primary-external')?.onLoad?.(); });
+    await waitFor(() => {
+      expect(screen.getByTestId('comparison-pane-status-left')).toHaveAttribute('data-status', 'unavailable');
+      expect(screen.getByTestId('comparison-pane-status-left')).toHaveAttribute('data-code', 'frame_unavailable');
+    });
+    expect(getCommittedMapSpec()).toBe(parentBefore);
+  });
+
+  it('current/current 对比永不被导出注册表误标 review-only', async () => {
+    const { primaryRef } = harness();
+    useHudStore.getState().bindComparisonPane('right', {
+      schema_version: 'map_comparison.pane_binding.v1',
+      view_id: 'pv-0000000c', role: 'comparee',
+      source: { kind: 'current' }, time: { mode: 'linked' },
+    });
+    render(<ComparisonView primaryMapRef={primaryRef} mapStyle={STUB_STYLE} sessionId="sess-1" ownerToken="token" />);
+    await loadSecondary();
+    await waitFor(() => expect(getComparisonExport()).not.toBeNull());
+    expect(getComparisonExport()?.reviewOnly).toBe(false);
+    expect(getComparisonExport()?.primary?.reviewOnly).toBe(false);
+    expect(getComparisonExport()?.secondary?.reviewOnly).toBe(false);
   });
 });

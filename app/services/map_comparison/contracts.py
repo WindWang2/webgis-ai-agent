@@ -236,6 +236,7 @@ PANE_VERIFICATION_CODES = frozenset({
     "layer_family_missing",
     "layer_family_unverified",
     "temporal_unavailable",
+    "data_version_unavailable",
 })
 
 
@@ -260,6 +261,7 @@ class PaneVerification(BaseModel):
     temporal_applied: Optional[bool] = None
     classification_digest: Optional[str] = None
     data_refs: List[Dict[str, Any]] = Field(default_factory=list, max_length=MAX_EVIDENCE_REFS)
+    data_refs_truncated: bool = False
     review_only: bool = False
     note: str = ""
 
