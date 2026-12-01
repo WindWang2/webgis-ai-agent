@@ -21,7 +21,7 @@ G34 既有纸面作者模型（`MapSpec.layout.print_layout`）现在是可交�
 ## 基线与最终 SHA / Pi pin
 
 - base：`316d8d1590c016150d586059d2f2f9ca004d6266`（fetch 复核；任务 pin 一致）
-- 最终候选：`455afb3680b94fcac3c743c3eeceeac343beb32f`（R1 修复后会更新）
+- 最终候选：`4d06ecae5`（R1 修复后；R2 待完成）
 - vendor/pi：`fb0fe823539f6d04850f6e34748c01f01f212e1f`（v1.7.0 pin 一致）
 - branch/worktree：`zcode/goal-carto-direct-authoring-20261130-20261130T154958Z` / `webgis-carto-direct-authoring-20261130T154958Z`
 
@@ -50,10 +50,10 @@ G34 既有纸面作者模型（`MapSpec.layout.print_layout`）现在是可交�
 
 | 命令 | 结果 |
 |---|---|
-| `pytest tests/cartography/test_g34_direct_authoring.py tests/cartography/test_g34_paper_production.py tests/integration/test_g34_direct_authoring_journey.py tests/cartography/test_g34_apply_chain.py tests/unit/tools/test_print_layout_tools_p2_fixes.py` | **31 passed** |
+| `pytest tests/cartography/test_g34_direct_authoring.py tests/cartography/test_g34_paper_production.py tests/integration/test_g34_direct_authoring_journey.py tests/cartography/test_g34_apply_chain.py tests/unit/tools/test_print_layout_tools_p2_fixes.py` | **80 passed**（含 G34 oracle 全量） |
 | `pytest tests/cartography/test_g34_print_layout_authoring.py tests/integration/test_pi_g34_print_layout_journey.py` | **39 passed, 1 env-skip** |
-| `pnpm vitest run lib/print-layout components/workbench/print-layout-{panel,overlay}.test.tsx test/i18n` | **114 passed (16 files)** |
-| `pnpm exec playwright test e2e/journeys/j54-print-layout-direct.journey.ts` | **2 passed**（重命名后待复跑） |
+| `pnpm vitest run lib/print-layout components/workbench/print-layout-{panel,overlay}.test.tsx test/i18n` | **139 passed (17 files)** |
+| `pnpm exec playwright test e2e/journeys/j54-print-layout-direct.journey.ts` | **2 passed**（j54；Escape 关闭 modal 后重开亦验证） |
 | `pnpm exec playwright test e2e/journeys/j16-frame-product.journey.ts` | 1 passed（邻近回归） |
 | `pnpm exec tsc --noEmit` | 干净（除 j28 既有基线错误，03 线文件） |
 | `pnpm exec eslint <全部触碰前端文件>` | 0 error / 0 warning |
@@ -70,6 +70,10 @@ G34 既有纸面作者模型（`MapSpec.layout.print_layout`）现在是可交�
 
 ## 审查
 
-R1 进行中；结论与修复记录将追加到 `REVIEW_R1.md`，R2 完成后标注 ready/draft。
+R1：三名独立 reviewer 发现 29 项 correctness/security/UI/性能问题，已全部修复并复验（详见 `REVIEW_R1.md`）。R2 正在进行交叉复审。
+
+已知资源边界：HTTP 取消保证取消后不持久化；PDF WeasyPrint 线程与已启动 rsvg 子进程不能被强制终止，取消延迟到当前渲染步骤结束。
+
+生产 build 编译成功，但在 TypeScript lane 被既有 j28 类型错误阻断（master 基线，03 线文件）；本线 tsc 干净。
 
 CI: not_waited
