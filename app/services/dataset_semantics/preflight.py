@@ -58,6 +58,27 @@ _CRS_EQUIV_CLASSES: Tuple[Tuple[str, ...], ...] = (
     ("epsg:4326", "crs84", "wgs84"),
 )
 
+#: URN/OGC 前缀归一（OGC:CRS84 / urn:ogc:def:crs:OGC:1.3:CRS84 等写法
+#: 与 "crs84" 同一等价类；WP03 基线实测 OGC:CRS84 曾被误判 mismatch）。
+_CRS_URN_PREFIXES: Tuple[str, ...] = (
+    "urn:ogc:def:crs:ogc:1.3:",
+    "urn:ogc:def:crs:ogc::",
+    "urn:ogc:def:crs:epsg::",
+    "urn:ogc:def:crs:epsg:6.6:",
+    "urn:ogc:def:crs:epsg:9.9.1:",
+)
+
+
+def _normalize_crs_token(crs: str) -> str:
+    low = str(crs or "").strip().lower()
+    for prefix in _CRS_URN_PREFIXES:
+        if low.startswith(prefix):
+            low = low[len(prefix):]
+            break
+    if low in ("ogc:crs84", "crs:84"):
+        return "crs84"
+    return low
+
 
 @dataclass
 class TypedAlternative:
@@ -111,7 +132,7 @@ class PreflightReport:
 # ── 判据实现（全部确定性、metadata-only）───────────────────────────────
 
 def _crs_class(crs: str) -> str:
-    low = str(crs or "").strip().lower()
+    low = _normalize_crs_token(crs)
     for i, equiv in enumerate(_CRS_EQUIV_CLASSES):
         if low in equiv:
             return f"ll-wgs84-{i}"
@@ -119,7 +140,13 @@ def _crs_class(crs: str) -> str:
 
 
 def _bbox_overlap(a: Optional[List[float]], b: Optional[List[float]]) -> Optional[bool]:
-    """两 bbox 是否相交（None = 任一 bbox 未知/不可判）。"""
+    """两 bbox 是否相交（None = 任一 bbox 未知/不可判）。
+
+    反经线诚实化（WP10 场景 4）：任一 bbox 贴 ±180° 时，朴素区间判定
+    的「不相交」不可信（跨线数据可能以 [w,-180/east=180] 或半幅 bbox
+    表达，真实覆盖可能跨线相连）—— 此时降级为 unknown（不可判），
+    绝不伪报 disjoint；朴素相交结论仍可信（两框都在 [-180,180] 内）。
+    """
     if not a or not b or len(a) != 4 or len(b) != 4:
         return None
     import math as _math
@@ -133,7 +160,16 @@ def _bbox_overlap(a: Optional[List[float]], b: Optional[List[float]]) -> Optiona
     # task_scope 同款防御；descriptor 校验器已关闭持久化面）。
     if not all(_math.isfinite(v) for v in af + bf):
         return None
-    return not (af[0] > bf[2] or bf[0] > af[2] or af[1] > bf[3] or bf[1] > af[3])
+    overlaps = not (af[0] > bf[2] or bf[0] > af[2] or af[1] > bf[3] or bf[1] > af[3])
+    if overlaps:
+        return True
+    _AM_EPS = 1e-9
+    touches_antimeridian = any(
+        abs(box[0]) >= 180.0 - _AM_EPS or abs(box[2]) >= 180.0 - _AM_EPS
+        for box in (af, bf))
+    if touches_antimeridian:
+        return None
+    return False
 
 
 def _coverage_point(cov: str) -> Optional[Tuple[int, Optional[int]]]:

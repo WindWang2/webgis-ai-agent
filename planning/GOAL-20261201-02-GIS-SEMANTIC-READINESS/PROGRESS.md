@@ -14,3 +14,6 @@
 - [x] WP-A unit_authority 完成（2 commits，265 passed）
 - [x] WP-B geodesic 量测完成（33 passed）
 - [x] WP-C 修复→再验证闭环：remediation_receipt.v1 + 工具/REST 接线 + artifact metadata 持久化（9 passed）
+- [x] WP-E 执行面一致性：overlay 双层 preflight + temporal 量纲溯源 + zonal 栅格元数据（176+11 passed）
+- [x] WP-F 出版就绪披露：publication-readiness.v1 + series 链（6 passed）
+- [x] WP-G WP10 场景矩阵：成都双口径手算 oracle / CRS84 等价（修复 OGC:CRS84 前缀误判）/ 反经线诚实化 / store 并发（90 passed dataset_semantics）
