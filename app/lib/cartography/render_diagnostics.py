@@ -144,6 +144,14 @@ RENDER_DIAGNOSTICS: Dict[str, RenderDiagnosticSpec] = {
             "对比模式导出为显式左右组合（分界位于 {detail}）",
         ),
         RenderDiagnosticSpec(
+            "comparison_review_only_not_exported", "warning",
+            "对比窗格含未采纳候选或历史审阅来源，未纳入正式导出（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "comparison_export_metadata", "info",
+            "对比导出附窗格身份、来源、时相与版本披露（{detail}）",
+        ),
+        RenderDiagnosticSpec(
             "layer_filter_unsupported", "warning",
             "图层过滤表达式不受矢量导出支持，已跳过该图层（{detail}）",
         ),
@@ -540,6 +548,14 @@ EMITTER_REGISTRY: Dict[str, Tuple[str, ...]] = {
         "frontend/lib/map-kit/export-chrome.ts",
     ),
     "comparison_export_composed": (
+        "frontend/lib/map-kit/exporter.ts",
+        "frontend/lib/map-kit/export-chrome.ts",
+    ),
+    "comparison_review_only_not_exported": (
+        "frontend/lib/map-kit/exporter.ts",
+        "frontend/lib/map-kit/export-chrome.ts",
+    ),
+    "comparison_export_metadata": (
         "frontend/lib/map-kit/exporter.ts",
         "frontend/lib/map-kit/export-chrome.ts",
     ),

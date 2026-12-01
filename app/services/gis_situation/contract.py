@@ -161,6 +161,11 @@ class AnalysisContext(BaseModel):
     scenarios: SitFact = Field(
         default_factory=lambda: unknown(source="map_state._scenario_candidates")
     )
+    # GOAL-20261201-06：多视图比较现场（pane 身份/来源/同步/选择归属/渲染观测）。
+    # default_factory=unknown：旧构造方零改动；未接线时不猜默认值。
+    comparison: SitFact = Field(
+        default_factory=lambda: unknown(source="map_state._map_comparison_scene")
+    )
 
 
 class CartographicContext(BaseModel):

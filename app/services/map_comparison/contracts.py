@@ -254,6 +254,12 @@ class PaneVerification(BaseModel):
     stale_reasons: List[str] = Field(default_factory=list, max_length=MAX_REASONS)
     frame: Optional[Dict[str, str]] = None
     data_revisions: Dict[str, int] = Field(default_factory=dict)
+    #: 可比性证据（只来自该窗格真实解析出的 spec；未知保持 None/空）。
+    source_kind: Optional[str] = None
+    family: Optional[str] = None
+    temporal_applied: Optional[bool] = None
+    classification_digest: Optional[str] = None
+    data_refs: List[Dict[str, Any]] = Field(default_factory=list, max_length=MAX_EVIDENCE_REFS)
     review_only: bool = False
     note: str = ""
 

@@ -1272,6 +1272,9 @@ app.include_router(scenario_harness_routes.router, prefix="/api/v1", tags=["AI�
 # GOAL-20261201-06：情境化多地图对比（候选只读预览 / 受约束 ref / 场景同步 —— 与 Pi 工具同链）
 from app.api.routes import map_comparison as map_comparison_routes  # noqa: E402
 app.include_router(map_comparison_routes.router, prefix="/api/v1", tags=["AI对话"])
+# GOAL-20261201-06：比较场景同步 / 命名现场 / 历史只读投影（与 Pi 工具同链）
+from app.api.routes import map_comparison_scene as map_comparison_scene_routes  # noqa: E402
+app.include_router(map_comparison_scene_routes.router, prefix="/api/v1", tags=["AI对话"])
 app.include_router(feature_edits_routes.router, prefix="/api/v1", tags=["AI对话"])  # /goal 03 feature editing
 # G32：持久要素变更提案与冲突审阅（agent 起草 / owner 审阅批准 / 真实提交桥）。
 from app.api.routes import feature_proposals as feature_proposals_routes  # noqa: E402

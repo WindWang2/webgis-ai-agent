@@ -7,13 +7,31 @@
  * ComparisonView 关闭/卸载即 clear —— registry 为空 = 无对比态。
  */
 
+export interface ComparisonPaneExportMeta {
+  title: string;
+  sourceKind: string;
+  sourceRef?: string;
+  timeLabel?: string;
+  revision?: number | null;
+  fingerprint?: string | null;
+  reviewOnly?: boolean;
+}
+
 export interface ComparisonExportState {
   /** 副图渲染 canvas 访问器（未挂载/未就绪 → null）。 */
   getSecondCanvas: () => HTMLCanvasElement | null;
-  /** 对比形态词表（当前仅 swipe；side-by-side 已诚实下线）。 */
+  /** 主图原始 canvas（side-by-side 时主图 live 画布为半宽；导出需重绘左半幅）。 */
+  getPrimaryCanvas?: () => HTMLCanvasElement | null;
+  /** 对比形态词表。 */
   kind: string;
   /** swipe 分界比例（0..1，右半为副图 —— 与 live clip-path inset 同侧）。 */
   position: number;
+  /** 两窗格的有界身份/来源/时相披露（不含数据载荷）。 */
+  primary?: ComparisonPaneExportMeta;
+  secondary?: ComparisonPaneExportMeta;
+  /** 任一窗格为未采纳候选/历史审阅用途 → 禁止把该窗格带入正式导出。 */
+  reviewOnly?: boolean;
+  blockReason?: string;
 }
 
 let registry: ComparisonExportState | null = null;

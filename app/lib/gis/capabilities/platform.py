@@ -171,4 +171,9 @@ CAPABILITIES: List[CapabilityDescriptor] = [
         "七工具声明：隔离分支候选的只读检视、提议、干预、结构化对比、选择性"
         "采纳（user-wins 守卫）、归档与用户显式锁定登记。",
     ),
+    _cap(
+        "gis_map_comparison", "情境化多地图对比与跨视图联动",
+        "webgis_comparison_inspect/open/configure/close 四工具声明：有身份窗格绑定、"
+        "候选/历史只读审阅、五维相机/时相联动、选择归属、CAS 场景同步与命名现场恢复。",
+    ),
 ]

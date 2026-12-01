@@ -62,6 +62,7 @@ MAP_COMMANDS: tuple[str, ...] = (
     "remove_layer",
     "reorder_layer",
     "run_3d_analysis",
+    "set_comparison",
     "set_map_scene",
     "set_map_view",
     "set_mode",

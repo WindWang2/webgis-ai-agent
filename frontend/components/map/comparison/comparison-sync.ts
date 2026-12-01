@@ -156,3 +156,17 @@ export function applyCameraPatch(
   }
   map.jumpTo(patch as Record<string, unknown>);
 }
+
+/** 两个 WGS84 bbox 的交集（w,s,e,n）；不相交 → null。不做跨投影重投影。 */
+export function intersectBboxes(
+  a: [number, number, number, number] | null | undefined,
+  b: [number, number, number, number] | null | undefined,
+): [number, number, number, number] | null {
+  if (!a || !b || a.length !== 4 || b.length !== 4 || ![...a, ...b].every(Number.isFinite)) return null;
+  const west = Math.max(a[0], b[0]);
+  const south = Math.max(a[1], b[1]);
+  const east = Math.min(a[2], b[2]);
+  const north = Math.min(a[3], b[3]);
+  if (west > east || south > north) return null;
+  return [west, south, east, north];
+}

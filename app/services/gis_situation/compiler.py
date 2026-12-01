@@ -1050,6 +1050,16 @@ async def compile_situation(
     analysis = analysis if scenarios_fact is None else analysis.model_copy(
         update={"scenarios": scenarios_fact}
     )
+    # GOAL-20261201-06：多视图比较现场加性投影（只读；失败降级 unknown）。
+    try:
+        from app.services.map_comparison.projection import comparison_situation_fact
+
+        comparison_fact = await comparison_situation_fact(session_id, store=store)
+    except Exception:  # noqa: BLE001 — 增值上下文绝不阻断编译
+        comparison_fact = None
+    analysis = analysis if comparison_fact is None else analysis.model_copy(
+        update={"comparison": comparison_fact}
+    )
     cartographic = compile_cartographic(
         chapter,
         map_state.get("_cartographic_review"),

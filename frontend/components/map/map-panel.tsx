@@ -194,6 +194,10 @@ import {
   getSelectionGeneration,
 } from "@/lib/selection/selection-store"
 import { flowNodeSelectionPayload, getFlowSelectionFilters } from "@/lib/selection/flow-selection"
+import {
+  getPaneSelectionAttribution,
+  selectionAllowedForPrimary,
+} from "@/lib/map-comparison/pane-selection"
 import { committedLayerBbox, flowFamilyLayerIds } from "@/lib/flow/flow-product"
 // G46：联合探索活动过滤（作者条件，与 selection 分立的投影通道）
 import {
@@ -334,6 +338,13 @@ export function MapPanel({
   const comparisonSideBySide = useHudStore(
     (s: HudState) => s.comparison?.active === true && s.comparison?.kind === "side-by-side",
   )
+  // GOAL-20261201-06：左窗格使用候选/历史只读来源时，主图 Map 卸载，由
+  // ComparisonView 的左覆盖宿主接管，避免 3 个活跃 WebGL context。
+  const comparisonLeftExternal = useHudStore(
+    (s: HudState) => s.comparison?.active === true
+      && !!s.comparison?.panes?.left
+      && s.comparison.panes.left.source.kind !== "current",
+  )
   const [activeFilters, setActiveFilters] = useState<Record<string, number[][]>>({})
   // Workspace V2（Goal D3）：chart→map 类别选择 → per-layer MapLibre 过滤
   // 表达式（与图例 activeFilters 同一 compose/reconcile 通道）。成本语义：
@@ -375,6 +386,17 @@ export function MapPanel({
     }
     // 无 transient 选择时：探索/flow 过滤（若有）即为全部投影面。
     if (!selection) return Object.keys(out).length ? out : EMPTY_SELECTION_FILTERS
+    // GOAL-20261201-06 WP04：右窗格选择只有与主图同一真实 ref+revision 才
+    // 允许投影；候选/历史窗格与主图碰巧同 layer id 时不得污染主图过滤。
+    const primarySpec = getCommittedMapSpec()
+    if (!selectionAllowedForPrimary(
+      selection,
+      getPaneSelectionAttribution(),
+      primarySpec?.sources as never,
+      primarySpec?.layers as never,
+    )) {
+      return Object.keys(out).length ? out : EMPTY_SELECTION_FILTERS
+    }
     // 两条投影通道（ADR-0091）：
     // - chart 类别选择 → filter_field/类别表达式（既有 D3 路径）；
     // - map 框选 / 表格点选的要素 id 选择 → id_field/ids 表达式（V4）。
@@ -492,6 +514,15 @@ export function MapPanel({
       mapCaptureReleaseRef.current = null
     }
   }, [])
+  useEffect(() => {
+    if (!comparisonLeftExternal) return
+    mainInstanceHandleRef.current?.release()
+    mainInstanceHandleRef.current = null
+    mapCaptureReleaseRef.current?.()
+    mapCaptureReleaseRef.current = null
+    setMapReady(false)
+    useHudStore.getState().setMapLoaded(false)
+  }, [comparisonLeftExternal])
   const processLayers = useHudStore((s: HudState) => s.processLayers)
   const cartographyTitle = useHudStore((s: HudState) => s.cartographyTitle)
   const focusLayerId = useHudStore((s: HudState) => s.focusLayerId)
@@ -2017,6 +2048,14 @@ export function MapPanel({
           role="application"
           aria-label={t('map.webgl.canvasAria')}
         >
+        {comparisonLeftExternal ? (
+          <div
+            data-testid="comparison-primary-host-placeholder"
+            className="absolute inset-0"
+            role="application"
+            aria-label={t('map.webgl.canvasAria')}
+          />
+        ) : (
         <Map
           key={`maplibre-instance-${mapKey}`}
           id="default"
@@ -2131,6 +2170,7 @@ export function MapPanel({
           visible={!poiPanel && !selectedFeature && !scene3dPick}
         />
       </Map>
+        )}
       </div>
       )}
 

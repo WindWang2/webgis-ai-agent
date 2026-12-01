@@ -7,7 +7,7 @@
  * - 幂等收敛：同一补丁应用两次必为 null（无反馈环的构造性断点）。
  */
 import { describe, it, expect } from 'vitest';
-import { resolveSyncPair, resolveSyncPairByDims, type CameraSnapshot } from './comparison-sync';
+import { resolveSyncPair, resolveSyncPairByDims, intersectBboxes, type CameraSnapshot } from './comparison-sync';
 
 function cam(center: [number, number], zoom: number, bearing: number, pitch: number): CameraSnapshot {
   return { center, zoom, bearing, pitch };
@@ -77,5 +77,14 @@ describe('resolveSyncPairByDims · 与旧 resolveSyncPair 等价', () => {
     const s = cam([116.4, 39.9], 10, 0, 0);
     const t = cam([116.4 + 1e-9, 39.9 - 1e-9], 10 + 1e-9, 1e-9, 0);
     expect(resolveSyncPairByDims(s, t, { pan: true, zoom: true, bearing: true, pitch: true })).toBeNull();
+  });
+});
+
+describe('intersectBboxes', () => {
+  it('相交返回真实交集；不相交/非法 → null', () => {
+    expect(intersectBboxes([0, 0, 10, 10], [5, 5, 15, 15])).toEqual([5, 5, 10, 10]);
+    expect(intersectBboxes([0, 0, 1, 1], [2, 2, 3, 3])).toBeNull();
+    expect(intersectBboxes(null, [0, 0, 1, 1])).toBeNull();
+    expect(intersectBboxes([0, 0, NaN, 1], [0, 0, 1, 1])).toBeNull();
   });
 });
