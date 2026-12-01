@@ -394,6 +394,75 @@ def test_t09_legend_two_columns_complete_with_nodata_and_out_of_range():
     assert svg.count('data-g34-entry="') == content["entries_total"]
 
 
+def test_legend_entry_labels_wrap_with_measured_lines_in_real_svg():
+    long_label = (
+        "成都市锦江区龙泉驿区青白江区新都区温江区双流区郫都区新津区"
+        "简阳市都江堰市彭州市崇州市邛崃市"
+    )
+    content = {
+        "title": "长名称图例", "unit": "个", "notes": [],
+        "entries": [{"label": long_label, "color": "#225588", "kind": "class"}],
+        "entries_total": 1, "has_nodata": False, "has_out_of_range": False,
+        "proportional_samples": [], "canonicals": [],
+    }
+    typography = {"size_pt": 9, "font_id": "noto-sans-sc-embedded"}
+    plan = layout_legend(
+        content,
+        {"columns": 1, "column_gap_mm": 4, "row_gap_mm": 1.5,
+         "swatch_mm": 4, "symbol_mm": 6, "continuation": "expand"},
+        {"width": 45, "height": 120}, typography, 300,
+    )
+    lines = plan["entries"][0]["lines"]
+    assert len(lines) > 1
+    assert "".join(lines) == long_label
+    text_width_pt = plan["boxes"][0]["text_width_pt"]
+    assert all(
+        measure_text_pt(line, typography["font_id"], typography["size_pt"] * 0.92)
+        <= text_width_pt + 0.01
+        for line in lines
+    )
+
+    doc = _mapspec()
+    doc["layers"][0]["legend_spec"] = {
+        "type": "categorical", "title": "长名称图例",
+        "categories": [{"key": "long", "color": "#225588", "label": long_label}],
+    }
+    legend_component = next(
+        component for component in doc["layout"]["print_layout"]["components"]
+        if component["id"] == "legend"
+    )
+    legend_component["frame"] = {"x": 15.0, "y": 60.0, "width": 45.0, "height": 120.0}
+    legend_component["typography"] = {
+        "font_id": "noto-sans-sc-embedded", "size_pt": 9, "line_height": 1.35,
+        "weight": "normal", "style": "normal", "align": "left",
+        "letter_spacing_pt": 0, "color": "#1e293b", "wrap_mode": "word",
+        "overflow_policy": "expand",
+    }
+    legend_component["legend"]["columns"] = 1
+    svg = _compile(doc, dpi=300).svg
+    assert f'data-g34-entry-lines="{len(lines)}"' in svg
+    for line in lines:
+        assert line in svg
+
+
+def test_legend_refuses_silent_truncation_when_label_exceeds_line_budget():
+    content = {
+        "title": "超长图例", "unit": "", "notes": [],
+        "entries": [{"label": "a" * 5000, "color": "#225588", "kind": "class"}],
+        "entries_total": 1, "has_nodata": False, "has_out_of_range": False,
+        "proportional_samples": [], "canonicals": [],
+    }
+    plan = layout_legend(
+        content,
+        {"columns": 1, "continuation": "expand"},
+        {"width": 20, "height": 20},
+        {"size_pt": 9, "font_id": "noto-sans-sc-embedded"}, 300,
+    )
+    assert plan["status"] == "blocked"
+    assert plan["code"] == "PRINT_LEGEND_TEXT_TRUNCATED"
+    assert plan["entries_rendered"] == 0
+
+
 def test_t10_legend_overflow_expand_continue_block_never_slices():
     content = read_legend_content(_mapspec(), "legend")
     total = content["entries_total"]

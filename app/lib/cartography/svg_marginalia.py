@@ -356,11 +356,16 @@ def render_legend_box_authored(
                     f'fill="{escape_svg_text(ecolor)}" rx="1" '
                     f'data-g34-entry="{start + idx}" />'
                 )
-            parts.append(
-                f'<text x="{_fmt(ex + swatch * 1.6)}" y="{_fmt(ey)}" '
-                f'font-family="{escape_svg_text(family)}" font-size="{_fmt(size * 0.92)}" '
-                f'fill="{escape_svg_text(color)}">{escape_svg_text(str(e.get("label") or ""))}</text>'
-            )
+            entry_lines = [str(line) for line in (e.get("lines") or [str(e.get("label") or "")])]
+            entry_line_units = line_units * 0.92
+            for line_index, line in enumerate(entry_lines):
+                parts.append(
+                    f'<text x="{_fmt(ex + swatch * 1.6)}" '
+                    f'y="{_fmt(ey + line_index * entry_line_units)}" '
+                    f'font-family="{escape_svg_text(family)}" font-size="{_fmt(size * 0.92)}" '
+                    f'data-g34-entry-lines="{len(entry_lines)}" '
+                    f'fill="{escape_svg_text(color)}">{escape_svg_text(line)}</text>'
+                )
         for j, note in enumerate(notes):
             parts.append(
                 f'<text x="{_fmt(x0 + size * 0.5)}" '

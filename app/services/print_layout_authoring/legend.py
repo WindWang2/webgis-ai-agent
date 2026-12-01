@@ -303,13 +303,14 @@ def read_legend_content(mapspec: Dict[str, Any],
     }
 
 
-def _row_height_pt(layout: Dict[str, Any], typography: Dict[str, Any]) -> float:
-    size_pt = float(typography.get("size_pt") or 9.0)
+def _row_height_pt(layout: Dict[str, Any], typography: Dict[str, Any],
+                   line_count: int = 1) -> float:
+    size_pt = float(typography.get("size_pt") or 9.0) * 0.92
     line_pt = size_pt * float(typography.get("line_height") or 1.35)
     swatch_pt = mm_to_pt(float(layout.get("swatch_mm") or 4.0))
     symbol_pt = mm_to_pt(float(layout.get("symbol_mm") or 6.0))
     gap_pt = mm_to_pt(float(layout.get("row_gap_mm") or 1.5))
-    return max(line_pt, swatch_pt, symbol_pt) + gap_pt
+    return max(line_pt * max(1, line_count), swatch_pt, symbol_pt) + gap_pt
 
 
 def layout_legend(
@@ -329,7 +330,9 @@ def layout_legend(
     frame_w = float(frame_mm.get("width") or 100.0)
     frame_h = float(frame_mm.get("height") or 20.0)
 
-    entries: List[Dict[str, Any]] = list(content.get("entries") or [])
+    entries: List[Dict[str, Any]] = [
+        dict(entry) for entry in (content.get("entries") or []) if isinstance(entry, dict)
+    ]
     total = len(entries)
     col_w_mm = (frame_w - column_gap_mm * (columns - 1)) / columns
     if col_w_mm <= 1.0:
@@ -353,7 +356,36 @@ def layout_legend(
         header_pt += mm_to_pt(3.5)
     notes = list(content.get("notes") or [])
     footer_pt = len(notes) * mm_to_pt(3.0)
-    row_pt = _row_height_pt(layout, typography)
+    text_width_mm = max(0.1, col_w_mm - swatch_mm * 1.6 - 1.0)
+    text_width_pt = mm_to_pt(text_width_mm)
+    entry_size_pt = size_pt * 0.92
+    max_entry_lines = 1
+    for entry in entries:
+        wrapped = wrap_text(
+            str(entry.get("label") or ""),
+            font_id=str(typography.get("font_id") or "noto-sans-sc-embedded"),
+            size_pt=entry_size_pt,
+            line_height=float(typography.get("line_height") or 1.35),
+            letter_spacing_pt=float(typography.get("letter_spacing_pt") or 0.0),
+            weight=str(typography.get("weight") or "normal"),
+            style=str(typography.get("style") or "normal"),
+            box_width_mm=text_width_mm,
+            box_height_mm=max(0.1, frame_h),
+            wrap_mode=str(typography.get("wrap_mode") or "word"),
+            overflow_policy="expand",
+        )
+        if wrapped["truncated"]:
+            return {
+                "status": "blocked", "code": "PRINT_LEGEND_TEXT_TRUNCATED",
+                "entries_total": total, "entries_rendered": 0, "columns": columns,
+                "needed_height_mm": 0.0, "frame_height_mm": frame_h,
+                "boxes": [], "notes": notes,
+            }
+        entry["lines"] = list(wrapped["lines"])
+        entry["line_widths_pt"] = list(wrapped["line_widths_pt"])
+        entry["missing_glyphs"] = list(wrapped["font"].get("missing_glyphs") or [])
+        max_entry_lines = max(max_entry_lines, len(entry["lines"]))
+    row_pt = _row_height_pt(layout, typography, max_entry_lines)
     # 单位换算提前到高度计算之前：canonical 的占位高度与绘制器共用同一
     # 口径（``render_g41_canonical_legend`` 的 7/8 行框），否则会出现
     # 「扩框量来自不会被绘制的行」——框高虚高且溢出页框（复审 P1-4）。
@@ -400,6 +432,7 @@ def layout_legend(
             "entry_count": count,
             "columns": columns,
             "column_width_units": round(col_units, 6),
+            "text_width_pt": round(text_width_pt, 6),
             "column_gap_units": round(gap_units, 6),
             "row_units": round(row_units, 6),
             "header_units": round(header_units, 6),
