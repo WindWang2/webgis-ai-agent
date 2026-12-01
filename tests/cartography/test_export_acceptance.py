@@ -131,6 +131,31 @@ class TestVerifyPng:
         assert any(r.check == "png_dimensions" and r.ok for r in result.rows)
         assert result.checksum.startswith("sha256:")
 
+    def test_nonblank_png_reports_content_and_dpi(self):
+        import io
+        from PIL import Image
+
+        buffer = io.BytesIO()
+        image = Image.new("RGB", (8, 8), "white")
+        image.putpixel((0, 0), (220, 38, 38))
+        image.save(buffer, format="PNG", dpi=(150, 150))
+        result = verify_export_artifact("png", buffer.getvalue())
+        content = next(r for r in result.rows if r.check == "png_nonblank")
+        dpi = next(r for r in result.rows if r.check == "png_dpi")
+        assert content.ok is True
+        assert dpi.ok is True
+        assert dpi.detail["dpi"] == pytest.approx([150.0, 150.0], abs=0.02)
+
+    def test_blank_png_is_disclosed_without_claiming_content(self):
+        result = verify_export_artifact("png", bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
+            "890000000a49444154789c6360000002000100ffff03000006000557bfabd400"
+            "00000049454e44ae426082"
+        ))
+        content = next(r for r in result.rows if r.check == "png_nonblank")
+        assert content.ok is False and content.severity == "warning"
+        assert result.ok is True  # 结构有效；内容缺失是显式披露，不伪造非空
+
     def test_fake_png_fails(self):
         result = verify_export_artifact("png", b"not a png at all")
         assert result.ok is False
@@ -143,6 +168,17 @@ class TestVerifySvg:
         assert result.ok is True
         dim = next(r for r in result.rows if r.check == "svg_dimensions")
         assert dim.ok and dim.detail.get("width") == "100"
+
+    def test_text_evidence_records_nodes_and_font_families(self):
+        svg = MIN_SVG.replace(
+            "</svg>",
+            '<text font-family="Noto Sans SC Embedded">成都小学</text></svg>',
+        )
+        result = verify_export_artifact("svg", svg.encode("utf-8"))
+        evidence = next(r for r in result.rows if r.check == "svg_text_evidence")
+        assert evidence.ok is True
+        assert evidence.detail["text_nodes"] == 1
+        assert evidence.detail["font_families"] == ["Noto Sans SC Embedded"]
 
     def test_script_tag_rejected(self):
         evil = MIN_SVG.replace(
@@ -216,7 +252,9 @@ class TestVerifyPdf:
         assert pages.ok and pages.detail.get("pages") == 1
         # 空白页无文本层 —— 如实披露（文本层为空是 warning，不是失败）。
         text = next(r for r in result.rows if r.check == "pdf_text_layer")
+        assert text.ok is False
         assert text.detail.get("text_chars") == 0
+        assert text.severity == "warning"
 
     def test_corrupt_pdf_fails(self):
         result = verify_export_artifact("pdf", b"%PDF-1.4 broken")

@@ -292,6 +292,31 @@ def _verify_png(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
             {"width": width, "height": height}))
     else:
         rows.append(ArtifactCheckRow("png_dimensions", False, {"truncated": True}))
+        return tuple(rows)
+    if width * height > 25_000_000:
+        rows.append(ArtifactCheckRow(
+            "png_content", False,
+            {"reason": "pixel_budget", "pixels": width * height},
+            severity="warning"))
+        return tuple(rows)
+    try:
+        import io
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as image:
+            dpi = image.info.get("dpi")
+            rows.append(ArtifactCheckRow(
+                "png_dpi", bool(dpi),
+                {"dpi": list(dpi) if dpi else None}, severity="warning"))
+            image.thumbnail((64, 64))
+            extrema = image.convert("RGB").getextrema()
+            nonblank = any(low != high for low, high in extrema)
+            rows.append(ArtifactCheckRow(
+                "png_nonblank", nonblank,
+                {"sampled_extrema": extrema}, severity="warning"))
+    except Exception as exc:  # noqa: BLE001 — 内容无法验证时披露，不伪造通过
+        rows.append(ArtifactCheckRow(
+            "png_content", False, {"error": str(exc)[:160]}, severity="warning"))
     return tuple(rows)
 
 
@@ -358,6 +383,18 @@ def _verify_svg(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
                     external.append(f"css:{token[:80]}")
     rows.append(ArtifactCheckRow("svg_no_external_refs", not external,
                                  {"refs": external[:8]}))
+    text_nodes = [
+        element for element in root.iter() if str(element.tag).endswith("text")
+    ]
+    font_families = sorted({
+        str(element.get("font-family") or "")[:128]
+        for element in text_nodes
+        if element.get("font-family")
+    })
+    rows.append(ArtifactCheckRow(
+        "svg_text_evidence", bool(text_nodes),
+        {"text_nodes": len(text_nodes), "font_families": font_families[:16]},
+        severity="warning"))
     return tuple(rows)
 
 
@@ -409,9 +446,10 @@ def _verify_pdf(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
                 extracted = ""
             text_chars += len(extracted.strip())
         rows.append(ArtifactCheckRow(
-            "pdf_text_layer", True,
+            "pdf_text_layer", text_chars > 0,
             {"text_chars": text_chars,
-             "note": "extractable text sampled over first pages"}))
+             "note": "extractable text sampled over first pages"},
+            severity="warning"))
         if text_chars == 0:
             rows.append(ArtifactCheckRow(
                 "pdf_text_present", False,
