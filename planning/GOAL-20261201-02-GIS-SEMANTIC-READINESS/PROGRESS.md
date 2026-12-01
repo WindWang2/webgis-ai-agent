@@ -10,3 +10,7 @@
 - [x] baseline 测试：qualification_measurement_guard + measurement_semantics_v1 = 29 passed
 - [ ] WP01 两个 Explore 子代理普查（量算/语义链 + 测试/UI 面）→ CALLGRAPH.md
 - [ ] BASELINE/DEDUP/PLAN 已建骨架，待子代理证据细化
+
+- [x] WP-A unit_authority 完成（2 commits，265 passed）
+- [x] WP-B geodesic 量测完成（33 passed）
+- [x] WP-C 修复→再验证闭环：remediation_receipt.v1 + 工具/REST 接线 + artifact metadata 持久化（9 passed）
