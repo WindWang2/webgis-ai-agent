@@ -85,5 +85,9 @@ atlas/batch 作业行（membership 已裁决；项目成员 ≠ 作业属主 →
 - 已知边界：temporal 无项目关联字段（不冒充项目产物）；batch child
   refs 仅解析磁盘态族（cube/fabric 等如实不投影）；文件系统权威的
   `_MAX_PER_SOURCE` 以 job 行帽计（truncated_sources 披露）。
+- temporal 目录读取复用 store `list_jobs` 的 **last-50** 帽（先 glob
+  全部 state 再切尾）；`truncated_sources` 以 `len>=50` 启发式披露 ——
+  store 增显式截断标志属 temporal 线主权（记录为已知边界，不在此线
+  改 produce 权威）。
 - 回滚 = revert 分支；票据格式回滚会使新票失效（同样 ≤1h 窗口），
   既有成果字节不受影响。

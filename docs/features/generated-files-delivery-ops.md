@@ -71,6 +71,10 @@ success 不复活（durable jobs 终态收敛既有纪律）。
   未兑换包不进入任何目录投影。
 - batch child 产物位于合成会话（`bpx-*`）的会话存储/磁盘栅格目录：
   refs TTL 过期后成员探测失败 → 不投影（诚实缺席）；不会外推"仍在"。
+  child 产物 owner 是合成会话（非当前会话/用户）→ 不铸 legacy URL，
+  下载走票据通道（批次属主）。
+- temporal 目录复用 store `list_jobs` 的 last-50 帽（先 glob 再切尾）；
+  截断披露为 `len>=50` 启发式（store 显式标志属 temporal 线，已知边界）。
 
 ## 故障排查
 

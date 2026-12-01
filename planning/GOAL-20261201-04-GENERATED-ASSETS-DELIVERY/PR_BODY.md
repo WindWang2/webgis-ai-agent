@@ -68,8 +68,10 @@ manifest/status。共享接线全部 additive + 生成物再生（OpenAPI/字段
 
 | 面 | 结果 |
 |---|---|
-| `pytest tests/test_session_generated_files.py tests/test_generated_files_journeys.py tests/test_generated_files_tools.py tests/test_generated_files_scale.py tests/test_generated_files_versions.py tests/test_generated_files_producers.py -q --no-cov` | **56 passed**（基线 29 + 新增 27） |
+| `pytest tests/test_session_generated_files.py tests/test_generated_files_journeys.py tests/test_generated_files_tools.py tests/test_generated_files_scale.py tests/test_generated_files_versions.py tests/test_generated_files_producers.py -q --no-cov` | **61 passed**（基线 29 + 新增 32；含 R1 回归 5） |
 | `pytest tests/unit/api_contract/test_field_contract.py tests/quality/test_api_compatibility.py tests/unit/api_contract/test_api_v2.py` | **20 passed**（快照再生，0 breaking） |
+| `pytest tests/quality/test_realtime_contract.py tests/quality/test_api_compatibility.py tests/unit/api_contract/test_field_contract.py tests/test_api_docs_drift.py` | **31 passed** |
+| `python scripts/check_generated_staleness.py` | **up to date**（生成物再生 + 指纹账本刷新） |
 | `pytest tests/test_map_export_download_auth.py tests/test_pdf_export_auth.py tests/test_temporal_journeys.py tests/delivery` | 126 passed + **2 failed 基线遗留**（pdf auth stub 缺 constraint_layout；#2311 worktree 同命令复现） |
 | `pytest tests/test_ownership_guard_light_525.py tests/test_session_ownership.py tests/unit/api_contract` | 79 passed + **1 failed 基线遗留**（response_model 覆盖，已合并线） |
 | `pytest tests/test_api_docs_drift.py` | 4 passed |
@@ -90,7 +92,28 @@ tie-break）；组展开帽 `MAX_EXPANDED_MEMBERS=50`/`BATCH_MEMBERS_CAP=200`/`J
 
 ## 独立审查（R1 → 修复 → R2）
 
-（待 R1/R2 报告落定后填写：findings 分级 + 修复 commit + 复核结论）
+R1（隔离上下文只读审查，冻结 diff `bdda4a03c...HEAD`）结论摘要：
+
+- **P0**：新 kind 的 `session_id` 查询参数被 job 归属链当作证明 → 跨会话读取
+  atlas/batch 作业（IDOR）。**已修**：hint 先过会话属主校验
+  （`verify_session_owner`），失败 typed 404；回归测试
+  `test_foreign_session_hint_cannot_read_jobs`。
+- **P1**：组展开旧守卫导致 >约 99 成员组静默整组丢弃 → 索引推进 +
+  展开预算 + 逐项 `expansion_truncated`；组成员继承组会话锚（收取请求新增
+  可选 `session_id`）。
+- **P1**：版本锚曾"回执 vs 回执"（delivery/georef 回执 sha 可能滞后物理
+  字节）→ 兑换时独立读盘重算 digest（预算内）；回归测试覆盖"只替换物理
+  字节、不动权威"→ 409。
+- **P2**：ZIP manifest 缺跳过成员披露 → 增加 `skipped`+`total_skipped`；
+  URL 铸币加 owner 口径；tools/项目目录披露截断；面板刷新失效 detail
+  缓存；ZIP 成员名控制字符归一；旧 3 段票据验签失败测试。
+- **P3**：重复定义删除；temporal 50-job 帽为启发式（store 主权外，
+  ADR/ops 已披露）。
+- R1 对抗问题（rotate/跨 job 成员/路径泄漏/authority 断言覆盖/无证据锚
+  fail-closed/帽有界性）均得到肯定结论，详见
+  `planning/GOAL-20261201-04-GENERATED-ASSETS-DELIVERY/REVIEW.md`。
+
+R2（同一审查者复核修复 commit `a4d5654d2`）：结论见 REVIEW.md R2 节。
 
 ## 风险 / 未完成
 
