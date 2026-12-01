@@ -223,3 +223,42 @@ async def test_deterministic_projection(seeded):
     b = (await project_dataset_readiness(
         seeded["sid"], analysis_kind="density")).to_bounded_dict()
     assert a == b
+
+
+class TestPerformanceBudget:
+    """WP11 性能预算：metadata 路径零扫描；抽样路径有界（1k 特征级）。"""
+
+    @pytest.mark.asyncio
+    async def test_metadata_projection_budget(self, seeded):
+        import time
+
+        start = time.perf_counter()
+        for _ in range(10):
+            await project_dataset_readiness(seeded["sid"])
+        elapsed = (time.perf_counter() - start) / 10
+        # 纯 store 读 + 元数据判据：单次 <250ms（宽松上限，CI 抖动安全）。
+        assert elapsed < 0.25, f"metadata projection too slow: {elapsed:.3f}s"
+
+    @pytest.mark.asyncio
+    async def test_sampling_projection_budget_1k_features(self, seeded):
+        import time
+
+        big = _fc(n=1000)
+        ref = await seeded["sdm"].store(seeded["sid"], big)
+        from app.lib.gis.dataset_profile import DatasetProfile as DP
+        await seeded["store"].put(
+            seeded["sid"], ref,
+            derive_descriptor(
+                DP(source="ref_descriptor", feature_count=1000,
+                   geometry_types=["Point"], crs="EPSG:4326",
+                   fields={"value": "number", "name": "string"},
+                   numeric_fields=["value"], fields_status="explicit",
+                   bbox=[104.0, 30.6, 104.3, 30.7]),
+                dataset_key=ref, features=big["features"]))
+        start = time.perf_counter()
+        proj = await project_dataset_readiness(
+            seeded["sid"], include_sampling=True)
+        elapsed = time.perf_counter() - start
+        # 3 refs（含 1k 特征）有界抽样：单次 <10s（profile 是 O(n) 单趟）。
+        assert elapsed < 10.0, f"sampling projection too slow: {elapsed:.2f}s"
+        assert proj.evidence_tiers["quality"] == "bounded_sample"
