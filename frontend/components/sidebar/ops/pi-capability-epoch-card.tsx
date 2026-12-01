@@ -121,9 +121,11 @@ export function PiCapabilityEpochCard({
         </div>
       ) : (
         <p className="px-2 py-3 text-center text-meta text-ink-muted" role="status">
-          {channel === 'error'
-            ? t('piEpochDigestUnavailable')
-            : t('probing')}
+          {channel === 'admin-required'
+            ? t('requiresAdminPermission')
+            : channel === 'error'
+              ? t('piEpochDigestUnavailable')
+              : t('probing')}
         </p>
       )}
       <p className="mt-1 text-micro text-ink-muted">{status.lastFetchedAt ? formatTime(status.lastFetchedAt) : ''}</p>

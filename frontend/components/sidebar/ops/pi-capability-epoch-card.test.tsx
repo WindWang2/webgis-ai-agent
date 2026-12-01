@@ -81,4 +81,13 @@ describe('PiCapabilityEpochCard', () => {
     );
     expect(screen.getByText('piEpochDigestUnavailable')).toBeInTheDocument();
   });
+
+  it('renders the permission state for non-admin viewers', () => {
+    render(
+      <PiCapabilityEpochCard channel="admin-required" status={idleStatus} digest={null} />,
+    );
+    expect(screen.getByText('requiresAdminPermission')).toBeInTheDocument();
+    expect(screen.queryByText('probing')).not.toBeInTheDocument();
+  });
+
 });
