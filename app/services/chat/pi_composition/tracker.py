@@ -172,7 +172,9 @@ class CompositionTracker:
         self._unknown_completions = 0
         self._rejected_count = 0
         self._last_reject_reason = ""
-        self._rejected_ids: set[str] = set()
+        #: 被拒 id → 首次裁决（双源幂等：事件泵与 HTTP 回调各注册一次同一
+        #: 嵌套 id 时只拒绝/计数一次；有界 ≤256）。
+        self._rejected_admissions: dict[str, Admission] = {}
 
     # -- 注册（dispatch 回调入口） ----------------------------------------
 
@@ -191,6 +193,9 @@ class CompositionTracker:
         if not call_id:
             # 空 id（畸形回调）：不建节点、不计数 —— 无身份可追踪。
             return Admission(False, "EMPTY_CALL_ID", None, 0)
+        existing_rejection = self._rejected_admissions.get(call_id)
+        if existing_rejection is not None:
+            return existing_rejection
         existing = self._nodes.get(call_id)
         if existing is not None:
             if existing.provisional and name:
@@ -266,7 +271,7 @@ class CompositionTracker:
     ) -> None:
         node = self._nodes.get(call_id)
         if node is None:
-            if call_id in self._rejected_ids:
+            if call_id in self._rejected_admissions:
                 # admission 已拒绝的调用：其 vendor end 事件不是「未知完成」，
                 # 已在 nested_rejected 计数 —— 不重复记 unknown。
                 return
@@ -349,14 +354,12 @@ class CompositionTracker:
     def _reject(self, admission: Admission, call_id: str = "") -> Admission:
         self._rejected_count += 1
         self._last_reject_reason = admission.reason_code
-        # 有界记录被拒 id（≤256）：其后续 vendor end 事件不再计入
-        # unknown_completions（拒绝已如实计数）。
-        if (
-            admission.reason_code != "EMPTY_CALL_ID"
-            and call_id
-            and len(self._rejected_ids) < 256
-        ):
-            self._rejected_ids.add(call_id)
+        # 有界记录被拒 id（≤256）：同一 id 的第二次注册（双源）拿到同一裁决，
+        # 不重复计数；其后续 vendor end 事件不再计入 unknown_completions。
+        if admission.reason_code != "EMPTY_CALL_ID" and call_id:
+            if len(self._rejected_admissions) >= 256:
+                self._rejected_admissions.pop(next(iter(self._rejected_admissions)), None)
+            self._rejected_admissions[call_id] = admission
         return admission
 
     def _nested_count(self) -> int:

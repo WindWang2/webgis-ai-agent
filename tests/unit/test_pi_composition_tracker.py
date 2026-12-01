@@ -618,3 +618,19 @@ class TestRejectedCompletionAccounting:
         adm = tracker.register_call("", "pure_tool", reg)
         assert not adm.allowed and adm.reason_code == "EMPTY_CALL_ID"
         assert tracker.summary()["parents"] == 0
+
+
+class TestRejectionIdempotency:
+    def test_dual_source_rejection_counted_once(self) -> None:
+        """同一嵌套 id 经事件泵 + HTTP 回调双注册 → 只拒绝/计数一次。"""
+        reg = _registry()
+        tracker = CompositionTracker("s", "t")
+        tracker.register_call("root", "pure_tool", reg)
+        first = tracker.register_call("root/1", "mutate_tool", reg)
+        second = tracker.register_call("root/1", "mutate_tool", reg)
+        assert not first.allowed and not second.allowed
+        assert first.reason_code == second.reason_code == REJECT_MUTATING_NESTED
+        assert tracker.summary()["nested_rejected"] == 1
+        # 其 vendor end 也不计 unknown。
+        tracker.complete_call("root/1", ok=False)
+        assert tracker.summary()["unknown_completions"] == 0
