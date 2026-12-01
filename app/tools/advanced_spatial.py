@@ -13,60 +13,16 @@ from app.tools._spatial_selection import (
     _scope_source_points as _scope_source_points,
 )
 from app.services.spatial_analyzer import SpatialAnalyzer
+from app.tools._spatial_semantics_helpers import (
+    bounded_raster_side_facts,
+    preflight_topology_pair,
+)
 from app.lib.geo_processor.core import (
     extract_declared_crs,
     safe_parse as safe_parse_geojson,
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _bounded_raster_side_facts(path: str, zones: Any) -> dict:
-    """zonal 栅格侧有界元数据（WP03：CRS/分辨率/nodata/对齐关系披露）。
-
-    只读栅格元数据（rasterio open，不读像素）；失败如实 error，绝不
-    虚构栅格事实。对齐关系用 pyproj CRS 等价判定；zones 未声明 CRS →
-    unknown（不猜）。
-    """
-    facts: dict = {}
-    try:
-        import rasterio
-
-        with rasterio.open(path) as ds:
-            raster_crs = ds.crs.to_string() if ds.crs else ""
-            facts = {
-                "crs": raster_crs[:64],
-                "resolution": [abs(float(ds.res[0])), abs(float(ds.res[1]))],
-                "nodata": ds.nodata,
-                "band_count": int(ds.count),
-                "evidence_tier": "metadata",
-            }
-            zones_crs = ""
-            if isinstance(zones, dict) and isinstance(zones.get("crs"), dict):
-                props = zones["crs"].get("properties") or {}
-                zones_crs = str(props.get("name") or props.get("code") or "")
-            if raster_crs and zones_crs:
-                try:
-                    from pyproj import CRS
-
-                    same = CRS.from_user_input(raster_crs).equals(
-                        CRS.from_user_input(zones_crs))
-                    facts["zones_crs_relation"] = "same" if same else "different"
-                    if not same:
-                        facts["note"] = (
-                            "zones 与栅格 CRS 不同——分析器会重投影，但面积/"
-                            "像元语义以栅格网格为准，跨 CRS 统计需复核")
-                except Exception:
-                    facts["zones_crs_relation"] = "unknown"
-            else:
-                facts["zones_crs_relation"] = "unknown"
-            facts["pixel_aggregation"] = "pixel-mean-over-covered-cells"
-            facts["area_weighting"] = (
-                "not_area_weighted — 部分覆盖像元按像元中心/相交规则计入，"
-                "边界像元不按面积加权（需面积加权请先重采样到规则网格）")
-    except Exception as exc:  # noqa: BLE001 — 元数据不可读如实披露
-        facts = {"error": str(exc)[:160], "evidence_tier": "metadata"}
-    return facts
 
 
 def _resolve_kriging_declared_crs(data: Any) -> Optional[str]:
@@ -181,7 +137,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
             pf = preflight_tool_input(data, operation="zonal_statistics")
         except SpatialSemanticBlocked as exc:
             raise ValueError(str(exc)) from None
-        raster_side = _bounded_raster_side_facts(
+        raster_side = bounded_raster_side_facts(
             validated_paths[0] if validated_paths else raster_path, data)
         # GIS-682: forward the whole FeatureCollection so a declared `crs`
         # member survives the tool boundary — previously only the features
@@ -2337,17 +2293,9 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
         # 未声明 CRS 的投影样数据 blocked、偏移帧风险披露；跨层 CRS
         # 不一致不再只靠 "align to layer_a" 假设静默继续。
         from app.services.gis_harness.spatial_semantics import (
-            SpatialSemanticBlocked,
             attach_semantics_evidence,
-            preflight_tool_input,
         )
-        try:
-            pf_a = preflight_tool_input(
-                data_a, operation="overlay", purpose="topology")
-            preflight_tool_input(data_b, operation="overlay",
-                                 purpose="topology")
-        except SpatialSemanticBlocked as exc:
-            raise ValueError(str(exc)) from None
+        pf_a = preflight_topology_pair(data_a, data_b, operation="overlay")
         # #765: forward the parsed FeatureCollection (not the bare features
         # list) so a declared `crs` member survives the tool boundary — the
         # deep operators (overlay_smart -> gdf_from_features) honor it.

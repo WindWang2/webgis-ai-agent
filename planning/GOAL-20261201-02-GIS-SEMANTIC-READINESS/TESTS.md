@@ -40,3 +40,14 @@
 - WP-F：`test_publication_readiness.py` 6
 - WP-G：`test_wp10_scenarios_v1.py` 10
 - WP-H：`readiness-panel.test.tsx` 6；`dataset-readiness.test.ts` 2
+
+## 基线既有门禁红（clean origin/master 实证）
+
+4. `scripts/debt_ratchet.py check`：god_modules 在 master 即红 ——
+   `git show origin/master:app/tools/advanced_spatial.py | wc -l` = 2929，
+   baseline 2842 + slack 50 = 2892（master 自身超 37 行）；registry.py=2243、
+   remote_sensing.py=2731 同为 master 既有超限（本线未触碰这两个文件）。
+   本线将 advanced_spatial 新增辅助提取到 `app/tools/_spatial_semantics_helpers.py`，
+   净增压至 +16 行。
+5. `scripts/check_dependency_bounds.py`：master 的 requirements.txt 已要求
+   pypdf>=7.2.0（#2310），但 requirements.lock 仍 7.1.1 —— lock 陈旧，基线既有。

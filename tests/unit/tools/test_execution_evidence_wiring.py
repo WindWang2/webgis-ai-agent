@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.tools.advanced_spatial import _bounded_raster_side_facts
+from app.tools._spatial_semantics_helpers import bounded_raster_side_facts as _bounded_raster_side_facts
 from app.tools.temporal_tools import _temporal_semantics_evidence
 
 
