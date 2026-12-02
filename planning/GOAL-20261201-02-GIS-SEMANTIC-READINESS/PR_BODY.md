@@ -22,7 +22,7 @@
 - 基线 master：`bdda4a03cf8b36a0ab260bb83ac9573dc59d0096`
 - vendor/pi pin：`fb0fe823539f6d04850f6e34748c01f01f212e1f`（未改）
 - 分支：`zcode/goal-gis-semantic-readiness-20261201-20261201T162524Z`
-- 终态 HEAD：`e2bba82748ec3f6d6a339aeac312cfb7135fc6f8`（R2 修复后；若
+- 终态代码 HEAD：`e2bba82748ec3f6d6a339aeac312cfb7135fc6f8`（R2 修复；PR 提交另含文档；若
   再有小修以 PR 最新提交为准）
 
 ## 复用 / 排重 / 主权边界
