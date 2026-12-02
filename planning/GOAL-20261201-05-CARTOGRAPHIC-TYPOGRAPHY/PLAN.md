@@ -41,7 +41,7 @@ Exit: real three-format artifacts, screen/fixed-preview reconciliation, shared C
 
 Exit: independently parsed artifacts, performance report with hard bounds, deterministic adversarial regressions.
 
-### P4 — Compatibility, final review and PR (WP11–WP12) (in progress)
+### P4 — Compatibility, final review and PR (WP11–WP12) (complete)
 
 1. Regenerate catalogs/contracts; document font licenses and cross-format limits.
 2. Run fast gate plus necessary full/cartography/real lanes; reproduce any baseline failures unchanged.
@@ -52,6 +52,5 @@ Exit: frozen reviewed HEAD, actual PR URL, final WP matrix and rollback/integrat
 
 ## Current next step
 
-Run the final full cartography lane, freeze the consolidated R2 commit, obtain
-the independent frozen-HEAD verdict, update the acceptance matrix and create the
-PR without merging or waiting for CI.
+Complete. PR #2321 is open and mergeable; independent frozen-HEAD review is SHIP.
+Do not merge or wait for CI in this task.

@@ -79,3 +79,8 @@ baseline errors.
 
 Accepted limitation remains unchanged: live MapLibre defaults to the remote
 demo glyph URL; offline determinism covers the fixed paper/SVG/PDF path.
+
+The reviewer re-confirmed SHIP on docs-only final SHA
+`ad79211fc31564ceda2c248ba2924ac1bd76654e`; code/tests/assets remained
+byte-identical to `fdf96ac99`. PR #2321 was then verified OPEN/MERGEABLE with the
+exact required title and `CI: not_waited`.

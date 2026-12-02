@@ -7,7 +7,7 @@ Status vocabulary: `missing`, `in_progress`, `evidenced`, `blocked`. A test or d
 | A1 live baseline, PR/review dedup, isolated worktree, Pi pin | `BASELINE.md`, `DEDUP_MATRIX.md`, git/gh command receipts | evidenced |
 | A2 ≤3 subagents, bounded builds, isolated deps/services | `OWNERSHIP.md`, command logs, process/service inventory | evidenced |
 | A3 single MapSpec/ToolRegistry/PublicationIR/acceptance authority | Diff review + architecture tests; no parallel registries/renderers | evidenced |
-| A4 red→green, real chains, clean-base failures, perf/adversarial, independent review, PR | `TESTS.md`, `REVIEW.md`, real artifacts, PR URL | in_progress |
+| A4 red→green, real chains, clean-base failures, perf/adversarial, independent review, PR | `TESTS.md`, `REVIEW.md`, real artifacts, PR #2321 | evidenced |
 | WP01 measured baseline across labels/chrome/atlas and all formats | Source chain + baseline SVG/PDF/PNG/fixed-preview artifacts and parser reports | evidenced |
 | WP02 font identity/hash/coverage/fallback/license + real metrics + bounds | Font manifest, coverage/metrics API, independent fontTools/browser oracle tests | evidenced |
 | WP03 Unicode/grapheme-safe wrap, punctuation, min size/lines/ellipsis/baseline/halo/rotation parity | Shared primitive tests + Python/TS parity corpus + independent rotation oracle | evidenced |
@@ -27,7 +27,7 @@ Status vocabulary: `missing`, `in_progress`, `evidenced`, `blocked`. A test or d
 | WP11 docs/assets/licenses/contracts/compatibility/rollback/generated catalogs | `docs/cartographic-typography.md`, font README/OFL/manifests, registry parity, legacy MapSpec regressions | evidenced |
 | WP12 ≥3 templates, three formats + preview, honest failure, big/old regression, frozen review | Three-template journey 3 passed; full cartography/frontend baseline comparison; independent frozen-HEAD SHIP at `fdf96ac99` | evidenced |
 
-| PR title/base/body/evidence/CI-not-waited/no auto-merge | Actual `gh pr view` JSON and URL | missing |
+| PR title/base/body/evidence/CI-not-waited/no auto-merge | PR #2321 OPEN/MERGEABLE, exact required title, `CI: not_waited`, head `ad79211fc` | evidenced |
 
 ## Final audit rule
 
