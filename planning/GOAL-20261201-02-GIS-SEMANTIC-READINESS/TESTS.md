@@ -62,3 +62,18 @@
    与 `test_kernel_and_candidates.py::TestGeometryKernel::test_staging_stream_and_verify`
    —— clean origin/master worktree + 同 venv 逐项复现；本线未触碰
    app/services/coordinate_operations 与对应测试（git diff 为空）。
+
+## 全量前端 vitest（本线）与基线等价
+
+- 本线 `pnpm exec vitest run --maxWorkers=2`：**51 failed / 6664 passed / 1
+  expected fail（6716 tests，11 files failed，11 unhandled errors）**。
+- 失败文件全部为 map-panel 族（7）、geoai-panel、carto-ir corpus.golden、
+  map-render-work-count —— 本线 `git diff origin/master` 对这些文件为空。
+- clean origin/master 逐文件复现：`components/map/map-panel.test.tsx`
+  **base 20 failed = 分支 20 failed**；`test/map-render-work-count.test.tsx`
+  + `components/geoai/geoai-panel.test.tsx` + `lib/carto-ir/corpus.golden.test.ts`
+  同批 base 6 failed（同失败类）。结论：既有环境性红灯，非本线引入。
+- `eslint . --max-warnings 0`（仓级）：1 error 于
+  `lib/cartographic-assets/rasterize.test.ts`（本线未触碰，基线既有）。
+- `ruff check app/ tests/ scripts/ main.py manage.py`：本线 25 = clean base 25
+  （修复我引入的 DOMAIN_RULES 重复键后完全一致）。
