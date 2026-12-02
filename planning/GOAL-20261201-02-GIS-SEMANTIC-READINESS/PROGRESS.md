@@ -19,3 +19,12 @@
 - [x] WP-G WP10 场景矩阵：成都双口径手算 oracle / CRS84 等价（修复 OGC:CRS84 前缀误判）/ 反经线诚实化 / store 并发（90 passed dataset_semantics）
 - [x] WP-H 就绪 UI：ReadinessPanel（与 Agent 同投影）+ 新 i18n namespace + session 快照修复（16 vitest passed）
 - [x] WP-I 部分：ADR-0314 分配（watermark 313→314）；基线生成物 stale 16 项已在 clean master 复现（记录 TESTS.md）
+
+## 交付（2026-12-02）
+
+- PR：https://github.com/WindWang2/webgis-ai-agent/pull/2320（base master，
+  head zcode/goal-gis-semantic-readiness-20261201-20261201T162524Z）
+- 基线 bdda4a03c；代码 HEAD 6ea0f1385（R2 终审 VERIFIED，frozen HEAD）
+- R1（P1×3/P2×4/P3）→ 修复 → R2（P1 全 VERIFIED，1 项 P2 残留）→ 修复 →
+  R2 终审 VERIFIED
+- CI: not_waited（按仓库约定不等待线上 CI）
