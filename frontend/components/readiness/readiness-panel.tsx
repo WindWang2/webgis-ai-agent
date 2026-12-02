@@ -27,6 +27,7 @@ import {
 import {
   getSessionIdentitySnapshot,
   subscribeSessionIdentity,
+  type SessionIdentitySnapshot,
 } from '@/lib/store/session-identity';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { InlineNotice } from '@/components/shared/inline-notice';
@@ -118,14 +119,16 @@ function GapCard({ gap, actionLabel }: { gap: ReadinessGap; actionLabel: string 
 }
 
 export function ReadinessPanel() {
-  const t = useT('dataReadiness');
   const identity = useSyncExternalStore(
     subscribeSessionIdentity,
     getSessionIdentitySnapshot,
     getSessionIdentitySnapshot,
   );
-  const sessionId = identity.sessionId;
-  const ownerToken = identity.ownerToken;
+  return <SessionReadiness key={JSON.stringify([identity.sessionId, identity.ownerToken])} {...identity} />;
+}
+
+function SessionReadiness({ sessionId, ownerToken }: SessionIdentitySnapshot) {
+  const t = useT('dataReadiness');
   const [projection, setProjection] = useState<ReadinessProjection | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

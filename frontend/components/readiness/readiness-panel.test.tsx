@@ -5,6 +5,7 @@
  * 采样开关触发 refetch、加载态。API/useT mock 与 task-supply-panel 同款。
  */
 import { act, render, screen, waitFor } from '@testing-library/react';
+import { Profiler } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ReadinessPanel } from './readiness-panel';
@@ -101,6 +102,37 @@ describe('ReadinessPanel', () => {
     render(<ReadinessPanel />);
     await waitFor(() => expect(screen.getByText('empty.title')).toBeTruthy());
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sess-2', 'tok-1'],
+    ['sess-1', 'tok-2'],
+  ])('drops the previous projection on the first render for %s / %s', async (sessionId, ownerToken) => {
+    let finish!: (value: unknown) => void;
+    mockFetch.mockResolvedValueOnce(projection())
+      .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    let switched = false;
+    const staleCommits: boolean[] = [];
+    render(
+      <Profiler id="readiness" onRender={() => {
+        if (switched) staleCommits.push(screen.queryByText('学校') !== null);
+      }}>
+        <ReadinessPanel />
+      </Profiler>,
+    );
+    expect(await screen.findByText('学校')).toBeVisible();
+    switched = true;
+    act(() => setSessionIdentity(sessionId, ownerToken));
+    expect(staleCommits.length).toBeGreaterThan(0);
+    expect(staleCommits.every(stale => !stale)).toBe(true);
+    expect(screen.queryByText('verdict.gaps')).not.toBeInTheDocument();
+    expect(mockFetch).toHaveBeenLastCalledWith(
+      { session_id: sessionId, include_sampling: false },
+      expect.objectContaining({ ownerToken }),
+    );
+    await act(async () => finish(projection({ session_id: sessionId, verdict: 'ready', refs: [] })));
+    expect(await screen.findByText('verdict.ready')).toBeVisible();
+    expect(screen.queryByText('学校')).not.toBeInTheDocument();
   });
 
   it('shows an error with retry and refetches on retry', async () => {
