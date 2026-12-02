@@ -66,3 +66,17 @@ Reviewer 必须核验：
 ## R2（复核 R1 修复 + 新增 diff）
 
 （待执行：reviewer 复核 9f25a0f98）
+
+## R2 findings（复核 9f25a0f98）
+
+R1 十项：全部 FIXED（P3-1 死代码删除后引出 R2 新问题，见下）。新增：
+- P2-1 bench 仍 import 已删除的 composition_detail（ImportError）+ 证据引用
+  旧数字 → **已修**：bench 改为 summary JSON 体积上界（375B），TESTS/PR 证据同步。
+- P3-1 删除后残留空测试 → **已删**。
+- P3-2 事件泵别名未归一（get_state 等 legacy alias 与 HTTP 归一口径不一致）→
+  **已修**：`_resolve_event_tool_name` 应用 `normalize_tool_name`；新增测试。
+- P3-3 节点帽逐出早于其余预算闸（无谓 churn）→ **已修**：移到最后。
+
+## 最终独立 review（冻结 HEAD）
+
+（待执行：reviewer 确认 R2 修复 + 冻结 commit）

@@ -384,12 +384,6 @@ class TestReceipts:
         }
         assert set(s) <= allowed
 
-    def test_composition_detail_bounded_and_additive(self) -> None:
-        reg = _registry()
-        tracker = CompositionTracker("s", "t")
-        tracker.register_call("root", "pure_tool", reg)
-        tracker.register_call("root/1", "read_tool", reg)
-        tracker.complete_call("root/1", ok=True)
     def test_attach_composition_additive(self) -> None:
         class _Resp:
             def __init__(self) -> None:

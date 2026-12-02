@@ -587,7 +587,10 @@ def _resolve_event_tool_name(event: dict) -> str:
     if isinstance(args, dict):
         inner = args.get("toolName") or args.get("name")
         if isinstance(inner, str) and inner:
-            return inner
+            # 与 HTTP 回调同款归一（legacy 别名，如 get_state → 真实工具名）——
+            # 否则事件泵会按未归一别名缓存 blocked 拒绝，HTTP 侧无法纠正
+            # （R2 P3-2）。
+            return normalize_tool_name(inner)
     return ""
 
 

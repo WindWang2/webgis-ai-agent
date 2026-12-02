@@ -61,7 +61,7 @@ GOAL-20261201-01｜01-PI-NATIVE-COMPOSITION
   `test_pi_abi_adversarial::kill_switch`、`test_pi_surface_metrics::golden`、
   `j28-query-views` typecheck（#2314 线文件，不在本线 diff）。
 - 性能（宿主开销，非端到端）：20 子调用树 register+complete p50≈16µs、
-  summary p50≈11µs、envelope p50≈5µs、journal detail 429B（2 KiB 预算内）、
+  summary p50≈11µs、envelope p50≈5µs、summary JSON 375B（2 KiB 预算内）、
   classify≈6µs/次。
 
 ## 独立审查

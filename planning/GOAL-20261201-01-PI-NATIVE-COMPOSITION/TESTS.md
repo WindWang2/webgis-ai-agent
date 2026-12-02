@@ -12,7 +12,7 @@
 | 2026-12-02 | `pytest tests/unit/test_pi_event_mapper.py -q --no-cov` | 27 passed（含新增 depth/summary 投影） |
 | 2026-12-02 | `pytest tests/test_pi_composition_dispatch.py -q --no-cov` | 9 passed（真实 dispatch 接线、nested 拒绝、深度预算、失败重试） |
 | 2026-12-02 | `pytest tests/test_pi_composition_adversarial.py -q --no-cov` | 7 passed（跨会话伪造父/预算 env 越权/拒绝洪水/畸形 id/闸序） |
-| 2026-12-02 | `python tests/benchmarks/bench_pi_composition_overhead.py` | ceilings_ok=true；20 子调用树 register+complete p50=16.3µs/p95=27.6µs；summary p50=10.5µs；envelope p50=5.3µs；detail=429B；classify=6.3µs |
+| 2026-12-02 | `python tests/benchmarks/bench_pi_composition_overhead.py` | ceilings_ok=true；20 子调用树 register+complete p50=16.3µs/p95=27.6µs；summary p50=10.5µs；envelope p50=5.3µs；summary=375B；classify=5.5–6.3µs |
 | 2026-12-02 | 邻接回归：`pytest tests/unit/test_pi_event_mapper.py tests/unit/test_pi_composition_tracker.py tests/test_pi_composition_dispatch.py tests/test_pi_status_fail_closed.py tests/test_pi_bridge_lock.py tests/test_pi_multipod_contract.py -q --no-cov` | 81 passed |
 
 ## 待执行（终验）
@@ -28,7 +28,7 @@
 | 命令 | 结果 |
 |---|---|
 | `pytest tests/unit/test_pi_composition_tracker.py tests/unit/test_pi_event_mapper.py tests/test_pi_composition_dispatch.py tests/test_pi_composition_adversarial.py -q --no-cov` | 82 passed（含双源注册/provisional 父/预算嵌套语义） |
-| `python tests/benchmarks/bench_pi_composition_overhead.py` | ceilings_ok=true；20 子调用 register+complete p50=16.3µs；summary p50=10.5µs；detail 429B |
+| `python tests/benchmarks/bench_pi_composition_overhead.py` | ceilings_ok=true；20 子调用 register+complete p50=16.3µs；summary p50=10.5µs；summary 375B |
 | `PI_JOURNEY_E2E=1 pytest tests/integration/test_pi_stub_llm_journeys.py`（独跑） | 1 passed（37s）—— 首次与旅程 subagent 并发跑时端口/线程竞争失败；vendor journey 测试必须串行执行 |
 | `pytest tests/test_pi_composition_dispatch.py` 邻接 `test_pi_status_fail_closed/test_pi_bridge_lock/test_pi_multipod_contract` | 81 passed（更早批次）/ 后续 82 通过含新用例 |
 | 前端 `vitest run lib/chat/message-reducer.test.ts components/chat/tool-call-card.composition.test.tsx --maxWorkers=1` | 39 passed |

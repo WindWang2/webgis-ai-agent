@@ -267,18 +267,20 @@ class CompositionTracker:
         # -- 预算（只拒新子调用；顶层与已运行分支不受影响） -----------------
         if depth > self.budget.max_depth:
             return self._reject(Admission(False, REJECT_DEPTH, parent_id, depth), call_id)
-        # R1 P3-3：节点帽只约束嵌套注册；顶层调用先尝试逐出最老终态节点
-        # （无 await 的单循环内安全），绝不让顶层因组合历史被拒。
-        if len(self._nodes) >= _MAX_NODES:
-            if not self._evict_oldest_terminal():
-                if depth >= 1:
-                    return self._reject(Admission(False, REJECT_NODE_CAP, parent_id, depth), call_id)
         if depth >= 1 and self._nested_count() >= self.budget.max_children:
             return self._reject(Admission(False, REJECT_CHILDREN, parent_id, depth), call_id)
         if depth >= 1 and self._output_bytes >= self.budget.max_output_bytes:
             return self._reject(Admission(False, REJECT_OUTPUT, parent_id, depth), call_id)
         if depth >= 1 and (time.monotonic() - self._started_monotonic) > self.budget.max_wall_s:
             return self._reject(Admission(False, REJECT_WALL, parent_id, depth), call_id)
+
+        # R2 P3-3：节点帽处理放在其余预算闸**之后** —— 只因节点多而逐出历史
+        # 不会为注定被拒的调用白白churn。顶层调用先尝试逐出最老终态节点
+        # （无 await 的单循环内安全），绝不让顶层因组合历史被拒。
+        if len(self._nodes) >= _MAX_NODES:
+            if not self._evict_oldest_terminal():
+                if depth >= 1:
+                    return self._reject(Admission(False, REJECT_NODE_CAP, parent_id, depth), call_id)
 
         self._nodes[key] = CompositionNode(
             call_id=key,

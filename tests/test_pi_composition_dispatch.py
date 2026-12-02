@@ -283,3 +283,18 @@ async def test_schema_gate_reject_completes_node(registry):
     assert summary["nested_failed"] == 1
     node = tracker._nodes["call_comp_t9/1"]
     assert node.status == "failed"
+
+
+def test_event_pump_normalizes_legacy_aliases():
+    """R2 P3-2：事件泵对代理内层名应用与 HTTP 回调同款别名归一。"""
+    from app.agent_pi_bridge import _resolve_event_tool_name
+
+    assert _resolve_event_tool_name({
+        "toolName": "webgis_execute",
+        "args": {"toolName": "get_state"},
+    }) == "webgis_state_get"
+    assert _resolve_event_tool_name({
+        "toolName": "webgis_execute",
+        "args": {},
+    }) == ""
+    assert _resolve_event_tool_name({"toolName": "spatial_stats"}) == "spatial_stats"

@@ -37,7 +37,6 @@ from app.services.chat.pi_composition import (  # noqa: E402
     CompositionBudget,
     CompositionTracker,
     classify_tool,
-    composition_detail,
 )
 from app.services.chat.pi_composition.receipts import (  # noqa: E402
     attach_composition_to_response,
@@ -155,13 +154,11 @@ def run(iterations: int = 300) -> dict:
         ceilings_ok &= median_envelope < 1000.0
         ceilings_ok &= max(receipt_bytes) <= 1024
 
-    # journal-detail projection bound (kernel detail 2KB budget)
+    # summary/receipt projection bound（组合摘要 ≤2KB 封闭字段）
     tracker, ids = _build(20)
-    detail = composition_detail(tracker, call_id="root", tool_name="bench_read",
-                                event="tool_succeeded")
-    detail_bytes = len(json.dumps(detail, ensure_ascii=False).encode("utf-8"))
-    results["journal_detail_bytes"] = detail_bytes
-    ceilings_ok &= detail_bytes <= 2048
+    summary_bytes = len(json.dumps(tracker.summary(), ensure_ascii=False).encode("utf-8"))
+    results["summary_max_bytes"] = summary_bytes
+    ceilings_ok &= summary_bytes <= 2048
 
     # classification cost (per admission)
     reg = _Registry()
