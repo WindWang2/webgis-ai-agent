@@ -213,6 +213,10 @@ def _base_step_payload(event: dict, session_id: str, extra: dict) -> dict:
     ADR-0288（W06）：嵌套调用事件（vendor C13）携带 ``parentToolCallId`` ——
     投影为加性 ``parent_tool_call_id`` 字段；顶层调用无该字段（旧消费者零
     漂移），前端据它把子步骤挂到父工具行下。
+
+    GOAL-20261201-01（WP03）：嵌套 id 形如 ``<parent>/<n>``（vendor
+    nested-tool-calls.ts:187-192），深度 = id 中 ``/`` 段数 + 1 —— 纯派生，
+    加性 ``depth`` 字段（顶层缺席；旧消费者零漂移）。
     """
     base = {
         "task_id": session_id,
@@ -222,6 +226,9 @@ def _base_step_payload(event: dict, session_id: str, extra: dict) -> dict:
     parent = event.get("parentToolCallId")
     if parent:
         base["parent_tool_call_id"] = str(parent)
+        # depth 由 vendor id 约定派生：<parent>/<n> = 1 层，<parent>/<n>/<m> = 2 层
+        # —— 即 id 中 '/' 的个数（顶层 id 无 '/'，且此分支要求父字段，恒 ≥1）。
+        base["depth"] = str(event.get("toolCallId") or "").count("/")
     base.update(extra)
     return base
 
@@ -441,7 +448,43 @@ def _handle_agent_settled(event: dict, session_id: str, cache_lookup: Optional[C
                 payload["goal_satisfaction"] = gs_payload
         except Exception:  # noqa: BLE001 — 投影失败只少一键
             pass
+    # GOAL-20261201-01（WP06）：组合执行摘要（加性；tracker 终态快照经
+    # turn_stats 注入）。只有**真实嵌套活动**（子调用或嵌套拒绝）才发射 ——
+    # 纯顶层工具调用不是组合（tracker 也从事件泵记录顶层，仅用于父子对账）。
+    comp_summary = stats.get("composition_summary")
+    if (
+        isinstance(comp_summary, dict)
+        and (
+            int(comp_summary.get("nested_calls") or 0) > 0
+            or int(comp_summary.get("nested_rejected") or 0) > 0
+        )
+    ):
+        payload["composition_summary"] = _bounded_composition_summary(comp_summary)
     return sse_event("task_complete", _base_step_payload(event, session_id, payload))
+
+
+_COMPOSITION_SUMMARY_KEYS = (
+    "parents", "parents_cancelled", "nested_calls", "nested_ok",
+    "nested_failed", "nested_cancelled", "nested_rejected",
+    "unknown_completions", "output_bytes", "wall_ms",
+)
+
+
+def _bounded_composition_summary(summary: dict) -> dict:
+    """有界投影：整数计数 + 封闭 bool/reason（不透传 budget/内部对象）。"""
+    out: dict = {}
+    for key in _COMPOSITION_SUMMARY_KEYS:
+        try:
+            value = summary.get(key)
+            if value is not None:
+                out[key] = max(0, min(int(value), 2_147_483_647))
+        except (TypeError, ValueError):
+            continue
+    out["incomplete"] = bool(summary.get("incomplete"))
+    reason = summary.get("incomplete_reason")
+    if reason:
+        out["incomplete_reason"] = str(reason)[:64]
+    return out
 
 
 def _handle_auto_retry_start(event: dict, session_id: str, cache_lookup: Optional[Callable], *, turn_stats: Optional[Callable[[], dict]] = None) -> Optional[str]:
