@@ -432,6 +432,26 @@ def _cleanup_turn_state(turn_sid: str) -> None:
     clear_pi_no_progress_streak(turn_sid)
 
 
+def _cleanup_turn_state_if_current(turn_sid: str, turn_id: str) -> None:
+    """Session-scoped turn cleanup guarded by turn identity (#2328 / F-RT-01).
+
+    The inner ``finally`` already runs ``_cleanup_turn_state`` while this
+    turn still holds the lease. The outer backstop runs *after* the lease
+    is released and after several awaits, so a same-session successor may
+    already own the table entry and may have cached its own dispatch
+    results. If ``get_active_turn_entry(session_id)`` is a different
+    ``turn_id``, skip — the successor's start already cleared the previous
+    turn's session state. Clean up only when this turn still owns the
+    table entry, or the table is empty (inner cleanup never ran).
+    """
+    if not turn_sid:
+        return
+    entry = get_active_turn_entry(turn_sid)
+    if entry is not None and entry.turn_id != turn_id:
+        return
+    _cleanup_turn_state(turn_sid)
+
+
 def _slim_pi_details_payload(result: Any) -> Any:
     """Cap details payload to 64KB and strip large images/features."""
     details_payload: Any = getattr(result, "raw_result", result)
@@ -718,6 +738,26 @@ async def _dispatch_tool_bound(
     if not session_id:
         raise PiRpcError("Pi tool callback has no verified turn session")
 
+    # #2335 / F-RT-02: detect a late callback *before* any SessionPlan
+    # accounting. trusted_entry was snapshotted in dispatch_tool before
+    # any await; a verified turn that is no longer the local active turn
+    # leaves trusted_entry as None and must not mark the successor plan
+    # running. begin_step uses this snapshotted turn id, never a later
+    # live active_turn_correlation read.
+    _verified_turn = str(getattr(request, "verifiedTurnId", "") or "")
+    _late_for_plan = bool(_verified_turn) and (
+        trusted_entry is None or trusted_entry.turn_id != _verified_turn
+    )
+    if trusted_entry is not None:
+        _plan_turn_id = trusted_entry.turn_id
+    elif _verified_turn:
+        _plan_turn_id = _verified_turn
+    else:
+        # Legacy in-process path (no verifiedTurnId): snapshot once,
+        # before the awaits below, so a successor cannot be attributed.
+        _snap_turn, _, _ = active_turn_correlation(session_id)
+        _plan_turn_id = _snap_turn or ""
+
     # Unknown bare names reject with discover guidance. ADR-0103: names on the
     # dynamic registered surface (spawn dump == extension registration) dispatch
     # straight through the shared pipeline — same tier/confirm gates. The
@@ -761,7 +801,7 @@ async def _dispatch_tool_bound(
     if stale is not None:
         return stale
 
-    if session_id:
+    if session_id and not _late_for_plan:
         try:
             from app.services.session_plan import ensure_session_plan_slot
             await ensure_session_plan_slot(session_id)
@@ -877,30 +917,17 @@ async def _dispatch_tool_bound(
             # v3(Phase E) 契约保持：拒绝对计划可见 —— 校验非法 ≠ 能力未尝试，
             # 命中的能力行仍标 failed（可重试），不能停留 pending。与 dispatch
             # error 分支同款 best-effort 记账（绝不阻断 typed 拒绝返回）。
-            try:
-                from app.services.session_plan import apply_tool_result, events_to_sse
-
-                _gate_raw = {
-                    "success": False,
-                    "code": GATE_ERROR_CODE,
-                    "message": gate_reject_response_text(tool_name, _gate_report)[:300],
-                    "schema_issues": _gate_report["issues"],
-                }
-                _gate_events = await apply_tool_result(
-                    session_id, tool_name, _gate_raw, success=False
-                )
-                if _gate_events:
-                    cache_session_plan_sse(
-                        request.toolCallId,
-                        events_to_sse(_gate_events, session_id),
-                        session_id,
-                    )
-            except (TimeoutError, asyncio.TimeoutError):
-                # review P2：与 dispatch error 分支同款锁竞争重试一次 ——
-                # 丢 failed 标记 = 行停留 pending，DAG 下游不被阻塞。
+            # #2335: late callbacks must not stamp the successor SessionPlan.
+            if not _late_for_plan:
                 try:
                     from app.services.session_plan import apply_tool_result, events_to_sse
 
+                    _gate_raw = {
+                        "success": False,
+                        "code": GATE_ERROR_CODE,
+                        "message": gate_reject_response_text(tool_name, _gate_report)[:300],
+                        "schema_issues": _gate_report["issues"],
+                    }
                     _gate_events = await apply_tool_result(
                         session_id, tool_name, _gate_raw, success=False
                     )
@@ -910,16 +937,31 @@ async def _dispatch_tool_bound(
                             events_to_sse(_gate_events, session_id),
                             session_id,
                         )
-                except Exception:  # noqa: BLE001
+                except (TimeoutError, asyncio.TimeoutError):
+                    # review P2：与 dispatch error 分支同款锁竞争重试一次 ——
+                    # 丢 failed 标记 = 行停留 pending，DAG 下游不被阻塞。
+                    try:
+                        from app.services.session_plan import apply_tool_result, events_to_sse
+
+                        _gate_events = await apply_tool_result(
+                            session_id, tool_name, _gate_raw, success=False
+                        )
+                        if _gate_events:
+                            cache_session_plan_sse(
+                                request.toolCallId,
+                                events_to_sse(_gate_events, session_id),
+                                session_id,
+                            )
+                    except Exception:  # noqa: BLE001
+                        logger.debug(
+                            "[PiBridge] gate reject plan-mark retry failed session=%s tool=%s",
+                            session_id, tool_name, exc_info=True,
+                        )
+                except Exception:  # noqa: BLE001 — 记账是披露面，typed 拒绝优先
                     logger.debug(
-                        "[PiBridge] gate reject plan-mark retry failed session=%s tool=%s",
+                        "[PiBridge] gate reject plan-mark failed session=%s tool=%s",
                         session_id, tool_name, exc_info=True,
                     )
-            except Exception:  # noqa: BLE001 — 记账是披露面，typed 拒绝优先
-                logger.debug(
-                    "[PiBridge] gate reject plan-mark failed session=%s tool=%s",
-                    session_id, tool_name, exc_info=True,
-                )
             _comp_complete(ok=False, error_code=str(GATE_ERROR_CODE)[:32])
             return PiToolResponse(
                 toolCallId=request.toolCallId,
@@ -943,21 +985,34 @@ async def _dispatch_tool_bound(
     if session_id:
         # ADR-0180：dispatch 前把将服务的能力步标 running（只对命中计划能力
         # 的工具产生写；崩溃后留下诚实的 in-flight 标记供 K7 恢复判定）。
-        try:
-            from app.services.harness_kernel import get_runtime
+        # #2335 / F-RT-02: re-check liveness immediately before accounting.
+        # A successor may have registered during the awaits above; if this
+        # verified turn is no longer the table entry, skip so the successor
+        # SessionPlan cannot be marked running. The turn_id passed in is
+        # the snapshot (trusted_entry.turn_id / verifiedTurnId), never a
+        # fresh active_turn_correlation read.
+        if _verified_turn:
+            _live_entry = get_active_turn_entry(session_id)
+            if (
+                _live_entry is None
+                or _live_entry.turn_id != _verified_turn
+            ):
+                _late_for_plan = True
+        if not _late_for_plan:
+            try:
+                from app.services.harness_kernel import get_runtime
 
-            _cb_turn_id, _cb_run_id, _ = active_turn_correlation(session_id)
-            await get_runtime(session_id).begin_step(
-                tool_name=tool_name,
-                tool_call_id=request.toolCallId,
-                turn_id=_cb_turn_id or "",
-                host="pi",
-            )
-        except Exception:
-            logger.debug(
-                "[PiBridge] kernel begin_step failed session=%s tool=%s",
-                session_id, tool_name, exc_info=True,
-            )
+                await get_runtime(session_id).begin_step(
+                    tool_name=tool_name,
+                    tool_call_id=request.toolCallId,
+                    turn_id=_plan_turn_id,
+                    host="pi",
+                )
+            except Exception:
+                logger.debug(
+                    "[PiBridge] kernel begin_step failed session=%s tool=%s",
+                    session_id, tool_name, exc_info=True,
+                )
 
     # ADR-0253 D5：proxy 长尾 vs 注册面直调分类计数（proxy fallback rate）——
     # 已通过存在性/tier/闸，进入真实 dispatch 的调用才计数。
@@ -1171,14 +1226,17 @@ async def _dispatch_tool_bound(
     # 缓存供 SSE 适配器按已验证 turn session 读取。
     cache_dispatch_result(request.toolCallId, result, session_id)
 
-    # #1407: late callbacks must not attribute plan evidence / finalize to a
-    # successor turn. Gate on verifiedTurnId vs active (same as TaskTracker).
+    # #1407 / #2335: late callbacks must not attribute plan evidence /
+    # finalize to a successor turn. Re-check verifiedTurnId vs the live
+    # active turn (the tool dispatch itself may have crossed a handoff).
+    # Latch only: a callback already flagged late at entry stays late.
     _callback_turn = getattr(request, "verifiedTurnId", None)
     _active_turn_for_evidence, _, _ = active_turn_correlation(session_id)
-    _late_for_plan = (
+    if (
         _callback_turn is not None
         and _callback_turn != _active_turn_for_evidence
-    )
+    ):
+        _late_for_plan = True
     if _late_for_plan:
         logger.warning(
             "[PiBridge] skip late plan evidence (tool=%s, turn=%s, active=%s)",
@@ -3795,7 +3853,10 @@ class PiBridge:
             await self._drain_control_rpcs()
             await self._safe_unregister_active_pi_turn(turn_sid, turn_id, lease=lease)
             TURN_EVIDENCE.remove(turn_id)
-            _cleanup_turn_state(turn_sid)
+            # #2328 / F-RT-01: after the lease is released, a successor
+            # turn in this session may already be the table entry. Do not
+            # wipe its dispatch cache / executed set / receipts.
+            _cleanup_turn_state_if_current(turn_sid, turn_id)
 
         # G43（ADR-0295）：随返回值披露有界回执摘要（路由持久化/展示用）。
         return {
@@ -4933,7 +4994,10 @@ class PiBridge:
                 await self._drain_control_rpcs()
                 await self._safe_unregister_active_pi_turn(turn_sid, turn_id, lease=lease)
                 TURN_EVIDENCE.remove(turn_id)
-                _cleanup_turn_state(turn_sid)
+                # #2328 / F-RT-01: after the lease is released, a successor
+                # turn in this session may already be the table entry. Do not
+                # wipe its dispatch cache / executed set / receipts.
+                _cleanup_turn_state_if_current(turn_sid, turn_id)
 
 
 
