@@ -124,3 +124,10 @@ dependency bounds（既有）、eslint（0）、typecheck（仅既有 j28）、v
 - 邻接：stub / capability-epoch / g29 三套 3 passed（64.3s，串行）。
 - 新增测试：代理身份解析、blocked typed 原因、节点帽逐出与顶层豁免、
   超长 id 链接、settled journal 语义、输入闸早退完成记账。
+
+## R2 修复后回归（d7dcd6fb1）
+
+- 组合批：86 passed；bench `ceilings_ok=true`（summary_max_bytes=375，
+  20 子调用树 register+complete p50≈16µs）。
+- 真实 vendor 组合旅程：1 passed（40.2s）。
+- 新增：事件泵 legacy 别名归一测试；bench 不再引用已删除 API。
