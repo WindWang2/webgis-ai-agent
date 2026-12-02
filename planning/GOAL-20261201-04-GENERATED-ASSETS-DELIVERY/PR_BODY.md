@@ -68,7 +68,7 @@ manifest/status。共享接线全部 additive + 生成物再生（OpenAPI/字段
 
 | 面 | 结果 |
 |---|---|
-| `pytest tests/test_session_generated_files.py tests/test_generated_files_journeys.py tests/test_generated_files_tools.py tests/test_generated_files_scale.py tests/test_generated_files_versions.py tests/test_generated_files_producers.py -q --no-cov` | **61 passed**（基线 29 + 新增 32；含 R1 回归 5） |
+| `pytest tests/test_session_generated_files.py tests/test_generated_files_journeys.py tests/test_generated_files_tools.py tests/test_generated_files_scale.py tests/test_generated_files_versions.py tests/test_generated_files_producers.py -q --no-cov` | **63 passed**（基线 29 + 新增 34；含 R1/R2/R3 回归 7） |
 | `pytest tests/unit/api_contract/test_field_contract.py tests/quality/test_api_compatibility.py tests/unit/api_contract/test_api_v2.py` | **20 passed**（快照再生，0 breaking） |
 | `pytest tests/quality/test_realtime_contract.py tests/quality/test_api_compatibility.py tests/unit/api_contract/test_field_contract.py tests/test_api_docs_drift.py` | **31 passed** |
 | `python scripts/check_generated_staleness.py` | **up to date**（生成物再生 + 指纹账本刷新） |
@@ -113,7 +113,17 @@ R1（隔离上下文只读审查，冻结 diff `bdda4a03c...HEAD`）结论摘要
   fail-closed/帽有界性）均得到肯定结论，详见
   `planning/GOAL-20261201-04-GENERATED-ASSETS-DELIVERY/REVIEW.md`。
 
-R2（同一审查者复核修复 commit `a4d5654d2`）：结论见 REVIEW.md R2 节。
+R2（同一审查者复核修复）：结论 PASS-WITH-NOTES —— R1 全部 P0/P1 FIXED；新发现
+delivery 多成员组票回归 / batch 组死票 / child URL owner 口径 / 工具排队去重 /
+面板 abort 快照，均修复并补回归（累计 63 passed）；提交按建议拆分为
+代码+测试 / 纯再生生成物 / 文档三个原子提交。
+
+R3（复核 R2 后 delta）：PASS-WITH-NOTES —— R2 项全部确认 FIXED；新发现
+**mint 端"先损坏后锚定"**（权威 sha 与磁盘不符时仍签发锚定票）；已修：
+mint 前比对权威声明 sha 与现算磁盘 digest，不符或 detail 已判 mismatch → 409，
+并让聚焦成员 detail 携带完整证据（回归 `test_pre_mint_corruption_rejected`）。
+
+R4（复核 R3 修复 delta）：最终判定见 REVIEW.md（冻结 HEAD 前置条件）。
 
 ## 风险 / 未完成
 

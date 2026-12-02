@@ -10,10 +10,10 @@
 | 命令 | 结果 |
 |---|---|
 | `pytest tests/test_generated_files_versions.py -q --no-cov` | **12 passed**（版本锚/rotate/claim/delete/forged digest/Range/物理替换/旧 3 段票据） |
-| `pytest tests/test_generated_files_producers.py -q --no-cov` | **17 passed**（上述 + R1 回归：外来 session hint 404、展开帽披露、ZIP skipped） |
+| `pytest tests/test_generated_files_producers.py -q --no-cov` | **18 passed**（上述 + R1/R2/R3 回归：外来 hint 404、展开帽、ZIP skipped、delivery 组票、pre-mint 完整性） |
 | `pytest tests/test_generated_files_scale.py -q --no-cov` | **7 passed**（10/1k/10k 四源混合 + keyset 无重无漏 + 组结构 + 帽常量） |
 | `pytest tests/test_generated_files_journeys.py tests/test_session_generated_files.py tests/test_generated_files_tools.py -q --no-cov` | **29 passed**（#2311 原有面零回归） |
-| 合并本线六文件（最终一致化运行，R1 修复后） | **61 passed**（基线 29 → 新增 32：versions 12 + producers 17 + scale 新增 4） |
+| 合并本线六文件（最终一致化运行，R3 修复后） | **63 passed**（基线 29 → 新增 34：versions 12 + producers 18 + scale 新增 4） |
 
 ## 邻接/契约面
 
