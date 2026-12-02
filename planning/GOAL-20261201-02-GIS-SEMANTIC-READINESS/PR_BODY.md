@@ -51,7 +51,30 @@ D8 预检诚实化（CRS84/反经线/分类字段）→ D9 UI。详见
 
 ## 测试（真实命令 + 结果）
 
-（终验后填写：命令、退出码、passed/failed/skip、基线既有红灯证据）
+本线新增/受影响的 175 项后端测试全绿（`pytest` exit 0）：
+
+```
+pytest tests/unit/dataset_semantics tests/unit/test_dataset_readiness_route.py \
+  tests/unit/tools/test_repair_readiness_recheck.py tests/unit/test_publication_readiness.py \
+  tests/unit/tools/test_execution_evidence_wiring.py tests/unit/gis/test_unit_authority.py \
+  tests/unit/tools/test_annotation_geodesic_oracle.py tests/quality/test_api_compatibility.py \
+  tests/test_endpoint_scope_matrix.py tests/unit/api_contract/test_field_contract.py
+→ 175 passed
+```
+
+宽口径受影响面（含既有套件）：438 passed（`-k "not plan_workflow_orchestration"`，
+该项为 master 既有红灯，见下）；spatial_semantics/terrain/measurement 265 passed；
+overlay/temporal/behavioral 176+35 passed；data_quality/repair/project API 139+52 passed。
+
+前端（本线相关）：readiness panel 6、API client 2、sidebar data-sources 16、
+i18n key-completeness 10 —— 全绿。全量 vitest：51 failed / 6664 passed，
+失败文件全部未触碰且 clean master 逐文件复现（map-panel 20=20；同批 6=6）。
+
+**基线既有红灯（clean origin/master 复现，非本线引入，详见 planning/TESTS.md）**：
+platform capability plan_workflow_orchestration、j28 typecheck、生成物 stale、
+debt ratchet god_modules、pypdf lock 漂移、descriptor coverage 143、
+print_layout import boundary、coordinate_operations 3 项、eslint 1 项、
+vitest 51 项。
 
 ## 性能
 
