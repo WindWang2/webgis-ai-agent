@@ -85,4 +85,21 @@ owner 口径/去重/面板 abort）；提交拆分 CLEAN（代码/生成物/文�
   `_focused_member_detail` 丢弃）。回归：`test_pre_mint_corruption_rejected`
   （delivery 回执 sha vs 篡改磁盘 → 409；temporal checksum vs 篡改字节 → 409）。
 
-**R4**：仅复核 R3 修复 delta（mint 完整性比对 + 成员证据携带）—— 结论见 R4 行。
+## R4（同一审查者，复核 R3 修复 delta）—— FINAL: PASS-WITH-NOTES（无 P0–P2）
+
+- mint fail-closed 验证：`verified_outcome=="mismatch"` 或权威 sha vs 现算磁盘
+  digest 不符（恒时 `hmac_eq`）→ 409；授权/能力检查先于该判定，未授权探针
+  仍 404（无 exists-vs-corrupt oracle）。
+- 健康文件不受影响：delivery member/group、georef、temporal 匹配时均通过
+  （journeys + 组票回归）。组假设成立：`content_sha256` = 首个 `role=="data"`
+  成员，各 writer 均把 data 成员排首位（仅假想 legacy 顺序异常存 P3 残余）。
+- 证据传播：atlas/temporal focused detail 复制成员完整证据；batch 每成员
+  携带 evidence —— mismatch 结论不再丢失。
+- 性能：单次 ≤64MiB 分块 hash + 有界 LRU 缓存，无无界读取。
+- 测试：三文件面 40 passed（预期 41 为文档笔误）；六文件全量 **63 passed**
+  与 TESTS.md 一致。提交拆分纯净（再生 3 files/6 lines；文档仅 planning）。
+- 备注：实际冻结 HEAD 为 docs-only 提交之后（`4e6bdde72`）—— R4 已确认其
+  改动面仅为 planning 文档，无代码；本记录更新亦为 docs-only。
+
+**最终结论：独立审查闭环（R1→R2→R3→R4）完成，无未解决 P0–P2；P3 仅余
+文档已披露的 temporal store 启发式与假想 legacy receipt 顺序。**
