@@ -83,7 +83,10 @@ def _load_cache_entry(key: str) -> Optional[Dict[str, Any]]:
         if not fpath.is_file():
             return None
         digest = hashlib.sha256(fpath.read_bytes()).hexdigest()
-        if digest != str(item.get("checksum")):
+        recorded = str(item.get("checksum") or "")
+        # R2 终审修复：出版链产物登记 "sha256:<hex>"（manifest 同款口径），
+        # print_layout 链登记裸 hex —— 两者都必须能通过缓存复核。
+        if recorded not in (digest, f"sha256:{digest}"):
             return None
     return entry
 

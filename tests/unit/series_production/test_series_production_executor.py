@@ -361,3 +361,28 @@ class TestReadinessDisclosureWiring:
         member = out["manifest"]["members"][0]
         assert any(c.get("check") == "readiness"
                    for c in (member.get("qa") or {}).get("checks") or [])
+
+
+class TestPublicationCacheAndReadiness:
+    async def test_pdf_member_succeeds_and_cache_reuses(
+            self, store_root, exports_dir):
+        """R2 终审：非 print_layout PDF 成员可落盘（checksum 修复）且可缓存复用。"""
+        sid, fp, _ = await _seed_member_session(with_print_layout=False)
+        plan = _freeze_plan_for([_member("m1", fp, sid)], formats=("pdf",))
+        from app.services.series_production.executor import (
+            execute_series_production,
+        )
+
+        first = await execute_series_production(plan)
+        r1 = first["results"][0]
+        assert r1.status == "complete", (r1.status, r1.code, r1.message)
+        assert r1.artifacts and r1.artifacts[0].checksum.startswith("sha256:")
+        readiness = [c for c in (r1.qa.checks if r1.qa else [])
+                     if c.get("check") == "readiness"]
+        assert readiness
+
+        second = await execute_series_production(plan)
+        r2 = second["results"][0]
+        assert r2.status == "cached_reused", (r2.status, r2.code, r2.message)
+        assert any(c.get("check") == "readiness"
+                   for c in (r2.qa.checks if r2.qa else []))

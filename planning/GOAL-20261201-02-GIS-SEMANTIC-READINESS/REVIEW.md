@@ -74,3 +74,16 @@ VERIFIED-FIXED**；发现 1 项 P2 残留 + 若干 P3：
 
 R2 后回归：**447 passed, 2 deselected**（宽口径）；前端相关 81 passed。
 无 P0/P1 残留。
+
+## R2 终审（增量 e2bba8274）与收尾
+
+R2 终审：R2-1..R2-4 全部 VERIFIED，回归面 clean。发现 1 项 P2：出版链产物
+checksum 写为 `sha256:<hex>`（manifest 口径），但 `_load_cache_entry` 只比对
+裸 hex → PDF 成员缓存永久 miss（增量修复引入的格式不一致；旧格式记录同样
+永不命中，属"既有的失效缓存"）。
+
+- 修复：缓存复核接受两口径（裸 hex 与 `sha256:<hex>`），print_layout 链
+  不受影响。
+- 新增端到端测试：非 print_layout PDF 成员首次 `complete`（checksum 有前缀、
+  QA 含 readiness），第二次 `cached_reused`（缓存真实复用）。
+- 收尾回归：312 passed；ruff clean。
