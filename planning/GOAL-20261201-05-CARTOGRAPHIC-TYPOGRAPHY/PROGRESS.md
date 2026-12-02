@@ -17,7 +17,10 @@
 | 12 | Wired measured collision into Python/TS publication twins; added `layout.labels` mutation/tool path; real journey now uses deterministic geometry_v1 | Python 82 passed; TS 30 passed; Ruff/ESLint/diff pass; commit `073f81101` | pass | Agent inspect and acceptance evidence |
 | 13 | Added measured typography to print-layout inspect; added artifact verification rows and missing-glyph real evidence | 54 passed; journey+acceptance 48 passed; Ruff/diff pass; commits `e83c6d78e`, `64e2e7aee` | pass | CAS/Atlas/Perf/Pi journeys |
 | 14 | Added typography user-lock/Agent-CAS/undo-redo/Atlas-override journey; 100/1k/10k perf and injection/oversized-input tests | CAS journey 1 passed; perf 3 passed; security 2 passed; commits `5e2e9ad4c`, `d3bdb2dbf` | pass | Real Pi controlled-LLM lane |
-| 15 | Extended real Pi journey with second natural-language typography turn and real SVG/PDF/PNG export oracles | Script lint passes; vendor build running | in_progress | Run PI_JOURNEY_E2E lane, then independent review |
+| 15 | Extended real Pi journey with second natural-language typography turn and real SVG/PDF/PNG export oracles | `PI_JOURNEY_E2E=1` passed 1 test in 33.27s after lock fix; commit `529b9cef7` | pass | Broad regression and independent review |
+| 16 | Added workbench typography diagnostics UI + browser journey | Component Vitest 15 passed; Playwright j54 2 passed; ESLint pass; commits `b27ea52c2`, `aafe8594b` | pass | Finish Pi lane and broad regression |
+| 17 | R1 independent findings: blank artifacts, expanded overflow, browser measured profile, PDF cache/coverage, Python/TS token parity, text bounds, glyph marks, legend cap, scale/north typography, halo and vertical bounds | Backend 117 passed; frontend 128 passed; integration 3 passed; Pi 1 passed/29.64s; commit `c64d6f4b6` | pass | R2 independent review and final gates |
+| 15e | Pi lane hung after both SSE turns because driver acquired the same heavy lock already held by the outer pytest command | Timeout reproduced; no residual processes; rerun without outer lock (driver owns the lock) | corrected | Await rerun result |
 
 ## Errors / blockers
 

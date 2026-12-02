@@ -25,7 +25,7 @@ Each entry records command, environment, exit code, passed/failed/skipped counts
 | `python scripts/debt_ratchet.py check` | 1 | Existing broad drift, including frontend explicit-any 446 > baseline 403 |
 | `pnpm exec eslint . --max-warnings 0` | 1 | 1 existing error: `frontend/lib/cartographic-assets/rasterize.test.ts:45` |
 | `pnpm run typecheck` | 2 | 3 existing errors in `e2e/journeys/j28-query-views.journey.ts:26,31,32` |
-| `pnpm run test:ci --maxWorkers=2` | 1 | 12 failed files / 52 failed tests / 6655 passed / 1 expected fail; failures match known #2315 baseline (MapPanel undefined `.layers`, CartoIR manifest drift, unregistered j51, topology i18n) |
+| `python scripts/check_dependency_bounds.py` | 1 | Same 5 baseline findings on clean origin/master: pandas/sqlalchemy upper bounds (requirements + pyproject), stale pypdf lock; no fonttools finding |
 | `pytest -m cartography --collect-only -q --no-cov` | 0 | 3041/39268 tests collected (36227 deselected) in 139.17s; import/collection healthy |
 
 No baseline failures are attributed to this line. Focused implementation gates will be compared against this snapshot.
@@ -103,5 +103,27 @@ No baseline failures are attributed to this line. Focused implementation gates w
 
 ## Real Pi lane
 
-- Vendor build: running.
-- `PI_JOURNEY_E2E=1` controlled-LLM journey: pending build completion.
+- Vendor build: passed (`fb0fe8235`, bundle entry built).
+- First PI run: 404 reproduced; removed pre-created anonymous Conversation and added owner-token forwarding for turn two.
+- Second PI run: timed out because driver and outer pytest held the same heavy lock; rerun without outer lock passed.
+- `PI_JOURNEY_E2E=1` real vendor + controlled LLM + HTTP + real SVG/PDF/PNG: 1 passed in 33.27s.
+- Browser lane: `j54-print-layout-direct.journey.ts` passed 2/2 (mock API browser, light/dark), including typography diagnostics DOM.
+- Frontend typecheck after changes: same 3 baseline errors in forbidden #2314-owned `j28-query-views.journey.ts`; no new errors.
+
+## Full cartography lane and clean-base comparison
+
+- `pytest -m cartography --no-cov --timeout=120 --timeout-method=thread -q`:
+  **5 failed, 3053 passed, 33 skipped, 2 xfailed, 1 xpassed** in 173.91s.
+- The same five tests were run from a clean `git archive origin/master` with the
+  same venv/environment: **5 failed** with identical assertions:
+  acceptance corpus pin drift, `scale_portrayal_cases` missing `spec`, component
+  variant v3/default template, v4 count 24 vs 23, v4 bidirectional template.
+- No new cartography failure was introduced by this line.
+
+## R1 fix verification
+
+- Backend focused typography/acceptance/G34 suite: **117 passed**.
+- Frontend focused geometry/profile/solver/SVG/PDF/print-layout suite: **128 passed**.
+- Direct-authoring integration after strict overflow validation: **3 passed**.
+- Real Pi + controlled LLM + SVG/PDF/PNG after R1 fixes: **1 passed in 29.64s**.
+- Changed-file Ruff/ESLint and `git diff --check`: passed.
