@@ -4,7 +4,7 @@
 
 - 目标来源：GOAL-20261201-05 专业地图文字排版、注记与跨格式出版 Harness。
 - Baseline：`origin/master @ bdda4a03cf8b36a0ab260bb83ac9573dc59d0096`（2026-12-02 复核，无漂移）。
-- Dedup：最终 fetch 后 open PR 为 #2314、#2316、#2317、#2318、#2319。#2314 的属性表文件全部回避；#2316 的诊断词表/目录/exporter 与 #2317 的 OpenAPI 快照均为 additive 重叠，已记录 mechanical-union 边界；#2318/#2319 无本线生产文件重叠。未修改、关闭或合并其他 PR。
+- Dedup：最终 fetch 后 open PR 为 #2314、#2316、#2317、#2318、#2319、#2320。#2314 的属性表文件全部回避；#2316 的诊断词表/目录/exporter 与 #2317/#2320 的 OpenAPI 快照均为 additive 重叠，已记录 mechanical-union 边界；#2318/#2319 无本线生产文件重叠。未修改、关闭或合并其他 PR。
 
 ## 根因与证据（Problem Evidence）
 
@@ -59,7 +59,7 @@
 
 - 兼容性：`layout.print_layout`、`layout.labels` 与 measured profile 均为 additive/opt-in；旧 MapSpec 与无 profile 调用保持 legacy 路径及 frozen goldens。无 DB migration。
 - 回滚方式：revert 本线 feature commits；不要删除 bundled font/OFL，不要回滚用户 MapSpec、locks、checkpoints 或 artifact ledger。measured profile 不启用时自动回到旧估算路径。
-- 残余风险：不做完整 OpenType shaping/kerning 或完整 UAX #29；live glyph 离线服务未实现；基线 CI/typecheck 红项与 #2316/#2317 的 additive 合并冲突需在集成时机械合并。
+- 残余风险：不做完整 OpenType shaping/kerning 或完整 UAX #29；live glyph 离线服务未实现；基线 CI/typecheck 红项与 #2316/#2317/#2320 的 additive 合并冲突需在集成时机械合并。
 
 ## Out of Scope
 

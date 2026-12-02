@@ -61,7 +61,7 @@ All `frontend/components/table/*`, `frontend/lib/attribute-table/*`, table panel
 ## Final pre-PR audit (2026-12-02)
 
 `git fetch origin --prune` left `origin/master` at `bdda4a03c`. Open PRs were
-#2314, #2316, #2317, #2318 and #2319; no existing PR owns this line's branch or
+#2314, #2316, #2317, #2318, #2319 and #2320; no existing PR owns this line's branch or
 title.
 
 | PR | Overlap with this line | Disposition |
@@ -71,5 +71,6 @@ title.
 | #2317 | Generated-asset delivery and OpenAPI snapshots | Additive-only snapshot overlap: this line adds `SetLayoutIntent.labels`; #2317 adds generated-file paths. Mechanical union required if merged first; no file-delivery changes |
 | #2318 | Spatial prediction workbench draft | No owned-file overlap |
 | #2319 | Pi composition runtime and chat surfaces | No production-file overlap; this line only reuses the pinned vendor in an integration test |
+| #2320 | Semantic readiness/measurement authority and OpenAPI snapshot | Additive-only snapshot overlap with this line's `SetLayoutIntent.labels`; no typography/readiness production-file overlap |
 
 No other PR was modified, closed, rebased or merged.
