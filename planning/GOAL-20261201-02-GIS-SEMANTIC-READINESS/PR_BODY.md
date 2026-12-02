@@ -22,7 +22,7 @@
 - 基线 master：`bdda4a03cf8b36a0ab260bb83ac9573dc59d0096`
 - vendor/pi pin：`fb0fe823539f6d04850f6e34748c01f01f212e1f`（未改）
 - 分支：`zcode/goal-gis-semantic-readiness-20261201-20261201T162524Z`
-- 终态代码 HEAD：`e2bba82748ec3f6d6a339aeac312cfb7135fc6f8`（R2 修复；PR 提交另含文档；若
+- 终态代码 HEAD：`6ea0f1385`（R2 终审收尾修复；PR 提交另含文档；若
   再有小修以 PR 最新提交为准）
 
 ## 复用 / 排重 / 主权边界
@@ -101,7 +101,9 @@ vitest 51 项。
 - **R2**（第二次独立复核）：R1 的 3 个 P1 与 P2 修复全部 VERIFIED-FIXED；
   发现 1 项 P2（角色证据 >16 refs 未优先读取）+ P3 若干，已在 e2bba8274
   修复并补回归（含 series PDF 落盘 checksum 既有缺陷，立即修复因它阻断
-  就绪 manifest 落地路径）。终审复核见 planning/REVIEW.md。
+  就绪 manifest 落地路径）。R2 终审又发现缓存校验和格式不一致（P2），已按
+  R2 处方一行修复并补端到端缓存复用测试（6ea0f1385）。完整记录见
+  planning/REVIEW.md。
 
 ## 与其他开放 PR 的集成注意
 
