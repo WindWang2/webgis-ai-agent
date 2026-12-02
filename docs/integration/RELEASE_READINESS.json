@@ -34,7 +34,7 @@
    "status": "pass"
   }
  },
- "git_commit_generation_time": "8b7288972c9e0fad8dba1e29b6c587278542dfd9",
+ "git_commit_generation_time": "9843946c2d8691c1828e6b251484272936cad0da",
  "known_gaps": [
   {
    "detail": "存量 ADR 0313 撞号（watermark 下 known limitation）: ['docs/adr/0313-batch-production-parent.md', 'docs/adr/0313-generated-files-delivery.md']",

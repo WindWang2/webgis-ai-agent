@@ -1,7 +1,7 @@
 # Release Readiness（生成物 · 确定性）
 
 - verdict: **NOT-READY**
-- git commit（生成时）: `8b7288972c9e`（身份以包含本文件的 commit 为准）
+- git commit（生成时）: `9843946c2d86`（身份以包含本文件的 commit 为准）
 
 ## 现场闸（生成时真实执行）
 
