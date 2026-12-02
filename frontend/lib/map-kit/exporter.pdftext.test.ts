@@ -18,6 +18,7 @@ import {
   type ExportRequest,
 } from './exporter';
 import { __setPublicationFontCacheForTests } from '../export/pdf-font';
+import * as pdfVector from './pdf-vector';
 
 vi.mock('@/lib/api/config', () => ({
   API_BASE: 'http://localhost:8001',
@@ -294,6 +295,25 @@ describe('runExport → exportToPDF 集成通道', () => {
 
 
 describe('publication text projection reaches actual PDF drawing', () => {
+  it('keeps a rasterized cover title when a separate vector map is available', async () => {
+    const { fake } = makeJsPdfMock();
+    currentFake = fake;
+    const vector = vi.spyOn(pdfVector, 'addVectorSvgBody').mockResolvedValue(true);
+    const canvas = document.createElement('canvas');
+    const onBodyMode = vi.fn();
+    const options = { vectorSvg: '<svg/>', onBodyMode };
+    await exportToPDF(canvas, '学校分布', undefined, options);
+    expect(onBodyMode).toHaveBeenLastCalledWith('raster');
+    expect(fake.addImage).toHaveBeenCalledTimes(1);
+    expect(vector).not.toHaveBeenCalled();
+    await exportToPDF(canvas, 'Schools', undefined, options);
+    expect(onBodyMode).toHaveBeenLastCalledWith('vector');
+    expect(vector).toHaveBeenCalledTimes(1);
+    expect(fake.addImage).toHaveBeenCalledTimes(1);
+    await exportToPDF(canvas, '学校分布', undefined, { ...options, textLayer: 'skip' });
+    expect(onBodyMode).toHaveBeenLastCalledWith('vector');
+    expect(vector).toHaveBeenCalledTimes(2);
+  });
   it('draws projected lines and reserves header height before the map image', async () => {
     const { fake } = makeJsPdfMock();
     currentFake = fake;

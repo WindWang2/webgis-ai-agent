@@ -1082,9 +1082,12 @@ export async function exportToPDF(
   // Map image area（出版档：内容整体外推 bleed —— 版式数学相对 trim 不变）
   const ox = bleed;
   const oy = bleed;
+  const pages = options.pages ?? [];
+  let mainCanvas = pages[0]?.canvas ?? canvas;
   let textVector = (options.textLayer ?? 'vector') === 'vector';
-  if (textVector && !fontOk && (hasNonWinAnsiChars(title) || hasNonWinAnsiChars(subtitle ?? ''))) {
-    canvas = rasterizeTitleOnCanvas(canvas, title, subtitle);
+  const rasterizeCoverTitle = textVector && !fontOk && (hasNonWinAnsiChars(title) || hasNonWinAnsiChars(subtitle ?? ''));
+  if (rasterizeCoverTitle) {
+    mainCanvas = rasterizeTitleOnCanvas(mainCanvas, title, subtitle);
     textVector = false;
     options.onDegradation?.({
       code: 'pdf_text_rasterized_cjk',
@@ -1120,10 +1123,6 @@ export async function exportToPDF(
   const mapX = margin + ox;
   const mapY = mapTop + oy;
 
-  // Add map image（W9：pages 在场时首页嵌入 pages[0].canvas —— 封面页）
-  const pages = options.pages ?? [];
-  const mainCanvas = pages.length > 0 ? pages[0].canvas : canvas;
-  const imgData = mainCanvas.toDataURL('image/png');
   // #803: 帧内等比适配 —— 固定帧直接拉伸会畸变地理形状（A4 横版帧 1.63:1
   // 对 1.414 裁剪画布横向拉伸 ×1.15；screen 默认无裁剪时窄画布拉伸可达
   // ×1.86，圆形要素变椭圆）。取帧内最大等比矩形并居中。
@@ -1141,14 +1140,15 @@ export async function exportToPDF(
   // V11 W6.2（ADR-0166）：图体矢量优先（svg2pdf 路径嵌入）；无 SVG/转换
   // 失败 → 栅格回退 + 模式回执（调用方披露，不伪矢量）。
   let bodyMode: 'vector' | 'raster' = 'raster';
-  if (options.vectorSvg) {
+  // A title carried by the cover canvas would disappear if a separate SVG replaced it.
+  if (options.vectorSvg && !rasterizeCoverTitle) {
     const { addVectorSvgBody } = await import('./pdf-vector');
     const ok = await addVectorSvgBody(
       doc, options.vectorSvg, placedX, placedY, placedW, placedH);
     bodyMode = ok ? 'vector' : 'raster';
   }
   if (bodyMode === 'raster') {
-    doc.addImage(imgData, 'PNG', placedX, placedY, placedW, placedH);
+    doc.addImage(mainCanvas.toDataURL('image/png'), 'PNG', placedX, placedY, placedW, placedH);
   }
   options.onBodyMode?.(bodyMode);
 

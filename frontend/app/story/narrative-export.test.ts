@@ -5,7 +5,7 @@
  * exportToPDF 多页链跑通：逐章 capture → blob→canvas → pages 参数 →
  * 输出 Blob（落盘产物）。Image/URL 打桩让 blobToCanvas 在 jsdom 可行。
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { exportNarrativePdf, type NarrativePdfChapterInput } from './narrative-export';
 
 const jsdocCalls = { text: [] as string[], addImage: 0, addPage: 0 };
@@ -38,6 +38,11 @@ beforeEach(() => {
   jsdocCalls.addPage = 0;
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
 function fakePngBlob(): Blob {
   return new Blob(['fake-png-bytes'], { type: 'image/png' });
 }
@@ -65,6 +70,21 @@ function stubImagePipeline(): void {
 describe('exportNarrativePdf', () => {
   it('逐章 capture → 多页 PDF 落盘（%PDF 产物 + 页序 + 章节标题）', async () => {
     stubImagePipeline();
+    const drawn = new WeakMap<HTMLCanvasElement, string[]>();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+      const labels: string[] = [];
+      drawn.set(this, labels);
+      return {
+        drawImage: vi.fn(), fillRect: vi.fn(),
+        fillText: (text: string) => labels.push(text),
+      } as unknown as CanvasRenderingContext2D;
+    });
+    const encodedLabels: string[][] = [];
+    const toDataURL = HTMLCanvasElement.prototype.toDataURL;
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(function (this: HTMLCanvasElement, ...args) {
+      encodedLabels.push(drawn.get(this) ?? []);
+      return toDataURL.apply(this, args);
+    });
     const chapters: NarrativePdfChapterInput[] = [
       { id: 'ch-0', title: '概览' },
       { id: 'ch-1', title: '热点分析' },
@@ -89,12 +109,13 @@ describe('exportNarrativePdf', () => {
     const bytes = new TextDecoder().decode(await blob.arrayBuffer());
     expect(bytes.startsWith('%PDF-1.4')).toBe(true);
     // W9 页契约：pages[0] 为封面（第 1 章）→ 3 章共 3 图 2 次加页；
-    // 每章标题由 exporter 栅格化进页画布（W9 设计），doc.text 只承载
-    // 文档标题/副标题/页脚。
+    // 没有嵌入字体：封面标题与副标题、后续各章标题应在实际编码的画布里。
     expect(jsdocCalls.addImage).toBe(3);
     expect(jsdocCalls.addPage).toBe(2);
-    expect(jsdocCalls.text).toEqual(expect.arrayContaining(['GeoAgent 叙事导出', '3 个章节']));
-    vi.unstubAllGlobals();
+    expect(encodedLabels).toEqual([
+      ['GeoAgent 叙事导出', '3 个章节'], ['热点分析'], ['结论'],
+    ]);
+    expect(jsdocCalls.text.join(' ')).not.toMatch(/[\u3400-\u9fff]/u);
   });
 
   it('空章节列表拒绝导出（诚实失败）', async () => {

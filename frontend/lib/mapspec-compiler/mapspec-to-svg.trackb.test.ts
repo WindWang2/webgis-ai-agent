@@ -67,13 +67,19 @@ describe('export label convergence (Track B, TS twin)', () => {
   });
 
   it('print layout opts into the shared measured font profile', () => {
-    const spec = baseSpec([
+    const base = baseSpec([
       { type: 'Feature', geometry: { type: 'Point', coordinates: [116.0, 39.0] }, properties: { name: '成都小学' } },
     ]);
-    spec.layout.print_layout = {
-      version: 'print_layout.v1',
-      paper: { profile: 'a4_landscape', width_mm: 297, height_mm: 210, orientation: 'landscape' },
-      components: [],
+    const spec = {
+      ...base,
+      layout: {
+        ...base.layout,
+        print_layout: {
+          version: 'print_layout.v1',
+          paper: { profile: 'a4_landscape', width_mm: 297, height_mm: 210, orientation: 'landscape' },
+          components: [],
+        },
+      },
     };
     const svg = mapspecToSvg(spec as never, {
       targetDpi: 72, width: 300, height: 200, padding: 10,
