@@ -19,7 +19,6 @@ from app.services.chat.pi_composition.eligibility import (
 )
 from app.services.chat.pi_composition.receipts import (
     attach_composition_to_response,
-    composition_detail,
 )
 from app.services.chat.pi_composition.tracker import (
     Admission,
@@ -39,7 +38,6 @@ __all__ = [
     "Admission",
     "attach_composition_to_response",
     "classify_tool",
-    "composition_detail",
     "parse_parent_id",
     "peek_tracker",
     "pop_tracker",

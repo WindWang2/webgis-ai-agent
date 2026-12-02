@@ -5,7 +5,7 @@
 
 - 顶层调用零行为变化（无父字段、工具真执行）；
 - 嵌套 id ``<parent>/<n>`` → tracker 父子 + resultAbi.composition 加性键；
-- 未知父（伪造/迟到嵌套 id）→ 按顶层处理（不伪造父子）；
+- 未知父（伪造/迟到嵌套 id）→ 本地 provisional 父占位（fail-closed；不跨会话）；
 - nested mutating → typed ``MUTATING_NESTED_REJECTED``（工具不执行）；
 - 顶层 mutating 不被组合层拒绝（既有闸序负责）；
 - 深度预算 → typed ``COMPOSITION_DEPTH_EXCEEDED``；
@@ -60,7 +60,8 @@ def registry():
     reg._test_hits = hits  # type: ignore[attr-defined]
     yield reg
     for sid in ("sess-c1", "sess-c2", "sess-c3", "sess-c4", "sess-c5",
-                "sess-c6", "sess-comp-dispatch-direct"):
+                "sess-c6", "sess-c7", "sess-c8", "sess-c9",
+                "sess-comp-dispatch-direct"):
         pop_tracker(sid)
 
 
@@ -81,8 +82,8 @@ async def test_top_level_call_unchanged_and_envelope_depth_zero(registry):
     )
     assert not resp.isError, resp.content
     assert registry._test_hits["read"] == [True]
-    comp = (resp.details or {}).get("resultAbi", {}).get("composition")
-    assert comp == {"depth": 0}
+    # R1 P2-3：顶层叶子调用不产生组合键（非嵌套路径逐字节兼容）。
+    assert "composition" not in (resp.details or {}).get("resultAbi", {})
 
 
 @pytest.mark.asyncio
@@ -219,3 +220,66 @@ async def test_failed_nested_call_can_retry_with_same_args(registry):
     tracker = peek_tracker("sess-c7")
     assert tracker is not None
     assert tracker.summary()["nested_failed"] == 2
+
+
+STRICT_TOOL = "comp_test_strict"
+
+
+@pytest.mark.asyncio
+async def test_pump_resolves_proxy_name_before_registration(registry):
+    """R1 P2-1：事件泵按 webgis_execute 的 args.toolName 解析真实身份，
+    嵌套只读长尾调用不被误判 blocked/mutating；无法解析则跳过（HTTP 权威）。"""
+    from app.agent_pi_bridge import _record_composition_event
+
+    registry.register(
+        STRICT_TOOL, "strict",
+        lambda **_: {"success": True, "summary": "ok"},
+        parameters={"type": "object", "properties": {}},
+        side_effect="cacheable_read",
+    )
+    sid = "sess-c8"
+    _record_composition_event(sid, "turn-c8", {
+        "type": "tool_execution_start", "toolCallId": "call_cm",
+        "toolName": "codemode",
+    })
+    _record_composition_event(sid, "turn-c8", {
+        "type": "tool_execution_start", "toolCallId": "call_cm/1",
+        "toolName": "webgis_execute",
+        "args": {"toolName": READ_TOOL, "arguments": {}},
+    })
+    tracker = peek_tracker(sid)
+    assert tracker is not None
+    node = tracker._nodes["call_cm/1"]
+    assert node.name == READ_TOOL          # 代理解析后的真实身份
+    assert not node.provisional
+    # 无 args 的代理 start：跳过注册（不产生误判节点）。
+    _record_composition_event(sid, "turn-c8", {
+        "type": "tool_execution_start", "toolCallId": "call_cm/2",
+        "toolName": "webgis_execute",
+    })
+    assert "call_cm/2" not in tracker._nodes
+
+
+@pytest.mark.asyncio
+async def test_schema_gate_reject_completes_node(registry):
+    """R1 P3-6：admission 放行后被输入闸拒绝 → 节点落 failed，不悬挂 running。"""
+    def _strict(x):
+        return {"success": True, "summary": x}
+
+    registry.register(
+        STRICT_TOOL, "strict", _strict,
+        parameters={"type": "object", "properties": {"x": {"type": "string"}},
+                    "required": ["x"]},
+        side_effect="cacheable_read",
+    )
+    await dispatch_tool(_req("call_comp_t9", READ_TOOL, "sess-c9", "turn-c9"))
+    resp = await dispatch_tool(
+        _req("call_comp_t9/1", STRICT_TOOL, "sess-c9", "turn-c9", args={})
+    )
+    assert resp.isError
+    tracker = peek_tracker("sess-c9")
+    assert tracker is not None
+    summary = tracker.summary()
+    assert summary["nested_failed"] == 1
+    node = tracker._nodes["call_comp_t9/1"]
+    assert node.status == "failed"

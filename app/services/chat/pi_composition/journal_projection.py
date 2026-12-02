@@ -43,7 +43,12 @@ def composition_summary_from_events(
       顶层，绝不伪造）；
     - 状态：started=running；succeeded=ok；failed=failed；无 start 的终态
       计入 ``unknown_completions``（abort 批尾 / 迟到回执）；
-    - ``incomplete``：仍有 running（journal 未闭合的 turn 才可能出现）。
+    - ``settled``：事件序含 ``turn_ended`` → turn 已终局。kernel 只对命中
+      capability / 失败 / 带 ref 的步骤记 start/终态 —— 顶层 vendor 内置工具
+      （codemode）没有 journal 行，其 provisional 占位永远无法闭合；
+      settled turn 按契约全部工具已终态，故 ``incomplete=False``
+      （R1 P2-2：不得把 journal 缺口谎报成未完成）。未 settled 时才按
+      running 计 incomplete。
     """
     nodes: dict[str, dict[str, Any]] = {}   # call_id -> {depth:int, status:str}
     # 两趟扫描：先建树（start 事件，父序无关 —— 父未到先置 provisional
@@ -85,10 +90,12 @@ def composition_summary_from_events(
             node["status"] = "failed"
         # tool_late 是观测事件：保留既有终态，不改写。
 
+    settled = any(str(e.get("kind") or "") == "turn_ended" for e in events)
     depths = {k: int(v["depth"]) for k, v in nodes.items()}
     nested = [k for k, d in depths.items() if d >= 1]
     parents = [k for k, d in depths.items() if d == 0]
-    running = sum(1 for v in nodes.values() if v["status"] == "running")
+    running = 0 if settled else sum(
+        1 for v in nodes.values() if v["status"] == "running")
     summary: dict[str, Any] = {
         "parents": len(parents),
         "parents_cancelled": 0,
@@ -101,6 +108,7 @@ def composition_summary_from_events(
         "output_bytes": 0,
         "wall_ms": 0,
         "incomplete": bool(running),
+        "settled": bool(settled),
         "source": "journal",
     }
     if running:

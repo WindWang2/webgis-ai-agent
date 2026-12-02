@@ -31,9 +31,12 @@ turn 预算（stall 120s / turn 300s / TOOL_TIMEOUT_S+5s）。组合预算（深
 
 vendor v1.7.0 保证：嵌套调用 toolCallId = `<parentToolCallId>/<n>`（nested-tool-calls.ts:187-192），
 事件流显式携带 `parentToolCallId`（mapper 已加性投影 `parent_tool_call_id`）。宿主在
-`_dispatch_tool_bound` 用 `re.fullmatch(r"(.+)/(\d+)", call_id)` 解析 + **父 id 必须已在
-tracker 注册**才认定嵌套；否则按顶层处理（不伪造父子）。深度 = id 中 `/` 段数（纯派生，
-mapper/前端免查 tracker）。
+`_dispatch_tool_bound` + 事件泵 `_record_composition_event` 用
+`re.fullmatch(r"(.+)/(\d+)", call_id)` 解析；父未注册（codemode 等 vendor 内置工具无
+HTTP 回调/竞态窗口）时建 **本地 provisional 父占位**（fail-closed：nested 闸生效；
+不跨会话读数据、不伪造工具身份）。**R1 修订**：早期稿写「未知父→顶层」与实现不符，
+以本节为准。事件泵对 `webgis_execute` 代理名先按 `args.toolName` 解析真实身份
+（R1 P2-1），解析失败则跳过注册由 HTTP 权威裁决。深度 = id 中 `/` 段数（纯派生）。
 
 ## D5 (2026-12-02) 组合资格分类（WP02）
 
@@ -61,8 +64,10 @@ env 值超过硬上限时取硬上限（只能收紧）。超限 = typed 拒绝�
 
 - tracker 是 per-turn 进程内派生态（来源 = dispatch 回调 + vendor id 约定），随
   `_cleanup_turn_state` 清理；非持久账本。
-- journal 重建路径：kernel `begin_step`/tool evidence 事件的 `detail`（≤2KB dict）
-  增加 composition 子对象（additive），让崩溃后/跨 pod 的组合摘要可从既有
-  turn_journal 重建（resume/diagnostics 消费），不加新 event kind。
+- journal 重建路径（**R1 修订**）：不改 kernel detail —— 既有 `causal_id = toolCallId`
+  已足以按 vendor 嵌套 id 重建树（`journal_projection`，只读两趟扫描）。journal
+  行是 capability/失败/ref 门控的投影，重建对 settled turn（`turn_ended` 在场）不把
+  未闭合占位谎报为 `incomplete`。早期稿的 `composition_detail` 注入未采用（已删除，
+  避免死代码）。
 - resultAbi：`details.resultAbi.composition` 加性键（有界；超 4KB 预算先裁 composition）。
 - task_complete：`composition_summary` 加性键（经 turn_stats lambda 注入，mapper 纯投影）。

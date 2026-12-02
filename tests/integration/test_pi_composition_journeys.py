@@ -752,7 +752,11 @@ def main() -> int:
                 active_turn, _run, _sid = active_turn_correlation(sid_j5)
                 if active_turn:
                     tracker = peek_tracker(sid_j5)
-                    if tracker is not None and tracker.envelope_for(parent_id):
+                    # P2-3 后顶层叶子无组合证据键（envelope_for == {}）——
+                    # 就绪判定改用 tracker 内的真实节点存在性。
+                    if tracker is not None and parent_id in getattr(
+                        tracker, "_nodes", {}
+                    ):
                         parent_registered = True
                         break
                 time.sleep(0.1)

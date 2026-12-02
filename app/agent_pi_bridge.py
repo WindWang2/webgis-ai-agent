@@ -520,7 +520,13 @@ def _composition_reject_response(
     except Exception:  # noqa: BLE001 — 指标绝不阻断拒绝返回
         pass
     reason = admission.reason_code
-    if reason == "MUTATING_NESTED_REJECTED":
+    if reason == "NESTED_TOOL_BLOCKED":
+        text = (
+            f"Tool '{tool_name}' is not available inside a nested composition "
+            "(unknown / restricted / currently unavailable tool). Discover it "
+            "first, or call it at the top level."
+        )
+    elif reason == "MUTATING_NESTED_REJECTED":
         text = (
             f"Tool '{tool_name}' mutates state and cannot be called inside a "
             "nested composition (codemode script / nested tool call). Let the "
@@ -550,16 +556,39 @@ def _composition_reject_response(
         )
     else:
         text = f"Composition budget exceeded ({reason}). Call this tool at the top level."
+    details: dict = {
+        "error": reason,
+        "tool": str(tool_name)[:128],
+        "depth": int(admission.depth),
+    }
+    reasons = tuple(getattr(admission, "reasons", ()) or ())
+    if reasons:
+        details["reasons"] = [str(r)[:48] for r in reasons[:4]]
     return PiToolResponse(
         toolCallId=request.toolCallId,
         content=[{"type": "text", "text": text}],
-        details={
-            "error": reason,
-            "tool": str(tool_name)[:128],
-            "depth": int(admission.depth),
-        },
+        details=details,
         isError=True,
     )
+
+
+def _resolve_event_tool_name(event: dict) -> str:
+    """事件流里的工具名 → 组合资格身份（R1 P2-1）。
+
+    ``webgis_execute`` 是扩展侧代理（不在 ToolRegistry）：事件名只是代理，
+    真正的工具在 ``args.toolName``。若按代理名注册，嵌套长尾只读调用会在
+    provisional 父下被误判 blocked/mutating（且缓存拒绝让 HTTP 侧无法纠正）。
+    解析失败（缺 args）→ 返回空串 = 跳过注册，由 HTTP 回调权威裁决。
+    """
+    name = str(event.get("toolName") or "")
+    if name != "webgis_execute":
+        return name
+    args = event.get("args")
+    if isinstance(args, dict):
+        inner = args.get("toolName") or args.get("name")
+        if isinstance(inner, str) and inner:
+            return inner
+    return ""
 
 
 def _record_composition_event(session_id: str, turn_id: str, event: dict) -> None:
@@ -568,7 +597,8 @@ def _record_composition_event(session_id: str, turn_id: str, event: dict) -> Non
     vendor 内置工具（codemode/tool_search）不回调宿主 HTTP 面 —— 其
     tool_execution_start/end 只出现在事件流。顶层调用由此补注册（真实身份），
     内建工具执行中的嵌套调用回调随后即可正确认父（否则被误判顶层，
-    nested mutating 拒绝与聚合预算全部失效）。never-raise。
+    nested mutating 拒绝与聚合预算全部失效）。代理名经 ``args`` 解析为真实
+    工具身份（P2-1）。never-raise。
     """
     try:
         etype = str(event.get("type") or "")
@@ -581,9 +611,11 @@ def _record_composition_event(session_id: str, turn_id: str, event: dict) -> Non
 
         tracker = tracker_for(session_id, turn_id)
         if etype == "tool_execution_start":
-            tracker.register_call(
-                call_id, str(event.get("toolName") or ""), get_tool_registry()
-            )
+            resolved = _resolve_event_tool_name(event)
+            if not resolved:
+                # 代理无法静态解析：不注册（HTTP 回调解出真实身份后权威裁决）。
+                return
+            tracker.register_call(call_id, resolved, get_tool_registry())
         else:
             tracker.complete_call(call_id, ok=not bool(event.get("isError")))
     except Exception:  # noqa: BLE001 — 组合记账绝不阻断事件泵
@@ -791,6 +823,32 @@ async def _dispatch_tool_bound(
         if _comp_admission is not None and not _comp_admission.allowed:
             return _composition_reject_response(request, tool_name, _comp_admission)
 
+    def _comp_complete(
+        result: Any = None, *, ok: bool = True,
+        cancelled: bool = False, error_code: str = "",
+    ) -> None:
+        """组合记账完成（幂等；绝对不阻断 dispatch 主路径）。
+
+        定义在 admission 之后/输入闸之前 —— 任何 admission 已放行但提前
+        返回的路径（schema 闸拒绝等）都能落终态，节点不会悬挂为 running
+        （R1 P3-6）。
+        """
+        if _comp_tracker is None:
+            return
+        try:
+            _bytes = 0
+            slim = getattr(result, "slim_event", None)
+            if slim:
+                _bytes = len(json.dumps(
+                    slim, ensure_ascii=False, default=str).encode("utf-8"))
+            _comp_tracker.complete_call(
+                str(request.toolCallId or ""), ok=ok,
+                output_bytes=_bytes, cancelled=cancelled,
+                error_code=error_code,
+            )
+        except Exception:  # noqa: BLE001
+            logger.debug("[PiBridge] composition complete failed", exc_info=True)
+
     # #1395/#1477 → ADR-0204 D3：capability dispatch bind 已迁入
     # ToolDispatchService.dispatch（唯一调用点，四条 agent 路径同语义）。
     # 本桥不再预检 —— 拒绝经 dispatch 的 typed error 结果原样流达：
@@ -859,6 +917,7 @@ async def _dispatch_tool_bound(
                     "[PiBridge] gate reject plan-mark failed session=%s tool=%s",
                     session_id, tool_name, exc_info=True,
                 )
+            _comp_complete(ok=False, error_code=str(GATE_ERROR_CODE)[:32])
             return PiToolResponse(
                 toolCallId=request.toolCallId,
                 content=[{
@@ -948,27 +1007,6 @@ async def _dispatch_tool_bound(
         if rt_ev is not None:
             _rt_stack.enter_context(bind_turn_evidence(rt_ev))
         t0 = time.monotonic()
-
-        def _comp_complete(
-            result: Any = None, *, ok: bool = True,
-            cancelled: bool = False, error_code: str = "",
-        ) -> None:
-            """组合记账完成（幂等；绝对不阻断 dispatch 主路径）。"""
-            if _comp_tracker is None:
-                return
-            try:
-                _bytes = 0
-                slim = getattr(result, "slim_event", None)
-                if slim:
-                    _bytes = len(json.dumps(
-                        slim, ensure_ascii=False, default=str).encode("utf-8"))
-                _comp_tracker.complete_call(
-                    str(request.toolCallId or ""), ok=ok,
-                    output_bytes=_bytes, cancelled=cancelled,
-                    error_code=error_code,
-                )
-            except Exception:  # noqa: BLE001
-                logger.debug("[PiBridge] composition complete failed", exc_info=True)
 
         try:
             # V5-B: resolve the turn's cancellation token by SESSION from the

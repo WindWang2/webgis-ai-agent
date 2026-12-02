@@ -305,14 +305,23 @@ vendor 保证嵌套调用 `toolCallId = <parentToolCallId>/<n>`
 （`nested-tool-calls.ts` 的 recorder 语义）；事件流显式携带
 `parentToolCallId`。宿主：
 
-- 回调入口（`_dispatch_tool_bound`）用 `re.fullmatch(r"(.+)/(\d+)", id)` 解析
-  父 id，且**父必须已在同 turn/session 的 tracker 注册** —— 否则按顶层处理
-  （未知父/迟到/跨会话伪造一律不认，绝不从模型叙述猜父子）；
+- 回调入口（`_dispatch_tool_bound`）与事件泵（`_record_composition_event`）用
+  `re.fullmatch(r"(.+)/(\d+)", id)` 解析父 id；父未注册时按 vendor id 约定建
+  **本地 provisional 父占位**（`provisional=true`，仅本地树/预算，不读取任何
+  其他会话数据、不伪造工具身份），子调用按嵌套处理 —— **fail-closed**（nested
+  闸与预算对竞态窗口同样生效）。id 由 vendor 构造，模型不能指定父段；provider
+  顶层 id 恰含 `/` 只会得到更保守的嵌套判定。跨会话伪造的父 id 在目标会话里
+  同样只是本地占位，不跨会话读树；
 - SSE 面：`step_start/step_result/step_error` 既有 `parent_tool_call_id` 之外，
   嵌套事件加性携带 `depth`（= id 中 `/` 个数；顶层缺席）；
 - journal 重建：turn_journal 的 `tool_started/tool_succeeded/tool_failed` 以
   `causal_id = toolCallId` 记账 —— `pi_composition.journal_projection` 可仅凭
-  现有事件重建同形摘要（崩溃恢复/跨进程诊断不需要新字段）。
+  现有事件重建同形摘要（崩溃恢复/跨进程诊断不需要新字段）。**journal 是
+  capability/失败/ref 门控的投影**（kernel 只对命中 capability 的步骤记
+  tool_started，终态仅在有 hit/failure/ref 时记）—— 顶层 vendor 内置工具
+  （codemode）可能没有行：重建对 `turn_ended` 在场（settled）的 turn 不把
+  未闭合占位谎报为 `incomplete`（`settled=true`），未 settled 时才按
+  running 计数。
 
 ### 14.2 组合资格（descriptor 视图，非第二注册表）
 
@@ -351,8 +360,10 @@ dispatch 闸序。nested `mutating` 拒绝时的合法出路：组合结束后�
 
 1. **resultAbi.composition**（`details.resultAbi.composition`，返回给 vendor）：
    `{depth, parent_tool_call_id?, children?: {total, ok, failed, cancelled}}`；
-   envelope 超 4 KiB 时先裁 `children`、再整键裁 `composition` ——
-   status/refs/error 恒保留（与 `pi_result_abi._fit_envelope` 同纪律）。
+   只在**嵌套调用**或**有直接子调用的父行**上出现 —— 顶层叶子调用不产生该键
+   （非嵌套路径与 master 逐字节兼容）。envelope 超 4 KiB 时先裁 `children`、
+   再整键裁 `composition` —— status/refs/error 恒保留（与
+   `pi_result_abi._fit_envelope` 同纪律）。
 2. **task_complete.composition_summary**（SSE）：`{parents, parents_cancelled,
    nested_calls, nested_ok, nested_failed, nested_cancelled, nested_rejected,
    unknown_completions, output_bytes, wall_ms, incomplete, incomplete_reason?}`

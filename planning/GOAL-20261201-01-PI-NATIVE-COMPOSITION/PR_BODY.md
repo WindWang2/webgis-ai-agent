@@ -49,9 +49,12 @@ GOAL-20261201-01｜01-PI-NATIVE-COMPOSITION
 
 ## 测试（本地实测，艺术性数据见 planning TESTS.md）
 
-- 新增：33+ 单元（资格/树/预算/边界/receipts/双源/provisional）、9 真实 dispatch
-  集成、7 对抗、2 续作、前端 39 vitest、6 类真实 vendor 旅程（`PI_JOURNEY_E2E=1`）。
-- 回归：`tests/unit -k pi_` 1181 passed；邻接 Pi 批 82/95 passed；前端 `test:ci`。
+- 新增：87 项 Python 测试（43 组合 tracker/资格/预算/双源/provisional/journal
+  重建、27 mapper、9 真实 dispatch 集成、7 对抗、2 续作），6 项前端 vitest
+  （reducer+组件），1 个真实 vendor 旅程套件（7 段：J1-J6 + 纯文本 + 负面控制）。
+- 回归：`tests/unit -k pi_` 1181 passed（4 项既有失败 clean-base 复现）；
+  epoch/g29/stub 邻接旅程全绿；前端 `test:ci` 失败集合与 clean base **完全一致**
+  （12 文件/52 项，均既有；新增 6 项测试全过）。
 - 既有失败（clean base 同命令同集合复现，非本线）：ruff 25（测试文件 F401 等）、
   mypy 1（tenancy）、debt ratchet（god modules 超 slack）、dependency bounds
   （pypdf lock 漂移）、`test_response_model_coverage`、`test_brief_tools` 7、

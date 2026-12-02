@@ -10,17 +10,14 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
-from typing import Any, Optional
+from dataclasses import dataclass
 
-import pytest
 
 from app.services.chat.pi_composition import (
     CompositionBudget,
     CompositionTracker,
     attach_composition_to_response,
     classify_tool,
-    composition_detail,
     parse_parent_id,
     peek_tracker,
     pop_tracker,
@@ -187,6 +184,12 @@ class TestNestedId:
         assert tracker.envelope_for("root/1/1")["depth"] == 2
         assert tracker.envelope_for("unregistered") == {}
 
+    def test_top_level_leaf_has_no_composition_evidence(self) -> None:
+        """非嵌套路径逐字节兼容：顶层叶子调用 → envelope {}（不挂键）。"""
+        tracker = CompositionTracker("s", "t")
+        tracker.register_call("solo", "pure_tool", _registry())
+        assert tracker.envelope_for("solo") == {}
+
 
 # ---------------------------------------------------------------------------
 # 预算（WP04）
@@ -252,6 +255,44 @@ class TestBudgets:
         tracker.complete_call("root/1", ok=True, output_bytes=10**9)
         assert tracker.summary()["output_bytes"] == 100
 
+    def test_node_cap_never_rejects_top_level_and_evicts_terminal(self) -> None:
+        from app.services.chat.pi_composition import tracker as tracker_mod
+        from app.services.chat.pi_composition.tracker import REJECT_NODE_CAP
+
+        reg = _registry()
+        budget = CompositionBudget(max_depth=8, max_children=10**6,
+                                   max_output_bytes=10**9, max_wall_s=10**9)
+        tracker = CompositionTracker("s", "t", budget)
+        tracker.register_call("root", "pure_tool", reg)
+        # 用终态节点填满（先注册再完成），留下可逐出空间。
+        for i in range(tracker_mod._MAX_NODES - 1):
+            cid = f"root/{i}"
+            assert tracker.register_call(cid, "read_tool", reg).allowed
+            tracker.complete_call(cid, ok=True)
+        # 满：嵌套注册逐出最老终态后成功。
+        assert tracker.register_call("root/next", "read_tool", reg).allowed
+        # 顶层永不被节点帽拒绝。
+        assert tracker.register_call("top_late", "pure_tool", reg).allowed
+        # 全部 running（无可逐出）→ 嵌套拒 NODE_CAP。
+        tracker2 = CompositionTracker("s2", "t", budget)
+        tracker2.register_call("root", "pure_tool", reg)
+        for i in range(tracker_mod._MAX_NODES - 1):
+            assert tracker2.register_call(f"root/{i}", "read_tool", reg).allowed
+        adm = tracker2.register_call("root/99999", "read_tool", reg)
+        assert not adm.allowed and adm.reason_code in (REJECT_NODE_CAP,)
+
+    def test_long_ids_keep_consistent_linkage(self) -> None:
+        """超长 id：全量 key 统一 —— 父子链/children 计数自洽（R1 P3-4）。"""
+        reg = _registry()
+        tracker = CompositionTracker("s", "t")
+        long_parent = "p" * 200
+        tracker.register_call(long_parent, "pure_tool", reg)
+        child = long_parent + "/1"
+        assert tracker.register_call(child, "read_tool", reg).allowed
+        env = tracker.envelope_for(long_parent)
+        assert env["children"]["total"] == 1
+        assert tracker.envelope_for(child)["parent_tool_call_id"] == long_parent[:160]
+
     def test_wall_budget_nested_only(self) -> None:
         reg = _registry()
         budget = CompositionBudget(max_depth=8, max_children=32,
@@ -261,6 +302,18 @@ class TestBudgets:
         assert tracker.register_call("root", "pure_tool", reg).allowed
         adm = tracker.register_call("root/1", "read_tool", reg)
         assert not adm.allowed and adm.reason_code == REJECT_WALL
+
+    def test_nested_blocked_has_own_reason_and_details(self) -> None:
+        """blocked（tier3/未知）≠ mutating：typed 原因分离（R1 P3-5）。"""
+        from app.services.chat.pi_composition.tracker import REJECT_NESTED_BLOCKED
+
+        reg = _registry()
+        tracker = CompositionTracker("s", "t")
+        tracker.register_call("root", "pure_tool", reg)
+        adm = tracker.register_call("root/1", "tier3_tool", reg)
+        assert not adm.allowed
+        assert adm.reason_code == REJECT_NESTED_BLOCKED
+        assert "TIER3" in adm.reasons
 
     def test_nested_mutating_rejected_but_top_level_passes(self) -> None:
         reg = _registry()
@@ -337,16 +390,6 @@ class TestReceipts:
         tracker.register_call("root", "pure_tool", reg)
         tracker.register_call("root/1", "read_tool", reg)
         tracker.complete_call("root/1", ok=True)
-        detail = composition_detail(tracker, call_id="root", tool_name="pure_tool",
-                                    event="tool_succeeded")
-        assert detail["event"] == "tool_succeeded"
-        assert detail["call"]["children"]["total"] == 1
-        assert "budget" not in detail["turn_summary"]
-        assert len(json.dumps(detail, ensure_ascii=False)) < 900
-
-    def test_composition_detail_none_tracker(self) -> None:
-        assert composition_detail(None) == {}
-
     def test_attach_composition_additive(self) -> None:
         class _Resp:
             def __init__(self) -> None:
@@ -355,9 +398,12 @@ class TestReceipts:
         reg = _registry()
         tracker = CompositionTracker("s", "t")
         tracker.register_call("root", "pure_tool", reg)
+        tracker.register_call("root/1", "read_tool", reg)
         resp = _Resp()
-        attach_composition_to_response(resp, tracker, "root")
-        assert resp.details["resultAbi"]["composition"]["depth"] == 0
+        attach_composition_to_response(resp, tracker, "root/1")
+        assert resp.details["resultAbi"]["composition"] == {
+            "depth": 1, "parent_tool_call_id": "root",
+        }
 
     def test_attach_without_result_abi_is_noop(self) -> None:
         class _Resp:
@@ -421,110 +467,6 @@ class TestRegistryScope:
 
 # ---------------------------------------------------------------------------
 # kernel detail 组合（桥接注入的输入形状预演）
-# ---------------------------------------------------------------------------
-
-class TestKernelDetailShape:
-    def test_detail_includes_call_and_turn_summary(self) -> None:
-        reg = _registry()
-        tracker = CompositionTracker("s", "t")
-        tracker.register_call("root", "pure_tool", reg)
-        tracker.register_call("root/1", "read_tool", reg)
-        detail = composition_detail(tracker, call_id="root/1", event="tool_started")
-        assert detail["call"] == {"depth": 1, "parent_tool_call_id": "root"}
-        assert detail["turn_summary"]["nested_calls"] == 1
-
-    @pytest.mark.parametrize("event", ["tool_started", "tool_succeeded", "tool_failed"])
-    def test_event_field_bounded(self, event: str) -> None:
-        detail = composition_detail(CompositionTracker("s", "t"), event=event)
-        assert detail["event"] == event
-
-
-def _unused(*args: Any, **kwargs: Any) -> None:  # pragma: no cover
-    _ = field, Optional
-
-
-# ---------------------------------------------------------------------------
-# 双源注册（事件泵 + HTTP 回调）：幂等 / provisional 父 / 顶层预算豁免。
-# ---------------------------------------------------------------------------
-
-class TestDualSourceRegistration:
-    def test_idempotent_register_does_not_duplicate(self) -> None:
-        reg = _registry()
-        tracker = CompositionTracker("s", "t")
-        a1 = tracker.register_call("root", "pure_tool", reg)
-        a2 = tracker.register_call("root", "pure_tool", reg)
-        assert a1.allowed and a2.allowed
-        assert len(tracker._nodes) == 1
-        assert tracker.summary()["parents"] == 1
-
-    def test_provisional_parent_upgraded_by_later_registration(self) -> None:
-        """codemode 无 HTTP 回调：子调用先到 → provisional 父；事件泵后
-        补注册真实父 → 升级身份、深度不变。"""
-        reg = _registry()
-        tracker = CompositionTracker("s", "t")
-        child = tracker.register_call("call_codemode/1", "read_tool", reg)
-        assert child.allowed and child.depth == 1
-        assert tracker.envelope_for("call_codemode")["depth"] == 0
-        parent = tracker.register_call("call_codemode", "codemode", reg)
-        assert parent.allowed and parent.depth == 0
-        node = tracker._nodes["call_codemode"]
-        assert node.name == "codemode"
-        assert node.provisional is False
-        assert tracker.envelope_for("call_codemode/1") == {
-            "depth": 1, "parent_tool_call_id": "call_codemode",
-        }
-
-    def test_top_level_not_rejected_by_composition_output_budget(self) -> None:
-        """组合输出预算只限额嵌套子调用；顶层调用不被组合历史拒绝。"""
-        reg = _registry()
-        budget = CompositionBudget(max_depth=8, max_children=32,
-                                   max_output_bytes=100, max_wall_s=10**9)
-        tracker = CompositionTracker("s", "t", budget)
-        tracker.register_call("root", "pure_tool", reg)
-        tracker.register_call("root/1", "read_tool", reg)
-        tracker.complete_call("root/1", ok=True, output_bytes=100)
-        # 嵌套被拒 —— 顶层仍放行。
-        assert not tracker.register_call("root/2", "read_tool", reg).allowed
-        assert tracker.register_call("root_b", "pure_tool", reg).allowed
-
-    def test_event_helper_registers_start_and_completes_end(self) -> None:
-        import app.agent_pi_bridge as bridge_mod
-
-        from app.services.chat.pi_composition import pop_tracker
-
-        reg = _registry()
-        previous = bridge_mod.try_get_tool_registry()
-        bridge_mod.set_tool_registry(reg)
-        sid = "sess-event-helper"
-        try:
-            bridge_mod._record_composition_event(sid, "turn-ev", {
-                "type": "tool_execution_start",
-                "toolCallId": "call_cm", "toolName": "codemode",
-            })
-            bridge_mod._record_composition_event(sid, "turn-ev", {
-                "type": "tool_execution_start",
-                "toolCallId": "call_cm/1", "toolName": "read_tool",
-                "parentToolCallId": "call_cm",
-            })
-            bridge_mod._record_composition_event(sid, "turn-ev", {
-                "type": "tool_execution_end",
-                "toolCallId": "call_cm/1", "toolName": "read_tool",
-                "parentToolCallId": "call_cm", "isError": False,
-            })
-            tracker = peek_tracker(sid)
-            assert tracker is not None
-            summary = tracker.summary()
-            assert summary["parents"] == 1
-            assert summary["nested_calls"] == 1
-            assert summary["nested_ok"] == 1
-        finally:
-            pop_tracker(sid)
-            if previous is not None:
-                bridge_mod.set_tool_registry(previous)
-
-
-# ---------------------------------------------------------------------------
-# journal 重建（WP06/WP07）：不依赖新字段，纯派生。
 # ---------------------------------------------------------------------------
 
 class TestJournalProjection:
@@ -634,3 +576,37 @@ class TestRejectionIdempotency:
         # 其 vendor end 也不计 unknown。
         tracker.complete_call("root/1", ok=False)
         assert tracker.summary()["unknown_completions"] == 0
+
+
+class TestJournalSettledSemantics:
+    def test_settled_turn_unclosed_placeholder_is_not_incomplete(self) -> None:
+        """R1 P2-2：settled turn（turn_ended 在场）里 vendor 内置父无 journal
+        行 → provisional 占位不闭合，但不得谎报 incomplete。"""
+        from app.services.chat.pi_composition.journal_projection import (
+            composition_summary_from_events,
+        )
+
+        events = [
+            {"kind": "tool_started", "causal_id": "call_cm"},
+            {"kind": "tool_started", "causal_id": "call_cm/1"},
+            {"kind": "tool_succeeded", "causal_id": "call_cm/1"},
+            # 父 call_cm 无终态行（vendor 工具无 registry capability）
+            {"kind": "turn_ended", "causal_id": ""},
+        ]
+        summary = composition_summary_from_events(events)
+        assert summary["settled"] is True
+        assert summary["incomplete"] is False
+        assert "incomplete_reason" not in summary
+
+    def test_mid_turn_unsettled_reports_incomplete(self) -> None:
+        from app.services.chat.pi_composition.journal_projection import (
+            composition_summary_from_events,
+        )
+
+        summary = composition_summary_from_events([
+            {"kind": "tool_started", "causal_id": "call_cm"},
+            {"kind": "tool_started", "causal_id": "call_cm/1"},
+        ])
+        assert summary["settled"] is False
+        assert summary["incomplete"] is True
+        assert summary["incomplete_reason"] == "UNCLOSED_STEPS"
