@@ -607,25 +607,34 @@ function stableKeyOf(payload: unknown): string {
   return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
 }
 
+const ALLOWED_G40_OPS = new Set(["path", "circle", "rect", "polygon", "polyline", "line"]);
+
 function g40PrimitiveSvg(p: SymbolPrimitiveLike): string {
-  const attrs = `fill="${p.fill ?? "none"}"`;
-  const opAttr = (p.opacity ?? 1) < 1 ? ` fill-opacity="${p.opacity}"` : "";
+  // F-FE-01: fill / stroke / path d (and other attrs) must go through
+  // escapeSvgAttr, matching swatchSvgString / Python _esc. colorOverride is
+  // applied as `fill` by the caller and is escaped here before interpolation.
+  if (!ALLOWED_G40_OPS.has(p.op)) return "";
+  const attrs = `fill="${escapeSvgAttr(p.fill ?? "none")}"`;
+  const opAttr = (p.opacity ?? 1) < 1 ? ` fill-opacity="${escapeSvgAttr(p.opacity)}"` : "";
   if (p.op === "path" && p.d) {
-    const d = p.d.map((c) => c.join(" ")).join(" ");
-    return `<path d="${d}" ${attrs}${opAttr}${p.stroke && p.stroke !== "none" ? ` stroke="${p.stroke}" stroke-width="${p.stroke_width ?? 1}"` : ""}/>`;
+    const d = escapeSvgAttr(p.d.map((c) => c.join(" ")).join(" "));
+    const stroke = p.stroke && p.stroke !== "none"
+      ? ` stroke="${escapeSvgAttr(p.stroke)}" stroke-width="${escapeSvgAttr(p.stroke_width ?? 1)}"`
+      : "";
+    return `<path d="${d}" ${attrs}${opAttr}${stroke}/>`;
   }
   if (p.op === "circle") {
-    return `<circle cx="${p.cx}" cy="${p.cy}" r="${p.r}" ${attrs}${opAttr}/>`;
+    return `<circle cx="${escapeSvgAttr(p.cx)}" cy="${escapeSvgAttr(p.cy)}" r="${escapeSvgAttr(p.r)}" ${attrs}${opAttr}/>`;
   }
   if (p.op === "rect") {
-    return `<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" ${attrs}${opAttr}/>`;
+    return `<rect x="${escapeSvgAttr(p.x)}" y="${escapeSvgAttr(p.y)}" width="${escapeSvgAttr(p.w)}" height="${escapeSvgAttr(p.h)}" ${attrs}${opAttr}/>`;
   }
   if (p.op === "polygon" || p.op === "polyline") {
-    const pts = (p.points ?? []).map((q) => `${q[0]},${q[1]}`).join(" ");
+    const pts = escapeSvgAttr((p.points ?? []).map((q) => `${q[0]},${q[1]}`).join(" "));
     return `<${p.op} points="${pts}" ${attrs}${opAttr}/>`;
   }
   if (p.op === "line") {
-    return `<line x1="${p.x}" y1="${p.y}" x2="${(p.x ?? 0) + (p.w ?? 0)}" y2="${(p.y ?? 0) + (p.h ?? 0)}" stroke="${p.stroke ?? "#000"}" stroke-width="${Math.max(p.stroke_width ?? 1, 0.1)}"/>`;
+    return `<line x1="${escapeSvgAttr(p.x)}" y1="${escapeSvgAttr(p.y)}" x2="${escapeSvgAttr((p.x ?? 0) + (p.w ?? 0))}" y2="${escapeSvgAttr((p.y ?? 0) + (p.h ?? 0))}" stroke="${escapeSvgAttr(p.stroke ?? "#000")}" stroke-width="${escapeSvgAttr(Math.max(p.stroke_width ?? 1, 0.1))}"/>`;
   }
   return "";
 }
