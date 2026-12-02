@@ -154,7 +154,14 @@ class TestVerifyPng:
         ))
         content = next(r for r in result.rows if r.check == "png_nonblank")
         assert content.ok is False and content.severity == "warning"
-        assert result.ok is True  # 结构有效；内容缺失是显式披露，不伪造非空
+        assert result.ok is True  # 通用预览：结构有效；内容缺失是显式披露
+        strict = verify_export_artifact("png", bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
+            "890000000a49444154789c6360000002000100ffff03000006000557bfabd400"
+            "00000049454e44ae426082"
+        ), require_nonblank=True)
+        assert strict.ok is False
+        assert next(row for row in strict.rows if row.check == "png_nonblank").severity == "error"
 
     def test_fake_png_fails(self):
         result = verify_export_artifact("png", b"not a png at all")
@@ -247,14 +254,14 @@ class TestVerifyPdf:
         buf = io.BytesIO()
         writer.write(buf)
         result = verify_export_artifact("pdf", buf.getvalue())
-        assert result.ok is True
+        assert result.ok is False
         pages = next(r for r in result.rows if r.check == "pdf_pages")
         assert pages.ok and pages.detail.get("pages") == 1
-        # 空白页无文本层 —— 如实披露（文本层为空是 warning，不是失败）。
+        # 空白页无文本层且无内容流/图像 —— 不是可交付地图，必须阻断。
         text = next(r for r in result.rows if r.check == "pdf_text_layer")
-        assert text.ok is False
-        assert text.detail.get("text_chars") == 0
-        assert text.severity == "warning"
+        assert text.ok is False and text.severity == "warning"
+        content = next(r for r in result.rows if r.check == "pdf_content_present")
+        assert content.ok is False and content.severity == "error"
 
     def test_corrupt_pdf_fails(self):
         result = verify_export_artifact("pdf", b"%PDF-1.4 broken")

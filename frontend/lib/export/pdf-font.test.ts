@@ -21,6 +21,8 @@ const TTF_LIKE_B64 = (() => {
   return btoa(s);
 })();
 
+const REAL_FONT_B64 = readFileSync('public/fonts/NotoSansSC-Regular-subset.ttf').toString('base64');
+
 afterEach(() => {
   __setPublicationFontCacheForTests(undefined);
   vi.unstubAllGlobals();
@@ -31,15 +33,15 @@ describe('loadPublicationFontB64（ADR-0157 P3）', () => {
     const fetchMock = vi.fn((_url: unknown) =>
       Promise.resolve({
         ok: true,
-        arrayBuffer: async () => Uint8Array.from(atob(TTF_LIKE_B64), (c) => c.charCodeAt(0)).buffer,
+        arrayBuffer: async () => Uint8Array.from(atob(REAL_FONT_B64), (c) => c.charCodeAt(0)).buffer,
       } as unknown as Response),
     );
     vi.stubGlobal('fetch', fetchMock);
     const b64 = await loadPublicationFontB64();
-    expect(b64).toBe(TTF_LIKE_B64);
+    expect(b64).toBe(REAL_FONT_B64);
     // 缓存：第二次不发起 fetch
     const again = await loadPublicationFontB64();
-    expect(again).toBe(TTF_LIKE_B64);
+    expect(again).toBe(REAL_FONT_B64);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).toContain('/fonts/');
   });
@@ -72,16 +74,16 @@ describe('loadPublicationFontB64（ADR-0157 P3）', () => {
       .mockResolvedValueOnce({
         ok: true,
         arrayBuffer: async () =>
-          Uint8Array.from(atob(TTF_LIKE_B64), (c) => c.charCodeAt(0)).buffer,
+          Uint8Array.from(atob(REAL_FONT_B64), (c) => c.charCodeAt(0)).buffer,
       } as unknown as Response);
     vi.stubGlobal('fetch', fetchMock);
 
     expect(await loadPublicationFontB64()).toBeNull();
-    expect(await loadPublicationFontB64()).toBe(TTF_LIKE_B64);
+    expect(await loadPublicationFontB64()).toBe(REAL_FONT_B64);
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
     // 成功入缓存后：第三次不再发起 fetch（计数不增长）。
-    expect(await loadPublicationFontB64()).toBe(TTF_LIKE_B64);
+    expect(await loadPublicationFontB64()).toBe(REAL_FONT_B64);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

@@ -33,6 +33,22 @@ const OPEN_END = /[（《「『【〔〈“‘([{]$/;
 const measured = { fontProfile: profile(), maxWidth: 100, fontSize: 10 };
 
 describe('measured label typography', () => {
+  it('bounds the rendered ascent and descent in the measured box', () => {
+    const layout = measureLabelLayout('Ag', { fontProfile: profile(), fontSize: 12 });
+    expect(layout.height).toBeGreaterThanOrEqual(layout.ascent - layout.descent);
+    expect(layout.baselineOffset).toBeGreaterThanOrEqual(layout.ascent);
+    expect(layout.lineExtent).toBeGreaterThanOrEqual(layout.ascent - layout.descent);
+  });
+
+  it('matches Python token boundaries for slash, underscore, plus and dash runs', () => {
+    for (const text of ['foo/bar', 'foo_bar', 'foo+bar', 'foo—bar']) {
+      const result = wrapLabelTextLayout(text, {
+        fontProfile: profile(), maxWidth: 30, maxLines: 5, fontSize: 10,
+      });
+      expect(result.lines).toEqual(['foo', text[3], 'bar']);
+    }
+  });
+
   it('rejects label text above the hard code-unit budget', () => {
     expect(() => iterGraphemes('中'.repeat(MAX_LABEL_CODE_POINTS + 1))).toThrow(/code units/);
     expect(() => measureLabelLayout('中'.repeat(MAX_LABEL_CODE_POINTS + 1), measured)).toThrow(/code units/);

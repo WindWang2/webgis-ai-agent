@@ -31,6 +31,11 @@ python -m fontTools.subset noto-static.ttf --text-file=charset.txt -o NotoSansSC
 cmap 7547 码位。导出路径必须用真实 `cmap`/`hmtx` 或渲染器度量，不能把
 “字体已加载”当作“所有文字均可读”。
 
+`metrics-v1.json` 是同一字体的确定性 advance manifest（90,652 bytes），由
+`python scripts/generate_cartographic_font_metrics.py` 生成、
+`--check` 校验；Python font authority 与 TS `label-font-profile.ts` 共享它，
+避免浏览器与后端采用不同估宽。
+
 ## 消费方与跨格式合同
 
 1. **前端 PDF**：`frontend/public/fonts/` 同字节副本。`pdf-font.ts` 只有在实际

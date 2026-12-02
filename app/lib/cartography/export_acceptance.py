@@ -278,7 +278,7 @@ def _checksum(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def _verify_png(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
+def _verify_png(data: bytes, *, require_nonblank: bool = False) -> Tuple[ArtifactCheckRow, ...]:
     rows: List[ArtifactCheckRow] = []
     sig_ok = data[:8] == b"\x89PNG\r\n\x1a\n"
     rows.append(ArtifactCheckRow("png_signature", sig_ok))
@@ -313,7 +313,8 @@ def _verify_png(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
             nonblank = any(low != high for low, high in extrema)
             rows.append(ArtifactCheckRow(
                 "png_nonblank", nonblank,
-                {"sampled_extrema": extrema}, severity="warning"))
+                {"sampled_extrema": extrema},
+                severity="error" if require_nonblank else "warning"))
     except Exception as exc:  # noqa: BLE001 — 内容无法验证时披露，不伪造通过
         rows.append(ArtifactCheckRow(
             "png_content", False, {"error": str(exc)[:160]}, severity="warning"))
@@ -439,12 +440,34 @@ def _verify_pdf(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
             "pdf_pages", 0 < page_count <= _PDF_MAX_PAGES,
             {"pages": page_count}))
         text_chars = 0
+        image_objects = 0
+        content_bytes = 0
         for page in reader.pages[:8]:  # 有界文本抽样（前 8 页）
             try:
                 extracted = page.extract_text() or ""
             except Exception:  # noqa: BLE001 — 单页抽取失败按 0 计
                 extracted = ""
             text_chars += len(extracted.strip())
+            try:
+                contents = page.get_contents()
+                if contents is not None:
+                    content_bytes += len(contents.get_data())
+            except Exception:  # noqa: BLE001 — 内容流不可读按 0 计
+                pass
+            try:
+                resources = page.get("/Resources") or {}
+                xobjects = resources.get("/XObject") or {}
+                if hasattr(xobjects, "items"):
+                    image_objects += sum(
+                        1 for obj in xobjects.values()
+                        if getattr(obj, "get_object", lambda: obj)().get("/Subtype") == "/Image"
+                    )
+            except Exception:  # noqa: BLE001 — 资源不可读按 0 计
+                pass
+        rows.append(ArtifactCheckRow(
+            "pdf_content_present", text_chars > 0 or image_objects > 0 or content_bytes > 0,
+            {"text_chars": text_chars, "image_objects": image_objects,
+             "content_bytes": content_bytes}))
         rows.append(ArtifactCheckRow(
             "pdf_text_layer", text_chars > 0,
             {"text_chars": text_chars,
@@ -465,7 +488,9 @@ def _verify_pdf(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
 _MAGIC_BYTES_MAX = 4 * 1024 * 1024
 
 
-def verify_export_artifact(format_: str, data: bytes) -> ArtifactVerification:
+def verify_export_artifact(
+    format_: str, data: bytes, *, require_nonblank: bool = False,
+) -> ArtifactVerification:
     """对实际产物字节做结构实测（纯函数；不写盘、不虚构）。
 
     未知格式 / 空载荷 → ok=False（诚实失败，不猜格式）。
@@ -474,7 +499,7 @@ def verify_export_artifact(format_: str, data: bytes) -> ArtifactVerification:
     data = bytes(data or b"")
     checksum = _checksum(data)
     if format_ == "png":
-        rows = _verify_png(data)
+        rows = _verify_png(data, require_nonblank=require_nonblank)
     elif format_ == "svg":
         rows = _verify_svg(data)
     elif format_ == "pdf":

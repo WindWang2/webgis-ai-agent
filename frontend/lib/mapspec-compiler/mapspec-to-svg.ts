@@ -43,7 +43,10 @@ export interface MapSpecToSvgOptions {
 }
 
 import { computeOversampleBoost, resolveOversampledTileGrid, mercY } from "../map-kit/oversample";
-import { wrapLabelMultilingual, type Box } from "@/lib/label-geometry";
+import {
+  measureLabelLayout, wrapLabelMultilingual, wrapLabelTextLayout, type Box,
+} from "@/lib/label-geometry";
+import { bundledLabelFontProfile } from "@/lib/label-font-profile";
 import type { ObstacleBox } from "./label-obstacles";
 import {
   extractComponentObstacles,
@@ -806,6 +809,7 @@ function compileMapSpecToSvgBody(
 
   // W6：确定性标签碰撞模式（v1.1 additive；缺省关闭 —— legacy 输出不变）。
   const collisionMode = mapspec?.layout?.labels?.collision === "deterministic";
+  const measuredLabels = collisionMode && Boolean(mapspec?.layout?.print_layout);
   // MINOR-8：spec labels.maxLabels 生效（显式入参语义归后端 publication 链；
   // 本孪生按 spec 值收敛预算，≤ MAX_LABELS_PER_EXPORT 封顶）。
   const specMaxLabels = Number(mapspec?.layout?.labels?.maxLabels);
@@ -1487,7 +1491,8 @@ function compileMapSpecToSvgBody(
         const fontSize = fmtNum(baseSize * dpiScale);
         const color = escapeSvgAttr(resolvePaintValue(paint["text-color"] ?? layout["text-color"] ?? paint["labelColor"] ?? layout["labelColor"], props, "#000000"));
         const opacity = escapeSvgAttr(fmtNum(Number(resolvePaintValue(paint["text-opacity"] ?? layout["text-opacity"] ?? paint["labelOpacity"] ?? layout["labelOpacity"], props, 1))));
-        const fontRaw = layout["text-font"] ?? paint["text-font"] ?? "sans-serif";
+        const fontRaw = layout["text-font"] ?? paint["text-font"]
+          ?? (measuredLabels ? "Noto Sans SC Embedded, Noto Sans CJK SC, sans-serif" : "sans-serif");
         const fontFamily = escapeSvgAttr(Array.isArray(fontRaw) ? fontRaw.join(", ") : fontRaw);
 
         const rawAnchor = String(layout["text-anchor"] ?? paint["text-anchor"] ?? "center");
@@ -1574,13 +1579,37 @@ function compileMapSpecToSvgBody(
           // Track B（M9，Python 孪生同构）：折行（≈8em，13 窄字符位，≤2 行，
           // CJK 按字/拉丁按词）。15-59 字名折行截尾 → 补发 wrapped 口径
           // 诊断（R3 评审：静默丢字必须披露；>60 已由上方 fitLabel 覆盖）。
-          const wrapLines = wrapLabelMultilingual(String(rawText), 13, 2);
-          const wrappedLen = wrapLines.reduce((n, ln) => n + Array.from(ln).length, 0);
-          if (wrappedLen < Array.from(String(rawText)).length) {
-            options.onDiagnostic?.(
-              "label_truncated",
-              `layer=${layer.id} wrapped-drop len=${Array.from(String(rawText)).length}`,
-            );
+          let wrapLines: string[];
+          if (measuredLabels) {
+            const measuredWrap = wrapLabelTextLayout(String(rawText), {
+              fontProfile: bundledLabelFontProfile,
+              fontSize: baseSize * dpiScale,
+              maxWidth: baseSize * dpiScale * 8,
+              maxLines: 2,
+              wrapMode: "auto",
+            });
+            wrapLines = measuredWrap.lines;
+            if (measuredWrap.truncated) {
+              options.onDiagnostic?.(
+                "label_truncated",
+                `layer=${layer.id} measured-wrap-drop len=${Array.from(String(rawText)).length}`,
+              );
+            }
+            if (measuredWrap.missingGlyphs.length) {
+              options.onDiagnostic?.(
+                "glyph_or_sprite_missing",
+                `layer=${layer.id} glyphs=${measuredWrap.missingGlyphs.join(",")}`,
+              );
+            }
+          } else {
+            wrapLines = wrapLabelMultilingual(String(rawText), 13, 2);
+            const wrappedLen = wrapLines.reduce((n, ln) => n + Array.from(ln).length, 0);
+            if (wrappedLen < Array.from(String(rawText)).length) {
+              options.onDiagnostic?.(
+                "label_truncated",
+                `layer=${layer.id} wrapped-drop len=${Array.from(String(rawText)).length}`,
+              );
+            }
           }
           const collText = wrapLines.join("\n");
           let lkind: "point" | "line" | "polygon" = "point";
@@ -1644,6 +1673,9 @@ function compileMapSpecToSvgBody(
               opacity,
               fontFamily,
               haloWidth,
+              haloClearance: Number(haloWidth ?? 0) / 2,
+              letterSpacing: Number(layout["text-letter-spacing"] ?? 0) * dpiScale,
+              lineHeight: Number(layout["text-line-height"] ?? 1.2),
               haloColor,
               haloOpacity,
               importance,
@@ -1758,6 +1790,9 @@ function compileMapSpecToSvgBody(
         y: r.y as number,
         angle: r.angle as number,
         fontSize: r.fontPx as number,
+        letterSpacing: r.letterSpacing as number | undefined,
+        lineHeight: r.lineHeight as number | undefined,
+        halo: r.haloClearance as number | undefined,
         priority: rankOf.get(i) ?? i,
         hidden: r.hidden as boolean | undefined,
         pinned: r.pinned as boolean | undefined,
@@ -1769,6 +1804,7 @@ function compileMapSpecToSvgBody(
       [0, 0, scaledWidth, scaledHeight],
       labelBudget,
       solveObstacles,
+      measuredLabels ? { fontProfile: bundledLabelFontProfile } : undefined,
     );
     // G16（R1-P2）：失效/应用/冲突披露 —— 与 Python 孪生（mapspec_to_svg.py
     // 同名段）逐码对齐：orphan（目标不在当前数据，绝不渲染）、stale
@@ -1811,10 +1847,21 @@ function compileMapSpecToSvgBody(
       const r = byId.get(p.id)!;
       const fs = r.fontPx;
       const lines = String(r.text).split("\n");
+      const measuredLayout = measuredLabels
+        ? measureLabelLayout(String(r.text), {
+            fontProfile: bundledLabelFontProfile,
+            fontSize: fs,
+            letterSpacing: Number(r.letterSpacing ?? 0),
+            lineHeight: Number(r.lineHeight ?? 1.2),
+            halo: Number(r.haloClearance ?? 0),
+          })
+        : null;
       // G16：受控 callout —— 锚点 → 标签盒边引线（Python 孪生同式；
       // 不参与碰撞 —— 端点可解释：要素锚点与标签盒边）。
       if (r.callout === true) {
-        const [wc, hc] = estimateLabelBox(r.text, fs);
+        const [wc, hc] = measuredLayout
+          ? [measuredLayout.width, measuredLayout.height]
+          : estimateLabelBox(r.text, fs);
         const bx1 = r.kind === "point" ? p.x : p.x - wc / 2;
         const by1 = r.kind === "point" ? p.y : p.y - hc / 2;
         const axC = Number(r.anchorX ?? r.x), ayC = Number(r.anchorY ?? r.y);
@@ -1839,25 +1886,25 @@ function compileMapSpecToSvgBody(
         );
       }
       let tx: number, ty: number, anchor: string, baseline: string, transform = "";
+      let lineStep = 1.2 * fs;
       if (r.kind === "point") {
-        // 渲染映射：求解盒左下角 → 基线 y（上升部补偿）—— Python 孪生同式。
-        // 多行：盒高（行数口径）参与基线补偿，行距 1.2em。
-        const h = estimateLabelBox(r.text, fs)[1];
         tx = p.x;
-        ty = p.y + h - 0.25 * fs;
+        ty = measuredLayout ? p.y + measuredLayout.baselineOffset : p.y + estimateLabelBox(r.text, fs)[1] - 0.25 * fs;
+        if (measuredLayout) lineStep = measuredLayout.lineExtent;
         anchor = "start";
         baseline = "auto";
       } else {
         tx = p.x;
         ty = p.y;
+        if (measuredLayout) lineStep = measuredLayout.lineExtent;
         anchor = "middle";
         baseline = "central";
         transform = p.angle !== 0 ? ` transform="rotate(${fmtNum(p.angle)} ${fmtNum(p.x)} ${fmtNum(p.y)})"` : "";
       }
       const lineY = (k: number, n: number): number =>
         r.kind === "point"
-          ? ty + k * 1.2 * fs
-          : ty + (k - (n - 1) / 2) * 1.2 * fs;
+          ? ty + k * lineStep
+          : ty + (k - (n - 1) / 2) * lineStep;
       // 多行 tspan（每行绝对 y，fmtNum 确定性）；单行保持既有无 tspan 形态。
       const textBody =
         lines.length === 1

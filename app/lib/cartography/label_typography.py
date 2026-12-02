@@ -32,7 +32,9 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from app.lib.cartography.font_metrics import FontProfile, iter_graphemes
+from app.lib.cartography.font_metrics import (
+    MAX_MEASURE_CODE_POINTS, FontProfile, iter_graphemes,
+)
 
 # ── 点标注 8 方位候选序（GIS 惯例：右上最优，代价 = 序号）────────────────
 DECLUTTER_CANDIDATE_OFFSETS: Tuple[Tuple[float, float], ...] = (
@@ -417,6 +419,11 @@ def wrap_label_multilingual(
 
 # ── Measured grapheme-safe layout (opt-in; legacy defaults above stay frozen) ──
 
+def _validate_label_text_bound(text: str) -> None:
+    if len(text) > MAX_MEASURE_CODE_POINTS:
+        raise ValueError(f"label text exceeds {MAX_MEASURE_CODE_POINTS} code points")
+
+
 _ALIGNMENTS = {"start", "center", "end", "left", "right"}
 _BASELINES = {"alphabetic", "top", "middle", "bottom", "hanging", "ideographic"}
 _OPEN_PUNCTUATION = frozenset("（《「『【〔〈“‘([{")
@@ -445,6 +452,8 @@ class LabelLayoutResult:
     width: float
     height: float
     line_height: float
+    line_extent: float
+    baseline_offset: float
     ascent: float
     descent: float
     alignment: str
@@ -702,7 +711,13 @@ def _make_layout_result(
         letter_spacing=letter_spacing,
     ), 6) for line in lines)
     width = max(widths, default=0.0) + 2.0 * halo
-    height = len(lines) * font_size * line_height + 2.0 * halo
+    ascent = (font_profile.ascent / font_profile.upem * font_size
+              if font_profile is not None else font_size)
+    descent = (font_profile.descent / font_profile.upem * font_size
+               if font_profile is not None else 0.0)
+    line_extent = max(font_size * line_height, ascent - descent)
+    height = len(lines) * line_extent + 2.0 * halo
+    baseline_offset = ascent + max(0.0, (line_extent - (ascent - descent)) / 2.0)
     missing = font_profile.missing_glyphs(source_text) if font_profile is not None else ()
     reasons = list(font_profile.fallback_reasons) if font_profile is not None else []
     if missing:
@@ -715,10 +730,10 @@ def _make_layout_result(
         width=round(width, 6),
         height=round(height, 6),
         line_height=line_height,
-        ascent=(font_profile.ascent / font_profile.upem * font_size
-                if font_profile is not None else font_size),
-        descent=(font_profile.descent / font_profile.upem * font_size
-                 if font_profile is not None else 0.0),
+        line_extent=round(line_extent, 6),
+        baseline_offset=round(baseline_offset, 6),
+        ascent=ascent,
+        descent=descent,
         alignment=alignment,
         baseline=baseline,
         halo=halo,
@@ -785,6 +800,7 @@ def measure_label_layout(
     baseline: str = "alphabetic",
 ) -> LabelLayoutResult:
     """Measure explicit newline-separated lines with full typography metadata."""
+    _validate_label_text_bound(text)
     _validate_layout_options(
         max_width=1.0, font_size=font_size, min_font_size=None,
         shrink_step=1.0, line_height=line_height, halo=halo,
@@ -890,6 +906,7 @@ def wrap_label_text_layout(
     stepped shrinking is attempted only to preserve semantic text; it never
     goes below that floor. Any residual omission is returned in ``omitted_text``.
     """
+    _validate_label_text_bound(text)
     _validate_layout_options(
         max_width=max_width, font_size=font_size, min_font_size=min_font_size,
         shrink_step=shrink_step, line_height=line_height, halo=halo,

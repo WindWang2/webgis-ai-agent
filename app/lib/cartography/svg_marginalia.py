@@ -62,7 +62,10 @@ def render_frame_border(width: float, height: float, *, margin: float = CHROME_M
 
 def render_north_arrow(cx: float, cy: float, *, size: float = 44.0,
                        color: str = "#2563eb",
-                       bearing: float = 0.0) -> str:
+                       bearing: float = 0.0,
+                       font_family: str = "sans-serif",
+                       font_size: float = 12.0,
+                       font_weight: str = "bold") -> str:
     """指北针（(cx, cy) 为中心；三角+半影+N）。
 
     ``bearing``（度）：地图方位角 —— 组级 ``rotate(-bearing, cx, cy)`` 使 N
@@ -89,7 +92,7 @@ def render_north_arrow(cx: float, cy: float, *, size: float = 44.0,
         f'<g class="chrome-north-arrow"{transform}>'
         f'<polygon points="{_fmt(cx)},{_fmt(top)} {_fmt(cx)},{_fmt(bottom)} {_fmt(cx - half + 6)},{_fmt(mid)}" fill="{c}" />'
         f'<polygon points="{_fmt(cx)},{_fmt(top)} {_fmt(cx)},{_fmt(bottom)} {_fmt(cx + half - 6)},{_fmt(mid)}" fill="#ffffff" stroke="{c}" stroke-width="1" />'
-        f'<text x="{_fmt(cx)}" y="{_fmt(cy + h / 2.0 - 2.0)}" font-family="sans-serif" font-size="12" font-weight="bold" fill="{c}" text-anchor="middle">N</text>'
+        f'<text x="{_fmt(cx)}" y="{_fmt(cy + h / 2.0 - 2.0)}" font-family="{escape_svg_text(font_family)}" font-size="{_fmt(font_size)}" font-weight="{escape_svg_text(font_weight)}" fill="{c}" text-anchor="middle">N</text>'
         f"</g>"
     )
 
@@ -140,7 +143,10 @@ def meters_per_pixel(bounds: List[float], canvas_width: float) -> Optional[float
 
 
 def render_scale_bar(x: float, y: float, bounds: List[float], canvas_width: float, *,
-                     target_px: float = 120.0, color: str = "#1e293b") -> str:
+                     target_px: float = 120.0, color: str = "#1e293b",
+                     font_family: str = "sans-serif",
+                     font_size: float = 10.0,
+                     font_weight: str = "600") -> str:
     """比例尺：按中心纬度地面分辨率取整洁距离（projection-aware）。
 
     Mercator 高纬放大在中心纬度口径内部分抵消；3D 视角另有
@@ -161,7 +167,7 @@ def render_scale_bar(x: float, y: float, bounds: List[float], canvas_width: floa
         f'<line x1="{_fmt(x)}" y1="{_fmt(y - 6)}" x2="{_fmt(x)}" y2="{_fmt(y)}" stroke="{c}" stroke-width="2" />'
         f'<line x1="{_fmt(mid)}" y1="{_fmt(y - 4)}" x2="{_fmt(mid)}" y2="{_fmt(y)}" stroke="{c}" stroke-width="1.5" />'
         f'<line x1="{_fmt(x + length_px)}" y1="{_fmt(y - 6)}" x2="{_fmt(x + length_px)}" y2="{_fmt(y)}" stroke="{c}" stroke-width="2" />'
-        f'<text x="{_fmt(mid)}" y="{_fmt(y - 10)}" font-family="sans-serif" font-size="10" font-weight="600" fill="{c}" text-anchor="middle">{escape_svg_text(meters[1])}</text>'
+        f'<text x="{_fmt(mid)}" y="{_fmt(y - 10)}" font-family="{escape_svg_text(font_family)}" font-size="{_fmt(font_size)}" font-weight="{escape_svg_text(font_weight)}" fill="{c}" text-anchor="middle">{escape_svg_text(meters[1])}</text>'
         f"</g>"
     )
 

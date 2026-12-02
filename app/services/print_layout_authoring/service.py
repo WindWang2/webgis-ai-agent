@@ -592,7 +592,7 @@ def _typography_artifact_verification(
     fmt: str, payload: bytes, receipt: Dict[str, Any],
 ) -> ArtifactVerification:
     """既有产物实测 + 有界排版证据行（不新建验收体系）。"""
-    base = verify_export_artifact(fmt, payload)
+    base = verify_export_artifact(fmt, payload, require_nonblank=True)
     rows = list(base.rows)
     boxes = receipt.get("component_boxes_mm") or {}
     for text in (receipt.get("text") or [])[:32]:
@@ -680,6 +680,13 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
                 "code": "PRINT_LAYOUT_NOT_CONFIGURED",
                 "message": "authoring plan required before paper export"}
     dpi_i = int(clamp_dpi(dpi))
+    authoring_report = validate_authoring(mapspec, plan, dpi=dpi_i, page_id=page_id)
+    if not authoring_report["ok"]:
+        return {
+            "success": False, "status": "blocked",
+            "code": "PRINT_LAYOUT_VALIDATION_FAILED",
+            "issues": authoring_report["errors"][:32],
+        }
     pw, ph = _paper_for(plan, page_id)
     if fmt == "png":
         try:
@@ -749,6 +756,13 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
     manifest["checksum"] = hashlib.sha256(payload).hexdigest()
     verification = _typography_artifact_verification(fmt, payload, receipt)
     manifest["verification"] = verification.to_dict()
+    if not verification.ok:
+        return {
+            "success": False, "status": "blocked",
+            "code": "ARTIFACT_VERIFICATION_FAILED",
+            "message": "rendered artifact failed content or typography verification",
+            "verification": verification.to_dict(),
+        }
     artifact = {"bytes": payload, "media_type": media, "extension": ext,
                 "manifest": manifest}
     from app.services.mixed_map_export import persist_mixed_export

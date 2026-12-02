@@ -168,6 +168,14 @@ def validate_authoring(mapspec: Dict[str, Any], plan: Dict[str, Any], *,
             if layout["status"] == "blocked":
                 errors.append({"code": "TEXT_OVERFLOW_BLOCKED", "component_id": cid,
                                "message": "text does not fit; policy=block"})
+            elif layout["status"] == "expanded":
+                errors.append({
+                    "code": "TEXT_OVERFLOW_EXPANDED", "component_id": cid,
+                    "message": (
+                        f"text needs {layout['expanded_height_mm']}mm but frame is "
+                        f"{frame.get('height')}mm; enlarge the frame or reflow explicitly"
+                    ),
+                })
             if layout["truncated"]:
                 errors.append({"code": "TEXT_TRUNCATED", "component_id": cid,
                                "message": "text content was truncated"})
@@ -191,6 +199,14 @@ def validate_authoring(mapspec: Dict[str, Any], plan: Dict[str, Any], *,
                 errors.append({"code": lp.get("code") or "PRINT_LEGEND_BLOCKED",
                                "component_id": cid,
                                "message": "legend cannot fit; export would lose entries"})
+            elif lp.get("status") == "expanded":
+                errors.append({
+                    "code": "PRINT_LEGEND_OVERFLOW_EXPANDED", "component_id": cid,
+                    "message": (
+                        f"legend needs {lp.get('needed_height_mm')}mm but frame is "
+                        f"{frame.get('height')}mm; enlarge the frame or enable continuation"
+                    ),
+                })
             elif not lp.get("complete"):
                 errors.append({"code": "PRINT_LEGEND_INCOMPLETE", "component_id": cid,
                                "message": "legend entries would be dropped"})

@@ -33,6 +33,18 @@ def test_measured_profile_uses_real_advances_for_viewport_rejection() -> None:
     assert wide.stats["missing_glyph_labels"] == 0
 
 
+def test_halo_clearance_is_part_of_collision_box() -> None:
+    profile = get_bundled_font_profile()
+    label = CollisionLabel(
+        id="halo", text="A", kind="point", x=10.0, y=50.0,
+        font_size=12.0, halo=10.0,
+    )
+    result = solve_export_labels(
+        [label], [0.0, 0.0, 25.0, 100.0], font_profile=profile,
+    )
+    assert result.placements[0].status == "suppressed"
+
+
 def test_measured_profile_emits_bounded_missing_glyph_diagnostic() -> None:
     result = solve_export_labels(
         [_label("学校😀")], [0.0, 0.0, 100.0, 100.0],

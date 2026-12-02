@@ -4,7 +4,9 @@ from __future__ import annotations
 import pytest
 from PIL import ImageFont
 
-from app.lib.cartography.font_metrics import BUNDLED_FONT_PATH, FontMetricsAuthority
+from app.lib.cartography.font_metrics import (
+    BUNDLED_FONT_PATH, MAX_MEASURE_CODE_POINTS, FontMetricsAuthority,
+)
 from app.lib.cartography.label_typography import (
     estimate_label_box,
     fit_label_text,
@@ -29,6 +31,21 @@ def _width(text: str, size: float, spacing: float = 0.0) -> float:
     return sum(font.getlength(ch) / 100 for ch in text) + spacing * max(0, len(text) - 1)
 
 
+def test_measured_vertical_box_contains_ascent_and_descent(profile) -> None:
+    layout = measure_label_layout("Ag", font_size=12, font_profile=profile)
+    assert layout.height >= layout.ascent - layout.descent
+    assert layout.baseline_offset >= layout.ascent
+    assert layout.line_extent >= layout.ascent - layout.descent
+
+
+def test_measured_apis_enforce_text_budget_without_a_font_profile() -> None:
+    text = "A" * (MAX_MEASURE_CODE_POINTS + 1)
+    with pytest.raises(ValueError, match="code points"):
+        measure_label_layout(text)
+    with pytest.raises(ValueError, match="code points"):
+        wrap_label_text_layout(text, max_width=10, max_lines=2)
+
+
 def test_legacy_defaults_remain_byte_for_byte_compatible() -> None:
     assert estimate_label_box("ABCD", 12.0) == pytest.approx((28.8, 14.4))
     assert estimate_label_box("A中\n北京", 12.0) == pytest.approx((24.0, 28.8))
@@ -47,7 +64,8 @@ def test_measured_box_uses_font_metrics_and_layout_metadata(profile) -> None:
         line_height=1.4, halo=2.0,
     )
     assert width == pytest.approx(_width(text, 17.0, 0.75) + 4.0, abs=1e-3)
-    assert height == pytest.approx(17.0 * 1.4 + 4.0)
+    expected_extent = max(17.0 * 1.4, profile.ascent / profile.upem * 17.0 - profile.descent / profile.upem * 17.0)
+    assert height == pytest.approx(expected_extent + 4.0)
     layout = measure_label_layout(
         text, font_size=17.0, font_profile=profile, letter_spacing=0.75,
         line_height=1.4, halo=2.0, rotation_deg=30.0,
@@ -182,7 +200,7 @@ def test_explicit_newlines_and_empty_text_have_deterministic_layout(profile) -> 
     assert result.truncated is True and result.overflow is True
     assert result.omitted_text == "\n"
     empty = wrap_label_text_layout("", max_width=100, font_size=10, font_profile=profile)
-    assert empty.lines == ("",) and empty.height == 12.0
+    assert empty.lines == ("",) and empty.height == empty.line_extent
     assert empty.truncated is False and empty.omitted_text == ""
 
 

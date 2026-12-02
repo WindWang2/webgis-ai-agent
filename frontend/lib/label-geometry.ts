@@ -303,6 +303,8 @@ export interface MeasuredLabelLayout {
   width: number;
   height: number;
   lineHeight: number;
+  lineExtent: number;
+  baselineOffset: number;
   ascent: number;
   descent: number;
   alignment: LabelAlignment;
@@ -364,6 +366,7 @@ const CLOSE_PUNCTUATION = new Set([...'，。、；：？！）》」』】〕�
 const NUMBER_UNIT = /^[+-]?(?:\d+(?:[.,]\d+)*)(?:\s*(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*))?$/;
 const BARE_NUMBER = /^[+-]?(?:\d+(?:[.,]\d+)*)$/;
 const UNIT = /^(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*)$/;
+const WORD_RE = /[+-]?(?:\d+(?:[.,]\d+)*)(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*)?|[^\W\d_]+(?:[-'’][^\W\d_]+)*[0-9]*|[^\s]/gu;
 
 interface Token { text: string; start: number; end: number }
 
@@ -391,19 +394,32 @@ function tokenizeParagraph(paragraph: string, base: number): Token[] {
   while (cursor < graphemes.length) {
     const start = offsets[cursor];
     let end = offsets[cursor + 1];
+    let splitWords = false;
     if (/^\s+$/u.test(graphemes[cursor])) {
       cursor += 1;
       while (cursor < graphemes.length && /^\s+$/u.test(graphemes[cursor])) end = offsets[++cursor];
     } else if (wideGrapheme(graphemes[cursor]) || OPEN_PUNCTUATION.has(graphemes[cursor]) || CLOSE_PUNCTUATION.has(graphemes[cursor])) {
       cursor += 1;
     } else {
+      splitWords = true;
       cursor += 1;
       while (cursor < graphemes.length && !/^\s+$/u.test(graphemes[cursor]) &&
         !wideGrapheme(graphemes[cursor]) && !OPEN_PUNCTUATION.has(graphemes[cursor]) && !CLOSE_PUNCTUATION.has(graphemes[cursor])) {
         end = offsets[++cursor];
       }
     }
-    raw.push({ text: paragraph.slice(start, end), start: base + start, end: base + end });
+    if (splitWords) {
+      const run = paragraph.slice(start, end);
+      for (const match of run.matchAll(WORD_RE)) {
+        const matchStart = start + (match.index ?? 0);
+        raw.push({
+          text: match[0], start: base + matchStart,
+          end: base + matchStart + match[0].length,
+        });
+      }
+    } else {
+      raw.push({ text: paragraph.slice(start, end), start: base + start, end: base + end });
+    }
   }
   const coherent: Token[] = [];
   for (let i = 0; i < raw.length; i += 1) {
@@ -484,7 +500,11 @@ function makeMeasuredLayout(
   const measurements = lines.map(line => measureText(line, profile, fontSize, config.letterSpacing));
   const lineWidths = measurements.map(item => item.width);
   const width = Math.max(0, ...lineWidths) + 2 * config.halo;
-  const height = lines.length * fontSize * config.lineHeight + 2 * config.halo;
+  const ascent = profile.identity.ascent / profile.identity.upem * fontSize;
+  const descent = profile.identity.descent / profile.identity.upem * fontSize;
+  const lineExtent = Math.max(fontSize * config.lineHeight, ascent - descent);
+  const height = lines.length * lineExtent + 2 * config.halo;
+  const baselineOffset = ascent + Math.max(0, (lineExtent - (ascent - descent)) / 2);
   const missingGlyphs = [...new Set([
     ...(profile.missingGlyphs?.(sourceText) ?? []),
     ...measurements.flatMap(item => item.missingGlyphs ?? []),
@@ -500,8 +520,10 @@ function makeMeasuredLayout(
     box: config.rotationDeg === 0 ? [0, 0, width, height] : centeredBox(0, 0, width, height, config.rotationDeg),
     fontSize: config.fontSize, appliedFontSize: fontSize, width, height,
     lineHeight: config.lineHeight,
-    ascent: profile.identity.ascent / profile.identity.upem * fontSize,
-    descent: profile.identity.descent / profile.identity.upem * fontSize,
+    lineExtent,
+    baselineOffset,
+    ascent,
+    descent,
     alignment: config.alignment, baseline: config.baseline, halo: config.halo,
     rotationDeg: config.rotationDeg, fontIdentity: identity, missingGlyphs,
     fallbackUsed: Boolean(profile.fallbackUsed || missingGlyphs.length || measurements.some(item => item.fallbackUsed)),

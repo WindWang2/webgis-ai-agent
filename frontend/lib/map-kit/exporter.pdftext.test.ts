@@ -137,9 +137,9 @@ function createDeps(): ExportDeps {
 
 describe('PDF 文本层（ADR-0157 P3：CJK 子集嵌入）', () => {
   it('字体可用 → CJK 标题进 doc.text 真文本层 + pdf_cjk_font_embedded 披露', async () => {
-    // 模拟字体已加载（base64 注入，绕过网络）；TTF 头 + padding。
+    // 模拟字体已加载（base64 注入，绕过网络）；使用真实 bundled font。
     __setPublicationFontCacheForTests(
-      btoa(String.fromCharCode(0, 1, 0, 0) + 'fontdata'.padEnd(8, '\0')),
+      readFileSync('public/fonts/NotoSansSC-Regular-subset.ttf').toString('base64'),
     );
     const { fake, calls } = makeJsPdfMock({ withFontApi: true });
     currentFake = fake;

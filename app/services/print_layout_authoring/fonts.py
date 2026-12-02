@@ -280,7 +280,7 @@ def check_glyphs(text: str, font_id: str, weight: str = "normal",
         return []
     missing: List[str] = []
     for ch in text:
-        if ch.isspace() or ch in "\n\r\t":
+        if ch.isspace() or unicodedata.category(ch) in {"Mn", "Me", "Cf", "Cc"}:
             continue
         if ord(ch) not in cmap and ch not in missing:
             missing.append(ch)

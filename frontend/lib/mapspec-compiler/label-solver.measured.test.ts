@@ -37,6 +37,12 @@ describe('measured export label collision', () => {
     expect(wide.stats.missing_glyph_labels).toBe(0);
   });
 
+  it('includes halo clearance in the collision box', () => {
+    const haloLabel = { ...label('A'), halo: 20 };
+    const result = solveExportLabels([haloLabel], [0, 0, 25, 100], 400, undefined, measured);
+    expect(result.placements[0].status).toBe('suppressed');
+  });
+
   it('emits typed missing glyph diagnostics', () => {
     const result = solveExportLabels([label('学校😀')], [0, 0, 100, 100], 400, undefined, measured);
     expect(result.diagnostics?.[0]).toMatchObject({

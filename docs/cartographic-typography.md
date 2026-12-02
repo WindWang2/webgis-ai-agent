@@ -60,6 +60,11 @@ The opt-in measured APIs support:
   alignment, baseline and rotated AABB metadata;
 - bounded caches and hard text/font input budgets.
 
+`metrics-v1.json` is the reproducible advance manifest shared by the Python
+font authority and the browser SVG label profile. It is generated and checked
+with `scripts/generate_cartographic_font_metrics.py`; both sides use the same
+pinned font hash and advances.
+
 The current measurement is horizontal advance only. It does not implement
 full OpenType shaping, kerning, locale-specific line breaking or a complete
 UAX #29 grapheme segmentation algorithm.

@@ -219,6 +219,38 @@ def test_default_title_requests_an_available_embedded_weight():
     assert resolved["issues"] == [], "默认标题不应请求内置字体不存在的 bold"
 
 
+def test_validate_authoring_blocks_expanded_text_without_frame_change():
+    plan = empty_print_layout()
+    title = next(c for c in plan["components"] if c["id"] == "title")
+    title["frame"] = {"x": 15.0, "y": 10.0, "width": 20.0, "height": 5.0}
+    title["text"] = {"mode": "literal", "value": LONG_TITLE}
+    title["typography"]["overflow_policy"] = "expand"
+    report = validate_authoring(_mapspec(with_plan=False), plan)
+    assert report["ok"] is False
+    assert any(issue["code"] == "TEXT_OVERFLOW_EXPANDED" for issue in report["errors"])
+
+
+def test_legend_entry_budget_blocks_instead_of_silent_slice():
+    content = {
+        "title": "超限图例", "unit": "", "notes": [],
+        "entries": [
+            {"label": f"类别{i}", "color": "#225588", "kind": "class"}
+            for i in range(257)
+        ],
+        "entries_total": 257, "truncated": True,
+        "has_nodata": False, "has_out_of_range": False,
+        "proportional_samples": [], "canonicals": [],
+    }
+    plan = layout_legend(
+        content, {"columns": 2, "continuation": "expand"},
+        {"width": 110, "height": 40}, {"size_pt": 9}, 300,
+    )
+    assert plan["status"] == "blocked"
+    assert plan["code"] == "PRINT_LEGEND_ENTRY_BUDGET"
+    assert plan["entries_total"] == 257
+    assert plan["entries_rendered"] == 0
+
+
 def test_t03_units_golden_parity_and_four_planes():
     corpus = units_corpus()
     stored = json.loads(GOLDEN_UNITS.read_text(encoding="utf-8"))
@@ -350,6 +382,10 @@ def test_t07_long_cjk_latin_wrap_real_lines_no_truncation():
                          if t["component_id"] == "title")
     assert int(_g34_attrs(svg, "title")["data-g34-lines"]) == len(receipt_title["lines"])
     assert receipt_title["lines"] == r["lines"] or len(receipt_title["lines"]) >= 2
+
+
+def test_print_font_coverage_ignores_semantic_marks():
+    assert check_glyphs("e\u0301 A\uFE0F", "noto-sans-sc-embedded") == []
 
 
 def test_t08_missing_glyph_and_unavailable_weight_are_explicit():
@@ -772,6 +808,8 @@ def test_t24_atomic_align_distribute_lock_and_undo():
 def test_t25_validate_authoring_reports_real_lines_and_legend_completeness():
     doc = _mapspec()
     plan = doc["layout"]["print_layout"]
+    legend_component = next(c for c in plan["components"] if c["id"] == "legend")
+    legend_component["frame"] = {"x": 15.0, "y": 120.0, "width": 110.0, "height": 80.0}
     report = validate_authoring(doc, plan, dpi=300)
     assert report["ok"], report["errors"]
     title = next(c for c in report["components"] if c["component_id"] == "title")
@@ -969,6 +1007,8 @@ def test_t37_validate_authoring_applies_page_overrides():
     """带 page_id 校验必须用页级生效组件；收窄后的溢出不能放行。"""
     doc = _mapspec()
     plan = doc["layout"]["print_layout"]
+    legend_component = next(c for c in plan["components"] if c["id"] == "legend")
+    legend_component["frame"] = {"x": 15.0, "y": 120.0, "width": 110.0, "height": 80.0}
     title = next(c for c in plan["components"] if c["id"] == "title")
     plan["atlas"] = {"pages": [{
         "page_id": "main", "enabled": True, "order": 0,

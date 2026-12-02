@@ -665,6 +665,9 @@ def _render_authored_chrome(
                 float(box.get("y") or 0.0) + float(box.get("height") or 0.0) * 0.6,
                 eff, float(rect.get("width") or canvas_w),
                 target_px=mm_to_canvas_units(30.0, dpi),
+                font_family=str(draw.get("font_family") or "sans-serif"),
+                font_size=float(draw.get("font_size_units") or 10.0),
+                font_weight=str(draw.get("font_weight") or "600"),
             )
         elif kind == "north_arrow":
             box = draw.get("box") or {}
@@ -672,6 +675,9 @@ def _render_authored_chrome(
                 float(box.get("x") or 0.0) + float(box.get("width") or 0.0) / 2.0,
                 float(box.get("y") or 0.0) + float(box.get("height") or 0.0) / 2.0,
                 bearing=_view_bearing(mapspec),
+                font_family=str(draw.get("font_family") or "sans-serif"),
+                font_size=float(draw.get("font_size_units") or 12.0),
+                font_weight=str(draw.get("font_weight") or "bold"),
             )
         elif kind == "graticule":
             fragment = _render_graticule(geo_bounds, project, lines=6)
@@ -2968,6 +2974,12 @@ def compile_mapspec_to_svg_detailed(
                                             float(_pb[0]) - float(_pa[0]),
                                         ))
                                     _anchors = [(float(x), float(y), _lang0)]
+                                _label_letter_spacing = _safe_float(
+                                    layout.get("text-letter-spacing") or 0.0, 0.0
+                                ) * dpi_scale
+                                _label_line_height = _safe_float(
+                                    layout.get("text-line-height") or 1.2, 1.2
+                                )
                                 for _ai, (_ax, _ay, _alang) in enumerate(_anchors):
                                     _id_suffix = "" if _ai == 0 else f"-r{_ai}"
                                     # R1-P2：非 pin 的手工偏移对确定性求解 =
@@ -3004,6 +3016,9 @@ def compile_mapspec_to_svg_detailed(
                                         "opacity": opacity,
                                         "font_family": font_family,
                                         "halo_w": halo_w,
+                                        "halo_clearance": float(halo_w or 0.0) / 2.0,
+                                        "letter_spacing": _label_letter_spacing,
+                                        "line_height": _label_line_height,
                                         "halo_color": halo_color,
                                         "halo_opacity": halo_opacity,
                                         # G16（R1-P1）：身份按宿主原始层
@@ -3223,6 +3238,9 @@ def compile_mapspec_to_svg_detailed(
                         id=r["id"], text=r["text"], kind=r["kind"],
                         x=r["x"], y=r["y"], angle=r["angle"],
                         font_size=r["font_px"], priority=_rank_of[i],
+                        letter_spacing=float(r.get("letter_spacing") or 0.0),
+                        line_height=float(r.get("line_height") or 1.2),
+                        halo=float(r.get("halo_clearance") or 0.0),
                         hidden=r.get("hidden"),
                         pinned=r.get("pinned"),
                         offset_em=r.get("offset_em"),
@@ -3297,16 +3315,32 @@ def compile_mapspec_to_svg_detailed(
                     )
                 _fs = r["font_px"]
                 _lines = r["text"].split("\n")
+                _measured_layout = None
+                if _measured_font_profile is not None:
+                    _measured_layout = measure_label_layout(
+                        r["text"], font_size=_fs,
+                        font_profile=_measured_font_profile,
+                        letter_spacing=float(r.get("letter_spacing") or 0.0),
+                        line_height=float(r.get("line_height") or 1.2),
+                        halo=float(r.get("halo_clearance") or 0.0),
+                    )
                 if r["kind"] == "point":
-                    # 渲染映射：求解盒左下角 → 基线 y（上升部补偿），文本
-                    # 起排 —— 盒与可见字形对齐；TS 侧同式（差分 fixtures 锁定）。
-                    # 多行：盒高（estimate 行数口径）参与基线补偿，行距 1.2em。
-                    _h = _estimate_collision_box(r["text"], _fs)[1]
-                    _tx, _ty = p.x, p.y + _h - 0.25 * _fs
-                    _anchor, _baseline, _transform = "start", "auto", ""
+                    # 渲染映射：求解盒左下角 → 首行基线；实测 profile 使用
+                    # 字体 ascent/descent 与 line extent，legacy 保持原口径。
+                    if _measured_layout is not None:
+                        _h = _measured_layout.height
+                        _ty = p.y + _measured_layout.baseline_offset
+                        _line_step = _measured_layout.line_extent
+                    else:
+                        _h = _estimate_collision_box(r["text"], _fs)[1]
+                        _ty = p.y + _h - 0.25 * _fs
+                        _line_step = 1.2 * _fs
+                    _tx, _anchor, _baseline, _transform = p.x, "start", "auto", ""
                 else:
                     _tx, _ty = p.x, p.y
                     _anchor, _baseline = "middle", "central"
+                    _line_step = (_measured_layout.line_extent if _measured_layout is not None
+                                  else 1.2 * _fs)
                     _transform = (
                         f' transform="rotate({_fmt_num(p.angle)} {_fmt_num(p.x)} {_fmt_num(p.y)})"'
                         if p.angle != 0.0 else ""
@@ -3315,8 +3349,8 @@ def compile_mapspec_to_svg_detailed(
                 def _line_y(k: int, n: int) -> float:
                     # point：首行基线 + k×1.2em；line/polygon：行组中心对齐。
                     if r["kind"] == "point":
-                        return _ty + k * 1.2 * _fs
-                    return _ty + (k - (n - 1) / 2.0) * 1.2 * _fs
+                        return _ty + k * _line_step
+                    return _ty + (k - (n - 1) / 2.0) * _line_step
 
                 def _text_body() -> str:
                     if len(_lines) == 1:

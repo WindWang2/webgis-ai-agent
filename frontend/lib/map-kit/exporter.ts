@@ -1003,12 +1003,13 @@ async function preparePublicationPdf(
     ? publicationGlyphCoverage(fontB64, options.requiredText ?? '')
     : { status: 'unverified', missing: [] };
   if (coverage.status === 'missing') document.setFont('helvetica', 'normal');
+  const requiresUnicode = hasNonWinAnsiChars(options.requiredText ?? '');
   return {
     document,
     fontEmbedded,
     glyphCoverage: coverage.status,
     missingGlyphs: coverage.missing,
-    textReady: fontEmbedded && coverage.status !== 'missing',
+    textReady: fontEmbedded && (!requiresUnicode || coverage.status === 'verified'),
   };
 }
 

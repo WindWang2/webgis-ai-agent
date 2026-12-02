@@ -291,6 +291,7 @@ def read_legend_content(mapspec: Dict[str, Any],
         "notes": notes[:4],
         "entries": entries[:MAX_LEGEND_ENTRIES],
         "entries_total": len(entries),
+        "truncated": len(entries) > MAX_LEGEND_ENTRIES,
         "has_nodata": has_nodata or any(e["kind"] == "nodata" for e in entries),
         "has_out_of_range": out_of_range_seen or any(
             e["kind"] == "out_of_range" for e in entries),
@@ -333,6 +334,13 @@ def layout_legend(
     entries: List[Dict[str, Any]] = [
         dict(entry) for entry in (content.get("entries") or []) if isinstance(entry, dict)
     ]
+    if content.get("truncated"):
+        return {
+            "status": "blocked", "code": "PRINT_LEGEND_ENTRY_BUDGET",
+            "entries_total": int(content.get("entries_total") or len(entries)),
+            "entries_rendered": 0, "columns": columns, "boxes": [],
+            "notes": content.get("notes") or [],
+        }
     total = len(entries)
     col_w_mm = (frame_w - column_gap_mm * (columns - 1)) / columns
     if col_w_mm <= 1.0:

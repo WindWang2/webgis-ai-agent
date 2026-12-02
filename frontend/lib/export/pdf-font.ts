@@ -57,7 +57,11 @@ async function loadUncached(): Promise<string | null> {
     if (buf.byteLength < 12) return null;
     const magic = new DataView(buf).getUint32(0);
     if (magic !== 0x00010000 && magic !== 0x74727565 /* 'true' */) return null;
-    return arrayBufferToBase64(buf);
+    const b64 = arrayBufferToBase64(buf);
+    // Magic alone accepts truncated/corrupt fixtures. Parse the Unicode cmap
+    // before caching so a bad proxy response cannot poison the whole session.
+    if (publicationGlyphCoverage(b64, 'A').status === 'unverified') return null;
+    return b64;
   } catch {
     return null;
   }

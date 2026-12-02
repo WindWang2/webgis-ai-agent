@@ -585,14 +585,14 @@ def empty_print_layout(paper_profile: str = "a4_landscape") -> Dict[str, Any]:
     portrait = height > width
     content_width = width - 30.0 if portrait else 180.0
     if portrait:
-        map_frame = PrintFrameMm(x=10.0, y=34.0, width=width - 20.0, height=height - 93.0)
-        legend_y = height - 57.0
-        legend_frame = PrintFrameMm(x=15.0, y=legend_y, width=width - 110.0, height=14.0)
+        map_frame = PrintFrameMm(x=10.0, y=34.0, width=width - 20.0, height=height - 100.0)
+        legend_y = height - 60.0
+        legend_frame = PrintFrameMm(x=15.0, y=legend_y, width=width - 110.0, height=36.0)
         scale_frame = PrintFrameMm(x=width - 87.0, y=legend_y, width=72.0, height=12.0)
         attribution_y = height - 15.0
     else:
-        map_frame = PrintFrameMm(x=10.0, y=34.0, width=277.0, height=150.0)
-        legend_frame = PrintFrameMm(x=15.0, y=186.0, width=110.0, height=14.0)
+        map_frame = PrintFrameMm(x=10.0, y=34.0, width=277.0, height=110.0)
+        legend_frame = PrintFrameMm(x=15.0, y=150.0, width=110.0, height=36.0)
         scale_frame = PrintFrameMm(x=210.0, y=186.0, width=72.0, height=12.0)
         attribution_y = 198.0
     plan = PrintLayoutV1(
