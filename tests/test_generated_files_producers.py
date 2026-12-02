@@ -817,3 +817,57 @@ async def test_delivery_group_ticket_serves_primary_member(producers_env):
     redeem = await client.get(mint.json()["ticket_url"])
     assert redeem.status_code == 200, redeem.text
     assert redeem.content == primary
+
+
+async def test_pre_mint_corruption_rejected(producers_env):
+    """R3 P2：事先损坏/替换的字节不得被 mint 锚定后放行。
+
+    (a) delivery receipt 声明 sha 与磁盘不符 → mint 409（权威完整性）；
+    (b) temporal 权威 checksum 与磁盘不符 → detail 显式 mismatch → mint 409。
+    """
+    import hashlib as _hashlib
+
+    from app.models.db_model import AnalysisTask
+    from app.services import export_paths
+    from app.services.data_delivery import store as delivery_store
+
+    client = producers_env["client"]
+    sync_factory = producers_env["sync_factory"]
+
+    # (a) delivery：receipt sha 是原始字节，磁盘被替换。
+    delivery_id = "c" * 32
+    directory = delivery_store.final_dir(delivery_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    original = b"original-member-bytes"
+    (directory / "tampered.csv").write_bytes(b"tampered-member-bytes")
+    delivery_store.write_receipt(directory, {
+        "delivery_id": delivery_id, "job_id": "666", "status": "completed",
+        "format": "csv", "filename": "tampered",
+        "members": [{"path": "tampered.csv", "role": "data",
+                     "bytes": len(original),
+                     "sha256": _hashlib.sha256(original).hexdigest()}],
+        "content_sha256": _hashlib.sha256(original).hexdigest(),
+    })
+    with sync_factory() as db:
+        db.add(AnalysisTask(
+            id=666, task_type="data_delivery", status="completed",
+            session_id="sess-anon", owner_token="anon-token-1",
+            parameters={"delivery_id": delivery_id, "format": "csv",
+                        "filename": "tampered"}))
+        db.commit()
+    corrupt_mint = await client.post(
+        MINT, json={"file_id": "delivery:666:tampered.csv"},
+        headers={"X-Session-Token": "anon-token-1"})
+    assert corrupt_mint.status_code == 409, corrupt_mint.text
+
+    # (b) temporal：state checksum 是原始字节，磁盘被替换（权威未更新）。
+    state = _seed_temporal_job(job_id="tjob3", status="completed",
+                               animation=b"GIF89a-authoritative-bytes")
+    anim_name = state["artifacts"]["animation"]["filename"]
+    (export_paths.ensure_exports_root() / anim_name).write_bytes(
+        b"GIF89a-tampered-bytes!!!!!")
+    tmint = await client.post(
+        MINT, json={"file_id": "temporal:tjob3:animation",
+                    "session_id": "sess-anon"},
+        headers={"X-Session-Token": "anon-token-1"})
+    assert tmint.status_code == 409, tmint.text

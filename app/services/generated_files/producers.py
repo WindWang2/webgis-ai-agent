@@ -156,7 +156,10 @@ def _detail_evidence(path: Path, expected_sha256: Optional[str] = None) -> FileE
         attestation="producer_receipt" if expected_sha256 else "stat_only",
         size_bytes=size, sha256=digest,
         verified_at=_time.time(),
-        verified_outcome="match" if outcome == "match" else None,
+        # R3 P2：权威期望 sha 与磁盘 digest 不一致必须**显式** mismatch
+        # （此前丢失该结论 → mint 端会把事先损坏的字节当锚定对象）。
+        verified_outcome=("match" if outcome == "match"
+                          else ("mismatch" if outcome == "mismatch" else None)),
     )
 
 
@@ -313,10 +316,12 @@ async def atlas_detail(
     members: list[GeneratedFileMember] = []
     paths: dict[str, Path] = {}
     ready_by_key: dict[str, bool] = {}
+    member_evidence: dict[str, FileEvidence] = {}
     for key, filename in _atlas_member_defs(row):
         path = _exports_root() / filename
         paths[key] = path
         evidence = await asyncio.to_thread(_detail_evidence, path)
+        member_evidence[key] = evidence
         owner = _export_owner_of(filename)
         url = (_export_url_for(path, owner)
                if evidence.attestation != "none"
@@ -343,6 +348,8 @@ async def atlas_detail(
                                         created, session_id,
                                         job_producer="atlas_batch",
                                         authority_id=job_id)
+        if member in member_evidence:
+            detail.evidence = member_evidence[member]
         focus_path = paths.get(member)
         detail.path = str(focus_path) if (
             focus_path and ready_by_key.get(member)) else None
@@ -532,6 +539,7 @@ async def temporal_detail(
         )
     artifacts = state.get("artifacts") if isinstance(state.get("artifacts"), dict) else {}
     members: list[GeneratedFileMember] = []
+    member_evidence: dict[str, FileEvidence] = {}
     focused_path: Optional[Path] = None
     primary_path: Optional[Path] = None
     for key in TEMPORAL_ARTIFACT_KEYS:
@@ -544,6 +552,7 @@ async def temporal_detail(
         path = _exports_root() / filename
         sha = _sha_from_checksum(artifact.get("checksum"))
         evidence = await asyncio.to_thread(_detail_evidence, path, sha)
+        member_evidence[key] = evidence
         owner = _export_owner_of(filename)
         url = (_export_url_for(path, owner)
                if evidence.attestation != "none"
@@ -572,6 +581,8 @@ async def temporal_detail(
                                         created, session_hint,
                                         job_producer="temporal_media",
                                         authority_id=job_id)
+        if member in member_evidence:
+            detail.evidence = member_evidence[member]
         detail.path = str(focused_path) if focused_path else None
         return detail
     download_url = next((m.download_url for m in members
@@ -619,7 +630,7 @@ async def batch_rows(session_id: str) -> tuple[list[AnalysisTask], bool]:
 
 async def _batch_member_pairs(
     row: AnalysisTask,
-) -> list[tuple[GeneratedFileMember, Path]]:
+) -> list[tuple[GeneratedFileMember, Path, FileEvidence]]:
     """completed 批次 → 有界可下载 (member, path) 对（child output_refs
     磁盘解析）。
 
@@ -665,14 +676,14 @@ async def _batch_member_pairs(
                 role="data", size=evidence.size_bytes, sha256=evidence.sha256,
                 media_type=media_type, download_url=url,
                 status=GeneratedFileStatus.READY.value,
-            ), path))
+            ), path, evidence))
             if len(pairs) >= BATCH_MEMBERS_CAP:
                 return pairs
     return pairs
 
 
 async def _batch_members(row: AnalysisTask) -> list[GeneratedFileMember]:
-    return [m for m, _path in await _batch_member_pairs(row)]
+    return [m for m, _path, _evidence in await _batch_member_pairs(row)]
 
 
 def _resolve_child_ref(
@@ -759,7 +770,7 @@ async def batch_detail(
             ),
         )
     pairs = await _batch_member_pairs(row)
-    members = [m for m, _path in pairs]
+    members = [m for m, _path, _evidence in pairs]
     if member_idx:
         try:
             index = int(member_idx)
@@ -767,11 +778,12 @@ async def batch_detail(
             raise FileResolutionErrorLocal("member_not_found") from None
         if not (0 <= index < len(pairs)):
             raise FileResolutionErrorLocal("member_not_found")
-        focused, focus_path = pairs[index]
+        focused, focus_path, focus_evidence = pairs[index]
         detail = _focused_member_detail(base_id, focused.id, focused, members,
                                         created, session_id,
                                         job_producer="batch_production",
                                         authority_id=job_id)
+        detail.evidence = focus_evidence
         detail.path = str(focus_path)
         return detail
     return GeneratedFileDetail(

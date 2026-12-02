@@ -155,6 +155,15 @@ async def mint_download_ticket(
 
         mint_evidence = await _asyncio.to_thread(
             file_detail._evidence_from_path, Path(detail.path))
+        # R3 P2：事先损坏/替换的字节不得被"锚定后放行" —— 权威期望 sha
+        # （receipt/state/checksum）或 detail 已判 mismatch 与磁盘不符 →
+        # mint 即 409（要求重新生成/修复），而不是签发一张自洽的死票。
+        if detail.evidence.verified_outcome == "mismatch":
+            raise HTTPException(status_code=409, detail="文件内容与权威回执不一致，请重新生成后再下载")
+        expected = detail.evidence.sha256
+        if expected and mint_evidence.sha256 and not file_detail.hmac_eq(
+                expected, mint_evidence.sha256):
+            raise HTTPException(status_code=409, detail="文件内容与权威回执不一致，请重新生成后再下载")
         version = file_detail.version_anchor_for(mint_evidence)
     else:
         version = file_detail.version_anchor_for(detail.evidence)
