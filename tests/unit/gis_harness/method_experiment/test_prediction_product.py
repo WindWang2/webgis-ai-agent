@@ -503,4 +503,3 @@ async def test_failed_cv_keeps_prediction_and_marks_residuals_unavailable(sid, d
     assert result.product.residual_summary.reason_code == PREDICTION_VALIDATION_FAILED
     assert result.product.residual_summary.n_evaluated == 0
     assert result.product.residual_summary.rmse is None
-

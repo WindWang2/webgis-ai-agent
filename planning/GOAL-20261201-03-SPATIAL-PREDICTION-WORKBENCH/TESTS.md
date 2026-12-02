@@ -42,5 +42,6 @@ The 1024² benchmark explicitly sets `max_cells=1_100_000`; the product default 
 
 ## Not yet claimed
 
-- Full `scripts/ci-local.sh --fast` result (run in final gate).
-- Final independent review result.
+- Full `scripts/ci-local.sh --fast` is blocked at the first step by the 25 baseline Ruff errors documented above.
+- Full frontend Vitest coverage run was attempted with `--maxWorkers=1` but did not complete after >10 minutes (map/WebGL-heavy suite); it was stopped without a summary and is not claimed as passed. Targeted prediction/experiment panels pass 11/11.
+- Final independent review result: SHIP, no P0/P1/P2/P3 on final HEAD.
