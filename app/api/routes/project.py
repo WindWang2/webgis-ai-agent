@@ -207,7 +207,8 @@ def create_project(
     data: ProjectCreate,
     db: Session = Depends(get_db),
     # 写路径须认证 (data_fabric.py '状态变更须认证' 原则): 匿名不可建
-    # ownerless 项目（否则全体可写）。
+    # ownerless 项目（否则全体可写）。projects:write 由
+    # apply_declared_write_scopes 按矩阵挂上（F-SEC-01），viewer 会被 403。
     user: Dict[str, Any] = Depends(get_current_user),
 ):
     user_id, org_id = actor_ids(user)

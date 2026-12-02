@@ -22,12 +22,12 @@ from app.core.auth import create_access_token
 _TEST_TOKEN_TTL = timedelta(hours=12)
 
 user_token = create_access_token(
-    {"sub": "user_123", "role": "viewer"}, expires_delta=_TEST_TOKEN_TTL
+    {"sub": "user_123", "role": "editor"}, expires_delta=_TEST_TOKEN_TTL
 )
 user_headers = {"Authorization": f"Bearer {user_token}"}
 
 other_user_token = create_access_token(
-    {"sub": "user_456", "role": "viewer"}, expires_delta=_TEST_TOKEN_TTL
+    {"sub": "user_456", "role": "editor"}, expires_delta=_TEST_TOKEN_TTL
 )
 other_user_headers = {"Authorization": f"Bearer {other_user_token}"}
 
@@ -76,7 +76,7 @@ async def setup_db(tmp_path, monkeypatch):
     async with _TestSession() as s:
         for uid in ("user_123", "user_456"):
             s.add(User(id=uid, username=uid, email=f"{uid}@test.example",
-                       password_hash="unused", role="viewer", is_active=True, token_version=0))
+                       password_hash="unused", role="editor", is_active=True, token_version=0))
         await _purge_non_builtin_templates(s)
     yield
     app.dependency_overrides.clear()

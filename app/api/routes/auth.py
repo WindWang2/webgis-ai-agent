@@ -439,11 +439,14 @@ async def refresh(
         await db.commit()
         return _issue_token_pair(user, family_id=str(fam), refresh_jti=new_jti)
 
-    # Legacy 迁移：无 ``fam`` claim 的存量 token（部署窗口 ≤7d）。
-    # security F-03：此前此处再签一枚无 fam 的 legacy refresh —— 每次刷新
-    # 都续出新的 7 天 legacy token，重用检测被永久绕过（与 ADR-0139「≤7d
-    # 自然过期」相悖）。现在迁入新家族：后续刷新走严格 rotation。
-    return await _new_pair_with_family(db, user)
+    # F-SEC-02：无 ``fam`` 的 legacy refresh 不再迁入新家族。
+    # 旧路径每次调用都签发独立家族且不 bump token_version、不记住旧 jti，
+    # 同一枚 token 可在 TTL 内被重放。sunset：拒绝并要求重新登录，与
+    # JWT_REJECT_LEGACY_TOKENS 对齐。
+    raise HTTPException(
+        status_code=401,
+        detail="Legacy refresh token is no longer accepted; please re-login",
+    )
 
 
 @router.post("/logout", response_model=LogoutResponse)

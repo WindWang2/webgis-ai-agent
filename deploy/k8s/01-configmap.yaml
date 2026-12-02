@@ -26,6 +26,9 @@ data:
   # volumeMounts）—— 整个 DATA_DIR 子树（uploads/analysis_results/
   # monitoring_reports/exports）跨 api/celery pod 共享。
   DATA_DIR: "/app/data"
+  # F-SEC-03：代码默认 0（不信任转发头）。Ingress（04-ingress.yaml）
+  # 是已确认的可信代理，api 显式设为 1。ClusterIP 直连仍应靠 NetworkPolicy 限制。
+  TRUSTED_PROXY_HOPS: "1"
   # #1688: Ingress 对外域名 —— 04-ingress.yaml 的 host 段（spec.tls[0].hosts[0]
   # 与 spec.rules[0].host）由 kustomization.yaml 的 replacements 在 build 时
   # 从这里注入，部署方只需改这一处（或在外层 overlay 覆盖该 ConfigMap）。
