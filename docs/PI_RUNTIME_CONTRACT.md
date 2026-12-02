@@ -352,7 +352,9 @@ dispatch 闸序。nested `mutating` 拒绝时的合法出路：组合结束后�
 - 超限拒**新**调用（`COMPOSITION_DEPTH_EXCEEDED` / `COMPOSITION_CHILDREN_EXCEEDED` /
   `COMPOSITION_OUTPUT_BUDGET_EXCEEDED` / `COMPOSITION_WALL_BUDGET_EXCEEDED`，
   details.error 机器码），不打断已运行分支；
-- 节点总数硬封顶 512（即使 env 放宽，内存有界）；
+- 嵌套节点总数硬封顶 512（即使 env 放宽，内存有界）；**顶层调用永不因节点帽
+  被拒**（满时逐出最老终态节点；无可逐出时顶层仍放行 —— 上限由该 turn 的实际
+  工具调用数自然界定，嵌套面始终 ≤512）；
 - 取消沿用既有 turn cancellation token / abort 扇出；settle 时仍 running 的
   节点诚实标 `cancelled`（不伪造成功）。
 

@@ -21,7 +21,7 @@ GOAL-20261201-01｜01-PI-NATIVE-COMPOSITION
 - vendor/pi pin：`160000 commit fb0fe823539f6d04850f6e34748c01f01f212e1f`（v1.7.0，
   上游最新 stable，**不升级**；pi_doctor live probe 全 PASS，interop floor v1.5.1）
 - 分支：`zcode/goal-pi-native-composition-20261201-20261201T162524Z`
-- 最终 HEAD：`<待填>`
+- 最终 HEAD：`<将在冻结终审后回填>`
 
 ## 设计决策（复用 / 排重 / 主权）
 
@@ -66,9 +66,14 @@ GOAL-20261201-01｜01-PI-NATIVE-COMPOSITION
 
 ## 独立审查
 
-- R1（未实现代码的独立 reviewer）：<待填 findings + 修复>
-- R2（复核 R1 修复与新 diff）：<待填>
-- 最终 reviewer（冻结 HEAD）：<待填>
+- R1（未实现代码的独立 reviewer，冻结于 `272ebba56`）：0 P0 / 0 P1；
+  4 P2（代理身份 race、journal 重建误报 incomplete、顶层叶子组合键、文档
+  矛盾）+ 6 P3（死代码、docstring、节点帽、key 一致性、blocked 误报、输入闸
+  记账）—— 全部修复并复测（`9f25a0f98`）。
+- R2（复核 R1 修复，`272ebba56..9f25a0f98`）：十项全部 FIXED；新增 4 项
+  （bench 引用已删 API、空测试、legacy 别名未归一、逐出顺序）—— 全部修复
+  （`d7dcd6fb1`），短批 86 passed + 旅程 1 passed。
+- 最终 reviewer（冻结 HEAD）：见终审记录（REVIEW.md）。
 
 ## 风险 / 未完成（诚实披露）
 
@@ -77,5 +82,10 @@ GOAL-20261201-01｜01-PI-NATIVE-COMPOSITION
 - 嵌套结果不持久化（vendor 语义）：证据仅 refs/计数/状态。
 - 嵌套写入一律拒绝（不提供组合内确认豁免）——顶层既有授权面是唯一写路径。
 - 端到端 1/5/20 子调用延迟未做独立基准（vendor/LLM 主导），只有宿主开销数据。
+- 旅程口径：组合旅程用**内联合成 3 点 GeoJSON + 手算 oracle**（buffer/统计，
+  非硬编码结果）；「成都小学分布」顶层真实数据旅程仍由既有
+  `test_pi_stub_llm_journeys.py` 覆盖并回归通过。J5（depth 2）为诚实标注的
+  模拟（vendor 不允许 codemode 嵌 codemode），使用真实 HTTP 回调/turn token/
+  tracker。
 
 CI: not_waited
