@@ -50,17 +50,23 @@ export const bundledLabelFontProfile: LabelFontProfile = {
     let widthEm = 0;
     const missing = new Set<string>();
     for (const grapheme of graphemes) {
+      let graphemeWidthEm = 0;
+      let graphemeMissing = false;
       for (const character of grapheme) {
         if (IGNORABLE.test(character)) continue;
         const codePoint = character.codePointAt(0)!;
         const advance = advances[String(codePoint)];
         if (advance === undefined) {
-          widthEm += isWide(codePoint) ? 1 : 0.6;
+          graphemeWidthEm += isWide(codePoint) ? 1 : 0.6;
+          graphemeMissing = true;
           missing.add(character);
         } else {
-          widthEm += advance;
+          graphemeWidthEm += advance;
         }
       }
+      // Match Python font_metrics: an unsupported multi-codepoint cluster is
+      // one fallback glyph, not one fallback advance per component code point.
+      widthEm += graphemeMissing && [...grapheme].length > 1 ? 1 : graphemeWidthEm;
     }
     const missingList = [...missing].slice(0, 32);
     return {
