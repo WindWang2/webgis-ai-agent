@@ -21,7 +21,8 @@ GOAL-20261201-01｜01-PI-NATIVE-COMPOSITION
 - vendor/pi pin：`160000 commit fb0fe823539f6d04850f6e34748c01f01f212e1f`（v1.7.0，
   上游最新 stable，**不升级**；pi_doctor live probe 全 PASS，interop floor v1.5.1）
 - 分支：`zcode/goal-pi-native-composition-20261201-20261201T162524Z`
-- 最终 HEAD：`<将在冻结终审后回填>`
+- 最终代码冻结 HEAD：`d7dcd6fb1`（独立终审确认；此后分支顶部仅 planning/docs
+  提交，代码零变化）
 
 ## 设计决策（复用 / 排重 / 主权）
 
