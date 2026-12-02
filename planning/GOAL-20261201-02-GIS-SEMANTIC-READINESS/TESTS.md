@@ -77,3 +77,15 @@
   `lib/cartographic-assets/rasterize.test.ts`（本线未触碰，基线既有）。
 - `ruff check app/ tests/ scripts/ main.py manage.py`：本线 25 = clean base 25
   （修复我引入的 DOMAIN_RULES 重复键后完全一致）。
+
+## R1 修复后终验（2026-12-02）
+
+- 后端宽口径回归：`pytest tests/unit/dataset_semantics ... tests/unit/series_production
+  tests/quality/test_api_compatibility.py tests/test_endpoint_scope_matrix.py
+  tests/cartography/test_vector_pdf_route.py tests/unit/test_project_api.py ...`
+  → **462 passed, 2 deselected**；仅 `tests/test_pdf_export_auth.py` 2 项失败
+  （clean origin/master 同项复现：mock SimpleNamespace 缺 constraint_layout，基线既有）。
+- 前端相关：`vitest components/readiness test/i18n components/sidebar/data-sources
+  lib/api/dataset-readiness.test.ts` → **81 passed (16 files)**。
+- typecheck：仅 j28 3 项基线错误（本线文件 0）；mypy Success（38 files）；
+  ruff 25 = clean base 25。

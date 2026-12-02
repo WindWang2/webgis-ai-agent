@@ -51,7 +51,8 @@ D8 预检诚实化（CRS84/反经线/分类字段）→ D9 UI。详见
 
 ## 测试（真实命令 + 结果）
 
-本线新增/受影响的 175 项后端测试全绿（`pytest` exit 0）：
+本线新增/受影响的 **462 项**后端回归全绿（`pytest` exit 0，`-k "not
+plan_workflow_orchestration"` 排除基线既有红灯）；核心新测试集 175 项：
 
 ```
 pytest tests/unit/dataset_semantics tests/unit/test_dataset_readiness_route.py \
@@ -76,6 +77,13 @@ debt ratchet god_modules、pypdf lock 漂移、descriptor coverage 143、
 print_layout import boundary、coordinate_operations 3 项、eslint 1 项、
 vitest 51 项。
 
+## 文档与生成物
+
+- ADR-0314（watermark 313→314）；DATA_READINESS_CONTRACT §8-10；
+  dataset-readiness-diagnostic-matrix；zh/en `dataReadiness` namespace。
+- 生成物按仓内脚本刷新：OpenAPI 快照（additive path/字段）、
+  endpoint-scope-matrix（+11 行，只读 POST 覆写 gis:read）。
+
 ## 性能
 
 - 就绪投影 metadata-only：10 次平均 <250ms（测试锁定）；
@@ -83,7 +91,13 @@ vitest 51 项。
 
 ## 独立审查
 
-（R1 findings + 修复记录见 planning/REVIEW.md）
+- **R1**（独立只读 reviewer，未参与实现）：P0 无；P1×3（工具 refs 被透明解引用；
+  出版披露算完即弃；roles stale 时仍可 ready）、P2×4、P3 若干 → NEEDS FIXES。
+- **修复**（commit c087f94c0）：P1 三条全部修复并有回归（ref_cursor 声明 +
+  in/foreign-ref dispatch；series manifest/QA + vector-pdf 响应/sidecar；
+  角色状态参与收敛 + UI 角色区）；P2 四条（显式 ref 截断、角色作用域、
+  RFC 7946 倒置 bbox、ft/ft_us buffer 端到端 + 测地 oracle）；P3 批量。
+- **R2**（第二次独立复核）：见 planning/REVIEW.md（待补最终结论）。
 
 ## 风险 / 未完成
 
