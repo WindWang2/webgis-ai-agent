@@ -45,7 +45,7 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
         ),
         param_descriptions={
             "session_id": "目标会话 id（缺省 = 当前会话）",
-            "source": "可选过滤：export|report|delivery|georef|brief",
+            "source": "可选过滤：export|report|delivery|georef|brief|atlas|temporal|batch",
             "status": "可选过滤：ready|pending|failed|cancelled|expired|superseded|stale|corrupt|unavailable|unknown",
             "limit": "可选上限（1-200，默认 50）",
         },
@@ -92,13 +92,14 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
                 return {"status": "error", "error_type": _type,
                         "error": "会话不存在或不可访问"}
             items = await catalog.list_session_files(db, target_session, actor_user, origin_token)
-        filtered = catalog.apply_filters(items, source=source, status=status)
+        filtered = catalog.apply_filters(items.items, source=source, status=status)
         total = len(filtered)
         window = filtered[:capped]
         return {
             "status": "success",
             "total": total,
             "truncated": total > len(window),
+            "truncated_sources": items.truncated_sources or None,
             "files": [
                 {
                     "id": item.id, "name": item.name, "format": item.format,
@@ -175,7 +176,7 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
             "[{file_id, error}], total_bytes, within_budget}"
         ),
         param_descriptions={
-            "file_ids": "稳定 file id 列表（≤50）",
+            "file_ids": "稳定 file id 列表（≤50；group id 会在服务端展开为成员）",
             "session_id": "georef 类文件的会话 hint（其他类型可省略）",
         },
         side_effect="pure",
@@ -210,15 +211,41 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
         actor_user = {"user_id": origin_user} if origin_user else {"user_id": None}
         accepted, rejected = [], []
         total = 0
+        # group id 展开（与 REST 收取同语义：成员逐项授权，失败成员 skip；
+        # LLM 面只回资格投影，不回凭据/URL）。
+        queue = list(ids)
+        seen: set[str] = set()
+        queued_ids: set[str] = set(queue)
         factory = async_sessionmaker(bind=get_thread_async_engine(), expire_on_commit=False)
         async with factory() as db:
-            for file_id in ids:
+            expanded_total = 0
+            index = 0
+            while index < len(queue):
+                file_id = queue[index]
+                index += 1
+                if file_id in seen:
+                    continue
+                seen.add(file_id)
                 try:
                     detail = await resolve_file_detail(
                         db, file_id, actor_user, origin_token, session_hint=session_id)
                 except FileResolutionError:
                     # R1-B F-5：统一枚举（细分 reason 不外泄给 LLM）。
                     rejected.append({"file_id": file_id, "error": "not_available"})
+                    continue
+                if batch_svc.is_group_file_id(file_id) and detail.members:
+                    # R1 P1：索引推进 + 剩余预算帽；超帽成员逐项披露，
+                    # 绝不因 append 触发旧守卫而整组静默丢弃。排队去重
+                    # 覆盖未处理队列（R2 P3：防重复占预算/重复 skip 行）。
+                    room = max(0, batch_svc.MAX_EXPANDED_MEMBERS - expanded_total)
+                    added = [m.id for m in detail.members[:room]
+                             if m.id not in seen and m.id not in queued_ids]
+                    queue.extend(added)
+                    queued_ids.update(added)
+                    expanded_total += len(added)
+                    for dropped in detail.members[room:]:
+                        rejected.append({"file_id": dropped.id,
+                                         "error": "expansion_truncated"})
                     continue
                 if not detail.path or not detail.capabilities.download:
                     rejected.append({"file_id": file_id, "error": "not_downloadable"})

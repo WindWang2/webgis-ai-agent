@@ -1294,6 +1294,41 @@ def repair_spatial_dataset(
         )
     )
 
+    # WP06 闭环：同一 readiness 再验证（bounded before/after 画像 +
+    # preview 锚冲突检测 + 修复产物语义身份证）。复评失败如实披露，
+    # 绝不否定已成功的修复产物。
+    readiness_recheck: Dict[str, Any]
+    try:
+        from app.services.dataset_semantics.remediation_receipt import (
+            build_remediation_receipt,
+        )
+
+        receipt = run_sync(
+            build_remediation_receipt(
+                original_payload=geojson_data,
+                repaired_payload=execution["repaired_geojson"],
+                source_ref=source_ref or "",
+                repaired_ref=execution["repaired_ref"] or "",
+                operations=operations,
+                issue_codes=issue_codes,
+                plan_id=execution["repair_evidence"].get("plan_id", ""),
+                content_digest_before=execution["content_digest_before"],
+                content_digest_after=execution["content_digest_after"],
+                expected_content_digest=str(
+                    payload.get("expected_content_digest") or ""),
+                session_id=session_id or "",
+                crs=execution["output_crs"] or "",
+            )
+        )
+        readiness_recheck = receipt.to_bounded_dict()
+    except Exception as exc:  # noqa: BLE001 — 复评失败不否定修复
+        logger.warning("[repair route] readiness recheck failed: %s", exc)
+        readiness_recheck = {
+            "version": "remediation-receipt.v1",
+            "status": "failed",
+            "recheck_error": str(exc)[:200],
+        }
+
     # Project-side evidence: repaired output becomes a project artifact whose
     # root lineage edge carries repair_evidence (record_lineage). The route is
     # sync (threadpool) so the DB writes stay off the event loop. Failures are
@@ -1329,6 +1364,7 @@ def repair_spatial_dataset(
                 or execution["content_digest_after"],
                 source_dataset_id=src_ds_id,
                 source_dataset_fingerprint=src_ds_fp,
+                readiness_recheck=readiness_recheck,
             )
             lineage_status = "recorded"
     except Exception as exc:  # noqa: BLE001 — 证据落地失败如实披露
@@ -1353,6 +1389,8 @@ def repair_spatial_dataset(
         # lineage 证据的有界投影会丢尾部 issue code —— 显式披露截断，
         # 客户端不能把「只有 16 条」误读成「只有 16 条问题」。
         "issue_codes_truncated": issue_codes_truncated,
+        # WP06：修复后再验证回执（resolved 仅在复评通过时成立）。
+        "readiness_recheck": readiness_recheck,
         "lineage_status": lineage_status,
         "lineage_artifact_id": lineage_artifact_id,
         "lineage_error": lineage_error,

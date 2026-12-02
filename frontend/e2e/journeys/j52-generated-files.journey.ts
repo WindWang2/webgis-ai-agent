@@ -59,5 +59,39 @@ test.describe('journey-52 生成文件目录 @smoke', () => {
     expect(batch, 'batch-collection must respond').not.toBeNull();
     expect(batch!.status()).toBe(200);
     await expect(page.getByRole('button', { name: /打包下载/ })).toHaveCount(0);
+
+    // 5) GOAL-20261201-04：batch 组展开 → 成员/版本/诚实状态 → 成员级
+    //    选择性收取与 ticket-only 成员下载（/files/detail + 票据通道）。
+    const detailRequest = page.waitForRequest(
+      (req) => req.url().includes('/api/v1/files/detail') && req.method() === 'GET',
+      { timeout: 10_000 },
+    );
+    await page.getByRole('button', { name: '展开成员' }).click();
+    await (await detailRequest).response();
+    await expect(page.getByText('batch-child-raster.png')).toBeVisible();
+    await expect(page.getByText('版本 r2')).toBeVisible();
+    // 失败成员如实不可下载（无勾选框/无下载按钮）。
+    await expect(page.getByText('failed-child.bin')).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: '选择 failed-child.bin' })).toHaveCount(0);
+
+    // 成员级选择性收取：只勾选 raster 成员 → POST 携带成员 id。
+    await page.getByRole('checkbox', { name: '选择 batch-child-raster.png' }).check();
+    const memberBatchRequest = page.waitForRequest(
+      (req) => req.url().includes('/api/v1/files/batch-collection') && req.method() === 'POST',
+      { timeout: 10_000 },
+    );
+    await page.getByRole('button', { name: /打包下载 1 个文件/ }).click();
+    const memberBatch = await (await memberBatchRequest).response();
+    expect(memberBatch!.status()).toBe(200);
+
+    // ticket-only 成员（无既有 URL）走铸票 → 原生导航。
+    const memberTicket = page.waitForRequest(
+      (req) => req.url().includes('/api/v1/files/download-ticket') && req.method() === 'POST',
+      { timeout: 10_000 },
+    );
+    await page.getByRole('button', { name: '下载 batch-child-raster.png' }).click();
+    const ticketPayload = JSON.parse((await memberTicket).postData() ?? '{}');
+    expect(ticketPayload.file_id).toBe('batch:91:0');
+    await expect(page.getByText(/无法下载/)).toHaveCount(0);
   });
 });

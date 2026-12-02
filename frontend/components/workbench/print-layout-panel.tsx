@@ -45,7 +45,7 @@ import { PrintLayoutOverlay } from '@/components/workbench/print-layout-overlay'
 import {
   asPrintLayoutError, fetchCapabilities, fetchInspect, fetchPages,
   postApply, postAuthorContext, deleteAuthorContext, postPreview, postPropose, postExport, postTemplate,
-  type Capabilities, type PagesResult, type PrintLayoutApiContext,
+  type Capabilities, type PagesResult, type PrintLayoutApiContext, type TypographyDiagnostic,
 } from '@/lib/print-layout/api';
 
 type Props = { onClose?: () => void };
@@ -88,6 +88,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [pages, setPages] = useState<PagesResult | null>(null);
   const [validation, setValidation] = useState<string[]>([]);
+  const [typographyDiagnostics, setTypographyDiagnostics] = useState<TypographyDiagnostic[]>([]);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [authorLocks, setAuthorLocks] = useState<string[]>([]);
   const lockedIdSet = useMemo(() => new Set(authorLocks), [authorLocks]);
@@ -150,6 +151,7 @@ export function PrintLayoutPanel({ onClose }: Props) {
       if (generation !== genRef.current) return;
       setCaps(capabilities);
       setPages(pageList);
+      setTypographyDiagnostics(inspect.typography ?? []);
       setAuthorLocks(inspect.locks ?? []);
       // 默认选中第一个真实页：所见页即作用域，不隐式写基础版式。
       const firstPage = String(pageList?.pages?.[0]?.page_id ?? '');
@@ -183,6 +185,22 @@ export function PrintLayoutPanel({ onClose }: Props) {
   }, []);
 
   const fieldErrors = useMemo(() => draftFieldErrors(state.draft), [state.draft]);
+  const typographyIssues = useMemo(() => typographyDiagnostics.flatMap((item) => {
+    const issues: string[] = [];
+    if (item.text.missing_glyphs.length) {
+      issues.push(`${item.component_id}: ${t('workbench.printLayout.missingGlyphs')} ${item.text.missing_glyphs.join(' ')}`);
+    }
+    if (item.font.issues.length) {
+      issues.push(`${item.component_id}: ${t('workbench.printLayout.fontIssues')} ${item.font.issues.join(', ')}`);
+    }
+    if (item.text.truncated) {
+      issues.push(`${item.component_id}: ${t('workbench.printLayout.textTruncated')}`);
+    }
+    if (item.legend && item.legend.complete === false) {
+      issues.push(`${item.component_id}: ${t('workbench.printLayout.legendIncomplete')}`);
+    }
+    return issues;
+  }), [typographyDiagnostics, t]);
   const dirty = useMemo(
     () => isDraftDirty(state.committed, state.draft), [state.committed, state.draft]);
   const fontList = caps?.fonts ?? [];
@@ -337,6 +355,14 @@ export function PrintLayoutPanel({ onClose }: Props) {
           revision: out.mutation_revision ?? submittedRevision });
       }
       setValidation([]);
+      try {
+        const fresh = await fetchInspect({ ...ctx, signal: abortRef.current?.signal }, false);
+        if (epoch === requestEpochRef.current && sessionRef.current === ctx.sessionId) {
+          setTypographyDiagnostics(fresh.typography ?? []);
+        }
+      } catch {
+        // Keep the last authoritative diagnostics if the refresh fails.
+      }
       toast(t('workbench.printLayout.applied'), 'success');
     } catch (err) {
       if (epoch !== requestEpochRef.current || sessionRef.current !== ctx.sessionId) return;
@@ -1050,6 +1076,18 @@ export function PrintLayoutPanel({ onClose }: Props) {
               {t('workbench.printLayout.redoDraft')}
             </button>
           </div>
+
+          {typographyIssues.length > 0 && (
+            <div className="mt-2 rounded border border-status-warning-border bg-status-warning-soft p-1.5 text-[10px] text-status-warning"
+                 data-testid="print-layout-typography-diagnostics">
+              <div className="font-medium">{t('workbench.printLayout.typographyDiagnostics')}</div>
+              <ul className="mt-0.5">
+                {typographyIssues.slice(0, 8).map((issue, index) => (
+                  <li key={`${issue}-${index}`}>{issue}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {(fieldErrors.length > 0 || validation.length > 0 || state.errors.length > 0) && (
             <ul className="mt-2 rounded border border-danger/40 bg-danger/5 p-1.5 text-[10px] text-danger"

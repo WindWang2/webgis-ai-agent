@@ -300,3 +300,89 @@ class TestManifestDeterminism:
         manifest = build_series_manifest(plan, results)
         assert any(d["code"] == "SIMULATED_DATA" for d in manifest["disclosures"])
         assert manifest["summary"]["all_complete"] is False  # 空 results 不算完成
+
+
+# ── GOAL-20261201-02 WP09/F：就绪披露进入 QA/manifest ──────────────────
+
+
+class TestReadinessDisclosureWiring:
+    def test_bounded_manifest_readiness(self):
+        from app.services.series_production.executor import (
+            _bounded_manifest_readiness,
+        )
+
+        out = _bounded_manifest_readiness({
+            "version": "publication-readiness.v1",
+            "evaluated": True,
+            "verdict": "stale",
+            "stale_sources": ["s1"] * 20,
+            "missing_sources": ["s2"] * 20,
+        })
+        assert out["verdict"] == "stale"
+        assert len(out["stale_sources"]) == 8
+        assert len(out["missing_sources"]) == 8
+        default = _bounded_manifest_readiness(None)
+        assert default["verdict"] == "not_evaluated"
+
+    def test_attach_readiness_qa_marks_stale(self):
+        from app.services.series_production.contract import (
+            MemberQaRecord,
+        )
+        from app.services.series_production.executor import (
+            _attach_readiness_qa,
+        )
+
+        qa = MemberQaRecord(ok=True, checks=[{"check": "pdf_magic", "ok": True}])
+        out = _attach_readiness_qa(qa, {
+            "verdict": "stale", "stale_sources": ["s1"], "missing_sources": [],
+        })
+        assert out.ok is True  # fail-open：不因 stale 判成员失败
+        check = [c for c in out.checks if c["check"] == "readiness"][0]
+        assert check["ok"] is False and check["verdict"] == "stale"
+        assert any("旧语义" in w for w in out.warnings)
+
+    async def test_manifest_carries_readiness_check(
+            self, store_root, exports_dir):
+        sid, fp, _ = await _seed_member_session(with_print_layout=True)
+        plan = _freeze_plan_for([_member("m1", fp, sid)], formats=("svg",))
+        from app.services.series_production.executor import (
+            execute_series_production,
+        )
+
+        out = await execute_series_production(plan)
+        result = out["results"][0]
+        assert result.status in ("complete", "cached_reused"), result
+        checks = [c for c in (result.qa.checks if result.qa else [])
+                  if c.get("check") == "readiness"]
+        assert checks, "member QA must carry the readiness check"
+        assert checks[0]["verdict"] in (
+            "fresh", "partial", "stale", "not_evaluated")
+        # manifest 的 QA 面同样携带（跨会话可追溯）。
+        member = out["manifest"]["members"][0]
+        assert any(c.get("check") == "readiness"
+                   for c in (member.get("qa") or {}).get("checks") or [])
+
+
+class TestPublicationCacheAndReadiness:
+    async def test_pdf_member_succeeds_and_cache_reuses(
+            self, store_root, exports_dir):
+        """R2 终审：非 print_layout PDF 成员可落盘（checksum 修复）且可缓存复用。"""
+        sid, fp, _ = await _seed_member_session(with_print_layout=False)
+        plan = _freeze_plan_for([_member("m1", fp, sid)], formats=("pdf",))
+        from app.services.series_production.executor import (
+            execute_series_production,
+        )
+
+        first = await execute_series_production(plan)
+        r1 = first["results"][0]
+        assert r1.status == "complete", (r1.status, r1.code, r1.message)
+        assert r1.artifacts and r1.artifacts[0].checksum.startswith("sha256:")
+        readiness = [c for c in (r1.qa.checks if r1.qa else [])
+                     if c.get("check") == "readiness"]
+        assert readiness
+
+        second = await execute_series_production(plan)
+        r2 = second["results"][0]
+        assert r2.status == "cached_reused", (r2.status, r2.code, r2.message)
+        assert any(c.get("check") == "readiness"
+                   for c in (r2.qa.checks if r2.qa else []))

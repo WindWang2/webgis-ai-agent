@@ -108,6 +108,23 @@ function bumpRevision() {
 }
 
 describe('PrintLayoutPanel', () => {
+  it('shows measured typography diagnostics from inspect', async () => {
+    mocked(fetchInspect).mockResolvedValue({
+      ...inspect(),
+      typography: [{
+        component_id: 'title', kind: 'title', locked: false,
+        font: { requested_font_id: 'noto-sans-sc-embedded', applied_font_id: 'noto-sans-sc-embedded', issues: [] },
+        text: { status: 'ok', truncated: false, missing_glyphs: ['😀'] },
+        legend: null,
+      }],
+    } as never);
+    await renderLoaded();
+    const diagnostics = screen.getByTestId('print-layout-typography-diagnostics');
+    expect(diagnostics).toHaveTextContent('title');
+    expect(diagnostics).toHaveTextContent('缺字');
+    expect(diagnostics).toHaveTextContent('😀');
+  });
+
   it('keeps export enabled when capabilities report an empty font list', async () => {
     mocked(fetchCapabilities).mockResolvedValue(capabilities([]));
     await renderLoaded();

@@ -11,6 +11,7 @@
  * 4. grid 组合几何：行优先、含每帧小标题。
  */
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { composeFrames, composeGridCanvas, type ExportFrame } from './frame-composer';
 import { runExport, MapExporterEngine, type ExportDeps, type ExportRequest } from './exporter';
 import type { Map } from 'maplibre-gl';
@@ -445,7 +446,7 @@ describe('runExport frames + pdf 封面文本层（W6 / ADR-0157 P3）', () => {
 
   it('字体可用 + CJK 封面标题 → vector 文本层 + pdf_cjk_font_embedded（嵌入优先）', async () => {
     __setPublicationFontCacheForTests(
-      btoa(String.fromCharCode(0, 1, 0, 0) + 'fontdata'.padEnd(8, '\0')),
+      readFileSync('public/fonts/NotoSansSC-Regular-subset.ttf').toString('base64'),
     );
     const map = makeMockMap();
     const deps = makeRunExportDeps(map);

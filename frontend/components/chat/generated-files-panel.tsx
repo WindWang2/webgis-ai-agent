@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Download, File, FileText, FolderOpen, LoaderCircle, Map, Package, Pin, RefreshCw, Search } from 'lucide-react';
+import { ArrowLeft, Boxes, ChevronDown, ChevronRight, Download, File, FileText, Film, FolderOpen, Layers, LoaderCircle, Map, Package, Pin, RefreshCw, Search } from 'lucide-react';
 import { EmptyState } from '@/components/shared/empty-state';
 import { IconButton } from '@/components/shared/icon-button';
 import { InlineNotice } from '@/components/shared/inline-notice';
 import { ApiError, apiFetch } from '@/lib/api/transport';
-import { downloadWithTicketFallback, triggerNativeDownload } from '@/lib/api/authenticated-download';
-import { filesFromMessages, generatedFileKey, isDownloadableFile, listGeneratedFiles, mergeGeneratedFiles, type GeneratedFile } from '@/lib/api/generated-files';
+import { downloadViaTicket, downloadWithTicketFallback, triggerNativeDownload } from '@/lib/api/authenticated-download';
+import { filesFromMessages, generatedFileKey, getGeneratedFileDetail, isDownloadableFile, listGeneratedFiles, mergeGeneratedFiles, type GeneratedFile, type GeneratedFileDetail, type GeneratedFileMember } from '@/lib/api/generated-files';
 import { useLocale, useT } from '@/lib/i18n/useT';
 
 type GeneratedFilesPanelProps = {
@@ -18,7 +18,36 @@ type GeneratedFilesPanelProps = {
 };
 
 type CatalogResult = { revision: number; files: GeneratedFile[]; failed: boolean };
-const SOURCE_ICONS = { export: Map, report: FileText, chat: File, delivery: Package, georef: Map, brief: FileText };
+type DetailState = { status: 'loading' | 'ready' | 'error'; detail?: GeneratedFileDetail };
+const SOURCE_ICONS: Record<string, typeof File> = {
+  export: Map, report: FileText, chat: File, delivery: Package, georef: Map,
+  brief: FileText, atlas: Layers, temporal: Film, batch: Boxes,
+};
+
+/**
+ * 组展开目标 id（GOAL-20261201-04）：atlas/temporal 的成员行与其组共享
+ * 权威前缀（atlas:{job}:member → atlas:{job}）；batch 组行本身可展开。
+ */
+function groupIdFor(fileId: string): string | null {
+  const parts = fileId.split(':');
+  if (parts[0] === 'atlas' && parts.length >= 2 && /^\d+$/.test(parts[1])) {
+    return `atlas:${parts[1]}`;
+  }
+  if (parts[0] === 'temporal' && parts.length >= 2 && parts[1] && !parts[1].startsWith('preview_')) {
+    return `temporal:${parts[1]}`;
+  }
+  if (parts[0] === 'batch' && parts.length === 2 && /^\d+$/.test(parts[1])) {
+    return fileId;
+  }
+  return null;
+}
+
+function memberSelectable(member: GeneratedFileMember, detail: GeneratedFileDetail): boolean {
+  if (member.status && member.status !== 'ready' && member.status !== 'superseded' && member.status !== 'stale') {
+    return false;
+  }
+  return member.download_url != null || detail.capabilities.native_ticket;
+}
 const fieldClass = 'min-h-9 min-w-0 rounded-md border border-edge-subtle bg-surface-raised px-2 text-meta text-ink focus-visible:ring-2 focus-visible:ring-status-accent';
 const STATUS_TONE: Record<string, string> = {
   ready: 'text-status-success',
@@ -80,6 +109,10 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
   // R1-C P3：native 分支一次性"已发起下载"播报（不虚报落盘结果）。
   const [startedNotice, setStartedNotice] = useState<string | null>(null);
   const batchAbort = useRef<AbortController | null>(null);
+  // GOAL-20261201-04：组展开（atlas/temporal/batch）—— 成员/版本/证据。
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [details, setDetails] = useState<Record<string, DetailState>>({});
+  const detailAborts = useRef<Record<string, AbortController>>({});
   const pinStorageKey = sessionId ? 'webgis.generated-files.pins.v1:' + encodeURIComponent(sessionId) : null;
   const [pinned, setPinned] = useState<Set<string>>(() => {
     try {
@@ -92,9 +125,12 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
 
   useEffect(() => {
     back.current?.focus();
+    // abort registry is a stable ref map; snapshot it for the cleanup closure
+    const detailAbortRegistry = detailAborts.current;
     return () => {
       currentDownload.current?.abort();
       batchAbort.current?.abort();
+      Object.values(detailAbortRegistry).forEach(controller => controller.abort());
     };
   }, []);
 
@@ -118,16 +154,21 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
   const messageFiles = useMemo(() => filesFromMessages(messages), [messages]);
   const files = useMemo(() => mergeGeneratedFiles(catalog?.files ?? [], messageFiles), [catalog, messageFiles]);
   // R1-C P2：目录刷新后剪枝幽灵选择（failed/corrupt 化的 id 不再入包）。
+  // GOAL-20261201-04：已展开组的成员 id 同样视为有效选择。
   useEffect(() => {
+    const memberIds = new Set(
+      Object.values(details).flatMap(state => state.detail?.members.map(member => member.id) ?? []),
+    );
     setSelected(previous => {
       const next = new Set(
         [...previous].filter(id =>
-          files.some(file => file.id === id && isDownloadableFile(file) && file.source !== 'chat'),
+          files.some(file => file.id === id && isDownloadableFile(file) && file.source !== 'chat')
+          || memberIds.has(id),
         ),
       );
       return next.size === previous.size ? previous : next;
     });
-  }, [files]);
+  }, [files, details]);
 
   const formats = [...new Set(files.map(file => file.format.toUpperCase()).filter(Boolean))].sort();
   const needle = query.trim().toLocaleLowerCase(locale);
@@ -139,6 +180,18 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
     || a.name.localeCompare(b.name, locale, { numeric: true }),
   );
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }), [locale]);
+
+  // 目录刷新 = 权威可能演进：作废 detail 缓存与展开态，避免成员/版本
+  // 停留在面板生命周期的旧快照（R1 P3）。
+  function refreshCatalog() {
+    // 保持 ref 对象同一身份（unmount cleanup 持有同一引用 —— R2 P3），
+    // 只清空键，不整体替换。
+    for (const controller of Object.values(detailAborts.current)) controller.abort();
+    for (const key of Object.keys(detailAborts.current)) delete detailAborts.current[key];
+    setDetails({});
+    setExpanded(new Set());
+    setRevision(value => value + 1);
+  }
 
   function togglePin(key: string) {
     const next = new Set(pinned);
@@ -161,6 +214,79 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
     setSelected(next);
   }
 
+  function toggleSelectedMember(member: GeneratedFileMember) {
+    const next = new Set(selected);
+    if (next.has(member.id)) next.delete(member.id);
+    else next.add(member.id);
+    setSelected(next);
+  }
+
+  // GOAL-20261201-04：组展开 —— 首次展开拉 detail（成员/版本/证据），
+  // 收起保留缓存；刷新目录后旧 detail 仍以 expand 重取为准（幂等只读）。
+  function toggleExpanded(groupId: string) {
+    setExpanded(previous => {
+      const next = new Set(previous);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+    if (details[groupId]?.status === 'ready' || details[groupId]?.status === 'loading') return;
+    const controller = new AbortController();
+    detailAborts.current[groupId] = controller;
+    setDetails(previous => ({ ...previous, [groupId]: { status: 'loading' } }));
+    void getGeneratedFileDetail(groupId, { ownerToken, sessionId, signal: controller.signal }).then(
+      detail => {
+        delete detailAborts.current[groupId];
+        if (!controller.signal.aborted) {
+          setDetails(previous => ({ ...previous, [groupId]: { status: 'ready', detail } }));
+        }
+      },
+      () => {
+        delete detailAborts.current[groupId];
+        if (!controller.signal.aborted) {
+          setDetails(previous => ({ ...previous, [groupId]: { status: 'error' } }));
+        }
+      },
+    );
+  }
+
+  async function downloadMember(member: GeneratedFileMember) {
+    if (currentDownload.current || batchBusy) return;
+    const controller = new AbortController();
+    currentDownload.current = controller;
+    setFailedDownload(null);
+    setStartedNotice(null);
+    setDownloading(member.id);
+    try {
+      if (member.download_url) {
+        await downloadWithTicketFallback(member.id, {
+          url: member.download_url,
+          fallbackFilename: member.name,
+          ownerToken,
+          signal: controller.signal,
+          sizeBytes: member.size_bytes,
+          sessionId,
+        });
+      } else {
+        // ticket-only 成员（如 batch child raster）：铸票 → 原生导航。
+        await downloadViaTicket(member.id, {
+          ownerToken, signal: controller.signal, sessionId, filename: member.name,
+        });
+      }
+      if (!controller.signal.aborted) {
+        setStartedNotice(t('downloadStarted', { name: member.name }));
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        if (err instanceof ApiError && err.status === 401) setFailedDownload(t('authRequired'));
+        else setFailedDownload(member.name);
+      }
+    } finally {
+      if (!controller.signal.aborted) setDownloading(null);
+      currentDownload.current = null;
+    }
+  }
+
   // GOAL-20261130-02：受控组包收取（POST 一次 → 整包票据 → 原生下载）。
   async function batchDownload() {
     if (batchBusy || selected.size === 0) return;
@@ -177,7 +303,7 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
         '/api/v1/files/batch-collection',
         {
           method: 'POST',
-          body: { file_ids: [...selected], as_archive: true },
+          body: { file_ids: [...selected], as_archive: true, session_id: sessionId || undefined },
           ownerToken,
           signal: controller.signal,
         },
@@ -258,7 +384,7 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
         <IconButton ref={back} icon={ArrowLeft} label={t('back')} onClick={onBack} className="min-h-11 min-w-11" />
         <h2 className="min-w-0 flex-1 text-title font-semibold text-ink">{t('title')}</h2>
         <IconButton icon={RefreshCw} label={t('refresh')} disabled={!sessionId || loading}
-          onClick={() => setRevision(value => value + 1)} className="min-h-11 min-w-11" />
+          onClick={refreshCatalog} className="min-h-11 min-w-11" />
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {files.length > 0 && (
@@ -315,39 +441,109 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
                 const key = generatedFileKey(file);
                 const isPinned = pinned.has(key);
                 const selectable = isDownloadableFile(file) && file.source !== 'chat';
+                const groupId = groupIdFor(file.id);
+                const isExpanded = groupId != null && expanded.has(groupId);
+                const detailState = groupId ? details[groupId] : undefined;
                 return (
-                  <li key={key} className="flex items-center gap-2 py-2">
-                    {selectable && (
-                      <span className="flex min-h-11 min-w-11 shrink-0 items-center justify-center">
-                        <input type="checkbox" aria-label={t('batchSelect', { name: file.name })}
-                          checked={selected.has(file.id)} onChange={() => toggleSelected(file)}
-                          disabled={batchBusy} className="size-4 accent-current" />
+                  <li key={key} className="py-2">
+                    <div className="flex items-center gap-2">
+                      {groupId && (
+                        <span className="flex min-h-11 min-w-11 shrink-0 items-center justify-center">
+                          <button type="button" aria-expanded={isExpanded}
+                            aria-label={t(isExpanded ? 'collapse' : 'expand', { name: groupId })}
+                            onClick={() => toggleExpanded(groupId)}
+                            className="grid size-8 place-items-center rounded-md text-ink-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-status-accent">
+                            {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                          </button>
+                        </span>
+                      )}
+                      {selectable && (
+                        <span className="flex min-h-11 min-w-11 shrink-0 items-center justify-center">
+                          <input type="checkbox" aria-label={t('batchSelect', { name: file.name })}
+                            checked={selected.has(file.id)} onChange={() => toggleSelected(file)}
+                            disabled={batchBusy} className="size-4 accent-current" />
+                        </span>
+                      )}
+                      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-sunken text-ink-secondary">
+                        <Icon size={16} />
                       </span>
-                    )}
-                    <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-sunken text-ink-secondary">
-                      <Icon size={16} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words text-body font-medium text-ink [overflow-wrap:anywhere]">{file.name}</p>
-                      <p className="mt-0.5 flex flex-wrap gap-x-2 text-meta text-ink-muted">
-                        {file.format && <span>{file.format.toUpperCase()}</span>}
-                        <span>{t(`source.${file.source}`)}</span>
-                        {file.size_bytes != null && <span>{formatBytes(file.size_bytes, locale)}</span>}
-                        {date && !Number.isNaN(date.getTime()) && <time dateTime={date.toISOString()}>{dateFormat.format(date)}</time>}
-                        {!file.download_url && <span>{t('unavailable')}</span>}
-                        {file.status && file.status !== 'ready' && (
-                          <span className={STATUS_TONE[file.status] ?? 'text-ink-muted'}>{t(`status.${file.status}`)}</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-body font-medium text-ink [overflow-wrap:anywhere]">{file.name}</p>
+                        <p className="mt-0.5 flex flex-wrap gap-x-2 text-meta text-ink-muted">
+                          {file.format && <span>{file.format.toUpperCase()}</span>}
+                          <span>{t(`source.${file.source}`)}</span>
+                          {file.size_bytes != null && <span>{formatBytes(file.size_bytes, locale)}</span>}
+                          {date && !Number.isNaN(date.getTime()) && <time dateTime={date.toISOString()}>{dateFormat.format(date)}</time>}
+                          {!file.download_url && <span>{t('unavailable')}</span>}
+                          {file.status && file.status !== 'ready' && (
+                            <span className={STATUS_TONE[file.status] ?? 'text-ink-muted'}>{t(`status.${file.status}`)}</span>
+                          )}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center">
+                        <IconButton icon={Pin} active={isPinned} aria-pressed={isPinned}
+                          label={t(isPinned ? 'unpin' : 'pin', { name: file.name })}
+                          onClick={() => togglePin(key)} className="min-h-11 min-w-11" />
+                        {isDownloadableFile(file) && <IconButton icon={pending ? LoaderCircle : Download}
+                          label={t(pending ? 'downloading' : 'download', { name: file.name })} disabled={downloading !== null || batchBusy}
+                          onClick={() => void download(file)} className="min-h-11 min-w-11" />}
+                      </div>
+                    </div>
+                    {isExpanded && detailState && (
+                      <div className="ms-10 mt-1 space-y-1 pb-1 pe-1">
+                        {detailState.status === 'loading' && (
+                          <p role="status" className="text-meta text-ink-muted">{t('membersLoading')}</p>
                         )}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center">
-                      <IconButton icon={Pin} active={isPinned} aria-pressed={isPinned}
-                        label={t(isPinned ? 'unpin' : 'pin', { name: file.name })}
-                        onClick={() => togglePin(key)} className="min-h-11 min-w-11" />
-                      {isDownloadableFile(file) && <IconButton icon={pending ? LoaderCircle : Download}
-                        label={t(pending ? 'downloading' : 'download', { name: file.name })} disabled={downloading !== null || batchBusy}
-                        onClick={() => void download(file)} className="min-h-11 min-w-11" />}
-                    </div>
+                        {detailState.status === 'error' && (
+                          <InlineNotice variant="error">{t('membersError')}</InlineNotice>
+                        )}
+                        {detailState.status === 'ready' && detailState.detail && (
+                          detailState.detail.members.length > 0 ? (
+                            <>
+                              {detailState.detail.provenance.revision != null && (
+                                <p className="text-meta text-ink-muted">
+                                  {t('version', { n: detailState.detail.provenance.revision })}
+                                </p>
+                              )}
+                              <ul aria-label={t('members', { name: file.name })} className="space-y-1">
+                                {detailState.detail.members.map(member => {
+                                  const canUse = memberSelectable(member, detailState.detail!);
+                                  const memberPending = downloading === member.id;
+                                  return (
+                                    <li key={member.id} className="flex items-center gap-2 rounded-md bg-surface-sunken px-2 py-1">
+                                      {canUse && (
+                                        <input type="checkbox" aria-label={t('batchSelect', { name: member.name })}
+                                          checked={selected.has(member.id)} onChange={() => toggleSelectedMember(member)}
+                                          disabled={batchBusy} className="size-4 accent-current" />
+                                      )}
+                                      <div className="min-w-0 flex-1">
+                                        <p className="break-words text-meta font-medium text-ink [overflow-wrap:anywhere]">{member.name}</p>
+                                        <p className="mt-0.5 flex flex-wrap gap-x-2 text-meta text-ink-muted">
+                                          {member.size_bytes != null && <span>{formatBytes(member.size_bytes, locale)}</span>}
+                                          {member.sha256 && <span className="font-mono">{member.sha256.slice(0, 12)}…</span>}
+                                          {member.error_code && <span>{t('unavailable')}</span>}
+                                          {member.status && member.status !== 'ready' && (
+                                            <span className={STATUS_TONE[member.status] ?? 'text-ink-muted'}>{t(`status.${member.status}`)}</span>
+                                          )}
+                                        </p>
+                                      </div>
+                                      {canUse && (
+                                        <IconButton icon={memberPending ? LoaderCircle : Download}
+                                          label={t(memberPending ? 'downloading' : 'download', { name: member.name })}
+                                          disabled={downloading !== null || batchBusy}
+                                          onClick={() => void downloadMember(member)} className="min-h-11 min-w-11" />
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </>
+                          ) : (
+                            <p className="text-meta text-ink-muted">{t('membersEmpty')}</p>
+                          )
+                        )}
+                      </div>
+                    )}
                   </li>
                 );
               })}

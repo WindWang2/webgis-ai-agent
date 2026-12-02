@@ -26,7 +26,7 @@ Agent tools `webgis_method_experiment_prediction_{plan,execute,status,cancel,com
 - Reuses ADR-0300 method cards, common CV splitter/orchestrator, experiment runner, adoption receipts, ToolRegistry/ToolDispatchService, durable jobs, artifact ledger, raster authoring/tile service and MapSpec lifecycle.
 - Adds TIN/trend method-experiment candidates and adapters; does not add a second registry, CV engine, scheduler, model library or renderer.
 - Does not depend on unmerged feature branches. Open PR overlaps are generated `docs/api-docs.md`/OpenAPI only (#2316/#2317); #2314 attribute-table files are untouched.
-- ADR renumbered to 0315 because #2316 and #2317 both drafted 0314.
+- ADR-0316: 0314 was used by merged generated-assets/readiness work and 0315 by semantic readiness, so this prediction ADR was renumbered again during the upstream-master reconciliation.
 
 ## Design / compatibility
 

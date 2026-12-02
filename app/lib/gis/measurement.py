@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field
 
 from app.lib.data.profile import unit_hint_for_field
 from app.lib.gis.dataset_profile import DatasetProfile, MAX_PROFILE_FIELDS
+from app.lib.gis.unit_authority import AREA_TO_M2, LENGTH_TO_M
 from app.lib.gis.semantic_profile import (
     EvidenceSource,
     RoleConfidence,
@@ -106,6 +107,17 @@ CANONICAL_UNITS: Dict[str, UnitEntry] = {
     "square_meters": UnitEntry(dimension=UnitDimension.AREA, display="m²", scale_to_reference=1.0),
     "square_kilometers": UnitEntry(dimension=UnitDimension.AREA, display="km²", scale_to_reference=1e6),
     "hectares": UnitEntry(dimension=UnitDimension.AREA, display="公顷", scale_to_reference=1e4),
+    # GOAL-20261201-02 WP03：foot 族/英亩（因子唯一来源 unit_authority；
+    # international ft 与 US survey ftUS 显式分键，scale 仅记录用）。
+    "feet": UnitEntry(
+        dimension=UnitDimension.LENGTH, display="ft",
+        scale_to_reference=float(LENGTH_TO_M["ft"])),
+    "us_survey_feet": UnitEntry(
+        dimension=UnitDimension.LENGTH, display="ftUS",
+        scale_to_reference=float(LENGTH_TO_M["ft_us"])),
+    "acres": UnitEntry(
+        dimension=UnitDimension.AREA, display="acre",
+        scale_to_reference=float(AREA_TO_M2["acre"])),
     "degrees": UnitEntry(dimension=UnitDimension.ANGLE, display="°", scale_to_reference=1.0),
     "cny": UnitEntry(dimension=UnitDimension.CURRENCY, display="元"),
     "cny_10k": UnitEntry(dimension=UnitDimension.CURRENCY, display="万元", scale_to_reference=1e4),
@@ -139,6 +151,10 @@ _ROLE_EXPECTED_DIMENSION: Dict[str, Tuple[UnitDimension, ...]] = {
 _UNIT_NAME_RULES: Tuple[Tuple["re.Pattern[str]", str], ...] = (
     (re.compile(r"(平方公里|sq_?km|km2|km²)", re.I), "square_kilometers"),
     (re.compile(r"(公顷|hectare)", re.I), "hectares"),
+    (re.compile(r"(英亩|acre)", re.I), "acres"),
+    # 裸 "ft/feet/英尺" 歧义（国际 vs 测绘）不入名称推断 —— 仅显式
+    # us survey 词样才映射（GOAL-20261201-02 WP03 纪律）。
+    (re.compile(r"us_?survey_?fe?e?t", re.I), "us_survey_feet"),
     (re.compile(r"(平方米|(?:^|_)m2(?:$|_)|m²|sq_?m$)", re.I), "square_meters"),
     (re.compile(r"(千米|公里|km$)", re.I), "kilometers"),
     (re.compile(r"(米$|^m$|_m$|meter)", re.I), "meters"),

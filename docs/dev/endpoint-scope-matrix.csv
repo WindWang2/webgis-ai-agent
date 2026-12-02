@@ -360,6 +360,7 @@ GET,/api/v1/data-quality/reports,gis:read,N,Y
 POST,/api/v1/data-quality/reports,gis:write,N,Y
 GET,/api/v1/data-quality/reports/{report_id},gis:read,N,Y
 GET,/api/v1/data-quality/rules,gis:read,N,Y
+POST,/api/v1/dataset-readiness/preflight,gis:read,N,Y
 GET,/api/v1/design-specs,gis:read,N,Y
 POST,/api/v1/design-specs,gis:write,N,Y
 GET,/api/v1/design-specs/{spec_id},gis:read,N,Y
@@ -397,6 +398,14 @@ POST,/api/v1/field-compute/plan/{plan_id}/preview,gis:write,N,Y
 GET,/api/v1/field-compute/plans,gis:read,N,Y
 GET,/api/v1/field-compute/project-results,gis:read,N,Y
 GET,/api/v1/field-compute/result,gis:read,N,Y
+POST,/api/v1/files/batch-collection,gis:write,N,Y
+GET,/api/v1/files/batch-download,gis:read,N,Y
+GET,/api/v1/files/detail,gis:read,N,Y
+GET,/api/v1/files/download,gis:read,N,Y
+POST,/api/v1/files/download-ticket,gis:write,N,Y
+GET,/api/v1/files/preview,gis:read,N,Y
+GET,/api/v1/files/projects/{project_id},gis:read,N,Y
+GET,/api/v1/files/sessions/{session_id},gis:read,N,Y
 GET,/api/v1/geoai/artifact-geojson,gis:read,N,Y
 POST,/api/v1/geoai/embed,gis:write,N,Y
 GET,/api/v1/geoai/models,gis:read,N,Y
@@ -558,6 +567,8 @@ GET,/api/v1/portfolio/projects,projects:read,N,Y
 GET,/api/v1/portfolio/projects/{project_id},projects:read,N,Y
 GET,/api/v1/portfolio/summary,projects:read,N,Y
 POST,/api/v1/print-layout/apply,gis:write,N,N
+DELETE,/api/v1/print-layout/author-context,gis:write,N,N
+POST,/api/v1/print-layout/author-context,gis:write,N,N
 GET,/api/v1/print-layout/capabilities,gis:read,N,N
 POST,/api/v1/print-layout/export,gis:write,N,Y
 GET,/api/v1/print-layout/inspect,gis:read,N,N

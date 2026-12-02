@@ -30,6 +30,23 @@ export interface Capabilities {
   budgets: Record<string, number>;
 }
 
+export interface TypographyDiagnostic {
+  component_id: string;
+  kind: string;
+  locked: boolean;
+  font: {
+    requested_font_id: string | null;
+    applied_font_id: string | null;
+    issues: string[];
+  };
+  text: {
+    status: string | null;
+    truncated: boolean | null;
+    missing_glyphs: string[];
+  };
+  legend: Record<string, unknown> | null;
+}
+
 export interface InspectResult {
   success: boolean;
   status: 'configured' | 'not_configured' | 'blocked';
@@ -37,6 +54,7 @@ export interface InspectResult {
   locks: string[];
   mapspec_revision: number;
   font_asset_version: string;
+  typography?: TypographyDiagnostic[];
   validation?: { ok: boolean; issues: Array<Record<string, unknown>> };
   numbering?: { page_count: number; toc: unknown[]; toc_enabled: boolean };
 }

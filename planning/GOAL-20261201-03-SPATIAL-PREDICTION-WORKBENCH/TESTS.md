@@ -19,6 +19,7 @@
 | `API_SNAPSHOT_UPDATE=1 pytest tests/quality/test_api_compatibility.py::test_snapshot_matches_and_no_breaking_changes` | snapshot refreshed (test intentionally skipped after write) |
 | `pytest tests/test_api_docs_drift.py tests/quality/test_api_compatibility.py` | passed within combined gate |
 | `bash scripts/build-vendor-pi.sh` | passed; pin `fb0fe8235` v1.7.0 |
+| Upstream-master reconciliation: method-experiment + RK + API docs/compatibility + endpoint-scope suites | 135 passed; generated API docs/scope matrix/OpenAPI conflicts regenerated from merged code |
 
 ## Performance (this machine, synthetic data, single-threaded math)
 

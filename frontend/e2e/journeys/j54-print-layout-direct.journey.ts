@@ -86,6 +86,12 @@ async function installStubs(page: Page) {
       success: true, status: 'configured', plan: structuredClone(A4_PLAN),
       locks: [], mapspec_revision: 5, font_asset_version: 'v1',
       author_context: null,
+      typography: [{
+        component_id: 'title', kind: 'title', locked: false,
+        font: { requested_font_id: 'noto-sans-sc-embedded', applied_font_id: 'noto-sans-sc-embedded', issues: [] },
+        text: { status: 'ok', truncated: false, missing_glyphs: ['😀'] },
+        legend: null,
+      }],
       validation: { ok: true, issues: [] },
       numbering: { page_count: 1, toc: [], toc_enabled: false },
     }),
@@ -182,6 +188,7 @@ test.describe('journey-54 纸面直接交互 @smoke', () => {
     await page.waitForTimeout(800);
 
     await openPrintLayout(page);
+    await expect(page.getByTestId('print-layout-typography-diagnostics')).toContainText('😀');
 
     // overlay 组件框可见（默认计划 5 组件）
     for (const id of ['title', 'map', 'legend', 'scale', 'attribution']) {

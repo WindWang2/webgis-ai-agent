@@ -206,6 +206,31 @@ async def _journal_facts(session_id: str, *, turn_id: str) -> Dict[str, Any]:
     except Exception:  # noqa: BLE001
         pass
     out["unsettled"] = out["unsettled"][:MAX_STEP_ENTRIES]
+    # GOAL-20261201-01（WP06/WP07）：组合执行事实（只读投影；从既有
+    # tool_* 事件按 vendor 嵌套 id 约定重建，不落第二账本）。只有真实嵌套
+    # 活动（子调用/嵌套拒绝）才携带；下一 turn 的续作上下文据此知道上次
+    # 组合做过什么、哪些子步骤失败可补做。
+    try:
+        from app.services.chat.pi_composition.journal_projection import (
+            composition_summary_from_events,
+        )
+
+        target_turn = str(turn_id or "")
+        rows = by_turn.get(target_turn) if target_turn else None
+        if rows is None:
+            for t_id, turn_rows in reversed(list(by_turn.items())):
+                if any(
+                    str(e.get("kind") or "") in ("tool_started", "tool_succeeded", "tool_failed")
+                    for e in turn_rows
+                ):
+                    rows = turn_rows
+                    break
+        if rows:
+            comp = composition_summary_from_events(rows)
+            if comp.get("nested_calls") or comp.get("nested_rejected"):
+                out["composition"] = comp
+    except Exception:  # noqa: BLE001 — 投影是增值，绝不阻断 checkpoint
+        pass
     return out
 
 
@@ -283,6 +308,8 @@ def _build_payload(
         )[:MAX_REFS],
         "receipts": journal.get("receipts", [])[:MAX_RECEIPTS],
         "unsettled": journal.get("unsettled", []),
+        # GOAL-20261201-01：组合事实（加性可选键；无嵌套活动时缺席）。
+        **({"composition": journal["composition"]} if journal.get("composition") else {}),
         "user_locks": {
             "locked_layers": mapspec.get("user_locks", {}).get("locked_layers", []),
             **{

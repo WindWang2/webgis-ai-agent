@@ -1321,6 +1321,10 @@ app.include_router(raster_routes.router, prefix="/api/v1", tags=["栅格图层"]
 app.include_router(project_routes.router, prefix="/api/v1", tags=["项目工作区"])
 # V9 data-lifecycle（ADR-0140）：质量规则引擎（P1）/ 统一生命周期策略（P3）。
 app.include_router(data_quality_routes.router, prefix="/api/v1", tags=["数据质量 V9"])
+# GOAL-20261201-02：会话级统一数据就绪投影（UI 与 Agent 工具同源同口径）。
+from app.api.routes import dataset_readiness as dataset_readiness_routes  # noqa: E402
+
+app.include_router(dataset_readiness_routes.router, prefix="/api/v1", tags=["数据就绪"])
 app.include_router(data_lifecycle_routes.router, prefix="/api/v1", tags=["数据生命周期 V9"])
 app.include_router(template_versions_routes.router, prefix="/api/v1", tags=["地图制图模板 V9（版本化）"])
 app.include_router(composition_template_assets_routes.router, prefix="/api/v1", tags=["组合模板资产（G04）"])

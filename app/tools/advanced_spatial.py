@@ -13,6 +13,10 @@ from app.tools._spatial_selection import (
     _scope_source_points as _scope_source_points,
 )
 from app.services.spatial_analyzer import SpatialAnalyzer
+from app.tools._spatial_semantics_helpers import (
+    bounded_raster_side_facts,
+    preflight_topology_pair,
+)
 from app.lib.geo_processor.core import (
     extract_declared_crs,
     safe_parse as safe_parse_geojson,
@@ -116,13 +120,14 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            failure_modes=("invalid_args", "missing_data", "memory"))
     def zonal_stats(geojson: Any, raster_path: str) -> dict:
         # Reject unsafe filesystem/remote paths before semantic diagnostics.
-        _, path_error = SpatialAnalyzer._prepare_raster_paths([raster_path])
+        validated_paths, path_error = SpatialAnalyzer._prepare_raster_paths(
+            [raster_path])
         if path_error:
             return path_error.to_llm_response()
         data = safe_parse_geojson(geojson)
         # GOAL 01（M4）：zones 侧 preflight（S12 无效范围/投影样缺 CRS
-        # blocked）；栅格侧分辨率/CRS 元数据在分析器内部读取，此处按
-        # not_evaluated 披露（诚实缺省，不虚构栅格事实）。
+        # blocked）；栅格侧在 WP03 升级为**有界元数据探测**（crs/分辨率/
+        # nodata/波段 + zones 对齐关系）—— 只读栅格元数据、不读像素。
         from app.services.gis_harness.spatial_semantics import (
             SpatialSemanticBlocked,
             attach_semantics_evidence,
@@ -132,13 +137,15 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
             pf = preflight_tool_input(data, operation="zonal_statistics")
         except SpatialSemanticBlocked as exc:
             raise ValueError(str(exc)) from None
+        raster_side = bounded_raster_side_facts(
+            validated_paths[0] if validated_paths else raster_path, data)
         # GIS-682: forward the whole FeatureCollection so a declared `crs`
         # member survives the tool boundary — previously only the features
         # list was forwarded and the FC-level crs was silently dropped
         # (mirrors the pre-#599 clip/overlay half-stack).
         res = SpatialAnalyzer.zonal_stats(data, raster_path)
         return attach_semantics_evidence(
-            res.to_llm_response(), pf, raster_side="not_evaluated")
+            res.to_llm_response(), pf, raster_side=raster_side)
 
     @tool(registry, name="idw_interpolation",
            description="反距离加权插值(IDW)：将离散采样点转换为连续的 H3 六边形网格表面。适用于气象、污染等连续变量建模。默认附 LOOCV 交叉验证指标与残差分位数证据（无理论方差，不确定性全部为经验残差）。",
@@ -2282,11 +2289,20 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
     def overlay_analysis(layer_a: Any, layer_b: Any, how: str = "intersection") -> dict:
         data_a = safe_parse_geojson(layer_a)
         data_b = safe_parse_geojson(layer_b)
+        # GOAL-20261201-02 WP03：双层 preflight 与 spatial_join 同款 ——
+        # 未声明 CRS 的投影样数据 blocked、偏移帧风险披露；跨层 CRS
+        # 不一致不再只靠 "align to layer_a" 假设静默继续。
+        from app.services.gis_harness.spatial_semantics import (
+            attach_semantics_evidence,
+        )
+        pf_a = preflight_topology_pair(data_a, data_b, operation="overlay")
         # #765: forward the parsed FeatureCollection (not the bare features
         # list) so a declared `crs` member survives the tool boundary — the
         # deep operators (overlay_smart -> gdf_from_features) honor it.
         res = SpatialAnalyzer.overlay(data_a, data_b, how)
-        return res.to_llm_response()
+        return attach_semantics_evidence(
+            res.to_llm_response(), pf_a,
+            right_crs=(data_b.get("crs") if isinstance(data_b, dict) else None))
 
     @tool(registry, name="attribute_filter",
     capabilities=['data_source_pipeline'],

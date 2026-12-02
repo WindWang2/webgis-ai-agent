@@ -238,6 +238,9 @@ class VectorPdfExportResponse(BaseModel):
     """C14：atlas 页摘要（page_id/title/page_number/cover/bounds；有界）。"""
     constraint_layout: Optional[Dict[str, Any]] = None
     """显式 page_profile 才为 evaluated；缺省 not_evaluated，不代表出版级成功。"""
+    readiness_disclosure: Optional[Dict[str, Any]] = None
+    """GOAL-20261201-02：出版就绪披露（publication-readiness.v1；
+    fresh/stale/partial/not_evaluated —— stale 源不静默出版）。"""
 
 
 class PdfExportResponse(BaseModel):

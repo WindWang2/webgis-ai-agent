@@ -582,23 +582,37 @@ def empty_print_layout(paper_profile: str = "a4_landscape") -> Dict[str, Any]:
     from app.lib.cartography.publication_ir import PAGE_PROFILES
 
     width, height = PAGE_PROFILES.get(paper_profile, PAGE_PROFILES["a4_landscape"])
+    portrait = height > width
+    content_width = width - 30.0 if portrait else 180.0
+    if portrait:
+        map_frame = PrintFrameMm(x=10.0, y=34.0, width=width - 20.0, height=height - 100.0)
+        legend_y = height - 60.0
+        legend_frame = PrintFrameMm(x=15.0, y=legend_y, width=width - 110.0, height=36.0)
+        scale_frame = PrintFrameMm(x=width - 87.0, y=legend_y, width=72.0, height=12.0)
+        attribution_y = height - 15.0
+    else:
+        map_frame = PrintFrameMm(x=10.0, y=34.0, width=277.0, height=110.0)
+        legend_frame = PrintFrameMm(x=15.0, y=150.0, width=110.0, height=36.0)
+        scale_frame = PrintFrameMm(x=210.0, y=186.0, width=72.0, height=12.0)
+        attribution_y = 198.0
     plan = PrintLayoutV1(
         paper=PrintPaperSpec(profile=paper_profile, width_mm=width, height_mm=height),
         components=[
             PrintComponent(id="title", kind="title",
-                           frame=PrintFrameMm(x=15.0, y=10.0, width=180.0, height=18.0),
-                           typography=PrintTypography(size_pt=18.0, weight="bold", align="center"),
+                           frame=PrintFrameMm(x=15.0, y=10.0, width=content_width, height=18.0),
+                           typography=PrintTypography(size_pt=18.0, weight="normal", align="center"),
                            text=PrintTextSpec(mode="binding", binding="map_title")),
             PrintComponent(id="map", kind="map_slot",
-                           frame=PrintFrameMm(x=10.0, y=34.0, width=277.0, height=150.0),
+                           frame=map_frame,
                            map_slot=PrintMapSlot(fit="contain")),
             PrintComponent(id="legend", kind="legend",
-                           frame=PrintFrameMm(x=15.0, y=186.0, width=110.0, height=14.0),
+                           frame=legend_frame,
                            legend=PrintLegendLayout(columns=2)),
             PrintComponent(id="scale", kind="scale_bar",
-                           frame=PrintFrameMm(x=210.0, y=186.0, width=72.0, height=12.0)),
+                           frame=scale_frame),
             PrintComponent(id="attribution", kind="attribution",
-                           frame=PrintFrameMm(x=15.0, y=198.0, width=180.0, height=5.0),
+                           frame=PrintFrameMm(x=15.0, y=attribution_y,
+                                              width=content_width, height=5.0),
                            typography=PrintTypography(size_pt=7.0),
                            text=PrintTextSpec(mode="binding", binding="source_attribution")),
         ],

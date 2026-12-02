@@ -11,6 +11,8 @@ describe('G34 print layout state machine', () => {
     expect(plan.paper.width_mm).toBe(297);
     expect(plan.paper.height_mm).toBe(210);
     expect(draftFieldErrors(plan)).toEqual([]);
+    expect(plan.components.find((component) => component.id === 'title')?.typography?.weight)
+      .toBe('normal');
   });
 
   it('rejects unknown versions, out-of-paper frames and invalid legend columns', () => {

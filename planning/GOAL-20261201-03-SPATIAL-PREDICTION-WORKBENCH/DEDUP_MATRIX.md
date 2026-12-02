@@ -38,8 +38,8 @@
 - WP01–WP03: **deepened** — real capability audit, TIN/trend experiment candidates, OOF residuals, missing-prediction disclosure.
 - WP04–WP06: **delivered** for IDW/OK/RBF/TIN/trend — immutable plan, atomic GeoTIFF, mask/variance/residuals; regression-kriging product remains explicitly out of current plan contract.
 - WP07–WP08: **delivered** — existing MapSpec/raster channel, shared color stretch, method-experiment panel prediction step.
-- WP09–WP10: **delivered except live Pi second-turn blocker** — real backend/browser-component/scientific/performance journeys pass; Pi host hang reproduced before LLM/tool call.
-- WP11: **delivered** — ADR-0315, user guide, method cards and API docs.
+- WP09–WP10: **delivered except live Pi dynamic-surface blocker** — real backend/browser-component/scientific/performance journeys pass; real Pi dispatch reaches the inspect tool, then the existing surface returns `abstained/no_candidates`.
+- WP11: **delivered** — ADR-0316, user guide, method cards and API docs.
 - WP12: **in progress** — final gates and independent review.
 
 ## Runtime audit findings (Role A)
