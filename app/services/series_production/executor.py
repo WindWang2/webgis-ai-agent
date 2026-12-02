@@ -193,7 +193,8 @@ def _bounded_manifest_readiness(
     """就绪披露 → manifest 有界序列化（版本 + 裁决 + 有界源清单）。"""
     data = readiness or {}
     return {
-        "version": str(data.get("version", ""))[:32],
+        "version": str(
+            data.get("version") or "publication-readiness.v1")[:32],
         "evaluated": bool(data.get("evaluated")),
         "verdict": str(data.get("verdict", "") or "not_evaluated")[:16],
         "stale_sources": [str(s)[:64] for s in
@@ -306,6 +307,10 @@ async def _render_member(
             # GOAL-20261201-02 WP09/F：就绪披露随 artifact manifest 持久化
             # （stale 源清单可见；fail-open 不阻断出版）。
             "readiness_disclosure": _bounded_manifest_readiness(readiness),
+            # R2 发现的既有缺陷：persist_mixed_export 不回传 checksum，
+            # MemberArtifactRecord 要求 str —— 出版链 PDF 成员此前在
+            # 落盘后必失败。此处按 mixed export 同款口径补可复现校验和。
+            "checksum": "sha256:" + hashlib.sha256(pdf_bytes).hexdigest(),
         },
     }
     from app.services.mixed_map_export import persist_mixed_export
@@ -322,7 +327,8 @@ async def _render_member(
             artifacts.append({
                 "fmt": "pdf",
                 "filename": delivered.get("filename"),
-                "checksum": delivered.get("checksum"),
+                "checksum": (delivered.get("checksum")
+                             or artifact["manifest"]["checksum"]),
                 "bytes_size": delivered.get("bytes"),
             })
         elif fmt == "svg":
@@ -387,7 +393,7 @@ async def execute_series_production(
                     ),
                 ))
                 continue
-            # GOPAL-20261201-02 WP09/F：就绪披露对权威 document 计算一次
+            # GOAL-20261201-02 WP09/F：就绪披露对权威 document 计算一次
             # （refs 元数据判据；与是否水合无关）—— cached 与 produced
             # 两条路径共享，且随 artifact manifest 持久化。
             from app.services.publication_export import (

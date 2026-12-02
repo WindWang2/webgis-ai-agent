@@ -606,15 +606,26 @@ async def export_map_as_vector_pdf(
     # 绝不阻断导出，但 stale/missing 必须随响应与 sidecar 可见）。
     readiness = None
     if getattr(body, "session_id", None):
+        # R2 修复：就绪评估读会话语义 store —— 必须与导出同款属主护栏
+        # （登录用户也不能探测他人会话；失败按未评估处理，不阻断导出）。
         try:
+            from app.core.async_runner import thread_async_session
+            from app.services.auth_history_bridge import verify_session_owner
             from app.services.publication_export import (
                 evaluate_publication_readiness,
             )
 
+            _uid = _user.get("user_id") if isinstance(_user, dict) else None
+            async with thread_async_session() as _adb:
+                await verify_session_owner(
+                    _adb, body.session_id,
+                    user_id=_uid, owner_token=owner_token)
             readiness = await evaluate_publication_readiness(
                 body.mapspec, body.session_id)
-        except Exception:  # noqa: BLE001 — 披露失败不阻断导出
-            logger.warning("[export] readiness evaluation failed", exc_info=True)
+        except Exception:  # noqa: BLE001 — 披露失败/无权不阻断导出
+            logger.warning(
+                "[export] readiness evaluation skipped (auth/err)",
+                exc_info=True)
 
     try:
         result = await asyncio.wait_for(

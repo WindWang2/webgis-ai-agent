@@ -89,3 +89,10 @@
   lib/api/dataset-readiness.test.ts` → **81 passed (16 files)**。
 - typecheck：仅 j28 3 项基线错误（本线文件 0）；mypy Success（38 files）；
   ruff 25 = clean base 25。
+
+## R2 修复后最终回归
+
+- 宽口径后端：**447 passed, 2 deselected**（同上命令集，含 series 19、
+  api-compat/scope-matrix/vector-pdf/project-api/platform-capabilities）。
+- 前端相关：81 passed（16 files）。
+- ruff 25 = clean base 25；mypy Success；typecheck 仅 j28 3 项基线错误。

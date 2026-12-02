@@ -125,6 +125,11 @@ async def session_role_binding(
         if allowed_refs is not None:
             allowed = {str(r)[:80] for r in allowed_refs}
             preferred = [r for r in preferred if str(r) in allowed]
+            # R2 修复：请求的 refs 必须优先进入证据集 —— 否则 session
+            # refs > max_refs 时排在 16 之后的目标 ref 根本不被读取，
+            # 过滤后误判 not_found。
+            preferred = list(dict.fromkeys(
+                [str(r)[:80] for r in allowed_refs] + preferred))
         records = await collect_session_evidence(session_id, max_refs=max_refs,
             preferred_refs=preferred)
         if allowed_refs is not None:

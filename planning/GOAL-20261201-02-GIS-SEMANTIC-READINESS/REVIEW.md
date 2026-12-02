@@ -56,3 +56,21 @@ R1（独立只读 reviewer，未参与实现）结论：**P0 无；P1×3、P2×4
 - 预览锚 `expected_content_digest` 目前由调用方从执行回执取证（`content_digest_before` 对外暴露）；仓库尚无独立"修复预览"端点产出规范锚——已按 fail-closed 校验并在文档说明。
 - 出版 freshness 以记录面指纹 vs store 头为准；in-place ref 编辑（不改 descriptor）不在本判据覆盖内（已在契约文档注明）。
 - task_scope 的 RFC 7946 倒置 bbox 仍 fail-closed unknown（未实现跨线范围判定），已披露。
+
+## R2 独立复核结论（HEAD c087f94c0 代码 + 9847df8dd 文档）
+
+R2 验证：R1 的 P1-1/P1-2/P1-3 与 P2（显式截断/倒置 bbox/ft buffer）**全部
+VERIFIED-FIXED**；发现 1 项 P2 残留 + 若干 P3：
+
+| # | 级别 | 问题 | 修复 |
+|---|---|---|---|
+| R2-1 | P2 | `session_role_binding(allowed_refs=...)` 未把请求 refs 置入 preferred → >16 refs 时目标 ref 不被读取 → 假 not_found → 假 gaps | `preferred = allowed_refs + 已允许 bound_refs`（去重保序）；>16 refs 回归 |
+| R2-2 | P3 | `/export/vector-pdf` 就绪评估读会话语义 store，登录用户未做属主校验（低危探测面） | 评估前 `verify_session_owner`；失败按未评估跳过，不阻断导出 |
+| R2-3 | P3 | task_scope 判据仍朴素比较倒置 bbox → 假 mismatch | 倒置 bbox → unverifiable 披露；回归 |
+| R2-4 | P3 | 内部直调 refs>16 被静默丢弃并误标 not_in_session | `requested_refs[:max_refs]` + `truncated_refs` 披露 + REFS_TRUNCATED；回归 |
+| R2-5 | P3 | `_bounded_manifest_readiness(None)` version="" | 缺省 `publication-readiness.v1` |
+| R2-6 | P3 | 注释 typo GOPAL | GOAL |
+| R2-7 | 既有缺陷（影响本特性落地路径） | `persist_mixed_export` 不回传 checksum → series PDF 成员落盘后必 RENDER_FAILED（master 既有） | artifact manifest 补 `sha256:` 校验和并回填记录；series 19 passed |
+
+R2 后回归：**447 passed, 2 deselected**（宽口径）；前端相关 81 passed。
+无 P0/P1 残留。

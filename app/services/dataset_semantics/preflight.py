@@ -610,6 +610,11 @@ def preflight_task_scope_check(
         if not all(_math.isfinite(v) for v in (dminx, dminy, dmaxx, dmaxy)):
             unverifiable.append(k)
             continue
+        # R2 修复：RFC 7946 倒置 bbox（west>east，跨反经线）不可用朴素
+        # 比较判定 —— 按不可验证披露，不伪报 scope mismatch。
+        if dminx > dmaxx or scope_bbox[0] > scope_bbox[2]:
+            unverifiable.append(k)
+            continue
         disjoint = (
             dmaxx < scope_bbox[0] or scope_bbox[2] < dminx
             or dmaxy < scope_bbox[1] or scope_bbox[3] < dminy

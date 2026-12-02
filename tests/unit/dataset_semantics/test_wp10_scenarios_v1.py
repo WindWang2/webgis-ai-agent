@@ -330,3 +330,31 @@ class TestScenarioUnitFieldSemantics:
                        unit_overrides={"长度": "feet"})
         report = preflight_multi_dataset({"a": a, "b": b})
         assert any(g.code == CODE_UNIT_CONFLICT for g in report.gaps)
+
+
+class TestScenario4TaskScopeCrossedBbox:
+    """R2 修复：任务范围判据遇倒置 bbox 不伪报 mismatch。"""
+
+    def test_crossed_dataset_bbox_is_unverifiable_scope(self):
+        from app.lib.gis.dataset_profile import DatasetProfile
+        from app.services.dataset_semantics import derive_descriptor
+        from app.services.dataset_semantics.preflight import (
+            CODE_SCOPE_MISMATCH,
+            CODE_SCOPE_UNVERIFIABLE,
+            preflight_multi_dataset,
+        )
+
+        d = derive_descriptor(DatasetProfile(
+            source="ref_descriptor", feature_count=1,
+            geometry_types=["Point"], crs="EPSG:4326",
+            fields={"name": "string"}, fields_status="explicit",
+            bbox=[170.0, -10.0, -170.0, 10.0]),
+            dataset_key="ref:am",
+            features=[{"geometry": {"type": "Point",
+                                    "coordinates": [170.0, -10.0]},
+                       "properties": {"name": "a"}}])
+        report = preflight_multi_dataset(
+            {"a": d}, task_scope={"place": "x", "bbox": [0, 0, 10, 10]})
+        codes = [g.code for g in report.gaps]
+        assert CODE_SCOPE_MISMATCH not in codes
+        assert CODE_SCOPE_UNVERIFIABLE in codes

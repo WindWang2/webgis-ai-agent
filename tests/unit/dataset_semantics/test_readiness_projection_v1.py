@@ -350,3 +350,42 @@ class TestRoleAndTruncationConvergence:
         d = proj.to_bounded_dict()
         assert d["sampling_skipped_refs"] > 0
         assert d["verdict"] != VERDICT_READY
+
+
+class TestR2Fixes:
+    @pytest.mark.asyncio
+    async def test_role_binding_sees_requested_ref_beyond_cap(self, seeded):
+        """R2-P2：>16 会话 refs 时，请求的 ref 必须优先进入角色证据集。"""
+        extra_refs = []
+        for i in range(18):
+            ref = await seeded["sdm"].store(seeded["sid"], _fc())
+            await seeded["store"].put(seeded["sid"], ref, _desc(ref))
+            extra_refs.append(ref)
+        # 选择字典序最靠后、且必然落在 16 之外的边界 ref。
+        target = sorted(
+            [seeded["refs"]["boundary"]] + extra_refs)[-1]
+        if target != seeded["refs"]["boundary"]:
+            # 把 boundary 描述符改放到最靠后的 ref 名下。
+            await seeded["store"].put(
+                seeded["sid"], target,
+                _desc(target, geom="Polygon"))
+        proj = await project_dataset_readiness(
+            seeded["sid"], refs=[target],
+            expected_roles=({"role": "boundary",
+                             "geometry_kinds": ["polygon"]},))
+        d = proj.to_bounded_dict()
+        role = (d["roles"] or [{}])[0]
+        assert role.get("status") in ("bound", "bound_by_ref"), role
+        assert role.get("ref_id") == target
+
+    @pytest.mark.asyncio
+    async def test_explicit_refs_over_cap_reports_truncation(self, seeded):
+        """R2-P3：内部直调 >16 refs → 如实截断披露（不是静默丢）。"""
+        requested = [f"ref:missing-{i}" for i in range(20)]
+        proj = await project_dataset_readiness(
+            seeded["sid"], refs=requested)
+        d = proj.to_bounded_dict()
+        assert d["truncated_refs"] == 4
+        assert "REFS_TRUNCATED" in d["reason_codes"]
+        assert len(d["refs"]) <= 16
+        assert d["verdict"] == VERDICT_UNKNOWN

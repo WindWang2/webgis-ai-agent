@@ -291,12 +291,14 @@ async def project_dataset_readiness(
 
     by_ref = {str(getattr(r, "ref_id", "") or ""): r for r in records}
 
-    requested_refs = [str(r)[:80] for r in refs]
+    all_requested = [str(r)[:80] for r in refs]
+    requested_refs = all_requested[:max_refs]
     if requested_refs:
         # R1 修复（P2）：显式 refs 模式下 requested 全部优先进入证据集
-        # （preferred_refs 排序 + max_refs=16 ≥ refs 上限）—— 对该请求的
+        # （preferred_refs 排序 + max_refs ≥ refs 上限）—— 对该请求的
         # 证据是完整的，会话中未请求的其它 ref 不计截断。
-        projection.truncated_refs = 0
+        # R2 修复（P3）：内部直调传入 >max_refs 时如实披露截断。
+        projection.truncated_refs = max(0, len(all_requested) - len(requested_refs))
     else:
         projection.truncated_refs = int(
             getattr(records, "truncated_refs", 0) or 0)
