@@ -35274,6 +35274,19 @@
       "title": "Intent",
       "type": "string"
      },
+     "labels": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "maxProperties": 16,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Labels"
+     },
      "legend": {
       "anyOf": [
        {

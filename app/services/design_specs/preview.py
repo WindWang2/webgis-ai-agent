@@ -72,12 +72,20 @@ def build_design_spec_preview(
         try:
             from app.services.print_layout_authoring.fonts import font_resource_status
 
-            status = font_resource_status(str(font_id))
-            if status and not status.get("available", True):
+            statuses = font_resource_status()
+            status = next(
+                (item for item in statuses if item.get("font_id") == str(font_id)),
+                None,
+            )
+            if status is None:
+                font_findings.append(
+                    {"font": str(font_id), "issues": ["UNKNOWN_FONT_RESOURCE"]}
+                )
+            elif not status.get("available", False):
                 font_findings.append(
                     {
                         "font": str(font_id),
-                        "issues": list(status.get("issues") or [])[:8],
+                        "issues": [str(status.get("error") or "FONT_RESOURCE_UNAVAILABLE")],
                     }
                 )
         except Exception:  # noqa: BLE001 —— 字体探测失败如实降级，不阻断预览

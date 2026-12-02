@@ -108,6 +108,11 @@
     "locked": "locked",
     "font": "Font",
     "fontSize": "Size",
+    "typographyDiagnostics": "Typography diagnostics",
+    "missingGlyphs": "Missing glyphs",
+    "fontIssues": "Font issues",
+    "textTruncated": "Text truncated",
+    "legendIncomplete": "Incomplete legend",
     "legendColumns": "Legend columns",
     "align": {
       "left": "Align left",
