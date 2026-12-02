@@ -75,11 +75,30 @@ class DataFabricSecurityError(ValueError):
     pass
 
 
+# Well-known NAT64 prefix (RFC 6052). Shared by the blocked-IP and
+# metadata-IP gates so 6to4 / NAT64 wrappers cannot slip past one of them.
+_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _embedded_ipv4(ip: ipaddress._BaseAddress):
+    """IPv4 embedded via ipv4_mapped, 6to4, or the well-known NAT64 prefix."""
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        return mapped
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.sixtofour is not None:
+            return ip.sixtofour
+        if ip in _NAT64_WELL_KNOWN:
+            return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return None
+
+
 def _is_blocked_ip(ip_str: str) -> bool:
     """Return True if the IP is private/loopback/link-local/metadata.
 
     Uses ipaddress for correct prefix semantics; handles IPv4, IPv6, and
-    IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1) transparently.
+    IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1) transparently. 6to4 and
+    well-known NAT64 wrappers are unwrapped before the same checks run.
     """
     try:
         ip = ipaddress.ip_address(ip_str)
@@ -88,28 +107,28 @@ def _is_blocked_ip(ip_str: str) -> bool:
         return True
     if ip in BLOCKED_IPS_EXPLICIT:
         return True
-    # ipv4_mapped exposes the embedded IPv4 for mapped addresses.
-    if hasattr(ip, "ipv4_mapped") and ip.ipv4_mapped is not None:
-        if _is_blocked_ip(str(ip.ipv4_mapped)):
-            return True
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.sixtofour is not None and _is_blocked_ip(str(ip.sixtofour)):
-            return True
-        if ip in ipaddress.ip_network("64:ff9b::/96") and _is_blocked_ip(str(ipaddress.IPv4Address(int(ip) & 0xffffffff))):
-            return True
+    embedded = _embedded_ipv4(ip)
+    if embedded is not None and _is_blocked_ip(str(embedded)):
+        return True
     return not ip.is_global or ip.is_multicast or any(ip in net for net in BLOCKED_NETWORKS)
 
 
 def _is_metadata_ip(ip_str: str) -> bool:
-    """云元数据地址。allow_private 可以放行普通内网，但不能放行这些地址。"""
+    """云元数据地址。allow_private 可以放行普通内网，但不能放行这些地址。
+
+    Unwraps ipv4_mapped / sixtofour / 64:ff9b::/96 the same way
+    ``_is_blocked_ip`` does, then compares against ``BLOCKED_IPS_EXPLICIT``.
+    """
     try:
         ip = ipaddress.ip_address(ip_str.split("%", 1)[0])
     except ValueError:
         return False
-    mapped = getattr(ip, "ipv4_mapped", None)
-    if mapped is not None:
-        ip = mapped
-    return ip in BLOCKED_IPS_EXPLICIT
+    if ip in BLOCKED_IPS_EXPLICIT:
+        return True
+    embedded = _embedded_ipv4(ip)
+    if embedded is not None and _is_metadata_ip(str(embedded)):
+        return True
+    return False
 
 
 def _assert_not_metadata(hostname: str) -> None:
@@ -271,7 +290,12 @@ class DataFabricSecurity:
         if not bare:
             raise DataFabricSecurityError("SSRF Protection: missing database host")
         hostname_lower = bare.lower()
-        if not allow_private and (
+        # allow_private may admit RFC1918, but never metadata hostnames or IPs
+        # (including 6to4 / NAT64 wrappers). Call this even for literal IPs so
+        # PostGIS hostaddr cannot pin a cloud IMDS address.
+        if allow_private:
+            _assert_not_metadata(bare)
+        elif (
             hostname_lower in BLOCKED_HOSTNAMES
             or hostname_lower.endswith(".local")
             or hostname_lower.endswith(".internal")
@@ -301,6 +325,14 @@ class DataFabricSecurity:
                     raise DataFabricSecurityError(
                         f"SSRF Protection: hostname '{bare}' resolves to "
                         f"blocked private IP '{ip_str}'"
+                    )
+        else:
+            # Re-check the addresses this function will actually return so a
+            # second DNS lookup cannot reopen a metadata-rebinding window.
+            for ip_str in deduped:
+                if _is_metadata_ip(ip_str):
+                    raise DataFabricSecurityError(
+                        f"SSRF Protection: metadata address '{ip_str}' is blocked"
                     )
         return deduped
 
@@ -668,7 +700,15 @@ def _configured_sqlite_db_path() -> Optional[str]:
     if "sqlite" not in url or ":///" not in url:
         return None
     raw = url.split(":///", 1)[1]
+    # Inspect the raw URI (including query) first so in-memory URLs such as
+    # ``sqlite:///:memory:`` or ``...?mode=memory`` stay inert.
     if not raw or raw.startswith(":memory:") or "mode=memory" in raw:
+        return None
+    # Strip URI query and fragment before resolving. SQLAlchemy URLs often
+    # carry ``?check_same_thread=False``; leaving that on the path made
+    # Path.resolve() miss the real database file and disabled the guard.
+    raw = raw.split("#", 1)[0].split("?", 1)[0]
+    if not raw:
         return None
     try:
         from pathlib import Path
