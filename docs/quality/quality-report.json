@@ -24,7 +24,7 @@
     "capabilities": 214,
     "findings": 174,
     "recipes": 166,
-    "tools": 665
+    "tools": 666
    },
    "findings_by_code": {
     "ALGO_HEAVY_NO_VARIANTS": 4,
@@ -32,10 +32,10 @@
     "TOOL_DESCRIPTOR_INCOMPLETE": 143,
     "TOOL_UNTESTED": 26
    },
-   "fingerprint": "f92813916deab305926b8c22591d76d64e27e81cbbc9ca05ee667193e5f41bf8",
+   "fingerprint": "4ec951d492e81272851b82fc0c4dbcf47828797d1fac9aaae7c3f4b64d38065f",
    "gate": {
     "pass": false,
-    "total": 665
+    "total": 666
    }
   },
   "scenario_corpus": {

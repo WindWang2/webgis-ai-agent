@@ -6,8 +6,8 @@
 
 ## Capability Coverage（QualityManifest）
 
-- tools 665 · algorithms 273 · capabilities 214 · artifact_types 23 · recipes 166
-- 描述符富化闸：**FAIL**（可执行工具 665）
+- tools 666 · algorithms 273 · capabilities 214 · artifact_types 23 · recipes 166
+- 描述符富化闸：**FAIL**（可执行工具 666）
 
 | finding code | count |
 |---|---|
