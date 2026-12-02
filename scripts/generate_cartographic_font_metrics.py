@@ -71,7 +71,7 @@ def main() -> int:
     payload = build_manifest()
     if args.check:
         for path in (OUTPUT_PATH, FRONTEND_OUTPUT_PATH):
-            if not path.exists() or path.read_bytes() != payload:
+            if not path.exists() or path.read_bytes().replace(b"\r\n", b"\n") != payload:
                 raise SystemExit(f"{path} is missing or stale; run scripts/generate_cartographic_font_metrics.py")
         print(f"metrics-v1.json verified: {len(payload)} bytes")
         return 0
