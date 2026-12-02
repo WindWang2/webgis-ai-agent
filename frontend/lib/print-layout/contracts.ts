@@ -174,16 +174,16 @@ export function defaultPrintLayout(): PrintLayoutV1 {
     template_version: 0,
     components: [
       comp('title', 'title', { x: 15, y: 10, width: 180, height: 18 }, {
-        typography: { ...DEFAULT_TYPOGRAPHY, size_pt: 18, weight: 'bold', align: 'center' },
+        typography: { ...DEFAULT_TYPOGRAPHY, size_pt: 18, weight: 'normal', align: 'center' },
         text: {
           mode: 'binding', value: '', binding: 'map_title', format: 'plain',
           missing_placeholder: '〔数据缺失〕',
         },
       }),
-      comp('map', 'map_slot', { x: 10, y: 34, width: 277, height: 150 }, {
+      comp('map', 'map_slot', { x: 10, y: 34, width: 277, height: 110 }, {
         map_slot: { fit: 'contain' },
       }),
-      comp('legend', 'legend', { x: 15, y: 186, width: 110, height: 14 }, {
+      comp('legend', 'legend', { x: 15, y: 150, width: 110, height: 36 }, {
         legend: { ...DEFAULT_LEGEND_LAYOUT, columns: 2 },
       }),
       comp('scale', 'scale_bar', { x: 210, y: 186, width: 72, height: 12 }),

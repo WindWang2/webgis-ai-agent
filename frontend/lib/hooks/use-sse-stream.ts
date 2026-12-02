@@ -727,6 +727,7 @@ export function useSSEStream(options: UseSSEStreamOptions) {
               tool: toolName,
               stepId: typeof data.step_id === 'string' ? data.step_id : undefined,
               parentStepId,
+              depth: typeof data?.depth === 'number' ? data.depth : undefined,
               startedAt: Date.now(),
             },
           }));

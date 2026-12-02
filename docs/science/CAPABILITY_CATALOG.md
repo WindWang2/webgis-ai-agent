@@ -14,10 +14,10 @@
 
 ## 总览
 
-- capability 词表：195 条（图内 195 节点）
-- 图节点 1175 / 边 3374 / graph fingerprint `57af3f48b04fb138`
-- provider 面：algorithm 257，component 23，model 0，provider(adapters) 18，template 8，tool 485，workflow(recipes) 166
-- 域分布：`cartography` 6，`general` 95，`network` 14，`platform` 20，`raster` 57，`statistics` 1，`temporal` 2
+- capability 词表：214 条（图内 214 节点）
+- 图节点 1366 / 边 3509 / graph fingerprint `97dd2b1135ef5fe4`
+- provider 面：algorithm 273，component 24，model 0，provider(adapters) 18，template 8，tool 640，workflow(recipes) 166
+- 域分布：`cartography` 6，`general` 106，`network` 17，`platform` 25，`raster` 57，`statistics` 1，`temporal` 2
 
 ## Capability 词表
 
@@ -33,6 +33,9 @@
 | `bivariate_local_moran` | general | statistics | native | — | yes | — | — |
 | `bivariate_morans_i` | general | statistics | native | — | yes | — | — |
 | `block_kriging` | general | analysis | native | — | yes | — | — |
+| `cartography_paper_scale_apply` | platform | platform | planned | — | yes | — | — |
+| `cartography_paper_scale_inspect` | platform | platform | planned | — | yes | — | — |
+| `cartography_paper_scale_preview` | platform | platform | planned | — | yes | — | — |
 | `cartography_scale_apply` | cartography | presentation | native | — | no | — | — |
 | `cartography_scale_inspect` | cartography | presentation | native | — | yes | — | — |
 | `cartography_scale_portrayal_apply` | platform | platform | planned | — | yes | — | — |
@@ -44,10 +47,12 @@
 | `cloud_qc_advisory` | raster | raster | native | — | yes | — | — |
 | `cokriging` | general | analysis | native | — | yes | — | — |
 | `convex_hull` | general | analysis | native | — | yes | — | — |
+| `coordinate_operations` | general | data_access | native | — | yes | — | — |
 | `cost_distance_analysis` | raster | raster | native | — | yes | — | — |
 | `cross_k_function` | general | density | native | — | yes | — | — |
 | `cross_pair_correlation` | general | density | native | — | yes | — | — |
 | `crs_transformation` | platform | platform | planned | — | yes | — | — |
+| `data_fusion_authoring` | general | data_access | native | — | yes | — | — |
 | `data_join_authoring` | general | data_access | native | — | yes | — | — |
 | `data_preparation` | general | data_access | native | — | no | — | — |
 | `data_source_pipeline` | platform | platform | planned | — | yes | — | — |
@@ -79,6 +84,7 @@
 | `geostatistical_simulation` | general | analysis | native | — | yes | — | — |
 | `getis_ord_gi_star` | general | statistics | native | — | yes | — | — |
 | `gis_context_revalidation` | platform | platform | planned | — | yes | — | — |
+| `gis_scenario_harness` | platform | platform | planned | — | yes | — | — |
 | `global_gearys_c` | general | statistics | native | — | yes | — | — |
 | `global_morans_i` | general | statistics | native | — | yes | — | — |
 | `gravity_accessibility` | network | network | native | — | yes | — | — |
@@ -96,6 +102,7 @@
 | `layer_browse` | general | data_access | native | — | yes | — | — |
 | `layer_display_control` | platform | platform | planned | — | yes | — | — |
 | `least_cost_path_analysis` | raster | raster | native | — | yes | — | — |
+| `linked_exploration` | general | data_access | native | — | yes | — | — |
 | `local_data_query` | platform | platform | planned | — | yes | — | — |
 | `local_gearys_c` | general | statistics | native | — | yes | — | — |
 | `local_join_count` | general | statistics | native | — | yes | — | — |
@@ -103,6 +110,7 @@
 | `location_allocation` | network | network | native | — | yes | — | — |
 | `mantel_test` | general | density | native | — | yes | — | — |
 | `map_annotation_measurement` | platform | platform | planned | — | yes | — | — |
+| `map_design` | platform | platform | planned | — | yes | — | — |
 | `map_export_publishing` | platform | platform | planned | — | yes | — | — |
 | `map_label_authoring` | general | platform | planned | — | yes | — | — |
 | `map_viewport_control` | platform | platform | planned | — | yes | — | — |
@@ -147,6 +155,7 @@
 | `refresh_impact_preview` | general | platform | planned | — | yes | — | — |
 | `refresh_status_query` | general | platform | planned | — | yes | — | — |
 | `refresh_version_rollback` | general | platform | planned | — | yes | — | — |
+| `region_events` | general | analysis | native | — | yes | — | — |
 | `regression_kriging` | general | analysis | native | — | yes | — | — |
 | `report_charting` | platform | platform | planned | — | yes | — | — |
 | `route_optimization` | network | network | native | — | yes | — | — |
@@ -169,9 +178,11 @@
 | `shortest_path` | network | network | native | — | yes | — | — |
 | `space_time_interaction` | general | density | native | — | yes | — | — |
 | `space_time_k_function` | general | density | native | — | yes | — | — |
+| `spatial_clustering` | general | statistics | native | — | yes | — | — |
 | `spatial_interaction` | network | network | native | — | yes | — | — |
 | `spatial_interpolation` | general | analysis | native | — | yes | — | — |
 | `spatial_join` | general | analysis | native | — | yes | — | — |
+| `spatial_query_views` | general | data_access | native | — | yes | — | — |
 | `spatial_regression` | general | statistics | native | — | yes | — | — |
 | `spatial_sampling` | general | analysis | native | — | yes | — | — |
 | `spatial_semantics` | general | data_access | native | — | yes | — | — |
@@ -181,7 +192,9 @@
 | `spectral_index` | raster | raster | native | — | yes | — | — |
 | `spectral_target_detection` | raster | raster | native | — | yes | — | — |
 | `spectral_unmixing` | raster | raster | native | — | yes | — | — |
+| `survey_sampling` | general | analysis | native | — | yes | — | — |
 | `tasseled_cap_transformation` | raster | raster | native | — | yes | — | — |
+| `temporal_accessibility` | network | network | native | — | yes | — | — |
 | `temporal_aggregate` | general | statistics | native | — | yes | — | — |
 | `temporal_bind` | general | platform | planned | — | yes | — | — |
 | `temporal_change_point` | general | analysis | native | — | yes | — | — |
@@ -190,7 +203,9 @@
 | `temporal_control` | general | platform | planned | — | yes | — | — |
 | `temporal_feature_extraction` | raster | raster | native | — | yes | — | — |
 | `temporal_filtering` | platform | platform | planned | — | yes | — | — |
+| `temporal_network_inspection` | network | network | native | — | yes | — | — |
 | `temporal_profile` | general | statistics | native | — | yes | — | — |
+| `temporal_route` | network | network | native | — | yes | — | — |
 | `temporal_smoothing` | general | analysis | native | — | yes | — | — |
 | `temporal_trend` | statistics | analysis | native | — | yes | — | — |
 | `terrain_aspect` | raster | raster | native | — | yes | — | — |
@@ -208,6 +223,10 @@
 | `terrain_wetness_indices` | raster | raster | native | — | yes | — | — |
 | `thematic_cartography` | platform | platform | planned | — | yes | — | — |
 | `traffic_status` | network | network | native | — | no | — | — |
+| `trajectory_apply` | general | platform | planned | — | yes | — | — |
+| `trajectory_build` | general | analysis | native | — | yes | — | — |
+| `trajectory_dwell` | general | analysis | native | — | yes | — | — |
+| `trajectory_quality` | general | statistics | native | — | yes | — | — |
 | `transit_routing` | network | network | native | — | no | — | — |
 | `trend_surface` | general | analysis | native | — | yes | — | — |
 | `triangulation_interpolation` | general | analysis | native | — | yes | — | — |
@@ -223,9 +242,9 @@
 
 | orphan_capability | cycle_detected | unreachable_tool | artifact_no_consumer | exposes_deprecated_tool |
 | --- | --- | --- | --- | --- |
-| 75 | 1 | 180 | 10 | 0 |
+| 70 | 1 | 317 | 10 | 0 |
 
-### orphan_capability（75）
+### orphan_capability（70）
 
 - capability accessibility has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability areal_interpolation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -249,6 +268,7 @@
 - capability gwr has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability habitat_suitability has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability ica_transform has no algorithm/tool provider and is not referenced by any workflow/template/fallback
+- capability image_segmentation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability indicator_kriging has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability interpolation_model_selection has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability join_count_statistics has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -258,15 +278,7 @@
 - capability local_join_count has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mantel_test has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mnf_transform has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability model_change_detection has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability model_embedding has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability model_image_segmentation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability model_instance_segmentation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability model_object_detection has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability model_promptable_segmentation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability model_super_resolution has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability model_temporal_classification has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability model_temporal_forecast has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability nearest_neighbor_functions has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability network_centrality has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability pair_correlation_function has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -281,6 +293,7 @@
 - capability sar_texture has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability space_time_interaction has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability space_time_k_function has no algorithm/tool provider and is not referenced by any workflow/template/fallback
+- capability spatial_clustering has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability spatial_interaction has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability spatial_regression has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability spatial_sampling has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -297,6 +310,7 @@
 - capability terrain_measurement has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability terrain_sky_view has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability terrain_wetness_indices has no algorithm/tool provider and is not referenced by any workflow/template/fallback
+- capability trajectory_quality has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability trend_surface has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability triangulation_interpolation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability variogram_analysis has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -305,7 +319,7 @@
 ### cycle_detected（1）
 
 - capability:density_surface -> capability:grid_binning -> capability:density_surface (via capability)
-### unreachable_tool（180）
+### unreachable_tool（317）
 
 - tool add_tile_service_layer is not exposed by any algorithm and has no capability/deprecation link
 - tool analyze_vegetation_index is not exposed by any algorithm and has no capability/deprecation link
@@ -313,10 +327,15 @@
 - tool catalog_conformance is not exposed by any algorithm and has no capability/deprecation link
 - tool catalog_discover is not exposed by any algorithm and has no capability/deprecation link
 - tool catalog_lookup is not exposed by any algorithm and has no capability/deprecation link
+- tool check_batch_collection is not exposed by any algorithm and has no capability/deprecation link
+- tool cluster_stability is not exposed by any algorithm and has no capability/deprecation link
+- tool compare_task_coverage is not exposed by any algorithm and has no capability/deprecation link
 - tool compile_workflow_semantics is not exposed by any algorithm and has no capability/deprecation link
 - tool delivery_capabilities is not exposed by any algorithm and has no capability/deprecation link
-- tool describe_artifact is not exposed by any algorithm and has no capability/deprecation link
+- tool density_edge_diagnostic is not exposed by any algorithm and has no capability/deprecation link
 - tool detect_vegetation_change is not exposed by any algorithm and has no capability/deprecation link
+- tool discover_task_data is not exposed by any algorithm and has no capability/deprecation link
+- tool execute_supply_plan is not exposed by any algorithm and has no capability/deprecation link
 - tool export_atlas is not exposed by any algorithm and has no capability/deprecation link
 - tool fetch_sentinel is not exposed by any algorithm and has no capability/deprecation link
 - tool field_compute_apply is not exposed by any algorithm and has no capability/deprecation link
@@ -324,21 +343,21 @@
 - tool field_compute_preview is not exposed by any algorithm and has no capability/deprecation link
 - tool field_compute_result is not exposed by any algorithm and has no capability/deprecation link
 - tool field_compute_status is not exposed by any algorithm and has no capability/deprecation link
-- tool find_artifacts_by_role is not exposed by any algorithm and has no capability/deprecation link
 - tool frame_product_bind is not exposed by any algorithm and has no capability/deprecation link
 - tool frame_product_plan is not exposed by any algorithm and has no capability/deprecation link
 - tool frame_product_status is not exposed by any algorithm and has no capability/deprecation link
 - tool frame_product_unbind is not exposed by any algorithm and has no capability/deprecation link
 - tool frame_product_update is not exposed by any algorithm and has no capability/deprecation link
-- tool geoai_embed is not exposed by any algorithm and has no capability/deprecation link
 - tool geoai_prompt_artifact_inspect is not exposed by any algorithm and has no capability/deprecation link
 - tool geoai_semantic_zero_shot is not exposed by any algorithm and has no capability/deprecation link
 - tool get_child_districts is not exposed by any algorithm and has no capability/deprecation link
 - tool get_data_delivery is not exposed by any algorithm and has no capability/deprecation link
 - tool get_district is not exposed by any algorithm and has no capability/deprecation link
-- tool get_lineage is not exposed by any algorithm and has no capability/deprecation link
+- tool get_generated_file is not exposed by any algorithm and has no capability/deprecation link
+- tool get_impact is not exposed by any algorithm and has no capability/deprecation link
 - tool get_local_child_districts is not exposed by any algorithm and has no capability/deprecation link
 - tool get_sub_districts_polygons is not exposed by any algorithm and has no capability/deprecation link
+- tool get_supply_plan_status is not exposed by any algorithm and has no capability/deprecation link
 - tool get_township_center is not exposed by any algorithm and has no capability/deprecation link
 - tool get_upload_info is not exposed by any algorithm and has no capability/deprecation link
 - tool gis_component_query is not exposed by any algorithm and has no capability/deprecation link
@@ -362,9 +381,10 @@
 - tool import_plan_configure is not exposed by any algorithm and has no capability/deprecation link
 - tool input_tips is not exposed by any algorithm and has no capability/deprecation link
 - tool inspect_data_service is not exposed by any algorithm and has no capability/deprecation link
+- tool inspect_edit_constraints is not exposed by any algorithm and has no capability/deprecation link
+- tool interpolation_block_cv is not exposed by any algorithm and has no capability/deprecation link
 - tool inventory_layers is not exposed by any algorithm and has no capability/deprecation link
-- tool list_analysis_assets is not exposed by any algorithm and has no capability/deprecation link
-- tool list_datasets is not exposed by any algorithm and has no capability/deprecation link
+- tool list_generated_files is not exposed by any algorithm and has no capability/deprecation link
 - tool list_uploaded_data is not exposed by any algorithm and has no capability/deprecation link
 - tool materialize_dataset is not exposed by any algorithm and has no capability/deprecation link
 - tool materialize_remote_raster_asset is not exposed by any algorithm and has no capability/deprecation link
@@ -381,20 +401,36 @@
 - tool modelops_record_metrics is not exposed by any algorithm and has no capability/deprecation link
 - tool nearest_facility is not exposed by any algorithm and has no capability/deprecation link
 - tool plan_map_scene is not exposed by any algorithm and has no capability/deprecation link
+- tool plan_task_supply is not exposed by any algorithm and has no capability/deprecation link
 - tool preview_data_delivery is not exposed by any algorithm and has no capability/deprecation link
+- tool project_exchange_export is not exposed by any algorithm and has no capability/deprecation link
+- tool project_exchange_export_plan is not exposed by any algorithm and has no capability/deprecation link
+- tool project_exchange_import is not exposed by any algorithm and has no capability/deprecation link
+- tool project_exchange_import_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool project_exchange_import_plan is not exposed by any algorithm and has no capability/deprecation link
+- tool project_exchange_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool publication_draft is not exposed by any algorithm and has no capability/deprecation link
+- tool publication_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool publication_prepare is not exposed by any algorithm and has no capability/deprecation link
+- tool publication_validate is not exposed by any algorithm and has no capability/deprecation link
 - tool query_federated_data is not exposed by any algorithm and has no capability/deprecation link
 - tool query_osm_boundary is not exposed by any algorithm and has no capability/deprecation link
 - tool read_coverage_subset is not exposed by any algorithm and has no capability/deprecation link
 - tool refresh_data_source is not exposed by any algorithm and has no capability/deprecation link
 - tool resolve_field_semantics is not exposed by any algorithm and has no capability/deprecation link
+- tool revalidate is not exposed by any algorithm and has no capability/deprecation link
 - tool run_spatial_simulation is not exposed by any algorithm and has no capability/deprecation link
 - tool scenario_compare is not exposed by any algorithm and has no capability/deprecation link
 - tool search_and_extract_poi is not exposed by any algorithm and has no capability/deprecation link
-- tool search_datasets is not exposed by any algorithm and has no capability/deprecation link
 - tool search_spatial_catalog is not exposed by any algorithm and has no capability/deprecation link
 - tool set_map_scene is not exposed by any algorithm and has no capability/deprecation link
 - tool set_scene_assets is not exposed by any algorithm and has no capability/deprecation link
 - tool submit_data_delivery is not exposed by any algorithm and has no capability/deprecation link
+- tool survey_create_design is not exposed by any algorithm and has no capability/deprecation link
+- tool survey_get_estimate is not exposed by any algorithm and has no capability/deprecation link
+- tool survey_progress is not exposed by any algorithm and has no capability/deprecation link
+- tool survey_record_reference is not exposed by any algorithm and has no capability/deprecation link
+- tool survey_samples is not exposed by any algorithm and has no capability/deprecation link
 - tool temporal_view_bind is not exposed by any algorithm and has no capability/deprecation link
 - tool temporal_view_compare is not exposed by any algorithm and has no capability/deprecation link
 - tool temporal_view_control is not exposed by any algorithm and has no capability/deprecation link
@@ -406,6 +442,8 @@
 - tool topology_findings_list is not exposed by any algorithm and has no capability/deprecation link
 - tool topology_repair_preview is not exposed by any algorithm and has no capability/deprecation link
 - tool topology_ruleset_configure is not exposed by any algorithm and has no capability/deprecation link
+- tool trajectory_apply is not exposed by any algorithm and has no capability/deprecation link
+- tool trajectory_query is not exposed by any algorithm and has no capability/deprecation link
 - tool update_layer_appearance is not exposed by any algorithm and has no capability/deprecation link
 - tool validate_execution_plan is not exposed by any algorithm and has no capability/deprecation link
 - tool vector_change_proposal_create is not exposed by any algorithm and has no capability/deprecation link
@@ -424,11 +462,46 @@
 - tool webgis_analysis_workflow_run is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_analysis_workflow_status is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_apply_composition is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_apply_paper_scale_generalization is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_apply_scale_portrayal is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_batch_cancel is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_batch_plan is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_batch_results is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_batch_retry_child is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_batch_status is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_batch_submit is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_bivariate_reliability_apply is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_bivariate_reliability_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_bivariate_reliability_preview is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_check_project_source_updates is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_checkpoint is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_compile_map_plan is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_component_catalog is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_continuation_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_coordop_cancel is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_coordop_crs_lookup is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_coordop_describe_source is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_coordop_list_operations is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_coordop_lock is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_coordop_plan_upsert is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_coordop_preview is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_coordop_result is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_coordop_status is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_cube_window_compare is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_cube_window_describe is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_cube_window_freeze is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_cube_window_open is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_cube_window_series is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_data_fusion_commit is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_data_fusion_decide is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_data_fusion_describe_sources is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_data_fusion_execute is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_data_fusion_plan_upsert is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_data_fusion_preview is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_data_fusion_refresh is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_data_fusion_result is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_data_fusion_review_queue is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_data_fusion_status is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_data_join_cancel is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_data_join_describe is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_data_join_list is not exposed by any algorithm and has no capability/deprecation link
@@ -436,10 +509,47 @@
 - tool webgis_data_join_preview is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_data_join_result is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_data_join_status is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_design_spec_create is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_design_spec_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_design_spec_list is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_design_spec_preview is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_design_spec_version is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_diagram_symbol_apply is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_diagram_symbol_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_diagram_symbol_plan is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_discard_project_data_refresh is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_discover_components is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_dorling_cartogram_apply is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_dorling_cartogram_export is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_dorling_cartogram_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_dorling_cartogram_plan is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_dorling_cartogram_run is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_dorling_cartogram_status is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_execute_project_data_refresh is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_explain_stale_map_product is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_exploration_apply is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_exploration_drill is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_exploration_export is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_exploration_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_exploration_plan_preview is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_exploration_view_save is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_exploration_view_update is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_exploration_views is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_field_contract_assess is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_field_contract_draft is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_field_contract_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_field_contract_result is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_georef_execute is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_georef_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_georef_plan is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_georef_preview is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_georef_report is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_georef_status is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_goal_repair_cancel is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_goal_repair_preview is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_goal_repair_start is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_goal_repair_status is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_inspect_paper_scale_generalization is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_inspect_scale_portrayal is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_label_author is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_label_inspect is not exposed by any algorithm and has no capability/deprecation link
@@ -447,14 +557,45 @@
 - tool webgis_layer_upsert is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_layout_set is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_list_composition_template_assets is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_acceptance_inspect is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_map_combine is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_design_apply is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_design_check_bindings is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_design_extract is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_design_recommend is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_map_design_select is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_map_export is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_map_intent is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_map_operation is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_map_product is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_remediation_apply is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_remediation_plan is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_series_add_member is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_series_consistency is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_series_create is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_series_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_series_list is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_series_propagation_apply is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_map_series_propagation_preview is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_method_experiment_adopt is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_method_experiment_compare is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_method_experiment_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_method_experiment_plan is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_method_experiment_run is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_method_experiment_status is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_model_builder_capabilities is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_model_builder_create_draft is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_model_builder_deprecate is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_model_builder_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_model_builder_instantiate_run is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_model_builder_list_models is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_model_builder_patch is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_model_builder_publish is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_model_builder_validate is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_model_catalog is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_pick_detail is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_plan_component_replace is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_preview_paper_scale_generalization is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_preview_project_data_refresh is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_print_layout_apply is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_print_layout_capabilities is not exposed by any algorithm and has no capability/deprecation link
@@ -469,44 +610,54 @@
 - tool webgis_raster_expression_describe is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_raster_expression_export is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_raster_expression_probe is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_raster_sampling_execute is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_raster_sampling_plan is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_raster_sampling_preview is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_raster_sampling_results is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_raster_sampling_status is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_requirement_compile is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_rollback is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_rollback_project_data_refresh is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_save_composition_template is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_abandon is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_adopt is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_compare is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_execute is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_lock is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_propose is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_revert is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_selection_inspect is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_selection_scope is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_series_production_submit is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_session_budget_status is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_session_model_status is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_state_get is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_temporal_media_cancel is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_temporal_media_capabilities is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_temporal_media_plan is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_temporal_media_result is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_temporal_media_status is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_temporal_media_submit is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_thematic_style_apply is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_thematic_style_inspect is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_thematic_style_preview is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_user_decision is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_world_state is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_symbol_asset_create is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_symbol_asset_list is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_symbol_layer_apply is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_symbol_layer_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_symbol_layer_preview is not exposed by any algorithm and has no capability/deprecation link
 ### artifact_no_consumer（10）
 
-- artifact type artifact is produced but never accepted/bound by any node
-- artifact type change_set is produced but never accepted/bound by any node
-- artifact type data is produced but never accepted/bound by any node
-- artifact type hotspot_result is produced but never accepted/bound by any node
-- artifact type job is produced but never accepted/bound by any node
-- artifact type manifest is produced but never accepted/bound by any node
-- artifact type od_matrix is produced but never accepted/bound by any node
-- artifact type plan_ref is produced but never accepted/bound by any node
-- artifact type proximity_zone is produced but never accepted/bound by any node
-- artifact type service_area is produced but never accepted/bound by any node
-### 其他 warning（17）
+- artifact type artifact is produced but never accepted/bound/consumed by any node
+- artifact type change_set is produced but never accepted/bound/consumed by any node
+- artifact type data is produced but never accepted/bound/consumed by any node
+- artifact type event_table is produced but never accepted/bound/consumed by any node
+- artifact type hotspot_result is produced but never accepted/bound/consumed by any node
+- artifact type manifest is produced but never accepted/bound/consumed by any node
+- artifact type od_matrix is produced but never accepted/bound/consumed by any node
+- artifact type proximity_zone is produced but never accepted/bound/consumed by any node
+- artifact type service_area is produced but never accepted/bound/consumed by any node
+- artifact type sqv is produced but never accepted/bound/consumed by any node
+### 其他 warning（28）
 
-- **dangling_endpoint**: tool:conditional_quantile_zonal_stats -produces-> artifact_type:artifact: endpoint artifact_type:artifact not a node
-- **dangling_endpoint**: tool:field_compute_apply -produces-> artifact_type:data: endpoint artifact_type:data not a node
-- **dangling_endpoint**: tool:import_batch_commit -produces-> artifact_type:data: endpoint artifact_type:data not a node
-- **dangling_endpoint**: tool:materialize_dataset -produces-> artifact_type:data: endpoint artifact_type:data not a node
-- **dangling_endpoint**: tool:materialize_remote_raster_asset -produces-> artifact_type:data: endpoint artifact_type:data not a node
-- **dangling_endpoint**: tool:network_service_coverage_consistency -produces-> artifact_type:artifact: endpoint artifact_type:artifact not a node
-- **dangling_endpoint**: tool:prepare_dataset -produces-> artifact_type:data: endpoint artifact_type:data not a node
-- **dangling_endpoint**: tool:read_coverage_subset -produces-> artifact_type:data: endpoint artifact_type:data not a node
+- **dangling_endpoint**: algorithm:moving_object.region_events -produces-> artifact_type:event_table: endpoint artifact_type:event_table not a node
+- **dangling_endpoint**: algorithm:platform.map_export_publishing -exposed_by-> tool:webgis_validate: endpoint tool:webgis_validate not a node
+- **dangling_endpoint**: algorithm:platform.map_viewport_control -exposed_by-> tool:zoom_to_bbox: endpoint tool:zoom_to_bbox not a node
+- **dangling_endpoint**: algorithm:platform.map_viewport_control -exposed_by-> tool:zoom_to_layer: endpoint tool:zoom_to_layer not a node
+- **dangling_endpoint**: algorithm:platform.map_viewport_control -exposed_by-> tool:webgis_view_set: endpoint tool:webgis_view_set not a node
+- **dangling_endpoint**: algorithm:platform.scenario_simulation -exposed_by-> tool:what_if_simulate: endpoint tool:what_if_simulate not a node
+- **dangling_endpoint**: algorithm:remote.zonal_stats -exposed_by-> tool:zonal_stats: endpoint tool:zonal_stats not a node
+- **dangling_endpoint**: algorithm:stats.weights_diagnostics -exposed_by-> tool:weights_diagnostics: endpoint tool:weights_diagnostics not a node
 

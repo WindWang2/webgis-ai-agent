@@ -63,6 +63,19 @@ class CatalogPage:
     next_cursor: str | None = None
 
 
+@dataclass
+class SessionCatalog:
+    """会话目录聚合结果（GOAL-20261201-04）：items + 子帽截断披露（D4）。
+
+    ``truncated_sources``：命中单源行帽的来源名（atlas/batch/temporal…）。
+    total_estimate 只统计可见条目；被帽截掉的条目由此显式披露，
+    避免"可见总数"误导（不无界全量加载 —— 保持 #2311 预算）。
+    """
+
+    items: list[GeneratedFileItem]
+    truncated_sources: list[str]
+
+
 # ── 排序 / cursor ─────────────────────────────────────────────────────
 
 def _sort_key(item: GeneratedFileItem) -> tuple[int, float, str]:
@@ -465,7 +478,7 @@ def _brief_status(raw: str | None) -> str:
 async def list_session_files(
     db: AsyncSession, session_id: str, user: dict, owner_token: str | None,
     *, conv: Any = None,
-) -> list[GeneratedFileItem]:
+) -> SessionCatalog:
     actor = DeliveryActor.from_user_dict(user)
     actor.owner_token = owner_token
     # R1-A P1：同一 AsyncSession 严禁并发使用（asyncpg 下第二查询在途
@@ -478,19 +491,37 @@ async def list_session_files(
     )
     reports = await _session_reports(db, session_id, actor)
     brief_rows = await _brief_rows(db, session_id)
+    # GOAL-20261201-04：新 producer 权威（job 行走 sync 引擎线程查询，
+    # 不经本 AsyncSession —— 与 tools/atlas 同纪律；temporal 为文件系统）。
+    from app.services.generated_files import producers
+
+    atlas_rows, atlas_capped = await producers.atlas_rows(session_id)
+    batch_rows, batch_capped = await producers.batch_rows(session_id)
+    temporal_items, temporal_capped = await asyncio.to_thread(
+        producers.temporal_list_items, session_id)
     # R1-A P3：逐文件 stat/is_file 是阻塞调用（export×2 + delivery 成员
     # + georef isfile 面），整体移出事件循环（与 #427 纪律一致）。
     items = await asyncio.to_thread(_aggregate_items, (
         deliveries, pending_rows, records, reports, brief_rows,
-        session_id, actor.user_id,
+        session_id, actor.user_id, atlas_rows, batch_rows, temporal_items,
     ))
-    return sorted(items, key=_sort_key)
+    truncated = [
+        name for name, capped in (
+            ("atlas", atlas_capped), ("batch", batch_capped),
+            ("temporal", temporal_capped),
+        ) if capped
+    ]
+    return SessionCatalog(
+        items=sorted(items, key=_sort_key), truncated_sources=truncated)
 
 
 def _aggregate_items(
     payload: tuple,
 ) -> list[GeneratedFileItem]:
-    deliveries, pending_rows, records, reports, brief_rows, session_id, user_id = payload
+    (deliveries, pending_rows, records, reports, brief_rows, session_id,
+     user_id, atlas_rows, batch_rows, temporal_items) = payload
+    from app.services.generated_files import producers
+
     return [
         *_delivery_files(deliveries),
         *_pending_delivery_items(pending_rows),
@@ -498,6 +529,9 @@ def _aggregate_items(
         *_report_items(reports),
         *_georef_items(session_id),
         *_brief_items(brief_rows, session_id),
+        *producers.atlas_list_items(atlas_rows, session_id, user_id),
+        *producers.batch_list_items(batch_rows),
+        *temporal_items,
     ]
 
 

@@ -9,11 +9,12 @@
 > （ResourceScaleMismatch / RasterResourceGuard），benchmark 结构门消费
 > 同一批声明。空字段 = 未声明（不构成承诺）。
 
-统计：135/256 算法进入 heavy 清单（cpu/memory=high 或声明了资源/变体）。
+统计：141/273 算法进入 heavy 清单（cpu/memory=high 或声明了资源/变体）。
 
 | 算法 | 复杂度 | 精度 | 资源包络 | 变体(窗口) | 取消 | 容差 | 成本 cpu/mem | 执行策略 |
 |---|---|---|---|---|---|---|---|---|
 | `data.ingest.pipeline` | — | — | — | pure_python_inline(pure_python,[1,50000]) | — | — | medium/high | ASYNC |
+| `data.linked_exploration.preview` | — | — | — | — | — | — | medium/high | ASYNC |
 | `density.analytical.mixed` | — | approximate | — | — | — | — | high/medium | CELERY |
 | `ecology.habitat_suitability` | — | — | 48B/feat | — | none | — | low/low | THREAD |
 | `ecology.landscape_metrics` | — | — | 24B/cell cells≤50000000 | — | chunk_boundary | — | medium/medium | THREAD |
@@ -70,6 +71,8 @@
 | `network.route_optimization` | — | — | — | — | — | — | high/medium | ASYNC |
 | `network.service_area.multi` | — | — | — | — | — | — | high/medium | ASYNC |
 | `network.shortest_path` | — | — | — | — | — | — | high/medium | ASYNC |
+| `network.temporal_accessibility` | — | — | — | — | — | — | high/high | ASYNC |
+| `network.temporal_route` | — | — | — | — | — | — | medium/high | ASYNC |
 | `point_pattern.cross_pcf` | — | — | — | — | — | — | high/medium | THREAD |
 | `point_pattern.ripley_k_env` | — | — | — | numpy_permutation_envelopes(numpy,[1,20000]) | — | — | medium/high | THREAD |
 | `point_pattern.space_time_k` | — | — | — | — | — | — | high/medium | THREAD |
@@ -102,6 +105,9 @@
 | `stats.local_geary` | — | — | 96B/feat | — | chunk_boundary | rtol=1e-08 | high/medium | THREAD |
 | `stats.local_moran` | — | — | 256B/feat | — | chunk_boundary | rtol=1e-08,atol=1e-08 | high/medium | THREAD |
 | `stats.st_dbscan` | — | — | 256B/feat | — | coarse | rtol=1e-08 | high/medium | THREAD |
+| `survey.design_preview` | — | — | 8B/feat feat≤64 | — | none | — | low/low | INLINE |
+| `survey.frame_build` | — | — | 4B/feat feat≤20000000 | — | chunk_boundary | — | medium/medium | THREAD |
+| `survey.stratified_estimate` | — | — | 8B/feat feat≤4096 | — | none | — | low/low | INLINE |
 | `temporal.anomaly` | O(T·H·W)（气候态 + 分段 Welch 近似） | approximate | 8B/cell cells≤8388608 | — | coarse | rtol=1e-09,atol=1e-09 | medium/medium | THREAD |
 | `temporal.cube_stats` | O(T·H·W)（nan-aware 逐切片统计；T≤512 硬顶） | exact | 8B/cell cells≤8388608 | — | coarse | rtol=1e-12,atol=1e-12 | medium/medium | THREAD |
 | `temporal.hotspot` | — | — | — | — | — | — | high/medium | THREAD |

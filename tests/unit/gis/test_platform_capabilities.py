@@ -106,8 +106,8 @@ PLATFORM_BINDINGS = {
         "generate_monitoring_report"],
     "dataset_profiling_quality": [
         "audit_spatial_quality", "profile_dataset",
-        "profile_dataset_semantics", "repair_spatial_dataset",
-        "suggest_analysis_patterns"],
+        "profile_dataset_semantics", "inspect_dataset_readiness",
+        "repair_spatial_dataset", "suggest_analysis_patterns"],
     "crs_transformation": [
         "reproject_coordinates", "transform_coordinates"],
     "temporal_filtering": [

@@ -60,3 +60,21 @@ resume ──> 载荷重水合 → 语义迁移（指针改写指纹不变）→
 
 migration/rollback：全部改动 additive（可选参数/新字段默认缺席 = 基线行为）；
 回退 = revert 本 PR，无 schema 迁移。
+
+## 统一投影（GOAL-20261201-02）
+
+上表全部判据现在同时出现在**一份**投影里：Agent 工具
+`inspect_dataset_readiness` 与 REST `POST /api/v1/dataset-readiness/preflight`
+及侧栏「数据就绪」面板消费同一函数（`readiness_projection.project_dataset_readiness`）。
+UI 与 Agent 不再存在口径分裂。
+
+新增证据面：
+
+| 场景 | 投影/回执字段 | 说明 |
+|---|---|---|
+| 修复后是否真的好了 | `readiness_recheck`（remediation-receipt.v1） | resolved 仅在再评通过；conflict 表示预览后数据已变 |
+| 跨期单位/口径漂移 | `temporal_semantics`（temporal-semantics.v1） | scale_suspect≥100× 为启发式披露，需用户确认 |
+| 栅格分区统计对齐 | `spatial_semantics.raster_side` | crs/分辨率/nodata/对齐关系 + 非面积加权披露 |
+| 出版是否基于旧语义 | `readiness_disclosure`（publication-readiness.v1） | stale/descriptor_missing 源清单；不静默出版 |
+| 反经线 bbox | `PREFLIGHT_SPATIAL_DISJOINT` 不再伪报 | 贴 ±180° 的「不相交」降级 unknown |
+| CRS84 等价 | `PREFLIGHT_CRS_MISMATCH` 不再误报 | OGC:CRS84/URN 形式归入 WGS84 经纬等价类 |

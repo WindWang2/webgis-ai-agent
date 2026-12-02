@@ -495,6 +495,9 @@ class PublicationPdfResult:
     flow_verification: Optional[Dict[str, Any]] = None
     # G26：数值栅格嵌入回执（per page × per layer；manifest/审计消费）。
     raster_layers: List[Dict[str, Any]] = _dc_field(default_factory=list)
+    # GOAL-20261201-02：出版前数据就绪披露（stale/partial/fresh；
+    # 调用方提供会话时评估，缺席 not_evaluated —— 绝不静默冒充 fresh）。
+    readiness_disclosure: Dict[str, Any] = _dc_field(default_factory=dict)
 
 
 def _probe_cjk_font() -> bool:
@@ -1280,6 +1283,7 @@ def render_publication_pdf(
     page_profile: Optional[str] = None,
     raster_bindings: Any = None,
     symbol_assets: Any = None,
+    readiness: Optional[Dict[str, Any]] = None,
 ) -> PublicationPdfResult:
     """Render a publication and observe successful and failed export duration.
 
@@ -1297,7 +1301,7 @@ def render_publication_pdf(
         return _render_publication_pdf(payload, title=title, max_frames=max_frames,
             max_labels=max_labels, target_dpi=target_dpi, atlas=atlas,
             page_profile=page_profile, raster_bindings=raster_bindings,
-            symbol_assets=symbol_assets)
+            symbol_assets=symbol_assets, readiness=readiness)
     finally:
         observe_export_duration(time.monotonic() - started)
 
@@ -1346,6 +1350,95 @@ def hydrate_ref_sources_sync(payload: Dict[str, Any], session_id: str) -> Dict[s
     from app.core.async_runner import run_sync
 
     return run_sync(hydrate_ref_sources(payload, session_id))
+
+
+async def evaluate_publication_readiness(
+    payload: Dict[str, Any], session_id: str,
+) -> Dict[str, Any]:
+    """出版前数据就绪披露（GOAL-20261201-02 WP09/F · 有界、fail-open）。
+
+    对每个 geojson 源的**记录面** descriptor 指纹与语义 store 当前头对账：
+    ``fresh``（一致）/ ``stale``（记录面 ≠ 当前，源数据语义已变）/
+    ``descriptor_missing``（源无指纹证据）/ ``not_ref``（内联源不适用）。
+    只披露、不阻断出版（与 dispatch gate fail-open 纪律一致）；stale 源
+    明确告知"出版图件基于旧语义"，绝不静默。
+    """
+    disclosure: Dict[str, Any] = {
+        "version": "publication-readiness.v1",
+        "evaluated": False,
+        "sources": [],
+        "stale_sources": [],
+        "missing_sources": [],
+        "verdict": "not_evaluated",
+    }
+    sources = payload.get("sources")
+    if not isinstance(sources, dict) or not session_id:
+        return disclosure
+    try:
+        from app.services.dataset_semantics import get_dataset_semantic_store
+        from app.services.mapspec_source import ref as source_ref
+
+        store = get_dataset_semantic_store()
+        entries: List[Dict[str, Any]] = []
+        for key, src in list(sources.items())[:24]:
+            if not isinstance(src, dict):
+                continue
+            stype = str(src.get("type") or "")
+            if stype not in ("geojson", "vector"):
+                continue
+            recorded = str(src.get("descriptor_fingerprint") or "")
+            # 权威 ref 提取（ref_id/ref/url/dataPath 全覆盖；url 的 ref:
+            # 重载是既有载体形态 —— 只看 ref/ref_id 会漏判）。
+            ref = source_ref(src)
+            if not (isinstance(ref, str) and ref.startswith("ref:")):
+                entries.append({"source": str(key)[:64], "status": "not_ref"})
+                continue
+            if not recorded:
+                entries.append({"source": str(key)[:64],
+                                "status": "descriptor_missing"})
+                continue
+            try:
+                rec = await store.get(session_id, ref)
+                current = (str(getattr(rec, "fingerprint", "") or "")
+                           if getattr(rec, "ok", False) else "")
+            except Exception:  # noqa: BLE001 — 单源读失败按 missing 披露
+                current = ""
+            if not current:
+                entries.append({"source": str(key)[:64],
+                                "status": "descriptor_missing"})
+            elif current != recorded:
+                entries.append({
+                    "source": str(key)[:64],
+                    "status": "stale",
+                    "recorded": recorded[:64],
+                    "current": current[:64],
+                })
+            else:
+                entries.append({"source": str(key)[:64], "status": "fresh"})
+        disclosure["sources"] = entries
+        disclosure["stale_sources"] = [
+            e["source"] for e in entries if e["status"] == "stale"][:8]
+        disclosure["missing_sources"] = [
+            e["source"] for e in entries
+            if e["status"] == "descriptor_missing"][:8]
+        ref_entries = [e for e in entries if e["status"] != "not_ref"]
+        if not ref_entries:
+            disclosure["verdict"] = "not_evaluated"
+        elif disclosure["stale_sources"]:
+            disclosure["verdict"] = "stale"
+        elif disclosure["missing_sources"]:
+            disclosure["verdict"] = "partial"
+        else:
+            disclosure["verdict"] = "fresh"
+        # evaluated 仅当至少一个 ref 源被实际对账（全 not_ref 不算评估）。
+        disclosure["evaluated"] = bool(
+            [e for e in entries if e["status"] != "not_ref"])
+        return disclosure
+    except Exception as exc:  # noqa: BLE001 — 披露失败不阻断出版
+        logger.warning(
+            "publication readiness evaluation failed: %s", exc)
+        disclosure["error"] = "READINESS_UNAVAILABLE"
+        return disclosure
 
 
 def _unhydrated_geojson_keys(doc: Dict[str, Any]) -> List[str]:
@@ -1409,6 +1502,7 @@ def _render_publication_pdf(
     page_profile: Optional[str] = None,
     raster_bindings: Any = None,
     symbol_assets: Any = None,
+    readiness: Optional[Dict[str, Any]] = None,
 ) -> PublicationPdfResult:
     """publication PDF 主入口（同步；CPU/IO 由调用方置于工作线程）。
 
@@ -1642,6 +1736,11 @@ def _render_publication_pdf(
         constraint_layout=layout_report,
         flow_verification=flow_verification,
         raster_layers=raster_layers_summary,
+        readiness_disclosure=(readiness if isinstance(readiness, dict)
+                              else {"version": "publication-readiness.v1",
+                                    "evaluated": False, "sources": [],
+                                    "stale_sources": [], "missing_sources": [],
+                                    "verdict": "not_evaluated"}),
     )
 
 

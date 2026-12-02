@@ -136,6 +136,65 @@ async def test_layout_margins_partial_merge():
 
 
 @pytest.mark.asyncio
+async def test_layout_labels_partial_merge_and_validation():
+    engine = MapSpecLifecycleEngine()
+    sid = "v5_labels_merge_1"
+    first = await engine.apply_mutation(
+        sid, SetLayoutIntent(labels={"collision": "deterministic", "maxLabels": 120})
+    )
+    assert first.is_error is False, first.error_msg
+    second = await engine.apply_mutation(
+        sid, SetLayoutIntent(labels={"obstaclePolicy": "geometry_v1"})
+    )
+    assert second.is_error is False, second.error_msg
+    assert second.mapspec["layout"]["labels"] == {
+        "collision": "deterministic", "maxLabels": 120, "obstaclePolicy": "geometry_v1",
+    }
+    invalid = await engine.apply_mutation(
+        sid, SetLayoutIntent(labels={"collision": "unknown"})
+    )
+    assert invalid.is_error is True
+    assert "layout.labels invalid" in invalid.error_msg
+    oversized = await engine.apply_mutation(
+        sid, SetLayoutIntent(labels={"future_payload": "x" * 9000})
+    )
+    assert oversized.is_error is True
+    assert "budget" in oversized.error_msg
+    merged_overflow = await engine.apply_mutation(
+        sid, SetLayoutIntent(labels={f"extra_{index}": index for index in range(16)})
+    )
+    assert merged_overflow.is_error is True
+    assert "budget" in merged_overflow.error_msg
+    full = await engine.apply_mutation(
+        "v5_labels_budget_1", SetLayoutIntent(labels={f"extra_{index}": index for index in range(16)})
+    )
+    assert full.is_error is False, full.error_msg
+    full_overflow = await engine.apply_mutation(
+        "v5_labels_budget_1", SetLayoutIntent(labels={"one_more": 1})
+    )
+    assert full_overflow.is_error is True
+    assert "budget" in full_overflow.error_msg
+    negative = await engine.apply_mutation(
+        "v5_labels_negative_1", SetLayoutIntent(labels={"maxLabels": -1})
+    )
+    assert negative.is_error is True
+    assert "layout.labels invalid" in negative.error_msg
+
+
+def test_webgis_layout_set_exposes_labels_parameter():
+    import inspect
+
+    from app.tools.cartography_tools import WebgisLayoutSetArgs, register_mapspec_cartography_tools
+    from app.tools.registry import ToolRegistry
+
+    assert "labels" in WebgisLayoutSetArgs.model_fields
+    registry = ToolRegistry()
+    register_mapspec_cartography_tools(registry)
+    func = registry._tools["webgis_layout_set"]
+    assert "labels" in inspect.signature(func).parameters
+
+
+@pytest.mark.asyncio
 async def test_presentation_batch_cache_eviction_no_type_error():
     """prior-blocking 缓存 >256 条时驱逐不得抛 dict.popitem TypeError。"""
     engine = MapSpecLifecycleEngine()

@@ -42,6 +42,7 @@ _counters: Dict[str, int] = {
     "direct_surface": 0,
     "duplicate_tool_end_dropped": 0,
     "surface_recycles": 0,
+    "composition_rejected": 0,
 }
 _reject_samples: deque = deque(maxlen=_REJECT_SAMPLE_MAX)
 _last_surface: Dict[str, Any] = {}
@@ -98,6 +99,22 @@ def record_duplicate_tool_end(tool_call_id: str = "") -> None:
         "kind": "duplicate_tool_end_dropped",
         "tool": str(tool_call_id)[:96],
         "reason": "duplicate terminal tool event suppressed",
+        "ts": time.time(),
+    })
+
+
+def record_composition_reject(tool: str, *, reason: str = "", depth: int = 0) -> None:
+    """GOAL-20261201-01（WP03/WP04）：组合 admission 拒绝计数（预算/嵌套副作用）。
+
+    reason 为封闭词表（tracker.REJECT_*）；观测面 —— 拒绝响应本身独立返回。
+    """
+    if not _enabled():
+        return
+    _counters["composition_rejected"] += 1
+    _reject_samples.append({
+        "kind": "composition_rejected",
+        "tool": str(tool)[:96],
+        "reason": f"{str(reason)[:96]} depth={int(depth)}",
         "ts": time.time(),
     })
 

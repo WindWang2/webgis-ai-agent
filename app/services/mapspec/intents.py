@@ -214,6 +214,9 @@ class SetLayoutIntent:
     # #1550：controls/components/component_links/composition 载荷具名化。
     controls: Optional[List[MapSpecControlPayload]] = None
     margins: Optional[Dict[str, Any]] = None
+    # 导出标签通道（collision/maxLabels/obstaclePolicy/forbiddenZones）；
+    # None = 不触碰，局部 merge 与 legend/margins 同语义。
+    labels: Optional[Dict[str, Any]] = None
     # CartographyComponent 列表（app/services/gis_harness/components）。
     # live 渲染与 export 共用同一份组件描述；None = 不触碰既有组件。
     components: Optional[List[MapSpecComponentPayload]] = None
