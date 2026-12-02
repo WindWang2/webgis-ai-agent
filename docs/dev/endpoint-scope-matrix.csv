@@ -525,6 +525,11 @@ POST,/api/v1/method-experiment/sessions/{session_id}/adopt,gis:write,N,N
 GET,/api/v1/method-experiment/sessions/{session_id}/compare/{experiment_id},gis:read,N,N
 POST,/api/v1/method-experiment/sessions/{session_id}/inspect,gis:write,N,N
 POST,/api/v1/method-experiment/sessions/{session_id}/plan,gis:write,N,N
+POST,/api/v1/method-experiment/sessions/{session_id}/prediction/compare,gis:write,N,N
+POST,/api/v1/method-experiment/sessions/{session_id}/prediction/execute,gis:write,N,N
+DELETE,/api/v1/method-experiment/sessions/{session_id}/prediction/job/{job_id},gis:write,N,N
+POST,/api/v1/method-experiment/sessions/{session_id}/prediction/plan,gis:write,N,N
+GET,/api/v1/method-experiment/sessions/{session_id}/prediction/status/{job_id},gis:read,N,N
 POST,/api/v1/method-experiment/sessions/{session_id}/run,gis:write,N,N
 GET,/api/v1/method-experiment/sessions/{session_id}/status/{experiment_id},gis:read,N,N
 GET,/api/v1/metrics/digest,admin:read,Y,N

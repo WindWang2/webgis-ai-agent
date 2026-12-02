@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 #: block-CV 支持的方法词表（v1；与 cards.interpolation 候选对齐）。
 BLOCK_CV_METHODS = (
-    "idw", "nearest_neighbor", "trend_surface", "rbf", "ordinary_kriging",
+    "idw", "nearest_neighbor", "trend_surface", "rbf", "ordinary_kriging", "tin",
 )
 
 #: CV 评估样本上限（与 protocol.MAX_CV_SAMPLES 一致；工具侧独立兜底）。
@@ -72,12 +72,14 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
         param_descriptions={
             "geojson": "输入点要素集 GeoJSON 或引用(ref:xxx)（Point 几何）",
             "value_field": "用于验证的数值字段名",
-            "method": "插值方法: idw / nearest_neighbor / trend_surface / rbf / ordinary_kriging",
+            "method": "插值方法: idw / nearest_neighbor / trend_surface / rbf / ordinary_kriging / tin",
             "folds": "折数（2-10，默认 5；自动收缩到样本允许）",
             "scheme": "折分配: spatial_block(默认,防泄漏) / index",
             "power": "IDW 距离幂（仅 idw，默认 2.0）",
             "model": "变异函数模型（仅 ordinary_kriging，默认 auto）",
             "kernel": "RBF 核（仅 rbf，默认 thin_plate_spline）",
+            "tin_method": "TIN 方法（仅 tin：linear / clough_tocher）",
+            "order": "趋势面阶数（仅 trend_surface：1-3；0=自动选择最高可行阶）",
             "max_samples": "CV 评估样本上限（超限确定性下采样并披露，默认 20000）",
         },
         side_effect="deterministic_compute",
@@ -101,6 +103,8 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
         power: float = 2.0,
         model: str = "auto",
         kernel: str = "thin_plate_spline",
+        tin_method: str = "linear",
+        order: int = 0,
         max_samples: int = _CV_MAX_SAMPLES,
         max_features: int = 100_000,
     ) -> dict:
@@ -159,6 +163,19 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
                 "message": f"分块 CV 至少需要 2 个样本，got {n_raw}",
                 "skipped_reason": f"insufficient_samples:{n_raw}",
             }
+        method_floor = {
+            "idw": 2, "nearest_neighbor": 2, "rbf": 3,
+            "ordinary_kriging": 20, "tin": 4, "trend_surface": 6,
+        }[method]
+        if n_raw < method_floor:
+            return {
+                "success": True,
+                "method": method,
+                "skipped_reason": "insufficient_samples",
+                "note": f"有效样本 {n_raw} < 方法下限 {method_floor}；未评估",
+                "n_samples": n_raw,
+                "sample_floor": method_floor,
+            }
 
         from pyproj import Transformer
 
@@ -175,6 +192,17 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
         n = len(values)
 
         params_applied: Dict[str, Any] = {"method": method}
+        if method == "tin":
+            from app.lib.geo_analysis.tin_interpolation import TIN_METHODS
+
+            if tin_method not in TIN_METHODS:
+                return {
+                    "success": False,
+                    "error": "invalid_tin_method",
+                    "message": f"tin_method 必须是 {TIN_METHODS} 之一",
+                    "skipped_reason": "invalid_tin_method",
+                }
+            params_applied["tin_method"] = str(tin_method)
 
         if method == "ordinary_kriging":
             from app.lib.geo_analysis.kriging import cross_validate_kriging
@@ -204,6 +232,8 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
                 method=method, params_applied=params_applied,
                 rmse=report.rmse, mae=report.mae, bias=report.bias,
                 n_samples=report.n_samples, folds_used=report.folds,
+                n_evaluated=sum(int(row.get("n_evaluated", row.get("n_test", 0))) for row in report.per_fold),
+                unpredicted_count=getattr(report, "unpredicted_count", 0),
                 scheme=report.scheme, per_fold=report.per_fold[:8],
                 metric_crs=metric_crs, subsampled=subsampled,
                 note=report.note, unit=value_field,
@@ -214,7 +244,30 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
 
         trend_order = None
         if method == "trend_surface":
-            trend_order = _feasible_trend_order(n)
+            from app.lib.geo_analysis.trend_surface import TREND_ORDERS, _check_order_feasible
+            from app.lib.gis.scientific_errors import InsufficientSamples
+
+            if int(order) not in (0, *TREND_ORDERS):
+                return {
+                    "success": False,
+                    "error": "invalid_trend_order",
+                    "message": f"order 必须是 0（自动）或 {TREND_ORDERS} 之一",
+                    "skipped_reason": "invalid_trend_order",
+                }
+            if int(order) > 0:
+                try:
+                    _check_order_feasible(int(order), n)
+                except InsufficientSamples:
+                    return {
+                        "success": True,
+                        "method": method,
+                        "skipped_reason": "insufficient_samples_for_order",
+                        "note": f"样本量不足以支持 trend order={int(order)}",
+                        "n_samples": n,
+                    }
+                trend_order = int(order)
+            else:
+                trend_order = _feasible_trend_order(n)
             if trend_order is None:
                 return {
                     "success": True,
@@ -225,7 +278,8 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
                 }
         fit_predict = _cv_adapters(method, power=power, model=model,
                                    kernel=kernel, values_all=values,
-                                   coords=pts_metric, trend_order=trend_order)
+                                   coords=pts_metric, trend_order=trend_order,
+                                   tin_method=tin_method)
         if fit_predict is None:
             return {
                 "success": False,
@@ -262,6 +316,8 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
             method=method, params_applied=params_applied,
             rmse=report.rmse, mae=report.mae, bias=report.bias,
             n_samples=report.n_samples, folds_used=report.folds_used,
+            n_evaluated=report.n_evaluated,
+            unpredicted_count=report.unpredicted_count,
             scheme=report.scheme, per_fold=report.per_fold[:8],
             metric_crs=metric_crs, subsampled=subsampled,
             note=report.note, unit=value_field,
@@ -706,6 +762,7 @@ def _cv_adapters(
     method: str, *, power: float, model: str, kernel: str,
     values_all: np.ndarray, coords: np.ndarray,
     trend_order: Optional[int] = None,
+    tin_method: str = "linear",
 ):
     """方法 → (fit_fn, predict_fn)。
 
@@ -757,6 +814,21 @@ def _cv_adapters(
             return np.asarray(model["vals"][idx], dtype=float), None
 
         return fit_nn, predict_nn
+
+    if method == "tin":
+        from app.lib.geo_analysis.tin_interpolation import tin_predict
+
+        def fit_tin(train_mask, train_values):
+            return {"xy": coords[train_mask], "vals": train_values}
+
+        def predict_tin(fitted, train_mask, test_mask):
+            pred = tin_predict(
+                fitted["xy"], fitted["vals"], coords[test_mask],
+                method=tin_method,
+            )
+            return np.asarray(pred, dtype=float), None
+
+        return fit_tin, predict_tin
 
     if method == "trend_surface":
         from app.lib.geo_analysis.trend_surface import trend_predict
@@ -814,7 +886,8 @@ def _block_cv_payload(
     bias: float, n_samples: int, folds_used: int, scheme: str,
     per_fold: list, metric_crs: str, subsampled: bool, note: str = "",
     unit: str = "", leakage_check: Optional[dict] = None,
-    fold_failures: int = 0,
+    fold_failures: int = 0, n_evaluated: Optional[int] = None,
+    unpredicted_count: int = 0,
     duplicate_crossfold_pairs: int = 0,
     calibration: Optional[dict] = None,
 ) -> dict:
@@ -828,6 +901,8 @@ def _block_cv_payload(
         "bias": round(float(bias), 6),
         "n_samples": int(n_samples),
         "folds_used": int(folds_used),
+        **({"n_evaluated": int(n_evaluated)} if n_evaluated is not None else {}),
+        **({"unpredicted_count": int(unpredicted_count)} if unpredicted_count else {}),
         "scheme": str(scheme),
         "metric_crs": metric_crs,
         "value_unit": unit or "value_unit",

@@ -25813,6 +25813,115 @@
     "title": "PolicyUpsertRequest",
     "type": "object"
    },
+   "PredictionCompareBody": {
+    "properties": {
+     "ref_a": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Ref A",
+      "type": "string"
+     },
+     "ref_b": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Ref B",
+      "type": "string"
+     }
+    },
+    "required": [
+     "ref_a",
+     "ref_b"
+    ],
+    "title": "PredictionCompareBody",
+    "type": "object"
+   },
+   "PredictionExecuteBody": {
+    "properties": {
+     "colormap": {
+      "default": "viridis",
+      "maxLength": 32,
+      "title": "Colormap",
+      "type": "string"
+     },
+     "commit_layer": {
+      "default": false,
+      "title": "Commit Layer",
+      "type": "boolean"
+     },
+     "layer_id": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Layer Id"
+     },
+     "plan": {
+      "additionalProperties": true,
+      "title": "Plan",
+      "type": "object"
+     },
+     "stretch_max": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stretch Max"
+     },
+     "stretch_min": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stretch Min"
+     }
+    },
+    "required": [
+     "plan"
+    ],
+    "title": "PredictionExecuteBody",
+    "type": "object"
+   },
+   "PredictionPlanBody": {
+    "properties": {
+     "experiment_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Experiment Id",
+      "type": "string"
+     },
+     "grid": {
+      "additionalProperties": true,
+      "title": "Grid",
+      "type": "object"
+     },
+     "trial_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Trial Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "experiment_id",
+     "trial_id",
+     "grid"
+    ],
+    "title": "PredictionPlanBody",
+    "type": "object"
+   },
    "PrepareRequest": {
     "properties": {
      "bindings": {
@@ -82813,6 +82922,389 @@
      }
     ],
     "summary": "Plan Experiment",
+    "tags": [
+     "方法实验工作台",
+     "方法实验工作台"
+    ]
+   }
+  },
+  "/api/v1/method-experiment/sessions/{session_id}/prediction/compare": {
+   "post": {
+    "description": "Materialize A-minus-B on the exact same prediction grid and valid overlap.",
+    "operationId": "prediction_compare_api_v1_method_experiment_sessions__session_id__prediction_compare_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PredictionCompareBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Prediction Compare Api V1 Method Experiment Sessions  Session Id  Prediction Compare Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Prediction Compare",
+    "tags": [
+     "方法实验工作台",
+     "方法实验工作台"
+    ]
+   }
+  },
+  "/api/v1/method-experiment/sessions/{session_id}/prediction/execute": {
+   "post": {
+    "description": "Submit a verified prediction plan to the existing durable job runtime.",
+    "operationId": "prediction_execute_api_v1_method_experiment_sessions__session_id__prediction_execute_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PredictionExecuteBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Prediction Execute Api V1 Method Experiment Sessions  Session Id  Prediction Execute Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Prediction Execute",
+    "tags": [
+     "方法实验工作台",
+     "方法实验工作台"
+    ]
+   }
+  },
+  "/api/v1/method-experiment/sessions/{session_id}/prediction/job/{job_id}": {
+   "delete": {
+    "description": "Cancel a prediction job through the existing owner-scoped job seam.",
+    "operationId": "prediction_cancel_api_v1_method_experiment_sessions__session_id__prediction_job__job_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Prediction Cancel Api V1 Method Experiment Sessions  Session Id  Prediction Job  Job Id  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Prediction Cancel",
+    "tags": [
+     "方法实验工作台",
+     "方法实验工作台"
+    ]
+   }
+  },
+  "/api/v1/method-experiment/sessions/{session_id}/prediction/plan": {
+   "post": {
+    "description": "Compile an immutable adopted-trial → grid prediction plan (zero execution).",
+    "operationId": "prediction_plan_api_v1_method_experiment_sessions__session_id__prediction_plan_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PredictionPlanBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Prediction Plan Api V1 Method Experiment Sessions  Session Id  Prediction Plan Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Prediction Plan",
+    "tags": [
+     "方法实验工作台",
+     "方法实验工作台"
+    ]
+   }
+  },
+  "/api/v1/method-experiment/sessions/{session_id}/prediction/status/{job_id}": {
+   "get": {
+    "description": "Read durable prediction job status and bounded product receipt.",
+    "operationId": "prediction_status_api_v1_method_experiment_sessions__session_id__prediction_status__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Prediction Status Api V1 Method Experiment Sessions  Session Id  Prediction Status  Job Id  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Prediction Status",
     "tags": [
      "方法实验工作台",
      "方法实验工作台"
