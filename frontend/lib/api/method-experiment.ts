@@ -336,7 +336,7 @@ export interface MexpPredictionProductView {
   experiment_id: string;
   trial_id: string;
   source_sha256: string;
-  validation: {
+  validation?: {
     scheme: string;
     folds: number;
     metrics: Record<string, number>;

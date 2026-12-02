@@ -105,6 +105,31 @@ describe('PredictionPanel', () => {
     await waitFor(() => expect(commitMapSpecDocument).toHaveBeenCalledTimes(1), { timeout: 3000 });
   });
 
+  it('renders legacy completed products without validation evidence', async () => {
+    const legacyProduct = { ...product };
+    delete (legacyProduct as { validation?: unknown }).validation;
+    apiFetchMock.mockImplementation(async (path: string) => {
+      const url = String(path);
+      if (url.includes('/prediction/plan')) {
+        return { plan, uncertainty_support: 'unavailable', limitations: [] } as never;
+      }
+      if (url.includes('/prediction/execute')) {
+        return { job: { job_id: 'job-legacy', status: 'running', active: true, cancellable: true, cancel_requested: false, cancelling: false, plan_fingerprint: 'plan-fp', result_ref: null, product: null, committed_layers: {}, error: null } } as never;
+      }
+      if (url.includes('/prediction/status/')) {
+        return { job: { job_id: 'job-legacy', status: 'completed', active: false, cancellable: false, cancel_requested: false, cancelling: false, plan_fingerprint: 'plan-fp', result_ref: 'ref:prediction', product: legacyProduct, committed_layers: {}, error: null } } as never;
+      }
+      throw new Error(`unexpected path ${url}`);
+    });
+    render(<PredictionPanel sessionId="sess-1" experimentId="mexp-1" adoption={adoption} />);
+    fireEvent.change(screen.getByTestId('mexp-prediction-bbox'), { target: { value: '0,0,2,2' } });
+    fireEvent.click(screen.getByTestId('mexp-prediction-plan-btn'));
+    await screen.findByTestId('mexp-prediction-plan');
+    fireEvent.click(screen.getByTestId('mexp-prediction-execute-btn'));
+    await screen.findByTestId('mexp-prediction-product', {}, { timeout: 3000 });
+    expect(screen.getByText('旧产物未记录验证证据')).toBeTruthy();
+  });
+
   it('rejects an invalid bbox before calling the API', () => {
     routeApi();
     render(<PredictionPanel sessionId="sess-1" experimentId="mexp-1" adoption={adoption} />);
