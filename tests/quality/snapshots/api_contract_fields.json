@@ -3369,6 +3369,7 @@
   "lineage": "ExportLineageInfo|null",
   "message": "string",
   "pages": "integer",
+  "readiness_disclosure": "null|object",
   "render_diagnostics": "array<unknown>|null",
   "schema_disclosures": "array<unknown>|null",
   "spec_fingerprint": "null|string",

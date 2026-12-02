@@ -37,12 +37,12 @@
   `platform.py`（capability 成员 +1）、`session-identity.ts`（+快照 getter）、
   `endpoint-scope-matrix.csv`（生成器重生成）。
 
-## 设计决策（ADR-0314）
+## 设计决策（ADR-0315）
 
 D1 单位权威（Fraction 精确）→ D2 量测主值椭球测地 → D3 统一就绪投影 →
 D4 双入口同源 → D5 修复闭环回执 → D6 执行面证据 → D7 出版披露 →
 D8 预检诚实化（CRS84/反经线/分类字段）→ D9 UI。详见
-`docs/adr/0314-evidence-driven-semantic-readiness-and-measurement-authority.md`。
+`docs/adr/0315-evidence-driven-semantic-readiness-and-measurement-authority.md`。
 
 ## 兼容 / 迁移 / 回滚
 
@@ -80,7 +80,7 @@ vitest 51 项。
 
 ## 文档与生成物
 
-- ADR-0314（watermark 313→314）；DATA_READINESS_CONTRACT §8-10；
+- ADR-0315（watermark 314→315）；DATA_READINESS_CONTRACT §8-10；
   dataset-readiness-diagnostic-matrix；zh/en `dataReadiness` namespace。
 - 生成物按仓内脚本刷新：OpenAPI 快照（additive path/字段）、
   endpoint-scope-matrix（+11 行，只读 POST 覆写 gis:read）。

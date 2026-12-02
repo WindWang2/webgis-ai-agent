@@ -105,7 +105,7 @@ CapabilityRegistry 对账，非平行词表。
 
 ---
 
-## 8. 统一就绪投影与双入口（GOAL-20261201-02，ADR-0314）
+## 8. 统一就绪投影与双入口（GOAL-20261201-02，ADR-0315）
 
 `app/services/dataset_semantics/readiness_projection.py`（`dataset-readiness.v1`）
 把既有权威组合成**同一份**会话级裁决，Agent 与普通用户消费同源：
@@ -143,7 +143,7 @@ CapabilityRegistry 对账，非平行词表。
   `descriptor_error`，不否定修复产物）；
 - 有界状态（status/after_gate/version）随 artifact metadata 持久化。
 
-## 10. 量算/单位权威与执行面证据（ADR-0314 D1/D2/D6）
+## 10. 量算/单位权威与执行面证据（ADR-0315 D1/D2/D6）
 
 - 单位：`app/lib/gis/unit_authority.py`（Fraction 精确定义；
   `ft`=0.3048、`ft_us`=1200/3937、`acre`=43560 ft²；封闭词表 + 换算链）——
