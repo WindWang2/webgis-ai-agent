@@ -13,7 +13,7 @@
 | `.venv/bin/python -m pytest tests/unit/gis_harness/method_experiment/test_prediction_product.py --no-cov -q` | 16 passed |
 | `.venv/bin/python -m pytest tests/benchmarks/test_prediction_surface_perf.py -m perf --no-cov -q -s` | 7 passed; real IDW/OK kernels |
 | `.venv/bin/python -m pytest tests/unit/lib/test_idw_interpolation.py tests/unit/lib/test_interpolation_science_vnext.py tests/unit/lib/test_kriging_interpolation.py tests/unit/lib/test_interpolation_compare.py tests/unit/lib/test_tin_interpolation.py tests/unit/lib/test_trend_surface.py tests/unit/lib/test_regression_kriging.py tests/unit/gis_harness/test_kriging_vertical_slice.py tests/science_oracles/test_geostat_oracles.py tests/unit/raster_authoring tests/unit/test_raster_grid_alignment.py --no-cov -q` | 482 passed / 1 failed; failure reproduced on clean baseline |
-| `pnpm exec vitest run components/method-experiment/prediction-panel.test.tsx components/method-experiment/experiment-panel.test.tsx --maxWorkers=1` | 11 passed |
+| `pnpm exec vitest run components/method-experiment/prediction-panel.test.tsx components/method-experiment/experiment-panel.test.tsx --maxWorkers=1` | 12 passed, including legacy receipt without validation evidence |
 | `pnpm exec eslint <changed prediction files> --max-warnings 0` | passed |
 | `.venv/bin/ruff check <changed Python files>` | passed |
 | `API_SNAPSHOT_UPDATE=1 pytest tests/quality/test_api_compatibility.py::test_snapshot_matches_and_no_breaking_changes` | snapshot refreshed (test intentionally skipped after write) |
@@ -44,5 +44,5 @@ The 1024² benchmark explicitly sets `max_cells=1_100_000`; the product default 
 ## Not yet claimed
 
 - Full `scripts/ci-local.sh --fast` is blocked at the first step by the 25 baseline Ruff errors documented above.
-- Full frontend Vitest coverage run was attempted with `--maxWorkers=1` but did not complete after >10 minutes (map/WebGL-heavy suite); it was stopped without a summary and is not claimed as passed. Targeted prediction/experiment panels pass 11/11.
+- Full frontend Vitest coverage run was attempted with `--maxWorkers=1` but did not complete after >10 minutes (map/WebGL-heavy suite); it was stopped without a summary and is not claimed as passed. Targeted prediction/experiment panels pass 12/12.
 - Final independent review result: SHIP, no P0/P1/P2/P3 on final HEAD.

@@ -16,7 +16,7 @@ Agent tools `webgis_method_experiment_prediction_{plan,execute,status,cancel,com
 ## Baseline / final / Pi
 
 - Baseline: `origin/master@bdda4a03cf8b36a0ab260bb83ac9573dc59d0096`
-- Final: branch HEAD at PR creation (code reviewed at `a2804bf04`; final commit only removes EOF whitespace and records review evidence)
+- Final: `2a92ae7da` (reviewed code at `fc35d16eb`; final commit records R4 evidence and final test/PR status)
 - Pi: `vendor/pi@fb0fe823539f6d04850f6e34748c01f01f212e1f` (`v1.7.0`), unchanged; protocol floor remains v1.5.1.
 - Branch: `zcode/goal-spatial-prediction-workbench-20261201-20261202A`
 - Worktree: `/home/kevin/projects/webgis/webgis-spatial-prediction-workbench-20261202A`
@@ -46,7 +46,7 @@ Passed:
 - Scientific/raster regression lane: **482 passed / 1 failed**; the mixed-map export gradient failure reproduces identically on clean baseline.
 - `pytest tests/test_api_docs_drift.py tests/quality/test_api_compatibility.py --no-cov -q` → **18 passed**.
 - `pytest tests/benchmarks/test_prediction_surface_perf.py -m perf --no-cov -q -s` → **7 passed**.
-- Frontend prediction + experiment panels → **11 passed**; changed-file ESLint and Python Ruff pass.
+- Frontend prediction + experiment panels → **12 passed**, including legacy receipt compatibility; changed-file ESLint and Python Ruff pass.
 - `bash scripts/build-vendor-pi.sh` → passed.
 
 Performance (single-threaded math, synthetic data): IDW 100/1000 samples at 128²/512²/1024²; final P50 186–1454 ms, peak traced memory ≤271.1 MiB. OK 100@128²: 317 ms. Default grid cap remains 1,000,000 cells; 1024² benchmark explicitly uses 1,100,000.
@@ -64,12 +64,13 @@ Baseline failures reproduced on clean `bdda4a03c` (not introduced):
 - R1: 4 P1 + 5 P2/P3, all fixed with regression tests.
 - R2: all P1 verified fixed; remaining malformed-plan 422 and map-sync retry-budget findings fixed.
 - R3: **SHIP** on frozen `a2804bf04`; no P0/P1/P2 remained. The only P3 (EOF blank line) was removed and `git diff --check` is clean.
+- R4: one P2 legacy-receipt compatibility issue found and fixed in `fc35d16eb`; regression test added and frontend panels pass 12/12. Role C final verdict: **SHIP**, no P0/P1/P2/P3 findings remain.
 
 ## Risks / limitations
 
 - Prediction product currently supports IDW, ordinary kriging, RBF, TIN and trend. Regression kriging has a real registered-tool representative chain, but its target-covariate same-grid product contract is not connected.
 - Complex spatiotemporal/cokriging methods are not automatically claimed.
-- Pi live controlled-LLM chain remains blocked by the pre-existing second-turn hang; real backend/API/job/MapSpec/tile and component browser paths are verified.
+- Pi live controlled-LLM chain remains blocked by the existing dynamic tool surface returning `abstained/no_candidates` after the initial inspect tool; real backend/API/job/MapSpec/tile and component browser paths are verified. This host/surface limitation is outside this line's ownership, so the PR remains draft pending the objective-level live chain.
 - Large-grid chunked prediction is not added; over-budget requests fail typed and must reduce resolution/extent.
 
 CI: not_waited
