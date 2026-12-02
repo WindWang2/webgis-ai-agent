@@ -76,6 +76,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(sys.argv[1])
 WORK = Path(tempfile.mkdtemp(prefix="pi-mexp-"))
+os.environ["DATABASE_URL"] = f"sqlite:///{WORK / 'journey.db'}"
+os.environ["USE_REDIS"] = "false"
 sys.path.insert(0, str(REPO_ROOT))
 
 import uuid
@@ -189,7 +191,9 @@ def main() -> int:
                  "args": {"family_id": "interpolation"}},
                 {"text": "方法卡已检视。"},
             ],
-            "编译插值实验计划": [
+            "webgis_method_experiment_plan 编译插值实验计划": [
+                {"tool": "tool_search",
+                 "args": {"query": "webgis_method_experiment_plan"}},
                 {"tool": "webgis_method_experiment_plan",
                  "args": {"family_id": "interpolation", "input_ref": input_ref,
                           "value_field": "price",
@@ -197,25 +201,33 @@ def main() -> int:
                           "max_trials": 4, "session_id": session_id}},
                 {"text": "计划已编译。"},
             ],
-            "运行这个实验": [
+            "webgis_method_experiment_run 运行这个实验": [
+                {"tool": "tool_search",
+                 "args": {"query": "webgis_method_experiment_run"}},
                 {"tool": "webgis_method_experiment_run",
                  "args": {"experiment_id": experiment_id,
                           "session_id": session_id}},
                 {"text": "实验已运行。"},
             ],
-            "比较实验结果": [
+            "webgis_method_experiment_compare 比较实验结果": [
+                {"tool": "tool_search",
+                 "args": {"query": "webgis_method_experiment_compare"}},
                 {"tool": "webgis_method_experiment_compare",
                  "args": {"experiment_id": experiment_id,
                           "session_id": session_id}},
                 {"text": "比较已完成。"},
             ],
-            "采纳第一个候选": [
+            "webgis_method_experiment_adopt 采纳第一个候选": [
+                {"tool": "tool_search",
+                 "args": {"query": "webgis_method_experiment_adopt"}},
                 {"tool": "webgis_method_experiment_adopt",
                  "args": {"experiment_id": experiment_id, "trial_id": "t01",
                           "reason": "比较证据支持", "session_id": session_id}},
                 {"text": "采纳已记录。"},
             ],
-            "生成预测栅格并上图": [
+            "webgis_method_experiment_prediction_execute 生成预测栅格并上图": [
+                {"tool": "tool_search",
+                 "args": {"query": "webgis_method_experiment_prediction_execute"}},
                 {"tool": "webgis_method_experiment_prediction_execute",
                  "args": {"experiment_id": experiment_id, "trial_id": "t01",
                           "grid_json": json.dumps({
@@ -253,6 +265,12 @@ def main() -> int:
     os.environ["LLM_BASE_URL"] = f"http://127.0.0.1:{stub_port}/v1"
     os.environ["LLM_API_KEY"] = "stub-mexp-key"
     os.environ["LLM_MODEL"] = "stub-model"
+    from app.services.chat.model_config import set_runtime_override
+    set_runtime_override(
+        base_url=os.environ["LLM_BASE_URL"],
+        api_key=os.environ["LLM_API_KEY"],
+        model=os.environ["LLM_MODEL"],
+    )
     api_port = _free_port()
     os.environ["WEBGIS_API_BASE"] = f"http://127.0.0.1:{api_port}"
 
@@ -270,15 +288,31 @@ def main() -> int:
         print(json.dumps({"fail": ["app did not start"]}))
         return 1
 
+    # The current migration chain omits the additive Message.attachments column
+    # even though the runtime model declares it. Keep this opt-in journey isolated
+    # from that known baseline drift so it can exercise the real Pi/tool chain.
+    import sqlite3
+    with sqlite3.connect(WORK / "journey.db") as _db:
+        _columns = {row[1] for row in _db.execute("PRAGMA table_info(messages)")}
+        if "attachments" not in _columns:
+            _db.execute("ALTER TABLE messages ADD COLUMN attachments JSON")
+        if "context_receipt" not in _columns:
+            _db.execute("ALTER TABLE messages ADD COLUMN context_receipt JSON")
+
     verdict: dict = {"journeys": {}, "fail": [],
                      "experiment_id": experiment_id}
 
-    def chat(message: str) -> str:
+    owner_token = None
+
+    def chat(message: str, token: str | None = None) -> str:
         print(json.dumps({"progress": "chat", "message": message}), flush=True)
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["X-Session-Token"] = token
         req = urllib.request.Request(
             f"http://127.0.0.1:{api_port}/api/v1/chat/stream",
             data=json.dumps({"message": message, "session_id": session_id}).encode(),
-            headers={"Content-Type": "application/json"})
+            headers=headers)
         with urllib.request.urlopen(req, timeout=300) as resp:
             body = resp.read().decode("utf-8", "replace")
         return body
@@ -290,36 +324,46 @@ def main() -> int:
         warm = chat("warmup")
         if "task_error" in warm:
             warm = chat("warmup")
+        for line in warm.splitlines():
+            if not line.startswith("data: "):
+                continue
+            try:
+                event = json.loads(line[6:])
+            except json.JSONDecodeError:
+                continue
+            if event.get("session_id") == session_id and event.get("owner_token"):
+                owner_token = event["owner_token"]
+                break
         verdict["journeys"]["warmup_ok"] = "task_complete" in warm
         (WORK / "sse_warm.log").write_text(warm, encoding="utf-8")
 
-        b1 = chat("看看插值方法比较的能力面")
+        b1 = chat("看看插值方法比较的能力面", owner_token)
         (WORK / "sse_inspect.log").write_text(b1, encoding="utf-8")
         verdict["journeys"]["inspect_via_pi"] = (
             "webgis_method_experiment_inspect" in b1)
 
-        b2 = chat("编译插值实验计划")
+        b2 = chat("webgis_method_experiment_plan 编译插值实验计划", owner_token)
         (WORK / "sse_plan.log").write_text(b2, encoding="utf-8")
         verdict["journeys"]["plan_via_pi"] = (
             "webgis_method_experiment_plan" in b2)
         # 同链确定性：Pi plan 产出的 experiment_id 与服务层预编译逐字一致
         verdict["journeys"]["plan_id_same_chain"] = experiment_id in b2
 
-        b3 = chat("运行这个实验")
+        b3 = chat("webgis_method_experiment_run 运行这个实验", owner_token)
         (WORK / "sse_run.log").write_text(b3, encoding="utf-8")
         verdict["journeys"]["run_via_pi"] = (
             "webgis_method_experiment_run" in b3)
         verdict["journeys"]["run_completed_all_trials"] = (
             '"completed"' in b3 and b3.count('"completed"') >= n_trials)
 
-        b4 = chat("比较实验结果")
+        b4 = chat("webgis_method_experiment_compare 比较实验结果", owner_token)
         (WORK / "sse_compare.log").write_text(b4, encoding="utf-8")
         verdict["journeys"]["compare_via_pi"] = (
             "webgis_method_experiment_compare" in b4)
         verdict["journeys"]["recommendation_evidence"] = (
             '"recommended"' in b4 and "cv_rmse" in b4)
 
-        b5 = chat("采纳第一个候选")
+        b5 = chat("webgis_method_experiment_adopt 采纳第一个候选", owner_token)
         (WORK / "sse_adopt.log").write_text(b5, encoding="utf-8")
         verdict["journeys"]["adopt_via_pi"] = (
             "webgis_method_experiment_adopt" in b5)
@@ -339,7 +383,7 @@ def main() -> int:
                     and state.status in ("completed", "partial"))
         verdict["journeys"]["adoption_readback"] = asyncio.run(_readback())
 
-        b6 = chat("生成预测栅格并上图")
+        b6 = chat("webgis_method_experiment_prediction_execute 生成预测栅格并上图", owner_token)
         (WORK / "sse_prediction.log").write_text(b6, encoding="utf-8")
         verdict["journeys"]["prediction_via_pi"] = (
             "webgis_method_experiment_prediction_execute" in b6)

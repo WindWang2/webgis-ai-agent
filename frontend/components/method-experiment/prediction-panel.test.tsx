@@ -40,6 +40,7 @@ const artifact = (role: 'prediction' | 'valid_domain', ref: string) => ({
 const product = {
   plan_fingerprint: 'plan-fp', product_fingerprint: 'product-fp', method: 'idw',
   experiment_id: 'mexp-1', trial_id: 't02', source_sha256: 'abc123',
+  validation: { scheme: 'spatial_block', folds: 5, metrics: { cv_rmse: 1.25 }, basis: {}, diagnostics: {}, independent_holdout: 'unavailable_same_samples_used_for_selection' },
   prediction: artifact('prediction', 'ref:prediction'),
   valid_domain: artifact('valid_domain', 'ref:mask'),
   variance: null, variance_units: null, stddev_derivation: null,

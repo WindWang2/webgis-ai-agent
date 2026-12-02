@@ -116,6 +116,9 @@ async def test_prediction_plan_binds_source_and_protocol(client):
     plan = body["plan"]
     assert plan["source_sha256"] and len(plan["source_sha256"]) == 64
     assert plan["protocol_digest"]
+    assert plan["validation_metrics"]
+    assert plan["validation_basis"]
+    assert plan["independent_holdout"] == "unavailable_same_samples_used_for_selection"
     assert plan["grid"]["width"] == plan["grid"]["height"] == 8
     assert body["uncertainty_support"] == "unavailable"
 

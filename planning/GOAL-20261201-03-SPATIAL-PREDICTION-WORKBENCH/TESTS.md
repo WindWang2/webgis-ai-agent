@@ -4,7 +4,8 @@
 
 | Command | Result |
 |---|---|
-| `.venv/bin/python -m pytest tests/unit/gis_harness/method_experiment --no-cov -q` | 108 passed after R1/R2 fixes |
+| `.venv/bin/python -m pytest tests/unit/gis_harness/method_experiment --no-cov -q` | 108 passed after R1/R2 fixes and validation/valid-domain additions |
+| `.venv/bin/python -m pytest tests/unit/lib/test_regression_kriging_representative_chain.py --no-cov -q` | 1 passed: real registered RK tool, covariates, LOOCV, nonnegative residual variance |
 | `.venv/bin/python -m pytest tests/unit/gis_harness/method_experiment/test_prediction_e2e.py --no-cov -q` | 6 passed: real durable job→GeoTIFF→MapSpec→PNG tile; IDW/OK/RBF/TIN/trend experiment→adoption→raster; same-grid IDW-RBF comparison |
 | `.venv/bin/python -m pytest tests/unit/gis_harness/method_experiment/test_prediction_jobs.py --no-cov -q` | 8 passed: idempotent real durable job, retry budget, cross-owner, cancel, worker failure, commit ordering/rollback, late cancellation, shared stretch |
 | `.venv/bin/python -m pytest tests/unit/gis_harness/method_experiment/test_prediction_routes.py --no-cov -q` | 7 passed: plan binding, adoption required, tampered-plan rejection, session scope, malformed grid/plan 422, Agent tool parity/origin guard |
@@ -38,7 +39,7 @@ The 1024² benchmark explicitly sets `max_cells=1_100_000`; the product default 
 1. Frontend `pnpm run typecheck`: 3 existing TS2339 errors in `e2e/journeys/j28-query-views.journey.ts` (`mapspec`, `_cartographic_mutation_revision`). Branch output is identical.
 2. `tests/unit/raster_authoring/test_mixed_map_export_service.py::TestExportMixedMap::test_png_real_rasterization`: gradient channel delta 9 < 40, identical on clean baseline.
 3. `tests/test_endpoint_scope_matrix.py::test_every_route_is_in_matrix`: same 10 pre-existing missing `files/*` and `print-layout/author-context` rows. Prediction rows were added using the repository derivation function; full generator remains blocked by those baseline rows.
-4. Pi controlled-LLM journey: warmup completes, second chat turn never reaches the stub LLM and times out. This occurs before prediction tools are called; Pi host/session-lock behavior is outside this line's ownership. The new prediction steps remain opt-in and are not claimed as passed.
+4. Pi controlled-LLM journey: after fixing anonymous owner-token propagation, fresh DB isolation, controlled-provider override and the baseline `messages.attachments/context_receipt` migration drift in the opt-in driver, real Pi dispatch reaches `webgis_method_experiment_inspect`. Subsequent method/prediction tools are blocked by the existing dynamic surface returning `abstained/no_candidates`; direct tools are not searchable by `tool_search`. This is a Pi surface/host limitation outside this line's ownership, so the full live chain is not claimed as passed.
 
 ## Not yet claimed
 

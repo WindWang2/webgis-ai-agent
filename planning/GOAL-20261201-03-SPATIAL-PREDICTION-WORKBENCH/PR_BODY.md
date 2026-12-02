@@ -7,8 +7,9 @@
 3. Explicitly adopt a completed trial. Adoption remains a decision receipt and does not mutate the map.
 4. Compile an immutable prediction plan binding source content SHA, actual trial parameters, protocol digest, method/tool versions, target CRS/grid and budget.
 5. Submit the plan to the existing durable-job runtime; cancel or retry through the existing task center.
-6. Receive atomically materialized, read-back-verified GeoTIFF prediction, uint8 valid-domain mask, ordinary-kriging variance when supported, and genuine out-of-fold residual refs.
-7. Publish through the existing raster-authoring/MapSpec seam, sync the live map, and compare two same-grid predictions with an actual A-minus-B raster.
+6. Receive atomically materialized, read-back-verified GeoTIFF prediction, uint8 valid-domain mask, ordinary-kriging variance when supported, and genuine out-of-fold residual refs. Validation metrics/basis/diagnostics and the independent-holdout limitation are carried into the product receipt.
+7. Publish prediction, valid-domain and optional variance through the existing raster-authoring/MapSpec seam, sync the live map, and compare two same-grid predictions with an actual A-minus-B raster.
+8. A real registered regression-kriging representative chain verifies covariates, full-pipeline LOOCV and nonnegative residual variance (target covariate rasters remain future work).
 
 Agent tools `webgis_method_experiment_prediction_{plan,execute,status,cancel,compare}` and the ordinary-user panel call the same domain service. Agent calls require the server-owned dispatch origin and return bounded summaries/refs only.
 
@@ -39,6 +40,7 @@ Agent tools `webgis_method_experiment_prediction_{plan,execute,status,cancel,com
 Passed:
 
 - `pytest tests/unit/gis_harness/method_experiment --no-cov -q` → **108 passed**.
+- Real registered regression-kriging representative chain → **1 passed**.
 - Real five-method experiment→adoption→GeoTIFF matrix and durable-job→MapSpec→PNG tile journey: **6 passed**.
 - Prediction jobs/routes/compare/core targeted suites: all passed after R1/R2 fixes.
 - Scientific/raster regression lane: **482 passed / 1 failed**; the mixed-map export gradient failure reproduces identically on clean baseline.
@@ -55,7 +57,7 @@ Baseline failures reproduced on clean `bdda4a03c` (not introduced):
 - Frontend typecheck: 3 existing TS2339 errors in `e2e/journeys/j28-query-views.journey.ts`.
 - Endpoint scope matrix: 10 existing missing `files/*` and `print-layout/author-context` rows; prediction rows were generated with the repository derivation function.
 - Perf/contract tier: existing partition/Pi-epoch perf wiring and workflow-text failures; the new prediction perf file is explicitly nightly-only.
-- Pi controlled-LLM journey: warmup completes, second turn hangs before any stub LLM request; prediction steps are not claimed as passed.
+- Pi controlled-LLM journey: the opt-in driver now uses owner-token propagation, a fresh isolated DB, controlled-provider override and a local shim for the baseline `messages.attachments/context_receipt` migration drift. Real Pi dispatch reaches `webgis_method_experiment_inspect`; later tools are blocked by the existing dynamic surface returning `abstained/no_candidates`. This host/surface limitation is outside this line's ownership, so the full live prediction chain is not claimed as passed.
 
 ## Independent review
 
@@ -65,7 +67,7 @@ Baseline failures reproduced on clean `bdda4a03c` (not introduced):
 
 ## Risks / limitations
 
-- Prediction product currently supports IDW, ordinary kriging, RBF, TIN and trend. Regression kriging remains audited but its target-covariate same-grid product contract is not connected.
+- Prediction product currently supports IDW, ordinary kriging, RBF, TIN and trend. Regression kriging has a real registered-tool representative chain, but its target-covariate same-grid product contract is not connected.
 - Complex spatiotemporal/cokriging methods are not automatically claimed.
 - Pi live controlled-LLM chain remains blocked by the pre-existing second-turn hang; real backend/API/job/MapSpec/tile and component browser paths are verified.
 - Large-grid chunked prediction is not added; over-budget requests fail typed and must reduce resolution/extent.

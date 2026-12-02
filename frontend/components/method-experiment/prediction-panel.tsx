@@ -368,6 +368,12 @@ export default function PredictionPanel({ sessionId, ownerToken, experimentId, a
           <p className="font-medium">{t('prediction.productTitle')}</p>
           <p className="font-mono">{product.prediction.ref}</p>
           <p>{t('prediction.bytes', { bytes: String(product.prediction.byte_size) })}</p>
+          <p>{t('prediction.validationLine', {
+            scheme: product.validation.scheme,
+            folds: String(product.validation.folds),
+            metrics: Object.entries(product.validation.metrics)
+              .map(([key, value]) => `${key}=${String(value)}`).join(', ') || '—',
+          })}</p>
           {product.variance && <p className="font-mono">{product.variance.ref}</p>}
           <p className="font-mono">{product.valid_domain.ref}</p>
           {product.residual_ref && <p className="font-mono">{product.residual_ref}</p>}

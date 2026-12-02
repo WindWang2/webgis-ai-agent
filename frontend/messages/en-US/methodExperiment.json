@@ -178,6 +178,7 @@
     "jobLine": "Job {job} · status {status}",
     "productTitle": "Prediction product receipt",
     "bytes": "{bytes} bytes",
+    "validationLine": "Validation {scheme} · {folds} folds · {metrics}",
     "compareRef": "Another prediction raster ref (A-B)",
     "compareBtn": "Compute same-grid difference",
     "compareSummary": "Valid overlap {overlap} · MAE {mae} · RMSE {rmse}"

@@ -357,7 +357,7 @@ def test_completed_receipt_commits_layers_only_after_execution(
     )
     detail = _run(jobs.get_prediction_job(SESSION, submitted["job_id"], owner_token=OWNER_TOKEN))
 
-    assert events == ["execute", "commit", "commit"]
+    assert events == ["execute", "commit", "commit", "commit"]
     assert detail["status"] == "completed"
     assert detail["product"]["prediction"]["ref"] == "ref:raster-prediction"
     assert detail["product"]["valid_domain"]["ref"] == "ref:raster-valid-domain"
@@ -368,10 +368,12 @@ def test_completed_receipt_commits_layers_only_after_execution(
     assert detail["product"]["residual_summary"]["scheme"] == "spatial_block"
     assert detail["committed_layers"]["prediction"]["layer_id"] == "prediction-layer"
     assert detail["committed_layers"]["variance"]["layer_id"] == "prediction-layer-variance"
+    assert detail["committed_layers"]["valid_domain"]["layer_id"] == "prediction-layer-valid-domain"
     assert commits[0]["ref_id"] == "ref:raster-variance"
-    assert commits[1]["ref_id"] == "ref:raster-prediction"
-    assert commits[1]["request"]["colormap"] == "viridis"
-    assert commits[1]["request"]["stretch"] == {"min": 0.0, "max": 100.0}
+    assert commits[1]["ref_id"] == "ref:raster-valid-domain"
+    assert commits[2]["ref_id"] == "ref:raster-prediction"
+    assert commits[2]["request"]["colormap"] == "viridis"
+    assert commits[2]["request"]["stretch"] == {"min": 0.0, "max": 100.0}
     assert commits[0]["request"]["stretch"] == "auto"
     assert commits[0]["kwargs"]["trusted_dispatch"] is True
     assert str(tmp_path) not in json.dumps(detail)
@@ -544,5 +546,7 @@ def test_late_cancellation_after_commit_rolls_back_and_cleans(job_env, tmp_path,
     detail = _run(jobs.get_prediction_job(SESSION, submitted["job_id"], owner_token=OWNER_TOKEN))
     assert detail["status"] in ("cancelling", "cancelled")
     assert detail["product"] is None
-    assert rolled_back == ["prediction-layer-variance", "prediction-layer"]
+    assert set(rolled_back) == {
+        "prediction-layer", "prediction-layer-valid-domain", "prediction-layer-variance",
+    }
     assert cleaned == ["ref:raster-prediction"]

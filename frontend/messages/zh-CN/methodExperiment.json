@@ -178,6 +178,7 @@
     "jobLine": "任务 {job} · 状态 {status}",
     "productTitle": "预测产物回执",
     "bytes": "字节数 {bytes}",
+    "validationLine": "验证 {scheme} · {folds} 折 · {metrics}",
     "compareRef": "另一预测栅格 ref（A-B）",
     "compareBtn": "计算同格网差值",
     "compareSummary": "有效重叠 {overlap} · MAE {mae} · RMSE {rmse}"

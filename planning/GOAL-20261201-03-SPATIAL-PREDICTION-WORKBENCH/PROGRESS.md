@@ -35,3 +35,10 @@ Status: in progress.
 - Added regression oracles for each finding; full method-experiment suite now 107 passed.
 - API docs/OpenAPI refreshed; new code adds no unannotated-function debt; perf file registered nightly-only.
 - Role C R2 re-review in progress.
+
+## Round 5 — completion-audit deepening
+
+- Added validation metrics/basis/diagnostics and explicit independent-holdout unavailability to prediction plans and product receipts.
+- Published the valid-domain raster as a real MapSpec layer alongside prediction and optional variance.
+- Added a real registered regression-kriging representative chain with covariates, LOOCV and residual-variance assertions.
+- Improved the opt-in Pi driver isolation and provider/token setup; diagnosed the remaining blocker as the existing Pi dynamic-surface abstention rather than a prediction-domain failure.

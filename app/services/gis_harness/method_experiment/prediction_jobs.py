@@ -388,6 +388,14 @@ def _product_summary(product: Any, committed: Mapping[str, Any]) -> dict[str, An
         "experiment_id": str(plan.experiment_id),
         "trial_id": str(plan.trial_id),
         "source_sha256": str(product.source_sha256),
+        "validation": {
+            "scheme": str(plan.validation_scheme),
+            "folds": int(plan.validation_folds),
+            "metrics": _bounded_value(plan.validation_metrics),
+            "basis": _bounded_value(plan.validation_basis),
+            "diagnostics": _bounded_value(plan.validation_diagnostics),
+            "independent_holdout": str(plan.independent_holdout),
+        },
         "prediction": _artifact_summary(product.prediction),
         "valid_domain": _artifact_summary(product.valid_domain),
         "variance": _artifact_summary(product.variance) if product.variance else None,
@@ -466,6 +474,14 @@ async def _execute_prediction_async(
                         "viridis",
                     )
                 )
+            targets.append(
+                (
+                    "valid_domain",
+                    product.valid_domain,
+                    f"{layer_id[:100]}-valid-domain",
+                    "gray",
+                )
+            )
             # Publish the primary prediction last.  If its commit fails, only
             # the companion layer needs compensation; a visible prediction
             # layer is never left behind by a failed multi-layer publication.

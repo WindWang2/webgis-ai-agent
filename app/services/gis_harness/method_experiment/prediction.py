@@ -269,6 +269,12 @@ class PredictionPlan(BaseModel):
     protocol_digest: str = Field(min_length=1, max_length=128)
     validation_scheme: str = Field(default="spatial_block", min_length=1, max_length=64)
     validation_folds: int = Field(default=5, ge=2, le=10)
+    validation_metrics: Dict[str, float] = Field(default_factory=dict)
+    validation_basis: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    validation_diagnostics: Dict[str, Any] = Field(default_factory=dict)
+    independent_holdout: str = Field(
+        default="unavailable_same_samples_used_for_selection", max_length=80,
+    )
     algorithm_version: str = Field(min_length=1, max_length=64)
     algorithm_contract_version: int = Field(ge=1)
     tool_version: str = Field(min_length=1, max_length=64)
@@ -282,6 +288,10 @@ class PredictionPlan(BaseModel):
             raise PredictionError(PREDICTION_INVALID_GRID, "invalid session_id")
         if len(self.params) > 32:
             raise PredictionError(PREDICTION_INVALID_GRID, "too many prediction parameters")
+        if len(self.validation_metrics) > 16 or len(self.validation_basis) > 16:
+            raise PredictionError(PREDICTION_INVALID_GRID, "too many validation evidence entries")
+        if len(self.validation_diagnostics) > 24:
+            raise PredictionError(PREDICTION_INVALID_GRID, "too many validation diagnostics")
         try:
             canonical_json(self.params)
         except Exception as exc:
@@ -597,6 +607,10 @@ async def compile_prediction_plan(
         protocol_digest=experiment_plan.protocol.fingerprint(),
         validation_scheme=str(experiment_plan.protocol.scheme or "spatial_block"),
         validation_folds=int(experiment_plan.protocol.folds),
+        validation_metrics=dict(state_trial.metrics),
+        validation_basis={k: dict(v) for k, v in state_trial.metric_basis.items()},
+        validation_diagnostics=dict(state_trial.diagnostics),
+        independent_holdout="unavailable_same_samples_used_for_selection",
         algorithm_version=algorithm_version,
         algorithm_contract_version=contract_version,
         tool_version=tool_version,

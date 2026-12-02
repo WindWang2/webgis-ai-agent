@@ -336,6 +336,14 @@ export interface MexpPredictionProductView {
   experiment_id: string;
   trial_id: string;
   source_sha256: string;
+  validation: {
+    scheme: string;
+    folds: number;
+    metrics: Record<string, number>;
+    basis: Record<string, unknown>;
+    diagnostics: Record<string, unknown>;
+    independent_holdout: string;
+  };
   prediction: MexpPredictionArtifactView;
   valid_domain: MexpPredictionArtifactView;
   variance: MexpPredictionArtifactView | null;
