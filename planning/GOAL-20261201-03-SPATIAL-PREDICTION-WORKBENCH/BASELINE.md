@@ -6,7 +6,7 @@
 - Worktree: `/home/kevin/projects/webgis/webgis-spatial-prediction-workbench-20261202A`
 - Pi: `vendor/pi@fb0fe823539f6d04850f6e34748c01f01f212e1f` (`v1.7.0`, lightweight tag); protocol floor remains `PI_MIN_VENDOR_TAG=v1.5.1`; vendor unchanged by this line.
 - Baseline worktree was clean before creation. No other worktree or branch was modified.
-- Open PR at audit: #2314 only (attribute workbench). Its file list has zero overlap with this line's owned prediction files.
+- Open PRs at final dedup: #2314 (attribute workbench, zero owned-file overlap), #2316 (contextual map comparison; only generated `docs/api-docs.md` overlaps, no prediction-domain overlap), #2317 (generated assets delivery; only generated `docs/api-docs.md` and OpenAPI snapshot overlap, no prediction-domain overlap). ADR number moved to 0315 because #2316/#2317 both drafted 0314.
 - Related merged evidence read: #2272 (method experiment engine), #2277 (model/workflow authoring), #2259 (raster atomic output), #2119 (raster sampling product), #2296 (exact partition), #2298 (Pi v1.7.0), #2302 (cartography acceptance), #2304 (raster cube), #2312 (parameterized batch).
 
 ## Existing authoritative capabilities (runtime source of truth)

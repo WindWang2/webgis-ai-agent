@@ -245,6 +245,155 @@ export interface MexpAdoptResponse {
   adoption: MexpAdoptionView;
 }
 
+// ── prediction product ───────────────────────────────────────────────────
+
+export interface MexpPredictionGrid {
+  bbox: [number, number, number, number];
+  crs: string;
+  resolution_x?: number;
+  resolution_y?: number;
+  width?: number;
+  height?: number;
+  max_cells?: number;
+}
+
+export interface MexpPredictionPlanRequest {
+  experiment_id: string;
+  trial_id: string;
+  grid: MexpPredictionGrid;
+}
+
+export interface MexpPredictionPlanView {
+  schema_version: number;
+  session_id: string;
+  experiment_id: string;
+  trial_id: string;
+  source_ref: string;
+  source_sha256: string;
+  value_field: string;
+  value_unit: string;
+  source_crs_hint: string;
+  method: string;
+  method_id: string;
+  tool_name: string;
+  params: Record<string, unknown>;
+  grid: MexpPredictionGrid & {
+    schema_version: number;
+    width: number;
+    height: number;
+    resolution_x: number;
+    resolution_y: number;
+    pixel_center_convention: 'center';
+    nodata: number;
+  };
+  max_samples: number;
+  experiment_plan_fingerprint: string;
+  state_plan_fingerprint: string;
+  trial_fingerprint: string;
+  protocol_digest: string;
+  validation_scheme: string;
+  validation_folds: number;
+  algorithm_version: string;
+  algorithm_contract_version: number;
+  tool_version: string;
+  adoption_received_at: number;
+}
+
+export interface MexpPredictionExecuteRequest {
+  plan: MexpPredictionPlanView;
+  commit_layer?: boolean;
+  layer_id?: string;
+  colormap?: string;
+  stretch_min?: number;
+  stretch_max?: number;
+}
+
+export interface MexpPredictionArtifactView {
+  role: 'prediction' | 'valid_domain' | 'variance';
+  ref: string;
+  sha256: string;
+  byte_size: number;
+  width: number;
+  height: number;
+  crs: string;
+  transform: [number, number, number, number, number, number];
+  dtype: string;
+  nodata: number;
+  band_count: 1;
+  band_description: string;
+  value_unit: string;
+  method: string;
+  valid_domain_ref?: string | null;
+  variance_ref?: string | null;
+  stats: Record<string, unknown>;
+  ledger_registered: boolean;
+}
+
+export interface MexpPredictionProductView {
+  plan_fingerprint: string;
+  product_fingerprint: string;
+  method: string;
+  experiment_id: string;
+  trial_id: string;
+  source_sha256: string;
+  prediction: MexpPredictionArtifactView;
+  valid_domain: MexpPredictionArtifactView;
+  variance: MexpPredictionArtifactView | null;
+  variance_units: string | null;
+  stddev_derivation: string | null;
+  residual_ref: string | null;
+  residual_summary: Record<string, unknown> | null;
+  provenance: Record<string, unknown>;
+  limitations: string[];
+  committed_layers: Record<string, unknown>;
+}
+
+export interface MexpPredictionJobView {
+  job_id: string;
+  status: string;
+  active: boolean;
+  cancellable: boolean;
+  cancel_requested: boolean;
+  cancelling: boolean;
+  plan_fingerprint: string;
+  result_ref: string | null;
+  product: MexpPredictionProductView | null;
+  committed_layers: Record<string, unknown>;
+  error: string | null;
+}
+
+export interface MexpPredictionPlanResponse {
+  plan: MexpPredictionPlanView;
+  uncertainty_support: 'variance' | 'unavailable';
+  limitations: string[];
+}
+
+export interface MexpPredictionExecuteResponse {
+  job: MexpPredictionJobView;
+}
+
+export interface MexpPredictionStatusResponse {
+  job: MexpPredictionJobView;
+}
+
+export interface MexpPredictionCompareRequest {
+  ref_a: string;
+  ref_b: string;
+}
+
+export interface MexpPredictionComparisonView {
+  input_a_ref: string;
+  input_b_ref: string;
+  input_a_method: string;
+  input_b_method: string;
+  value_unit: string;
+  grid: Record<string, unknown>;
+  difference: { ref: string; sha256: string; byte_size: number; stats: Record<string, unknown> };
+  summary: Record<string, unknown>;
+  valid_domain_applied: [boolean, boolean];
+  note: string;
+}
+
 /**
  * 把 transport 抛出的 ApiError 转成 typed MEXP 错误（`detail.reason_code +
  * message`）；网络层失败退回 network_error。UI 层直接渲染 code + message。
@@ -261,7 +410,7 @@ export function asMethodExperimentError(err: unknown): { code: string; message: 
   return { code: 'network_error', message: anyErr?.message ?? String(err) };
 }
 
-type Options = { method?: string; body?: unknown; ownerToken?: string | null };
+type Options = { method?: string; body?: unknown; ownerToken?: string | null; timeoutMs?: number };
 
 function client(sessionId: string, ownerToken?: string | null) {
   const base = `${BASE}/sessions/${encodeURIComponent(sessionId)}`;
@@ -293,6 +442,25 @@ function client(sessionId: string, ownerToken?: string | null) {
           trial_id: payload.trial_id,
           reason: payload.reason ?? '',
         },
+      })),
+    predictionPlan: (payload: MexpPredictionPlanRequest) =>
+      apiFetch<MexpPredictionPlanResponse>(`${base}/prediction/plan`, opts({
+        method: 'POST', body: payload,
+      })),
+    predictionExecute: (payload: MexpPredictionExecuteRequest) =>
+      apiFetch<MexpPredictionExecuteResponse>(`${base}/prediction/execute`, opts({
+        method: 'POST', body: payload,
+      })),
+    predictionStatus: (jobId: string) =>
+      apiFetch<MexpPredictionStatusResponse>(
+        `${base}/prediction/status/${encodeURIComponent(jobId)}`, opts({})),
+    predictionCancel: (jobId: string) =>
+      apiFetch<MexpPredictionStatusResponse>(
+        `${base}/prediction/job/${encodeURIComponent(jobId)}`,
+        opts({ method: 'DELETE' })),
+    predictionCompare: (payload: MexpPredictionCompareRequest) =>
+      apiFetch<MexpPredictionComparisonView>(`${base}/prediction/compare`, opts({
+        method: 'POST', body: payload,
       })),
   };
 }

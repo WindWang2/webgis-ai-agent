@@ -8,9 +8,11 @@
       → /api/v1/chat/stream 生产 HTTP 链
       → tool_search deferred 激活
       → webgis_method_experiment_{inspect,plan,run,compare,adopt}
+      → webgis_method_experiment_prediction_execute
       → ToolDispatchService / ToolRegistry 生产 dispatch（ref 解引用）
       → method_experiment.service（与普通 UI REST 完全同一实现）
       → 真实插值评价原语（interpolation_block_cv）→ CV 指标 → 推荐 → 采纳回执
+      → durable prediction job → 真实 GeoTIFF → MapSpec numeric_raster 图层
 
 只有 LLM 响应是 stub；RPC/dispatch/评价计算/持久化主链都不 mock。
 **同链确定性证明**：seed 阶段先经服务层直接编译出 experiment_id（内容
@@ -213,6 +215,19 @@ def main() -> int:
                           "reason": "比较证据支持", "session_id": session_id}},
                 {"text": "采纳已记录。"},
             ],
+            "生成预测栅格并上图": [
+                {"tool": "webgis_method_experiment_prediction_execute",
+                 "args": {"experiment_id": experiment_id, "trial_id": "t01",
+                          "grid_json": json.dumps({
+                              "bbox": [103.97, 30.57, 104.03, 30.63],
+                              "crs": "EPSG:4326", "width": 16, "height": 16,
+                              "max_cells": 256,
+                          }),
+                          "commit_layer": True,
+                          "layer_id": "pi-prediction-layer",
+                          "session_id": session_id}},
+                {"text": "预测任务已提交。"},
+            ],
         }
 
     stub_js = WORK / "journey_stub.mjs"
@@ -259,6 +274,7 @@ def main() -> int:
                      "experiment_id": experiment_id}
 
     def chat(message: str) -> str:
+        print(json.dumps({"progress": "chat", "message": message}), flush=True)
         req = urllib.request.Request(
             f"http://127.0.0.1:{api_port}/api/v1/chat/stream",
             data=json.dumps({"message": message, "session_id": session_id}).encode(),
@@ -323,6 +339,63 @@ def main() -> int:
                     and state.status in ("completed", "partial"))
         verdict["journeys"]["adoption_readback"] = asyncio.run(_readback())
 
+        b6 = chat("生成预测栅格并上图")
+        (WORK / "sse_prediction.log").write_text(b6, encoding="utf-8")
+        verdict["journeys"]["prediction_via_pi"] = (
+            "webgis_method_experiment_prediction_execute" in b6)
+
+        async def _prediction_readback():
+            from app.core.database import async_db_session
+            from app.services.gis_harness.method_experiment.prediction_jobs import (
+                get_prediction_job,
+            )
+            from app.services.jobs.store import DurableJobStore
+            from app.services.raster_authoring.service import _read_mapspec
+
+            job_id = None
+            for _ in range(60):
+                async with async_db_session() as db:
+                    rows = await DurableJobStore.list_for_owner(
+                        db, session_ids=[session_id], limit=20,
+                    )
+                candidates = [
+                    row for row in rows
+                    if str(row.task_type or "") == "prediction_surface"
+                ]
+                if candidates:
+                    job_id = str(candidates[0].id)
+                    detail = await get_prediction_job(
+                        session_id, job_id, trusted_dispatch=True,
+                    )
+                    if detail.get("status") == "completed":
+                        break
+                await asyncio.sleep(0.5)
+            else:
+                return False, False, False
+
+            product = detail.get("product") or {}
+            prediction_ref = (product.get("prediction") or {}).get("ref")
+            if not prediction_ref:
+                return False, False, False
+            from app.services.session_data import session_data_manager
+            import rasterio
+
+            payload = await session_data_manager.get(session_id, prediction_ref)
+            with rasterio.open(payload["file_path"]) as src:
+                raster_ok = src.width == 16 and src.height == 16 and src.crs is not None
+            mapspec = await _read_mapspec(session_id)
+            layer_ok = any(
+                isinstance(layer, dict) and layer.get("id") == "pi-prediction-layer"
+                for layer in (mapspec.get("layers") or [])
+            )
+            return True, raster_ok, layer_ok
+
+        print(json.dumps({"progress": "prediction_readback"}), flush=True)
+        completed, raster_ok, layer_ok = asyncio.run(_prediction_readback())
+        verdict["journeys"]["prediction_job_completed"] = completed
+        verdict["journeys"]["prediction_raster_readback"] = raster_ok
+        verdict["journeys"]["prediction_mapspec_layer"] = layer_ok
+
     except Exception as exc:  # noqa: BLE001 — driver 失败要带消息返回
         verdict["fail"].append(f"{type(exc).__name__}: {exc}")
     finally:
@@ -333,7 +406,9 @@ def main() -> int:
     for key in ("inspect_via_pi", "plan_via_pi", "plan_id_same_chain",
                 "run_via_pi", "run_completed_all_trials", "compare_via_pi",
                 "recommendation_evidence", "adopt_via_pi",
-                "adoption_readback"):
+                "adoption_readback", "prediction_via_pi",
+                "prediction_job_completed", "prediction_raster_readback",
+                "prediction_mapspec_layer"):
         if not verdict["journeys"].get(key):
             verdict["fail"].append(f"journey step failed: {key}")
 
