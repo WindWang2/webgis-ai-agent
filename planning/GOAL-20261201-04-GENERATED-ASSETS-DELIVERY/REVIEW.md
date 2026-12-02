@@ -71,5 +71,18 @@ brief/CAS 无新 fail-open（空锚跳过、无证据锚 fail-closed）；继承
 跨会话（成员仍逐项 `_owned_job_row` 复核）；生成物为纯再生（生成器形态 +
 指纹更新，非手改）。
 
-**R3**：对 R2 后新增 delta（组票锚、组 caps、child ticket-only、去重、面板
-abort 修复、提交拆分）做最终复核 —— 结论见下方 R3 行。
+## R3（同一审查者，复核 R2 后 delta）
+
+判定 **PASS-WITH-NOTES**：R2 五项全部 FIXED（含 R2 报告的组票锚回归/组死票/
+owner 口径/去重/面板 abort）；提交拆分 CLEAN（代码/生成物/文档三分）；
+39 passed（三文件面实测）。R3 指出 1 个新 P2：
+
+- **P2（R3）mint 端"先损坏后锚定"**：mint 直接以磁盘字节为锚 → 事先损坏/
+  替换的字节被放行（票自洽但响应头权威 sha 与实际字节不符）。**已修**
+  （commit `6a01b1ea6`）：mint 在签发前比对权威声明 sha（receipt/state/
+  checksum）与现算磁盘 digest；不一致或 detail 已判 `verified_outcome=mismatch`
+  → 409；聚焦成员 detail 改为携带成员完整证据（此前 mismatch 结论被
+  `_focused_member_detail` 丢弃）。回归：`test_pre_mint_corruption_rejected`
+  （delivery 回执 sha vs 篡改磁盘 → 409；temporal checksum vs 篡改字节 → 409）。
+
+**R4**：仅复核 R3 修复 delta（mint 完整性比对 + 成员证据携带）—— 结论见 R4 行。
