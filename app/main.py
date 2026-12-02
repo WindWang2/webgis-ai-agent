@@ -886,6 +886,9 @@ app = FastAPI(
     lifespan=lifespan,
     docs_url="/docs" if not settings.is_production() else None,
     redoc_url="/redoc" if not settings.is_production() else None,
+    # F-SEC-04：生产同时关闭机器可读 schema（此前仅关 /docs /redoc，
+    # /openapi.json 仍可匿名下载完整路径与鉴权说明）。
+    openapi_url="/openapi.json" if not settings.is_production() else None,
 )
 
 app.add_exception_handler(Exception, global_exception_handler)
@@ -1037,7 +1040,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.window = window_seconds
 
     async def dispatch(self, request: Request, call_next):
-        if request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):
+        # F-SEC-04：不再豁免 /openapi.json（生产已关闭该端点；非生产也应计入限流）。
+        if request.url.path.startswith(("/docs", "/redoc")):
             return await call_next(request)
 
         path = request.url.path
@@ -1392,3 +1396,10 @@ app.include_router(static_routes.router, prefix="/api/v1", tags=["静态文件"]
 # G35：时序地图动画媒体交付（能力/计划/提交/查询/取消/成果）。
 app.include_router(temporal_media_routes.router, prefix="/api/v1",
                    tags=["时序媒体交付 (G35)"])
+
+# F-SEC-01：按 docs/dev/endpoint-scope-matrix.csv 把写 scope 挂到路由依赖，
+# 使 viewer 无法调用 projects:write / gis:write / lakehouse:write /
+# geocompute:submit。须在全部 include_router 之后执行。
+from app.core.scopes import apply_declared_write_scopes
+
+apply_declared_write_scopes(app)

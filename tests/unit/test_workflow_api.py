@@ -21,7 +21,7 @@ def setup_db():
     from app.models.db_model import User
     with SessionLocal() as db:
         db.merge(User(id="wf-runner", username="wf-runner", email="wf-runner@example.com",
-                      password_hash="not-a-real-hash", role="viewer", is_active=True))
+                      password_hash="not-a-real-hash", role="editor", is_active=True))
         db.commit()
     yield
 
@@ -61,7 +61,7 @@ def _auth_headers():
     tools synchronously is not an anonymous surface)."""
     from app.core.auth import create_access_token
     return {"Authorization": "Bearer " + create_access_token(
-        {"sub": "wf-runner", "username": "wf-runner", "role": "viewer"})}
+        {"sub": "wf-runner", "username": "wf-runner", "role": "editor"})}
 
 
 def _make_project(name):

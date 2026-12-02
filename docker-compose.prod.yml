@@ -131,6 +131,8 @@ services:
       # （api 与 celery-worker 挂同一卷）。之前 api 用 DATA_DIR=/app 但 celery
       # worker 写到 /app/backend/data/...（默认相对 WORKDIR），产物跨容器 404。
       - DATA_DIR=/app/data
+      # F-SEC-03：代码默认 TRUSTED_PROXY_HOPS=0；本栈 api 在 nginx 后，显式设 1。
+      - TRUSTED_PROXY_HOPS=1
     env_file:
       # .env.prod 不入库（.gitignore 已忽略）；入库的只有 .env.prod.example 模板。
       - .env.prod

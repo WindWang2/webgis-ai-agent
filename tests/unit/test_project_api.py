@@ -15,7 +15,7 @@ def _auth_headers():
     writable by everyone)."""
     from app.core.auth import create_access_token
     return {"Authorization": "Bearer " + create_access_token(
-        {"sub": "proj-owner", "username": "proj-owner", "role": "viewer"})}
+        {"sub": "proj-owner", "username": "proj-owner", "role": "editor"})}
 
 
 @pytest.fixture(autouse=True)
@@ -28,6 +28,8 @@ def setup_db():
     from app.models.db_model import User
     with SessionLocal() as db:
         db.merge(User(id="proj-owner", username="proj-owner", email="proj-owner@example.com",
+                      password_hash="not-a-real-hash", role="editor", is_active=True))
+        db.merge(User(id="proj-viewer", username="proj-viewer", email="proj-viewer@example.com",
                       password_hash="not-a-real-hash", role="viewer", is_active=True))
         db.commit()
     yield
@@ -208,3 +210,22 @@ def test_snapshot_routes_offload_db_to_thread(monkeypatch):
     assert len(observed_threads) >= 1
     # CORE-02: Ensure db call was offloaded via asyncio.to_thread, not blocking main event loop thread
     assert observed_threads[0] != main_thread_id
+
+
+
+def test_viewer_cannot_create_project():
+    """F-SEC-01：默认 viewer 缺少 projects:write，创建项目返回 403。"""
+    from app.core.auth import create_access_token
+
+    headers = {"Authorization": "Bearer " + create_access_token(
+        {"sub": "proj-viewer", "username": "proj-viewer", "role": "viewer"}
+    )}
+    res = client.post("/api/v1/projects", json={"name": "Viewer should fail"}, headers=headers)
+    assert res.status_code == 403, res.text
+    body = res.json()
+    dumped = str(body)
+    assert "INSUFFICIENT_SCOPE" in dumped
+    assert "projects:write" in dumped
+    # 读面仍然开放
+    listed = client.get("/api/v1/projects", headers=headers)
+    assert listed.status_code == 200, listed.text

@@ -908,12 +908,6 @@ def download_map_export(filename: str, _user: dict = Depends(get_current_user_op
     """下载生成的专题地图成果（PNG / PDF）— 需验证文件所有权。"""
     safe_filename = os.path.basename(filename)
     from app.core.signing import verify_signature
-    signed = bool(sig and exp) and verify_signature(f"/api/v1/export/download/{safe_filename}", exp, sig)
-    if _user.get("user_id") in (None, "", "anonymous") and not signed:
-        raise HTTPException(status_code=401, detail="Authentication or export capability required")
-    filepath = os.path.join(_exports_dir_str(), safe_filename)
-    if not os.path.exists(filepath):
-        raise HTTPException(status_code=404, detail="地图文件不存在或已过期失效")
 
     # 审计 P0：防止 IDOR — 验证请求用户是文件所有者。
     # SEC-10 / #616: _EXPORT_OWNERS 是进程内 dict（重启即空），.owner 侧车
@@ -921,7 +915,26 @@ def download_map_export(filename: str, _user: dict = Depends(get_current_user_op
     # NFS 未同步）时 **fail-closed**：拒绝而非对全体认证用户放行 —— 与
     # layer/raster 路由的 fail-closed 语义一致；返回 404（与文件不存在同响应）
     # 不泄漏文件存在性。DB-backed 所有权（exports.user_id）落地后可移除兜底。
+    # F-SEC-05：先取属主再验签，HMAC 绑定当前 principal；侧车丢失时即使持有
+    # 旧签名也不放行（与「无 owner 则 404」一致）。
     owner = _get_export_owner(safe_filename)
+    filepath = os.path.join(_exports_dir_str(), safe_filename)
+    signed = bool(sig and exp and owner) and verify_signature(
+        f"/api/v1/export/download/{safe_filename}",
+        exp,
+        sig,
+        principal=owner,
+    )
+    anon = _user.get("user_id") in (None, "", "anonymous")
+    if anon and not signed:
+        # 无可用能力签名：匿名一律 401，避免把下载面退化成公共路径。
+        # 例外：请求带了 exp/sig 但属主 receipt 已丢失 —— 无法再绑定验签，
+        # fail-closed 404（与侧车丢失语义一致）。
+        if exp and sig and owner is None and os.path.exists(filepath):
+            raise HTTPException(status_code=404, detail="地图文件存在性无法验证，拒绝下载")
+        raise HTTPException(status_code=401, detail="Authentication or export capability required")
+    if not os.path.exists(filepath):
+        raise HTTPException(status_code=404, detail="地图文件不存在或已过期失效")
     if owner is None:
         raise HTTPException(status_code=404, detail="地图文件存在性无法验证，拒绝下载")
     if owner != _user.get("user_id") and not signed:
