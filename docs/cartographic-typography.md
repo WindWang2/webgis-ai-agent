@@ -39,12 +39,13 @@ design spec / user or Agent authoring
   `Noto Sans SC Embedded` / `NotoSansSC`. This is a recorded identity anomaly,
   not a claim that the binary metadata was repaired.
 
-Missing glyphs are disclosed. Python uses the bundled cmap and a bounded
-East-Asian-width estimate when a glyph is absent; print layout can use a
-controlled system fallback and reports it. Frontend PDF export parses the
-actual font cmap and refuses the vector-text path when required glyphs are
-missing, rasterizing the title instead and emitting `pdf_text_rasterized_cjk`
-with the missing characters.
+Missing glyphs are disclosed, including emoji keycap sequences whose base
+ASCII character exists but whose combining keycap requires fallback. Python
+uses the bundled cmap and a bounded East-Asian-width estimate when a glyph is
+absent; print layout can use a controlled system fallback and reports it.
+Frontend PDF export parses the actual font cmap and refuses the vector-text
+path when required glyphs are missing, rasterizing the title instead and
+emitting `pdf_text_rasterized_cjk` with the missing characters.
 
 ## Measured layout
 
@@ -58,7 +59,11 @@ The opt-in measured APIs support:
   with a minimum-size floor;
 - real advance widths, ascent/descent, line height, letter spacing, halo,
   alignment, baseline and rotated AABB metadata;
-- bounded caches and hard text/font input budgets.
+- bounded caches and hard text/font input budgets;
+- linear-time token packing at the 16k code-point boundary and a 4,096-step
+  deterministic shrink cap;
+- typed `invalid_metrics` suppression for non-finite or otherwise unrenderable
+  measured geometry.
 
 `metrics-v1.json` is the reproducible advance manifest shared by the Python
 font authority and the browser SVG label profile. It is generated and checked
@@ -75,7 +80,7 @@ UAX #29 grapheme segmentation algorithm.
 |---|---|---|
 | Fixed preview / SVG | Real `<text>` with controlled family stack; standalone SVG does not embed font bytes | XML parse, text content, `data-g34-*` frames and font attributes |
 | PDF | Existing renderer embeds/subsets the bundled font when registration and glyph coverage pass; otherwise title is rasterized and disclosed | `pypdf` page size/text extraction, artifact verification rows |
-| PNG | Rasterized through the existing host renderer; text is not searchable | PNG signature, exact pixel dimensions, non-blank sampling, DPI when present |
+| PNG | Rasterized through the existing host renderer; text is not searchable | PNG signature, exact pixel dimensions, strict non-blank sampling through 32MP, DPI when present |
 | Live MapLibre | Interactive glyph/collision behavior; not pixel-identical to fixed export | Existing live observation and semantic/geometric tolerance contracts |
 
 Live MapLibre still defaults to the MapLibre demo glyph URL, overridable by
@@ -101,6 +106,12 @@ writes use the same service, locks, CAS and undo stack. Locked components are
 rejected, including page-level overrides; unlock explicitly before changing a
 locked title or legend.
 
+The existing print-template save/apply operations carry component typography,
+legend defaults and paper profile atomically. The publication journey exercises
+three saved templates (academic/report/presentation sizing) through real preview
+and SVG/PDF/PNG export; this uses the existing template mechanism and does not
+add a template library.
+
 ## Diagnostics and acceptance
 
 `export_acceptance` now records SVG text/font evidence, PDF text presence and
@@ -108,7 +119,9 @@ PNG content/DPI evidence. G34 exports attach bounded typography rows with
 component or layer identity, frame, measure source and suggested action:
 missing glyphs, truncated text, incomplete legends and label glyph failures.
 Warning rows disclose format limitations; error rows block the existing
-acceptance path. User locks are never silently downgraded or overridden.
+acceptance path. `invalid_metrics` is an authoritative error diagnostic and
+blocks paper preview/export rather than silently delivering suppressed labels.
+User locks are never silently downgraded or overridden.
 
 ## Compatibility and rollback
 

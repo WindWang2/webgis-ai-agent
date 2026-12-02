@@ -18,6 +18,7 @@ from app.services.print_layout_authoring.pages import (
     apply_page_overrides, page_numbering,
 )
 from app.services.print_layout_authoring.template import binding_context, resolve_binding
+from app.services.print_layout_authoring.units import mm_to_pt
 
 
 def component_is_locked(component_id: str, locks: List[str]) -> bool:
@@ -176,9 +177,26 @@ def validate_authoring(mapspec: Dict[str, Any], plan: Dict[str, Any], *,
                         f"{frame.get('height')}mm; enlarge the frame or reflow explicitly"
                     ),
                 })
+            elif layout["status"] == "continued":
+                errors.append({
+                    "code": "TEXT_OVERFLOW_CONTINUED", "component_id": cid,
+                    "message": "text continuation frames are not authored; enlarge the frame or reflow explicitly",
+                })
+            elif layout["status"] == "overflow":
+                errors.append({
+                    "code": "TEXT_OVERFLOW", "component_id": cid,
+                    "message": "text remains outside its frame; enlarge the frame or reflow explicitly",
+                })
             if layout["truncated"]:
                 errors.append({"code": "TEXT_TRUNCATED", "component_id": cid,
                                "message": "text content was truncated"})
+        if c.get("kind") in {"scale_bar", "north_arrow"}:
+            size_pt = float(typo.get("size_pt") or 9.0)
+            if size_pt > mm_to_pt(float(frame.get("height") or 0.0)) * 0.5:
+                errors.append({
+                    "code": "TEXT_OVERFLOW_SYMBOL", "component_id": cid,
+                    "message": "symbol label exceeds half the component height; enlarge the frame or reduce size",
+                })
         # 图例完整性 / 分栏 / 续排
         if c.get("kind") == "legend":
             lay = c.get("legend") or plan.get("legend_defaults") or {}
@@ -205,6 +223,14 @@ def validate_authoring(mapspec: Dict[str, Any], plan: Dict[str, Any], *,
                     "message": (
                         f"legend needs {lp.get('needed_height_mm')}mm but frame is "
                         f"{frame.get('height')}mm; enlarge the frame or enable continuation"
+                    ),
+                })
+            elif lp.get("status") == "continued":
+                errors.append({
+                    "code": "PRINT_LEGEND_CONTINUATION_UNSAFE", "component_id": cid,
+                    "message": (
+                        "stacked legend continuation boxes have no authored placement; "
+                        "enlarge the frame or author explicit continuation frames"
                     ),
                 })
             elif not lp.get("complete"):

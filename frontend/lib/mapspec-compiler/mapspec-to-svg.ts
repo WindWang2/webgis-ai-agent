@@ -1806,6 +1806,13 @@ function compileMapSpecToSvgBody(
       solveObstacles,
       measuredLabels ? { fontProfile: bundledLabelFontProfile } : undefined,
     );
+    for (const diagnostic of solution.diagnostics ?? []) {
+      const code = diagnostic.code === 'missing_glyphs' ? 'glyph_or_sprite_missing' : diagnostic.code;
+      const detail = diagnostic.code === 'missing_glyphs'
+        ? `label=${diagnostic.labelId} glyphs=${diagnostic.glyphs.join(',')}`
+        : `label=${diagnostic.labelId} message=${diagnostic.message}`;
+      options.onDiagnostic?.(code, detail.slice(0, 200));
+    }
     // G16（R1-P2）：失效/应用/冲突披露 —— 与 Python 孪生（mapspec_to_svg.py
     // 同名段）逐码对齐：orphan（目标不在当前数据，绝不渲染）、stale
     // （revision 变化但身份未断 → 应用+披露）、applied/pinned 冲突计数。
@@ -1917,11 +1924,11 @@ function compileMapSpecToSvgBody(
               .join("");
       let haloMain = "";
       if (r.haloWidth !== null) {
-        haloMain += `<text x="${fmtNum(tx)}" y="${fmtNum(ty)}" font-size="${r.fontSizeAttr}" font-family="${r.fontFamily}" fill="none" stroke="${r.haloColor}" stroke-width="${r.haloWidth}" stroke-opacity="${r.haloOpacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="${anchor}" dominant-baseline="${baseline}"${transform}>${textBody}</text>\n`;
+        haloMain += `<text x="${fmtNum(tx)}" y="${fmtNum(ty)}" font-size="${r.fontSizeAttr}" font-family="${r.fontFamily}" letter-spacing="${fmtNum(Number(r.letterSpacing ?? 0))}" fill="none" stroke="${r.haloColor}" stroke-width="${r.haloWidth}" stroke-opacity="${r.haloOpacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="${anchor}" dominant-baseline="${baseline}"${transform}>${textBody}</text>\n`;
       }
       parts.push(
         haloMain +
-          `<text x="${fmtNum(tx)}" y="${fmtNum(ty)}" font-size="${r.fontSizeAttr}" font-family="${r.fontFamily}" fill="${r.color}" fill-opacity="${r.opacity}" text-anchor="${anchor}" dominant-baseline="${baseline}"${transform}>${textBody}</text>`,
+          `<text x="${fmtNum(tx)}" y="${fmtNum(ty)}" font-size="${r.fontSizeAttr}" font-family="${r.fontFamily}" letter-spacing="${fmtNum(Number(r.letterSpacing ?? 0))}" fill="${r.color}" fill-opacity="${r.opacity}" text-anchor="${anchor}" dominant-baseline="${baseline}"${transform}>${textBody}</text>`,
       );
     }
     if (solution.stats.suppressed > 0) {

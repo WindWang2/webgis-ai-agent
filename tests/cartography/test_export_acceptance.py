@@ -163,6 +163,42 @@ class TestVerifyPng:
         assert strict.ok is False
         assert next(row for row in strict.rows if row.check == "png_nonblank").severity == "error"
 
+    def test_fully_transparent_png_is_blank_even_with_hidden_color_variance(self):
+        import io
+        from PIL import Image
+
+        buffer = io.BytesIO()
+        image = Image.new("RGBA", (10, 10), (255, 0, 0, 0))
+        image.putpixel((0, 0), (0, 255, 0, 0))
+        image.save(buffer, format="PNG")
+        result = verify_export_artifact("png", buffer.getvalue(), require_nonblank=True)
+        assert result.ok is False
+        assert next(row for row in result.rows if row.check == "png_nonblank").ok is False
+
+    def test_strict_png_rejects_truncated_idat_and_pixel_budget_bypass(self):
+        import struct
+        import zlib
+
+        def chunk(kind: bytes, payload: bytes) -> bytes:
+            return (struct.pack(">I", len(payload)) + kind + payload
+                    + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF))
+
+        signature = b"\x89PNG\r\n\x1a\n"
+        truncated = signature + chunk(
+            b"IHDR", struct.pack(">IIBBBBB", 6000, 5000, 8, 6, 0, 0, 0),
+        )
+        result = verify_export_artifact("png", truncated, require_nonblank=True)
+        assert result.ok is False
+        assert next(row for row in result.rows if row.check == "png_content").severity == "error"
+        oversized = signature + chunk(
+            b"IHDR", struct.pack(">IIBBBBB", 8000, 5000, 8, 6, 0, 0, 0),
+        )
+        result = verify_export_artifact("png", oversized, require_nonblank=True)
+        assert result.ok is False
+        content = next(row for row in result.rows if row.check == "png_content")
+        assert content.detail["reason"] == "pixel_budget"
+        assert content.severity == "error"
+
     def test_fake_png_fails(self):
         result = verify_export_artifact("png", b"not a png at all")
         assert result.ok is False
@@ -186,6 +222,15 @@ class TestVerifySvg:
         assert evidence.ok is True
         assert evidence.detail["text_nodes"] == 1
         assert evidence.detail["font_families"] == ["Noto Sans SC Embedded"]
+
+    def test_strict_svg_requires_meaningful_renderable_content(self):
+        for svg in (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"></svg>',
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><text></text><path d=""/></svg>',
+        ):
+            result = verify_export_artifact("svg", svg.encode(), require_nonblank=True)
+            assert result.ok is False
+            assert next(row for row in result.rows if row.check == "svg_content_present").ok is False
 
     def test_script_tag_rejected(self):
         evil = MIN_SVG.replace(
@@ -262,6 +307,54 @@ class TestVerifyPdf:
         assert text.ok is False and text.severity == "warning"
         content = next(r for r in result.rows if r.check == "pdf_content_present")
         assert content.ok is False and content.severity == "error"
+
+    def test_noop_content_stream_does_not_make_blank_pdf_pass(self):
+        pypdf = pytest.importorskip("pypdf")
+        import io
+        from pypdf.generic import DecodedStreamObject, NameObject
+
+        writer = pypdf.PdfWriter()
+        page = writer.add_blank_page(width=612, height=792)
+        stream = DecodedStreamObject()
+        stream.set_data(b"% S\nq Q")
+        page[NameObject("/Contents")] = stream
+        buffer = io.BytesIO()
+        writer.write(buffer)
+        result = verify_export_artifact("pdf", buffer.getvalue())
+        assert result.ok is False
+        content = next(row for row in result.rows if row.check == "pdf_content_present")
+        assert content.detail["painting_ops"] == 0
+
+    def test_unused_image_resource_does_not_make_blank_pdf_pass(self):
+        pypdf = pytest.importorskip("pypdf")
+        import io
+        from pypdf.generic import (
+            DecodedStreamObject, DictionaryObject, NameObject, NumberObject,
+        )
+
+        writer = pypdf.PdfWriter()
+        page = writer.add_blank_page(width=612, height=792)
+        image = DecodedStreamObject()
+        image.set_data(b"\xff")
+        image.update({
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Image"),
+            NameObject("/Width"): NumberObject(1),
+            NameObject("/Height"): NumberObject(1),
+            NameObject("/ColorSpace"): NameObject("/DeviceGray"),
+            NameObject("/BitsPerComponent"): NumberObject(8),
+        })
+        image_ref = writer._add_object(image)
+        resources = DictionaryObject()
+        resources[NameObject("/XObject")] = DictionaryObject({NameObject("/Im0"): image_ref})
+        page[NameObject("/Resources")] = resources
+        buffer = io.BytesIO()
+        writer.write(buffer)
+        result = verify_export_artifact("pdf", buffer.getvalue())
+        assert result.ok is False
+        content = next(row for row in result.rows if row.check == "pdf_content_present")
+        assert content.detail["image_objects"] == 1
+        assert content.detail["painting_ops"] == 0
 
     def test_corrupt_pdf_fails(self):
         result = verify_export_artifact("pdf", b"%PDF-1.4 broken")

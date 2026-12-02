@@ -20,11 +20,15 @@
 | 15 | Extended real Pi journey with second natural-language typography turn and real SVG/PDF/PNG export oracles | `PI_JOURNEY_E2E=1` passed 1 test in 33.27s after lock fix; commit `529b9cef7` | pass | Broad regression and independent review |
 | 16 | Added workbench typography diagnostics UI + browser journey | Component Vitest 15 passed; Playwright j54 2 passed; ESLint pass; commits `b27ea52c2`, `aafe8594b` | pass | Finish Pi lane and broad regression |
 | 17 | R1 independent findings: blank artifacts, expanded overflow, browser measured profile, PDF cache/coverage, Python/TS token parity, text bounds, glyph marks, legend cap, scale/north typography, halo and vertical bounds | Backend 117 passed; frontend 128 passed; integration 3 passed; Pi 1 passed/29.64s; commit `c64d6f4b6` | pass | R2 independent review and final gates |
+| 21 | Full frontend suite found one branch-specific stale overlay expectation after intentional default legend frame enlargement | Full: 53 failed / 6709 passed / 1 expected fail; updated y expectation 186→155 and reran overlay 18 passed; remaining 52 failures match baseline | pass | Real Pi/browser rerun, build, freeze review and PR |
+| 20 | Refreshed additive OpenAPI snapshot for `SetLayoutIntent.labels`; ran design-spec/direct-authoring and final typechecks | API compatibility 15 passed; design-spec/direct-authoring 110 passed; mypy same 1 baseline tenancy error; frontend typecheck same 3 forbidden j28 errors | pass | Frontend full result, Pi/browser rerun, freeze review and PR |
+| 19 | Full cartography rerun after PNG preflight-order fix; added three existing print-template typography journeys | Full cartography: 5 baseline failures / 4373 passed / 6 skipped / 2 xfailed / 1 xpassed; all 5 reproduced on clean origin/master; template journey 3 passed | pass | Frontend full lane, real Pi/browser rerun, freeze review and PR |
+| 18 | R2 independent findings: linear packing, strict PNG/PDF gates, TTF registration/cache, keycap coverage, metric validation, diagnostic vocabulary and preview/export blocking | Backend focused 311 passed; frontend focused 122 passed; parity 36 passed; changed-file Ruff/ESLint and diff check pass; fast gate remains baseline-red | pass | Full cartography, frozen review, final docs and PR |
 | 15e | Pi lane hung after both SSE turns because driver acquired the same heavy lock already held by the outer pytest command | Timeout reproduced; no residual processes; rerun without outer lock (driver owns the lock) | corrected | Await rerun result |
 
 ## Errors / blockers
 
 - CI-equivalent Python install failed on the untouched baseline: `requirements-dev.txt` requires `pypdf>=7.2.0`, while `requirements.lock` pins `pypdf==7.1.1`; uv exits 1 with “No solution found”. This is a pre-existing lock inconsistency, not caused by this line. For local development only, installed `requirements-dev.txt` without the stale constraint; final reporting must disclose this and re-check whether upstream fixes it.
 - Frontend `pnpm install --frozen-lockfile` completed exit 0 in this worktree.
-- Independent PR and font/export inventories are running read-only.
-- No implementation tests or builds have been run yet; no capability is claimed complete.
+- Independent PR and font/export inventories completed; #2314-owned attribute-table files remained untouched.
+- Implementation, focused regression, real Pi/browser lanes and R1/R2 review fixes are recorded above; final frozen review and PR are still pending.

@@ -31,11 +31,52 @@ def _width(text: str, size: float, spacing: float = 0.0) -> float:
     return sum(font.getlength(ch) / 100 for ch in text) + spacing * max(0, len(text) - 1)
 
 
+def test_measured_apis_reject_nonfinite_or_negative_geometry(profile) -> None:
+    with pytest.raises(ValueError, match="finite"):
+        measure_label_layout("AAAA", font_size=1e308, font_profile=profile)
+    with pytest.raises(ValueError, match="finite"):
+        measure_label_layout("A", font_size=10, line_height=1e308, halo=1e308, font_profile=profile)
+    with pytest.raises(ValueError, match="non-negative"):
+        profile.measure("AB", font_size=10, letter_spacing=-100)
+
+
+def test_tiny_shrink_step_is_rejected_instead_of_hanging() -> None:
+    with pytest.raises(ValueError, match="4096"):
+        wrap_label_text_layout(
+            "unfittable", max_width=1, max_lines=1, font_size=10,
+            min_font_size=1, shrink_step=1e-300,
+        )
+
+
+def test_wrapping_uses_linear_measurement_calls_at_the_text_budget(
+    profile, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.lib.cartography import label_typography
+
+    calls = 0
+    original = label_typography._line_width
+
+    def counted(*args, **kwargs) -> float:
+        nonlocal calls
+        calls += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(label_typography, "_line_width", counted)
+    result = wrap_label_text_layout(
+        "中" * MAX_MEASURE_CODE_POINTS, max_width=100000, max_lines=2,
+        font_size=10, font_profile=profile,
+    )
+    assert result.truncated is False
+    assert calls < MAX_MEASURE_CODE_POINTS * 4
+
+
 def test_measured_vertical_box_contains_ascent_and_descent(profile) -> None:
     layout = measure_label_layout("Ag", font_size=12, font_profile=profile)
     assert layout.height >= layout.ascent - layout.descent
     assert layout.baseline_offset >= layout.ascent
     assert layout.line_extent >= layout.ascent - layout.descent
+    halo_layout = measure_label_layout("Ag", font_size=12, font_profile=profile, halo=2)
+    assert halo_layout.baseline_offset == pytest.approx(2 + layout.baseline_offset)
 
 
 def test_measured_apis_enforce_text_budget_without_a_font_profile() -> None:
@@ -44,6 +85,19 @@ def test_measured_apis_enforce_text_budget_without_a_font_profile() -> None:
         measure_label_layout(text)
     with pytest.raises(ValueError, match="code points"):
         wrap_label_text_layout(text, max_width=10, max_lines=2)
+
+
+def test_cjk_number_units_remain_coherent() -> None:
+    for text, token in (("面积12平方公里", "12平方公里"), ("温度25摄氏度", "25摄氏度")):
+        result = wrap_label_text_layout(text, max_width=30, max_lines=5, font_size=10)
+        assert token in "".join(result.lines)
+
+
+def test_cjk_number_units_remain_coherent_ts_parity_fixture() -> None:
+    # The TS measured test uses the same expected tokens and width adapter.
+    assert "12平方公里" in "".join(wrap_label_text_layout(
+        "面积12平方公里", max_width=30, max_lines=5, font_size=10,
+    ).lines)
 
 
 def test_legacy_defaults_remain_byte_for_byte_compatible() -> None:

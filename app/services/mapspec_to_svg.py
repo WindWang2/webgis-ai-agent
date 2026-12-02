@@ -2808,6 +2808,9 @@ def compile_mapspec_to_svg_detailed(
                                 except (KeyError, TypeError, ValueError):
                                     pass
                             font_size = _fmt_num(base_size * dpi_scale)
+                            letter_spacing = _fmt_num(_safe_float(
+                                layout.get("text-letter-spacing") or 0.0, 0.0
+                            ) * dpi_scale)
                             color = _escape_svg_attr(_resolve_paint_value(paint.get("text-color") or layout.get("text-color") or paint.get("labelColor") or layout.get("labelColor"), props, "#000000"))
                             opacity = _escape_svg_attr(_fmt_num(_safe_float(_resolve_paint_value(paint.get("text-opacity") or layout.get("text-opacity") or paint.get("labelOpacity") or layout.get("labelOpacity"), props, 1.0), 1.0)))
                             font_raw = layout.get("text-font") or paint.get("text-font") or (
@@ -2863,8 +2866,8 @@ def compile_mapspec_to_svg_detailed(
                                 for _ax, _ay, _angle in _flow_anchors:
                                     _transform = f"rotate({_fmt_num(_angle)} {_fmt_num(_ax)} {_fmt_num(_ay)})"
                                     if halo_w is not None:
-                                        elements_svg += f'<text x="{_fmt_num(_ax)}" y="{_fmt_num(_ay)}" transform="{_transform}" font-size="{font_size}" font-family="{font_family}" fill="none" stroke="{halo_color}" stroke-width="{halo_w}" stroke-opacity="{halo_opacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
-                                    elements_svg += f'<text x="{_fmt_num(_ax)}" y="{_fmt_num(_ay)}" transform="{_transform}" font-size="{font_size}" font-family="{font_family}" fill="{color}" fill-opacity="{opacity}" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
+                                        elements_svg += f'<text x="{_fmt_num(_ax)}" y="{_fmt_num(_ay)}" transform="{_transform}" font-size="{font_size}" font-family="{font_family}" letter-spacing="{letter_spacing}" fill="none" stroke="{halo_color}" stroke-width="{halo_w}" stroke-opacity="{halo_opacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
+                                    elements_svg += f'<text x="{_fmt_num(_ax)}" y="{_fmt_num(_ay)}" transform="{_transform}" font-size="{font_size}" font-family="{font_family}" letter-spacing="{letter_spacing}" fill="{color}" fill-opacity="{opacity}" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
                                 continue
 
                             if collision_mode:
@@ -3056,9 +3059,9 @@ def compile_mapspec_to_svg_detailed(
                                 continue
 
                             if halo_w is not None:
-                                elements_svg += f'<text x="{x}" y="{y}" font-size="{font_size}" font-family="{font_family}" fill="none" stroke="{halo_color}" stroke-width="{halo_w}" stroke-opacity="{halo_opacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
+                                elements_svg += f'<text x="{x}" y="{y}" font-size="{font_size}" font-family="{font_family}" letter-spacing="{letter_spacing}" fill="none" stroke="{halo_color}" stroke-width="{halo_w}" stroke-opacity="{halo_opacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
 
-                            elements_svg += f'<text x="{x}" y="{y}" font-size="{font_size}" font-family="{font_family}" fill="{color}" fill-opacity="{opacity}" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
+                            elements_svg += f'<text x="{x}" y="{y}" font-size="{font_size}" font-family="{font_family}" letter-spacing="{letter_spacing}" fill="{color}" fill-opacity="{opacity}" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
 
                         # W4：feature_count 统计实际产出 ≥1 个 SVG 元素的要素
                         # （各分支的守卫 continue 会跳过本计数，语义正确）。
@@ -3257,12 +3260,20 @@ def compile_mapspec_to_svg_detailed(
             )
             by_id = {r["id"]: r for r in label_requests}
             for diagnostic in solution.diagnostics[:128]:
+                diagnostic_code = str(diagnostic.get("code") or "glyph_or_sprite_missing")
+                diagnostic_code = {
+                    "missing_glyphs": "glyph_or_sprite_missing",
+                    "invalid_metrics": "invalid_metrics",
+                }.get(diagnostic_code, diagnostic_code)
+                diagnostic_detail = (
+                    f"label={diagnostic.get('label_id')} "
+                    f"glyphs={','.join(diagnostic.get('glyphs') or [])}"
+                )
+                if diagnostic.get("message"):
+                    diagnostic_detail += f" message={diagnostic['message']}"
                 _emit_diag(
-                    str(diagnostic.get("code") or "glyph_or_sprite_missing"),
-                    detail=(
-                        f"label={diagnostic.get('label_id')} "
-                        f"glyphs={','.join(diagnostic.get('glyphs') or [])}"
-                    ),
+                    diagnostic_code,
+                    detail=diagnostic_detail,
                     layer_id=diagnostic.get("layer_id"),
                 )
             parts: List[str] = []
@@ -3367,7 +3378,8 @@ def compile_mapspec_to_svg_detailed(
                 if r["halo_w"] is not None:
                     _halo_main = (
                         f'<text x="{_fmt_num(_tx)}" y="{_fmt_num(_ty)}" font-size="{r["font_size_attr"]}" '
-                        f'font-family="{r["font_family"]}" fill="none" stroke="{r["halo_color"]}" '
+                        f'font-family="{r["font_family"]}" letter-spacing="{_fmt_num(float(r.get("letter_spacing") or 0.0))}" '
+                        f'fill="none" stroke="{r["halo_color"]}" '
                         f'stroke-width="{r["halo_w"]}" stroke-opacity="{r["halo_opacity"]}" '
                         f'stroke-linejoin="round" stroke-linecap="round" '
                         f'text-anchor="{_anchor}" dominant-baseline="{_baseline}"{_transform}>'
@@ -3376,7 +3388,8 @@ def compile_mapspec_to_svg_detailed(
                 parts.append(
                     _halo_main
                     + f'<text x="{_fmt_num(_tx)}" y="{_fmt_num(_ty)}" font-size="{r["font_size_attr"]}" '
-                    f'font-family="{r["font_family"]}" fill="{r["color"]}" fill-opacity="{r["opacity"]}" '
+                    f'font-family="{r["font_family"]}" letter-spacing="{_fmt_num(float(r.get("letter_spacing") or 0.0))}" '
+                    f'fill="{r["color"]}" fill-opacity="{r["opacity"]}" '
                     f'text-anchor="{_anchor}" dominant-baseline="{_baseline}"{_transform}>'
                     f'{_text_body()}</text>'
                 )

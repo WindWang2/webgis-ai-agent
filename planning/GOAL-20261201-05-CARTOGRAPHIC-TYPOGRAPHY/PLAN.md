@@ -6,7 +6,7 @@ Deliver usable, verified map typography across labels, chrome, templates and SVG
 
 ## Phases
 
-### P0 — Baseline and dedup (in progress)
+### P0 — Baseline and dedup (complete)
 
 1. Verify live refs/worktrees/PRs/reviews and repository constraints.
 2. Trace the real text chain and inventory fonts, metrics, output formats and tests.
@@ -15,7 +15,7 @@ Deliver usable, verified map typography across labels, chrome, templates and SVG
 
 Exit: baseline SHA/pin, dedup evidence, source:symbol inventory, red reproductions and WP matrix.
 
-### P1 — Typography core (WP02–WP04)
+### P1 — Typography core (WP02–WP04) (complete)
 
 1. Establish traceable bundled-font identity, coverage and bounded metrics.
 2. Deepen Unicode-safe wrapping/measurement in existing Python/TS primitives.
@@ -24,7 +24,7 @@ Exit: baseline SHA/pin, dedup evidence, source:symbol inventory, red reproductio
 
 Exit: measured font coverage, typed missing-glyph behavior, deterministic Unicode-safe layout and real label placement tests.
 
-### P2 — Profiles, publication and shared interaction (WP05–WP08)
+### P2 — Profiles, publication and shared interaction (WP05–WP08) (complete)
 
 1. Add composable typography profiles through existing component/template contracts.
 2. Reuse resolved layout/placement in existing SVG/PDF/PNG paths; disclose renderer differences.
@@ -33,7 +33,7 @@ Exit: measured font coverage, typed missing-glyph behavior, deterministic Unicod
 
 Exit: real three-format artifacts, screen/fixed-preview reconciliation, shared CAS journey and actionable diagnostics.
 
-### P3 — Real journeys, perf and adversarial regression (WP09–WP10)
+### P3 — Real journeys, perf and adversarial regression (WP09–WP10) (complete)
 
 1. Seven required journeys with synthetic/local data and controlled provider where applicable.
 2. 100/1k/10k bounded workload measurements and cache behavior.
@@ -41,7 +41,7 @@ Exit: real three-format artifacts, screen/fixed-preview reconciliation, shared C
 
 Exit: independently parsed artifacts, performance report with hard bounds, deterministic adversarial regressions.
 
-### P4 — Compatibility, final review and PR (WP11–WP12)
+### P4 — Compatibility, final review and PR (WP11–WP12) (in progress)
 
 1. Regenerate catalogs/contracts; document font licenses and cross-format limits.
 2. Run fast gate plus necessary full/cartography/real lanes; reproduce any baseline failures unchanged.
@@ -52,4 +52,6 @@ Exit: frozen reviewed HEAD, actual PR URL, final WP matrix and rollback/integrat
 
 ## Current next step
 
-Finish source/test inventory and clean-base reproductions, then implement the first measured-font/Unicode slice with red tests.
+Run the final full cartography lane, freeze the consolidated R2 commit, obtain
+the independent frozen-HEAD verdict, update the acceptance matrix and create the
+PR without merging or waiting for CI.

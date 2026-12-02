@@ -160,6 +160,25 @@ async def test_layout_labels_partial_merge_and_validation():
     )
     assert oversized.is_error is True
     assert "budget" in oversized.error_msg
+    merged_overflow = await engine.apply_mutation(
+        sid, SetLayoutIntent(labels={f"extra_{index}": index for index in range(16)})
+    )
+    assert merged_overflow.is_error is True
+    assert "budget" in merged_overflow.error_msg
+    full = await engine.apply_mutation(
+        "v5_labels_budget_1", SetLayoutIntent(labels={f"extra_{index}": index for index in range(16)})
+    )
+    assert full.is_error is False, full.error_msg
+    full_overflow = await engine.apply_mutation(
+        "v5_labels_budget_1", SetLayoutIntent(labels={"one_more": 1})
+    )
+    assert full_overflow.is_error is True
+    assert "budget" in full_overflow.error_msg
+    negative = await engine.apply_mutation(
+        "v5_labels_negative_1", SetLayoutIntent(labels={"maxLabels": -1})
+    )
+    assert negative.is_error is True
+    assert "layout.labels invalid" in negative.error_msg
 
 
 def test_webgis_layout_set_exposes_labels_parameter():

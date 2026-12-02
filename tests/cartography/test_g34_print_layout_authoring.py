@@ -28,7 +28,7 @@ from app.lib.cartography.print_layout_schema import (
 )
 from app.lib.cartography.publication_ir import plan_publication_pages
 from app.services.mapspec_to_svg import compile_mapspec_to_svg_detailed
-from app.services.print_layout_authoring import operations, template as template_mod
+from app.services.print_layout_authoring import operations, service, template as template_mod
 from app.services.print_layout_authoring.compile import (
     build_map_projection,
 )
@@ -251,6 +251,70 @@ def test_legend_entry_budget_blocks_instead_of_silent_slice():
     assert plan["entries_rendered"] == 0
 
 
+def test_artifact_row_budget_cannot_hide_later_blocking_errors():
+    receipt = {
+        "component_boxes_mm": {},
+        "text": [
+            *[
+                {"component_id": f"warning-{index}", "truncated": False,
+                 "font": {"missing_glyphs": ["😀"], "issues": []}}
+                for index in range(12)
+            ],
+            {"component_id": "blocked-title", "truncated": True,
+             "font": {"missing_glyphs": [], "issues": []}},
+        ],
+        "legend": [], "diagnostics": [],
+    }
+    verification = service._typography_artifact_verification(
+        "svg",
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/><circle cx="5" cy="5" r="2"/></svg>',
+        receipt,
+    )
+    assert verification.ok is False
+    assert len(verification.rows) <= 16
+    assert any(row.check == "typography_text_truncated" for row in verification.rows)
+
+
+@pytest.mark.parametrize("policy", ["continue", "wrap"])
+def test_validate_authoring_blocks_unframed_text_continuation(policy):
+    plan = empty_print_layout()
+    title = next(c for c in plan["components"] if c["id"] == "title")
+    title["frame"] = {"x": 15.0, "y": 10.0, "width": 20.0, "height": 5.0}
+    title["text"] = {"mode": "literal", "value": LONG_TITLE}
+    title["typography"]["overflow_policy"] = policy
+    report = validate_authoring(_mapspec(with_plan=False), plan)
+    assert report["ok"] is False
+    assert any(issue["code"] in {"TEXT_OVERFLOW_CONTINUED", "TEXT_OVERFLOW"} for issue in report["errors"])
+
+
+def test_continued_legend_uses_effective_atlas_page_paper():
+    plan = empty_print_layout("a3_landscape")
+    legend = next(c for c in plan["components"] if c["id"] == "legend")
+    legend["frame"] = {"x": 15.0, "y": 150.0, "width": 110.0, "height": 36.0}
+    legend["legend"]["continuation"] = "continue"
+    plan["atlas"] = {"pages": [{
+        "page_id": "p2", "enabled": True, "order": 1,
+        "paper_profile": "a4_landscape", "overrides": [],
+    }], "toc": False, "page_number_start": 1}
+    doc = _mapspec(with_plan=False)
+    doc["layers"][0]["legend_spec"]["categories"] = [
+        {"key": str(index), "color": "#225588", "label": f"类别{index}"}
+        for index in range(30)
+    ]
+    report = validate_authoring(doc, plan, dpi=300, page_id="p2")
+    assert report["ok"] is False
+    assert any(issue["code"] == "PRINT_LEGEND_CONTINUATION_UNSAFE" for issue in report["errors"])
+
+
+def test_validate_authoring_blocks_oversized_symbol_labels():
+    plan = empty_print_layout()
+    scale = next(c for c in plan["components"] if c["id"] == "scale")
+    scale["typography"] = {"size_pt": 24}
+    report = validate_authoring(_mapspec(with_plan=False), plan)
+    assert report["ok"] is False
+    assert any(issue["code"] == "TEXT_OVERFLOW_SYMBOL" for issue in report["errors"])
+
+
 def test_t03_units_golden_parity_and_four_planes():
     corpus = units_corpus()
     stored = json.loads(GOLDEN_UNITS.read_text(encoding="utf-8"))
@@ -386,6 +450,12 @@ def test_t07_long_cjk_latin_wrap_real_lines_no_truncation():
 
 def test_print_font_coverage_ignores_semantic_marks():
     assert check_glyphs("e\u0301 A\uFE0F", "noto-sans-sc-embedded") == []
+
+
+def test_print_font_uses_core_cluster_fallback_width():
+    assert measure_text_pt("👩‍💻", "noto-sans-sc-embedded", 10) == 10
+    assert measure_text_pt("🇨🇳", "noto-sans-sc-embedded", 10) == 10
+    assert measure_text_pt("👍🏽", "noto-sans-sc-embedded", 10) == 10
 
 
 def test_t08_missing_glyph_and_unavailable_weight_are_explicit():

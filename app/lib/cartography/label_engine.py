@@ -252,6 +252,8 @@ def solve_labels(payload: LabelEngineInput) -> LabelSolution:
     vp = payload.viewport
     ordered = sorted(payload.features, key=lambda f: (f.priority, f.id))
     diagnostics: List[Dict[str, Any]] = []
+    missing_glyph_labels = 0
+    invalid_metric_labels = 0
     font_profile = None
     font_error = ""
     if payload.typography_profile:
@@ -293,17 +295,34 @@ def solve_labels(payload: LabelEngineInput) -> LabelSolution:
             ))
             continue
         if font_profile is not None:
-            layout = measure_label_layout(
-                f.text,
-                font_size=f.font_size,
-                font_profile=font_profile,
-                letter_spacing=f.letter_spacing,
-                line_height=f.line_height,
-                halo=f.halo,
-            )
+            try:
+                layout = measure_label_layout(
+                    f.text,
+                    font_size=f.font_size,
+                    font_profile=font_profile,
+                    letter_spacing=f.letter_spacing,
+                    line_height=f.line_height,
+                    halo=f.halo,
+                )
+            except ValueError as exc:
+                invalid_metric_labels += 1
+                if len(diagnostics) < 128:
+                    diagnostics.append({
+                        "code": "invalid_metrics",
+                        "severity": "error",
+                        "feature_id": f.id,
+                        "message": str(exc)[:160],
+                    })
+                suppressed.append(LabelPlacement(
+                    feature_id=f.id, x=anchor[0], y=anchor[1], angle=0.0,
+                    status="suppressed", reason="invalid_metrics",
+                ))
+                continue
             w, h = layout.width, layout.height
-            if layout.missing_glyphs and len(diagnostics) < 128:
-                diagnostics.append({
+            if layout.missing_glyphs:
+                missing_glyph_labels += 1
+                if len(diagnostics) < 128:
+                    diagnostics.append({
                     "code": "missing_glyphs",
                     "severity": "warning",
                     "feature_id": f.id,
@@ -313,6 +332,12 @@ def solve_labels(payload: LabelEngineInput) -> LabelSolution:
                 })
         else:
             w, h = estimate_label_box(f.text, f.font_size)
+        if w <= 0.0 or h <= 0.0:
+            suppressed.append(LabelPlacement(
+                feature_id=f.id, x=anchor[0], y=anchor[1], angle=0.0,
+                status="suppressed", reason="zero_metrics",
+            ))
+            continue
         if f.kind == "point":
             cands = _point_candidates(f)
         elif f.kind == "line":
@@ -436,9 +461,8 @@ def solve_labels(payload: LabelEngineInput) -> LabelSolution:
         "suppressed": sup_n,
     }
     if payload.typography_profile:
-        stats["missing_glyph_labels"] = sum(
-            1 for item in diagnostics if item.get("code") == "missing_glyphs"
-        )
+        stats["missing_glyph_labels"] = missing_glyph_labels
+        stats["invalid_metric_labels"] = invalid_metric_labels
     return LabelSolution(
         placements=placements,
         suppressed=suppressed,

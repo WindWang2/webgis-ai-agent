@@ -23,7 +23,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.lib.cartography.font_metrics import iter_graphemes
+from app.lib.cartography.font_metrics import get_bundled_font_profile, iter_graphemes
 from app.services.print_layout_authoring.units import mm_to_pt, pt_to_mm
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -340,6 +340,13 @@ def measure_text_pt(text: str, font_id: str, size_pt: float,
                     letter_spacing_pt: float = 0.0,
                     weight: str = "normal", style: str = "normal") -> float:
     """真实字体度量（pt）。不用 len(text)。"""
+    if font_id == DEFAULT_FONT_ID:
+        try:
+            return get_bundled_font_profile(weight=weight, style=style).measure(
+                text, font_size=size_pt, letter_spacing=letter_spacing_pt,
+            ).width
+        except Exception:  # noqa: BLE001 — 字体不可用时保留下方显式 fallback
+            pass
     hit = resolve_variant(font_id, weight, style) or resolve_variant(font_id, "normal", "normal")
     if hit is None:
         return len(text) * size_pt * 0.6

@@ -355,7 +355,14 @@ export function PrintLayoutPanel({ onClose }: Props) {
           revision: out.mutation_revision ?? submittedRevision });
       }
       setValidation([]);
-      setTypographyDiagnostics([]);
+      try {
+        const fresh = await fetchInspect({ ...ctx, signal: abortRef.current?.signal }, false);
+        if (epoch === requestEpochRef.current && sessionRef.current === ctx.sessionId) {
+          setTypographyDiagnostics(fresh.typography ?? []);
+        }
+      } catch {
+        // Keep the last authoritative diagnostics if the refresh fails.
+      }
       toast(t('workbench.printLayout.applied'), 'success');
     } catch (err) {
       if (epoch !== requestEpochRef.current || sessionRef.current !== ctx.sessionId) return;

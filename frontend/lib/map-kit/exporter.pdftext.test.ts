@@ -203,6 +203,26 @@ describe('PDF 文本层（ADR-0157 P3：CJK 子集嵌入）', () => {
     expect(finalMsg).toContain('缺字：😀');
   });
 
+  it('ASCII 标题 + 缺字作者 → 明确披露页脚省略，不静默丢失', async () => {
+    __setPublicationFontCacheForTests(
+      readFileSync('public/fonts/NotoSansSC-Regular-subset.ttf').toString('base64'),
+    );
+    const { fake, calls } = makeJsPdfMock({ withFontApi: true });
+    currentFake = fake;
+    stubUpload();
+    const deps = createDeps();
+
+    const outcome = await runExport(deps, {
+      title: 'District schools', author: '作者😀', format: 'pdf',
+    });
+
+    expect(outcome.ok).toBe(true);
+    expect(calls.text.join('\n')).not.toContain('作者😀');
+    const finalMsg = (deps.getHudState().setPendingSystemMessage as Mock).mock.calls.at(-1)![0] as string;
+    expect(finalMsg).toContain('pdf_text_rasterized_cjk');
+    expect(finalMsg).toContain('footer omitted');
+  });
+
   it('字体不可用 → W6 兜底语义保持：CJK 栅格化 + pdf_text_rasterized_cjk', async () => {
     // 缓存为 null（加载失败）—— pdf_text_rasterized_cjk 作为最后兜底。
     __setPublicationFontCacheForTests(null);

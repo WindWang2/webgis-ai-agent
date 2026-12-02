@@ -193,6 +193,8 @@ def solve_export_labels(
     **自身锚点**的图元障碍（孪生编译器中标注来自 symbol 层、符号来自
     circle 层，天然不同层）。
     """
+    if max_labels < 0:
+        raise ValueError("max_labels must be non-negative")
     # ── G16 分群：hidden / pinned / auto（legacy 输入三退化为纯 auto）──
     hidden_fs = [f for f in features if f.hidden]
     pinned_fs = sorted(
@@ -252,20 +254,36 @@ def solve_export_labels(
         return False
 
     diagnostics: List[Dict[str, Any]] = []
+    missing_glyph_labels = 0
+    invalid_metric_ids: set[int] = set()
 
     def _dimensions(label: CollisionLabel) -> Tuple[float, float]:
+        nonlocal missing_glyph_labels
         if font_profile is None:
             return estimate_label_box(label.text, label.font_size)
-        layout = measure_label_layout(
-            label.text,
-            font_size=label.font_size,
-            font_profile=font_profile,
-            letter_spacing=label.letter_spacing,
-            line_height=label.line_height,
-            halo=label.halo,
-        )
-        if layout.missing_glyphs and len(diagnostics) < 128:
-            diagnostics.append({
+        try:
+            layout = measure_label_layout(
+                label.text,
+                font_size=label.font_size,
+                font_profile=font_profile,
+                letter_spacing=label.letter_spacing,
+                line_height=label.line_height,
+                halo=label.halo,
+            )
+        except ValueError as exc:
+            invalid_metric_ids.add(id(label))
+            if len(diagnostics) < 128:
+                diagnostics.append({
+                    "code": "invalid_metrics",
+                    "severity": "error",
+                    "label_id": label.id,
+                    "message": str(exc)[:160],
+                })
+            return 0.0, 0.0
+        if layout.missing_glyphs:
+            missing_glyph_labels += 1
+            if len(diagnostics) < 128:
+                diagnostics.append({
                 "code": "missing_glyphs",
                 "severity": "warning",
                 "label_id": label.id,
@@ -289,6 +307,13 @@ def solve_export_labels(
             ))
             continue
         w, h = _dimensions(f)
+        if w <= 0.0 or h <= 0.0:
+            placements.append(CollisionPlacement(
+                id=f.id, x=f.x, y=f.y, angle=0.0,
+                status="suppressed",
+                reason="invalid_metrics" if id(f) in invalid_metric_ids else "zero_metrics",
+            ))
+            continue
         pinned_prepared.append((f, w, h))
 
     prepared: List[Tuple[CollisionLabel, float, float]] = []
@@ -301,6 +326,13 @@ def solve_export_labels(
             ))
             continue
         w, h = _dimensions(f)
+        if w <= 0.0 or h <= 0.0:
+            placements.append(CollisionPlacement(
+                id=f.id, x=f.x, y=f.y, angle=0.0,
+                status="suppressed",
+                reason="invalid_metrics" if id(f) in invalid_metric_ids else "zero_metrics",
+            ))
+            continue
         prepared.append((f, w, h))
 
     all_sized = pinned_prepared + prepared
@@ -418,9 +450,8 @@ def solve_export_labels(
         if pinned_offscreen:
             stats["pinned_offscreen"] = pinned_offscreen
     if font_profile is not None:
-        stats["missing_glyph_labels"] = sum(
-            1 for item in diagnostics if item.get("code") == "missing_glyphs"
-        )
+        stats["missing_glyph_labels"] = missing_glyph_labels
+        stats["invalid_metric_labels"] = len(invalid_metric_ids)
     return CollisionSolution(
         placements=placements,
         stats=stats,

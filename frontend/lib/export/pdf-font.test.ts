@@ -59,6 +59,26 @@ describe('loadPublicationFontB64（ADR-0157 P3）', () => {
     expect(await loadPublicationFontB64()).toBeNull();
   });
 
+  it('rejects a cmap-valid font missing required glyf tables before caching', async () => {
+    const bytes = Uint8Array.from(atob(REAL_FONT_B64), (c) => c.charCodeAt(0));
+    const view = new DataView(bytes.buffer);
+    const tableCount = view.getUint16(4);
+    for (let table = 0; table < tableCount; table += 1) {
+      const cursor = 12 + table * 16;
+      if (view.getUint32(cursor) === 0x676c7966 /* glyf */) {
+        view.setUint32(cursor, 0x78787878);
+        break;
+      }
+    }
+    const fetchMock = vi.fn(() => Promise.resolve({
+      ok: true, arrayBuffer: async () => bytes.buffer,
+    } as unknown as Response));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await loadPublicationFontB64()).toBeNull();
+    expect(await loadPublicationFontB64()).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('HTTP 失败 → null', async () => {
     vi.stubGlobal(
       'fetch',
@@ -98,8 +118,11 @@ describe('publicationGlyphCoverage', () => {
     expect(publicationGlyphCoverage(realFontB64, '学校😀𠀀')).toEqual({
       status: 'missing', missing: ['😀', '𠀀'],
     });
-    expect(publicationGlyphCoverage(realFontB64, 'e\u0301 A\uFE0F')).toEqual({
+    expect(publicationGlyphCoverage(realFontB64, 'e\u0301 A\ufe0f')).toEqual({
       status: 'verified', missing: [],
+    });
+    expect(publicationGlyphCoverage(realFontB64, '1\ufe0f\u20e3')).toEqual({
+      status: 'missing', missing: ['1\ufe0f\u20e3'],
     });
   });
 
@@ -166,6 +189,23 @@ describe('ensurePublicationFont', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('注册失败撤销缓存，后续导出可重新加载字体', async () => {
+    __setPublicationFontCacheForTests(REAL_FONT_B64);
+    const doc = {
+      addFileToVFS: vi.fn(),
+      addFont: vi.fn(() => { throw new Error('corrupt glyph data'); }),
+      setFont: vi.fn(),
+    };
+    expect(ensurePublicationFont(doc, REAL_FONT_B64)).toBe(false);
+    const fetchMock = vi.fn(() => Promise.resolve({
+      ok: true,
+      arrayBuffer: async () => Uint8Array.from(atob(REAL_FONT_B64), (c) => c.charCodeAt(0)).buffer,
+    } as unknown as Response));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await loadPublicationFontB64()).toBe(REAL_FONT_B64);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('fontB64 缺席 → false 且不触碰实例', () => {

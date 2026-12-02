@@ -1,33 +1,48 @@
-import metrics from '../../app/lib/cartography/fonts/metrics-v1.json';
+import metrics from './label-font-metrics.v1.json';
 import { iterGraphemes, type LabelFontProfile, type LabelTextMeasurement } from './label-geometry';
 
 const advances = metrics.advances as Record<string, number>;
-const IGNORABLE = /[\p{Mark}\p{Cf}\p{Cc}]/u;
+const wideRanges = metrics.wide_ranges as Array<[number, number]>;
+const IGNORABLE = /[\p{Mn}\p{Me}\p{Cf}\p{Cc}]/u;
 
 function isWide(codePoint: number): boolean {
-  return (codePoint >= 0x1100 && codePoint <= 0x115f)
-    || (codePoint >= 0x2e80 && codePoint <= 0xa4cf)
-    || (codePoint >= 0xac00 && codePoint <= 0xd7a3)
-    || (codePoint >= 0xf900 && codePoint <= 0xfaff)
-    || (codePoint >= 0xfe10 && codePoint <= 0xfe6f)
-    || (codePoint >= 0xff00 && codePoint <= 0xff60)
-    || (codePoint >= 0xffe0 && codePoint <= 0xffe6)
-    || (codePoint >= 0x1f300 && codePoint <= 0x1faff)
-    || (codePoint >= 0x20000 && codePoint <= 0x3ffff);
+  let low = 0;
+  let high = wideRanges.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const [start, end] = wideRanges[middle];
+    if (codePoint < start) high = middle - 1;
+    else if (codePoint > end) low = middle + 1;
+    else return true;
+  }
+  return false;
+}
+
+function requiresEmojiFallback(grapheme: string): boolean {
+  return grapheme.includes('\u20e3');
 }
 
 function missingGlyphs(text: string): string[] {
   const missing: string[] = [];
-  const seen = new Set<number>();
-  for (const character of text) {
-    const codePoint = character.codePointAt(0)!;
-    if (seen.has(codePoint) || /\s/u.test(character) || IGNORABLE.test(character)
-      || advances[String(codePoint)] !== undefined) continue;
-    seen.add(codePoint);
-    missing.push(character);
+  const seen = new Set<string>();
+  for (const grapheme of iterGraphemes(text)) {
+    if (requiresEmojiFallback(grapheme)) {
+      if (!seen.has(grapheme)) {
+        seen.add(grapheme);
+        missing.push(grapheme);
+      }
+    } else {
+      for (const character of grapheme) {
+        const codePoint = character.codePointAt(0)!;
+        if (seen.has(character) || /\s/u.test(character) || IGNORABLE.test(character)
+          || advances[String(codePoint)] !== undefined) continue;
+        seen.add(character);
+        missing.push(character);
+      }
+    }
     if (missing.length >= 32) break;
   }
-  return missing;
+  return missing.slice(0, 32);
 }
 
 /** Synchronous measured profile backed by the same pinned font manifest as Python. */
@@ -50,6 +65,11 @@ export const bundledLabelFontProfile: LabelFontProfile = {
     let widthEm = 0;
     const missing = new Set<string>();
     for (const grapheme of graphemes) {
+      if (requiresEmojiFallback(grapheme)) {
+        widthEm += 1;
+        missing.add(grapheme);
+        continue;
+      }
       let graphemeWidthEm = 0;
       let graphemeMissing = false;
       for (const character of grapheme) {

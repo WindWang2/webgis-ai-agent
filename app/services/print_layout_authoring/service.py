@@ -546,6 +546,14 @@ async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
         return {"success": False, "status": "blocked",
                 "code": "PRINT_LAYOUT_COMPILE_FAILED",
                 "diagnostics": comp.diagnostics[:8]}
+    blocking_diagnostics = [
+        item for item in (getattr(comp, "diagnostics", None) or [])
+        if isinstance(item, dict) and item.get("severity") == "error"
+    ]
+    if blocking_diagnostics:
+        return {"success": False, "status": "blocked",
+                "code": "RENDER_DIAGNOSTIC_BLOCKED",
+                "diagnostics": blocking_diagnostics[:32]}
     svg_bytes = len(comp.svg.encode("utf-8"))
     out: Dict[str, Any] = {
         "success": True, "status": "preview_ready", "committed": False,
@@ -650,10 +658,11 @@ def _typography_artifact_verification(
             },
             severity="warning",
         ))
-    rows = rows[:16]
+    ok = all(row.ok for row in rows if row.severity != "warning")
+    rows = sorted(rows, key=lambda row: row.severity == "warning")[:16]
     return ArtifactVerification(
         format=fmt,
-        ok=all(row.ok for row in rows if row.severity != "warning"),
+        ok=ok,
         checksum=base.checksum,
         size_bytes=base.size_bytes,
         rows=tuple(rows),
@@ -680,13 +689,6 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
                 "code": "PRINT_LAYOUT_NOT_CONFIGURED",
                 "message": "authoring plan required before paper export"}
     dpi_i = int(clamp_dpi(dpi))
-    authoring_report = validate_authoring(mapspec, plan, dpi=dpi_i, page_id=page_id)
-    if not authoring_report["ok"]:
-        return {
-            "success": False, "status": "blocked",
-            "code": "PRINT_LAYOUT_VALIDATION_FAILED",
-            "issues": authoring_report["errors"][:32],
-        }
     pw, ph = _paper_for(plan, page_id)
     if fmt == "png":
         try:
@@ -694,6 +696,13 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
         except PrintLayoutServiceError as ex:
             return {"success": False, "status": "blocked", "code": ex.code,
                     "message": ex.message}
+    authoring_report = validate_authoring(mapspec, plan, dpi=dpi_i, page_id=page_id)
+    if not authoring_report["ok"]:
+        return {
+            "success": False, "status": "blocked",
+            "code": "PRINT_LAYOUT_VALIDATION_FAILED",
+            "issues": authoring_report["errors"][:32],
+        }
     geo_bounds = list((mapspec.get("view") or {}).get("bounds") or [100.0, 20.0, 110.0, 30.0])
     if len(geo_bounds) != 4:
         geo_bounds = [100.0, 20.0, 110.0, 30.0]
@@ -714,6 +723,14 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
     if receipt.get("status") == "compile_failed":
         return {"success": False, "status": "blocked",
                 "code": "PRINT_LAYOUT_COMPILE_FAILED"}
+    blocking_diagnostics = [
+        item for item in (getattr(comp, "diagnostics", None) or [])
+        if isinstance(item, dict) and item.get("severity") == "error"
+    ]
+    if blocking_diagnostics:
+        return {"success": False, "status": "blocked",
+                "code": "RENDER_DIAGNOSTIC_BLOCKED",
+                "diagnostics": blocking_diagnostics[:32]}
     if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
         return {"success": False, "status": "cancelled", "code": "CANCELLED"}
 

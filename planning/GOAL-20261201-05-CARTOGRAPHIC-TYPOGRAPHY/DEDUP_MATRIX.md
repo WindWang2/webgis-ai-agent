@@ -57,3 +57,19 @@ GitHub reviews/comments/reviewThreads were empty for #2302, #2315, #2295, #2294,
 ### #2314 forbidden files (snapshot)
 
 All `frontend/components/table/*`, `frontend/lib/attribute-table/*`, table panel/data plumbing, `j53-attribute-workbench.journey.ts`, attribute stubs, table messages and `j28-query-views.journey.ts` are outside this line. No edits are permitted there.
+
+## Final pre-PR audit (2026-12-02)
+
+`git fetch origin --prune` left `origin/master` at `bdda4a03c`. Open PRs were
+#2314, #2316, #2317, #2318 and #2319; no existing PR owns this line's branch or
+title.
+
+| PR | Overlap with this line | Disposition |
+|---|---|---|
+| #2314 | Forbidden attribute files; `j28-query-views.journey.ts` is also the source of the 3 baseline typecheck errors | No edits; errors disclosed, not repaired |
+| #2316 | `render_diagnostics.py`, generated component catalog, `export-chrome.ts`, `exporter.ts`, parity test | Additive-only on both sides: comparison codes vs typography `invalid_metrics`/glyph codes; exporter hunks are in different functions. Mechanical union required if merged first |
+| #2317 | Generated-asset delivery and OpenAPI snapshots | Additive-only snapshot overlap: this line adds `SetLayoutIntent.labels`; #2317 adds generated-file paths. Mechanical union required if merged first; no file-delivery changes |
+| #2318 | Spatial prediction workbench draft | No owned-file overlap |
+| #2319 | Pi composition runtime and chat surfaces | No production-file overlap; this line only reuses the pinned vendor in an integration test |
+
+No other PR was modified, closed, rebased or merged.

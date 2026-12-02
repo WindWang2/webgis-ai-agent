@@ -882,6 +882,13 @@ async def _handle_setlayout(ctx: MutationContext) -> HandlerOut:
             if isinstance(prev_labels, dict)
             else dict(intent.labels)
         )
+        if len(merged_labels) > 16 or _estimate_component_bytes(merged_labels) > 8192:
+            return MapSpecResult(
+                is_error=True,
+                origin=origin,
+                error_msg="layout.labels exceeds the 16-key/8KB budget",
+                correction_hint="Use only bounded collision/maxLabels/obstaclePolicy/forbiddenZones fields.",
+            )
         try:
             validated_labels = MapLabelConfig.model_validate(merged_labels)
         except ValidationError as exc:

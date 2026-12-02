@@ -363,9 +363,11 @@ export function iterGraphemes(text: string): string[] {
 
 const OPEN_PUNCTUATION = new Set([...'（《「『【〔〈“‘([{']);
 const CLOSE_PUNCTUATION = new Set([...'，。、；：？！）》」』】〕〉”’…,.!?;:%‰°℃℉']);
-const NUMBER_UNIT = /^[+-]?(?:\d+(?:[.,]\d+)*)(?:\s*(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*))?$/;
+const CJK_UNIT_PATTERN = '平方公里|平方千米|平方米|公顷|公里|千米|厘米|毫米|摄氏度|千克|公斤|吨|秒|分钟|小时|天|月|年|人|所|户|元|亿元|万元|百分比|％';
+const NUMBER_UNIT = new RegExp(`^[+-]?(?:\\d+(?:[.,]\\d+)*)(?:\\s*(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*|${CJK_UNIT_PATTERN}))?$`, 'u');
 const BARE_NUMBER = /^[+-]?(?:\d+(?:[.,]\d+)*)$/;
-const UNIT = /^(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*)$/;
+const UNIT = new RegExp(`^(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*|${CJK_UNIT_PATTERN})$`, 'u');
+const CJK_NUMBER_UNIT = /^[+-]?(?:\d+(?:[.,]\d+)*)\s*(?:平方公里|平方千米|平方米|公顷|公里|千米|厘米|毫米|摄氏度|千克|公斤|吨|秒|分钟|小时|天|月|年|人|所|户|元|亿元|万元|百分比|％)/yu;
 const WORD_RE = /[+-]?(?:\d+(?:[.,]\d+)*)(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*)?|[^\W\d_]+(?:[-'’][^\W\d_]+)*[0-9]*|[^\s]/gu;
 
 interface Token { text: string; start: number; end: number }
@@ -376,7 +378,7 @@ function wideGrapheme(grapheme: string): boolean {
     return isCjk(ch) || (cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0xa4cf) ||
       (cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0xf900 && cp <= 0xfaff) ||
       (cp >= 0xfe10 && cp <= 0xfe6f) || (cp >= 0xff00 && cp <= 0xff60) ||
-      (cp >= 0xffe0 && cp <= 0xffe6) || cp >= 0x1f300;
+      (cp >= 0xffe0 && cp <= 0xffe6) || cp >= 0x1f000;
   });
 }
 
@@ -395,6 +397,14 @@ function tokenizeParagraph(paragraph: string, base: number): Token[] {
     const start = offsets[cursor];
     let end = offsets[cursor + 1];
     let splitWords = false;
+    CJK_NUMBER_UNIT.lastIndex = start;
+    const cjkUnit = CJK_NUMBER_UNIT.exec(paragraph);
+    if (cjkUnit) {
+      end = start + cjkUnit[0].length;
+      raw.push({ text: cjkUnit[0], start: base + start, end: base + end });
+      while (cursor < graphemes.length && offsets[cursor] < end) cursor += 1;
+      continue;
+    }
     if (/^\s+$/u.test(graphemes[cursor])) {
       cursor += 1;
       while (cursor < graphemes.length && /^\s+$/u.test(graphemes[cursor])) end = offsets[++cursor];
@@ -470,6 +480,9 @@ function validateMeasured(options: MeasuredLabelOptions): Required<Omit<Measured
   if (!Number.isFinite(fontSize) || fontSize <= 0) throw new Error('fontSize must be finite and positive');
   if (minFontSize !== undefined && (!Number.isFinite(minFontSize) || minFontSize <= 0 || minFontSize > fontSize)) throw new Error('invalid minFontSize');
   if (!Number.isFinite(shrinkStep) || shrinkStep <= 0) throw new Error('invalid shrinkStep');
+  if (minFontSize !== undefined && Math.ceil((fontSize - minFontSize) / shrinkStep) > 4096) {
+    throw new Error('shrinkStep would require more than 4096 iterations');
+  }
   if (!Number.isFinite(letterSpacing)) throw new Error('letterSpacing must be finite');
   if (!Number.isFinite(lineHeight) || lineHeight <= 0) throw new Error('invalid lineHeight');
   if (!Number.isFinite(halo) || halo < 0) throw new Error('invalid halo');
@@ -504,7 +517,10 @@ function makeMeasuredLayout(
   const descent = profile.identity.descent / profile.identity.upem * fontSize;
   const lineExtent = Math.max(fontSize * config.lineHeight, ascent - descent);
   const height = lines.length * lineExtent + 2 * config.halo;
-  const baselineOffset = ascent + Math.max(0, (lineExtent - (ascent - descent)) / 2);
+  const baselineOffset = config.halo + ascent + Math.max(0, (lineExtent - (ascent - descent)) / 2);
+  if (![width, height, lineExtent, baselineOffset].every(Number.isFinite)) {
+    throw new Error('measured layout geometry must be finite');
+  }
   const missingGlyphs = [...new Set([
     ...(profile.missingGlyphs?.(sourceText) ?? []),
     ...measurements.flatMap(item => item.missingGlyphs ?? []),
@@ -540,59 +556,95 @@ export function measureLabelLayout(text: string, options: MeasuredLabelOptions):
   return makeMeasuredLayout(text, text.split(/\r\n|\r|\n/), options, config, config.fontSize, false, '');
 }
 
-function splitLongToken(token: Token, maxWidth: number, measure: (text: string) => number): Token[] {
+function splitLongToken(token: Token, maxWidth: number, measure: (text: string) => number, letterSpacing: number): Token[] {
   if (NUMBER_UNIT.test(token.text)) return [token];
   const pieces: Token[] = [];
   let current = '';
+  let currentWidth = 0;
   let start = token.start;
   let offset = 0;
   for (const grapheme of iterGraphemes(token.text)) {
-    if (current && measure(current + grapheme) > maxWidth + 1e-6) {
+    const graphemeWidth = measure(grapheme);
+    let candidateWidth = currentWidth + (current ? letterSpacing : 0) + graphemeWidth;
+    if (current && candidateWidth > maxWidth + 1e-6) {
       pieces.push({ text: current, start, end: token.start + offset });
       current = '';
+      currentWidth = 0;
       start = token.start + offset;
+      candidateWidth = graphemeWidth;
     }
     current += grapheme;
+    currentWidth = candidateWidth;
     offset += grapheme.length;
   }
   if (current) pieces.push({ text: current, start, end: token.end });
   return pieces.length ? pieces : [token];
 }
 
-function packTokens(tokens: Token[], maxWidth: number, measure: (text: string) => number): Token[][] {
+function packTokens(tokens: Token[], maxWidth: number, measure: (text: string) => number, letterSpacing: number): Token[][] {
   const lines: Token[][] = [];
   let current: Token[] = [];
-  const flush = () => { if (current.length) lines.push(current); current = []; };
+  let currentWidth = 0;
+  const flush = () => {
+    if (current.length) lines.push(current);
+    current = [];
+    currentWidth = 0;
+  };
   for (const token of tokens) {
+    const tokenWidth = measure(token.text);
     if (/^\s+$/u.test(token.text)) {
-      if (current.length && measure(current.map(item => item.text).join('') + token.text) <= maxWidth + 1e-6) current.push(token);
-      else flush();
+      const candidateWidth = currentWidth + (current.length ? letterSpacing : 0) + tokenWidth;
+      if (current.length && candidateWidth <= maxWidth + 1e-6) {
+        current.push(token);
+        currentWidth = candidateWidth;
+      } else flush();
       continue;
     }
-    const pieces = measure(token.text) > maxWidth + 1e-6 ? splitLongToken(token, maxWidth, measure) : [token];
+    const pieces = tokenWidth > maxWidth + 1e-6 ? splitLongToken(token, maxWidth, measure, letterSpacing) : [token];
     for (const piece of pieces) {
-      const candidate = current.map(item => item.text).join('') + piece.text;
-      if (!current.length || measure(candidate) <= maxWidth + 1e-6) current.push(piece);
-      else { flush(); current = [piece]; }
+      const pieceWidth = measure(piece.text);
+      if (!current.length) {
+        current = [piece];
+        currentWidth = pieceWidth;
+        continue;
+      }
+      const candidateWidth = currentWidth + letterSpacing + pieceWidth;
+      if (candidateWidth <= maxWidth + 1e-6) {
+        current.push(piece);
+        currentWidth = candidateWidth;
+      } else {
+        flush();
+        current = [piece];
+        currentWidth = pieceWidth;
+      }
     }
   }
   flush();
   return lines.length ? lines : [[]];
 }
 
-function fitPrefix(tokens: Token[], budget: number, measure: (text: string) => number): { text: string; omittedOffset: number } {
+function fitPrefix(tokens: Token[], budget: number, measure: (text: string) => number, letterSpacing: number): { text: string; omittedOffset: number } {
   let text = '';
+  let textWidth = 0;
   let omittedOffset = tokens[0]?.start ?? 0;
   for (const token of tokens) {
+    const tokenWidth = measure(token.text);
     if (/^\s+$/u.test(token.text)) {
-      if (text && measure(text + token.text) <= budget + 1e-6) text += token.text;
+      const candidateWidth = textWidth + (text ? letterSpacing : 0) + tokenWidth;
+      if (text && candidateWidth <= budget + 1e-6) {
+        text += token.text;
+        textWidth = candidateWidth;
+      }
       omittedOffset = token.end;
       continue;
     }
-    const pieces = !text && measure(token.text) > budget + 1e-6 ? splitLongToken(token, budget, measure) : [token];
+    const pieces = !text && tokenWidth > budget + 1e-6 ? splitLongToken(token, budget, measure, letterSpacing) : [token];
     for (const piece of pieces) {
-      if (measure(text + piece.text) <= budget + 1e-6) {
+      const pieceWidth = measure(piece.text);
+      const candidateWidth = textWidth + (text ? letterSpacing : 0) + pieceWidth;
+      if (candidateWidth <= budget + 1e-6) {
         text += piece.text;
+        textWidth = candidateWidth;
         omittedOffset = piece.end;
       } else return { text: text.trimEnd(), omittedOffset };
     }
@@ -606,7 +658,7 @@ function wrapAtSize(text: string, options: MeasuredLabelOptions, config: ReturnT
   const packed: Token[][] = [];
   for (let i = 0; i < paragraphs.length; i += 2) {
     const tokens = tokenizeParagraph(paragraphs[i], paragraphs.slice(0, i).join('').length);
-    packed.push(...(tokens.length ? packTokens(tokens, config.maxWidth, measure) : [[]]));
+    packed.push(...(tokens.length ? packTokens(tokens, config.maxWidth, measure, config.letterSpacing) : [[]]));
   }
   const maxLines = (options as MeasuredLabelOptions & { maxLines?: number }).maxLines ?? 2;
   if (packed.length <= maxLines) return { lines: packed.map(line => line.map(token => token.text).join('').trimEnd()), truncated: false, omittedText: '' };
@@ -614,7 +666,7 @@ function wrapAtSize(text: string, options: MeasuredLabelOptions, config: ReturnT
   const tail = packed.slice(maxLines - 1).flat();
   const ellipsis = config.ellipsis;
   const budget = Math.max(0, config.maxWidth - measure(ellipsis) - (ellipsis && tail.length ? config.letterSpacing : 0));
-  const prefix = fitPrefix(tail, budget, measure);
+  const prefix = fitPrefix(tail, budget, measure, config.letterSpacing);
   const omittedText = text.slice(prefix.omittedOffset);
   return {
     lines: [...kept.slice(0, -1).map(line => line.map(token => token.text).join('').trimEnd()), prefix.text + ellipsis],

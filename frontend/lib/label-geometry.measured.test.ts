@@ -33,11 +33,40 @@ const OPEN_END = /[（《「『【〔〈“‘([{]$/;
 const measured = { fontProfile: profile(), maxWidth: 100, fontSize: 10 };
 
 describe('measured label typography', () => {
+  it('rejects non-finite geometry and tiny shrink steps', () => {
+    expect(() => measureLabelLayout('A', { fontProfile: profile(), fontSize: 1e308 })).toThrow(/finite/);
+    expect(() => measureLabelLayout('A', {
+      fontProfile: profile(), fontSize: 10, lineHeight: 1e308, halo: 1e308,
+    })).toThrow(/finite/);
+    expect(() => wrapLabelTextLayout('unfittable', {
+      fontProfile: profile(), maxWidth: 1, maxLines: 1, fontSize: 10,
+      minFontSize: 1, shrinkStep: 1e-300,
+    })).toThrow(/4096/);
+  });
+
+  it('wraps the full code-unit budget with linear measurement calls', () => {
+    const measure = vi.fn(profile().measure);
+    const result = wrapLabelTextLayout('中'.repeat(MAX_LABEL_CODE_POINTS), {
+      fontProfile: { ...profile(), measure }, maxWidth: 100000, maxLines: 2, fontSize: 10,
+    });
+    expect(result.truncated).toBe(false);
+    expect(measure.mock.calls.length).toBeLessThan(MAX_LABEL_CODE_POINTS * 4);
+  });
+
   it('bounds the rendered ascent and descent in the measured box', () => {
     const layout = measureLabelLayout('Ag', { fontProfile: profile(), fontSize: 12 });
     expect(layout.height).toBeGreaterThanOrEqual(layout.ascent - layout.descent);
     expect(layout.baselineOffset).toBeGreaterThanOrEqual(layout.ascent);
     expect(layout.lineExtent).toBeGreaterThanOrEqual(layout.ascent - layout.descent);
+  });
+
+  it('keeps Chinese number-plus-unit tokens coherent', () => {
+    for (const [text, token] of [['面积12平方公里', '12平方公里'], ['温度25摄氏度', '25摄氏度']] as const) {
+      const result = wrapLabelTextLayout(text, {
+        fontProfile: profile(), maxWidth: 30, maxLines: 5, fontSize: 10,
+      });
+      expect(result.lines.join('')).toContain(token);
+    }
   });
 
   it('matches Python token boundaries for slash, underscore, plus and dash runs', () => {

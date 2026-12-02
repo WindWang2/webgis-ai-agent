@@ -8,9 +8,30 @@ describe('bundled label font profile', () => {
     expect(bundledLabelFontProfile.measure('学校', { fontSize: 12, letterSpacing: 0 }).width).toBeCloseTo(24, 6);
   });
 
+  it('uses the shared Unicode wide-range table for single missing glyphs', () => {
+    for (const text of ['✅', '☔', '〈', '◽']) {
+      expect(bundledLabelFontProfile.measure(text, { fontSize: 12, letterSpacing: 0 }).width).toBe(12);
+    }
+  });
+
+  it('keeps spacing combining marks required but cluster fallback coherent', () => {
+    expect(bundledLabelFontProfile.missingGlyphs?.('\u093e')).toEqual(['\u093e']);
+    expect(bundledLabelFontProfile.measure('\u093e', { fontSize: 12, letterSpacing: 0 }).width).toBeCloseTo(7.2, 6);
+    expect(bundledLabelFontProfile.measure('क\u093e', { fontSize: 12, letterSpacing: 0 }).width).toBe(12);
+  });
+
   it('collapses unsupported multi-codepoint emoji clusters to one fallback em', () => {
     for (const text of ['👩‍💻', '🇨🇳', '👍🏽']) {
       expect(bundledLabelFontProfile.measure(text, { fontSize: 12, letterSpacing: 0 }).width).toBe(12);
+    }
+  });
+
+  it('requires fallback for emoji keycap presentation sequences', () => {
+    for (const text of ['1\ufe0f\u20e3', '#\ufe0f\u20e3']) {
+      expect(bundledLabelFontProfile.missingGlyphs?.(text)).toEqual([text]);
+      const result = bundledLabelFontProfile.measure(text, { fontSize: 12, letterSpacing: 0 });
+      expect(result.width).toBe(12);
+      expect(result.fallbackUsed).toBe(true);
     }
   });
 

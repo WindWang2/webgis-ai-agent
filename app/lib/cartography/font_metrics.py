@@ -41,6 +41,11 @@ def _is_ignorable(ch: str) -> bool:
     return unicodedata.category(ch) in {"Mn", "Me", "Cf", "Cc"}
 
 
+def _requires_emoji_fallback(grapheme: str) -> bool:
+    """Combining keycap requests a glyph absent from this text-only face."""
+    return "\u20e3" in grapheme
+
+
 def iter_graphemes(text: str) -> Iterator[str]:
     """Iterate extended grapheme clusters using the standard library only.
 
@@ -71,7 +76,7 @@ def iter_graphemes(text: str) -> Iterator[str]:
                 join = True
             elif previous == "\u200d":
                 join = True
-            elif category in {"Mn", "Me"} or is_variation or is_modifier or is_tag:
+            elif category in {"Mn", "Me", "Mc"} or is_variation or is_modifier or is_tag:
                 join = True
             elif previous_tag:
                 join = True
@@ -99,13 +104,21 @@ def _validate_text_bound(text: str) -> None:
 def _unique_missing(cmap: dict[int, str], text: str, limit: int) -> tuple[str, ...]:
     missing: list[str] = []
     seen: set[str] = set()
-    for ch in text:
-        if ch.isspace() or _is_ignorable(ch) or ord(ch) in cmap or ch in seen:
+    for grapheme in iter_graphemes(text):
+        if _requires_emoji_fallback(grapheme):
+            if grapheme not in seen:
+                seen.add(grapheme)
+                missing.append(grapheme)
+                if len(missing) >= limit:
+                    break
             continue
-        seen.add(ch)
-        missing.append(ch)
-        if len(missing) >= limit:
-            break
+        for ch in grapheme:
+            if ch.isspace() or _is_ignorable(ch) or ord(ch) in cmap or ch in seen:
+                continue
+            seen.add(ch)
+            missing.append(ch)
+            if len(missing) >= limit:
+                return tuple(missing)
     return tuple(missing)
 
 
@@ -158,7 +171,9 @@ class FontProfile:
         """Whether every semantic code point in ``text`` has a cmap entry."""
         _validate_text_bound(text)
         cmap = self._authority._cmap
-        return all(ch.isspace() or _is_ignorable(ch) or ord(ch) in cmap for ch in text)
+        return not any(_requires_emoji_fallback(grapheme) for grapheme in iter_graphemes(text)) and all(
+            ch.isspace() or _is_ignorable(ch) or ord(ch) in cmap for ch in text
+        )
 
     def missing_glyphs(self, text: str, *, limit: int = MAX_MISSING_GLYPHS) -> tuple[str, ...]:
         """Unique missing code points, in encounter order, bounded by ``limit``."""
@@ -302,6 +317,8 @@ class FontMetricsAuthority:
             return profile
 
     def _advance_em(self, grapheme: str) -> float:
+        if _requires_emoji_fallback(grapheme):
+            return 1.0
         with self._lock:
             cached = self._cache_get(self._graphemes, grapheme)
             if cached is not None:
@@ -363,6 +380,8 @@ class FontMetricsAuthority:
             if result is None:
                 width = sum(self._advance_em(g) for g in clusters) * font_size
                 width += max(0, len(clusters) - 1) * letter_spacing
+                if not math.isfinite(width) or width < 0:
+                    raise ValueError("measured width must be finite and non-negative")
                 result = TextMeasurement(
                     width=round(width, 6),
                     font_size=font_size,

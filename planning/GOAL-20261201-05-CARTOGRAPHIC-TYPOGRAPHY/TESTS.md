@@ -1,6 +1,6 @@
 # Test evidence
 
-No implementation tests run yet.
+Evidence is grouped by untouched baseline, implementation slice and independent-review fix. Mock/API/browser/synthetic/real-provider lanes are labelled separately.
 
 ## Required gates
 
@@ -119,6 +119,27 @@ No baseline failures are attributed to this line. Focused implementation gates w
   acceptance corpus pin drift, `scale_portrayal_cases` missing `spec`, component
   variant v3/default template, v4 count 24 vs 23, v4 bidirectional template.
 - No new cartography failure was introduced by this line.
+
+## R2 fix verification
+
+- Backend focused typography/acceptance/G34/diagnostic-vocabulary suite: **311 passed** (exit 0).
+- Frontend focused geometry/profile/solver/SVG/PDF/print-layout/vector-export suite: **122 passed** (exit 0).
+- `NEXT_TELEMETRY_DISABLED=1 pnpm build`: webpack production compilation succeeded in 27.9s, then exit 1 at the same 3 baseline `j28-query-views.journey.ts` type errors; no new build/type errors.
+- Real Pi + controlled LLM + HTTP + real SVG/PDF/PNG after final R2 fixes: **1 passed in 24.23s**.
+- Playwright `j54-print-layout-direct.journey.ts --workers=1`: **2 passed** (light/dark mock-API browser lane).
+- Full frontend `pnpm exec vitest run --maxWorkers=1`: **53 failed, 6709 passed, 1 expected fail** across 727 files. One failure was branch-specific: the overlay test still expected the old default legend y=186 after the intentional frame enlargement to y=150. Updated that expectation to y=155 and reran the file: **18 passed**. The remaining 52 failures match the recorded untouched-baseline set (12 files / 52 tests).
+- Frontend diagnostic parity + vector export + measured solver: **36 passed** (exit 0).
+- Changed-file Ruff and ESLint: passed; `git diff --check`: passed.
+- `pnpm run typecheck`: exit 2 with the same 3 baseline errors in `e2e/journeys/j28-query-views.journey.ts:26,31,32`; no new errors.
+- `python -m mypy`: exit 1 with the same baseline error at `app/core/tenancy.py:149`; no new errors.
+- `bash scripts/ci-local.sh --fast`: exit 1 at the same 26 baseline Ruff findings in unrelated lakehouse/test files.
+- `python scripts/generate_cartographic_font_metrics.py --check`: exit 0; both manifests verified at 92,433 bytes.
+- Component catalog regeneration was inspected; only task-owned `glyph_or_sprite_missing` and `invalid_metrics` entries were retained, avoiding unrelated baseline catalog drift. Frontend registry-parity tests pass.
+- Full `pytest tests/cartography -o addopts= -q` after the preflight fix: **5 failed, 4373 passed, 6 skipped, 2 xfailed, 1 xpassed** in 151.26s. All five failures were reproduced unchanged from a clean `origin/master` archive: `scale_portrayal_cases` missing `spec`, component variant v3/default, v4 count 24 vs 23, v4 bidirectional coverage, and label-authoring effective version 2.3 vs expected 2.1.
+- API compatibility: initial run found the expected additive `SetLayoutIntent.labels` snapshot drift (0 breaking changes); refreshed only that 13-line snapshot section, then **15 passed** (exit 0).
+- Design-spec + direct-authoring regression: **110 passed** (exit 0).
+- Three-template existing save/apply typography journey: **3 passed**; each template produced real preview plus SVG/PDF/PNG with verified artifacts.
+- R2 regressions cover linear-time 16k wrapping, non-finite metrics, zero-width labels, missing-glyph stats beyond the diagnostic cap, merged label budgets, negative `maxLabels`, keycap fallback, strict PNG/PDF content gates, PDF font table/cache truthfulness, and preview/export blocking on error diagnostics.
 
 ## R1 fix verification
 

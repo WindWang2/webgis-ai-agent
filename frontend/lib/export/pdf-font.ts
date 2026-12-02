@@ -12,12 +12,19 @@
  * 模块级缓存：成功载荷只取一次；失败不缓存（瞬时失败不禁用整场 CJK 文本层）。
  */
 
+import { iterGraphemes } from '../label-geometry';
+
 export const PUBLICATION_FONT_FAMILY = 'NotoSansSC';
 export const PUBLICATION_FONT_FILE = 'NotoSansSC-Regular-subset.ttf';
 const PUBLICATION_FONT_URL = `/fonts/${PUBLICATION_FONT_FILE}`;
 const MAX_FONT_B64_BYTES = 4 * 1024 * 1024;
 const MAX_CMAP_GROUPS = 16_384;
-const IGNORABLE_COVERAGE_CHARACTER = /[\p{Mark}\p{Cf}\p{Cc}]/u;
+const IGNORABLE_COVERAGE_CHARACTER = /[\p{Mn}\p{Me}\p{Cf}\p{Cc}]/u;
+const REQUIRED_TTF_TABLES = new Set([
+  0x68656164 /* head */, 0x68686561 /* hhea */, 0x686d7478 /* hmtx */,
+  0x6d617870 /* maxp */, 0x6c6f6361 /* loca */, 0x676c7966 /* glyf */,
+  0x636d6170 /* cmap */, 0x6e616d65 /* name */, 0x706f7374 /* post */,
+]);
 
 let cachedB64: string | null | undefined;
 let cachedCoverageB64: string | null = null;
@@ -47,6 +54,41 @@ export async function loadPublicationFontB64(): Promise<string | null> {
   return result;
 }
 
+function validateTrueTypeTables(bytes: Uint8Array): void {
+  if (bytes.length < 12 || readU32(bytes, 0) !== 0x00010000) {
+    throw new Error('unsupported font format');
+  }
+  const tableCount = readU16(bytes, 4);
+  if (tableCount < 1 || tableCount > 4096) throw new Error('font table budget exceeded');
+  const directoryEnd = 12 + tableCount * 16;
+  if (directoryEnd > bytes.length) throw new Error('truncated font directory');
+  const tables = new Map<number, { offset: number; length: number }>();
+  for (let table = 0; table < tableCount; table += 1) {
+    const cursor = 12 + table * 16;
+    const tag = readU32(bytes, cursor);
+    const length = readU32(bytes, cursor + 12);
+    const offset = readU32(bytes, cursor + 8);
+    if (offset < directoryEnd || offset + length > bytes.length) throw new Error('invalid font table bounds');
+    tables.set(tag, { offset, length });
+  }
+  for (const tag of REQUIRED_TTF_TABLES) {
+    if (!tables.has(tag)) throw new Error('required TrueType table missing');
+  }
+  const head = tables.get(0x68656164)!;
+  const maxp = tables.get(0x6d617870)!;
+  const loca = tables.get(0x6c6f6361)!;
+  if (head.length < 54 || maxp.length < 6) throw new Error('truncated TrueType metrics');
+  const glyphCount = readU16(bytes, maxp.offset + 4);
+  const longLoca = readU16(bytes, head.offset + 50) === 1;
+  const expectedLocaBytes = (glyphCount + 1) * (longLoca ? 4 : 2);
+  if (glyphCount < 1 || loca.length < expectedLocaBytes) throw new Error('invalid glyph loca table');
+  if (tables.get(0x676c7966)!.length < 1) throw new Error('empty glyf table');
+}
+
+function invalidateCachedFont(fontB64: string): void {
+  if (cachedB64 === fontB64) cachedB64 = undefined;
+}
+
 async function loadUncached(): Promise<string | null> {
   try {
     if (typeof fetch !== 'function') return null;
@@ -54,9 +96,13 @@ async function loadUncached(): Promise<string | null> {
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
     // TTF 魔数校验（0x00010000）—— 防止把 404 HTML 当字体塞进 VFS。
-    if (buf.byteLength < 12) return null;
+    if (buf.byteLength < 12 || buf.byteLength > MAX_FONT_B64_BYTES) return null;
     const magic = new DataView(buf).getUint32(0);
     if (magic !== 0x00010000 && magic !== 0x74727565 /* 'true' */) return null;
+    const bytes = new Uint8Array(buf);
+    // jsPDF can only register complete TrueType/glyf fonts. A valid cmap alone
+    // does not prove that the remaining required tables are present or bounded.
+    validateTrueTypeTables(bytes);
     const b64 = arrayBufferToBase64(buf);
     // Magic alone accepts truncated/corrupt fixtures. Parse the Unicode cmap
     // before caching so a bad proxy response cannot poison the whole session.
@@ -220,16 +266,25 @@ export function publicationGlyphCoverage(
   try {
     const ranges = coverageRanges(fontB64);
     const missing: string[] = [];
-    const seen = new Set<number>();
-    for (const character of text) {
-      const codePoint = character.codePointAt(0)!;
-      if (seen.has(codePoint) || /\s/u.test(character)
-        || IGNORABLE_COVERAGE_CHARACTER.test(character) || rangeContains(ranges, codePoint)) continue;
-      seen.add(codePoint);
-      missing.push(character);
+    const seen = new Set<string>();
+    for (const grapheme of iterGraphemes(text)) {
+      if (grapheme.includes('\u20e3')) {
+        if (!seen.has(grapheme)) {
+          seen.add(grapheme);
+          missing.push(grapheme);
+        }
+      } else {
+        for (const character of grapheme) {
+          const codePoint = character.codePointAt(0)!;
+          if (seen.has(character) || /\s/u.test(character)
+            || IGNORABLE_COVERAGE_CHARACTER.test(character) || rangeContains(ranges, codePoint)) continue;
+          seen.add(character);
+          missing.push(character);
+        }
+      }
       if (missing.length >= limit) break;
     }
-    return { status: missing.length ? 'missing' : 'verified', missing };
+    return { status: missing.length ? 'missing' : 'verified', missing: missing.slice(0, limit) };
   } catch {
     return { status: 'unverified', missing: [] };
   }
@@ -275,12 +330,14 @@ export function ensurePublicationFont(
       // Real jsPDF stores Unicode metrics as an object; a swallowed parse
       // failure leaves it absent. Either form proves registration, not glyph coverage.
       if (!unicode || (typeof unicode !== 'boolean' && typeof unicode !== 'object')) {
+        invalidateCachedFont(fontB64);
         doc.setFont('helvetica', 'normal');
         return false;
       }
     }
     return true;
   } catch {
+    invalidateCachedFont(fontB64);
     // A partially selected custom font must not leak into the fallback path.
     try { doc.setFont('helvetica', 'normal'); } catch { /* keep original failure */ }
     return false;

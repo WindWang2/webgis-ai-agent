@@ -428,11 +428,20 @@ _ALIGNMENTS = {"start", "center", "end", "left", "right"}
 _BASELINES = {"alphabetic", "top", "middle", "bottom", "hanging", "ideographic"}
 _OPEN_PUNCTUATION = frozenset("（《「『【〔〈“‘([{")
 _CLOSE_PUNCTUATION = frozenset("，。、；：？！）》」』】〕〉”’…,.!?;:%‰°℃℉")
+_CJK_UNITS = (
+    "平方公里", "平方千米", "平方米", "公顷", "公里", "千米", "厘米", "毫米",
+    "摄氏度", "千克", "公斤", "吨", "秒", "分钟", "小时", "天", "月", "年",
+    "人", "所", "户", "元", "亿元", "万元", "百分比", "％",
+)
+_CJK_UNIT_PATTERN = "|".join(re.escape(unit) for unit in _CJK_UNITS)
 _NUMBER_OR_UNIT_RE = re.compile(
-    r"[+-]?(?:\d+(?:[.,]\d+)*)(?:\s*(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*))?\Z"
+    rf"[+-]?(?:\d+(?:[.,]\d+)*)(?:\s*(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*|{_CJK_UNIT_PATTERN}))?\Z"
 )
 _BARE_NUMBER_RE = re.compile(r"[+-]?(?:\d+(?:[.,]\d+)*)\Z")
-_UNIT_RE = re.compile(r"(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*)\Z")
+_UNIT_RE = re.compile(rf"(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*|{_CJK_UNIT_PATTERN})\Z")
+_CJK_NUMBER_UNIT_RE = re.compile(
+    rf"[+-]?(?:\d+(?:[.,]\d+)*)\s*(?:{_CJK_UNIT_PATTERN})"
+)
 _WORD_RE = re.compile(
     r"[+-]?(?:\d+(?:[.,]\d+)*)(?:[%‰°℃℉]|[A-Za-zµμ]+[0-9]*)?"
     r"|[^\W\d_]+(?:[-'’][^\W\d_]+)*[0-9]*"
@@ -501,7 +510,10 @@ class _PackedLine:
 
 
 def _is_wide_grapheme(grapheme: str) -> bool:
-    return any(unicodedata.east_asian_width(ch) in {"W", "F"} for ch in grapheme)
+    return any(
+        unicodedata.east_asian_width(ch) in {"W", "F"} or ord(ch) >= 0x1F000
+        for ch in grapheme
+    )
 
 
 def _tokenize_paragraph(paragraph: str, base: int) -> List[_Token]:
@@ -515,6 +527,13 @@ def _tokenize_paragraph(paragraph: str, base: int) -> List[_Token]:
     cursor = 0
     while cursor < len(graphemes):
         grapheme, start, end = graphemes[cursor]
+        cjk_unit_match = _CJK_NUMBER_UNIT_RE.match(paragraph, start)
+        if cjk_unit_match is not None:
+            end = cjk_unit_match.end()
+            raw.append(_Token(paragraph[start:end], base + start, base + end))
+            while cursor < len(graphemes) and graphemes[cursor][2] <= end:
+                cursor += 1
+            continue
         if grapheme.isspace():
             cursor += 1
             while cursor < len(graphemes) and graphemes[cursor][0].isspace():
@@ -597,66 +616,76 @@ def _split_long_token(
     *,
     max_width: float,
     measure,
+    letter_spacing: float,
 ) -> List[_Token]:
     """Split only an overwide Latin word, never a grapheme or number+unit."""
     if _NUMBER_OR_UNIT_RE.fullmatch(token.text):
         return [token]
     pieces: List[_Token] = []
     current = ""
+    current_width = 0.0
     current_start = token.start
     offset = 0
     for grapheme in iter_graphemes(token.text):
-        if current and measure(current + grapheme) > max_width + 1e-6:
+        grapheme_width = measure(grapheme)
+        candidate_width = current_width + (letter_spacing if current else 0.0) + grapheme_width
+        if current and candidate_width > max_width + 1e-6:
             pieces.append(_Token(current, current_start, token.start + offset))
             current = ""
+            current_width = 0.0
             current_start = token.start + offset
+            candidate_width = grapheme_width
         current += grapheme
+        current_width = candidate_width
         offset += len(grapheme)
     if current:
         pieces.append(_Token(current, current_start, token.end))
     return pieces or [token]
 
 
-def _pack_tokens(tokens: Sequence[_Token], *, max_width: float, measure) -> List[_PackedLine]:
+def _pack_tokens(
+    tokens: Sequence[_Token], *, max_width: float, measure, letter_spacing: float,
+) -> List[_PackedLine]:
     lines: List[_PackedLine] = []
     current: List[_Token] = []
-    current_text = ""
+    current_width = 0.0
 
     def flush() -> None:
-        nonlocal current, current_text
+        nonlocal current, current_width
         if current:
             lines.append(_PackedLine(tuple(current), current[0].start, current[-1].end))
             current = []
-            current_text = ""
+            current_width = 0.0
 
     for token in tokens:
+        token_width = measure(token.text)
         if token.text.isspace():
-            if current_text and measure(current_text + token.text) <= max_width + 1e-6:
+            candidate_width = current_width + (letter_spacing if current else 0.0) + token_width
+            if current and candidate_width <= max_width + 1e-6:
                 current.append(token)
-                current_text += token.text
+                current_width = candidate_width
             else:
                 flush()
             continue
         pieces = [token]
-        if measure(token.text) > max_width + 1e-6:
-            pieces = _split_long_token(token, max_width=max_width, measure=measure)
+        if token_width > max_width + 1e-6:
+            pieces = _split_long_token(
+                token, max_width=max_width, measure=measure, letter_spacing=letter_spacing,
+            )
         for piece in pieces:
-            if not current_text:
-                if measure(piece.text) > max_width + 1e-6 and len(piece.text) > 1:
-                    # An indivisible grapheme may overflow; longer atomic tokens
-                    # (numbers/units) intentionally stay coherent and visible.
-                    pass
+            piece_width = measure(piece.text)
+            if not current:
                 current = [piece]
-                current_text = piece.text
+                current_width = piece_width
                 continue
-            candidate = current_text + piece.text
-            if measure(candidate) <= max_width + 1e-6:
+            candidate_width = current_width + letter_spacing + piece_width
+            if candidate_width <= max_width + 1e-6:
                 current.append(piece)
-                current_text = candidate
+                current_width = candidate_width
             else:
                 flush()
                 current = [piece]
-                current_text = piece.text
+                current_width = piece_width
     flush()
     return lines or [_PackedLine((), 0, 0)]
 
@@ -666,24 +695,33 @@ def _fit_prefix_tokens(
     *,
     budget: float,
     measure,
+    letter_spacing: float,
 ) -> Tuple[int, str]:
     """Consume a maximal token prefix, splitting only overwide Latin words."""
     """Return ``(omitted_source_offset, maximal_prefix)`` for a width budget."""
     omitted_offset = tokens[0].start if tokens else 0
     text = ""
+    text_width = 0.0
     for token in tokens:
+        token_width = measure(token.text)
         if token.text.isspace():
-            if text and measure(text + token.text) <= budget + 1e-6:
+            candidate_width = text_width + (letter_spacing if text else 0.0) + token_width
+            if text and candidate_width <= budget + 1e-6:
                 text += token.text
+                text_width = candidate_width
             omitted_offset = token.end
             continue
         pieces = [token]
-        if not text and measure(token.text) > budget + 1e-6:
-            pieces = _split_long_token(token, max_width=budget, measure=measure)
+        if not text and token_width > budget + 1e-6:
+            pieces = _split_long_token(
+                token, max_width=budget, measure=measure, letter_spacing=letter_spacing,
+            )
         for piece in pieces:
-            candidate = text + piece.text
-            if measure(candidate) <= budget + 1e-6:
-                text = candidate
+            piece_width = measure(piece.text)
+            candidate_width = text_width + (letter_spacing if text else 0.0) + piece_width
+            if candidate_width <= budget + 1e-6:
+                text += piece.text
+                text_width = candidate_width
                 omitted_offset = piece.end
             else:
                 return omitted_offset, text.rstrip()
@@ -710,6 +748,8 @@ def _make_layout_result(
         line, font_size=font_size, font_profile=font_profile,
         letter_spacing=letter_spacing,
     ), 6) for line in lines)
+    if any(not math.isfinite(width) or width < 0 for width in widths):
+        raise ValueError("measured line widths must be finite and non-negative")
     width = max(widths, default=0.0) + 2.0 * halo
     ascent = (font_profile.ascent / font_profile.upem * font_size
               if font_profile is not None else font_size)
@@ -717,7 +757,9 @@ def _make_layout_result(
                if font_profile is not None else 0.0)
     line_extent = max(font_size * line_height, ascent - descent)
     height = len(lines) * line_extent + 2.0 * halo
-    baseline_offset = ascent + max(0.0, (line_extent - (ascent - descent)) / 2.0)
+    baseline_offset = halo + ascent + max(0.0, (line_extent - (ascent - descent)) / 2.0)
+    if not all(math.isfinite(value) for value in (width, height, line_extent, baseline_offset)):
+        raise ValueError("measured layout geometry must be finite")
     missing = font_profile.missing_glyphs(source_text) if font_profile is not None else ()
     reasons = list(font_profile.fallback_reasons) if font_profile is not None else []
     if missing:
@@ -775,6 +817,8 @@ def _validate_layout_options(
         raise ValueError("min_font_size must be positive and no greater than font_size")
     if not math.isfinite(shrink_step) or shrink_step <= 0:
         raise ValueError("shrink_step must be finite and positive")
+    if min_font_size is not None and math.ceil((font_size - min_font_size) / shrink_step) > 4096:
+        raise ValueError("shrink_step would require more than 4096 iterations")
     if not math.isfinite(line_height) or line_height <= 0:
         raise ValueError("line_height must be finite and positive")
     if not math.isfinite(halo) or halo < 0:
@@ -847,7 +891,9 @@ def _wrap_at_size(
         if not tokens:
             packed.append(_PackedLine((), base, base + len(paragraph)))
         else:
-            packed.extend(_pack_tokens(tokens, max_width=max_width, measure=measure))
+            packed.extend(_pack_tokens(
+                tokens, max_width=max_width, measure=measure, letter_spacing=letter_spacing,
+            ))
 
     truncated = len(packed) > max_lines
     omitted_text = ""
@@ -858,7 +904,9 @@ def _wrap_at_size(
         ellipsis_width = measure(ellipsis)
         spacing_after_prefix = letter_spacing if ellipsis and tail_tokens else 0.0
         budget = max(0.0, max_width - ellipsis_width - spacing_after_prefix)
-        omitted_start, prefix = _fit_prefix_tokens(tail_tokens, budget=budget, measure=measure)
+        omitted_start, prefix = _fit_prefix_tokens(
+            tail_tokens, budget=budget, measure=measure, letter_spacing=letter_spacing,
+        )
         if not tail_tokens:
             omitted_start = tail[0].start
         omitted_text = text[omitted_start:]

@@ -6,6 +6,7 @@ synthetic and contains no production data.
 """
 from __future__ import annotations
 
+import copy
 import io
 import uuid
 import xml.etree.ElementTree as ET
@@ -262,6 +263,76 @@ async def test_measured_typography_cross_format_publication_journey(profile: str
     document = await mapspec_store.get_mapspec(session_id)
     assert document is not None
     assert int((await service.inspect(session_id))["mapspec_revision"]) == revision
+
+
+async def test_error_render_diagnostic_blocks_paper_export(monkeypatch):
+    from types import SimpleNamespace
+    from app.services import mapspec_to_svg
+
+    session_id, _revision, _count = await _seed("a4_landscape")
+    monkeypatch.setattr(mapspec_to_svg, "compile_mapspec_to_svg_detailed", lambda *args, **kwargs: SimpleNamespace(
+        diagnostics=[{"code": "invalid_metrics", "severity": "error", "detail": "label=bad"}],
+        print_layout_receipt={"status": "compiled"},
+    ))
+    preview = await service.preview(session_id, dpi=150, include_svg=False)
+    assert preview["success"] is False
+    assert preview["code"] == "RENDER_DIAGNOSTIC_BLOCKED"
+    exported = await service.submit_export(session_id, fmt="svg", dpi=150)
+    assert exported["success"] is False
+    assert exported["code"] == "RENDER_DIAGNOSTIC_BLOCKED"
+    assert exported["diagnostics"][0]["code"] == "invalid_metrics"
+
+
+@pytest.mark.parametrize("variant,title_size,subtitle_size", [
+    ("academic", 22.0, 10.0),
+    ("report", 18.0, 9.0),
+    ("presentation", 16.0, 8.0),
+])
+async def test_existing_print_template_authoring_preserves_three_typography_profiles(
+    variant: str, title_size: float, subtitle_size: float,
+):
+    """Three real templates use the existing save/apply seam, not a new library."""
+    session_id, revision, _count = await _seed("a4_landscape")
+    document = await mapspec_store.get_mapspec(session_id)
+    assert document is not None
+    plan = service.plan_of(document)
+    assert plan is not None
+    components = copy.deepcopy(plan["components"])
+    by_id = {component["id"]: component for component in components}
+    by_id["title"]["typography"]["size_pt"] = title_size
+    by_id["subtitle"]["typography"]["size_pt"] = subtitle_size
+    template_id = f"tpl:typography-{variant}"
+
+    saved = await service.apply(session_id, {"operations": [{
+        "op": "save_template", "template_id": template_id, "name": variant,
+        "paper_profile": "a4_landscape", "components": components,
+    }]}, expected_revision=revision)
+    assert saved["committed"] is True, saved
+    revision = int(saved["mutation_revision"])
+
+    changed = await service.apply(session_id, {"operations": [{
+        "op": "set_typography", "component_ids": ["title"],
+        "typography": {"size_pt": 30.0},
+    }]}, expected_revision=revision)
+    assert changed["committed"] is True, changed
+    revision = int(changed["mutation_revision"])
+
+    applied = await service.apply(session_id, {"operations": [{
+        "op": "apply_template", "template_id": template_id,
+    }]}, expected_revision=revision)
+    assert applied["committed"] is True, applied
+    inspection = await service.inspect(session_id)
+    plan_components = {item["id"]: item for item in inspection["plan"]["components"]}
+    assert plan_components["title"]["typography"]["size_pt"] == title_size
+    assert plan_components["subtitle"]["typography"]["size_pt"] == subtitle_size
+
+    preview = await service.preview(session_id, dpi=120, include_svg=True)
+    assert preview["success"] is True, preview
+    assert TITLE in _svg_text(preview["svg"])
+    for fmt in ("svg", "pdf", "png"):
+        exported = await service.submit_export(session_id, fmt=fmt, dpi=120)
+        assert exported["success"] is True, (variant, fmt, exported)
+        assert exported["verification"]["ok"] is True
 
 
 async def test_missing_glyph_is_disclosed_in_preview_and_real_artifact_evidence():

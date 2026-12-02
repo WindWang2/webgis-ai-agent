@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import struct
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Sequence, Tuple
@@ -278,6 +279,13 @@ def _checksum(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+def _positive_attr(value: Any) -> bool:
+    try:
+        return float(value) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _verify_png(data: bytes, *, require_nonblank: bool = False) -> Tuple[ArtifactCheckRow, ...]:
     rows: List[ArtifactCheckRow] = []
     sig_ok = data[:8] == b"\x89PNG\r\n\x1a\n"
@@ -293,11 +301,11 @@ def _verify_png(data: bytes, *, require_nonblank: bool = False) -> Tuple[Artifac
     else:
         rows.append(ArtifactCheckRow("png_dimensions", False, {"truncated": True}))
         return tuple(rows)
-    if width * height > 25_000_000:
+    if width * height > 32_000_000:
         rows.append(ArtifactCheckRow(
             "png_content", False,
             {"reason": "pixel_budget", "pixels": width * height},
-            severity="warning"))
+            severity="error" if require_nonblank else "warning"))
         return tuple(rows)
     try:
         import io
@@ -309,7 +317,12 @@ def _verify_png(data: bytes, *, require_nonblank: bool = False) -> Tuple[Artifac
                 "png_dpi", bool(dpi),
                 {"dpi": list(dpi) if dpi else None}, severity="warning"))
             image.thumbnail((64, 64))
-            extrema = image.convert("RGB").getextrema()
+            if image.mode in {"RGBA", "LA"} or "transparency" in image.info:
+                background = Image.new("RGBA", image.size, (255, 255, 255, 255))
+                background.alpha_composite(image.convert("RGBA"))
+                extrema = background.convert("RGB").getextrema()
+            else:
+                extrema = image.convert("RGB").getextrema()
             nonblank = any(low != high for low, high in extrema)
             rows.append(ArtifactCheckRow(
                 "png_nonblank", nonblank,
@@ -317,11 +330,12 @@ def _verify_png(data: bytes, *, require_nonblank: bool = False) -> Tuple[Artifac
                 severity="error" if require_nonblank else "warning"))
     except Exception as exc:  # noqa: BLE001 — 内容无法验证时披露，不伪造通过
         rows.append(ArtifactCheckRow(
-            "png_content", False, {"error": str(exc)[:160]}, severity="warning"))
+            "png_content", False, {"error": str(exc)[:160]},
+            severity="error" if require_nonblank else "warning"))
     return tuple(rows)
 
 
-def _verify_svg(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
+def _verify_svg(data: bytes, *, require_nonblank: bool = False) -> Tuple[ArtifactCheckRow, ...]:
     rows: List[ArtifactCheckRow] = []
     if len(data) > _SVG_PARSE_MAX_BYTES:
         rows.append(ArtifactCheckRow(
@@ -396,6 +410,29 @@ def _verify_svg(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
         "svg_text_evidence", bool(text_nodes),
         {"text_nodes": len(text_nodes), "font_families": font_families[:16]},
         severity="warning"))
+    renderable = 0
+    for element in root.iter():
+        tag = str(element.tag).rsplit("}", 1)[-1]
+        if tag == "text":
+            renderable += int(bool("".join(element.itertext()).strip()))
+        elif tag in {"path", "polyline", "polygon"}:
+            renderable += int(bool(str(element.get("d") or element.get("points") or "").strip()))
+        elif tag in {"circle", "ellipse"}:
+            renderable += int(_positive_attr(element.get("r") or element.get("rx")))
+        elif tag == "line":
+            renderable += int(
+                (element.get("x1"), element.get("y1")) != (element.get("x2"), element.get("y2"))
+            )
+        elif tag in {"image", "use"}:
+            renderable += int(bool(str(element.get("href") or element.get("{http://www.w3.org/1999/xlink}href") or "").strip()))
+        elif tag == "rect":
+            fill = str(element.get("fill") or "black").strip().lower()
+            has_size = _positive_attr(element.get("width")) and _positive_attr(element.get("height"))
+            renderable += int(has_size and fill not in {"none", "white", "#fff", "#ffffff", "transparent"})
+    rows.append(ArtifactCheckRow(
+        "svg_content_present", renderable > 0,
+        {"renderable_elements": renderable},
+        severity="error" if require_nonblank else "warning"))
     return tuple(rows)
 
 
@@ -442,6 +479,7 @@ def _verify_pdf(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
         text_chars = 0
         image_objects = 0
         content_bytes = 0
+        painting_ops = 0
         for page in reader.pages[:8]:  # 有界文本抽样（前 8 页）
             try:
                 extracted = page.extract_text() or ""
@@ -451,7 +489,22 @@ def _verify_pdf(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
             try:
                 contents = page.get_contents()
                 if contents is not None:
-                    content_bytes += len(contents.get_data())
+                    content_data = contents.get_data()
+                    content_bytes += len(content_data)
+                    try:
+                        from pypdf.generic import ContentStream
+
+                        operators = ContentStream(contents, reader).operations
+                        painting_ops += sum(
+                            1 for _operands, operator in operators
+                            if operator in {b"Tj", b"TJ", b"Do", b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*", b"sh"}
+                        )
+                    except Exception:  # noqa: BLE001 — 回退到去注释后的有界扫描
+                        stripped = re.sub(rb"%[^\r\n]*", b"", content_data)
+                        painting_ops += len(re.findall(
+                            rb"(?<!\S)(?:Tj|TJ|Do|S|s|f|F|f\*|B|B\*|b|b\*|sh)(?!\S)",
+                            stripped,
+                        ))
             except Exception:  # noqa: BLE001 — 内容流不可读按 0 计
                 pass
             try:
@@ -465,9 +518,9 @@ def _verify_pdf(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
             except Exception:  # noqa: BLE001 — 资源不可读按 0 计
                 pass
         rows.append(ArtifactCheckRow(
-            "pdf_content_present", text_chars > 0 or image_objects > 0 or content_bytes > 0,
+            "pdf_content_present", text_chars > 0 or painting_ops > 0,
             {"text_chars": text_chars, "image_objects": image_objects,
-             "content_bytes": content_bytes}))
+             "content_bytes": content_bytes, "painting_ops": painting_ops}))
         rows.append(ArtifactCheckRow(
             "pdf_text_layer", text_chars > 0,
             {"text_chars": text_chars,
@@ -501,7 +554,7 @@ def verify_export_artifact(
     if format_ == "png":
         rows = _verify_png(data, require_nonblank=require_nonblank)
     elif format_ == "svg":
-        rows = _verify_svg(data)
+        rows = _verify_svg(data, require_nonblank=require_nonblank)
     elif format_ == "pdf":
         rows = _verify_pdf(data)
     else:

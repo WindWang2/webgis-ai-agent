@@ -54,6 +54,10 @@ def test_cmap_coverage_and_bounded_missing_glyph_report() -> None:
     assert not profile.has_glyph("😀")
     assert not profile.has_glyph("𠀀")  # Ext-B is intentionally absent.
     assert profile.missing_glyphs("A中😀😀𠀀") == ("😀", "𠀀")
+    assert not profile.has_glyph("1\ufe0f\u20e3")
+    assert profile.missing_glyphs("1\ufe0f\u20e3") == ("1\ufe0f\u20e3",)
+    assert profile.measure("1\ufe0f\u20e3", font_size=10).width == 10
+    assert profile.measure("1\ufe0f\u20e3", font_size=10).fallback_used is True
     distinct_missing = "".join(chr(0x1F600 + i) for i in range(MAX_MISSING_GLYPHS + 5))
     report = profile.missing_glyphs(distinct_missing)
     assert len(report) == MAX_MISSING_GLYPHS

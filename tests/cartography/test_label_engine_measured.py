@@ -46,6 +46,47 @@ def test_measured_profile_reports_missing_glyphs_without_silent_tofu() -> None:
     assert result.stats["missing_glyph_labels"] == 1
 
 
+def test_zero_width_measured_line_label_is_suppressed_without_crashing() -> None:
+    payload = LabelEngineInput(
+        features=[LabelFeature(
+            id="zero", text="\u0301", kind="line",
+            geometry=[[0.0, 0.0], [100.0, 0.0]], font_size=12,
+        )],
+        viewport=[-10.0, -10.0, 110.0, 10.0],
+        typography_profile="bundled-noto-v1",
+    )
+    result = solve_labels(payload)
+    assert result.suppressed[0].reason == "zero_metrics"
+
+
+def test_missing_glyph_stat_counts_beyond_diagnostic_cap() -> None:
+    features = [
+        LabelFeature(
+            id=f"emoji-{index:03d}", text="学校😀", kind="point",
+            geometry=[[float(index % 20) * 10, float(index // 20) * 10]],
+        )
+        for index in range(200)
+    ]
+    result = solve_labels(LabelEngineInput(
+        features=features, viewport=[-50, -50, 250, 150],
+        typography_profile="bundled-noto-v1",
+    ))
+    assert len(result.diagnostics) == 128
+    assert result.stats["missing_glyph_labels"] == 200
+
+
+def test_invalid_measured_metrics_are_typed_suppressions() -> None:
+    result = solve_labels(_line_input("学校", profile="bundled-noto-v1").model_copy(
+        update={"features": [LabelFeature(
+            id="bad", text="学校", kind="point", geometry=[[0.0, 0.0]],
+            font_size=1e308,
+        )]},
+    ))
+    assert result.suppressed[0].reason == "invalid_metrics"
+    assert result.diagnostics[0]["code"] == "invalid_metrics"
+    assert result.stats["invalid_metric_labels"] == 1
+
+
 def test_requested_font_failure_is_typed_and_never_falls_back_to_estimates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

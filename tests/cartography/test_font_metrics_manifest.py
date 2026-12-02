@@ -20,6 +20,7 @@ def test_metrics_manifest_is_reproducible() -> None:
         capture_output=True,
         text=True,
     )
+    assert MANIFEST.read_bytes() == (ROOT / "frontend/lib/label-font-metrics.v1.json").read_bytes()
 
 
 def test_manifest_advances_match_python_font_profile() -> None:

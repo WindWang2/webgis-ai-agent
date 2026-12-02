@@ -90,6 +90,23 @@ export interface CollisionPlacement {
   conflict?: boolean;
 }
 
+export type CollisionDiagnostic =
+  | {
+      code: 'missing_glyphs';
+      severity: 'warning';
+      labelId: string;
+      layerId?: string;
+      glyphs: string[];
+      fallbackUsed: boolean;
+    }
+  | {
+      code: 'invalid_metrics';
+      severity: 'error';
+      labelId: string;
+      layerId?: string;
+      message: string;
+    };
+
 export interface CollisionSolution {
   placements: CollisionPlacement[];
   /** W2.1：obstacle_hits/obstacles_truncated 仅在传入非空障碍时携带
@@ -104,15 +121,9 @@ export interface CollisionSolution {
     pinned_obstacle_overlaps?: number;
     pinned_offscreen?: number;
     missing_glyph_labels?: number;
+    invalid_metric_labels?: number;
   };
-  diagnostics?: Array<{
-    code: 'missing_glyphs';
-    severity: 'warning';
-    labelId: string;
-    layerId?: string;
-    glyphs: string[];
-    fallbackUsed: boolean;
-  }>;
+  diagnostics?: CollisionDiagnostic[];
   budgetExceeded: boolean;
 }
 
@@ -178,6 +189,7 @@ export function solveExportLabels(
     placements.push({ id: f.id, x: f.x, y: f.y, angle: 0, status: 'suppressed', reason: 'hidden_by_user' });
   }
 
+  if (!Number.isInteger(maxLabels) || maxLabels < 0) throw new Error('maxLabels must be a non-negative integer');
   const budgetExceeded = autoOrdered.length > maxLabels;
   const gated = autoOrdered.slice(0, maxLabels);
   for (const f of autoOrdered.slice(maxLabels)) {
@@ -209,24 +221,40 @@ export function solveExportLabels(
     });
 
   const diagnostics: NonNullable<CollisionSolution['diagnostics']> = [];
+  let missingGlyphLabels = 0;
+  const invalidMetricLabels = new Set<CollisionLabel>();
   const dimensions = (label: CollisionLabel): [number, number] => {
     if (!measured) return estimateLabelBox(label.text, label.fontSize);
-    const layout = measureLabelLayout(label.text, {
-      ...measured,
-      fontSize: label.fontSize,
-      letterSpacing: label.letterSpacing ?? measured.letterSpacing,
-      lineHeight: label.lineHeight ?? measured.lineHeight,
-      halo: label.halo ?? measured.halo,
-      rotationDeg: 0,
-    });
-    if (layout.missingGlyphs.length && diagnostics.length < 128) {
-      diagnostics.push({
-        code: 'missing_glyphs', severity: 'warning', labelId: label.id,
-        layerId: label.layerId, glyphs: layout.missingGlyphs,
-        fallbackUsed: layout.fallbackUsed,
+    try {
+      const layout = measureLabelLayout(label.text, {
+        ...measured,
+        fontSize: label.fontSize,
+        letterSpacing: label.letterSpacing ?? measured.letterSpacing,
+        lineHeight: label.lineHeight ?? measured.lineHeight,
+        halo: label.halo ?? measured.halo,
+        rotationDeg: 0,
       });
+      if (layout.missingGlyphs.length) {
+        missingGlyphLabels += 1;
+        if (diagnostics.length < 128) {
+          diagnostics.push({
+            code: 'missing_glyphs', severity: 'warning', labelId: label.id,
+            layerId: label.layerId, glyphs: layout.missingGlyphs,
+            fallbackUsed: layout.fallbackUsed,
+          });
+        }
+      }
+      return [layout.width, layout.height];
+    } catch (error) {
+      invalidMetricLabels.add(label);
+      if (diagnostics.length < 128) {
+        diagnostics.push({
+          code: 'invalid_metrics', severity: 'error', labelId: label.id,
+          message: error instanceof Error ? error.message.slice(0, 160) : 'invalid measured metrics',
+        });
+      }
+      return [0, 0];
     }
-    return [layout.width, layout.height];
   };
 
   const pinnedPrepared: Array<{ f: CollisionLabel; w: number; h: number }> = [];
@@ -239,6 +267,10 @@ export function solveExportLabels(
       continue;
     }
     const [w, h] = dimensions(f);
+    if (w <= 0 || h <= 0) {
+      placements.push({ id: f.id, x: f.x, y: f.y, angle: 0, status: 'suppressed', reason: invalidMetricLabels.has(f) ? 'invalid_metrics' : 'zero_metrics' });
+      continue;
+    }
     pinnedPrepared.push({ f, w, h });
   }
 
@@ -250,6 +282,10 @@ export function solveExportLabels(
       continue;
     }
     const [w, h] = dimensions(f);
+    if (w <= 0 || h <= 0) {
+      placements.push({ id: f.id, x: f.x, y: f.y, angle: 0, status: 'suppressed', reason: invalidMetricLabels.has(f) ? 'invalid_metrics' : 'zero_metrics' });
+      continue;
+    }
     prepared.push({ f, w, h });
   }
 
@@ -373,7 +409,8 @@ export function solveExportLabels(
   }
 
   if (measured) {
-    stats.missing_glyph_labels = diagnostics.filter((item) => item.code === 'missing_glyphs').length;
+    stats.missing_glyph_labels = missingGlyphLabels;
+    stats.invalid_metric_labels = invalidMetricLabels.size;
   }
 
   return {
