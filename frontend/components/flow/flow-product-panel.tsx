@@ -40,6 +40,7 @@ import {
 } from '@/lib/mapspec/session-cursor';
 import { commitMapSpecMutation, newMutationId, refreshMapSpecAfterExternalMutation } from '@/lib/mapspec/user-mutation';
 import { compileMapSpecToSvg } from '@/lib/mapspec-compiler/mapspec-to-svg';
+import { sanitizeSvgForInnerHTML } from '@/lib/mapspec-compiler/sanitize-svg';
 import { describeApiError } from '@/lib/api/transport';
 import { getSelection, subscribeSelection } from '@/lib/selection/selection-store';
 import { devOnly } from '@/lib/utils/logger';
@@ -194,7 +195,7 @@ export function FlowProductPanel() {
           ]);
           if (!guard.isCurrent()) return;
           const previewSpec = buildPreviewMapSpec(fragment, edgeGeo, nodeGeo);
-          setSvg({ status: 'done', markup: compileMapSpecToSvg(previewSpec, { width: 560, height: 360, targetDpi: 72 }) });
+          setSvg({ status: 'done', markup: sanitizeSvgForInnerHTML(compileMapSpecToSvg(previewSpec, { width: 560, height: 360, targetDpi: 72 })) });
         }
       } catch (err) {
         if (!guard.isCurrent()) return;
