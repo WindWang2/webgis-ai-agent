@@ -44,6 +44,13 @@ describe('measured label typography', () => {
     })).toThrow(/4096/);
   });
 
+  it('normalizes CRLF metadata in direct measurement', () => {
+    const result = measureLabelLayout('A\r\nB', { fontProfile: profile() });
+    expect(result.lines).toEqual(['A', 'B']);
+    expect(result.visibleText).toBe('A\nB');
+    expect(result.sourceText).toBe('A\r\nB');
+  });
+
   it('wraps the full code-unit budget with linear measurement calls', () => {
     const measure = vi.fn(profile().measure);
     const result = wrapLabelTextLayout('中'.repeat(MAX_LABEL_CODE_POINTS), {

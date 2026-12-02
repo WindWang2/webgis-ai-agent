@@ -853,7 +853,7 @@ def measure_label_layout(
     if not math.isfinite(letter_spacing):
         raise ValueError("letter_spacing must be finite")
     return _make_layout_result(
-        text, text.split("\n"), font_size=font_size, line_height=line_height,
+        text, re.split(r"\r\n|\r|\n", text), font_size=font_size, line_height=line_height,
         letter_spacing=letter_spacing, halo=halo, rotation_deg=rotation_deg,
         alignment=alignment, baseline=baseline, font_profile=font_profile,
     )
