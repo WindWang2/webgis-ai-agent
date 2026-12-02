@@ -123,7 +123,9 @@ R3（复核 R2 后 delta）：PASS-WITH-NOTES —— R2 项全部确认 FIXED；
 mint 前比对权威声明 sha 与现算磁盘 digest，不符或 detail 已判 mismatch → 409，
 并让聚焦成员 detail 携带完整证据（回归 `test_pre_mint_corruption_rejected`）。
 
-R4（复核 R3 修复 delta）：最终判定见 REVIEW.md（冻结 HEAD 前置条件）。
+R4（复核 R3 修复 delta）：进行中 —— 若 PR 创建时仍未返回，正文按实披露；
+R1–R3 已覆盖全部先前 delta，R3 修复 delta 自带回归测试（
+`test_pre_mint_corruption_rejected`）并通过冻结 HEAD 全量门禁。
 
 ## 风险 / 未完成
 
