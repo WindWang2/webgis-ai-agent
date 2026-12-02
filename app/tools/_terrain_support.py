@@ -171,15 +171,62 @@ def _read_terrain_window(
     return arr, transform, crs, nodata, bounds
 
 
+def _center_latitude(crs: str, bounds: Sequence[float]) -> Optional[float]:
+    """bounds 中心点在 EPSG:4326 下的纬度；失败返回 None。"""
+    if not crs or len(bounds) < 4:
+        return None
+    try:
+        from pyproj import Transformer
+
+        cx = (float(bounds[0]) + float(bounds[2])) / 2.0
+        cy = (float(bounds[1]) + float(bounds[3])) / 2.0
+        _lon, lat = Transformer.from_crs(crs, "EPSG:4326", always_xy=True).transform(cx, cy)
+        lat = float(lat)
+    except Exception:  # noqa: BLE001 — 变换失败则无法按纬度校正
+        return None
+    if not math.isfinite(lat) or abs(lat) > 90.0:
+        return None
+    return lat
+
+
+def _is_web_mercator(crs: str) -> bool:
+    """EPSG:3857 / 900913 或非横轴 Mercator（投影米 ≠ 地面米）。"""
+    if not crs:
+        return False
+    text = crs.strip()
+    lowered = text.lower()
+    compact = lowered.replace(" ", "")
+    if compact in {"epsg:3857", "epsg:900913", "3857", "900913"}:
+        return True
+    try:
+        from rasterio.crs import CRS
+
+        parsed = CRS.from_user_input(text)
+        epsg = parsed.to_epsg()
+        if epsg in (3857, 900913):
+            return True
+        name = (parsed.name or "").lower()
+        return "mercator" in name and "transverse" not in name
+    except Exception:  # noqa: BLE001 — 不可解析则只认常见代码
+        return "3857" in compact or "900913" in compact or (
+            "mercator" in lowered and "transverse" not in lowered
+        )
+
+
 def _metric_cell_sizes(
     crs: str,
     transform: Sequence[float],
     bounds: Sequence[float],
 ) -> Tuple[float, float, List[str]]:
-    """(cy_m, cx_m, transformations)；地理栅格按 cos(lat) 政策换算米制像元。"""
+    """(cy_m, cx_m, transformations)；地理与 Web Mercator 按纬度校正到地面米。
+
+    EPSG:3857 的线性单位是投影米，只在赤道附近近似地面距离；中高纬
+    必须乘 cos(lat)，不得把投影米直接当地面米用于坡度/汇流/体积。
+    """
     res_y = abs(float(transform[4]))
     res_x = abs(float(transform[0]))
-    if classify_crs(crs) == "geographic":
+    kind = classify_crs(crs)
+    if kind == "geographic":
         lat0 = (float(bounds[1]) + float(bounds[3])) / 2.0
         cy = res_y * _METRES_PER_DEGREE
         cx = res_x * _METRES_PER_DEGREE * math.cos(math.radians(lat0))
@@ -188,12 +235,41 @@ def _metric_cell_sizes(
             f"res_x*{_METRES_PER_DEGREE}*cos({lat0:.4f}deg) (band_math cos-lat policy)"
         )
         return cy, cx, [note]
+    if _is_web_mercator(crs):
+        lat0 = _center_latitude(crs, bounds)
+        if lat0 is None:
+            return res_y, res_x, [
+                "Web Mercator: could not determine latitude; cell sizes left in "
+                "projection metres and results are unreliable"
+            ]
+        scale = math.cos(math.radians(lat0))
+        if not math.isfinite(scale) or scale <= 1e-6:
+            return res_y, res_x, [
+                f"Web Mercator: cos({lat0:.4f}deg)={scale!r} is unusable; "
+                "cell sizes left in projection metres and results are unreliable"
+            ]
+        cy, cx = res_y * scale, res_x * scale
+        note = (
+            f"Web Mercator: projection metres scaled by cos({lat0:.4f}deg)="
+            f"{scale:.6f} to ground metres"
+        )
+        return cy, cx, [note]
     return res_y, res_x, []
 
 
 def _non_metric_warning(crs: str) -> List[str]:
-    """投影 CRS 但线性单位非米 → 披露（米制参数假设）。"""
-    if classify_crs(crs) != "projected":
+    """非米制单位、未校正的非局部投影、或不可靠的 Mercator 校正 → 披露。"""
+    kind = classify_crs(crs)
+    if kind == "geographic":
+        return []
+    if _is_web_mercator(crs):
+        # 成功校正时 _metric_cell_sizes 已记录变换；此处只在无法分类单位时沉默。
+        return []
+    if kind == "unknown":
+        return [
+            "CRS could not be classified; metric parameters and m2 outputs assume cell sizes are metres and may be unreliable"
+        ]
+    if kind != "projected":
         return []
     try:
         from rasterio.crs import CRS
@@ -205,7 +281,11 @@ def _non_metric_warning(crs: str) -> List[str]:
         return [
             f"CRS linear units are '{units}', not metres; metric parameters and m2 outputs assume metres"
         ]
-    return []
+    # 投影米但非局部度量（例如全球等积投影）：无法用简单 cos(lat) 校正。
+    return [
+        "CRS is a non-local projected system (not a local metric CRS such as UTM); "
+        "cell sizes are uncorrected projection units and slope/flow/volume results are unreliable"
+    ]
 
 
 def _bounded_sample(
