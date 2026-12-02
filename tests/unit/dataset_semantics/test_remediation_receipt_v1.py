@@ -52,12 +52,20 @@ class TestStatusTable:
         assert _converge_status(
             before_gate="degraded", after_gate="blocked",
             unresolved_codes=[]) == STATUS_UNRESOLVED
+        # 无正向改进证据 → unresolved（R1 修复：不再一律 partial）。
         assert _converge_status(
             before_gate="degraded", after_gate="degraded",
-            unresolved_codes=[]) == STATUS_PARTIALLY_RESOLVED
+            unresolved_codes=[]) == STATUS_UNRESOLVED
+        assert _converge_status(
+            before_gate="degraded", after_gate="degraded",
+            unresolved_codes=[], resolved_codes=["x"]) == STATUS_PARTIALLY_RESOLVED
+        assert _converge_status(
+            before_gate="degraded", after_gate="degraded",
+            unresolved_codes=[], issues_improved=True) == STATUS_PARTIALLY_RESOLVED
         assert _converge_status(
             before_gate="degraded", after_gate="ready",
-            unresolved_codes=["null_heavy_field"]) == STATUS_PARTIALLY_RESOLVED
+            unresolved_codes=["null_heavy_field"],
+            resolved_codes=["other"]) == STATUS_PARTIALLY_RESOLVED
 
 
 class TestResolvedPath:
@@ -182,5 +190,57 @@ class TestDescriptorMinting:
             assert receipt.status == STATUS_RESOLVED  # 主裁决不受铸造失败影响
             assert not receipt.descriptor_minted
             assert receipt.descriptor_error
+        finally:
+            reset_dataset_semantic_store()
+
+
+class TestReceiptHonestyFields:
+    @pytest.mark.asyncio
+    async def test_plan_id_and_truncated_codes(self):
+        codes = [f"code_{i}" for i in range(20)]
+        receipt = await build_remediation_receipt(
+            original_payload=_payload(null_value=True),
+            repaired_payload=_payload(null_value=False),
+            operations=["filter_null"],
+            issue_codes=codes,
+            plan_id="plan-abc",
+        )
+        d = receipt.to_bounded_dict()
+        assert d["plan_id"] == "plan-abc"
+        assert d["codes_truncated"] is True
+        assert len(d["addressed_codes"]) == 16
+        # 收敛用全集：未列出的 addressed 码同样参与 resolved 判定。
+        assert set(receipt.resolved_codes) == set(codes)
+
+    @pytest.mark.asyncio
+    async def test_no_improvement_is_unresolved(self):
+        # 修复前后完全一致（无 addressed、无改进）→ unresolved。
+        receipt = await build_remediation_receipt(
+            original_payload=_payload(null_value=True),
+            repaired_payload=_payload(null_value=True),
+            operations=["make_valid"],
+        )
+        assert receipt.status == STATUS_UNRESOLVED
+
+    @pytest.mark.asyncio
+    async def test_descriptor_stored_flag(self, tmp_path, monkeypatch):
+        import app.services.dataset_semantics.store as store_mod
+        from app.services.dataset_semantics.store import (
+            DatasetSemanticStore,
+            reset_dataset_semantic_store,
+        )
+
+        store = DatasetSemanticStore(base_dir=tmp_path)
+        monkeypatch.setattr(store_mod, "_store", store)
+        try:
+            receipt = await build_remediation_receipt(
+                original_payload=_payload(null_value=True),
+                repaired_payload=_payload(null_value=False),
+                issue_codes=["null_heavy_field"],
+                session_id="sess-wp06",
+                repaired_ref="ref:repaired-1",
+            )
+            assert receipt.descriptor_minted is True
+            assert receipt.descriptor_stored is True
         finally:
             reset_dataset_semantic_store()

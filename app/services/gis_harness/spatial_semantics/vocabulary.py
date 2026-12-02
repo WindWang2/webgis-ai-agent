@@ -164,7 +164,7 @@ SSC_REASON_CODES: Dict[str, ReasonCode] = {rc.code: rc for rc in (
         "距离参数单位换算：{chain}"),
     ReasonCode(
         "SSC_DISTANCE_UNIT_INVALID", "blocking",
-        "距离参数单位（{unit}）不在词表 m/km —— 拒绝执行而非猜米"),
+        "距离参数单位（{unit}）不在词表 m/km/ft/ft_us —— 拒绝执行而非猜米"),
     ReasonCode(
         "SSC_DEGREE_DISTANCE_REQUEST", "blocking",
         "距离参数呈度级量值（≤360 且带小数）且单位未声明 —— 不得当米用，须显式单位"),

@@ -360,7 +360,7 @@ GET,/api/v1/data-quality/reports,gis:read,N,Y
 POST,/api/v1/data-quality/reports,gis:write,N,Y
 GET,/api/v1/data-quality/reports/{report_id},gis:read,N,Y
 GET,/api/v1/data-quality/rules,gis:read,N,Y
-POST,/api/v1/dataset-readiness/preflight,gis:write,N,Y
+POST,/api/v1/dataset-readiness/preflight,gis:read,N,Y
 GET,/api/v1/design-specs,gis:read,N,Y
 POST,/api/v1/design-specs,gis:write,N,Y
 GET,/api/v1/design-specs/{spec_id},gis:read,N,Y

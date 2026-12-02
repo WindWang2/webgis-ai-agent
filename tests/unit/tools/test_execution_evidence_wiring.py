@@ -172,3 +172,68 @@ class TestZonalRasterSideFacts:
     def test_unreadable_raster_is_honest_error(self, tmp_path):
         facts = _bounded_raster_side_facts(str(tmp_path / "nope.tif"), {})
         assert "error" in facts
+
+
+class TestBufferFootUnitsOracle:
+    """WP10 场景 3：ft/ft_us 缓冲半径 → 独立测地 oracle（pyproj Geod）。"""
+
+    @pytest.fixture
+    def registry(self):
+        from app.tools.registry import ToolRegistry
+        from app.tools.spatial import register_spatial_tools
+
+        r = ToolRegistry()
+        register_spatial_tools(r)
+        return r
+
+    def _point_fc(self):
+        return {
+            "type": "FeatureCollection",
+            "crs": {"type": "name", "properties": {"name": "EPSG:4326"}},
+            "features": [{"type": "Feature",
+                          "geometry": {"type": "Point",
+                                       "coordinates": [0.001, 0.001]},
+                          "properties": {}}],
+        }
+
+    def _max_radius_m(self, out: dict, center=(0.001, 0.001)) -> float:
+        from pyproj import Geod
+
+        geod = Geod(ellps="WGS84")
+        geom = out["data"]["features"][0]["geometry"]
+        ring = geom["coordinates"][0] if geom["type"] == "Polygon" else \
+            geom["coordinates"][0][0]
+        dists = [geod.inv(center[0], center[1], pt[0], pt[1])[2]
+                 for pt in ring]
+        return max(dists)
+
+    @pytest.mark.asyncio
+    async def test_buffer_1000_ft_geodesic_radius(self, registry):
+        out = await registry.dispatch(
+            "buffer_analysis",
+            {"geojson": self._point_fc(), "distance": 1000, "unit": "ft"})
+        assert out.get("success") is True, out
+        # 1000 ft = 304.8 m 精确；UTM 投影往返 + 顶点采样容差 1%。
+        radius = self._max_radius_m(out)
+        assert radius == pytest.approx(304.8, rel=0.01)
+        assert out["spatial_semantics"]["working_crs"]
+
+    @pytest.mark.asyncio
+    async def test_buffer_1000_ft_us_geodesic_radius(self, registry):
+        out = await registry.dispatch(
+            "buffer_analysis",
+            {"geojson": self._point_fc(), "distance": 1000, "unit": "ft_us"})
+        assert out.get("success") is True, out
+        # 1000 US survey ft = 1000×1200/3937 = 304.8006096... m（手算）。
+        expected = 1000 * 1200 / 3937
+        radius = self._max_radius_m(out)
+        assert radius == pytest.approx(expected, rel=0.01)
+        # 与 1000 国际英尺结果可区分（差 ~0.6 mm 级别在 1% 容差内不可辨 ——
+        # 这里只断言两单位都被接受且量值正确，区分性由 unit_authority 单测锁定）。
+
+    @pytest.mark.asyncio
+    async def test_buffer_rejects_unknown_unit(self, registry):
+        out = await registry.dispatch(
+            "buffer_analysis",
+            {"geojson": self._point_fc(), "distance": 100, "unit": "yard"})
+        assert out.get("success") is False

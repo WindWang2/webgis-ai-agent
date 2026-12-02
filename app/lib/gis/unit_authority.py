@@ -115,6 +115,10 @@ def length_conversion_chain(
     """换算链记录（值不变/单位相同时空链；格式与 spatial_semantics.units 一致）。"""
     fu = str(from_unit or "").strip()
     tu = str(to_unit or "").strip()
+    if fu not in LENGTH_TO_M:
+        _fail_closed(fu, LENGTH_UNITS)
+    if tu not in LENGTH_TO_M:
+        _fail_closed(tu, LENGTH_UNITS)
     if fu == tu:
         return []
     converted = convert_length(value, fu, tu)
@@ -142,6 +146,10 @@ def area_conversion_chain(
     """面积换算链记录（值不变/单位相同时空链）。"""
     fu = str(from_unit or "").strip()
     tu = str(to_unit or "").strip()
+    if fu not in AREA_TO_M2:
+        _fail_closed(fu, AREA_UNITS)
+    if tu not in AREA_TO_M2:
+        _fail_closed(tu, AREA_UNITS)
     if fu == tu:
         return []
     converted = convert_area(value, fu, tu)

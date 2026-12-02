@@ -607,10 +607,12 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
             "properties": {
                 "refs": {
                     "type": "array", "items": {"type": "string"},
+                    "maxItems": 16,
                     "description": "Optional session refs to inspect (default: all, bounded 16)",
                 },
                 "expected_roles": {
                     "type": "array", "items": {"type": "string"},
+                    "maxItems": 8,
                     "description": "Required data roles (subject/boundary/denominator/baseline/comparison_time/...)",
                 },
                 "analysis_kind": {
@@ -627,6 +629,9 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
                 },
             },
         },
+        # refs 是会话 ref 游标：registry 跳过透明解引用，由投影函数自行
+        # 读语义 store（跨会话 ref 由投影诚实标 not_in_session）。
+        field_extras={"refs": {"ref_cursor": True}},
         tier=1, domains=["report", "statistics"],
         tags=["readiness", "preflight", "就绪", "预检", "诊断", "数据质量"],
         side_effect="pure",
@@ -661,8 +666,9 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
 
             projection = await project_dataset_readiness(
                 session_id,
-                refs=tuple(refs or ()),
-                expected_roles=tuple(expected_roles or ()),
+                refs=tuple([str(r)[:80] for r in (refs or [])][:16]),
+                expected_roles=tuple(
+                    [str(r)[:32] for r in (expected_roles or [])][:8]),
                 analysis_kind=str(analysis_kind or ""),
                 task_scope=task_scope,
                 include_sampling=bool(include_sampling),

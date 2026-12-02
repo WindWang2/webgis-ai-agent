@@ -239,3 +239,94 @@ class TestScenario2CrsUrnForms:
         assert _crs_class("urn:ogc:def:crs:OGC:1.3:CRS84") == _crs_class(
             "OGC:CRS84")
         assert _crs_class("urn:ogc:def:crs:OGC::CRS84") == _crs_class("CRS84")
+
+
+class TestScenario4Rfc7946CrossedBbox:
+    """R1 修复：RFC 7946 倒置 bbox（west>east）不得伪报 disjoint。"""
+
+    def _desc(self, key, bbox):
+        from app.lib.gis.dataset_profile import DatasetProfile
+        from app.services.dataset_semantics import derive_descriptor
+
+        return derive_descriptor(DatasetProfile(
+            source="ref_descriptor", feature_count=1,
+            geometry_types=["Point"], crs="EPSG:4326",
+            fields={"name": "string"}, fields_status="explicit", bbox=bbox),
+            dataset_key=key,
+            features=[{"geometry": {"type": "Point",
+                                    "coordinates": [bbox[0], bbox[1]]},
+                       "properties": {"name": "a"}}])
+
+    def test_crossed_bbox_is_unverifiable(self):
+        from app.services.dataset_semantics.preflight import (
+            CODE_SPATIAL_DISJOINT,
+            preflight_multi_dataset,
+        )
+
+        a = self._desc("ref:a", [170.0, -10.0, -170.0, 10.0])  # 跨反经线
+        b = self._desc("ref:b", [175.0, -5.0, 179.0, 5.0])
+        report = preflight_multi_dataset({"a": a, "b": b})
+        assert not any(g.code == CODE_SPATIAL_DISJOINT for g in report.gaps)
+        spatial = next(c for c in report.checks
+                       if c["check"] == "spatial_overlap")
+        assert spatial["result"] == "unknown"
+
+    def test_crossed_vs_plain_still_unverifiable(self):
+        from app.services.dataset_semantics.preflight import _bbox_overlap
+
+        assert _bbox_overlap([170, -10, -170, 10], [0, 0, 1, 1]) is None
+        # 正常 bbox 的判定不受影响。
+        assert _bbox_overlap([0, 0, 1, 1], [2, 2, 3, 3]) is False
+        assert _bbox_overlap([0, 0, 1, 1], [0.5, 0.5, 2, 2]) is True
+
+
+class TestScenarioUnitFieldSemantics:
+    """R1 回归：分类/序数字段同名不产假单位缺口；数值单位冲突仍检出。"""
+
+    def _desc(self, key, fields, *, unit_overrides=None):
+        from app.lib.gis.dataset_profile import DatasetProfile
+        from app.services.dataset_semantics import derive_descriptor
+
+        feats = [
+            {"geometry": {"type": "Point", "coordinates": [104.0, 30.6]},
+             "properties": {name: (f"v{i}" if dtype == "string" else i)
+                            for name, dtype in fields.items()}}
+            for i in range(3)
+        ]
+        return derive_descriptor(
+            DatasetProfile(
+                source="ref_descriptor", feature_count=3,
+                geometry_types=["Point"], crs="EPSG:4326",
+                fields=fields,
+                numeric_fields=[n for n, t in fields.items()
+                                if t == "number"],
+                fields_status="explicit"),
+            dataset_key=key, features=feats,
+            unit_overrides=unit_overrides)
+
+    def test_same_named_categorical_fields_no_false_unit_gap(self):
+        from app.services.dataset_semantics.preflight import (
+            CODE_UNIT_UNVERIFIED,
+            preflight_multi_dataset,
+        )
+
+        a = self._desc("ref:a", {"name": "string", "type": "string"})
+        b = self._desc("ref:b", {"name": "string", "type": "string"})
+        report = preflight_multi_dataset({"a": a, "b": b})
+        assert not any(g.code == CODE_UNIT_UNVERIFIED for g in report.gaps)
+        unit_check = next(c for c in report.checks
+                          if c["check"] == "unit_consistency")
+        assert unit_check["result"] == "pass"
+
+    def test_numeric_unit_conflict_still_detected(self):
+        from app.services.dataset_semantics.preflight import (
+            CODE_UNIT_CONFLICT,
+            preflight_multi_dataset,
+        )
+
+        a = self._desc("ref:a", {"长度": "number"},
+                       unit_overrides={"长度": "meters"})
+        b = self._desc("ref:b", {"长度": "number"},
+                       unit_overrides={"长度": "feet"})
+        report = preflight_multi_dataset({"a": a, "b": b})
+        assert any(g.code == CODE_UNIT_CONFLICT for g in report.gaps)

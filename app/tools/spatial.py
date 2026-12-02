@@ -268,7 +268,9 @@ def _buffer_scientific_evidence(distance: float, unit: str, res: Any) -> Optiona
 class BufferAnalysisArgs(BaseModel):
     geojson: Any = Field(..., description="输入 GeoJSON FeatureCollection 或数据引用(ref:xxx)")
     distance: float = Field(..., gt=0, description="缓冲距离（米），必须大于0")
-    unit: str = Field("m", pattern=r"^(m|km)$", description="单位：m/km，默认m")
+    unit: str = Field(
+        "m", pattern=r"^(m|km|ft|ft_us)$",
+        description="单位：m/km/ft（国际英尺）/ft_us（US survey foot），默认m")
 
 class HeatmapDataArgs(BaseModel):
     geojson: Any = Field(..., description="输入点要素 GeoJSON 或数据引用(ref:xxx)")

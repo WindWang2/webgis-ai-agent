@@ -83,6 +83,8 @@ OVERRIDES: dict[tuple[str, str], str] = {
     ("/linked-exploration/plan-preview", "POST"): "gis:write",
     ("/linked-exploration/drill", "POST"): "gis:write",
     ("/publications/preview", "POST"): "gis:read",
+    # GOAL-20261201-02：readiness 投影是只读 POST（方法推导默认 write）。
+    ("/dataset-readiness/preflight", "POST"): "gis:read",
 }
 
 #: 域路径规则：版本归一化路径首段 → (read, write) 或固定 scope。

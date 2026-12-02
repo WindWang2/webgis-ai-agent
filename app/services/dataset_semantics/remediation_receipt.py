@@ -55,9 +55,12 @@ class RemediationReceipt:
     repaired_ref: str = ""
     repaired_descriptor_fingerprint: str = ""
     descriptor_minted: bool = False
+    descriptor_stored: bool = False
     descriptor_error: str = ""
     operations: List[str] = field(default_factory=list)
+    plan_id: str = ""
     addressed_codes: List[str] = field(default_factory=list)
+    codes_truncated: bool = False
     resolved_codes: List[str] = field(default_factory=list)
     unresolved_codes: List[str] = field(default_factory=list)
     before_gate: str = ""
@@ -84,9 +87,12 @@ class RemediationReceipt:
             "repaired_descriptor_fingerprint":
                 self.repaired_descriptor_fingerprint[:64],
             "descriptor_minted": bool(self.descriptor_minted),
+            "descriptor_stored": bool(self.descriptor_stored),
             "descriptor_error": self.descriptor_error[:200] or None,
             "operations": [str(o)[:32] for o in self.operations[:_MAX_CODES]],
+            "plan_id": self.plan_id[:64] or None,
             "addressed_codes": [str(c)[:64] for c in self.addressed_codes[:_MAX_CODES]],
+            "codes_truncated": bool(self.codes_truncated),
             "resolved_codes": [str(c)[:64] for c in self.resolved_codes[:_MAX_CODES]],
             "unresolved_codes":
                 [str(c)[:64] for c in self.unresolved_codes[:_MAX_CODES]],
@@ -128,19 +134,27 @@ def _residual_issue_dicts(profile: Any) -> List[Dict[str, str]]:
 
 
 def _converge_status(
-    *, before_gate: str, after_gate: str, unresolved_codes: Sequence[str],
+    *,
+    before_gate: str,
+    after_gate: str,
+    unresolved_codes: Sequence[str],
+    resolved_codes: Sequence[str] = (),
+    issues_improved: bool = False,
 ) -> str:
-    """再验证裁决（unknown ≠ resolved；blocked → unresolved）。"""
+    """再验证裁决（unknown ≠ resolved；blocked → unresolved）。
+
+    部分解决需要**正向改进证据**：resolved_codes 非空或问题总数下降 ——
+    修复后毫无改进时如实 unresolved（R1 修复）。
+    """
     if after_gate == "blocked":
         return STATUS_UNRESOLVED
     if after_gate == "unknown":
         return STATUS_UNRESOLVED
     if after_gate == "ready" and not unresolved_codes:
         return STATUS_RESOLVED
-    # degraded，或 ready 但 addressed 码仍有残留（不同字段复发）→ 部分解决。
-    if before_gate in ("ready",) and after_gate == "ready":
+    if resolved_codes or issues_improved:
         return STATUS_PARTIALLY_RESOLVED
-    return STATUS_PARTIALLY_RESOLVED
+    return STATUS_UNRESOLVED
 
 
 async def _mint_repaired_descriptor(
@@ -177,7 +191,7 @@ async def _mint_repaired_descriptor(
         put = await get_dataset_semantic_store().put(
             str(session_id), str(repaired_ref), descriptor)
         if not getattr(put, "ok", False):
-            return fingerprint, f"store:{getattr(put, 'reason_code', 'unknown')}"
+            return "", f"store:{getattr(put, 'reason_code', 'unknown')}"
         return fingerprint, ""
     except Exception as exc:  # noqa: BLE001 — 身份铸造失败不影响回执主裁决
         return "", str(exc)[:200]
@@ -199,11 +213,14 @@ async def build_remediation_receipt(
     crs: str = "",
 ) -> RemediationReceipt:
     """修复后同一 readiness 再验证（有界；失败如实降级为 failed 回执）。"""
+    all_addressed = [str(c)[:64] for c in (issue_codes or [])]
     receipt = RemediationReceipt(
         source_ref=str(source_ref or ""),
         repaired_ref=str(repaired_ref or ""),
         operations=[str(o)[:32] for o in (operations or [])[:_MAX_CODES]],
-        addressed_codes=[str(c)[:64] for c in (issue_codes or [])[:_MAX_CODES]],
+        plan_id=str(plan_id or "")[:64],
+        addressed_codes=all_addressed[:_MAX_CODES],
+        codes_truncated=len(all_addressed) > _MAX_CODES,
         content_digest_before=str(content_digest_before or "")[:64],
         content_digest_after=str(content_digest_after or "")[:64],
         rechecked_at=datetime.now(timezone.utc).isoformat(),
@@ -235,7 +252,7 @@ async def build_remediation_receipt(
         return receipt
 
     after_codes = _issue_codes(after_profile)
-    addressed = set(receipt.addressed_codes)
+    addressed = set(all_addressed)  # 收敛用全集；回执展示才截断
     receipt.before_gate = str(getattr(before_profile, "gate", "") or "")
     receipt.after_gate = str(getattr(after_profile, "gate", "") or "")
     receipt.before_profile_digest = str(
@@ -252,6 +269,9 @@ async def build_remediation_receipt(
         before_gate=receipt.before_gate,
         after_gate=receipt.after_gate,
         unresolved_codes=receipt.unresolved_codes,
+        resolved_codes=receipt.resolved_codes,
+        issues_improved=(
+            receipt.after_issues_total < receipt.before_issues_total),
     )
 
     # 修复产物语义身份证（best-effort；失败披露不阻断）。
@@ -261,6 +281,7 @@ async def build_remediation_receipt(
             payload=repaired_payload, crs=crs)
         receipt.repaired_descriptor_fingerprint = fp
         receipt.descriptor_minted = bool(fp)
+        receipt.descriptor_stored = bool(fp) and not err
         receipt.descriptor_error = err
     return receipt
 

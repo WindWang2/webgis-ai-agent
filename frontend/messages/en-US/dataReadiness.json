@@ -59,5 +59,18 @@
     "qualityNotRun": "Quality: not run"
   },
   "reasonCodes": "Reason codes",
-  "footer": "One verdict consumed by both the UI and the agent tools; unknown ≠ pass."
+  "footer": "One verdict consumed by both the UI and the agent tools; unknown ≠ pass.",
+  "roles": {
+    "title": "Role bindings ({{count}})",
+    "status": {
+      "bound": "Bound",
+      "bound_by_ref": "Explicitly bound",
+      "ambiguous": "Ambiguous",
+      "stale": "Stale",
+      "not_found": "Not found",
+      "not_authorized": "Not authorized",
+      "partial": "Facts incomplete",
+      "EVIDENCE_UNAVAILABLE": "Evidence unavailable"
+    }
+  }
 }

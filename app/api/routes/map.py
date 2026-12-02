@@ -602,6 +602,20 @@ async def export_map_as_vector_pdf(
                         "message": f"atlas 策略非法: {policy_err}"},
             )
 
+    # GOAL-20261201-02 WP09/F：出版前就绪披露（refs 元数据判据；fail-open，
+    # 绝不阻断导出，但 stale/missing 必须随响应与 sidecar 可见）。
+    readiness = None
+    if getattr(body, "session_id", None):
+        try:
+            from app.services.publication_export import (
+                evaluate_publication_readiness,
+            )
+
+            readiness = await evaluate_publication_readiness(
+                body.mapspec, body.session_id)
+        except Exception:  # noqa: BLE001 — 披露失败不阻断导出
+            logger.warning("[export] readiness evaluation failed", exc_info=True)
+
     try:
         result = await asyncio.wait_for(
             loop.run_in_executor(
@@ -613,6 +627,7 @@ async def export_map_as_vector_pdf(
                     target_dpi=body.target_dpi,
                     atlas=_atlas_policy,
                     page_profile=body.page_profile,
+                    readiness=readiness,
                 ),
             ),
             timeout=120.0,
@@ -654,6 +669,7 @@ async def export_map_as_vector_pdf(
             "layout_version": result.layout_version,
             "spec_fingerprint": result.spec_fingerprint,
             "constraint_layout": result.constraint_layout,
+            "readiness_disclosure": getattr(result, "readiness_disclosure", None),
             **({"atlas_pages": result.atlas_pages} if result.atlas else {}),
         }
         await asyncio.to_thread(
@@ -718,6 +734,8 @@ async def export_map_as_vector_pdf(
         "atlas": result.atlas,
         "atlas_pages": result.atlas_pages if result.atlas else None,
         "constraint_layout": result.constraint_layout,
+        # WP09/F：出版就绪披露（stale/partial/fresh/not_evaluated）。
+        "readiness_disclosure": getattr(result, "readiness_disclosure", None),
     }
 
 

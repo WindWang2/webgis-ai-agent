@@ -207,6 +207,26 @@ export function ReadinessPanel() {
         return t('verdict.unknown');
     }
   };
+  const roleStatusLabel = (status: string): string => {
+    switch (status) {
+      case 'bound':
+        return t('roles.status.bound');
+      case 'bound_by_ref':
+        return t('roles.status.bound_by_ref');
+      case 'ambiguous':
+        return t('roles.status.ambiguous');
+      case 'stale':
+        return t('roles.status.stale');
+      case 'not_found':
+        return t('roles.status.not_found');
+      case 'not_authorized':
+        return t('roles.status.not_authorized');
+      case 'partial':
+        return t('roles.status.partial');
+      default:
+        return t('roles.status.EVIDENCE_UNAVAILABLE');
+    }
+  };
   const verdictHint = (verdict: string): string => {
     switch (verdict) {
       case 'ready':
@@ -312,6 +332,42 @@ export function ReadinessPanel() {
                         : '',
                     }}
                   />
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {(projection.roles ?? []).length > 0 && (
+            <div>
+              <p className="text-caption text-ink-muted">
+                {t('roles.title', { count: (projection.roles ?? []).length })}
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {(projection.roles ?? []).map((role, i) => (
+                  <li
+                    key={`${String(role.role)}-${i}`}
+                    className="flex items-center justify-between gap-2 rounded-sm border border-edge-subtle bg-surface-sunken px-2 py-1 text-micro"
+                  >
+                    <span className="truncate text-ink-secondary">
+                      {String(role.role ?? '')}
+                      {role.ref_id ? (
+                        <span className="ml-1 font-mono text-ink-muted">
+                          {String(role.ref_id).slice(0, 24)}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span
+                      className={
+                        role.status === 'bound' || role.status === 'bound_by_ref'
+                          ? 'text-status-success'
+                          : role.status === 'stale' || role.status === 'partial'
+                            ? 'text-status-warn'
+                            : 'text-status-critical'
+                      }
+                    >
+                      {roleStatusLabel(String(role.status ?? ''))}
+                    </span>
+                  </li>
                 ))}
               </ul>
             </div>

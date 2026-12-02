@@ -150,3 +150,17 @@ class TestCrsAxisMapping:
         assert length_unit_from_crs_axis_name("degree") is None
         assert length_unit_from_crs_axis_name("ghorp") is None
         assert length_unit_from_crs_axis_name("") is None
+
+
+class TestChainFailClosed:
+    def test_chain_rejects_unknown_even_when_units_equal(self):
+        with pytest.raises(ValueError):
+            length_conversion_chain(1, "parsec", "parsec")
+        with pytest.raises(ValueError):
+            area_conversion_chain(1, "football", "football")
+
+    def test_parse_uses_single_rounding_authority_path(self):
+        from fractions import Fraction
+
+        got = parse_length_expression("50 ft_us")[2]
+        assert got == float(Fraction(50 * 1200, 3937))

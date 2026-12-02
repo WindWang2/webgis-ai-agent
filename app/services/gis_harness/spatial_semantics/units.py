@@ -92,10 +92,11 @@ def parse_distance_expression(
     else:
         value = float(m.group("value"))
         unit = _UNIT_ALIASES[m.group("unit").lower()]
-    value_m = value * DISTANCE_UNIT_TO_M[unit]
+    value_m = convert_length(value, unit, "m")
     chain: List[str] = []
     if unit != "m":
-        chain.append(f"{value}{unit}→{value_m}m(factor={DISTANCE_UNIT_TO_M[unit]:g})")
+        chain.append(
+            f"{value}{unit}→{value_m}m(factor={float(LENGTH_TO_M[unit]):g})")
     return value, unit, value_m, chain
 
 
@@ -135,7 +136,12 @@ def convert_area(value: float, from_unit: str, to_unit: str) -> float:
 def area_conversion_chain(
     value: float, from_unit: str, to_unit: str,
 ) -> List[str]:
-    """面积换算链记录（值不变时空链）。"""
+    """面积换算链记录（值不变时空链；词表外仍 fail-closed）。"""
+    if from_unit not in AREA_UNIT_FACTORS or to_unit not in AREA_UNIT_FACTORS:
+        raise ValueError(
+            f"面积单位越词表: {from_unit!r}→{to_unit!r}"
+            f"（词表 {AREA_UNIT_VOCABULARY}）"
+        )
     if from_unit == to_unit:
         return []
     converted = convert_area(value, from_unit, to_unit)

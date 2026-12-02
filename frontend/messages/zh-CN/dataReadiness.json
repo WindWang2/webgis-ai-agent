@@ -59,5 +59,18 @@
     "qualityNotRun": "质量：未运行"
   },
   "reasonCodes": "原因码",
-  "footer": "同一份裁决由普通界面与 Agent 工具共同消费；unknown ≠ 通过。"
+  "footer": "同一份裁决由普通界面与 Agent 工具共同消费；unknown ≠ 通过。",
+  "roles": {
+    "title": "角色绑定（{{count}}）",
+    "status": {
+      "bound": "已绑定",
+      "bound_by_ref": "显式绑定",
+      "ambiguous": "歧义",
+      "stale": "已过期",
+      "not_found": "未找到",
+      "not_authorized": "未授权",
+      "partial": "证据不全",
+      "EVIDENCE_UNAVAILABLE": "证据不可用"
+    }
+  }
 }

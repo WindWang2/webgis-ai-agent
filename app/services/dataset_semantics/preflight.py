@@ -163,6 +163,10 @@ def _bbox_overlap(a: Optional[List[float]], b: Optional[List[float]]) -> Optiona
     # task_scope 同款防御；descriptor 校验器已关闭持久化面）。
     if not all(_math.isfinite(v) for v in af + bf):
         return None
+    # RFC 7946 §5.2：跨反经线 bbox 以 west > east 表达（如 [170,-10,-170,10]）。
+    # 倒置区间无法用朴素比较判定 —— 直接不可判（R1 修复：避免伪 disjoint）。
+    if af[0] > af[2] or bf[0] > bf[2]:
+        return None
     overlaps = not (af[0] > bf[2] or bf[0] > af[2] or af[1] > bf[3] or bf[1] > af[3])
     if overlaps:
         return True

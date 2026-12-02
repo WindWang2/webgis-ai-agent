@@ -65,6 +65,15 @@ function projection(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function projectionWithRoles() {
+  return projection({
+    verdict: 'unknown',
+    roles: [
+      { role: 'boundary', status: 'stale', ref_id: 'ref:data-bounds', reason_code: 'ROLE_BINDING_STALE' },
+    ],
+  });
+}
+
 describe('ReadinessPanel', () => {
   beforeEach(() => {
     mockFetch.mockReset();
@@ -131,6 +140,15 @@ describe('ReadinessPanel', () => {
       resolveFn(projection());
     });
     await waitFor(() => expect(screen.getByText('verdict.gaps')).toBeTruthy());
+  });
+
+  it('renders role binding status (stale cannot hide behind ready)', async () => {
+    mockFetch.mockResolvedValue(projectionWithRoles());
+    render(<ReadinessPanel />);
+    await waitFor(() => expect(screen.getByText('verdict.unknown')).toBeTruthy());
+    expect(screen.getByText('roles.title:{"count":1}')).toBeTruthy();
+    expect(screen.getByText('roles.status.stale')).toBeTruthy();
+    expect(screen.getByText('boundary')).toBeTruthy();
   });
 
   it('refresh button is a real button (keyboard reachable)', async () => {

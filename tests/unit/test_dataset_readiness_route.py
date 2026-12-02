@@ -114,3 +114,37 @@ async def test_agent_tool_matches_route_projection(seeded):
     assert out["refs"][0]["ref"] == proj["refs"][0]["ref"]
     assert out["evidence_tiers"] == proj["evidence_tiers"]
     assert out["version"] == proj["version"]
+
+
+@pytest.mark.asyncio
+async def test_agent_tool_explicit_ref_is_not_dereferenced(seeded):
+    """P1 回归：refs 是 ref 游标 —— registry 不得把 ref: 透明解引用成载荷。"""
+    from app.tools.registry import ToolRegistry
+    from app.tools.semantic_tools import register_semantic_tools
+
+    registry = ToolRegistry()
+    register_semantic_tools(registry)
+    out = await registry.dispatch(
+        "inspect_dataset_readiness",
+        {"refs": [seeded["ref"]]},
+        session_id=seeded["sid"])
+    assert out["success"] is True, out
+    assert [r["ref"] for r in out["refs"]] == [seeded["ref"]]
+    assert out["refs"][0]["read_status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_agent_tool_foreign_ref_reports_not_in_session(seeded):
+    """P1 回归：跨会话 ref → not_in_session（不是 registry 解引用报错）。"""
+    from app.tools.registry import ToolRegistry
+    from app.tools.semantic_tools import register_semantic_tools
+
+    registry = ToolRegistry()
+    register_semantic_tools(registry)
+    out = await registry.dispatch(
+        "inspect_dataset_readiness",
+        {"refs": ["ref:another-session-secret"]},
+        session_id=seeded["sid"])
+    assert out["success"] is True, out
+    assert out["refs"][0]["read_status"] == "not_in_session"
+    assert out["verdict"] == "unknown"

@@ -264,3 +264,89 @@ class TestPerformanceBudget:
         # 3 refs（含 1k 特征）有界抽样：单次 <10s（profile 是 O(n) 单趟）。
         assert elapsed < 10.0, f"sampling projection too slow: {elapsed:.2f}s"
         assert proj.evidence_tiers["quality"] == "bounded_sample"
+
+
+class TestRoleAndTruncationConvergence:
+    """R1 修复回归：角色状态参与收敛；显式 refs 不误报截断；抽样跳过降级。"""
+
+    def test_converge_table_role_statuses(self):
+        from app.services.dataset_semantics.readiness_projection import (
+            VERDICT_GAPS,
+            VERDICT_READY,
+            VERDICT_UNKNOWN,
+            ReadinessRef,
+            _converge_verdict,
+        )
+
+        ok_ref = ReadinessRef(ref="ref:a", read_status="ok")
+        assert _converge_verdict(
+            refs=[ok_ref], preflight_verdict="compatible",
+            role_statuses=["bound"]) == VERDICT_READY
+        assert _converge_verdict(
+            refs=[ok_ref], preflight_verdict="compatible",
+            role_statuses=["stale"]) == VERDICT_UNKNOWN
+        assert _converge_verdict(
+            refs=[ok_ref], preflight_verdict="compatible",
+            role_statuses=["partial"]) == VERDICT_UNKNOWN
+        assert _converge_verdict(
+            refs=[ok_ref], preflight_verdict="compatible",
+            role_statuses=["ambiguous"]) == VERDICT_GAPS
+        assert _converge_verdict(
+            refs=[ok_ref], preflight_verdict="compatible",
+            role_statuses=["not_found"]) == VERDICT_GAPS
+        assert _converge_verdict(
+            refs=[ok_ref], preflight_verdict="compatible",
+            role_statuses=[], sampling_requested=True,
+            sampling_skipped=2) == VERDICT_UNKNOWN
+        assert _converge_verdict(
+            refs=[ok_ref], preflight_verdict="compatible",
+            role_statuses=[], truncated_refs=3) == VERDICT_UNKNOWN
+
+    @pytest.mark.asyncio
+    async def test_stale_role_binding_downgrades_ready(self, seeded, monkeypatch):
+        """recorded 指纹 ≠ 当前 → 绑定 stale → verdict 不得 ready。"""
+        import app.services.dataset_semantics.qualification_bridge as qb
+
+        async def _stale_expected(_sid):
+            return {seeded["refs"]["boundary"]: "dsd-v1:" + "0" * 64}
+
+        monkeypatch.setattr(qb, "recorded_fingerprints", _stale_expected)
+        proj = await project_dataset_readiness(
+            seeded["sid"],
+            expected_roles=({"role": "boundary",
+                             "geometry_kinds": ["polygon"]},))
+        d = proj.to_bounded_dict()
+        statuses = {r.get("status") for r in (d["roles"] or [])}
+        assert "stale" in statuses
+        assert d["verdict"] != VERDICT_READY
+
+    @pytest.mark.asyncio
+    async def test_explicit_refs_not_counted_as_truncation(self, seeded):
+        """20 个会话 refs + 显式请求 2 个 → truncation 不误报。"""
+        extra_refs = []
+        for i in range(18):
+            ref = await seeded["sdm"].store(seeded["sid"], _fc())
+            await seeded["store"].put(
+                seeded["sid"], ref, _desc(ref))
+            extra_refs.append(ref)
+        requested = [seeded["refs"]["schools"], seeded["refs"]["boundary"]]
+        proj = await project_dataset_readiness(
+            seeded["sid"], refs=requested)
+        d = proj.to_bounded_dict()
+        assert d["truncated_refs"] == 0
+        assert "REFS_TRUNCATED" not in d["reason_codes"]
+        assert {r["ref"] for r in d["refs"]} == set(requested)
+        assert d["verdict"] == VERDICT_READY
+
+    @pytest.mark.asyncio
+    async def test_sampling_skip_blocks_ready(self, seeded):
+        ids = []
+        for i in range(6):
+            ref = await seeded["sdm"].store(seeded["sid"], _fc())
+            await seeded["store"].put(seeded["sid"], ref, _desc(ref))
+            ids.append(ref)
+        proj = await project_dataset_readiness(
+            seeded["sid"], include_sampling=True)
+        d = proj.to_bounded_dict()
+        assert d["sampling_skipped_refs"] > 0
+        assert d["verdict"] != VERDICT_READY

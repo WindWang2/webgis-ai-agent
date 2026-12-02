@@ -158,23 +158,53 @@ def _ref_facts(record: Any) -> ReadinessRef:
     return facts
 
 
+#: 角色绑定状态分级（被要求角色）：可信 / 结构性缺口 / 证据不可信。
+_ROLE_TRUSTED = frozenset({"bound", "bound_by_ref"})
+_ROLE_GAP_STATUSES = frozenset(
+    {"not_found", "ambiguous", "not_authorized"})
+_ROLE_UNKNOWN_STATUSES = frozenset(
+    {"stale", "partial", "EVIDENCE_UNAVAILABLE"})
+
+
 def _converge_verdict(
-    *, refs: Sequence[ReadinessRef], preflight_verdict: str,
+    *,
+    refs: Sequence[ReadinessRef],
+    preflight_verdict: str,
+    role_statuses: Sequence[str] = (),
+    sampling_skipped: int = 0,
+    sampling_requested: bool = False,
+    truncated_refs: int = 0,
 ) -> str:
-    """投影便捷聚合（确定性；权威细粒度仍读 preflight/refs）。"""
+    """投影便捷聚合（确定性；权威细粒度仍读 preflight/refs/roles）。
+
+    R1 修复（P1）：required 角色绑定状态参与收敛 —— ``verdict=ready``
+    不得与 stale/partial/ambiguous 并存（dispatch gate 对 stale 是 BLOCK，
+    投影面必须同向）。缺口 > 证据不足 > ready。
+    """
     if any(r.read_status in ("corrupt", "unsupported") for r in refs):
         return VERDICT_BLOCKED
     if any(r.quality_gate == "blocked" for r in refs):
         return VERDICT_BLOCKED
-    if preflight_verdict == "gaps":
+    statuses = {str(s) for s in role_statuses if s}
+    if preflight_verdict == "gaps" or (statuses & _ROLE_GAP_STATUSES):
         return VERDICT_GAPS
     if preflight_verdict == "unknown":
         return VERDICT_UNKNOWN
     if any(r.read_status != "ok" for r in refs):
         return VERDICT_UNKNOWN
+    if statuses & _ROLE_UNKNOWN_STATUSES:
+        return VERDICT_UNKNOWN
+    if role_statuses and not statuses <= _ROLE_TRUSTED:
+        # 未知角色状态（未来词表扩展）同样不宣称 ready。
+        return VERDICT_UNKNOWN
     if any(r.quality_gate in ("degraded", "unknown") for r in refs):
         return VERDICT_GAPS if any(
             r.quality_gate == "degraded" for r in refs) else VERDICT_UNKNOWN
+    if sampling_requested and sampling_skipped > 0:
+        # 请求了抽样但部分 ref 未抽样 —— 证据不完整不得 ready。
+        return VERDICT_UNKNOWN
+    if truncated_refs > 0:
+        return VERDICT_UNKNOWN
     return VERDICT_READY
 
 
@@ -213,7 +243,7 @@ async def project_dataset_readiness(
     session_id: str,
     *,
     refs: Sequence[str] = (),
-    expected_roles: Sequence[str] = (),
+    expected_roles: Sequence[Any] = (),
     analysis_kind: str = "",
     task_scope: Optional[Dict[str, Any]] = None,
     include_sampling: bool = False,
@@ -260,9 +290,16 @@ async def project_dataset_readiness(
         return projection
 
     by_ref = {str(getattr(r, "ref_id", "") or ""): r for r in records}
-    projection.truncated_refs = int(getattr(records, "truncated_refs", 0) or 0)
 
     requested_refs = [str(r)[:80] for r in refs]
+    if requested_refs:
+        # R1 修复（P2）：显式 refs 模式下 requested 全部优先进入证据集
+        # （preferred_refs 排序 + max_refs=16 ≥ refs 上限）—— 对该请求的
+        # 证据是完整的，会话中未请求的其它 ref 不计截断。
+        projection.truncated_refs = 0
+    else:
+        projection.truncated_refs = int(
+            getattr(records, "truncated_refs", 0) or 0)
     # 显式 refs 请求：只投影被请求的 ref（不把会话内其它数据混进回答）；
     # 缺省（refs 空）= 会话内全部语义记录。
     selected = ([by_ref[r] for r in requested_refs if r in by_ref]
@@ -288,26 +325,40 @@ async def project_dataset_readiness(
         for r in projection.refs
         if r.ref in by_ref and by_ref[r.ref].descriptor is not None
     }
+    role_statuses: List[str] = []
     if expected_roles:
         try:
             from app.services.gis_harness.workflow_schema import (
                 DataRoleRequirement,
             )
 
-            reqs = [
-                DataRoleRequirement(role=str(role)[:32])
-                for role in list(expected_roles)[:MAX_PROJECTION_ROLES]
-            ]
-            binding = await session_role_binding(session_id, reqs)
+            # 角色需求可以是角色名字符串，或 dict（role + geometry_kinds 等
+            # 判据字段 —— 仅内部/REST 高阶调用；工具面仍字符串）。
+            reqs = []
+            for role in list(expected_roles)[:MAX_PROJECTION_ROLES]:
+                if isinstance(role, dict):
+                    allowed_fields = set(DataRoleRequirement.model_fields)
+                    reqs.append(DataRoleRequirement(**{
+                        k: v for k, v in role.items()
+                        if k in allowed_fields
+                    }))
+                else:
+                    reqs.append(DataRoleRequirement(role=str(role)[:32]))
+            # R1 修复（P2）：显式 refs 模式下角色绑定同样限定在被请求的
+            # refs 内 —— 不允许"问 A 却用 B 的证据"。
+            binding = await session_role_binding(
+                session_id, reqs,
+                allowed_refs=requested_refs or None)
+            bindings = list(getattr(binding, "bindings", None) or [])
             projection.roles = [
-                b.to_bounded_dict()
-                for b in (getattr(binding, "bindings", None) or [])[
-                    :MAX_PROJECTION_ROLES]
+                b.to_bounded_dict() for b in bindings[:MAX_PROJECTION_ROLES]
             ]
+            role_statuses = [
+                str(getattr(b, "status", "") or "") for b in bindings]
             role_evidence = role_qualification_evidence(binding)
             if role_evidence:
                 datasets = role_evidence
-            for b in (getattr(binding, "bindings", None) or []):
+            for b in bindings:
                 code = str(getattr(b, "reason_code", "") or "")
                 if code and code not in projection.reason_codes:
                     projection.reason_codes.append(code)
@@ -315,6 +366,7 @@ async def project_dataset_readiness(
             logger.warning(
                 "[ReadinessProjection] role binding failed: %s", exc)
             projection.reason_codes.append("ROLE_BINDING_UNAVAILABLE")
+            role_statuses = ["EVIDENCE_UNAVAILABLE"]
 
     # 多数据预检 —— analysis_kind/task_scope 显式下传（修复休眠判据）。
     try:
@@ -324,7 +376,10 @@ async def project_dataset_readiness(
 
         report = preflight_multi_dataset(
             datasets,
-            expected_roles=tuple(str(r)[:32] for r in expected_roles),
+            expected_roles=tuple(
+                str(r.get("role", ""))[:32] if isinstance(r, dict)
+                else str(r)[:32]
+                for r in expected_roles),
             analysis_kind=str(analysis_kind or ""),
             task_scope=task_scope,
         )
@@ -347,11 +402,17 @@ async def project_dataset_readiness(
     preflight_verdict = str(
         (projection.preflight or {}).get("verdict", "unknown"))
     projection.verdict = _converge_verdict(
-        refs=projection.refs, preflight_verdict=preflight_verdict)
-    if projection.truncated_refs and projection.verdict == VERDICT_READY:
-        # 未投影的 ref 可能藏缺口 —— 证据不完整不得宣称 ready。
-        projection.verdict = VERDICT_UNKNOWN
-        projection.reason_codes.append("REFS_TRUNCATED")
+        refs=projection.refs,
+        preflight_verdict=preflight_verdict,
+        role_statuses=role_statuses,
+        sampling_requested=bool(include_sampling),
+        sampling_skipped=projection.sampling_skipped_refs,
+        truncated_refs=projection.truncated_refs,
+    )
+    if projection.truncated_refs and projection.verdict != VERDICT_READY:
+        # 未投影的 ref 可能藏缺口 —— 披露原因码（verdict 已由收敛降级）。
+        if "REFS_TRUNCATED" not in projection.reason_codes:
+            projection.reason_codes.append("REFS_TRUNCATED")
     projection.reason_codes = projection.reason_codes[:MAX_REASON_CODES]
     return projection
 

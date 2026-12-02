@@ -1430,7 +1430,9 @@ async def evaluate_publication_readiness(
             disclosure["verdict"] = "partial"
         else:
             disclosure["verdict"] = "fresh"
-        disclosure["evaluated"] = True
+        # evaluated 仅当至少一个 ref 源被实际对账（全 not_ref 不算评估）。
+        disclosure["evaluated"] = bool(
+            [e for e in entries if e["status"] != "not_ref"])
         return disclosure
     except Exception as exc:  # noqa: BLE001 — 披露失败不阻断出版
         logger.warning(
@@ -1736,7 +1738,8 @@ def _render_publication_pdf(
         raster_layers=raster_layers_summary,
         readiness_disclosure=(readiness if isinstance(readiness, dict)
                               else {"version": "publication-readiness.v1",
-                                    "evaluated": False,
+                                    "evaluated": False, "sources": [],
+                                    "stale_sources": [], "missing_sources": [],
                                     "verdict": "not_evaluated"}),
     )
 
