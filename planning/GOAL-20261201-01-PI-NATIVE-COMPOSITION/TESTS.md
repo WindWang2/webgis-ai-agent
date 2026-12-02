@@ -96,3 +96,23 @@ PI_JOURNEY_E2E=1 JWT_SECRET_KEY=ci-test-secret-key-32-chars-ok LLM_API_KEY=test-
   carto-ir golden、maplibre-mock-surface(coverage 下 15s 超时)、
   map-render-work-count、changed-lanes j51 未登记 —— 均既有）。
 - 测试数差 +6 = 本线新增 reducer/组件用例 6 项；通过数差 +6，无既有测试回归。
+
+## `scripts/ci-local.sh --fast`（2026-12-02，本线 HEAD）
+
+EXIT=1，止于第一步 ruff —— 25 个既有错误（与 clean base `bdda4a03c` 同命令
+同集合：tests/unit/lib/test_medoid_composite.py 等 F401/未使用导入；本线文件 0 错）。
+后续步骤单独执行记录：mypy（既有 tenancy 1 error）、debt ratchet（既有）、
+dependency bounds（既有）、eslint（0）、typecheck（仅既有 j28）、vitest
+（52 failed / 6661 passed；失败集合 ≡ clean base，新增 6 测试全过）。
+
+## 邻接真实 vendor 旅程回归
+
+- `test_pi_capability_epoch_journey.py` + `test_pi_g29_runtime_interaction_journeys.py`
+  （`PI_JOURNEY_E2E=1`，串行）：**2 passed / 39.9s** —— 邻接交互与代际线无回归。
+- `test_pi_stub_llm_journeys.py`（独跑）：**1 passed / 37.4s**。
+- `test_pi_continuation_journeys.py`：本线 FAILED（KA 自动压缩断言：
+  `sse_compaction_lines=0` 且 compaction_facts 空）。**clean base 同命令复现失败**
+  （`LLM_CONTEXT_WINDOW=24000 LLM_MODEL=stub-model PI_JOURNEY_E2E=1`，
+  `/tmp/base-check-20261202-b`，338s，同一断言同一 `checkpoint_id` 前缀）→ 既有
+  master 失败（自动压缩阈值未触发，与数据集/估算体量相关），非本线引入；
+  CI 不跑该 opt-in 车道。本线改动不触碰 compaction/context 路径。
