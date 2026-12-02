@@ -22,7 +22,8 @@
 - 基线 master：`bdda4a03cf8b36a0ab260bb83ac9573dc59d0096`
 - vendor/pi pin：`fb0fe823539f6d04850f6e34748c01f01f212e1f`（未改）
 - 分支：`zcode/goal-gis-semantic-readiness-20261201-20261201T162524Z`
-- 终态 HEAD：见 PR 提交
+- 终态 HEAD：`e2bba82748ec3f6d6a339aeac312cfb7135fc6f8`（R2 修复后；若
+  再有小修以 PR 最新提交为准）
 
 ## 复用 / 排重 / 主权边界
 
@@ -97,7 +98,19 @@ vitest 51 项。
   in/foreign-ref dispatch；series manifest/QA + vector-pdf 响应/sidecar；
   角色状态参与收敛 + UI 角色区）；P2 四条（显式 ref 截断、角色作用域、
   RFC 7946 倒置 bbox、ft/ft_us buffer 端到端 + 测地 oracle）；P3 批量。
-- **R2**（第二次独立复核）：见 planning/REVIEW.md（待补最终结论）。
+- **R2**（第二次独立复核）：R1 的 3 个 P1 与 P2 修复全部 VERIFIED-FIXED；
+  发现 1 项 P2（角色证据 >16 refs 未优先读取）+ P3 若干，已在 e2bba8274
+  修复并补回归（含 series PDF 落盘 checksum 既有缺陷，立即修复因它阻断
+  就绪 manifest 落地路径）。终审复核见 planning/REVIEW.md。
+
+## 与其他开放 PR 的集成注意
+
+- #2316 共享 `app/main.py` 路由注册与 `frontend/lib/i18n/messages.ts` namespace
+  注册（均为 append；合并后跑一次 typecheck/i18n key-completeness）。
+- #2317/#2318 共享生成物 `tests/quality/snapshots/openapi.json`、
+  `docs/dev/endpoint-scope-matrix.csv`、`docs/integration/ownership.json`
+  （adr_watermark）—— 合并后按仓内脚本重生成并取 watermark 最大值。
+- #2314（属性表）无文件交集。
 
 ## 风险 / 未完成
 
