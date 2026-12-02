@@ -16,7 +16,7 @@ Agent tools `webgis_method_experiment_prediction_{plan,execute,status,cancel,com
 ## Baseline / final / Pi
 
 - Baseline: `origin/master@bdda4a03cf8b36a0ab260bb83ac9573dc59d0096`
-- Final: `2a92ae7da` (reviewed code at `fc35d16eb`; final commit records R4 evidence and final test/PR status)
+- Final: reviewed code at `fc35d16eb`; branch HEAD includes review evidence and an upstream-master reconciliation (`5f04a7447`).
 - Pi: `vendor/pi@fb0fe823539f6d04850f6e34748c01f01f212e1f` (`v1.7.0`), unchanged; protocol floor remains v1.5.1.
 - Branch: `zcode/goal-spatial-prediction-workbench-20261201-20261202A`
 - Worktree: `/home/kevin/projects/webgis/webgis-spatial-prediction-workbench-20261202A`
@@ -43,6 +43,7 @@ Passed:
 - Real registered regression-kriging representative chain → **1 passed**.
 - Real five-method experiment→adoption→GeoTIFF matrix and durable-job→MapSpec→PNG tile journey: **6 passed**.
 - Prediction jobs/routes/compare/core targeted suites: all passed after R1/R2 fixes.
+- Upstream-master reconciliation: prediction + RK + API docs/compatibility + endpoint-scope gates → **135 passed**; only generated-file conflicts, regenerated from merged code.
 - Scientific/raster regression lane: **482 passed / 1 failed**; the mixed-map export gradient failure reproduces identically on clean baseline.
 - `pytest tests/test_api_docs_drift.py tests/quality/test_api_compatibility.py --no-cov -q` → **18 passed**.
 - `pytest tests/benchmarks/test_prediction_surface_perf.py -m perf --no-cov -q -s` → **7 passed**.
