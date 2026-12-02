@@ -70,6 +70,13 @@ def test_wrapping_uses_linear_measurement_calls_at_the_text_budget(
     assert calls < MAX_MEASURE_CODE_POINTS * 4
 
 
+def test_explicit_measurement_normalizes_crlf_metadata_across_twins(profile) -> None:
+    layout = measure_label_layout("A\r\nB", font_profile=profile)
+    assert layout.lines == ("A", "B")
+    assert layout.visible_text == "A\nB"
+    assert layout.source_text == "A\r\nB"
+
+
 def test_measured_vertical_box_contains_ascent_and_descent(profile) -> None:
     layout = measure_label_layout("Ag", font_size=12, font_profile=profile)
     assert layout.height >= layout.ascent - layout.descent
