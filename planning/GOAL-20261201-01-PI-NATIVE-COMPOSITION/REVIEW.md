@@ -45,3 +45,24 @@ Reviewer 必须核验：
 - [ ] 邻接：`tests/unit -k pi_`（既有 4 失败已复现）；`test_pi_stub_llm_journeys`（串行独跑）
 - [ ] `git diff --check` / `git status` / `git fetch origin --prune` 排重
 - [ ] PR：body 填最终 SHA/测试数字，`gh pr create --base master`
+
+## R1 findings（独立 reviewer，2026-12-02，冻结于 272ebba56 + planning）
+
+- P0：无。P1：无。
+- P2-1 事件泵代理身份 race（webgis_execute → 误判 mutating）→ **已修**（9f25a0f98）：
+  按 event.args.toolName 解析真实身份；不可解析跳过，HTTP 权威裁决。
+- P2-2 journal 重建误报 incomplete（vendor 内置父无 journal 行）→ **已修**：
+  turn_ended 判定 settled，占位不闭合不计 incomplete；新增 settled 字段。
+- P2-3 顶层叶子也挂 composition:{depth:0}（违反逐字节兼容）→ **已修**：仅嵌套/
+  有子节点的父行产生组合键。
+- P2-4 契约/DECISIONS 与 provisional 实现矛盾 → **已修**（文档以实现为准）。
+- P3-1 composition_detail 死代码 → **已删**（D7 修订为既有事件重建）。
+- P3-2 receipts docstring 收缩序 → **已修**。
+- P3-3 节点帽误拒顶层 → **已修**：逐出最老终态；顶层永不因节点帽被拒。
+- P3-4 截断 key 不一致 → **已修**：全量 id 统一 key（截断键会父子前缀碰撞）。
+- P3-5 blocked 误报 mutating → **已修**：NESTED_TOOL_BLOCKED + typed reasons。
+- P3-6 输入闸早退不记账 → **已修**：gate 拒绝即 complete(failed)。
+
+## R2（复核 R1 修复 + 新增 diff）
+
+（待执行：reviewer 复核 9f25a0f98）

@@ -43,3 +43,11 @@
 | 3 | J4 收紧为 ==1 锁定幂等 | journeys 1 passed（65s） | PASS | — |
 | 3 | 前端全量 test:ci | 52 failed / 6661 passed（两轮一致；失败 12 文件均非本线文件） | 待 base 对照 | 后台 base 运行 |
 | 3 | R1 独立审查启动 | 运行中 | — | 修复 findings → R2 |
+
+## 第四轮（R1 修复）
+
+| 轮 | 改动 | 验证 | 结果 |
+|---|---|---|---|
+| 4 | R1 独立审查（0 P0/P1；4 P2 + 6 P3 全部成立）| reviewer 短批 60 passed | 记录 REVIEW.md |
+| 4 | 修复：代理身份解析、journal settled、顶层叶子零组合键、provisional 文档、删死代码、节点帽逐出、全量 key、blocked typed 原因、输入闸记账 | 97 passed；composition journeys 1 passed（41.6s）；邻接 stub/epoch/g29 3 passed（64s） | 9f25a0f98 |
+| 4 | R2 复核（同一 reviewer 续用上下文）| 运行中 | — |

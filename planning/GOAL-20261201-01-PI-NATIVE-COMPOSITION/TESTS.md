@@ -116,3 +116,11 @@ dependency bounds（既有）、eslint（0）、typecheck（仅既有 j28）、v
   `/tmp/base-check-20261202-b`，338s，同一断言同一 `checkpoint_id` 前缀）→ 既有
   master 失败（自动压缩阈值未触发，与数据集/估算体量相关），非本线引入；
   CI 不跑该 opt-in 车道。本线改动不触碰 compaction/context 路径。
+
+## R1 修复后回归（9f25a0f98）
+
+- 组合批：97 passed（tracker/mapper/dispatch/adversarial/continuation/checkpoint）。
+- 真实 vendor 组合旅程：1 passed（41.6s；J1-J6+纯文本+负面控制）。
+- 邻接：stub / capability-epoch / g29 三套 3 passed（64.3s，串行）。
+- 新增测试：代理身份解析、blocked typed 原因、节点帽逐出与顶层豁免、
+  超长 id 链接、settled journal 语义、输入闸早退完成记账。
