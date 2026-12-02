@@ -122,6 +122,7 @@ No baseline failures are attributed to this line. Focused implementation gates w
 
 ## R2 fix verification
 
+- Frozen HEAD `fdf96ac99`: backend focused verification **314 passed** twice (14.28s / 14.17s); frontend focused verification **161 passed** twice (10.17s / 9.76s).
 - Backend focused typography/acceptance/G34/diagnostic-vocabulary suite: **311 passed** (exit 0).
 - Frontend focused geometry/profile/solver/SVG/PDF/print-layout/vector-export suite: **122 passed** (exit 0).
 - `NEXT_TELEMETRY_DISABLED=1 pnpm build`: webpack production compilation succeeded in 27.9s, then exit 1 at the same 3 baseline `j28-query-views.journey.ts` type errors; no new build/type errors.

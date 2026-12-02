@@ -25,7 +25,7 @@ Status vocabulary: `missing`, `in_progress`, `evidenced`, `blocked`. A test or d
 | WP09.7 real Pi + controlled LLM + browser API + render/export worker | Live vendor/controlled-provider journey receipt and artifact ledger refs | evidenced |
 | WP10 scientific/visual regression, 100/1k/10k perf, cache and adversarial cases | Existing corpus + new oracle/perf/security tests and measured report | evidenced |
 | WP11 docs/assets/licenses/contracts/compatibility/rollback/generated catalogs | `docs/cartographic-typography.md`, font README/OFL/manifests, registry parity, legacy MapSpec regressions | evidenced |
-| WP12 ≥3 templates, three formats + preview, honest failure, big/old regression, frozen review | Final evidence bundle and independent frozen-HEAD review | in_progress |
+| WP12 ≥3 templates, three formats + preview, honest failure, big/old regression, frozen review | Three-template journey 3 passed; full cartography/frontend baseline comparison; independent frozen-HEAD SHIP at `fdf96ac99` | evidenced |
 
 | PR title/base/body/evidence/CI-not-waited/no auto-merge | Actual `gh pr view` JSON and URL | missing |
 

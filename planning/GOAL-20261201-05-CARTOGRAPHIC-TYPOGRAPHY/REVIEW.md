@@ -1,6 +1,6 @@
 # Independent review
 
-Status: R1 fixes committed at `c64d6f4b6`; R2 fixes ready for frozen-HEAD review.
+Status: R1 fixes committed at `c64d6f4b6`; R2 frozen at `fdf96ac99`; independent final verdict **SHIP**.
 
 ## R1 — independent reviewer findings
 
@@ -28,8 +28,8 @@ SVG/PDF/PNG journey 1 passed in 29.64s.
 ## R2 / final review
 
 The independent reviewer probed the pending R2 tree and reported the following
-additional findings. The main agent reproduced/fixed them; final frozen-HEAD
-verdict is still pending.
+additional findings. The main agent reproduced/fixed them; the final frozen-HEAD
+verdict is recorded below.
 
 | Finding | Severity | Fix / evidence |
 |---|---|---|
@@ -48,11 +48,34 @@ verdict is still pending.
 | Legend continuation could overflow; scale/north typography could overflow | P1/P2 | Typed blocking diagnostics until real continuation frames exist |
 | New solver diagnostics were absent from authoritative vocabulary and did not block delivery | P1 | Registered `invalid_metrics`; mapped missing glyphs; paper preview/export block on error diagnostics |
 
-Verification after fixes: backend focused 311 passed; frontend focused 122
-passed; diagnostic parity/vector export 36 passed; changed-file Ruff/ESLint and
-`git diff --check` passed. Repository fast gate remains blocked by the same
-26 baseline Ruff findings; TypeScript reports only the same 3 baseline j28
-errors.
+Verification after fixes: frozen backend focused 314 passed twice; frontend
+focused 161 passed twice; diagnostic parity/vector export 36 passed;
+changed-file Ruff/ESLint and `git diff --check` passed. Full cartography has
+only the five clean-base failures; real Pi and browser journeys pass. Repository
+fast gate remains blocked by the same 26 baseline Ruff findings; TypeScript and
+the production build report only the same 3 baseline j28 errors.
 
-Pending. The final reviewer must re-read the frozen HEAD, rerun counterexamples,
-and confirm no P0/P1/P2 remains. Author self-review is not independent review.
+## Final frozen-HEAD verdict
+
+Reviewer: independent `general-purpose` subagent, separate from the implementer.
+Frozen HEAD: `fdf96ac990709fadbd3c4e2cdbd5ab3029aceb10`.
+Verdict: **SHIP**. Counts: **P0 ×0 / P1 ×0 / P2 ×0 / P3 ×1**.
+
+Exact-HEAD independent checks: backend focused **367 passed**; frontend focused
+**90 passed**; changed-file Ruff/ESLint and `git diff --check` passed; font
+hashes/manifests identical; adversarial artifact, overflow, Unicode and
+performance probes passed; TypeScript reported only the 3 known forbidden j28
+baseline errors.
+
+### P3 — direct-measurement CRLF metadata differs (not fixed)
+
+- Python `measure_label_layout("A\r\nB")` returns `("A\r", "B")` and preserves
+  CRLF in `visibleText`; TypeScript returns `("A", "B")` and normalizes to LF.
+- Production wrapping already normalizes CRLF correctly, so impact is limited
+  to direct measurement metadata/parity. It does not affect publication output.
+- Deferred rather than changing code after the frozen SHIP review; follow-up
+  should split Python explicit lines with `re.split(r"\r\n|\r|\n", text)` and add
+  a cross-twin metadata regression.
+
+Accepted limitation remains unchanged: live MapLibre defaults to the remote
+demo glyph URL; offline determinism covers the fixed paper/SVG/PDF path.
