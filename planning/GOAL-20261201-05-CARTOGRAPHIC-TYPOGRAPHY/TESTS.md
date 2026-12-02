@@ -122,6 +122,7 @@ No baseline failures are attributed to this line. Focused implementation gates w
 
 ## R2 fix verification
 
+- CRLF P3 fix (`0cfe313c0`): Python measured typography **20 passed**; TS measured geometry **30 passed**; Ruff/ESLint clean; independent re-review **P3=0 / SHIP**.
 - Frozen HEAD `fdf96ac99`: backend focused verification **314 passed** twice (14.28s / 14.17s); frontend focused verification **161 passed** twice (10.17s / 9.76s).
 - Backend focused typography/acceptance/G34/diagnostic-vocabulary suite: **311 passed** (exit 0).
 - Frontend focused geometry/profile/solver/SVG/PDF/print-layout/vector-export suite: **122 passed** (exit 0).

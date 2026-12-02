@@ -49,10 +49,10 @@
 
 ## Review 意见与清偿（Independent Review）
 
-- Reviewer：独立 `general-purpose` subagent，非实现者；frozen HEAD `fdf96ac990709fadbd3c4e2cdbd5ab3029aceb10`；结论 **SHIP**。
-- 计数：**P0 ×0 / P1 ×0 / P2 ×0 / P3 ×1**。
+- Reviewer：独立 `general-purpose` subagent，非实现者；frozen HEAD `fdf96ac990709fadbd3c4e2cdbd5ab3029aceb10`，CRLF fix `0cfe313c06f804c1a0c74839a413f3ffc504b090`；结论 **SHIP**。
+- 计数：**P0 ×0 / P1 ×0 / P2 ×0 / P3 ×0**。
 - R1/R2 全部 P0/P1/P2 已修复并复验，覆盖 blank artifact、overflow、browser measured profile、PDF cache/coverage、token parity、text bounds、legend cap、halo/vertical metrics、quadratic wrapping、strict PNG/PDF、TTF registration、keycap fallback、metric validation、diagnostic vocabulary 与 preview/export blocking。
-- 未清偿 P3：Python/TS 直接 `measureLabelLayout("A\r\nB")` 的 metadata/visibleText 对 CRLF 归一化不同；生产 wrapping 已正确归一化，不影响出版输出。 frozen SHIP 后不再改代码，记录 follow-up：Python explicit lines 使用 `re.split(r"\r\n|\r|\n", text)` 并补孪生回归。
+- 原 P3 CRLF direct-measurement metadata 差异已在 `0cfe313c0` 修复：Python 使用 `re.split(r"\r\n|\r|\n", text)`，保留 `source_text`；Python/TS 回归与独立复审均通过。
 - 已接受限制：live MapLibre 仍默认远程 demo glyph URL；离线确定性覆盖固定纸面/SVG/PDF 路径。
 
 ## 风险与回滚（Compatibility & Rollback）
