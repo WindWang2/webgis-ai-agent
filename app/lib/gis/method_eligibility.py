@@ -59,6 +59,9 @@ LENGTH_UNITS = frozenset({
     "m2", "km2", "ha", "distance", "metres", "metre",
     "miles", "mile", "mi", "feet", "foot", "ft", "cm", "mm",
     "nautical_miles", "nm", "yd", "yards",
+    # GOAL-20261201-02：与 unit_authority/空间语义词表同步（ft_us 等）。
+    "ft_us", "ft2", "ft_us2", "acre", "square_meters", "square_kilometers",
+    "hectares", "acres",
 })
 UNIT_KEYS = (
     "unit", "units", "distance_unit", "area_unit", "cost_unit",

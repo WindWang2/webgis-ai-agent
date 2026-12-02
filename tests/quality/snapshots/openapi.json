@@ -30517,6 +30517,61 @@
     "title": "RasterStretchBounds",
     "type": "object"
    },
+   "ReadinessRequest": {
+    "description": "就绪投影请求（会话作用域；refs 缺省 = 会话内全部，≤16）。",
+    "properties": {
+     "analysis_kind": {
+      "default": "",
+      "maxLength": 32,
+      "title": "Analysis Kind",
+      "type": "string"
+     },
+     "expected_roles": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Expected Roles",
+      "type": "array"
+     },
+     "include_sampling": {
+      "default": false,
+      "title": "Include Sampling",
+      "type": "boolean"
+     },
+     "refs": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Refs",
+      "type": "array"
+     },
+     "session_id": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "task_scope": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Task Scope"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "ReadinessRequest",
+    "type": "object"
+   },
    "ReadyResponse": {
     "description": "GET /ready —— k8s readinessProbe（200=就绪 / 503=暂停接流）。",
     "examples": [
@@ -40238,6 +40293,18 @@
      "pages": {
       "title": "Pages",
       "type": "integer"
+     },
+     "readiness_disclosure": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Readiness Disclosure"
      },
      "render_diagnostics": {
       "anyOf": [
@@ -70081,6 +70148,74 @@
     "tags": [
      "数据质量 V9",
      "数据质量 V9"
+    ]
+   }
+  },
+  "/api/v1/dataset-readiness/preflight": {
+   "post": {
+    "description": "会话级统一就绪投影（与 Agent 工具同一函数、同一词表）。",
+    "operationId": "dataset_readiness_preflight_api_v1_dataset_readiness_preflight_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReadinessRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Dataset Readiness Preflight Api V1 Dataset Readiness Preflight Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Dataset Readiness Preflight",
+    "tags": [
+     "数据就绪",
+     "数据就绪"
     ]
    }
   },

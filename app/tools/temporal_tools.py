@@ -28,6 +28,147 @@ from app.utils.best_effort import best_effort
 
 logger = logging.getLogger(__name__)
 
+#: 逐快照量纲溯源帽（字段数 / 每字段样本数；与 measurement 有界口径一致）。
+_MAX_SEMANTIC_FIELDS = 8
+_MAX_FIELD_SAMPLES = 200
+
+
+def _snapshot_field_facts(payload: Any, field: str) -> Dict[str, Any]:
+    """单快照单字段的量纲事实（有界采样；证据不足 → unknown 不猜）。"""
+    from app.lib.gis.measurement import derive_field_semantics
+
+    features = payload.get("features") if isinstance(payload, dict) else None
+    if not isinstance(features, list):
+        features = [payload] if isinstance(payload, dict) else []
+    crs = ""
+    if isinstance(payload, dict) and isinstance(payload.get("crs"), dict):
+        props = payload["crs"].get("properties") or {}
+        crs = str(props.get("name") or props.get("code") or "")
+    samples: List[Any] = []
+    for feat in features[:400]:
+        props = feat.get("properties") if isinstance(feat, dict) else None
+        if not isinstance(props, dict):
+            continue
+        val = props.get(field)
+        if val is None or val == "":
+            continue
+        samples.append(val)
+        if len(samples) >= _MAX_FIELD_SAMPLES:
+            break
+    sem = derive_field_semantics(
+        field, (), value_samples=samples, has_temporal=True, crs=crs)
+    return {
+        "kind": str(getattr(sem, "measurement_kind", "") or ""),
+        "unit": str(getattr(sem, "unit", "") or ""),
+        "unit_confidence": str(getattr(sem, "unit_confidence", "") or ""),
+        "checks": [
+            str(getattr(c, "get", lambda *_: "")("code", ""))
+            for c in (getattr(sem, "checks", None) or [])
+        ][:4],
+    }
+
+
+def _median(vals: List[float]) -> Optional[float]:
+    nums = sorted(vals)
+    if not nums:
+        return None
+    mid = len(nums) // 2
+    return nums[mid] if len(nums) % 2 else (nums[mid - 1] + nums[mid]) / 2.0
+
+
+def _numeric_samples(payload: Any, field: str) -> List[float]:
+    features = payload.get("features") if isinstance(payload, dict) else None
+    if not isinstance(features, list):
+        features = [payload] if isinstance(payload, dict) else []
+    out: List[float] = []
+    for feat in features[:400]:
+        props = feat.get("properties") if isinstance(feat, dict) else None
+        if not isinstance(props, dict):
+            continue
+        val = props.get(field)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            out.append(float(val))
+        if len(out) >= _MAX_FIELD_SAMPLES:
+            break
+    return out
+
+
+def _temporal_semantics_evidence(
+    dataset_t1: Any, dataset_t2: Any, metric_fields: List[str],
+) -> Optional[Dict[str, Any]]:
+    """跨快照量纲可比性证据（WP04：万人 vs 人跨期静默失真的显式裁决）。
+
+    对每个指标字段分别取两快照的有界量纲事实并裁决：
+
+    - ``field_missing``：一侧快照没有该字段（比较无意义）；
+    - ``kind_changed``：两侧量纲类型都已知且不同（count vs density 等）；
+    - ``unit_changed``：两侧单位都已知且不同；
+    - ``scale_suspect``：值域中位数相差 ≥100×（**启发式**：疑似 万人/人
+      这类口径漂移，需用户确认——不是自动改数）；
+    - ``consistent``：仅当两侧 kind 与 unit 都有**正向一致证据**；
+    - ``unverified``：其余（证据不足绝不冒充可比）。
+
+    仅披露，不阻断执行（裁决给 Agent/用户决定是否换口径）。
+    """
+    if not metric_fields:
+        return None
+    entries: List[Dict[str, Any]] = []
+    for field in [str(f)[:64] for f in metric_fields[:_MAX_SEMANTIC_FIELDS]]:
+        t1 = _snapshot_field_facts(dataset_t1, field)
+        t2 = _snapshot_field_facts(dataset_t2, field)
+        n1 = _numeric_samples(dataset_t1, field)
+        n2 = _numeric_samples(dataset_t2, field)
+        m1, m2 = _median(n1), _median(n2)
+        if not n1 or not n2:
+            verdict = "field_missing"
+        elif t1["kind"] and t2["kind"] and t1["kind"] != t2["kind"]:
+            verdict = "kind_changed"
+        elif t1["unit"] and t2["unit"] and t1["unit"] != t2["unit"]:
+            verdict = "unit_changed"
+        elif (m1 and m2 and (abs(m1) >= 100 * abs(m2)
+                             or abs(m2) >= 100 * abs(m1))):
+            verdict = "scale_suspect"
+        elif (t1["unit"] and t1["unit"] == t2["unit"]
+              and (t1["kind"] == t2["kind"]
+                   or not t1["kind"] or not t2["kind"])):
+            # 单位正向一致即可比；kind 未知不否定单位证据（kind 冲突
+            # 已在上面的分支拦截）。
+            verdict = "consistent"
+        else:
+            verdict = "unverified"
+        factor = (round(max(abs(m1), abs(m2)) / min(abs(m1), abs(m2)), 2)
+                  if (m1 and m2) else None)
+        entries.append({
+            "field": field,
+            "t1": t1,
+            "t2": t2,
+            "median_t1": m1,
+            "median_t2": m2,
+            "scale_factor": factor,
+            "verdict": verdict,
+            "note": {
+                "field_missing": "一侧快照缺该字段——跨期比较不成立",
+                "kind_changed": "两期量纲类型不同——比率/差值需先统一口径",
+                "unit_changed": "两期单位不同——先换算再比较（缺失年度不得填零）",
+                "scale_suspect": (
+                    f"值域中位数相差 {factor}×（启发式）——疑似单位口径"
+                    "漂移，请确认分母/单位后再解释变化"),
+                "unverified": "单位/量纲证据不足，不虚构可比结论",
+                "consistent": "",
+            }.get(verdict, ""),
+        })
+    changed = [e["field"] for e in entries
+               if e["verdict"] in
+               ("unit_changed", "kind_changed", "scale_suspect", "field_missing")]
+    return {
+        "version": "temporal-semantics.v1",
+        "evidence_tier": "bounded_sample",
+        "fields": entries,
+        "changed_fields": changed[:8],
+        "comparable": not changed and all(
+            e["verdict"] == "consistent" for e in entries),
+    }
+
 
 def trim_temporal_result(payload: Any, max_features: int = 50) -> Any:
     """Apply Fetch-on-Demand trimming to a temporal analysis result.
@@ -351,7 +492,24 @@ def register_temporal_tools(registry: ToolRegistry):
                 metric_fields=metric_fields,
                 session_id=session_id,
             )
-            return trim_temporal_result(res.model_dump())
+            out = trim_temporal_result(res.model_dump())
+            # WP04：跨快照量纲溯源（bounded）—— 单位/量纲变化显式披露，
+            # 不让 万人→人 这类口径漂移静默失真。
+            try:
+                evidence = await asyncio.to_thread(
+                    _temporal_semantics_evidence,
+                    dataset_t1, dataset_t2, list(metric_fields or []))
+                if evidence is not None:
+                    out["temporal_semantics"] = evidence
+            except Exception as exc:  # noqa: BLE001 — 证据失败不影响主结果
+                logger.warning(
+                    "[temporal_change] semantics evidence failed: %s", exc)
+                out["temporal_semantics"] = {
+                    "version": "temporal-semantics.v1",
+                    "evidence_tier": "bounded_sample",
+                    "error": "EVIDENCE_UNAVAILABLE",
+                }
+            return out
         except Exception as e:
             logger.error(f"[temporal_change] Failed: {e}", exc_info=True)
             return {"type": "error", "message": f"多时刻变化对比失败: {str(e)}"}

@@ -89,9 +89,10 @@ VERTICAL_DATUM_VOCABULARY = frozenset(
     }
 )
 
-#: DEM 高程存储单位词表（ft = **国际英尺** 0.3048 m 精确定义；US survey
-#: foot ≈0.30480061 m 不在词表 —— survey-foot 数据须先换算再声明 ft）。
-Z_UNIT_VOCABULARY = frozenset({"m", "ft"})
+#: DEM 高程存储单位词表（ft = **国际英尺** 0.3048 m 精确定义；ft_us =
+#: **US survey foot** 1200/3937 m 精确定义（GOAL-20261201-02 WP03：经
+#: unit_authority 权威换算显式支持，survey-foot DEM 不再被迫冒充 ft））。
+Z_UNIT_VOCABULARY = frozenset({"m", "ft", "ft_us"})
 
 #: WGS84 平均地球半径（IUGG 平均半径 R1 = (2a+b)/3）。
 EARTH_RADIUS_M = 6371008.8
@@ -147,7 +148,8 @@ def resolve_vertical_reference(
         raise VerticalUnitMismatch(
             f"z_units {units!r} is not in the closed vocabulary "
             f"{sorted(Z_UNIT_VOCABULARY)}",
-            correction_hint="declare DEM elevation units as 'm' or 'ft'",
+            correction_hint="declare DEM elevation units as 'm', 'ft' "
+            "(international foot) or 'ft_us' (US survey foot)",
         )
     flags: List[str] = []
     transformations: List[str] = []
@@ -169,9 +171,17 @@ def resolve_vertical_reference(
                 "sources with the same datum",
                 ref={"adr": "docs/adr/0274-3d-measurement-contract.md"},
             )
-    z_to_m = 1.0 if units == "m" else 0.3048
+    # 权威因子唯一来源 unit_authority（Fraction 精确定义；m=1、ft=0.3048、
+    # ft_us=1200/3937）。
+    from app.lib.gis.unit_authority import convert_length
+
+    z_to_m = convert_length(1.0, units, "m")
     if units == "ft":
         transformations.append("z_units ft → m (×0.3048 exact international foot)")
+    elif units == "ft_us":
+        transformations.append(
+            "z_units ft_us → m (×0.3048006096 exact US survey foot, NIST "
+            "1200/3937)")
     if datum == "unknown":
         flags.append("vertical_datum_unknown")
     return {

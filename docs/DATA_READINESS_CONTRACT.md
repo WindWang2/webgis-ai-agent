@@ -102,3 +102,59 @@ CapabilityRegistry 对账，非平行词表。
   旧载荷 from_dict 兼容（无迁移）；
 - 既有 43 项 qualification/ingest 测试与 113 项 dataset_semantics/explorer
   测试全绿（见 LOOP_LEDGER）。
+
+---
+
+## 8. 统一就绪投影与双入口（GOAL-20261201-02，ADR-0314）
+
+`app/services/dataset_semantics/readiness_projection.py`（`dataset-readiness.v1`）
+把既有权威组合成**同一份**会话级裁决，Agent 与普通用户消费同源：
+
+- 组合：`collect_session_evidence`（descriptor 记录面）→ `session_role_binding`
+  （角色）→ `preflight_multi_dataset`（**显式下传** `analysis_kind` 与
+  `task_scope` —— 修复此前唯一调用点不传导致的密度/范围判据生产休眠）→
+  可选 tier-2 `build_profile_for_payload`（单趟有界扫描 ≤50k 行；值样本 ≤200/字段）；
+- `verdict`（ready/gaps/unknown/blocked）是**便捷聚合**，权威细粒度读
+  `preflight`/`refs`/`roles` 字段本身；`unknown` 绝不等于 pass；
+- 证据分级 `evidence_tiers`：descriptor/preflight = metadata；
+  quality = bounded_sample（opt-in）或 not_run；
+- 跨会话 ref → `not_in_session`（fail-closed，不泄露存在性）；证据面不可用 →
+  `EVIDENCE_UNAVAILABLE` + unknown。
+
+入口：
+
+| 入口 | 位置 | 鉴权 |
+|---|---|---|
+| Agent 工具 | `inspect_dataset_readiness`（tier-1 只读，capability `dataset_profiling_quality`） | 会话上下文注入 |
+| REST | `POST /api/v1/dataset-readiness/preflight` | SEC-08 会话所有权（登录 user_id / 匿名 X-Session-Token） |
+| UI | 侧栏数据源检视器 `ReadinessPanel`（zh/en `dataReadiness`） | 同上（owner token 透传） |
+
+## 9. 修复 → 同一 readiness 再验证（`remediation-receipt.v1`）
+
+`app/services/dataset_semantics/remediation_receipt.py`，接
+`repair_spatial_dataset` 工具与 `POST /projects/{id}/repair`（加性、fail-open）：
+
+- before/after 双画像（`build_profile_for_payload`，bounded）；
+- `resolved` 仅在再评 gate=ready 且 addressed 码清零时成立；unknown →
+  `unresolved`（证据不足不冒充解决）；blocked → unresolved；
+- 预览锚（`expected_content_digest`）≠ 执行输入锚 → `conflict`（旧预览的
+  修复不得标 resolved）；
+- 修复产物 best-effort 铸造 descriptor 入语义 store（失败披露
+  `descriptor_error`，不否定修复产物）；
+- 有界状态（status/after_gate/version）随 artifact metadata 持久化。
+
+## 10. 量算/单位权威与执行面证据（ADR-0314 D1/D2/D6）
+
+- 单位：`app/lib/gis/unit_authority.py`（Fraction 精确定义；
+  `ft`=0.3048、`ft_us`=1200/3937、`acre`=43560 ft²；封闭词表 + 换算链）——
+  spatial_semantics 距离/面积词表、measurement CANONICAL_UNITS、terrain Z
+  词表全部路由到此；词表外仍 fail-closed；
+- 量测：`measure_distance`/`measure_area` 主值为 WGS84 椭球测地，
+  球面近似仅作交叉核对（`measurement_evidence.sphere_delta_pct`）；
+- 执行面：`temporal_change` 披露跨快照量纲裁决
+  （`temporal-semantics.v1`：field_missing/kind_changed/unit_changed/
+  scale_suspect≥100×/unverified/consistent）；`zonal_stats` 栅格侧披露
+  crs/分辨率/nodata/对齐关系与「非面积加权」；`overlay_analysis` 与
+  `spatial_join` 同款双层 preflight；
+- 出版：`publication-readiness.v1`（记录面指纹 vs store 当前头：
+  fresh/stale/descriptor_missing/not_ref；fail-open 不阻断，stale 不静默）。

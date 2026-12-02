@@ -74,17 +74,21 @@ logger = logging.getLogger(__name__)
 #: 会话 raster ref 的 payload kind 标记（terrain-tiles 路由读 file_path）。
 TERRAIN_REF_KIND = "terrain_dem"
 
-#: 已知可换算单位 → 精确米制因子（DeclaredVerticalUnit 词表的执行面）。
+#: 已知可换算单位 → 精确米制因子（DeclaredVerticalUnit 词表的执行面；
+#: 因子唯一来源 unit_authority —— 国际英尺 0.3048 / US survey foot 1200/3937）。
+from app.lib.gis.unit_authority import LENGTH_TO_M as _LENGTH_TO_M
+
 _UNIT_FACTORS: Dict[str, float] = {
     "m": 1.0,
-    "ft": 0.3048,
-    "us_survey_ft": 1200.0 / 3937.0,
+    "ft": float(_LENGTH_TO_M["ft"]),
+    "us_survey_ft": float(_LENGTH_TO_M["ft_us"]),
 }
 
 #: GeoTIFF band unit tag → 规范单位词表的别名表（GDAL 常见拼写）。
 _TAG_UNIT_ALIASES: Dict[str, str] = {
     "m": "m", "meter": "m", "metre": "m", "meters": "m", "metres": "m",
     "ft": "ft", "foot": "ft", "feet": "ft", "international foot": "ft",
+    "ft_us": "us_survey_ft",
     "us_survey_ft": "us_survey_ft", "us survey ft": "us_survey_ft",
     "us survey foot": "us_survey_ft", "u.s. survey foot": "us_survey_ft",
     "us_survey_foot": "us_survey_ft", "us foot": "us_survey_ft",

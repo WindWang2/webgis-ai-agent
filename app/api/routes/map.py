@@ -602,6 +602,31 @@ async def export_map_as_vector_pdf(
                         "message": f"atlas 策略非法: {policy_err}"},
             )
 
+    # GOAL-20261201-02 WP09/F：出版前就绪披露（refs 元数据判据；fail-open，
+    # 绝不阻断导出，但 stale/missing 必须随响应与 sidecar 可见）。
+    readiness = None
+    if getattr(body, "session_id", None):
+        # R2 修复：就绪评估读会话语义 store —— 必须与导出同款属主护栏
+        # （登录用户也不能探测他人会话；失败按未评估处理，不阻断导出）。
+        try:
+            from app.core.async_runner import thread_async_session
+            from app.services.auth_history_bridge import verify_session_owner
+            from app.services.publication_export import (
+                evaluate_publication_readiness,
+            )
+
+            _uid = _user.get("user_id") if isinstance(_user, dict) else None
+            async with thread_async_session() as _adb:
+                await verify_session_owner(
+                    _adb, body.session_id,
+                    user_id=_uid, owner_token=owner_token)
+            readiness = await evaluate_publication_readiness(
+                body.mapspec, body.session_id)
+        except Exception:  # noqa: BLE001 — 披露失败/无权不阻断导出
+            logger.warning(
+                "[export] readiness evaluation skipped (auth/err)",
+                exc_info=True)
+
     try:
         result = await asyncio.wait_for(
             loop.run_in_executor(
@@ -613,6 +638,7 @@ async def export_map_as_vector_pdf(
                     target_dpi=body.target_dpi,
                     atlas=_atlas_policy,
                     page_profile=body.page_profile,
+                    readiness=readiness,
                 ),
             ),
             timeout=120.0,
@@ -654,6 +680,7 @@ async def export_map_as_vector_pdf(
             "layout_version": result.layout_version,
             "spec_fingerprint": result.spec_fingerprint,
             "constraint_layout": result.constraint_layout,
+            "readiness_disclosure": getattr(result, "readiness_disclosure", None),
             **({"atlas_pages": result.atlas_pages} if result.atlas else {}),
         }
         await asyncio.to_thread(
@@ -718,6 +745,8 @@ async def export_map_as_vector_pdf(
         "atlas": result.atlas,
         "atlas_pages": result.atlas_pages if result.atlas else None,
         "constraint_layout": result.constraint_layout,
+        # WP09/F：出版就绪披露（stale/partial/fresh/not_evaluated）。
+        "readiness_disclosure": getattr(result, "readiness_disclosure", None),
     }
 
 
