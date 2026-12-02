@@ -1930,6 +1930,17 @@
        }
       ],
       "title": "Size Bytes"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
      }
     },
     "required": [
@@ -1968,6 +1979,18 @@
       "minItems": 1,
       "title": "File Ids",
       "type": "array"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
      }
     },
     "required": [
@@ -11703,7 +11726,7 @@
    },
    "DownloadTicketResponse": {
     "additionalProperties": false,
-    "description": "短时、单资源、绑定主体的下载票据。",
+    "description": "短时、单资源、绑定主体、锚定字节身份的下载票据。",
     "properties": {
      "expires_at": {
       "title": "Expires At",
@@ -11748,6 +11771,17 @@
      "ticket_url": {
       "title": "Ticket Url",
       "type": "string"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
      }
     },
     "required": [
@@ -15153,7 +15187,7 @@
    },
    "FilePreviewResponse": {
     "additionalProperties": false,
-    "description": "有界安全预览（text 族有界截断；geo 族只读画像）。",
+    "description": "有界安全预览（text 族有界截断；geo 族只读画像；manifest 摘要）。",
     "properties": {
      "content": {
       "anyOf": [
@@ -15181,6 +15215,18 @@
      "media_type": {
       "title": "Media Type",
       "type": "string"
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Meta"
      },
      "size_bytes": {
       "anyOf": [
@@ -16869,7 +16915,10 @@
        "report",
        "delivery",
        "georef",
-       "brief"
+       "brief",
+       "atlas",
+       "temporal",
+       "batch"
       ],
       "title": "Source",
       "type": "string"
@@ -16901,6 +16950,17 @@
     "additionalProperties": false,
     "description": "group 成员（download 资格逐成员授权）。",
     "properties": {
+     "alias_of": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alias Of"
+     },
      "download_url": {
       "anyOf": [
        {
@@ -16911,6 +16971,17 @@
        }
       ],
       "title": "Download Url"
+     },
+     "error_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Code"
      },
      "id": {
       "title": "Id",
@@ -16957,6 +17028,17 @@
        }
       ],
       "title": "Size Bytes"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
      }
     },
     "required": [
@@ -17020,6 +17102,20 @@
        }
       ],
       "title": "Total Estimate"
+     },
+     "truncated_sources": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Truncated Sources"
      }
     },
     "title": "GeneratedFilesPageMeta",
@@ -72454,6 +72550,23 @@
       }
      },
      {
+      "in": "query",
+      "name": "v",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "V"
+      }
+     },
+     {
       "in": "header",
       "name": "X-Session-Token",
       "required": false,
@@ -72637,6 +72750,23 @@
        "default": "attachment",
        "title": "Disposition",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "v",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "V"
       }
      },
      {

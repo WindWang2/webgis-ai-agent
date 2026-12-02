@@ -18,4 +18,6 @@ async def list_generated_files(
     db: AsyncSession, session_id: str, user: dict, owner_token: str | None,
 ) -> list[GeneratedFileItem]:
     """List the exports, reports and data deliveries available to the session owner."""
-    return await list_session_files(db, session_id, user, owner_token)
+    # 旧公开契约 = list（#2289 零漂移）；截断披露只出现在 v2 目录 meta。
+    catalog = await list_session_files(db, session_id, user, owner_token)
+    return catalog.items

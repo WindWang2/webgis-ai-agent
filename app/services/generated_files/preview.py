@@ -23,11 +23,17 @@ TEXT_PREVIEW_BYTES = 64 * 1024
 TEXT_PREVIEW_LINES = 200
 #: geojson 本层解析预算（超过 → 只给截断文本，不结构化）。
 GEOJSON_PARSE_BUDGET = 2 * 1024 * 1024
+#: manifest 结构化预览预算（同 geojson；超预算 → 文本截断 + 诚实标注）。
+MANIFEST_PARSE_BUDGET = 2 * 1024 * 1024
 #: inline 预算（image/pdf 直出上限；超过 → 仅下载）。
 INLINE_PREVIEW_BUDGET = 64 * 1024 * 1024
 
 
 def preview_kind_for(name: str) -> Optional[str]:
+    # GOAL-20261201-04：manifest（atlas/temporal/批次清单）走结构化
+    # 摘要 —— 成员/页数/状态可读，但不解析不受信文档、不执行任何内容。
+    if str(name or "").lower().endswith(".manifest.json"):
+        return "manifest"
     ext = media_types.file_ext(name)
     return {
         "png": "image", "jpg": "image", "jpeg": "image",
@@ -36,6 +42,52 @@ def preview_kind_for(name: str) -> Optional[str]:
         "csv": "text", "json": "text", "geojson": "geojson",
         "md": "text", "markdown": "text",
     }.get(ext)
+
+
+def manifest_summary(path: Path, *, media_type: str) -> FilePreviewResponse:
+    """manifest 只读摘要：schema/成员数/关键计数（≤ 预算才结构化）。
+
+    纪律：JSON 结构解析（不渲染 HTML/SVG、不加载外部引用）；超预算 →
+    既有有界文本截断 + ``meta.parse=skipped_budget``。
+    """
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return FilePreviewResponse(media_type=media_type)
+    if size > MANIFEST_PARSE_BUDGET:
+        preview = bounded_text_preview(path, media_type=media_type)
+        preview.meta = {"parse": "skipped_budget"}
+        return preview
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            data = json.load(handle)
+    except (json.JSONDecodeError, OSError):
+        preview = bounded_text_preview(path, media_type=media_type)
+        preview.meta = {"parse": "failed"}
+        return preview
+    meta: dict[str, Any] = {"parse": "ok"}
+    if isinstance(data, dict):
+        for key in ("schema", "schema_version", "kind", "note"):
+            if key in data:
+                meta[key] = _scalar(data.get(key))
+        # 页/成员/帧计数类字段（有界投影，不内嵌成员明细）。
+        for key in ("pages", "members", "total_members", "frames",
+                    "page_count", "decoded_frames"):
+            value = data.get(key)
+            if isinstance(value, list):
+                meta[f"{key}_count"] = len(value)
+            elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                meta[key] = int(value)
+        # atlas/temporal 常见嵌套：inputs / plan / verification 的浅层标量。
+        for container in ("inputs", "plan", "verification", "container"):
+            nested = data.get(container)
+            if isinstance(nested, dict):
+                meta[container] = {
+                    str(k): _scalar(v) for k, v in list(nested.items())[:8]
+                }
+    return FilePreviewResponse(
+        media_type=media_type, truncated=False, size_bytes=size, meta=meta,
+    )
 
 
 def bounded_text_preview(path: Path, *, media_type: str) -> FilePreviewResponse:

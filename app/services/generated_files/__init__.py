@@ -6,9 +6,16 @@ durable jobs / georef state / brief release 各自仍是唯一事实源；
 """
 from app.services.generated_files.catalog import (
     CatalogPage,
+    SessionCatalog,
     apply_filters,
     list_session_files,
     paginate,
 )
 
-__all__ = ["CatalogPage", "apply_filters", "list_session_files", "paginate"]
+__all__ = [
+    "CatalogPage",
+    "SessionCatalog",
+    "apply_filters",
+    "list_session_files",
+    "paginate",
+]

@@ -1060,6 +1060,7 @@
   "content": "null|string",
   "geo": "null|object",
   "media_type": "string",
+  "meta": "null|object",
   "size_bytes": "integer|null",
   "truncated": "boolean"
  },
@@ -3408,7 +3409,8 @@
   "media_type": "null|string",
   "range_requests": "boolean",
   "size_bytes": "integer|null",
-  "ticket_url": "string"
+  "ticket_url": "string",
+  "version": "null|string"
  },
  "POST /api/v1/geocompute/cluster/ledger/limits": {
   "__model__": "LedgerLimitsResponse"
