@@ -124,12 +124,59 @@ class ModelUpdateRequest(BaseModel):
     description: Optional[str] = Field(default=None, max_length=2000)
 
 
+class ModelDiffRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base_document: Dict[str, Any]
+
+
 class ModelValidateResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     success: bool
     valid: bool
     findings: List[Dict[str, Any]]
     document_fingerprint: str = ""
+
+
+class TracePromotionPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    session_id: str = Field(min_length=1, max_length=255)
+    turn_id: str = Field(min_length=1, max_length=128)
+    name: str = Field(default="", max_length=120)
+
+
+class TracePromotionCreateRequest(TracePromotionPreviewRequest):
+    model_slug: str = Field(default="", min_length=3, max_length=40)
+    confirm_reuse: bool = False
+    preview_digest: str = Field(default="", max_length=129)
+
+
+class ModelDraftValidationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    session_id: str = Field(min_length=1, max_length=255)
+    level: str = Field(default="original_replay", pattern="^(original_replay|transfer)$")
+    param_values: Dict[str, Any] = Field(default_factory=dict)
+    input_bindings: Dict[str, str] = Field(default_factory=dict, max_length=16)
+    deadline_s: float = Field(default=60.0, gt=0, le=300)
+
+
+class ReusableModelQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(default="", max_length=200)
+    required_roles: List[str] = Field(default_factory=list, max_length=16)
+
+
+class TracePromotionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    success: bool
+    preview: Dict[str, Any]
+    draft: Optional[Dict[str, Any]] = None
+    idempotent_reuse: Optional[bool] = None
+
+
+class ModelDraftValidationResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    success: bool
+    result: Dict[str, Any]
 
 
 class ModelPublishRequest(BaseModel):
@@ -198,6 +245,15 @@ class ModelCatalogResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     success: bool
     models: List[Dict[str, Any]]
+
+
+class ReusableModelResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    success: bool
+    models: List[Dict[str, Any]]
+    rejected: List[Dict[str, str]] = Field(default_factory=list)
+    ambiguous: bool = False
+    reason: str = ""
 
 
 class ModelExportResponse(BaseModel):
@@ -302,6 +358,26 @@ async def get_model(
     return {"success": True, "draft": draft}
 
 
+@router.post("/projects/{project_id}/models/{model_slug}/diff")
+async def diff_model(
+    project_id: str, model_slug: str, body: ModelDiffRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+):
+    await _authorize_project_write(project_id, user)
+    from app.schemas.model_authoring_schema import ModelDocument
+    from app.services.model_authoring.diff import diff_model_documents
+
+    draft = await _svc().get_draft(project_id, model_slug)
+    if draft is None:
+        raise _http("DRAFT_NOT_FOUND", 404, model_slug)
+    try:
+        base = ModelDocument.model_validate(body.base_document)
+        current = ModelDocument.model_validate(draft.get("document") or {})
+    except Exception as e:  # noqa: BLE001
+        raise _http("MODEL_SCHEMA_INVALID", 422, str(e)[:300])
+    return {"success": True, **diff_model_documents(base, current)}
+
+
 @router.put("/projects/{project_id}/models/{model_slug}",
             response_model=ModelDraftResponse)
 async def update_model(
@@ -320,6 +396,9 @@ async def update_model(
             project_id=project_id, model_slug=model_slug, document=doc,
             expected_revision=body.expected_revision, name=body.name,
             description=body.description)
+    except ModelAuthoringError as e:
+        status = 409 if e.code in {"SOURCE_IMMUTABLE", "REVISION_CONFLICT"} else 422
+        raise _http(e.code, status, e.detail)
     except ModelStoreError as e:
         raise _http(e.code, 409 if e.code == "REVISION_CONFLICT" else 422,
                     e.detail)
@@ -340,6 +419,100 @@ async def delete_model(
     except ModelStoreError as e:
         raise _http(e.code, 409, e.detail)
     return {"success": True}
+
+
+# ── 成功轨迹提炼 / 草稿动态验证 ─────────────────────────────────────
+
+
+@router.post("/projects/{project_id}/trace-promotions/preview",
+             response_model=TracePromotionResponse)
+async def preview_trace_promotion(
+    project_id: str, body: TracePromotionPreviewRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+):
+    await _authorize_project_write(project_id, user)
+    from app.api.routes.geocompute import _authorize_session_write_sync
+
+    await asyncio.to_thread(
+        _authorize_session_write_sync, body.session_id, user, owner_token)
+    try:
+        preview = await _svc().preview_trace_promotion(
+            project_id=project_id, session_id=body.session_id,
+            turn_id=body.turn_id, owner_scope=_owner(user),
+            user_id=user.get("user_id") or "", name=body.name)
+    except ModelAuthoringError as e:
+        status = 404 if e.code == "TRACE_NOT_FOUND" else 422
+        raise _http(e.code, status, e.detail)
+    return {"success": True, "preview": preview}
+
+
+@router.post("/projects/{project_id}/trace-promotions/drafts",
+             response_model=TracePromotionResponse)
+async def create_draft_from_trace(
+    project_id: str, body: TracePromotionCreateRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+):
+    await _authorize_project_write(project_id, user)
+    from app.api.routes.geocompute import _authorize_session_write_sync
+
+    await asyncio.to_thread(
+        _authorize_session_write_sync, body.session_id, user, owner_token)
+    try:
+        out = await _svc().create_draft_from_trace(
+            project_id=project_id, session_id=body.session_id,
+            turn_id=body.turn_id, owner_scope=_owner(user),
+            user_id=user.get("user_id") or "", model_slug=body.model_slug,
+            name=body.name, confirm_reuse=body.confirm_reuse,
+            preview_digest=body.preview_digest)
+    except ModelAuthoringError as e:
+        status = {
+            "TRACE_NOT_FOUND": 404, "DRAFT_EXISTS": 409,
+            "TRACE_PROMOTION_BLOCKED": 422,
+        }.get(e.code, 422)
+        raise HTTPException(
+            status_code=status,
+            detail={"code": e.code, "detail": e.detail,
+                    **({"findings": e.extra.get("findings", [])}
+                       if e.extra.get("findings") else {})})
+    except ModelStoreError as e:
+        raise _http(e.code, 409 if e.code == "DRAFT_EXISTS" else 422, e.detail)
+    return {"success": True, **out}
+
+
+@router.post("/projects/{project_id}/models/{model_slug}/validate-execution",
+             response_model=ModelDraftValidationResponse)
+async def validate_draft_execution(
+    project_id: str, model_slug: str, body: ModelDraftValidationRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+):
+    await _authorize_project_write(project_id, user)
+    from app.api.routes.geocompute import _authorize_session_write_sync
+
+    await asyncio.to_thread(
+        _authorize_session_write_sync, body.session_id, user, owner_token)
+    try:
+        from app.services import org_quota
+
+        org_eff = await org_quota.enforce_for_principal(user)
+        result = await _svc().validate_draft_execution(
+            project_id=project_id, model_slug=model_slug,
+            owner_scope=_owner(user), session_id=body.session_id,
+            org_id=org_eff or await asyncio.to_thread(_org, user),
+            param_values=body.param_values,
+            input_bindings=body.input_bindings,
+            level=body.level, deadline_s=body.deadline_s)
+    except org_quota.QuotaExceededError as e:
+        raise _http("QUOTA_EXCEEDED", 429, str(e)[:200])
+    except BindingError as e:
+        raise _http(e.code, 422, str(e)[:300])
+    except ModelAuthoringError as e:
+        status = 404 if e.code == "DRAFT_NOT_FOUND" else (
+            409 if e.code in {"REVISION_CONFLICT", "DRAFT_EXISTS"} else 422)
+        raise _http(e.code, status, e.detail)
+    return {"success": True, "result": result}
 
 
 # ── 验证 / 发布 / 实例化 ─────────────────────────────────────────────
@@ -451,6 +624,21 @@ async def run_instance(
 
 
 # ── 目录 / 版本 ──────────────────────────────────────────────────────
+
+
+@router.post("/projects/{project_id}/reusable-models",
+             response_model=ReusableModelResponse)
+async def find_reusable_models(
+    project_id: str, body: ReusableModelQuery,
+    user: Dict[str, Any] = Depends(get_current_user),
+):
+    await _authorize_project_write(project_id, user)
+    out = await _svc().find_reusable_models(
+        project_id=project_id, owner_scope=_owner(user),
+        query=body.query, required_roles=body.required_roles, limit=20)
+    return {"success": True, "models": out["matches"],
+            "rejected": out["rejected"], "ambiguous": out["ambiguous"],
+            "reason": out["reason"]}
 
 
 @router.get("/projects/{project_id}/catalog",
