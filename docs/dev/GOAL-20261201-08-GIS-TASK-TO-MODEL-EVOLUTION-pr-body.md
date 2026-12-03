@@ -50,6 +50,14 @@
 - 回滚：revert 本 PR；若只需停用新入口，不注册新 Pi tools/不调用新 REST 路由即可。0113 downgrade 在存在 trace 草稿时拒绝，先归档/迁移再降级；0114 downgrade 在同 owner/package/version 跨项目重复时拒绝。
 - 残余风险：typed fan-in/multi-output 当前 fail closed；Postgres 迁移未在本地实跑；repo 级 baseline gate 仍有无关失败。
 
+## Delivery
+
+- PR: https://github.com/WindWang2/webgis-ai-agent/pull/2344 （open，未 merge）。
+- 远端分支：`zcode/goal-gis-task-to-model-evolution-20261201-20261201T162334Z`。
+- 本地功能提交 `c7d1feee8` 与远端 feature commit `444e52c53c921a89dc8f4a93f7323e22957933e5` 的 tree 完全一致；SHA 差异仅来自 GitHub API 对作者时区和 message 末尾换行的规范化。
+- 交付时 GitHub HTTPS Git TLS 与 `gh` keyring 不可用，改用现有 credential helper 通过 GitHub Git Data API 创建 branch/ref/PR；未输出或保存凭据。
+- PR 最终状态核对目标：`open`、`draft=false`、`mergeable=true`、49 files、2 commits（1 feature + 1 delivery docs）；`CI: not_waited`。
+
 ## Out of Scope
 
 - 不实现 ModelDocument 多输入端口/多输出 typed fan-in；当前契约不支持，明确拒绝而非伪造。
