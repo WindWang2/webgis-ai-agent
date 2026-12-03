@@ -7,6 +7,7 @@ import {
   useHudStore,
   rehydrateHudStore,
 } from './useHudStore';
+import { accountPersistKey } from './persist-key';
 
 describe('hud persist hydration gate', () => {
   beforeEach(() => {
@@ -19,7 +20,7 @@ describe('hud persist hydration gate', () => {
 
   it('does not let a pre-rehydrate set() clobber the persisted base layer', async () => {
     localStorage.setItem(
-      PERSIST_KEY,
+      accountPersistKey(null),
       JSON.stringify({ state: { baseLayer: 'ESRI 影像' }, version: 0 }),
     );
     disableHudPersistWrites();
@@ -27,7 +28,7 @@ describe('hud persist hydration gate', () => {
     // First-mount noise (map loaded / ai status) used to persist DEFAULTS
     // and wipe the user's layer before rehydrate ran.
     useHudStore.setState({ aiStatus: 'thinking' });
-    expect(JSON.parse(localStorage.getItem(PERSIST_KEY)!).state.baseLayer).toBe(
+    expect(JSON.parse(localStorage.getItem(accountPersistKey(null))!).state.baseLayer).toBe(
       'ESRI 影像',
     );
 

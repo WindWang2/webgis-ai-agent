@@ -34,6 +34,45 @@ def test_production_rejects_wildcard_cors():
         )
 
 
+def test_staging_rejects_wildcard_cors():
+    """F-SEC-06：staging 与 production 同一口径，拒绝 CORS_ORIGINS=['*']。"""
+    with pytest.raises(RuntimeError, match="CORS_ORIGINS"):
+        Settings(
+            _env_file=None,
+            ENV="staging",
+            JWT_SECRET_KEY="x" * 32,
+            LLM_API_KEY="sk-test-key-for-cors-test",
+            DATABASE_URL="postgresql://user:pass@localhost/db",
+            CORS_ORIGINS=["*"],
+        )
+
+
+def test_staging_rejects_public_register():
+    """F-SEC-06：staging 禁止 ALLOW_PUBLIC_REGISTER=true。"""
+    with pytest.raises(RuntimeError, match="ALLOW_PUBLIC_REGISTER"):
+        Settings(
+            _env_file=None,
+            ENV="staging",
+            JWT_SECRET_KEY="x" * 32,
+            LLM_API_KEY="sk-test-key-for-cors-test",
+            DATABASE_URL="postgresql://user:pass@localhost/db",
+            CORS_ORIGINS=["https://staging.example"],
+            ALLOW_PUBLIC_REGISTER=True,
+        )
+
+
+def test_jwt_reject_legacy_tokens_defaults_true():
+    """F-SEC-06：未显式配置时拒绝 legacy token。"""
+    import os
+    old = os.environ.pop("JWT_REJECT_LEGACY_TOKENS", None)
+    try:
+        s = Settings(_env_file=None)
+        assert s.JWT_REJECT_LEGACY_TOKENS is True
+    finally:
+        if old is not None:
+            os.environ["JWT_REJECT_LEGACY_TOKENS"] = old
+
+
 def test_llm_settings():
     s = Settings()
     assert s.LLM_BASE_URL
@@ -103,6 +142,8 @@ def test_production_accepts_explicit_postgres_driver(url):
         JWT_SECRET_KEY="x" * 32,
         LLM_API_KEY="sk-test-key-for-db-driver-test",
         DATABASE_URL=url,
+        ALLOW_PUBLIC_REGISTER=False,
+        CORS_ORIGINS=["https://example.invalid"],
     )
     assert s.DATABASE_URL == url
 

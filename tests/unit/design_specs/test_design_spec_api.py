@@ -14,7 +14,7 @@ from app.models.design_spec import CartographyDesignSpec, CartographyDesignSpecV
 client = TestClient(app)
 
 
-def _auth(role="viewer", sub="ds-user"):
+def _auth(role="editor", sub="ds-user"):
     from app.core.auth import create_access_token
     return {"Authorization": "Bearer " + create_access_token(
         {"sub": sub, "username": sub, "role": role})}
@@ -40,7 +40,7 @@ def _setup():
 
         for uid in ("ds-user", "owner-x", "attacker-y", "ds-admin"):
             db.merge(User(id=uid, username=uid, email=f"{uid}@example.com",
-                          password_hash="x", role="viewer", is_active=True))
+                          password_hash="x", role="editor", is_active=True))
         db.merge(User(id="ds-admin", username="ds-admin", email="ds-admin@example.com",
                       password_hash="x", role="admin", is_active=True))
         db.commit()

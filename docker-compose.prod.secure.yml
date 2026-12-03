@@ -161,6 +161,8 @@ services:
       # monitoring_reports/exports/.pi_bridge_secret）落在共享命名卷 webgis_data
       # （api 与 celery-worker 挂同一卷），跨容器路径一致。
       DATA_DIR: /app/data
+      # F-SEC-03：代码默认 TRUSTED_PROXY_HOPS=0；本栈 api 在 nginx 后，显式设 1。
+      TRUSTED_PROXY_HOPS: "1"
     env_file:
       - .env.Priv
     # #472: 健康检查必须在主机上可达。之前只有 expose（仅容器网络内可见），

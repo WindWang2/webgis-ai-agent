@@ -28,7 +28,7 @@ client = TestClient(app)
 def _token(sub: str, org_id=None):
     from app.core.auth import create_access_token
 
-    payload = {"sub": sub, "username": sub, "role": "viewer"}
+    payload = {"sub": sub, "username": sub, "role": "editor"}
     if org_id is not None:
         payload["org_id"] = org_id
     return {"Authorization": "Bearer " + create_access_token(payload)}
@@ -59,7 +59,7 @@ def setup_db():
     with SessionLocal() as db:
         for uid in ("pkx-owner", "pkx-other"):
             db.merge(User(id=uid, username=uid, email=f"{uid}@example.com",
-                          password_hash="not-a-real-hash", role="viewer",
+                          password_hash="not-a-real-hash", role="editor",
                           is_active=True))
         db.commit()
     yield

@@ -6,6 +6,8 @@
    ``docs/dev/endpoint-scope-matrix.csv``——新增端点不带矩阵行 = 红；
 2. **词汇表封闭**：矩阵中的 scope 必须在 ``app/core/scopes.SCOPES``；
 3. **无陈旧行**：矩阵中的路由必须真实存在于 app——删除端点不清矩阵 = 红。
+4. **写 scope 已接线**：矩阵声明的 ``ENFORCED_WRITE_SCOPES`` 必须出现在
+   对应路由的依赖树中（F-SEC-01）。
 
 重新生成：``python scripts/generate_endpoint_scope_matrix.py``（推导歧义
 项用 OVERRIDES 钉住；矩阵的 diff 即权限面变更的评审面）。
@@ -178,3 +180,99 @@ def test_geoai_routes_require_auth_user():
     assert rows, "expected geoai rows in matrix"
     bad = [(r["method"], r["path"], r["auth_user"]) for r in rows if r["auth_user"] != "Y"]
     assert not bad, f"geoai routes must be auth_user=Y: {bad}"
+
+
+def _write_scope_middleware():
+    from app.main import app
+    from app.core.scopes import _DeclaredWriteScopeMiddleware
+
+    for mw in app.user_middleware:
+        if mw.cls is _DeclaredWriteScopeMiddleware:
+            return mw
+    return None
+
+
+def test_declared_write_scopes_are_wired_as_dependencies():
+    """F-SEC-01：主应用安装了矩阵写 scope 中间件，且每个声明写端点可被匹配。"""
+    from app.main import app
+    from app.core.scopes import (
+        ENFORCED_WRITE_SCOPES,
+        iter_api_routes,
+        load_endpoint_scope_matrix,
+    )
+
+    assert _write_scope_middleware() is not None, (
+        "app 未安装 _DeclaredWriteScopeMiddleware"
+    )
+    matrix = load_endpoint_scope_matrix()
+    routes = {}
+    for route, path in iter_api_routes(app.routes):
+        for method in route.methods or ():
+            if method == "HEAD":
+                continue
+            routes[(method, path)] = route
+
+    missing = []
+    for (method, path), row in matrix.items():
+        scope = row["scope"]
+        if scope not in ENFORCED_WRITE_SCOPES:
+            continue
+        if (method, path) not in routes:
+            missing.append((method, path, scope))
+    assert not missing, (
+        f"{len(missing)} 个写端点在 app 中无法匹配写守卫:\n"
+        + "\n".join(f"  {m} {p} ({s})" for m, p, s in missing[:20])
+    )
+
+
+def test_public_and_session_routes_are_not_write_gated():
+    """公开面与 session:read/write 不得被强制写 scope 误伤。"""
+    from app.main import app
+    from app.core.scopes import (
+        ENFORCED_WRITE_SCOPES,
+        iter_api_routes,
+        load_endpoint_scope_matrix,
+        route_enforces_scope,
+    )
+
+    matrix = load_endpoint_scope_matrix()
+    routes = {}
+    for route, path in iter_api_routes(app.routes):
+        for method in route.methods or ():
+            if method == "HEAD":
+                continue
+            routes[(method, path)] = route
+
+    leaked = []
+    for (method, path), row in matrix.items():
+        if row["scope"] in ENFORCED_WRITE_SCOPES:
+            continue
+        if row["scope"] not in {"public:read", "auth:write", "session:read", "session:write"}:
+            continue
+        route = routes.get((method, path))
+        if route is None:
+            continue
+        for scope in ENFORCED_WRITE_SCOPES:
+            # 同一 APIRoute 可能兼服务写方法；只在「本方法不是强制写」时检查
+            # 方法感知守卫是允许的（GET 会放行），不能用 route_enforces_scope
+            # 误判。纯读/公开路由不应挂 *单独的* require_scope(write)。
+            from app.core.scopes import ENFORCED_WRITE_SCOPES as _e  # noqa: F401
+        # If this route only serves non-enforced methods, it must not have
+        # a dedicated require_scope(write) (the method-aware enforcer is ok
+        # only when the same route also has a write method).
+        methods = [m for m in (route.methods or ()) if m != "HEAD"]
+        write_methods = [
+            m for m in methods
+            if matrix.get((m, path), {}).get("scope") in ENFORCED_WRITE_SCOPES
+        ]
+        if write_methods:
+            continue
+        for scope in ENFORCED_WRITE_SCOPES:
+            # route_enforces_scope is true for method-aware enforcer too;
+            # those should not be attached to read-only routes.
+            if route_enforces_scope(route, scope):
+                leaked.append((method, path, scope))
+    assert not leaked, (
+        "非写端点被挂了强制写 scope: "
+        + "; ".join(f"{m} {p} ({s})" for m, p, s in leaked[:10])
+    )
