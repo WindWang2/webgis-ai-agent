@@ -68,8 +68,11 @@
   `minItems` 不等价正是被该测试抓出后移除）。
 - **注解波次**：`spatial_stats`(34)/`advanced_spatial`(30)/
   `network_tools`(8)/`point_pattern_tools`(8)/`chinese_maps`(9) 共
-  **89 个违规工具** type 注解后全净（≥2 族/≥80 工具达标）；`strict_ratio`
-  369/668（55.2%）→ **457/668（68.4%）**。
+  **89 个违规工具** type 注解（≥2 族/≥80 工具达标）：88 个全净，
+  `search_poi_polygon` 归 `typed_non_strict`（工具体自校验坐标点合法性
+  并钉定 typed「坐标点」错误通道——`test_chinese_maps_split`——环元素
+  必须容忍标量/缺分量点，混合深度 union 不可等价投影）；`strict_ratio`
+  369/668（55.2%）→ **456/668（68.3%）**。
 - **前门 xfail 摘除**：`query_local_poi` 的 `bbox`/`subtype` 投影后
   strict-clean；`polygon` 混合深度 5 路坐标 union **不可等价投影**（items
   逐元素独立校验会放宽接受面）→ 保持 `typed_non_strict`。
@@ -96,5 +99,10 @@
   LLM_BASE_URL 三元组）。
 - 89 工具 schema strict-clean 后，任何工具 opt-in `strict:"prefer"` 时
   不再触发 #12049 静默降级；Anthropic 侧 #12067 额外参数禁令同样受益。
-- 新增行为面（传输/披露字段/前门白名单）全部 additive，既有测试
-  （含精确 dict 断言）零改动通过。
+- 新增行为面（传输/披露字段/前门白名单）全部 additive；决策辅助既有
+  测试（含精确 dict 断言）零改动通过。工具注解波次的输入面等价性由
+  两层锁定：pydantic 投影等价（`test_strict_projection_types.py`）+
+  运行时合同探针（`test_strict_annotation_dispatch_probes.py`，对每个
+  坐标列表注解点出工具体文档化形态正例——独立 review P0-1（初版
+  `search_poi_polygon` 误用 GeoJSONArg 收窄 bbox/坐标环输入）即由该类
+  探针定位后修正）。

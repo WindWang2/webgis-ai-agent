@@ -277,8 +277,8 @@ TravelProfileName = Literal["walking", "driving", "cycling", "custom"]
 
 class NetworkShortestPathArgs(BaseModel):
     network: GeoJSONArg = Field(..., description="Network GeoJSON LineString dataset, ref ID, or 'osm_road'")
-    origin: PointArg = Field(..., description="Origin point (lng, lat), GeoJSON point, or address string")
-    destination: PointArg = Field(..., description="Destination point (lng, lat), GeoJSON point, or address string")
+    origin: PointArg = Field(..., description="Origin point: [lng, lat] array or GeoJSON point/Feature dict")
+    destination: PointArg = Field(..., description="Destination point: [lng, lat] array or GeoJSON point/Feature dict")
     profile: TravelProfileName = Field(default="driving", description="Travel profile: walking, driving, cycling, custom")
     impedance: str = Field(default="travel_time_s", description="Impedance field: length_m, travel_time_s")
     barriers: OptBarrierListArg = Field(default=None, description="Optional barrier points or polygons")
@@ -315,7 +315,7 @@ class NetworkServiceAreaArgs(BaseModel):
 
 class NetworkAccessibilityArgs(BaseModel):
     network: GeoJSONArg = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
-    demand_layer: GeoJSONArg = Field(..., description="Demand / population points or polygon layer")
+    demand_layer: PointLayerArg = Field(..., description="Demand / population points or polygon layer")
     facilities: PointListArg = Field(..., description="Service facility locations")
     cutoff_minutes: float = Field(15.0, description="Target travel time cutoff in minutes")
     profile: TravelProfileName = Field(default="walking", description="Travel profile: walking, driving, cycling, custom")

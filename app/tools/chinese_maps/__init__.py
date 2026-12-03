@@ -17,7 +17,7 @@ import asyncio
 import logging
 from typing import List, Literal
 
-from app.tools.strict_schema_types import GeoJSONArg, OptNumListArg
+from app.tools.strict_schema_types import OptNumListArg, PolygonArg
 from app.tools.registry import ToolRegistry, tool
 from app.utils.coord_transform import (
     gcj02_to_wgs84,
@@ -677,7 +677,7 @@ def register_chinese_map_tools(registry: ToolRegistry):
            failure_modes=("invalid_args", "empty_result", "network_error"),
            capabilities=("poi_query",))
     async def search_poi_polygon(
-        polygon: GeoJSONArg,
+        polygon: PolygonArg,
         keyword: str = "",
         types: str = "",
         provider: str = "amap",

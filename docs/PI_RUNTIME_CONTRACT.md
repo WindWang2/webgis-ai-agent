@@ -419,14 +419,19 @@ dispatch 闸序。nested `mutating` 拒绝时的合法出路：组合结束后�
 | `PI_DECISION_CLASSIFIER` 为空 | 宿主闸 `no_provider` 诚实拒绝（不触网） |
 
 `set_decision_assist_transport` 保持显式注入口（测试/特殊部署可用），
-工厂装配只影响默认单例。
+工厂装配只影响默认单例。门控/kill-switch/classifier 引用在**单例首次
+创建时一次性读 env**（与既有 enabled/model_ref 行为一致）；运行时改
+env 需进程重启或测试 reset（`reset_decision_assist`）后重建单例。
 
 ### 15.3 回落与披露语义
 
 - 不可用/超时/输出不合规/越出候选闭集/低置信 → 一律回落确定性规则
   （调用方语义不变）；decision meta 的 assist entry 增
-  `decision_assist_unavailable: <reason_code>`（typed 原因码，
-  `not_applicable` 未出题的干净 no-op 不标）。
+  `decision_assist_unavailable: <reason_code>`（键名义为「辅助不可用」，
+  取值域 = pi_decision 封闭 reason 词表全量：除传输层不可用/超时
+  （no_provider）外，还含答案不可采信类拒绝（unknown_choice/
+  low_confidence/malformed_result/provider_error 等）——凡回落即标；
+  `not_applicable`（唯一胜者未出题的干净 no-op）不标）。
 - classify 答案合法但与确定性裁决冲突（特异性/span 闸已分胜负）→
   **规则优先**，entry 增 `gate = {classify_choice, deterministic_task,
   resolved_by: "deterministic_rule"}` 双记两路信号（随 `map_plan_tools`

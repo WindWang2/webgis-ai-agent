@@ -149,8 +149,9 @@ def _collect_strict_rejects(schema: object, path: str, out: dict[str, list[str]]
 
 
 def strict_class(node: str) -> str:
-    """从 violating 节点串提取类名（如 ``...anyOf[1][structured_union]``）。"""
-    return node.rsplit("[", 1)[-1].rstrip("]")
+    """从 violating 节点串提取类名（如 ``...anyOf[1][structured_union]``；
+    ``required_unknown:KEY`` 的取值键不参与类名，与长尾披露分桶口径一致）。"""
+    return node.rsplit("[", 1)[-1].rstrip("]").split(":", 1)[0]
 
 
 def scan_surface_strict(tools: list[dict[str, Any]]) -> dict[str, Any]:

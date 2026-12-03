@@ -86,6 +86,18 @@ OptBarrierListArg = Annotated[
                     "items": {"type": "object"}}),
 ]
 
+#: 多边形输入（``search_poi_polygon`` 合同）：GeoJSON（str/dict）| 坐标列表
+#: —— 列表元素为 4 元素 bbox 数值、坐标点（数值/字符串标量，工具体自校验
+#: 并给 typed「坐标点」错误）或内层坐标环。**点级合法性校验住工具体**
+#: （``test_chinese_maps_split`` 钉定该错误通道），故标量/缺分量点必须能
+#: 穿透校验层到达工具体。混合深度 union **不可**等价投影（同
+#: ``query_local_poi.polygon``）→ 保持生成 anyOf，归 ``typed_non_strict``。
+#: smart union 下字符串不向数值强转（``"39.0"`` 保持 str → 工具体按非数值
+#: 点拒绝），与注解前行为一致。
+PolygonArg = Union[str, Dict[str, Any],
+                   List[Union[int, float, str,
+                              List[Union[int, float, str]]]]]
+
 #: 等值面级数：整数级数 | 显式数值等级列表。
 LevelsArg = Annotated[
     Union[int, List[float]],

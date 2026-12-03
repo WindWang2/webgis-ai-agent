@@ -16,8 +16,9 @@ provider 无 ``response_format`` 通道（``llm_client._build_payload`` 不发�
 安全边界（与 pi_decision.py 红线一致）：
 - 只读 ``context``（state + questions 闭集投影），不向 provider 泄露
   候选之外的任何工具面；答案只可能是候选 id / bool 概率。
-- 短超时（默认 10s）+ 单次调用（无重试）——决策辅助是尽力而为信号，
-  慢/挂一律诚实不可用，回落确定性规则。
+- 短超时（默认 10s）+ 无应用层重试（``call_llm`` 固有的连接相位退避与
+  CONTEXT_TOO_LARGE 单次确定性重裁重试除外——均有界且先于答案产生）——
+  决策辅助是尽力而为信号，慢/挂一律诚实不可用，回落确定性规则。
 """
 from __future__ import annotations
 
@@ -128,7 +129,11 @@ def parse_llm_answer(context: Mapping[str, Any], content: str) -> dict[str, Any]
 
     expected_type = question.get("type")
     if expected_type == "choice":
-        choice = answer.get("choice", answer.get("answer"))
+        # 容差键对齐宿主验题闸：vendor validate_classifier_result 对 choice
+        # 的置信同样容忍 ``confidence``/``probability`` 双键
+        # （pi_decision._answer_confidence）；除此之外不引入同义词（如
+        # ``answer``）—— provider 自由文本不进形状合同。
+        choice = answer.get("choice")
         if not isinstance(choice, str) or not choice:
             raise DecisionTransportOutputInvalid("choice answer missing 'choice' string")
         shaped: dict[str, Any] = {"type": "choice", "choice": choice}
@@ -145,7 +150,9 @@ def parse_llm_answer(context: Mapping[str, Any], content: str) -> dict[str, Any]
                 "responseId": str(payload.get("responseId") or uuid.uuid4().hex[:16])}
 
     if expected_type == "bool":
-        probability = answer.get("probability", answer.get("confidence"))
+        # bool 域与 vendor 验题闸同合同：只认 ``probability``（不引入
+        # confidence 同义键）。
+        probability = answer.get("probability")
         if isinstance(probability, bool) or not isinstance(probability, (int, float)):
             raise DecisionTransportOutputInvalid("bool answer missing numeric 'probability'")
         p = float(probability)
@@ -184,10 +191,12 @@ class HostDecisionTransport:
 
         ``model_ref``（``provider/model``）取最后一段覆盖 ``cfg.model``；
         provider 段仅日志语义（进程只有单端点三元组，provider 维度由
-        ``resolve_llm_config`` 决定）。每次返回新实例，不污染其他角色。
+        ``resolve_llm_config`` 决定）。生产路径每次经 ``resolve_llm_config``
+        返回新实例；注入路径（config_fn）浅拷贝后再覆盖，不污染调用方对象。
         """
         if self._config_fn is not None:
-            cfg = self._config_fn()
+            import copy
+            cfg = copy.copy(self._config_fn())
         else:
             from app.services.chat.llm_client import LLMConfig
             from app.services.chat.model_config import ModelRole, resolve_llm_config
@@ -207,7 +216,6 @@ class HostDecisionTransport:
 
     async def classify(self, model_ref: str, context: dict[str, Any]) -> dict[str, Any]:
         _key = _question_key(context)
-        cfg, _ref = self._resolve_config(model_ref)
         messages = [
             {"role": "system", "content": _SYSTEM_PROMPT},
             {"role": "user", "content": _render_user_prompt(context)},
@@ -217,6 +225,9 @@ class HostDecisionTransport:
         else:
             from app.services.chat.llm_client import call_llm as call_fn
         try:
+            # 配置解析也在 try 内：resolve 失败 = provider 不可用语义
+            #（typed unavailable），而非 provider_error。
+            cfg, _ref = self._resolve_config(model_ref)
             response = await asyncio.wait_for(
                 call_fn(cfg, messages), timeout=self._timeout_s)
         except asyncio.TimeoutError as exc:

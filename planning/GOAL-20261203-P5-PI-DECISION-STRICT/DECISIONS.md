@@ -35,7 +35,7 @@
 ### 注解波次与逐桶 fallout
 
 **注解前基线（668 tools）**：全净 369（55.2%），违规 299 —— bare=188 / keyword=2 / other=346（additional_properties_not_false=174、structured_union=172）。
-**注解后实测**：全净 **457（68.4%）**，违规 211 —— bare=71 / keyword=2 / other=331（additional=171、structured=160）。`strict_ratio` 前后值：**55.2% → 68.4%**（pi_doctor surface 域实测）。
+**注解后实测**：全净 **456（68.3%）**，违规 212 —— bare=71 / keyword=2 / other=335（additional=172、structured=163）。`strict_ratio` 前后值：**55.2% → 68.3%**（pi_doctor surface 域实测）。
 
 | 工具族 | 工具数 | 违规→全净 | 注解内容 |
 |---|---|---|---|
@@ -43,8 +43,8 @@
 | `app/tools/advanced_spatial.py` | 30 | 29→**0 违规** | geojson/secondary_geojson ×27 → `GeoJSONArg`；layer_a/b、left/right、network_layer、facilities、target/mask_layer、points/polygons、source/target_points → `GeoJSONArg`；`feature_ids: Optional[List[str]]` → `OptStrListArg` |
 | `app/tools/network_tools.py` | 8 | 8→**0 违规** | Args 模型：`network`/`demand_layer` → `GeoJSONArg`；`origin/destination/depot` → `PointArg`；`origins/destinations/facilities/demand_points/stops` → `PointListArg`；closest_facility `incidents/facilities` → `PointLayerArg`；`barriers` → `OptBarrierListArg` |
 | `app/tools/point_pattern_tools.py` | 8 | 8→**0 违规** | `geojson` ×8 → `GeoJSONArg` |
-| `app/tools/chinese_maps/`（__init__ 工具面） | 16（9 违规） | 9→**0 违规** | 坐标参数 → `List[float]`；`origins/destinations` → `List[List[float]]`；`rectangle/center/location: Optional[list]` → `OptNumListArg`；`polygon: Any` → `GeoJSONArg` |
-| **合计** | **89 违规工具注解**（≥80 ✓，5 族 ≥2 ✓） | 88→0（89 中含 spatial_stats 1 个基线后重复计数校正） | 全部 strict-clean |
+| `app/tools/chinese_maps/`（__init__ 工具面） | 16（9 违规） | 9→**1 归 typed_non_strict** | 坐标参数 → `List[float]`；`origins/destinations` → `List[List[float]]`；`rectangle/center/location: Optional[list]` → `OptNumListArg`；`polygon: Any` → **`PolygonArg`**（工具体自校验坐标点并钉定「坐标点」错误通道——`test_chinese_maps_split`；标量/内层列表环元素必须穿透校验层，混合深度不可等价投影） |
+| **合计** | **89 违规工具注解**（≥80 ✓，5 族 ≥2 ✓） | **88 全净 + 1（search_poi_polygon）归 typed_non_strict（fallout）** | strict-clean 除 polygon（真实混合语义） |
 
 ### 逐桶剩余 fallout（未注解长尾，211 工具）
 
