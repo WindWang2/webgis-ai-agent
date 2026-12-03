@@ -215,11 +215,11 @@ async def build_rs_cube(
         # #2142：(var, time, label) 粒度全覆盖 —— 只查 var_times 会让
         # reflectance 的 B1(t1,t2)+B2(t1) 通过校验、(t2,B2) 平面被
         # np.zeros 静默填 0（不是 nodata）并作为完整 cube 发布。
-        var_planes = {(t, l) for v, t, l in seen if v == var}
-        var_labels = sorted({l for _t, l in var_planes})
+        var_planes = {(t, label) for v, t, label in seen if v == var}
+        var_labels = sorted({label for _t, label in var_planes})
         missing = [
-            (t, l) for t in times for l in var_labels
-            if (t, l) not in var_planes
+            (t, label) for t in times for label in var_labels
+            if (t, label) not in var_planes
         ]
         if missing:
             raise RSCubeError(
@@ -367,8 +367,8 @@ async def build_rs_cube(
                 # #2143 N28/N33：血缘按 (fingerprint, var, time, label) 平面
                 # 记录 —— path 键 dict 曾折叠重复源/不同波段分配。
                 "input_planes": [
-                    {"fingerprint": fp, "variable": v, "time": t, "label": l}
-                    for fp, v, t, l in fp_entries
+                    {"fingerprint": fp, "variable": v, "time": t, "label": label}
+                    for fp, v, t, label in fp_entries
                 ],
                 "roles": sorted({e["role"] for e in resolved}),
             },
@@ -441,6 +441,6 @@ def _rs_input_fingerprint(
         },
         normalized_args={
             "times": list(times),
-            "planes": [[v, t, l] for _fp, v, t, l in fp_entries],
+            "planes": [[v, t, label] for _fp, v, t, label in fp_entries],
         },
     )

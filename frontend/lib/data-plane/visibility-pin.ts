@@ -116,7 +116,9 @@ export function ensureVisibilityPinSubscription(): void {
     useHudStore.subscribe((state) => {
       // 只关心 layers 引用变化：tab/面板/工具/hover 的 setState 不跑
       // 全量 filter+map+sort+join 签名（文件头「只在 layers 真变化时触发」）。
-      if (state.layers === lastSubscribedLayers) return;
+      // 测试替身可能以无参方式通知订阅者 —— 缺 state 时直接跳过，
+      // 绝不让订阅异常冒泡到渲染链路。
+      if (!state || state.layers === lastSubscribedLayers) return;
       lastSubscribedLayers = state.layers;
       syncVisibilityPins();
     });

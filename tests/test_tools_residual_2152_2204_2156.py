@@ -179,8 +179,6 @@ async def test_2204_resolve_parquet_snapshot_offloaded(tmp_path, monkeypatch):
 
     monkeypatch.setattr(sr, "_snapshot_from_parquet", probe)
 
-    schema = pytest.importorskip("pyarrow").schema(
-        [("name", pytest.importorskip("pyarrow").string())])
     import pyarrow.parquet as pq
     pq.write_table(
         pytest.importorskip("pyarrow").table({"name": ["a"]}),

@@ -154,6 +154,10 @@ describe('DataDeliveryDialog', () => {
     // 合法整数仍应原样下发
     await userEvent.clear(precisionInput);
     await userEvent.type(precisionInput, '9');
+    // 慢负载下点击可能早于受控 state 提交（读到上一版 spec，precision 为空）；
+    // 以受控 input 的 value 作为提交完成的确定性信号，并等首轮预览结束。
+    await waitFor(() => expect((precisionInput as HTMLInputElement).value).toBe('9'));
+    await waitFor(() => expect(screen.getByText('预览交付')).not.toBeDisabled());
     await userEvent.click(screen.getByText('预览交付'));
     await waitFor(() => expect(previewMock).toHaveBeenCalledTimes(2));
     const validSpecArg = previewMock.mock.calls[1][0] as { crs?: Record<string, unknown> };

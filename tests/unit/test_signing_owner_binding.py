@@ -1,8 +1,6 @@
 """F-SEC-05：栅格 / 导出签名 URL 绑定属主，栅格 TTL 缩短。"""
 from __future__ import annotations
 
-import time
-
 from app.core.owner_tokens import OwnerTokenDigest, owner_token_digest
 from app.core.signing import (
     RASTER_URL_TTL_S,

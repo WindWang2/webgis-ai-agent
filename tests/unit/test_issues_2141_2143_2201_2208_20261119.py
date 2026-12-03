@@ -119,7 +119,6 @@ def test_2201_session_and_project_visibility_sql_equivalent():
     """会话归属（owner_token 匿名行）与项目归属（owner/org/legacy 公开）
     的下推条件与 _job_authorize 语义一致。"""
     from app.core.database import SessionLocal
-    from app.core.owner_tokens import owner_token_digest
     from app.models.db_model import AnalysisTask, Conversation
     from app.models.project import Project
     from app.services.data_delivery.service import _list_delivery_jobs_sync
