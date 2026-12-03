@@ -1099,7 +1099,7 @@ class MapLabelConfig(_SpecModel):
     model_config = ConfigDict(extra="allow")
 
     collision: Optional[Literal["deterministic"]] = None
-    maxLabels: Optional[StrictInt] = None
+    maxLabels: Optional[StrictInt] = Field(default=None, ge=0)
     # ── G16（v2.1 additive）────────────────────────────────────────────
     #: 障碍策略。缺省/``circles_legacy`` = 既有行为逐字节不变（circle
     #: AABB、匿名、保留前 200）。``geometry_v1`` = 带身份线墨迹（实际

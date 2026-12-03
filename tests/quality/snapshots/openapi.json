@@ -1942,6 +1942,17 @@
        }
       ],
       "title": "Size Bytes"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
      }
     },
     "required": [
@@ -1980,6 +1991,18 @@
       "minItems": 1,
       "title": "File Ids",
       "type": "array"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
      }
     },
     "required": [
@@ -11715,7 +11738,7 @@
    },
    "DownloadTicketResponse": {
     "additionalProperties": false,
-    "description": "短时、单资源、绑定主体的下载票据。",
+    "description": "短时、单资源、绑定主体、锚定字节身份的下载票据。",
     "properties": {
      "expires_at": {
       "title": "Expires At",
@@ -11760,6 +11783,17 @@
      "ticket_url": {
       "title": "Ticket Url",
       "type": "string"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
      }
     },
     "required": [
@@ -15165,7 +15199,7 @@
    },
    "FilePreviewResponse": {
     "additionalProperties": false,
-    "description": "有界安全预览（text 族有界截断；geo 族只读画像）。",
+    "description": "有界安全预览（text 族有界截断；geo 族只读画像；manifest 摘要）。",
     "properties": {
      "content": {
       "anyOf": [
@@ -15193,6 +15227,18 @@
      "media_type": {
       "title": "Media Type",
       "type": "string"
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Meta"
      },
      "size_bytes": {
       "anyOf": [
@@ -16881,7 +16927,10 @@
        "report",
        "delivery",
        "georef",
-       "brief"
+       "brief",
+       "atlas",
+       "temporal",
+       "batch"
       ],
       "title": "Source",
       "type": "string"
@@ -16913,6 +16962,17 @@
     "additionalProperties": false,
     "description": "group 成员（download 资格逐成员授权）。",
     "properties": {
+     "alias_of": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alias Of"
+     },
      "download_url": {
       "anyOf": [
        {
@@ -16923,6 +16983,17 @@
        }
       ],
       "title": "Download Url"
+     },
+     "error_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Code"
      },
      "id": {
       "title": "Id",
@@ -16969,6 +17040,17 @@
        }
       ],
       "title": "Size Bytes"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
      }
     },
     "required": [
@@ -17032,6 +17114,20 @@
        }
       ],
       "title": "Total Estimate"
+     },
+     "truncated_sources": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Truncated Sources"
      }
     },
     "title": "GeneratedFilesPageMeta",
@@ -30433,6 +30529,61 @@
     "title": "RasterStretchBounds",
     "type": "object"
    },
+   "ReadinessRequest": {
+    "description": "就绪投影请求（会话作用域；refs 缺省 = 会话内全部，≤16）。",
+    "properties": {
+     "analysis_kind": {
+      "default": "",
+      "maxLength": 32,
+      "title": "Analysis Kind",
+      "type": "string"
+     },
+     "expected_roles": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Expected Roles",
+      "type": "array"
+     },
+     "include_sampling": {
+      "default": false,
+      "title": "Include Sampling",
+      "type": "boolean"
+     },
+     "refs": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Refs",
+      "type": "array"
+     },
+     "session_id": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "task_scope": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Task Scope"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "ReadinessRequest",
+    "type": "object"
+   },
    "ReadyResponse": {
     "description": "GET /ready —— k8s readinessProbe（200=就绪 / 503=暂停接流）。",
     "examples": [
@@ -35168,6 +35319,19 @@
       "const": "set_layout",
       "title": "Intent",
       "type": "string"
+     },
+     "labels": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "maxProperties": 16,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Labels"
      },
      "legend": {
       "anyOf": [
@@ -40188,6 +40352,18 @@
      "pages": {
       "title": "Pages",
       "type": "integer"
+     },
+     "readiness_disclosure": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Readiness Disclosure"
      },
      "render_diagnostics": {
       "anyOf": [
@@ -70034,6 +70210,74 @@
     ]
    }
   },
+  "/api/v1/dataset-readiness/preflight": {
+   "post": {
+    "description": "会话级统一就绪投影（与 Agent 工具同一函数、同一词表）。",
+    "operationId": "dataset_readiness_preflight_api_v1_dataset_readiness_preflight_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReadinessRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Dataset Readiness Preflight Api V1 Dataset Readiness Preflight Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Dataset Readiness Preflight",
+    "tags": [
+     "数据就绪",
+     "数据就绪"
+    ]
+   }
+  },
   "/api/v1/design-specs": {
    "get": {
     "operationId": "list_design_specs_api_v1_design_specs_get",
@@ -72500,6 +72744,23 @@
       }
      },
      {
+      "in": "query",
+      "name": "v",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "V"
+      }
+     },
+     {
       "in": "header",
       "name": "X-Session-Token",
       "required": false,
@@ -72683,6 +72944,23 @@
        "default": "attachment",
        "title": "Disposition",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "v",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "V"
       }
      },
      {

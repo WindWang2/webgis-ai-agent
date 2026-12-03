@@ -12,7 +12,12 @@ import math
 import numpy as np
 import pytest
 
-from app.services.rs.band_math import compute_aspect, compute_hillshade, compute_slope
+from app.services.rs.band_math import (
+    _horn_gradients,
+    compute_aspect,
+    compute_hillshade,
+    compute_slope,
+)
 
 CELL = 30.0
 
@@ -216,3 +221,34 @@ async def test_stac_projected_dem_reports_reprojected_grid_spacing(monkeypatch, 
         expected_x = abs(warped.transform.a) * 111320.0 * abs(math.cos(math.radians(latitude)))
     assert res["cell_size_m"] == pytest.approx(expected_y)
     assert res["cell_size_x_m"] == pytest.approx(expected_x)
+
+
+def test_slope_aspect_hillshade_share_horn_gradients():
+    """F-GEO-04: slope, aspect and hillshade must come from the same Horn field."""
+    rng = np.random.default_rng(20261202)
+    dem = 100.0 + rng.normal(0.0, 15.0, size=(17, 17))
+    dzdx, dzdy = _horn_gradients(dem, CELL, cell_size_x=CELL / 2.0)
+
+    slope = compute_slope(dem, CELL, cell_size_x=CELL / 2.0)
+    expected_slope = np.degrees(np.arctan(np.sqrt(dzdx ** 2 + dzdy ** 2)))
+    np.testing.assert_allclose(slope, expected_slope, rtol=0, atol=1e-12)
+
+    aspect = compute_aspect(dem, CELL, cell_size_x=CELL / 2.0)
+    expected_aspect = np.mod(np.degrees(np.arctan2(-dzdx, dzdy)), 360.0)
+    expected_aspect[(dzdx == 0) & (dzdy == 0)] = np.nan
+    np.testing.assert_allclose(aspect, expected_aspect, rtol=0, atol=1e-12, equal_nan=True)
+
+    hs = compute_hillshade(dem, CELL, azimuth=315, altitude=45, cell_size_x=CELL / 2.0)
+    slope_rad = np.arctan(np.sqrt(dzdx ** 2 + dzdy ** 2))
+    aspect_rad = np.arctan2(-dzdx, dzdy)
+    expected_hs = np.clip(
+        255.0 * (
+            math.sin(math.radians(45.0)) * np.cos(slope_rad)
+            + math.cos(math.radians(45.0)) * np.sin(slope_rad) * np.cos(
+                math.radians(315.0) - aspect_rad
+            )
+        ),
+        0,
+        255,
+    )
+    np.testing.assert_allclose(hs, expected_hs, rtol=0, atol=1e-12)

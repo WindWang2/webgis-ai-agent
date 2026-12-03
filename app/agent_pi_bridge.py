@@ -421,8 +421,35 @@ def _cleanup_turn_state(turn_sid: str) -> None:
     _pop_session_entries(_dispatch_result_cache, turn_sid)
     _pop_session_entries(_session_plan_sse_cache, turn_sid)
     evict_turn_receipts(turn_sid)
+    # GOAL-20261201-01：组合 tracker 随 turn 回收（进程内派生态，不跨 turn）。
+    try:
+        from app.services.chat.pi_composition import pop_tracker
+
+        pop_tracker(turn_sid)
+    except Exception:  # noqa: BLE001 — 清理绝不阻断
+        logger.debug("[PiBridge] composition tracker pop failed", exc_info=True)
     from app.services.chat.pi_no_progress import clear_pi_no_progress_streak
     clear_pi_no_progress_streak(turn_sid)
+
+
+def _cleanup_turn_state_if_current(turn_sid: str, turn_id: str) -> None:
+    """Session-scoped turn cleanup guarded by turn identity (#2328 / F-RT-01).
+
+    The inner ``finally`` already runs ``_cleanup_turn_state`` while this
+    turn still holds the lease. The outer backstop runs *after* the lease
+    is released and after several awaits, so a same-session successor may
+    already own the table entry and may have cached its own dispatch
+    results. If ``get_active_turn_entry(session_id)`` is a different
+    ``turn_id``, skip — the successor's start already cleared the previous
+    turn's session state. Clean up only when this turn still owns the
+    table entry, or the table is empty (inner cleanup never ran).
+    """
+    if not turn_sid:
+        return
+    entry = get_active_turn_entry(turn_sid)
+    if entry is not None and entry.turn_id != turn_id:
+        return
+    _cleanup_turn_state(turn_sid)
 
 
 def _slim_pi_details_payload(result: Any) -> Any:
@@ -494,6 +521,128 @@ def _record_cancelled_tracker_step(request, tool_name: str, arguments: dict) -> 
                 engine.tracker.cancel_step(latest_task.id, step.id)
     except Exception:  # noqa: BLE001
         logger.debug("[PiBridge] cancelled tracker step record failed", exc_info=True)
+
+
+def _composition_reject_response(
+    request: "PiToolRequest", tool_name: str, admission: Any
+) -> PiToolResponse:
+    """GOAL-20261201-01（WP03/WP04/WP05）：组合 admission 的 typed 拒绝。
+
+    reason 封闭词表（tracker.REJECT_*）；guidance 指明合法出路（顶层直呼 /
+    收窄组合 / 等已运行分支完成），绝不伪造部分成功。指标计数 best-effort。
+    """
+    try:
+        from app.services.chat.pi_surface_metrics import record_composition_reject
+
+        record_composition_reject(
+            tool_name, reason=admission.reason_code, depth=admission.depth
+        )
+    except Exception:  # noqa: BLE001 — 指标绝不阻断拒绝返回
+        pass
+    reason = admission.reason_code
+    if reason == "NESTED_TOOL_BLOCKED":
+        text = (
+            f"Tool '{tool_name}' is not available inside a nested composition "
+            "(unknown / restricted / currently unavailable tool). Discover it "
+            "first, or call it at the top level."
+        )
+    elif reason == "MUTATING_NESTED_REJECTED":
+        text = (
+            f"Tool '{tool_name}' mutates state and cannot be called inside a "
+            "nested composition (codemode script / nested tool call). Let the "
+            "composition finish, then call this tool directly at the top level, "
+            "where the normal confirmation gates apply."
+        )
+    elif reason == "COMPOSITION_DEPTH_EXCEEDED":
+        text = (
+            f"Composition depth budget exceeded (depth {admission.depth}). "
+            "Narrow the composition or call this tool at the top level."
+        )
+    elif reason == "COMPOSITION_CHILDREN_EXCEEDED":
+        text = (
+            "Composition sub-call budget exceeded for this turn. Finish the "
+            "current composition first, or split the work across turns."
+        )
+    elif reason == "COMPOSITION_OUTPUT_BUDGET_EXCEEDED":
+        text = (
+            "Composition output budget exceeded (aggregate bounded results). "
+            "Consume existing refs instead of issuing more sub-calls, or "
+            "finish the composition."
+        )
+    elif reason == "COMPOSITION_WALL_BUDGET_EXCEEDED":
+        text = (
+            "Composition wall-clock budget exceeded. Finish the composition "
+            "and issue further tools at the top level."
+        )
+    else:
+        text = f"Composition budget exceeded ({reason}). Call this tool at the top level."
+    details: dict = {
+        "error": reason,
+        "tool": str(tool_name)[:128],
+        "depth": int(admission.depth),
+    }
+    reasons = tuple(getattr(admission, "reasons", ()) or ())
+    if reasons:
+        details["reasons"] = [str(r)[:48] for r in reasons[:4]]
+    return PiToolResponse(
+        toolCallId=request.toolCallId,
+        content=[{"type": "text", "text": text}],
+        details=details,
+        isError=True,
+    )
+
+
+def _resolve_event_tool_name(event: dict) -> str:
+    """事件流里的工具名 → 组合资格身份（R1 P2-1）。
+
+    ``webgis_execute`` 是扩展侧代理（不在 ToolRegistry）：事件名只是代理，
+    真正的工具在 ``args.toolName``。若按代理名注册，嵌套长尾只读调用会在
+    provisional 父下被误判 blocked/mutating（且缓存拒绝让 HTTP 侧无法纠正）。
+    解析失败（缺 args）→ 返回空串 = 跳过注册，由 HTTP 回调权威裁决。
+    """
+    name = str(event.get("toolName") or "")
+    if name != "webgis_execute":
+        return name
+    args = event.get("args")
+    if isinstance(args, dict):
+        inner = args.get("toolName") or args.get("name")
+        if isinstance(inner, str) and inner:
+            # 与 HTTP 回调同款归一（legacy 别名，如 get_state → 真实工具名）——
+            # 否则事件泵会按未归一别名缓存 blocked 拒绝，HTTP 侧无法纠正
+            # （R2 P3-2）。
+            return normalize_tool_name(inner)
+    return ""
+
+
+def _record_composition_event(session_id: str, turn_id: str, event: dict) -> None:
+    """GOAL-20261201-01（WP03）：事件泵组合注册（双源之一）。
+
+    vendor 内置工具（codemode/tool_search）不回调宿主 HTTP 面 —— 其
+    tool_execution_start/end 只出现在事件流。顶层调用由此补注册（真实身份），
+    内建工具执行中的嵌套调用回调随后即可正确认父（否则被误判顶层，
+    nested mutating 拒绝与聚合预算全部失效）。代理名经 ``args`` 解析为真实
+    工具身份（P2-1）。never-raise。
+    """
+    try:
+        etype = str(event.get("type") or "")
+        if etype not in ("tool_execution_start", "tool_execution_end"):
+            return
+        call_id = str(event.get("toolCallId") or "")
+        if not call_id or not session_id or not turn_id:
+            return
+        from app.services.chat.pi_composition import tracker_for
+
+        tracker = tracker_for(session_id, turn_id)
+        if etype == "tool_execution_start":
+            resolved = _resolve_event_tool_name(event)
+            if not resolved:
+                # 代理无法静态解析：不注册（HTTP 回调解出真实身份后权威裁决）。
+                return
+            tracker.register_call(call_id, resolved, get_tool_registry())
+        else:
+            tracker.complete_call(call_id, ok=not bool(event.get("isError")))
+    except Exception:  # noqa: BLE001 — 组合记账绝不阻断事件泵
+        logger.debug("[PiBridge] composition event record failed", exc_info=True)
 
 
 async def dispatch_tool(request: PiToolRequest, *, _strict_turn_scope: bool = False) -> PiToolResponse:
@@ -589,6 +738,26 @@ async def _dispatch_tool_bound(
     if not session_id:
         raise PiRpcError("Pi tool callback has no verified turn session")
 
+    # #2335 / F-RT-02: detect a late callback *before* any SessionPlan
+    # accounting. trusted_entry was snapshotted in dispatch_tool before
+    # any await; a verified turn that is no longer the local active turn
+    # leaves trusted_entry as None and must not mark the successor plan
+    # running. begin_step uses this snapshotted turn id, never a later
+    # live active_turn_correlation read.
+    _verified_turn = str(getattr(request, "verifiedTurnId", "") or "")
+    _late_for_plan = bool(_verified_turn) and (
+        trusted_entry is None or trusted_entry.turn_id != _verified_turn
+    )
+    if trusted_entry is not None:
+        _plan_turn_id = trusted_entry.turn_id
+    elif _verified_turn:
+        _plan_turn_id = _verified_turn
+    else:
+        # Legacy in-process path (no verifiedTurnId): snapshot once,
+        # before the awaits below, so a successor cannot be attributed.
+        _snap_turn, _, _ = active_turn_correlation(session_id)
+        _plan_turn_id = _snap_turn or ""
+
     # Unknown bare names reject with discover guidance. ADR-0103: names on the
     # dynamic registered surface (spawn dump == extension registration) dispatch
     # straight through the shared pipeline — same tier/confirm gates. The
@@ -632,7 +801,7 @@ async def _dispatch_tool_bound(
     if stale is not None:
         return stale
 
-    if session_id:
+    if session_id and not _late_for_plan:
         try:
             from app.services.session_plan import ensure_session_plan_slot
             await ensure_session_plan_slot(session_id)
@@ -675,6 +844,54 @@ async def _dispatch_tool_bound(
             isError=True,
         )
 
+    # GOAL-20261201-01（WP03/WP04/WP05）：组合 admission —— 父子关系只来自
+    # vendor 嵌套 id（<parent>/<n>）且父已在 tracker 注册；预算/嵌套副作用
+    # typed 裁决（超限拒新调用，不打断已运行分支）。仅经 HTTP 回调验证的
+    # turn 入 tracker（直连调用无 turn 边界 —— 不冒认、零行为变化）。
+    _comp_tracker = None
+    _comp_verified_turn = str(getattr(request, "verifiedTurnId", "") or "")
+    if _comp_verified_turn:
+        _comp_admission = None
+        try:
+            from app.services.chat.pi_composition import tracker_for
+
+            _comp_tracker = tracker_for(session_id, _comp_verified_turn)
+            _comp_admission = _comp_tracker.register_call(
+                str(request.toolCallId or ""), tool_name, registry
+            )
+        except Exception:  # noqa: BLE001 — 组合记账绝不阻断 dispatch
+            logger.debug("[PiBridge] composition admission failed", exc_info=True)
+            _comp_tracker = None
+            _comp_admission = None
+        if _comp_admission is not None and not _comp_admission.allowed:
+            return _composition_reject_response(request, tool_name, _comp_admission)
+
+    def _comp_complete(
+        result: Any = None, *, ok: bool = True,
+        cancelled: bool = False, error_code: str = "",
+    ) -> None:
+        """组合记账完成（幂等；绝对不阻断 dispatch 主路径）。
+
+        定义在 admission 之后/输入闸之前 —— 任何 admission 已放行但提前
+        返回的路径（schema 闸拒绝等）都能落终态，节点不会悬挂为 running
+        （R1 P3-6）。
+        """
+        if _comp_tracker is None:
+            return
+        try:
+            _bytes = 0
+            slim = getattr(result, "slim_event", None)
+            if slim:
+                _bytes = len(json.dumps(
+                    slim, ensure_ascii=False, default=str).encode("utf-8"))
+            _comp_tracker.complete_call(
+                str(request.toolCallId or ""), ok=ok,
+                output_bytes=_bytes, cancelled=cancelled,
+                error_code=error_code,
+            )
+        except Exception:  # noqa: BLE001
+            logger.debug("[PiBridge] composition complete failed", exc_info=True)
+
     # #1395/#1477 → ADR-0204 D3：capability dispatch bind 已迁入
     # ToolDispatchService.dispatch（唯一调用点，四条 agent 路径同语义）。
     # 本桥不再预检 —— 拒绝经 dispatch 的 typed error 结果原样流达：
@@ -700,30 +917,17 @@ async def _dispatch_tool_bound(
             # v3(Phase E) 契约保持：拒绝对计划可见 —— 校验非法 ≠ 能力未尝试，
             # 命中的能力行仍标 failed（可重试），不能停留 pending。与 dispatch
             # error 分支同款 best-effort 记账（绝不阻断 typed 拒绝返回）。
-            try:
-                from app.services.session_plan import apply_tool_result, events_to_sse
-
-                _gate_raw = {
-                    "success": False,
-                    "code": GATE_ERROR_CODE,
-                    "message": gate_reject_response_text(tool_name, _gate_report)[:300],
-                    "schema_issues": _gate_report["issues"],
-                }
-                _gate_events = await apply_tool_result(
-                    session_id, tool_name, _gate_raw, success=False
-                )
-                if _gate_events:
-                    cache_session_plan_sse(
-                        request.toolCallId,
-                        events_to_sse(_gate_events, session_id),
-                        session_id,
-                    )
-            except (TimeoutError, asyncio.TimeoutError):
-                # review P2：与 dispatch error 分支同款锁竞争重试一次 ——
-                # 丢 failed 标记 = 行停留 pending，DAG 下游不被阻塞。
+            # #2335: late callbacks must not stamp the successor SessionPlan.
+            if not _late_for_plan:
                 try:
                     from app.services.session_plan import apply_tool_result, events_to_sse
 
+                    _gate_raw = {
+                        "success": False,
+                        "code": GATE_ERROR_CODE,
+                        "message": gate_reject_response_text(tool_name, _gate_report)[:300],
+                        "schema_issues": _gate_report["issues"],
+                    }
                     _gate_events = await apply_tool_result(
                         session_id, tool_name, _gate_raw, success=False
                     )
@@ -733,16 +937,32 @@ async def _dispatch_tool_bound(
                             events_to_sse(_gate_events, session_id),
                             session_id,
                         )
-                except Exception:  # noqa: BLE001
+                except (TimeoutError, asyncio.TimeoutError):
+                    # review P2：与 dispatch error 分支同款锁竞争重试一次 ——
+                    # 丢 failed 标记 = 行停留 pending，DAG 下游不被阻塞。
+                    try:
+                        from app.services.session_plan import apply_tool_result, events_to_sse
+
+                        _gate_events = await apply_tool_result(
+                            session_id, tool_name, _gate_raw, success=False
+                        )
+                        if _gate_events:
+                            cache_session_plan_sse(
+                                request.toolCallId,
+                                events_to_sse(_gate_events, session_id),
+                                session_id,
+                            )
+                    except Exception:  # noqa: BLE001
+                        logger.debug(
+                            "[PiBridge] gate reject plan-mark retry failed session=%s tool=%s",
+                            session_id, tool_name, exc_info=True,
+                        )
+                except Exception:  # noqa: BLE001 — 记账是披露面，typed 拒绝优先
                     logger.debug(
-                        "[PiBridge] gate reject plan-mark retry failed session=%s tool=%s",
+                        "[PiBridge] gate reject plan-mark failed session=%s tool=%s",
                         session_id, tool_name, exc_info=True,
                     )
-            except Exception:  # noqa: BLE001 — 记账是披露面，typed 拒绝优先
-                logger.debug(
-                    "[PiBridge] gate reject plan-mark failed session=%s tool=%s",
-                    session_id, tool_name, exc_info=True,
-                )
+            _comp_complete(ok=False, error_code=str(GATE_ERROR_CODE)[:32])
             return PiToolResponse(
                 toolCallId=request.toolCallId,
                 content=[{
@@ -765,21 +985,34 @@ async def _dispatch_tool_bound(
     if session_id:
         # ADR-0180：dispatch 前把将服务的能力步标 running（只对命中计划能力
         # 的工具产生写；崩溃后留下诚实的 in-flight 标记供 K7 恢复判定）。
-        try:
-            from app.services.harness_kernel import get_runtime
+        # #2335 / F-RT-02: re-check liveness immediately before accounting.
+        # A successor may have registered during the awaits above; if this
+        # verified turn is no longer the table entry, skip so the successor
+        # SessionPlan cannot be marked running. The turn_id passed in is
+        # the snapshot (trusted_entry.turn_id / verifiedTurnId), never a
+        # fresh active_turn_correlation read.
+        if _verified_turn:
+            _live_entry = get_active_turn_entry(session_id)
+            if (
+                _live_entry is None
+                or _live_entry.turn_id != _verified_turn
+            ):
+                _late_for_plan = True
+        if not _late_for_plan:
+            try:
+                from app.services.harness_kernel import get_runtime
 
-            _cb_turn_id, _cb_run_id, _ = active_turn_correlation(session_id)
-            await get_runtime(session_id).begin_step(
-                tool_name=tool_name,
-                tool_call_id=request.toolCallId,
-                turn_id=_cb_turn_id or "",
-                host="pi",
-            )
-        except Exception:
-            logger.debug(
-                "[PiBridge] kernel begin_step failed session=%s tool=%s",
-                session_id, tool_name, exc_info=True,
-            )
+                await get_runtime(session_id).begin_step(
+                    tool_name=tool_name,
+                    tool_call_id=request.toolCallId,
+                    turn_id=_plan_turn_id,
+                    host="pi",
+                )
+            except Exception:
+                logger.debug(
+                    "[PiBridge] kernel begin_step failed session=%s tool=%s",
+                    session_id, tool_name, exc_info=True,
+                )
 
     # ADR-0253 D5：proxy 长尾 vs 注册面直调分类计数（proxy fallback rate）——
     # 已通过存在性/tier/闸，进入真实 dispatch 的调用才计数。
@@ -832,6 +1065,7 @@ async def _dispatch_tool_bound(
         if rt_ev is not None:
             _rt_stack.enter_context(bind_turn_evidence(rt_ev))
         t0 = time.monotonic()
+
         try:
             # V5-B: resolve the turn's cancellation token by SESSION from the
             # active-turn table (pool-safe).
@@ -863,6 +1097,11 @@ async def _dispatch_tool_bound(
             )
             with use_token(dispatch_token), use_origin(_job_origin):
                 result = await service.dispatch(tc, session_id, executed)
+                # GOAL-20261201-01（WP04）：输出字节记账（瘦身后 payload 口径，
+                # tracker 内按预算夹紧；error 结果同样计入 —— 都是真实产生
+                # 并回给模型的字节）。``repeated``（同参已完成去重）对模型是
+                # 合法结果（拿到既有答案），记 ok；仅 ``error`` 记 failed。
+                _comp_complete(result, ok=(result.status in ("ok", "repeated")))
                 if _job_origin.created_job_ids:
                     # 结果携带（SSE mapper 读取；ToolDispatchResult 字段为
                     # additive 默认空）。
@@ -906,10 +1145,21 @@ async def _dispatch_tool_bound(
                     session_id=session_id,
                 ))
             _record_cancelled_tracker_step(request, tool_name, arguments)
-            return abi_tool_response(
+            _comp_complete(cancelled=True)
+            _cancel_resp = abi_tool_response(
                 request.toolCallId, "工具执行已被用户取消",
                 {"cancelled": True}, None, is_error=True, cancelled=True,
             )
+            try:
+                from app.services.chat.pi_composition import (
+                    attach_composition_to_response,
+                )
+
+                return attach_composition_to_response(
+                    _cancel_resp, _comp_tracker, request.toolCallId
+                )
+            except Exception:  # noqa: BLE001 — 投影绝不阻断取消返回
+                return _cancel_resp
         except Exception as exc:
             duration_ms = int((time.monotonic() - t0) * 1000)
             harness = _get_session_harness(session_id)
@@ -924,6 +1174,7 @@ async def _dispatch_tool_bound(
                     result={},
                     session_id=session_id,
                 ))
+            _comp_complete(ok=False, error_code=type(exc).__name__[:32])
             raise
 
         if result.status == "ok" and rt_ev is not None:
@@ -975,14 +1226,17 @@ async def _dispatch_tool_bound(
     # 缓存供 SSE 适配器按已验证 turn session 读取。
     cache_dispatch_result(request.toolCallId, result, session_id)
 
-    # #1407: late callbacks must not attribute plan evidence / finalize to a
-    # successor turn. Gate on verifiedTurnId vs active (same as TaskTracker).
+    # #1407 / #2335: late callbacks must not attribute plan evidence /
+    # finalize to a successor turn. Re-check verifiedTurnId vs the live
+    # active turn (the tool dispatch itself may have crossed a handoff).
+    # Latch only: a callback already flagged late at entry stays late.
     _callback_turn = getattr(request, "verifiedTurnId", None)
     _active_turn_for_evidence, _, _ = active_turn_correlation(session_id)
-    _late_for_plan = (
+    if (
         _callback_turn is not None
         and _callback_turn != _active_turn_for_evidence
-    )
+    ):
+        _late_for_plan = True
     if _late_for_plan:
         logger.warning(
             "[PiBridge] skip late plan evidence (tool=%s, turn=%s, active=%s)",
@@ -1040,15 +1294,28 @@ async def _dispatch_tool_bound(
             sse_event("map_finalization", _outcome.finalization_payload),
             session_id,
         )
+    def _comp_attach(resp: Any) -> Any:
+        """GOAL-20261201-01（WP06）：resultAbi.composition 加性投影（never-raise）。"""
+        try:
+            from app.services.chat.pi_composition import (
+                attach_composition_to_response,
+            )
+
+            return attach_composition_to_response(
+                resp, _comp_tracker, request.toolCallId
+            )
+        except Exception:  # noqa: BLE001 — 投影绝不阻断返回
+            return resp
+
     if _outcome.stale_generation:
         # The GIS result is still returned, but a completion from an
         # older MapSpec revision cannot enter or evaluate the current
         # process-local harness.
-        return abi_tool_response(
+        return _comp_attach(abi_tool_response(
             request.toolCallId, result.llm_payload,
             _slim_pi_details_payload(result), result,
             extra_warnings=["stale mapspec generation: result not applied to live map"],
-        )
+        ))
 
     details_payload = _slim_pi_details_payload(result)
 
@@ -1086,12 +1353,12 @@ async def _dispatch_tool_bound(
         )
         payload = result.llm_payload or ""
         text = f"{payload}\n[no_progress] {stop_note}" if payload else stop_note
-        return abi_tool_response(
+        return _comp_attach(abi_tool_response(
             request.toolCallId, text, details_payload, result, is_error=True,
-            extra_warnings=[f"no_progress hard stop: streak={streak}"])
+            extra_warnings=[f"no_progress hard stop: streak={streak}"]))
 
-    return abi_tool_response(
-        request.toolCallId, result.llm_payload, details_payload, result)
+    return _comp_attach(abi_tool_response(
+        request.toolCallId, result.llm_payload, details_payload, result))
 
 
 # 每个 session 的已执行工具集合，供重复调用拦截（service 接受外部 set）。
@@ -3323,6 +3590,9 @@ class PiBridge:
                                 # PI-01（ADR-0286）：tool_execution_start/end 驱动
                                 # TOOL_WAIT⇀RUNNING（仅在相应相位起作用）。
                                 _phase.observe_tool_event(event_type)
+                                # GOAL-20261201-01（WP03）：组合双源注册
+                                # （vendor 内置工具无 HTTP 回调）。
+                                _record_composition_event(turn_sid, turn_id, event)
                                 if event_type == "agent_settled":
                                     _drained_complete = True
                                     break
@@ -3583,7 +3853,10 @@ class PiBridge:
             await self._drain_control_rpcs()
             await self._safe_unregister_active_pi_turn(turn_sid, turn_id, lease=lease)
             TURN_EVIDENCE.remove(turn_id)
-            _cleanup_turn_state(turn_sid)
+            # #2328 / F-RT-01: after the lease is released, a successor
+            # turn in this session may already be the table entry. Do not
+            # wipe its dispatch cache / executed set / receipts.
+            _cleanup_turn_state_if_current(turn_sid, turn_id)
 
         # G43（ADR-0295）：随返回值披露有界回执摘要（路由持久化/展示用）。
         return {
@@ -3759,6 +4032,9 @@ class PiBridge:
                 _turn_map_product = None
                 _turn_final_text = ""
                 _turn_tool_steps = 0
+                # GOAL-20261201-01（WP06）：turn 级组合摘要（agent_settled 时
+                # 从 tracker 取终态快照；早退路径保持 None = 键缺席，零漂移）。
+                _turn_composition_summary = None
                 # 方向 3（ADR-0222）：turn 收口的澄清 envelope（agent_settled
                 # 分支预计算 + 章节 pending 章，循环外发射 SSE）。
                 _turn_clarification = None
@@ -4228,6 +4504,9 @@ class PiBridge:
                                 # PI-01（ADR-0286）：tool_execution_start/end 驱动
                                 # TOOL_WAIT⇀RUNNING（仅在相应相位起作用）。
                                 _phase.observe_tool_event(str(event.get("type") or ""))
+                                # GOAL-20261201-01（WP03）：组合双源注册
+                                # （vendor 内置工具无 HTTP 回调）。
+                                _record_composition_event(turn_sid, turn_id, event)
                                 # PI-04（ADR-0286 D2）：重复终结事件去重 —— 同一
                                 # toolCallId 的 tool_execution_end 首见放行、重复
                                 # 丢弃（不再补发降级 step_result、不重复计数）。
@@ -4278,6 +4557,24 @@ class PiBridge:
                                 # finalizer（视口校验/修复在前端）。
                                 _turn_map_product = None
                                 if event.get("type") == "agent_settled":
+                                    # GOAL-20261201-01（WP06）：组合终态快照
+                                    # —— settle 时 vendor 已保证工具全终态；
+                                    # 仍 running 的（abort 竞态）诚实标 cancelled，
+                                    # 摘要经 turn_stats 进 task_complete 加性键。
+                                    try:
+                                        from app.services.chat.pi_composition import (
+                                            peek_tracker,
+                                        )
+
+                                        _comp_t = peek_tracker(turn_sid)
+                                        if _comp_t is not None:
+                                            _comp_t.mark_cancelled_pending()
+                                            _turn_composition_summary = _comp_t.summary()
+                                    except Exception:  # noqa: BLE001 — 披露绝不阻断 turn
+                                        logger.debug(
+                                            "[PiBridge] composition summary failed",
+                                            exc_info=True,
+                                        )
                                     # 方向 09（ADR-0210）：turn 收口披露管线与
                                     # 非流式 prompt 清洁收口共用 —— 完成度终验
                                     # （final gate）→ WorkflowInstance →
@@ -4320,6 +4617,7 @@ class PiBridge:
                                         "tool_step_count": _turn_tool_steps,
                                         "final_text": _turn_final_text,
                                         "map_product": _turn_map_product,
+                                        "composition_summary": _turn_composition_summary,
                                     },
                                 )
                                 # V3: 给原始 SSE 事件记录补 turn/run correlation（显式透传）。
@@ -4696,7 +4994,10 @@ class PiBridge:
                 await self._drain_control_rpcs()
                 await self._safe_unregister_active_pi_turn(turn_sid, turn_id, lease=lease)
                 TURN_EVIDENCE.remove(turn_id)
-                _cleanup_turn_state(turn_sid)
+                # #2328 / F-RT-01: after the lease is released, a successor
+                # turn in this session may already be the table entry. Do not
+                # wipe its dispatch cache / executed set / receipts.
+                _cleanup_turn_state_if_current(turn_sid, turn_id)
 
 
 

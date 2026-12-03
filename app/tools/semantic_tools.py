@@ -587,3 +587,101 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
         except Exception as e:  # noqa: BLE001 — metadata tool must not crash turns
             logger.warning("[semantic_tools] resolve_field_semantics failed: %s", e)
             return {"success": False, "error": str(e)[:300]}
+
+    @tool(registry,
+        name="inspect_dataset_readiness",
+        capabilities=['dataset_profiling_quality'],
+        description=(
+            "Inspect the SAME readiness verdict the user's data-readiness panel "
+            "sees (one projection, one vocabulary): per-ref descriptor facts "
+            "(CRS/geometry/bbox/time/fields), role bindings when roles are "
+            "requested, multi-dataset preflight gaps (CRS/spatial/temporal/unit/"
+            "density-denominator/task-scope) with typed alternatives, and "
+            "optional bounded-sample quality gates. Use BEFORE measurement / "
+            "aggregation / temporal-comparison tasks and when the user asks "
+            "'why is this data unusable / incomparable'. unknown means evidence "
+            "is insufficient — NEVER treat unknown as pass."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "refs": {
+                    "type": "array", "items": {"type": "string"},
+                    "maxItems": 16,
+                    "description": "Optional session refs to inspect (default: all, bounded 16)",
+                },
+                "expected_roles": {
+                    "type": "array", "items": {"type": "string"},
+                    "maxItems": 8,
+                    "description": "Required data roles (subject/boundary/denominator/baseline/comparison_time/...)",
+                },
+                "analysis_kind": {
+                    "type": "string",
+                    "description": "Analysis kind for semantic preflight (e.g. 'density')",
+                },
+                "task_scope": {
+                    "type": "object",
+                    "description": "Task scope {place?, bbox?} — enables scope-mismatch checks",
+                },
+                "include_sampling": {
+                    "type": "boolean",
+                    "description": "Run bounded-sample quality profiling (≤4 refs; single-pass ≤50k rows each)",
+                },
+            },
+        },
+        # refs 是会话 ref 游标：registry 跳过透明解引用，由投影函数自行
+        # 读语义 store（跨会话 ref 由投影诚实标 not_in_session）。
+        field_extras={"refs": {"ref_cursor": True}},
+        tier=1, domains=["report", "statistics"],
+        tags=["readiness", "preflight", "就绪", "预检", "诊断", "数据质量"],
+        side_effect="pure",
+        network=False,
+        deterministic=True,
+        latency_class="fast",
+        memory_class="medium",
+        scale_class="medium",
+        output_semantic_type="text",
+        result_size_policy="inline_small",
+        required_context=["ref_cursor"],
+        failure_modes=["missing_data", "invalid_args"],
+    )
+    async def inspect_dataset_readiness(
+        refs: Optional[List[str]] = None,
+        expected_roles: Optional[List[str]] = None,
+        analysis_kind: str = "",
+        task_scope: Optional[Dict[str, Any]] = None,
+        include_sampling: bool = False,
+        session_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """会话级统一就绪投影（UI 同源；unknown ≠ pass）。"""
+        if not session_id:
+            return {
+                "success": False,
+                "error": "readiness is session-scoped: no session context available",
+            }
+        try:
+            from app.services.dataset_semantics.readiness_projection import (
+                project_dataset_readiness,
+            )
+
+            projection = await project_dataset_readiness(
+                session_id,
+                refs=tuple([str(r)[:80] for r in (refs or [])][:16]),
+                expected_roles=tuple(
+                    [str(r)[:32] for r in (expected_roles or [])][:8]),
+                analysis_kind=str(analysis_kind or ""),
+                task_scope=task_scope,
+                include_sampling=bool(include_sampling),
+            )
+            out = projection.to_bounded_dict()
+            out["success"] = True
+            out["note"] = (
+                "unknown = evidence insufficient (NOT pass); gaps carry typed "
+                "alternatives; verdict is a convenience projection of the "
+                "authoritative preflight/roles/quality fields."
+            )
+            return out
+        except Exception as e:  # noqa: BLE001 — metadata tool must not crash turns
+            logger.warning(
+                "[semantic_tools] inspect_dataset_readiness failed: %s", e)
+            return {"success": False, "error": str(e)[:300]}

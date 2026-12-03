@@ -108,6 +108,11 @@
     "locked": "已锁定",
     "font": "字体",
     "fontSize": "字号",
+    "typographyDiagnostics": "排版诊断",
+    "missingGlyphs": "缺字",
+    "fontIssues": "字体问题",
+    "textTruncated": "文字被截断",
+    "legendIncomplete": "图例不完整",
     "legendColumns": "图例列数",
     "align": {
       "left": "左对齐",

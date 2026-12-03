@@ -234,12 +234,9 @@ export async function compareTaskCoverage(
 ): Promise<CoverageResponse> {
   return apiFetch<CoverageResponse>('/api/v1/task-data-supply/coverage', {
     method: 'POST',
-    body: JSON.stringify(req),
+    body: req,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(opts.ownerToken ? { 'X-Session-Token': opts.ownerToken } : {}),
-    },
+    headers: opts.ownerToken ? { 'X-Session-Token': opts.ownerToken } : undefined,
     signal: opts.signal,
     label: LABEL,
   });
@@ -252,12 +249,9 @@ export async function createSupplyPlan(
 ): Promise<PlanResponse> {
   return apiFetch<PlanResponse>('/api/v1/task-data-supply/plans', {
     method: 'POST',
-    body: JSON.stringify(req),
+    body: req,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(opts.ownerToken ? { 'X-Session-Token': opts.ownerToken } : {}),
-    },
+    headers: opts.ownerToken ? { 'X-Session-Token': opts.ownerToken } : undefined,
     signal: opts.signal,
     label: LABEL,
   });
@@ -275,12 +269,9 @@ export async function executeSupplyPlan(
     `/api/v1/task-data-supply/plans/${encodeURIComponent(planId)}/execute?session_id=${encodeURIComponent(sessionId)}`,
     {
       method: 'POST',
-      body: JSON.stringify({ approved, roles }),
+      body: { approved, roles },
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(opts.ownerToken ? { 'X-Session-Token': opts.ownerToken } : {}),
-      },
+      headers: opts.ownerToken ? { 'X-Session-Token': opts.ownerToken } : undefined,
       signal: opts.signal,
       label: LABEL,
     },
@@ -315,12 +306,9 @@ export async function returnSupplyToAnalysis(
     `/api/v1/task-data-supply/plans/${encodeURIComponent(planId)}/analysis-return?session_id=${encodeURIComponent(sessionId)}`,
     {
       method: 'POST',
-      body: JSON.stringify({ bind_workflow: bindWorkflow }),
+      body: { bind_workflow: bindWorkflow },
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(opts.ownerToken ? { 'X-Session-Token': opts.ownerToken } : {}),
-      },
+      headers: opts.ownerToken ? { 'X-Session-Token': opts.ownerToken } : undefined,
       signal: opts.signal,
       label: LABEL,
     },

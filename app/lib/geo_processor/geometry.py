@@ -35,17 +35,19 @@ def buffer_smart(
         if not fc.get("features"):
             return GeoAnalysisResult(False, None, "Input features list is empty")
 
-        allowed_units = {"m", "km"}
+        # 单位权威（GOAL-20261201-02 WP03）：国际英尺与 US survey foot 显式
+        # 区分，换算经 unit_authority 精确路径（单次舍入）。
+        from app.lib.gis.unit_authority import LENGTH_UNITS, convert_length
+
+        allowed_units = set(LENGTH_UNITS)
         if unit not in allowed_units:
             return GeoAnalysisResult(
                 False, None,
-                f"Unsupported buffer unit '{unit}'. Allowed: m, km.",
+                f"Unsupported buffer unit '{unit}'. Allowed: {sorted(allowed_units)}.",
                 error_type="ValueError",
             )
         # Handle unit conversion while preserving the sign of distance.
-        dist = distance
-        if unit == 'km':
-            dist = dist * 1000
+        dist = convert_length(float(distance), unit, "m")
         
         # Use to_utm_gdf_with_note for high precision + CRS disclosure note
         # (VNext ADR-0099: the tool layer reports the real transformation —

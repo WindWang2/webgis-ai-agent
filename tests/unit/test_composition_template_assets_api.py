@@ -19,10 +19,10 @@ from app.core.auth import create_access_token
 _TEST_TOKEN_TTL = timedelta(hours=12)
 
 user_token = create_access_token(
-    {"sub": "u1", "role": "viewer"}, expires_delta=_TEST_TOKEN_TTL)
+    {"sub": "u1", "role": "editor"}, expires_delta=_TEST_TOKEN_TTL)
 user_headers = {"Authorization": f"Bearer {user_token}"}
 other_token = create_access_token(
-    {"sub": "u2", "role": "viewer"}, expires_delta=_TEST_TOKEN_TTL)
+    {"sub": "u2", "role": "editor"}, expires_delta=_TEST_TOKEN_TTL)
 other_headers = {"Authorization": f"Bearer {other_token}"}
 admin_token = create_access_token(
     {"sub": "admin1", "role": "admin"}, expires_delta=_TEST_TOKEN_TTL)
@@ -62,7 +62,7 @@ async def setup_db(tmp_path, monkeypatch):
     async with _Session() as db:
         db.add(Organization(id=1, name="Asset test organization", slug="asset-tests"))
         await db.flush()
-        for uid, role in (("u1", "viewer"), ("u2", "viewer"), ("admin1", "admin")):
+        for uid, role in (("u1", "editor"), ("u2", "editor"), ("admin1", "admin")):
             db.add(User(id=uid, username=uid, email=f"{uid}@test.example",
                         role=role, org_id=1 if uid != "u2" else None,
                         is_active=True, token_version=0))

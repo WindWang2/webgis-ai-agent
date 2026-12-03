@@ -394,6 +394,6 @@ describe('PrintLayoutOverlay (WP2 direct manipulation)', () => {
     expect(Object.keys(frames).sort()).toEqual(['legend', 'title']);
     expect(frames.title.x).toBe(25);   // 15 + 10
     expect(frames.legend.x).toBe(25);  // 15 + 10（同 delta）
-    expect(frames.legend.y).toBe(191); // 186 + 5
+    expect(frames.legend.y).toBe(155); // 150 + 5（默认图例框加大后仍整体平移）
   });
 });

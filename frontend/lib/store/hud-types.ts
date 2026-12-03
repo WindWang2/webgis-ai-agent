@@ -432,6 +432,8 @@ export interface ToolCallEntry {
   /** ADR-0288：嵌套调用（如 codemode 脚本内的 GIS 调用）的父 step_id。
    * 在场时该行渲染为父工具行下的子行；顶层调用缺席（零漂移）。 */
   parentStepId?: string;
+  /** GOAL-20261201-01：组合嵌套深度（1 = 第一层；顶层缺席）。 */
+  depth?: number;
 }
 
 export type PlanProposalStatus = 'pending' | 'approved' | 'rejected' | 'revising';
