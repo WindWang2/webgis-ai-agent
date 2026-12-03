@@ -272,6 +272,17 @@ async def freeze_hillshade_bindings(
             continue
 
         path = str(payload.get("file_path"))
+        # SEC：scoped 路径校验（与 terrain-tiles 路由同款防御纵深 ——
+        # payload.file_path 虽由摄入链写入，但 session store 写面不止
+        # 摄入一条路；resolve 在允许数据根之外即拒绝，绝不渲染越界文件）。
+        from app.services.scoped_raster_paths import resolve_scoped_raster_path
+
+        try:
+            path = str(resolve_scoped_raster_path(path, session_id=session_id))
+        except ValueError:
+            _unbound_or_raise(lid, "hillshade_window_failed",
+                              "DEM file path is outside the session's scoped roots")
+            continue
         try:
             stat = os.stat(path)
             stat_key = (stat.st_mtime_ns, stat.st_size)
