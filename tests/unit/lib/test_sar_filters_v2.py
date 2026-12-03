@@ -20,7 +20,6 @@
   挂载（scientific_evidence + backend_selection 诊断）、registry
   validate()/parity() 为空。
 """
-import asyncio
 import math
 
 import numpy as np

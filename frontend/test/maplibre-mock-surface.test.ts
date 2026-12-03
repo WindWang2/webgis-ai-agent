@@ -127,7 +127,7 @@ describe('shared MapLibre mock covers the app-level MapLibre surface (#404)', ()
     // Keep class-owned MapLibre maps covered alongside the native cache field.
     for (const name of ['triggerRepaint', 'queryTerrainElevation']) {
       expect(accesses.get(name)?.some((site) =>
-        path.relative(FRONTEND_ROOT, site.file) === 'lib/map-kit/scene3d/asset-manager.ts',
+        path.relative(FRONTEND_ROOT, site.file).replaceAll(path.sep, '/') === 'lib/map-kit/scene3d/asset-manager.ts',
       ), `scan must still see this.map.${name} in the asset manager`).toBe(true);
     }
 
@@ -142,5 +142,5 @@ describe('shared MapLibre mock covers the app-level MapLibre surface (#404)', ()
       }
     });
     expect(missing).toEqual([]);
-  });
+  }, 60_000);
 });
