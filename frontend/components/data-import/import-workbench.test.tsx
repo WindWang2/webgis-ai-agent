@@ -191,6 +191,18 @@ describe('ImportWorkbench', () => {
     fireEvent.change(screen.getByLabelText('源 CRS 声明'), { target: { value: 'EPSG:32650' } });
   };
 
+  // ConfirmAction 是两段式：慢负载下按钮可能仍 disabled（上一笔保存未落），
+  // 或第一击没被读成 arm —— 固定 sleep 会静默吞掉提交。以「按钮可用 +
+  // 标签切到确认态」作为确定性信号，再等过 MIN_ARM_MS(250ms)。
+  const armAndConfirmCommit = async () => {
+    const btn = screen.getByTestId('import-commit-btn');
+    await waitFor(() => expect(btn).not.toBeDisabled());
+    fireEvent.click(btn);
+    await waitFor(() => expect(btn).not.toHaveTextContent('提交导入'));
+    await new Promise((r) => setTimeout(r, 300));
+    fireEvent.click(btn);
+  };
+
   it('P1：保存解释计划带上刚勾选成员的配置（不按陈旧 m.selected 过滤）', async () => {
     api.listImportBatches.mockResolvedValue(listEntry('ib-111', 'inspected'));
     api.getImportBatch.mockResolvedValue({ ...BATCH, members: [MEMBER] });
@@ -222,10 +234,7 @@ describe('ImportWorkbench', () => {
 
     await selectMemberAndSetMode();
 
-    const commitBtn = screen.getByTestId('import-commit-btn');
-    fireEvent.click(commitBtn);
-    await new Promise((r) => setTimeout(r, 300)); // ConfirmAction MIN_ARM_MS
-    fireEvent.click(commitBtn);
+    await armAndConfirmCommit();
     await waitFor(() => expect(api.commitImportBatch).toHaveBeenCalled());
     const payload = api.saveImportPlan.mock.calls.at(-1)?.[2];
     expect(payload.selected).toEqual(['f:src-1']);
@@ -264,10 +273,7 @@ describe('ImportWorkbench', () => {
 
     await selectMemberAndSetMode();
 
-    const commitBtn = screen.getByTestId('import-commit-btn');
-    fireEvent.click(commitBtn);
-    await new Promise((r) => setTimeout(r, 300)); // ConfirmAction MIN_ARM_MS
-    fireEvent.click(commitBtn);
+    await armAndConfirmCommit();
     await waitFor(() => expect(api.commitImportBatch).toHaveBeenCalled());
     const payload = api.saveImportPlan.mock.calls.at(-1)?.[2];
     expect(payload.member_configs['f:src-1']).toMatchObject({
@@ -305,10 +311,7 @@ describe('ImportWorkbench', () => {
 
     await selectMemberAndSetMode();
 
-    const commitBtn = screen.getByTestId('import-commit-btn');
-    fireEvent.click(commitBtn);
-    await new Promise((r) => setTimeout(r, 300)); // ConfirmAction MIN_ARM_MS
-    fireEvent.click(commitBtn);
+    await armAndConfirmCommit();
     await waitFor(() => expect(api.commitImportBatch).toHaveBeenCalled());
     const payload = api.saveImportPlan.mock.calls.at(-1)?.[2];
     expect(payload.expected_plan_version).toBe(3);
