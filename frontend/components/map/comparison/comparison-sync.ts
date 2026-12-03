@@ -82,6 +82,54 @@ export function clampSwipePosition(value: number): number {
 /** 键盘步进（ArrowLeft/Right ±0.02，role=slider 的 step 契约）。 */
 export const SWIPE_KEYBOARD_STEP = 0.02;
 
+/** 对比相机同步维度（GOAL-20261201-06 WP03：pan=center，bearing/pitch 独立）。 */
+export interface SyncDims {
+  pan: boolean;
+  zoom: boolean;
+  bearing: boolean;
+  pitch: boolean;
+}
+
+/**
+ * 按维度推导相机补丁（`resolveSyncPair` 的四维推广）。
+ *
+ * 等价性：`resolveSyncPair(s, t, pan, zoom)` ≡
+ * `resolveSyncPairByDims(s, t, {pan, zoom, bearing: pan, pitch: pan})`
+ * （旧实现把 bearing/pitch 归在 pan 分支内一并同步）——由测试在取值网格上锁定。
+ * 同样保持幂等收敛：启用维度上已一致（含容差）→ null，不产生反馈环。
+ */
+export function resolveSyncPairByDims(
+  source: CameraSnapshot,
+  target: CameraSnapshot,
+  dims: SyncDims,
+): CameraPatch | null {
+  if (!dims.pan && !dims.zoom && !dims.bearing && !dims.pitch) return null;
+  const patch: CameraPatch = {};
+  let changed = false;
+  if (dims.pan) {
+    if (
+      Math.abs(source.center[0] - target.center[0]) > EPSILON ||
+      Math.abs(source.center[1] - target.center[1]) > EPSILON
+    ) {
+      patch.center = [source.center[0], source.center[1]];
+      changed = true;
+    }
+  }
+  if (dims.bearing && Math.abs(source.bearing - target.bearing) > EPSILON) {
+    patch.bearing = source.bearing;
+    changed = true;
+  }
+  if (dims.pitch && Math.abs(source.pitch - target.pitch) > EPSILON) {
+    patch.pitch = source.pitch;
+    changed = true;
+  }
+  if (dims.zoom && Math.abs(source.zoom - target.zoom) > EPSILON) {
+    patch.zoom = source.zoom;
+    changed = true;
+  }
+  return changed ? patch : null;
+}
+
 /** MapLibre 实例 → 快照（IO 适配层；同步决策只走纯函数）。 */
 export function readCamera(map: {
   getCenter: () => { lng: number; lat: number };
@@ -107,4 +155,18 @@ export function applyCameraPatch(
     return;
   }
   map.jumpTo(patch as Record<string, unknown>);
+}
+
+/** 两个 WGS84 bbox 的交集（w,s,e,n）；不相交 → null。不做跨投影重投影。 */
+export function intersectBboxes(
+  a: [number, number, number, number] | null | undefined,
+  b: [number, number, number, number] | null | undefined,
+): [number, number, number, number] | null {
+  if (!a || !b || a.length !== 4 || b.length !== 4 || ![...a, ...b].every(Number.isFinite)) return null;
+  const west = Math.max(a[0], b[0]);
+  const south = Math.max(a[1], b[1]);
+  const east = Math.min(a[2], b[2]);
+  const north = Math.min(a[3], b[3]);
+  if (west > east || south > north) return null;
+  return [west, south, east, north];
 }

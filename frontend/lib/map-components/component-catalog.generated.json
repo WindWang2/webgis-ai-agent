@@ -1637,6 +1637,7 @@
   ],
   "chartStateTransitions": [
     "anchored>collapsed",
+    "anchored>docked",
     "anchored>floating",
     "anchored>hidden",
     "collapsed>expanded",
@@ -1746,6 +1747,16 @@
       "message": "对比模式导出为显式左右组合（分界位于 {detail}）"
     },
     {
+      "code": "comparison_export_metadata",
+      "severity": "info",
+      "message": "对比导出附窗格身份、来源、时相与版本披露（{detail}）"
+    },
+    {
+      "code": "comparison_review_only_not_exported",
+      "severity": "warning",
+      "message": "对比窗格含未采纳候选或历史审阅来源，未纳入正式导出（{detail}）"
+    },
+    {
       "code": "comparison_second_view_not_exported",
       "severity": "warning",
       "message": "对比模式第二视图未进入导出件（静态导出为单幅主图）"
@@ -1766,6 +1777,11 @@
       "message": "诊断条目超出导出预算，超出部分未进入产物披露（上限 {detail} 条）"
     },
     {
+      "code": "empty_layer_data",
+      "severity": "error",
+      "message": "可见图层数据为空（0 要素），该层无内容可渲染"
+    },
+    {
       "code": "export_timeout_partial",
       "severity": "error",
       "message": "导出超时，产物可能不完整（{detail}）"
@@ -1784,6 +1800,46 @@
       "code": "features_truncated",
       "severity": "warning",
       "message": "要素数量超出导出预算，已截断至 {detail} 条"
+    },
+    {
+      "code": "flow_direction_invalid",
+      "severity": "error",
+      "message": "OD 方向标记未与边路径保持同一几何解释（{detail}）"
+    },
+    {
+      "code": "flow_direction_missing",
+      "severity": "error",
+      "message": "有向 OD 流图缺少方向标记图层（{detail}）"
+    },
+    {
+      "code": "flow_direction_render_failed",
+      "severity": "error",
+      "message": "OD 方向标记未进入实际导出件（{detail}）"
+    },
+    {
+      "code": "flow_direction_unexpected",
+      "severity": "error",
+      "message": "无向合计 OD 流图不应包含方向标记（{detail}）"
+    },
+    {
+      "code": "flow_edge_count_mismatch",
+      "severity": "error",
+      "message": "OD 流图声明边数与实际边数不一致（{detail}）"
+    },
+    {
+      "code": "flow_legend_stale",
+      "severity": "error",
+      "message": "OD 流图图例与方向/单位/编码口径不一致（{detail}）"
+    },
+    {
+      "code": "flow_source_unavailable",
+      "severity": "error",
+      "message": "OD 流图源数据不可用（{detail}）"
+    },
+    {
+      "code": "font_load_failed",
+      "severity": "warning",
+      "message": "字体加载失败，文本以回退字体渲染（{detail}）"
     },
     {
       "code": "glyph_or_sprite_missing",
@@ -1896,6 +1952,11 @@
       "message": "图例条目较多：live 界面仅显示前 8 条，导出件绘制全部条目"
     },
     {
+      "code": "network_resource_failed",
+      "severity": "warning",
+      "message": "网络资源加载失败（超时/中断），相关内容未进入渲染（{detail}）"
+    },
+    {
       "code": "pdf_cjk_font_embedded",
       "severity": "info",
       "message": "PDF 文本层嵌入 Noto Sans SC 子集字体，中文可选取/可检索"
@@ -1949,6 +2010,16 @@
       "code": "raster_window_no_overlap",
       "severity": "warning",
       "message": "数值栅格层与画幅范围无交集，透明省略（未读取边缘像元）（{detail}）"
+    },
+    {
+      "code": "runtime_entry_missing",
+      "severity": "warning",
+      "message": "apply 已确认但同代观察中该条目缺席（挂载失败，{detail}）"
+    },
+    {
+      "code": "runtime_error_unclassified",
+      "severity": "warning",
+      "message": "浏览器报告未归类运行时错误，已如实降级不虚构原因（{detail}）"
     },
     {
       "code": "scale_unreliable_perspective",
@@ -2006,6 +2077,11 @@
       "message": "3D 地形/倾斜视角下比例尺按平面口径计算，可能与视觉距离不符"
     },
     {
+      "code": "tile_load_failed",
+      "severity": "warning",
+      "message": "图层瓦片加载失败，该范围可能渲染不全（{detail}）"
+    },
+    {
       "code": "title_truncated",
       "severity": "warning",
       "message": "标题/副标题超出确定性上限已截断（{detail}）"
@@ -2019,6 +2095,11 @@
       "code": "vector_svg_fallback_raster",
       "severity": "warning",
       "message": "矢量 SVG 合成失败，已回退位图包装（{detail}）"
+    },
+    {
+      "code": "webgl_context_problem",
+      "severity": "error",
+      "message": "WebGL 上下文异常（丢失/创建失败），地图渲染中断（{detail}）"
     }
   ]
 }

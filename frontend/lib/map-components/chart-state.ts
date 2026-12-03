@@ -33,7 +33,7 @@ const CHART_STATE_TRANSITIONS: ReadonlySet<string> = new Set([
   'docked>collapsed', 'docked>hidden',
   'anchored>collapsed', 'anchored>hidden',
   'floating>docked', 'floating>anchored',
-  'docked>floating', 'anchored>floating', 'docked>anchored',
+  'docked>floating', 'anchored>floating', 'docked>anchored', 'anchored>docked',
 ]);
 
 export function canTransitionChartState(from: ChartState, to: ChartState): boolean {

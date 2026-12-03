@@ -167,6 +167,8 @@ _TOOL_MODULES = [
     ("app.tools.continuation_tools", "register_continuation_tools"),
     # G05：情境化多方案候选工具面（inspect/propose/execute/compare/adopt/abandon/lock）
     ("app.tools.scenario_harness_tools", "register_scenario_harness_tools"),
+    # GOAL-20261201-06：情境化多地图对比工具面（inspect/open/configure/close）
+    ("app.tools.map_comparison_tools", "register_map_comparison_tools"),
     # F07：ExecutionCatalog 只读发现工具面（capability-first discovery，
     # 独立模块防并发冲突）
     ("app.tools.catalog_discovery_tools", "register_catalog_discovery_tools"),

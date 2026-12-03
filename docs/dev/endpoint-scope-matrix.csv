@@ -135,6 +135,15 @@ GET,/api/v1/chat/sessions/{session_id}/generated-files,session:read,N,Y
 POST,/api/v1/chat/sessions/{session_id}/interaction-events,session:write,N,N
 GET,/api/v1/chat/sessions/{session_id}/interaction-events/projection,session:read,N,N
 POST,/api/v1/chat/sessions/{session_id}/map-action-ack,session:write,N,N
+GET,/api/v1/chat/sessions/{session_id}/map-comparison/anchors/{anchor_id},session:read,N,N
+GET,/api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/preview,session:read,N,N
+GET,/api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/refs/{ref_id},session:read,N,N
+GET,/api/v1/chat/sessions/{session_id}/map-comparison/checkpoints/{revision}/spec,session:read,N,N
+DELETE,/api/v1/chat/sessions/{session_id}/map-comparison/scene,session:write,N,N
+PUT,/api/v1/chat/sessions/{session_id}/map-comparison/scene,session:write,N,N
+GET,/api/v1/chat/sessions/{session_id}/map-comparison/scenes,session:read,N,N
+POST,/api/v1/chat/sessions/{session_id}/map-comparison/scenes,session:write,N,N
+POST,/api/v1/chat/sessions/{session_id}/map-comparison/scenes/{scene_ref_id}/restore,session:write,N,N
 GET,/api/v1/chat/sessions/{session_id}/map-operations,session:read,N,N
 GET,/api/v1/chat/sessions/{session_id}/map-operations/{operation_id},session:read,N,N
 POST,/api/v1/chat/sessions/{session_id}/map-operations/{operation_id}/commit,session:write,N,N

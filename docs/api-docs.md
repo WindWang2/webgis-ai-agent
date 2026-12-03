@@ -891,6 +891,15 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/chat/sessions/{session_id}/scenario/locks` | Get Scenario Locks | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/scenario/locks` | Post Scenario Lock | object |
 | `DELETE` | `/api/v1/chat/sessions/{session_id}/scenario/locks/{lock_id}` | Delete Scenario Lock | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/preview` | Get Candidate Preview | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/refs/{ref_id}` | Get Candidate Ref | object |
+| `PUT` | `/api/v1/chat/sessions/{session_id}/map-comparison/scene` | Sync Scene | object |
+| `DELETE` | `/api/v1/chat/sessions/{session_id}/map-comparison/scene` | Delete Scene | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/map-comparison/scenes` | Post Named Scene | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/scenes` | Get Named Scenes | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/map-comparison/scenes/{scene_ref_id}/restore` | Restore Scene | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/checkpoints/{revision}/spec` | Get Checkpoint Spec | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/anchors/{anchor_id}` | Get Anchor Binding | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/feature-edits/preview` | Preview Feature Edit | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/feature-edits/plans/{plan_id}` | Get Feature Edit Plan | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/feature-edits/plans/{plan_id}/decision` | Decide Feature Edit Plan | object |
@@ -1808,6 +1817,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：891（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：900（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

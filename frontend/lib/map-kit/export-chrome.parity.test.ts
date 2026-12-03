@@ -296,6 +296,8 @@ describe('V5 · 渲染诊断词表对齐（ADR-0118 D1）', () => {
       'pdf_text_rasterized_cjk',
       'comparison_second_view_not_exported',
       'comparison_export_composed',
+      'comparison_review_only_not_exported',
+      'comparison_export_metadata',
       'cartogram_unsupported',
       'small_multiple_panel_skipped',
       'atlas_page_skipped',

@@ -1645,6 +1645,7 @@ export function composeComparisonOnExportCanvas(
   exportCanvas: HTMLCanvasElement,
   comparison: {
     getSecondCanvas: () => HTMLCanvasElement | null;
+    getPrimaryCanvas?: () => HTMLCanvasElement | null;
     kind: string;
     position: number;
   },
@@ -1654,33 +1655,77 @@ export function composeComparisonOnExportCanvas(
   const second = comparison.getSecondCanvas();
   const ctx = exportCanvas.getContext('2d');
   if (!second || second.width === 0 || second.height === 0 || !ctx) return false;
-  // 退化位置防御（与 clampSwipePosition 同方向的兜底，导出件至少 2% 可见）
-  const pos = Math.min(0.98, Math.max(0.02, comparison.position || 0));
-  // 主图裁剪分数（A4 居中裁剪）→ 同一分数应用到副图，保持地理对齐
+  // 主图裁剪分数（A4 居中裁剪）→ 同一分数应用到两侧，保持地理对齐。
   const fx = crop.srcX / base.width;
   const fy = crop.srcY / base.height;
   const fw = crop.srcW / base.width;
   const fh = crop.srcH / base.height;
-  ctx.drawImage(
-    second,
-    second.width * (fx + fw * pos),
-    second.height * fy,
-    second.width * fw * (1 - pos),
-    second.height * fh,
-    exportCanvas.width * pos,
-    0,
-    exportCanvas.width * (1 - pos),
-    exportCanvas.height,
-  );
-  // 分界线（白描边 + 深色芯 —— 亮暗主题都可辨）
-  const dividerX = Math.round(exportCanvas.width * pos);
-  ctx.save();
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.fillRect(dividerX - 1, 0, 2, exportCanvas.height);
-  ctx.fillStyle = 'rgba(15,23,42,0.6)';
-  ctx.fillRect(dividerX, 0, 1, exportCanvas.height);
-  ctx.restore();
-  return true;
+  const width = exportCanvas.width;
+  const height = exportCanvas.height;
+  try {
+    if (comparison.kind === 'side-by-side') {
+      // side-by-side 的 live 主图画布已收缩为半宽。exporter 先把这块半宽画布
+      // 拉伸到整幅，若直接按 swipe 叠加会几何错位。正确做法：从主图**原始**
+      // 画布按同一裁剪分数重绘左半幅，副图重绘右半幅。
+      const primary = comparison.getPrimaryCanvas?.();
+      if (!primary || primary.width === 0 || primary.height === 0) return false;
+      const half = Math.round(width / 2);
+      ctx.drawImage(
+        primary,
+        primary.width * fx,
+        primary.height * fy,
+        primary.width * fw,
+        primary.height * fh,
+        0,
+        0,
+        half,
+        height,
+      );
+      ctx.drawImage(
+        second,
+        second.width * fx,
+        second.height * fy,
+        second.width * fw,
+        second.height * fh,
+        half,
+        0,
+        width - half,
+        height,
+      );
+      const dividerX = half;
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.fillRect(dividerX - 1, 0, 2, height);
+      ctx.fillStyle = 'rgba(15,23,42,0.6)';
+      ctx.fillRect(dividerX, 0, 1, height);
+      ctx.restore();
+      return true;
+    }
+    // swipe：副图 canvas 按 position 裁剪画在右侧（与 live clip-path 同侧）。
+    const pos = Math.min(0.98, Math.max(0.02, comparison.position || 0));
+    ctx.drawImage(
+      second,
+      second.width * (fx + fw * pos),
+      second.height * fy,
+      second.width * fw * (1 - pos),
+      second.height * fh,
+      width * pos,
+      0,
+      width * (1 - pos),
+      height,
+    );
+    const dividerX = Math.round(width * pos);
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillRect(dividerX - 1, 0, 2, height);
+    ctx.fillStyle = 'rgba(15,23,42,0.6)';
+    ctx.fillRect(dividerX, 0, 1, height);
+    ctx.restore();
+    return true;
+  } catch {
+    // 跨域污染 / 已销毁 canvas：调用方回退主图并显式披露。
+    return false;
+  }
 }
 
 /**
@@ -2123,7 +2168,13 @@ async function runExportInternal(
     const comparisonDegradations: ExportDegradation[] = [];
     const comparison = getComparisonExport();
     if (comparison) {
-      if (fmtEarly === 'svg') {
+      if (comparison.reviewOnly) {
+        // ADR-0303 边界：未采纳候选/历史审阅用途不得借对比导出泄露。
+        comparisonDegradations.push({
+          code: 'comparison_review_only_not_exported',
+          detail: comparison.blockReason || '对比窗格含审阅用途来源，未纳入正式导出',
+        });
+      } else if (fmtEarly === 'svg') {
         comparisonDegradations.push({
           code: 'comparison_second_view_not_exported',
           detail: '矢量 SVG 不含对比副图视图（数据层来自 MapSpec）',
@@ -2137,9 +2188,23 @@ async function runExportInternal(
         );
         comparisonDegradations.push(
           composed
-            ? { code: 'comparison_export_composed', detail: `${Math.round(comparison.position * 100)}%` }
+            ? {
+                code: 'comparison_export_composed',
+                detail: comparison.kind === 'side-by-side'
+                  ? 'side-by-side: 主图原始画布重绘左半幅 + 副图重绘右半幅'
+                  : `${Math.round(comparison.position * 100)}%`,
+              }
             : { code: 'comparison_second_view_not_exported', detail: '副图画布未渲染或不可读，仅导出主图视图' },
         );
+        if (composed && (comparison.primary || comparison.secondary)) {
+          comparisonDegradations.push({
+            code: 'comparison_export_metadata',
+            detail: JSON.stringify({
+              primary: comparison.primary ?? null,
+              secondary: comparison.secondary ?? null,
+            }).slice(0, 1200),
+          });
+        }
       }
     }
 
