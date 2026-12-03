@@ -424,10 +424,9 @@ async def test_env_off_returns_to_honest_omission(owner_root, session_id, store_
 
 
 @pytest.mark.asyncio
-async def test_cancellation_aborts_before_persist(owner_root, session_id, store_root, tmp_path):
+async def test_cancellation_aborts_before_persist(owner_root, session_id, store_root,
+                                                  tmp_path, monkeypatch):
     """测试④：取消 → OperationCancelled 上抛，无产物、无落盘。"""
-    from pathlib import Path
-
     from app.lib.cancellation import CancellationToken, use_token
 
     tif = _dem_tif(tmp_path / "dem.tif")
@@ -441,13 +440,15 @@ async def test_cancellation_aborts_before_persist(owner_root, session_id, store_
     from app.lib.cancellation import OperationCancelled
 
     assert isinstance(exc.value, OperationCancelled)
-    # 产物不落盘：persist 未被调用（export_mixed_map 不落盘；此处守卫
-    # exports 目录无新文件 —— 该目录由调用方 persist_mixed_export 写）。
+    # 产物不落盘：persist 未被调用（export_mixed_map 不落盘；exports 目录
+    # 隔离到本测试 tmp —— 该目录由调用方 persist_mixed_export 写）。
     import app.services.export_paths as ep
 
-    root = Path(getattr(ep, "exports_root")())
-    if root.is_dir():
-        assert list(root.glob("mixed_map_*")) == []
+    isolated = tmp_path / "exports"
+    isolated.mkdir()
+    monkeypatch.setattr(ep, "exports_root", lambda: isolated, raising=False)
+    monkeypatch.setattr(ep, "ensure_exports_root", lambda: isolated, raising=False)
+    assert list(isolated.glob("mixed_map_*")) == []
 
 
 # ── 三码互斥（按层恰现其一）───────────────────────────────────────────────

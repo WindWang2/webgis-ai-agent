@@ -169,7 +169,10 @@ class PageLayoutIR(_Bounded):
     cover: bool = False
     #: P3 图集索引页：本页承载的成员索引条目（page_id/title/page_number/
     #: bounds）；None = 非索引页（既有页语义零变化）。
-    index_members: Optional[List[Dict[str, Any]]] = None
+    #: ``exclude=True``：编译面全走属性访问（getattr），IR dump / 指纹不
+    #: 携带该键 —— 既有 IR golden（全量 model_dump 对拍）字节不变。
+    index_members: Optional[List[Dict[str, Any]]] = Field(
+        default=None, exclude=True)
     #: time 驱动（GOAL 03）：本页时间窗（frame_id/label/start/end/
     #: time_field/time_representation/granularity/layer_id）。
     time_window: Optional[Dict[str, Any]] = None

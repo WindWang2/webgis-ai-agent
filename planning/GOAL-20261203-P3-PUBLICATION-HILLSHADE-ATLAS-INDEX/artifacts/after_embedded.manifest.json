@@ -1,0 +1,62 @@
+{
+ "schema_version": "mixed_map_export.v1",
+ "format": "svg",
+ "session_id": "sess-p3art-81249e37d3d1",
+ "mapspec_revision": 0,
+ "partial": false,
+ "omitted_layers": [],
+ "raster_layers": [
+  {
+   "layer_id": "hillshade-layer",
+   "style_id": "",
+   "data_revision": "sha256:fixture",
+   "overlap": "full",
+   "x": 50.0,
+   "y": 50.0,
+   "w": 2400.0,
+   "h": 1566.67,
+   "bounds_wsen": [
+    10.0,
+    15.0,
+    10.004464,
+    15.004312
+   ],
+   "width": 2048,
+   "height": 1337,
+   "notes": [
+    "horn_native_grid",
+    "resolution_capped_no_extra_remote_sensing_detail"
+   ],
+   "truncated": true,
+   "embedded": true
+  }
+ ],
+ "view": {
+  "synthetic_extent": null,
+  "source": "spec"
+ },
+ "target_dpi": null,
+ "renderer": {
+  "engine": "mapspec-to-svg",
+  "feature_count": 2,
+  "embedded": "base64 PNG data URI (offline, no session URL)"
+ },
+ "diagnostics": [
+  {
+   "code": "raster_window_degraded",
+   "severity": "warning",
+   "message": "数值栅格层窗口渲染存在有界近似（layer=hillshade-layer resolution_capped,horn_native_grid,resolution_capped_no_extra_remote_sensing_detail）",
+   "detail": "layer=hillshade-layer resolution_capped,horn_native_grid,resolution_capped_no_extra_remote_sensing_detail",
+   "layer_id": "hillshade-layer"
+  },
+  {
+   "code": "hillshade_embedded_frozen_window",
+   "severity": "info",
+   "message": "山体阴影层按预渲染 Horn 晕渲以冻结栅格窗口地理对齐嵌入导出件（layer=hillshade-layer style= grid=2048x1337 bounds=(10.0000,15.0000,10.0045,15.0043)）",
+   "detail": "layer=hillshade-layer style= grid=2048x1337 bounds=(10.0000,15.0000,10.0045,15.0043)",
+   "layer_id": "hillshade-layer"
+  }
+ ],
+ "print_layout": {},
+ "checksum": "sha256:cdd9788aa46e8ebdc4a49c8ed2b6bb857a2e33db4dc3580760e39711b8798a58"
+}
