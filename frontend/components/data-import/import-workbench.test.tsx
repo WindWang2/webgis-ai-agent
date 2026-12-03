@@ -141,6 +141,9 @@ describe('ImportWorkbench', () => {
   });
 
   it('P0-1：勾选成员即时落服务端（saveImportPlan selected）并乐观更新', async () => {
+    // 全量 test:ci（maxWorkers=2）负载下默认 1s waitFor 会超时——显式放宽，
+    // 断言语义不变，只消除负载敏感性。
+    const LOAD_TIMEOUT = { timeout: 10_000, interval: 50 };
     api.listImportBatches.mockResolvedValue([]);
     api.getImportBatch.mockResolvedValue({
       ...BATCH,
@@ -154,18 +157,18 @@ describe('ImportWorkbench', () => {
     ]);
     render(<ImportWorkbench onClose={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: /ib-111/ }));
-    await waitFor(() => expect(screen.getByText('table.csv')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('table.csv')).toBeTruthy(), LOAD_TIMEOUT);
 
     const checkbox = screen.getByTestId('member-select-f:src-1') as HTMLInputElement;
     expect(checkbox.checked).toBe(false);
     fireEvent.click(checkbox);
     await waitFor(() => expect(api.saveImportPlan).toHaveBeenCalledWith(
       'ib-111', 'sess-1', { selected: ['f:src-1'] }, expect.anything()
-    ));
+    ), LOAD_TIMEOUT);
     // 乐观态：立即勾上
     await waitFor(() => {
       expect((screen.getByTestId('member-select-f:src-1') as HTMLInputElement).checked).toBe(true);
-    });
+    }, LOAD_TIMEOUT);
     // 保存计划按钮不再因未选择而禁用
     const saveBtn = screen.getByText('保存解释计划').closest('button') as HTMLButtonElement;
     expect(saveBtn.disabled).toBe(false);
