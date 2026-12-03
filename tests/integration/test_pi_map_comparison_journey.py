@@ -191,7 +191,6 @@ NEEDS_BUILD_REASON = (
 # All state is local to this driver process.  No external provider/network.
 os.environ["PI_AUTOSTART"] = "false"
 os.environ["USE_REDIS"] = "false"
-os.environ["GIS_MANIFEST_STRICT"] = "0"
 os.environ["DATABASE_URL"] = "sqlite:///" + str(WORK / "journey.db")
 os.environ["DATA_DIR"] = str(WORK / "data")
 os.environ["JWT_SECRET_KEY"] = "map-comparison-journey-jwt-secret"

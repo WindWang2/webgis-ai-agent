@@ -201,13 +201,18 @@ deck.gl / GeoDa 类型是框架对照，运行态以 `model_library.py` 的声�
 
 ## Pi 路径与规划链（#726 审计裁决）
 
-`USE_NEW_AGENT=1` 时（`app/api/routes/chat.py` 的 `pi_event_generator`），回合
-**不经过** legacy 规划链（classify_followup → should_plan → make_plan →
-CanonicalPlan → ToolCatalog schema 子集）。Pi Agent Runtime 使用七个固定
-native 前门、每轮动态激活的注册工具与 `webgis_execute` 长尾代理（ADR-0103）；
-schema 来自 live registry，扩展在 `session_start` / `before_agent_start`
-投影激活面（ADR-0282）。`webgis_map_intent` / `webgis_map_product`
-（statistics/report/network/temporal 域）承担 GIS 侧的产品规划职责。
+Pi Agent Runtime 是聊天回合的**默认运行时**（`app/api/routes/chat.py`
+`chat_stream`：`use_pi = await _ensure_pi_bridge_available(...)` 命中即进入
+`pi_event_generator`；无可用 Pi worker 时 fail-closed 返回 503
+`_pi_unavailable`，本路由**没有** ChatEngine 回退路径——Pi 原生承载自
+ADR-0301/0305 起为产品默认，早期的 opt-in 环境开关已退役（`app/` 内零残留）。
+Pi 回合**不经过** legacy 规划链（classify_followup →
+should_plan → make_plan → CanonicalPlan → ToolCatalog schema 子集）。
+Pi Agent Runtime 使用七个固定 native 前门、每轮动态激活的注册工具与
+`webgis_execute` 长尾代理（ADR-0103）；schema 来自 live registry，扩展在
+`session_start` / `before_agent_start` 投影激活面（ADR-0282）。
+`webgis_map_intent` / `webgis_map_product`（statistics/report/network/
+temporal 域）承担 GIS 侧的产品规划职责。
 
 由此产生的架构事实：
 

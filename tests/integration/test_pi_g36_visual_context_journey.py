@@ -81,7 +81,6 @@ sys.path.insert(0, str(REPO_ROOT))
 RUN = "g36" + uuid.uuid4().hex[:8]
 LAYER_ID = "result-journey"
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 # 旅程自包含：进程内会话锁 + 内存会话态（不依赖本机 Redis；单进程语义等价）。
 os.environ["USE_REDIS"] = "0"
 # 隔离数据面（blob/session 状态落 WORK）。

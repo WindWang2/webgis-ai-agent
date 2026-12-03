@@ -87,9 +87,7 @@ RUN = "vhist" + uuid.uuid4().hex[:8]
 
 os.environ["PI_AUTOSTART"] = "true"
 os.environ["USE_REDIS"] = "false"
-# journey 家族惯例（g36/g39/g40/g47 同款）：driver 子进程不启用严格清单闸
-#（基线清单与 CapabilityRegistry 的既有漂移不属本线范围）。
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
+# driver 子进程继承 strict manifest 门（基线 fatal=0，无需降级逃生）。
 os.environ["LLM_MODEL"] = "vhist-a"
 os.environ["SESSION_MODEL_TOKEN_CAP_MAX"] = "5000000"
 os.environ["SESSION_MODEL_TOKEN_CAP_DEFAULT"] = "0"

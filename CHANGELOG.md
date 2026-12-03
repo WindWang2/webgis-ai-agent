@@ -1,9 +1,192 @@
 # Changelog
 
-## [Unreleased] - GOAL-20261130-05
+## [0.1.5] - 2026-12-03
 
-### Added
-- 有界参数批次生产（ADR-0313）：对已发布 GIS 模型提交 ≤100 实例的有界批次（显式清单或维度笛卡尔/zip 展开），零写预览（发布包/参数/ref 可读性/需求态/预算校验）、幂等提交、逐实例状态与产物 refs、诚实汇总（成功分母只计真实 succeeded、区域重叠禁跨实例求和、不可比 typed 披露）、选择性 child 重试与恢复对账。REST `/api/v1/batch-runs`、Pi 工具 `webgis_batch_*` 六件套、Model Builder 批量入口与任务中心批次视图（zh-CN/en-US）。
+统计：收录 2026-11-07 至 2026-12-03 合入 master 的全部 **159 个合并提交**（提交时窗按 UTC 口径，与 `git log --since/--until` 一致；PR #1978–#2346；含 154 条 PR 合并、3 条 #2292–#2294 集成合并、2 条 #2290/#2291 分支同步合并）。按主题分组，组内按 PR 号升序。
+
+### Pi 原生运行时（17 条）
+
+- PR #2011 feat(g02): GIS Intent-to-Execution Compiler —— IR→执行确定性编译层（族候选/单位义务/验收桥/失效面/conformance/23类语料）
+- PR #2012 feat(pi): Pi 原生运行时契约一体化 —— TurnPhase 状态机/SSE 幂等/三态披露/代漂移回收/durable 撤销/PI-09 全旅程（G01-PI-NATIVE-RUNTIME，ADR-0286）
+- PR #2036 refactor(agent): 下线 ChatEngine 对话回退，对话路径仅 Pi（PR-B）
+- PR #2081 feat(pi): Pi v1.5.1 原生工具发现、受控嵌套调用与运行时生命周期集成（ADR-0288，修复 #2061）
+- PR #2093 feat(pi): G22 最新 Pi（v1.5.2）与长会话 GIS 状态连续性——turn 交接门 / 权威恢复目录 / 重连对账 / 恢复 UI
+- PR #2097 feat(pi): G29 原生运行中交互与用户指令工作台
+- PR #2115 test(chaos): exercise SSE abort and resume through real Pi
+- PR #2117 feat(g37): 会话模型运行配置——允许目录内会话选择、实际生效回执、真实用量账本与预算 admission
+- PR #2118 feat(g36): Pi 多模态地图上下文与视觉证据工作台 —— 当前图/局部/参考图 → 原生 ImageContent（ADR-0291）
+- PR #2126 feat(g43): 本轮实际上下文回执与可控项目资料工作台（ADR-0295）
+- PR #2166 feat(g42): 有界目标补全执行 —— goal_repair_plan 接成完整用户闭环
+- PR #2258 fix: restore Pi runtime baseline contracts
+- PR #2290 feat(pi-gis): Pi 运行策略与 Provider 服务质量闭环——健康感知路由、失败观测、attempt 链与预算投影（GOAL-20261127-01）
+- PR #2298 feat(pi-gis): stable Pi upgrade and isolated GIS host capability integration (GOAL-20261128-01)
+- PR #2301 feat(pi-gis): Pi 原生 GIS 长任务上下文连续性与可验证续作 Harness (GOAL-20261129-01)
+- PR #2313 01｜Pi 原生 GIS 能力代际治理与动态技能安全生效 Harness
+- PR #2339 Fix Pi turn-end cleanup and late begin_step attribution
+
+### 制图与出版（29 条）
+
+- PR #1996 refactor(publication): restore quality debt guardrails
+- PR #2015 feat(carto): G04 智能制图组合器 —— 出版链四断链清偿 + 组合语法单一权威 + 跨格式一致性(#1999/#2000/#2002/#2003)
+- PR #2021 feat(brief): G11 证据化地图简报 —— 块级证据绑定 · 可编辑草稿 · 预检 · 不可变发布 · 私有离线交付
+- PR #2032 feat(ui): UI 审查与重设计 —— 令牌透明度修复、地图 chrome 重排、中文页签防竖排、面板宽视图
+- PR #2033 fix(map-commands): 后端导出地图命令清单，dispatcher 只转发已注册命令（PR-A）
+- PR #2034 feat(cartography): Map Studio 作为主制图编辑面（MapSpec 读写 + 导出单源 + 样式优先级修复）
+- PR #2035 feat(mapspec): Agent 地图提交纳入撤销栈，Ctrl+Z 整笔回退（PR-D）
+- PR #2076 feat(g15): 持久化多画幅/小倍数制图产品 — frame_product.v1 全链贯通
+- PR #2077 feat(labels): G16 要素级标注人工控制与混合几何避障 — 覆写/固定/移位/文字/恢复自动 + 线面障碍（schema v2.1）
+- PR #2078 feat(raster): G20 持久化栅格表达工作台 · 真实像元检视 · 权威 MapSpec 单幅同语义输出
+- PR #2087 feat(g27): 多尺度表达策略的生产接线与可解释控制
+- PR #2091 feat(g26): 矢量—栅格混合地图的统一出版链（数值栅格嵌入 PublicationIR 编译面）
+- PR #2092 feat(g25): 多画幅真实交互运行时与联动浏览
+- PR #2095 feat(g33): 可复现的专题表达编辑工作台——分布/人工断点/类表/比例符号 → 预览 → 单笔权威 MapSpec 提交
+- PR #2096 feat(cartography): 专业纸面版式与图册编排工作台 (G34)
+- PR #2100 feat(g35): 可核验的时序地图动画媒体交付 —— APNG/GIF、逐帧证据包与 Pi/UI 同一标准服务
+- PR #2104 fix(frontend): submit atlas jobs as a single JSON object
+- PR #2120 G41: bivariate and reliability map authoring for users and Pi
+- PR #2124 feat(g40): 可复用点符号与面纹理资产工作台——版本化资产/受控SVG导入/绑定CAS/live注册/三格式出版
+- PR #2125 feat(g47): Dorling 圆面积 cartogram 作者链路与真实出版
+- PR #2265 fix: complete cartography, async offload and harness baseline
+- PR #2282 优化 WebGIS 工作台导航、地图工具和聊天入口
+- PR #2294 feat(publication): 04｜交互式只读专题地图发布、可访问表达与读者工作台（GOAL-20261127-04）
+- PR #2295 feat(cartography): evidence-bound live and export acceptance harness (GOAL-20261128-03)
+- PR #2302 feat(cartography): 可执行制图验收、诊断修复与用户可控成图 Harness (GOAL-20261129-04)
+- PR #2315 04｜专业制图直接交互、纸面编辑与人机协同 Harness
+- PR #2323 fix(cartography): normalize CRLF direct measurement metadata
+- PR #2340 fix(frontend): escape MapSpec symbol SVG, un-double JSON bodies, scope HUD persist
+- PR #2341 Fix geo-cartography review findings (#2329, #2330, #2331, #2336)
+
+### GIS 数据与语义（32 条）
+
+- PR #1994 fix(data-fabric): preserve PostGIS pool ownership without mutating connections
+- PR #2013 feat(g03): 数据资格判定链贯通——语义身份三态/分发资格闸/geojson_url 真实 adapter/任务范围失效/恶意输入守卫（ADR-0286）
+- PR #2016 feat(g06): GIS 能力生态 —— 跨层可用性快照、三态科学预检、可用性感知检索与两项真实原生原语
+- PR #2022 feat(g10): 项目数据刷新 —— 版本变化感知 · 影响预览 · 增量更新 · 原子采纳/回退
+- PR #2073 feat(g13): 能力生态生产装配与可执行算法闭环 —— 可用性检索/执行复核/原语算法绑定/真实产物复用
+- PR #2074 feat(g19): 类型化字段计算与可复现派生属性工作台 —— 安全表达式/预览/完整派生/持久成果/UI·Pi 制图
+- PR #2075 feat(g14): 真实矢量数据编辑 — 增/删/顶点/分割/合并事务 · 稳定身份与血缘 · 草图升格 · 拓扑闸
+- PR #2079 feat(data-import): G17 staged 多文件、多容器图层与表格导入工作台
+- PR #2080 feat(g18): ref 驱动的多格式数据成果交付 —— 预览保真/可取消任务/受权下载/回读核验
+- PR #2088 feat(g24): MVT 大图层的权威拾取、选择集句柄与编辑连接
+- PR #2089 feat(g23): 导入与数据操作的持久任务运行基础（durable data operations）
+- PR #2098 feat(g32): 持久要素变更提案与字段、几何冲突审阅
+- PR #2099 feat(g31): 跨图层拓扑质量工作台 —— 声明规则 → 权威快照检查 → 稳定问题 → 例外 → 修复 → 复验
+- PR #2103 fix(data): block local raster reads and keep referenced blobs
+- PR #2105 fix(data): stop silent query truncation and wrong windows
+- PR #2106 fix(data): reject non-fast-forward commits and close source leaks
+- PR #2111 fix(data): close confirmed P3 predicate, cache, and adapter leaks
+- PR #2119 feat(g39): 通用数值栅格点集与沿线采样成果 — 计划/预览/执行/成果工作台
+- PR #2121 feat(g38): 数据关联与空间富集作者工作台 —— 两源绑定/全量诊断/冻结执行/完整派生成果/Pi 同链
+- PR #2165 feat(georeferencing): G48 GCP image georeferencing & deliverable COG
+- PR #2167 feat(g44): 业务字段契约与结构化要素录入 —— 声明/完整评估/激活门/全写入口统一执行/Pi 同链
+- PR #2168 feat(g45): 可审阅、可固定坐标操作的派生矢量重投影 —— 候选审阅/服务器签发锁定/全量 all-or-nothing 执行/保持 CRS 交付
+- PR #2260 fix: complete frontend data-plane and export contracts
+- PR #2261 fix: complete registry and data-cube contracts
+- PR #2289 在 AI 聊天工作台添加会话文件管理面板
+- PR #2293 feat(project-exchange): 05｜GIS 工程包、跨系统数据交换与可移植复现 Harness（manifest 依赖闭包 + 标准 GIS 物化 + 安全导入 + 复现证据 + Pi/UI 双入口）
+- PR #2296 feat(geocompute): exact partition semantics and evidence-driven incremental reuse (GOAL-20261128-05)
+- PR #2303 feat(spatial-query): 可复用空间查询、派生图层与数据探索 Harness (GOAL-20261129-02)
+- PR #2311 feat(files): 02｜AI 生成文件管理、成果目录生命周期与可靠下载 Harness（GOAL-20261130-02）
+- PR #2314 03｜专业 GIS 属性表、字段操作与空间联动 Harness（GOAL-20261130-03）
+- PR #2338 fix(data-fabric): close IMDS NAT64/6to4 unwrap and SQLite URL query gap
+- PR #2343 feat(gis-data): autonomous task-driven discovery and durable adaptive geodata supply harness
+
+### 场景与时空（10 条）
+
+- PR #2014 feat(g05): 情境工作台范围披露与诚实终验闭环 —— #2004 选择截断族清偿/undo 扩展/终验收口/金标回放（ADR-0287）
+- PR #2169 feat(g46): 多图联合筛选与持久探索视图 —— 两图一地图组合条件/同代读取/命名视图/Pi 同链/三格式冻结导出
+- PR #2266 G21：有向 OD 流图、可靠聚合与节点焦点交互
+- PR #2291 feat(survey-sampling): 03｜概率抽样调查、专题图精度核查与面积估计 Harness（设计一致估计 + 盲标调查闭环 + Pi/UI 双入口）
+- PR #2292 feat(moving-object): 02｜移动对象轨迹、时空事件与地理过程分析——实体轨迹构建、驻留识别、区域事件与 Pi/UI 双入口闭环
+- PR #2297 feat(gis-situation): grounded view history and contextual reference restoration (GOAL-20261128-04)
+- PR #2300 feat(network): 时变交通网络、公共服务可达性与供需分析 Harness (GOAL-20261129-03)
+- PR #2304 feat(raster-cube): 多维栅格动态窗口、跨时相定量探查与制图 Harness (GOAL-20261129-05)
+- PR #2316 feat(gis-comparison): situated multi-view comparison and coordinated map interaction harness
+- PR #2318 feat(gis-prediction): evidence-driven interpolation surface and uncertainty workbench
+
+### 模型与技能演化（4 条）
+
+- PR #2017 feat(harness): G07 可靠性证据链、黄金任务与实证基线
+- PR #2094 feat(g30): 可执行 GIS 技能作业——版本选择/参数绑定/统一派发/运行记录/预设/工作台
+- PR #2312 05｜参数化批量空间分析、结果汇总与自动化生产 Harness（GOAL-20261130-05）
+- PR #2344 feat(gis-model): evidence-bound task-to-model promotion and verified reusable skill evolution harness
+
+### 评审修复（37 条）
+
+- PR #1995 fix(harness): align lab and tests with honest completion contracts
+- PR #1997 test(catalog): synchronize heatmap and execution contracts
+- PR #1998 fix(harness): verify payload byte budgets and preserve scope disclosure
+- PR #2008 fix(e2e): repair Story auth handoff and mobile modal login
+- PR #2009 fix(runtime): prevent nested session-lock deadlocks in J7
+- PR #2010 fix(commands): refresh Story availability after session restore
+- PR #2018 fix(review): independent review-fix-rereview across GIS harness (2×P1 + 6×P2/P3, R2/R3 closed)
+- PR #2019 v0.1.4 fix: reuse turn locks for post-dispatch evidence
+- PR #2084 fix(e2e): 补齐 Pi/多画幅旅程登记并消除编号冲突
+- PR #2085 fix(frontend): 修复合并后 MapToolId 联合类型的提前终止
+- PR #2086 fix(frontend): 恢复与现有 PostCSS 配置兼容的 Tailwind 3
+- PR #2090 feat(g28): 面向真实 GIS 结果的任务验收与有限修复闭环 —— 权威回执证据面 + 科学语义闸 + frame 逐帧终验 + 完成状态 UI + 有限修复计划
+- PR #2101 fix(governor): refill the global retry pool and bound turn ledgers
+- PR #2102 fix(authz): keep project writes and template assets inside the tenant
+- PR #2107 fix(platform): close worker projection and tenant authz gaps
+- PR #2108 fix(agent): map swarm specialist roles onto registered constraints
+- PR #2109 fix(map): keep zone values, distance units, north letter, and city extent honest
+- PR #2110 fix(frontend): selection cap, lineage, auth refresh, and felib leaks
+- PR #2112 fix(platform): close confirmed P3 signing, auth, and route leaks
+- PR #2113 fix(agent): close confirmed P3 budget, lease, and prompt-boundary bugs
+- PR #2114 fix(frontend): keep mobile workspace hydration deterministic
+- PR #2116 fix: close leftover restore, cluster, quota, and background-step gaps
+- PR #2122 fix(migrations): 收束 G36/G37/G38 并行迁移头
+- PR #2240 fix(migrations): alembic merge head for g43+g44 parallel wave + snapshot re-sync
+- PR #2241 fix(frontend): Tailwind v4 接线(postcss 插件/@theme/dark variant/契约测试移植)
+- PR #2256 chore: integrate open PR repairs and resolve issue backlog
+- PR #2257 fix: resolve outstanding issue batches
+- PR #2259 fix: harden raster output and zonal semantics
+- PR #2262 fix: complete tool runtime and sampling safety
+- PR #2263 fix: clear frontend gates and migration baseline
+- PR #2264 fix: complete API response model coverage
+- PR #2281 合并 #2267 至 #2280 并解决跨 PR 冲突
+- PR #2288 合并 #2283–#2287 并校验工作台、地图和 API 契约
+- PR #2322 整合已完成开发的 PR #2317、#2319、#2320、#2321
+- PR #2342 Fix security/API review findings (#2324, #2325, #2333)
+- PR #2345 fix(ci): restore green master baseline (pypdf lock, dependency bounds, ruff, HUD subscription)
+- PR #2346 fix(e2e): repair journey registry drift after parallel goal merges
+
+### 依赖机器人（29 条）
+
+- PR #1978 chore(deps): bump the npm-minor group in /frontend with 5 updates
+- PR #1979 chore(deps-dev): bump tailwindcss from 3.4.19 to 4.3.4 in /frontend
+- PR #1980 chore(deps): bump pnpm/action-setup from 6.1.0 to 6.1.1
+- PR #1982 chore(deps-dev): update pytest-asyncio requirement from >=1.4.1 to >=1.4.1.post1
+- PR #1983 chore(deps): update pandas requirement from <3.0,>=2.2.2 to >=2.2.2,<4.0
+- PR #1984 chore(deps): update python-dateutil requirement from <3,>=2.8.2 to >=2.8.2,<5
+- PR #1985 chore(deps-dev): update mypy requirement from <2.4,>=2.3.1 to >=2.4.1,<2.5
+- PR #1986 chore(deps): update sqlalchemy requirement from <2.1,>=2.0.25 to >=2.0.25,<2.2
+- PR #2020 fix(deps): restore pnpm overrides metadata dropped by dependabot lock regen (#1978 followup)
+- PR #2023 fix(deps): 恢复已实证的 pandas/dateutil 兼容边界
+- PR #2024 chore(deps): bump python from `e697c81` to `935c3c5`
+- PR #2025 chore(deps): bump node from `c6ad9e9` to `8996bb5`
+- PR #2026 chore(deps): bump docker/login-action from 4.7.0 to 4.8.0
+- PR #2028 chore(deps-dev): bump jsdom from 30.1.3 to 31.0.0 in /frontend
+- PR #2029 chore(deps): update python-dateutil requirement from <3,>=2.8.2 to >=2.8.2,<5
+- PR #2030 chore(deps): update pandas requirement from <3.0,>=2.2.2 to >=2.2.2,<4.0
+- PR #2031 chore(deps-dev): update python-calamine requirement from >=0.9.0 to >=0.9.1
+- PR #2083 chore(deps): bump the npm-minor group across 1 directory with 9 updates
+- PR #2170 chore(deps): bump node from `8996bb5` to `6bd9ab4`
+- PR #2171 chore(deps): bump the npm-minor group in /frontend with 8 updates
+- PR #2172 chore(deps-dev): bump tailwindcss from 3.4.19 to 4.3.5 in /frontend
+- PR #2173 chore(deps-dev): update pytest-asyncio requirement from >=1.4.1.post1 to >=1.5.0
+- PR #2174 chore(deps): update pypdf requirement from >=6.21.4 to >=7.0.1
+- PR #2305 chore(deps): bump python from `935c3c5` to `44cf179`
+- PR #2306 chore(deps): bump node from `6bd9ab4` to `6bd9ab4`
+- PR #2307 chore(deps): bump the npm-minor group in /frontend with 8 updates
+- PR #2308 chore(deps-dev): update python-calamine requirement from >=0.9.1 to >=0.10.0
+- PR #2309 chore(deps-dev): update fakeredis requirement from >=2.40.0 to >=2.41.0
+- PR #2310 chore(deps): update pypdf requirement from >=7.1.1 to >=7.2.0
+
+### 文档（1 条）
+
+- PR #2299 docs(showcase): 公众号作品稿与工作台截图
+
 ## [0.1.4] - 2026-11-06
 
 ### Added

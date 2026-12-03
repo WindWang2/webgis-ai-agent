@@ -130,7 +130,6 @@ srv.listen(0, '127.0.0.1', () => process.stderr.write('STUB_READY ' + srv.addres
 process.on('SIGTERM', () => process.exit(0));
 """
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 os.environ["USE_REDIS"] = "false"
 # 旅程需要真实登录会话：交付回执族按 conv.user_id 收集（匿名无证据面）。
 os.environ["ALLOW_PUBLIC_REGISTER"] = "true"

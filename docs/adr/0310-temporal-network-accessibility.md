@@ -1,7 +1,8 @@
 # 0310. 时变交通网络、公共服务可达性与供需分析 Harness（temporal network 域）
 
 **Date:** 2026-11-29
-**Status:** Proposed
+**Status:** 已实现（2026-12-03 状态回填）
+**落地证据:** WP5-WP6 台账 + ADR 文档（454f8ccb7）经 PR #2300（goal-temporal-network-accessibility-20261129）合入 master；实现域 `app/services/temporal/`（engine/aggregation/change/filter）在库。
 **Branch:** `zcode/goal-temporal-network-accessibility-20261129-20261129T140122Z`
 **Baselines:** master `5c3d95a4f` · ADR-0099 §34（算法/能力域包）· ADR-0103（tool descriptor/registry 契约）· ADR-0052（durable job 纪律）· ADR-0284（typed artifact envelope）· `scale_guard.py`（先拒绝后物化）
 

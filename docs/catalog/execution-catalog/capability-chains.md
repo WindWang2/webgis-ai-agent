@@ -198,7 +198,7 @@
 
 ## dataset_profiling_quality（数据画像与质量）
 - status: planned；version: 1.0
-- algorithm `platform.dataset_profiling_quality`（priority=50）→ tools: audit_spatial_quality, profile_dataset, profile_dataset_semantics, repair_spatial_dataset, suggest_analysis_patterns
+- algorithm `platform.dataset_profiling_quality`（priority=50）→ tools: audit_spatial_quality, profile_dataset, profile_dataset_semantics, inspect_dataset_readiness, repair_spatial_dataset, suggest_analysis_patterns
 
 ## density_surface（视觉密度面）
 - status: native；version: 1.0

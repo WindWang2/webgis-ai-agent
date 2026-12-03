@@ -81,7 +81,6 @@ import uuid
 RUN = "g40" + uuid.uuid4().hex[:8]
 LAYER_ID = "poi-journey"
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 # 旅程无本地 Redis（单进程 uvicorn + in-process 会话锁即生产等价面）
 os.environ.setdefault("USE_REDIS", "false")
 

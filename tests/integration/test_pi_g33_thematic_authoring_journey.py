@@ -79,7 +79,6 @@ import uuid
 RUN = "g33" + uuid.uuid4().hex[:8]
 LAYER_ID = "result-journey"
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 
 STUB_JS = r"""
 import http from 'node:http';

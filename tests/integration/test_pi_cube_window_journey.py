@@ -80,7 +80,6 @@ import uuid
 
 RUN = "cube" + uuid.uuid4().hex[:8]
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 os.environ["DATA_DIR"] = str(WORK / "data")
 (WORK / "data").mkdir(parents=True, exist_ok=True)
 
