@@ -52,6 +52,17 @@ def _owner_scope(user_id: Optional[str], session_id: Optional[str]) -> str:
                            session_id or None)
 
 
+def _verified_tool_session(
+    context_session: Optional[str], requested_session: Optional[str],
+) -> tuple[str, str]:
+    """Only the bridge-verified ToolExecutionContext session may read refs."""
+    if not context_session:
+        return "", "SESSION_REQUIRED"
+    if requested_session and requested_session != context_session:
+        return "", "SESSION_MISMATCH"
+    return context_session, ""
+
+
 def _authorize_project_write(project_id: str, user_id: Optional[str],
                              org_id: Optional[int]) -> bool:
     if not project_id:
@@ -462,9 +473,12 @@ def register_model_authoring_tools(registry: ToolRegistry) -> None:
         project_id: str, model_slug: str, change: str = "minor",
         session_id: Optional[str] = None,
     ) -> dict:
-        user_id, org_id, _sess = _caller_identity()
+        user_id, org_id, ctx_sess = _caller_identity()
         if not _authorize_project_write(project_id, user_id, org_id):
             return _err("PROJECT_FORBIDDEN", "项目不存在或无写权限")
+        sess, session_error = _verified_tool_session(ctx_sess, session_id)
+        if session_error:
+            return _err(session_error, "model publishing requires the verified current session")
         if change not in ("major", "minor", "patch"):
             return _err("INVALID_VERSION_CHANGE",
                         "change must be major|minor|patch")
@@ -473,7 +487,7 @@ def register_model_authoring_tools(registry: ToolRegistry) -> None:
             get_service,
         )
 
-        owner = _owner_scope(user_id, session_id)
+        owner = _owner_scope(user_id, sess)
         org_str = str(org_id) if org_id else None
         try:
             out = await get_service().publish_model(
@@ -521,9 +535,12 @@ def register_model_authoring_tools(registry: ToolRegistry) -> None:
         project_id: str, model_slug: str, version: str,
         session_id: Optional[str] = None,
     ) -> dict:
-        user_id, org_id, _sess = _caller_identity()
+        user_id, org_id, ctx_sess = _caller_identity()
         if not _authorize_project_write(project_id, user_id, org_id):
             return _err("PROJECT_FORBIDDEN", "项目不存在或无写权限")
+        sess, session_error = _verified_tool_session(ctx_sess, session_id)
+        if session_error:
+            return _err(session_error, "model deprecation requires the verified current session")
         version = str(version or "").strip()
         if not version:
             return _err("invalid_args", "version 必填（要弃用的已发布版本）")
@@ -532,10 +549,11 @@ def register_model_authoring_tools(registry: ToolRegistry) -> None:
             get_service,
         )
 
-        owner = _owner_scope(user_id, session_id)
+        owner = _owner_scope(user_id, sess)
         try:
             out = await get_service().deprecate_model(
-                model_slug=model_slug, version=version, owner_scope=owner)
+                model_slug=model_slug, version=version, owner_scope=owner,
+                project_id=project_id)
         except ModelAuthoringError as e:
             return _err(e.code, e.detail)
         return {"success": True, "package_id": out["package_id"],
@@ -586,10 +604,10 @@ def register_model_authoring_tools(registry: ToolRegistry) -> None:
         user_id, org_id, ctx_sess = _caller_identity()
         if not _authorize_project_write(project_id, user_id, org_id):
             return _err("PROJECT_FORBIDDEN", "项目不存在或无写权限")
-        sess = session_id or ctx_sess or ""
-        if not sess:
-            return _err("SESSION_REQUIRED",
-                        "数据绑定需要会话上下文（session ref 按会话隔离）")
+        sess, session_error = _verified_tool_session(ctx_sess, session_id)
+        if session_error:
+            return _err(session_error,
+                        "数据绑定只允许使用桥接验证的当前会话上下文")
 
         def _loads(v: Optional[str]) -> Dict[str, Any]:
             if not v:
@@ -682,6 +700,204 @@ def register_model_authoring_tools(registry: ToolRegistry) -> None:
         entries = await get_service().list_model_catalog(
             project_id=project_id, owner_scope=owner, limit=50)
         return {"success": True, "models": entries[:50]}
+
+
+    # ── 9：成功轨迹提炼（只读 preview / 显式确认后建草稿）──────────
+
+    @tool(
+        registry, name="webgis_model_builder_preview_trace",
+        capabilities=["plan_workflow_orchestration"],
+        tier=2, domains=["analysis"],
+        description=(
+            "从当前 owner 已录制的成功 GIS turn 只读预览可复用模型候选："
+            "真实数据依赖、参数槽位、输出义务与 typed findings。不写草稿、"
+            "不执行、不发布；不能把计划或聊天文本当执行证据。"
+        ),
+        param_descriptions={
+            "project_id": "项目 id（写权限校验）",
+            "turn_id": "已录制 turn id",
+            "name": "候选模型显示名（可选）",
+        },
+        side_effect="pure", data_mutations=[], network=False,
+        deterministic=True, latency_class="fast", memory_class="light",
+        scale_class="small", tags=("模型构建器", "轨迹提炼", "preview"),
+        output_semantic_type="text", result_size_policy="inline_small",
+        failure_modes=("invalid_args", "missing_data"),
+    )
+    async def webgis_model_builder_preview_trace(
+        project_id: str, turn_id: str, name: str = "",
+        session_id: Optional[str] = None,
+    ) -> dict:
+        user_id, org_id, ctx_sess = _caller_identity()
+        if not _authorize_project_write(project_id, user_id, org_id):
+            return _err("PROJECT_FORBIDDEN", "项目不存在或无写权限")
+        sess, session_error = _verified_tool_session(ctx_sess, session_id)
+        if session_error:
+            return _err(session_error, "trace preview requires the verified current session")
+        from app.services.model_authoring.service import get_service
+
+        try:
+            out = await get_service().preview_trace_promotion(
+                project_id=project_id, session_id=sess, turn_id=turn_id,
+                owner_scope=_owner_scope(user_id, sess), user_id=user_id or "",
+                name=name)
+        except Exception as e:  # noqa: BLE001 — tool boundary returns typed error
+            code = getattr(e, "code", "TRACE_PREVIEW_FAILED")
+            return _err(code, str(e)[:300])
+        return {"success": True, **out}
+
+    @tool(
+        registry, name="webgis_model_builder_create_draft_from_trace",
+        capabilities=["plan_workflow_orchestration"],
+        tier=2, domains=["analysis"],
+        description=(
+            "把已审阅的成功轨迹候选保存为项目内 CAS 模型草稿。"
+            "confirm_reuse 必须为 true；只建草稿，不执行、不发布。"
+            "重复请求按 trace digest + document fingerprint 幂等。"
+        ),
+        param_descriptions={
+            "project_id": "项目 id（写权限校验）",
+            "turn_id": "已录制 turn id",
+            "model_slug": "模型 slug（可选；缺省由 trace digest 派生）",
+            "name": "模型显示名（可选）",
+            "confirm_reuse": "用户已明确允许复用（必须 true）",
+            "preview_digest": "preview 返回的 trace_digest:model_fingerprint",
+        },
+        side_effect="state_mutation", data_mutations=["project_memory_write"],
+        network=False, deterministic=False, latency_class="fast",
+        memory_class="light", scale_class="small",
+        tags=("模型构建器", "轨迹提炼", "草稿"),
+        output_semantic_type="text", result_size_policy="inline_small",
+        failure_modes=("invalid_args", "missing_data"),
+    )
+    async def webgis_model_builder_create_draft_from_trace(
+        project_id: str, turn_id: str, confirm_reuse: bool,
+        model_slug: str = "", name: str = "",
+        session_id: Optional[str] = None, preview_digest: str = "",
+    ) -> dict:
+        user_id, org_id, ctx_sess = _caller_identity()
+        if not _authorize_project_write(project_id, user_id, org_id):
+            return _err("PROJECT_FORBIDDEN", "项目不存在或无写权限")
+        if confirm_reuse is not True:
+            return _err("TRACE_REUSE_NOT_AUTHORIZED", "explicit reuse confirmation is required")
+        sess, session_error = _verified_tool_session(ctx_sess, session_id)
+        if session_error:
+            return _err(session_error, "trace draft creation requires the verified current session")
+        from app.services.model_authoring.service import get_service
+
+        try:
+            out = await get_service().create_draft_from_trace(
+                project_id=project_id, session_id=sess, turn_id=turn_id,
+                owner_scope=_owner_scope(user_id, sess), user_id=user_id or "",
+                model_slug=model_slug, name=name, confirm_reuse=True,
+                preview_digest=preview_digest)
+        except Exception as e:  # noqa: BLE001
+            code = getattr(e, "code", "TRACE_DRAFT_FAILED")
+            return _err(code, str(e)[:300])
+        return {"success": True, "model_slug": out["draft"]["model_slug"],
+                "revision_no": out["draft"]["revision_no"],
+                "document_fingerprint": out["draft"]["document_fingerprint"],
+                "idempotent_reuse": out["idempotent_reuse"],
+                "preview": out["preview"]}
+
+    @tool(
+        registry, name="webgis_model_builder_validate_execution",
+        capabilities=["plan_workflow_orchestration"],
+        tier=2, domains=["analysis"],
+        description=(
+            "在独立授权会话中用真实 workflow runtime 验证模型草稿，不发布。"
+            "level=original_replay|transfer；只有成功运行才写验证 receipt。"
+        ),
+        param_descriptions={
+            "project_id": "项目 id（写权限校验）",
+            "model_slug": "模型 slug",
+            "level": "original_replay 或 transfer",
+            "input_bindings": "数据输入节点到本会话 ref 的 JSON 映射",
+            "param_values": "模型参数覆盖 JSON",
+            "deadline_s": "运行预算秒（≤300）",
+        },
+        side_effect="state_mutation", data_mutations=["session_state"],
+        network=False, deterministic=False, latency_class="slow",
+        memory_class="medium", scale_class="medium",
+        tags=("模型构建器", "验证", "runtime"),
+        output_semantic_type="text", result_size_policy="inline_small",
+        failure_modes=("invalid_args", "missing_data", "execution_failed"),
+    )
+    async def webgis_model_builder_validate_execution(
+        project_id: str, model_slug: str, level: str,
+        input_bindings: Optional[str] = None,
+        param_values: Optional[str] = None,
+        deadline_s: float = 60.0,
+        session_id: Optional[str] = None,
+    ) -> dict:
+        user_id, org_id, ctx_sess = _caller_identity()
+        if not _authorize_project_write(project_id, user_id, org_id):
+            return _err("PROJECT_FORBIDDEN", "项目不存在或无写权限")
+        sess, session_error = _verified_tool_session(ctx_sess, session_id)
+        if session_error:
+            return _err(session_error, "validation requires the verified current session")
+
+        def _loads(value: Optional[str]):
+            if not value:
+                return {}
+            try:
+                out = json.loads(value)
+                return out if isinstance(out, dict) else {}
+            except (TypeError, ValueError):
+                return {}
+
+        from app.services.model_authoring.service import get_service
+        from app.services import org_quota
+
+        principal = {"user_id": user_id, "org_id": org_id}
+        try:
+            org_eff = await org_quota.enforce_for_principal(principal)
+            out = await get_service().validate_draft_execution(
+                project_id=project_id, model_slug=model_slug,
+                owner_scope=_owner_scope(user_id, sess), session_id=sess,
+                org_id=org_eff or (str(org_id) if org_id else None),
+                level=level, input_bindings=_loads(input_bindings),
+                param_values=_loads(param_values), deadline_s=deadline_s)
+        except org_quota.QuotaExceededError:
+            return _err("QUOTA_EXCEEDED", "组织运行配额已耗尽")
+        except Exception as e:  # noqa: BLE001
+            code = getattr(e, "code", "VALIDATION_FAILED")
+            return _err(code, str(e)[:300])
+        return {"success": True, **out}
+
+    @tool(
+        registry, name="webgis_model_builder_find_reusable",
+        capabilities=["plan_workflow_orchestration"],
+        tier=2, domains=["analysis"],
+        description=(
+            "在当前项目/owner 范围内检索已验证且已发布模型，返回有界匹配卡。"
+            "不会执行模型；多候选返回 ambiguous，缺证据/弃用/缺角色返回理由。"
+        ),
+        param_descriptions={
+            "project_id": "项目 id",
+            "query": "意图关键词（可选）",
+            "required_roles": "逗号分隔的数据角色（可选）",
+        },
+        side_effect="pure", data_mutations=[], network=False,
+        deterministic=True, latency_class="fast", memory_class="light",
+        scale_class="small", tags=("模型构建器", "检索", "复用"),
+        output_semantic_type="text", result_size_policy="inline_small",
+        failure_modes=("invalid_args", "missing_data"),
+    )
+    async def webgis_model_builder_find_reusable(
+        project_id: str, query: str = "", required_roles: str = "",
+        session_id: Optional[str] = None,
+    ) -> dict:
+        user_id, org_id, ctx_sess = _caller_identity()
+        if not _authorize_project_write(project_id, user_id, org_id):
+            return _err("PROJECT_FORBIDDEN", "项目不存在或无写权限")
+        from app.services.model_authoring.service import get_service
+
+        roles = [r.strip() for r in (required_roles or "").split(",") if r.strip()]
+        out = await get_service().find_reusable_models(
+            project_id=project_id, owner_scope=_owner_scope(user_id, ctx_sess),
+            query=query, required_roles=roles, limit=20)
+        return {"success": True, **out}
 
 
 class _PatchError(Exception):

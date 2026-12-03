@@ -150,7 +150,7 @@ class WorkflowRuntimeService:
         parent_instance_id: str = "", parent_node_id: str = "",
         batch_job_id: str = "", batch_child_key: str = "",
         visited_packages: Optional[List[str]] = None,
-        org_id: Optional[str] = None,
+        org_id: Optional[str] = None, allow_validation: bool = False,
     ) -> InstanceRecord:
         """包 → 运行实例（全节点 PENDING；data 节点绑定由 attach/record 补齐）。
 
@@ -165,7 +165,8 @@ class WorkflowRuntimeService:
         )
 
         row = self.registry.resolve(
-            package_id, owner_scope=owner_scope, version=version)
+            package_id, owner_scope=owner_scope, version=version,
+            allow_validation=allow_validation, project_id=project_id)
         if row is None:
             raise WorkflowRuntimeError("PACKAGE_NOT_FOUND", package_id)
         pkg = WorkflowPackage(
@@ -228,6 +229,7 @@ class WorkflowRuntimeService:
         node_params: Optional[Dict[str, Dict[str, Any]]] = None,
         node_timeout_s: Optional[float] = None,
         retry_policy: Optional[Any] = None,
+        allow_validation: bool = False,
     ) -> RunResult:
         """显式执行入口（chat 路径绝不自动调用 —— AUTORUN 默认关）。
 
@@ -238,6 +240,11 @@ class WorkflowRuntimeService:
             self.store.get_instance, instance_id, owner_scope)
         if inst is None:
             raise WorkflowRuntimeError("INSTANCE_NOT_FOUND", instance_id)
+        from app.services.workflow_runtime.registry import is_validation_package
+
+        if is_validation_package(inst.get("package_id")) and not allow_validation:
+            raise WorkflowRuntimeError(
+                "VALIDATION_PACKAGE_PRIVATE", "validation instances are private")
         if inst["status"] in (C.InstanceStatus.CANCELLED,
                               C.InstanceStatus.SUPERSEDED):
             raise InstanceBusy(instance_id, f"status={inst['status']}")
@@ -923,10 +930,14 @@ class WorkflowRuntimeService:
     # ── 内部 ─────────────────────────────────────────────────────────
 
     async def _instance_dag(self, inst: InstanceRecord) -> WorkflowDAG:
+        from app.services.workflow_runtime.registry import is_validation_package
+
         row = await asyncio.to_thread(
             self.registry.resolve, inst["package_id"],
             owner_scope=inst["owner_scope"],
-            version=inst["package_version"])
+            version=inst["package_version"],
+            allow_validation=is_validation_package(inst["package_id"]),
+            project_id=inst.get("project_id") or "")
         if row is None:
             raise WorkflowRuntimeError(
                 "PACKAGE_MISSING",
@@ -1007,7 +1018,8 @@ class WorkflowRuntimeService:
         row = await asyncio.to_thread(
             self.registry.resolve, inst["package_id"],
             owner_scope=inst["owner_scope"],
-            version=inst["package_version"])
+            version=inst["package_version"],
+            project_id=inst.get("project_id") or "")
         return dict(row.get("compiled_form") or {}) if row is not None else {}
 
 

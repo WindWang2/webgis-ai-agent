@@ -27,10 +27,12 @@ _ERROR_DETAIL_CAP = 300
 def export_document(doc: ModelDocument) -> Dict:
     """ModelDocument → 便携导出 dict（确定性；同 doc 同字节面）。
 
-    layout 显式剔除：坐标是编辑器局部状态，跨环境迁移无科学意义。
+    layout 与 promotion evidence 显式剔除：坐标是编辑器局部状态，证据含
+    私有来源/验证锚，不能随可移植科学面泄露或跨环境复用。
     """
     payload = doc.model_dump(mode="json")
     payload.pop("layout", None)
+    payload.pop("evidence", None)
     return {
         "format": MODEL_EXPORT_FORMAT,
         "format_version": MODEL_EXPORT_FORMAT_VERSION,

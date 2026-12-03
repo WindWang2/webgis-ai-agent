@@ -29,6 +29,7 @@ export interface FindingsPanelProps {
   /** 发布成功结果（新版本号）。 */
   publishedVersion: string | null;
   publishError: string | null;
+  publishDisabledReason?: string;
   onValidate: () => void;
   onPublish: (change: PublishChange) => void;
   /** finding.node_id 点击 → 画布选中联动。 */
@@ -48,6 +49,7 @@ export function FindingsPanel({
   publishing,
   publishedVersion,
   publishError,
+  publishDisabledReason,
   onValidate,
   onPublish,
   onJumpToNode,
@@ -84,8 +86,8 @@ export function FindingsPanel({
           type="button"
           data-testid="publish-btn"
           onClick={() => onPublish(change)}
-          disabled={valid !== true || publishing}
-          title={valid !== true ? t('findings.publishBlocked') : undefined}
+          disabled={valid !== true || publishing || Boolean(publishDisabledReason)}
+          title={publishDisabledReason || (valid !== true ? t('findings.publishBlocked') : undefined)}
           className="rounded-sm bg-status-accent px-2 py-1 text-meta font-medium text-ink-on-accent hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {publishing ? t('findings.publishing') : t('toolbar.publish')}

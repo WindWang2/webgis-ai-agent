@@ -345,16 +345,22 @@ async def _record_cartographic_evidence(d: DispatchDisclosure) -> bool:
 def _record_dispatch_trace_stages(d: DispatchDisclosure) -> None:
     """ADR-0103（§十）：TOOL_CALLS/ARGUMENTS/TOOL_RESULTS/MAP_MUTATIONS 阶段。"""
     try:
-        from app.lib.runtime.gis_trace import Stage, record_stage
+        from app.lib.runtime.gis_trace import Stage, get_gis_trace_registry, record_stage
 
         if d.active_turn_id:
+            chain = get_gis_trace_registry().get(d.active_turn_id)
+            has_result = bool(chain and any(
+                rec.payload.get("call_id") == d.tool_call_id
+                for rec in chain.stage_records(Stage.TOOL_RESULTS)))
             record_stage(d.active_turn_id, Stage.TOOL_CALLS, tool=d.tool_name,
                          call_id=d.tool_call_id or "")
             record_stage(d.active_turn_id, Stage.ARGUMENTS, tool=d.tool_name,
-                         args=str(d.arguments)[:_RECORD_ARGS_BOUND])
-            record_stage(d.active_turn_id, Stage.TOOL_RESULTS, tool=d.tool_name,
-                         status=d.status,
-                         latency_ms=d.duration_ms)
+                         call_id=d.tool_call_id or "", args=str(d.arguments)[:_RECORD_ARGS_BOUND])
+            if not has_result:
+                record_stage(d.active_turn_id, Stage.TOOL_RESULTS, tool=d.tool_name,
+                             call_id=d.tool_call_id or "", status=d.status,
+                             geojson_ref=d.geojson_ref or None,
+                             latency_ms=d.duration_ms)
             if d.map_actions:
                 record_stage(d.active_turn_id, Stage.MAP_MUTATIONS, tool=d.tool_name,
                              actions=[ma.get("action_id", "") for ma in d.map_actions[:8]],

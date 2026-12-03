@@ -804,7 +804,7 @@ class WorkflowPackageRow(Base):
     #: ADR-0139 租户作用域（organizations.id 字符串原文）；包注册/解析按
     #: org 隔离（唯一键仍以 owner_scope 分桶，org 是其上的硬边界）。
     org_id = Column(String(255), nullable=False)
-    project_id = Column(String(255), nullable=True)
+    project_id = Column(String(255), nullable=False, default="", server_default="")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     published_at = Column(DateTime, nullable=True)
 
@@ -812,8 +812,8 @@ class WorkflowPackageRow(Base):
         # (owner, package_id, version) 唯一 [R2-B1]：package_id 是全局
         # recipe 常量且指纹含用户 query —— 全局唯一会让第二条消息永久
         # 409（attach 自失效）并构成跨租户注册投毒。
-        UniqueConstraint("owner_scope", "package_id", "version",
-                         name="uq_wf_pkg_owner_id_ver"),
+        UniqueConstraint("owner_scope", "project_id", "package_id", "version",
+                         name="uq_wf_pkg_owner_project_id_ver"),
         CheckConstraint("status IN ('draft','published','deprecated')", name="ck_wf_pkg_status"),
         Index("idx_wf_pkg_owner", "owner_scope", "package_id"),
         Index("idx_wf_pkg_org_created", "org_id", "created_at"),
