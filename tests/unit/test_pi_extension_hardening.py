@@ -52,6 +52,8 @@ def _run_node_script(script: str) -> subprocess.CompletedProcess:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=10,
     )
 

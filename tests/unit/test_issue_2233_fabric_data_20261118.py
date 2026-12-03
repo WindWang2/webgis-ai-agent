@@ -17,12 +17,11 @@ import pytest
 
 from app.schemas.data_fabric_schema import ConnectionProfile
 from app.services.data_fabric.errors import (
-    InvalidQueryError,
     QueryBudgetExceededError,
     SourceUnreachableError,
 )
 from app.services.data_fabric.query.models import QuerySpecV2
-from app.services.data_fabric.query.predicates import BBox, Eq
+from app.services.data_fabric.query.predicates import BBox
 
 from tests.unit.test_ogc_adapters_753 import (
     ARCGIS_FEATURES,
@@ -486,8 +485,6 @@ def _geojson_adapter_with(resp, monkeypatch):
 
 def test_geojson_url_http_error_closes_response_and_redacts_url(monkeypatch):
     """#2233：>=400 提前退出曾泄漏流；details 曾带未脱敏 URL（含 token）。"""
-    from app.services.data_fabric.adapters.geojson_url_adapter import GeoJSONURLAdapter
-
     resp = _TrackedResp(json_data={}, status_code=500)
     adapter = _geojson_adapter_with(resp, monkeypatch)
     with pytest.raises(SourceUnreachableError) as ei:
@@ -498,7 +495,6 @@ def test_geojson_url_http_error_closes_response_and_redacts_url(monkeypatch):
 
 
 def test_geojson_url_content_type_error_closes_response(monkeypatch):
-    from app.services.data_fabric.adapters.geojson_url_adapter import GeoJSONURLAdapter
     from app.services.data_fabric.errors import SourceBadResponseError
 
     resp = _TrackedResp(content=b"<html></html>")

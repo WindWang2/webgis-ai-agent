@@ -7,10 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from unittest.mock import MagicMock, patch
-
-import numpy as np
-import pytest
 
 
 # ── #2146 untrusted_block 隔离：原始 title/snippet 不得绕过围栏 ────────────
@@ -111,7 +107,7 @@ async def test_2151_baidu_route_param_order_lat_lng():
         return {"result": {"routes": []}}
 
     provider._get = _fake_get  # type: ignore[attr-defined]
-    out = await provider.route([104.07, 30.67], [104.10, 30.70], "driving", "")
+    await provider.route([104.07, 30.67], [104.10, 30.70], "driving", "")
     assert "directionlite" in captured["path"]
     origin = captured["params"]["origin"]
     dest = captured["params"]["destination"]

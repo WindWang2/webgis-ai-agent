@@ -61,8 +61,35 @@ export interface ModelEdge {
 }
 
 export interface ModelSource {
-  kind: 'manual' | 'project_workflow' | 'session_plan' | 'template';
+  kind: 'manual' | 'project_workflow' | 'session_plan' | 'template' | 'successful_trace';
   ref?: string;
+}
+
+export interface ModelParameterProvenance {
+  name: string;
+  node_id: string;
+  call_id?: string;
+  source_key?: string;
+  basis?: string;
+  reason?: string;
+}
+
+export interface ModelPromotionEvidence {
+  trace_digest?: string;
+  model_fingerprint?: string;
+  registry_digest?: string;
+  capability_registry_digest?: string;
+  artifact_digests?: string[];
+  capability_versions?: string[];
+  validation_level?: 'not_evaluated' | 'static' | 'original_replay' | 'transfer';
+  validation_receipt?: string;
+  checked_revision?: number;
+  render_seq?: number;
+  rows_fingerprint?: string;
+  product_state_fingerprint?: string;
+  reusable_scope?: string;
+  omitted_call_ids?: string[];
+  parameter_provenance?: ModelParameterProvenance[];
 }
 
 export interface ModelParamSpec {
@@ -96,6 +123,8 @@ export interface ModelDocument {
   /** 纯 UI 坐标（不参与科学指纹）。 */
   layout?: Record<string, ModelLayoutPos>;
   template_id?: string;
+  /** 成功轨迹提炼证据锚（不参与科学指纹）。 */
+  evidence?: ModelPromotionEvidence;
 }
 
 /** capabilities 端点的单能力 IO 投影（canConnect 的可选目录上下文）。 */

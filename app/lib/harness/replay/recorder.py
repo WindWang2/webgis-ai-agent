@@ -126,6 +126,26 @@ def write_trace(trace_dict: Dict[str, Any], *, session_id: str,
         return None
 
 
+def read_trace(
+    session_id: str,
+    turn_id: str,
+    *,
+    root: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
+    """Read one recorded trace through the same safe path contract as write."""
+    if not _session_dir_ok(session_id) or not _session_dir_ok(turn_id):
+        return None
+    base = root or _record_root()
+    if base is None:
+        return None
+    path = Path(base) / session_id / f"{turn_id}.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 def collect_turn(
     *,
     session_id: str,
@@ -173,6 +193,15 @@ def collect_turn(
                 env_payload["registry_digest"] = digest
     except Exception as _exc:  # noqa: BLE001 — 指纹缺席按无录制，不阻断
         logging.getLogger(__name__).debug("recorder: optional operation unavailable (%s)", type(_exc).__name__)
+    try:
+        from app.agent_pi_bridge import try_get_tool_registry
+
+        tool_registry = try_get_tool_registry()
+        if tool_registry is not None:
+            env_payload["tool_registry_digest"] = str(
+                tool_registry.registry_fingerprint() or "")
+    except Exception as _exc:  # noqa: BLE001 — 指纹缺席按无录制，不阻断
+        logging.getLogger(__name__).debug("recorder: tool registry fingerprint unavailable (%s)", type(_exc).__name__)
     trace = build_trace(
         session_id=session_id,
         turn_id=turn_id,
