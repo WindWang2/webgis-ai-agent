@@ -5,7 +5,6 @@ import asyncio
 import sys
 import threading
 import types
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np

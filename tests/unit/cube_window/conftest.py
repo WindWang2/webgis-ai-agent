@@ -8,14 +8,32 @@ write_labeled_cube 唯一写入器，store 落 artifact registry 派生路径
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import numpy as np
 import pytest
 import rasterio
 from rasterio.transform import from_origin
 
-pytest.importorskip("zarr")
-pytest.importorskip("rasterio")
+try:  # 可选依赖：zarr 不在 requirements.lock —— 缺席时整目录跳过。
+    import zarr  # noqa: F401
+    _ZARR_AVAILABLE = True
+except ImportError:  # pragma: no cover - 取决于安装面
+    # conftest 顶层 importorskip 会让 pytest 把 Skipped 当致命导入失败
+    # （每个 shard 都 exit 1）。目录级忽略 + 显式文件参数下的标记跳过。
+    _ZARR_AVAILABLE = False
+    collect_ignore_glob = ["test_*.py"]
+
+
+def pytest_collection_modifyitems(config, items):
+    """--argfile 显式列出测试文件时 collect_ignore_glob 不生效，补 skip 标记。"""
+    if _ZARR_AVAILABLE:
+        return
+    here = Path(__file__).resolve().parent
+    skip = pytest.mark.skip(reason="zarr is not installed in this environment")
+    for item in items:
+        if getattr(item, "path", None) is not None and item.path.resolve().parent == here:
+            item.add_marker(skip)
 
 X_ORIGIN = 100.0
 Y_ORIGIN = 50.0

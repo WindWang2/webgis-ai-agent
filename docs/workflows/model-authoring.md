@@ -66,8 +66,7 @@ nodes retry/cancel / clone（本域零重复端点）。
 
 - REST：`/api/v1/model-authoring/*`（capabilities / 草稿 CRUD+CAS /
   validate / publish / instantiate / run / catalog / export / import）
-- Pi 工具（与 REST 同一 service 链路）：`webgis_model_builder_*` 8 个
-  tier-2 工具；`patch` 只收白名单 op（add/remove node/edge、set_param、
+- Pi 工具（与 REST 同一 service 链路）：`webgis_model_builder_*` tier-2 工具；`patch` 只收白名单 op（add/remove node/edge、set_param、
   set_layout、set_meta），无自由代码/SQL/网络面
 - 前端：模型构建器 rail tab（画布/palette/参数面板/findings/运行 overlay）
 - 导入导出：`{"format":"webgis-model","format_version":"1",document}`；
@@ -98,12 +97,72 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 DATABASE_URL="sqlite:////tmp/demo.db" alembic upgrade head
 
 # 迁移 head 唯一性
-alembic heads   # m0111_model_drafts（交付合并时按最新 head 重挂）
+alembic heads   # 0114_workflow_package_project_scope（交付合并时按最新 head 重挂）
 
 # 前端（frontend/ 下）
 pnpm typecheck && pnpm exec vitest run components/model-builder \
   lib/workflow/model-graph.test.ts lib/api/model-authoring.test.ts test/i18n
 ```
+
+## 成功轨迹提炼（GOAL-20261201-08）
+
+成功轨迹不是计划，也不是聊天文本。只有同时满足以下条件才可形成候选：
+
+- 当前 owner/project 有权访问该 session/turn，且用户明确确认复用；
+- `ReplayTrace` 非 degraded/truncated，工具调用无错误，满意度面满足既有
+  induction 合取门；只有 authoritative `status="ok"` 可入场，repeated/issued/
+  cancelled/failed/unknown 一律拒绝；
+- capability registry 与 tool registry 指纹分别绑定录制时值和当前值；
+- 每个成功调用都有可读的 `ArtifactRecord` 与 ref descriptor；证据锚只接受
+  content/profile-digest 身份 + revision，shape-only descriptor 不作精确证据；
+- producer→consumer 边来自 artifact lineage/input refs，**执行顺序只用于
+  稳定排序，绝不用于猜数据边**；
+- 工具可投影到已注册 native capability 或既有 transform；未知/未接线能力
+  typed 阻断，不生成假 native 节点。
+
+链路：
+
+```text
+recorded ReplayTrace + ArtifactRegistry + ref descriptors
+  → preview_trace_promotion（零写；nodes/edges/params/outputs/findings/evidence）
+  → create_draft_from_trace（confirm_reuse=true；CAS 草稿；幂等）
+  → validate_document / compile_document（静态）
+  → validate_draft_execution（既有 runtime；不 publish）
+  → publish_model（successful_trace 必须有 exact-fingerprint receipt）
+```
+
+- `source.kind="successful_trace"`，`source.ref` 只存 trace digest；session、
+  turn、ref、token、URL、原始对话不进入可复用文档。私有 source/validation
+  绑定保存在 `model_drafts.evidence_json`，API/列表/导出不暴露；
+- `ModelDocument.evidence` 是审计/验证投影，**不参与科学指纹**；布局变化保留
+  evidence，节点/边/参数/能力变化使 `model_fingerprint` 失配，发布前必须重验。
+  trace 草稿的 source provenance 不可原地改写；
+- 参数槽位必填且不复制观测默认值；约束来自工具 args schema 与既有
+  ModelParamSpec。敏感键、自由文本、会话态键排除并出 warning。
+- 动态验证等级：`original_replay`（参数与 content identity 必须精确匹配来源）
+  与 `transfer`（必须使用不同的授权数据或参数）。运行成功只证明执行收据，
+  科学正确性仍需独立 oracle；静态通过不是科学通过。
+- 验证包使用私有 `umodel_validation_*` namespace 与显式 `__validation__` marker：generic registry 不能列出、发布或实例化，运行面也拒绝非验证入口重驱；验证执行走既有 org quota，失败实例落 terminal tombstone。
+- PackageRegistry 身份按 project scope 隔离；无显式 version 的实例化解析草稿 exact publication pointer，不读取其他项目的新版本。
+- 技能关联只在线性、单输入、无 fan-out/fan-in 时预览现有 SkillContract；
+  其他图保持 model-only，不伪造线性 SkillProcedure。
+- 当前 ModelDocument executable node 只有一个输入端口；trace 出现 typed fan-in
+  或多输出调用时明确拒绝，不把多 ref flattening 冒充 typed fan-in。
+- `diff_model_documents` 以 canonical fingerprint 为准；source/template/name/
+  description 变化都使 evidence 失效，只有 layout 变化是 layout-only。
+- 导出剔除 promotion evidence；trace-source 文档导入后显式降级为 manual/import，
+  不携带旧 receipt，也不因私有证据缺席而形成不可发布幽灵模型。
+
+入口：
+
+- REST：`/trace-promotions/preview`、`/trace-promotions/drafts`、
+  `/models/{slug}/validate-execution`、`/models/{slug}/diff`、
+  `/reusable-models`。
+- Pi：`webgis_model_builder_preview_trace`、
+  `webgis_model_builder_create_draft_from_trace`、
+  `webgis_model_builder_validate_execution`、`webgis_model_builder_find_reusable`。
+- 前端：Model Builder 内「从成功任务提炼模型」与动态验证面板；候选查看、
+  参数编辑、CAS 保存、验证、发布仍在既有画布/服务链路内。
 
 ## 已知边界（诚实声明）
 

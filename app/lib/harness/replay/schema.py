@@ -251,17 +251,33 @@ def _tool_calls_from_chain(chain_dict: TraceChainRecord) -> List[RecordedToolCal
                 calls[call_id]["arg_bytes"] = arg_bytes
                 calls[call_id]["args_truncated"] = truncated
                 break
-    result_cursor: Dict[str, int] = {}
     for rec in _stage_records(chain_dict, "TOOL_RESULTS"):
         name = _tool_name_of(rec)
-        candidates = [cid for cid in order
-                      if calls[cid]["tool_name"] == name
-                      and calls[cid]["status"] == "issued"]
-        offset = result_cursor.get(name, 0)
-        if offset >= len(candidates):
-            continue
-        call_id = candidates[offset]
-        result_cursor[name] = offset + 1
+        explicit_id = _call_id_of(rec)
+        if explicit_id:
+            # Modern recordings carry authoritative call identity. Never
+            # rebind an explicit result by tool-name order: concurrent or
+            # repeated same-name calls would otherwise swap refs/statuses.
+            if explicit_id not in calls:
+                continue
+            if calls[explicit_id]["tool_name"] != name:
+                continue
+            if calls[explicit_id]["status"] != "issued":
+                continue
+            call_id = explicit_id
+        else:
+            # Legacy recordings have no result id. A single same-name candidate
+            # is unambiguous; repeated concurrent same-name calls are not.
+            candidates = [cid for cid in order
+                          if calls[cid]["tool_name"] == name
+                          and calls[cid]["status"] == "issued"]
+            if len(candidates) > 1:
+                for cid in candidates:
+                    calls[cid]["result_ambiguous"] = True
+                continue
+            if not candidates:
+                continue
+            call_id = candidates[0]
         # 缺 status = 未知，不得默认升级为 "ok"（否则 roundtrip 会据此
         # 生成假成功的 receipt pin）。
         calls[call_id]["status"] = bounded_str(

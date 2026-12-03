@@ -75,6 +75,8 @@ class JobKind(str, Enum):
     # GOAL-20261130-05（ADR-0313）：有界参数批次父层（Celery；child =
     # workflow_instances 批次指针列，父状态纯派生；逐 child checkpoint/取消）
     batch_production = "batch_production"
+    # GOAL-20261201-07：任务驱动地理数据供给（复用 durable job 运行时）
+    task_data_supply = "task_data_supply"
 
 
 #: 终态集合：执行已结束，不再有 worker 在推进它。

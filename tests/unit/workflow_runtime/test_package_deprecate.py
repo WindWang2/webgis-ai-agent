@@ -100,6 +100,23 @@ def test_new_version_publish_bypasses_deprecation(reg):
     assert row is not None and row["version"] == "2.0.0"
 
 
+def test_project_scoped_resolution_and_deprecation(factory):
+    reg = RG.PackageRegistry(factory=factory)
+    first = reg.register(_FakePkg(pid="umodel_shared", fp="1" * 64),
+                         owner_scope="u:abc", project_id="p1")
+    second = reg.register(_FakePkg(pid="umodel_shared", fp="2" * 64),
+                          owner_scope="u:abc", project_id="p2")
+    assert first["fingerprint"] != second["fingerprint"]
+    assert reg.resolve("umodel_shared", owner_scope="u:abc", project_id="p1")["fingerprint"] == "1" * 64
+    assert reg.resolve("umodel_shared", owner_scope="u:abc", project_id="p2")["fingerprint"] == "2" * 64
+    assert reg.publish("umodel_shared", "1.0.0", owner_scope="u:abc", project_id="p1")
+    assert reg.deprecate("umodel_shared", "1.0.0", owner_scope="u:abc", project_id="p1")
+    assert reg.resolve("umodel_shared", owner_scope="u:abc", project_id="p1",
+                       version="1.0.0", require_published=True) is None
+    assert reg.resolve("umodel_shared", owner_scope="u:abc", project_id="p2",
+                       version="1.0.0") is not None
+
+
 # ── service 层（duck-typed registry；typed 语义）────────────────────────
 
 
@@ -109,12 +126,12 @@ class _FakeReg:
         self.deprecated_calls = []
 
     def resolve(self, package_id, *, owner_scope, version="",
-                require_published=False):
+                require_published=False, project_id=None):
         if self.row is None or version not in ("", self.row["version"]):
             return None
         return dict(self.row)
 
-    def deprecate(self, package_id, version, *, owner_scope):
+    def deprecate(self, package_id, version, *, owner_scope, project_id=None):
         self.deprecated_calls.append(version)
         if self.row is not None and self.row.get("status") == "published":
             self.row["status"] = "deprecated"

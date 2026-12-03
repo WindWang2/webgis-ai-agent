@@ -20,7 +20,7 @@ import { readFileSync } from "node:fs";
 
 const WEBGIS_API_BASE = process.env.WEBGIS_API_BASE ?? "http://localhost:8000";
 const BRIDGE_SECRET = process.env.WEBGIS_BRIDGE_SECRET ?? "";
-const TURN_CONTEXT_SUFFIX_RE = /(?:^|\n\n)\[WEBGIS_TURN_CONTEXT:([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\]\n\n\(Internal routing context; do not quote or modify this marker\.\)\s*$/;
+const TURN_CONTEXT_SUFFIX_RE = /(?:^|\r?\n\r?\n)\[WEBGIS_TURN_CONTEXT:([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\]\r?\n\r?\n\(Internal routing context; do not quote or modify this marker\.\)\s*$/;
 
 // ── G29：运行中交互封套（受信发起 → ctx.ui → 受权消费） ──────────────────
 // 服务端 mint_envelope 用 HMAC(bridge_secret, canonical_json) 签名；这里
@@ -208,7 +208,7 @@ const NATIVE_DISCOVERY_ENABLED = process.env.PI_NATIVE_DISCOVERY !== "0";
 
 // ADR-0103: per-turn dynamic tool surface. Python attaches the projection to
 // the turn prompt. Only its final control paragraph is authoritative.
-const ACTIVE_TOOLS_SUFFIX_RE = /(?:^|\n\n)\[WEBGIS_ACTIVE_TOOLS:(\[[^\r\n]*?\])\](?:\[工具面(?:提示|资格)\][^\r\n]*)*$/;
+const ACTIVE_TOOLS_SUFFIX_RE = /(?:^|\r?\n\r?\n)\[WEBGIS_ACTIVE_TOOLS:(\[[^\r\n]*?\])\](?:\[工具面(?:提示|资格)\][^\r\n]*)*$/;
 
 const GIS_IDENTITY =
   "You are GeoAgent, a WebGIS spatial analysis agent. You perceive the map, run GIS tools, and produce cartographic insight. Geographic questions use native GIS tools (webgis_map_intent, query_local_poi, get_local_admin_boundary) or webgis_execute for the long tail — never bash, never reading or writing files.";

@@ -109,6 +109,43 @@ class TestBuildTrace:
         assert trace.mutations["count"] == 1
         assert trace.mutations["mutation_revision"] is None  # 载荷未带 revision
 
+    def test_same_tool_results_bind_by_explicit_call_id(self):
+        chain = GisTraceChain(turn_id="turn-callid", session_id="sess-callid")
+        for index in range(1, 4):
+            chain.record(Stage.TOOL_CALLS, call_id=f"c{index}",
+                         tool_name="buffer_analysis",
+                         arguments={"distance": index * 100})
+            chain.record(Stage.TOOL_RESULTS, call_id=f"c{index}",
+                         tool_name="buffer_analysis", status="ok",
+                         geojson_ref=f"ref:buffer-{index}")
+        trace = build_trace(
+            session_id="sess-callid", turn_id="turn-callid",
+            chain_dict=chain.as_dict(),
+        )
+        assert [(c["tool_call_id"], c["result_ref"]["geojson_ref"])
+                for c in trace.tool_calls] == [
+            ("c1", "ref:buffer-1"),
+            ("c2", "ref:buffer-2"),
+            ("c3", "ref:buffer-3"),
+        ]
+
+    def test_repeated_same_name_results_without_id_fail_closed(self):
+        chain = GisTraceChain(turn_id="turn-ambiguous", session_id="sess-ambiguous")
+        for index in range(1, 3):
+            chain.record(Stage.TOOL_CALLS, call_id=f"c{index}",
+                         tool_name="buffer_analysis",
+                         arguments={"distance": index * 100})
+        for index in range(1, 3):
+            chain.record(Stage.TOOL_RESULTS, tool_name="buffer_analysis",
+                         status="ok", geojson_ref=f"ref:buffer-{index}")
+        trace = build_trace(
+            session_id="sess-ambiguous", turn_id="turn-ambiguous",
+            chain_dict=chain.as_dict(),
+        )
+        assert all(call["status"] == "issued" for call in trace.tool_calls)
+        assert all(call.get("result_ambiguous") is True for call in trace.tool_calls)
+        assert all("result_ref" not in call for call in trace.tool_calls)
+
     def test_missing_tool_result_status_is_unknown_not_ok(self):
         """TOOL_RESULTS 缺 status = 未知，不得默认升级成 ok（假收据 pin）。"""
         chain = GisTraceChain(turn_id="turn-nostat", session_id="sess-nostat")

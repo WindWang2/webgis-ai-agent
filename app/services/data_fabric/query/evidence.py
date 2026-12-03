@@ -5,6 +5,7 @@ Map Product / Workflow lineage（ADR-0092）与 agent 决策消费。
 """
 from __future__ import annotations
 
+import math
 import time
 import uuid
 from typing import Any, Optional
@@ -15,6 +16,7 @@ from app.services.data_fabric.query.models import (
     QueryPlan,
 )
 from app.services.data_fabric.query.planner import dataset_version_from_descriptor
+from app.services.data_fabric.fingerprint import dataset_fingerprint_service
 
 
 def new_query_id() -> str:
@@ -36,6 +38,9 @@ def build_evidence(
     retry_count: Optional[int] = None,
     extra_fallbacks: Optional[list] = None,
     dataset_version: Optional[DatasetVersion] = None,
+    features: Optional[list[dict[str, Any]]] = None,
+    capabilities: Optional[Any] = None,
+    response_bytes: Optional[int] = None,
 ) -> QueryEvidence:
     duration = (time.monotonic() - started_at) if started_at is not None else None
     fallbacks = list(extra_fallbacks or [])
@@ -69,7 +74,48 @@ def build_evidence(
         db_queries=db_queries,
         cache_hit=cache_hit,
         retry_count=retry_count,
+        capability_snapshot=(
+            capabilities.model_dump()
+            if hasattr(capabilities, "model_dump") else dict(capabilities or {})
+        ),
+        response_bytes=response_bytes,
+        fetched_bbox=_features_bbox(features or []),
+        content_sha256=(
+            dataset_fingerprint_service.calculate_data_fingerprint(features)
+            if features is not None else None
+        ),
     )
+
+
+def _features_bbox(features: list[dict[str, Any]]) -> Optional[list[float]]:
+    """Actual returned-feature extent; invalid/missing geometries are skipped."""
+    xs: list[float] = []
+    ys: list[float] = []
+
+    def visit(node: Any) -> None:
+        if isinstance(node, dict):
+            if "coordinates" in node:
+                visit(node["coordinates"])
+            elif "geometries" in node:
+                visit(node["geometries"])
+            return
+        if isinstance(node, (list, tuple)):
+            if (len(node) >= 2 and isinstance(node[0], (int, float))
+                    and isinstance(node[1], (int, float))):
+                x, y = float(node[0]), float(node[1])
+                if math.isfinite(x) and math.isfinite(y):
+                    xs.append(x)
+                    ys.append(y)
+                return
+            for child in node:
+                visit(child)
+
+    for feature in features:
+        if isinstance(feature, dict):
+            visit(feature.get("geometry"))
+    if not xs:
+        return None
+    return [min(xs), min(ys), max(xs), max(ys)]
 
 
 def evidence_for_descriptor(descriptor: Any, fingerprint: Optional[str]) -> DatasetVersion:

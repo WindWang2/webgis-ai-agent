@@ -8,8 +8,6 @@
 - 守卫：端元波段维不一致 / 单端元 / 秩亏（共线、端元数>波段数）/
   全无效像元 → 类型化拒绝或 NaN 语义。
 """
-import asyncio
-
 import numpy as np
 import pytest
 

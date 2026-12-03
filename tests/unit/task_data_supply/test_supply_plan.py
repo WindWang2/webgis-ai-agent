@@ -63,6 +63,7 @@ def _cand(**kw):
         serves_roles=("subject",),
         declared_bbox=[104.0, 30.0, 105.0, 31.0],
         temporal_coverage=["2020-01-01", "2025-12-31"],
+        version="v1",
         fields=("name", "category"), geometry_kind="point",
         role_class="vector_features",
         cost_hint={"rows": 5000, "bytes": 2_000_000, "latency_ms": 1500},

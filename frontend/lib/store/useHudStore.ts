@@ -99,7 +99,13 @@ function readBrowserStorage(): Storage | null {
 type PersistBlob = { state: Record<string, unknown>; version?: number };
 
 function persistUserId(): string {
-  return getAuthUser()?.id ?? ANONYMOUS_PERSIST_USER;
+  try {
+    return getAuthUser()?.id ?? ANONYMOUS_PERSIST_USER;
+  } catch {
+    // Auth store absent or not yet initialized (partial test doubles, SSR):
+    // fall back to the anonymous persistence scope instead of failing import.
+    return ANONYMOUS_PERSIST_USER;
+  }
 }
 
 function parsePersistBlob(raw: string | null): PersistBlob | null {
@@ -226,11 +232,15 @@ export function whenHudAuthIdentitySyncSettled(): Promise<void> {
 }
 
 if (typeof window !== 'undefined') {
-  subscribeAuth(() => {
-    const targetUserId = persistUserId();
-    hudIdentitySyncInFlight = hudIdentitySyncInFlight
-      .then(() => syncHudStoreToAuthIdentity(targetUserId), () => syncHudStoreToAuthIdentity(targetUserId));
-  });
+  try {
+    subscribeAuth(() => {
+      const targetUserId = persistUserId();
+      hudIdentitySyncInFlight = hudIdentitySyncInFlight
+        .then(() => syncHudStoreToAuthIdentity(targetUserId), () => syncHudStoreToAuthIdentity(targetUserId));
+    });
+  } catch {
+    // Partial test doubles may omit subscribeAuth; identity sync is best-effort.
+  }
 }
 
 
