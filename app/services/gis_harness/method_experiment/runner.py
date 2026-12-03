@@ -110,6 +110,8 @@ def _extract_interpolation(raw: Dict[str, Any]) -> Tuple[Dict[str, float], Dict[
         metrics["cv_abs_bias"] = round(abs(bias), 6)
     shared = {
         "sample_count": raw.get("n_samples"),
+        "evaluated_sample_count": raw.get("n_evaluated"),
+        "unpredicted_count": raw.get("unpredicted_count"),
         "folds": raw.get("folds_used"),
         "scheme": raw.get("scheme"),
     }
@@ -117,6 +119,7 @@ def _extract_interpolation(raw: Dict[str, Any]) -> Tuple[Dict[str, float], Dict[
     diagnostics = {
         "folds_used": raw.get("folds_used"),
         "fold_failures": raw.get("fold_failures"),
+        "unpredicted_count": raw.get("unpredicted_count"),
         "skipped_reason": raw.get("skipped_reason"),
         "leakage_check": raw.get("leakage_check"),
     }
@@ -272,7 +275,7 @@ def build_trial_args(
             "max_samples": protocol.max_samples,
             "max_features": int(max_features),
         }
-        for k in ("power", "model", "kernel"):
+        for k in ("power", "model", "kernel", "tin_method", "order"):
             if k in params:
                 args[k] = params[k]
     elif family == "density":
@@ -459,6 +462,27 @@ class ExperimentRunner:
                 await self._persist(state)
                 continue
 
+            candidate = next(
+                (c for c in plan.candidates
+                 if c.candidate_id == plan_trial.candidate_id), None)
+            sample_floor = int(candidate.sample_floor) if candidate else 0
+            observed_samples = _as_float(raw.get("n_samples"))
+            if sample_floor > 0 and observed_samples is not None and observed_samples < sample_floor:
+                trial.state = "skipped"
+                trial.reason_code = "MEXP_SAMPLE_FLOOR_NOT_MET"
+                trial.message = (
+                    f"有效样本 {int(observed_samples)} < 方法下限 {sample_floor}；"
+                    "未评估，不计为零分")
+                trial.diagnostics = {
+                    "n_samples": int(observed_samples),
+                    "sample_floor": sample_floor,
+                }
+                trial.touch()
+                state.log("trial_sample_floor_skip", trial_id=trial.trial_id,
+                          n_samples=int(observed_samples), sample_floor=sample_floor)
+                await self._persist(state)
+                continue
+
             if extract is None:
                 trial.state = "not_evaluated"
                 trial.reason_code = "MEXP_NO_EXTRACTOR"
@@ -519,7 +543,7 @@ class ExperimentRunner:
         await self._persist(state)
         return state
 
-    def _plan_trial(self, plan: MethodExperimentPlan, trial_id: str):
+    def _plan_trial(self, plan: MethodExperimentPlan, trial_id: str) -> Optional[Any]:
         for t in plan.trials:
             if t.trial_id == trial_id:
                 return t

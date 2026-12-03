@@ -76,6 +76,10 @@ NIGHTLY_ONLY_PERF_FILES = {
         "encode) — same flake-under-PR-load class as perf_harness_v2; "
         "nightly -m perf owns it"
     ),
+    "test_prediction_surface_perf.py": (
+        "ADR-0315: real IDW/OK kernels at 1024² grids; wall-clock and "
+        "tracemalloc evidence is nightly-only to avoid PR shared-runner flake"
+    ),
 }
 
 _STDLIB = set(sys.stdlib_module_names)
