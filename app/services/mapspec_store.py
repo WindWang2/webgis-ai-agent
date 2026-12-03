@@ -597,6 +597,7 @@ class MapSpecStore:
         margins: Optional[Dict[str, Any]] = None,
         components: Optional[List[Dict[str, Any]]] = None,
         *,
+        labels: Optional[Dict[str, Any]] = None,
         component_links: Optional[List[Dict[str, Any]]] = None,
         composition: Optional[Dict[str, Any]] = None,
         expected_revision: Optional[int] = None,
@@ -607,7 +608,7 @@ class MapSpecStore:
             session_id,
             SetLayoutIntent(
                 legend=legend, controls=controls, margins=margins,
-                components=components,
+                labels=labels, components=components,
                 # ADR-0214 D2/D3：契约 apply 通道（None = 不触碰）。
                 component_links=component_links, composition=composition,
             ),

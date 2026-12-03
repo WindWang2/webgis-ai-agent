@@ -2,6 +2,12 @@
 
 提供 LLM 在地图上量距、量面、撒钉、清理标注的能力。
 全部走"前端命令"模式：后端只计算 + 发指令，几何数据用 SSE 推到画布。
+
+量算权威（GOAL-20261201-02 WP03）：距离/面积主值走 **WGS84 椭球测地**
+（pyproj.Geod / Karney）；球面近似值仅作交叉核对随证据块披露（含相对
+偏差），不再充当主值。载荷键 ``distance_km`` / ``area_km2`` 保持向后
+兼容，语义从"球面近似"升级为"椭球测地"。反经线跨越由测地线自然处理
+（按最短弧，不按坐标差）。
 """
 from __future__ import annotations
 
@@ -15,6 +21,18 @@ from app.tools.registry import ToolRegistry, tool, ToolExecutionPolicy
 logger = logging.getLogger(__name__)
 
 EARTH_RADIUS_KM = 6371.0
+
+#: 量算椭球（WGS84；与载体 CRS 约定一致）。惰性单例——模块导入零成本。
+_GEOD: Any = None
+
+
+def _geod() -> Any:
+    global _GEOD
+    if _GEOD is None:
+        from pyproj import Geod
+
+        _GEOD = Geod(ellps="WGS84")
+    return _GEOD
 
 
 # ─── Pydantic 模型 ───────────────────────────────────────────────────
@@ -68,6 +86,8 @@ def spherical_polygon_area_km2(coords: List[List[float]]) -> float:
 
     coords 是 [[lng,lat],...]，外环；首尾不需要相同。逆/顺时针都给出正值。
     精度足够任何"看一眼大致多大"用途；要审计级精度请用 PostGIS / Turf。
+
+    本函数保留为**交叉核对**近似（measure_area 主值已升级为椭球测地）。
     """
     n = len(coords)
     if n < 3:
@@ -81,6 +101,53 @@ def spherical_polygon_area_km2(coords: List[List[float]]) -> float:
         total += (lng2 - lng1) * (2 + math.sin(lat1) + math.sin(lat2))
     area = abs(total * EARTH_RADIUS_KM * EARTH_RADIUS_KM / 2.0)
     return area
+
+
+# ─── 椭球测地量算（主值；WGS84 / Karney）─────────────────────────────
+
+
+def geodesic_polyline_length_m(coords: List[List[float]]) -> float:
+    """折线椭球测地长度（米）。反经线按最短弧处理（测地线自然行为）。"""
+    geod = _geod()
+    total = 0.0
+    for i in range(len(coords) - 1):
+        _az12, _az21, dist = geod.inv(
+            float(coords[i][0]), float(coords[i][1]),
+            float(coords[i + 1][0]), float(coords[i + 1][1]))
+        total += dist
+    return total
+
+
+def geodesic_polygon_area_m2(coords: List[List[float]]) -> float:
+    """多边形椭球测地面积（m²，绝对值；顺/逆时针同值）。
+
+    使用 pyproj.Geod.polygon_area_perimeter（Karney 测地多边形面积）。
+    首尾重复点无影响；<3 点 → 0。
+    """
+    n = len(coords)
+    if n < 3:
+        return 0.0
+    geod = _geod()
+    lons = [float(p[0]) for p in coords]
+    lats = [float(p[1]) for p in coords]
+    area, _perimeter = geod.polygon_area_perimeter(lons, lats)
+    return abs(float(area))
+
+
+def _measurement_evidence(
+    *, spherical_value: float, geodesic_value: float, kind: str,
+) -> dict:
+    """量算证据块（有界）：主值口径 + 球面近似交叉核对偏差。"""
+    delta_pct = (
+        abs(spherical_value - geodesic_value) / geodesic_value * 100.0
+        if geodesic_value else 0.0)
+    return {
+        "calculation_mode": "geodesic_wgs84",
+        "ellipsoid": "WGS84",
+        f"spherical_{kind}": round(spherical_value, 6),
+        "sphere_delta_pct": round(delta_pct, 4),
+        "note": "主值为 WGS84 椭球测地；球面近似仅交叉核对（偏差随纬度增大）",
+    }
 
 
 def _validate_coords(coords: Any, min_points: int) -> Optional[str]:
@@ -107,10 +174,12 @@ def register_annotation_tools(registry: ToolRegistry):
         name="measure_distance",
         capabilities=['map_annotation_measurement'],
         description=(
-            "在地图上量两点或多点折线的距离 (Haversine 球面距离，米/公里精度)。"
+            "在地图上量两点或多点折线的距离 (WGS84 椭球测地距离，km 精度；"
+            "反经线按最短弧)。"
             "\n何时用：用户说『量一下这两个点多远』『沿这条路线走多少公里』。"
             "\n何时不用：要量面积 — 用 measure_area；只是想知道点的地名 — 用 reverse_geocode。"
-            "\n关键约束：coordinates 至少 2 个点，每个 [lng, lat]；返回 km 数值 + 前端绘制折线。"
+            "\n关键约束：coordinates 至少 2 个点，每个 [lng, lat]；返回 km 数值 + "
+            "measurement_evidence（含球面近似交叉核对偏差）+ 前端绘制折线。"
         ),
         args_model=MeasureDistanceArgs,
         # #1062: Haversine 逐坐标循环在 ~20k 顶点时 10-30ms，超 INLINE <5ms
@@ -138,7 +207,9 @@ def register_annotation_tools(registry: ToolRegistry):
         err = _validate_coords(coordinates, 2)
         if err:
             return {"error": err}
-        total_km = polyline_length_km(coordinates)
+        # 主值：WGS84 椭球测地；球面近似仅作交叉核对披露。
+        total_km = geodesic_polyline_length_m(coordinates) / 1000.0
+        spherical_km = polyline_length_km(coordinates)
         unit, value = ("km", total_km) if total_km >= 1 else ("m", total_km * 1000)
         summary = f"折线总长 {value:.2f} {unit} (共 {len(coordinates)} 个顶点)"
         return {
@@ -146,6 +217,9 @@ def register_annotation_tools(registry: ToolRegistry):
             "summary": summary,
             "distance_km": total_km,
             "point_count": len(coordinates),
+            "measurement_evidence": _measurement_evidence(
+                spherical_value=spherical_km, geodesic_value=total_km,
+                kind="distance_km"),
             "command": "draw_measurement",
             "params": {
                 "shape": "polyline",
@@ -159,11 +233,11 @@ def register_annotation_tools(registry: ToolRegistry):
         name="measure_area",
         capabilities=['map_annotation_measurement'],
         description=(
-            "在地图上量多边形面积 (球面公式，km² 精度)。"
+            "在地图上量多边形面积 (WGS84 椭球测地面积，km² 精度)。"
             "\n何时用：用户说『这块地多大』『画个圈量个面积』『统计该区域覆盖了多少平方公里』。"
-            "\n何时不用：量距 — 用 measure_distance；要严格审计精度 — 用 PostGIS 工具。"
+            "\n何时不用：量距 — 用 measure_distance；需要投影平面/分区统计口径 — 用对应空间分析工具。"
             "\n关键约束：coordinates 至少 3 个点，每个 [lng, lat]；首尾点不需要重复；"
-            "顺/逆时针均返回正值。"
+            "顺/逆时针均返回正值；返回 measurement_evidence（球面近似交叉核对偏差）。"
         ),
         args_model=MeasureAreaArgs,
         execution_policy=ToolExecutionPolicy.THREAD,
@@ -191,7 +265,9 @@ def register_annotation_tools(registry: ToolRegistry):
         err = _validate_coords(coordinates, 3)
         if err:
             return {"error": err}
-        area_km2 = spherical_polygon_area_km2(coordinates)
+        # 主值：WGS84 椭球测地面积；球面近似仅作交叉核对披露。
+        area_km2 = geodesic_polygon_area_m2(coordinates) / 1_000_000.0
+        spherical_km2 = spherical_polygon_area_km2(coordinates)
         unit, value = ("km²", area_km2) if area_km2 >= 0.1 else ("m²", area_km2 * 1_000_000)
         summary = f"多边形面积 {value:.2f} {unit} (共 {len(coordinates)} 个顶点)"
         return {
@@ -199,6 +275,9 @@ def register_annotation_tools(registry: ToolRegistry):
             "summary": summary,
             "area_km2": area_km2,
             "point_count": len(coordinates),
+            "measurement_evidence": _measurement_evidence(
+                spherical_value=spherical_km2, geodesic_value=area_km2,
+                kind="area_km2"),
             "command": "draw_measurement",
             "params": {
                 "shape": "polygon",

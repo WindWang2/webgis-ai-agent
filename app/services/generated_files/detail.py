@@ -13,6 +13,7 @@ members/versions）。授权在解析路径内复核（复用各权威守卫）�
 from __future__ import annotations
 
 import asyncio
+import hmac
 import os
 import time
 from pathlib import Path
@@ -34,7 +35,7 @@ from app.services import artifact_registry, export_storage, report_service
 from app.services.data_delivery import store as delivery_store
 from app.services.data_delivery.source_resolver import DeliveryActor
 from app.services.generated_files import media_types
-from app.services.generated_files.evidence import deep_verify
+from app.services.generated_files.evidence import deep_verify, hmac_eq
 
 #: detail 深度校验的默认预算（evidence.deep_verify 内部同值；此处显式传参可测）。
 _VERIFY_BUDGET = 64 * 1024 * 1024
@@ -53,11 +54,71 @@ def parse_file_id(file_id: str) -> tuple[str, str]:
     if not file_id or len(file_id) > 512 or ":" not in file_id:
         raise FileResolutionError("malformed")
     kind, rest = file_id.split(":", 1)
-    if kind not in ("ref", "report", "delivery", "georef", "brief"):
+    if kind not in ("ref", "report", "delivery", "georef", "brief",
+                    "atlas", "temporal", "batch"):
         raise FileResolutionError("unknown_kind")
     if not rest or len(rest) > 480:
         raise FileResolutionError("malformed")
     return kind, rest
+
+
+# ── 不可变字节身份锚（GOAL-20261201-04 WP3 / D1）────────────────────
+
+#: version 锚的长度帽（sha64 + @ + size20 ≪ 128；畸形一律视为无锚拒绝）。
+_VERSION_ANCHOR_MAX = 128
+
+
+def version_anchor_for(item_evidence: FileEvidence) -> str:
+    """证据 → 票据 version 锚（铸造端专用；不做任何 IO）。
+
+    - 权威/预算内 sha256 已知 → ``{sha256}@{size}``（兑换端：预算内
+      digest 恒时比对；超预算退化为 size 相等 —— stat 级语义如实降级）。
+    - 仅 stat → ``size:{n}``。
+    - 无证据（如 brief CAS 面）→ ""（无锚票据 = 既有行为，不虚报）。
+    """
+    sha = item_evidence.sha256
+    size = item_evidence.size_bytes
+    if sha and len(sha) == 64:
+        return f"{sha}@{size}" if size is not None else sha
+    if size is not None:
+        return f"size:{size}"
+    return ""
+
+
+def version_matches_evidence(
+    version: str,
+    evidence: FileEvidence,
+    *,
+    expected_size: Optional[int] = None,
+) -> Optional[bool]:
+    """兑换端锚复核。True=一致 / False=字节已变 / None=无锚（既有语义）。
+
+    ``expected_size``：下载端点在 evidence.size 缺席时补充的真实 stat 值
+    （None = 无法核对 → False，fail-closed）。
+    """
+    if not version:
+        return None
+    if len(version) > _VERSION_ANCHOR_MAX:
+        return False
+    actual_size = evidence.size_bytes if evidence.size_bytes is not None else expected_size
+    if "@" in version:
+        sha, _, size_part = version.rpartition("@")
+        if evidence.sha256:
+            if not hmac_eq(evidence.sha256, sha):
+                return False
+            if size_part and actual_size is not None and str(actual_size) != size_part:
+                return False
+            return True
+        # 超预算/无 digest 权威 → size 相等即视为一致（诚实 stat 级，
+        # 响应头仍披露期望 sha 供客户端独立对账）。
+        if size_part and actual_size is not None:
+            return str(actual_size) == size_part
+        return False
+    if version.startswith("size:"):
+        if actual_size is None:
+            return False
+        return str(actual_size) == version[len("size:"):]
+    return False
 
 
 def capabilities_for(item: GeneratedFileItem, *, preview: list[str] | None = None) -> FileCapabilities:
@@ -99,6 +160,51 @@ async def _own_session(
         await verify_session_owner(db, session_id, user_id=user_id, owner_token=owner_token)
     except Exception as exc:  # noqa: BLE001 — 404/403/DB 瞬态统一 typed 404
         raise FileResolutionError("forbidden_session") from exc
+
+
+async def _assert_ticket_session_authority(
+    db: AsyncSession, session_id: str, expected_digest: Optional[str],
+) -> None:
+    """s: 绑定兑换的**当前权威复核**（GOAL-20261201-04 WP4 / D2）。
+
+    票据只证明"发过"；兑换时必须以 DB 当前权威再裁一次：
+    - 会话行不存在 → 失败（删除即失效）；
+    - ``user_id`` 已绑定（匿名→登录已认领）→ 失败（匿名票据对已认领
+      会话无权限 —— 与 history._authorize 的 user 优先语义对齐）；
+    - ``owner_token`` digest 与票据内嵌 digest 不一致（owner rotate /
+      凭据更新）→ 失败（#2311 披露残留在本线闭环）。
+    全部失败统一 FileResolutionError（typed 404，不泄漏区分）。
+    """
+    if not expected_digest:
+        # 无 digest 的 s: 声明不可核验 → fail-closed（不冒充旧宽语义）。
+        raise FileResolutionError("forbidden_session")
+
+    from sqlalchemy import select as sa_select
+
+    from app.models.db_model import Conversation
+
+    # 列加载值 = OwnerTokenDigest（sha256 hex verifier，非 raw）。票据内嵌
+    # digest 同为 sha256 hex（铸票时 owner_token_digest(raw) 产物）——
+    # **不可**经 owner_token_digest 二次哈希（str() 已抹掉 marker 类型，
+    # 会当 raw 再摘要）。两侧恒时比较 hex 原文即可。
+    row = (await db.execute(
+        sa_select(Conversation.user_id, Conversation.owner_token).where(
+            Conversation.id == session_id,
+        ),
+    )).first()
+    if row is None:
+        raise FileResolutionError("forbidden_session")
+    user_id = row[0]
+    stored_digest = row[1]
+    if user_id is not None:
+        raise FileResolutionError("forbidden_session")
+    if not stored_digest:
+        raise FileResolutionError("forbidden_session")
+    if not hmac.compare_digest(
+        str(stored_digest).encode("utf-8"),
+        str(expected_digest).encode("utf-8"),
+    ):
+        raise FileResolutionError("forbidden_session")
 
 
 def _evidence_from_path(
@@ -704,14 +810,21 @@ async def resolve_file_detail(
     *,
     session_hint: Optional[str] = None,
     authorized_session: Optional[str] = None,
+    authorized_digest: Optional[str] = None,
 ) -> GeneratedFileDetail:
     """票据能力路径（authorized_session）与常规授权互斥：
 
     authorized_session 非 None 时（仅由已验签票据的 s: 绑定派生），解析器
-    跳过 raw-token 复核、改为「资源归属 == 票据会话」断言；任何不一致
-    仍 404。签名只证明"发过票据"，资源归属每次兑换都复检。
+    跳过 raw-token 复核、改为「资源归属 == 票据会话」断言 + **当前权威
+    复核**（D2：owner digest 恒时比对 + 已认领会话拒绝 —— owner rotate /
+    匿名转登录后旧票立即失效）；任何不一致仍 404。签名只证明"发过"，
+    资源归属每次兑换都复检。
     """
     kind, rest = parse_file_id(file_id)
+    if authorized_session is not None:
+        # D2：票据会话的**当前**权威必须与票据内嵌 digest 一致（先于
+        # 任何资源解析 —— 会话维度失效即整体失效）。
+        await _assert_ticket_session_authority(db, authorized_session, authorized_digest)
     actor = DeliveryActor.from_user_dict(user)
     actor.owner_token = owner_token
     user_id = actor.user_id
@@ -730,5 +843,22 @@ async def resolve_file_detail(
             session_hint = authorized_session
         return await _detail_georef(db, rest, user_id, owner_token, session_hint,
                                     authorized_session=authorized_session)
+    if kind in ("atlas", "temporal", "batch"):
+        # GOAL-20261201-04：新 producer adapter（producers.py 内聚各自
+        # 权威与归属；typed 异常映射回统一 404 语义）。
+        from app.services.generated_files import producers
+        from app.services.generated_files.producers import FileResolutionErrorLocal
+
+        resolver = {
+            "atlas": producers.atlas_detail,
+            "temporal": producers.temporal_detail,
+            "batch": producers.batch_detail,
+        }[kind]
+        try:
+            return await resolver(db, rest, user, owner_token,
+                                  session_hint,
+                                  authorized_session=authorized_session)
+        except FileResolutionErrorLocal as exc:
+            raise FileResolutionError(exc.reason) from exc
     return await _detail_brief(db, rest, user_id, owner_token,
                                authorized_session=authorized_session)

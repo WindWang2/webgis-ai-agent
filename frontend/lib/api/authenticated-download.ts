@@ -200,3 +200,24 @@ export async function downloadWithTicketFallback(
   await downloadWithAuth(options.url, options);
   return 'blob';
 }
+
+/**
+ * GOAL-20261201-04：ticket-only 成员的下载通道（无既有 producer URL，如
+ * batch child raster）。mint 走鉴权 fetch，兑换走原生导航 —— 字节不进
+ * JS 堆、浏览器接管进度/续传；mint 失败向上抛（不静默降级成假成功）。
+ */
+export async function downloadViaTicket(
+  fileId: string,
+  options: Pick<ApiFetchOptions, 'ownerToken' | 'signal'> & {
+    sessionId?: string | null;
+    filename?: string;
+  } = {},
+): Promise<void> {
+  const { ticketUrl } = await requestDownloadTicket(fileId, {
+    ownerToken: options.ownerToken,
+    signal: options.signal,
+    sessionId: options.sessionId,
+  });
+  options.signal?.throwIfAborted();
+  triggerNativeDownload(ticketUrl, options.filename);
+}

@@ -389,7 +389,10 @@ def register_project_tools(registry: ToolRegistry) -> None:
             "source is never overwritten) and bounded repair evidence (ops, "
             "affected-feature counts, content digests) is recorded; pass "
             "project_id (+ optional dataset_id/source_ref/issue_codes) to also "
-            "persist the evidence onto the project lineage edge."
+            "persist the evidence onto the project lineage edge. A bounded "
+            "readiness_recheck receipt (before/after quality gate, residual "
+            "issues, resolved/unresolved codes) is always returned — a repair "
+            "is only reported resolved when the re-verification passes."
         ),
         parameters={
             "type": "object",
@@ -417,6 +420,10 @@ def register_project_tools(registry: ToolRegistry) -> None:
                     "type": "string",
                     "description": "Optional ProjectDataset ID (requires project_id) attributed as the source dataset",
                 },
+                "expected_content_digest": {
+                    "type": "string",
+                    "description": "Optional preview-time content digest anchor; if the input changed since preview the recheck returns status=conflict instead of resolved",
+                },
             },
             "required": ["geojson"],
         },
@@ -440,6 +447,7 @@ def register_project_tools(registry: ToolRegistry) -> None:
         issue_codes: Optional[List[str]] = None,
         project_id: Optional[str] = None,
         dataset_id: Optional[str] = None,
+        expected_content_digest: Optional[str] = None,
     ) -> Dict[str, Any]:
         # repair_dataset is a synchronous, non-destructive CPU op; run it off the
         # event loop. Earlier this awaited a sync function, which raised TypeError.
@@ -457,6 +465,39 @@ def register_project_tools(registry: ToolRegistry) -> None:
             source_ref=source_ref,
             issue_codes=issue_codes,
         )
+
+        # WP06 闭环：同一 readiness 再验证（bounded before/after 画像 +
+        # preview 锚冲突检测 + 修复产物语义身份证）。失败如实披露，绝不
+        # 否定已成功的修复产物。
+        readiness_recheck: Dict[str, Any]
+        try:
+            from app.services.dataset_semantics.remediation_receipt import (
+                build_remediation_receipt,
+            )
+
+            receipt = await build_remediation_receipt(
+                original_payload=geojson,
+                repaired_payload=execution["repaired_geojson"],
+                source_ref=source_ref or "",
+                repaired_ref=execution["repaired_ref"] or "",
+                operations=ops,
+                issue_codes=issue_codes or [],
+                plan_id=execution["repair_evidence"].get("plan_id", ""),
+                content_digest_before=execution["content_digest_before"],
+                content_digest_after=execution["content_digest_after"],
+                expected_content_digest=expected_content_digest or "",
+                session_id=ctx_session or "",
+                crs=execution["output_crs"] or "",
+            )
+            readiness_recheck = receipt.to_bounded_dict()
+        except Exception as exc:  # noqa: BLE001 — 复评失败不否定修复
+            logger.warning(
+                "[repair_spatial_dataset] readiness recheck failed: %s", exc)
+            readiness_recheck = {
+                "version": "remediation-receipt.v1",
+                "status": "failed",
+                "recheck_error": str(exc)[:200],
+            }
         # Fetch-on-Demand: never inline a full repaired FeatureCollection into the
         # tool_result (persisted to DB + fed to the LLM). Trim heavy geometry.
         response: Dict[str, Any] = {
@@ -471,6 +512,8 @@ def register_project_tools(registry: ToolRegistry) -> None:
             "repaired_ref": execution["repaired_ref"],
             "ref_registration_error": execution["ref_registration_error"],
             "repair_evidence": execution["repair_evidence"],
+            # WP06：修复后再验证回执（resolved 仅在复评通过时成立）。
+            "readiness_recheck": readiness_recheck,
             "repaired_geojson_preview": trim_features(
                 execution["repaired_geojson"], max_features=50
             ),
@@ -515,6 +558,7 @@ def register_project_tools(registry: ToolRegistry) -> None:
                         or execution["content_digest_after"],
                         source_dataset_id=src_ds_id,
                         source_dataset_fingerprint=src_ds_fp,
+                        readiness_recheck=readiness_recheck,
                     )
                     out["lineage_status"] = "recorded"
                     out["lineage_artifact_id"] = artifact_id

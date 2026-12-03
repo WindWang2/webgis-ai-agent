@@ -129,6 +129,8 @@ asyncpg>=0.29.0
 # psycopg2-binary 是生产/CI 的二进制 wheel（无需 pg_config 编译）。
 psycopg2-binary>=2.9.12
 matplotlib>=3.8.0
+# Measured cartographic typography reads cmap/hmtx from the pinned bundled font.
+fonttools>=4.60.0
 weasyprint>=70.0  # V6 ADR-0120: publication vector PDF（可选依赖，缺席时运行时诚实降级）
 # 与 requirements-dev.txt 和 requirements.lock 同步；lock 低于声明下限会使
 # `pip install -c requirements.lock -r requirements.txt` 无法解析。

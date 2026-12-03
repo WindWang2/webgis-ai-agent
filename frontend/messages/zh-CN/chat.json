@@ -1,6 +1,13 @@
 {
   "generatedFiles": {
     "title": "生成的文件",
+    "members": "{name} 的成员",
+    "version": "版本 r{n}",
+    "expand": "展开成员",
+    "collapse": "收起成员",
+    "membersError": "成员列表加载失败",
+    "membersEmpty": "此处暂无可列出的成员",
+    "membersLoading": "正在加载成员…",
     "back": "返回聊天",
     "refresh": "刷新文件列表",
     "search": "搜索文件名",
@@ -29,7 +36,10 @@
       "delivery": "数据交付",
       "georef": "地理配准",
       "brief": "简报专报"
-    },
+    ,
+      "atlas": "图册",
+      "temporal": "时序动画",
+      "batch": "批量分析"},
     "status": {
       "ready": "就绪",
       "pending": "生成中",
@@ -251,7 +261,9 @@
     "rowDetailsAria": "{tool} 详细信息",
     "viewRunAria": "在 ModelOps 面板查看运行 {runId}",
     "copyToClipboard": "复制到剪贴板",
-    "copiedToClipboard": "已复制到剪贴板"
+    "copiedToClipboard": "已复制到剪贴板",
+    "nestedCalls": "个子调用",
+    "nestedCallsAria": "包含 {count} 个嵌套子调用"
   },
   "toolNames": {
     "queryOsmPoi": "POI 查询",

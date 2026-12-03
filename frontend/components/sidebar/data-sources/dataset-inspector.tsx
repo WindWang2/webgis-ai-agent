@@ -9,6 +9,7 @@ import { InlineNotice } from '@/components/shared/inline-notice';
 import { LoadingState } from '@/components/shared/loading-state';
 import { EmptyState } from '@/components/shared/empty-state';
 import { STitle } from '@/components/shared/section-title';
+import { ReadinessPanel } from '@/components/readiness/readiness-panel';
 import { useT } from '@/lib/i18n/useT';
 
 /** 大数据集物化阈值（ADR-0094：超过该规模建议瓦片预览而非 inline 物化）。 */
@@ -87,7 +88,9 @@ export function DatasetInspector({
 
   if (!item) {
     return (
-      <div className="flex-1 overflow-y-auto p-2">
+      <div className="flex-1 space-y-3 overflow-y-auto p-2">
+        {/* GOAL-20261201-02 WP08：会话级就绪面板（与 Agent 同口径）。 */}
+        <ReadinessPanel />
         <EmptyState
           icon={Table2}
           title={t('sidebar.inspector.emptyTitle')}
@@ -148,6 +151,8 @@ export function DatasetInspector({
 
   return (
     <div className="flex-1 space-y-3 overflow-y-auto p-2">
+      {/* GOAL-20261201-02 WP08：会话级就绪面板（与 Agent 同口径）。 */}
+      <ReadinessPanel />
       {/* ── 契约摘要 ──────────────────────────────────────────────────── */}
       <section aria-label={t('sidebar.inspector.contractAria')}>
         <div className="flex items-start justify-between gap-2">

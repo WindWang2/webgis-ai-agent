@@ -2,6 +2,7 @@ import { t as tNow } from '@/lib/i18n/t';
 import { triggerBlobDownload } from '@/lib/api/authenticated-download';
 import { exportNotificationTitle } from './export-notification';
 import { anchorFractionInBounds, boundsFromCenterZoom } from '@/lib/map-components/geo-anchor';
+import type { jsPDF } from 'jspdf';
 import type { Map } from 'maplibre-gl';
 import type { LegendSpec } from './types';
 import type { Layer } from '@/lib/types/layer';
@@ -68,6 +69,8 @@ import {
 import {
   ensurePublicationFont,
   loadPublicationFontB64,
+  publicationGlyphCoverage,
+  type PublicationGlyphCoverage,
 } from '../export/pdf-font';
 export type { ExportFrame, ExportFrameWhere, FrameLayout } from './frame-composer';
 import {
@@ -960,6 +963,56 @@ function rasterizeTitleOnCanvas(
   return out;
 }
 
+export interface PreparedPublicationPdf {
+  /** The exact document that will be written and returned by exportToPDF. */
+  document: jsPDF;
+  /** True only after VFS/addFont/setFont succeeded on `document`. */
+  fontEmbedded: boolean;
+  /** Cmap coverage for the requested text; registration alone is not coverage. */
+  glyphCoverage: 'verified' | 'missing' | 'unverified';
+  missingGlyphs: string[];
+  /** Vector text is safe only when registration and required glyphs both pass. */
+  textReady: boolean;
+}
+
+async function preparePublicationPdf(
+  fontB64: string | null,
+  options: {
+    paperSize?: 'A4' | 'A3';
+    orientation?: 'landscape' | 'portrait';
+    colorMode?: 'srgb' | 'cmyk';
+    requiredText?: string;
+  },
+): Promise<PreparedPublicationPdf> {
+  const { default: jsPDFCtor } = await import('jspdf');
+  const { paperSize = 'A4', orientation = 'landscape', colorMode = 'srgb' } = options;
+  const bleed = colorMode === 'cmyk' ? 3 : 0;
+  const document = new jsPDFCtor({
+    orientation,
+    unit: 'mm',
+    format:
+      bleed > 0
+        ? (paperSize === 'A3' ? [426, 303] : [303, 216])
+        : paperSize === 'A3' ? 'a3' : 'a4',
+  });
+  const fontEmbedded = ensurePublicationFont(
+    document as unknown as Parameters<typeof ensurePublicationFont>[0],
+    fontB64,
+  );
+  const coverage: PublicationGlyphCoverage = fontEmbedded
+    ? publicationGlyphCoverage(fontB64, options.requiredText ?? '')
+    : { status: 'unverified', missing: [] };
+  if (coverage.status === 'missing') document.setFont('helvetica', 'normal');
+  const requiresUnicode = hasNonWinAnsiChars(options.requiredText ?? '');
+  return {
+    document,
+    fontEmbedded,
+    glyphCoverage: coverage.status,
+    missingGlyphs: coverage.missing,
+    textReady: fontEmbedded && (!requiresUnicode || coverage.status === 'verified'),
+  };
+}
+
 /**
  * Export the composed canvas as a PDF using jsPDF.
  *
@@ -995,6 +1048,8 @@ export async function exportToPDF(
     fontB64?: string | null;
     /** ADR-0157 P5：出版档 —— 页面外扩 3mm 出血 + 裁切角线（trim 线）。 */
     colorMode?: 'srgb' | 'cmyk';
+    /** Actual pre-registered document/receipt; avoids optimistic embedding claims. */
+    preparedDocument?: PreparedPublicationPdf;
     /** V11 W6.2：矢量图体 SVG（buildVectorSvgExport 产物）；在场时优先矢量
      *  嵌入，失败诚实回退栅格。 */
     vectorSvg?: string | null;
@@ -1002,28 +1057,22 @@ export async function exportToPDF(
     onBodyMode?: (mode: 'vector' | 'raster') => void;
   } = {}
 ): Promise<Blob> {
-  const { default: jsPDF } = await import('jspdf');
   const { paperSize = 'A4', orientation = 'landscape', author, dataSource } = options;
 
   // ADR-0157 P5：出版档出血 —— 页面 = trim + 两侧 3mm；内容坐标整体按
   // bleed 偏移（pageW/pageH 恒为 trim 尺寸，后续版式数学不变）。
   const colorMode = options.colorMode ?? 'srgb';
   const bleed = colorMode === 'cmyk' ? 3 : 0; // mm/侧
-
-  const doc = new jsPDF({
+  const prepared = options.preparedDocument ?? await preparePublicationPdf(options.fontB64 ?? null, {
+    paperSize,
     orientation,
-    unit: 'mm',
-    format:
-      bleed > 0
-        ? (paperSize === 'A3' ? [426, 303] : [303, 216]) // A3/A4 landscape 含出血
-        : paperSize === 'A3'
-          ? 'a3'
-          : 'a4',
+    colorMode,
+    requiredText: `${title}\n${subtitle ?? ''}\n${options.author ?? ''}\n${options.dataSource ?? ''}`,
   });
-
-  // ADR-0157 P3：注册出版字体（成功 → doc 当前字体为 NotoSansSC，CJK 可写；
-  // 失败 → 维持标准字体，调用方语义不变）。
-  const fontOk = ensurePublicationFont(doc as unknown as Parameters<typeof ensurePublicationFont>[0], options.fontB64 ?? null);
+  const doc = prepared.document;
+  // This receipt belongs to the exact jsPDF instance exported below. A caller
+  // that pre-registers must use it for canvas suppression and disclosure too.
+  const fontOk = prepared.textReady;
 
   // trim 尺寸 = 物理页面 − 两侧出血（后续版式坐标全部相对 trim 原点）。
   const pageW = doc.internal.pageSize.getWidth() - bleed * 2;
@@ -1033,7 +1082,19 @@ export async function exportToPDF(
   // Map image area（出版档：内容整体外推 bleed —— 版式数学相对 trim 不变）
   const ox = bleed;
   const oy = bleed;
-  const textVector = (options.textLayer ?? 'vector') === 'vector';
+  const pages = options.pages ?? [];
+  let mainCanvas = pages[0]?.canvas ?? canvas;
+  let textVector = (options.textLayer ?? 'vector') === 'vector';
+  const rasterizeCoverTitle = textVector && !fontOk && (hasNonWinAnsiChars(title) || hasNonWinAnsiChars(subtitle ?? ''));
+  if (rasterizeCoverTitle) {
+    mainCanvas = rasterizeTitleOnCanvas(mainCanvas, title, subtitle);
+    textVector = false;
+    options.onDegradation?.({
+      code: 'pdf_text_rasterized_cjk',
+      detail: '标题/副标题含非 WinAnsi 字符，随画布栅格化（PDF 文本层跳过，避免乱码）'
+        + (prepared.missingGlyphs.length ? `；缺字：${prepared.missingGlyphs.join(' ')}` : ''),
+    });
+  }
   const textLines = (kind: 'title' | 'subtitle', raw: string, fontSize: number): string[] => {
     const entry = options.publicationTexts?.find((text) => text.kind === kind);
     const text = entry?.text ?? raw;
@@ -1062,10 +1123,6 @@ export async function exportToPDF(
   const mapX = margin + ox;
   const mapY = mapTop + oy;
 
-  // Add map image（W9：pages 在场时首页嵌入 pages[0].canvas —— 封面页）
-  const pages = options.pages ?? [];
-  const mainCanvas = pages.length > 0 ? pages[0].canvas : canvas;
-  const imgData = mainCanvas.toDataURL('image/png');
   // #803: 帧内等比适配 —— 固定帧直接拉伸会畸变地理形状（A4 横版帧 1.63:1
   // 对 1.414 裁剪画布横向拉伸 ×1.15；screen 默认无裁剪时窄画布拉伸可达
   // ×1.86，圆形要素变椭圆）。取帧内最大等比矩形并居中。
@@ -1083,14 +1140,15 @@ export async function exportToPDF(
   // V11 W6.2（ADR-0166）：图体矢量优先（svg2pdf 路径嵌入）；无 SVG/转换
   // 失败 → 栅格回退 + 模式回执（调用方披露，不伪矢量）。
   let bodyMode: 'vector' | 'raster' = 'raster';
-  if (options.vectorSvg) {
+  // A title carried by the cover canvas would disappear if a separate SVG replaced it.
+  if (options.vectorSvg && !rasterizeCoverTitle) {
     const { addVectorSvgBody } = await import('./pdf-vector');
     const ok = await addVectorSvgBody(
       doc, options.vectorSvg, placedX, placedY, placedW, placedH);
     bodyMode = ok ? 'vector' : 'raster';
   }
   if (bodyMode === 'raster') {
-    doc.addImage(imgData, 'PNG', placedX, placedY, placedW, placedH);
+    doc.addImage(mainCanvas.toDataURL('image/png'), 'PNG', placedX, placedY, placedW, placedH);
   }
   options.onBodyMode?.(bodyMode);
 
@@ -1122,9 +1180,18 @@ export async function exportToPDF(
   // 值可含 CJK 真文本；缺席时仍按 WinAnsi 剔除（乱码比缺席更糟）。
   const dateStr = new Date().toISOString().slice(0, 10);
   const footerParts = [`Date: ${dateStr}`];
+  const omittedFooter: string[] = [];
   if (author && (fontOk || !hasNonWinAnsiChars(author))) footerParts.push(`Author: ${author}`);
+  else if (author) omittedFooter.push('Author');
   if (dataSource && (fontOk || !hasNonWinAnsiChars(dataSource))) footerParts.push(`Data: ${dataSource}`);
+  else if (dataSource) omittedFooter.push('Data');
   footerParts.push('Generated by WebGIS AI Agent');
+  if (omittedFooter.length) {
+    options.onDegradation?.({
+      code: 'pdf_text_rasterized_cjk',
+      detail: `PDF footer omitted unsupported non-WinAnsi text: ${omittedFooter.join(', ')}`,
+    });
+  }
 
   doc.setFontSize(7);
   doc.setTextColor(148, 163, 184);
@@ -1491,6 +1558,7 @@ export function decidePdfTextLayerDisclosure(
   pdfFontEmbedded: boolean,
   pdfVectorText: boolean,
   cjkInText: boolean,
+  missingGlyphs: string[] = [],
 ): ExportDegradation[] {
   if (pdfFontEmbedded && cjkInText) {
     return [
@@ -1505,10 +1573,14 @@ export function decidePdfTextLayerDisclosure(
   // pdf_text_rasterized_cjk —— 该 detail 断言"含非 WinAnsi 字符"，对纯
   // ASCII 标题是事实错误的归因（诚实披露纪律；此前此分支恒发）。
   if (!cjkInText) return [];
+  const coverageDetail = missingGlyphs.length
+    ? `；缺字：${missingGlyphs.join(' ')}`
+    : '';
   return [
     {
       code: 'pdf_text_rasterized_cjk',
-      detail: '标题/副标题含非 WinAnsi 字符，已随画布栅格化（PDF 文本层跳过，避免乱码）',
+      detail: '标题/副标题含非 WinAnsi 字符，已随画布栅格化（PDF 文本层跳过，避免乱码）'
+        + coverageDetail,
     },
   ];
 }
@@ -1724,17 +1796,25 @@ async function runFrameExport(
   if (fmt === 'pdf') {
     const pdfDegradations: ExportDegradation[] = [];
     const fontB64 = await loadPublicationFontB64();
+    const preparedPdf = await preparePublicationPdf(fontB64, {
+      paperSize: (ctx.paperSize === 'A3' ? 'A3' : 'A4') as 'A4' | 'A3',
+      orientation: ctx.orientation as 'landscape' | 'portrait',
+      colorMode: req.color_mode ?? 'srgb',
+      requiredText: [ctx.title, ctx.subtitle ?? '', ctx.author ?? '', ctx.dataSource ?? '', ...composed.titles].join('\n'),
+    });
     // W6（ADR-0118）+ ac-08（ADR-0157 P3）：封面标题 CJK 文本层判定 ——
     // 与单帧路径（decidePdfTextLayerDisclosure）同一口径。出版字体注册
     // 失败且封面标题/副标题含非 WinAnsi 字符时若按缺省 textLayer='vector'
     // 书写，jsPDF 标准 14 字体编码不了 → 乱码且不披露（此前图集路径无
     // 此判定）；改为随画布栅格化 + 显式 pdf_text_rasterized_cjk。
-    const pdfFontEmbedded = fontB64 != null;
+    const pdfFontEmbedded = preparedPdf.textReady;
     const cjkInText =
       hasNonWinAnsiChars(ctx.title) || hasNonWinAnsiChars(ctx.subtitle ?? '');
     const pdfVectorText = !cjkInText || pdfFontEmbedded;
     pdfDegradations.push(
-      ...decidePdfTextLayerDisclosure(pdfFontEmbedded, pdfVectorText, cjkInText),
+      ...decidePdfTextLayerDisclosure(
+        pdfFontEmbedded, pdfVectorText, cjkInText, preparedPdf.missingGlyphs,
+      ),
     );
     // 文本层跳过时封面标题/副标题随画布栅格化 —— 帧 canvas 自身不带标题
     // （composeFrames 只抓地图），不画即静默丢失；与附加页页标题同一路径。
@@ -1752,6 +1832,7 @@ async function runFrameExport(
         dataSource: ctx.dataSource,
         textLayer: pdfVectorText ? 'vector' : 'skip',
         fontB64,
+        preparedDocument: preparedPdf,
         colorMode: req.color_mode ?? 'srgb',
         pages: composed.canvases.map((canvas, i) => ({
           canvas: i === 0 ? coverCanvas : canvas,
@@ -2202,13 +2283,6 @@ async function runExportInternal(
     //（最后兜底，§0.5）。
     const effTitle = title || specTitle || '';
     const effSubtitle = subtitle || specSubtitle || '';
-    const publicationFontB64 =
-      fmtEarly === 'pdf' ? await loadPublicationFontB64() : null;
-    const asciiOnly =
-      !hasNonWinAnsiChars(effTitle) && !hasNonWinAnsiChars(effSubtitle);
-    const pdfFontEmbedded = publicationFontB64 != null;
-    const pdfVectorText = asciiOnly || pdfFontEmbedded;
-    const pdfSkipCanvasTitle = fmtEarly === 'pdf' && pdfVectorText;
 
     // W9（ADR-0118）：多帧导出分支 —— frames 非空时走 frame-composer
     // （逐帧 filter/viewport 变换 + 有界 idle + 抓帧 + 恢复）；pixelRatio
@@ -2230,6 +2304,24 @@ async function runExportInternal(
         showMetadata,
       });
     }
+
+    // Decide canvas suppression only after registration on the actual output
+    // document succeeds. Font bytes alone are not an embedding receipt.
+    const publicationFontB64 =
+      fmtEarly === 'pdf' ? await loadPublicationFontB64() : null;
+    const preparedPdf = fmtEarly === 'pdf'
+      ? await preparePublicationPdf(publicationFontB64, {
+          paperSize: paperSize === 'A3' ? 'A3' : 'A4',
+          orientation,
+          colorMode: (req as { color_mode?: 'srgb' | 'cmyk' }).color_mode ?? 'srgb',
+          requiredText: `${effTitle}\n${effSubtitle}\n${author ?? ''}\n${dataSource ?? ''}`,
+        })
+      : null;
+    const pdfFontEmbedded = preparedPdf?.textReady ?? false;
+    const asciiOnly =
+      !hasNonWinAnsiChars(effTitle) && !hasNonWinAnsiChars(effSubtitle);
+    const pdfVectorText = asciiOnly || pdfFontEmbedded;
+    const pdfSkipCanvasTitle = fmtEarly === 'pdf' && pdfVectorText;
 
     // ADR-0081 Export Parity：spec 组件在场时构建 chrome 模型 —— placement
     // （anchor 七槽 + floating 像素坐标）、图例/色条 enabled、统计卡/图表
@@ -2539,6 +2631,14 @@ async function runExportInternal(
         });
         svgText = vector.svg;
         svgDegradations = vector.degradations;
+        const invalidMetrics = svgDegradations.find((item) => item.code === 'invalid_metrics');
+        if (invalidMetrics) {
+          return {
+            ok: false,
+            format: 'svg',
+            error: `地图标注排版度量无效，导出已阻断：${invalidMetrics.detail ?? invalidMetrics.code}`,
+          };
+        }
       } catch (e) {
         // fallbackRaster 未注入/自身抛错的双保险位图回退（不静默）。
         devOnly.warn('[MapExporter] vector svg build failed — raster fallback', e);
@@ -2567,6 +2667,7 @@ async function runExportInternal(
         pdfFontEmbedded,
         pdfVectorText,
         cjkInText,
+        preparedPdf?.missingGlyphs ?? [],
       );
       // ADR-0081：PDF 文本层 subtitle 与 canvas 同一事实源链（请求参数 >
       // spec 组件 > 空串）—— 此前 PDF 只读请求参数，spec 副标题在 PDF
@@ -2582,8 +2683,10 @@ async function runExportInternal(
           dataSource,
           textLayer: pdfVectorText ? 'vector' : 'skip',
           fontB64: publicationFontB64,
+          preparedDocument: preparedPdf ?? undefined,
           publicationTexts: publicationLayout.texts,
           colorMode,
+          onDegradation: (degradation) => pdfDegradations.push(degradation),
         },
       );
       const upload = await uploadExport(

@@ -364,3 +364,28 @@ release、不触及本仓库消费的 rpc/extension/tool_search 契约面。无�
 本线同批交付的能力代际治理（工具/技能/扩展/模型包变化 → generation →
 turn 边界换代）见 §9（runbook 增补在 `docs/agent-runtime/tool-surface.md`
 「能力代际治理」节）；本节只记录上游事实，不引入新契约面。
+
+## 9. 组合执行消费面（GOAL-20261201-01，2026-12-02）
+
+pin 复核：v1.7.0（`fb0fe823`）仍为最新 stable（`gh api releases` 实测，无
+draft/prerelease 更新）—— **无升级动作**，本节记录 C13/C12 消费深化。
+
+- **C13 嵌套调用事件（compatible，消费深化）**：v1.5.1 起消费
+  `parentToolCallId` 投影；本线起宿主补齐此前只做 SSE 投影的缺口：
+  - 回调入口按 vendor id 约定（`<parentToolCallId>/<n>`）建立 per-turn 组合树；
+    父必须已注册，否则顶层（未知父/迟到/跨会话不认）；
+  - `depth` 加性投影（id 段数派生）；`resultAbi.composition` /
+    `task_complete.composition_summary` / journal 重建三面有界证据；
+  - 聚合预算为宿主收紧层（默认 depth 3 / children 32 / output 256 KiB /
+    wall 240 s；硬上限 8/128/1 MiB/300 s，env 不可放宽）；
+  - 嵌套 `mutating`（state_mutation/external_side_effect/destructive）typed
+    拒绝 `MUTATING_NESTED_REJECTED`；顶层既有闸序零变化。
+- **C12 tool_search 发现 + codemode 嵌套的合法性**：不变 —— 发现 grant 路径
+  （`pi_bridge_surface_gate._try_discovery_grant`）继续服务 tool_search 直调与
+  codemode 对 deferred 工具的嵌套调用；本线不新增授权面。
+- **上游无 per-nested-call abort / 嵌套结果持久化**：宿主不伪造这两项能力；
+  UI 不提供单子任务停止按钮，证据只含 refs/计数/状态（§14.5）。
+- **回归锚点**：`tests/unit/test_pi_composition_tracker.py`（资格/预算/树）、
+  `tests/test_pi_composition_dispatch.py`（真实 dispatch 接线）、
+  `tests/test_pi_composition_adversarial.py`（跨会话/洪水/畸形 id）、
+  `tests/integration/test_pi_composition_journeys.py`（真实 vendor 旅程）。

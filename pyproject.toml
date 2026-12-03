@@ -67,8 +67,10 @@ dependencies = [
     "aiosqlite>=0.19.0",
     "asyncpg>=0.29.0",
     "psycopg2-binary>=2.9.12",
-    "matplotlib>=3.8.0",
-    "sentence-transformers>=5.6.0",
+"matplotlib>=3.8.0",
+"fonttools>=4.60.0",
+"sentence-transformers>=5.6.0",
+
     "faiss-cpu>=1.8.0",
     "tiktoken>=0.5.0",
     "duckduckgo-search>=6.0.0",

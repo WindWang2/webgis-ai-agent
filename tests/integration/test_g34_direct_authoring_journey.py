@@ -135,6 +135,123 @@ async def _seed(sid: str) -> int:
     return int((await service.inspect(sid))["mapspec_revision"])
 
 
+async def test_typography_user_lock_agent_cas_undo_redo_and_atlas_override():
+    sid = "g34-typography-" + uuid.uuid4().hex[:8]
+    revision = await _seed(sid)
+    user = await service.apply(
+        sid,
+        {"initialize": True, "operations": [
+            {"op": "replace_plan", "plan": empty_print_layout()},
+            {"op": "set_typography", "component_ids": ["title"],
+             "typography": {"size_pt": 20}},
+        ]},
+        expected_revision=revision,
+        origin="user",
+    )
+    assert user["committed"] is True, user
+    user_revision = int(user["mutation_revision"])
+
+    document = await mapspec_store.get_mapspec(sid)
+    document.setdefault("workbench", {})["lockedComponentIds"] = ["title"]
+    await mapspec_store.save_mapspec(sid, document)
+    locked_revision = int((await service.inspect(sid))["mapspec_revision"])
+    bump = await service.apply(
+        sid,
+        {"operations": [{"op": "set_typography", "component_ids": ["attribution"],
+                         "typography": {"size_pt": 7}}]},
+        expected_revision=locked_revision,
+        origin="user",
+    )
+    assert bump["committed"] is True, bump
+    locked_revision = int(bump["mutation_revision"])
+
+    apply_tool = _tool("webgis_print_layout_apply")
+    stale = await apply_tool(
+        session_id=sid,
+        operations=[{"op": "set_typography", "component_ids": ["attribution"],
+                     "typography": {"size_pt": 8}}],
+        expected_revision=user_revision,
+    )
+    assert stale["success"] is False and stale["code"] == "SUPERSEDED"
+
+    locked = await apply_tool(
+        session_id=sid,
+        operations=[{"op": "set_typography", "component_ids": ["title"],
+                     "typography": {"size_pt": 24}}],
+        expected_revision=locked_revision,
+    )
+    assert locked["success"] is False
+    assert locked["code"] == "PRINT_LAYOUT_LOCKED_COMPONENT"
+
+    agent = await apply_tool(
+        session_id=sid,
+        operations=[{"op": "set_typography", "component_ids": ["attribution"],
+                     "typography": {"size_pt": 8}}],
+        expected_revision=locked_revision,
+    )
+    assert agent["success"] is True and agent["committed"] is True, agent
+    agent_revision = int(agent["mutation_revision"])
+
+    from app.services.mapspec.intents import UndoAgentCommitIntent
+    from app.services.mapspec.lifecycle_engine import MapSpecLifecycleEngine
+
+    undo = await MapSpecLifecycleEngine().apply_mutation(
+        sid,
+        UndoAgentCommitIntent(
+            base_revision=locked_revision, agent_revision=agent_revision, direction="undo"),
+        origin="user",
+        expected_revision=agent_revision,
+    )
+    assert not undo.is_error, undo.error_msg
+    undone = await service.inspect(sid)
+    attribution = next(c for c in undone["plan"]["components"] if c["id"] == "attribution")
+    assert attribution["typography"]["size_pt"] == 7
+
+    redo = await MapSpecLifecycleEngine().apply_mutation(
+        sid,
+        UndoAgentCommitIntent(
+            base_revision=locked_revision, agent_revision=agent_revision, direction="redo"),
+        origin="user",
+        expected_revision=int(undo.mutation_revision),
+    )
+    assert not redo.is_error, redo.error_msg
+    redone = await service.inspect(sid)
+    attribution = next(c for c in redone["plan"]["components"] if c["id"] == "attribution")
+    assert attribution["typography"]["size_pt"] == 8
+
+    plan = redone["plan"]
+    plan["atlas"] = {"pages": [{
+        "page_id": "p2", "enabled": True, "order": 1,
+        "overrides": [{"component_id": "title", "typography": {"size_pt": 14}}],
+    }], "toc": False, "page_number_start": 1}
+    locked_override = await service.apply(
+        sid, {"operations": [{"op": "replace_plan", "plan": plan}]},
+        expected_revision=int(redo.mutation_revision),
+    )
+    assert locked_override["success"] is False
+    assert locked_override["code"] == "PRINT_LAYOUT_LOCKED_COMPONENT"
+
+    document = await mapspec_store.get_mapspec(sid)
+    document.setdefault("workbench", {})["lockedComponentIds"] = []
+    await mapspec_store.save_mapspec(sid, document)
+    unlock_revision = int((await service.inspect(sid))["mapspec_revision"])
+    overridden = await service.apply(
+        sid, {"operations": [{"op": "replace_plan", "plan": plan}]},
+        expected_revision=unlock_revision,
+    )
+    assert overridden["committed"] is True, overridden
+
+    import re
+
+    main = await service.preview(sid, page_id="main", dpi=150, include_svg=True)
+    page2 = await service.preview(sid, page_id="p2", dpi=150, include_svg=True)
+    assert main["success"] is True and page2["success"] is True
+    main_size = re.search(r'data-g34-id="title"[^>]*data-g34-size-pt="([\d.]+)"', main["svg"])
+    page2_size = re.search(r'data-g34-id="title"[^>]*data-g34-size-pt="([\d.]+)"', page2["svg"])
+    assert main_size and float(main_size.group(1)) == 20
+    assert page2_size and float(page2_size.group(1)) == 14
+
+
 async def test_j1_user_agent_undo_export_full_chain():
     sid = "g34-j1-" + uuid.uuid4().hex[:8]
     rev = await _seed(sid)

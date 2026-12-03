@@ -25,6 +25,7 @@ import {
   clearThinkingFlag,
   finalizeAgentPlan,
   finalizeRunningToolCalls,
+  groupedChildCount,
   markAgentPlanStepDone,
   markToolCallsStatus,
   matchRunningToolCallIds,
@@ -37,6 +38,7 @@ import {
   settleThinkingMessage,
   type ChatStreamMessage,
 } from './message-reducer';
+import type { ToolCallEntry } from '@/lib/store/hud-types';
 
 const NOW = 1_700_000_000_000;
 
@@ -151,6 +153,46 @@ describe('toolCalls state machine', () => {
     ];
     expect(matchRunningToolCallIds(calls, 'buffer', 'e1')).toEqual(new Set(['tc-1']));
     expect(matchRunningToolCallIds(calls, 'buffer', undefined)).toEqual(new Set(['tc-1', 'tc-2']));
+  });
+});
+
+describe('composition depth / nested grouping (GOAL-20261201-01)', () => {
+  it('appendToolCall stores the additive depth on nested rows', () => {
+    let msgs = [thinking()];
+    msgs = appendToolCall(msgs, {
+      messageId: 'think-1',
+      toolCall: {
+        tool: 'geocode', stepId: 'child-1', parentStepId: 'parent-1', depth: 2, startedAt: NOW,
+      },
+    });
+    const entry = msgs[0].toolCalls![0] as ToolCallEntry & { depth?: number };
+    expect(entry.depth).toBe(2);
+    expect(entry.parentStepId).toBe('parent-1');
+  });
+
+  it('absent depth is not stored on the row (zero drift)', () => {
+    let msgs = [thinking()];
+    msgs = appendToolCall(msgs, {
+      messageId: 'think-1',
+      toolCall: { tool: 'geocode', stepId: 'top-1', startedAt: NOW },
+    });
+    expect(Object.prototype.hasOwnProperty.call(msgs[0].toolCalls![0], 'depth')).toBe(false);
+  });
+
+  it('groupedChildCount counts only direct children of the given parent stepId', () => {
+    const calls: Array<ToolCallEntry & { depth?: number }> = [
+      { id: 'tc-1', tool: 'codemode', stepId: 'p1', status: 'completed' },
+      { id: 'tc-2', tool: 'geocode', stepId: 'c1', parentStepId: 'p1', status: 'completed', depth: 1 },
+      { id: 'tc-3', tool: 'buffer', stepId: 'c2', parentStepId: 'p1', status: 'failed', depth: 1 },
+      { id: 'tc-4', tool: 'geocode', stepId: 'c3', parentStepId: 'p2', status: 'completed', depth: 1 },
+      // 孙行（parentStepId 指向子行）：不计入 p1 的直接子调用
+      { id: 'tc-5', tool: 'codemode', stepId: 'c4', parentStepId: 'c1', status: 'completed', depth: 2 },
+    ];
+    expect(groupedChildCount(calls, 'p1')).toBe(2);
+    expect(groupedChildCount(calls, 'p2')).toBe(1);
+    expect(groupedChildCount(calls, 'c1')).toBe(1);
+    expect(groupedChildCount(calls, 'missing')).toBe(0);
+    expect(groupedChildCount(calls, '')).toBe(0);
   });
 });
 

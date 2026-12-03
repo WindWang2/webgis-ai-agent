@@ -355,6 +355,10 @@ RENDER_DIAGNOSTICS: Dict[str, RenderDiagnosticSpec] = {
             "符号/雪碧图资源缺失，部分标注或图标未绘制（{detail}）",
         ),
         RenderDiagnosticSpec(
+            "invalid_metrics", "error",
+            "标注排版度量无效，该标注已抑制（{detail}）",
+        ),
+        RenderDiagnosticSpec(
             "font_load_failed", "warning",
             "字体加载失败，文本以回退字体渲染（{detail}）",
         ),
@@ -722,6 +726,7 @@ EMITTER_REGISTRY: Dict[str, Tuple[str, ...]] = {
     # 服务端消费 render_observation.runtime_errors 后落 typed 码）。
     "tile_load_failed": ("app.lib.cartography.acceptance_projection",),
     "glyph_or_sprite_missing": ("app.lib.cartography.acceptance_projection",),
+    "invalid_metrics": ("app.services.mapspec_to_svg",),
     "font_load_failed": ("app.lib.cartography.acceptance_projection",),
     "network_resource_failed": ("app.lib.cartography.acceptance_projection",),
     "webgl_context_problem": ("app.lib.cartography.acceptance_projection",),

@@ -186,7 +186,7 @@ def setup_db(monkeypatch):
         from app.models.db_model import User
 
         db.merge(User(id="wf-1741", username="wf-1741", email="wf-1741@example.com",
-                      password_hash="not-a-real-hash", role="viewer", is_active=True))
+                      password_hash="not-a-real-hash", role="editor", is_active=True))
         db.commit()
     yield
 
@@ -199,7 +199,7 @@ def _auth_headers():
     from app.core.auth import create_access_token
 
     return {"Authorization": "Bearer " + create_access_token(
-        {"sub": "wf-1741", "username": "wf-1741", "role": "viewer"})}
+        {"sub": "wf-1741", "username": "wf-1741", "role": "editor"})}
 
 
 def _make_project(name: str) -> str:

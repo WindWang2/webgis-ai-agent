@@ -1857,6 +1857,11 @@
       "message": "山体阴影图层无法以矢量形式表达，已在导出件中省略（layer: {detail}）"
     },
     {
+      "code": "invalid_metrics",
+      "severity": "error",
+      "message": "标注排版度量无效，该标注已抑制（{detail}）"
+    },
+    {
       "code": "key_text_wrapped",
       "severity": "info",
       "message": "关键文本超限折行（wrap-not-clip，内容完整）（{detail}）"

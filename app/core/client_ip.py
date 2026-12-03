@@ -14,8 +14,9 @@ configured number of trusted proxy hops. When uvicorn is reached directly
 (exposed port, internal service mesh, or an ingress that passes
 ``$http_x_real_ip`` through), every client can rotate its limiter bucket by
 sending a fresh ``X-Real-IP`` per request — unbounded online password
-brute-force. ``TRUSTED_PROXY_HOPS`` (default 1, matching the production nginx
-single hop) declares how many proxy layers sit in front of the app:
+brute-force. ``TRUSTED_PROXY_HOPS`` (default 0: do not trust forwarded headers)
+declares how many proxy layers sit in front of the app. Production
+nginx / ingress topologies must set this to 1 explicitly:
 
 - ``0`` — no trusted proxy (direct exposure): all forwarded headers are
   attacker-controlled and ignored; the TCP peer keys the limiter.
@@ -32,16 +33,17 @@ import os
 
 from starlette.requests import HTTPConnection
 
-#: 可信代理跳数默认值 —— 生产 nginx 单跳（deploy/nginx/nginx.conf）。
-_DEFAULT_TRUSTED_PROXY_HOPS = 1
+#: 可信代理跳数默认值 —— 0 = 不信任转发头（F-SEC-03）。
+#: 生产 nginx / k8s ingress 必须在编排里显式设为 1。
+_DEFAULT_TRUSTED_PROXY_HOPS = 0
 
 
 def _trusted_proxy_hops() -> int:
     """可信代理跳数（#1675）。
 
     Lazy env 读（同 ``auth._allow_public_register``），便于测试逐例重置。
-    非法值退回默认 1：保留经 nginx 的生产语义（退回 0 会让整个平台塌缩成
-    同一个共享限流桶，比维持默认更糟）。
+    非法值退回默认 0：不信任可能被伪造的转发头。需要信任前置代理时必须
+    显式设置合法的 TRUSTED_PROXY_HOPS。
     """
     raw = os.getenv("TRUSTED_PROXY_HOPS", "")
     if not raw.strip():

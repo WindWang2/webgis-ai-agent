@@ -18,7 +18,7 @@ from tests.unit.map_series.helpers import series_payload
 client = TestClient(app)
 
 
-def _auth(role="viewer", sub="ms-user"):
+def _auth(role="editor", sub="ms-user"):
     from app.core.auth import create_access_token
     return {"Authorization": "Bearer " + create_access_token(
         {"sub": sub, "username": sub, "role": role})}
@@ -31,7 +31,7 @@ def _setup():
         from app.models.db_model import User
 
         for uid in ("ms-user", "ms-owner", "ms-other", "ms-admin", "ms-peer"):
-            role = "admin" if uid == "ms-admin" else "viewer"
+            role = "admin" if uid == "ms-admin" else "editor"
             org = 77 if uid in ("ms-owner", "ms-peer", "ms-admin") else None
             db.merge(User(id=uid, username=uid, email=f"{uid}@example.com",
                           password_hash="x", role=role, org_id=org, is_active=True))
@@ -45,7 +45,7 @@ def _setup():
         for sid in ("sess-series-m1", "sess-series-m2"):
             db.merge(Conversation(id=sid, user_id="ms-owner", title="api seed"))
         db.merge(User(id="ms-owner", username="ms-owner", email="ms-owner@example.com",
-                      password_hash="x", role="viewer", is_active=True))
+                      password_hash="x", role="editor", is_active=True))
         db.commit()
         db._host_spec_id = spec.id  # noqa: SLF001
     yield
@@ -286,7 +286,7 @@ class TestTools:
 
             db.merge(User(id="ms-owner", username="ms-owner",
                           email="ms-owner@example.com", password_hash="x",
-                          role="viewer", is_active=True))
+                          role="editor", is_active=True))
             spec = create_design_spec(
                 db, {"spec_version": "design_spec.v1", "name": "工具宿主规范"},
                 creator_id="ms-owner",
