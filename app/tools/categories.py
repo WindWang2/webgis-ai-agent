@@ -413,6 +413,8 @@ _NAME_OVERRIDES: Dict[str, str] = {
     "webgis_data_fusion_commit": "export",
     # scenario_harness_tools：检视只读，其余走模块默认 analysis
     "webgis_scenario_inspect": "inspection",
+    # map_comparison_tools：检视只读，打开/配置/关闭为受控场景状态变更
+    "webgis_comparison_inspect": "inspection",
     # model_authoring_tools：目录/检视/校验只读
     "webgis_model_builder_capabilities": "inspection",
     "webgis_model_builder_inspect": "inspection",

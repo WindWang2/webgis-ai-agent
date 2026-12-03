@@ -146,6 +146,8 @@ class CVReport:
     leakage_check: Optional[dict] = None     # 逐折泄漏守卫证据
     duplicate_crossfold_pairs: int = 0       # 跨折重复坐标对计数（聚类披露）
     fold_failures: int = 0                   # fit/predict 失败折数（诚实计数）
+    n_evaluated: Optional[int] = None        # 实际进入指标的预测样本数（≠ 输入总数）
+    unpredicted_count: int = 0              # 非有限/缺失预测数（不填 0、不进入指标）
 
     def to_dict(self) -> dict:
         out: dict[str, Any] = {
@@ -167,6 +169,10 @@ class CVReport:
             out["duplicate_crossfold_pairs"] = self.duplicate_crossfold_pairs
         if self.fold_failures:
             out["fold_failures"] = self.fold_failures
+        if self.n_evaluated is not None:
+            out["n_evaluated"] = self.n_evaluated
+        if self.unpredicted_count:
+            out["unpredicted_count"] = self.unpredicted_count
         if self.per_fold:
             out["per_fold"] = self.per_fold
         return out
@@ -255,6 +261,7 @@ def run_cross_validation(
     leakage: dict[str, bool] = {}
     folds_used = 0
     fold_failures = 0
+    unpredicted_count = 0
     n_folds_present = int(fold_id.max()) + 1 if (fold_id >= 0).any() else 0
     for f in range(n_folds_present):
         test = fold_id == f
@@ -283,17 +290,25 @@ def run_cross_validation(
             continue
         folds_used += 1
         fold_err = np.asarray(pred, dtype=float) - values[test]
-        errs.extend(fold_err.tolist())
+        finite = np.isfinite(fold_err)
+        unpredicted = int((~finite).sum())
+        unpredicted_count += unpredicted
+        fold_err = fold_err[finite]
+        if fold_err.size:
+            errs.extend(fold_err.tolist())
         if var is not None:
             var_arr = np.asarray(var, dtype=float)
-            z = fold_err / np.sqrt(np.maximum(var_arr, 0.0))
+            z = fold_err / np.sqrt(np.maximum(var_arr[finite], 0.0))
             z_scores.extend(z[np.isfinite(z)].tolist())
         entry: dict = {
             "fold": int(f),
-            "rmse": round(float(np.sqrt(np.mean(fold_err ** 2))), 6),
+            "rmse": round(float(np.sqrt(np.mean(fold_err ** 2))), 6) if fold_err.size else None,
             "n_test": int(test.sum()),
+            "n_evaluated": int(fold_err.size),
             "n_train": int(train.sum()),
         }
+        if unpredicted:
+            entry["unpredicted_count"] = unpredicted
         if block_id is not None and scheme != "temporal_forward":
             entry["block_ids"] = sorted(
                 int(b) for b in np.unique(block_id[test]))
@@ -302,7 +317,8 @@ def run_cross_validation(
     if not errs:
         return CVReport(
             n_samples=n, folds=usable, folds_used=0, scheme=scheme,
-            fold_failures=fold_failures,
+            fold_failures=fold_failures, n_evaluated=0,
+            unpredicted_count=unpredicted_count,
             note="所有折的拟合均失败，无法给出交叉验证指标。",
             leakage_check=(leakage or None),
         )
@@ -331,4 +347,6 @@ def run_cross_validation(
         leakage_check=(leakage if leakage else None),
         duplicate_crossfold_pairs=dup_pairs,
         fold_failures=fold_failures,
+        n_evaluated=int(e.size),
+        unpredicted_count=unpredicted_count,
     )

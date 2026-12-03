@@ -26,6 +26,8 @@ GOAL-20261126-02：对「任务需求 × 候选数据」做分层覆盖评估，
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
@@ -142,6 +144,22 @@ class CoverageCandidate:
             raise ValueError("COVERAGE_COST_HINT_INVALID: 需为 dict")
         self.source = str(self.source or "")[:128]
 
+    @property
+    def identity_key(self) -> str:
+        payload = {
+            "candidate_id": self.candidate_id,
+            "channel": self.channel,
+            "source": self.source,
+            "version": self.version,
+        }
+        return "cand-" + hashlib.sha256(json.dumps(
+            payload, ensure_ascii=False, sort_keys=True, default=str
+        ).encode("utf-8")).hexdigest()[:24]
+
+    @property
+    def revision_known(self) -> bool:
+        return bool(self.version.strip())
+
 
 def _check_geometry_bounded(geometry: Dict[str, Any]) -> None:
     """footprint 只接受有界概化几何（顶点 ≤ 2000），防全量数据走私。"""
@@ -176,6 +194,7 @@ class CoverageEvaluation:
     """一条「需求 × 候选」覆盖评估行（有界、可解释）。"""
     role: str
     candidate_id: str
+    candidate_key: str = ""
     verdict: str = COVER_UNKNOWN
     spatial_ratio: Optional[float] = None    # 实际核验时 0..1；否则 None
     temporal_verdict: str = "unknown"        # ok / partial / unknown / none
@@ -185,6 +204,7 @@ class CoverageEvaluation:
     fit_for_methods: Dict[str, bool] = field(default_factory=dict)
     numeric_stats_qualified: bool = False
     license_disclosed: bool = False
+    ranking_factors: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def rank(self) -> int:
@@ -194,6 +214,7 @@ class CoverageEvaluation:
         return {
             "role": self.role[:32],
             "candidate_id": self.candidate_id[:96],
+            "candidate_key": self.candidate_key,
             "verdict": self.verdict,
             "spatial_ratio": (round(self.spatial_ratio, 4)
                               if self.spatial_ratio is not None else None),
@@ -207,6 +228,14 @@ class CoverageEvaluation:
             "fit_for_methods": dict(list(self.fit_for_methods.items())[:8]),
             "numeric_stats_qualified": self.numeric_stats_qualified,
             "license_disclosed": self.license_disclosed,
+            "ranking_factors": {
+                k: v for k, v in self.ranking_factors.items()
+                if k in {
+                    "spatial_verdict", "spatial_ratio", "temporal_verdict",
+                    "numeric_stats_qualified", "revision_known", "cost_known",
+                    "hard_gaps", "channel",
+                }
+            },
         }
 
 
@@ -216,6 +245,8 @@ class RoleCoverage:
     role: str
     evaluations: List[CoverageEvaluation] = field(default_factory=list)
     unknown_reasons: List[str] = field(default_factory=list)
+    combined_coverage_ratio: Optional[float] = None
+    combined_coverage_note: str = ""
 
     def to_bounded_dict(self) -> Dict[str, Any]:
         return {
@@ -225,6 +256,10 @@ class RoleCoverage:
                 for e in self.evaluations[:_MAX_EVALUATIONS_OUT]
             ],
             "unknown_reasons": [u[:200] for u in self.unknown_reasons[:4]],
+            "combined_coverage_ratio": (
+                round(self.combined_coverage_ratio, 4)
+                if self.combined_coverage_ratio is not None else None),
+            "combined_coverage_note": self.combined_coverage_note[:240],
         }
 
 
@@ -341,6 +376,43 @@ def _shift_geometry_to_frame(geometry: Dict[str, Any],
         return None
 
 
+def combined_coverage_ratio(task_scope, candidates: List[CoverageCandidate]) -> Optional[float]:
+    """Union of verified footprints over a non-dateline bbox task.
+
+    Returns ``None`` when the scope cannot be safely represented or no candidate
+    has a parseable footprint. Overlap is counted once; metadata-only candidates
+    never contribute to this verified ratio.
+    """
+    if task_scope.bbox is None or task_scope.crosses_dateline:
+        return None
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    task_poly = box(*task_scope.bbox)
+    footprints = []
+    for cand in candidates:
+        if cand.footprint_geometry is None:
+            continue
+        try:
+            normalized = dict(cand.footprint_geometry)
+            normalized["coordinates"] = _normalize_antimeridian_coords(
+                cand.footprint_geometry.get("coordinates"))
+            footprints.append(_polygon_from_geojson(normalized))
+        except Exception:
+            continue
+    if not footprints:
+        return None
+    union = unary_union(footprints)
+    tf = _metric_transform(task_poly.centroid.x, task_poly.centroid.y)
+    from shapely.ops import transform as shp_transform
+
+    task_m = shp_transform(lambda x, y, z=None: tf.transform(x, y), task_poly)
+    union_m = shp_transform(lambda x, y, z=None: tf.transform(x, y), union)
+    if task_m.area <= 0:
+        return None
+    return max(0.0, min(1.0, task_m.intersection(union_m).area / task_m.area))
+
+
 def _intersection_ratio(task_poly, cand_poly, cand_geojson,
                         frame: Tuple[float, float]) -> Tuple[float, str]:
     """metric CRS 交叠比 → (ratio, method_note)。
@@ -423,6 +495,35 @@ def _temporal_check(task_window: Optional[List[str]],
 
 # ── 主评估 ───────────────────────────────────────────────────────────────
 
+def _hard_gap_codes(ev: CoverageEvaluation, item) -> List[str]:
+    codes: List[str] = []
+    if ev.temporal_verdict == "none":
+        codes.append("temporal")
+    if ev.verdict == COVER_NONE:
+        codes.append("spatial")
+    if any(g.get("dimension") == "attribute" for g in ev.gaps):
+        codes.append("attribute")
+    numeric_required = any(
+        m in _NUMERIC_METHODS for m in item.consumption_methods)
+    if numeric_required and not ev.numeric_stats_qualified:
+        codes.append("qualification")
+    return codes
+
+
+def _evaluation_sort_key(ev: CoverageEvaluation, item) -> Tuple[Any, ...]:
+    temporal_rank = {"ok": 0, "partial": 1, "unknown": 2, "none": 3}
+    ratio = ev.spatial_ratio if ev.spatial_ratio is not None else -1.0
+    channel_rank = 0 if ev.ranking_factors.get("channel") in ("", "local") else 1
+    return (
+        bool(ev.ranking_factors.get("hard_gaps")),
+        temporal_rank.get(ev.temporal_verdict, 4),
+        channel_rank,
+        ev.rank,
+        -ratio,
+        ev.candidate_id,
+    )
+
+
 def evaluate_task_coverage(
     requirement: TaskDataRequirement,
     candidates: List[CoverageCandidate],
@@ -456,17 +557,29 @@ def evaluate_task_coverage(
         for cand in serving[:_MAX_CANDIDATES_PER_ROLE]:
             role.evaluations.append(
                 _evaluate_one(item, cand, requirement))
-        role.evaluations.sort(key=lambda e: e.rank)
+        role.evaluations.sort(key=lambda e: _evaluation_sort_key(e, item))
         # 内存与有界输出同界：只保留 top-7（下游 supply_plan 只消费
         # 前 5 个候选；接口契约 ≤7 行/角色不随候选规模膨胀）
         del role.evaluations[_MAX_EVALUATIONS_OUT:]
+        evaluated_keys = {e.candidate_key for e in role.evaluations}
+        role.combined_coverage_ratio = combined_coverage_ratio(
+            requirement.task_scope,
+            [c for c in serving if c.identity_key in evaluated_keys],
+        )
+        if role.combined_coverage_ratio is not None:
+            role.combined_coverage_note = (
+                "可见候选 footprint 的几何并集覆盖上限；重叠只计一次。"
+                "不含时间/属性/资格/nodata 证据，不表示计划会自动合并或"
+                "已经获取该范围。")
         matrix.roles.append(role)
     return matrix
 
 
 def _evaluate_one(item, cand: CoverageCandidate,
                   requirement: TaskDataRequirement) -> CoverageEvaluation:
-    ev = CoverageEvaluation(role=item.role, candidate_id=cand.candidate_id)
+    ev = CoverageEvaluation(
+        role=item.role, candidate_id=cand.candidate_id,
+        candidate_key=cand.identity_key)
 
     # ── 空间：四层 ──
     task_poly = None
@@ -675,6 +788,16 @@ def _evaluate_one(item, cand: CoverageCandidate,
         ev.license_disclosed = True
         ev.disclosures.append("署名要求已声明但候选未提供署名信息")
 
+    ev.ranking_factors = {
+        "spatial_verdict": ev.verdict,
+        "spatial_ratio": ev.spatial_ratio,
+        "temporal_verdict": ev.temporal_verdict,
+        "numeric_stats_qualified": ev.numeric_stats_qualified,
+        "revision_known": cand.revision_known,
+        "cost_known": bool(cand.cost_hint),
+        "channel": cand.channel,
+        "hard_gaps": _hard_gap_codes(ev, item),
+    }
     return ev
 
 
@@ -682,5 +805,5 @@ __all__ = [
     "COVER_FULL", "COVER_PARTIAL", "COVER_DECLARED_ONLY",
     "COVER_NONE", "COVER_UNKNOWN",
     "CoverageCandidate", "CoverageEvaluation", "RoleCoverage",
-    "CoverageMatrix", "evaluate_task_coverage",
+    "CoverageMatrix", "evaluate_task_coverage", "combined_coverage_ratio",
 ]

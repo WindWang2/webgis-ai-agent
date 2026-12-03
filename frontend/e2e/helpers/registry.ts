@@ -259,6 +259,22 @@ export const JOURNEYS: JourneyEntry[] = [
     owner: 'goal-gis-topology-authoring',
   },
   {
+    id: 'j51',
+    file: 'journeys/j51-batch-run.journey.ts',
+    title: '批量生产工作台：分析模式 → rail batch → 模型/项目/清单 → plan 预览（counts/需求态/警告）→ 提交确认门',
+    smoke: false,
+    modes: ['mock'],
+    owner: 'goal-20261130-05-batch-gis-production',
+  },
+  {
+    id: 'j55',
+    file: 'journeys/j55-pi-capability-epoch.journey.ts',
+    title: 'Pi 能力代际运维卡：真实 /metrics/digest → 集群健康代际卡（real 档）',
+    smoke: false,
+    modes: ['real'],
+    owner: 'goal-20261130-01-pi-native-composition',
+  },
+  {
     id: 'j27',
     file: 'journeys/j27-view-history.journey.ts',
     title: '视图历史：拖拽上行 origin=user → 面板投影 → restore 命令链 → origin=restore 上报 → 锚点',
@@ -305,6 +321,14 @@ export const JOURNEYS: JourneyEntry[] = [
     smoke: true,
     modes: ['mock', 'real'],
     owner: 'goal-20261130-03',
+  },
+  {
+    id: 'j55',
+    file: 'journeys/j55-trace-to-model.journey.ts',
+    title: '成功轨迹提炼：证据预览→显式保存草稿→动态验证→发布（mock 档；real 档见集成旅程）',
+    smoke: true,
+    modes: ['mock'],
+    owner: 'goal-gis-task-to-model-evolution',
   },
 ];
 

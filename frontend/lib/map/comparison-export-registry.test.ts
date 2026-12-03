@@ -122,6 +122,38 @@ describe('composeComparisonOnExportCanvas', () => {
       ),
     ).toBe(false);
   });
+
+  it('side-by-side：主图原始半宽画布重绘左半幅 + 副图重绘右半幅（不再按 swipe 几何错位）', () => {
+    const { ctx, calls } = recordingCtx();
+    const exportCanvas = { width: 1000, height: 800, getContext: () => ctx } as unknown as HTMLCanvasElement;
+    const primary = { width: 500, height: 800 } as HTMLCanvasElement;
+    const second = { width: 500, height: 800 } as HTMLCanvasElement;
+    const composed = composeComparisonOnExportCanvas(
+      exportCanvas,
+      { getSecondCanvas: () => second, getPrimaryCanvas: () => primary, kind: 'side-by-side', position: 0.7 },
+      crop,
+      { width: 500, height: 800 },
+    );
+    expect(composed).toBe(true);
+    expect(calls.drawImage).toHaveLength(2);
+    const left = calls.drawImage[0] as unknown[];
+    const right = calls.drawImage[1] as unknown[];
+    expect(left[0]).toBe(primary);
+    expect(left.slice(5)).toEqual([0, 0, 500, 800]);
+    expect(right[0]).toBe(second);
+    expect(right.slice(5)).toEqual([500, 0, 500, 800]);
+  });
+
+  it('side-by-side 缺主图原始画布 → false（不把拉伸主图冒充正确双图）', () => {
+    const { ctx } = recordingCtx();
+    const exportCanvas = { width: 1000, height: 800, getContext: () => ctx } as unknown as HTMLCanvasElement;
+    expect(composeComparisonOnExportCanvas(
+      exportCanvas,
+      { getSecondCanvas: () => ({ width: 500, height: 800 } as HTMLCanvasElement), kind: 'side-by-side', position: 0.5 },
+      crop,
+      { width: 500, height: 800 },
+    )).toBe(false);
+  });
 });
 
 // ── runExport 集成：组合/回退都带显式诊断进系统消息 ─────────────────────
@@ -208,5 +240,22 @@ describe('runExport comparison composition', () => {
     expect(outcome.ok).toBe(true);
     const finalMsg = (deps.getHudState().setPendingSystemMessage as Mock).mock.calls.at(-1)![0] as string;
     expect(finalMsg).toContain('comparison_second_view_not_exported');
+  });
+
+  it('候选审阅窗格：不调用副图 canvas、不合成，显式 comparison_review_only_not_exported', async () => {
+    const deps = createDeps();
+    mockFetchUpload('/exports/map.png', 'map.png');
+    const getSecondCanvas = vi.fn(() => document.createElement('canvas'));
+    setComparisonExport({
+      getSecondCanvas, kind: 'side-by-side', position: 0.5,
+      reviewOnly: true, blockReason: '未采纳候选仅限审阅，不纳入正式导出',
+    });
+
+    const outcome = await runExport(deps, { title: '对比导出', format: 'png' });
+    expect(outcome.ok).toBe(true);
+    expect(getSecondCanvas).not.toHaveBeenCalled();
+    const finalMsg = (deps.getHudState().setPendingSystemMessage as Mock).mock.calls.at(-1)![0] as string;
+    expect(finalMsg).toContain('comparison_review_only_not_exported');
+    expect(finalMsg).not.toContain('comparison_export_composed');
   });
 });

@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
 
+from app.lib.cancellation import OperationCancelled
 from app.schemas.data_fabric_schema import (
     ConnectionProfile,
     DatasetDescriptor,
@@ -586,6 +587,7 @@ class DataFabricManager:
         query_spec: Optional[QuerySpec] = None,
         owner_token: Optional[str] = None,
         cancel_token: Optional["object"] = None,
+        task_supply_dedup_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Materialize catalog query results into session ref_id and save audit log.
 
@@ -625,7 +627,10 @@ class DataFabricManager:
         try:
             mat = await materialization_service.materialize_dataset(
                 adapter, item.name, spec, session_id=session_id,
+                task_supply_dedup_key=task_supply_dedup_key,
             )
+        except OperationCancelled:
+            raise
         except DataFabricError as e:
             logger.error("[DataFabricManager] materialize query failed for item '%s': %s", item_id, e)
             d = e.to_dict()
@@ -707,6 +712,8 @@ class DataFabricManager:
             "next_cursor": mat.get("next_cursor"),
             "has_more": mat.get("has_more", False),
             "is_demo": mat.get("is_demo", False),
+            "content_sha256": mat.get("content_sha256"),
+            "verification": mat.get("verification"),
             "query_evidence": evidence,
         }
 

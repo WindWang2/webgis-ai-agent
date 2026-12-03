@@ -60,6 +60,51 @@ async def test_materialize_success_ref_is_retrievable(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_materialize_readback_mismatch_fails_and_deletes_ref(monkeypatch):
+    """A stored ref that fails independent count/checksum verification is not success."""
+    from app.services.data_fabric.fingerprint import dataset_fingerprint_service
+
+    features = _qr().features
+    expected_sha = dataset_fingerprint_service.calculate_data_fingerprint(features)
+    qr = _qr()
+    qr.metadata = {
+        "query_evidence": {
+            "content_sha256": expected_sha,
+            "rows_returned": len(features),
+        }
+    }
+    stored = {}
+    deleted = []
+
+    async def fake_store(session_id, data, prefix="data"):
+        ref = f"ref:{prefix}-tampered"
+        stored[ref] = data
+        return ref
+
+    async def fake_get(session_id, ref_id):
+        return {"type": "FeatureCollection", "features": []}
+
+    async def fake_delete(session_id, ref_id):
+        deleted.append(ref_id)
+        stored.pop(ref_id, None)
+        return True
+
+    monkeypatch.setattr(mat_svc.session_data_manager, "store", fake_store)
+    monkeypatch.setattr(mat_svc.session_data_manager, "get", fake_get)
+    monkeypatch.setattr(mat_svc.session_data_manager, "delete_ref", fake_delete)
+
+    res = await mat_svc.materialization_service.materialize(
+        "ds1", qr, session_id="s1",
+    )
+
+    assert res["success"] is False
+    assert res["ref_id"] is None
+    assert res["error_type"] == "MATERIALIZATION_FAILED"
+    assert deleted == ["ref:data-fabric-tampered"]
+    assert stored == {}
+
+
+@pytest.mark.asyncio
 async def test_materialize_store_exception_returns_no_fake_ref(monkeypatch):
     """Case B: store raises → success=False, ref_id=None, typed error."""
 

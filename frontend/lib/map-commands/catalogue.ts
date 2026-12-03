@@ -9,6 +9,7 @@ import { workbenchCommands } from './workbenchCommands';
 import { styleCommands } from './styleCommands';
 import { mapOperationsCommands } from './mapOperationsCommands';
 import { temporalCommands } from './temporalCommands';
+import { comparisonCommands } from './comparisonCommands';
 
 export type { MapCommandContext, CommandValidator, CommandEntry } from './types';
 
@@ -46,6 +47,7 @@ export const COMMAND_CATALOGUE = {
   ...styleCommands,
   ...mapOperationsCommands,
   ...temporalCommands,
+  ...comparisonCommands,
 } as const;
 
 export type MapCommandName = keyof typeof COMMAND_CATALOGUE;

@@ -45,6 +45,7 @@ from app.services.data_fabric.query.execution import (
 )
 from app.services.data_fabric.query.models import (
     CursorPage,
+    DatasetVersion,
     OffsetPage,
     QuerySpecV2,
     ResultMode,
@@ -506,7 +507,7 @@ class STACAdapter(GeospatialDataSourceAdapter):
             )
 
         try:
-            return self._search_remote(dataset_id, v2, plan, started, fp=fp)
+            return self._search_remote(dataset_id, v2, plan, started, fp=fp, caps=caps)
         except DataFabricError:
             raise
         except Exception as e:
@@ -514,7 +515,7 @@ class STACAdapter(GeospatialDataSourceAdapter):
             raise SourceBadResponseError(f"STAC search failed: {e}") from e
 
     def _search_remote(self, dataset_id: str, v2: QuerySpecV2, plan, started: float,
-                       fp: Optional[str] = None) -> QueryResult:
+                       fp: Optional[str] = None, caps=None) -> QueryResult:
         safe_url = DataFabricSecurity.validate_url(self.endpoint, allow_private=self.allow_private)
         search_url = urljoin(safe_url + "/", "search")
         page = v2.page
@@ -603,9 +604,11 @@ class STACAdapter(GeospatialDataSourceAdapter):
             resp = self.session.get(search_url, timeout=min(v2.execution.deadline_s, 30.0), stream=True)
         else:
             resp = self.session.post(search_url, json=payload, timeout=min(v2.execution.deadline_s, 30.0), stream=True)
+        response_version_hint: Optional[str] = None
         try:
             if resp.status_code != 200:
                 raise self._http_error(resp.status_code)
+            response_version_hint = resp.headers.get("ETag") or resp.headers.get("Last-Modified")
             cap = min(v2.execution.max_bytes, 8 * 1024 * 1024)
             content_length = resp.headers.get("Content-Length", "")
             if str(content_length).isdigit() and int(content_length) > cap:
@@ -625,6 +628,7 @@ class STACAdapter(GeospatialDataSourceAdapter):
         features = data.get("features", []) if isinstance(data, dict) else []
         if not isinstance(features, list):
             features = []
+        rows_fetched = len(features)
 
         matched = data.get("numberMatched") if isinstance(data, dict) else None
         if isinstance(matched, str) and matched.isdigit():
@@ -644,12 +648,15 @@ class STACAdapter(GeospatialDataSourceAdapter):
         next_link = next_token or next_url
         returned = len(features)
         # Full page, unmatched remainder, or a next-link all mean truncated.
-        # Do not let numberMatched == page size overwrite a True from the
-        # page-full / next-link signals (that wiped links.next).
-        truncated = returned >= limit
-        if matched is not None:
-            truncated = truncated or matched > offset + returned
-        truncated = truncated or bool(next_link)
+        # Cursor pages cannot compare total numberMatched with a per-page
+        # returned count; links.next is the only truthful terminal signal.
+        if isinstance(page, CursorPage) and page.cursor:
+            truncated = bool(next_link)
+        else:
+            truncated = returned >= limit
+            if matched is not None:
+                truncated = truncated or matched > offset + returned
+            truncated = truncated or bool(next_link)
         next_cursor = encode_cursor([next_link]) if (truncated and next_link) else None
         for link in data.get("links", []) or []:
             if isinstance(link, dict) and link.get("rel") == "next" and link.get("href"):
@@ -686,6 +693,11 @@ class STACAdapter(GeospatialDataSourceAdapter):
             features = [self._project_item(f, v2.select) for f in features]
             returned = len(features)
 
+        dataset_version = DatasetVersion(
+            descriptor_fingerprint=fp,
+            content_hint=response_version_hint,
+            revision_strength="strong" if response_version_hint else "weak",
+        )
         if v2.output.mode == ResultMode.STATISTICS and v2.aggregate:
             if truncated:
                 raise QueryBudgetExceededError("STAC aggregate requires a complete item set; search page was truncated")
@@ -694,7 +706,9 @@ class STACAdapter(GeospatialDataSourceAdapter):
             )
             evidence = build_evidence(
                 plan, started_at=started, result_count=len(rows),
-                rows_fetched=returned, rows_returned=len(rows), http_requests=1,
+                rows_fetched=rows_fetched, rows_returned=len(rows), http_requests=1,
+                capabilities=caps, response_bytes=total,
+                dataset_version=dataset_version,
             )
             return QueryResult(
                 dataset_id=dataset_id,
@@ -719,7 +733,9 @@ class STACAdapter(GeospatialDataSourceAdapter):
         evidence = build_evidence(
             plan, started_at=started, result_count=returned,
             total_matching=matched, truncated=truncated,
-            rows_fetched=returned, rows_returned=returned, http_requests=1,
+            rows_fetched=rows_fetched, rows_returned=returned, http_requests=1,
+            features=features, capabilities=caps, response_bytes=total,
+            dataset_version=dataset_version,
         )
         return QueryResult(
             dataset_id=dataset_id,

@@ -28,6 +28,7 @@ import type {
 } from '@/lib/api/method-experiment';
 import { useT } from '@/lib/i18n/useT';
 import { useHudStore } from '@/lib/store/useHudStore';
+import PredictionPanel from './prediction-panel';
 
 interface MountProps {
   sessionId?: string | null;
@@ -1139,6 +1140,14 @@ export function ExperimentPanel({ sessionId, ownerToken = null }: PanelProps) {
               </div>
             )}
           </section>
+        )}
+        {adoption && familyCard?.family_id === 'interpolation' && plan && (
+          <PredictionPanel
+            sessionId={sessionId}
+            ownerToken={ownerToken}
+            experimentId={plan.experiment_id}
+            adoption={adoption}
+          />
         )}
       </div>
     </div>

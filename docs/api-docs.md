@@ -630,8 +630,11 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 |---|---|---|---|
 | `POST` | `/api/v1/task-data-supply/coverage` | Compare Task Coverage | object |
 | `POST` | `/api/v1/task-data-supply/plans` | Create Supply Plan | object |
+| `GET` | `/api/v1/task-data-supply/plans` | List Supply Plans | object |
 | `POST` | `/api/v1/task-data-supply/plans/{plan_id}/execute` | Execute Supply Plan | object |
 | `GET` | `/api/v1/task-data-supply/plans/{plan_id}` | Get Supply Plan | object |
+| `POST` | `/api/v1/task-data-supply/plans/{plan_id}/analysis-return` | Return Supply To Analysis | object |
+| `POST` | `/api/v1/task-data-supply/plans/{plan_id}/cancel` | Cancel Supply Plan | object |
 
 ### 坐标操作工作台 G45
 
@@ -753,6 +756,11 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/method-experiment/sessions/{session_id}/status/{experiment_id}` | Experiment Status | object |
 | `GET` | `/api/v1/method-experiment/sessions/{session_id}/compare/{experiment_id}` | Compare Experiment | object |
 | `POST` | `/api/v1/method-experiment/sessions/{session_id}/adopt` | Adopt Experiment | object |
+| `POST` | `/api/v1/method-experiment/sessions/{session_id}/prediction/plan` | Prediction Plan | object |
+| `POST` | `/api/v1/method-experiment/sessions/{session_id}/prediction/execute` | Prediction Execute | object |
+| `GET` | `/api/v1/method-experiment/sessions/{session_id}/prediction/status/{job_id}` | Prediction Status | object |
+| `DELETE` | `/api/v1/method-experiment/sessions/{session_id}/prediction/job/{job_id}` | Prediction Cancel | object |
+| `POST` | `/api/v1/method-experiment/sessions/{session_id}/prediction/compare` | Prediction Compare | object |
 
 ### 制图设计规范
 
@@ -883,6 +891,15 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/chat/sessions/{session_id}/scenario/locks` | Get Scenario Locks | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/scenario/locks` | Post Scenario Lock | object |
 | `DELETE` | `/api/v1/chat/sessions/{session_id}/scenario/locks/{lock_id}` | Delete Scenario Lock | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/preview` | Get Candidate Preview | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/refs/{ref_id}` | Get Candidate Ref | object |
+| `PUT` | `/api/v1/chat/sessions/{session_id}/map-comparison/scene` | Sync Scene | object |
+| `DELETE` | `/api/v1/chat/sessions/{session_id}/map-comparison/scene` | Delete Scene | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/map-comparison/scenes` | Post Named Scene | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/scenes` | Get Named Scenes | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/map-comparison/scenes/{scene_ref_id}/restore` | Restore Scene | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/checkpoints/{revision}/spec` | Get Checkpoint Spec | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/anchors/{anchor_id}` | Get Anchor Binding | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/feature-edits/preview` | Preview Feature Edit | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/feature-edits/plans/{plan_id}` | Get Feature Edit Plan | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/feature-edits/plans/{plan_id}/decision` | Decide Feature Edit Plan | object |
@@ -1497,10 +1514,15 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}` | Get Model | ModelDraftResponse |
 | `PUT` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}` | Update Model | ModelDraftResponse |
 | `DELETE` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}` | Delete Model | ModelDeleteResponse |
+| `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/diff` | Diff Model | object |
+| `POST` | `/api/v1/model-authoring/projects/{project_id}/trace-promotions/preview` | Preview Trace Promotion | TracePromotionResponse |
+| `POST` | `/api/v1/model-authoring/projects/{project_id}/trace-promotions/drafts` | Create Draft From Trace | TracePromotionResponse |
+| `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/validate-execution` | Validate Draft Execution | ModelDraftValidationResponse |
 | `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/validate` | Validate Model | ModelValidateResponse |
 | `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/publish` | Publish Model | ModelPublishResponse |
 | `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/instantiate` | Instantiate Model | ModelInstantiateResponse |
 | `POST` | `/api/v1/model-authoring/instances/{instance_id}/run` | Run Instance | ModelRunResponse |
+| `POST` | `/api/v1/model-authoring/projects/{project_id}/reusable-models` | Find Reusable Models | ReusableModelResponse |
 | `GET` | `/api/v1/model-authoring/projects/{project_id}/catalog` | Model Catalog | ModelCatalogResponse |
 | `GET` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/export` | Export Model | ModelExportResponse |
 | `POST` | `/api/v1/model-authoring/projects/{project_id}/models/import` | Import Model | ModelDraftResponse |
@@ -1795,6 +1817,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：878（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：900（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

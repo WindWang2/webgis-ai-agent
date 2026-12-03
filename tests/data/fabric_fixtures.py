@@ -325,7 +325,22 @@ class FakeSourceServer:
             if isinstance(body, bytes):
                 body = body.decode("utf-8", errors="ignore")
             if "REQUEST=GETFEATURE" in req or "REQUEST=GETFEATURE" in body.upper():
-                return make_response(request.url, json_body=geojson_feature_collection(features, matched=len(features)))
+                from urllib.parse import parse_qs, urlparse
+
+                params = parse_qs(urlparse(request.url).query)
+                try:
+                    count = int(params.get("COUNT", params.get("MAXFEATURES", [len(features)]))[0])
+                except (TypeError, ValueError):
+                    count = len(features)
+                try:
+                    start = int(params.get("STARTINDEX", [0])[0])
+                except (TypeError, ValueError):
+                    start = 0
+                page = list(features[start:start + max(0, count)])
+                return make_response(
+                    request.url,
+                    json_body=geojson_feature_collection(page, matched=len(features)),
+                )
             return make_response(
                 request.url,
                 text=WFS_CAPABILITIES_XML,
@@ -341,7 +356,36 @@ class FakeSourceServer:
         def handler(request: requests.PreparedRequest) -> requests.Response:
             self._record(request)
             if request.method == "POST":
-                return make_response(request.url, json_body=stac_search_doc(item_ids))
+                import json
+
+                body = request.body or b"{}"
+                if isinstance(body, bytes):
+                    body = body.decode("utf-8")
+                try:
+                    payload = json.loads(body)
+                except (TypeError, ValueError):
+                    payload = {}
+                try:
+                    limit = max(1, int(payload.get("limit") or len(item_ids)))
+                except (TypeError, ValueError):
+                    limit = len(item_ids)
+                try:
+                    start = max(0, int(payload.get("token") or payload.get("next") or 0))
+                except (TypeError, ValueError):
+                    start = 0
+                end = start + limit
+                doc = stac_search_doc(item_ids[start:end])
+                doc["numberMatched"] = len(item_ids)
+                doc["numberReturned"] = len(doc["features"])
+                if end < len(item_ids):
+                    doc["links"] = [{
+                        "rel": "next",
+                        "href": f"https://{FAKE_HOST}/stac/search",
+                        "method": "POST",
+                        "body": {"token": str(end)},
+                        "merge": True,
+                    }]
+                return make_response(request.url, json_body=doc)
             return make_response(
                 request.url,
                 json_body={"id": "ads-fixture", "stac_version": "1.0.0", "links": [{"href": f"https://{FAKE_HOST}/stac/search", "rel": "search", "method": "POST"}]},

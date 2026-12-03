@@ -57,6 +57,13 @@ def register_method_experiment_tools(registry: ToolRegistry) -> None:
         load_state as _load_state,
     )
 
+    def _prediction_origin_ok(session_id: str) -> bool:
+        """Prediction tools require the server-owned dispatch origin to match."""
+        from app.services.jobs.context import current_origin
+
+        origin = current_origin()
+        return origin is not None and origin.session_id == session_id
+
     # ── 工具 1：inspect（只读）──────────────────────────────────────────
     @tool(
         registry, name="webgis_method_experiment_inspect",
@@ -548,3 +555,310 @@ def register_method_experiment_tools(registry: ToolRegistry) -> None:
             "note": "回执已记录（decision receipt）；后续产品化请走既有"
                     "分析/制图工具链（本工具不改地图）",
         }
+
+    # ── 工具 7：prediction plan（采纳 → 可执行栅格计划）──────────────────
+    @tool(
+        registry, name="webgis_method_experiment_prediction_plan",
+        capabilities=["plan_workflow_orchestration"],
+        tier=2, domains=["analysis"],
+        description=(
+            "把已采纳的插值试验编译为可执行预测计划：绑定同一数据 revision、"
+            "值字段、实际参数、验证协议指纹、目标格网与预算。零执行；返回的"
+            "计划可直接交给 prediction_execute。"
+        ),
+        param_descriptions={
+            "experiment_id": "实验 id",
+            "trial_id": "已采纳且完成的试验 id",
+            "grid_json": "格网 JSON：{bbox:[xmin,ymin,xmax,ymax],crs,resolution_x,resolution_y} 或 {width,height}",
+            "session_id": "会话 id",
+        },
+        side_effect="cacheable_read",
+        network=False,
+        deterministic=True,
+        latency_class="fast",
+        memory_class="light",
+        scale_class="small",
+        tags=("预测", "插值", "计划", "格网"),
+        output_semantic_type="table",
+        result_size_policy="bounded",
+        failure_modes=("invalid_args", "missing_data"),
+    )
+    async def webgis_method_experiment_prediction_plan(
+        experiment_id: str,
+        trial_id: str,
+        grid_json: str,
+        session_id: Optional[str] = None,
+    ) -> dict:
+        from app.services.gis_harness.method_experiment.prediction import (
+            PredictionError,
+            PredictionGrid,
+        )
+        from app.services.gis_harness.method_experiment.prediction_service import (
+            plan_prediction,
+        )
+
+        tool_name = "webgis_method_experiment_prediction_plan"
+        if not session_id:
+            return {"success": False, "tool": tool_name, "message": "Missing session_id"}
+        if not _prediction_origin_ok(session_id):
+            return {"success": False, "tool": tool_name,
+                    "reason_code": "PREDICTION_SESSION_MISMATCH",
+                    "message": "Prediction tools require the authorized dispatch session"}
+        try:
+            grid = PredictionGrid.model_validate_json(grid_json)
+            return {
+                "success": True,
+                "tool": tool_name,
+                **await plan_prediction(
+                    session_id, experiment_id, trial_id, grid,
+                    trusted_dispatch=True,
+                ),
+            }
+        except PredictionError as exc:
+            return {"success": False, "tool": tool_name, "reason_code": exc.code,
+                    "message": exc.detail or str(exc)}
+        except Exception as exc:  # noqa: BLE001 - malformed JSON/schema is typed invalid_args
+            return {"success": False, "tool": tool_name,
+                    "reason_code": "PREDICTION_INVALID_GRID",
+                    "message": f"invalid grid_json: {type(exc).__name__}"}
+
+    # ── 工具 8：prediction execute（durable job）──────────────────────────
+    @tool(
+        registry, name="webgis_method_experiment_prediction_execute",
+        capabilities=["plan_workflow_orchestration"],
+        tier=2, domains=["analysis"],
+        description=(
+            "提交已编译预测计划到现有 durable job：真实训练/推断、原子 GeoTIFF"
+            "物化、读回验证、有效域/方差伴随产物；可选提交既有 MapSpec 栅格图层。"
+            "重复提交同一计划收敛到同一 job；不直写数据库或 MapLibre。"
+        ),
+        param_descriptions={
+            "plan_json": "prediction_plan 返回的完整计划 JSON；与 experiment_id/trial_id/grid_json 二选一",
+            "experiment_id": "未传 plan_json 时，直接按已采纳实验编译计划",
+            "trial_id": "未传 plan_json 时，已采纳试验 id",
+            "grid_json": "未传 plan_json 时，目标格网 JSON",
+            "commit_layer": "完成后是否提交 prediction 图层到 MapSpec（默认 false）",
+            "layer_id": "可选 MapSpec 图层 id",
+            "colormap": "连续预测色带（默认 viridis）",
+            "stretch_min": "可选共享色域最小值（与 stretch_max 同时提供）",
+            "stretch_max": "可选共享色域最大值（与 stretch_min 同时提供）",
+            "session_id": "会话 id",
+        },
+        side_effect="state_mutation",
+        network=False,
+        deterministic=False,
+        latency_class="slow",
+        memory_class="heavy",
+        scale_class="large",
+        tags=("预测", "栅格", "任务", "GeoTIFF"),
+        output_semantic_type="text",
+        result_size_policy="inline_small",
+        failure_modes=("invalid_args", "missing_data", "memory"),
+    )
+    async def webgis_method_experiment_prediction_execute(
+        plan_json: str = "",
+        commit_layer: bool = False,
+        layer_id: Optional[str] = None,
+        colormap: str = "viridis",
+        stretch_min: Optional[float] = None,
+        stretch_max: Optional[float] = None,
+        experiment_id: str = "",
+        trial_id: str = "",
+        grid_json: str = "",
+        session_id: Optional[str] = None,
+    ) -> dict:
+        from app.services.gis_harness.method_experiment.prediction import (
+            PredictionError,
+            PredictionGrid,
+            PredictionPlan,
+        )
+        from app.services.gis_harness.method_experiment.prediction_service import (
+            execute_prediction_plan,
+            plan_prediction,
+        )
+
+        tool_name = "webgis_method_experiment_prediction_execute"
+        if not session_id:
+            return {"success": False, "tool": tool_name, "message": "Missing session_id"}
+        if not _prediction_origin_ok(session_id):
+            return {"success": False, "tool": tool_name,
+                    "reason_code": "PREDICTION_SESSION_MISMATCH",
+                    "message": "Prediction tools require the authorized dispatch session"}
+        try:
+            if plan_json:
+                plan = PredictionPlan.model_validate_json(plan_json)
+            else:
+                if not experiment_id or not trial_id or not grid_json:
+                    return {
+                        "success": False, "tool": tool_name,
+                        "reason_code": "PREDICTION_INVALID_PLAN",
+                        "message": "provide plan_json or experiment_id + trial_id + grid_json",
+                    }
+                grid = PredictionGrid.model_validate_json(grid_json)
+                planned = await plan_prediction(
+                    session_id, experiment_id, trial_id, grid, trusted_dispatch=True,
+                )
+                plan = PredictionPlan.model_validate(planned["plan"])
+            return {
+                "success": True,
+                "tool": tool_name,
+                **await execute_prediction_plan(
+                    session_id, plan,
+                    trusted_dispatch=True,
+                    commit_layer=commit_layer,
+                    layer_id=layer_id,
+                    colormap=colormap,
+                    stretch_min=stretch_min,
+                    stretch_max=stretch_max,
+                ),
+            }
+        except PredictionError as exc:
+            return {"success": False, "tool": tool_name, "reason_code": exc.code,
+                    "message": exc.detail or str(exc)}
+        except Exception as exc:  # noqa: BLE001
+            return {"success": False, "tool": tool_name,
+                    "reason_code": "PREDICTION_INVALID_PLAN",
+                    "message": f"invalid plan_json: {type(exc).__name__}"}
+
+    # ── 工具 9：prediction status（只读）─────────────────────────────────
+    @tool(
+        registry, name="webgis_method_experiment_prediction_status",
+        capabilities=["plan_workflow_orchestration"],
+        tier=2, domains=["analysis"],
+        description="只读查询预测 durable job 状态、真实进度与有界产物回执。",
+        param_descriptions={"job_id": "预测 job id", "session_id": "会话 id"},
+        side_effect="cacheable_read",
+        network=False,
+        deterministic=True,
+        latency_class="fast",
+        memory_class="light",
+        scale_class="small",
+        tags=("预测", "状态", "产物"),
+        output_semantic_type="table",
+        result_size_policy="bounded",
+        failure_modes=("invalid_args",),
+    )
+    async def webgis_method_experiment_prediction_status(
+        job_id: str,
+        session_id: Optional[str] = None,
+    ) -> dict:
+        from app.services.gis_harness.method_experiment.prediction import PredictionError
+        from app.services.gis_harness.method_experiment.prediction_service import (
+            prediction_job_status,
+        )
+
+        tool_name = "webgis_method_experiment_prediction_status"
+        if not session_id:
+            return {"success": False, "tool": tool_name, "message": "Missing session_id"}
+        if not _prediction_origin_ok(session_id):
+            return {"success": False, "tool": tool_name,
+                    "reason_code": "PREDICTION_SESSION_MISMATCH",
+                    "message": "Prediction tools require the authorized dispatch session"}
+        try:
+            return {
+                "success": True,
+                "tool": tool_name,
+                **await prediction_job_status(session_id, job_id, trusted_dispatch=True),
+            }
+        except PredictionError as exc:
+            return {"success": False, "tool": tool_name, "reason_code": exc.code,
+                    "message": exc.detail or str(exc)}
+
+    # ── 工具 10：prediction cancel（owner-scoped durable job）─────────────
+    @tool(
+        registry, name="webgis_method_experiment_prediction_cancel",
+        capabilities=["plan_workflow_orchestration"],
+        tier=2, domains=["analysis"],
+        description="通过现有 owner-scoped durable job 通道取消预测任务；已完成产物不被破坏。",
+        param_descriptions={"job_id": "预测 job id", "session_id": "会话 id"},
+        side_effect="state_mutation",
+        network=False,
+        deterministic=False,
+        latency_class="fast",
+        memory_class="light",
+        scale_class="small",
+        tags=("预测", "取消", "任务"),
+        output_semantic_type="text",
+        result_size_policy="inline_small",
+        failure_modes=("invalid_args",),
+    )
+    async def webgis_method_experiment_prediction_cancel(
+        job_id: str,
+        session_id: Optional[str] = None,
+    ) -> dict:
+        from app.services.gis_harness.method_experiment.prediction import PredictionError
+        from app.services.gis_harness.method_experiment.prediction_service import (
+            cancel_prediction_job,
+        )
+
+        tool_name = "webgis_method_experiment_prediction_cancel"
+        if not session_id:
+            return {"success": False, "tool": tool_name, "message": "Missing session_id"}
+        if not _prediction_origin_ok(session_id):
+            return {"success": False, "tool": tool_name,
+                    "reason_code": "PREDICTION_SESSION_MISMATCH",
+                    "message": "Prediction tools require the authorized dispatch session"}
+        try:
+            return {
+                "success": True,
+                "tool": tool_name,
+                **await cancel_prediction_job(session_id, job_id, trusted_dispatch=True),
+            }
+        except PredictionError as exc:
+            return {"success": False, "tool": tool_name, "reason_code": exc.code,
+                    "message": exc.detail or str(exc)}
+
+    # ── 工具 11：prediction compare（同格网 A-B 差值）────────────────────
+    @tool(
+        registry, name="webgis_method_experiment_prediction_compare",
+        capabilities=["plan_workflow_orchestration"],
+        tier=2, domains=["analysis"],
+        description=(
+            "比较两个已验证预测栅格：严格检查同 CRS/transform/宽高/量纲，在预测"
+            "有效重叠区窗口式计算 A-B 差值，物化真实差值 GeoTIFF 与有界统计。"
+            "绝不把方差层当预测值比较。"
+        ),
+        param_descriptions={
+            "ref_a": "预测 A 的 numeric_raster ref",
+            "ref_b": "预测 B 的 numeric_raster ref",
+            "session_id": "会话 id",
+        },
+        side_effect="deterministic_compute",
+        network=False,
+        deterministic=True,
+        latency_class="slow",
+        memory_class="medium",
+        scale_class="large",
+        tags=("预测", "比较", "差值", "栅格"),
+        output_semantic_type="table",
+        result_size_policy="bounded",
+        failure_modes=("invalid_args", "missing_data", "memory"),
+    )
+    async def webgis_method_experiment_prediction_compare(
+        ref_a: str,
+        ref_b: str,
+        session_id: Optional[str] = None,
+    ) -> dict:
+        from app.services.gis_harness.method_experiment.prediction import PredictionError
+        from app.services.gis_harness.method_experiment.prediction_service import (
+            compare_prediction_refs,
+        )
+
+        tool_name = "webgis_method_experiment_prediction_compare"
+        if not session_id:
+            return {"success": False, "tool": tool_name, "message": "Missing session_id"}
+        if not _prediction_origin_ok(session_id):
+            return {"success": False, "tool": tool_name,
+                    "reason_code": "PREDICTION_SESSION_MISMATCH",
+                    "message": "Prediction tools require the authorized dispatch session"}
+        try:
+            return {
+                "success": True,
+                "tool": tool_name,
+                **await compare_prediction_refs(
+                    session_id, ref_a, ref_b, trusted_dispatch=True,
+                ),
+            }
+        except PredictionError as exc:
+            return {"success": False, "tool": tool_name, "reason_code": exc.code,
+                    "message": exc.detail or str(exc)}

@@ -14,6 +14,12 @@
         },
         "selection_scope": {
           "$ref": "#/$defs/SitFact"
+        },
+        "scenarios": {
+          "$ref": "#/$defs/SitFact"
+        },
+        "comparison": {
+          "$ref": "#/$defs/SitFact"
         }
       },
       "required": [
@@ -136,6 +142,9 @@
         },
         "crs": {
           "$ref": "#/$defs/SitFact"
+        },
+        "view_history": {
+          "$ref": "#/$defs/SitFact"
         }
       },
       "required": [
@@ -213,6 +222,9 @@
           "$ref": "#/$defs/SitFact"
         },
         "layout": {
+          "$ref": "#/$defs/SitFact"
+        },
+        "print_authoring": {
           "$ref": "#/$defs/SitFact"
         }
       },

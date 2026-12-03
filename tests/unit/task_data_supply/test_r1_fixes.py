@@ -33,6 +33,7 @@ from app.services.task_data_supply.requirement import (
 from app.services.task_data_supply.supply_plan import (
     build_supply_plan,
 )
+from tests.unit.task_data_supply.helpers import seed_feature_ref
 
 
 def _square(x0, y0, x1, y1):
@@ -216,15 +217,18 @@ class TestRequirementAndFitness:
 # ── B-P1-4 / B-P1-5：幂等与分桶存储 ──────────────────────────────────────
 
 class TestIdempotencyAndStore:
-    def test_reexecute_skips_completed_steps(self):
+    @pytest.mark.asyncio
+    async def test_reexecute_skips_completed_steps(self):
+        from app.services.task_data_supply.execution import execute_plan_steps
         from app.services.task_data_supply.supply_plan import SupplyPlanner
 
+        ref_id = await seed_feature_ref("sess-x")
         req = task_requirement(
             TaskScope(bbox=[104.0, 30.0, 105.0, 31.0]),
             [{"role": "subject", "consumption_methods": ["numeric_stats"]}],
             provenance=[{"source": "g"}])
         cand = CoverageCandidate(
-            candidate_id="ref:local", channel="local",
+            candidate_id=ref_id, channel="local",
             serves_roles=("subject",), role_class="vector_features",
             declared_bbox=[104.0, 30.0, 105.0, 31.0],
             footprint_geometry=_square(103.9, 29.9, 105.1, 31.1))
@@ -232,9 +236,11 @@ class TestIdempotencyAndStore:
                                  [cand])
         assert plan.state == "ready"
         planner = SupplyPlanner()
-        r1, _ = await_execute(plan, roles=None, planner=planner)
+        r1, _ = await execute_plan_steps(
+            "sess-x", plan, roles=None, planner=planner)
         assert r1[0]["outcome"] == "completed"
-        r2, skipped = await_execute(plan, roles=None, planner=planner)
+        r2, skipped = await execute_plan_steps(
+            "sess-x", plan, roles=None, planner=planner)
         assert r2 == []
         assert skipped and skipped[0]["role"] == "subject"
         assert skipped[0]["outcome"] == "completed"
@@ -414,6 +420,7 @@ class TestR2Fixes:
             candidate_id="fabric:parcels", channel="data_fabric_catalog",
             serves_roles=("subject",), role_class="vector_features",
             declared_bbox=[104.0, 30.0, 105.0, 31.0],
+            version="fp-x",
             source="ds-tenant-a",
             footprint_geometry=_square(103.9, 29.9, 105.1, 31.1))
         return build_supply_plan(req, evaluate_task_coverage(req, [cand]),
@@ -541,7 +548,7 @@ class TestR2Fixes:
 
         async def _run():
             planner = SupplyPlanner()
-            plan = self._two_role_plan()
+            plan = await self._two_role_plan()
             r1, _ = await execute_plan_steps(
                 "s", plan, roles={"subject"},
                 planner=planner, caller_identity=("u", None))
@@ -555,10 +562,12 @@ class TestR2Fixes:
         plan = asyncio.get_event_loop_policy().new_event_loop().run_until_complete(_run())
         assert plan.state == "completed"
 
-    def _two_role_plan(self):
+    async def _two_role_plan(self):
         from app.services.task_data_supply.coverage import (
             CoverageCandidate, evaluate_task_coverage)
 
+        subject_ref = await seed_feature_ref("s")
+        boundary_ref = await seed_feature_ref("s")
         req = task_requirement(
             TaskScope(bbox=[104.0, 30.0, 105.0, 31.0]),
             [{"role": "subject", "consumption_methods": ["numeric_stats"]},
@@ -567,12 +576,12 @@ class TestR2Fixes:
             provenance=[{"source": "r2b"}])
         cands = [
             CoverageCandidate(
-                candidate_id="ref:a", channel="local",
+                candidate_id=subject_ref, channel="local",
                 serves_roles=("subject",), role_class="vector_features",
                 declared_bbox=[104.0, 30.0, 105.0, 31.0],
                 footprint_geometry=_square(103.9, 29.9, 105.1, 31.1)),
             CoverageCandidate(
-                candidate_id="ref:b", channel="local",
+                candidate_id=boundary_ref, channel="local",
                 serves_roles=("boundary",), role_class="vector_features",
                 declared_bbox=[104.0, 30.0, 105.0, 31.0],
                 footprint_geometry=_square(103.9, 29.9, 105.1, 31.1)),
