@@ -90,6 +90,65 @@ export interface ModelPublishResult {
   findings: ModelFinding[];
 }
 
+export interface TracePromotionFinding {
+  code: string;
+  severity: string;
+  call_id: string;
+  node_id: string;
+  detail: string;
+}
+
+export interface SkillAssociationPreview {
+  supported: boolean;
+  reason?: string;
+  skill_id?: string;
+  version?: string;
+  digest?: string;
+  step_count?: number;
+}
+
+export interface TracePromotionPreview {
+  eligible: boolean;
+  document: ModelDocument | null;
+  findings: TracePromotionFinding[];
+  trace_digest: string;
+  evidence: ModelDocument['evidence'];
+  idempotency_key: string;
+  reusable_scope: string;
+  omitted_call_ids: string[];
+  skill_association?: SkillAssociationPreview | null;
+}
+
+export interface TracePromotionCreateResult {
+  draft: ModelDraft;
+  preview: TracePromotionPreview;
+  idempotent_reuse: boolean;
+}
+
+export interface DraftExecutionValidationResult {
+  ok: boolean;
+  level: string;
+  validation_receipt: string;
+  package_id: string;
+  package_fingerprint: string;
+  instance_id: string;
+  run: Record<string, unknown>;
+  bindings: Record<string, { ok: boolean; code: string; bound_ref?: string }>;
+  nodes: Array<Record<string, unknown>>;
+}
+
+export interface ReusableModelMatch {
+  model_slug: string;
+  name: string;
+  description: string;
+  version: string;
+  validation_level: string;
+  reusable_scope: string;
+  required_roles: string[];
+  parameters: Array<{ name: string; kind: string; required: boolean }>;
+  output_count: number;
+}
+
 /* ── 错误模型 ───────────────────────────────────────────────────────── */
 
 export class ModelAuthoringApiError extends Error {
@@ -131,12 +190,13 @@ function parseAuthoringError(err: unknown): never {
 
 async function ma<T>(
   path: string,
-  opts: { method?: string; body?: unknown; signal?: AbortSignal; timeoutMs?: number } = {},
+  opts: { method?: string; body?: unknown; signal?: AbortSignal; timeoutMs?: number; ownerToken?: string | null } = {},
 ): Promise<T> {
   try {
     return await apiFetch<T>(`/api/v1/model-authoring${path}`, {
       signal: opts.signal,
       timeoutMs: opts.timeoutMs,
+      ownerToken: opts.ownerToken,
       ...(opts.method ? { method: opts.method } : {}),
       ...(opts.body !== undefined ? { body: opts.body } : {}),
     });
@@ -231,6 +291,55 @@ export async function validateModel(
     { method: 'POST' },
   );
   return { valid: res.valid, findings: res.findings ?? [], document_fingerprint: res.document_fingerprint };
+}
+
+export async function previewTracePromotion(
+  projectId: string,
+  req: { session_id: string; turn_id: string; name?: string },
+  opts: { signal?: AbortSignal; ownerToken?: string | null } = {},
+): Promise<TracePromotionPreview> {
+  const res = await ma<{ success: boolean; preview: TracePromotionPreview }>(
+    `/projects/${enc(projectId)}/trace-promotions/preview`,
+    { method: 'POST', body: req, ...opts },
+  );
+  return res.preview;
+}
+
+export async function createDraftFromTrace(
+  projectId: string,
+  req: { session_id: string; turn_id: string; name?: string; model_slug?: string; confirm_reuse: boolean; preview_digest?: string },
+  opts: { signal?: AbortSignal; ownerToken?: string | null } = {},
+): Promise<TracePromotionCreateResult> {
+  const res = await ma<{ success: boolean } & TracePromotionCreateResult>(
+    `/projects/${enc(projectId)}/trace-promotions/drafts`,
+    { method: 'POST', body: req, ...opts },
+  );
+  return { draft: res.draft, preview: res.preview, idempotent_reuse: res.idempotent_reuse };
+}
+
+export async function validateDraftExecution(
+  projectId: string,
+  modelSlug: string,
+  req: { session_id: string; level: 'original_replay' | 'transfer'; param_values?: Record<string, unknown>; input_bindings?: Record<string, string>; deadline_s?: number },
+  opts: { signal?: AbortSignal; ownerToken?: string | null } = {},
+): Promise<DraftExecutionValidationResult> {
+  const res = await ma<{ success: boolean; result: DraftExecutionValidationResult }>(
+    `/projects/${enc(projectId)}/models/${enc(modelSlug)}/validate-execution`,
+    { method: 'POST', body: req, timeoutMs: ((req.deadline_s ?? 60) + 15) * 1000, ...opts },
+  );
+  return res.result;
+}
+
+export async function findReusableModels(
+  projectId: string,
+  req: { query?: string; required_roles?: string[] } = {},
+  opts: { signal?: AbortSignal } = {},
+): Promise<{ matches: ReusableModelMatch[]; rejected: Array<{ model_slug: string; reason: string }>; ambiguous: boolean; reason: string }> {
+  const res = await ma<{ success: boolean; matches: ReusableModelMatch[]; rejected: Array<{ model_slug: string; reason: string }>; ambiguous: boolean; reason: string }>(
+    `/projects/${enc(projectId)}/reusable-models`,
+    { method: 'POST', body: req, ...opts },
+  );
+  return { matches: res.matches ?? [], rejected: res.rejected ?? [], ambiguous: res.ambiguous, reason: res.reason };
 }
 
 export async function publishModel(

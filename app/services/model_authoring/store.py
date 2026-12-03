@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 #: 单份草稿文档字节上限（canonical JSON；超界拒绝——模型是声明不是数据）。
 MAX_DOCUMENT_BYTES = 256 * 1024
+#: 私有证据信封上限（来源/验证锚，不是文档科学面）。
+MAX_EVIDENCE_BYTES = 64 * 1024
 #: 列表单页上限（防全量拖库）。
 MAX_LIST_LIMIT = 100
 
@@ -54,8 +56,8 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _row_to_dict(row: ModelDraft) -> Dict[str, Any]:
-    return {
+def _row_to_dict(row: ModelDraft, *, include_evidence: bool = True) -> Dict[str, Any]:
+    out: Dict[str, Any] = {
         "id": row.id,
         "project_id": row.project_id,
         "model_slug": row.model_slug,
@@ -73,6 +75,17 @@ def _row_to_dict(row: ModelDraft) -> Dict[str, Any]:
         "created_at": row.created_at.isoformat() if row.created_at else "",
         "updated_at": row.updated_at.isoformat() if row.updated_at else "",
     }
+    if include_evidence:
+        out["evidence_json"] = dict(row.evidence_json or {}) if row.evidence_json else None
+    return out
+
+
+def _evidence_bytes(evidence: Optional[Dict[str, Any]]) -> int:
+    import json as _json
+
+    if not evidence:
+        return 0
+    return len(_json.dumps(evidence, ensure_ascii=False, default=str))
 
 
 class ModelDraftStore:
@@ -86,6 +99,7 @@ class ModelDraftStore:
         document_fingerprint: str, name: str, description: str = "",
         source_kind: str = "manual", source_ref: str = "",
         template_id: str = "", created_by: str = "",
+        evidence_json: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         if not _slug_ok(model_slug):
             raise ModelStoreError("INVALID_SLUG", _SLUG_ERR)
@@ -96,6 +110,10 @@ class ModelDraftStore:
             raise ModelStoreError(
                 "DOCUMENT_TOO_LARGE",
                 f"{doc_bytes} bytes exceeds {MAX_DOCUMENT_BYTES}")
+        if _evidence_bytes(evidence_json) > MAX_EVIDENCE_BYTES:
+            raise ModelStoreError(
+                "EVIDENCE_TOO_LARGE",
+                f"evidence exceeds {MAX_EVIDENCE_BYTES} bytes")
         with self._factory() as db:
             existing = db.execute(
                 sa.select(ModelDraft).where(
@@ -114,6 +132,7 @@ class ModelDraftStore:
                 name=name[:120],
                 description=description[:2000],
                 document=document,
+                evidence_json=evidence_json,
                 revision_no=1,
                 document_fingerprint=document_fingerprint[:64],
                 source_kind=source_kind[:20],
@@ -133,9 +152,10 @@ class ModelDraftStore:
                 raise ModelStoreError(
                     "DRAFT_EXISTS",
                     f"model_slug {model_slug!r} already exists in project")
-            return _row_to_dict(row)
+            return _row_to_dict(row, include_evidence=False)
 
-    def get_draft(self, project_id: str, model_slug: str) -> Optional[Dict[str, Any]]:
+    def get_draft(self, project_id: str, model_slug: str, *,
+                  include_evidence: bool = False) -> Optional[Dict[str, Any]]:
         with self._factory() as db:
             row = db.execute(
                 sa.select(ModelDraft).where(
@@ -143,7 +163,7 @@ class ModelDraftStore:
                     ModelDraft.model_slug == model_slug,
                 )
             ).scalar_one_or_none()
-            return _row_to_dict(row) if row is not None else None
+            return _row_to_dict(row, include_evidence=include_evidence) if row is not None else None
 
     def list_drafts(
         self, project_id: str, *, limit: int = 50, offset: int = 0,
@@ -156,12 +176,13 @@ class ModelDraftStore:
                 .offset(max(0, int(offset)))
                 .limit(max(1, min(int(limit), MAX_LIST_LIMIT)))
             ).scalars().all()
-            return [_row_to_dict(r) for r in rows]
+            return [_row_to_dict(r, include_evidence=False) for r in rows]
 
     def update_document(
         self, *, project_id: str, model_slug: str, document: Dict[str, Any],
         document_fingerprint: str, name: Optional[str] = None,
         description: Optional[str] = None, expected_revision: int,
+        evidence_json: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """CAS 文档更新；``expected_revision`` 不符 → REVISION_CONFLICT。"""
         import json as _json
@@ -171,6 +192,10 @@ class ModelDraftStore:
             raise ModelStoreError(
                 "DOCUMENT_TOO_LARGE",
                 f"{doc_bytes} bytes exceeds {MAX_DOCUMENT_BYTES}")
+        if _evidence_bytes(evidence_json) > MAX_EVIDENCE_BYTES:
+            raise ModelStoreError(
+                "EVIDENCE_TOO_LARGE",
+                f"evidence exceeds {MAX_EVIDENCE_BYTES} bytes")
         with self._factory() as db:
             values: Dict[str, Any] = {
                 "document": document,
@@ -182,6 +207,8 @@ class ModelDraftStore:
                 values["name"] = name[:120]
             if description is not None:
                 values["description"] = description[:2000]
+            if evidence_json is not None:
+                values["evidence_json"] = evidence_json
             updated = db.execute(
                 sa.update(ModelDraft)
                 .where(
@@ -202,7 +229,7 @@ class ModelDraftStore:
                     ModelDraft.model_slug == model_slug,
                 )
             ).scalar_one()
-            return _row_to_dict(row)
+            return _row_to_dict(row, include_evidence=False)
 
     def record_publication(
         self, *, project_id: str, model_slug: str, package_id: str,
@@ -235,7 +262,7 @@ class ModelDraftStore:
                     ModelDraft.model_slug == model_slug,
                 )
             ).scalar_one()
-            return _row_to_dict(row)
+            return _row_to_dict(row, include_evidence=False)
 
     def delete_draft(
         self, *, project_id: str, model_slug: str, expected_revision: int,

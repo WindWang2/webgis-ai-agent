@@ -381,14 +381,16 @@ class ToolDispatchService:
             "tool-dispatch-evidence-chain-best-effort",
             ctx={"tool": tool_name},
         ):
-            from app.lib.runtime.chain_emitters import emit_chain_once
+            from app.lib.runtime.chain_emitters import emit_chain
             from app.lib.runtime.gis_trace import Stage
 
-            emit_chain_once(Stage.TOOL_CALLS, tool=tool_name)
+            emit_chain(Stage.TOOL_CALLS, tool=tool_name,
+                       call_id=str(tc.get("id") or "")[:64] or None)
             _args_view = tool_args_raw if isinstance(tool_args_raw, (dict, list)) else None
-            emit_chain_once(
+            emit_chain(
                 Stage.ARGUMENTS,
                 tool=tool_name,
+                call_id=str(tc.get("id") or "")[:64] or None,
                 arg_keys=sorted(_args_view.keys())[:12] if isinstance(_args_view, dict) else [],
             )
 
@@ -1384,15 +1386,16 @@ class ToolDispatchService:
                 "tool-dispatch-evidence-chain-error-best-effort",
                 ctx={"tool": tool_name},
             ):
-                from app.lib.runtime.chain_emitters import emit_chain_once
+                from app.lib.runtime.chain_emitters import emit_chain
                 from app.lib.runtime.gis_trace import Stage
 
                 # GOAL 05：诊断随链（扁平有界键；不抛、不改变既有
                 # emit-once 语义）。
                 _rec_d = (result.get("recovery") or {}).get("diagnostic") or {}
-                emit_chain_once(
+                emit_chain(
                     Stage.TOOL_RESULTS,
                     tool=tool_name,
+                    call_id=str(tc.get("id") or "")[:64] or None,
                     status="error",
                     code=str(result.get("code") or "")[:48] or None,
                     recovery_reason=str(_rec_d.get("reason") or "")[:48] or None,
@@ -1837,12 +1840,13 @@ class ToolDispatchService:
             "tool-dispatch-evidence-chain-ok-best-effort",
             ctx={"tool": tool_name},
         ):
-            from app.lib.runtime.chain_emitters import emit_chain_once
+            from app.lib.runtime.chain_emitters import emit_chain
             from app.lib.runtime.gis_trace import Stage
 
-            emit_chain_once(
+            emit_chain(
                 Stage.TOOL_RESULTS,
                 tool=tool_name,
+                call_id=str(tc.get("id") or "")[:64] or None,
                 status="ok",
                 geojson_ref=str(geojson_ref or "")[:64] or None,
             )

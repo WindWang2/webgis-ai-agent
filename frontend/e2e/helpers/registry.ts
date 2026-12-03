@@ -298,6 +298,14 @@ export const JOURNEYS: JourneyEntry[] = [
     modes: ['mock'],
     owner: 'goal-carto-direct-authoring',
   },
+  {
+    id: 'j55',
+    file: 'journeys/j55-trace-to-model.journey.ts',
+    title: '成功轨迹提炼：证据预览→显式保存草稿→动态验证→发布（mock 档；real 档见集成旅程）',
+    smoke: true,
+    modes: ['mock'],
+    owner: 'goal-gis-task-to-model-evolution',
+  },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

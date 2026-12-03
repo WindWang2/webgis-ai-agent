@@ -48,7 +48,9 @@ MODEL_PARAM_KINDS = (
 )
 
 #: 模型来源词表（草稿从哪里来 —— 审计与导入面）。
-MODEL_SOURCE_KINDS = ("manual", "project_workflow", "session_plan", "template")
+MODEL_SOURCE_KINDS = (
+    "manual", "project_workflow", "session_plan", "template", "successful_trace",
+)
 
 #: 节点/参数名的稳定标识词法（slug；前端/工具/REST 共用）。
 #: 29 上限的依据：transform 节点 wire id = "transform:<op>:<slug>"，
@@ -252,6 +254,60 @@ class ModelSource(BaseModel):
     ref: str = Field(default="", max_length=255)
 
 
+class ModelParameterProvenance(BaseModel):
+    """参数槽位来源（不含观测值；供作者审阅与审计）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    node_id: str
+    call_id: str = Field(default="", max_length=128)
+    source_key: str = Field(default="", max_length=64)
+    basis: str = Field(default="observed", max_length=32)
+    reason: str = Field(default="", max_length=200)
+
+
+class ModelPromotionEvidence(BaseModel):
+    """成功轨迹提炼的证据锚（不含 session/ref/token 等私有身份）。
+
+    ``model_fingerprint`` 是科学指纹锚：布局变化不改它；节点/边/参数/
+    能力变化后旧 receipt 不得继续覆盖新文档。该对象整体不参与科学指纹。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    trace_digest: str = Field(default="", max_length=64)
+    model_fingerprint: str = Field(default="", max_length=64)
+    registry_digest: str = Field(default="", max_length=64)
+    capability_registry_digest: str = Field(default="", max_length=64)
+    artifact_digests: Tuple[str, ...] = Field(default_factory=tuple)
+    capability_versions: Tuple[str, ...] = Field(default_factory=tuple)
+    validation_level: Literal["not_evaluated", "static", "original_replay", "transfer"] = "not_evaluated"
+    validation_receipt: str = Field(default="", max_length=64)
+    #: Map-product freshness keys from the existing completion dedup gate.
+    checked_revision: int = 0
+    render_seq: int = 0
+    rows_fingerprint: str = Field(default="", max_length=2048)
+    product_state_fingerprint: str = Field(default="", max_length=2048)
+    reusable_scope: str = Field(default="full_task", max_length=32)
+    omitted_call_ids: Tuple[str, ...] = Field(default_factory=tuple)
+    parameter_provenance: Tuple[ModelParameterProvenance, ...] = Field(default_factory=tuple)
+
+    @field_validator("artifact_digests", "capability_versions", "omitted_call_ids")
+    @classmethod
+    def _bounded_tuple(cls, v):
+        if len(v) > 32:
+            raise ValueError("evidence tuple exceeds 32 items")
+        return tuple(str(item)[:96] for item in v)
+
+    @field_validator("parameter_provenance")
+    @classmethod
+    def _bounded_provenance(cls, v):
+        if len(v) > 16:
+            raise ValueError("parameter provenance exceeds 16 items")
+        return tuple(v)
+
+
 class ModelDocument(BaseModel):
     """不可变作者模型契约 v1：模型只保存声明/版本/ref，不复制执行态。"""
 
@@ -268,6 +324,8 @@ class ModelDocument(BaseModel):
     output_node_ids: List[str] = Field(default_factory=list)
     layout: Dict[str, ModelLayoutPos] = Field(default_factory=dict)
     template_id: str = Field(default="", max_length=120)
+    #: 成功轨迹提炼的证据锚；纯审计/验证投影，不参与科学指纹。
+    evidence: Optional[ModelPromotionEvidence] = None
 
     @field_validator("params")
     @classmethod
@@ -332,6 +390,7 @@ class ModelDocument(BaseModel):
         """科学指纹输入（layout 显式剔除；键排序确定性）。"""
         payload = self.model_dump(mode="json")
         payload.pop("layout", None)
+        payload.pop("evidence", None)
         return json.dumps(payload, sort_keys=True, ensure_ascii=False,
                           separators=(",", ":"))
 
@@ -353,5 +412,7 @@ __all__ = [
     "ModelEdge",
     "ModelLayoutPos",
     "ModelSource",
+    "ModelParameterProvenance",
+    "ModelPromotionEvidence",
     "ModelDocument",
 ]
