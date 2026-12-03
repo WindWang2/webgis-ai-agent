@@ -23011,6 +23011,21 @@
     "title": "ModelDeleteResponse",
     "type": "object"
    },
+   "ModelDiffRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "base_document": {
+      "additionalProperties": true,
+      "title": "Base Document",
+      "type": "object"
+     }
+    },
+    "required": [
+     "base_document"
+    ],
+    "title": "ModelDiffRequest",
+    "type": "object"
+   },
    "ModelDraftResponse": {
     "additionalProperties": false,
     "properties": {
@@ -23029,6 +23044,68 @@
      "draft"
     ],
     "title": "ModelDraftResponse",
+    "type": "object"
+   },
+   "ModelDraftValidationRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "deadline_s": {
+      "default": 60.0,
+      "exclusiveMinimum": 0.0,
+      "maximum": 300.0,
+      "title": "Deadline S",
+      "type": "number"
+     },
+     "input_bindings": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "maxProperties": 16,
+      "title": "Input Bindings",
+      "type": "object"
+     },
+     "level": {
+      "default": "original_replay",
+      "pattern": "^(original_replay|transfer)$",
+      "title": "Level",
+      "type": "string"
+     },
+     "param_values": {
+      "additionalProperties": true,
+      "title": "Param Values",
+      "type": "object"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "ModelDraftValidationRequest",
+    "type": "object"
+   },
+   "ModelDraftValidationResponse": {
+    "additionalProperties": false,
+    "properties": {
+     "result": {
+      "additionalProperties": true,
+      "title": "Result",
+      "type": "object"
+     },
+     "success": {
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "result"
+    ],
+    "title": "ModelDraftValidationResponse",
     "type": "object"
    },
    "ModelExportResponse": {
@@ -23566,6 +23643,41 @@
      "mutation_revision"
     ],
     "title": "MutationApplyResponse",
+    "type": "object"
+   },
+   "NamedSceneRestoreRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "base_version": {
+      "minimum": 0.0,
+      "title": "Base Version",
+      "type": "integer"
+     },
+     "client_seq": {
+      "default": 0,
+      "minimum": 0.0,
+      "title": "Client Seq",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "base_version"
+    ],
+    "title": "NamedSceneRestoreRequest",
+    "type": "object"
+   },
+   "NamedSceneSaveRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "label": {
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "label"
+    ],
+    "title": "NamedSceneSaveRequest",
     "type": "object"
    },
    "NewVersionBody": {
@@ -24536,6 +24648,216 @@
      "has_more"
     ],
     "title": "Page[WorkflowSummary]",
+    "type": "object"
+   },
+   "PaneBinding": {
+    "additionalProperties": false,
+    "description": "窗格绑定：稳定 ``view_id`` + 来源引用 + 时相（refs-only）。",
+    "properties": {
+     "role": {
+      "enum": [
+       "baseline",
+       "comparee"
+      ],
+      "title": "Role",
+      "type": "string"
+     },
+     "schema_version": {
+      "const": "map_comparison.pane_binding.v1",
+      "default": "map_comparison.pane_binding.v1",
+      "title": "Schema Version",
+      "type": "string"
+     },
+     "source": {
+      "discriminator": {
+       "mapping": {
+        "candidate": "#/components/schemas/PaneSourceCandidate",
+        "checkpoint": "#/components/schemas/PaneSourceCheckpoint",
+        "current": "#/components/schemas/PaneSourceCurrent",
+        "history_anchor": "#/components/schemas/PaneSourceAnchor"
+       },
+       "propertyName": "kind"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/PaneSourceCurrent"
+       },
+       {
+        "$ref": "#/components/schemas/PaneSourceCandidate"
+       },
+       {
+        "$ref": "#/components/schemas/PaneSourceAnchor"
+       },
+       {
+        "$ref": "#/components/schemas/PaneSourceCheckpoint"
+       }
+      ],
+      "title": "Source"
+     },
+     "time": {
+      "discriminator": {
+       "mapping": {
+        "independent": "#/components/schemas/PaneTimeIndependent",
+        "linked": "#/components/schemas/PaneTimeLinked"
+       },
+       "propertyName": "mode"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/PaneTimeLinked"
+       },
+       {
+        "$ref": "#/components/schemas/PaneTimeIndependent"
+       }
+      ],
+      "title": "Time"
+     },
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id",
+     "role",
+     "source"
+    ],
+    "title": "PaneBinding",
+    "type": "object"
+   },
+   "PaneScene": {
+    "additionalProperties": false,
+    "description": "一侧窗格：绑定 + 族过滤（null = 该来源全部图层）。",
+    "properties": {
+     "binding": {
+      "$ref": "#/components/schemas/PaneBinding"
+     },
+     "family": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Family"
+     }
+    },
+    "required": [
+     "binding"
+    ],
+    "title": "PaneScene",
+    "type": "object"
+   },
+   "PaneSourceAnchor": {
+    "additionalProperties": false,
+    "properties": {
+     "anchor_id": {
+      "title": "Anchor Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "history_anchor",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "anchor_id"
+    ],
+    "title": "PaneSourceAnchor",
+    "type": "object"
+   },
+   "PaneSourceCandidate": {
+    "additionalProperties": false,
+    "properties": {
+     "candidate_id": {
+      "title": "Candidate Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "candidate",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "candidate_id"
+    ],
+    "title": "PaneSourceCandidate",
+    "type": "object"
+   },
+   "PaneSourceCheckpoint": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "const": "checkpoint",
+      "title": "Kind",
+      "type": "string"
+     },
+     "map_revision": {
+      "minimum": 0.0,
+      "title": "Map Revision",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "kind",
+     "map_revision"
+    ],
+    "title": "PaneSourceCheckpoint",
+    "type": "object"
+   },
+   "PaneSourceCurrent": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "const": "current",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "PaneSourceCurrent",
+    "type": "object"
+   },
+   "PaneTimeIndependent": {
+    "additionalProperties": false,
+    "properties": {
+     "frame_id": {
+      "title": "Frame Id",
+      "type": "string"
+     },
+     "mode": {
+      "const": "independent",
+      "title": "Mode",
+      "type": "string"
+     }
+    },
+    "required": [
+     "mode",
+     "frame_id"
+    ],
+    "title": "PaneTimeIndependent",
+    "type": "object"
+   },
+   "PaneTimeLinked": {
+    "additionalProperties": false,
+    "properties": {
+     "mode": {
+      "const": "linked",
+      "default": "linked",
+      "title": "Mode",
+      "type": "string"
+     }
+    },
+    "title": "PaneTimeLinked",
     "type": "object"
    },
    "PaperScaleApplyBody": {
@@ -31959,6 +32281,68 @@
     "title": "RemoveLayerBody",
     "type": "object"
    },
+   "RenderObservation": {
+    "additionalProperties": false,
+    "description": "渲染观测：reconcile 落定后前端上报（「指令已解析 ≠ 已渲染」三态的最后一态）。",
+    "properties": {
+     "applied_fingerprint": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Applied Fingerprint"
+     },
+     "applied_frame": {
+      "anyOf": [
+       {
+        "maxLength": 96,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Applied Frame"
+     },
+     "code": {
+      "anyOf": [
+       {
+        "maxLength": 48,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Code"
+     },
+     "rendered": {
+      "title": "Rendered",
+      "type": "boolean"
+     },
+     "seq": {
+      "default": 0,
+      "minimum": 0.0,
+      "title": "Seq",
+      "type": "integer"
+     },
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id",
+     "rendered"
+    ],
+    "title": "RenderObservation",
+    "type": "object"
+   },
    "ReorderLayersBody": {
     "properties": {
      "client_mutation_id": {
@@ -32249,6 +32633,70 @@
      }
     },
     "title": "RetireRequest",
+    "type": "object"
+   },
+   "ReusableModelQuery": {
+    "additionalProperties": false,
+    "properties": {
+     "query": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Query",
+      "type": "string"
+     },
+     "required_roles": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Required Roles",
+      "type": "array"
+     }
+    },
+    "title": "ReusableModelQuery",
+    "type": "object"
+   },
+   "ReusableModelResponse": {
+    "additionalProperties": false,
+    "properties": {
+     "ambiguous": {
+      "default": false,
+      "title": "Ambiguous",
+      "type": "boolean"
+     },
+     "models": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "reason": {
+      "default": "",
+      "title": "Reason",
+      "type": "string"
+     },
+     "rejected": {
+      "items": {
+       "additionalProperties": {
+        "type": "string"
+       },
+       "type": "object"
+      },
+      "title": "Rejected",
+      "type": "array"
+     },
+     "success": {
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "models"
+    ],
+    "title": "ReusableModelResponse",
     "type": "object"
    },
    "RevalidateRequest": {
@@ -33597,6 +34045,105 @@
     "title": "ScenarioLockRequest",
     "type": "object"
    },
+   "SceneSyncRequest": {
+    "additionalProperties": false,
+    "description": "Wire request: the client supplies its known scene version and sequence.",
+    "properties": {
+     "active_pane": {
+      "anyOf": [
+       {
+        "enum": [
+         "left",
+         "right"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Active Pane"
+     },
+     "base_version": {
+      "minimum": 0.0,
+      "title": "Base Version",
+      "type": "integer"
+     },
+     "client_seq": {
+      "minimum": 0.0,
+      "title": "Client Seq",
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "side-by-side",
+       "swipe"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "left": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PaneScene"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "renders": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/RenderObservation"
+      },
+      "title": "Renders",
+      "type": "object"
+     },
+     "right": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PaneScene"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "schema_version": {
+      "const": "map_comparison.scene.v1",
+      "default": "map_comparison.scene.v1",
+      "title": "Schema Version",
+      "type": "string"
+     },
+     "selection": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SelectionAttribution"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sync": {
+      "$ref": "#/components/schemas/SyncDims"
+     },
+     "viewport": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/ViewportObservation"
+      },
+      "title": "Viewport",
+      "type": "object"
+     }
+    },
+    "required": [
+     "kind",
+     "base_version",
+     "client_seq"
+    ],
+    "title": "SceneSyncRequest",
+    "type": "object"
+   },
    "ScopeParams": {
     "description": "任务范围 + 角色需求（工具面同参数语义）。",
     "properties": {
@@ -33746,6 +34293,45 @@
      "query"
     ],
     "title": "SearchRequest",
+    "type": "object"
+   },
+   "SelectionAttribution": {
+    "additionalProperties": false,
+    "description": "窗格内最近一次用户选择的归属（引用 selection-store revision，不复制 id 集）。",
+    "properties": {
+     "artifact_ref": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Artifact Ref"
+     },
+     "layer_id": {
+      "default": "",
+      "maxLength": 128,
+      "title": "Layer Id",
+      "type": "string"
+     },
+     "selection_revision": {
+      "minimum": 0.0,
+      "title": "Selection Revision",
+      "type": "integer"
+     },
+     "view_id": {
+      "title": "View Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "view_id",
+     "selection_revision"
+    ],
+    "title": "SelectionAttribution",
     "type": "object"
    },
    "SelectionFeaturesPageResponse": {
@@ -38392,6 +38978,38 @@
     "title": "SymbolBindingReceipt",
     "type": "object"
    },
+   "SyncDims": {
+    "additionalProperties": false,
+    "properties": {
+     "bearing": {
+      "default": true,
+      "title": "Bearing",
+      "type": "boolean"
+     },
+     "pan": {
+      "default": true,
+      "title": "Pan",
+      "type": "boolean"
+     },
+     "pitch": {
+      "default": true,
+      "title": "Pitch",
+      "type": "boolean"
+     },
+     "time": {
+      "default": true,
+      "title": "Time",
+      "type": "boolean"
+     },
+     "zoom": {
+      "default": true,
+      "title": "Zoom",
+      "type": "boolean"
+     }
+    },
+    "title": "SyncDims",
+    "type": "object"
+   },
    "TableArtifactResponse": {
     "description": "GET /chat/sessions/{session_id}/table-artifacts/{ref_id} 响应。",
     "examples": [
@@ -39448,6 +40066,125 @@
      "rules"
     ],
     "title": "TopologyDeclaration",
+    "type": "object"
+   },
+   "TracePromotionCreateRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "confirm_reuse": {
+      "default": false,
+      "title": "Confirm Reuse",
+      "type": "boolean"
+     },
+     "model_slug": {
+      "default": "",
+      "maxLength": 40,
+      "minLength": 3,
+      "title": "Model Slug",
+      "type": "string"
+     },
+     "name": {
+      "default": "",
+      "maxLength": 120,
+      "title": "Name",
+      "type": "string"
+     },
+     "preview_digest": {
+      "default": "",
+      "maxLength": 129,
+      "title": "Preview Digest",
+      "type": "string"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "turn_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Turn Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id",
+     "turn_id"
+    ],
+    "title": "TracePromotionCreateRequest",
+    "type": "object"
+   },
+   "TracePromotionPreviewRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "default": "",
+      "maxLength": 120,
+      "title": "Name",
+      "type": "string"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "turn_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Turn Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id",
+     "turn_id"
+    ],
+    "title": "TracePromotionPreviewRequest",
+    "type": "object"
+   },
+   "TracePromotionResponse": {
+    "additionalProperties": false,
+    "properties": {
+     "draft": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Draft"
+     },
+     "idempotent_reuse": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Idempotent Reuse"
+     },
+     "preview": {
+      "additionalProperties": true,
+      "title": "Preview",
+      "type": "object"
+     },
+     "success": {
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "preview"
+    ],
+    "title": "TracePromotionResponse",
     "type": "object"
    },
    "TrajectoryApplyRequest": {
@@ -40785,6 +41522,37 @@
     "title": "VersionResponse",
     "type": "object"
    },
+   "ViewportObservation": {
+    "additionalProperties": false,
+    "description": "窗格相机落定后的有界范围观测（bbox + zoom；非分析授权）。",
+    "properties": {
+     "bbox": {
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "title": "Bbox",
+      "type": "array"
+     },
+     "seq": {
+      "default": 0,
+      "minimum": 0.0,
+      "title": "Seq",
+      "type": "integer"
+     },
+     "zoom": {
+      "title": "Zoom",
+      "type": "number"
+     }
+    },
+    "required": [
+     "bbox",
+     "zoom"
+    ],
+    "title": "ViewportObservation",
+    "type": "object"
+   },
    "VisualEvidenceListResponse": {
     "properties": {
      "evidence": {
@@ -41442,6 +42210,33 @@
     "title": "WorkerRequest",
     "type": "object"
    },
+   "WorkflowCompileResponse": {
+    "properties": {
+     "estimate": {
+      "additionalProperties": true,
+      "title": "Estimate",
+      "type": "object"
+     },
+     "warnings": {
+      "items": {
+       "additionalProperties": {
+        "type": "string"
+       },
+       "type": "object"
+      },
+      "title": "Warnings",
+      "type": "array"
+     },
+     "workflow": {
+      "$ref": "#/components/schemas/WorkflowResponse"
+     }
+    },
+    "required": [
+     "workflow"
+    ],
+    "title": "WorkflowCompileResponse",
+    "type": "object"
+   },
    "WorkflowCreate": {
     "additionalProperties": false,
     "properties": {
@@ -41494,6 +42289,48 @@
      "graph_spec"
     ],
     "title": "WorkflowCreate",
+    "type": "object"
+   },
+   "WorkflowFromSessionRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "turn_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "可选：只编译指定 turn 的成功调用（缺省全会话）",
+      "title": "Turn Ids"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "WorkflowFromSessionRequest",
     "type": "object"
    },
    "WorkflowGraphSpec": {
@@ -42276,6 +43113,60 @@
      "updated_at"
     ],
     "title": "WorkflowSummary",
+    "type": "object"
+   },
+   "WorkflowUpdateRequest": {
+    "additionalProperties": false,
+    "description": "编辑器保存（PUT）。字段缺省 = 不修改；graph 变更由 service 发布新修订。",
+    "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "maxLength": 16000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "graph_spec": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/WorkflowGraphSpec"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "inputs_schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Inputs Schema"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "title": "WorkflowUpdateRequest",
     "type": "object"
    },
    "WorkspaceDescribeResponse": {
@@ -53986,6 +54877,685 @@
     "tags": [
      "AI对话",
      "对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/map-comparison/anchors/{anchor_id}": {
+   "get": {
+    "description": "Return an owned anchor camera plus revision/data-pin verification.",
+    "operationId": "get_anchor_binding_api_v1_chat_sessions__session_id__map_comparison_anchors__anchor_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "anchor_id",
+      "required": true,
+      "schema": {
+       "title": "Anchor Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Anchor Binding Api V1 Chat Sessions  Session Id  Map Comparison Anchors  Anchor Id  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Anchor Binding",
+    "tags": [
+     "AI对话",
+     "AI对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/preview": {
+   "get": {
+    "description": "候选只读预览：分支当前 MapSpec + 状态/漂移/影响分级（零突变）。",
+    "operationId": "get_candidate_preview_api_v1_chat_sessions__session_id__map_comparison_candidates__candidate_id__preview_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "candidate_id",
+      "required": true,
+      "schema": {
+       "title": "Candidate Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Candidate Preview Api V1 Chat Sessions  Session Id  Map Comparison Candidates  Candidate Id  Preview Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Candidate Preview",
+    "tags": [
+     "AI对话",
+     "AI对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/refs/{ref_id}": {
+   "get": {
+    "description": "受约束 ref 读取：仅限被该候选当前分支 MapSpec 引用的数据。\n\n与 ``/layers/data/{ref_id}`` 同款预算/序列化/ETag 纪律；授权来自父会话\n所有权 + 引用关系核对（分支会话没有客户端持有的 owner token）。",
+    "operationId": "get_candidate_ref_api_v1_chat_sessions__session_id__map_comparison_candidates__candidate_id__refs__ref_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "candidate_id",
+      "required": true,
+      "schema": {
+       "title": "Candidate Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "ref_id",
+      "required": true,
+      "schema": {
+       "title": "Ref Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Candidate Ref",
+    "tags": [
+     "AI对话",
+     "AI对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/map-comparison/checkpoints/{revision}/spec": {
+   "get": {
+    "description": "Return real historical bytes only when the referenced checkpoint is readable.",
+    "operationId": "get_checkpoint_spec_api_v1_chat_sessions__session_id__map_comparison_checkpoints__revision__spec_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "revision",
+      "required": true,
+      "schema": {
+       "title": "Revision",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Checkpoint Spec Api V1 Chat Sessions  Session Id  Map Comparison Checkpoints  Revision  Spec Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Checkpoint Spec",
+    "tags": [
+     "AI对话",
+     "AI对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/map-comparison/scene": {
+   "delete": {
+    "description": "Close idempotently; absence is already closed and reveals nothing.",
+    "operationId": "delete_scene_api_v1_chat_sessions__session_id__map_comparison_scene_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Delete Scene Api V1 Chat Sessions  Session Id  Map Comparison Scene Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Scene",
+    "tags": [
+     "AI对话",
+     "AI对话"
+    ]
+   },
+   "put": {
+    "description": "CAS-replace the refs-only scene and return per-pane verification.",
+    "operationId": "sync_scene_api_v1_chat_sessions__session_id__map_comparison_scene_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SceneSyncRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Sync Scene Api V1 Chat Sessions  Session Id  Map Comparison Scene Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Sync Scene",
+    "tags": [
+     "AI对话",
+     "AI对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/map-comparison/scenes": {
+   "get": {
+    "description": "List only this session's valid named scenes.",
+    "operationId": "get_named_scenes_api_v1_chat_sessions__session_id__map_comparison_scenes_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Named Scenes Api V1 Chat Sessions  Session Id  Map Comparison Scenes Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Named Scenes",
+    "tags": [
+     "AI对话",
+     "AI对话"
+    ]
+   },
+   "post": {
+    "description": "Save the active layout with bounded data-version pins.",
+    "operationId": "post_named_scene_api_v1_chat_sessions__session_id__map_comparison_scenes_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NamedSceneSaveRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Post Named Scene Api V1 Chat Sessions  Session Id  Map Comparison Scenes Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Post Named Scene",
+    "tags": [
+     "AI对话",
+     "AI对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/map-comparison/scenes/{scene_ref_id}/restore": {
+   "post": {
+    "description": "Revalidate and restore a named scene through the same CAS writer.",
+    "operationId": "restore_scene_api_v1_chat_sessions__session_id__map_comparison_scenes__scene_ref_id__restore_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "scene_ref_id",
+      "required": true,
+      "schema": {
+       "title": "Scene Ref Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NamedSceneRestoreRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Restore Scene Api V1 Chat Sessions  Session Id  Map Comparison Scenes  Scene Ref Id  Restore Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Restore Scene",
+    "tags": [
+     "AI对话",
+     "AI对话"
     ]
    }
   },
@@ -84751,6 +86321,71 @@
     ]
    }
   },
+  "/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/diff": {
+   "post": {
+    "operationId": "diff_model_api_v1_model_authoring_projects__project_id__models__model_slug__diff_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "model_slug",
+      "required": true,
+      "schema": {
+       "title": "Model Slug",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ModelDiffRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Diff Model",
+    "tags": [
+     "Model Authoring / 模型构建器",
+     "Model Authoring"
+    ]
+   }
+  },
   "/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/export": {
    "get": {
     "operationId": "export_model_api_v1_model_authoring_projects__project_id__models__model_slug__export_get",
@@ -85009,6 +86644,295 @@
      }
     ],
     "summary": "Validate Model",
+    "tags": [
+     "Model Authoring / 模型构建器",
+     "Model Authoring"
+    ]
+   }
+  },
+  "/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/validate-execution": {
+   "post": {
+    "operationId": "validate_draft_execution_api_v1_model_authoring_projects__project_id__models__model_slug__validate_execution_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "model_slug",
+      "required": true,
+      "schema": {
+       "title": "Model Slug",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ModelDraftValidationRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ModelDraftValidationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Validate Draft Execution",
+    "tags": [
+     "Model Authoring / 模型构建器",
+     "Model Authoring"
+    ]
+   }
+  },
+  "/api/v1/model-authoring/projects/{project_id}/reusable-models": {
+   "post": {
+    "operationId": "find_reusable_models_api_v1_model_authoring_projects__project_id__reusable_models_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReusableModelQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReusableModelResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Find Reusable Models",
+    "tags": [
+     "Model Authoring / 模型构建器",
+     "Model Authoring"
+    ]
+   }
+  },
+  "/api/v1/model-authoring/projects/{project_id}/trace-promotions/drafts": {
+   "post": {
+    "operationId": "create_draft_from_trace_api_v1_model_authoring_projects__project_id__trace_promotions_drafts_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TracePromotionCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TracePromotionResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Draft From Trace",
+    "tags": [
+     "Model Authoring / 模型构建器",
+     "Model Authoring"
+    ]
+   }
+  },
+  "/api/v1/model-authoring/projects/{project_id}/trace-promotions/preview": {
+   "post": {
+    "operationId": "preview_trace_promotion_api_v1_model_authoring_projects__project_id__trace_promotions_preview_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TracePromotionPreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TracePromotionResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Preview Trace Promotion",
     "tags": [
      "Model Authoring / 模型构建器",
      "Model Authoring"
@@ -90493,6 +92417,205 @@
     "tags": [
      "项目工作区",
      "Project Workspace"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/from-session": {
+   "post": {
+    "description": "会话成功工具调用轨迹 → Workflow 草稿 + 估验/校验结果。",
+    "operationId": "compile_workflow_from_session_api_v1_projects__project_id__workflows_from_session_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WorkflowFromSessionRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkflowCompileResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Compile Workflow From Session",
+    "tags": [
+     "Workflow Compiler（会话轨迹 → 工作流草稿）",
+     "workflow-compiler"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}": {
+   "get": {
+    "description": "编辑器加载：单 Workflow 全量（含 graph_spec；列表投影不含）。",
+    "operationId": "get_workflow_detail_api_v1_projects__project_id__workflows__workflow_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkflowResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Workflow Detail",
+    "tags": [
+     "Workflow Compiler（会话轨迹 → 工作流草稿）",
+     "workflow-compiler"
+    ]
+   },
+   "put": {
+    "description": "编辑器保存：字段缺省不修改；graph 变更发布新修订（INV-REV2）。",
+    "operationId": "update_workflow_draft_api_v1_projects__project_id__workflows__workflow_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WorkflowUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkflowResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Update Workflow Draft",
+    "tags": [
+     "Workflow Compiler（会话轨迹 → 工作流草稿）",
+     "workflow-compiler"
     ]
    }
   },

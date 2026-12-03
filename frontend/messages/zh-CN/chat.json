@@ -154,7 +154,9 @@
     "revise": "修改",
     "cancel": "取消",
     "nameSeparator": "、",
-    "execute": "执行计划"
+    "execute": "执行计划",
+    "solidify": "固化为工作流",
+    "solidifyBusy": "编译中…"
   },
   "clarify": {
     "title": "需要确认",

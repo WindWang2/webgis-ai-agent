@@ -346,6 +346,7 @@ export const JOURNEYS: JourneyEntry[] = [
     modes: ['mock'],
     owner: 'goal-gis-task-to-model-evolution',
   },
+  { id: 'j62', file: 'journeys/j62-workflow-editor.journey.ts', title: '工作流编辑器：打开编译草稿→画布 ≥2 节点→保存成功提示（mock 档；ADR-0317）', smoke: true, modes: ['mock'], owner: 'p4-workflow-orchestrator' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

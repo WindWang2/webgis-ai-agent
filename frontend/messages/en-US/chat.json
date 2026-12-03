@@ -154,7 +154,9 @@
     "revise": "Revise",
     "cancel": "Cancel",
     "nameSeparator": ", ",
-    "execute": "Execute plan"
+    "execute": "Execute plan",
+    "solidify": "Save as workflow",
+    "solidifyBusy": "Compiling…"
   },
   "clarify": {
     "title": "Need your input",

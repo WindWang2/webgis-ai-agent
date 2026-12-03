@@ -53,8 +53,8 @@ describe('print-layout author-context JSON contracts (F-FE-03)', () => {
       text: async () => JSON.stringify({ detail: 'invalid' }),
       headers: new Headers(),
     });
-    const prev = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'development';
+    // NODE_ENV 在 next-env 类型里是 readonly —— 用 vitest 环境桩改写。
+    vi.stubEnv('NODE_ENV', 'development');
     try {
       await postAuthorContext(ctx, {
         pageId: 'page-1',
@@ -66,7 +66,7 @@ describe('print-layout author-context JSON contracts (F-FE-03)', () => {
       const joined = errorSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
       expect(joined).toContain('failed to publish author context');
     } finally {
-      process.env.NODE_ENV = prev;
+      vi.unstubAllEnvs();
       errorSpy.mockRestore();
     }
   });

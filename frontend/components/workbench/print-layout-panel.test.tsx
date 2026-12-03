@@ -87,7 +87,7 @@ beforeEach(() => {
   mocked(postPropose).mockResolvedValue({ success: true, status: 'validated' } as never);
   mocked(postApply).mockResolvedValue({ success: true, committed: true, mutation_revision: 6 } as never);
   mocked(postPreview).mockResolvedValue({ success: true, svg: '<svg />', plan_source: 'draft' } as never);
-  mocked(postAuthorContext).mockImplementation(() => undefined);
+  mocked(postAuthorContext).mockImplementation(async () => undefined);
 });
 
 afterEach(() => {

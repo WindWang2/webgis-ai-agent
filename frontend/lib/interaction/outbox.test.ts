@@ -156,7 +156,7 @@ describe('interaction outbox · 批量与合并', () => {
     const sent = h.fetchCalls[0].body.events;
     expect(sent).toHaveLength(3);
     const byOrigin = Object.fromEntries(
-      sent.map((e: { payload: Record<string, unknown> }) => [e.payload['origin'], e.client_seq]),
+      sent.map((e: { payload: Record<string, unknown>; client_seq: number }) => [e.payload['origin'], e.client_seq]),
     );
     expect(byOrigin['user']).toBe(4);   // 同 origin 内最新胜出
     expect(byOrigin['restore']).toBe(2); // restore 事实未被覆盖

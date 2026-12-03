@@ -187,6 +187,9 @@ export const createUiSlice: StateCreator<HudState, [], [], Partial<HudState>> = 
   // #558: 项目 tab 选择的镜像（chat 请求携带 project_id 的 producer）。
   activeProjectId: null as string | null,
   setActiveProjectId: (projectId) => set({ activeProjectId: projectId }),
+  // ADR-0317: 「固化为工作流」桥（一次性消费，workspace hook 读后即清）。
+  workflowEditorRequest: null as { projectId: string; workflowId: string } | null,
+  setWorkflowEditorRequest: (request) => set({ workflowEditorRequest: request }),
 
   /* ─── v2 Panel Visibility ─── */
   hudOpen: false,

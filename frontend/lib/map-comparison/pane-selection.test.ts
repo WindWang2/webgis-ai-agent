@@ -177,7 +177,9 @@ describe('sourceIdentityOf / invalidate', () => {
   it('身份只来自真实 ref + revision；名称/层 id 不替代', () => {
     expect(sourceIdentityOf(SOURCES, 'schools')).toBe('ref:schools@3');
     expect(sourceIdentityOf({ x: { ref_id: 'ref:x' } }, 'x')).toBeNull();
-    expect(sourceIdentityOf({ x: { url: 'https://example.test/x' } }, 'x')).toBeNull();
+    // 无 ref/revision 的伪源（url 形态）必须识别不出身份——类型层不允许该
+    // 形状，用 cast 表达「运行时可能出现的越界输入」。
+    expect(sourceIdentityOf({ x: { url: 'https://example.test/x' } as unknown as { ref_id?: string } }, 'x')).toBeNull();
     expect(sourceIdentityOf(SOURCES, 'missing')).toBeNull();
   });
 

@@ -23,6 +23,10 @@ import { AnalysisGraphPanel } from '@/components/agent/analysis-graph-panel';
 import type { SessionPlanViewState } from '@/lib/session/session-plan-delta';
 import { InlineNotice } from '@/components/shared/inline-notice';
 import { apiFetch } from '@/lib/api/transport';
+import {
+  solidifySessionToEditor,
+  workflowEditorEnabled,
+} from '@/lib/workflow/workflow-compiler';
 import { consumePendingLocate } from '@/lib/search/locate';
 import {
   agentRuntimeLabel,
@@ -247,6 +251,20 @@ const ChatMessageItem = memo(function ChatMessageItem({
 }) {
 const t = useT();
   const locale = useLocale();
+  // ADR-0317：会话轨迹 → 工作流草稿（编译成功经 store 桥打开项目 tab 编辑器）。
+  const activeProjectId = useHudStore((s) => s.activeProjectId);
+  const [solidifyBusy, setSolidifyBusy] = useState(false);
+  const handleSolidifyWorkflow = useCallback(async () => {
+    if (!sessionId || !activeProjectId || solidifyBusy) return;
+    setSolidifyBusy(true);
+    try {
+      await solidifySessionToEditor(activeProjectId, sessionId);
+    } catch {
+      /* 编译失败不打断对话流：入口按钮回落为可重试状态 */
+    } finally {
+      setSolidifyBusy(false);
+    }
+  }, [sessionId, activeProjectId, solidifyBusy]);
   const isUser = msg.role === 'user';
   const time = (mounted && msg.timestamp)
     ? new Date(msg.timestamp).toLocaleTimeString(locale, {
@@ -397,6 +415,15 @@ const t = useT();
                 onApprove={(pid) => onPlanAction?.(pid, 'approve')}
                 onRevise={(pid) => onPlanAction?.(pid, 'revise')}
                 onReject={(pid) => onPlanAction?.(pid, 'reject')}
+                onSolidify={
+                  workflowEditorEnabled() && sessionId && activeProjectId
+                    ? () => {
+                        void handleSolidifyWorkflow();
+                      }
+                    : undefined
+                }
+                solidifyBusy={solidifyBusy}
+                solidifyDisabled={!sessionId || !activeProjectId}
               />
             )}
             {msg.clarification && (
