@@ -4,7 +4,6 @@ These contracts cover the registered callable's normal return. Registry-owned
 exception envelopes are a separate layer; the scientific callables must keep
 raising their existing errors, not reject valid data to meet an output budget.
 """
-import asyncio
 from copy import deepcopy
 import json
 

@@ -85,10 +85,24 @@ def client(monkeypatch):
         return None
 
     monkeypatch.setattr(MR, "_authorize_project_write", _allow)
+    from app.services import org_quota
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def _admission(user):
+        yield "default"
+
+    async def _enforce(user):
+        return "default"
+
+    monkeypatch.setattr(org_quota, "serialized_admission", _admission)
+    monkeypatch.setattr(org_quota, "enforce_for_principal", _enforce)
     from app.core.auth import get_current_user
     from app.main import app
 
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice"}
+    # 声明式写 scope 门禁（F-SEC-01）按角色推导 scope：无 role 会退到
+    # viewer（无 gis:write）→ 所有写端点 403。写路径测试用 editor。
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "role": "editor"}
     with TestClient(app, raise_server_exceptions=False) as c:
         yield c
     app.dependency_overrides.pop(get_current_user, None)
@@ -187,3 +201,185 @@ def test_capabilities_catalog(client):
     assert "buffer" in body["transform_ops"]
     assert "facility" in body["data_roles"]
     assert isinstance(body["capabilities"], list)
+
+
+def test_trace_promotion_preview_and_draft_routes(client, monkeypatch):
+    import app.api.routes.geocompute as GC
+    import app.services.model_authoring.service as MS
+
+    def _allow_session(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(GC, "_authorize_session_write_sync", _allow_session)
+    svc = MS.get_service()
+    preview = {
+        "eligible": True,
+        "document": _doc_payload("轨迹模型"),
+        "findings": [],
+        "trace_digest": "a" * 64,
+        "evidence": {"validation_level": "not_evaluated"},
+        "idempotency_key": "tp_x",
+        "reusable_scope": "full_task",
+        "omitted_call_ids": [],
+    }
+
+    async def _preview(**kwargs):
+        assert kwargs["session_id"] == "sess-1" and kwargs["turn_id"] == "turn-1"
+        return preview
+
+    async def _validate(**kwargs):
+        assert kwargs["confirm_reuse"] is True
+        assert kwargs["preview_digest"] == f"{'a' * 64}:fp"
+        draft = {
+            "id": "d1", "project_id": "p1", "model_slug": "trace_model",
+            "name": "轨迹模型", "description": "", "document": _doc_payload("轨迹模型"),
+            "revision_no": 1, "document_fingerprint": "fp", "source_kind": "successful_trace",
+            "source_ref": "a" * 64, "template_id": "",
+            "latest_published_package_id": "", "latest_published_version": "",
+            "created_by": "alice", "created_at": "", "updated_at": "",
+        }
+        return {"draft": draft, "preview": preview, "idempotent_reuse": False}
+
+    monkeypatch.setattr(svc, "preview_trace_promotion", _preview)
+    monkeypatch.setattr(svc, "create_draft_from_trace", _validate)
+    r = client.post(
+        "/api/v1/model-authoring/projects/p1/trace-promotions/preview",
+        json={"session_id": "sess-1", "turn_id": "turn-1"}, headers=_AUTH)
+    assert r.status_code == 200, r.text
+    assert r.json()["preview"]["eligible"] is True
+    r2 = client.post(
+        "/api/v1/model-authoring/projects/p1/trace-promotions/drafts",
+        json={"session_id": "sess-1", "turn_id": "turn-1",
+              "model_slug": "trace_model", "confirm_reuse": True,
+              "preview_digest": f"{'a' * 64}:fp"}, headers=_AUTH)
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["draft"]["source_kind"] == "successful_trace"
+
+
+def test_draft_execution_validation_and_reusable_query_routes(client, monkeypatch):
+    import app.api.routes.geocompute as GC
+    import app.services.model_authoring.service as MS
+
+    def _allow_session(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(GC, "_authorize_session_write_sync", _allow_session)
+    svc = MS.get_service()
+
+    async def _validate(**kwargs):
+        assert kwargs["level"] == "transfer"
+        return {"ok": True, "level": "transfer", "validation_receipt": "r" * 64,
+                "package_id": "umodel_validation_x", "package_fingerprint": "fp",
+                "instance_id": "wi-1", "run": {"status": "succeeded"},
+                "bindings": {}, "nodes": []}
+
+    async def _find(**kwargs):
+        assert kwargs["required_roles"] == ["subject"]
+        return {"matches": [{"model_slug": "m1", "name": "M1"}],
+                "rejected": [], "ambiguous": False, "reason": "matched"}
+
+    monkeypatch.setattr(svc, "validate_draft_execution", _validate)
+    monkeypatch.setattr(svc, "find_reusable_models", _find)
+    r = client.post(
+        "/api/v1/model-authoring/projects/p1/models/m1/validate-execution",
+        json={"session_id": "sess-1", "level": "transfer"}, headers=_AUTH)
+    assert r.status_code == 200, r.text
+    assert r.json()["result"]["ok"] is True
+    r2 = client.post(
+        "/api/v1/model-authoring/projects/p1/reusable-models",
+        json={"query": "school", "required_roles": ["subject"]}, headers=_AUTH)
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["models"][0]["model_slug"] == "m1"
+
+
+def test_trace_promotion_project_auth_precedes_service(client, monkeypatch):
+    from fastapi import HTTPException
+    import app.api.routes.model_authoring as MR
+    import app.services.model_authoring.service as MS
+
+    async def _deny(project_id, user):
+        raise HTTPException(status_code=403, detail="Project forbidden")
+
+    called = False
+
+    async def _preview(**kwargs):
+        nonlocal called
+        called = True
+        return {}
+
+    monkeypatch.setattr(MR, "_authorize_project_write", _deny)
+    monkeypatch.setattr(MS.get_service(), "preview_trace_promotion", _preview)
+    response = client.post(
+        "/api/v1/model-authoring/projects/p1/trace-promotions/preview",
+        json={"session_id": "sess-1", "turn_id": "turn-1"}, headers=_AUTH)
+    assert response.status_code == 403
+    assert called is False
+
+
+def test_trace_promotion_session_auth_precedes_service(client, monkeypatch):
+    from fastapi import HTTPException
+    import app.api.routes.geocompute as GC
+    import app.services.model_authoring.service as MS
+
+    async def _allow_project(project_id, user):
+        return None
+
+    def _deny_session(*args, **kwargs):
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    called = False
+
+    async def _preview(**kwargs):
+        nonlocal called
+        called = True
+        return {}
+
+    monkeypatch.setattr(GC, "_authorize_session_write_sync", _deny_session)
+    monkeypatch.setattr(MS.get_service(), "preview_trace_promotion", _preview)
+    response = client.post(
+        "/api/v1/model-authoring/projects/p1/trace-promotions/preview",
+        json={"session_id": "sess-1", "turn_id": "turn-1"}, headers=_AUTH)
+    assert response.status_code == 404
+    assert called is False
+
+
+def test_trace_source_is_immutable_through_rest(client, monkeypatch):
+    import app.services.model_authoring.service as MS
+    from app.services.model_authoring.service import ModelAuthoringError
+
+    async def _validate(**kwargs):
+        raise ModelAuthoringError("SOURCE_IMMUTABLE", "trace provenance is immutable")
+
+    monkeypatch.setattr(MS.get_service(), "update_document", _validate)
+    response = client.put(
+        "/api/v1/model-authoring/projects/p1/models/m1",
+        json={"document": _doc_payload(), "expected_revision": 1}, headers=_AUTH)
+    assert response.status_code == 409
+    assert response.json()["data"]["code"] == "SOURCE_IMMUTABLE"
+
+
+@pytest.mark.parametrize("code,status", [
+    ("REVISION_CONFLICT", 409),
+    ("REF_TOO_LONG", 422),
+])
+def test_validation_domain_errors_keep_typed_http_contract(client, monkeypatch, code, status):
+    import app.api.routes.geocompute as GC
+    import app.services.model_authoring.service as MS
+    from app.services.model_authoring.bindings import BindingError
+    from app.services.model_authoring.service import ModelAuthoringError
+
+    def _allow_session(*args, **kwargs):
+        return None
+
+    async def _validate(**kwargs):
+        if code == "REF_TOO_LONG":
+            raise BindingError(code, "typed validation failure")
+        raise ModelAuthoringError(code, "typed validation failure")
+
+    monkeypatch.setattr(GC, "_authorize_session_write_sync", _allow_session)
+    monkeypatch.setattr(MS.get_service(), "validate_draft_execution", _validate)
+    response = client.post(
+        "/api/v1/model-authoring/projects/p1/models/m1/validate-execution",
+        json={"session_id": "sess-1", "level": "original_replay"}, headers=_AUTH)
+    assert response.status_code == status
+    assert response.json()["data"]["code"] == code

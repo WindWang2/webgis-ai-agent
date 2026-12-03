@@ -255,8 +255,6 @@ def apply_declared_write_scopes(app, *, matrix_path=None) -> int:
     使用 HTTP 中间件而不是改写共享 ``APIRoute`` 对象，这样单测里自行
     ``include_router`` 的裸 FastAPI() 不会被主应用 import 污染。
     """
-    from starlette.middleware.base import BaseHTTPMiddleware
-
     matrix = load_endpoint_scope_matrix(matrix_path)
     route_entries = _compile_route_entries(list(iter_api_routes(app.routes)))
     app.add_middleware(
@@ -324,7 +322,6 @@ async def _resolve_request_user(request):
         creds = HTTPAuthorizationCredentials(
             scheme="Bearer", credentials=header.split(" ", 1)[1],
         )
-    get_db = overrides.get(None)
     from app.core.database import get_async_db
 
     db_factory = overrides.get(get_async_db, get_async_db)

@@ -100,8 +100,6 @@ def test_medoid_nan_and_guards():
 
 def test_medoid_tool_wrapper():
     """工具面：4D 内联 payload + 证据块 + 4M 内联守卫。"""
-    import asyncio
-
     from app.tools.registry import ToolRegistry
     from app.tools.remote_sensing import register_rs_tools
 

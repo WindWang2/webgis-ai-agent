@@ -110,9 +110,8 @@ describe('BivariateReliabilityPanel', () => {
 
   it('loads the strong source anchor and field profile', async () => {
     render(<BivariateReliabilityPanel layerId="L1" />);
-    await waitFor(() => {
-      expect(screen.getByTestId('g41-authoring-panel')).toBeInTheDocument();
-    });
+    // 等表单出现（inspect 已完成）再断言数据，避免慢负载下读到 loading 态。
+    expect(await screen.findByTestId('g41-bivariate-form')).toBeInTheDocument();
     expect(screen.getByText(/rev 3/)).toBeInTheDocument();
     expect(screen.getByTestId('g41-bivariate-form')).toBeInTheDocument();
     expect(screen.getByLabelText('bivariateReliability.axisA')).toBeInTheDocument();

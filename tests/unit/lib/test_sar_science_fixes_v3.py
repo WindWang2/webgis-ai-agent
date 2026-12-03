@@ -16,8 +16,6 @@
   （MPC-0392 / ESA-RS-CLI-52-0946）+ 可选 input_domain 显式量纲声明
   （auto 缺省行为逐位不变；全正 dB 场 + domain=db → 类型化拒绝）。
 """
-import asyncio
-
 import numpy as np
 import pytest
 

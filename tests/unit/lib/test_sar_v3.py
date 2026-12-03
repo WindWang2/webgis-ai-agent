@@ -22,7 +22,6 @@
 - 注册表：validate()（sar.* 前缀零 issue）、parity 门零 issue、
   契约 v2 枚举/版本、能力映射；工具 schema + 证据块。
 """
-import asyncio
 import math
 
 import numpy as np
