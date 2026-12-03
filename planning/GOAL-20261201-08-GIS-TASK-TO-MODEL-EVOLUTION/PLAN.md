@@ -15,6 +15,6 @@ Oracle: at least one real successful synthetic GIS task is promoted from authori
 | WP09 UI | complete | 94 frontend tests, lint, mock Playwright journey 55; only baseline j28 typecheck errors remain |
 | WP10 Agent reuse | complete | Real Pi vendor `tool_search` discovery → callback → instantiation passed |
 | WP11 safety/perf | complete | 744-test backend/workflow/extension regression; adversarial/auth/concurrency/freshness matrix; preview p95 23.248 ms; local-gate baseline failures recorded |
-| WP12 docs/PR | in_progress | R1/R2 fixes complete; final verification complete; commit, push, PR pending |
+| WP12 docs/PR | complete | PR [#2344](https://github.com/WindWang2/webgis-ai-agent/pull/2344) created open and mergeable; 49 files, 2 commits (feature + delivery docs); CI not waited; no merge |
 
-Next step: commit the verified feature diff, push the unique branch, create the PR, then append the goal-loop ledger.
+Next step: none. Deliverable is PR #2344 (open, not merged); repository-wide baseline gate limitations remain documented in TESTS.md and the PR body.
