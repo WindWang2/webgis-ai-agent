@@ -372,7 +372,7 @@ describe('GeoAiPanel 可访问性（#2157/#2159/#2163）', () => {
     await user.keyboard('b');
     await user.keyboard('{Enter}');
     expect(screen.getByTestId('kbd-box-start')).toBeTruthy();
-    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowDown}');
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowDown}{ArrowDown}');
     await user.keyboard('{Enter}');
     expect(screen.getByTestId('prompt-box-0')).toBeTruthy();
     // Escape 取消未完成的第二个框：起点清除、无新框提交。
@@ -398,6 +398,7 @@ describe('GeoAiPanel 可访问性（#2157/#2159/#2163）', () => {
 
   it('pointercancel 清理拖拽预览框，不留粘住状态（#2159）', async () => {
     await bootPanel();
+    await userEvent.click(screen.getByTestId('mode-box'));
     const overlay = screen.getByTestId('prompt-overlay');
     await userEvent.pointer([{ target: overlay, keys: '[MouseLeft>]', coords: { x: 10, y: 10 } }]);
     fireEvent.pointerMove(overlay, { clientX: 60, clientY: 40 });

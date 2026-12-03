@@ -14,8 +14,12 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin
 
-pytest.importorskip("zarr")
-pytest.importorskip("rasterio")
+try:  # 可选依赖：zarr 不在 requirements.lock —— 缺席时整目录跳过。
+    import zarr  # noqa: F401
+except ImportError:  # pragma: no cover - 取决于安装面
+    # conftest 顶层 importorskip 会让 pytest 把 Skipped 当致命导入失败
+    # （每个 shard 都 exit 1）。目录级忽略才是受支持的跳过方式。
+    collect_ignore_glob = ["test_*.py"]
 
 X_ORIGIN = 100.0
 Y_ORIGIN = 50.0
