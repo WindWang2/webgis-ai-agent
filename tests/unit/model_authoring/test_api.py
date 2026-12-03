@@ -100,7 +100,9 @@ def client(monkeypatch):
     from app.core.auth import get_current_user
     from app.main import app
 
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice"}
+    # 声明式写 scope 门禁（F-SEC-01）按角色推导 scope：无 role 会退到
+    # viewer（无 gis:write）→ 所有写端点 403。写路径测试用 editor。
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "role": "editor"}
     with TestClient(app, raise_server_exceptions=False) as c:
         yield c
     app.dependency_overrides.pop(get_current_user, None)
