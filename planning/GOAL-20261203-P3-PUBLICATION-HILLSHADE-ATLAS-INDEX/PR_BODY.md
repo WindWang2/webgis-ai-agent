@@ -73,7 +73,8 @@
 
 - `ruff check app/ tests/ main.py manage.py` → **All checks passed!（退出码 0）**
 - `pytest tests/cartography -q --no-cov -k "hillshade or atlas or publication"` →
-  **320 passed**（连续两遍一致：45.56s / 45.15s）
+  **325 passed**（review 清偿后最终 HEAD；多轮两遍一致：320×2 → 修复后 325×1+
+  回归批 381 绿 + 最终 HEAD 复跑）
 - `pytest tests/cartography -q --no-cov -n 2`（全量 4417 条）→ **4401 passed,
   7 failed**；7 条失败全部为基线既有（干净 `origin/master` worktree 同口径复现
   7 failed：carto_ir_corpus scale_portrayal / label_authoring / memory_governance
