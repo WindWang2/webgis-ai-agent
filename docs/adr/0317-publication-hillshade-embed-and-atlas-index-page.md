@@ -136,4 +136,10 @@ timeout + `killpg` 兜底（CANCELLATION_COVERAGE 表随生成器更新：
   （缺省）回到基线行为。
 - 已知近似（有界披露）：晕渲窗口解码降采样时 cell_size 随之放大（坡度在**实际
   被晕渲的网格**上成立）；显著 x/y 各向异性时 `anisotropic_cell_size` note
-  披露；渲染器 notes（`horn_native_grid` 等）进 placement 回执。
+  披露；Horn 差分边界一圈输出 NaN → 成品窗口边缘存在 1px 透明环（fail-closed
+  语义：无有效坡度不伪造灰度）；渲染器 notes（`horn_native_grid` 等）进
+  placement 回执。解码网格受 `max_side`（2048）与 decode 预算双重钳制，
+  Horn 中间数组峰值有界。
+- 作者计划 JSON 形状：`atlas.pages[*]` 恒携带 `structural` 键（`extra=forbid`
+  schema 契约字段，缺省 False）—— include_index=False 的旧计划亦然（additive
+  形状变化，round-trip 兼容；golden/G34 契约测试锁定不破）。

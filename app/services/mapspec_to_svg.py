@@ -2143,11 +2143,26 @@ def compile_mapspec_to_svg_detailed(
             y0 = max(_canvas_y(an), _clip_y0)
             y1 = min(_canvas_y(as_), _clip_y1)
             if (x1 - x0) < 0.5 or (y1 - y0) < 0.5:
-                _emit_diag(
-                    "raster_window_no_overlap",
-                    detail=f"layer={lid} coverage degenerate in canvas",
-                    layer_id=lid,
-                )
+                if _is_hillshade:
+                    # P3（review C P2-1）：晕渲画布覆盖退化 → 按 D4 矩阵发
+                    # hillshade 专码 + 窗口失败标记（omission reason 收窄为
+                    # hillshade_not_vectorizable，词表外码不出现在晕渲层）。
+                    _emit_diag(
+                        "hillshade_not_vectorizable",
+                        detail=f"layer={lid} coverage degenerate in canvas",
+                        layer_id=lid,
+                    )
+                    _emit_diag(
+                        "layer_ref_unavailable",
+                        detail="hillshade_window_failed:DEGENERATE_COVERAGE",
+                        layer_id=lid,
+                    )
+                else:
+                    _emit_diag(
+                        "raster_window_no_overlap",
+                        detail=f"layer={lid} coverage degenerate in canvas",
+                        layer_id=lid,
+                    )
                 return ""
             degraded = []
             if res.truncated:
@@ -2329,6 +2344,14 @@ def compile_mapspec_to_svg_detailed(
                             _hs_code = (
                                 getattr(_hs_exc, "code", "")
                                 if isinstance(_hs_exc, _REE) else "RENDER_FAILED")
+                            # P3（review C P2-1）：D4 矩阵承诺的晕渲诊断码
+                            # （DEM 在但窗口失败 → hillshade_not_vectorizable）
+                            # + 机器映射标记（omission reason 由冻结面收窄）。
+                            _emit_diag(
+                                "hillshade_not_vectorizable",
+                                detail=f"layer={_lid} window failed: {_hs_code}",
+                                layer_id=_lid,
+                            )
                             _emit_diag(
                                 "layer_ref_unavailable",
                                 detail=f"hillshade_window_failed:{_hs_code}",

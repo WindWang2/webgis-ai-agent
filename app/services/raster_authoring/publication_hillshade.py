@@ -47,15 +47,23 @@ _HILLSHADE_CACHE_MAX = 8
 def _hillshade_cache_key(path: str, stat_key: Tuple[int, int],
                          view_bounds: Sequence[float], out_w: int, out_h: int,
                          cell_size: float, azimuth: float, altitude: float,
-                         max_side: int) -> str:
+                         max_side: int, decode_budget_px: int) -> str:
     raw = "|".join([
         path, str(stat_key[0]), str(stat_key[1]),
         ",".join(f"{float(v):.7f}" for v in view_bounds),
         str(int(out_w)), str(int(out_h)),
         f"{float(cell_size):.6f}", f"{float(azimuth):.3f}", f"{float(altitude):.3f}",
-        str(int(max_side)),
+        str(int(max_side)), str(int(decode_budget_px)),
     ])
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def invalidate_publication_hillshade_cache() -> int:
+    """失效全部晕渲窗口缓存（测试隔离/低内存止损用；G26 同款助手）。"""
+    with _HILLSHADE_CACHE_LOCK:
+        dropped = len(_HILLSHADE_CACHE)
+        _HILLSHADE_CACHE.clear()
+        return dropped
 
 
 def render_hillshade_publication_window(
@@ -113,7 +121,8 @@ def render_hillshade_publication_window(
 
     key = _hillshade_cache_key(
         path, (stat.st_mtime_ns, stat.st_size), view, out_w, out_h,
-        float(cell_size), float(azimuth), float(altitude), int(max_side))
+        float(cell_size), float(azimuth), float(altitude), int(max_side),
+        int(decode_budget_px))
     with _HILLSHADE_CACHE_LOCK:
         hit = _HILLSHADE_CACHE.get(key)
     if hit is not None:
@@ -341,4 +350,5 @@ def _transparent_hillshade_result(notes: Tuple[str, ...]) -> WindowRenderResult:
 
 __all__ = [
     "render_hillshade_publication_window",
+    "invalidate_publication_hillshade_cache",
 ]

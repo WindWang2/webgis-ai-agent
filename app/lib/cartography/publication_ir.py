@@ -622,6 +622,12 @@ def plan_publication_pages(
         while _idx_pid in _idx_taken:
             _idx_pid = f"{INDEX_PAGE_ID[:112]}-{_idx_n}"
             _idx_n += 1
+        # 插入位 = 封面之后（有封面）或**最前**（无封面 —— 否则索引页会
+        # 插到首个成员之后，「首页之后、成员页之前」语义破裂，且首个成员
+        # 页码错位 +1：review C P0-1）。
+        _idx_pos = 1 if cover_spec is not None else 0
+        # 成员页码 = 插入后列表中的最终位置 + 1（下方统一编号同式）：
+        # 有封面 [cover, index, m0…] → m0=3；无封面 [index, m0…] → m0=2。
         _idx_offset = 2 if cover_spec is not None else 1
         _members: List[Dict[str, Any]] = []
         for _mi, _msp in enumerate(_member_specs_all):
@@ -640,7 +646,7 @@ def plan_publication_pages(
             "paper": page_specs[0]["paper"], "bounds": None,
             "index_members": _members,
         }
-        page_specs.insert(1, index_spec)
+        page_specs.insert(_idx_pos, index_spec)
 
     total = len(page_specs)
     pages: List[PageLayoutIR] = []

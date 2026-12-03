@@ -257,3 +257,100 @@ def test_index_page_in_job_artifacts_and_lineage(atlas_exports, atlas_job_db,
                for p in acceptance_pages)
     # 血缘指向图集批次：artifacts 走既有 ref:export 台账 + manifest 成员
     assert set(result["artifacts"]) == {"pdf", "manifest"}
+
+
+# ── review C 清偿：P0-1 no-cover 页序 / P2-3 门健壮性 / P2-2 投影 ─────────
+
+
+def test_index_page_without_cover_numbering(atlas_job_db, atlas_spec_store):
+    """P0-1 回归：include_cover=False + include_index=True → 索引页在最前
+    （[index, m0…]），成员页码 == 最终启用页序（缺此测试即为假绿面）。"""
+    document = district_document(districts=4)
+    atlas_spec_store["set_document"](document)
+    spec = _spec({"atlas": {**spec_params()["atlas"], "include_cover": False,
+                            "include_index": True}})
+    plan = plan_atlas_binding(spec, document)
+    assert [b.cover for b in plan.bindings] == [False] * 5
+    index_bindings = [b for b in plan.bindings if b.index_members is not None]
+    assert len(index_bindings) == 1
+    assert index_bindings[0].page_number == 1, "无封面 → 索引页就是首页"
+    members = [b for b in plan.bindings if b.index_members is None]
+    assert {b.page_number for b in members} == {2, 3, 4, 5}
+    assert {int(m["page_number"]) for m in index_bindings[0].index_members} \
+        == {2, 3, 4, 5}, "成员页码集合 == 最终启用页序（review C P0-1）"
+
+    # QA 门同配置通过（真实 planner 输出喂真实门）
+    report = verify_atlas_pages(
+        plan.bindings, [b.page_id for b in plan.bindings],
+        classification_scope=spec.classification_scope,
+        classification_scope_disclosed=True)
+    report = verify_index_page(report, plan.bindings, index_requested=True)
+    assert report.passed is True and report.index_page_present is True
+
+    # 与 print_layout_authoring 页码口径一致
+    from app.services.print_layout_authoring.pages import (
+        page_numbering, sync_pages,
+    )
+
+    synced = sync_pages({"atlas": {"pages": []}}, document, spec.atlas)
+    numbering = page_numbering(synced["plan"])
+    for m in index_bindings[0].index_members:
+        row = numbering["by_page_id"].get(str(m["page_id"]))
+        assert row is not None and int(row["page_number"]) == int(m["page_number"])
+
+
+def test_qa_gate_duplicate_index_pages():
+    members = [_B(f"m{i}", i + 2) for i in range(4)]
+    dup1 = _B("index", 1, index_members=[
+        {"page_id": b.page_id, "title": "", "page_number": b.page_number}
+        for b in members])
+    dup2 = _B("index-2", 2, index_members=list(dup1.index_members))
+    bindings = [dup1, dup2] + members
+    report = verify_index_page(_base_report(bindings), bindings,
+                               index_requested=True)
+    assert report.passed is False
+    assert any(v["code"] == "atlas_index_page_duplicate"
+               for v in report.violations), "重复索引页独立违规码（review C P2-3）"
+
+
+def test_qa_gate_tolerates_non_integer_member_numbers():
+    members = [_B(f"m{i}", i + 2) for i in range(4)]
+    index = _B("index", 1, index_members=[
+        {"page_id": "m0", "title": "", "page_number": 2},
+        {"page_id": "m1", "title": "", "page_number": "not-a-number"},
+        {"page_id": "m2", "title": "", "page_number": None},
+        {"page_id": "m3", "title": "", "page_number": 5},
+    ])
+    bindings = [index] + members
+    report = verify_index_page(_base_report(bindings), bindings,
+                               index_requested=True)
+    assert report.passed is False, "非法页码 → QA 违规而非 executor 500"
+    assert any(v["code"] == "atlas_index_members_mismatch"
+               for v in report.violations)
+
+
+def test_verification_hillshade_disclosure_projection():
+    """P2-2：观察回执 diagnostics → 帧行 hillshade_disclosure 投影
+    （闭合词表过滤 + 词表外码丢弃）。"""
+    from app.services.gis_harness.frame_products.verification import (
+        verify_frame_product,
+    )
+
+    doc = {"frame_product": {"enabled": True, "frames": [
+        {"frame_id": "f1"}, {"frame_id": "f2"}]}}
+    observed = {
+        "f1": {"revision": 1, "mode": "export_verified",
+               "diagnostics": ["hillshade_embedded_frozen_window",
+                               "some_unregistered_code"]},
+        "f2": {"revision": 1, "mode": "export_verified",
+               "diagnostics": ["hillshade_dem_missing"]},
+    }
+    out = verify_frame_product(doc, observed, mapspec_revision=1)
+    rows = {r["frame_id"]: r for r in out["frames"]}
+    assert rows["f1"]["hillshade_disclosure"] == "hillshade_embedded_frozen_window"
+    assert rows["f2"]["hillshade_disclosure"] == "hillshade_dem_missing"
+    # 词表外码不投影
+    assert "some_unregistered_code" not in str(rows["f1"])
+    out2 = verify_frame_product(doc, {
+        "f1": {"revision": 1, "mode": "export_verified"}}, mapspec_revision=1)
+    assert "hillshade_disclosure" not in out2["frames"][0]

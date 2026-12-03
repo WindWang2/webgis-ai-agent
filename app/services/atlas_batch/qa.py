@@ -162,11 +162,23 @@ def verify_index_page(
         return report
     if len(members) < min_members:
         report.index_page_skipped_few_members = True
+        if len(indexes) > 1:
+            # P3（review C P2-3）：重复索引页是形状违规，独立于少员披露。
+            report._fail(
+                "atlas_index_page_duplicate",
+                f"索引页出现 {len(indexes)} 次")
+            return report
         if indexes:
             report.index_page_present = True
             report._fail(
                 "atlas_index_page_unexpected",
                 f"成员页 {len(members)} < {min_members}，不应生成索引页")
+        return report
+    if len(indexes) > 1:
+        report.index_page_present = True
+        report._fail(
+            "atlas_index_page_duplicate",
+            f"索引页出现 {len(indexes)} 次")
         return report
     if len(indexes) != 1:
         report.index_page_present = False
@@ -178,8 +190,17 @@ def verify_index_page(
     want = {b.page_number for b in members}
     got = set()
     for m in (indexes[0].index_members or []):
-        if isinstance(m, dict):
-            got.add(int(m.get("page_number") or 0))
+        if not isinstance(m, dict):
+            continue
+        # P3（review C P2-3）：页码逐项类型化 —— 非整数页码不计入集合
+        #（got != want 必然违规），绝不抛未捕获 ValueError 炸 executor。
+        raw = m.get("page_number")
+        if isinstance(raw, bool):
+            continue
+        try:
+            got.add(int(raw))
+        except (TypeError, ValueError):
+            continue
     if got != want:
         report._fail(
             "atlas_index_members_mismatch",

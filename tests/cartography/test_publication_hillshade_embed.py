@@ -497,3 +497,29 @@ async def test_three_codes_mutually_exclusive(owner_root, session_id, store_root
     for code in THREE:
         assert code in RENDER_DIAGNOSTICS
         assert EMITTER_REGISTRY.get(code)
+
+
+# ── review C 清偿：P2-1 窗口失败路径的词表承诺 ───────────────────────────
+
+
+def test_window_failure_emits_not_vectorizable_diagnostic(tmp_path):
+    """P2-1：DEM 在但窗口冻结失败（stat 漂移 → STALE_BINDING）→ 编译面
+    必发 hillshade_not_vectorizable（D4 矩阵承诺）+ hillshade_window_failed
+    机器标记（omission reason 由冻结面收窄），词表外码不出现在晕渲层。"""
+    tif = _dem_tif(tmp_path / "dem.tif")
+    doc = _hill_map_spec("ref:terrain-fixture")
+    binding = _hill_binding(tif)
+    binding["stat_key"] = [binding["stat_key"][0] + 1, binding["stat_key"][1]]
+    comp = compile_mapspec_to_svg_detailed(
+        doc, width=800, height=640, bounds=VIEW,
+        raster_bindings={"hillshade-layer": binding})
+    codes = [d["code"] for d in comp.diagnostics]
+    assert "hillshade_not_vectorizable" in codes
+    assert "hillshade_embedded_frozen_window" not in codes
+    assert "hillshade_dem_missing" not in codes
+    marker = [d for d in comp.diagnostics
+              if str(d.get("detail") or "").startswith("hillshade_window_failed:")]
+    assert marker and "STALE_BINDING" in marker[0]["detail"]
+    assert not comp.raster_placements or all(
+        not p.get("embedded") for p in comp.raster_placements
+        if p.get("layer_id") == "hillshade-layer")

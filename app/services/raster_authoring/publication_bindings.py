@@ -248,6 +248,12 @@ async def freeze_hillshade_bindings(
             _unbound_or_raise(lid, "hillshade_dem_missing",
                               f"terrain ref {ref} is unavailable in this session")
             continue
+        if str(payload.get("kind") or "") != "terrain_dem":
+            # P3（review C P3-1）：kind 判据与 terrain-tiles 路由一致 ——
+            # 非摄入链 terrain payload 不充当 DEM（fail-closed，不猜）。
+            _unbound_or_raise(lid, "hillshade_dem_missing",
+                              f"session ref {ref} is not a terrain_dem payload")
+            continue
         receipt = payload.get("receipt") if isinstance(payload.get("receipt"), dict) else {}
         gsd = receipt.get("ground_sample_distance_m")
         try:
@@ -295,6 +301,8 @@ async def freeze_hillshade_bindings(
 
         def _paint_float(key: str, default: float) -> float:
             raw = paint.get(key, default)
+            if isinstance(raw, bool):
+                return default  # P3（review C P3-2）：bool 不是光源参数
             try:
                 val = float(raw)  # type: ignore[arg-type]
             except (TypeError, ValueError):

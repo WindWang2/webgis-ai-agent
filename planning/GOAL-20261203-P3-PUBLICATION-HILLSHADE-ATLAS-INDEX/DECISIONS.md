@@ -13,8 +13,9 @@
   `raster_cartography_converter._render_hillshade_png` 同组合），再把灰度 shade 场重投影到
   EPSG:3857 目标网格（斜率保真优于「先重投影 DEM 再算坡度」；Web Mercator 网格不承载
   cell_size 语义）。 nodata/NaN → 透明像元。
-- 新增 `freeze_hillshade_bindings(session_id, document, *, revision, owner_token,
-  trusted_dispatch, on_unresolvable)`（`publication_bindings.py`）：对 `type=="hillshade"` 层，
+- 新增 `freeze_hillshade_bindings(session_id, document, *, revision,
+  on_unresolvable)`（`publication_bindings.py`；会话 store 按 session 键隔离，
+  owner 校验在导出入口已过 —— 同 hydrate_ref_sources 先例，无 owner_token 参数）：对 `type=="hillshade"` 层，
   从 raster-dem 源 url 解析 `ref_id`（`/layers/data/{ref_id}/terrain-tiles/` 形态）→
   `session_data_manager` 取 terrain payload（`ref:terrain-*`）→ scoped 路径校验 → `os.stat`
   冻结身份；绑定 payload 在 `_binding_payload` 形状上加 `mode:"hillshade"` + `azimuth`/
