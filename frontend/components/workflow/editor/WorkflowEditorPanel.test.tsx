@@ -107,22 +107,31 @@ describe('WorkflowEditorPanel', () => {
     expect(graph.steps.find((s: { stepId: string }) => s.stepId === 'step_2').dependencies).toEqual(['step_1']);
   });
 
-  it('③ 删除节点后边同步移除', () => {
+  it('③ 删除节点后边同步移除（悬空绑定一并级联，metadata 透传保留）', async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
     render(
       <WorkflowEditorPanel
         workflow={makeWorkflow()}
-        onSave={noop}
+        onSave={onSave}
         onRun={noop}
         onBack={noop}
       />,
     );
     expect(screen.getByTestId('wf-edge-step_1-step_2')).toBeInTheDocument();
-    // 选中 step_1 后 Delete → 节点与级联边一起消失。
+    // 选中 step_1 后 Delete → 节点、级联边、指向它的悬空绑定一起消失。
     fireEvent.click(screen.getByTestId('wf-node-step_1'));
     fireEvent.keyDown(screen.getByTestId('wf-node-step_1'), { key: 'Delete' });
     expect(screen.queryByTestId('wf-node-step_1')).toBeNull();
     expect(screen.queryByTestId('wf-edge-step_1-step_2')).toBeNull();
     expect(screen.getByTestId('wf-node-step_2')).toBeInTheDocument();
+    // review P1-2：step_2 的 geojson 绑定指向已删除的 step_1，必须被剔除。
+    fireEvent.click(screen.getByTestId('workflow-editor-save'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const [graph] = onSave.mock.calls[0];
+    const step2 = graph.steps.find((s: { stepId: string }) => s.stepId === 'step_2');
+    expect(step2.inputBindings).toEqual({});
+    // review P2-5：编译溯源 metadata 原样透传，保存不抹证据。
+    expect(graph.metadata).toEqual({ compilation: { draft: true } });
   });
 
   it('④ 固化为工作流：调用编译接口并经 store 桥请求打开编辑器', async () => {

@@ -156,7 +156,8 @@
     "nameSeparator": "、",
     "execute": "执行计划",
     "solidify": "固化为工作流",
-    "solidifyBusy": "编译中…"
+    "solidifyBusy": "编译中…",
+    "solidifyFailed": "固化为工作流失败：该会话没有可编译的成功工具调用，请稍后重试"
   },
   "clarify": {
     "title": "需要确认",

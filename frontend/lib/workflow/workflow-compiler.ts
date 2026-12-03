@@ -270,27 +270,62 @@ export function editorDocumentOf(workflow: WorkflowRecord): EditorDocument {
   };
 }
 
-/** Edited document → persisted graph (positions are view-only, dropped). */
-export function graphOfDocument(doc: EditorDocument): WorkflowGraph {
+/** Edited document → persisted graph (positions are view-only, dropped).
+ * `metadata` (e.g. compilation provenance) passes through untouched — the
+ * editor must never erase compile evidence (review P2-5). */
+export function graphOfDocument(
+  doc: EditorDocument,
+  metadata?: Record<string, unknown>,
+): WorkflowGraph {
+  const stepIds = new Set(doc.steps.map((s) => s.stepId));
   return {
-    steps: doc.steps.map((s) => ({
-      ...s,
-      dependencies: Array.from(new Set(doc.edges.filter((e) => e.to === s.stepId).map((e) => e.from))),
-    })),
-    metadata: undefined,
+    steps: doc.steps.map((s) => {
+      const dependencies = Array.from(
+        new Set(doc.edges.filter((e) => e.to === s.stepId).map((e) => e.from)),
+      );
+      // 悬空绑定清洗（review P1-2）：指向已删除步骤的 binding 一律剔除，
+      // 否则运行时绑定悬空（dependencies 已不含该步骤）。
+      const inputBindings: Record<string, string> = {};
+      for (const [key, target] of Object.entries(s.inputBindings)) {
+        const source = target.endsWith('.output') ? target.slice(0, -'.output'.length) : '';
+        if (source !== '' && stepIds.has(source)) {
+          inputBindings[key] = target;
+        }
+      }
+      return { ...s, dependencies, inputBindings };
+    }),
+    ...(metadata !== undefined ? { metadata } : {}),
   };
 }
 
-/** Removing a step cascades its edges (visual truth single source). */
+/** Removing a step cascades its edges AND upstream bindings into it
+ * (review P1-2: no dangling `inputBindings` pointing at a removed step). */
 export function removeStep(doc: EditorDocument, stepId: string): EditorDocument {
   return {
     ...doc,
-    steps: doc.steps.filter((s) => s.stepId !== stepId),
+    steps: doc.steps
+      .filter((s) => s.stepId !== stepId)
+      .map((s) => {
+        const bindings: Record<string, string> = {};
+        for (const [key, target] of Object.entries(s.inputBindings)) {
+          if (!target.startsWith(`${stepId}.output`)) {
+            bindings[key] = target;
+          }
+        }
+        return { ...s, inputBindings: bindings };
+      }),
     edges: doc.edges.filter((e) => e.from !== stepId && e.to !== stepId),
   };
 }
 
-/** Adds a ref-flow edge unless it would duplicate an existing one. */
+/**
+ * Adds a ref-flow edge unless it would duplicate an existing one. To keep
+ * "edge = data flow" true at runtime (review P1-2), the first arg of the
+ * target step that is not already bound is wired to `from.output` —
+ * the engine feeds bound args from the upstream step's output. When every
+ * arg is already bound (or the step takes no args) the edge still lands as
+ * an ordering dependency.
+ */
 export function connectSteps(doc: EditorDocument, from: string, to: string): EditorDocument {
   if (from === to) return doc;
   const exists = doc.edges.some((e) => e.from === from && e.to === to);
@@ -308,7 +343,17 @@ export function connectSteps(doc: EditorDocument, from: string, to: string): Edi
     }
   }
   if (downstream.has(from)) return doc;
-  return { ...doc, edges: [...doc.edges, { from, to }] };
+  const steps = doc.steps.map((step) => {
+    if (step.stepId !== to) return step;
+    const bindable = Object.keys(step.argsTemplate)
+      .find((key) => step.inputBindings[key] === undefined);
+    if (bindable === undefined) return step;
+    return {
+      ...step,
+      inputBindings: { ...step.inputBindings, [bindable]: `${from}.output` },
+    };
+  });
+  return { ...doc, steps, edges: [...doc.edges, { from, to }] };
 }
 
 function coerceParam(key: string, value: unknown): ParamSchema {

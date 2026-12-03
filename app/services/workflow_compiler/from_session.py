@@ -208,7 +208,8 @@ def build_steps(
             if _is_user_text(value):
                 # 命名输入参数：schema 记录默认值；args_template 保留同一
                 # 字面默认——运行语义零改动，编辑器按 schema 渲染可编辑字段。
-                step_properties[key] = {
+                # 键带 step_id 前缀：跨步骤同名参数不互相覆盖（review P2-1）。
+                step_properties[f"{step_id}.{key}"] = {
                     "type": "string", "default": value,
                     "step_id": step_id, "arg": key,
                 }
@@ -319,20 +320,34 @@ def estimate_payload(
     return {"nodes": node_estimates, "admission": admission}, warnings
 
 
-async def _read_journal(session_id: str) -> List[Dict[str, Any]]:
-    """turn journal 尾部事实读（有界；账本不可读按空轨迹诚实报错）。"""
+async def _read_journal(
+    session_id: str,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+    """turn journal **尾部**事实读（latest_first 尾窗再反转为因果序；有界）。
+
+    >200 事件的会话编译最近 200 条（叠加 64 步帽 = 最近 64 个调用），
+    触发 ``journal_truncated`` warning——绝不静默丢弃用户新完成的工作
+    （review P1-1；与 ledger 自身尾读语义同源）。
+    """
     from app.services.turn_journal.ledger import MAX_JOURNAL_QUERY, TurnEventLedger
 
     ledger = TurnEventLedger()
+    warnings: List[Dict[str, str]] = []
+    limit = min(_MAX_JOURNAL_ROWS, MAX_JOURNAL_QUERY)
     try:
-        return await ledger.list_events(
+        events = await ledger.list_events(
             session_id, kinds=list(_JOURNAL_KINDS),
-            limit=min(_MAX_JOURNAL_ROWS, MAX_JOURNAL_QUERY))
+            limit=limit, latest_first=True)
     except Exception as exc:  # noqa: BLE001
         logger.warning(
             "[workflow_compiler] journal unavailable for %s: %s",
             session_id, exc)
         raise EmptyTraceError("session trace journal unavailable") from exc
+    if len(events) >= limit:
+        _warn(warnings, "journal_truncated",
+              f"session trace capped at the most recent {limit} events; "
+              f"older calls were not compiled")
+    return events, warnings
 
 
 def _load_tool_call_args(db: Any, session_id: str) -> Dict[str, Dict[str, Any]]:
@@ -376,6 +391,10 @@ def _load_tool_call_args(db: Any, session_id: str) -> Dict[str, Dict[str, Any]]:
     return index
 
 
+class ProjectNotWritableError(Exception):
+    """项目不存在或当前用户不可写（与姊妹路由语义一致 → HTTP 404）。"""
+
+
 def _validate_and_save(
     *,
     project_id: str,
@@ -393,7 +412,7 @@ def _validate_and_save(
         db=db, project_id=project_id, workflow_data=create,
         user_id=user_id, org_id=org_id)
     if workflow is None:
-        raise ValueError("project not found or not writable")
+        raise ProjectNotWritableError("project not found or not writable")
     return workflow
 
 
@@ -408,13 +427,14 @@ async def compile_session_to_workflow(
     name: Optional[str] = None,
 ) -> SessionCompileResult:
     """会话轨迹 → Workflow 草稿（version=1）+ 估验（编排入口）。"""
-    events = await _read_journal(session_id)
+    events, journal_warnings = await _read_journal(session_id)
     args_index = await asyncio.to_thread(_load_tool_call_args, db, session_id)
     trace = extract_successful_calls(
         events, turn_ids=turn_ids, args_by_call_id=args_index)
     calls, dedup_warnings = dedupe_consecutive(trace.calls)
     trace = CompileTrace(calls=calls, warnings=trace.warnings + dedup_warnings)
     steps, inputs_schema, warnings = build_steps(trace)
+    warnings = journal_warnings + warnings
     fingerprint = compile_fingerprint(steps)
     estimate, estimate_warnings = estimate_payload(steps)
     warnings = warnings + estimate_warnings

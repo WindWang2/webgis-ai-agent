@@ -50,6 +50,7 @@ async def compile_workflow_from_session(
     """会话成功工具调用轨迹 → Workflow 草稿 + 估验/校验结果。"""
     from app.services.workflow_compiler.from_session import (
         EmptyTraceError,
+        ProjectNotWritableError,
         compile_session_to_workflow,
     )
 
@@ -64,6 +65,10 @@ async def compile_workflow_from_session(
             turn_ids=req.turn_ids, name=req.name)
     except EmptyTraceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ProjectNotWritableError as exc:
+        # 项目不存在/不可写 → 与姊妹路由（POST /projects/{pid}/workflows）
+        # 同语义 404，不区分存在性与权限（不泄漏项目存在性）。
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return WorkflowCompileResponse(

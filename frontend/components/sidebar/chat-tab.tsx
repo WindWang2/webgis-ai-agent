@@ -254,13 +254,16 @@ const t = useT();
   // ADR-0317：会话轨迹 → 工作流草稿（编译成功经 store 桥打开项目 tab 编辑器）。
   const activeProjectId = useHudStore((s) => s.activeProjectId);
   const [solidifyBusy, setSolidifyBusy] = useState(false);
+  const [solidifyError, setSolidifyError] = useState(false);
   const handleSolidifyWorkflow = useCallback(async () => {
     if (!sessionId || !activeProjectId || solidifyBusy) return;
     setSolidifyBusy(true);
+    setSolidifyError(false);
     try {
       await solidifySessionToEditor(activeProjectId, sessionId);
     } catch {
-      /* 编译失败不打断对话流：入口按钮回落为可重试状态 */
+      /* review P2-8：失败显式提示，不打断对话流 */
+      setSolidifyError(true);
     } finally {
       setSolidifyBusy(false);
     }
@@ -404,27 +407,35 @@ const t = useT();
               <ToolCallChain calls={msg.toolCalls} />
             )}
             {msg.plan && (
-              <PlanProposalCard
-                planId={msg.plan.plan_id}
-                title={msg.plan.title}
-                summary={msg.plan.summary}
-                stepCount={msg.plan.step_count}
-                destructiveSteps={msg.plan.destructive_steps}
-                stepsPreview={msg.plan.steps_preview}
-                status={msg.plan.status}
-                onApprove={(pid) => onPlanAction?.(pid, 'approve')}
-                onRevise={(pid) => onPlanAction?.(pid, 'revise')}
-                onReject={(pid) => onPlanAction?.(pid, 'reject')}
-                onSolidify={
-                  workflowEditorEnabled() && sessionId && activeProjectId
-                    ? () => {
-                        void handleSolidifyWorkflow();
-                      }
-                    : undefined
-                }
-                solidifyBusy={solidifyBusy}
-                solidifyDisabled={!sessionId || !activeProjectId}
-              />
+              <>
+                <PlanProposalCard
+                  planId={msg.plan.plan_id}
+                  title={msg.plan.title}
+                  summary={msg.plan.summary}
+                  stepCount={msg.plan.step_count}
+                  destructiveSteps={msg.plan.destructive_steps}
+                  stepsPreview={msg.plan.steps_preview}
+                  status={msg.plan.status}
+                  onApprove={(pid) => onPlanAction?.(pid, 'approve')}
+                  onRevise={(pid) => onPlanAction?.(pid, 'revise')}
+                  onReject={(pid) => onPlanAction?.(pid, 'reject')}
+                  onSolidify={
+                    workflowEditorEnabled() && sessionId && activeProjectId
+                      ? () => {
+                          void handleSolidifyWorkflow();
+                        }
+                      : undefined
+                  }
+                  solidifyBusy={solidifyBusy}
+                  solidifyDisabled={!sessionId || !activeProjectId}
+                />
+                {/* review P2-8：固化失败给显式反馈（成功则切面板，不对称即缺陷）。 */}
+                {solidifyError && (
+                  <p role="alert" data-testid="solidify-error" className="mt-1 text-micro text-status-danger">
+                    {t('chat.plan.solidifyFailed')}
+                  </p>
+                )}
+              </>
             )}
             {msg.clarification && (
               <ClarificationCard

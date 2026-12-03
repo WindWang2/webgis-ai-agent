@@ -156,7 +156,8 @@
     "nameSeparator": ", ",
     "execute": "Execute plan",
     "solidify": "Save as workflow",
-    "solidifyBusy": "Compiling…"
+    "solidifyBusy": "Compiling…",
+    "solidifyFailed": "Couldn't save as workflow: this session has no compilable successful tool calls. Please retry later."
   },
   "clarify": {
     "title": "Need your input",

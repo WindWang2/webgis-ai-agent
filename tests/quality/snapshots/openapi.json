@@ -42315,15 +42315,18 @@
       "anyOf": [
        {
         "items": {
+         "maxLength": 128,
+         "minLength": 1,
          "type": "string"
         },
+        "maxItems": 200,
         "type": "array"
        },
        {
         "type": "null"
        }
       ],
-      "description": "可选：只编译指定 turn 的成功调用（缺省全会话）",
+      "description": "可选：只编译指定 turn 的成功调用（缺省全会话；至多 200 条）",
       "title": "Turn Ids"
      }
     },

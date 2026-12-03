@@ -214,3 +214,42 @@ def test_update_unknown_workflow_returns_404():
         f"/api/v1/projects/{project_id}/workflows/wf_missing",
         json={"name": "renamed"}, headers=_auth_headers())
     assert res.status_code == 404, res.text
+
+
+def test_from_session_turn_filter_zero_match_returns_422():
+    """turn_ids 给定但零匹配 → 无可编译调用 → 422。"""
+    session_id = _unique("sess-turn")
+    project_id = _make_project(_unique("proj"))
+    _seed_session(session_id)
+    res = client.post(
+        f"/api/v1/projects/{project_id}/workflows/from-session",
+        json={"session_id": session_id, "turn_ids": ["no-such-turn"]},
+        headers=_auth_headers())
+    assert res.status_code == 422, res.text
+
+
+def test_from_session_project_not_writable_returns_404():
+    """review P2-2：session 属我但项目属他人 → 404（不泄漏存在性）。"""
+    from app.core.database import SessionLocal
+    from app.models.db_model import User
+
+    other = _unique("proj-owner")
+    with SessionLocal() as db:
+        db.merge(User(id=other, username=other, email=f"{other}@example.test",
+                      password_hash="x", role="editor", is_active=True))
+        db.commit()
+    other_project_id = _make_project_named(other, _unique("foreign-proj"))
+    session_id = _unique("sess-mine")
+    _seed_session(session_id)
+
+    res = client.post(
+        f"/api/v1/projects/{other_project_id}/workflows/from-session",
+        json={"session_id": session_id}, headers=_auth_headers())
+    assert res.status_code == 404, res.text
+
+
+def _make_project_named(owner_id, name):
+    res = client.post("/api/v1/projects", json={"name": name},
+                      headers=_auth_headers(owner_id))
+    assert res.status_code == 201, res.text
+    return res.json()["id"]

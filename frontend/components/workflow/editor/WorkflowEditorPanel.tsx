@@ -130,9 +130,18 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
       case 'Backspace':
         event.preventDefault();
         setDoc((d) => removeStep(d, stepId));
+        if (connectFrom === stepId) setConnectFrom('');
         if (selectedId === stepId) {
           setSelectedId('');
           setParamOpen(false);
+        }
+        {
+          // review P2-4：焦点节点被删后焦点回落到相邻节点（不死到 body）。
+          const neighbor = nearestNeighborId(stepId);
+          if (neighbor) {
+            setSelectedId(neighbor);
+            nodeRefs.current[neighbor]?.focus();
+          }
         }
         break;
       case 'Enter':
@@ -145,9 +154,26 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
     }
   }
 
+  function nearestNeighborId(stepId: string): string {
+    const cur = center(stepId);
+    let best: string | null = null;
+    let bestScore = Infinity;
+    for (const step of doc.steps) {
+      if (step.stepId === stepId) continue;
+      const c = center(step.stepId);
+      const score = Math.abs(c.x - cur.x) + Math.abs(c.y - cur.y);
+      if (score < bestScore) {
+        bestScore = score;
+        best = step.stepId;
+      }
+    }
+    return best ?? '';
+  }
+
   async function handleSave() {
     setSavedOk(false);
-    const ok = await onSave(graphOfDocument(doc), name);
+    // 编译溯源（compilation metadata）透传保留——编辑器不抹证据（review P2-5）。
+    const ok = await onSave(graphOfDocument(doc, workflow.graphSpec.metadata), name);
     setSavedOk(ok === true);
   }
 
@@ -220,7 +246,6 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
         {doc.steps.map((step, index) => {
           const p = pos(step.stepId);
           const isSelected = step.stepId === selectedId;
-          const isConnectSource = connectFrom === step.stepId;
           return (
             <div
               key={step.stepId}
@@ -252,20 +277,32 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
               <div className="truncate text-micro text-ink-muted">
                 {stepSummary(step) || t('node.noArgs')}
               </div>
+              <span className="absolute -top-2 -left-1 rounded-sm bg-surface-panel px-1 text-[9px] text-ink-muted">
+                {index + 1}
+              </span>
+            </div>
+          );
+        })}
+        {/* 端口是节点的**兄弟**按钮（review P2-7：role=button 内不嵌套交互元素），
+            绝对定位到节点左右边缘。 */}
+        {doc.steps.map((step) => {
+          const p = pos(step.stepId);
+          const portY = p.y + NODE_H / 2 - 8;
+          const isConnectSource = connectFrom === step.stepId;
+          return (
+            <div key={`ports-${step.stepId}`}>
               {/* Output port → start a connection. */}
               <button
                 type="button"
                 aria-label={t('port.out', { step: step.toolName })}
                 data-testid={`wf-port-out-${step.stepId}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setConnectFrom(isConnectSource ? '' : step.stepId);
-                }}
-                className={`absolute -right-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border text-[8px] leading-none ${
+                onClick={() => setConnectFrom(isConnectSource ? '' : step.stepId)}
+                className={`absolute h-4 w-4 rounded-full border text-[8px] leading-none ${
                   isConnectSource
                     ? 'border-status-accent bg-status-accent text-ink-on-accent'
                     : 'border-edge-strong bg-surface-panel text-ink-muted'
                 }`}
+                style={{ left: p.x + NODE_W - 8, top: portY }}
               >
                 →
               </button>
@@ -274,20 +311,17 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
                 type="button"
                 aria-label={t('port.in', { step: step.toolName })}
                 data-testid={`wf-port-in-${step.stepId}`}
-                onClick={(e) => {
-                  e.stopPropagation();
+                onClick={() => {
                   if (connectFrom && connectFrom !== step.stepId) {
                     setDoc((d) => connectSteps(d, connectFrom, step.stepId));
                     setConnectFrom('');
                   }
                 }}
-                className="absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-edge-strong bg-surface-panel text-[8px] leading-none text-ink-muted"
+                className="absolute h-4 w-4 rounded-full border border-edge-strong bg-surface-panel text-[8px] leading-none text-ink-muted"
+                style={{ left: p.x - 8, top: portY }}
               >
                 ←
               </button>
-              <span className="absolute -top-2 -left-1 rounded-sm bg-surface-panel px-1 text-[9px] text-ink-muted">
-                {index + 1}
-              </span>
             </div>
           );
         })}

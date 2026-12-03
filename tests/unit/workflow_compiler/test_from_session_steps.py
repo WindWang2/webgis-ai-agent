@@ -128,10 +128,53 @@ def test_user_text_becomes_named_input_with_literal_default():
     args = _args_index(("c1", {"question": "海淀区 2024 年人口密度分布如何"}))
     steps, inputs_schema, _warnings = build_steps(_trace(events, args))
     assert steps[0].args_template["question"] == "海淀区 2024 年人口密度分布如何"
-    prop = inputs_schema["properties"]["question"]
+    prop = inputs_schema["properties"]["step_1.question"]
     assert prop["type"] == "string"
     assert prop["default"] == "海淀区 2024 年人口密度分布如何"
     assert prop["step_id"] == "step_1"
+    assert prop["arg"] == "question"
+
+
+def test_same_named_user_text_args_do_not_collide_across_steps():
+    """review P2-1：跨步骤同名 user-text 参数键带 step_id 前缀，不互相覆盖。"""
+    events = [
+        _ev("tool_succeeded", "c1", "t_a"),
+        _ev("tool_succeeded", "c2", "t_b"),
+    ]
+    args = _args_index(
+        ("c1", {"note": "第一步的说明文本"}),
+        ("c2", {"note": "第二步的说明文本"}),
+    )
+    steps, inputs_schema, _warnings = build_steps(_trace(events, args))
+    props = inputs_schema["properties"]
+    assert props["step_1.note"]["default"] == "第一步的说明文本"
+    assert props["step_2.note"]["default"] == "第二步的说明文本"
+    assert len(props) == 2
+
+
+def test_self_referencing_ref_is_not_bound():
+    """ref 自引用：产出者登记发生在参数循环之后 → 自引用落 unbound_ref 字面。"""
+    events = [_ev("tool_succeeded", "c1", "t_a", ref="ref:self-1")]
+    args = _args_index(("c1", {"source": "ref:self-1", "p": 1}))
+    steps, _i, warnings = build_steps(_trace(events, args))
+    assert steps[0].input_bindings == {}
+    assert steps[0].dependencies == []
+    assert steps[0].args_template["source"] == "ref:self-1"
+    assert [w["code"] for w in warnings].count("unbound_ref") == 1
+
+
+def test_step_cap_truncates_with_warning():
+    """64 步帽：第 65 个起截断 + steps_truncated warning，且截断不产生第 65 步。"""
+    from app.services.workflow_compiler.from_session import _MAX_STEPS
+
+    events = [
+        _ev("tool_succeeded", f"c{i}", f"t_{i}")
+        for i in range(_MAX_STEPS + 3)
+    ]
+    args = _args_index(*[(f"c{i}", {"n": i}) for i in range(_MAX_STEPS + 3)])
+    steps, _i, warnings = build_steps(_trace(events, args))
+    assert len(steps) == _MAX_STEPS
+    assert [w["code"] for w in warnings] == ["steps_truncated"]
 
 
 def test_session_bound_keys_are_dropped():
@@ -275,3 +318,51 @@ def test_missing_args_degrade_with_warning():
     trace = extract_successful_calls(events, args_by_call_id={})
     assert trace.calls[0].args == {}
     assert [w["code"] for w in trace.warnings] == ["missing_args"]
+
+
+async def test_read_journal_reads_tail_window_and_warns_on_cap(monkeypatch):
+    """review P1-1：journal 走 latest_first 尾窗；打满 200 条 → 截断 warning。"""
+    import app.services.turn_journal.ledger as ledger_mod
+    from app.services.workflow_compiler import from_session as fs
+
+    captured: dict = {}
+
+    class _FakeLedger:
+        async def list_events(self, session_id, *, turn_id="", kinds=None,
+                              after_id=0, limit=0, latest_first=False):
+            captured.update(kinds=kinds, limit=limit,
+                            latest_first=latest_first)
+            return [
+                {
+                    "kind": "tool_succeeded", "causal_id": str(i),
+                    "turn_id": "t", "detail": {"tool": "t_a", "ref": ""},
+                }
+                for i in range(limit)
+            ]
+
+    monkeypatch.setattr(ledger_mod, "TurnEventLedger", _FakeLedger)
+    events, warnings = await fs._read_journal("sess-x")
+    assert captured["latest_first"] is True, "必须尾读（最新 200 条）"
+    assert captured["limit"] == fs._MAX_JOURNAL_ROWS
+    assert len(events) == fs._MAX_JOURNAL_ROWS
+    assert [w["code"] for w in warnings] == ["journal_truncated"]
+
+
+async def test_read_journal_no_truncation_warning_under_cap(monkeypatch):
+    import app.services.turn_journal.ledger as ledger_mod
+    from app.services.workflow_compiler import from_session as fs
+
+    class _FakeLedger:
+        async def list_events(self, session_id, *, turn_id="", kinds=None,
+                              after_id=0, limit=0, latest_first=False):
+            assert latest_first is True
+            return [
+                {
+                    "kind": "tool_succeeded", "causal_id": "c1",
+                    "turn_id": "t", "detail": {"tool": "t_a", "ref": ""},
+                }
+            ]
+
+    monkeypatch.setattr(ledger_mod, "TurnEventLedger", _FakeLedger)
+    _events, warnings = await fs._read_journal("sess-y")
+    assert warnings == []
