@@ -10,7 +10,7 @@
 | SUP-F | Typed gaps, bounded repair, parent receipts, and partial-result preservation flow into existing analysis/workflow authorities | WP08 analysis-return/repair tests; workflow role CAS binding test | pass |
 | SUP-G | Existing UI workbench exposes candidate evidence, scope preview, plan diff, confirm/execute/cancel/restore, repair, and analysis return | panel Vitest 13 tests; Playwright Chromium journey 1 test | pass |
 | SUP-H | Security, concurrency, performance, and fault claims are measured and disclosed | WP11 security matrix; 66 hardening + 6 SSRF + 5 perf tests; P50/P95/bytes/memory | pass with synthetic/fake-Redis disclosures |
-| SUP-I | Delivery is reviewed, documented, locally gated, and submitted on the owned branch without waiting for CI or auto-merging | REVIEW.md; TESTS.md; API docs regeneration; scoped Ruff/pytest/frontend gates; final commit/PR record | in progress |
+| SUP-I | Delivery is reviewed, documented, locally gated, and submitted on the owned branch without waiting for CI or auto-merging | REVIEW.md R1→R2→R3; TESTS.md; API docs regeneration; scoped Ruff/pytest/frontend gates; commit `49cf1356d`; PR #2343 | pass — https://github.com/WindWang2/webgis-ai-agent/pull/2343 |
 
 ## Explicit non-claims
 
