@@ -746,8 +746,11 @@ POST,/api/v1/survey/{survey_id}/records,gis:write,N,Y
 POST,/api/v1/survey/{survey_id}/records/import,gis:write,N,N
 GET,/api/v1/surveys,gis:read,N,N
 POST,/api/v1/task-data-supply/coverage,gis:write,N,Y
+GET,/api/v1/task-data-supply/plans,gis:read,N,Y
 POST,/api/v1/task-data-supply/plans,gis:write,N,Y
 GET,/api/v1/task-data-supply/plans/{plan_id},gis:read,N,Y
+POST,/api/v1/task-data-supply/plans/{plan_id}/analysis-return,gis:write,N,Y
+POST,/api/v1/task-data-supply/plans/{plan_id}/cancel,gis:write,N,Y
 POST,/api/v1/task-data-supply/plans/{plan_id}/execute,gis:write,N,Y
 GET,/api/v1/tasks,jobs:read,N,N
 GET,/api/v1/tasks/jobs,jobs:read,N,Y

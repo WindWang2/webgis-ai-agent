@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
@@ -28,7 +29,7 @@ from app.services.task_data_supply.requirement import (
     TaskScope,
     task_requirement,
 )
-from app.services.task_data_supply.supply_plan import SupplyPlan
+from app.services.task_data_supply.supply_plan import SupplyPlan, SupplyPlanner
 
 logger = logging.getLogger(__name__)
 
@@ -47,30 +48,46 @@ _LOGICAL_ROLE_MAP = {
     "baseline": ("baseline",),
 }
 
-_NUMERIC_MARKERS = ("raster", "cog", "dem", "tiff", "geotiff", "coverage")
-_VECTOR_MARKERS = ("parquet", "geojson", "feature", "vector", "table",
-                   "shapefile", "gpkg")
-_DISPLAY_MARKERS = ("tile", "wms", "wmts", "pmtiles", "xyz")
+_GENERIC_SOURCE_TYPES = {
+    "", "session_ref", "upload", "project_artifact", "raster_disk",
+}
+_VECTOR_CATEGORIES = {"vector", "table"}
+_VECTOR_SUBTYPES = {
+    "geojson", "parquet", "shapefile", "gpkg", "feature", "vector",
+    "poi_feature_set", "road_network",
+}
 
 _MAX_PLANS_PER_SESSION = 10
 _MAX_SESSIONS = 200
 
 
 def derive_role_class(entry: CatalogEntry) -> str:
-    """目录条目 → service_qualification role_class（保守关键词推导）。
+    """Adapt CatalogEntry to the authoritative qualification contract."""
+    from app.services.data_fabric.service_qualification import (
+        qualification_for_descriptor,
+    )
 
-    推导不出 → ``unknown``（coverage 评估中 unknown 不得进入数值统计
-    资格——不能把 unknown 自动当成功）。
-    """
-    blob = " ".join(filter(None, [
-        entry.category, entry.artifact_subtype, entry.source_type,
-        entry.name])).lower()
-    if any(m in blob for m in _DISPLAY_MARKERS):
-        return "display_only"
-    if any(m in blob for m in _NUMERIC_MARKERS):
-        return "numeric_raster"
-    if any(m in blob for m in _VECTOR_MARKERS):
-        return "vector_features"
+    source_type = str(entry.source_type or "")
+    evidence = qualification_for_descriptor({
+        "source_type": source_type,
+        "metadata": {},
+    })
+    role_class = str(evidence.get("role_class") or "unknown")
+    if source_type.lower() not in _GENERIC_SOURCE_TYPES:
+        return role_class
+
+    category = str(entry.category or "").lower()
+    subtype = str(entry.artifact_subtype or "").lower()
+    if category == "raster":
+        if "cog" in subtype:
+            return str(qualification_for_descriptor({
+                "source_type": "cog", "metadata": {},
+            }).get("role_class") or "unknown")
+        return "unknown"
+    if category in _VECTOR_CATEGORIES or subtype in _VECTOR_SUBTYPES:
+        return str(qualification_for_descriptor({
+            "source_type": "geojson", "metadata": {},
+        }).get("role_class") or "unknown")
     return "unknown"
 
 
@@ -180,8 +197,6 @@ async def discover_task_candidates(
         and task_scope.bbox[0] <= task_scope.bbox[2]) else None
     if norm_bbox is not None:
         filt_kwargs["bbox"] = norm_bbox  # 粗筛：普通 bbox 才能传目录过滤
-    if keyword:
-        filt_kwargs["keyword"] = str(keyword)[:64]
     # CatalogFilter.role 是单数等值轴（LogicalRole）；一个 DATA_ROLE 可映射
     # 多个 LogicalRole（如 subject ← observation/source/prediction/result），
     # 单值反查有歧义——仅当映射唯一时才下推该轴，否则全量查询后按
@@ -192,35 +207,93 @@ async def discover_task_candidates(
         if len(matches) == 1:
             filt_kwargs["role"] = matches[0]
 
-    result = await get_data_catalog().search(
-        session_id=session_id,
-        filter_=CatalogFilter(**filt_kwargs),
-        limit=max(1, min(int(limit), 50)),
-        owner=session_id,
-    )
+    place = str(task_scope.place or "").strip()
+    keyword_text = str(keyword or "").strip()
+    variants: List[str] = []
+    if keyword_text:
+        variants.append(keyword_text)
+    # Always keep one unfiltered federation query so existing session/project
+    # assets are not hidden merely because their display name lacks the place.
+    # Keyword variants retain CatalogFilter's coarse keyword pushdown; the empty
+    # variant is a deliberate bounded recall/safety query, not a removed filter.
+    variants.append("")
+    combined = f"{place} {keyword_text}".strip()
+    if place and combined not in variants:
+        variants.append(combined[:64])
+    variants = variants[:3]
+
+    catalog = get_data_catalog()
+    entries_by_key: Dict[Tuple[Any, ...], CatalogEntry] = {}
+    sources: Dict[str, Dict[str, Any]] = {}
+    executed_variants: List[str] = []
+    query_errors: List[str] = []
+    queries_run = 0
+    raw_entries = 0
+    total_matched = 0
+    truncated = False
+    for variant in variants:
+        query_filter = dict(filt_kwargs)
+        if variant:
+            query_filter["keyword"] = variant[:64]
+        executed_variants.append(variant)
+        try:
+            result = await catalog.search(
+                session_id=session_id,
+                filter_=CatalogFilter(**query_filter),
+                limit=max(1, min(int(limit), 50)),
+                owner=session_id,
+            )
+        except Exception as exc:  # noqa: BLE001
+            query_errors.append(f"{variant or '<empty>'}: {str(exc)[:160]}")
+            continue
+        queries_run += 1
+        total_matched += int(result.total_matched or 0)
+        truncated = truncated or bool(result.truncated)
+        for status in result.sources_queried:
+            row = sources.setdefault(
+                status.source, {"source": status.source, "count": 0, "error": ""})
+            row["count"] += int(status.count or 0)
+            if status.error:
+                row["error"] = "; ".join(
+                    filter(None, [row["error"], str(status.error)[:160]]))
+        for entry in result.entries[:50]:
+            raw_entries += 1
+            key = (entry.scope, entry.entry_id, entry.source_ref,
+                   entry.stable_identity or "")
+            entries_by_key.setdefault(key, entry)
+
+    if queries_run == 0:
+        raise RuntimeError(
+            "TASK_SUPPLY_DISCOVERY_ALL_QUERIES_FAILED: "
+            + "; ".join(query_errors[:3]))
+
+    candidate_limit = max(1, min(int(limit), 50))
     candidates: List[CoverageCandidate] = []
     skipped_invalid: List[str] = []
     not_serving = 0
-    for entry in result.entries[:50]:
+    for entry in list(entries_by_key.values())[:candidate_limit]:
         try:
             cand = entry_to_candidate(entry)
         except ValueError as e:
             skipped_invalid.append(f"{entry.entry_id}: {e}")
             continue
-        # R1 评审 C P3-6：不映射请求角色的候选**不静默丢弃**——
-        # 全量返回（带 serves_roles），由覆盖评估只评 serving 并在矩阵
-        # unknown_reasons 诚实披露其余未评估
         if roles and not (set(cand.serves_roles) & set(roles)):
             not_serving += 1
         candidates.append(cand)
+    truncated = truncated or len(entries_by_key) > candidate_limit
     meta = {
-        "sources_queried": [s.model_dump() for s in result.sources_queried],
-        "total_matched": result.total_matched,
+        "sources_queried": list(sources.values()),
+        "total_matched": total_matched,
+        "total_matched_is_upper_bound": len(variants) > 1,
         "returned": len(candidates),
-        "truncated": result.truncated,
+        "truncated": truncated,
         "skipped_invalid": skipped_invalid[:4],
         "not_serving_requested_roles": not_serving,
         "bbox_coarse_filter": norm_bbox is not None,
+        "query_variants": executed_variants,
+        "queries_run": queries_run,
+        "query_errors": query_errors[:3],
+        "deduplicated_entries": max(0, raw_entries - len(entries_by_key)),
         "note": ("跨日期线任务框不走目录 bbox 粗筛（全量枚举候选，"
                  "由覆盖评估精确判定）" if norm_bbox is None
                  and task_scope.bbox is not None else ""),
@@ -251,16 +324,46 @@ def build_requirement_from_args(
     return task_requirement(scope, demands, provenance=prov)
 
 
-class TaskSupplyStore:
-    """会话作用域供给计划存储（进程内、**按会话分桶**的 LRU、owner 隔离）。
+_STORE_SCHEMA = "task-supply-store-v1"
+_STORE_ALIAS = "task-supply-plans"
+_MAX_STORE_DOCUMENT_BYTES = 1_048_576
+_MAX_CAS_ATTEMPTS = 5
 
-    R1 评审 B P1-5：全局单一 LRU 会让任一会话连建 N 个计划就驱逐其他
-    会话的待执行计划（可用性攻击）——改为每会话独立配额 + 会话数上限。
+
+def _empty_store_document() -> Dict[str, Any]:
+    return {"schema": _STORE_SCHEMA, "revision": 1, "plans": {}, "order": []}
+
+
+def _plan_has_receipts(payload: Dict[str, Any]) -> bool:
+    return any(
+        isinstance(step, dict) and step.get("outcome", "pending") != "pending"
+        for step in (payload.get("steps") or [])
+    )
+
+
+class TaskSupplyStore:
+    """Session-scoped supply plan documents.
+
+    The synchronous methods preserve the original process-local test/legacy
+    surface. Production callers use ``*_async`` with the active SessionStore:
+    one control ref per session holds a CAS-revisioned, bounded document with
+    at most ten plans. Redis therefore survives worker/restart; memory remains
+    an explicitly non-durable local mode.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, session_store=None) -> None:
+        self._session_store = session_store
         self._buckets: "OrderedDict[str, OrderedDict[str, SupplyPlan]]" = (
             OrderedDict())
+
+    def storage_mode(self) -> str:
+        if self._session_store is None:
+            return "memory"
+        if self._session_store.__class__.__name__ == "MemorySessionStore":
+            return "memory"
+        return "session_store"
+
+    # ── legacy synchronous in-process surface ──
 
     def _bucket(self, sid: str) -> "OrderedDict[str, SupplyPlan]":
         b = self._buckets.get(sid)
@@ -282,7 +385,6 @@ class TaskSupplyStore:
             b.popitem(last=False)
 
     def get(self, session_id: str, plan_id: str) -> Optional[SupplyPlan]:
-        """owner 严格隔离：跨会话取他人计划 → None（不泄漏存在性）。"""
         b = self._buckets.get(str(session_id)[:128])
         return b.get(str(plan_id)[:96]) if b is not None else None
 
@@ -294,11 +396,144 @@ class TaskSupplyStore:
         b = self._buckets.get(str(session_id)[:128])
         return list(b.keys()) if b else []
 
+    # ── durable SessionStore surface ──
 
-_STORE = TaskSupplyStore()
+    @staticmethod
+    def _validate_document(payload: Any) -> Dict[str, Any]:
+        if not isinstance(payload, dict) or payload.get("schema") != _STORE_SCHEMA:
+            raise ValueError("TASK_SUPPLY_STORE_VERSION_UNKNOWN")
+        if not isinstance(payload.get("plans"), dict) or not isinstance(
+                payload.get("order"), list):
+            raise ValueError("TASK_SUPPLY_STORE_DOCUMENT_INVALID")
+        if not isinstance(payload.get("revision"), int) or payload["revision"] < 1:
+            raise ValueError("TASK_SUPPLY_STORE_REVISION_INVALID")
+        return payload
+
+    @staticmethod
+    def _check_size(payload: Dict[str, Any]) -> None:
+        size = len(json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8"))
+        if size > _MAX_STORE_DOCUMENT_BYTES:
+            raise ValueError("TASK_SUPPLY_STORE_DOCUMENT_TOO_LARGE")
+
+    async def _read_document(self, session_id: str):
+        backend = self._session_store
+        if backend is None:
+            return None, None
+        sid = str(session_id)[:128]
+        ref = await backend.resolve_alias(sid, _STORE_ALIAS)
+        if ref == _STORE_ALIAS:
+            return None, None
+        payload = await backend.get(sid, ref)
+        if payload is None:
+            return None, None
+        return ref, self._validate_document(payload)
+
+    async def _mutate_document(self, session_id: str, mutator):
+        backend = self._session_store
+        if backend is None:
+            raise RuntimeError("TASK_SUPPLY_STORE_NOT_CONFIGURED")
+        sid = str(session_id)[:128]
+        for _attempt in range(_MAX_CAS_ATTEMPTS):
+            ref, current = await self._read_document(sid)
+            is_new = current is None
+            document = current if current is not None else _empty_store_document()
+            expected_revision = int(document.get("revision") or 1)
+            result = mutator(document)
+            document["revision"] = expected_revision + 1
+            self._check_size(document)
+            if is_new:
+                new_ref = await backend.store(sid, document, prefix="plan")
+                won = await backend.set_alias_if_absent(sid, new_ref, _STORE_ALIAS)
+                if won:
+                    return result
+                await backend.delete_ref(sid, new_ref)
+                continue
+            if await backend.overwrite(
+                    sid, ref, document, expected_revision=expected_revision):
+                return result
+        raise RuntimeError("TASK_SUPPLY_STORE_CONTENDED")
+
+    async def save_async(self, session_id: str, plan: SupplyPlan) -> str:
+        if not plan.plan_id:
+            raise ValueError("TASK_SUPPLY_PLAN_ID_REQUIRED")
+        incoming = plan.to_persistent_dict()
+
+        def _save(document: Dict[str, Any]) -> None:
+            existing = document["plans"].get(plan.plan_id)
+            # Cancellation is terminal plan authority: no late worker/replay save
+            # may replace it with a ready/running/completed snapshot.
+            if (isinstance(existing, dict)
+                    and existing.get("state") == "cancelled"
+                    and incoming.get("state") != "cancelled"):
+                return
+            # A deterministic rebuild must not erase already materialized receipts.
+            if (isinstance(existing, dict) and _plan_has_receipts(existing)
+                    and not _plan_has_receipts(incoming)):
+                return
+            document["plans"][plan.plan_id] = incoming
+            order = document["order"]
+            if plan.plan_id in order:
+                order.remove(plan.plan_id)
+            order.append(plan.plan_id)
+            while len(order) > _MAX_PLANS_PER_SESSION:
+                expired = order.pop(0)
+                document["plans"].pop(expired, None)
+
+        await self._mutate_document(session_id, _save)
+        return self.storage_mode()
+
+    async def get_async(self, session_id: str, plan_id: str) -> Optional[SupplyPlan]:
+        _ref, document = await self._read_document(session_id)
+        if document is None:
+            return None
+        payload = document["plans"].get(str(plan_id)[:96])
+        if not isinstance(payload, dict):
+            return None
+        return SupplyPlan.from_persistent_dict(payload)
+
+    async def list_ids_async(self, session_id: str) -> List[str]:
+        _ref, document = await self._read_document(session_id)
+        if document is None:
+            return []
+        return [str(pid)[:96] for pid in document["order"][:_MAX_PLANS_PER_SESSION]]
+
+    async def drop_async(self, session_id: str, plan_id: str) -> bool:
+        pid = str(plan_id)[:96]
+
+        def _drop(document: Dict[str, Any]) -> bool:
+            existed = document["plans"].pop(pid, None) is not None
+            if pid in document["order"]:
+                document["order"].remove(pid)
+            return existed
+
+        return bool(await self._mutate_document(session_id, _drop))
+
+    async def cancel_async(self, session_id: str, plan_id: str, *,
+                           reason: str = "") -> bool:
+        pid = str(plan_id)[:96]
+
+        def _cancel(document: Dict[str, Any]) -> bool:
+            payload = document["plans"].get(pid)
+            if not isinstance(payload, dict):
+                return False
+            plan = SupplyPlan.from_persistent_dict(payload)
+            SupplyPlanner().record_cancel(plan, reason=reason)
+            document["plans"][pid] = plan.to_persistent_dict()
+            return True
+
+        return bool(await self._mutate_document(session_id, _cancel))
+
+
+_STORE: Optional[TaskSupplyStore] = None
 
 
 def get_task_supply_store() -> TaskSupplyStore:
+    global _STORE
+    from app.services.session_data_protocol import get_session_store
+
+    backend = get_session_store()
+    if _STORE is None or _STORE._session_store is not backend:
+        _STORE = TaskSupplyStore(session_store=backend)
     return _STORE
 
 

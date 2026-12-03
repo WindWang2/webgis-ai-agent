@@ -24,6 +24,8 @@ from app.services.task_data_supply.discovery import (
 from app.services.task_data_supply.supply_plan import (
     SupplyPlanner,
     build_supply_plan,
+    diff_supply_plans,
+    reuse_verified_compatible_steps,
 )
 
 logger = logging.getLogger(__name__)
@@ -45,9 +47,12 @@ class ScopeParams(BaseModel):
     bbox: Optional[List[float]] = None
     time_range: Optional[List[str]] = None
     roles: List[str] = Field(default_factory=list)
+    role_methods: Dict[str, List[str]] = Field(default_factory=dict)
     keyword: str = Field(default="", max_length=64)
     budget_max_bytes: Optional[int] = None
     choices: Dict[str, str] = Field(default_factory=dict)
+    previous_plan_id: Optional[str] = Field(default=None, max_length=96)
+    repair_of_plan_id: Optional[str] = Field(default=None, max_length=96)
 
     def _roles_pairs(self) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
         pairs: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
@@ -57,7 +62,8 @@ class ScopeParams(BaseModel):
                     status_code=400,
                     detail=(f"REQUIREMENT_ROLE_UNKNOWN: {role!r} ∉ "
                             f"DATA_ROLES（合法值：{','.join(_DATA_ROLES)}）"))
-            pairs = (*pairs, (role, ("numeric_stats",)))
+            methods = tuple(self.role_methods.get(role) or ("numeric_stats",))
+            pairs = (*pairs, (role, methods))
         return pairs
 
 
@@ -166,8 +172,53 @@ async def create_supply_plan(
             choices=params.choices)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)[:300])
-    get_task_supply_store().save(params.session_id, plan)
+    store = get_task_supply_store()
+    plan_diff = None
+    if params.previous_plan_id and params.repair_of_plan_id:
+        raise HTTPException(
+            status_code=400,
+            detail="TASK_SUPPLY_REPAIR_AND_REUSE_MUTUALLY_EXCLUSIVE",
+        )
+    if params.repair_of_plan_id:
+        from app.services.task_data_supply.analysis_return import build_repair_plan
+
+        previous = await store.get_async(
+            params.session_id, params.repair_of_plan_id)
+        if previous is None:
+            raise HTTPException(
+                status_code=404,
+                detail="TASK_SUPPLY_PLAN_NOT_FOUND: repair parent not found",
+            )
+        plan_diff = diff_supply_plans(previous, plan)
+        try:
+            plan = await build_repair_plan(
+                previous, plan, session_id=params.session_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)[:300])
+    elif params.previous_plan_id:
+        previous = await store.get_async(
+            params.session_id, params.previous_plan_id)
+        if previous is None:
+            raise HTTPException(
+                status_code=404,
+                detail=("TASK_SUPPLY_PLAN_NOT_FOUND: 旧计划不存在或不属于"
+                        "当前会话"))
+        plan_diff = diff_supply_plans(previous, plan)
+        await reuse_verified_compatible_steps(
+            previous, plan, session_id=params.session_id,
+        )
+    try:
+        storage = await store.save_async(params.session_id, plan)
+    except RuntimeError as exc:
+        if "TASK_SUPPLY_STORE_CONTENDED" in str(exc):
+            raise HTTPException(
+                status_code=409,
+                detail="TASK_SUPPLY_STORE_CONTENDED: plan document is being updated; retry",
+            )
+        raise
     return {"success": True, "plan": plan.to_bounded_dict(),
+            "plan_diff": plan_diff, "storage_mode": storage,
             "discovery_meta": meta}
 
 
@@ -175,6 +226,11 @@ class ExecuteParams(BaseModel):
     """已批准执行（显式 approved；可选只执行部分角色）。"""
     approved: bool = False
     roles: List[str] = Field(default_factory=list)
+
+
+class AnalysisReturnParams(BaseModel):
+    """Return verified supply refs to the existing workflow runtime."""
+    bind_workflow: bool = False
 
 
 @router.post("/plans/{plan_id}/execute")
@@ -188,7 +244,8 @@ async def execute_supply_plan(
     """执行已批准步骤：acquire 走既有 MaterializationService（ref 铸造）；
     未批准/需确认/跨会话 → 类型化拒绝。"""
     _require_session_owner(session_id, user, owner_token)
-    plan = get_task_supply_store().get(session_id, plan_id)
+    store = get_task_supply_store()
+    plan = await store.get_async(session_id, plan_id)
     if plan is None:
         raise HTTPException(
             status_code=404,
@@ -197,6 +254,9 @@ async def execute_supply_plan(
     if not params.approved:
         raise HTTPException(status_code=400,
                             detail="TASK_SUPPLY_NOT_APPROVED: 需显式批准")
+    if plan.state == "cancelled":
+        raise HTTPException(status_code=409,
+                            detail="TASK_SUPPLY_PLAN_CANCELLED: 取消计划不可恢复")
     if plan.state == "requires_confirmation":
         pending = [s.role for s in plan.steps
                    if s.alternatives and not s.user_choice]
@@ -204,15 +264,28 @@ async def execute_supply_plan(
             status_code=409,
             detail=("TASK_SUPPLY_PLAN_NEEDS_CONFIRMATION: 存在未决策事项"
                     f" {pending[:8]}"))
-    from app.services.task_data_supply.execution import (
-        execute_plan_steps)
+    from app.services.task_data_supply.jobs import submit_plan_execution_async
 
-    # R2 评审 C P1：REST 侧显式传入调用方身份（工具上下文只在 agent 链
-    # 绑定）——owner 物化自己的 fabric 源不再被误拒
     identity = _caller_identity_from_user(user)
     wanted = set(params.roles)
-    results, skipped = await execute_plan_steps(
-        session_id, plan, roles=wanted, caller_identity=identity)
+    unknown = sorted(wanted - {s.role for s in plan.steps})
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"TASK_SUPPLY_ROLE_UNKNOWN: {unknown[:8]}")
+    try:
+        submission = await submit_plan_execution_async(
+            session_id=session_id,
+            plan=plan,
+            roles=wanted,
+            caller_identity=identity,
+            owner_token=owner_token,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail=f"TASK_SUPPLY_JOB_SUBMIT_FAILED: {str(exc)[:240]}")
+    results = list(submission.get("results") or [])
     gate = next((r for r in results
                  if isinstance(r.get("code"), str)
                  and r["code"].startswith("TASK_SUPPLY_PLAN_")
@@ -221,9 +294,18 @@ async def execute_supply_plan(
         if gate["code"] == "TASK_SUPPLY_PLAN_BUSY":
             raise HTTPException(status_code=423, detail=gate["error"])
         raise HTTPException(status_code=409, detail=gate["error"])
-    return {"success": True, "plan_id": plan.plan_id,
+    durable_plan = await store.get_async(session_id, plan.plan_id)
+    if durable_plan is not None:
+        plan = durable_plan
+    success = submission.get("success")
+    if success is None:
+        success = submission.get("job_status") not in ("failed", "cancelled", "stale")
+    return {"success": bool(success), "plan_id": plan.plan_id,
+            "job_id": submission.get("job_id"),
+            "job_status": submission.get("job_status"),
+            "job_attempt": submission.get("job_attempt"),
             "plan_state": plan.state, "results": results[:16],
-            "skipped": skipped[:16],
+            "skipped": list(submission.get("skipped") or [])[:16],
             "plan": plan.to_bounded_dict()}
 
 
@@ -236,13 +318,86 @@ async def get_supply_plan(
 ) -> Dict[str, Any]:
     """计划状态查询（owner 严格隔离：跨会话 404，不泄漏存在性）。"""
     _require_session_owner(session_id, user, owner_token)
-    plan = get_task_supply_store().get(session_id, plan_id)
+    store = get_task_supply_store()
+    plan = await store.get_async(session_id, plan_id)
     if plan is None:
         raise HTTPException(
             status_code=404,
             detail=(f"TASK_SUPPLY_PLAN_NOT_FOUND: 计划 {plan_id!r} 不存在"
                     "或不属于当前会话"))
-    return {"success": True, "plan": plan.to_bounded_dict()}
+    from app.services.task_data_supply.jobs import reconcile_plan_job
+
+    plan = await reconcile_plan_job(session_id, plan)
+    return {"success": True, "storage_mode": store.storage_mode(),
+            "plan": plan.to_bounded_dict()}
+
+
+@router.post("/plans/{plan_id}/analysis-return")
+async def return_supply_to_analysis(
+    plan_id: str,
+    params: AnalysisReturnParams,
+    session_id: str = Query(..., min_length=8, max_length=128),
+    owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Return real refs/evidence to analysis; partial results remain explicit."""
+    _require_session_owner(session_id, user, owner_token)
+    store = get_task_supply_store()
+    plan = await store.get_async(session_id, plan_id)
+    if plan is None:
+        raise HTTPException(
+            status_code=404,
+            detail="TASK_SUPPLY_PLAN_NOT_FOUND: plan not found in this session",
+        )
+    from app.services.task_data_supply.analysis_return import build_analysis_return
+    from app.services.workflow_runtime.hooks import owner_scope_for_session
+
+    owner_scope = await owner_scope_for_session(session_id)
+    try:
+        result = await build_analysis_return(
+            session_id,
+            plan,
+            owner_scope=owner_scope,
+            bind_workflow=bool(params.bind_workflow),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)[:300])
+    return {"success": True, "return": result}
+
+
+@router.post("/plans/{plan_id}/cancel")
+async def cancel_supply_plan(
+    plan_id: str,
+    session_id: str = Query(..., min_length=8, max_length=128),
+    owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Durably cancel a plan; completed/partial receipts remain visible."""
+    _require_session_owner(session_id, user, owner_token)
+    store = get_task_supply_store()
+    accepted = await store.cancel_async(
+        session_id, plan_id, reason="user cancelled via REST")
+    if not accepted:
+        raise HTTPException(status_code=404, detail="TASK_SUPPLY_PLAN_NOT_FOUND")
+    plan = await store.get_async(session_id, plan_id)
+    if plan is not None:
+        from app.services.task_data_supply.jobs import request_plan_job_cancel_async
+
+        await request_plan_job_cancel_async(plan)
+    return {"success": True, "plan": plan.to_bounded_dict() if plan else None}
+
+
+@router.get("/plans")
+async def list_supply_plans(
+    session_id: str = Query(..., min_length=8, max_length=128),
+    owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """List recoverable plan ids for the authorized session."""
+    _require_session_owner(session_id, user, owner_token)
+    store = get_task_supply_store()
+    return {"success": True, "plan_ids": await store.list_ids_async(session_id),
+            "storage_mode": store.storage_mode()}
 
 
 __all__ = ["router"]

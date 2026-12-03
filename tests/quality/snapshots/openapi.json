@@ -594,6 +594,18 @@
     "title": "AffineFitMetrics",
     "type": "object"
    },
+   "AnalysisReturnParams": {
+    "description": "Return verified supply refs to the existing workflow runtime.",
+    "properties": {
+     "bind_workflow": {
+      "default": false,
+      "title": "Bind Workflow",
+      "type": "boolean"
+     }
+    },
+    "title": "AnalysisReturnParams",
+    "type": "object"
+   },
    "Anchor": {
     "additionalProperties": false,
     "description": "锚 = (kind, id[, layer_id])。stale 判定见 services/review/anchors.py。",
@@ -33522,6 +33534,40 @@
       "maxLength": 128,
       "title": "Place",
       "type": "string"
+     },
+     "previous_plan_id": {
+      "anyOf": [
+       {
+        "maxLength": 96,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Previous Plan Id"
+     },
+     "repair_of_plan_id": {
+      "anyOf": [
+       {
+        "maxLength": 96,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Repair Of Plan Id"
+     },
+     "role_methods": {
+      "additionalProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "title": "Role Methods",
+      "type": "object"
      },
      "roles": {
       "items": {
@@ -96851,6 +96897,72 @@
    }
   },
   "/api/v1/task-data-supply/plans": {
+   "get": {
+    "description": "List recoverable plan ids for the authorized session.",
+    "operationId": "list_supply_plans_api_v1_task_data_supply_plans_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 8,
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response List Supply Plans Api V1 Task Data Supply Plans Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Supply Plans",
+    "tags": [
+     "任务数据供给工作台"
+    ]
+   },
    "post": {
     "description": "覆盖结论 → 受预算供给计划（存会话 store；requires_confirmation\n状态与替代方案显式可见）。",
     "operationId": "create_supply_plan_api_v1_task_data_supply_plans_post",
@@ -96989,6 +97101,170 @@
      }
     ],
     "summary": "Get Supply Plan",
+    "tags": [
+     "任务数据供给工作台"
+    ]
+   }
+  },
+  "/api/v1/task-data-supply/plans/{plan_id}/analysis-return": {
+   "post": {
+    "description": "Return real refs/evidence to analysis; partial results remain explicit.",
+    "operationId": "return_supply_to_analysis_api_v1_task_data_supply_plans__plan_id__analysis_return_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "plan_id",
+      "required": true,
+      "schema": {
+       "title": "Plan Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 8,
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AnalysisReturnParams"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Return Supply To Analysis Api V1 Task Data Supply Plans  Plan Id  Analysis Return Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Return Supply To Analysis",
+    "tags": [
+     "任务数据供给工作台"
+    ]
+   }
+  },
+  "/api/v1/task-data-supply/plans/{plan_id}/cancel": {
+   "post": {
+    "description": "Durably cancel a plan; completed/partial receipts remain visible.",
+    "operationId": "cancel_supply_plan_api_v1_task_data_supply_plans__plan_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "plan_id",
+      "required": true,
+      "schema": {
+       "title": "Plan Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 8,
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Cancel Supply Plan Api V1 Task Data Supply Plans  Plan Id  Cancel Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Cancel Supply Plan",
     "tags": [
      "任务数据供给工作台"
     ]

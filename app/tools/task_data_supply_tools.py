@@ -1,7 +1,7 @@
 """任务数据供给工具 —— Agent 的任务级覆盖/缺口/供给面（GOAL-20261126-02 WP4）。
 
 与 REST（``/api/v1/task-data-supply``）共用同一 service 层
-（``app/services/task_data_supply``）。五个有界只读/受控写工具：
+（``app/services/task_data_supply``）。七个有界只读/受控写工具：
 
 - ``discover_task_data``：会话联邦目录 → 任务范围下的候选证据包；
 - ``compare_task_coverage``：候选 × 需求 → 覆盖矩阵（四层分离 +
@@ -32,17 +32,22 @@ _DATA_ROLES = (
 
 
 def _parse_roles(roles_csv: str) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
-    """"subject,boundary" → ((role, (methods...)), ...)；坏角色类型化拒绝。"""
+    """"subject:rate|density,boundary:geometry_skeleton" → role/method pairs."""
     out: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
     for raw in (roles_csv or "").split(","):
-        role = raw.strip()
-        if not role:
+        token = raw.strip()
+        if not token:
             continue
+        role, separator, methods_raw = token.partition(":")
+        role = role.strip()
         if role not in _DATA_ROLES:
             raise ValueError(
                 f"REQUIREMENT_ROLE_UNKNOWN: {role!r} ∉ DATA_ROLES（合法值："
                 f"{','.join(_DATA_ROLES)}）")
-        out = (*out, (role, ("numeric_stats",)))
+        methods = tuple(
+            m.strip() for m in methods_raw.split("|") if m.strip()
+        ) if separator else ("numeric_stats",)
+        out = (*out, (role, methods or ("numeric_stats",)))
     return out
 
 
@@ -66,7 +71,7 @@ def register_task_data_supply_tools(registry: ToolRegistry) -> None:
             "bbox": "任务范围 bbox：'minx,miny,maxx,maxy'（跨日期线允许"
                     "minx>maxx）",
             "time_range": "任务时间窗：'2024-01-01,2024-12-31'",
-            "roles_csv": "数据角色（逗号分隔，⊆ DATA_ROLES）",
+            "roles_csv": "数据角色（逗号分隔，⊆ DATA_ROLES）；可带方法 role:method1|method2",
             "keyword": "候选名关键词过滤",
             "session_id": "调用会话（缺省=当前上下文会话）",
         },
@@ -141,7 +146,7 @@ def register_task_data_supply_tools(registry: ToolRegistry) -> None:
             "place": "任务地点名",
             "bbox": "任务范围 bbox：'minx,miny,maxx,maxy'",
             "time_range": "任务时间窗：'2024-01-01,2024-12-31'",
-            "roles_csv": "数据角色（逗号分隔，⊆ DATA_ROLES）",
+            "roles_csv": "数据角色（逗号分隔，⊆ DATA_ROLES）；可带方法 role:method1|method2",
             "session_id": "调用会话（缺省=当前上下文会话）",
         },
         side_effect="pure", deterministic=True, network=False,
@@ -205,7 +210,10 @@ def register_task_data_supply_tools(registry: ToolRegistry) -> None:
             "计划需用户确认后才可执行。"
             "\n何时用：覆盖矩阵显示候选可用/有缺口时，生成可执行计划。"
             "\n参数 choices：{'角色': 'keep_gap'|'shrink_scope'|"
-            "'switch:<candidate_id>'|'upload'|'accept_exceed'}。"
+            "'switch:<candidate_id>'|'confirm_switch:<candidate_id>'|"
+            "'upload'|'accept_exceed'}。"
+            "\nprevious_plan_id 可触发 typed diff；仅需求未变且步骤指纹一致的"
+            "已完成/部分完成收据会被复用。"
         ),
         param_descriptions={
             "place": "任务地点名",
@@ -214,6 +222,8 @@ def register_task_data_supply_tools(registry: ToolRegistry) -> None:
             "roles_csv": "数据角色（逗号分隔）",
             "budget_max_bytes": "预算上限（字节；0/缺省 = 不设上限）",
             "choices_json": "用户决策 JSON（可选）：{\"subject\":\"upload\"}",
+            "previous_plan_id": "旧计划 id（可选；返回 typed diff 并复用兼容收据）",
+            "repair_of_plan_id": "待修复父计划 id（可选；最多一代、最多四个角色）",
             "session_id": "调用会话",
         },
         side_effect="state_mutation", deterministic=True, network=False,
@@ -233,6 +243,8 @@ def register_task_data_supply_tools(registry: ToolRegistry) -> None:
         roles_csv: str = "",
         budget_max_bytes: int = 0,
         choices_json: str = "",
+        previous_plan_id: str = "",
+        repair_of_plan_id: str = "",
         session_id: Optional[str] = None,
     ) -> dict:
         import json as _json
@@ -243,7 +255,10 @@ def register_task_data_supply_tools(registry: ToolRegistry) -> None:
             build_requirement_from_args, discover_task_candidates,
             get_task_supply_store)
         from app.services.task_data_supply.supply_plan import (
-            build_supply_plan)
+            build_supply_plan,
+            diff_supply_plans,
+            reuse_verified_compatible_steps,
+        )
 
         sid = _resolve_session_id(session_id)
         if not sid:
@@ -278,8 +293,59 @@ def register_task_data_supply_tools(registry: ToolRegistry) -> None:
         except ValueError as e:
             return {"success": False, "code": "TASK_SUPPLY_PLAN_REJECTED",
                     "message": str(e)[:300]}
-        get_task_supply_store().save(sid, plan)
+        store = get_task_supply_store()
+        plan_diff = None
+        if previous_plan_id and repair_of_plan_id:
+            return {
+                "success": False,
+                "code": "TASK_SUPPLY_REPAIR_AND_REUSE_MUTUALLY_EXCLUSIVE",
+                "message": "previous_plan_id 与 repair_of_plan_id 不能同时使用",
+            }
+        if repair_of_plan_id:
+            from app.services.task_data_supply.analysis_return import build_repair_plan
+
+            previous = await store.get_async(sid, repair_of_plan_id)
+            if previous is None:
+                return {
+                    "success": False,
+                    "code": "TASK_SUPPLY_PLAN_NOT_FOUND",
+                    "message": "待修复父计划不存在或不属于当前会话",
+                }
+            plan_diff = diff_supply_plans(previous, plan)
+            try:
+                plan = await build_repair_plan(
+                    previous, plan, session_id=sid,
+                )
+            except ValueError as exc:
+                return {
+                    "success": False,
+                    "code": "TASK_SUPPLY_REPAIR_REJECTED",
+                    "message": str(exc)[:300],
+                }
+        elif previous_plan_id:
+            previous = await store.get_async(sid, previous_plan_id)
+            if previous is None:
+                return {
+                    "success": False,
+                    "code": "TASK_SUPPLY_PLAN_NOT_FOUND",
+                    "message": "旧计划不存在或不属于当前会话",
+                }
+            plan_diff = diff_supply_plans(previous, plan)
+            await reuse_verified_compatible_steps(
+                previous, plan, session_id=sid,
+            )
+        try:
+            storage = await store.save_async(sid, plan)
+        except RuntimeError as exc:
+            if "TASK_SUPPLY_STORE_CONTENDED" in str(exc):
+                return {
+                    "success": False,
+                    "code": "TASK_SUPPLY_STORE_CONTENDED",
+                    "message": "plan document is being updated; retry",
+                }
+            raise
         return {"success": True, "plan": plan.to_bounded_dict(),
+                "plan_diff": plan_diff, "storage_mode": storage,
                 "discovery_meta": meta}
 
     @tool(
@@ -334,11 +400,15 @@ def register_task_data_supply_tools(registry: ToolRegistry) -> None:
             return {"success": False, "code": "TASK_SUPPLY_NOT_APPROVED",
                     "message": "未获用户批准——供给执行需要显式 approved=true"
                                "（替代方案决策先经 plan_task_supply choices 记录）"}
-        plan = get_task_supply_store().get(sid, plan_id)
+        store = get_task_supply_store()
+        plan = await store.get_async(sid, plan_id)
         if plan is None:
             return {"success": False, "code": "TASK_SUPPLY_PLAN_NOT_FOUND",
                     "message": (f"计划 {plan_id!r} 不存在或不属于当前会话"
                                 "（跨会话不可见）")}
+        if plan.state == "cancelled":
+            return {"success": False, "code": "TASK_SUPPLY_PLAN_CANCELLED",
+                    "message": "计划已取消，迟到执行不可复活"}
         if plan.state == "requires_confirmation":
             pending = [
                 s.role for s in plan.steps
@@ -349,9 +419,25 @@ def register_task_data_supply_tools(registry: ToolRegistry) -> None:
                 "pending_roles": pending[:8],
             }
         wanted = {r.strip() for r in (roles_csv or "").split(",") if r.strip()}
-        from app.services.task_data_supply.execution import (
-            execute_plan_steps)
-        results, skipped = await execute_plan_steps(sid, plan, roles=wanted)
+        unknown = sorted(wanted - {s.role for s in plan.steps})
+        if unknown:
+            return {"success": False, "code": "TASK_SUPPLY_ROLE_UNKNOWN",
+                    "message": f"角色不在计划中: {unknown[:8]}"}
+        from app.services.task_data_supply.execution import _caller_identity
+        from app.services.task_data_supply.jobs import submit_plan_execution_async
+
+        identity = _caller_identity()
+        try:
+            submission = await submit_plan_execution_async(
+                session_id=sid,
+                plan=plan,
+                roles=wanted,
+                caller_identity=identity,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"success": False, "code": "TASK_SUPPLY_JOB_SUBMIT_FAILED",
+                    "message": str(exc)[:300]}
+        results = list(submission.get("results") or [])
         gate = next((r for r in results
                      if isinstance(r.get("code"), str)
                      and r["code"].startswith("TASK_SUPPLY_PLAN_")
@@ -359,9 +445,18 @@ def register_task_data_supply_tools(registry: ToolRegistry) -> None:
         if gate is not None:
             return {"success": False, "code": gate["code"],
                     "message": str(gate.get("error", ""))[:300]}
-        return {"success": True, "plan_id": plan.plan_id,
+        durable_plan = await store.get_async(sid, plan.plan_id)
+        if durable_plan is not None:
+            plan = durable_plan
+        success = submission.get("success")
+        if success is None:
+            success = submission.get("job_status") not in ("failed", "cancelled", "stale")
+        return {"success": bool(success), "plan_id": plan.plan_id,
+                "job_id": submission.get("job_id"),
+                "job_status": submission.get("job_status"),
+                "job_attempt": submission.get("job_attempt"),
                 "plan_state": plan.state, "results": results[:16],
-                "skipped": skipped[:16],
+                "skipped": list(submission.get("skipped") or [])[:16],
                 "plan": plan.to_bounded_dict()}
 
     @tool(
@@ -398,12 +493,118 @@ def register_task_data_supply_tools(registry: ToolRegistry) -> None:
             return {"success": False,
                     "code": "TASK_SUPPLY_SESSION_REQUIRED",
                     "message": "无法解析会话"}
-        plan = get_task_supply_store().get(sid, plan_id)
+        store = get_task_supply_store()
+        plan = await store.get_async(sid, plan_id)
         if plan is None:
             return {"success": False, "code": "TASK_SUPPLY_PLAN_NOT_FOUND",
                     "message": (f"计划 {plan_id!r} 不存在或不属于当前会话"
                                 "（跨会话不可见）")}
-        return {"success": True, "plan": plan.to_bounded_dict()}
+        from app.services.task_data_supply.jobs import reconcile_plan_job
+
+        plan = await reconcile_plan_job(sid, plan)
+        return {"success": True, "storage_mode": store.storage_mode(),
+                "plan": plan.to_bounded_dict()}
+
+    @tool(
+        registry, name="return_supply_to_analysis",
+        tier=2, domains=["dataset"],
+        description=(
+            "将供给计划的真实 refs/证据回流既有工作流分析链：核验 ref 存活，"
+            "返回 supply_ready/analysis_ready/partial_ready 与 typed gaps；"
+            "部分结果保留但不会冒充分析就绪。可选把 ready 角色绑定到活动"
+            "workflow data_input 节点。"
+        ),
+        param_descriptions={
+            "plan_id": "供给计划 id",
+            "bind_workflow": "是否把 ready 角色回流活动 workflow 节点",
+            "session_id": "调用会话",
+        },
+        side_effect="state_mutation", deterministic=True, network=False,
+        idempotent=True,
+        latency_class="fast", memory_class="light", scale_class="small",
+        output_semantic_type="text", result_size_policy="inline_small",
+        data_mutations=(),
+        capabilities=["workspace_state_inspection", "dataset_ingest"],
+        tags=("任务数据", "分析回流", "typed gap"),
+        failure_modes=("not_found", "ref_unavailable"),
+        required_context=(),
+    )
+    async def return_supply_to_analysis(
+        plan_id: str = "",
+        bind_workflow: bool = False,
+        session_id: Optional[str] = None,
+    ) -> dict:
+        from app.services.task_data_supply.discovery import get_task_supply_store
+
+        sid = _resolve_session_id(session_id)
+        if not sid:
+            return {"success": False,
+                    "code": "TASK_SUPPLY_SESSION_REQUIRED",
+                    "message": "无法解析会话"}
+        store = get_task_supply_store()
+        plan = await store.get_async(sid, plan_id)
+        if plan is None:
+            return {"success": False, "code": "TASK_SUPPLY_PLAN_NOT_FOUND",
+                    "message": "计划不存在或不属于当前会话"}
+        from app.services.task_data_supply.analysis_return import build_analysis_return
+        from app.services.workflow_runtime.hooks import owner_scope_for_session
+
+        owner_scope = await owner_scope_for_session(sid)
+        try:
+            result = await build_analysis_return(
+                sid, plan, owner_scope=owner_scope,
+                bind_workflow=bool(bind_workflow),
+            )
+        except ValueError as exc:
+            return {"success": False, "code": "TASK_SUPPLY_RETURN_REJECTED",
+                    "message": str(exc)[:300]}
+        return {"success": True, "return": result}
+
+    @tool(
+        registry, name="cancel_supply_plan",
+        tier=2, domains=["dataset"],
+        description=(
+            "取消供给计划：已完成/部分产物保留，未完成步骤标 cancelled；"
+            "取消后迟到结果不可复活。重复取消幂等。"
+        ),
+        param_descriptions={
+            "plan_id": "供给计划 id",
+            "session_id": "调用会话",
+        },
+        side_effect="state_mutation", deterministic=True, network=False,
+        idempotent=True,
+        latency_class="fast", memory_class="light", scale_class="small",
+        output_semantic_type="text", result_size_policy="inline_small",
+        data_mutations=(),
+        capabilities=["dataset_ingest"],
+        tags=("任务数据", "取消", "状态变更"),
+        failure_modes=("not_found",),
+        required_context=(),
+    )
+    async def cancel_supply_plan(
+        plan_id: str = "",
+        session_id: Optional[str] = None,
+    ) -> dict:
+        from app.services.task_data_supply.discovery import (
+            get_task_supply_store)
+
+        sid = _resolve_session_id(session_id)
+        if not sid:
+            return {"success": False,
+                    "code": "TASK_SUPPLY_SESSION_REQUIRED",
+                    "message": "无法解析会话"}
+        store = get_task_supply_store()
+        accepted = await store.cancel_async(
+            sid, plan_id, reason="user cancelled via agent tool")
+        if not accepted:
+            return {"success": False, "code": "TASK_SUPPLY_PLAN_NOT_FOUND",
+                    "message": "计划不存在或不属于当前会话"}
+        plan = await store.get_async(sid, plan_id)
+        if plan is not None:
+            from app.services.task_data_supply.jobs import request_plan_job_cancel_async
+
+            await request_plan_job_cancel_async(plan)
+        return {"success": True, "plan": plan.to_bounded_dict() if plan else None}
 
 
 def _candidate_summary(c) -> dict:
