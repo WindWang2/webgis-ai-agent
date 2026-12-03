@@ -3,10 +3,15 @@ Getis-Ord Gi*、Ripley's K、样方χ²检验、核密度估计；Foundation V2�
 局部 Geary、Join Count、双变量 Moran、地理探测器、空间回归族（OLS/SAR/
 SEM/SLX/GWR）、权重敏感性"""
 import logging
-from typing import Any, Optional
+from typing import Optional
 
 from app.tools.registry import ToolRegistry, tool
 from app.lib.geo_processor.core import safe_parse as safe_parse_geojson
+from app.tools.strict_schema_types import (
+    GeoJSONArg,
+    LevelsArg,
+    OptNumListArg,
+)
 from app.lib.geo_processor.core import extract_declared_crs
 from app.services.spatial_analyzer import SpatialAnalyzer
 from app.tools._utils import cached_tool, trim_features, std_error_response
@@ -114,7 +119,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            crs_semantics="auto_project",
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data"))
-    def spatial_cluster(geojson: Any, method: str = "dbscan", n_clusters: int = 5,
+    def spatial_cluster(geojson: GeoJSONArg, method: str = "dbscan", n_clusters: int = 5,
                         eps: float = 1000, min_samples: int = 5,
                         value_field: str = "", value_weight: float = 1.0) -> dict:
         data = safe_parse_geojson(geojson)
@@ -146,7 +151,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def standard_deviational_ellipse(geojson: Any) -> dict:
+    def standard_deviational_ellipse(geojson: GeoJSONArg) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
             raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
@@ -177,7 +182,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def moran_i(geojson: Any, value_field: str, weights_scheme: str = "knn",
+    def moran_i(geojson: GeoJSONArg, value_field: str, weights_scheme: str = "knn",
                 k: int = 8, distance_band: float = 0, permutations: int = 99) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
@@ -255,7 +260,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def geary_c(geojson: Any, value_field: str, weights_scheme: str = "knn",
+    def geary_c(geojson: GeoJSONArg, value_field: str, weights_scheme: str = "knn",
                 k: int = 8, distance_band: float = 0, permutations: int = 99,
                 analytic_variance: bool = False) -> dict:
         data = safe_parse_geojson(geojson)
@@ -324,7 +329,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def general_g(geojson: Any, value_field: str, distance_band: float = 0,
+    def general_g(geojson: GeoJSONArg, value_field: str, distance_band: float = 0,
                   permutations: int = 99) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
@@ -387,7 +392,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            crs_semantics="auto_project",
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data"))
-    def ripley_k_analysis(geojson: Any, n_steps: int = 10,
+    def ripley_k_analysis(geojson: GeoJSONArg, n_steps: int = 10,
                           max_distance_ratio: float = 0.25,
                           envelopes: int = 0) -> dict:
         data = safe_parse_geojson(geojson)
@@ -444,7 +449,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def quadrat_analysis(geojson: Any, grid_rows: int = 4, grid_cols: int = 4) -> dict:
+    def quadrat_analysis(geojson: GeoJSONArg, grid_rows: int = 4, grid_cols: int = 4) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
             raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
@@ -501,7 +506,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="ref_offload",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def hotspot_analysis(geojson: Any, value_field: str, distance_band: float = 0,
+    def hotspot_analysis(geojson: GeoJSONArg, value_field: str, distance_band: float = 0,
                          significance_method: str = "normal",
                          permutations: int = 999) -> dict:
         # Foundation V3：significance_method 枚举参数。normal（默认）路径
@@ -588,8 +593,8 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            crs_semantics="wgs84",
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data", "memory"))
-    def kde_surface(geojson: Any, bandwidth: float = 0, cell_size: float = 500,
-                    value_field: str = "", bounds: Optional[list] = None,
+    def kde_surface(geojson: GeoJSONArg, bandwidth: float = 0, cell_size: float = 500,
+                    value_field: str = "", bounds: OptNumListArg = None,
                     bandwidth_method: str = "fixed") -> dict:
         if str(bandwidth_method or "fixed").lower() == "adaptive":
             # adaptive 分支：apply_contract 归一化新参数后经包命名空间直达
@@ -642,7 +647,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="ref_offload",
            failure_modes=("invalid_args", "missing_data", "memory"))
     @cached_tool(ttl=86400)
-    def kde_contours(geojson: Any, levels: Any = 8, bandwidth: float = 0, mode: str = "filled_bands", unit: str = "") -> dict:
+    def kde_contours(geojson: GeoJSONArg, levels: LevelsArg = 8, bandwidth: float = 0, mode: str = "filled_bands", unit: str = "") -> dict:
         res = SpatialAnalyzer.kde_contours(geojson, levels=levels, bandwidth=bandwidth, mode=mode, unit=unit)
         if not res.success:
             return std_error_response(
@@ -676,7 +681,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="ref_offload",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def voronoi_polygons(geojson: Any, clip_bounds: list = None) -> dict:
+    def voronoi_polygons(geojson: GeoJSONArg, clip_bounds: OptNumListArg = None) -> dict:
         res = SpatialAnalyzer.voronoi_polygons(geojson, clip_bounds=clip_bounds)
         return res.to_llm_response()
 
@@ -705,7 +710,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def convex_hull(geojson: Any, group_by: str = "") -> dict:
+    def convex_hull(geojson: GeoJSONArg, group_by: str = "") -> dict:
         res = SpatialAnalyzer.convex_hull(geojson, group_by=group_by)
         return res.to_llm_response()
 
@@ -736,7 +741,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            crs_semantics="auto_project",
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data"))
-    def multi_ring_buffer(geojson: Any, distances: list = None,
+    def multi_ring_buffer(geojson: GeoJSONArg, distances: OptNumListArg = None,
                            merge_rings: bool = True) -> dict:
         res = SpatialAnalyzer.multi_ring_buffer(geojson, distances=distances, merge_rings=merge_rings)
         return res.to_llm_response()
@@ -758,7 +763,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            output_semantic_type="geojson_fc",
            result_size_policy="ref_offload",
            failure_modes=("invalid_args", "missing_data"))
-    def h3_lisa(h3_geojson: Any, value_field: str) -> dict:
+    def h3_lisa(h3_geojson: GeoJSONArg, value_field: str) -> dict:
         # 审计 F-3：此前本工具与 st_dbscan 均不挂科学证据块 —— 补齐
         # _attach_scientific_evidence 通道（seed=42 = esda.Moran_Local 固定
         # 种子；uncertainty 块由实现层 data_out 提供）。
@@ -798,7 +803,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            crs_semantics="auto_project",
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data"))
-    def st_dbscan(geojson: Any, eps1_spatial_meters: float = 1000.0,
+    def st_dbscan(geojson: GeoJSONArg, eps1_spatial_meters: float = 1000.0,
                   eps2_temporal_seconds: float = 3600.0, min_samples: int = 5,
                   timestamp_field: str = "timestamp") -> dict:
         data = safe_parse_geojson(geojson)
@@ -875,7 +880,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="ref_offload",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def local_geary(geojson: Any, value_field: str, weights_scheme: str = "knn",
+    def local_geary(geojson: GeoJSONArg, value_field: str, weights_scheme: str = "knn",
                     k: int = 8, distance_band: float = 0, permutations: int = 99,
                     correction: str = "bh") -> dict:
         data = safe_parse_geojson(geojson)
@@ -941,7 +946,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="ref_offload",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def local_moran(geojson: Any, value_field: str, weights_scheme: str = "knn",
+    def local_moran(geojson: GeoJSONArg, value_field: str, weights_scheme: str = "knn",
                     k: int = 8, distance_band: float = 0, permutations: int = 99,
                     correction: str = "bh") -> dict:
         data = safe_parse_geojson(geojson)
@@ -1005,7 +1010,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def join_count(geojson: Any, binary_field: str, weights_scheme: str = "knn",
+    def join_count(geojson: GeoJSONArg, binary_field: str, weights_scheme: str = "knn",
                    k: int = 8, distance_band: float = 0, permutations: int = 0) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
@@ -1057,7 +1062,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
                "distance_band": "distance_band 权重的距离阈值（米），0=自动（默认）",
                "permutations": "置换复核次数：0(默认)=只用解析检验 / 99/199/499/999，固定种子42",
            })
-    def bivariate_join_count(geojson: Any, binary_field: str, weights_scheme: str = "knn",
+    def bivariate_join_count(geojson: GeoJSONArg, binary_field: str, weights_scheme: str = "knn",
                              k: int = 8, distance_band: float = 0,
                              permutations: int = 0) -> dict:
         data = safe_parse_geojson(geojson)
@@ -1109,7 +1114,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
                "k": "kNN 邻居数（仅 knn 方案，默认8）",
                "distance_band": "distance_band 权重的距离阈值（米），0=自动（默认）",
            })
-    def rate_smoothing(geojson: Any, count_field: str, population_field: str,
+    def rate_smoothing(geojson: GeoJSONArg, count_field: str, population_field: str,
                        weights_scheme: str = "none", k: int = 8,
                        distance_band: float = 0) -> dict:
         data = safe_parse_geojson(geojson)
@@ -1168,7 +1173,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def bivariate_moran(geojson: Any, value_field: str, lag_field: str,
+    def bivariate_moran(geojson: GeoJSONArg, value_field: str, lag_field: str,
                         weights_scheme: str = "knn", k: int = 8,
                         distance_band: float = 0, permutations: int = 99) -> dict:
         data = safe_parse_geojson(geojson)
@@ -1231,7 +1236,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def geodetector(geojson: Any, value_field: str, strata_field: str,
+    def geodetector(geojson: GeoJSONArg, value_field: str, strata_field: str,
                     interaction_field: str = "", bins: int = 0,
                     permutations: int = 99) -> dict:
         data = safe_parse_geojson(geojson)
@@ -1295,7 +1300,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def ols_regression(geojson: Any, target_field: str, explanatory_fields: str,
+    def ols_regression(geojson: GeoJSONArg, target_field: str, explanatory_fields: str,
                        weights_scheme: str = "knn", k: int = 8,
                        distance_band: float = 0, permutations: int = 99,
                        cov_type: str = "classic") -> dict:
@@ -1362,7 +1367,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data", "memory"))
-    def sar_ml_regression(geojson: Any, target_field: str, explanatory_fields: str,
+    def sar_ml_regression(geojson: GeoJSONArg, target_field: str, explanatory_fields: str,
                           weights_scheme: str = "knn", k: int = 8,
                           distance_band: float = 0) -> dict:
         data = safe_parse_geojson(geojson)
@@ -1421,7 +1426,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data", "memory"))
-    def sem_ml_regression(geojson: Any, target_field: str, explanatory_fields: str,
+    def sem_ml_regression(geojson: GeoJSONArg, target_field: str, explanatory_fields: str,
                           weights_scheme: str = "knn", k: int = 8,
                           distance_band: float = 0) -> dict:
         data = safe_parse_geojson(geojson)
@@ -1480,7 +1485,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def slx_regression(geojson: Any, target_field: str, explanatory_fields: str,
+    def slx_regression(geojson: GeoJSONArg, target_field: str, explanatory_fields: str,
                        weights_scheme: str = "knn", k: int = 8,
                        distance_band: float = 0) -> dict:
         data = safe_parse_geojson(geojson)
@@ -1539,7 +1544,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="bounded",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data", "memory"))
-    def gwr_regression(geojson: Any, target_field: str, explanatory_fields: str,
+    def gwr_regression(geojson: GeoJSONArg, target_field: str, explanatory_fields: str,
                        bandwidth: int = 30, bandwidth_selection: str = "fixed") -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
@@ -1595,7 +1600,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def weights_sensitivity(geojson: Any, value_field: str, k: int = 8,
+    def weights_sensitivity(geojson: GeoJSONArg, value_field: str, k: int = 8,
                             distance_band: float = 0, permutations: int = 99) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
@@ -1647,7 +1652,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
                "bandwidth": "全局带宽初值 = 最近邻数（含自身，默认30）；逐项带宽"
                             "由反向拟合的 LOO-CV 确定",
            })
-    def mgwr_regression(geojson: Any, target_field: str, explanatory_fields: str,
+    def mgwr_regression(geojson: GeoJSONArg, target_field: str, explanatory_fields: str,
                         bandwidth: int = 30) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
@@ -1691,7 +1696,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
                "strata_field_2": "第二分层字段名",
                "bins": "数值分层字段的分位数分箱数（2-20）；0=按原值类别（≤12 唯一值时）",
            })
-    def geodetector_ecological(geojson: Any, value_field: str,
+    def geodetector_ecological(geojson: GeoJSONArg, value_field: str,
                                strata_field_1: str, strata_field_2: str,
                                bins: int = 0) -> dict:
         data = safe_parse_geojson(geojson)
@@ -1739,7 +1744,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
                "bins": "数值分层字段的分位数分箱数（2-20）；0=按原值类别（≤12 唯一值时）",
                "permutations": "逐对置换复核次数：0(默认)=只用 Welch t / 99/199/499/999，固定种子42",
            })
-    def geodetector_risk(geojson: Any, value_field: str, strata_field: str,
+    def geodetector_risk(geojson: GeoJSONArg, value_field: str, strata_field: str,
                          bins: int = 0, permutations: int = 0) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
@@ -1788,7 +1793,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
                "permutations": "条件置换次数：999(默认)/99/199/499，固定种子42",
                "correction": "多重校正：bh(默认)/bonferroni/holm/none",
            })
-    def local_join_count(geojson: Any, binary_field: str,
+    def local_join_count(geojson: GeoJSONArg, binary_field: str,
                          weights_scheme: str = "knn", k: int = 8,
                          distance_band: float = 0, permutations: int = 999,
                          correction: str = "bh") -> dict:
@@ -1845,7 +1850,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
                "distance_band": "distance_band 权重的距离阈值（米），0=自动（默认）",
                "permutations": "条件随机化次数：999(默认)/99/199/499，固定种子42",
            })
-    def bivariate_local_moran(geojson: Any, value_field: str, lag_field: str,
+    def bivariate_local_moran(geojson: GeoJSONArg, value_field: str, lag_field: str,
                               weights_scheme: str = "knn", k: int = 8,
                               distance_band: float = 0,
                               permutations: int = 999) -> dict:
@@ -1899,7 +1904,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
                "k": "kNN 邻居数（仅 knn 方案，默认8）",
                "distance_band": "distance_band 权重阈值（米），0=按8近邻平均距离自动（默认）",
            })
-    def weights_diagnostics(geojson: Any, weights_scheme: str = "knn",
+    def weights_diagnostics(geojson: GeoJSONArg, weights_scheme: str = "knn",
                             k: int = 8, distance_band: float = 0) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):

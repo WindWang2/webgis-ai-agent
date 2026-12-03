@@ -15,8 +15,9 @@
 """
 import asyncio
 import logging
-from typing import Any, Literal, Optional
+from typing import List, Literal
 
+from app.tools.strict_schema_types import GeoJSONArg, OptNumListArg
 from app.tools.registry import ToolRegistry, tool
 from app.utils.coord_transform import (
     gcj02_to_wgs84,
@@ -83,7 +84,7 @@ class ChineseMapsEngine:
             tool_name="reverse_geocode_cn",
         )
 
-    async def route(self, origin: list, destination: list, mode: str = "driving", city: str = "", provider: str = "amap") -> dict:
+    async def route(self, origin: List[float], destination: List[float], mode: str = "driving", city: str = "", provider: str = "amap") -> dict:
         if len(origin) != 2 or len(destination) != 2:
             return {"error": "origin/destination 必须是 [经度, 纬度]"}
         if provider not in _VALID_PROVIDERS:
@@ -150,7 +151,7 @@ async def _search_poi_online(keyword: str, city: str, provider: str, limit: int)
 
 
 @cached_tool(ttl=GEOCODE_CACHE_TTL_S)
-async def _search_poi_around_online(center: list, radius_m: int, keyword: str,
+async def _search_poi_around_online(center: List[float], radius_m: int, keyword: str,
                                     types: str, provider: str, limit: int) -> dict:
     _dispatch = {
         "amap": _AMAP.search_poi_around,
@@ -391,7 +392,7 @@ def register_chinese_map_tools(registry: ToolRegistry):
            crs_semantics="wgs84",
            failure_modes=("network_error", "rate_limit"))
     @cached_tool(ttl=GEOCODE_CACHE_TTL_S)
-    async def reverse_geocode_cn(location: list, provider: str = "amap") -> dict:
+    async def reverse_geocode_cn(location: List[float], provider: str = "amap") -> dict:
         if len(location) != 2:
             return {"error": "location 必须是 [经度, 纬度]"}
         if provider not in _VALID_PROVIDERS:
@@ -428,7 +429,7 @@ def register_chinese_map_tools(registry: ToolRegistry):
            crs_semantics="wgs84",
            failure_modes=("empty_result", "network_error"))
     @cached_tool(ttl=ROUTE_CACHE_TTL_S)
-    async def plan_route(origin: list, destination: list,
+    async def plan_route(origin: List[float], destination: List[float],
                          # #995: 分类参数 schema 层枚举（合法值与 amap/baidu
                          # route 的 mode_map 键、with_fallback(exclude={"tianditu"})
                          # 的可用 provider 一致；体内运行时校验保留）
@@ -531,8 +532,8 @@ def register_chinese_map_tools(registry: ToolRegistry):
            failure_modes=("invalid_args", "partial_coverage", "network_error"))
     @cached_tool(ttl=ROUTE_CACHE_TTL_S)
     async def distance_matrix_cn(
-        origins: list[list],
-        destinations: list[list],
+        origins: List[List[float]],
+        destinations: List[List[float]],
         mode: str = "driving",
         provider: str = "amap",
     ) -> dict:
@@ -576,7 +577,7 @@ def register_chinese_map_tools(registry: ToolRegistry):
            failure_modes=("network_error", "invalid_args"))
     @cached_tool(ttl=ROUTE_CACHE_TTL_S)
     async def isochrone_analysis(
-        center: list,
+        center: List[float],
         minutes: int = 10,
         mode: str = "driving",
         provider: str = "amap",
@@ -621,7 +622,7 @@ def register_chinese_map_tools(registry: ToolRegistry):
            failure_modes=("empty_result", "invalid_args", "network_error"),
            capabilities=("poi_query",))
     async def search_poi_around(
-        center: list,
+        center: List[float],
         radius_m: float = 1000,
         keyword: str = "",
         types: str = "",
@@ -676,7 +677,7 @@ def register_chinese_map_tools(registry: ToolRegistry):
            failure_modes=("invalid_args", "empty_result", "network_error"),
            capabilities=("poi_query",))
     async def search_poi_polygon(
-        polygon: Any,
+        polygon: GeoJSONArg,
         keyword: str = "",
         types: str = "",
         provider: str = "amap",
@@ -767,7 +768,7 @@ def register_chinese_map_tools(registry: ToolRegistry):
     async def input_tips(
         keyword: str,
         city: str = "",
-        location: Optional[list] = None,
+        location: OptNumListArg = None,
         provider: str = "amap",
     ) -> dict:
         if not keyword:
@@ -806,8 +807,8 @@ def register_chinese_map_tools(registry: ToolRegistry):
            failure_modes=("empty_result", "invalid_args", "network_error"))
     @cached_tool(ttl=ROUTE_CACHE_TTL_S)
     async def search_transit_route(
-        origin: list,
-        destination: list,
+        origin: List[float],
+        destination: List[float],
         city: str,
         city_d: str = "",
         strategy: int = 0,
@@ -845,8 +846,8 @@ def register_chinese_map_tools(registry: ToolRegistry):
     # #702：get_traffic_status 显式不缓存——实时语义，缓存即错误信息。
     async def get_traffic_status(
         mode: str = "rectangle",
-        rectangle: Optional[list] = None,
-        center: Optional[list] = None,
+        rectangle: OptNumListArg = None,
+        center: OptNumListArg = None,
         radius_m: int = 1000,
         level: int = 0,
     ) -> dict:
