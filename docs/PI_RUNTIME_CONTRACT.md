@@ -386,3 +386,51 @@ dispatch 闸序。nested `mutating` 拒绝时的合法出路：组合结束后�
 - 同参失败重试合法（dispatch dedup 对失败释放占位）；成功后同参重试被
   `repeated` 短路。组合内「补做失败子步骤」= 脚本/模型重新调用该工具。
 - `PI_RESULT_ABI=0` 时亦不单独挂 composition（保持 master 行为）。
+
+## 15. 决策辅助宿主侧传输（goal P5，ADR-0318）
+
+> 消费 C22（v1.6.1 `models.classify` 能力语义）：闭集出题/严格验证/宿主闸
+> 在 `pi_decision.py`（既有，ADR-0301 期落地）；本节只记**生产传输接线**
+> 的形态、门控与回落语义。
+
+### 15.1 传输形态
+
+- `app/services/chat/pi_decision_assist_transport.py` 的
+  `HostDecisionTransport` 实现 `DecisionTransport` Protocol——用既有
+  `resolve_llm_config(ModelRole.SPATIAL)` 的 OpenAI 兼容端点做结构化
+  classify。同一端点三元组、同一 `call_llm` 池化 client、同一 egress
+  allowlist hook（零新增网络出口登记）。
+- provider 无 `response_format` 通道 → prompt 内嵌 JSON 约定 + 剥围栏 +
+  首个平衡大括号截取 + 严格形状校验（`parse_llm_answer`）。
+- 资源收紧：`max_tokens=256`、`timeout_s=10s`（请求级 +
+  `asyncio.wait_for` 硬截止）、单次调用无重试——决策辅助是尽力而为
+  信号，慢/挂一律诚实不可用。
+- `PI_DECISION_CLASSIFIER`（`provider/model`）取最后一段覆盖
+  `cfg.model`（同一端点上配小分类器）；provider 维度由
+  `resolve_llm_config` 决定。
+
+### 15.2 门控与 kill-switch
+
+| 条件 | 语义 |
+|---|---|
+| `PI_DECISION_ASSIST` 未设（默认） | 传输不装配、零网络、零行为差（与未接线逐字节一致） |
+| `PI_DECISION_ASSIST=1` | `get_decision_assist()` 装配宿主传输（若非 kill-switch） |
+| `PI_DECISION_ASSIST_TRANSPORT=none` | kill-switch：工厂返回 None，强制确定性回落（即使门控开） |
+| `PI_DECISION_CLASSIFIER` 为空 | 宿主闸 `no_provider` 诚实拒绝（不触网） |
+
+`set_decision_assist_transport` 保持显式注入口（测试/特殊部署可用），
+工厂装配只影响默认单例。
+
+### 15.3 回落与披露语义
+
+- 不可用/超时/输出不合规/越出候选闭集/低置信 → 一律回落确定性规则
+  （调用方语义不变）；decision meta 的 assist entry 增
+  `decision_assist_unavailable: <reason_code>`（typed 原因码，
+  `not_applicable` 未出题的干净 no-op 不标）。
+- classify 答案合法但与确定性裁决冲突（特异性/span 闸已分胜负）→
+  **规则优先**，entry 增 `gate = {classify_choice, deterministic_task,
+  resolved_by: "deterministic_rule"}` 双记两路信号（随 `map_plan_tools`
+  `summary["decision_assist"]` 进回执面）。与 gis-harness「agent 只建议」
+  口径一致：决策永不越过确定性闸。
+- `decision_log.py`（`ToolDecisionRecord`）是工具选择专用 JSONL，不在
+  本通道强接——意图辅助的审计面是 decision meta + 结构化日志。
