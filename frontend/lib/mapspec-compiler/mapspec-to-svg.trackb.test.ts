@@ -66,6 +66,28 @@ describe('export label convergence (Track B, TS twin)', () => {
     expect(body2).not.toContain('点29');
   });
 
+  it('print layout opts into the shared measured font profile', () => {
+    const base = baseSpec([
+      { type: 'Feature', geometry: { type: 'Point', coordinates: [116.0, 39.0] }, properties: { name: '成都小学' } },
+    ]);
+    const spec = {
+      ...base,
+      layout: {
+        ...base.layout,
+        print_layout: {
+          version: 'print_layout.v1',
+          paper: { profile: 'a4_landscape', width_mm: 297, height_mm: 210, orientation: 'landscape' },
+          components: [],
+        },
+      },
+    };
+    const svg = mapspecToSvg(spec as never, {
+      targetDpi: 72, width: 300, height: 200, padding: 10,
+    });
+    expect(svg).toContain('Noto Sans SC Embedded');
+    expect(svg).toContain('成都小学');
+  });
+
   it('CJK wrap: long name → ≤2 tspan lines; short name stays single line', () => {
     const longName = '成都市实验小学附属外国语学校';
     const svg = mapspecToSvg(

@@ -843,6 +843,11 @@ class WorkflowInstanceRow(Base):
     #: turn_events 账本按 turn_id 反查 workflow 实例的桥接列。
     turn_id = Column(String(80), nullable=True)
     run_id = Column(String(64), nullable=True)
+    #: GOAL-20261130-05（ADR-0313）批次父子指针：产生该实例的批次 durable
+    #: job 与批次内稳定 child key。可空 additive —— 非批次实例恒 NULL，
+    #: 子实例状态权威仍在实例行本身；父批次只是这两个列的派生视图。
+    batch_job_id = Column(String(64), nullable=True, default="")
+    batch_child_key = Column(String(96), nullable=True, default="")
     run_lease_owner = Column(String(64), nullable=True)
     run_lease_expires_at = Column(DateTime, nullable=True)
     cancel_requested = Column(Boolean, nullable=False, default=False)
@@ -863,6 +868,7 @@ class WorkflowInstanceRow(Base):
         Index("idx_wf_inst_owner", "owner_scope", "instance_id"),
         Index("idx_wf_inst_session", "session_id", "status"),
         Index("idx_wf_inst_parent", "parent_instance_id"),
+        Index("ix_workflow_instances_batch_job_id", "batch_job_id"),
         Index("idx_wf_inst_org_created", "org_id", "created_at"),
     )
 

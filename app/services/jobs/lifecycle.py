@@ -72,6 +72,9 @@ class JobKind(str, Enum):
     series_production = "series_production"
     # 04 线（交互式只读地图发布）：冻结快照物化 + CAS published（Celery）
     map_publication = "map_publication"
+    # GOAL-20261130-05（ADR-0313）：有界参数批次父层（Celery；child =
+    # workflow_instances 批次指针列，父状态纯派生；逐 child checkpoint/取消）
+    batch_production = "batch_production"
 
 
 #: 终态集合：执行已结束，不再有 worker 在推进它。

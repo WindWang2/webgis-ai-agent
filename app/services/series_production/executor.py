@@ -83,7 +83,10 @@ def _load_cache_entry(key: str) -> Optional[Dict[str, Any]]:
         if not fpath.is_file():
             return None
         digest = hashlib.sha256(fpath.read_bytes()).hexdigest()
-        if digest != str(item.get("checksum")):
+        recorded = str(item.get("checksum") or "")
+        # R2 终审修复：出版链产物登记 "sha256:<hex>"（manifest 同款口径），
+        # print_layout 链登记裸 hex —— 两者都必须能通过缓存复核。
+        if recorded not in (digest, f"sha256:{digest}"):
             return None
     return entry
 
@@ -187,6 +190,54 @@ def qa_member_artifacts(artifacts: List[Dict[str, Any]], title: str) -> MemberQa
     return MemberQaRecord(ok=ok, checks=checks[:16], warnings=warnings[:8])
 
 
+def _bounded_manifest_readiness(
+    readiness: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """就绪披露 → manifest 有界序列化（版本 + 裁决 + 有界源清单）。"""
+    data = readiness or {}
+    return {
+        "version": str(
+            data.get("version") or "publication-readiness.v1")[:32],
+        "evaluated": bool(data.get("evaluated")),
+        "verdict": str(data.get("verdict", "") or "not_evaluated")[:16],
+        "stale_sources": [str(s)[:64] for s in
+                          (data.get("stale_sources") or [])][:8],
+        "missing_sources": [str(s)[:64] for s in
+                            (data.get("missing_sources") or [])][:8],
+    }
+
+
+def _attach_readiness_qa(
+    qa: MemberQaRecord, readiness: Optional[Dict[str, Any]],
+) -> MemberQaRecord:
+    """就绪披露 → QA checks/warnings（GOAL-20261201-02 WP09/F）。
+
+    stale/partial 不把成员判失败（fail-open，出版不被就绪检查阻断），
+    但必须在 manifest 的 QA 面显性可见（stale 源清单 + 告警）。
+    """
+    verdict = str((readiness or {}).get("verdict") or "not_evaluated")
+    stale = [str(s)[:64] for s in (readiness or {}).get("stale_sources") or []][:8]
+    missing = [str(s)[:64] for s in (readiness or {}).get("missing_sources") or []][:8]
+    checks = list(qa.checks)
+    checks.append({
+        "check": "readiness",
+        "ok": verdict in ("fresh", "not_evaluated"),
+        "verdict": verdict[:16],
+        "stale_sources": stale,
+        "missing_sources": missing,
+    })
+    warnings = list(qa.warnings)
+    if verdict == "stale":
+        warnings.append(
+            "出版基于旧语义：" + ",".join(stale[:4])
+            + "——建议重新检查数据就绪后再发布")
+    elif verdict == "partial":
+        warnings.append(
+            "部分数据源缺少语义指纹：" + ",".join(missing[:4]))
+    return MemberQaRecord(
+        ok=qa.ok, checks=checks[:16], warnings=warnings[:8])
+
+
 # ── 成员渲染（两条真实路径） ──────────────────────────────────────────
 
 
@@ -202,6 +253,7 @@ async def _render_member(
     formats: List[str],
     dpi: int,
     *,
+    readiness: Optional[Dict[str, Any]] = None,
     cancel_check: Any = None,
 ) -> List[Dict[str, Any]]:
     """单成员 → 产物记录列表（真实落盘；print_layout 路径优先）。"""
@@ -235,9 +287,13 @@ async def _render_member(
     )
 
     payload = await hydrate_ref_sources(document, str(member.session_id))
+    # GOAL-20261201-02 WP09/F：出版前就绪披露（stale 语义不静默出版）。
+    # readiness 由执行器循环对权威 document 计算一次并传入（水合与否
+    # 不影响 sources 元数据判据）。
     result = await asyncio.to_thread(
         render_publication_pdf, payload,
         title=str(member.title or ""), target_dpi=int(dpi),
+        readiness=readiness,
     )
     pdf_bytes = result.pdf
     if not pdf_bytes:
@@ -251,6 +307,13 @@ async def _render_member(
             "member_id": str(member.member_id),
             "mapspec_fingerprint": str(member.mapspec_fingerprint),
             "target_dpi": int(dpi),
+            # GOAL-20261201-02 WP09/F：就绪披露随 artifact manifest 持久化
+            # （stale 源清单可见；fail-open 不阻断出版）。
+            "readiness_disclosure": _bounded_manifest_readiness(readiness),
+            # R2 发现的既有缺陷：persist_mixed_export 不回传 checksum，
+            # MemberArtifactRecord 要求 str —— 出版链 PDF 成员此前在
+            # 落盘后必失败。此处按 mixed export 同款口径补可复现校验和。
+            "checksum": "sha256:" + hashlib.sha256(pdf_bytes).hexdigest(),
         },
     }
     from app.services.mixed_map_export import persist_mixed_export
@@ -267,7 +330,8 @@ async def _render_member(
             artifacts.append({
                 "fmt": "pdf",
                 "filename": delivered.get("filename"),
-                "checksum": delivered.get("checksum"),
+                "checksum": (delivered.get("checksum")
+                             or artifact["manifest"]["checksum"]),
                 "bytes_size": delivered.get("bytes"),
             })
         elif fmt == "svg":
@@ -332,12 +396,24 @@ async def execute_series_production(
                     ),
                 ))
                 continue
+            # GOAL-20261201-02 WP09/F：就绪披露对权威 document 计算一次
+            # （refs 元数据判据；与是否水合无关）—— cached 与 produced
+            # 两条路径共享，且随 artifact manifest 持久化。
+            from app.services.publication_export import (
+                evaluate_publication_readiness,
+            )
+
+            readiness = await evaluate_publication_readiness(
+                document, str(member.session_id))
             member_payload = member.model_dump()
             key = member_cache_key(member_payload, formats, dpi)
             cached = _load_cache_entry(key)
             if cached is not None:
                 artifacts = [MemberArtifactRecord(**a) for a in cached["artifacts"]]
-                qa = qa_member_artifacts([a.model_dump() for a in artifacts], member.title)
+                qa = _attach_readiness_qa(
+                    qa_member_artifacts(
+                        [a.model_dump() for a in artifacts], member.title),
+                    readiness)
                 if qa.ok:
                     results.append(MemberResult(
                         member_id=member.member_id,
@@ -350,9 +426,11 @@ async def execute_series_production(
                 # 不在同键上反复失败到逐出。
                 _invalidate_cache_entry(key)
             produced = await _render_member(
-                member, document, formats, dpi, cancel_check=cancel_check,
+                member, document, formats, dpi,
+                readiness=readiness, cancel_check=cancel_check,
             )
-            qa = qa_member_artifacts(produced, member.title)
+            qa = _attach_readiness_qa(
+                qa_member_artifacts(produced, member.title), readiness)
             _write_cache_entry(key, produced)
             results.append(MemberResult(
                 member_id=member.member_id,

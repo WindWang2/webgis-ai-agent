@@ -1244,6 +1244,23 @@ class Driver:
                         instance_id, node_id, why)
             return False
         # 命中：→SUCCEEDED（复用解除，零重算；expected_from 由路径决定）
+        # 跨会话命中：产物物化到**当前实例会话**（会话存储是隔离域；
+        # 下游绑定/透传按当前会话读取 —— 不物化则 REUSE_HIT 的产物对
+        # 下游不可解析，BINDING_BLOCKED 假失败）。物化失败退回原 ref
+        # （现状语义；blob 等非 session 载荷不受影响）。
+        local_ref = rec.artifact_ref
+        if rec.artifact_session_id and session_id and \
+                rec.artifact_session_id != session_id:
+            try:
+                from app.services.session_data import session_data_manager
+
+                payload = await session_data_manager.get(
+                    rec.artifact_session_id, rec.artifact_ref)
+                if payload is not None:
+                    local_ref = await session_data_manager.store(
+                        session_id, payload)
+            except Exception:  # noqa: BLE001 — fail-open 回现状
+                local_ref = rec.artifact_ref
         node_row = await asyncio.to_thread(self.store.get_node,
                                            instance_id, node_id)
         out_fp = await self._ref_fingerprint(
@@ -1256,7 +1273,7 @@ class Driver:
             expected_from=expected_from,
             require_claim=require_claim, claimed_by=run_token, complete=True,
             reason="REUSE_HIT", event="reuse",
-            patch={"output_ref": rec.artifact_ref,
+            patch={"output_ref": local_ref,
                    "reuse": C.ReuseEvidence(
                        reused=True, reuse_fingerprint=fp,
                        artifact_ref=rec.artifact_ref,

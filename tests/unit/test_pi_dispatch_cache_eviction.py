@@ -5,12 +5,14 @@ Validates:
 2. _session_executed_sets does not evict the active session under high session load.
 3. _cleanup_turn_state cleans up only the specified session's state rather than wiping unrelated sessions.
 4. Inactive stale entries are correctly evicted when cache exceeds capacity.
+5. #2328 / F-RT-01: outer backstop cleanup must not wipe a same-session successor turn.
 """
 import pytest
 
 import app.agent_pi_bridge as bridge_mod
 from app.agent_pi_bridge import (
     _cleanup_turn_state,
+    _cleanup_turn_state_if_current,
     _dispatch_result_cache,
     _session_executed_sets,
     _session_plan_sse_cache,
@@ -226,3 +228,71 @@ def test_never_evict_active_turns_keys_when_over_cap(monkeypatch):
             assert ( "sess-live", f"call-{i}" ) in _dispatch_result_cache
     finally:
         bridge_mod._active_turns.pop("sess-live", None)
+
+
+def _dummy_dispatch_result():
+    return ToolDispatchResult(
+        status="ok",
+        llm_payload="ok",
+        slim_event={"ok": True},
+        geojson_ref="ref:successor",
+        raw_result={"ok": True},
+        error_msg=None,
+    )
+
+
+def test_outer_cleanup_skips_same_session_successor_turn():
+    """#2328 / F-RT-01: after the previous turn releases its lease, the
+    outer finally must not wipe a successor turn's session-scoped cache.
+
+    Existing tests only pin cross-session isolation. The production bug is
+    same-session: get_active_turn_entry already points at a new turn_id.
+    """
+    session_id = "sess-same"
+    dummy = _dummy_dispatch_result()
+    cache_dispatch_result("call-successor", dummy, session_id=session_id)
+    cache_session_plan_sse("call-successor", "sse-successor", session_id=session_id)
+    _session_executed_sets[session_id] = {("tool_successor", "{}")}
+
+    bridge_mod._active_turns[session_id] = bridge_mod._ActiveTurnEntry(
+        session_id=session_id, turn_id="turn-successor", token=None, run_id="run-2",
+    )
+    try:
+        _cleanup_turn_state_if_current(session_id, "turn-ended")
+
+        assert get_cached_dispatch_result("call-successor", session_id=session_id) is not None
+        assert take_session_plan_sse("call-successor", session_id=session_id) == "sse-successor"
+        assert session_id in _session_executed_sets
+        assert ("tool_successor", "{}") in _session_executed_sets[session_id]
+    finally:
+        bridge_mod._active_turns.pop(session_id, None)
+
+
+def test_outer_cleanup_runs_when_table_empty_or_same_turn():
+    """Outer backstop still cleans when this turn owns the table, or the
+    table is empty (inner cleanup never ran).
+    """
+    dummy = _dummy_dispatch_result()
+
+    # Table empty → cleanup runs (idempotent backstop).
+    cache_dispatch_result("call-empty", dummy, session_id="sess-empty")
+    _session_executed_sets["sess-empty"] = {("tool_empty", "{}")}
+    assert "sess-empty" not in bridge_mod._active_turns
+    _cleanup_turn_state_if_current("sess-empty", "turn-ended")
+    assert get_cached_dispatch_result("call-empty", session_id="sess-empty") is None
+    assert "sess-empty" not in _session_executed_sets
+
+    # Table still lists this turn → cleanup runs.
+    cache_dispatch_result("call-same", dummy, session_id="sess-same-turn")
+    cache_session_plan_sse("call-same", "sse-same", session_id="sess-same-turn")
+    _session_executed_sets["sess-same-turn"] = {("tool_same", "{}")}
+    bridge_mod._active_turns["sess-same-turn"] = bridge_mod._ActiveTurnEntry(
+        session_id="sess-same-turn", turn_id="turn-still-here", token=None,
+    )
+    try:
+        _cleanup_turn_state_if_current("sess-same-turn", "turn-still-here")
+        assert get_cached_dispatch_result("call-same", session_id="sess-same-turn") is None
+        assert take_session_plan_sse("call-same", session_id="sess-same-turn") == ""
+        assert "sess-same-turn" not in _session_executed_sets
+    finally:
+        bridge_mod._active_turns.pop("sess-same-turn", None)

@@ -283,6 +283,22 @@ export const JOURNEYS: JourneyEntry[] = [
     owner: 'goal-raster-cube-live-window',
   },
   {
+    id: 'j52',
+    file: 'journeys/j52-generated-files.journey.ts',
+    title: '生成文件目录：生命周期可见性 / 票据原生下载 / 批量收取',
+    smoke: true,
+    modes: ['mock'],
+    owner: 'goal-20261130-02-generated-files',
+  },
+  {
+    id: 'j54',
+    file: 'journeys/j54-print-layout-direct.journey.ts',
+    title: '纸面直接交互：拖动/键盘 nudge 最小 op CAS、Esc 取消、草稿预览、导出、暗色（mock 档；real 档见集成旅程）',
+    smoke: true,
+    modes: ['mock'],
+    owner: 'goal-carto-direct-authoring',
+  },
+  {
     id: 'j53',
     file: 'journeys/j53-attribute-workbench.journey.ts',
     title: '专业属性表：权威分页 + typed 排序/筛选下推 + 选择 handle + 保存视图 + 409 冲突恢复 + 100k 虚拟化（real：手算 oracle + 对抗 guard）',

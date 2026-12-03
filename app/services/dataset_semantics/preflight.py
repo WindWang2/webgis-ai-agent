@@ -58,6 +58,30 @@ _CRS_EQUIV_CLASSES: Tuple[Tuple[str, ...], ...] = (
     ("epsg:4326", "crs84", "wgs84"),
 )
 
+#: URN/OGC 前缀归一（OGC:CRS84 / urn:ogc:def:crs:OGC:1.3:CRS84 等写法
+#: 与 "crs84" 同一等价类；WP03 基线实测 OGC:CRS84 曾被误判 mismatch）。
+_CRS_URN_PREFIXES: Tuple[str, ...] = (
+    "urn:ogc:def:crs:ogc:1.3:",
+    "urn:ogc:def:crs:ogc::",
+    "urn:ogc:def:crs:epsg::",
+    "urn:ogc:def:crs:epsg:6.6:",
+    "urn:ogc:def:crs:epsg:9.9.1:",
+)
+
+
+def _normalize_crs_token(crs: str) -> str:
+    low = str(crs or "").strip().lower()
+    for prefix in _CRS_URN_PREFIXES:
+        if low.startswith(prefix):
+            low = low[len(prefix):]
+            # URN 前缀剥离后保留 authority：urn:...:epsg::4326 → epsg:4326
+            if "epsg" in prefix:
+                low = f"epsg:{low}"
+            break
+    if low in ("ogc:crs84", "crs:84"):
+        return "crs84"
+    return low
+
 
 @dataclass
 class TypedAlternative:
@@ -111,7 +135,7 @@ class PreflightReport:
 # ── 判据实现（全部确定性、metadata-only）───────────────────────────────
 
 def _crs_class(crs: str) -> str:
-    low = str(crs or "").strip().lower()
+    low = _normalize_crs_token(crs)
     for i, equiv in enumerate(_CRS_EQUIV_CLASSES):
         if low in equiv:
             return f"ll-wgs84-{i}"
@@ -119,7 +143,13 @@ def _crs_class(crs: str) -> str:
 
 
 def _bbox_overlap(a: Optional[List[float]], b: Optional[List[float]]) -> Optional[bool]:
-    """两 bbox 是否相交（None = 任一 bbox 未知/不可判）。"""
+    """两 bbox 是否相交（None = 任一 bbox 未知/不可判）。
+
+    反经线诚实化（WP10 场景 4）：任一 bbox 贴 ±180° 时，朴素区间判定
+    的「不相交」不可信（跨线数据可能以 [w,-180/east=180] 或半幅 bbox
+    表达，真实覆盖可能跨线相连）—— 此时降级为 unknown（不可判），
+    绝不伪报 disjoint；朴素相交结论仍可信（两框都在 [-180,180] 内）。
+    """
     if not a or not b or len(a) != 4 or len(b) != 4:
         return None
     import math as _math
@@ -133,7 +163,20 @@ def _bbox_overlap(a: Optional[List[float]], b: Optional[List[float]]) -> Optiona
     # task_scope 同款防御；descriptor 校验器已关闭持久化面）。
     if not all(_math.isfinite(v) for v in af + bf):
         return None
-    return not (af[0] > bf[2] or bf[0] > af[2] or af[1] > bf[3] or bf[1] > af[3])
+    # RFC 7946 §5.2：跨反经线 bbox 以 west > east 表达（如 [170,-10,-170,10]）。
+    # 倒置区间无法用朴素比较判定 —— 直接不可判（R1 修复：避免伪 disjoint）。
+    if af[0] > af[2] or bf[0] > bf[2]:
+        return None
+    overlaps = not (af[0] > bf[2] or bf[0] > af[2] or af[1] > bf[3] or bf[1] > af[3])
+    if overlaps:
+        return True
+    _AM_EPS = 1e-9
+    touches_antimeridian = any(
+        abs(box[0]) >= 180.0 - _AM_EPS or abs(box[2]) >= 180.0 - _AM_EPS
+        for box in (af, bf))
+    if touches_antimeridian:
+        return None
+    return False
 
 
 def _coverage_point(cov: str) -> Optional[Tuple[int, Optional[int]]]:
@@ -206,14 +249,25 @@ def _temporal_overlap(d1: Any, d2: Any) -> str:
     return "overlap" if full_precision else "partial"
 
 
+#: 无量纲可比性的字段类别（分类/序数：同名不同义是正常现象，不产单位缺口）。
+_UNIT_EXEMPT_KINDS = ("category", "ordinal")
+
+
 def _unit_facts(descriptor: Any) -> Dict[str, str]:
-    """{字段名 → canonical unit}（"" = 未知单位；仅数值字段）。"""
+    """{字段名 → canonical unit}（"" = 未知单位；仅量纲字段）。
+
+    WP04：category/ordinal 字段（如都叫 name/type）没有单位可比性 ——
+    把它们纳入同名单位比较会产假 ``PREFLIGHT_UNIT_UNVERIFIED``（基线
+    2026-12-01 实测：两个正常数据集仅因同名字符串字段即被判 unknown）。
+    """
     out: Dict[str, str] = {}
     for f in (getattr(descriptor, "fields", None) or []):
         name = str(getattr(f, "name", "") or "")
         unit = str(getattr(f, "unit", "") or "")
         kind = str(getattr(f, "measurement_kind", "") or "")
-        if name and (unit or kind):
+        if not name or kind in _UNIT_EXEMPT_KINDS:
+            continue
+        if unit or kind:
             out.setdefault(name, unit)
     return out
 
@@ -554,6 +608,11 @@ def preflight_task_scope_check(
         import math as _math
 
         if not all(_math.isfinite(v) for v in (dminx, dminy, dmaxx, dmaxy)):
+            unverifiable.append(k)
+            continue
+        # R2 修复：RFC 7946 倒置 bbox（west>east，跨反经线）不可用朴素
+        # 比较判定 —— 按不可验证披露，不伪报 scope mismatch。
+        if dminx > dmaxx or scope_bbox[0] > scope_bbox[2]:
             unverifiable.append(k)
             continue
         disjoint = (

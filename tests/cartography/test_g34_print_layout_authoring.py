@@ -28,7 +28,7 @@ from app.lib.cartography.print_layout_schema import (
 )
 from app.lib.cartography.publication_ir import plan_publication_pages
 from app.services.mapspec_to_svg import compile_mapspec_to_svg_detailed
-from app.services.print_layout_authoring import operations, template as template_mod
+from app.services.print_layout_authoring import operations, service, template as template_mod
 from app.services.print_layout_authoring.compile import (
     build_map_projection,
 )
@@ -203,6 +203,118 @@ def test_t02_versioned_model_rejects_unknown_version_and_fields():
     assert parse_print_layout(plan).version == PRINT_LAYOUT_SCHEMA_VERSION
 
 
+@pytest.mark.parametrize("profile", ["a4_portrait", "a3_portrait"])
+def test_default_print_layout_is_valid_for_portrait_profiles(profile):
+    plan = empty_print_layout(profile)
+    verdict = validate_print_layout(plan)
+    assert verdict.ok, [(issue.code, issue.component_id) for issue in verdict.issues]
+
+
+def test_default_title_requests_an_available_embedded_weight():
+    plan = empty_print_layout()
+    title = next(component for component in plan["components"] if component["id"] == "title")
+    font_id = title["typography"]["font_id"]
+    resolved = resolve_font(font_id, weight=title["typography"]["weight"])
+    assert resolved["available"] is True
+    assert resolved["issues"] == [], "默认标题不应请求内置字体不存在的 bold"
+
+
+def test_validate_authoring_blocks_expanded_text_without_frame_change():
+    plan = empty_print_layout()
+    title = next(c for c in plan["components"] if c["id"] == "title")
+    title["frame"] = {"x": 15.0, "y": 10.0, "width": 20.0, "height": 5.0}
+    title["text"] = {"mode": "literal", "value": LONG_TITLE}
+    title["typography"]["overflow_policy"] = "expand"
+    report = validate_authoring(_mapspec(with_plan=False), plan)
+    assert report["ok"] is False
+    assert any(issue["code"] == "TEXT_OVERFLOW_EXPANDED" for issue in report["errors"])
+
+
+def test_legend_entry_budget_blocks_instead_of_silent_slice():
+    content = {
+        "title": "超限图例", "unit": "", "notes": [],
+        "entries": [
+            {"label": f"类别{i}", "color": "#225588", "kind": "class"}
+            for i in range(257)
+        ],
+        "entries_total": 257, "truncated": True,
+        "has_nodata": False, "has_out_of_range": False,
+        "proportional_samples": [], "canonicals": [],
+    }
+    plan = layout_legend(
+        content, {"columns": 2, "continuation": "expand"},
+        {"width": 110, "height": 40}, {"size_pt": 9}, 300,
+    )
+    assert plan["status"] == "blocked"
+    assert plan["code"] == "PRINT_LEGEND_ENTRY_BUDGET"
+    assert plan["entries_total"] == 257
+    assert plan["entries_rendered"] == 0
+
+
+def test_artifact_row_budget_cannot_hide_later_blocking_errors():
+    receipt = {
+        "component_boxes_mm": {},
+        "text": [
+            *[
+                {"component_id": f"warning-{index}", "truncated": False,
+                 "font": {"missing_glyphs": ["😀"], "issues": []}}
+                for index in range(12)
+            ],
+            {"component_id": "blocked-title", "truncated": True,
+             "font": {"missing_glyphs": [], "issues": []}},
+        ],
+        "legend": [], "diagnostics": [],
+    }
+    verification = service._typography_artifact_verification(
+        "svg",
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/><circle cx="5" cy="5" r="2"/></svg>',
+        receipt,
+    )
+    assert verification.ok is False
+    assert len(verification.rows) <= 16
+    assert any(row.check == "typography_text_truncated" for row in verification.rows)
+
+
+@pytest.mark.parametrize("policy", ["continue", "wrap"])
+def test_validate_authoring_blocks_unframed_text_continuation(policy):
+    plan = empty_print_layout()
+    title = next(c for c in plan["components"] if c["id"] == "title")
+    title["frame"] = {"x": 15.0, "y": 10.0, "width": 20.0, "height": 5.0}
+    title["text"] = {"mode": "literal", "value": LONG_TITLE}
+    title["typography"]["overflow_policy"] = policy
+    report = validate_authoring(_mapspec(with_plan=False), plan)
+    assert report["ok"] is False
+    assert any(issue["code"] in {"TEXT_OVERFLOW_CONTINUED", "TEXT_OVERFLOW"} for issue in report["errors"])
+
+
+def test_continued_legend_uses_effective_atlas_page_paper():
+    plan = empty_print_layout("a3_landscape")
+    legend = next(c for c in plan["components"] if c["id"] == "legend")
+    legend["frame"] = {"x": 15.0, "y": 150.0, "width": 110.0, "height": 36.0}
+    legend["legend"]["continuation"] = "continue"
+    plan["atlas"] = {"pages": [{
+        "page_id": "p2", "enabled": True, "order": 1,
+        "paper_profile": "a4_landscape", "overrides": [],
+    }], "toc": False, "page_number_start": 1}
+    doc = _mapspec(with_plan=False)
+    doc["layers"][0]["legend_spec"]["categories"] = [
+        {"key": str(index), "color": "#225588", "label": f"类别{index}"}
+        for index in range(30)
+    ]
+    report = validate_authoring(doc, plan, dpi=300, page_id="p2")
+    assert report["ok"] is False
+    assert any(issue["code"] == "PRINT_LEGEND_CONTINUATION_UNSAFE" for issue in report["errors"])
+
+
+def test_validate_authoring_blocks_oversized_symbol_labels():
+    plan = empty_print_layout()
+    scale = next(c for c in plan["components"] if c["id"] == "scale")
+    scale["typography"] = {"size_pt": 24}
+    report = validate_authoring(_mapspec(with_plan=False), plan)
+    assert report["ok"] is False
+    assert any(issue["code"] == "TEXT_OVERFLOW_SYMBOL" for issue in report["errors"])
+
+
 def test_t03_units_golden_parity_and_four_planes():
     corpus = units_corpus()
     stored = json.loads(GOLDEN_UNITS.read_text(encoding="utf-8"))
@@ -336,6 +448,16 @@ def test_t07_long_cjk_latin_wrap_real_lines_no_truncation():
     assert receipt_title["lines"] == r["lines"] or len(receipt_title["lines"]) >= 2
 
 
+def test_print_font_coverage_ignores_semantic_marks():
+    assert check_glyphs("e\u0301 A\uFE0F", "noto-sans-sc-embedded") == []
+
+
+def test_print_font_uses_core_cluster_fallback_width():
+    assert measure_text_pt("👩‍💻", "noto-sans-sc-embedded", 10) == 10
+    assert measure_text_pt("🇨🇳", "noto-sans-sc-embedded", 10) == 10
+    assert measure_text_pt("👍🏽", "noto-sans-sc-embedded", 10) == 10
+
+
 def test_t08_missing_glyph_and_unavailable_weight_are_explicit():
     missing = check_glyphs("中文A" + chr(0x1F600), "noto-sans-sc-embedded")
     assert chr(0x1F600) in missing
@@ -376,6 +498,75 @@ def test_t09_legend_two_columns_complete_with_nodata_and_out_of_range():
     assert a["data-g34-nodata"] == "true"
     assert a["data-g34-out-of-range"] == "true"
     assert svg.count('data-g34-entry="') == content["entries_total"]
+
+
+def test_legend_entry_labels_wrap_with_measured_lines_in_real_svg():
+    long_label = (
+        "成都市锦江区龙泉驿区青白江区新都区温江区双流区郫都区新津区"
+        "简阳市都江堰市彭州市崇州市邛崃市"
+    )
+    content = {
+        "title": "长名称图例", "unit": "个", "notes": [],
+        "entries": [{"label": long_label, "color": "#225588", "kind": "class"}],
+        "entries_total": 1, "has_nodata": False, "has_out_of_range": False,
+        "proportional_samples": [], "canonicals": [],
+    }
+    typography = {"size_pt": 9, "font_id": "noto-sans-sc-embedded"}
+    plan = layout_legend(
+        content,
+        {"columns": 1, "column_gap_mm": 4, "row_gap_mm": 1.5,
+         "swatch_mm": 4, "symbol_mm": 6, "continuation": "expand"},
+        {"width": 45, "height": 120}, typography, 300,
+    )
+    lines = plan["entries"][0]["lines"]
+    assert len(lines) > 1
+    assert "".join(lines) == long_label
+    text_width_pt = plan["boxes"][0]["text_width_pt"]
+    assert all(
+        measure_text_pt(line, typography["font_id"], typography["size_pt"] * 0.92)
+        <= text_width_pt + 0.01
+        for line in lines
+    )
+
+    doc = _mapspec()
+    doc["layers"][0]["legend_spec"] = {
+        "type": "categorical", "title": "长名称图例",
+        "categories": [{"key": "long", "color": "#225588", "label": long_label}],
+    }
+    legend_component = next(
+        component for component in doc["layout"]["print_layout"]["components"]
+        if component["id"] == "legend"
+    )
+    legend_component["frame"] = {"x": 15.0, "y": 60.0, "width": 45.0, "height": 120.0}
+    legend_component["typography"] = {
+        "font_id": "noto-sans-sc-embedded", "size_pt": 9, "line_height": 1.35,
+        "weight": "normal", "style": "normal", "align": "left",
+        "letter_spacing_pt": 0, "color": "#1e293b", "wrap_mode": "word",
+        "overflow_policy": "expand",
+    }
+    legend_component["legend"]["columns"] = 1
+    svg = _compile(doc, dpi=300).svg
+    assert f'data-g34-entry-lines="{len(lines)}"' in svg
+    for line in lines:
+        assert line in svg
+
+
+def test_legend_refuses_silent_truncation_when_label_exceeds_line_budget():
+    content = {
+        "title": "超长图例", "unit": "", "notes": [],
+        "entries": [{"label": "a" * 5000, "color": "#225588", "kind": "class"}],
+        "entries_total": 1, "has_nodata": False, "has_out_of_range": False,
+        "proportional_samples": [], "canonicals": [],
+    }
+    plan = layout_legend(
+        content,
+        {"columns": 1, "continuation": "expand"},
+        {"width": 20, "height": 20},
+        {"size_pt": 9, "font_id": "noto-sans-sc-embedded"}, 300,
+    )
+    assert plan["status"] == "blocked"
+    assert plan["code"] == "PRINT_LEGEND_TEXT_TRUNCATED"
+    assert plan["entries_rendered"] == 0
 
 
 def test_t10_legend_overflow_expand_continue_block_never_slices():
@@ -687,6 +878,8 @@ def test_t24_atomic_align_distribute_lock_and_undo():
 def test_t25_validate_authoring_reports_real_lines_and_legend_completeness():
     doc = _mapspec()
     plan = doc["layout"]["print_layout"]
+    legend_component = next(c for c in plan["components"] if c["id"] == "legend")
+    legend_component["frame"] = {"x": 15.0, "y": 120.0, "width": 110.0, "height": 80.0}
     report = validate_authoring(doc, plan, dpi=300)
     assert report["ok"], report["errors"]
     title = next(c for c in report["components"] if c["component_id"] == "title")
@@ -884,6 +1077,8 @@ def test_t37_validate_authoring_applies_page_overrides():
     """带 page_id 校验必须用页级生效组件；收窄后的溢出不能放行。"""
     doc = _mapspec()
     plan = doc["layout"]["print_layout"]
+    legend_component = next(c for c in plan["components"] if c["id"] == "legend")
+    legend_component["frame"] = {"x": 15.0, "y": 120.0, "width": 110.0, "height": 80.0}
     title = next(c for c in plan["components"] if c["id"] == "title")
     plan["atlas"] = {"pages": [{
         "page_id": "main", "enabled": True, "order": 0,

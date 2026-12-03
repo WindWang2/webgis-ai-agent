@@ -42,8 +42,10 @@ export const MODE_TABS: Record<WorkbenchMode, readonly string[]> = {
   // 'cockpit'（Agent 运行控制台）对全部模式可见（尾部追加，居词表尾）。
   // 'model'（可视化 GIS 模型构建器）对全部模式可见（尾部追加，居词表尾）。
   // 'survey'（概率抽样调查与精度核查）仅 analyze 模式可见（尾部追加，居词表尾）。
+  // 'batch'（批量生产工作台，GOAL-20261130-05 WP4b）仅 analyze 模式可见
+  // （尾部追加，居词表尾；rail 顺序仍按 RAIL_GROUPS 稳定序紧随 tasks）。
   explore: ['chat', 'layers', 'data_sources', 'project', 'tasks', 'lakehouse', 'market', 'modelops', 'ops', 'cockpit', 'model'],
-  analyze: ['chat', 'analysis', 'results', 'layers', 'tasks', 'lakehouse', 'market', 'modelops', 'ops', 'cockpit', 'model', 'survey'],
+  analyze: ['chat', 'analysis', 'results', 'layers', 'tasks', 'lakehouse', 'market', 'modelops', 'ops', 'cockpit', 'model', 'survey', 'batch'],
   compose: ['chat', 'components', 'export_layout', 'exports', 'layers', 'market', 'modelops', 'ops', 'cockpit', 'model'],
 };
 

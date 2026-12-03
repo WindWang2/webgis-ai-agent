@@ -191,6 +191,49 @@ export class JourneyWorld {
     },
   };
   exports: Array<{ url: string; filename: string }> = [];
+  /** Stateful generated-files catalogue behind /files/sessions (GOAL-20261130-02). */
+  generatedFiles: Array<Record<string, unknown>> = [
+    { id: 'ref:export/journey-export.png', name: 'journey-export.png', format: 'png',
+      source: 'export', created_at: 1_700_000_000, status: 'ready',
+      size_bytes: 4 * 1024 * 1024, media_type: 'image/png', progress: null,
+      download_url: '/api/v1/export/download/journey-export.png' },
+    { id: 'delivery:71:city-71.csv', name: 'city-71.csv', format: 'csv',
+      source: 'delivery', created_at: 1_700_000_100, status: 'ready',
+      size_bytes: 48 * 1024 * 1024, media_type: 'text/csv; charset=utf-8', progress: null,
+      download_url: '/api/v1/data-delivery/jobs/71/download?member=city-71.csv' },
+    { id: 'delivery:72', name: 'big-delivery', format: 'gpkg',
+      source: 'delivery', created_at: 1_700_000_200, status: 'pending',
+      size_bytes: null, media_type: 'application/geopackage+sqlite3', progress: 40 },
+    // GOAL-20261201-04：batch 组行（成员经 /files/detail 展开）。
+    { id: 'batch:91', name: 'suitability-batch', format: '', source: 'batch',
+      created_at: 1_700_000_250, status: 'ready', size_bytes: null,
+      media_type: null, progress: null, download_url: null },
+  ];
+  /** Group detail behind /files/detail (GOAL-20261201-04). */
+  generatedFileDetails: Record<string, Record<string, unknown>> = {
+    'batch:91': {
+      id: 'batch:91', name: 'suitability-batch', format: '', source: 'batch',
+      media_type: null, created_at: 1_700_000_250, download_url: null,
+      lifecycle: { status: 'ready', progress: null, progress_message: null, error_code: null },
+      evidence: { attestation: 'stat_only', size_bytes: null, sha256: null },
+      capabilities: { download: true, range_requests: true, native_ticket: true, preview: [] },
+      provenance: { kind: 'batch', authority_id: '91', revision: 2, mapspec_revision: null },
+      members: [
+        { id: 'batch:91:0', name: 'batch-child-raster.png', role: 'data',
+          size_bytes: 1024, sha256: 'b'.repeat(64), media_type: 'image/png',
+          download_url: null, status: 'ready', error_code: null, alias_of: null },
+        { id: 'batch:91:1', name: 'batch-child-map.png', role: 'data',
+          size_bytes: 2048, sha256: null, media_type: 'image/png',
+          download_url: '/api/v1/export/download/batch-child-map.png',
+          status: 'ready', error_code: null, alias_of: null },
+        { id: 'batch:91:2', name: 'failed-child.bin', role: 'data',
+          size_bytes: null, sha256: null, media_type: null,
+          download_url: null, status: 'unavailable', error_code: 'bytes_missing',
+          alias_of: null },
+      ],
+      versions: [],
+    },
+  };
   /** Stateful upload records behind POST /api/v1/upload (#1555 UI upload leg). */
   uploads: Array<Record<string, unknown>> = [];
   /** Stateful project datasets behind attach/list (#1555 UI attach leg). */
@@ -949,6 +992,76 @@ export async function installJourneyStubs(page: Page | BrowserContext, world: Jo
     const record = { url: `/api/v1/export/download/${encodeURIComponent(filename)}`, filename };
     world.exports.push(record);
     return record;
+  });
+
+  // ── 生成文件目录（GOAL-20261130-02）：v2 目录 / detail / 票据 / 批量收取 ──
+  // #2289 旧目录端点（面板仍在用；同一世界状态源）。
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/generated-files(\?|$)/, async () => ({
+    items: world.generatedFiles,
+  }));
+
+  await api(/\/api\/v1\/files\/sessions\/[^/]+(\?|$)/, async (url) => {
+    // 与后端 paginate 同契约：全量含 pending、稳定排序（newest-first,
+    // id 升序）、页尾项 id 作 next_cursor（R1-C P3：消除宽松分页）。
+    const cursor = url.searchParams.get('cursor');
+    const limit = Number(url.searchParams.get('limit') ?? '0');
+    const ordered = [...world.generatedFiles].sort((a, b) =>
+      (Number(b.created_at ?? 0) - Number(a.created_at ?? 0))
+      || String(a.id).localeCompare(String(b.id)));
+    let start = 0;
+    if (cursor) {
+      const anchor = ordered.findIndex((f) => f.id === cursor);
+      start = anchor >= 0 ? anchor + 1 : ordered.length;
+    }
+    const window = limit > 0 ? ordered.slice(start, start + limit) : ordered.slice(start);
+    const next = limit > 0 && start + window.length < ordered.length
+      ? window[window.length - 1]?.id ?? null
+      : null;
+    return { items: window, meta: limit > 0 ? { next_cursor: next, total_estimate: ordered.length } : null };
+  });
+  await api(/\/api\/v1\/files\/detail(\?|$)/, async (url) => {
+    const detail = world.generatedFileDetails[url.searchParams.get('file_id') ?? ''];
+    if (!detail) {
+      return { __raw: raw(404, 'application/json', JSON.stringify({ detail: 'not found' })) };
+    }
+    return detail;
+  });
+  await api(/\/api\/v1\/files\/download-ticket(\?|$)/, async (_url, method: string, body: string) => {
+    if (method !== 'POST') return { detail: 'method not allowed' };
+    const fileId = JSON.parse(body || '{}').file_id ?? '';
+    let file = world.generatedFiles.find((f) => f.id === fileId);
+    if (!file) {
+      for (const detail of Object.values(world.generatedFileDetails)) {
+        const member = (detail.members as Array<Record<string, unknown>> | undefined)
+          ?.find((m) => m.id === fileId);
+        if (member) { file = member; break; }
+      }
+    }
+    if (!file || file.status === 'pending') return { __raw: raw(404, 'application/json', JSON.stringify({ detail: 'not found' })) };
+    return { ticket_url: `/api/v1/files/download?file_id=${encodeURIComponent(String(file.id))}&binding=u%3Atest&exp=9999999999&sig=stub`,
+             expires_at: 9999999999, filename: file.name, size_bytes: file.size_bytes, range_requests: true };
+  });
+  // 票据/整包兑换端点：原生导航目标（浏览器下载，非 fetch）。
+  await api(/\/api\/v1\/files\/download(\?|$)/, (_url: URL, _method: string, _body: string, origin?: string) => ({
+    __raw: raw(200, 'application/octet-stream', 'STUB-BYTES', origin,
+      { 'Content-Disposition': "attachment; filename*=UTF-8''stub.bin" }),
+  }));
+  await api(/\/api\/v1\/files\/batch-download(\?|$)/, (_url: URL, _method: string, _body: string, origin?: string) => ({
+    __raw: raw(200, 'application/zip', 'STUB-ZIP', origin,
+      { 'Content-Disposition': "attachment; filename*=UTF-8''batch.zip" }),
+  }));
+  await api(/\/api\/v1\/files\/batch-collection(\?|$)/, async (_url, method: string, body: string) => {
+    if (method !== 'POST') return { detail: 'method not allowed' };
+    const ids = (JSON.parse(body || '{}').file_ids ?? []) as string[];
+    const memberPool: Array<Record<string, unknown>> = Object.values(world.generatedFileDetails)
+      .flatMap((d) => ((d.members as Array<Record<string, unknown>> | undefined) ?? []));
+    const accepted = [...world.generatedFiles, ...memberPool]
+      .filter((f) => ids.includes(String(f.id)) && f.status === 'ready');
+    if (!accepted.length) return { accepted: [], rejected: ids.map((id) => ({ file_id: id, ok: false, error: 'not_found' })), total_bytes: 0 };
+    return { accepted: accepted.map((f) => ({ file_id: f.id, ok: true, size_bytes: f.size_bytes })),
+             rejected: [], total_bytes: accepted.reduce((acc, f) => acc + Number(f.size_bytes ?? 0), 0),
+             archive_url: '/api/v1/files/batch-download?file_id=batch_stub.zip&binding=u%3Atest&exp=9999999999&sig=stub',
+             archive_expires_at: 9999999999 };
   });
 
   // ── design specs / map series（WP4 制图规范与系列；契约形状见

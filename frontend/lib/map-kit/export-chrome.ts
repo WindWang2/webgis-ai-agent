@@ -165,6 +165,8 @@ export type ExportDegradationCode =
   | 'layer_ref_unavailable'
   | 'layer_filter_unsupported'
   | 'label_expression_unsupported'
+  | 'glyph_or_sprite_missing'
+  | 'invalid_metrics'
   | 'layer_coordinates_invalid'
   /* H02（任务书 §C）：标题/副标题确定性截断披露（layout-description 发射）。 */
   | 'title_truncated'

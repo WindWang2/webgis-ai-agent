@@ -500,7 +500,11 @@ async def create_new_skill(module_name: str, code: str, description: str) -> str
     app_registry = try_get_app_registry()
     if app_registry is not None:
         # 刷新 .md 技能面；quarantine 子目录不被扫描，.py 不会被执行。
-        load_skills(app_registry)
+        # F1（R1-B）：async 工具内同步 load_skills（含 anchored 编译）会
+        # 阻塞事件循环 —— 入线程。
+        import asyncio
+
+        await asyncio.to_thread(load_skills, app_registry)
     return (
         f"{result}\n"
         f"注意：技能已写入 quarantine 目录（{quarantine_dir}），需管理员将其 "
@@ -631,6 +635,18 @@ def load_skills(registry: ToolRegistry, skills_dir: str = "app/skills"):
         elif filename.endswith(".md"):
             _load_md_skill(os.path.join(skills_dir, filename), filename)
 
+    # 能力代际（GOAL-20261130-01 / ADR-0286 D4 对齐）：技能驱动的 registry
+    # 变化必须重算权威投影（runtime manifest fingerprint = registry
+    # generation），否则 turn 边界的代漂移回收对技能注册永久失明 —— native
+    # schema 面的换代只能靠各调用点各自碰运气。仅锚定后生效（见该函数契约，
+    # 启动序 no-op）；失败 best-effort —— 技能加载本身绝不因此失败。
+    try:
+        from app.lib.gis.runtime_manifest import refresh_runtime_manifest_if_anchored
+
+        refresh_runtime_manifest_if_anchored(registry)
+    except Exception:  # noqa: BLE001 — 代际投影绝不阻断技能加载
+        logger.debug("[skills] anchored manifest refresh skipped", exc_info=True)
+
 def watch_skills(registry: ToolRegistry, skills_dir: str = "app/skills"):
     """Poll-based file watcher for hot-reloading skills.
 
@@ -680,5 +696,9 @@ async def fetch_remote_skills(registry: ToolRegistry, repo_url: str):
 
     app_registry = try_get_app_registry()
     if app_registry is not None:
-        load_skills(app_registry)
+        # F1（R1-B）残面：async 工具内同步 load_skills（含 anchored 编译）
+        # 会阻塞事件循环 —— 入线程（stub 面同样守纪律）。
+        import asyncio
+
+        await asyncio.to_thread(load_skills, app_registry)
     return {"status": "success", "count": 0}

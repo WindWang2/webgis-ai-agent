@@ -27,7 +27,8 @@
      repeat_distance 的候选跳过；
    - polygon：质心 + representative_point 两个候选，角度 0；
 3. 标签框估算 ``estimate_label_box``：宽按字符加权（CJK 1.0em / 其他
-   0.6em）× font_size，高 = font_size × 1.2；
+   0.6em）× font_size，高 = font_size × 1.2；显式 ``typography_profile``
+   时改用 pinned bundled font 的 cmap/hmtx 实测度量，缺字进入 typed diagnostics；
 4. 放置循环：候选按 cost 升序（稳定），AABB 相交（均匀格网查询，自动格宽
    下为 3×3 邻域量级）+ 标签框完全落在视口内 → 放置并记入索引；
    - point 三段退让：全候选碰撞 → 右上 max_displacement 处再试一次 →
@@ -55,13 +56,14 @@ max_chars 截断加省略号、``wrap_label_text`` 按 CJK 宽度口径贪心断
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Literal, Tuple
+from typing import Any, Dict, List, Literal, Tuple
 
 from pydantic import BaseModel
 from shapely.geometry import Polygon
 
 # V11 W0.2（ADR-0160）：排版原语单一实现收敛至 label_typography；本模块
 # 只保留候选生成与求解语义。公共名在此 re-export（既有 import 不变）。
+from app.lib.cartography.font_metrics import FontResourceError, get_bundled_font_profile
 from app.lib.cartography.label_typography import (
     LABEL_TOO_LONG_THRESHOLD,
     MAX_SVG_LABEL_CHARS,
@@ -74,6 +76,7 @@ from app.lib.cartography.label_typography import (
     fit_label_text,
     inside_viewport,
     keep_upright,
+    measure_label_layout,
     normalize_angle,
     wrap_label_text,
 )
@@ -105,6 +108,9 @@ class LabelFeature(BaseModel):
     min_zoom: float = 0.0           # 当前 zoom < min_zoom 则不参与
     geometry: list[list[float]]
     font_size: float = 12.0
+    letter_spacing: float = 0.0
+    line_height: float = 1.2
+    halo: float = 0.0
     max_displacement: float = 24.0  # 点标注最大位移（画布单位）
     allow_callout: bool = True      # 位移超限时是否允许引线标注（callout）
     shield: bool = False            # 盾牌牌匾标注（道路编号）
@@ -128,7 +134,14 @@ class LabelSolution(BaseModel):
     placements: list[LabelPlacement] = []
     suppressed: list[LabelPlacement] = []
     warnings: list[str] = []
+    diagnostics: list[Dict[str, Any]] = []
     stats: Dict[str, int] = {}
+
+    def model_dump(self, *args: Any, **kwargs: Any) -> Dict[str, Any]:
+        data = super().model_dump(*args, **kwargs)
+        if not self.diagnostics:
+            data.pop("diagnostics", None)
+        return data
 
 
 class LabelEngineInput(BaseModel):
@@ -139,6 +152,7 @@ class LabelEngineInput(BaseModel):
     zoom: float = 10.0
     repeat_distance: float = 200.0  # 线标注同文本重复的最小间距
     grid_cell: float = 0.0          # 空间索引格宽；0 = 自动（平均标签宽高 ×2）
+    typography_profile: Literal["bundled-noto-v1"] | None = None
 
 
 # ── 标签框估算 / 文本适配（fit / wrap）/ 角度 / AABB / 格网 ────────────────
@@ -237,6 +251,22 @@ def solve_labels(payload: LabelEngineInput) -> LabelSolution:
     """确定性标注布局求解（单遍；同输入两次求解 ``model_dump()`` 完全相等）。"""
     vp = payload.viewport
     ordered = sorted(payload.features, key=lambda f: (f.priority, f.id))
+    diagnostics: List[Dict[str, Any]] = []
+    missing_glyph_labels = 0
+    invalid_metric_labels = 0
+    font_profile = None
+    font_error = ""
+    if payload.typography_profile:
+        try:
+            font_profile = get_bundled_font_profile()
+        except FontResourceError as exc:
+            font_error = str(exc)
+            diagnostics.append({
+                "code": "font_resource_unavailable",
+                "severity": "error",
+                "font_profile": payload.typography_profile,
+                "message": font_error,
+            })
 
     # 1. 门控 + 候选生成（gate 顺序：空文本 → min_zoom）
     gated: List[Tuple[LabelFeature, float, float, List[LabelCandidate]]] = []
@@ -258,7 +288,56 @@ def solve_labels(payload: LabelEngineInput) -> LabelSolution:
                 status="suppressed", reason="below_min_zoom",
             ))
             continue
-        w, h = estimate_label_box(f.text, f.font_size)
+        if font_error:
+            suppressed.append(LabelPlacement(
+                feature_id=f.id, x=anchor[0], y=anchor[1], angle=0.0,
+                status="suppressed", reason="font_resource_unavailable",
+            ))
+            continue
+        if font_profile is not None:
+            try:
+                layout = measure_label_layout(
+                    f.text,
+                    font_size=f.font_size,
+                    font_profile=font_profile,
+                    letter_spacing=f.letter_spacing,
+                    line_height=f.line_height,
+                    halo=f.halo,
+                )
+            except ValueError as exc:
+                invalid_metric_labels += 1
+                if len(diagnostics) < 128:
+                    diagnostics.append({
+                        "code": "invalid_metrics",
+                        "severity": "error",
+                        "feature_id": f.id,
+                        "message": str(exc)[:160],
+                    })
+                suppressed.append(LabelPlacement(
+                    feature_id=f.id, x=anchor[0], y=anchor[1], angle=0.0,
+                    status="suppressed", reason="invalid_metrics",
+                ))
+                continue
+            w, h = layout.width, layout.height
+            if layout.missing_glyphs:
+                missing_glyph_labels += 1
+                if len(diagnostics) < 128:
+                    diagnostics.append({
+                    "code": "missing_glyphs",
+                    "severity": "warning",
+                    "feature_id": f.id,
+                    "glyphs": list(layout.missing_glyphs),
+                    "font": layout.font_identity,
+                    "fallback_used": layout.fallback_used,
+                })
+        else:
+            w, h = estimate_label_box(f.text, f.font_size)
+        if w <= 0.0 or h <= 0.0:
+            suppressed.append(LabelPlacement(
+                feature_id=f.id, x=anchor[0], y=anchor[1], angle=0.0,
+                status="suppressed", reason="zero_metrics",
+            ))
+            continue
         if f.kind == "point":
             cands = _point_candidates(f)
         elif f.kind == "line":
@@ -374,17 +453,22 @@ def solve_labels(payload: LabelEngineInput) -> LabelSolution:
             f"标注抑制比例过高：{sup_n}/{total} 个标注未能放置（碰撞或视口限制），"
             "建议抽稀要素、缩小字号或增大画布"
         )
+    stats = {
+        "total": total,
+        "candidates": cand_total,
+        "placed": placed_n,
+        "callout": callout_n,
+        "suppressed": sup_n,
+    }
+    if payload.typography_profile:
+        stats["missing_glyph_labels"] = missing_glyph_labels
+        stats["invalid_metric_labels"] = invalid_metric_labels
     return LabelSolution(
         placements=placements,
         suppressed=suppressed,
         warnings=warnings,
-        stats={
-            "total": total,
-            "candidates": cand_total,
-            "placed": placed_n,
-            "callout": callout_n,
-            "suppressed": sup_n,
-        },
+        diagnostics=diagnostics,
+        stats=stats,
     )
 
 

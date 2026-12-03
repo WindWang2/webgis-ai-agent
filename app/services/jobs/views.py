@@ -58,6 +58,11 @@ class JobView(BaseModel):
     #: 携带 members 时填充 —— 有界 ≤50 条、单行 error、无载荷/无坐标/
     #: 无拒绝行原文；成员收据的事实源在批次 staging，此处只是安全投影）。
     member_status: Optional[list[dict]] = None
+    #: GOAL-20261130-05 批次生产的 child 状态投影（仅 kind=batch_production
+    #: 且 result_summary.children 在场时填充 —— 有界 ≤50 条、单行错误、
+    #: 无载荷；child 事实源在 workflow_instances 批次指针列，此处只是
+    #: 任务中心卡片的安全摘要）。
+    child_status: Optional[list[dict]] = None
     step_count: int = 0
     created_at: Optional[str] = None
     started_at: Optional[str] = None
@@ -123,6 +128,42 @@ def _atlas_page_status(record: AnalysisTask) -> Optional[list[dict]]:
             "page_number": page_number,
             "status": str(raw.get("status") or "")[:24],
             "error": (str(err).splitlines()[0][:160] if err else None),
+        })
+    return out or None
+
+
+def _batch_child_status(record: AnalysisTask) -> Optional[list[dict]]:
+    """batch_production job → 有界 child 状态投影（GOAL-20261130-05）。
+
+    只在 kind=batch_production 且 ``result_summary.children`` 在场时投影；
+    每 child 只保留展示字段（child_key/attempt/status/单行 error_code/
+    labels/instance_id），≤50 条。任何形状异常 → None（视图层绝不因
+    增值字段炸）。
+    """
+    if str(record.job_kind or "") != "batch_production":
+        return None
+    summary = record.result_summary
+    if not isinstance(summary, dict):
+        return None
+    children = summary.get("children")
+    if not isinstance(children, list):
+        return None
+    out: list[dict] = []
+    for raw in children[:50]:
+        if not isinstance(raw, dict):
+            continue
+        err = raw.get("error_detail")
+        error_code = str(raw.get("error_code") or "")[:64]
+        out.append({
+            "child_key": str(raw.get("child_key") or "")[:96],
+            "attempt": int(raw.get("attempt") or 0),
+            "status": str(raw.get("status") or "")[:24],
+            "error_code": error_code or None,
+            "error": (str(err).splitlines()[0][:160] if err
+                      else (error_code or None)),
+            "labels": {str(k)[:32]: str(v)[:64]
+                       for k, v in list((raw.get("labels") or {}).items())[:4]},
+            "instance_id": str(raw.get("instance_id") or "")[:64] or None,
         })
     return out or None
 
@@ -198,6 +239,7 @@ def job_from_record(record: AnalysisTask) -> JobView:
         result_ref=record.result_ref,
         page_status=_atlas_page_status(record),
         member_status=_import_member_status(record),
+        child_status=_batch_child_status(record),
         created_at=_iso(record.created_at),
         started_at=_iso(record.started_at),
         finished_at=_iso(record.completed_at),

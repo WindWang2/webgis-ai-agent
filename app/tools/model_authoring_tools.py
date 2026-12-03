@@ -488,6 +488,60 @@ def register_model_authoring_tools(registry: ToolRegistry) -> None:
                 "pointer_stale": out.get("pointer_stale", False),
                 "next_draft_revision": out.get("next_draft_revision")}
 
+    # ── 6b：弃用已发布版本（D6，GOAL-20261130-01）─────────────────────
+
+    @tool(
+        registry, name="webgis_model_builder_deprecate",
+        capabilities=["plan_workflow_orchestration"],
+        tier=2, domains=["analysis"],
+        description=(
+            "弃用已发布的模型包版本（published → deprecated；既有 "
+            "PackageRegistry 词表的专职入口）。不可逆：无 undeprecate，"
+            "同 id 新版本发布即可绕行。弃用后该版本不可再实例化（typed "
+            "MODEL_NOT_PUBLISHED）；重复弃用幂等（already_deprecated）。"
+        ),
+        param_descriptions={
+            "project_id": "项目 id（写权限）",
+            "model_slug": "模型 slug",
+            "version": "要弃用的已发布版本（semver，必填）",
+        },
+        side_effect="state_mutation",
+        data_mutations=["project_memory_write"],
+        network=False,
+        deterministic=False,
+        latency_class="medium",
+        memory_class="light",
+        scale_class="small",
+        tags=("模型构建器", "model builder", "deprecate", "弃用", "代际"),
+        output_semantic_type="text",
+        result_size_policy="inline_small",
+        failure_modes=("invalid_args", "missing_data"),
+    )
+    async def webgis_model_builder_deprecate(
+        project_id: str, model_slug: str, version: str,
+        session_id: Optional[str] = None,
+    ) -> dict:
+        user_id, org_id, _sess = _caller_identity()
+        if not _authorize_project_write(project_id, user_id, org_id):
+            return _err("PROJECT_FORBIDDEN", "项目不存在或无写权限")
+        version = str(version or "").strip()
+        if not version:
+            return _err("invalid_args", "version 必填（要弃用的已发布版本）")
+        from app.services.model_authoring.service import (
+            ModelAuthoringError,
+            get_service,
+        )
+
+        owner = _owner_scope(user_id, session_id)
+        try:
+            out = await get_service().deprecate_model(
+                model_slug=model_slug, version=version, owner_scope=owner)
+        except ModelAuthoringError as e:
+            return _err(e.code, e.detail)
+        return {"success": True, "package_id": out["package_id"],
+                "version": out["version"], "status": out["status"],
+                "already_deprecated": out["already_deprecated"]}
+
     # ── 7：实例化 + 绑定 + 运行 ──────────────────────────────────────
 
     @tool(

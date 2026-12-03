@@ -23,6 +23,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.lib.cartography.font_metrics import get_bundled_font_profile, iter_graphemes
 from app.services.print_layout_authoring.units import mm_to_pt, pt_to_mm
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -279,7 +280,7 @@ def check_glyphs(text: str, font_id: str, weight: str = "normal",
         return []
     missing: List[str] = []
     for ch in text:
-        if ch.isspace() or ch in "\n\r\t":
+        if ch.isspace() or unicodedata.category(ch) in {"Mn", "Me", "Cf", "Cc"}:
             continue
         if ord(ch) not in cmap and ch not in missing:
             missing.append(ch)
@@ -308,6 +309,12 @@ def _fallback_metrics(style: str = "normal") -> Optional[Tuple[Any, Any, int]]:
 def _advance_pt(ch: str, cmap: Any, hmtx: Any, upem: int,
                 size_pt: float,
                 fallback: Any = None) -> float:
+    if len(ch) > 1:
+        return sum(
+            _advance_pt(part, cmap, hmtx, upem, size_pt, fallback)
+            for part in ch
+            if unicodedata.category(part) not in {"Mn", "Me", "Cf"}
+        )
     gid = cmap.get(ord(ch))
     if gid is None:
         # 缺字：优先用兜底族真实 advance（渲染时正是它接手）；仍缺则按
@@ -333,6 +340,13 @@ def measure_text_pt(text: str, font_id: str, size_pt: float,
                     letter_spacing_pt: float = 0.0,
                     weight: str = "normal", style: str = "normal") -> float:
     """真实字体度量（pt）。不用 len(text)。"""
+    if font_id == DEFAULT_FONT_ID:
+        try:
+            return get_bundled_font_profile(weight=weight, style=style).measure(
+                text, font_size=size_pt, letter_spacing=letter_spacing_pt,
+            ).width
+        except Exception:  # noqa: BLE001 — 字体不可用时保留下方显式 fallback
+            pass
     hit = resolve_variant(font_id, weight, style) or resolve_variant(font_id, "normal", "normal")
     if hit is None:
         return len(text) * size_pt * 0.6
@@ -343,8 +357,9 @@ def measure_text_pt(text: str, font_id: str, size_pt: float,
     fallback = _fallback_metrics(style)
     width = sum(_advance_pt(ch, cmap, hmtx, upem, size_pt, fallback)
                 for ch in text)
-    if len(text) > 1:
-        width += letter_spacing_pt * (len(text) - 1)
+    grapheme_count = sum(1 for _ in iter_graphemes(text))
+    if grapheme_count > 1:
+        width += letter_spacing_pt * (grapheme_count - 1)
     return width
 
 
@@ -352,13 +367,13 @@ def _is_wide(ch: str) -> bool:
     """CJK / 全角字符可在任意字边界换行。"""
     if ch.isspace():
         return False
-    return unicodedata.east_asian_width(ch) in ("W", "F")
+    return any(unicodedata.east_asian_width(part) in ("W", "F") for part in ch)
 
 
 def _tokenize(paragraph: str, wrap_mode: str) -> List[str]:
     tokens: List[str] = []
     buf = ""
-    for ch in paragraph:
+    for ch in iter_graphemes(paragraph):
         if wrap_mode == "char":
             tokens.append(ch)
             continue
@@ -384,7 +399,7 @@ def _split_long_token(token: str, max_pt: float, font_id: str, size_pt: float,
     """拉丁长词逐字符切分（合法换行、不截字、不缩到不可读）。"""
     chunks: List[str] = []
     cur = ""
-    for ch in token:
+    for ch in iter_graphemes(token):
         cand = cur + ch
         if cur and measure_text_pt(cand, font_id, size_pt, letter_spacing_pt,
                                    weight, style) > max_pt:

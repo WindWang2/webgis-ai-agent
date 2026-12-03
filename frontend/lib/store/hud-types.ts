@@ -110,7 +110,9 @@ export interface CausalEntry {
 // 'cockpit' 为 Agent 运行控制台追加的 rail tab（append-only，居词表尾）。
 // 'model' 为可视化 GIS 模型构建器追加的 rail tab（append-only，居词表尾）。
 // 'survey' 为概率抽样调查与精度核查工作台追加的 rail tab（append-only，居词表尾）。
-export type LeftTab = 'chat' | 'project' | 'layers' | 'components' | 'analysis' | 'exports' | 'export_layout' | 'data_sources' | 'tasks' | 'results' | 'lakehouse' | 'market' | 'modelops' | 'ops' | 'cockpit' | 'model' | 'survey';
+// 'batch' 为批量生产工作台（GOAL-20261130-05 WP4b）追加的 rail tab（append-only，
+// 紧随 'tasks'；仅 analyze 模式可见，见 workbenchSlice MODE_TABS）。
+export type LeftTab = 'chat' | 'project' | 'layers' | 'components' | 'analysis' | 'exports' | 'export_layout' | 'data_sources' | 'tasks' | 'batch' | 'results' | 'lakehouse' | 'market' | 'modelops' | 'ops' | 'cockpit' | 'model' | 'survey';
 export type SettingsTab = 'llm' | 'skills' | 'rag' | 'map' | 'system' | 'account';
 
 // Workspace V2（Goal C5）：dock 基座 —— 工作区 UI 状态，与语义组件状态分离。
@@ -430,6 +432,8 @@ export interface ToolCallEntry {
   /** ADR-0288：嵌套调用（如 codemode 脚本内的 GIS 调用）的父 step_id。
    * 在场时该行渲染为父工具行下的子行；顶层调用缺席（零漂移）。 */
   parentStepId?: string;
+  /** GOAL-20261201-01：组合嵌套深度（1 = 第一层；顶层缺席）。 */
+  depth?: number;
 }
 
 export type PlanProposalStatus = 'pending' | 'approved' | 'rejected' | 'revising';

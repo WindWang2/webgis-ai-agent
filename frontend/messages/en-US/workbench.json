@@ -108,12 +108,27 @@
     "locked": "locked",
     "font": "Font",
     "fontSize": "Size",
+    "typographyDiagnostics": "Typography diagnostics",
+    "missingGlyphs": "Missing glyphs",
+    "fontIssues": "Font issues",
+    "textTruncated": "Text truncated",
+    "legendIncomplete": "Incomplete legend",
     "legendColumns": "Legend columns",
     "align": {
       "left": "Align left",
       "top": "Align top",
       "center-x": "Center X",
-      "center-y": "Center Y"
+      "center-y": "Center Y",
+      "right": "Align right",
+      "bottom": "Align bottom"
+    },
+    "distribute": {
+      "x": "Distribute horizontally",
+      "y": "Distribute vertically"
+    },
+    "zOrder": {
+      "front": "Bring to front",
+      "back": "Send to back"
     },
     "status": {
       "idle": "Not configured",
@@ -137,7 +152,26 @@
     "exported": "Paper export ready",
     "templateDefaultName": "Untitled print template",
     "templateSaved": "Template saved",
-    "resetDone": "Only print-layout page overrides were cleared"
+    "resetDone": "Only print-layout page overrides were cleared",
+    "snapOn": "Snap on",
+    "snapOff": "Snap off",
+    "overlayHint": "Paper interaction: click to select, drag to move, handles to resize, marquee to multi-select; arrow keys nudge (Shift = large step), Esc cancels",
+    "frameAt": "frame",
+    "inspector": "Inspector",
+    "visible": "Visible",
+    "literalText": "Text content",
+    "bindingText": "Bound text",
+    "lineHeight": "Line height",
+    "alignText": "Text align",
+    "weight": "Weight",
+    "mapFit": "Map fit",
+    "undoDraft": "Undo draft",
+    "redoDraft": "Redo draft",
+    "driftBanner": "The committed version was updated by another author (or the Agent); your draft is kept — rebase or reload",
+    "rebase": "Rebase my changes onto the new version",
+    "rebased": "Draft changes rebased onto the new version",
+    "previewDraft": "Preview: draft (uncommitted)",
+    "previewCommitted": "Preview: committed"
   },
   "journalLayers": "Layers: {names}",
   "journalUndo": "Undo: {label}",

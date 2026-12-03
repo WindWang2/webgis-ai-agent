@@ -154,11 +154,12 @@ def validate_spatial_operation(
         unit = (spec.distance_unit or "").strip().lower()
         if unit not in DISTANCE_UNIT_TO_M:
             _add("SSC_DISTANCE_UNIT_INVALID",
-                 f"距离单位 {spec.distance_unit!r} 不在词表 m/km —— 拒绝执行",
+                 f"距离单位 {spec.distance_unit!r} 不在词表 m/km/ft/ft_us —— 拒绝执行",
                  "distance_unit")
             blocked_fields.append("distance_unit")
             _repair("clarify_distance_unit",
-                    "显式声明单位 m 或 km（如 unit=\"m\"）")
+                    "显式声明单位 m/km/ft/ft_us（如 unit=\"m\"；US survey "
+                    "foot 用 ft_us）")
         else:
             distance_m, chain = normalize_distance_params(spec.distance, unit)
             if chain:

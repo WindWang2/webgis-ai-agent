@@ -65,6 +65,9 @@ import { ModelCanvas, type ConnectRequest } from './model-canvas';
 import { NodePalette, type PaletteAddPayload } from './node-palette';
 import { NodePropsPanel } from './node-props-panel';
 import { FindingsPanel, type PublishChange } from './findings-panel';
+// 批量生产工作台入口（GOAL-20261130-05 WP4b）：toolbar 一个入口按钮 + 内嵌
+// 折叠区（面板本体在 components/batch/batch-run-panel.tsx，独立 ns 文案）。
+import { BatchRunPanel } from '@/components/batch/batch-run-panel';
 
 const TOOLBTN =
   'rounded-sm border border-edge-subtle bg-surface-raised px-2 py-1 text-meta text-ink hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50';
@@ -94,6 +97,8 @@ function emptyDocument(name: string): ModelDocument {
 
 export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) {
   const t = useT('modelBuilder');
+  // 批量运行入口的文案走 batchRuns ns（入口按钮属于批量生产工作台词表）。
+  const batchT = useT('batchRuns');
   const projectId = useHudStore((s) => s.activeProjectId);
 
   /* ── 能力目录（一次性 fetch + 手动重试） ── */
@@ -313,6 +318,9 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
       );
     }
   };
+
+  /* ── 批量运行入口（GOAL-20261130-05 WP4b）：toolbar 按钮 + 折叠区 ── */
+  const [batchOpen, setBatchOpen] = useState(false);
 
   /* ── 撤销/恢复（WorkbenchCommand 快照对；拖动 layout 不进栈） ── */
   const { canUndo, canRedo, undo, redo } = useUndoRedo();
@@ -737,7 +745,25 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
             >
               {runPhase === 'instantiating' ? t('run.instantiating') : runPhase === 'starting' ? t('run.starting') : t('toolbar.run')}
             </button>
+            {/* GOAL-20261130-05 WP4b：批量生产工作台入口（参数化批量运行）。 */}
+            <button
+              type="button"
+              data-testid="batch-run-entry"
+              onClick={() => setBatchOpen((v) => !v)}
+              aria-expanded={batchOpen}
+              title={batchOpen ? batchT('entry.closeAria') : batchT('entry.openAria')}
+              className={TOOLBTN}
+            >
+              {batchT('entry.batchRun')}
+            </button>
           </div>
+
+          {/* 批量生产工作台折叠区：面板本体自带 预检→确认→提交→监控 全链路。 */}
+          {batchOpen && (
+            <div data-testid="batch-run-section" className="rounded-sm border border-edge-subtle p-2">
+              <BatchRunPanel ownerToken={ownerToken} />
+            </div>
+          )}
 
           {/* 三区：目录 / 画布+属性+发现 */}
           <div className="flex min-h-0 gap-2">

@@ -57,7 +57,8 @@
     "ops": "Ops",
     "cockpit": "Cockpit",
     "model": "Models",
-    "survey": "Accuracy"
+    "survey": "Accuracy",
+    "batch": "Batch"
   },
   "modes": {
     "explore": "Explore",
@@ -91,7 +92,8 @@
       "modelops": "ModelOps",
       "ops": "Ops console",
       "model": "Model Builder",
-      "survey": "Accuracy Workbench"
+      "survey": "Accuracy Workbench",
+      "batch": "Batch Production Workbench"
     },
     "desc": {
       "chat": "AI geospatial agent",
@@ -108,7 +110,8 @@
       "modelops": "Model registry · in-session runs",
       "ops": "Cluster · Plans · Runtime · Breakers · Health",
       "model": "Visual GIS models · validate · publish · run",
-      "survey": "Probability survey · verification labelling · accuracy estimation"
+      "survey": "Probability survey · verification labelling · accuracy estimation",
+      "batch": "Parameterized batch analysis · precheck · submit · monitor"
     },
     "boundary": {
       "chat": "Chat",
@@ -125,7 +128,8 @@
       "cockpit": "Agent Cockpit",
       "market": "Market",
       "model": "Model Builder",
-      "survey": "Accuracy Workbench"
+      "survey": "Accuracy Workbench",
+      "batch": "Batch Production Workbench"
     },
     "resizeAria": "Resize panel",
     "resizeTitle": "Drag to resize panel (double-click to reset)",

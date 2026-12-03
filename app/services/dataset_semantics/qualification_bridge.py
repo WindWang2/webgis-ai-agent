@@ -100,12 +100,17 @@ async def session_role_binding(
     bound_refs: Optional[Dict[str, str]] = None,
     name_hints: Optional[Dict[str, str]] = None,
     max_refs: int = 16,
+    allowed_refs: Optional[Sequence[str]] = None,
 ) -> Any:
     """session × 角色需求 → RoleBindingReport（G01/WP-A 主入口）。
 
     证据 = collect_session_evidence（ref_id 排序、≤max_refs、零扫描）；
     期望指纹 = recorded_fingerprints（durable 记录面，缺席不做 stale 对账）。
     任何读取失败 → 空证据报告（绑定全 not_found，诚实缺席不阻断）。
+
+    ``allowed_refs``（可选，GOAL-20261201-02 R1）：把证据集限定到显式
+    请求的 refs —— 调用方问「A 能否扮演 subject」时不允许用会话内 B 的
+    证据作答。
     """
     from app.services.dataset_semantics.role_binding import (
         RoleBindingReport,
@@ -116,8 +121,20 @@ async def session_role_binding(
     if not session_id or not list(role_reqs or []):
         return RoleBindingReport(session_id=str(session_id or "")[:64])
     try:
+        preferred = list((bound_refs or {}).values())
+        if allowed_refs is not None:
+            allowed = {str(r)[:80] for r in allowed_refs}
+            preferred = [r for r in preferred if str(r) in allowed]
+            # R2 修复：请求的 refs 必须优先进入证据集 —— 否则 session
+            # refs > max_refs 时排在 16 之后的目标 ref 根本不被读取，
+            # 过滤后误判 not_found。
+            preferred = list(dict.fromkeys(
+                [str(r)[:80] for r in allowed_refs] + preferred))
         records = await collect_session_evidence(session_id, max_refs=max_refs,
-            preferred_refs=list((bound_refs or {}).values()))
+            preferred_refs=preferred)
+        if allowed_refs is not None:
+            records = [r for r in records
+                       if str(getattr(r, "ref_id", "") or "") in allowed]
         expected = await recorded_fingerprints(session_id)
     except Exception:  # noqa: BLE001 — 证据面失败 = 无证据（不阻断主链）
         logger.warning(

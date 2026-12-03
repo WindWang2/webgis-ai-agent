@@ -3181,10 +3181,15 @@ def hillshade_multiazimuth(
     z = np.where(valid, z, np.nan)
     _guard_cells(z.shape, "terrain.hillshade_multi")
 
-    # 与 band_math.compute_hillshade 逐位相同的单方位实现（真相源注释）。
+    # 与 band_math.compute_hillshade / _horn_gradients 逐位相同的 Horn 3x3
+    # （中心行/列 2/8、四角 1/8；避免 lib→services 依赖，在此复算）。
     pad = np.pad(z, 1, mode="edge")
-    dzdx = (pad[1:-1, 2:] - pad[1:-1, :-2]) / (2 * cx)
-    dzdy = (pad[2:, 1:-1] - pad[:-2, 1:-1]) / (2 * cy)
+    dzdx = ((pad[1:-1, 2:] - pad[1:-1, :-2]) / (2 * cx) +
+             (pad[:-2, 2:] - pad[:-2, :-2]) / (4 * cx) +
+             (pad[2:, 2:] - pad[2:, :-2]) / (4 * cx)) / 2
+    dzdy = ((pad[2:, 1:-1] - pad[:-2, 1:-1]) / (2 * cy) +
+             (pad[2:, :-2] - pad[:-2, :-2]) / (4 * cy) +
+             (pad[2:, 2:] - pad[:-2, 2:]) / (4 * cy)) / 2
     slope_rad = np.arctan(np.sqrt(dzdx ** 2 + dzdy ** 2))
     aspect_rad = np.arctan2(-dzdx, dzdy)  # 罗盘坡向（顺时针自北）
     alt_rad = np.radians(float(altitude))

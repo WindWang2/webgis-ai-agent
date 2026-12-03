@@ -143,6 +143,9 @@ def _row_to_instance(row: Any) -> InstanceRecord:
         "project_id": row.project_id or "",
         "parent_instance_id": row.parent_instance_id or "",
         "parent_node_id": row.parent_node_id or "",
+        # 批次父子指针（ADR-0313；非批次实例为空串）。
+        "batch_job_id": getattr(row, "batch_job_id", "") or "",
+        "batch_child_key": getattr(row, "batch_child_key", "") or "",
         # H04 因果桥（只读投影；无 turn 上下文为空串）。
         "turn_id": row.turn_id or "",
         "run_id": row.run_id or "",
@@ -180,6 +183,8 @@ class InstanceStore:
         project_id: str = "",
         parent_instance_id: str = "",
         parent_node_id: str = "",
+        batch_job_id: str = "",
+        batch_child_key: str = "",
         node_specs: list[NodeSpec],
     ) -> InstanceRecord:
         """创建实例 + 全节点 PENDING 行（原子单事务）。
@@ -241,6 +246,8 @@ class InstanceStore:
                 project_id=(project_id or "")[:255] or None,
                 parent_instance_id=(parent_instance_id or "")[:64] or None,
                 parent_node_id=(parent_node_id or "")[:64] or None,
+                batch_job_id=(batch_job_id or "")[:64] or None,
+                batch_child_key=(batch_child_key or "")[:96] or None,
                 turn_id=turn_id_ctx[:80] or None,
                 run_id=run_id_ctx[:64] or None,
                 pending_changes=[],
@@ -934,6 +941,34 @@ class InstanceStore:
             return db.query(WorkflowInstanceRow.org_id).filter(
                 WorkflowInstanceRow.owner_scope == owner_scope[:40],
             ).limit(1).scalar()
+
+    def list_batch_instances(
+        self, batch_job_id: str, *, owner_scope: Optional[str] = None,
+        org_id: Optional[str] = None, limit: int = 128,
+        child_key: str = "",
+    ) -> list[InstanceRecord]:
+        """批次实例列表（GOAL-20261130-05：父子关系派生视图，只读）。
+
+        ``owner_scope`` 传入即 owner 过滤（REST 面）；``child_key`` 传入即
+        收敛到单 child 的 attempt 链（created_at 升序 = attempt 顺序）。
+        非批次实例（两列 NULL）天然不出现在结果里。
+        """
+        with self._factory() as db:
+            q = db.query(WorkflowInstanceRow).filter(
+                WorkflowInstanceRow.batch_job_id == (batch_job_id or "")[:64])
+            if owner_scope:
+                q = q.filter(WorkflowInstanceRow.owner_scope == owner_scope)
+            if org_id is not None:
+                from app.core.tenancy import scoped_query
+
+                q = scoped_query(q, WorkflowInstanceRow, org_id)
+            if child_key:
+                q = q.filter(
+                    WorkflowInstanceRow.batch_child_key == child_key[:96])
+            rows = q.order_by(WorkflowInstanceRow.created_at.asc(),
+                              WorkflowInstanceRow.instance_id.asc()) \
+                .limit(max(1, min(int(limit), 512))).all()
+            return [_row_to_instance(r) for r in rows]
 
     @staticmethod
     def _active_child_query(db: Session, owner_scope: str, now: datetime) -> Query[WorkflowInstanceRow]:

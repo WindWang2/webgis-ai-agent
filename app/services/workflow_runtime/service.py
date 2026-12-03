@@ -148,6 +148,7 @@ class WorkflowRuntimeService:
         self, package_id: str, *, owner_scope: str, session_id: str = "",
         version: str = "", project_id: str = "",
         parent_instance_id: str = "", parent_node_id: str = "",
+        batch_job_id: str = "", batch_child_key: str = "",
         visited_packages: Optional[List[str]] = None,
         org_id: Optional[str] = None,
     ) -> InstanceRecord:
@@ -209,7 +210,9 @@ class WorkflowRuntimeService:
             session_id=session_id,
             project_id=project_id, node_specs=nodes,
             parent_instance_id=parent_instance_id,
-            parent_node_id=parent_node_id)
+            parent_node_id=parent_node_id,
+            batch_job_id=str(batch_job_id or "")[:64],
+            batch_child_key=str(batch_child_key or "")[:96])
         if visited_packages:
             self.store.update_instance(
                 inst["instance_id"], owner_scope=owner_scope,

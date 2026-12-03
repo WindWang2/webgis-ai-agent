@@ -156,13 +156,25 @@ def live_manifest():
 def test_manifest_v4_declares_binding_surfaces(live_manifest):
     from app.lib.gis.runtime_manifest import MANIFEST_VERSION
 
-    assert MANIFEST_VERSION == 4
-    assert live_manifest.manifest_version == 4
+    # v5（GOAL-20261130-01 D2）：工具投影增 descriptor_fingerprint ——
+    # 同名 schema/权限/副作用变化翻指纹；v4 的绑定双声明面语义保持不变。
+    assert MANIFEST_VERSION == 5
+    assert live_manifest.manifest_version == 5
     # 真实 registry：声明面非空且全部入溯源字典
     assert len(live_manifest.declared_capability_bindings) > 0
     for tool, caps in live_manifest.declared_capability_bindings.items():
         assert caps and tool in live_manifest.tools
         assert live_manifest.tools[tool]["capabilities"] == caps
+
+
+def test_manifest_v5_tool_projection_carries_descriptor_fingerprint(live_manifest):
+    """v5（GOAL-20261130-01 D2）：真实 registry 的工具投影携带全契约摘要。"""
+    assert live_manifest.tools, "真实 registry 投影不得为空"
+    with_fp = [t for t, p in live_manifest.tools.items()
+               if p.get("descriptor_fingerprint")]
+    assert len(with_fp) == len(live_manifest.tools), (
+        "全部工具都必须携带 descriptor_fingerprint（空串=投影失真）"
+    )
 
 
 def test_manifest_merges_declared_only_providers(live_manifest):

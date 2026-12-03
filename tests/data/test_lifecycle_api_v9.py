@@ -15,7 +15,7 @@ from app.services.data_lifecycle import adapters
 client = TestClient(app)
 
 
-def _token(role="viewer", sub="lc-user"):
+def _token(role="editor", sub="lc-user"):
     from app.core.auth import create_access_token
     return {"Authorization": "Bearer " + create_access_token(
         {"sub": sub, "username": sub, "role": role})}
@@ -30,7 +30,7 @@ def _setup():
         db.query(LifecyclePolicy).delete()
         db.query(GeoComputeWorkerCache).delete()
         db.merge(User(id="lc-user", username="lc-user", email="lc-user@example.com",
-                      password_hash="x", role="viewer", is_active=True))
+                      password_hash="x", role="editor", is_active=True))
         db.merge(User(id="lc-admin", username="lc-admin", email="lc-admin@example.com",
                       password_hash="x", role="admin", is_active=True))
         db.commit()

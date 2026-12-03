@@ -1,0 +1,76 @@
+{
+  "title": "Data readiness",
+  "subtitle": "Evidence-based pre-analysis checks (same verdict as the agent)",
+  "refresh": "Re-check",
+  "refreshing": "Checking…",
+  "sampling": "Include sampled quality checks",
+  "samplingHint": "Bounded sampling for up to 4 datasets (≤400 features); read-only",
+  "empty": {
+    "title": "No session data yet",
+    "description": "After importing or selecting data, CRS, fields, time and statistics-basis readiness appears here."
+  },
+  "error": {
+    "title": "Readiness check unavailable",
+    "retry": "Retry"
+  },
+  "verdict": {
+    "ready": "Ready",
+    "gaps": "Gaps found",
+    "unknown": "Insufficient evidence",
+    "blocked": "Blocked"
+  },
+  "verdictHint": {
+    "ready": "All checks passed — analysis may proceed",
+    "gaps": "Structured gaps — apply the suggestions below and re-check",
+    "unknown": "Unknown is not a pass; add metadata or enable sampling",
+    "blocked": "Corrupt records or missing key facts — do not draw conclusions"
+  },
+  "refs": {
+    "title": "Datasets ({{count}})",
+    "readStatus": {
+      "ok": "Readable",
+      "missing": "No semantic record",
+      "corrupt": "Record corrupt",
+      "unsupported": "Unsupported version",
+      "not_in_session": "Not in this session"
+    },
+    "features": "{{count}} features",
+    "fields": "{{count}} fields",
+    "time": "Time field",
+    "noTime": "No temporal evidence",
+    "quality": "Quality: {{gate}} ({{count}} issues)",
+    "qualityGate": {
+      "ready": "ready",
+      "degraded": "degraded",
+      "blocked": "blocked",
+      "unknown": "unknown"
+    }
+  },
+  "gaps": {
+    "title": "Gaps & suggestions ({{count}})",
+    "action": "Suggested",
+    "noGaps": "No structured gaps found"
+  },
+  "evidence": {
+    "tier": "Evidence tier",
+    "descriptor": "Descriptor: metadata",
+    "preflight": "Preflight: metadata",
+    "qualityRun": "Quality: bounded sample",
+    "qualityNotRun": "Quality: not run"
+  },
+  "reasonCodes": "Reason codes",
+  "footer": "One verdict consumed by both the UI and the agent tools; unknown ≠ pass.",
+  "roles": {
+    "title": "Role bindings ({{count}})",
+    "status": {
+      "bound": "Bound",
+      "bound_by_ref": "Explicitly bound",
+      "ambiguous": "Ambiguous",
+      "stale": "Stale",
+      "not_found": "Not found",
+      "not_authorized": "Not authorized",
+      "partial": "Facts incomplete",
+      "EVIDENCE_UNAVAILABLE": "Evidence unavailable"
+    }
+  }
+}

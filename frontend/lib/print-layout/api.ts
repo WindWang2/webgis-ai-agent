@@ -1,5 +1,6 @@
 /** G34 REST 客户端（与 Pi 工具共用后端 print_layout_authoring.service）。 */
 import { apiFetch } from '@/lib/api/transport';
+import { devOnly } from '@/lib/utils/logger';
 import type { PrintLayoutV1 } from './contracts';
 
 export interface PrintLayoutApiContext {
@@ -30,6 +31,23 @@ export interface Capabilities {
   budgets: Record<string, number>;
 }
 
+export interface TypographyDiagnostic {
+  component_id: string;
+  kind: string;
+  locked: boolean;
+  font: {
+    requested_font_id: string | null;
+    applied_font_id: string | null;
+    issues: string[];
+  };
+  text: {
+    status: string | null;
+    truncated: boolean | null;
+    missing_glyphs: string[];
+  };
+  legend: Record<string, unknown> | null;
+}
+
 export interface InspectResult {
   success: boolean;
   status: 'configured' | 'not_configured' | 'blocked';
@@ -37,6 +55,7 @@ export interface InspectResult {
   locks: string[];
   mapspec_revision: number;
   font_asset_version: string;
+  typography?: TypographyDiagnostic[];
   validation?: { ok: boolean; issues: Array<Record<string, unknown>> };
   numbering?: { page_count: number; toc: unknown[]; toc_enabled: boolean };
 }
@@ -88,6 +107,9 @@ export interface PreviewResult {
   receipt?: Record<string, unknown>;
   warnings?: Array<Record<string, unknown>>;
   dpi?: number;
+  /** WP3：draft（只读草稿编译）| committed（默认；旧行为逐字节不变）。 */
+  plan_source?: 'draft' | 'committed';
+  plan_fingerprint?: string;
 }
 
 export interface ExportResult {
@@ -141,6 +163,41 @@ export function postApply(ctx: PrintLayoutApiContext, body: Record<string, unkno
   return apiFetch<ApplyResult>(`/api/v1/print-layout/apply${q(ctx)}`, {
     ...opts(ctx), method: 'POST', body,
   });
+}
+
+/** 清除编辑现场（关闭/会话切换）；失败静默（absent 是诚实语义）。 */
+export function deleteAuthorContext(
+  ctx: { sessionId: string; ownerToken: string | null }, sequence?: number,
+): void {
+  const suffix = sequence === undefined ? '' : `&sequence=${encodeURIComponent(String(sequence))}`;
+  void apiFetch<Record<string, unknown>>(`/api/v1/print-layout/author-context${q(ctx)}${suffix}`, {
+    ...opts(ctx), method: 'DELETE',
+  }).catch(() => { /* absent 是诚实语义 */ });
+}
+
+/** WP3：UI 显式发布纸面编辑现场（有界；Agent 只读）。失败在开发环境记日志，避免静默吞掉。 */
+export function postAuthorContext(
+  ctx: PrintLayoutApiContext, payload: {
+    pageId: string; selectedIds: string[]; revisionSeen: number; draftDirty: boolean;
+    sequence?: number;
+  },
+): Promise<void> {
+  return apiFetch<Record<string, unknown>>(`/api/v1/print-layout/author-context${q(ctx)}`, {
+    ...opts(ctx), method: 'POST',
+    body: {
+      session_id: ctx.sessionId, page_id: payload.pageId,
+      selected_ids: payload.selectedIds.slice(0, 32),
+      revision_seen: payload.revisionSeen, draft_dirty: payload.draftDirty,
+      sequence: payload.sequence,
+    },
+  }).then(
+    () => undefined,
+    (err: unknown) => {
+      // Fire-and-forget must not become an unhandled rejection; do not swallow
+      // the failure either — surface it in development for diagnosis (F-FE-03).
+      devOnly.error('[print-layout] failed to publish author context', err);
+    },
+  );
 }
 
 export function postPreview(ctx: PrintLayoutApiContext, body: Record<string, unknown>) {

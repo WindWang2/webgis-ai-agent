@@ -26,7 +26,7 @@ client = TestClient(app)
 _TID = "tmpl_v9_test"
 
 
-def _auth(role="viewer", sub="tv-user"):
+def _auth(role="editor", sub="tv-user"):
     from app.core.auth import create_access_token
     return {"Authorization": "Bearer " + create_access_token(
         {"sub": sub, "username": sub, "role": role})}
@@ -37,7 +37,7 @@ def _setup():
     Base.metadata.create_all(bind=Engine)
     with SessionLocal() as db:
         db.merge(User(id="tv-user", username="tv-user", email="tv-user@example.com",
-                      password_hash="x", role="viewer", is_active=True))
+                      password_hash="x", role="editor", is_active=True))
         db.merge(User(id="tv-admin", username="tv-admin", email="tv-admin@example.com",
                       password_hash="x", role="admin", is_active=True))
         db.merge(CartographyTemplate(

@@ -431,6 +431,8 @@ def compile_map(
     mapspec: Dict[str, Any],
     observation: Optional[Dict[str, Any]],
     evidence: SituationEvidence,
+    *,
+    session_id: str = "",
 ) -> MapContext:
     revision = _num(map_state.get("_cartographic_mutation_revision"))
     rev_fact = (
@@ -509,8 +511,35 @@ def compile_map(
         if isinstance(layout_rows, list)
         else unknown(source="mapspec.layout.components")
     )
+    # WP3：纸面作者编辑现场 —— 消费 print_layout_authoring.author_context
+    # （UI 显式发布，进程内有界），对 committed print_layout 计划复核。
+    # 无计划/未发布 → unknown（显式缺席语义，不猜「无人编辑」）。
+    print_authoring_fact = unknown(source="map_state._print_layout_author_context")
+    if isinstance(mapspec, dict) and mapspec.get("layout", {}).get("print_layout"):
+        try:
+            from app.services.print_layout_authoring import author_context
+
+            projection_ctx = author_context.project(
+                session_id,
+                mapspec["layout"].get("print_layout"),
+                mapspec.get("workbench", {}).get("lockedComponentIds") or [],
+                current_revision=revision,
+            )
+            if projection_ctx is not None:
+                print_authoring_fact = (
+                    stale(projection_ctx,
+                          source="map_state._print_layout_author_context",
+                          revision=revision)
+                    if projection_ctx.get("stale") else
+                    known(projection_ctx,
+                          source="map_state._print_layout_author_context",
+                          revision=revision)
+                )
+        except Exception:  # noqa: BLE001 — 投影缺席绝不阻断情境编译
+            print_authoring_fact = unknown(source="map_state._print_layout_author_context")
     return MapContext(
         layout=layout_fact,
+        print_authoring=print_authoring_fact,
         desired_revision=rev_fact, fingerprint=fingerprint,
         layers=layers_fact, layer_count=layer_count_fact,
         # layer_ids 是「完整身份清单」（消费方用它判断某层是否仍在），
@@ -984,7 +1013,8 @@ async def compile_situation(
     )
     user_goal = compile_user_goal(plan, revision.mutation_revision)
     temporal = compile_temporal(map_state, plan, evidence)
-    map_ctx = compile_map(map_state, spec, observation, evidence)
+    map_ctx = compile_map(map_state, spec, observation, evidence,
+                          session_id=session_id)
 
     chapter = getattr(plan, "gis_chapter", None) if plan is not None else None
     chapter = chapter if isinstance(chapter, dict) else {}

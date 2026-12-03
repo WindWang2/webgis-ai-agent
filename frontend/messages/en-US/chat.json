@@ -1,6 +1,13 @@
 {
   "generatedFiles": {
     "title": "Generated files",
+    "members": "Members of {name}",
+    "version": "Version r{n}",
+    "expand": "Expand members",
+    "collapse": "Collapse members",
+    "membersError": "Failed to load members",
+    "membersEmpty": "No members to list here",
+    "membersLoading": "Loading members…",
     "back": "Back to chat",
     "refresh": "Refresh files",
     "search": "Search by filename",
@@ -26,8 +33,37 @@
       "export": "Map export",
       "report": "Report",
       "chat": "Chat",
-      "delivery": "Data delivery"
-    }
+      "delivery": "Data delivery",
+      "georef": "Georeferencing",
+      "brief": "Brief"
+    ,
+      "atlas": "Atlas",
+      "temporal": "Temporal animation",
+      "batch": "Batch analysis"},
+    "status": {
+      "ready": "Ready",
+      "pending": "Generating",
+      "verifying": "Verifying",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "expired": "Expired",
+      "superseded": "Superseded",
+      "stale": "Stale (newer version may exist)",
+      "corrupt": "Corrupted",
+      "unavailable": "Missing",
+      "unknown": "Unknown"
+    },
+    "batchDownload": "Bundle {count} files",
+    "batchClear": "Clear selection",
+    "batchBusy": "Bundling…",
+    "batchNone": "None of the selected files can be collected; download them individually.",
+    "batchError": "Bundle download failed; please retry.",
+    "batchSelect": "Select {name}",
+    "downloadStarted": "Download started: {name}",
+    "authRequired": "Please sign in or reopen the session first.",
+    "batchPartial": "Bundled; {count} file(s) were not included (unauthorized or unavailable).",
+    "batchOmitted": "Selection exceeds the size cap; nothing was bundled — download in smaller batches.",
+    "batchArchive": "bundle"
   },
   "welcome": "Hi! I'm GeoAgent.\n\nI perceive the map, analyze space, and generate insights — everything on the map is part of me.",
   "authImageFailed": "Image failed to load (sign in first, then retry)",
@@ -225,7 +261,9 @@
     "rowDetailsAria": "{tool} details",
     "viewRunAria": "View run {runId} in the ModelOps panel",
     "copyToClipboard": "Copy to clipboard",
-    "copiedToClipboard": "Copied to clipboard"
+    "copiedToClipboard": "Copied to clipboard",
+    "nestedCalls": "nested calls",
+    "nestedCallsAria": "Contains {count} nested calls"
   },
   "toolNames": {
     "queryOsmPoi": "POI query",

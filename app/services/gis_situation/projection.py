@@ -258,6 +258,40 @@ def _render_layout(value: Any) -> Optional[str]:
     return ", ".join(parts)
 
 
+def _render_print_authoring(value: Any) -> Optional[str]:
+    """WP3：纸面作者现场一行摘要 —— 当前页/选中组件（含锁与毫米框）。
+
+    文本来自 UI 发布的编辑现场，整行经 fact_line 以 <print_authoring>
+    围栏转义。unknown（未发布）由 fact_line 自身处理，不进本函数。
+    """
+    if not isinstance(value, dict):
+        return None
+    page = str(value.get("page_id") or "main")
+    selected = value.get("selected") or []
+    if not isinstance(selected, list):
+        selected = []
+    parts = [f"page={page}"]
+    if value.get("stale"):
+        parts.append(f"STALE(revision_seen={value.get('revision_seen')},current={value.get('current_revision')})")
+    if value.get("page_found") is False:
+        parts.append("page_unavailable")
+    if value.get("draft_dirty"):
+        parts.append("draft=dirty")
+    for row in selected[:8]:
+        frame = row.get("frame_mm") if isinstance(row.get("frame_mm"), dict) else {}
+        piece = str(row.get("id") or "?")
+        if row.get("locked"):
+            piece += "🔒"
+        if frame:
+            piece += (f"({frame.get('x')},{frame.get('y')},"
+                      f"{frame.get('width')}x{frame.get('height')}mm)")
+        parts.append(piece)
+    unknown_ids = value.get("unknown_ids") or []
+    if unknown_ids:
+        parts.append(f"stale_selection={len(unknown_ids)}")
+    return " ".join(parts)
+
+
 def _changed_facts(delta: Any) -> FrozenSet[Tuple[str, str]]:
     """SituationDelta → 变更事实坐标集（duck-typed，避免循环导入）。"""
     changed = getattr(delta, "changed_coordinates", None)
@@ -463,6 +497,9 @@ def render_situation_for_context(
         r.line(f"- 图层: {_UNKNOWN_TEXT}{_fact_status_suffix(mp.layers)}")
     r.fact_line("map", "layout", mp.layout, "版面",
                 _render_layout, fence_tag="layout", untrusted=True)
+    r.fact_line("map", "print_authoring", getattr(mp, "print_authoring", None),
+                "纸面作者现场",
+                _render_print_authoring, fence_tag="print_authoring", untrusted=True)
     r.fact_line("map", "basemap", mp.basemap, "底图",
                 lambda v: _clip(v), fence_tag="base_layer", untrusted=True)
     r.fact_line("map", "observed", mp.observed, "渲染观察",
