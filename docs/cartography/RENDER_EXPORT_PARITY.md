@@ -67,5 +67,5 @@ Atlas
 - 像素 golden 不覆盖 live 页面视觉批准;全栈浏览器 E2E 属后续工作。
 - 标注避让障碍按 `layout.labels.obstaclePolicy` 分级:`geometry_v1` 含线墨迹/
   面边界/circle/显式禁入面/页面组件遮挡(带 ObstacleBox 身份,G16);
-  `circles_legacy`(缺省)仅 circle 层(#1975 限制 3 的收窄面)。
+  legacy `circles_legacy`(缺省)只抽 circle 层障碍(#1975 限制 3 的收窄面)。
 - `constraint_layout=not_evaluated` 的导出**不是**出版级成功(状态词 + reason 恒披露;屏幕档缺省即此态)。
