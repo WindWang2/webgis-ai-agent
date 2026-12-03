@@ -16,3 +16,23 @@
 | 11 | test:ci 第 1 遍（修复后）：7093/7095 过，唯一失败 = import-workbench「P0-1 勾选成员」（单跑 13/13 过 = 负载 flake，与 delivery-dialog 同型）。同法加固显式 LOAD_TIMEOUT 并提交 | 单跑 import-workbench 13/13；typecheck/lint 未受影响 | 通过 | test:ci 连续两遍绿 |
 | 12 | test:ci 第 2 遍 **exit 0（758/758 文件，7094 passed + 1 expected fail）**；第 3 遍 **exit 0（同数）** → 连续两遍绿达成；`pnpm run build` 终验 **exit 0**（Compiled successfully） | /tmp/p4-testci-pass{2,3}.log；/tmp/p4-build.log | 通过 | 截图 + rebase + PR |
 | 13 | 编辑器证据截图：j62 临时加 screenshot 行跑一遍（passed）→ planning/editor-j62-mock.png（83KB）→ 还原 journey | j62 passed；png 落盘 | 通过 | rebase + push + PR |
+| 14（完结） | push 分支 + 创建 **PR #2351**（state=OPEN, MERGEABLE, base=master；**未合并、未等线上 CI**）。master 仍为 ca20baee6（无需 rebase，#2347 未合）。终验：drift+compiler 38 passed、ruff 0 | PR: https://github.com/WindWang2/webgis-ai-agent/pull/2351 | **目标达成** | — |
+
+## 完结快照（Oracle 终态）
+
+| 验收项 | 结果 |
+|---|---|
+| `pytest tests/unit/workflow_compiler --no-cov -q` | **25 passed**（≥8 ✓；幂等指纹含路由级两次编译相等，跑两遍一致） |
+| 编辑器 vitest | **6 passed**（六条验收旅程一一对应） |
+| Playwright 冒烟 | **j62 1 passed ×3**（连续两遍绿要求覆盖） |
+| key-completeness | **10 passed**（workflowEditor zh/en 同键集+占位符一致；顺带修复 master 既有 2 failed） |
+| `rg -n ": any"`（editor + workflow-compiler.ts + types.ts） | **0 命中** |
+| diff 白名单 | 禁区 0 命中；registry.ts 恰 1 行追加；`git diff --check` 过 |
+| lint / typecheck | 均 exit 0 |
+| `test:ci --maxWorkers=2` | **连续两遍 exit 0**（758/758 文件，7094 passed + 1 expected fail） |
+| `build` | 终验 exit 0（Compiled successfully） |
+| `ruff check app/ tests/` | exit 0 |
+| OpenAPI drift | api-docs/scope-matrix/openapi.json 重生成；compat 14 passed + drift 13 passed（终验 38 passed 含 compiler） |
+| ADR-0317 / CONTEXT.md / UBQ | 已更新（ADR 状态：已实现）；ADR 编号闸红为 master 既有 0313/0314 重复 |
+| 独立 review | P0×0；P1×2 + P2×9 **全部清偿**（P3×7 记录在案） |
+| PR | [#2351](https://github.com/WindWang2/webgis-ai-agent/pull/2351) OPEN，**未合并** |
