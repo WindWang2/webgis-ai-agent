@@ -239,7 +239,11 @@ export function buildVectorSvgExport(input: VectorSvgExportInput): VectorSvgExpo
       height,
       padding: 0,
       onDiagnostic: (code, detail) => {
-        if (compilerDegradations.length < 64 && (code === 'layer_filter_unsupported' || code === 'label_expression_unsupported' || code === 'layer_coordinates_invalid')) {
+        if (compilerDegradations.length < 64 && (
+          code === 'layer_filter_unsupported' || code === 'label_expression_unsupported'
+          || code === 'layer_coordinates_invalid' || code === 'glyph_or_sprite_missing'
+          || code === 'invalid_metrics'
+        )) {
           compilerDegradations.push({ code, detail: detail.slice(0, 200) });
         }
         if (code === 'layer_approximated_heatmap' || code === 'layer_approximated_extrusion') {

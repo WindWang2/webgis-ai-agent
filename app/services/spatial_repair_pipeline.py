@@ -115,6 +115,66 @@ def _area_total(features: List[Dict[str, Any]]) -> float:
     return total
 
 
+def _geodesic_polygon_area_m2(geom: Any, geod: Any) -> float:
+    """Unsigned ellipsoidal area of a (multi)polygon in m² (holes subtracted)."""
+    from shapely.geometry.polygon import orient
+
+    if geom is None or geom.is_empty:
+        return 0.0
+    if geom.geom_type == "Polygon":
+        parts = [geom]
+    elif hasattr(geom, "geoms"):
+        parts = [g for g in geom.geoms if g.geom_type == "Polygon"]
+        parts += [
+            p for g in geom.geoms if g.geom_type == "MultiPolygon" for p in g.geoms
+        ]
+    else:
+        return 0.0
+    total = 0.0
+    for poly in parts:
+        area, _perim = geod.geometry_area_perimeter(orient(poly, sign=1.0))
+        total += abs(area)
+    return total
+
+
+def _area_m2(geom: Any, crs: Optional[str]) -> float:
+    """多边形面积，统一为椭球平方米，避免源/目标 CRS 量纲混用。
+
+    crs_transform 的 area_delta 必须在同一量纲下相减：地理 CRS 的
+    ``geom.area`` 是度²，投影 CRS 常是米²，直接相减没有物理意义。
+    """
+    if geom is None or getattr(geom, "is_empty", False):
+        return 0.0
+    geom_type = getattr(geom, "geom_type", "")
+    if geom_type in {
+        "Point", "MultiPoint", "LineString", "MultiLineString", "LinearRing",
+    }:
+        return 0.0
+    if not crs:
+        try:
+            return float(geom.area)
+        except Exception:  # noqa: BLE001 — 面积是增值证据
+            return 0.0
+    try:
+        from pyproj import CRS, Geod, Transformer
+        from shapely.ops import transform as shp_transform
+
+        parsed = CRS.from_user_input(crs)
+        if parsed.is_geographic:
+            geod = parsed.get_geod() or Geod(ellps="WGS84")
+            return _geodesic_polygon_area_m2(geom, geod)
+        geodetic = parsed.geodetic_crs or CRS.from_epsg(4326)
+        transformer = Transformer.from_crs(parsed, geodetic, always_xy=True)
+        geo_geom = shp_transform(transformer.transform, geom)
+        geod = geodetic.get_geod() or Geod(ellps="WGS84")
+        return _geodesic_polygon_area_m2(geo_geom, geod)
+    except Exception:  # noqa: BLE001 — 面积是增值证据，失败时退回平面面积
+        try:
+            return float(geom.area)
+        except Exception:
+            return 0.0
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # ADR-0153：op 编排器（audit 诊断码 → 固定顺序可执行 op 序列）
 # ─────────────────────────────────────────────────────────────────────────────
@@ -713,11 +773,11 @@ class SpatialRepairPipeline:
             if transformer is not None:
                 try:
                     from shapely.ops import transform
-                    _area_before = float(geom.area)
+                    _area_before = _area_m2(geom, source_crs)
                     geom = transform(transformer.transform, geom)
                     area_delta_by_op["crs_transform"] = (
                         area_delta_by_op.get("crs_transform", 0.0)
-                        + (float(geom.area) - _area_before)
+                        + (_area_m2(geom, target_crs) - _area_before)
                     )
                     logs.append(f"crs_transform: Reprojected geometry at feature index {idx}")
                     _bump("crs_transform", affected=1)

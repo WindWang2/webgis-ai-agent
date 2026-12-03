@@ -435,3 +435,104 @@ def test_sanitize_failure_fails_closed(monkeypatch):
     out = _sanitize_for_client("secret api_key=sk-live-123456")
     assert "sk-live-123456" not in out
     assert "unavailable" in out
+
+
+# ---------------------------------------------------------------------------
+# GOAL-20261201-01（WP03/WP06）：组合执行加性投影。
+# ---------------------------------------------------------------------------
+
+def test_nested_depth_derived_from_vendor_id_convention():
+    """depth 纯派生自嵌套 id（<parent>/<n> 段数 + 1）；顶层缺席。"""
+    import json
+
+    start = map_event_to_sse({
+        "type": "tool_execution_start",
+        "toolCallId": "call_p/1",
+        "toolName": "query_local_poi",
+        "parentToolCallId": "call_p",
+    }, session_id="s1")
+    assert start is not None
+    data = json.loads(start.split("data: ", 1)[1].strip())
+    assert data["depth"] == 1
+    assert data["parent_tool_call_id"] == "call_p"
+
+    deep = map_event_to_sse({
+        "type": "tool_execution_start",
+        "toolCallId": "call_p/1/2",
+        "toolName": "query_local_poi",
+        "parentToolCallId": "call_p/1",
+    }, session_id="s1")
+    assert deep is not None
+    assert json.loads(deep.split("data: ", 1)[1].strip())["depth"] == 2
+
+    top = map_event_to_sse({
+        "type": "tool_execution_start",
+        "toolCallId": "call_top",
+        "toolName": "webgis_map_intent",
+    }, session_id="s1")
+    assert top is not None
+    assert "depth" not in top
+
+
+def test_task_complete_projects_bounded_composition_summary():
+    """composition_summary：turn_stats 注入 → task_complete 加性键（有界字段）。"""
+    import json
+
+    summary = {
+        "budget": {"max_depth": 3},          # 不透传
+        "parents": 1,
+        "parents_cancelled": 0,
+        "nested_calls": 3,
+        "nested_ok": 2,
+        "nested_failed": 1,
+        "nested_cancelled": 0,
+        "nested_rejected": 0,
+        "unknown_completions": 0,
+        "output_bytes": 1200,
+        "wall_ms": 500,
+        "incomplete": True,
+        "incomplete_reason": "COMPOSITION_DEPTH_EXCEEDED",
+        "internal_secret": "leak",          # 白名单外 —— 必须缺席
+    }
+    sse = map_event_to_sse(
+        {"type": "agent_settled"},
+        session_id="s1",
+        turn_stats=lambda: {"composition_summary": summary},
+    )
+    assert sse is not None
+    assert "event: task_complete" in sse
+    data = json.loads(sse.split("data: ", 1)[1].strip())
+    comp = data["composition_summary"]
+    assert comp["nested_calls"] == 3 and comp["nested_failed"] == 1
+    assert comp["incomplete"] is True
+    assert comp["incomplete_reason"] == "COMPOSITION_DEPTH_EXCEEDED"
+    assert "budget" not in comp and "internal_secret" not in comp
+
+
+def test_task_complete_omits_composition_summary_when_absent():
+    sse = map_event_to_sse(
+        {"type": "agent_settled"}, session_id="s1",
+        turn_stats=lambda: {"composition_summary": None},
+    )
+    assert sse is not None
+    assert "composition_summary" not in sse
+
+    sse2 = map_event_to_sse(
+        {"type": "agent_settled"}, session_id="s1",
+        turn_stats=lambda: {"composition_summary": {
+            "parents": 0, "nested_calls": 0, "incomplete": False}},
+    )
+    assert sse2 is not None
+    assert "composition_summary" not in sse2
+
+
+def test_task_complete_omits_composition_summary_for_top_level_only():
+    """纯顶层工具调用不是组合：nested_calls=0 且无拒绝 → 键缺席。"""
+    sse = map_event_to_sse(
+        {"type": "agent_settled"}, session_id="s1",
+        turn_stats=lambda: {"composition_summary": {
+            "parents": 3, "nested_calls": 0, "nested_rejected": 0,
+            "incomplete": False}},
+    )
+    assert sse is not None
+    assert "composition_summary" not in sse

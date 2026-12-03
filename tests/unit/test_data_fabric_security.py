@@ -12,7 +12,9 @@ from app.services.data_fabric.security import (
     DataFabricSecurity,
     DataFabricSecurityError,
     SSRFSafeHTTPAdapter,
+    _is_metadata_ip,
     make_safe_session,
+    resolve_safe_local_path,
 )
 
 
@@ -61,6 +63,63 @@ def test_ssrf_adapter_blocks_private_ranges(url):
 def test_cloud_imds_literal_ips_blocked(url):
     with pytest.raises(DataFabricSecurityError):
         DataFabricSecurity.validate_url(url)
+
+
+# 6to4 / NAT64 wrappers of IMDS addresses (#2332 / F-DATA-01)
+_WRAPPED_IMDS = [
+    "2002:a9fe:a9fe::",          # 169.254.169.254 via 6to4
+    "64:ff9b::a9fe:a9fe",        # 169.254.169.254 via NAT64
+    "::ffff:169.254.169.254",    # IPv4-mapped AWS/GCP IMDS
+    "2002:6464:64c8::",          # 100.100.100.200 (Aliyun) via 6to4
+    "64:ff9b::6464:64c8",        # Aliyun IMDS via NAT64
+    "2002:a9fe:17::",            # 169.254.0.23 (Tencent) via 6to4
+    "64:ff9b::a9fe:17",          # Tencent IMDS via NAT64
+]
+
+
+@pytest.mark.parametrize("ip", _WRAPPED_IMDS)
+def test_is_metadata_ip_unwraps_6to4_and_nat64(ip):
+    assert _is_metadata_ip(ip) is True
+
+
+@pytest.mark.parametrize("ip", _WRAPPED_IMDS)
+def test_validate_url_allow_private_blocks_wrapped_metadata(ip):
+    with pytest.raises(DataFabricSecurityError):
+        DataFabricSecurity.validate_url(
+            f"http://[{ip}]/latest/meta-data/", allow_private=True
+        )
+
+
+def test_validate_url_allow_private_admits_rfc1918():
+    DataFabricSecurity.validate_url("http://10.0.0.1/wfs", allow_private=True)
+    DataFabricSecurity.validate_url("http://192.168.1.1/wfs", allow_private=True)
+
+
+@pytest.mark.parametrize("ip", _WRAPPED_IMDS)
+def test_ssrf_adapter_allow_private_blocks_wrapped_metadata_redirect_hop(ip):
+    """requests re-invokes the mounted adapter for each redirect hop.
+
+    allow_private=True may admit ordinary RFC1918, but a 302 to a 6to4 or
+    NAT64-wrapped IMDS address must still be rejected on that hop.
+    """
+    adapter = SSRFSafeHTTPAdapter(allow_private=True)
+    req = requests.Request("GET", f"http://[{ip}]/latest/meta-data/").prepare()
+    with pytest.raises(DataFabricSecurityError):
+        adapter.send(req, timeout=1)
+
+
+@pytest.mark.parametrize(
+    "ip", ["2002:a9fe:a9fe::", "64:ff9b::a9fe:a9fe", "169.254.169.254"]
+)
+def test_validated_hostaddrs_allow_private_blocks_metadata(ip):
+    with pytest.raises(DataFabricSecurityError):
+        DataFabricSecurity.validated_hostaddrs(ip, allow_private=True)
+
+
+def test_validated_hostaddrs_allow_private_admits_rfc1918():
+    assert DataFabricSecurity.validated_hostaddrs(
+        "10.0.0.1", allow_private=True
+    ) == ["10.0.0.1"]
 
 
 def test_make_safe_session_mounts_adapter_on_both_schemes():
@@ -215,3 +274,54 @@ def test_authorize_catalog_item_anonymous_blocked_for_owned_source():
     with pytest.raises(HTTPException) as ei:
         _authorize_catalog_item(db, "cat_1", user=None)
     assert ei.value.status_code == 404
+
+
+# ── Platform SQLite path guard: DATABASE_URL query/fragment (#2337 / F-DATA-02)
+
+
+def test_platform_sqlite_blocked_when_database_url_has_query(monkeypatch, tmp_path):
+    """sqlite:///…/webgis.db?check_same_thread=False must still match the real file."""
+    from app.core.config import settings
+
+    root = tmp_path / "data"
+    root.mkdir()
+    db = root / "webgis.db"
+    db.write_bytes(b"SQLite format 3\x00")
+    monkeypatch.setattr(
+        settings,
+        "DATABASE_URL",
+        f"sqlite:///{db.as_posix()}?check_same_thread=False",
+    )
+    with pytest.raises(DataFabricSecurityError, match="platform database"):
+        resolve_safe_local_path(str(db), allowed_roots=[str(root)])
+
+    # WAL/SHM/journal sidecars carry the same rows and must stay blocked.
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = root / f"webgis.db{suffix}"
+        sidecar.write_bytes(b"")
+        with pytest.raises(DataFabricSecurityError, match="platform database"):
+            resolve_safe_local_path(str(sidecar), allowed_roots=[str(root)])
+
+    # A regular file under the same root remains readable.
+    ok = root / "roads.parquet"
+    ok.write_bytes(b"PAR1")
+    assert (
+        resolve_safe_local_path(str(ok), allowed_roots=[str(root)]).name
+        == "roads.parquet"
+    )
+
+
+def test_platform_sqlite_blocked_for_aiosqlite_url_with_fragment(monkeypatch, tmp_path):
+    from app.core.config import settings
+
+    root = tmp_path / "data"
+    root.mkdir()
+    db = root / "webgis.db"
+    db.write_bytes(b"SQLite format 3\x00")
+    monkeypatch.setattr(
+        settings,
+        "DATABASE_URL",
+        f"sqlite+aiosqlite:///{db.as_posix()}?check_same_thread=False#ignored",
+    )
+    with pytest.raises(DataFabricSecurityError, match="platform database"):
+        resolve_safe_local_path(str(db), allowed_roots=[str(root)])

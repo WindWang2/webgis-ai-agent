@@ -74,7 +74,7 @@ async def _seed_conversation(session_id, user_id="other-user", owner_token=None)
     from app.tools._utils import async_db_session
     async with async_db_session() as db:
         if user_id and await db.get(User, user_id) is None:
-            db.add(User(id=user_id, username=user_id, email=f"{user_id}@example.com", role="viewer", is_active=True))
+            db.add(User(id=user_id, username=user_id, email=f"{user_id}@example.com", role="editor", is_active=True))
             await db.flush()
         db.add(Conversation(id=session_id, user_id=user_id,
                             owner_token=owner_token))

@@ -141,6 +141,13 @@ class GeneratedFileMember(BaseModel):
     sha256: Optional[str] = None
     media_type: Optional[str] = None
     download_url: Optional[str] = None
+    #: GOAL-20261201-04 additive：成员生命周期投影（缺失/失败成员如实
+    #: 标注，不混同 ready）；旧客户端忽略未知键。
+    status: Optional[str] = None
+    error_code: Optional[str] = None
+    #: 同一物理资产的既有台账身份（如 atlas PDF 的 ref:export/*）——
+    #: 多入口去重/alias 声明，不重复计配额。
+    alias_of: Optional[str] = None
 
 
 class GeneratedFilesPageMeta(BaseModel):
@@ -152,6 +159,9 @@ class GeneratedFilesPageMeta(BaseModel):
     next_cursor: Optional[str] = None
     total_estimate: Optional[int] = None
     snapshot_hint: Optional[str] = None
+    #: GOAL-20261201-04 D4：命中单源行帽的来源（诚实披露截断 ——
+    #: total_estimate 不含被帽截掉的条目，避免"可见总数"误导）。
+    truncated_sources: Optional[List[str]] = None
 
 
 class SessionGeneratedFilesPageResponse(BaseModel):
@@ -185,7 +195,7 @@ class DownloadTicketRequest(BaseModel):
 
 
 class DownloadTicketResponse(BaseModel):
-    """短时、单资源、绑定主体的下载票据。"""
+    """短时、单资源、绑定主体、锚定字节身份的下载票据。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -197,6 +207,10 @@ class DownloadTicketResponse(BaseModel):
     range_requests: bool = False
     #: inline 请求被白名单降级为 attachment 时显式披露（R1-A P3）。
     inline_downgraded: bool = False
+    #: GOAL-20261201-04 D1：不可变字节身份锚（``{sha256}@{size}`` /
+    #: ``size:{n}``）。None = 权威无锚（既有行为）。兑换端据此复核，
+    #: 字节已变 → typed 拒绝，不悄悄出新字节。
+    version: Optional[str] = None
 
 
 class BatchCollectionItem(BaseModel):
@@ -207,6 +221,9 @@ class BatchCollectionItem(BaseModel):
     ok: bool
     error: Optional[str] = None
     size_bytes: Optional[int] = None
+    #: GOAL-20261201-04：不可变字节身份锚（与下载票据同源；ZIP manifest
+    #: 同字段 —— 收取包可独立对账）。
+    version: Optional[str] = None
 
 
 class BatchCollectionRequest(BaseModel):
@@ -218,6 +235,9 @@ class BatchCollectionRequest(BaseModel):
     #: True → 服务端组包 ZIP（store 模式，不二次压缩）；False → 仅逐项资格校验。
     as_archive: bool = True
     archive_name: Optional[str] = Field(None, max_length=120)
+    #: GOAL-20261201-04：会话锚权威（temporal 组/成员）的解析 hint
+    #: （组内成员继承该锚；仍过 owner 链复核，不放宽）。
+    session_id: Optional[str] = Field(None, max_length=128)
 
 
 class BatchCollectionResponse(BaseModel):
@@ -234,7 +254,7 @@ class BatchCollectionResponse(BaseModel):
 
 
 class FilePreviewResponse(BaseModel):
-    """有界安全预览（text 族有界截断；geo 族只读画像）。"""
+    """有界安全预览（text 族有界截断；geo 族只读画像；manifest 摘要）。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -243,6 +263,9 @@ class FilePreviewResponse(BaseModel):
     content: Optional[str] = None
     #: 地理文件只读画像。
     geo: Optional[Dict[str, Any]] = None
+    #: GOAL-20261201-04：manifest/结构化摘要（schema/计数/浅层标量 ——
+    #: 不含成员明细、不含外部引用）。
+    meta: Optional[Dict[str, Any]] = None
     size_bytes: Optional[int] = None
 
 

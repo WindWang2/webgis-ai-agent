@@ -21,6 +21,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.lib.cartography.export_acceptance import (
+    ArtifactCheckRow, ArtifactVerification, verify_export_artifact,
+)
 from app.lib.cartography.print_layout_schema import (
     MAX_ATLAS_PAGES, PRINT_LAYOUT_SCHEMA_VERSION, PRINT_RENDER_PATH,
     empty_print_layout, validate_print_layout,
@@ -171,6 +174,28 @@ async def inspect(session_id: str, *, sync_planner: bool = False,
     from app.services.print_layout_authoring import author_context
 
     revision = await _spec_revision(session_id, mapspec)
+    authoring_report = validate_authoring(mapspec, plan)
+    typography = [
+        {
+            "component_id": component.get("component_id"),
+            "kind": component.get("kind"),
+            "locked": component.get("locked"),
+            "font": {
+                "requested_font_id": (component.get("font") or {}).get("requested_font_id"),
+                "applied_font_id": (component.get("font") or {}).get("applied_font_id"),
+                "issues": list((component.get("font") or {}).get("issues") or [])[:8],
+            },
+            "text": {
+                "status": (component.get("text_layout") or {}).get("status"),
+                "truncated": (component.get("text_layout") or {}).get("truncated"),
+                "missing_glyphs": list(
+                    ((component.get("text_layout") or {}).get("font") or {}).get("missing_glyphs") or []
+                )[:8],
+            },
+            "legend": component.get("legend"),
+        }
+        for component in (authoring_report.get("components") or [])[:32]
+    ]
     return {
         "success": True, "status": "configured",
         "schema_version": plan.get("version"),
@@ -180,11 +205,13 @@ async def inspect(session_id: str, *, sync_planner: bool = False,
         "font_asset_version": font_asset_version(),
         "author_context": author_context.project(
             session_id, plan, locks, current_revision=revision),
+        "typography": typography,
         "validation": {
-            "ok": verdict.ok,
-            "issues": [{"code": i.code, "message": i.message, "severity": i.severity,
-                        "component_id": i.component_id}
-                       for i in verdict.issues],
+            "ok": authoring_report["ok"],
+            "issues": [
+                *(authoring_report.get("errors") or []),
+                *(authoring_report.get("warnings") or []),
+            ][:32],
         },
         "numbering": {k: numbering[k] for k in ("page_count", "toc", "toc_enabled")},
         "planner_sync": {k: sync_info.get(k) for k in
@@ -519,6 +546,14 @@ async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
         return {"success": False, "status": "blocked",
                 "code": "PRINT_LAYOUT_COMPILE_FAILED",
                 "diagnostics": comp.diagnostics[:8]}
+    blocking_diagnostics = [
+        item for item in (getattr(comp, "diagnostics", None) or [])
+        if isinstance(item, dict) and item.get("severity") == "error"
+    ]
+    if blocking_diagnostics:
+        return {"success": False, "status": "blocked",
+                "code": "RENDER_DIAGNOSTIC_BLOCKED",
+                "diagnostics": blocking_diagnostics[:32]}
     svg_bytes = len(comp.svg.encode("utf-8"))
     out: Dict[str, Any] = {
         "success": True, "status": "preview_ready", "committed": False,
@@ -561,6 +596,79 @@ def _paper_for(plan: Dict[str, Any], page_id: str) -> tuple:
             float(paper.get("height_mm") or 210.0))
 
 
+def _typography_artifact_verification(
+    fmt: str, payload: bytes, receipt: Dict[str, Any],
+) -> ArtifactVerification:
+    """既有产物实测 + 有界排版证据行（不新建验收体系）。"""
+    base = verify_export_artifact(fmt, payload, require_nonblank=True)
+    rows = list(base.rows)
+    boxes = receipt.get("component_boxes_mm") or {}
+    for text in (receipt.get("text") or [])[:32]:
+        component_id = str(text.get("component_id") or "")
+        font = text.get("font") if isinstance(text.get("font"), dict) else {}
+        missing = list(font.get("missing_glyphs") or [])[:8]
+        issues = list(font.get("issues") or [])[:8]
+        if missing or issues:
+            rows.append(ArtifactCheckRow(
+                "typography_font_coverage", False,
+                {
+                    "component_id": component_id,
+                    "frame_mm": boxes.get(component_id),
+                    "missing_glyphs": missing,
+                    "font_issues": issues,
+                    "measure_source": "fontTools:cmap+hmtx",
+                    "suggested_action": "选择覆盖所需字符的受控字体或简化文本",
+                },
+                severity="warning",
+            ))
+        if text.get("truncated"):
+            rows.append(ArtifactCheckRow(
+                "typography_text_truncated", False,
+                {
+                    "component_id": component_id,
+                    "frame_mm": boxes.get(component_id),
+                    "truncated_lines": text.get("truncated_lines"),
+                    "measure_source": "fontTools:cmap+hmtx",
+                    "suggested_action": "扩大组件框、换行或改用 overflow_policy=expand",
+                },
+            ))
+    for legend in (receipt.get("legend") or [])[:32]:
+        if legend.get("complete") is not False and legend.get("status") != "blocked":
+            continue
+        rows.append(ArtifactCheckRow(
+            "typography_legend_incomplete", False,
+            {
+                "component_id": legend.get("component_id"),
+                "entries_total": legend.get("entries_total"),
+                "entries_rendered": legend.get("entries_rendered"),
+                "measure_source": "print_layout:legend_layout",
+                "suggested_action": "扩大图例、增加列数或启用合法续排",
+            },
+        ))
+    for diagnostic in (receipt.get("diagnostics") or [])[:32]:
+        if diagnostic.get("code") != "glyph_or_sprite_missing":
+            continue
+        rows.append(ArtifactCheckRow(
+            "typography_label_glyph_missing", False,
+            {
+                "layer_id": diagnostic.get("layer_id"),
+                "detail": diagnostic.get("detail"),
+                "measure_source": "fontTools:cmap+hmtx",
+                "suggested_action": "更换注记字段/文字或选择覆盖字符的字体",
+            },
+            severity="warning",
+        ))
+    ok = all(row.ok for row in rows if row.severity != "warning")
+    rows = sorted(rows, key=lambda row: row.severity == "warning")[:16]
+    return ArtifactVerification(
+        format=fmt,
+        ok=ok,
+        checksum=base.checksum,
+        size_bytes=base.size_bytes,
+        rows=tuple(rows),
+    )
+
+
 async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
                         page_id: str = "", cancel_event: Any = None,
                         asset_identity: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -588,6 +696,13 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
         except PrintLayoutServiceError as ex:
             return {"success": False, "status": "blocked", "code": ex.code,
                     "message": ex.message}
+    authoring_report = validate_authoring(mapspec, plan, dpi=dpi_i, page_id=page_id)
+    if not authoring_report["ok"]:
+        return {
+            "success": False, "status": "blocked",
+            "code": "PRINT_LAYOUT_VALIDATION_FAILED",
+            "issues": authoring_report["errors"][:32],
+        }
     geo_bounds = list((mapspec.get("view") or {}).get("bounds") or [100.0, 20.0, 110.0, 30.0])
     if len(geo_bounds) != 4:
         geo_bounds = [100.0, 20.0, 110.0, 30.0]
@@ -608,6 +723,14 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
     if receipt.get("status") == "compile_failed":
         return {"success": False, "status": "blocked",
                 "code": "PRINT_LAYOUT_COMPILE_FAILED"}
+    blocking_diagnostics = [
+        item for item in (getattr(comp, "diagnostics", None) or [])
+        if isinstance(item, dict) and item.get("severity") == "error"
+    ]
+    if blocking_diagnostics:
+        return {"success": False, "status": "blocked",
+                "code": "RENDER_DIAGNOSTIC_BLOCKED",
+                "diagnostics": blocking_diagnostics[:32]}
     if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
         return {"success": False, "status": "cancelled", "code": "CANCELLED"}
 
@@ -648,6 +771,15 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
     if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
         return {"success": False, "status": "cancelled", "code": "CANCELLED"}
     manifest["checksum"] = hashlib.sha256(payload).hexdigest()
+    verification = _typography_artifact_verification(fmt, payload, receipt)
+    manifest["verification"] = verification.to_dict()
+    if not verification.ok:
+        return {
+            "success": False, "status": "blocked",
+            "code": "ARTIFACT_VERIFICATION_FAILED",
+            "message": "rendered artifact failed content or typography verification",
+            "verification": verification.to_dict(),
+        }
     artifact = {"bytes": payload, "media_type": media, "extension": ext,
                 "manifest": manifest}
     from app.services.mixed_map_export import persist_mixed_export
@@ -664,6 +796,7 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
         "manifest_url": delivered.get("manifest_url"),
         "filename": delivered.get("filename"),
         "checksum": manifest["checksum"],
+        "verification": verification.to_dict(),
         "print_layout": receipt,
     }
 

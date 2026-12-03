@@ -120,3 +120,42 @@ def test_lineage_evidence_matches_ops_evidence():
         lin = by_op[ev["op"]]
         assert lin["evidence"][0]["features_affected"] == ev["features_affected"]
         assert lin["evidence"][0]["failed_count"] == ev["failed_count"]
+
+
+
+def test_crs_transform_area_delta_uses_ellipsoidal_m2():
+    """F-GEO-05: geographic → projected area_delta must not mix deg² and m²."""
+    from pyproj import Geod
+    from shapely.geometry import shape as _shape
+
+    # 1°×1° square near the equator (not a projected-metre square).
+    feature = {
+        "type": "Feature",
+        "properties": {"v": 1},
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[
+                [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 0.0],
+            ]],
+        },
+    }
+    data = {"type": "FeatureCollection", "features": [feature]}
+    planar_before = float(_shape(feature["geometry"]).area)  # ~1.0 deg²
+    geodesic_before = abs(Geod(ellps="WGS84").geometry_area_perimeter(
+        _shape(feature["geometry"])
+    )[0])
+
+    repaired, logs, evidence, lineage = _run(
+        data,
+        ["crs_transform"],
+        source_crs="EPSG:4326",
+        target_crs="EPSG:32631",
+    )
+    entry = next(e for e in lineage if e["op"] == "crs_transform")
+    after_geom = _shape(repaired["features"][0]["geometry"])
+    # Target is UTM 31N (metres). A mixed-unit delta would be ~area_m2 - 1.
+    mixed_unit_delta = float(after_geom.area) - planar_before
+    assert abs(mixed_unit_delta) > 1e9
+    # Ellipsoidal area should be nearly preserved by a well-defined transform.
+    assert abs(entry["area_delta"]) < 1e5
+    assert abs(entry["area_delta"]) < 0.01 * geodesic_before

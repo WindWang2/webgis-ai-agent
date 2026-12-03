@@ -14,7 +14,7 @@ from app.models.design_spec import CartographyDesignSpec, CartographyDesignSpecV
 client = TestClient(app)
 
 
-def _auth(role="viewer", sub="ds-user"):
+def _auth(role="editor", sub="ds-user"):
     from app.core.auth import create_access_token
     return {"Authorization": "Bearer " + create_access_token(
         {"sub": sub, "username": sub, "role": role})}
@@ -40,7 +40,7 @@ def _setup():
 
         for uid in ("ds-user", "owner-x", "attacker-y", "ds-admin"):
             db.merge(User(id=uid, username=uid, email=f"{uid}@example.com",
-                          password_hash="x", role="viewer", is_active=True))
+                          password_hash="x", role="editor", is_active=True))
         db.merge(User(id="ds-admin", username="ds-admin", email="ds-admin@example.com",
                       password_hash="x", role="admin", is_active=True))
         db.commit()
@@ -164,6 +164,19 @@ class TestPreview:
         assert body["render_targets"]["unsupported"] == []
         assert body["effective_payload"]["name"] == "预览规范"
         assert body["resolved_digest"].startswith("dspec-sha256:")
+
+    def test_preview_reports_available_embedded_font_without_probe_failure(self):
+        payload = _payload(
+            name="字体预览规范",
+            typography={"font_resource": "noto-sans-sc-embedded"},
+        )
+        spec = client.post(
+            "/api/v1/design-specs", json={"payload": payload}, headers=_auth()
+        ).json()["spec"]
+        r = client.get(f"/api/v1/design-specs/{spec['id']}/preview", headers=_auth())
+        assert r.status_code == 200, r.text
+        findings = r.json()["render_targets"]["font_findings"]
+        assert findings == [], "可用内置字体不得被误报为 status_probe_failed"
 
     def test_preview_reports_theme_target_conflict(self):
         # 暗色主题不声明 sequential palette 也不声明部分输出目标 → 如实披露

@@ -47,7 +47,7 @@ _BAD_FC = {
 }
 
 
-def _auth_headers(sub="dq-owner", role="viewer"):
+def _auth_headers(sub="dq-owner", role="editor"):
     from app.core.auth import create_access_token
     return {"Authorization": "Bearer " + create_access_token(
         {"sub": sub, "username": sub, "role": role})}
@@ -63,7 +63,7 @@ def _ensure_session(session_id: str, user_id: str = "dq-owner"):
         # （SQLite 默认不查 FK，本地不复现）。
         db.merge(User(id=user_id, username=user_id,
                       email=f"{user_id}@example.com", password_hash="x",
-                      role="viewer", is_active=True))
+                      role="editor", is_active=True))
         existing = db.get(Conversation, session_id)
         if existing is None:
             db.add(Conversation(id=session_id, title="dq", user_id=user_id))
@@ -103,9 +103,9 @@ def setup_db():
     with SessionLocal() as db:
         db.merge(User(id="dq-owner", username="dq-owner",
                       email="dq-owner@example.com", password_hash="x",
-                      role="viewer", is_active=True))
+                      role="editor", is_active=True))
         db.merge(User(id="dq-intruder", username="dq-intruder", email="dq-intruder@example.com",
-                      password_hash="x", role="viewer", is_active=True))
+                      password_hash="x", role="editor", is_active=True))
         db.commit()
     yield
 
@@ -208,7 +208,7 @@ def test_evaluate_rejects_bad_ruleset_with_400():
     res = client.post("/api/v1/data-quality/evaluate", json={
         "geojson": _BAD_FC,
         "rules": [{"rule_id": "x", "rule_type": "unknown_type"}],
-    })
+    }, headers=_auth_headers())
     assert res.status_code == 400
 
 

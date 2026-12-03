@@ -8,6 +8,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from app.lib.cartography.render_scene import resolve_component
+from app.lib.cartography.svg_marginalia import render_north_arrow, render_scale_bar
 from app.services.mapspec_svg_chrome_layout import (
     _constraint_chrome_xy,
     _render_title_chrome,
@@ -48,6 +49,25 @@ def test_title_markup_escapes_text_and_reports_only_nonempty_types():
     assert root.find("text").text == title_text
     assert root.find("script") is None
     assert "&lt;script&gt;" in parts[0]
+
+
+def test_authored_north_and_scale_typography_reach_svg_text():
+    north = ET.fromstring(render_north_arrow(
+        50, 50, font_family="Noto Sans SC Embedded", font_size=14, font_weight="normal",
+    ))
+    north_text = north.find("text")
+    assert north_text is not None
+    assert north_text.get("font-family") == "Noto Sans SC Embedded"
+    assert north_text.get("font-size") == "14"
+
+    scale = ET.fromstring(render_scale_bar(
+        10, 50, [0, 0, 1, 1], 800,
+        font_family="Noto Sans SC Embedded", font_size=13, font_weight="normal",
+    ))
+    scale_text = scale.find("text")
+    assert scale_text is not None
+    assert scale_text.get("font-family") == "Noto Sans SC Embedded"
+    assert scale_text.get("font-size") == "13"
 
 
 def test_temporal_title_keeps_coverage_without_title_components():

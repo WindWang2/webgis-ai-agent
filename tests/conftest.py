@@ -50,6 +50,7 @@ _ENV_BASELINE = {
     "AUTH_DISABLED": "false",
     "ALLOW_RUNTIME_SKILL_UPLOAD": "false",
     # 安全/工作流开关（与 Settings 默认等价；#1346 后新增键的钉扎补登）。
+    # 套件内保留 back-compat 演练面；Settings 默认已改为 true（F-SEC-06）。
     "JWT_REJECT_LEGACY_TOKENS": "false",
     "REVIEW_WORKFLOW_ENABLED": "true",
     "GIS_AWF_PRODUCT_GATE": "true",
@@ -62,7 +63,7 @@ _ENV_BASELINE = {
     "NETWORK_EGRESS_MODE": "unrestricted",
     "NETWORK_EGRESS_ALLOW": "",
     "NETWORK_EGRESS_ALLOW_PRIVATE": "true",
-    # #1675 可信代理跳数（client_ip 默认 1 = nginx 单跳）与 #1673 /metrics
+    # #1675 可信代理跳数（代码默认 0；套件钉 1 以覆盖「经代理」语义）与 #1673 /metrics
     # Bearer token（Settings 默认空串 = fail-closed 401）的 .env.example 钉扎。
     "TRUSTED_PROXY_HOPS": "1",
     "METRICS_TOKEN": "",
