@@ -212,6 +212,12 @@ describe('i18n 代码引用键 ⊆ catalog（#1748）', () => {
       // 由 acceptance-real-translator.test.ts 全键真 translator 解析兜住）——
       // 静态扫描器天然不可判定，登记实际数（棘轮：增长即失败）。
       'components/sidebar/project/acceptance-panel.tsx': 27,
+      // task-supply（#2343）：`translateRef.current.t(...)` 经 ref 转发
+      // translator（防 locale 切换的 stale closure），callee 非静态绑定的
+      // 局部名 → 扫描器不可判定。键均为 taskSupply/common 的字面量
+      // （errorPrefix/executeBlocked/operationFailed…），由组件测试兜住。
+      // 登记实际数（棘轮：增长即失败）。
+      'components/sidebar/data-sources/task-supply-panel.tsx': 2,
     }
 
     const failures: string[] = []
