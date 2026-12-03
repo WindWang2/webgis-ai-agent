@@ -21,7 +21,7 @@ from app.lib.cartography.product_manifest import build_product_manifest
 
 ATLAS_MANIFEST_SCHEMA = "atlas_publication_manifest.v1"
 
-_MAX_PAGES = 21  # MAX_ATLAS_PAGES + 封面
+_MAX_PAGES = 22  # MAX_ATLAS_PAGES + 封面 + 索引页（P3；索引页不计入 MAX_ATLAS_PAGES 口径，见 ADR-0317）
 
 
 def _bounded_str(value: Any, cap: int) -> str:

@@ -5,7 +5,7 @@
 > cancellable）；行为认证：tests/quality/
 > test_cancellation_resource_certification.py。
 
-- 覆盖：**27/81** 个重计算文件含取消检查点。
+- 覆盖：**29/82** 个重计算文件含取消检查点。
 
 | file | cancellation sites | loop sites（粗计） | status |
 |---|---|---|---|
@@ -89,7 +89,8 @@
 | app/services/data_ingest/pipeline.py | 0 | 1 | no-checkpoints |
 | app/services/data_ingest/repair_planning.py | 0 | 5 | no-checkpoints |
 | app/services/mapspec_layer_pipeline.py | 0 | 0 | no-checkpoints |
-| app/services/mapspec_to_svg.py | 0 | 90 | no-checkpoints |
+| app/services/mapspec_to_svg.py | 1 | 93 | certified |
+| app/services/mixed_map_export.py | 1 | 28 | certified |
 
 > no-checkpoints 是如实披露的缺口（非失败）：该文件当前没有
 > 长循环或尚未接线；认证表随补齐更新。

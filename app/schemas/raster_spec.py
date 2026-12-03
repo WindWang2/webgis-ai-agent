@@ -390,6 +390,11 @@ RASTER_ERROR_CODES = (
     "EXPORT_UNSUPPORTED",
     "CAS_SUPERSEDED",
     "MUTATION_REJECTED",
+    # P3 出版链地形晕渲（terrain 数据面纪律；与 render_terrarium_tile 的
+    # TerrainTileError 词表同码 —— 晕渲拒绝渲染伪地形，证据完整性）。
+    "TERRAIN_REQUIRES_SINGLE_BAND",
+    "TERRAIN_REQUIRES_CRS",
+    "HILLSHADE_CELL_SIZE_REQUIRED",
 )
 
 

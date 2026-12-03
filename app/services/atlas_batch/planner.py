@@ -46,6 +46,10 @@ class AtlasPageBinding(BaseModel):
     page_number: int = Field(ge=1)
     page_count: int = Field(ge=1)
     cover: bool = False
+    #: P3 图集索引页：成员索引条目（page_id/title/page_number/bounds）。
+    #: None = 非索引页。索引页是导航结构页：不参与分类一致性/范围门，
+    #: 页头注入豁免（page_compiler），QA 第 5 门以其在场性裁决。
+    index_members: Optional[List[Dict[str, Any]]] = None
     bounds: Optional[List[float]] = None
     filter_layer_id: str = Field(default="", max_length=120)
     filter_property: str = Field(default="", max_length=120)
@@ -258,22 +262,29 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
     _pl_digest = digest_of(_pl)[:40] if isinstance(_pl, dict) and _pl else ""
     bindings: List[AtlasPageBinding] = []
     for page in pub_ir.pages:
-        effective = _page_effective_doc(document, page, frames_lookup)
-        if page.cover:
+        if page.cover or getattr(page, "index_members", None) is not None:
+            # P3：封面/索引页 = 导航结构页 —— 无数据绑定（feature_count=0、
+            # digest 空），索引页携带成员页码表（进指纹投影）。
             layer_id = ""
             feature_count = 0
             data_digest = ""
+            effective = document
         else:
+            effective = _page_effective_doc(document, page, frames_lookup)
             layer_id = page.filter_layer_id
             feature_count = _page_feature_count(effective, layer_id)
             data_digest = _page_features_digest(effective, layer_id)
         legend_digest, classification = _legend_digest_and_classification(effective, layer_id)
+        if getattr(page, "index_members", None) is not None:
+            legend_digest = None
+            classification = {}
         binding_fields = {
             "page_id": page.page_id,
             "title": page.title,
             "page_number": page.page_number,
             "page_count": page.page_count,
             "cover": page.cover,
+            "index_members": getattr(page, "index_members", None),
             "bounds": page.bounds,
             "paper": {
                 "width_mm": page.paper.width_mm,

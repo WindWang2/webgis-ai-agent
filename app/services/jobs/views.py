@@ -114,7 +114,7 @@ def _atlas_page_status(record: AnalysisTask) -> Optional[list[dict]]:
     if not isinstance(pages, list):
         return None
     out: list[dict] = []
-    for raw in pages[:21]:
+    for raw in pages[:22]:  # MAX_ATLAS_PAGES + 封面 + 索引页（P3）
         if not isinstance(raw, dict):
             continue
         try:  # R2-D：畸形 result_summary 行跳过（docstring「形状异常→None」语义）

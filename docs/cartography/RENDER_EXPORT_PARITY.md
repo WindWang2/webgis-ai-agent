@@ -28,6 +28,7 @@
 | **中文字体** | 系统/next 字体 | NotoSansSC 出版字体嵌入 | sans-serif + CJK 探测 | weasyprint CJK 内嵌/`pdf_font_fallback` 披露 | `test_vector_degradation_receipt` 等 | 缺字体 → 披露不阻塞 |
 | **比例尺** | 投影感知(Web Mercator center-lat) | 同语义 | `meters_per_pixel` 同口径 | 同 SVG | `test_scale_*`(cartography) | 3D 透视 → `terrain_3d_scale_caveat` |
 | **瓦片底图** | MapLibre 瓦片 | 画布栅格含瓦片 | **不含**(矢量)→ `basemap_omitted_vector_svg` 披露 | `raster_layer_unavailable_vector_pdf` 披露 | diagnostics 词表三方门 | 矢量链诚实省略栅格 |
+| **地形晕渲** | MapLibre 原生 hillshade(raster-dem/terrarium) | 画布栅格含地形 | 冻结栅格窗口嵌入(预渲染 Horn,地理对齐)→ 无绑定披露 `hillshade_not_vectorizable`,DEM 缺席 `hillshade_dem_missing` | 同 SVG 面(`<img>` 层叠 → 图像 XObject) | `test_publication_hillshade_embed.py`(三码互斥/边界 bbox/取消/回退) | `PUBLICATION_HILLSHADE_EMBED=0` 回退诚实省略(ADR-0317) |
 | **统计图表** | ChartCore(联动选择) | chart ref 拉取,缺席披露 | svg_charts(kind 不支持 → `chart_kind_unsupported_export`) | 同 SVG | `test_export_chrome.parity` | 联动语义只在 live |
 
 ## 2. 一致性的机器保证结构
@@ -59,7 +60,12 @@ Atlas
 ## 4. 已知边界(诚实披露,不虚构)
 
 - 浏览器链 "SVG" 是 PNG 容器;真矢量仅后端链。
-- 矢量链不含栅格底图(有披露码);统计图 kind 不受支持时省略(有披露码)。
+- 矢量链不含栅格底图(有披露码)——**hillshade 除外**(ADR-0317:DEM 会话 ref
+  可解析时以冻结栅格窗口嵌入,新码 `hillshade_embedded_frozen_window` /
+  `hillshade_dem_missing`;其余栅格层维持省略披露);统计图 kind 不受支持时
+  省略(有披露码)。
 - 像素 golden 不覆盖 live 页面视觉批准;全栈浏览器 E2E 属后续工作。
-- 标注避让障碍仅 circle 层(#1975 限制 3)。
+- 标注避让障碍按 `layout.labels.obstaclePolicy` 分级:`geometry_v1` 含线墨迹/
+  面边界/circle/显式禁入面/页面组件遮挡(带 ObstacleBox 身份,G16);
+  `circles_legacy`(缺省)仅 circle 层(#1975 限制 3 的收窄面)。
 - `constraint_layout=not_evaluated` 的导出**不是**出版级成功(状态词 + reason 恒披露;屏幕档缺省即此态)。
