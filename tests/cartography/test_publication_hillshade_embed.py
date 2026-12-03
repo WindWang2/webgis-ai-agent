@@ -315,7 +315,7 @@ class TestHillshadeWindowRenderer:
 @pytest.mark.asyncio
 async def test_mixed_svg_embeds_hillshade_window(owner_root, session_id, store_root, tmp_path):
     """测试①：mixed 导出产物含与帧 extent 同 bbox 的非空栅格窗。"""
-    tif = _dem_tif(tmp_path / "dem.tif")
+    tif = _dem_tif(owner_root / "dem.tif")
     ref = await _seed_terrain_ref(session_id, tif)
     await _seed_session(session_id, owner_root, _hill_map_spec(ref))
     artifact = await export_mixed_map(session_id, fmt="svg")
@@ -338,7 +338,7 @@ async def test_mixed_svg_embeds_hillshade_window(owner_root, session_id, store_r
 @pytest.mark.asyncio
 async def test_mixed_pdf_contains_image_xobject(owner_root, session_id, store_root, tmp_path):
     """测试②：经 publication_export 链的 PDF 含 ≥1 个图像 XObject。"""
-    tif = _dem_tif(tmp_path / "dem.tif")
+    tif = _dem_tif(owner_root / "dem.tif")
     ref = await _seed_terrain_ref(session_id, tif)
     await _seed_session(session_id, owner_root, _hill_map_spec(ref))
     artifact = await export_mixed_map(session_id, fmt="pdf", target_dpi=150)
@@ -403,7 +403,7 @@ async def test_dem_missing_discloses_and_exports_rest(owner_root, session_id, st
 async def test_env_off_returns_to_honest_omission(owner_root, session_id, store_root, tmp_path,
                                                   monkeypatch):
     """测试⑤：PUBLICATION_HILLSHADE_EMBED=0 → 回到诚实省略（既有语义）。"""
-    tif = _dem_tif(tmp_path / "dem.tif")
+    tif = _dem_tif(owner_root / "dem.tif")
     ref = await _seed_terrain_ref(session_id, tif)
     await _seed_session(session_id, owner_root, _hill_map_spec(ref))
     monkeypatch.setenv("PUBLICATION_HILLSHADE_EMBED", "0")
@@ -429,7 +429,7 @@ async def test_cancellation_aborts_before_persist(owner_root, session_id, store_
     """测试④：取消 → OperationCancelled 上抛，无产物、无落盘。"""
     from app.lib.cancellation import CancellationToken, use_token
 
-    tif = _dem_tif(tmp_path / "dem.tif")
+    tif = _dem_tif(owner_root / "dem.tif")
     ref = await _seed_terrain_ref(session_id, tif)
     await _seed_session(session_id, owner_root, _hill_map_spec(ref))
     token = CancellationToken()
@@ -467,7 +467,7 @@ async def test_three_codes_mutually_exclusive(owner_root, session_id, store_root
         return codes | reasons
 
     # 场景 A：嵌入（DEM 在场、env 缺省开）
-    tif = _dem_tif(tmp_path / "dem-a.tif")
+    tif = _dem_tif(owner_root / "dem-a.tif")
     ref_a = await _seed_terrain_ref(session_id, tif)
     await _seed_session(session_id, owner_root, _hill_map_spec(ref_a))
     m_a = (await export_mixed_map(session_id, fmt="svg"))["manifest"]
