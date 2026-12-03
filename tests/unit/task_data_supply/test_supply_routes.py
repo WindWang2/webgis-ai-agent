@@ -17,6 +17,7 @@ from app.models.db_model import Conversation, User
 from app.services.artifact_registry import register_artifact
 from app.services.data_catalog.catalog import reset_data_catalog
 from app.services.data_lifecycle.service import reset_lifecycle_service
+from tests.unit.task_data_supply.helpers import seed_feature_ref
 
 _SID = "tds-route-session-01"
 _OTHER = "tds-route-session-02"
@@ -49,15 +50,17 @@ def _seed_env():
     reset_lifecycle_service()
 
 
-async def _seed_asset() -> None:
+async def _seed_asset() -> str:
+    ref_id = await seed_feature_ref(_SID)
     await register_artifact(
-        _SID, artifact_id="ref:poi", producer_tool="query_osm_poi",
+        _SID, artifact_id=ref_id, producer_tool="query_osm_poi",
         artifact_type="poi_feature_set",
         descriptor={"bbox": [104.0, 30.0, 105.0, 31.0], "feature_count": 120,
                     "crs": "EPSG:4326"},
         metadata={"field_schema": {"name": {"type": "string"}},
                   "logical_role": "observation", "tags": ["osm", "poi"],
                   "display_name": "成都POI"})
+    return ref_id
 
 
 def _app() -> FastAPI:
@@ -148,7 +151,175 @@ async def test_execute_gate_and_completion(client):
         f"/api/v1/task-data-supply/plans/{plan2['plan_id']}/execute",
         params={"session_id": _SID}, json={"approved": True})
     assert run.status_code == 200, run.text
-    assert run.json()["results"][0]["outcome"] == "completed"
+    assert run.json()["results"][0]["outcome"] == "partial"
+    assert run.json()["results"][0]["receipt_ref"] == ""
+
+
+@pytest.mark.asyncio
+async def test_cancel_route_preserves_receipts_and_is_terminal(client):
+    await _seed_asset()
+    created = await client.post(
+        "/api/v1/task-data-supply/plans",
+        json=_scope_payload(choices={"subject": "keep_gap"}),
+    )
+    plan_id = created.json()["plan"]["plan_id"]
+
+    response = await client.post(
+        f"/api/v1/task-data-supply/plans/{plan_id}/cancel",
+        params={"session_id": _SID},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["plan"]["state"] == "cancelled"
+    denied = await client.post(
+        f"/api/v1/task-data-supply/plans/{plan_id}/execute",
+        params={"session_id": _SID}, json={"approved": True},
+    )
+    assert denied.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_plan_create_maps_cas_contention_to_409(client, monkeypatch):
+    from app.services.task_data_supply.discovery import TaskSupplyStore
+
+    async def contended(*args, **kwargs):
+        raise RuntimeError("TASK_SUPPLY_STORE_CONTENDED")
+
+    monkeypatch.setattr(TaskSupplyStore, "save_async", contended)
+    response = await client.post(
+        "/api/v1/task-data-supply/plans", json=_scope_payload(),
+    )
+    assert response.status_code == 409
+    assert "TASK_SUPPLY_STORE_CONTENDED" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bind_workflow", [False, True])
+async def test_analysis_return_route_uses_real_ref_and_parent_receipt(
+    client, monkeypatch, bind_workflow,
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    record_role_result = AsyncMock(return_value={"bound": [{"node": "data:subject", "ok": True}]})
+    monkeypatch.setattr(
+        "app.services.workflow_runtime.service.get_service",
+        lambda: SimpleNamespace(record_role_result=record_role_result),
+    )
+    from app.services.task_data_supply.discovery import get_task_supply_store
+    from app.services.task_data_supply.requirement import TaskScope, task_requirement
+    from app.services.task_data_supply.supply_plan import SupplyPlan, SupplyStep
+
+    ref = await seed_feature_ref(
+        _SID,
+        features=[{
+            "type": "Feature",
+            "id": "subject-1",
+            "geometry": {"type": "Point", "coordinates": [104.5, 30.5]},
+            "properties": {"name": "fixture"},
+        }],
+    )
+    requirement = task_requirement(
+        TaskScope(place="成都", bbox=[104.0, 30.0, 105.0, 31.0]),
+        [{"role": "subject", "consumption_methods": ["numeric_stats"]}],
+        provenance=[{"source": "wp08-route-test"}],
+    )
+    plan = SupplyPlan(
+        requirement=requirement,
+        plan_id="sup-wp08-route",
+        state="completed",
+        steps=[SupplyStep(
+            role="subject",
+            action="use_bound",
+            candidate_id=ref,
+            outcome="completed",
+            receipt_ref=ref,
+            rows_written=1,
+            numeric_stats_qualified=True,
+            coverage_verdict="full",
+            dedup_key="sup-wp08-route:subject",
+            step_fp="stepfp-wp08-route-subject",
+            fetch_evidence={"verification": {"ok": True, "method": "session_ref_readback"}},
+        )],
+    )
+    await get_task_supply_store().save_async(_SID, plan)
+
+    response = await client.post(
+        f"/api/v1/task-data-supply/plans/{plan.plan_id}/analysis-return",
+        params={"session_id": _SID},
+        json={"bind_workflow": bind_workflow},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()["return"]
+    assert body["supply_ready"] is True
+    assert body["analysis_ready"] is True
+    assert body["parent_receipt_ref"].startswith("ref:task-supply-return-")
+    assert body["roles"][0]["receipt_ref"] == ref
+    if bind_workflow:
+        record_role_result.assert_awaited_once()
+        assert body["workflow_bindings"]
+    else:
+        record_role_result.assert_not_awaited()
+        assert body["workflow_bindings"] == []
+
+
+@pytest.mark.asyncio
+async def test_plan_previous_id_reuses_compatible_receipt(client):
+    await _seed_asset()
+    draft = await client.post(
+        "/api/v1/task-data-supply/plans", json=_scope_payload())
+    assert draft.status_code == 200, draft.text
+    candidate_id = draft.json()["plan"]["steps"][0]["candidate_id"]
+    choices = {"subject": f"confirm_switch:{candidate_id}"}
+
+    confirmed = await client.post(
+        "/api/v1/task-data-supply/plans",
+        json=_scope_payload(choices=choices),
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    previous = confirmed.json()["plan"]
+    run = await client.post(
+        f"/api/v1/task-data-supply/plans/{previous['plan_id']}/execute",
+        params={"session_id": _SID}, json={"approved": True},
+    )
+    assert run.status_code == 200, run.text
+    assert run.json()["plan"]["steps"][0]["receipt_ref"] == candidate_id
+
+    rebuilt = await client.post(
+        "/api/v1/task-data-supply/plans",
+        json=_scope_payload(choices=choices, previous_plan_id=previous["plan_id"]),
+    )
+    assert rebuilt.status_code == 200, rebuilt.text
+    body = rebuilt.json()
+    assert body["plan_diff"]["reusable_roles"] == ["subject"]
+    assert body["plan"]["steps"][0]["outcome"] == "partial"
+    assert body["plan"]["steps"][0]["receipt_ref"] == candidate_id
+
+
+@pytest.mark.asyncio
+async def test_plan_previous_id_unknown_is_404(client):
+    await _seed_asset()
+    resp = await client.post(
+        "/api/v1/task-data-supply/plans",
+        json=_scope_payload(previous_plan_id="sup-missing"),
+    )
+    assert resp.status_code == 404
+    assert "TASK_SUPPLY_PLAN_NOT_FOUND" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_role_methods_are_preserved(client):
+    resp = await client.post(
+        "/api/v1/task-data-supply/coverage",
+        json=_scope_payload(
+            roles=["boundary"],
+            role_methods={"boundary": ["geometry_skeleton"]},
+        ),
+    )
+    assert resp.status_code == 200, resp.text
+    obligations = resp.json()["missing_obligations"]
+    assert obligations[0]["consumption_methods"] == ["geometry_skeleton"]
 
 
 @pytest.mark.asyncio

@@ -693,6 +693,35 @@ class WorkflowRuntimeService:
                         "session=%s", session_id, exc_info=True)
             return None
 
+    async def record_role_result(
+        self, session_id: str, *, role: str, bound_ref: str,
+        owner_scope: str, status: str = "complete",
+    ) -> Optional[Dict[str, Any]]:
+        """Bind a completed data-role result through the existing node CAS path."""
+        if status != "complete" or not bound_ref:
+            return None
+        try:
+            actives = await asyncio.to_thread(
+                self.store.list_session_instances, session_id,
+                owner_scope=owner_scope, active_only=True)
+            results = []
+            for inst in actives:
+                dag = await self._instance_dag(inst)
+                targets = [
+                    str(node.get("node_id", ""))
+                    for node in dag.get("nodes") or []
+                    if node.get("kind") == "data_input" and node.get("role") == role
+                ]
+                for node_id in targets:
+                    results.append(await self._chat_complete_node(
+                        inst["instance_id"], node_id, bound_ref, dag,
+                    ))
+            return {"bound": results} if results else None
+        except Exception:  # noqa: BLE001 - evidence return must not break supply
+            logger.info("[WorkflowRuntime] record_role_result failed session=%s",
+                        session_id, exc_info=True)
+            return None
+
     async def _chat_complete_node(
         self, instance_id: str, node_id: str, ref: str,
         dag: WorkflowDAG,

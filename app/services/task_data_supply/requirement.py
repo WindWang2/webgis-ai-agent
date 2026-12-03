@@ -15,10 +15,11 @@ GOAL-20261126-02：把「用户意图 → 需要什么数据」组织成**有证
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -280,6 +281,17 @@ class TaskScope:
             out["crosses_dateline"] = self.crosses_dateline
         return out
 
+    def to_persistent_dict(self) -> Dict[str, Any]:
+        """Full but constructor-bounded scope document for durable plans."""
+        return asdict(self)
+
+    @classmethod
+    def from_persistent_dict(cls, payload: Dict[str, Any]) -> "TaskScope":
+        if not isinstance(payload, dict):
+            raise ValueError("REQUIREMENT_SCOPE_PERSISTENCE_INVALID: expected object")
+        allowed = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in payload.items() if k in allowed})
+
 
 @dataclass
 class RoleDemand:
@@ -389,6 +401,16 @@ class RoleDemand:
             "provenance": list(self.provenance)[:4],
         }
 
+    def to_persistent_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_persistent_dict(cls, payload: Dict[str, Any]) -> "RoleDemand":
+        if not isinstance(payload, dict):
+            raise ValueError("REQUIREMENT_ITEM_PERSISTENCE_INVALID: expected object")
+        allowed = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in payload.items() if k in allowed})
+
 
 @dataclass
 class TaskDataRequirement:
@@ -399,6 +421,8 @@ class TaskDataRequirement:
     confirmed_by_user: bool = False
     confirmation_ref: str = ""
     requirement_id: str = ""
+    revision: int = 1
+    parent_requirement_id: str = ""
 
     def __post_init__(self) -> None:
         if len(self.items) > _MAX_DEMANDS:
@@ -450,6 +474,14 @@ class TaskDataRequirement:
         self.items = list(seen.values())
         self.provenance = [dict(p) for p in self.provenance][:_MAX_PROVENANCE]
         self.confirmation_ref = str(self.confirmation_ref or "")[:96]
+        try:
+            self.revision = int(self.revision)
+        except (TypeError, ValueError):
+            raise ValueError("REQUIREMENT_REVISION_INVALID")
+        if self.revision < 1:
+            raise ValueError("REQUIREMENT_REVISION_INVALID")
+        self.parent_requirement_id = str(
+            self.parent_requirement_id or "")[:96]
         if not self.requirement_id:
             self.requirement_id = self._compute_id()
 
@@ -473,6 +505,25 @@ class TaskDataRequirement:
         blob = json.dumps(payload, ensure_ascii=False, sort_keys=True,
                           default=str)
         return "tdr-" + hashlib.sha256(blob.encode("utf-8")).hexdigest()[:24]
+
+    def is_stale(self) -> bool:
+        """True after in-place semantic mutation without an explicit revision."""
+        return self.requirement_id != self._compute_id()
+
+    def require_fresh(self) -> None:
+        if self.is_stale():
+            raise ValueError(
+                "SUPPLY_REQUIREMENT_STALE: 需求对象已原地修订，请显式生成"
+                "新 revision 后再规划")
+
+    def refingerprint(self) -> "TaskDataRequirement":
+        """Record an explicit semantic revision after validated in-place edits."""
+        new_id = self._compute_id()
+        if new_id != self.requirement_id:
+            self.parent_requirement_id = self.requirement_id
+            self.revision += 1
+            self.requirement_id = new_id
+        return self
 
     def item(self, role: str) -> Optional[RoleDemand]:
         for it in self.items:
@@ -513,7 +564,50 @@ class TaskDataRequirement:
             ],
             "confirmed_by_user": self.confirmed_by_user,
             "confirmation_ref": self.confirmation_ref,
+            "revision": self.revision,
+            "parent_requirement_id": self.parent_requirement_id,
         }
+
+    def to_persistent_dict(self) -> Dict[str, Any]:
+        return {
+            "version": TDR_VERSION,
+            "task_scope": self.task_scope.to_persistent_dict(),
+            "items": [it.to_persistent_dict() for it in self.items],
+            "provenance": [dict(p) for p in self.provenance],
+            "confirmed_by_user": self.confirmed_by_user,
+            "confirmation_ref": self.confirmation_ref,
+            "requirement_id": self.requirement_id,
+            "revision": self.revision,
+            "parent_requirement_id": self.parent_requirement_id,
+        }
+
+    @classmethod
+    def from_persistent_dict(cls, payload: Dict[str, Any]) -> "TaskDataRequirement":
+        if not isinstance(payload, dict):
+            raise ValueError(
+                "REQUIREMENT_PERSISTENCE_INVALID: expected object")
+        if payload.get("version") != TDR_VERSION:
+            raise ValueError(
+                f"REQUIREMENT_PERSISTENCE_VERSION_UNKNOWN: {payload.get('version')!r}")
+        scope = TaskScope.from_persistent_dict(payload.get("task_scope") or {})
+        raw_items = payload.get("items") or []
+        if not isinstance(raw_items, list) or len(raw_items) > _MAX_DEMANDS:
+            raise ValueError("REQUIREMENT_PERSISTENCE_ITEMS_INVALID")
+        items = [RoleDemand.from_persistent_dict(it) for it in raw_items]
+        provenance = payload.get("provenance") or []
+        if not isinstance(provenance, list):
+            raise ValueError("REQUIREMENT_PERSISTENCE_PROVENANCE_INVALID")
+        return cls(
+            task_scope=scope,
+            items=items,
+            provenance=[dict(p) for p in provenance[:_MAX_PROVENANCE]],
+            confirmed_by_user=bool(payload.get("confirmed_by_user", False)),
+            confirmation_ref=str(payload.get("confirmation_ref") or "")[:96],
+            requirement_id=str(payload.get("requirement_id") or "")[:96],
+            revision=int(payload.get("revision") or 1),
+            parent_requirement_id=str(
+                payload.get("parent_requirement_id") or "")[:96],
+        )
 
 
 # ── 投影入口 ─────────────────────────────────────────────────────────────
@@ -545,6 +639,32 @@ def task_requirement(
         confirmed_by_user=confirmed_by_user,
         confirmation_ref=confirmation_ref,
     )
+
+
+def revise_task_requirement(
+    requirement: TaskDataRequirement,
+    *,
+    task_scope: Optional[TaskScope] = None,
+    items: Optional[List[RoleDemand]] = None,
+    provenance: Optional[List[Dict[str, str]]] = None,
+    confirmed_by_user: Optional[bool] = None,
+    confirmation_ref: Optional[str] = None,
+) -> TaskDataRequirement:
+    """Create an explicit revision while preserving unchanged demand objects."""
+    requirement.require_fresh()
+    revised = TaskDataRequirement(
+        task_scope=copy.deepcopy(task_scope or requirement.task_scope),
+        items=copy.deepcopy(items if items is not None else requirement.items),
+        provenance=copy.deepcopy(
+            provenance if provenance is not None else requirement.provenance),
+        confirmed_by_user=(requirement.confirmed_by_user
+                           if confirmed_by_user is None else confirmed_by_user),
+        confirmation_ref=(requirement.confirmation_ref
+                          if confirmation_ref is None else confirmation_ref),
+        parent_requirement_id=requirement.requirement_id,
+        revision=requirement.revision + 1,
+    )
+    return revised
 
 
 def requirement_from_role_demands(
@@ -585,7 +705,13 @@ def requirement_from_workflow_v4(
         status = str(getattr(r, "status", "") or
                      (r.get("status") if isinstance(r, dict) else "")
                      or "unresolved")
-        demands.append({
+        methods = (getattr(r, "consumption_methods", None)
+                   if not isinstance(r, dict)
+                   else r.get("consumption_methods"))
+        required_fields = (getattr(r, "required_fields", None)
+                           if not isinstance(r, dict)
+                           else r.get("required_fields"))
+        demand: Dict[str, Any] = {
             "role": role,
             "required": bool(getattr(r, "required", True)
                              if not isinstance(r, dict)
@@ -602,7 +728,12 @@ def requirement_from_workflow_v4(
                              (r.get("bound_ref")
                               if isinstance(r, dict) else "") or ""),
             "degraded": status == "degraded",
-        })
+        }
+        if methods:
+            demand["consumption_methods"] = tuple(methods)
+        if required_fields:
+            demand["required_fields"] = tuple(required_fields)
+        demands.append(demand)
     prov = list(provenance or [])
     prov.append({"source": "workflow_v4"})
     return task_requirement(
@@ -619,6 +750,7 @@ __all__ = [
     "RoleDemand",
     "TaskDataRequirement",
     "task_requirement",
+    "revise_task_requirement",
     "requirement_from_role_demands",
     "requirement_from_workflow_v4",
 ]

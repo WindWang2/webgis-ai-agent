@@ -16,19 +16,40 @@ OSM/远端 provider 不可用场景显式标注 fixture，不伪装真实数据�
 5. 诚实分流：空会话 = not_searched（≠ not_available）；远端失败 = failed
    类型化披露；跨会话计划不可见；取消保留 partial 产物。
 """
+import json
+from datetime import datetime, timezone
+
 import pytest
 
+from app.core.database import Base, Engine, SessionLocal
+from app.models.db_model import Conversation
 from app.services.artifact_registry import register_artifact
 from app.services.data_catalog.catalog import reset_data_catalog
 from app.services.data_lifecycle.service import reset_lifecycle_service
 from app.tools.registry import ToolRegistry
 from app.tools.task_data_supply_tools import register_task_data_supply_tools
+from tests.unit.task_data_supply.helpers import seed_feature_ref
 
 
 @pytest.fixture(autouse=True)
-def _reset_env():
+def _reset_env(monkeypatch):
     reset_data_catalog()
     reset_lifecycle_service()
+    Base.metadata.create_all(bind=Engine)
+    with SessionLocal() as db:
+        if db.get(Conversation, "j1-chengdu") is None:
+            db.add(Conversation(
+                id="j1-chengdu",
+                user_id="journey-owner",
+                title="journey durable job test",
+                created_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
+            ))
+            db.commit()
+    monkeypatch.setattr(
+        "app.services.task_data_supply.execution._caller_identity",
+        lambda: ("journey-owner", None),
+    )
     yield
     reset_data_catalog()
     reset_lifecycle_service()
@@ -41,9 +62,10 @@ def registry():
     return reg
 
 
-async def _seed(sid: str, **kw) -> None:
+async def _seed(sid: str, **kw) -> str:
+    ref_id = await seed_feature_ref(sid)
     await register_artifact(
-        sid, artifact_id=kw["id"], producer_tool="fixture_seed",
+        sid, artifact_id=ref_id, producer_tool="fixture_seed",
         artifact_type=kw.get("type", "poi_feature_set"),
         descriptor={
             "bbox": kw["bbox"], "feature_count": kw.get("count"),
@@ -51,7 +73,8 @@ async def _seed(sid: str, **kw) -> None:
         metadata={
             "field_schema": kw.get("fields", {"name": {"type": "string"}}),
             "logical_role": kw["role"], "tags": ["fixture"],
-            "display_name": kw.get("name", kw["id"])})
+            "display_name": kw.get("name", ref_id)})
+    return ref_id
 
 
 # ── 旅程 1：成都小学分布 ─────────────────────────────────────────────────
@@ -60,14 +83,16 @@ async def _seed(sid: str, **kw) -> None:
 async def test_journey_chengdu_schools(registry):
     sid = "j1-chengdu"
     # fixture 种子：本地已治理通道（边界/POI/人口栅格分母）
-    await _seed(sid, id="ref:cd-boundary", role="boundary",
-                type="boundary_polygon", bbox=[103.9, 30.5, 104.6, 31.0],
-                fields={"adcode": {"type": "string"},
-                        "name": {"type": "string"}})
-    await _seed(sid, id="ref:cd-schools", role="observation",
-                bbox=[104.0, 30.6, 104.3, 30.9], count=820)
-    await _seed(sid, id="ref:cd-pop", role="source", type="raster_cog",
-                bbox=[103.9, 30.5, 104.6, 31.0])
+    boundary_ref = await _seed(
+        sid, role="boundary", type="boundary_polygon",
+        bbox=[103.9, 30.5, 104.6, 31.0],
+        fields={"adcode": {"type": "string"},
+                "name": {"type": "string"}})
+    schools_ref = await _seed(
+        sid, role="observation", bbox=[104.0, 30.6, 104.3, 30.9], count=820)
+    pop_ref = await _seed(
+        sid, role="source", type="raster_cog",
+        bbox=[103.9, 30.5, 104.6, 31.0])
 
     # ① 发现：subject + boundary + denominator
     disc = await registry.dispatch(
@@ -76,7 +101,7 @@ async def test_journey_chengdu_schools(registry):
         session_id=sid)
     assert disc["success"] is True
     ids = {c["candidate_id"] for c in disc["candidates"]}
-    assert {"ref:cd-boundary", "ref:cd-schools", "ref:cd-pop"} <= ids
+    assert {boundary_ref, schools_ref, pop_ref} <= ids
     # population 角色未声明 candidate → 不冒充
     # ② 覆盖：POI 完备性未知必须显式披露（place 讲用户故事 + bbox 供计算）
     cov = await registry.dispatch(
@@ -112,22 +137,33 @@ async def test_journey_chengdu_schools(registry):
     ev = matrix.roles[0].evaluations[0]
     assert any(g["dimension"] == "denominator" for g in ev.gaps)
 
-    # ④ 计划 + 显式决策（两个角色的替代方案都经用户选择）+ 执行（local 零获取）
+    # ④ 计划 + 显式确认候选缺口 + 执行（local 零获取，覆盖未知保持 partial）
+    draft = await registry.dispatch(
+        "plan_task_supply",
+        {"place": "成都", "roles_csv": "subject,boundary"},
+        session_id=sid)
+    choices = {
+        step["role"]: f"confirm_switch:{step['candidate_id']}"
+        for step in draft["plan"]["steps"] if step["candidate_id"]
+    }
     plan_out = await registry.dispatch(
         "plan_task_supply",
         {"place": "成都", "roles_csv": "subject,boundary",
-         "choices_json": '{"subject": "keep_gap", "boundary": "keep_gap"}'},
+         "choices_json": json.dumps(choices)},
         session_id=sid)
     plan = plan_out["plan"]
-    assert plan["state"] in ("ready", "requires_confirmation")
+    assert plan["state"] == "ready"
     run = await registry.dispatch(
         "execute_supply_plan",
         {"plan_id": plan["plan_id"], "approved": True},
         session_id=sid)
     assert run["success"] is True
     outcomes = {r["role"]: r["outcome"] for r in run["results"]}
-    assert outcomes["subject"] == "completed"
-    assert run["plan"]["steps"][0]["receipt_ref"].startswith("ref:cd-")
+    assert outcomes["subject"] == "partial"
+    subject_step = next(
+        step for step in run["plan"]["steps"] if step["role"] == "subject")
+    assert subject_step["receipt_ref"] == subject_step["candidate_id"]
+    assert subject_step["receipt_ref"] in {schools_ref, pop_ref}
 
 
 # ── 旅程 2：两时相土地利用（nodata + 期次口径） ──────────────────────────
@@ -193,10 +229,11 @@ async def test_journey_two_temporal_landuse(registry):
 @pytest.mark.asyncio
 async def test_journey_accessibility(registry):
     sid = "j3-access"
-    await _seed(sid, id="ref:facilities", role="observation",
-                bbox=[104.0, 30.6, 104.4, 30.9], count=300)
-    await _seed(sid, id="ref:roads", role="constraint", type="road_network",
-                bbox=[103.9, 30.5, 104.6, 31.0])
+    facilities_ref = await _seed(
+        sid, role="observation", bbox=[104.0, 30.6, 104.4, 30.9], count=300)
+    roads_ref = await _seed(
+        sid, role="constraint", type="road_network",
+        bbox=[103.9, 30.5, 104.6, 31.0])
 
     cov = await registry.dispatch(
         "compare_task_coverage",
@@ -206,8 +243,8 @@ async def test_journey_accessibility(registry):
     # roads（logical_role=constraint）不服务 subject → 无冒充评估行
     subj = cov["coverage"]["roles"][0]
     cand_ids = {e["candidate_id"] for e in subj["evaluations"]}
-    assert "ref:facilities" in cand_ids
-    assert "ref:roads" not in cand_ids
+    assert facilities_ref in cand_ids
+    assert roads_ref not in cand_ids
 
     # 展示级底图（fixture：WMS-only 源）× numeric_stats → 不得入数值资格
     from app.services.task_data_supply.coverage import (
