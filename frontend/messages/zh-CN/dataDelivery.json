@@ -38,6 +38,7 @@
   "mixedGeometry": "混合几何",
   "crsUnknown": "未知",
   "revision": "修订",
+  "presetScopeDefaultNote": "范围已由属性表预绑定（所选行/过滤结果）——格式与坐标参数仍可调整",
   "blockingTitle": "阻断项（需先解决）",
   "lossesTitle": "格式损失与降级",
   "noLosses": "未发现格式损失",

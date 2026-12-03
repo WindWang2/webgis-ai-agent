@@ -60,8 +60,12 @@ describe('AttributeTablePanel（V7 Phase D）', () => {
     render(<AttributeTablePanel />);
     const search = screen.getByLabelText('过滤属性行') as HTMLInputElement;
     fireEvent.change(search, { target: { value: '点 2' } });
+    // V8 计数行披露：显示 {shown}{matched} · 共 {total} —— 解析「显示」后的
+    // shown 数（旧测试的整串数字提取被 typed 披露行破坏，属有意行为变更）。
     const count = screen.getByTestId('attribute-row-count');
-    expect(Number(count.textContent?.replace(/[^0-9]/g, ''))).toBeLessThanOrEqual(11);
+    const shown = Number(count.textContent?.match(/显示\s*([\d,]+)/)?.[1]?.replace(/,/g, ''));
+    expect(shown).toBeLessThanOrEqual(11);
+    expect(shown).toBeGreaterThan(0);
 
     // 排序：score 列 asc 后首行应是最大值行
     fireEvent.change(search, { target: { value: '' } });

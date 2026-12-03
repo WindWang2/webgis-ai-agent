@@ -198,4 +198,13 @@ export interface LayerDescriptor {
   mvt_capable?: boolean;
   raster_capable?: boolean;
   estimated_bytes?: number;
+  // ── GOAL-20261130-03（加性）：属性表消费的扩展面（后端早已有，前端此前未消费）──
+  /** 单调 per-ref content revision（分页 revision guard 锚）。 */
+  content_revision?: number;
+  /** 有界字段 schema（type/null_count/min/max/sampleValues，≤100 键）。 */
+  field_schema?: Record<string, { type: 'number' | 'boolean' | 'string'; null_count?: number; min?: number | null; max?: number | null; sampleValues?: Array<string | number | boolean> }>;
+  /** false = field_schema 命中 100 键上限截断（缺失键不再构成权威缺失）。 */
+  field_schema_complete?: boolean;
+  filterable_fields?: string[] | null;
+  crs?: string | null;
 }

@@ -23,13 +23,17 @@ test.describe('journey-28 空间查询视图 @smoke', () => {
     const world = defaultWorld();
     // 会话游标 revision：面板 apply 走 user CAS（expected_mapspec_revision）
     // —— mock 世界播种最小 spec 文档 + 突变 revision（诚实 CAS 纪律）。
-    world.mapState.map_state.mapspec = {
+    // GOAL-20261130-03 最小类型修复：JourneyWorld.map_state 的形状此刻没有
+    // mapspec/_cartographic_mutation_revision 字段（运行时写入了这两个键），
+    // 断言式 `as typeof …mapspec` 无法编译 —— 改为等价写入 + 类型安全投影，
+    // 运行时行为逐字不变（tsc 基线红 → 绿；pnpm build 解锁）。
+    (world.mapState.map_state as unknown as { mapspec: unknown }).mapspec = {
       version: '2',
       layers: [],
       sources: {},
       view: { center: [104.06, 30.66], zoom: 11 },
-    } as typeof world.mapState.map_state.mapspec;
-    world.mapState.map_state._cartographic_mutation_revision = 5;
+    };
+    (world.mapState.map_state as unknown as Record<string, unknown>)._cartographic_mutation_revision = 5;
     await bootstrapMock(page, world);
     await page.goto('/');
     await awaitShellReady(page);

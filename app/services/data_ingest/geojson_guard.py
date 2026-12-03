@@ -114,6 +114,15 @@ def _check_properties(node: Any) -> None:
                     f"属性字符串超过 {MAX_PROPERTY_STRING_BYTES // 1024}KB"
                     "（疑似载荷放大攻击）",
                 )
+        elif isinstance(current, float) and not math.isfinite(current):
+            # GOAL-20261130-03（R1-B P2-2）：属性数值叶的非有限检查 —— 放行会以
+            # allow_nan 序列化出 `Infinity` 字面量毒化 features 读路径（浏览器
+            # JSON.parse 抛错 / 严格序列化面 500）。与坐标同码同语义，入库前
+            # 响亮拒绝（int 不可能非有限，无需检查）。
+            raise GeojsonGuardError(
+                CODE_NONFINITE,
+                "属性包含非有限数值（NaN/±Inf）——不得入库",
+            )
         elif isinstance(current, dict):
             for v in current.values():
                 stack.append((v, depth + 1))

@@ -18,7 +18,14 @@ import {
   buildSearchFilter,
   fetchFeaturePage,
 } from '@/lib/data-plane/paged-features';
-import { mergeWhereAst, subscribeTemporalWindow, temporalWindowForRef, whereParam } from '@/lib/temporal-map/linkage';
+import {
+  composeWhereAnd,
+  whereAstWithinBudget,
+  subscribeTemporalWindow,
+  temporalWindowForRef,
+  whereParam,
+} from '@/lib/temporal-map/linkage';
+import type { WhereAst } from '@/lib/temporal-map/filter';
 import { resolveRowId, MAX_TABLE_COLUMNS, type TableRow } from '@/lib/map-components/table-data';
 import { getSessionIdentity } from '@/lib/store/session-identity';
 import type { Layer } from '@/lib/types/layer';
@@ -76,7 +83,7 @@ function classifyError(err: unknown): PagedTableError {
   if (status === 429) return { kind: 'rate', currentRevision: null };
   if (status === 403) return { kind: 'forbidden', currentRevision: null };
   if (status === 404) return { kind: 'notfound', currentRevision: null };
-  if (status === 400) return { kind: 'badQuery', currentRevision: null };
+  if (status === 400 || status === 422) return { kind: 'badQuery', currentRevision: null };
   return { kind: 'network', currentRevision: null };
 }
 
@@ -107,11 +114,16 @@ export interface UsePagedTableArgs {
   searchText: string;
   /** 视口窗口过滤（null = 关闭）。 */
   bbox: [number, number, number, number] | null;
+  /** typed 列筛选 where JSON（GOAL-20261130-03 加性；与搜索/时间窗平面 and 合成）。 */
+  columnWhere?: string;
 }
 
-export function usePagedLayerTable({ layer, sort, searchText, bbox }: UsePagedTableArgs): PagedTableState & {
+export function usePagedLayerTable({ layer, sort, searchText, bbox, columnWhere }: UsePagedTableArgs): PagedTableState & {
   loadMore: () => void;
-  reload: () => void;
+  /** reload()：沿用当前锚；reloadAt(rev)：以服务端给定 revision 为新锚
+   *  （GOAL-20261130-03：编辑提交成功流用 content_revision_after 静默落新数据，
+   *  不复用 409 冲突横幅路径）。 */
+  reload: (anchorRevision?: number) => void;
 } {
   const refId = layer._refId ?? '';
   const descriptorRevision = layer._descriptor?.content_revision ?? null;
@@ -140,11 +152,16 @@ export function usePagedLayerTable({ layer, sort, searchText, bbox }: UsePagedTa
     () => temporalWindowForRef(refId).key,
     () => '',
   );
-  const effectiveWhere = useMemo(() => {
-    const searchAst = where ? (JSON.parse(where) as Parameters<typeof mergeWhereAst>[0]) : undefined;
-    return whereParam(mergeWhereAst(searchAst, temporalWindowForRef(refId).where));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 身份 = 搜索 where 串 + temporalKey
-  }, [where, temporalKey, refId]);
+  const { effectiveWhere, overBudget } = useMemo(() => {
+    const searchAst = where ? (JSON.parse(where) as WhereAst) : undefined;
+    const columnAst = columnWhere ? (JSON.parse(columnWhere) as WhereAst) : undefined;
+    const combined = composeWhereAnd([columnAst, searchAst, temporalWindowForRef(refId).where]);
+    return {
+      effectiveWhere: combined && whereAstWithinBudget(combined) ? whereParam(combined) : undefined,
+      overBudget: !!combined && !whereAstWithinBudget(combined),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 身份 = 列筛选 + 搜索 where 串 + temporalKey
+  }, [where, columnWhere, temporalKey, refId]);
 
   const [state, setState] = useState<PagedTableState>({
     status: 'loading', rows: [], columns: [], nextCursor: null,
@@ -161,6 +178,12 @@ export function usePagedLayerTable({ layer, sort, searchText, bbox }: UsePagedTa
 
   // 首页（查询身份变化即重取并作废旧请求）。
   useEffect(() => {
+    if (overBudget) {
+      abortRef.current?.abort();
+      setState((s) => ({ ...s, status: 'error', rows: [], columns: [], nextCursor: null,
+        error: { kind: 'badQuery', currentRevision: null }, loadingMore: false }));
+      return;
+    }
     if (!refId || !sessionId) {
       abortRef.current?.abort();
       setColumnsState([]);
@@ -218,7 +241,7 @@ export function usePagedLayerTable({ layer, sort, searchText, bbox }: UsePagedTa
     };
     // bbox 以值键参与身份（视口 bbox 每帧新数组身份，值不变不该重取）。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refId, sessionId, descriptorRevision, orderParam, where, effectiveWhere, bbox?.join(','), reloadNonce]);
+  }, [refId, sessionId, descriptorRevision, orderParam, where, effectiveWhere, overBudget, bbox?.join(','), reloadNonce]);
 
   // 续页（游标追加；不重置已累积行）。沿用首页请求的 controller ——
   // 查询身份变化/卸载时统一作废。
@@ -257,7 +280,8 @@ export function usePagedLayerTable({ layer, sort, searchText, bbox }: UsePagedTa
     })();
   }, [state.status, state.nextCursor, state.loadingMore, state.revision, sessionId, refId, orderParam, effectiveWhere, bbox, ownerToken]);
 
-  const reload = useCallback(() => {
+  const reload = useCallback((anchorRevision?: number) => {
+    if (typeof anchorRevision === 'number') conflictRevisionRef.current = anchorRevision;
     setReloadNonce((n) => n + 1);
   }, []);
 
