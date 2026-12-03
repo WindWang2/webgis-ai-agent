@@ -289,7 +289,9 @@ export function NavRail({ variant = 'vertical' }: { variant?: 'vertical' | 'bott
               className={clsx(
                 'touch-target relative flex h-11 w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 transition-colors',
                 active
-                  ? 'bg-status-accent-soft text-status-accent'
+                  // --accent-strong：--accent 直接叠 accent-soft 只剩 4.29:1
+                  // （axe 冒烟 P2 2026-12-03），激活态文字走深一档令牌。
+                  ? 'bg-status-accent-soft text-status-accent-strong'
                   : 'text-ink-secondary hover:bg-surface-hover hover:text-ink'
               )}
             >

@@ -42,8 +42,12 @@ export const MapDecorations = React.memo(function MapDecorations({ show, title, 
       {/* North arrow with an explicit N label — a bare compass glyph is not the
           GIS convention, and the rotation makes "which way is north" the whole
           point of the control. */}
+      {/* role="img"：aria-label 在无角色的 generic div 上被 axe 判为
+          aria-prohibited-attr（P2 冒烟 2026-12-03）；指针型指示件按
+          image 语义暴露可访问名，子元素（图标/N 字）保持装饰性。 */}
       <div
         data-testid="north-arrow"
+        role="img"
         className="map-chrome absolute top-3 right-3 z-30 flex h-control-lg w-control-lg flex-col items-center justify-center gap-px rounded-chrome"
         style={{ transform: `rotate(${-bearing}deg)` }}
         aria-label={t('chrome.northArrowSimpleAria', { bearing: Math.round(bearing) })}

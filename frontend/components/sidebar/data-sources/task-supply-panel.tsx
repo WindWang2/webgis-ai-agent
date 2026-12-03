@@ -457,7 +457,7 @@ export function TaskSupplyPanel({ sessionId, ownerToken }: TaskSupplyPanelProps)
           onClick={() => void restoreLatestPlan()}
           className="h-control-md rounded-md border border-edge-subtle bg-surface px-2 text-caption hover:bg-surface-hover disabled:opacity-50"
         >
-          {busy === 'restore' ? tCommon('loading') : tCommon('refresh')}
+          {busy === 'restore' ? tCommon('common.loading') : tCommon('common.refresh')}
         </button>
       </div>
       <div className="flex flex-col gap-1.5">
@@ -658,7 +658,7 @@ export function TaskSupplyPanel({ sessionId, ownerToken }: TaskSupplyPanelProps)
               onClick={() => void runCancel()}
               className="h-control-md rounded-md border border-edge-subtle bg-surface text-body hover:bg-surface-hover disabled:opacity-50"
             >
-              {busy === 'cancel' ? tCommon('status.cancelling') : tCommon('cancel')}
+              {busy === 'cancel' ? tCommon('common.status.cancelling') : tCommon('common.cancel')}
             </button>
           </div>
           <div className="flex flex-wrap gap-1.5">

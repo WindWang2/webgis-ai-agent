@@ -65,7 +65,7 @@ function slot(over: Partial<FrameRuntimeSlotView> = {}): FrameRuntimeSlotView {
     resolvedSpecRevision: 7,
     resolvedDataRevision: 3,
     desiredDataRevision: 3,
-    cameraDraft: { center: [104.06, 30.67], zoom: 10 },
+    cameraDraft: { center: [104.06, 30.67], zoom: 10, bearing: 0, pitch: 0 },
     expectedCamera: null,
     snapshotFingerprint: null,
     snapshotCurrent: false,

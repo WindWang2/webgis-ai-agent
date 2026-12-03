@@ -141,6 +141,10 @@ export function SettingsPanel() {
   return (
     <>
       {/* Backdrop */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events --
+          backdrop 点击关闭是纯鼠标便利路径；键盘等效关闭由 focus-trap 的
+          onEscape（L98-102 close）承担，且 backdrop 不可聚焦 —— 元素级
+          onKeyDown 永不触发（jsx-a11y 恢复，P2 2026-12-03）。 */}
       <div
         className="fixed inset-0 z-[100] bg-surface-scrim"
         onClick={() => setSettingsOpen(false)}

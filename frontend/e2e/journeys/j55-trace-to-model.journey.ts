@@ -1,5 +1,5 @@
 /** Journey 55 — successful trace → Model Builder → validation → publish (mock API). */
-import { test, expect } from '@playwright/test';
+import { test, expect } from 'playwright/test';
 import { bootstrapMock, defaultWorld, awaitShellReady, sendChat } from '../helpers/bootstrap';
 import { analysisTurn } from '../fixtures/sse';
 import { MODE } from '../helpers/mode';

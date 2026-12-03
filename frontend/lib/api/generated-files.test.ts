@@ -38,7 +38,7 @@ describe('generated files', () => {
     expect(mergeGeneratedFiles([], messages).map(f => f.download_url)).toEqual([
       pdf + '?exp=2&sig=new', delivery + '?member=a.csv', delivery + '?member=b.csv',
     ]);
-    const expired = { id: 'ref:export/map.pdf', name: 'map.pdf', format: 'pdf', source: 'export' as const, created_at: null, download_url: null };
+    const expired = { id: 'ref:export/map.pdf', name: 'map.pdf', format: 'pdf', source: 'export' as const, created_at: null, download_url: null, status: null, size_bytes: null, media_type: null, progress: null };
     expect(mergeGeneratedFiles([expired], messages)).toEqual([expired, messages[1], messages[2]]);
   });
 
@@ -54,7 +54,7 @@ describe('generated files', () => {
   });
 
   it('groups both addresses of the primary delivery without hiding sidecars', () => {
-    const csv = { id: 'delivery:job-42:roads.csv', name: 'roads.csv', format: 'csv', source: 'delivery' as const, created_at: null, download_url: delivery };
+    const csv = { id: 'delivery:job-42:roads.csv', name: 'roads.csv', format: 'csv', source: 'delivery' as const, created_at: null, download_url: delivery, status: null, size_bytes: null, media_type: null, progress: null };
     const messages = filesFromMessages([reply(`[Data](${delivery}) [Data](${delivery}?member=roads.csv) [Schema](${delivery}?member=roads.schema.json)`)]);
     expect(mergeGeneratedFiles([csv], messages).map(file => file.name)).toEqual(['roads.csv', 'roads.schema.json']);
     expect(generatedFileKey({ ...csv, download_url: null })).toBe(generatedFileKey(csv));

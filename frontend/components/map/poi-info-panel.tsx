@@ -224,6 +224,10 @@ export function PoiInfoPanel({
       onPointerDown={stop}
       onClick={stop}
       onDoubleClick={stop}
+      // 键盘事件同样阻断冒泡（jsx-a11y click-events-have-key-events 恢复，
+      // P2 2026-12-03）：与 click/pointer 语义对称，防止 Esc/Enter 冒泡到
+      // 地图容器触发拣选/关闭等容器级行为。
+      onKeyDown={stop}
       data-testid="poi-info-panel"
     >
       {/* Header */}
@@ -323,22 +327,25 @@ export function PoiInfoPanel({
           {/* Properties Table */}
           <div className="max-h-52 space-y-1 overflow-y-auto pr-0.5">
             {Object.entries(current.props).slice(0, MAX_ROWS).map(([k, v]) => (
-              <div
+              // jsx-a11y（P2 2026-12-03）：可点击复制行必须是真按钮 —— 键盘
+              // 用户此前无法复制属性。span 承载布局（button 内只允许 phrasing 内容）。
+              <button
                 key={k}
+                type="button"
                 onClick={() => handleCopyProperty(k, v)}
                 title={t('map.poi.copyAttrHint')}
-                className="group flex justify-between items-baseline gap-2.5 rounded px-1 py-0.5 hover:bg-surface-hover transition-colors cursor-pointer"
+                className="group flex w-full justify-between items-baseline gap-2.5 rounded px-1 py-0.5 text-left hover:bg-surface-hover transition-colors cursor-pointer"
               >
                 <span className="shrink-0 font-mono text-micro text-ink-muted">{k}:</span>
-                <div className="flex items-center gap-1 overflow-hidden">
+                <span className="flex items-center gap-1 overflow-hidden">
                   <span className="break-all text-right font-mono text-micro text-ink">
                     {String(v)}
                   </span>
                   {copiedPropKey === k && (
                     <Check className="h-3 w-3 shrink-0 text-status-accent" />
                   )}
-                </div>
-              </div>
+                </span>
+              </button>
             ))}
             {Object.keys(current.props).length > MAX_ROWS && (
               <div className="text-micro italic text-ink-muted pt-0.5">

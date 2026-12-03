@@ -353,15 +353,30 @@ function TimelineDialog({ result, onClose }: { result: CubeWindowResult; onClose
       .catch(() => setPlayer(null));
   }, []);
   return (
+    // 键盘关闭路径（P2 2026-12-03 jsx-a11y 恢复）：焦点在弹层内（如播放
+    // 器控件）时，Escape 经冒泡到达内层 handler → onClose；外层 handler
+    // 兜底聚焦态之外的罕见路径。此前弹层全链无键盘关闭。
     <div
       role="dialog"
       aria-label={t('ktl4ozc')}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onClick={onClose}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
     >
       <div
         className="max-h-[80vh] w-full max-w-lg overflow-auto rounded-md border border-edge-subtle bg-surface-panel p-3 shadow-overlay"
         onClick={(e) => e.stopPropagation()}
+        // Escape 转发关闭（真实键盘路径）；其余键与 onClick 对称阻断冒泡，
+        // 防止非 Escape 按键漏回弹层误触关闭。
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            onClose();
+          } else {
+            e.stopPropagation();
+          }
+        }}
       >
         {Player ? (
           <Player result={result} onClose={onClose} />

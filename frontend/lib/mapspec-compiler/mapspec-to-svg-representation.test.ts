@@ -52,7 +52,7 @@ function specWith(layers: LayerSpec[], view?: { zoom: number }): MapSpec {
 
 function diagsOf(spec: MapSpec, options: MapSpecToSvgOptions = {}) {
   const codes: Array<{ code: string; detail: string }> = [];
-  const svg = compileMapSpecToSvg(spec, {
+  const svg = compileMapSpecToSvg(spec as unknown as Record<string, unknown>, {
     onDiagnostic: (code: string, detail: string) => codes.push({ code, detail }),
     ...options,
   });

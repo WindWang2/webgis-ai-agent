@@ -1,0 +1,11 @@
+{
+  "maxLines": 78,
+  "maxFiles": 34,
+  "lockedAt": {
+    "lines": 78,
+    "files": 34,
+    "ref": "zcode/p2-frontend-quality-ratchet-20261203-bf00e4a1（基于 origin/master ca20baee6）",
+    "date": "2026-12-03",
+    "_comment": "只减不增棘轮：清理存量 any 后必须同步下调 maxLines / maxFiles；实测大于上限即测试失败。新增 `: any` 位置即违规。首版 108/37（ca20baee6 实测），P2 清理 mapspec-to-svg.ts(15) / use-workspace-session.ts(8) / user-mutation.ts(7) 后下调至 78/34。"
+  }
+}
