@@ -7,4 +7,5 @@
 | 3 | 全量 tests/cartography 首跑 12 failed → 分流：4 IR golden（index_members 泄漏进 model_dump）+1 取消测试污染（glob 真实 exports）= 我方回归已修（exclude=True + monkeypatch 隔离，commit c505d3b52）；其余 7 条在干净 master worktree 复现 = 基线既有失败 | 全量复跑 4401 passed / 7 failed（全是基线）；验收子集两遍 320 绿；git diff --check=0；ruff=0；边界 diff 干净；旧表述 0 命中 | 通过 | 等 review C → PR |
 | 4 | 自查加固：freeze_hillshade_bindings 补 resolve_scoped_raster_path（terrain-tiles 路由同款防御纵深）；会话级测试 DEM 落 owner_root（scoped root） | 子集复跑 320 绿；ruff 0 | 通过 | 等 review C → PR |
 | 5 | review C 清偿：P0-1 no-cover 插入位+页码回填（+no-cover 回归测试）；P2-1 词表/2-2 投影测试/2-3 门健壮性/2-6 缓存键/3-1 kind/3-2 bool/3-8 勘误；ADR 补 2-5/3-6 披露 | 子集 325×2 两遍绿；回归批 381 绿；ruff 0 | 通过 | 最终全量确认 → PR |
+| 6（结）| PR #2348 已创建（9 commits，rebase 于 ca20baee6，未合并/不等 CI）；最终全量确认 | 4406 passed / 7 failed（=master 基线同名单，零新增）；验收清单 10/10 条全过 | 通过 | — |
 | 0 | worktree `../wt-p3`（基线 ca20baee6）+ 主 venv 增量（pypdf 7.2.0/fakeredis 2.41.0）+ WeasyPrint smoke 2273B | git diff bf00e4a10..master 相关文件 0 改动；PR 占用面清零 | 通过 | 等 A/B 审计 → WP1 |
