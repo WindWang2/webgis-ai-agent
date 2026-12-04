@@ -268,9 +268,20 @@ def index_map_products(
 def index_workflows(
     db: Session, *, project_id: str, org_id: str, report: RebuildReport
 ) -> None:
+    # ADR-0324：模板哨兵行（created_from_session="workflow-template"）不是
+    # 可运行工作流，不建知识条目（与 list_project_workflows 同谓词；
+    # NULL 三值逻辑显式放行）。
+    from sqlalchemy import or_ as _or
+
     rows = list(db.execute(
         select(Workflow)
-        .where(Workflow.project_id == project_id)
+        .where(
+            Workflow.project_id == project_id,
+            _or(
+                Workflow.created_from_session != "workflow-template",
+                Workflow.created_from_session.is_(None),
+            ),
+        )
         .order_by(Workflow.updated_at.desc())
         .limit(REBUILD_WORKFLOW_MAX)
     ).scalars().all())

@@ -204,14 +204,68 @@ export async function saveWorkflowDraft(
   return workflowFromWire(wire, projectId);
 }
 
+/**
+ * 条件修订发布（评审债 P3-5）：保存请求携带 `base_revision`（客户端已知
+ * 版本）；过期 → 后端 409 `WORKFLOW_REVISION_CONFLICT`（ApiError.status），
+ * 由调用方提示「有更新版本」。既有 PUT 保留兼容，本函数是编辑器保存主路径。
+ */
+export async function saveWorkflowRevision(
+  projectId: string,
+  workflowId: string,
+  patch: { name?: string; description?: string; graph?: WorkflowGraph; inputsSchema?: Record<string, unknown> },
+  baseRevision: number,
+  opts?: { signal?: AbortSignal },
+): Promise<WorkflowRecord> {
+  const wire = await apiFetch<WorkflowWire>(
+    `${API}/${encodeURIComponent(projectId)}/workflows/${encodeURIComponent(workflowId)}/revisions`,
+    {
+      method: 'POST',
+      body: {
+        base_revision: baseRevision,
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.description !== undefined ? { description: patch.description } : {}),
+        ...(patch.graph ? { graph_spec: graphToWire(patch.graph) } : {}),
+        ...(patch.inputsSchema !== undefined ? { inputs_schema: patch.inputsSchema } : {}),
+      },
+      signal: opts?.signal,
+      label: 'Workflow save error',
+    },
+  );
+  return workflowFromWire(wire, projectId);
+}
+
 /** Kill switch: `WORKFLOW_EDITOR=0` hides every editor entry point. */
 export function workflowEditorEnabled(): boolean {
   return process.env.NEXT_PUBLIC_WORKFLOW_EDITOR !== '0';
 }
 
+/* ── store 桥请求（评审债 P3-2：请求带 TTL，过期即弃）─────────────────── */
+
+export interface WorkflowEditorBridgeRequest {
+  projectId: string;
+  workflowId: string;
+  /** 生产时刻（Date.now()）；消费方据此判定过期。 */
+  issuedAt: number;
+}
+
+/** 桥请求 TTL（毫秒）：超龄请求只清不消费（挂载即清语义保留）。 */
+export const WORKFLOW_EDITOR_REQUEST_TTL_MS = 15_000;
+
+/** 纯函数：桥请求是否已过期（null → false，无可消费；缺 issuedAt 的
+ * 遗留形状按过期处理 —— fail-closed，不让无时间戳请求拉走 UI）。 */
+export function isEditorRequestExpired(
+  request: Partial<WorkflowEditorBridgeRequest> | null,
+  now: number,
+  ttlMs: number = WORKFLOW_EDITOR_REQUEST_TTL_MS,
+): boolean {
+  if (!request) return false;
+  if (typeof request.issuedAt !== 'number') return true;
+  return now - request.issuedAt > ttlMs;
+}
+
 /**
  * 「固化为工作流」：编译会话成功轨迹 → 落库草稿 → 经 store 桥请求项目 tab
- * 打开编辑器（setActiveLeftTab + 一次性 workflowEditorRequest）。
+ * 打开编辑器（setActiveLeftTab + 一次性 workflowEditorRequest，带 issuedAt）。
  * 抛错由调用方决定降级（对话流不被打断）。
  */
 export async function solidifySessionToEditor(
@@ -222,7 +276,11 @@ export async function solidifySessionToEditor(
   const store = useHudStore.getState();
   store.setActiveProjectId(projectId);
   store.setActiveLeftTab('project');
-  store.setWorkflowEditorRequest({ projectId, workflowId: compiled.workflow.id });
+  store.setWorkflowEditorRequest({
+    projectId,
+    workflowId: compiled.workflow.id,
+    issuedAt: Date.now(),
+  });
   return compiled;
 }
 

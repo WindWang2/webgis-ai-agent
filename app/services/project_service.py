@@ -240,11 +240,21 @@ class ProjectService:
 
         # 3. Workflow aggregate: Workflow.updated_at is bumped on every
         # save_workflow and every update_workflow (also on _publish_revision).
+        # ADR-0324：模板哨兵行（created_from_session）不属工作流面，排除
+        # —— 与 list_project_workflows 同谓词（NULL 三值逻辑显式放行）。
+        from sqlalchemy import or_ as _or
+
         wf_row = db.execute(
             select(
                 func.count(Workflow.id),
                 func.max(Workflow.updated_at),
-            ).where(Workflow.project_id == project_id)
+            ).where(
+                Workflow.project_id == project_id,
+                _or(
+                    Workflow.created_from_session != "workflow-template",
+                    Workflow.created_from_session.is_(None),
+                ),
+            )
         ).one()
         workflow_count = int(wf_row[0] or 0)
         workflow_max_updated = wf_row[1]
@@ -262,11 +272,17 @@ class ProjectService:
             ).scalars().all()
         )
 
-        # 5. Top-5 workflow names (only id + name scalars).
+        # 5. Top-5 workflow names (only id + name scalars)——同样排除模板哨兵行。
         wf_names = list(
             db.execute(
                 select(Workflow.name)
-                .where(Workflow.project_id == project_id)
+                .where(
+                    Workflow.project_id == project_id,
+                    _or(
+                        Workflow.created_from_session != "workflow-template",
+                        Workflow.created_from_session.is_(None),
+                    ),
+                )
                 .order_by(Workflow.updated_at.desc())
                 .limit(5)
             ).scalars().all()
@@ -861,9 +877,18 @@ class ProjectService:
         if not project:
             return [], 0
 
-        from sqlalchemy import func
+        from sqlalchemy import func, or_
 
-        base = select(Workflow).where(Workflow.project_id == project_id)
+        # ADR-0324：模板库复用 workflows 表（created_from_session 哨兵），
+        # 工作流列表不混入模板行（模板有自己的列表端点）。NULL 语义：
+        # SQL 三值逻辑下 NULL != 'x' 不为真，须显式放行 NULL 行。
+        base = select(Workflow).where(
+            Workflow.project_id == project_id,
+            or_(
+                Workflow.created_from_session != "workflow-template",
+                Workflow.created_from_session.is_(None),
+            ),
+        )
         count_stmt = select(func.count()).select_from(base.subquery())
         total = int(db.execute(count_stmt).scalar_one() or 0)
 

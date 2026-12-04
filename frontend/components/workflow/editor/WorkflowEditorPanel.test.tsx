@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkflowEditorPanel } from './WorkflowEditorPanel';
 import { useHudStore } from '@/lib/store/useHudStore';
-import { solidifySessionToEditor } from '@/lib/workflow/workflow-compiler';
+import {
+  isEditorRequestExpired,
+  solidifySessionToEditor,
+  saveWorkflowRevision,
+  WORKFLOW_EDITOR_REQUEST_TTL_MS,
+} from '@/lib/workflow/workflow-compiler';
 import type { WorkflowRecord } from '@/lib/workflow/types';
 import { defaultTranslator } from '@/lib/i18n/translator';
 
@@ -154,7 +159,10 @@ describe('WorkflowEditorPanel', () => {
     expect(body.session_id).toBe('sess_1');
     expect(compiled.workflow.id).toBe('wf_new');
     const request = useHudStore.getState().workflowEditorRequest;
-    expect(request).toEqual({ projectId: 'proj_1', workflowId: 'wf_new' });
+    // P3-2：桥请求带 issuedAt（TTL 判定的生产时刻）。
+    expect(request?.projectId).toBe('proj_1');
+    expect(request?.workflowId).toBe('wf_new');
+    expect(typeof request?.issuedAt).toBe('number');
     expect(useHudStore.getState().activeLeftTab).toBe('project');
   });
 
@@ -218,5 +226,101 @@ describe('WorkflowEditorPanel', () => {
     );
     expect(screen.getByTestId('workflow-editor-run-inspector')).toBeInTheDocument();
     expect(screen.getByTestId('embedded-run-inspector')).toBeInTheDocument();
+  });
+
+  it('⑦ P3-2 store 桥请求 TTL：新鲜不过期 / 超龄过期 / 无 issuedAt 视为过期', () => {
+    const now = 1_000_000;
+    const request = { projectId: 'p', workflowId: 'w', issuedAt: now - 1000 };
+    expect(isEditorRequestExpired(request, now)).toBe(false);
+    expect(
+      isEditorRequestExpired({ projectId: 'p', workflowId: 'w', issuedAt: now - WORKFLOW_EDITOR_REQUEST_TTL_MS - 1 }, now),
+    ).toBe(true);
+    // 遗留形状（无时间戳）fail-closed：视为过期，不拉走 UI。
+    expect(isEditorRequestExpired({ projectId: 'p', workflowId: 'w' }, now)).toBe(true);
+    expect(isEditorRequestExpired(null, now)).toBe(false);
+  });
+
+  it('⑧ P3-1 保存期间键入不被完成回调覆盖（保留用户输入）', async () => {
+    let resolveSave: (ok: boolean) => void = () => undefined;
+    const onSave = vi.fn().mockImplementation(
+      () => new Promise<boolean>((resolve) => {
+        resolveSave = resolve;
+      }),
+    );
+    const { rerender } = render(
+      <WorkflowEditorPanel workflow={makeWorkflow()} onSave={onSave} onRun={noop} onBack={noop} />,
+    );
+    // Enter 打开参数表单并首次键入。
+    fireEvent.keyDown(screen.getByTestId('wf-node-step_1'), { key: 'Enter' });
+    const input = await screen.findByLabelText('note');
+    fireEvent.change(input, { target: { value: '第一次键入' } });
+    // 保存发出（未决）→ 完成回调到达前再次键入。
+    fireEvent.click(screen.getByTestId('workflow-editor-save'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    fireEvent.change(input, { target: { value: '保存期间键入' } });
+    // 服务端返回（宿主 setEditorWorkflow → 新 workflow prop）。
+    resolveSave(true);
+    rerender(
+      <WorkflowEditorPanel
+        workflow={makeWorkflow({ version: 2 })}
+        onSave={onSave}
+        onRun={noop}
+        onBack={noop}
+      />,
+    );
+    // 键入保留（不被服务端副本冲掉），版本显示随宿主更新。
+    expect(screen.getByLabelText('note')).toHaveValue('保存期间键入');
+    expect(screen.getByText('v2')).toBeInTheDocument();
+  });
+
+  it('⑨ P3-4 画布节点为 role=switch + aria-checked（选中态切换语义）', () => {
+    render(
+      <WorkflowEditorPanel workflow={makeWorkflow()} onSave={noop} onRun={noop} onBack={noop} />,
+    );
+    const node = screen.getByTestId('wf-node-step_1');
+    expect(node).toHaveAttribute('role', 'switch');
+    expect(node).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(node);
+    expect(node).toHaveAttribute('aria-checked', 'true');
+    expect(node).not.toHaveAttribute('aria-pressed');
+  });
+
+  it('⑩ P3-5 条件保存：revisions 端点携带 base_revision；409 冲突提示渲染', async () => {
+    mockApiFetch.mockResolvedValue({
+      id: 'wf_1', project_id: 'proj_1', name: 'x', description: null, version: 2,
+      graph_spec: { steps: [] }, inputs_schema: {}, created_from_session: null,
+    });
+    await saveWorkflowRevision('proj_1', 'wf_1', { name: 'n' }, 1);
+    const [path, init] = mockApiFetch.mock.calls[0];
+    expect(path).toBe('/api/v1/projects/proj_1/workflows/wf_1/revisions');
+    expect(init?.method).toBe('POST');
+    expect((init?.body as { base_revision: number }).base_revision).toBe(1);
+
+    render(
+      <WorkflowEditorPanel
+        workflow={makeWorkflow()}
+        onSave={noop}
+        onRun={noop}
+        onBack={noop}
+        saveConflict
+      />,
+    );
+    const conflict = screen.getByTestId('workflow-editor-conflict');
+    expect(conflict).toHaveAttribute('role', 'alert');
+    expect(conflict).toHaveTextContent(defaultTranslator('workflowEditor.saveConflict'));
+  });
+
+  it('⑪ P3-1 保存进行中（saveBusy）参数输入禁用', () => {
+    render(
+      <WorkflowEditorPanel
+        workflow={makeWorkflow()}
+        saveBusy
+        onSave={noop}
+        onRun={noop}
+        onBack={noop}
+      />,
+    );
+    fireEvent.keyDown(screen.getByTestId('wf-node-step_1'), { key: 'Enter' });
+    expect(screen.getByLabelText('note')).toBeDisabled();
   });
 });

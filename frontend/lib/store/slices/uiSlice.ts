@@ -188,7 +188,12 @@ export const createUiSlice: StateCreator<HudState, [], [], Partial<HudState>> = 
   activeProjectId: null as string | null,
   setActiveProjectId: (projectId) => set({ activeProjectId: projectId }),
   // ADR-0317: 「固化为工作流」桥（一次性消费，workspace hook 读后即清）。
-  workflowEditorRequest: null as { projectId: string; workflowId: string } | null,
+  // ADR-0324 P3-2: 请求带 issuedAt，消费方对超龄请求只清不消费（TTL 15s）。
+  workflowEditorRequest: null as {
+    projectId: string;
+    workflowId: string;
+    issuedAt: number;
+  } | null,
   setWorkflowEditorRequest: (request) => set({ workflowEditorRequest: request }),
 
   /* ─── v2 Panel Visibility ─── */
