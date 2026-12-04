@@ -17,11 +17,18 @@
  * **公共契约不变**：
  *   - `useHudStore`、`HudState` 等类型导出保持原样（TaskStep/TaskState 已随
  *     死代码 chat-task 跟踪器一并移除，见 ADR-0022）
- *   - persist key、partialize 字段集合保持原样
+ *   - persist partialize 字段集合保持原样；account-bound 字段按 userId 分键
  */
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { PERSIST_KEY } from './persist-key';
+import {
+  ACCOUNT_PERSIST_KEYS,
+  ANONYMOUS_PERSIST_USER,
+  APPEARANCE_PERSIST_KEYS,
+  PERSIST_KEY,
+  accountPersistKey,
+} from './persist-key';
+import { getAuthUser, subscribeAuth } from '../auth/tokenStore';
 
 import type { HudState } from './hud-types';
 import { createLayersSlice } from './slices/layersSlice';
@@ -89,16 +96,153 @@ function readBrowserStorage(): Storage | null {
   }
 }
 
+type PersistBlob = { state: Record<string, unknown>; version?: number };
+
+function persistUserId(): string {
+  try {
+    return getAuthUser()?.id ?? ANONYMOUS_PERSIST_USER;
+  } catch {
+    // Auth store absent or not yet initialized (partial test doubles, SSR):
+    // fall back to the anonymous persistence scope instead of failing import.
+    return ANONYMOUS_PERSIST_USER;
+  }
+}
+
+function parsePersistBlob(raw: string | null): PersistBlob | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { state?: unknown; version?: number };
+    const state = parsed?.state;
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      return { state: {}, version: parsed?.version };
+    }
+    return { state: state as Record<string, unknown>, version: parsed.version };
+  } catch {
+    return null;
+  }
+}
+
+function pickState(
+  state: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (key in state) out[key] = state[key];
+  }
+  return out;
+}
+
+function cloneJson<T>(value: T): T {
+  return value === undefined ? value : JSON.parse(JSON.stringify(value)) as T;
+}
+
 const gatedStorage = {
-  getItem: (name: string) => readBrowserStorage()?.getItem(name) ?? null,
-  setItem: (name: string, value: string) => {
-    if (!persistWritesEnabled) return;
-    readBrowserStorage()?.setItem(name, value);
+  getItem: (_name: string) => {
+    const storage = readBrowserStorage();
+    if (!storage) return null;
+    const appearance = parsePersistBlob(storage.getItem(PERSIST_KEY));
+    const scoped = parsePersistBlob(storage.getItem(accountPersistKey(persistUserId())));
+    if (!appearance && !scoped) return null;
+    const accountState = scoped?.state
+      ?? (appearance ? pickState(appearance.state, ACCOUNT_PERSIST_KEYS) : {});
+    const appearanceState = appearance
+      ? pickState(appearance.state, APPEARANCE_PERSIST_KEYS)
+      : {};
+    return JSON.stringify({
+      state: { ...accountState, ...appearanceState },
+      version: scoped?.version ?? appearance?.version ?? 0,
+    });
   },
-  removeItem: (name: string) => {
-    readBrowserStorage()?.removeItem(name);
+  setItem: (_name: string, value: string) => {
+    if (!persistWritesEnabled) return;
+    const storage = readBrowserStorage();
+    if (!storage) return;
+    const parsed = parsePersistBlob(value) ?? { state: {}, version: 0 };
+    const prevAppearance = parsePersistBlob(storage.getItem(PERSIST_KEY));
+    const appearanceState = {
+      ...pickState(prevAppearance?.state ?? {}, APPEARANCE_PERSIST_KEYS),
+      ...pickState(parsed.state, APPEARANCE_PERSIST_KEYS),
+    };
+    storage.setItem(PERSIST_KEY, JSON.stringify({
+      state: appearanceState,
+      version: parsed.version ?? prevAppearance?.version ?? 0,
+    }));
+    storage.setItem(accountPersistKey(persistUserId()), JSON.stringify({
+      state: pickState(parsed.state, ACCOUNT_PERSIST_KEYS),
+      version: parsed.version ?? 0,
+    }));
+  },
+  removeItem: (_name: string) => {
+    const storage = readBrowserStorage();
+    if (!storage) return;
+    storage.removeItem(accountPersistKey(persistUserId()));
   },
 };
+
+function resetAccountBoundHudState(): void {
+  const initial = useHudStore.getInitialState();
+  const reset: Record<string, unknown> = {};
+  for (const key of ACCOUNT_PERSIST_KEYS) {
+    reset[key] = cloneJson(initial[key]);
+  }
+  useHudStore.setState(reset as Partial<typeof initial>);
+}
+
+function claimAnonymousSettingsIfNeeded(prevUserId: string, nextUserId: string): void {
+  if (prevUserId !== ANONYMOUS_PERSIST_USER || nextUserId === ANONYMOUS_PERSIST_USER) return;
+  const storage = readBrowserStorage();
+  if (!storage) return;
+  const prevKey = accountPersistKey(prevUserId);
+  const nextKey = accountPersistKey(nextUserId);
+  if (storage.getItem(nextKey) || !storage.getItem(prevKey)) return;
+  // First login after anonymous (or legacy) use: move, do not copy, so the
+  // next account cannot inherit the previous session's settings.
+  storage.setItem(nextKey, storage.getItem(prevKey)!);
+  storage.removeItem(prevKey);
+}
+
+let lastHudPersistUserId = persistUserId();
+
+/**
+ * F-FE-04: on logout / account switch, drop account-bound HUD settings from
+ * memory and rehydrate the incoming identity's scoped key. theme / fontSize /
+ * accentColor stay on the unscoped appearance key.
+ */
+export async function syncHudStoreToAuthIdentity(nextUserId: string = persistUserId()): Promise<void> {
+  if (nextUserId === lastHudPersistUserId) return;
+  const prevUserId = lastHudPersistUserId;
+  lastHudPersistUserId = nextUserId;
+  const writesWereEnabled = persistWritesEnabled;
+  disableHudPersistWrites();
+  try {
+    claimAnonymousSettingsIfNeeded(prevUserId, nextUserId);
+    resetAccountBoundHudState();
+    await useHudStore.persist.rehydrate();
+  } finally {
+    if (writesWereEnabled) enableHudPersistWrites();
+  }
+}
+
+let hudIdentitySyncInFlight: Promise<void> = Promise.resolve();
+
+/** Settle in-flight identity sync (tests). */
+export function whenHudAuthIdentitySyncSettled(): Promise<void> {
+  return hudIdentitySyncInFlight;
+}
+
+if (typeof window !== 'undefined') {
+  try {
+    subscribeAuth(() => {
+      const targetUserId = persistUserId();
+      hudIdentitySyncInFlight = hudIdentitySyncInFlight
+        .then(() => syncHudStoreToAuthIdentity(targetUserId), () => syncHudStoreToAuthIdentity(targetUserId));
+    });
+  } catch {
+    // Partial test doubles may omit subscribeAuth; identity sync is best-effort.
+  }
+}
+
 
 export const useHudStore = create<HudState>()(
   persist(

@@ -1,6 +1,13 @@
 {
   "generatedFiles": {
     "title": "生成的文件",
+    "members": "{name} 的成员",
+    "version": "版本 r{n}",
+    "expand": "展开成员",
+    "collapse": "收起成员",
+    "membersError": "成员列表加载失败",
+    "membersEmpty": "此处暂无可列出的成员",
+    "membersLoading": "正在加载成员…",
     "back": "返回聊天",
     "refresh": "刷新文件列表",
     "search": "搜索文件名",
@@ -26,8 +33,37 @@
       "export": "地图导出",
       "report": "报告",
       "chat": "聊天",
-      "delivery": "数据交付"
-    }
+      "delivery": "数据交付",
+      "georef": "地理配准",
+      "brief": "简报专报"
+    ,
+      "atlas": "图册",
+      "temporal": "时序动画",
+      "batch": "批量分析"},
+    "status": {
+      "ready": "就绪",
+      "pending": "生成中",
+      "verifying": "校验中",
+      "failed": "生成失败",
+      "cancelled": "已取消",
+      "expired": "已过期",
+      "superseded": "已被新版本取代",
+      "stale": "已陈旧（可能有新版本）",
+      "corrupt": "文件损坏",
+      "unavailable": "文件缺失",
+      "unknown": "状态未知"
+    },
+    "batchDownload": "打包下载 {count} 个文件",
+    "batchClear": "取消选择",
+    "batchBusy": "正在打包…",
+    "batchNone": "所选文件均不可收取，请逐个下载。",
+    "batchError": "打包下载失败，请重试。",
+    "batchSelect": "选择 {name}",
+    "downloadStarted": "已开始下载 {name}",
+    "authRequired": "请先登录或重新打开会话后再试。",
+    "batchPartial": "已打包，{count} 个文件未入包（无权或不可收取）。",
+    "batchOmitted": "所选文件总大小超限，未打包；请分批下载。",
+    "batchArchive": "收取包"
   },
   "welcome": "你好！我是 GeoAgent。\n\n我感知地图、分析空间、生成洞察——地图上的一切都是我的一部分。",
   "authImageFailed": "图片加载失败（请先登录后重试）",
@@ -118,7 +154,10 @@
     "revise": "修改",
     "cancel": "取消",
     "nameSeparator": "、",
-    "execute": "执行计划"
+    "execute": "执行计划",
+    "solidify": "固化为工作流",
+    "solidifyBusy": "编译中…",
+    "solidifyFailed": "固化为工作流失败：该会话没有可编译的成功工具调用，请稍后重试"
   },
   "clarify": {
     "title": "需要确认",
@@ -225,7 +264,9 @@
     "rowDetailsAria": "{tool} 详细信息",
     "viewRunAria": "在 ModelOps 面板查看运行 {runId}",
     "copyToClipboard": "复制到剪贴板",
-    "copiedToClipboard": "已复制到剪贴板"
+    "copiedToClipboard": "已复制到剪贴板",
+    "nestedCalls": "个子调用",
+    "nestedCallsAria": "包含 {count} 个嵌套子调用"
   },
   "toolNames": {
     "queryOsmPoi": "POI 查询",
@@ -487,6 +528,24 @@
     "decisionNotLive": "权威源已失效",
     "estimateNote": "tokens 为渲染估算，不是供应商计费。",
     "historyNote": "清单为本轮新装配范围；不代表模型完整读过的全部上下文，也不从历史中移除内容。"
+  },
+  "continuation": {
+    "title": "续作位置 · 已完成 {done} · 待执行 {pending} · 需重验 {reval} · 不可恢复 {lost}",
+    "needsAttention": "有需要重新验证的内容",
+    "revalidate": "重新验证",
+    "revalidating": "验证中…",
+    "revalidateAria": "重新验证续作检查点与世界状态",
+    "completedAria": "已完成步骤",
+    "pendingAria": "待执行步骤",
+    "moreCount": "…还有 {n} 项",
+    "needsRevalidation": "{n} 个数据引用需要重新验证",
+    "unrecoverable": "{n} 项权威缺席，无法恢复",
+    "nextHint": "下一步候选：{next}",
+    "windowUnknown": "Provider 上下文窗口未知（保守估算 8k）",
+    "mapVerdict": "地图状态再验证：{verdict}",
+    "locksLost": "{n} 个用户锁已失效",
+    "planSummary": "计划：可续 {resume} · 需重规划 {replan}",
+    "planNotExecution": "计划是建议，继续工作请在对话中推进"
   },
   "sources": {
     "label": "会话资料选择",

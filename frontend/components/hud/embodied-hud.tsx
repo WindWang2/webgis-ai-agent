@@ -144,6 +144,10 @@ export function EmbodiedHud() {
       {/* DOCKED HEADER (Thin Telemetry Stripe)
           整条鼠标点击可开合；键盘等效操作在右侧 chevron 按钮上
           （避免 button-in-button 的嵌套交互违规）。 */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events --
+          开合的键盘等效已刻意放在子 chevron 按钮（见上注释，button-in-button
+          反而违规）；telemetry 条本体不可聚焦，元素级 handler 是死代码
+          （jsx-a11y 恢复，P2 2026-12-03）。 */}
       <div
         onClick={() => setHudOpen(!hudOpen)}
         className="flex cursor-pointer select-none items-center px-3"
@@ -198,7 +202,13 @@ export function EmbodiedHud() {
         <div className="flex-1" />
 
         {/* Right Buttons */}
-        <div className="flex shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="flex shrink-0 items-center gap-2"
+          onClick={(e) => e.stopPropagation()}
+          // 与 onClick 对称的冒泡阻断（jsx-a11y 恢复，P2 2026-12-03）：按钮
+          // 行内 Enter/Space 不得冒泡回 telemetry 条触发开合。
+          onKeyDown={(e) => e.stopPropagation()}
+        >
           {/* V7 Phase F：执行详情面板开关（停靠右侧区；Agent 执行可观察）。 */}
           <button
             type="button"

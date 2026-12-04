@@ -73,12 +73,19 @@ def _source_refs(mapspec: Any) -> List[str]:
     return out[:_MAX_SOURCE_REFS]
 
 
-def _receipt(revision: int, filename: str, fmt: str) -> Dict[str, Any]:
+def _receipt(revision: int, filename: str, fmt: str,
+             vector: bool = False) -> Dict[str, Any]:
     return {
         "format": fmt,
         "revision": str(int(revision or 0)),
         "created_at": time.time(),
         "filename": str(filename)[:96],
+        # GOAL-20261128-03（加性键，向后兼容）：链身份 —— 真矢量链
+        # （vector-pdf / mixed publication）为 True；浏览器 canvas 位图
+        # 链为 False。验收投影据此区分 vector_pdf/browser_svg 升级路径
+        # （canvas 位图 PDF/SVG 不得冒充矢量条目证据）。旧回执无此键
+        # → falsy → 不升矢量条目（fail-closed，诚实 unknown/degraded）。
+        "vector": bool(vector),
     }
 
 
@@ -239,10 +246,15 @@ async def record_export_lineage(
         async with session_lock_registry.lock(session_id, fail_on_degraded=True) as lock:
             if not lock.lost:
                 fresh = await load_session_plan(session_id)
-                if fresh is not None and isinstance(fresh.gis_chapter, dict):
+                if fresh is not None:
+                    # GOAL-20261129-04 加性：信封在而章节缺席（空会话）→
+                    # 初始化空容器承载回执（不加性初始化时空会话的导出
+                    # 永远不落 receipt —— 修复面/终验证据随之永久缺失）。
+                    if not isinstance(fresh.gis_chapter, dict):
+                        fresh.gis_chapter = {}
                     fresh.gis_chapter["export_receipts"] = _merge_receipts(
                         fresh.gis_chapter.get("export_receipts"),
-                        _receipt(revision, filename, fmt),
+                        _receipt(revision, filename, fmt, vector=vector),
                     )
                     await save_session_plan(fresh)
                     receipt_recorded = True

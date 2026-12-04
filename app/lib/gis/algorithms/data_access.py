@@ -318,6 +318,43 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
             conformance_tests=["tests/unit/gis/test_native_surface_bindings.py::test_native_surface_binding_contract",
                 "tests/unit/test_layer_browse_tools.py::test_feature_detail_native_and_positional_namespaces"],
         ),
+        # ── GOAL-20261129-02：可复用空间查询视图 ────────────────────────
+        AlgorithmDescriptor(
+            id="spatial_query_view.query", priority=40, name="空间查询视图定义与预览",
+            category="data_access",
+            capabilities=["spatial_query_views"],
+            tool_candidates=["webgis_query_view_inspect", "webgis_query_view_plan",
+                             "webgis_query_view_preview", "webgis_query_view_views",
+                             "webgis_query_view_preview_diff"],
+            deterministic=True, preferred_execution_policy="ASYNC",
+            crs_class="GEOGRAPHIC_OK", algorithm_family="data_access",
+            random_seed_policy="deterministic",
+            assumptions=["属性谓词复用 feature_pages 闭词表 AST；空间谓词为"
+                         "精确子集（within/intersects/touches/distance_within）",
+                         "bbox 仅预筛（保守超集披露）；distance 在显式 UTM 投影"
+                         "平面取米"],
+            limitations=["total_matching 仅在可证时非 null；无效几何单列"
+                         "invalid_geometry 绝不静默；反经线按平面语义（编译面披露）"],
+            conformance_tests=["tests/unit/test_spatial_query_views_contract.py",
+                "tests/unit/test_spatial_query_views_execute.py"],
+        ),
+        AlgorithmDescriptor(
+            id="spatial_query_view.persist", priority=50, name="空间查询视图持久化与物化",
+            category="data_access",
+            capabilities=["spatial_query_views"],
+            tool_candidates=["webgis_query_view_save", "webgis_query_view_delete",
+                             "webgis_query_view_materialize",
+                             "webgis_query_view_apply"],
+            deterministic=True, preferred_execution_policy="ASYNC",
+            crs_class="LOCAL_METRIC_REQUIRED", algorithm_family="data_access",
+            random_seed_policy="deterministic",
+            assumptions=["命名视图持久化（revision CAS + 源锚）；物化 = 新派生"
+                         " ref（源永不改写，同定义+参数+源版本幂等）；上图走"
+                         " MapSpec CAS"],
+            limitations=["源前进 → typed stale 显式确认（confirm_stale）才切换；"
+                         "未确认预览绝不落层"],
+            conformance_tests=["tests/integration/test_sqv_service_journey.py"],
+        ),
         AlgorithmDescriptor(
             id="spatial.semantics.inspect", priority=10, name="空间语义契约检视", category="data_access",
             capabilities=["spatial_semantics"], tool_candidates=["inspect_spatial_semantics"],

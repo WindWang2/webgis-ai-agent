@@ -131,12 +131,11 @@ class Settings(BaseSettings):
 
     # JWT
     JWT_SECRET_KEY: str = ""
-    # audit ISSUE-005（#1377）：legacy token（无 type/ver claim）的 sunset
-    # 开关。默认 False 保留 back-compat（旧 token 视为 access/ver=0）；
-    # 确认存量 token 全部刷新后（auth_jwt_legacy_accepted_total 归零）
-    # 置 True —— 之后无 type/ver claim 的 token 一律 401，ver 吊销对
-    # 存量旧 token 也即时生效。
-    JWT_REJECT_LEGACY_TOKENS: bool = False
+    # audit ISSUE-005（#1377）/ F-SEC-06：legacy token（无 type/ver claim）
+    # 的 sunset 开关。默认 True：无 type/ver 的旧 token 一律 401，ver 吊销
+    # 即时生效。本地/测试可显式设 false 以演练 back-compat；已部署环境应
+    # 保持默认。当前签发路径均写入 type+ver（access TTL 30min）。
+    JWT_REJECT_LEGACY_TOKENS: bool = True
 
     # /metrics Bearer 门禁 token（app/main.py 的 _require_metrics_token 消费）。
     # issue #1673（SEC-01）：登记为 Settings 字段以便启动期熵闸校验 ——
@@ -579,11 +578,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_cors_origins(self) -> "Settings":
-        """生产环境禁止 CORS_ORIGINS=['*']：与 allow_credentials=True 组合
-        会把任意来源都视为可信凭证调用方，等同于关闭同源保护。"""
-        if self.is_production() and "*" in self.CORS_ORIGINS:
+        """已部署环境禁止 CORS_ORIGINS=['*']：与 allow_credentials=True 组合
+        会把任意来源都视为可信凭证调用方，等同于关闭同源保护。
+        staging 与 production 同一口径（F-SEC-06）。"""
+        if self.is_deployed_environment() and "*" in self.CORS_ORIGINS:
             raise RuntimeError(
-                "CORS_ORIGINS=['*'] is not allowed in production. "
+                "CORS_ORIGINS=['*'] is not allowed in production or staging. "
                 'Set an explicit JSON allow-list (e.g. CORS_ORIGINS=["https://your.app"]).'
             )
         return self
@@ -756,15 +756,16 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_allow_public_register_prod(self) -> "Settings":
-        """E-9（#900）：安全开关终审 —— 生产禁止开放注册。
+        """E-9（#900）/ F-SEC-06：安全开关终审 —— 已部署环境禁止开放注册。
 
         独立且最后定义的 validator（pydantic 按定义顺序执行）：确保
-        CORS/AUTH_DISABLED 等既有生产检查先有机会报出它们更具体的错误，
-        本守卫只兜"其余全合法但开放注册"的组合。
+        CORS/AUTH_DISABLED 等既有检查先有机会报出它们更具体的错误，
+        本守卫只兜"其余全合法但开放注册"的组合。staging 与 production
+        同一口径，避免自助注册 viewer 叠加上未强制的写 scope。
         """
-        if self.ALLOW_PUBLIC_REGISTER and self.is_production():
+        if self.ALLOW_PUBLIC_REGISTER and self.is_deployed_environment():
             raise RuntimeError(
-                "ALLOW_PUBLIC_REGISTER=true is forbidden in production "
+                "ALLOW_PUBLIC_REGISTER=true is forbidden in production or staging "
                 "(use manage.py create-admin instead)"
             )
         return self

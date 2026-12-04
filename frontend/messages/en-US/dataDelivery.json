@@ -38,6 +38,7 @@
   "mixedGeometry": "mixed geometry",
   "crsUnknown": "unknown",
   "revision": "rev",
+  "presetScopeDefaultNote": "Scope preset from the attribute table (selected rows / filtered rows) — format and CRS remain adjustable",
   "blockingTitle": "Blocking issues (resolve first)",
   "lossesTitle": "Format losses & downgrades",
   "noLosses": "No format losses detected",

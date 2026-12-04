@@ -38,7 +38,7 @@ RUN pnpm run build
 # Stage 3: Backend Dependencies
 # 与 .python-version / requirements.lock 的 3.12 基线一致；运行时 GDAL 包名
 # 属于 bookworm，不能使用会漂移到 trixie 的通用 slim tag。
-FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS backend-deps
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS backend-deps
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libexpat1 libgdal-dev gdal-bin libgeos-dev libproj-dev \
@@ -52,7 +52,7 @@ ARG PIP_INDEX_URL=https://pypi.org/simple
 RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} -r requirements.lock
 
 # Stage 4: Backend Builder (carries deps + app code)
-FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS backend-builder
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS backend-builder
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libexpat1 libgdal-dev gdal-bin libgeos-dev libproj-dev \
@@ -82,12 +82,12 @@ COPY --from=pi-builder /app/vendor/pi/node_modules/jiti ./vendor/pi/node_modules
 # 基线；alpine 的 musl 二进制不可用）只复制 node 单二进制 —— 运行时只需
 # `node server.js` 与 Pi RPC 的 `node rpc-entry.js`，npm/corepack 不入
 # 镜像以控制体积。digest 与 Dockerfile.prod 的 node-runtime 阶段一致。
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS node-runtime
+FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS node-runtime
 
 # Stage 4c: Pi RPC runtime builder（ADR-0282；同 Dockerfile.prod 的
 # pi-builder —— bundle 及其锁定的 jiti 扩展加载器；backend-builder（compose api 目标）
 # 与 runner 两个消费者都复制该目录）。
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS pi-builder
+FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS pi-builder
 WORKDIR /app
 COPY vendor/pi/package.json vendor/pi/package-lock.json ./vendor/pi/
 RUN cd vendor/pi && npm ci --no-audit --no-fund && rm -rf node_modules
@@ -109,7 +109,7 @@ RUN cd vendor/pi && npm ci --no-audit --no-fund && npm run build \
     && cat .build-manifest.json
 
 # Stage 5: Runner
-FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS runner
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production

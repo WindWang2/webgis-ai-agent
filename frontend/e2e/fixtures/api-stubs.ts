@@ -191,10 +191,55 @@ export class JourneyWorld {
     },
   };
   exports: Array<{ url: string; filename: string }> = [];
+  /** Stateful generated-files catalogue behind /files/sessions (GOAL-20261130-02). */
+  generatedFiles: Array<Record<string, unknown>> = [
+    { id: 'ref:export/journey-export.png', name: 'journey-export.png', format: 'png',
+      source: 'export', created_at: 1_700_000_000, status: 'ready',
+      size_bytes: 4 * 1024 * 1024, media_type: 'image/png', progress: null,
+      download_url: '/api/v1/export/download/journey-export.png' },
+    { id: 'delivery:71:city-71.csv', name: 'city-71.csv', format: 'csv',
+      source: 'delivery', created_at: 1_700_000_100, status: 'ready',
+      size_bytes: 48 * 1024 * 1024, media_type: 'text/csv; charset=utf-8', progress: null,
+      download_url: '/api/v1/data-delivery/jobs/71/download?member=city-71.csv' },
+    { id: 'delivery:72', name: 'big-delivery', format: 'gpkg',
+      source: 'delivery', created_at: 1_700_000_200, status: 'pending',
+      size_bytes: null, media_type: 'application/geopackage+sqlite3', progress: 40 },
+    // GOAL-20261201-04：batch 组行（成员经 /files/detail 展开）。
+    { id: 'batch:91', name: 'suitability-batch', format: '', source: 'batch',
+      created_at: 1_700_000_250, status: 'ready', size_bytes: null,
+      media_type: null, progress: null, download_url: null },
+  ];
+  /** Group detail behind /files/detail (GOAL-20261201-04). */
+  generatedFileDetails: Record<string, Record<string, unknown>> = {
+    'batch:91': {
+      id: 'batch:91', name: 'suitability-batch', format: '', source: 'batch',
+      media_type: null, created_at: 1_700_000_250, download_url: null,
+      lifecycle: { status: 'ready', progress: null, progress_message: null, error_code: null },
+      evidence: { attestation: 'stat_only', size_bytes: null, sha256: null },
+      capabilities: { download: true, range_requests: true, native_ticket: true, preview: [] },
+      provenance: { kind: 'batch', authority_id: '91', revision: 2, mapspec_revision: null },
+      members: [
+        { id: 'batch:91:0', name: 'batch-child-raster.png', role: 'data',
+          size_bytes: 1024, sha256: 'b'.repeat(64), media_type: 'image/png',
+          download_url: null, status: 'ready', error_code: null, alias_of: null },
+        { id: 'batch:91:1', name: 'batch-child-map.png', role: 'data',
+          size_bytes: 2048, sha256: null, media_type: 'image/png',
+          download_url: '/api/v1/export/download/batch-child-map.png',
+          status: 'ready', error_code: null, alias_of: null },
+        { id: 'batch:91:2', name: 'failed-child.bin', role: 'data',
+          size_bytes: null, sha256: null, media_type: null,
+          download_url: null, status: 'unavailable', error_code: 'bytes_missing',
+          alias_of: null },
+      ],
+      versions: [],
+    },
+  };
   /** Stateful upload records behind POST /api/v1/upload (#1555 UI upload leg). */
   uploads: Array<Record<string, unknown>> = [];
   /** Stateful project datasets behind attach/list (#1555 UI attach leg). */
   datasets: Array<Record<string, unknown>> = [];
+  /** Stateful named query views behind /query-views (GOAL-20261129-02). */
+  queryViews: Array<Record<string, unknown>> = [];
   /** Request log for contract assertions (method+path), most recent last. */
   requests: Array<{ method: string; path: string }> = [];
   /**
@@ -208,6 +253,12 @@ export class JourneyWorld {
   }> = [];
   situationView: Record<string, unknown> | null = null;
   turnChainView: Record<string, unknown> | null = null;
+  /**
+   * GOAL-20261128-04：视图历史桩状态（GET /view-history 缺省 = 从已捕获
+   * interactionEvents 确定性合成；restore/anchors 请求记录供旅程断言）。
+   */
+  viewHistory: Record<string, unknown> | null = null;
+  viewHistoryRequests: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
   /**
    * G22-P6（恢复可读性）：会话详情 GET 仅在请求方显式带 `?recovery=1` 时
    * 附挂的恢复摘要（recovery-banner 自水合）。默认 null = 不附挂，其它
@@ -581,6 +632,70 @@ export async function installJourneyStubs(page: Page | BrowserContext, world: Jo
         user_explicit: 0, agent_receipts: 0, agent_pending: 0, executed_observed: 0,
       },
     });
+  // ── GOAL-20261128-04：视图历史端点（只读投影 + 锚点 CRUD + 受控恢复）──
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/view-history(\?|$)/, async (_url: URL, method: string) => {
+    world.viewHistoryRequests.push({ method, path: '/view-history' });
+    if (world.viewHistory) return world.viewHistory;
+    // 缺省：从已捕获的 viewport_settled 事件确定性合成（真实上行 → 面板有
+    // 数据；无事件 → 空态）。
+    // 与真实投影同语义：restore 落定不开代（导航不是新观测，P2-6）。
+    const viewports = world.interactionEvents.filter(
+      (e) => e.kind === 'viewport_settled' && e.payload['origin'] !== 'restore');
+    const epochs = viewports.slice(-8).map((e, i) => ({
+      epoch_seq: (viewports.length - Math.min(viewports.length, 8)) + i + 1,
+      origin: (e.payload['origin'] as string) ?? 'user',
+      camera: {
+        center: (e.payload['center'] as number[]) ?? [0, 0],
+        zoom: (e.payload['zoom'] as number) ?? 0,
+      },
+      bounds: (e.payload['bounds'] as number[]) ?? null,
+      crosses_antimeridian: false,
+      map_revision: (e.payload['map_revision'] as number) ?? null,
+      selection_epoch_seq: null,
+      camera_quality: 'ok',
+    }));
+    return {
+      schema_version: 'view_history.v1',
+      session_id: 's-j1',
+      epochs,
+      anchors: [],
+      cursor: null,
+      disclosures: {
+        evicted: 0, skipped_malformed: 0, restore_settlements: 0,
+        corrupt_anchor_entries: [], max_epochs: 8, max_anchors: 12,
+      },
+    };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/view-history\/anchors(\?|$)/, async (_url: URL, method: string, body: string) => {
+    let parsed: Record<string, unknown> = {};
+    try { parsed = JSON.parse(body) as Record<string, unknown>; } catch { /* 空体 */ }
+    world.viewHistoryRequests.push({ method, path: '/view-history/anchors', body: parsed });
+    return {
+      schema_version: 'view_history.v1', saved: true,
+      anchor: {
+        anchor_id: 'vwa-e2e0001', label: String(parsed['label'] ?? ''),
+        note: String(parsed['note'] ?? ''), epoch_seq: 1, map_revision: null,
+      },
+    };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/view-history\/anchors\/[^/]+(\?|$)/, async (_url: URL, method: string) => {
+    world.viewHistoryRequests.push({ method, path: '/view-history/anchors/:id' });
+    return { schema_version: 'view_history.v1', deleted: true, anchor_id: 'vwa-e2e0001' };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/view-history\/restore(\?|$)/, async (_url: URL, method: string, body: string) => {
+    let parsed: Record<string, unknown> = {};
+    try { parsed = JSON.parse(body) as Record<string, unknown>; } catch { /* 空体 */ }
+    world.viewHistoryRequests.push({ method, path: '/view-history/restore', body: parsed });
+    const params = {
+      center: [104.043, 30.642], zoom: 12,
+      bounds: [103.95, 30.55, 104.08, 30.72], view_origin: 'restore',
+    };
+    return {
+      schema_version: 'view_history.v1', epoch_seq: 1, mode: 'view',
+      command: { command: 'set_map_view', params, view_origin: 'restore' },
+      cursor_epoch_seq: 1,
+    };
+  });
   await api(/\/api\/v1\/chat\/sessions\/[^/]+(\?|$)/, async (url: URL) => {
     // G22-P6：?recovery=1 才附挂摘要（默认响应字节不变，与后端路由同语义）。
     if (url.searchParams.get('recovery') === '1' && world.recoverySummary) {
@@ -629,6 +744,97 @@ export async function installJourneyStubs(page: Page | BrowserContext, world: Jo
     jobs: world.jobs,
     has_active: world.jobs.some((j) => j.active),
     poll_after_ms: null,
+  }));
+
+  // ── query views（GOAL-20261129-02：有界 mock 面，状态收敛在 world）──────
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/[^/]+(\?|$)/, async (url, method) => {
+    if (method !== 'DELETE') {
+      return { success: true, view_id: '', deleted: false };
+    }
+    const vid = url.pathname.split('/query-views/')[1]?.split('?')[0];
+    const idx = world.queryViews.findIndex((v) => v['view_id'] === vid);
+    const expected = url.searchParams.get('expected_revision');
+    if (!expected) {
+      return { success: false, error: 'bad_param', message: 'expected_revision required' };
+    }
+    if (idx >= 0) {
+      world.queryViews.splice(idx, 1);
+    }
+    return { success: true, deleted: true, view_id: vid };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/inspect(\?|$)/, async () => ({
+    success: true,
+    source_ref: 'ref:sqvfc-mock',
+    content_revision: 1,
+    feature_count: 4,
+    fields: { 学生数: 'number', 类型: 'string', 名称: 'string' },
+  }));
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/preview(\?|$)/, async (_url, _method, body) => {
+    const parsed = JSON.parse(body || '{}') as { definition?: string };
+    let def: Record<string, unknown> = {};
+    try { def = JSON.parse(parsed.definition ?? '{}') as Record<string, unknown>; } catch { /* typed 422 面走 error 分支 */ }
+    return {
+      success: true,
+      source_ref: def['source_ref'] ?? 'ref:sqvfc-mock',
+      source_revision: 1,
+      fingerprint: 'fp-mock00000000001',
+      features: [{ type: 'Feature', properties: { _wfid: 'w-1', 名称: '一小' } }],
+      pagination: { next_cursor: null, returned: 1, limit: 10 },
+      evidence: { matched: 1, scanned: 4, invalid_geometry: 0, prefilter_rejected: 0 },
+      total_matching: 1,
+      total_exact: true,
+    };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views(\?|$)/, async (_url, method, body) => {
+    if (method === 'GET') {
+      return { success: true, views: world.queryViews, count: world.queryViews.length };
+    }
+    if (method === 'POST') {
+      const parsed = JSON.parse(body || '{}') as Record<string, unknown>;
+      const row = {
+        view_id: 'v-' + (world.queryViews.length + 1),
+        title: (parsed['title'] as string) || '',
+        status: 'draft',
+        revision: 1,
+        definition_digest: 'dd-mock',
+        fingerprint: 'fp-mock00000000002',
+        source_ref: 'ref:sqvfc-mock',
+        source_revision: 1,
+        snapshot: null,
+      };
+      world.queryViews.push(row);
+      return { success: true, ...row };
+    }
+    return { success: true, views: [], count: 0 };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/[^/]+\/preview-diff(\?|$)/, async () => ({
+    success: true,
+    stale: false,
+    mutation: 'none',
+    diff: { added_count: 0, removed_count: 0, changed_count: 0, unchanged_count: 1 },
+    compile: { field_eligibility: 'eligible' },
+  }));
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/[^/]+\/materialize(\?|$)/, async (url) => {
+    const vid = url.pathname.split('/query-views/')[1]?.split('/')[0];
+    const row = world.queryViews.find((v) => v['view_id'] === vid);
+    if (row) {
+      row['snapshot'] = { ref_id: 'ref:sqv-mock0001', feature_count: 1, source_revision: 1 };
+    }
+    return {
+      success: true,
+      snapshot_ref: 'ref:sqv-mock0001',
+      feature_count: 1,
+      content_digest: 'cd-mock',
+      idempotent_reuse: false,
+      source_revision: 1,
+    };
+  });
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/query-views\/[^/]+\/apply-layer(\?|$)/, async () => ({
+    success: true,
+    layer_id: 'sqv-v-1',
+    condition_note: '学生数 >= 550 且 范围内',
+    feature_count: 1,
+    snapshot_ref: 'ref:sqv-mock0001',
   }));
 
   // ── layers ───────────────────────────────────────────────────────────────
@@ -786,6 +992,76 @@ export async function installJourneyStubs(page: Page | BrowserContext, world: Jo
     const record = { url: `/api/v1/export/download/${encodeURIComponent(filename)}`, filename };
     world.exports.push(record);
     return record;
+  });
+
+  // ── 生成文件目录（GOAL-20261130-02）：v2 目录 / detail / 票据 / 批量收取 ──
+  // #2289 旧目录端点（面板仍在用；同一世界状态源）。
+  await api(/\/api\/v1\/chat\/sessions\/[^/]+\/generated-files(\?|$)/, async () => ({
+    items: world.generatedFiles,
+  }));
+
+  await api(/\/api\/v1\/files\/sessions\/[^/]+(\?|$)/, async (url) => {
+    // 与后端 paginate 同契约：全量含 pending、稳定排序（newest-first,
+    // id 升序）、页尾项 id 作 next_cursor（R1-C P3：消除宽松分页）。
+    const cursor = url.searchParams.get('cursor');
+    const limit = Number(url.searchParams.get('limit') ?? '0');
+    const ordered = [...world.generatedFiles].sort((a, b) =>
+      (Number(b.created_at ?? 0) - Number(a.created_at ?? 0))
+      || String(a.id).localeCompare(String(b.id)));
+    let start = 0;
+    if (cursor) {
+      const anchor = ordered.findIndex((f) => f.id === cursor);
+      start = anchor >= 0 ? anchor + 1 : ordered.length;
+    }
+    const window = limit > 0 ? ordered.slice(start, start + limit) : ordered.slice(start);
+    const next = limit > 0 && start + window.length < ordered.length
+      ? window[window.length - 1]?.id ?? null
+      : null;
+    return { items: window, meta: limit > 0 ? { next_cursor: next, total_estimate: ordered.length } : null };
+  });
+  await api(/\/api\/v1\/files\/detail(\?|$)/, async (url) => {
+    const detail = world.generatedFileDetails[url.searchParams.get('file_id') ?? ''];
+    if (!detail) {
+      return { __raw: raw(404, 'application/json', JSON.stringify({ detail: 'not found' })) };
+    }
+    return detail;
+  });
+  await api(/\/api\/v1\/files\/download-ticket(\?|$)/, async (_url, method: string, body: string) => {
+    if (method !== 'POST') return { detail: 'method not allowed' };
+    const fileId = JSON.parse(body || '{}').file_id ?? '';
+    let file = world.generatedFiles.find((f) => f.id === fileId);
+    if (!file) {
+      for (const detail of Object.values(world.generatedFileDetails)) {
+        const member = (detail.members as Array<Record<string, unknown>> | undefined)
+          ?.find((m) => m.id === fileId);
+        if (member) { file = member; break; }
+      }
+    }
+    if (!file || file.status === 'pending') return { __raw: raw(404, 'application/json', JSON.stringify({ detail: 'not found' })) };
+    return { ticket_url: `/api/v1/files/download?file_id=${encodeURIComponent(String(file.id))}&binding=u%3Atest&exp=9999999999&sig=stub`,
+             expires_at: 9999999999, filename: file.name, size_bytes: file.size_bytes, range_requests: true };
+  });
+  // 票据/整包兑换端点：原生导航目标（浏览器下载，非 fetch）。
+  await api(/\/api\/v1\/files\/download(\?|$)/, (_url: URL, _method: string, _body: string, origin?: string) => ({
+    __raw: raw(200, 'application/octet-stream', 'STUB-BYTES', origin,
+      { 'Content-Disposition': "attachment; filename*=UTF-8''stub.bin" }),
+  }));
+  await api(/\/api\/v1\/files\/batch-download(\?|$)/, (_url: URL, _method: string, _body: string, origin?: string) => ({
+    __raw: raw(200, 'application/zip', 'STUB-ZIP', origin,
+      { 'Content-Disposition': "attachment; filename*=UTF-8''batch.zip" }),
+  }));
+  await api(/\/api\/v1\/files\/batch-collection(\?|$)/, async (_url, method: string, body: string) => {
+    if (method !== 'POST') return { detail: 'method not allowed' };
+    const ids = (JSON.parse(body || '{}').file_ids ?? []) as string[];
+    const memberPool: Array<Record<string, unknown>> = Object.values(world.generatedFileDetails)
+      .flatMap((d) => ((d.members as Array<Record<string, unknown>> | undefined) ?? []));
+    const accepted = [...world.generatedFiles, ...memberPool]
+      .filter((f) => ids.includes(String(f.id)) && f.status === 'ready');
+    if (!accepted.length) return { accepted: [], rejected: ids.map((id) => ({ file_id: id, ok: false, error: 'not_found' })), total_bytes: 0 };
+    return { accepted: accepted.map((f) => ({ file_id: f.id, ok: true, size_bytes: f.size_bytes })),
+             rejected: [], total_bytes: accepted.reduce((acc, f) => acc + Number(f.size_bytes ?? 0), 0),
+             archive_url: '/api/v1/files/batch-download?file_id=batch_stub.zip&binding=u%3Atest&exp=9999999999&sig=stub',
+             archive_expires_at: 9999999999 };
   });
 
   // ── design specs / map series（WP4 制图规范与系列；契约形状见

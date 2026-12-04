@@ -72,8 +72,11 @@ from app.lib.cartography.label_field_guard import (
 from app.lib.cartography.label_field_guard import (
     inline_source_field_set as _inline_source_field_set,
 )
+from app.lib.cartography.font_metrics import get_bundled_font_profile
 from app.lib.cartography.label_typography import (
+    measure_label_layout,
     wrap_label_multilingual as _wrap_label_multilingual,
+    wrap_label_text_layout,
 )
 from app.lib.cartography.render_scene import (
     MAX_LEGEND_ITEMS_PER_BOX as _MAX_LEGEND_ITEMS_PER_BOX,
@@ -224,6 +227,11 @@ DEFAULT_MAX_FEATURES = TIER_EXPORT_FEATURES
 DEFAULT_EXPORT_TIMEOUT_MS = 30000.0
 #: 单标签字符上限（label engine 契约常量再导出 —— 本编译器截断口径）。
 MAX_SVG_LABEL_CHARS = _MAX_SVG_LABEL_CHARS
+
+#: P3：哨兵 hillshade 绑定（mode="hillshade-unavailable"）可携带的精确
+#: 披露码（词表注册码，冻结面裁决后经 sentinel["disclosure"] 发射）。
+#: 无哨兵时 hillshade 层走既有 hillshade_not_vectorizable（字节不变）。
+_HILLSHADE_SENTINEL_DISCLOSURE_CODES = ("hillshade_dem_missing",)
 
 
 @dataclass
@@ -662,6 +670,9 @@ def _render_authored_chrome(
                 float(box.get("y") or 0.0) + float(box.get("height") or 0.0) * 0.6,
                 eff, float(rect.get("width") or canvas_w),
                 target_px=mm_to_canvas_units(30.0, dpi),
+                font_family=str(draw.get("font_family") or "sans-serif"),
+                font_size=float(draw.get("font_size_units") or 10.0),
+                font_weight=str(draw.get("font_weight") or "600"),
             )
         elif kind == "north_arrow":
             box = draw.get("box") or {}
@@ -669,6 +680,9 @@ def _render_authored_chrome(
                 float(box.get("x") or 0.0) + float(box.get("width") or 0.0) / 2.0,
                 float(box.get("y") or 0.0) + float(box.get("height") or 0.0) / 2.0,
                 bearing=_view_bearing(mapspec),
+                font_family=str(draw.get("font_family") or "sans-serif"),
+                font_size=float(draw.get("font_size_units") or 12.0),
+                font_weight=str(draw.get("font_weight") or "bold"),
             )
         elif kind == "graticule":
             fragment = _render_graticule(geo_bounds, project, lines=6)
@@ -1690,6 +1704,9 @@ def compile_mapspec_to_svg_detailed(
     _layout_cfg = mapspec.get("layout") if isinstance(mapspec, dict) else None
     _labels_cfg = _layout_cfg.get("labels") if isinstance(_layout_cfg, dict) else None
     collision_mode = isinstance(_labels_cfg, dict) and _labels_cfg.get("collision") == "deterministic"
+    # G34 纸面路径固定使用 vendored 字体；只有 opt-in print_layout 才启用实测
+    # 标签度量，legacy 导出继续走冻结的 estimate golden。
+    _measured_font_profile = get_bundled_font_profile() if print_layout else None
     # G16（v2.1 additive）：geometry_v1 = 带身份线/面边界/circle/禁入面/
     # 页面组件障碍 + 公平预算交错 + 自身墨迹豁免；缺省 circles_legacy
     # 行为逐字节不变（新规则只在显式声明下生效）。
@@ -1904,6 +1921,31 @@ def compile_mapspec_to_svg_detailed(
             min_x, max_x = -180.0, 180.0
             min_y, max_y = -80.0, 80.0
 
+        # P3：零宽/退化视图（单点要素 + 栅格 DEM 的合成文档）会让晕渲
+        # 窗口渲染 typed 失败（0 宽画布）。合并首个声明了有效 bounds 的
+        # raster-dem 源（MapSpec 源级 bounds 证据）—— 只在退化时兜底且
+        # **仅 raster-dem**：numeric_raster 的退化视图语义由既有测试锁定
+        # （窗口失败诚实披露，见 test_window_failure_disclosed_*），不得
+        # 改变；非退化视图字节不变。
+        if max_x <= min_x or max_y <= min_y:
+            for _sid in rendered_source_ids:
+                _sb_src = sources.get(_sid) if isinstance(sources, dict) else None
+                if not isinstance(_sb_src, dict) \
+                        or str(_sb_src.get("type") or "") != "raster-dem":
+                    continue
+                _sb = _sb_src.get("bounds")
+                if not isinstance(_sb, (list, tuple)) or len(_sb) != 4:
+                    continue
+                try:
+                    _sb_vals = [float(v) for v in _sb]
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if all(_math.isfinite(v) for v in _sb_vals) \
+                        and _sb_vals[2] > _sb_vals[0] and _sb_vals[3] > _sb_vals[1]:
+                    min_x, min_y = _sb_vals[0], _sb_vals[1]
+                    max_x, max_y = _sb_vals[2], _sb_vals[3]
+                    break
+
         # W9：显式 bounds（frame extent/view 覆写；publication 帧几何）。
         # additive —— 缺省 None 保持自动范围语义不变。
         if isinstance(bounds, (list, tuple)) and len(bounds) == 4:
@@ -2043,6 +2085,11 @@ def compile_mapspec_to_svg_detailed(
             )
 
             lid = str(layer.get("id") or "")
+            # P3：mode 分派 —— hillshade 绑定走 Horn 晕渲窗口渲染（分析侧
+            # 同组合），成功诊断码按 mode 分派（三码互斥的 embedded 面）。
+            _is_hillshade = str(binding.get("mode") or "") == "hillshade"
+            _embedded_code = ("hillshade_embedded_frozen_window" if _is_hillshade
+                              else "raster_window_embedded")
             # 目标网格分辨率 = 声明覆盖矩形（缺省=整个视图）在画布上的像素
             # 尺寸；实际覆盖以渲染结果为准（部分相交 → 只盖交集）。
             decl = binding.get("source_bounds")
@@ -2055,11 +2102,25 @@ def compile_mapspec_to_svg_detailed(
                 bw, bs, be, bn = min_x, min_y, max_x, max_y
             out_w = max(1, int(round(_canvas_x(be) - _canvas_x(bw))))
             out_h = max(1, int(round(_canvas_y(bs) - _canvas_y(bn))))
-            res = render_publication_window(
-                str(binding.get("path") or ""), tuple(binding.get("stat_key") or (0, 0)),
-                binding.get("spec") or {},
-                [min_x, min_y, max_x, max_y], out_w, out_h,
-            )
+            if _is_hillshade:
+                from app.services.raster_authoring.publication_hillshade import (
+                    render_hillshade_publication_window,
+                )
+
+                res = render_hillshade_publication_window(
+                    str(binding.get("path") or ""),
+                    tuple(binding.get("stat_key") or (0, 0)),
+                    [min_x, min_y, max_x, max_y], out_w, out_h,
+                    cell_size=float(binding.get("cell_size") or 0.0),
+                    azimuth=float(binding.get("azimuth") or 315.0),
+                    altitude=float(binding.get("altitude") or 45.0),
+                )
+            else:
+                res = render_publication_window(
+                    str(binding.get("path") or ""), tuple(binding.get("stat_key") or (0, 0)),
+                    binding.get("spec") or {},
+                    [min_x, min_y, max_x, max_y], out_w, out_h,
+                )
             if res.overlap == "none":
                 _emit_diag(
                     "raster_window_no_overlap",
@@ -2082,11 +2143,26 @@ def compile_mapspec_to_svg_detailed(
             y0 = max(_canvas_y(an), _clip_y0)
             y1 = min(_canvas_y(as_), _clip_y1)
             if (x1 - x0) < 0.5 or (y1 - y0) < 0.5:
-                _emit_diag(
-                    "raster_window_no_overlap",
-                    detail=f"layer={lid} coverage degenerate in canvas",
-                    layer_id=lid,
-                )
+                if _is_hillshade:
+                    # P3（review C P2-1）：晕渲画布覆盖退化 → 按 D4 矩阵发
+                    # hillshade 专码 + 窗口失败标记（omission reason 收窄为
+                    # hillshade_not_vectorizable，词表外码不出现在晕渲层）。
+                    _emit_diag(
+                        "hillshade_not_vectorizable",
+                        detail=f"layer={lid} coverage degenerate in canvas",
+                        layer_id=lid,
+                    )
+                    _emit_diag(
+                        "layer_ref_unavailable",
+                        detail="hillshade_window_failed:DEGENERATE_COVERAGE",
+                        layer_id=lid,
+                    )
+                else:
+                    _emit_diag(
+                        "raster_window_no_overlap",
+                        detail=f"layer={lid} coverage degenerate in canvas",
+                        layer_id=lid,
+                    )
                 return ""
             degraded = []
             if res.truncated:
@@ -2114,7 +2190,7 @@ def compile_mapspec_to_svg_detailed(
                 f'preserveAspectRatio="none" />\n'
             )
             _emit_diag(
-                "raster_window_embedded",
+                _embedded_code,
                 detail=f"layer={lid} style={str(binding.get('style_id'))[:16]} "
                        f"grid={res.width}x{res.height} "
                        f"bounds=({aw:.4f},{as_:.4f},{ae:.4f},{an:.4f})",
@@ -2137,7 +2213,15 @@ def compile_mapspec_to_svg_detailed(
 
         layers = mapspec.get("layers", [])
         if isinstance(layers, list):
+            from app.lib.cancellation import (
+                OperationCancelled as _OperationCancelled,
+                checkpoint as _cancel_checkpoint,
+            )
+
             for layer in _svg_layers(layers):
+                # P3：协作式取消检查点（逐层；无 token 时零开销）。窗口
+                # 渲染/编码是本链最重的同步段 —— 检查点放在层粒度。
+                _cancel_checkpoint()
                 if not isinstance(layer, dict):
                     continue
                 # W2.1：本层图元障碍采样计数（每层最多取前 200 个点符号）
@@ -2226,16 +2310,70 @@ def compile_mapspec_to_svg_detailed(
                     )
                     continue
 
-                # AC-06：hillshade（raster-dem 地形晕渲）无法以矢量原语忠实表达
-                # —— 结构化诊断披露（与前端孪生 onDiagnostic 同码表），不静默省略。
+                # AC-06/P3：hillshade（raster-dem 地形晕渲）。绑定三态：
+                # mode=hillshade → 预渲染 Horn 晕渲以地理对齐冻结栅格窗口
+                # 嵌入（同一图层顺序 —— G26 数值栅格同管线）；mode=
+                # hillshade-unavailable（哨兵，冻结面注入）→ 按精确披露码
+                # 结构化披露（dem 缺席 vs 窗口失败）；无绑定 → 既有披露
+                # （字节不变，覆盖不冻结绑定的调用面：纯 vector-pdf 路由 /
+                # 前端孪生语料）。
                 if _layer_type == "hillshade":
+                    _hs_binding = None
+                    _hs_sentinel: Optional[Dict[str, Any]] = None
+                    if isinstance(raster_bindings, dict):
+                        _hs_candidate = raster_bindings.get(str(_lid or ""))
+                        if isinstance(_hs_candidate, dict):
+                            if str(_hs_candidate.get("mode") or "") == "hillshade":
+                                _hs_binding = _hs_candidate
+                            elif str(_hs_candidate.get("mode") or "") == "hillshade-unavailable":
+                                _hs_sentinel = _hs_candidate
+                    if _hs_binding is not None:
+                        _hs_paint = layer.get("paint") if isinstance(layer.get("paint"), dict) else {}
+                        _hs_opacity = _fmt_num(_safe_float(
+                            _resolve_paint_value(
+                                _hs_paint.get("opacity"), None, 1.0), 1.0))
+                        # 窗口渲染失败必须披露 —— 同数值栅格窗口纪律
+                        # （绝不走「无诊断消失」路径）。
+                        try:
+                            elements_svg += _embed_numeric_raster_window(
+                                layer, _hs_binding, _hs_opacity)
+                        except Exception as _hs_exc:  # noqa: BLE001
+                            from app.schemas.raster_spec import (
+                                RasterExpressionError as _REE,
+                            )
+                            _hs_code = (
+                                getattr(_hs_exc, "code", "")
+                                if isinstance(_hs_exc, _REE) else "RENDER_FAILED")
+                            # P3（review C P2-1）：D4 矩阵承诺的晕渲诊断码
+                            # （DEM 在但窗口失败 → hillshade_not_vectorizable）
+                            # + 机器映射标记（omission reason 由冻结面收窄）。
+                            _emit_diag(
+                                "hillshade_not_vectorizable",
+                                detail=f"layer={_lid} window failed: {_hs_code}",
+                                layer_id=_lid,
+                            )
+                            _emit_diag(
+                                "layer_ref_unavailable",
+                                detail=f"hillshade_window_failed:{_hs_code}",
+                                layer_id=_lid,
+                            )
+                        continue
+                    if _hs_sentinel is not None:
+                        # 哨兵：精确披露码由冻结面裁决（三码互斥的
+                        # dem_missing / not_vectorizable 语义）。
+                        _emit_diag(
+                            str(_hs_sentinel.get("disclosure")
+                                or "hillshade_not_vectorizable"),
+                            detail=str(_lid) if _lid else "",
+                            layer_id=_lid,
+                        )
+                        continue
                     _emit_diag(
                         "hillshade_not_vectorizable",
                         detail=str(_lid) if _lid else "",
                         layer_id=_lid,
                     )
                     continue
-
                 try:
                     src_id = layer.get("source")
                     # GOAL 04（M6 同合同）：活跃 artifact 窗携带源覆盖时，
@@ -2796,9 +2934,15 @@ def compile_mapspec_to_svg_detailed(
                                 except (KeyError, TypeError, ValueError):
                                     pass
                             font_size = _fmt_num(base_size * dpi_scale)
+                            letter_spacing = _fmt_num(_safe_float(
+                                layout.get("text-letter-spacing") or 0.0, 0.0
+                            ) * dpi_scale)
                             color = _escape_svg_attr(_resolve_paint_value(paint.get("text-color") or layout.get("text-color") or paint.get("labelColor") or layout.get("labelColor"), props, "#000000"))
                             opacity = _escape_svg_attr(_fmt_num(_safe_float(_resolve_paint_value(paint.get("text-opacity") or layout.get("text-opacity") or paint.get("labelOpacity") or layout.get("labelOpacity"), props, 1.0), 1.0)))
-                            font_raw = layout.get("text-font") or paint.get("text-font") or "sans-serif"
+                            font_raw = layout.get("text-font") or paint.get("text-font") or (
+                                "Noto Sans SC Embedded, Noto Sans CJK SC, sans-serif"
+                                if _measured_font_profile is not None else "sans-serif"
+                            )
                             font_family = _escape_svg_attr(", ".join(font_raw) if isinstance(font_raw, list) else font_raw)
 
                             raw_anchor = str(layout.get("text-anchor") or paint.get("text-anchor") or "center")
@@ -2848,8 +2992,8 @@ def compile_mapspec_to_svg_detailed(
                                 for _ax, _ay, _angle in _flow_anchors:
                                     _transform = f"rotate({_fmt_num(_angle)} {_fmt_num(_ax)} {_fmt_num(_ay)})"
                                     if halo_w is not None:
-                                        elements_svg += f'<text x="{_fmt_num(_ax)}" y="{_fmt_num(_ay)}" transform="{_transform}" font-size="{font_size}" font-family="{font_family}" fill="none" stroke="{halo_color}" stroke-width="{halo_w}" stroke-opacity="{halo_opacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
-                                    elements_svg += f'<text x="{_fmt_num(_ax)}" y="{_fmt_num(_ay)}" transform="{_transform}" font-size="{font_size}" font-family="{font_family}" fill="{color}" fill-opacity="{opacity}" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
+                                        elements_svg += f'<text x="{_fmt_num(_ax)}" y="{_fmt_num(_ay)}" transform="{_transform}" font-size="{font_size}" font-family="{font_family}" letter-spacing="{letter_spacing}" fill="none" stroke="{halo_color}" stroke-width="{halo_w}" stroke-opacity="{halo_opacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
+                                    elements_svg += f'<text x="{_fmt_num(_ax)}" y="{_fmt_num(_ay)}" transform="{_transform}" font-size="{font_size}" font-family="{font_family}" letter-spacing="{letter_spacing}" fill="{color}" fill-opacity="{opacity}" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
                                 continue
 
                             if collision_mode:
@@ -2872,20 +3016,50 @@ def compile_mapspec_to_svg_detailed(
                                 #    MapLibre symbol-spacing 缺省 250px 等距
                                 #    生成 ≤4 个锚点候选（对齐 live 沿线多贴；
                                 #    非 line placement 保持单中点锚）。
-                                wrap_lines = _wrap_label_multilingual(
-                                    text_value, max_chars=13, max_lines=2)
-                                # 折行宽度预算 13 窄字符位（≈8em）保证单行
-                                # ≤~21 code points，恒低于 MAX_SVG_LABEL_CHARS；
-                                # >60 的整文本已在上文 legacy 口径发射
-                                # label_truncated。15-59 字名折行截尾
-                                # （R3 评审：静默丢字读者无从得知）→ 补发
-                                # wrapped 口径诊断（区分 legacy 的 60 截断）。
-                                if sum(len(_wl) for _wl in wrap_lines) < len(text_value):
-                                    _emit_diag(
-                                        "label_truncated",
-                                        detail=f"layer={_lid} wrapped-drop len={len(text_value)}",
-                                        layer_id=_lid,
+                                if _measured_font_profile is not None:
+                                    _measured_wrap = wrap_label_text_layout(
+                                        text_value,
+                                        max_width=base_size * dpi_scale * 8.0,
+                                        max_lines=2,
+                                        font_size=base_size * dpi_scale,
+                                        font_profile=_measured_font_profile,
+                                        ellipsis="…",
+                                        wrap_mode="auto",
                                     )
+                                    wrap_lines = list(_measured_wrap.lines)
+                                    if _measured_wrap.truncated:
+                                        _emit_diag(
+                                            "label_truncated",
+                                            detail=(
+                                                f"layer={_lid} measured-wrap-drop "
+                                                f"len={len(text_value)}"
+                                            ),
+                                            layer_id=_lid,
+                                        )
+                                    if _measured_wrap.missing_glyphs:
+                                        _emit_diag(
+                                            "glyph_or_sprite_missing",
+                                            detail=(
+                                                f"layer={_lid} glyphs="
+                                                f"{','.join(_measured_wrap.missing_glyphs)}"
+                                            ),
+                                            layer_id=_lid,
+                                        )
+                                else:
+                                    wrap_lines = _wrap_label_multilingual(
+                                        text_value, max_chars=13, max_lines=2)
+                                    # 折行宽度预算 13 窄字符位（≈8em）保证单行
+                                    # ≤~21 code points，恒低于 MAX_SVG_LABEL_CHARS；
+                                    # >60 的整文本已在上文 legacy 口径发射
+                                    # label_truncated。15-59 字名折行截尾
+                                    # （R3 评审：静默丢字读者无从得知）→ 补发
+                                    # wrapped 口径诊断（区分 legacy 的 60 截断）。
+                                    if sum(len(_wl) for _wl in wrap_lines) < len(text_value):
+                                        _emit_diag(
+                                            "label_truncated",
+                                            detail=f"layer={_lid} wrapped-drop len={len(text_value)}",
+                                            layer_id=_lid,
+                                        )
                                 _coll_text = "\n".join(wrap_lines)
 
                                 _label_cfg = layer.get("label")
@@ -2929,6 +3103,12 @@ def compile_mapspec_to_svg_detailed(
                                             float(_pb[0]) - float(_pa[0]),
                                         ))
                                     _anchors = [(float(x), float(y), _lang0)]
+                                _label_letter_spacing = _safe_float(
+                                    layout.get("text-letter-spacing") or 0.0, 0.0
+                                ) * dpi_scale
+                                _label_line_height = _safe_float(
+                                    layout.get("text-line-height") or 1.2, 1.2
+                                )
                                 for _ai, (_ax, _ay, _alang) in enumerate(_anchors):
                                     _id_suffix = "" if _ai == 0 else f"-r{_ai}"
                                     # R1-P2：非 pin 的手工偏移对确定性求解 =
@@ -2965,6 +3145,9 @@ def compile_mapspec_to_svg_detailed(
                                         "opacity": opacity,
                                         "font_family": font_family,
                                         "halo_w": halo_w,
+                                        "halo_clearance": float(halo_w or 0.0) / 2.0,
+                                        "letter_spacing": _label_letter_spacing,
+                                        "line_height": _label_line_height,
                                         "halo_color": halo_color,
                                         "halo_opacity": halo_opacity,
                                         # G16（R1-P1）：身份按宿主原始层
@@ -3002,9 +3185,9 @@ def compile_mapspec_to_svg_detailed(
                                 continue
 
                             if halo_w is not None:
-                                elements_svg += f'<text x="{x}" y="{y}" font-size="{font_size}" font-family="{font_family}" fill="none" stroke="{halo_color}" stroke-width="{halo_w}" stroke-opacity="{halo_opacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
+                                elements_svg += f'<text x="{x}" y="{y}" font-size="{font_size}" font-family="{font_family}" letter-spacing="{letter_spacing}" fill="none" stroke="{halo_color}" stroke-width="{halo_w}" stroke-opacity="{halo_opacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
 
-                            elements_svg += f'<text x="{x}" y="{y}" font-size="{font_size}" font-family="{font_family}" fill="{color}" fill-opacity="{opacity}" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
+                            elements_svg += f'<text x="{x}" y="{y}" font-size="{font_size}" font-family="{font_family}" letter-spacing="{letter_spacing}" fill="{color}" fill-opacity="{opacity}" text-anchor="{svg_text_anchor}" dominant-baseline="{svg_dominant_baseline}">{text_escaped}</text>\n'
 
                         # W4：feature_count 统计实际产出 ≥1 个 SVG 元素的要素
                         # （各分支的守卫 continue 会跳过本计数，语义正确）。
@@ -3184,6 +3367,9 @@ def compile_mapspec_to_svg_detailed(
                         id=r["id"], text=r["text"], kind=r["kind"],
                         x=r["x"], y=r["y"], angle=r["angle"],
                         font_size=r["font_px"], priority=_rank_of[i],
+                        letter_spacing=float(r.get("letter_spacing") or 0.0),
+                        line_height=float(r.get("line_height") or 1.2),
+                        halo=float(r.get("halo_clearance") or 0.0),
                         hidden=r.get("hidden"),
                         pinned=r.get("pinned"),
                         offset_em=r.get("offset_em"),
@@ -3196,8 +3382,26 @@ def compile_mapspec_to_svg_detailed(
                 [0.0, 0.0, float(scaled_width), float(scaled_height)],
                 max_labels=_labels_budget,
                 obstacles=solve_obstacles,
+                font_profile=_measured_font_profile,
             )
             by_id = {r["id"]: r for r in label_requests}
+            for diagnostic in solution.diagnostics[:128]:
+                diagnostic_code = str(diagnostic.get("code") or "glyph_or_sprite_missing")
+                diagnostic_code = {
+                    "missing_glyphs": "glyph_or_sprite_missing",
+                    "invalid_metrics": "invalid_metrics",
+                }.get(diagnostic_code, diagnostic_code)
+                diagnostic_detail = (
+                    f"label={diagnostic.get('label_id')} "
+                    f"glyphs={','.join(diagnostic.get('glyphs') or [])}"
+                )
+                if diagnostic.get("message"):
+                    diagnostic_detail += f" message={diagnostic['message']}"
+                _emit_diag(
+                    diagnostic_code,
+                    detail=diagnostic_detail,
+                    layer_id=diagnostic.get("layer_id"),
+                )
             parts: List[str] = []
             callout_parts: List[str] = []
             for p in solution.placements:
@@ -3208,7 +3412,14 @@ def compile_mapspec_to_svg_detailed(
                 # 之下；引线不参与碰撞/障碍 —— 不是允许文字重叠的借口，
                 # 端点=要素锚点与标签盒边（可解释））。
                 if r.get("callout"):
-                    _w_c, _h_c = _estimate_collision_box(r["text"], r["font_px"])
+                    if _measured_font_profile is not None:
+                        _callout_layout = measure_label_layout(
+                            r["text"], font_size=r["font_px"],
+                            font_profile=_measured_font_profile,
+                        )
+                        _w_c, _h_c = _callout_layout.width, _callout_layout.height
+                    else:
+                        _w_c, _h_c = _estimate_collision_box(r["text"], r["font_px"])
                     if r["kind"] == "point":
                         _bx1, _by1 = p.x, p.y
                     else:
@@ -3241,16 +3452,32 @@ def compile_mapspec_to_svg_detailed(
                     )
                 _fs = r["font_px"]
                 _lines = r["text"].split("\n")
+                _measured_layout = None
+                if _measured_font_profile is not None:
+                    _measured_layout = measure_label_layout(
+                        r["text"], font_size=_fs,
+                        font_profile=_measured_font_profile,
+                        letter_spacing=float(r.get("letter_spacing") or 0.0),
+                        line_height=float(r.get("line_height") or 1.2),
+                        halo=float(r.get("halo_clearance") or 0.0),
+                    )
                 if r["kind"] == "point":
-                    # 渲染映射：求解盒左下角 → 基线 y（上升部补偿），文本
-                    # 起排 —— 盒与可见字形对齐；TS 侧同式（差分 fixtures 锁定）。
-                    # 多行：盒高（estimate 行数口径）参与基线补偿，行距 1.2em。
-                    _h = _estimate_collision_box(r["text"], _fs)[1]
-                    _tx, _ty = p.x, p.y + _h - 0.25 * _fs
-                    _anchor, _baseline, _transform = "start", "auto", ""
+                    # 渲染映射：求解盒左下角 → 首行基线；实测 profile 使用
+                    # 字体 ascent/descent 与 line extent，legacy 保持原口径。
+                    if _measured_layout is not None:
+                        _h = _measured_layout.height
+                        _ty = p.y + _measured_layout.baseline_offset
+                        _line_step = _measured_layout.line_extent
+                    else:
+                        _h = _estimate_collision_box(r["text"], _fs)[1]
+                        _ty = p.y + _h - 0.25 * _fs
+                        _line_step = 1.2 * _fs
+                    _tx, _anchor, _baseline, _transform = p.x, "start", "auto", ""
                 else:
                     _tx, _ty = p.x, p.y
                     _anchor, _baseline = "middle", "central"
+                    _line_step = (_measured_layout.line_extent if _measured_layout is not None
+                                  else 1.2 * _fs)
                     _transform = (
                         f' transform="rotate({_fmt_num(p.angle)} {_fmt_num(p.x)} {_fmt_num(p.y)})"'
                         if p.angle != 0.0 else ""
@@ -3259,8 +3486,8 @@ def compile_mapspec_to_svg_detailed(
                 def _line_y(k: int, n: int) -> float:
                     # point：首行基线 + k×1.2em；line/polygon：行组中心对齐。
                     if r["kind"] == "point":
-                        return _ty + k * 1.2 * _fs
-                    return _ty + (k - (n - 1) / 2.0) * 1.2 * _fs
+                        return _ty + k * _line_step
+                    return _ty + (k - (n - 1) / 2.0) * _line_step
 
                 def _text_body() -> str:
                     if len(_lines) == 1:
@@ -3277,7 +3504,8 @@ def compile_mapspec_to_svg_detailed(
                 if r["halo_w"] is not None:
                     _halo_main = (
                         f'<text x="{_fmt_num(_tx)}" y="{_fmt_num(_ty)}" font-size="{r["font_size_attr"]}" '
-                        f'font-family="{r["font_family"]}" fill="none" stroke="{r["halo_color"]}" '
+                        f'font-family="{r["font_family"]}" letter-spacing="{_fmt_num(float(r.get("letter_spacing") or 0.0))}" '
+                        f'fill="none" stroke="{r["halo_color"]}" '
                         f'stroke-width="{r["halo_w"]}" stroke-opacity="{r["halo_opacity"]}" '
                         f'stroke-linejoin="round" stroke-linecap="round" '
                         f'text-anchor="{_anchor}" dominant-baseline="{_baseline}"{_transform}>'
@@ -3286,7 +3514,8 @@ def compile_mapspec_to_svg_detailed(
                 parts.append(
                     _halo_main
                     + f'<text x="{_fmt_num(_tx)}" y="{_fmt_num(_ty)}" font-size="{r["font_size_attr"]}" '
-                    f'font-family="{r["font_family"]}" fill="{r["color"]}" fill-opacity="{r["opacity"]}" '
+                    f'font-family="{r["font_family"]}" letter-spacing="{_fmt_num(float(r.get("letter_spacing") or 0.0))}" '
+                    f'fill="{r["color"]}" fill-opacity="{r["opacity"]}" '
                     f'text-anchor="{_anchor}" dominant-baseline="{_baseline}"{_transform}>'
                     f'{_text_body()}</text>'
                 )
@@ -3402,6 +3631,10 @@ def compile_mapspec_to_svg_detailed(
             print_layout_receipt=(_g34_draw or {}).get("_receipt") or {},
         )
 
+    except _OperationCancelled:
+        # P3：协作式取消不是编译失败 —— 降级桩会伪装成「成功降级图」，
+        # 取消回执必须原样穿出（job 运行时统一收敛为 cancelled 终态）。
+        raise
     except Exception as _compile_exc:
         if isinstance(print_layout, dict) and print_layout:
             # 作者计划编译失败必须诚实披露，不得伪装成一张空白成功图。

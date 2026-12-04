@@ -168,3 +168,26 @@ interaction 快照 + 选择史 + claimed scope。
 5. 终验四层可区分且 UI 如实分层；auto 不冒充用户确认。
 6. 破坏性操作零突变直至 owner 显式批准。
 7. 所有 payload 有界；超界整事件拒收并计数披露，绝不静默缩小。
+
+## 11. 多地图对比现场（GOAL-20261201-06 加性）
+
+完整合同见 `docs/MAP_COMPARISON_CONTRACT.md` 与 ADR-0314。
+
+1. **身份**：pane 以稳定 `view_id` 寻址；左右交换不改变绑定身份。来源限定
+   current / scenario candidate / history anchor / checkpoint，客户端不能夹带
+   MapSpec、geometry、分支会话 id 或任意 URL。
+2. **单一真相**：`ComparisonState` 是 UI 投影；MapSpec、scenario、view history、
+   selection、tool registry 仍各由其既有权威管理。场景记录只存 refs/小型观测。
+3. **同步**：pan/zoom/bearing/pitch/time 五维独立；写期间 move 视为回声；重挂、
+   关闭、会话切换解绑。中心相同不冒充地理覆盖一致。
+4. **选择**：selection-store 仍是唯一选择真相；pane 归属存 view_id + selection
+   revision + ref@revision。异源同 id 不联动，hover 不形成分析 scope。
+5. **候选审阅**：父会话授权内只读预览，零 adopt、零父 MapSpec 突变；未采纳候选
+   不发布、不导出。历史 bytes 仅从真实 checkpoint 读取，不可读则 unavailable。
+6. **可比性**：封闭四态 comparable/visual_only/not_comparable/unknown；不同单位、
+   分母、CRS 不可比；不同时间/分级仅视觉对照。缺失不填 0，不静默重投影/归一化。
+7. **Agent**：inspect/open/configure/close 经现有 registry/dispatcher；写操作返回
+   set_comparison 命令。左/右/基准/之前的对比必须解析到 view_id/场景版本；CAS
+   拒绝过时指令。工具返回 ≠ 已渲染。
+8. **导出**：side-by-side 按真实左右画布合成；候选/历史审阅窗格不进正式导出；
+   所有降级显式披露。正式产品仍走既有 frame product / PublicationIR / delivery。

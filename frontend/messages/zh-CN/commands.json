@@ -57,5 +57,7 @@
   },
   "dataJoin": "数据关联工作台",
   "linkedExploration": "联合探索工作台",
-  "coordinateOperations": "坐标操作与重投影"
+  "coordinateOperations": "坐标操作与重投影",
+  "viewHistory": "打开视图历史（回到刚才那张图）",
+  "queryViews": "打开空间查询视图（保存/物化/上图派生层）"
 }

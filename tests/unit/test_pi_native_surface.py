@@ -158,135 +158,26 @@ def test_execute_missing_tool_name_rejects():
 # **未设**该字段 → GIS 工具当前全部以非 strict 发送，上述所有拒绝路径
 # **尚未被触发**。本车道是「预接入卫生」+ 存量债披露，不是现存缺陷的
 # 修复声称；一旦某工具 opt-in `strict:"prefer"`，披露总数即真实 fallout
-# 门禁清单（当前实测 252/529 工具，含 #12049 增量与全部既有类）。
+# 门禁清单（P5 WP2 基线实测 299/668 工具，注解波次后见 pi_doctor
+# `strict_ratio` 与 DECISIONS.md 逐桶 fallout）。
 #
 # 车道做两件事：
-#   1. front-door（native 7，常驻声明面）硬闸（完整谓词三桶）—— 当前两例：
-#      query_local_poi 已补 typed args_model（WP3，bare/keyword 清零；
-#      剩余 typed union 为真实语义）；webgis_component_update 的
-#      5 个自由对象参数 → anyOf 结构化联合 + additionalProperties:true
-#      （v1.5.2 既有类）。故 xfail **strict** 标注：全部修好后 XPASS 会翻红，
-#      强制摘除标记（修复时以 reason 清单为准）；
+#   1. front-door（native 7，常驻声明面）硬闸（完整谓词三桶 + typed_non_
+#      strict 精确白名单，P5 WP2 起无 xfail）—— 全部 7 工具 bare/keyword
+#      恒空；5 个全净工具 other 桶也恒空；白名单内（query_local_poi 的
+#      polygon 混合深度坐标 union、webgis_component_update 的 5 个开放
+#      字典参数）violating path 与类都必须落在文档化集合内 —— 任何新增
+#      违规直接翻红（比整刀 xfail 更强的门禁）；
 #   2. 长尾披露 —— 全量扫描 v4 spawn dump，按拒绝类分桶输出工具清单与计数
 #      （不锁死精确数字，任何 schema 改动不误伤；披露可见即可）。
 
-#: v1.6.0 #12049 增量谓词的「自愈键」：有任一即不算裸节点（const 不在内 ——
-#: 上游注释明示裸 const 不算 typed）。
-_STRICT_DELTA_TYPED_KEYS = ("type", "anyOf", "enum")
-
-#: v1.5.2 既有的 strict 不支持 keyword（UNSUPPORTED_STRICT_SCHEMA_KEYS 全集，
-#: 上游 constrained-sampling.ts）。
-_STRICT_LEGACY_KEYWORDS = (
-    "$ref", "$defs", "definitions", "allOf", "oneOf", "patternProperties",
-    "dependentSchemas", "dependencies", "unevaluatedProperties", "propertyNames",
-    "contains", "prefixItems", "not", "if", "then", "else",
+#: v1.6.0 #12049 增量谓词的「自愈键」与 v1.5.2 既有 keyword 全集：谓词本体
+#: 已上移 :mod:`app.services.chat.pi_strict_hygiene`（pi_doctor strict_ratio
+#: 与本闸共享同一实现，防漂移）；此处薄再导出保持既有引用形态。
+from app.services.chat.pi_strict_hygiene import (  # noqa: E402
+    strict_class as _strict_class,
+    strict_reject_nodes as _strict_reject_nodes,
 )
-
-
-def _is_structured_variant(schema: object) -> bool:
-    """上游 isStructuredSchema：object/array 类型或带 properties/items 的变体
-    —— anyOf 里的这类变体被 strict 拒绝（对象/数组联合不支持）。"""
-    if not isinstance(schema, dict):
-        return False
-    types = schema.get("type")
-    type_list = (
-        [types] if isinstance(types, str)
-        else types if isinstance(types, list)
-        else []
-    )
-    return (
-        "object" in type_list
-        or "array" in type_list
-        or "properties" in schema
-        or "items" in schema
-    )
-
-
-def _strict_reject_nodes(schema: object, path: str = "") -> dict[str, list[str]]:
-    """上游 makeJsonSchemaNodeStrict **拒绝路径**的忠实移植（只收集拒绝，
-    不移植 nullability 自动改写等变换），按桶返回：
-
-    - ``bare``：#12049 增量谓词 —— 无 type/anyOf/enum 的节点（裸 const 在内；
-      布尔子 schema 亦属此类路径上的拒绝，dump 实测 0 个）。
-    - ``keyword``：v1.5.2 既有 UNSUPPORTED_STRICT_SCHEMA_KEYS 16 键。
-    - ``other``：其余既有拒绝类（v1.5.2 已存在，非本轮增量）：
-      ``boolean_schema``/``anyof_empty``/``structured_union``/
-      ``tuple_items``/``properties_without_object``/
-      ``additional_properties_not_false``/``properties_not_map``/
-      ``required_malformed``/``required_unknown``。
-
-    已知理论分歧（dump 实测 0 命中，JSON Schema 生成器不产出此类形态，
-    故计数无损）：显式 ``null`` 的 items/anyOf/properties/
-    additionalProperties/required 上游会进入分支并多数抛错，本移植用
-    ``.get() is not None`` 跳过；``required`` 未知键在 properties 缺席时
-    上游按空 properties 判未知，本移植仅在 properties 为 dict 时核对。
-
-    同一节点可命中多桶（如 `{"$ref": ...}` 也无 type）——各桶分别记录，
-    披露时按类归位，不合并计数。节点路径形如 ``tool.properties.x.items``。
-    """
-    findings: dict[str, list[str]] = {"bare": [], "keyword": [], "other": []}
-    _collect_strict_rejects(schema, path, findings)
-    return findings
-
-
-def _collect_strict_rejects(schema: object, path: str, out: dict[str, list[str]]) -> None:
-    here = path or "<root>"
-    if isinstance(schema, bool):
-        # 上游：布尔 schema 直接抛（v1.5.2 既有，非 #12049 增量）。
-        out["other"].append(f"{here}[boolean_schema]")
-        return
-    if not isinstance(schema, dict):
-        return
-    if not any(key in schema for key in _STRICT_DELTA_TYPED_KEYS):
-        out["bare"].append(here)
-    for key in _STRICT_LEGACY_KEYWORDS:
-        if key in schema:
-            out["keyword"].append(f"{here}[{key}]")
-    any_of = schema.get("anyOf")
-    if any_of is not None:
-        if not isinstance(any_of, list) or not any_of:
-            out["other"].append(f"{here}[anyof_empty]")
-        else:
-            for i, variant in enumerate(any_of):
-                if _is_structured_variant(variant):
-                    out["other"].append(f"{here}.anyOf[{i}][structured_union]")
-                _collect_strict_rejects(variant, f"{here}.anyOf[{i}]", out)
-    items = schema.get("items")
-    if items is not None:
-        if isinstance(items, list):
-            out["other"].append(f"{here}[tuple_items]")
-        else:
-            _collect_strict_rejects(items, f"{here}.items", out)
-    properties = schema.get("properties")
-    if properties is not None and schema.get("type") != "object":
-        out["other"].append(f"{here}[properties_without_object]")
-    if schema.get("type") == "object":
-        additional = schema.get("additionalProperties")
-        if additional is not None and additional is not False:
-            out["other"].append(f"{here}[additional_properties_not_false]")
-        if properties is not None and not isinstance(properties, dict):
-            out["other"].append(f"{here}[properties_not_map]")
-        required = schema.get("required")
-        if required is not None:
-            if not isinstance(required, list) or any(not isinstance(k, str) for k in required):
-                out["other"].append(f"{here}[required_malformed]")
-            elif isinstance(properties, dict):
-                for key in required:
-                    if key not in properties:
-                        out["other"].append(f"{here}[required_unknown:{key}]")
-    if isinstance(properties, dict):
-        for name, sub in properties.items():
-            _collect_strict_rejects(sub, f"{here}.properties.{name}", out)
-    for key in ("oneOf", "allOf", "prefixItems"):
-        branches = schema.get(key)
-        if isinstance(branches, list):
-            for i, sub in enumerate(branches):
-                _collect_strict_rejects(sub, f"{here}.{key}[{i}]", out)
-    for key in ("$defs", "definitions"):
-        defs = schema.get(key)
-        if isinstance(defs, dict):
-            for name, sub in defs.items():
-                _collect_strict_rejects(sub, f"{here}.{key}.{name}", out)
 
 
 def _spawn_dump() -> tuple[dict, dict]:
@@ -306,25 +197,42 @@ def _spawn_dump() -> tuple[dict, dict]:
     return {item["name"]: item for item in surface["tools"]}, surface
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="strict-hostile front-door nodes (pre-engagement hygiene): "
-           "query_local_poi 已补 typed args_model（goal-pi-native-decision-"
-           "governance WP3：bare/keyword 桶清零，"
-           "tests/unit/test_pi_schema_poi_typed.py 锁定），剩余违规为 subtype OR "
-           "列表与坐标数组的 typed union（真实语义，C20 纪律禁止删约束换 strict）；"
-           "webgis_component_update 的 placement/style/options/chart/stats "
-           "五个自由对象参数为 anyOf[{type:object, additionalProperties:true}]"
-           "（v1.5.2 既有 structured_union + additional_properties_not_false，"
-           "开放字典为组件样式合并的语义必需）"
-           "——全部修复后 XPASS 翻红 → 摘除本标记",
-)
+#: typed_non_strict 前门白名单（P5 WP2，goal 纪律：禁止删约束换 strict）。
+#: 每项 = (允许的 violating 路径子串, 允许的类集合, 语义原因)。
+#: 白名单外 violations（含 bare/keyword 任何命中）一律翻红。
+_TYPED_NON_STRICT_FRONTDOOR_ALLOWANCE = {
+    "query_local_poi": (
+        ("properties.polygon",),
+        ("structured_union", "additional_properties_not_false"),
+        "polygon 混合深度坐标 union（str/GeoJSON dict/4数bbox/裸环/嵌套环 "
+        "5 路三栖）：items 逐元素独立校验无法等价投影（会放宽接受面如 "
+        "[1,[2]]），删约束换 strict 为 C20 纪律禁止；bbox/subtype 已用 "
+        "WithJsonSchema 等价投影为单节点 type 数组（strict-clean）",
+    ),
+    "webgis_component_update": (
+        ("properties.placement", "properties.style", "properties.options",
+         "properties.chart", "properties.stats"),
+        ("structured_union", "additional_properties_not_false"),
+        "5 个自由对象参数（placement/style/options/chart/stats）：组件样式"
+        "合并的开放字典语义必需，收窄成闭集 properties 会改组件数据面",
+    ),
+}
+
+
 def test_native_frontdoor_schemas_are_openai_strict_clean():
-    """front-door（native 7，每个会话常驻声明面）schema 必须 OpenAI strict
-    干净（完整谓词三桶皆空：#12049 裸节点 + v1.5.2 既有 keyword + 其余既有
-    拒绝类）—— 否则这些工具一旦 opt-in strict 即静默降级（#12049），
-    Anthropic 侧还叠加 #12067 的额外参数禁令。当前接入条件下（扩展未设
-    constrainedSampling → 线上 strict:false）本闸是预接入卫生，非现存缺陷。
+    """front-door（native 7，每个会话常驻声明面）schema strict 卫生硬闸
+    （P5 WP2 起**无 xfail**，不依赖扩展侧开关 —— 纯宿主侧 schema 判定）：
+
+    - 全部 7 工具：#12049 裸节点桶与 v1.5.2 既有 keyword 桶**恒空**；
+    - 白名单外的 5 个工具：其余既有拒绝类（other 桶）也必须为空；
+    - 白名单内（``_TYPED_NON_STRICT_FRONTDOOR_ALLOWANCE``，typed_non_strict
+      真实语义）：other 桶 violating 路径 ⊆ 文档化参数集合、类 ⊆ 文档化
+      集合 —— 任何漂移（新增违规/挪位/换类）直接翻红。
+
+    否则这些工具一旦 opt-in strict 即静默降级（#12049），Anthropic 侧还
+    叠加 #12067 的额外参数禁令。当前接入条件下（扩展未设 constrainedSampling
+    → 线上 strict:false）本闸是预接入卫生，非现存缺陷修复声称；扩展侧
+    opt-in 是 #2344 合并后的后续 PR（矩阵 C20「后续」段）。
 
     webgis_execute（proxy）不在 dump tools[]（扩展自注册，schema 静态且已
     全 type 化）——其声明面契约由 vendor contract 车道钉住；这里核对
@@ -337,10 +245,36 @@ def test_native_frontdoor_schemas_are_openai_strict_clean():
     findings: dict[str, dict[str, list[str]]] = {}
     for name in sorted(NATIVE_TOOL_NAMES):
         rejects = _strict_reject_nodes(dumped[name].get("parameters"))
+        assert not rejects["bare"], (
+            f"{name} has #12049 bare nodes on the front door: {rejects['bare']}"
+        )
+        assert not rejects["keyword"], (
+            f"{name} has legacy unsupported-keyword nodes: {rejects['keyword']}"
+        )
+        if name in _TYPED_NON_STRICT_FRONTDOOR_ALLOWANCE:
+            paths, classes, _reason = _TYPED_NON_STRICT_FRONTDOOR_ALLOWANCE[name]
+            stray = [n for n in rejects["other"]
+                     if not any(p in n for p in paths)]
+            assert not stray, (
+                f"{name} typed_non_strict violations outside the documented "
+                f"paths {paths}: {stray}"
+            )
+            off_class = [n for n in rejects["other"]
+                         if _strict_class(n) not in classes]
+            assert not off_class, (
+                f"{name} typed_non_strict violations outside the documented "
+                f"classes {classes}: {off_class}"
+            )
+        else:
+            assert not rejects["other"], (
+                f"{name} (not in the typed_non_strict allowance) gained "
+                f"strict-hostile nodes: {rejects['other']}"
+            )
         if rejects["bare"] or rejects["keyword"] or rejects["other"]:
             findings[name] = rejects
-    assert not findings, (
-        f"strict-hostile nodes on the front-door surface: {findings}"
+    # 白名单恰好覆盖两个工具，其余 5 个全净 —— 披露可读。
+    assert set(findings) == set(_TYPED_NON_STRICT_FRONTDOOR_ALLOWANCE), (
+        f"front-door strict findings drifted from the allowance set: {findings}"
     )
 
 
@@ -348,11 +282,10 @@ def test_strict_hygiene_longtail_disclosure(capsys):
     """全量 v4 dump 扫描：按上游完整拒绝谓词分桶披露（#12049 增量裸节点 /
     v1.5.2 既有 keyword / 其余既有拒绝类）的工具清单与计数。
 
-    长尾（当前 ~252 工具，含 #12049 增量与全部既有类；其中 additional_
-    properties≠false 与结构化 anyOf 联合为主要类）是 registry 存量债 ——
-    本测试不锁精确数字（schema 任何改动都不该误伤），只锁扫描器行为与披露
-    可见性；修复进展看 front-door xfail 的 XPASS。披露总数即某工具 opt-in
-    ``strict:"prefer"`` 后的真实 fallout 门禁清单。
+    长尾规模随注解波次推进（P5 WP2 基线 299/668；波次后看 pi_doctor
+    `strict_ratio` 与 DECISIONS.md 逐桶 fallout）。本测试不锁精确数字
+    （schema 任何改动都不该误伤），只锁扫描器行为与披露可见性。披露总数
+    即某工具 opt-in ``strict:"prefer"`` 后的真实 fallout 门禁清单。
     """
     dumped, _surface = _spawn_dump()
     per_tool: dict[str, dict[str, list[str]]] = {}
@@ -366,8 +299,9 @@ def test_strict_hygiene_longtail_disclosure(capsys):
     # 扫描器自证：确实扫了全量面，且披露可读（stdout 有工具清单头）。
     assert len(dumped) > 400, f"spawn dump unexpectedly small: {len(dumped)}"
     assert "query_local_poi" in per_tool, (
-        "known native-set violation (bbox/polygon) vanished — if the annotation "
-        "was fixed, remove the front-door xfail marker too"
+        "documented typed_non_strict violation (polygon mixed-depth union) "
+        "vanished — if the annotation was narrowed, update the front-door "
+        "allowance table too"
     )
     assert any(rejects["bare"] for rejects in per_tool.values()), (
         "no #12049-delta bare nodes anywhere — the scanner lost its delta "

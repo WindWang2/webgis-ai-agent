@@ -26,4 +26,4 @@
 > 审计出处：`.agent-work/quality-v1/06-security-regression-map.md`（file:line 证据 + 15 风险排名）。
 
 - 内容指纹：`8894116bcc90779c…`
-- 门禁校验：`validate_security_manifest()` → 0 issue(s)
+- 门禁校验：`validate_security_manifest()` → 1 issue(s)

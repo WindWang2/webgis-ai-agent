@@ -81,7 +81,6 @@ import uuid
 
 RUN = "g31" + uuid.uuid4().hex[:8]
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 
 STUB_JS = r"""
 import http from 'node:http';

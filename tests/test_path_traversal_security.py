@@ -46,6 +46,46 @@ class TestValidateDataPath:
         assert validate_data_path(str(raster), data_dir=str(data_dir)) == str(raster)
 
 
+    def test_default_root_uses_settings_data_dir_not_cwd_data(self, tmp_path, monkeypatch):
+        """F-GEO-01: production layout WORKDIR=/app/backend, DATA_DIR=/app/data.
+
+        The sandbox must honor the configured absolute DATA_DIR and reject a
+        decoy ./data tree under the process cwd.
+        """
+        from pathlib import Path as _Path
+        from app.core.config import settings
+
+        app_root = tmp_path / "app"
+        workdir = app_root / "backend"
+        data_dir = app_root / "data"
+        cwd_data = workdir / "data"
+        workdir.mkdir(parents=True)
+        data_dir.mkdir()
+        cwd_data.mkdir()
+
+        good = data_dir / "dem.tif"
+        good.write_bytes(b"ok")
+        decoy = cwd_data / "dem.tif"
+        decoy.write_bytes(b"decoy")
+        only_cwd = cwd_data / "secret.tif"
+        only_cwd.write_bytes(b"nope")
+
+        monkeypatch.chdir(workdir)
+        monkeypatch.setattr(settings, "DATA_DIR", str(data_dir))
+
+        assert _Path(validate_data_path(str(good))) == good.resolve()
+        assert _Path(validate_data_path("dem.tif")) == good.resolve()
+        with pytest.raises(ValueError, match="非法路径"):
+            validate_data_path(str(only_cwd))
+        # Prefix sibling of DATA_DIR must not pass is_relative_to.
+        evil = app_root / "data-evil"
+        evil.mkdir()
+        planted = evil / "dem.tif"
+        planted.write_bytes(b"evil")
+        with pytest.raises(ValueError, match="非法路径"):
+            validate_data_path(str(planted))
+
+
 class TestUploadToolsPathTraversal:
     """upload_tools must validate record.filename before file access."""
 

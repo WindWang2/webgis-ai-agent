@@ -12,8 +12,9 @@ build_evidence 挂 descriptor 驱动的证据块 + 类型化不确定性块
 固定种子 42（与 descriptor random_seed_policy="fixed_seed" 一致）。
 """
 import logging
-from typing import Any, List, Optional
+from typing import List, Optional
 
+from app.tools.strict_schema_types import GeoJSONArg
 from app.tools.registry import ToolRegistry, tool
 from app.lib.geo_processor.core import safe_parse as safe_parse_geojson
 from app.lib.geo_processor.core import extract_declared_crs, to_utm_gdf
@@ -135,7 +136,7 @@ def register_point_pattern_tools(registry: ToolRegistry):
            tags=("点格局", "g函数", "f函数", "最近邻", "csr", "聚集分析"),
            failure_modes=("invalid_args", "empty_result"),
            )
-    def g_f_j_analysis(geojson: Any, n_steps: int = 10,
+    def g_f_j_analysis(geojson: GeoJSONArg, n_steps: int = 10,
                        max_distance_ratio: float = 0.25, envelopes: int = 0,
                        edge_correction: str = "none") -> dict:
         data = safe_parse_geojson(geojson)
@@ -234,7 +235,7 @@ def register_point_pattern_tools(registry: ToolRegistry):
            tags=("点格局", "成对相关函数", "pcf", "聚集", "空间模式", "平滑"),
            failure_modes=("invalid_args", "empty_result"),
            )
-    def pcf_analysis(geojson: Any, n_steps: int = 10, max_distance_ratio: float = 0.25,
+    def pcf_analysis(geojson: GeoJSONArg, n_steps: int = 10, max_distance_ratio: float = 0.25,
                      bandwidth: float = 0, envelopes: int = 0) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
@@ -322,7 +323,7 @@ def register_point_pattern_tools(registry: ToolRegistry):
            tags=("点格局", "交叉k函数", "双变量", "随机标记", "空间吸引", "两类点"),
            failure_modes=("invalid_args", "missing_data", "empty_result"),
            )
-    def cross_k_analysis(geojson: Any, type_field: str, n_steps: int = 10,
+    def cross_k_analysis(geojson: GeoJSONArg, type_field: str, n_steps: int = 10,
                          max_distance_ratio: float = 0.25,
                          permutations: str = "199") -> dict:
         data = safe_parse_geojson(geojson)
@@ -423,7 +424,7 @@ def register_point_pattern_tools(registry: ToolRegistry):
            tags=("knox", "时空交互", "时空检验", "事件对", "near-repeat", "时空聚集"),
            failure_modes=("invalid_args", "missing_data", "empty_result"),
            )
-    def knox_analysis(geojson: Any, time_field: str, critical_time: float,
+    def knox_analysis(geojson: GeoJSONArg, time_field: str, critical_time: float,
                       critical_distance: float = 0,
                       permutations: str = "199") -> dict:
         import pandas as pd
@@ -573,7 +574,7 @@ def register_point_pattern_tools(registry: ToolRegistry):
                "max_distance_ratio": "r_max = 比例×min(窗宽,窗高)，0.05-0.5（默认0.25）",
                "permutations": "时间置换次数：0/99/199(默认)/499，固定种子42",
            })
-    def space_time_k_analysis(geojson: Any, time_field: str,
+    def space_time_k_analysis(geojson: GeoJSONArg, time_field: str,
                               n_steps_r: int = 8, n_steps_t: int = 8,
                               max_distance_ratio: float = 0.25,
                               permutations: str = "199") -> dict:
@@ -669,7 +670,7 @@ def register_point_pattern_tools(registry: ToolRegistry):
                "permutations": "时间置换次数：0/199/499(默认)/999，固定种子42",
                "alternative": "greater（默认，时空聚集方向）/ two-sided",
            })
-    def mantel_test_analysis(geojson: Any, time_field: str,
+    def mantel_test_analysis(geojson: GeoJSONArg, time_field: str,
                              permutations: str = "499",
                              alternative: str = "greater") -> dict:
         data = safe_parse_geojson(geojson)
@@ -760,7 +761,7 @@ def register_point_pattern_tools(registry: ToolRegistry):
                "bandwidth": "Epanechnikov 平滑带宽（米）；0=自动（一个 r 步宽，默认）",
                "permutations": "随机标记置换次数：0/99/199(默认)/499，固定种子42",
            })
-    def cross_pcf_analysis(geojson: Any, type_field: str, n_steps: int = 10,
+    def cross_pcf_analysis(geojson: GeoJSONArg, type_field: str, n_steps: int = 10,
                            max_distance_ratio: float = 0.25,
                            bandwidth: float = 0,
                            permutations: str = "199") -> dict:
@@ -867,7 +868,7 @@ def register_point_pattern_tools(registry: ToolRegistry):
            tags=("ripley", "k函数", "点格局", "包络", "csr检验", "空间聚集"),
            failure_modes=("invalid_args", "empty_result"),
            )
-    def ripley_k_envelope_analysis(geojson: Any, n_steps: int = 10,
+    def ripley_k_envelope_analysis(geojson: GeoJSONArg, n_steps: int = 10,
                                    max_distance_ratio: float = 0.25,
                                    envelopes: int = 99) -> dict:
         data = safe_parse_geojson(geojson)

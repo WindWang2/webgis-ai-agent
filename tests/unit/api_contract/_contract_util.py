@@ -33,6 +33,9 @@ EXCLUSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/reports/shared/{share_code}/view"): "file view bytes",
     ("GET", "/api/v1/export/download/{filename}"): "file download bytes",
     ("GET", "/api/v1/data-delivery/jobs/{job_id}/download"): "data delivery file bytes",
+    # GOAL-20261130-02：票据/整包兑换 —— 二进制流交付（FileResponse）。
+    ("GET", "/api/v1/files/download"): "ticketed file download bytes",
+    ("GET", "/api/v1/files/batch-download"): "batch archive zip bytes",
     ("GET", "/api/v1/layers/data/{ref_id}/raster-tiles/{z}/{x}/{y}.png"): "PNG tile bytes",
     ("GET", "/api/v1/layers/data/{ref_id}/terrain-tiles/{z}/{x}/{y}.png"): "PNG terrain tile bytes",
     ("GET", "/api/v1/layers/data/{ref_id}/tiles/{z}/{x}/{y}.mvt"): "MVT tile bytes",

@@ -5,6 +5,10 @@ from typing import Any, List, Optional
 import numpy as np
 from pydantic import BaseModel, Field
 
+from app.tools.strict_schema_types import (
+    GeoJSONArg,
+    OptStrListArg,
+)
 from app.tools.registry import ToolRegistry, tool
 from app.tools._utils import cached_tool, trim_features
 # Keep historical helper imports available to existing callers.
@@ -13,6 +17,10 @@ from app.tools._spatial_selection import (
     _scope_source_points as _scope_source_points,
 )
 from app.services.spatial_analyzer import SpatialAnalyzer
+from app.tools._spatial_semantics_helpers import (
+    bounded_raster_side_facts,
+    preflight_topology_pair,
+)
 from app.lib.geo_processor.core import (
     extract_declared_crs,
     safe_parse as safe_parse_geojson,
@@ -50,27 +58,27 @@ def _resolve_kriging_declared_crs(data: Any) -> Optional[str]:
 
 
 class ZonalStatsArgs(BaseModel):
-    geojson: Any = Field(..., description="矢量区域要素 (GeoJSON 或 ref:xxx)")
+    geojson: GeoJSONArg = Field(..., description="矢量区域要素 (GeoJSON 或 ref:xxx)")
     raster_path: str = Field(..., description="栅格数据路径或标识")
 
 class OverlayAnalysisArgs(BaseModel):
-    layer_a: Any = Field(..., description="图层 A (GeoJSON 或 ref:xxx)")
-    layer_b: Any = Field(..., description="图层 B (GeoJSON 或 ref:xxx)")
+    layer_a: GeoJSONArg = Field(..., description="图层 A (GeoJSON 或 ref:xxx)")
+    layer_b: GeoJSONArg = Field(..., description="图层 B (GeoJSON 或 ref:xxx)")
     how: str = Field("intersection", description="叠加方式: intersection(交集), union(并集), identity(标识), symmetric_difference(对称差异), difference(差异/擦除)")
 
 class AttributeFilterArgs(BaseModel):
-    geojson: Any = Field(..., description="输入数据 (GeoJSON 或 ref:xxx)")
+    geojson: GeoJSONArg = Field(..., description="输入数据 (GeoJSON 或 ref:xxx)")
     query: str = Field(..., description="Pandas 风格的查询字符串，例如: 'pop > 1000' 或 'type == \"park\"'")
 
 class SpatialJoinArgs(BaseModel):
-    left_layer: Any = Field(..., description="左图层 (GeoJSON 或 ref:xxx)")
-    right_layer: Any = Field(..., description="右图层 (GeoJSON 或 ref:xxx)")
+    left_layer: GeoJSONArg = Field(..., description="左图层 (GeoJSON 或 ref:xxx)")
+    right_layer: GeoJSONArg = Field(..., description="右图层 (GeoJSON 或 ref:xxx)")
     join_type: str = Field("inner", description="连接类型: inner, left, right")
     predicate: str = Field("intersects", description="空间谓词: intersects, within, contains, touches, crosses")
 
 class IsochroneAnalysisArgs(BaseModel):
-    network_layer: Any = Field(..., description="路网数据 (GeoJSON 或 ref:xxx)")
-    facilities: Any = Field(..., description="设施点 (GeoJSON 或 ref:xxx)")
+    network_layer: GeoJSONArg = Field(..., description="路网数据 (GeoJSON 或 ref:xxx)")
+    facilities: GeoJSONArg = Field(..., description="设施点 (GeoJSON 或 ref:xxx)")
     travel_time: float = Field(15, description="行驶/步行时间（单位由路网权重决定，通常为分钟或米）")
     mode: str = Field("walking", description="出行模式: walking, driving, cycling")
     exclude_unreachable: bool = Field(
@@ -114,15 +122,16 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            output_semantic_type="geojson_fc",
            result_size_policy="ref_offload",
            failure_modes=("invalid_args", "missing_data", "memory"))
-    def zonal_stats(geojson: Any, raster_path: str) -> dict:
+    def zonal_stats(geojson: GeoJSONArg, raster_path: str) -> dict:
         # Reject unsafe filesystem/remote paths before semantic diagnostics.
-        _, path_error = SpatialAnalyzer._prepare_raster_paths([raster_path])
+        validated_paths, path_error = SpatialAnalyzer._prepare_raster_paths(
+            [raster_path])
         if path_error:
             return path_error.to_llm_response()
         data = safe_parse_geojson(geojson)
         # GOAL 01（M4）：zones 侧 preflight（S12 无效范围/投影样缺 CRS
-        # blocked）；栅格侧分辨率/CRS 元数据在分析器内部读取，此处按
-        # not_evaluated 披露（诚实缺省，不虚构栅格事实）。
+        # blocked）；栅格侧在 WP03 升级为**有界元数据探测**（crs/分辨率/
+        # nodata/波段 + zones 对齐关系）—— 只读栅格元数据、不读像素。
         from app.services.gis_harness.spatial_semantics import (
             SpatialSemanticBlocked,
             attach_semantics_evidence,
@@ -132,13 +141,15 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
             pf = preflight_tool_input(data, operation="zonal_statistics")
         except SpatialSemanticBlocked as exc:
             raise ValueError(str(exc)) from None
+        raster_side = bounded_raster_side_facts(
+            validated_paths[0] if validated_paths else raster_path, data)
         # GIS-682: forward the whole FeatureCollection so a declared `crs`
         # member survives the tool boundary — previously only the features
         # list was forwarded and the FC-level crs was silently dropped
         # (mirrors the pre-#599 clip/overlay half-stack).
         res = SpatialAnalyzer.zonal_stats(data, raster_path)
         return attach_semantics_evidence(
-            res.to_llm_response(), pf, raster_side="not_evaluated")
+            res.to_llm_response(), pf, raster_side=raster_side)
 
     @tool(registry, name="idw_interpolation",
            description="反距离加权插值(IDW)：将离散采样点转换为连续的 H3 六边形网格表面。适用于气象、污染等连续变量建模。默认附 LOOCV 交叉验证指标与残差分位数证据（无理论方差，不确定性全部为经验残差）。",
@@ -162,7 +173,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            crs_semantics="auto_project",
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data"))
-    def idw_interpolation(geojson: Any, value_field: str, resolution: int = 8, power: int = 2, cross_validate: bool = True) -> dict:
+    def idw_interpolation(geojson: GeoJSONArg, value_field: str, resolution: int = 8, power: int = 2, cross_validate: bool = True) -> dict:
         from app.lib.gis.algorithm_registry import get_algorithm_registry
         from app.lib.gis.scientific_evidence import build_evidence
         from app.lib.gis.uncertainty import (
@@ -283,7 +294,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data", "memory"))
     def kriging_interpolation(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         resolution: int = 7,
         variogram_model: str = "auto",
@@ -504,7 +515,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data", "memory"))
     def rbf_interpolation(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         resolution: int = 7,
         kernel: str = "thin_plate_spline",
@@ -635,7 +646,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data"))
     def tin_interpolation(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         resolution: int = 7,
         method: str = "linear",
@@ -756,7 +767,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data"))
     def trend_surface(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         resolution: int = 7,
         order: int = 1,
@@ -881,7 +892,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data", "memory"))
     def regression_kriging(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         explanatory_fields: str,
         resolution: int = 7,
@@ -1029,7 +1040,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
     def interpolation_model_compare(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         cv_budget: int = 2500,
     ) -> dict:
@@ -1135,7 +1146,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                "n_lags": "滞后 bin 数（4-64，默认 12）",
            })
     def directional_variogram_analysis(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         azimuth_deg: float = 0.0,
         tolerance_deg: float = 22.5,
@@ -1250,7 +1261,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                "robust": "稳健估计 opt-in（Cressie–Hawkins 1980；默认 false=经典 Matheron）",
            })
     def variogram_model_selection(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         n_lags: int = 12,
         matern_smoothness: float = 0.5,
@@ -1360,7 +1371,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                "etype": "是否输出 E-type 估计（类代表值=阈值本身，保守离散近似），默认 false",
            })
     def indicator_kriging_surface(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         thresholds: str,
         resolution: int = 7,
@@ -1525,8 +1536,8 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                "variogram_model": "主变量变异函数模型: auto(默认)/spherical/exponential/gaussian",
            })
     def cokriging_surface(
-        geojson: Any,
-        secondary_geojson: Any,
+        geojson: GeoJSONArg,
+        secondary_geojson: GeoJSONArg,
         value_field: str,
         secondary_field: str,
         resolution: int = 7,
@@ -1646,7 +1657,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                "value_field": "数值字段名",
                "resolution": "H3 分辨率（6-9），默认 8",
            })
-    def nearest_neighbor_surface(geojson: Any, value_field: str, resolution: int = 8) -> dict:
+    def nearest_neighbor_surface(geojson: GeoJSONArg, value_field: str, resolution: int = 8) -> dict:
         from app.lib.gis.algorithm_registry import get_algorithm_registry
         from app.lib.gis.parameter_contracts import apply_contract
         from app.lib.gis.scientific_evidence import build_evidence
@@ -1713,7 +1724,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                "value_field": "数值字段名",
                "resolution": "H3 分辨率（5-9），默认 7",
            })
-    def natural_neighbor_surface(geojson: Any, value_field: str, resolution: int = 7) -> dict:
+    def natural_neighbor_surface(geojson: GeoJSONArg, value_field: str, resolution: int = 7) -> dict:
         from app.lib.gis.algorithm_registry import get_algorithm_registry
         from app.lib.gis.parameter_contracts import apply_contract
         from app.lib.gis.scientific_evidence import build_evidence
@@ -1785,7 +1796,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                "variogram_model": "变异函数模型: auto(默认)/spherical/exponential/gaussian",
            })
     def block_kriging_surface(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         resolution: int = 7,
         block_size: float = 0.0,
@@ -1901,7 +1912,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                "neighbors": "条件 SK 邻域样本数(2-24)，默认 16",
            })
     def sgs_simulation(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         resolution: int = 7,
         n_realizations: int = 100,
@@ -2035,8 +2046,8 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                "neighbors2": "次变量邻域样本数(2-24)，默认 8",
            })
     def cokriging_lmc_surface(
-        geojson: Any,
-        secondary_geojson: Any,
+        geojson: GeoJSONArg,
+        secondary_geojson: GeoJSONArg,
         primary_field: str,
         secondary_field: str,
         resolution: int = 7,
@@ -2153,7 +2164,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                "neighbors": "时空邻域样本数(2-24)，默认 16",
            })
     def st_kriging_surface(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         time_field: str,
         target_time_sec: float,
@@ -2279,14 +2290,23 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            summary=("对两个矢量图层做空间叠加（intersection/union/identity/"
                     "symmetric_difference/difference），返回叠加结果 FC 与统计。"
                     "缓冲/裁剪等几何准备后再做本工具，可回答『范围内有什么』类问题。"))
-    def overlay_analysis(layer_a: Any, layer_b: Any, how: str = "intersection") -> dict:
+    def overlay_analysis(layer_a: GeoJSONArg, layer_b: GeoJSONArg, how: str = "intersection") -> dict:
         data_a = safe_parse_geojson(layer_a)
         data_b = safe_parse_geojson(layer_b)
+        # GOAL-20261201-02 WP03：双层 preflight 与 spatial_join 同款 ——
+        # 未声明 CRS 的投影样数据 blocked、偏移帧风险披露；跨层 CRS
+        # 不一致不再只靠 "align to layer_a" 假设静默继续。
+        from app.services.gis_harness.spatial_semantics import (
+            attach_semantics_evidence,
+        )
+        pf_a = preflight_topology_pair(data_a, data_b, operation="overlay")
         # #765: forward the parsed FeatureCollection (not the bare features
         # list) so a declared `crs` member survives the tool boundary — the
         # deep operators (overlay_smart -> gdf_from_features) honor it.
         res = SpatialAnalyzer.overlay(data_a, data_b, how)
-        return res.to_llm_response()
+        return attach_semantics_evidence(
+            res.to_llm_response(), pf_a,
+            right_crs=(data_b.get("crs") if isinstance(data_b, dict) else None))
 
     @tool(registry, name="attribute_filter",
     capabilities=['data_source_pipeline'],
@@ -2309,7 +2329,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            examples=("筛出人口大于1000的区县", "只保留类型是公园的要素"),
            summary=("按 Pandas 风格表达式（如 'pop > 1000'）从要素集筛出子集 FC。"
                     "产出可用于后续分析/导出的新图层；只想改现有图层可见要素用 apply_layer_filter。"))
-    def attribute_filter(geojson: Any, query: str) -> dict:
+    def attribute_filter(geojson: GeoJSONArg, query: str) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
             raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
@@ -2346,7 +2366,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            summary=("按拓扑谓词（intersects/within/contains/touches/crosses）把右图层属性"
                     "附加到左图层要素，做主题图前的属性预处理。只计数不求属性用 "
                     "spatial_aggregate；空匹配补 NaN 用 join_type='left'。"))
-    def spatial_join(left_layer: Any, right_layer: Any, join_type: str = "inner", predicate: str = "intersects") -> dict:
+    def spatial_join(left_layer: GeoJSONArg, right_layer: GeoJSONArg, join_type: str = "inner", predicate: str = "intersects") -> dict:
         data_left = safe_parse_geojson(left_layer)
         data_right = safe_parse_geojson(right_layer)
         from app.services.spatial_analyzer import SpatialAnalyzer
@@ -2397,7 +2417,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            examples=("用成都市边界裁剪POI图层", "只保留景区范围内的轨迹点"),
            summary=("仅保留位于遮罩图层（通常是行政边界）范围内的要素，解决『搜索结果超出"
                     "行政区范围』问题；裁剪结果是精准区域分析的新图层。"))
-    def clip_layer(target_layer: Any, mask_layer: Any) -> dict:
+    def clip_layer(target_layer: GeoJSONArg, mask_layer: GeoJSONArg) -> dict:
         target = safe_parse_geojson(target_layer)
         mask = safe_parse_geojson(mask_layer)
         # #765: forward BOTH layers as parsed FeatureCollections — the
@@ -2439,7 +2459,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                     "多边形图层。需要率/密度时必须显式给分母（denominator_kind=field/area）。"
                     "多边形内的栅格统计用 zonal_stats。"))
     def spatial_aggregate(
-        points: Any, polygons: Any, count_field: str = "point_count",
+        points: GeoJSONArg, polygons: GeoJSONArg, count_field: str = "point_count",
         numerator_field: Optional[str] = None,
         denominator: Optional[str] = None,
         denominator_kind: str = "count",
@@ -2593,7 +2613,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            output_semantic_type="geojson_fc",
            result_size_policy="ref_offload",
            failure_modes=("invalid_args", "missing_data"))
-    def isochrone_network(network_layer: Any, facilities: Any, travel_time: float = 15, mode: str = "walking", exclude_unreachable: bool = False) -> dict:
+    def isochrone_network(network_layer: GeoJSONArg, facilities: GeoJSONArg, travel_time: float = 15, mode: str = "walking", exclude_unreachable: bool = False) -> dict:
         net = safe_parse_geojson(network_layer)
         facs = safe_parse_geojson(facilities)
         # method-experiment（02 任务，additive）：输入设施总数进 stats——
@@ -2688,7 +2708,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def central_feature(geojson: Any, method: str = "mean_center") -> dict:
+    def central_feature(geojson: GeoJSONArg, method: str = "mean_center") -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
             raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
@@ -2725,7 +2745,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            crs_semantics="auto_project",
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data"))
-    def service_area_simple(geojson: Any, travel_time_min: float = 15, mode: str = "walking", dissolve: bool = True) -> dict:
+    def service_area_simple(geojson: GeoJSONArg, travel_time_min: float = 15, mode: str = "walking", dissolve: bool = True) -> dict:
         speeds = {"walking": 5.0, "cycling": 15.0, "driving": 40.0}
         normalized_mode = mode.lower()
         if normalized_mode not in speeds:
@@ -2771,7 +2791,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
                     "legend_spec 的网格 FC，可做数据驱动渲染，也是 h3_lisa 的前置步骤。"
                     "快速看趋势用 heatmap_data；连续密度面用 kde_surface。"))
     @cached_tool(ttl=3600)
-    def h3_binning(geojson: Any, resolution: int = 8, stat_field: str = None, stat_method: str = 'count') -> dict:
+    def h3_binning(geojson: GeoJSONArg, resolution: int = 8, stat_field: str = None, stat_method: str = 'count') -> dict:
         from app.lib.geo_analysis.aggregation import h3_binning as _h3_binning
         data = safe_parse_geojson(geojson)
         res = _h3_binning(data, resolution, stat_field, stat_method)
@@ -2874,7 +2894,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            output_semantic_type="geojson_fc",
            result_size_policy="ref_offload",
            failure_modes=("invalid_args", "missing_data"))
-    def dissolve_layer(geojson: Any, field: Optional[str] = None) -> dict:
+    def dissolve_layer(geojson: GeoJSONArg, field: Optional[str] = None) -> dict:
         from app.lib.geo_processor.geometry import dissolve_smart
         res = dissolve_smart(geojson, field=field)
         return res.to_llm_response()
@@ -2906,9 +2926,9 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data"))
     async def nearest_facility(
-        source_points: Any,
-        target_points: Any,
-        feature_ids: Optional[List[str]] = None,
+        source_points: GeoJSONArg,
+        target_points: GeoJSONArg,
+        feature_ids: OptStrListArg = None,
         session_id: Optional[str] = None,
     ) -> dict:
         from app.lib.geo_analysis.network import nearest_neighbor_features

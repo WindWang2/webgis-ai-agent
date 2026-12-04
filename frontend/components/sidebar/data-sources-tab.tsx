@@ -8,6 +8,7 @@ import { useQueryConsoleStore } from '@/lib/hooks/use-query-console';
 import { useDataJoinStore } from '@/lib/hooks/use-data-join';
 import { useCoordinateOperationsStore } from '@/lib/hooks/use-coordinate-operations';
 import { useFieldContractsPanelStore } from '@/lib/hooks/use-field-contracts';
+import { subscribeOpenDataPrepare } from '@/lib/attribute-table/nav';
 import { describeApiError, isApiError } from '@/lib/api/transport';
 import type { GeoJSONFeatureCollection } from '@/lib/types';
 import { useT } from '@/lib/i18n/useT';
@@ -98,6 +99,10 @@ export function DataSourcesTab({ sessionId, ownerToken }: DataSourcesTabProps) {
   const t = useT();
   const [activeSubTab, setActiveSubTab] = useState<DataSubTab>('catalog');
   const [showAddForm, setShowAddForm] = useState(false);
+
+  // GOAL-20261130-03：属性表「新增/计算字段」统一入口 → prepare 子页
+  // （加性轻事件；无监听场景静默，见 lib/attribute-table/nav.ts）。
+  useEffect(() => subscribeOpenDataPrepare(() => setActiveSubTab('prepare')), []);
 
   // V4 子页签：补齐 WAI-APG tablist 语义（roving tabindex + 方向键/Home/End
   // 键盘导航，activation-on-focus），与 nav-rail / map-studio 的 tablist 一致。

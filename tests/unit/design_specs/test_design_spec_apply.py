@@ -105,11 +105,30 @@ class TestBuildApplyPlan:
         doc = _document(print_layout={
             "version": "print_layout.v1", "paper": {
                 "profile": "a4_portrait", "width_mm": 210, "height_mm": 297},
+            "components": [
+                {"id": "title", "kind": "title", "frame": {
+                    "x": 15, "y": 10, "width": 180, "height": 18}},
+                {"id": "attribution", "kind": "attribution", "frame": {
+                    "x": 15, "y": 280, "width": 180, "height": 5}},
+            ],
         })
-        plan = build_apply_plan(_spec_payload(), doc)
+        spec = _spec_payload(typography={
+            "font_resource": "noto-sans-sc-embedded",
+            "title_size_pt": 18,
+            "base_size_pt": 9,
+        })
+        plan = build_apply_plan(spec, doc)
         ops = [o["op"] for o in plan["layout_ops"]]
         assert "set_typography" in ops
         assert "set_paper" in ops
+        typography_ops = [o for o in plan["layout_ops"] if o["op"] == "set_typography"]
+        assert typography_ops
+        for op in typography_ops:
+            assert op["component_ids"], "纸面排版操作必须显式指定组件身份"
+            assert set(op["typography"]) <= {"font_id", "size_pt"}
+            assert "font_id" in op["typography"]
+        title_op = next(o for o in typography_ops if "title" in o["component_ids"])
+        assert title_op["typography"]["size_pt"] == 18
 
     def test_typography_locked_skips_paper_ops(self):
         doc = _document(print_layout={"version": "print_layout.v1"})
@@ -259,6 +278,61 @@ class TestEndToEnd:
             locked_fields=("palettes",),
         )
         assert second["has_changes"] is False or second["summary"]["failed"] == 0
+
+    async def test_print_layout_typography_and_paper_reach_committed_mapspec(self, store_root):
+        from app.lib.cartography.print_layout_schema import empty_print_layout
+        from app.services.design_specs.apply import apply_design_spec, dry_run_apply
+        from app.services.gis_world_state.mutation import apply_gis_mutation
+        from app.services.mapspec.intents import SetLayoutIntent
+        from app.services.mapspec_store import mapspec_store
+        from app.services.thematic_authoring.service import _current_revision
+
+        session_id = await _seed_thematic_session()
+        revision = await _current_revision(session_id)
+        seeded = await apply_gis_mutation(
+            session_id,
+            SetLayoutIntent(print_layout=empty_print_layout("a3_landscape")),
+            origin="user",
+            actor="test:dspec-print-layout",
+            expected_revision=revision,
+        )
+        assert not seeded.is_error, seeded.error_msg
+        revision = await _current_revision(session_id)
+
+        spec = _spec_payload(
+            typography={
+                "font_resource": "noto-sans-sc-embedded",
+                "title_size_pt": 22,
+                "base_size_pt": 9,
+            },
+            output={"targets": ["pdf"], "paper_profile": "a4_landscape"},
+            components={"required": [], "forbidden": []},
+        )
+        dry = await dry_run_apply(
+            session_id,
+            spec,
+            locked_fields=("palettes", "classification_method", "required_components"),
+        )
+        assert dry["layout_preview"]["status"] == "validated", dry["layout_preview"]
+        assert await _current_revision(session_id) == revision, "dry-run 不得产生 mutation"
+
+        result = await apply_design_spec(
+            session_id,
+            spec,
+            expected_revision=revision,
+            locked_fields=("palettes", "classification_method", "required_components"),
+        )
+        layout_items = [item for item in result["items"] if item["kind"] == "layout"]
+        assert layout_items and layout_items[0]["status"] == "committed", result
+        assert result["summary"]["failed"] == 0, result["items"]
+
+        document = await mapspec_store.get_mapspec(session_id)
+        plan = document["layout"]["print_layout"]
+        assert plan["paper"]["profile"] == "a4_landscape"
+        components = {component["id"]: component for component in plan["components"]}
+        assert components["title"]["typography"]["font_id"] == "noto-sans-sc-embedded"
+        assert components["title"]["typography"]["size_pt"] == 22
+        assert components["attribution"]["typography"]["size_pt"] == 9
 
     async def test_stale_revision_reports_superseded(self, store_root):
         from app.services.design_specs.apply import apply_design_spec

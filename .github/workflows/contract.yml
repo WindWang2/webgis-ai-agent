@@ -51,6 +51,11 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
+      - name: Dependency consistency gate (pre-install, pure stdlib)
+        # 安装前先断言 requirements 与 lock 钉版一致：不一致时 3.12/3.13 两腿
+        # 会各自以难归因的方式装错版本 —— 在 pip install 之前 fail-fast。
+        run: python scripts/check_dependency_consistency.py
+
       - name: Install deps
         run: pip install -c requirements.lock -r requirements-dev.txt -r requirements.txt schemathesis httpx
 

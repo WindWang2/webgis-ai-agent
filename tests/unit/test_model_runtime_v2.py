@@ -197,6 +197,44 @@ def test_failure_classification():
     assert "transport" in classify_exception(ConnectErr("connection refused")).value
 
 
+def test_failure_classification_distinguishes_auth_and_not_found():
+    """GOAL-20261128-01 WP3「区分失败类别」：401/403 = 认证失败、404 = 模型或
+    端点不存在 —— 此前分别落 unknown / unsupported，与配置无效、能力不支持
+    无法区分（v1.7.0 #12523 之前坏 models.json 正是伪装成 "No API key" /
+    "Model not found"）。"""
+    for status in (401, 403):
+        assert classify_status_failure(status) is FailureKind.AUTH
+    assert FailureKind.AUTH.value == "auth_failure"
+    assert classify_status_failure(404) is FailureKind.NOT_FOUND
+    assert FailureKind.NOT_FOUND.value == "not_found"
+    # 既有映射不受影响
+    assert classify_status_failure(400, "bad param") is FailureKind.UNSUPPORTED
+    assert classify_status_failure(422, "invalid tools definition") is \
+        FailureKind.INVALID_TOOL_SCHEMA
+    assert classify_status_failure(418) is FailureKind.UNKNOWN
+
+
+def test_auth_and_not_found_kinds_are_routing_neutral():
+    """新增两类只改标签：同一串失败下，健康表状态与此前（unknown /
+    unsupported）逐字段一致，只有 last_failure_kind 不同 —— 不引入新的
+    路由分支（仍计入连续失败并在阈值后开冷却，不置能力不匹配位）。"""
+    def _track(kind: str) -> dict:
+        h = LLMProviderHealth(failure_threshold=3, base_cooldown_s=30.0)
+        for _ in range(3):
+            h.record_failure("webgis", "m1", kind=kind)
+        snap = dict(h.snapshot()["webgis/m1"])
+        assert snap["available"] is False and snap["capability_mismatch"] is False
+        snap.pop("last_failure_kind")
+        snap.pop("cooldown_remaining_s")  # 时间相关，不参与逐字段比较
+        return snap
+
+    for new_kind, previous_kind in (
+        (FailureKind.AUTH.value, FailureKind.UNKNOWN.value),
+        (FailureKind.NOT_FOUND.value, FailureKind.UNSUPPORTED.value),
+    ):
+        assert _track(new_kind) == _track(previous_kind), (new_kind, previous_kind)
+
+
 def test_finish_reason_normalization():
     assert normalize_finish_reason("tool_calls") is FinishReason.TOOL_CALLS
     assert normalize_finish_reason("stop") is FinishReason.STOP

@@ -8,9 +8,89 @@ export interface GeneratedFile {
   id: string;
   name: string;
   format: string;
-  source: 'export' | 'report' | 'delivery' | 'chat';
+  source: 'export' | 'report' | 'delivery' | 'chat' | 'georef' | 'brief'
+    | 'atlas' | 'temporal' | 'batch';
   created_at: number | null;
   download_url: string | null;
+  /** GOAL-20261130-02 additive：生命周期投影（旧服务端可能缺席 → null）。 */
+  status: 'ready' | 'pending' | 'verifying' | 'failed' | 'cancelled'
+    | 'expired' | 'superseded' | 'stale' | 'corrupt' | 'unavailable'
+    | 'unknown' | null;
+  size_bytes: number | null;
+  media_type: string | null;
+  progress: number | null;
+}
+
+/** GOAL-20261201-04：group 成员（atlas/temporal/batch/delivery 组展开）。 */
+export interface GeneratedFileMember {
+  id: string;
+  name: string;
+  role: string;
+  size_bytes: number | null;
+  sha256: string | null;
+  media_type: string | null;
+  download_url: string | null;
+  status: string | null;
+  error_code: string | null;
+  alias_of: string | null;
+}
+
+export interface GeneratedFileDetail {
+  id: string;
+  name: string;
+  format: string;
+  source: string;
+  media_type: string | null;
+  created_at: number | null;
+  download_url: string | null;
+  lifecycle: { status: string; progress: number | null; progress_message: string | null; error_code: string | null };
+  evidence: { attestation: string; size_bytes: number | null; sha256: string | null };
+  capabilities: { download: boolean; range_requests: boolean; native_ticket: boolean; preview: string[] };
+  provenance: { kind: string; authority_id: string; revision: number | null; mapspec_revision: number | null };
+  members: GeneratedFileMember[];
+  versions: string[];
+}
+
+/**
+ * 稳定 file id 的富投影（组展开/成员/版本/证据）。成员 download_url 同样
+ * 过 protected-path 白名单，不把任意 URL 交给原生导航。
+ */
+export async function getGeneratedFileDetail(
+  fileId: string,
+  options: Pick<ApiFetchOptions, 'ownerToken' | 'signal'> & { sessionId?: string | null } = {},
+): Promise<GeneratedFileDetail> {
+  const params = new URLSearchParams({ file_id: fileId });
+  if (options.sessionId) params.set('session_id', options.sessionId);
+  const detail = await apiFetch<GeneratedFileDetail>(
+    `/api/v1/files/detail?${params.toString()}`,
+    { ...options, cache: 'no-store' },
+  );
+  return {
+    ...detail,
+    download_url: detail.download_url ? downloadPath(detail.download_url) : null,
+    members: (detail.members ?? []).map(member => ({
+      ...member,
+      status: member.status ?? null,
+      error_code: member.error_code ?? null,
+      alias_of: member.alias_of ?? null,
+      download_url: member.download_url ? downloadPath(member.download_url) : null,
+    })),
+  };
+}
+
+/**
+ * 结构判定（与后端 batch.is_group_file_id 同构）：组行可展开成员。
+ * 成员 id 带第二段（atlas:{job}:pdf / temporal:{job}:animation / batch:{job}:0）。
+ */
+export function isGroupFile(fileId: string): boolean {
+  const colon = fileId.indexOf(':');
+  if (colon <= 0) return false;
+  const kind = fileId.slice(0, colon);
+  const rest = fileId.slice(colon + 1);
+  if (!rest) return false;
+  if (kind === 'delivery' || kind === 'temporal') return !rest.includes(':');
+  if (kind === 'atlas' || kind === 'batch') return /^\d+$/.test(rest);
+  return false;
 }
 
 interface FileMessage {
@@ -35,8 +115,23 @@ export async function listGeneratedFiles(
   );
   return response.items.map((file) => ({
     ...file,
+    status: file.status ?? null,
+    size_bytes: file.size_bytes ?? null,
+    media_type: file.media_type ?? null,
+    progress: file.progress ?? null,
     download_url: file.download_url ? downloadPath(file.download_url) : null,
   }));
+}
+
+/**
+ * GOAL-20261130-02：下载资格 = 声明状态可下载 + URL 在场。pending/
+ * failed/cancelled 等条目仍展示（生成中/失败可见），但不可触发下载。
+ * status 缺席（旧服务端/消息链接）→ 仅凭 URL 判定（向后兼容）。
+ */
+export function isDownloadableFile(file: GeneratedFile): boolean {
+  if (!file.download_url) return false;
+  if (file.status == null) return true;
+  return ['ready', 'superseded', 'stale'].includes(file.status);
 }
 
 type MarkdownNode = ReturnType<typeof fromMarkdown>['children'][number];
@@ -72,7 +167,13 @@ function messageFiles(message: FileMessage): GeneratedFile[] {
     const title = label && label !== url ? label : urlInfo.pathname.split('/').at(-2);
     const name = filename === 'download' && title ? title : filename;
     const format = name.match(/\.([a-z0-9]{1,10})$/i)?.[1].toLowerCase() || '';
-    files.push({ id: key, name, format, source: 'chat', created_at: created, download_url: path });
+    // 消息链接无权威锚：status=null = "URL 即事实"（可下载、无 chip；
+    // 与显式 unknown="有权威但不可判别"语义不同，文档口径见 isDownloadableFile）。
+    files.push({
+      id: key, name, format, source: 'chat', created_at: created,
+      download_url: path, status: null, size_bytes: null,
+      media_type: null, progress: null,
+    });
   }
 
   function collectDefinitions(node: MarkdownNode) {

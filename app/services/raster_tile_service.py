@@ -9,9 +9,9 @@ Only reads the requested spatial window from disk.
 ``RASTER_TILE_CACHE_MAX_BYTES``），band-stats 缓存 **TTL 10min**（env
 ``RASTER_STATS_CACHE_TTL_S``）；两者都经 ``register_raster_ref`` 登记的
 (session, ref) → raster_path 关联，由 ``ref_lifecycle`` 的 additive hook
-在 overwrite/rollback/删除时按路径清除（best-effort，绝不抛）。陈旧兜底：
-raster id 按工具调用唯一（tool_dispatch_service），save_png 同路径重写是
-已知残余窗口。
+在 overwrite/rollback/删除时按路径清除（best-effort，绝不抛）。缓存键含
+路径 + 文件 mtime/size 指纹，原地覆盖（如 ``*_filled.tif``）后下一张瓦片
+走新像素，不再只靠路径命中旧缓存。
 """
 
 from app.lib.geo_raster.env import open_raster
@@ -25,7 +25,7 @@ import numpy as np
 from PIL import Image
 import rasterio
 from rasterio.warp import reproject, Resampling, transform_bounds
-from rasterio.windows import Window, from_bounds
+from rasterio.windows import Window
 
 
 def _window_from_bounds(left: float, bottom: float, right: float, top: float,
@@ -85,16 +85,6 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# Paths warned about lacking a CRS (bounded by the distinct-file working set;
-# not a leak — rasters are a small, short-lived set per process).
-# PERF-F6: bounded (was unbounded per-path growth over process lifetime).
-_CRS_LESS_WARNED: "set[str]" = set()
-_CRS_LESS_WARNED_MAX = 4096
-# Locked like the module's other in-process caches (_STATS_CACHE_LOCK,
-# _RASTER_CACHE_LOCK): concurrent tile renders used to race the
-# membership check / clear / add below, duplicating the warning or
-# momentarily overshooting the 4096 bound.
-_CRS_LESS_WARNED_LOCK = threading.Lock()
 
 
 # ─── G20 / raster_expression.v1：权威样式进入数据面 ─────────────────────────
@@ -242,18 +232,30 @@ def _compute_band_stats(src, indexes: Tuple[int, ...]) -> Tuple[Tuple[float, flo
     return tuple(stats)
 
 
+def _raster_file_fingerprint(raster_path: str) -> Tuple[int, int]:
+    """(mtime_ns, size) identity so in-place overwrites miss the tile/stats caches."""
+    try:
+        st = os.stat(raster_path)
+        mtime_ns = int(getattr(st, "st_mtime_ns", int(st.st_mtime * 1_000_000_000)))
+        return (mtime_ns, int(st.st_size))
+    except OSError:
+        return (0, 0)
+
+
 def _get_band_stats(
     raster_path: str, src, indexes: Tuple[int, ...]
 ) -> Tuple[Tuple[float, float], ...]:
-    """Cached per-(raster, band-subset) (vmin, vmax) (double-checked, lock-protected).
+    """Cached per-(raster, fingerprint, band-subset) (vmin, vmax).
 
     R6: TTL-bounded (``_STATS_TTL_S``) — an expired entry recomputes from the
     currently open dataset on the next request; invalidation additionally
-    clears entries eagerly via the ref-lifecycle raster hook.
+    clears entries eagerly via the ref-lifecycle raster hook. The file
+    fingerprint (mtime/size) is part of the key so an in-place rewrite does
+    not reuse stale stretch statistics even inside the TTL window.
     """
     import time as _time
 
-    cache_key = (raster_path, indexes)
+    cache_key = (raster_path, _raster_file_fingerprint(raster_path), indexes)
     with _STATS_CACHE_LOCK:
         entry = _STATS_CACHE.get(cache_key)
         if entry is not None:
@@ -272,7 +274,7 @@ def _get_band_stats(
     return stats
 
 
-_RASTER_TILE_CACHE: Dict[Tuple[str, int, int, int, int, str], bytes] = collections.OrderedDict()
+_RASTER_TILE_CACHE: Dict[tuple, bytes] = collections.OrderedDict()
 _MAX_RASTER_CACHE_ENTRIES = 2048
 # R6: byte bound (was count-only). Estimate per entry = len(bytes).
 _RASTER_TILE_MAX_BYTES = int(os.environ.get(
@@ -288,7 +290,7 @@ def raster_tile_cache_bytes() -> int:
         return _raster_tile_total_bytes
 
 
-def _get_cached_tile(key: Tuple[str, int, int, int, int, str]) -> Optional[bytes]:
+def _get_cached_tile(key: tuple) -> Optional[bytes]:
     with _RASTER_CACHE_LOCK:
         if key in _RASTER_TILE_CACHE:
             _RASTER_TILE_CACHE.move_to_end(key)
@@ -296,7 +298,7 @@ def _get_cached_tile(key: Tuple[str, int, int, int, int, str]) -> Optional[bytes
     return None
 
 
-def _set_cached_tile(key: Tuple[str, int, int, int, int, str], tile_bytes: bytes) -> None:
+def _set_cached_tile(key: tuple, tile_bytes: bytes) -> None:
     global _raster_tile_total_bytes
     if len(tile_bytes) > _RASTER_TILE_MAX_BYTES:
         return  # oversized single entry: never cached (TileLRUCache 同策略)
@@ -401,6 +403,7 @@ def render_raster_tile(
     cmap_name: Optional[str] = None,
     bands: Optional[Tuple[int, ...]] = None,
     style: Optional[RasterRenderStyle] = None,
+    source_crs: Optional[str] = None,
 ) -> bytes:
     """Render a 256x256 PNG tile for the given XYZ coordinates from a GeoTIFF.
 
@@ -434,7 +437,18 @@ def render_raster_tile(
     if z < 0 or z > 22 or x < 0 or y < 0 or x >= (1 << z) or y >= (1 << z):
         return _transparent_tile_png(tile_size)
 
-    key = (raster_path, z, x, y, tile_size, cmap_name or "", bands or ())
+    file_fp = _raster_file_fingerprint(raster_path)
+    key = (
+        raster_path,
+        file_fp,
+        z,
+        x,
+        y,
+        tile_size,
+        cmap_name or "",
+        bands or (),
+        source_crs or "",
+    )
     if style is not None:
         key = key + (style.cache_identity,)
     cached = _get_cached_tile(key)
@@ -452,28 +466,17 @@ def render_raster_tile(
         # default GDAL env (audit bypass #3).
         with rasterio_env(), open_raster(raster_path) as src:
             # A GeoTIFF does NOT guarantee a CRS (unlike GeoJSON RFC 7946).
-            # Previously a missing CRS was silently treated as EPSG:4326, which
-            # produced wildly wrong tile windows for projected (UTM/3857)
-            # rasters. Treat a CRS-less raster as already in the rendering CRS
-            # (EPSG:3857 -> identity transform) and warn loudly so it is not
-            # silently misprojected.
+            # Never assume EPSG:3857 for a CRS-less raster: a UTM or geographic
+            # DEM would be silently misplaced on the web-mercator tile grid.
+            # Refuse unless the caller supplies an explicit source_crs.
             if src.crs is None:
-                # Warn at most once per file: a pan/zoom touches many tiles and
-                # would otherwise emit thousands of identical warnings.
-                with _CRS_LESS_WARNED_LOCK:
-                    _warn_crs_less = raster_path not in _CRS_LESS_WARNED
-                    if _warn_crs_less:
-                        if len(_CRS_LESS_WARNED) >= _CRS_LESS_WARNED_MAX:
-                            _CRS_LESS_WARNED.clear()  # warn-once is best-effort
-                        _CRS_LESS_WARNED.add(raster_path)
-                if _warn_crs_less:
-                    logger.warning(
-                        "raster_tile_service: %s has no CRS tag; assuming source "
-                        "is already in EPSG:3857 (no reprojection). Assign a CRS "
-                        "for correct tiling.",
-                        raster_path,
+                if not source_crs:
+                    raise RasterTileError(
+                        "MISSING_CRS",
+                        "raster has no CRS tag; refusing to assume EPSG:3857. "
+                        "Assign a CRS to the file or pass source_crs explicitly.",
                     )
-                src_crs = "EPSG:3857"
+                src_crs = source_crs
             else:
                 src_crs = src.crs
             src_bounds = transform_bounds("EPSG:3857", src_crs, *bounds_3857)

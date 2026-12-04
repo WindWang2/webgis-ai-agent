@@ -1,7 +1,13 @@
-# 0306. 移动对象轨迹、时空事件与地理过程分析（moving_object 域）
+# 0309. 移动对象轨迹、时空事件与地理过程分析（moving_object 域）
+
+> 编号沿革：曾以 `0306` 与 project-package-exchange 撞号入库（2026-11-29
+> 同日合并）；按 `RENUMBERING_MAP.md` 规则 1（引用数多者保留原号——
+> project-package-exchange 被 `test_requirement_contract.py` 钉住）本篇
+> 改号 0309（GOAL-20261129-01 基线协调，零外部散文引用）。
 
 **Date:** 2026-11-28
-**Status:** Proposed
+**Status:** 已实现（2026-12-03 状态回填）
+**落地证据:** ADR 文档 + 测试矩阵（5407386c4，GOAL-20261129-02 线）随 #2290–#2294 集成线（9c6de7ff6 等）合入 master；实现域 `app/services/moving_object/`（ingest/dwell/events/builder/contracts）与轨迹算法登记在库。
 **Branch:** `zcode/goal-moving-object-events-20261127`
 **Baselines:** master `f34cb69dd` · ADR-0270（大数据面 ref 纪律）· ADR-0284（typed artifact envelope）· ADR-0099 §34（算法/能力域包）· G21（flow 产品/原子 apply 先例）· MapSpec 2.2 additive 链
 

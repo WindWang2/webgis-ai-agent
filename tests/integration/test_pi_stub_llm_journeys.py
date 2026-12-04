@@ -902,12 +902,10 @@ def _run_driver() -> dict:
         driver_path = Path(td) / "journey_driver.py"
         driver_path.write_text(_DRIVER_SOURCE, encoding="utf-8")
         verdict_path = Path(td) / "verdict.json"
-        # GIS_MANIFEST_STRICT=0：driver 子进程本地逃生 —— master 既有漂移
-        # （G10 #2022 工具族声明 capability 未入 CapabilityRegistry，启动
-        # fail-fast），与本旅程断言无关；不改产品默认（主进程仍 strict）。
+        # driver 子进程继承 strict manifest 门（基线 fatal=0，无需降级逃生；
+        # 不改产品默认，主进程仍 strict）。
         env = {k: v for k, v in os.environ.items()
                if k not in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL")}
-        env.setdefault("GIS_MANIFEST_STRICT", "0")
         res = subprocess.run(
             [sys.executable, str(driver_path), str(REPO_ROOT), str(verdict_path)],
             capture_output=True, text=True, timeout=560, env=env, cwd=str(REPO_ROOT),

@@ -61,6 +61,11 @@ class ApplyArgs(ProposeArgs):
 class PreviewArgs(_SessionArgs):
     page_id: str = Field(default="", max_length=128)
     dpi: int = Field(default=300, ge=72, le=600)
+    # WP3 additive：可选草稿计划 → 只读预览（服务端零持久化；不替代 apply）。
+    plan: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="可选 print_layout.v1 草稿计划：只读编译预览（plan_source=draft），"
+                    "零持久化；提交仍必须走 webgis_print_layout_apply")
 
 
 class ExportArgs(_SessionArgs):
@@ -159,7 +164,9 @@ def register_print_layout_tools(registry: ToolRegistry) -> None:
         args_model=InspectArgs,
         description=(
             "检查当前会话的纸面版式：print_layout.v1 计划、用户锁、"
-            "validation、字体资源版本、图册页序/页码/总数。"
+            "validation、字体资源版本、图册页序/页码/总数，以及作者上下文"
+            "（UI 显式发布的当前页/选中组件/草稿存在性——absent 表示未发布，"
+            "不是无人编辑；用户草稿内容不可见，未提交不当事实）。"
             "返回 not_configured 时旧出版路径未变，需 initialize 才启用。"
         ),
         side_effect="cacheable_read",

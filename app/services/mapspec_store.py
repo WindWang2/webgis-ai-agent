@@ -522,10 +522,14 @@ class MapSpecStore:
         origin: str = "agent",
         actor: str = "mapspec_adapter",
         mutation_id: Optional[str] = None,
+        expected_revision: Optional[int] = None,
     ) -> Dict[str, Any]:
+        # GOAL-20261129-02：expected_revision 透传（origin="user" 的 CAS
+        # 纪律 —— 引擎要求 user 突变必须带期望 revision）。
         res = await self._apply(
             session_id, UpsertLayerIntent(layer=layer, source_data=source_data),
             origin=origin, actor=actor, mutation_id=mutation_id,
+            expected_revision=expected_revision,
         )
         # Find processed layer in updated mapspec
         processed_layer = layer
@@ -593,6 +597,7 @@ class MapSpecStore:
         margins: Optional[Dict[str, Any]] = None,
         components: Optional[List[Dict[str, Any]]] = None,
         *,
+        labels: Optional[Dict[str, Any]] = None,
         component_links: Optional[List[Dict[str, Any]]] = None,
         composition: Optional[Dict[str, Any]] = None,
         expected_revision: Optional[int] = None,
@@ -603,7 +608,7 @@ class MapSpecStore:
             session_id,
             SetLayoutIntent(
                 legend=legend, controls=controls, margins=margins,
-                components=components,
+                labels=labels, components=components,
                 # ADR-0214 D2/D3：契约 apply 通道（None = 不触碰）。
                 component_links=component_links, composition=composition,
             ),

@@ -2,7 +2,7 @@ import uuid
 
 import pytest
 
-from app.lib.cartography.mapspec_schema import KNOWN_VERSIONS, LATEST_VERSION, parse_mapspec
+from app.lib.cartography.mapspec_schema import KNOWN_VERSIONS, parse_mapspec
 from app.services.mapspec.lifecycle_engine import MapSpecLifecycleEngine
 from app.services.mapspec.intents import ApplyFlowProductIntent, InitProjectIntent
 from app.services.session_data import session_data_manager

@@ -13,8 +13,9 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
+from app.core.auth import get_owner_token
 from app.models.db_model import Conversation
 from app.services.auth_history_bridge import require_owned_session
 from app.services.gis_harness.method_experiment.evaluate import (
@@ -24,6 +25,18 @@ from app.services.gis_harness.method_experiment.plan import (
     DEFAULT_MAX_TRIALS,
     PlanCompileError,
     compile_experiment_plan,
+)
+from app.services.gis_harness.method_experiment.prediction import (
+    PredictionError,
+    PredictionGrid,
+    PredictionPlan,
+)
+from app.services.gis_harness.method_experiment.prediction_service import (
+    cancel_prediction_job,
+    compare_prediction_refs,
+    execute_prediction_plan,
+    plan_prediction,
+    prediction_job_status,
 )
 from app.services.gis_harness.method_experiment.service import (
     ensure_state_for_plan,
@@ -44,6 +57,22 @@ _DECLINE_STATUS = {
     "MEXP_PLAN_MISMATCH": 409,
     "MEXP_REGISTRY_UNAVAILABLE": 503,
     "MEXP_TRIAL_NOT_COMPLETED": 409,
+    "PREDICTION_EXPERIMENT_NOT_FOUND": 404,
+    "PREDICTION_TRIAL_NOT_FOUND": 404,
+    "PREDICTION_SOURCE_UNAVAILABLE": 404,
+    "PREDICTION_STALE_PLAN": 409,
+    "PREDICTION_STALE_TRIAL": 409,
+    "PREDICTION_STALE_SOURCE": 409,
+    "PREDICTION_ADOPTION_REQUIRED": 409,
+    "PREDICTION_ADOPTION_MISMATCH": 409,
+    "PREDICTION_TRIAL_NOT_COMPLETED": 409,
+    "PREDICTION_GRID_BUDGET_EXCEEDED": 422,
+    "PREDICTION_SAMPLE_BUDGET_EXCEEDED": 422,
+    "PREDICTION_INVALID_GRID": 422,
+    "PREDICTION_INVALID_SOURCE": 422,
+    "PREDICTION_UNSUPPORTED_METHOD": 422,
+    "PREDICTION_SESSION_MISMATCH": 403,
+    "PREDICTION_CANCELLED": 409,
 }
 
 
@@ -81,6 +110,26 @@ class AdoptBody(BaseModel):
     experiment_id: str = Field(min_length=1, max_length=96)
     trial_id: str = Field(min_length=1, max_length=16)
     reason: str = Field(default="", max_length=200)
+
+
+class PredictionPlanBody(BaseModel):
+    experiment_id: str = Field(min_length=1, max_length=128)
+    trial_id: str = Field(min_length=1, max_length=64)
+    grid: Dict[str, Any]
+
+
+class PredictionExecuteBody(BaseModel):
+    plan: Dict[str, Any]
+    commit_layer: bool = False
+    layer_id: str | None = Field(default=None, max_length=128)
+    colormap: str = Field(default="viridis", max_length=32)
+    stretch_min: float | None = None
+    stretch_max: float | None = None
+
+
+class PredictionCompareBody(BaseModel):
+    ref_a: str = Field(min_length=1, max_length=128)
+    ref_b: str = Field(min_length=1, max_length=128)
 
 
 # ── 路由 ────────────────────────────────────────────────────────────────
@@ -297,3 +346,119 @@ async def adopt_experiment(
             "MEXP_PLAN_SNAPSHOT_CORRUPT": "计划快照不可解析",
         }.get(decline, decline))
     return {"adoption": receipt.model_dump()}
+
+
+# ── prediction product（与 Agent 工具共用 prediction_service）──────────────
+
+def _prediction_decline(exc: PredictionError) -> HTTPException:
+    return HTTPException(
+        status_code=int(getattr(exc, "status_code", _DECLINE_STATUS.get(exc.code, 400))),
+        detail={"reason_code": exc.code, "message": exc.detail or str(exc)},
+    )
+
+
+@router.post("/sessions/{session_id}/prediction/plan")
+async def prediction_plan(
+    session_id: str,
+    body: PredictionPlanBody,
+    conv: Conversation = Depends(require_owned_session),
+    owner_token: str | None = Depends(get_owner_token),
+) -> Dict[str, Any]:
+    """Compile an immutable adopted-trial → grid prediction plan (zero execution)."""
+    del conv
+    try:
+        grid = PredictionGrid.model_validate(body.grid)
+        return await plan_prediction(
+            session_id,
+            body.experiment_id,
+            body.trial_id,
+            grid,
+            owner_token=owner_token,
+            trusted_dispatch=True,
+        )
+    except PredictionError as exc:
+        raise _prediction_decline(exc) from exc
+
+
+@router.post("/sessions/{session_id}/prediction/execute")
+async def prediction_execute(
+    session_id: str,
+    body: PredictionExecuteBody,
+    conv: Conversation = Depends(require_owned_session),
+    owner_token: str | None = Depends(get_owner_token),
+) -> Dict[str, Any]:
+    """Submit a verified prediction plan to the existing durable job runtime."""
+    del conv
+    try:
+        plan = PredictionPlan.model_validate(body.plan)
+        return await execute_prediction_plan(
+            session_id,
+            plan,
+            owner_token=owner_token,
+            trusted_dispatch=True,
+            commit_layer=body.commit_layer,
+            layer_id=body.layer_id,
+            colormap=body.colormap,
+            stretch_min=body.stretch_min,
+            stretch_max=body.stretch_max,
+        )
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"reason_code": "PREDICTION_INVALID_PLAN",
+                    "message": str(exc.errors()[0].get("msg", "invalid prediction plan"))},
+        ) from exc
+    except PredictionError as exc:
+        raise _prediction_decline(exc) from exc
+
+
+@router.get("/sessions/{session_id}/prediction/status/{job_id}")
+async def prediction_status(
+    session_id: str,
+    job_id: str,
+    conv: Conversation = Depends(require_owned_session),
+    owner_token: str | None = Depends(get_owner_token),
+) -> Dict[str, Any]:
+    """Read durable prediction job status and bounded product receipt."""
+    del conv
+    try:
+        return await prediction_job_status(
+            session_id, job_id, owner_token=owner_token, trusted_dispatch=True,
+        )
+    except PredictionError as exc:
+        raise _prediction_decline(exc) from exc
+
+
+@router.delete("/sessions/{session_id}/prediction/job/{job_id}")
+async def prediction_cancel(
+    session_id: str,
+    job_id: str,
+    conv: Conversation = Depends(require_owned_session),
+    owner_token: str | None = Depends(get_owner_token),
+) -> Dict[str, Any]:
+    """Cancel a prediction job through the existing owner-scoped job seam."""
+    del conv
+    try:
+        return await cancel_prediction_job(
+            session_id, job_id, owner_token=owner_token, trusted_dispatch=True,
+        )
+    except PredictionError as exc:
+        raise _prediction_decline(exc) from exc
+
+
+@router.post("/sessions/{session_id}/prediction/compare")
+async def prediction_compare(
+    session_id: str,
+    body: PredictionCompareBody,
+    conv: Conversation = Depends(require_owned_session),
+    owner_token: str | None = Depends(get_owner_token),
+) -> Dict[str, Any]:
+    """Materialize A-minus-B on the exact same prediction grid and valid overlap."""
+    del conv
+    try:
+        return await compare_prediction_refs(
+            session_id, body.ref_a, body.ref_b,
+            owner_token=owner_token, trusted_dispatch=True,
+        )
+    except PredictionError as exc:
+        raise _prediction_decline(exc) from exc

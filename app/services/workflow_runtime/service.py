@@ -148,8 +148,9 @@ class WorkflowRuntimeService:
         self, package_id: str, *, owner_scope: str, session_id: str = "",
         version: str = "", project_id: str = "",
         parent_instance_id: str = "", parent_node_id: str = "",
+        batch_job_id: str = "", batch_child_key: str = "",
         visited_packages: Optional[List[str]] = None,
-        org_id: Optional[str] = None,
+        org_id: Optional[str] = None, allow_validation: bool = False,
     ) -> InstanceRecord:
         """包 → 运行实例（全节点 PENDING；data 节点绑定由 attach/record 补齐）。
 
@@ -164,7 +165,8 @@ class WorkflowRuntimeService:
         )
 
         row = self.registry.resolve(
-            package_id, owner_scope=owner_scope, version=version)
+            package_id, owner_scope=owner_scope, version=version,
+            allow_validation=allow_validation, project_id=project_id)
         if row is None:
             raise WorkflowRuntimeError("PACKAGE_NOT_FOUND", package_id)
         pkg = WorkflowPackage(
@@ -209,7 +211,9 @@ class WorkflowRuntimeService:
             session_id=session_id,
             project_id=project_id, node_specs=nodes,
             parent_instance_id=parent_instance_id,
-            parent_node_id=parent_node_id)
+            parent_node_id=parent_node_id,
+            batch_job_id=str(batch_job_id or "")[:64],
+            batch_child_key=str(batch_child_key or "")[:96])
         if visited_packages:
             self.store.update_instance(
                 inst["instance_id"], owner_scope=owner_scope,
@@ -225,6 +229,7 @@ class WorkflowRuntimeService:
         node_params: Optional[Dict[str, Dict[str, Any]]] = None,
         node_timeout_s: Optional[float] = None,
         retry_policy: Optional[Any] = None,
+        allow_validation: bool = False,
     ) -> RunResult:
         """显式执行入口（chat 路径绝不自动调用 —— AUTORUN 默认关）。
 
@@ -235,6 +240,11 @@ class WorkflowRuntimeService:
             self.store.get_instance, instance_id, owner_scope)
         if inst is None:
             raise WorkflowRuntimeError("INSTANCE_NOT_FOUND", instance_id)
+        from app.services.workflow_runtime.registry import is_validation_package
+
+        if is_validation_package(inst.get("package_id")) and not allow_validation:
+            raise WorkflowRuntimeError(
+                "VALIDATION_PACKAGE_PRIVATE", "validation instances are private")
         if inst["status"] in (C.InstanceStatus.CANCELLED,
                               C.InstanceStatus.SUPERSEDED):
             raise InstanceBusy(instance_id, f"status={inst['status']}")
@@ -690,6 +700,35 @@ class WorkflowRuntimeService:
                         "session=%s", session_id, exc_info=True)
             return None
 
+    async def record_role_result(
+        self, session_id: str, *, role: str, bound_ref: str,
+        owner_scope: str, status: str = "complete",
+    ) -> Optional[Dict[str, Any]]:
+        """Bind a completed data-role result through the existing node CAS path."""
+        if status != "complete" or not bound_ref:
+            return None
+        try:
+            actives = await asyncio.to_thread(
+                self.store.list_session_instances, session_id,
+                owner_scope=owner_scope, active_only=True)
+            results = []
+            for inst in actives:
+                dag = await self._instance_dag(inst)
+                targets = [
+                    str(node.get("node_id", ""))
+                    for node in dag.get("nodes") or []
+                    if node.get("kind") == "data_input" and node.get("role") == role
+                ]
+                for node_id in targets:
+                    results.append(await self._chat_complete_node(
+                        inst["instance_id"], node_id, bound_ref, dag,
+                    ))
+            return {"bound": results} if results else None
+        except Exception:  # noqa: BLE001 - evidence return must not break supply
+            logger.info("[WorkflowRuntime] record_role_result failed session=%s",
+                        session_id, exc_info=True)
+            return None
+
     async def _chat_complete_node(
         self, instance_id: str, node_id: str, ref: str,
         dag: WorkflowDAG,
@@ -920,10 +959,14 @@ class WorkflowRuntimeService:
     # ── 内部 ─────────────────────────────────────────────────────────
 
     async def _instance_dag(self, inst: InstanceRecord) -> WorkflowDAG:
+        from app.services.workflow_runtime.registry import is_validation_package
+
         row = await asyncio.to_thread(
             self.registry.resolve, inst["package_id"],
             owner_scope=inst["owner_scope"],
-            version=inst["package_version"])
+            version=inst["package_version"],
+            allow_validation=is_validation_package(inst["package_id"]),
+            project_id=inst.get("project_id") or "")
         if row is None:
             raise WorkflowRuntimeError(
                 "PACKAGE_MISSING",
@@ -1004,7 +1047,8 @@ class WorkflowRuntimeService:
         row = await asyncio.to_thread(
             self.registry.resolve, inst["package_id"],
             owner_scope=inst["owner_scope"],
-            version=inst["package_version"])
+            version=inst["package_version"],
+            project_id=inst.get("project_id") or "")
         return dict(row.get("compiled_form") or {}) if row is not None else {}
 
 

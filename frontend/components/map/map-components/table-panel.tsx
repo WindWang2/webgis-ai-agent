@@ -289,7 +289,7 @@ function PagedTableBody({
           ) : view.error.kind === 'conflict' ? (
             <>
               <span>{tp('paged.conflictTitle', { revision: (view.error as { currentRevision?: number | null }).currentRevision ?? '?' })}</span>
-              <button type="button" onClick={table.reload} className="self-start rounded-xs border border-map-chrome-border px-2 py-0.5">
+              <button type="button" onClick={() => table.reload()} className="self-start rounded-xs border border-map-chrome-border px-2 py-0.5">
                 {tp('paged.conflictReload')}
               </button>
             </>
@@ -302,7 +302,7 @@ function PagedTableBody({
           ) : (
             <>
               <span>{tp('paged.networkError')}</span>
-              <button type="button" onClick={selectionViewActive ? selTable.reload : table.reload} className="self-start rounded-xs border border-map-chrome-border px-2 py-0.5">
+              <button type="button" onClick={() => (selectionViewActive ? selTable.reload() : table.reload())} className="self-start rounded-xs border border-map-chrome-border px-2 py-0.5">
                 {tp('paged.retry')}
               </button>
             </>

@@ -1,6 +1,13 @@
 {
   "generatedFiles": {
     "title": "Generated files",
+    "members": "Members of {name}",
+    "version": "Version r{n}",
+    "expand": "Expand members",
+    "collapse": "Collapse members",
+    "membersError": "Failed to load members",
+    "membersEmpty": "No members to list here",
+    "membersLoading": "Loading members…",
     "back": "Back to chat",
     "refresh": "Refresh files",
     "search": "Search by filename",
@@ -26,8 +33,37 @@
       "export": "Map export",
       "report": "Report",
       "chat": "Chat",
-      "delivery": "Data delivery"
-    }
+      "delivery": "Data delivery",
+      "georef": "Georeferencing",
+      "brief": "Brief"
+    ,
+      "atlas": "Atlas",
+      "temporal": "Temporal animation",
+      "batch": "Batch analysis"},
+    "status": {
+      "ready": "Ready",
+      "pending": "Generating",
+      "verifying": "Verifying",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "expired": "Expired",
+      "superseded": "Superseded",
+      "stale": "Stale (newer version may exist)",
+      "corrupt": "Corrupted",
+      "unavailable": "Missing",
+      "unknown": "Unknown"
+    },
+    "batchDownload": "Bundle {count} files",
+    "batchClear": "Clear selection",
+    "batchBusy": "Bundling…",
+    "batchNone": "None of the selected files can be collected; download them individually.",
+    "batchError": "Bundle download failed; please retry.",
+    "batchSelect": "Select {name}",
+    "downloadStarted": "Download started: {name}",
+    "authRequired": "Please sign in or reopen the session first.",
+    "batchPartial": "Bundled; {count} file(s) were not included (unauthorized or unavailable).",
+    "batchOmitted": "Selection exceeds the size cap; nothing was bundled — download in smaller batches.",
+    "batchArchive": "bundle"
   },
   "welcome": "Hi! I'm GeoAgent.\n\nI perceive the map, analyze space, and generate insights — everything on the map is part of me.",
   "authImageFailed": "Image failed to load (sign in first, then retry)",
@@ -118,7 +154,10 @@
     "revise": "Revise",
     "cancel": "Cancel",
     "nameSeparator": ", ",
-    "execute": "Execute plan"
+    "execute": "Execute plan",
+    "solidify": "Save as workflow",
+    "solidifyBusy": "Compiling…",
+    "solidifyFailed": "Couldn't save as workflow: this session has no compilable successful tool calls. Please retry later."
   },
   "clarify": {
     "title": "Need your input",
@@ -225,7 +264,9 @@
     "rowDetailsAria": "{tool} details",
     "viewRunAria": "View run {runId} in the ModelOps panel",
     "copyToClipboard": "Copy to clipboard",
-    "copiedToClipboard": "Copied to clipboard"
+    "copiedToClipboard": "Copied to clipboard",
+    "nestedCalls": "nested calls",
+    "nestedCallsAria": "Contains {count} nested calls"
   },
   "toolNames": {
     "queryOsmPoi": "POI query",
@@ -487,6 +528,24 @@
     "decisionNotLive": "authority no longer live",
     "estimateNote": "Token counts are render estimates, not vendor billing.",
     "historyNote": "This list covers the newly assembled scope only; it is not the model's full context and removes nothing from history."
+  },
+  "continuation": {
+    "title": "Continuation · done {done} · pending {pending} · revalidate {reval} · unrecoverable {lost}",
+    "needsAttention": "Items need re-validation",
+    "revalidate": "Re-validate",
+    "revalidating": "Validating…",
+    "revalidateAria": "Re-validate continuation checkpoint and world state",
+    "completedAria": "Completed steps",
+    "pendingAria": "Pending steps",
+    "moreCount": "…{n} more",
+    "needsRevalidation": "{n} data refs need re-validation",
+    "unrecoverable": "{n} authorities absent — cannot recover",
+    "nextHint": "Next step candidate: {next}",
+    "windowUnknown": "Provider context window unknown (conservative 8k estimate)",
+    "mapVerdict": "Map state re-validation: {verdict}",
+    "locksLost": "{n} user lock(s) lost",
+    "planSummary": "Plan: resumable {resume} · needs replan {replan}",
+    "planNotExecution": "Plan is advisory — continue in the conversation"
   },
   "sources": {
     "label": "Session materials",

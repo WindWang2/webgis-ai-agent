@@ -31,7 +31,7 @@ from app.services.data_fabric.query.compilers import (
     compile_predicate_fes,
 )
 from app.services.data_fabric.query.evidence import build_evidence
-from app.services.data_fabric.query.models import QuerySpecV2
+from app.services.data_fabric.query.models import DatasetVersion, QuerySpecV2
 from app.services.data_fabric.query.normalize import normalize_query_spec
 from app.services.data_fabric.query.planner import plan_query
 from app.services.data_fabric.security import (
@@ -479,6 +479,8 @@ class WFSAdapter(GeospatialDataSourceAdapter):
             post_offset = offset if offset_pushed else 0
             post_xml = self._build_get_feature_xml(dataset_id, post_limit, post_offset, filter_xml, v2.select)
 
+        response_bytes = 0
+        response_version_hint: Optional[str] = None
         try:
             if post_xml is not None:
                 resp = self.session.post(
@@ -495,6 +497,9 @@ class WFSAdapter(GeospatialDataSourceAdapter):
                     # raise_for_status 必须在 try 内：非 2xx(400/500) 时 stream=True
                     # 的响应也经 finally 关闭，连接归还会话池（否则反复失败耗尽 pool）。
                     resp.raise_for_status()
+                    response_version_hint = (
+                        resp.headers.get("ETag") or resp.headers.get("Last-Modified")
+                    )
                     for chunk in resp.iter_content(chunk_size=256 * 1024):
                         if chunk:
                             total += len(chunk)
@@ -505,6 +510,7 @@ class WFSAdapter(GeospatialDataSourceAdapter):
                     resp.close()
                 import json as _json
 
+                response_bytes = total
                 data = _json.loads(b"".join(chunks).decode("utf-8", errors="strict"))
             else:
                 body = bounded_get(
@@ -522,6 +528,7 @@ class WFSAdapter(GeospatialDataSourceAdapter):
                     )
                 import json as _json
 
+                response_bytes = len(body)
                 data = _json.loads(body.decode("utf-8", errors="strict"))
         except DataFabricError:
             raise
@@ -531,6 +538,7 @@ class WFSAdapter(GeospatialDataSourceAdapter):
         features = data.get("features", []) if isinstance(data, dict) else []
         if not isinstance(features, list):
             features = []
+        remote_rows_transferred = len(features)
 
         # CRS 校验（审计 C1：dict 形式正确解析）
         declared = data.get("crs") if isinstance(data, dict) else None
@@ -599,10 +607,17 @@ class WFSAdapter(GeospatialDataSourceAdapter):
         if local_filter is not None or v2.temporal is not None:
             total_matched = None
 
+        dataset_version = DatasetVersion(
+            descriptor_fingerprint=fp,
+            content_hint=response_version_hint,
+            revision_strength="strong" if response_version_hint else "weak",
+        )
         evidence = build_evidence(
             plan, started_at=started, result_count=returned,
             total_matching=total_matched, truncated=truncated,
-            rows_fetched=returned, rows_returned=returned, http_requests=1,
+            rows_fetched=remote_rows_transferred, rows_returned=returned, http_requests=1,
+            features=features, capabilities=caps, response_bytes=response_bytes,
+            dataset_version=dataset_version,
         )
         return QueryResult(
             dataset_id=dataset_id,
@@ -620,6 +635,7 @@ class WFSAdapter(GeospatialDataSourceAdapter):
                 "pushdown_bbox": plan.pushed_spatial,
                 "pushdown_filter": bool(plan.pushed_filters),
                 "offset_pushed": offset_pushed,
+                "next_offset": offset + remote_window,
                 "srs_negotiated": srs_name,
                 "query_plan": plan.model_dump(),
                 "query_evidence": evidence.model_dump(),

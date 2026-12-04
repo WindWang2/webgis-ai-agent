@@ -144,6 +144,14 @@ RENDER_DIAGNOSTICS: Dict[str, RenderDiagnosticSpec] = {
             "对比模式导出为显式左右组合（分界位于 {detail}）",
         ),
         RenderDiagnosticSpec(
+            "comparison_review_only_not_exported", "warning",
+            "对比窗格含未采纳候选或历史审阅来源，未纳入正式导出（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "comparison_export_metadata", "info",
+            "对比导出附窗格身份、来源、时相与版本披露（{detail}）",
+        ),
+        RenderDiagnosticSpec(
             "layer_filter_unsupported", "warning",
             "图层过滤表达式不受矢量导出支持，已跳过该图层（{detail}）",
         ),
@@ -335,6 +343,45 @@ RENDER_DIAGNOSTICS: Dict[str, RenderDiagnosticSpec] = {
             "basemap_tiles_missing", "warning",
             "底图瓦片缺失（{detail}；计数+样本有界，非全量清单）",
         ),
+        # —— GOAL-20261128-03 WP2：真实浏览器观测族（runtime error 环的
+        # typed 归类；发射器 = acceptance_projection 分类器，服务端消费
+        # render_observation 的 runtime_errors 后落入验收投影）——
+        RenderDiagnosticSpec(
+            "tile_load_failed", "warning",
+            "图层瓦片加载失败，该范围可能渲染不全（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "glyph_or_sprite_missing", "warning",
+            "符号/雪碧图资源缺失，部分标注或图标未绘制（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "invalid_metrics", "error",
+            "标注排版度量无效，该标注已抑制（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "font_load_failed", "warning",
+            "字体加载失败，文本以回退字体渲染（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "network_resource_failed", "warning",
+            "网络资源加载失败（超时/中断），相关内容未进入渲染（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "webgl_context_problem", "error",
+            "WebGL 上下文异常（丢失/创建失败），地图渲染中断（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "runtime_error_unclassified", "warning",
+            "浏览器报告未归类运行时错误，已如实降级不虚构原因（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "empty_layer_data", "error",
+            "可见图层数据为空（0 要素），该层无内容可渲染",
+        ),
+        RenderDiagnosticSpec(
+            "runtime_entry_missing", "warning",
+            "apply 已确认但同代观察中该条目缺席（挂载失败，{detail}）",
+        ),
         RenderDiagnosticSpec(
             "vector_pdf_unavailable", "warning",
             "服务端矢量 PDF 引擎不可用，已回退栅格导出",
@@ -360,6 +407,15 @@ RENDER_DIAGNOSTICS: Dict[str, RenderDiagnosticSpec] = {
         RenderDiagnosticSpec(
             "raster_window_degraded", "warning",
             "数值栅格层窗口渲染存在有界近似（{detail}）",
+        ),
+        # —— P3 出版链地形晕渲嵌入（冻结栅格窗口；与 G26 同管线）——
+        RenderDiagnosticSpec(
+            "hillshade_embedded_frozen_window", "info",
+            "山体阴影层按预渲染 Horn 晕渲以冻结栅格窗口地理对齐嵌入导出件（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "hillshade_dem_missing", "warning",
+            "山体阴影层的 DEM 源不可解析，晕渲无法嵌入（layer: {detail}）",
         ),
     )
 }
@@ -508,6 +564,14 @@ EMITTER_REGISTRY: Dict[str, Tuple[str, ...]] = {
         "frontend/lib/map-kit/exporter.ts",
         "frontend/lib/map-kit/export-chrome.ts",
     ),
+    "comparison_review_only_not_exported": (
+        "frontend/lib/map-kit/exporter.ts",
+        "frontend/lib/map-kit/export-chrome.ts",
+    ),
+    "comparison_export_metadata": (
+        "frontend/lib/map-kit/exporter.ts",
+        "frontend/lib/map-kit/export-chrome.ts",
+    ),
     "cartogram_unsupported": (
         "frontend/lib/map-kit/frame-composer.ts",
         "frontend/lib/map-kit/export-chrome.ts",
@@ -622,6 +686,15 @@ EMITTER_REGISTRY: Dict[str, Tuple[str, ...]] = {
     "raster_window_embedded": ("app.services.mapspec_to_svg",),
     "raster_window_no_overlap": ("app.services.mapspec_to_svg",),
     "raster_window_degraded": ("app.services.mapspec_to_svg",),
+    # P3：出版链地形晕渲嵌入（服务端专有码，同 raster_window_* 先例——
+    # 冻结绑定/DEM 解析只存在于服务端导出面，前端孪生无对应发射点）
+    "hillshade_embedded_frozen_window": ("app.services.mapspec_to_svg",),
+    # dem_missing 诊断由编译面经哨兵绑定发射；mixed 冻结面持有裁决语义
+    # （omission reason 映射）——双发射点登记。
+    "hillshade_dem_missing": (
+        "app.services.mapspec_to_svg",
+        "app.services.mixed_map_export",
+    ),
     # G04（#1999）：画布打印档求解回执的发射器（exporter 应用 zones 并上报）
     "constraint_layout_evaluated": ("frontend/lib/map-kit/exporter.ts",),
     # vector_pdf_unavailable 的发射器是导出路由（503 结构化错误回退提示）
@@ -666,6 +739,20 @@ EMITTER_REGISTRY: Dict[str, Tuple[str, ...]] = {
     "basemap_tiles_missing": (
         "frontend/lib/map-kit/exporter.ts",
     ),
+    # GOAL-20261128-03 WP2：真实浏览器观测族（发射器 =
+    # acceptance_projection 的 runtime error 分类器与数据面判空 ——
+    # 服务端消费 render_observation.runtime_errors 后落 typed 码）。
+    "tile_load_failed": ("app.lib.cartography.acceptance_projection",),
+    "glyph_or_sprite_missing": ("app.lib.cartography.acceptance_projection",),
+    "invalid_metrics": ("app.services.mapspec_to_svg",),
+    "font_load_failed": ("app.lib.cartography.acceptance_projection",),
+    "network_resource_failed": ("app.lib.cartography.acceptance_projection",),
+    "webgl_context_problem": ("app.lib.cartography.acceptance_projection",),
+    "runtime_error_unclassified": (
+        "app.lib.cartography.acceptance_projection",
+    ),
+    "empty_layer_data": ("app.lib.cartography.acceptance_projection",),
+    "runtime_entry_missing": ("app.lib.cartography.acceptance_projection",),
 }
 
 

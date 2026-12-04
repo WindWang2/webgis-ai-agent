@@ -859,18 +859,31 @@ def execute_node(ctx: OperatorContext, node: ExecutionNode, payloads: dict[str, 
                 # 返回空输出（filter/vector_operation 语义：空入 → 空出），
                 # 绝不让「空」伪装成「缺失输入」而打挂 tile job。
                 meta_p = dict(part)
-                return {"features": [],
-                        "metadata": {"partition": {
-                            k: meta_p[k]
-                            for k in ("index", "count", "scheme")
-                            if k in meta_p
-                        }, "partition_empty": True}}
+                empty_meta: dict[str, Any] = {"partition": {
+                    k: meta_p[k]
+                    for k in ("index", "count", "scheme")
+                    if k in meta_p
+                }, "partition_empty": True}
+                for pl in payloads.values():
+                    sl = (pl.get("metadata") or {}).get("partition_slice")
+                    if isinstance(sl, dict):
+                        empty_meta["partition_slice"] = sl
+                        break
+                return {"features": [], "metadata": empty_meta}
             payload = handler(ctx, node, payloads)
             meta = payload.get("metadata")
             meta = dict(meta) if isinstance(meta, dict) else {}
             meta["partition"] = {
                 k: part[k] for k in ("index", "count", "scheme") if k in part
             }
+            # GOAL-20261128-05：切片证据透传（merge 侧聚合 dropped_nonowner；
+            # _apply_partition_slice 把 partition_slice 写在切片后的主输入
+            # 载荷上，这里随 tile 输出 metadata 一并携带）。
+            for pl in payloads.values():
+                sl = (pl.get("metadata") or {}).get("partition_slice")
+                if isinstance(sl, dict):
+                    meta["partition_slice"] = sl
+                    break
             payload["metadata"] = meta
             return payload
         return handler(ctx, node, payloads)
@@ -926,9 +939,27 @@ def _prepare_raster_tile_node(
         src_path = resolve_scoped_raster_path(str(src_path), roots=roots)
         tile_path = resolve_scoped_raster_path(tile_path, roots=roots)
     result = crop_raster_window(src_path, dict(part["window"]), tile_path)
+    # GOAL-20261128-05（A 线审查 F2，已复现）：``out_path`` 也必须剥离 ——
+    # 显式输出路径会让**所有 tile 写同一个文件**（互相覆盖），合并读到的
+    # 是最后一个 tile 的内容 = 静默错误结果。tile 输出路径由裁剪 stem 规
+    # 则唯一确定；显式 out_path 是全量（非分区）执行的参数。
     params = {k: v for k, v in node.parameters.items()
-              if k not in ("raster_path", "raster_path_b")}
+              if k not in ("raster_path", "raster_path_b", "out_path")}
     params["raster_path"] = result["output_path"]
+    # GOAL-20261128-05（P0 正确性修复）：双输入 raster_calculator 的 B
+    # 栅格此前被直接丢弃 —— tile 输出 = 仅 A 表达式，静默错误结果。B 与
+    # A 同窗裁剪（对齐校验在 planner 侧硬门；此处按同一 window 裁剪）。
+    raster_path_b = node.parameters.get("raster_path_b")
+    if raster_path_b:
+        src_b = str(raster_path_b)
+        base_b, ext_b = _os.path.splitext(src_b)
+        tile_b_path = "{}.tile{}{}".format(base_b, int(part.get("index", 0)),
+                                           ext_b or ".tif")
+        if session_id is not None:
+            src_b = resolve_scoped_raster_path(src_b, roots=roots)
+            tile_b_path = resolve_scoped_raster_path(tile_b_path, roots=roots)
+        result_b = crop_raster_window(src_b, dict(part["window"]), tile_b_path)
+        params["raster_path_b"] = result_b["output_path"]
     return node.model_copy(update={"parameters": params})
 
 
@@ -937,33 +968,83 @@ def _apply_partition_slice(
     part: dict[str, Any],
     node: ExecutionNode,
 ) -> "tuple[dict[str, NodePayload], bool]":
-    """分区 job 的输入切片（V8 Phase D）。
+    """分区 job 的输入切片（V8 Phase D；GOAL-20261128-05 WP2 精确化）。
 
     ``_partition``（executor fan-out 时写入 node.parameters）：
-    - ``vector``：{index, count, scheme, halo_bbox} → 输入 features 按
-      代表点 ∈ halo_bbox 过滤（halo 邻域复制；合并去重）；
+    - ``vector``：{index, count, scheme, owner_bbox, halo_bbox, last_x,
+      last_y, partition_class} → **主输入**（首个 features 载荷）按半开
+      owner cell 唯一切片（owner 判定局部、确定）；其余 features 载荷按
+      契约角色处理：GLOBAL_SECONDARY（clip mask / overlay other）**整域
+      传入**（对第二输入做切片会用残缺 mask 切割跨界要素 ≠ 全量 ——
+      P0 正确性修复）；NEIGHBORHOOD 按闭合 halo bbox 邻域复制；
+      ELEMENTWISE 无第二 features 输入，透传即可。
     - ``raster``：window 裁剪由 ``_prepare_raster_tile_node`` 在进入本
-      函数前完成（参数重写为 tile 路径）；这里只处理 vector 切片。
+      函数前完成（参数重写为 tile 路径，含双输入 B 的同窗裁剪）；这里只
+      处理 vector 切片。
 
     切片失败方向 = 类型化失败（诚实），绝不静默全量执行 —— 那会让
     「分布式 tile」悄悄变成重复全量计算。
 
     返回 ``(payloads, tile_empty)``：``tile_empty=True`` 表示本 tile 的
-    vector 输入被切片后全空（合法状态，调用方短路为空输出）。
+    vector 主输入被切片后全空（合法状态，调用方短路为空输出）。
     """
+    pc = part.get("partition_class")
+    partition_class = str(pc) if pc else ""
+    owner_bbox = part.get("owner_bbox")
+    halo = part.get("halo_bbox")
+    is_vector_slice = (
+        isinstance(halo, (list, tuple)) and len(halo) == 4
+        and all(isinstance(v, (int, float)) for v in halo)
+    )
+    # 主/次输入按**节点声明**判定（worker 的 payloads dict 是按 src 排序
+    # 构建的，dict 顺序 ≠ inputs 顺序 —— clip mask 可能排在前面）。主输入
+    # = inputs 顺序中首个携带 features 的载荷（与 coordinator 侧
+    # _build_partition_plan 的 primary 选择规则逐字一致 —— 两端必须对同
+    # 一个载荷做 owner 切片，否则切片/指纹规则漂移 → 等价性失真）。
+    primary_src = next(
+        (s for s in node.inputs
+         if isinstance(payloads.get(s, {}).get("features"), list)),
+        node.inputs[0] if node.inputs else None,
+    )
     sliced: dict[str, NodePayload] = {}
     had_features = False
     any_features_left = False
+    primary_dropped = 0
+    primary_meta_attached = False
     for src, payload in payloads.items():
         feats = payload.get("features")
-        payload.get("raster_path")
-        if isinstance(feats, list) and part.get("halo_bbox"):
+        if isinstance(feats, list) and is_vector_slice and owner_bbox:
             from app.services.geocompute.partitioning import (
                 in_bbox,
+                in_owner_bbox,
                 representative_point,
             )
 
             had_features = True
+            if src == primary_src and not primary_meta_attached:
+                # 主输入：owner 唯一切片（每要素恰属一格）。
+                kept, primary_dropped = _slice_primary_owner(
+                    feats, part, in_owner_bbox, representative_point)
+                if kept:
+                    any_features_left = True
+                sliced[src] = {**payload, "features": kept}
+                primary_meta_attached = True
+                continue
+            if partition_class == "global_secondary":
+                # 第二输入（mask/other）是全局参照：整域传入 —— 残缺化
+                # 是正确性缺陷（对它切片会让跨界要素对错误 mask 求值）。
+                sliced[src] = payload
+                continue
+            if partition_class == "elementwise":
+                # C 轮 F9：ELEMENTWISE 契约不消费第二 features 载荷 ——
+                # 静默落进邻域复制分支是 fail-open（错误形状切片）。
+                raise NodeExecutionError(
+                    f"elementwise partition got unexpected second features "
+                    f"input '{src}' (contract violation)",
+                    retry_safe=False, node_id=part.get("node_id", ""),
+                    details={"reason": "PARTITION_UNSUPPORTED"},
+                )
+            # NEIGHBORHOOD（未接线，保守保留路径）：闭合 halo 邻域复制。
             bbox = tuple(part["halo_bbox"])
             kept = [
                 f for f in feats
@@ -975,7 +1056,49 @@ def _apply_partition_slice(
             sliced[src] = {**payload, "features": kept}
         else:
             sliced[src] = payload
+    if primary_meta_attached:
+        payload = sliced[primary_src]
+        meta = payload.get("metadata")
+        meta = dict(meta) if isinstance(meta, dict) else {}
+        meta["partition_slice"] = {
+            "index": int(part.get("index", 0)),
+            "dropped_nonowner": primary_dropped,
+        }
+        payload["metadata"] = meta
     return sliced, (had_features and not any_features_left)
+
+
+def _slice_primary_owner(
+    feats: list[Any],
+    part: dict[str, Any],
+    in_owner_bbox,
+    representative_point,
+) -> "tuple[list[Any], int]":
+    """主输入 owner 切片（半开 cell 局部判定 + partition-0 兜底）。"""
+    try:
+        owner_bbox = tuple(float(v) for v in part["owner_bbox"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise NodeExecutionError(
+            f"partition tile '{part.get('index')}' lacks owner_bbox meta "
+            "(exact owner slicing requires the planner's owner cell)",
+            retry_safe=False, node_id=part.get("node_id", ""),
+            details={"reason": "PARTITION_INPUT_UNRESOLVABLE"},
+        ) from exc
+    last_x = bool(part.get("last_x", True))
+    last_y = bool(part.get("last_y", True))
+    index = int(part.get("index", 0))
+    kept: list[Any] = []
+    dropped = 0
+    for f in feats:
+        pt = representative_point(f)
+        if in_owner_bbox(pt, owner_bbox, last_x=last_x, last_y=last_y):
+            kept.append(f)
+        elif pt is None and index == 0:
+            # 不可判定 → owner 兜底格（与 assign_features 同一规则）。
+            kept.append(f)
+        else:
+            dropped += 1
+    return kept, dropped
 
 
 #: 类型别名仅用于注解可读性。

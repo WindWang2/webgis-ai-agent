@@ -59,6 +59,8 @@ MAX_ATLAS_SCAN_FEATURES = 5000
 
 #: 封面/目录页 id（保留字；场景 id 与其冲突时由 plan 前缀消歧）。
 COVER_PAGE_ID = "cover"
+#: P3：图集成员索引页保留 id（结构性插入页；与内容页 id 冲突时自动去重）。
+INDEX_PAGE_ID = "index"
 
 #: 页标题长度软上界（超过 → preflight 记 title_wrap_expected）。
 _TITLE_WRAP_CHARS = 40
@@ -95,6 +97,12 @@ class AtlasPolicy(_Bounded):
     page_budget: int = Field(default=MAX_ATLAS_PAGES, ge=1, le=MAX_ATLAS_PAGES)
     include_cover: bool = False
     """封面/目录页（确定性文本页，前置）。"""
+    include_index: bool = False
+    """P3 图集成员索引页（首页之后、成员页之前；结构性插入页，非分页
+    驱动）。成员页 ≥3 时自动产出（缩略范围框 + 范围框 + 页码）；<3 不
+    生成（QA 披露 ``index_page_skipped_few_members``）。缺省 False =
+    既有图集零行为变化（IR golden / 页码面字节稳）；索引页不计入
+    ``MAX_ATLAS_PAGES`` 口径（沿封面豁免先例，见 ADR-0317）。"""
     atlas_title: str = Field(default="", max_length=160)
 
 
@@ -159,6 +167,12 @@ class PageLayoutIR(_Bounded):
     feature_limit: Optional[int] = Field(default=None, ge=1)
     """feature 驱动：本页要素切片 [offset, offset+limit)。"""
     cover: bool = False
+    #: P3 图集索引页：本页承载的成员索引条目（page_id/title/page_number/
+    #: bounds）；None = 非索引页（既有页语义零变化）。
+    #: ``exclude=True``：编译面全走属性访问（getattr），IR dump / 指纹不
+    #: 携带该键 —— 既有 IR golden（全量 model_dump 对拍）字节不变。
+    index_members: Optional[List[Dict[str, Any]]] = Field(
+        default=None, exclude=True)
     #: time 驱动（GOAL 03）：本页时间窗（frame_id/label/start/end/
     #: time_field/time_representation/granularity/layer_id）。
     time_window: Optional[Dict[str, Any]] = None
@@ -595,6 +609,45 @@ def plan_publication_pages(
         )
         page_specs.insert(0, cover_spec)
 
+    # ── P3：图集成员索引页（首页之后、成员页之前；结构性插入页，非分页
+    # 驱动）── 成员页 ≥3 才生成；页码预记录最终启用页序（下方统一编号
+    # page_number = idx+1，与 print_layout_authoring.page_numbering 同
+    # 「最终启用页序」口径）。
+    index_spec: Optional[Dict[str, Any]] = None
+    _member_specs_all = page_specs[1:] if cover_spec is not None else page_specs
+    if atlas and policy.include_index and len(_member_specs_all) >= 3:
+        _idx_pid = INDEX_PAGE_ID
+        _idx_n = 2
+        _idx_taken = {str(sp["page_id"]) for sp in page_specs}
+        while _idx_pid in _idx_taken:
+            _idx_pid = f"{INDEX_PAGE_ID[:112]}-{_idx_n}"
+            _idx_n += 1
+        # 插入位 = 封面之后（有封面）或**最前**（无封面 —— 否则索引页会
+        # 插到首个成员之后，「首页之后、成员页之前」语义破裂，且首个成员
+        # 页码错位 +1：review C P0-1）。
+        _idx_pos = 1 if cover_spec is not None else 0
+        # 成员页码 = 插入后列表中的最终位置 + 1（下方统一编号同式）：
+        # 有封面 [cover, index, m0…] → m0=3；无封面 [index, m0…] → m0=2。
+        _idx_offset = 2 if cover_spec is not None else 1
+        _members: List[Dict[str, Any]] = []
+        for _mi, _msp in enumerate(_member_specs_all):
+            _mb = _msp.get("bounds")
+            _members.append({
+                "page_id": str(_msp["page_id"])[:120],
+                "title": str(_msp.get("title") or "")[:200],
+                "page_number": _idx_offset + 1 + _mi,
+                "bounds": (
+                    [round(float(v), 6) for v in _mb]
+                    if isinstance(_mb, (list, tuple)) and len(_mb) == 4 else None),
+            })
+        index_spec = {
+            "page_id": _idx_pid, "title": "Index",
+            "cover": False, "frame_index": None,
+            "paper": page_specs[0]["paper"], "bounds": None,
+            "index_members": _members,
+        }
+        page_specs.insert(_idx_pos, index_spec)
+
     total = len(page_specs)
     pages: List[PageLayoutIR] = []
     for idx, sp in enumerate(page_specs):
@@ -613,6 +666,7 @@ def plan_publication_pages(
             feature_offset=sp.get("feature_offset"),
             feature_limit=sp.get("feature_limit"),
             cover=bool(sp.get("cover")),
+            index_members=sp.get("index_members"),
             time_window=sp.get("time_window"),
             component_ir=sp.get("component_ir")
             or ir_by_page.get(str(sp["page_id"]), {}),
@@ -1096,6 +1150,7 @@ __all__ = [
     "MAX_PAGE_MM",
     "MAX_ATLAS_SCAN_FEATURES",
     "COVER_PAGE_ID",
+    "INDEX_PAGE_ID",
     "AtlasPolicy",
     "PagePaper",
     "PageLayoutIR",

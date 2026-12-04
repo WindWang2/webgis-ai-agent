@@ -100,9 +100,14 @@ def _k(
 #: inspect / measurement clear —— 前端无对应交互钩子，不为词表完整伪造）。
 INTERACTION_KINDS: Dict[str, KindSpec] = dict([
     # ── 观察型：viewport（settle 后上报，replace_pending 合并）──────────
+    # GOAL-20261128-04 additive：origin（provenance 三分：user 手势 /
+    # agent 相机命令落定 / restore 历史恢复导航——旧事件缺席=user 兼容）+
+    # map_revision（落定时的 MapSpec revision 身份上下文，有界整数）。
+    # FE-3 语义不放松：程序性相机移动仍须显式申报非 user 来源，不得伪造
+    # 用户视口事实。
     _k(
         "viewport_settled",
-        ("center", "zoom", "bearing", "pitch", "bounds"),
+        ("center", "zoom", "bearing", "pitch", "bounds", "origin", "map_revision"),
         coalesce=COALESCE_REPLACE_PENDING,
     ),
     # ── 观察型：要素选择/取消（有限载荷：引用 + 字段名 + 几何摘要）──────
@@ -233,6 +238,12 @@ MAX_SELECTED_IDS_PAYLOAD = 50
 MAX_CATEGORIES_PAYLOAD = 20
 #: matched_count 合法域上限（框选命中数披露；超域丢弃该键，不猜默认）。
 MAX_MATCHED_COUNT = 10_000_000
+#: GOAL-20261128-04：viewport_settled origin 封闭词表（provenance 三分）。
+#: user=用户手势（旧事件缺席亦 user）；agent=Agent 相机命令落定；
+#: restore=历史恢复导航。恢复落定不开新视图史代（导航不是新观测）。
+VIEWPORT_ORIGINS = frozenset({"user", "agent", "restore"})
+#: map_revision 有界域（MapSpec revision 身份上下文；越域丢键不猜）。
+MAX_MAP_REVISION = 10_000_000
 #: payload 字符串值长度上限。
 MAX_STR_VALUE_CHARS = 128
 #: payload 嵌套键数上限。
@@ -295,6 +306,17 @@ def normalize_payload(kind: str, payload: Any) -> Dict[str, Any] | None:
             count = _as_bounded_int(value, MAX_MATCHED_COUNT)
             if count is not None:
                 out[key] = count
+            continue
+        if key == "origin" and kind == "viewport_settled":
+            # GOAL-20261128-04：provenance 三分封闭词表；词表外值丢键
+            # （缺席=user 兼容语义），不猜默认改写。
+            if isinstance(value, str) and value in VIEWPORT_ORIGINS:
+                out[key] = value
+            continue
+        if key == "map_revision" and kind == "viewport_settled":
+            revision = _as_bounded_int(value, MAX_MAP_REVISION)
+            if revision is not None:
+                out[key] = revision
             continue
         if isinstance(value, dict):
             out[key] = {

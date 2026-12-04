@@ -44,7 +44,12 @@ logger = logging.getLogger(__name__)
 
 # v4（ADR-0204）：capability↔tool 绑定双声明面（算法候选链 + 工具 capabilities
 # 声明）在编译期收敛对账 —— 绑定面进指纹属解析语义变化，版本号随之升级。
-MANIFEST_VERSION = 4
+# v5（GOAL-20261130-01 D2）：工具投影增 descriptor_fingerprint（registry 全
+# 契约摘要：input schema/side_effect/required_permission/requires_confirmation/
+# description…）—— 同名工具 schema/权限/副作用变化此前对指纹盲（generation
+# 不翻 → turn 边界换代不触发 → Pi 持续看到旧 schema/旧权限披露）。v5 起
+# 任意契约变化必翻指纹，持久计划经 is_stale_plan 诚实判 stale（v3/v4 同惯例）。
+MANIFEST_VERSION = 5
 
 
 def capture_runtime_env() -> Dict[str, str]:
@@ -267,7 +272,7 @@ def _project_algorithm(algo) -> Dict[str, Any]:
     }
 
 
-def _project_tool(meta: Any) -> Dict[str, Any]:
+def _project_tool(meta: Any, descriptor_fingerprint: str = "") -> Dict[str, Any]:
     def _get(key: str, default):
         if isinstance(meta, dict):
             return meta.get(key, default) or default
@@ -288,6 +293,11 @@ def _project_tool(meta: Any) -> Dict[str, Any]:
         # v4（ADR-0204）：输出契约面（同 capability 多 provider 等价性
         # 披露与 abi profile 的数据源；空串 = 未声明）。
         "output_semantic_type": str(_get("output_semantic_type", "") or ""),
+        # v5（GOAL-20261130-01 D2）：全契约摘要 —— schema/权限/副作用/
+        # 确认要求的同名变化必翻工具投影 → 翻 manifest 指纹 → registry
+        # generation 变化 → turn 边界换代接管。键恒在（确定性投影），
+        # registry 不支持时 ""（与 output_semantic_type 同缺省纪律）。
+        "descriptor_fingerprint": str(descriptor_fingerprint or ""),
     }
 
 
@@ -367,13 +377,21 @@ def compile_runtime_manifest(tool_registry: Optional[Any] = None) -> CompiledRun
         else:
             tool_names = set(getattr(tool_registry, "_tools", {}).keys())
         meta_getter = getattr(tool_registry, "metadata", None)
+        dfp_getter = getattr(tool_registry, "descriptor_fingerprint", None)
         raw_tool_meta: Dict[str, Any] = {}
         for name in sorted(tool_names):
             meta = meta_getter(name) if callable(meta_getter) else None
             if meta is None:
                 meta = {}
             raw_tool_meta[name] = meta
-            manifest.tools[name] = _project_tool(meta)
+            # v5（GOAL-20261130-01 D2）：全契约摘要进投影（见 _project_tool）。
+            dfp = ""
+            if callable(dfp_getter):
+                try:
+                    dfp = str(dfp_getter(name) or "")
+                except Exception:  # noqa: BLE001 — 单工具摘要失败不阻断编译
+                    dfp = ""
+            manifest.tools[name] = _project_tool(meta, descriptor_fingerprint=dfp)
             # v4（ADR-0204）：声明面溯源（声明为空不占条目）。
             declared = manifest.tools[name]["capabilities"]
             if declared:
@@ -615,17 +633,136 @@ _lock = threading.Lock()
 _cached_manifest: Optional[CompiledRuntimeManifest] = None
 
 
-def get_runtime_manifest(refresh: bool = False) -> CompiledRuntimeManifest:
-    """进程级单例访问（compile once）。测试/模板注册后传 refresh=True。"""
+def get_runtime_manifest(
+    refresh: bool = False,
+    tool_registry: Optional[Any] = None,
+) -> CompiledRuntimeManifest:
+    """进程级单例访问（compile once）。测试/模板注册后传 refresh=True。
+
+    ``tool_registry`` 显式传入时按该 registry 编译（set_tool_registry /
+    anchored refresh 的权威对齐路径）；缺省保持惰性构建（pre-injection
+    兼容，#1084 语义不变）。
+
+    WP6（GOAL-20261130-01）读路径纪律：缓存命中时**无锁直读**（快照引用
+    发布后只读，CPython 引用读原子）；锁被编译持有时观测读返回**旧代快照**
+    而不是阻塞等整轮编译 —— 1k descriptors 量级的重编译不得阻塞 turn 准入
+    的 generation 读取（read-mostly 无惊群；基准见
+    tests/benchmarks/test_pi_capability_epoch_perf.py）。缓存缺席（冷启动）
+    才阻塞等待首次编译。
+    """
     global _cached_manifest
+    if not refresh:
+        # C5（R1-C）：快照发布后只读、CPython 引用读原子 —— 缓存命中即
+        # 真无锁直读。F3（R1-B）：invalidate 并发竞窗下本地引用可能为
+        # None —— 回退阻塞慢路径（签名承诺非 None）。
+        snapshot = _cached_manifest
+        if snapshot is not None:
+            return snapshot
     with _lock:
-        if _cached_manifest is None or refresh:
-            _cached_manifest = compile_runtime_manifest()
+        if refresh or _cached_manifest is None:
+            _cached_manifest = compile_runtime_manifest(tool_registry)
         return _cached_manifest
 
 
-def refresh_runtime_manifest() -> CompiledRuntimeManifest:
-    return get_runtime_manifest(refresh=True)
+def refresh_runtime_manifest(
+    tool_registry: Optional[Any] = None,
+) -> CompiledRuntimeManifest:
+    return get_runtime_manifest(refresh=True, tool_registry=tool_registry)
+
+
+def invalidate_runtime_manifest_cache() -> None:
+    """失效进程 manifest 缓存（GOAL-20261130-01 测试/热替场语义）。
+
+    置空后下一个读者按当时真实 registry 源惰性重建 —— 与 master 的
+    compile-once 首读语义一致。测试注入还原时优先用它而不是立即刷新：
+    惰性路径的编译结果依赖当时全局单例状态，提前刷新会把"还原时刻"的
+    指纹钉进缓存，与后续读者自己的重建产生分叉。
+    """
+    global _cached_manifest
+    with _lock:
+        _cached_manifest = None
+
+
+def refresh_runtime_manifest_if_anchored(
+    tool_registry: Optional[Any] = None,
+) -> Optional[CompiledRuntimeManifest]:
+    """动态注册（技能/用户模板等）后的**锚定重算**（能力代际，GOAL-20261130-01）。
+
+    仅当进程 manifest 已被 ``set_tool_registry`` 锚定（缓存非空）才重编译：
+
+    - 启动序 ``init_tools → load_skills → set_tool_registry`` 中 load_skills
+      触发本函数时缓存仍为 None → no-op（注入时统一重编译），同时杜绝
+      惰性编译路径的递归（compile→init_tools→load_skills→compile）；
+    - **非阻塞取锁**：``compile_runtime_manifest`` 在 ``_lock`` 内执行，其
+      惰性路径会 init_tools→load_skills→回到本函数 —— 阻塞取锁即自死锁
+      （threading.Lock 不可重入）。取不到锁 = 上层正在编译 = no-op；
+    - 未锚定绝不编译 —— 防止把空工具面指纹提前钉死进程（#1084 语义）；
+    - ``PI_CAPABILITY_EPOCH_REFRESH=0`` kill switch → no-op（完全回到
+      既有行为；回滚路径必须真实存在）。
+
+    返回新 manifest；未刷新返回 None（调用方据此诚实降级，绝不谎报已换代）。
+    """
+    import os
+
+    raw = (os.getenv("PI_CAPABILITY_EPOCH_REFRESH", "1") or "1").strip().lower()
+    if raw in ("0", "false", "off", "no"):
+        return None
+    if not _lock.acquire(blocking=False):
+        return None  # 上层编译进行中（锁不可重入）→ no-op
+    try:
+        anchored = _cached_manifest is not None
+    finally:
+        _lock.release()
+    if not anchored:
+        return None
+    # 权威优先：投影始终对齐 set_tool_registry 注入的权威 registry —— 调用方
+    # （如 load_skills）传入非注入对象时（测试替身）绝不污染全局投影。
+    source = tool_registry
+    try:
+        from app.agent_pi_bridge import try_get_tool_registry
+
+        injected = try_get_tool_registry()
+        if injected is not None:
+            source = injected
+    except Exception:  # noqa: BLE001 — 注入点缺席按调用方 registry 编译
+        pass
+    # 变更基线：非阻塞取锁（编译进行中 → 无基线，跳过本轮 diff 记录）。
+    if _lock.acquire(blocking=False):
+        try:
+            before = _cached_manifest
+        finally:
+            _lock.release()
+    else:
+        before = None
+    manifest = get_runtime_manifest(refresh=True, tool_registry=source)
+    # 变更证据（GOAL-20261130-01 WP2）：有界 ring —— "没有代事实不能宣称
+    # 已更新"。失败只降级为无记录，绝不阻断刷新。
+    try:
+        from app.services.chat.pi_capability_epoch import (
+            diff_tool_projections,
+            record_capability_transition,
+        )
+
+        if before is None or str(before.fingerprint) == str(manifest.fingerprint):
+            # F4（R1-B）+ P3-6（R1-A）：零变化不记证据；before 基线缺失
+            # （锁忙）也不记 —— 否则 diff 把全量工具当 added，噪音挤掉
+            # ring 里的真实变更历史。
+            return manifest
+        diff = diff_tool_projections(
+            dict(getattr(before, "tools", {}) or {}),
+            dict(getattr(manifest, "tools", {}) or {}),
+        )
+        record_capability_transition(
+            reason="anchored_refresh",
+            before_fingerprint=str(getattr(before, "fingerprint", "") or ""),
+            after_fingerprint=str(getattr(manifest, "fingerprint", "") or ""),
+            added=diff["added"],
+            removed=diff["removed"],
+            changed=diff["changed"],
+        )
+    except Exception:  # noqa: BLE001 — 证据面绝不阻断权威刷新
+        logger.debug("[runtime-manifest] transition record skipped", exc_info=True)
+    return manifest
 
 
 def validate_runtime_manifest_strict(manifest: CompiledRuntimeManifest) -> None:

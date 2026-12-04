@@ -178,6 +178,9 @@ class QuerySpecV2(BaseModel):
         d["execution"] = {
             "max_rows": self.execution.max_rows,
             "max_bytes": self.execution.max_bytes,
+            "max_vertices": self.execution.max_vertices,
+            "max_pages": self.execution.max_pages,
+            "deadline_s": self.execution.deadline_s,
         }
         return d
 
@@ -387,6 +390,20 @@ class QueryEvidence(BaseModel):
     db_queries: Optional[int] = None
     cache_hit: Optional[bool] = None
     retry_count: Optional[int] = None
+    # WP04 additive fetch contract: observed capability and actual response facts.
+    capability_snapshot: Dict[str, Any] = Field(default_factory=dict)
+    response_bytes: Optional[int] = None
+    fetched_bbox: Optional[List[float]] = None
+    content_sha256: Optional[str] = None
+    # WP07 additive pagination contract.  ``pagination_complete`` is True only
+    # when the source reached a terminal page; budget stops remain False.
+    pages_read: Optional[int] = None
+    bytes_read: Optional[int] = None
+    pagination_strategy: Optional[str] = None
+    pagination_complete: Optional[bool] = None
+    pagination_stop_reason: Optional[str] = None
+    version_drift_detected: bool = False
+    version_note: Optional[str] = None
 
 
 __all__ = [

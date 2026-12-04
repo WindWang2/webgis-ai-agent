@@ -247,5 +247,19 @@
   "running": "Running",
   "cancelRunTitle": "Cancel this run?",
   "cancelRunDescription": "Cancellation stops pending work in this run.",
-  "cancelRunFailed": "Could not cancel the run. Try again."
+  "cancelRunFailed": "Could not cancel the run. Try again.",
+  "piCapabilityEpoch": "Pi capability epoch",
+  "apiV1MetricsDigestPiCapabilityEpoch": "/api/v1/metrics/digest · pi_capability_epoch (30s, admin)",
+  "piEpochWorkers": "workers",
+  "piEpochWorker": "worker",
+  "piEpochSurface": "tool surface",
+  "piEpochConfig": "model config",
+  "piEpochTurnInFlight": "turn in flight",
+  "piEpochAnchoredRefresh": "anchored refresh",
+  "piEpochEnabled": "enabled",
+  "piEpochDisabled": "off",
+  "piEpochHotRecycleOff": "hot recycle off",
+  "piEpochNoWorkers": "pool not initialized (no observable workers)",
+  "piEpochTransitions": "recent transitions",
+  "piEpochDigestUnavailable": "capability epoch projection unavailable"
 }

@@ -1,0 +1,81 @@
+"""F-SEC-01：viewer 不得调用矩阵中的强制写 scope 端点。"""
+from __future__ import annotations
+
+import pytest
+from fastapi import HTTPException
+
+from app.core.scopes import (
+    ENFORCED_WRITE_SCOPES,
+    has_scope,
+    require_scope,
+    scopes_for_role,
+)
+
+
+def test_viewer_is_not_granted_enforced_write_scopes():
+    viewer = scopes_for_role("viewer")
+    editor = scopes_for_role("editor")
+    for scope in ENFORCED_WRITE_SCOPES:
+        assert scope not in viewer
+        assert scope in editor
+
+
+def test_viewer_keeps_session_and_read_scopes():
+    viewer = scopes_for_role("viewer")
+    for scope in (
+        "session:read",
+        "session:write",
+        "projects:read",
+        "gis:read",
+        "lakehouse:read",
+        "geocompute:read",
+    ):
+        assert scope in viewer
+
+
+@pytest.mark.asyncio
+async def test_require_scope_rejects_viewer_for_projects_write():
+    dep = require_scope("projects:write")
+    with pytest.raises(HTTPException) as ei:
+        await dep(
+            user={
+                "user_id": "viewer-1",
+                "role": "viewer",
+                "scopes": scopes_for_role("viewer"),
+            }
+        )
+    assert ei.value.status_code == 403
+    assert ei.value.detail["code"] == "INSUFFICIENT_SCOPE"
+    assert ei.value.detail["scope"] == "projects:write"
+
+
+@pytest.mark.asyncio
+async def test_require_scope_allows_editor_for_projects_write():
+    dep = require_scope("projects:write")
+    user = await dep(
+        user={
+            "user_id": "editor-1",
+            "role": "editor",
+            "scopes": scopes_for_role("editor"),
+        }
+    )
+    assert user["user_id"] == "editor-1"
+    assert has_scope(user, "projects:write")
+
+
+@pytest.mark.asyncio
+async def test_require_scope_anonymous_owner_bypass_only_when_flagged():
+    allowed = require_scope("gis:write", allow_anonymous_owner=True)
+    anon = await allowed(
+        user={"user_id": "anonymous", "role": "anonymous", "scopes": scopes_for_role("anonymous")}
+    )
+    assert anon["role"] == "anonymous"
+
+    blocked = require_scope("gis:write", allow_anonymous_owner=False)
+    with pytest.raises(HTTPException) as ei:
+        await blocked(
+            user={"user_id": "anonymous", "role": "anonymous", "scopes": scopes_for_role("anonymous")}
+        )
+    # get_current_user_with_version is not invoked when we call the inner
+    # function with a prebuilt user; the missing-scope path is 403.
+    assert ei.value.status_code == 403

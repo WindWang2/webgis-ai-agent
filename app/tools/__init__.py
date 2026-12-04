@@ -22,6 +22,8 @@ _TOOL_MODULES = [
     ("app.tools.map_operations_tools", "register_map_operation_tools"),
     # ADR-0285：交互情境 scope —— 当前/历史选择 → 受验证分析输入（只读）
     ("app.tools.interaction_scope_tools", "register_interaction_scope_tools"),
+    # GOAL-20261128-04：视图历史 —— 历史指代解析/范围再验证/可控恢复/命名锚点
+    ("app.tools.view_history_tools", "register_view_history_tools"),
     # G36（ADR-0291）：视觉证据读取 —— 会话已授权图片证据 → 摘要 + 原生 ImageContent
     ("app.tools.visual_context_tools", "register_visual_context_tools"),
     # GOAL 04：多尺度表达档案 —— inspect/preview/apply（scale_profile.v1）
@@ -39,6 +41,9 @@ _TOOL_MODULES = [
     ("app.tools.nature_resources", "register_nature_resource_tools"),
     # 批量图册发布（atlas durable job 提交面）
     ("app.tools.atlas_export_tools", "register_atlas_export_tools"),
+    # GOAL-20261130-05（ADR-0313）：有界参数批次生产（plan/submit/status/
+    # cancel/retry_child/results 六工具族；与 REST /batch-runs 同服务面）
+    ("app.tools.batch_production_tools", "register_batch_production_tools"),
     # 04 线（GOAL-20261127-04）：交互式只读地图发布 —— inspect/prepare/draft/validate
     # （全只读/私有草稿；发布与链接签发是作者显式动作，工具族不提供）
     ("app.tools.publication_tools", "register_publication_tools"),
@@ -100,6 +105,8 @@ _TOOL_MODULES = [
     ("app.tools.project_tools", "register_project_tools"),
     ("app.tools.network_tools", "register_network_tools"),
     ("app.tools.temporal_tools", "register_temporal_tools"),
+    # GOAL-20261129-03：时变交通网络/时段可达性工具面（独立模块防并发冲突）。
+    ("app.tools.temporal_network_tools", "register_temporal_network_tools"),
     # GOAL-20261127-02：移动对象轨迹/时空事件工具面（独立模块防并发冲突）。
     ("app.tools.moving_object_tools", "register_moving_object_tools"),
     ("app.tools.spatial_decision_tools", "register_spatial_decision_tools"),
@@ -108,6 +115,8 @@ _TOOL_MODULES = [
     ("app.tools.data_fabric_tools", "register_data_fabric_tools"),
     # G18：ref 驱动的多格式数据成果交付工具面（预览/提交/回执/能力）
     ("app.tools.data_delivery_tools", "register_data_delivery_tools"),
+    # GOAL-20261130-02：生成文件目录工具面（列表/详情/收取资格；refs-only）
+    ("app.tools.generated_files_tools", "register_generated_files_tools"),
     # GOAL-02：OGC 开放服务与远程资产工具面（发现/coverage 读/COG 物化/瓦片上图）
     ("app.tools.ogc_service_tools", "register_ogc_service_tools"),
     ("app.tools.data_discovery", "register_data_discovery_tools"),
@@ -125,6 +134,7 @@ _TOOL_MODULES = [
     ("app.tools.field_compute_tools", "register_field_compute_tools"),
     # G39：数值栅格采样工具面（plan/preview/execute/status/results；独立模块防冲突）
     ("app.tools.raster_sampling_tools", "register_raster_sampling_tools"),
+    ("app.tools.cube_window_tools", "register_cube_window_tools"),  # GOAL-20261129-05 cube 活窗口
     # GOAL-20261127-03：概率抽样调查工具面（frame/design/samples/records/estimate）
     ("app.tools.survey_sampling_tools", "register_survey_sampling_tools"),
     # G24：权威拾取/选择集检查工具面（pick_detail/selection_inspect；独立模块防冲突）
@@ -156,8 +166,12 @@ _TOOL_MODULES = [
     ("app.tools.scene_orchestration_tools", "register_scene_orchestration_tools"),
     # ADR-0215：情境重验证 / mission 跨 session 续接工具面（独立模块防并发冲突）
     ("app.tools.context_revalidation_tools", "register_context_revalidation_tools"),
+    # GOAL-20261129-01：续作检视工具面（只读三合一；独立模块防并发冲突）
+    ("app.tools.continuation_tools", "register_continuation_tools"),
     # G05：情境化多方案候选工具面（inspect/propose/execute/compare/adopt/abandon/lock）
     ("app.tools.scenario_harness_tools", "register_scenario_harness_tools"),
+    # GOAL-20261201-06：情境化多地图对比工具面（inspect/open/configure/close）
+    ("app.tools.map_comparison_tools", "register_map_comparison_tools"),
     # F07：ExecutionCatalog 只读发现工具面（capability-first discovery，
     # 独立模块防并发冲突）
     ("app.tools.catalog_discovery_tools", "register_catalog_discovery_tools"),
@@ -189,6 +203,8 @@ _TOOL_MODULES = [
     ("app.tools.thematic_authoring_tools", "register_thematic_authoring_tools"),
     # G26：矢量+数值栅格混合地图统一出版导出（独立模块防并发冲突）
     ("app.tools.mixed_map_export_tools", "register_mixed_map_export_tools"),
+    # GOAL-20261128-03：证据绑定的成图验收只读面（inspect/preview/diff）
+    ("app.tools.acceptance_tools", "register_acceptance_tools"),
     # G34：专业纸面版式与图册编排工作台（Pi 与 UI 共用 print_layout_authoring.service）
     ("app.tools.print_layout_tools", "register_print_layout_tools"),
     # G35：时序地图动画媒体交付（能力/计划/提交/查询/取消/成果；独立模块防并发冲突）
@@ -225,6 +241,9 @@ _TOOL_MODULES = [
     # 05 线：工程包交换与可移植复现（检视/导出计划/导出/导入预检/导入计划/导入；
     # deferred 超集注册，绝不进 NATIVE_TOOL_NAMES；独立模块防并发冲突）
     ("app.tools.project_exchange_tools", "register_project_exchange_tools"),
+    # GOAL-20261129-02：可复用空间查询视图 —— inspect/plan/preview/save/list/
+    # preview_diff/materialize/apply/delete（持久定义 + 精确空间谓词 + 物化派生层）
+    ("app.tools.spatial_query_view_tools", "register_spatial_query_view_tools"),
 
 ]
 

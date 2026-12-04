@@ -368,5 +368,57 @@
   "catalog": {
     "totalBoundedTitle": "超扫描下界（诚实形态）",
     "loadFailed": "获取 lakehouse 目录失败"
+  },
+  "live": {
+    "tab": "活窗口",
+    "needsSession": "无活动会话",
+    "refPlaceholder": "ref:cube/…",
+    "refLabel": "Cube ref",
+    "start": "打开活窗口",
+    "restart": "重开",
+    "describeLabel": "Cube 视口摘要",
+    "dims": "维度 / 形状",
+    "crs": "CRS",
+    "resolution": "源分辨率",
+    "displayDecimated": "显示 {size}px（已声明降采样 nearest）",
+    "variable": "变量",
+    "prevTime": "上一时相",
+    "nextTime": "下一时相",
+    "timeSlider": "时相",
+    "ramp": "色带",
+    "lockDomain": "锁定色域",
+    "domainLocked": "已锁定 {min} – {max}",
+    "frameAria": "{time} 的活窗口帧",
+    "readout": "像元 ({col},{row})：{value} {unit}",
+    "readoutMasked": "像元 ({col},{row})：nodata / 掩膜",
+    "followViewport": "跟随地图视口",
+    "mount": "上图",
+    "stats": "请求 {requests} · 缓存命中 {hits} · 过期丢弃 {stale} · 缓存 {entries} 帧 / {kb} KB",
+    "layerName": "活窗口 {ref}",
+    "error": {
+      "noBounds": "cube 缺少可解析的地理边界",
+      "renderModule": "画布渲染模块不可用",
+      "rasterUnavailable": "帧栅格化不可用"
+    },
+    "toast": {
+      "mounted": "活窗口帧已上图"
+    },
+    "compareTitle": "跨时相定量比较（源分辨率）",
+    "compareTimeA": "时相 A",
+    "compareTimeB": "时相 B",
+    "compareOp": "比较方式",
+    "opDifference": "差值 (B−A)",
+    "opRelative": "相对变化",
+    "opRatio": "比值 (B/A)",
+    "runCompare": "比较",
+    "comparing": "比较中…",
+    "compareCanvasAria": "两时相差值图",
+    "compareScaleNote": "以源像元分辨率比较（绝不用显示重采样）",
+    "compareStats": "有效 {valid} 像元 · NaN {nan} 像元 · 缺失率 {missing}",
+    "loadSeries": "本像元时间序列",
+    "seriesTitle": "像元 ({row},{col}) · 源分辨率 {res}",
+    "freeze": "冻结为专题图层",
+    "freezing": "冻结中…",
+    "freezeDone": "已冻结为图层 {layer}（可复用 ref 已提交）"
   }
 }

@@ -1,8 +1,10 @@
 # Pi Native GIS Agent Runtime Contract（G01-PI-NATIVE-RUNTIME）
 
 > 状态：与 `zcode/goal-pi-native-gis-runtime-20261107` 分支代码同步（ADR-0286）；
-> G12（ADR-0288）与 G22 增补。当前 vendor pin **v1.5.2**（gitlink `b4afdddf`，
-> 见 PI_UPSTREAM_COMPAT_MATRIX §4 正式裁决；协议 floor v1.5.1）。
+> G12（ADR-0288）、G22 增补。pin 演进以 `docs/PI_UPSTREAM_COMPAT_MATRIX.md`
+> 版本历史为准——当前 vendor pin **v1.7.0**（gitlink `fb0fe8235`，ADR-0307；
+> 协议 floor v1.5.1；本文 §1–§12 撰写于 v1.5.2，v1.6.x/v1.7.0 两次升级均
+> 零协议漂移，见矩阵 §4.5/§4.6）。
 > 本文是 Pi 运行时的**行为契约**——每条声明都有测试锚点；改动契约须改本文 + 测试。
 
 ## 1. 角色与唯一事实源
@@ -189,3 +191,251 @@ PI_JOURNEY_E2E=1 python -m pytest tests/integration/test_pi_stub_llm_journeys.py
 - **compaction/恢复**：扩展只记账（before/failed 钩子），不注入自定义
   summary；权威重建走 typed assembly 的 `GIS_STATE_REBUILD` 块（MapSpec/
   SessionPlan 现取：图层含隐藏态、待完成能力、证据 refs；缺失不虚构）。
+
+## 13. v1.7.0 消费面（ADR-0307，GOAL-20261128-01）
+
+- **models.json typed 诊断（C25，上游 #12523）**：无效 models.json → vendor
+  diagnostics warning（**不致命**——仅 type:error 才退出），RPC 模式经
+  stderr 在 spawn 启动与 session rebind 两时机可见；整条多行诊断按行到达
+  （首行带锚点，续行 `- <path>: <msg>` / `File: <path>` 无锚点）。宿主消费链：
+  `classify_stderr_diagnostic()`（`pi_rpc_client.py`，纯函数，只认
+  `models.json error:` 锚点）→ `PiStderrDiagnostics.typed_projection()` 从
+  **已脱敏**的环内存储行派生封闭词表投影 → `GET /chat/sessions/{id}/runtime`
+  的 `vendor_diagnostics` 块（不可达时 `available=false + reason`）：
+  - `window_lines` / `vendor_diagnostic_lines`：只计数；
+  - `models_config{category, severity, detail[, detail_truncated]}`：最后一条
+    models.json 诊断。`category` 封闭词表 = `MODELS_JSON_CATEGORIES`
+    （`schema_invalid` / `parse_error` / `load_error` / `provider_composition`
+    / `availability_refresh` / `unknown`，逐项挂上游字面锚点：前四类均在
+    真实 rpc-entry 上复现并进契约车道；`availability_refresh` 仅源码锚定
+    model-runtime.ts:519）。
+  **块内没有自由文本通道**：detail 只含锚点行里正则提取的 token（解析位置 /
+  errno / provider id）、`schema_invalid` 块里按 `- <path>: <msg>` 形态校验的
+  typebox 条目、常量 `File: <path>`；其余任何行终止块。锚点行自由文本不出面
+  ——Node `JSON.parse` 报错会内嵌 ~20 字符**源码片段**（实测可带出
+  models.json 字面值）。**原始 stderr 行同样不出进程**：环是 worker 进程级
+  累计状态（池默认 1，所有会话共用；按 spawn 代重置），含他会话 turn 的
+  provider 观测行与扩展文本；全文只留在进程内（停机日志 /
+  `[PiStderrDiagnostic]` WARNING 日志）。typed 块属进程级配置诊断，与
+  `provider_health` 同类，不设会话绑定门控（门控只针对会话专属数据）。
+  typebox 条目入环时已经 `redact_paths` + `sanitize_error_msg`，出投影前再过
+  URL 替换与 `app/lib/redaction`。
+  测试锚点：`tests/unit/test_pi_stderr_diagnostics.py`（类别词表表驱动/块
+  续行形态/截断/原始行与锚点文本不出投影/FORCE_COLOR/净化）；
+  `tests/unit/test_session_runtime_view.py`（端点）；契约
+  `test_v170_typed_projection_eats_real_vendor_stderr_bytes`（真实 vendor
+  stderr 字节经真实读循环 → 投影，schema/parse/load/composition 四形态）、
+  `test_v170_broken_models_json_warns_and_does_not_misexecute`（J1）；doctor
+  rpc 域 `modelsJsonWarning` 探针（能力门控：<v1.7.0 自动跳过）。
+- **配置无效的 turn 级分类（C25 → SSE）**：vendor 进程存活并以
+  `success:false` 明确拒绝 prompt（`PiVendorReportedError`，`PiRpcError`
+  子类）且本代环里有 models.json typed 配置块 → `PiBridge._prompt_send_failure`
+  判 `pi_models_config_error`：SSE `task_error.error_class = config_error`
+  （**不可重试**），文案如实说明"请求未能启动、重试无用、需管理员修复"，
+  只带封闭词表 category。此前该情形归 `pi_send_error → transport_error`
+  （可重试）且文案称"可能已部分启动；请重试"——对确定性配置失败是误导。
+  **证据门只认 `MODELS_JSON_PROMPT_BLOCKING_CATEGORIES`**（schema_invalid /
+  parse_error / load_error / provider_composition —— 让会话模型无法成立的
+  四类）：vendor 也有瞬态的 prompt 拒绝（压缩进行中 / "Agent is already
+  processing" / 扩展 input handler 抛错 / OAuth 网络不可用），环里若是
+  `availability_refresh` 或 `unknown` 块，配置文件可能合法，不得判成
+  "重试无用"。宿主侧传输/进程失败，或环里无配置块，同样沿用 `pi_send_error`
+  （不做 vendor 报错文本匹配——仓内先例以类型/证据分类）。
+  与 `pi_prompt_handled` 同款观测面拆分：rt_ev / SSE 带细类，kernel settle
+  缝合面沿用 `send_failed` 派生的粗类（共享信号面不改签名）；**非流式 HTTP
+  面对任何 PiRpcError 仍是 502**（与改动前、与 `pi_prompt_handled` 一致），
+  细类只经流式 SSE 与 rt_ev 可达。stderr 环按 spawn 代重置，且读循环绑定
+  本代环对象（lazy respawn 不先 stop 旧读循环，迟到行不进新环）。
+  测试锚点：`tests/test_pi_integration.py`（流式正例 + 无证据负例 + 分类器
+  契约 + 证据门排除瞬态类别 + 非流式 rt_ev 细类）、
+  `tests/unit/test_error_taxonomy.py`、`tests/unit/test_pi_rpc_client.py`
+  （子类 + 环按代重置 + 读循环绑定环）。
+
+### 13.1 失败类别区分（WP3）
+
+GOAL 要求可区分的六类失败，各自的 typed 权威面（扩既有词表，不造平行分类器）：
+
+| 失败类别 | typed 权威面 | 备注 |
+|---|---|---|
+| 配置无效（models.json） | 流式 SSE `task_error.error_class = config_error`；`/runtime` `vendor_diagnostics.models_config.category` | 本线新增；v1.7.0 前只表现为 "No API key" / "Model not found"，且被归成可重试的 `transport_error`。细类仅流式 SSE 与 rt_ev 可达——非流式 HTTP 面仍为 502（与改动前一致）；证据门只认四个让会话模型无法成立的类别 |
+| provider unavailable | `provider_health[<provider/model>].last_failure_kind` ∈ `provider_unavailable` / `rate_limit` / `timeout` / `transport` | `model_runtime/provider.py` `FailureKind`；turn 记录 `last_provider_failure_kind` |
+| 认证失败 | `last_failure_kind = auth_failure`（401 / 403） | 本线在既有词表上加的 typed 标签（此前落 `unknown`） |
+| 模型不存在 | 宿主层 `set_model` 拒因 `catalog_item_unavailable`；provider 层 `last_failure_kind = not_found`（404） | 本线把 404 从 `unsupported` 改为 typed 标签；404 无法区分"模型不存在"与"端点不存在"，故命名 `not_found` |
+| capability unsupported | `last_failure_kind` ∈ `unsupported` / `invalid_tool_schema` / `context_too_large` + `capability_mismatch` 位；宿主层 `tools_unsupported` / `context_window_insufficient` | |
+| 进程启动失败 | `/health` `agent_runtime_mode = unavailable` + `RUNTIME_MODE_REASONS`（`bridge_not_initialized` / `vendor_entry_unbuilt` / `pi_process_down` / `probe_failed`） | `pi_compat.classify_runtime_mode` |
+
+`auth_failure` / `not_found` **只改标签、路由中性**：健康表对它们沿用此前
+`unknown` / `unsupported` 的通用路径（计入连续失败、阈值后开冷却，不置能力
+不匹配位）——`tests/unit/test_model_runtime_v2.py::
+test_auth_and_not_found_kinds_are_routing_neutral` 逐字段锁定。
+**已知限制**：配置合法但环境变量缺席时 vendor 在 prompt 阶段报
+"No API key found"——无 typed 信号（stderr 无诊断、仓内先例不做报错文本
+匹配），仍归 `pi_send_error`；会造成误诊的情形（坏 models.json 伪装成该
+报错）已由 `models_config.category` 在根因侧 typed 化。
+- **`--agent-dir`（C26）= compatible，不改 spawn**：host 走既有
+  `PI_CODING_AGENT_DIR` env 注入（`pi_rpc_client.py` spawn 链，白名单放行
+  PI_*）；契约 `test_v170_agent_dir_flag_resolves_profile_in_rpc_mode` 锁
+  「flag 在 --mode rpc 生效」的上游事实。上游 flag 无路径校验 → **禁止**
+  把用户可控路径传给该 flag（保持 host 固定 `.pi/agent` 目录语义）。
+- **OSC 7577 program resume（C27）= no-consumer**：terminal interactive 专
+  属；WebGIS RPC 面**永久禁止**嵌入终端 escape/CLI resume 命令。host env
+  白名单默认剥离 `OSC7577_TOKEN`（`tests/unit/test_pi_subprocess_env_allowlist.py`
+  —— vendor 侧在所有模式自删该 token，host 是第一道闸）。
+- **telemetry 移除（C28）**：本仓无 `PI_TELEMETRY`/`enableInstallTelemetry`
+  消费（rg 证据）；vendor 对 provider 的 attribution header 改恒发送，对
+  openai-completions 自建端点无功能影响。
+- **codemode `models.generateImages()`（C30）= 不向 GIS 暴露**：沙箱全局
+  非注册工具——工具面负例 `test_v170_surface_exposes_no_image_generation_tools`
+  锁定 toolsAdded ⊆ {webgis_map_intent, webgis_cartography_status,
+  webgis_execute, tool_search, codemode}（dump 投影工具 + 宿主常驻代理 +
+  vendor 内置发现扩展；以测试允许集为准）。文生图**不得**用于地理观测/边界/统计结果生成。
+- **usage `imageOutput` 字段（C30）= defer**：TurnUsageCollector 只消费既有
+  字段；未知字段容忍（vendor additive），缓存节省无 usage 证据 → 不报告
+  （诚实 unknown，不谎报节省）。
+
+## 14. 组合执行（Native Composition Harness，GOAL-20261201-01）
+
+**定位**：组合执行由 vendor 原生 **codemode**（QuickJS 沙箱 + `ctx.executeTool`）
+承载 —— 宿主不自造调度器、不重建循环。本节定义宿主侧**加性**层：组合资格、
+子调用记账、聚合预算、typed 拒绝与证据投影（`app/services/chat/pi_composition/`）。
+
+### 14.1 父子关系（唯一来源）
+
+vendor 保证嵌套调用 `toolCallId = <parentToolCallId>/<n>`
+（`nested-tool-calls.ts` 的 recorder 语义）；事件流显式携带
+`parentToolCallId`。宿主：
+
+- 回调入口（`_dispatch_tool_bound`）与事件泵（`_record_composition_event`）用
+  `re.fullmatch(r"(.+)/(\d+)", id)` 解析父 id；父未注册时按 vendor id 约定建
+  **本地 provisional 父占位**（`provisional=true`，仅本地树/预算，不读取任何
+  其他会话数据、不伪造工具身份），子调用按嵌套处理 —— **fail-closed**（nested
+  闸与预算对竞态窗口同样生效）。id 由 vendor 构造，模型不能指定父段；provider
+  顶层 id 恰含 `/` 只会得到更保守的嵌套判定。跨会话伪造的父 id 在目标会话里
+  同样只是本地占位，不跨会话读树；
+- SSE 面：`step_start/step_result/step_error` 既有 `parent_tool_call_id` 之外，
+  嵌套事件加性携带 `depth`（= id 中 `/` 个数；顶层缺席）；
+- journal 重建：turn_journal 的 `tool_started/tool_succeeded/tool_failed` 以
+  `causal_id = toolCallId` 记账 —— `pi_composition.journal_projection` 可仅凭
+  现有事件重建同形摘要（崩溃恢复/跨进程诊断不需要新字段）。**journal 是
+  capability/失败/ref 门控的投影**（kernel 只对命中 capability 的步骤记
+  tool_started，终态仅在有 hit/failure/ref 时记）—— 顶层 vendor 内置工具
+  （codemode）可能没有行：重建对 `turn_ended` 在场（settled）的 turn 不把
+  未闭合占位谎报为 `incomplete`（`settled=true`），未 settled 时才按
+  running 计数。
+
+### 14.2 组合资格（descriptor 视图，非第二注册表）
+
+`classify_tool(registry, name)` 从既有 `ToolDescriptor` 派生封闭分类：
+
+| 分类 | 来源 | nested 资格 |
+|---|---|---|
+| `read` | side_effect ∈ pure / deterministic_compute / cacheable_read | 允许 |
+| `output` | artifact_creation（ref 铸造是组合传递机制） | 允许 |
+| `interactive` | G29 受信封套工具（封闭已知集：`webgis_user_decision`） | 允许（host 中介） |
+| `mutating` | state_mutation / external_side_effect / destructive（含 unclassified 保守归入） | **拒绝**（typed `MUTATING_NESTED_REJECTED`） |
+| `blocked` | tier>=3 / EXTERNAL_UNAVAILABLE / 非 model_visible / 未知 | 拒绝（既有闸序不变） |
+
+annotations（readOnlyHint 等）是提示，**不是授权事实**；执行权威仍在
+dispatch 闸序。nested `mutating` 拒绝时的合法出路：组合结束后顶层直呼 ——
+既有 tier/confirm/proposal/CAS 闸照常生效。**顶层调用行为零变化。**
+
+### 14.3 预算（只收紧，不可绕过）
+
+| env | 默认 | 硬上限 | 语义 |
+|---|---|---|---|
+| `PI_COMPOSITION_MAX_DEPTH` | 3 | 8 | 嵌套深度上限（depth > 上限 → 拒绝新调用） |
+| `PI_COMPOSITION_MAX_CHILDREN` | 32 | 128（≤ vendor 256） | 每 turn 嵌套子调用总数 |
+| `PI_COMPOSITION_MAX_TOTAL_OUTPUT_BYTES` | 256 KiB | 1 MiB | 聚合回给模型的瘦身后 payload 字节 |
+| `PI_COMPOSITION_MAX_WALL_S` | 240 | 300（≤ turn 预算） | 组合墙钟（自 turn 内首个 dispatch 起） |
+
+- env 值 `≤0` 或超过硬上限 → **夹回硬上限**（组合预算不可用 env 关闭/放宽）；
+- 超限拒**新**调用（`COMPOSITION_DEPTH_EXCEEDED` / `COMPOSITION_CHILDREN_EXCEEDED` /
+  `COMPOSITION_OUTPUT_BUDGET_EXCEEDED` / `COMPOSITION_WALL_BUDGET_EXCEEDED`，
+  details.error 机器码），不打断已运行分支；
+- 嵌套节点总数硬封顶 512（即使 env 放宽，内存有界）；**顶层调用永不因节点帽
+  被拒**（满时逐出最老终态节点；无可逐出时顶层仍放行 —— 上限由该 turn 的实际
+  工具调用数自然界定，嵌套面始终 ≤512）；
+- 取消沿用既有 turn cancellation token / abort 扇出；settle 时仍 running 的
+  节点诚实标 `cancelled`（不伪造成功）。
+
+### 14.4 证据投影（三面，全部有界加性）
+
+1. **resultAbi.composition**（`details.resultAbi.composition`，返回给 vendor）：
+   `{depth, parent_tool_call_id?, children?: {total, ok, failed, cancelled}}`；
+   只在**嵌套调用**或**有直接子调用的父行**上出现 —— 顶层叶子调用不产生该键
+   （非嵌套路径与 master 逐字节兼容）。envelope 超 4 KiB 时先裁 `children`、
+   再整键裁 `composition` —— status/refs/error 恒保留（与
+   `pi_result_abi._fit_envelope` 同纪律）。
+2. **task_complete.composition_summary**（SSE）：`{parents, parents_cancelled,
+   nested_calls, nested_ok, nested_failed, nested_cancelled, nested_rejected,
+   unknown_completions, output_bytes, wall_ms, incomplete, incomplete_reason?}`
+   —— 封闭字段白名单；无组合活动的 turn 键缺席。
+3. **journal 重建**：`composition_summary_from_events(events)` 输出同键摘要
+   （`source="journal"`；budget/output_bytes 等进程内事实诚实缺省 0）。
+
+语义区分：`incomplete` = 组合未跑完（仍有 running / 预算拒绝过新调用）；
+`nested_failed`/`nested_cancelled` = 部分子步骤失败/取消（脚本可 catch 继续，
+宿主不替它判定整体成败）。
+
+### 14.5 边界与不做
+
+- 无 per-nested-call abort：vendor 未发布该能力 —— UI 不提供「停止单个子任务」
+  按钮（只能停整个 turn）；轨迹中如实记录 cancelled 状态。
+- 嵌套结果**不持久化**（vendor 语义）：宿主证据只含 refs/计数/状态；子结果
+  内容经既有 ref 与 dispatch cache 传递，不复制进第二账本。
+- 同参失败重试合法（dispatch dedup 对失败释放占位）；成功后同参重试被
+  `repeated` 短路。组合内「补做失败子步骤」= 脚本/模型重新调用该工具。
+- `PI_RESULT_ABI=0` 时亦不单独挂 composition（保持 master 行为）。
+
+## 15. 决策辅助宿主侧传输（goal P5，ADR-0318）
+
+> 消费 C22（v1.6.1 `models.classify` 能力语义）：闭集出题/严格验证/宿主闸
+> 在 `pi_decision.py`（既有，ADR-0301 期落地）；本节只记**生产传输接线**
+> 的形态、门控与回落语义。
+
+### 15.1 传输形态
+
+- `app/services/chat/pi_decision_assist_transport.py` 的
+  `HostDecisionTransport` 实现 `DecisionTransport` Protocol——用既有
+  `resolve_llm_config(ModelRole.SPATIAL)` 的 OpenAI 兼容端点做结构化
+  classify。同一端点三元组、同一 `call_llm` 池化 client、同一 egress
+  allowlist hook（零新增网络出口登记）。
+- provider 无 `response_format` 通道 → prompt 内嵌 JSON 约定 + 剥围栏 +
+  首个平衡大括号截取 + 严格形状校验（`parse_llm_answer`）。
+- 资源收紧：`max_tokens=256`、`timeout_s=10s`（请求级 +
+  `asyncio.wait_for` 硬截止）、单次调用无重试——决策辅助是尽力而为
+  信号，慢/挂一律诚实不可用。
+- `PI_DECISION_CLASSIFIER`（`provider/model`）取最后一段覆盖
+  `cfg.model`（同一端点上配小分类器）；provider 维度由
+  `resolve_llm_config` 决定。
+
+### 15.2 门控与 kill-switch
+
+| 条件 | 语义 |
+|---|---|
+| `PI_DECISION_ASSIST` 未设（默认） | 传输不装配、零网络、零行为差（与未接线逐字节一致） |
+| `PI_DECISION_ASSIST=1` | `get_decision_assist()` 装配宿主传输（若非 kill-switch） |
+| `PI_DECISION_ASSIST_TRANSPORT=none` | kill-switch：工厂返回 None，强制确定性回落（即使门控开） |
+| `PI_DECISION_CLASSIFIER` 为空 | 宿主闸 `no_provider` 诚实拒绝（不触网） |
+
+`set_decision_assist_transport` 保持显式注入口（测试/特殊部署可用），
+工厂装配只影响默认单例。门控/kill-switch/classifier 引用在**单例首次
+创建时一次性读 env**（与既有 enabled/model_ref 行为一致）；运行时改
+env 需进程重启或测试 reset（`reset_decision_assist`）后重建单例。
+
+### 15.3 回落与披露语义
+
+- 不可用/超时/输出不合规/越出候选闭集/低置信 → 一律回落确定性规则
+  （调用方语义不变）；decision meta 的 assist entry 增
+  `decision_assist_unavailable: <reason_code>`（键名义为「辅助不可用」，
+  取值域 = pi_decision 封闭 reason 词表全量：除传输层不可用/超时
+  （no_provider）外，还含答案不可采信类拒绝（unknown_choice/
+  low_confidence/malformed_result/provider_error 等）——凡回落即标；
+  `not_applicable`（唯一胜者未出题的干净 no-op）不标）。
+- classify 答案合法但与确定性裁决冲突（特异性/span 闸已分胜负）→
+  **规则优先**，entry 增 `gate = {classify_choice, deterministic_task,
+  resolved_by: "deterministic_rule"}` 双记两路信号（随 `map_plan_tools`
+  `summary["decision_assist"]` 进回执面）。与 gis-harness「agent 只建议」
+  口径一致：决策永不越过确定性闸。
+- `decision_log.py`（`ToolDecisionRecord`）是工具选择专用 JSONL，不在
+  本通道强接——意图辅助的审计面是 decision meta + 结构化日志。

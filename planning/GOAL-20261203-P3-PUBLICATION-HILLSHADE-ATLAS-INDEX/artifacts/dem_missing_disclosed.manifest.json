@@ -1,0 +1,46 @@
+{
+ "schema_version": "mixed_map_export.v1",
+ "format": "pdf",
+ "session_id": "sess-p3art-2a2f55256e4e",
+ "mapspec_revision": 0,
+ "partial": true,
+ "omitted_layers": [
+  {
+   "layer_id": "hillshade-layer",
+   "reason": "hillshade_dem_missing",
+   "message": "terrain ref ref:terrain-absent000 is unavailable in this session"
+  }
+ ],
+ "raster_layers": [],
+ "view": {
+  "synthetic_extent": null,
+  "source": "spec"
+ },
+ "target_dpi": 300,
+ "renderer": {
+  "engine": "weasyprint",
+  "pages": 1,
+  "frames_rendered": 1,
+  "frames_skipped": 0,
+  "layout_version": "1.0.0",
+  "spec_fingerprint": "pubspec-sha256:0bd72a1d18afc4495bca98063385cdfe2ad31e73",
+  "font_cjk": true,
+  "effective_dpi": 300
+ },
+ "diagnostics": [
+  {
+   "code": "publication_preflight",
+   "severity": "warning",
+   "message": "出版完整性检查：attribution_missing: spec 无非空 attribution 组件（出版 completeness 检查）",
+   "detail": "attribution_missing: spec 无非空 attribution 组件（出版 completeness 检查）"
+  },
+  {
+   "code": "hillshade_dem_missing",
+   "severity": "warning",
+   "message": "山体阴影层的 DEM 源不可解析，晕渲无法嵌入（layer: hillshade-layer）",
+   "detail": "hillshade-layer",
+   "layer_id": "hillshade-layer"
+  }
+ ],
+ "checksum": "sha256:56259097c1e3a828154359f98bef635aef0e9cc20f75ea78858c168a134b3693"
+}

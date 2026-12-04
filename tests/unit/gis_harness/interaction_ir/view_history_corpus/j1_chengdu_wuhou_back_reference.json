@@ -1,0 +1,41 @@
+{
+  "name": "j1_chengdu_wuhou_back_reference",
+  "description": "J1 核心：成都全市 → 微动（合并）→ 武侯区（显著，开代）→ 框选 → 锦江专题（显著，开代）→ 投影 3 代（新→旧）；selection 引用随代保留；previous(最新代)=武侯代。",
+  "events": [
+    {
+      "event_id": "vhj1-0001", "client_instance_id": "tab-j1aabbcc", "client_seq": 1,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.065, 30.659], "zoom": 10.0, "bounds": [103.85, 30.55, 104.25, 30.85], "map_revision": 12}
+    },
+    {
+      "event_id": "vhj1-0002", "client_instance_id": "tab-j1aabbcc", "client_seq": 2,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.070, 30.662], "zoom": 10.1, "bounds": [103.85, 30.55, 104.25, 30.85], "map_revision": 12}
+    },
+    {
+      "event_id": "vhj1-0003", "client_instance_id": "tab-j1aabbcc", "client_seq": 3,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.043, 30.642], "zoom": 12.0, "bounds": [103.95, 30.55, 104.08, 30.72], "map_revision": 12}
+    },
+    {
+      "event_id": "vhj1-0004", "client_instance_id": "tab-j1aabbcc", "client_seq": 4,
+      "kind": "feature_selected",
+      "payload": {"layer_id": "schools", "selected_ids": ["sc1", "sc2", "sc3"], "matched_count": 3, "bbox": [103.98, 30.6, 104.05, 30.7]}
+    },
+    {
+      "event_id": "vhj1-0005", "client_instance_id": "tab-j1aabbcc", "client_seq": 5,
+      "kind": "viewport_settled",
+      "payload": {"center": [104.083, 30.664], "zoom": 13.0, "bounds": [104.02, 30.58, 104.18, 30.75], "map_revision": 13}
+    }
+  ],
+  "expect": {
+    "epochs": [
+      {"epoch_seq": 5, "origin": "user", "map_revision": 13, "selection_epoch_seq": 4, "camera_quality": "ok", "crosses_antimeridian": false},
+      {"epoch_seq": 3, "origin": "user", "map_revision": 12, "selection_epoch_seq": null, "camera": {"center": [104.043, 30.642], "zoom": 12.0}},
+      {"epoch_seq": 1, "origin": "user", "map_revision": 12, "selection_epoch_seq": null, "camera": {"center": [104.07, 30.662], "zoom": 10.1}}
+    ],
+    "evicted": 0,
+    "skipped_malformed": 0,
+    "restore_settlements": 0
+  }
+}

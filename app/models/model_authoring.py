@@ -39,6 +39,8 @@ class ModelDraft(Base):
     description = Column(Text, nullable=True)
     # ModelDocument dump（schema_version="1"；有界 ≤256KB 由 service 层校验）
     document = Column(JSON, nullable=False)
+    # 私有证据绑定：来源 session/ref 锚与验证输入锚；不进入 ModelDocument/导出。
+    evidence_json = Column(JSON, nullable=True)
     # CAS 乐观锁：更新/删除必须携带 expected_revision；0 行更新 = 冲突
     revision_no = Column(Integer, nullable=False, default=1)
     # 声明指纹（layout 剔除后的 canonical sha256；科学语义变化必变）
@@ -66,7 +68,7 @@ class ModelDraft(Base):
         Index("idx_model_draft_published_pkg", "latest_published_package_id"),
         CheckConstraint("revision_no >= 1", name="ck_model_draft_revision"),
         CheckConstraint(
-            "source_kind IN ('manual','project_workflow','session_plan','template')",
+            "source_kind IN ('manual','project_workflow','session_plan','template','successful_trace')",
             name="ck_model_draft_source_kind",
         ),
     )

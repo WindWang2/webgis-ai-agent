@@ -265,6 +265,17 @@ def compile_publication_page(
             svg=svg, width_mm=page_w, height_mm=page_h,
             page=page, svg_bytes=byte_count,
         )
+    # P3：图集成员索引页（确定性文本页；封面同款预算闸 —— 无数据访问，
+    # 无 raster_bindings 消费）。
+    if getattr(page, "index_members", None) is not None:
+        svg = _render_index_svg(pub_ir, page)
+        byte_count = len(svg.encode("utf-8"))
+        if byte_count > min(svg_budget_remaining, _MAX_PAGE_SVG_BYTES):
+            raise PageCompileFailure("atlas_page_limit_truncated", "index page exceeds SVG byte budget")
+        return PageCompileOutcome(
+            svg=svg, width_mm=page_w, height_mm=page_h,
+            page=page, svg_bytes=byte_count,
+        )
     # G15 product 页：同页 N 画幅（frame_slots）—— 逐槽解析有效文档 +
     # 槽级编译 + 命名空间化组合（单帧编译器复用，坐标空间隔离）。
     if getattr(page, "frame_slots", None):
@@ -495,6 +506,9 @@ class PublicationPdfResult:
     flow_verification: Optional[Dict[str, Any]] = None
     # G26：数值栅格嵌入回执（per page × per layer；manifest/审计消费）。
     raster_layers: List[Dict[str, Any]] = _dc_field(default_factory=list)
+    # GOAL-20261201-02：出版前数据就绪披露（stale/partial/fresh；
+    # 调用方提供会话时评估，缺席 not_evaluated —— 绝不静默冒充 fresh）。
+    readiness_disclosure: Dict[str, Any] = _dc_field(default_factory=dict)
 
 
 def _probe_cjk_font() -> bool:
@@ -1092,7 +1106,12 @@ def _render_toc_svg(ir: PublicationIR, cover: PageLayoutIR) -> str:
         f'font-family="sans-serif" font-size="36" font-weight="bold" '
         f'fill="#0f172a">{_esc(title_text)}</text>',
     ]
-    entries = [p for p in ir.pages if not p.cover][:MAX_ATLAS_PAGES]
+    # P3：目录条目 = 成员页（索引页是导航结构页，不进目录条目 —— 与
+    # MAX_ATLAS_PAGES 口径一致：只数成员页）。
+    entries = [
+        p for p in ir.pages
+        if not p.cover and getattr(p, "index_members", None) is None
+    ][:MAX_ATLAS_PAGES]
     if entries:
         lines.append(
             f'<text x="{w * 0.12:.1f}" y="{h * 0.30:.1f}" font-family="sans-serif" '
@@ -1125,6 +1144,79 @@ def _atlas_page_entry(page: PageLayoutIR) -> Dict[str, Any]:
         "cover": page.cover,
         "bounds": [round(v, 6) for v in page.bounds] if page.bounds else None,
     }
+
+
+def _render_index_svg(ir: PublicationIR, index_page: PageLayoutIR) -> str:
+    """P3 图集成员索引页（确定性文本页；``_render_toc_svg`` 姐妹实现）。
+
+    每成员一格：``render_inset_locator`` 简化矢量框（成员 extent 在图集
+    总 extent 内的投影矩形）+ 页码/页题。无数据访问、页码取自
+    ``index_members``（= 最终启用页序，与 print_layout_authoring 一致）；
+    成员帽 20（``MAX_ATLAS_PAGES``，与成员页口径同源）。不走 C2 组件 IR
+    （组件 ≤32 帽；封面同款豁免）。
+    """
+    from app.lib.cartography.svg_marginalia import render_inset_locator
+
+    w = index_page.paper.width_px
+    h = index_page.paper.height_px
+    members = [m for m in (index_page.index_members or [])
+               if isinstance(m, dict)][:MAX_ATLAS_PAGES]
+    title_text = ir.atlas_title or index_page.title or "Index"
+
+    def _esc(s: str) -> str:
+        return (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace('"', "&quot;"))
+
+    lines = [
+        f'<text x="{w / 2:.1f}" y="{h * 0.12:.1f}" text-anchor="middle" '
+        f'font-family="sans-serif" font-size="32" font-weight="bold" '
+        f'fill="#0f172a">{_esc(title_text)}</text>',
+    ]
+    # 图集总 extent = 成员 bounds 并集（locator 的 context_bounds）。
+    spans = [m.get("bounds") for m in members
+             if isinstance(m.get("bounds"), list) and len(m["bounds"]) == 4]
+    if spans:
+        context_bounds = [
+            min(s[0] for s in spans), min(s[1] for s in spans),
+            max(s[2] for s in spans), max(s[3] for s in spans),
+        ]
+        # 网格：≤3 列、行高按纸张纵横比（确定性，无数据访问）。
+        cols = min(3, max(1, len(members)))
+        rows = (len(members) + cols - 1) // cols
+        grid_w = w * 0.84
+        grid_h = h * 0.72
+        cell_w = grid_w / cols
+        cell_h = grid_h / rows
+        x0 = w * 0.08
+        y0 = h * 0.20
+        for i, m in enumerate(members):
+            col = i % cols
+            row = i // cols
+            cell_x = x0 + col * cell_w
+            cell_y = y0 + row * cell_h
+            box_w = cell_w * 0.88
+            box_h = cell_h * 0.74
+            mb = m.get("bounds")
+            locator = ""
+            if isinstance(mb, list) and len(mb) == 4:
+                locator = render_inset_locator(
+                    cell_x, cell_y, (box_w, box_h), context_bounds, mb)
+            if locator:
+                lines.append(locator)
+            label = f"{m.get('page_number')}. {m.get('title') or m.get('page_id')}"
+            lines.append(
+                f'<text x="{cell_x + 4:.1f}" y="{cell_y + box_h + 16:.1f}" '
+                f'font-family="sans-serif" font-size="13" fill="#0f172a">'
+                f'{_esc(label)}</text>')
+    footer = f"{len(members)} members · PublicationIR {ir.ir_version}"
+    lines.append(
+        f'<text x="{w / 2:.1f}" y="{h * 0.96:.1f}" text-anchor="middle" '
+        f'font-family="sans-serif" font-size="11" fill="#94a3b8">{_esc(footer)}</text>')
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
+        f'viewBox="0 0 {w} {h}"><rect width="{w}" height="{h}" fill="#ffffff"/>'
+        + "".join(lines) + "</svg>"
+    )
 
 
 def _page_filtered_doc(doc: Dict[str, Any], page: PageLayoutIR) -> Dict[str, Any]:
@@ -1280,6 +1372,7 @@ def render_publication_pdf(
     page_profile: Optional[str] = None,
     raster_bindings: Any = None,
     symbol_assets: Any = None,
+    readiness: Optional[Dict[str, Any]] = None,
 ) -> PublicationPdfResult:
     """Render a publication and observe successful and failed export duration.
 
@@ -1297,7 +1390,7 @@ def render_publication_pdf(
         return _render_publication_pdf(payload, title=title, max_frames=max_frames,
             max_labels=max_labels, target_dpi=target_dpi, atlas=atlas,
             page_profile=page_profile, raster_bindings=raster_bindings,
-            symbol_assets=symbol_assets)
+            symbol_assets=symbol_assets, readiness=readiness)
     finally:
         observe_export_duration(time.monotonic() - started)
 
@@ -1346,6 +1439,95 @@ def hydrate_ref_sources_sync(payload: Dict[str, Any], session_id: str) -> Dict[s
     from app.core.async_runner import run_sync
 
     return run_sync(hydrate_ref_sources(payload, session_id))
+
+
+async def evaluate_publication_readiness(
+    payload: Dict[str, Any], session_id: str,
+) -> Dict[str, Any]:
+    """出版前数据就绪披露（GOAL-20261201-02 WP09/F · 有界、fail-open）。
+
+    对每个 geojson 源的**记录面** descriptor 指纹与语义 store 当前头对账：
+    ``fresh``（一致）/ ``stale``（记录面 ≠ 当前，源数据语义已变）/
+    ``descriptor_missing``（源无指纹证据）/ ``not_ref``（内联源不适用）。
+    只披露、不阻断出版（与 dispatch gate fail-open 纪律一致）；stale 源
+    明确告知"出版图件基于旧语义"，绝不静默。
+    """
+    disclosure: Dict[str, Any] = {
+        "version": "publication-readiness.v1",
+        "evaluated": False,
+        "sources": [],
+        "stale_sources": [],
+        "missing_sources": [],
+        "verdict": "not_evaluated",
+    }
+    sources = payload.get("sources")
+    if not isinstance(sources, dict) or not session_id:
+        return disclosure
+    try:
+        from app.services.dataset_semantics import get_dataset_semantic_store
+        from app.services.mapspec_source import ref as source_ref
+
+        store = get_dataset_semantic_store()
+        entries: List[Dict[str, Any]] = []
+        for key, src in list(sources.items())[:24]:
+            if not isinstance(src, dict):
+                continue
+            stype = str(src.get("type") or "")
+            if stype not in ("geojson", "vector"):
+                continue
+            recorded = str(src.get("descriptor_fingerprint") or "")
+            # 权威 ref 提取（ref_id/ref/url/dataPath 全覆盖；url 的 ref:
+            # 重载是既有载体形态 —— 只看 ref/ref_id 会漏判）。
+            ref = source_ref(src)
+            if not (isinstance(ref, str) and ref.startswith("ref:")):
+                entries.append({"source": str(key)[:64], "status": "not_ref"})
+                continue
+            if not recorded:
+                entries.append({"source": str(key)[:64],
+                                "status": "descriptor_missing"})
+                continue
+            try:
+                rec = await store.get(session_id, ref)
+                current = (str(getattr(rec, "fingerprint", "") or "")
+                           if getattr(rec, "ok", False) else "")
+            except Exception:  # noqa: BLE001 — 单源读失败按 missing 披露
+                current = ""
+            if not current:
+                entries.append({"source": str(key)[:64],
+                                "status": "descriptor_missing"})
+            elif current != recorded:
+                entries.append({
+                    "source": str(key)[:64],
+                    "status": "stale",
+                    "recorded": recorded[:64],
+                    "current": current[:64],
+                })
+            else:
+                entries.append({"source": str(key)[:64], "status": "fresh"})
+        disclosure["sources"] = entries
+        disclosure["stale_sources"] = [
+            e["source"] for e in entries if e["status"] == "stale"][:8]
+        disclosure["missing_sources"] = [
+            e["source"] for e in entries
+            if e["status"] == "descriptor_missing"][:8]
+        ref_entries = [e for e in entries if e["status"] != "not_ref"]
+        if not ref_entries:
+            disclosure["verdict"] = "not_evaluated"
+        elif disclosure["stale_sources"]:
+            disclosure["verdict"] = "stale"
+        elif disclosure["missing_sources"]:
+            disclosure["verdict"] = "partial"
+        else:
+            disclosure["verdict"] = "fresh"
+        # evaluated 仅当至少一个 ref 源被实际对账（全 not_ref 不算评估）。
+        disclosure["evaluated"] = bool(
+            [e for e in entries if e["status"] != "not_ref"])
+        return disclosure
+    except Exception as exc:  # noqa: BLE001 — 披露失败不阻断出版
+        logger.warning(
+            "publication readiness evaluation failed: %s", exc)
+        disclosure["error"] = "READINESS_UNAVAILABLE"
+        return disclosure
 
 
 def _unhydrated_geojson_keys(doc: Dict[str, Any]) -> List[str]:
@@ -1409,6 +1591,7 @@ def _render_publication_pdf(
     page_profile: Optional[str] = None,
     raster_bindings: Any = None,
     symbol_assets: Any = None,
+    readiness: Optional[Dict[str, Any]] = None,
 ) -> PublicationPdfResult:
     """publication PDF 主入口（同步；CPU/IO 由调用方置于工作线程）。
 
@@ -1537,6 +1720,12 @@ def _render_publication_pdf(
     raster_layers_summary: List[Dict[str, Any]] = []
 
     for page in pub_ir.pages:
+        # P3：协作式取消检查点（逐页；无 token 时零开销）。WeasyPrint 串行
+        # 面之前的编译段（孪生 SVG/栅格窗口）是本链最重的同步段。子进程
+        # worker 内 token 不可达 —— 进程面由既有 timeout+killpg 兜底。
+        from app.lib.cancellation import checkpoint as _cancel_checkpoint
+
+        _cancel_checkpoint()
         # C15：逐页编译统一走接缝（compile_publication_page）—— 同步链与
         # atlas batch executor 同一事实源；预算数学（含已累积封面页）与
         # 诊断串逐字保持。
@@ -1642,6 +1831,11 @@ def _render_publication_pdf(
         constraint_layout=layout_report,
         flow_verification=flow_verification,
         raster_layers=raster_layers_summary,
+        readiness_disclosure=(readiness if isinstance(readiness, dict)
+                              else {"version": "publication-readiness.v1",
+                                    "evaluated": False, "sources": [],
+                                    "stale_sources": [], "missing_sources": [],
+                                    "verdict": "not_evaluated"}),
     )
 
 

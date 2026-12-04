@@ -413,6 +413,13 @@ def execute_atlas_job(
             classification_scope=spec.classification_scope,
             classification_scope_disclosed=True,  # manifest 恒携带可比性披露（构造保证）
         )
+        # P3 第 5 门：index_page_present（请求索引页时索引页必须在场且
+        # 页码集合 == 成员页页码集合；<3 成员如实披露 skipped）。
+        from app.services.atlas_batch.qa import verify_index_page
+
+        qa_report = verify_index_page(
+            qa_report, plan.bindings,
+            index_requested=bool(getattr(spec.atlas, "include_index", False)))
         if not qa_report.passed:
             _persist_result_summary(int(job_id), {
                 "spec_version": ATLAS_JOB_SPEC_VERSION,

@@ -5,6 +5,7 @@ import { renderToString } from 'react-dom/server';
 import { ClientProviders } from '@/components/providers/client-providers';
 import { useSidebarWidthLimit } from '@/lib/hooks/use-sidebar-width-limit';
 import { useHudStore, disableHudPersistWrites, enableHudPersistWrites, PERSIST_KEY } from '@/lib/store/useHudStore';
+import { accountPersistKey } from '@/lib/store/persist-key';
 
 it('uses a stable sidebar range for SSR and updates it on viewport resize', () => {
   function WidthControl() {
@@ -57,7 +58,9 @@ it('keeps SSR/first-client defaults, preserves pre-mount storage, then hydrates 
     expect(renders[1]).toBe(initial);
     expect(screen.getByTestId('hydrated-values')).toHaveTextContent(`${savedTheme}:ESRI 影像`);
     act(() => useHudStore.setState({ baseLayer: 'Carto 浅色' }));
-    expect(JSON.parse(localStorage.getItem(PERSIST_KEY)!).state.baseLayer).toBe('Carto 浅色');
+    expect(JSON.parse(localStorage.getItem(accountPersistKey(null))!).state.baseLayer).toBe('Carto 浅色');
+    expect(JSON.parse(localStorage.getItem(PERSIST_KEY)!).state.theme).toBe(savedTheme);
+    expect(JSON.parse(localStorage.getItem(PERSIST_KEY)!).state).not.toHaveProperty('baseLayer');
   } finally {
     enableHudPersistWrites();
     if (prior === null) localStorage.removeItem(PERSIST_KEY); else localStorage.setItem(PERSIST_KEY, prior);

@@ -26,6 +26,9 @@ HEAVY_SCAN_ROOTS = (
     "app/services/data_ingest",
     "app/services/mapspec_layer_pipeline.py",
     "app/services/mapspec_to_svg.py",
+    # P3：混合导出编排面（冻结 + 编译/渲染编排；编译面检查点在
+    # mapspec_to_svg / publication_export，本文件持有入口检查点）。
+    "app/services/mixed_map_export.py",
 )
 
 _CANCELLATION_SEAMS = ("checkpoint()", "cancellable(")

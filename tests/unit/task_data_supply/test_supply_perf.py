@@ -17,6 +17,7 @@
 有界输出优先于无界扫描）。
 """
 import json
+import math
 import statistics
 import time
 import tracemalloc
@@ -33,6 +34,11 @@ from app.services.task_data_supply.requirement import (
 )
 
 _REPS = 5
+
+
+def _p95(values: list[float]) -> float:
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
 
 
 def _square(x0, y0, x1, y1):
@@ -84,6 +90,7 @@ def _measure(requirement, cands):
         peak_kb = max(peak_kb, peak / 1024.0)
     return {
         "p50_ms": round(statistics.median(times), 2),
+        "p95_ms": round(_p95(times), 2),
         "max_ms": round(max(times), 2),  # 5 次重复只如实报最大值
         "peak_mem_kb": round(peak_kb, 1),
     }
@@ -116,6 +123,7 @@ def test_partition_scan_scale(n):
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     m = {"p50_ms": round(statistics.median(times), 2),
+         "p95_ms": round(_p95(times), 2),
          "max_ms": round(max(times), 2),
          "peak_mem_kb": round(peak / 1024.0, 1)}
     assert m["p50_ms"] < 1000, m
@@ -144,6 +152,7 @@ def test_output_bounded_regardless_of_scale():
         blob = json.dumps(matrix.to_bounded_dict(), ensure_ascii=False)
         assert len(matrix.roles[0].evaluations) <= 7
         assert len(blob.encode("utf-8")) < 64 * 1024, (n, len(blob))
+        print(f"\n[perf] bounded-output n={n}: bytes={len(blob.encode('utf-8'))}")
 
 
 def test_no_misjudgment_on_truth_set():

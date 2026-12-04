@@ -128,7 +128,6 @@ srv.listen(0, '127.0.0.1', () => process.stderr.write('STUB_READY ' + srv.addres
 process.on('SIGTERM', () => process.exit(0));
 """
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 os.environ["USE_REDIS"] = "false"
 
 TURN_SCRIPTS_TEMPLATE = {

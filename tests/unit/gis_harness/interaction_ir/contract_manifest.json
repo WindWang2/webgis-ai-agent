@@ -207,6 +207,8 @@
         "bearing",
         "bounds",
         "center",
+        "map_revision",
+        "origin",
         "pitch",
         "zoom"
       ],

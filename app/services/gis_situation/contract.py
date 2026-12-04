@@ -93,6 +93,12 @@ class GeographicContext(BaseModel):
     user_location: SitFact
     scale: SitFact          # zoom → 档位（derived.zoom，不是新事实源）
     crs: SitFact            # v1 无权威 CRS 事实 → 显式 unknown
+    # GOAL-20261128-04 additive：有界视图史摘要（最近 ≤3 代 seq/origin/zoom/
+    # center/revision + 锚点计数 + 导游标 + 淘汰披露）。「回到刚才那张图」的
+    # 指代面；句柄解析权威在 gis_situation.view_history（工具按需取）。
+    # default_factory=unknown：旧构造方（测试/既有调用）零改动兼容。
+    view_history: SitFact = Field(
+        default_factory=lambda: unknown(source="gis_situation.view_history"))
 
 
 class TemporalContext(BaseModel):
@@ -129,6 +135,11 @@ class MapContext(BaseModel):
     # agent 情境，否则 agent 会凭旧认知覆盖。additive，缺省 unknown。
     layout: SitFact = Field(
         default_factory=lambda: SitFact(source="mapspec.layout.components"))
+    # GOAL-20261130-04 WP3：纸面作者编辑现场（UI 经 REST 显式发布的
+    # 当前页/选中组件（含毫米框+锁投影）/草稿存在性）。absent=未发布，
+    # 不是无人编辑；未提交草稿内容不可见。缺省 unknown，旧构造方零改动。
+    print_authoring: SitFact = Field(
+        default_factory=lambda: SitFact(source="map_state._print_layout_author_context"))
 
 
 class AnalysisContext(BaseModel):
@@ -149,6 +160,11 @@ class AnalysisContext(BaseModel):
     # 未接线场景显式 unknown，不猜默认。来源 = scenario_harness 注册表。
     scenarios: SitFact = Field(
         default_factory=lambda: unknown(source="map_state._scenario_candidates")
+    )
+    # GOAL-20261201-06：多视图比较现场（pane 身份/来源/同步/选择归属/渲染观测）。
+    # default_factory=unknown：旧构造方零改动；未接线时不猜默认值。
+    comparison: SitFact = Field(
+        default_factory=lambda: unknown(source="map_state._map_comparison_scene")
     )
 
 

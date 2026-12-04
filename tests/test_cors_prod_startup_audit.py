@@ -164,11 +164,7 @@ class TestStartupEventAudit:
         # validator）——这正是本守卫要兜底的运行期改写通道。
         monkeypatch.setattr(main_module.settings, "ENV", env_value)
         monkeypatch.setattr(main_module.settings, "CORS_ORIGINS", cors_origins)
-        # 本文件只测 CORS 审计，不测 GIS runtime manifest；manifest 严格
-        # 校验挂掉（如同仓其它文件并行改动期的 capability 悬空）会让
-        # lifespan 走不到 yield。用 validator 自带的降级开关（见
-        # app/lib/gis/runtime_manifest.py 报错文案）隔离无关失败面。
-        monkeypatch.setenv("GIS_MANIFEST_STRICT", "0")
+        # manifest 严格校验随 lifespan 真跑（基线 fatal=0，无需降级逃生）。
 
         async def _drive():
             async with main_module.lifespan(main_module.app):

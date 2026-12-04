@@ -29,11 +29,13 @@
 | brief_update_block | 1.0#cv1 | stable | state_mutation | fast | light | small | evidence_map_brief |
 | buffer_analysis | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | proximity_buffer |
 | cancel_execution_run | 1.0#cv1 | stable | state_mutation | fast | light | small | plan_workflow_orchestration |
+| cancel_supply_plan | 1.0#cv1 | stable | state_mutation | fast | light | small | dataset_ingest |
 | capability_runtime_status | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
 | catalog_conformance | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
 | catalog_discover | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
 | catalog_lookup | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
 | central_feature | 1.0#cv1 | stable | deterministic_compute | fast | medium | medium | geometry_centroid |
+| check_batch_collection | 1.0#cv1 | stable | pure | fast | light | small | — |
 | clear_annotations | 1.0#cv1 | stable | state_mutation | fast | light | small | map_annotation_measurement |
 | clip_layer | 1.0#cv1 | stable | deterministic_compute | fast | medium | medium | geometry_clip |
 | cloud_qc_basic | 1.0#cv1 | stable | deterministic_compute | unknown | unknown | unknown | cloud_qc_advisory |
@@ -128,6 +130,7 @@
 | get_data_delivery | 1.0#cv1 | stable | pure | fast | light | small | — |
 | get_district | 1.0#cv1 | stable | cacheable_read | fast | medium | medium | admin_boundary_query |
 | get_execution_run | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
+| get_generated_file | 1.0#cv1 | stable | pure | fast | light | small | — |
 | get_impact | 1.0#cv1 | stable | cacheable_read | medium | medium | unknown | — |
 | get_lineage | 1.0#cv1 | stable | pure | unknown | unknown | unknown | workspace_state_inspection |
 | get_local_admin_boundary | 1.0#cv1 | stable | pure | fast | medium | large | admin_boundary_query |
@@ -174,6 +177,7 @@
 | input_tips | 1.0#cv1 | stable | cacheable_read | fast | light | small | poi_query |
 | inspect_data_service | 1.0#cv1 | stable | cacheable_read | medium | light | small | data_source_pipeline |
 | inspect_data_source | 1.0#cv1 | stable | cacheable_read | medium | light | medium | data_source_pipeline |
+| inspect_dataset_readiness | 1.0#cv1 | stable | pure | fast | medium | medium | dataset_profiling_quality |
 | inspect_edit_constraints | 1.0#cv1 | stable | cacheable_read | fast | medium | unknown | — |
 | inspect_spatial_semantics | 1.0#cv1 | stable | deterministic_compute | fast | light | small | spatial_semantics |
 | interpolation_block_cv | 1.0#cv1 | stable | deterministic_compute | slow | heavy | medium | — |
@@ -194,6 +198,7 @@
 | list_analysis_assets | 1.0#cv1 | stable | pure | fast | light | small | workspace_state_inspection |
 | list_available_tools | 1.0#cv1 | stable | pure | fast | light | small | meta_tool_surface |
 | list_datasets | 1.0#cv1 | stable | pure | unknown | unknown | unknown | workspace_state_inspection |
+| list_generated_files | 1.0#cv1 | stable | pure | fast | light | small | — |
 | list_templates | 1.0#cv1 | stable | pure | fast | light | small | thematic_cartography |
 | list_uploaded_data | 1.0#cv1 | stable | pure | fast | light | small | workspace_state_inspection |
 | list_workspace_snapshots | 1.0#cv1 | stable | pure | fast | light | unknown | workspace_state_inspection |
@@ -242,6 +247,9 @@
 | network_service_area | 1.0#cv1 | stable | deterministic_compute | slow | heavy | large | service_area |
 | network_service_coverage_consistency | 1.0#cv1 | stable | deterministic_compute | medium | medium | large | service_area |
 | network_shortest_path | 1.0#cv1 | stable | deterministic_compute | medium | heavy | large | shortest_path |
+| network_temporal_accessibility | 1.0#cv1 | stable | deterministic_compute | slow | heavy | large | temporal_accessibility |
+| network_temporal_inspect | 1.0#cv1 | stable | deterministic_compute | fast | medium | medium | temporal_network_inspection |
+| network_temporal_route | 1.0#cv1 | stable | deterministic_compute | medium | heavy | large | temporal_route |
 | od_flow_edges | 1.0#cv1 | stable | deterministic_compute | unknown | unknown | unknown | od_flow_mapping |
 | ols_regression | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | spatial_regression |
 | optimize_route | 1.0#cv1 | stable | destructive | slow | heavy | large | route_optimization |
@@ -256,7 +264,17 @@
 | preview_data_delivery | 1.0#cv1 | stable | pure | medium | medium | medium | — |
 | profile_dataset | 1.0#cv1 | stable | pure | unknown | unknown | unknown | dataset_profiling_quality |
 | profile_dataset_semantics | 1.0#cv1 | stable | pure | fast | medium | medium | dataset_profiling_quality |
+| project_exchange_export | 1.0#cv1 | stable | state_mutation | slow | medium | large | — |
+| project_exchange_export_plan | 1.0#cv1 | stable | pure | medium | light | medium | — |
+| project_exchange_import | 1.0#cv1 | stable | state_mutation | slow | medium | large | — |
+| project_exchange_import_inspect | 1.0#cv1 | stable | pure | fast | light | small | — |
+| project_exchange_import_plan | 1.0#cv1 | stable | pure | fast | light | small | — |
+| project_exchange_inspect | 1.0#cv1 | stable | pure | medium | light | medium | — |
 | propose_plan | 1.0#cv1 | stable | state_mutation | fast | light | small | plan_workflow_orchestration |
+| publication_draft | 1.0#cv1 | stable | artifact_creation | fast | light | small | map_export_publishing |
+| publication_inspect | 1.0#cv1 | stable | pure | fast | light | small | map_export_publishing |
+| publication_prepare | 1.0#cv1 | stable | pure | fast | light | small | map_export_publishing |
+| publication_validate | 1.0#cv1 | stable | pure | fast | light | small | map_export_publishing |
 | quadrat_analysis | 1.0#cv1 | stable | deterministic_compute | fast | medium | medium | point_pattern_analysis |
 | query_dataset | 1.0#cv1 | stable | cacheable_read | medium | light | large | data_source_pipeline |
 | query_federated_chain | 1.0#cv1 | stable | cacheable_read | slow | heavy | large | federated_dataset_query |
@@ -287,6 +305,7 @@
 | reset_map_view | 1.0#cv1 | stable | state_mutation | fast | light | small | map_viewport_control |
 | resolve_field_semantics | 1.0#cv1 | stable | pure | fast | light | small | dataset_profiling_quality |
 | restore_workspace_snapshot | 1.0#cv1 | stable | state_mutation | medium | medium | unknown | workspace_snapshot |
+| return_supply_to_analysis | 1.0#cv1 | stable | state_mutation | fast | light | small | dataset_ingest, workspace_state_inspection |
 | revalidate | 1.0#cv1 | stable | cacheable_read | fast | medium | unknown | — |
 | reverse_geocode | 1.0#cv1 | stable | cacheable_read | fast | light | small | geocoding |
 | reverse_geocode_cn | 1.0#cv1 | stable | cacheable_read | fast | light | small | geocoding |
@@ -395,6 +414,10 @@
 | topology_findings_list | 1.0#cv1 | stable | cacheable_read | fast | light | unknown | — |
 | topology_repair_preview | 1.0#cv1 | stable | state_mutation | medium | medium | unknown | — |
 | topology_ruleset_configure | 1.0#cv1 | stable | state_mutation | medium | light | unknown | — |
+| trajectory_apply | 1.0#cv1 | stable | state_mutation | fast | light | small | trajectory_apply |
+| trajectory_build | 1.0#cv1 | stable | deterministic_compute | slow | medium | large | region_events, trajectory_build, trajectory_dwell |
+| trajectory_inspect | 1.0#cv1 | stable | cacheable_read | fast | medium | medium | trajectory_quality |
+| trajectory_query | 1.0#cv1 | stable | cacheable_read | fast | light | small | — |
 | transform_coordinates | 1.0#cv1 | stable | deterministic_compute | fast | medium | medium | crs_transformation |
 | trend_surface | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | trend_surface |
 | ts_smooth_gapfill | 1.0#cv1 | stable | deterministic_compute | fast | light | medium | temporal_smoothing |
@@ -425,18 +448,29 @@
 | webgis_apply_paper_scale_generalization | 1.0#cv1 | stable | state_mutation | slow | heavy | large | cartography_paper_scale_apply |
 | webgis_apply_scale_portrayal | 1.0#cv1 | stable | state_mutation | medium | light | small | cartography_scale_portrayal_apply |
 | webgis_apply_scale_representation | 1.0#cv1 | stable | state_mutation | slow | heavy | large | cartography_scale_apply |
+| webgis_batch_cancel | 1.0#cv1 | stable | state_mutation | fast | light | small | plan_workflow_orchestration |
+| webgis_batch_plan | 1.0#cv1 | stable | pure | medium | light | medium | plan_workflow_orchestration |
+| webgis_batch_results | 1.0#cv1 | stable | cacheable_read | fast | light | small | plan_workflow_orchestration |
+| webgis_batch_retry_child | 1.0#cv1 | stable | external_side_effect | slow | heavy | medium | plan_workflow_orchestration |
+| webgis_batch_status | 1.0#cv1 | stable | cacheable_read | fast | light | small | plan_workflow_orchestration |
+| webgis_batch_submit | 1.0#cv1 | stable | external_side_effect | slow | heavy | large | plan_workflow_orchestration |
 | webgis_bivariate_reliability_apply | 1.0#cv1 | stable | state_mutation | slow | medium | large | thematic_cartography |
 | webgis_bivariate_reliability_inspect | 1.0#cv1 | stable | cacheable_read | medium | medium | large | layer_browse, thematic_cartography |
 | webgis_bivariate_reliability_preview | 1.0#cv1 | stable | cacheable_read | slow | medium | large | thematic_cartography |
 | webgis_cartography_status | 1.0#cv1 | stable | pure | fast | light | small | map_export_publishing |
 | webgis_check_project_source_updates | 1.0#cv1 | stable | artifact_creation | medium | light | small | project_source_version_inventory |
 | webgis_checkpoint | 1.0#cv1 | stable | state_mutation | medium | medium | medium | workspace_snapshot |
+| webgis_comparison_close | 1.0#cv1 | stable | state_mutation | fast | light | small | gis_map_comparison |
+| webgis_comparison_configure | 1.0#cv1 | stable | state_mutation | fast | light | small | gis_map_comparison |
+| webgis_comparison_inspect | 1.0#cv1 | stable | cacheable_read | fast | light | small | gis_map_comparison |
+| webgis_comparison_open | 1.0#cv1 | stable | state_mutation | fast | light | small | gis_map_comparison |
 | webgis_compile_map_plan | 1.0#cv1 | stable | state_mutation | medium | medium | medium | thematic_cartography |
 | webgis_compile_maplibre | 1.0#cv1 | stable | artifact_creation | medium | medium | medium | map_export_publishing |
 | webgis_component_catalog | 1.0#cv1 | stable | pure | fast | light | small | — |
 | webgis_component_update | 1.0#cv1 | stable | state_mutation | fast | light | small | thematic_cartography |
 | webgis_context_bind_mission | 1.0#cv1 | stable | state_mutation | fast | light | small | gis_context_revalidation |
 | webgis_context_revalidate | 1.0#cv1 | stable | state_mutation | fast | light | small | gis_context_revalidation |
+| webgis_continuation_inspect | 1.0#cv1 | stable | cacheable_read | medium | light | small | gis_context_revalidation |
 | webgis_coordop_cancel | 1.0#cv1 | stable | state_mutation | fast | light | unknown | — |
 | webgis_coordop_crs_lookup | 1.0#cv1 | stable | cacheable_read | fast | light | unknown | — |
 | webgis_coordop_describe_source | 1.0#cv1 | stable | cacheable_read | medium | light | unknown | — |
@@ -447,6 +481,11 @@
 | webgis_coordop_preview | 1.0#cv1 | stable | deterministic_compute | medium | light | unknown | — |
 | webgis_coordop_result | 1.0#cv1 | stable | cacheable_read | medium | light | unknown | — |
 | webgis_coordop_status | 1.0#cv1 | stable | cacheable_read | fast | light | unknown | — |
+| webgis_cube_window_compare | 1.0#cv1 | stable | cacheable_read | medium | medium | medium | — |
+| webgis_cube_window_describe | 1.0#cv1 | stable | pure | fast | light | small | — |
+| webgis_cube_window_freeze | 1.0#cv1 | stable | artifact_creation | medium | medium | medium | — |
+| webgis_cube_window_open | 1.0#cv1 | stable | cacheable_read | medium | medium | medium | — |
+| webgis_cube_window_series | 1.0#cv1 | stable | cacheable_read | fast | light | small | — |
 | webgis_data_fusion_commit | 1.0#cv1 | stable | state_mutation | slow | medium | unknown | data_fusion_authoring |
 | webgis_data_fusion_decide | 1.0#cv1 | stable | state_mutation | fast | light | unknown | data_fusion_authoring |
 | webgis_data_fusion_describe_sources | 1.0#cv1 | stable | cacheable_read | medium | light | unknown | data_fusion_authoring |
@@ -518,6 +557,7 @@
 | webgis_layer_upsert | 1.0#cv1 | stable | state_mutation | medium | medium | medium | thematic_cartography |
 | webgis_layout_set | 1.0#cv1 | stable | state_mutation | fast | light | small | thematic_cartography |
 | webgis_list_composition_template_assets | 1.0#cv1 | stable | pure | fast | light | small | thematic_cartography |
+| webgis_map_acceptance_inspect | 1.0#cv1 | stable | unclassified | unknown | unknown | unknown | — |
 | webgis_map_combine | 1.0#cv1 | stable | state_mutation | medium | medium | medium | thematic_cartography |
 | webgis_map_design_apply | 1.0#cv1 | stable | state_mutation | medium | medium | medium | — |
 | webgis_map_design_check_bindings | 1.0#cv1 | stable | pure | fast | light | small | — |
@@ -528,6 +568,8 @@
 | webgis_map_intent | 1.0#cv3 | stable | deterministic_compute | fast | light | small | thematic_cartography |
 | webgis_map_operation | 1.0#cv1 | stable | state_mutation | medium | medium | medium | layer_display_control, map_viewport_control |
 | webgis_map_product | 1.0#cv2 | stable | state_mutation | medium | medium | medium | thematic_cartography |
+| webgis_map_remediation_apply | 1.0#cv1 | stable | state_mutation | unknown | unknown | unknown | — |
+| webgis_map_remediation_plan | 1.0#cv1 | stable | unclassified | unknown | unknown | unknown | — |
 | webgis_map_series_add_member | 1.0#cv1 | stable | state_mutation | fast | light | small | — |
 | webgis_map_series_consistency | 1.0#cv1 | stable | pure | medium | light | medium | — |
 | webgis_map_series_create | 1.0#cv1 | stable | state_mutation | fast | light | small | — |
@@ -539,16 +581,26 @@
 | webgis_method_experiment_compare | 1.0#cv1 | stable | deterministic_compute | fast | light | small | plan_workflow_orchestration |
 | webgis_method_experiment_inspect | 1.0#cv1 | stable | cacheable_read | fast | light | small | plan_workflow_orchestration |
 | webgis_method_experiment_plan | 1.0#cv1 | stable | deterministic_compute | fast | light | small | plan_workflow_orchestration |
+| webgis_method_experiment_prediction_cancel | 1.0#cv1 | stable | state_mutation | fast | light | small | plan_workflow_orchestration |
+| webgis_method_experiment_prediction_compare | 1.0#cv1 | stable | deterministic_compute | slow | medium | large | plan_workflow_orchestration |
+| webgis_method_experiment_prediction_execute | 1.0#cv1 | stable | state_mutation | slow | heavy | large | plan_workflow_orchestration |
+| webgis_method_experiment_prediction_plan | 1.0#cv1 | stable | cacheable_read | fast | light | small | plan_workflow_orchestration |
+| webgis_method_experiment_prediction_status | 1.0#cv1 | stable | cacheable_read | fast | light | small | plan_workflow_orchestration |
 | webgis_method_experiment_run | 1.0#cv1 | stable | deterministic_compute | slow | heavy | large | plan_workflow_orchestration |
 | webgis_method_experiment_status | 1.0#cv1 | stable | cacheable_read | fast | light | small | plan_workflow_orchestration |
 | webgis_model_builder_capabilities | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
 | webgis_model_builder_create_draft | 1.0#cv1 | stable | state_mutation | fast | light | small | plan_workflow_orchestration |
+| webgis_model_builder_create_draft_from_trace | 1.0#cv1 | stable | state_mutation | fast | light | small | plan_workflow_orchestration |
+| webgis_model_builder_deprecate | 1.0#cv1 | stable | state_mutation | medium | light | small | plan_workflow_orchestration |
+| webgis_model_builder_find_reusable | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
 | webgis_model_builder_inspect | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
 | webgis_model_builder_instantiate_run | 1.0#cv1 | stable | state_mutation | slow | medium | medium | plan_workflow_orchestration |
 | webgis_model_builder_list_models | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
 | webgis_model_builder_patch | 1.0#cv1 | stable | state_mutation | fast | light | small | plan_workflow_orchestration |
+| webgis_model_builder_preview_trace | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
 | webgis_model_builder_publish | 1.0#cv1 | stable | state_mutation | medium | light | small | plan_workflow_orchestration |
 | webgis_model_builder_validate | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
+| webgis_model_builder_validate_execution | 1.0#cv1 | stable | state_mutation | slow | medium | medium | plan_workflow_orchestration |
 | webgis_model_catalog | 1.0#cv1 | stable | pure | unknown | unknown | unknown | — |
 | webgis_pick_detail | 1.0#cv1 | stable | cacheable_read | fast | light | unknown | — |
 | webgis_plan_component_replace | 1.0#cv1 | stable | pure | fast | light | small | thematic_cartography |
@@ -565,6 +617,15 @@
 | webgis_product_edit | 1.0#cv1 | stable | state_mutation | fast | light | small | thematic_cartography |
 | webgis_project_init | 1.0#cv1 | stable | state_mutation | fast | light | small | map_export_publishing |
 | webgis_project_refresh_status | 1.0#cv1 | stable | pure | fast | light | small | refresh_status_query |
+| webgis_query_view_apply | 1.0#cv1 | stable | state_mutation | medium | light | medium | spatial_query_views |
+| webgis_query_view_delete | 1.0#cv1 | stable | destructive | fast | light | small | spatial_query_views |
+| webgis_query_view_inspect | 1.0#cv1 | stable | cacheable_read | medium | light | large | spatial_query_views |
+| webgis_query_view_materialize | 1.0#cv1 | stable | artifact_creation | slow | medium | large | spatial_query_views |
+| webgis_query_view_plan | 1.0#cv1 | stable | pure | fast | light | large | spatial_query_views |
+| webgis_query_view_preview | 1.0#cv1 | stable | cacheable_read | medium | light | large | spatial_query_views |
+| webgis_query_view_preview_diff | 1.0#cv1 | stable | cacheable_read | slow | medium | large | spatial_query_views |
+| webgis_query_view_save | 1.0#cv1 | stable | state_mutation | medium | light | medium | spatial_query_views |
+| webgis_query_view_views | 1.0#cv1 | stable | cacheable_read | fast | light | small | spatial_query_views |
 | webgis_raster_expression_apply | 1.0#cv1 | stable | state_mutation | slow | medium | medium | — |
 | webgis_raster_expression_describe | 1.0#cv1 | stable | cacheable_read | medium | medium | medium | — |
 | webgis_raster_expression_export | 1.0#cv1 | stable | state_mutation | slow | medium | medium | — |
@@ -612,6 +673,9 @@
 | webgis_turn_context_receipt | 1.0#cv1 | stable | pure | unknown | unknown | unknown | — |
 | webgis_user_decision | 1.0#cv1 | stable | pure | slow | light | small | — |
 | webgis_validate | 1.0#cv1 | stable | pure | fast | light | small | map_export_publishing |
+| webgis_view_anchor | 1.0#cv1 | stable | state_mutation | fast | light | small | — |
+| webgis_view_restore | 1.0#cv1 | stable | state_mutation | fast | light | small | — |
+| webgis_view_scope | 1.0#cv1 | stable | pure | fast | light | small | — |
 | webgis_view_set | 1.0#cv1 | stable | state_mutation | fast | light | small | map_viewport_control |
 | webgis_visual_evidence_read | 1.0#cv1 | stable | pure | unknown | unknown | unknown | — |
 | webgis_world_state | 1.0#cv1 | stable | pure | fast | light | small | — |

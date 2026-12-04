@@ -213,6 +213,10 @@ def _base_step_payload(event: dict, session_id: str, extra: dict) -> dict:
     ADR-0288（W06）：嵌套调用事件（vendor C13）携带 ``parentToolCallId`` ——
     投影为加性 ``parent_tool_call_id`` 字段；顶层调用无该字段（旧消费者零
     漂移），前端据它把子步骤挂到父工具行下。
+
+    GOAL-20261201-01（WP03）：嵌套 id 形如 ``<parent>/<n>``（vendor
+    nested-tool-calls.ts:187-192），深度 = id 中 ``/`` 段数 + 1 —— 纯派生，
+    加性 ``depth`` 字段（顶层缺席；旧消费者零漂移）。
     """
     base = {
         "task_id": session_id,
@@ -222,6 +226,9 @@ def _base_step_payload(event: dict, session_id: str, extra: dict) -> dict:
     parent = event.get("parentToolCallId")
     if parent:
         base["parent_tool_call_id"] = str(parent)
+        # depth 由 vendor id 约定派生：<parent>/<n> = 1 层，<parent>/<n>/<m> = 2 层
+        # —— 即 id 中 '/' 的个数（顶层 id 无 '/'，且此分支要求父字段，恒 ≥1）。
+        base["depth"] = str(event.get("toolCallId") or "").count("/")
     base.update(extra)
     return base
 
@@ -441,7 +448,43 @@ def _handle_agent_settled(event: dict, session_id: str, cache_lookup: Optional[C
                 payload["goal_satisfaction"] = gs_payload
         except Exception:  # noqa: BLE001 — 投影失败只少一键
             pass
+    # GOAL-20261201-01（WP06）：组合执行摘要（加性；tracker 终态快照经
+    # turn_stats 注入）。只有**真实嵌套活动**（子调用或嵌套拒绝）才发射 ——
+    # 纯顶层工具调用不是组合（tracker 也从事件泵记录顶层，仅用于父子对账）。
+    comp_summary = stats.get("composition_summary")
+    if (
+        isinstance(comp_summary, dict)
+        and (
+            int(comp_summary.get("nested_calls") or 0) > 0
+            or int(comp_summary.get("nested_rejected") or 0) > 0
+        )
+    ):
+        payload["composition_summary"] = _bounded_composition_summary(comp_summary)
     return sse_event("task_complete", _base_step_payload(event, session_id, payload))
+
+
+_COMPOSITION_SUMMARY_KEYS = (
+    "parents", "parents_cancelled", "nested_calls", "nested_ok",
+    "nested_failed", "nested_cancelled", "nested_rejected",
+    "unknown_completions", "output_bytes", "wall_ms",
+)
+
+
+def _bounded_composition_summary(summary: dict) -> dict:
+    """有界投影：整数计数 + 封闭 bool/reason（不透传 budget/内部对象）。"""
+    out: dict = {}
+    for key in _COMPOSITION_SUMMARY_KEYS:
+        try:
+            value = summary.get(key)
+            if value is not None:
+                out[key] = max(0, min(int(value), 2_147_483_647))
+        except (TypeError, ValueError):
+            continue
+    out["incomplete"] = bool(summary.get("incomplete"))
+    reason = summary.get("incomplete_reason")
+    if reason:
+        out["incomplete_reason"] = str(reason)[:64]
+    return out
 
 
 def _handle_auto_retry_start(event: dict, session_id: str, cache_lookup: Optional[Callable], *, turn_stats: Optional[Callable[[], dict]] = None) -> Optional[str]:
@@ -504,9 +547,115 @@ def _handle_compaction_start(event: dict, session_id: str, cache_lookup: Optiona
     })
 
 
+#: 失败/中止压缩的诚实词（C23：result 缺席 + errorMessage/aborted ——
+#: 失败压缩绝不能宣成「完成」）。
+COMPACTION_END_FAILED_MSG = "[上下文压缩未完成（将重试或已中止）]\n"
+
+#: WP2：compaction_end typed 事实块封闭词表（缺席/非法值统一记 unknown，
+#: 绝不编造；vendor summary 文本按 ADR-0288 W09 永不入块）。
+COMPACTION_UNKNOWN = "unknown"
+COMPACTION_STATUSES = frozenset({"completed", "aborted", "failed", "unknown"})
+COMPACTION_REASONS = frozenset({"threshold", "manual", "overflow", "unknown"})
+COMPACTION_FACT_FIELDS = (
+    "status",
+    "reason",
+    "tokens_before",
+    "estimated_tokens_after",
+    "first_kept_entry_id",
+    "context_shape_changed",
+)
+
+
+def _parse_non_negative_int_fact(value: Any) -> Optional[int]:
+    """解析非负整数 token 事实；布尔/浮点/无穷大/负值/非法类型返回 None。"""
+    if isinstance(value, (bool, float)) or value is None:
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def build_compaction_fact_block(event: Any) -> Optional[dict[str, Any]]:
+    """``compaction_end`` → 闭合词表 typed 事实块（纯函数，WP2）。
+
+    - ``result.tokensBefore`` / ``result.estimatedTokensAfter`` /
+      ``result.firstKeptEntryId`` 缺席或非合法值时统一记 ``"unknown"``；
+    - 失败/中止压缩 ``context_shape_changed=False``（不改上下文形状）；
+    - ``result.summary`` 文本不进事实块（ADR-0288 W09）。
+    """
+    if not isinstance(event, dict) or event.get("type") != "compaction_end":
+        return None
+    result = event.get("result")
+    aborted = bool(event.get("aborted"))
+    has_result = isinstance(result, dict)
+    if aborted:
+        status = "aborted"
+    elif has_result:
+        status = "completed"
+    else:
+        status = "failed"
+
+    raw_reason = str(event.get("reason") or "").strip().lower()
+    reason = raw_reason if raw_reason in COMPACTION_REASONS else COMPACTION_UNKNOWN
+
+    tokens_before: Any = COMPACTION_UNKNOWN
+    tokens_after: Any = COMPACTION_UNKNOWN
+    first_kept: Any = COMPACTION_UNKNOWN
+    if has_result and not aborted:
+        tb = _parse_non_negative_int_fact(result.get("tokensBefore"))
+        ta = _parse_non_negative_int_fact(result.get("estimatedTokensAfter"))
+        raw_kept = result.get("firstKeptEntryId")
+        kept = (
+            "".join(ch for ch in raw_kept if ord(ch) >= 32 and ord(ch) != 127).strip()[:64]
+            if isinstance(raw_kept, str)
+            else ""
+        )
+        tokens_before = tb if tb is not None else COMPACTION_UNKNOWN
+        tokens_after = ta if ta is not None else COMPACTION_UNKNOWN
+        first_kept = kept if kept else COMPACTION_UNKNOWN
+
+    return {
+        "status": status,
+        "reason": reason,
+        "tokens_before": tokens_before,
+        "estimated_tokens_after": tokens_after,
+        "first_kept_entry_id": first_kept,
+        "context_shape_changed": status == "completed",
+    }
+
+
 def _handle_compaction_end(event: dict, session_id: str, cache_lookup: Optional[Callable], *, turn_stats: Optional[Callable[[], dict]] = None) -> Optional[str]:
+    # GOAL-20261129-01 WP3 / P6 WP2：typed 有界事实加性披露（tokens/kept 锚点/
+    # 失败原因/闭合词表 typed_facts）；vendor summary 文本不进 SSE（有界事实，
+    # 不携带内容）。纯函数 —— 事实只来自事件本体。
+    from app.services.chat.continuation_checkpoint import extract_compaction_facts
+
+    facts = extract_compaction_facts(event)
+    if facts is None:
+        # 防御兜底（正常路由只进 compaction_end dict）：按 C23「result 缺席
+        # ≠ 完成」的收紧语义，兜底也不得宣成完成（R1 P3-2）。
+        return sse_event("content", {
+            "content": COMPACTION_END_FAILED_MSG,
+            "compaction": {
+                "ok": False,
+                "reason": "unparsed_event",
+                "typed_facts": {
+                    "status": "failed",
+                    "reason": COMPACTION_UNKNOWN,
+                    "tokens_before": COMPACTION_UNKNOWN,
+                    "estimated_tokens_after": COMPACTION_UNKNOWN,
+                    "first_kept_entry_id": COMPACTION_UNKNOWN,
+                    "context_shape_changed": False,
+                },
+            },
+            "session_id": session_id,
+        })
+    content = COMPACTION_END_MSG if facts.get("ok") else COMPACTION_END_FAILED_MSG
     return sse_event("content", {
-        "content": COMPACTION_END_MSG,
+        "content": content,
+        "compaction": facts,
         "session_id": session_id,
     })
 

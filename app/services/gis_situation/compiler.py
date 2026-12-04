@@ -265,6 +265,9 @@ def compile_geographic(
     mapspec: Dict[str, Any],
     pre_turn: Optional[Dict[str, Any]],
     evidence: SituationEvidence,
+    *,
+    view_anchors: Optional[Dict[str, Any]] = None,
+    view_cursor: Optional[Any] = None,
 ) -> GeographicContext:
     # viewport 取数优先级：pre-turn 前端快照（本轮最新用户声明）>
     # WS 连续通道 map_state["viewport"]。runtime observation.viewport 是
@@ -319,9 +322,48 @@ def compile_geographic(
     ) if zoom is not None else unknown(source="derived.zoom")
 
     crs = unknown(source="ref_descriptor.crs")  # 有数据时由 _compile_data 回填
+
+    # GOAL-20261128-04：有界视图史摘要（纯投影；选择真相仍在 selection 面，
+    # 这里只引用激活选择代）。anchors/cursor 由 compile_situation 异步预载
+    # （best-effort；缺席 = unknown 语义，不猜）。
+    view_history = unknown(source="gis_situation.view_history")
+    try:
+        from app.services.gis_situation.view_history import project_view_history
+
+        ledger = map_state.get("_interaction_ir_ledger")
+        projection = project_view_history(ledger if isinstance(ledger, list) else [])
+        recent = []
+        for e in projection["epochs"][:3]:
+            camera = e.get("camera") or {}
+            center = camera.get("center") or [None, None]
+            recent.append({
+                "seq": int(e["epoch_seq"]),
+                "origin": str(e.get("origin") or "user"),
+                "zoom": round(float(camera.get("zoom") or 0.0), 2),
+                "center": [round(float(center[0]), 4), round(float(center[1]), 4)]
+                if isinstance(center[0], (int, float)) and isinstance(center[1], (int, float))
+                else None,
+                "map_revision": e.get("map_revision"),
+            })
+        if recent:
+            cursor_seq = getattr(view_cursor, "epoch_seq", None)
+            view_history = known(
+                {
+                    "recent": recent,
+                    "anchor_count": len(view_anchors or {}),
+                    "cursor_epoch_seq": int(cursor_seq) if cursor_seq else None,
+                    "evicted": int(projection.get("evicted") or 0),
+                    "skipped_malformed": int(projection.get("skipped_malformed") or 0),
+                },
+                source="gis_situation.view_history",
+            )
+    except Exception:  # noqa: BLE001 — 摘要是增值事实，失败显式 unknown
+        view_history = unknown(source="gis_situation.view_history")
+
     return GeographicContext(
         viewport=viewport_fact, framed_view=framed, scope_name=scope_name,
         user_location=user_location, scale=scale, crs=crs,
+        view_history=view_history,
     )
 
 
@@ -389,6 +431,8 @@ def compile_map(
     mapspec: Dict[str, Any],
     observation: Optional[Dict[str, Any]],
     evidence: SituationEvidence,
+    *,
+    session_id: str = "",
 ) -> MapContext:
     revision = _num(map_state.get("_cartographic_mutation_revision"))
     rev_fact = (
@@ -467,8 +511,35 @@ def compile_map(
         if isinstance(layout_rows, list)
         else unknown(source="mapspec.layout.components")
     )
+    # WP3：纸面作者编辑现场 —— 消费 print_layout_authoring.author_context
+    # （UI 显式发布，进程内有界），对 committed print_layout 计划复核。
+    # 无计划/未发布 → unknown（显式缺席语义，不猜「无人编辑」）。
+    print_authoring_fact = unknown(source="map_state._print_layout_author_context")
+    if isinstance(mapspec, dict) and mapspec.get("layout", {}).get("print_layout"):
+        try:
+            from app.services.print_layout_authoring import author_context
+
+            projection_ctx = author_context.project(
+                session_id,
+                mapspec["layout"].get("print_layout"),
+                mapspec.get("workbench", {}).get("lockedComponentIds") or [],
+                current_revision=revision,
+            )
+            if projection_ctx is not None:
+                print_authoring_fact = (
+                    stale(projection_ctx,
+                          source="map_state._print_layout_author_context",
+                          revision=revision)
+                    if projection_ctx.get("stale") else
+                    known(projection_ctx,
+                          source="map_state._print_layout_author_context",
+                          revision=revision)
+                )
+        except Exception:  # noqa: BLE001 — 投影缺席绝不阻断情境编译
+            print_authoring_fact = unknown(source="map_state._print_layout_author_context")
     return MapContext(
         layout=layout_fact,
+        print_authoring=print_authoring_fact,
         desired_revision=rev_fact, fingerprint=fingerprint,
         layers=layers_fact, layer_count=layer_count_fact,
         # layer_ids 是「完整身份清单」（消费方用它判断某层是否仍在），
@@ -922,10 +993,28 @@ async def compile_situation(
     observation = map_state.get("_cartographic_observation")
     observation = observation if isinstance(observation, dict) else None
 
-    geographic = compile_geographic(map_state, spec, pre_turn, evidence)
+    # GOAL-20261128-04：视图史锚点/游标预载（best-effort；缺席 = unknown）
+    view_anchors: Optional[Dict[str, Any]] = None
+    view_cursor: Any = None
+    try:
+        from app.services.gis_situation.view_history import (
+            load_view_anchors,
+            load_view_cursor,
+        )
+
+        view_anchors = await load_view_anchors(session_id, store=store)
+        view_cursor = await load_view_cursor(session_id, store=store)
+    except Exception:  # noqa: BLE001 — 增值事实，失败降级 unknown
+        view_anchors, view_cursor = None, None
+
+    geographic = compile_geographic(
+        map_state, spec, pre_turn, evidence,
+        view_anchors=view_anchors, view_cursor=view_cursor,
+    )
     user_goal = compile_user_goal(plan, revision.mutation_revision)
     temporal = compile_temporal(map_state, plan, evidence)
-    map_ctx = compile_map(map_state, spec, observation, evidence)
+    map_ctx = compile_map(map_state, spec, observation, evidence,
+                          session_id=session_id)
 
     chapter = getattr(plan, "gis_chapter", None) if plan is not None else None
     chapter = chapter if isinstance(chapter, dict) else {}
@@ -960,6 +1049,18 @@ async def compile_situation(
         scenarios_fact = None
     analysis = analysis if scenarios_fact is None else analysis.model_copy(
         update={"scenarios": scenarios_fact}
+    )
+    # GOAL-20261201-06：多视图比较现场加性投影（只读；失败降级 unknown）。
+    try:
+        from app.services.map_comparison.projection import comparison_situation_fact
+
+        comparison_fact = await comparison_situation_fact(
+            session_id, store=store, state_hint=map_state,
+        )
+    except Exception:  # noqa: BLE001 — 增值上下文绝不阻断编译
+        comparison_fact = None
+    analysis = analysis if comparison_fact is None else analysis.model_copy(
+        update={"comparison": comparison_fact}
     )
     cartographic = compile_cartographic(
         chapter,

@@ -14,6 +14,25 @@ import {
   representationWindowAtZoom,
   resolveRepresentationPlan,
 } from "../carto-ir/representation";
+// P2 any 清理（2026-12-03）：几何走 geojson 标准基元（仓库先例：sketch-store /
+// types/explorer），schema 键走 generated 类型出口（types.ts re-export）。
+import type { Feature, Geometry, GeometryCollection, Position } from 'geojson';
+import type {
+  MapSpecLayer,
+  MapSpecLayerSymbolAsset,
+  MapSpecLayerSymbolAssetCategoryRule,
+} from './types';
+
+/** 编译入口的 spec 契约：不可信文档（hostile fixture / 旧版本 / 手写
+ * JSON 都必须可表达）。只有 view 保持结构约束（入口唯一读取点 = 导出
+ * zoom）；sources/layers/未知键经宽松承载，由 body 内各消费点的既有
+ * cast 与运行时守卫收敛到 schema 类型（边界 cast 均显式标注）。 */
+/** 编译入口的 spec 契约：不可信 JSON 文档（hostile fixture / 旧版本 /
+ * 手写对象都必须可表达 —— 字面量键值宽化后仍可传入）。结构约束不在入口
+ * 逐键声明，而在各消费点显式投影收敛：view.zoom（rawZoom）、layout
+ * （specLayout）、layers（MapSpecLayer[] 边界 cast）、sources（逐 src cast，
+ * 契约形状见 lib/mapspec-compiler/types.ts 的 generated schema）。 */
+export type MapSpecInput = Record<string, unknown>;
 
 export interface MapSpecToSvgOptions {
   targetDpi?: number;
@@ -43,7 +62,10 @@ export interface MapSpecToSvgOptions {
 }
 
 import { computeOversampleBoost, resolveOversampledTileGrid, mercY } from "../map-kit/oversample";
-import { wrapLabelMultilingual, type Box } from "@/lib/label-geometry";
+import {
+  measureLabelLayout, wrapLabelMultilingual, wrapLabelTextLayout, type Box,
+} from "@/lib/label-geometry";
+import { bundledLabelFontProfile } from "@/lib/label-font-profile";
 import type { ObstacleBox } from "./label-obstacles";
 import {
   extractComponentObstacles,
@@ -146,7 +168,7 @@ function lineRepeatAnchors(
 }
 
 function flowDirectionAnchors(
-  geom: { type?: string; coordinates?: any },
+  geom: Geometry,
   project: (c: [number, number]) => [string, string],
   spacing: number,
 ): Array<{ x: number; y: number; angle: number }> {
@@ -162,8 +184,8 @@ function flowDirectionAnchors(
       const mi = Math.floor(part.length / 2);
       const a = part[mi - 1] ?? part[0];
       const b = part[mi] ?? part[1];
-      const [ax, ay] = project(a).map(Number);
-      const [bx, by] = project(b).map(Number);
+      const [ax, ay] = project(a as [number, number]).map(Number);
+      const [bx, by] = project(b as [number, number]).map(Number);
       anchors.push({
         x: (ax + bx) / 2,
         y: (ay + by) / 2,
@@ -604,25 +626,34 @@ function stableKeyOf(payload: unknown): string {
   return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
 }
 
+const ALLOWED_G40_OPS = new Set(["path", "circle", "rect", "polygon", "polyline", "line"]);
+
 function g40PrimitiveSvg(p: SymbolPrimitiveLike): string {
-  const attrs = `fill="${p.fill ?? "none"}"`;
-  const opAttr = (p.opacity ?? 1) < 1 ? ` fill-opacity="${p.opacity}"` : "";
+  // F-FE-01: fill / stroke / path d (and other attrs) must go through
+  // escapeSvgAttr, matching swatchSvgString / Python _esc. colorOverride is
+  // applied as `fill` by the caller and is escaped here before interpolation.
+  if (!ALLOWED_G40_OPS.has(p.op)) return "";
+  const attrs = `fill="${escapeSvgAttr(p.fill ?? "none")}"`;
+  const opAttr = (p.opacity ?? 1) < 1 ? ` fill-opacity="${escapeSvgAttr(p.opacity)}"` : "";
   if (p.op === "path" && p.d) {
-    const d = p.d.map((c) => c.join(" ")).join(" ");
-    return `<path d="${d}" ${attrs}${opAttr}${p.stroke && p.stroke !== "none" ? ` stroke="${p.stroke}" stroke-width="${p.stroke_width ?? 1}"` : ""}/>`;
+    const d = escapeSvgAttr(p.d.map((c) => c.join(" ")).join(" "));
+    const stroke = p.stroke && p.stroke !== "none"
+      ? ` stroke="${escapeSvgAttr(p.stroke)}" stroke-width="${escapeSvgAttr(p.stroke_width ?? 1)}"`
+      : "";
+    return `<path d="${d}" ${attrs}${opAttr}${stroke}/>`;
   }
   if (p.op === "circle") {
-    return `<circle cx="${p.cx}" cy="${p.cy}" r="${p.r}" ${attrs}${opAttr}/>`;
+    return `<circle cx="${escapeSvgAttr(p.cx)}" cy="${escapeSvgAttr(p.cy)}" r="${escapeSvgAttr(p.r)}" ${attrs}${opAttr}/>`;
   }
   if (p.op === "rect") {
-    return `<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" ${attrs}${opAttr}/>`;
+    return `<rect x="${escapeSvgAttr(p.x)}" y="${escapeSvgAttr(p.y)}" width="${escapeSvgAttr(p.w)}" height="${escapeSvgAttr(p.h)}" ${attrs}${opAttr}/>`;
   }
   if (p.op === "polygon" || p.op === "polyline") {
-    const pts = (p.points ?? []).map((q) => `${q[0]},${q[1]}`).join(" ");
+    const pts = escapeSvgAttr((p.points ?? []).map((q) => `${q[0]},${q[1]}`).join(" "));
     return `<${p.op} points="${pts}" ${attrs}${opAttr}/>`;
   }
   if (p.op === "line") {
-    return `<line x1="${p.x}" y1="${p.y}" x2="${(p.x ?? 0) + (p.w ?? 0)}" y2="${(p.y ?? 0) + (p.h ?? 0)}" stroke="${p.stroke ?? "#000"}" stroke-width="${Math.max(p.stroke_width ?? 1, 0.1)}"/>`;
+    return `<line x1="${escapeSvgAttr(p.x)}" y1="${escapeSvgAttr(p.y)}" x2="${escapeSvgAttr((p.x ?? 0) + (p.w ?? 0))}" y2="${escapeSvgAttr((p.y ?? 0) + (p.h ?? 0))}" stroke="${escapeSvgAttr(p.stroke ?? "#000")}" stroke-width="${escapeSvgAttr(Math.max(p.stroke_width ?? 1, 0.1))}"/>`;
   }
   return "";
 }
@@ -741,7 +772,7 @@ function g40PatternDef(
 
 /** 要素级绑定解析（类别 typed 匹配 —— 与 Python _symasset_for_feature 同语义）。 */
 function g40ResolveForFeature(
-  binding: Record<string, any>,
+  binding: MapSpecLayerSymbolAsset,
   props: Record<string, unknown>,
   docs: Map<string, import("@/lib/cartographic-assets/contracts").SymbolAssetDocument>,
 ): { doc: import("@/lib/cartographic-assets/contracts").SymbolAssetDocument; params: Record<string, unknown> } | null {
@@ -751,18 +782,18 @@ function g40ResolveForFeature(
   if (!cb || typeof cb !== "object") return mainDoc ? { doc: mainDoc, params: mainParams } : null;
   const raw = props[String(cb.field ?? "")];
   // 类型不符的值不并入类别匹配（与 Python _symasset_for_feature 同语义）。
-  let matchedRule: Record<string, any> | null = null;
+  let matchedRule: MapSpecLayerSymbolAssetCategoryRule | null = null;
   if (cb.key_type === "number") {
     if (typeof raw === "number" && Number.isFinite(raw)) {
-      matchedRule = (cb.map ?? []).find((r: any) => typeof r.key === "number" && r.key === raw) ?? null;
+      matchedRule = (cb.map ?? []).find((r) => typeof r.key === "number" && r.key === raw) ?? null;
     }
   } else if (cb.key_type === "bool") {
     if (typeof raw === "boolean") {
-      matchedRule = (cb.map ?? []).find((r: any) => typeof r.key === "boolean" && r.key === raw) ?? null;
+      matchedRule = (cb.map ?? []).find((r) => typeof r.key === "boolean" && r.key === raw) ?? null;
     }
   } else {
     if (typeof raw === "string") {
-      matchedRule = (cb.map ?? []).find((r: any) => typeof r.key === "string" && r.key === raw) ?? null;
+      matchedRule = (cb.map ?? []).find((r) => typeof r.key === "string" && r.key === raw) ?? null;
     }
   }
   if (matchedRule) {
@@ -778,10 +809,10 @@ function g40ResolveForFeature(
 }
 
 export function compileMapSpecToSvg(
-  mapspec: any,
+  mapspec: MapSpecInput,
   options: MapSpecToSvgOptions = {}
 ): string {
-  const rawZoom = options.zoom ?? Number(mapspec?.view?.zoom);
+  const rawZoom = options.zoom ?? Number((mapspec?.view as { zoom?: unknown } | undefined)?.zoom);
   const prevZoom = activeExportZoom;
   activeExportZoom = Number.isFinite(rawZoom) ? rawZoom : 8;
   try {
@@ -792,7 +823,7 @@ export function compileMapSpecToSvg(
 }
 
 function compileMapSpecToSvgBody(
-  mapspec: any,
+  mapspec: MapSpecInput,
   options: MapSpecToSvgOptions = {}
 ): string {
   const targetDpi = options.targetDpi ?? 300;
@@ -805,10 +836,17 @@ function compileMapSpecToSvgBody(
   const g40Docs = options.symbolAssets ?? new Map();
 
   // W6：确定性标签碰撞模式（v1.1 additive；缺省关闭 —— legacy 输出不变）。
-  const collisionMode = mapspec?.layout?.labels?.collision === "deterministic";
+  // layout 读取点仅此投影（标签碰撞面 + 页面组件），显式收敛而非裸索引。
+  const specLayout = mapspec?.layout as {
+    labels?: { collision?: unknown; maxLabels?: unknown; obstaclePolicy?: unknown; forbiddenZones?: unknown };
+    print_layout?: unknown;
+    components?: unknown;
+  } | undefined;
+  const collisionMode = specLayout?.labels?.collision === "deterministic";
+  const measuredLabels = collisionMode && Boolean(specLayout?.print_layout);
   // MINOR-8：spec labels.maxLabels 生效（显式入参语义归后端 publication 链；
   // 本孪生按 spec 值收敛预算，≤ MAX_LABELS_PER_EXPORT 封顶）。
-  const specMaxLabels = Number(mapspec?.layout?.labels?.maxLabels);
+  const specMaxLabels = Number(specLayout?.labels?.maxLabels);
   const labelBudget =
     Number.isFinite(specMaxLabels) && specMaxLabels > 0
       ? Math.min(Math.floor(specMaxLabels), MAX_LABELS_PER_EXPORT)
@@ -823,7 +861,7 @@ function compileMapSpecToSvgBody(
   // G16（v2.1）：geometry_v1 = 带身份线/面边界/circle/禁入面/页面组件
   // 障碍 + 公平预算交错 + 自身墨迹豁免；缺省 circles_legacy 不变。
   const geometryV1 = collisionMode
-    && mapspec?.layout?.labels?.obstaclePolicy === 'geometry_v1';
+    && specLayout?.labels?.obstaclePolicy === 'geometry_v1';
   const segmentObstacleGroups: ObstacleBox[][] = [];
   const circleObstaclesV1: ObstacleBox[] = [];
   // G16（R1-P2）：覆写命中登记（键=宿主原始层 id）—— 失效披露用。
@@ -839,13 +877,13 @@ function compileMapSpecToSvgBody(
     minY = Infinity,
     maxY = -Infinity;
 
-  const sources = mapspec?.sources || {};
-  const renderedSourceIds = new Set((mapspec.layers ?? []).filter((layer: Parameters<typeof resolveLayerVisibility>[0]) => {
+  const sources = (mapspec?.sources ?? {}) as Record<string, unknown>;
+  const renderedSourceIds = new Set(((mapspec.layers ?? []) as MapSpecLayer[]).filter((layer) => {
     const visibility = resolveLayerVisibility(layer);
     if (visibility.visibility === 'none') return false;
     return (visibility.gate.minzoom === undefined || activeExportZoom >= visibility.gate.minzoom)
       && (visibility.gate.maxzoom === undefined || activeExportZoom < visibility.gate.maxzoom);
-  }).map((layer: { source?: string }) => layer.source));
+  }).map((layer) => layer.source));
   Object.entries(sources).forEach(([sourceId, src]: [string, unknown]) => {
     if (!renderedSourceIds.has(sourceId)) return;
     const rec = src as { inlineData?: { type?: string; features?: unknown[] }; data?: { type?: string; features?: unknown[] } } | undefined;
@@ -919,7 +957,7 @@ function compileMapSpecToSvgBody(
 
   // 2. Render Layers to SVG paths
   let elementsSvg = "";
-  const layers = (mapspec?.layers || []).flatMap((layer: { id: string; type: string; layout?: Record<string, unknown>; label?: { field?: string; size?: number; color?: string; haloColor?: string; haloWidth?: number } }) => {
+  const layers = ((mapspec?.layers || []) as MapSpecLayer[]).flatMap((layer) => {
     if (!layer.label?.field || ['raster', 'heatmap', 'background', 'hillshade', 'symbol', 'text'].includes(layer.type)) return [layer];
     const label = layer.label;
     // G16（R1-P1）：__label_of 记宿主原始层 id —— 障碍身份豁免按原始层
@@ -966,7 +1004,7 @@ function compileMapSpecToSvgBody(
     }
     return guardFieldCache.get(sourceId) ?? null;
   };
-  for (const rawLayer of mapspec?.layers || []) {
+  for (const rawLayer of (mapspec?.layers ?? []) as readonly unknown[]) {
     const guardLayer = rawLayer as {
       type?: string; source?: string; id?: string;
       layout?: Record<string, unknown>; paint?: Record<string, unknown>;
@@ -1046,7 +1084,7 @@ function compileMapSpecToSvgBody(
     // 矩形，不再被下方 `!src` 短路静默丢弃。paint 面 color/opacity 与
     // compiler background 分支同款键；缺省色取 MapLibre 文档默认 #000000。
     if (layerType === "background") {
-      const paint = layer.paint || {};
+      const paint: Record<string, unknown> = layer.paint || {};
       const color = escapeSvgAttr(resolvePaintValue(paint["background-color"] ?? paint["color"], undefined, "#000000"));
       const opacity = escapeSvgAttr(fmtNum(Number(resolvePaintValue(paint["background-opacity"] ?? paint["opacity"], undefined, 1))));
       elementsSvg += `<rect x="0" y="0" width="${fmtNum(scaledWidth)}" height="${fmtNum(scaledHeight)}" fill="${color}" fill-opacity="${opacity}" />\n`;
@@ -1076,7 +1114,7 @@ function compileMapSpecToSvgBody(
       return;
     }
 
-    const paint = layer.paint || {};
+    const paint: Record<string, unknown> = layer.paint || {};
 
     if (layerType === "raster") {
       const rawOpacity = resolvePaintValue(paint["raster-opacity"] ?? paint["opacity"], undefined, 1);
@@ -1191,10 +1229,9 @@ function compileMapSpecToSvgBody(
     }
 
     features.forEach((rawFeat: unknown) => {
-      const feat = rawFeat as {
-        geometry?: { type?: string; coordinates?: any };
-        properties?: Record<string, any>;
-      } | null;
+      // GeometryCollection 无 coordinates 键且编译器本不支持 —— Exclude
+      // 掉后联合内 coordinates 可直接访问；畸形形态由下方运行时校验兜底。
+      const feat = rawFeat as Feature<Exclude<Geometry, GeometryCollection>, Record<string, unknown>> | null;
       if (layer.filter && (!feat || evaluateFilterBounded(layer.filter, feat) !== true)) return;
       const geom = feat?.geometry;
       if (!geom) return;
@@ -1207,7 +1244,7 @@ function compileMapSpecToSvgBody(
 
       if (layerType === "circle" && geom.type === "Point") {
         // G40：点符号资产绑定优先（defs/use + 变换障碍；缺资产披露不画）。
-        const g40Binding = (layer as any).symbol_asset;
+        const g40Binding = (layer as import("./types").MapSpecLayer).symbol_asset;
         if (g40Binding && typeof g40Binding === "object" && g40Binding.kind === "point_symbol") {
           const resolved = g40ResolveForFeature(g40Binding, props, g40Docs);
           if (!resolved) {
@@ -1289,7 +1326,7 @@ function compileMapSpecToSvgBody(
           layerGlyphObsN += 1;
         }
       } else if (layerType === "line" && (geom.type === "LineString" || geom.type === "MultiLineString")) {
-        const layout = layer.layout || {};
+        const layout: Record<string, unknown> = layer.layout || {};
         const lines = geom.type === "LineString" ? [geom.coordinates] : geom.coordinates;
         const baseWidth = Number(resolvePaintValue(paint["line-width"] ?? paint["width"], props, 2));
         const lineWidth = fmtNum(baseWidth * dpiScale);
@@ -1311,7 +1348,7 @@ function compileMapSpecToSvgBody(
         if (rawDash !== null && rawDash !== undefined) {
           let dashStr = "";
           if (Array.isArray(rawDash)) {
-            dashStr = rawDash.map((v: any) => fmtNum(Number(v) * dpiScale)).join(",");
+            dashStr = rawDash.map((v: unknown) => fmtNum(Number(v) * dpiScale)).join(",");
           } else if (typeof rawDash === "string" && rawDash.trim()) {
             const parts = rawDash.trim().split(/[\s,]+/).filter(Boolean);
             try {
@@ -1325,9 +1362,9 @@ function compileMapSpecToSvgBody(
           }
         }
 
-        lines.forEach((lineCoords: any) => {
+        lines.forEach((lineCoords: Position[]) => {
           if (!Array.isArray(lineCoords) || lineCoords.length === 0) return;
-          const pathPoints = lineCoords.map((c: any) => project(c).join(",")).join(" L ");
+          const pathPoints = lineCoords.map((c) => project(c as [number, number]).join(",")).join(" L ");
           elementsSvg += `<path d="M ${pathPoints}" stroke="${color}" stroke-width="${lineWidth}" stroke-opacity="${opacity}" fill="none"${extraAttrs} />\n`;
         });
       } else if ((layerType === "fill" || layerType === "fill-extrusion") && (geom.type === "Polygon" || geom.type === "MultiPolygon")) {
@@ -1375,12 +1412,12 @@ function compileMapSpecToSvgBody(
           g40Bg = String(params.bg_color ?? "transparent");
           g40Outline = escapeSvgAttr(resolvePaintValue(paint["fill-outline-color"] ?? paint["strokeColor"], props, "#1d4ed8"));
         }
-        polygons.forEach((polyRings: any) => {
+        polygons.forEach((polyRings) => {
           if (!Array.isArray(polyRings) || polyRings.length === 0) return;
           const ringPaths: string[] = [];
-          polyRings.forEach((ring: any) => {
+          polyRings.forEach((ring) => {
             if (!Array.isArray(ring) || ring.length === 0) return;
-            const pts = ring.map((c: any) => project(c).join(",")).join(" L ");
+            const pts = ring.map((c) => project(c as [number, number]).join(",")).join(" L ");
             ringPaths.push(`M ${pts} Z`);
           });
           if (ringPaths.length === 0) return;
@@ -1420,7 +1457,7 @@ function compileMapSpecToSvgBody(
           elementsSvg += `<circle cx="${x}" cy="${y}" r="${radius}" fill="${color}" fill-opacity="${opacity}" />\n`;
         });
       } else if (layerType === "symbol" || layerType === "text") {
-        const layout = layer.layout || {};
+        const layout: Record<string, unknown> = layer.layout || {};
         // G16：要素级 authoring（身份 + hidden/text；pinned/offset 在锚点后）。
         const { featureId: fidLbl } = resolveFeatureIdentity(feat as never);
         const ovLbl = authoringByFid.get(fidLbl ?? "\u0000");
@@ -1443,16 +1480,16 @@ function compileMapSpecToSvgBody(
 
         let coord: [number, number] | undefined;
         if (geom.type === "Point") {
-          coord = geom.coordinates;
+          coord = geom.coordinates as [number, number];
         } else if (geom.type === "LineString" && geom.coordinates.length > 0) {
-          coord = geom.coordinates[Math.floor(geom.coordinates.length / 2)];
+          coord = geom.coordinates[Math.floor(geom.coordinates.length / 2)] as [number, number];
         } else if (geom.type === "MultiLineString" && geom.coordinates.length > 0 && geom.coordinates[0].length > 0) {
-          coord = geom.coordinates[0][Math.floor(geom.coordinates[0].length / 2)];
+          coord = geom.coordinates[0][Math.floor(geom.coordinates[0].length / 2)] as [number, number];
         } else if ((geom.type === "Polygon" || geom.type === "MultiPolygon") && Array.isArray(geom.coordinates)) {
           let pMinX = Infinity, pMaxX = -Infinity, pMinY = Infinity, pMaxY = -Infinity;
-          const extractRing = (ring: any) => {
+          const extractRing = (ring: unknown) => {
             if (Array.isArray(ring)) {
-              ring.forEach((c: any) => {
+              ring.forEach((c: unknown) => {
                 if (Array.isArray(c) && c.length >= 2 && typeof c[0] === "number" && typeof c[1] === "number" && Number.isFinite(c[0]) && Number.isFinite(c[1])) {
                   pMinX = Math.min(pMinX, c[0]);
                   pMaxX = Math.max(pMaxX, c[0]);
@@ -1487,7 +1524,8 @@ function compileMapSpecToSvgBody(
         const fontSize = fmtNum(baseSize * dpiScale);
         const color = escapeSvgAttr(resolvePaintValue(paint["text-color"] ?? layout["text-color"] ?? paint["labelColor"] ?? layout["labelColor"], props, "#000000"));
         const opacity = escapeSvgAttr(fmtNum(Number(resolvePaintValue(paint["text-opacity"] ?? layout["text-opacity"] ?? paint["labelOpacity"] ?? layout["labelOpacity"], props, 1))));
-        const fontRaw = layout["text-font"] ?? paint["text-font"] ?? "sans-serif";
+        const fontRaw = layout["text-font"] ?? paint["text-font"]
+          ?? (measuredLabels ? "Noto Sans SC Embedded, Noto Sans CJK SC, sans-serif" : "sans-serif");
         const fontFamily = escapeSvgAttr(Array.isArray(fontRaw) ? fontRaw.join(", ") : fontRaw);
 
         const rawAnchor = String(layout["text-anchor"] ?? paint["text-anchor"] ?? "center");
@@ -1574,13 +1612,37 @@ function compileMapSpecToSvgBody(
           // Track B（M9，Python 孪生同构）：折行（≈8em，13 窄字符位，≤2 行，
           // CJK 按字/拉丁按词）。15-59 字名折行截尾 → 补发 wrapped 口径
           // 诊断（R3 评审：静默丢字必须披露；>60 已由上方 fitLabel 覆盖）。
-          const wrapLines = wrapLabelMultilingual(String(rawText), 13, 2);
-          const wrappedLen = wrapLines.reduce((n, ln) => n + Array.from(ln).length, 0);
-          if (wrappedLen < Array.from(String(rawText)).length) {
-            options.onDiagnostic?.(
-              "label_truncated",
-              `layer=${layer.id} wrapped-drop len=${Array.from(String(rawText)).length}`,
-            );
+          let wrapLines: string[];
+          if (measuredLabels) {
+            const measuredWrap = wrapLabelTextLayout(String(rawText), {
+              fontProfile: bundledLabelFontProfile,
+              fontSize: baseSize * dpiScale,
+              maxWidth: baseSize * dpiScale * 8,
+              maxLines: 2,
+              wrapMode: "auto",
+            });
+            wrapLines = measuredWrap.lines;
+            if (measuredWrap.truncated) {
+              options.onDiagnostic?.(
+                "label_truncated",
+                `layer=${layer.id} measured-wrap-drop len=${Array.from(String(rawText)).length}`,
+              );
+            }
+            if (measuredWrap.missingGlyphs.length) {
+              options.onDiagnostic?.(
+                "glyph_or_sprite_missing",
+                `layer=${layer.id} glyphs=${measuredWrap.missingGlyphs.join(",")}`,
+              );
+            }
+          } else {
+            wrapLines = wrapLabelMultilingual(String(rawText), 13, 2);
+            const wrappedLen = wrapLines.reduce((n, ln) => n + Array.from(ln).length, 0);
+            if (wrappedLen < Array.from(String(rawText)).length) {
+              options.onDiagnostic?.(
+                "label_truncated",
+                `layer=${layer.id} wrapped-drop len=${Array.from(String(rawText)).length}`,
+              );
+            }
           }
           const collText = wrapLines.join("\n");
           let lkind: "point" | "line" | "polygon" = "point";
@@ -1644,6 +1706,9 @@ function compileMapSpecToSvgBody(
               opacity,
               fontFamily,
               haloWidth,
+              haloClearance: Number(haloWidth ?? 0) / 2,
+              letterSpacing: Number(layout["text-letter-spacing"] ?? 0) * dpiScale,
+              lineHeight: Number(layout["text-line-height"] ?? 1.2),
               haloColor,
               haloOpacity,
               importance,
@@ -1679,7 +1744,7 @@ function compileMapSpecToSvgBody(
   // GOAL-20261126-04：地理锚定统计图符（diagram_symbol 2.2 additive）。
   // 文档序 = 叠在所有层之上（与 live custom layer 渲染次序同语义）；
   // oracle typed 拒绝/ref 未水合 → 既有 onDiagnostic 结构化披露，不静默。
-  for (const rawLayer of (mapspec?.layers || []) as Array<Record<string, unknown>>) {
+  for (const rawLayer of (mapspec?.layers || []) as unknown as Array<Record<string, unknown>>) {
     const dgmBlock = rawLayer.diagram_symbol;
     if (!dgmBlock || typeof dgmBlock !== "object") continue;
     const dgmSource = (sources as Record<string, { inlineData?: unknown; data?: unknown }>)[String(rawLayer.source ?? "")];
@@ -1725,7 +1790,7 @@ function compileMapSpecToSvgBody(
     if (geometryV1) {
       const vpSolve = [0, 0, scaledWidth, scaledHeight];
       const zoneObs = extractZoneObstacles(
-        (mapspec?.layout?.labels?.forbiddenZones ?? []) as never,
+        (specLayout?.labels?.forbiddenZones ?? []) as never,
         {
           project: (pt) => {
             const [px, py] = project(pt as [number, number]);
@@ -1735,7 +1800,7 @@ function compileMapSpecToSvgBody(
         },
       );
       const compObs = extractComponentObstacles(
-        (mapspec?.layout?.components ?? []) as never,
+        (specLayout?.components ?? []) as never,
         { viewport: vpSolve, scale: dpiScale },
       );
       const inter = interleaveBudgeted([
@@ -1758,6 +1823,9 @@ function compileMapSpecToSvgBody(
         y: r.y as number,
         angle: r.angle as number,
         fontSize: r.fontPx as number,
+        letterSpacing: r.letterSpacing as number | undefined,
+        lineHeight: r.lineHeight as number | undefined,
+        halo: r.haloClearance as number | undefined,
         priority: rankOf.get(i) ?? i,
         hidden: r.hidden as boolean | undefined,
         pinned: r.pinned as boolean | undefined,
@@ -1769,7 +1837,15 @@ function compileMapSpecToSvgBody(
       [0, 0, scaledWidth, scaledHeight],
       labelBudget,
       solveObstacles,
+      measuredLabels ? { fontProfile: bundledLabelFontProfile } : undefined,
     );
+    for (const diagnostic of solution.diagnostics ?? []) {
+      const code = diagnostic.code === 'missing_glyphs' ? 'glyph_or_sprite_missing' : diagnostic.code;
+      const detail = diagnostic.code === 'missing_glyphs'
+        ? `label=${diagnostic.labelId} glyphs=${diagnostic.glyphs.join(',')}`
+        : `label=${diagnostic.labelId} message=${diagnostic.message}`;
+      options.onDiagnostic?.(code, detail.slice(0, 200));
+    }
     // G16（R1-P2）：失效/应用/冲突披露 —— 与 Python 孪生（mapspec_to_svg.py
     // 同名段）逐码对齐：orphan（目标不在当前数据，绝不渲染）、stale
     // （revision 变化但身份未断 → 应用+披露）、applied/pinned 冲突计数。
@@ -1811,10 +1887,21 @@ function compileMapSpecToSvgBody(
       const r = byId.get(p.id)!;
       const fs = r.fontPx;
       const lines = String(r.text).split("\n");
+      const measuredLayout = measuredLabels
+        ? measureLabelLayout(String(r.text), {
+            fontProfile: bundledLabelFontProfile,
+            fontSize: fs,
+            letterSpacing: Number(r.letterSpacing ?? 0),
+            lineHeight: Number(r.lineHeight ?? 1.2),
+            halo: Number(r.haloClearance ?? 0),
+          })
+        : null;
       // G16：受控 callout —— 锚点 → 标签盒边引线（Python 孪生同式；
       // 不参与碰撞 —— 端点可解释：要素锚点与标签盒边）。
       if (r.callout === true) {
-        const [wc, hc] = estimateLabelBox(r.text, fs);
+        const [wc, hc] = measuredLayout
+          ? [measuredLayout.width, measuredLayout.height]
+          : estimateLabelBox(r.text, fs);
         const bx1 = r.kind === "point" ? p.x : p.x - wc / 2;
         const by1 = r.kind === "point" ? p.y : p.y - hc / 2;
         const axC = Number(r.anchorX ?? r.x), ayC = Number(r.anchorY ?? r.y);
@@ -1839,25 +1926,25 @@ function compileMapSpecToSvgBody(
         );
       }
       let tx: number, ty: number, anchor: string, baseline: string, transform = "";
+      let lineStep = 1.2 * fs;
       if (r.kind === "point") {
-        // 渲染映射：求解盒左下角 → 基线 y（上升部补偿）—— Python 孪生同式。
-        // 多行：盒高（行数口径）参与基线补偿，行距 1.2em。
-        const h = estimateLabelBox(r.text, fs)[1];
         tx = p.x;
-        ty = p.y + h - 0.25 * fs;
+        ty = measuredLayout ? p.y + measuredLayout.baselineOffset : p.y + estimateLabelBox(r.text, fs)[1] - 0.25 * fs;
+        if (measuredLayout) lineStep = measuredLayout.lineExtent;
         anchor = "start";
         baseline = "auto";
       } else {
         tx = p.x;
         ty = p.y;
+        if (measuredLayout) lineStep = measuredLayout.lineExtent;
         anchor = "middle";
         baseline = "central";
         transform = p.angle !== 0 ? ` transform="rotate(${fmtNum(p.angle)} ${fmtNum(p.x)} ${fmtNum(p.y)})"` : "";
       }
       const lineY = (k: number, n: number): number =>
         r.kind === "point"
-          ? ty + k * 1.2 * fs
-          : ty + (k - (n - 1) / 2) * 1.2 * fs;
+          ? ty + k * lineStep
+          : ty + (k - (n - 1) / 2) * lineStep;
       // 多行 tspan（每行绝对 y，fmtNum 确定性）；单行保持既有无 tspan 形态。
       const textBody =
         lines.length === 1
@@ -1870,11 +1957,11 @@ function compileMapSpecToSvgBody(
               .join("");
       let haloMain = "";
       if (r.haloWidth !== null) {
-        haloMain += `<text x="${fmtNum(tx)}" y="${fmtNum(ty)}" font-size="${r.fontSizeAttr}" font-family="${r.fontFamily}" fill="none" stroke="${r.haloColor}" stroke-width="${r.haloWidth}" stroke-opacity="${r.haloOpacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="${anchor}" dominant-baseline="${baseline}"${transform}>${textBody}</text>\n`;
+        haloMain += `<text x="${fmtNum(tx)}" y="${fmtNum(ty)}" font-size="${r.fontSizeAttr}" font-family="${r.fontFamily}" letter-spacing="${fmtNum(Number(r.letterSpacing ?? 0))}" fill="none" stroke="${r.haloColor}" stroke-width="${r.haloWidth}" stroke-opacity="${r.haloOpacity}" stroke-linejoin="round" stroke-linecap="round" text-anchor="${anchor}" dominant-baseline="${baseline}"${transform}>${textBody}</text>\n`;
       }
       parts.push(
         haloMain +
-          `<text x="${fmtNum(tx)}" y="${fmtNum(ty)}" font-size="${r.fontSizeAttr}" font-family="${r.fontFamily}" fill="${r.color}" fill-opacity="${r.opacity}" text-anchor="${anchor}" dominant-baseline="${baseline}"${transform}>${textBody}</text>`,
+          `<text x="${fmtNum(tx)}" y="${fmtNum(ty)}" font-size="${r.fontSizeAttr}" font-family="${r.fontFamily}" letter-spacing="${fmtNum(Number(r.letterSpacing ?? 0))}" fill="${r.color}" fill-opacity="${r.opacity}" text-anchor="${anchor}" dominant-baseline="${baseline}"${transform}>${textBody}</text>`,
       );
     }
     if (solution.stats.suppressed > 0) {

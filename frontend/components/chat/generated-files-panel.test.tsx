@@ -1,28 +1,33 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneratedFilesPanel } from './generated-files-panel';
-import { downloadWithAuth } from '@/lib/api/authenticated-download';
-import { listGeneratedFiles, type GeneratedFile } from '@/lib/api/generated-files';
+import { downloadViaTicket, downloadWithTicketFallback } from '@/lib/api/authenticated-download';
+import { getGeneratedFileDetail, listGeneratedFiles, type GeneratedFile, type GeneratedFileDetail } from '@/lib/api/generated-files';
 
 vi.mock('@/lib/api/generated-files', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/api/generated-files')>(),
   listGeneratedFiles: vi.fn(),
+  getGeneratedFileDetail: vi.fn(),
 }));
 vi.mock('@/lib/api/authenticated-download', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/api/authenticated-download')>(),
-  downloadWithAuth: vi.fn(),
+  downloadWithTicketFallback: vi.fn(),
+  downloadViaTicket: vi.fn(),
 }));
 
 const list = vi.mocked(listGeneratedFiles);
-const download = vi.mocked(downloadWithAuth);
+const detail = vi.mocked(getGeneratedFileDetail);
+const download = vi.mocked(downloadWithTicketFallback);
+const viaTicket = vi.mocked(downloadViaTicket);
 const panel = { sessionId: 'first', ownerToken: 'owner-a', messages: [], onBack: vi.fn() };
 const map: GeneratedFile = {
   id: 'map', name: 'Zoning.png', format: 'png', source: 'export', created_at: 1700000000,
   download_url: '/api/v1/export/download/Zoning.png',
+  status: 'ready', size_bytes: 1024, media_type: 'image/png', progress: null,
 };
 const report: GeneratedFile = {
   id: 'report', name: 'Atlas.pdf', format: 'pdf', source: 'report', created_at: null,
-  download_url: null,
+  download_url: null, status: 'pending', size_bytes: null, media_type: null, progress: 30,
 };
 const messages = [{
   id: 'reply', role: 'assistant', content: '[roads.csv](/api/v1/export/download/roads.csv)',
@@ -31,7 +36,9 @@ const messages = [{
 beforeEach(() => {
   localStorage.clear();
   list.mockReset().mockResolvedValue([]);
-  download.mockReset().mockResolvedValue(undefined);
+  detail.mockReset();
+  download.mockReset().mockResolvedValue('native');
+  viaTicket.mockReset().mockResolvedValue(undefined);
   panel.onBack.mockClear();
 });
 
@@ -113,11 +120,26 @@ describe('GeneratedFilesPanel', () => {
     const button = await screen.findByRole('button', { name: '下载 Zoning.png' });
     fireEvent.click(button);
     expect(await screen.findByRole('alert')).toHaveTextContent('无法下载 Zoning.png');
-    expect(download).toHaveBeenCalledWith(map.download_url, { fallbackFilename: map.name, ownerToken: 'owner-a', signal: expect.any(AbortSignal) });
+    expect(download).toHaveBeenCalledWith(map.id, {
+      url: map.download_url,
+      fallbackFilename: map.name,
+      ownerToken: 'owner-a',
+      signal: expect.any(AbortSignal),
+      sizeBytes: map.size_bytes,
+      sessionId: null,
+    });
     fireEvent.click(button);
     await waitFor(() => expect(button).toBeEnabled());
     expect(download).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows lifecycle state and hides the download button for pending files', async () => {
+    list.mockResolvedValue([{ ...report, status: 'pending', progress: 30 }, map]);
+    render(<GeneratedFilesPanel {...panel} />);
+    expect(await screen.findByText('生成中')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '下载 Atlas.pdf' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '下载 Zoning.png' })).toBeEnabled();
   });
 
   it('cancels an in-flight download when leaving the session', async () => {
@@ -166,5 +188,87 @@ describe('GeneratedFilesPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: '置顶 Atlas.pdf' }));
     expect(screen.getByRole('button', { name: '取消置顶 Atlas.pdf' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByRole('listitem')[0]).toHaveTextContent(report.name);
+  });
+
+  it('expands a batch group, renders members with version/status, and downloads a ticket-only member', async () => {
+    const batchFile: GeneratedFile = {
+      id: 'batch:9', name: 'suitability', format: '', source: 'batch',
+      created_at: 1700000000, download_url: null, status: 'ready',
+      size_bytes: null, media_type: null, progress: null,
+    };
+    const batchDetail: GeneratedFileDetail = {
+      id: 'batch:9', name: 'suitability', format: '', source: 'batch',
+      media_type: null, created_at: 1700000000, download_url: null,
+      lifecycle: { status: 'ready', progress: null, progress_message: null, error_code: null },
+      evidence: { attestation: 'stat_only', size_bytes: null, sha256: null },
+      capabilities: { download: true, range_requests: true, native_ticket: true, preview: [] },
+      provenance: { kind: 'batch', authority_id: '9', revision: 2, mapspec_revision: null },
+      members: [
+        {
+          id: 'batch:9:0', name: 'r1.png', role: 'data', size_bytes: 2048,
+          sha256: 'a'.repeat(64), media_type: 'image/png', download_url: null,
+          status: 'ready', error_code: null, alias_of: null,
+        },
+        {
+          id: 'batch:9:1', name: 'child.png', role: 'data', size_bytes: 1024,
+          sha256: null, media_type: 'image/png',
+          download_url: '/api/v1/export/download/child.png',
+          status: 'ready', error_code: null, alias_of: null,
+        },
+      ],
+      versions: [],
+    };
+    list.mockResolvedValue([batchFile]);
+    detail.mockResolvedValue(batchDetail);
+    render(<GeneratedFilesPanel {...panel} />);
+    const expand = await screen.findByRole('button', { name: '展开成员' });
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(expand);
+    expect(detail).toHaveBeenCalledWith('batch:9', {
+      ownerToken: 'owner-a', sessionId: 'first', signal: expect.any(AbortSignal),
+    });
+    // 成员名/版本/大小渲染。
+    expect(await screen.findByText('r1.png')).toBeVisible();
+    expect(screen.getByText('版本 r2')).toBeVisible();
+    expect(screen.getByText('2 KB')).toBeVisible();
+    // ticket-only 成员（无既有 URL）走铸票通道。
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择 r1.png' }));
+    fireEvent.click(screen.getByRole('button', { name: '下载 r1.png' }));
+    await waitFor(() => expect(viaTicket).toHaveBeenCalledWith('batch:9:0', {
+      ownerToken: 'owner-a', sessionId: 'first', filename: 'r1.png',
+      signal: expect.any(AbortSignal),
+    }));
+    expect(await screen.findByText('已开始下载 r1.png')).toBeVisible();
+  });
+
+  it('marks unavailable members honestly: status text, no checkbox, no download button', async () => {
+    const temporalGroup: GeneratedFile = {
+      id: 'temporal:t1', name: 'temporal_t1', format: 'gif', source: 'temporal',
+      created_at: 1700000000, download_url: null, status: 'pending',
+      size_bytes: null, media_type: null, progress: 30,
+    };
+    list.mockResolvedValue([temporalGroup]);
+    detail.mockResolvedValue({
+      id: 'temporal:t1', name: 'temporal_t1', format: '', source: 'temporal',
+      media_type: null, created_at: 1700000000, download_url: null,
+      lifecycle: { status: 'unavailable', progress: null, progress_message: null, error_code: null },
+      evidence: { attestation: 'none', size_bytes: null, sha256: null },
+      capabilities: { download: false, range_requests: false, native_ticket: false, preview: [] },
+      provenance: { kind: 'temporal', authority_id: 't1', revision: null, mapspec_revision: null },
+      members: [{
+        id: 'temporal:t1:animation', name: 'anim.gif', role: 'data',
+        size_bytes: 512, sha256: null, media_type: 'image/gif',
+        download_url: null, status: 'unavailable', error_code: 'bytes_missing',
+        alias_of: null,
+      }],
+      versions: [],
+    });
+    render(<GeneratedFilesPanel {...panel} />);
+    fireEvent.click(await screen.findByRole('button', { name: '展开成员' }));
+    expect(await screen.findByText('anim.gif')).toBeVisible();
+    expect(screen.queryByRole('checkbox', { name: '选择 anim.gif' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '下载 anim.gif' })).not.toBeInTheDocument();
+    const memberList = screen.getByRole('list', { name: 'temporal_t1 的成员' });
+    expect(within(memberList).getByText('暂不可下载')).toBeVisible();
   });
 });

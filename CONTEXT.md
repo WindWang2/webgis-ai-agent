@@ -36,7 +36,7 @@ The root domain workspace (`Project`) managing datasets, persistent workflows, e
 Logical dataset attachment inside a `Project`, pointing to source layers or upload records without duplicating raw payloads. Tracks schema profile, CRS, quality status, and dataset version fingerprints.
 
 ### Workflow & WorkflowRun
-A `Workflow` is a persistent, versioned DAG recipe composed of tool steps, parameter templates, input bindings, dependency edges, and execution policies. Can be created from a successful `Plan`. A `WorkflowRun` is an immutable execution record producing versioned output artifacts and metrics.
+A `Workflow` is a persistent, versioned DAG recipe composed of tool steps, parameter templates, input bindings, dependency edges, and execution policies. Can be created from a successful `Plan`, and can also be compiled from a session's successful tool-call trace (`workflow_compiler`, ADR-0317) as a user-confirmed draft, edited in the zero-dependency DAG editor. A `WorkflowRun` is an immutable execution record producing versioned output artifacts and metrics.
 
 ### Artifact & ArtifactLineage
 `Artifact` is the unified logical representation for datasets, raster analysis, maps, and reports produced in a Project. `ArtifactLineage` tracks the DAG execution provenance graph (`parents -> artifact -> consumers`), recording producing tool, parameters, CRS, quality state, and execution run IDs.

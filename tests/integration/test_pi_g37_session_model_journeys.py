@@ -91,6 +91,8 @@ import uuid
 RUN = "g37" + uuid.uuid4().hex[:8]
 
 os.environ["PI_AUTOSTART"] = "true"
+# strict manifest 门随启动真跑（基线 fatal=0：historically dangling 的
+# capability 已按 platform.py 既定口径登记 planned/绑定，无需 opt-out）。
 # G37 目录：两个获准文本模型（同一 stub 端点），预算上限可自设。
 os.environ["LLM_MODEL"] = "g37-a"
 os.environ["SESSION_MODEL_CATALOG_EXTRA"] = "g37-b"

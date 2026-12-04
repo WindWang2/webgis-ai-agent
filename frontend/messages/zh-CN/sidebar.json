@@ -236,7 +236,8 @@
       "analysis": "空间分析",
       "workflow": "工作流",
       "explorer": "数据探索",
-      "atlas_export": "批量图册"
+      "atlas_export": "批量图册",
+      "batch_production": "批量生产"
     },
     "attemptSuffix": " · 第 {count} 次尝试",
     "fromStepSuffix": " · 来自 {step}",
@@ -255,7 +256,8 @@
     "atlasDownloadPdf": "下载图册 PDF：{name}",
     "atlasDownloadManifest": "下载可复现来源清单：{name}",
     "importMembers": "导入成员（逐成员状态）",
-    "importRejected": "拒绝 {p0} 行"
+    "importRejected": "拒绝 {p0} 行",
+    "batchChildren": "批量 child（逐 child 状态）"
   },
   "studio": {
     "decoration": {

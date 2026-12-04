@@ -178,4 +178,23 @@ CAPABILITIES: List[CapabilityDescriptor] = [
             purpose_template="{subject} 空间语义检视",
             version="1.0",
         ),
+
+        # ── GOAL-20261129-02：可复用空间查询视图 ────────────────────────
+        # 属性+精确空间谓词的持久查询定义：inspect/plan/preview（只读）+
+        # save/preview_diff/materialize/apply/delete（持久化与物化面）。
+        # 工具直连（webgis_query_view_*），算法绑定见
+        # algorithms/data_access.py（spatial_query_view.query / .persist）。
+        CapabilityDescriptor(
+            id="spatial_query_views", name="空间查询视图",
+            category="data_access",
+            description="把临时筛选提升为可复用的空间查询视图：typed 属性+空间"
+                        "谓词（within/intersects/touches/distance_within 米/"
+                        "显式 CRS）、参数化与 canonical fingerprint、持久化与"
+                        "源锚 stale 语义、物化为派生 ref 并上图（源永不改写）。",
+            preferred_execution="local_first",
+            deterministic=True,
+            supports_large_data=True,
+            purpose_template="{subject} 空间查询视图",
+            version="1.0",
+        ),
 ]

@@ -82,7 +82,6 @@ import uuid
 
 RUN = "g44" + uuid.uuid4().hex[:8]
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 # 独立 sqlite 合同 DB（生产 SessionLocal 路径；create_all 建表）
 os.environ["DATABASE_URL"] = f"sqlite:///{WORK / 'g44_journey.db'}"
 os.environ["DATA_DIR"] = str(WORK / "data")

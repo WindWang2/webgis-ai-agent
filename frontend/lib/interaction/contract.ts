@@ -17,6 +17,14 @@ export type InteractionActor = 'user' | 'agent' | 'system';
 
 export type InteractionMutationOutcome = 'committed' | 'superseded' | 'failed';
 
+/**
+ * GOAL-20261128-04：viewport_settled provenance 三分（与后端
+ * contracts.VIEWPORT_ORIGINS 镜像）。user=用户手势；agent=Agent 相机命令
+ * 落定（程序性移动显式申报，不伪造用户视口事实）；restore=历史恢复导航
+ * （落定不开新视图史代）。缺省（旧事件）= user。
+ */
+export type ViewportOrigin = 'user' | 'agent' | 'restore';
+
 /** 合并策略：none | replace_pending（队列内同 kind 只保留最新待发）。 */
 export type CoalescePolicy = 'none' | 'replace_pending';
 

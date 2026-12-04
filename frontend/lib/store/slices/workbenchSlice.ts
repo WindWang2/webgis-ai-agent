@@ -4,6 +4,24 @@ import type { HudState } from '../hud-types';
 import { canReparentGroup, type WorkbenchDocV5 } from '@/lib/workbench/doc';
 // ADR-0227 Interaction IR V1：比较模式开关 → 交互事件。
 import { emitComparisonModeChanged } from '@/lib/interaction/bus';
+// GOAL-20261201-06：对比窗格绑定（加性场景字段；纯模块，不反向依赖 store）。
+import type { PaneBindings } from '@/lib/map-comparison/binding';
+import {
+  applySceneReducer,
+  bindPaneReducer,
+  normalizePaneBindings,
+  setPaneTimeReducer,
+  setSyncReducer,
+  swapPanesReducer,
+  type ComparisonSceneInput,
+} from '@/lib/map-comparison/scene-reducer';
+import type {
+  ComparisonSceneOrigin,
+  ComparisonSyncDims,
+  PaneBinding,
+  PaneSide,
+  PaneTimeBinding,
+} from '@/lib/map-comparison/binding';
 
 /**
  * Workbench slice — Workbench V4 统一工作区投影（Goal C / Wave 1）→
@@ -42,8 +60,10 @@ export const MODE_TABS: Record<WorkbenchMode, readonly string[]> = {
   // 'cockpit'（Agent 运行控制台）对全部模式可见（尾部追加，居词表尾）。
   // 'model'（可视化 GIS 模型构建器）对全部模式可见（尾部追加，居词表尾）。
   // 'survey'（概率抽样调查与精度核查）仅 analyze 模式可见（尾部追加，居词表尾）。
+  // 'batch'（批量生产工作台，GOAL-20261130-05 WP4b）仅 analyze 模式可见
+  // （尾部追加，居词表尾；rail 顺序仍按 RAIL_GROUPS 稳定序紧随 tasks）。
   explore: ['chat', 'layers', 'data_sources', 'project', 'tasks', 'lakehouse', 'market', 'modelops', 'ops', 'cockpit', 'model'],
-  analyze: ['chat', 'analysis', 'results', 'layers', 'tasks', 'lakehouse', 'market', 'modelops', 'ops', 'cockpit', 'model', 'survey'],
+  analyze: ['chat', 'analysis', 'results', 'layers', 'tasks', 'lakehouse', 'market', 'modelops', 'ops', 'cockpit', 'model', 'survey', 'batch'],
   compose: ['chat', 'components', 'export_layout', 'exports', 'layers', 'market', 'modelops', 'ops', 'cockpit', 'model'],
 };
 
@@ -73,6 +93,21 @@ export interface ComparisonState {
   syncZoom: boolean;
   /** swipe 分割位置（0..1，视口宽度比例）。 */
   position: number;
+  /* ─── GOAL-20261201-06 加性（全部可选；缺席 = 旧 layer-only 对比，零迁移）───
+   * 图层族仍只在 primaryLayerId/secondaryLayerId（单一真相；null = 该来源
+   * 全部图层）；binding 只携带身份/来源/时相。 */
+  /** 左/右窗格绑定（稳定 view_id + 来源 + 时相）。 */
+  panes?: PaneBindings;
+  /** 独立同步维度（缺省解析规则见 lib/map-comparison/binding.ts comparisonSyncDims）。 */
+  syncBearing?: boolean;
+  syncPitch?: boolean;
+  syncTime?: boolean;
+  /** 用户当前选中的窗格（Agent「左边/右边选中的…」的范围锚点）。 */
+  activePane?: PaneSide | null;
+  /** 服务端场景身份/最近已知版本（本地变更保留该版本供 CAS）/最近变更来源。 */
+  sceneId?: string | null;
+  sceneVersion?: number;
+  sceneOrigin?: ComparisonSceneOrigin | null;
 }
 
 export interface WorkbenchSlice {
@@ -138,6 +173,19 @@ export interface WorkbenchSlice {
   ) => void;
   updateComparison: (patch: Partial<Omit<ComparisonState, 'active'>>) => void;
   exitComparison: (origin?: 'user' | 'spec') => void;
+  /* ─── Comparison 场景（GOAL-20261201-06，加性；判定全在 map-comparison/scene-reducer）─── */
+  /** 绑定/更换某侧窗格；拒绝（未激活/非法/身份冲突）→ false 且状态不变。 */
+  bindComparisonPane: (side: PaneSide, binding: PaneBinding, origin?: ComparisonSceneOrigin) => boolean;
+  /** 左右交换（panes 与族 id 原子对调；view_id/role 随 binding，activePane 翻转）。 */
+  swapComparisonPanes: (origin?: ComparisonSceneOrigin) => boolean;
+  /** 设置同步维度（五维全部显式化）；未激活 → no-op。 */
+  setComparisonSync: (dims: Partial<ComparisonSyncDims>, origin?: ComparisonSceneOrigin) => void;
+  /** 设置某侧时相；该侧无显式绑定或时相非法 → false。 */
+  setComparisonTime: (side: PaneSide, time: PaneTimeBinding, origin?: ComparisonSceneOrigin) => boolean;
+  /** 记录/清除用户选中的窗格。 */
+  setComparisonActivePane: (side: PaneSide | null) => void;
+  /** 整场景应用（Agent 命令 / 命名现场恢复）；非法 → false 且状态不变。 */
+  applyComparisonScene: (scene: ComparisonSceneInput, origin: ComparisonSceneOrigin) => boolean;
 }
 
 const EMPTY_COMPARISON: ComparisonState = {
@@ -381,13 +429,18 @@ export const createWorkbenchSlice: StateCreator<HudState, [], [], Partial<HudSta
     comparison: EMPTY_COMPARISON,
     // enter 保留上次分割位置（再次进入不跳回缺省）。
     enterComparison: (patch, origin = 'user') => {
+      // GOAL-20261201-06：patch 可携带窗格绑定（加性字段）；panes 逐侧严格
+      // 规范化 —— 非法侧丢弃，全部非法则不落 panes 键（旧形状零变化）。
+      const panes = normalizePaneBindings(patch?.panes);
+      const { panes: _rawPanes, ...rest } = patch ?? ({} as Partial<Omit<ComparisonState, 'active'>>);
       set((s) => ({
         // Review R1（MINOR-12）：kind 与 position 同样保留（用户偏好不被重置）。
         comparison: {
           ...EMPTY_COMPARISON,
           position: s.comparison.position,
           kind: s.comparison.kind,
-          ...patch,
+          ...rest,
+          ...(panes ? { panes } : {}),
           active: true,
         },
       }));
@@ -400,7 +453,18 @@ export const createWorkbenchSlice: StateCreator<HudState, [], [], Partial<HudSta
       }
     },
     updateComparison: (patch) =>
-      set((s) => (s.comparison.active ? { comparison: { ...s.comparison, ...patch } } : s)),
+      set((s) => {
+        if (!s.comparison.active) return s;
+        const panes = normalizePaneBindings(patch.panes);
+        const { panes: _rawPanes, ...rest } = patch;
+        return {
+          comparison: {
+            ...s.comparison,
+            ...rest,
+            ...(panes ? { panes } : {}),
+          },
+        };
+      }),
     exitComparison: (origin = 'user') => {
       set((s) => ({ comparison: { ...EMPTY_COMPARISON, position: s.comparison.position } }));
       if (origin === 'user') {
@@ -408,6 +472,43 @@ export const createWorkbenchSlice: StateCreator<HudState, [], [], Partial<HudSta
           emitComparisonModeChanged(false);
         } catch { /* 观察层不影响主链路 */ }
       }
+    },
+
+    /* ─── Comparison 场景（GOAL-20261201-06）：判定全委托纯 reducer ─── */
+    bindComparisonPane: (side, binding, origin = 'user') => {
+      const current = get().comparison;
+      const next = bindPaneReducer(current, side, binding, origin);
+      if (!next) return false;
+      if (next !== current) set({ comparison: next });
+      return true;
+    },
+    swapComparisonPanes: (origin = 'user') => {
+      const current = get().comparison;
+      const next = swapPanesReducer(current, origin);
+      if (!next) return false;
+      if (next !== current) set({ comparison: next });
+      return true;
+    },
+    setComparisonSync: (dims, origin = 'user') => {
+      const current = get().comparison;
+      const next = setSyncReducer(current, dims, origin);
+      if (next && next !== current) set({ comparison: next });
+    },
+    setComparisonTime: (side, time, origin = 'user') => {
+      const current = get().comparison;
+      const next = setPaneTimeReducer(current, side, time, origin);
+      if (!next) return false;
+      if (next !== current) set({ comparison: next });
+      return true;
+    },
+    setComparisonActivePane: (side) =>
+      set((s) => (s.comparison.active ? { comparison: { ...s.comparison, activePane: side } } : s)),
+    applyComparisonScene: (scene, origin) => {
+      const current = get().comparison;
+      const next = applySceneReducer(current, scene, origin);
+      if (!next) return false;
+      if (next !== current) set({ comparison: next });
+      return true;
     },
   };
 }

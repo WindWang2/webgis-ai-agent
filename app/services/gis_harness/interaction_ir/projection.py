@@ -208,6 +208,12 @@ def project_interaction_snapshot(ledger_events: Iterable[Dict[str, Any]]) -> Dic
 def _viewport_view(record: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
     view: dict[str, object] = {key: payload[key] for key in ("center", "zoom", "bearing", "pitch", "bounds")
             if key in payload}
+    # GOAL-20261128-04 additive：provenance 三分透传（缺席=user 兼容语义）
+    # + 落定时 MapSpec revision 身份上下文（视图史代的合法来源）。
+    if payload.get("origin"):
+        view["origin"] = payload["origin"]
+    if payload.get("map_revision") is not None:
+        view["map_revision"] = payload["map_revision"]
     view["source"] = {
         "client_instance_id": record.get("client_instance_id"),
         "client_seq": record.get("client_seq"),

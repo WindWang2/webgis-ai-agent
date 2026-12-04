@@ -630,8 +630,11 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 |---|---|---|---|
 | `POST` | `/api/v1/task-data-supply/coverage` | Compare Task Coverage | object |
 | `POST` | `/api/v1/task-data-supply/plans` | Create Supply Plan | object |
+| `GET` | `/api/v1/task-data-supply/plans` | List Supply Plans | object |
 | `POST` | `/api/v1/task-data-supply/plans/{plan_id}/execute` | Execute Supply Plan | object |
 | `GET` | `/api/v1/task-data-supply/plans/{plan_id}` | Get Supply Plan | object |
+| `POST` | `/api/v1/task-data-supply/plans/{plan_id}/analysis-return` | Return Supply To Analysis | object |
+| `POST` | `/api/v1/task-data-supply/plans/{plan_id}/cancel` | Cancel Supply Plan | object |
 
 ### 坐标操作工作台 G45
 
@@ -693,6 +696,8 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/print-layout/apply` | Apply | PrintLayoutProposalReceipt |
 | `POST` | `/api/v1/print-layout/preview` | Preview | PrintLayoutPreviewResponse |
 | `POST` | `/api/v1/print-layout/export` | Export | PrintLayoutExportResponse |
+| `POST` | `/api/v1/print-layout/author-context` | Publish Author Context | object |
+| `DELETE` | `/api/v1/print-layout/author-context` | Clear Author Context | object |
 | `POST` | `/api/v1/print-layout/templates` | Templates | PrintLayoutProposalReceipt |
 
 ### 双变量与可靠性作者工作台
@@ -751,6 +756,11 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/method-experiment/sessions/{session_id}/status/{experiment_id}` | Experiment Status | object |
 | `GET` | `/api/v1/method-experiment/sessions/{session_id}/compare/{experiment_id}` | Compare Experiment | object |
 | `POST` | `/api/v1/method-experiment/sessions/{session_id}/adopt` | Adopt Experiment | object |
+| `POST` | `/api/v1/method-experiment/sessions/{session_id}/prediction/plan` | Prediction Plan | object |
+| `POST` | `/api/v1/method-experiment/sessions/{session_id}/prediction/execute` | Prediction Execute | object |
+| `GET` | `/api/v1/method-experiment/sessions/{session_id}/prediction/status/{job_id}` | Prediction Status | object |
+| `DELETE` | `/api/v1/method-experiment/sessions/{session_id}/prediction/job/{job_id}` | Prediction Cancel | object |
+| `POST` | `/api/v1/method-experiment/sessions/{session_id}/prediction/compare` | Prediction Compare | object |
 
 ### 统计支撑转换工作台
 
@@ -862,6 +872,24 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/chat/sessions/{session_id}/interaction-events/projection` | Get Interaction Projection | InteractionProjectionResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/situation` | Get Situation View | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/turn-chain` | Get Turn Chain | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/view-history` | Get View History | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/view-history/anchors` | Post View Anchor | object |
+| `DELETE` | `/api/v1/chat/sessions/{session_id}/view-history/anchors/{anchor_id}` | Delete View Anchor | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/view-history/restore/preview` | Post Restore Preview | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/view-history/restore` | Post View Restore | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/preview` | Preview Adhoc Query | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/inspect` | Inspect Source For Query | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/query-views-templates` | List Query View Templates | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views-templates/{template_id}/build` | Build Query View Template | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views` | Save Query View | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/query-views` | List Query Views | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}` | Get Query View | object |
+| `PUT` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}` | Update Query View | object |
+| `DELETE` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}` | Delete Query View | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}/status` | Set Query View Status | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}/preview-diff` | Preview Query View Diff | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}/materialize` | Materialize Query View | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/query-views/{view_id}/apply-layer` | Apply Query View Layer | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/scenario/overview` | Get Scenario Overview | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/scenario/compare` | Get Scenario Compare | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/scenario/candidates` | Post Scenario Candidate | object |
@@ -872,6 +900,15 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/chat/sessions/{session_id}/scenario/locks` | Get Scenario Locks | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/scenario/locks` | Post Scenario Lock | object |
 | `DELETE` | `/api/v1/chat/sessions/{session_id}/scenario/locks/{lock_id}` | Delete Scenario Lock | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/preview` | Get Candidate Preview | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/refs/{ref_id}` | Get Candidate Ref | object |
+| `PUT` | `/api/v1/chat/sessions/{session_id}/map-comparison/scene` | Sync Scene | object |
+| `DELETE` | `/api/v1/chat/sessions/{session_id}/map-comparison/scene` | Delete Scene | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/map-comparison/scenes` | Post Named Scene | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/scenes` | Get Named Scenes | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/map-comparison/scenes/{scene_ref_id}/restore` | Restore Scene | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/checkpoints/{revision}/spec` | Get Checkpoint Spec | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/map-comparison/anchors/{anchor_id}` | Get Anchor Binding | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/feature-edits/preview` | Preview Feature Edit | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/feature-edits/plans/{plan_id}` | Get Feature Edit Plan | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/feature-edits/plans/{plan_id}/decision` | Decide Feature Edit Plan | object |
@@ -923,6 +960,14 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/chat/sessions/{session_id}/visual-repairs/apply` | Apply Visual Repair | VisualRepairApplyResponse |
 | `POST` | `/api/v1/chat/sessions/{session_id}/visual-repairs/reject` | Reject Visual Repair | VisualRepairRejectResponse |
 | `POST` | `/api/v1/chat/sessions/{session_id}/visual-snapshots` | Upload Visual Snapshot | VisualScreenshotUploadResponse |
+| `GET` | `/api/v1/chat/sessions/{session_id}/cartography-acceptance` | Get Cartography Acceptance | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-acceptance/preview-check` | Post Preview Check | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-acceptance/verify-artifact` | Post Verify Artifact | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-acceptance/diff` | Post Acceptance Diff | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-remediation/plan` | Post Remediation Plan | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-remediation/preview` | Post Remediation Preview | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-remediation/apply` | Post Remediation Apply | object |
+| `POST` | `/api/v1/chat/sessions/{session_id}/cartography-remediation/reject` | Post Remediation Reject | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/visual-context/evidence` | Intake Visual Evidence | VisualEvidenceResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/visual-context/evidence` | List Visual Evidence | VisualEvidenceListResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/visual-context/evidence/{evidence_id}/image` | Read Visual Evidence Image | object |
@@ -1007,6 +1052,16 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 |---|---|---|---|
 | `POST` | `/api/v1/atlas/jobs` | Submit Atlas Export Job | AtlasSubmitResponse |
 | `GET` | `/api/v1/atlas/jobs/{job_id}` | Get Atlas Export Job | AtlasJobDetailResponse |
+
+### 批量生产
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/batch-runs/plan` | Plan Batch Run | BatchPlanResponse |
+| `POST` | `/api/v1/batch-runs/submit` | Submit Batch Run Route | BatchSubmitResponse |
+| `GET` | `/api/v1/batch-runs/{job_id}` | Get Batch Run | BatchRunDetailResponse |
+| `GET` | `/api/v1/batch-runs/{job_id}/children` | List Batch Run Children | BatchChildrenPageResponse |
+| `POST` | `/api/v1/batch-runs/{job_id}/children/{child_key}/retry` | Retry Batch Child | BatchChildRetryResponse |
 
 ### 只读地图发布
 
@@ -1246,6 +1301,12 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/data-quality/autofix/apply` | Autofix Apply | object |
 | `POST` | `/api/v1/data-quality/profile` | Unified Profile | object |
 
+### 数据就绪
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/dataset-readiness/preflight` | Dataset Readiness Preflight | object |
+
 ### 数据生命周期 V9
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1391,6 +1452,16 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/lakehouse/datasets/{dataset_id}/retention/plan` | Plan Lakehouse Dataset Retention | object |
 | `POST` | `/api/v1/lakehouse/datasets/{dataset_id}/retention/execute` | Execute Lakehouse Dataset Retention | object |
 
+### Cube 活窗口（GOAL-20261129-05）
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/cube-window/describe` | Describe Cube Window Viewport | object |
+| `POST` | `/api/v1/cube-window/open` | Open Cube Window Viewport | object |
+| `POST` | `/api/v1/cube-window/compare` | Compare Cube Window | object |
+| `POST` | `/api/v1/cube-window/series` | Cube Window Series | object |
+| `POST` | `/api/v1/cube-window/freeze` | Freeze Cube Window | object |
+
 ### Extension Marketplace / 扩展市场（只读）
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1442,6 +1513,14 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/workflow-runtime/instances/{instance_id}/clone` | Clone Instance | InstanceCloneResponse |
 | `GET` | `/api/v1/workflow-runtime/instances/{instance_id}/debug` | Debug Instance | InstanceDebugResponse |
 
+### Workflow Compiler（会话轨迹 → 工作流草稿）
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/projects/{project_id}/workflows/from-session` | Compile Workflow From Session | WorkflowCompileResponse |
+| `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}` | Get Workflow Detail | WorkflowResponse |
+| `PUT` | `/api/v1/projects/{project_id}/workflows/{workflow_id}` | Update Workflow Draft | WorkflowResponse |
+
 ### Model Authoring / 模型构建器
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1452,10 +1531,15 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}` | Get Model | ModelDraftResponse |
 | `PUT` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}` | Update Model | ModelDraftResponse |
 | `DELETE` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}` | Delete Model | ModelDeleteResponse |
+| `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/diff` | Diff Model | object |
+| `POST` | `/api/v1/model-authoring/projects/{project_id}/trace-promotions/preview` | Preview Trace Promotion | TracePromotionResponse |
+| `POST` | `/api/v1/model-authoring/projects/{project_id}/trace-promotions/drafts` | Create Draft From Trace | TracePromotionResponse |
+| `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/validate-execution` | Validate Draft Execution | ModelDraftValidationResponse |
 | `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/validate` | Validate Model | ModelValidateResponse |
 | `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/publish` | Publish Model | ModelPublishResponse |
 | `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/instantiate` | Instantiate Model | ModelInstantiateResponse |
 | `POST` | `/api/v1/model-authoring/instances/{instance_id}/run` | Run Instance | ModelRunResponse |
+| `POST` | `/api/v1/model-authoring/projects/{project_id}/reusable-models` | Find Reusable Models | ReusableModelResponse |
 | `GET` | `/api/v1/model-authoring/projects/{project_id}/catalog` | Model Catalog | ModelCatalogResponse |
 | `GET` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/export` | Export Model | ModelExportResponse |
 | `POST` | `/api/v1/model-authoring/projects/{project_id}/models/import` | Import Model | ModelDraftResponse |
@@ -1611,6 +1695,19 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/exchange/plan` | Plan Project Exchange | ExchangePlanResponse |
 | `POST` | `/api/v1/projects/{project_id}/exchange/export` | Export Project Package | ExportSubmitResponse |
 
+### 生成文件目录 (GOAL-20261130-02)
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `GET` | `/api/v1/files/sessions/{session_id}` | List Session Generated Files V2 | SessionGeneratedFilesPageResponse |
+| `GET` | `/api/v1/files/detail` | Get Generated File Detail | GeneratedFileDetail |
+| `POST` | `/api/v1/files/download-ticket` | Mint Download Ticket | DownloadTicketResponse |
+| `GET` | `/api/v1/files/download` | Redeem Download Ticket | object |
+| `POST` | `/api/v1/files/batch-collection` | Create Batch Collection | BatchCollectionResponse |
+| `GET` | `/api/v1/files/batch-download` | Download Batch Archive | object |
+| `GET` | `/api/v1/files/preview` | Preview Generated File | FilePreviewResponse |
+| `GET` | `/api/v1/files/projects/{project_id}` | List Project Generated Files | SessionGeneratedFilesPageResponse |
+
 ### PI工具
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1737,6 +1834,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：835（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：907（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

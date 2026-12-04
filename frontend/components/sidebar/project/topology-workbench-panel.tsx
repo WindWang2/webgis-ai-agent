@@ -90,6 +90,10 @@ export function TopologyWorkbenchPanel({ projectId, sessionId, authed }: Topolog
   const [exceptionReason, setExceptionReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 用户操作错误与后台加载错误分开保存：加载成功时的 setError(null) 曾把
+  // 「创建规则集失败 / scope 拒绝」等操作错误在同一 tick 内抹掉（竞态）。
+  const [actionError, setActionError] = useState<string | null>(null);
+  const displayedError = actionError ?? error;
   const [recheckBusy, setRecheckBusy] = useState(false);
   /** openFinding 的请求代际（慢网下旧响应的证据/候选不得覆盖新问题）。 */
   const findingReqRef = useRef(0);
@@ -179,7 +183,7 @@ export function TopologyWorkbenchPanel({ projectId, sessionId, authed }: Topolog
   }, [running, loadRuns, loadRunDetail, loadFindings]);
 
   const handleCreateRuleset = async () => {
-    setBusy(true); setError(null);
+    setBusy(true); setActionError(null);
     try {
       const created = await createRuleset({
         name: draftName || 'topology-ruleset',
@@ -191,7 +195,7 @@ export function TopologyWorkbenchPanel({ projectId, sessionId, authed }: Topolog
       setSelectedRulesetId(created.id);
       await loadRulesets();
     } catch (err) {
-      setError(parseApiErrorDetail(err, String(t('errors.generic', { message: t('rulesets.create') }))));
+      setActionError(parseApiErrorDetail(err, String(t('errors.generic', { message: t('rulesets.create') }))));
     } finally { setBusy(false); }
   };
 
@@ -209,7 +213,7 @@ export function TopologyWorkbenchPanel({ projectId, sessionId, authed }: Topolog
 
   const handleStartRun = async () => {
     if (!selectedRulesetId) return;
-    setBusy(true); setError(null);
+    setBusy(true); setActionError(null);
     try {
       const bindings: Record<string, RoleBindingInput> = {};
       for (const role of roleNames) {
@@ -229,13 +233,13 @@ export function TopologyWorkbenchPanel({ projectId, sessionId, authed }: Topolog
       await loadRuns();
       setSelectedRunId(res.run_id);
     } catch (err) {
-      setError(translateError(err, t));
+      setActionError(translateError(err, t));
     } finally { setBusy(false); }
   };
 
   const handleRecheck = async () => {
     if (!selectedRunId) return;
-    setRecheckBusy(true); setError(null);
+    setRecheckBusy(true); setActionError(null);
     try {
       const res = await recheckRun(selectedRunId);
       addToast(String(t('runs.recheckDone', {
@@ -244,7 +248,7 @@ export function TopologyWorkbenchPanel({ projectId, sessionId, authed }: Topolog
       await loadRuns();
       setSelectedRunId(res.recheck_run_id);
     } catch (err) {
-      setError(translateError(err, t));
+      setActionError(translateError(err, t));
     } finally { setRecheckBusy(false); }
   };
 
@@ -279,27 +283,27 @@ export function TopologyWorkbenchPanel({ projectId, sessionId, authed }: Topolog
 
   const handleAcceptException = async () => {
     if (!selectedFinding || !exceptionReason.trim()) return;
-    setBusy(true);
+    setBusy(true); setActionError(null);
     try {
       await acceptException(selectedFinding.id, exceptionReason.trim());
       addToast(String(t('exception.accepted')), 'success');
       setSelectedFinding(null);
       await Promise.all([loadFindings(), loadRunDetail(), loadRuns()]);
     } catch (err) {
-      setError(translateError(err, t));
+      setActionError(translateError(err, t));
     } finally { setBusy(false); }
   };
 
   const handleRevokeException = async () => {
     if (!selectedFinding?.exception_id) return;
-    setBusy(true);
+    setBusy(true); setActionError(null);
     try {
       await revokeException(selectedFinding.exception_id);
       addToast(String(t('exception.revoked')), 'success');
       setSelectedFinding(null);
       await Promise.all([loadFindings(), loadRunDetail()]);
     } catch (err) {
-      setError(translateError(err, t));
+      setActionError(translateError(err, t));
     } finally { setBusy(false); }
   };
 
@@ -315,7 +319,7 @@ export function TopologyWorkbenchPanel({ projectId, sessionId, authed }: Topolog
       <p className="text-micro text-ink-muted">{t('subtitle')}</p>
 
       {!authed && <InlineNotice variant="warning">{t('noAuth')}</InlineNotice>}
-      {error && <InlineNotice variant="error">{error}</InlineNotice>}
+      {displayedError && <InlineNotice variant="error">{displayedError}</InlineNotice>}
 
       {/* 规则集 */}
       <div className="space-y-1.5 rounded-md border border-edge-subtle bg-surface-raised px-panel py-2">

@@ -82,6 +82,39 @@ V6 的 `(-priority, id)` 逐字节不变。
   （tile 结果经 result_summary 回传，合并本地完成 —— V4 的「raster 不
   支持 durable 交接」限制对分区路径不成立）。
 
+#### D3a 修正案（GOAL-20261128-05，2026-11-28）：算子级精确语义与分区级复用
+
+Phase D 的「类别词表 + 内容指纹去重」被**算子级可证明契约**取代（additive，
+模块 `partition_contract.py` / `partition_cache.py`）：
+
+- **等价类取代类别词表**：每 (category, operation) 一个契约 ——
+  ELEMENTWISE（逐要素/逐像素 map：filter、buffer(dissolve=False)、
+  raster_calculator 单/双输入、windowed_band_index）、NEIGHBORHOOD（有界
+  核；向量侧需要素级 provenance 管道，未接线 = fail-closed 拒绝）、
+  GLOBAL_SECONDARY（clip/overlay：主输入 owner 分区，第二输入**整域**
+  广播，字节预算硬门）、GLOBAL（dissolve、buffer(dissolve=True)、
+  resample、未知算子 —— 拒绝或 `fallback_full: true` 显式全量回退 +
+  `partition_fallback_reason` 证据）。graph 校验期静态裁决（typed
+  PLAN_INVALID[PARTITION_UNSUPPORTED]），执行期 planning 精确复核。
+- **owner seam 取代内容去重**：半开 owner cell（右/上边界归右/上格，
+  末行/列闭）使所有权判定**局部且确定**；tile 只对 owned 输入求值，
+  合并 = 分区序拼接，无去重 —— 真实重复要素保留（Phase D 的内容指纹
+  去重塌缩源内重复，是缺陷，已拆除）。派生算子（overlay/clip）输出
+  `id` 是位置性 artifact，等价契约 = 几何+属性 multiset。
+- **栅格 A/B 对齐硬门**：双输入 raster_calculator 的 B 与 A 同窗裁剪
+  （Phase D 丢弃 B 是静默错误结果）；width/height/transform 近似相等才
+  放行，错位 `PARTITION_INPUT_MISALIGNED`。
+- **tile 级复用**：tile 指纹 = 节点语义指纹 + 契约版本 + 布局 + **该
+  tile 输入切片内容指纹**（vector canonical fp / raster 源文件流式
+  sha256 + 窗口），复用既有 `geocompute_node_results` 表（`pt` 命名空间，
+  LRU 256/owner 与节点条目分桶剪枝）；vector 命中经会话 ref 存活解析，
+  raster 命中经输出 checksum 复核 —— 内容证据不足一律诚实重算。回执
+  `partition_reused_tiles / partition_recomputed_tiles` 进证据；合并
+  oracle 不因复用跳过。
+- **偏斜治理**：`estimate_partition_skew` 派发前估计；ELEMENTWISE 且
+  峰值负载可降时一次安全重切（接受准则 = 峰值严格下降；max/mean 比值
+  随网格细化天然变差，不作判据）。
+
 ### D4 Artifact Exchange + spill（Phase E）
 
 把既有 BlobStore（content-hash/put-if-absent/digest 校验）接进执行面：

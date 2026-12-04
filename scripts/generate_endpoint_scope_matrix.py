@@ -83,6 +83,8 @@ OVERRIDES: dict[tuple[str, str], str] = {
     ("/linked-exploration/plan-preview", "POST"): "gis:write",
     ("/linked-exploration/drill", "POST"): "gis:write",
     ("/publications/preview", "POST"): "gis:read",
+    # GOAL-20261201-02：readiness 投影是只读 POST（方法推导默认 write）。
+    ("/dataset-readiness/preflight", "POST"): "gis:read",
 }
 
 #: 域路径规则：版本归一化路径首段 → (read, write) 或固定 scope。
@@ -100,6 +102,13 @@ DOMAIN_RULES: dict[str, tuple[str, str] | str] = {
     # 数据准备域（inspect/plan/execute/bindings）：会话内数据面读写，
     # 与 data-quality 同族语义（上传同款 optional auth + 会话所有权检查）
     "data-preparation": ("gis:read", "gis:write"),
+    # GOAL-20261201-02：会话级统一就绪投影（读语义证据；与 data-quality
+    # 同族——POST 形态但只读投影，会话所有权另行校验）。
+    "dataset-readiness": ("gis:read", "gis:write"),
+    # 基线回填（GOAL-20261201-02 重生成时发现）：files 域在 master 已存在
+    # 端点但缺域规则，矩阵因此 stale（print-layout 域规则已存在于下方）。
+    # 数据面读写（与 data-delivery 同族），按方法分读写。
+    "files": ("gis:read", "gis:write"),
     "task-data-supply": ("gis:read", "gis:write"),
     "diagram-symbols": ("gis:read", "gis:write"),
     # G19 类型化字段计算：与准备域同族（会话内数据面读写 + 会话所有权检查）
@@ -153,6 +162,35 @@ DOMAIN_RULES: dict[str, tuple[str, str] | str] = {
     "survey": ("gis:read", "gis:write"),
     "surveys": "gis:read",
     "tasks": ("jobs:read", "jobs:write"),
+    # GOAL-20261130-05（ADR-0313）有界参数批次生产：durable job 的读/提交
+    # 语义（plan 只读/submit 提交/children 读/retry 提交）—— 与 tasks 同族
+    "batch-runs": ("jobs:read", "jobs:write"),
+    # 栅格表达工作台（raster-authoring，master 既有域但规则缺失导致
+    # 生成器对全仓中断）：与 data-preparation 同族（会话内数据面读写）
+    "raster-authoring": ("gis:read", "gis:write"),
+    "temporal-media": ("gis:read", "gis:write"),
+    "briefs": ("gis:read", "gis:write"),
+    "model-authoring": ("gis:read", "gis:write"),
+    "cube-window": ("gis:read", "gis:write"),
+    "topology-workbench": ("gis:read", "gis:write"),
+    "georeferencing": ("gis:read", "gis:write"),
+    "raster-sampling": ("gis:read", "gis:write"),
+    "data-import": ("gis:read", "gis:write"),
+    "skill-jobs": ("jobs:read", "jobs:write"),
+    "series-production": ("jobs:read", "jobs:write"),
+    "map-series": ("gis:read", "gis:write"),
+    "design-specs": ("gis:read", "gis:write"),
+    "method-experiment": ("gis:read", "gis:write"),
+    "cartogram": ("gis:read", "gis:write"),
+    "linked-exploration": ("gis:read", "gis:write"),
+    "bivariate-reliability": ("gis:read", "gis:write"),
+    "print-layout": ("gis:read", "gis:write"),
+    "goal-repair": ("gis:read", "gis:write"),
+    "cartographic-assets": ("gis:read", "gis:write"),
+    "coord-ops": ("gis:read", "gis:write"),
+    "data-fusion-authoring": ("gis:read", "gis:write"),
+    "data-join-authoring": ("gis:read", "gis:write"),
+    "thematic-authoring": ("gis:read", "gis:write"),
     "templates": ("gis:read", "gis:write"),
     "upload": ("gis:read", "gis:write"),
     "uploads": ("gis:read", "gis:write"),

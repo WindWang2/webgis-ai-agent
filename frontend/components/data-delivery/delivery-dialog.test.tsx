@@ -142,20 +142,27 @@ describe('DataDeliveryDialog', () => {
   });
 
   it('never puts a non-numeric precision (NaN) into the preview spec', async () => {
+    // 全量 test:ci（maxWorkers=2）负载下默认 1s waitFor 会超时——显式放宽，
+    // 断言语义不变，只消除负载敏感性。
+    const LOAD_TIMEOUT = { timeout: 10_000, interval: 50 };
     previewMock.mockResolvedValue(previewStub());
     render(<DataDeliveryDialog open onClose={() => {}} source={source} />);
     const precisionInput = screen.getByPlaceholderText('留空 = 全精度');
     await userEvent.type(precisionInput, 'abc');
     await userEvent.click(screen.getByText('预览交付'));
-    await waitFor(() => expect(previewMock).toHaveBeenCalled());
+    await waitFor(() => expect(previewMock).toHaveBeenCalled(), LOAD_TIMEOUT);
     const specArg = previewMock.mock.calls[0][0] as { crs?: Record<string, unknown> };
     expect(specArg.crs?.coordinate_precision).toBeUndefined();
 
     // 合法整数仍应原样下发
     await userEvent.clear(precisionInput);
     await userEvent.type(precisionInput, '9');
+    // 慢负载下点击可能早于受控 state 提交（读到上一版 spec，precision 为空）；
+    // 以受控 input 的 value 作为提交完成的确定性信号，并等首轮预览结束。
+    await waitFor(() => expect((precisionInput as HTMLInputElement).value).toBe('9'), LOAD_TIMEOUT);
+    await waitFor(() => expect(screen.getByText('预览交付')).not.toBeDisabled(), LOAD_TIMEOUT);
     await userEvent.click(screen.getByText('预览交付'));
-    await waitFor(() => expect(previewMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(previewMock).toHaveBeenCalledTimes(2), LOAD_TIMEOUT);
     const validSpecArg = previewMock.mock.calls[1][0] as { crs?: Record<string, unknown> };
     expect(validSpecArg.crs?.coordinate_precision).toBe(9);
   });

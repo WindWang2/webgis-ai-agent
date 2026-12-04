@@ -36,24 +36,133 @@ def make_signature(path: str, exp: int) -> str:
     return hmac.new(_secret(), msg, _ALG).hexdigest()
 
 
-def sign_path(path: str, ttl_seconds: int = 3600) -> tuple[int, str]:
-    """返回 (exp, sig)。"""
+def sign_path(
+    path: str,
+    ttl_seconds: int = 3600,
+    *,
+    principal: object | None = None,
+    bind_export: bool = True,
+) -> tuple[int, str]:
+    """返回 (exp, sig)。
+
+    对 ``/api/v1/export/download/...`` 默认把当前属主 receipt 纳入 HMAC
+    （F-SEC-05），既有 ``sign_path(path)`` 调用方无需改动即可绑定。
+    ``bind_export=False`` 用于已经自行构造 capability path 的调用方。
+    """
+    bare = path.split("?", 1)[0]
+    if bind_export:
+        bare = export_capability_path(bare, principal=principal)
     exp = int(time.time()) + max(60, int(ttl_seconds))
-    return exp, make_signature(path, exp)
+    return exp, make_signature(bare, exp)
 
 
-#: 签名 URL 有效期（地图状态里的图片 URL 需跨刷新可用；只授权单个 PNG）。
-RASTER_URL_TTL_S = 24 * 3600
+#: 签名 URL 有效期。F-SEC-05：从 24h 缩短到 1h（与默认 sign_path TTL 对齐），
+# 地图刷新窗口内仍可用，被转发的能力凭证寿命显著缩短。
+RASTER_URL_TTL_S = 3600
 
 
-def signed_raster_query(path: str, ttl_seconds: int = RASTER_URL_TTL_S) -> str:
+def principal_binding(principal: object | None) -> str:
+    """Stable HMAC binding for an export / session principal.
+
+    Empty when no principal is available (legacy unbound signatures).
+    Reuses ``owner_token_digest`` so a raw credential and its stored
+    digest produce the same binding.
+    """
+    if not principal:
+        return ""
+    from app.core.owner_tokens import owner_token_digest
+
+    try:
+        return owner_token_digest(
+            principal if isinstance(principal, str) else str(principal)
+        )
+    except UnicodeError:
+        return ""
+
+
+def raster_capability_path(
+    path: str, *, owner_token: object | None = None,
+) -> str:
+    """Path-scoped raster capability, bound to the session owner when present."""
+    base = path.split("?", 1)[0]
+    binding = terrain_owner_binding(owner_token)
+    if not binding:
+        return base
+    return f"{base}:{binding}"
+
+
+def _lookup_raster_owner_token(path: str) -> object | None:
+    """Best-effort session owner for auto-binding raster signatures.
+
+    Lazy imports keep signing usable in isolation; lookup failures (no DB,
+    unknown session) return None and the signature stays path-only.
+    """
+    import re
+
+    match = re.search(r"/sessions/([^/]+)/raster/", path)
+    if not match:
+        return None
+    try:
+        from app.core.database import SessionLocal
+        from app.models.db_model import Conversation
+
+        with SessionLocal() as db:
+            conv = db.get(Conversation, match.group(1))
+            return getattr(conv, "owner_token", None) if conv is not None else None
+    except Exception:
+        return None
+
+
+def _lookup_export_principal(path: str) -> str | None:
+    prefix = "/api/v1/export/download/"
+    bare = path.split("?", 1)[0]
+    if not bare.startswith(prefix):
+        return None
+    filename = bare[len(prefix):]
+    if not filename or "/" in filename or chr(92) in filename:
+        return None
+    try:
+        from app.services.export_storage import get_export_owner
+
+        return get_export_owner(filename)
+    except Exception:
+        return None
+
+
+def export_capability_path(
+    path: str, *, principal: object | None = None,
+) -> str:
+    """Export download capability bound to the current owner receipt."""
+    base = path.split("?", 1)[0]
+    if principal is None:
+        principal = _lookup_export_principal(base)
+    binding = principal_binding(principal)
+    if not binding:
+        return base
+    return f"{base}:{binding}"
+
+
+def signed_raster_query(
+    path: str,
+    ttl_seconds: int = RASTER_URL_TTL_S,
+    *,
+    owner_token: object | None = None,
+) -> str:
     """``/api/v1/sessions/<sid>/raster/<id>.png`` → ``exp=..&sig=..``（F-13）。
 
     #1678：原先定义在 app/api/routes/raster.py，被 app/tools/cartography_tools.py
     反向 import（tools→api 跨层边，ADR-0216 §6.5）。签名查询串装配本就是 core
     签名基础设施职责，下沉至此；raster.py 保留 re-export 兼容。
+
+    F-SEC-05：把当前会话 ``owner_token`` digest 纳入 HMAC（与 terrain 对齐）。
+    未显式传入时按路径回查会话属主，便于既有签发方无需改动即可绑定；
+    轮换 owner_token 后旧签名失效。
     """
-    exp, sig = sign_path(path.split("?", 1)[0], ttl_seconds)
+    bare = path.split("?", 1)[0]
+    if owner_token is None:
+        owner_token = _lookup_raster_owner_token(bare)
+    cap = raster_capability_path(bare, owner_token=owner_token)
+    exp, sig = sign_path(cap, ttl_seconds, bind_export=False)
     return f"exp={exp}&sig={sig}"
 
 
@@ -72,15 +181,28 @@ def hmac_equals(left: object, right: object) -> bool:
         return False
 
 
-def verify_signature(path: str, exp: int | str, sig: str) -> bool:
-    """常量时间比较；过期或签名错均返回 False。"""
+def verify_signature(
+    path: str,
+    exp: int | str,
+    sig: str,
+    *,
+    principal: object | None = None,
+    bind_export: bool = True,
+) -> bool:
+    """常量时间比较；过期或签名错均返回 False。
+
+    与 ``sign_path`` 对称：导出路径默认按当前属主 receipt 绑定后再验签。
+    """
     try:
         exp_int = int(exp)
     except (TypeError, ValueError):
         return False
     if exp_int < int(time.time()):
         return False
-    expected = make_signature(path, exp_int)
+    bare = path.split("?", 1)[0]
+    if bind_export:
+        bare = export_capability_path(bare, principal=principal)
+    expected = make_signature(bare, exp_int)
     return hmac_equals(expected, sig or "")
 
 

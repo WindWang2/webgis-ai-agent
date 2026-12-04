@@ -141,6 +141,9 @@ describe('ImportWorkbench', () => {
   });
 
   it('P0-1：勾选成员即时落服务端（saveImportPlan selected）并乐观更新', async () => {
+    // 全量 test:ci（maxWorkers=2）负载下默认 1s waitFor 会超时——显式放宽，
+    // 断言语义不变，只消除负载敏感性。
+    const LOAD_TIMEOUT = { timeout: 10_000, interval: 50 };
     api.listImportBatches.mockResolvedValue([]);
     api.getImportBatch.mockResolvedValue({
       ...BATCH,
@@ -154,18 +157,18 @@ describe('ImportWorkbench', () => {
     ]);
     render(<ImportWorkbench onClose={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: /ib-111/ }));
-    await waitFor(() => expect(screen.getByText('table.csv')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('table.csv')).toBeTruthy(), LOAD_TIMEOUT);
 
     const checkbox = screen.getByTestId('member-select-f:src-1') as HTMLInputElement;
     expect(checkbox.checked).toBe(false);
     fireEvent.click(checkbox);
     await waitFor(() => expect(api.saveImportPlan).toHaveBeenCalledWith(
       'ib-111', 'sess-1', { selected: ['f:src-1'] }, expect.anything()
-    ));
+    ), LOAD_TIMEOUT);
     // 乐观态：立即勾上
     await waitFor(() => {
       expect((screen.getByTestId('member-select-f:src-1') as HTMLInputElement).checked).toBe(true);
-    });
+    }, LOAD_TIMEOUT);
     // 保存计划按钮不再因未选择而禁用
     const saveBtn = screen.getByText('保存解释计划').closest('button') as HTMLButtonElement;
     expect(saveBtn.disabled).toBe(false);
@@ -189,6 +192,18 @@ describe('ImportWorkbench', () => {
     ));
     fireEvent.change(screen.getByLabelText('解释模式'), { target: { value: 'points' } });
     fireEvent.change(screen.getByLabelText('源 CRS 声明'), { target: { value: 'EPSG:32650' } });
+  };
+
+  // ConfirmAction 是两段式：慢负载下按钮可能仍 disabled（上一笔保存未落），
+  // 或第一击没被读成 arm —— 固定 sleep 会静默吞掉提交。以「按钮可用 +
+  // 标签切到确认态」作为确定性信号，再等过 MIN_ARM_MS(250ms)。
+  const armAndConfirmCommit = async () => {
+    const btn = screen.getByTestId('import-commit-btn');
+    await waitFor(() => expect(btn).not.toBeDisabled());
+    fireEvent.click(btn);
+    await waitFor(() => expect(btn).not.toHaveTextContent('提交导入'));
+    await new Promise((r) => setTimeout(r, 300));
+    fireEvent.click(btn);
   };
 
   it('P1：保存解释计划带上刚勾选成员的配置（不按陈旧 m.selected 过滤）', async () => {
@@ -222,10 +237,7 @@ describe('ImportWorkbench', () => {
 
     await selectMemberAndSetMode();
 
-    const commitBtn = screen.getByTestId('import-commit-btn');
-    fireEvent.click(commitBtn);
-    await new Promise((r) => setTimeout(r, 300)); // ConfirmAction MIN_ARM_MS
-    fireEvent.click(commitBtn);
+    await armAndConfirmCommit();
     await waitFor(() => expect(api.commitImportBatch).toHaveBeenCalled());
     const payload = api.saveImportPlan.mock.calls.at(-1)?.[2];
     expect(payload.selected).toEqual(['f:src-1']);
@@ -264,10 +276,7 @@ describe('ImportWorkbench', () => {
 
     await selectMemberAndSetMode();
 
-    const commitBtn = screen.getByTestId('import-commit-btn');
-    fireEvent.click(commitBtn);
-    await new Promise((r) => setTimeout(r, 300)); // ConfirmAction MIN_ARM_MS
-    fireEvent.click(commitBtn);
+    await armAndConfirmCommit();
     await waitFor(() => expect(api.commitImportBatch).toHaveBeenCalled());
     const payload = api.saveImportPlan.mock.calls.at(-1)?.[2];
     expect(payload.member_configs['f:src-1']).toMatchObject({
@@ -305,10 +314,7 @@ describe('ImportWorkbench', () => {
 
     await selectMemberAndSetMode();
 
-    const commitBtn = screen.getByTestId('import-commit-btn');
-    fireEvent.click(commitBtn);
-    await new Promise((r) => setTimeout(r, 300)); // ConfirmAction MIN_ARM_MS
-    fireEvent.click(commitBtn);
+    await armAndConfirmCommit();
     await waitFor(() => expect(api.commitImportBatch).toHaveBeenCalled());
     const payload = api.saveImportPlan.mock.calls.at(-1)?.[2];
     expect(payload.expected_plan_version).toBe(3);

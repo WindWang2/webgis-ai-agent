@@ -165,6 +165,8 @@ export type ExportDegradationCode =
   | 'layer_ref_unavailable'
   | 'layer_filter_unsupported'
   | 'label_expression_unsupported'
+  | 'glyph_or_sprite_missing'
+  | 'invalid_metrics'
   | 'layer_coordinates_invalid'
   /* H02（任务书 §C）：标题/副标题确定性截断披露（layout-description 发射）。 */
   | 'title_truncated'
@@ -174,6 +176,8 @@ export type ExportDegradationCode =
   | 'pdf_text_rasterized_cjk'
   | 'comparison_second_view_not_exported'
   | 'comparison_export_composed'
+  | 'comparison_review_only_not_exported'
+  | 'comparison_export_metadata'
   | 'cartogram_unsupported'
   | 'small_multiple_panel_skipped'
   | 'atlas_page_skipped'

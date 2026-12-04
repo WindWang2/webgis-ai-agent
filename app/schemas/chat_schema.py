@@ -676,9 +676,21 @@ class GeneratedFileItem(BaseModel):
     id: str
     name: str
     format: str
-    source: Literal["export", "report", "delivery"]
+    # GOAL-20261201-04 additive：atlas/temporal/batch 为真实生产者投影
+    # （图册 / 时序动画 / 参数化批量分析）。旧客户端按既有五值过滤不受
+    # 影响（未知值自然不匹配）。
+    source: Literal[
+        "export", "report", "delivery", "georef", "brief",
+        "atlas", "temporal", "batch",
+    ]
     created_at: float | None
     download_url: str | None
+    # GOAL-20261130-02 additive：生命周期/大小/媒体类型投影。旧客户端
+    # 忽略未知键；None = 权威暂不可判别（诚实 unknown，不冒充 ready）。
+    status: str | None = None
+    size_bytes: int | None = None
+    media_type: str | None = None
+    progress: int | None = None
 
 
 class SessionGeneratedFilesResponse(BaseModel):

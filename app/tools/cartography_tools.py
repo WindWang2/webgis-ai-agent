@@ -285,6 +285,9 @@ class WebgisLayoutSetArgs(BaseModel):
   legend: Optional[Dict[str, Any]] = Field(default=None, description="图例配置，如 {'title': '标题', 'position': 'top-right', 'visible': True}")
   controls: Optional[List[Dict[str, Any]]] = Field(default=None, description="地图控件配置列表")
   margins: Optional[Dict[str, Any]] = Field(default=None, description="边距配置")
+  labels: Optional[Dict[str, Any]] = Field(
+      default=None,
+      description="导出注记配置：collision='deterministic'、maxLabels、obstaclePolicy、forbiddenZones")
   components: Optional[List[Dict[str, Any]]] = Field(
       default=None,
       description="制图组件列表（CartographyComponent 形态：id/type/enabled/position/"
@@ -857,6 +860,7 @@ def register_mapspec_cartography_tools(registry: ToolRegistry) -> None:
       # 前端 MapSpecControlConfig[] 同形 —— 控件是列表，不是 dict。
       controls: Optional[List[Dict[str, Any]]] = None,
       margins: Optional[Dict[str, Any]] = None,
+      labels: Optional[Dict[str, Any]] = None,
       components: Optional[List[Dict[str, Any]]] = None,
       session_id: Optional[str] = None,
   ) -> dict:
@@ -876,7 +880,7 @@ def register_mapspec_cartography_tools(registry: ToolRegistry) -> None:
                              "类型见 CartographyComponent。",
         }
       components = validated
-    res = await mapspec_store.layout_set(session_id, legend, controls, margins, components)
+    res = await mapspec_store.layout_set(session_id, legend, controls, margins, components, labels=labels)
     out: Dict[str, Any] = {"layout": res.get("layout", {})}
     if res.get("success"):
       out["summary"] = "MapSpec layout updated"

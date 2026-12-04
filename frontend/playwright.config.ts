@@ -43,6 +43,24 @@ export default defineConfig({
     ? [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]
     : [['list']],
   outputDir: 'test-results/e2e',
+  // Lane 划分：journeys（既有旅程，CI smoke/full/real 三档不变）与 a11y
+  // （axe 运行时扫描，独立档，`pnpm run test:a11y`）。a11y 用 *.axe.ts
+  // 命名与 *.journey.ts 互斥，也不落入 vitest 的 *.{test,spec}.* 收集面。
+  // CI 的 `playwright test` 显式带 --project=journeys，保证既有 lane 行为
+  // 零变化（a11y 只随 test:a11y 跑，不并入 smoke/full）。
+  projects: [
+    {
+      name: 'journeys',
+      testMatch: '**/*.journey.ts',
+    },
+    {
+      name: 'a11y',
+      testMatch: 'a11y/**/*.axe.ts',
+      // 串行扫描：axe 与 dev server 共享一台机器时保持时序稳定。
+      fullyParallel: false,
+      workers: 1,
+    },
+  ],
   use: {
     ...devices['Desktop Chrome'],
     baseURL: BASE,

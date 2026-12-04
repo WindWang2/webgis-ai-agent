@@ -67,6 +67,18 @@
 - output: terrain_surface
 - algorithm `interpolation.block_kriging`（priority=25；scientific=VALIDATED）→ tools: block_kriging_surface
 
+## cartography_paper_scale_apply（纸面比例尺综合受控落笔）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
+## cartography_paper_scale_inspect（纸面比例尺综合证据检视）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
+## cartography_paper_scale_preview（纸面比例尺综合编译预览）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
 ## cartography_scale_apply（多尺度表达受控落笔）
 - status: native；version: 1.0
 - algorithm `cartography.scale.apply`（priority=10）→ tools: webgis_apply_scale_representation
@@ -186,7 +198,7 @@
 
 ## dataset_profiling_quality（数据画像与质量）
 - status: planned；version: 1.0
-- algorithm `platform.dataset_profiling_quality`（priority=50）→ tools: audit_spatial_quality, profile_dataset, profile_dataset_semantics, repair_spatial_dataset, suggest_analysis_patterns
+- algorithm `platform.dataset_profiling_quality`（priority=50）→ tools: audit_spatial_quality, profile_dataset, profile_dataset_semantics, inspect_dataset_readiness, repair_spatial_dataset, suggest_analysis_patterns
 
 ## density_surface（视觉密度面）
 - status: native；version: 1.0
@@ -314,6 +326,14 @@
 ## gis_context_revalidation（情境重验证与 mission 续接）
 - status: planned；version: 1.0
 - algorithm `platform.gis_context_revalidation`（priority=50）→ tools: webgis_context_bind_mission, webgis_context_revalidate
+
+## gis_map_comparison（情境化多地图对比与跨视图联动）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
+## gis_scenario_harness（情境化多方案候选治理）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## global_gearys_c（全局 Geary 指数）
 - status: native；version: 1.0
@@ -470,6 +490,10 @@
 ## map_annotation_measurement（地图标注与量测）
 - status: planned；version: 1.0
 - algorithm `platform.map_annotation_measurement`（priority=50）→ tools: add_marker, clear_annotations, measure_area, measure_distance, query_map_features
+
+## map_design（地理锚定统计图符设计）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## map_export_publishing（地图导出发布）
 - status: planned；version: 1.0
@@ -721,6 +745,12 @@
 - status: planned；version: 1.0
 - （无 native 算法实现）
 
+## region_events（区域时空事件）
+- status: native；version: 1.0
+- input: point_feature_set, polygon_feature_set
+- output: event_table
+- algorithm `moving_object.region_events`（priority=50；scientific=VALIDATED）→ tools: trajectory_build
+
 ## regression_kriging（回归克里金）
 - status: native；version: 1.0
 - input: poi_feature_set, point_feature_set
@@ -899,6 +929,11 @@
 - output: polygon_feature_set
 - algorithm `geometry.spatial_join`（priority=20）→ tools: spatial_join
 
+## spatial_query_views（空间查询视图）
+- status: native；version: 1.0
+- algorithm `spatial_query_view.persist`（priority=50）→ tools: webgis_query_view_save, webgis_query_view_delete, webgis_query_view_materialize, webgis_query_view_apply
+- algorithm `spatial_query_view.query`（priority=40）→ tools: webgis_query_view_inspect, webgis_query_view_plan, webgis_query_view_preview, webgis_query_view_views, webgis_query_view_preview_diff
+
 ## spatial_regression（空间回归）
 - status: native；version: 1.0
 - input: admin_aggregate_table, grid_aggregate, poi_feature_set, point_feature_set
@@ -974,6 +1009,12 @@
 - output: raster_surface
 - algorithm `remote.tasseled_cap`（priority=15；scientific=VALIDATED）→ tools: tasseled_cap
 
+## temporal_accessibility（时段可达性与供需）
+- status: native；version: 1.0
+- input: line_feature_set, point_feature_set
+- output: stats_table
+- algorithm `network.temporal_accessibility`（priority=10；scientific=VALIDATED）→ tools: network_temporal_accessibility
+
 ## temporal_aggregate（时间聚合）
 - status: native；version: 1.0
 - input: poi_feature_set, point_feature_set
@@ -1014,11 +1055,23 @@
 - status: planned；version: 1.0
 - algorithm `platform.temporal_filtering`（priority=50）→ tools: temporal_filter
 
+## temporal_network_inspection（时变网络体检）
+- status: native；version: 1.0
+- input: line_feature_set
+- output: stats_table
+- algorithm `network.temporal_inspect`（priority=20；scientific=VALIDATED）→ tools: network_temporal_inspect
+
 ## temporal_profile（时间画像）
 - status: native；version: 1.0
 - input: poi_feature_set, point_feature_set
 - output: stats_table
 - algorithm `temporal.profile`（priority=10；scientific=VALIDATED）→ tools: temporal_profile
+
+## temporal_route（时变最早到达路径）
+- status: native；version: 1.0
+- input: line_feature_set, point_feature_set
+- output: line_feature_set
+- algorithm `network.temporal_route`（priority=10；scientific=VALIDATED）→ tools: network_temporal_route
 
 ## temporal_smoothing（时序平滑与缺口填补）
 - status: native；version: 1.0
@@ -1150,6 +1203,28 @@
 - status: native；version: 1.0
 - output: stats_table
 - algorithm `network.traffic_status_external`（priority=40；scientific=EXPERIMENTAL）→ tools: get_traffic_status
+
+## trajectory_apply（轨迹落图）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
+## trajectory_build（轨迹构建）
+- status: native；version: 1.0
+- input: point_feature_set
+- output: line_feature_set, stats_table
+- algorithm `moving_object.trajectory_build`（priority=50；scientific=VALIDATED）→ tools: trajectory_build
+
+## trajectory_dwell（驻留识别）
+- status: native；version: 1.0
+- input: point_feature_set
+- output: point_feature_set
+- algorithm `moving_object.trajectory_dwell`（priority=50；scientific=VALIDATED）→ tools: trajectory_build
+
+## trajectory_quality（轨迹质量诊断）
+- status: native；version: 1.0
+- input: point_feature_set
+- output: stats_table
+- algorithm `moving_object.trajectory_quality`（priority=50；scientific=VALIDATED）→ tools: trajectory_inspect, trajectory_build
 
 ## transit_routing（公交路径规划）
 - status: native；version: 1.0

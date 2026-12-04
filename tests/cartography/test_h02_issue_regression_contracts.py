@@ -10,13 +10,9 @@ import pytest
 pytestmark = pytest.mark.cartography
 
 
-@pytest.mark.xfail(
-    reason="#1726 item 2（Python 孪生归属）：mapspec_to_svg._resolve_paint_value "
-    "对 MapLibre 表达式数组原样返回不求值（:391-397 if not isinstance(val, "
-    "dict): return val）—— 同一份 live 合成 spec 两个导出路径产出不同几何",
-    strict=False,
-)
 def test_python_twin_evaluates_case_expression():
+    """#1726 项 2 已修（_resolve_paint_value 对表达式数组按导出 zoom 求值，
+    与 TS 孪生同口径）—— 2026-12-04 摘除 xfail（XPASS 3/3 稳定）。"""
     from app.services.mapspec_to_svg import _resolve_paint_value
 
     expr = ["case", ["==", ["get", "x"], None], "#aaaaaa", "#bbbbbb"]
@@ -27,7 +23,8 @@ def test_python_twin_evaluates_case_expression():
 @pytest.mark.xfail(
     reason="#1713 item 1（视觉观测归属）：_eval_vlm/_eval_hybrid 整体跳过 "
     "C13 revision/指纹硬门与会话绑定（仅 _eval_rules 实现）—— 旧像素可被 "
-    "归因到新 spec 产生跨代误修复",
+    "归因到新 spec 产生跨代误修复；摘标条件：_eval_vlm/_eval_hybrid 接入 "
+    "C13 revision/指纹硬门后，改 strict=True 并删除本标",
     strict=False,
 )
 def test_vlm_mode_enforces_c13_revision_gate(monkeypatch):
@@ -66,7 +63,8 @@ def test_vlm_mode_enforces_c13_revision_gate(monkeypatch):
 
 @pytest.mark.xfail(
     reason="#1713 item 1（视觉观测归属）：vlm/hybrid 无会话绑定（跨会话猜 "
-    "ref 在解析面不拒绝）",
+    "ref 在解析面不拒绝）；摘标条件：解析面拒绝跨会话 screenshot ref 后，"
+    "改 strict=True 并删除本标",
     strict=False,
 )
 def test_vlm_mode_enforces_session_binding(monkeypatch):

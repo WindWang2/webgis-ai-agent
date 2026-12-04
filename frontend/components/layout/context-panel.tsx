@@ -35,6 +35,7 @@ import {
   Store,
   Cpu,
   Target,
+  Layers3,
   Maximize2,
   Minimize2,
 } from 'lucide-react';
@@ -43,6 +44,7 @@ import { useHudStore } from '@/lib/store/useHudStore';
 import { sidebarWidthLimit } from '@/lib/store/slices/uiSlice';
 import { useSidebarWidthLimit } from '@/lib/hooks/use-sidebar-width-limit';
 import { useT } from '@/lib/i18n/useT';
+import { useChatSendBridge } from '@/lib/hooks/use-chat-send-bridge';
 import type { AiStatus } from '@/lib/store/hud-types';
 import type { AgentRuntime } from '@/lib/agent-runtime';
 import type { SessionPlanViewState } from '@/lib/session/session-plan-delta';
@@ -67,8 +69,11 @@ import { OpsConsole } from '@/components/sidebar/ops/ops-console';
 import { AgentOpsCockpit } from '@/components/cockpit/agent-ops-cockpit';
 import { MarketTab } from '@/components/sidebar/market/market-tab';
 import { ModelOpsTab } from '@/components/sidebar/modelops/modelops-tab';
+import TemporalNetworkPanel from '@/components/network/temporal-network-panel';
 import { ModelBuilderTab } from '@/components/model-builder/model-builder-tab';
 import { SamplingAccuracyPanel } from '@/components/sidebar/sampling-accuracy/sampling-accuracy-panel';
+// 批量生产工作台（GOAL-20261130-05 WP4b，append-only 注册行）。
+import { BatchRunPanel } from '@/components/batch/batch-run-panel';
 import { PanelErrorBoundary } from '@/components/layout/panel-error-boundary';
 import { BottomSheet } from '@/components/layout/bottom-sheet';
 import type { LayoutMode } from '@/lib/hooks/use-layout-mode';
@@ -170,6 +175,8 @@ const PANEL_META: Record<string, PanelMeta> = {
   modelops: { icon: Cpu },
   // 概率抽样调查与精度核查工作台（append-only 注册行）。
   survey: { icon: Target },
+  // 批量生产工作台（GOAL-20261130-05 WP4b，append-only 注册行）。
+  batch: { icon: Layers3 },
 };
 
 export function ContextPanel({
@@ -191,6 +198,13 @@ export function ContextPanel({
   layoutMode = 'desktop',
 }: ContextPanelProps) {
   const t = useT('layout');
+  // GOAL-20261128-04：面板→对话发送桥注册（视图历史面板的「按此范围分析」
+  // 经本组件持有的真实 onSend 进既有对话链路；卸载注销，不留悬挂引用）。
+  const registerChatSend = useChatSendBridge((s) => s.registerSend);
+  useEffect(() => {
+    registerChatSend(onSend);
+    return () => registerChatSend(null);
+  }, [registerChatSend, onSend]);
   const activeTab = useHudStore((s) => s.activeLeftTab);
   const leftPanelOpen = useHudStore((s) => s.leftPanelOpen);
   const toggleLeftPanel = useHudStore((s) => s.toggleLeftPanel);
@@ -461,6 +475,12 @@ export function ContextPanel({
           {activeTab === 'analysis' && (
             <PanelErrorBoundary label={t('panel.boundary.analysis')}>
               <AnalysisTab onSend={onSend} aiStatus={aiStatus} />
+              {/* GOAL-20261129-03：时变交通网络子面板（加性区块，独立边界） */}
+              <div className="mt-3">
+                <PanelErrorBoundary label="temporal-network">
+                  <TemporalNetworkPanel sessionId={sessionId ?? undefined} ownerToken={ownerToken ?? undefined} />
+                </PanelErrorBoundary>
+              </div>
             </PanelErrorBoundary>
           )}
           {activeTab === 'data_sources' && (
@@ -476,6 +496,12 @@ export function ContextPanel({
           {activeTab === 'tasks' && (
             <PanelErrorBoundary label={t('panel.boundary.tasks')}>
               <TasksTab sessionId={sessionId} ownerToken={ownerToken} />
+            </PanelErrorBoundary>
+          )}
+          {/* 批量生产工作台（GOAL-20261130-05 WP4b）：预检→提交→监控一体面板。 */}
+          {activeTab === 'batch' && (
+            <PanelErrorBoundary label={t('panel.boundary.batch')}>
+              <BatchRunPanel sessionId={sessionId} ownerToken={ownerToken} />
             </PanelErrorBoundary>
           )}
           {activeTab === 'results' && (
@@ -608,6 +634,12 @@ export function ContextPanel({
         {activeTab === 'analysis' && (
           <PanelErrorBoundary label={t('panel.boundary.analysis')}>
             <AnalysisTab onSend={onSend} aiStatus={aiStatus} />
+            {/* GOAL-20261129-03：时变面板（底部 rail 变体的第二渲染路径） */}
+            <div className="mt-3">
+              <PanelErrorBoundary label="temporal-network">
+                <TemporalNetworkPanel sessionId={sessionId ?? undefined} ownerToken={ownerToken ?? undefined} />
+              </PanelErrorBoundary>
+            </div>
           </PanelErrorBoundary>
         )}
         {/* #463: sessionId/ownerToken are threaded into the Data Sources tab so
@@ -631,6 +663,12 @@ export function ContextPanel({
         {activeTab === 'tasks' && (
           <PanelErrorBoundary label={t('panel.boundary.tasks')}>
             <TasksTab sessionId={sessionId} ownerToken={ownerToken} />
+          </PanelErrorBoundary>
+        )}
+        {/* 批量生产工作台（GOAL-20261130-05 WP4b）：预检→提交→监控一体面板。 */}
+        {activeTab === 'batch' && (
+          <PanelErrorBoundary label={t('panel.boundary.batch')}>
+            <BatchRunPanel sessionId={sessionId} ownerToken={ownerToken} />
           </PanelErrorBoundary>
         )}
         {/* ADR-0142：运维控制台（ops-console-v9）。 */}

@@ -108,12 +108,27 @@
     "locked": "已锁定",
     "font": "字体",
     "fontSize": "字号",
+    "typographyDiagnostics": "排版诊断",
+    "missingGlyphs": "缺字",
+    "fontIssues": "字体问题",
+    "textTruncated": "文字被截断",
+    "legendIncomplete": "图例不完整",
     "legendColumns": "图例列数",
     "align": {
       "left": "左对齐",
       "top": "顶对齐",
       "center-x": "水平居中",
-      "center-y": "垂直居中"
+      "center-y": "垂直居中",
+      "right": "右对齐",
+      "bottom": "底对齐"
+    },
+    "distribute": {
+      "x": "水平等距",
+      "y": "垂直等距"
+    },
+    "zOrder": {
+      "front": "置顶",
+      "back": "置底"
     },
     "status": {
       "idle": "未启用",
@@ -137,7 +152,26 @@
     "exported": "纸面成品已生成",
     "templateDefaultName": "未命名版式模板",
     "templateSaved": "模板已保存",
-    "resetDone": "只清除了纸面版式的页级覆写"
+    "resetDone": "只清除了纸面版式的页级覆写",
+    "snapOn": "吸附开",
+    "snapOff": "吸附关",
+    "overlayHint": "纸面交互层：点击选择、拖动移动、把手缩放、框选多选；方向键微调（Shift 大步长），Esc 取消",
+    "frameAt": "位置",
+    "inspector": "属性",
+    "visible": "可见",
+    "literalText": "文字内容",
+    "bindingText": "绑定文本",
+    "lineHeight": "行距",
+    "alignText": "对齐",
+    "weight": "字重",
+    "mapFit": "地图适配",
+    "undoDraft": "撤销草稿",
+    "redoDraft": "重做草稿",
+    "driftBanner": "已提交版本已被其他作者（或 Agent）更新；你的草稿仍保留，可重套或刷新",
+    "rebase": "以新版本重套我的改动",
+    "rebased": "已把草稿改动套用到新版本",
+    "previewDraft": "预览：草稿（未提交）",
+    "previewCommitted": "预览：已提交"
   },
   "journalLayers": "图层: {names}",
   "journalUndo": "撤销：{label}",
@@ -156,6 +190,8 @@
   "wfErrLoadMoreRuns": "加载更多运行失败",
   "wfErrTimeout": "请求超时，已刷新运行列表（后端可能已创建新运行）",
   "wfErrRejected": "操作被后端拒绝",
+  "wfErrLoadWorkflow": "加载工作流草稿失败",
+  "wfErrSaveWorkflow": "保存工作流草稿失败",
   "recovery": {
     "statusPending": "等待中",
     "statusRunning": "运行中",

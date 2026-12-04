@@ -57,6 +57,41 @@ export function mergeWhereAst(a: WhereAst | undefined, b: WhereAst | undefined):
   return { op: 'and', terms: [a, b] };
 }
 
+/**
+ * 多源 where 平面 and 合成（GOAL-20261130-03：列筛选 × 搜索 × 时间窗）。
+ * 展平嵌套 and 项（服务端 depth≤4 预算内保持浅树）；单项直通；全空 → undefined。
+ */
+export function composeWhereAnd(
+  parts: Array<WhereAst | undefined | null>,
+): WhereAst | undefined {
+  const terms: WhereAst[] = [];
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.op === 'and' && Array.isArray(part.terms)) terms.push(...part.terms);
+    else terms.push(part);
+  }
+  if (!terms.length) return undefined;
+  if (terms.length === 1) return terms[0];
+  return { op: 'and', terms };
+}
+
+/** 服务端 where 预算（feature_pages：terms≤16 / JSON≤2048B）。 */
+export const WHERE_MAX_TERMS = 16;
+export const WHERE_MAX_JSON_BYTES = 2048;
+
+function whereLeafCount(ast: WhereAst): number {
+  if ((ast.op === 'and' || ast.op === 'or') && Array.isArray(ast.terms)) {
+    return ast.terms.reduce<number>((n, term) => n + whereLeafCount(term as WhereAst), 0);
+  }
+  return 1;
+}
+
+/** 合成面预算校验（搜索/列筛选/时窗共用同一权威门）。 */
+export function whereAstWithinBudget(ast: WhereAst): boolean {
+  return whereLeafCount(ast) <= WHERE_MAX_TERMS
+    && new TextEncoder().encode(JSON.stringify(ast)).length <= WHERE_MAX_JSON_BYTES;
+}
+
 /** AST → 服务端 where 参数（JSON 串）。 */
 export function whereParam(ast: WhereAst | undefined): string | undefined {
   return ast ? JSON.stringify(ast) : undefined;

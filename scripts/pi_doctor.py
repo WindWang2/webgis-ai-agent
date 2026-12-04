@@ -42,6 +42,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -372,12 +373,45 @@ def check_surface() -> Report:
             "v4 dump declares no deferred tools — tool_search would find nothing",
             "check pi_surface_for_spawn exposure projection",
         )
+    # goal P5 WP2：strict 卫生观测。strict_ratio = 完整上游拒绝谓词全净工具
+    # 数 / 已注册数（谓词与 test_pi_native_surface 前门闸共享同一实现
+    # pi_strict_hygiene，防漂移）；扫描失败不阻塞域判定（诊断恒可产出）。
+    strict_note = "strict_ratio=unavailable"
+    try:
+        from app.services.chat.pi_strict_hygiene import scan_surface_strict
+
+        scan = scan_surface_strict([t for t in tools if isinstance(t, dict)])
+        strict_note = (
+            f"strict_ratio={scan['clean']}/{scan['total']} "
+            f"({scan['strict_ratio'] * 100:.1f}%)"
+        )
+    except Exception as exc:  # noqa: BLE001
+        strict_note = f"strict_ratio=unavailable ({type(exc).__name__})"
+    # constrained_sampling_enabled：扩展 registerTool 是否声明
+    # constrainedSampling（本波次未设 → false，如实显示）。扩展侧 opt-in
+    # 是后续 PR；落地后本探针自动翻 true。
+    constrained = _probe_constrained_sampling(EXTENSION_PATH)
     return Report(
         "surface", PASS,
         f"{len(tools)} tools; native 7/7; proxy={EXECUTE_PROXY_NAME}; "
         f"abi={'v3' if v3 else 'v2'}; fingerprints={fp_count}; "
-        f"exposure direct={exposure_counts['direct']} deferred={exposure_counts['deferred']}",
+        f"exposure direct={exposure_counts['direct']} "
+        f"deferred={exposure_counts['deferred']}; {strict_note}; "
+        f"constrained_sampling_enabled={str(constrained).lower()}",
     )
+
+
+def _probe_constrained_sampling(extension_path: Path) -> bool:
+    """读扩展源码探测 constrainedSampling 声明（缺失/读不了 → False）。
+
+    registerTool 的 constrainedSampling 字段未设 = 线上 strict:false
+    （resolveJsonSchemaStrictSampling 对无 config 的工具返回 undefined），
+    文件级 grep 与该语义对齐 —— 声明出现即视为已启用。
+    """
+    try:
+        return "constrainedSampling" in extension_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
 
 
 # ── 5. live RPC probe ──────────────────────────────────────────────────────
@@ -487,6 +521,71 @@ process.stderr.write(JSON.stringify(result));
 """
 
 
+#: C25 探针预算（秒）：阻塞式 readline 只能靠子进程出声/退出返回，预算须
+#: 覆盖 node 冷启动 + ~10MiB bundle 加载 + 服务初始化（既有 stub boot 死线
+#: 10s）。取 15s 留余量 —— 重载/冷缓存机上把"慢"误判成"C25 消费破损"是假 FAIL。
+_MODELS_JSON_PROBE_BUDGET_S = 15.0
+
+
+def _probe_models_json_warning(entry: str, extension: Path, td_path: Path) -> tuple[bool, str, list[str]]:
+    """C25（ADR-0307）：坏 models.json → stderr typed 警告可见性探针。
+
+    在临时 agent dir 写入 schema 无效的 models.json（contextWindow 字符串，
+    上游 #12523 的复现形状），启动 rpc-entry（无需 stub LLM——诊断在启动
+    时机落 stderr，先于任何 prompt），有界收集 stderr 后强退。返回
+    (ok, detail, 有界警告行)。
+    """
+    agent_dir = td_path / "diag-broken-models-json"
+    agent_dir.mkdir()
+    (agent_dir / "models.json").write_text(json.dumps({
+        "providers": {"webgis": {
+            "baseUrl": "http://127.0.0.1:9/v1",  # 不可达即可：诊断与 provider 无关
+            "api": "openai-completions", "apiKey": "$NO_KEY",
+            "models": [{"id": "m", "name": "m", "reasoning": False,
+                        "contextWindow": "32000"}],
+        }},
+    }), encoding="utf-8")
+    env = {
+        **os.environ,
+        "PI_CODING_AGENT_DIR": str(agent_dir),
+        "PI_SESSION_DIR": str(agent_dir / "sessions"),
+        "PI_OFFLINE": "1", "PI_SKIP_VERSION_CHECK": "1",
+    }
+    proc = subprocess.Popen(
+        ["node", str(entry), "--mode", "rpc", "--no-session",
+         "--no-builtin-tools", "--extension", str(extension)],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        env=env,
+    )
+    # Watchdog：阻塞式 readline 只能靠子进程出声/退出返回 —— 子进程静默
+    # 挂起时由 watchdog 强杀触发 EOF，保证 doctor 本身不被探针吊死。
+    watchdog = threading.Timer(_MODELS_JSON_PROBE_BUDGET_S, proc.kill)
+    watchdog.start()
+    try:
+        deadline = time.monotonic() + _MODELS_JSON_PROBE_BUDGET_S
+        lines: list[str] = []
+        while time.monotonic() < deadline:
+            raw = proc.stderr.readline()
+            if not raw:
+                break
+            text = raw.decode("utf-8", errors="replace").strip()
+            if text:
+                lines.append(text[:200])
+            if any("models.json error" in ln for ln in lines):
+                break
+    finally:
+        watchdog.cancel()
+        try:
+            proc.kill()
+            proc.wait(timeout=3)
+        except Exception:  # noqa: BLE001
+            pass
+    warning_lines = [ln for ln in lines if "models.json error" in ln]
+    if warning_lines:
+        return True, "warning visible on stderr", warning_lines[:3]
+    return False, f"no models.json warning in {len(lines)} stderr lines", lines[:3]
+
+
 def check_rpc() -> Report:
     from app.services.chat.pi_compat import pi_vendor_identity
     from app.services.chat.pi_native_surface import pi_surface_for_spawn
@@ -555,10 +654,51 @@ def check_rpc() -> Report:
                 "vendor protocol drifted — compare against tests/integration/test_pi_vendor_contract.py",
                 payload,
             )
+
+        # C25（ADR-0307，v1.7.0 #12523）：models.json 诊断可见性探针。
+        # Feature-gated：仅当能力快照判定本 pin 支持（>=v1.7.0）才断言；
+        # 旧 pin 自然跳过（无锚点行为 = 旧态，不算 FAIL）。
+        diag_facts: dict = {}
+        try:
+            from app.services.chat.pi_compat import (
+                PiCapability,
+                capabilities_for_version,
+            )
+
+            caps = capabilities_for_version(
+                ident.observed_version, ident.observed_version_source,
+            )
+            if caps.has(PiCapability.MODELS_JSON_DIAGNOSTICS):
+                diag_ok, diag_detail, models_json_lines = _probe_models_json_warning(
+                    ident.entry_path, EXTENSION_PATH, td_path,
+                )
+                diag_facts["modelsJsonWarning"] = diag_ok
+                diag_facts["modelsJsonStderr"] = models_json_lines
+                if not diag_ok:
+                    problems.append(
+                        "models.json typed warning not visible on stderr "
+                        f"({diag_detail}); C25 consumption broken — on a heavily "
+                        "loaded machine re-run once before concluding"
+                    )
+            else:
+                diag_facts["modelsJsonWarning"] = "skipped_by_capability"
+        except Exception as exc:  # noqa: BLE001 — 诊断探针失败要显式 FAIL，不静默
+            problems.append(f"models.json diagnostics probe error: {exc}")
+
+        if problems:
+            return Report(
+                "rpc", FAIL, "; ".join(problems),
+                "vendor protocol drifted — compare against tests/integration/test_pi_vendor_contract.py",
+                {**payload, **diag_facts},
+            )
         return Report(
             "rpc", PASS,
             f"handshake/turn/settled ok; events: {','.join(payload['eventVocabulary'][:10])}",
-            facts={"events": payload["eventVocabulary"], "stderr": payload.get("stderrHead", "")},
+            facts={
+                "events": payload["eventVocabulary"],
+                "stderr": payload.get("stderrHead", ""),
+                **diag_facts,
+            },
         )
 
 

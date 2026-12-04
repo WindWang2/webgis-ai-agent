@@ -134,7 +134,7 @@ describe("compiler clones artifact windows onto the artifact source", () => {
 describe("mapspec-to-svg consumes artifact source at export zoom", () => {
   it("artifact band: renders artifact features + emits diagnostic", () => {
     const diagnostics: Array<[string, string]> = [];
-    const svg = compileMapSpecToSvg(spec(6), {
+    const svg = compileMapSpecToSvg(spec(6) as unknown as Record<string, unknown>, {
       onDiagnostic: (code: string, detail: string) => diagnostics.push([code, detail]),
     });
     expect(svg).toBeTruthy();
@@ -146,7 +146,7 @@ describe("mapspec-to-svg consumes artifact source at export zoom", () => {
 
   it("raw band: no override, no diagnostic", () => {
     const diagnostics: Array<[string, string]> = [];
-    compileMapSpecToSvg(spec(12), {
+    compileMapSpecToSvg(spec(12) as unknown as Record<string, unknown>, {
       onDiagnostic: (code: string, detail: string) => diagnostics.push([code, detail]),
     });
     expect(diagnostics.some(([code]) => code === "layer_generalized_artifact")).toBe(false);

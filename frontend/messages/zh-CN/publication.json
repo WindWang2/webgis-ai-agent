@@ -102,6 +102,7 @@
     "linkFailed": "链接操作失败",
     "linkRevoked": "链接已撤销",
     "revoked": "发布已撤销",
-    "revokeFailed": "撤销失败"
+    "revokeFailed": "撤销失败",
+    "copy": "复制"
   }
 }

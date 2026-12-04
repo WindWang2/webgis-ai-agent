@@ -23,6 +23,7 @@
   --color-ink-disabled: var(--text-disabled);
   --color-ink-on-accent: var(--text-on-accent);
   --color-status-accent: var(--accent);
+  --color-status-accent-strong: var(--accent-strong);
   --color-status-accent-vivid: var(--accent-vivid);
   --color-status-accent-soft: var(--accent-soft);
   --color-status-accent-border: var(--accent-border);

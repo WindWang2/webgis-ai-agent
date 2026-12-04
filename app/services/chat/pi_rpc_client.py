@@ -35,7 +35,8 @@ import weakref
 from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
-from app.agent_pi_bridge import PiRpcError
+from app.agent_pi_bridge import PiRpcError, PiVendorReportedError
+from app.lib.redaction import scrub_secret_strings
 
 
 class IssuedRequest(NamedTuple):
@@ -98,6 +99,34 @@ def vendor_pi_dir() -> tuple[Path, str]:
 def pi_rpc_entry_candidates(vendor_dir: Path | None = None) -> tuple[Path, ...]:
     base = (vendor_dir or vendor_pi_dir()[0]) / "packages" / "coding-agent" / "dist"
     return (base / "bundle" / "rpc-entry.js", base / "rpc-entry.js")
+
+
+def models_json_entry_with_window(mid: str) -> dict:
+    """spawn ``models.json`` 条目 + descriptor 确证 contextWindow（WP3）。
+
+    此前 vendor 对未知模型一律按默认 128k 窗口跑自动压缩
+    （provider-composer 兜底），与真实模型窗口脱钩；descriptor 确证窗口
+    经 models.json 进 vendor。描述符缺席/异常/非法值 → 不写该键（vendor
+    默认不变，绝不编造）。
+    """
+    from app.services.visual_context.profile import model_catalog_entry
+
+    entry = model_catalog_entry(mid, mid, True)
+    try:
+        from app.services.chat.model_runtime.descriptors import (
+            get_model_descriptor_registry,
+        )
+
+        desc = get_model_descriptor_registry().get(mid)
+        window = getattr(desc, "context_window", None) if desc else None
+        if isinstance(window, int) and 0 < window <= 10_000_000:
+            entry["contextWindow"] = int(window)
+    except Exception:  # noqa: BLE001 — 投影增值，绝不阻断 spawn
+        logger.debug(
+            "[PiRpcClient] contextWindow projection unavailable for %s",
+            mid, exc_info=True,
+        )
+    return entry
 
 
 def resolve_pi_rpc_entry() -> Path:
@@ -255,6 +284,126 @@ def parse_provider_observation(line: "str | bytes") -> Optional[dict]:
     return {"status": status, "retry_after": retry_after}
 
 
+# ── WP3（GOAL-20261128-01，v1.7.0 #12523）：models.json 诊断行分类 ──────────
+#
+# v1.7.0 起 createAgentSessionServices() 把无效 models.json 作为
+# {type:"warning", message:"models.json error: ..."} 推入 runtime diagnostics；
+# RPC 模式经 writeDiagnosticsToStderr 在**启动与 session rebind 两个时机**
+# 落 stderr（main.ts startupDiagnostics + rpc-mode setRebindSession；stdout
+# 永远只走 RPC 协议）。行前缀仍是 v1.6.0 的 `Warning: {message}` /
+# `Error: {message}`（diagnostics-stderr.ts），新增的只是这条 message。
+# 整条多行诊断交给一次 console.error，到 stderr 后**按行到达**：首行带前缀与
+# `models.json error:` 锚点，续行（typebox 条目 `- <path>: <msg>`、
+# `File: <path>`）无锚点 —— 只存在于环内。
+# contextWindow 等类型错误在上游 schema 校验层检出（model-config.ts，
+# v1.6.1→v1.7.0 零 diff）——变化的是"报出来"不是"检出"。
+#
+# 分类是**纯函数**：只钉上游有事实锚点的行形态（models.json 诊断首行）；
+# 其余 vendor 诊断不发明子类。severity 直接取前缀（warning ≠ fatal：vendor
+# 只对 type:"error" 才 exit(1)，宿主不得把 warning 升级为致命，也不得吞掉）。
+#
+# **原始 stderr 行与锚点行自由文本都不出进程**（GOAL-20261128-01 R1-P1-1 /
+# R2-P3-1）：环是 worker 进程级累计状态（PI_BRIDGE_POOL_SIZE 默认 1 —— 所有
+# 会话共用一个 worker），含他会话 turn 的 provider 观测行与扩展文本；而锚点行
+# 自由文本形态不可预期（Node JSON.parse 的报错会内嵌 ~20 字符**源码片段**，
+# 可带出 models.json 里的字面值）。API 面只暴露 typed_projection()：封闭词表
+# category + 按形态校验的 typebox 条目 + 正则提取的 token + 常量；全文留在
+# 进程内（停机日志 / `[PiStderrDiagnostic]` WARNING 日志）。provider 失败的
+# 权威视图在路由健康表（GOAL-20261127-01），不在此重复。
+_MODELS_JSON_ERROR_RE = re.compile(r"^(Error|Warning): models\.json error:( .*)?$")
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+
+#: category 封闭词表 → 上游字面锚点（model-config.ts load() 的三种失败 +
+#: model-runtime.ts getError() 的两类附加来源）。顺序即优先级；全部不中 →
+#: "unknown"（诚实未知，不猜）。前四类均在真实 rpc-entry 上复现（前三类见
+#: 契约车道）；availability_refresh 仅源码锚定（model-runtime.ts:519）。
+_MODELS_JSON_CATEGORY_ANCHORS: "tuple[tuple[str, re.Pattern[str]], ...]" = (
+    ("schema_invalid", re.compile(r"^Invalid models\.json schema:")),
+    ("parse_error", re.compile(r"^Failed to parse models\.json:")),
+    ("load_error", re.compile(r"^Failed to load models\.json:")),
+    ("provider_composition", re.compile(r'^Provider "')),
+    ("availability_refresh", re.compile(r"^Availability refresh: ")),
+)
+MODELS_JSON_CATEGORIES = tuple(
+    name for name, _ in _MODELS_JSON_CATEGORY_ANCHORS
+) + ("unknown",)
+
+#: 使会话模型无法成立的配置失败类别（宿主 models.json 单 provider）：vendor
+#: 对这类配置下的**每个** prompt 都是确定性拒绝，"重试无用"为真。另两类
+#: （availability_refresh / unknown）下配置文件可能合法 —— 一次瞬态拒绝
+#: （压缩进行中 / "Agent is already processing" / 扩展 input handler 抛错 /
+#: OAuth 网络不可用）不得据此被判成确定性的配置错误（review R3-P3-1）。
+MODELS_JSON_PROMPT_BLOCKING_CATEGORIES = frozenset({
+    "schema_invalid", "parse_error", "load_error", "provider_composition",
+})
+
+#: typebox 条目形态（上游格式串 ``  - ${formatValidationPath(error)}:
+#: ${error.message}``，model-config.ts:197）：path 是 instancePath 的 ``.``
+#: 连接串 —— 无空白、无冒号。只有 schema_invalid 类的块接纳条目。
+_TYPEBOX_ITEM_RE = re.compile(r"^- (?P<path>[^\s:]{1,200}): (?P<message>\S.*)$")
+#: 锚点行自由文本里允许出面的 token（只投影匹配到的那一小段，其余丢弃）。
+_PARSE_POSITION_RES = (
+    re.compile(r"\(line (?P<line>\d+) column (?P<column>\d+)\)"),
+    re.compile(r"\bat position (?P<position>\d+)"),
+)
+_ERRNO_CODE_RE = re.compile(r"\bE[A-Z]{2,11}\b")
+_COMPOSITION_PROVIDER_RE = re.compile(r'^Provider "(?P<provider>[A-Za-z0-9_.-]{1,64})"')
+
+
+def _redact_for_api(text: str) -> str:
+    """typed 投影出进程前的末道净化：URL 整体替换（私有 baseUrl 与查询串
+    不出面）+ 仓内唯一权威的秘密形态净化（app/lib/redaction，ADR-0262）。"""
+    return scrub_secret_strings(_URL_RE.sub("<url>", text))
+
+
+def _anchor_tokens(category: str, text: str) -> list[str]:
+    """锚点行自由文本 → 允许出面的 token（匹配不到即空；其余文本丢弃）。"""
+    tokens: list[str] = []
+    if category == "parse_error":
+        for pattern in _PARSE_POSITION_RES:
+            match = pattern.search(text)
+            if match:
+                tokens.append(
+                    "at " + " ".join(f"{k} {v}" for k, v in match.groupdict().items())
+                )
+    elif category == "load_error":
+        match = _ERRNO_CODE_RE.search(text)
+        if match:
+            tokens.append(f"errno {match.group(0)}")
+    elif category == "provider_composition":
+        match = _COMPOSITION_PROVIDER_RE.match(text)
+        if match:
+            tokens.append(f"provider {match.group('provider')}")
+    return tokens
+
+
+def classify_stderr_diagnostic(line: "str | bytes") -> Optional[dict]:
+    """stderr 行 → models.json 诊断锚点的 typed 分类，或 None（非锚点行）。
+
+    返回 ``{"kind": "models_config_diagnostic", "category": <封闭词表
+    MODELS_JSON_CATEGORIES>, "severity": "warning"|"error", "text": <锚点后
+    ≤200 字符>}``。``text`` 只供进程内派生 token，**绝不直接出面**（见模块
+    注释）。本函数只做分类与长度截断，不承担脱敏。
+    """
+    if isinstance(line, bytes):
+        line = line.decode("utf-8", errors="replace")
+    plain = _ANSI_ESCAPE_RE.sub("", line).strip()
+    match = _MODELS_JSON_ERROR_RE.match(plain)
+    if match is None:
+        return None
+    text = (match.group(2) or "").strip()[:200]
+    category = next(
+        (name for name, anchor in _MODELS_JSON_CATEGORY_ANCHORS if anchor.match(text)),
+        "unknown",
+    )
+    return {
+        "kind": "models_config_diagnostic",
+        "category": category,
+        "severity": "warning" if match.group(1) == "Warning" else "error",
+        "text": text,
+    }
+
+
 # ── Config (CONFIG-04: env-tunable with safe defaults) ──────────────────────
 
 def _env_float(name: str, default: float) -> float:
@@ -363,8 +512,83 @@ class PiStderrDiagnostics:
         del self._lines[:-self._max_lines]
         self._total += 1
 
+    #: models.json 诊断块投影的 detail 上限（typebox 条目 + token + File 行合计）。
+    MODELS_CONFIG_MAX_DETAIL = 8
+
     def snapshot(self) -> dict:
         return {"total_lines": self._total, "recent": list(self._lines)}
+
+    def typed_projection(self) -> dict:
+        """API-safe typed projection (WP3，GOAL-20261128-01) — no raw lines.
+
+        从环内**已脱敏**的存储行派生（无第二状态），词表封闭：
+
+        - ``window_lines``：环内非空行数（ANSI 剥离后；≤ MAX_LINES）；
+        - ``vendor_diagnostic_lines``：其中 ``Error: `` / ``Warning: `` 前缀的
+          vendor 诊断行数 —— **只计数**（文本不出进程）；
+        - ``models_config``：**最后一条** models.json 诊断的 typed 块
+          ``{category, severity, detail[, detail_truncated]}``（无则缺席）。
+
+        块内**没有自由文本通道**：category 是封闭词表（上游字面锚点）；detail
+        只含 ①锚点行里正则提取的 token（解析位置 / errno / provider id），
+        ②schema_invalid 块里按 ``- <path>: <msg>`` 形态校验的 typebox 条目，
+        ③常量 ``File: <path>``。其余任何行（下一条诊断、扩展 stderr、多源错误
+        的自由文本）都终止块，不进投影。锚点行自由文本与原始环只留在进程内
+        （停机日志 / ``[PiStderrDiagnostic]`` WARNING 日志）。
+        """
+        plain_lines = [
+            plain
+            for plain in (
+                _ANSI_ESCAPE_RE.sub("", stored).strip() for stored in self._lines
+            )
+            if plain
+        ]
+        vendor_diagnostic_lines = 0
+        last_anchor: int | None = None
+        for idx, plain in enumerate(plain_lines):
+            if not is_stderr_diagnostic_line(plain):
+                continue
+            vendor_diagnostic_lines += 1
+            if classify_stderr_diagnostic(plain) is not None:
+                last_anchor = idx
+        projection: dict = {
+            "window_lines": len(plain_lines),
+            "vendor_diagnostic_lines": vendor_diagnostic_lines,
+        }
+        if last_anchor is not None:
+            projection["models_config"] = self._models_config_block(plain_lines, last_anchor)
+        return projection
+
+    def _models_config_block(self, plain_lines: list[str], start: int) -> dict:
+        anchor = classify_stderr_diagnostic(plain_lines[start])
+        if anchor is None:  # defensive: caller passes a classified index
+            return {}
+        detail = _anchor_tokens(anchor["category"], anchor["text"])
+        truncated = False
+        for candidate in plain_lines[start + 1:]:
+            item: Optional[str] = None
+            if candidate.startswith("File: "):
+                item = "File: <path>"  # 常量：路径文本不出面
+            elif anchor["category"] == "schema_invalid":
+                typebox = _TYPEBOX_ITEM_RE.match(candidate)
+                if typebox:
+                    item = _redact_for_api(
+                        f"- {typebox.group('path')}: {typebox.group('message')}"
+                    )
+            if item is None:  # 下一条诊断 / 非续行形态 → 块结束
+                break
+            if len(detail) >= self.MODELS_CONFIG_MAX_DETAIL:
+                truncated = True
+                continue
+            detail.append(item)
+        block: dict = {
+            "category": anchor["category"],
+            "severity": anchor["severity"],
+            "detail": detail,
+        }
+        if truncated:
+            block["detail_truncated"] = True
+        return block
 
     def __len__(self) -> int:
         return len(self._lines)
@@ -553,6 +777,11 @@ class PiRpcClient:
         # （reader finally 里与 flag 一起 set 的 event，这里与 flag 一起 clear）。
         self._process_died = False
         self._process_died_event.clear()
+        # ADR-0301 D5 / GOAL-20261128-01：stderr 诊断环按**代**归属 —— respawn
+        # 即新环：stop() 的 "this generation" 对账名副其实；typed 投影里的
+        # models.json 配置诊断也不会跨代残留，把新一代的传输失败误判成上一代
+        # 的配置错误（_prompt_send_failure 以环内有无配置块为证据）。
+        self._stderr_diagnostics = PiStderrDiagnostics()
         # G36（ADR-0291）：spawn 代计数（vision gate 的 get_state 缓存锚点；
         # 每次 respawn 自增，目录核对按新代重做）。
         # G37：新 spawn = 新运行代（respawn 后 vendor 会话/模型全部回到
@@ -575,7 +804,10 @@ class PiRpcClient:
         # 实测暴露的既有竞态）。
         _proc = self._process
         self._reader_task = asyncio.create_task(self._read_responses(_proc))
-        self._stderr_task = asyncio.create_task(self._read_stderr(_proc))
+        # stderr 读循环绑定本代环对象（环在本次 start() 开头换新）。
+        self._stderr_task = asyncio.create_task(
+            self._read_stderr(_proc, ring=self._stderr_diagnostics)
+        )
 
         # Yield to let the reader task start (avoid race where _send_request writes
         # to stdin before the reader is ready to consume the response).
@@ -688,8 +920,8 @@ class PiRpcClient:
             # 时给模型条目加性补 input/inputLimits（Pi 目录省略 input 默认
             # text-only）。spawn 锚点记录声明结果：此后描述符换代 → 与锚点
             # 不一致 → 送图前拒绝（V11），文本不受影响。
+            # model_catalog_entry 经模块级 models_json_entry_with_window 消费。
             from app.services.visual_context.profile import (
-                model_catalog_entry,
                 model_entry_declares_image,
             )
 
@@ -712,7 +944,7 @@ class PiRpcClient:
             # vision 模型时，Pi 侧目录也必须声明 image input；非 vision 项
             # 保持 Pi 默认 text-only。
             _model_entries = [
-                model_catalog_entry(mid, mid, True) for mid in catalog_model_ids
+                models_json_entry_with_window(mid) for mid in catalog_model_ids
             ]
             _model_entry = _model_entries[0]
             self.spawn_model_id = llm_model
@@ -895,10 +1127,19 @@ class PiRpcClient:
                 pass
             self._stderr_task = None
 
-    async def _read_stderr(self, proc: Optional[subprocess.Popen] = None) -> None:
+    async def _read_stderr(
+        self,
+        proc: Optional[subprocess.Popen] = None,
+        *,
+        ring: Optional[PiStderrDiagnostics] = None,
+    ) -> None:
         """Read and log stderr lines from Pi subprocess to prevent OS pipe deadlock.
 
-        G37（世代钉扎）：与 _read_responses 同款 —— 只读自己代际的 stderr。
+        G37（世代钉扎）：与 _read_responses 同款 —— 只读自己代际的 stderr，
+        并把行记进**本代的环对象**（``ring``）：环按 spawn 代重置，lazy
+        respawn 不先 stop() 旧读循环，旧进程 EOF 前的迟到行若在记录时才取
+        ``self._stderr_diagnostics``，会落进新环、成为配置诊断的伪证据
+        （review R3-P3-2）。未显式传入时取当前环（单测与旧调用形态）。
 
         v1.6.0 起 RPC 模式 rebind 后运行时诊断经 ``writeDiagnosticsToStderr``
         写 stderr（vendor/packages/coding-agent/src/modes/diagnostics-stderr.ts：
@@ -911,6 +1152,7 @@ class PiRpcClient:
         """
         if proc is None:
             proc = self._process
+        ring = ring if ring is not None else self._stderr_diagnostics
         try:
             while proc and proc.stderr:
                 line = await asyncio.get_running_loop().run_in_executor(None, proc.stderr.readline)
@@ -921,7 +1163,7 @@ class PiRpcClient:
                     # 二进制管道 → bytes；诊断匹配/日志前先解码（errors=replace
                     # 保证坏字节不炸读循环）。
                     text = line.decode("utf-8", errors="replace") if isinstance(line, bytes) else line
-                    self._stderr_diagnostics.record(text)
+                    ring.record(text)
                     # WP2：结构化 provider 观测行 → 注入 sink（消费方为桥，
                     # 回写路由健康表）。解析失败/非观测行零开销直通。
                     _obs = parse_provider_observation(text)
@@ -1093,7 +1335,12 @@ class PiRpcClient:
             if response.get("success"):
                 future.set_result(response.get("data"))
             else:
-                future.set_exception(PiRpcError(response.get("error", "Unknown error")))
+                # vendor 进程存活并以 success:false 明确拒绝 —— 与宿主侧传输/
+                # 进程失败（下方各处 raise PiRpcError）区分为子类；既有
+                # `except PiRpcError` 处理全部照旧。
+                future.set_exception(
+                    PiVendorReportedError(response.get("error", "Unknown error"))
+                )
 
     def _fail_all_pending(self, reason: str) -> None:
         """审计 AGENT-05：Pi 退出时主动 fail 所有 pending future。"""

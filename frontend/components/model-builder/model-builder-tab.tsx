@@ -38,11 +38,15 @@ import {
   runModelInstance,
   updateModel,
   validateModel,
+  validateDraftExecution,
   ModelAuthoringApiError,
   type ModelCapabilities,
   type ModelDraft,
   type ModelFinding,
+  type DraftExecutionValidationResult,
 } from '@/lib/api/model-authoring';
+import { getSessionIdentity } from '@/lib/store/session-identity';
+import { TracePromotionPanel } from './trace-promotion-panel';
 import {
   canConnect,
   findFreeSpot,
@@ -65,6 +69,9 @@ import { ModelCanvas, type ConnectRequest } from './model-canvas';
 import { NodePalette, type PaletteAddPayload } from './node-palette';
 import { NodePropsPanel } from './node-props-panel';
 import { FindingsPanel, type PublishChange } from './findings-panel';
+// 批量生产工作台入口（GOAL-20261130-05 WP4b）：toolbar 一个入口按钮 + 内嵌
+// 折叠区（面板本体在 components/batch/batch-run-panel.tsx，独立 ns 文案）。
+import { BatchRunPanel } from '@/components/batch/batch-run-panel';
 
 const TOOLBTN =
   'rounded-sm border border-edge-subtle bg-surface-raised px-2 py-1 text-meta text-ink hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50';
@@ -94,6 +101,8 @@ function emptyDocument(name: string): ModelDocument {
 
 export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) {
   const t = useT('modelBuilder');
+  // 批量运行入口的文案走 batchRuns ns（入口按钮属于批量生产工作台词表）。
+  const batchT = useT('batchRuns');
   const projectId = useHudStore((s) => s.activeProjectId);
 
   /* ── 能力目录（一次性 fetch + 手动重试） ── */
@@ -195,6 +204,8 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
         setSelectedNode(null);
         setFindings([]);
         setValid(null);
+        setExecutionValidation(null);
+        setExecutionValidationError(null);
         setPublishedVersion(null);
         setInstanceId(null);
         setRunBindings({});
@@ -265,6 +276,45 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
     }
   };
 
+  /* ── 成功轨迹草稿的动态验证（不发布） ── */
+  const [validationLevel, setValidationLevel] = useState<'original_replay' | 'transfer'>('original_replay');
+  const [bindingText, setBindingText] = useState('{}');
+  const [validationParamText, setValidationParamText] = useState('{}');
+  const [executionValidation, setExecutionValidation] = useState<DraftExecutionValidationResult | null>(null);
+  const [executionValidating, setExecutionValidating] = useState(false);
+  const [executionValidationError, setExecutionValidationError] = useState<string | null>(null);
+
+  const doValidateExecution = async () => {
+    if (!projectId || !activeSlug || dirty) return;
+    const sessionId = getSessionIdentity().sessionId;
+    if (!sessionId) {
+      setExecutionValidationError(t('promotion.noSession'));
+      return;
+    }
+    setExecutionValidating(true);
+    setExecutionValidationError(null);
+    try {
+      const input_bindings = JSON.parse(bindingText) as Record<string, string>;
+      const param_values = JSON.parse(validationParamText) as Record<string, unknown>;
+      const out = await validateDraftExecution(
+        projectId,
+        activeSlug,
+        { session_id: sessionId, level: validationLevel, input_bindings, param_values },
+        { ownerToken },
+      );
+      setExecutionValidation(out);
+      if (out.ok) await refreshDraft();
+    } catch (err) {
+      setExecutionValidationError(
+        t('promotion.validationFailed', {
+          code: err instanceof ModelAuthoringApiError ? err.code : err instanceof Error ? err.message : String(err),
+        }),
+      );
+    } finally {
+      setExecutionValidating(false);
+    }
+  };
+
   /* ── 运行链：instantiate → run → 有界轮询 ── */
   const [instanceId, setInstanceId] = useState<string | null>(null);
   const [runBindings, setRunBindings] = useState<Record<string, { ok: boolean; code: string; bound_ref?: string }>>({});
@@ -313,6 +363,9 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
       );
     }
   };
+
+  /* ── 批量运行入口（GOAL-20261130-05 WP4b）：toolbar 按钮 + 折叠区 ── */
+  const [batchOpen, setBatchOpen] = useState(false);
 
   /* ── 撤销/恢复（WorkbenchCommand 快照对；拖动 layout 不进栈） ── */
   const { canUndo, canRedo, undo, redo } = useUndoRedo();
@@ -586,6 +639,12 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
 
   const runStatus = instance?.status ?? null;
   const statusKey = runStatus ? instanceStatusI18nKey(runStatus) : '';
+  const evidenceReady = doc?.source.kind !== 'successful_trace' || Boolean(
+    doc.evidence
+    && doc.evidence.model_fingerprint === fingerprint
+    && (doc.evidence.validation_level === 'original_replay' || doc.evidence.validation_level === 'transfer')
+    && doc.evidence.validation_receipt,
+  );
 
   /* ── 渲染 ── */
   if (!projectId) {
@@ -665,6 +724,14 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
         </div>
       )}
       {draftError && <InlineNotice variant="error">{t('errors.loadFailed', { detail: draftError })}</InlineNotice>}
+      <TracePromotionPanel
+        projectId={projectId}
+        ownerToken={ownerToken}
+        onCreated={(draft) => {
+          setDrafts((prev) => [draft, ...prev.filter((item) => item.model_slug !== draft.model_slug)]);
+          setActiveSlug(draft.model_slug);
+        }}
+      />
       {notice && (
         <div data-testid="builder-notice">
           <InlineNotice variant={notice.variant}>
@@ -737,7 +804,25 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
             >
               {runPhase === 'instantiating' ? t('run.instantiating') : runPhase === 'starting' ? t('run.starting') : t('toolbar.run')}
             </button>
+            {/* GOAL-20261130-05 WP4b：批量生产工作台入口（参数化批量运行）。 */}
+            <button
+              type="button"
+              data-testid="batch-run-entry"
+              onClick={() => setBatchOpen((v) => !v)}
+              aria-expanded={batchOpen}
+              title={batchOpen ? batchT('entry.closeAria') : batchT('entry.openAria')}
+              className={TOOLBTN}
+            >
+              {batchT('entry.batchRun')}
+            </button>
           </div>
+
+          {/* 批量生产工作台折叠区：面板本体自带 预检→确认→提交→监控 全链路。 */}
+          {batchOpen && (
+            <div data-testid="batch-run-section" className="rounded-sm border border-edge-subtle p-2">
+              <BatchRunPanel ownerToken={ownerToken} />
+            </div>
+          )}
 
           {/* 三区：目录 / 画布+属性+发现 */}
           <div className="flex min-h-0 gap-2">
@@ -786,10 +871,61 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
                 publishing={publishing}
                 publishedVersion={publishedVersion}
                 publishError={publishError}
+                publishDisabledReason={evidenceReady ? undefined : t('promotion.publishNeedsReceipt')}
                 onValidate={doValidate}
                 onPublish={doPublish}
                 onJumpToNode={setSelectedNode}
               />
+              {doc.source.kind === 'successful_trace' && (
+                <section className="space-y-2 rounded-sm border border-edge-subtle p-2" data-testid="draft-validation-panel">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <label className="text-meta text-ink" htmlFor="validation-level">{t('promotion.validationLevel')}</label>
+                    <select
+                      id="validation-level"
+                      className="rounded-sm border border-edge-subtle bg-surface-raised px-1 py-1 text-meta text-ink"
+                      value={validationLevel}
+                      onChange={(e) => setValidationLevel(e.target.value as 'original_replay' | 'transfer')}
+                    >
+                      <option value="original_replay">{t('promotion.levels.original_replay')}</option>
+                      <option value="transfer">{t('promotion.levels.transfer')}</option>
+                    </select>
+                    <button
+                      type="button"
+                      data-testid="validate-execution-btn"
+                      className={TOOLBTN}
+                      disabled={executionValidating || dirty}
+                      onClick={doValidateExecution}
+                    >
+                      {executionValidating ? t('promotion.validating') : t('promotion.validateExecution')}
+                    </button>
+                  </div>
+                  <label className="block text-meta text-ink">
+                    {t('promotion.inputBindings')}
+                    <textarea
+                      className="mt-1 min-h-16 w-full rounded-sm border border-edge-subtle bg-surface-raised p-1 font-mono text-micro text-ink"
+                      value={bindingText}
+                      onChange={(e) => setBindingText(e.target.value)}
+                    />
+                  </label>
+                  <label className="block text-meta text-ink">
+                    {t('promotion.paramValues')}
+                    <textarea
+                      className="mt-1 min-h-16 w-full rounded-sm border border-edge-subtle bg-surface-raised p-1 font-mono text-micro text-ink"
+                      value={validationParamText}
+                      onChange={(e) => setValidationParamText(e.target.value)}
+                    />
+                  </label>
+                  {executionValidationError && <InlineNotice variant="error">{executionValidationError}</InlineNotice>}
+                  {executionValidation && (
+                    <InlineNotice variant={executionValidation.ok ? 'success' : 'error'}>
+                      {t('promotion.validationResult', {
+                        status: executionValidation.run.status === 'succeeded' ? t('promotion.statusSucceeded') : t('promotion.statusFailed'),
+                        receipt: executionValidation.validation_receipt.slice(0, 12),
+                      })}
+                    </InlineNotice>
+                  )}
+                </section>
+              )}
               {/* 运行态条 */}
               {instance && (
                 <div data-testid="run-status">

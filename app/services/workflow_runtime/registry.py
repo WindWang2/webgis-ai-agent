@@ -21,6 +21,13 @@ logger = logging.getLogger(__name__)
 PKG_DRAFT = "draft"
 PKG_PUBLISHED = "published"
 PKG_DEPRECATED = "deprecated"
+VALIDATION_PACKAGE_PREFIX = "umodel_validation_"
+VALIDATION_PACKAGE_MARKER = "__validation__"
+
+
+def is_validation_package(package_id: str) -> bool:
+    return str(package_id or "").startswith(VALIDATION_PACKAGE_PREFIX) \
+        and VALIDATION_PACKAGE_MARKER in str(package_id or "")
 
 
 class PackageConflict(Exception):
@@ -80,7 +87,7 @@ class PackageRegistry:
     def register(
         self, package: Any, *, owner_scope: str,
         environment_fingerprint: str = "", project_id: str = "",
-        org_id: Optional[str] = None,
+        org_id: Optional[str] = None, allow_validation: bool = False,
     ) -> PackageRecord:
         """注册（draft）；同 (id, version) 指纹相同幂等，不同抛冲突。
 
@@ -91,6 +98,8 @@ class PackageRegistry:
 
         if len(owner_scope) > 40:
             raise ValueError("owner_scope exceeds40 characters")
+        if is_validation_package(package.package_id) and not allow_validation:
+            raise ValueError("validation package namespace is private")
 
         with self._factory() as db:
             if not org_id:
@@ -108,6 +117,7 @@ class PackageRegistry:
                 WorkflowPackageRow.owner_scope == owner_scope[:40],
                 WorkflowPackageRow.package_id == package.package_id,
                 WorkflowPackageRow.version == package.version,
+                WorkflowPackageRow.project_id == (project_id or "")[:255],
             ).first()
             if existing is not None:
                 if existing.fingerprint != package.fingerprint:
@@ -129,7 +139,7 @@ class PackageRegistry:
                 status=PKG_DRAFT,
                 owner_scope=owner_scope[:40],
                 org_id=str(org_id)[:255],
-                project_id=(project_id or "")[:255] or None,
+                project_id=(project_id or "")[:255],
                 created_at=_utcnow(),
             )
             db.add(row)
@@ -141,6 +151,7 @@ class PackageRegistry:
                     WorkflowPackageRow.owner_scope == owner_scope[:40],
                     WorkflowPackageRow.package_id == package.package_id,
                     WorkflowPackageRow.version == package.version,
+                    WorkflowPackageRow.project_id == (project_id or "")[:255],
                 ).first()
                 if existing is not None and existing.fingerprint == package.fingerprint:
                     return _row_to_dict(existing)
@@ -151,12 +162,19 @@ class PackageRegistry:
 
     def publish(
         self, package_id: str, version: str, *, owner_scope: str,
+        project_id: Optional[str] = None,
     ) -> PackageRecord | None:
         """draft → published（幂等；已 published 原样返回）。"""
         from app.models.db_model import WorkflowPackageRow
 
         if len(owner_scope) > 40:
             raise ValueError("owner_scope exceeds40 characters")
+        if is_validation_package(package_id):
+            return None
+        project_filter = (
+            WorkflowPackageRow.project_id == (project_id or "")[:255]
+            if project_id is not None else sa.true()
+        )
 
         try:
             with self._factory() as db:
@@ -167,6 +185,7 @@ class PackageRegistry:
                         WorkflowPackageRow.version == version,
                         WorkflowPackageRow.owner_scope == owner_scope,
                         WorkflowPackageRow.status.in_((PKG_DRAFT, PKG_PUBLISHED)),
+                        project_filter,
                     )
                     .values(status=PKG_PUBLISHED, published_at=_utcnow())
                 )
@@ -177,28 +196,99 @@ class PackageRegistry:
                     WorkflowPackageRow.package_id == package_id,
                     WorkflowPackageRow.version == version,
                     WorkflowPackageRow.owner_scope == owner_scope,
+                    project_filter,
                 ).first()
                 return _row_to_dict(row) if row is not None else None
         except OperationalError:
             logger.warning("[WorkflowRuntime] publish db busy", exc_info=True)
             return None
 
+    def deprecate(
+        self, package_id: str, version: str, *, owner_scope: str,
+        project_id: Optional[str] = None,
+    ) -> PackageRecord | None:
+        """published → deprecated（D6，GOAL-20261130-01；幂等；不可逆）。
+
+        PKG_DEPRECATED 词表自 #2277 起就绪但无专职入口 —— 本方法是该词表
+        的最小服务面（append-only，不改 register/publish/resolve 语义）：
+
+        - 仅 **published** 行可弃用（draft 未发布即弃用 = 直接删草稿，既有
+          语义；已 deprecated = 幂等原样返回）；
+        - 不存在（或 owner 不符）→ None（typed 层据实拒绝，不伪造成功）；
+        - ``resolve(require_published=True)`` 天然跳过 deprecated（含显式
+          version 分支 —— D6 修正后同语义）；不可逆：无 undeprecate，同 id
+          新版本发布即可绕行（semver 前进）。
+        """
+        from app.models.db_model import WorkflowPackageRow
+
+        if len(owner_scope) > 40:
+            raise ValueError("owner_scope exceeds40 characters")
+        project_filter = (
+            WorkflowPackageRow.project_id == (project_id or "")[:255]
+            if project_id is not None else sa.true()
+        )
+
+        try:
+            with self._factory() as db:
+                db.execute(
+                    sa.update(WorkflowPackageRow)
+                    .where(
+                        WorkflowPackageRow.package_id == package_id,
+                        WorkflowPackageRow.version == version,
+                        WorkflowPackageRow.owner_scope == owner_scope,
+                        WorkflowPackageRow.status == PKG_PUBLISHED,
+                        project_filter,
+                    )
+                    .values(status=PKG_DEPRECATED)
+                )
+                db.commit()
+                row = db.query(WorkflowPackageRow).filter(
+                    WorkflowPackageRow.package_id == package_id,
+                    WorkflowPackageRow.version == version,
+                    WorkflowPackageRow.owner_scope == owner_scope,
+                    project_filter,
+                ).first()
+                # F7（R1-B）：rowcount==0 时回读 —— 并发竞窗下败者见到的
+                # 是"已被他人弃用"，返回该行（service 层凭自身前置状态检查
+                # 区分首次翻转与并发幂等），而不是 typed DEPRECATE_FAILED
+                # 误报。仍不存在/owner 不符 → None（按实拒绝）。
+                if row is not None and row.status == PKG_DEPRECATED:
+                    return _row_to_dict(row)
+                return None
+        except OperationalError:
+            logger.warning("[WorkflowRuntime] deprecate db busy", exc_info=True)
+            return None
+
     def resolve(
         self, package_id: str, *, owner_scope: str,
         version: str = "", require_published: bool = False,
+        allow_validation: bool = False, project_id: Optional[str] = None,
     ) -> PackageRecord | None:
-        """解析包行（version 缺省 = 最新发布版 → 最新 draft）。"""
+        """解析包行（version 缺省 = 最新发布版 → 最新 draft）。
+
+        D6（GOAL-20261130-01）：``require_published=True`` 且**显式 version**
+        时同样执行 published 状态过滤 —— 此前状态过滤只挂在无 version 分支
+        （``elif``），显式弃用版本会绕过检查被解析出来。破坏性语义变更面：
+        显式 version + require_published 的既有调用方若曾依赖「弃用版本仍可
+        解析」，现在得到 None（typed MODEL_NOT_PUBLISHED 拒绝）—— 这正是
+        弃用的定义。
+        """
         from app.models.db_model import WorkflowPackageRow
 
+        if is_validation_package(package_id) and not allow_validation:
+            return None
         with self._factory() as db:
             q = db.query(WorkflowPackageRow).filter(
                 WorkflowPackageRow.package_id == package_id,
                 WorkflowPackageRow.owner_scope == owner_scope,
             )
+            if project_id is not None:
+                q = q.filter(
+                    WorkflowPackageRow.project_id == (project_id or "")[:255])
             if version:
                 q = q.filter(WorkflowPackageRow.version == version[:16])
-            elif require_published:
-                q = q.filter(WorkflowPackageRow.status == PKG_PUBLISHED)
+                if require_published:
+                    q = q.filter(WorkflowPackageRow.status == PKG_PUBLISHED)
             rows: List[Any] = q.order_by(
                 WorkflowPackageRow.created_at.desc()).limit(64).all()
             if not rows:
@@ -216,6 +306,13 @@ class PackageRegistry:
                     return parse_semver(r.version) or (0, 0, 0)
 
                 pool = published or rows
+                # D6（GOAL-20261130-01）：require_published 下绝不回落到
+                # 非 published 行（draft/deprecated）—— 全部发布版被弃用时
+                # 结果是 None（typed 拒绝），而不是把弃用行当最新发布版。
+                if require_published:
+                    pool = published
+                if not pool:
+                    return None
                 row = max(pool, key=lambda r: (_semver_key(r), r.created_at))
             out = _row_to_dict(row)
             out["compiled_form"] = dict(row.compiled_form or {})
@@ -223,15 +320,20 @@ class PackageRegistry:
 
     def get_by_fingerprint(
         self, fingerprint: str, *, owner_scope: str,
+        project_id: Optional[str] = None,
     ) -> PackageRecord | None:
         from app.models.db_model import WorkflowPackageRow
 
         with self._factory() as db:
-            row = db.query(WorkflowPackageRow).filter(
+            q = db.query(WorkflowPackageRow).filter(
                 WorkflowPackageRow.fingerprint == fingerprint[:64],
                 WorkflowPackageRow.owner_scope == owner_scope,
-            ).first()
-            if row is None:
+            )
+            if project_id is not None:
+                q = q.filter(
+                    WorkflowPackageRow.project_id == (project_id or "")[:255])
+            row = q.first()
+            if row is None or is_validation_package(row.package_id):
                 return None
             out = _row_to_dict(row)
             out["compiled_form"] = dict(row.compiled_form or {})
@@ -239,26 +341,37 @@ class PackageRegistry:
 
     def list_packages(
         self, *, owner_scope: str, limit: int = 32,
+        project_id: Optional[str] = None,
     ) -> list[PackageRecord]:
         from app.models.db_model import WorkflowPackageRow
 
         with self._factory() as db:
-            rows = db.query(WorkflowPackageRow).filter(
+            q = db.query(WorkflowPackageRow).filter(
                 WorkflowPackageRow.owner_scope == owner_scope,
-            ).order_by(WorkflowPackageRow.created_at.desc()) \
+            )
+            if project_id is not None:
+                q = q.filter(
+                    WorkflowPackageRow.project_id == (project_id or "")[:255])
+            rows = q.order_by(WorkflowPackageRow.created_at.desc()) \
                 .limit(max(1, min(int(limit), 128))).all()
-            return [_row_to_dict(r) for r in rows]
+            return [_row_to_dict(r) for r in rows
+                    if not is_validation_package(r.package_id)]
 
     def list_versions(
         self, package_id: str, *, owner_scope: str,
+        project_id: Optional[str] = None,
     ) -> list[PackageRecord]:
         from app.models.db_model import WorkflowPackageRow
 
         with self._factory() as db:
-            rows = db.query(WorkflowPackageRow).filter(
+            q = db.query(WorkflowPackageRow).filter(
                 WorkflowPackageRow.package_id == package_id,
                 WorkflowPackageRow.owner_scope == owner_scope,
-            ).all()
+            )
+            if project_id is not None:
+                q = q.filter(
+                    WorkflowPackageRow.project_id == (project_id or "")[:255])
+            rows = q.all()
 
             def _key(r: Any) -> tuple:
                 from app.services.gis_harness.workflow_v4.package import (
@@ -267,4 +380,5 @@ class PackageRegistry:
 
                 return parse_semver(r.version) or (0, 0, 0)
 
-            return [_row_to_dict(r) for r in sorted(rows, key=_key)]
+            return [_row_to_dict(r) for r in sorted(rows, key=_key)
+                    if not is_validation_package(r.package_id)]

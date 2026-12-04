@@ -37,6 +37,11 @@ import { useCoordinateOperationsStore } from '@/lib/hooks/use-coordinate-operati
 import { useSearchDrawerStore } from '@/lib/hooks/use-search-drawer';
 import { useUndoHistoryStore } from '@/lib/hooks/use-undo-history';
 import { UndoFlash, UndoHistoryPanel } from '@/components/workbench/undo-history-panel';
+import { PrintLayoutWorkbenchHost } from '@/components/workbench/print-layout-workbench';
+import { ViewHistoryPanel } from '@/components/workbench/view-history-panel';
+import { useViewHistoryPanelStore } from '@/lib/hooks/use-view-history-panel';
+import { QueryViewsPanel } from '@/components/query-views/query-views-panel';
+import { useQueryViewsPanelStore } from '@/lib/hooks/use-query-views-panel';
 import { OnboardingRoot } from '@/components/onboarding/onboarding-root';
 import { HintQueue } from '@/components/onboarding/hint-queue';
 import { useT } from '@/lib/i18n/useT';
@@ -302,6 +307,20 @@ export default function Home() {
         group: tCmd('group.edit'),
         keywords: 'undo history opslog caozuo lishi',
         run: () => useUndoHistoryStore.getState().openPanel(),
+      },
+      {
+        id: 'panel.viewHistory',
+        title: tCmd('viewHistory'),
+        group: tCmd('group.panel'),
+        keywords: 'view history shitu lishi anchor viewport back',
+        run: () => useViewHistoryPanelStore.getState().openPanel(),
+      },
+      {
+        id: 'panel.queryViews',
+        title: tCmd('queryViews'),
+        group: tCmd('group.panel'),
+        keywords: 'query view filter spatial chaxun shitu chaxunshit view',
+        run: () => useQueryViewsPanelStore.getState().openPanel(),
       },
       {
         id: 'tools.queryConsole',
@@ -596,8 +615,14 @@ export default function Home() {
       {/* ADR-0147：跨会话搜索（本地索引 + 跳转恢复；handleSelectSession 内含抽屉关闭语义） */}
       <SearchDrawer onSelectSession={handleSelectSession} />
 
+      {/* G34/GOAL-20261130-04：纸面版式工作台宿主 —— shell 层挂载，
+          避免 context-panel aside 的 transform 层叠陷阱（详见
+          print-layout-workbench.tsx 头注释）。 */}
+      <PrintLayoutWorkbenchHost />
       {/* ADR-0147：操作历史弹层 + 撤销/重做可见反馈 */}
       <UndoHistoryPanel />
+      <ViewHistoryPanel />
+      <QueryViewsPanel />
       <UndoFlash />
 
       {/* ADR-0147：首次运行引导 + 上下文提示队列（重看入口在设置 → 系统） */}

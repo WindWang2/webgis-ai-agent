@@ -236,7 +236,8 @@
       "analysis": "Spatial analysis",
       "workflow": "Workflow",
       "explorer": "Data exploration",
-      "atlas_export": "Atlas batch"
+      "atlas_export": "Atlas batch",
+      "batch_production": "Batch production"
     },
     "attemptSuffix": " · attempt {count}",
     "fromStepSuffix": " · from {step}",
@@ -255,7 +256,8 @@
     "atlasDownloadPdf": "Download atlas PDF: {name}",
     "atlasDownloadManifest": "Download reproducible provenance manifest: {name}",
     "importMembers": "Import members (per-member status)",
-    "importRejected": "{p0} rows rejected"
+    "importRejected": "{p0} rows rejected",
+    "batchChildren": "Batch children (per-child status)"
   },
   "studio": {
     "decoration": {

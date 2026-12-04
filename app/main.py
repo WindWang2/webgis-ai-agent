@@ -34,13 +34,14 @@ from app.core.idempotency import IdempotencyMiddleware
 from prometheus_client import Counter
 from app.api.v2 import V1_SUNSET_DATE, build_v2_router
 from app.core.rate_limiter import get_rate_limiter
-from app.api.routes import health, map, chat, layer, report, task, upload, knowledge, ws, config, explorer, auth as auth_routes, static as static_routes, pi_tools, templates, raster as raster_routes, metrics, project as project_routes, data_fabric, jobs as jobs_routes, local_data, mapspec_mutations, interaction_events as interaction_events_routes, analysis_graph as analysis_graph_routes, geocompute as geocompute_routes, workflow_resume as workflow_resume_routes, lakehouse as lakehouse_routes, workflow_runtime as workflow_runtime_routes, feature_edits as feature_edits_routes, model_authoring as model_authoring_routes
+from app.api.routes import health, map, chat, layer, report, task, upload, knowledge, ws, config, explorer, auth as auth_routes, static as static_routes, pi_tools, templates, raster as raster_routes, metrics, project as project_routes, data_fabric, jobs as jobs_routes, local_data, mapspec_mutations, interaction_events as interaction_events_routes, analysis_graph as analysis_graph_routes, geocompute as geocompute_routes, workflow_resume as workflow_resume_routes, lakehouse as lakehouse_routes, workflow_runtime as workflow_runtime_routes, feature_edits as feature_edits_routes, model_authoring as model_authoring_routes, workflow_compiler as workflow_compiler_routes  # noqa: E501
 from app.api.routes import atlas_jobs as atlas_jobs_routes  # noqa: E402  # 批量图册发布
 from app.api.routes import skill_jobs as skill_job_routes  # noqa: E402  # G30 技能作业工作台
 from app.api.routes import mission_runtime as mission_runtime_routes  # noqa: E402  # ADR-0197
 from app.api.routes import map_operations as map_operations_routes  # noqa: E402  # ADR-0278
 from app.api.routes import display_confirmation as display_confirmation_routes  # noqa: E402  # ADR-0278
 from app.api.routes import situation_views as situation_views_routes  # noqa: E402  # ADR-0285
+from app.api.routes import view_history as view_history_routes  # noqa: E402  # GOAL-20261128-04
 from app.api.routes import project_runtime as project_runtime_routes  # noqa: E402  # ADR-0226
 from app.api.routes import project_data_refresh as project_data_refresh_routes  # noqa: E402  # G10
 from app.api.routes import project_knowledge as project_knowledge_routes  # noqa: E402
@@ -59,6 +60,7 @@ from app.api.routes import ws_collab
 from app.api.routes import review_proposals
 from app.api.routes import visual_context  # G36 视觉上下文证据（ADR-0291）
 from app.api.routes import visual_repairs
+from app.api.routes import cartography_acceptance  # GOAL-20261128-03 成图验收投影（只读）
 from app.api.routes import extensions_marketplace as extensions_marketplace_routes
 from app.api.routes import lakehouse_datasets as lakehouse_datasets_routes
 # V9 data-lifecycle（ADR-0140）：质量规则引擎 / 统一生命周期策略 —— 新增路由
@@ -70,6 +72,7 @@ from app.api.routes import topology_workbench as topology_workbench_routes  # no
 from app.api.routes import field_compute as field_compute_routes  # noqa: E402
 from app.api.routes import raster_sampling as raster_sampling_routes  # noqa: E402
 from app.api.routes import survey_sampling as survey_sampling_routes  # noqa: E402  # GOAL-20261127-03 概率抽样调查
+from app.api.routes import cube_window as cube_window_routes  # noqa: E402  # GOAL-20261129-05 cube 活窗口视口交付
 from app.api.routes import georeferencing as georeferencing_routes  # noqa: E402
 from app.api.routes import data_lifecycle as data_lifecycle_routes
 from app.api.routes import template_versions as template_versions_routes
@@ -883,6 +886,9 @@ app = FastAPI(
     lifespan=lifespan,
     docs_url="/docs" if not settings.is_production() else None,
     redoc_url="/redoc" if not settings.is_production() else None,
+    # F-SEC-04：生产同时关闭机器可读 schema（此前仅关 /docs /redoc，
+    # /openapi.json 仍可匿名下载完整路径与鉴权说明）。
+    openapi_url="/openapi.json" if not settings.is_production() else None,
 )
 
 app.add_exception_handler(Exception, global_exception_handler)
@@ -1034,7 +1040,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.window = window_seconds
 
     async def dispatch(self, request: Request, call_next):
-        if request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):
+        # F-SEC-04：不再豁免 /openapi.json（生产已关闭该端点；非生产也应计入限流）。
+        if request.url.path.startswith(("/docs", "/redoc")):
             return await call_next(request)
 
         path = request.url.path
@@ -1262,9 +1269,19 @@ from app.api.routes import moving_object as moving_object_routes  # noqa: E402
 app.include_router(moving_object_routes.router, prefix="/api/v1", tags=["AI对话"])
 app.include_router(interaction_events_routes.router, prefix="/api/v1", tags=["AI对话"])  # ADR-0227 Interaction IR V1
 app.include_router(situation_views_routes.router, prefix="/api/v1", tags=["AI对话"])  # ADR-0285 situation/turn-chain 只读视图
+app.include_router(view_history_routes.router, prefix="/api/v1", tags=["AI对话"])  # GOAL-20261128-04 视图历史只读投影/锚点/受控恢复
+# GOAL-20261129-02 可复用空间查询视图（预览/CRUD/差异/物化/上图；与 Pi 工具同服务面）
+from app.api.routes import spatial_query_views as spatial_query_views_routes  # noqa: E402
+app.include_router(spatial_query_views_routes.router, prefix="/api/v1", tags=["AI对话"])
 # G05：情境化多方案候选工作台（scenario_harness 只读/采纳面 —— 与 Pi 工具同链）
 from app.api.routes import scenario_harness as scenario_harness_routes  # noqa: E402
 app.include_router(scenario_harness_routes.router, prefix="/api/v1", tags=["AI对话"])
+# GOAL-20261201-06：情境化多地图对比（候选只读预览 / 受约束 ref / 场景同步 —— 与 Pi 工具同链）
+from app.api.routes import map_comparison as map_comparison_routes  # noqa: E402
+app.include_router(map_comparison_routes.router, prefix="/api/v1", tags=["AI对话"])
+# GOAL-20261201-06：比较场景同步 / 命名现场 / 历史只读投影（与 Pi 工具同链）
+from app.api.routes import map_comparison_scene as map_comparison_scene_routes  # noqa: E402
+app.include_router(map_comparison_scene_routes.router, prefix="/api/v1", tags=["AI对话"])
 app.include_router(feature_edits_routes.router, prefix="/api/v1", tags=["AI对话"])  # /goal 03 feature editing
 # G32：持久要素变更提案与冲突审阅（agent 起草 / owner 审阅批准 / 真实提交桥）。
 from app.api.routes import feature_proposals as feature_proposals_routes  # noqa: E402
@@ -1278,6 +1295,8 @@ app.include_router(display_confirmation_routes.router, prefix="/api/v1", tags=["
 app.include_router(review_proposals.router, prefix="/api/v1", tags=["审查会签"])
 # F15（ADR-0263）：user-approved visual repair + 截图 ref-only 通道。
 app.include_router(visual_repairs.router, prefix="/api/v1", tags=["AI对话"])
+# GOAL-20261128-03：证据绑定的成图验收投影/预检/产物实测（只读面）。
+app.include_router(cartography_acceptance.router, prefix="/api/v1", tags=["AI对话"])
 # G36（ADR-0291）：视觉上下文证据受权入口（当前图/局部/参考图 → Pi 原生 images）。
 app.include_router(visual_context.router, prefix="/api/v1", tags=["AI对话"])
 app.include_router(workflow_resume_routes.router, prefix="/api/v1", tags=["AI对话"])
@@ -1290,6 +1309,9 @@ app.include_router(jobs_routes.router, prefix="/api/v1", tags=["任务管理"])
 # G30：可执行技能作业工作台（目录/prepare/start/运行回看/预设）。
 app.include_router(skill_job_routes.router, prefix="/api/v1", tags=["技能作业"])
 app.include_router(atlas_jobs_routes.router, prefix="/api/v1", tags=["地图制图"])
+# GOAL-20261130-05（ADR-0313）：有界参数批次生产（plan 零写/submit 幂等/child 分页）
+from app.api.routes import batch_runs as batch_runs_routes  # noqa: E402
+app.include_router(batch_runs_routes.router, prefix="/api/v1", tags=["批量生产"])
 # 04 线（GOAL-20261127-04）：交互式只读地图发布（作者面 UI/Pi 共用 service；
 # 读者面匿名 + share_code + 限流 —— 本产品唯一新增只读读者入口）
 from app.api.routes import publications as publication_routes  # noqa: E402
@@ -1312,6 +1334,10 @@ app.include_router(raster_routes.router, prefix="/api/v1", tags=["栅格图层"]
 app.include_router(project_routes.router, prefix="/api/v1", tags=["项目工作区"])
 # V9 data-lifecycle（ADR-0140）：质量规则引擎（P1）/ 统一生命周期策略（P3）。
 app.include_router(data_quality_routes.router, prefix="/api/v1", tags=["数据质量 V9"])
+# GOAL-20261201-02：会话级统一数据就绪投影（UI 与 Agent 工具同源同口径）。
+from app.api.routes import dataset_readiness as dataset_readiness_routes  # noqa: E402
+
+app.include_router(dataset_readiness_routes.router, prefix="/api/v1", tags=["数据就绪"])
 app.include_router(data_lifecycle_routes.router, prefix="/api/v1", tags=["数据生命周期 V9"])
 app.include_router(template_versions_routes.router, prefix="/api/v1", tags=["地图制图模板 V9（版本化）"])
 app.include_router(composition_template_assets_routes.router, prefix="/api/v1", tags=["组合模板资产（G04）"])
@@ -1321,9 +1347,11 @@ app.include_router(selection_handles_routes.router, prefix="/api/v1", tags=["图
 app.include_router(topology_workbench_routes.router, prefix="/api/v1", tags=["跨图层拓扑工作台 G31"])
 app.include_router(lakehouse_routes.router, prefix="/api/v1", tags=["Lakehouse / 空间数据湖仓"])
 app.include_router(lakehouse_datasets_routes.router, prefix="/api/v1", tags=["Lakehouse / 数据集版本（V8）"])
+app.include_router(cube_window_routes.router, prefix="/api/v1", tags=["Cube 活窗口（GOAL-20261129-05）"])
 app.include_router(extensions_marketplace_routes.router, prefix="/api/v1", tags=["Extension Marketplace / 扩展市场（只读）"])
 app.include_router(geocompute_routes.router, prefix="/api/v1", tags=["GeoCompute / 执行平面"])
 app.include_router(workflow_runtime_routes.router, prefix="/api/v1", tags=["Workflow Runtime V5"])
+app.include_router(workflow_compiler_routes.router, prefix="/api/v1", tags=["Workflow Compiler（会话轨迹 → 工作流草稿）"])  # ADR-0317
 app.include_router(model_authoring_routes.router, prefix="/api/v1", tags=["Model Authoring / 模型构建器"])
 app.include_router(mission_runtime_routes.router, prefix="/api/v1", tags=["Mission Runtime"])
 app.include_router(project_runtime_routes.router, prefix="/api/v1", tags=["Project Runtime"])  # ADR-0226
@@ -1351,6 +1379,11 @@ from app.api.routes import project_exchange as project_exchange_routes  # noqa: 
 
 app.include_router(project_exchange_routes.router, prefix="/api/v1", tags=["Project Exchange / 工程包交换"])
 app.include_router(project_exchange_routes.exchange_sub, prefix="/api/v1", tags=["Project Exchange / 工程包交换"])
+# GOAL-20261130-02：生成文件目录 v2（分页/过滤/detail/票据/批量收取；
+# 与 #2289 旧端点并行，旧契约字节不变）。
+from app.api.routes import generated_files as generated_files_routes  # noqa: E402
+
+app.include_router(generated_files_routes.router, prefix="/api/v1", tags=["生成文件目录 (GOAL-20261130-02)"])
 app.include_router(pi_tools.router, tags=["PI工具"])
 app.include_router(pi_interactions_routes.router, prefix="/api/v1", tags=["AI对话"])  # G29 运行中交互用户面
 app.include_router(pi_interactions_routes.pi_router, tags=["PI工具"])  # G29 扩展回调面（bridge secret）
@@ -1373,3 +1406,10 @@ app.include_router(static_routes.router, prefix="/api/v1", tags=["静态文件"]
 # G35：时序地图动画媒体交付（能力/计划/提交/查询/取消/成果）。
 app.include_router(temporal_media_routes.router, prefix="/api/v1",
                    tags=["时序媒体交付 (G35)"])
+
+# F-SEC-01：按 docs/dev/endpoint-scope-matrix.csv 把写 scope 挂到路由依赖，
+# 使 viewer 无法调用 projects:write / gis:write / lakehouse:write /
+# geocompute:submit。须在全部 include_router 之后执行。
+from app.core.scopes import apply_declared_write_scopes
+
+apply_declared_write_scopes(app)

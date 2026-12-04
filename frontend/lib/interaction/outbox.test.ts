@@ -138,6 +138,31 @@ describe('interaction outbox · 批量与合并', () => {
     expect(h.fetchCalls[0].body.events[0].client_seq).toBe(3);
   });
 
+  it('GOAL-20261128-04：viewport 合并键含 provenance —— user 与 agent/restore 落定互不覆盖', async () => {
+    const h = createHarness();
+    // 同 kind 同会话：user settle → restore settle → agent settle → user settle
+    // 合并只发生在**同 origin** 内：最终 3 条（user 最新 / restore / agent）。
+    const withOrigin = (seq: number, origin: string) => {
+      const e = event(seq, 'viewport_settled');
+      (e.payload as Record<string, unknown>)['origin'] = origin;
+      return e;
+    };
+    h.outbox.enqueue(withOrigin(1, 'user'));
+    h.outbox.enqueue(withOrigin(2, 'restore'));
+    h.outbox.enqueue(withOrigin(3, 'agent'));
+    h.outbox.enqueue(withOrigin(4, 'user')); // 只替换 seq 1（同 user 键）
+    await h.advance(500);
+    expect(h.fetchCalls.length).toBe(1);
+    const sent = h.fetchCalls[0].body.events;
+    expect(sent).toHaveLength(3);
+    const byOrigin = Object.fromEntries(
+      sent.map((e: { payload: Record<string, unknown>; client_seq: number }) => [e.payload['origin'], e.client_seq]),
+    );
+    expect(byOrigin['user']).toBe(4);   // 同 origin 内最新胜出
+    expect(byOrigin['restore']).toBe(2); // restore 事实未被覆盖
+    expect(byOrigin['agent']).toBe(3);   // agent 事实未被覆盖
+  });
+
   it('队列上界溢出丢最旧（bounded）', async () => {
     const h = createHarness({ maxQueue: 4, debounceMs: 10_000 });
     for (let i = 1; i <= 6; i += 1) h.outbox.enqueue(event(i));

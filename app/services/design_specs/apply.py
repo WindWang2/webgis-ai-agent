@@ -71,6 +71,49 @@ def _method_of(layer: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _print_typography_ops(
+    print_layout: Dict[str, Any], typography: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    """Design-spec typography → 既有纸面 ``set_typography`` 操作。
+
+    设计规范只有 title/base 两档；纸面组件保留各自身份。标题使用
+    ``title_size_pt``，其余文字组件使用 ``base_size_pt``，字体族统一映射为
+    受控 ``font_id``。地图槽/示意图/分组不是文字组件，不生成伪操作。
+    """
+    text_kinds = {
+        "title", "subtitle", "legend", "scale_bar", "north_arrow",
+        "attribution", "disclosure", "text_block", "page_number", "toc",
+    }
+    components = [
+        component for component in (print_layout.get("components") or [])
+        if isinstance(component, dict) and component.get("kind") in text_kinds
+    ]
+    title_ids = [str(c["id"]) for c in components if c.get("kind") == "title" and c.get("id")]
+    base_ids = [
+        str(c["id"]) for c in components
+        if c.get("kind") != "title" and c.get("id")
+    ]
+    font_id = typography.get("font_resource")
+    title_size = typography.get("title_size_pt")
+    base_size = typography.get("base_size_pt")
+    ops: List[Dict[str, Any]] = []
+    for component_ids, size in ((title_ids, title_size), (base_ids, base_size)):
+        if not component_ids:
+            continue
+        patch: Dict[str, Any] = {}
+        if font_id:
+            patch["font_id"] = font_id
+        if size is not None:
+            patch["size_pt"] = size
+        if patch:
+            ops.append({
+                "op": "set_typography",
+                "component_ids": component_ids,
+                "typography": patch,
+            })
+    return ops
+
+
 def build_apply_plan(
     spec_payload: Dict[str, Any],
     document: Dict[str, Any],
@@ -178,16 +221,15 @@ def build_apply_plan(
     output = spec_payload.get("output") or {}
     if print_layout:
         ops: List[Dict[str, Any]] = []
-        if typography.get("font_resource") and _LOCK_TYPOGRAPHY not in effective_locks:
-            ops.append({
-                "op": "set_typography",
-                "typography": {
-                    "font_family": typography.get("font_resource"),
-                    "title_size_pt": typography.get("title_size_pt"),
-                    "base_size_pt": typography.get("base_size_pt"),
-                },
-            })
-        elif typography.get("font_resource"):
+        if typography and _LOCK_TYPOGRAPHY not in effective_locks:
+            typography_ops = _print_typography_ops(print_layout, typography)
+            ops.extend(typography_ops)
+            if (typography.get("font_resource") or typography.get("title_size_pt")
+                    or typography.get("base_size_pt")) and not typography_ops:
+                disclosures.append(
+                    "纸面版式没有可应用排版的文字组件；typography 未写入"
+                )
+        elif typography:
             skipped_locked.append({
                 "layer_id": "*", "field": "typography",
                 "reason": "typography locked（纸面字体不改写）",
@@ -290,6 +332,25 @@ async def dry_run_apply(
                 "error": str(exc)[:200],
             })
     plan["style_previews"] = previews
+    if plan["layout_ops"]:
+        from app.services.print_layout_authoring import service as print_layout_service
+
+        try:
+            plan["layout_preview"] = await print_layout_service.propose(
+                str(session_id),
+                {
+                    "operations": plan["layout_ops"],
+                    "dpi": int((spec_payload.get("output") or {}).get("dpi") or 300),
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 —— 预览失败如实披露，不伪装可应用
+            plan["layout_preview"] = {
+                "success": False,
+                "status": "blocked",
+                "code": "PRINT_LAYOUT_PREVIEW_FAILED",
+                "message": str(exc)[:200],
+                "committed": False,
+            }
     plan["session_id"] = str(session_id)[:80]
     return plan
 
@@ -305,9 +366,10 @@ async def apply_design_spec(
     actor: str = "design_spec_apply",
     owner_token: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """真实应用：逐层 CAS 提交 + 组件 ensure CAS；返回逐项回执。
+    """真实应用：逐层 CAS 提交 + 组件 ensure CAS + 纸面 CAS；返回逐项回执。
 
-    语义如实：样式逐层各自 CAS（一次一层）；组件 ensure 一笔 CAS。
+    语义如实：样式逐层各自 CAS（一次一层）；组件 ensure 一笔 CAS；
+    typography/paper 经既有 print-layout authoring 服务一笔 CAS。
     任一单项失败 → 该项 ``failed`` 回执，其余继续（分批语义，不宣称原子）。
     """
     from app.services.gis_world_state import apply_gis_mutation
@@ -405,6 +467,50 @@ async def apply_design_spec(
             items.append({
                 "kind": "component",
                 "component_type": ensure["component_type"],
+                "status": "failed",
+                "error": str(exc)[:200],
+            })
+
+    # 3) 纸面轴：一次既有 print-layout CAS；失败不伪装为已应用。
+    if plan["layout_ops"]:
+        from app.services.print_layout_authoring import service as print_layout_service
+
+        try:
+            receipt = await print_layout_service.apply(
+                str(session_id),
+                {
+                    "operations": plan["layout_ops"],
+                    "dpi": int((spec_payload.get("output") or {}).get("dpi") or 300),
+                },
+                expected_revision=revision,
+                origin=origin,
+                actor=actor,
+            )
+            code = str(receipt.get("code") or "")
+            if receipt.get("committed"):
+                status = "committed"
+            elif code.upper() == "SUPERSEDED":
+                status = "superseded"
+            else:
+                status = "failed"
+            new_revision = receipt.get("mutation_revision")
+            items.append({
+                "kind": "layout",
+                "status": status,
+                "revision": new_revision,
+                "changes": receipt.get("changes") or [],
+                "skipped_locked": receipt.get("skipped_locked") or [],
+                "issues": receipt.get("issues") or [],
+                "code": code,
+                "error": None if status == "committed" else str(
+                    receipt.get("message") or code or "print layout apply failed"
+                )[:200],
+            })
+            if status == "committed" and isinstance(new_revision, int):
+                revision = new_revision
+        except Exception as exc:  # noqa: BLE001 —— 单项失败如实记录，不伪装成功
+            items.append({
+                "kind": "layout",
                 "status": "failed",
                 "error": str(exc)[:200],
             })

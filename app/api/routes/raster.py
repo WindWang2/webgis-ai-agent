@@ -28,8 +28,10 @@ from fastapi.responses import FileResponse
 from app.core.auth import get_current_user_optional
 from app.core.signing import (
     RASTER_URL_TTL_S,
+    raster_capability_path,
     signed_raster_query,
     verify_signature,
+    _lookup_raster_owner_token,
 )
 from app.services.auth_history_bridge import verify_session_owner
 from app.core.database import get_async_db
@@ -82,7 +84,13 @@ async def get_raster_png(
   if user_id == "anonymous":
     user_id = None
   signed_path = f"/api/v1/sessions/{session_id}/raster/{raster_id}.png"
-  if not (exp and sig and verify_signature(signed_path, exp, sig)):
+  # F-SEC-05：验签使用与签发相同的 owner 绑定；owner_token 轮换后旧 URL 失效。
+  # bind_export=False：capability path 已自行构造，避免导出路径逻辑误伤。
+  bound_path = raster_capability_path(
+      signed_path,
+      owner_token=_lookup_raster_owner_token(signed_path),
+  )
+  if not (exp and sig and verify_signature(bound_path, exp, sig, bind_export=False)):
     await verify_session_owner(
         db, session_id, user_id=user_id, owner_token=owner_token or token
     )

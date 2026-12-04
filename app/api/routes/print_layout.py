@@ -9,9 +9,10 @@
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
 from app.core.auth import get_current_user_optional
 from pydantic import BaseModel, Field
@@ -37,11 +38,13 @@ def _raise(payload: Dict[str, Any]) -> None:
         return
     code = str(payload.get("code") or "PRINT_LAYOUT_FAILED")
     status = 503 if code in ("SOURCE_UNAVAILABLE", "PNG_RENDERER_UNAVAILABLE",
-                             "VECTOR_PDF_UNAVAILABLE") else 409 if code in (
+                             "PNG_RENDERER_BUSY", "VECTOR_PDF_UNAVAILABLE") else 409 if code in (
         "SUPERSEDED", "MISSING_EXPECTED_REVISION", "PRINT_LAYOUT_LOCKED_COMPONENT",
         "MUTATION_REJECTED") else 422 if code.startswith("PRINT_LAYOUT") or code in (
         "INVALID_PROPOSAL", "ATLAS_PLAN_FAILED", "UNSUPPORTED_FORMAT",
-        "TEXT_OVERFLOW_BLOCKED", "PRINT_LEGEND_INCOMPLETE") else 400
+        "TEXT_OVERFLOW_BLOCKED", "PRINT_LEGEND_INCOMPLETE",
+        "PNG_PIXEL_BUDGET_EXCEEDED", "PNG_SVG_BUDGET_EXCEEDED",
+        "PNG_FILE_BUDGET_EXCEEDED") else 400
     raise HTTPException(status_code=status, detail=payload)
 
 
@@ -64,12 +67,31 @@ class PreviewBody(_SessionBody):
     page_id: str = Field(default="", max_length=128)
     dpi: int = Field(default=300, ge=72, le=600)
     include_svg: bool = True
+    # WP3 additive：只读草稿预览（服务端零持久化；回执 plan_source=draft）。
+    plan: Optional[Dict[str, Any]] = None
 
 
 class ExportBody(_SessionBody):
     format: str = Field(default="pdf", pattern="^(pdf|svg|png)$")
     dpi: int = Field(default=300, ge=72, le=600)
     page_id: str = Field(default="", max_length=128)
+
+
+class AuthorContextBody(_SessionBody):
+    """WP3：UI 发布的纸面编辑现场（有界；Agent 只读，不能写）。"""
+
+    page_id: str = Field(default="", max_length=128)
+    selected_ids: List[str] = Field(default_factory=list, max_length=32)
+    revision_seen: int = Field(default=0, ge=0)
+    draft_dirty: bool = False
+    # UI 每次发布递增；乱序旧包不得覆盖新现场。缺省保持旧客户端兼容。
+    sequence: Optional[int] = Field(default=None, ge=0)
+
+
+class AuthorContextClearBody(BaseModel):
+    """DELETE 可选 body：UI 关闭前已发布的最高序号。"""
+
+    sequence: Optional[int] = Field(default=None, ge=0)
 
 
 class TemplateBody(_SessionBody):
@@ -94,6 +116,50 @@ async def _call(coro: Any) -> Any:
         return await coro
     except PrintLayoutServiceError as ex:
         _raise(ex.to_dict())
+
+
+def _verified_session_id(session_id: str, conv: Conversation, *,
+                         code: str = "AUTHOR_CONTEXT_SESSION_MISMATCH") -> str:
+    """返回所有权守卫已核验的 query session，拒绝任何旁路身份。"""
+    verified = str(getattr(conv, "id", session_id))
+    if verified != session_id:
+        raise HTTPException(status_code=422, detail={
+            "success": False,
+            "code": code,
+            "message": "session_id does not match the verified session",
+        })
+    return verified
+
+
+def _verified_body_session(body_session_id: str, session_id: str,
+                           conv: Conversation, *,
+                           code: str = "PRINT_LAYOUT_SESSION_MISMATCH") -> str:
+    """POST 身份只认已验证 query session；body 仅作一致性断言。"""
+    verified = _verified_session_id(session_id, conv, code=code)
+    if body_session_id != verified:
+        raise HTTPException(status_code=422, detail={
+            "success": False,
+            "code": code,
+            "message": "body session_id does not match the verified session",
+        })
+    return verified
+
+
+async def _disconnect_event(request: Request) -> tuple[asyncio.Event, asyncio.Task]:
+    """把 HTTP 客户端断开映射为服务端取消信号（渲染后持久化前复核）。"""
+    event = asyncio.Event()
+
+    async def watch() -> None:
+        while not event.is_set():
+            try:
+                if await request.is_disconnected():
+                    event.set()
+                    return
+            except Exception:  # noqa: BLE001 — 观察失败不阻断正常请求
+                return
+            await asyncio.sleep(0.1)
+
+    return event, asyncio.create_task(watch())
 
 
 @router.get("/capabilities", response_model=PrintLayoutCapabilitiesResponse)
@@ -135,21 +201,25 @@ async def pages(
 @router.post("/propose", response_model=PrintLayoutProposalReceipt)
 async def propose(
     body: ProposeBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
 ):
-    return await _call(service.propose(body.session_id, body.model_dump()))
+    verified = _verified_body_session(body.session_id, session_id, conv)
+    return await _call(service.propose(verified, body.model_dump()))
 
 
 @router.post("/apply", response_model=PrintLayoutProposalReceipt)
 async def apply(
     body: ApplyBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
 ):
+    verified = _verified_body_session(body.session_id, session_id, conv)
     payload = body.model_dump()
     result = await _call(service.apply(
-        body.session_id, payload,
+        verified, payload,
         expected_revision=body.expected_revision, origin="user",
         actor="ui:print-layout-workbench"))
     _raise(result)
@@ -158,48 +228,119 @@ async def apply(
 
 @router.post("/preview", response_model=PrintLayoutPreviewResponse)
 async def preview(
+    request: Request,
     body: PreviewBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
 ):
-    result = await _call(service.preview(
-        body.session_id, page_id=body.page_id, dpi=body.dpi,
-        include_svg=body.include_svg))
-    _raise(result)
-    return result
+    verified = _verified_body_session(body.session_id, session_id, conv)
+    cancel_event, watcher = await _disconnect_event(request)
+    try:
+        result = await _call(service.preview(
+            verified, page_id=body.page_id, dpi=body.dpi,
+            include_svg=body.include_svg, plan_override=body.plan,
+            cancel_event=cancel_event))
+        _raise(result)
+        return result
+    finally:
+        watcher.cancel()
 
 
 @router.post("/export", response_model=PrintLayoutExportResponse)
 async def export(
+    request: Request,
     body: ExportBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     user: Any = Depends(get_current_user_optional),
     conv: Conversation = Depends(require_owned_session),
 ):
+    verified = _verified_body_session(body.session_id, session_id, conv)
     # F7（评审）：透传调用者身份 —— 符号资产冻结解析按属主 scope（此前
     # 回落匿名 → 属主 DB 资产在版式导出中 symbol_asset_unavailable）。
     from app.core.auth import actor_ids
 
     user_id, org_id = actor_ids(user if isinstance(user, dict) else None)
-    result = await _call(service.submit_export(
-        body.session_id, fmt=body.format, dpi=body.dpi, page_id=body.page_id,
-        asset_identity={
-            "user_id": user_id or None,
-            "org_id": org_id,
-            "role": user.get("role") if isinstance(user, dict) else None,
-        }))
-    _raise(result)
-    return result
+    cancel_event, watcher = await _disconnect_event(request)
+    try:
+        result = await _call(service.submit_export(
+            verified, fmt=body.format, dpi=body.dpi, page_id=body.page_id,
+            cancel_event=cancel_event,
+            asset_identity={
+                "user_id": user_id or None,
+                "org_id": org_id,
+                "role": user.get("role") if isinstance(user, dict) else None,
+            }))
+        _raise(result)
+        return result
+    finally:
+        watcher.cancel()
+
+
+@router.post("/author-context")
+async def publish_author_context(
+    body: AuthorContextBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
+    owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
+    conv: Conversation = Depends(require_owned_session),
+):
+    """UI 显式发布编辑现场（选择/页/草稿存在性）。
+
+    只进进程内有界注册表，供 inspect / Pi 工具 / situation 投影读取；
+    不持久化、不进 MapSpec、Agent 无写入口。body.session_id 必须与
+    已通过所有权守卫的 query session 一致，禁止跨会话注入编辑现场。
+    """
+    from app.services.print_layout_authoring import author_context
+
+    verified_session_id = _verified_body_session(
+        body.session_id, session_id, conv,
+        code="AUTHOR_CONTEXT_SESSION_MISMATCH")
+    try:
+        return author_context.publish(verified_session_id, {
+            "page_id": body.page_id,
+            "selected_ids": body.selected_ids,
+            "revision_seen": body.revision_seen,
+            "draft_dirty": body.draft_dirty,
+            "sequence": body.sequence,
+        })
+    except author_context.AuthorContextError as ex:
+        raise HTTPException(status_code=422, detail={
+            "success": False, "code": ex.code, "message": ex.message}) from ex
+
+
+@router.delete("/author-context")
+async def clear_author_context(
+    session_id: str = Query(..., min_length=1, max_length=128),
+    sequence: Optional[int] = None,
+    body: Optional[AuthorContextClearBody] = None,
+    owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
+    conv: Conversation = Depends(require_owned_session),
+):
+    from app.services.print_layout_authoring import author_context
+
+    body_sequence = body.sequence if body is not None else None
+    if sequence is not None and body_sequence is not None and sequence != body_sequence:
+        raise HTTPException(status_code=422, detail={
+            "success": False,
+            "code": "AUTHOR_CONTEXT_SEQUENCE_MISMATCH",
+            "message": "query and body sequence disagree",
+        })
+    highest = body_sequence if body_sequence is not None else sequence
+    return author_context.clear(
+        _verified_session_id(session_id, conv), sequence=highest)
 
 
 @router.post("/templates", response_model=PrintLayoutProposalReceipt)
 async def templates(
     body: TemplateBody,
+    session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
 ):
+    verified = _verified_body_session(body.session_id, session_id, conv)
     proposal = {k: v for k, v in body.model_dump().items()
                 if v is not None and k not in ("session_id", "action")}
-    result = await _call(service.templates(body.session_id, body.action, proposal))
+    result = await _call(service.templates(verified, body.action, proposal))
     _raise(result)
     return result

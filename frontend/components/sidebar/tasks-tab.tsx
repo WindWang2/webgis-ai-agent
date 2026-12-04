@@ -41,6 +41,7 @@ const KIND_LABEL_KEYS: Record<string, string> = {
   workflow: 'sidebar.tasks.kinds.workflow',
   explorer: 'sidebar.tasks.kinds.explorer',
   atlas_export: 'sidebar.tasks.kinds.atlas_export',
+  batch_production: 'sidebar.tasks.kinds.batch_production',
 };
 
 /** 图册页级状态徽标色：失败显式红、其余收敛为弱色（不抢任务级状态）。 */
@@ -194,6 +195,28 @@ function JobCard({
                   title={m.error ?? undefined}
                 >
                   {m.status}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* GOAL-20261130-05：批量生产 job 的逐 child 状态（compact chips，≤50 行）。 */}
+      {job.kind === 'batch_production' && job.child_status && job.child_status.length > 0 && (
+        <div className="mt-2 rounded-sm bg-surface-sunken px-2 py-1.5" data-testid={`batch-children-${job.id}`}>
+          <div className="mb-1 text-caption text-ink-secondary">{t('sidebar.tasks.batchChildren')}</div>
+          <ul className="max-h-32 space-y-0.5 overflow-y-auto">
+            {job.child_status.map((c) => (
+              <li key={c.child_key} className="flex items-center justify-between gap-2 text-caption">
+                <span className="truncate text-ink" title={c.error_code ?? undefined}>
+                  {c.child_key}
+                </span>
+                <span
+                  className={`shrink-0 ${atlasPageBadgeClass(c.status)}`}
+                  title={c.error_code ?? undefined}
+                >
+                  {c.status}
                 </span>
               </li>
             ))}

@@ -133,7 +133,14 @@ class SessionRuntimeResponse(BaseModel):
 
     turns = 账本最近 turn（含 attempt 链）；provider_health = 路由健康表
     白名单投影（进程级，无用户内容）；vendor_session_stats = vendor 视角
-    对账块（不可达时 available=false + reason，不伪造）。
+    对账块（不可达时 available=false + reason，不伪造）；
+    vendor_diagnostics = vendor stderr 诊断的 typed 投影（GOAL-20261128-01
+    WP3）：进程级配置诊断，与 provider_health 同属「进程级运营元数据」；
+    ``available=true`` 时含环内行数、vendor 诊断行计数与最后一条 models.json
+    诊断块（``models_config{category, severity, detail}``：category 为封闭词表，
+    detail 只含正则提取的 token、形态校验的 typebox 条目与常量
+    ``File: <path>``），不可达时 available=false + reason。**原始 stderr 行与
+    锚点行自由文本都不出进程**；出面的文本经路径/URL/秘密形态净化。
     """
 
     model_config = ConfigDict(extra="allow")
@@ -144,6 +151,16 @@ class SessionRuntimeResponse(BaseModel):
     budget: Dict[str, Any] = Field(default_factory=dict)
     provider_health: Dict[str, Any] = Field(default_factory=dict)
     vendor_session_stats: Dict[str, Any] = Field(default_factory=dict)
+    vendor_diagnostics: Dict[str, Any] = Field(default_factory=dict)
+    #: GOAL-20261129-01 WP3：续作位置（检查点四态投影）+ token 可见性
+    #: （estimated plan_budget 分列 actual vendor contextUsage）。
+    #: 检查点缺席/存储不可用 → available=false + reason（不伪造）。
+    continuation: Dict[str, Any] = Field(default_factory=dict)
+    #: GOAL-20261130-01 WP5：能力代际状态（**用户级有界投影** —— 只两个闭词
+    #: 表状态词 ``surface_state``/``config_state``，不含指纹、worker 计数、
+    #: 路径；admin 细节在 /metrics/digest 的 pi_capability_epoch 段）。
+    #: 桥缺席 → available=false + reason（不伪造）。
+    capability_epoch: Dict[str, Any] = Field(default_factory=dict)
 
 
 # ── G43 上下文资料视图 ────────────────────────────────────────────────────

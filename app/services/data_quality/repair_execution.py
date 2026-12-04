@@ -222,6 +222,7 @@ def persist_repair_lineage(
     storage_ref: Optional[str] = None,
     source_dataset_id: Optional[str] = None,
     source_dataset_fingerprint: Optional[str] = None,
+    readiness_recheck: Optional[Dict[str, Any]] = None,
 ) -> str:
     """修复输出 → 项目侧 Artifact 行 + 根血缘边（携带 repair_evidence）。
 
@@ -229,11 +230,25 @@ def persist_repair_lineage(
     ``source_dataset_id``/``source_dataset_fingerprint`` 进入血缘；执行
     证据经 ``repair_evidence`` 落在同一条边上。提交语义：本函数提交
     （调用方无每步事务边界）。
+
+    ``readiness_recheck``（WP06，可选）：修复后再验证回执的有界状态
+    （status / after_gate / digest）随 artifact metadata 持久化 ——
+    跨会话可追溯"修复是否真的 resolved"，不落第二本账。
     """
     from app.models.project import Artifact
     from app.services.lineage_service import LineageService
 
     artifact_id = f"art_{uuid.uuid4().hex[:16]}"
+    metadata: Dict[str, Any] = {
+        "repair_plan_id": str(repair_evidence.get("plan_id", ""))[:64]
+    }
+    if readiness_recheck:
+        metadata["readiness_status"] = str(
+            readiness_recheck.get("status", ""))[:32]
+        metadata["readiness_after_gate"] = str(
+            readiness_recheck.get("after_gate", ""))[:16]
+        metadata["readiness_receipt_version"] = str(
+            readiness_recheck.get("version", ""))[:32]
     db.add(
         Artifact(
             id=artifact_id,
@@ -245,7 +260,7 @@ def persist_repair_lineage(
             crs=crs,
             storage_ref=str(storage_ref or content_fingerprint)[:500],
             content_fingerprint=str(content_fingerprint)[:64],
-            metadata_json={"repair_plan_id": str(repair_evidence.get("plan_id", ""))[:64]},
+            metadata_json=metadata,
             created_at=datetime.now(timezone.utc),
         )
     )

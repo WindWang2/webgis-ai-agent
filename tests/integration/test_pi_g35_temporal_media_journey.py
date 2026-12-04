@@ -185,7 +185,6 @@ PROBE_JS_PATH = Path(sys.argv[3])
 WORK = Path(tempfile.mkdtemp(prefix="pi-g35-journey-"))
 sys.path.insert(0, str(REPO_ROOT))
 os.environ["PI_AUTOSTART"] = "false"
-os.environ["GIS_MANIFEST_STRICT"] = "0"
 os.environ["USE_REDIS"] = "false"
 os.environ["WEBGIS_BRIDGE_SECRET"] = "g35-journey-secret"
 os.environ["DATABASE_URL"] = "sqlite:///" + str(WORK / "g35.db")

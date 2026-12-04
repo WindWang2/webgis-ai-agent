@@ -1,8 +1,8 @@
 """#1675: client_ip_from must gate X-Real-IP / X-Forwarded-For on trusted hops.
 
 ``TRUSTED_PROXY_HOPS`` declares how many trusted proxy layers sit in front of
-the app (default 1 = production nginx single hop, which sets
-``X-Real-IP $remote_addr``). When the app is reached directly — exposed
+the app (default 0 = do not trust forwarded headers; production nginx must
+set this to 1 explicitly so ``X-Real-IP $remote_addr`` is trusted). When the app is reached directly — exposed
 uvicorn port, internal service mesh, or an ingress that passes
 ``$http_x_real_ip`` through — every forwarded header is attacker-controlled:
 pre-fix, sending a fresh ``X-Real-IP`` per request rotated every IP-keyed
@@ -38,9 +38,22 @@ def _request(headers: dict, client=("10.0.0.5", 1234)):
 # ── unit: hops semantics ─────────────────────────────────────────────────
 
 
-def test_default_single_hop_trusts_x_real_ip(monkeypatch):
-    """Default (production nginx): X-Real-IP is set from $remote_addr."""
+def test_default_hops_ignore_forged_headers(monkeypatch):
+    """F-SEC-03: default hops=0 does not trust X-Real-IP / XFF."""
     monkeypatch.delenv("TRUSTED_PROXY_HOPS", raising=False)
+    from app.core.client_ip import client_ip_from, _DEFAULT_TRUSTED_PROXY_HOPS
+
+    assert _DEFAULT_TRUSTED_PROXY_HOPS == 0
+    req = _request({
+        "x-real-ip": "203.0.113.9",
+        "x-forwarded-for": "198.51.100.7, 203.0.113.9",
+    })
+    assert client_ip_from(req) == "10.0.0.5"
+
+
+def test_explicit_single_hop_trusts_x_real_ip(monkeypatch):
+    """Confirmed nginx topology: TRUSTED_PROXY_HOPS=1 trusts X-Real-IP."""
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "1")
     from app.core.client_ip import client_ip_from
 
     req = _request({
@@ -50,9 +63,9 @@ def test_default_single_hop_trusts_x_real_ip(monkeypatch):
     assert client_ip_from(req) == "203.0.113.9"
 
 
-def test_default_single_hop_uses_last_xff_hop(monkeypatch):
+def test_explicit_single_hop_uses_last_xff_hop(monkeypatch):
     """No X-Real-IP behind nginx: the appended (last) XFF hop is the peer."""
-    monkeypatch.delenv("TRUSTED_PROXY_HOPS", raising=False)
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "1")
     from app.core.client_ip import client_ip_from
 
     req = _request({"x-forwarded-for": "1.2.3.4, 203.0.113.9"})
@@ -93,14 +106,13 @@ def test_multi_hop_short_xff_chain_falls_back_to_peer(monkeypatch):
     assert client_ip_from(req) == "10.0.0.5"
 
 
-def test_invalid_env_value_falls_back_to_default_single_hop(monkeypatch):
-    """Typo'd TRUSTED_PROXY_HOPS keeps the production default (1) rather than
-    silently collapsing everyone into one shared bucket (0)."""
+def test_invalid_env_value_falls_back_to_untrusted_default(monkeypatch):
+    """Typo'd TRUSTED_PROXY_HOPS falls back to 0 (do not trust headers)."""
     monkeypatch.setenv("TRUSTED_PROXY_HOPS", "not-a-number")
     from app.core.client_ip import client_ip_from
 
     req = _request({"x-real-ip": "203.0.113.9"})
-    assert client_ip_from(req) == "203.0.113.9"
+    assert client_ip_from(req) == "10.0.0.5"
 
 
 def test_no_client_returns_unknown(monkeypatch):

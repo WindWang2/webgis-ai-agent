@@ -1,0 +1,258 @@
+"""P5 WP1：宿主侧决策辅助 classify 传输单元测试。
+
+被测物：``HostDecisionTransport``（provider 适配 + 严格解析）+
+``pi_decision_wiring`` 装配（门控 / kill-switch / 冲突双记 / 失败披露）。
+
+覆盖目标书 6 场景：①门控开+传输可用 → classify 计数 ≥1 且决策字段来自
+classify；②超时 → 回落+披露；③门控关 → 计数 0 且决策与基线相同；
+④输出不合规 → 回落+披露；⑤冲突 → 规则优先且 decision meta 双记；
+⑥kill-switch 生效。另含 2 个解析器纯函数用例（围栏剥离/键位校验）。
+"""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from app.services.chat import pi_decision as pd
+from app.services.chat.pi_decision_assist_transport import (
+    DecisionTransportOutputInvalid,
+    HostDecisionTransport,
+    build_host_transport,
+    kill_switch_engaged,
+    parse_llm_answer,
+)
+from app.services.chat.pi_decision_wiring import (
+    assist_map_request_intent,
+    get_decision_assist,
+    reset_decision_assist,
+)
+from app.services.gis_harness.intent import resolve_map_request_intent
+
+#: 真实查询（test_pi_decision_wiring 实证）：确定性胜者 accessibility_analysis，
+#: 候选含 change_detection（span 已分胜负 → classify 冲突必被闸拒绝）。
+TIE_QUERY = "某区域学校可达性与服务范围变化分析"
+
+_FAKE_CONFIG = SimpleNamespace(
+    base_url="http://llm.local/v1", model="main-model", api_key="sk-test",
+    use_prompt_caching=False, temperature=0.2,
+)
+
+
+def _llm_response(content: str, total_tokens: int = 42) -> dict:
+    return {"choices": [{"message": {"content": content}}],
+            "usage": {"total_tokens": total_tokens}}
+
+
+def _choice_payload(choice: str, confidence: float = 0.9) -> str:
+    import json
+    return json.dumps({"answers": {"task_choice": {
+        "choice": choice, "confidence": confidence}}}, ensure_ascii=False)
+
+
+class _StubLLM:
+    """call_llm 替身：返回预置 content；记录每次收到的 (cfg.model, messages)。"""
+
+    def __init__(self, content: str, *, delay_s: float = 0.0) -> None:
+        self.content = content
+        self.delay_s = delay_s
+        self.calls: list[tuple[str, list[dict[str, str]]]] = []
+
+    async def __call__(self, cfg, messages):
+        import asyncio
+        self.calls.append((cfg.model, list(messages)))
+        if self.delay_s:
+            await asyncio.sleep(self.delay_s)
+        return _llm_response(self.content)
+
+
+def _host_transport(stub: _StubLLM, *, timeout_s: float = 2.0) -> HostDecisionTransport:
+    return HostDecisionTransport(
+        timeout_s=timeout_s, call_fn=stub, config_fn=lambda: _FAKE_CONFIG)
+
+
+def _assist(transport) -> pd.DecisionAssist:
+    return pd.DecisionAssist(transport, enabled=True, model_ref="stub/classifier")
+
+
+def _resolve(query: str):
+    return resolve_map_request_intent(query, record_metrics=False)
+
+
+def _run(coro):
+    import asyncio
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
+@pytest.fixture(autouse=True)
+def _reset_singleton():
+    reset_decision_assist()
+    yield
+    reset_decision_assist()
+
+
+# ── ① 门控开 + 传输可用：classify 计数 ≥1 且决策字段来自 classify ──
+
+
+def test_gate_on_classify_called_and_decision_sourced_from_classify():
+    stub = _StubLLM(_choice_payload("accessibility_analysis"))
+    intent = _resolve(TIE_QUERY)
+    new_intent, meta = _run(assist_map_request_intent(
+        TIE_QUERY, intent, assist=_assist(_host_transport(stub))))
+    assert len(stub.calls) >= 1                      # classify 调用计数 ≥1
+    model, messages = stub.calls[0]
+    assert model == "classifier"                     # PI_DECISION_CLASSIFIER 尾段覆盖
+    assert any("questions" in m["content"] for m in messages if m["role"] == "user")
+    entry = meta["assists"][0]
+    assert entry["status"] == pd.STATUS_ACCEPTED
+    assert entry["confidence"] == pytest.approx(0.9)
+    assert entry["response_id"]                      # provider 回执进入 decision meta
+    assert new_intent.task == intent.task            # 同胜者 → 无翻转（合法路径）
+
+
+# ── ② 超时 → 回落确定性规则 + 披露 ─────────────────────────────────
+
+
+def test_timeout_falls_back_with_disclosure():
+    stub = _StubLLM(_choice_payload("accessibility_analysis"), delay_s=5.0)
+    intent = _resolve(TIE_QUERY)
+    new_intent, meta = _run(assist_map_request_intent(
+        TIE_QUERY, intent,
+        assist=_assist(_host_transport(stub, timeout_s=0.05))))
+    assert len(stub.calls) == 1                      # 尝试过一次
+    entry = meta["assists"][0]
+    assert entry["status"] == pd.STATUS_UNAVAILABLE
+    assert entry["decision_assist_unavailable"] == pd.REASON_NO_PROVIDER
+    assert new_intent.task == intent.task            # 确定性结果原样
+
+
+# ── ③ 门控关：classify 计数 0 且决策与基线相同 ─────────────────────
+
+
+def test_gate_off_zero_calls_and_baseline_decision(monkeypatch):
+    monkeypatch.delenv("PI_DECISION_ASSIST", raising=False)
+    monkeypatch.delenv("PI_DECISION_CLASSIFIER", raising=False)
+    assert build_host_transport() is None            # 工厂不建传输
+
+    class Counting:
+        calls = 0
+
+        async def classify(self, model_ref, context):
+            Counting.calls += 1
+            raise AssertionError("gate off must not reach transport")
+
+    intent = _resolve(TIE_QUERY)
+    new_intent, meta = _run(assist_map_request_intent(
+        TIE_QUERY, intent, assist=pd.DecisionAssist(
+            Counting(), enabled=False, model_ref="stub/classifier")))
+    assert Counting.calls == 0
+    assert meta["enabled"] is False
+    assert meta["assists"] == []
+    assert new_intent.task == intent.task
+    assert getattr(new_intent, "hint_applied", None) == getattr(
+        intent, "hint_applied", None)                # 零行为差
+
+
+# ── ④ 输出不合规 → 回落 + 披露 ────────────────────────────────────
+
+
+def test_malformed_output_falls_back_with_disclosure():
+    stub = _StubLLM("抱歉，我无法回答这个问题。")
+    intent = _resolve(TIE_QUERY)
+    new_intent, meta = _run(assist_map_request_intent(
+        TIE_QUERY, intent, assist=_assist(_host_transport(stub))))
+    entry = meta["assists"][0]
+    assert entry["status"] == pd.STATUS_REJECTED
+    assert entry["decision_assist_unavailable"] == pd.REASON_PROVIDER_ERROR
+    assert new_intent.task == intent.task
+
+
+def test_wrong_answer_key_rejected_as_malformed():
+    context = {"state": {}, "questions": {"task_choice": {"type": "choice"}}}
+    with pytest.raises(DecisionTransportOutputInvalid):
+        parse_llm_answer(context, '{"answers": {"other_key": {"choice": "x"}}}')
+
+
+# ── ⑤ 冲突：规则优先 + decision meta 双记 ─────────────────────────
+
+
+def test_conflict_rule_wins_and_both_signals_recorded():
+    stub = _StubLLM(_choice_payload("change_detection"))
+    intent = _resolve(TIE_QUERY)
+    assert intent.task == "accessibility_analysis"
+    new_intent, meta = _run(assist_map_request_intent(
+        TIE_QUERY, intent, assist=_assist(_host_transport(stub))))
+    entry = meta["assists"][0]
+    assert entry["status"] == pd.STATUS_ACCEPTED     # provider 答案本身合法
+    assert entry["applied"] is False                 # 但闸拒绝覆盖
+    # 双记：classify 信号与确定性结果都进 decision meta
+    assert entry["gate"] == {
+        "classify_choice": "change_detection",
+        "deterministic_task": "accessibility_analysis",
+        "resolved_by": "deterministic_rule",
+    }
+    assert new_intent.task == "accessibility_analysis"
+    assert getattr(new_intent, "hint_applied", None) == getattr(
+        intent, "hint_applied", None)
+
+
+# ── ⑥ kill-switch：PI_DECISION_ASSIST_TRANSPORT=none 强制回落 ────
+
+
+def test_kill_switch_forces_deterministic_fallback(monkeypatch):
+    monkeypatch.setenv("PI_DECISION_ASSIST", "1")
+    monkeypatch.setenv("PI_DECISION_CLASSIFIER", "stub/classifier")
+    monkeypatch.setenv("PI_DECISION_ASSIST_TRANSPORT", "none")
+    assert kill_switch_engaged() is True
+    assert build_host_transport() is None
+    assist = get_decision_assist()
+    assert assist.enabled is True
+    assert assist._transport is None                 # 装配处未接传输
+
+    intent = _resolve(TIE_QUERY)
+    new_intent, meta = _run(assist_map_request_intent(TIE_QUERY, intent))
+    entry = meta["assists"][0]
+    assert entry["status"] == pd.STATUS_REJECTED
+    assert entry["decision_assist_unavailable"] == pd.REASON_NO_PROVIDER
+    assert new_intent.task == intent.task
+
+
+def test_gate_on_without_kill_switch_wires_host_transport(monkeypatch):
+    monkeypatch.setenv("PI_DECISION_ASSIST", "1")
+    monkeypatch.setenv("PI_DECISION_CLASSIFIER", "stub/classifier")
+    monkeypatch.delenv("PI_DECISION_ASSIST_TRANSPORT", raising=False)
+    assert kill_switch_engaged() is False
+    transport = build_host_transport()
+    assert isinstance(transport, HostDecisionTransport)
+    reset_decision_assist()
+    assert isinstance(get_decision_assist()._transport, HostDecisionTransport)
+
+
+# ── 解析器纯函数（house 范式：围栏剥离 + 平衡截取 + 形状校验） ──────
+
+
+def test_parser_strips_fences_and_preamble():
+    context = {"state": {}, "questions": {"task_choice": {"type": "choice"}}}
+    raw = '好的，我的判断如下：\n```json\n{"answers": {"task_choice": ' \
+          '{"choice": "risk_exposure", "confidence": 0.8}}}\n```\n以上。'
+    result = parse_llm_answer(context, raw)
+    answer = result["answers"]["task_choice"]
+    assert answer["choice"] == "risk_exposure"
+    assert answer["confidence"] == pytest.approx(0.8)
+    assert result["stopReason"] == "stop"
+    assert result["responseId"]
+
+
+def test_parser_bool_probability_and_range_check():
+    context = {"state": {}, "questions": {"needs_clarification": {"type": "bool"}}}
+    result = parse_llm_answer(
+        context, '{"answers": {"needs_clarification": {"probability": 0.83}}}')
+    assert result["answers"]["needs_clarification"] == {
+        "type": "bool", "probability": pytest.approx(0.83)}
+    with pytest.raises(DecisionTransportOutputInvalid):
+        parse_llm_answer(context, '{"answers": {"needs_clarification": '
+                                  '{"probability": 1.5}}}')

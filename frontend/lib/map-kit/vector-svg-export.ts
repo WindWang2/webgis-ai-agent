@@ -233,13 +233,18 @@ export function buildVectorSvgExport(input: VectorSvgExportInput): VectorSvgExpo
     let layerApproximations = 0;
     const refUnavailableLayers: string[] = [];
     const compilerDegradations: ExportDegradation[] = [];
-    const compiled = compileMapSpecToSvg(input.spec, {
+    // input.spec 是不可信文档 —— MapSpecInput 即编译器的防御性入参契约。
+    const compiled = compileMapSpecToSvg(input.spec as import("@/lib/mapspec-compiler/mapspec-to-svg").MapSpecInput, {
       targetDpi: 72,
       width,
       height,
       padding: 0,
       onDiagnostic: (code, detail) => {
-        if (compilerDegradations.length < 64 && (code === 'layer_filter_unsupported' || code === 'label_expression_unsupported' || code === 'layer_coordinates_invalid')) {
+        if (compilerDegradations.length < 64 && (
+          code === 'layer_filter_unsupported' || code === 'label_expression_unsupported'
+          || code === 'layer_coordinates_invalid' || code === 'glyph_or_sprite_missing'
+          || code === 'invalid_metrics'
+        )) {
           compilerDegradations.push({ code, detail: detail.slice(0, 200) });
         }
         if (code === 'layer_approximated_heatmap' || code === 'layer_approximated_extrusion') {

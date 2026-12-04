@@ -137,4 +137,43 @@ CAPABILITIES: List[CapabilityDescriptor] = [
         "探索性空间统计的方向分布度量：标准离差椭圆（SDE）刻画要素集合的"
         "中心趋势、离散度与方向性（旋转角/长短轴/扁率）。",
     ),
+    # GOAL-20261129-01 基线根因修复：#2274/#2275/#2287 三条已合并线的工具面
+    # 声明了 capability 但未登记能力词表（git log --all -S 无任何提交）→
+    # runtime manifest 严格门 capability_id_dangling ×14，master 默认启动
+    # fail-fast。按本包既定口径登记 status="planned"（工具面真实存在；
+    # 算法级 producer 契约未建立，resolver 不当可执行分析派发）。
+    _cap(
+        "cartography_paper_scale_inspect", "纸面比例尺综合证据检视",
+        "webgis_inspect_paper_scale_generalization 声明：目标尺度证据面 —— "
+        "等效 zoom、Mercator 纬度变化披露、几何族支持、重要性证据与策略提示"
+        "（inspect，只读）。",
+    ),
+    _cap(
+        "cartography_paper_scale_preview", "纸面比例尺综合编译预览",
+        "webgis_preview_paper_scale_generalization 声明：零突变完整编译预览"
+        "（管线 + 工件统计 + QA 审计，不落 ref、不改 MapSpec）。",
+    ),
+    _cap(
+        "cartography_paper_scale_apply", "纸面比例尺综合受控落笔",
+        "webgis_apply_paper_scale_generalization 声明：preview/commit 受控写 —— "
+        "QA fail-closed 门 → 工件存新 ref（源数据不动）→ MapSpec 顺序 CAS → "
+        "回执环幂等。",
+    ),
+    _cap(
+        "map_design", "地理锚定统计图符设计",
+        "webgis_diagram_symbol_inspect/plan/apply 三工具声明：统计图符"
+        "（饼/环/条/分段比例）的只读检视、零突变计划与受控落笔，与"
+        " thematic_cartography 三分法同构（UI 面板经同一 service 同一 CAS 链）。",
+    ),
+    _cap(
+        "gis_scenario_harness", "情境化多方案候选治理",
+        "webgis_scenario_inspect/propose/execute/compare/adopt/abandon/lock "
+        "七工具声明：隔离分支候选的只读检视、提议、干预、结构化对比、选择性"
+        "采纳（user-wins 守卫）、归档与用户显式锁定登记。",
+    ),
+    _cap(
+        "gis_map_comparison", "情境化多地图对比与跨视图联动",
+        "webgis_comparison_inspect/open/configure/close 四工具声明：有身份窗格绑定、"
+        "候选/历史只读审阅、五维相机/时相联动、选择归属、CAS 场景同步与命名现场恢复。",
+    ),
 ]

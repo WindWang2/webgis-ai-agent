@@ -368,5 +368,57 @@
   "catalog": {
     "totalBoundedTitle": "Scan lower bound exceeded (honest form)",
     "loadFailed": "Failed to load the lakehouse catalog"
+  },
+  "live": {
+    "tab": "Live window",
+    "needsSession": "No active session",
+    "refPlaceholder": "ref:cube/…",
+    "refLabel": "Cube ref",
+    "start": "Open live window",
+    "restart": "Reopen",
+    "describeLabel": "Cube viewport summary",
+    "dims": "Dims / shape",
+    "crs": "CRS",
+    "resolution": "Source resolution",
+    "displayDecimated": "display {size}px, decimated (nearest)",
+    "variable": "Variable",
+    "prevTime": "Previous time step",
+    "nextTime": "Next time step",
+    "timeSlider": "Time step",
+    "ramp": "Color ramp",
+    "lockDomain": "Lock color domain",
+    "domainLocked": "Locked {min} – {max}",
+    "frameAria": "Live window frame at {time}",
+    "readout": "Cell ({col},{row}): {value} {unit}",
+    "readoutMasked": "Cell ({col},{row}): nodata / masked",
+    "followViewport": "Follow map viewport",
+    "mount": "Mount to map",
+    "stats": "requests {requests} · cache hits {hits} · stale drops {stale} · cache {entries} frames / {kb} KB",
+    "layerName": "Live window {ref}",
+    "error": {
+      "noBounds": "Cube lacks resolvable geographic bounds",
+      "renderModule": "Canvas render module unavailable",
+      "rasterUnavailable": "Frame rasterization unavailable"
+    },
+    "toast": {
+      "mounted": "Live window frame mounted"
+    },
+    "compareTitle": "Compare two time steps (source resolution)",
+    "compareTimeA": "Time A",
+    "compareTimeB": "Time B",
+    "compareOp": "Operation",
+    "opDifference": "Difference (B−A)",
+    "opRelative": "Relative change",
+    "opRatio": "Ratio (B/A)",
+    "runCompare": "Compare",
+    "comparing": "Comparing…",
+    "compareCanvasAria": "Difference map between the two time steps",
+    "compareScaleNote": "Compared at source pixels (never display-resampled)",
+    "compareStats": "valid {valid} px · NaN {nan} px · missing {missing}",
+    "loadSeries": "Time series at this cell",
+    "seriesTitle": "Cell ({row},{col}) · source res {res}",
+    "freeze": "Freeze as thematic layer",
+    "freezing": "Freezing…",
+    "freezeDone": "Frozen as layer {layer} (reusable ref committed)"
   }
 }

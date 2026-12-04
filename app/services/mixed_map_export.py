@@ -18,6 +18,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import shutil
 from typing import Any, Dict, List, Optional
 
@@ -31,6 +32,18 @@ _RSVG_PROBED = False
 
 MIXED_EXPORT_SCHEMA_VERSION = "mixed_map_export.v1"
 SUPPORTED_FORMATS = ("png", "svg", "pdf")
+
+#: P3 出版链地形晕渲嵌入开关（``PUBLICATION_HILLSHADE_EMBED=0`` 回到诚实
+#: 省略 —— 即本函数历史上对 hillshade 层的唯一行为）。读点唯一：冻结入口
+#: （编译器行为由「hillshade 绑定在场与否」隐式承载，不再二次读 env）。
+#: 调用时读取（测试可 monkeypatch env；进程内切换即时生效）。
+#: 假值词表与 ``session_data._REF_SPILL_FALSE_VALUES`` 同款。
+_HILLSHADE_EMBED_FALSE_VALUES = ("0", "false", "no", "off")
+
+
+def _publication_hillshade_embed_enabled() -> bool:
+    return (os.environ.get("PUBLICATION_HILLSHADE_EMBED", "1").strip().lower()
+            not in _HILLSHADE_EMBED_FALSE_VALUES)
 
 
 class MixedMapExportError(Exception):
@@ -129,10 +142,17 @@ def _frame_with_extent(doc: Dict[str, Any],
 def _unsupported_layer_report(
     doc: Dict[str, Any],
     bindings: Optional[Dict[str, Dict[str, Any]]] = None,
+    *,
+    hillshade_reasons: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, str]]:
     """按图层枚举不可嵌入的层（烘焙 raster/外部瓦片/hillshade/悬空源引用/
     未知源类型/无表达 numeric_raster），供 blocking 判定与 omitted 清单 ——
-    A19/A20 的完整遗漏事实源（review P2-1：悬空/未知也不得凭空消失）。"""
+    A19/A20 的完整遗漏事实源（review P2-1：悬空/未知也不得凭空消失）。
+
+    P3：hillshade 分支的披露码由 ``hillshade_reasons``（晕渲冻结 unbound
+    映射，env=0 时为 None）裁决 —— DEM 缺席 = ``hillshade_dem_missing``，
+    其余（含 env=0）= 既有 ``hillshade_not_vectorizable``。已绑定层在
+    bound_layers 短路处跳过（嵌入成败由编译后复检裁决）。"""
     out: List[Dict[str, str]] = []
     bound_layers = set(bindings or {})
     sources = doc.get("sources") if isinstance(doc.get("sources"), dict) else {}
@@ -144,7 +164,12 @@ def _unsupported_layer_report(
             continue  # 冻结绑定承载（嵌入成败由编译后复检裁决）
         ltype = str(layer.get("type") or "")
         if ltype == "hillshade":
-            out.append({"layer_id": lid, "reason": "hillshade_not_vectorizable"})
+            # env=on（hillshade_reasons 在场）：bound 层已在上方短路，
+            # unbound 层的披露码已由 hillshade unbound 清单携带 —— 此处
+            # 不重复计数；env=off（None）→ 既有诚实省略，字节不变。
+            if hillshade_reasons is None:
+                out.append({"layer_id": lid,
+                            "reason": "hillshade_not_vectorizable"})
             continue
         sid = layer.get("source")
         src = sources.get(sid) if isinstance(sid, str) else None
@@ -190,6 +215,7 @@ def _post_compile_omissions(
     降级为诊断 —— blocking 不得放行为 complete）。"""
     seen: Dict[str, str] = {}
     window_failed: Dict[str, str] = {}
+    hillshade_window_failed: Dict[str, str] = {}
     for p in raster_layers:
         if not isinstance(p, dict):
             continue
@@ -207,9 +233,25 @@ def _post_compile_omissions(
             code = detail.partition("numeric_raster_window_failed:")[2][:40] \
                 or "RENDER_FAILED"
             window_failed[str(d.get("layer_id") or "")] = code
+        elif d.get("code") == "layer_ref_unavailable" \
+                and "hillshade_window_failed" in detail:
+            # P3：晕渲窗口编译期失败 → 同窗口失败语义（D4：具体码进
+            # 诊断 detail，omission reason 用收窄后的诚实省略码）。
+            hillshade_window_failed[str(d.get("layer_id") or "")] = \
+                detail.partition("hillshade_window_failed:")[2][:40] or "RENDER_FAILED"
     omissions: List[Dict[str, str]] = []
     for lid in bindings:
+        _b = bindings.get(lid)
+        if isinstance(_b, dict) and str(_b.get("mode")) == "hillshade-unavailable":
+            continue  # 哨兵：披露码已由冻结面 omitted 清单携带，不二次计数
         if seen.get(lid) in ("embedded", "no_overlap"):
+            continue
+        if lid in hillshade_window_failed:
+            omissions.append({
+                "layer_id": lid,
+                "reason": "hillshade_not_vectorizable",
+                "message": f"hillshade window failed: "
+                           f"{hillshade_window_failed[lid]}"})
             continue
         omissions.append({
             "layer_id": lid,
@@ -254,6 +296,12 @@ async def export_mixed_map(
     revision = frozen["revision"]
     doc = frozen["document"]
 
+    # P3：协作式取消检查点（冻结完成后、重编译/渲染启动前）。编译面
+    # 内部另有逐层/逐页检查点（mapspec_to_svg / publication_export）。
+    from app.lib.cancellation import checkpoint
+
+    checkpoint()
+
     # on_unresolvable 与 partial_policy 同语义：默认 blocking。
     bound = await freeze_raster_bindings(
         session_id, doc, revision=revision, owner_token=owner_token,
@@ -263,18 +311,64 @@ async def export_mixed_map(
     bindings: Dict[str, Dict[str, Any]] = bound["bindings"]
     unbound: List[Dict[str, Any]] = bound["unbound"]
 
+    # P3：地形晕渲冻结绑定（复用 G26 冻结纪律；env=0 → 不冻结，hillshade
+    # 层走既有诚实省略路径，字节不变）。unbound 恒披露（不做 raise）：
+    # DEM 缺席是省略事实不是快照错误 —— blocking 语义由下方统一裁决
+    # （409 EXPORT_BLOCKED_INCOMPLETE，omitted 清单携带披露码）。
+    hillshade_bindings: Dict[str, Dict[str, Any]] = {}
+    hillshade_unbound: List[Dict[str, Any]] = []
+    if _publication_hillshade_embed_enabled():
+        from app.services.raster_authoring.publication_bindings import (
+            freeze_hillshade_bindings,
+        )
+
+        hill = await freeze_hillshade_bindings(
+            session_id, doc, revision=revision, on_unresolvable="disclose")
+        hillshade_bindings = hill["bindings"]
+        hillshade_unbound = hill["unbound"]
+    bindings.update(hillshade_bindings)
+    # P3：hillshade unbound → 披露码映射（D4 语义矩阵）：dem 缺席/不可
+    # 解析 = hillshade_dem_missing；DEM 在但窗口冻结失败 =
+    # hillshade_not_vectorizable（收窄后的语义）。
+    hillshade_reasons: Dict[str, str] = {
+        str(u.get("layer_id") or ""): (
+            "hillshade_dem_missing" if str(u.get("code")) == "hillshade_dem_missing"
+            else "hillshade_not_vectorizable")
+        for u in hillshade_unbound
+    }
+    # P3：unbound hillshade 的哨兵绑定 —— 编译面据此发射精确披露码
+    # （dem 缺席 vs 既有 not_vectorizable），三码按层互斥；纯 vector-pdf
+    # 路由（完全不冻结）仍走既有码，字节不变。
+    for _hu in hillshade_unbound:
+        _hu_lid = str(_hu.get("layer_id") or "")
+        if not _hu_lid or _hu_lid in bindings:
+            continue
+        bindings[_hu_lid] = {
+            "layer_id": _hu_lid,
+            "source_id": "",
+            "mode": "hillshade-unavailable",
+            "disclosure": hillshade_reasons.get(_hu_lid, "hillshade_not_vectorizable"),
+        }
+
     # G40：符号资产冻结解析（S27 —— 导出期锁 content_digest pin；失败
     # 条目不阻断导出，编译面发 symbol_asset_unavailable 披露）。
     symbol_assets, symbol_failures = await asyncio.to_thread(
         _resolve_symbol_assets_sync, doc, asset_identity)
-    unsupported = _unsupported_layer_report(doc, bindings)
-    has_raster_layers = any(
-        isinstance(layer, dict) and isinstance(layer.get("raster_style"), dict)
-        for layer in (doc.get("layers") or []))
+    unsupported = _unsupported_layer_report(
+        doc, bindings, hillshade_reasons=hillshade_reasons or None)
+    has_raster_layers = (
+        any(isinstance(layer, dict) and isinstance(layer.get("raster_style"), dict)
+            for layer in (doc.get("layers") or []))
+        or bool(hillshade_bindings))
 
     omitted = (
         [{"layer_id": u.get("layer_id"), "reason": u.get("code"),
           "message": u.get("message")} for u in unbound]
+        + [{"layer_id": u.get("layer_id"),
+            "reason": hillshade_reasons.get(str(u.get("layer_id") or ""),
+                                           "hillshade_not_vectorizable"),
+            "message": u.get("message")}
+           for u in hillshade_unbound]
         + unsupported
     )
     if partial_policy == "blocking" and omitted:
@@ -636,7 +730,10 @@ async def persist_mixed_export(
                 filename=filename, ext=artifact["extension"],
                 user_id=user_id or "unknown", db=db, owner_token=owner_token,
                 title=f"mixed map export ({manifest.get('format')})",
-                vector=manifest.get("format") == "pdf",
+                # R2-P3-D：mixed svg 与 pdf 同一 compile 链（真矢量产物）
+                # —— 链身份都记 vector=True（svg 记 False 会让真矢量回执
+                # 只升 browser_svg 而欠升 vector_svg）。
+                vector=manifest.get("format") in ("pdf", "svg"),
                 pages=int((manifest.get("renderer") or {}).get("pages") or 0),
                 target_dpi=int(manifest.get("target_dpi") or 0) or 0,
                 degradation_codes=[

@@ -21,6 +21,7 @@ import {
   type InteractionEventKind,
   type InteractionEventV1,
   type InteractionEventRefs,
+  type ViewportOrigin,
 } from './contract';
 import {
   createInteractionOutbox,
@@ -179,10 +180,18 @@ export function emitViewportSettled(view: {
   pitch?: number;
   bounds?: [number, number, number, number];
   viewportSeq?: number;
+  /** GOAL-20261128-04：provenance 三分（缺省=user —— 与旧事件兼容语义）。 */
+  origin?: ViewportOrigin;
+  /** 落定时的 MapSpec revision（视图史代的身份上下文；服务端有界复核）。 */
+  mapRevision?: number;
 }): void {
   emitInteraction('viewport_settled', {
     center: [roundCoord(view.center[0]), roundCoord(view.center[1])],
     zoom: Math.round(view.zoom * 1000) / 1000,
+    ...(view.origin ? { origin: view.origin } : {}),
+    ...(view.mapRevision !== undefined && Number.isInteger(view.mapRevision) && view.mapRevision >= 0
+      ? { map_revision: Math.min(Math.floor(view.mapRevision), 10_000_000) }
+      : {}),
     ...(view.bearing !== undefined ? { bearing: Math.round(view.bearing * 1000) / 1000 } : {}),
     ...(view.pitch !== undefined ? { pitch: Math.round(view.pitch * 1000) / 1000 } : {}),
     ...(view.bounds

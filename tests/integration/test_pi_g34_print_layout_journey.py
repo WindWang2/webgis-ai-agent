@@ -59,6 +59,7 @@ pytestmark = [
 _DRIVER_SOURCE = r'''#!/usr/bin/env python3
 """G34 journey driver：stub LLM + uvicorn(app) + 纸面作者旅程 → VERDICT json。"""
 import asyncio
+import io
 import json
 import os
 import socket
@@ -67,6 +68,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
@@ -77,7 +79,6 @@ sys.path.insert(0, str(REPO_ROOT))
 
 RUN = "g34j" + uuid.uuid4().hex[:8]
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 
 # stub 每次请求都重读脚本：expected_revision 要等种子写入之后才知道。
 STUB_JS = r"""
@@ -158,9 +159,11 @@ def _parse_sse(text: str) -> list:
 
 
 async def _seed_session(session_id: str) -> int:
+    from app.core.database import Base, Engine
     from app.services.mapspec_store import mapspec_store
     from app.services.print_layout_authoring import service
 
+    Base.metadata.create_all(bind=Engine)
     await mapspec_store.init_project(
         session_id, view={"center": [105.5, 30.5], "zoom": 6.0,
                           "bounds": [104.0, 29.0, 107.0, 32.0]})
@@ -249,6 +252,9 @@ def main() -> int:
                         {"op": "set_frame", "component_ids": ["title"],
                          "frame": {"x": 15.0, "y": 15.0,
                                    "width": 180.0, "height": 18.0}},
+                        {"op": "set_typography", "component_ids": ["title"],
+                         "typography": {"font_id": "noto-sans-sc-embedded",
+                                        "size_pt": 20}},
                     ],
                 }},
                 {"text": "A4 纸面已排好。"},
@@ -261,10 +267,15 @@ def main() -> int:
                              "session_id": session_id}).encode(),
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            body = resp.read().decode("utf-8", "replace")
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                body = resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"chat stream HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')}") from exc
         events = _parse_sse(body)
         (WORK / "sse.log").write_text(body, encoding="utf-8")
+        owner_token = next((e["data"].get("owner_token") for e in events
+                            if e.get("event") == "session" and isinstance(e.get("data"), dict)), None)
 
         receipt = _find_receipt(events)
         verdict["journeys"]["pi_tool_committed"] = bool(
@@ -304,6 +315,59 @@ def main() -> int:
                 "revision chain broken: seeded={} receipt={} ui={}".format(
                     seeded_rev, (receipt or {}).get("mutation_revision"), ui_rev))
 
+        # ── 第二轮自然语言排版调整：真实 Pi + controlled LLM ─────────────
+        script_path.write_text(json.dumps({
+            "标题使用较醒目的中文字体，保持图例完整": [
+                {"tool": "tool_search", "args": {"query": "纸面 标题 字体 字号 排版"}},
+                {"tool": "webgis_print_layout_apply", "args": {
+                    "expected_revision": ui_rev,
+                    "dpi": 300,
+                    "operations": [
+                        {"op": "set_typography", "component_ids": ["title"],
+                         "typography": {"font_id": "noto-sans-sc-embedded",
+                                        "size_pt": 22}},
+                        {"op": "set_text", "component_ids": ["title"],
+                         "text": {"mode": "literal", "value": "成都市小学分布与行政区名注记"}},
+                    ],
+                }},
+                {"text": "标题已使用受控中文字体并保持图例完整。"},
+            ],
+        }, ensure_ascii=False), encoding="utf-8")
+        second_req = urllib.request.Request(
+            "http://127.0.0.1:{}/api/v1/chat/stream".format(api_port),
+            data=json.dumps({
+                "message": "标题使用较醒目的中文字体，保持图例完整",
+                "session_id": session_id,
+            }).encode(),
+            headers={
+                "Content-Type": "application/json",
+                **({"X-Session-Token": owner_token} if owner_token else {}),
+            },
+        )
+        try:
+            with urllib.request.urlopen(second_req, timeout=180) as resp:
+                second_body = resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"typography chat HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')}") from exc
+        second_events = _parse_sse(second_body)
+        (WORK / "sse-typography.log").write_text(second_body, encoding="utf-8")
+        second_receipt = _find_receipt(second_events)
+        verdict["journeys"]["pi_typography_committed"] = bool(
+            second_receipt and second_receipt.get("committed") is True)
+        if not verdict["journeys"]["pi_typography_committed"]:
+            verdict["fail"].append("no committed typography receipt from second Pi turn")
+        ins = asyncio.run(service.inspect(session_id))
+        plan = ins.get("plan") or {}
+        title = next((c for c in plan.get("components") or []
+                      if c.get("id") == "title"), {})
+        verdict["journeys"]["pi_typography_visible_to_ui"] = (
+            float((title.get("typography") or {}).get("size_pt") or 0) == 22.0
+            and (title.get("text") or {}).get("value") == "成都市小学分布与行政区名注记")
+        if not verdict["journeys"]["pi_typography_visible_to_ui"]:
+            verdict["fail"].append("UI inspect does not see Pi typography/text changes")
+        ui_rev = int(ins.get("mapspec_revision") or 0)
+        verdict["ui_revision"] = ui_rev
+
         second = asyncio.run(service.apply(session_id, {
             "operations": [{"op": "set_frame", "component_ids": ["title"],
                             "frame": {"x": 18.0, "y": 18.0,
@@ -324,6 +388,49 @@ def main() -> int:
             and abs(float((prev.get("paper_mm") or {}).get("width") or 0) - 297.0) < 1e-6)
         if not verdict["journeys"]["preview_uses_plan"]:
             verdict["fail"].append("preview did not render the authored frame/paper")
+
+        # ── 真实渲染/导出字节：SVG + PDF + PNG（不是 mock 图像）────────────
+        import fcntl
+        from app.services.export_paths import exports_root
+
+        git_dir = subprocess.check_output(
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            cwd=str(REPO_ROOT), text=True).strip()
+        lock_path = Path(git_dir) / "webgis-heavy-stage.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        exported = {}
+        with lock_path.open("a+") as lock_fh:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+            try:
+                for fmt in ("svg", "pdf", "png"):
+                    out = asyncio.run(service.submit_export(session_id, fmt=fmt, dpi=150))
+                    if not out.get("success"):
+                        verdict["fail"].append(f"{fmt} export failed: {out.get('code')}")
+                        continue
+                    payload = (exports_root() / out["filename"]).read_bytes()
+                    exported[fmt] = {
+                        "bytes": len(payload), "checksum": out.get("checksum"),
+                        "verification_ok": (out.get("verification") or {}).get("ok"),
+                    }
+                    if fmt == "svg":
+                        ok = "成都市小学分布与行政区名注记" in payload.decode("utf-8")
+                    elif fmt == "pdf":
+                        from pypdf import PdfReader
+                        reader = PdfReader(io.BytesIO(payload))
+                        ok = len(reader.pages) == 1 and "成都市小学分布与行政区名注记" in (
+                            reader.pages[0].extract_text() or "")
+                    else:
+                        ok = payload[:8] == b"\x89PNG\r\n\x1a\n" and len(payload) > 1000
+                    exported[fmt]["oracle_ok"] = ok
+                    if not ok:
+                        verdict["fail"].append(f"{fmt} independent oracle failed")
+            finally:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        verdict["journeys"]["real_svg_pdf_png_exports"] = len(exported) == 3 and all(
+            item["oracle_ok"] for item in exported.values())
+        verdict["exports"] = exported
+        if not verdict["journeys"]["real_svg_pdf_png_exports"]:
+            verdict["fail"].append("real SVG/PDF/PNG export journey incomplete")
     finally:
         stub.terminate()
         try:
@@ -364,3 +471,6 @@ def test_pi_g34_print_layout_journey(tmp_path):
     assert verdict["journeys"]["revision_advanced"] is True
     assert verdict["journeys"]["ui_write_after_pi"] is True
     assert verdict["journeys"]["preview_uses_plan"] is True
+    assert verdict["journeys"]["pi_typography_committed"] is True
+    assert verdict["journeys"]["pi_typography_visible_to_ui"] is True
+    assert verdict["journeys"]["real_svg_pdf_png_exports"] is True

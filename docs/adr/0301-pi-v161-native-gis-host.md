@@ -1,7 +1,8 @@
 # 0301. Pi v1.6.1 升级与可复现原生 GIS Agent Host：供应链修复、能力快照与运行治理
 
 **Date:** 2026-11-26
-**Status:** Proposed
+**Status:** 已实现（2026-12-03 状态回填）
+**落地证据:** `vendor/pi` 已恢复为真实 submodule @v1.6.1（提交 4b89338fa）、R1 冷审修复（8dcda7430）、编号定档（add1d2165）经集成线 PR #2281（codex/pr-integration-preview，含 #2276）与 #2288 合入 master；运行面 `app/lib/gis/runtime_manifest.py` 严格门与 `vendor/` 供应链 pin 在库。
 **Branch:** `zcode/goal-pi-native-gis-host-20261125`
 **Baselines:** ADR-0282（v1.5.0 兼容契约）· ADR-0288（v1.5.1 原生发现 C11–C16）· ADR-0286（TurnPhase/三态披露）· ADR-0231（wrap vendored Pi）· ADR-0103（动态工具表面）· ADR-0224（PiToolSpecV1/SurfaceReceipt）
 

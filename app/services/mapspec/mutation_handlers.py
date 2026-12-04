@@ -864,6 +864,41 @@ async def _handle_setlayout(ctx: MutationContext) -> HandlerOut:
             if isinstance(prev_margins, dict)
             else dict(intent.margins)
         )
+    if intent.labels is not None:
+        from pydantic import ValidationError
+
+        from app.lib.cartography.mapspec_schema import MapLabelConfig
+
+        if len(intent.labels) > 16 or _estimate_component_bytes(intent.labels) > 8192:
+            return MapSpecResult(
+                is_error=True,
+                origin=origin,
+                error_msg="layout.labels exceeds the 16-key/8KB budget",
+                correction_hint="Use only bounded collision/maxLabels/obstaclePolicy/forbiddenZones fields.",
+            )
+        prev_labels = layout.get("labels")
+        merged_labels = (
+            {**prev_labels, **intent.labels}
+            if isinstance(prev_labels, dict)
+            else dict(intent.labels)
+        )
+        if len(merged_labels) > 16 or _estimate_component_bytes(merged_labels) > 8192:
+            return MapSpecResult(
+                is_error=True,
+                origin=origin,
+                error_msg="layout.labels exceeds the 16-key/8KB budget",
+                correction_hint="Use only bounded collision/maxLabels/obstaclePolicy/forbiddenZones fields.",
+            )
+        try:
+            validated_labels = MapLabelConfig.model_validate(merged_labels)
+        except ValidationError as exc:
+            return MapSpecResult(
+                is_error=True,
+                origin=origin,
+                error_msg=f"layout.labels invalid: {exc}",
+                correction_hint="Use collision/maxLabels/obstaclePolicy/forbiddenZones from MapLabelConfig.",
+            )
+        layout["labels"] = validated_labels.model_dump(exclude_none=True)
     if intent.components is not None:
         # 回归（深度评审 omission 绕过）：锁投影只看 intent.components
         # 里声明的 id —— 不含被锁组件的整表替换会静默删除之，此处对

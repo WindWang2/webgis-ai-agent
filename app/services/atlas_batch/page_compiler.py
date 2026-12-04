@@ -89,6 +89,10 @@ def compile_atlas_page(
     )
     if page.cover:
         return outcome
+    if getattr(page, "index_members", None) is not None:
+        # P3：索引页自带成员页码表（导航结构页）—— 不叠加 legacy 页头
+        # （封面同款豁免）。
+        return outcome
     if getattr(page, "print_layout", None):
         # G34：页码/页标题由作者计划的受控绑定组件承载（最终启用页序），
         # 不再叠加 legacy 页头，避免两个标题/两套字体口径。

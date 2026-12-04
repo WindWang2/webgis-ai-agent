@@ -25,7 +25,9 @@ export const MAX_TABLE_ROWS = 50000;
 export const MAX_TABLE_COLUMNS = 32;
 
 /** 与 lib/store/layer-data.ts 的 FEATURE_ID_KEYS 同序（稳定要素身份单源）。 */
-const ROW_ID_KEYS = ['id', 'OBJECTID', 'fid', 'osm_id', '@id', 'featureId', 'feature_id'];
+// G14：_wfid 是物化后的跨 revision 稳定身份；顶层 feature.id 仍优先（与
+// app/services/feature_edit/identity.resolve_feature_id 实际语义一致）。
+const ROW_ID_KEYS = ['_wfid', 'id', 'OBJECTID', 'fid', 'FID', 'osm_id', '@id', 'featureId', 'feature_id'];
 
 export interface TableRow {
   /** 稳定行 id（FEATURE_ID_KEYS 解析或 h- 内容哈希兜底）。 */
@@ -68,6 +70,16 @@ export function resolveRowId(props: Record<string, unknown>, topLevelId?: string
     }
   }
   return contentHash(props);
+}
+
+/** 与 resolveRowId 同序的 id 字段解析（'$id' = 顶层 feature.id）。 */
+export function resolveRowIdField(props: Record<string, unknown>, topLevelId?: string | number): string | null {
+  if (topLevelId != null && String(topLevelId).trim() !== '') return '$id';
+  for (const key of ROW_ID_KEYS) {
+    const v = props[key];
+    if (v != null && v !== '' && (typeof v === 'string' || typeof v === 'number')) return key;
+  }
+  return null;
 }
 
 function deriveColumns(records: Array<Record<string, unknown>>): string[] {

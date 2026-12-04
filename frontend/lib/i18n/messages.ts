@@ -55,10 +55,12 @@ import zhDataJoin from '@/messages/zh-CN/dataJoin.json'
 import zhDataFusion from '@/messages/zh-CN/dataFusion.json'
 import zhLinkedExploration from '@/messages/zh-CN/linkedExploration.json'
 import zhCoordinateOperations from '@/messages/zh-CN/coordinateOperations.json'
+import zhTemporalNetwork from '@/messages/zh-CN/temporalNetwork.json'
 import zhMethodExperiment from '@/messages/zh-CN/methodExperiment.json'
 import zhSupportTransform from '@/messages/zh-CN/supportTransform.json'
 import zhTaskSupply from '@/messages/zh-CN/taskSupply.json'
 import enCoordinateOperations from '@/messages/en-US/coordinateOperations.json'
+import enTemporalNetwork from '@/messages/en-US/temporalNetwork.json'
 import enMethodExperiment from '@/messages/en-US/methodExperiment.json'
 import enSupportTransform from '@/messages/en-US/supportTransform.json'
 import enTaskSupply from '@/messages/en-US/taskSupply.json'
@@ -66,8 +68,15 @@ import zhFieldContracts from '@/messages/zh-CN/fieldContracts.json'
 import zhCartogram from '@/messages/zh-CN/cartogram.json'
 import zhModelBuilder from '@/messages/zh-CN/modelBuilder.json'
 import zhDesignSeries from '@/messages/zh-CN/designSeries.json'
+import zhViewHistory from '@/messages/zh-CN/viewHistory.json'
+import zhQueryViews from '@/messages/zh-CN/queryViews.json'
 import zhSamplingAccuracy from '@/messages/zh-CN/samplingAccuracy.json'
+import zhAcceptance from '@/messages/zh-CN/acceptance.json'
 import zhProjectExchange from '@/messages/zh-CN/projectExchange.json'
+import zhBatchRuns from '@/messages/zh-CN/batchRuns.json'
+import zhDataReadiness from '@/messages/zh-CN/dataReadiness.json'
+import zhMapComparison from '@/messages/zh-CN/mapComparison.json'
+import zhWorkflowEditor from '@/messages/zh-CN/workflowEditor.json'
 import enCommon from '@/messages/en-US/common.json'
 import enSettings from '@/messages/en-US/settings.json'
 import enErrors from '@/messages/en-US/errors.json'
@@ -118,8 +127,15 @@ import enFieldContracts from '@/messages/en-US/fieldContracts.json'
 import enCartogram from '@/messages/en-US/cartogram.json'
 import enModelBuilder from '@/messages/en-US/modelBuilder.json'
 import enDesignSeries from '@/messages/en-US/designSeries.json'
+import enViewHistory from '@/messages/en-US/viewHistory.json'
+import enQueryViews from '@/messages/en-US/queryViews.json'
 import enSamplingAccuracy from '@/messages/en-US/samplingAccuracy.json'
+import enAcceptance from '@/messages/en-US/acceptance.json'
 import enProjectExchange from '@/messages/en-US/projectExchange.json'
+import enBatchRuns from '@/messages/en-US/batchRuns.json'
+import enDataReadiness from '@/messages/en-US/dataReadiness.json'
+import enMapComparison from '@/messages/en-US/mapComparison.json'
+import enWorkflowEditor from '@/messages/en-US/workflowEditor.json'
 import type { AppLocale } from './config'
 
 export interface AppMessages {
@@ -130,6 +146,7 @@ export interface AppMessages {
   chat: typeof zhChat
   tweaks: typeof zhTweaks
   sidebar: typeof zhSidebar
+  temporalNetwork: typeof zhTemporalNetwork
   map: typeof zhMap
   mapTable: typeof zhMapTable
   mapChart: typeof zhMapChart
@@ -177,8 +194,15 @@ export interface AppMessages {
   cartogram: typeof zhCartogram
   modelBuilder: typeof zhModelBuilder
   designSeries: typeof zhDesignSeries
+  viewHistory: typeof zhViewHistory
+  queryViews: typeof zhQueryViews
   samplingAccuracy: typeof zhSamplingAccuracy
+  acceptance: typeof zhAcceptance
   projectExchange: typeof zhProjectExchange
+  batchRuns: typeof zhBatchRuns
+  dataReadiness: typeof zhDataReadiness
+  mapComparison: typeof zhMapComparison
+  workflowEditor: typeof zhWorkflowEditor
 }
 
 export const messages: Record<AppLocale, AppMessages> = {
@@ -190,6 +214,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     chat: zhChat,
     tweaks: zhTweaks,
     sidebar: zhSidebar,
+    temporalNetwork: zhTemporalNetwork,
     map: zhMap,
     mapTable: zhMapTable,
     mapChart: zhMapChart,
@@ -207,6 +232,8 @@ export const messages: Record<AppLocale, AppMessages> = {
     fieldContracts: zhFieldContracts,
     cartogram: zhCartogram,
     designSeries: zhDesignSeries,
+    viewHistory: zhViewHistory,
+    queryViews: zhQueryViews,
     projectExchange: zhProjectExchange,
     dataImport: zhDataImport,
     fieldCompute: zhFieldCompute,
@@ -239,6 +266,11 @@ export const messages: Record<AppLocale, AppMessages> = {
     publication: zhPublication,
     modelBuilder: zhModelBuilder,
     samplingAccuracy: zhSamplingAccuracy,
+    acceptance: zhAcceptance,
+    batchRuns: zhBatchRuns,
+    dataReadiness: zhDataReadiness,
+    mapComparison: zhMapComparison,
+    workflowEditor: zhWorkflowEditor,
   },
   'en-US': {
     // en 与 zh 的 catalog 结构由 test/i18n/key-completeness.test.ts 强制一致。
@@ -249,6 +281,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     chat: enChat as unknown as AppMessages['chat'],
     tweaks: enTweaks as unknown as AppMessages['tweaks'],
     sidebar: enSidebar as unknown as AppMessages['sidebar'],
+    temporalNetwork: enTemporalNetwork as unknown as AppMessages['temporalNetwork'],
     map: enMap as unknown as AppMessages['map'],
     mapTable: enMapTable as unknown as AppMessages['mapTable'],
     mapChart: enMapChart as unknown as AppMessages['mapChart'],
@@ -266,6 +299,8 @@ export const messages: Record<AppLocale, AppMessages> = {
     fieldContracts: enFieldContracts as unknown as AppMessages['fieldContracts'],
     cartogram: enCartogram as unknown as AppMessages['cartogram'],
     designSeries: enDesignSeries as unknown as AppMessages['designSeries'],
+    viewHistory: enViewHistory as unknown as AppMessages['viewHistory'],
+    queryViews: enQueryViews as unknown as AppMessages['queryViews'],
     projectExchange: enProjectExchange as unknown as AppMessages['projectExchange'],
     dataImport: enDataImport as unknown as AppMessages['dataImport'],
     fieldCompute: enFieldCompute as unknown as AppMessages['fieldCompute'],
@@ -298,5 +333,10 @@ export const messages: Record<AppLocale, AppMessages> = {
     publication: enPublication as unknown as AppMessages['publication'],
     modelBuilder: enModelBuilder as unknown as AppMessages['modelBuilder'],
     samplingAccuracy: enSamplingAccuracy as unknown as AppMessages['samplingAccuracy'],
+    acceptance: enAcceptance as unknown as AppMessages['acceptance'],
+    batchRuns: enBatchRuns as unknown as AppMessages['batchRuns'],
+    dataReadiness: enDataReadiness as unknown as AppMessages['dataReadiness'],
+    mapComparison: enMapComparison as unknown as AppMessages['mapComparison'],
+    workflowEditor: enWorkflowEditor as unknown as AppMessages['workflowEditor'],
   },
 }
