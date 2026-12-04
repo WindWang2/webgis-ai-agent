@@ -23,7 +23,7 @@
 6. 测试 ⑦–⑩。
 
 ### WP3 文档与契约
-1. **ADR-0317**（0316 已被 #2318 占用，顺延）：决策、边界、`PUBLICATION_HILLSHADE_EMBED=0` 回退、
+1. **ADR-0322**（分配时为 0317；0316 已被 #2318 占用，顺延）：决策、边界、`PUBLICATION_HILLSHADE_EMBED=0` 回退、
    MAX_ATLAS_PAGES 计数口径；Status: 已实现。
 2. `RENDER_EXPORT_PARITY.md`：:62 「矢量链不含栅格底图」对 hillshade 解除（保留其他栅格层）；:64
    「标注避让障碍仅 circle 层」过时修正；:30 矩阵行同步。

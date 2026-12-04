@@ -2,12 +2,12 @@
 
 - status: Accepted
 - date: 2026-12-01
-- relates-to: ADR-0313（生成文件统一目录/票据）、ADR-0211（Export Artifact Lineage）、ADR-0082（artifact ledger）、ADR-0052（durable jobs）、ADR-0143（项目 artifact 只读面）、ADR-0138（API v2）
+- relates-to: ADR-0320（生成文件统一目录/票据）、ADR-0211（Export Artifact Lineage）、ADR-0082（artifact ledger）、ADR-0052（durable jobs）、ADR-0143（项目 artifact 只读面）、ADR-0138（API v2）
 - line: GOAL-20261201-04（分支 `zcode/goal-generated-assets-delivery-20261201-*`）
 
 ## Context
 
-ADR-0313 交付了五类 producer（export/report/delivery/georef/brief）的
+ADR-0320 交付了五类 producer（export/report/delivery/georef/brief）的
 统一目录、生命周期投影、短时票据与批量收取，并明示两条残留：
 
 1. atlas manifest（`atlas_{job}_{ts}.manifest.json`，点号 stem）无法进入

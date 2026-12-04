@@ -14,7 +14,7 @@
 
 ## PR / issue / branch 状态（gh 实测 2026-11-30T18:14Z）
 
-- Open PR：**#2311**（02 线 generated-files lifecycle，head `zcode/goal-generated-files-lifecycle-20261130-20261130T154936Z`，base master）。涉及共享文件：`app/main.py`、`app/tools/__init__.py`、`docs/api-docs.md`、`docs/integration/ownership.json`、`tests/quality/snapshots/openapi.json`、`frontend/messages/{en-US,zh-CN}/chat.json`、ADR-0313。
+- Open PR：**#2311**（02 线 generated-files lifecycle，head `zcode/goal-generated-files-lifecycle-20261130-20261130T154936Z`，base master）。涉及共享文件：`app/main.py`、`app/tools/__init__.py`、`docs/api-docs.md`、`docs/integration/ownership.json`、`tests/quality/snapshots/openapi.json`、`frontend/messages/{en-US,zh-CN}/chat.json`、ADR-0320。
 - Open issues：`gh issue list` 返回空（无输出行）。
 - 近期 merged（去重相关）：#2303 spatial-query-views（ADR-0311）、#2302 carto-actionable-acceptance、#2300 temporal-network、#2301 pi-evidence-continuity、#2304 raster-cube（ADR-0312）、#2297 view history、#2285 linked exploration、#2291 survey sampling。
 - 本批次其他线（20261130 批）：

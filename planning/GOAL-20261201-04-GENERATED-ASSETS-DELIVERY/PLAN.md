@@ -1,6 +1,6 @@
 # PLAN — GOAL-20261201-04（草案：随 recon 结果细化）
 
-## 设计原则（承接 #2311 ADR-0313）
+## 设计原则（承接 #2311 ADR-0320）
 
 投影而非第二权威；每个新 producer adapter 只消费**已存在**的权威
 （manifest/receipt/state/DB 行），不发明新状态机；授权内聚于解析器；

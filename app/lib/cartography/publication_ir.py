@@ -102,7 +102,7 @@ class AtlasPolicy(_Bounded):
     驱动）。成员页 ≥3 时自动产出（缩略范围框 + 范围框 + 页码）；<3 不
     生成（QA 披露 ``index_page_skipped_few_members``）。缺省 False =
     既有图集零行为变化（IR golden / 页码面字节稳）；索引页不计入
-    ``MAX_ATLAS_PAGES`` 口径（沿封面豁免先例，见 ADR-0317）。"""
+    ``MAX_ATLAS_PAGES`` 口径（沿封面豁免先例，见 ADR-0322）。"""
     atlas_title: str = Field(default="", max_length=160)
 
 

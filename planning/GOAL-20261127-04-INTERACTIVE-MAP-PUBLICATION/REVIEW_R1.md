@@ -17,7 +17,7 @@
 | P3-5 | P3 | 状态迁移 check-then-act；并发 revoke×publish 可复活 | transition_status 与 executor 统一 DB 级条件 UPDATE（0 行即放弃） | test_r1_p3_5_revoke_publish_race_no_resurrection |
 | P3-6 | P3 | bbox 裁剪"广告行为"（生产恒 None） | 文档如实标注"当前未启用；scope.bbox 如实 null" | projection.py docstring |
 | P3-7 | P3 | summary 非数值静默跳过+分母注记失真；NaN/Inf 可产出非法 JSON | 非数值独立计数 + isfinite 守卫 + _json_body/store 写盘 allow_nan=False | test_r1_p3_7_summary_stats_honesty（level 字段 12 non_numeric） |
-| P3-8 | P3 | 红线正则漏 file:///与 Windows 盘符；违例裸 ValueError→500 | 正则补全；create_draft 包装 typed 422 snapshot_forbidden_content | contract 单测形态验证（file:///、C:\、合法值不误伤） |
+| P3-8 | P3 | 红线正则漏 file:// 链接与 Windows 盘符；违例裸 ValueError→500 | 正则补全；create_draft 包装 typed 422 snapshot_forbidden_content | contract 单测形态验证（file:// 形态、C:\、合法值不误伤） |
 | P3-9 | P3 | next_version 读-增-写竞态 → uq 冲突 500 | IntegrityError 捕获 + 版本重取重试 | service.py（uq 约束兜底路径） |
 | P3-10 | P3 | 草稿冻结与发布物化间数据漂移 → 分母失真 | executor 物化后逐层 feature_count 与快照核对，漂移 typed 失败 | test_r1_p3_10_snapshot_data_drift_typed_fail |
 | P3-11 | P3 | 字段白名单默认全开（设计权衡） | 决策记录于 DECISIONS.md D11（默认全开 + 作者逐字段反选 + 预览强制可见；最小集预设留后续） | DECISIONS.md |
