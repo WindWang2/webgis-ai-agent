@@ -190,6 +190,8 @@
   "wfErrLoadMoreRuns": "加载更多运行失败",
   "wfErrTimeout": "请求超时，已刷新运行列表（后端可能已创建新运行）",
   "wfErrRejected": "操作被后端拒绝",
+  "wfErrLoadWorkflow": "加载工作流草稿失败",
+  "wfErrSaveWorkflow": "保存工作流草稿失败",
   "recovery": {
     "statusPending": "等待中",
     "statusRunning": "运行中",

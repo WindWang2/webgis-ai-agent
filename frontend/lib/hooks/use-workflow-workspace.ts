@@ -40,11 +40,17 @@ import {
 import { ApiTimeoutError } from '@/lib/api/transport';
 import { t } from '@/lib/i18n/t';
 import { isAbortError, isActiveRunStatus, parseApiErrorDetail } from '@/lib/workflow/recovery';
+import {
+  fetchWorkflow,
+  saveWorkflowDraft,
+} from '@/lib/workflow/workflow-compiler';
+import type { WorkflowGraph, WorkflowRecord } from '@/lib/workflow/types';
+import { useHudStore } from '@/lib/store/useHudStore';
 
 export const RUN_POLL_INTERVAL_MS = 3000;
 export const RUN_POLL_MAX = 40;
 
-export type WorkspaceView = 'project' | 'workflow' | 'run' | 'compare';
+export type WorkspaceView = 'project' | 'workflow' | 'editor' | 'run' | 'compare';
 
 export interface UseWorkflowWorkspaceResult {
   projects: Project[];
@@ -74,6 +80,13 @@ export interface UseWorkflowWorkspaceResult {
   lineageByArtifact: Record<string, LineageGraph | 'loading' | 'empty' | 'error'>;
   loadLineage: (artifactId: string) => Promise<void>;
   openWorkflow: (id: string) => void;
+  openEditor: (id: string) => void;
+  editorWorkflow: WorkflowRecord | null;
+  editorLoading: boolean;
+  editorSaveBusy: boolean;
+  editorSaveError: string | null;
+  saveEditor: (graph: WorkflowGraph, name: string) => Promise<boolean>;
+  runFromEditor: () => Promise<ActionResult>;
   openRun: (id: string) => void;
   back: () => void;
   openCompare: () => Promise<void>;
@@ -114,6 +127,11 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
   const [lineageByArtifact, setLineageByArtifact] = useState<
     Record<string, LineageGraph | 'loading' | 'empty' | 'error'>
   >({});
+  // ADR-0317 编辑器：完整配方（列表投影无 graph_spec，单点 GET 加载）。
+  const [editorWorkflow, setEditorWorkflow] = useState<WorkflowRecord | null>(null);
+  const [editorLoading, setEditorLoading] = useState(false);
+  const [editorSaveBusy, setEditorSaveBusy] = useState(false);
+  const [editorSaveError, setEditorSaveError] = useState<string | null>(null);
 
   const listGen = useRef(0);
   const detailGen = useRef(0);
@@ -126,6 +144,8 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
   const runAbort = useRef<AbortController | null>(null);
   const lineageAbort = useRef<AbortController | null>(null);
   const compareAbort = useRef<AbortController | null>(null);
+  const editorAbort = useRef<AbortController | null>(null);
+  const editorGen = useRef(0);
   const actionLock = useRef(false);
   const actionEpoch = useRef(0);
   const selectedProjectIdRef = useRef('');
@@ -232,6 +252,98 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
     },
     [],
   );
+
+  const openEditor = useCallback((id: string) => {
+    setSelectedWorkflowId(id);
+    setSelectedRunId('');
+    setRunDetail(null);
+    setCompare(null);
+    setComparePeerId('');
+    setLineageByArtifact({});
+    setActionError(null);
+    setEditorWorkflow(null);
+    setEditorSaveError(null);
+    setView('editor');
+  }, []);
+
+  // ADR-0317：编辑器视图加载完整配方（单点 GET；列表投影无 graph_spec）。
+  useEffect(() => {
+    if (view !== 'editor' || !selectedProjectId || !selectedWorkflowId) return;
+    editorAbort.current?.abort();
+    const ac = new AbortController();
+    editorAbort.current = ac;
+    const gen = ++editorGen.current;
+    setEditorLoading(true);
+    fetchWorkflow(selectedProjectId, selectedWorkflowId, { signal: ac.signal })
+      .then((wf) => {
+        if (!mounted.current || gen !== editorGen.current) return;
+        setEditorWorkflow(wf);
+      })
+      .catch((err: unknown) => {
+        if (ac.signal.aborted || isAbortError(err) || gen !== editorGen.current) return;
+        setError(parseApiErrorDetail(err, t('workbench.wfErrLoadWorkflow')));
+      })
+      .finally(() => {
+        if (gen === editorGen.current && mounted.current) setEditorLoading(false);
+      });
+    return () => ac.abort();
+  }, [view, selectedProjectId, selectedWorkflowId]);
+
+  const saveEditor = useCallback(
+    async (graph: WorkflowGraph, name: string): Promise<boolean> => {
+      if (!selectedProjectId || !selectedWorkflowId) return false;
+      setEditorSaveBusy(true);
+      setEditorSaveError(null);
+      try {
+        const updated = await saveWorkflowDraft(
+          selectedProjectId, selectedWorkflowId, { name, graph });
+        if (!mounted.current) return false;
+        setEditorWorkflow(updated);
+        // 列表摘要（version/step_count）best-effort 刷新。
+        const list = await fetchProjectWorkflows(selectedProjectId, { forceRefresh: true })
+          .catch(() => null);
+        if (list && mounted.current) setWorkflows(list);
+        return true;
+      } catch (err: unknown) {
+        if (!mounted.current) return false;
+        setEditorSaveError(parseApiErrorDetail(err, t('workbench.wfErrSaveWorkflow')));
+        return false;
+      } finally {
+        if (mounted.current) setEditorSaveBusy(false);
+      }
+    },
+    [selectedProjectId, selectedWorkflowId],
+  );
+
+  // 编辑器运行：执行既有 WorkflowRun 创建路由但**不**切换视图 —— run-inspector
+  // 由编辑器面板内嵌（selectedRunId 复用既有轮询 effect）。
+  const runFromEditor = useCallback(async (): Promise<ActionResult> => {
+    if (!selectedProjectId || !selectedWorkflowId) {
+      return { ok: false, error: null } as ActionResult;
+    }
+    if (actionLock.current) return { ok: false, error: null } as ActionResult;
+    actionLock.current = true;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      const result = await runWorkflow(selectedProjectId, selectedWorkflowId);
+      if (mounted.current) {
+        setRunDetail(result);
+        setSelectedRunId(result.id);
+      }
+      return { ok: true, run: result, applied: false };
+    } catch (err: unknown) {
+      invalidateProjectRunCaches(selectedProjectId);
+      if (!mounted.current) return { ok: false, error: null } as ActionResult;
+      if (isAbortError(err)) return { ok: false, error: null } as ActionResult;
+      const message = parseApiErrorDetail(err, t('workbench.wfErrRejected'));
+      setActionError(message);
+      return { ok: false, error: message };
+    } finally {
+      actionLock.current = false;
+      if (mounted.current) setActionBusy(false);
+    }
+  }, [selectedProjectId, selectedWorkflowId]);
 
   useEffect(() => {
     if (!selectedProjectId || !selectedWorkflowId) return;
@@ -379,11 +491,29 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
       setRunDetail(null);
       return;
     }
+    if (view === 'editor') {
+      // 编辑器 → 回工作流详情（既有只读视图）。
+      setView('workflow');
+      setEditorWorkflow(null);
+      return;
+    }
     setView('project');
     setSelectedWorkflowId('');
     setRuns([]);
     setRevisions([]);
   }, [view]);
+
+  // ADR-0317：跨栏「固化为工作流」桥 —— chat 卡片编译成功后经 store 请求
+  // 打开编辑器（切项目 + openEditor），一次性消费。
+  const editorRequest = useHudStore((s) => s.workflowEditorRequest);
+  useEffect(() => {
+    if (!editorRequest) return;
+    useHudStore.getState().setWorkflowEditorRequest(null);
+    if (editorRequest.projectId) {
+      selectProject(editorRequest.projectId);
+    }
+    openEditor(editorRequest.workflowId);
+  }, [editorRequest, selectProject, openEditor]);
 
   const createProject = useCallback(async (name: string) => {
     const proj = await apiCreateProject(name);
@@ -582,6 +712,7 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
       runAbort.current?.abort();
       lineageAbort.current?.abort();
       compareAbort.current?.abort();
+      editorAbort.current?.abort();
       if (pollTimer.current) clearTimeout(pollTimer.current);
     },
     [],
@@ -619,6 +750,13 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
     lineageByArtifact,
     loadLineage,
     openWorkflow,
+    openEditor,
+    editorWorkflow,
+    editorLoading,
+    editorSaveBusy,
+    editorSaveError,
+    saveEditor,
+    runFromEditor,
     openRun,
     back,
     openCompare,

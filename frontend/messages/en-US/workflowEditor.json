@@ -1,0 +1,31 @@
+{
+  "loading": "Loading workflow…",
+  "back": "Back to workflow",
+  "open": "Editor",
+  "name": {
+    "label": "Workflow name"
+  },
+  "canvas": {
+    "label": "Workflow canvas, {nodeCount} steps, {edgeCount} dependency edges"
+  },
+  "node": {
+    "label": "{tool} step, args {args}",
+    "noArgs": "no args"
+  },
+  "port": {
+    "out": "Connect out from step {step}",
+    "in": "Connect into step {step}"
+  },
+  "connect": {
+    "pending": "Connecting: output port selected, click the target step's input port"
+  },
+  "param": {
+    "title": "{tool} parameters",
+    "empty": "This step has no editable parameters",
+    "close": "Close parameter form"
+  },
+  "save": "Save draft",
+  "savedOk": "Saved; graph changes published as a new revision",
+  "run": "Run",
+  "runSection": "Run inspector"
+}

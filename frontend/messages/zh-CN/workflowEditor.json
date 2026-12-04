@@ -1,0 +1,31 @@
+{
+  "loading": "工作流加载中…",
+  "back": "返回工作流",
+  "open": "编辑器",
+  "name": {
+    "label": "工作流名称"
+  },
+  "canvas": {
+    "label": "工作流画布，{nodeCount} 个步骤，{edgeCount} 条依赖边"
+  },
+  "node": {
+    "label": "{tool} 步骤，参数 {args}",
+    "noArgs": "无参数"
+  },
+  "port": {
+    "out": "从步骤 {step} 连出依赖",
+    "in": "连入步骤 {step}"
+  },
+  "connect": {
+    "pending": "连线中：已选输出端口，请点击目标步骤的输入端口"
+  },
+  "param": {
+    "title": "{tool} 参数",
+    "empty": "此步骤没有可编辑参数",
+    "close": "关闭参数表单"
+  },
+  "save": "保存草稿",
+  "savedOk": "已保存，图变更已发布为新修订",
+  "run": "运行",
+  "runSection": "运行检视"
+}

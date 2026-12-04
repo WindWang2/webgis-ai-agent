@@ -53,6 +53,7 @@ describe('print-layout author-context JSON contracts (F-FE-03)', () => {
       text: async () => JSON.stringify({ detail: 'invalid' }),
       headers: new Headers(),
     });
+    // NODE_ENV 在 next-env 类型里是 readonly —— 用 vitest 环境桩改写。
     vi.stubEnv('NODE_ENV', 'development');
     try {
       await postAuthorContext(ctx, {

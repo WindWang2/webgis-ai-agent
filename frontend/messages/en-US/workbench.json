@@ -190,6 +190,8 @@
   "wfErrLoadMoreRuns": "Couldn't load more runs",
   "wfErrTimeout": "The request timed out. The run list was refreshed (the backend may have created a new run).",
   "wfErrRejected": "The backend rejected the action",
+  "wfErrLoadWorkflow": "Couldn't load the workflow draft",
+  "wfErrSaveWorkflow": "Couldn't save the workflow draft",
   "recovery": {
     "statusPending": "Pending",
     "statusRunning": "Running",

@@ -289,6 +289,13 @@ export interface HudState extends WorkbenchSlice {
   activeProjectId: string | null;
   setActiveProjectId: (projectId: string | null) => void;
 
+  /* ─── Workflow editor bridge (ADR-0317，一次性消费) ─── */
+  // chat 卡片「固化为工作流」编译成功后请求项目 tab 打开编辑器。
+  workflowEditorRequest: { projectId: string; workflowId: string } | null;
+  setWorkflowEditorRequest: (
+    request: { projectId: string; workflowId: string } | null,
+  ) => void;
+
   /* ─── Tool（V7：全局地图工具唯一真相，单字段互斥）─── */
   activeMapTool: import('./slices/toolSlice').ToolSlice['activeMapTool'];
   setActiveMapTool: import('./slices/toolSlice').ToolSlice['setActiveMapTool'];

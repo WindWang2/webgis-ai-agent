@@ -20,6 +20,8 @@ import { useAuthUser } from '@/lib/auth/use-auth-user';
 import { useWorkflowWorkspace } from '@/lib/hooks/use-workflow-workspace';
 import { useT } from '@/lib/i18n/useT';
 import { formatOutcomeMessage, outcomeToastVariant, shortId } from '@/lib/workflow/recovery';
+import { workflowEditorEnabled } from '@/lib/workflow/workflow-compiler';
+import { WorkflowEditorPanel } from '@/components/workflow/editor/WorkflowEditorPanel';
 import { RunInspector } from './workflow/run-inspector';
 import { CartoMemoryPanel } from './carto-memory-panel';
 import { MapProductVersionsPanel } from './map-product-versions';
@@ -264,13 +266,25 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
 
             {ws.view === 'workflow' && ws.selectedWorkflow && (
               <div className="space-y-3">
-                <button
-                  type="button"
-                  onClick={ws.back}
-                  className="text-micro text-ink-secondary hover:underline"
-                >
-                  {t('sidebar.project.backToProject')}
-                </button>
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={ws.back}
+                    className="text-micro text-ink-secondary hover:underline"
+                  >
+                    {t('sidebar.project.backToProject')}
+                  </button>
+                  {workflowEditorEnabled() && (
+                    <button
+                      type="button"
+                      onClick={() => ws.openEditor(ws.selectedWorkflow?.id ?? '')}
+                      data-testid="workflow-open-editor"
+                      className="rounded-sm border border-edge-subtle px-1.5 py-0.5 text-micro text-ink-secondary hover:bg-surface-sunken"
+                    >
+                      {t('workflowEditor.open')}
+                    </button>
+                  )}
+                </div>
                 {/* ADR-0143 P7：工作流 → 资产交叉导航（回项目视图并指明页签）。 */}
                 <nav aria-label={t('project.k1w6qk6r')} className="flex flex-wrap gap-1">
                   {ASSET_TABS.map(({ value, labelKey }) => (
@@ -361,6 +375,55 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
                   )}
                 </section>
               </div>
+            )}
+
+            {ws.view === 'editor' && ws.selectedWorkflow && workflowEditorEnabled() && (
+              ws.editorWorkflow ? (
+                <WorkflowEditorPanel
+                  workflow={ws.editorWorkflow}
+                  loading={ws.editorLoading}
+                  saveBusy={ws.editorSaveBusy}
+                  saveError={ws.editorSaveError}
+                  onSave={(graph, name) => ws.saveEditor(graph, name)}
+                  onRun={() => {
+                    void ws.runFromEditor();
+                  }}
+                  onBack={ws.back}
+                  runInspector={
+                    ws.runDetail ? (
+                      <RunInspector
+                        workflow={ws.selectedWorkflow}
+                        run={ws.runDetail}
+                        runs={ws.runs}
+                        loading={ws.detailLoading}
+                        actionBusy={ws.actionBusy}
+                        actionError={ws.actionError}
+                        compare={ws.compare}
+                        compareError={ws.compareError}
+                        compareBusy={ws.compareBusy}
+                        comparePeerId={ws.comparePeerId}
+                        onComparePeerChange={ws.setComparePeerId}
+                        onCompare={() => {
+                          void ws.openCompare();
+                        }}
+                        lineageByArtifact={ws.lineageByArtifact}
+                        onLoadLineage={(id) => {
+                          void ws.loadLineage(id);
+                        }}
+                        onBack={ws.back}
+                        onReplay={(mode) => {
+                          void handleReplay(mode);
+                        }}
+                        onResume={() => {
+                          void handleResume();
+                        }}
+                      />
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <p className="text-micro text-ink-muted">{t('workflowEditor.loading')}</p>
+              )
             )}
 
             {(ws.view === 'run' || ws.view === 'compare') && (

@@ -207,6 +207,14 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **Resume finding states** | ready / ready_with_stale_inputs / requires_recompute / missing_artifact / capability_unavailable / permission_changed / dataset_version_changed / unsupported_schema / blocked. | degraded (too vague), partial success |
 | **Invalidated on resume** | Render observations, visual evidence, working-context caches, in-flight jobs — old-generation evidence is never restored as current. | carried over, kept |
 
+## Workflow Orchestration (ADR-0317)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **Session compilation (会话编译)** | Deterministic projection of a session's *successful* tool-call trace (turn journal `tool_succeeded` facts; args paired from assistant `tool_calls` by `causal_id`) into a persisted `Workflow` draft (version 1) with workflow_runtime estimate/validation attached. Compilation is planning, never execution. | trace replay, recording (implures execution), auto-save |
+| **Workflow editor (工作流编辑器)** | The zero-dependency DAG canvas (`WorkflowEditorPanel`) over a persisted recipe: edit parameters, remove steps (edges cascade), wire ref-flow edges port-to-port, save (publishes a new immutable revision via the existing update path), run (existing WorkflowRun route, run-inspector embedded). Not a second scheduler. | pipeline builder, flow designer |
+| **Workflow draft** | A compiled workflow marked `metadata.compilation.draft=true`; it becomes executable only after the user saves/runs it through the normal confirmed paths. Repeated compilation of the same session yields the same step fingerprint (idempotent, timestamp-free). | auto workflow, unpublished version (vague) |
+
 ## Representation Binding (ADR-0219)
 
 | Term | Definition | Aliases to avoid |

@@ -129,7 +129,10 @@ interface TaskSupplyPanelProps {
 
 export function TaskSupplyPanel({ sessionId, ownerToken }: TaskSupplyPanelProps) {
   const t = useT('taskSupply');
-  const tCommon = useT();
+  // useT() 无参 = 全键；这里的裸键（loading/refresh/cancel/status.cancelling）
+  // 全部是 common 命名空间——限定 common 才能命中 catalog（否则运行时渲染
+  // 键路径回落，key-completeness 门也因此报缺失）。
+  const tCommon = useT('common');
   const translateRef = useRef({ t, tCommon });
   translateRef.current = { t, tCommon };
   const [place, setPlace] = useState('');

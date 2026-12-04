@@ -38,6 +38,11 @@ export interface PlanProposalCardProps {
   onRevise: (planId: string) => void;
   /** 取消计划 */
   onReject: (planId: string) => void;
+  /** ADR-0317：把本会话的成功工具调用轨迹编译为工作流草稿（宿主注入；
+   * 不注入则不显示「固化为工作流」入口）。 */
+  onSolidify?: () => void;
+  solidifyBusy?: boolean;
+  solidifyDisabled?: boolean;
 }
 
 export function PlanProposalCard(props: PlanProposalCardProps) {
@@ -53,6 +58,9 @@ export function PlanProposalCard(props: PlanProposalCardProps) {
     onApprove,
     onRevise,
     onReject,
+    onSolidify,
+    solidifyBusy = false,
+    solidifyDisabled = false,
   } = props;
 
   const [expanded, setExpanded] = useState(true);
@@ -205,6 +213,21 @@ export function PlanProposalCard(props: PlanProposalCardProps) {
         >
           <X size={12} /> {t('common.cancel')}
         </button>
+        {onSolidify && (
+          <button
+            type="button"
+            disabled={solidifyBusy || solidifyDisabled}
+            onClick={onSolidify}
+            aria-disabled={solidifyBusy || solidifyDisabled}
+            data-testid="plan-solidify-workflow"
+            className={`flex items-center gap-1.5 rounded-md border border-edge-subtle bg-transparent px-2.5 py-1.5 text-body text-status-accent hover:bg-status-accent-soft ${
+              solidifyBusy || solidifyDisabled ? 'cursor-not-allowed text-ink-disabled' : 'cursor-pointer'
+            }`}
+          >
+            <ListTodo size={12} aria-hidden />
+            {solidifyBusy ? t('chat.plan.solidifyBusy') : t('chat.plan.solidify')}
+          </button>
+        )}
       </div>
     </div>
   );
