@@ -226,7 +226,6 @@ def main() -> int:
 
     os.environ["PI_AUTOSTART"] = "true"
     os.environ["USE_REDIS"] = "false"
-    os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
     os.environ["DATABASE_URL"] = f"sqlite:///{(WORK / 'journey.db').as_posix()}"
     os.environ["LLM_BASE_URL"] = f"http://127.0.0.1:{port}/v1"
     os.environ["LLM_API_KEY"] = "wp10-stub-key"

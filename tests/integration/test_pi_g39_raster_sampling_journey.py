@@ -79,7 +79,6 @@ import uuid
 
 RUN = "g39" + uuid.uuid4().hex[:8]
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 # 隔离 DATA_DIR（scoped raster roots = DATA_DIR/<session>）
 os.environ["DATA_DIR"] = str(WORK / "data")
 (WORK / "data").mkdir(parents=True, exist_ok=True)

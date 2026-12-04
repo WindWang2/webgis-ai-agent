@@ -7,10 +7,17 @@
 
 ```bash
 cd frontend
-pnpm exec playwright test --grep @smoke   # PR 冒烟档（mock，无后端）
-pnpm exec playwright test                 # 全部八条旅程（mock）
-E2E_MODE=real pnpm exec playwright test   # real 档（需真实后端，nightly）
+pnpm exec playwright test --project=journeys --grep @smoke   # PR 冒烟档（mock，无后端）
+pnpm exec playwright test --project=journeys                 # 全部八条旅程（mock）
+E2E_MODE=real pnpm exec playwright test --project=journeys   # real 档（需真实后端，nightly）
+pnpm run test:a11y                                           # axe 可达性冒烟（独立 lane，a11y project）
 ```
+
+lane 划分（P2 2026-12-03）：`journeys`（本 README 的旅程，CI 三档不变）
+与 `a11y`（`e2e/a11y/*.axe.ts`，axe 运行时扫描）是两个 playwright
+project； journeys 用 `*.journey.ts` 命名、a11y 用 `*.axe.ts` —— 两者
+互斥，且都不落入 vitest 的 `*.{test,spec}.*` 收集面。CI 的
+`playwright test` 显式带 `--project=journeys`，a11y 只随 `test:a11y` 跑。
 
 mock 模式零后端：`e2e/fixtures/api-stubs.ts` 以 `page.route` 应答全部产品
 API（继承 `test/visual/capture.mjs` 的模式，做成有状态 + 旅程可编排），

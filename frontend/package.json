@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile=test-results.junit.xml",
+    "test:a11y": "playwright test --project=a11y --workers=1",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
     "i18n:extract": "node scripts/i18n/extract.mjs"
   },
@@ -36,6 +37,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@maplibre/maplibre-gl-style-spec": "26.11.0",
     "@tailwindcss/postcss": "4.3.5",
     "@tailwindcss/typography": "^0.5.20",

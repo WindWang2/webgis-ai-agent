@@ -195,7 +195,7 @@ export function FlowProductPanel() {
           ]);
           if (!guard.isCurrent()) return;
           const previewSpec = buildPreviewMapSpec(fragment, edgeGeo, nodeGeo);
-          setSvg({ status: 'done', markup: sanitizeSvgForInnerHTML(compileMapSpecToSvg(previewSpec, { width: 560, height: 360, targetDpi: 72 })) });
+          setSvg({ status: 'done', markup: sanitizeSvgForInnerHTML(compileMapSpecToSvg(previewSpec as unknown as import('@/lib/mapspec-compiler/mapspec-to-svg').MapSpecInput, { width: 560, height: 360, targetDpi: 72 })) });
         }
       } catch (err) {
         if (!guard.isCurrent()) return;

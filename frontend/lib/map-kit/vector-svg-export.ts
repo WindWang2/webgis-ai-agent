@@ -233,7 +233,8 @@ export function buildVectorSvgExport(input: VectorSvgExportInput): VectorSvgExpo
     let layerApproximations = 0;
     const refUnavailableLayers: string[] = [];
     const compilerDegradations: ExportDegradation[] = [];
-    const compiled = compileMapSpecToSvg(input.spec, {
+    // input.spec 是不可信文档 —— MapSpecInput 即编译器的防御性入参契约。
+    const compiled = compileMapSpecToSvg(input.spec as import("@/lib/mapspec-compiler/mapspec-to-svg").MapSpecInput, {
       targetDpi: 72,
       width,
       height,

@@ -408,6 +408,15 @@ RENDER_DIAGNOSTICS: Dict[str, RenderDiagnosticSpec] = {
             "raster_window_degraded", "warning",
             "数值栅格层窗口渲染存在有界近似（{detail}）",
         ),
+        # —— P3 出版链地形晕渲嵌入（冻结栅格窗口；与 G26 同管线）——
+        RenderDiagnosticSpec(
+            "hillshade_embedded_frozen_window", "info",
+            "山体阴影层按预渲染 Horn 晕渲以冻结栅格窗口地理对齐嵌入导出件（{detail}）",
+        ),
+        RenderDiagnosticSpec(
+            "hillshade_dem_missing", "warning",
+            "山体阴影层的 DEM 源不可解析，晕渲无法嵌入（layer: {detail}）",
+        ),
     )
 }
 
@@ -677,6 +686,15 @@ EMITTER_REGISTRY: Dict[str, Tuple[str, ...]] = {
     "raster_window_embedded": ("app.services.mapspec_to_svg",),
     "raster_window_no_overlap": ("app.services.mapspec_to_svg",),
     "raster_window_degraded": ("app.services.mapspec_to_svg",),
+    # P3：出版链地形晕渲嵌入（服务端专有码，同 raster_window_* 先例——
+    # 冻结绑定/DEM 解析只存在于服务端导出面，前端孪生无对应发射点）
+    "hillshade_embedded_frozen_window": ("app.services.mapspec_to_svg",),
+    # dem_missing 诊断由编译面经哨兵绑定发射；mixed 冻结面持有裁决语义
+    # （omission reason 映射）——双发射点登记。
+    "hillshade_dem_missing": (
+        "app.services.mapspec_to_svg",
+        "app.services.mixed_map_export",
+    ),
     # G04（#1999）：画布打印档求解回执的发射器（exporter 应用 zones 并上报）
     "constraint_layout_evaluated": ("frontend/lib/map-kit/exporter.ts",),
     # vector_pdf_unavailable 的发射器是导出路由（503 结构化错误回退提示）

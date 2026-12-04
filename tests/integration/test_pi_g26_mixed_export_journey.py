@@ -74,10 +74,7 @@ import uuid
 
 RUN = "g26" + uuid.uuid4().hex[:8]
 os.environ["PI_AUTOSTART"] = "true"
-# 既有 capability manifest 悬空 id（import/refresh/label 等工具声明的能力不在
-# 运行时注册表 —— master 既有状态，与本方向无关）在无 DB 的 driver 环境使
-# app 启动 fail-fast；按 runtime_manifest 文档化逃生口降级为日志。
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
+# driver 子进程继承 strict manifest 门（基线 fatal=0，无需降级逃生）。
 
 STUB_JS = r"""
 import http from 'node:http';

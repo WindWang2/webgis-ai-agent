@@ -317,7 +317,11 @@ export function PublicationReaderView({ code }: { code: string }) {
   const degradations = mapPayload?.degradations ?? [];
 
   return (
-    <div className="flex flex-col h-screen bg-[var(--surface-base)] text-[var(--ink-primary)]">
+    // --ink-primary / --surface-base 从未在主题中定义（无效声明→回退继承值），
+    // 改指真实令牌：文字 = text-primary（正是其继承回退值），底 = surface-canvas
+    // （即 body 底色）。axe 冒烟（P2 2026-12-03）：canvas 上弱化文本需
+    // opacity-70 才过 AA（60% 时 #646b7a on #e3eaf2 = 4.41:1）。
+    <div className="flex flex-col h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)]">
       {/* 顶部：标题与等价信息 */}
       <header className="px-4 py-3 border-b border-[var(--edge-subtle)] flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h1 className="text-base font-semibold">{doc.meta.title}</h1>
@@ -332,7 +336,8 @@ export function PublicationReaderView({ code }: { code: string }) {
         </span>
         <a href="#publication-about" className="text-xs underline sr-only focus:not-sr-only">{t('skipToAbout')}</a>
         <a href="#publication-table" className="text-xs underline sr-only focus:not-sr-only">{t('skipToTable')}</a>
-        <span className="text-xs opacity-60 ml-auto">{t('readonlyNotice')}</span>
+        {/* 60% 时 #646b7a on canvas = 4.41:1 < AA；70% ≈ 6.0:1（axe P2 2026-12-03） */}
+        <span className="text-xs opacity-70 ml-auto">{t('readonlyNotice')}</span>
       </header>
 
       {status === 'degraded' && (
@@ -465,7 +470,7 @@ export function PublicationReaderView({ code }: { code: string }) {
                       ))}
                     </dl>
                   ) : (
-                    <div className="text-xs opacity-60">{t('selectionEmpty')}</div>
+                    <div className="text-xs opacity-70">{t('selectionEmpty')}</div>
                   )}
                 </section>
 

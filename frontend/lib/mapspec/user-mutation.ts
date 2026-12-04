@@ -2,7 +2,7 @@ import { t as tNow } from '@/lib/i18n/t';
 import { noteLayerPresentationRevision } from '@/lib/collab/presentation-revision';
 import { ApiError, apiFetch } from '@/lib/api/transport';
 import { useHudStore } from '@/lib/store/useHudStore';
-import { presentationFromMapSpec, syncSpecLayersToStore } from '@/lib/session/map-state-restore';
+import { presentationFromMapSpec, syncSpecLayersToStore, type RestoredMapSpec } from '@/lib/session/map-state-restore';
 import {
   clearPendingPresentation,
   clearPendingRemoved,
@@ -33,7 +33,7 @@ interface MutationResponse {
   success?: boolean;
   status?: string;
   mutation_revision?: number;
-  mapspec?: { layers?: any[] };
+  mapspec?: RestoredMapSpec;
   correction_hint?: string;
 }
 
@@ -50,7 +50,7 @@ function supersededFromError(err: unknown): MutationResponse | null {
   return null;
 }
 
-function applyCommittedPresentationToHud(mapspec: { layers?: any[] } | null | undefined): void {
+function applyCommittedPresentationToHud(mapspec: RestoredMapSpec | null | undefined): void {
   for (const layer of useHudStore.getState().layers) {
     // 逐层自读（不再线性 find store）：每次 mutation 响应的回灌是 O(n)。
     const specLayerId = String(layer._mapspecLayerId || layer.id);
@@ -80,7 +80,7 @@ function applyCommittedPresentationToHud(mapspec: { layers?: any[] } | null | un
 }
 
 function applyCommittedMapSpec(
-  mapspec: { layers?: any[] } | undefined,
+  mapspec: RestoredMapSpec | undefined,
   revision?: number,
 ): boolean {
   if (!commitMapSpecDocument(mapspec, revision)) {
@@ -90,7 +90,9 @@ function applyCommittedMapSpec(
     // 现按 committed presentation 强制回灌 HUD（pending 层跳过 —— compose
     // 以 pending 表达其期望，两处一致）；下一个权威文档（SSE 镜像/下一笔
     // 响应）到达时自然收敛到新真相。
-    applyCommittedPresentationToHud((getCommittedMapSpec() ?? undefined) as { layers?: any[] } | undefined);
+    // 显式投影 cast：getCommittedMapSpec() 返回完整 MapSpec，此处只消费
+    // restore 投影键；commitMapSpecDocument 内部有运行时校验兜底。
+    applyCommittedPresentationToHud((getCommittedMapSpec() ?? undefined) as RestoredMapSpec | undefined);
     return false;
   }
 
@@ -133,7 +135,7 @@ export async function refreshMapSpecAfterExternalMutation(
   }
   const { ownerToken } = getMapSpecSessionCursor();
   let stateData: {
-    map_state?: { mapspec?: unknown; _cartographic_mutation_revision?: unknown };
+    map_state?: { mapspec?: RestoredMapSpec; _cartographic_mutation_revision?: unknown };
   };
   try {
     stateData = await apiFetch(
@@ -163,7 +165,7 @@ export async function refreshMapSpecAfterExternalMutation(
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
   const nextRevision = candidates.length ? Math.max(...candidates) : undefined;
   if (nextRevision !== undefined) setMapSpecRevision(nextRevision);
-  const accepted = applyCommittedMapSpec(mapspec as { layers?: any[] }, nextRevision);
+  const accepted = applyCommittedMapSpec(mapspec, nextRevision);
   // R2-N1：fetch 到的 map-state 已被游标超越（commit 因旧代次拒绝）时，
   // 不得以其层集镜像/修剪 HUD —— stale spec 会剪掉新 mutation 刚添加的
   // 镜像行 / 复活已删层（面板漂移直到下一 spec 事件自愈）。
@@ -762,8 +764,8 @@ async function removeLayerFromSpecOnce(
       setMapSpecRevision(superseded.mutation_revision);
     }
     if (superseded.mapspec) commitMapSpecDocument(superseded.mapspec, superseded.mutation_revision);
-    const stillPresent = ((superseded.mapspec as { layers?: any[] } | undefined)?.layers ?? [])
-      .some((layer: any) => String(layer?.id) === specLayerId);
+    const stillPresent = (superseded.mapspec?.layers ?? [])
+      .some((layer) => String(layer?.id) === specLayerId);
     return stillPresent
       ? { outcome: 'retry', mutationId: attemptMutationId }
       : { outcome: 'reflected', mutationId: attemptMutationId };

@@ -42,7 +42,8 @@ describe('rasterizeAreaTexture svg_tile', () => {
       })),
     };
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
-      // 依赖 getContext 的 this 绑定拿到真实 canvas 实例（no-this-alias 豁免）。
+      // mock 需要捕获被测代码实际拿到的 canvas 实例（this 别名是该模式
+      // 的唯一表达；存量 lint 门此前未覆盖到此文件，P2 2026-12-03 补录）。
       // eslint-disable-next-line @typescript-eslint/no-this-alias
       canvas = this;
       return ctx as unknown as CanvasRenderingContext2D;

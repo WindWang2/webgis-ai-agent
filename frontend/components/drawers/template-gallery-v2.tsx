@@ -323,6 +323,10 @@ export function TemplateGalleryV2({ open, onClose, onApply }: TemplateGalleryV2P
   const isLastPage = page >= totalPages - 1;
 
   return (
+    // scrim 点击关闭是纯鼠标便利路径；键盘等效关闭由 focus-trap 的 onEscape
+    // (L256-260) 承担，且 scrim 不可聚焦 —— 元素级 onKeyDown 永不触发，
+    // 补 handler 只是死代码（jsx-a11y 恢复，P2 2026-12-03）。
+    /* eslint-disable-next-line jsx-a11y/click-events-have-key-events */
     <div
       /* V4：scrim 改语义 token（--surface-scrim 即原来的 rgba(15,23,42,0.32)）。
          A：去掉 blur(4px) —— scrim 已经盖住地图，blur 只增加合成成本。 */
@@ -340,6 +344,9 @@ export function TemplateGalleryV2({ open, onClose, onApply }: TemplateGalleryV2P
         className="flex h-full flex-col border-l border-edge-subtle bg-surface-overlay shadow-drawer animate-slide-from-right"
         style={{ width: 'var(--drawer-w)' }}
         onClick={(e) => e.stopPropagation()}
+        // 与 onClick 对称的冒泡阻断（jsx-a11y 恢复，P2 2026-12-03）：焦点在
+        // 抽屉内时按键不得冒泡回 scrim（否则任何 Enter/Esc 都会误关抽屉）。
+        onKeyDown={(e) => e.stopPropagation()}
       >
         <Header onClose={onClose} search={search} setSearch={setSearch} loading={loading} />
 
@@ -485,8 +492,30 @@ const TemplateCard = React.memo(function TemplateCard({
   const handleApplyClick = useCallback(() => onApply(template), [template, onApply]);
 
   return (
+    // jsx-a11y（P2 2026-12-03）：整卡点击补齐键盘等效（Enter/Space，
+    // e.target 守卫保证只响应卡片自身焦点）。
+    // 不能改成真 <button> —— 卡片内含 Apply 按钮（嵌套交互元素非法）；
+    // role=button + Tab 可达是"可选卡片 + 卡内主操作"的最小合规模式。
+    // 已知豁免：role=button 内嵌焦点后代属 ARIA nested-interactive
+    // 反模式（axe best-practice 档，非 wcag2a/2aa；本 lane 不扫抽屉态）。
+    // 更优解（容器非交互 + 覆盖按钮）涉及卡片布局重排，留待后续。
     <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
+      // 显式可访问名 = 模板名：否则子按钮文本（应用）会被吸收进卡片名，
+      // 既污染 AT 播报，也让 getByRole(/应用$/) 命中歧义（P2 test:ci 回归）。
+      aria-label={template.name}
       onClick={handleClick}
+      onKeyDown={(e) => {
+        // 只响应卡片自身为焦点目标（e.target 守卫）：子 Apply 按钮的
+        // Enter/Space 必须走按钮原生激活，不得被卡片吞掉或误触选择。
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleClick();
+        }
+      }}
       className="group cursor-pointer rounded-md border p-3 transition-colors"
       style={{
         borderColor: selected ? 'var(--agent-accent)' : 'var(--border-subtle)',

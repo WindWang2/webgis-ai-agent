@@ -1,7 +1,8 @@
 # 0305. Pi v1.6.0 迁移、构建入口修复与运行时版本握手
 
 **Date:** 2026-11-25
-**Status:** Proposed
+**Status:** 已实现（2026-12-03 状态回填）
+**落地证据:** v1.6.0→v1.6.1 迁移判定与兼容矩阵 C17–C20（101c22e14）、评审修正（9cdad78b1）、strict predicate 全量 opt-in 252/529（345052f00）经集成线 PR #2281 与 #2288 合入 master；运行时版本握手随 `vendor/pi` @v1.6.1 在库。
 **Branch:** `feat/pi-next-gis-host-20261124`
 **Baselines:** ADR-0282（v1.5.0 兼容契约）· ADR-0288（v1.5.1 发现/嵌套/停机，C11–C16）· G22（v1.5.2 pin-only 裁决）· ADR-0286（三态披露）· ADR-0224（PiToolSpecV1/SurfaceReceipt）
 

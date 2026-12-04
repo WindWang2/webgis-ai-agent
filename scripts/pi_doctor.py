@@ -373,12 +373,45 @@ def check_surface() -> Report:
             "v4 dump declares no deferred tools — tool_search would find nothing",
             "check pi_surface_for_spawn exposure projection",
         )
+    # goal P5 WP2：strict 卫生观测。strict_ratio = 完整上游拒绝谓词全净工具
+    # 数 / 已注册数（谓词与 test_pi_native_surface 前门闸共享同一实现
+    # pi_strict_hygiene，防漂移）；扫描失败不阻塞域判定（诊断恒可产出）。
+    strict_note = "strict_ratio=unavailable"
+    try:
+        from app.services.chat.pi_strict_hygiene import scan_surface_strict
+
+        scan = scan_surface_strict([t for t in tools if isinstance(t, dict)])
+        strict_note = (
+            f"strict_ratio={scan['clean']}/{scan['total']} "
+            f"({scan['strict_ratio'] * 100:.1f}%)"
+        )
+    except Exception as exc:  # noqa: BLE001
+        strict_note = f"strict_ratio=unavailable ({type(exc).__name__})"
+    # constrained_sampling_enabled：扩展 registerTool 是否声明
+    # constrainedSampling（本波次未设 → false，如实显示）。扩展侧 opt-in
+    # 是后续 PR；落地后本探针自动翻 true。
+    constrained = _probe_constrained_sampling(EXTENSION_PATH)
     return Report(
         "surface", PASS,
         f"{len(tools)} tools; native 7/7; proxy={EXECUTE_PROXY_NAME}; "
         f"abi={'v3' if v3 else 'v2'}; fingerprints={fp_count}; "
-        f"exposure direct={exposure_counts['direct']} deferred={exposure_counts['deferred']}",
+        f"exposure direct={exposure_counts['direct']} "
+        f"deferred={exposure_counts['deferred']}; {strict_note}; "
+        f"constrained_sampling_enabled={str(constrained).lower()}",
     )
+
+
+def _probe_constrained_sampling(extension_path: Path) -> bool:
+    """读扩展源码探测 constrainedSampling 声明（缺失/读不了 → False）。
+
+    registerTool 的 constrainedSampling 字段未设 = 线上 strict:false
+    （resolveJsonSchemaStrictSampling 对无 config 的工具返回 undefined），
+    文件级 grep 与该语义对齐 —— 声明出现即视为已启用。
+    """
+    try:
+        return "constrainedSampling" in extension_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
 
 
 # ── 5. live RPC probe ──────────────────────────────────────────────────────

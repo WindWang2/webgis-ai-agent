@@ -186,6 +186,13 @@ jobs:
         # 不联网。此前只在全量后端测试里（被红基线淹没），回归 #1512 无人察觉。
         run: python scripts/check_dependency_bounds.py
 
+      - name: Dependency Consistency Gate (requirements vs lock)
+        # P1 2026-12-03：requirements 每个需求必须被 lock 的 == 钉版满足
+        # （缺钉版/版本冲突即红）。姊妹闸分工：bounds 闸管"约束本身"，
+        # 本闸管"约束与 lock 一致"。纯标准库、不联网；lint 车道先行快失败，
+        # contract 车道在 pip install 之前再拦一道。
+        run: python scripts/check_dependency_consistency.py
+
       - name: Import Boundary Gate (ADR-0216)
         # core→services、lib/cartography→services、contracts→上层零容忍
         # （issues #1541/#1542 防回归；TYPE_CHECKING/h01:allow 豁免）。
@@ -223,6 +230,62 @@ jobs:
         # Next.js 16 构建不运行 ESLint；lint 统一由此独立步骤把关。
         working-directory: ./frontend
         run: pnpm exec eslint . --max-warnings 0
+
+  # ============ Stage 1.5: GIS 基线门禁快车道 ============
+  # 在 6 shard 全量矩阵之前，用最小面先验证四件基线事实（任一红即快速失败，
+  # 不占用 110 分钟预算）：
+  #   1) capability↔tool 绑定 conformance（不设 GIS_MANIFEST_STRICT ——
+  #      tests/ 已零逃生摘除，strict 门按默认真跑；runtime 降级开关仍保留，
+  #      属产品行为边界，不在本 gate 的摘除面）；
+  #   2) 提交版 execution-catalog manifest 零 fatal（conformance.fatal 字段）；
+  #   3) requirements 与 lock 钉版一致性（纯标准库，见 contract 车道同款）；
+  #   4) xfail 台账棘轮（strict/reason 齐备、只减不增）。
+  # 安装与 contract 车道同款（-c requirements.lock 约束 dev-req）：conformance
+  # 测试经 app.models import 链需要 sqlalchemy 等全量依赖（pydantic+pyyaml+
+  # requests 三件套跑不了 pytest 面，干净 venv 实测 ModuleNotFoundError）。
+  gis-manifest-gate:
+    name: GIS Manifest Strict Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install deps
+        # 与 test-backend 车道同款安装（lock 约束 + httpx/coverage 补齐）。
+        run: pip install -c requirements.lock -r requirements-dev.txt httpx coverage==7.17.1
+
+      - name: Conformance tests (no strict escape) + ledger ratchets
+        env:
+          JWT_SECRET_KEY: ci-test-secret-key-32-chars-ok
+          ENV: development
+          LLM_API_KEY: test-key-not-real
+          ADS_FORCE_OFFLINE: '1'
+        run: |
+          pytest tests/unit/gis/test_capability_binding_conformance.py \
+            tests/test_xfail_ledger.py tests/test_dependency_consistency.py \
+            -q --no-cov
+          python scripts/xfail_ledger.py --check
+          python scripts/check_dependency_consistency.py
+
+      - name: Manifest zero-fatal assertion
+        run: |
+          python - <<'PY'
+          import json
+          path = "docs/catalog/execution-catalog/execution-catalog.manifest.json"
+          with open(path, encoding="utf-8") as f:
+              manifest = json.load(f)
+          fatal = manifest["conformance"]["fatal"]
+          assert fatal == 0, (
+              f"execution-catalog manifest has {fatal} fatal issue(s); "
+              "regenerate via `python -m app.lib.gis.execution_catalog_docs`"
+          )
+          print("manifest fatal=0 ok (warning=%s)" % manifest["conformance"]["warning"])
+          PY
 
   # ============ Stage 2: 单元测试 ============
   # 2026-10-23：单 job 全量跑已在 110 分钟预算上撞墙（零测试失败，纯跑不完；

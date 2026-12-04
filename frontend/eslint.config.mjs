@@ -23,10 +23,14 @@ const eslintConfig = [
       // 存量基线：交互判定类规则在 Canvas 密集 UI 上误报率高，显式降噪。
       'jsx-a11y/no-noninteractive-element-interactions': 'off',
       'jsx-a11y/no-static-element-interactions': 'off',
-      'jsx-a11y/click-events-have-key-events': 'off',
+      // P2 2026-12-03 恢复：click 的键盘等效是硬可达性要求（非误报类），
+      // 11 处存量已全部处置（3 处真修 + 4 处对称 stopPropagation +
+      // 4 处既有键盘路径的行内豁免，清单见 planning/…P2…/LEDGER.md）。
+      'jsx-a11y/click-events-have-key-events': 'error',
       // APG 组合组件模式冲突：本仓 tablist（nav-rail / panel-dock）按 WAI-APG
       // 把 roving tabindex 放在子 tab 上（tablist 本体不是 tab stop）；
       // FloatingChrome 标题条 tabIndex=0 是键盘拖拽把手的刻意停靠点。
+      // 恢复条件：a11y 冒烟 lane（e2e/a11y）中对应规则的违规清零后恢复。
       'jsx-a11y/interactive-supports-focus': 'off',
       'jsx-a11y/no-noninteractive-tabindex': 'off',
       // recovery-actions 的 radio 标签文本在三层嵌套 span 里（默认 depth=2
@@ -59,6 +63,9 @@ const eslintConfig = [
       // scripts/debt_ratchet.py（frontend_explicit_any 只减不增）。
       // 不能开 warn —— ci-local.sh / CI lint lane 是 `--max-warnings 0`，
       // warn 级会让 528 条存量直接炸门禁。
+      // 前端侧（app/components/lib/hooks 非测试文件）的行级只减不增棘轮
+      // 在 test/quality/no-explicit-any-budget.test.ts + any-budget.json：
+      // 清理存量后同步下调基线，而不是开 warn。
       '@typescript-eslint/no-explicit-any': 'off',
       // react-hooks 7 adds compiler-style rules (refs / set-state-in-effect /
       // purity / immutability). They fire 54 errors on existing render-time
