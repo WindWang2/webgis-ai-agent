@@ -1,0 +1,429 @@
+{
+  "schema": "atlas_publication_manifest.v1",
+  "generated_at": "2026-12-04T15:47:39Z",
+  "job_id": 1,
+  "attempt": 1,
+  "atlas": {
+    "driver": "category",
+    "layer_id": "districts",
+    "category_property": "district",
+    "page_budget": 20,
+    "include_cover": true,
+    "atlas_title": "网格分幅图册（3×2）",
+    "classification_scope": "shared",
+    "grid_sheeting": {
+      "rows": 2,
+      "cols": 3,
+      "scale": 50000,
+      "projection": "+proj=utm +zone=48 +datum=WGS84 +units=m",
+      "sheet_count": 6,
+      "coverage_ok": true,
+      "disclosures": []
+    },
+    "cross_page_comparability": true,
+    "temporal": null
+  },
+  "inputs": {
+    "session_id": "sess-atlas-test",
+    "mapspec_revision": 0,
+    "spec_fingerprint": "pubspec-sha256:35d8f5dd6c94e70f542b219a6658716b4f08a19f",
+    "ir_fingerprint": "pubir-sha256:e65571fe05ea762c20fc7395dccf635ae6d4eb20",
+    "target_dpi": 300,
+    "compiler_key": "1.0.0|atlas-svg-v1|pagehdr-v1"
+  },
+  "pages": [
+    {
+      "page_id": "cover",
+      "title": "网格分幅图册（3×2）",
+      "page_number": 1,
+      "page_count": 8,
+      "cover": true,
+      "bounds": null,
+      "data": {
+        "filter_layer_id": "",
+        "filter_property": "",
+        "filter_value": "",
+        "feature_offset": null,
+        "feature_limit": null,
+        "feature_count": 0,
+        "time_window": null
+      },
+      "classification": {
+        "type": "choropleth",
+        "field": "primaries",
+        "method": "quantile",
+        "class_count": 4,
+        "scope": "shared"
+      },
+      "legend_digest": "atlaslegend-sha256:ef24c54d9f4b0216f20d2060835f5570b67b5651",
+      "grid_sheet": null,
+      "page_fingerprint": "atlaspage-sha256:760be9973efed776c32bf225b2058093e2d51fc2",
+      "product_manifest_digest": "prodman-sha256:b7b422b12bfff015ca284e7776a40106f9ec9398",
+      "render_diagnostics": [],
+      "degradations": []
+    },
+    {
+      "page_id": "index",
+      "title": "Index",
+      "page_number": 2,
+      "page_count": 8,
+      "cover": false,
+      "bounds": null,
+      "data": {
+        "filter_layer_id": "",
+        "filter_property": "",
+        "filter_value": "",
+        "feature_offset": null,
+        "feature_limit": null,
+        "feature_count": 0,
+        "time_window": null
+      },
+      "classification": {
+        "scope": "shared"
+      },
+      "legend_digest": null,
+      "grid_sheet": null,
+      "page_fingerprint": "atlaspage-sha256:1ec89187f96eef66b06627a0b92ac182b19bc9eb",
+      "product_manifest_digest": "prodman-sha256:b7b422b12bfff015ca284e7776a40106f9ec9398",
+      "render_diagnostics": [],
+      "degradations": []
+    },
+    {
+      "page_id": "A-01",
+      "title": "图幅 A-01",
+      "page_number": 3,
+      "page_count": 8,
+      "cover": false,
+      "bounds": [
+        103.889698,
+        30.496399,
+        104.034975,
+        30.583261
+      ],
+      "data": {
+        "filter_layer_id": "",
+        "filter_property": "",
+        "filter_value": "",
+        "feature_offset": null,
+        "feature_limit": null,
+        "feature_count": 20,
+        "time_window": null
+      },
+      "classification": {
+        "type": "choropleth",
+        "field": "primaries",
+        "method": "quantile",
+        "class_count": 4,
+        "scope": "shared"
+      },
+      "legend_digest": "atlaslegend-sha256:ef24c54d9f4b0216f20d2060835f5570b67b5651",
+      "grid_sheet": {
+        "sheet_id": "A-01",
+        "row": 0,
+        "col": 0,
+        "scale": 50000,
+        "bounds_wgs84": [
+          103.889698497,
+          30.496398695,
+          104.034975173,
+          30.583261306
+        ],
+        "neighbors": {
+          "n": null,
+          "s": "B-01",
+          "e": "A-02",
+          "w": null
+        }
+      },
+      "page_fingerprint": "atlaspage-sha256:2b1810669f290d3ba3248ceebe7036735cd4a837",
+      "product_manifest_digest": "prodman-sha256:b7b422b12bfff015ca284e7776a40106f9ec9398",
+      "render_diagnostics": [],
+      "degradations": []
+    },
+    {
+      "page_id": "A-02",
+      "title": "图幅 A-02",
+      "page_number": 4,
+      "page_count": 8,
+      "cover": false,
+      "bounds": [
+        104.026906,
+        30.497493,
+        104.172069,
+        30.584207
+      ],
+      "data": {
+        "filter_layer_id": "",
+        "filter_property": "",
+        "filter_value": "",
+        "feature_offset": null,
+        "feature_limit": null,
+        "feature_count": 20,
+        "time_window": null
+      },
+      "classification": {
+        "type": "choropleth",
+        "field": "primaries",
+        "method": "quantile",
+        "class_count": 4,
+        "scope": "shared"
+      },
+      "legend_digest": "atlaslegend-sha256:ef24c54d9f4b0216f20d2060835f5570b67b5651",
+      "grid_sheet": {
+        "sheet_id": "A-02",
+        "row": 0,
+        "col": 1,
+        "scale": 50000,
+        "bounds_wgs84": [
+          104.026905565,
+          30.497493187,
+          104.172069201,
+          30.584207301
+        ],
+        "neighbors": {
+          "n": null,
+          "s": "B-02",
+          "e": "A-03",
+          "w": "A-01"
+        }
+      },
+      "page_fingerprint": "atlaspage-sha256:b2702dec3d48be3d8eaa40a935799701cde0fdfb",
+      "product_manifest_digest": "prodman-sha256:b7b422b12bfff015ca284e7776a40106f9ec9398",
+      "render_diagnostics": [],
+      "degradations": []
+    },
+    {
+      "page_id": "A-03",
+      "title": "图幅 A-03",
+      "page_number": 5,
+      "page_count": 8,
+      "cover": false,
+      "bounds": [
+        104.16412,
+        30.498444,
+        104.309169,
+        30.585009
+      ],
+      "data": {
+        "filter_layer_id": "",
+        "filter_property": "",
+        "filter_value": "",
+        "feature_offset": null,
+        "feature_limit": null,
+        "feature_count": 20,
+        "time_window": null
+      },
+      "classification": {
+        "type": "choropleth",
+        "field": "primaries",
+        "method": "quantile",
+        "class_count": 4,
+        "scope": "shared"
+      },
+      "legend_digest": "atlaslegend-sha256:ef24c54d9f4b0216f20d2060835f5570b67b5651",
+      "grid_sheet": {
+        "sheet_id": "A-03",
+        "row": 0,
+        "col": 2,
+        "scale": 50000,
+        "bounds_wgs84": [
+          104.164119679,
+          30.498443556,
+          104.309169208,
+          30.585008656
+        ],
+        "neighbors": {
+          "n": null,
+          "s": "B-03",
+          "e": null,
+          "w": "A-02"
+        }
+      },
+      "page_fingerprint": "atlaspage-sha256:fefb0999e629f536bf4d06709e95de7e83288343",
+      "product_manifest_digest": "prodman-sha256:b7b422b12bfff015ca284e7776a40106f9ec9398",
+      "render_diagnostics": [],
+      "degradations": []
+    },
+    {
+      "page_id": "B-01",
+      "title": "图幅 B-01",
+      "page_number": 6,
+      "page_count": 8,
+      "cover": false,
+      "bounds": [
+        103.890625,
+        30.414973,
+        104.035777,
+        30.501833
+      ],
+      "data": {
+        "filter_layer_id": "",
+        "filter_property": "",
+        "filter_value": "",
+        "feature_offset": null,
+        "feature_limit": null,
+        "feature_count": 20,
+        "time_window": null
+      },
+      "classification": {
+        "type": "choropleth",
+        "field": "primaries",
+        "method": "quantile",
+        "class_count": 4,
+        "scope": "shared"
+      },
+      "legend_digest": "atlaslegend-sha256:ef24c54d9f4b0216f20d2060835f5570b67b5651",
+      "grid_sheet": {
+        "sheet_id": "B-01",
+        "row": 1,
+        "col": 0,
+        "scale": 50000,
+        "bounds_wgs84": [
+          103.890624581,
+          30.414972558,
+          104.035777389,
+          30.501832552
+        ],
+        "neighbors": {
+          "n": "A-01",
+          "s": null,
+          "e": "B-02",
+          "w": null
+        }
+      },
+      "page_fingerprint": "atlaspage-sha256:13d24bf05718312f0f58e6efc21d5a45263ed764",
+      "product_manifest_digest": "prodman-sha256:b7b422b12bfff015ca284e7776a40106f9ec9398",
+      "render_diagnostics": [],
+      "degradations": []
+    },
+    {
+      "page_id": "B-02",
+      "title": "图幅 B-02",
+      "page_number": 7,
+      "page_count": 8,
+      "cover": false,
+      "bounds": [
+        104.027717,
+        30.416064,
+        104.172757,
+        30.502775
+      ],
+      "data": {
+        "filter_layer_id": "",
+        "filter_property": "",
+        "filter_value": "",
+        "feature_offset": null,
+        "feature_limit": null,
+        "feature_count": 20,
+        "time_window": null
+      },
+      "classification": {
+        "type": "choropleth",
+        "field": "primaries",
+        "method": "quantile",
+        "class_count": 4,
+        "scope": "shared"
+      },
+      "legend_digest": "atlaslegend-sha256:ef24c54d9f4b0216f20d2060835f5570b67b5651",
+      "grid_sheet": {
+        "sheet_id": "B-02",
+        "row": 1,
+        "col": 1,
+        "scale": 50000,
+        "bounds_wgs84": [
+          104.027717254,
+          30.416063514,
+          104.172757486,
+          30.502775496
+        ],
+        "neighbors": {
+          "n": "A-02",
+          "s": null,
+          "e": "B-03",
+          "w": "B-01"
+        }
+      },
+      "page_fingerprint": "atlaspage-sha256:deadae07e88dbf910fd99ad3ffed7e82e081f3fa",
+      "product_manifest_digest": "prodman-sha256:b7b422b12bfff015ca284e7776a40106f9ec9398",
+      "render_diagnostics": [],
+      "degradations": []
+    },
+    {
+      "page_id": "B-03",
+      "title": "图幅 B-03",
+      "page_number": 8,
+      "page_count": 8,
+      "cover": false,
+      "bounds": [
+        104.164817,
+        30.417011,
+        104.309744,
+        30.503574
+      ],
+      "data": {
+        "filter_layer_id": "",
+        "filter_property": "",
+        "filter_value": "",
+        "feature_offset": null,
+        "feature_limit": null,
+        "feature_count": 20,
+        "time_window": null
+      },
+      "classification": {
+        "type": "choropleth",
+        "field": "primaries",
+        "method": "quantile",
+        "class_count": 4,
+        "scope": "shared"
+      },
+      "legend_digest": "atlaslegend-sha256:ef24c54d9f4b0216f20d2060835f5570b67b5651",
+      "grid_sheet": {
+        "sheet_id": "B-03",
+        "row": 1,
+        "col": 2,
+        "scale": 50000,
+        "bounds_wgs84": [
+          104.164816948,
+          30.417010813,
+          104.309743542,
+          30.503574266
+        ],
+        "neighbors": {
+          "n": "A-03",
+          "s": null,
+          "e": null,
+          "w": "B-02"
+        }
+      },
+      "page_fingerprint": "atlaspage-sha256:eef7259c73d06e05ab43706e9c7abe42e5275c6a",
+      "product_manifest_digest": "prodman-sha256:b7b422b12bfff015ca284e7776a40106f9ec9398",
+      "render_diagnostics": [],
+      "degradations": []
+    }
+  ],
+  "qa": {
+    "passed": true,
+    "page_count_expected": 8,
+    "page_count_rendered": 8,
+    "duplicate_page_ids": [],
+    "missing_page_ids": [],
+    "ordering_ok": true,
+    "classification_consistent": true,
+    "comparability_disclosed": true,
+    "index_page_present": true,
+    "index_page_skipped_few_members": false,
+    "sheet_grid_complete": true,
+    "violations": []
+  },
+  "artifacts": {
+    "pdf": "atlas_1_1796399259.pdf",
+    "manifest": "atlas_1_1796399259.manifest.json",
+    "pdf_url": "/api/v1/export/download/atlas_1_1796399259.pdf"
+  },
+  "disclosures": {
+    "simulated_data": true,
+    "notes": [
+      "页头/页码为批量路径注入（同步 vector-pdf 路由不含）"
+    ]
+  }
+}
