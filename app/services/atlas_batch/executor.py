@@ -45,7 +45,12 @@ from app.services.atlas_batch.page_compiler import (
 from app.services.atlas_batch.planner import (
     plan_atlas_binding,
 )
-from app.services.atlas_batch.qa import verify_atlas_pages, verify_pdf_page_count
+from app.services.atlas_batch.qa import (
+    verify_atlas_pages,
+    verify_index_page,
+    verify_pdf_page_count,
+    verify_sheet_grid,
+)
 from app.services.export_paths import ensure_exports_root
 from app.services.publication_export import (
     PageCompileFailure,
@@ -317,13 +322,32 @@ def execute_atlas_job(
         from app.lib.cartography.publication_ir import enabled_frames
 
         frames_lookup: List[Any] = []
-        if spec.atlas.driver == "frames":
+        if spec.atlas.driver == "frames" and plan.grid is None:
             frames_lookup, _ = enabled_frames(document, cap=spec.atlas.page_budget)
 
         pages = plan.ir.pages
         total = len(pages)
         cache_hits = 0
         compiled_count = 0
+
+        # P2 ADR-0323：网格模式 → 索引页网格示意输入（rows×cols + 图幅
+        # 页码/范围；成员页图幅整饰走 binding.grid_sheet 逐页传入）。
+        grid_index: Optional[Dict[str, Any]] = None
+        if plan.grid is not None:
+            grid_index = {
+                "rows": plan.grid.rows,
+                "cols": plan.grid.cols,
+                "sheets": [
+                    {
+                        "sheet_id": b.grid_sheet["sheet_id"],
+                        "row": b.grid_sheet["row"],
+                        "col": b.grid_sheet["col"],
+                        "page_number": b.page_number,
+                        "bounds": b.bounds,
+                    }
+                    for b in plan.bindings if b.grid_sheet is not None
+                ],
+            }
 
         for idx, (page, binding) in enumerate(zip(pages, plan.bindings)):
             _checkpoint()
@@ -352,6 +376,8 @@ def execute_atlas_job(
                         max_labels=400,
                         svg_budget_remaining=96 * 1024 * 1024 - budget_before,
                         atlas_title=spec.atlas.atlas_title,
+                        grid_sheet=binding.grid_sheet,
+                        grid_index=grid_index,
                     )
                     svg = outcome.svg
                     compiled_count += 1
@@ -415,11 +441,13 @@ def execute_atlas_job(
         )
         # P3 第 5 门：index_page_present（请求索引页时索引页必须在场且
         # 页码集合 == 成员页页码集合；<3 成员如实披露 skipped）。
-        from app.services.atlas_batch.qa import verify_index_page
-
         qa_report = verify_index_page(
             qa_report, plan.bindings,
             index_requested=bool(getattr(spec.atlas, "include_index", False)))
+        # P2 第 6 门：sheet_grid_complete（请求网格分幅时：图幅数 = rows×cols、
+        # 并集覆盖请求范围、邻接标注与 grid_sheeting 输出逐页一致）。
+        if plan.grid is not None:
+            qa_report = verify_sheet_grid(qa_report, plan.bindings, grid_plan=plan.grid)
         if not qa_report.passed:
             _persist_result_summary(int(job_id), {
                 "spec_version": ATLAS_JOB_SPEC_VERSION,

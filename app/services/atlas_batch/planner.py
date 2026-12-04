@@ -21,11 +21,18 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.lib.cartography.atlas_job_spec import AtlasJobSpec
 from app.lib.cartography.mapspec_schema import MapSpecSchemaError
+from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
 from app.lib.cartography.plan_ir import digest_of
 from app.lib.cartography.publication_ir import (
     PUBLICATION_IR_VERSION,
     PublicationIR,
     plan_publication_pages,
+)
+from app.services.atlas_batch.grid_sheeting import (
+    GridSheetingPlan,
+    GridSheetingRequest,
+    plan_grid_sheets,
+    sheet_binding_view,
 )
 
 #: 页编译语义键（指纹输入）：渲染语义（PublicationIR 版本 + SVG 编译面代次 +
@@ -58,6 +65,10 @@ class AtlasPageBinding(BaseModel):
     feature_limit: Optional[int] = Field(default=None, ge=1)
     #: 本页实际绑定的目标图层要素数（封面 = 0；与渲染过滤同一事实源）。
     feature_count: int = Field(ge=0)
+    #: P2 ADR-0323：网格图幅身份（sheet_id/row/col/scale/bounds/neighbors）。
+    #: None = 非网格页。页编译注入源（图幅 id/比例尺/邻接标注）与 QA 第 6 门
+    #: 逐页一致判据共用本字段 —— 单一事实源。
+    grid_sheet: Optional[Dict[str, Any]] = None
     #: 页数据内容 digest（过滤后要素 canonical JSON；无过滤页 = 文档级全量
     #: digest）。**数据值变化（含属性覆写）必须轮换指纹** —— 否则内容寻址
     #: 页缓存会误命中旧页（计数/几何不变的属性变更是最小反例）。
@@ -79,6 +90,8 @@ class AtlasPlan(BaseModel):
     ir: PublicationIR
     bindings: List[AtlasPageBinding]
     compiler_key: str = ATLAS_COMPILER_KEY
+    #: P2 ADR-0323：网格分幅计划（非网格请求 = None —— 旧计划零变化）。
+    grid: Optional[GridSheetingPlan] = None
 
     @property
     def ir_fingerprint(self) -> str:
@@ -248,7 +261,39 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
     """AtlasJobSpec + MapSpec 文档 → :class:`AtlasPlan`（typed 失败）。"""
     if not isinstance(document, dict):
         raise MapSpecSchemaError("atlas_plan_invalid", "MapSpec 文档必须为对象")
-    pub_ir = plan_publication_pages(document, atlas=spec.atlas)
+    # ── P2 ADR-0323：网格分幅请求 → 图幅计划 → 成员页来源替换 ─────────
+    grid_plan: Optional[GridSheetingPlan] = None
+    _grid_raw = getattr(spec.atlas, "grid_sheeting", None)
+    if _grid_raw is not None:
+        if not isinstance(_grid_raw, dict):
+            raise MapSpecSchemaError(
+                "grid_sheeting_invalid",
+                f"grid_sheeting 必须为对象，得到 {type(_grid_raw).__name__}")
+        _layout = document.get("layout") if isinstance(document.get("layout"), dict) else None
+        if isinstance(_layout, dict) and isinstance(_layout.get("print_layout"), dict) \
+                and _layout.get("print_layout"):
+            # G34 作者计划拥有版面（纸张/组件/页码）——与网格分幅请求的
+            # 页面尺寸和整饰注入互斥；静默让 G34 覆写会丢图幅整饰，typed
+            # 拒绝比双语义并存的隐蔵降级诚实。
+            raise MapSpecSchemaError(
+                "atlas_grid_conflicts_print_layout",
+                "grid_sheeting 与 layout.print_layout 互斥：作者计划拥有版面"
+                "（纸张/整饰），网格分幅拥有页面尺寸与图幅整饰 —— 二选一")
+        try:
+            _grid_req = GridSheetingRequest.model_validate(_grid_raw)
+        except MapSpecSchemaError:
+            raise
+        except Exception as ex:  # noqa: BLE001 — pydantic/ValueError 校验面 → typed
+            raise MapSpecSchemaError(
+                "grid_sheeting_invalid",
+                f"grid_sheeting 请求非法: {str(ex)[:200]}") from ex
+        grid_plan = plan_grid_sheets(
+            _grid_req, max_sheets=min(spec.atlas.page_budget, MAX_ATLAS_PAGES))
+        pub_ir = plan_publication_pages(
+            document, atlas=spec.atlas,
+            grid_sheets=[s.model_dump() for s in grid_plan.sheets])
+    else:
+        pub_ir = plan_publication_pages(document, atlas=spec.atlas)
     from app.lib.cartography.publication_ir import enabled_frames
 
     frames_lookup: List[Any] = []
@@ -278,6 +323,14 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
         if getattr(page, "index_members", None) is not None:
             legend_digest = None
             classification = {}
+        # P2 ADR-0323：网格成员页 → 图幅身份（编译注入源 + QA 门判据 +
+        # 指纹输入；仅网格页有该键 —— 旧页指纹投影字节不变）。
+        binding_grid: Optional[Dict[str, Any]] = None
+        if grid_plan is not None and not page.cover \
+                and getattr(page, "index_members", None) is None:
+            _sheet = grid_plan.sheet_by_id(str(page.page_id))
+            if _sheet is not None:
+                binding_grid = sheet_binding_view(_sheet)
         binding_fields = {
             "page_id": page.page_id,
             "title": page.title,
@@ -301,6 +354,8 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
             "legend_digest": legend_digest,
             "time_window": page.time_window,
         }
+        if binding_grid is not None:
+            binding_fields["grid_sheet"] = binding_grid
         bindings.append(AtlasPageBinding(
             **binding_fields,
             classification=classification,
@@ -309,7 +364,7 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
                 structural_fingerprint=_effective_structural_fingerprint(effective),
                 print_layout_digest=_pl_digest),
         ))
-    return AtlasPlan(ir=pub_ir, bindings=bindings)
+    return AtlasPlan(ir=pub_ir, bindings=bindings, grid=grid_plan)
 
 
 def _effective_structural_fingerprint(effective_doc: Dict[str, Any]) -> str:
@@ -324,4 +379,5 @@ __all__ = [
     "AtlasPageBinding",
     "AtlasPlan",
     "plan_atlas_binding",
+    "plan_grid_sheets",
 ]
