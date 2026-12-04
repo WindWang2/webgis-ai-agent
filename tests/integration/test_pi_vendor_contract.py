@@ -714,7 +714,11 @@ async def test_deployed_bundle_loads_extension_without_builder_dependencies(harn
     shutil.copytree(jiti, runtime / "vendor/pi/node_modules/jiti")
     extension = runtime / "app/extensions/webgis-tools/index.mjs"
     extension.parent.mkdir(parents=True)
-    shutil.copy2(EXTENSION_PATH, extension)
+    # ADR-0326：扩展以**目录**为单位部署（Dockerfile.prod `COPY app/ ./app/`），
+    # index.mjs 的同目录伴生模块（usage_recorder.mjs，零 import）随目录整体
+    # 到位 —— node_modules 白名单仍只有 jiti（无 builder 依赖的断言不变）。
+    for mjs in Path(EXTENSION_PATH).parent.glob("*.mjs"):
+        shutil.copy2(mjs, extension.parent / mjs.name)
     assert sorted(p.name for p in (runtime / "vendor/pi/node_modules").iterdir()) == ["jiti"]
     monkeypatch.setattr(module, "_vendor_entry", lambda: package / "dist/bundle/rpc-entry.js")
     monkeypatch.setattr(module, "EXTENSION_PATH", extension)
@@ -725,6 +729,23 @@ async def test_deployed_bundle_loads_extension_without_builder_dependencies(harn
     assert any(e.get("type") == "tool_execution_start" and e.get("toolName") == "webgis_map_intent" for e in events)
     assert sum(e.get("type") == "agent_settled" for e in events) == 1
     assert "Cannot find module" not in result["stderrHead"]
+
+
+async def test_v180_extension_types_declare_append_usage():
+    """ADR-0326（goal P5 WP3）能力探测回归：v1.8.0 扩展类型声明含
+    ``pi.appendUsage(record: UsageRecord)``（上游 49e0b0065/#12654）。
+
+    旧 vendor（v1.7.0）无该声明 —— 扩展侧 usage_recorder.mjs 与宿主
+    能力快照（EXTENSION_USAGE_API min v1.8.0）据此探测降级。经
+    _vendor_root() 解析（尊重 PI_VENDOR_DIR，哨兵注 2 隔离口径）。
+    """
+    types_ts = _vendor_root() / "packages/coding-agent/src/core/extensions/types.ts"
+    assert types_ts.is_file(), f"extensions/types.ts missing under {_vendor_root()}"
+    src = types_ts.read_text(encoding="utf-8")
+    assert re.search(
+        r"appendUsage\s*\(\s*record\s*:\s*UsageRecord\s*\)\s*:\s*void", src
+    ), "ExtensionAPI.appendUsage(record: UsageRecord): void declaration missing"
+    assert "export type UsageRecord" in src
 
 
 async def test_full_turn_event_sequence_and_sole_terminal(harness):

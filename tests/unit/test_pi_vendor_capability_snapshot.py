@@ -60,11 +60,13 @@ def test_snapshot_v160_and_v161_boundaries():
     assert v161.has(PiCapability.PROVIDER_FAILURE_EVENTS)
     assert v161.has(PiCapability.DECISION_MODEL_CLASSIFY)
     assert v161.has(PiCapability.RPC_LINE_SCAN_FIX)
-    # v1.7.0 能力（ADR-0307）在 v1.6.1 上必须不可用（feature-gated，不随 pin 上移漂移）。
+    # v1.7.0/v1.8.0 能力（ADR-0307/ADR-0326）在 v1.6.1 上必须不可用（feature-gated，不随 pin 上移漂移）。
     assert not v161.has(PiCapability.MODELS_JSON_DIAGNOSTICS)
     assert not v161.has(PiCapability.AGENT_DIR_FLAG)
+    assert not v161.has(PiCapability.EXTENSION_USAGE_API)
     assert v161.unsupported_names() == [
         "agent_dir_flag",
+        "extension_usage_api",
         "models_json_diagnostics",
     ]
 
@@ -78,12 +80,27 @@ def test_snapshot_v170_boundaries():
     v170 = capabilities_for_version("1.7.0", "entry_probe")
     assert v170.has(PiCapability.MODELS_JSON_DIAGNOSTICS)
     assert v170.has(PiCapability.AGENT_DIR_FLAG)
-    assert v170.unsupported_names() == []
+    assert v170.unsupported_names() == ["extension_usage_api"]
     assert (
         v170.evidence[PiCapability.MODELS_JSON_DIAGNOSTICS.value]
         == "entry_probe>=v1.7.0"
     )
     assert v170.evidence[PiCapability.AGENT_DIR_FLAG.value] == "entry_probe>=v1.7.0"
+
+
+def test_snapshot_v180_boundaries():
+    """ADR-0326：v1.8.0 新增消费面（pi.appendUsage，上游 49e0b0065/#12654）。"""
+    v170 = capabilities_for_version("1.7.0", "entry_probe")
+    assert not v170.has(PiCapability.EXTENSION_USAGE_API)
+
+    v180 = capabilities_for_version("1.8.0", "entry_probe")
+    assert v180.has(PiCapability.EXTENSION_USAGE_API)
+    assert v180.has(PiCapability.MODELS_JSON_DIAGNOSTICS)  # 低版本能力保持
+    assert v180.unsupported_names() == []
+    assert (
+        v180.evidence[PiCapability.EXTENSION_USAGE_API.value]
+        == "entry_probe>=v1.8.0"
+    )
 
 
 def test_snapshot_unknown_version_supports_nothing():
@@ -354,23 +371,23 @@ def test_vendor_root_ignores_invalid_override(tmp_path, monkeypatch):
     assert path == pi_compat.VENDOR_PI_DIR
 
 
-# ── live 本 checkout 的真相（gitlink @v1.7.0，ADR-0307）─────────────────────
+# ── live 本 checkout 的真相（gitlink @v1.8.0，ADR-0326）─────────────────────
 
 @pytest.mark.skipif(
     shutil.which("node") is None,
     reason="entry --version probe needs node on PATH (lane contract: self-skip)",
 )
-def test_this_checkout_is_gitlink_at_v170():
-    """本仓库 checkout 自身：vendor/pi 必须已是 gitlink 且 describe=v1.7.0。
+def test_this_checkout_is_gitlink_at_v180():
+    """本仓库 checkout 自身：vendor/pi 必须已是 gitlink 且 describe=v1.8.0。
 
-    这是 #2169 symlink 回归的长期哨兵（ADR-0301 引入，ADR-0307 随升级推进
-    pin）：谁再把 gitlink 换回 symlink/其他形态，单测车道立即红，不必等
-    doctor/CI 镜像构建暴露。
+    这是 #2169 symlink 回归的长期哨兵（ADR-0301 引入，随升级推进 pin：
+    ADR-0307 起 v1.7.0，ADR-0326 起 v1.8.0）：谁再把 gitlink 换回
+    symlink/其他形态，单测车道立即红，不必等 doctor/CI 镜像构建暴露。
     """
     pin, source, mode = _expected_pin()
     assert source == "git"
     assert mode == GITLINK_MODE
-    assert pin == "fb0fe823539f6d04850f6e34748c01f01f212e1f"
+    assert pin == "867444aa64f64a5dd69efe74a620530fa5fd37ea"
     # PI_VENDOR_DIR 开发 override（runbook §4）把入口探针指向另一 checkout：
     # gitlink 真相已在上面断言完毕，探针版本反映的是 override 目标而非本
     # checkout —— 对它断言 pin 版本只会得到与环境相关的假红（review R1-P3-5）。
@@ -382,6 +399,6 @@ def test_this_checkout_is_gitlink_at_v170():
         )
     ident = pi_compat.pi_vendor_identity()
     assert ident.vendor_tree_not_gitlink is False
-    assert ident.observed_version == "1.7.0"
+    assert ident.observed_version == "1.8.0"
     assert ident.observed_version_source == "entry_probe"
     assert ident.manifest_state in ("consistent", "manifest_only", "absent")

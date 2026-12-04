@@ -104,3 +104,68 @@ python scripts/pi_upstream_sentinel.py --from v1.7.0 --to main   --output <path>
 - [ ] 4. `PI_JOURNEY_E2E=1 ... test_pi_stub_llm_journeys.py`（未在哨兵默认路径执行；进入升级 PR 前补跑）
 - [ ] 5. 对照 C1–C26 协议文档与源码 diff 复核（四文档 0-byte diff=True；`coding_agent_core_ext` 有 24 个文件变更（含 5 个关键宿主路径），待对照 C 项逐一复核）
 - [x] 6. 发布守卫：未发布 rev 禁止升 pin，已保持 `v1.7.0` 与 floor `v1.5.1`
+---
+
+## 4. 正式升级记录：`v1.7.0` → `v1.8.0`（ADR-0326，goal-p5-pi-v180-upgrade-usage-20261204）
+
+> 执行时间（本机）：2026-12-04/05；基线 origin/master `d73b0d47d`；worktree
+> `wt-20261204-p5`；升级 commit：gitlink `fb0fe8235` → `867444aa6`（mode
+> 160000 保持）。哨兵流水线报告（--from v1.7.0 --to v1.8.0，含缓存播种）
+> 见 `planning/GOAL-20261204-P5-PI-V180-UPGRADE-USAGE/SENTINEL_V180.md`。
+
+### 4.1 矩阵 §3 六步逐项证据
+
+- [x] **1. gitlink 切 `867444aa6` → `bash scripts/build-vendor-pi.sh`**：三情形全绿——
+  - 联网：EXIT=0（lockfile 过期守卫自动 `npm ci` → 在线构建 → 缓存收割 key `3f775249b6724b8b`；manifest `model_data online`）；
+  - 断网+缓存命中：EXIT=0（`NODE_OPTIONS=--require <fetch-block 预载>` 把全局 fetch 置为必败的反证口径下走缓存离线通道：`model-data cache hit ... zero network` + 官方 `build:offline` 链）；
+  - 断网+缓存缺失：EXIT=1 且 stderr 打印「模型目录不可用：请联网构建一次或放置缓存」（诚实失败，无占位数据）。
+- [x] **2. `python scripts/pi_doctor.py`**：EXIT=0 **六域全 PASS 零 WARN**——
+  `vendor PASS pin ok (v1.8.0-0-g867444aa6); floor v1.5.1; version 1.8.0 (entry_probe); manifest consistent; capabilities 17/17`；
+  `build PASS rpc entry ready (bundle); node v24.21.0`；`extension PASS loads clean; registers 2 tools`；
+  `surface PASS 668 tools; native 7/7; strict_ratio=456/668 (68.3%)`；
+  `rpc PASS handshake/turn/settled ok`（事件词表全量 10 事件，`agent_settled` 终判无漂移）；`env PASS`。
+- [x] **3. 两份契约测试**：`test_pi_vendor_contract.py` + `test_pi_schema_coercion_golden.py` →
+  **23 passed**（22 既有全绿 + 新增 `test_v180_extension_types_declare_append_usage`；
+  含 deployed-bundle 隔离口径修正后复跑）。哨兵隔离目录口径（`PI_VENDOR_DIR` +
+  宿主缓存播种 `cache seeded key 3f775249b6724b8b` → 离线构建 14.88s）同样
+  **23 passed**（隔离构建/doctor/契约三段全 PASS）。
+- [x] **4. `PI_JOURNEY_E2E=1` stub 旅程**：`test_pi_stub_llm_journeys.py` → **1 passed**。
+- [x] **5. 对照 C 项逐一复核**：C1–C32 **保持零漂移**（协议四文档逐字节零 diff +
+  `modes/rpc` 零变更，哨兵流水线复跑确认；`agent-session.ts` 的 +88/−51 全部落在本波次消费/记账面，见 4.3）。
+- [x] **6. 发布守卫**：`v1.8.0` = 正式 release tag（`867444aa6`，无 prerelease/draft；
+  `git cat-file -t v1.8.0` = commit 即 lightweight tag 直指）；零未发布 API 消费
+  （`main` = `5b9dd6c95` = `v1.8.0-58` 仍不 pin）。
+
+### 4.2 上游变更域分布（哨兵实测）
+
+`v1.7.0..v1.8.0` 1368 commits / 2314 files；`protocol_docs` 与 `coding_agent_rpc`
+两域 **零变更**；`coding_agent_core_ext` 24 files（+608/−201）—— 关键宿主关注
+5 路径：`extensions/types.ts` (+13/−0，appendUsage)、`agent-session.ts`
+(+88/−51)、`session-manager.ts` (+32/−17)、`agent-session-runtime.ts`
+(+14/−5)、`coding-agent/package.json` (+9/−8)。
+
+### 4.3 四栏裁决（矩阵 §4 口径）
+
+| 栏位 | 裁决 |
+|---|---|
+| **已消费协议** | 协议四文档（json/rpc/rpc-commands/rpc-extension-ui）**逐字节零 diff**；`modes/rpc` 零变更 → C1–C10 wire/事件词表/disposition、C17/C18/C21 生命周期、C23 compaction、C24 provider 可观测、C25/C26 全保持。 |
+| **新能力（本仓消费）** | **C33（consume）**：`pi.appendUsage()` —— 扩展侧 `usage_recorder.mjs` 记录管道（能力探测+形状校验+幂等）+ 宿主 `pi_usage_ledger` 台账（entry_appended 透传通道；cache_warm 自 v1.7.0 起活数据）+ 检查点 usage 块 + runtime `continuation.last_usage`；能力位 `EXTENSION_USAGE_API`（min v1.8.0，快照 16→17 项）。 |
+| **破坏性变化（评估不触及本仓消费面）** | **C34（compatible）**：并发 prompt 入队竞态修复 #12708（宿主 prompt 串行边界发送，无行为依赖）；**C35（no-consumer）**：树导航摘要修复 #12577（interactive UI）、自定义 session directory 保留 #12702（宿主不用自定义 session 目录）、catalog 漂移与依赖更新（宿主 models.json 显式 pin + openai-completions 自建端点；构建期新增 `@earendil-works/pi-images@0.1.1` 外部依赖 —— 已由 lockfile 过期守卫结构化消化）。 |
+| **项目策略** | **升级 pin v1.7.0 → v1.8.0**（`867444aa6`）；floor **维持 v1.5.1**（唯一 v1.8.0-only 面已 feature 门控，见 4.4）；构建可重复性同步落地（官方 `build:offline` 通道 + `vendor-build-cache/models` + lockfile 过期守卫，ADR-0326 §2）。 |
+
+### 4.4 floor 决策：`PI_MIN_VENDOR_TAG` 维持 `v1.5.1`
+
+依据（ADR-0326 D1）：①v1.8.0 协议面零新增（四文档零 diff）——floor 是「已消费
+协议的最低下限」，无上调事由；②唯一 v1.8.0-only 的 `pi.appendUsage` 已按
+feature 门控消费（扩展能力探测 + 宿主能力位），v1.7.0 checkout 经
+`PI_VENDOR_DIR` 仍可用且 `last_usage` 诚实披露 `usage_recorder_unavailable`；
+③能力快照边界由契约测试锁定（v1.7.0 → `unsupported_names()` 含
+`extension_usage_api`；v1.8.0 → 17/17）。**不为了上调而上调。**
+
+### 4.5 哨兵工具适配（本波次）
+
+- `_seed_model_data_cache`：隔离克隆构建前播种宿主 model-data 缓存（缓存是
+  gitignored，`git clone` 天然缺失；不播种则哨兵每次都要赌六个在线目录的
+  可用性 —— radius TLS 抖动已在矩阵 §4.6 与本波次两次实测）。宿主无缓存时
+  如实 skip 并走在线路径（诚实降级，不掩盖）。
+- 哨兵报告落盘：`planning/GOAL-20261204-P5-PI-V180-UPGRADE-USAGE/SENTINEL_V180.md`。

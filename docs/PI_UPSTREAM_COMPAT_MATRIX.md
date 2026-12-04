@@ -4,9 +4,10 @@
 > 01 线升级 v1.6.0（ADR-0305）。
 > goal-pi-native-gis-host-20261125 升级 v1.6.1（ADR-0301）。
 > goal-pi-v170-gis-host-20261128 升级 v1.7.0（ADR-0307）。
-> 当前 pin：**v1.7.0**（gitlink `fb0fe823539f6d04850f6e34748c01f01f212e1f`，
-> 上游 `earendil-works/pi`，原 `badlogic/pi-mono`；lightweight tag，
-> published 2026-11-27T17:01:43Z）。协议 floor 仍 **v1.5.1**
+> goal-p5-pi-v180-upgrade-usage-20261204 升级 v1.8.0（ADR-0326）。
+> 当前 pin：**v1.8.0**（gitlink `867444aa64f64a5dd69efe74a620530fa5fd37ea`，
+> 上游 `earendil-works/pi`，原 `badlogic/pi-mono`；lightweight tag 直指
+> commit，published 2026-12-03）。协议 floor 仍 **v1.5.1**
 > （`PI_MIN_VENDOR_TAG`——floor 是「已消费协议的最低下限」声明，pin/floor
 > 解耦：floor 不盲随 pin 上移，旧 checkout 仍可经 PI_VENDOR_DIR 开发
 > override 使用且身份可追溯）。
@@ -65,6 +66,23 @@
    嵌套事件形状、内置扩展激活面。
 6. **禁止**：在新版发布证据（tag/release notes + 上述测试绿）之前引入未发布
    API；禁止跳过矩阵直接升 pin。
+
+### v1.8.0 六步执行记录（ADR-0326，2026-12-05；逐项证据 = SENTINEL「v1.7.0 → v1.8.0 正式升级记录」）
+
+- [x] 1. gitlink 切 `867444aa6` → `bash scripts/build-vendor-pi.sh`：EXIT=0
+  （在线构建+缓存收割；断网缓存命中 EXIT=0；断网缺缓存非零退出并指明原因 ——
+  model-data 可重复性见 ADR-0326 §2）
+- [x] 2. `python scripts/pi_doctor.py`：六域 PASS；vendor `pin ok
+  (v1.8.0-0-g867444aa6); version 1.8.0 (entry_probe); capabilities 17/17`
+- [x] 3. 两份契约测试（vendor_contract + coercion_golden）：23 passed
+  （22 既有全绿 + 新增 `test_v180_extension_types_declare_append_usage`）
+- [x] 4. `PI_JOURNEY_E2E=1` stub 旅程：1 passed
+- [x] 5. 对照 C 项逐一复核：C1–C32 保持零漂移（协议四文档逐字节零 diff +
+  modes/rpc 零变更，哨兵流水线复跑确认）；增量记账 C33（`pi.appendUsage`
+  consume）/ C34（并发 prompt 入队修复，compatible）/ C35（树导航摘要 /
+  自定义 session dir / catalog 漂移，no-consumer）—— 逐项证据见 SENTINEL
+- [x] 6. 发布守卫：`v1.8.0` = 正式 release tag（`867444aa6`，无
+  prerelease/draft）；零未发布 API 消费
 
 ## 4b. v1.5.2 → v1.6.0 差异裁决（ADR-0305，2026-11-25）
 
@@ -269,7 +287,8 @@ C25 之外的 stderr 新行形态。
 | v1.5.2 | G22（2026-11-11） | pin-only 升级；消费面零漂移（§4 正式裁决）；interactive missing-cwd UX/导入清理不触及 rpc 面 |
 | v1.6.0 | 01 线（ADR-0305，2026-11-25） | 行为修复升级（C17–C20）；wire 文档零漂移；前置修复 master broken symlink（1b3f9e415 回归） |
 | v1.6.1 | goal-pi-native-gis-host-20261125（ADR-0301，2026-11-26） | 先修 #2169 symlink 回归再升 pin；消费面零漂移（§4.5 裁决，json/rpc/rpc-extension-ui 文档逐字节一致）；新契约面 C17–C24（供应链守卫/manifest/版本探针/能力快照/v1.6.x 生命周期与 provider 事件）|
-| **v1.7.0**（当前） | goal-pi-v170-gis-host-20261128（ADR-0307，2026-11-28） | 协议四文档 + rpc/session/扩展/schema 源码零 diff（C1–C24 全保持）；新契约面 C25（models.json 诊断 stderr 投影）+ C26（--agent-dir compatible）；C27–C32 记账（OSC 7577 terminal-only / telemetry 移除 / catalog / imageOutput / provider 修复 / Ctrl+Break）；能力快照 +2 |
+| **v1.7.0** | goal-pi-v170-gis-host-20261128（ADR-0307，2026-11-28） | 协议四文档 + rpc/session/扩展/schema 源码零 diff（C1–C24 全保持）；新契约面 C25（models.json 诊断 stderr 投影）+ C26（--agent-dir compatible）；C27–C32 记账（OSC 7577 terminal-only / telemetry 移除 / catalog / imageOutput / provider 修复 / Ctrl+Break）；能力快照 +2 |
+| **v1.8.0**（当前） | goal-p5-pi-v180-upgrade-usage-20261204（ADR-0326，2026-12-05） | 协议四文档 + modes/rpc 零 diff（C1–C32 全保持）；新契约面 C33（`pi.appendUsage` 用量记账：扩展 usage_recorder 管道 + 宿主 pi_usage_ledger 台账 + 检查点 usage 块 + runtime `last_usage`，经 entry_appended 透传）；C34/C35 记账（并发 prompt 入队修复 compatible / 树导航摘要、自定义 session dir、catalog 漂移 no-consumer）；构建可重复性（上游官方 build:offline 通道 + model-data 仓库缓存 + lockfile 过期守卫）；能力快照 +1（17 项，v1.8.0 下 17/17） |
 
 ## 6. 能力消费与决策治理（goal-pi-native-decision-governance，2026-11-27）
 

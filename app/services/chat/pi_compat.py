@@ -152,6 +152,8 @@ class PiCapability(str, Enum):
     # ── v1.7.0（ADR-0307；上游 #12523 与 agent-dir-arg.ts 事实）──
     MODELS_JSON_DIAGNOSTICS = "models_json_diagnostics"  # 无效 models.json → diagnostics warning（RPC 经 stderr 可见）
     AGENT_DIR_FLAG = "agent_dir_flag"                    # --agent-dir CLI（先于 mode 分发改写 env，rpc 模式同样生效）
+    # ── v1.8.0（ADR-0326；上游 49e0b0065 / #12654 事实）──
+    EXTENSION_USAGE_API = "extension_usage_api"          # pi.appendUsage：扩展记录带外模型用量（entry_appended 事件透传 RPC）
 
 
 #: feature → 引入版本。**唯一映射点**；上游 changelog 是事实来源。
@@ -172,6 +174,7 @@ _CAPABILITY_MIN_VERSION: dict[PiCapability, str] = {
     PiCapability.RPC_LINE_SCAN_FIX: "v1.6.1",
     PiCapability.MODELS_JSON_DIAGNOSTICS: "v1.7.0",
     PiCapability.AGENT_DIR_FLAG: "v1.7.0",
+    PiCapability.EXTENSION_USAGE_API: "v1.8.0",
 }
 
 

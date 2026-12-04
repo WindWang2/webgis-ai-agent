@@ -49,6 +49,28 @@ CORE_HOST_WATCH_PATHS: tuple[str, ...] = (
 )
 
 
+def _seed_model_data_cache(iso_root: Path, iso_vendor: Path) -> str:
+    """宿主 model-data 缓存 → 隔离仓（ADR-0326，goal P5 WP2）。
+
+    缓存是机器本地（gitignored），``git clone`` 天然不带 —— 不播种则隔离
+    构建只能走在线路径，每次都要赌六个在线目录的可用性（radius TLS 抖动
+    在矩阵 §4.6 与本哨兵实测中均已两次暴露）。按目标 pin 的聚合器摘要
+    取同键缓存复制；宿主无缓存则如实返回 skip 说明（走在线路径）。
+    """
+    import hashlib
+
+    aggregator = iso_vendor / "packages/ai/src/models.generated.ts"
+    if not aggregator.is_file():
+        return "cache seed skipped: aggregator missing"
+    key = hashlib.sha256(aggregator.read_bytes()).hexdigest()[:16]
+    src = REPO_ROOT / "vendor-build-cache" / "models" / key
+    if not (src / "SHA256SUMS").is_file():
+        return f"cache seed skipped: no host cache for key {key}"
+    dst = iso_root / "vendor-build-cache" / "models" / key
+    shutil.copytree(src, dst)
+    return f"cache seeded key {key}"
+
+
 @dataclass
 class DocDiffResult:
     path: str
@@ -413,6 +435,9 @@ def _run_isolated_checks(
             )
             return build_outcome, blocked_doc, blocked_ct
 
+        # ADR-0326：播种必须在 to_sha checkout 之后（聚合器文件才存在），
+        # 构建之前（缓存命中 → 离线通道，不赌在线目录可用性）。
+        cache_seed_note = _seed_model_data_cache(iso_root, iso_vendor)
         rc_b, out_b, err_b, dur_b = _run(
             ["bash", str(build_script)],
             cwd=iso_root,
@@ -424,7 +449,10 @@ def _run_isolated_checks(
             ok=(rc_b == 0 and bundle_ok),
             returncode=rc_b,
             duration_s=round(dur_b, 2),
-            summary="PASS (bundle ready)" if (rc_b == 0 and bundle_ok) else f"FAIL (rc={rc_b}, bundle={bundle_ok})",
+            summary=(
+                f"{'PASS' if rc_b == 0 and bundle_ok else 'FAIL'} "
+                f"(rc={rc_b}, bundle={'ready' if bundle_ok else 'missing'}, {cache_seed_note})"
+            ),
             stdout_tail="\n".join(out_b.splitlines()[-20:]),
             stderr_tail="\n".join(err_b.splitlines()[-20:]),
         )

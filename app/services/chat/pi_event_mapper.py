@@ -149,7 +149,8 @@ KNOWN_UNMAPPED_EVENTS = frozenset({
     "tool_execution_update",
     "queue_update",
     "bash_execution_update",
-    "entry_appended",
+    # entry_appended 已升级为用量观测面（ADR-0326）：usage 条目进 ledger，
+    # 其余（消息类高频条目）在 handler 内静默跳过。
     "session_info_changed",
     "thinking_level_changed",
     "summarization_retry_scheduled",
@@ -660,6 +661,115 @@ def _handle_compaction_end(event: dict, session_id: str, cache_lookup: Optional[
     })
 
 
+# ── 用量记账事实块（ADR-0326，goal P5 WP3）────────────────────────────────
+
+#: 用量事实块字段上界（有界投影；vendor UsageEntry 字段：kind/provider/
+#: model/usage/note/id/parentId/timestamp —— 无耗时字段，不编造）。
+_USAGE_KIND_CAP = 32
+_USAGE_WORD_CAP = 64
+_USAGE_NOTE_CAP = 120
+_USAGE_STATUS_RECORDED = "usage_recorded"
+_USAGE_STATUS_UNKNOWN = "usage_unknown"
+_USAGE_TOKEN_FIELDS = (
+    # vendor Usage 字段 → 事实块键（snake_case，与宿主账本一致）
+    ("input", "input"),
+    ("output", "output"),
+    ("cacheRead", "cache_read"),
+    ("cacheWrite", "cache_write"),
+    ("totalTokens", "total_tokens"),
+)
+
+
+def _bounded_usage_word(value: Any, cap: int) -> str:
+    """诊断/账本面的有界词（去控制字符，防伪造多行）。"""
+    if not isinstance(value, str):
+        return ""
+    clean = "".join(ch for ch in value if ord(ch) >= 32 and ord(ch) != 127)
+    return clean.strip()[:cap]
+
+
+def build_usage_fact_block(event: Any) -> Optional[dict[str, Any]]:
+    """``entry_appended``（entry.type=="usage"）→ 闭合词表 typed 事实块（纯函数）。
+
+    - 字段齐全（5 个 token 字段 + cost.total 均为合法非负值）→
+      ``status="usage_recorded"``；任一缺席/非法 → ``"usage_unknown"``
+      且缺席字段记 ``"unknown"``（绝不补 0 冒充事实，ADR-0319 口径）；
+    - 非 usage 条目（消息/compaction 等 entry_appended）→ None（不属本词表）；
+    - vendor summary/note 自由文本不进事实块主字段（note 有界投影，
+      与 extension_error 的有界 message 同口径）。
+    """
+    if not isinstance(event, dict) or event.get("type") != "entry_appended":
+        return None
+    entry = event.get("entry")
+    if not isinstance(entry, dict) or entry.get("type") != "usage":
+        return None
+
+    usage = entry.get("usage")
+    has_usage_obj = isinstance(usage, dict)
+    usage = usage if has_usage_obj else {}
+
+    facts: dict[str, Any] = {}
+    complete = has_usage_obj
+    for vendor_key, fact_key in _USAGE_TOKEN_FIELDS:
+        parsed = _parse_non_negative_int_fact(usage.get(vendor_key))
+        facts[fact_key] = parsed if parsed is not None else "unknown"
+        if parsed is None:
+            complete = False
+
+    cost_total: Any = "unknown"
+    cost = usage.get("cost")
+    if isinstance(cost, dict):
+        raw_total = cost.get("total")
+        if (
+            isinstance(raw_total, (int, float))
+            and not isinstance(raw_total, bool)
+            and raw_total >= 0
+            and raw_total == raw_total  # NaN 拒收
+            and raw_total != float("inf")
+        ):
+            cost_total = float(raw_total)
+        else:
+            complete = False
+    else:
+        complete = False
+    facts["cost_total"] = cost_total
+
+    facts["status"] = _USAGE_STATUS_RECORDED if complete else _USAGE_STATUS_UNKNOWN
+    facts["kind"] = _bounded_usage_word(entry.get("kind"), _USAGE_KIND_CAP) or "unknown"
+    facts["provider"] = _bounded_usage_word(entry.get("provider"), _USAGE_WORD_CAP) or "unknown"
+    facts["model"] = _bounded_usage_word(entry.get("model"), _USAGE_WORD_CAP) or "unknown"
+    facts["note"] = _bounded_usage_word(entry.get("note"), _USAGE_NOTE_CAP)
+    facts["entry_id"] = _bounded_usage_word(entry.get("id"), _USAGE_WORD_CAP)
+    facts["recorded_at"] = _bounded_usage_word(entry.get("timestamp"), _USAGE_WORD_CAP) or "unknown"
+    return facts
+
+
+def _handle_entry_appended(event: dict, session_id: str, cache_lookup: Optional[Callable], *, turn_stats: Optional[Callable[[], dict]] = None) -> Optional[str]:
+    """vendor UsageEntry 追加事件（cache_warm 自 v1.7.0、扩展 appendUsage 自
+    v1.8.0 起）——观测面：不入 SSE（用量是运营事实，不是会话内容），有界
+    结构化落盘 + 诊断计数；原始事件本体由 bridge drain 无差别写入 turn
+    evidence ring，持久事实经 continuation checkpoint 的 usage 块投影。
+    """
+    facts = build_usage_fact_block(event)
+    if facts is None:
+        # 消息类 entry_appended（每 turn 必达的高频事件）——静默跳过。
+        return None
+    logger.info(
+        "[PiEventMapper] usage entry appended: status=%s kind=%s model=%s "
+        "input=%s output=%s total=%s",
+        facts.get("status"), facts.get("kind"), facts.get("model"),
+        facts.get("input"), facts.get("output"), facts.get("total_tokens"),
+    )
+    _diag_stats.record("usage_entry", {
+        "status": str(facts.get("status"))[:32],
+        "kind": str(facts.get("kind"))[:32],
+    })
+    from app.services.chat.pi_usage_ledger import observe_usage_event
+
+    observe_usage_event(session_id, event)
+    return None
+
+
 # extension_error 观测面字段上界（宿主完整性信号 —— 有界记录，不转发 SSE）。
 _EXTENSION_ERROR_PATH_CAP = 120
 _EXTENSION_ERROR_MSG_CAP = 300
@@ -754,6 +864,9 @@ _EVENT_HANDLERS: dict[str, Callable[..., Optional[str]]] = {
     "auto_retry_end": _handle_auto_retry_end,
     "compaction_start": _handle_compaction_start,
     "compaction_end": _handle_compaction_end,
+    # ADR-0326：vendor UsageEntry 追加（cache_warm 自 v1.7.0、扩展
+    # appendUsage 自 v1.8.0）→ 用量台账（观测面，不入 SSE）。
+    "entry_appended": _handle_entry_appended,
     # #11264（v1.6.0）：extension runner 完整性信号 —— 只观测不转发 SSE。
     "extension_error": _handle_extension_error,
     # G29：原生 UI 子协议合成事件（sink 侧富化，本层纯翻译）。

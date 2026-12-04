@@ -267,7 +267,7 @@ def test_stale_install_tree_triggers_npm_ci(sandbox: SimpleNamespace) -> None:
     proc = _run(sandbox)
     assert proc.returncode == 0, proc.stderr.decode()
     lines = _npm_lines(sandbox)
-    assert any(l == "ci" or l.startswith("ci ") for l in lines), "stale tree must run npm ci"
+    assert any(x == "ci" or x.startswith("ci ") for x in lines), "stale tree must run npm ci"
 
     # ci 后安装标记刷新 → 第二遍不再安装（lockfile 挪回过去，模拟时间前进）
     sandbox.npm_log.write_text("", encoding="utf-8")
@@ -276,4 +276,4 @@ def test_stale_install_tree_triggers_npm_ci(sandbox: SimpleNamespace) -> None:
     proc2 = _run(sandbox)
     assert proc2.returncode == 0, proc2.stderr.decode()
     lines2 = _npm_lines(sandbox)
-    assert not any(l == "ci" or l.startswith("ci ") for l in lines2), "fresh tree must skip install"
+    assert not any(x == "ci" or x.startswith("ci ") for x in lines2), "fresh tree must skip install"

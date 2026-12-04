@@ -17,6 +17,7 @@
  */
 import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { setupUsageRecorder } from "./usage_recorder.mjs";
 
 const WEBGIS_API_BASE = process.env.WEBGIS_API_BASE ?? "http://localhost:8000";
 const BRIDGE_SECRET = process.env.WEBGIS_BRIDGE_SECRET ?? "";
@@ -408,6 +409,9 @@ export async function postToBridge(toolCallId, name, args, turnToken, options = 
  * @param {import("@earendil-works/pi-coding-agent").ExtensionAPI} pi
  */
 export default function webgisToolsExtension(pi) {
+  // ADR-0326（goal P5 WP3）：用量记账管道就绪声明（能力探测一次；
+  // 记录点见 usage_recorder.mjs —— 宿主经 entry_appended 消费）。
+  setupUsageRecorder(pi);
   // ADR-0103: the dump is the v2/v3 dynamic surface — every model-visible,
   // non-tier-3 registry tool is REGISTERED here; only the active subset
   // (default-active, then per-turn WEBGIS_ACTIVE_TOOLS) reaches the model.
