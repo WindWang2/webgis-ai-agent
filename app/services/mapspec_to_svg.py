@@ -228,6 +228,11 @@ DEFAULT_EXPORT_TIMEOUT_MS = 30000.0
 #: 单标签字符上限（label engine 契约常量再导出 —— 本编译器截断口径）。
 MAX_SVG_LABEL_CHARS = _MAX_SVG_LABEL_CHARS
 
+#: P3：哨兵 hillshade 绑定（mode="hillshade-unavailable"）可携带的精确
+#: 披露码（词表注册码，冻结面裁决后经 sentinel["disclosure"] 发射）。
+#: 无哨兵时 hillshade 层走既有 hillshade_not_vectorizable（字节不变）。
+_HILLSHADE_SENTINEL_DISCLOSURE_CODES = ("hillshade_dem_missing",)
+
 
 @dataclass
 class SvgCompilation:
@@ -1916,6 +1921,31 @@ def compile_mapspec_to_svg_detailed(
             min_x, max_x = -180.0, 180.0
             min_y, max_y = -80.0, 80.0
 
+        # P3：零宽/退化视图（单点要素 + 栅格 DEM 的合成文档）会让晕渲
+        # 窗口渲染 typed 失败（0 宽画布）。合并首个声明了有效 bounds 的
+        # raster-dem 源（MapSpec 源级 bounds 证据）—— 只在退化时兜底且
+        # **仅 raster-dem**：numeric_raster 的退化视图语义由既有测试锁定
+        # （窗口失败诚实披露，见 test_window_failure_disclosed_*），不得
+        # 改变；非退化视图字节不变。
+        if max_x <= min_x or max_y <= min_y:
+            for _sid in rendered_source_ids:
+                _sb_src = sources.get(_sid) if isinstance(sources, dict) else None
+                if not isinstance(_sb_src, dict) \
+                        or str(_sb_src.get("type") or "") != "raster-dem":
+                    continue
+                _sb = _sb_src.get("bounds")
+                if not isinstance(_sb, (list, tuple)) or len(_sb) != 4:
+                    continue
+                try:
+                    _sb_vals = [float(v) for v in _sb]
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if all(_math.isfinite(v) for v in _sb_vals) \
+                        and _sb_vals[2] > _sb_vals[0] and _sb_vals[3] > _sb_vals[1]:
+                    min_x, min_y = _sb_vals[0], _sb_vals[1]
+                    max_x, max_y = _sb_vals[2], _sb_vals[3]
+                    break
+
         # W9：显式 bounds（frame extent/view 覆写；publication 帧几何）。
         # additive —— 缺省 None 保持自动范围语义不变。
         if isinstance(bounds, (list, tuple)) and len(bounds) == 4:
@@ -2055,6 +2085,11 @@ def compile_mapspec_to_svg_detailed(
             )
 
             lid = str(layer.get("id") or "")
+            # P3：mode 分派 —— hillshade 绑定走 Horn 晕渲窗口渲染（分析侧
+            # 同组合），成功诊断码按 mode 分派（三码互斥的 embedded 面）。
+            _is_hillshade = str(binding.get("mode") or "") == "hillshade"
+            _embedded_code = ("hillshade_embedded_frozen_window" if _is_hillshade
+                              else "raster_window_embedded")
             # 目标网格分辨率 = 声明覆盖矩形（缺省=整个视图）在画布上的像素
             # 尺寸；实际覆盖以渲染结果为准（部分相交 → 只盖交集）。
             decl = binding.get("source_bounds")
@@ -2067,11 +2102,25 @@ def compile_mapspec_to_svg_detailed(
                 bw, bs, be, bn = min_x, min_y, max_x, max_y
             out_w = max(1, int(round(_canvas_x(be) - _canvas_x(bw))))
             out_h = max(1, int(round(_canvas_y(bs) - _canvas_y(bn))))
-            res = render_publication_window(
-                str(binding.get("path") or ""), tuple(binding.get("stat_key") or (0, 0)),
-                binding.get("spec") or {},
-                [min_x, min_y, max_x, max_y], out_w, out_h,
-            )
+            if _is_hillshade:
+                from app.services.raster_authoring.publication_hillshade import (
+                    render_hillshade_publication_window,
+                )
+
+                res = render_hillshade_publication_window(
+                    str(binding.get("path") or ""),
+                    tuple(binding.get("stat_key") or (0, 0)),
+                    [min_x, min_y, max_x, max_y], out_w, out_h,
+                    cell_size=float(binding.get("cell_size") or 0.0),
+                    azimuth=float(binding.get("azimuth") or 315.0),
+                    altitude=float(binding.get("altitude") or 45.0),
+                )
+            else:
+                res = render_publication_window(
+                    str(binding.get("path") or ""), tuple(binding.get("stat_key") or (0, 0)),
+                    binding.get("spec") or {},
+                    [min_x, min_y, max_x, max_y], out_w, out_h,
+                )
             if res.overlap == "none":
                 _emit_diag(
                     "raster_window_no_overlap",
@@ -2094,11 +2143,26 @@ def compile_mapspec_to_svg_detailed(
             y0 = max(_canvas_y(an), _clip_y0)
             y1 = min(_canvas_y(as_), _clip_y1)
             if (x1 - x0) < 0.5 or (y1 - y0) < 0.5:
-                _emit_diag(
-                    "raster_window_no_overlap",
-                    detail=f"layer={lid} coverage degenerate in canvas",
-                    layer_id=lid,
-                )
+                if _is_hillshade:
+                    # P3（review C P2-1）：晕渲画布覆盖退化 → 按 D4 矩阵发
+                    # hillshade 专码 + 窗口失败标记（omission reason 收窄为
+                    # hillshade_not_vectorizable，词表外码不出现在晕渲层）。
+                    _emit_diag(
+                        "hillshade_not_vectorizable",
+                        detail=f"layer={lid} coverage degenerate in canvas",
+                        layer_id=lid,
+                    )
+                    _emit_diag(
+                        "layer_ref_unavailable",
+                        detail="hillshade_window_failed:DEGENERATE_COVERAGE",
+                        layer_id=lid,
+                    )
+                else:
+                    _emit_diag(
+                        "raster_window_no_overlap",
+                        detail=f"layer={lid} coverage degenerate in canvas",
+                        layer_id=lid,
+                    )
                 return ""
             degraded = []
             if res.truncated:
@@ -2126,7 +2190,7 @@ def compile_mapspec_to_svg_detailed(
                 f'preserveAspectRatio="none" />\n'
             )
             _emit_diag(
-                "raster_window_embedded",
+                _embedded_code,
                 detail=f"layer={lid} style={str(binding.get('style_id'))[:16]} "
                        f"grid={res.width}x{res.height} "
                        f"bounds=({aw:.4f},{as_:.4f},{ae:.4f},{an:.4f})",
@@ -2149,7 +2213,15 @@ def compile_mapspec_to_svg_detailed(
 
         layers = mapspec.get("layers", [])
         if isinstance(layers, list):
+            from app.lib.cancellation import (
+                OperationCancelled as _OperationCancelled,
+                checkpoint as _cancel_checkpoint,
+            )
+
             for layer in _svg_layers(layers):
+                # P3：协作式取消检查点（逐层；无 token 时零开销）。窗口
+                # 渲染/编码是本链最重的同步段 —— 检查点放在层粒度。
+                _cancel_checkpoint()
                 if not isinstance(layer, dict):
                     continue
                 # W2.1：本层图元障碍采样计数（每层最多取前 200 个点符号）
@@ -2238,16 +2310,70 @@ def compile_mapspec_to_svg_detailed(
                     )
                     continue
 
-                # AC-06：hillshade（raster-dem 地形晕渲）无法以矢量原语忠实表达
-                # —— 结构化诊断披露（与前端孪生 onDiagnostic 同码表），不静默省略。
+                # AC-06/P3：hillshade（raster-dem 地形晕渲）。绑定三态：
+                # mode=hillshade → 预渲染 Horn 晕渲以地理对齐冻结栅格窗口
+                # 嵌入（同一图层顺序 —— G26 数值栅格同管线）；mode=
+                # hillshade-unavailable（哨兵，冻结面注入）→ 按精确披露码
+                # 结构化披露（dem 缺席 vs 窗口失败）；无绑定 → 既有披露
+                # （字节不变，覆盖不冻结绑定的调用面：纯 vector-pdf 路由 /
+                # 前端孪生语料）。
                 if _layer_type == "hillshade":
+                    _hs_binding = None
+                    _hs_sentinel: Optional[Dict[str, Any]] = None
+                    if isinstance(raster_bindings, dict):
+                        _hs_candidate = raster_bindings.get(str(_lid or ""))
+                        if isinstance(_hs_candidate, dict):
+                            if str(_hs_candidate.get("mode") or "") == "hillshade":
+                                _hs_binding = _hs_candidate
+                            elif str(_hs_candidate.get("mode") or "") == "hillshade-unavailable":
+                                _hs_sentinel = _hs_candidate
+                    if _hs_binding is not None:
+                        _hs_paint = layer.get("paint") if isinstance(layer.get("paint"), dict) else {}
+                        _hs_opacity = _fmt_num(_safe_float(
+                            _resolve_paint_value(
+                                _hs_paint.get("opacity"), None, 1.0), 1.0))
+                        # 窗口渲染失败必须披露 —— 同数值栅格窗口纪律
+                        # （绝不走「无诊断消失」路径）。
+                        try:
+                            elements_svg += _embed_numeric_raster_window(
+                                layer, _hs_binding, _hs_opacity)
+                        except Exception as _hs_exc:  # noqa: BLE001
+                            from app.schemas.raster_spec import (
+                                RasterExpressionError as _REE,
+                            )
+                            _hs_code = (
+                                getattr(_hs_exc, "code", "")
+                                if isinstance(_hs_exc, _REE) else "RENDER_FAILED")
+                            # P3（review C P2-1）：D4 矩阵承诺的晕渲诊断码
+                            # （DEM 在但窗口失败 → hillshade_not_vectorizable）
+                            # + 机器映射标记（omission reason 由冻结面收窄）。
+                            _emit_diag(
+                                "hillshade_not_vectorizable",
+                                detail=f"layer={_lid} window failed: {_hs_code}",
+                                layer_id=_lid,
+                            )
+                            _emit_diag(
+                                "layer_ref_unavailable",
+                                detail=f"hillshade_window_failed:{_hs_code}",
+                                layer_id=_lid,
+                            )
+                        continue
+                    if _hs_sentinel is not None:
+                        # 哨兵：精确披露码由冻结面裁决（三码互斥的
+                        # dem_missing / not_vectorizable 语义）。
+                        _emit_diag(
+                            str(_hs_sentinel.get("disclosure")
+                                or "hillshade_not_vectorizable"),
+                            detail=str(_lid) if _lid else "",
+                            layer_id=_lid,
+                        )
+                        continue
                     _emit_diag(
                         "hillshade_not_vectorizable",
                         detail=str(_lid) if _lid else "",
                         layer_id=_lid,
                     )
                     continue
-
                 try:
                     src_id = layer.get("source")
                     # GOAL 04（M6 同合同）：活跃 artifact 窗携带源覆盖时，
@@ -3505,6 +3631,10 @@ def compile_mapspec_to_svg_detailed(
             print_layout_receipt=(_g34_draw or {}).get("_receipt") or {},
         )
 
+    except _OperationCancelled:
+        # P3：协作式取消不是编译失败 —— 降级桩会伪装成「成功降级图」，
+        # 取消回执必须原样穿出（job 运行时统一收敛为 cancelled 终态）。
+        raise
     except Exception as _compile_exc:
         if isinstance(print_layout, dict) and print_layout:
             # 作者计划编译失败必须诚实披露，不得伪装成一张空白成功图。

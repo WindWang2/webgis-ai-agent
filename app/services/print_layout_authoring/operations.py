@@ -172,7 +172,12 @@ def _apply_one(plan: Dict[str, Any], op: Dict[str, Any], locks: List[str],
                 page["overrides"] = copy.deepcopy(overrides)
             # binding_digest / original_title 只读：排序绝不改数据绑定
         enabled = [p for p in pages if p.get("enabled") is not False]
-        if len(enabled) > 20:
+        # P3：预算只数成员页（结构页=cover/structural 标记豁免；
+        # 与 sync_pages/manifest/views 同口径，ADR-0317）。
+        structural_n = len([
+            p for p in enabled
+            if p.get("cover") or p.get("structural")])
+        if len(enabled) - structural_n > 20:
             raise OperationError("PRINT_LAYOUT_PAGE_BUDGET_EXCEEDED", str(len(enabled)))
         changes.append({"op": name, "pages": len(requested)})
         return

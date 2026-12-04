@@ -1,0 +1,45 @@
+{
+ "schema_version": "mixed_map_export.v1",
+ "format": "pdf",
+ "session_id": "sess-p3art-b05d351dff54",
+ "mapspec_revision": 0,
+ "partial": true,
+ "omitted_layers": [
+  {
+   "layer_id": "hillshade-layer",
+   "reason": "hillshade_not_vectorizable"
+  }
+ ],
+ "raster_layers": [],
+ "view": {
+  "synthetic_extent": null,
+  "source": "spec"
+ },
+ "target_dpi": 300,
+ "renderer": {
+  "engine": "weasyprint",
+  "pages": 1,
+  "frames_rendered": 1,
+  "frames_skipped": 0,
+  "layout_version": "1.0.0",
+  "spec_fingerprint": "pubspec-sha256:0bd72a1d18afc4495bca98063385cdfe2ad31e73",
+  "font_cjk": true,
+  "effective_dpi": 300
+ },
+ "diagnostics": [
+  {
+   "code": "publication_preflight",
+   "severity": "warning",
+   "message": "出版完整性检查：attribution_missing: spec 无非空 attribution 组件（出版 completeness 检查）",
+   "detail": "attribution_missing: spec 无非空 attribution 组件（出版 completeness 检查）"
+  },
+  {
+   "code": "hillshade_not_vectorizable",
+   "severity": "warning",
+   "message": "山体阴影图层无法以矢量形式表达，已在导出件中省略（layer: hillshade-layer）",
+   "detail": "hillshade-layer",
+   "layer_id": "hillshade-layer"
+  }
+ ],
+ "checksum": "sha256:56259097c1e3a828154359f98bef635aef0e9cc20f75ea78858c168a134b3693"
+}

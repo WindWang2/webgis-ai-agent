@@ -207,7 +207,9 @@ def _hillshade_cell_size(params: Dict[str, Any]) -> float:
 
 def _render_hillshade_png(array: np.ndarray, params: Dict[str, Any]) -> bytes:
   """V4 hillshade 模式：DEM 数组 → Horn 法晕渲灰度 PNG（服务端预渲染；
-  MapLibre 原生 hillshade 图层（raster-dem 源）未接线 —— 见模型 pitfalls）。"""
+  live 端由 MapLibre 原生 hillshade 图层消费 raster-dem 源渲染（AC-06/
+  ADR-0155 已声明），出版链以同一 Horn 组合做冻结栅格窗口嵌入（P3，
+  见 raster_authoring/publication_hillshade.py 与 ADR-0317）。"""
   from app.lib.cartography.raster_render import hillshade_array
   dem = np.asarray(array, dtype=float)
   if dem.ndim != 2 or dem.size < 9:

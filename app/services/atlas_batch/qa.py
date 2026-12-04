@@ -9,9 +9,15 @@
 3. **分类一致性**：``shared`` scope 下全部内容页 legend_digest 必须一致
    （同一绝对阈值/图例跨册复用是科学语义，不是渲染偏好）；``local`` scope
    不做一致性门，但 manifest 必须披露跨页不可比；
-4. **内容页范围在场**：每内容页有 bounds（范围驱动地图，无范围 = 空白页）。
+4. **内容页范围在场**：每内容页有 bounds（范围驱动地图，无范围 = 空白页）；
+5. **索引页在场（P3）**：请求索引页（``include_index``）且成员页 ≥3 时，
+   索引页必须存在且其页码集合 == 成员页页码集合（页码取最终启用页序，
+   与 print_layout_authoring 一致）；成员页 <3 不生成并如实披露
+   （``index_page_skipped_few_members``），出现索引页反而违规。
 
-输出 :class:`AtlasQaReport`（violations 有界，code + 单行 detail）。
+输出 :class:`AtlasQaReport`（violations 有界，code + 单行 detail）。索引页
+是导航结构页：不参与门 3（分类一致性）/门 4（范围在场）—— 与封面同款
+豁免；``MAX_ATLAS_PAGES`` 口径只数成员页（ADR-0317）。
 """
 from __future__ import annotations
 
@@ -22,6 +28,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.lib.cartography.atlas_job_spec import ClassificationScope
 
 _MAX_VIOLATIONS = 32
+
+#: P3：索引页生成的成员页下限（目标书 Oracle 口径）。
+MIN_INDEX_MEMBERS = 3
+
+
+def _is_index_page(binding: Any) -> bool:
+    return getattr(binding, "index_members", None) is not None
 
 
 class AtlasQaReport(BaseModel):
@@ -37,6 +50,10 @@ class AtlasQaReport(BaseModel):
     ordering_ok: bool = True
     classification_consistent: Optional[bool] = None
     comparability_disclosed: bool = False
+    #: P3 第 5 门：索引页在场性（None = 未请求索引页，门不适用）。
+    index_page_present: Optional[bool] = None
+    #: P3：请求索引页但成员页 <3 → 不生成并如实披露（非失败）。
+    index_page_skipped_few_members: bool = False
     violations: List[Dict[str, str]] = Field(default_factory=list)
 
     def _fail(self, code: str, detail: str) -> None:
@@ -88,8 +105,8 @@ def verify_atlas_pages(
     if classification_scope == ClassificationScope.shared:
         digests = set()
         for b in bindings:
-            if b.cover:
-                continue
+            if b.cover or _is_index_page(b):
+                continue  # 封面/索引页是导航结构页 —— 不参与分类一致性
             digests.add(b.legend_digest)
         digests.discard(None)
         consistent = len(digests) <= 1
@@ -112,13 +129,83 @@ def verify_atlas_pages(
             report._fail(
                 "atlas_comparability_undisclosed",
                 "local scope 未披露跨页不可比（manifest 缺 comparability 披露）")
-    # 内容页范围在场
+    # 内容页范围在场（索引页无地图范围是结构事实 —— 豁免）
     for b in bindings:
-        if b.cover:
+        if b.cover or _is_index_page(b):
             continue
         if not b.bounds:
             report._fail("atlas_page_bounds_missing", f"页 {b.page_id} 无地图范围")
             break
+    return report
+
+
+def verify_index_page(
+    report: AtlasQaReport,
+    bindings: List[Any],
+    *,
+    index_requested: bool,
+    min_members: int = MIN_INDEX_MEMBERS,
+) -> AtlasQaReport:
+    """门 5：``index_page_present``（沿 ``verify_pdf_page_count`` 累加风格）。
+
+    - 请求索引页且成员页 ≥ ``min_members``：索引页必须存在，且其成员页码
+      集合 == 全体成员页页码集合（缺员/多员都违规）；
+    - 请求索引页但成员页 < ``min_members``：不生成（``index_page_present``
+      保持 None）并如实披露 ``index_page_skipped_few_members``；出现索引页
+      反而违规（导航页指向不存在的成员语义）；
+    - 未请求索引页：门不适用（``index_page_present=None``）。
+    """
+    members = [b for b in bindings if not b.cover and not _is_index_page(b)]
+    indexes = [b for b in bindings if _is_index_page(b)]
+    if not index_requested:
+        report.index_page_present = None
+        return report
+    if len(members) < min_members:
+        report.index_page_skipped_few_members = True
+        if len(indexes) > 1:
+            # P3（review C P2-3）：重复索引页是形状违规，独立于少员披露。
+            report._fail(
+                "atlas_index_page_duplicate",
+                f"索引页出现 {len(indexes)} 次")
+            return report
+        if indexes:
+            report.index_page_present = True
+            report._fail(
+                "atlas_index_page_unexpected",
+                f"成员页 {len(members)} < {min_members}，不应生成索引页")
+        return report
+    if len(indexes) > 1:
+        report.index_page_present = True
+        report._fail(
+            "atlas_index_page_duplicate",
+            f"索引页出现 {len(indexes)} 次")
+        return report
+    if len(indexes) != 1:
+        report.index_page_present = False
+        report._fail(
+            "atlas_index_page_missing",
+            f"成员页 {len(members)} >= {min_members} 但索引页缺席")
+        return report
+    report.index_page_present = True
+    want = {b.page_number for b in members}
+    got = set()
+    for m in (indexes[0].index_members or []):
+        if not isinstance(m, dict):
+            continue
+        # P3（review C P2-3）：页码逐项类型化 —— 非整数页码不计入集合
+        #（got != want 必然违规），绝不抛未捕获 ValueError 炸 executor。
+        raw = m.get("page_number")
+        if isinstance(raw, bool):
+            continue
+        try:
+            got.add(int(raw))
+        except (TypeError, ValueError):
+            continue
+    if got != want:
+        report._fail(
+            "atlas_index_members_mismatch",
+            f"索引页页码集合与成员页不一致"
+            f"（缺 {sorted(want - got)[:8]}，多 {sorted(got - want)[:8]}）")
     return report
 
 
@@ -131,4 +218,5 @@ def verify_pdf_page_count(report: AtlasQaReport, pdf_page_count: int) -> AtlasQa
     return report
 
 
-__all__ = ["AtlasQaReport", "verify_atlas_pages", "verify_pdf_page_count"]
+__all__ = ["AtlasQaReport", "verify_atlas_pages", "verify_pdf_page_count",
+           "verify_index_page", "MIN_INDEX_MEMBERS"]

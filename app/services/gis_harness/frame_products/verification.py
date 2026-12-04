@@ -20,6 +20,17 @@ from typing import Any, Dict, Iterable, List, Optional
 #: 观察回执词表（模式分级见模块 docstring）。
 OBSERVATION_MODES = ("live_observed", "export_verified", "snapshot", "not_observed")
 
+#: P3：晕渲披露码闭合词表（帧级观察回执 ``diagnostics`` 键的可采信子集）。
+#: 与 ``render_diagnostics.RENDER_DIAGNOSTICS`` 中三码一一对应；按层互斥
+#: （嵌入成功 / DEM 缺席 / DEM 在但窗口冻结失败或嵌入关闭）——
+#: tests/cartography 三码互斥测试以此为锚。诊断码不是观察模式：不进
+#: OBSERVATION_MODES（模式分级与 summary 计数语义不被污染）。
+HILLSHADE_DISCLOSURE_CODES = (
+    "hillshade_embedded_frozen_window",
+    "hillshade_dem_missing",
+    "hillshade_not_vectorizable",
+)
+
 _MAX_EVIDENCE_FRAMES = 12
 
 
@@ -91,6 +102,18 @@ def verify_frame_product(
             row["observation"] = mode
         if mode == "not_observed" and fid in required:
             problems.append(f"frame_not_observed:{fid}")
+        # P3：观察回执可携带晕渲披露码（闭合词表过滤；词表外码丢弃，
+        # 不虚构证据面）。同帧多码 → 取词表序首个（互斥在发射面保证，
+        # 消费面有界兜底）。
+        obs_codes = obs.get("diagnostics")
+        hillshade_disclosure: Optional[str] = None
+        if isinstance(obs_codes, (list, tuple)):
+            for c in obs_codes:
+                if isinstance(c, str) and c in HILLSHADE_DISCLOSURE_CODES:
+                    hillshade_disclosure = c
+                    break
+        if hillshade_disclosure is not None:
+            row["hillshade_disclosure"] = hillshade_disclosure
         frames_out.append(row)
 
     def _frame_ok(r: Dict[str, Any]) -> bool:
