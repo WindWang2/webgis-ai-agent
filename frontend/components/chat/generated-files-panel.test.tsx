@@ -37,7 +37,7 @@ beforeEach(() => {
   localStorage.clear();
   list.mockReset().mockResolvedValue([]);
   detail.mockReset();
-  download.mockReset().mockResolvedValue(undefined);
+  download.mockReset().mockResolvedValue('blob');
   viaTicket.mockReset().mockResolvedValue(undefined);
   panel.onBack.mockClear();
 });

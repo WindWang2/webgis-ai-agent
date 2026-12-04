@@ -312,6 +312,11 @@ export function CommandPalette(): React.ReactElement | null {
                       {row.group === RECENT_GROUP ? t('group.recent') : row.group}
                     </li>
                   ) : null}
+                  {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events --
+                      APG listbox（aria-activedescendant）模式：role=option 不是
+                      tab stop，键盘由输入框（combobox）的 onKeyDown 统一处理
+                      （方向键/Enter），元素级 key handler 会破坏该模式
+                      （jsx-a11y 恢复，P2 2026-12-03）。 */}
                   <li
                     id={optionId(idx)}
                     role="option"

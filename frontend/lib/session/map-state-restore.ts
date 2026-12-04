@@ -28,7 +28,7 @@ import { t } from '@/lib/i18n/t';
 import { commitMapSpecDocument } from '@/lib/mapspec/session-cursor';
 import { ingestRenderWork } from '@/lib/render-protocol/render-work';
 
-function isAbortError(err: unknown): boolean {
+export function isAbortError(err: unknown): boolean {
   return (err instanceof DOMException && err.name === 'AbortError')
     || (err instanceof Error && err.name === 'AbortError');
 }
