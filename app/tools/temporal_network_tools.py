@@ -24,6 +24,10 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    DictListArg,
+    GeoJSONArg,
+)
 from app.tools.registry import ToolExecutionPolicy, ToolRegistry, tool
 from app.utils.path import validate_data_path
 from app.services.network.graph_builder import NetworkGraphBuilder
@@ -56,7 +60,7 @@ class _InspectArgs(BaseModel):
     测试钉住）。
     """
 
-    network: Any = Field(..., description="步行/底图路网 GeoJSON FeatureCollection")
+    network: GeoJSONArg = Field(..., description="步行/底图路网 GeoJSON FeatureCollection")
     gtfs_path: Optional[str] = Field(
         default=None,
         description="GTFS zip 的服务器本地路径（data/ 或 tmp/ 下）",
@@ -71,7 +75,7 @@ class _InspectArgs(BaseModel):
 class _RouteArgs(BaseModel):
     """network_temporal_route 的完整 LLM/dispatch 参数面。"""
 
-    network: Any = Field(..., description="步行/底图路网 GeoJSON FeatureCollection")
+    network: GeoJSONArg = Field(..., description="步行/底图路网 GeoJSON FeatureCollection")
     origin: List[float] = Field(..., description="起点 [lon, lat]（WGS84）")
     destination: List[float] = Field(..., description="终点 [lon, lat]（WGS84）")
     service_date: str = Field(..., description="服务日 YYYY-MM-DD")
@@ -93,14 +97,14 @@ class _RouteArgs(BaseModel):
 class _AccessibilityArgs(BaseModel):
     """network_temporal_accessibility 的完整 LLM/dispatch 参数面。"""
 
-    network: Any = Field(..., description="步行/底图路网 GeoJSON FeatureCollection")
-    demand_points: List[Dict[str, Any]] = Field(
+    network: GeoJSONArg = Field(..., description="步行/底图路网 GeoJSON FeatureCollection")
+    demand_points: DictListArg = Field(
         ..., description="需求点 [{demand_id, lon, lat, weight?, zone_id?, periods?}]"
     )
-    facilities: List[Dict[str, Any]] = Field(
+    facilities: DictListArg = Field(
         ..., description="设施 [{facility_id, lon, lat, capacity?, hours?}]"
     )
-    windows: List[Dict[str, Any]] = Field(
+    windows: DictListArg = Field(
         ...,
         description="departure 窗口 [{label, departure_s, cutoff_minutes, mode(walk|transit)}]",
     )
@@ -254,7 +258,7 @@ def register_temporal_network_tools(registry: ToolRegistry):
         failure_modes=("missing_data", "invalid_args"),
     )
     async def network_temporal_inspect(
-        network: Any,
+        network: GeoJSONArg,
         gtfs_path: Optional[str] = None,
         timezone: Optional[str] = None,
         session_id: str = "",
@@ -331,7 +335,7 @@ def register_temporal_network_tools(registry: ToolRegistry):
         failure_modes=("missing_data", "invalid_args", "empty_result"),
     )
     async def network_temporal_route(
-        network: Any,
+        network: GeoJSONArg,
         origin: List[float],
         destination: List[float],
         service_date: str,
@@ -423,10 +427,10 @@ def register_temporal_network_tools(registry: ToolRegistry):
         failure_modes=("missing_data", "invalid_args", "memory", "empty_result"),
     )
     async def network_temporal_accessibility(
-        network: Any,
-        demand_points: List[Dict[str, Any]],
-        facilities: List[Dict[str, Any]],
-        windows: List[Dict[str, Any]],
+        network: GeoJSONArg,
+        demand_points: DictListArg,
+        facilities: DictListArg,
+        windows: DictListArg,
         service_date: str,
         gtfs_path: Optional[str] = None,
         timezone: Optional[str] = None,

@@ -26,6 +26,13 @@ from app.services.data_fabric.errors import (
     DataFabricError,
 )
 from app.utils.best_effort import best_effort
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    DictListArg,
+    OptDictArg,
+    OptDictListArg,
+    OptNumListArg,
+    OptStrListArg,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -183,7 +190,7 @@ def register_data_fabric_tools(registry: ToolRegistry):
         database: Optional[str] = None,
         username: Optional[str] = None,
         password: Optional[str] = None,
-        options: Optional[dict] = None,
+        options: OptDictArg = None,
     ) -> dict:
         """连接与注册数据源
 
@@ -341,9 +348,9 @@ def register_data_fabric_tools(registry: ToolRegistry):
     def search_spatial_catalog(
         session_id: Optional[str] = None,
         query: Optional[str] = None,
-        bbox: Optional[list[float]] = None,
+        bbox: OptNumListArg = None,
         crs: Optional[str] = None,
-        tags: Optional[list[str]] = None,
+        tags: OptStrListArg = None,
         source_type: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
@@ -470,13 +477,13 @@ def register_data_fabric_tools(registry: ToolRegistry):
         dataset_id: str,
         limit: int = 100,
         offset: int = 0,
-        bbox: Optional[list[float]] = None,
+        bbox: OptNumListArg = None,
         where: Optional[str] = None,
-        fields: Optional[list[str]] = None,
+        fields: OptStrListArg = None,
         srs: Optional[str] = "EPSG:4326",
-        aggregate: Optional[list[dict]] = None,
-        group_by: Optional[list[str]] = None,
-        order_by: Optional[list[str]] = None,
+        aggregate: OptDictListArg = None,
+        group_by: OptStrListArg = None,
+        order_by: OptStrListArg = None,
         result_mode: Optional[str] = None,
         cursor: Optional[str] = None,
         sample_size: Optional[int] = None,
@@ -599,9 +606,9 @@ def register_data_fabric_tools(registry: ToolRegistry):
         layer_name: Optional[str] = None,
         limit: int = 100,
         offset: int = 0,
-        bbox: Optional[list[float]] = None,
+        bbox: OptNumListArg = None,
         where: Optional[str] = None,
-        fields: Optional[list[str]] = None,
+        fields: OptStrListArg = None,
         result_mode: Optional[str] = None,
         profile_id: Optional[str] = None,
     ) -> dict:
@@ -748,7 +755,7 @@ def register_data_fabric_tools(registry: ToolRegistry):
     )
     async def plan_data_query(
         dataset_id: str,
-        bbox: Optional[list[float]] = None,
+        bbox: OptNumListArg = None,
         where: Optional[str] = None,
         limit: int = 100,
         result_mode: Optional[str] = None,
@@ -849,9 +856,9 @@ def register_data_fabric_tools(registry: ToolRegistry):
     )
     async def aggregate_dataset(
         dataset_id: str,
-        aggregate: list[dict],
-        group_by: Optional[list[str]] = None,
-        bbox: Optional[list[float]] = None,
+        aggregate: DictListArg,
+        group_by: OptStrListArg = None,
+        bbox: OptNumListArg = None,
         where: Optional[str] = None,
         profile_id: Optional[str] = None,
         session_id: Optional[str] = None,
@@ -930,9 +937,9 @@ def register_data_fabric_tools(registry: ToolRegistry):
         join_field_left: Optional[str] = None,
         join_field_right: Optional[str] = None,
         spatial_op: Optional[str] = None,
-        group_by_right: Optional[list[str]] = None,
-        aggregates: Optional[list[dict]] = None,
-        bbox: Optional[list[float]] = None,
+        group_by_right: OptStrListArg = None,
+        aggregates: OptDictListArg = None,
+        bbox: OptNumListArg = None,
         where_left: Optional[str] = None,
         where_right: Optional[str] = None,
         left_profile_id: Optional[str] = None,
@@ -1040,9 +1047,9 @@ def register_data_fabric_tools(registry: ToolRegistry):
         failure_modes=["network_error", "timeout", "partial_coverage"],
     )
     async def query_federated_chain(
-        sources: list[dict],
-        joins: list[dict],
-        bbox: Optional[list[float]] = None,
+        sources: DictListArg,
+        joins: DictListArg,
+        bbox: OptNumListArg = None,
         limit: int = 10_000,
         order_strategy: str = "cost",
         derive_projection: bool = True,

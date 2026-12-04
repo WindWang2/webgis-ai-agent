@@ -5,6 +5,10 @@ from typing import Annotated, Any, Dict, List, Optional
 import numpy as np
 from pydantic import Field
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    OptDictListArg,
+    OptNumMatrixArg,
+)
 from app.tools.registry import ToolRegistry, tool
 from app.services.rs.spectral_engine import spectral_engine
 from app.tools._utils import parse_bbox
@@ -382,7 +386,7 @@ def register_rs_tools(registry: ToolRegistry):
         nodata_value: Optional[float] = None,
         include_cv: bool = False,
         percentiles: str = "",
-        acquisitions: Optional[List[Dict[str, Any]]] = None,
+        acquisitions: OptDictListArg = None,
     ) -> dict:
         from app.lib.gis.parameter_contracts import apply_contract
         from app.lib.geo_analysis.sar_temporal import (
@@ -667,8 +671,8 @@ def register_rs_tools(registry: ToolRegistry):
         array: List[List[float]],
         calibration_constant: float,
         incidence_deg: Optional[float] = None,
-        incidence_map: Optional[List[List[float]]] = None,
-        incidence_lut: Optional[List[List[float]]] = None,
+        incidence_map: OptNumMatrixArg = None,
+        incidence_lut: OptNumMatrixArg = None,
         input_domain: str = "dn_intensity",
         output_product: str = "sigma0",
         to_db: bool = False,
@@ -1096,7 +1100,7 @@ def register_rs_tools(registry: ToolRegistry):
         method: str = "mean",
         percentile: Optional[float] = None,
         nodata_value: Optional[float] = None,
-        acquisitions: Optional[List[Dict[str, Any]]] = None,
+        acquisitions: OptDictListArg = None,
     ) -> dict:
         from app.lib.gis.parameter_contracts import apply_contract
         from app.lib.geo_analysis.sar_temporal import (
@@ -2242,7 +2246,7 @@ def register_rs_tools(registry: ToolRegistry):
     def sar_remove_thermal_noise(
         intensity: List[List[float]],
         noise_floor: Optional[float] = None,
-        noise_lut: Optional[List[List[float]]] = None,
+        noise_lut: OptNumMatrixArg = None,
         nodata_value: Optional[float] = None,
         input_domain: str = "auto",
     ) -> dict:
@@ -2521,7 +2525,7 @@ def register_rs_tools(registry: ToolRegistry):
         cell_size: float,
         radar_range_azimuth: float,
         incidence_deg: Optional[float] = None,
-        incidence_lut: Optional[List[List[float]]] = None,
+        incidence_lut: OptNumMatrixArg = None,
         nodata_value: Optional[float] = None,
         dem_nodata: Optional[float] = None,
     ) -> dict:
@@ -2614,7 +2618,7 @@ def register_rs_tools(registry: ToolRegistry):
         cell_size: float,
         radar_range_azimuth: float,
         incidence_deg: Optional[float] = None,
-        incidence_lut: Optional[List[List[float]]] = None,
+        incidence_lut: OptNumMatrixArg = None,
         dem_nodata: Optional[float] = None,
     ) -> dict:
         from app.lib.gis.parameter_contracts import apply_contract

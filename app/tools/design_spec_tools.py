@@ -11,6 +11,12 @@ import logging
 from typing import Optional
 
 from app.services.design_specs.errors import DesignSpecError
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    BareListArg,
+    DictArg,
+    OptBareListArg,
+    OptDictArg,
+)
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -245,7 +251,7 @@ def register_design_spec_tools(registry: ToolRegistry) -> None:
         failure_modes=("invalid_args", "conflict"),
     )
     @_guard
-    def webgis_design_spec_create(payload: dict) -> dict:
+    def webgis_design_spec_create(payload: DictArg) -> dict:
         from app.core.database import SessionLocal
 
         from app.services.design_specs.versioning import create_spec
@@ -296,7 +302,7 @@ def register_design_spec_tools(registry: ToolRegistry) -> None:
     def webgis_design_spec_version(
         spec_id: str,
         action: str,
-        payload: Optional[dict] = None,
+        payload: OptDictArg = None,
         parent_version_id: Optional[str] = None,
         note: str = "",
     ) -> dict:
@@ -409,7 +415,7 @@ def register_map_design_tools(registry: ToolRegistry) -> None:
         failure_modes=("invalid_args",),
     )
     @_guard
-    def webgis_map_design_recommend(facts: dict) -> dict:
+    def webgis_map_design_recommend(facts: DictArg) -> dict:
         from app.services.design_specs.recommend import recommend_design
 
         owner, org_id, _role = _actor_context()
@@ -435,7 +441,7 @@ def register_map_design_tools(registry: ToolRegistry) -> None:
         failure_modes=("invalid_args", "not_found"),
     )
     @_guard
-    async def webgis_map_design_check_bindings(spec_id: str, bindings: list) -> dict:
+    async def webgis_map_design_check_bindings(spec_id: str, bindings: BareListArg) -> dict:
         from app.core.database import SessionLocal
 
         from app.services.design_specs.binding import validate_role_bindings
@@ -487,7 +493,7 @@ def register_map_design_tools(registry: ToolRegistry) -> None:
         spec_id: str = "",
         dry_run: bool = True,
         expected_revision: Optional[int] = None,
-        locked_fields: Optional[list] = None,
+        locked_fields: OptBareListArg = None,
         role_field: Optional[str] = None,
     ) -> dict:
         from app.core.database import SessionLocal

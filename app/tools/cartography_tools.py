@@ -10,6 +10,13 @@ from app.services.mapspec_store import mapspec_store
 from app.services.session_data import session_data_manager
 from app.services.session_data_protocol import is_unavailable_ref
 from app.utils.best_effort import best_effort
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    DictArg,
+    OptDictArg,
+    OptDictListArg,
+    OptNumListArg,
+    OptStrDictArg,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -252,12 +259,12 @@ _runtime_patch = runtime_patch
 
 
 class WebgisProjectInitArgs(BaseModel):
-  view: Optional[Dict[str, Any]] = Field(default=None, description="初始视图，如 {'center': [120.1, 30.2], 'zoom': 10}")
-  thresholds: Optional[Dict[str, Any]] = Field(default=None, description="运行阈值，如 {'maxFeatures': 50000}")
+  view: OptDictArg = Field(default=None, description="初始视图，如 {'center': [120.1, 30.2], 'zoom': 10}")
+  thresholds: OptDictArg = Field(default=None, description="运行阈值，如 {'maxFeatures': 50000}")
 
 
 class WebgisViewSetArgs(BaseModel):
-  center: Optional[List[float]] = Field(default=None, description="中心点经纬度 [lng, lat]")
+  center: OptNumListArg = Field(default=None, description="中心点经纬度 [lng, lat]")
   zoom: Optional[float] = Field(default=None, description="缩放级别 (1~20)")
   pitch: Optional[float] = Field(default=None, description="倾角 (0~85)")
   bearing: Optional[float] = Field(default=None, description="旋转角 (-180~180)")
@@ -269,12 +276,12 @@ class WebgisStateGetArgs(BaseModel):
 
 class WebgisSourceProfileArgs(BaseModel):
   source_id: str = Field(..., description="数据源唯一标识符，如 'earthquakes'")
-  geojson_data: Any = Field(..., description="GeoJSON 数据对象、数据引用 ref:xxx 或 URL/文件路径")
+  geojson_data: OptStrDictArg = Field(..., description="GeoJSON 数据对象、数据引用 ref:xxx 或 URL/文件路径")
 
 
 class WebgisLayerUpsertArgs(BaseModel):
-  layer: Dict[str, Any] = Field(..., description="图层规范对象 (包含 id, source, type, paint, layout, label)")
-  source_data: Optional[Any] = Field(default=None, description="可选的 GeoJSON 数据对象或引用 ref:xxx，供自动分析与视图计算")
+  layer: DictArg = Field(..., description="图层规范对象 (包含 id, source, type, paint, layout, label)")
+  source_data: OptStrDictArg = Field(default=None, description="可选的 GeoJSON 数据对象或引用 ref:xxx，供自动分析与视图计算")
 
 
 class WebgisLayerRemoveArgs(BaseModel):
@@ -282,13 +289,13 @@ class WebgisLayerRemoveArgs(BaseModel):
 
 
 class WebgisLayoutSetArgs(BaseModel):
-  legend: Optional[Dict[str, Any]] = Field(default=None, description="图例配置，如 {'title': '标题', 'position': 'top-right', 'visible': True}")
-  controls: Optional[List[Dict[str, Any]]] = Field(default=None, description="地图控件配置列表")
-  margins: Optional[Dict[str, Any]] = Field(default=None, description="边距配置")
-  labels: Optional[Dict[str, Any]] = Field(
+  legend: OptDictArg = Field(default=None, description="图例配置，如 {'title': '标题', 'position': 'top-right', 'visible': True}")
+  controls: OptDictListArg = Field(default=None, description="地图控件配置列表")
+  margins: OptDictArg = Field(default=None, description="边距配置")
+  labels: OptDictArg = Field(
       default=None,
       description="导出注记配置：collision='deterministic'、maxLabels、obstaclePolicy、forbiddenZones")
-  components: Optional[List[Dict[str, Any]]] = Field(
+  components: OptDictListArg = Field(
       default=None,
       description="制图组件列表（CartographyComponent 形态：id/type/enabled/position/"
                   "priority/style/options）。类型：title/subtitle/legend/continuous_colorbar/"

@@ -39,7 +39,10 @@ def test_preview_public_schema_stays_flat_bounded_and_dict_based(tools):
         entry = schema["properties"][field]
         assert entry["type"] == "array"
         assert entry["maxItems"] == maximum
-        assert entry["items"] == {"additionalProperties": True, "type": "object"}
+        # ADR-0325（strict 投影 WP2）：pydantic 对 Dict[str, Any] 生成的
+        # additionalProperties: true 被 WithJsonSchema 投影删除 —— RFC 6901
+        # 语义 no-op（键缺席 = 默认允许附加属性），上游 strict 谓词才放行。
+        assert entry["items"] == {"type": "object"}
     assert PreviewArgs(ref="ref:source").model_dump() == {
         "ref": "ref:source", "charts": [], "conditions": [],
     }

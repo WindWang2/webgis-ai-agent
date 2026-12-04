@@ -15,6 +15,13 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    BareListArg,
+    DictArg,
+    NumArrayArg,
+    NumListArg,
+    OptNumArrayArg,
+)
 from app.tools.registry import ToolRegistry, tool
 
 #: 内联数组规模闸（与 remote_sensing._TOOL_ARRAY_MAX_VALUES 同口径）。
@@ -101,7 +108,7 @@ def register_rs_cube_tools(registry: ToolRegistry):
           result_size_policy="inline_small",
           tags=("时序立方体", "cube", "SAR", "光学", "rs-cube"),
           failure_modes=("invalid_args", "missing_data"))
-    def rs_cube_describe(descriptor: dict) -> dict:
+    def rs_cube_describe(descriptor: DictArg) -> dict:
         from app.lib.geo_analysis import rs_cube_descriptor as rcd
 
         d = rcd.TemporalRasterCubeDescriptor(**descriptor)
@@ -124,8 +131,8 @@ def register_rs_cube_tools(registry: ToolRegistry):
           result_size_policy="inline_small",
           tags=("对齐", "配对", "SAR", "光学", "缺口", "rs-cube"),
           failure_modes=("invalid_args", "grid_mismatch", "missing_data"))
-    def rs_cube_align(optical_descriptor: dict,
-                      sar_descriptor: dict,
+    def rs_cube_align(optical_descriptor: DictArg,
+                      sar_descriptor: DictArg,
                       tolerance_days: int = 3) -> dict:
         from app.lib.geo_analysis import rs_alignment, rs_cube_descriptor as rcd
         from app.lib.geo_analysis import rs_gaps
@@ -157,7 +164,7 @@ def register_rs_cube_tools(registry: ToolRegistry):
           result_size_policy="inline_small",
           tags=("时序特征", "Sen 斜率", "变点", "分位数", "rs-cube"),
           failure_modes=("invalid_args", "missing_data", "memory"))
-    def rs_temporal_feature_pack(stack: Any, times: Any,
+    def rs_temporal_feature_pack(stack: NumArrayArg, times: NumListArg,
                                  nodata: Optional[float] = None) -> dict:
         from app.lib.geo_analysis import rs_features
 
@@ -186,10 +193,10 @@ def register_rs_cube_tools(registry: ToolRegistry):
           tags=("融合", "SAR", "光学", "覆盖", "rs-cube"),
           failure_modes=("invalid_args", "shape_mismatch", "missing_data"))
     def rs_joint_fusion_stack(
-        optical_features: dict,
-        sar_features: dict,
-        evidence_optical: Optional[Any] = None,
-        evidence_sar: Optional[Any] = None,
+        optical_features: DictArg,
+        sar_features: DictArg,
+        evidence_optical: OptNumArrayArg = None,
+        evidence_sar: OptNumArrayArg = None,
     ) -> dict:
         from app.lib.geo_analysis import rs_fusion
 
@@ -231,8 +238,8 @@ def register_rs_cube_tools(registry: ToolRegistry):
           tags=("样本", "分割", "泄漏", "交叉验证", "rs-cube"),
           failure_modes=("invalid_args", "missing_data"))
     def rs_cube_sample_split(
-        records: list,
-        feature_names: list,
+        records: BareListArg,
+        feature_names: BareListArg,
         *,
         min_valid_features: int = 1,
         spatial_folds: int = 4,

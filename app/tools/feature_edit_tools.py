@@ -13,6 +13,11 @@ from typing import Any, Dict, List, Optional
 from app.services.feature_edit import executor as fe_executor
 from app.services.feature_edit import service as fe_service
 from app.services.session_data import session_data_manager
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    DictListArg,
+    OptDictListArg,
+    OptStrListArg,
+)
 from app.tools.registry import ToolRegistry, tool
 
 _MAX_OPS = 8
@@ -52,9 +57,9 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
         },
     )
     async def webgis_vector_feature_edit_preview(
-        ops: List[Dict[str, Any]],
+        ops: DictListArg,
         ref_id: Optional[str] = None,
-        feature_ids: Optional[List[str]] = None,
+        feature_ids: OptStrListArg = None,
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not session_id:
@@ -219,8 +224,8 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
     async def webgis_vector_dataset_provision(
         name: str,
         geometry_type: Optional[str] = None,
-        features: Optional[List[Dict[str, Any]]] = None,
-        topology_rules: Optional[List[str]] = None,
+        features: OptDictListArg = None,
+        topology_rules: OptStrListArg = None,
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not session_id:
@@ -336,7 +341,7 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
         ref_id: str,
         tolerance_m: Optional[float] = None,
         level_field: Optional[str] = None,
-        wfids: Optional[List[str]] = None,
+        wfids: OptStrListArg = None,
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not session_id:
@@ -381,8 +386,8 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_get_impact(
         ref_id: str,
-        ops: List[Dict[str, Any]],
-        feature_ids: Optional[List[str]] = None,
+        ops: DictListArg,
+        feature_ids: OptStrListArg = None,
         tolerance_m: Optional[float] = None,
         level_field: Optional[str] = None,
         session_id: Optional[str] = None,

@@ -14,6 +14,12 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    DictArg,
+    OptDictArg,
+    OptNumListArg,
+    OptNumMatrixArg,
+)
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -189,7 +195,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         source_uri: str,
         task_type: Optional[str] = None,
         source_uri_b: Optional[str] = None,
-        roi_bbox: Optional[List[float]] = None,
+        roi_bbox: OptNumListArg = None,
         vectorize: bool = False,
         postgis_table: Optional[str] = None,
         project_id: Optional[str] = None,
@@ -272,8 +278,8 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
     async def modelops_run_promptable(
         model_id: str,
         source_uri: str,
-        points: Optional[List[List[float]]] = None,
-        boxes: Optional[List[List[float]]] = None,
+        points: OptNumMatrixArg = None,
+        boxes: OptNumMatrixArg = None,
         geographic_coords: bool = False,
         project_id: Optional[str] = None,
         session_id: Optional[str] = None,
@@ -366,7 +372,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         memory_class="light",
         result_size_policy="bounded",
     )
-    async def modelops_compare_results(manifest_a: dict, manifest_b: dict) -> dict:
+    async def modelops_compare_results(manifest_a: DictArg, manifest_b: DictArg) -> dict:
         from app.services.modelops.service import get_modelops_service
 
         return get_modelops_service().compare_results(manifest_a, manifest_b)
@@ -388,7 +394,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         memory_class="light",
         result_size_policy="bounded",
     )
-    async def modelops_inspect_provenance(manifest: dict, section: Optional[str] = None) -> dict:
+    async def modelops_inspect_provenance(manifest: DictArg, section: Optional[str] = None) -> dict:
         from app.services.modelops.service import get_modelops_service
 
         return get_modelops_service().inspect_provenance(manifest, section=section)
@@ -418,7 +424,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         model_id: str,
         model_version: str,
         event_type: str,
-        payload: Optional[dict] = None,
+        payload: OptDictArg = None,
         actor: Optional[str] = None,
     ) -> dict:
         from app.services.modelops.service import get_modelops_service
@@ -506,8 +512,8 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
     )
     async def modelops_publish_layers(
-        outputs: dict,
-        manifest: Optional[dict] = None,
+        outputs: DictArg,
+        manifest: OptDictArg = None,
         project_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> dict:

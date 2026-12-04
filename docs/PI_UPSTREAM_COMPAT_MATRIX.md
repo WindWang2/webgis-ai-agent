@@ -43,7 +43,7 @@
 | C17 | v1.6.0 abort 批量终态（#9986）：abort 时批量中未执行的工具也拿到 "Operation aborted" error tool result（两路批次循环不再 abort break；`runToolCall` 先查 aborted 再跑 hooks）→ transcript 每个 toolCallId 都有终态；`emitToolExecutionEnd` 对未 start 的调用只发 end 不补 start | `PiBridge.abort`（CONC-F1 快照不变）、`pi_event_mapper._handle_tool_execution_end`（无 start 无 cache → 诚实 step_error） | 契约车道 abort-batch 用例（v1.5.2 红/v1.6.0 绿）+ mapper 单测 |
 | C18 | v1.6.0 RPC 会话替换（#10470）：`new_session`/`switch_session`/`fork`/`clone` 的扩展 `session_start`/`resources_discover` 单次触发；订阅先于 `bindExtensions`（session_start handler 发出的事件可达 RPC 客户端）；rebind 后运行时诊断写 **stderr**（`takeUnreportedDiagnostics()` 为 SDK-host API，不经 RPC 可达） | `_isolate_vendor_session`（new_session 消费点）、`index.mjs session_start`（幂等激活）、`pi_rpc_client._read_stderr`（诊断行 WARNING，并保留有界统计） | 契约车道 new_session 工具面存活用例 |
 | C19 | v1.6.0 扩展错误事件化（#11264）：`pi.events` handler 异常在 RPC 模式发 `extension_error` 事件（`{type, extensionPath, event, error}`）；`enabledModels` 类告警不再逐命令重复刷 stderr | `pi_event_mapper`（告警日志和有界事件统计） | 事件词表复核（§3 清单第 5 步） |
-| C20 | v1.6.0 provider 容错：#12049 增量谓词（`constrained-sampling.ts makeJsonSchemaNodeStrict`）——节点无 `type` 且无 `anyOf` 且无 `enum`（裸 `const` 不算 typed）→ strict 静默降级 non-strict；`$ref`/`oneOf` 等 keyword 拒绝 v1.5.2 已存在（非增量）。#12067 Anthropic non-strict 显式执行额外参数禁令。socket 错误（ECONNRESET/EPIPE/ETIMEDOUT）与 "Connection closed." 触发自动重试 | dump schema 卫生（上游完整谓词移植住 `app/services/chat/pi_strict_hygiene.py`，`test_pi_native_surface.py` 前门硬闸 + pi_doctor 共享实现防漂移：native 前门**无 xfail**——7 工具 bare/keyword 恒空 + typed_non_strict 精确白名单钉 `query_local_poi`（polygon 混合深度 union）与 `webgis_component_update`（5 开放字典参数）；长尾 opt-in fallout 212/668，逐桶清单见 planning/GOAL-20261203-P5-PI-DECISION-STRICT/DECISIONS.md；pi_doctor surface 域新增 `strict_ratio`（基线 369/668=55.2% → 注解波次后 456/668=**68.3%**，5 族 89 违规工具注解：88 全净 + search_poi_polygon 归 typed_non_strict——工具体钉定坐标点错误通道）与 `constrained_sampling_enabled`（文件级探针）。**接入条件**：扩展 `registerTool` 未设 `constrainedSampling` → 线上 `strict:false`，#12049 降级路径尚未触发，车道为预接入卫生；**后续**：扩展侧 `constrainedSampling` opt-in 属 `index.mjs` 变更（独立后续 PR），落地后探针自动翻 true | schema 卫生车道 + chaos provider failure 用例 |
+| C20 | v1.6.0 provider 容错：#12049 增量谓词（`constrained-sampling.ts makeJsonSchemaNodeStrict`）——节点无 `type` 且无 `anyOf` 且无 `enum`（裸 `const` 不算 typed）→ strict 静默降级 non-strict；`$ref`/`oneOf` 等 keyword 拒绝 v1.5.2 已存在（非增量）。#12067 Anthropic non-strict 显式执行额外参数禁令。socket 错误（ECONNRESET/EPIPE/ETIMEDOUT）与 "Connection closed." 触发自动重试 | dump schema 卫生（上游完整谓词移植住 `app/services/chat/pi_strict_hygiene.py`，`test_pi_native_surface.py` 前门硬闸 + pi_doctor 共享实现防漂移：native 前门**无 xfail**——7 工具 bare/keyword 恒空 + typed_non_strict 精确白名单钉 `query_local_poi`（polygon 混合深度 union）与 `webgis_component_update`（5 开放字典参数）；长尾 opt-in fallout 212/668（P4 第二波后余 98/668，逐桶清单见 planning/GOAL-20261203-P5-PI-DECISION-STRICT/DECISIONS.md 与 planning/GOAL-20261204-P4-PI-CONSTRAINED-SAMPLING-LONGTAIL/DECISIONS.md）；pi_doctor surface 域新增 `strict_ratio`（基线 369/668=55.2% → P5 注解波次 456/668=68.3% → **P4 第二波 570/668=85.3%**：114 工具/41 文件 schema 形状投影、新增 17 个 strict_schema_types 别名，`additionalProperties:true` 删除为 RFC 6901 语义 no-op（删值类型才是删约束）；ADR-0325）、`constrained_sampling_enabled` 与 `constrained_sampling_ratio`（启用数来自真实注册通道——生产 dump × node eval 捕获 registration.constrainedSampling，文件级 grep 降为回退，≠100% → WARN + 重生成 remediation）。**接入状态（ADR-0325，已落地）**：扩展 registerTool 对 strict-tool-manifest.json 中 `strict_clean=true` 的 570 工具声明 `constrainedSampling={type:"json_schema", strict:"prefer"}`（bundled provider 默认 supportsStrictMode:false → prefer 静默回 strict:false，require 会硬失败全部带工具请求）；manifest 由谓词生成命令落盘（`python -m app.services.chat.pi_strict_hygiene --dump-manifest`），CI 双闸（committed==现算 + 真实注册通道集合一致）钉住 staleness；`constrained_sampling_enabled=true`、`constrained_sampling_ratio=570/570 (100.0%)`。**剩余长尾**：98 工具 typed_non_strict（typed 值开放字典 ≈27 语义必需 + P5 已钉 5 + 混合深度联合与预留族），逐桶清单见 planning/GOAL-20261204-P4-PI-CONSTRAINED-SAMPLING-LONGTAIL/DECISIONS.md；provider 层真实 strict 上送待 strict-capable provider compat（单独波次） | schema 卫生车道 + chaos provider failure 用例 |
 
 ## 2. 引擎/环境下限
 
@@ -304,9 +304,12 @@ C25 之外的 stderr 新行形态。
   清单见 DECISIONS.md；pi_doctor `strict_ratio` 55.2%→68.3%；注解面与运行时
   合同的等价性由 dispatch/校验层探针锁定
   （`tests/unit/test_strict_annotation_dispatch_probes.py`）。
-  strict 仍未线上启用（registerTool 未设
-  constrainedSampling → `strict:false`），车道保持预接入卫生定位；
-  扩展侧 opt-in 为 #2344 合并后的后续 PR。
+  扩展侧 opt-in（ADR-0325）已落地：registerTool 对 manifest
+  strict_clean=true 的 570 工具声明 constrainedSampling
+  （json_schema/prefer；provider 层实际 strict 上送取决于 provider
+  compat，当前静默回 strict:false）；`constrained_sampling_enabled=
+  true`、ratio=570/570 (100.0%)、strict_ratio=85.3%；剩余 98 工具
+  逐桶 fallout 见 GOAL-20261204-P4 DECISIONS.md。
 - **阻塞语义裁定（dialog `blockedKind`）**：上游 blockedKind 为 TUI
   terminal program-status（extensions.md），RPC headless 不可达 →
   不假冒；Web 侧保留既有三代显式确认协议（requirement-IR 阻塞澄清

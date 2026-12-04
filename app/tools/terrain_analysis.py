@@ -20,6 +20,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    OptNumListArg,
+    OptStrListArg,
+    StrOrNumListArg,
+)
 from app.tools.registry import ToolRegistry, tool
 from app.services.rs.spectral_engine import spectral_engine
 from app.services.rs.band_math import compute_raster_stats, compute_slope
@@ -77,7 +82,7 @@ def register_terrain_tools(registry: ToolRegistry):
         crs_semantics="wgs84",
         failure_modes=("timeout", "network_error", "empty_result"),
     )
-    async def compute_terrain(bbox: str, products: list[str] | None = None) -> dict:
+    async def compute_terrain(bbox: str, products: OptStrListArg = None) -> dict:
         try:
             parts = parse_bbox(bbox)
             return await spectral_engine.compute_terrain(parts, products)
@@ -603,7 +608,7 @@ def register_terrain_tools(registry: ToolRegistry):
     )
     def extract_contours(
         raster_path: str,
-        levels: list[float] | None = None,
+        levels: OptNumListArg = None,
         n_levels: int = 10,
         interval: float | None = None,
     ) -> dict:
@@ -1664,7 +1669,7 @@ def register_terrain_tools(registry: ToolRegistry):
     def multiazimuth_hillshade(
         raster_path: str,
         altitude: float = 45.0,
-        azimuths: str | list[float] | None = None,
+        azimuths: StrOrNumListArg = None,
         combine: str = "mean",
     ) -> dict:
         contract_params: Dict[str, Any] = {"altitude": altitude, "combine": combine}
@@ -1786,7 +1791,7 @@ def register_terrain_tools(registry: ToolRegistry):
     )
     def horizon_angle_analysis(
         raster_path: str,
-        azimuths: str | list[float] | None = None,
+        azimuths: StrOrNumListArg = None,
         max_search_radius: int = 100,
     ) -> dict:
         contract_params: Dict[str, Any] = {"max_search_radius": max_search_radius}
