@@ -460,6 +460,19 @@ def _vendor_entry() -> Path | None:
     return Path(ident.entry_path) if ident.entry_built else None
 
 
+def _vendor_root() -> Path:
+    """Resolved vendor root (哨兵注 2 隔离口径): PI_VENDOR_DIR override wins,
+    default stays REPO_ROOT/vendor/pi — same resolution as production
+    (pi_compat._vendor_root), so the deployed-bundle lane exercises the
+    isolated checkout when the sentinel drives one."""
+    from app.services.chat.pi_compat import pi_vendor_identity
+
+    ident = pi_vendor_identity()
+    if ident.vendor_dir:
+        return Path(ident.vendor_dir)
+    return REPO_ROOT / "vendor" / "pi"
+
+
 def _needs_build() -> str:
     if _vendor_entry() is None:
         return (
@@ -693,11 +706,11 @@ async def test_deployed_bundle_loads_extension_without_builder_dependencies(harn
     runtime = tmp_path / "runtime"
     package = runtime / "vendor/pi/packages/coding-agent"
     package.mkdir(parents=True)
-    shutil.copy2(REPO_ROOT / "vendor/pi/packages/coding-agent/package.json", package)
+    shutil.copy2(_vendor_root() / "packages/coding-agent/package.json", package)
     entry = _vendor_entry()
     assert entry is not None and entry.parent.name == "bundle"
     shutil.copytree(entry.parent, package / "dist/bundle")
-    jiti = REPO_ROOT / "vendor/pi/node_modules/jiti"
+    jiti = _vendor_root() / "node_modules/jiti"
     shutil.copytree(jiti, runtime / "vendor/pi/node_modules/jiti")
     extension = runtime / "app/extensions/webgis-tools/index.mjs"
     extension.parent.mkdir(parents=True)
