@@ -1,10 +1,11 @@
 """Hydrology V4 tool registration and bounded result projection."""
 
 import math
-from typing import Any, List, Tuple, Callable, Optional
+from typing import List, Tuple, Callable, Optional
 
 import numpy as np
 
+from app.tools.strict_schema_types import GeoJSONArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
 
 from app.lib.geo_analysis import terrain as terrain_lib
@@ -375,7 +376,7 @@ def _register_hydrology_v4_tool(
         failure_modes=("invalid_args", "missing_data", "memory"),
     )
     def cost_distance_analysis(
-        raster_path: str, sources_geojson: Any, nodata: float = 0
+        raster_path: str, sources_geojson: GeoJSONArg, nodata: float = 0
     ) -> dict:
         from app.lib.geo_processor.core import safe_parse, to_feature_collection
         from app.lib.geo_analysis.cost_surface import cost_distance

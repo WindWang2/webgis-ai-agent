@@ -9,13 +9,14 @@ app/lib/geo_analysis/spatial_sampling.py 纯函数 → 挂 scientific_evidence
 分支冲突。
 """
 import logging
-from typing import Any, Optional
+from typing import Optional
 
 from app.lib.geo_processor.core import extract_declared_crs
 from app.lib.geo_processor.core import safe_parse as safe_parse_geojson
 from app.lib.gis.algorithm_registry import get_algorithm_registry
 from app.lib.gis.parameter_contracts import apply_contract
 from app.lib.gis.scientific_evidence import build_evidence
+from app.tools.strict_schema_types import GeoJSONArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -75,7 +76,7 @@ def register_sampling_tools(registry: ToolRegistry):
            result_size_policy="ref_offload",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def sample_random_points(geojson: Any, n_per_polygon: int = 10,
+    def sample_random_points(geojson: GeoJSONArg, n_per_polygon: int = 10,
                              seed: int = 42) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
@@ -134,7 +135,7 @@ def register_sampling_tools(registry: ToolRegistry):
            result_size_policy="ref_offload",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def sample_systematic_grid(geojson: Any, spacing: float = 1000,
+    def sample_systematic_grid(geojson: GeoJSONArg, spacing: float = 1000,
                                seed: int = 42) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
@@ -192,7 +193,7 @@ def register_sampling_tools(registry: ToolRegistry):
            result_size_policy="ref_offload",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def sample_stratified_points(geojson: Any, stratum_field: str,
+    def sample_stratified_points(geojson: GeoJSONArg, stratum_field: str,
                                  n_per_stratum: int = 30,
                                  allocation: str = "equal",
                                  seed: int = 42) -> dict:

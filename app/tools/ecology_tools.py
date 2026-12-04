@@ -7,7 +7,7 @@ ecology.py 纯函数 → 挂 scientific_evidence → 返回有界结果。
 import json
 import logging
 import math
-from typing import Any, Optional
+from typing import Optional
 
 import numpy as np
 
@@ -16,6 +16,7 @@ from app.lib.gis.algorithm_registry import get_algorithm_registry
 from app.lib.gis.crs_safety import classify_crs
 from app.lib.gis.parameter_contracts import apply_contract
 from app.lib.gis.scientific_evidence import build_evidence
+from app.tools.strict_schema_types import GeoJSONArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
 from app.utils.path import validate_data_path
 
@@ -78,7 +79,7 @@ def register_ecology_tools(registry: ToolRegistry):
            result_size_policy="ref_offload",
            crs_semantics="crs_agnostic",
            failure_modes=("invalid_args", "missing_data"))
-    def habitat_suitability_analysis(geojson: Any, variables_json: str,
+    def habitat_suitability_analysis(geojson: GeoJSONArg, variables_json: str,
                                      aggregation: str = "arithmetic") -> dict:
         from app.lib.geo_analysis.ecology import hsi_score_features
 

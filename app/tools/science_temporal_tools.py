@@ -16,6 +16,11 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    NumArrayArg,
+    NumListArg,
+    OptNumListArg,
+)
 from app.tools.registry import ToolRegistry, tool
 
 #: 内联数组规模闸（与 rs_cube_tools._TOOL_ARRAY_MAX_VALUES 同口径）。
@@ -78,10 +83,10 @@ def register_science_temporal_tools(registry: ToolRegistry):
           tags=("时序", "立方体", "物候", "climate", "cube", "science-v5"),
           failure_modes=("invalid_args", "missing_data", "memory"))
     def temporal_cube_stats(
-        stack: Any,
-        times: Any,
+        stack: NumArrayArg,
+        times: NumListArg,
         nodata: Optional[float] = None,
-        cloud_mask: Optional[Any] = None,
+        cloud_mask: OptNumListArg = None,
         source_type: str = "optical",
     ) -> dict:
 
@@ -132,10 +137,10 @@ def register_science_temporal_tools(registry: ToolRegistry):
           tags=("物候", "phenology", "SOS", "EOS", "时序", "science-v5"),
           failure_modes=("invalid_args", "missing_data", "memory"))
     def phenology_features(
-        stack: Any,
-        times: Any,
+        stack: NumArrayArg,
+        times: NumListArg,
         nodata: Optional[float] = None,
-        cloud_mask: Optional[Any] = None,
+        cloud_mask: OptNumListArg = None,
         window: int = 5,
         polyorder: int = 2,
         max_gap: int = 2,
@@ -182,10 +187,10 @@ def register_science_temporal_tools(registry: ToolRegistry):
           tags=("异常检测", "变化检测", "z-score", "anomaly", "science-v5"),
           failure_modes=("invalid_args", "missing_data", "memory"))
     def temporal_anomaly(
-        stack: Any,
-        times: Any,
+        stack: NumArrayArg,
+        times: NumListArg,
         nodata: Optional[float] = None,
-        cloud_mask: Optional[Any] = None,
+        cloud_mask: OptNumListArg = None,
         baseline_slices: int = 0,
     ) -> dict:
         from app.lib.geo_analysis import temporal_cube as tc
@@ -236,7 +241,7 @@ def register_science_temporal_tools(registry: ToolRegistry):
           result_size_policy="inline_small",
           crs_semantics="crs_agnostic",
           failure_modes=("invalid_args", "missing_data"))
-    def ts_smooth_gapfill(values: Any, method: str = "savgol",
+    def ts_smooth_gapfill(values: NumListArg, method: str = "savgol",
                           window_length: int = 5, polyorder: int = 2,
                           fill: str = "linear") -> dict:
         import numpy as np

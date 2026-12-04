@@ -305,11 +305,12 @@ def check_extension() -> Report:
         script = (
             f"import webgisExt from {json.dumps(EXTENSION_PATH.as_uri())};\n"
             f"process.env.WEBGIS_NATIVE_TOOLS_PATH = {json.dumps(dump_path)};\n"
-            "let loadActiveCalls = 0; let registered = 0;\n"
-            "const pi = { registerTool: () => { registered += 1; },"
+            "let loadActiveCalls = 0; let registered = 0; const constrained = [];\n"
+            "const pi = { registerTool: (reg) => { registered += 1;"
+            " if (reg && reg.constrainedSampling) constrained.push(reg.name); },"
             " setActiveTools: () => { loadActiveCalls += 1; }, on: () => {} };\n"
             "webgisExt(pi);\n"
-            "process.stderr.write(JSON.stringify({ loadActiveCalls, registered }));\n"
+            "process.stderr.write(JSON.stringify({ loadActiveCalls, registered, constrained }));\n"
         )
         rc, out = _run(["node", "--input-type=module", "--eval", script])
     if rc != 0:
@@ -327,7 +328,56 @@ def check_extension() -> Report:
         )
     if payload.get("registered", 0) < 2:  # dump tool + webgis_execute
         return Report("extension", FAIL, "no tools registered (dump unreadable?)", "")
-    return Report("extension", PASS, f"loads clean; registers {payload['registered']} tools")
+    # ADR-0325：真实注册通道的 constrainedSampling 观测（本域 dump 只有 1 个
+    # 工具，观测值是 opt-in 机制活性证明；全量统计住 surface 域）。
+    constrained = payload.get("constrained")
+    constrained_note = (
+        f"; constrained_sampling={len(constrained)}" if isinstance(constrained, list) else ""
+    )
+    return Report(
+        "extension", PASS,
+        f"loads clean; registers {payload['registered']} tools{constrained_note}",
+    )
+
+
+def _collect_constrained_names(surface: dict) -> list[str] | None:
+    """真实注册通道的全量 opt-in 观测（ADR-0325 WP3）：生产 dump → node
+    --eval 加载真扩展 → 收集 registerTool 实际声明 constrainedSampling 的
+    工具名。这是「启用数」的唯一诚实来源 —— Python 重放投影逻辑只会复读
+    manifest（回归不可见），文件级 grep 只证明字符串在场。
+
+    node 缺席 / 加载失败 → None（调用方回退文件级探针，不产假数）。
+    """
+    if shutil.which("node") is None:
+        return None
+    script_head = (
+        f"import webgisExt from {json.dumps(EXTENSION_PATH.as_uri())};\n"
+        "process.env.WEBGIS_NATIVE_TOOLS_PATH = process.env.DOCTOR_DUMP_PATH;\n"
+        "const constrained = []; let registered = 0;\n"
+        "const pi = { registerTool: (reg) => { registered += 1;"
+        " if (reg && reg.constrainedSampling) constrained.push(reg.name); },"
+        " setActiveTools: () => {}, on: () => {} };\n"
+        "webgisExt(pi);\n"
+        "process.stderr.write(JSON.stringify({ registered, constrained }));\n"
+    )
+    try:
+        with tempfile.TemporaryDirectory(prefix="pi-doctor-strict-") as strict_tmp:
+            dump_path = Path(strict_tmp) / "native-tools.json"
+            dump_path.write_text(json.dumps(surface), encoding="utf-8")
+            env = {**os.environ, "DOCTOR_DUMP_PATH": str(dump_path)}
+            res = subprocess.run(
+                ["node", "--input-type=module", "--eval", script_head],
+                env=env, capture_output=True, text=True, timeout=60,
+            )
+        if res.returncode != 0:
+            return None
+        payload = json.loads((res.stdout + res.stderr).strip().splitlines()[-1])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+    names = payload.get("constrained")
+    if not isinstance(names, list):
+        return None
+    return [n for n in names if isinstance(n, str)]
 
 
 # ── 4. native surface dump ─────────────────────────────────────────────────
@@ -373,9 +423,12 @@ def check_surface() -> Report:
             "v4 dump declares no deferred tools — tool_search would find nothing",
             "check pi_surface_for_spawn exposure projection",
         )
-    # goal P5 WP2：strict 卫生观测。strict_ratio = 完整上游拒绝谓词全净工具
-    # 数 / 已注册数（谓词与 test_pi_native_surface 前门闸共享同一实现
-    # pi_strict_hygiene，防漂移）；扫描失败不阻塞域判定（诊断恒可产出）。
+    # goal P4 WP2/WP3（ADR-0325）：strict 卫生观测 + 逐工具 opt-in 统计。
+    # strict_ratio = 完整上游拒绝谓词全净工具数 / 已注册数（谓词与
+    # test_pi_native_surface 前门闸共享同一实现 pi_strict_hygiene，防漂移）；
+    # 扫描失败不阻塞域判定（诊断恒可产出）。
+    facts: dict = {}
+    scan = None
     strict_note = "strict_ratio=unavailable"
     try:
         from app.services.chat.pi_strict_hygiene import scan_surface_strict
@@ -385,29 +438,70 @@ def check_surface() -> Report:
             f"strict_ratio={scan['clean']}/{scan['total']} "
             f"({scan['strict_ratio'] * 100:.1f}%)"
         )
+        facts["strict_ratio"] = round(scan["strict_ratio"], 4)
+        facts["strict_clean"] = scan["clean"]
+        facts["strict_total"] = scan["total"]
     except Exception as exc:  # noqa: BLE001
         strict_note = f"strict_ratio=unavailable ({type(exc).__name__})"
-    # constrained_sampling_enabled：扩展 registerTool 是否声明
-    # constrainedSampling（本波次未设 → false，如实显示）。扩展侧 opt-in
-    # 是后续 PR；落地后本探针自动翻 true。
-    constrained = _probe_constrained_sampling(EXTENSION_PATH)
+
+    # constrained_sampling 逐工具统计：启用数来自真实注册通道（真扩展 × 真
+    # manifest × 本域生产 dump）；node 不可用/加载失败 → 文件级探针回退
+    # （只证明声明在场，ratio 如实标 unavailable，不产假 100%）。
+    status = PASS
+    remediation = ""
+    enabled_names = _collect_constrained_names(surface)
+    if enabled_names is not None:
+        enabled = len(enabled_names)
+        clean = scan["clean"] if scan else None
+        facts["constrained_sampling_enabled"] = enabled > 0
+        facts["constrained_sampling_names_count"] = enabled
+        if clean is not None:
+            facts["constrained_sampling_ratio"] = (enabled / clean) if clean else None
+            ratio_note = (
+                f"constrained_sampling_ratio={enabled}/{clean} "
+                f"({(enabled / clean * 100) if clean else 0:.1f}%)"
+            )
+            if enabled != clean:
+                # 启用数 ≠ strict_clean 数 = manifest 与 live 谓词/注册面漂移
+                # （哪个方向都一样：名单漏了新工具 / 谓词收紧后 manifest 未
+                # 再生成）。goal 口径：<100% → WARN（不 FAIL，诊断不阻塞）。
+                status = WARN
+                remediation = (
+                    "manifest drifted from the live strict surface — rerun "
+                    "python -m app.services.chat.pi_strict_hygiene "
+                    "--dump-manifest app/extensions/webgis-tools/"
+                    "strict-tool-manifest.json"
+                )
+        else:
+            ratio_note = "constrained_sampling_ratio=unavailable"
+        constrained_note = (
+            f"constrained_sampling_enabled={str(enabled > 0).lower()}; {ratio_note}"
+        )
+    else:
+        # 回退通道：文件级探针（语义：声明出现即视为已启用）。
+        constrained = _probe_constrained_sampling(EXTENSION_PATH)
+        facts["constrained_sampling_enabled"] = constrained
+        constrained_note = (
+            f"constrained_sampling_enabled={str(constrained).lower()}; "
+            "constrained_sampling_ratio=unavailable"
+        )
     return Report(
-        "surface", PASS,
+        "surface", status,
         f"{len(tools)} tools; native 7/7; proxy={EXECUTE_PROXY_NAME}; "
         f"abi={'v3' if v3 else 'v2'}; fingerprints={fp_count}; "
         f"exposure direct={exposure_counts['direct']} "
         f"deferred={exposure_counts['deferred']}; {strict_note}; "
-        f"constrained_sampling_enabled={str(constrained).lower()}",
+        f"{constrained_note}",
+        remediation,
+        facts,
     )
 
 
 def _probe_constrained_sampling(extension_path: Path) -> bool:
-    """读扩展源码探测 constrainedSampling 声明（缺失/读不了 → False）。
-
-    registerTool 的 constrainedSampling 字段未设 = 线上 strict:false
-    （resolveJsonSchemaStrictSampling 对无 config 的工具返回 undefined），
-    文件级 grep 与该语义对齐 —— 声明出现即视为已启用。
-    """
+    """文件级回退探针：读扩展源码探测 constrainedSampling 声明（缺失/读不了
+    → False）。ADR-0325 起主通道是真实注册观测（_collect_constrained_names，
+    启用数 + ratio）；node 不可用/加载失败时才落到这里 —— grep 只能证明
+    「声明在场」，证明不了投影逻辑真的生效（详见 ADR-0325）。"""
     try:
         return "constrainedSampling" in extension_path.read_text(encoding="utf-8")
     except OSError:

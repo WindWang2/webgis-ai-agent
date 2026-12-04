@@ -8,8 +8,12 @@
 - 摘要有界；产物经既有导出下载链（签名 URL）交付，不回服务器路径。
 """
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    OptBareListArg,
+    OptDictArg,
+)
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -62,7 +66,7 @@ def register_project_exchange_tools(registry: ToolRegistry) -> None:
         failure_modes=["project_not_found", "unauthorized"],
     )
     async def project_exchange_inspect_tool(
-        project_id: str, selection: Optional[Dict[str, Any]] = None,
+        project_id: str, selection: OptDictArg = None,
     ) -> dict:
         from app.services.project_exchange.inspector import inspect_project
 
@@ -111,7 +115,7 @@ def register_project_exchange_tools(registry: ToolRegistry) -> None:
         failure_modes=["project_not_found", "unauthorized"],
     )
     async def project_exchange_export_plan_tool(
-        project_id: str, selection: Optional[Dict[str, Any]] = None,
+        project_id: str, selection: OptDictArg = None,
     ) -> dict:
         from app.services.project_exchange.inspector import plan_project
 
@@ -167,7 +171,7 @@ def register_project_exchange_tools(registry: ToolRegistry) -> None:
     )
     async def project_exchange_export_tool(
         project_id: str,
-        selection: Optional[Dict[str, Any]] = None,
+        selection: OptDictArg = None,
         package_name: str = "",
     ) -> dict:
         from app.services.project_exchange.exporter import submit_export
@@ -296,7 +300,7 @@ def register_project_exchange_tools(registry: ToolRegistry) -> None:
     async def project_exchange_import_tool(
         package_upload_id: str,
         target_name: str = "",
-        acknowledged_conflicts: Optional[list] = None,
+        acknowledged_conflicts: OptBareListArg = None,
     ) -> dict:
         from app.services.project_exchange.importer import submit_import
 

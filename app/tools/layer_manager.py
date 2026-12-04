@@ -1,8 +1,9 @@
 """图层管理工具 (Session Context Management)"""
 import logging
-from typing import Any, List, Optional
+from typing import List, Optional
 from pydantic import BaseModel, Field
 
+from app.tools.strict_schema_types import AnyJsonArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
 from app.services.session_data import session_data_manager
 
@@ -686,7 +687,7 @@ def register_layer_management_tools(registry: ToolRegistry):
            required_context=("map_state",),
            map_mutations=("filter",),
            failure_modes=("invalid_args",))
-    async def apply_layer_filter(layer_ref: str, expression: Any, session_id: Optional[str] = None) -> dict:
+    async def apply_layer_filter(layer_ref: str, expression: AnyJsonArg, session_id: Optional[str] = None) -> dict:
         """应用实时图层过滤"""
         if not session_id:
             return {"error": "Missing session_id context"}

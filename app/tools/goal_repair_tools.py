@@ -18,6 +18,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
+from app.tools.strict_schema_types import OptStrListArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -151,8 +152,8 @@ def register_goal_repair_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
     )
     async def webgis_goal_repair_start(
-        action_ids: Optional[List[str]] = None,
-        acknowledged_losses: Optional[List[str]] = None,
+        action_ids: OptStrListArg = None,
+        acknowledged_losses: OptStrListArg = None,
         session_id: str = "",
     ) -> dict:
         from app.services.gis_harness.goal_repair_execution import (

@@ -4,7 +4,7 @@
 import json
 import logging
 import math
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, List, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
@@ -14,6 +14,12 @@ if TYPE_CHECKING:  # 仅类型检查面(运行时零依赖,函数内保持惰性
         ConstraintLayoutReport,
     )
 from app.utils.best_effort import best_effort
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    OptDictArg,
+    OptDictListArg,
+    OptStrListArg,
+    StrDictArg,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -170,14 +176,14 @@ def _thematic_display_hints(data: dict) -> list:
 
 
 class ApplyStyleArgs(BaseModel):
-    geojson: Any = Field(..., description="输入 GeoJSON 或数据引用(ref:xxx)")
+    geojson: StrDictArg = Field(..., description="输入 GeoJSON 或数据引用(ref:xxx)")
     color: str = Field("#3b82f6", description="颜色 (Hex, 例如 #ff0000)")
     opacity: float = Field(0.7, ge=0, le=1, description="不透明度 (0~1)")
     stroke_width: float = Field(2.0, description="边框宽度")
     group: str = Field("analysis", description="图层组: analysis(分析), base(底图), reference(参考)")
 
 class ThematicMapArgs(BaseModel):
-    geojson: Any = Field(..., description="输入 GeoJSON 或数据引用(ref:xxx)")
+    geojson: StrDictArg = Field(..., description="输入 GeoJSON 或数据引用(ref:xxx)")
     field: str = Field(..., description="用于分类的数值字段名")
     method: Optional[str] = Field(
         None,
@@ -199,7 +205,7 @@ class ThematicMapArgs(BaseModel):
         None, max_length=24,
         description="专题字段的计量单位（如 '人', '%', 'km²'）。提供时图例直接使用"
                     "（user-wins）；留空 = 从语义画像/名称证据自动推导（ADR-0207）")
-    semantic_profile: Optional[Dict[str, Any]] = Field(
+    semantic_profile: OptDictArg = Field(
         None,
         description="可选语义画像（profile_dataset_semantics 的输出）。提供时用于"
                     "量纲判定（category→定性色带、signed_change→diverging、"
@@ -234,7 +240,7 @@ class ExportMapArgs(BaseModel):
         ),
     )
     # V5（ADR-0118 D8）：多帧导出（atlas 分页 / small-multiple 拼板）。
-    frames: list[dict] | None = Field(
+    frames: OptDictListArg = Field(
         default=None,
         description=(
             "多帧导出帧序列（≤50 帧；提供时走 atlas/small-multiple 运行时）。"
@@ -249,7 +255,7 @@ class ExportMapArgs(BaseModel):
 
 class ExportBatchMapsArgs(BaseModel):
     titles: list[str] = Field(..., description="要批量导出的多个地图标题；每个标题对应一次导出任务，按顺序排队执行")
-    views: list[dict] | None = Field(
+    views: OptDictListArg = Field(
         default=None,
         description=(
             "#725 每张导出的独立视图（与 titles 一一对应，可省略）。"
@@ -283,7 +289,7 @@ class ControlFloatingChartArgs(BaseModel):
     width: float | None = Field(default=None, description="resize 的宽度")
     height: float | None = Field(default=None, description="resize 的高度")
     chart_type: str | None = Field(default=None, description="switch_chart_type 的图表 kind（bar/line/pie/donut/radar/rose/heat_matrix/…）")
-    categories: list[str] | None = Field(default=None, description="highlight 的联动高亮类别名列表")
+    categories: OptStrListArg = Field(default=None, description="highlight 的联动高亮类别名列表")
 
 
 def register_cartography_tools(registry: ToolRegistry):
@@ -312,7 +318,7 @@ def register_cartography_tools(registry: ToolRegistry):
            required_context=("map_state",),
            map_mutations=("style_layer",),
            failure_modes=("invalid_args",))
-    def apply_layer_style(geojson: Any, color: str, opacity: float = 0.7, stroke_width: float = 2.0, group: str = "analysis") -> dict:
+    def apply_layer_style(geojson: StrDictArg, color: str, opacity: float = 0.7, stroke_width: float = 2.0, group: str = "analysis") -> dict:
         try:
             data = _safe_parse_geojson(geojson)
             if not data:
@@ -352,7 +358,7 @@ def register_cartography_tools(registry: ToolRegistry):
            required_context=("map_state",),
            map_mutations=("add_layer", "style_layer"),
            failure_modes=("invalid_args", "missing_data"))
-    def create_thematic_map(geojson: Any, field: str, method: Optional[str] = None, k: Optional[int] = None, palette: Optional[str] = None, unit: Optional[str] = None, semantic_profile: Optional[dict] = None, group: str = "analysis") -> dict:
+    def create_thematic_map(geojson: StrDictArg, field: str, method: Optional[str] = None, k: Optional[int] = None, palette: Optional[str] = None, unit: Optional[str] = None, semantic_profile: OptDictArg = None, group: str = "analysis") -> dict:
         try:
             data = _safe_parse_geojson(geojson)
             if not data:
@@ -795,7 +801,7 @@ def register_cartography_tools(registry: ToolRegistry):
            map_mutations=("add_layer", "style_layer"),
            failure_modes=("invalid_args", "missing_data"))
     def create_3d_extrusion_map(
-        geojson: Any,
+        geojson: StrDictArg,
         height_field: str,
         color_field: Optional[str] = None,
         height_unit: str = "m",
@@ -1017,7 +1023,7 @@ def register_cartography_tools(registry: ToolRegistry):
         dpi: int = 96,
         fit_to_frame: bool = True,
         color_mode: str = "srgb",
-        frames: list[dict] | None = None,
+        frames: OptDictListArg = None,
         session_id: str = "",
     ) -> dict:
         fmt = (format or "png").lower().strip()
@@ -1164,7 +1170,7 @@ def register_cartography_tools(registry: ToolRegistry):
            failure_modes=("invalid_args", "partial_coverage"))
     async def export_batch_maps(
         titles: list[str],
-        views: list[dict] | None = None,
+        views: OptDictListArg = None,
         subtitle: str = "",
         include_legend: bool = True,
         include_compass: bool = True,
@@ -1294,7 +1300,7 @@ def register_cartography_tools(registry: ToolRegistry):
         width: float | None = None,
         height: float | None = None,
         chart_type: str | None = None,
-        categories: list[str] | None = None,
+        categories: OptStrListArg = None,
     ) -> dict:
         op = (operation or "").strip().lower()
         params: dict = {"componentId": component_id}

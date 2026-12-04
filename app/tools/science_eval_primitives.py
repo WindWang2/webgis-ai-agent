@@ -27,6 +27,7 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
+from app.tools.strict_schema_types import GeoJSONArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -95,7 +96,7 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
         failure_modes=("invalid_args", "missing_data", "memory"),
     )
     def interpolation_block_cv(
-        geojson: Any,
+        geojson: GeoJSONArg,
         value_field: str,
         method: str = "idw",
         folds: int = 5,
@@ -357,7 +358,7 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
         failure_modes=("invalid_args", "missing_data"),
     )
     def density_edge_diagnostic(
-        geojson: Any,
+        geojson: GeoJSONArg,
         method: str = "kde_fixed",
         bandwidth_m: float = 1000.0,
         max_features: int = 100_000,
@@ -579,7 +580,7 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
         failure_modes=("invalid_args", "missing_data"),
     )
     def cluster_stability(
-        geojson: Any,
+        geojson: GeoJSONArg,
         method: str = "kmeans",
         k: int = 5,
         eps_m: float = 1000.0,

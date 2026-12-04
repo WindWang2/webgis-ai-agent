@@ -1,0 +1,1287 @@
+{
+ "?UNMAPPED?": {
+  "total": 19,
+  "violating": 6,
+  "classes": {
+   "structured_union": 8,
+   "additional_properties_not_false": 10
+  },
+  "names": [
+   "webgis_component_update",
+   "gis_method_qualify",
+   "gis_method_rank",
+   "webgis_product_edit",
+   "webgis_symbol_layer_apply",
+   "webgis_symbol_layer_preview"
+  ]
+ },
+ "app/tools/cartography_tools.py": {
+  "total": 13,
+  "violating": 5,
+  "classes": {
+   "bare": 2,
+   "additional_properties_not_false": 8,
+   "structured_union": 8
+  },
+  "names": [
+   "webgis_layer_upsert",
+   "webgis_layout_set",
+   "webgis_project_init",
+   "webgis_source_profile",
+   "webgis_view_set"
+  ]
+ },
+ "app/tools/local_stats.py": {
+  "total": 4,
+  "violating": 1,
+  "classes": {
+   "structured_union": 4,
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "query_local_poi"
+  ]
+ },
+ "app/tools/local_admin.py": {
+  "total": 2,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/meta_tools.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/annotation.py": {
+  "total": 4,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/ogc_service_tools.py": {
+  "total": 4,
+  "violating": 2,
+  "classes": {
+   "structured_union": 5,
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "materialize_remote_raster_asset",
+   "read_coverage_subset"
+  ]
+ },
+ "app/tools/data_fabric_tools.py": {
+  "total": 11,
+  "violating": 8,
+  "classes": {
+   "additional_properties_not_false": 6,
+   "structured_union": 17
+  },
+  "names": [
+   "aggregate_dataset",
+   "connect_data_source",
+   "materialize_dataset",
+   "plan_data_query",
+   "query_dataset",
+   "query_federated_chain",
+   "query_federated_data",
+   "search_spatial_catalog"
+  ]
+ },
+ "app/tools/layer_manager.py": {
+  "total": 10,
+  "violating": 1,
+  "classes": {
+   "bare": 1
+  },
+  "names": [
+   "apply_layer_filter"
+  ]
+ },
+ "app/tools/nature_resources.py": {
+  "total": 2,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/cartography.py": {
+  "total": 6,
+  "violating": 6,
+  "classes": {
+   "bare": 3,
+   "structured_union": 4,
+   "additional_properties_not_false": 3
+  },
+  "names": [
+   "apply_layer_style",
+   "control_floating_chart",
+   "create_3d_extrusion_map",
+   "create_thematic_map",
+   "export_batch_maps",
+   "export_thematic_map"
+  ]
+ },
+ "app/tools/scene_orchestration_tools.py": {
+  "total": 4,
+  "violating": 2,
+  "classes": {
+   "structured_union": 3
+  },
+  "names": [
+   "fly_camera",
+   "run_3d_analysis"
+  ]
+ },
+ "app/tools/templates.py": {
+  "total": 4,
+  "violating": 3,
+  "classes": {
+   "bare": 3,
+   "structured_union": 2,
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "apply_template",
+   "combine_map_theme",
+   "webgis_map_combine"
+  ]
+ },
+ "app/tools/advanced_spatial.py": {
+  "total": 30,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/project_tools.py": {
+  "total": 4,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/remote_sensing.py": {
+  "total": 34,
+  "violating": 19,
+  "classes": {
+   "additional_properties_not_false": 18,
+   "structured_union": 9
+  },
+  "names": [
+   "band_correlation_table",
+   "compute_spectral_index",
+   "extract_endmembers_vca",
+   "ica_transform",
+   "linear_unmixing",
+   "matched_filter",
+   "mnf_transform",
+   "robust_normalize",
+   "rx_anomaly",
+   "sar_calibrate",
+   "sar_layover_shadow_mask",
+   "sar_radiometric_terrain_correction",
+   "sar_remove_thermal_noise",
+   "sar_temporal_composite",
+   "sar_temporal_stats",
+   "segment_image",
+   "spectral_angle_mapper",
+   "spectral_information_divergence",
+   "tasseled_cap"
+  ]
+ },
+ "app/tools/chinese_maps/__init__.py": {
+  "total": 16,
+  "violating": 1,
+  "classes": {
+   "structured_union": 3,
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "search_poi_polygon"
+  ]
+ },
+ "app/tools/spatial_stats.py": {
+  "total": 33,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/brief_tools.py": {
+  "total": 6,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/spatial.py": {
+  "total": 5,
+  "violating": 4,
+  "classes": {
+   "bare": 4
+  },
+  "names": [
+   "buffer_analysis",
+   "heatmap_data",
+   "nearest_neighbor",
+   "spatial_stats"
+  ]
+ },
+ "app/tools/geocompute_tools.py": {
+  "total": 4,
+  "violating": 2,
+  "classes": {
+   "additional_properties_not_false": 4,
+   "structured_union": 2
+  },
+  "names": [
+   "execute_execution_plan",
+   "validate_execution_plan"
+  ]
+ },
+ "app/tools/task_data_supply_tools.py": {
+  "total": 7,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/catalog_discovery_tools.py": {
+  "total": 4,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/generated_files_tools.py": {
+  "total": 3,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/science_eval_primitives.py": {
+  "total": 3,
+  "violating": 3,
+  "classes": {
+   "bare": 3
+  },
+  "names": [
+   "cluster_stability",
+   "density_edge_diagnostic",
+   "interpolation_block_cv"
+  ]
+ },
+ "app/tools/semantic_tools.py": {
+  "total": 5,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/terrain_analysis.py": {
+  "total": 20,
+  "violating": 4,
+  "classes": {
+   "structured_union": 4
+  },
+  "names": [
+   "compute_terrain",
+   "extract_contours",
+   "horizon_angle_analysis",
+   "multiazimuth_hillshade"
+  ]
+ },
+ "app/tools/capability_ecosystem_tools.py": {
+  "total": 2,
+  "violating": 2,
+  "classes": {
+   "bare": 3
+  },
+  "names": [
+   "conditional_quantile_zonal_stats",
+   "network_service_coverage_consistency"
+  ]
+ },
+ "app/tools/raster_tools_cog.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/terrain_hydrology.py": {
+  "total": 3,
+  "violating": 1,
+  "classes": {
+   "bare": 1
+  },
+  "names": [
+   "cost_distance_analysis"
+  ]
+ },
+ "app/tools/point_pattern_tools.py": {
+  "total": 8,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/terrain_measurements.py": {
+  "total": 5,
+  "violating": 4,
+  "classes": {
+   "bare": 4,
+   "structured_union": 4
+  },
+  "names": [
+   "cut_fill_volume_analysis",
+   "surface_area_analysis",
+   "surface_distance_analysis",
+   "terrain_profile"
+  ]
+ },
+ "app/tools/dasymetric_tools.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/explorer_tools.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/data_delivery_tools.py": {
+  "total": 4,
+  "violating": 2,
+  "classes": {
+   "additional_properties_not_false": 2,
+   "bare": 1,
+   "structured_union": 1
+  },
+  "names": [
+   "preview_data_delivery",
+   "submit_data_delivery"
+  ]
+ },
+ "app/tools/data_discovery.py": {
+  "total": 6,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/workspace_tools.py": {
+  "total": 4,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/change_detection.py": {
+  "total": 3,
+  "violating": 1,
+  "classes": {
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "detect_change_cva"
+  ]
+ },
+ "app/tools/raster_transform_tools.py": {
+  "total": 4,
+  "violating": 1,
+  "classes": {
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "raster_reclassify"
+  ]
+ },
+ "app/tools/temporal_tools.py": {
+  "total": 8,
+  "violating": 6,
+  "classes": {
+   "bare": 7
+  },
+  "names": [
+   "emerging_hotspot_analysis",
+   "temporal_aggregate",
+   "temporal_change",
+   "temporal_filter",
+   "temporal_profile",
+   "temporal_trend"
+  ]
+ },
+ "app/tools/plan_mode.py": {
+  "total": 3,
+  "violating": 1,
+  "classes": {
+   "bare": 1,
+   "keyword": 1
+  },
+  "names": [
+   "propose_plan"
+  ]
+ },
+ "app/tools/atlas_export_tools.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/field_compute_tools.py": {
+  "total": 5,
+  "violating": 1,
+  "classes": {
+   "additional_properties_not_false": 3
+  },
+  "names": [
+   "field_compute_preview"
+  ]
+ },
+ "app/tools/map_view.py": {
+  "total": 5,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/frame_product_tools.py": {
+  "total": 5,
+  "violating": 1,
+  "classes": {
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "frame_product_update"
+  ]
+ },
+ "app/tools/report.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/chart.py": {
+  "total": 1,
+  "violating": 1,
+  "classes": {
+   "bare": 1
+  },
+  "names": [
+   "generate_chart"
+  ]
+ },
+ "app/tools/monitoring_report.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/geoai_tools.py": {
+  "total": 5,
+  "violating": 3,
+  "classes": {
+   "additional_properties_not_false": 3,
+   "structured_union": 3
+  },
+  "names": [
+   "geoai_prompt_artifact_inspect",
+   "geoai_prompt_refine",
+   "geoai_run_promptable"
+  ]
+ },
+ "app/tools/geocoding.py": {
+  "total": 2,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/feature_edit_tools.py": {
+  "total": 8,
+  "violating": 4,
+  "classes": {
+   "additional_properties_not_false": 3,
+   "structured_union": 5
+  },
+  "names": [
+   "get_impact",
+   "inspect_edit_constraints",
+   "vector_dataset_provision",
+   "vector_feature_edit_preview"
+  ]
+ },
+ "app/tools/local_osm.py": {
+  "total": 2,
+  "violating": 1,
+  "classes": {
+   "bare": 1
+  },
+  "names": [
+   "query_local_osm"
+  ]
+ },
+ "app/tools/upload_tools.py": {
+  "total": 2,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/skill_library_tools.py": {
+  "total": 4,
+  "violating": 1,
+  "classes": {
+   "structured_union": 2,
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "gis_skill_replay_check"
+  ]
+ },
+ "app/tools/skill_job_tools.py": {
+  "total": 3,
+  "violating": 1,
+  "classes": {
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "gis_skill_job_prepare"
+  ]
+ },
+ "app/tools/ecology_tools.py": {
+  "total": 2,
+  "violating": 1,
+  "classes": {
+   "bare": 1
+  },
+  "names": [
+   "habitat_suitability_analysis"
+  ]
+ },
+ "app/tools/data_import_tools.py": {
+  "total": 6,
+  "violating": 2,
+  "classes": {
+   "bare": 1,
+   "structured_union": 2,
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "import_batch_commit",
+   "import_plan_configure"
+  ]
+ },
+ "app/tools/ingest_tools.py": {
+  "total": 1,
+  "violating": 1,
+  "classes": {
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "ingest_dataset"
+  ]
+ },
+ "app/tools/spatial_semantics_tools.py": {
+  "total": 1,
+  "violating": 1,
+  "classes": {
+   "bare": 2,
+   "structured_union": 1
+  },
+  "names": [
+   "inspect_spatial_semantics"
+  ]
+ },
+ "app/tools/modelops_tools.py": {
+  "total": 13,
+  "violating": 6,
+  "classes": {
+   "additional_properties_not_false": 6,
+   "structured_union": 5
+  },
+  "names": [
+   "modelops_compare_results",
+   "modelops_inspect_provenance",
+   "modelops_publish_layers",
+   "modelops_record_metrics",
+   "modelops_run_inference",
+   "modelops_run_promptable"
+  ]
+ },
+ "app/tools/network_tools.py": {
+  "total": 8,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/temporal_network_tools.py": {
+  "total": 3,
+  "violating": 3,
+  "classes": {
+   "bare": 3,
+   "additional_properties_not_false": 3
+  },
+  "names": [
+   "network_temporal_accessibility",
+   "network_temporal_inspect",
+   "network_temporal_route"
+  ]
+ },
+ "app/tools/flow_tools.py": {
+  "total": 1,
+  "violating": 1,
+  "classes": {
+   "keyword": 1,
+   "structured_union": 3
+  },
+  "names": [
+   "od_flow_edges"
+  ]
+ },
+ "app/tools/science_temporal_tools.py": {
+  "total": 4,
+  "violating": 4,
+  "classes": {
+   "bare": 10
+  },
+  "names": [
+   "phenology_features",
+   "temporal_anomaly",
+   "temporal_cube_stats",
+   "ts_smooth_gapfill"
+  ]
+ },
+ "app/tools/scene_tools.py": {
+  "total": 3,
+  "violating": 3,
+  "classes": {
+   "structured_union": 3,
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "plan_map_scene",
+   "set_map_scene",
+   "set_scene_assets"
+  ]
+ },
+ "app/tools/data_preparation_tools.py": {
+  "total": 1,
+  "violating": 1,
+  "classes": {
+   "structured_union": 1,
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "prepare_dataset"
+  ]
+ },
+ "app/tools/project_exchange_tools.py": {
+  "total": 6,
+  "violating": 4,
+  "classes": {
+   "structured_union": 4,
+   "additional_properties_not_false": 3,
+   "bare": 1
+  },
+  "names": [
+   "project_exchange_export",
+   "project_exchange_export_plan",
+   "project_exchange_import",
+   "project_exchange_inspect"
+  ]
+ },
+ "app/tools/publication_tools.py": {
+  "total": 4,
+  "violating": 2,
+  "classes": {
+   "structured_union": 4,
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "publication_draft",
+   "publication_prepare"
+  ]
+ },
+ "app/tools/osm.py": {
+  "total": 4,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/coord_transform.py": {
+  "total": 2,
+  "violating": 2,
+  "classes": {
+   "bare": 2
+  },
+  "names": [
+   "reproject_coordinates",
+   "transform_coordinates"
+  ]
+ },
+ "app/tools/rs_cube_tools.py": {
+  "total": 5,
+  "violating": 5,
+  "classes": {
+   "additional_properties_not_false": 5,
+   "bare": 6
+  },
+  "names": [
+   "rs_cube_align",
+   "rs_cube_describe",
+   "rs_cube_sample_split",
+   "rs_joint_fusion_stack",
+   "rs_temporal_feature_pack"
+  ]
+ },
+ "app/tools/sampling_tools.py": {
+  "total": 3,
+  "violating": 3,
+  "classes": {
+   "bare": 3
+  },
+  "names": [
+   "sample_random_points",
+   "sample_stratified_points",
+   "sample_systematic_grid"
+  ]
+ },
+ "app/tools/web_crawler.py": {
+  "total": 2,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/spatial_decision_tools.py": {
+  "total": 1,
+  "violating": 1,
+  "classes": {
+   "additional_properties_not_false": 3,
+   "structured_union": 2
+  },
+  "names": [
+   "spatial_decision_v3"
+  ]
+ },
+ "app/tools/subagent.py": {
+  "total": 1,
+  "violating": 1,
+  "classes": {
+   "structured_union": 3,
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "spawn_subagent"
+  ]
+ },
+ "app/tools/harness_runner.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/survey_sampling_tools.py": {
+  "total": 8,
+  "violating": 3,
+  "classes": {
+   "structured_union": 2,
+   "additional_properties_not_false": 3
+  },
+  "names": [
+   "survey_create_design",
+   "survey_design_preview",
+   "survey_frame_preview"
+  ]
+ },
+ "app/tools/temporal_view_tools.py": {
+  "total": 5,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/topology_workbench_tools.py": {
+  "total": 6,
+  "violating": 3,
+  "classes": {
+   "additional_properties_not_false": 3,
+   "structured_union": 1
+  },
+  "names": [
+   "topology_check_run",
+   "topology_repair_preview",
+   "topology_ruleset_configure"
+  ]
+ },
+ "app/tools/moving_object_tools.py": {
+  "total": 4,
+  "violating": 1,
+  "classes": {
+   "structured_union": 2
+  },
+  "names": [
+   "trajectory_build"
+  ]
+ },
+ "app/tools/feature_proposal_tools.py": {
+  "total": 4,
+  "violating": 1,
+  "classes": {
+   "additional_properties_not_false": 1,
+   "structured_union": 1
+  },
+  "names": [
+   "vector_change_proposal_create"
+  ]
+ },
+ "app/tools/gis_action_tools.py": {
+  "total": 1,
+  "violating": 1,
+  "classes": {
+   "structured_union": 1,
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "webgis_action_plan"
+  ]
+ },
+ "app/tools/project_data_refresh_tools.py": {
+  "total": 8,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/analysis_workflow_tools.py": {
+  "total": 5,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/composition_tools.py": {
+  "total": 5,
+  "violating": 1,
+  "classes": {
+   "structured_union": 1,
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "webgis_plan_component_replace"
+  ]
+ },
+ "app/tools/paper_scale_tools.py": {
+  "total": 3,
+  "violating": 2,
+  "classes": {
+   "bare": 2,
+   "structured_union": 4
+  },
+  "names": [
+   "webgis_apply_paper_scale_generalization",
+   "webgis_preview_paper_scale_generalization"
+  ]
+ },
+ "app/tools/scale_portrayal_tools.py": {
+  "total": 2,
+  "violating": 1,
+  "classes": {
+   "structured_union": 1,
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "webgis_apply_scale_portrayal"
+  ]
+ },
+ "app/tools/scale_profile_tools.py": {
+  "total": 3,
+  "violating": 2,
+  "classes": {
+   "structured_union": 4,
+   "additional_properties_not_false": 4
+  },
+  "names": [
+   "webgis_apply_scale_representation",
+   "webgis_preview_scale_representation"
+  ]
+ },
+ "app/tools/batch_production_tools.py": {
+  "total": 6,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/bivariate_reliability_tools.py": {
+  "total": 3,
+  "violating": 2,
+  "classes": {
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "webgis_bivariate_reliability_apply",
+   "webgis_bivariate_reliability_preview"
+  ]
+ },
+ "app/tools/map_comparison_tools.py": {
+  "total": 4,
+  "violating": 2,
+  "classes": {
+   "structured_union": 4,
+   "additional_properties_not_false": 6
+  },
+  "names": [
+   "webgis_comparison_configure",
+   "webgis_comparison_open"
+  ]
+ },
+ "app/tools/map_plan_tools.py": {
+  "total": 1,
+  "violating": 1,
+  "classes": {
+   "structured_union": 2,
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "webgis_compile_map_plan"
+  ]
+ },
+ "app/tools/context_revalidation_tools.py": {
+  "total": 2,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/continuation_tools.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/coordinate_operations_tools.py": {
+  "total": 10,
+  "violating": 3,
+  "classes": {
+   "additional_properties_not_false": 4,
+   "structured_union": 1
+  },
+  "names": [
+   "webgis_coordop_describe_source",
+   "webgis_coordop_list_operations",
+   "webgis_coordop_plan_upsert"
+  ]
+ },
+ "app/tools/cube_window_tools.py": {
+  "total": 5,
+  "violating": 4,
+  "classes": {
+   "structured_union": 6
+  },
+  "names": [
+   "webgis_cube_window_compare",
+   "webgis_cube_window_freeze",
+   "webgis_cube_window_open",
+   "webgis_cube_window_series"
+  ]
+ },
+ "app/tools/data_fusion_authoring_tools.py": {
+  "total": 10,
+  "violating": 3,
+  "classes": {
+   "structured_union": 1,
+   "additional_properties_not_false": 2,
+   "bare": 1
+  },
+  "names": [
+   "webgis_data_fusion_decide",
+   "webgis_data_fusion_describe_sources",
+   "webgis_data_fusion_plan_upsert"
+  ]
+ },
+ "app/tools/data_join_authoring_tools.py": {
+  "total": 8,
+  "violating": 2,
+  "classes": {
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "webgis_data_join_describe",
+   "webgis_data_join_plan_upsert"
+  ]
+ },
+ "app/tools/design_spec_tools.py": {
+  "total": 9,
+  "violating": 5,
+  "classes": {
+   "additional_properties_not_false": 3,
+   "structured_union": 2,
+   "bare": 2
+  },
+  "names": [
+   "webgis_design_spec_create",
+   "webgis_design_spec_version",
+   "webgis_map_design_apply",
+   "webgis_map_design_check_bindings",
+   "webgis_map_design_recommend"
+  ]
+ },
+ "app/tools/diagram_symbol_tools.py": {
+  "total": 3,
+  "violating": 2,
+  "classes": {
+   "additional_properties_not_false": 3
+  },
+  "names": [
+   "webgis_diagram_symbol_apply",
+   "webgis_diagram_symbol_plan"
+  ]
+ },
+ "app/tools/cartogram_tools.py": {
+  "total": 6,
+  "violating": 2,
+  "classes": {
+   "additional_properties_not_false": 3
+  },
+  "names": [
+   "webgis_dorling_cartogram_plan",
+   "webgis_dorling_cartogram_run"
+  ]
+ },
+ "app/tools/linked_exploration_tools.py": {
+  "total": 9,
+  "violating": 6,
+  "classes": {
+   "bare": 1,
+   "additional_properties_not_false": 7,
+   "structured_union": 2
+  },
+  "names": [
+   "webgis_exploration_drill",
+   "webgis_exploration_export",
+   "webgis_exploration_plan_preview",
+   "webgis_exploration_preview",
+   "webgis_exploration_view_save",
+   "webgis_exploration_view_update"
+  ]
+ },
+ "app/tools/field_contracts_tools.py": {
+  "total": 4,
+  "violating": 1,
+  "classes": {
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "webgis_field_contract_draft"
+  ]
+ },
+ "app/tools/georeferencing_tools.py": {
+  "total": 6,
+  "violating": 1,
+  "classes": {
+   "structured_union": 1,
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "webgis_georef_plan"
+  ]
+ },
+ "app/tools/goal_repair_tools.py": {
+  "total": 4,
+  "violating": 1,
+  "classes": {
+   "structured_union": 2
+  },
+  "names": [
+   "webgis_goal_repair_start"
+  ]
+ },
+ "app/tools/label_authoring_tools.py": {
+  "total": 2,
+  "violating": 2,
+  "classes": {
+   "additional_properties_not_false": 2,
+   "structured_union": 2
+  },
+  "names": [
+   "webgis_label_author",
+   "webgis_label_inspect"
+  ]
+ },
+ "app/tools/layer_browse_tools.py": {
+  "total": 3,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/acceptance_tools.py": {
+  "total": 3,
+  "violating": 1,
+  "classes": {
+   "structured_union": 2,
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "webgis_map_acceptance_inspect"
+  ]
+ },
+ "app/tools/mixed_map_export_tools.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/map_operations_tools.py": {
+  "total": 1,
+  "violating": 1,
+  "classes": {
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "webgis_map_operation"
+  ]
+ },
+ "app/tools/map_series_tools.py": {
+  "total": 7,
+  "violating": 5,
+  "classes": {
+   "structured_union": 3,
+   "additional_properties_not_false": 6
+  },
+  "names": [
+   "webgis_map_series_add_member",
+   "webgis_map_series_consistency",
+   "webgis_map_series_create",
+   "webgis_map_series_propagation_apply",
+   "webgis_map_series_propagation_preview"
+  ]
+ },
+ "app/tools/method_experiment_tools.py": {
+  "total": 11,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/model_authoring_tools.py": {
+  "total": 13,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/session_model_tools.py": {
+  "total": 3,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/selection_tools.py": {
+  "total": 2,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/print_layout_tools.py": {
+  "total": 7,
+  "violating": 3,
+  "classes": {
+   "additional_properties_not_false": 3,
+   "structured_union": 1
+  },
+  "names": [
+   "webgis_print_layout_apply",
+   "webgis_print_layout_preview",
+   "webgis_print_layout_propose"
+  ]
+ },
+ "app/tools/spatial_query_view_tools.py": {
+  "total": 8,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/raster_expression_tools.py": {
+  "total": 4,
+  "violating": 3,
+  "classes": {
+   "additional_properties_not_false": 1,
+   "structured_union": 2,
+   "bare": 1
+  },
+  "names": [
+   "webgis_raster_expression_apply",
+   "webgis_raster_expression_describe",
+   "webgis_raster_expression_probe"
+  ]
+ },
+ "app/tools/raster_sampling_tools.py": {
+  "total": 5,
+  "violating": 1,
+  "classes": {
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "webgis_raster_sampling_plan"
+  ]
+ },
+ "app/tools/scenario_harness_tools.py": {
+  "total": 8,
+  "violating": 2,
+  "classes": {
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "webgis_scenario_execute",
+   "webgis_scenario_propose"
+  ]
+ },
+ "app/tools/interaction_scope_tools.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/series_production_tools.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/temporal_media_tools.py": {
+  "total": 6,
+  "violating": 2,
+  "classes": {
+   "structured_union": 2
+  },
+  "names": [
+   "webgis_temporal_media_plan",
+   "webgis_temporal_media_submit"
+  ]
+ },
+ "app/tools/thematic_authoring_tools.py": {
+  "total": 3,
+  "violating": 2,
+  "classes": {
+   "additional_properties_not_false": 2
+  },
+  "names": [
+   "webgis_thematic_style_apply",
+   "webgis_thematic_style_preview"
+  ]
+ },
+ "app/tools/turn_context_tools.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/user_decision_tools.py": {
+  "total": 1,
+  "violating": 1,
+  "classes": {
+   "structured_union": 1,
+   "additional_properties_not_false": 1
+  },
+  "names": [
+   "webgis_user_decision"
+  ]
+ },
+ "app/tools/view_history_tools.py": {
+  "total": 3,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ },
+ "app/tools/visual_context_tools.py": {
+  "total": 1,
+  "violating": 0,
+  "classes": {},
+  "names": []
+ }
+}

@@ -8,6 +8,7 @@ import logging
 from typing import Optional
 
 from app.services.local_osm import THEME_SPECS, catalog, query_osm_features
+from app.tools.strict_schema_types import BboxArg  # noqa: F401 —— strict 投影（ADR-0325 WP2，P1-2：str|list 双栖保合法输入面）
 from app.tools.registry import ToolExecutionPolicy, ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -122,7 +123,7 @@ def register_local_osm_tools(registry: ToolRegistry):
     )
     def query_local_osm(
         theme: str,
-        bbox,
+        bbox: BboxArg,
         name_like: Optional[str] = None,
         tag: Optional[str] = None,
         amenity: Optional[str] = None,

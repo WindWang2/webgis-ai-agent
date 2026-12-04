@@ -218,6 +218,18 @@ DECLARED: Tuple[GeneratedEntry, ...] = (
         generator="scripts/gen_release_readiness.py",
         inputs=("scripts/gen_release_readiness.py",),
     ),
+    # ADR-0325（GOAL-20261204-P4 WP1）：扩展侧 constrainedSampling opt-in 名单。
+    # inputs 只声明谓词与投影两模块：registry 数据面（app/tools）由 CI 内容
+    # 等价闸（test_strict_tool_manifest.py 的 committed == live 现算）以更高
+    # 保真覆盖 —— 目录级输入指纹会对每次工具注解编辑误报 staleness。
+    GeneratedEntry(
+        artifact="app/extensions/webgis-tools/strict-tool-manifest.json",
+        generator="app/services/chat/pi_strict_hygiene.py",
+        inputs=(
+            "app/services/chat/pi_strict_hygiene.py",
+            "app/services/chat/pi_native_surface.py",
+        ),
+    ),
     # Capability Graph V1（ADR-0181）：能力目录投影（capability 词表 +
     # provider 四段 + 结构审计发现）。inputs 必须覆盖全部事实源：
     # 词表域包（capabilities/）、图投影模块、provider 四段 registry ——

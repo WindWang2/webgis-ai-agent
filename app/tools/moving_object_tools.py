@@ -22,6 +22,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from app.tools.strict_schema_types import OptStrListArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
 from app.services.moving_object.service import (
     TrajectoryProductConfig,
@@ -256,8 +257,8 @@ def register_moving_object_tools(registry: ToolRegistry) -> None:
         detect_region_dwell: bool = True,
         time_start: Optional[str] = None,
         time_end: Optional[str] = None,
-        entity_filter: Optional[List[str]] = None,
-        palette: Optional[List[str]] = None,
+        entity_filter: OptStrListArg = None,
+        palette: OptStrListArg = None,
         width_min_px: float = 1.5,
         width_max_px: float = 7.0,
         show_direction: bool = True,

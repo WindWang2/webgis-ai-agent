@@ -1,0 +1,270 @@
+### app/services/gis_harness/knowledge_tools.py
+  gis_method_qualify: CLASS:QualifyArgs
+  gis_method_rank: CLASS:RankArgs
+### app/services/gis_harness/scene3d/orchestrator.py
+  fly_camera: signature
+  run_3d_analysis: signature
+### app/services/gis_harness/tool_product_edit.py
+  webgis_product_edit: CLASS:ProductEditArgs
+### app/services/gis_harness/tools_component_update.py
+  webgis_component_update: CLASS:ComponentUpdateArgs
+### app/tools/acceptance_tools.py
+  webgis_map_acceptance_inspect: CLASS:AcceptanceInspectArgs
+### app/tools/bivariate_reliability_tools.py
+  webgis_bivariate_reliability_apply: CLASS:ApplyArgs
+  webgis_bivariate_reliability_preview: CLASS:PlanArgs
+### app/tools/capability_ecosystem_tools.py
+  conditional_quantile_zonal_stats: CLASS:ConditionalQuantileZonalStatsArgs
+  network_service_coverage_consistency: CLASS:NetworkServiceCoverageConsistencyArgs
+### app/tools/cartogram_tools.py
+  webgis_dorling_cartogram_plan: CLASS:PlanArgs
+  webgis_dorling_cartogram_run: CLASS:RunArgs
+### app/tools/cartography.py
+  apply_layer_style: CLASS:ApplyStyleArgs
+  control_floating_chart: CLASS:ControlFloatingChartArgs
+  create_thematic_map: CLASS:ThematicMapArgs
+  export_batch_maps: CLASS:ExportBatchMapsArgs
+  export_thematic_map: CLASS:ExportMapArgs
+### app/tools/cartography_tools.py
+  webgis_layer_upsert: CLASS:WebgisLayerUpsertArgs
+  webgis_layout_set: CLASS:WebgisLayoutSetArgs
+  webgis_project_init: CLASS:WebgisProjectInitArgs
+  webgis_source_profile: CLASS:WebgisSourceProfileArgs
+  webgis_view_set: CLASS:WebgisViewSetArgs
+### app/tools/change_detection.py
+  detect_change_cva: signature
+### app/tools/chart.py
+  generate_chart: signature
+### app/tools/chinese_maps/__init__.py
+  search_poi_polygon: signature
+### app/tools/composition_tools.py
+  webgis_plan_component_replace: CLASS:PlanReplaceArgs
+### app/tools/coord_transform.py
+  reproject_coordinates: signature
+  transform_coordinates: signature
+### app/tools/coordinate_operations_tools.py
+  webgis_coordop_describe_source: signature
+  webgis_coordop_list_operations: signature
+  webgis_coordop_plan_upsert: signature
+### app/tools/cube_window_tools.py
+  webgis_cube_window_compare: signature
+  webgis_cube_window_freeze: signature
+  webgis_cube_window_open: signature
+  webgis_cube_window_series: CLASS:CubeCompareArgs
+### app/tools/data_delivery_tools.py
+  preview_data_delivery: signature
+  submit_data_delivery: signature
+### app/tools/data_fusion_authoring_tools.py
+  webgis_data_fusion_decide: signature
+  webgis_data_fusion_describe_sources: signature
+  webgis_data_fusion_plan_upsert: signature
+### app/tools/data_import_tools.py
+  import_batch_commit: signature
+  import_plan_configure: CLASS:ImportPlanConfigureArgs
+### app/tools/data_join_authoring_tools.py
+  webgis_data_join_describe: signature
+  webgis_data_join_plan_upsert: signature
+### app/tools/data_preparation_tools.py
+  prepare_dataset: CLASS:PrepareDatasetArgs
+### app/tools/design_spec_tools.py
+  webgis_design_spec_create: signature
+  webgis_design_spec_version: signature
+  webgis_map_design_apply: signature
+  webgis_map_design_check_bindings: signature
+  webgis_map_design_recommend: signature
+### app/tools/diagram_symbol_tools.py
+  webgis_diagram_symbol_apply: CLASS:DiagramSymbolApplyArgs
+  webgis_diagram_symbol_plan: CLASS:DiagramSymbolPlanArgs
+### app/tools/ecology_tools.py
+  habitat_suitability_analysis: signature
+### app/tools/feature_edit_tools.py
+  get_impact: signature
+  inspect_edit_constraints: signature
+  vector_dataset_provision: signature
+  vector_feature_edit_preview: signature
+### app/tools/feature_proposal_tools.py
+  vector_change_proposal_create: signature
+### app/tools/field_compute_tools.py
+  field_compute_preview: CLASS:FieldComputePreviewArgs
+### app/tools/field_contracts_tools.py
+  webgis_field_contract_draft: signature
+### app/tools/flow_tools.py
+  od_flow_edges: signature
+### app/tools/frame_product_tools.py
+  frame_product_update: CLASS:FrameProductUpdateArgs
+### app/tools/geoai_tools.py
+  geoai_prompt_artifact_inspect: signature
+  geoai_prompt_refine: signature
+  geoai_run_promptable: signature
+### app/tools/geocompute_tools.py
+  execute_execution_plan: signature
+  validate_execution_plan: signature
+### app/tools/georeferencing_tools.py
+  webgis_georef_plan: signature
+### app/tools/gis_action_tools.py
+  webgis_action_plan: CLASS:ActionPlanArgs
+### app/tools/goal_repair_tools.py
+  webgis_goal_repair_start: CLASS:GoalRepairStartArgs
+### app/tools/ingest_tools.py
+  ingest_dataset: signature
+### app/tools/label_authoring_tools.py
+  webgis_label_author: CLASS:LabelAuthorArgs
+  webgis_label_inspect: CLASS:LabelInspectArgs
+### app/tools/layer_manager.py
+  apply_layer_filter: signature
+### app/tools/linked_exploration_tools.py
+  webgis_exploration_drill: CLASS:DrillArgs
+  webgis_exploration_export: CLASS:ExportArgs
+  webgis_exploration_plan_preview: CLASS:PlanPreviewArgs
+  webgis_exploration_preview: CLASS:PreviewArgs
+  webgis_exploration_view_save: CLASS:SaveViewArgs
+  webgis_exploration_view_update: CLASS:UpdateViewArgs
+### app/tools/local_osm.py
+  query_local_osm: signature
+### app/tools/local_stats.py
+  query_local_poi: CLASS:QueryLocalPoiArgs
+### app/tools/map_comparison_tools.py
+  webgis_comparison_configure: CLASS:ComparisonConfigureArgs
+  webgis_comparison_open: CLASS:ComparisonOpenArgs
+### app/tools/map_operations_tools.py
+  webgis_map_operation: CLASS:WebgisMapOperationArgs
+### app/tools/map_plan_tools.py
+  webgis_compile_map_plan: CLASS:CompileMapPlanArgs
+### app/tools/map_series_tools.py
+  webgis_map_series_add_member: signature
+  webgis_map_series_consistency: signature
+  webgis_map_series_create: signature
+  webgis_map_series_propagation_apply: signature
+  webgis_map_series_propagation_preview: signature
+### app/tools/moving_object_tools.py
+  trajectory_build: CLASS:TrajectoryBuildArgs
+### app/tools/ogc_service_tools.py
+  materialize_remote_raster_asset: signature
+  read_coverage_subset: signature
+### app/tools/paper_scale_tools.py
+  webgis_apply_paper_scale_generalization: CLASS:ApplyArgs
+  webgis_preview_paper_scale_generalization: CLASS:PreviewArgs
+### app/tools/plan_mode.py
+  propose_plan: CLASS:plan_svc
+### app/tools/print_layout_tools.py
+  webgis_print_layout_apply: CLASS:ApplyArgs
+  webgis_print_layout_preview: CLASS:PreviewArgs
+  webgis_print_layout_propose: CLASS:ProposeArgs
+### app/tools/project_exchange_tools.py
+  project_exchange_export: signature
+  project_exchange_export_plan: signature
+  project_exchange_import: signature
+  project_exchange_inspect: signature
+### app/tools/publication_tools.py
+  publication_draft: signature
+  publication_prepare: signature
+### app/tools/raster_expression_tools.py
+  webgis_raster_expression_apply: CLASS:ApplyArgs
+  webgis_raster_expression_describe: CLASS:DescribeArgs
+  webgis_raster_expression_probe: CLASS:ProbeArgs
+### app/tools/raster_sampling_tools.py
+  webgis_raster_sampling_plan: signature
+### app/tools/raster_transform_tools.py
+  raster_reclassify: CLASS:RasterReclassifyArgs
+### app/tools/remote_sensing.py
+  band_correlation_table: signature
+  compute_spectral_index: signature
+  extract_endmembers_vca: signature
+  ica_transform: signature
+  linear_unmixing: signature
+  matched_filter: signature
+  mnf_transform: signature
+  robust_normalize: signature
+  rx_anomaly: signature
+  sar_calibrate: signature
+  sar_layover_shadow_mask: signature
+  sar_radiometric_terrain_correction: signature
+  sar_remove_thermal_noise: signature
+  sar_temporal_composite: signature
+  sar_temporal_stats: signature
+  segment_image: signature
+  spectral_angle_mapper: signature
+  spectral_information_divergence: signature
+  tasseled_cap: signature
+### app/tools/rs_cube_tools.py
+  rs_cube_align: signature
+  rs_cube_describe: signature
+  rs_cube_sample_split: signature
+  rs_joint_fusion_stack: signature
+  rs_temporal_feature_pack: signature
+### app/tools/sampling_tools.py
+  sample_random_points: signature
+  sample_stratified_points: signature
+  sample_systematic_grid: signature
+### app/tools/scale_portrayal_tools.py
+  webgis_apply_scale_portrayal: CLASS:ApplyArgs
+### app/tools/scale_profile_tools.py
+  webgis_apply_scale_representation: CLASS:ApplyArgs
+  webgis_preview_scale_representation: CLASS:PreviewArgs
+### app/tools/scenario_harness_tools.py
+  webgis_scenario_execute: CLASS:ScenarioExecuteArgs
+  webgis_scenario_propose: CLASS:ScenarioProposeArgs
+### app/tools/scene_tools.py
+  plan_map_scene: signature
+  set_map_scene: signature
+  set_scene_assets: signature
+### app/tools/science_eval_primitives.py
+  cluster_stability: signature
+  density_edge_diagnostic: signature
+  interpolation_block_cv: signature
+### app/tools/science_temporal_tools.py
+  phenology_features: signature
+  temporal_anomaly: signature
+  temporal_cube_stats: signature
+  ts_smooth_gapfill: signature
+### app/tools/skill_job_tools.py
+  gis_skill_job_prepare: CLASS:SkillJobPrepareArgs
+### app/tools/skill_library_tools.py
+  gis_skill_replay_check: CLASS:SkillReplayArgs
+### app/tools/spatial.py
+  buffer_analysis: CLASS:BufferAnalysisArgs
+  heatmap_data: CLASS:HeatmapDataArgs
+  nearest_neighbor: CLASS:HeatmapDataArgs
+  spatial_stats: signature
+### app/tools/spatial_decision_tools.py
+  spatial_decision_v3: CLASS:SpatialDecisionV3Args
+### app/tools/spatial_semantics_tools.py
+  inspect_spatial_semantics: CLASS:InspectSpatialSemanticsArgs
+### app/tools/subagent.py
+  spawn_subagent: signature
+### app/tools/survey_sampling_tools.py
+  survey_create_design: CLASS:CreateDesignArgs
+  survey_design_preview: CLASS:CreateDesignArgs
+  survey_frame_preview: CLASS:DesignPreviewArgs
+### app/tools/templates.py
+  apply_template: CLASS:ApplyTemplateArgs
+  combine_map_theme: CLASS:CombineMapThemeArgs
+  webgis_map_combine: CLASS:CombineMapThemeArgs
+### app/tools/temporal_media_tools.py
+  webgis_temporal_media_plan: CLASS:C
+  webgis_temporal_media_submit: CLASS:C
+### app/tools/temporal_network_tools.py
+  network_temporal_accessibility: CLASS:_AccessibilityArgs
+  network_temporal_inspect: CLASS:_InspectArgs
+  network_temporal_route: CLASS:_RouteArgs
+### app/tools/terrain_analysis.py
+  compute_terrain: signature
+  extract_contours: signature
+  horizon_angle_analysis: signature
+  multiazimuth_hillshade: signature
+### app/tools/terrain_hydrology.py
+  cost_distance_analysis: signature
+### app/tools/terrain_measurements.py
+  cut_fill_volume_analysis: signature
+  surface_area_analysis: signature
+  surface_distance_analysis: signature
+  terrain_profile: signature
+### app/tools/thematic_authoring_tools.py
+  webgis_thematic_style_apply: CLASS:ApplyArgs
+  webgis_thematic_style_preview: CLASS:PlanArgs
+### app/tools/topology_workbench_tools.py
+  topology_check_run: signature
+  topology_repair_preview: signature
+  topology_ruleset_configure: signature
+### app/tools/user_decision_tools.py
+  webgis_user_decision: CLASS:UserDecisionArgs

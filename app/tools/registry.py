@@ -7,7 +7,7 @@ import logging
 import os
 import re
 from contextlib import contextmanager
-from typing import Any, Callable, Iterator, Literal, Optional, Type, List, Tuple, Union, get_args, get_origin, Annotated
+from typing import Any, Callable, Iterator, Literal, Optional, Type, List, Tuple, Union, get_args, get_origin, get_type_hints, Annotated
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model, ValidationError
 
 from enum import Enum
@@ -864,6 +864,21 @@ class ToolRegistry:
         sig = inspect.signature(func)
         fields = {}
 
+        # ADR-0325：`from __future__ import annotations` 的工具模块里，
+        # signature 注解是**字符串**——直接交给 create_model 会成为前向引用，
+        # 而解析命名空间是本模块（registry）而非工具模块，工具文件里导入的
+        # strict 投影别名（OptNumListArg 等）不可见 → "not fully defined" →
+        # 整族工具注册失败。字符串注解统一经 get_type_hints(func) 用工具
+        # 模块自身的 globals 解析（include_extras=True 保留 Annotated 投影
+        # 元数据）；解析失败回退 Any（宁宽勿崩，与空注解同语义）。
+        if any(isinstance(p.annotation, str) for p in sig.parameters.values()):
+            try:
+                hints = get_type_hints(func, include_extras=True)
+            except Exception:  # noqa: BLE001 —— 重依赖缺失时不阻断注册
+                hints = {}
+        else:
+            hints = {}
+
         for p_name, param in sig.parameters.items():
             if p_name == "self":
                 continue
@@ -872,6 +887,8 @@ class ToolRegistry:
             # Complex types (Union, Optional, nested models) are passed through
             # as-is; the LLM-facing description does not decompose them.
             p_type = param.annotation if param.annotation != inspect.Parameter.empty else Any
+            if isinstance(p_type, str):
+                p_type = hints.get(p_name, Any)
             default = param.default if param.default != inspect.Parameter.empty else ...
 
             extra = (field_extras or {}).get(p_name)

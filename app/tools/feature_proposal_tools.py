@@ -14,8 +14,12 @@ _generate_model 直接消费 inspect 注解对象，字符串化注解会破坏 
 模型生成（与 feature_edit_tools 同约束）。
 """
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    DictListArg,
+    OptStrListArg,
+)
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -58,8 +62,8 @@ def register_feature_proposal_tools(registry: ToolRegistry) -> None:
     )
     async def vector_change_proposal_create(
         ref_id: str,
-        ops: List[Dict[str, Any]],
-        feature_ids: Optional[List[str]] = None,
+        ops: DictListArg,
+        feature_ids: OptStrListArg = None,
         title: Optional[str] = None,
         submit: bool = False,
         session_id: Optional[str] = None,

@@ -20,6 +20,7 @@ import logging
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
+from app.tools.strict_schema_types import DatasetArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, ToolExecutionPolicy, tool
 from app.tools._utils import trim_features
 from app.services.temporal.engine import TemporalEngine
@@ -257,11 +258,11 @@ def trim_temporal_result(payload: Any, max_features: int = 50) -> Any:
 # --- Pydantic Args Models ---
 
 class TemporalProfileArgs(BaseModel):
-    dataset: Any = Field(..., description="Vector GeoJSON dataset or SessionStore ref ID")
+    dataset: DatasetArg = Field(..., description="Vector GeoJSON dataset or SessionStore ref ID")
 
 
 class TemporalFilterArgs(BaseModel):
-    dataset: Any = Field(..., description="Vector GeoJSON dataset or SessionStore ref ID")
+    dataset: DatasetArg = Field(..., description="Vector GeoJSON dataset or SessionStore ref ID")
     temporal_field: Optional[str] = Field(default=None, description="Name of temporal timestamp or date column")
     start_time: Optional[str] = Field(default=None, description="Start ISO-8601 string or timestamp")
     end_time: Optional[str] = Field(default=None, description="End ISO-8601 string or timestamp")
@@ -269,7 +270,7 @@ class TemporalFilterArgs(BaseModel):
 
 
 class TemporalAggregateArgs(BaseModel):
-    dataset: Any = Field(..., description="Vector GeoJSON dataset or SessionStore ref ID")
+    dataset: DatasetArg = Field(..., description="Vector GeoJSON dataset or SessionStore ref ID")
     temporal_field: Optional[str] = Field(default=None, description="Temporal column name")
     interval_unit: str = Field(default="day", description="Interval unit: hour, day, week, month, year")
     aggregation_func: str = Field(default="count", description="Aggregation function: count, sum, mean, min, max")
@@ -277,13 +278,13 @@ class TemporalAggregateArgs(BaseModel):
 
 
 class TemporalChangeArgs(BaseModel):
-    dataset_t1: Any = Field(..., description="Dataset or layer at time snapshot T1")
-    dataset_t2: Any = Field(..., description="Dataset or layer at time snapshot T2")
+    dataset_t1: DatasetArg = Field(..., description="Dataset or layer at time snapshot T1")
+    dataset_t2: DatasetArg = Field(..., description="Dataset or layer at time snapshot T2")
     metric_fields: List[str] = Field(default_factory=list, description="Target attribute columns to compare")
 
 
 class TemporalTrendArgs(BaseModel):
-    dataset: Any = Field(..., description="Time series dataset or SessionStore ref ID")
+    dataset: DatasetArg = Field(..., description="Time series dataset or SessionStore ref ID")
     temporal_field: Optional[str] = Field(default=None, description="Temporal column name")
     value_field: str = Field(..., description="Target value column to analyze trend")
     method: str = Field(
@@ -305,7 +306,7 @@ class SpatiotemporalHotspotArgs(BaseModel):
 
 
 class EmergingHotspotArgs(BaseModel):
-    dataset: Any = Field(
+    dataset: DatasetArg = Field(
         ..., description=(
             "GeoJSON FeatureCollection：每个 Feature = 一个空间箱"
             "（Point 或 Polygon，取质心），属性含逐期计数字段"
@@ -356,7 +357,7 @@ def register_temporal_tools(registry: ToolRegistry):
         failure_modes=("missing_data", "invalid_args"),
     )
     async def temporal_profile(
-        dataset: Any,
+        dataset: DatasetArg,
         session_id: str = "",
     ) -> dict:
         try:
@@ -387,7 +388,7 @@ def register_temporal_tools(registry: ToolRegistry):
         failure_modes=("missing_data", "empty_result", "invalid_args"),
     )
     async def temporal_filter(
-        dataset: Any,
+        dataset: DatasetArg,
         temporal_field: Optional[str] = None,
         start_time: Optional[str] = None,
         end_time: Optional[str] = None,
@@ -432,7 +433,7 @@ def register_temporal_tools(registry: ToolRegistry):
         failure_modes=("missing_data", "invalid_args", "empty_result"),
     )
     async def temporal_aggregate(
-        dataset: Any,
+        dataset: DatasetArg,
         temporal_field: Optional[str] = None,
         interval_unit: str = "day",
         aggregation_func: str = "count",
@@ -478,8 +479,8 @@ def register_temporal_tools(registry: ToolRegistry):
         failure_modes=("missing_data", "empty_result", "invalid_args"),
     )
     async def temporal_change(
-        dataset_t1: Any,
-        dataset_t2: Any,
+        dataset_t1: DatasetArg,
+        dataset_t2: DatasetArg,
         metric_fields: List[str] = None,
         session_id: str = "",
     ) -> dict:
@@ -539,7 +540,7 @@ def register_temporal_tools(registry: ToolRegistry):
         failure_modes=("missing_data", "invalid_args", "empty_result"),
     )
     async def temporal_trend(
-        dataset: Any,
+        dataset: DatasetArg,
         value_field: str,
         temporal_field: Optional[str] = None,
         method: str = "ols_sen",
@@ -966,7 +967,7 @@ def register_temporal_science_tools(registry: ToolRegistry):
         failure_modes=("missing_data", "invalid_args", "empty_result"),
     )
     async def emerging_hotspot_analysis(
-        dataset: Any,
+        dataset: DatasetArg,
         counts_field: str = "counts",
         distance_band_m: float = 0.0,
         alpha: float = 0.05,

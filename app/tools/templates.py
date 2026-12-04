@@ -9,6 +9,10 @@ from pydantic import BaseModel, Field
 
 from app.core.base_layers import resolve_provider_id_to_name
 from app.schemas.template_schema import SEED_TEMPLATES
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    OptDictArg,
+    OptStrDictArg,
+)
 from app.tools.registry import ToolRegistry, tool
 from app.utils.best_effort import best_effort
 
@@ -74,7 +78,7 @@ class ListTemplatesArgs(BaseModel):
 
 class ApplyTemplateArgs(BaseModel):
     template_id: str = Field(..., description="要套用的模板 ID (如 tmpl_sym_admin_blue)")
-    geojson: Optional[Any] = Field(None, description="可选的目标 GeoJSON 数据")
+    geojson: OptStrDictArg = Field(None, description="可选的目标 GeoJSON 数据")
     field: Optional[str] = Field(None, description="可选的字段名称 (专题图或分类符号化时使用)")
     layer_id: Optional[str] = Field(None, description="可选的目标图层 ID")
     session_id: Optional[str] = Field(None, description="会话 ID（composite 样式预设经生命周期引擎提交时必填）")
@@ -407,7 +411,7 @@ def register_template_tools(registry: ToolRegistry):
     )
     async def apply_template(
         template_id: str,
-        geojson: Optional[Any] = None,
+        geojson: OptStrDictArg = None,
         field: Optional[str] = None,
         layer_id: Optional[str] = None,
         session_id: Optional[str] = None,
@@ -914,7 +918,7 @@ def register_template_tools(registry: ToolRegistry):
         viewport: Optional[dict] = None,
         layer_id: str = "default_layer",
         field: str = "",
-        geojson: Optional[Any] = None,
+        geojson: OptStrDictArg = None,
         session_id: Optional[str] = None,
     ) -> dict:
         return await combine_map_theme(
@@ -961,7 +965,7 @@ def register_template_tools(registry: ToolRegistry):
         viewport: Optional[dict] = None,
         layer_id: str = "default_layer",
         field: str = "",
-        geojson: Optional[Any] = None,
+        geojson: OptStrDictArg = None,
         session_id: Optional[str] = None,
     ) -> dict:
         return await combine_map_theme(
@@ -1010,10 +1014,10 @@ class CombineMapThemeArgs(BaseModel):
     symbology: Optional[str] = Field("", description="符号件 ID 或风格名称 (如 tmpl_sym_admin_blue, single, categorical)")
     thematic: Optional[str] = Field("", description="配色件 ID 或专题图模式 (如 tmpl_th_pop_choro, choropleth, heatmap)")
     layout: Optional[str] = Field("", description="版式件 ID (如 tmpl_ly_academic, tmpl_ly_dark_report, tmpl_ly_minimal, tmpl_ly_engineering)")
-    viewport: Optional[Dict[str, Any]] = Field(None, description="视口件配置: {center: [lng, lat], zoom: 10}")
+    viewport: OptDictArg = Field(None, description="视口件配置: {center: [lng, lat], zoom: 10}")
     layer_id: Optional[str] = Field("default_layer", description="目标图层 ID")
     field: Optional[str] = Field("", description="专题字段（thematic 槽为分级/热力时必填，驱动 legend_spec 生成）")
-    geojson: Optional[Any] = Field(None, description="GeoJSON FeatureCollection（composite 预设提交 MapSpec 时必填；支持 ref:xxx 引用）")
+    geojson: OptStrDictArg = Field(None, description="GeoJSON FeatureCollection（composite 预设提交 MapSpec 时必填；支持 ref:xxx 引用）")
     session_id: Optional[str] = Field(None, description="会话 ID（经生命周期引擎提交 MapSpec 时必填）")
 
 
@@ -1023,10 +1027,10 @@ async def combine_map_theme(
     symbology: str = "",
     thematic: str = "",
     layout: str = "",
-    viewport: Optional[dict] = None,
+    viewport: OptDictArg = None,
     layer_id: str = "default_layer",
     field: str = "",
-    geojson: Optional[Any] = None,
+    geojson: OptStrDictArg = None,
     session_id: Optional[str] = None,
 ) -> dict:
     """组合 5 大正交地图组件槽位并生成完整 MapSpec。"""

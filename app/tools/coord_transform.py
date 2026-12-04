@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import copy
 import logging
-from typing import Any
 
+from app.tools.strict_schema_types import GeoJSONArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
 from app.tools._utils import std_error_response
 from app.utils.coord_transform import transform_geojson, normalize_chinese_crs, supported_chinese_crs
@@ -60,7 +60,7 @@ def register_coord_transform_tools(registry: ToolRegistry):
           tags=("坐标系转换", "gcj02", "bd09", "wgs84", "火星坐标", "坐标偏移"),
           failure_modes=("invalid_args",),
           )
-    def transform_coordinates(geojson: Any, from_crs: str, to_crs: str) -> dict:
+    def transform_coordinates(geojson: GeoJSONArg, from_crs: str, to_crs: str) -> dict:
         # Policy gate: this tool is Chinese-CRS-only. normalize_chinese_crs is
         # the deep module's single authority for "what counts as a Chinese CRS";
         # the adapter keeps the policy (reject non-Chinese) and dict-shaping.
@@ -153,7 +153,7 @@ def register_epsg_transform_tools(registry: ToolRegistry):
           tags=("投影", "epsg", "重投影", "cgcs2000", "utm", "crs"),
           failure_modes=("invalid_args",),
           )
-    def reproject_coordinates(geojson: Any, from_epsg: str, to_epsg: str) -> dict:
+    def reproject_coordinates(geojson: GeoJSONArg, from_epsg: str, to_epsg: str) -> dict:
         data = safe_parse(geojson)
         if not data:
             return std_error_response(

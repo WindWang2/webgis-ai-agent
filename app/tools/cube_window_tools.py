@@ -13,12 +13,12 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Annotated
 
 from app.lib.runtime.context import current_runtime_context
 from app.tools.registry import ToolRegistry, tool
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, WithJsonSchema
 
 
 class _CubeRefArgs(BaseModel):
@@ -35,11 +35,23 @@ class CubeDescribeArgs(_CubeRefArgs):
     pass
 
 
+
+# ADR-0325（strict 投影 WP2）：Optional[List[...]] 的 anyOf 含结构化数组变体
+# 被上游 strict 谓词拒绝；Field 的 min/max_items 约束必须随 WithJsonSchema
+# 搬运（P5 教训：投影不得丢失约束，否则公告契约被放宽）。
+_OptStrList = Annotated[Optional[List[str]], WithJsonSchema(
+    {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": 4})]
+_OptIntPair = Annotated[Optional[List[int]], WithJsonSchema(
+    {"type": ["array", "null"], "items": {"type": "integer"},
+     "minItems": 2, "maxItems": 2})]
+
 class CubeOpenArgs(_CubeRefArgs):
     bbox: List[float] = Field(min_items=4, max_items=4)
-    time_labels: Optional[List[str]] = Field(default=None, max_items=64)
-    time_index_range: Optional[List[int]] = Field(default=None, min_items=2, max_items=2)
-    variables: Optional[List[str]] = Field(default=None, max_items=16)
+    time_labels: Annotated[Optional[List[str]], WithJsonSchema(
+        {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": 64})] = Field(default=None, max_items=64)
+    time_index_range: _OptIntPair = Field(default=None, min_items=2, max_items=2)
+    variables: Annotated[Optional[List[str]], WithJsonSchema(
+        {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": 16})] = Field(default=None, max_items=16)
     bbox_crs: str = Field(default="EPSG:4326", max_length=64)
     # 降采样是显式声明（缺省 = 源分辨率读；绝不静默 decimate）。
     decimate: bool = False
@@ -51,7 +63,7 @@ class CubeOpenArgs(_CubeRefArgs):
 class CubeSeriesArgs(_CubeRefArgs):
     lon: float
     lat: float
-    variables: Optional[List[str]] = Field(default=None, max_items=4)
+    variables: _OptStrList = Field(default=None, max_items=4)
     crs: str = Field(default="EPSG:4326", max_length=64)
 
 
@@ -59,7 +71,7 @@ class CubeCompareArgs(_CubeRefArgs):
     time_a: str = Field(min_length=1, max_length=64)
     time_b: str = Field(min_length=1, max_length=64)
     bbox: List[float] = Field(min_items=4, max_items=4)
-    variables: Optional[List[str]] = Field(default=None, max_items=4)
+    variables: _OptStrList = Field(default=None, max_items=4)
     operation: str = Field(default="difference",
                            pattern="^(difference|relative_change|ratio)$")
     assume_compatible: bool = False
@@ -73,7 +85,7 @@ class CubeFreezeArgs(_CubeRefArgs):
     time_a: str = Field(min_length=1, max_length=64)
     time_b: str = Field(min_length=1, max_length=64)
     bbox: List[float] = Field(min_items=4, max_items=4)
-    variables: Optional[List[str]] = Field(default=None, max_items=4)
+    variables: _OptStrList = Field(default=None, max_items=4)
     operation: str = Field(default="difference",
                            pattern="^(difference|relative_change|ratio)$")
     layer_id: Optional[str] = Field(default=None, max_length=128)
