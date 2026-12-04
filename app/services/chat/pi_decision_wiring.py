@@ -32,8 +32,14 @@ _ASSIST: Optional[pd.DecisionAssist] = None
 def get_decision_assist() -> pd.DecisionAssist:
     global _ASSIST
     if _ASSIST is None:
+        # 启动装配（goal P5 WP1）：门控开且 kill-switch 未触发时接宿主侧
+        # classify 传输（同一 provider 三元组，不新增出口登记）；默认关
+        # （PI_DECISION_ASSIST 未设）时 transport=None，行为与未接线逐字节
+        # 一致 —— no_provider 确定性回落。
+        from app.services.chat.pi_decision_assist_transport import build_host_transport
+
         _ASSIST = pd.DecisionAssist(
-            transport=None,
+            transport=build_host_transport(),
             enabled=pd.decision_assist_enabled(),
             model_ref=pd.default_model_ref(),
         )
@@ -145,10 +151,25 @@ async def assist_map_request_intent(
         # 澄清默认项联动（仅当策略已产出 task 反问且采纳任务在选项中）
         entry["clarification_default_applied"] = _apply_clarification_default(
             intent, assisted_task, outcome)
+    elif outcome.ok and outcome.choice and outcome.choice != intent.task:
+        # 冲突双记（goal P5 WP1）：provider 答案合法但确定性闸拒绝应用
+        # （特异性/span 裁决已分胜负）—— 规则优先，两路信号都进 decision
+        # meta（随 map_plan_tools summary["decision_assist"] 进回执面）。
+        entry["gate"] = {
+            "classify_choice": outcome.choice,
+            "deterministic_task": intent.task,
+            "resolved_by": "deterministic_rule",
+        }
+    if outcome.status != pd.STATUS_ACCEPTED \
+            and outcome.reason_code != pd.REASON_NOT_APPLICABLE:
+        # 尝试失败披露：传输不可用/超时/输出不合规都回落确定性规则，
+        # 原因码随 entry 披露（not_applicable 是未出题的干净 no-op，不标）。
+        entry["decision_assist_unavailable"] = outcome.reason_code
     meta["assists"].append(entry)
     logger.info("pi_decision_assist task_identification status=%s reason=%s "
-                "applied=%s response_id=%s", outcome.status,
-                outcome.reason_code, entry["applied"], outcome.response_id)
+                "applied=%s response_id=%s classify_choice=%s task=%s",
+                outcome.status, outcome.reason_code, entry["applied"],
+                outcome.response_id, outcome.choice or "-", intent.task)
     return intent, meta
 
 

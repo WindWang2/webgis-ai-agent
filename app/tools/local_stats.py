@@ -7,6 +7,8 @@ import logging
 from typing import Any, Dict, List, Optional, Union
 
 from pydantic import BaseModel, Field, model_validator
+from pydantic.json_schema import WithJsonSchema
+from typing_extensions import Annotated
 
 from app.services.local_poi import _parse_bbox, gd_poi_catalog, query_gd_poi
 from app.services.local_yearbook import (
@@ -36,13 +38,25 @@ class QueryLocalPoiArgs(BaseModel):
     polygon 传 ≥4 层数组。旧路径把它们传进运行时后要么静默忽略（如
     ``bbox=5`` + 有效 district 仍出结果）、要么运行期报格式错；新路径
     给出 typed VALIDATION_ERROR（更响、可自愈）。合法输入面不变。
+
+    strict 投影（goal P5 WP2）：``bbox``/``subtype`` 是**同构** union
+    （str | 单层同质数组）→ ``WithJsonSchema`` 等价投影为单节点
+    ``type` 数组 + items``（上游 strict 谓词对单节点 type 数组不触发
+    anyOf 结构化联合拒绝；``items`` 只约束数组实例，字符串实例直通，
+    接受面逐一实测等价）→ 两参数 strict-clean。``polygon`` 的混合深度
+    嵌套数组 union **不可**等价投影（items 逐元素独立校验会放宽接受面，
+    如 ``[1,[2]]``）→ 保持 typed_non_strict（真实语义，C20 纪律）。
     """
 
-    bbox: Union[str, List[Union[int, float]]] = Field(
-        "", description="WGS84 矩形边界框 [minx,miny,maxx,maxy]")
+    bbox: Annotated[Union[str, List[Union[int, float]]], WithJsonSchema(
+        {"type": ["string", "array"],
+         "items": {"anyOf": [{"type": "integer"}, {"type": "number"}]}}
+    )] = Field("", description="WGS84 矩形边界框 [minx,miny,maxx,maxy]")
     name_like: str = ""
     category: str = ""
-    subtype: Union[str, List[str]] = ""
+    subtype: Annotated[Union[str, List[str]], WithJsonSchema(
+        {"type": ["string", "array"], "items": {"type": "string"}}
+    )] = ""
     adcode: Union[str, int] = ""
     district: str = ""
     polygon: Union[str, Dict[str, Any],

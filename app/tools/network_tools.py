@@ -9,6 +9,13 @@ import logging
 from typing import Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, Field
 
+from app.tools.strict_schema_types import (
+    GeoJSONArg,
+    OptBarrierListArg,
+    PointArg,
+    PointLayerArg,
+    PointListArg,
+)
 from app.tools.registry import ToolRegistry, ToolExecutionPolicy, tool
 from app.tools._utils import trim_features
 from app.lib.gis.algorithm_registry import get_algorithm_registry
@@ -269,27 +276,27 @@ TravelProfileName = Literal["walking", "driving", "cycling", "custom"]
 
 
 class NetworkShortestPathArgs(BaseModel):
-    network: Any = Field(..., description="Network GeoJSON LineString dataset, ref ID, or 'osm_road'")
-    origin: Any = Field(..., description="Origin point (lng, lat), GeoJSON point, or address string")
-    destination: Any = Field(..., description="Destination point (lng, lat), GeoJSON point, or address string")
+    network: GeoJSONArg = Field(..., description="Network GeoJSON LineString dataset, ref ID, or 'osm_road'")
+    origin: PointArg = Field(..., description="Origin point: [lng, lat] array or GeoJSON point/Feature dict")
+    destination: PointArg = Field(..., description="Destination point: [lng, lat] array or GeoJSON point/Feature dict")
     profile: TravelProfileName = Field(default="driving", description="Travel profile: walking, driving, cycling, custom")
     impedance: str = Field(default="travel_time_s", description="Impedance field: length_m, travel_time_s")
-    barriers: Optional[List[Dict[str, Any]]] = Field(default=None, description="Optional barrier points or polygons")
+    barriers: OptBarrierListArg = Field(default=None, description="Optional barrier points or polygons")
 
 
 class NetworkODMatrixArgs(BaseModel):
-    network: Any = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
-    origins: List[Any] = Field(..., description=f"List of origin points or features（起终点组合数上限 {MAX_OD_MATRIX_PAIRS}，超限请求必须拆分）")
-    destinations: List[Any] = Field(..., description=f"List of destination points or features（起终点组合数上限 {MAX_OD_MATRIX_PAIRS}，超限请求必须拆分）")
+    network: GeoJSONArg = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
+    origins: PointListArg = Field(..., description=f"List of origin points or features（起终点组合数上限 {MAX_OD_MATRIX_PAIRS}，超限请求必须拆分）")
+    destinations: PointListArg = Field(..., description=f"List of destination points or features（起终点组合数上限 {MAX_OD_MATRIX_PAIRS}，超限请求必须拆分）")
     profile: TravelProfileName = Field(default="driving", description="Travel profile: walking, driving, cycling, custom")
     cutoff_s: Optional[float] = Field(default=None, description="Maximum travel time cutoff in seconds")
 
 
 class NetworkClosestFacilityArgs(BaseModel):
-    network: Any = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
-    incidents: Union[List[Any], Dict[str, object]] = Field(
+    network: GeoJSONArg = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
+    incidents: PointLayerArg = Field(
         ..., description="Incident / demand points needing service（FeatureCollection 或要素列表）")
-    facilities: Union[List[Any], Dict[str, object]] = Field(
+    facilities: PointLayerArg = Field(
         ..., description="Facility locations（FeatureCollection 或要素列表）")
     profile: TravelProfileName = Field(default="driving", description="Travel profile: walking, driving, cycling, custom")
     number_to_find: int = Field(1, description="Number of closest facilities to return per incident")
@@ -300,16 +307,16 @@ class NetworkClosestFacilityArgs(BaseModel):
 
 
 class NetworkServiceAreaArgs(BaseModel):
-    network: Any = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
-    facilities: List[Any] = Field(..., description="Facility point locations")
+    network: GeoJSONArg = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
+    facilities: PointListArg = Field(..., description="Facility point locations")
     breaks: List[float] = Field(default_factory=lambda: [5.0, 10.0, 15.0], description="Service area cutoff breaks in minutes")
     profile: TravelProfileName = Field(default="driving", description="Travel profile: walking, driving, cycling, custom")
 
 
 class NetworkAccessibilityArgs(BaseModel):
-    network: Any = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
-    demand_layer: Any = Field(..., description="Demand / population points or polygon layer")
-    facilities: List[Any] = Field(..., description="Service facility locations")
+    network: GeoJSONArg = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
+    demand_layer: PointLayerArg = Field(..., description="Demand / population points or polygon layer")
+    facilities: PointListArg = Field(..., description="Service facility locations")
     cutoff_minutes: float = Field(15.0, description="Target travel time cutoff in minutes")
     profile: TravelProfileName = Field(default="walking", description="Travel profile: walking, driving, cycling, custom")
     method: Literal["15min_circle", "2sfca", "e2sfca"] = Field(
@@ -323,9 +330,9 @@ class NetworkAccessibilityArgs(BaseModel):
 
 
 class LocationAllocationArgs(BaseModel):
-    network: Any = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
-    candidate_facilities: List[Any] = Field(..., description="Candidate facility locations")
-    demand_points: List[Any] = Field(..., description="Demand points or population centers")
+    network: GeoJSONArg = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
+    candidate_facilities: PointListArg = Field(..., description="Candidate facility locations")
+    demand_points: PointListArg = Field(..., description="Demand points or population centers")
     number_to_choose: int = Field(2, description="Number of facilities to select")
     objective: Literal["minimize_cost", "maximize_coverage", "minimize_max_cost"] = Field(
         default="minimize_cost",
@@ -344,9 +351,9 @@ class LocationAllocationArgs(BaseModel):
 
 
 class NetworkGravityAccessArgs(BaseModel):
-    network: Any = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
-    demand_points: List[Any] = Field(..., description="Demand points (population / activity centers)")
-    facilities: List[Any] = Field(..., description="Facility locations (capacity = attractiveness)")
+    network: GeoJSONArg = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
+    demand_points: PointListArg = Field(..., description="Demand points (population / activity centers)")
+    facilities: PointListArg = Field(..., description="Facility locations (capacity = attractiveness)")
     mass_exponent: float = Field(1.0, description="Capacity exponent alpha in S^alpha (0-3, default 1.0)")
     distance_decay: float = Field(2.0, description="Network cost decay beta in d^-beta (0.5-4, default 2.0)")
     cutoff_cost: Optional[float] = Field(
@@ -357,9 +364,9 @@ class NetworkGravityAccessArgs(BaseModel):
 
 
 class NetworkHuffInteractionArgs(BaseModel):
-    network: Any = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
-    demand_points: List[Any] = Field(..., description="Demand points (consumers)")
-    facilities: List[Any] = Field(..., description="Facility locations (capacity = attractiveness)")
+    network: GeoJSONArg = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
+    demand_points: PointListArg = Field(..., description="Demand points (consumers)")
+    facilities: PointListArg = Field(..., description="Facility locations (capacity = attractiveness)")
     distance_decay: float = Field(2.0, description="Network cost decay beta in d^-beta (0.5-4, default 2.0)")
     cutoff_cost: Optional[float] = Field(
         default=None,
@@ -369,7 +376,7 @@ class NetworkHuffInteractionArgs(BaseModel):
 
 
 class NetworkCentralityArgs(BaseModel):
-    network: Any = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
+    network: GeoJSONArg = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
     metrics: Literal["degree", "closeness", "betweenness", "edge_betweenness", "eigenvector", "all"] = Field(
         default="all",
         description=(
@@ -385,9 +392,9 @@ class NetworkCentralityArgs(BaseModel):
 
 
 class OptimizeRouteArgs(BaseModel):
-    network: Any = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
-    depot: Any = Field(..., description="Starting depot point")
-    stops: List[Any] = Field(..., description=f"Intermediate stops to visit (max {MAX_OPTIMIZE_STOPS} — the 2-opt local search is super-linear; larger requests must be split into smaller tours)")
+    network: GeoJSONArg = Field(..., description="Network GeoJSON dataset, ref ID, or 'osm_road'")
+    depot: PointArg = Field(..., description="Starting depot point")
+    stops: PointListArg = Field(..., description=f"Intermediate stops to visit (max {MAX_OPTIMIZE_STOPS} — the 2-opt local search is super-linear; larger requests must be split into smaller tours)")
     profile: str = Field(default="driving", description="Travel profile")
 
 
