@@ -551,11 +551,85 @@ def _handle_compaction_start(event: dict, session_id: str, cache_lookup: Optiona
 #: 失败压缩绝不能宣成「完成」）。
 COMPACTION_END_FAILED_MSG = "[上下文压缩未完成（将重试或已中止）]\n"
 
+#: WP2：compaction_end typed 事实块封闭词表（缺席/非法值统一记 unknown，
+#: 绝不编造；vendor summary 文本按 ADR-0288 W09 永不入块）。
+COMPACTION_UNKNOWN = "unknown"
+COMPACTION_STATUSES = frozenset({"completed", "aborted", "failed", "unknown"})
+COMPACTION_REASONS = frozenset({"threshold", "manual", "overflow", "unknown"})
+COMPACTION_FACT_FIELDS = (
+    "status",
+    "reason",
+    "tokens_before",
+    "estimated_tokens_after",
+    "first_kept_entry_id",
+    "context_shape_changed",
+)
+
+
+def _parse_non_negative_int_fact(value: Any) -> Optional[int]:
+    """解析非负整数 token 事实；布尔/浮点/无穷大/负值/非法类型返回 None。"""
+    if isinstance(value, (bool, float)) or value is None:
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def build_compaction_fact_block(event: Any) -> Optional[dict[str, Any]]:
+    """``compaction_end`` → 闭合词表 typed 事实块（纯函数，WP2）。
+
+    - ``result.tokensBefore`` / ``result.estimatedTokensAfter`` /
+      ``result.firstKeptEntryId`` 缺席或非合法值时统一记 ``"unknown"``；
+    - 失败/中止压缩 ``context_shape_changed=False``（不改上下文形状）；
+    - ``result.summary`` 文本不进事实块（ADR-0288 W09）。
+    """
+    if not isinstance(event, dict) or event.get("type") != "compaction_end":
+        return None
+    result = event.get("result")
+    aborted = bool(event.get("aborted"))
+    has_result = isinstance(result, dict)
+    if aborted:
+        status = "aborted"
+    elif has_result:
+        status = "completed"
+    else:
+        status = "failed"
+
+    raw_reason = str(event.get("reason") or "").strip().lower()
+    reason = raw_reason if raw_reason in COMPACTION_REASONS else COMPACTION_UNKNOWN
+
+    tokens_before: Any = COMPACTION_UNKNOWN
+    tokens_after: Any = COMPACTION_UNKNOWN
+    first_kept: Any = COMPACTION_UNKNOWN
+    if has_result and not aborted:
+        tb = _parse_non_negative_int_fact(result.get("tokensBefore"))
+        ta = _parse_non_negative_int_fact(result.get("estimatedTokensAfter"))
+        raw_kept = result.get("firstKeptEntryId")
+        kept = (
+            "".join(ch for ch in raw_kept if ord(ch) >= 32 and ord(ch) != 127).strip()[:64]
+            if isinstance(raw_kept, str)
+            else ""
+        )
+        tokens_before = tb if tb is not None else COMPACTION_UNKNOWN
+        tokens_after = ta if ta is not None else COMPACTION_UNKNOWN
+        first_kept = kept if kept else COMPACTION_UNKNOWN
+
+    return {
+        "status": status,
+        "reason": reason,
+        "tokens_before": tokens_before,
+        "estimated_tokens_after": tokens_after,
+        "first_kept_entry_id": first_kept,
+        "context_shape_changed": status == "completed",
+    }
+
 
 def _handle_compaction_end(event: dict, session_id: str, cache_lookup: Optional[Callable], *, turn_stats: Optional[Callable[[], dict]] = None) -> Optional[str]:
-    # GOAL-20261129-01 WP3：typed 有界事实加性披露（tokens/kept 锚点/失败
-    # 原因）；vendor summary 文本不进 SSE（有界事实，不携带内容）。纯函数
-    # ——事实只来自事件本体。
+    # GOAL-20261129-01 WP3 / P6 WP2：typed 有界事实加性披露（tokens/kept 锚点/
+    # 失败原因/闭合词表 typed_facts）；vendor summary 文本不进 SSE（有界事实，
+    # 不携带内容）。纯函数 —— 事实只来自事件本体。
     from app.services.chat.continuation_checkpoint import extract_compaction_facts
 
     facts = extract_compaction_facts(event)
@@ -564,7 +638,18 @@ def _handle_compaction_end(event: dict, session_id: str, cache_lookup: Optional[
         # ≠ 完成」的收紧语义，兜底也不得宣成完成（R1 P3-2）。
         return sse_event("content", {
             "content": COMPACTION_END_FAILED_MSG,
-            "compaction": {"ok": False, "reason": "unparsed_event"},
+            "compaction": {
+                "ok": False,
+                "reason": "unparsed_event",
+                "typed_facts": {
+                    "status": "failed",
+                    "reason": COMPACTION_UNKNOWN,
+                    "tokens_before": COMPACTION_UNKNOWN,
+                    "estimated_tokens_after": COMPACTION_UNKNOWN,
+                    "first_kept_entry_id": COMPACTION_UNKNOWN,
+                    "context_shape_changed": False,
+                },
+            },
             "session_id": session_id,
         })
     content = COMPACTION_END_MSG if facts.get("ok") else COMPACTION_END_FAILED_MSG

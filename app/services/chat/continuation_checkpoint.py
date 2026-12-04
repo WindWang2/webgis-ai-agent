@@ -80,6 +80,18 @@ def _bound_text(value: Any, limit: int) -> str:
     return text[:limit]
 
 
+def _invalidate_session_l1(session_id: str) -> None:
+    """关键跨进程读前丢弃进程内 L1 缓存（不阻断主路径）。"""
+    try:
+        from app.services.session_data import session_data_manager
+
+        invalidate = getattr(session_data_manager, "invalidate_local_cache", None)
+        if callable(invalidate):
+            invalidate(session_id)
+    except Exception:  # noqa: BLE001 — L1 失效尽力而为
+        pass
+
+
 async def _mapspec_facts(session_id: str) -> Dict[str, Any]:
     """MapSpec 现值的只读事实（revision / 用户锁；缺席如实）。"""
     facts: Dict[str, Any] = {"revision": None, "user_locks": {}}
@@ -350,6 +362,7 @@ async def build_continuation_checkpoint(
     store: Any = None,
 ) -> Dict[str, Any]:
     """冻结当前续作位置（只读权威 + 投影；绝不写权威）。"""
+    _invalidate_session_l1(session_id)
     plan = await _load_plan(session_id, store=store)
     mapspec = await _mapspec_facts(session_id)
     summary = await _summary_facts(session_id)
@@ -540,7 +553,18 @@ async def _revalidate_ref_full(session_id: str, entry: Dict[str, Any]) -> str:
     try:
         from app.services.session_data import session_data_manager
 
-        live = bool(session_data_manager.has(session_id, ref))
+        has_fn = getattr(session_data_manager, "has", None)
+        if callable(has_fn):
+            live = bool(has_fn(session_id, ref))
+        else:
+            live = bool(await session_data_manager.ref_exists(session_id, ref))
+            if not live:
+                ensure = getattr(session_data_manager, "_ensure_connected", None)
+                if callable(ensure):
+                    # RedisSessionStore.ref_exists 遇 RedisError 时返回 False；
+                    # 确认 Redis 仍可达后再判 stale，否则诚实 unknown。
+                    client = await ensure()
+                    await client.ping()
     except Exception:  # noqa: BLE001 — liveness 面不可用 ≠ 对象消失
         return "unknown"
     if not live:
@@ -651,6 +675,7 @@ async def revalidate_continuation(
         return {"status": "blocked", "reason_code": "unknown_checkpoint_version",
                 "session_id": session_id}
 
+    _invalidate_session_l1(session_id)
     current = await _mapspec_facts(session_id)
     cp_revision = (checkpoint.get("mapspec") or {}).get("revision")
     now_revision = current.get("revision")
@@ -759,7 +784,7 @@ def _bound_error_text(value: Any, limit: int = 160) -> str:
 
 
 def extract_compaction_facts(event: Any) -> Optional[Dict[str, Any]]:
-    """``compaction_end`` 事件 → 有界 typed 事实（纯函数；WP3 证据保持）。
+    """``compaction_end`` 事件 → 有界 typed 事实（纯函数；WP3 / WP2 证据保持）。
 
     C23 wire 契约：成功时 ``result`` 携带
     ``{summary, firstKeptEntryId, tokensBefore, estimatedTokensAfter, …}``；
@@ -767,32 +792,27 @@ def extract_compaction_facts(event: Any) -> Optional[Dict[str, Any]]:
     summary 文本**不进**事实块（有界事实，不携带内容——压缩摘要的事实
     话语权归权威重建，ADR-0288 W09）。非 compaction_end → None。
     """
-    if not isinstance(event, dict) or event.get("type") != "compaction_end":
+    from app.services.chat.pi_event_mapper import (
+        COMPACTION_UNKNOWN,
+        build_compaction_fact_block,
+    )
+
+    typed_facts = build_compaction_fact_block(event)
+    if typed_facts is None:
         return None
-    result = event.get("result")
-    ok = isinstance(result, dict)
-    tokens_before: Optional[int] = None
-    tokens_after: Optional[int] = None
-    first_kept: Optional[str] = None
-    if ok:
-        try:
-            tokens_before = int(result.get("tokensBefore"))
-        except (TypeError, ValueError):
-            tokens_before = None
-        try:
-            tokens_after = int(result.get("estimatedTokensAfter"))
-        except (TypeError, ValueError):
-            tokens_after = None
-        kept = str(result.get("firstKeptEntryId") or "").strip()
-        first_kept = kept[:64] or None
+    ok = typed_facts["status"] == "completed"
+    tb = typed_facts["tokens_before"]
+    ta = typed_facts["estimated_tokens_after"]
+    fk = typed_facts["first_kept_entry_id"]
     facts: Dict[str, Any] = {
         "ok": ok,
-        "reason": str(event.get("reason") or "")[:24],
-        "tokens_before": tokens_before,
-        "estimated_tokens_after": tokens_after,
-        "first_kept_entry_id": first_kept,
+        "reason": typed_facts["reason"],
+        "tokens_before": tb if tb != COMPACTION_UNKNOWN else None,
+        "estimated_tokens_after": ta if ta != COMPACTION_UNKNOWN else None,
+        "first_kept_entry_id": fk if fk != COMPACTION_UNKNOWN else None,
         "aborted": bool(event.get("aborted")),
         "will_retry": bool(event.get("willRetry")),
+        "typed_facts": typed_facts,
     }
     if not ok:
         facts["error"] = _bound_error_text(event.get("errorMessage"))
