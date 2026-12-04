@@ -20,4 +20,4 @@
 | 15 | 终验 B：独立 review subagent → 结论 FIX-FIRST（P0×1 自败守卫 / P1×2 死链+记账 / P2×3） | review 报告 | 见 REVIEW.md |
 | 16 | 清偿:P0-1 planning 9 行字面量改写;P1-1 21 处链接按深度补 `../`(逐链接 exists 断言+全量复核 NONE);P2-1 0322 编号注记;P2-2 豁免清单冻结断言(len==108);P2-3 空文件防护;P3 lakehouse 静态检查改 `__file__` 相对 | 链接解析复核 dead:NONE | ✓ |
 | 17 | 复跑记账(P1-2):新增子集 **14 passed**(+1 冻结断言);字段闸+compat **16 passed**;ruff 全绿;typecheck 退出码 0;守卫 planning 目录 0 命中 | pytest/ruff/tsc | ✓ ACCEPT |
-| 18 | 收尾:rebase origin/master → 快照重刷(如 #2354 已合) → commit/push → PR 创建(不合并、不等线上 CI) | PR 链接 | 见 BASELINE/PR_BODY |
+| 18 | 收尾:commit 73ca412bb(基线 d73b0d47d 上,未 rebase 漂移)→ 快照复核 1 passed → push → **PR #2356** 创建(未合并、未等线上 CI);worktree 保留 | PR https://github.com/WindWang2/webgis-ai-agent/pull/2356 | ✓ 完结 |
