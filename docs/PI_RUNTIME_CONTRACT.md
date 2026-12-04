@@ -439,3 +439,46 @@ env 需进程重启或测试 reset（`reset_decision_assist`）后重建单例�
   口径一致：决策永不越过确定性闸。
 - `decision_log.py`（`ToolDecisionRecord`）是工具选择专用 JSONL，不在
   本通道强接——意图辅助的审计面是 decision meta + 结构化日志。
+
+## 16. 扩展用量记账（`pi.appendUsage`，ADR-0326，v1.8.0 pin）
+
+**通道事实**（上游 `49e0b0065`/#12654，Phase 0 审计）：v1.8.0 起 `ExtensionAPI`
+新增 `pi.appendUsage(record: UsageRecord)` —— 约定只记**会话自身消息不携带**
+的模型用量（扩展带外调用/子会话）；vendor 写 UsageEntry（kind/provider/
+model/usage/note/id/parentId/timestamp）并发射**既有 `entry_appended` 事件**
+（rpc-mode 全量转发 RPC stdout —— 宿主唯一 per-record 通道；`get_session_stats`
+只有聚合值，承担总额对账）。主对话 provider 用量 vendor 已按 assistant
+message 记账 —— 镜像必双计，**禁止**。
+
+**宿主消费链**（全部闭合词表、失败不写假值）：
+
+- 扩展 `app/extensions/webgis-tools/usage_recorder.mjs`：`recordUsage()` 在
+  带外模型调用完成后记账；能力探测（旧 vendor no-op + stderr 一行
+  `usage_recorder_unavailable` 诊断）、完整 Usage 形状校验（缺
+  `cost.total` 拒记 —— vendor 无校验，坏账会炸 `usage-totals` 聚合）、
+  `usageKey` 幂等。
+- mapper `build_usage_fact_block`（纯函数）：`entry_appended`（type=usage）
+  → 闭合词表事实块（status ∈ `usage_recorded`/`usage_unknown`；字段缺席记
+  `unknown` 绝不补 0；UsageEntry 无耗时字段 —— 只记 `recorded_at` 时间戳，
+  不编造耗时）；usage 条目**不入 SSE**（运营事实非会话内容）。
+- 台账 `pi_usage_ledger`：per-session LRU + entry-id 幂等环 —— evidence
+  ring 重放不重复累计；`vendor_usage_api_state()` 按 `EXTENSION_USAGE_API`
+  能力位（min v1.8.0）给 available/unavailable/unknown（进程缓存一次探针）。
+- 持久投影：检查点 `usage` 块（compaction 块同款向前携带；刷新前比对档内
+  `entry_id`，同 id 跳过 —— evidence ring 重放不漂移 sequence/fingerprint）→
+  `GET /chat/sessions/{id}/runtime` 的 `continuation.last_usage` **加性
+  字段**（`continuation` 为 `Dict[str, Any]`，OpenAPI/字段契约快照零漂移）。
+  出口共五种（诚实枚举）：有量 → 事实块；无量+vendor<v1.8.0 →
+  `usage_recorder_unavailable`；无量+能力在 → `no_usage_observed`；
+  能力态未知 → 检查点位置态词（absent/blocked/…）；投影异常 →
+  `ledger_unavailable` 兜底（检查点缺席回落进程内台账快照，绝不伪造）。
+  **单一宿主挂点**：`continuation_checkpoint.observe_usage_event`（台账入账
+  + 检查点刷新）由 bridge streaming/非流式两个 drain 循环共用 —— 非流式
+  循环不经 `map_event_to_sse`（mapper 侧仅存 SSE 抑制 + 有界日志/诊断）。
+- **活数据路径**：vendor cache-warmer 的 `cache_warm` 条目自 v1.7.0 起即随
+  `entry_appended` 到达并自本节起入账；webgis 扩展自身用量随首个带外模型
+  调用接入 `recordUsage`。
+
+**测试锚点**：`tests/unit/chat/test_pi_usage_ledger.py`（字段齐全/缺席记
+unknown/失败不写假值/幂等重放/runtime 三态/扩展能力探测）；
+`tests/integration/test_pi_vendor_contract.py::test_v180_extension_types_declare_append_usage`。

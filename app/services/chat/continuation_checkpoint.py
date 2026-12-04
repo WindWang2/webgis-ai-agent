@@ -297,6 +297,7 @@ def _build_payload(
     turn_id: str,
     source: str,
     compaction: Optional[Dict[str, Any]],
+    usage: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     goal_text = _bound_text(getattr(plan, "user_goal", "") if plan else "", MAX_GOAL_TEXT)
     steps = _plan_step_facts(plan) if plan is not None else {"completed": [], "pending": []}
@@ -337,6 +338,9 @@ def _build_payload(
         "invalid_source_refs": summary.get("invalid_source_refs", [])[:MAX_REFS],
         "budget": durable.get("budget", {}),
         "compaction": compaction or {},
+        # ADR-0326（goal P5 WP3）：最近一次扩展用量事实（闭合词表，加性可选
+        # 键；无用量记录时缺席）—— 与 compaction 同款向前携带。
+        **({"usage": usage} if usage else {}),
         "source": str(source or "settle"),
         "created_at": time.time(),
         "fingerprint": "",
@@ -359,6 +363,7 @@ async def build_continuation_checkpoint(
     source: str = "settle",
     refs: Optional[List[Dict[str, Any]]] = None,
     compaction: Optional[Dict[str, Any]] = None,
+    usage: Optional[Dict[str, Any]] = None,
     store: Any = None,
 ) -> Dict[str, Any]:
     """冻结当前续作位置（只读权威 + 投影；绝不写权威）。"""
@@ -381,6 +386,15 @@ async def build_continuation_checkpoint(
         prev_comp = previous.get("compaction")
         if isinstance(prev_comp, dict) and prev_comp:
             carried_compaction = prev_comp
+    # usage 事实向前携带（ADR-0326）：与 compaction 同语义 —— 会话级
+    # 「最近一次带外用量」，向前携带到被下一次真实用量替换为止。
+    carried_usage = usage
+    if carried_usage is None and isinstance(previous, dict) \
+            and not previous.get("_unknown_version") \
+            and not previous.get("_unavailable"):
+        prev_usage = previous.get("usage")
+        if isinstance(prev_usage, dict) and prev_usage:
+            carried_usage = prev_usage
     if isinstance(previous, dict) and not previous.get("_unknown_version") \
             and not previous.get("_unavailable"):
         try:
@@ -398,6 +412,7 @@ async def build_continuation_checkpoint(
         turn_id=turn_id,
         source=source,
         compaction=carried_compaction,
+        usage=carried_usage,
     )
 
 
@@ -518,6 +533,9 @@ async def inspect_continuation(
         "fingerprint": checkpoint.get("fingerprint") or "",
         "sequence": checkpoint.get("sequence"),
         "compaction": checkpoint.get("compaction") or {},
+        # ADR-0326（goal P5 WP3）：最近一次带外用量事实（无记录 → 空字典，
+        # runtime 投影层按能力快照区分 unavailable/no_usage_observed）。
+        "usage": checkpoint.get("usage") or {},
         "task_position": {
             "completed": completed,
             "pending": pending,
@@ -844,15 +862,17 @@ async def refresh_after_settle(
     *,
     source: str = "settle",
     compaction: Optional[Dict[str, Any]] = None,
+    usage: Optional[Dict[str, Any]] = None,
 ) -> None:
     """生产点包装：构建并保存最新检查点（全链 never-raise）。
 
-    调用方（Pi bridge settle seam / WP3 compaction 事件消费）以增值投影
-    待之：任何失败只留日志，绝不影响结算/事件语义。
+    调用方（Pi bridge settle seam / WP3 compaction 事件消费 / ADR-0326
+    usage 事件消费）以增值投影待之：任何失败只留日志，绝不影响结算/事件语义。
     """
     try:
         checkpoint = await build_continuation_checkpoint(
             session_id, turn_id=turn_id, source=source, compaction=compaction,
+            usage=usage,
         )
         saved = await save_continuation_checkpoint(session_id, checkpoint)
         if not saved:
@@ -865,6 +885,63 @@ async def refresh_after_settle(
             "[continuation-checkpoint] settle refresh failed session=%s "
             "turn=%s", session_id, turn_id, exc_info=True,
         )
+
+
+async def observe_usage_event(
+    session_id: str,
+    turn_id: str,
+    event: Any,
+) -> None:
+    """bridge drain 挂点：``entry_appended``（type=usage）→ 台账入账 + 检查点刷新。
+
+    ADR-0326（goal P5 WP3；review P1-1 收口）：本函数是用量事件的**唯一宿主
+    挂点**（streaming / 非流式两个 drain 循环共用）—— 非流式循环不经
+    ``map_event_to_sse``，台账入账放 mapper 观测面会漏掉非流式 turn。幂等由
+    entry id 保证（台账环 + 下方检查点同 id 跳过），双循环/重放不双计。
+    与 compaction 同款 never-raise；usage 事件低频（带外模型调用级，非
+    token 级），整档重建成本与 compaction 消费同量级。
+    """
+    try:
+        from app.services.chat.pi_event_mapper import build_usage_fact_block
+
+        facts = build_usage_fact_block(event)
+    except Exception:  # noqa: BLE001 — 增值投影，绝不阻断事件流
+        logger.debug(
+            "[continuation-checkpoint] usage facts extraction failed "
+            "session=%s turn=%s", session_id, turn_id, exc_info=True,
+        )
+        return
+    if facts is None:
+        return
+    # 台账入账（进程内存观测面；review P1-1：单缝收口）。
+    try:
+        from app.services.chat.pi_usage_ledger import ledger_for_session
+
+        ledger_for_session(session_id).observe(facts)
+    except Exception:  # noqa: BLE001 — 记账绝不打断流
+        logger.debug(
+            "[continuation-checkpoint] usage ledger observe failed "
+            "session=%s turn=%s", session_id, turn_id, exc_info=True,
+        )
+    # 检查点刷新（review P2-2：同 entry id 已在档 → 跳过，重放不漂移
+    # sequence/checkpoint_id/fingerprint）。
+    try:
+        previous = await load_continuation_checkpoint(session_id)
+        prev_usage = previous.get("usage") if isinstance(previous, dict) else None
+        if (
+            isinstance(prev_usage, dict)
+            and prev_usage.get("entry_id")
+            and prev_usage.get("entry_id") == facts.get("entry_id")
+        ):
+            return
+    except Exception:  # noqa: BLE001 — 防御性幂等检查，失败按首次处理
+        logger.debug(
+            "[continuation-checkpoint] usage dedupe probe failed "
+            "session=%s turn=%s", session_id, turn_id, exc_info=True,
+        )
+    await refresh_after_settle(
+        session_id, turn_id, source="usage", usage=facts,
+    )
 
 
 def _default_store() -> Any:

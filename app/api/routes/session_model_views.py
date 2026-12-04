@@ -413,9 +413,11 @@ async def _continuation_view(
       ``contextUsage`` 对账块指针——本响应 vendor_session_stats 已含）。
     """
     view: dict = {"available": False}
+    inspection_status = "unavailable"
     try:
 
         inspection = await _continuation_inspection(session_id)
+        inspection_status = str(inspection.get("status") or "absent")
         if inspection.get("status") == "ok":
             view.update({
                 "available": True,
@@ -426,6 +428,12 @@ async def _continuation_view(
                 "task_position": inspection.get("task_position") or {},
                 "next_step_candidates": inspection.get("next_step_candidates") or [],
             })
+            # ADR-0326（goal P5 WP3）：最近一次带外用量（加性字段；闭合词表
+            # 事实块来自检查点 usage 块）。缺席时按能力态区分
+            # usage_recorder_unavailable（vendor < v1.8.0）与 no_usage_observed。
+            usage_block = inspection.get("usage")
+            if isinstance(usage_block, dict) and usage_block:
+                view["last_usage"] = {"available": True, **usage_block}
             if revalidate:
                 # GOAL-20261129-01 WP5：``?revalidate=1`` → 附 WP4 全量
                 # 再验证 verdicts + typed 计划（同一只读投影；计划不是
@@ -482,6 +490,41 @@ async def _continuation_view(
             "contextUsage": context_usage if isinstance(context_usage, dict) else None,
         },
     }
+
+    # ADR-0326：last_usage 在所有路径都有诚实出口 —— 检查点缺席/不可用时
+    # 回落进程内台账快照（worker 内存事实），再缺席按能力态给闭词表 reason。
+    if "last_usage" not in view:
+        try:
+            from app.services.chat.pi_usage_ledger import (
+                session_usage_projection,
+                vendor_usage_api_state,
+            )
+
+            proj = session_usage_projection(session_id)
+            ledger_last = (
+                proj.get("last_usage") if isinstance(proj, dict) else None
+            )
+            state = vendor_usage_api_state()
+            if isinstance(ledger_last, dict) and ledger_last:
+                view["last_usage"] = {"available": True, **ledger_last}
+            elif state == "unavailable":
+                # 运行时无 appendUsage（vendor < v1.8.0）—— 无量可记是确定性事实
+                view["last_usage"] = {
+                    "available": False, "reason": "usage_recorder_unavailable",
+                }
+            elif state == "available":
+                view["last_usage"] = {
+                    "available": False, "reason": "no_usage_observed",
+                }
+            else:
+                # 能力态未知（探针失败）→ 诚实给续作位置态，不猜
+                view["last_usage"] = {
+                    "available": False,
+                    "reason": inspection_status[:40],
+                }
+        except Exception:  # noqa: BLE001 — 投影绝不阻断聚合视图
+            view["last_usage"] = {"available": False, "reason": "ledger_unavailable"}
+            logger.debug("[session-runtime] last_usage projection unavailable", exc_info=True)
     return view
 
 
