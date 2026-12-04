@@ -382,13 +382,13 @@ class PrintPage(_Closed):
     #: 既有 planner 的绑定指纹（只读）；页标题不得指向另一份数据。
     binding_digest: str = Field(default="", max_length=256)
     #: P3 结构页标记（封面/图集索引页）：导航结构页，不计入
-    #: MAX_ATLAS_PAGES 成员页口径（ADR-0317）；缺省 False = 旧计划零变化。
+    #: MAX_ATLAS_PAGES 成员页口径（ADR-0322）；缺省 False = 旧计划零变化。
     structural: bool = False
 
 
 class PrintAtlasPlan(_Closed):
     #: 行帽 = MAX_ATLAS_PAGES（成员页）+ 封面 + 索引页（结构页豁免成员页
-    #: 口径，见 ADR-0317；成员页本身仍 ≤ MAX_ATLAS_PAGES，由 sync_pages /
+    #: 口径，见 ADR-0322；成员页本身仍 ≤ MAX_ATLAS_PAGES，由 sync_pages /
     #: operations 的非结构行数预算强制）。
     pages: List[PrintPage] = Field(
         default_factory=list, max_length=MAX_ATLAS_PAGES + 2)

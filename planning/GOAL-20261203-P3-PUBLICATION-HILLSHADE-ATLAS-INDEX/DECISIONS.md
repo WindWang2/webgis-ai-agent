@@ -75,7 +75,7 @@
 
 ### D8：MAX_ATLAS_PAGES 口径 = 只数成员/内容页（索引页沿封面豁免先例）
 - 常量不动；`manifest._MAX_PAGES` 21→22；`jobs/views.py` 页帽 [:21]→[:22]；
-  `pages.sync_pages` 预算判断按 `structural` 行豁免。ADR-0317 写明口径与理由
+  `pages.sync_pages` 预算判断按 `structural` 行豁免。ADR-0322 写明口径与理由
   （索引页计入口径会把 21 帽连锁触雷：pages.py:72 硬拦截/manifest 截行）。
 
 ### D9：索引页渲染 = `_render_toc_svg` 姐妹 + `render_inset_locator`
@@ -100,7 +100,7 @@
   （`FileProvenance.kind="atlas", authority_id=job_id`）自动指向图集批次。测试⑩验证该投影。
 
 ## WP3 文档
-- **ADR-0317**（0316 已被 #2318 占用，顺延；目标书预案「顺延并记录」）。
+- **ADR-0322**（分配时为 0317；0316 已被 #2318 占用，顺延；目标书预案「顺延并记录」）。
 - `CANCELLATION_COVERAGE.md` 跑 `scripts/gen_resource_certification.py` 再生（文件头明示勿手改）；
   若生成器文件清单不含 `mapspec_to_svg.py`/`mixed_map_export.py` 的计入口径，按生成器既有
   清单机制处理并在 LEDGER 记录实际输出。

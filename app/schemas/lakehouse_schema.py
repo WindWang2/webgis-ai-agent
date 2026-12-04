@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 class VectorScanRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=128)
     ref: str = Field(min_length=1, max_length=256)
-    bbox: List[float] = Field(min_items=4, max_items=4)
+    bbox: List[float] = Field(min_length=4, max_length=4)
     columns: Optional[List[str]] = None
     max_rows: int = Field(default=50_000, ge=1, le=200_000)
 
@@ -27,15 +27,15 @@ class CubeBuildRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=128)
     title: str = Field(default="cube", max_length=256)
     window_side: Optional[int] = Field(default=None, ge=1, le=8192)
-    time_sources: List[CubeTimeSource] = Field(min_items=1, max_items=512)
+    time_sources: List[CubeTimeSource] = Field(min_length=1, max_length=512)
 
 
 class CubeWindowRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=128)
     ref: str = Field(min_length=1, max_length=256)
-    time: Optional[List[int]] = Field(default=None, min_items=2, max_items=2)
-    y: Optional[List[int]] = Field(default=None, min_items=2, max_items=2)
-    x: Optional[List[int]] = Field(default=None, min_items=2, max_items=2)
+    time: Optional[List[int]] = Field(default=None, min_length=2, max_length=2)
+    y: Optional[List[int]] = Field(default=None, min_length=2, max_length=2)
+    x: Optional[List[int]] = Field(default=None, min_length=2, max_length=2)
 
 
 class CubeRevisionUpdate(BaseModel):
@@ -49,7 +49,7 @@ class CubeRevisionRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=128)
     ref: str = Field(min_length=1, max_length=256)
     title: str = Field(default="cube revision", max_length=256)
-    updates: List[CubeRevisionUpdate] = Field(min_items=1, max_items=64)
+    updates: List[CubeRevisionUpdate] = Field(min_length=1, max_length=64)
 
 
 class ObjectVerifyRequest(BaseModel):
@@ -71,7 +71,7 @@ class RSCubeSource(BaseModel):
 class RSCubeBuildRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=128)
     title: str = Field(default="rs cube", max_length=256)
-    sources: List[RSCubeSource] = Field(min_items=1, max_items=512)
+    sources: List[RSCubeSource] = Field(min_length=1, max_length=512)
 
 
 class LabeledWindowRequest(BaseModel):
@@ -79,14 +79,14 @@ class LabeledWindowRequest(BaseModel):
 
     session_id: str = Field(min_length=1, max_length=128)
     ref: str = Field(min_length=1, max_length=256)
-    time: Optional[List[str]] = Field(default=None, max_items=64)
-    band: Optional[List[str]] = Field(default=None, max_items=64)
-    polarization: Optional[List[str]] = Field(default=None, max_items=16)
-    vertical: Optional[List[str]] = Field(default=None, max_items=64)
+    time: Optional[List[str]] = Field(default=None, max_length=64)
+    band: Optional[List[str]] = Field(default=None, max_length=64)
+    polarization: Optional[List[str]] = Field(default=None, max_length=16)
+    vertical: Optional[List[str]] = Field(default=None, max_length=64)
     # V8（ADR-0130）：model/scenario 标签维度（v3 cube 契约）。
-    model: Optional[List[str]] = Field(default=None, max_items=16)
-    scenario: Optional[List[str]] = Field(default=None, max_items=16)
-    bbox: Optional[List[float]] = Field(default=None, min_items=4, max_items=4)
+    model: Optional[List[str]] = Field(default=None, max_length=16)
+    scenario: Optional[List[str]] = Field(default=None, max_length=16)
+    bbox: Optional[List[float]] = Field(default=None, min_length=4, max_length=4)
     index_slices: Optional[Dict[str, List[int]]] = Field(
         default=None,
         description="dim -> [start, stop]（显式索引切片，优先于标签/bbox）",
@@ -97,23 +97,23 @@ class LabeledWindowRequest(BaseModel):
 class PublishRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=128)
     project_id: str = Field(min_length=1, max_length=128)
-    object_ids: List[str] = Field(min_items=1, max_items=200)
-    tags: Optional[List[str]] = Field(default=None, max_items=32)
+    object_ids: List[str] = Field(min_length=1, max_length=200)
+    tags: Optional[List[str]] = Field(default=None, max_length=32)
 
 
 class RevokeRequest(BaseModel):
     project_id: str = Field(min_length=1, max_length=128)
-    object_ids: List[str] = Field(min_items=1, max_items=200)
+    object_ids: List[str] = Field(min_length=1, max_length=200)
 
 
 class CatalogSearchQuery(BaseModel):
     owner_type: str = Field(pattern="^(session|project)$")
     owner_id: str = Field(min_length=1, max_length=128)
     kind: Optional[str] = Field(default=None, max_length=32)
-    bbox: Optional[List[float]] = Field(default=None, min_items=4, max_items=4)
+    bbox: Optional[List[float]] = Field(default=None, min_length=4, max_length=4)
     time_from: Optional[str] = Field(default=None, max_length=64)
     time_to: Optional[str] = Field(default=None, max_length=64)
-    tags: Optional[List[str]] = Field(default=None, max_items=16)
+    tags: Optional[List[str]] = Field(default=None, max_length=16)
     producer: Optional[str] = Field(default=None, max_length=64)
     include_revoked: bool = False
     limit: int = Field(default=50, ge=1, le=200)

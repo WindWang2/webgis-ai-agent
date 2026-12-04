@@ -88,3 +88,22 @@
 2. **`.goal-loop-ledger.md`**：按仓库纪律不在本单改动范围，其中 f08/f09/f11 等行仍写 `ADR-0214`（现指向 Composition Contract）。
 3. **历史编号轶事**：`docs/dev/harness-goal-evaluator-decisions.md`、`tests/unit/test_pi_bridge_leak.py` 的「ADR-0180-0184」校准史、`app/lib/integration/{adr,merge_sim}.py` 的「6×ADR-0118 撞号」事故记录、recon 文档里的「ADR-0204 世代」均为历史陈述，数字仍可解析到主文件，不改；`docs/dev/execution-graph-recon-subagent-a.md` 的「0180 ×3 占号实录」按当时文件名记载（对应现名 0252/0253/0180-kernel），同属历史记录不改。
 4. **0130 / 0109 / 0115 等历史悬空编号**：属更早批次重编号的存量（CHANGELOG 已记载「five-way renumber」），与本单无关，未处理。
+
+## 2026-12-04 增补（0313 / 0314 / 0317 三组撞号）
+
+两波并行次（#2348 与 #2351）各自取号造成新一批撞号；另 0313/0314 组由 2026-11-30 三线并行（#2311/#2312/#2314）与 #2316 落库产生。按本表裁决规则以 `d73b0d47d` 现态实测全仓引用数（范围：docs/、app/、frontend/、tests/、scripts/、planning/、CHANGELOG.md、CONTEXT.md、README.md；不含 `.goal-loop-ledger.md`），引用数最多者保留原号，其余按「组号升序 + 文件名升序」取未占用的 0320/0321/0322：
+
+| 旧编号 | 旧文件名 | 决策主题 | 处置 | 新编号 | 新文件名 | 引用数 |
+|---|---|---|---|---|---|---|
+| 0313 | `0313-batch-production-parent.md` | 有界参数批次生产父层（GOAL-20261130-05，#2312） | 保留原号 | 0313 | `0313-batch-production-parent.md` | 11 |
+| 0313 | `0313-generated-files-delivery.md` | 生成文件统一目录、生命周期投影与短时下载票据（GOAL-20261130-02，#2311） | 改号 | 0320 | `0320-generated-files-delivery.md` | 9 |
+| 0314 | `0314-generated-assets-delivery-revisions.md` | 跨生产者成果接入、不可变字节身份锚与下载授权复核（#2314） | 保留原号 | 0314 | `0314-generated-assets-delivery-revisions.md` | 13 |
+| 0314 | `0314-situated-map-comparison.md` | 情境化多地图对比与跨视图联动 Harness（#2316） | 改号 | 0321 | `0321-situated-map-comparison.md` | 2 |
+| 0317 | `0317-workflow-orchestrator.md` | WebGIS 可视化工作流编排器（#2351） | 保留原号 | 0317 | `0317-workflow-orchestrator.md` | 29 |
+| 0317 | `0317-publication-hillshade-embed-and-atlas-index-page.md` | 出版链地形晕渲嵌入与图集成员索引页（#2348） | 改号 | 0322 | `0322-publication-hillshade-embed-and-atlas-index-page.md` | 19 |
+
+- 引用改写 27 处（ADR-0313→0320 共 8 处、ADR-0314→0321 共 2 处、ADR-0317→0322 共 17 处；含 `docs/MAP_COMPARISON_CONTRACT.md` 与 P3 PR_BODY 内 3 处 `0314-/0317-*.md` 路径引用）。历史性陈述（撞号实录、编号分配时点快照，如 P3/P4 planning 的 LEDGER/BASELINE/TESTS/OWNERSHIP 记录）按上文「已知残留 #3」先例保留原样；指向被改号文件的 8 处此类指针已改写并注记「分配时为 03NN」。
+- **范围外残留（P2 文件所有权，本单零改动）**：`app/services/atlas_batch/manifest.py:24` 与 `app/services/atlas_batch/qa.py:20` 的注释仍写 `ADR-0317`（语义指向本批改号后的 ADR-0322）——该目录归并行 P2 目标所有，待 P2 或后续独立 PR 顺带改写。
+- `docs/integration/RELEASE_READINESS.{md,json}` 的 `adr-duplicate-313` 条目为 `scripts/gen_release_readiness.py` 对 `app.lib.integration.adr.scan().duplicates()` 的动态投影，重编号后该撞号不复存在，随本单更新移除（等价于重跑生成器的对应产出）。
+- 附带修正（标题—文件名编号一致性，`tests/test_adr_numbering.py` 棘轮首次运行检出）：`0316-spatial-prediction-workbench.md` 首行 `# ADR-0315：` 与文件名不符（#2318 顺延取号时未同步），改回 `# ADR-0316：`；`0313-batch-production-parent.md` 首行 `# ADR 0313 —` 空格分隔统一为本表 `ADR-NNNN` 连字符形式。
+- 新增棘轮：`tests/test_adr_numbering.py`（编号唯一 + 非豁免篇目首行 `# ADR-NNNN` 与文件名一致，存量 108 篇无标准标题者入显式豁免清单，只减不增）；`tests/test_adr_numbering_contract.py` 的改号号段断言扩展为 0231–0273 ∪ 0320–0322。

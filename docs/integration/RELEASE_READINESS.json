@@ -37,10 +37,6 @@
  "git_commit_generation_time": "9843946c2d8691c1828e6b251484272936cad0da",
  "known_gaps": [
   {
-   "detail": "存量 ADR 0313 撞号（watermark 下 known limitation）: ['docs/adr/0313-batch-production-parent.md', 'docs/adr/0313-generated-files-delivery.md']",
-   "id": "adr-duplicate-313"
-  },
-  {
    "detail": "real-services 车道为 opt-in 资源纪律；未运行时本报告以 not-run 显式标注，不构成 pass",
    "id": "real-lane-opt-in"
   },
