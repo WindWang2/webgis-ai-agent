@@ -26,6 +26,54 @@
   },
   "save": "保存草稿",
   "savedOk": "已保存，图变更已发布为新修订",
+  "saveConflict": "有更新版本：另一次保存已发布新修订，请返回后重新打开编辑器",
+  "loadFailed": "工作流加载失败",
+  "retry": "重试",
   "run": "运行",
-  "runSection": "运行检视"
+  "runSection": "运行检视",
+  "tabWorkflows": "工作流",
+  "compare": {
+    "title": "运行对比",
+    "entry": "对比另一次运行",
+    "pick": "选择对比运行",
+    "fetch": "对比",
+    "close": "关闭运行对比",
+    "loading": "对比计算中…",
+    "error": "对比加载失败",
+    "empty": "选择另一次运行以查看步骤级差异",
+    "caption": "两次运行的步骤级差异：新增、移除、状态、耗时、产物指纹、参数与绑定",
+    "col": {
+      "step": "步骤",
+      "runA": "运行 A",
+      "runB": "运行 B",
+      "change": "差异"
+    },
+    "added": "新增步骤",
+    "removed": "移除步骤",
+    "reordered": "{count} 个步骤顺序有变化",
+    "unchanged": "两次运行的步骤一致，无差异",
+    "kind": {
+      "status": "状态变化",
+      "duration": "耗时变化",
+      "fingerprint": "产物指纹变化",
+      "params": "参数变化",
+      "bindings": "输入绑定变化",
+      "tool": "工具变化"
+    }
+  },
+  "templates": {
+    "title": "模板库",
+    "loading": "模板加载中…",
+    "empty": "暂无模板：把工作流保存为模板后可复用",
+    "pickWorkflow": "选择要保存为模板的工作流",
+    "nameLabel": "模板名称",
+    "namePlaceholder": "输入模板名称",
+    "saveAction": "存为模板",
+    "created": "模板「{name}」已保存",
+    "instantiate": "实例化为草稿",
+    "instantiated": "已创建草稿「{name}」，正在打开编辑器",
+    "stepCount": "{count} 个步骤",
+    "refCount": "{count} 个 ref 绑定",
+    "error": "模板操作失败"
+  }
 }

@@ -22,6 +22,7 @@ import {
 import { ComparePanel } from './compare-panel';
 import { LineageList } from './lineage-list';
 import { RecoveryActions } from './recovery-actions';
+import { RunCompareView } from '@/components/workflow/editor/RunCompareView';
 import { useT } from '@/lib/i18n/useT';
 
 export interface RunInspectorProps {
@@ -251,6 +252,16 @@ const t = useT();
         result={compare}
         busy={compareBusy}
         error={compareError}
+      />
+
+      {/* ADR-0324 WP1：步骤级运行对比（并排两列 + 差异高亮，键盘可达）。
+          入口在本检视器内「对比另一次运行」；编辑器内嵌 slot 与 run 视图
+          共用同一组件。 */}
+      <RunCompareView
+        projectId={workflow?.project_id ?? run.project_id ?? ''}
+        workflowId={workflow?.id ?? run.workflow_id}
+        currentRunId={run.id}
+        runs={runs}
       />
 
       <details
