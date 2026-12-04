@@ -82,7 +82,6 @@ LAYER_ID = "g47-layer"
 _APPLY_TOOL = "webgis_dorling_cartogram_apply"
 _EXPORT_TOOL = "webgis_dorling_cartogram_export"
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 
 PLAN = {
     "schema_version": 1,

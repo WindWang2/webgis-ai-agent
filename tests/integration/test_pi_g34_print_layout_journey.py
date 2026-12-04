@@ -79,7 +79,6 @@ sys.path.insert(0, str(REPO_ROOT))
 
 RUN = "g34j" + uuid.uuid4().hex[:8]
 os.environ["PI_AUTOSTART"] = "true"
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 
 # stub 每次请求都重读脚本：expected_revision 要等种子写入之后才知道。
 STUB_JS = r"""

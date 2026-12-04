@@ -6,7 +6,8 @@
 > 改号 0309（GOAL-20261129-01 基线协调，零外部散文引用）。
 
 **Date:** 2026-11-28
-**Status:** Proposed
+**Status:** 已实现（2026-12-03 状态回填）
+**落地证据:** ADR 文档 + 测试矩阵（5407386c4，GOAL-20261129-02 线）随 #2290–#2294 集成线（9c6de7ff6 等）合入 master；实现域 `app/services/moving_object/`（ingest/dwell/events/builder/contracts）与轨迹算法登记在库。
 **Branch:** `zcode/goal-moving-object-events-20261127`
 **Baselines:** master `f34cb69dd` · ADR-0270（大数据面 ref 纪律）· ADR-0284（typed artifact envelope）· ADR-0099 §34（算法/能力域包）· G21（flow 产品/原子 apply 先例）· MapSpec 2.2 additive 链
 

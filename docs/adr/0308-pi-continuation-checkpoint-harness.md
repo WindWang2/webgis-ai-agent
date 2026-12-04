@@ -1,7 +1,8 @@
 # 0308. Pi 原生 GIS 长任务上下文连续性与可验证续作 Harness
 
 **Date:** 2026-11-29
-**Status:** Proposed
+**Status:** 已实现（2026-12-03 状态回填）
+**落地证据:** ADR 文档 + 实现面（95c8ab969）与 R1 review 收尾（b9e819c8c，P1×3+P2×3）经 PR #2301（goal-pi-evidence-continuity-20261129）合入 master；实现域 `app/tools/continuation_tools.py`、resume/workflow 续作 schema 与 chaos 语料 pin 在库（planning/GOAL-20261129-01-PI-EVIDENCE-CONTINUITY/TESTS.md 为验收台账）。
 **Branch:** `zcode/goal-pi-evidence-continuity-20261129-20261129T140105Z`
 **Baselines:** ADR-0286（turn 生命周期）· ADR-0208/0223（kernel K 系/结算协调）· ADR-0248（resume anchor V5）· ADR-0268（turn journal H04）· ADR-0288 W09（GisStateRebuild 权威重建）· ADR-0295（turn receipt）· ADR-0301/0307（vendor C17–C32）· origin/master `5c3d95a4f`
 

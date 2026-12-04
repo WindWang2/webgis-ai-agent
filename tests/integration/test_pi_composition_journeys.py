@@ -897,9 +897,7 @@ def _run_driver(tmp_path: Path) -> dict:
         k: v for k, v in os.environ.items()
         if k not in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL")
     }
-    # GIS_MANIFEST_STRICT=0：driver 子进程本地逃生（与既有 stub-LLM 车道同款；
-    # master 既有 manifest 漂移会 fail-fast，与本旅程断言无关）。
-    env.setdefault("GIS_MANIFEST_STRICT", "0")
+    # driver 子进程继承 strict manifest 门（基线 fatal=0，无需降级逃生）。
     try:
         res = subprocess.run(
             [sys.executable, str(driver_path), str(REPO_ROOT),

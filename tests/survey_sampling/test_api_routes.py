@@ -1,14 +1,8 @@
 """survey_sampling REST 路由合同测试（UI 面；与 Pi 工具同一 service）。
 
-GIS_MANIFEST_STRICT=0：全 app 启动的 runtime manifest 审计在单测环境
-无法满足兄弟线的 capability 绑定（master 基线即红，先例：多个
-tests/integration journey 同款 setdefault）——本域路由合同与此无关。
+全 app 启动走 strict runtime manifest 审计（基线 fatal=0，无需降级逃生）。
 """
 from __future__ import annotations
-
-import os
-
-os.environ.setdefault("GIS_MANIFEST_STRICT", "0")
 
 import pytest
 from fastapi.testclient import TestClient

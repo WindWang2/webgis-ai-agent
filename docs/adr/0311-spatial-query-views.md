@@ -1,7 +1,8 @@
 # 0311. 可复用空间查询视图：持久定义、精确空间谓词与派生图层（spatial_query_views 域）
 
 **Date:** 2026-11-30
-**Status:** Proposed
+**Status:** 已实现（2026-12-03 状态回填）
+**落地证据:** ADR + 台账（675fbb4ec）经 PR #2303（goal-spatial-query-views-20261129）合入 master；实现域 `app/services/spatial_query_views/`（contract/execute/materialize）在库。
 **Branch:** `zcode/goal-spatial-query-views-20261129-20261129T140039Z`
 **Baselines:** master `5c3d95a4f` · ADR-0047（feature_pages 浏览半边契约）· ADR-0138（G24 selection handles）· G46 exploration_views 行形态（#2285）· ADR-0052（durable jobs）· ADR-0082（artifact registry）· CONTEXT.md「Derived Layer (Analysis-backed)」溯源约定
 
