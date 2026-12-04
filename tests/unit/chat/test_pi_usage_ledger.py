@@ -198,12 +198,21 @@ async def test_usage_all_fields_enter_mapper_ledger_checkpoint_runtime(
     assert snap["usage_events_counted"] == 1
     assert snap["totals"]["total_tokens"] == 2340
 
-    # 3) 检查点 usage 块 + settle 向前携带
+    # 3) 检查点 usage 块 + settle 向前携带；单缝喂台账（review P1-1：
+    # observe_usage_event 是唯一宿主挂点，双 drain 循环共用）
     await observe_usage_event(SID, "t-wp3-1", event)
+    snap_seam = ledger_for_session(SID).snapshot()
+    assert snap_seam["available"] is True, "observe_usage_event must feed the ledger"
+    assert snap_seam["last_usage"]["entry_id"] == "u-1"
+    # review P2-2：同 entry_id 重放不重复刷新（sequence/fingerprint 不漂移）
+    await observe_usage_event(SID, "t-wp3-1", event)
+    cp_once = await load_continuation_checkpoint(SID)
+    seq_after_replay = cp_once["sequence"]
     await refresh_after_settle(SID, "t-wp3-1", source="settle")
     cp = await load_continuation_checkpoint(SID)
     assert cp is not None
     assert cp["usage"] == block
+    assert cp["sequence"] == seq_after_replay + 1, "settle bump only — replay must not bump"
 
     # 4) runtime continuation.last_usage
     async with db_factory() as db:
@@ -354,7 +363,7 @@ async def test_runtime_last_usage_states(db_factory, monkeypatch):
     last = resp.model_dump()["continuation"]["last_usage"]
     assert last == {"available": False, "reason": "no_usage_observed"}
 
-    # (c) 有用量 → 暴露最近一次（真能力探测路径，走检查点）
+    # (c) 有用量 → 暴露最近一次（事实来自检查点 usage 块，与能力态补丁无关）
     await observe_usage_event(SID, "t-wp3-5", _usage_event(entry_id="u-rt"))
     async with db_factory() as db:
         resp = await get_session_runtime(SID, _conv=None, db=db)

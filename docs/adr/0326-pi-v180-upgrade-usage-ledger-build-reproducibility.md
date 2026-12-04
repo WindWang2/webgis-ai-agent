@@ -34,7 +34,7 @@
 `scripts/build-vendor-pi.sh` 实现（只动宿主脚本，不改上游一字节）：
 
 - **缓存**：`vendor-build-cache/models/<sha256-16 of ai/src/models.generated.ts>/`（43 文件 + 宿主写 `SHA256SUMS`）。缓存键 = 聚合器摘要 —— `check:model-data` 恰以该文件校验 data/，pin 变更且 provider 集变化时旧缓存被诚实拒绝（进入 miss 分支）。
-- **默认路径（缓存命中）**：sha256 校验缓存 → seed data/ → `npm run build:offline` —— 零联网。
+- **默认路径（缓存命中）**：sha256 校验缓存 → seed data/ → `npm run build:offline` —— model-data 段零联网（安装树过期时上文 lockfile 守卫的 `npm ci` 仍会联网——D3，属预期行为）。
 - **缓存缺失**：8 秒有界探针（上游裸 fetch 无超时，探测先行防挂死）→ 可达则 `npm run build` 一次并收割缓存（sha256 落账）；不可达 → **exit 1 并打印「模型目录不可用：请联网构建一次或放置缓存」** —— 禁止静默跳过、禁止占位数据。
 - **显式联网**：`--refresh-models` / `PI_VENDOR_MODEL_DATA_ONLINE=1`。
 - **lockfile 过期守卫**：`package-lock.json` 比 `node_modules/.package-lock.json` 新（pin 变更的信号）→ 自动 `npm ci`（本波次 pi-images 缺包教训的结构化修复）。
@@ -47,9 +47,9 @@
 上游约定时机（types.ts:1807-1811 注释）：只记**会话自身消息不携带的用量**（扩展带外模型调用/子会话）。主对话 provider 用量 vendor 已按 assistant message 记账 —— 镜像必双计，**禁止**。宿主取回通道：`entry_appended`（`entry.type=="usage"`）事件。
 
 - **扩展侧** `app/extensions/webgis-tools/usage_recorder.mjs`（新）：`recordUsage(pi, record)` 在用量记录点（一次带外模型调用完成后）调用 `pi.appendUsage`；`setupUsageRecorder(pi)` load 期探测一次。防御面：能力探测（旧 vendor no-op + 一行有界 stderr 诊断 `usage_recorder_unavailable`）、完整 Usage 形状校验（5 token 字段 + `cost.total` 缺一拒记 —— vendor 无校验，坏账会在 `usage-totals` 聚合处炸）、try/catch（vendor notInitialized/stale 断言会抛）、`usageKey` 幂等（重放不重复入账）。`index.mjs` 仅 import + 注册 3 行（import/register 区，不触 `registerTool` 投影区）。webgis-tools 当前无带外模型调用 —— 本波次交付的是「记录点就绪」管道（DECISIONS 记录诚实边界），活数据路径见下。
-- **事件面** `pi_event_mapper`：`entry_appended` 从 `KNOWN_UNMAPPED_EVENTS` 摘出 → `_handle_entry_appended`：usage 条目 → 闭合词表 typed 事实块（纯函数 `build_usage_fact_block`）+ 有界结构化日志/诊断计数 + 进程台账入账，**不入 SSE**（用量是运营事实非会话内容）；消息类高频条目静默跳过（原语义）。
-- **台账** `app/services/chat/pi_usage_ledger.py`（新）：闭合状态词表 `usage_recorded`（字段齐全）/ `usage_unknown`（字段缺席记 unknown，绝不补 0）/ `usage_recorder_unavailable`（能力态）；per-session LRU（≤64）+ entry-id 幂等环（≤512）—— evidence ring 重放/断线重连不重复累计；`UsageEntry` 不携带耗时字段 —— 不编造，只记 vendor `timestamp`（`recorded_at`）。
-- **持久投影** `continuation_checkpoint`：`build_usage_fact_block` 事实进检查点 `usage` 块（compaction 块同款：bridge drain 挂点 `observe_usage_event` never-raise 刷新、settle/压缩刷新向前携带）；`inspect_continuation` 暴露 `usage`。
+- **事件面** `pi_event_mapper`：`entry_appended` 从 `KNOWN_UNMAPPED_EVENTS` 摘出 → `_handle_entry_appended`：usage 条目 → 闭合词表 typed 事实块（纯函数 `build_usage_fact_block`）+ 有界结构化日志/诊断计数，**不入 SSE**（用量是运营事实非会话内容）；消息类高频条目静默跳过（原语义）。
+- **台账** `app/services/chat/pi_usage_ledger.py`（新）：闭合状态词表 `usage_recorded`（字段齐全）/ `usage_unknown`（字段缺席记 unknown，绝不补 0）/ `usage_recorder_unavailable`（能力态）；per-session LRU（≤64）+ entry-id 幂等环（≤512）—— evidence ring 重放/断线重连不重复累计；`UsageEntry` 不携带耗时字段 —— 不编造，只记 vendor 时间戳（`recorded_at`）。
+- **持久投影与单一挂点** `continuation_checkpoint.observe_usage_event`：台账入账 + `build_usage_fact_block` 事实进检查点 `usage` 块（compaction 块同款：bridge **两个** drain 循环 —— streaming/非流式 —— 共用本挂点，never-raise 刷新；review P1-1：非流式循环不经 `map_event_to_sse`，台账入账必须收口于此单缝）；刷新前比对档内 `usage.entry_id`，同 id 跳过（review P2-2：重放不漂移 sequence/fingerprint）；settle/压缩刷新向前携带；`inspect_continuation` 暴露 `usage`。
 - **API 面** `GET /chat/sessions/{id}/runtime`：`continuation.last_usage` 加性字段（`SessionRuntimeResponse.continuation` 为 `Dict[str, Any]`，OpenAPI/字段契约快照零漂移，同 ADR-0319 先例）。三态诚实出口：有量 → 暴露事实块；无量 + vendor<v1.8.0 → `usage_recorder_unavailable`；无量 + 能力在 → `no_usage_observed`（能力态经 `EXTENSION_USAGE_API` 快照，进程内缓存一次探针；检查点缺席时回落进程内台账快照，绝不伪造）。
 - **活数据路径**：vendor cache-warmer 的 `cache_warm` 条目自 v1.7.0 起即随 `entry_appended` 到达 —— 台账/检查点/runtime 链路本波次起即有真实流量；webgis 扩展自身用量随首个带外模型调用接入。
 - 测试：`tests/unit/chat/test_pi_usage_ledger.py`（6 用例：字段齐全/缺席记 unknown/失败不写假值/幂等重放/runtime 三态/扩展能力探测 node 直驱）+ `tests/integration/test_pi_vendor_contract.py` 新增 `test_v180_extension_types_declare_append_usage`（能力探测回归）+ 能力快照边界（v1.7.0 无/v1.8.0 有）。

@@ -464,12 +464,17 @@ message 记账 —— 镜像必双计，**禁止**。
 - 台账 `pi_usage_ledger`：per-session LRU + entry-id 幂等环 —— evidence
   ring 重放不重复累计；`vendor_usage_api_state()` 按 `EXTENSION_USAGE_API`
   能力位（min v1.8.0）给 available/unavailable/unknown（进程缓存一次探针）。
-- 持久投影：检查点 `usage` 块（compaction 块同款向前携带）→
+- 持久投影：检查点 `usage` 块（compaction 块同款向前携带；刷新前比对档内
+  `entry_id`，同 id 跳过 —— evidence ring 重放不漂移 sequence/fingerprint）→
   `GET /chat/sessions/{id}/runtime` 的 `continuation.last_usage` **加性
   字段**（`continuation` 为 `Dict[str, Any]`，OpenAPI/字段契约快照零漂移）。
-  三态：有量 → 事实块；无量+vendor<v1.8.0 → `usage_recorder_unavailable`；
-  无量+能力在 → `no_usage_observed`（检查点缺席回落进程内台账快照，
-  绝不伪造）。
+  出口共五种（诚实枚举）：有量 → 事实块；无量+vendor<v1.8.0 →
+  `usage_recorder_unavailable`；无量+能力在 → `no_usage_observed`；
+  能力态未知 → 检查点位置态词（absent/blocked/…）；投影异常 →
+  `ledger_unavailable` 兜底（检查点缺席回落进程内台账快照，绝不伪造）。
+  **单一宿主挂点**：`continuation_checkpoint.observe_usage_event`（台账入账
+  + 检查点刷新）由 bridge streaming/非流式两个 drain 循环共用 —— 非流式
+  循环不经 `map_event_to_sse`（mapper 侧仅存 SSE 抑制 + 有界日志/诊断）。
 - **活数据路径**：vendor cache-warmer 的 `cache_warm` 条目自 v1.7.0 起即随
   `entry_appended` 到达并自本节起入账；webgis 扩展自身用量随首个带外模型
   调用接入 `recordUsage`。

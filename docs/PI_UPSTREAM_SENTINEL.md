@@ -117,7 +117,7 @@ python scripts/pi_upstream_sentinel.py --from v1.7.0 --to main   --output <path>
 
 - [x] **1. gitlink 切 `867444aa6` → `bash scripts/build-vendor-pi.sh`**：三情形全绿——
   - 联网：EXIT=0（lockfile 过期守卫自动 `npm ci` → 在线构建 → 缓存收割 key `3f775249b6724b8b`；manifest `model_data online`）；
-  - 断网+缓存命中：EXIT=0（`NODE_OPTIONS=--require <fetch-block 预载>` 把全局 fetch 置为必败的反证口径下走缓存离线通道：`model-data cache hit ... zero network` + 官方 `build:offline` 链）；
+  - 断网+缓存命中：EXIT=0（`NODE_OPTIONS=--require <fetch-block 预载>` 把全局 fetch 置为必败的反证口径下走缓存离线通道：`model-data cache hit ... (sha256-verified; model-data segment offline …)` + 官方 `build:offline` 链；零联网指 model-data 段——安装树过期时 lockfile 守卫的 npm ci 仍可能联网，属 D3 预期）；
   - 断网+缓存缺失：EXIT=1 且 stderr 打印「模型目录不可用：请联网构建一次或放置缓存」（诚实失败，无占位数据）。
 - [x] **2. `python scripts/pi_doctor.py`**：EXIT=0 **六域全 PASS 零 WARN**——
   `vendor PASS pin ok (v1.8.0-0-g867444aa6); floor v1.5.1; version 1.8.0 (entry_probe); manifest consistent; capabilities 17/17`；

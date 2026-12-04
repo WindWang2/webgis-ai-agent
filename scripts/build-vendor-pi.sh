@@ -171,7 +171,7 @@ if [[ "$MODE" == "online" || "$MODE" == "online-needed" ]]; then
   MODEL_DATA_MODE="online"
 else
   CACHE_KEY="$(sha256sum "$MODEL_DATA_AGGREGATOR" | cut -c1-16)"
-  echo "[build-vendor-pi] model-data cache hit: $CACHE_ROOT/$CACHE_KEY (sha256-verified; zero network)"
+  echo "[build-vendor-pi] model-data cache hit: $CACHE_ROOT/$CACHE_KEY (sha256-verified; model-data segment offline — npm ci above may still have fetched if the install tree was stale)"
   rm -rf "$MODEL_DATA_DIR"
   mkdir -p "$MODEL_DATA_DIR"
   find "$CACHE_ROOT/$CACHE_KEY" -maxdepth 1 -type f ! -name SHA256SUMS -exec cp -f {} "$MODEL_DATA_DIR"/ \;

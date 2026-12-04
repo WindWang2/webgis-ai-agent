@@ -747,8 +747,10 @@ def build_usage_fact_block(event: Any) -> Optional[dict[str, Any]]:
 def _handle_entry_appended(event: dict, session_id: str, cache_lookup: Optional[Callable], *, turn_stats: Optional[Callable[[], dict]] = None) -> Optional[str]:
     """vendor UsageEntry 追加事件（cache_warm 自 v1.7.0、扩展 appendUsage 自
     v1.8.0 起）——观测面：不入 SSE（用量是运营事实，不是会话内容），有界
-    结构化落盘 + 诊断计数；原始事件本体由 bridge drain 无差别写入 turn
-    evidence ring，持久事实经 continuation checkpoint 的 usage 块投影。
+    结构化落盘 + 诊断计数。台账入账与检查点刷新**不在本层**（review P1-1：
+    非流式 drain 不经 map_event_to_sse —— 两者统一收口在
+    ``continuation_checkpoint.observe_usage_event``，由 bridge 双循环挂点
+    调用）；原始事件本体由 bridge drain 无差别写入 turn evidence ring。
     """
     facts = build_usage_fact_block(event)
     if facts is None:
@@ -764,9 +766,6 @@ def _handle_entry_appended(event: dict, session_id: str, cache_lookup: Optional[
         "status": str(facts.get("status"))[:32],
         "kind": str(facts.get("kind"))[:32],
     })
-    from app.services.chat.pi_usage_ledger import observe_usage_event
-
-    observe_usage_event(session_id, event)
     return None
 
 

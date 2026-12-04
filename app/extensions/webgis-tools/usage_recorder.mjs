@@ -123,7 +123,9 @@ export function recordUsage(pi, record) {
       });
       status = "usage_recorded";
     } catch (err) {
-      // vendor notInitialized / stale ctx 断言（loader.ts:166-206）——降级不抛
+      // vendor notInitialized / stale ctx 断言（loader.ts:166-206）——降级不抛。
+      // 有意取舍：vendor 瞬态拒绝同样按 usageKey 记忆为终态 —— 防重放双计
+      // 优先于同 key 重试（重试应换新 usageKey 重新入账）。
       console.error(
         "[webgis-tools][usage-recorder] usage_recorder_unavailable: appendUsage rejected: " +
           boundedWord(String(err?.message ?? err), 100),

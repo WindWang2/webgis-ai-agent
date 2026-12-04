@@ -67,7 +67,10 @@ def _seed_model_data_cache(iso_root: Path, iso_vendor: Path) -> str:
     if not (src / "SHA256SUMS").is_file():
         return f"cache seed skipped: no host cache for key {key}"
     dst = iso_root / "vendor-build-cache" / "models" / key
-    shutil.copytree(src, dst)
+    try:
+        shutil.copytree(src, dst)
+    except OSError as exc:  # review P2-4：播种失败如实降级（在线路径），不炸 run
+        return f"cache seed failed ({type(exc).__name__}); fallback to online path"
     return f"cache seeded key {key}"
 
 

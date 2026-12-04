@@ -892,13 +892,14 @@ async def observe_usage_event(
     turn_id: str,
     event: Any,
 ) -> None:
-    """bridge drain 挂点：``entry_appended``（type=usage）→ 检查点 usage 刷新。
+    """bridge drain 挂点：``entry_appended``（type=usage）→ 台账入账 + 检查点刷新。
 
-    ADR-0326（goal P5 WP3）：vendor UsageEntry（cache_warm 自 v1.7.0、扩展
-    appendUsage 自 v1.8.0）→ 闭合词表事实进检查点 ``usage`` 块（进程内
-    台账已在 mapper 观测面入账，本层负责持久投影）。与 compaction 同款
-    never-raise；usage 事件低频（带外模型调用级，非 token 级），整档重建
-    成本与 compaction 消费同量级。
+    ADR-0326（goal P5 WP3；review P1-1 收口）：本函数是用量事件的**唯一宿主
+    挂点**（streaming / 非流式两个 drain 循环共用）—— 非流式循环不经
+    ``map_event_to_sse``，台账入账放 mapper 观测面会漏掉非流式 turn。幂等由
+    entry id 保证（台账环 + 下方检查点同 id 跳过），双循环/重放不双计。
+    与 compaction 同款 never-raise；usage 事件低频（带外模型调用级，非
+    token 级），整档重建成本与 compaction 消费同量级。
     """
     try:
         from app.services.chat.pi_event_mapper import build_usage_fact_block
@@ -912,6 +913,32 @@ async def observe_usage_event(
         return
     if facts is None:
         return
+    # 台账入账（进程内存观测面；review P1-1：单缝收口）。
+    try:
+        from app.services.chat.pi_usage_ledger import ledger_for_session
+
+        ledger_for_session(session_id).observe(facts)
+    except Exception:  # noqa: BLE001 — 记账绝不打断流
+        logger.debug(
+            "[continuation-checkpoint] usage ledger observe failed "
+            "session=%s turn=%s", session_id, turn_id, exc_info=True,
+        )
+    # 检查点刷新（review P2-2：同 entry id 已在档 → 跳过，重放不漂移
+    # sequence/checkpoint_id/fingerprint）。
+    try:
+        previous = await load_continuation_checkpoint(session_id)
+        prev_usage = previous.get("usage") if isinstance(previous, dict) else None
+        if (
+            isinstance(prev_usage, dict)
+            and prev_usage.get("entry_id")
+            and prev_usage.get("entry_id") == facts.get("entry_id")
+        ):
+            return
+    except Exception:  # noqa: BLE001 — 防御性幂等检查，失败按首次处理
+        logger.debug(
+            "[continuation-checkpoint] usage dedupe probe failed "
+            "session=%s turn=%s", session_id, turn_id, exc_info=True,
+        )
     await refresh_after_settle(
         session_id, turn_id, source="usage", usage=facts,
     )

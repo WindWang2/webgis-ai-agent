@@ -26,11 +26,11 @@
 - 因此：本波次交付 `recordUsage()`/`setupUsageRecorder()` 管道（能力探测/形状校验/幂等/永不抛错），供首个带外模型调用接入；**活数据路径** = vendor cache-warmer 的 `cache_warm` 条目（v1.7.0 起即随 `entry_appended` 到达）经宿主台账/检查点/runtime 全链入账 —— 管道非死代码。
 - 明确不做：在 `after_provider_response`/`message_end` 镜像主对话用量（双计，audit Q5 实证）；伪造「耗时」字段（UsageEntry 无该字段）。
 
-## D5：用量事件消费缝的位置
+## D5：用量事件消费缝的位置（review P1-1 修订）
 
-- 台账入账（进程内、同步）放 **mapper 观测面**（`_handle_entry_appended`）：drain 循环对每事件必经 `map_event_to_sse`，与既有 `_diag_stats` 观测先例同位；台账按 entry id 幂等，双路安全。
-- 检查点刷新（持久、异步）放 **bridge drain 挂点**（compaction `observe_compaction_event` 同款双站点）：需要 turn 上下文与 async，复用 `refresh_after_settle` never-raise 语义。
-- `continuation.last_usage` 在检查点缺席/受阻时回落进程内台账快照 —— 两级权威都缺席才给闭词表 reason（`usage_recorder_unavailable` / `no_usage_observed` / 检查点位置态），绝不伪造空用量。
+- **单一宿主挂点**：`continuation_checkpoint.observe_usage_event`（台账入账 + 检查点刷新），由 bridge **两个** drain 循环（streaming / 非流式）共同调用。初版把台账入账放在 mapper 观测面并断言「drain 循环对每事件必经 `map_event_to_sse`」—— 独立 review 实证该断言对**非流式 drain 为假**（非流式循环不调 mapper），已收口为单缝（bridge 两处挂点 → 同一 `observe_usage_event`）；mapper 的 `_handle_entry_appended` 保留 SSE 抑制 + 有界日志/诊断计数（仅 streaming 循环到达，纯观测）。
+- 幂等双层：台账按 entry id（进程环 ≤512）；检查点刷新前比对当前档 `usage.entry_id`，同 id 跳过（review P2-2：evidence ring 重放不漂移 sequence/checkpoint_id/fingerprint）。
+- `continuation.last_usage` 在检查点缺席/受阻时回落进程内台账快照 —— 出口共五种（事实块 / `usage_recorder_unavailable` / `no_usage_observed` / 检查点位置态 / `ledger_unavailable` 兜底），两级权威都缺席才给闭词表 reason，绝不伪造空用量。
 
 ## D6：`continuation.last_usage` 不触发 OpenAPI/契约快照重生成
 
