@@ -750,6 +750,10 @@ POST,/api/v1/storymap/export,session:write,N,Y
 POST,/api/v1/storymap/sessions/{session_id}/compile,session:write,N,N
 GET,/api/v1/storymap/sessions/{session_id}/spec,session:read,N,N
 POST,/api/v1/storymap/sessions/{session_id}/spec,session:write,N,N
+POST,/api/v1/support-transform/sessions/{session_id}/compare,gis:write,N,N
+POST,/api/v1/support-transform/sessions/{session_id}/execute,gis:write,N,N
+POST,/api/v1/support-transform/sessions/{session_id}/inspect,gis:write,N,N
+POST,/api/v1/support-transform/sessions/{session_id}/plan,gis:write,N,N
 POST,/api/v1/survey/create,gis:write,N,Y
 POST,/api/v1/survey/design/preview,gis:write,N,N
 POST,/api/v1/survey/frame,gis:write,N,N
