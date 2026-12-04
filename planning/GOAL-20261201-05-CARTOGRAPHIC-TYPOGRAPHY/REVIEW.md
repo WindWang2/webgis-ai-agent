@@ -83,5 +83,4 @@ demo glyph URL; offline determinism covers the fixed paper/SVG/PDF path.
 The reviewer re-confirmed SHIP on docs-only final SHA
 `ad79211fc31564ceda2c248ba2924ac1bd76654e`; code/tests/assets remained
 byte-identical to `fdf96ac99`. The CRLF P3 was then fixed in `0cfe313c0` and
-independently re-reviewed as **P3=0 / SHIP**. PR #2321 remains OPEN/MERGEABLE with
-the exact required title and `CI: not_waited`.
+independently re-reviewed as **P3=0 / SHIP**. The fix is on master; #2321 is merged.
