@@ -17,3 +17,4 @@
 | 11 | ruff 13 错误修复（11 F401 unused typing + 2 T201 print→stderr）；manifest 重生成字节稳定 | ruff All checks passed | 通过 | 两遍 pytest 子集 |
 | 12 | 新增 pytest 子集两遍：79 passed / 79 passed（一致）；含 golden 的扩展集 81 passed 零漂移；边界检查 46 文件无禁区命中、gitlink 未变、`git diff --check` 干净 | 两遍一致 | 通过 | 独立 review → PR |
 | 13 | 独立 review（subagent C）回收：**ACCEPT-AFTER-FIXES**（P0×0/P1×3/P2×2/P3×6）。P1-1 cube_window maxItems:4 漏搬 → `_OptStrList` 并入约束；P1-2 local_osm bbox 误砍字符串输入 → 新增 `BboxArg`（str|list 双栖）；P1-3 vendor 通道语义不可达 → `classify_retry_error_text` 增补 strict 词表 + chaos 补 vendor 通道断言；P2-1 补 8 别名等价用例（24 全覆盖）；P2-2 skipif 下移（闸① node-less 保持） | 三项 P1 dispatch/dump/分类实测复验；96 passed 两遍一致；ruff 全过；全量 pi_doctor 六域 PASS（85.3%/100%/true） | 通过 | 提交 + PR |
+| 14（完结） | rebase origin/master（无前移）→ push → PR #2359 创建（未合并不等 CI）。worktree 保留（含已构建 vendor）。验收清单 10/10 通过（见 PR body 与 BASELINE.md） | PR: https://github.com/WindWang2/webgis-ai-agent/pull/2359 | 完成 | 无（后续波次归属见 PR Out of Scope） |
