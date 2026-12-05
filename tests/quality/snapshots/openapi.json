@@ -6417,6 +6417,67 @@
     "title": "CommitRequest",
     "type": "object"
    },
+   "CompareBody": {
+    "properties": {
+     "allow_negative": {
+      "default": false,
+      "title": "Allow Negative",
+      "type": "boolean"
+     },
+     "quantile_classes": {
+      "default": 4,
+      "maximum": 5.0,
+      "minimum": 3.0,
+      "title": "Quantile Classes",
+      "type": "integer"
+     },
+     "source": {
+      "$ref": "#/components/schemas/_DataSlot"
+     },
+     "targets": {
+      "items": {
+       "$ref": "#/components/schemas/TargetVariant"
+      },
+      "maxItems": 4,
+      "minItems": 2,
+      "title": "Targets",
+      "type": "array"
+     },
+     "tolerance_m2": {
+      "default": 1e-06,
+      "exclusiveMinimum": 0.0,
+      "maximum": 1000.0,
+      "title": "Tolerance M2",
+      "type": "number"
+     },
+     "value_field": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Value Field",
+      "type": "string"
+     },
+     "value_semantics": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Value Semantics",
+      "type": "string"
+     },
+     "value_unit": {
+      "default": "",
+      "maxLength": 64,
+      "title": "Value Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "targets",
+     "value_field",
+     "value_semantics"
+    ],
+    "title": "CompareBody",
+    "type": "object"
+   },
    "ComponentPlacement": {
     "description": "自由布局放置（可选增强，向后兼容）。\n\n旧组件只有 ``position`` 六槽锚点；``placement`` 引入显式 typed 布局：\n- anchor 模式：等价旧语义（anchor = 七槽字面量），与 ``position`` 双写\n  保持一致，不新增第二种真相；\n- floating 模式：x/y 像素自由定位 + 可选 width/height/zIndex/collapsed，\n  服务拖拽/缩放后的持久化。缺省字段由渲染端兜底。",
     "properties": {
@@ -12971,25 +13032,6 @@
      }
     },
     "title": "ExchangeSelection",
-    "type": "object"
-   },
-   "ExecuteBody": {
-    "properties": {
-     "background": {
-      "default": true,
-      "title": "Background",
-      "type": "boolean"
-     },
-     "expected_revision": {
-      "minimum": 1.0,
-      "title": "Expected Revision",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "expected_revision"
-    ],
-    "title": "ExecuteBody",
     "type": "object"
    },
    "ExecuteIn": {
@@ -39031,6 +39073,25 @@
     "title": "TableArtifactResponse",
     "type": "object"
    },
+   "TargetVariant": {
+    "properties": {
+     "data": {
+      "$ref": "#/components/schemas/_DataSlot"
+     },
+     "name": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "data"
+    ],
+    "title": "TargetVariant",
+    "type": "object"
+   },
    "TaskCancelResponse": {
     "description": "DELETE /tasks/{task_id} 响应。",
     "examples": [
@@ -43453,6 +43514,31 @@
     "title": "WorkspaceSnapshotSummary",
     "type": "object"
    },
+   "_DataSlot": {
+    "description": "数据面载荷：内联 FC dict 或本会话 ref 串（二者择一）。",
+    "properties": {
+     "fc": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Fc"
+     },
+     "ref": {
+      "default": "",
+      "maxLength": 128,
+      "title": "Ref",
+      "type": "string"
+     }
+    },
+    "title": "_DataSlot",
+    "type": "object"
+   },
    "app__api__routes__bivariate_reliability_authoring__CommitBody": {
     "properties": {
      "client_mutation_id": {
@@ -43612,6 +43698,25 @@
     "title": "DescribeBody",
     "type": "object"
    },
+   "app__api__routes__data_fusion_authoring__ExecuteBody": {
+    "properties": {
+     "background": {
+      "default": true,
+      "title": "Background",
+      "type": "boolean"
+     },
+     "expected_revision": {
+      "minimum": 1.0,
+      "title": "Expected Revision",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "expected_revision"
+    ],
+    "title": "ExecuteBody",
+    "type": "object"
+   },
    "app__api__routes__data_fusion_authoring__PlanBody": {
     "properties": {
      "plan": {
@@ -43672,6 +43777,25 @@
      "source"
     ],
     "title": "DescribeBody",
+    "type": "object"
+   },
+   "app__api__routes__data_join_authoring__ExecuteBody": {
+    "properties": {
+     "background": {
+      "default": true,
+      "title": "Background",
+      "type": "boolean"
+     },
+     "expected_revision": {
+      "minimum": 1.0,
+      "title": "Expected Revision",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "expected_revision"
+    ],
+    "title": "ExecuteBody",
     "type": "object"
    },
    "app__api__routes__data_join_authoring__PlanBody": {
@@ -44210,6 +44334,179 @@
     "title": "ExportBody",
     "type": "object"
    },
+   "app__api__routes__support_transform__ExecuteBody": {
+    "properties": {
+     "allow_negative": {
+      "default": false,
+      "title": "Allow Negative",
+      "type": "boolean"
+     },
+     "confirm": {
+      "default": false,
+      "title": "Confirm",
+      "type": "boolean"
+     },
+     "plan_id": {
+      "default": "",
+      "maxLength": 128,
+      "title": "Plan Id",
+      "type": "string"
+     },
+     "rounding": {
+      "default": "none",
+      "maxLength": 32,
+      "title": "Rounding",
+      "type": "string"
+     },
+     "source": {
+      "$ref": "#/components/schemas/_DataSlot"
+     },
+     "target": {
+      "$ref": "#/components/schemas/_DataSlot"
+     },
+     "target_id_field": {
+      "default": "",
+      "maxLength": 128,
+      "title": "Target Id Field",
+      "type": "string"
+     },
+     "tolerance_m2": {
+      "default": 1e-06,
+      "exclusiveMinimum": 0.0,
+      "maximum": 1000.0,
+      "title": "Tolerance M2",
+      "type": "number"
+     },
+     "value_field": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Value Field",
+      "type": "string"
+     },
+     "value_semantics": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Value Semantics",
+      "type": "string"
+     },
+     "value_unit": {
+      "default": "",
+      "maxLength": 64,
+      "title": "Value Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "target",
+     "value_field",
+     "value_semantics"
+    ],
+    "title": "ExecuteBody",
+    "type": "object"
+   },
+   "app__api__routes__support_transform__InspectBody": {
+    "properties": {
+     "fields": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Fields",
+      "type": "array"
+     },
+     "source": {
+      "$ref": "#/components/schemas/_DataSlot"
+     },
+     "target": {
+      "$ref": "#/components/schemas/_DataSlot"
+     },
+     "value_field": {
+      "default": "",
+      "maxLength": 128,
+      "title": "Value Field",
+      "type": "string"
+     },
+     "value_semantics": {
+      "default": "",
+      "maxLength": 32,
+      "title": "Value Semantics",
+      "type": "string"
+     },
+     "value_unit": {
+      "default": "",
+      "maxLength": 64,
+      "title": "Value Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "target"
+    ],
+    "title": "InspectBody",
+    "type": "object"
+   },
+   "app__api__routes__support_transform__PlanBody": {
+    "properties": {
+     "allow_negative": {
+      "default": false,
+      "title": "Allow Negative",
+      "type": "boolean"
+     },
+     "rounding": {
+      "default": "none",
+      "maxLength": 32,
+      "title": "Rounding",
+      "type": "string"
+     },
+     "source": {
+      "$ref": "#/components/schemas/_DataSlot"
+     },
+     "target": {
+      "$ref": "#/components/schemas/_DataSlot"
+     },
+     "target_id_field": {
+      "default": "",
+      "maxLength": 128,
+      "title": "Target Id Field",
+      "type": "string"
+     },
+     "tolerance_m2": {
+      "default": 1e-06,
+      "exclusiveMinimum": 0.0,
+      "maximum": 1000.0,
+      "title": "Tolerance M2",
+      "type": "number"
+     },
+     "value_field": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Value Field",
+      "type": "string"
+     },
+     "value_semantics": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Value Semantics",
+      "type": "string"
+     },
+     "value_unit": {
+      "default": "",
+      "maxLength": 64,
+      "title": "Value Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "target",
+     "value_field",
+     "value_semantics"
+    ],
+    "title": "PlanBody",
+    "type": "object"
+   },
    "app__api__routes__thematic_authoring__CommitBody": {
     "properties": {
      "client_mutation_id": {
@@ -44320,6 +44617,25 @@
      }
     },
     "title": "SkillsListResponse",
+    "type": "object"
+   },
+   "app__schemas__coordinate_operations_schema__ExecuteBody": {
+    "properties": {
+     "background": {
+      "default": true,
+      "title": "Background",
+      "type": "boolean"
+     },
+     "expected_revision": {
+      "minimum": 1.0,
+      "title": "Expected Revision",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "expected_revision"
+    ],
+    "title": "ExecuteBody",
     "type": "object"
    },
    "app__schemas__coordinate_operations_schema__PlanBody": {
@@ -63818,7 +64134,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ExecuteBody"
+        "$ref": "#/components/schemas/app__schemas__coordinate_operations_schema__ExecuteBody"
        }
       }
      },
@@ -67330,7 +67646,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ExecuteBody"
+        "$ref": "#/components/schemas/app__api__routes__data_fusion_authoring__ExecuteBody"
        }
       }
      },
@@ -69448,7 +69764,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ExecuteBody"
+        "$ref": "#/components/schemas/app__api__routes__data_join_authoring__ExecuteBody"
        }
       }
      },
@@ -98537,6 +98853,314 @@
     "tags": [
      "StoryMap",
      "StoryMap"
+    ]
+   }
+  },
+  "/api/v1/support-transform/sessions/{session_id}/compare": {
+   "post": {
+    "description": "多支撑比较（描述性协议）：CompareReceipt 有界投影 + 每变体目标值\nFC（存 session ref）+ ≤8 行 per-target 预览 —— 无显著性检验/置信区间。",
+    "operationId": "compare_support_transforms_api_v1_support_transform_sessions__session_id__compare_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CompareBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Compare Support Transforms Api V1 Support Transform Sessions  Session Id  Compare Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Compare Support Transforms",
+    "tags": [
+     "统计支撑转换工作台",
+     "统计支撑转换工作台"
+    ]
+   }
+  },
+  "/api/v1/support-transform/sessions/{session_id}/execute": {
+   "post": {
+    "description": "两段式执行：confirm=False 只回计划投影；confirm=True 产出目标面\nFC（存 session ref）+ 回执投影 + 有界预览 —— FC 本体不进响应。",
+    "operationId": "execute_support_transform_api_v1_support_transform_sessions__session_id__execute_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/app__api__routes__support_transform__ExecuteBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Execute Support Transform Api V1 Support Transform Sessions  Session Id  Execute Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Execute Support Transform",
+    "tags": [
+     "统计支撑转换工作台",
+     "统计支撑转换工作台"
+    ]
+   }
+  },
+  "/api/v1/support-transform/sessions/{session_id}/inspect": {
+   "post": {
+    "description": "只读体检：合同草案 + 语义政策 + 资格裁决（零持久业务突变）。",
+    "operationId": "inspect_support_layers_api_v1_support_transform_sessions__session_id__inspect_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/app__api__routes__support_transform__InspectBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Inspect Support Layers Api V1 Support Transform Sessions  Session Id  Inspect Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Inspect Support Layers",
+    "tags": [
+     "统计支撑转换工作台",
+     "统计支撑转换工作台"
+    ]
+   }
+  },
+  "/api/v1/support-transform/sessions/{session_id}/plan": {
+   "post": {
+    "description": "计划预览（零写入）：有界投影 + refusals；绝不返回权重表本体。",
+    "operationId": "plan_support_transform_api_v1_support_transform_sessions__session_id__plan_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/app__api__routes__support_transform__PlanBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Plan Support Transform Api V1 Support Transform Sessions  Session Id  Plan Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Plan Support Transform",
+    "tags": [
+     "统计支撑转换工作台",
+     "统计支撑转换工作台"
     ]
    }
   },

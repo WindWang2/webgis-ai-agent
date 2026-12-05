@@ -113,6 +113,9 @@ DOMAIN_RULES: dict[str, tuple[str, str] | str] = {
     "diagram-symbols": ("gis:read", "gis:write"),
     # G19 类型化字段计算：与准备域同族（会话内数据面读写 + 会话所有权检查）
     "field-compute": ("gis:read", "gis:write"),
+    # GOAL-20261128-02 统计支撑转换：会话内面→面面积插值。四个 POST 都走
+    # require_owned_session，数据面读写与 field-compute 同族。
+    "support-transform": ("gis:read", "gis:write"),
     "explorer": ("gis:read", "gis:write"),
     "export": ("gis:read", "gis:write"),
     # 批量图册发布（C15）：与 export 同域语义（地图制图产物读写）

@@ -142,6 +142,9 @@ _TOOL_MODULES = [
     ("app.tools.semantic_tools", "register_semantic_tools"),
     ("app.tools.flow_tools", "register_flow_tools"),
     ("app.tools.dasymetric_tools", "register_dasymetric_tools"),
+    # GOAL-20261128-02：统计支撑转换工具面（inspect/plan/execute/compare；
+    # 执行真相=support_transform service，与 REST/UI 同实现零分叉）
+    ("app.tools.support_transform_tools", "register_support_transform_tools"),
     ("app.tools.geocompute_tools", "register_geocompute_tools"),
     # science-v5 W8：物候/时空立方体/时间异常工具面（独立模块防并发冲突）
     ("app.tools.science_temporal_tools", "register_science_temporal_tools"),

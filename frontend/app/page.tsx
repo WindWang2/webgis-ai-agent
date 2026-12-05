@@ -71,6 +71,8 @@ const LinkedExplorationMount = dynamic(() => import('@/components/linked-explora
 const CoordinateOperationsPanel = dynamic(() => import('@/components/sidebar/coordinate-operations/coordinate-operations-panel').then(m => ({ default: m.CoordinateOperationsPanel })), { ssr: false });
 // 方法实验工作台（检视→计划→运行→比较→采纳，自持开关态挂载面）
 const MethodExperimentPanel = dynamic(() => import('@/components/method-experiment/experiment-panel'), { ssr: false });
+// 统计支撑转换工作台（体检→计划→两段式执行→MAUP 比较，自持开关态挂载面）
+const SupportTransformPanel = dynamic(() => import('@/components/support-transform/support-transform-panel'), { ssr: false });
 // G44：业务字段合同工作台（声明/评估/激活/批量填值）——与 DataJoinPanel 同款挂载
 const FieldContractsPanel = dynamic(() => import('@/components/sidebar/field-contracts/field-contracts-panel').then(m => ({ default: m.FieldContractsPanel })), { ssr: false });
 // 多源实体融合工作台（data-fusion-authoring）——与 DataJoinPanel 同款挂载
@@ -606,6 +608,7 @@ export default function Home() {
       <LinkedExplorationMount sessionId={sessionId} ownerToken={activeSessionToken} />
         <CoordinateOperationsPanel sessionId={sessionId} ownerToken={activeSessionToken} />
       <MethodExperimentPanel sessionId={sessionId} ownerToken={activeSessionToken} />
+      <SupportTransformPanel sessionId={sessionId} ownerToken={activeSessionToken} />
       <FieldContractsPanel sessionId={sessionId} ownerToken={activeSessionToken} />
       <DataFusionPanel sessionId={sessionId} ownerToken={activeSessionToken} />
 

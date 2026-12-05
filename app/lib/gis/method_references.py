@@ -229,6 +229,14 @@ METHOD_REFERENCES: dict[str, MethodReference] = {
             "Dijkstra, E. W. (1959). A Note on Two Problems in Connexion with "
             "Graphs. Numerische Mathematik, 1, 269–271.",
         ),
+        # ── 面插值（GOAL-20261128-02 统计支撑转换）────────────────────
+        MethodReference(
+            "tobler1979",
+            "Areal interpolation / pycnophylactic smoothing (support change)",
+            "Tobler, W. R. (1979). Smooth Pycnophylactic Interpolation for "
+            "Geographical Regions. Journal of the American Statistical "
+            "Association, 74(367), 519–530.",
+        ),
         # ── 地形/成本面（Goal 07 Science V6）──────────────────────────
         MethodReference(
             "tobler1993",

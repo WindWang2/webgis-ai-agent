@@ -5,7 +5,7 @@
 > 各域包 `PARAMETER_CONTRACTS`（参数契约）。
 > 再生成：`python scripts/gen_science_catalog.py`。
 
-统计：174 能力 · 255 算法 · 129 参数契约。
+统计：205 能力 · 269 算法 · 131 参数契约。
 
 ## `accessibility` — 网络可达性
 
@@ -51,6 +51,12 @@
   - 局限：输出是 source∩control 碎片面 —— 源边界不再出现（渲染按碎片值分级）；控制层未覆盖的源面整面保值（no_ancillary_coverage），不参与密度表达；控制密度均质假设是方法上界：真实人口密度在控制分区内仍有亚片区差异
   - 资源包络：128B/要素
   - 取消：none
+  - 数值容差：rtol=1e-06，atol=1e-06
+- **`interpolation.support_transform`** 统计支撑转换（面→面面积插值）（`native`·成熟度 已验证，契约: `support_transform_execute`，出处: `tobler1979`）
+  - 假设：目标层必须是互斥真分区：任一两两相交面积 > tolerance_m2 → overlap_target 结构化拒绝（边界接触面积≈0 不算重叠）；权重 = ∩面积/源面积（Tobler 面积插值）：源面内部密度均质是方法上界，输出是估计而非观测（estimate=true 恒在 metadata）；只作用于面积可加语义（extensive/count）；率 = 分子、分母各自面积转换后逐目标相除（绝不直接面积加权率值）
+  - 局限：v1 支撑范围：单 UTM 带（经度跨度 >6°）与极区（|lat|>84°）→ extent_unsupported 诚实拒绝，不做跨带/极区近似；地理输入经 to_utm_gdf 自动投影后执行；跨带自动 UTM 的投影失真记入回执 lineage.area_crs 披露；目标层未覆盖的源区域全部进残差账本（residual），绝不强行守恒；源未覆盖的目标标记 no_source_coverage
+  - 资源包络：96B/要素，对预算 5000000，要素硬上限 20000
+  - 取消：chunk_boundary
   - 数值容差：rtol=1e-06，atol=1e-06
 
 ## `band_math` — 波段/栅格代数
@@ -112,6 +118,14 @@ x 与 W·y 的空间共变（Wartenberg 1985；共位相关非因果）。
 - **`cartography.scale.inspect`** Multiscale inspect（`native`·成熟度 —）
   - 假设：Scale representation uses source evidence and preserves original-source statistical semantics
   - 局限：Presentation operation, not an analysis artifact producer; apply requires session state and lifecycle CAS
+
+## `cartography_scale_portrayal_apply` — 多尺度表达策略应用
+
+G27 尺度表达策略的受控写入面：经预览确认的 scale portrayal 策略局部应用（apply，走既有 MapSpec CAS/undo 写路径）。
+
+## `cartography_scale_portrayal_inspect` — 多尺度表达检查（只读）
+
+G27 尺度表达策略的只读检查面：图层当前有效尺度/档位/隐藏原因/用户覆盖与 typed 诊断披露（inspect，不写 MapSpec）。
 
 ## `cartography_scale_preview` — 多尺度表达计划预览
 
@@ -182,6 +196,14 @@ x 与 W·y 的空间共变（Wartenberg 1985；共位相关非因果）。
   - 局限：<3 个非共线要素的组/集合退化为 Point/LineString —— 诚实拒绝不产出假多边形；度空间共线的点在 UTM 投影后可变成极薄三角形（投影非仿射），不保证仍失败
   - 资源包络：256B/要素
 
+## `coordinate_operations` — 可审阅坐标操作与派生重投影
+
+已确认源 CRS 矢量的坐标操作作者面：服务器签发候选（含不可执行项与格网原因）、锁定冻结操作与环境证据、有界预览、durable 全量派生重投影（all-or-nothing）产出带 target CRS 的完整成果与独立 WGS84 显示副本。
+
+- **`coordinate.operations.reproject`** 可审阅坐标操作派生重投影（`native`·成熟度 —）
+  - 假设：源 CRS 由载体权威元数据确认；操作/环境在计划中冻结
+  - 局限：静态 2D 核心（Z 仅原值保留）；无格网环境高精度操作不可执行
+
 ## `cost_distance_analysis` — 累积成本面
 
 摩擦面上的最小累积通行成本（8 邻接 Dijkstra，Tobler 摩擦面语义）；可达性/廊道/设施覆盖分析的栅格输入。
@@ -217,6 +239,18 @@ x 与 W·y 的空间共变（Wartenberg 1985；共位相关非因果）。
   - 假设：绑定契约：每个候选工具已在 ToolRegistry 注册，且其描述符显式声明本能力（conformance 节点逐能力钉住，漂移即红）
   - 局限：能力语义 planned：算法级参数契约/科学元数据尚未建立；planned 能力不进入分析派发（resolver 对非 native 能力 unavailable）
 
+## `data_fusion_authoring` — 多源实体融合
+
+多来源同一地理实体的可证明融合作者面：来源资格卡、融合预览（只读不合并）、ID/空间/名称三通道 blocking 匹配与证据评分、歧义保护、字段/几何冲突审阅（CAS 决定+人工锁定）、受权 commit 产出不可变融合数据集版本（provenance/质量报告/许可署名随附）、来源刷新影响面与锁定继承。
+
+## `data_join_authoring` — 数据关联与空间富集
+
+两源关联作者面：属性键/空间点面关联计划（键变换、基数与空值政策、字段映射、聚合），全量键/基数/未匹配诊断，durable 执行产出完整派生表/富集图层（GeoJSON/行集+ DataObject 收据）。
+
+- **`data.join.authoring`** 两源数据关联与空间富集（`native`·成熟度 —）
+  - 假设：两源在行/对/输出预算内；键/空间谓词与基数政策显式声明
+  - 局限：本版仅属性键 + 点×面；null/missing 双侧永不匹配
+
 ## `data_preparation` — 数据集准备
 
 多源空间数据自动准备：字段提案/计划执行/语义绑定（inspect→propose→validate→prepare→bind，只读检视+受控写入）。
@@ -240,6 +274,14 @@ x 与 W·y 的空间共变（Wartenberg 1985；共位相关非因果）。
 - **`data.ingest.pipeline`** 会话数据摄入管线（`native`·成熟度 —）
   - 假设：内容指纹去重可重复触发（同载荷幂等返回既有 ref）
   - 局限：内联载荷 ≤8MB；更大文件走 POST /upload 通道
+
+## `dataset_ingestion` — 导入批次提交
+
+staged 导入批次提交为多容器图层与表格（import_batch_commit）。
+
+## `dataset_preparation` — 导入计划与批次预览
+
+staged 多文件导入的计划配置与批次预览（import_plan_configure/import_batch_preview）。
 
 ## `dataset_profiling_quality` — 数据画像与质量
 
@@ -281,6 +323,14 @@ VCA 顶点成分分析端元提取（Nascimento & Dias 2005 的简化确定性�
   - 假设：纯像元假设——恢复端元 = 原始像元光谱；随机投影固定 seed；SVD 降维（均值正交补取前 m−1 维）+ 逐顶点随机投影选择；末顶点用已选顶点仿射包法向（带符号极值距离比较）
   - 局限：EXPERIMENTAL：论文完整实现的简化确定性变体（披露），结果需人工核验；守卫：2 ≤ n_endmembers < n_bands（降维到 m−1 维的实现约定）；无纯像元的场景（强混合）恢复端元为近似（凸包顶点，非真实端元）
 
+## `evidence_map_brief` — 证据化地图简报
+
+会话分析产出的证据化简报面：从真实产物生成可编辑草稿（每个数值绑定来源/字段/口径）、指标证据核对、块级编辑与锁定、发布预检、不可变冻结版本与私有离线交付（G11/ADR-0298）。
+
+- **`platform.evidence_map_brief`** 证据化地图简报（工具面绑定契约，G11/ADR-0298）（`native`·成熟度 —）
+  - 假设：绑定契约：每个候选工具已在 ToolRegistry 注册，且其描述符显式声明本能力（conformance 节点逐能力钉住，漂移即红）
+  - 局限：能力语义 planned：算法级参数契约/科学元数据尚未建立；planned 能力不进入分析派发（resolver 对非 native 能力 unavailable）
+
 ## `external_route_planning` — 外部路径规划
 
 经外部服务商（高德/百度）API 的点对点路径规划（驾车/步行/骑行/公交），返回距离、耗时与路线坐标；依赖服务商 API Key。
@@ -297,11 +347,35 @@ N 源（2..4）有界左深链式联邦查询：属性/空间连接与聚合逐�
   - 假设：左深链计划；半连接右表约减在预算内
   - 局限：逐跳预算 fail-fast；绝不拉全量大表
 
+## `field_compute` — 类型化字段计算
+
+安全表达式类型化字段计算：函数目录、预览与完整派生、成果回读（field_compute_catalog/preview/apply/result 工具）。
+
+## `frame_product_bind` — 多画幅产品绑定
+
+把会话数据绑定为多画幅产品：画幅身份登记（layout.frames）+产品契约（frame_product）+ 跨画幅共享分级（真实数据并集只算一次；frame_product_bind/unbind）。
+
+## `frame_product_plan` — 多画幅产品计划
+
+从真实数据桶/类别值/字段推导多画幅（小倍数）帧计划（只读；frame_product_plan）。
+
+## `frame_product_status` — 多画幅产品状态
+
+多画幅产品 refs-only 状态与逐画幅终验摘要（frame_product_status）。
+
+## `frame_product_unbind` — 多画幅产品解绑
+
+解绑多画幅产品语义（frame_product_unbind）。
+
+## `frame_product_update` — 多画幅产品更新
+
+多画幅产品键级增量更新（frame_product_update）。
+
 ## `general_g` — Getis-Ord General G
 
 全局高值聚集检验（非负值；高值/低值聚集判别）。
 
-- **`stats.general_g`** Getis-Ord General G（全局高值聚集）（`native`·成熟度 已验证，契约: `general_g_analysis`，出处: `ord_getis1995`）
+- **`stats.general_g`** Getis-Ord General G（全局高值聚集）（`native`·成熟度 已验证，契约: `general_g_analysis`，出处: `getis_ord1992`）
   - 假设：G=Σ_{i≠j} w_ij·x_i·x_j / Σ_{i≠j} x_i·x_j，二值距离阈值权重；值必须非负（计数/强度语义）；负值拒绝；距离阈值缺省按 8 近邻平均距离自动（E-7 规则）
   - 局限：G 显著偏低=低值聚集（clustered-low），不是『高值聚集』的镜像陈述；G 只检验高值聚集，不能定位热点（定位用 hotspot_analysis/h3_lisa）；非负约束使 General G 不适用于中心化/标准化变量
 
@@ -579,6 +653,14 @@ KDE 连续密度面/等值线（定量密度表达）。
   - 取消：none
   - 数值容差：rtol=1e-09，atol=1e-09
 
+## `linked_exploration` — 多图联合筛选与持久探索视图
+
+围绕单一授权矢量源的多图联合探索：分类/数值区间条件组合求值（条件间 AND、同控件内 typed 值 OR）、facet 口径统计、服务端完整集合句柄、命名持久视图（源锚校验/CAS）与三格式冻结导出（Pi 与 UI 同一服务面）。
+
+- **`data.linked_exploration.preview`** 联动探索冻结源条件预览（`native`·成熟度 —）
+  - 假设：同一冻结源（ref/revision/fingerprint）；ChartSpec 与 typed conditions 校验通过；类别/范围条件按 AND 求交；facet 排除本图条件，full 应用全部条件
+  - 局限：只返回有界 JSON 统计、源锚点与可选 selection handle，不生成持久 stats_table 产物；不替代探索视图创建、应用、表格分页或导出工具；范围图仅支持 count
+
 ## `local_data_query` — 本地数据目录与查询
 
 本地化数据资产的目录检视与要素/统计查询：本地 OSM 主题要素（道路/建筑/水系等）、统计年鉴与县域面板指标、高德 POI 库可用性总览。
@@ -666,6 +748,10 @@ Mantel 检验（1967）——空间距离矩阵与时间距离矩阵的相关（
 - **`platform.map_export_publishing`** 地图导出发布（工具面绑定契约）（`native`·成熟度 —）
   - 假设：绑定契约：每个候选工具已在 ToolRegistry 注册，且其描述符显式声明本能力（conformance 节点逐能力钉住，漂移即红）
   - 局限：能力语义 planned：算法级参数契约/科学元数据尚未建立；planned 能力不进入分析派发（resolver 对非 native 能力 unavailable）
+
+## `map_label_authoring` — 要素级标注人工控制
+
+要素级标注覆写/固定/移位/文字/恢复自动的检视与授权（webgis_label_inspect/webgis_label_author）。
 
 ## `map_viewport_control` — 地图视口控制
 
@@ -893,11 +979,15 @@ G/F/J 距离函数（Diggle 1983 / van Lieshout–Baddeley 1996）——最近�
 
 ## `point_profile` — 数据画像
 
-点数/几何/字段画像（不产出新数据，产出元数据）。
+点数/几何/字段画像（元数据随点要素集引用传递，不复制或新建几何）。
 
 - **`profile.spatial.stats`** 空间数据画像（`native`·成熟度 已验证）
   - 假设：画像为描述性统计（计数/几何/字段元数据），不产出新几何
   - 局限：字段类型推断是启发式（数值/类别判定规则披露于工具层）
+
+## `project_source_version_inventory` — 项目源版本盘点
+
+检查项目数据源版本变化（webgis_check_project_source_updates）。
 
 ## `proximity_buffer` — 邻近缓冲
 
@@ -987,6 +1077,42 @@ DEM/遥感栅格获取。
 - **`stats.rate_smoothing`** 经验贝叶斯率平滑（Marshall 1991 MOM）（`native`·成熟度 已验证，契约: `rate_smoothing_analysis`，出处: `marshall1991`）
   - 假设：分子=观测计数、分母=风险人口；原始率 r_i=C_i/P_i；先验均值/方差用矩估计（MOM，Marshall 1991）：假设计数近似 Poisson；weights_scheme 给定时先验来自邻居（不含自身）的人口加权矩（局部 EB）；缺省全局 EB
   - 局限：MOM 先验假设 Poisson 计数——小计数/超散布数据下收缩失真；零人口区不产率值（类型化排除并披露），不是 0；孤岛（无有效邻居）保留原始率并披露；极端收缩不等于因果调整
+
+## `refresh_atomic_adoption` — 刷新原子采纳
+
+原子采纳刷新候选（webgis_adopt_project_data_refresh）。
+
+## `refresh_candidate_discard` — 刷新候选丢弃
+
+丢弃刷新候选（webgis_discard_project_data_refresh）。
+
+## `refresh_candidate_execution` — 刷新候选执行
+
+隔离执行刷新候选（webgis_execute_project_data_refresh）。
+
+## `refresh_impact_explanation` — 过期地图解释
+
+解释地图产品相对新数据版本的过期原因（webgis_explain_stale_map_product）。
+
+## `refresh_impact_preview` — 刷新影响预览
+
+增量刷新影响预览（webgis_preview_project_data_refresh）。
+
+## `refresh_status_query` — 刷新状态查询
+
+项目刷新状态查询（webgis_project_refresh_status）。
+
+## `refresh_version_rollback` — 刷新版本回退
+
+回退到采纳前数据版本（webgis_rollback_project_data_refresh）。
+
+## `region_events` — 区域时空事件
+
+区域 enter/exit/cross/dwell 事件决策表，推断区间诚实标注（trajectory_build 给定 regions_ref 时内联）。
+
+- **`moving_object.region_events`** 区域时空事件（`native`·成熟度 已验证）
+  - 假设：inside 谓词按边界规则 closed/open 判定（covers/contains），结果内披露；enter/exit 时刻只给相邻观测构成推断区间（inferred=true）；绝不伪造精确时刻；两端均在区域外的观测段若穿越区域 → cross（只给区间）
+  - 局限：全发生在两个观测之间的多次进出不可分辨（采样假设，披露）；观测谓词失败按 unknown 计数，状态保留至下一可判定修复
 
 ## `regression_kriging` — 回归克里金
 
@@ -1170,19 +1296,19 @@ SAR 地形效应校正：RTC gamma 平坦化（Small 2011，γ_flat=σ⁰·cosθ
 - **`network.isochrone`** 网络等时圈（`native`·成熟度 实验）
   - 假设：外部高德路径规划 API 沿路网采样近似等时圈；mode 速度表：walking 80 / cycling 250 / driving 667 / transit 417 m/min
   - 局限：依赖外部 AMAP_API_KEY 与服务商可用性（结果含 fetched_at 戳）；本地路网等时圈用 network.service_area.multi（network_service_area / isochrone_network）；等时圈形态由服务商语义决定，与本地路网构图结果可不同
-- **`network.service_coverage.consistency`** 多方案路网服务覆盖一致性（`native`·成熟度 已验证，契约: `network_service_coverage_consistency`）
-  - 假设：比较对象 = 各方案 Dijkstra 可达的**覆盖边集**（Jaccard），不是地表覆盖面积比；边集相等 ⇔ consistency=1；边权量纲由 cost_unit 声明：米制 = 平面几何长度；时间制 = 显式 travel_time_s/duration_s/cost_s（要素级按段长占比分摊，多段线不重复计总时间）或 speed_mps 换算；时间模式缺真实时间成本 → typed TIME_COST_NOT_EVALUATED，绝不以几何长度冒充秒（秒 ≠ 米）
-  - 局限：设施点按最近节点欧氏吸附；不可达设施与吸附失败分别计数披露，不把无覆盖悄悄当零差异；不建模转向惩罚/拥堵；需要转向成本应改用 service_area 族并披露；方案两两比较 O(k²)：方案数受 MAX_SCHEMES 上界约束，超限 typed 拒绝
 - **`network.service_area.simple`** 简化服务区（速度表缓冲）（`native`·成熟度 实验）
   - 假设：距离 = 速度表[mode] × travel_time_min 的直线（欧氏）缓冲：walking 5 / cycling 15 / driving 40 km/h；不做路网构图、不解析拓扑 —— 输出是设施点的等距圆，非沿路可达范围
   - 局限：接近性代理（proxy）：速度表×时间的直线（欧氏）缓冲，忽略路网拓扑/单行线/障碍/河流分隔，实际路网可达范围可显著小于缓冲圈；跨水系/高架隔断的区域会严重高估覆盖（用 network.isochrone / network.service_area.multi 做真实路网等时圈）；速度为模式级常数，不含拥堵与路况
   - 回退：`network.isochrone`→proxy
 - **`network.service_area.multi`** 多断点服务区（`native`·成熟度 已验证，契约: `network_service_area`，出处: `dijkstra1959`）
-  - 假设：有向图 Dijkstra 可达集（respect 单行线/障碍），逐 break 分类可达边并按剩余预算截断部分边（#618-20）；break 单位 minutes/meters/seconds（km 为米别名）；minutes 断点按墙钟时间换算（#618-20/#706）；边界多边形 = 可达边在局部 UTM 的固定米半径缓冲并集（GIS-08/09，不桥接不可达缝隙）
+  - 假设：有向图 Dijkstra 可达集（respect 单行线/障碍），逐 break 分类可达边并按剩余预算截断部分边（#618-20）；工具契约 break 单位为分钟（工具 schema 未暴露 break_unit）；底层 engine 另支持 meters/seconds/km（km 按千米值换算为米）；边界多边形 = 可达边在局部 UTM 的固定米半径缓冲并集（GIS-08/09，不桥接不可达缝隙）
   - 局限：等时圈多边形是可达路网的 150 m 平滑缓冲包络，不是精确步行/车行边界；设施捕捉节点不在图内时该设施不产出服务区，id 在结果 summary.unreachable_facility_ids 中披露；无投影（极区）退化为纬度校正的点缓冲 fallback（GIS-08）
 - **`network.isochrone.local`** 本地路网等时圈（`native`·成熟度 已验证）
   - 假设：输入路网线要素（调用方提供）建无向 MultiGraph，按 mode 速度×时间预算做 Dijkstra 可达集；边长在局部 UTM 度量（to_utm_gdf 自动投影，GIS-02 同源语义）；设施投影到最近边后从两端点种子；mode 速度表：walking 80 / cycling 250 / driving 667 / transit 417 m/min
   - 局限：无向图语义：单行线/转向限制不生效（需有向语义用 network.service_area.multi）；单一时间断点（travel_time），不支持多 break 嵌套输出；路网数据需调用方提供；空路网返回结构化失败（不静默空圈）
+- **`network.service_coverage.consistency`** 多方案路网服务覆盖一致性（`native`·成熟度 已验证，契约: `network_service_coverage_consistency`）
+  - 假设：比较对象 = 各方案 Dijkstra 可达的**覆盖边集**（Jaccard），不是地表覆盖面积比；边集相等 ⇔ consistency=1；边权量纲由 cost_unit 声明：米制 = 平面几何长度；时间制 = 显式 travel_time_s/duration_s/cost_s（要素级按段长占比分摊，多段线不重复计总时间）或 speed_mps 换算；时间模式缺真实时间成本 → typed TIME_COST_NOT_EVALUATED，绝不以几何长度冒充秒（秒 ≠ 米）
+  - 局限：设施点按最近节点欧氏吸附；不可达设施与吸附失败分别计数披露，不把无覆盖悄悄当零差异；不建模转向惩罚/拥堵；需要转向成本应改用 service_area 族并披露；方案两两比较 O(k²)：方案数受 MAX_SCHEMES 上界约束，超限 typed 拒绝
 
 ## `shortest_path` — 最短路径
 
@@ -1207,6 +1333,17 @@ Knox 时空交互检验（1964）——事件在空间与时间上是否同时�
 - **`point_pattern.space_time_k`** 时空 K 函数 K_st(r,t)（`native`·成熟度 已验证，契约: `space_time_k_analysis`，出处: `diggle1995`, `ripley1976`）
   - 假设：K_st(r,t)=|W|·T/(n(n−1))·Σ_{i≠j} I(d≤r)I(|Δt|≤t)/w_ij（有序对双向计入；w_ij 与单变量 K 同款各向同性校正）；独立零假设参考 K_st=πr²·2t（K_s=πr² 与 K_t=2t 之积）；显著性：时间标签置换（固定种子 42），sup(K_st−ref) 单侧 greater
   - 局限：时间维无边缘校正：观测窗端点附近 Δt 分布被截断，结论对窗长敏感（meta 中 temporal_edge_note 披露）；O(n²) 成对统计：空间对稀疏化 + 配对预算先估后分配，上限 2 万点；p 值分辨率 1/(permutations+1)，上限 499
+
+## `spatial_clustering` — 空间聚类
+
+纯空间维聚类（K-Means / DBSCAN；spatial_cluster 工具），返回逐要素簇标签；稳定性/轮廓系数评价走方法实验引擎。
+
+- **`spatial.cluster.dbscan`** DBSCAN 密度空间聚类（`native`·成熟度 已验证）
+  - 假设：密度可达定义簇（eps 半径内 ≥ min_samples 邻居为核心点）；eps 单位为米（metric 投影坐标上的真实距离）
+  - 局限：eps/min_samples 过严 → 高噪声占比（诚实披露，非错误）；密度差异大的数据单全局 eps 不适应（ST-DBSCAN/分层变体另行评估）
+- **`spatial.cluster.kmeans`** K-Means 空间聚类（`native`·成熟度 已验证）
+  - 假设：欧氏距离下的球形等方差簇假设（非凸簇形状不保证）；必须显式给定 k（无自动选 k）
+  - 局限：k 过大 → 过分割；k 过小 → 异质簇合并；value_field 参与时值维缩放由 value_weight 控制（默认等权保守）
 
 ## `spatial_interaction` — 空间相互作用
 
@@ -1389,6 +1526,26 @@ FCLS 全约束最小二乘线性光谱解混（Heinz & Chang 2001；逐像元 mi
 - **`remote.linear_unmixing`** 线性光谱解混（FCLS 全约束最小二乘）（`native`·成熟度 已验证，契约: `linear_unmixing_analysis`，出处: `heinz_chang2001`）
   - 假设：线性混合模型 f = E·x + ε；逐像元 min‖Ex−f‖² s.t. x≥0, Σx=1；端元矩阵 E（k 波段 × m 端元）逐波段对齐且列满秩（秩亏拒绝）；单纯形内部像元走和一约束闭式解（精确）；负分量像元走 δ-增广 NNLS（δ=1e6 归一尺度，和一违背 ~O(1/δ)，计数披露）
   - 局限：仅线性混合模型——非线性混合（intimate mixing/多层散射）不适用；端元由调用方提供（可接 remote.endmember_vca 输出）；端元质量决定丰度质量，本算法不校验端元的物理合理性；n_bands·H·W ≤ 16M 像元总量（无流式实现）；欠定 m>k 被秩亏守卫拒绝
+
+## `survey_sampling` — 概率抽样调查
+
+概率抽样调查与专题图精度核查：从分类栅格建冻结抽样框（等面积核查），分层 SRS 设计（Olofsson 2014），可复现选样（纳入概率/权重/预抽替补），独立参考标签调查（盲标/状态机/CAS），设计一致估计（加权误差矩阵、OA/UA/PA、类别面积与 95% CI）。
+
+- **`survey.design_preview`** 抽样设计预览与样本量（`native`·成熟度 已验证，契约: `survey_design`，出处: `olofsson2014`）
+  - 假设：分层简单随机（不放回）；层=地图类；目标 SE 反推总量（Eq.13 口径）：n=(Σ W_h S_h / S)²，S_h=√(v̄_h(1−v̄_h))，v̄_h 缺省 0.5 保守；每层硬下限 2（方差可估必要条件）；建议 30（正态近似）
+  - 局限：预览无副作用；预算/可达性由用户提供或显式默认；稀有类不跳过（等额保底；goal 硬约束）
+  - 资源包络：8B/要素，要素硬上限 64
+  - 取消：none
+- **`survey.frame_build`** 概率抽样框构建（`native`·成熟度 已验证，出处: `olofsson2014`）
+  - 假设：分类栅格值域=类别字典（整数类别编码）；抽样单元=有效像元（NoData/掩膜外排除并披露）；像元测地面积跨框相对变化≤容差（默认 1%）才允许面积权
+  - 局限：经纬度/Web Mercator 网格面积随纬度变化 → typed 拒绝，要求等面积 CRS 重投影（禁止像元数直接当面积）；框单元总量预算 2×10⁷（uint32 索引内存保护）；空类别（零有效像元）拒绝建框——空层无法支撑总体推断
+  - 资源包络：4B/要素，要素硬上限 20000000
+  - 取消：chunk_boundary
+- **`survey.stratified_estimate`** 设计一致精度与面积估计（`native`·成熟度 已验证，出处: `olofsson2014`）
+  - 假设：层内 SRS 不放回；参考标签独立于预测（盲标默认）；加权误差矩阵 p̂_hj = W_h·n_hj/n_h；层=地图类 ⇒ 行和已知；UA_i=q_i 无分母抽样误差；PA_j/面积用 δ 方法线性化
+  - 局限：n_h<2 层方差不可估（evaluable=false 披露，不伪造 CI）；任一层零响应 ⇒ 总体级指标全部不可估（not_evaluated）；CI 允许越界 [0,1]：原始区间+裁剪副本同时披露
+  - 资源包络：8B/要素，要素硬上限 4096
+  - 取消：none
 
 ## `tasseled_cap_transformation` — Tasseled Cap 冠层变换
 
@@ -1667,7 +1824,7 @@ Priority-Flood 填洼（Barnes 2014，epsilon 单调变体）、D∞ 多向流�
   - 资源包络：32B/像元，像元硬上限 50000000
   - 取消：chunk_boundary
   - 数值容差：rtol=1e-06，atol=1e-09
-- **`terrain.dinf_flow`** D∞ 多向流（`native`·成熟度 已验证，契约: `dinf_analysis`，出处: `ocallaghan_mark1984`）
+- **`terrain.dinf_flow`** D∞ 多向流（`native`·成熟度 已验证，契约: `dinf_analysis`，出处: `tarboton1997`）
   - 假设：8 三角面平面梯度最陡下降（Tarboton 1997）；角度弧度 ∈ [0,2π)，x=东 y=北；汇流按面内角度比例分流到两下游邻域；拓扑序（高程降序）累积；平地/洼地 → 角度 -1 哨兵；nodata → NaN；函数内不填洼
   - 局限：D∞ 不消解格网平行流向偏差的极端情形（面离散 45°）；推荐组合 fill_depressions(epsilon>0) 先行获得单调可排面；缺角邻域的面跳过（边缘只用可得邻域）
   - 资源包络：40B/像元，像元硬上限 50000000
@@ -1791,7 +1948,7 @@ DEM 视域：观察点视线遮挡布尔掩膜、可见比例与可见面积（�
   - 取消：none
   - 数值容差：rtol=1e-06，atol=1e-09
 - **`terrain.spi`** 水流功率指数 SPI（`native`·成熟度 已验证，契约: `wetness_index`，出处: `beven_kirkby1979`）
-  - 假设：SPI = SCA·tanβ（侵蚀/输沙潜势代理）；SCA 口径同 terrain.twi；tanβ 无下限（平地 → SPI 0）
+  - 假设：SPI = SCA·tanβ（线性形式，量纲 m；对数变体 ln(SCA·tanβ) 未采用）；SCA 口径同 terrain.twi；tanβ 无下限（平地 → SPI 0）
   - 局限：静态地形代理，无降雨/土壤参数（非过程模型）；SCA 单流向近似偏差同 terrain.twi
   - 资源包络：24B/像元
   - 取消：none
@@ -1818,6 +1975,34 @@ DEM 视域：观察点视线遮挡布尔掩膜、可见比例与可见面积（�
 - **`network.traffic_status_external`** 实时路况（高德）（`native`·成熟度 实验）
   - 假设：道路名+拥堵等级+路段长度由高德实时路况 API 给出；矩形或圆形查询范围；拥堵等级：1=畅通 2=缓行 3=拥堵 4=严重拥堵（0=全部）
   - 局限：外部依赖：仅支持高德（需 AMAP_API_KEY）；采样时刻的路况，查询即过期；实时语义显式不缓存（#702）——缓存即错误信息；逐次调用不可复现（deterministic=False）
+
+## `trajectory_apply` — 轨迹落图
+
+把轨迹产品按一次 CAS 事务落图（trajectory_apply；图层族原子替换，用户展示态保留）。
+
+## `trajectory_build` — 轨迹构建
+
+实体观测流→测地分段轨迹与运动量区间估计（trajectory_build；时隙/跳变/矛盾断点可溯源）。
+
+- **`moving_object.trajectory_build`** 轨迹构建（`native`·成熟度 已验证）
+  - 假设：时间戳带时区或按 declared assumed_timezone 解释（DST fold=0）；轨迹身份 = entity_id（稳定字符串），绝不使用数组索引；速度/方向为相邻观测间区间估计；dt=0 对不产生速度（无假零/inf）
+  - 局限：稀疏采样导致的混叠跳变按断点披露，不做地图匹配或插值补齐；采样间隔断裂处轨迹语义是断开的，连接两段只是显示约定；同采样时刻不同位置是数据矛盾：分段而非猜测
+
+## `trajectory_dwell` — 驻留识别
+
+半径+时长+点数阈值的可验证驻留识别，含近似命中披露（trajectory_build 内联）。
+
+- **`moving_object.trajectory_dwell`** 驻留识别（`native`·成熟度 已验证）
+  - 假设：驻留 = 锚定首修复径内连续观测游程，时长≥min_dwell_s 且≥min_points；参数（半径/时长/点数）全部显式声明，可验证可复现
+  - 局限：GPS 漂移或稀疏采样会把一次物理停留拆成多个驻留（显式披露，不自动合并）；驻时刻为观测粒度（到达/离开发生在观测间隙时只给区间）
+
+## `trajectory_quality` — 轨迹质量诊断
+
+摄取异常计数、采样间隔统计与分离式清洗预览（trajectory_inspect/build）。
+
+- **`moving_object.trajectory_quality`** 轨迹质量诊断（`native`·成熟度 已验证）
+  - 假设：诊断与清洗建议分离：清洗只给有界预览，应用需重新摄取到新 ref；缺失 accuracy 绝不插补；无 accuracy 的行对精度过滤不可见并在预览披露
+  - 局限：清洗预览不改变数据；应用=以合并后的配置重建新版本
 
 ## `transit_routing` — 公交路径规划
 

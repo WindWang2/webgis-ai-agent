@@ -762,6 +762,15 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/method-experiment/sessions/{session_id}/prediction/job/{job_id}` | Prediction Cancel | object |
 | `POST` | `/api/v1/method-experiment/sessions/{session_id}/prediction/compare` | Prediction Compare | object |
 
+### 统计支撑转换工作台
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/support-transform/sessions/{session_id}/inspect` | Inspect Support Layers | object |
+| `POST` | `/api/v1/support-transform/sessions/{session_id}/plan` | Plan Support Transform | object |
+| `POST` | `/api/v1/support-transform/sessions/{session_id}/execute` | Execute Support Transform | object |
+| `POST` | `/api/v1/support-transform/sessions/{session_id}/compare` | Compare Support Transforms | object |
+
 ### 制图设计规范
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1840,6 +1849,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：908（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：912（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->
