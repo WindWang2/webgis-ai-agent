@@ -135,7 +135,14 @@ async def assist_map_request_intent(
     request = pd.build_task_identification_request(
         query, task_candidates=decision.candidates, matched_task=intent.task,
         state_fields=_task_state_fields(intent))
-    outcome = await helper.assist(request, scope=scope)
+    # ADR-0329：classify 期间绑定会话归属 —— 带外模型调用的 usage 按会话
+    # 入账（传输协议签名不变；scope 缺席时传输层诚实跳过入账）。
+    from app.services.chat.pi_decision_assist_transport import (
+        bind_out_of_band_scope,
+    )
+
+    with bind_out_of_band_scope(scope):
+        outcome = await helper.assist(request, scope=scope)
     assisted_task = pd.apply_task_choice(outcome, decision.candidates,
                                          intent.task)
     entry: dict[str, Any] = {

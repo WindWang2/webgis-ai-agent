@@ -387,6 +387,21 @@ async def get_session_runtime(
             capability_epoch = {"available": False, "reason": "epoch_unavailable"}
             logger.debug("[session-runtime] epoch projection unavailable", exc_info=True)
 
+    continuation = await _continuation_view(
+        session_id, vendor_stats=vendor_stats, revalidate=revalidate,
+    )
+    # ADR-0329（goal P5 WP2/WP3）：用量闭环可见面 —— continuation 新增加性
+    # 字段 usage_summary（合流后的会话用量：宿主 turn + 宿主带外 + Pi 台账；
+    # 披露块分列）。continuation 为 Dict[str, Any] —— OpenAPI/字段契约快照
+    # 零漂移（ADR-0326 last_usage 同款加性方式）。
+    continuation["usage_summary"] = {
+        "totals": summary.get("totals", {}),
+        "cost_total_micro_usd": summary.get("cost_total_micro_usd"),
+        "cost_source": summary.get("cost_source"),
+        "out_of_band": summary.get("out_of_band", {}),
+        "pi_side": summary.get("pi_side", {}),
+    }
+
     return SessionRuntimeResponse(
         session_id=session_id,
         turns=summary.get("recent_turns", []),
@@ -396,9 +411,7 @@ async def get_session_runtime(
         vendor_session_stats=vendor_stats,
         vendor_diagnostics=vendor_diagnostics,
         capability_epoch=capability_epoch,
-        continuation=await _continuation_view(
-            session_id, vendor_stats=vendor_stats, revalidate=revalidate,
-        ),
+        continuation=continuation,
     )
 
 

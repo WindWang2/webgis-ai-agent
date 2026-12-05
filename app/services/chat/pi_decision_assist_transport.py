@@ -19,6 +19,13 @@ provider 无 ``response_format`` 通道（``llm_client._build_payload`` 不发�
 - 短超时（默认 10s）+ 无应用层重试（``call_llm`` 固有的连接相位退避与
   CONTEXT_TOO_LARGE 单次确定性重裁重试除外——均有界且先于答案产生）——
   决策辅助是尽力而为信号，慢/挂一律诚实不可用，回落确定性规则。
+
+用量入账（ADR-0329，goal P5 WP1）：classify 是宿主侧带外模型调用 ——
+provider 响应一到达即提取 usage 并后台入账（``record_out_of_band_call``，
+caller=``decision_assist``），先于答案解析：解析/验题失败（typed 回落）
+同样有账可查；超时/网络失败无 usage → 诚实不记。会话归属经
+:func:`bind_out_of_band_scope` 上下文由生产接线层（pi_decision_wiring）
+绑定 —— 传输协议签名不变（既有 2 参 classify 桩零破坏）。
 """
 from __future__ import annotations
 
@@ -26,13 +33,34 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional
 
 from app.services.chat import pi_decision as pd
 
 logger = logging.getLogger(__name__)
+
+#: classify 的带外入账 caller 词（DECISIONS.md 调用点清单主键）。
+OUT_OF_BAND_CALLER = "decision_assist"
+
+#: 会话归属上下文（生产接线层在 assist 调用期间绑定；缺席 → 不入账）。
+_OUT_OF_BAND_SCOPE: ContextVar[str] = ContextVar(
+    "pi_decision_out_of_band_scope", default="",
+)
+
+
+@contextmanager
+def bind_out_of_band_scope(session_id: str):
+    """classify 调用期间的会话归属绑定（带外入账按此归属到会话账本）。"""
+    token = _OUT_OF_BAND_SCOPE.set(str(session_id or ""))
+    try:
+        yield
+    finally:
+        _OUT_OF_BAND_SCOPE.reset(token)
 
 #: classify 是短闭集问答；默认硬截止远小于 LLM_TIMEOUT_S（120s）。
 DEFAULT_CLASSIFY_TIMEOUT_S = 10.0
@@ -224,6 +252,7 @@ class HostDecisionTransport:
             call_fn = self._call_fn
         else:
             from app.services.chat.llm_client import call_llm as call_fn
+        started = time.monotonic()
         try:
             # 配置解析也在 try 内：resolve 失败 = provider 不可用语义
             #（typed unavailable），而非 provider_error。
@@ -239,6 +268,13 @@ class HostDecisionTransport:
         except Exception as exc:  # noqa: BLE001 —— 网络/HTTP 层失败 → 诚实不可用
             logger.info("[decision_transport] classify endpoint failed: %s", exc)
             raise pd.DecisionTransportUnavailable(model_ref) from exc
+        # ADR-0329：带外用量入账先于答案解析 —— 解析/验题失败（typed 回落）
+        # 同样有账；超时/网络失败路径无 usage → 诚实不记。fire-and-forget，
+        # 绝不影响 classify 延迟与结果。
+        _record_out_of_band_usage(
+            response, cfg, model_ref,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
         try:
             content = response["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
@@ -256,6 +292,36 @@ def _extract_usage(response: Any) -> dict[str, int]:
         if isinstance(total, int) and not isinstance(total, bool):
             return {"totalTokens": total}
     return {"totalTokens": 0}
+
+
+def _record_out_of_band_usage(
+    response: Any, cfg: Any, model_ref: str, *, duration_ms: int,
+) -> None:
+    """classify 的带外用量入账（never-raise，fire-and-forget）。
+
+    会话归属来自 :data:`_OUT_OF_BAND_SCOPE`（生产接线层绑定）；无归属 →
+    诚实跳过并留诊断日志（不写无主行）。event_id 取 provider 响应 id，
+    缺席由 record_out_of_band_call 生成 uuid。
+    """
+    try:
+        from app.services.chat.model_runtime.usage_ledger import (
+            record_out_of_band_call,
+        )
+
+        session_id = _OUT_OF_BAND_SCOPE.get()
+        model = getattr(cfg, "model", "") or ""
+        record_out_of_band_call(
+            session_id=session_id,
+            caller=OUT_OF_BAND_CALLER,
+            response=response,
+            model=model,
+            requested_model=model_ref or "",
+            duration_ms=duration_ms,
+        )
+    except Exception:  # noqa: BLE001 — 入账绝不打断 classify
+        logger.debug(
+            "[decision_transport] out-of-band record failed", exc_info=True,
+        )
 
 
 def kill_switch_engaged(environ: Optional[Mapping[str, str]] = None) -> bool:

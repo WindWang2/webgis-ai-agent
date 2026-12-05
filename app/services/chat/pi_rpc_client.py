@@ -32,6 +32,7 @@ import subprocess
 import tempfile
 import time
 import weakref
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
@@ -404,6 +405,52 @@ def classify_stderr_diagnostic(line: "str | bytes") -> Optional[dict]:
     }
 
 
+# ── usage-recorder stderr 诊断的 typed 分类（ADR-0329，goal P5 WP3）────────
+#
+# webgis 扩展 usage_recorder.mjs 在 vendor < v1.8.0 / appendUsage 被拒 /
+# 畸形 usage 拒记时向 stderr 打单行诊断（ADR-0326 留下的 typed 投影缺口）。
+# 与 C25 同口径：只钉上游有事实锚点的行形态，词表封闭，自由文本不出进程
+# （环内行已 redact_paths + sanitize_error_msg，出投影前再过 _redact_for_api）。
+_USAGE_RECORDER_LINE_RE = re.compile(
+    r"^\[webgis-tools\]\[usage-recorder\] "
+    r"(?P<status>usage_recorded|usage_unknown|usage_recorder_unavailable): "
+    r"(?P<detail>.*)$"
+)
+
+#: 状态词 → 已知 reason 形态锚点（detail 首词）。全不中 → "unknown"（诚实
+#: 未知，不猜 —— 与 MODELS_JSON_CATEGORIES 的 unknown 尾词同口径）。
+_USAGE_RECORDER_REASON_ANCHORS: "tuple[tuple[str, re.Pattern[str]], ...]" = (
+    ("append_usage_missing", re.compile(r"^pi\.appendUsage missing")),
+    ("append_usage_rejected", re.compile(r"^appendUsage rejected:")),
+    ("incomplete_usage_refused", re.compile(r"^incomplete usage shape refused")),
+)
+
+
+def classify_usage_recorder_diagnostic(line: "str | bytes") -> Optional[dict]:
+    """usage-recorder stderr 行 → typed 事实（状态 + 原因码），或 None。
+
+    返回 ``{"kind": "usage_recorder_diagnostic", "status": <闭合三值词>,
+    "reason_code": <封闭词表>}``。自由文本（错误消息/usageKey）不出面。
+    """
+    if isinstance(line, bytes):
+        line = line.decode("utf-8", errors="replace")
+    plain = _ANSI_ESCAPE_RE.sub("", line).strip()
+    match = _USAGE_RECORDER_LINE_RE.match(plain)
+    if match is None:
+        return None
+    detail = match.group("detail")
+    reason = next(
+        (name for name, anchor in _USAGE_RECORDER_REASON_ANCHORS
+         if anchor.match(detail)),
+        "unknown",
+    )
+    return {
+        "kind": "usage_recorder_diagnostic",
+        "status": match.group("status"),
+        "reason_code": reason,
+    }
+
+
 # ── Config (CONFIG-04: env-tunable with safe defaults) ──────────────────────
 
 def _env_float(name: str, default: float) -> float:
@@ -495,6 +542,7 @@ class PiStderrDiagnostics:
 
     def __init__(self, max_lines: int = MAX_LINES) -> None:
         self._lines: list[str] = []
+        self._stamps: list[float] = []   # 逐行宿主接收时刻（UTC epoch 秒）
         self._max_lines = max_lines
         self._total = 0
 
@@ -509,7 +557,9 @@ class PiStderrDiagnostics:
         except Exception:  # noqa: BLE001 — 诊断记录绝不打断读循环
             redacted = line
         self._lines.append(redacted[: self.MAX_LINE_CHARS])
+        self._stamps.append(time.time())
         del self._lines[:-self._max_lines]
+        del self._stamps[:-self._max_lines]
         self._total += 1
 
     #: models.json 诊断块投影的 detail 上限（typebox 条目 + token + File 行合计）。
@@ -527,7 +577,10 @@ class PiStderrDiagnostics:
         - ``vendor_diagnostic_lines``：其中 ``Error: `` / ``Warning: `` 前缀的
           vendor 诊断行数 —— **只计数**（文本不出进程）；
         - ``models_config``：**最后一条** models.json 诊断的 typed 块
-          ``{category, severity, detail[, detail_truncated]}``（无则缺席）。
+          ``{category, severity, detail[, detail_truncated]}``（无则缺席）；
+        - ``usage_recorder``（ADR-0329）：usage-recorder 诊断行的 typed 块
+          ``{count, status, reason_code, last_observed_at}``（状态/原因码
+          封闭词表；无行则缺席）。
 
         块内**没有自由文本通道**：category 是封闭词表（上游字面锚点）；detail
         只含 ①锚点行里正则提取的 token（解析位置 / errno / provider id），
@@ -557,7 +610,49 @@ class PiStderrDiagnostics:
         }
         if last_anchor is not None:
             projection["models_config"] = self._models_config_block(plain_lines, last_anchor)
+        # ADR-0329（goal P5 WP3）：usage-recorder 诊断行的 typed 投影（状态 +
+        # 原因码封闭词表 + 计数 + 宿主接收时刻）。原始行自由文本照旧不出进程。
+        usage_recorder = self._usage_recorder_block()
+        if usage_recorder is not None:
+            projection["usage_recorder"] = usage_recorder
         return projection
+
+    def _usage_recorder_block(self) -> "dict | None":
+        """环内 usage-recorder 行的 typed 块；无则 None（不伪造空块）。
+
+        ``last_observed_at`` 是宿主接收时刻（ISO 8601 UTC）—— stderr 行不
+        携带 vendor 事件时间，不编造，只记观察时间（诚实边界，ADR-0329）。
+        """
+        last: Optional[dict] = None
+        count = 0
+        last_idx: int | None = None
+        for idx, stored in enumerate(self._lines):
+            classified = classify_usage_recorder_diagnostic(stored)
+            if classified is None:
+                continue
+            count += 1
+            last = classified
+            last_idx = idx
+        if last is None:
+            return None
+        stamp = (
+            self._stamps[last_idx]
+            if last_idx is not None and last_idx < len(self._stamps)
+            else None
+        )
+        observed_at = (
+            datetime.fromtimestamp(stamp, tz=timezone.utc).isoformat()
+            if isinstance(stamp, float) and stamp > 0
+            else "unknown"
+        )
+        return {
+            # count 是**环窗口计数**（≤ MAX_LINES=64，随行老化递减），不是
+            # 进程生命周期累计值 —— 消费方不得按累计语义解读（review P3-5）。
+            "count": count,
+            "status": last["status"],
+            "reason_code": last["reason_code"],
+            "last_observed_at": observed_at,
+        }
 
     def _models_config_block(self, plain_lines: list[str], start: int) -> dict:
         anchor = classify_stderr_diagnostic(plain_lines[start])

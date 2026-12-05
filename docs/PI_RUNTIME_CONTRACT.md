@@ -479,6 +479,42 @@ message 记账 —— 镜像必双计，**禁止**。
   `entry_appended` 到达并自本节起入账；webgis 扩展自身用量随首个带外模型
   调用接入 `recordUsage`。
 
+**合流与 cost_source（ADR-0329，goal P5 2026-12-05 波次）**：会话级「用量 →
+成本 → 来源」闭环 —— `model_runtime/usage_ledger.session_usage_summary` 把
+三个来源合为单一汇总：
+
+- **宿主带外记录**（`host_out_of_band`）：宿主进程绕过 vendor/Pi 主循环直连
+  provider 的模型调用（decision_assist classify / planner / title_generator；
+  caller 细分见 `out_of_band` 披露块）—— 只落 `chat_usage_records`（合成
+  `turn_id="oob:<caller>:<hash(event_id)>"` + `call_seq=0` 唯一约束即幂等键，
+  同事件重放不重复累计），**不写 `chat_turn_runtime`**（其 status 有 DB 级
+  闭词表约束；且会污染预算 admission 与最近 turn 回执面 —— admission 权威
+  g37 保持只看真实 turn）。回落路径（解析/验题失败）同样有账；无 usage /
+  无会话归属 → 诚实不记（不写假值行）。
+- **Pi 扩展台账**（本节 appendUsage 事实）：经 `session_usage_projection`
+  并入 totals；cost 按 **vendor 目录价口径记 `estimated`**（UsageEntry 不携带
+  `totalFromProvider` —— 与 message 路径上同一厂商目录价的既有宿主口径一致；
+  mapper 已加性提取该标志，未来条目携带 `true` 时如实升级 provider）。
+- **cost_source 闭合四态**：贡献来源标签集上全 provider → `provider`；全
+  estimated → `estimated`；掺 unknown 或多源 → `mixed`；空/全未知 →
+  `unknown` 且 `cost_total_micro_usd=None`（绝不把缺价显示成 estimated $0）。
+  分项披露：`out_of_band`（calls/cost/cost_entries/tokens 窗口与
+  `tokens_truncated`）/ `pi_side`（events/cost/cost_entries）加性块 +
+  `coverage` 更新；`budget` 块保持 host-only（admission 权威不变）。
+- **可见面**：`GET /sessions/{id}/usage` 返回合流结果（typed 字段值变化、
+  类型不变；披露键走 extra="allow"）；`GET /sessions/{id}/runtime` 的
+  `continuation` 增加性字段 `usage_summary`（合流 totals/cost/cost_source +
+  两披露块）—— OpenAPI/字段契约快照零漂移。
+- **typed 投影**：usage-recorder 的 stderr 诊断行经
+  `classify_usage_recorder_diagnostic`（C25 同款纯分类）进
+  `vendor_diagnostics.usage_recorder` 块：`count` + `status`（闭合三值词）+
+  `reason_code`（append_usage_missing / append_usage_rejected /
+  incomplete_usage_refused / unknown）+ `last_observed_at`（宿主接收时刻，
+  stderr 行无 vendor 事件时间）；自由文本与原始行不出进程。
+
 **测试锚点**：`tests/unit/chat/test_pi_usage_ledger.py`（字段齐全/缺席记
 unknown/失败不写假值/幂等重放/runtime 三态/扩展能力探测）；
+`tests/unit/chat/test_usage_cost_closure.py`（带外入账与幂等重放/回落路径
+入账/两套账本合流 totals/cost/cost_source 四态/价格表缺项/runtime
+usage_summary/typed 投影）；
 `tests/integration/test_pi_vendor_contract.py::test_v180_extension_types_declare_append_usage`。

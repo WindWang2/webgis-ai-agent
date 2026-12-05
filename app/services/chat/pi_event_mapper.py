@@ -733,6 +733,14 @@ def build_usage_fact_block(event: Any) -> Optional[dict[str, Any]]:
     else:
         complete = False
     facts["cost_total"] = cost_total
+    # ADR-0329（goal P5 WP2）：加性提取 provider 报价标志（vendor UsageEntry
+    # 现状不携带 —— 台账按 vendor 目录价口径记 estimated；未来条目携带时
+    # 合流面如实升级为 provider）。缺席记 None，不影响 completeness 判定。
+    facts["cost_from_provider"] = (
+        cost.get("totalFromProvider")
+        if isinstance(cost, dict) and isinstance(cost.get("totalFromProvider"), bool)
+        else None
+    )
 
     facts["status"] = _USAGE_STATUS_RECORDED if complete else _USAGE_STATUS_UNKNOWN
     facts["kind"] = _bounded_usage_word(entry.get("kind"), _USAGE_KIND_CAP) or "unknown"
