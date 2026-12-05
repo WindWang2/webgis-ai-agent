@@ -2,8 +2,13 @@
 
 逐字段镜像 ``app.services.diagram_symbol_authoring`` 各回执的运行时形状
 （status != "rejected" 的 200 形态；rejected 走 HTTPException 不占 200）。
-所有模型 ``extra="allow"``：未知字段原样透传，与 print_layout_schema 同款
-「挂模前后逐字节一致」纪律（apply 的多形态回执以并集字段镜像）。
+所有模型 ``extra="allow"``：未知字段原样透传。
+
+wire 披露（GOAL-20261205-P1 review P1-1）：inspect/plan 的字段序与 service
+dict 插入序一致（字节不变）；apply 是多形态回执，经单一并集模型序列化后
+(a) 缺席的 Optional 字段显式补 ``null``，(b) 键序按模型声明序（compact 段
+提前）。语义内容零变化（值不变，仅 absent→null 与顺序），无 ETag/快照
+字节消费者；``"key" in resp`` 型消费者改用 ``resp.get(key) is not None``。
 """
 from __future__ import annotations
 
@@ -47,6 +52,8 @@ class DiagramSymbolApplyResponse(BaseModel):
     compact 公共段 = layer_id/block_fingerprint/evidence/legend；
     committed 另带 schema_version/operation_id/mapspec_revision；
     error/superseded 另带 error（及 error 时的 operation_id）。
+    注意：各形态缺席的 Optional 字段挂模后显式补 null（见模块 docstring
+    的 wire 披露）；读取方请用 ``is not None`` 判别而非键存在性。
     """
 
     model_config = ConfigDict(extra="allow")

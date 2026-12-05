@@ -138,9 +138,11 @@ class ModelValidateResponse(BaseModel):
 
 
 class ModelDiffResponse(BaseModel):
-    """POST .../diff 回执（diff_model_documents 回执逐字段镜像）。"""
+    """POST .../diff 回执（diff_model_documents 回执逐字段镜像）。
 
-    model_config = ConfigDict(extra="forbid")
+    extra="allow"（review P1-2）：diff 回执历史上多次加性演进，forbid 会把
+    service 未来新增键反转成端点 500；allow 保持加性透传。"""
+    model_config = ConfigDict(extra="allow")
     success: bool
     changes: List[Dict[str, Any]]
     scientific_changed: bool

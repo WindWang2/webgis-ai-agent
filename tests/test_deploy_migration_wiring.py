@@ -412,11 +412,14 @@ def _drift_report(migrated_tables, columns_of, index_cols_of, model_tables,
     """逐表比对模型↔迁移产物，返回漂移描述列表（空 = 无漂移）。
 
     ``raw_index_names``: {table: set[index name]} —— 方言原生目录
-    （sqlite_master / pg_indexes）里的索引名旁证。SQLAlchemy 反射会整体
-    跳过表达式索引（SAWarning "Skipped unsupported reflection of
-    expression-based index"，如 lifecycle_policies 的 COALESCE 唯一索引，
-    #2209）；索引名在场即认定迁移链已建，列元组比对只对可反射索引有意义。
+    （sqlite_master / pg_indexes）里的索引名旁证，**只对含表达式的索引**
+    生效（review P2-1）：SQLAlchemy 反射会整体跳过表达式索引（SAWarning
+    "Skipped unsupported reflection of expression-based index"，如
+    lifecycle_policies 的 COALESCE 唯一索引，#2209），名字在场即认定迁移
+    链已建；普通列索引不受旁路，列元组仍须精确匹配（防同名不同列漂移）。
     """
+    from sqlalchemy import Column
+
     raw_index_names = raw_index_names or {}
     from app.core.database import Base
 
@@ -450,7 +453,10 @@ def _drift_report(migrated_tables, columns_of, index_cols_of, model_tables,
         table_raw_names = raw_index_names.get(t, set())
         for model_idx in Base.metadata.tables[t].indexes:
             cols = tuple(c.name for c in model_idx.columns)
-            if cols not in mig_idx and model_idx.name not in table_raw_names:
+            is_expression_idx = any(
+                not isinstance(expr, Column) for expr in model_idx.expressions)
+            if cols not in mig_idx and not (
+                    is_expression_idx and model_idx.name in table_raw_names):
                 drift.append(f"{t}: 模型索引 {model_idx.name}{cols} 未被迁移链创建")
         # DATA-06：CHECK 约束按名字比对（同样只断言模型→迁移方向）。
         if checks_of is not None:

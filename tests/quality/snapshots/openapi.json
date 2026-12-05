@@ -11737,7 +11737,7 @@
    },
    "DiagramSymbolApplyResponse": {
     "additionalProperties": true,
-    "description": "POST .../apply 回执（preview/committed/error/superseded 多形态并集）。\n\ncompact 公共段 = layer_id/block_fingerprint/evidence/legend；\ncommitted 另带 schema_version/operation_id/mapspec_revision；\nerror/superseded 另带 error（及 error 时的 operation_id）。",
+    "description": "POST .../apply 回执（preview/committed/error/superseded 多形态并集）。\n\ncompact 公共段 = layer_id/block_fingerprint/evidence/legend；\ncommitted 另带 schema_version/operation_id/mapspec_revision；\nerror/superseded 另带 error（及 error 时的 operation_id）。\n注意：各形态缺席的 Optional 字段挂模后显式补 null（见模块 docstring\n的 wire 披露）；读取方请用 ``is not None`` 判别而非键存在性。",
     "properties": {
      "block_fingerprint": {
       "anyOf": [
@@ -23428,8 +23428,8 @@
     "type": "object"
    },
    "ModelDiffResponse": {
-    "additionalProperties": false,
-    "description": "POST .../diff 回执（diff_model_documents 回执逐字段镜像）。",
+    "additionalProperties": true,
+    "description": "POST .../diff 回执（diff_model_documents 回执逐字段镜像）。\n\nextra=\"allow\"（review P1-2）：diff 回执历史上多次加性演进，forbid 会把\nservice 未来新增键反转成端点 500；allow 保持加性透传。",
     "properties": {
      "after_fingerprint": {
       "title": "After Fingerprint",

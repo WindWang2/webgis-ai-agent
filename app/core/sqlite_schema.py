@@ -17,7 +17,10 @@ from sqlalchemy.engine import Engine
 #: 静默切换面；不上抬则 0111 的 workflow_instances 租约/批产列不在启动
 #: 面，init_db 的 create_all 见表已存在即跳过 → fresh SQLite 缺列
 #: （no such column: workflow_instances.batch_job_id，实测于
-#: test_pi_model_builder_journey）。新修订毕业后按原机制继续上抬本常量。新修订毕业后上抬本
+#: test_pi_model_builder_journey）。新修订毕业后按原机制继续上抬本常量。
+#: 注意 0106（COALESCE 唯一索引）：水位纳入后，存量 SQLite 库若已有
+#: (org_id 归一, name) 重复行，普通启动会在建索引时 IntegrityError 响亮
+#: 失败（非静默；与维护路径同语义）——需先清重再启动。新修订毕业后上抬本
 #: 常量，并同步 tests/unit/test_review_migration_cutover.py 的水位断言。
 _MANAGED_WATERMARK = "0114_workflow_package_project_scope"
 
