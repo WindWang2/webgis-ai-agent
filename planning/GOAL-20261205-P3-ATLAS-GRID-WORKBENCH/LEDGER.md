@@ -13,7 +13,7 @@
   - 基线偏差（非本目标引入）：`tests/unit/api_contract/test_response_model_coverage.py` 失败 —— 22 个缺 response_model 端点为 master `fdb208fb4` 既有债务（P1 波认领），干净 master 复核同败（`../wt-baseline-check-1205` 已清理）；本目标 `preview-grid` **不在**清单内（带 response_model）。
 - R7 ｜ 独立对抗 review（第 3 个只读 subagent）→ **ACCEPT-after-fixes：P0×0 / P1×1 / P2×6，全部清偿** ｜ P1-1 错误信封字段（`detail.code`→`data.code` 主读 + legacy 兜底，fixture/ADR 同步）；P2-1 本地 bbox 码序对齐后端；P2-2 截图入库（j63 串行重跑 1 passed 7.5s 产出 148KB png）；P2-3 清陈旧 `__pycache__`；P2-4 越界披露维持；P2-5 ERROR_KEYS 补 2 码（zh/en 同键）；P2-6 REST 补 pageBudget×grid 帽测试（8→9 用例） ｜ 清偿后：REST 9 passed（合跑 Oracle **101 passed**）/ vitest 21 passed / typecheck+lint+ruff 0 ｜ 完成
 - R8 ｜ 终态终验 ｜ `pnpm run test:ci --maxWorkers=2` 连续两遍 + `pnpm run build` 终验一次 ｜ build exit=0；test:ci：pre-fix 首跑绿 → 终态 pass1 **1 failed**（`components/data-import/import-workbench.test.tsx`「P1：保存解释计划」断言 mock 调用次数 2≠1——与本目标零交集的时序敏感用例，隔离复跑 3×13 passed，终态 pass2 全绿）→ **pass2 + pass3 连续两遍绿**（766 files / 7128 passed + 1 expected fail，两遍间零代码变更）；`pnpm run build` 终验 exit=0（Next 编译通过） ｜ 完成
-- R9 ｜ 收尾 ｜ rebase 预检（origin/master 仍 `fdb208fb4`，no-op）→ commit → push → PR 创建（不合并、不等 CI） ｜ 见 PR 链接 ｜ 完成
+- R9 ｜ 收尾 ｜ rebase 预检（origin/master 仍 `fdb208fb4`，no-op）→ commit `8867f1c95` → push → PR 创建（不合并、不等 CI） ｜ **PR #2360**: https://github.com/WindWang2/webgis-ai-agent/pull/2360 ｜ 完成（goal-loop 结束：15 轮内，无未清偿 P0/P1；worktree `../wt-20261205-p3` 按任务书保留）
 
 ## 终验命令总表（2026-12-05/06 实测，全部亲自运行）
 
