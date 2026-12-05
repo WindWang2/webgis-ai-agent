@@ -35,16 +35,17 @@ def register_atlas_export_tools(registry: ToolRegistry) -> None:
         ),
         param_descriptions={
             "session_id": "会话 ID（必须已提交权威 MapSpec）",
-            "driver": "分页驱动：category=按属性去重值逐区一页（推荐）；feature=按要素分块；frames=显式多帧",
+            "driver": "分页驱动：category=按属性去重值逐区一页（推荐）；feature=按要素分块；frames=显式多帧（grid_sheeting 在场时被网格分幅取代）",
             "layer_id": "目标图层 id（空=自动定位首个内联 geojson 图层）",
             "category_property": "category 驱动的分页属性名（如行政区名字段），必填",
             "features_per_page": "feature 驱动每页要素数（1-500）",
             "page_budget": "页数预算（1-20，超出截断并披露）",
             "include_cover": "是否生成封面/目录页",
             "atlas_title": "图册标题（封面/页头）",
-            "classification_scope": "分级语义：shared=全册同一阈值图例（跨页可比）；local=逐页分级（仅 frames 驱动，跨页不可比）",
+            "classification_scope": "分级语义：shared=全册同一阈值图例（跨页可比）；local=逐页分级（仅 frames 驱动，跨页不可比；与 grid_sheeting 互斥）",
             "target_dpi": "目标 DPI（72-600，缺省 300）",
             "title": "PDF 元数据标题",
+            "grid_sheeting": "网格分幅请求（可选对象）：{bbox_wgs84:[W,S,E,N], target_scale:比例尺分母, page_width_mm, page_height_mm, margin_mm?, overlap_ratio?}——按比例尺把范围切成 rows×cols 图幅（每幅一页，含邻接标注与网格索引页；≤20 幅，跨 180°/极区拒绝）",
         },
         side_effect="artifact_creation",  # PDF + manifest 产物入 exports+lineage
         deterministic=True,
@@ -71,6 +72,7 @@ def register_atlas_export_tools(registry: ToolRegistry) -> None:
         classification_scope: str = "shared",
         target_dpi: int = 300,
         title: str = "",
+        grid_sheeting: Optional[dict] = None,
     ) -> dict:
         from app.tools.upload_tools import _resolve_session_id
 
@@ -87,17 +89,24 @@ def register_atlas_export_tools(registry: ToolRegistry) -> None:
                     "code": "session_forbidden"}
 
         try:
+            _policy: dict = {
+                "driver": driver,
+                "layer_id": layer_id,
+                "category_property": category_property,
+                "features_per_page": features_per_page,
+                "page_budget": page_budget,
+                "include_cover": include_cover,
+                "atlas_title": atlas_title,
+            }
+            # P2 ADR-0323：网格分幅请求（加性；形状在规划期 typed 校验）。
+            if grid_sheeting is not None:
+                if not isinstance(grid_sheeting, dict):
+                    return {"error": "grid_sheeting 必须是对象",
+                            "code": "invalid_args"}
+                _policy["grid_sheeting"] = grid_sheeting
             spec = build_atlas_job_spec(
                 session_id=str(session),
-                atlas_policy={
-                    "driver": driver,
-                    "layer_id": layer_id,
-                    "category_property": category_property,
-                    "features_per_page": features_per_page,
-                    "page_budget": page_budget,
-                    "include_cover": include_cover,
-                    "atlas_title": atlas_title,
-                },
+                atlas_policy=_policy,
                 classification_scope=classification_scope,
                 target_dpi=target_dpi,
                 title=title,

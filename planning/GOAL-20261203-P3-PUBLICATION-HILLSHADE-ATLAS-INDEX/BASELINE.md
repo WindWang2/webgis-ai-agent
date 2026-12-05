@@ -6,7 +6,7 @@
 
 ## 与目标书的三处实测修正
 
-1. **ADR-0316 已被占用**（`0316-spatial-prediction-workbench.md`，#2318 已合并）→ 本目标改用 **ADR-0317**（空闲，2026-12-04 实测 0 命中）。目标书预案「被占用则顺延并记录」即此。
+1. **ADR-0316 已被占用**（`0316-spatial-prediction-workbench.md`，#2318 已合并）→ 本目标改用 **ADR-0322**（分配时为 0317，空闲，2026-12-04 实测 0 命中）。目标书预案「被占用则顺延并记录」即此。
 2. **#2316/#2318/#2343/#2344/#2345 已全部合并**，当前无 open PR——占用面冲突清零；`requirements-dev.txt` 的 lock 冲突已随 #2345 消失。
 3. **CANCELLATION_COVERAGE.md 是生成物**（文件头明示「由 `python scripts/gen_resource_certification.py` 派生，请勿手改」）→ 更新方式为跑生成器再 diff，不手改。
 

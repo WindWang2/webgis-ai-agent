@@ -225,12 +225,39 @@ test.describe('journey-9 三维场景资产 @smoke', () => {
     await page.waitForTimeout(2500); // easeTo/flyTo 过渡 + 首帧渲染窗口
     const box = await canvas.boundingBox();
     expect(box).not.toBeNull();
+    // 画布几何中心被 spatial-crosshair 的「复制中心坐标」命中点占据
+    // （components/map/spatial-crosshair.tsx：24px svg 中心 r=3 圆点恒
+    // pointer-events:auto —— 空闲收敛命中面的刻意取舍），正中点击是否
+    // 被吞取决于亚像素布局，故本旅程在 CI/本地间歇性 60s 超时（2026-12-04
+    // 冒烟诊断）。模型 scale=3000 在 zoom 15 下覆盖数百像素 —— 偏移
+    // 16px 既避开命中点（±12px svg 外接框之外），又稳落模型拾取面。
     await canvas.click({
-      position: { x: Math.round(box!.width / 2), y: Math.round(box!.height / 2) },
+      position: {
+        x: Math.round(box!.width / 2) + 16,
+        y: Math.round(box!.height / 2) + 16,
+      },
     });
     // G3DV2-B M5：拾取卡标签 i18n 化（zh-CN locale 固定）；12s —— 全量
     // 套件并行负载下（dev server 编译竞态）拾取渲染需要余量。
-    await expect(page.locator('[aria-label="3D 资产拾取"]')).toBeVisible({ timeout: 12_000 });
+    // 失败时附带 __scene3dPick 取证（2026-12-04 冒烟诊断：hit:null 时
+    // 可直接判别「点击被拦」vs「射线 miss」vs「资产未挂载」，不改断言）。
+    try {
+      await expect(page.locator('[aria-label="3D 资产拾取"]')).toBeVisible({ timeout: 12_000 });
+    } catch (err) {
+      const forensics = await page.evaluate(() => {
+        const w = window as unknown as {
+          __scene3dPick?: unknown;
+          __scene3dAssets?: unknown;
+          __mapErrors?: unknown;
+        };
+        return JSON.stringify({
+          pick: w.__scene3dPick ?? null,
+          assets: w.__scene3dAssets ?? null,
+          mapErrors: w.__mapErrors ?? null,
+        });
+      }).catch(() => 'forensics unavailable');
+      throw new Error(`pick card not visible; scene3d forensics: ${forensics}`, { cause: err });
+    }
 
     // 4) Interaction IR feature_selected（closed 词表复用，layer_id 带
     //    scene3d: 前缀 —— 观察层事实，不造第二事件族）。

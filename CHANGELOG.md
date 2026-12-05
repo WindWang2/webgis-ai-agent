@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.1.6] - 2026-12-04
+
+统计：收录 2026-12-03 至 2026-12-04 合入 master 的全部 **14 个合并提交**（基线 `bf00e4a10` 之后至 `d73b0d47d`；PR #2314–#2353，全部为 PR 合并）。按主题分组，组内按 PR 号升序。
+
+### Pi 原生运行时（2 条）
+
+- PR #2350 p5: Pi 决策辅助生产接线（宿主侧传输）+ schema strict 注解收尾（v1.7.0 能力消费，不改扩展）
+- PR #2352 p6: Pi 运行时韧性（续作跨进程重放 + compaction typed 事实 + 面板四态测试）+ 上游版本哨兵
+
+### 制图与出版（1 条）
+
+- PR #2348 p3: 制图出版链——地形晕渲嵌入混合导出/矢量 PDF + 图集成员索引页
+
+### GIS 数据与语义（2 条）
+
+- PR #2314 03｜专业 GIS 属性表、字段操作与空间联动 Harness（GOAL-20261130-03）
+- PR #2343 feat(gis-data): autonomous task-driven discovery and durable adaptive geodata supply harness
+
+### 场景与时空（2 条）
+
+- PR #2316 feat(gis-comparison): situated multi-view comparison and coordinated map interaction harness
+- PR #2318 feat(gis-prediction): evidence-driven interpolation surface and uncertainty workbench
+
+### 模型与技能演化（1 条）
+
+- PR #2344 feat(gis-model): evidence-bound task-to-model promotion and verified reusable skill evolution harness
+
+### 工作流编排（1 条）
+
+- PR #2351 p4: WebGIS 可视化工作流编排器（会话轨迹 → Workflow 草稿 → 可编辑 DAG → workflow_runtime，无新增前端依赖）
+
+### 基线与质量（4 条）
+
+- PR #2345 fix(ci): restore green master baseline (pypdf lock, dependency bounds, ruff, HUD subscription)
+- PR #2346 fix(e2e): repair journey registry drift after parallel goal merges
+- PR #2347 p1: 基线门禁收口与真相回填（manifest 严格门 + xfail 台账 + ADR/文档回填 + CHANGELOG 0.1.5 + 依赖一致性守护）
+- PR #2349 p2: 前端质量棘轮（any 基线只减不增 + axe 运行时扫描 lane + 恢复 click-events-have-key-events）
+
+### 文档（1 条）
+
+- PR #2353 docs(cartography): 补记制图排版 CRLF 审查已关闭
+
 ## [0.1.5] - 2026-12-03
 
 统计：收录 2026-11-07 至 2026-12-03 合入 master 的全部 **159 个合并提交**（提交时窗按 UTC 口径，与 `git log --since/--until` 一致；PR #1978–#2346；含 154 条 PR 合并、3 条 #2292–#2294 集成合并、2 条 #2290/#2291 分支同步合并）。按主题分组，组内按 PR 号升序。

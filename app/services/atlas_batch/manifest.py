@@ -21,7 +21,10 @@ from app.lib.cartography.product_manifest import build_product_manifest
 
 ATLAS_MANIFEST_SCHEMA = "atlas_publication_manifest.v1"
 
-_MAX_PAGES = 22  # MAX_ATLAS_PAGES + 封面 + 索引页（P3；索引页不计入 MAX_ATLAS_PAGES 口径，见 ADR-0317）
+# 成员页 ≤ MAX_ATLAS_PAGES（P2 ADR-0323：网格模式成员页 = 图幅数，提交期
+# 由 grid_too_many_sheets 拒绝超限）+ 封面 + 索引页 —— 结构页不计入成员页
+# 口径（见 docs/adr/0317-publication-hillshade-embed-and-atlas-index-page.md）。
+_MAX_PAGES = 22
 
 
 def _bounded_str(value: Any, cap: int) -> str:
@@ -57,6 +60,19 @@ def build_atlas_manifest(
     """
     scope = spec.classification_scope
     binding_by_id = {b.page_id: b for b in plan.bindings}
+    # P2 ADR-0323：网格分幅披露块（rows/cols/比例尺/投影/覆盖/披露码）。
+    _plan_grid = getattr(plan, "grid", None)
+    grid_block: Optional[Dict[str, Any]] = None
+    if _plan_grid is not None:
+        grid_block = {
+            "rows": _plan_grid.rows,
+            "cols": _plan_grid.cols,
+            "scale": _plan_grid.scale,
+            "projection": _plan_grid.projection[:120],
+            "sheet_count": _plan_grid.sheet_count,
+            "coverage_ok": bool(_plan_grid.coverage_ok),
+            "disclosures": list(_plan_grid.disclosures)[:8],
+        }
     pages_out: List[Dict[str, Any]] = []
     for rec in page_records[:_MAX_PAGES]:
         binding = binding_by_id.get(str(rec.get("page_id")))
@@ -83,6 +99,8 @@ def build_atlas_manifest(
             },
             "classification": classification,
             "legend_digest": binding.legend_digest,
+            # P2 ADR-0323：网格成员页图幅身份（id/行列/比例尺/邻接）。
+            "grid_sheet": dict(binding.grid_sheet) if binding.grid_sheet else None,
             "page_fingerprint": binding.fingerprint,
             "product_manifest_digest": _bounded_str(rec.get("product_manifest_digest"), 60),
             "render_diagnostics": list(rec.get("diagnostics") or [])[:16],
@@ -101,6 +119,8 @@ def build_atlas_manifest(
             "include_cover": spec.atlas.include_cover,
             "atlas_title": _bounded_str(spec.atlas.atlas_title, 160),
             "classification_scope": scope.value,
+            # P2 ADR-0323：网格分幅计划披露（未请求 = None）。
+            "grid_sheeting": grid_block,
             # 科学语义：local 分级每页阈值不同，跨页直接比较是错误结论
             "cross_page_comparability": scope == ClassificationScope.shared,
             # GOAL 03：time 驱动的时间证据（来源指纹/时间字段/真实帧数/

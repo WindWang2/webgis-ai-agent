@@ -10,11 +10,11 @@
 | 既有冻结栅格窗口（mixed_map_export，basemap 用） | 在库 | **复用**同一机制嵌入晕渲 PNG，不新造第二条栅格窗口路径 |
 | atlas 四门（qa.py） | 在库 | additive 第 5 门，不重写既有门 |
 | generated_files atlas 适配器（ADR-0314 producers.py） | 在库 | 索引页作为 artifact key 走既有适配器面，不新造投影层 |
-| 走廊分幅/网格分幅/索引图产品面、headless MapLibre、栅格多画幅交互 | 全部明确不做 | ADR-0317 边界记录 |
+| 走廊分幅/网格分幅/索引图产品面、headless MapLibre、栅格多画幅交互 | 全部明确不做 | ADR-0322 边界记录 |
 
 ## 本目标唯一所有权
 
 `mixed_map_export.py`、`publication_export.py`、`mapspec_to_svg.py`、`atlas_batch/*`、
 `RENDER_EXPORT_PARITY.md`、`raster_cartography_converter.py`、
-`CANCELLATION_COVERAGE.md`（经生成器）、ADR-0317、`print_layout_authoring/*`（页码消费侧只读，
+`CANCELLATION_COVERAGE.md`（经生成器）、ADR-0322、`print_layout_authoring/*`（页码消费侧只读，
 若需写入面另行核对）、`tests/cartography` 新增测试文件。

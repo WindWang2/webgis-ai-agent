@@ -280,6 +280,43 @@ export async function deleteModel(
   });
 }
 
+/* ── 文档 diff（#2344，POST /models/{slug}/diff；响应为路由展开的
+ *    diff_model_documents 字典，无 response_model —— 字段逐字对照
+ *    app/services/model_authoring/diff.py 返回体） ───────────────────── */
+
+/** diff_model_documents 单条变更（change 字典投影）。 */
+export interface ModelDiffChange {
+  kind: string;
+  subject: string;
+  before: unknown;
+  after: unknown;
+  scientific: boolean;
+}
+
+export interface ModelDiffResult {
+  success: boolean;
+  changes: ModelDiffChange[];
+  scientific_changed: boolean;
+  evidence_invalidated: boolean;
+  provenance_changed: boolean;
+  metadata_changed: boolean;
+  layout_only: boolean;
+  before_fingerprint: string;
+  after_fingerprint: string;
+}
+
+export async function diffModelDocuments(
+  projectId: string,
+  modelSlug: string,
+  baseDocument: ModelDocument,
+  opts: { signal?: AbortSignal; ownerToken?: string | null } = {},
+): Promise<ModelDiffResult> {
+  return ma<ModelDiffResult>(
+    `/projects/${enc(projectId)}/models/${enc(modelSlug)}/diff`,
+    { method: 'POST', body: { base_document: baseDocument }, ...opts },
+  );
+}
+
 /* ── 验证 / 发布 / 实例化 / 运行 ─────────────────────────────────────── */
 
 export async function validateModel(
