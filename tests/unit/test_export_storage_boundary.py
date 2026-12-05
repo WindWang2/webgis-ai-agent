@@ -199,7 +199,12 @@ def test_three_real_producers_publish_without_importing_api(tmp_path):
             urls = [mixed["download_url"], mixed["manifest_url"], raster["download_url"], temporal]
             for url in urls:
                 parsed = urlsplit(url); query = parse_qs(parsed.query)
-                assert verify_signature(parsed.path, query["exp"][0], query["sig"][0])
+                # 验签侧与生产下载路由（map.py /export/download）同款：
+                # 属主回查在 services 侧（#1542 层边界），显式注入 principal。
+                assert verify_signature(
+                    parsed.path, query["exp"][0], query["sig"][0],
+                    principal="session:s",
+                )
                 filename = parsed.path.rsplit("/", 1)[1]
                 assert (exports_root() / filename).exists()
                 assert (exports_root() / (filename + ".owner")).read_text() == "session:s"

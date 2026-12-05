@@ -36,6 +36,7 @@
 - output: polygon_feature_set
 - geometry: polygon
 - algorithm `interpolation.dasymetric`（priority=12；scientific=VALIDATED）→ tools: dasymetric_reallocation
+- algorithm `interpolation.support_transform`（priority=13；scientific=VALIDATED）→ tools: support_transform_execute, support_transform_inspect, support_transform_plan, support_transform_compare
 
 ## band_math（波段/栅格代数）
 - status: native；version: 1.0

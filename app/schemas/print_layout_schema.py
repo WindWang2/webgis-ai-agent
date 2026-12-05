@@ -140,3 +140,34 @@ class PrintLayoutExportResponse(BaseModel):
     print_layout: Optional[Dict[str, Any]] = None
     message: Optional[str] = None
     details: Optional[Dict[str, Any]] = None
+
+class PrintLayoutAuthorContextEntry(BaseModel):
+    """编辑现场条目（author_context.publish 的 published 载荷镜像）。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    page_id: str = ""
+    selected_ids: List[str] = Field(default_factory=list)
+    revision_seen: int = 0
+    draft_dirty: bool = False
+    sequence: Optional[int] = None
+    published_at: int = 0
+
+
+class PrintLayoutAuthorContextPublishResponse(BaseModel):
+    """POST /author-context 回执（``{"success": True, "published": entry}``）。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    success: bool
+    published: Dict[str, Any] = Field(default_factory=dict)
+
+
+class PrintLayoutAuthorContextClearResponse(BaseModel):
+    """DELETE /author-context 回执（cleared；带墓碑序号时可选字段在场）。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    success: bool
+    cleared: bool
+    sequence_tombstone: Optional[int] = None

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CubeViewportDescribeRequest(BaseModel):
@@ -84,3 +84,48 @@ class CubeFreezeRequest(BaseModel):
     expected_revision: Optional[int] = Field(default=None, ge=0)
     mutation_id: Optional[str] = Field(default=None, max_length=128)
     colormap: str = Field(default="viridis", max_length=64)
+
+class CubeViewportOpenReceipt(BaseModel):
+    """POST /open 回执镜像（cube_json_response 原样 JSON 化；无信封）。
+
+    data 为 ``{变量名: 嵌套 list}``（ndarray tolist），结构化载荷保持
+    Dict[str, Any] 宽形态以保字节稳定。
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    success: bool
+    ref: str
+    cube_schema_version: str
+    labeled: Dict[str, Any] = Field(default_factory=dict)
+    request: Dict[str, Any] = Field(default_factory=dict)
+    grid: Dict[str, Any] = Field(default_factory=dict)
+    variables: Dict[str, Any] = Field(default_factory=dict)
+    selection: Dict[str, Any] = Field(default_factory=dict)
+    warnings: List[Any] = Field(default_factory=list)
+    cache: Dict[str, Any] = Field(default_factory=dict)
+    data: Dict[str, Any] = Field(default_factory=dict)
+
+
+class CubeCompareReceipt(BaseModel):
+    """POST /compare 回执镜像（同上；时序对比算子回执）。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    success: bool
+    ref: str
+    operation: str = ""
+    request: Dict[str, Any] = Field(default_factory=dict)
+    grid: Dict[str, Any] = Field(default_factory=dict)
+    variables: Dict[str, Any] = Field(default_factory=dict)
+    selection: Dict[str, Any] = Field(default_factory=dict)
+    warnings: List[Any] = Field(default_factory=list)
+    data: Dict[str, Any] = Field(default_factory=dict)
+
+
+__all__ = [
+    "CubeViewportOpenRequest",
+    "CubeCompareRequest",
+    "CubeViewportOpenReceipt",
+    "CubeCompareReceipt",
+]

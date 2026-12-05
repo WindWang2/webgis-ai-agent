@@ -129,6 +129,11 @@ class TestSvgStructure:
         out = tmp_path / "g15_product_2x2.svg"
         out.write_text(outcome.svg, encoding="utf-8")
         os.replace(out, os.path.join(ARTIFACT_DIR, "g15_product_2x2.svg"))
+        # 产物真实性：SVG 已落到 artifacts 目录且非空、含根元素
+        kept = os.path.join(ARTIFACT_DIR, "g15_product_2x2.svg")
+        assert os.path.isfile(kept) and os.path.getsize(kept) > 0
+        with open(kept, encoding="utf-8") as handle:
+            assert handle.read(1) == "<"
 
 
 class TestPdfReal:

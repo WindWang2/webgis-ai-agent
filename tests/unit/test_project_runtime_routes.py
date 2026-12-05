@@ -4,6 +4,14 @@
 freeze → inspect → resume → delete 的 HTTP 契约、跨项目/跨会话 404
 不泄露存在性。种子经 ``asyncio.run`` 预置（与 app portal loop 顺序复用
 session store 单例 —— Python 3.10+ asyncio 原语不在创建期绑 loop）。
+
+权限分层（WP7 对齐 ADR-0139 D3 的两层语义，互不弱化）：
+- scope 层在前：写端点矩阵 projects:write，viewer 不持有 → 403
+  INSUFFICIENT_SCOPE（中间件/require_scope，先于路由体）；
+- 存在性掩蔽在后：**持有写 scope** 的越权用户（非属主 / 不存在资源）
+  仍由路由内 _auth_project 产 404，不泄露存在性。
+  因此掩蔽类用例的调用者须为 editor（viewer 走不到 404 层）；
+  viewer 的 403 契约由 test_freeze_viewer_without_write_scope_is_403 钉住。
 """
 from __future__ import annotations
 
@@ -19,11 +27,13 @@ client = TestClient(app)
 SID = "sess-rt-a"
 
 
-def _auth_headers(sub: str = "rt-owner"):
+def _auth_headers(sub: str = "rt-owner", role: str = "editor"):
+    """默认 editor：掩蔽类断言要求调用者持有 projects:write 才能到达
+    路由内 404 层（viewer 的 403 见专用用例）。"""
     from app.core.auth import create_access_token
 
     return {"Authorization": "Bearer " + create_access_token(
-        {"sub": sub, "username": sub, "role": "viewer"})}
+        {"sub": sub, "username": sub, "role": role})}
 
 
 def _seed_mapspec(sid: str) -> str:
@@ -67,8 +77,11 @@ def _setup(tmp_path, monkeypatch):
 
         s.merge(User(id="rt-owner", username="rt-owner",
                      email="rt-owner@example.com", password_hash="x",
-                     role="viewer", is_active=True))
+                     role="editor", is_active=True))
         s.merge(User(id="someone-else", username="rt-intruder", email="rt-intruder@example.com",
+                     password_hash="x", role="editor", is_active=True))
+        # viewer 专用于 scope 层 403 契约（无 projects:write，走不到路由体）。
+        s.merge(User(id="rt-viewer", username="rt-viewer", email="rt-viewer@example.com",
                      password_hash="x", role="viewer", is_active=True))
         s.merge(Project(id="proj-rt-route", name="route", owner_id="rt-owner"))
         s.merge(ProjectDataset(
@@ -113,6 +126,19 @@ def test_freeze_requires_authentication():
         "session_id": SID,
     })
     assert res.status_code == 401
+
+
+def test_freeze_viewer_without_write_scope_is_403():
+    """scope 层契约（ADR-0139 D3）：viewer 无 projects:write → 403
+    INSUFFICIENT_SCOPE（401 留给未认证；404 掩蔽只对持 scope 者生效）。"""
+    _seed_mapspec(SID)
+    res = client.post("/api/v1/projects/proj-rt-route/runtime-snapshots", json={
+        "session_id": SID, "label": "viewer-attempt",
+    }, headers=_auth_headers("rt-viewer", role="viewer"))
+    assert res.status_code == 403
+    detail = res.json()["message"]
+    assert detail["code"] == "INSUFFICIENT_SCOPE"
+    assert detail["scope"] == "projects:write"
 
 
 def test_full_route_flow_freeze_inspect_resume_delete():

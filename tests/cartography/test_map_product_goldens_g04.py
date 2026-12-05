@@ -170,7 +170,8 @@ def test_golden_chongqing_hospital_accessibility():
 
 def test_golden_sichuan_resources_classified():
     coverage = _admin_fc([12, 28, 46, 63, 81], "forest_ratio", cx=102.5, cy=28.8)
-    _run_golden(
+
+    cand, spec, compiled = _run_golden(
         intent_task="aggregation_overview",
         profile={"geometryTypes": ["Polygon"],
                  "fields": {"forest_ratio": {"type": "number"},
@@ -186,6 +187,11 @@ def test_golden_sichuan_resources_classified():
                                      )]}}],
         expect_family="area_stat",
     )
+    # 面分类金册的真实性锚点：判选族与图例四档按构造入场
+    assert any(c.expression_family == "area_stat" for c in cand.candidates)
+    entries = spec["layers"][0]["legend_spec"]["entries"]
+    assert [e["color"] for e in entries] == [
+        "#edf8e9", "#bae4b3", "#74c476", "#31a354"]
 
 
 # ── 案例 4:多变量地图(bivariate)──────────────────────────────────────

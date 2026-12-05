@@ -31,6 +31,8 @@ from app.schemas.cube_window_schema import (
     CubeSeriesRequest,
     CubeViewportDescribeRequest,
     CubeViewportOpenRequest,
+    CubeViewportOpenReceipt,
+    CubeCompareReceipt,
 )
 from app.services.auth_history_bridge import verify_session_owner
 
@@ -83,7 +85,8 @@ async def describe_cube_window_viewport(
         raise _http_from(e, not_found_codes=("CUBE_WINDOW_REF_MISSING",)) from e
 
 
-@router.post("/open", response_class=JSONResponse)
+@router.post("/open", response_class=JSONResponse,
+               response_model=CubeViewportOpenReceipt)
 async def open_cube_window_viewport(
     req: CubeViewportOpenRequest,
     _user: dict = Depends(get_current_user_optional),
@@ -125,7 +128,8 @@ async def open_cube_window_viewport(
         raise HTTPException(status_code=413, detail=str(exc)) from exc
 
 
-@router.post("/compare", response_class=JSONResponse)
+@router.post("/compare", response_class=JSONResponse,
+               response_model=CubeCompareReceipt)
 async def compare_cube_window(
     req: CubeCompareRequest,
     _user: dict = Depends(get_current_user_optional),

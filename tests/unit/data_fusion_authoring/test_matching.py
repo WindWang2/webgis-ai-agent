@@ -590,8 +590,10 @@ def _oracle_bruteforce(
     return sorted(out)
 
 
-def _assert_oracle_coverage(rows_a, geoms_a, rows_b, geoms_b, plan, ctx):
-    """引擎必须完整覆盖 oracle 关键候选集，且交集上状态一致。"""
+def _assert_oracle_coverage(rows_a, geoms_a, rows_b, geoms_b, plan, ctx) -> int:
+    """引擎必须完整覆盖 oracle 关键候选集，且交集上状态一致。
+
+    返回 oracle 关键候选数（供测试体对覆盖规模做显式非空断言）。"""
     engine = sorted(
         (p.idx_a, p.idx_b, p.status, p.score)
         for p in match_sources(rows_a, geoms_a, rows_b, geoms_b, plan, ctx).pairs)
@@ -602,13 +604,15 @@ def _assert_oracle_coverage(rows_a, geoms_a, rows_b, geoms_b, plan, ctx):
         eng_status, eng_score = eng_map[(a, b)]
         assert eng_status == status, f"{(a, b)} 状态漂移: {eng_status} != {status}"
         assert eng_score == pytest.approx(score, abs=1e-6)
+    return len(oracle)
 
 
 def test_oracle_agreement_on_mixed_fixture():
     rows_a, geoms_a, rows_b, geoms_b = _chengdu_fixture()
     plan = _plan()
     ctx = SpatialContext("geographic", plan.strategy.max_match_distance_m)
-    _assert_oracle_coverage(rows_a, geoms_a, rows_b, geoms_b, plan, ctx)
+    covered = _assert_oracle_coverage(rows_a, geoms_a, rows_b, geoms_b, plan, ctx)
+    assert covered > 0, "mixed fixture 的 oracle 关键候选集不应为空"
 
 
 def test_oracle_agreement_with_id_space_fixture():
@@ -618,7 +622,8 @@ def test_oracle_agreement_with_id_space_fixture():
     rows_b[0]["osm_id"] = "PIN9"
     plan = _plan_with_id_space()
     ctx = SpatialContext("geographic", plan.strategy.max_match_distance_m)
-    _assert_oracle_coverage(rows_a, geoms_a, rows_b, geoms_b, plan, ctx)
+    covered = _assert_oracle_coverage(rows_a, geoms_a, rows_b, geoms_b, plan, ctx)
+    assert covered > 0, "id 钉定 fixture 的 oracle 关键候选集不应为空"
 
 
 # ── 投影 CRS ─────────────────────────────────────────────────

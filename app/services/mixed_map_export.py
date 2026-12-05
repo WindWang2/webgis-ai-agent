@@ -697,6 +697,7 @@ async def persist_mixed_export(
     import uuid
 
     from app.services.export_storage import (
+        export_owner_for_path as _export_owner_for_path,
         persist_export_file as _persist_export_file,
         set_export_owner as _set_export_owner,
     )
@@ -749,9 +750,11 @@ async def persist_mixed_export(
             logger.warning("[g26] lineage recording failed", exc_info=True)
 
     download_path = f"/api/v1/export/download/{filename}"
-    exp, sig = sign_path(download_path, ttl_seconds=3600)
+    exp, sig = sign_path(download_path, ttl_seconds=3600,
+                         principal=_export_owner_for_path(download_path))
     manifest_path = f"/api/v1/export/download/{filename}.manifest.json"
-    m_exp, m_sig = sign_path(manifest_path, ttl_seconds=3600)
+    m_exp, m_sig = sign_path(manifest_path, ttl_seconds=3600,
+                             principal=_export_owner_for_path(manifest_path))
     return {
         "success": True,
         "filename": filename,

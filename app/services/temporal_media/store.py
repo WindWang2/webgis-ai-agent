@@ -314,6 +314,7 @@ def publish_bytes(filename: str, data: bytes, ext: str,
                   principal: str) -> str:
     """原子发布到既有 exports 根 + 注册 .owner；返回签名下载 URL。"""
     from app.services.export_storage import (
+        export_owner_for_path as _export_owner_for_path,
         persist_export_file as _persist_export_file,
         set_export_owner as _set_export_owner,
     )
@@ -322,7 +323,8 @@ def publish_bytes(filename: str, data: bytes, ext: str,
     _persist_export_file(filename, data, ext)
     _set_export_owner(filename, principal)
     path = f"/api/v1/export/download/{filename}"
-    exp, sig = sign_path(path, ttl_seconds=3600)
+    exp, sig = sign_path(path, ttl_seconds=3600,
+                         principal=_export_owner_for_path(path))
     return f"{path}?exp={exp}&sig={sig}"
 
 

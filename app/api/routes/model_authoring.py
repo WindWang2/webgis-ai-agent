@@ -137,6 +137,21 @@ class ModelValidateResponse(BaseModel):
     document_fingerprint: str = ""
 
 
+class ModelDiffResponse(BaseModel):
+    """POST .../diff 回执（diff_model_documents 回执逐字段镜像）。"""
+
+    model_config = ConfigDict(extra="forbid")
+    success: bool
+    changes: List[Dict[str, Any]]
+    scientific_changed: bool
+    evidence_invalidated: bool
+    provenance_changed: bool
+    metadata_changed: bool
+    layout_only: bool
+    before_fingerprint: str
+    after_fingerprint: str
+
+
 class TracePromotionPreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     session_id: str = Field(min_length=1, max_length=255)
@@ -358,7 +373,8 @@ async def get_model(
     return {"success": True, "draft": draft}
 
 
-@router.post("/projects/{project_id}/models/{model_slug}/diff")
+@router.post("/projects/{project_id}/models/{model_slug}/diff",
+               response_model=ModelDiffResponse)
 async def diff_model(
     project_id: str, model_slug: str, body: ModelDiffRequest,
     user: Dict[str, Any] = Depends(get_current_user),

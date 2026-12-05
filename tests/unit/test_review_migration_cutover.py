@@ -39,7 +39,7 @@ def test_local_startup_upgrades_managed_0099_data_to_head(tmp_path, monkeypatch)
         upgrade_sqlite_schema(engine)
         upgrade_sqlite_schema(engine)
         with engine.connect() as conn:
-            assert MigrationContext.configure(conn).get_current_revision() == "0103_workflow_run_session"
+            assert MigrationContext.configure(conn).get_current_revision() == "0114_workflow_package_project_scope"
             assert "session_id" in {c["name"] for c in inspect(conn).get_columns("workflow_runs")}
             assert conn.execute(text("SELECT count(*) FROM conversations")).scalar_one() == 502
             assert conn.execute(text("SELECT owner_token FROM conversations WHERE id='501'")).scalar_one() == hashlib.sha256(b"raw-501").hexdigest()
@@ -53,7 +53,7 @@ def test_fresh_sqlite_bootstraps_are_serialized(tmp_path):
         with ThreadPoolExecutor(max_workers=2) as pool:
             list(pool.map(lambda _: upgrade_sqlite_schema(engine), range(2)))
         with engine.connect() as conn:
-            assert MigrationContext.configure(conn).get_current_revision() == "0103_workflow_run_session"
+            assert MigrationContext.configure(conn).get_current_revision() == "0114_workflow_package_project_scope"
             assert conn.execute(text("SELECT count(*) FROM alembic_version")).scalar_one() == 1
     finally:
         engine.dispose()

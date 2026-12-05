@@ -202,3 +202,7 @@ class TestPerfHeavy:
         dt = time.monotonic() - t0
         print(f"PERF point_aggregate 5k: {dt:.2f}s "
               f"reps={out.receipt['representative_count']}")
+        # 聚合真实性：代表点数有界（聚合后必小于输入规模）且回执成账
+        assert out.features, "聚合应产出代表点要素"
+        assert 0 < len(out.features) < len(feats)
+        assert out.receipt["representative_count"] == len(out.features)

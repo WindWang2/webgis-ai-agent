@@ -255,9 +255,11 @@ async def submit(args: SubmitArgs, principal: str) -> Dict[str, Any]:
 
 
 def _refresh_url(filename: str) -> str:
+    from app.services.export_storage import export_owner_for_path
     from app.core.signing import sign_path
     path = f"/api/v1/export/download/{filename}"
-    exp, sig = sign_path(path, ttl_seconds=3600)
+    exp, sig = sign_path(path, ttl_seconds=3600,
+                         principal=export_owner_for_path(path))
     return f"{path}?exp={exp}&sig={sig}"
 
 

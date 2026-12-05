@@ -157,7 +157,37 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
          "webgis_method_experiment_run",
          "webgis_method_experiment_status",
          "webgis_method_experiment_compare",
-         "webgis_method_experiment_adopt"],
+         "webgis_method_experiment_adopt",
+         # GOAL-20261205-P1（WP5 顺带清偿）：三族新工具注册面已声明
+         # plan_workflow_orchestration，但候选清单未随合并同步 →
+         # surface-only 契约双向对账红（declarers ⊃ candidates）。
+         # 批量产线六工具（#2292 波次）。
+         "webgis_batch_cancel",
+         "webgis_batch_plan",
+         "webgis_batch_results",
+         "webgis_batch_retry_child",
+         "webgis_batch_status",
+         "webgis_batch_submit",
+         # 方法实验预测族六工具。
+         "webgis_method_experiment_prediction_cancel",
+         "webgis_method_experiment_prediction_compare",
+         "webgis_method_experiment_prediction_execute",
+         "webgis_method_experiment_prediction_plan",
+         "webgis_method_experiment_prediction_status",
+         # 模型构建器族十二工具（工作台编排面）。
+         "webgis_model_builder_capabilities",
+         "webgis_model_builder_create_draft",
+         "webgis_model_builder_create_draft_from_trace",
+         "webgis_model_builder_deprecate",
+         "webgis_model_builder_find_reusable",
+         "webgis_model_builder_inspect",
+         "webgis_model_builder_instantiate_run",
+         "webgis_model_builder_list_models",
+         "webgis_model_builder_patch",
+         "webgis_model_builder_preview_trace",
+         "webgis_model_builder_publish",
+         "webgis_model_builder_validate",
+         "webgis_model_builder_validate_execution"],
     ),
     _platform_binding(
         "scenario_simulation", "情景推演（工具面绑定契约）",

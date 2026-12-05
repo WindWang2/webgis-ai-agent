@@ -39,5 +39,8 @@ def test_capture_created_refs_tolerates_cross_context_reset():
     from app.lib.runtime.ref_capture import capture_created_refs
 
     manager = capture_created_refs()
-    contextvars.copy_context().run(manager.__enter__)
-    manager.__exit__(None, None, None)  # 不在同一 Context 的 reset 不得抛
+    refs = contextvars.copy_context().run(manager.__enter__)
+    # 不在同一 Context 的 reset 不得抛（返回 False = 未抑制异常的常规退出）
+    assert manager.__exit__(None, None, None) is False
+    # 容错退出后捕获面为空（跨 Context reset 未落任何 ref）
+    assert refs.snapshot() == []

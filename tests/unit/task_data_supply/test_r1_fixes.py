@@ -160,8 +160,11 @@ class TestRequirementAndFitness:
 
     def test_aware_naive_mix_handled(self):
         # aware 与 naive 混用不再 TypeError（归一 UTC 比较）
-        TaskScope(time_range=["2024-01-01T00:00:00+00:00",
-                              "2024-06-30T12:00:00"])
+        scope = TaskScope(time_range=["2024-01-01T00:00:00+00:00",
+                                      "2024-06-30T12:00:00"])
+        # 合法输入原样保形（归一只发生在比较期，不改写声明面）
+        assert scope.time_range == ["2024-01-01T00:00:00+00:00",
+                                    "2024-06-30T12:00:00"]
 
     def test_requirement_id_order_insensitive_for_collections(self):
         r1 = task_requirement(

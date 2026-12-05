@@ -15,9 +15,22 @@ SESS = "sess-g39-api"
 @pytest.fixture()
 def api_client(rs_env, raster_factory, seed_points_ref):
     """真实守卫签名（session_id 为必填 query，无默认值）—— 与生产
-    ``require_owned_session(session_id: str, ...)`` 同形，不掩盖 422。"""
+    ``require_owned_session(session_id: str, ...)`` 同形，不掩盖 422。
+
+    F-SEC-01 声明式写 scope 中间件（app/main.py apply_declared_write_scopes）
+    在依赖解析之前拦 POST /plan（矩阵行 gis:write, auth_user=Y）——匿名
+    401 会绕过本文件的守卫探针。本文件的被测对象是采样面契约与会话身份
+    通道（鉴权语义由 test_write_scope_enforcement / test_api_auth_required
+    家族权威覆盖），故按 model_authoring/test_api.py 同款范式注入 editor
+    角色（role→scope 推导含 gis:write；中间件 _resolve_request_user 尊重
+    dependency_overrides）——不弱化任何守卫断言。"""
+    from app.core.auth import get_current_user_optional_with_version
     from app.main import app
     from app.services.auth_history_bridge import require_owned_session
+
+    app.dependency_overrides[get_current_user_optional_with_version] = (
+        lambda: {"user_id": "user-g39", "role": "editor"}
+    )
 
     registry = {}
 
@@ -31,6 +44,7 @@ def api_client(rs_env, raster_factory, seed_points_ref):
     with TestClient(app) as client:
         yield client, registry
     app.dependency_overrides.pop(require_owned_session, None)
+    app.dependency_overrides.pop(get_current_user_optional_with_version, None)
 
 
 async def _seed(raster_factory, seed_points_ref):

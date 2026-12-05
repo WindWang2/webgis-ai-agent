@@ -217,6 +217,7 @@ numpy==2.5.4
     #   matplotlib
     #   numexpr
     #   pandas
+    #   pyarrow
     #   pyogrio
     #   rasterio
     #   rasterstats
@@ -309,6 +310,8 @@ propcache==0.5.4
     #   aiohttp
     #   yarl
 psycopg2-binary==2.9.13
+    # via -r requirements.txt
+pyarrow==26.0.1
     # via -r requirements.txt
 pycparser==3.12
     # via cffi

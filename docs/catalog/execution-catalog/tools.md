@@ -375,6 +375,10 @@
 | stream_network | 1.0#cv1 | stable | deterministic_compute | slow | heavy | large | terrain_hydrology_advanced |
 | submit_data_delivery | 1.0#cv1 | stable | state_mutation | slow | medium | large | — |
 | suggest_analysis_patterns | 1.0#cv1 | stable | pure | fast | light | small | dataset_profiling_quality |
+| support_transform_compare | 1.0#cv1 | stable | deterministic_compute | medium | medium | large | areal_interpolation |
+| support_transform_execute | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | areal_interpolation |
+| support_transform_inspect | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | areal_interpolation |
+| support_transform_plan | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | areal_interpolation |
 | surface_area_analysis | 1.0#cv1 | stable | deterministic_compute | fast | heavy | large | terrain_measurement |
 | surface_distance_analysis | 1.0#cv1 | stable | deterministic_compute | fast | heavy | large | terrain_measurement |
 | survey_create_design | 1.0#cv1 | stable | state_mutation | fast | light | medium | survey_sampling |

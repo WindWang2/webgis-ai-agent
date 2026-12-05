@@ -149,6 +149,16 @@ def test_drop_index_if_exists_on_create_all_db(tmp_path, monkeypatch, target, do
     cfg = _cfg(db_url)
     command.stamp(cfg, down)
     command.upgrade(cfg, target)  # 未修复代码在此 no such index 崩溃
+    # 幂等修复的落地证据：水位真实推进到 target
+    from alembic.migration import MigrationContext
+    from sqlalchemy import create_engine
+
+    engine = create_engine(db_url)
+    try:
+        with engine.connect() as conn:
+            assert MigrationContext.configure(conn).get_current_revision() == target
+    finally:
+        engine.dispose()
 
 
 # ── A3. create_table 守卫（0032）─────────────────────────────────────────────
@@ -242,6 +252,11 @@ def test_0106_index_columns_survives_expression_index(tmp_path, monkeypatch):
         with engine.begin() as conn:
             with Operations.context(MigrationContext.configure(conn)):
                 module.upgrade()  # 未修复代码在此 TypeError
+                # 表达式形态判为「非朴素 (org_id, name)」→ None（不 TypeError）
+                assert module._index_columns(
+                    "lifecycle_policies",
+                    "uq_lifecycle_policy_org_name",
+                ) is None
     finally:
         engine.dispose()
 
