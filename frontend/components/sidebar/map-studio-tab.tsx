@@ -32,6 +32,7 @@ import {
 } from '@/lib/mapspec/studio-layout';
 import { FlowProductPanel } from '@/components/flow/flow-product-panel';
 import { TrajectoryPanel } from '@/components/moving-object/trajectory-panel';
+import { GridSheetingForm } from '@/components/atlas/grid-sheeting-form';
 
 const iconForType: Record<string, string> = {
   png: '🖼',
@@ -618,6 +619,12 @@ export function MapStudioTab() {
             {/* GOAL-20261127-02 移动对象轨迹：build/apply/query 与 Pi 工具同链 */}
             <StudioSection title={t('movingObject.panelTitle')} summary={t('movingObject.panelSummaryEmpty')}>
               <TrajectoryPanel />
+            </StudioSection>
+
+            {/* GOAL-20261205-P3 网格分幅工作台：REST grid_sheeting 的 UI 入口
+                （独立提交路径，不改上方既有图集批次表单行为；ADR-0327） */}
+            <StudioSection title={t('atlasGrid.panel.title')} summary={t('atlasGrid.panel.summary')}>
+              <GridSheetingForm />
             </StudioSection>
 
             {/* 页面与输出：纸张 / 方向 / DPI / 格式 */}

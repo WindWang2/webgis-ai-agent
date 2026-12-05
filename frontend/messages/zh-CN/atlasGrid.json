@@ -1,0 +1,53 @@
+{
+  "panel": {
+    "title": "网格分幅工作台",
+    "summary": "按比例尺把范围切成 rows×cols 图幅（预览 / 叠加 / 提交图册任务）"
+  },
+  "form": {
+    "bboxLabel": "请求范围 (W, S, E, N)",
+    "useCurrentView": "取当前视图",
+    "west": "西界经度",
+    "south": "南界纬度",
+    "east": "东界经度",
+    "north": "北界纬度",
+    "targetScale": "目标比例尺",
+    "pageSize": "页面尺寸",
+    "pageSize_A4L": "A4 横（297×210 mm）",
+    "pageSize_A4P": "A4 纵（210×297 mm）",
+    "pageSize_A3L": "A3 横（420×297 mm）",
+    "pageSize_A3P": "A3 纵（297×420 mm）",
+    "margin": "印刷边距（mm）",
+    "overlap": "相邻重叠率（%）",
+    "previewReady": "预览：{rows} 行 × {cols} 列 · {count} 幅",
+    "previewPending": "预览计算中…",
+    "previewEmpty": "填写合法范围后预览",
+    "overlayOn": "隐藏网格叠加",
+    "overlayOff": "叠加网格到地图",
+    "submit": "提交网格图册任务",
+    "submitting": "提交中…"
+  },
+  "result": {
+    "summary": "生效计划：{rows} 行 × {cols} 列 · {count} 幅 · 1:{scale}",
+    "jobLine": "任务 {jobId} · 图册 {pages} 页",
+    "reused": "幂等复用",
+    "listAria": "图幅列表",
+    "pageNumber": "第 {page} 页",
+    "noNeighbors": "无邻接",
+    "progressNote": "逐页状态与 PDF/manifest 产物在任务中心随完成进度可见。",
+    "toast": "网格图册任务已提交（{count} 幅）"
+  },
+  "errors": {
+    "fallback": "网格分幅请求失败",
+    "noSession": "缺少会话 —— 请先在地图工作台加载或提交一份数据",
+    "loginRequired": "登录后可提交批量图册任务（产物走属主通道）",
+    "grid_crosses_antimeridian": "范围西界 ≥ 东界：视为跨 180° 经线，请拆分为两个不跨线的范围",
+    "grid_polar_unsupported": "范围含 |纬度|>85°：极区分幅不在能力域内",
+    "grid_extent_invalid": "范围非法：请检查经纬度值域与区间（经度跨度需 <180°）",
+    "grid_too_many_sheets": "图幅数超预算：请改用更小比例尺（拒绝消息含建议值）",
+    "grid_sheeting_invalid": "网格分幅参数非法：请检查比例尺 / 页面尺寸 / 边距 / 重叠率取值",
+    "atlas_spec_missing": "当前会话无已提交的权威 MapSpec，请先提交地图",
+    "atlas_owner_required": "需要登录：批量图册产物走属主下载通道",
+    "atlas_grid_conflicts_print_layout": "网格分幅与 G34 作者计划互斥：请移除版面计划后重试",
+    "atlas_policy_invalid": "atlas 策略参数非法：请检查分页策略取值"
+  }
+}

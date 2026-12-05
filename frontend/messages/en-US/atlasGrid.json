@@ -1,0 +1,53 @@
+{
+  "panel": {
+    "title": "Grid Sheeting Workbench",
+    "summary": "Cut the extent into a rows×cols sheet grid at a target scale (preview / overlay / submit atlas job)"
+  },
+  "form": {
+    "bboxLabel": "Extent (W, S, E, N)",
+    "useCurrentView": "Use current view",
+    "west": "West longitude",
+    "south": "South latitude",
+    "east": "East longitude",
+    "north": "North latitude",
+    "targetScale": "Target scale",
+    "pageSize": "Page size",
+    "pageSize_A4L": "A4 landscape (297×210 mm)",
+    "pageSize_A4P": "A4 portrait (210×297 mm)",
+    "pageSize_A3L": "A3 landscape (420×297 mm)",
+    "pageSize_A3P": "A3 portrait (297×420 mm)",
+    "margin": "Print margin (mm)",
+    "overlap": "Adjacent overlap (%)",
+    "previewReady": "Preview: {rows} rows × {cols} cols · {count} sheets",
+    "previewPending": "Computing preview…",
+    "previewEmpty": "Enter a valid extent to preview",
+    "overlayOn": "Hide grid overlay",
+    "overlayOff": "Overlay grid on map",
+    "submit": "Submit grid atlas job",
+    "submitting": "Submitting…"
+  },
+  "result": {
+    "summary": "Effective plan: {rows} rows × {cols} cols · {count} sheets · 1:{scale}",
+    "jobLine": "Job {jobId} · atlas {pages} pages",
+    "reused": "idempotent reuse",
+    "listAria": "Sheet list",
+    "pageNumber": "Page {page}",
+    "noNeighbors": "no neighbors",
+    "progressNote": "Per-page status and PDF/manifest artifacts appear in the task center as the job completes.",
+    "toast": "Grid atlas job submitted ({count} sheets)"
+  },
+  "errors": {
+    "fallback": "Grid sheeting request failed",
+    "noSession": "No session — load or submit a dataset in the map workbench first",
+    "loginRequired": "Sign in to submit batch atlas jobs (artifacts use the owner download channel)",
+    "grid_crosses_antimeridian": "West ≥ east bound: treated as crossing the antimeridian — split into two non-crossing extents",
+    "grid_polar_unsupported": "Extent contains |latitude| > 85°: polar sheeting is out of scope",
+    "grid_extent_invalid": "Invalid extent: check lon/lat ranges (longitude span must be <180°)",
+    "grid_too_many_sheets": "Too many sheets: use a smaller scale (the rejection message includes a suggested value)",
+    "grid_sheeting_invalid": "Invalid grid sheeting parameters: check scale / page size / margin / overlap values",
+    "atlas_spec_missing": "No committed MapSpec in this session — submit a map first",
+    "atlas_owner_required": "Sign-in required: batch atlas artifacts use the owner download channel",
+    "atlas_grid_conflicts_print_layout": "Grid sheeting conflicts with the G34 author plan — remove the print layout and retry",
+    "atlas_policy_invalid": "Invalid atlas policy parameters — check the pagination policy values"
+  }
+}

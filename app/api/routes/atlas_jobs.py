@@ -52,6 +52,11 @@ class AtlasSubmitResponse(BaseModel):
     message: str = ""
     plan: Optional[Dict[str, Any]] = None
     poll_url: str = ""
+    grid_summary: Optional[Dict[str, Any]] = None
+    """网格分幅计划摘要（rows/cols/sheet_count/projection/scale；ADR-0327）。
+
+    仅请求 ``atlas.grid_sheeting`` 时回显（加性字段，None = 非网格提交，
+    既有响应形状零变化）。"""
 
 
 class AtlasJobDetailResponse(BaseModel):
@@ -60,10 +65,92 @@ class AtlasJobDetailResponse(BaseModel):
     artifacts: Dict[str, Any] = Field(default_factory=dict)
 
 
+class AtlasGridPreviewRequest(BaseModel):
+    """网格分幅只读预览请求（ADR-0327：纯几何规划，无会话/无数据访问）。
+
+    ``grid_sheeting`` 形状 = ``GridSheetingRequest`` 的 dict 投影（与提交
+    请求块同词表）；预算帽固定 ``MAX_ATLAS_PAGES``（预览面无 pageBudget
+    语义 —— 表单级提前拒绝超预算，提交面再按 ``min(pageBudget, 20)`` 复判）。
+    """
+
+    grid_sheeting: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AtlasGridPreviewResponse(BaseModel):
+    """网格分幅预览（rows/cols + 逐幅 WGS84 边界与邻接；前端叠加层直接消费）。"""
+
+    rows: int
+    cols: int
+    sheet_count: int
+    projection: str
+    scale: int
+    coverage_ok: bool
+    disclosures: list = Field(default_factory=list)
+    sheets: list = Field(default_factory=list)
+
+
 _ALLOWED_POLICY_KEYS = {
     "driver", "layerId", "categoryProperty", "featuresPerPage",
-    "pageBudget", "includeCover", "atlasTitle",
+    "pageBudget", "includeCover", "atlasTitle", "grid_sheeting",
 }
+"""ADR-0327：``grid_sheeting`` 放行（snake_case，与 AtlasPolicy 字段名 /
+agent 工具 ``export_atlas`` 参数名一致 —— 单一词表，不引入 camelCase 别名）。"""
+
+
+def _grid_sheeting_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """REST ``grid_sheeting`` 请求块 typed 校验（ADR-0327）。
+
+    形状非法（非对象 / 未知键 / 值域越界 / 边距吃光可用幅面）→ 400
+    ``grid_sheeting_invalid``（沿 ADR-0323 码表，与 planner 规划期同一词表）；
+    合法 → ``model_dump()`` 归一化（缺省填充 margin_mm/overlap_ratio）进
+    AtlasPolicy。几何不可分幅（跨 180° / 极区 / 超预算附建议比例尺）不在
+    此层判定 —— 由 dry-run 规划（planner 内 ``plan_grid_sheets``）沿既有
+    ``MapSpecSchemaError → 400`` 透传，REST 与 agent 工具消费同一拒绝面。
+    """
+    gs = raw.get("grid_sheeting")
+    if gs is None:
+        return None
+    from pydantic import ValidationError
+
+    from app.services.atlas_batch.grid_sheeting import GridSheetingRequest
+
+    try:
+        req = GridSheetingRequest.model_validate(gs)
+    except ValidationError as ex:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "grid_sheeting_invalid",
+                    "message": f"grid_sheeting 请求非法: {str(ex)[:200]}"})
+    return req.model_dump()
+
+
+def _grid_summary_for_response(atlas_policy: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """提交响应的 grid 计划摘要（rows/cols/sheet_count/projection/scale）。
+
+    调用时机在 dry-run 成功之后：planner 已用同参跑过同一次
+    ``plan_grid_sheets``（纯函数、确定性、<1ms），此处重放只取摘要 ——
+    拒绝码不可达（同类请求已在 dry-run typed 400），不吞异常面。
+    """
+    gs = atlas_policy.get("grid_sheeting")
+    if not gs:
+        return None
+    from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
+    from app.services.atlas_batch.grid_sheeting import (
+        GridSheetingRequest,
+        plan_grid_sheets,
+    )
+
+    req = GridSheetingRequest.model_validate(gs)
+    plan = plan_grid_sheets(
+        req, max_sheets=min(int(atlas_policy.get("page_budget") or 20),
+                            MAX_ATLAS_PAGES))
+    return {
+        "rows": plan.rows,
+        "cols": plan.cols,
+        "sheet_count": plan.sheet_count,
+        "projection": plan.projection,
+        "scale": plan.scale,
+    }
 
 
 def _policy_from_request(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -110,6 +197,7 @@ def _policy_from_request(raw: Dict[str, Any]) -> Dict[str, Any]:
         "page_budget": page_budget,
         "include_cover": bool(include_cover_raw),
         "atlas_title": str(raw.get("atlasTitle") or ""),
+        "grid_sheeting": _grid_sheeting_from_request(raw),
     }
 
 
@@ -139,9 +227,10 @@ async def submit_atlas_export_job(
     )
 
     try:
+        atlas_policy = _policy_from_request(body.atlas)
         spec = build_atlas_job_spec(
             session_id=body.session_id,
-            atlas_policy=_policy_from_request(body.atlas),
+            atlas_policy=atlas_policy,
             classification_scope=body.classification_scope,
             target_dpi=body.target_dpi,
             title=body.title,
@@ -196,6 +285,51 @@ async def submit_atlas_export_job(
         message=str(result.get("message") or ""),
         plan=plan_summary,
         poll_url=f"/api/v1/tasks/jobs/{result.get('job_id')}",
+        grid_summary=_grid_summary_for_response(atlas_policy),
+    )
+
+
+@router.post("/preview-grid", response_model=AtlasGridPreviewResponse)
+async def preview_atlas_grid(
+    body: AtlasGridPreviewRequest,
+) -> AtlasGridPreviewResponse:
+    """网格分幅只读预览（ADR-0327；纯函数毫秒级，无 durable job / 无渲染）。
+
+    与提交同一拒绝词表（``grid_sheeting_invalid`` 形状错误在此层 typed 400；
+    跨 180° / 极区 / 超预算附建议比例尺由 ``plan_grid_sheets`` typed 抛出）。
+    无会话数据访问 → 无属主面（不挂 verify_session_owner；提交面守卫不变）。
+    """
+    from pydantic import ValidationError
+
+    from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
+    from app.services.atlas_batch.grid_sheeting import (
+        GridSheetingRequest,
+        plan_grid_sheets,
+    )
+
+    try:
+        req = GridSheetingRequest.model_validate(body.grid_sheeting)
+    except ValidationError as ex:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "grid_sheeting_invalid",
+                    "message": f"grid_sheeting 请求非法: {str(ex)[:200]}"})
+    try:
+        plan = plan_grid_sheets(req, max_sheets=MAX_ATLAS_PAGES)
+    except MapSpecSchemaError as ex:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": getattr(ex, "code", "grid_extent_invalid"),
+                    "message": str(ex)})
+    return AtlasGridPreviewResponse(
+        rows=plan.rows,
+        cols=plan.cols,
+        sheet_count=plan.sheet_count,
+        projection=plan.projection,
+        scale=plan.scale,
+        coverage_ok=plan.coverage_ok,
+        disclosures=plan.disclosures,
+        sheets=[s.model_dump() for s in plan.sheets],
     )
 
 
