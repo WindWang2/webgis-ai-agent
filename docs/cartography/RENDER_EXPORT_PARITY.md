@@ -30,6 +30,7 @@
 | **瓦片底图** | MapLibre 瓦片 | 画布栅格含瓦片 | **不含**(矢量)→ `basemap_omitted_vector_svg` 披露 | `raster_layer_unavailable_vector_pdf` 披露 | diagnostics 词表三方门 | 矢量链诚实省略栅格 |
 | **地形晕渲** | MapLibre 原生 hillshade(raster-dem/terrarium) | 画布栅格含地形 | 冻结栅格窗口嵌入(预渲染 Horn,地理对齐)→ 无绑定披露 `hillshade_not_vectorizable`,DEM 缺席 `hillshade_dem_missing` | 同 SVG 面(`<img>` 层叠 → 图像 XObject) | `test_publication_hillshade_embed.py`(三码互斥/边界 bbox/取消/回退) | `PUBLICATION_HILLSHADE_EMBED=0` 回退诚实省略(ADR-0322) |
 | **统计图表** | ChartCore(联动选择) | chart ref 拉取,缺席披露 | svg_charts(kind 不支持 → `chart_kind_unsupported_export`) | 同 SVG | `test_export_chrome.parity` | 联动语义只在 live |
+| **图幅整饰(网格分幅)** | 不适用(UI 入口后续候选) | 不适用 | `图幅 A-01 · 1:比例尺` + `N/S/E/W 邻接图幅号` 左下角整饰块(atlas 批量路径专属注入,kwargs 守卫;ADR-0323) | 同 SVG(WeasyPrint 组装) | `test_grid_atlas_batch.py`(邻接标注逐页一致 + 篡改违规) + `qa.sheet_grid_complete`(门 6) | 仅批量图册网格模式;同步 vector-pdf 字节不变;注入源 = binding `grid_sheet`(页指纹输入) |
 
 ## 2. 一致性的机器保证结构
 
@@ -53,6 +54,7 @@ Canvas PNG/SVG/PDF(栅格)
      └ lineage(layout_version/spec_fingerprint)
 Atlas
   └ POST /api/v1/atlas/jobs → manifest_url + pdf_url(durable job)
+     └ manifest.atlas.grid_sheeting(rows/cols/scale/覆盖/披露) + qa.sheet_grid_complete(网格模式,ADR-0323)
 ```
 
 锁定测试:`test_render_export_parity_g04.py::TestCanvasConstraintReceiptSidecar / TestVectorPdfConstraintReceipt`。

@@ -14,10 +14,15 @@
    索引页必须存在且其页码集合 == 成员页页码集合（页码取最终启用页序，
    与 print_layout_authoring 一致）；成员页 <3 不生成并如实披露
    （``index_page_skipped_few_members``），出现索引页反而违规。
+6. **网格分幅完备（P2 ADR-0323）**：请求网格分幅（``grid_sheeting``）时
+   ``sheet_grid_complete`` 断言 ① 成员页数 == rows×cols；② 图幅并集覆盖
+   请求范围（投影 + WGS84 双面复算）；③ 每页邻接标注（binding
+   ``grid_sheet``，页编译注入源）与 ``grid_sheeting`` 输出逐页一致。
+   未请求网格时为 ``None``（门不适用）。
 
 输出 :class:`AtlasQaReport`（violations 有界，code + 单行 detail）。索引页
 是导航结构页：不参与门 3（分类一致性）/门 4（范围在场）—— 与封面同款
-豁免；``MAX_ATLAS_PAGES`` 口径只数成员页（ADR-0317）。
+豁免；``MAX_ATLAS_PAGES`` 口径只数成员页（ADR-0322）。
 """
 from __future__ import annotations
 
@@ -54,6 +59,8 @@ class AtlasQaReport(BaseModel):
     index_page_present: Optional[bool] = None
     #: P3：请求索引页但成员页 <3 → 不生成并如实披露（非失败）。
     index_page_skipped_few_members: bool = False
+    #: P2 第 6 门：网格分幅完备性（None = 未请求网格，门不适用）。
+    sheet_grid_complete: Optional[bool] = None
     violations: List[Dict[str, str]] = Field(default_factory=list)
 
     def _fail(self, code: str, detail: str) -> None:
@@ -209,6 +216,70 @@ def verify_index_page(
     return report
 
 
+def verify_sheet_grid(
+    report: AtlasQaReport,
+    bindings: List[Any],
+    *,
+    grid_plan: Any,
+) -> AtlasQaReport:
+    """门 6：``sheet_grid_complete``（沿 ``verify_index_page`` 累加风格）。
+
+    仅在请求网格分幅时由 executor 调用（未请求 → 字段保持 None）。断言：
+
+    1. **图幅数 == rows×cols**：成员页数与携带图幅身份（``grid_sheet``）
+       的页数都必须等于分幅计划的 rows×cols；
+    2. **并集覆盖**：``union_covers_request`` 独立复算（投影面 + WGS84
+       面；不是复述 plan 构造期标志）；
+    3. **邻接标注逐页一致**：每页 ``binding.grid_sheet`` 的 sheet_id 与
+       neighbors 与分幅计划按行列索引复算（``expected_neighbors``）逐一
+       相等 —— 页编译注入源即本字段，QA 锁 binding ↔ plan 一致即锁
+       「纸面标注 ↔ 分幅输出」一致。
+
+    违规码：``grid_sheet_count_mismatch`` / ``grid_coverage_insufficient`` /
+    ``grid_annotation_mismatch``。
+    """
+    from app.services.atlas_batch.grid_sheeting import (
+        union_covers_request,
+    )
+
+    expected = int(grid_plan.rows) * int(grid_plan.cols)
+    members = [b for b in bindings if not b.cover and not _is_index_page(b)]
+    annotated = [b for b in members if getattr(b, "grid_sheet", None)]
+    if len(members) != expected or len(annotated) != expected:
+        report.sheet_grid_complete = False
+        report._fail(
+            "grid_sheet_count_mismatch",
+            f"网格 {grid_plan.rows}×{grid_plan.cols} 期望 {expected} 页，"
+            f"实际成员页 {len(members)}（携带图幅身份 {len(annotated)}）")
+    else:
+        report.sheet_grid_complete = True
+    if not union_covers_request(grid_plan):
+        report.sheet_grid_complete = False
+        report._fail(
+            "grid_coverage_insufficient",
+            "图幅并集未覆盖请求范围（投影/WGS84 复算不通过）")
+    sheets_by_rc = {
+        (int(s.row), int(s.col)): s for s in grid_plan.sheets
+    }
+    for b in annotated:
+        gs = dict(b.grid_sheet or {})
+        # 行列号 0 是合法值（最北行/最西列）—— 禁用 falsy 兜底，逐键
+        # 类型化（与门 5 页码类型化同纪律）。
+        try:
+            key = (int(gs.get("row")), int(gs.get("col")))
+        except (TypeError, ValueError):
+            key = (-1, -1)
+        sheet = sheets_by_rc.get(key)
+        if sheet is None or gs.get("sheet_id") != sheet.sheet_id \
+                or gs.get("neighbors") != dict(sheet.neighbors):
+            report.sheet_grid_complete = False
+            report._fail(
+                "grid_annotation_mismatch",
+                f"页 {b.page_id} 图幅标注与 grid_sheeting 输出不一致"
+                f"（{gs.get('sheet_id')} @ {key}）")
+    return report
+
+
 def verify_pdf_page_count(report: AtlasQaReport, pdf_page_count: int) -> AtlasQaReport:
     """门 2 的第三元：pypdf 实际页数 == expected（组装后复核）。"""
     if pdf_page_count != report.page_count_expected:
@@ -219,4 +290,4 @@ def verify_pdf_page_count(report: AtlasQaReport, pdf_page_count: int) -> AtlasQa
 
 
 __all__ = ["AtlasQaReport", "verify_atlas_pages", "verify_pdf_page_count",
-           "verify_index_page", "MIN_INDEX_MEMBERS"]
+           "verify_index_page", "verify_sheet_grid", "MIN_INDEX_MEMBERS"]

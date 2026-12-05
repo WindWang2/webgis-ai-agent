@@ -63,6 +63,15 @@ class AtlasJobSpec(BaseModel):
         if not self.session_id.strip():
             raise MapSpecSchemaError(
                 "atlas_session_missing", "atlas job 需要 session_id（权威 spec 归属）")
+        if self.atlas.grid_sheeting is not None \
+                and self.classification_scope == ClassificationScope.local:
+            # P2 ADR-0323：网格页 = 整幅裁剪页（共享 spec 级分类），逐页
+            # 局部分级在网格模式无表达面 —— typed 拒绝，绝不静默降级。
+            # 先于 local→frames 检查（网格请求下 driver 语义被取代）。
+            raise MapSpecSchemaError(
+                "atlas_local_requires_grid_shared",
+                "classification_scope=local 与 grid_sheeting 互斥：网格分幅页"
+                "共享整幅分类（绝对阈值跨页可比）；逐页分级请用 frames 驱动")
         if self.classification_scope == ClassificationScope.local \
                 and self.atlas.driver != "frames":
             raise MapSpecSchemaError(
