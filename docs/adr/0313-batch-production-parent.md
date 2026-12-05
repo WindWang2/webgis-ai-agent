@@ -1,4 +1,4 @@
-# ADR 0313 — 有界参数批次生产父层（Batch Production Parent）
+# ADR-0313 — 有界参数批次生产父层（Batch Production Parent）
 
 - 状态：Proposed（GOAL-20261130-05）
 - 日期：2026-12-01

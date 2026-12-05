@@ -537,6 +537,9 @@
   "schema_version": "string",
   "session_id": "string"
  },
+ "GET /api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/refs/{ref_id}": {
+  "__type__": "unknown"
+ },
  "GET /api/v1/chat/sessions/{session_id}/map-operations": {
   "__model__": "MapOperationListResponse",
   "operations": "array<object>",
@@ -1682,6 +1685,20 @@
   "limit": "integer",
   "offset": "integer",
   "total": "integer"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/{workflow_id}": {
+  "__model__": "WorkflowResponse",
+  "created_at": "string",
+  "created_from_session": "null|string",
+  "current_revision_id": "null|string",
+  "description": "null|string",
+  "graph_spec": "object",
+  "id": "string",
+  "inputs_schema": "object",
+  "name": "string",
+  "project_id": "string",
+  "updated_at": "string",
+  "version": "integer"
  },
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/revisions": {
   "__model__": "Page_WorkflowRevisionSummary_",
@@ -3602,6 +3619,9 @@
   "draft": "object",
   "success": "boolean"
  },
+ "POST /api/v1/model-authoring/projects/{project_id}/models/{model_slug}/diff": {
+  "__type__": "unknown"
+ },
  "POST /api/v1/model-authoring/projects/{project_id}/models/{model_slug}/instantiate": {
   "__model__": "ModelInstantiateResponse",
   "bindings": "object",
@@ -3628,6 +3648,33 @@
   "findings": "array<object>",
   "success": "boolean",
   "valid": "boolean"
+ },
+ "POST /api/v1/model-authoring/projects/{project_id}/models/{model_slug}/validate-execution": {
+  "__model__": "ModelDraftValidationResponse",
+  "result": "object",
+  "success": "boolean"
+ },
+ "POST /api/v1/model-authoring/projects/{project_id}/reusable-models": {
+  "__model__": "ReusableModelResponse",
+  "ambiguous": "boolean",
+  "models": "array<object>",
+  "reason": "string",
+  "rejected": "array<object>",
+  "success": "boolean"
+ },
+ "POST /api/v1/model-authoring/projects/{project_id}/trace-promotions/drafts": {
+  "__model__": "TracePromotionResponse",
+  "draft": "null|object",
+  "idempotent_reuse": "boolean|null",
+  "preview": "object",
+  "success": "boolean"
+ },
+ "POST /api/v1/model-authoring/projects/{project_id}/trace-promotions/preview": {
+  "__model__": "TracePromotionResponse",
+  "draft": "null|object",
+  "idempotent_reuse": "boolean|null",
+  "preview": "object",
+  "success": "boolean"
  },
  "POST /api/v1/print-layout/apply": {
   "__model__": "PrintLayoutProposalReceipt",
@@ -4198,6 +4245,12 @@
   "updated_at": "string",
   "version": "integer"
  },
+ "POST /api/v1/projects/{project_id}/workflows/from-session": {
+  "__model__": "WorkflowCompileResponse",
+  "estimate": "object",
+  "warnings": "array<object>",
+  "workflow": "WorkflowResponse"
+ },
  "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/run": {
   "__model__": "WorkflowRunResponse",
   "completed_at": "null|string",
@@ -4743,6 +4796,20 @@
   "owner_id": "null|string",
   "status": "string",
   "updated_at": "string"
+ },
+ "PUT /api/v1/projects/{project_id}/workflows/{workflow_id}": {
+  "__model__": "WorkflowResponse",
+  "created_at": "string",
+  "created_from_session": "null|string",
+  "current_revision_id": "null|string",
+  "description": "null|string",
+  "graph_spec": "object",
+  "id": "string",
+  "inputs_schema": "object",
+  "name": "string",
+  "project_id": "string",
+  "updated_at": "string",
+  "version": "integer"
  },
  "PUT /api/v1/skill-jobs/presets/{preset_id}": {
   "__model__": "SkillJobPresetView",

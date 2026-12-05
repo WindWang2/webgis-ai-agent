@@ -22,7 +22,7 @@
 
 输出 :class:`AtlasQaReport`（violations 有界，code + 单行 detail）。索引页
 是导航结构页：不参与门 3（分类一致性）/门 4（范围在场）—— 与封面同款
-豁免；``MAX_ATLAS_PAGES`` 口径只数成员页（ADR-0317）。
+豁免；``MAX_ATLAS_PAGES`` 口径只数成员页（ADR-0322）。
 """
 from __future__ import annotations
 
