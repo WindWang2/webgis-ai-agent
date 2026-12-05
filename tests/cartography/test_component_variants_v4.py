@@ -34,7 +34,8 @@ def test_v4_variant_count_target():
     assert total >= 100, f"V4 变体目标 100+，实际 {total}"
     # G3D05（ADR-0275）：+scene_disclosure/+elevation_profile → 22
     # carto-design（/goal 04）：+design_candidates → 23
-    assert reg.count == 23
+    # G46（联合探索）：+exploration_chart_panel → 24
+    assert reg.count == 24
 
 
 def test_v4_bidirectional_variant_template_coverage():

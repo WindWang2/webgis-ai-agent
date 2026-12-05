@@ -167,6 +167,37 @@ describe('DataDeliveryDialog', () => {
     expect(validSpecArg.crs?.coordinate_precision).toBe(9);
   });
 
+  it.each([
+    // 逐键过滤语义（onChange 每个键独立校验 /^\d+$/）：非数字键被丢弃、
+    // 数字键保留 —— '-3' 落 '3'、'2.5' 落 '25'，纯非数字输入落 ''。
+    ['letters', 'abc', ''],
+    ['negative', '-3', '3'],
+    ['decimal', '2.5', '25'],
+    ['infinity-word', 'Infinity', ''],
+    ['nan-word', 'NaN', ''],
+  ])('digit-filters precision input (%s): spec never sees NaN/Infinity/negative', async (_label, raw, expectedValue) => {
+    // 契约钉扎（NaN 防线参数化）：不管键盘输入形态多脏，state 只可能是
+    // 纯数字串，spec 的 coordinate_precision 只能是未定义或非负有限整数
+    // —— Number(纯数字串) 不可能产出 NaN/Infinity，JSON 序列化不可能
+    // 把 precision 丢成 null。
+    const LOAD_TIMEOUT = { timeout: 10_000, interval: 50 };
+    previewMock.mockResolvedValue(previewStub());
+    render(<DataDeliveryDialog open onClose={() => {}} source={source} />);
+    const precisionInput = screen.getByPlaceholderText('留空 = 全精度');
+    await userEvent.type(precisionInput, raw);
+    // 受控 value = 逐键过滤后的残留（非数字键不进 state）。
+    expect((precisionInput as HTMLInputElement).value).toBe(expectedValue);
+    await userEvent.click(screen.getByText('预览交付'));
+    await waitFor(() => expect(previewMock).toHaveBeenCalled(), LOAD_TIMEOUT);
+    const specArg = previewMock.mock.calls[0][0] as { crs?: Record<string, unknown> };
+    const p = specArg.crs?.coordinate_precision;
+    if (p !== undefined) {
+      expect(Number.isInteger(p)).toBe(true);
+      expect(Number.isFinite(p)).toBe(true);
+      expect(p).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   it('toasts a polling failure instead of silently swallowing it', async () => {
     previewMock.mockResolvedValue(previewStub());
     submitMock.mockResolvedValue({

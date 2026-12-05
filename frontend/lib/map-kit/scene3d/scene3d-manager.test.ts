@@ -121,6 +121,28 @@ describe('Scene3DManager.sync', () => {
     mgr.dispose();
   });
 
+  it('requests a repaint on camera settle (moveend) so lastMvp converges (WP5)', async () => {
+    // 回归（GOAL-20261205-P2 WP5）：慢渲染环境下动画期间 custom layer 的
+    // 帧停在中间相机，地图空闲后不再重绘 —— lastMvp 永久滞后、拾取射线
+    // 全 miss（j9 hit:null 根因）。挂载后 moveend/rotateend/pitchend 必须
+    // 各请求一次重绘；dispose 后不再请求。
+    const map = makeFakeMap();
+    const mgr = new Scene3DManager(map as never);
+    mgr.sync(specWith([ASSET]));
+    await settle();
+    const before = map.calls.repaints;
+    map._fire('moveend');
+    expect(map.calls.repaints).toBe(before + 1);
+    map._fire('rotateend');
+    expect(map.calls.repaints).toBe(before + 2);
+    map._fire('pitchend');
+    expect(map.calls.repaints).toBe(before + 3);
+    mgr.dispose();
+    const afterDispose = map.calls.repaints;
+    map._fire('moveend');
+    expect(map.calls.repaints).toBe(afterDispose);
+  });
+
   it('is idempotent: re-sync with identical spec does not remount', async () => {
     const map = makeFakeMap();
     const mgr = new Scene3DManager(map as never);

@@ -193,8 +193,12 @@ def _parity_matrix() -> str:
     lines.append(
         "已知限制（诚实登记，ADR-0238 D6）：\n"
         "- `table_panel` 与披露面板支持 interactive/png/pdf/svg；导出遵循矩阵声明。\n"
-        "- 报告 vector SVG（python 孪生 mapspec_to_svg）不含 chrome marginalia；\n"
-        "  画布导出（png/pdf/svg-包装）的 chrome 由 exporter/composeLayout 承载。\n"
+        "- 报告 vector SVG（python 孪生 mapspec_to_svg）与画布导出（png/pdf/svg-包装）\n"
+        "  均承载 chrome 整饰：孪生侧由 `app/lib/cartography/svg_marginalia` 渲染\n"
+        "  attribution/frame border/graticule/inset locator/legend/north arrow/scale bar\n"
+        "  （`mapspec_to_svg.py` 导入并落笔同一套 marginalia 原语）；画布侧由\n"
+        "  exporter/composeLayout 承载。#1726 项 2 后孪生侧还在导出 zoom 处对\n"
+        "  MapLibre paint 表达式求值（与 TS `resolvePaintValue` 同口径）。\n"
         "- `basemap` 是类型占位（底图逻辑在 map-panel，非 chrome 渲染）。\n"
     )
     return "\n".join(lines) + "\n"

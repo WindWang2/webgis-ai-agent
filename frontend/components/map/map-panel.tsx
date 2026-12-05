@@ -137,7 +137,7 @@ import {
 } from "@/lib/map-kit/navigation"
 import { MapSpecRuntime } from "@/lib/mapspec-runtime"
 // G3D01：地形挂载治理入口（air_gapped 降级 + 证据披露；见 terrain-governance.ts）。
-import { applyTerrain3D } from "@/lib/map-kit/terrain-governance"
+import { applySpecTerrain3D } from "@/lib/map-kit/terrain-governance"
 import { composeLiveMapSpec, hasUsableHudRefPayload } from "@/lib/mapspec/live-spec"
 import {
   injectResolvedRefSources,
@@ -165,6 +165,7 @@ import {
   emitMeasurementCreated,
 } from "@/lib/interaction/bus"
 import type { Scene3dPickHit } from "@/lib/map-kit/scene3d"
+import { resolveSceneCameraEase } from "@/lib/map-kit/scene3d/scene-camera-bridge"
 import { ComparisonView } from "@/components/map/comparison"
 import { FrameProductGrid } from "@/components/map/frames/frame-grid"
 import { mapInstanceRegistry } from "@/components/map/frames/frame-instance-registry"
@@ -936,20 +937,19 @@ export function MapPanel({
     const scene = committed?.scene
     const sceneActive = Boolean(scene && typeof scene === "object" && scene.mode && scene.mode !== "2d")
 
-    let pitch = 60
-    let bearing = 20
-    const cameraCfg = sceneActive ? scene.camera : null
-    if (cameraCfg && typeof cameraCfg.pitch === "number") pitch = cameraCfg.pitch
-    if (cameraCfg && typeof cameraCfg.bearing === "number") bearing = cameraCfg.bearing
-    const transitionMs =
-      cameraCfg && typeof cameraCfg.transition_ms === "number" ? cameraCfg.transition_ms : 1000
-
     if (is3D) {
       // G3D01 D6：地形挂载统一走治理入口（air_gapped 无会话 DEM 时显式
       // 禁用并披露证据，绝不静默回退外网兜底 —— review R1 P1-1 后两个
-      // 挂载点共用同一守卫）。
-      applyTerrain3D(map, buildSceneTerrainOptions())
-      map.easeTo({ pitch, bearing, duration: transitionMs })
+      // 挂载点共用同一守卫）。WP5：spec scene 未声明 terrain 时显式禁用
+      // （不偷挂外网兜底 DEM —— 离线/mock 下 DEM 空转会劫持 custom layer
+      // 的 mainMatrix，j9 相机进地下根因）。
+      applySpecTerrain3D(map, scene, sceneActive, buildSceneTerrainOptions)
+      // 相机重放走单一决策面（scene-camera-bridge.ts）：HUD toggle（无
+      // spec scene）保持默认 60/20；spec 显式 scene.camera 按 cfg；
+      // spec scene 无 camera 声明时不劫持相机（fly_to 的相机意图优先，
+      // 此前默认 easeTo 会在 fly_to 收敛后覆盖 bearing/pitch —— j9 根因）。
+      const ease = resolveSceneCameraEase(scene)
+      if (ease) map.easeTo({ pitch: ease.pitch, bearing: ease.bearing, duration: ease.durationMs })
     } else {
       renderer.disable3DTerrain(map)
       if (was3D) map.easeTo({ pitch: 0, bearing: 0, duration: 1000 })
@@ -1082,7 +1082,10 @@ export function MapPanel({
         // 切换后这里无条件 enable，air_gapped 部署会静默重新挂上外网兜底。
         if (map) {
           if (is3D) {
-            applyTerrain3D(map, buildSceneTerrainOptions())
+            const spec = getCommittedMapSpec() as any
+            const sceneNow = spec?.scene
+            const sceneActiveNow = Boolean(sceneNow && typeof sceneNow === "object" && sceneNow.mode && sceneNow.mode !== "2d")
+            applySpecTerrain3D(map, sceneNow, sceneActiveNow, buildSceneTerrainOptions)
           } else {
             renderer.disable3DTerrain(map)
           }

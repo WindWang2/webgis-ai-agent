@@ -25,7 +25,15 @@ pytestmark = pytest.mark.cartography
 CORPUS_DIR = Path(__file__).parent / "carto_ir_corpus"
 MANIFEST = CORPUS_DIR / "contract_manifest.json"
 
-CORPUS_FILES = sorted(p for p in CORPUS_DIR.glob("*.json") if p.name != "contract_manifest.json")
+# 非 CartoIR mapspec 语料、与本测试同目录共存的两份契约语料：
+# - contract_manifest.json：词表漂移闸自身的数据文件（上方 TestContractManifestParity 消费）；
+# - scale_portrayal_cases.json：G27 比例尺呈现语料（顶层键 corpus_version/
+#   policy_modes/…，无 spec/expect），由 test_scale_portrayal_corpus_parity.py
+#   与前端 frontend/lib/carto-ir/scale-portrayal.test.ts 共享，不适用本 golden schema。
+CORPUS_FILES = sorted(
+    p for p in CORPUS_DIR.glob("*.json")
+    if p.name not in {"contract_manifest.json", "scale_portrayal_cases.json"}
+)
 
 
 class TestContractManifestParity:

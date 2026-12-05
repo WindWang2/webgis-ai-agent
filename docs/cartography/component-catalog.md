@@ -2,7 +2,7 @@
 
 > 由 registry 生成；真值：`component_registry.py` + `component_templates.py`。
 
-共 24 个组件类型 / 110 个变体模板。
+共 24 个组件类型 / 113 个变体模板。
 
 | type | 类目 | variants | 默认 | 卡数 | 位置 | 绑定 | 状态 |
 |---|---|---|---|---|---|---|---|
@@ -96,6 +96,11 @@
 ### elevation_profile
 - `elevation-profile/default`（variant=default）
 - `elevation-profile/compact`（variant=compact）
+
+### exploration_chart_panel
+- `exploration-chart-panel/default`（variant=default）
+- `exploration-chart-panel/category`（variant=category）
+- `exploration-chart-panel/range`（variant=range）
 
 ### export_layout
 - `export-layout/A4-landscape`（variant=A4_landscape）
