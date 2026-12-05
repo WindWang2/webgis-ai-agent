@@ -336,3 +336,6 @@ frontend/package-lock.json
 
 # GOAL-20261129-05：cube 活窗口基准脚本（J2 证据生成）
 !/scripts/bench_cube_live_window.py
+
+# GOAL-20261204-P5 (ADR-0326)：vendor Pi model-data 离线构建缓存（sha256 校验，见 scripts/build-vendor-pi.sh）
+vendor-build-cache/

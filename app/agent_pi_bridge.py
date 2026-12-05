@@ -3569,6 +3569,24 @@ class PiBridge:
                                             "[PiBridge] compaction observe failed turn=%s",
                                             turn_id, exc_info=True,
                                         )
+                                # ADR-0326（goal P5 WP3；review P1-1）：vendor
+                                # UsageEntry（cache_warm/扩展 appendUsage）→
+                                # 台账入账 + 检查点 usage 块刷新（唯一挂点，
+                                # 双 drain 循环共用；never-raise）。
+                                if event_type == "entry_appended":
+                                    try:
+                                        from app.services.chat.continuation_checkpoint import (
+                                            observe_usage_event,
+                                        )
+
+                                        await observe_usage_event(
+                                            turn_sid, turn_id, event,
+                                        )
+                                    except Exception:  # noqa: BLE001
+                                        logger.debug(
+                                            "[PiBridge] usage checkpoint observe failed turn=%s",
+                                            turn_id, exc_info=True,
+                                        )
                                 # WP3/R1-P3-2：非流式 attempt 链计数（去重语义
                                 # 与流式一致 —— HTTP 状态类失败由 stderr obs
                                 # 通道记，这里只兜底非 HTTP 类）。
@@ -4475,6 +4493,22 @@ class PiBridge:
                                     except Exception:  # noqa: BLE001
                                         logger.debug(
                                             "[PiBridge] compaction observe failed turn=%s",
+                                            turn_id, exc_info=True,
+                                        )
+                                # ADR-0326（goal P5 WP3）：vendor UsageEntry
+                                # → 台账入账 + 检查点刷新（与流式 drain 同款）。
+                                if str(event.get("type") or "") == "entry_appended":
+                                    try:
+                                        from app.services.chat.continuation_checkpoint import (
+                                            observe_usage_event,
+                                        )
+
+                                        await observe_usage_event(
+                                            turn_sid, turn_id, event,
+                                        )
+                                    except Exception:  # noqa: BLE001
+                                        logger.debug(
+                                            "[PiBridge] usage checkpoint observe failed turn=%s",
                                             turn_id, exc_info=True,
                                         )
                                 # WP2：vendor auto-retry 事件 → attempt 计数 +
