@@ -171,7 +171,7 @@ interaction 快照 + 选择史 + claimed scope。
 
 ## 11. 多地图对比现场（GOAL-20261201-06 加性）
 
-完整合同见 `docs/MAP_COMPARISON_CONTRACT.md` 与 ADR-0314。
+完整合同见 `docs/MAP_COMPARISON_CONTRACT.md` 与 ADR-0321。
 
 1. **身份**：pane 以稳定 `view_id` 寻址；左右交换不改变绑定身份。来源限定
    current / scenario candidate / history anchor / checkpoint，客户端不能夹带

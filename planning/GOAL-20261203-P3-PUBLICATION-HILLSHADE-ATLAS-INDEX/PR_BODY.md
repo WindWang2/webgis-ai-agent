@@ -1,4 +1,4 @@
-# PR: feat(goal-20261203-p3): 出版链地形晕渲嵌入（冻结栅格窗口）+ 图集成员索引页（ADR-0317）
+# PR: feat(goal-20261203-p3): 出版链地形晕渲嵌入（冻结栅格窗口）+ 图集成员索引页（ADR-0322）
 
 ## 来源（issue / 文档债 / 任务书）
 
@@ -32,7 +32,7 @@
 
 ## 改动清单（Architecture & Files）
 
-设计要点（详见 `docs/adr/0317-publication-hillshade-embed-and-atlas-index-page.md`
+设计要点（详见 `docs/adr/0322-publication-hillshade-embed-and-atlas-index-page.md`
 与 `planning/.../DECISIONS.md`）：
 
 - **晕渲嵌入 = 复刻 G26 管线**：`freeze_hillshade_bindings`（terrain ref 冻结
@@ -56,7 +56,7 @@
   timeout+killpg 兜底（CANCELLATION_COVERAGE 随生成器更新：
   mapspec_to_svg 0/90→1/93，mixed_map_export 新行 1/28）。
 - 新增：`app/services/raster_authoring/publication_hillshade.py`、
-  `docs/adr/0317-...md`、`tests/cartography/test_publication_hillshade_embed.py`、
+  `docs/adr/0322-...md`、`tests/cartography/test_publication_hillshade_embed.py`、
   `tests/cartography/atlas_batch/test_index_page.py`。
 - 修改：`mixed_map_export.py`、`mapspec_to_svg.py`、`publication_export.py`、
   `publication_bindings.py`、`publication_ir.py`、`render_diagnostics.py`（两码
@@ -132,7 +132,7 @@
 
 - feat(cartography): 出版链地形晕渲嵌入——含 hillshade 的 MapSpec 经混合导出
   （PNG/SVG/PDF）以预渲染 Horn 晕渲冻结栅格窗口地理对齐嵌入；DEM 缺席诚实披露
-  （`hillshade_dem_missing`）；`PUBLICATION_HILLSHADE_EMBED=0` 回退（ADR-0317）。
+  （`hillshade_dem_missing`）；`PUBLICATION_HILLSHADE_EMBED=0` 回退（ADR-0322）。
 - feat(atlas): 图集成员索引页——`AtlasPolicy.include_index` 对成员页 ≥3 的图集
   自动产出索引页（成员范围框 + 页码，页码与作者计划最终启用页序一致），纳入
   QA 第 5 门 `index_page_present`；`MAX_ATLAS_PAGES` 口径明确为只数成员页。

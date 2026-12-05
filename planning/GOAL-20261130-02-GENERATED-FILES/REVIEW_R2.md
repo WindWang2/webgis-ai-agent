@@ -30,7 +30,7 @@
 
 ## 跨线冲突检查
 
-105 文件 diff 全部落在 generated-files 面 + planning/ADR-0313/snapshots；`git fetch origin --prune` 后远端其他线分支均已合入 master（merge-base diff 为空）→ **零文件重叠**；无 open PR；本分支未推送（无远端冲突）。
+105 文件 diff 全部落在 generated-files 面 + planning/ADR-0320/snapshots；`git fetch origin --prune` 后远端其他线分支均已合入 master（merge-base diff 为空）→ **零文件重叠**；无 open PR；本分支未推送（无远端冲突）。
 
 ## 最终判断
 

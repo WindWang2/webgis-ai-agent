@@ -1,10 +1,10 @@
 # Pi 上游版本哨兵报告与运行基线（WP4）
 
-> **边界声明**：本文件为 [`scripts/pi_upstream_sentinel.py`](file:///home/kevin/projects/webgis/wt-p6/scripts/pi_upstream_sentinel.py) 的独立哨兵说明与前瞻扫描落盘文档；**不修改 [`docs/PI_UPSTREAM_COMPAT_MATRIX.md`](file:///home/kevin/projects/webgis/wt-p6/docs/PI_UPSTREAM_COMPAT_MATRIX.md)**，**不修改 `vendor/pi` gitlink pin（`v1.7.0` / `fb0fe823539f6d04850f6e34748c01f01f212e1f`）**，**不修改协议底线 `PI_MIN_VENDOR_TAG`（`v1.5.1`）**。
+> **边界声明**：本文件为 [`scripts/pi_upstream_sentinel.py`](../scripts/pi_upstream_sentinel.py) 的独立哨兵说明与前瞻扫描落盘文档；**不修改 [`docs/PI_UPSTREAM_COMPAT_MATRIX.md`](PI_UPSTREAM_COMPAT_MATRIX.md)**，**不修改 `vendor/pi` gitlink pin（`v1.7.0` / `fb0fe823539f6d04850f6e34748c01f01f212e1f`）**，**不修改协议底线 `PI_MIN_VENDOR_TAG`（`v1.5.1`）**。
 
 ## 1. 哨兵工具用法
 
-[`scripts/pi_upstream_sentinel.py`](file:///home/kevin/projects/webgis/wt-p6/scripts/pi_upstream_sentinel.py) 用于在不污染工作区 `vendor/pi` gitlink 与构建产物的前提下，对任意 `--from <tag> --to <tag|rev>` 执行矩阵 §3 / §4.6 规定的标准化检查并生成 Markdown 报告：
+[`scripts/pi_upstream_sentinel.py`](../scripts/pi_upstream_sentinel.py) 用于在不污染工作区 `vendor/pi` gitlink 与构建产物的前提下，对任意 `--from <tag> --to <tag|rev>` 执行矩阵 §3 / §4.6 规定的标准化检查并生成 Markdown 报告：
 
 ```bash
 python scripts/pi_upstream_sentinel.py --from v1.7.0 --to v1.7.0 --output <path>
@@ -19,7 +19,7 @@ python scripts/pi_upstream_sentinel.py --from v1.7.0 --to main   --output <path>
 2. **上游变更域分布**：统计领先提交数与总变更文件数，按 6 个路径桶（`protocol_docs`、`coding_agent_rpc`、`coding_agent_core_ext`、`coding_agent_other`、`pi_ai_agent_codemode_schema`、`apps_and_other`）归类统计（空桶在报告表中省略），并单独列出 `modes/rpc`、`agent-session*`、`extensions/types.ts`、`package.json` 等关键宿主关注文件。
 3. **隔离目录构建 + 诊断 + 契约测试**：串行 checkout 目标 rev → `bash scripts/build-vendor-pi.sh` → `python scripts/pi_doctor.py --json` → `pytest tests/integration/test_pi_vendor_contract.py tests/integration/test_pi_schema_coercion_golden.py --no-cov`。
    - **注 1（`vendor=WARN` 口径）**：当 `--to` 指向非主仓 gitlink pin 的上游提交（例如 `main`）时，隔离目录中 `pi_doctor.py` 的 `vendor` 域报告 `WARN`（反映隔离 checkout 与主仓 pin 不一致）；其余五域（`build` / `extension` / `surface` / `rpc` / `env`）均针对隔离产物真实执行。
-   - **注 2（既有契约隔离限制）**：既有契约测试 [`tests/integration/test_pi_vendor_contract.py`](file:///home/kevin/projects/webgis/wt-p6/tests/integration/test_pi_vendor_contract.py#L696-L700) 中 `test_deployed_bundle_loads_extension_without_builder_dependencies` 直接读取主仓 `REPO_ROOT / "vendor/pi/packages/coding-agent/package.json"` 与 `node_modules/jiti` 而未读取 `PI_VENDOR_DIR`，该部分跨版本元数据校验属范围外既有约束（未改该契约测试）。
+   - **注 2（既有契约隔离限制）**：既有契约测试 [`tests/integration/test_pi_vendor_contract.py`](../tests/integration/test_pi_vendor_contract.py#L696-L700) 中 `test_deployed_bundle_loads_extension_without_builder_dependencies` 直接读取主仓 `REPO_ROOT / "vendor/pi/packages/coding-agent/package.json"` 与 `node_modules/jiti` 而未读取 `PI_VENDOR_DIR`，该部分跨版本元数据校验属范围外既有约束（未改该契约测试）。
 4. **四栏裁决草稿（矩阵 §4 口径）**：生成「已消费协议 / 新能力 / 破坏性变化 / 项目策略」四栏评估草稿。
 5. **矩阵 §3 升级评估六步勾选**：逐项核验 §3 六步状态；第 4 步 `PI_JOURNEY_E2E=1` 默认未执行保留 `[ ]`；第 5 步仅在协议四文档全零 diff 且 `coding_agent_core_ext` / `watch_files` 均零变更时自动勾选 `[x]`，否则保留 `[ ]` 待人工对照 C 项逐一复核。
 

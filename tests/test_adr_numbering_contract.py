@@ -63,9 +63,12 @@ def test_renumbering_map_matches_reality():
             assert new_name.startswith(new_num + "-"), f"新编号与文件名不符：{new_name}"
             assert old_name.startswith(old_num + "-"), f"旧编号与文件名不符：{old_name}"
             renamed_new_names.add(new_name)
-    # 0231–0273 号段（43 篇）必须与映射表改号行一一对应
+    # 改号行新名必须与「重编号批次号段」一一对应：0231–0273（issue #1679
+    # 首批 43 篇）+ 0320–0322（2026-12-04 增补：0313/0314/0317 三组撞号
+    # 各败者一篇，见 RENUMBERING_MAP「2026-12-04 增补」节）。
     band = {p.name for p in _numbered_files()
-            if p.name[:4].isdigit() and 231 <= int(p.name[:4]) <= 273}
+            if p.name[:4].isdigit()
+            and (231 <= int(p.name[:4]) <= 273 or 320 <= int(p.name[:4]) <= 322)}
     assert band == renamed_new_names, (
-        f"0231–0273 号段与映射表不一致：缺 {sorted(renamed_new_names - band)}，"
+        f"重编号号段与映射表不一致：缺 {sorted(renamed_new_names - band)}，"
         f"多 {sorted(band - renamed_new_names)}")
