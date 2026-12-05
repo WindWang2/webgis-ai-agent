@@ -5,6 +5,7 @@ import math
 from typing import Any, Dict, List, Tuple
 
 
+from app.tools.strict_schema_types import StrOrListArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
 
 from app.lib.geo_analysis import measurements as measurements_lib
@@ -106,7 +107,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
     )
     def terrain_profile(
         raster_path: str,
-        vertices: list | str,
+        vertices: StrOrListArg,
         sampling_step_m: float | None = None,
         nodata_policy: str = "error",
         vertical_datum: str = "unknown",
@@ -481,7 +482,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
     )
     def surface_distance_analysis(
         raster_path: str,
-        vertices: list | str,
+        vertices: StrOrListArg,
         sampling_step_m: float | None = None,
         nodata_policy: str = "error",
         vertical_datum: str = "unknown",
@@ -640,7 +641,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
     )
     def surface_area_analysis(
         raster_path: str,
-        polygon: list | str,
+        polygon: StrOrListArg,
         max_invalid_fraction: float = 0.5,
         vertical_datum: str = "unknown",
         z_units: str = "m",
@@ -770,7 +771,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
     )
     def cut_fill_volume_analysis(
         raster_path: str,
-        polygon: list | str,
+        polygon: StrOrListArg,
         reference: str = "constant",
         base_z: float | None = None,
         max_invalid_fraction: float = 0.5,

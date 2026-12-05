@@ -23,6 +23,10 @@
 """
 from __future__ import annotations
 
+import argparse
+import json
+import sys
+from pathlib import Path
 from typing import Any
 
 #: v1.6.0 #12049 增量谓词的「自愈键」：有任一即不算裸节点（const 不在内 ——
@@ -187,3 +191,101 @@ def scan_surface_strict(tools: list[dict[str, Any]]) -> dict[str, Any]:
         "node_classes": dict(sorted(node_classes.items())),
         "violating_tools": sorted(violating_tools),
     }
+
+
+def classify_bucket(rejects: dict[str, list[str]]) -> str:
+    """违规工具的 bucket 归类（strict-tool-manifest 用，ADR-0325）。
+
+    优先级 keyword > bare > typed_non_strict（多类并存时取最「上游拒绝」
+    的类）：keyword = v1.5.2 既有不支持 keyword（需 schema 重排才可修）；
+    bare = #12049 增量裸节点（type 注解可修，应趋零）；typed_non_strict =
+    文档化的真实开放语义（开放字典 / 结构化联合等 other 桶，C20 纪律禁止
+    删约束硬凑）。
+    """
+    if rejects["keyword"]:
+        return "keyword"
+    if rejects["bare"]:
+        return "bare"
+    return "typed_non_strict"
+
+
+def build_strict_tool_manifest() -> dict[str, dict[str, Any]]:
+    """逐工具 strict 判定表（``strict-tool-manifest.json`` 的内存形态）。
+
+    数据源与 pi_doctor surface 域同源：live registry →
+    ``pi_surface_for_spawn`` → dump tools[]，逐工具跑完整谓词。返回
+    ``{tool_name: {"strict_clean": bool, "bucket": str}}``，按工具名排序。
+    **不含** ``webgis_execute``（扩展自注册，不在 dump tools[]；其 schema
+    的 ``arguments`` 为开放对象，本就不参与 opt-in）。
+
+    重依赖 import 全部延迟到函数体内（本模块顶层保持零 app 依赖，测试
+    与 pi_doctor 可只 import 谓词本体）。
+    """
+    from app.services.chat.pi_native_surface import pi_surface_for_spawn
+    from app.tools import init_tools
+    from app.tools.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    init_tools(registry)
+    surface = pi_surface_for_spawn(registry)
+    tools = [t for t in surface.get("tools", []) if isinstance(t, dict)]
+    manifest: dict[str, dict[str, Any]] = {}
+    for item in tools:
+        name = str(item.get("name", "?"))
+        try:
+            rejects = strict_reject_nodes(item.get("parameters"))
+        except Exception:  # noqa: BLE001 —— 与 scan_surface_strict 同口径
+            rejects = {"bare": [name], "keyword": [], "other": []}
+        violating = bool(rejects["bare"] or rejects["keyword"] or rejects["other"])
+        manifest[name] = {
+            "strict_clean": not violating,
+            "bucket": "clean" if not violating else classify_bucket(rejects),
+        }
+    return {name: manifest[name] for name in sorted(manifest)}
+
+
+def dump_strict_tool_manifest(path: str | Path) -> int:
+    """把 manifest 写盘（仓库内生成文件，确定性输出：排序键 + 缩进 2 +
+    结尾换行，无时间戳）。返回 0；重依赖缺失/registry 失败时抛出（生成
+    命令必须真实可复现，静默空表会毁掉一致性测试的防御意义）。"""
+    manifest = build_strict_tool_manifest()
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    sys.stderr.write(
+        f"[pi_strict_hygiene] manifest: {len(manifest)} tools -> {out}\n"
+    )
+    clean = sum(1 for v in manifest.values() if v["strict_clean"])
+    sys.stderr.write(
+        f"[pi_strict_hygiene] strict_clean={clean}/{len(manifest)} "
+        f"({clean / len(manifest) * 100:.1f}%)\n"
+        if manifest
+        else "[pi_strict_hygiene] manifest is empty\n"
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m app.services.chat.pi_strict_hygiene",
+        description=(
+            "Strict 拒绝谓词宿主侧移植的生成命令：导出扩展侧 opt-in 所用的 "
+            "strict-tool-manifest.json（ADR-0325）。"
+        ),
+    )
+    parser.add_argument(
+        "--dump-manifest",
+        metavar="PATH",
+        help="把逐工具 strict 判定表写到 PATH（仓库内生成文件）",
+    )
+    args = parser.parse_args(argv)
+    if not args.dump_manifest:
+        parser.error("nothing to do: pass --dump-manifest PATH")
+    return dump_strict_tool_manifest(args.dump_manifest)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

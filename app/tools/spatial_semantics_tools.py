@@ -9,19 +9,22 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    GeoJSONArg,
+    OptBareListArg,
+)
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
 
 
 class InspectSpatialSemanticsArgs(BaseModel):
-    geojson: Any = Field(
+    geojson: GeoJSONArg = Field(
         ..., description="输入 GeoJSON FeatureCollection 或数据引用(ref:xxx)")
-    scope_bbox: Optional[list] = Field(
+    scope_bbox: OptBareListArg = Field(
         None, description="可选：请求范围 [minx,miny,maxx,maxy]（AOI 对账用）")
     scope_crs: str = Field(
         "EPSG:4326", max_length=32,
@@ -78,8 +81,8 @@ def register_spatial_semantics_tools(registry: ToolRegistry) -> None:
         ),
     )
     def inspect_spatial_semantics(
-        geojson: Any,
-        scope_bbox: Optional[list] = None,
+        geojson: GeoJSONArg,
+        scope_bbox: OptBareListArg = None,
         scope_crs: str = "EPSG:4326",
         scope_name: str = "",
     ) -> dict:

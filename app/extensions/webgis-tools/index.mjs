@@ -262,6 +262,26 @@ export function loadNativeTools() {
 // Kept as a compatibility export; tokens are never retained across contexts.
 export function _resetPinnedTurnToken() {}
 
+// ADR-0325（GOAL-20261204-P4 WP1）：strict 工具 opt-in 名单。manifest 由
+// 谓词生成器落盘（python -m app.services.chat.pi_strict_hygiene
+// --dump-manifest，与 pi_doctor surface 域共享同一谓词实现，CI 一致性测试
+// 钉住 staleness）；strict_clean=true 的工具在 registerTool 时声明
+// constrainedSampling（json_schema/prefer —— 上游 supportsStrictMode 不可用
+// 时 prefer 静默回到 strict:false，require 会让整请求硬失败）。文件相对
+// import.meta.url 解析（jiti 加载语义下与 cwd 无关）；读取失败只降级为
+// 空 Set + 一行告警，绝不 throw —— factory 抛错会被 vendor loader 整体
+// 丢弃扩展（所有 GIS 注册面消失），远重于全部非 strict 发送。
+export function loadStrictCleanSet(path = new URL("./strict-tool-manifest.json", import.meta.url)) {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8"));
+    const names = Object.keys(parsed || {}).filter((name) => parsed[name]?.strict_clean === true);
+    return new Set(names);
+  } catch (err) {
+    console.error(`[webgis-tools] strict-tool-manifest unavailable (${typeof path === "string" ? path : path.href}); constrained sampling stays disabled:`, err);
+    return new Set();
+  }
+}
+
 function routingSuffix(prompt) {
   const match = prompt.match(TURN_CONTEXT_SUFFIX_RE);
   return match ? { token: match[1], body: prompt.slice(0, match.index) } : null;
@@ -419,6 +439,10 @@ export default function webgisToolsExtension(pi) {
   // a different fingerprint by construction.
   const surface = loadNativeTools();
   const nativeTools = surface.tools;
+  // ADR-0325: per-tool constrained-sampling opt-in names (manifest-driven;
+  // missing/invalid manifest degrades to an empty set — everything stays
+  // non-strict, which equals the pre-opt-in behavior).
+  const strictClean = loadStrictCleanSet();
   const toolFingerprints = new Map(
     nativeTools
       .filter((tool) => tool?.spec?.fingerprint)
@@ -502,6 +526,12 @@ export default function webgisToolsExtension(pi) {
     }
     if (tool.annotations && typeof tool.annotations === "object") {
       registration.annotations = tool.annotations;
+    }
+    // ADR-0325：strict_clean 工具 opt-in constrained sampling（json_schema/
+    // prefer）。名单外的工具不设字段 = 线上 strict:false（原语义不变）；
+    // webgis_execute（下方直注册，arguments 为开放对象）不参与 opt-in。
+    if (strictClean.has(tool.name)) {
+      registration.constrainedSampling = { type: "json_schema", strict: "prefer" };
     }
     pi.registerTool(registration);
   }

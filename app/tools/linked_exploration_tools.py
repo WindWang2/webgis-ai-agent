@@ -12,10 +12,16 @@ side_effect 按实际行为声明：inspect/preview/open 是 ``cacheable_read``�
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, WithJsonSchema
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    AnyJsonArg,
+    DictArg,
+    DictListArg,
+    OptDictArg,
+)
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -39,12 +45,14 @@ class InspectArgs(BaseModel):
 class PreviewArgs(BaseModel):
     ref: str = Field(..., min_length=1, max_length=128,
                      json_schema_extra={"ref_cursor": True})
-    charts: List[Dict[str, Any]] = Field(
+    charts: Annotated[List[Dict[str, Any]], WithJsonSchema(
+        {"type": "array", "items": {"type": "object"}, "maxItems": 8})] = Field(
         default_factory=list, max_length=8,
         description="ChartSpec dict 列表：chart_id/kind(category|range)/"
                     "field/aggregation(count|sum|mean|min|max)/value_field/"
                     "title/bins(2-32)/layer_id")
-    conditions: List[Dict[str, Any]] = Field(
+    conditions: Annotated[List[Dict[str, Any]], WithJsonSchema(
+        {"type": "array", "items": {"type": "object"}, "maxItems": 16})] = Field(
         default_factory=list, max_length=16,
         description="条件 dict 列表：category(values[]+include_null) 或 "
                     "range(gte/gt/lte/lt 各≤1 端有限数)")
@@ -53,7 +61,7 @@ class PreviewArgs(BaseModel):
 class SaveViewArgs(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     #: ref_cursor：plan.anchor.ref_id 内嵌 ref id —— 解引用阶段跳过整字段
-    plan: Dict[str, Any] = Field(
+    plan: DictArg = Field(
         ..., description="ExplorationPlan（schema_version=2：anchor/charts/conditions）",
         json_schema_extra={"ref_cursor": True})
 
@@ -66,7 +74,7 @@ class ViewIdArgs(BaseModel):
 
 class UpdateViewArgs(ViewIdArgs):
     title: Optional[str] = Field(default=None, min_length=1, max_length=200)
-    plan: Optional[Dict[str, Any]] = Field(
+    plan: OptDictArg = Field(
         default=None, json_schema_extra={"ref_cursor": True})
     status: Optional[str] = Field(default=None, description="draft | archived")
     expected_revision: int = Field(..., ge=1)
@@ -77,7 +85,7 @@ class ApplyArgs(ViewIdArgs):
 
 
 class PlanPreviewArgs(BaseModel):
-    plan: Dict[str, Any] = Field(
+    plan: DictArg = Field(
         ..., description="ExplorationPlan（v3 多源：sources/links/"
                          "metrics/charts/conditions；v2 单源同面兼容）",
         json_schema_extra={"ref_cursor": True})
@@ -91,11 +99,11 @@ class PlanPreviewArgs(BaseModel):
 
 
 class DrillArgs(BaseModel):
-    plan: Dict[str, Any] = Field(
+    plan: DictArg = Field(
         ..., json_schema_extra={"ref_cursor": True})
     source_id: str = Field(..., min_length=1, max_length=64)
     direction: str = Field(..., description="down（钻入父级）| up（上卷）")
-    parent_value: Optional[Any] = Field(
+    parent_value: AnyJsonArg = Field(
         default=None, description="down 必填：父级键（typed scalar）")
 
 
@@ -285,7 +293,7 @@ def register_linked_exploration_tools(registry: ToolRegistry) -> None:
                        "stats_over_limit"),
     )
     async def webgis_exploration_preview(
-        ref: str, charts: List[Dict[str, Any]], conditions: List[Dict[str, Any]],
+        ref: str, charts: DictListArg, conditions: DictListArg,
         session_id: str = "",
     ) -> dict:
         if not session_id:
@@ -333,7 +341,7 @@ def register_linked_exploration_tools(registry: ToolRegistry) -> None:
                        "plan_over_limit"),
     )
     async def webgis_exploration_view_save(
-        title: str, plan: Dict[str, Any], session_id: str = "",
+        title: str, plan: DictArg, session_id: str = "",
     ) -> dict:
         if not session_id:
             return {"success": False, "code": "SOURCE_UNAVAILABLE",
@@ -439,7 +447,7 @@ def register_linked_exploration_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_exploration_view_update(
         view_id: str, expected_revision: int,
-        title: Optional[str] = None, plan: Optional[Dict[str, Any]] = None,
+        title: Optional[str] = None, plan: OptDictArg = None,
         status: Optional[str] = None, session_id: str = "",
     ) -> dict:
         if not session_id:
@@ -538,7 +546,7 @@ def register_linked_exploration_tools(registry: ToolRegistry) -> None:
                        "metric_over_limit", "spatial_metric_unsupported"),
     )
     async def webgis_exploration_plan_preview(
-        plan: Dict[str, Any], selection_ref: Optional[str] = None,
+        plan: DictArg, selection_ref: Optional[str] = None,
         selection_source_id: Optional[str] = None, session_id: str = "",
     ) -> dict:
         if not session_id:
@@ -662,7 +670,7 @@ def register_linked_exploration_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_exploration_drill(
         plan: Dict[str, Any], source_id: str, direction: str,
-        parent_value: Optional[Any] = None, session_id: str = "",
+        parent_value: AnyJsonArg = None, session_id: str = "",
     ) -> dict:
         if not session_id:
             return {"success": False, "code": "SOURCE_UNAVAILABLE",
@@ -691,7 +699,7 @@ def register_linked_exploration_export_tool(registry: ToolRegistry) -> None:
         fmt: str = Field(default="svg", description="svg | png | pdf")
         dpi: int = Field(default=150, ge=72, le=400)
         view_id: Optional[str] = Field(default=None, max_length=64)
-        plan: Optional[Dict[str, Any]] = Field(
+        plan: OptDictArg = Field(
             default=None, json_schema_extra={"ref_cursor": True})
         title: str = Field(default="", max_length=200)
 
@@ -724,7 +732,7 @@ def register_linked_exploration_export_tool(registry: ToolRegistry) -> None:
     )
     async def webgis_exploration_export(
         fmt: str = "svg", dpi: int = 150, view_id: Optional[str] = None,
-        plan: Optional[Dict[str, Any]] = None, title: str = "",
+        plan: OptDictArg = None, title: str = "",
         session_id: str = "",
     ) -> dict:
         if not session_id:

@@ -17,6 +17,10 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    DictArg,
+    OptDictArg,
+)
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -51,7 +55,7 @@ def register_geoai_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
     )
     async def geoai_prompt_artifact_inspect(
-        artifact: dict,
+        artifact: DictArg,
         source_uri: Optional[str] = None,
         session_id: Optional[str] = None,
         project_id: Optional[str] = None,
@@ -129,7 +133,7 @@ def register_geoai_tools(registry: ToolRegistry) -> None:
     async def geoai_run_promptable(
         model_id: str,
         source_uri: str,
-        artifact: Optional[dict] = None,
+        artifact: OptDictArg = None,
         points: Optional[List[List[float]]] = None,
         boxes: Optional[List[List[float]]] = None,
         geographic_coords: bool = False,
@@ -215,7 +219,7 @@ def register_geoai_tools(registry: ToolRegistry) -> None:
     async def geoai_prompt_refine(
         model_id: str,
         source_uri: str,
-        run_outputs: dict,
+        run_outputs: DictArg,
         candidate: int,
         session_id: Optional[str] = None,
         project_id: Optional[str] = None,

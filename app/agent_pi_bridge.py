@@ -2151,6 +2151,12 @@ class PiBridge:
             return "rate_limit"
         if "503" in lowered or "502" in lowered or "service unavailable" in lowered or "bad gateway" in lowered:
             return "provider_unavailable"
+        # strict 工具上游拒绝（ADR-0325 P1-3 清偿）：vendor auto_retry 通道
+        # 的 errorMessage 文本可达宿主 —— strict/json schema 字样归
+        # invalid_tool_schema（健康表免冷却 + 能力不匹配标记），不再落
+        # unknown 进冷却退避。词表与 provider._SCHEMA_HINTS 对齐。
+        if "strict" in lowered or "json schema" in lowered or "tool schema" in lowered:
+            return "invalid_tool_schema"
         if "timed out" in lowered or "timeout" in lowered or "econnreset" in lowered or "socket" in lowered:
             return "timeout"
         return "unknown"

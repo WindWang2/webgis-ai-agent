@@ -8,6 +8,7 @@ from app.tools._utils import cached_tool, std_error_response, trim_features
 from app.services.spatial_analyzer import SpatialAnalyzer
 from app.lib.geo_analysis.density import generate_heatmap_raster
 from app.lib.geo_processor.core import safe_parse as safe_parse_geojson
+from app.tools.strict_schema_types import GeoJSONArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.lib.cartography.palettes import (
     HEATMAP_LEGEND_PALETTE_KEY,
     NATIVE_HEATMAP_COLORS,
@@ -266,7 +267,7 @@ def _buffer_scientific_evidence(distance: float, unit: str, res: Any) -> Optiona
 
 
 class BufferAnalysisArgs(BaseModel):
-    geojson: Any = Field(..., description="输入 GeoJSON FeatureCollection 或数据引用(ref:xxx)")
+    geojson: GeoJSONArg = Field(..., description="输入 GeoJSON FeatureCollection 或数据引用(ref:xxx)")
     distance: float = Field(
         ..., gt=0,
         description="缓冲距离（>0；单位由 unit 参数决定，缺省米）")
@@ -275,7 +276,7 @@ class BufferAnalysisArgs(BaseModel):
         description="单位：m/km/ft（国际英尺）/ft_us（US survey foot），默认m")
 
 class HeatmapDataArgs(BaseModel):
-    geojson: Any = Field(..., description="输入点要素 GeoJSON 或数据引用(ref:xxx)")
+    geojson: GeoJSONArg = Field(..., description="输入点要素 GeoJSON 或数据引用(ref:xxx)")
     cell_size: float = Field(500, ge=10, le=5000, description="网格大小（米），范围 10-5000（raster/grid 分析模式用；连续米值，禁止截断为整数）")
     radius_px: Optional[int] = Field(
         None, ge=4, le=80,
@@ -345,7 +346,7 @@ def register_spatial_tools(registry: ToolRegistry):
                     "距离邻近查询的母图层与叠加分析前的几何准备。distance 必须 >0，单位 m/km。"
                     "多距离环用 multi_ring_buffer，路网时间通达用 isochrone_analysis。"))
     @cached_tool(ttl=86400)
-    def buffer_analysis(geojson: Any, distance: float, unit: str = "m") -> dict:
+    def buffer_analysis(geojson: GeoJSONArg, distance: float, unit: str = "m") -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
             # Unparseable input must surface as a standard tool error, not a
@@ -406,7 +407,7 @@ def register_spatial_tools(registry: ToolRegistry):
            summary=("几何级聚合统计：对一个 FeatureCollection 返回总面积(m²)、总长度(m)、"
                     "要素数、bbox 与平均中心点。用于图层量纲摘要；逐多边形计数用 "
                     "spatial_aggregate，栅格统计用 zonal_stats。"))
-    def spatial_stats(geojson: Any) -> dict:
+    def spatial_stats(geojson: GeoJSONArg) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
             raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
@@ -437,7 +438,7 @@ def register_spatial_tools(registry: ToolRegistry):
            crs_semantics="auto_project",
            unit_semantics="meters",
            failure_modes=("invalid_args", "missing_data"))
-    def nearest_neighbor(geojson: Any) -> dict:
+    def nearest_neighbor(geojson: GeoJSONArg) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
             raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
@@ -476,7 +477,7 @@ def register_spatial_tools(registry: ToolRegistry):
            result_size_policy="ref_offload",
            failure_modes=("timeout", "invalid_args", "missing_data"))
     @cached_tool(ttl=3600)
-    def heatmap_data(geojson: Any, cell_size: float = 500, radius: Optional[float] = None,
+    def heatmap_data(geojson: GeoJSONArg, cell_size: float = 500, radius: Optional[float] = None,
                      render_type: str = "native", palette: str = "classic",
                      radius_px: Optional[int] = None, bandwidth_m: Optional[float] = None,
                      intensity: Optional[float] = None, weight_field: Optional[str] = None,

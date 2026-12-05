@@ -53,8 +53,12 @@ _STATUS_MAP = {
 
 _CONTEXT_HINTS = ("context length", "maximum context", "too many tokens",
                   "input too long", "context_length_exceeded", "上下文过长")
+# strict 工具（constrainedSampling opt-in，ADR-0325）：上游对 strict schema
+# 声明违规与 strict 参数越界的 400 文本都含 "strict"/"json schema" 字样
+# （OpenAI "In strict mode, ..." / "does not match the JSON schema ..."）。
+# 与普通 400 参数错误（UNSUPPORTED）区分开 —— 这类失败等再久不会自愈。
 _SCHEMA_HINTS = ("tool_choice", "tool schema", "invalid tools", "tools definition",
-                 "unsupported parameter: tools")
+                 "unsupported parameter: tools", "strict", "json schema")
 _REFUSAL_HINTS = ("content_filter", "refus")
 
 

@@ -38,6 +38,7 @@ from app.lib.geo_analysis.raster_guard import (
     RasterResourceExceededError,
     RasterResourceGuard,
 )
+from app.tools.strict_schema_types import StrDictArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
 
 # ── 有界预算（CAP-06 / CAP-O12 / G13-WP08）────────────────────────────
@@ -56,7 +57,7 @@ _LENGTH_UNITS = frozenset({"meters", "m", "meter", "km", "kilometers", "metres"}
 
 
 class ConditionalQuantileZonalStatsArgs(BaseModel):
-    zones: Any = Field(..., description="面要素 FeatureCollection（分区多边形）")
+    zones: StrDictArg = Field(..., description="面要素 FeatureCollection（分区多边形）")
     raster_path: str = Field(..., description="后端可访问的单波段栅格路径或 ref")
     quantiles: list[float] = Field(
         default_factory=lambda: [0.25, 0.5, 0.75],
@@ -67,8 +68,8 @@ class ConditionalQuantileZonalStatsArgs(BaseModel):
 
 
 class NetworkServiceCoverageConsistencyArgs(BaseModel):
-    network: Any = Field(..., description="线网 FeatureCollection（LineString / MultiLineString）")
-    facilities: Any = Field(..., description="设施点 FeatureCollection，properties.scheme 标方案")
+    network: StrDictArg = Field(..., description="线网 FeatureCollection（LineString / MultiLineString）")
+    facilities: StrDictArg = Field(..., description="设施点 FeatureCollection，properties.scheme 标方案")
     # G13：cutoff 必填（与参数契约 required=True 对齐）—— 静默默认 2.0 会
     # 把「15 分钟覆盖」悄悄算成 2 米/2 秒，属于伪成功；缺省即 typed 校验
     # 拒绝并引导补参。
@@ -206,7 +207,7 @@ def register_capability_ecosystem_tools(registry: ToolRegistry) -> None:
         failure_modes=("invalid_args", "missing_data", "crs_geographic", "budget"),
     )
     def conditional_quantile_zonal_stats(
-        zones: Any, raster_path: str,
+        zones: StrDictArg, raster_path: str,
         quantiles: Optional[list[float]] = None,
         where: str = "", nodata: Optional[float] = None,
     ) -> dict:
@@ -256,7 +257,7 @@ def register_capability_ecosystem_tools(registry: ToolRegistry) -> None:
         failure_modes=("invalid_args", "unit_conflict", "budget", "disconnected_network"),
     )
     def network_service_coverage_consistency(
-        network: Any, facilities: Any, cutoff: float,
+        network: StrDictArg, facilities: StrDictArg, cutoff: float,
         cost_unit: str = "meters", metric: str = "",
         output_unit: str = "", request_metric: str = "",
     ) -> dict:

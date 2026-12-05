@@ -3,7 +3,12 @@ import asyncio
 import html
 import json
 import logging
-from typing import Any
+from pydantic import WithJsonSchema
+from typing import Annotated, Any
+
+# ADR-0325（strict 投影 WP2）：图表数据三栖声明（对象/数组/字符串）；运行时
+# 仍为 Any —— chart builder 对非数据形状自有 typed 错误通道。
+ChartDataArg = Annotated[Any, WithJsonSchema({"type": ["object", "array", "string"]})]
 
 from app.tools.registry import ToolRegistry
 
@@ -204,7 +209,7 @@ def validate_chart_payload(chart: Any) -> "str | None":
     return None
 
 
-def generate_chart(chart_type: str = "", title: str = "", data: Any = "",
+def generate_chart(chart_type: str = "", title: str = "", data: ChartDataArg = "",
                    x_label: str = "", y_label: str = "",
                    x_field: str = "", y_field: str = "", name_field: str = "",
                    type: str = "") -> dict:
@@ -327,7 +332,7 @@ def generate_chart(chart_type: str = "", title: str = "", data: Any = "",
 
 
 async def generate_chart_tool(
-    chart_type: str = "", title: str = "", data: Any = "",
+    chart_type: str = "", title: str = "", data: ChartDataArg = "",
     x_label: str = "", y_label: str = "",
     x_field: str = "", y_field: str = "", name_field: str = "",
     type: str = "",

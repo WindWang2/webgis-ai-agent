@@ -15,8 +15,13 @@
 的注册回执）。
 """
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    OptDictArg,
+    OptDictListArg,
+    OptStrListArg,
+)
 from app.tools.registry import ToolRegistry, tool
 from app.services.mapspec_store import mapspec_store
 
@@ -76,7 +81,7 @@ def register_scene_tools(registry: ToolRegistry):
         has_elevation_evidence: bool = False,
         vertical_extrusion_intent: bool = False,
         terrain_intent: bool = False,
-        geometry_kinds: Optional[List[str]] = None,
+        geometry_kinds: OptStrListArg = None,
         medium: str = "interactive",
         purpose: str = "analysis",
         reduced_motion: bool = False,
@@ -172,7 +177,7 @@ def register_scene_tools(registry: ToolRegistry):
           failure_modes=("invalid_args", "revision_conflict"))
     async def set_map_scene(
         session_id: Optional[str] = None,
-        scene: Optional[Dict[str, Any]] = None,
+        scene: OptDictArg = None,
     ) -> dict:
         if not session_id:
             return {"success": False, "message": "Missing session_id", "command": "set_map_scene"}
@@ -237,7 +242,7 @@ def register_scene_tools(registry: ToolRegistry):
           failure_modes=("invalid_args", "revision_conflict"))
     async def set_scene_assets(
         session_id: Optional[str] = None,
-        assets: Optional[List[Dict[str, Any]]] = None,
+        assets: OptDictListArg = None,
     ) -> dict:
         if not session_id:
             return {"success": False, "message": "Missing session_id", "command": "set_scene_assets"}

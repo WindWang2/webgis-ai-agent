@@ -13,6 +13,10 @@ import logging
 from typing import Optional
 
 from app.services.map_series.errors import MapSeriesError
+from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    DictArg,
+    OptDictArg,
+)
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -184,7 +188,7 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
         failure_modes=("invalid_args", "conflict"),
     )
     @_guard
-    async def webgis_map_series_create(payload: dict) -> dict:
+    async def webgis_map_series_create(payload: DictArg) -> dict:
         from app.core.database import SessionLocal
 
         from app.services.map_series.store import create_series
@@ -235,7 +239,7 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
     @_guard
     async def webgis_map_series_add_member(
         series_id: str,
-        member: Optional[dict] = None,
+        member: OptDictArg = None,
         action: str = "upsert",
         member_id: Optional[str] = None,
     ) -> dict:
@@ -292,7 +296,7 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
     )
     @_guard
     async def webgis_map_series_consistency(
-        series_id: str, intents: Optional[dict] = None
+        series_id: str, intents: OptDictArg = None
     ) -> dict:
         from app.core.database import SessionLocal
 
@@ -328,7 +332,7 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
     )
     @_guard
     async def webgis_map_series_propagation_preview(
-        series_id: str, intents: dict, spec_version: Optional[int] = None
+        series_id: str, intents: DictArg, spec_version: Optional[int] = None
     ) -> dict:
         from app.core.database import SessionLocal
 
@@ -370,9 +374,9 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
     @_guard
     async def webgis_map_series_propagation_apply(
         series_id: str,
-        intents: dict,
+        intents: DictArg,
         spec_version: Optional[int] = None,
-        expected_revisions: Optional[dict] = None,
+        expected_revisions: OptDictArg = None,
     ) -> dict:
         from app.core.database import SessionLocal
 
