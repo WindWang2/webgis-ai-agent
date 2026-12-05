@@ -18,13 +18,13 @@
 
 **没做（明确非目标）**：不建第二 registry/状态机/Job runtime/GC 通道；不做 print-layout（04）、批量父层（05）、Pi host（01）、属性表（03）；工程包/制图验收不重做（只消费 #2293/#2295/#2302 证据）；未接血缘的 producer（atlas manifest 因 stem 含点号、时序动画沿用任务中心分发）如实记录。
 
-## 设计决策（ADR-0313）
+## 设计决策（ADR-0320）
 
 投影而非第二权威（权威图谱见 `planning/GOAL-20261130-02-GENERATED-FILES/RECON.md` 矩阵）；下载资格 = 状态+实际字节+授权；HMAC 票据域分离 `webgis:download-ticket:v1`、TTL 600s、绑定 `u:{uid}`/`s:{digest}:{session}`、兑换每次复检资源归属；批量 = 传输组包（非 #2293 工程包）；Agent 面 refs-only。
 
 ## 去重与所有权
 
-基线无重叠 open PR/issue；本批次其他线（01/03/04/05）无远端分支、无 open PR（终验前复 fetch 确认）。五线共享文件接线全部 additive：`app/main.py`（router include）、`app/tools/__init__.py`（注册表项）、`chat_schema.py`（4 个可选字段）、OpenAPI/字段契约快照（再生，零 breaking/零删除）、i18n（双语 key 集合一致，key-completeness 15 passed）、`docs/api-docs.md`（生成器再生）、migration **无**（纯投影设计，无新表）、ADR-0313 + watermark 307→313。
+基线无重叠 open PR/issue；本批次其他线（01/03/04/05）无远端分支、无 open PR（终验前复 fetch 确认）。五线共享文件接线全部 additive：`app/main.py`（router include）、`app/tools/__init__.py`（注册表项）、`chat_schema.py`（4 个可选字段）、OpenAPI/字段契约快照（再生，零 breaking/零删除）、i18n（双语 key 集合一致，key-completeness 15 passed）、`docs/api-docs.md`（生成器再生）、migration **无**（纯投影设计，无新表）、ADR-0320（分配时为 0313）+ watermark 307→313。
 
 ## 兼容性 / 迁移 / 回滚
 

@@ -1,6 +1,6 @@
 # MAP_COMPARISON_CONTRACT — 情境化多地图对比合同 v1
 
-对应 ADR：`docs/adr/0314-situated-map-comparison.md`。本契约描述 WebGIS 工作台、
+对应 ADR：`docs/adr/0321-situated-map-comparison.md`。本契约描述 WebGIS 工作台、
 Agent 工具与既有 MapSpec / scenario / view-history / frame-product 权威之间的边界。
 
 ## 1. 身份与来源

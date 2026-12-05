@@ -5,13 +5,23 @@
 SVG 右上角追加确定性文本（页题 + ``第 n / N 页``）—— 用户验收"每页能
 对应行政区 + 有页号"的最小诚实实现。
 
+P2 ADR-0323（网格分幅）增量（仍然只发生在批量路径）：
+
+- **图幅整饰**：网格成员页左下角追加最小整饰块（图幅 id · 比例尺 ·
+  四向邻接图幅 id）—— 注入源 = binding ``grid_sheet``（planner 从
+  ``GridSheetingPlan`` 逐幅投影；QA 第 6 门锁同一事实源）；
+- **索引页网格示意**：网格模式索引页改为 rows×cols 网格（每格
+  ``render_inset_locator`` 图幅缩略 + 图幅 id + 页码；缩略生产者与
+  #2348 ``_render_index_svg`` 同源），替换 legacy 成员列表渲染；
+  ``publication_export.py`` 本身零改动。
+
 红线：注入只发生在批量图册路径（同步 vector-pdf 路由输出**字节不变**，
 由既有 golden/atlas 测试锁定）；注入元素只用页纸张像素（4px/mm 同源），
 不改 viewBox/既有元素；文本 XML 转义。
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from app.services.publication_export import (
     PageCompileFailure,
@@ -22,6 +32,10 @@ from app.services.publication_export import (
 #: 注入字号（px；≈4.5mm @4px/mm——页眉级小字，避开共享 chrome 的标题带）。
 _HEADER_FONT_PX_TITLE = 22
 _HEADER_FONT_PX_NUMBER = 18
+_GRID_FONT_PX = 14
+_GRID_FONT_PX_LABEL = 13
+
+_NEIGHBOR_DIR_LABELS = (("n", "N"), ("s", "S"), ("e", "E"), ("w", "W"))
 
 
 def _esc(s: str) -> str:
@@ -62,6 +76,109 @@ def inject_page_header(
     return svg[:idx] + "".join(lines) + svg[idx:]
 
 
+def inject_grid_annotations(
+    svg: str,
+    *,
+    sheet_id: str,
+    scale: int,
+    neighbors: Dict[str, Any],
+    width_px: int,
+    height_px: int,
+) -> str:
+    """网格成员页左下角注入图幅整饰块（确定性；批量路径专属）。
+
+    两行小字：第一行 ``图幅 <id> · 1:<scale>``；第二行四向邻接
+    ``N:<id> S:<id> E:<id> W:<id>``（无邻接方向记 ``—``）。布局 =
+    左下角左对齐（与右上角页头对角互补）；不改 viewBox/既有元素。
+    """
+    if "</svg>" not in svg:
+        return svg
+    x = int(width_px * 0.025)
+    y2 = int(height_px * 0.972)
+    y1 = y2 - _GRID_FONT_PX - 6
+    neighbor_txt = " · ".join(
+        f"{label}:{neighbors.get(key) or '—'}" for key, label in _NEIGHBOR_DIR_LABELS
+    )
+    lines = [
+        f'<text x="{x}" y="{y1}" font-family="sans-serif" '
+        f'font-size="{_GRID_FONT_PX}" fill="#475569">'
+        f'{_esc(f"图幅 {sheet_id} · 1:{scale}")}</text>',
+        f'<text x="{x}" y="{y2}" font-family="sans-serif" '
+        f'font-size="{_GRID_FONT_PX_LABEL}" fill="#64748b">'
+        f'{_esc(neighbor_txt)}</text>',
+    ]
+    idx = svg.rfind("</svg>")
+    return svg[:idx] + "".join(lines) + svg[idx:]
+
+
+def render_grid_index_svg(
+    *,
+    rows: int,
+    cols: int,
+    sheets: List[Dict[str, Any]],
+    title_text: str,
+    width_px: int,
+    height_px: int,
+    ir_version: str,
+) -> str:
+    """网格模式索引页（rows×cols 示意；确定性文本页，无数据访问）。
+
+    每格 = ``render_inset_locator`` 图幅缩略（#2348 同一缩略生产者）+
+    ``图幅 id · p<页码>`` 标注；格子位置 = 图幅 row/col（真实网格拓扑，
+    非 legacy ≤3 列流式排布）。成员帽 20（``MAX_ATLAS_PAGES``）。
+    """
+    from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
+    from app.lib.cartography.svg_marginalia import render_inset_locator
+
+    members = [m for m in sheets if isinstance(m, dict)][:MAX_ATLAS_PAGES]
+    w, h = int(width_px), int(height_px)
+    lines = [
+        f'<text x="{w / 2:.1f}" y="{h * 0.12:.1f}" text-anchor="middle" '
+        f'font-family="sans-serif" font-size="32" font-weight="bold" '
+        f'fill="#0f172a">{_esc(title_text)}</text>',
+    ]
+    spans = [m.get("bounds") for m in members
+             if isinstance(m.get("bounds"), list) and len(m["bounds"]) == 4]
+    if spans and rows > 0 and cols > 0:
+        context_bounds = [
+            min(s[0] for s in spans), min(s[1] for s in spans),
+            max(s[2] for s in spans), max(s[3] for s in spans),
+        ]
+        grid_w = w * 0.84
+        grid_h = h * 0.70
+        cell_w = grid_w / cols
+        cell_h = grid_h / rows
+        x0 = w * 0.08
+        y0 = h * 0.20
+        for m in members:
+            row = int(m.get("row") or 0)
+            col = int(m.get("col") or 0)
+            cell_x = x0 + col * cell_w
+            cell_y = y0 + row * cell_h
+            box_w = cell_w * 0.86
+            box_h = cell_h * 0.78
+            mb = m.get("bounds")
+            if isinstance(mb, list) and len(mb) == 4:
+                locator = render_inset_locator(
+                    cell_x, cell_y, (box_w, box_h), context_bounds, mb)
+                if locator:
+                    lines.append(locator)
+            label = f"{m.get('sheet_id')} · p{m.get('page_number')}"
+            lines.append(
+                f'<text x="{cell_x + 4:.1f}" y="{cell_y + box_h + 16:.1f}" '
+                f'font-family="sans-serif" font-size="13" fill="#0f172a">'
+                f'{_esc(label)}</text>')
+    footer = f"{rows}×{cols} sheets · PublicationIR {ir_version}"
+    lines.append(
+        f'<text x="{w / 2:.1f}" y="{h * 0.96:.1f}" text-anchor="middle" '
+        f'font-family="sans-serif" font-size="11" fill="#94a3b8">{_esc(footer)}</text>')
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
+        f'viewBox="0 0 {w} {h}"><rect width="{w}" height="{h}" fill="#ffffff"/>'
+        + "".join(lines) + "</svg>"
+    )
+
+
 def compile_atlas_page(
     document: Dict[str, Any],
     page: Any,
@@ -72,13 +189,16 @@ def compile_atlas_page(
     max_labels: int,
     svg_budget_remaining: int,
     atlas_title: str = "",
+    grid_sheet: Optional[Dict[str, Any]] = None,
+    grid_index: Optional[Dict[str, Any]] = None,
 ) -> PageCompileOutcome:
     """单页编译（接缝）+ 批量页头注入（内容页）。
 
     ``page`` = PublicationIR 的 :class:`~app.lib.cartography.publication_ir.
     PageLayoutIR`（编译接缝的既有输入；封面不注入——TOC 自带页码表）。失败沿
     :class:`PageCompileFailure` 上抛（调用方证据化）；返回的 ``svg`` 即最终
-    页面体（含注入）。
+    页面体（含注入）。P2 网格增量：``grid_sheet``（成员页图幅整饰）与
+    ``grid_index``（索引页网格示意）；两者缺席 = 既有路径零变化。
     """
     outcome = compile_publication_page(
         document, page, pub_ir,
@@ -91,7 +211,31 @@ def compile_atlas_page(
         return outcome
     if getattr(page, "index_members", None) is not None:
         # P3：索引页自带成员页码表（导航结构页）—— 不叠加 legacy 页头
-        # （封面同款豁免）。
+        #（封面同款豁免）。P2：网格模式改为 rows×cols 网格示意（同一
+        # 字节预算闸；publication_export 既有索引渲染零改动）。
+        if grid_index is not None:
+            from app.services.publication_export import _MAX_PAGE_SVG_BYTES
+
+            svg = render_grid_index_svg(
+                rows=int(grid_index.get("rows") or 0),
+                cols=int(grid_index.get("cols") or 0),
+                sheets=list(grid_index.get("sheets") or []),
+                title_text=str(pub_ir.atlas_title or page.title or "Index"),
+                width_px=page.paper.width_px,
+                height_px=page.paper.height_px,
+                ir_version=str(getattr(pub_ir, "ir_version", "")),
+            )
+            byte_count = len(svg.encode("utf-8"))
+            if byte_count > min(svg_budget_remaining, _MAX_PAGE_SVG_BYTES):
+                raise PageCompileFailure(
+                    "atlas_page_limit_truncated", "index page exceeds SVG byte budget")
+            return PageCompileOutcome(
+                svg=svg, width_mm=outcome.width_mm, height_mm=outcome.height_mm,
+                page=outcome.page, svg_bytes=byte_count,
+                frame_diagnostics=outcome.frame_diagnostics,
+                rendered_component_types=outcome.rendered_component_types,
+                omitted_components=outcome.omitted_components,
+            )
         return outcome
     if getattr(page, "print_layout", None):
         # G34：页码/页标题由作者计划的受控绑定组件承载（最终启用页序），
@@ -106,6 +250,15 @@ def compile_atlas_page(
         height_px=page.paper.height_px,
         atlas_title=atlas_title,
     )
+    if grid_sheet is not None:
+        injected = inject_grid_annotations(
+            injected,
+            sheet_id=str(grid_sheet.get("sheet_id") or ""),
+            scale=int(grid_sheet.get("scale") or 0),
+            neighbors=dict(grid_sheet.get("neighbors") or {}),
+            width_px=page.paper.width_px,
+            height_px=page.paper.height_px,
+        )
     # svg_bytes 反映最终页面体（缓存/预算记账与实际载荷一致）
     return PageCompileOutcome(
         svg=injected,
@@ -136,6 +289,8 @@ def diagnostic_dicts(items: List[Any], *, cap: int = 32) -> List[Dict[str, Any]]
 
 __all__ = [
     "inject_page_header",
+    "inject_grid_annotations",
+    "render_grid_index_svg",
     "compile_atlas_page",
     "diagnostic_dicts",
     "PageCompileFailure",

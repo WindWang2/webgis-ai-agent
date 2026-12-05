@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Plus,
   Activity,
@@ -21,7 +22,6 @@ import { useWorkflowWorkspace } from '@/lib/hooks/use-workflow-workspace';
 import { useT } from '@/lib/i18n/useT';
 import { formatOutcomeMessage, outcomeToastVariant, shortId } from '@/lib/workflow/recovery';
 import { workflowEditorEnabled } from '@/lib/workflow/workflow-compiler';
-import { WorkflowEditorPanel } from '@/components/workflow/editor/WorkflowEditorPanel';
 import { RunInspector } from './workflow/run-inspector';
 import { CartoMemoryPanel } from './carto-memory-panel';
 import { MapProductVersionsPanel } from './map-product-versions';
@@ -30,6 +30,24 @@ import {
   ASSET_TABS,
   type AssetTab,
 } from './project/project-assets-section';
+
+// ADR-0324 P3-3：编辑器面板懒加载 —— kill-switch 关闭（WORKFLOW_EDITOR=0）
+// 或未进编辑器视图时，编辑器 chunk 不进主包（build 产物中独立 chunk）。
+const WorkflowEditorPanel = dynamic(
+  () =>
+    import('@/components/workflow/editor/WorkflowEditorPanel').then((m) => ({
+      default: m.WorkflowEditorPanel,
+    })),
+  { ssr: false },
+);
+// ADR-0324 WP2：模板库画廊同属编辑器目录，按需加载（模板库标签激活才拉）。
+const TemplateGallery = dynamic(
+  () =>
+    import('@/components/workflow/editor/TemplateGallery').then((m) => ({
+      default: m.TemplateGallery,
+    })),
+  { ssr: false },
+);
 
 export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
   const t = useT();
@@ -48,6 +66,8 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
   // 目标页签。产物定位（质量回执 / gc 候选 → 产物中心）在资产区内部闭环
   // （ProjectAssetsSection 的 localFocus + tab 切换），无需跨视图状态。
   const [assetsTab, setAssetsTab] = useState<AssetTab>('datasets');
+  // ADR-0324 WP2：工作流面板组页签（工作流列表 | 模板库）。
+  const [workflowPane, setWorkflowPane] = useState<'list' | 'templates'>('list');
 
   const jumpToAsset = (tab: AssetTab) => {
     setAssetsTab(tab);
@@ -219,12 +239,47 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
                 </div>}
 
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between text-meta font-medium text-ink-secondary">
+                  <div className="flex items-center justify-between gap-2 text-meta font-medium text-ink-secondary">
                     <span className="flex items-center gap-1.5">
                       <Activity size={14} className="text-ink-muted" aria-hidden /> {t('sidebar.project.workflows', { count: ws.workflows.length })}
                     </span>
+                    {/* ADR-0324 WP2：面板组页签 —— 工作流 | 模板库。
+                        kill-switch（WORKFLOW_EDITOR=0）隐藏模板页签与画廊：
+                        编辑器入口契约「隐藏全部编辑器入口」（review P1-1），
+                        否则实例化会把视图切进被关闭的编辑器死页。 */}
+                    {workflowEditorEnabled() && (
+                    <div role="tablist" aria-label={t('workflowEditor.templates.title')} className="flex gap-1">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={workflowPane === 'list'}
+                        data-testid="workflow-pane-list"
+                        onClick={() => setWorkflowPane('list')}
+                        className={`rounded-sm border border-edge-subtle px-1.5 py-0.5 text-micro ${workflowPane === 'list' ? 'bg-surface-sunken text-ink' : 'text-ink-secondary hover:bg-surface-sunken'}`}
+                      >
+                        {t('workflowEditor.tabWorkflows')}
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={workflowPane === 'templates'}
+                        data-testid="workflow-pane-templates"
+                        onClick={() => setWorkflowPane('templates')}
+                        className={`rounded-sm border border-edge-subtle px-1.5 py-0.5 text-micro ${workflowPane === 'templates' ? 'bg-surface-sunken text-ink' : 'text-ink-secondary hover:bg-surface-sunken'}`}
+                      >
+                        {t('workflowEditor.templates.title')}
+                      </button>
+                    </div>
+                    )}
                   </div>
-                  {ws.workflows.length === 0 ? (
+                  {workflowPane === 'templates' && ws.selectedProjectId && workflowEditorEnabled() && (
+                    <TemplateGallery
+                      projectId={ws.selectedProjectId}
+                      workflows={ws.workflows}
+                      onOpenWorkflow={(id) => ws.openEditor(id)}
+                    />
+                  )}
+                  {workflowPane === 'list' && ws.workflows.length === 0 ? (
                     <EmptyState icon={WorkflowIcon} title={t('sidebar.project.noWorkflows')} description={t('sidebar.project.savePlanHint')} />
                   ) : (
                     <div className="space-y-2">
@@ -378,12 +433,31 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
             )}
 
             {ws.view === 'editor' && ws.selectedWorkflow && workflowEditorEnabled() && (
-              ws.editorWorkflow ? (
+              ws.editorError ? (
+                // P3-6：加载失败态（文案 + 重试），不再滞留 loading 文案。
+                <div
+                  role="alert"
+                  data-testid="workflow-editor-error"
+                  className="space-y-2 rounded-md border border-edge-subtle bg-surface-raised px-2.5 py-2"
+                >
+                  <p className="text-micro text-status-danger">{ws.editorError}</p>
+                  <button
+                    type="button"
+                    data-testid="workflow-editor-retry"
+                    onClick={ws.reloadEditor}
+                    className="rounded-sm border border-edge-subtle px-2 py-1 text-micro text-ink-secondary hover:bg-surface-sunken"
+                  >
+                    {t('workflowEditor.retry')}
+                  </button>
+                </div>
+              ) : ws.editorWorkflow ? (
                 <WorkflowEditorPanel
                   workflow={ws.editorWorkflow}
                   loading={ws.editorLoading}
                   saveBusy={ws.editorSaveBusy}
                   saveError={ws.editorSaveError}
+                  saveConflict={ws.editorSaveConflict}
+                  onReloadConflict={ws.reloadEditor}
                   onSave={(graph, name) => ws.saveEditor(graph, name)}
                   onRun={() => {
                     void ws.runFromEditor();

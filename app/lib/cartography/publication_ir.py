@@ -102,7 +102,18 @@ class AtlasPolicy(_Bounded):
     驱动）。成员页 ≥3 时自动产出（缩略范围框 + 范围框 + 页码）；<3 不
     生成（QA 披露 ``index_page_skipped_few_members``）。缺省 False =
     既有图集零行为变化（IR golden / 页码面字节稳）；索引页不计入
-    ``MAX_ATLAS_PAGES`` 口径（沿封面豁免先例，见 ADR-0317）。"""
+    ``MAX_ATLAS_PAGES`` 口径（沿封面豁免先例，见 ADR-0322）。"""
+    grid_sheeting: Optional[Dict[str, Any]] = None
+    """P2 网格分幅请求块（ADR-0323；与 ``include_index`` 同级的加性请求）。
+
+    形状 = ``atlas_batch.grid_sheeting.GridSheetingRequest`` 的 dict 投影
+    （bbox_wgs84/target_scale/page_width_mm/page_height_mm/margin_mm/
+    overlap_ratio；闭合词表在**规划期**由 planner typed 校验 —— lib 层
+    不反向依赖 services）。非 None 时成员页来源 = 网格图幅（调用方必须经
+    ``plan_grid_sheets`` 产出 sheets 并经 ``grid_sheets`` 参数传入，缺席
+    即 ``grid_sheeting_requires_plan`` typed 拒绝）；None = 既有 driver
+    分页零变化。
+    """
     atlas_title: str = Field(default="", max_length=160)
 
 
@@ -457,12 +468,16 @@ def plan_publication_pages(
     *,
     atlas: Optional[AtlasPolicy] = None,
     frames_cap: int = MAX_SPEC_FRAMES,
+    grid_sheets: Optional[List[Dict[str, Any]]] = None,
 ) -> PublicationIR:
     """MapSpec 文档 → PublicationIR（确定性、有界、typed 失败）。
 
     无 ``atlas``：frames 驱动（与既有 publication 帧循环 1:1 同序同帽 ——
     ``frames_cap`` 透传调用方帧预算，缺省 MAX_SPEC_FRAMES）。``atlas`` 在场：
     frames/category/feature 驱动分页，封面可选，页数诚实封顶。
+    ``grid_sheets`` 在场（P2 ADR-0323）：成员页 = 网格图幅（bounds 驱动
+    视口裁剪；driver 分支被取代）—— 封面/索引插入/去重/编号/G34 覆写/
+    component_ir 装配全部复用既有机制。
     """
     if not isinstance(document, dict):
         raise MapSpecSchemaError("atlas_policy_invalid", "MapSpec 文档必须为对象")
@@ -473,7 +488,30 @@ def plan_publication_pages(
     degradations: List[Dict[str, str]] = []
     page_specs: List[Dict[str, Any]] = []  # 中间描述符（paper 为 PagePaper）
 
-    if not atlas or policy.driver == "frames":
+    # ── P2 ADR-0323：网格分幅计划源（成员页 = 图幅；driver 分支被取代）──
+    # 请求块在 atlas 策略上、sheets 由调用方经 ``plan_grid_sheets`` 产出后
+    # 传入：lib 层不反向依赖 services（几何纯函数在 atlas_batch 域）。
+    if grid_sheets is not None and not atlas:
+        raise MapSpecSchemaError(
+            "grid_sheeting_requires_atlas",
+            "grid_sheets 仅在 atlas 规划中可用（缺 atlas 策略）")
+    if atlas and policy.grid_sheeting is not None and grid_sheets is None:
+        raise MapSpecSchemaError(
+            "grid_sheeting_requires_plan",
+            "atlas.grid_sheeting 请求在场但未提供 grid_sheets："
+            "请经 atlas_batch.grid_sheeting.plan_grid_sheets 产出图幅后传入"
+            "（禁止绕过分幅规划静默拿到 driver 页）")
+    if atlas and policy.grid_sheeting is None and grid_sheets is not None:
+        # 对称守卫（review P2-4）：sheets 在场而请求块缺席 → 纸张会落到
+        # 缺省尺寸、与分幅计划脱钩 —— typed 拒绝而非静默半一致计划。
+        raise MapSpecSchemaError(
+            "grid_sheeting_requires_request",
+            "提供了 grid_sheets 但 atlas.grid_sheeting 请求块缺席："
+            "页面尺寸/分幅参数无法核验，请成对传入")
+    if grid_sheets is not None:
+        page_specs, degradations = _grid_sheet_pages(
+            grid_sheets, policy, degradations)
+    elif not atlas or policy.driver == "frames":
         cap = (policy.page_budget if atlas
                else min(max(1, int(frames_cap)), MAX_SPEC_FRAMES))
         frames, truncated = enabled_frames(document, cap=cap)
@@ -679,6 +717,58 @@ def plan_publication_pages(
         degradations=degradations,
         atlas=bool(atlas),
     )
+
+
+def _grid_sheet_pages(
+    grid_sheets: List[Dict[str, Any]],
+    policy: AtlasPolicy,
+    degradations: List[Dict[str, str]],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+    """P2 ADR-0323：网格图幅 → 成员页描述符（bounds 驱动视口裁剪）。
+
+    纸张 = 请求块 page_width_mm/page_height_mm（与 PAGE_PROFILES 精确匹配
+    时用 profile 名，否则 custom —— 确定性）；页无 filter/frame_index：
+    渲染整文档、视口由 ``bounds``（图幅 WGS84 bbox）裁剪。页面来源校验
+    （sheets 必经 ``plan_grid_sheets``）在调用方 planner —— 这里只做
+    形状防御（sheet_id 缺失 typed 拒绝，绝不静默产页）。
+    """
+    req = policy.grid_sheeting if isinstance(policy.grid_sheeting, dict) else {}
+    try:
+        pw = float(req.get("page_width_mm") or 297.0)
+        ph = float(req.get("page_height_mm") or 210.0)
+    except (TypeError, ValueError) as ex:
+        raise MapSpecSchemaError(
+            "grid_sheeting_invalid",
+            f"grid_sheeting 请求块页面尺寸不可解析: {ex}") from ex
+    profile = "custom"
+    for name, size in PAGE_PROFILES.items():
+        if abs(float(size[0]) - pw) <= 0.01 and abs(float(size[1]) - ph) <= 0.01:
+            profile = name
+            break
+    paper = PagePaper(
+        width_mm=pw, height_mm=ph, profile=profile,
+        orientation="portrait" if ph > pw else "landscape",
+    )
+    specs: List[Dict[str, Any]] = []
+    for sh in grid_sheets:
+        if not isinstance(sh, dict):
+            raise MapSpecSchemaError(
+                "grid_sheet_invalid", "网格图幅必须为对象（plan_grid_sheets 产物）")
+        sid = str(sh.get("sheet_id") or "").strip()
+        if not sid:
+            raise MapSpecSchemaError(
+                "grid_sheet_invalid", "网格图幅缺 sheet_id（plan_grid_sheets 产物）")
+        bounds = sh.get("bounds_wgs84")
+        specs.append({
+            "page_id": sid[:120],
+            "title": f"图幅 {sid}"[:200],
+            "frame_index": None,
+            "paper": paper,
+            "bounds": (
+                [float(v) for v in bounds]
+                if isinstance(bounds, (list, tuple)) and len(bounds) == 4 else None),
+        })
+    return specs, degradations
 
 
 def _time_pages(
