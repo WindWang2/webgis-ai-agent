@@ -300,8 +300,8 @@
     "strict_clean": true
   },
   "execute_execution_plan": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "execute_plan": {
     "bucket": "clean",
@@ -380,8 +380,8 @@
     "strict_clean": true
   },
   "fly_camera": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "fly_to_location": {
     "bucket": "clean",
@@ -404,8 +404,8 @@
     "strict_clean": true
   },
   "frame_product_update": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "g_f_j_analysis": {
     "bucket": "clean",
@@ -444,8 +444,8 @@
     "strict_clean": true
   },
   "geoai_run_promptable": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "geoai_semantic_zero_shot": {
     "bucket": "clean",
@@ -572,8 +572,8 @@
     "strict_clean": true
   },
   "gis_skill_job_prepare": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "gis_skill_job_start": {
     "bucket": "clean",
@@ -588,8 +588,8 @@
     "strict_clean": true
   },
   "gis_skill_replay_check": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "gis_skill_search": {
     "bucket": "clean",
@@ -644,8 +644,8 @@
     "strict_clean": true
   },
   "import_batch_commit": {
-    "bucket": "bare",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "import_batch_inspect": {
     "bucket": "clean",
@@ -672,8 +672,8 @@
     "strict_clean": true
   },
   "ingest_dataset": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "input_tips": {
     "bucket": "clean",
@@ -820,8 +820,8 @@
     "strict_clean": true
   },
   "materialize_remote_raster_asset": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "measure_area": {
     "bucket": "clean",
@@ -1012,8 +1012,8 @@
     "strict_clean": false
   },
   "preview_data_delivery": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "profile_dataset": {
     "bucket": "clean",
@@ -1124,8 +1124,8 @@
     "strict_clean": true
   },
   "raster_reclassify": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "raster_resample": {
     "bucket": "clean",
@@ -1232,8 +1232,8 @@
     "strict_clean": true
   },
   "run_3d_analysis": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "rx_anomaly": {
     "bucket": "typed_non_strict",
@@ -1396,8 +1396,8 @@
     "strict_clean": true
   },
   "spatial_decision_v3": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "spatial_join": {
     "bucket": "clean",
@@ -1408,8 +1408,8 @@
     "strict_clean": true
   },
   "spawn_subagent": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "spectral_angle_mapper": {
     "bucket": "typed_non_strict",
@@ -1436,10 +1436,26 @@
     "strict_clean": true
   },
   "submit_data_delivery": {
-    "bucket": "bare",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "suggest_analysis_patterns": {
+    "bucket": "clean",
+    "strict_clean": true
+  },
+  "support_transform_compare": {
+    "bucket": "clean",
+    "strict_clean": true
+  },
+  "support_transform_execute": {
+    "bucket": "clean",
+    "strict_clean": true
+  },
+  "support_transform_inspect": {
+    "bucket": "clean",
+    "strict_clean": true
+  },
+  "support_transform_plan": {
     "bucket": "clean",
     "strict_clean": true
   },
@@ -1600,8 +1616,8 @@
     "strict_clean": true
   },
   "trajectory_build": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "trajectory_inspect": {
     "bucket": "clean",
@@ -1628,8 +1644,8 @@
     "strict_clean": true
   },
   "validate_execution_plan": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "variogram_model_selection": {
     "bucket": "clean",
@@ -1692,8 +1708,8 @@
     "strict_clean": true
   },
   "webgis_action_plan": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_adopt_project_data_refresh": {
     "bucket": "clean",
@@ -1720,12 +1736,12 @@
     "strict_clean": true
   },
   "webgis_apply_paper_scale_generalization": {
-    "bucket": "bare",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_apply_scale_portrayal": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_apply_scale_representation": {
     "bucket": "typed_non_strict",
@@ -1756,16 +1772,16 @@
     "strict_clean": true
   },
   "webgis_bivariate_reliability_apply": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_bivariate_reliability_inspect": {
     "bucket": "clean",
     "strict_clean": true
   },
   "webgis_bivariate_reliability_preview": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_cartography_status": {
     "bucket": "clean",
@@ -1784,16 +1800,16 @@
     "strict_clean": true
   },
   "webgis_comparison_configure": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_comparison_inspect": {
     "bucket": "clean",
     "strict_clean": true
   },
   "webgis_comparison_open": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_compile_map_plan": {
     "bucket": "typed_non_strict",
@@ -1832,24 +1848,24 @@
     "strict_clean": true
   },
   "webgis_coordop_describe_source": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_coordop_execute": {
     "bucket": "clean",
     "strict_clean": true
   },
   "webgis_coordop_list_operations": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_coordop_lock": {
     "bucket": "clean",
     "strict_clean": true
   },
   "webgis_coordop_plan_upsert": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_coordop_preview": {
     "bucket": "clean",
@@ -1888,20 +1904,20 @@
     "strict_clean": true
   },
   "webgis_data_fusion_decide": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_data_fusion_describe_sources": {
-    "bucket": "bare",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_data_fusion_execute": {
     "bucket": "clean",
     "strict_clean": true
   },
   "webgis_data_fusion_plan_upsert": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_data_fusion_preview": {
     "bucket": "clean",
@@ -1928,8 +1944,8 @@
     "strict_clean": true
   },
   "webgis_data_join_describe": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_data_join_execute": {
     "bucket": "clean",
@@ -1940,8 +1956,8 @@
     "strict_clean": true
   },
   "webgis_data_join_plan_upsert": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_data_join_preview": {
     "bucket": "clean",
@@ -1976,16 +1992,16 @@
     "strict_clean": true
   },
   "webgis_diagram_symbol_apply": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_diagram_symbol_inspect": {
     "bucket": "clean",
     "strict_clean": true
   },
   "webgis_diagram_symbol_plan": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_discard_project_data_refresh": {
     "bucket": "clean",
@@ -2008,12 +2024,12 @@
     "strict_clean": true
   },
   "webgis_dorling_cartogram_plan": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_dorling_cartogram_run": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_dorling_cartogram_status": {
     "bucket": "clean",
@@ -2068,8 +2084,8 @@
     "strict_clean": true
   },
   "webgis_field_contract_draft": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_field_contract_inspect": {
     "bucket": "clean",
@@ -2088,8 +2104,8 @@
     "strict_clean": true
   },
   "webgis_georef_plan": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_georef_preview": {
     "bucket": "clean",
@@ -2112,8 +2128,8 @@
     "strict_clean": true
   },
   "webgis_goal_repair_start": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_goal_repair_status": {
     "bucket": "clean",
@@ -2132,12 +2148,12 @@
     "strict_clean": true
   },
   "webgis_label_author": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_label_inspect": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_layer_aggregate": {
     "bucket": "clean",
@@ -2168,8 +2184,8 @@
     "strict_clean": true
   },
   "webgis_map_acceptance_inspect": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_map_combine": {
     "bucket": "clean",
@@ -2204,8 +2220,8 @@
     "strict_clean": true
   },
   "webgis_map_operation": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_map_product": {
     "bucket": "clean",
@@ -2352,12 +2368,12 @@
     "strict_clean": true
   },
   "webgis_plan_component_replace": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_preview_paper_scale_generalization": {
-    "bucket": "bare",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_preview_project_data_refresh": {
     "bucket": "clean",
@@ -2368,8 +2384,8 @@
     "strict_clean": false
   },
   "webgis_print_layout_apply": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_print_layout_capabilities": {
     "bucket": "clean",
@@ -2388,12 +2404,12 @@
     "strict_clean": true
   },
   "webgis_print_layout_preview": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_print_layout_propose": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_product_edit": {
     "bucket": "typed_non_strict",
@@ -2440,28 +2456,28 @@
     "strict_clean": true
   },
   "webgis_raster_expression_apply": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_raster_expression_describe": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_raster_expression_export": {
     "bucket": "clean",
     "strict_clean": true
   },
   "webgis_raster_expression_probe": {
-    "bucket": "bare",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_raster_sampling_execute": {
     "bucket": "clean",
     "strict_clean": true
   },
   "webgis_raster_sampling_plan": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_raster_sampling_preview": {
     "bucket": "clean",
@@ -2508,8 +2524,8 @@
     "strict_clean": true
   },
   "webgis_scenario_execute": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_scenario_inspect": {
     "bucket": "clean",
@@ -2520,8 +2536,8 @@
     "strict_clean": true
   },
   "webgis_scenario_propose": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_scenario_revert": {
     "bucket": "clean",
@@ -2564,16 +2580,16 @@
     "strict_clean": true
   },
   "webgis_symbol_layer_apply": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_symbol_layer_inspect": {
     "bucket": "clean",
     "strict_clean": true
   },
   "webgis_symbol_layer_preview": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_symbol_layer_unbind": {
     "bucket": "clean",
@@ -2604,24 +2620,24 @@
     "strict_clean": false
   },
   "webgis_thematic_style_apply": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_thematic_style_inspect": {
     "bucket": "clean",
     "strict_clean": true
   },
   "webgis_thematic_style_preview": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_turn_context_receipt": {
     "bucket": "clean",
     "strict_clean": true
   },
   "webgis_user_decision": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true
   },
   "webgis_validate": {
     "bucket": "clean",

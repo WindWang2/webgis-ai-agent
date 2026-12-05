@@ -12,6 +12,7 @@ from typing import Any, Dict
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictArg
 
 logger = logging.getLogger(__name__)
 
@@ -24,13 +25,13 @@ class DiagramSymbolInspectArgs(BaseModel):
 class DiagramSymbolPlanArgs(BaseModel):
     session_id: str = Field(..., description="会话 id")
     layer: str = Field(..., description="目标图层 id（或唯一后缀）")
-    block: Dict[str, Any] = Field(
+    block: DictArg = Field(
         ..., description=(
             "diagram_symbol.v1 块：{kind: composition_pie|composition_donut|"
             "series_bars|segmented_proportional, categories: [str], fields: [str], "
             "unit?, missing_policy?: omit|block, size_policy?: {...}, palette_id?, "
             "id_field?, layout?: stacked|grouped}"))
-    layout_policy: Dict[str, Any] = Field(
+    layout_policy: DictArg = Field(
         default_factory=dict,
         description="布局预算：{max_glyphs?, collision_padding_px?, "
                     "hide_below_radius_px?, min_zoom_floor?, displacement_enabled?, "
@@ -40,7 +41,7 @@ class DiagramSymbolPlanArgs(BaseModel):
 class DiagramSymbolApplyArgs(BaseModel):
     session_id: str = Field(..., description="会话 id")
     layer: str = Field(..., description="目标图层 id（或唯一后缀）")
-    block: Dict[str, Any] = Field(
+    block: DictArg = Field(
         ..., description="diagram_symbol.v1 块（同 plan；null=解绑恢复既有表达）")
     mode: str = Field("preview", description="preview（零突变）| commit（单笔 CAS）")
     expected_revision: int = Field(

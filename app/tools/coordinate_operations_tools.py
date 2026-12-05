@@ -12,13 +12,14 @@
 import asyncio
 from typing import Annotated, Any, Dict, Optional
 
-from pydantic import Field
+from pydantic.json_schema import WithJsonSchema
 
 from app.services.coordinate_operations import service
 from app.services.coordinate_operations.contracts import (
     CoordinateOperationError,
 )
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import OptDictArg
 
 
 def _fail(exc: CoordinateOperationError) -> Dict[str, Any]:
@@ -68,7 +69,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_coordop_describe_source(
         source: Annotated[
-            Dict[str, Any], Field(json_schema_extra={"ref_cursor": True})],
+            Dict[str, Any], WithJsonSchema({"type": "object", "ref_cursor": True})],
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not session_id:
@@ -140,9 +141,9 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_coordop_list_operations(
         source: Annotated[
-            Dict[str, Any], Field(json_schema_extra={"ref_cursor": True})],
+            Dict[str, Any], WithJsonSchema({"type": "object", "ref_cursor": True})],
         target_crs: str,
-        aoi: Optional[Dict[str, Any]] = None,
+        aoi: OptDictArg = None,
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not session_id:
@@ -183,7 +184,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_coordop_plan_upsert(
         plan: Annotated[
-            Dict[str, Any], Field(json_schema_extra={"ref_cursor": True})],
+            Dict[str, Any], WithJsonSchema({"type": "object", "ref_cursor": True})],
         plan_id: Optional[str] = None,
         expected_revision: Optional[int] = None,
         session_id: Optional[str] = None,

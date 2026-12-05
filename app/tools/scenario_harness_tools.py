@@ -19,11 +19,13 @@ candidate id / 组 / seq / 锁字段，任何叙事性描述不参与判定。�
 from __future__ import annotations
 
 import logging
-from typing import List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import WithJsonSchema
 
 from app.tools.registry import ToolExecutionPolicy, ToolRegistry
+from app.tools.strict_schema_types import OptDictListArg
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +52,7 @@ class ScenarioProposeArgs(BaseModel):
     hypothesis: str = Field(
         default="", max_length=200, description="该候选要验证的假设（可空）。"
     )
-    intents: List[dict] = Field(
+    intents: Annotated[List[Dict[str, Any]], WithJsonSchema({"type": "array", "items": {"type": "object"}, "maxItems": 24})] = Field(
         default_factory=list,
         max_length=24,
         description=(
@@ -63,7 +65,7 @@ class ScenarioProposeArgs(BaseModel):
 
 class ScenarioExecuteArgs(BaseModel):
     candidate_id: str = Field(min_length=1, max_length=64, description="候选 id。")
-    intents: List[dict] = Field(
+    intents: Annotated[List[Dict[str, Any]], WithJsonSchema({"type": "array", "items": {"type": "object"}, "maxItems": 24})] = Field(
         default_factory=list,
         max_length=24,
         description="追加干预（空 = 重放候选已声明的全部未应用 delta）。",
@@ -252,7 +254,7 @@ def register_scenario_harness_tools(registry: ToolRegistry):
     async def webgis_scenario_propose(
         title: str = "",
         hypothesis: str = "",
-        intents: Optional[List[dict]] = None,
+        intents: OptDictListArg = None,
         session_id: Optional[str] = None,
     ) -> dict:
         if not session_id:
@@ -310,7 +312,7 @@ def register_scenario_harness_tools(registry: ToolRegistry):
     )
     async def webgis_scenario_execute(
         candidate_id: str = "",
-        intents: Optional[List[dict]] = None,
+        intents: OptDictListArg = None,
         session_id: Optional[str] = None,
     ) -> dict:
         if not session_id:

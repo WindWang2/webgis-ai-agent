@@ -23,6 +23,7 @@ from app.tools.strict_schema_types import (
     LevelsArg,
     NumArrayArg,
     NumListArg,
+    OptAnyListArg,
     OptBareListArg,
     OptDictArg,
     OptDictListArg,
@@ -66,6 +67,7 @@ _RawStrOrNumList = Optional[Union[str, List[float]]]
 _RawStrOrList = Union[list, str]
 _RawBareList = list
 _RawOptBareList = Optional[list]
+_RawOptAnyList = Optional[List[Any]]
 _RawBbox = Union[str, List[float]]
 
 _CASES = {
@@ -262,6 +264,17 @@ _CASES = {
         ([{"k": "v"}], True),
         ("list", False),
         (0, False),
+    ]),
+    "OptAnyListArg": (_RawOptAnyList, OptAnyListArg, [
+        # P4 第三波（GOAL-20261205-P4）：Optional[List[Any]] 的 anyOf 结构化
+        # 联合 + 空 items → 单节点 ["array","null"]；接受面逐项等价。
+        (None, True),
+        ([1, "mixed", {"k": "v"}], True),
+        ([], True),
+        ([[1, [2]]], True),                        # 任意嵌套（raw 同认可）
+        ("list", False),
+        (0, False),
+        ({}, False),
     ]),
     "BboxArg": (_RawBbox, BboxArg, [
         # P1-2 清偿：字符串 bbox 是服务层 _parse_bbox 的合法输入（_BBOX_RE）

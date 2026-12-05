@@ -21,6 +21,7 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import OptDictArg
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +43,11 @@ class AcceptanceInspectArgs(BaseModel):
         description="preview 模式的格式子集（live/canvas_png/browser_svg/"
         "vector_svg/vector_pdf/mixed；缺省全量）",
     )
-    before: Optional[dict] = Field(
+    before: OptDictArg = Field(
         default=None,
         description="diff 模式：修复前的 acceptance report（inspect 输出的 report 块）",
     )
-    after: Optional[dict] = Field(
+    after: OptDictArg = Field(
         default=None,
         description="diff 模式：修复后的 acceptance report",
     )
@@ -92,8 +93,8 @@ def register_acceptance_tools(registry: ToolRegistry) -> None:
         mode: str = "inspect",
         frame_id: str = "",
         formats: Optional[List[str]] = None,
-        before: Optional[dict] = None,
-        after: Optional[dict] = None,
+        before: OptDictArg = None,
+        after: OptDictArg = None,
         session_id: str = "",
     ) -> dict:
         """只读成图验收面：inspect / preview / diff 三模式。"""

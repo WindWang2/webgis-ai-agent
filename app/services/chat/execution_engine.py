@@ -1263,7 +1263,16 @@ class ChatExecutionEngine:
         _set_llm_provider_hint(cfg)
         timer = LatencyTimer()
         try:
-            resp = await call_llm(cfg, messages, tools)
+            # GOAL-20261205-P4 WP1（ADR-0328）：strict 上送经统一包装入口 ——
+            # 开关/能力表启用时给 strict_clean 工具注入 function.strict=true，
+            # 上游 400 判 invalid_tool_schema 时对该工具单次去 strict 回落
+            # （decision_log 结构化留账）；关闭时与 call_llm 行为逐键一致。
+            from app.services.chat.model_runtime.strict_compat import (
+                call_llm_with_strict_fallback,
+            )
+
+            resp = await call_llm_with_strict_fallback(
+                call_llm, cfg, messages, tools)
         except Exception as exc:
             observe_outcome(decision, latency_s=timer.elapsed(), exc=exc)
             raise

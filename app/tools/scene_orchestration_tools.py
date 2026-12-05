@@ -25,6 +25,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import OptNumListArg, OptNumMatrixArg
 from app.services.mapspec_store import mapspec_store
 
 logger = logging.getLogger(__name__)
@@ -430,7 +431,7 @@ def register_scene_orchestration_tools(registry: ToolRegistry) -> None:
         session_id: Optional[str] = None,
         pitch: Optional[float] = None,
         bearing: Optional[float] = None,
-        center: Optional[List[float]] = None,
+        center: OptNumListArg = None,
         zoom: Optional[float] = None,
     ) -> dict:
         if not session_id:
@@ -573,8 +574,8 @@ def register_scene_orchestration_tools(registry: ToolRegistry) -> None:
         observer_y: Optional[float] = None,
         target_x: Optional[float] = None,
         target_y: Optional[float] = None,
-        vertices: Optional[List[List[float]]] = None,
-        polygon: Optional[List[List[float]]] = None,
+        vertices: OptNumMatrixArg = None,
+        polygon: OptNumMatrixArg = None,
         base_z: Optional[float] = None,
         reference: str = "constant",
         observer_height: Optional[float] = None,

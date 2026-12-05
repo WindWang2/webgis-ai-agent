@@ -18,9 +18,10 @@ and a scientific_evidence block per algorithm descriptor.
 from __future__ import annotations
 
 import logging
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import WithJsonSchema
 
 from app.tools.strict_schema_types import OptStrListArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
@@ -78,9 +79,9 @@ class TrajectoryBuildArgs(BaseModel):
     detect_region_dwell: bool = True
     time_start: Optional[str] = Field(None, description="分析窗起点（ISO-8601，含时区）")
     time_end: Optional[str] = Field(None, description="分析窗终点（ISO-8601，含时区）")
-    entity_filter: Optional[List[str]] = Field(
+    entity_filter: Annotated[Optional[List[str]], WithJsonSchema({"type": ["array", "null"], "items": {"type": "string"}, "maxItems": 100})] = Field(
         None, max_length=100, description="实体白名单（缺省=全部实体）")
-    palette: Optional[List[str]] = Field(None, max_length=8)
+    palette: Annotated[Optional[List[str]], WithJsonSchema({"type": ["array", "null"], "items": {"type": "string"}, "maxItems": 8})] = Field(None, max_length=8)
     width_min_px: float = Field(1.5, gt=0)
     width_max_px: float = Field(7.0, ge=1.0, le=20.0)
     show_direction: bool = True

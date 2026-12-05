@@ -113,6 +113,12 @@ LevelsArg = Annotated[
 # 属性 —— 删除该键是语义 no-op（P5 OptBarrierListArg 注释同款背书）。
 # 对 ``Dict[str, X]``（值类型已知）删除 additionalProperties 则会从公告契约
 # 抹掉值类型 = 真「删约束」（C20 禁止）→ 这类保持 typed_non_strict。
+# ⚠️ wire 面警示（ADR-0328 review P0）：开放字典投影（``{"type":"object"}`
+# 无 properties 的单 type 节点）在上游 strict **变换**（vendor
+# makeJsonSchemaNodeStrict 末尾 required=[] + additionalProperties=false）
+# 下会被闭合为只接受 ``{}`` —— 本别名只满足「拒绝谓词 clean」，strict
+# 上送（PI_PROVIDER_STRICT_TOOLS=1）启用前必须对真实后端验证开放字典
+# 参数的语义保持。
 
 #: 单点开放对象（payload/manifest/options 型 ``Dict[str, Any]``）。
 DictArg = Annotated[
@@ -133,6 +139,9 @@ DictListArg = Annotated[
 ]
 
 #: 可选开放对象列表。
+#: 键型披露：原 ``list[dict]`` 裸注解对非字符串键（如 ``{1: 'v'}``）lax
+#: 接受；投影按 JSON 工具调用面键恒为 str 收窄为 ``Dict[str, Any]``
+#: （JSON 序列化面不可达的形态，运行时 JSON 工具调用无法产生非 str 键）。
 OptDictListArg = Annotated[
     Optional[List[Dict[str, Any]]],
     WithJsonSchema({"type": ["array", "null"], "items": {"type": "object"}}),
@@ -222,6 +231,15 @@ BareListArg = Annotated[
 #: 可选裸列表（原 ``Optional[list]`` 注解）。
 OptBareListArg = Annotated[
     Optional[list],
+    WithJsonSchema({"type": ["array", "null"]}),
+]
+
+#: 可选任意元素列表（原 ``Optional[List[Any]]`` —— pydantic 对它生成
+#: anyOf[数组, null] 结构化联合 + 空 items（#12049 裸节点），投影为单节点
+#: ``type: ["array","null"]``：键删除是语义 no-op（缺席 items = 任意元素，
+#: 与空 schema items 等价）。逐元素校验住工具体（与 NumArrayArg 同纪律）。
+OptAnyListArg = Annotated[
+    Optional[List[Any]],
     WithJsonSchema({"type": ["array", "null"]}),
 ]
 

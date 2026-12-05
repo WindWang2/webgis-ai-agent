@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictArg
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ class InspectArgs(BaseModel):
 
 class PlanArgs(BaseModel):
     layer_id: str = Field(..., min_length=1, max_length=200)
-    plan: Dict[str, Any] = Field(
+    plan: DictArg = Field(
         ...,
         description=(
             "typed 作者计划（schema_version=1）：mode ∈ graduated_auto|"

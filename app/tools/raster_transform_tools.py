@@ -5,11 +5,12 @@ from pydantic import BaseModel, Field
 
 from app.services.spatial_analyzer import SpatialAnalyzer
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictListArg
 
 
 class RasterReclassifyArgs(BaseModel):
     raster_path: str = Field(..., description="输入栅格文件路径（data/ 内）")
-    scheme: List[dict] = Field(..., description="重分类方案，每项含 min/max/value/label，如 [{\"min\":0,\"max\":0.2,\"value\":1,\"label\":\"低\"},...]")
+    scheme: DictListArg = Field(..., description="重分类方案，每项含 min/max/value/label，如 [{\"min\":0,\"max\":0.2,\"value\":1,\"label\":\"低\"},...]")
     nodata: Optional[float] = Field(None, description="输出 NoData 值（默认继承输入栅格）")
 
 class RasterCalculatorArgs(BaseModel):

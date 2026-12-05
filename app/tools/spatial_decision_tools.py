@@ -5,10 +5,11 @@ Registers spatial_decision_v2 and scenario_compare tools into ToolRegistry and T
 import asyncio
 import logging
 import uuid
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, ToolExecutionPolicy, tool
+from app.tools.strict_schema_types import DictListArg, OptDictListArg
 from app.tools.upload_tools import _resolve_session_id
 from app.services.spatial_decision.engine import DecisionEngine
 from app.services.spatial_decision.comparison_engine import ScenarioComparisonEngine
@@ -106,9 +107,9 @@ class ScenarioCompareArgs(BaseModel):
 class SpatialDecisionV3Args(BaseModel):
     goal: str = Field(..., description="空间决策目标或选址问题描述（如'新建区级综合医院选址评估'）")
     target_area: str = Field(..., description="目标区域名称、行政区划或坐标范围")
-    alternatives: List[Dict[str, Any]] = Field(..., description="候选方案/备选选址列表（每项包含 id, name, geometry, attributes）")
-    criteria: Optional[List[Dict[str, Any]]] = Field(default_factory=list, description="决策准则列表（含 id, name, direction, weight, unit）")
-    constraints: Optional[List[Dict[str, Any]]] = Field(default_factory=list, description="约束条件列表（含 id, name, constraint_type, category, threshold）")
+    alternatives: DictListArg = Field(..., description="候选方案/备选选址列表（每项包含 id, name, geometry, attributes）")
+    criteria: OptDictListArg = Field(default_factory=list, description="决策准则列表（含 id, name, direction, weight, unit）")
+    constraints: OptDictListArg = Field(default_factory=list, description="约束条件列表（含 id, name, constraint_type, category, threshold）")
     mcda_method: str = Field(default="wsm", description="多准则决策评估方法：'wsm' 或 'topsis'")
 
 
@@ -369,9 +370,9 @@ def register_spatial_decision_tools(registry: ToolRegistry):
     async def spatial_decision_v3(
         goal: str,
         target_area: str,
-        alternatives: List[Dict[str, Any]],
-        criteria: Optional[List[Dict[str, Any]]] = None,
-        constraints: Optional[List[Dict[str, Any]]] = None,
+        alternatives: DictListArg,
+        criteria: OptDictListArg = None,
+        constraints: OptDictListArg = None,
         mcda_method: str = "wsm",
         session_id: str = "",
     ) -> dict:

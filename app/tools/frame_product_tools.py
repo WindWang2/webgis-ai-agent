@@ -16,6 +16,7 @@ from typing import Optional, Sequence
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictArg
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +63,7 @@ class FrameProductBindArgs(FrameProductPlanArgs):
 
 
 class FrameProductUpdateArgs(BaseModel):
-    patch: dict = Field(..., description=(
+    patch: DictArg = Field(..., description=(
         "键级补丁：active_frame / frames（整表，frame_id 稳定）/ grid / "
         "sync_group（在 frames 内）等 —— 只改声明的键"))
     expected_revision: Optional[int] = Field(None, ge=0)
@@ -255,7 +256,7 @@ def register_frame_product_tools(registry: ToolRegistry) -> None:
         failure_modes=("invalid_args", "mutation_rejected", "not_bound"),
     )
     async def frame_product_update(
-        patch: dict, expected_revision: Optional[int] = None,
+        patch: DictArg, expected_revision: Optional[int] = None,
         session_id: str = "",
     ) -> dict:
         if not session_id:

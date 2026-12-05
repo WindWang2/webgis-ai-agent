@@ -11,6 +11,7 @@ import logging
 from typing import Optional
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictListArg, OptDictArg
 from app.utils.best_effort import best_effort
 
 logger = logging.getLogger(__name__)
@@ -52,8 +53,8 @@ def register_geocompute_tools(registry: ToolRegistry):
     )
     def validate_execution_plan(
         plan_id: str,
-        nodes: list[dict],
-        budget: Optional[dict] = None,
+        nodes: DictListArg,
+        budget: OptDictArg = None,
     ) -> dict:
         from app.services.geocompute import graph
         from app.services.geocompute.api import build_plan_from_json
@@ -108,8 +109,8 @@ def register_geocompute_tools(registry: ToolRegistry):
     )
     def execute_execution_plan(
         plan_id: str,
-        nodes: list[dict],
-        budget: Optional[dict] = None,
+        nodes: DictListArg,
+        budget: OptDictArg = None,
         session_id: Optional[str] = None,
     ) -> dict:
         from app.services.geocompute.api import build_plan_from_json, run_plan_sync

@@ -485,13 +485,57 @@ def check_surface() -> Report:
             f"constrained_sampling_enabled={str(constrained).lower()}; "
             "constrained_sampling_ratio=unavailable"
         )
+    # GOAL-20261205-P4 WP3（ADR-0328）：provider 层 strict 上送可观测。
+    # strict_fallbacks_observed 读 strict_compat 进程台账（direct 通道
+    # 400 单次回落事件数）—— 先于 node/provider 检查读取：台账进程内
+    # 必可读，与 node 缺席无关（不产假 0）。provider_strict_upload 报
+    # opt-in 开关状态（enabled 仅当显式 PI_PROVIDER_STRICT_TOOLS=1 且
+    # 家族在能力表内；缺省 disabled；node 缺席或 provider 配置缺失 →
+    # unavailable，不产假值）。
+    provider_strict_note = "provider_strict_upload=unavailable"
+    facts.setdefault("provider_strict_upload", "unavailable")
+    try:
+        from app.services.chat.model_runtime.strict_compat import (
+            strict_fallbacks_observed,
+        )
+
+        facts["strict_fallbacks_observed"] = strict_fallbacks_observed()
+    except Exception:  # noqa: BLE001 — 诊断恒可产出
+        facts["strict_fallbacks_observed"] = 0
+    try:
+        if shutil.which("node") is None:
+            provider_strict_note = "provider_strict_upload=unavailable (node absent)"
+        else:
+            from app.services.chat.model_config import resolve_llm_config
+            from app.services.chat.model_runtime.strict_compat import (
+                strict_upload_enabled,
+            )
+
+            _cfg = resolve_llm_config()
+            has_provider = bool(
+                str(getattr(_cfg, "base_url", "") or "")
+                and str(getattr(_cfg, "model", "") or "")
+            )
+            if not has_provider:
+                provider_strict_note = (
+                    "provider_strict_upload=unavailable (no provider config)"
+                )
+            elif strict_upload_enabled():
+                facts["provider_strict_upload"] = "enabled"
+                provider_strict_note = "provider_strict_upload=enabled"
+            else:
+                facts["provider_strict_upload"] = "disabled"
+                provider_strict_note = "provider_strict_upload=disabled"
+    except Exception as exc:  # noqa: BLE001 — 诊断恒可产出，不产假值
+        provider_strict_note = f"provider_strict_upload=unavailable ({type(exc).__name__})"
     return Report(
         "surface", status,
         f"{len(tools)} tools; native 7/7; proxy={EXECUTE_PROXY_NAME}; "
         f"abi={'v3' if v3 else 'v2'}; fingerprints={fp_count}; "
         f"exposure direct={exposure_counts['direct']} "
         f"deferred={exposure_counts['deferred']}; {strict_note}; "
-        f"{constrained_note}",
+        f"{constrained_note}; {provider_strict_note}; "
+        f"strict_fallbacks_observed={facts.get('strict_fallbacks_observed', 0)}",
         remediation,
         facts,
     )

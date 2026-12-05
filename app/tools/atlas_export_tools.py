@@ -8,6 +8,7 @@ import logging
 from typing import Optional
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import OptDictArg
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ def register_atlas_export_tools(registry: ToolRegistry) -> None:
         classification_scope: str = "shared",
         target_dpi: int = 300,
         title: str = "",
-        grid_sheeting: Optional[dict] = None,
+        grid_sheeting: OptDictArg = None,
     ) -> dict:
         from app.tools.upload_tools import _resolve_session_id
 

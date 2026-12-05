@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
     DictArg,
     OptDictArg,
+    OptNumMatrixArg,
 )
 from app.tools.registry import ToolRegistry, tool
 
@@ -134,8 +135,8 @@ def register_geoai_tools(registry: ToolRegistry) -> None:
         model_id: str,
         source_uri: str,
         artifact: OptDictArg = None,
-        points: Optional[List[List[float]]] = None,
-        boxes: Optional[List[List[float]]] = None,
+        points: OptNumMatrixArg = None,
+        boxes: OptNumMatrixArg = None,
         geographic_coords: bool = False,
         return_candidates: bool = False,
         candidate_selection: str = "best",

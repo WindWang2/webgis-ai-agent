@@ -482,3 +482,43 @@ message 记账 —— 镜像必双计，**禁止**。
 **测试锚点**：`tests/unit/chat/test_pi_usage_ledger.py`（字段齐全/缺席记
 unknown/失败不写假值/幂等重放/runtime 三态/扩展能力探测）；
 `tests/integration/test_pi_vendor_contract.py::test_v180_extension_types_declare_append_usage`。
+
+## 17. Provider 层 schema strict 上送与回落（GOAL-20261205-P4，ADR-0328）
+
+扩展侧 `constrainedSampling` opt-in（ADR-0325）之上，provider 层真实
+strict 上送由 `app/services/chat/model_runtime/strict_compat.py` 统一供给
+（两通道同一事实源）：
+
+- **能力表 + opt-in 开关**：`PROVIDER_STRICT_SUPPORT =
+  {"openai-completions": true}`（宿主现存唯一 transport；未知家族保守
+  False）。环境键 `PI_PROVIDER_STRICT_TOOLS`：`=1/true/on` 显式启用（且
+  家族必须在能力表内）；`=0/false/off` 全局 kill-switch；**未设 = 关闭**。
+  为什么缺省不是「声明即启用」：vendor 在 strict 解析通过后发送
+  `makeStrictJsonSchema` **变换后**的 schema——裸 `{"type":"object"}`
+  开放字典投影被无条件闭合为 `required=[] + additionalProperties=false`
+  （wire 面只接受 `{}`）；本仓 manifest 谓词只覆盖拒绝语义，「clean」
+  不蕴含「变换后接受面不缩水」——启用是经后端验证的运维 opt-in 动作。
+- **vendor 通道**（strict 工具线上唯一通路）：spawn 期 `models.json`
+  provider `compat` 块合并 `{"supportsStrictMode": true}`（`pi_rpc_client`
+  写盘处；关闭时合并空 dict，文件字节面不变）。vendor
+  openai-completions 请求构建期随之为每个工具解析 `strict` 字段：谓词过 →
+  `true`；prefer 降级 → `false`。启用前请求体工具定义**不含** `strict`
+  键（`detectCompat` 默认 false）——前后值以请求体为准，不由配置推断。
+- **direct 通道**（ChatEngine 路径）：`call_llm_with_strict_fallback` 为
+  统一发送入口（`execution_engine._call_llm` 接线）——strict_clean 工具
+  注入 `function.strict=true`（registry 静态 schema 不动）。
+- **400 单次回落（direct 通道）**：上游 400 且失败分类为
+  `invalid_tool_schema` 时，**整请求剥除全部 strict 旗标**重试**恰好
+  一次**（direct 通道发送原始 schema，per-tool 剥离会在多 strict 工具
+  请求上级联 400；被拒工具名仍从文本提取记入事件归因）；成功记
+  `strict_fallback_applied` 进 decision_log（结构化：tool / reason /
+  attempt=2，`recovery_action=strict_fallback_non_strict_retry`）；回落
+  仍失败记 `strict_fallback_exhausted` 并按既有错误通道原样上抛。**不
+  循环、不静默**；非 strict 语义失败不触发回落；vendor 通道 400 语义沿
+  既有 auto_retry 文本分类 → 健康表通道，不引入 turn 级循环。
+- **可观测**：pi_doctor surface 域 `provider_strict_upload`
+  （enabled / disabled / unavailable——node 或 provider 配置缺席时如实
+  unavailable，不产假值）与 `strict_fallbacks_observed`（进程回落台账
+  计数）；`--json` facts 携带。
+- **边界**：不对未声明支持的家族默认启用；不为凑 strict 删除 schema
+  约束（C20 纪律）；vendor gitlink / build 脚本不动。

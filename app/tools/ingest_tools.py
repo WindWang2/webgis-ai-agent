@@ -15,6 +15,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictArg
 from app.tools.upload_tools import _resolve_session_id
 from app.utils.best_effort import best_effort
 
@@ -75,7 +76,7 @@ def register_ingest_tools(registry: ToolRegistry) -> None:
         },
     )
     async def ingest_dataset(
-        data: dict,
+        data: DictArg,
         declared_crs: Optional[str] = None,
         name: str = "",
         propose_repairs: bool = False,

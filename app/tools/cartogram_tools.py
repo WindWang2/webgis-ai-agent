@@ -17,6 +17,7 @@ from typing import Any, Dict
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictArg
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ class InspectArgs(BaseModel):
 
 class PlanArgs(BaseModel):
     layer_id: str = Field(..., min_length=1, max_length=200)
-    plan: Dict[str, Any] = Field(
+    plan: DictArg = Field(
         ...,
         description=(
             "typed 计划 schema_version=1，mode=dorling_circle。必填 quantity:"
@@ -42,7 +43,7 @@ class PlanArgs(BaseModel):
 
 
 class RunArgs(PlanArgs):
-    source_anchor: Dict[str, Any] = Field(
+    source_anchor: DictArg = Field(
         default_factory=dict,
         description="最近一次 plan 返回的 source_anchor；源代次变化会让旧计划失效")
 

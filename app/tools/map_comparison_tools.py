@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Literal, Mapping, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolExecutionPolicy, ToolRegistry
+from app.tools.strict_schema_types import DictArg, OptDictArg
 
 logger = logging.getLogger(__name__)
 
@@ -36,9 +37,9 @@ class ComparisonOpenArgs(BaseModel):
     kind: Literal["side-by-side", "swipe"] = "side-by-side"
     # 嵌套 Pydantic 模型会生成 $ref，而既有 registry 的 OpenAI schema 投影不保留
     # $defs（Pi 校验因此 unresolved）。这里使用闭合 dict + 手动严格校验，语义不变。
-    left: Optional[Dict[str, Any]] = Field(default=None, description="pane: {source,family?,time?}")
-    right: Optional[Dict[str, Any]] = Field(default=None, description="pane: {source,family?,time?}")
-    sync: Dict[str, Any] = Field(default_factory=dict, description="pan/zoom/bearing/pitch/time 可选 bool")
+    left: OptDictArg = Field(default=None, description="pane: {source,family?,time?}")
+    right: OptDictArg = Field(default=None, description="pane: {source,family?,time?}")
+    sync: DictArg = Field(default_factory=dict, description="pan/zoom/bearing/pitch/time 可选 bool")
     active_pane: Optional[Literal["left", "right"]] = None
     expected_version: Optional[int] = Field(default=None, ge=0)
 
@@ -46,9 +47,9 @@ class ComparisonOpenArgs(BaseModel):
 class ComparisonConfigureArgs(BaseModel):
     action: Literal["bind", "swap", "sync", "time", "active_pane"]
     side: Optional[Literal["left", "right"]] = None
-    pane: Optional[Dict[str, Any]] = Field(default=None, description="bind 时的 pane: {source,family?,time?}")
-    sync: Dict[str, Any] = Field(default_factory=dict, description="pan/zoom/bearing/pitch/time 可选 bool")
-    time: Optional[Dict[str, Any]] = Field(default=None, description="time: {mode,frame_id?}")
+    pane: OptDictArg = Field(default=None, description="bind 时的 pane: {source,family?,time?}")
+    sync: DictArg = Field(default_factory=dict, description="pan/zoom/bearing/pitch/time 可选 bool")
+    time: OptDictArg = Field(default=None, description="time: {mode,frame_id?}")
     active_pane: Optional[Literal["left", "right"]] = None
     expected_version: int = Field(ge=0)
 
@@ -276,9 +277,9 @@ def register_map_comparison_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_comparison_open(
         kind: Literal["side-by-side", "swipe"] = "side-by-side",
-        left: Optional[Dict[str, Any]] = None,
-        right: Optional[Dict[str, Any]] = None,
-        sync: Optional[Dict[str, Any]] = None,
+        left: OptDictArg = None,
+        right: OptDictArg = None,
+        sync: OptDictArg = None,
         active_pane: Optional[Literal["left", "right"]] = None,
         expected_version: Optional[int] = None,
         session_id: Optional[str] = None,
@@ -334,9 +335,9 @@ def register_map_comparison_tools(registry: ToolRegistry) -> None:
         action: Literal["bind", "swap", "sync", "time", "active_pane"],
         expected_version: int,
         side: Optional[Literal["left", "right"]] = None,
-        pane: Optional[Dict[str, Any]] = None,
-        sync: Optional[Dict[str, Any]] = None,
-        time: Optional[Dict[str, Any]] = None,
+        pane: OptDictArg = None,
+        sync: OptDictArg = None,
+        time: OptDictArg = None,
         active_pane: Optional[Literal["left", "right"]] = None,
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
