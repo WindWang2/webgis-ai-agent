@@ -1678,6 +1678,10 @@
   "snapshot_id": "string",
   "status": "string"
  },
+ "GET /api/v1/projects/{project_id}/workflow-templates": {
+  "__model__": "TemplateListResponse",
+  "templates": "array<WorkflowTemplateView>"
+ },
  "GET /api/v1/projects/{project_id}/workflows": {
   "__model__": "Page_WorkflowSummary_",
   "has_more": "boolean",
@@ -1717,6 +1721,10 @@
   "inputs_schema": "null|object",
   "revision_no": "integer",
   "workflow_id": "string"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/runs/compare": {
+  "__model__": "RunCompareResponse",
+  "diff": "RunDiff"
  },
  "GET /api/v1/projects/{project_id}/workspace": {
   "__model__": "WorkspaceDescribeResponse"
@@ -4231,6 +4239,10 @@
   "source_session_id": "string",
   "status": "string"
  },
+ "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/instantiate": {
+  "__model__": "TemplateInstantiateResponse",
+  "workflow": "WorkflowResponse"
+ },
  "POST /api/v1/projects/{project_id}/workflows": {
   "__model__": "WorkflowResponse",
   "created_at": "string",
@@ -4250,6 +4262,20 @@
   "estimate": "object",
   "warnings": "array<object>",
   "workflow": "WorkflowResponse"
+ },
+ "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/revisions": {
+  "__model__": "WorkflowResponse",
+  "created_at": "string",
+  "created_from_session": "null|string",
+  "current_revision_id": "null|string",
+  "description": "null|string",
+  "graph_spec": "object",
+  "id": "string",
+  "inputs_schema": "object",
+  "name": "string",
+  "project_id": "string",
+  "updated_at": "string",
+  "version": "integer"
  },
  "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/run": {
   "__model__": "WorkflowRunResponse",
@@ -4271,6 +4297,10 @@
   "workflow_id": "string",
   "workflow_revision_id": "null|string",
   "workflow_version": "integer"
+ },
+ "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/templates": {
+  "__model__": "TemplateSaveResponse",
+  "template": "WorkflowTemplateView"
  },
  "POST /api/v1/projects/{project_id}/workspace/snapshots": {
   "__model__": "WorkspaceSnapshotSaveResponse",

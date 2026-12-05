@@ -1279,6 +1279,15 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/workspace/snapshots/{snapshot_id}/clone` | Clone Workspace Snapshot | WorkspaceSnapshotCloneResponse |
 | `GET` | `/api/v1/projects/{project_id}/workspace` | Describe Workspace | WorkspaceDescribeResponse |
 
+### Workflow Templates
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/revisions` | Save Workflow Revision Conditional | WorkflowResponse |
+| `POST` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/templates` | Save Workflow Template | TemplateSaveResponse |
+| `GET` | `/api/v1/projects/{project_id}/workflow-templates` | List Workflow Templates | TemplateListResponse |
+| `POST` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/instantiate` | Instantiate Workflow Template | TemplateInstantiateResponse |
+
 ### 数据质量 V9
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1511,6 +1520,12 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/workflows/from-session` | Compile Workflow From Session | WorkflowCompileResponse |
 | `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}` | Get Workflow Detail | WorkflowResponse |
 | `PUT` | `/api/v1/projects/{project_id}/workflows/{workflow_id}` | Update Workflow Draft | WorkflowResponse |
+
+### Workflow Run Compare
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/runs/compare` | Compare Workflow Runs | RunCompareResponse |
 
 ### Model Authoring / 模型构建器
 
@@ -1825,6 +1840,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：903（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：908（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

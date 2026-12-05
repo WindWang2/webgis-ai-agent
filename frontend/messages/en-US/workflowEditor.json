@@ -26,6 +26,54 @@
   },
   "save": "Save draft",
   "savedOk": "Saved; graph changes published as a new revision",
+  "saveConflict": "Newer version exists: another tab published a new revision, please reopen the editor",
+  "loadFailed": "Failed to load workflow",
+  "retry": "Retry",
   "run": "Run",
-  "runSection": "Run inspector"
+  "runSection": "Run inspector",
+  "tabWorkflows": "Workflows",
+  "compare": {
+    "title": "Run compare",
+    "entry": "Compare with another run",
+    "pick": "Pick a run to compare",
+    "fetch": "Compare",
+    "close": "Close run compare",
+    "loading": "Computing diff…",
+    "error": "Failed to load diff",
+    "empty": "Pick another run to see step-level differences",
+    "caption": "Step-level diff between two runs: additions, removals, status, duration, artifact fingerprints, params and bindings",
+    "col": {
+      "step": "Step",
+      "runA": "Run A",
+      "runB": "Run B",
+      "change": "Diff"
+    },
+    "added": "Step added",
+    "removed": "Step removed",
+    "reordered": "{count} steps changed order",
+    "unchanged": "Both runs have identical steps, no diff",
+    "kind": {
+      "status": "status changed",
+      "duration": "duration changed",
+      "fingerprint": "artifact fingerprint changed",
+      "params": "params changed",
+      "bindings": "input bindings changed",
+      "tool": "tool changed"
+    }
+  },
+  "templates": {
+    "title": "Template gallery",
+    "loading": "Loading templates…",
+    "empty": "No templates yet: save a workflow as a template to reuse it",
+    "pickWorkflow": "Pick a workflow to save as template",
+    "nameLabel": "Template name",
+    "namePlaceholder": "Enter template name",
+    "saveAction": "Save as template",
+    "created": "Template \"{name}\" saved",
+    "instantiate": "Instantiate as draft",
+    "instantiated": "Draft \"{name}\" created, opening editor",
+    "stepCount": "{count} steps",
+    "refCount": "{count} ref bindings",
+    "error": "Template operation failed"
+  }
 }

@@ -42,6 +42,9 @@ export interface WorkflowEditorPanelProps {
   loading?: boolean;
   saveBusy?: boolean;
   saveError?: string | null;
+  /** P3-5：base_revision 过期（409）→「有更新版本」提示 + 重载入口。 */
+  saveConflict?: boolean;
+  onReloadConflict?: () => void;
   /** Existing run-inspector rendered by the host once a run is present. */
   runInspector?: React.ReactNode;
   onSave: (graph: ReturnType<typeof graphOfDocument>, name: string) => Promise<boolean> | void;
@@ -54,7 +57,7 @@ const NODE_H = 44;
 
 export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
   const t = useT('workflowEditor');
-  const { workflow, loading, saveBusy, saveError, runInspector, onSave, onRun, onBack } = props;
+  const { workflow, loading, saveBusy, saveError, saveConflict, onReloadConflict, runInspector, onSave, onRun, onBack } = props;
   const initial = useMemo(() => editorDocumentOf(workflow), [workflow]);
   const [doc, setDoc] = useState<EditorDocument>(initial);
   const [name, setName] = useState(workflow.name);
@@ -63,8 +66,46 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
   const [connectFrom, setConnectFrom] = useState<string>('');
   const [savedOk, setSavedOk] = useState(false);
   const nodeRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  // review P3-1（ADR-0324）：保存开始后用户键入不被完成回调覆盖。
+  // 快照在保存开始时定格（doc + name），由 reset effect 消费裁决（顺序无关
+  // ——不依赖保存 promise 的续延先于 effect 执行）：同 workflow 的服务端
+  // 副本到达时任一字段漂移 → 保留本地键入；无漂移 → 采纳服务端副本。
+  // 切到**另一个** workflow 则无条件全量重置（导航语义，键入属旧工作流）。
+  const docAtSaveStartRef = useRef<EditorDocument | null>(null);
+  const nameAtSaveStartRef = useRef<string | null>(null);
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  // 导航重置用的最新投影（deps 有意限定 workflow.id，见下）。
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
+  const nameRef = useRef(workflow.name);
+  nameRef.current = workflow.name;
 
   useEffect(() => {
+    // 切到另一个 workflow：无条件全量重置（键入属旧工作流）；同一 workflow
+    // 的服务端副本更新由下方合并 effect 依快照裁决，故 deps 限定 id。
+    docAtSaveStartRef.current = null;
+    nameAtSaveStartRef.current = null;
+    setDoc(initialRef.current);
+    setName(nameRef.current);
+    setSelectedId('');
+    setParamOpen(false);
+    setConnectFrom('');
+    setSavedOk(false);
+  }, [workflow.id]);
+
+  useEffect(() => {
+    // 保存开始后用户键入过（文档或名称漂移）→ 保留本地两者，只消费快照。
+    const drifted =
+      (docAtSaveStartRef.current !== null && docRef.current !== docAtSaveStartRef.current) ||
+      (nameAtSaveStartRef.current !== null && nameRef.current !== nameAtSaveStartRef.current);
+    if (drifted) {
+      docAtSaveStartRef.current = null;
+      nameAtSaveStartRef.current = null;
+      return;
+    }
+    docAtSaveStartRef.current = null;
+    nameAtSaveStartRef.current = null;
     setDoc(initial);
     setName(workflow.name);
     setSelectedId('');
@@ -172,8 +213,10 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
 
   async function handleSave() {
     setSavedOk(false);
+    docAtSaveStartRef.current = docRef.current;
+    nameAtSaveStartRef.current = nameRef.current;
     // 编译溯源（compilation metadata）透传保留——编辑器不抹证据（review P2-5）。
-    const ok = await onSave(graphOfDocument(doc, workflow.graphSpec.metadata), name);
+    const ok = await onSave(graphOfDocument(docRef.current, workflow.graphSpec.metadata), name);
     setSavedOk(ok === true);
   }
 
@@ -252,13 +295,13 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
               ref={(el) => {
                 nodeRefs.current[step.stepId] = el;
               }}
-              role="button"
+              role="switch"
               tabIndex={0}
               aria-label={t('node.label', {
                 tool: step.toolName,
                 args: stepSummary(step) || t('node.noArgs'),
               })}
-              aria-pressed={isSelected}
+              aria-checked={isSelected}
               data-testid={`wf-node-${step.stepId}`}
               onClick={() => {
                 setSelectedId(step.stepId);
@@ -362,6 +405,7 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
               key={field.key}
               field={field}
               stepId={selected.stepId}
+              disabled={saveBusy}
               onChange={(key, value) => {
                 setDoc((d) => ({
                   ...d,
@@ -373,6 +417,26 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
             />
           ))}
         </section>
+      )}
+
+      {saveConflict && (
+        <p
+          role="alert"
+          data-testid="workflow-editor-conflict"
+          className="flex items-center justify-between gap-2 rounded-sm border border-status-danger px-2 py-1 text-micro text-status-danger"
+        >
+          <span>{t('saveConflict')}</span>
+          {onReloadConflict && (
+            <button
+              type="button"
+              data-testid="workflow-editor-conflict-reload"
+              onClick={onReloadConflict}
+              className="shrink-0 rounded-sm border border-status-danger px-1.5 py-0.5 text-micro text-status-danger hover:opacity-80"
+            >
+              {t('retry')}
+            </button>
+          )}
+        </p>
       )}
 
       <div className="flex items-center gap-2">
@@ -416,9 +480,10 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
 function ParamField(props: {
   field: ParamSchema;
   stepId: string;
+  disabled?: boolean;
   onChange: (key: string, value: string | number | boolean) => void;
 }) {
-  const { field, stepId, onChange } = props;
+  const { field, stepId, disabled, onChange } = props;
   const inputId = `wf-param-${stepId}-${field.key}`;
   const label = (
     <label htmlFor={inputId} className="text-micro text-ink-secondary">
@@ -432,6 +497,7 @@ function ParamField(props: {
           id={inputId}
           type="checkbox"
           checked={field.default}
+          disabled={disabled}
           onChange={(e) => onChange(field.key, e.target.checked)}
         />
         {label}
@@ -446,6 +512,7 @@ function ParamField(props: {
           id={inputId}
           type="number"
           value={field.default}
+          disabled={disabled}
           onChange={(e) => onChange(field.key, e.target.value === '' ? '' : Number(e.target.value))}
           className="w-full rounded-sm border border-edge-subtle bg-surface-sunken px-2 py-1 text-meta text-ink focus:outline-none focus:ring-1 focus:ring-status-accent"
         />
@@ -459,6 +526,7 @@ function ParamField(props: {
         id={inputId}
         type="text"
         value={field.default}
+        disabled={disabled}
         onChange={(e) => onChange(field.key, e.target.value)}
         className="w-full rounded-sm border border-edge-subtle bg-surface-sunken px-2 py-1 text-meta text-ink focus:outline-none focus:ring-1 focus:ring-status-accent"
       />

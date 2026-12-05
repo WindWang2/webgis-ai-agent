@@ -37,12 +37,14 @@ import {
   type WorkflowRunSummary,
   type WorkflowSummary,
 } from '@/lib/api/project';
-import { ApiTimeoutError } from '@/lib/api/transport';
+import { ApiError, ApiTimeoutError } from '@/lib/api/transport';
 import { t } from '@/lib/i18n/t';
 import { isAbortError, isActiveRunStatus, parseApiErrorDetail } from '@/lib/workflow/recovery';
 import {
   fetchWorkflow,
+  isEditorRequestExpired,
   saveWorkflowDraft,
+  saveWorkflowRevision,
 } from '@/lib/workflow/workflow-compiler';
 import type { WorkflowGraph, WorkflowRecord } from '@/lib/workflow/types';
 import { useHudStore } from '@/lib/store/useHudStore';
@@ -83,8 +85,13 @@ export interface UseWorkflowWorkspaceResult {
   openEditor: (id: string) => void;
   editorWorkflow: WorkflowRecord | null;
   editorLoading: boolean;
+  /** 编辑器加载失败（P3-6）：独立错误态 + reloadEditor 重试。 */
+  editorError: string | null;
+  reloadEditor: () => void;
   editorSaveBusy: boolean;
   editorSaveError: string | null;
+  /** P3-5：base_revision 过期（409）→「有更新版本」。 */
+  editorSaveConflict: boolean;
   saveEditor: (graph: WorkflowGraph, name: string) => Promise<boolean>;
   runFromEditor: () => Promise<ActionResult>;
   openRun: (id: string) => void;
@@ -130,8 +137,13 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
   // ADR-0317 编辑器：完整配方（列表投影无 graph_spec，单点 GET 加载）。
   const [editorWorkflow, setEditorWorkflow] = useState<WorkflowRecord | null>(null);
   const [editorLoading, setEditorLoading] = useState(false);
+  // P3-6：编辑器加载失败独立错误态（不再滞留 loading 文案），reloadEditor 重试。
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [editorReloadTick, setEditorReloadTick] = useState(0);
   const [editorSaveBusy, setEditorSaveBusy] = useState(false);
   const [editorSaveError, setEditorSaveError] = useState<string | null>(null);
+  // P3-5：条件保存 409 →「有更新版本」提示。
+  const [editorSaveConflict, setEditorSaveConflict] = useState(false);
 
   const listGen = useRef(0);
   const detailGen = useRef(0);
@@ -262,8 +274,16 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
     setLineageByArtifact({});
     setActionError(null);
     setEditorWorkflow(null);
+    setEditorError(null);
     setEditorSaveError(null);
+    setEditorSaveConflict(false);
     setView('editor');
+  }, []);
+
+  // P3-6：加载失败重试（代数递增触发重载 effect）。
+  const reloadEditor = useCallback(() => {
+    setEditorError(null);
+    setEditorReloadTick((tick) => tick + 1);
   }, []);
 
   // ADR-0317：编辑器视图加载完整配方（单点 GET；列表投影无 graph_spec）。
@@ -274,6 +294,7 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
     editorAbort.current = ac;
     const gen = ++editorGen.current;
     setEditorLoading(true);
+    setEditorError(null);
     fetchWorkflow(selectedProjectId, selectedWorkflowId, { signal: ac.signal })
       .then((wf) => {
         if (!mounted.current || gen !== editorGen.current) return;
@@ -281,22 +302,29 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
       })
       .catch((err: unknown) => {
         if (ac.signal.aborted || isAbortError(err) || gen !== editorGen.current) return;
-        setError(parseApiErrorDetail(err, t('workbench.wfErrLoadWorkflow')));
+        // P3-6：编辑器专属错误态（失败不再滞留 loading 文案）。
+        setEditorError(parseApiErrorDetail(err, t('workbench.wfErrLoadWorkflow')));
       })
       .finally(() => {
         if (gen === editorGen.current && mounted.current) setEditorLoading(false);
       });
     return () => ac.abort();
-  }, [view, selectedProjectId, selectedWorkflowId]);
+  }, [view, selectedProjectId, selectedWorkflowId, editorReloadTick]);
 
+  // P3-5：条件保存的 base_revision（渲染作用域解出成员，deps 保稳定引用）。
+  const editorVersion = editorWorkflow?.version ?? 0;
   const saveEditor = useCallback(
     async (graph: WorkflowGraph, name: string): Promise<boolean> => {
       if (!selectedProjectId || !selectedWorkflowId) return false;
       setEditorSaveBusy(true);
       setEditorSaveError(null);
+      setEditorSaveConflict(false);
       try {
-        const updated = await saveWorkflowDraft(
-          selectedProjectId, selectedWorkflowId, { name, graph });
+        // P3-5：条件修订发布（base_revision 过期 → 409 → 冲突提示）。
+        const updated = editorVersion >= 1
+          ? await saveWorkflowRevision(
+              selectedProjectId, selectedWorkflowId, { name, graph }, editorVersion)
+          : await saveWorkflowDraft(selectedProjectId, selectedWorkflowId, { name, graph });
         if (!mounted.current) return false;
         setEditorWorkflow(updated);
         // 列表摘要（version/step_count）best-effort 刷新。
@@ -306,13 +334,18 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
         return true;
       } catch (err: unknown) {
         if (!mounted.current) return false;
+        if (err instanceof ApiError && err.status === 409) {
+          // 有更新版本：另一标签已发布新修订。
+          setEditorSaveConflict(true);
+          return false;
+        }
         setEditorSaveError(parseApiErrorDetail(err, t('workbench.wfErrSaveWorkflow')));
         return false;
       } finally {
         if (mounted.current) setEditorSaveBusy(false);
       }
     },
-    [selectedProjectId, selectedWorkflowId],
+    [selectedProjectId, selectedWorkflowId, editorVersion],
   );
 
   // 编辑器运行：执行既有 WorkflowRun 创建路由但**不**切换视图 —— run-inspector
@@ -504,11 +537,13 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
   }, [view]);
 
   // ADR-0317：跨栏「固化为工作流」桥 —— chat 卡片编译成功后经 store 请求
-  // 打开编辑器（切项目 + openEditor），一次性消费。
+  // 打开编辑器（切项目 + openEditor），一次性消费。P3-2：超龄请求（TTL）
+  // 只清不消费——挂载即清语义保留，过期路径不再拉走 UI。
   const editorRequest = useHudStore((s) => s.workflowEditorRequest);
   useEffect(() => {
     if (!editorRequest) return;
     useHudStore.getState().setWorkflowEditorRequest(null);
+    if (isEditorRequestExpired(editorRequest, Date.now())) return;
     if (editorRequest.projectId) {
       selectProject(editorRequest.projectId);
     }
@@ -753,8 +788,11 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
     openEditor,
     editorWorkflow,
     editorLoading,
+    editorError,
+    reloadEditor,
     editorSaveBusy,
     editorSaveError,
+    editorSaveConflict,
     saveEditor,
     runFromEditor,
     openRun,

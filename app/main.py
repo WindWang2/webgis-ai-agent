@@ -1349,6 +1349,10 @@ app.include_router(extensions_marketplace_routes.router, prefix="/api/v1", tags=
 app.include_router(geocompute_routes.router, prefix="/api/v1", tags=["GeoCompute / 执行平面"])
 app.include_router(workflow_runtime_routes.router, prefix="/api/v1", tags=["Workflow Runtime V5"])
 app.include_router(workflow_compiler_routes.router, prefix="/api/v1", tags=["Workflow Compiler（会话轨迹 → 工作流草稿）"])  # ADR-0317
+from app.api.routes import workflow_compare as workflow_compare_routes  # noqa: E402
+from app.api.routes import workflow_templates as workflow_templates_routes  # noqa: E402
+app.include_router(workflow_compare_routes.router, prefix="/api/v1", tags=["Workflow Run Compare"])  # ADR-0324
+app.include_router(workflow_templates_routes.router, prefix="/api/v1", tags=["Workflow Templates"])  # ADR-0324
 app.include_router(model_authoring_routes.router, prefix="/api/v1", tags=["Model Authoring / 模型构建器"])
 app.include_router(mission_runtime_routes.router, prefix="/api/v1", tags=["Mission Runtime"])
 app.include_router(project_runtime_routes.router, prefix="/api/v1", tags=["Project Runtime"])  # ADR-0226
