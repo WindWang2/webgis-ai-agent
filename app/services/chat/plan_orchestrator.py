@@ -763,8 +763,25 @@ class AgentPlanOrchestrator:
         """
         registry = _get_registry()
         try:
+            import time as _time
+
             from app.services.chat import planner
+
+            from app.services.chat.model_runtime.usage_ledger import (
+                record_out_of_band_call,
+            )
+            _started = _time.monotonic()
             resp = await planner.call_llm(cfg, _planning_messages(user_message, env_summary))
+            # ADR-0329（goal P5 WP1）：规划 LLM 调用是宿主带外模型调用 ——
+            # usage 此前直接丢弃；现 fire-and-forget 入账（解析失败也有账）。
+            record_out_of_band_call(
+                session_id=session_id,
+                caller="planner",
+                response=resp,
+                model=cfg.model,
+                requested_model=cfg.model,
+                duration_ms=int((_time.monotonic() - _started) * 1000),
+            )
             choice = (resp.get("choices") or [{}])[0]
             msg = choice.get("message", {})
             raw = msg.get("content") or msg.get("reasoning_content") or ""

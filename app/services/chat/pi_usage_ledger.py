@@ -54,6 +54,22 @@ _SEEN_CAP = 512
 _SESSIONS_CAP = 64
 
 
+def _usd_float_to_micro(value: Any) -> int:
+    """vendor UsageEntry 的 cost.total（USD float）→ micro-USD 整数。
+
+    与 model_runtime.usage_ledger._to_micro_usd 同一舍入口径（银行家舍入）
+    与防溢出上界；非法/超界 → 0（调用方按「无金额」处理，不写假值）。
+    """
+    import math
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    if not math.isfinite(float(value)) or value < 0:
+        return 0
+    micro = int(round(float(value) * 1_000_000))
+    return micro if micro <= 10**20 else 0
+
+
 class UsageLedger:
     """单会话进程内用量台账（有界、幂等、无第二事实源语义）。"""
 
@@ -62,6 +78,13 @@ class UsageLedger:
         self._last: Optional[dict[str, Any]] = None
         self._totals: dict[str, int] = {f: 0 for f in USAGE_TOTAL_FIELDS}
         self._counted = 0
+        # ADR-0329（goal P5 WP2）：成本累计（合流进 session_usage_summary）。
+        # vendor UsageEntry 的 cost 无 totalFromProvider 标志（既有事实），
+        # 宿主按 message 路径同一 vendor 目录价的口径标 estimated；mapper
+        # 已加性提取 cost_from_provider，未来条目携带该标志时如实升级为
+        # provider（消费方零改动）。
+        self._cost_micro = 0
+        self._cost_entries = {"provider": 0, "estimated": 0, "unknown": 0}
 
     def observe(self, facts: Optional[dict[str, Any]]) -> Optional[str]:
         """吸收一条已解析的 usage 事实块；返回状态词（None=非事实）。"""
@@ -85,6 +108,17 @@ class UsageLedger:
             value = facts.get(field)
             if isinstance(value, int) and not isinstance(value, bool):
                 self._totals[field] += value
+        cost_total = facts.get("cost_total")
+        micro = _usd_float_to_micro(cost_total)
+        from_provider = facts.get("cost_from_provider") is True
+        if micro > 0 or (from_provider and cost_total == 0):
+            # provider 报价的合法 $0 是「确认为零」（M29 对齐）；其余非零按
+            # 目录价口径记 estimated（vendor UsageEntry 无 provider 标志）。
+            self._cost_micro += micro
+            self._cost_entries["provider" if from_provider else "estimated"] += 1
+        else:
+            # cost 缺席/"unknown"/非法零 → 无成本事实（不补 0 冒充有账）。
+            self._cost_entries["unknown"] += 1
         self._counted += 1
         self._last = facts
         return status
@@ -95,6 +129,9 @@ class UsageLedger:
             "available": self._last is not None,
             "totals": dict(self._totals),
             "usage_events_counted": self._counted,
+            # ADR-0329 加性键（合流面；既有键语义不变）。
+            "cost_total_micro_usd": self._cost_micro,
+            "cost_entries": dict(self._cost_entries),
         }
         if self._last is not None:
             view["last_usage"] = dict(self._last)
@@ -132,9 +169,15 @@ def observe_usage_event(session_id: str, event: Any) -> Optional[str]:
 
 
 def session_usage_projection(session_id: str) -> dict[str, Any]:
-    """runtime 投影用的有界快照（never-raise；缺席 → available=false）。"""
+    """runtime/汇总投影用的有界快照（never-raise；缺席 → available=false）。
+
+    只读路径：不向 per-session LRU 插入空台账（review P2 —— 汇总/续作面
+    对任意会话 id 的高频读会把活跃会话的真实台账挤出 LRU）；从未观测过的
+    会话与空台账同形（available=false，零累计）。
+    """
     try:
-        return ledger_for_session(session_id).snapshot()
+        ledger = _LEDGERS.get(str(session_id or ""))
+        return ledger.snapshot() if ledger is not None else {"available": False}
     except Exception:  # noqa: BLE001
         return {"available": False}
 

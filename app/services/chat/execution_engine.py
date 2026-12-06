@@ -1053,6 +1053,21 @@ class ChatExecutionEngine:
             _ev = current_turn_evidence()
             if _ev is not None:
                 _ev.add_llm_usage(resp.get("usage"))
+            # ADR-0329（goal P5 WP1）：标题生成是宿主带外模型调用 —— 此前
+            # usage 只进 TurnEvidence 日志；现同步入账（会话归属 = 标题所属
+            # 会话；evidence 面保持不变）。
+            from app.services.chat.model_runtime.usage_ledger import (
+                record_out_of_band_call,
+            )
+
+            record_out_of_band_call(
+                session_id=session_id,
+                caller="title_generator",
+                response=resp,
+                model=cfg.model,
+                requested_model=cfg.model,
+                duration_ms=int(timer.elapsed() * 1000),
+            )
             choice = resp["choices"][0]
             msg = choice["message"]
             title = msg.get("content")
