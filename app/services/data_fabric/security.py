@@ -167,7 +167,8 @@ class DataFabricSecurity:
         query = match.group(1)
 
         def _sub(m: "re.Match[str]") -> str:
-            return m.group(1) + m.group(2) + "********"
+            # 保留 =（token=********）—— 可读性：键与遮蔽值的边界清晰。
+            return m.group(1) + m.group(2) + "=********"
 
         return url[: match.start(1)] + cls._QUERY_SECRET_NAME_RE.sub(_sub, query) + url[match.end(1):]
 

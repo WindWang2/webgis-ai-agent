@@ -878,7 +878,9 @@ _STATE_CONTRACTS: Dict[Tuple[str, str], Tuple[str, Dict[str, str]]] = {
     ('closest-facility', 'high_null_ratio'): ('degraded', {'subject': 'transform_required', 'network': 'degraded'}),  # 离小区最近的医院（数值字段八成为空值）
     ('closest-facility', 'temporal_insufficient'): ('degraded', {'subject': 'eligible', 'network': 'degraded'}),  # 离小区最近的医院（观测只有1期）
     ('od-flow', 'nominal_point'): ('preferred', {}),  # 通勤流分析
-    ('od-flow', 'nominal_polygon'): ('preferred', {}),  # 重审计：D7 后 OD 产品从 od_table 构建，主体面几何不降档（原降档来自已移除的 workflow 角色）  # 通勤流分析（数据为面要素）
+    # 重审计（2026-12-06）：D7 后 OD 产品从 od_table 构建，主体面几何不降档
+    # （原 polygon 降档来自 0e40829e0 移除的 workflow 角色）。
+    ('od-flow', 'nominal_polygon'): ('preferred', {}),  # 通勤流分析（数据为面要素）
     ('od-flow', 'nominal_raster'): ('preferred', {}),  # 通勤流分析（数据为像元矩阵）
     ('od-flow', 'geometry_line'): ('degraded', {}),  # 通勤流分析（数据为线要素）
     ('od-flow', 'bad_crs'): ('preferred', {}),  # 通勤流分析（数据坐标系为WGS84经纬度）
@@ -1094,7 +1096,7 @@ _STATE_CONTRACTS: Dict[Tuple[str, str], Tuple[str, Dict[str, str]]] = {
     ('warehouse-site', 'high_null_ratio'): ('preferred', {}),  # 仓库选址评价（数值字段八成为空值）
     ('warehouse-site', 'temporal_insufficient'): ('preferred', {}),  # 仓库选址评价（观测只有1期）
     ('od-matrix', 'nominal_point'): ('preferred', {}),  # 医院之间od矩阵
-    ('od-matrix', 'nominal_polygon'): ('preferred', {}),  # 重审计：D7 后 OD 产品从 od_table 构建，主体面几何不降档（原降档来自已移除的 workflow 角色）  # 医院之间od矩阵（数据为面要素）
+    ('od-matrix', 'nominal_polygon'): ('preferred', {}),  # 医院之间od矩阵（数据为面要素）
     ('od-matrix', 'nominal_raster'): ('preferred', {}),  # 医院之间od矩阵（数据为像元矩阵）
     ('od-matrix', 'geometry_line'): ('degraded', {}),  # 医院之间od矩阵（数据为线要素）
     ('od-matrix', 'bad_crs'): ('preferred', {}),  # 医院之间od矩阵（数据坐标系为WGS84经纬度）
