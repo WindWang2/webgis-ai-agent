@@ -2350,6 +2350,7 @@
  },
  "POST /api/v1/atlas/jobs": {
   "__model__": "AtlasSubmitResponse",
+  "grid_summary": "null|object",
   "idempotent_reuse": "boolean",
   "job_id": "string",
   "message": "string",
@@ -2357,6 +2358,17 @@
   "poll_url": "string",
   "status": "string",
   "success": "boolean"
+ },
+ "POST /api/v1/atlas/jobs/preview-grid": {
+  "__model__": "AtlasGridPreviewResponse",
+  "cols": "integer",
+  "coverage_ok": "boolean",
+  "disclosures": "array<unknown>",
+  "projection": "string",
+  "rows": "integer",
+  "scale": "integer",
+  "sheet_count": "integer",
+  "sheets": "array<unknown>"
  },
  "POST /api/v1/auth/login": {
   "__model__": "TokenResponse",

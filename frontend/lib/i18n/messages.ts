@@ -64,6 +64,8 @@ import enTemporalNetwork from '@/messages/en-US/temporalNetwork.json'
 import enMethodExperiment from '@/messages/en-US/methodExperiment.json'
 import enSupportTransform from '@/messages/en-US/supportTransform.json'
 import enTaskSupply from '@/messages/en-US/taskSupply.json'
+import zhAtlasGrid from '@/messages/zh-CN/atlasGrid.json'
+import enAtlasGrid from '@/messages/en-US/atlasGrid.json'
 import zhFieldContracts from '@/messages/zh-CN/fieldContracts.json'
 import zhCartogram from '@/messages/zh-CN/cartogram.json'
 import zhModelBuilder from '@/messages/zh-CN/modelBuilder.json'
@@ -184,6 +186,7 @@ export interface AppMessages {
   methodExperiment: typeof zhMethodExperiment
   supportTransform: typeof zhSupportTransform
   taskSupply: typeof zhTaskSupply
+  atlasGrid: typeof zhAtlasGrid
   fieldContracts: typeof zhFieldContracts
   dataImport: typeof zhDataImport
   fieldCompute: typeof zhFieldCompute
@@ -229,6 +232,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     methodExperiment: zhMethodExperiment,
     supportTransform: zhSupportTransform,
     taskSupply: zhTaskSupply,
+    atlasGrid: zhAtlasGrid,
     fieldContracts: zhFieldContracts,
     cartogram: zhCartogram,
     designSeries: zhDesignSeries,
@@ -296,6 +300,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     methodExperiment: enMethodExperiment as unknown as AppMessages['methodExperiment'],
     supportTransform: enSupportTransform as unknown as AppMessages['supportTransform'],
     taskSupply: enTaskSupply as unknown as AppMessages['taskSupply'],
+    atlasGrid: enAtlasGrid as unknown as AppMessages['atlasGrid'],
     fieldContracts: enFieldContracts as unknown as AppMessages['fieldContracts'],
     cartogram: enCartogram as unknown as AppMessages['cartogram'],
     designSeries: enDesignSeries as unknown as AppMessages['designSeries'],

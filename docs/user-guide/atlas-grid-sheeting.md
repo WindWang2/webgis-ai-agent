@@ -1,8 +1,9 @@
 # 图集网格分幅（Map Series Grid Sheeting）用户指南
 
-> 状态：与代码同步（2026-12-04）。决策依据见
-> [ADR-0323](../adr/0323-atlas-grid-sheeting.md)；跨格式整饰一致性见
-> [RENDER_EXPORT_PARITY](../cartography/RENDER_EXPORT_PARITY.md)。
+> 状态：与代码同步（2026-12-05）。决策依据见
+> [ADR-0323](../adr/0323-atlas-grid-sheeting.md)（分幅算法）与
+> [ADR-0327](../adr/0327-atlas-grid-workbench.md)（REST/UI 入口）；
+> 跨格式整饰一致性见 [RENDER_EXPORT_PARITY](../cartography/RENDER_EXPORT_PARITY.md)。
 
 ## 网格分幅是什么
 
@@ -22,8 +23,19 @@
 
 ## 如何请求
 
-本波入口为 agent 工具 `export_atlas` 的可选参数 `grid_sheeting`（Python API 走
-`AtlasJobSpec.atlas.grid_sheeting`；REST 白名单尚未放行该键，见 ADR-0323 D7）：
+入口有三（ADR-0327 起）：
+
+1. **UI 工作台**（推荐，无需写参数）：地图工作台 → 制图排版 → 「网格分幅
+   工作台」分区——填请求范围（或点「取当前视图」）、目标比例尺、页面尺寸、
+   边距、重叠率，表单实时显示 rows×cols 图幅数预览（可叠加网格线到地图），
+   提交后结果面板列出全部图幅（图幅号 / 页码 / 四向邻接）；逐页进度与
+   PDF/manifest 产物在任务中心随完成进度可见。
+2. **REST**：`POST /api/v1/atlas/jobs` 的 `atlas` 策略块带 `grid_sheeting`
+   键（snake_case，形状同下表）；提交响应回显 `grid_summary`（rows / cols /
+   sheet_count / projection / scale）。只读预览（不立项 job）：
+   `POST /api/v1/atlas/jobs/preview-grid`，响应含逐幅 WGS84 边界与邻接。
+3. **agent 工具** `export_atlas` 的可选参数 `grid_sheeting`（Python API 走
+   `AtlasJobSpec.atlas.grid_sheeting`）：
 
 ```json
 {
@@ -60,9 +72,10 @@
   附建议比例尺（把 `target_scale` 调大到该值即可装进预算）。
 - 跨 180° 经线（`grid_crosses_antimeridian`）、极区 |lat|>85
   （`grid_polar_unsupported`）、经度跨度 ≥180°（`grid_extent_invalid`）等不可
-  分幅范围在**规划期 typed 拒绝**——按入口时序：REST 提交路径 dry-run 即拒
-  （job 不立项）；agent 工具路径本波无 dry-run，job 立项后在 worker 规划阶段
-  typed 失败（页预算/拒绝码同词表，无数据损伤）。拆分为两个范围分别分幅。
+  分幅范围在**规划期 typed 拒绝**——按入口时序：UI 工作台在填写阶段即给同码
+  文案提示（不发请求）；REST 提交与预览端点 dry-run 即拒（job 不立项）；
+  agent 工具路径本波无 dry-run，job 立项后在 worker 规划阶段 typed 失败
+  （页预算/拒绝码同词表，无数据损伤）。拆分为两个范围分别分幅。
 - 单幅 ≥ 请求范围时退化为 1×1 并在 manifest 披露 `grid_single_sheet`（非错误）。
 
 ## 与其他能力的边界
@@ -72,7 +85,11 @@
   （`atlas_grid_conflicts_print_layout`）。
 - **local 分级**与网格互斥：图幅页共享整幅分类、跨页绝对可比
   （`atlas_local_requires_grid_shared`）。
-- 不做走廊分幅（strip map）、交互式分幅编辑与服务端栅格画幅（ADR-0323 边界）。
+- 不做走廊分幅（strip map）、交互式分幅编辑与服务端栅格画幅（ADR-0323 边界）；
+  UI 工作台的地图叠加是**只读预览线图层**（既有 `add_layer` 通道，提交前可
+  关闭），不是交互式分幅编辑器（ADR-0327 D3）。
+- 经 REST 提交暂不可请求索引页（`includeIndex` 未在白名单，本波只放行
+  `grid_sheeting`，见 ADR-0327 边界）；agent 工具 / Python API 仍可请求。
 
 ## 质量门
 
