@@ -348,6 +348,7 @@ export const JOURNEYS: JourneyEntry[] = [
   },
   { id: 'j62', file: 'journeys/j62-workflow-editor.journey.ts', title: '工作流编辑器：打开编译草稿→画布 ≥2 节点→保存成功提示（mock 档；ADR-0317）', smoke: true, modes: ['mock'], owner: 'p4-workflow-orchestrator' },
   { id: 'j63', file: 'journeys/j63-atlas-grid.journey.ts', title: '图集网格分幅：填表→预览行列数→提交→结果面板 ≥4 图幅（mock 档；ADR-0327）', smoke: true, modes: ['mock'], owner: 'p3-atlas-grid-workbench' },
+  { id: 'j64', file: 'journeys/j64-workflow-schedule.journey.ts', title: '工作流调度与指标：创建调度→立即运行→指标更新 run_count 0→1（mock 档；ADR-0331）', smoke: true, modes: ['mock'], owner: 'p4-workflow-schedules-webhooks-metrics' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

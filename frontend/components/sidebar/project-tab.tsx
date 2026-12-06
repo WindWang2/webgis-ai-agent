@@ -23,6 +23,7 @@ import { useT } from '@/lib/i18n/useT';
 import { formatOutcomeMessage, outcomeToastVariant, shortId } from '@/lib/workflow/recovery';
 import { workflowEditorEnabled } from '@/lib/workflow/workflow-compiler';
 import { RunInspector } from './workflow/run-inspector';
+import { ScheduleMetricsTabs } from './workflow/schedule-metrics-tabs';
 import { CartoMemoryPanel } from './carto-memory-panel';
 import { MapProductVersionsPanel } from './map-product-versions';
 import {
@@ -429,6 +430,13 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
                     </button>
                   )}
                 </section>
+                {/* ADR-0331：调度 / 指标标签组（定时触发 + 运行指标面板）。 */}
+                {ws.selectedWorkflow && (
+                  <ScheduleMetricsTabs
+                    projectId={ws.selectedProjectId}
+                    workflowId={ws.selectedWorkflow.id}
+                  />
+                )}
               </div>
             )}
 
@@ -480,6 +488,9 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
                         onCompare={() => {
                           void ws.openCompare();
                         }}
+                        onPeerSearch={(q) => { void ws.searchRuns(q); }}
+                        onPeerLoadMore={() => { void ws.loadMoreRuns(); }}
+                        peerHasMore={ws.runsHasMore}
                         lineageByArtifact={ws.lineageByArtifact}
                         onLoadLineage={(id) => {
                           void ws.loadLineage(id);
@@ -516,6 +527,9 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
                 onCompare={() => {
                   void ws.openCompare();
                 }}
+                onPeerSearch={(q) => { void ws.searchRuns(q); }}
+                onPeerLoadMore={() => { void ws.loadMoreRuns(); }}
+                peerHasMore={ws.runsHasMore}
                 lineageByArtifact={ws.lineageByArtifact}
                 onLoadLineage={(id) => {
                   void ws.loadLineage(id);

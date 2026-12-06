@@ -21,7 +21,11 @@ include=["app.services.spatial_tasks", "app.tasks.explorer.task_chain", "app.ser
          "app.services.data_quality.jobs", "app.services.topology_workbench.jobs", "app.services.data_lifecycle.jobs",
          "app.services.simulation.tasks", "app.services.atlas_batch.tasks", "app.services.batch_production.tasks",
          "app.services.gis_harness.method_experiment.prediction_jobs",
-         "app.services.task_data_supply.tasks"]
+         "app.services.task_data_supply.tasks",
+         # ADR-0331：workflow 定时调度 tick 的 Celery 包装（beat/运维显式
+         # 调用；应用内通路是 lifespan _periodic_workflow_schedule_tick——
+         # 单一 tick 语义，见 schedules.py docstring）。
+         "app.services.workflow_runtime.schedule_tasks"]
 )
 
 # ── GeoCompute V5 异构队列（audit 06 §6.1 step 1）────────────────────────

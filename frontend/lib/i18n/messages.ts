@@ -79,6 +79,7 @@ import zhBatchRuns from '@/messages/zh-CN/batchRuns.json'
 import zhDataReadiness from '@/messages/zh-CN/dataReadiness.json'
 import zhMapComparison from '@/messages/zh-CN/mapComparison.json'
 import zhWorkflowEditor from '@/messages/zh-CN/workflowEditor.json'
+import zhWorkflowSchedule from '@/messages/zh-CN/workflowSchedule.json'
 import enCommon from '@/messages/en-US/common.json'
 import enSettings from '@/messages/en-US/settings.json'
 import enErrors from '@/messages/en-US/errors.json'
@@ -138,6 +139,7 @@ import enBatchRuns from '@/messages/en-US/batchRuns.json'
 import enDataReadiness from '@/messages/en-US/dataReadiness.json'
 import enMapComparison from '@/messages/en-US/mapComparison.json'
 import enWorkflowEditor from '@/messages/en-US/workflowEditor.json'
+import enWorkflowSchedule from '@/messages/en-US/workflowSchedule.json'
 import type { AppLocale } from './config'
 
 export interface AppMessages {
@@ -206,6 +208,7 @@ export interface AppMessages {
   dataReadiness: typeof zhDataReadiness
   mapComparison: typeof zhMapComparison
   workflowEditor: typeof zhWorkflowEditor
+  workflowSchedule: typeof zhWorkflowSchedule
 }
 
 export const messages: Record<AppLocale, AppMessages> = {
@@ -275,6 +278,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     dataReadiness: zhDataReadiness,
     mapComparison: zhMapComparison,
     workflowEditor: zhWorkflowEditor,
+    workflowSchedule: zhWorkflowSchedule,
   },
   'en-US': {
     // en 与 zh 的 catalog 结构由 test/i18n/key-completeness.test.ts 强制一致。
@@ -343,5 +347,6 @@ export const messages: Record<AppLocale, AppMessages> = {
     dataReadiness: enDataReadiness as unknown as AppMessages['dataReadiness'],
     mapComparison: enMapComparison as unknown as AppMessages['mapComparison'],
     workflowEditor: enWorkflowEditor as unknown as AppMessages['workflowEditor'],
+    workflowSchedule: enWorkflowSchedule as unknown as AppMessages['workflowSchedule'],
   },
 }

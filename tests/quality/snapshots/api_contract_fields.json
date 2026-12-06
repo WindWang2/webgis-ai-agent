@@ -144,6 +144,16 @@
   "project_id": "string",
   "snapshot_id": "string"
  },
+ "DELETE /api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id}": {
+  "__model__": "HookActionResponse",
+  "id": "string",
+  "ok": "boolean"
+ },
+ "DELETE /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}": {
+  "__model__": "ScheduleActionResponse",
+  "id": "string",
+  "ok": "boolean"
+ },
  "DELETE /api/v1/projects/{project_id}/workspace/snapshots/{snapshot_id}": {
   "__model__": "WorkspaceSnapshotDeleteResponse",
   "home": "string",
@@ -1718,6 +1728,22 @@
   "updated_at": "string",
   "version": "integer"
  },
+ "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/hooks": {
+  "__model__": "HookListResponse",
+  "items": "array<HookView>",
+  "total": "integer"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/metrics": {
+  "__model__": "WorkflowRunMetricsResponse",
+  "failure_reasons": "array<FailureReasonCount>",
+  "p50_ms": "integer|null",
+  "p95_ms": "integer|null",
+  "reuse_hit_rate": "null|number",
+  "run_count": "integer",
+  "success_rate": "null|number",
+  "window_days": "integer",
+  "workflow_id": "string"
+ },
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/revisions": {
   "__model__": "Page_WorkflowRevisionSummary_",
   "has_more": "boolean",
@@ -1739,6 +1765,11 @@
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/runs/compare": {
   "__model__": "RunCompareResponse",
   "diff": "RunDiff"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules": {
+  "__model__": "ScheduleListResponse",
+  "items": "array<ScheduleView>",
+  "total": "integer"
  },
  "GET /api/v1/projects/{project_id}/workspace": {
   "__model__": "WorkspaceDescribeResponse"
@@ -3667,6 +3698,13 @@
   "status": "string",
   "turn_id": "string"
  },
+ "POST /api/v1/hooks/workflows/{token} [202]": {
+  "__model__": "WebhookTriggerResponse",
+  "delivery_id": "string",
+  "run_id": "string",
+  "status": "string",
+  "workflow_id": "string"
+ },
  "POST /api/v1/knowledge/documents": {
   "__model__": "ApiResponse",
   "code": "string",
@@ -4361,6 +4399,12 @@
   "warnings": "array<object>",
   "workflow": "WorkflowResponse"
  },
+ "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/hooks [201]": {
+  "__model__": "HookCreateResponse",
+  "hook": "HookView",
+  "secret": "string",
+  "token": "string"
+ },
  "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/revisions": {
   "__model__": "WorkflowResponse",
   "created_at": "string",
@@ -4395,6 +4439,30 @@
   "workflow_id": "string",
   "workflow_revision_id": "null|string",
   "workflow_version": "integer"
+ },
+ "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules [201]": {
+  "__model__": "ScheduleMutationResponse",
+  "run_error": "null|string",
+  "run_id": "null|string",
+  "schedule": "ScheduleView"
+ },
+ "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/pause": {
+  "__model__": "ScheduleMutationResponse",
+  "run_error": "null|string",
+  "run_id": "null|string",
+  "schedule": "ScheduleView"
+ },
+ "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/resume": {
+  "__model__": "ScheduleMutationResponse",
+  "run_error": "null|string",
+  "run_id": "null|string",
+  "schedule": "ScheduleView"
+ },
+ "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/run-now": {
+  "__model__": "ScheduleMutationResponse",
+  "run_error": "null|string",
+  "run_id": "null|string",
+  "schedule": "ScheduleView"
  },
  "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/templates": {
   "__model__": "TemplateSaveResponse",
@@ -4958,6 +5026,12 @@
   "project_id": "string",
   "updated_at": "string",
   "version": "integer"
+ },
+ "PUT /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}": {
+  "__model__": "ScheduleMutationResponse",
+  "run_error": "null|string",
+  "run_id": "null|string",
+  "schedule": "ScheduleView"
  },
  "PUT /api/v1/skill-jobs/presets/{preset_id}": {
   "__model__": "SkillJobPresetView",

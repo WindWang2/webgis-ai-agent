@@ -522,6 +522,11 @@ async def lifespan(app: FastAPI):
     visual_blob_sweep_task = asyncio.create_task(
         _periodic_visual_blob_sweep())
 
+    # ADR-0331：workflow 定时调度 tick（cron/interval + misfire；SKIP LOCKED
+    # 认领后复用 WorkflowEngine 创建 run）。多副本安全；interval=0 关闭。
+    workflow_schedule_tick_task = asyncio.create_task(
+        _periodic_workflow_schedule_tick())
+
     # GeoCompute V6（B1 修复）：cluster coordinator 接线 —— opt-in
     # （WEBGIS_CLUSTER_COORDINATOR=1），默认关闭时提交端点之外的调度面
     # 不存在、行为与 V5 一致。run_forever 是阻塞循环（DB 轮询），放
@@ -562,7 +567,8 @@ async def lifespan(app: FastAPI):
 
     # 关闭后台清理任务
     for bg_task in (cleanup_task, stale_sweep_task, workflow_recovery_task,
-                    turn_journal_sweep_task, visual_blob_sweep_task, sre_refresh_task):
+                    turn_journal_sweep_task, visual_blob_sweep_task, sre_refresh_task,
+                    workflow_schedule_tick_task):
         bg_task.cancel()
         try:
             await bg_task
@@ -770,6 +776,36 @@ async def _periodic_workflow_recovery_sweep(interval_seconds: float | None = Non
             raise
         except Exception as e:  # noqa: BLE001
             logger.warning(f"[lifespan] workflow recovery tick failed: {e}")
+
+
+async def _periodic_workflow_schedule_tick(interval_seconds: float | None = None) -> None:
+    """ADR-0331：workflow 定时调度 tick 循环（单一调度通路，D2）。
+
+    每 interval 秒轮询到期调度行（SKIP LOCKED 认领 → 复用 WorkflowEngine
+    创建 run）。tick 是同步函数（锁内只做认领快进，慢触发在锁外），整轮
+    经 to_thread 卸载。多副本安全：SKIP LOCKED 使同一到期行只被一个
+    tick 认领。``GIS_WORKFLOW_SCHEDULE_TICK_S`` 可调；<=0 关闭。默认
+    先 sleep 后 tick（应用启动不被调度面拖慢，与 recovery sweep 同款）。
+    """
+    import os
+
+    from app.services.workflow_runtime import schedules as _wf_schedules
+
+    if interval_seconds is None:
+        try:
+            interval_seconds = float(os.environ.get("GIS_WORKFLOW_SCHEDULE_TICK_S", "60") or "60")
+        except ValueError:
+            interval_seconds = 60.0
+    if interval_seconds <= 0:
+        return
+    while True:
+        try:
+            await asyncio.sleep(interval_seconds)
+            await asyncio.to_thread(_wf_schedules.tick)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"[lifespan] workflow schedule tick failed: {e}")
 
 
 def _turn_journal_sweep_config() -> dict:
@@ -1354,8 +1390,13 @@ app.include_router(workflow_runtime_routes.router, prefix="/api/v1", tags=["Work
 app.include_router(workflow_compiler_routes.router, prefix="/api/v1", tags=["Workflow Compiler（会话轨迹 → 工作流草稿）"])  # ADR-0317
 from app.api.routes import workflow_compare as workflow_compare_routes  # noqa: E402
 from app.api.routes import workflow_templates as workflow_templates_routes  # noqa: E402
+from app.api.routes import workflow_schedules as workflow_schedules_routes  # noqa: E402
+from app.api.routes import workflow_hooks as workflow_hooks_routes  # noqa: E402
 app.include_router(workflow_compare_routes.router, prefix="/api/v1", tags=["Workflow Run Compare"])  # ADR-0324
 app.include_router(workflow_templates_routes.router, prefix="/api/v1", tags=["Workflow Templates"])  # ADR-0324
+app.include_router(workflow_schedules_routes.router, prefix="/api/v1", tags=["Workflow Schedules"])  # ADR-0331
+app.include_router(workflow_hooks_routes.router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（管理面）
+app.include_router(workflow_hooks_routes.public_router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（免登录触发面）
 app.include_router(model_authoring_routes.router, prefix="/api/v1", tags=["Model Authoring / 模型构建器"])
 app.include_router(mission_runtime_routes.router, prefix="/api/v1", tags=["Mission Runtime"])
 app.include_router(project_runtime_routes.router, prefix="/api/v1", tags=["Project Runtime"])  # ADR-0226

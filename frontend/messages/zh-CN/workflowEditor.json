@@ -30,6 +30,8 @@
   "loadFailed": "工作流加载失败",
   "retry": "重试",
   "run": "运行",
+  "runBlocked": "模板行不能直接运行：请先实例化为草稿后再运行",
+  "runBlockedHint": "已给出实例化入口：{endpoint}",
   "runSection": "运行检视",
   "tabWorkflows": "工作流",
   "compare": {

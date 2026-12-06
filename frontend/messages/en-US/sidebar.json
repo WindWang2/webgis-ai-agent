@@ -758,6 +758,9 @@
   "wf": {
     "compare": "Compare",
     "noOtherRuns": "No other runs to compare",
+    "searchRuns": "Search runs (id prefix or name)",
+    "searchGo": "Search",
+    "loadMorePeers": "Load more candidates",
     "compareRun": "Compare runs",
     "pickRun": "Pick another run…",
     "sameFingerprint": "Backend reports identical run fingerprints",

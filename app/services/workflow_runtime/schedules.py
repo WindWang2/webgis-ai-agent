@@ -1,0 +1,641 @@
+"""Workflow 定时调度器（ADR-0331，additive）。
+
+「何时运行」的单一通路：``workflow_schedules`` 行（cron / interval +
+IANA 时区 + misfire 策略）由 :func:`tick` 轮询认领并触发既有
+``WorkflowEngine.execute_workflow_run``（复用唯一 run 创建入口；
+V5 ``driver.py`` 属 instance 体系，不接入——见 DECISIONS D1/D2）。
+
+锁语义：到期行选取 ``SELECT … ORDER BY next_run_at LIMIT n`` +
+``with_for_update(skip_locked=True)``——PostgreSQL 行锁使多 worker 下
+同一到期行只被一个 tick 认领；SQLite 方言自动忽略 FOR UPDATE 子句
+（测试路径），可观察的「只触发一次」由「先提交者推进 next_run_at」
+保证：第二个事务在行锁提交后读到的新 next_run_at 已越过 now。
+
+misfire 语义（tick 时按「调度器是否跟得上」判定）：
+- 到期行 ``next_run_at`` 之后到 now 之间**没有**已完全过去的更晚
+  到期时刻（即本行就是最近一次该跑的）→ 正常触发（两种策略同）；
+- 之间还有已过去的更晚到期时刻（worker 停摆错过 ≥1 次）→ ``skip``
+  丢弃全部错过次数直接快进；``run_once`` 只补跑一次再快进。
+快进目标一律 = 第一个严格晚于 now 的时刻（``compute_next_run``）。
+
+语义边界（诚实披露）：两阶段 tick 的认领提交后触发失败 = **该次执行
+丢失**（at-most-once；``TickResult.run_id=None`` + warning 日志为唯一
+账目，``last_run_at`` 不回滚）。SKIP LOCKED 的「只触发一次」在
+PostgreSQL 行锁下严格成立；SQLite 测试路径在**顺序化**前提下成立
+（第二事务在第一提交后读到的 next_run_at 已越过 now）——交错读仍可
+双触发，生产库为 PostgreSQL。
+
+库内时间统一 naive UTC（store.py ``_utcnow`` 同款）；时区只影响 cron
+的本地化推进。cron 解析为标准库自实现 5 字段子集（零新依赖，
+DECISIONS D3）：``*``、``*/n``、``a-b``、``a-b/n``、逗号列表；DOM 与
+DOW 均受限时取 OR（Vixie 语义）；DOW 0/7 都表示周日。
+"""
+from __future__ import annotations
+
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone as dt_timezone
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.project import Workflow, WorkflowSchedule
+from app.services.project_service import ProjectService
+from app.services.workflow_runtime.templates import is_template
+
+logger = logging.getLogger(__name__)
+
+#: tick 单批认领上界（有界响应；锁持有时间与批大小成正比）。
+TICK_BATCH_LIMIT = 16
+#: run_now / tick 触发失败的 detail 截断。
+_MAX_DETAIL = 255
+
+_KINDS = ("cron", "interval")
+_MISFIRES = ("skip", "run_once")
+
+# ── typed 错误 ───────────────────────────────────────────────────────────
+
+
+class ScheduleError(Exception):
+    """typed 调度错误（路由映射：NOT_FOUND→404，其余→422）。"""
+
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+        self.detail = detail
+
+
+# ── cron 解析（标准库自实现）────────────────────────────────────────────
+
+_CRON_FIELDS: Tuple[Tuple[int, int, bool], ...] = (
+    (0, 59, False),    # minute
+    (0, 23, False),    # hour
+    (1, 31, False),    # day of month
+    (1, 12, False),    # month
+    (0, 7, True),      # day of week（0=周日；7 亦为周日，解析后归一）
+)
+_CRON_FIELD_NAMES = ("minute", "hour", "day-of-month", "month", "day-of-week")
+
+
+@dataclass(frozen=True)
+class CronSpec:
+    """5 字段约束集（frozenset；Vixie DOM/DOW OR 语义在判定函数内实现）。"""
+
+    minutes: FrozenSet[int]
+    hours: FrozenSet[int]
+    days_of_month: FrozenSet[int]
+    months: FrozenSet[int]
+    days_of_week: FrozenSet[int]
+
+    def matches_day(self, day_of_month: int, day_of_week: int) -> bool:
+        dom_restricted = self.days_of_month != frozenset(range(1, 32))
+        dow_restricted = self.days_of_week != frozenset(range(0, 7))
+        if dom_restricted and dow_restricted:
+            # Vixie：两者都受限 → 任一命中即可。
+            return day_of_month in self.days_of_month or day_of_week in self.days_of_week
+        if dom_restricted:
+            return day_of_month in self.days_of_month
+        if dow_restricted:
+            return day_of_week in self.days_of_week
+        return True
+
+
+def _parse_field(field: str, lo: int, hi: int, name: str) -> FrozenSet[int]:
+    """单个 cron 字段 → 允许值集合（``*``、``*/n``、``a-b``、``a-b/n``、列表）。"""
+    values: set[int] = set()
+    for part in field.split(","):
+        part = part.strip()
+        if not part:
+            raise ScheduleError("INVALID_SCHEDULE", f"cron {name}: empty list item")
+        step = 1
+        body = part
+        if "/" in part:
+            body, _, step_str = part.partition("/")
+            try:
+                step = int(step_str)
+            except ValueError:
+                raise ScheduleError(
+                    "INVALID_SCHEDULE", f"cron {name}: bad step '{step_str}'"
+                ) from None
+            if step < 1:
+                raise ScheduleError("INVALID_SCHEDULE", f"cron {name}: step must be >= 1")
+        if body == "*":
+            start, end = lo, hi
+        elif "-" in body:
+            a, _, b = body.partition("-")
+            try:
+                start, end = int(a), int(b)
+            except ValueError:
+                raise ScheduleError(
+                    "INVALID_SCHEDULE", f"cron {name}: bad range '{body}'"
+                ) from None
+        else:
+            try:
+                start = int(body)
+            except ValueError:
+                raise ScheduleError(
+                    "INVALID_SCHEDULE", f"cron {name}: bad value '{body}'"
+                ) from None
+            end = start
+        if start < lo or end > hi or start > end:
+            raise ScheduleError(
+                "INVALID_SCHEDULE",
+                f"cron {name}: '{part}' out of range [{lo},{hi}]",
+            )
+        values.update(range(start, end + 1, step))
+    if not values:
+        raise ScheduleError("INVALID_SCHEDULE", f"cron {name}: empty")
+    return frozenset(values)
+
+
+def parse_cron(expr: str) -> CronSpec:
+    """5 字段 cron 表达式 → CronSpec（DOW 7 归一为 0）。"""
+    fields = (expr or "").split()
+    if len(fields) != 5:
+        raise ScheduleError(
+            "INVALID_SCHEDULE",
+            f"cron expression must have 5 fields (minute hour dom month dow), got {len(fields)}",
+        )
+    parsed = [
+        _parse_field(field, lo, hi, name) for field, (lo, hi, _), name in zip(
+            fields, _CRON_FIELDS, _CRON_FIELD_NAMES
+        )
+    ]
+    dow = frozenset(0 if v == 7 else v for v in parsed[4])
+    return CronSpec(parsed[0], parsed[1], parsed[2], parsed[3], dow)
+
+
+def _validate_zone(tz_name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(tz_name or "UTC")
+    except Exception:
+        raise ScheduleError("INVALID_SCHEDULE", f"unknown timezone '{tz_name}'") from None
+
+
+def parse_interval(expr: str) -> int:
+    """interval 表达式 = 正整数秒（字符串承载）。"""
+    try:
+        seconds = int(str(expr).strip())
+    except (TypeError, ValueError):
+        raise ScheduleError("INVALID_SCHEDULE", f"interval must be integer seconds, got '{expr}'") from None
+    if seconds < 1:
+        raise ScheduleError("INVALID_SCHEDULE", "interval must be >= 1 second")
+    return seconds
+
+
+def parse_schedule(kind: str, expr: str, tz_name: str) -> Tuple[str, str, ZoneInfo]:
+    """typed 校验（kind/expr/tz），返回规范化的 (kind, expr, ZoneInfo)。"""
+    if kind not in _KINDS:
+        raise ScheduleError("INVALID_SCHEDULE", f"kind must be one of {_KINDS}, got '{kind}'")
+    tz = _validate_zone(tz_name)
+    if kind == "cron":
+        parse_cron(expr)
+        return kind, " ".join((expr or "").split()), tz
+    seconds = parse_interval(expr)
+    return kind, str(seconds), tz
+
+
+def _naive_utc(value: datetime) -> datetime:
+    if value.tzinfo is not None:
+        return value.astimezone(dt_timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def _to_local(naive: datetime, tz: ZoneInfo) -> datetime:
+    return naive.replace(tzinfo=dt_timezone.utc).astimezone(tz)
+
+
+def _cron_next_local(spec: CronSpec, after_local: datetime) -> Optional[datetime]:
+    """本地时刻 after_local 之后（严格晚于）的下一个 cron 时刻。
+
+    字段级跳跃：月/日/时/分不满足时直接跳到该维度的下一个候选，
+    最坏迭代数有界（~4 年分钟数上限钳制）。找不到（如 2 月 30 日）
+    返回 None。
+    """
+    t = after_local.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    limit = 366 * 24 * 60 * 4  # 4 年分钟数上界（防畸形表达式死循环）
+    for _ in range(limit):
+        if t.month not in spec.months:
+            # 跳到下个月第一天 00:00
+            year, month = (t.year + 1, 1) if t.month == 12 else (t.year, t.month + 1)
+            t = t.replace(year=year, month=month, day=1, hour=0, minute=0)
+            continue
+        if not spec.matches_day(t.day, (t.weekday() + 1) % 7):
+            t = (t + timedelta(days=1)).replace(hour=0, minute=0)
+            continue
+        if t.hour not in spec.hours:
+            nxt = min((h for h in spec.hours if h > t.hour), default=None)
+            if nxt is None:
+                t = (t + timedelta(days=1)).replace(hour=0, minute=0)
+            else:
+                t = t.replace(hour=nxt, minute=0)
+            continue
+        if t.minute not in spec.minutes:
+            nxt = min((m for m in spec.minutes if m > t.minute), default=None)
+            if nxt is None:
+                t = (t + timedelta(hours=1)).replace(minute=0)
+            else:
+                t = t.replace(minute=nxt)
+            continue
+        return t
+    return None
+
+
+def compute_next_run(
+    kind: str,
+    expr: str,
+    tz_name: str,
+    after: datetime,
+) -> datetime:
+    """严格晚于 ``after``（naive UTC）的下一触发时刻（naive UTC）。
+
+    interval 返回 after + n 秒；cron 在调度时区内找 after 之后的第一
+    个匹配分钟。找不到匹配（畸形受限表达式）时 cron 抛 ScheduleError。
+    """
+    tz = _validate_zone(tz_name)
+    after = _naive_utc(after)
+    if kind == "interval":
+        return after + timedelta(seconds=parse_interval(expr))
+    spec = parse_cron(expr)
+    nxt = _cron_next_local(spec, _to_local(after, tz))
+    if nxt is None:
+        raise ScheduleError("INVALID_SCHEDULE", f"cron '{expr}' never matches")
+    return _naive_utc(nxt)
+
+
+def _is_latest_due(row: WorkflowSchedule, now: datetime) -> bool:
+    """row.next_run_at 之后是否还有**已完全过去**的到期时刻（分钟粒度）。
+
+    True  → 调度器跟得上，本时刻正常触发；False → 已错过 ≥1 次
+    （(next_run_at, now) 内还有更早整分钟的到期时刻），按 misfire 处理。
+    分钟粒度比较：tick 循环的秒级延迟（now 落在当前到期分钟内）不算
+    错过——否则分钟级 cron 会被 skip 策略饿死。
+    """
+    nxt = compute_next_run(row.kind, row.expr, row.timezone, row.next_run_at)
+    now_minute = now.replace(second=0, microsecond=0)
+    return nxt >= now_minute
+
+
+# ── CRUD（templates.py 同款：db 参数 + ProjectService 守卫）────────────
+
+
+def create_schedule(
+    db: Session,
+    project_id: str,
+    workflow_id: str,
+    *,
+    kind: str,
+    expr: str,
+    timezone_name: str = "UTC",
+    misfire: str = "skip",
+    inputs: Optional[Dict[str, Any]] = None,
+    user_id: Optional[str] = None,
+    org_id: Optional[int] = None,
+) -> WorkflowSchedule:
+    """创建调度（写守卫 → workflow 归属/模板行校验 → 首次 next_run_at）。"""
+    if misfire not in _MISFIRES:
+        raise ScheduleError("INVALID_SCHEDULE", f"misfire must be one of {_MISFIRES}")
+    project = ProjectService.get_project_for_write(db, project_id, user_id, org_id)
+    if not project:
+        raise ScheduleError("PROJECT_NOT_WRITABLE", "Project not found")
+    workflow = db.execute(
+        select(Workflow).where(
+            Workflow.id == workflow_id, Workflow.project_id == project_id
+        )
+    ).scalar_one_or_none()
+    if workflow is None:
+        raise ScheduleError("WORKFLOW_NOT_FOUND", "Workflow not found")
+    if is_template(workflow):
+        # 与 POST run 守卫同码（小写点分；路由映射 409）。
+        raise ScheduleError(
+            "template_requires_instantiation",
+            "schedule cannot target a template row; instantiate it first",
+        )
+    norm_kind, norm_expr, tz = parse_schedule(kind, expr, timezone_name)
+    now = _naive_utc(datetime.now(dt_timezone.utc))
+    row = WorkflowSchedule(
+        id=f"wsched_{uuid.uuid4().hex[:16]}",
+        project_id=project_id,
+        workflow_id=workflow_id,
+        kind=norm_kind,
+        expr=norm_expr,
+        timezone=tz.key,
+        misfire=misfire,
+        inputs_json=dict(inputs or {}),
+        enabled=True,
+        next_run_at=compute_next_run(norm_kind, norm_expr, tz.key, now),
+        created_by=user_id,
+        created_at=now,
+    )
+    db.add(row)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(row)
+    return row
+
+
+def list_schedules(
+    db: Session,
+    project_id: str,
+    workflow_id: str,
+    *,
+    user_id: Optional[str] = None,
+    org_id: Optional[int] = None,
+) -> List[WorkflowSchedule]:
+    """工作流的调度列表（读守卫；created_at 倒序）。"""
+    if not ProjectService.get_project_with_auth(db, project_id, user_id, org_id):
+        raise ScheduleError("PROJECT_NOT_WRITABLE", "Project not found")
+    return list(
+        db.execute(
+            select(WorkflowSchedule)
+            .where(
+                WorkflowSchedule.project_id == project_id,
+                WorkflowSchedule.workflow_id == workflow_id,
+            )
+            .order_by(WorkflowSchedule.created_at.desc(), WorkflowSchedule.id.desc())
+        ).scalars().all()
+    )
+
+
+def get_schedule(
+    db: Session,
+    project_id: str,
+    workflow_id: str,
+    schedule_id: str,
+    *,
+    user_id: Optional[str] = None,
+    org_id: Optional[int] = None,
+    for_write: bool = False,
+) -> Optional[WorkflowSchedule]:
+    """守卫下的单调度；查不到/不属于该项目 → None（404 不泄漏）。"""
+    guard = (
+        ProjectService.get_project_for_write if for_write
+        else ProjectService.get_project_with_auth
+    )
+    if not guard(db, project_id, user_id, org_id):
+        return None
+    row = db.execute(
+        select(WorkflowSchedule).where(
+            WorkflowSchedule.id == schedule_id,
+            WorkflowSchedule.project_id == project_id,
+            WorkflowSchedule.workflow_id == workflow_id,
+        )
+    ).scalar_one_or_none()
+    return row
+
+
+def update_schedule(
+    db: Session,
+    row: WorkflowSchedule,
+    *,
+    kind: Optional[str] = None,
+    expr: Optional[str] = None,
+    timezone_name: Optional[str] = None,
+    misfire: Optional[str] = None,
+    inputs: Optional[Dict[str, Any]] = None,
+) -> WorkflowSchedule:
+    """编辑调度（expr/kind/tz 变更 → next_run_at 立即按新语义重算）。"""
+    new_kind = kind if kind is not None else row.kind
+    new_expr = expr if expr is not None else row.expr
+    new_tz = timezone_name if timezone_name is not None else row.timezone
+    norm_kind, norm_expr, tz = parse_schedule(new_kind, new_expr, new_tz)
+    if misfire is not None:
+        if misfire not in _MISFIRES:
+            raise ScheduleError("INVALID_SCHEDULE", f"misfire must be one of {_MISFIRES}")
+        row.misfire = misfire
+    # 仅「节拍定义」变更时重算 next_run_at（review P2-3）：只改 misfire/
+    # inputs 不得重置既定节拍。
+    beat_changed = (
+        norm_kind != row.kind or norm_expr != row.expr or tz.key != row.timezone
+    )
+    row.kind = norm_kind
+    row.expr = norm_expr
+    row.timezone = tz.key
+    if inputs is not None:
+        row.inputs_json = dict(inputs)
+    if beat_changed:
+        now = _naive_utc(datetime.now(dt_timezone.utc))
+        row.next_run_at = compute_next_run(norm_kind, norm_expr, tz.key, now)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def delete_schedule(db: Session, row: WorkflowSchedule) -> None:
+    db.delete(row)
+    db.commit()
+
+
+def pause_schedule(db: Session, row: WorkflowSchedule) -> WorkflowSchedule:
+    """暂停：enabled=False（不再被 tick 认领；next_run_at 冻结）。"""
+    row.enabled = False
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def resume_schedule(db: Session, row: WorkflowSchedule) -> WorkflowSchedule:
+    """恢复：enabled=True 且 next_run_at 从现在重算——暂停期间不累计
+    到期次数（避免恢复时的补跑风暴），misfire 语义只覆盖 worker 停摆。"""
+    row.enabled = True
+    now = _naive_utc(datetime.now(dt_timezone.utc))
+    row.next_run_at = compute_next_run(row.kind, row.expr, row.timezone, now)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+# ── 触发（复用唯一 run 创建入口，DECISIONS D1）────────────────────────
+
+
+def _default_trigger(claim: Dict[str, Any]) -> Optional[str]:
+    """认领后的 run 触发：SessionLocal + run_sync 持久 loop（project.py
+    `_run_workflow_engine` 同款纪律；同步会话绝不跨线程）。
+
+    本函数是**同步阻塞**的（整个 run 执行完才返回）——tick 保持同步、
+    慢触发绝不持锁；async 调用方（lifespan 循环）用 to_thread 卸载
+    整个 tick。线程内 run_sync 在该线程持久 loop 上执行引擎协程。
+    """
+    from app.core.async_runner import run_sync
+    from app.core.database import SessionLocal
+
+    def _worker() -> str:
+        from app.agent_pi_bridge import get_tool_registry
+        from app.services.workflow_engine import WorkflowEngine
+
+        with SessionLocal() as db:
+            run = run_sync(WorkflowEngine.execute_workflow_run(
+                db,
+                claim["workflow_id"],
+                get_tool_registry(),
+                input_bindings=dict(claim.get("inputs_json") or {}),
+                expected_project_id=claim["project_id"],
+                session_id=None,
+            ))
+            return str(run.id)
+
+    try:
+        return _worker()
+    except Exception as exc:
+        logger.warning("[workflow-schedule] trigger failed for %s: %s", claim.get("schedule_id"), exc)
+        return None
+
+
+@dataclass
+class TickResult:
+    """单次 tick 的认领/触发账目。"""
+
+    schedule_id: str
+    workflow_id: str
+    project_id: str
+    triggered: bool
+    misfire_applied: str  # "" = 正常触发；"skip" / "run_once" = 停摆收敛
+    run_id: Optional[str] = None
+
+
+def tick(
+    now: Optional[datetime] = None,
+    *,
+    factory: Optional[Callable[[], Session]] = None,
+    trigger: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
+    limit: int = TICK_BATCH_LIMIT,
+) -> List[TickResult]:
+    """轮询到期调度并触发（同步；async 调用方用 to_thread 卸载）。
+
+    两阶段：① 单事务认领——SKIP LOCKED 取到期行，逐行判 misfire、
+    快进 next_run_at、记 last_run_at，提交即释放锁；② 锁外触发 run
+    （慢操作绝不持锁），run id best-effort 回填 last_run_id。
+    """
+    if factory is None:
+        from app.core.database import SessionLocal as factory  # type: ignore[assignment]
+    if trigger is None:
+        trigger = _default_trigger
+    now = _naive_utc(now or datetime.now(dt_timezone.utc))
+
+    with factory() as db:
+        rows = list(
+            db.execute(
+                select(WorkflowSchedule)
+                .where(
+                    WorkflowSchedule.enabled.is_(True),
+                    WorkflowSchedule.next_run_at <= now,
+                )
+                .order_by(WorkflowSchedule.next_run_at.asc())
+                .limit(limit)
+                .with_for_update(skip_locked=True)
+            ).scalars().all()
+        )
+        # 认领账目 = 纯数据快照（提交后会话关闭，ORM 行属性不可再读）。
+        claims: List[Tuple[Dict[str, Any], bool, str]] = []
+        for row in rows:
+            try:
+                keeping_up = _is_latest_due(row, now)
+                nxt = compute_next_run(row.kind, row.expr, row.timezone, now)
+            except ScheduleError as exc:
+                # 表达式失效（如时区库降级）：停用该行而非无限重试。
+                logger.warning("[workflow-schedule] %s unparsable (%s); disabling", row.id, exc)
+                row.enabled = False
+                continue
+            if keeping_up:
+                will_run, applied = True, ""
+            elif row.misfire == "run_once":
+                will_run, applied = True, "run_once"
+            else:
+                will_run, applied = False, "skip"
+            row.next_run_at = nxt
+            row.last_run_at = now
+            claims.append((
+                {
+                    "schedule_id": row.id,
+                    "workflow_id": row.workflow_id,
+                    "project_id": row.project_id,
+                    "inputs_json": dict(row.inputs_json or {}),
+                },
+                will_run,
+                applied,
+            ))
+        db.commit()
+
+    results: List[TickResult] = []
+    for claim, will_run, applied in claims:
+        run_id: Optional[str] = None
+        if will_run:
+            try:
+                run_id = trigger(claim)
+            except Exception as exc:  # pragma: no cover - 触发失败不炸 tick
+                logger.warning("[workflow-schedule] trigger raised for %s: %s", claim["schedule_id"], exc)
+        if run_id:
+            try:
+                with factory() as patch_db:
+                    patch_row = patch_db.get(WorkflowSchedule, claim["schedule_id"])
+                    if patch_row is not None:
+                        patch_row.last_run_id = run_id
+                    patch_db.commit()
+            except Exception:  # pragma: no cover - 回填失败不影响结果
+                pass
+        results.append(TickResult(
+            schedule_id=claim["schedule_id"],
+            workflow_id=claim["workflow_id"],
+            project_id=claim["project_id"],
+            triggered=will_run,
+            misfire_applied=applied,
+            run_id=run_id,
+        ))
+    return results
+
+
+def run_now(
+    db: Session,
+    row: WorkflowSchedule,
+    *,
+    trigger: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
+) -> TickResult:
+    """立即运行：不等 next_run_at；next_run_at 不动（不改既定节拍）。"""
+    if trigger is None:
+        trigger = _default_trigger
+    claim = {
+        "schedule_id": row.id,
+        "workflow_id": row.workflow_id,
+        "project_id": row.project_id,
+        "inputs_json": dict(row.inputs_json or {}),
+    }
+    run_id = trigger(claim)
+    row.last_run_at = _naive_utc(datetime.now(dt_timezone.utc))
+    if run_id:
+        row.last_run_id = run_id
+    db.commit()
+    return TickResult(
+        schedule_id=row.id,
+        workflow_id=row.workflow_id,
+        project_id=row.project_id,
+        triggered=True,
+        misfire_applied="run_now",
+        run_id=run_id,
+    )
+
+
+__all__ = [
+    "TICK_BATCH_LIMIT",
+    "CronSpec",
+    "ScheduleError",
+    "TickResult",
+    "compute_next_run",
+    "create_schedule",
+    "delete_schedule",
+    "get_schedule",
+    "list_schedules",
+    "parse_cron",
+    "parse_interval",
+    "parse_schedule",
+    "pause_schedule",
+    "resume_schedule",
+    "run_now",
+    "tick",
+    "update_schedule",
+]
