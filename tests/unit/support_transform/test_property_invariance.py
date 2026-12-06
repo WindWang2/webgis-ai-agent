@@ -61,7 +61,7 @@ def _layer_from_cells(cells, prefix: str, values: list[float] | None,
     return gpd.GeoDataFrame(rows, crs=CRS)
 
 
-def _one_case(rng: random.Random) -> None:
+def _one_case(rng: random.Random) -> float:
     cols_s, rows_s = rng.randint(2, 5), rng.randint(2, 4)
     cols_t, rows_t = rng.randint(2, 4), rng.randint(2, 3)
     src_cells = _jittered_mosaic(rng, cols_s, rows_s, 4000.0, 3000.0)
@@ -104,13 +104,16 @@ def _one_case(rng: random.Random) -> None:
     assert alloc2.source_residual == alloc.source_residual
     assert sorted((r.source_id, r.target_id, r.weight) for r in table2.rows) == \
         sorted((r.source_id, r.target_id, r.weight) for r in table.rows)
+    return total  # 守恒总量（供种批循环断言有限性）
 
 
 def test_seeded_random_100_cases_invariants():
     """random.Random(42) 100 用例：守恒/重排不变/权重和/退化对。"""
     rng = random.Random(42)
-    for case in range(100):
-        _one_case(rng)
+    totals = [_one_case(rng) for _ in range(100)]
+    # 100 用例全部产出了有限守恒总量（_one_case 内部断言守恒/重排/权重和）
+    assert len(totals) == 100
+    assert all(math.isfinite(c) for c in totals)
 
 
 def test_seeded_random_20k_grid_scale_and_memory():

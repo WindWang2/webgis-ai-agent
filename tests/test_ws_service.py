@@ -54,7 +54,9 @@ async def test_broadcast_sends_to_all_in_session(manager):
 
 @pytest.mark.asyncio
 async def test_broadcast_nonexistent_session_no_error(manager):
+    # 不存在的会话广播静默容错：连接表不新增、不抛
     await manager.broadcast("nonexistent", {"event": "test"})
+    assert not manager.active_connections.get("nonexistent")
 
 
 @pytest.mark.asyncio
@@ -122,7 +124,9 @@ async def test_layers_reordered_valid_order_written():
     mock_manager.set_map_state.assert_awaited_once_with(
         "sess-1", "layer_order", ["layer-b", "layer-a"]
     )
-    mock_manager.append_event.assert_awaited_once()
+    mock_manager.append_event.assert_awaited_once_with(
+        "sess-1", "layers_reordered", {"order": ["layer-b", "layer-a"]}
+    )
 
 
 @pytest.mark.asyncio

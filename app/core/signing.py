@@ -45,9 +45,10 @@ def sign_path(
 ) -> tuple[int, str]:
     """返回 (exp, sig)。
 
-    对 ``/api/v1/export/download/...`` 默认把当前属主 receipt 纳入 HMAC
-    （F-SEC-05），既有 ``sign_path(path)`` 调用方无需改动即可绑定。
-    ``bind_export=False`` 用于已经自行构造 capability path 的调用方。
+    对 ``/api/v1/export/download/...`` 由调用方显式注入属主 receipt
+    （``principal=``，F-SEC-05 绑定语义不变）。属主回查是 exports 域知识，
+    住在 services 侧 ``export_storage.export_owner_for_path`` —— core 层
+    不 import services（#1542 层边界），签名层只消费注入值。``bind_export=False`` 用于已经自行构造 capability path 的调用方。
     """
     bare = path.split("?", 1)[0]
     if bind_export:
@@ -113,29 +114,15 @@ def _lookup_raster_owner_token(path: str) -> object | None:
         return None
 
 
-def _lookup_export_principal(path: str) -> str | None:
-    prefix = "/api/v1/export/download/"
-    bare = path.split("?", 1)[0]
-    if not bare.startswith(prefix):
-        return None
-    filename = bare[len(prefix):]
-    if not filename or "/" in filename or chr(92) in filename:
-        return None
-    try:
-        from app.services.export_storage import get_export_owner
-
-        return get_export_owner(filename)
-    except Exception:
-        return None
-
-
 def export_capability_path(
     path: str, *, principal: object | None = None,
 ) -> str:
-    """Export download capability bound to the current owner receipt."""
+    """Export download capability bound to the caller-provided owner receipt.
+
+    ``principal`` 缺省即不绑定（裸路径签名）。属主回查在 services 侧
+    （``export_storage.export_owner_for_path``），core 只消费注入值。
+    """
     base = path.split("?", 1)[0]
-    if principal is None:
-        principal = _lookup_export_principal(base)
     binding = principal_binding(principal)
     if not binding:
         return base

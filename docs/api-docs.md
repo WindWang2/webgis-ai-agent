@@ -696,8 +696,8 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/print-layout/apply` | Apply | PrintLayoutProposalReceipt |
 | `POST` | `/api/v1/print-layout/preview` | Preview | PrintLayoutPreviewResponse |
 | `POST` | `/api/v1/print-layout/export` | Export | PrintLayoutExportResponse |
-| `POST` | `/api/v1/print-layout/author-context` | Publish Author Context | object |
-| `DELETE` | `/api/v1/print-layout/author-context` | Clear Author Context | object |
+| `POST` | `/api/v1/print-layout/author-context` | Publish Author Context | PrintLayoutAuthorContextPublishResponse |
+| `DELETE` | `/api/v1/print-layout/author-context` | Clear Author Context | PrintLayoutAuthorContextClearResponse |
 | `POST` | `/api/v1/print-layout/templates` | Templates | PrintLayoutProposalReceipt |
 
 ### 双变量与可靠性作者工作台
@@ -742,9 +742,9 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 
 | 方法 | 路径 | 说明 | 响应模型 |
 |---|---|---|---|
-| `GET` | `/api/v1/diagram-symbols/sessions/{session_id}/layers/{layer_id}/inspect` | Inspect | object |
-| `POST` | `/api/v1/diagram-symbols/sessions/{session_id}/layers/{layer_id}/plan` | Plan | object |
-| `POST` | `/api/v1/diagram-symbols/sessions/{session_id}/layers/{layer_id}/apply` | Apply | object |
+| `GET` | `/api/v1/diagram-symbols/sessions/{session_id}/layers/{layer_id}/inspect` | Inspect | DiagramSymbolInspectResponse |
+| `POST` | `/api/v1/diagram-symbols/sessions/{session_id}/layers/{layer_id}/plan` | Plan | DiagramSymbolPlanResponse |
+| `POST` | `/api/v1/diagram-symbols/sessions/{session_id}/layers/{layer_id}/apply` | Apply | DiagramSymbolApplyResponse |
 
 ### 方法实验工作台
 
@@ -1067,19 +1067,19 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 
 | 方法 | 路径 | 说明 | 响应模型 |
 |---|---|---|---|
-| `POST` | `/api/v1/publications/preview` | Preview Publication | object |
-| `POST` | `/api/v1/publications` | Create Publication Draft | object |
-| `POST` | `/api/v1/publications/{publication_id}/publish` | Publish Publication | object |
-| `POST` | `/api/v1/publications/{publication_id}/link` | Create Share Link | object |
-| `DELETE` | `/api/v1/publications/{publication_id}/link` | Delete Share Link | object |
-| `POST` | `/api/v1/publications/{publication_id}/revoke` | Revoke Publication Route | object |
-| `GET` | `/api/v1/publications/{publication_id}` | Get Publication Route | object |
-| `GET` | `/api/v1/publications/sessions/{session_id}` | List Session Publications | object |
-| `GET` | `/api/v1/publications/shared/{share_code}` | Get Shared Publication | object |
-| `GET` | `/api/v1/publications/shared/{share_code}/map` | Get Shared Publication Map | object |
-| `GET` | `/api/v1/publications/shared/{share_code}/layers/{layer_id}/data` | Get Shared Layer Data | object |
-| `GET` | `/api/v1/publications/shared/{share_code}/layers/{layer_id}/features` | Get Shared Layer Features | object |
-| `GET` | `/api/v1/publications/shared/{share_code}/summary` | Get Shared Summary | object |
+| `POST` | `/api/v1/publications/preview` | Preview Publication | ApiResponse |
+| `POST` | `/api/v1/publications` | Create Publication Draft | ApiResponse |
+| `POST` | `/api/v1/publications/{publication_id}/publish` | Publish Publication | ApiResponse |
+| `POST` | `/api/v1/publications/{publication_id}/link` | Create Share Link | ApiResponse |
+| `DELETE` | `/api/v1/publications/{publication_id}/link` | Delete Share Link | ApiResponse |
+| `POST` | `/api/v1/publications/{publication_id}/revoke` | Revoke Publication Route | ApiResponse |
+| `GET` | `/api/v1/publications/{publication_id}` | Get Publication Route | ApiResponse |
+| `GET` | `/api/v1/publications/sessions/{session_id}` | List Session Publications | ApiResponse |
+| `GET` | `/api/v1/publications/shared/{share_code}` | Get Shared Publication | ApiResponse |
+| `GET` | `/api/v1/publications/shared/{share_code}/map` | Get Shared Publication Map | ApiResponse |
+| `GET` | `/api/v1/publications/shared/{share_code}/layers/{layer_id}/data` | Get Shared Layer Data | GeoJSONFeatureCollectionResponse |
+| `GET` | `/api/v1/publications/shared/{share_code}/layers/{layer_id}/features` | Get Shared Layer Features | ApiResponse |
+| `GET` | `/api/v1/publications/shared/{share_code}/summary` | Get Shared Summary | ApiResponse |
 
 ### 数据上传
 
@@ -1466,8 +1466,8 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | 方法 | 路径 | 说明 | 响应模型 |
 |---|---|---|---|
 | `POST` | `/api/v1/cube-window/describe` | Describe Cube Window Viewport | object |
-| `POST` | `/api/v1/cube-window/open` | Open Cube Window Viewport | object |
-| `POST` | `/api/v1/cube-window/compare` | Compare Cube Window | object |
+| `POST` | `/api/v1/cube-window/open` | Open Cube Window Viewport | CubeViewportOpenReceipt |
+| `POST` | `/api/v1/cube-window/compare` | Compare Cube Window | CubeCompareReceipt |
 | `POST` | `/api/v1/cube-window/series` | Cube Window Series | object |
 | `POST` | `/api/v1/cube-window/freeze` | Freeze Cube Window | object |
 
@@ -1546,7 +1546,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}` | Get Model | ModelDraftResponse |
 | `PUT` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}` | Update Model | ModelDraftResponse |
 | `DELETE` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}` | Delete Model | ModelDeleteResponse |
-| `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/diff` | Diff Model | object |
+| `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/diff` | Diff Model | ModelDiffResponse |
 | `POST` | `/api/v1/model-authoring/projects/{project_id}/trace-promotions/preview` | Preview Trace Promotion | TracePromotionResponse |
 | `POST` | `/api/v1/model-authoring/projects/{project_id}/trace-promotions/drafts` | Create Draft From Trace | TracePromotionResponse |
 | `POST` | `/api/v1/model-authoring/projects/{project_id}/models/{model_slug}/validate-execution` | Validate Draft Execution | ModelDraftValidationResponse |

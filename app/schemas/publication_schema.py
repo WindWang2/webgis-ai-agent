@@ -1,7 +1,7 @@
 """发布 API 请求模型（04 线·交互式只读地图发布）。"""
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PublicationPreviewRequest(BaseModel):
@@ -37,9 +37,26 @@ class PublicationLinkRequest(BaseModel):
     ttl_days: Optional[int] = Field(default=None, ge=1, le=30)
 
 
+
+
+class GeoJSONFeatureCollectionResponse(BaseModel):
+    """读者图层取数（GET .../layers/{layer_id}/data）的裸 GeoJSON FC 投影。
+
+    端点直接返回定制 ``Response``（sha256 ETag + 304 语义）——
+    response_model 仅进 OpenAPI，不参与序列化（字节零风险）。
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    type: Literal["FeatureCollection"] = "FeatureCollection"
+    features: List[Dict[str, Any]] = Field(default_factory=list)
+    bbox: Optional[List[float]] = None
+
+
 __all__ = [
     "PublicationPreviewRequest",
     "PublicationCreateRequest",
     "PublicationPublishRequest",
     "PublicationLinkRequest",
+    "GeoJSONFeatureCollectionResponse",
 ]

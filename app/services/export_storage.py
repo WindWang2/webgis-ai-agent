@@ -23,7 +23,8 @@ def export_download_url(filename: str, principal: str) -> str:
     path = f"/api/v1/export/download/{filename}"
     if principal.startswith("session:"):
         from app.core.signing import sign_path
-        exp, sig = sign_path(path, ttl_seconds=3600)
+        exp, sig = sign_path(path, ttl_seconds=3600,
+                             principal=export_owner_for_path(path))
         return f"{path}?exp={exp}&sig={sig}"
     return path
 
@@ -77,6 +78,27 @@ def get_export_owner(
         except Exception:
             pass
     return None
+
+
+def export_owner_for_path(path: str) -> Optional[str]:
+    """Export capability path → 属主 receipt 回查（F-SEC-05 的 services 侧归属）。
+
+    原 ``app/core/signing._lookup_export_principal``：app/core 不得 import
+    app/services（#1542 层边界），而属主 receipt 是 exports 存储域知识 ——
+    回查下沉到本模块，签名调用方显式注入 ``sign_path(path, principal=...)``。
+    解析规则与异常吞噬逐字保留（best-effort：拿不到属主返回 None 即裸路径签名）。
+    """
+    prefix = "/api/v1/export/download/"
+    bare = path.split("?", 1)[0]
+    if not bare.startswith(prefix):
+        return None
+    filename = bare[len(prefix):]
+    if not filename or "/" in filename or chr(92) in filename:
+        return None
+    try:
+        return get_export_owner(filename)
+    except Exception:
+        return None
 
 
 def persist_export_file(filename: str, content: bytes, ext: str) -> None:

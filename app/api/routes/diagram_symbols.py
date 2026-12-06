@@ -16,6 +16,11 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app.schemas.diagram_symbol_schema import (
+    DiagramSymbolApplyResponse,
+    DiagramSymbolInspectResponse,
+    DiagramSymbolPlanResponse,
+)
 from app.services.auth_history_bridge import Conversation, require_owned_session
 from app.services.diagram_symbol_authoring import (
     apply_diagram_symbol,
@@ -66,7 +71,8 @@ class ApplyBody(BaseModel):
     note: str = Field("", max_length=500)
 
 
-@router.get("/sessions/{session_id}/layers/{layer_id}/inspect")
+@router.get("/sessions/{session_id}/layers/{layer_id}/inspect",
+               response_model=DiagramSymbolInspectResponse)
 async def inspect(
     session_id: str,
     layer_id: str,
@@ -79,7 +85,8 @@ async def inspect(
     return result
 
 
-@router.post("/sessions/{session_id}/layers/{layer_id}/plan")
+@router.post("/sessions/{session_id}/layers/{layer_id}/plan",
+               response_model=DiagramSymbolPlanResponse)
 async def plan(
     session_id: str,
     layer_id: str,
@@ -94,7 +101,8 @@ async def plan(
     return result
 
 
-@router.post("/sessions/{session_id}/layers/{layer_id}/apply")
+@router.post("/sessions/{session_id}/layers/{layer_id}/apply",
+               response_model=DiagramSymbolApplyResponse)
 async def apply(
     session_id: str,
     layer_id: str,

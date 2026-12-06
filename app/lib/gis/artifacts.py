@@ -86,6 +86,16 @@ SEED_ARTIFACT_TYPES: List[ArtifactTypeDescriptor] = [
         description="无几何或弱几何的统计结果（类别构成、排名等）。",
     ),
     ArtifactTypeDescriptor(
+        # WP6（GOAL-20261205-P1）：moving_object 域（region_events 能力）
+        # 声明的产物类型 —— 事件表（逐事件时间戳/位置/属性，弱几何行集）。
+        # capability[region_events].output_artifact_types 声明在先
+        # （afc5b922c），类型词表登记缺席 → methodology 图悬空
+        # （graph.py 对 output artifact 类型 fail-closed）。
+        id="event_table", name_zh="事件表", geometry_kind="table",
+        category="table",
+        description="逐事件行集（时间戳/位置引用/事件属性），moving_object.region_events 产物。",
+    ),
+    ArtifactTypeDescriptor(
         id="density_surface", name_zh="密度面", geometry_kind="polygon",
         category="surface",
         description="KDE 等连续密度估计（面/等值线或网格载体）。",

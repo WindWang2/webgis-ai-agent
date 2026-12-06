@@ -8599,6 +8599,61 @@
     "title": "CubeBuildRequest",
     "type": "object"
    },
+   "CubeCompareReceipt": {
+    "additionalProperties": true,
+    "description": "POST /compare 回执镜像（同上；时序对比算子回执）。",
+    "properties": {
+     "data": {
+      "additionalProperties": true,
+      "title": "Data",
+      "type": "object"
+     },
+     "grid": {
+      "additionalProperties": true,
+      "title": "Grid",
+      "type": "object"
+     },
+     "operation": {
+      "default": "",
+      "title": "Operation",
+      "type": "string"
+     },
+     "ref": {
+      "title": "Ref",
+      "type": "string"
+     },
+     "request": {
+      "additionalProperties": true,
+      "title": "Request",
+      "type": "object"
+     },
+     "selection": {
+      "additionalProperties": true,
+      "title": "Selection",
+      "type": "object"
+     },
+     "success": {
+      "title": "Success",
+      "type": "boolean"
+     },
+     "variables": {
+      "additionalProperties": true,
+      "title": "Variables",
+      "type": "object"
+     },
+     "warnings": {
+      "items": {},
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "success",
+     "ref"
+    ],
+    "title": "CubeCompareReceipt",
+    "type": "object"
+   },
    "CubeCompareRequest": {
     "description": "跨时相定量比较（源分辨率；typed 对齐/单位/除零契约）。",
     "properties": {
@@ -9014,6 +9069,71 @@
      "ref"
     ],
     "title": "CubeViewportDescribeRequest",
+    "type": "object"
+   },
+   "CubeViewportOpenReceipt": {
+    "additionalProperties": true,
+    "description": "POST /open 回执镜像（cube_json_response 原样 JSON 化；无信封）。\n\ndata 为 ``{变量名: 嵌套 list}``（ndarray tolist），结构化载荷保持\nDict[str, Any] 宽形态以保字节稳定。",
+    "properties": {
+     "cache": {
+      "additionalProperties": true,
+      "title": "Cache",
+      "type": "object"
+     },
+     "cube_schema_version": {
+      "title": "Cube Schema Version",
+      "type": "string"
+     },
+     "data": {
+      "additionalProperties": true,
+      "title": "Data",
+      "type": "object"
+     },
+     "grid": {
+      "additionalProperties": true,
+      "title": "Grid",
+      "type": "object"
+     },
+     "labeled": {
+      "additionalProperties": true,
+      "title": "Labeled",
+      "type": "object"
+     },
+     "ref": {
+      "title": "Ref",
+      "type": "string"
+     },
+     "request": {
+      "additionalProperties": true,
+      "title": "Request",
+      "type": "object"
+     },
+     "selection": {
+      "additionalProperties": true,
+      "title": "Selection",
+      "type": "object"
+     },
+     "success": {
+      "title": "Success",
+      "type": "boolean"
+     },
+     "variables": {
+      "additionalProperties": true,
+      "title": "Variables",
+      "type": "object"
+     },
+     "warnings": {
+      "items": {},
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "success",
+     "ref",
+     "cube_schema_version"
+    ],
+    "title": "CubeViewportOpenReceipt",
     "type": "object"
    },
    "CubeViewportOpenRequest": {
@@ -11613,6 +11733,209 @@
      "payload"
     ],
     "title": "DesignSpecVersionCreateRequest",
+    "type": "object"
+   },
+   "DiagramSymbolApplyResponse": {
+    "additionalProperties": true,
+    "description": "POST .../apply 回执（preview/committed/error/superseded 多形态并集）。\n\ncompact 公共段 = layer_id/block_fingerprint/evidence/legend；\ncommitted 另带 schema_version/operation_id/mapspec_revision；\nerror/superseded 另带 error（及 error 时的 operation_id）。\n注意：各形态缺席的 Optional 字段挂模后显式补 null（见模块 docstring\n的 wire 披露）；读取方请用 ``is not None`` 判别而非键存在性。",
+    "properties": {
+     "block_fingerprint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Block Fingerprint"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "evidence": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Evidence"
+     },
+     "layer_id": {
+      "default": "",
+      "title": "Layer Id",
+      "type": "string"
+     },
+     "legend": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Legend"
+     },
+     "mapspec_revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mapspec Revision"
+     },
+     "operation_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Operation Id"
+     },
+     "schema_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Schema Version"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "DiagramSymbolApplyResponse",
+    "type": "object"
+   },
+   "DiagramSymbolInspectResponse": {
+    "additionalProperties": true,
+    "description": "GET .../inspect 回执（资格事实，只读）。",
+    "properties": {
+     "available_fields": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Available Fields",
+      "type": "array"
+     },
+     "existing_block": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Existing Block"
+     },
+     "features_total": {
+      "default": 0,
+      "title": "Features Total",
+      "type": "integer"
+     },
+     "features_truncated": {
+      "default": false,
+      "title": "Features Truncated",
+      "type": "boolean"
+     },
+     "geometry_counts": {
+      "additionalProperties": true,
+      "title": "Geometry Counts",
+      "type": "object"
+     },
+     "has_existing_block": {
+      "default": false,
+      "title": "Has Existing Block",
+      "type": "boolean"
+     },
+     "layer_id": {
+      "title": "Layer Id",
+      "type": "string"
+     },
+     "schema_version": {
+      "title": "Schema Version",
+      "type": "string"
+     },
+     "source": {
+      "default": "",
+      "title": "Source",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "status",
+     "schema_version",
+     "layer_id"
+    ],
+    "title": "DiagramSymbolInspectResponse",
+    "type": "object"
+   },
+   "DiagramSymbolPlanResponse": {
+    "additionalProperties": true,
+    "description": "POST .../plan 回执（零突变计划：资格/布局/图例证据）。",
+    "properties": {
+     "block": {
+      "additionalProperties": true,
+      "title": "Block",
+      "type": "object"
+     },
+     "layer_id": {
+      "title": "Layer Id",
+      "type": "string"
+     },
+     "plan": {
+      "additionalProperties": true,
+      "title": "Plan",
+      "type": "object"
+     },
+     "schema_version": {
+      "title": "Schema Version",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "status",
+     "schema_version",
+     "layer_id"
+    ],
+    "title": "DiagramSymbolPlanResponse",
     "type": "object"
    },
    "DiffReportsRequest": {
@@ -17237,6 +17560,42 @@
      "message"
     ],
     "title": "GeoJSONExportResponse",
+    "type": "object"
+   },
+   "GeoJSONFeatureCollectionResponse": {
+    "additionalProperties": true,
+    "description": "读者图层取数（GET .../layers/{layer_id}/data）的裸 GeoJSON FC 投影。\n\n端点直接返回定制 ``Response``（sha256 ETag + 304 语义）——\nresponse_model 仅进 OpenAPI，不参与序列化（字节零风险）。",
+    "properties": {
+     "bbox": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bbox"
+     },
+     "features": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Features",
+      "type": "array"
+     },
+     "type": {
+      "const": "FeatureCollection",
+      "default": "FeatureCollection",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "title": "GeoJSONFeatureCollectionResponse",
     "type": "object"
    },
    "GeorefArtifactRecord": {
@@ -23068,6 +23427,65 @@
     "title": "ModelDiffRequest",
     "type": "object"
    },
+   "ModelDiffResponse": {
+    "additionalProperties": true,
+    "description": "POST .../diff 回执（diff_model_documents 回执逐字段镜像）。\n\nextra=\"allow\"（review P1-2）：diff 回执历史上多次加性演进，forbid 会把\nservice 未来新增键反转成端点 500；allow 保持加性透传。",
+    "properties": {
+     "after_fingerprint": {
+      "title": "After Fingerprint",
+      "type": "string"
+     },
+     "before_fingerprint": {
+      "title": "Before Fingerprint",
+      "type": "string"
+     },
+     "changes": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Changes",
+      "type": "array"
+     },
+     "evidence_invalidated": {
+      "title": "Evidence Invalidated",
+      "type": "boolean"
+     },
+     "layout_only": {
+      "title": "Layout Only",
+      "type": "boolean"
+     },
+     "metadata_changed": {
+      "title": "Metadata Changed",
+      "type": "boolean"
+     },
+     "provenance_changed": {
+      "title": "Provenance Changed",
+      "type": "boolean"
+     },
+     "scientific_changed": {
+      "title": "Scientific Changed",
+      "type": "boolean"
+     },
+     "success": {
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "changes",
+     "scientific_changed",
+     "evidence_invalidated",
+     "provenance_changed",
+     "metadata_changed",
+     "layout_only",
+     "before_fingerprint",
+     "after_fingerprint"
+    ],
+    "title": "ModelDiffResponse",
+    "type": "object"
+   },
    "ModelDraftResponse": {
     "additionalProperties": false,
     "properties": {
@@ -26612,6 +27030,57 @@
      "session_id"
     ],
     "title": "PreviewRefreshRequest",
+    "type": "object"
+   },
+   "PrintLayoutAuthorContextClearResponse": {
+    "additionalProperties": true,
+    "description": "DELETE /author-context 回执（cleared；带墓碑序号时可选字段在场）。",
+    "properties": {
+     "cleared": {
+      "title": "Cleared",
+      "type": "boolean"
+     },
+     "sequence_tombstone": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sequence Tombstone"
+     },
+     "success": {
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "cleared"
+    ],
+    "title": "PrintLayoutAuthorContextClearResponse",
+    "type": "object"
+   },
+   "PrintLayoutAuthorContextPublishResponse": {
+    "additionalProperties": true,
+    "description": "POST /author-context 回执（``{\"success\": True, \"published\": entry}``）。",
+    "properties": {
+     "published": {
+      "additionalProperties": true,
+      "title": "Published",
+      "type": "object"
+     },
+     "success": {
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success"
+    ],
+    "title": "PrintLayoutAuthorContextPublishResponse",
     "type": "object"
    },
    "PrintLayoutCapabilitiesResponse": {
@@ -31593,6 +32062,29 @@
     "title": "RecordResponse",
     "type": "object"
    },
+   "RefBinding": {
+    "properties": {
+     "arg": {
+      "title": "Arg",
+      "type": "string"
+     },
+     "ref": {
+      "title": "Ref",
+      "type": "string"
+     },
+     "step_id": {
+      "title": "Step Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "step_id",
+     "arg",
+     "ref"
+    ],
+    "title": "RefBinding",
+    "type": "object"
+   },
    "RefineBody": {
     "properties": {
      "candidate": {
@@ -33197,6 +33689,19 @@
     "title": "RunCancelResponse",
     "type": "object"
    },
+   "RunCompareResponse": {
+    "description": "两 run 步骤级差异投影。",
+    "properties": {
+     "diff": {
+      "$ref": "#/components/schemas/RunDiff"
+     }
+    },
+    "required": [
+     "diff"
+    ],
+    "title": "RunCompareResponse",
+    "type": "object"
+   },
    "RunComparisonResponse": {
     "properties": {
      "dataset_versions_changed": {
@@ -33265,6 +33770,148 @@
     "description": "GET /geocompute/runs/{run_id} 响应。",
     "properties": {},
     "title": "RunDetailResponse",
+    "type": "object"
+   },
+   "RunDiff": {
+    "properties": {
+     "inputs_changed": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Inputs Changed",
+      "type": "array"
+     },
+     "run_a_id": {
+      "title": "Run A Id",
+      "type": "string"
+     },
+     "run_b_id": {
+      "title": "Run B Id",
+      "type": "string"
+     },
+     "same_workflow": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Same Workflow"
+     },
+     "step_changes": {
+      "items": {
+       "$ref": "#/components/schemas/StepChange"
+      },
+      "title": "Step Changes",
+      "type": "array"
+     },
+     "steps_added": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Steps Added",
+      "type": "array"
+     },
+     "steps_removed": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Steps Removed",
+      "type": "array"
+     },
+     "steps_reordered": {
+      "items": {
+       "$ref": "#/components/schemas/StepReorder"
+      },
+      "title": "Steps Reordered",
+      "type": "array"
+     },
+     "summary": {
+      "$ref": "#/components/schemas/RunDiffSummary"
+     }
+    },
+    "required": [
+     "run_a_id",
+     "run_b_id"
+    ],
+    "title": "RunDiff",
+    "type": "object"
+   },
+   "RunDiffSummary": {
+    "properties": {
+     "counts_added": {
+      "default": 0,
+      "title": "Counts Added",
+      "type": "integer"
+     },
+     "counts_changed": {
+      "default": 0,
+      "title": "Counts Changed",
+      "type": "integer"
+     },
+     "counts_removed": {
+      "default": 0,
+      "title": "Counts Removed",
+      "type": "integer"
+     },
+     "counts_reordered": {
+      "default": 0,
+      "title": "Counts Reordered",
+      "type": "integer"
+     },
+     "counts_unchanged": {
+      "default": 0,
+      "title": "Counts Unchanged",
+      "type": "integer"
+     },
+     "graph_fingerprint_same": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Graph Fingerprint Same"
+     },
+     "identical": {
+      "default": false,
+      "title": "Identical",
+      "type": "boolean"
+     },
+     "run_fingerprint_same": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Fingerprint Same"
+     },
+     "status_a": {
+      "default": "",
+      "title": "Status A",
+      "type": "string"
+     },
+     "status_b": {
+      "default": "",
+      "title": "Status B",
+      "type": "string"
+     },
+     "unavailable_fields": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Unavailable Fields",
+      "type": "array"
+     }
+    },
+    "title": "RunDiffSummary",
     "type": "object"
    },
    "RunEventsResponse": {
@@ -38147,6 +38794,164 @@
     "title": "StatusResponse",
     "type": "object"
    },
+   "StepChange": {
+    "description": "单步骤的差异（逐维度；未变化维度为 None / 空表）。",
+    "properties": {
+     "bindings_changed": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Bindings Changed",
+      "type": "array"
+     },
+     "duration_delta_ms": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Duration Delta Ms"
+     },
+     "duration_ms_a": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Duration Ms A"
+     },
+     "duration_ms_b": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Duration Ms B"
+     },
+     "fingerprint_a": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Fingerprint A"
+     },
+     "fingerprint_b": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Fingerprint B"
+     },
+     "params_changed": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Params Changed",
+      "type": "array"
+     },
+     "status_a": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status A"
+     },
+     "status_b": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status B"
+     },
+     "step_id": {
+      "title": "Step Id",
+      "type": "string"
+     },
+     "tool_a": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tool A"
+     },
+     "tool_b": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tool B"
+     },
+     "unavailable": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Unavailable",
+      "type": "array"
+     }
+    },
+    "required": [
+     "step_id"
+    ],
+    "title": "StepChange",
+    "type": "object"
+   },
+   "StepReorder": {
+    "description": "共同步骤在两 run 声明序中的位次变化。",
+    "properties": {
+     "index_a": {
+      "title": "Index A",
+      "type": "integer"
+     },
+     "index_b": {
+      "title": "Index B",
+      "type": "integer"
+     },
+     "step_id": {
+      "title": "Step Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "step_id",
+     "index_a",
+     "index_b"
+    ],
+    "title": "StepReorder",
+    "type": "object"
+   },
    "StoryChapter": {
     "additionalProperties": true,
     "description": "一个叙事章节：弧角色 + 正文 + 素材追溯 + 联动引用。",
@@ -39335,6 +40140,103 @@
      "template_id"
     ],
     "title": "TemplateDeleteResponse",
+    "type": "object"
+   },
+   "TemplateInstantiateRequest": {
+    "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "maxLength": 16000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "title": "TemplateInstantiateRequest",
+    "type": "object"
+   },
+   "TemplateInstantiateResponse": {
+    "properties": {
+     "workflow": {
+      "$ref": "#/components/schemas/WorkflowResponse"
+     }
+    },
+    "required": [
+     "workflow"
+    ],
+    "title": "TemplateInstantiateResponse",
+    "type": "object"
+   },
+   "TemplateListResponse": {
+    "properties": {
+     "templates": {
+      "items": {
+       "$ref": "#/components/schemas/WorkflowTemplateView"
+      },
+      "title": "Templates",
+      "type": "array"
+     }
+    },
+    "required": [
+     "templates"
+    ],
+    "title": "TemplateListResponse",
+    "type": "object"
+   },
+   "TemplateSaveRequest": {
+    "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "maxLength": 16000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "TemplateSaveRequest",
+    "type": "object"
+   },
+   "TemplateSaveResponse": {
+    "properties": {
+     "template": {
+      "$ref": "#/components/schemas/WorkflowTemplateView"
+     }
+    },
+    "required": [
+     "template"
+    ],
+    "title": "TemplateSaveResponse",
     "type": "object"
    },
    "TemplateView": {
@@ -42736,6 +43638,70 @@
     "title": "WorkflowRevisionResponse",
     "type": "object"
    },
+   "WorkflowRevisionSaveRequest": {
+    "description": "条件修订发布（P3-5）：``base_revision`` = 客户端已知的当前版本。",
+    "properties": {
+     "base_revision": {
+      "minimum": 1.0,
+      "title": "Base Revision",
+      "type": "integer"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "maxLength": 16000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "graph_spec": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Graph Spec"
+     },
+     "inputs_schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Inputs Schema"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "base_revision"
+    ],
+    "title": "WorkflowRevisionSaveRequest",
+    "type": "object"
+   },
    "WorkflowRevisionSummary": {
     "description": "Slim revision row — graph_spec excluded (detail endpoint returns it).",
     "properties": {
@@ -43177,6 +44143,85 @@
      "updated_at"
     ],
     "title": "WorkflowSummary",
+    "type": "object"
+   },
+   "WorkflowTemplateView": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "ref_bindings": {
+      "items": {
+       "$ref": "#/components/schemas/RefBinding"
+      },
+      "title": "Ref Bindings",
+      "type": "array"
+     },
+     "source_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Version"
+     },
+     "source_workflow_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Workflow Id"
+     },
+     "step_count": {
+      "title": "Step Count",
+      "type": "integer"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "project_id",
+     "name",
+     "version",
+     "step_count",
+     "created_at"
+    ],
+    "title": "WorkflowTemplateView",
     "type": "object"
    },
    "WorkflowUpdateRequest": {
@@ -55404,7 +56449,11 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Candidate Ref Api V1 Chat Sessions  Session Id  Map Comparison Candidates  Candidate Id  Refs  Ref Id  Get",
+         "type": "object"
+        }
        }
       },
       "description": "Successful Response"
@@ -64850,7 +65899,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/CubeCompareReceipt"
+        }
        }
       },
       "description": "Successful Response"
@@ -65050,7 +66101,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/CubeViewportOpenReceipt"
+        }
        }
       },
       "description": "Successful Response"
@@ -72819,7 +73872,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/DiagramSymbolApplyResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -72890,7 +73945,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/DiagramSymbolInspectResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -72971,7 +74028,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/DiagramSymbolPlanResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -86677,7 +87736,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ModelDiffResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -87507,7 +88568,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/PrintLayoutAuthorContextClearResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -87578,7 +88641,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/PrintLayoutAuthorContextPublishResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -92606,6 +93671,123 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/workflow-templates": {
+   "get": {
+    "description": "项目内模板列表（created_at 倒序，有界 100）。",
+    "operationId": "list_workflow_templates_api_v1_projects__project_id__workflow_templates_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Workflow Templates",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-templates/{template_id}/instantiate": {
+   "post": {
+    "description": "模板 → 新草稿（version=1；图逐字节复制 → 步骤指纹一致）。",
+    "operationId": "instantiate_workflow_template_api_v1_projects__project_id__workflow_templates__template_id__instantiate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TemplateInstantiateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateInstantiateResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Instantiate Workflow Template",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/workflows": {
    "get": {
     "operationId": "list_workflows_api_v1_projects__project_id__workflows_get",
@@ -93023,6 +94205,72 @@
      "项目工作区",
      "Project Workspace"
     ]
+   },
+   "post": {
+    "description": "编辑器条件保存：``base_revision`` 过期 → 409（提示「有更新版本」）。\n\n图变更照常发布新修订（INV-REV2）；字段缺省不修改（与既有 PUT 同语义）。",
+    "operationId": "save_workflow_revision_conditional_api_v1_projects__project_id__workflows__workflow_id__revisions_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WorkflowRevisionSaveRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkflowResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Save Workflow Revision Conditional",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
    }
   },
   "/api/v1/projects/{project_id}/workflows/{workflow_id}/revisions/{revision_id}": {
@@ -93155,6 +94403,154 @@
     "tags": [
      "项目工作区",
      "Project Workspace"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/runs/compare": {
+   "get": {
+    "description": "同一 workflow 两次运行的步骤级差异（新增/删除/重排、状态/耗时/\n产物指纹/参数/绑定逐项 + 摘要）。",
+    "operationId": "compare_workflow_runs_api_v1_projects__project_id__workflows__workflow_id__runs_compare_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run_a",
+      "required": true,
+      "schema": {
+       "maxLength": 255,
+       "minLength": 1,
+       "title": "Run A",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "run_b",
+      "required": true,
+      "schema": {
+       "maxLength": 255,
+       "minLength": 1,
+       "title": "Run B",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunCompareResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Compare Workflow Runs",
+    "tags": [
+     "Workflow Run Compare",
+     "Workflow Run Compare"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/templates": {
+   "post": {
+    "description": "把某 Workflow 当前图存为模板（参数须已命名化；``ref:`` 原样保留）。",
+    "operationId": "save_workflow_template_api_v1_projects__project_id__workflows__workflow_id__templates_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TemplateSaveRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateSaveResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Save Workflow Template",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
     ]
    }
   },
@@ -93765,7 +95161,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -93829,7 +95227,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -93891,7 +95291,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -93938,7 +95340,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -94019,7 +95423,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/GeoJSONFeatureCollectionResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -94197,7 +95603,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -94239,7 +95647,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -94367,7 +95777,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -94424,7 +95836,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -94486,7 +95900,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -94557,7 +95973,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -94630,7 +96048,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"
@@ -94692,7 +96112,9 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse"
+        }
        }
       },
       "description": "Successful Response"

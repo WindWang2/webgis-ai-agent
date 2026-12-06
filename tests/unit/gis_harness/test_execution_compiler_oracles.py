@@ -311,12 +311,21 @@ class TestAcceptanceBridgeWiring:
         """生产接线点（completion/pipeline）import 的符号必须在包面可用
         ——subagent review 抓到的静默 ImportError 回归钉。"""
         from app.services.gis_harness.execution_compiler import (
-            evaluation_view_with_workflow_rows,  # noqa: F401
-            load_workflow_runs,  # noqa: F401
+            evaluation_view_with_workflow_rows,
+            load_workflow_runs,
         )
+        # 包面符号可用性即接线契约：两者必须可调用
+        assert callable(evaluation_view_with_workflow_rows)
+        assert callable(load_workflow_runs)
 
     def test_production_pipeline_still_imports(self):
-        import app.services.gis_harness.completion.pipeline  # noqa: F401
+        import sys
+
+        import app.services.gis_harness.completion.pipeline as pipeline_mod
+
+        # 模块真实装载（无静默 ImportError 回归）
+        assert pipeline_mod is sys.modules[
+            "app.services.gis_harness.completion.pipeline"]
 
     def test_bridge_visible_in_goal_report_and_disclosed(self):
         """族运行 satisfied + 无地图产物 → goal report 可评估且非

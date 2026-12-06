@@ -247,8 +247,11 @@ def test_blob_ref_lock_degrades_without_filesystem_root():
     class _ObjStore:
         pass
 
+    entered = False
     with blob_ref_lock(_ObjStore(), "ab" * 16):
-        pass
+        entered = True
+    # 无 root 属性后端：进程内分条锁可用且临界区真实进入
+    assert entered
 
 
 def test_blob_ref_lock_no_fcntl_on_non_filesystem_backend(monkeypatch):
@@ -262,5 +265,8 @@ def test_blob_ref_lock_no_fcntl_on_non_filesystem_backend(monkeypatch):
     class _ObjStore:
         pass
 
+    entered = False
     with blob_ref_lock(_ObjStore(), "cd" * 16):
-        pass
+        entered = True
+    # fcntl 被桩为不可用时锁仍可用（不得在 root 判定前导入 fcntl）
+    assert entered

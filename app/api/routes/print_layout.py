@@ -25,6 +25,8 @@ from app.schemas.print_layout_schema import (
     PrintLayoutPagesResponse,
     PrintLayoutPreviewResponse,
     PrintLayoutProposalReceipt,
+    PrintLayoutAuthorContextClearResponse,
+    PrintLayoutAuthorContextPublishResponse,
 )
 from app.services.auth_history_bridge import require_owned_session
 from app.services.print_layout_authoring import service
@@ -278,7 +280,8 @@ async def export(
         watcher.cancel()
 
 
-@router.post("/author-context")
+@router.post("/author-context",
+               response_model=PrintLayoutAuthorContextPublishResponse)
 async def publish_author_context(
     body: AuthorContextBody,
     session_id: str = Query(..., min_length=1, max_length=128),
@@ -309,7 +312,8 @@ async def publish_author_context(
             "success": False, "code": ex.code, "message": ex.message}) from ex
 
 
-@router.delete("/author-context")
+@router.delete("/author-context",
+               response_model=PrintLayoutAuthorContextClearResponse)
 async def clear_author_context(
     session_id: str = Query(..., min_length=1, max_length=128),
     sequence: Optional[int] = None,

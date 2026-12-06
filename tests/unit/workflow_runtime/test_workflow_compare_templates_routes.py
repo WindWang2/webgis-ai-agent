@@ -7,7 +7,6 @@ mini FastAPI app + dependency override（先例 test_v6_inspector_api）：
 from __future__ import annotations
 
 import importlib.util
-import os
 import sys
 from pathlib import Path
 

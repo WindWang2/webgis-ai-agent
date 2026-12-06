@@ -408,8 +408,19 @@ def _extension_owned_table_names(conn) -> set[str]:
 
 
 def _drift_report(migrated_tables, columns_of, index_cols_of, model_tables,
-                  checks_of=None) -> list[str]:
-    """逐表比对模型↔迁移产物，返回漂移描述列表（空 = 无漂移）。"""
+                  checks_of=None, raw_index_names=None) -> list[str]:
+    """逐表比对模型↔迁移产物，返回漂移描述列表（空 = 无漂移）。
+
+    ``raw_index_names``: {table: set[index name]} —— 方言原生目录
+    （sqlite_master / pg_indexes）里的索引名旁证，**只对含表达式的索引**
+    生效（review P2-1）：SQLAlchemy 反射会整体跳过表达式索引（SAWarning
+    "Skipped unsupported reflection of expression-based index"，如
+    lifecycle_policies 的 COALESCE 唯一索引，#2209），名字在场即认定迁移
+    链已建；普通列索引不受旁路，列元组仍须精确匹配（防同名不同列漂移）。
+    """
+    from sqlalchemy import Column
+
+    raw_index_names = raw_index_names or {}
     from app.core.database import Base
 
     import app.models.data_lifecycle  # noqa: F401  (registers V9 lifecycle tables)
@@ -439,9 +450,13 @@ def _drift_report(migrated_tables, columns_of, index_cols_of, model_tables,
         # "模型声明的索引迁移链必须建出"这一方向 —— 迁移多建的历史索引
         # 不构成运行期漂移。
         mig_idx = index_cols_of(t)
+        table_raw_names = raw_index_names.get(t, set())
         for model_idx in Base.metadata.tables[t].indexes:
             cols = tuple(c.name for c in model_idx.columns)
-            if cols not in mig_idx:
+            is_expression_idx = any(
+                not isinstance(expr, Column) for expr in model_idx.expressions)
+            if cols not in mig_idx and not (
+                    is_expression_idx and model_idx.name in table_raw_names):
                 drift.append(f"{t}: 模型索引 {model_idx.name}{cols} 未被迁移链创建")
         # DATA-06：CHECK 约束按名字比对（同样只断言模型→迁移方向）。
         if checks_of is not None:
@@ -483,6 +498,14 @@ def test_migrated_schema_matches_models(tmp_path):
                 - EXCLUDED_MIGRATED_TABLES
                 - extension_tables
             )
+            from sqlalchemy import text as _text
+
+            raw_index_names = {}
+            for tbl, idx_name in conn.execute(_text(
+                "SELECT tablename, indexname FROM pg_indexes "
+                "WHERE schemaname = current_schema()"
+            )):
+                raw_index_names.setdefault(tbl, set()).add(idx_name)
             columns_of = lambda t: {c["name"] for c in insp.get_columns(t)}  # noqa: E731
             index_cols_of = lambda t: {tuple(c["column_names"]) for c in insp.get_indexes(t)}  # noqa: E731
             checks_of = lambda t: {  # noqa: E731
@@ -513,6 +536,12 @@ def test_migrated_schema_matches_models(tmp_path):
             r[0]
             for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
         } - EXCLUDED_MIGRATED_TABLES
+        raw_index_names = {}
+        for tbl, idx_name in conn.execute(
+            "SELECT tbl_name, name FROM sqlite_master "
+            "WHERE type='index' AND name NOT LIKE 'sqlite_autoindex%'"
+        ):
+            raw_index_names.setdefault(tbl, set()).add(idx_name)
         conn.close()
         from sqlalchemy import create_engine, inspect
 
@@ -541,7 +570,8 @@ def test_migrated_schema_matches_models(tmp_path):
     model_tables = set(Base.metadata.tables.keys())
 
     drift = _drift_report(migrated_tables, columns_of, index_cols_of, model_tables,
-                          checks_of=checks_of)
+                          checks_of=checks_of,
+                          raw_index_names=raw_index_names)
     assert not drift, "模型与迁移 schema 漂移:\n" + "\n".join(drift)
 
 

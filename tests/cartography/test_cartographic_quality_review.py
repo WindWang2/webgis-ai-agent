@@ -2189,6 +2189,10 @@ def test_apply_palette_change_tolerates_tuple_stops():
         }},
     }
     _apply_palette_change(layer, ["#111111", "#222222", "#333333"])
+    # tuple stops 被 isinstance(stop, list) 守卫跳过：不抛 TypeError、
+    # 也不改写（颜色替换只发生在 list 形态的 stop 上）—— 原样保留。
+    assert layer["paint"]["fill-color"]["stops"] == (
+        ((0, "#111111"), (1, "#222222")))
 
     match_layer = {
         "legend_spec": {"palette_colors": ["#111111", "#222222"]},
@@ -2198,6 +2202,9 @@ def test_apply_palette_change_tolerates_tuple_stops():
         }},
     }
     _apply_palette_change(match_layer, ["#111111", "#222222"])
+    # 同款容忍语义：tuple cases 原样保留，无原地赋值 TypeError。
+    assert match_layer["paint"]["fill-color"]["cases"] == (
+        (("a", "#111111"), ("b", "#222222")))
 
 
 def test_repair_patch_fingerprint_tolerates_nan_observation():

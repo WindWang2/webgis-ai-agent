@@ -165,6 +165,13 @@ REGISTRY: tuple[HotpathFlag, ...] = (
     HotpathFlag("GIS_GOAL_RECEIPT_ADAPTERS", "stable", True,
                 "services/gis_harness/goal_satisfaction/receipts.py",
                 "goal_satisfaction 新能力权威回执收集总闸（默认 ON 的 kill switch；=0 回到 G27 前证据形状）"),
+    # ── G13 可用性投影 / dispatch 复核（WP4 补登记：热路径字面量盘点）──
+    HotpathFlag("GIS_AVAILABILITY_RERANK", "stable", True,
+                "services/chat/tool_surface_v3.py",
+                "可用性投影 rerank（默认 ON 的 kill switch；=0 选择行为与 V7 逐位一致）"),
+    HotpathFlag("GIS_AVAILABILITY_DISPATCH_RECHECK", "stable", True,
+                "services/chat/pi_availability_adapter.py",
+                "执行前资格复核（G13/WP05 可恢复拒绝；=0 回退 master：capability bind 仍是唯一既有闸）"),
 )
 
 _REGISTRY_BY_ENV = {f.env: f for f in REGISTRY}

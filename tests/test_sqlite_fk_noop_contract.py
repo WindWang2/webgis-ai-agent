@@ -35,7 +35,11 @@ MIGRATION = (
 #: ORM 声明 ondelete 的表（db_model.py）—— 分叉契约的覆盖面。
 _TABLES_WITH_ONDELETE = ("users", "layers", "analysis_tasks",
                          "layer_permissions", "conversations", "messages",
-                         "cartography_templates")
+                         "cartography_templates",
+                         # g30/g37（skill_job_presets / chat_session_model_prefs）：
+                         # 迁移 g3001/g3701 已建表，ondelete 语义同属本契约
+                         # （SQLite 分支 no-op，PG 侧走各自迁移的 DDL）。
+                         "skill_job_presets", "chat_session_model_prefs")
 
 
 def _function_source(path: Path, name: str) -> str:

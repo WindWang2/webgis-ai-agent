@@ -139,13 +139,14 @@ class TestHandComputed:
 
         from tests.unit.test_temporal_network_models import expects_scientific
 
-        with expects_scientific(NonFIFOTravelTime):
+        with expects_scientific(NonFIFOTravelTime) as unwrapped:
             PiecewiseLinearTravelTime(
                 edge_id="eWrap",
                 points=[(0, 60.0), (8 * 3600, 60.0), (9 * 3600, 600.0),
                         (SECONDS_PER_DAY, 600.0)],
             )
 
+        assert isinstance(unwrapped[0], NonFIFOTravelTime)
     def test_envelope_monotone_at_speedup_boundary(self):
         """R1-P1 核心回归：增速跳变处到达函数单调（入口等待包络）。
 

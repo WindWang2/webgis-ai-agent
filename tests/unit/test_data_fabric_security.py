@@ -91,8 +91,12 @@ def test_validate_url_allow_private_blocks_wrapped_metadata(ip):
 
 
 def test_validate_url_allow_private_admits_rfc1918():
-    DataFabricSecurity.validate_url("http://10.0.0.1/wfs", allow_private=True)
-    DataFabricSecurity.validate_url("http://192.168.1.1/wfs", allow_private=True)
+    admitted = DataFabricSecurity.validate_url(
+        "http://10.0.0.1/wfs", allow_private=True)
+    assert "10.0.0.1" in admitted
+    admitted2 = DataFabricSecurity.validate_url(
+        "http://192.168.1.1/wfs", allow_private=True)
+    assert "192.168.1.1" in admitted2
 
 
 @pytest.mark.parametrize("ip", _WRAPPED_IMDS)

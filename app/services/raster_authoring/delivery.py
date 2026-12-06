@@ -13,6 +13,7 @@ async def persist_snapshot_artifact(
 ) -> Dict[str, Any]:
     """复用既有 export 目录 / 所有权侧车 / 签名下载 URL，不新建交付系统。"""
     from app.services.export_storage import (
+        export_owner_for_path as _export_owner_for_path,
         persist_export_file as _persist_export_file,
         set_export_owner as _set_export_owner,
     )
@@ -54,7 +55,8 @@ async def persist_snapshot_artifact(
     # 恒签发能力 URL：登录用户的 Bearer 不会随 window.open/<img> 导航携带，
     # 裸路径必然 401（既有 /export 的匿名会话已用同款 HMAC 能力）。
     download_path = f"/api/v1/export/download/{filename}"
-    exp, sig = sign_path(download_path, ttl_seconds=3600)
+    exp, sig = sign_path(download_path, ttl_seconds=3600,
+                         principal=_export_owner_for_path(download_path))
     return {
         "success": True,
         "filename": filename,

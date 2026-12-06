@@ -21,9 +21,14 @@ from app.services.network.temporal.errors import (
 def expects_scientific(error_cls, match=None):
     """断言抛出的 ScientificError（pydantic validator 内抛出时被包装为
     ValidationError，原始实例保留在 ``ctx.error`` —— 这里统一解包）。
+
+    yield 一个单元素列表，with 块正常结束后回填解包后的原始科学错误
+    （contextmanager 只能单次 yield，不能在 throw() 之后二次 yield）——
+    测试体随后对 ``unwrapped[0]`` 做显式类型断言。
     """
+    unwrapped: list = []
     with pytest.raises(ValidationError) as exc_info:
-        yield
+        yield unwrapped
     err = exc_info.value.errors()[0]
     original = (err.get("ctx") or {}).get("error") or exc_info.value
     assert isinstance(original, error_cls), (
@@ -31,6 +36,7 @@ def expects_scientific(error_cls, match=None):
     )
     if match is not None:
         assert match in str(original), str(original)
+    unwrapped.append(original)
 from app.services.network.temporal.models import (
     SECONDS_PER_DAY,
     EdgeTimeProfile,
@@ -76,10 +82,11 @@ class TestGtfsTime:
 
 class TestStopTimeContract:
     def test_departure_before_arrival_rejected(self):
-        with expects_scientific(GTFSSchemaViolation):
+        with expects_scientific(GTFSSchemaViolation) as unwrapped:
             StopTime(trip_id="T1", stop_id="S1", stop_sequence=1,
                      arrival_s=100, departure_s=50)
 
+        assert isinstance(unwrapped[0], GTFSSchemaViolation)
     def test_cross_midnight_allowed(self):
         st = StopTime(trip_id="T1", stop_id="S1", stop_sequence=1,
                       arrival_s=92_590, departure_s=92_600)
@@ -88,15 +95,16 @@ class TestStopTimeContract:
 
 class TestSpeedWindows:
     def test_window_bounds_inverted_rejected(self):
-        with expects_scientific(TimeWindowInvalid):
+        with expects_scientific(TimeWindowInvalid) as unwrapped:
             SpeedWindow(start_s=7200, end_s=3600, speed_kmh=30.0)
 
+        assert isinstance(unwrapped[0], TimeWindowInvalid)
     def test_negative_speed_rejected(self):
         with pytest.raises(ValidationError):
             SpeedWindow(start_s=0, end_s=3600, speed_kmh=-1.0)
 
     def test_profile_overlap_rejected(self):
-        with expects_scientific(TimeWindowInvalid):
+        with expects_scientific(TimeWindowInvalid) as unwrapped:
             EdgeTimeProfile(
                 edge_id="E1",
                 fallback_speed_kmh=30.0,
@@ -106,6 +114,7 @@ class TestSpeedWindows:
                 ],
             )
 
+        assert isinstance(unwrapped[0], TimeWindowInvalid)
     def test_speed_at_with_fallback(self):
         profile = EdgeTimeProfile(
             edge_id="E1",
@@ -151,26 +160,29 @@ class TestPiecewiseLinearFIFO:
     def test_violating_slope_rejected(self):
         # 手算: τ 从 600 在 600 秒内降到 0 → 斜率 -1.0 → 恰好非 FIFO 边界
         # 用 -1.5 的等价构造: τ(3600)=600 → τ(4000)=0, 斜率 = -600/400 = -1.5
-        with expects_scientific(NonFIFOTravelTime):
+        with expects_scientific(NonFIFOTravelTime) as unwrapped:
             PiecewiseLinearTravelTime(
                 edge_id="E3",
                 points=[(0, 600.0), (3600, 600.0), (4000, 0.0), (SECONDS_PER_DAY, 0.0)],
             )
 
+        assert isinstance(unwrapped[0], NonFIFOTravelTime)
     def test_negative_tau_rejected(self):
-        with expects_scientific(NonFIFOTravelTime):
+        with expects_scientific(NonFIFOTravelTime) as unwrapped:
             PiecewiseLinearTravelTime(
                 edge_id="E4",
                 points=[(0, -5.0), (SECONDS_PER_DAY, 100.0)],
             )
 
+        assert isinstance(unwrapped[0], NonFIFOTravelTime)
     def test_partial_day_coverage_rejected(self):
-        with expects_scientific(NonFIFOTravelTime):
+        with expects_scientific(NonFIFOTravelTime) as unwrapped:
             PiecewiseLinearTravelTime(
                 edge_id="E5",
                 points=[(0, 600.0), (40000, 600.0)],
             )
 
+        assert isinstance(unwrapped[0], NonFIFOTravelTime)
     def test_day_wrap_interp(self):
         # 钟面秒 > 86400 时按当日循环取模
         curve = PiecewiseLinearTravelTime(
@@ -197,12 +209,13 @@ class TestFacilityHours:
         assert hours.capacity_at(tuesday, 5 * 3600) == 0.0
 
     def test_invalid_day_rejected(self):
-        with expects_scientific(TimeWindowInvalid):
+        with expects_scientific(TimeWindowInvalid) as unwrapped:
             TemporalFacilityHours(
                 facility_id="F2",
                 intervals=[{"day_of_week": 7, "open_s": 0, "close_s": 3600}],
             )
 
+        assert isinstance(unwrapped[0], TimeWindowInvalid)
     def test_cross_midnight_interval_is_legal(self):
         # close_s <= open_s 即跨午夜（22:00-06:00 形态）；不存在"倒置"
         # 表达 —— 跨午夜容量语义由 test_capacity_across_midnight 覆盖
@@ -227,7 +240,7 @@ class TestDemandPeriods:
         assert demand.weight_at(12 * 3600) == 0.0
 
     def test_overlapping_periods_rejected(self):
-        with expects_scientific(TimeWindowInvalid):
+        with expects_scientific(TimeWindowInvalid) as unwrapped:
             TemporalDemandPeriod(
                 demand_id="D2",
                 periods=[
@@ -237,19 +250,21 @@ class TestDemandPeriods:
             )
 
 
+        assert isinstance(unwrapped[0], TimeWindowInvalid)
 class TestTemporalNetworkSpec:
     def _profile(self, edge_id="E1"):
         return EdgeTimeProfile(edge_id=edge_id, fallback_speed_kmh=30.0)
 
     def test_missing_license_rejected(self):
-        with expects_scientific(GTFSSchemaViolation):
+        with expects_scientific(GTFSSchemaViolation) as unwrapped:
             TemporalNetworkSpec(
                 spec_id="SP1", timezone="Asia/Shanghai", network_ref="net:1",
                 source_license="",
             )
 
+        assert isinstance(unwrapped[0], GTFSSchemaViolation)
     def test_duplicate_edge_parametrization_rejected(self):
-        with expects_scientific(TimeWindowInvalid):
+        with expects_scientific(TimeWindowInvalid) as unwrapped:
             TemporalNetworkSpec(
                 spec_id="SP2", timezone="Asia/Shanghai", network_ref="net:1",
                 source_license="synthetic",
@@ -258,13 +273,15 @@ class TestTemporalNetworkSpec:
                     edge_id="E1", points=[(0, 600.0), (SECONDS_PER_DAY, 600.0)])],
             )
 
+        assert isinstance(unwrapped[0], TimeWindowInvalid)
     def test_unknown_timezone_rejected(self):
-        with expects_scientific(GTFSSchemaViolation):
+        with expects_scientific(GTFSSchemaViolation) as unwrapped:
             TemporalNetworkSpec(
                 spec_id="SP3", timezone="Mars/Olympus", network_ref="net:1",
                 source_license="synthetic",
             )
 
+        assert isinstance(unwrapped[0], GTFSSchemaViolation)
     def test_valid_spec_defaults(self):
         spec = TemporalNetworkSpec(
             spec_id="SP4", timezone="Asia/Shanghai", network_ref="net:1",

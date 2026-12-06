@@ -113,7 +113,10 @@
   "success": "boolean"
  },
  "DELETE /api/v1/print-layout/author-context": {
-  "__type__": "unknown"
+  "__model__": "PrintLayoutAuthorContextClearResponse",
+  "cleared": "boolean",
+  "sequence_tombstone": "integer|null",
+  "success": "boolean"
  },
  "DELETE /api/v1/projects/artifacts/{artifact_id}/pin": {
   "__model__": "ArtifactPinResponse",
@@ -148,7 +151,11 @@
   "status": "string"
  },
  "DELETE /api/v1/publications/{publication_id}/link": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "DELETE /api/v1/reports/{report_id}/share": {
   "__model__": "ApiResponse",
@@ -536,9 +543,6 @@
   "projection": "object",
   "schema_version": "string",
   "session_id": "string"
- },
- "GET /api/v1/chat/sessions/{session_id}/map-comparison/candidates/{candidate_id}/refs/{ref_id}": {
-  "__type__": "unknown"
  },
  "GET /api/v1/chat/sessions/{session_id}/map-operations": {
   "__model__": "MapOperationListResponse",
@@ -1008,7 +1012,17 @@
   "total": "integer"
  },
  "GET /api/v1/diagram-symbols/sessions/{session_id}/layers/{layer_id}/inspect": {
-  "__type__": "unknown"
+  "__model__": "DiagramSymbolInspectResponse",
+  "available_fields": "array<string>",
+  "existing_block": "null|object",
+  "features_total": "integer",
+  "features_truncated": "boolean",
+  "geometry_counts": "object",
+  "has_existing_block": "boolean",
+  "layer_id": "string",
+  "schema_version": "string",
+  "source": "string",
+  "status": "string"
  },
  "GET /api/v1/explorer/status/{task_id}": {
   "__model__": "ExploreStatusResponse",
@@ -1740,25 +1754,52 @@
   "__model__": "WorkspaceSnapshotInspectResponse"
  },
  "GET /api/v1/publications/sessions/{session_id}": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "GET /api/v1/publications/shared/{share_code}": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "GET /api/v1/publications/shared/{share_code}/layers/{layer_id}/data": {
-  "__type__": "unknown"
+  "__model__": "GeoJSONFeatureCollectionResponse",
+  "bbox": "array<number>|null",
+  "features": "array<object>",
+  "type": "string"
  },
  "GET /api/v1/publications/shared/{share_code}/layers/{layer_id}/features": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "GET /api/v1/publications/shared/{share_code}/map": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "GET /api/v1/publications/shared/{share_code}/summary": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "GET /api/v1/publications/{publication_id}": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "GET /api/v1/raster-authoring/descriptor/{ref_id}": {
   "__model__": "RasterDescriptorResponse",
@@ -3056,10 +3097,30 @@
   "state": "string"
  },
  "POST /api/v1/cube-window/compare": {
-  "__type__": "unknown"
+  "__model__": "CubeCompareReceipt",
+  "data": "object",
+  "grid": "object",
+  "operation": "string",
+  "ref": "string",
+  "request": "object",
+  "selection": "object",
+  "success": "boolean",
+  "variables": "object",
+  "warnings": "array<unknown>"
  },
  "POST /api/v1/cube-window/open": {
-  "__type__": "unknown"
+  "__model__": "CubeViewportOpenReceipt",
+  "cache": "object",
+  "cube_schema_version": "string",
+  "data": "object",
+  "grid": "object",
+  "labeled": "object",
+  "ref": "string",
+  "request": "object",
+  "selection": "object",
+  "success": "boolean",
+  "variables": "object",
+  "warnings": "array<unknown>"
  },
  "POST /api/v1/data-delivery/jobs [202]": {
   "__model__": "DeliveryJobCreateResponse",
@@ -3324,10 +3385,24 @@
   "truncated": "boolean"
  },
  "POST /api/v1/diagram-symbols/sessions/{session_id}/layers/{layer_id}/apply": {
-  "__type__": "unknown"
+  "__model__": "DiagramSymbolApplyResponse",
+  "block_fingerprint": "null|string",
+  "error": "null|string",
+  "evidence": "null|object",
+  "layer_id": "string",
+  "legend": "null|object",
+  "mapspec_revision": "integer|null",
+  "operation_id": "null|string",
+  "schema_version": "null|string",
+  "status": "string"
  },
  "POST /api/v1/diagram-symbols/sessions/{session_id}/layers/{layer_id}/plan": {
-  "__type__": "unknown"
+  "__model__": "DiagramSymbolPlanResponse",
+  "block": "object",
+  "layer_id": "string",
+  "plan": "object",
+  "schema_version": "string",
+  "status": "string"
  },
  "POST /api/v1/explorer/abort/{task_id}": {
   "__model__": "ExploreAbortResponse",
@@ -3628,7 +3703,16 @@
   "success": "boolean"
  },
  "POST /api/v1/model-authoring/projects/{project_id}/models/{model_slug}/diff": {
-  "__type__": "unknown"
+  "__model__": "ModelDiffResponse",
+  "after_fingerprint": "string",
+  "before_fingerprint": "string",
+  "changes": "array<object>",
+  "evidence_invalidated": "boolean",
+  "layout_only": "boolean",
+  "metadata_changed": "boolean",
+  "provenance_changed": "boolean",
+  "scientific_changed": "boolean",
+  "success": "boolean"
  },
  "POST /api/v1/model-authoring/projects/{project_id}/models/{model_slug}/instantiate": {
   "__model__": "ModelInstantiateResponse",
@@ -3707,7 +3791,9 @@
   "validation": "null|object"
  },
  "POST /api/v1/print-layout/author-context": {
-  "__type__": "unknown"
+  "__model__": "PrintLayoutAuthorContextPublishResponse",
+  "published": "object",
+  "success": "boolean"
  },
  "POST /api/v1/print-layout/export": {
   "__model__": "PrintLayoutExportResponse",
@@ -4320,19 +4406,39 @@
   "__model__": "WorkspaceSnapshotRestoreResponse"
  },
  "POST /api/v1/publications": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "POST /api/v1/publications/preview": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "POST /api/v1/publications/{publication_id}/link": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "POST /api/v1/publications/{publication_id}/publish": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "POST /api/v1/publications/{publication_id}/revoke": {
-  "__type__": "unknown"
+  "__model__": "ApiResponse",
+  "code": "string",
+  "data": "null|unknown",
+  "message": "string",
+  "success": "boolean"
  },
  "POST /api/v1/raster-authoring/export": {
   "__model__": "RasterExportResponse",

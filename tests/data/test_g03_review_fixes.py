@@ -105,7 +105,9 @@ class TestF1GuardBudgetBypass:
         fc = _fc([{"type": "Feature",
                    "geometry": {"type": "LineString", "coordinates": coords},
                    "properties": {"name": "某市边界"}}])
-        validate_feature_collection(fc)  # 不抛即通过
+        # 不抛即通过（校验器 -> None）；正例旁证：载荷规模与守卫预算同源
+        validate_feature_collection(fc)  # 30k 顶点重几何未被误拒
+        assert len(coords) == 30_000 and fc["features"][0]["geometry"]["type"] == "LineString"
 
     def test_deep_geometry_coordinates_rejected(self):
         """评审 F4：坐标树深度帽（200 层嵌套数组 → STRUCTURE_TOO_DEEP）。"""
@@ -158,6 +160,9 @@ class TestF1GuardBudgetBypass:
         }
         validate_feature_collection(
             _fc([{"type": "Feature", "geometry": gc, "properties": {}}]))
+        # 不抛即通过；旁证：GeometryCollection 双子几何在场
+        assert gc["geometries"][0]["type"] == "Point"
+        assert gc["geometries"][1]["type"] == "LineString"
 
 
 # ═══════════════════ P3-00：守卫扫描面封洞（id/外来成员/FC 级键） ══════════
@@ -227,6 +232,10 @@ class TestP3GuardFullTreeCoverage:
                    "properties": {"name": "x"}},
               ]}
         validate_feature_collection(fc)  # 不抛即通过
+        # 外来成员全部原样保留（crs/bbox/metadata/数字与短串 id）
+        assert fc["crs"]["properties"]["name"] == "EPSG:4326"
+        assert fc["bbox"] == [104.0, 30.0, 105.0, 31.0]
+        assert [f["id"] for f in fc["features"]] == [42, "feat-abc"]
 
     async def test_pipeline_rejects_oversized_feature_id_before_store(
         self, sem_store

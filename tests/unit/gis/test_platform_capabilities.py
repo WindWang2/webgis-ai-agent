@@ -90,6 +90,28 @@ PLATFORM_BINDINGS = {
         "webgis_goal_repair_start",
         # 02 任务：方法实验工作台六工具（与 algorithms/platform.py 声明一致，
         # 测试侧冗余清单防两处漂移）。
+        # WP5 顺带清偿：batch 产线 / method_experiment_prediction / 模型构建器
+        # 三族新工具（声明面在 tools 侧，候选同步见 algorithms/platform.py）。
+        "webgis_batch_cancel", "webgis_batch_plan", "webgis_batch_results",
+        "webgis_batch_retry_child", "webgis_batch_status", "webgis_batch_submit",
+        "webgis_method_experiment_prediction_cancel",
+        "webgis_method_experiment_prediction_compare",
+        "webgis_method_experiment_prediction_execute",
+        "webgis_method_experiment_prediction_plan",
+        "webgis_method_experiment_prediction_status",
+        "webgis_model_builder_capabilities",
+        "webgis_model_builder_create_draft",
+        "webgis_model_builder_create_draft_from_trace",
+        "webgis_model_builder_deprecate",
+        "webgis_model_builder_find_reusable",
+        "webgis_model_builder_inspect",
+        "webgis_model_builder_instantiate_run",
+        "webgis_model_builder_list_models",
+        "webgis_model_builder_patch",
+        "webgis_model_builder_preview_trace",
+        "webgis_model_builder_publish",
+        "webgis_model_builder_validate",
+        "webgis_model_builder_validate_execution",
         "webgis_method_experiment_inspect",
         "webgis_method_experiment_plan",
         "webgis_method_experiment_run",
@@ -137,7 +159,7 @@ def live_registry():
     return reg
 
 
-def _assert_binding(cap_id: str, live_registry) -> None:
+def _assert_binding(cap_id: str, live_registry) -> list[str]:
     from app.lib.gis.algorithm_registry import get_algorithm_registry
     from app.lib.gis.capability_registry import get_capability_registry
 
@@ -170,71 +192,73 @@ def _assert_binding(cap_id: str, live_registry) -> None:
                for t in algo.tool_candidates)
 
     # 测试侧冗余清单与描述符一致（防两处漂移）
-    assert sorted(algo.tool_candidates) == sorted(PLATFORM_BINDINGS[cap_id])
+    candidates = sorted(algo.tool_candidates)
+    assert candidates == sorted(PLATFORM_BINDINGS[cap_id])
+    return candidates
 
 
 def test_platform_capability_map_viewport_control(live_registry):
-    _assert_binding("map_viewport_control", live_registry)
+    assert _assert_binding("map_viewport_control", live_registry), "map_viewport_control 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_layer_display_control(live_registry):
-    _assert_binding("layer_display_control", live_registry)
+    assert _assert_binding("layer_display_control", live_registry), "layer_display_control 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_map_annotation_measurement(live_registry):
-    _assert_binding("map_annotation_measurement", live_registry)
+    assert _assert_binding("map_annotation_measurement", live_registry), "map_annotation_measurement 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_thematic_cartography(live_registry):
-    _assert_binding("thematic_cartography", live_registry)
+    assert _assert_binding("thematic_cartography", live_registry), "thematic_cartography 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_map_export_publishing(live_registry):
-    _assert_binding("map_export_publishing", live_registry)
+    assert _assert_binding("map_export_publishing", live_registry), "map_export_publishing 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_geocoding(live_registry):
-    _assert_binding("geocoding", live_registry)
+    assert _assert_binding("geocoding", live_registry), "geocoding 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_local_data_query(live_registry):
-    _assert_binding("local_data_query", live_registry)
+    assert _assert_binding("local_data_query", live_registry), "local_data_query 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_data_source_pipeline(live_registry):
-    _assert_binding("data_source_pipeline", live_registry)
+    assert _assert_binding("data_source_pipeline", live_registry), "data_source_pipeline 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_plan_workflow_orchestration(live_registry):
-    _assert_binding("plan_workflow_orchestration", live_registry)
+    assert _assert_binding("plan_workflow_orchestration", live_registry), "plan_workflow_orchestration 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_scenario_simulation(live_registry):
-    _assert_binding("scenario_simulation", live_registry)
+    assert _assert_binding("scenario_simulation", live_registry), "scenario_simulation 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_meta_tool_surface(live_registry):
-    _assert_binding("meta_tool_surface", live_registry)
+    assert _assert_binding("meta_tool_surface", live_registry), "meta_tool_surface 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_report_charting(live_registry):
-    _assert_binding("report_charting", live_registry)
+    assert _assert_binding("report_charting", live_registry), "report_charting 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_dataset_profiling_quality(live_registry):
-    _assert_binding("dataset_profiling_quality", live_registry)
+    assert _assert_binding("dataset_profiling_quality", live_registry), "dataset_profiling_quality 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_crs_transformation(live_registry):
-    _assert_binding("crs_transformation", live_registry)
+    assert _assert_binding("crs_transformation", live_registry), "crs_transformation 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_temporal_filtering(live_registry):
-    _assert_binding("temporal_filtering", live_registry)
+    assert _assert_binding("temporal_filtering", live_registry), "temporal_filtering 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_directional_distribution_analysis(live_registry):
-    _assert_binding("directional_distribution_analysis", live_registry)
+    assert _assert_binding("directional_distribution_analysis", live_registry), "directional_distribution_analysis 应解析出非空且全部真实注册的工具候选"
 
 
 def test_platform_capability_scene_representation(live_registry):
@@ -338,4 +362,4 @@ def test_extended_platform_bindings_preserve_surface_only_contract(cap_id, live_
 
 
 def test_platform_capability_evidence_map_brief(live_registry):
-    _assert_binding("evidence_map_brief", live_registry)
+    assert _assert_binding("evidence_map_brief", live_registry), "evidence_map_brief 应解析出非空且全部真实注册的工具候选"

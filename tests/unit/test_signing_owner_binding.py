@@ -41,11 +41,19 @@ def test_raster_binding_stable_for_stored_digest():
 
 
 def test_export_sign_path_binds_principal_receipt(monkeypatch):
+    # 属主回查已下沉 services 侧（#1542 层边界：core 不 import services），
+    # 签名调用方经 export_owner_for_path 注入 principal；这里走真实回查。
+    from collections import OrderedDict
+
+    from app.services import export_storage
+    from app.services.export_storage import export_owner_for_path
+
+    fresh: OrderedDict[str, str] = OrderedDict()
+    monkeypatch.setattr(export_storage, "EXPORT_OWNERS", fresh)
     path = "/api/v1/export/download/frame.png"
-    monkeypatch.setattr(
-        "app.core.signing._lookup_export_principal", lambda p: "session:s"
-    )
-    exp, sig = sign_path(path, ttl_seconds=300)
+    export_storage.remember_export_owner("frame.png", "session:s")
+    exp, sig = sign_path(path, ttl_seconds=300,
+                         principal=export_owner_for_path(path))
     assert verify_signature(path, exp, sig, principal="session:s")
     # 属主轮换后旧签名失效
     assert not verify_signature(path, exp, sig, principal="session:other")

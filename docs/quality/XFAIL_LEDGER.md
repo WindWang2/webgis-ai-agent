@@ -3,7 +3,7 @@
 <!-- 本文件由 scripts/xfail_ledger.py 生成，勿手改；
      变更后重跑 python scripts/xfail_ledger.py 重新生成。 -->
 
-条目数：10（扫描面 tests/**/*.py；`--check` 断言本文件与重扫结果逐行一致 —— 新增 xfail 不登记即红，摘除后重新生成本文件记账）。
+条目数：9（扫描面 tests/**/*.py；`--check` 断言本文件与重扫结果逐行一致 —— 新增 xfail 不登记即红，摘除后重新生成本文件记账）。
 
 | 位置 | 测试 | strict | reason | 归属 |
 | --- | --- | --- | --- | --- |
@@ -16,4 +16,3 @@
 | `tests/unit/evaluation/test_corpus_registry_gates.py:197` | `TestIdChainAndHash::test_runtime_ids_carry_expected_prefix` | True | 生产缺口（#1552）：runtime 案例 id 链为空（首段 <none>）；生产把 runtime_id（RUNTIME-*）纳入 id 链后转 XPASS | 共享 |
 | `tests/unit/evaluation/test_corpus_schema_pins.py:168` | `TestFamilyAndCorpusTables::test_chaos_node_pins_unique` | True | 生产缺口（#1552）：chaos 语料 17 条 pin 只有 16 个唯一 pytest node —— CH-cancel-no-retry 与 CH-pi-bridge-cancellation 指向同一 node（test_durable_context_continuation_v6.py::test_continuation_unrecoverable_failure_aborts）；生产去重后转 XPASS | 共享 |
 | `tests/unit/test_export_semantic_corpus.py:416` | `_matrix_params` | True | publication renderer landing in F14 WP2 | 共享 |
-| `tests/unit/test_pi_native_surface.py:309` | `test_native_frontdoor_schemas_are_openai_strict_clean` | True | strict-hostile front-door nodes (pre-engagement hygiene): query_local_poi 已补 typed args_model（goal-pi-native-decision-governance WP3：bare/keyword 桶清零，tests/unit/test_pi_schema_poi_typed.py 锁定），剩余违规为 subtype OR 列表与坐标数组的 typed union（真实语义，C20 纪律禁止删约束换 strict）；webgis_component_update 的 placement/style/options/chart/stats 五个自由对象参数为 anyOf[{type:object, additionalProperties:true}]（v1.5.2 既有 structured_union + additional_properties_not_false，开放字典为组件样式合并的语义必需）——全部修复后 XPASS 翻红 → 摘除本标记 | P5（文件归 P5，台账只读标注） |

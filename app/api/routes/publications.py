@@ -29,6 +29,7 @@ from app.lib.geojson_serializer import serialize_geojson
 from app.models.api_response import ApiResponse
 from app.models.map_publication import MapPublication
 from app.schemas.publication_schema import (
+    GeoJSONFeatureCollectionResponse,
     PublicationCreateRequest,
     PublicationLinkRequest,
     PublicationPreviewRequest,
@@ -116,7 +117,7 @@ def _publication_view(publication: MapPublication, *, include_snapshot: bool = F
 # ── 作者面 ───────────────────────────────────────────────────────────
 
 
-@router.post("/preview")
+@router.post("/preview", response_model=ApiResponse)
 async def preview_publication(
     body: PublicationPreviewRequest,
     db: AsyncSession = Depends(get_async_db),
@@ -135,7 +136,7 @@ async def preview_publication(
     return ApiResponse.ok(data=plan)
 
 
-@router.post("")
+@router.post("", response_model=ApiResponse)
 async def create_publication_draft(
     body: PublicationCreateRequest,
     db: AsyncSession = Depends(get_async_db),
@@ -169,7 +170,7 @@ async def create_publication_draft(
     return ApiResponse.ok(data=_publication_view(row))
 
 
-@router.post("/{publication_id}/publish")
+@router.post("/{publication_id}/publish", response_model=ApiResponse)
 async def publish_publication(
     publication_id: str,
     body: PublicationPublishRequest,
@@ -227,7 +228,7 @@ async def publish_publication(
     })
 
 
-@router.post("/{publication_id}/link")
+@router.post("/{publication_id}/link", response_model=ApiResponse)
 async def create_share_link(
     publication_id: str,
     body: PublicationLinkRequest,
@@ -252,7 +253,7 @@ async def create_share_link(
     })
 
 
-@router.delete("/{publication_id}/link")
+@router.delete("/{publication_id}/link", response_model=ApiResponse)
 async def delete_share_link(
     publication_id: str,
     db: AsyncSession = Depends(get_async_db),
@@ -269,7 +270,7 @@ async def delete_share_link(
     return ApiResponse.ok(data={"revoked": True, "id": publication.id})
 
 
-@router.post("/{publication_id}/revoke")
+@router.post("/{publication_id}/revoke", response_model=ApiResponse)
 async def revoke_publication_route(
     publication_id: str,
     db: AsyncSession = Depends(get_async_db),
@@ -286,7 +287,7 @@ async def revoke_publication_route(
     return ApiResponse.ok(data={"revoked": bool(moved), "id": publication.id, "status": publication.status})
 
 
-@router.get("/{publication_id}")
+@router.get("/{publication_id}", response_model=ApiResponse)
 async def get_publication_route(
     publication_id: str,
     db: AsyncSession = Depends(get_async_db),
@@ -311,7 +312,7 @@ async def get_publication_route(
     })
 
 
-@router.get("/sessions/{session_id}")
+@router.get("/sessions/{session_id}", response_model=ApiResponse)
 async def list_session_publications(
     session_id: str,
     db: AsyncSession = Depends(get_async_db),
@@ -334,7 +335,8 @@ async def _resolve_reader(db: AsyncSession, share_code: str):
     return publication
 
 
-@router.get("/shared/{share_code}", dependencies=[Depends(limit_publication_meta)])
+@router.get("/shared/{share_code}", response_model=ApiResponse,
+            dependencies=[Depends(limit_publication_meta)])
 async def get_shared_publication(
     share_code: str,
     db: AsyncSession = Depends(get_async_db),
@@ -351,7 +353,8 @@ async def get_shared_publication(
     )
 
 
-@router.get("/shared/{share_code}/map", dependencies=[Depends(limit_publication_meta)])
+@router.get("/shared/{share_code}/map", response_model=ApiResponse,
+            dependencies=[Depends(limit_publication_meta)])
 async def get_shared_publication_map(
     share_code: str,
     db: AsyncSession = Depends(get_async_db),
@@ -393,7 +396,9 @@ def _reader_layer_context(
     return layer, fc
 
 
-@router.get("/shared/{share_code}/layers/{layer_id}/data", dependencies=[Depends(limit_publication_read)])
+@router.get("/shared/{share_code}/layers/{layer_id}/data",
+            response_model=GeoJSONFeatureCollectionResponse,
+            dependencies=[Depends(limit_publication_read)])
 async def get_shared_layer_data(
     share_code: str,
     layer_id: str,
@@ -464,7 +469,9 @@ def _validate_reader_filters(
             )
 
 
-@router.get("/shared/{share_code}/layers/{layer_id}/features", dependencies=[Depends(limit_publication_read)])
+@router.get("/shared/{share_code}/layers/{layer_id}/features",
+            response_model=ApiResponse,
+            dependencies=[Depends(limit_publication_read)])
 async def get_shared_layer_features(
     share_code: str,
     layer_id: str,
@@ -527,7 +534,8 @@ async def get_shared_layer_features(
     )
 
 
-@router.get("/shared/{share_code}/summary", dependencies=[Depends(limit_publication_read)])
+@router.get("/shared/{share_code}/summary", response_model=ApiResponse,
+            dependencies=[Depends(limit_publication_read)])
 async def get_shared_summary(
     share_code: str,
     layer_id: str = Query(..., min_length=1, max_length=200),

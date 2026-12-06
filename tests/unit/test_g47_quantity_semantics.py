@@ -316,7 +316,8 @@ def test_budget_rejects_instead_of_truncating():
 
 def test_budget_passes_at_boundary():
     p = plan(max_features=9)
-    clamp_plan_budget(p, features=9, adjacency_edges=12)
+    # features 恰等上限放行（clamp_plan_budget -> None 且不抛）
+    assert clamp_plan_budget(p, features=9, adjacency_edges=12) is None
 
 
 def test_frozen_source_anchor_carries_revision_and_fingerprint():

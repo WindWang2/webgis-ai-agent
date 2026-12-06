@@ -79,7 +79,13 @@ async def get_candidate_preview(
         raise _http(404, str(exc.code), str(exc.message)) from exc
 
 
-@router.get("/sessions/{session_id}/map-comparison/candidates/{candidate_id}/refs/{ref_id}")
+@router.get(
+    "/sessions/{session_id}/map-comparison/candidates/{candidate_id}/refs/{ref_id}",
+    # GeoJSON bytes 定制 Response（sha256 ETag + 304 语义）——与上方 preview
+    # 同款 docs-only 宽模型（返回 Response 时 response_model 不参与序列化，
+    # 字节零风险）。
+    response_model=dict[str, object],
+)
 async def get_candidate_ref(
     session_id: str,
     candidate_id: str,
