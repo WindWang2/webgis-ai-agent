@@ -20,6 +20,7 @@ from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import OptDictArg
 
 from app.services.gis_harness.skills.instances import skill_instance, reset_skill_instance
 
@@ -60,9 +61,9 @@ class SkillPolicyArgs(BaseModel):
 
 class SkillReplayArgs(BaseModel):
     skill_id: str = Field(..., description="技能 id")
-    plan_facts: Optional[Dict[str, Any]] = Field(
+    plan_facts: OptDictArg = Field(
         None, description="计划投影（capabilities/step_ids/evidence_kinds/...）")
-    evidence_facts: Optional[Dict[str, Any]] = Field(
+    evidence_facts: OptDictArg = Field(
         None, description="执行证据投影（evidence_kinds/skipped_steps/...）")
 
 

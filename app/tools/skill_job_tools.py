@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictArg, DictListArg
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +30,10 @@ logger = logging.getLogger(__name__)
 class SkillJobPrepareArgs(BaseModel):
     skill_id: str = Field(..., description="技能 id（目录/检索获得，如 validate_spatial_data）")
     skill_version: str = Field("", description="显式版本（空=当前版本；不匹配即 typed 拒绝）")
-    params: Dict[str, Any] = Field(
+    params: DictArg = Field(
         default_factory=dict,
         description="typed 参数（名称必须与技能声明一致；缺省值自动兜底并标注来源）")
-    bindings: List[Dict[str, Any]] = Field(
+    bindings: DictListArg = Field(
         default_factory=list,
         description='数据角色绑定 [{"role":"subject","ref":"ref:geojson-..."}]；inline 数据用 {"role":..,"inline":FeatureCollection}')
     session_id: str = Field("", description="会话 id（解析 ref 必需）")

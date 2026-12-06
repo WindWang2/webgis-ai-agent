@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry
+from app.tools.strict_schema_types import DictArg
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ class CreateArgs(BaseModel):
 
 class PlanArgs(BaseModel):
     layer_id: str = Field(..., min_length=1, max_length=200)
-    plan: Dict[str, Any] = Field(
+    plan: DictArg = Field(
         ...,
         description=(
             "typed 绑定计划（schema_version=1）：asset_id（cartoasset.*）+ "

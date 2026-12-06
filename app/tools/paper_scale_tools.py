@@ -18,11 +18,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, List, Optional
+from typing import Annotated, Any, List, Optional
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import WithJsonSchema
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import OptAnyListArg, OptStrListArg
 
 logger = logging.getLogger(__name__)
 
@@ -44,10 +46,10 @@ class InspectArgs(BaseModel):
 
 
 class PreviewArgs(InspectArgs):
-    kept_values: Optional[List[Any]] = Field(
+    kept_values: Annotated[Optional[List[Any]], WithJsonSchema({"type": ["array", "null"], "maxItems": 32})] = Field(
         None, max_length=32,
         description="线族显式保留词表值（覆盖重要性秩；如 [\"国道\",\"省道\"]）")
-    sum_fields: Optional[List[str]] = Field(
+    sum_fields: Annotated[Optional[List[str]], WithJsonSchema({"type": ["array", "null"], "items": {"type": "string"}, "maxItems": 8})] = Field(
         None, max_length=8,
         description="计数/总量字段（消除/聚合 Σ守恒；如 [\"school_count\"]）")
 
@@ -167,8 +169,8 @@ def register_paper_scale_tools(registry: ToolRegistry) -> None:
         page_text: Optional[str] = None,
         purpose: str = "reference",
         dpi: Optional[float] = None,
-        kept_values: Optional[List[Any]] = None,
-        sum_fields: Optional[List[str]] = None,
+        kept_values: OptAnyListArg = None,
+        sum_fields: OptStrListArg = None,
         keep_feature_ids: Optional[List[str]] = None,
         keep_values: Optional[List[Any]] = None,
         keep_values_field: Optional[str] = None,
@@ -242,8 +244,8 @@ def register_paper_scale_tools(registry: ToolRegistry) -> None:
         page_text: Optional[str] = None,
         purpose: str = "reference",
         dpi: Optional[float] = None,
-        kept_values: Optional[List[Any]] = None,
-        sum_fields: Optional[List[str]] = None,
+        kept_values: OptAnyListArg = None,
+        sum_fields: OptStrListArg = None,
         keep_feature_ids: Optional[List[str]] = None,
         keep_values: Optional[List[Any]] = None,
         keep_values_field: Optional[str] = None,

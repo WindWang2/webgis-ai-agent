@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictListArg, OptDictArg
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ class PagesArgs(_SessionArgs):
 
 
 class ProposeArgs(_SessionArgs):
-    operations: List[Dict[str, Any]] = Field(
+    operations: DictListArg = Field(
         default_factory=list,
         description="有界作者操作列表（≤32）；op 词表见 capabilities。"
                     "例：set_frame / align / distribute / set_legend / "
@@ -62,7 +63,7 @@ class PreviewArgs(_SessionArgs):
     page_id: str = Field(default="", max_length=128)
     dpi: int = Field(default=300, ge=72, le=600)
     # WP3 additive：可选草稿计划 → 只读预览（服务端零持久化；不替代 apply）。
-    plan: Optional[Dict[str, Any]] = Field(
+    plan: OptDictArg = Field(
         default=None,
         description="可选 print_layout.v1 草稿计划：只读编译预览（plan_source=draft），"
                     "零持久化；提交仍必须走 webgis_print_layout_apply")

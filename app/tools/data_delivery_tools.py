@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional
 
 from app.schemas.data_delivery_schema import DeliverySpec
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictArg, OptBareListArg
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ def register_data_delivery_tools(registry: ToolRegistry) -> None:
         tags=["数据交付", "delivery", "预览", "保真", "损失"],
         failure_modes=["source_not_found", "source_expired", "invalid_args"],
     )
-    async def preview_data_delivery_tool(spec: Dict[str, Any]) -> dict:
+    async def preview_data_delivery_tool(spec: DictArg) -> dict:
         from app.services.data_delivery import preview_delivery
         from app.services.data_delivery.service import DeliveryError
 
@@ -140,8 +141,8 @@ def register_data_delivery_tools(registry: ToolRegistry) -> None:
                        "row_limit_exceeded", "write_failed", "verify_failed"],
     )
     async def submit_data_delivery_tool(
-        spec: Dict[str, Any],
-        acknowledged_losses: Optional[list] = None,
+        spec: DictArg,
+        acknowledged_losses: OptBareListArg = None,
         project_id: Optional[str] = None,
     ) -> dict:
         from app.services.data_delivery import submit_delivery

@@ -21,6 +21,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from app.tools.registry import ToolRegistry, ToolExecutionPolicy, tool
+from app.tools.strict_schema_types import OptIntListArg, OptNumListArg, OptStrListArg
 
 logger = logging.getLogger(__name__)
 
@@ -195,9 +196,9 @@ def register_ogc_service_tools(registry: ToolRegistry) -> None:
         url: str,
         dataset_id: str,
         session_id: str = "default",
-        bbox: Optional[List[float]] = None,
+        bbox: OptNumListArg = None,
         subsets: Optional[Dict[str, List[float]]] = None,
-        bands: Optional[List[str]] = None,
+        bands: OptStrListArg = None,
         max_cells: int = 4_000_000,
     ) -> dict:
         from app.schemas.data_fabric_schema import ConnectionProfile
@@ -294,8 +295,8 @@ def register_ogc_service_tools(registry: ToolRegistry) -> None:
     async def materialize_remote_raster_asset(
         href: str,
         session_id: str = "default",
-        bbox: Optional[List[float]] = None,
-        bands: Optional[List[int]] = None,
+        bbox: OptNumListArg = None,
+        bands: OptIntListArg = None,
         overview_level: int = 0,
         max_output_bytes: int = 256 * 1024 * 1024,
     ) -> dict:

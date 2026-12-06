@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from app.lib.cartography import label_authoring as _la
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictListArg, OptDictArg, OptDictListArg, OptStrListArg
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,7 @@ class LabelInspectArgs(BaseModel):
     session_id: str = Field(..., min_length=1, max_length=128)
     layer_id: Optional[str] = Field(None, max_length=200,
                                     description="层 id（缺省=首个带 label 的层）")
-    feature_ids: Optional[List[str]] = Field(
+    feature_ids: OptStrListArg = Field(
         None, max_length=64,
         description="目标 featureId 集（缺省=当前覆写全部目标）")
     zoom: Optional[float] = Field(None, ge=0, le=24,
@@ -39,10 +40,10 @@ class LabelInspectArgs(BaseModel):
 class LabelAuthorArgs(BaseModel):
     session_id: str = Field(..., min_length=1, max_length=128)
     layer_id: str = Field(..., min_length=1, max_length=200)
-    ops: List[Dict[str, Any]] = Field(
+    ops: DictListArg = Field(
         default_factory=list, max_length=200,
         description="[{featureId, op: set|reset, set?: {...}, scope?: visibility|position|text|all}]")
-    labels_config: Optional[Dict[str, Any]] = Field(
+    labels_config: OptDictArg = Field(
         None,
         description="MapLabelConfig 补丁（仅 obstaclePolicy/forbiddenZones）")
     preview_only: bool = Field(False, description="只预览不提交（before/after 回执）")
@@ -141,7 +142,7 @@ def register_label_authoring_tools(registry: ToolRegistry) -> None:
     async def webgis_label_inspect(
         session_id: str,
         layer_id: Optional[str] = None,
-        feature_ids: Optional[List[str]] = None,
+        feature_ids: OptStrListArg = None,
         zoom: Optional[float] = None,
     ) -> dict:
         from app.services.mapspec_store import mapspec_store
@@ -292,8 +293,8 @@ def register_label_authoring_tools(registry: ToolRegistry) -> None:
     async def webgis_label_author(
         session_id: str,
         layer_id: str,
-        ops: Optional[List[Dict[str, Any]]] = None,
-        labels_config: Optional[Dict[str, Any]] = None,
+        ops: OptDictListArg = None,
+        labels_config: OptDictArg = None,
         preview_only: bool = False,
         expected_revision: Optional[int] = None,
     ) -> dict:

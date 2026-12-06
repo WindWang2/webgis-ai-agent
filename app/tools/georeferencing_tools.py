@@ -15,6 +15,7 @@ from app.schemas.georeferencing_schema import (
 )
 from app.services.georeferencing import service, store
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import OptDictListArg
 from app.tools.upload_tools import _resolve_session_id
 
 logger = logging.getLogger(__name__)
@@ -116,7 +117,7 @@ class GeorefPlanArgs(BaseModel):
     target_resolution_m: Optional[float] = Field(None, gt=0.0)
     clear_target_resolution: bool = False
     generate_cog: Optional[bool] = None
-    gcps: Optional[List[Dict[str, Any]]] = Field(
+    gcps: OptDictListArg = Field(
         None,
         description="Explicit user/imported GCP objects with px, py, and either (map_x, map_y) or (wgs84_lon, wgs84_lat); never fabricate coordinates.",
     )
@@ -296,7 +297,7 @@ def register_georeferencing_tools(registry: ToolRegistry) -> None:
         target_resolution_m: Optional[float] = None,
         clear_target_resolution: bool = False,
         generate_cog: Optional[bool] = None,
-        gcps: Optional[List[Dict[str, Any]]] = None,
+        gcps: OptDictListArg = None,
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         sid = _sid(session_id)

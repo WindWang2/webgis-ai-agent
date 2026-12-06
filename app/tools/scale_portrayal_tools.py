@@ -12,11 +12,12 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Literal, Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import OptDictArg
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ class InspectArgs(BaseModel):
 
 class ApplyArgs(BaseModel):
     layer: str = Field(..., max_length=128, description="目标图层 id")
-    policy: Optional[Dict[str, Any]] = Field(
+    policy: OptDictArg = Field(
         None,
         description="完整 scale policy 投影（version/mode/可选 pin/字段引用）；"
                     "None = 恢复自动（移除该层策略）")
@@ -133,7 +134,7 @@ def register_scale_portrayal_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_apply_scale_portrayal(
         layer: str,
-        policy: Optional[Dict[str, Any]] = None,
+        policy: OptDictArg = None,
         mode: str = "preview",
         expected_revision: Optional[int] = None,
         operation_id: Optional[str] = None,

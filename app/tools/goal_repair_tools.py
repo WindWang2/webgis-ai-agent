@@ -16,7 +16,10 @@ from __future__ import annotations
 import logging
 from typing import List, Optional
 
+from typing_extensions import Annotated
+
 from pydantic import BaseModel, Field
+from pydantic.json_schema import WithJsonSchema
 
 from app.tools.strict_schema_types import OptStrListArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
 from app.tools.registry import ToolRegistry, tool
@@ -75,10 +78,16 @@ def _typed_error(exc: Exception) -> dict:
 class GoalRepairStartArgs(BaseModel):
     """webgis_goal_repair_start 参数（future annotations + 显式 args_model）。"""
 
-    action_ids: Optional[List[str]] = Field(
+    action_ids: Annotated[
+        Optional[List[str]],
+        WithJsonSchema({"type": ["array", "null"], "items": {"type": "string"}, "maxItems": 8}),
+    ] = Field(
         default=None, max_length=8,
         description="预览返回的可执行动作 id 子集；缺省 = 全部可执行动作")
-    acknowledged_losses: Optional[List[str]] = Field(
+    acknowledged_losses: Annotated[
+        Optional[List[str]],
+        WithJsonSchema({"type": ["array", "null"], "items": {"type": "string"}, "maxItems": 8}),
+    ] = Field(
         default=None, max_length=8,
         description="preview 披露的交付格式损失确认码全集（用户决策；缺省=该动作阻断）")
     session_id: str = Field(default="", description="由 dispatcher 注入的会话 id")

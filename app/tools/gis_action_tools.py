@@ -11,11 +11,12 @@ GISActionPlan compilation 并做 contract validation —— **dry-run 面**，
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool, ToolExecutionPolicy
+from app.tools.strict_schema_types import OptDictListArg
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,7 @@ class ActionPlanArgs(BaseModel):
                                       description="目标会话；缺省用当前会话上下文")
     operation: str = Field("dry_run", max_length=16,
                            description="dry_run（编译校验，零执行）| usage（路由收敛指标）")
-    actions: Optional[List[Dict[str, Any]]] = Field(
+    actions: OptDictListArg = Field(
         None, max_length=_MAX_DECLARED_ACTIONS,
         description=(
             "typed 动作声明：[{kind:'analyze', tool:'hotspot_analysis', "
@@ -73,7 +74,7 @@ def register_gis_action_tools(registry: ToolRegistry):
     async def webgis_action_plan(
         session_id: Optional[str] = None,
         operation: str = "dry_run",
-        actions: Optional[List[Dict[str, Any]]] = None,
+        actions: OptDictListArg = None,
     ) -> dict:
         from app.lib.gis.action_ir import GISAction, GISActionPlan, compute_plan_id
         from app.services.gis_action.legacy_adapter import usage_snapshot

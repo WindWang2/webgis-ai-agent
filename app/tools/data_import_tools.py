@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from app.lib.runtime.context import current_runtime_context
 from app.services.data_import.service import DataImportError, get_data_import_service
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import OptBareListArg
 
 logger = logging.getLogger(__name__)
 
@@ -283,7 +284,7 @@ def register_data_import_tools(registry: ToolRegistry) -> None:
     )
     async def import_batch_commit(
         batch_id: str,
-        member_keys: Optional[list] = None,
+        member_keys: OptBareListArg = None,
         wait_max_s: int = 20,
         session_id: Optional[str] = None,
     ) -> dict:

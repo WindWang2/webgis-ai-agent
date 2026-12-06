@@ -32,6 +32,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import OptDictArg
 
 #: reason code 词表（工具失败/拒绝面；测试锁）。
 COMPOSITION_TOOL_REASON_CODES = (
@@ -469,7 +470,7 @@ def register_composition_tools(registry: ToolRegistry) -> None:
         to_template_id: str = Field(
             default="", description="目标组件模板 id（如 north-arrow/compass-rose）")
         to_variant: str = Field(default="", description="或目标 variant 名")
-        options: Optional[Dict[str, Any]] = Field(
+        options: OptDictArg = Field(
             default=None, description="随替换写入的 options（ABI props 校验前置）")
 
     @tool(
@@ -511,7 +512,7 @@ def register_composition_tools(registry: ToolRegistry) -> None:
         component_type: str = "",
         to_template_id: str = "",
         to_variant: str = "",
-        options: Optional[Dict[str, Any]] = None,
+        options: OptDictArg = None,
     ) -> dict:
         from app.lib.cartography.component_abi import (
             abi_record_for,

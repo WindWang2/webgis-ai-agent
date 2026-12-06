@@ -196,3 +196,79 @@ def test_strict_rejection_fallback_is_structured_not_silent(monkeypatch):
     assert d3.model_id == "cheap-model"
     assert "fallback_first_capable" in d3.reason_codes
     assert "health_deprioritize:cheap-model:mismatch" in d3.reason_codes
+
+
+# ── provider 层 strict 上送（GOAL-20261205-P4 WP3，ADR-0328） ───────────────
+# chaos 第 4/5 环：上送成功路径与 kill-switch 零上送（与 provider 通道
+# strict_compat 共用同一词汇；请求体断言的完整三条路径住
+# test_pi_provider_strict_upload.py，这里锁纯函数面的降级语义不变式）。
+
+def _chaos_tools() -> list[dict]:
+    return [
+        {"type": "function", "function": {
+            "name": "heatmap_data", "description": "d",
+            "parameters": {"type": "object", "properties": {}}},
+        },
+        {"type": "function", "function": {
+            "name": "open_tool", "description": "d",
+            "parameters": {"type": "object", "properties": {}}},
+        },
+    ]
+
+
+_CHAOS_MANIFEST = {
+    "heatmap_data": {"strict_clean": True, "bucket": "clean"},
+    "open_tool": {"strict_clean": False, "bucket": "typed_non_strict"},
+}
+
+
+def test_provider_strict_upload_success_path(monkeypatch):
+    """chaos 第 4 环：能力表 + 开关启用 → strict_clean 工具注入
+    ``strict: true``（上送成功路径的声明面），非 clean 工具不新增键。"""
+    from app.services.chat.model_runtime.strict_compat import (
+        build_strict_tool_flags, apply_strict_flags,
+    )
+
+    from app.services.chat.model_runtime.strict_compat import (
+        strict_upload_enabled,
+    )
+
+    monkeypatch.setenv("PI_PROVIDER_STRICT_TOOLS", "1")  # 显式 opt-in（缺省关）
+    assert strict_upload_enabled() is True  # 能力表声明 openai-completions
+    flags = build_strict_tool_flags(_chaos_tools(), _CHAOS_MANIFEST)
+    assert flags == {"heatmap_data": True, "open_tool": False}
+    prepared = apply_strict_flags(_chaos_tools(), flags)
+    assert prepared[0]["function"]["strict"] is True
+    assert "strict" not in prepared[1]["function"]
+    # 入参不被改写（纯函数契约）。
+    assert "strict" not in _chaos_tools()[0]["function"]
+
+
+@pytest.mark.asyncio
+async def test_provider_strict_kill_switch_zero_upload(monkeypatch):
+    """chaos 第 5 环：``PI_PROVIDER_STRICT_TOOLS=0`` → 零上送 —— vendor compat
+    合并键为空（models.json 字节面回退今日行为），strict 包装入口下发的工具
+    定义零 ``strict`` 键。kill-switch 必须压过能力表默认启用。"""
+    from app.services.chat.model_runtime.strict_compat import (
+        call_llm_with_strict_fallback,
+        strict_compat_overrides,
+        strict_upload_enabled,
+    )
+
+    monkeypatch.setenv("PI_PROVIDER_STRICT_TOOLS", "0")
+    assert strict_upload_enabled() is False
+    assert strict_compat_overrides() == {}
+    captured: dict = {}
+
+    async def _call_fn(_cfg, _messages, tools):
+        captured["tools"] = tools
+        return {"ok": True}
+
+    await call_llm_with_strict_fallback(
+        _call_fn, None, [{"role": "user", "content": "hi"}],
+        _chaos_tools(), manifest=_CHAOS_MANIFEST,
+    )
+    sent = captured["tools"]
+    assert sent == _chaos_tools()  # 零上送：请求面工具定义逐键等于入参
+    for t in sent:
+        assert "strict" not in t["function"]

@@ -22,6 +22,7 @@ from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import OptDictListArg
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,7 @@ class UserDecisionArgs(BaseModel):
     )
     title: str = Field(min_length=2, max_length=120, description="问题标题（用户可见）")
     message: str = Field(default="", max_length=2000, description="说明/正文（confirm/editor 草稿语境）")
-    options: Optional[list[dict[str, Any]]] = Field(
+    options: OptDictListArg = Field(
         default=None,
         description="select 的候选：[{display, value}]；display 用户可见，value 为稳定引用（如 ref:xxx）",
     )
@@ -89,7 +90,7 @@ def register_user_decision_tools(registry: ToolRegistry) -> None:
         kind: str,
         title: str,
         message: str = "",
-        options: Optional[list[dict[str, Any]]] = None,
+        options: OptDictListArg = None,
         prefill: str = "",
         placeholder: str = "",
         timeout_s: Optional[int] = None,

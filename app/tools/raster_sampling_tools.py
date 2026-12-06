@@ -21,6 +21,7 @@ from app.services.raster_sampling.contracts import RasterSamplingError
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictListArg
 from app.tools.upload_tools import _resolve_session_id
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,7 @@ class RasterSamplingPlanArgs(BaseModel):
     include_vertices: bool = True
     method: str = "source_pixel"
     name: str = ""
-    sources: List[Dict[str, Any]] = Field(default_factory=list)
+    sources: DictListArg = Field(default_factory=list)
     session_id: Optional[str] = None
 
 

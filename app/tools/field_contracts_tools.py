@@ -13,6 +13,7 @@
 from typing import Any, Dict, Optional
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictArg
 
 _MAX_FIELDS = 64
 _MAX_CROSS_RULES = 64
@@ -128,7 +129,7 @@ def register_field_contracts_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_field_contract_draft(
         ref_id: str,
-        document: Dict[str, Any],
+        document: DictArg,
         contract_id: Optional[str] = None,
         expected_revision: Optional[int] = None,
         session_id: Optional[str] = None,

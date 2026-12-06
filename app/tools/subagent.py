@@ -7,6 +7,7 @@ from typing import Optional
 from app.services.subagent import SubagentDispatcher
 from app.services.subagent_roles import SUBAGENT_ROLES, get_subagent_role
 from app.tools.registry import ToolRegistry
+from app.tools.strict_schema_types import OptDictListArg, OptStrListArg
 
 logger = logging.getLogger(__name__)
 
@@ -80,11 +81,11 @@ def register_subagent_tools(registry: ToolRegistry):
     async def spawn_subagent(
         task: str,
         role: Optional[str] = None,
-        domains: Optional[list[str]] = None,
-        extra_tools: Optional[list[str]] = None,
+        domains: OptStrListArg = None,
+        extra_tools: OptStrListArg = None,
         max_rounds: int = 10,
         session_id: Optional[str] = None,
-        parallel_tasks: Optional[list[dict]] = None,
+        parallel_tasks: OptDictListArg = None,
     ) -> dict:
         if not session_id:
             return {

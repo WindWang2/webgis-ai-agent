@@ -14,11 +14,12 @@ set_layer_status/update_layer_appearance/fly_to_location 等）；它解决的�
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictListArg
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ class WebgisMapOperationArgs(BaseModel):
     FinalizeDisplayArgs 同款处理）。
     """
 
-    effects: List[Dict[str, Any]] = Field(
+    effects: DictListArg = Field(
         ..., min_length=1, max_length=8,
         description="效果列表（≤8）；kind 词表与约束见工具描述",
     )
@@ -89,7 +90,7 @@ def register_map_operation_tools(registry: ToolRegistry) -> None:
         failure_modes=("invalid_args", "target_not_found", "superseded"),
     )
     async def webgis_map_operation(
-        effects: List[Dict[str, Any]],
+        effects: DictListArg,
         mode: str = "preview",
         operation_id: Optional[str] = None,
         expected_revision: Optional[int] = None,

@@ -12,12 +12,14 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import WithJsonSchema
 
 from app.services.raster_authoring.errors import error_payload
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictArg
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +30,7 @@ _MAX_TOOL_POINTS = 8
 class DescribeArgs(BaseModel):
     ref_id: str = Field(..., min_length=1, max_length=128,
                         description="已登记的 owner-scoped 数值栅格 ref id")
-    histogram_bands: Optional[List[int]] = Field(
+    histogram_bands: Annotated[Optional[List[int]], WithJsonSchema({"type": ["array", "null"], "items": {"type": "integer"}, "maxItems": 6})] = Field(
         None, max_length=6,
         description="只用于内部统计口径披露；回执不返回直方图桶")
 
@@ -37,7 +39,7 @@ class ApplyArgs(BaseModel):
     ref_id: str = Field(..., min_length=1, max_length=128)
     layer_id: str = Field(..., min_length=1, max_length=200,
                           description="目标 MapSpec 图层 id")
-    expression: Dict[str, Any] = Field(
+    expression: DictArg = Field(
         ..., description="raster_expression.v1：mode/bands/stretch/colormap/"
                          "opacity/resampling/classification")
     expected_revision: int = Field(..., ge=0, description="MapSpec CAS 基线")
@@ -46,10 +48,10 @@ class ApplyArgs(BaseModel):
 
 class ProbeArgs(BaseModel):
     ref_id: str = Field(..., min_length=1, max_length=128)
-    points: List[Any] = Field(..., min_length=1, max_length=8,
+    points: Annotated[List[Any], WithJsonSchema({"type": "array", "minItems": 1, "maxItems": 8})] = Field(..., min_length=1, max_length=8,
                               description="[[x,y],...] 或 [{x,y,id}]；最多 8 点")
     crs: str = Field("EPSG:4326", max_length=64)
-    bands: Optional[List[int]] = Field(None, max_length=8,
+    bands: Annotated[Optional[List[int]], WithJsonSchema({"type": ["array", "null"], "items": {"type": "integer"}, "maxItems": 8})] = Field(None, max_length=8,
                                        description="最多 8 个 1-based 波段")
     data_revision: Optional[str] = Field(
         None, max_length=128, description="绑定表达时的数据修订；过期返回 stale")

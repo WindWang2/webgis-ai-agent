@@ -18,6 +18,7 @@ from typing import Any, Dict, Optional
 from app.services.data_join_authoring import service
 from app.services.data_join_authoring.errors import DataJoinError
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import DictArg
 
 _MAX_PLAN_BLOB = 32 * 1024
 
@@ -69,7 +70,7 @@ def register_data_join_authoring_tools(registry: ToolRegistry) -> None:
         },
     )
     async def webgis_data_join_describe(
-        source: Dict[str, Any],
+        source: DictArg,
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not session_id:
@@ -110,7 +111,7 @@ def register_data_join_authoring_tools(registry: ToolRegistry) -> None:
         },
     )
     async def webgis_data_join_plan_upsert(
-        plan: Dict[str, Any],
+        plan: DictArg,
         plan_id: Optional[str] = None,
         expected_revision: Optional[int] = None,
         session_id: Optional[str] = None,

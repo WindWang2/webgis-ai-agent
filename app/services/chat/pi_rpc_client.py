@@ -101,6 +101,24 @@ def pi_rpc_entry_candidates(vendor_dir: Path | None = None) -> tuple[Path, ...]:
     return (base / "bundle" / "rpc-entry.js", base / "rpc-entry.js")
 
 
+def _strict_compat_overrides() -> dict:
+    """provider strict 上送的 compat 合并键（GOAL-20261205-P4，ADR-0328）。
+
+    薄委托到 ``model_runtime.strict_compat``（能力表 + PI_PROVIDER_STRICT_TOOLS
+    kill-switch 的唯一 vendor 通道挂点）；延迟 import —— 本模块可在 app
+    上下文外被测试加载，strict_compat 的重依赖不得阻断 spawn 面。
+    """
+    try:
+        from app.services.chat.model_runtime.strict_compat import (
+            strict_compat_overrides,
+        )
+
+        return strict_compat_overrides()
+    except Exception:  # noqa: BLE001 — 投影增值，绝不阻断 spawn
+        logger.debug("[PiRpcClient] strict compat projection unavailable", exc_info=True)
+        return {}
+
+
 def models_json_entry_with_window(mid: str) -> dict:
     """spawn ``models.json`` 条目 + descriptor 确证 contextWindow（WP3）。
 
@@ -957,9 +975,17 @@ class PiRpcClient:
                                 "baseUrl": llm_base.rstrip("/"),
                                 "api": "openai-completions",
                                 "apiKey": "$OPENAI_API_KEY",
+                                # strict 上送（GOAL-20261205-P4 WP1，ADR-0328）：
+                                # 能力表 + PI_PROVIDER_STRICT_TOOLS 开关的唯一
+                                # vendor 通道挂点 —— 启用时合并
+                                # {"supportsStrictMode": True}（vendor
+                                # openai-completions 请求构建期随之为每个工具
+                                # 解析 strict；prefer 模式下谓词不过静默回
+                                # false）；关闭时合并空 dict（字节面同今日）。
                                 "compat": {
                                     "supportsDeveloperRole": False,
                                     "supportsReasoningEffort": False,
+                                    **_strict_compat_overrides(),
                                 },
                                 "models": _model_entries,
                             }

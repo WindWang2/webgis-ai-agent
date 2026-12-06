@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 from app.services.data_fusion_authoring import service
 from app.services.data_fusion_authoring.errors import DataFusionError
 from app.tools.registry import ToolRegistry, tool
+from app.tools.strict_schema_types import BareListArg, DictArg, OptDictArg
 
 _MAX_PLAN_BLOB = 32 * 1024
 
@@ -69,7 +70,7 @@ def register_data_fusion_authoring_tools(registry: ToolRegistry) -> None:
         },
     )
     async def webgis_data_fusion_describe_sources(
-        sources: list,
+        sources: BareListArg,
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not session_id:
@@ -111,7 +112,7 @@ def register_data_fusion_authoring_tools(registry: ToolRegistry) -> None:
         },
     )
     async def webgis_data_fusion_plan_upsert(
-        plan: Dict[str, Any],
+        plan: DictArg,
         plan_id: Optional[str] = None,
         expected_revision: Optional[int] = None,
         session_id: Optional[str] = None,
@@ -378,7 +379,7 @@ def register_data_fusion_authoring_tools(registry: ToolRegistry) -> None:
         pair_key: str,
         action: str,
         expected_revision: int = 0,
-        field_values: Optional[Dict[str, Any]] = None,
+        field_values: OptDictArg = None,
         geometry_side: Optional[str] = None,
         note: Optional[str] = None,
         session_id: Optional[str] = None,
