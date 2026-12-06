@@ -41,10 +41,17 @@ def test_postgis_adapter_interface():
         pytest.skip("real-services lane: DATABASE_URL 未指向 Postgres")
     # ConnectionProfile 会把 DSN 解析进结构化字段（审计 C2 配套）——
     # describe 若连接失败将诚实抛 SourceUnreachableError，不再伪造 descriptor。
+    # allow_private=True：real-services lane 的目标是 runner 本机 service
+    # container（localhost:5432），是可信私网测试目标；默认 False 的 SSRF
+    # 生产策略不变（tests/unit/test_data_fabric_security*.py 的
+    # 「默认拒绝 + allow_private 不放过云元数据」用例原样守护）。data fabric
+    # 无 env 级放行开关（allow_private 是 per-profile 字段，schema 默认
+    # False），故在测试单点显式放行，而非改 workflow env 或全局策略。
     profile = ConnectionProfile(
         source_type="postgis",
         endpoint_url=dsn,
         name="test_postgis",
+        allow_private=True,
     )
     adapter = PostGISAdapter(profile)
     assert isinstance(adapter.capabilities(), list)

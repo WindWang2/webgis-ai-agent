@@ -586,6 +586,31 @@ SEED_COMPONENT_TEMPLATES: List[ComponentTemplate] = [
         supported_outputs=["interactive", "png", "pdf", "svg"],
         tags=["scene3d", "profile", "g3d05"],
     ),
+    # ── G46：联合探索图表（exploration_chart_panel）变体模板 ─────────
+    # descriptor（component_registry.py）声明 default/category/range 三变体；
+    # options（viewId/chartId/field/kind/源锚）由 service 写入端实时承载，
+    # 模板只登记变体与输出面，不预置业务 options。
+    ComponentTemplate(
+        id="exploration-chart-panel/default", component_type="exploration_chart_panel",
+        category="analysis.chart_panel",
+        name="Default Exploration Chart", variant="default", priority=10,
+        supported_outputs=["interactive", "png", "pdf"],
+        tags=["g46"],
+    ),
+    ComponentTemplate(
+        id="exploration-chart-panel/category", component_type="exploration_chart_panel",
+        category="analysis.chart_panel",
+        name="Category Condition Chart", variant="category", priority=20,
+        supported_outputs=["interactive", "png", "pdf"],
+        tags=["g46"],
+    ),
+    ComponentTemplate(
+        id="exploration-chart-panel/range", component_type="exploration_chart_panel",
+        category="analysis.chart_panel",
+        name="Range Condition Chart", variant="range", priority=30,
+        supported_outputs=["interactive", "png", "pdf"],
+        tags=["g46"],
+    ),
 ]
 # ── V4：图表 kind preset 模板（chart_kinds 词表；violin planned 不设）──
 _CHART_KIND_TEMPLATES = [

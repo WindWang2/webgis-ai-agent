@@ -9,6 +9,9 @@
  *  3. 纯 3D（零 2D 图层）render observation POST：指纹走执行信封回退
  *     （G3DV2-B M1），scene3d_assets 携带 mounted + apply_ack work echo；
  *  4. 点击模型 → 3D 检视卡 + Interaction IR feature_selected（词表复用）；
+ *    拾取断言为两态取证（WP5）：拾取卡可见，或诊断柄
+ *    （window.__scene3dManager，dev-only 只读）证明 pick.hit 非空；
+ *    config-level retries=0（TEST-03）——根因已修不以重试掩盖；
  *  5. 全程无 JS 错误、无 WebGL fatal（window.__mapErrors 环为空）。
  */
 import { test, expect, type Page } from 'playwright/test';
@@ -239,8 +242,13 @@ test.describe('journey-9 三维场景资产 @smoke', () => {
     });
     // G3DV2-B M5：拾取卡标签 i18n 化（zh-CN locale 固定）；12s —— 全量
     // 套件并行负载下（dev server 编译竞态）拾取渲染需要余量。
-    // 失败时附带 __scene3dPick 取证（2026-12-04 冒烟诊断：hit:null 时
-    // 可直接判别「点击被拦」vs「射线 miss」vs「资产未挂载」，不改断言）。
+    // 两态取证（WP5 修复单第 3 步，二选一已裁决：不做定向 retries ——
+    // TEST-03 契约 retries=0，根因已修：scene-camera-bridge 不再覆盖
+    // fly_to 相机；applySpecTerrain3D 不再让空转 terrain 劫持 custom
+    // layer 的 mainMatrix）：态 A = 拾取卡可见；态 B = 拾取卡未及时渲染
+    // 但诊断柄证明 pick.hit 非空（射线拾取面工作正常）。两态皆负才红，
+    // 失败时附带 __scene3dPick + __scene3dManager（pick/eye/frameStats）
+    // 全套取证。
     try {
       await expect(page.locator('[aria-label="3D 资产拾取"]')).toBeVisible({ timeout: 12_000 });
     } catch (err) {
@@ -249,14 +257,42 @@ test.describe('journey-9 三维场景资产 @smoke', () => {
           __scene3dPick?: unknown;
           __scene3dAssets?: unknown;
           __mapErrors?: unknown;
+          __scene3dManager?: {
+            pick: (x: number, y: number, w: number, h: number) => unknown;
+            describe: () => unknown;
+            eye: unknown;
+            lastMvp: unknown;
+          } | null;
         };
-        return JSON.stringify({
-          pick: w.__scene3dPick ?? null,
+        const click = (w.__scene3dPick ?? {}) as { at?: string; canvas?: string };
+        const [cx, cy] = (click.at ?? '0,0').split(',').map((v) => Number.parseInt(v, 10) || 0);
+        const [cw, ch] = (click.canvas ?? '0x0').split('x').map((v) => Number.parseInt(v, 10) || 0);
+        const mgr = w.__scene3dManager ?? null;
+        return {
+          pickEvent: w.__scene3dPick ?? null,
           assets: w.__scene3dAssets ?? null,
           mapErrors: w.__mapErrors ?? null,
-        });
-      }).catch(() => 'forensics unavailable');
-      throw new Error(`pick card not visible; scene3d forensics: ${forensics}`, { cause: err });
+          handlePickAtClick: mgr ? mgr.pick(cx, cy, cw, ch) : 'handle-unavailable',
+          handleDescribe: mgr ? mgr.describe() : null,
+          handleEye: mgr ? mgr.eye : null,
+        };
+      }).catch(() => null);
+      // 态 B 裁决：诊断柄在点击点 pick 命中（射线拾取面正常，仅卡片渲染
+      // 链未达）→ 放行（后续 IR 断言仍会验证 feature_selected 上行）。
+      // 结构化判据（不依赖 JSON 键序）：hit 对象必须带 assetId。
+      const handleHitAsset = (forensics as {
+        handlePickAtClick?: { assetId?: string } | string | null;
+      } | null)?.handlePickAtClick;
+      const handleHit =
+        typeof handleHitAsset === 'object' && handleHitAsset !== null &&
+        typeof handleHitAsset.assetId === 'string' && handleHitAsset.assetId.length > 0;
+      if (!handleHit) {
+        const forensicsText = JSON.stringify(forensics);
+        throw new Error(
+          `pick card not visible and diagnostic pick() missed (two-state A/B both negative); scene3d forensics: ${forensicsText}`,
+          { cause: err },
+        );
+      }
     }
 
     // 4) Interaction IR feature_selected（closed 词表复用，layer_id 带

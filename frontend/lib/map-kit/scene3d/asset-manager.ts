@@ -155,6 +155,20 @@ export function getScene3dManager(map: object): Scene3DManager {
   if (!m) {
     m = new Scene3DManager(map as MapLike);
     managers.set(map, m);
+    // dev-only 诊断柄（__scene3dAssets/__scene3dPick/__mapErrors 同款纪律：
+    // 生产零暴露、journey/诊断消费）。只读面 —— describe/pick/lastMvp/
+    // budgetUsage 都是观察操作，无任何写入口；journey 据此断言 pick() 射线
+    // 与 lastMvp 相机一致性（GOAL-20261205-P2 WP5 修复单第 1 步）。
+    if (process.env.NODE_ENV !== 'production' && typeof window !== 'undefined') {
+      (window as unknown as { __scene3dManager?: unknown }).__scene3dManager = {
+        describe: () => m!.describe(),
+        pick: (px: number, py: number, w: number, h: number) => m!.pick(px, py, w, h),
+        get lastMvp() { return m!.latestMvpSnapshot(); },
+        get eye() { return m!.eyeSnapshot(); },
+        frameStats: () => m!.frameStatsSnapshot(),
+        budgetUsage: () => m!.budgetUsage(),
+      };
+    }
   }
   return m;
 }
@@ -184,6 +198,8 @@ export class Scene3DManager {
   private presentations = new Map<string, MountedAsset['presentation']>();
   private sessionId: string | null | undefined;
   private moveHandler: (() => void) | null = null;
+  /** 相机动画收敛（moveend/rotateend/pitchend）后补帧的 handler。 */
+  private settleHandler: (() => void) | null = null;
   private disposed = false;
   /** 跨资产累计资源预算（G3DV2-B M3）。 */
   private readonly ledger: SceneResourceBudgetLedger;
@@ -191,6 +207,13 @@ export class Scene3DManager {
   private globalInFlight = 0;
   /** WebGL context lost 中（M4）：停调度，等待 restored / map 重建。 */
   private contextLost = false;
+  /** 诊断柄读面：custom layer onFrame 计数与首/末帧时间（dev 观察）。 */
+  private frameStats: {
+    count: number; firstAt: number; lastAt: number;
+    lastCamera: { lng: number; lat: number; zoom: number; pitch: number; bearing: number } | null;
+  } = { count: 0, firstAt: 0, lastAt: 0, lastCamera: null };
+  /** 诊断柄读面：settle 事件与补帧请求计数（dev 观察）。 */
+  private settleStats = { settleEvents: 0, repaintRequests: 0 };
 
   constructor(
     private readonly map: MapLike,
@@ -286,6 +309,19 @@ export class Scene3DManager {
       this.map.on?.('move', this.moveHandler);
       this.map.on?.('rotate', this.moveHandler);
       this.map.on?.('pitch', this.moveHandler);
+      // 相机动画收敛后补一帧（WP5 根因修复）：慢渲染环境（软件 GL / CI，
+      // 实测 ~570ms/帧）下动画期间 custom layer 的帧停在中间相机 —— 地图
+      // 空闲后不再重绘，lastMvp 永久滞后（拾取射线与可见几何同指过期
+      // 相机：j9「hit:null + 模型不可见」）。moveend/rotateend/pitchend
+      // 各请求一次重绘，保证最后一帧按最终相机渲染（幂等，快机无害）。
+      this.settleHandler = () => {
+        this.settleStats.settleEvents += 1;
+        this.map.triggerRepaint?.();
+        this.settleStats.repaintRequests += 1;
+      };
+      this.map.on?.('moveend', this.settleHandler);
+      this.map.on?.('rotateend', this.settleHandler);
+      this.map.on?.('pitchend', this.settleHandler);
     } else if (this.mounted.size === 0 && this.moveHandler) {
       this.detachMoveHandler();
     }
@@ -417,6 +453,12 @@ export class Scene3DManager {
     this.map.off?.('rotate', this.moveHandler);
     this.map.off?.('pitch', this.moveHandler);
     this.moveHandler = null;
+    if (this.settleHandler) {
+      this.map.off?.('moveend', this.settleHandler);
+      this.map.off?.('rotateend', this.settleHandler);
+      this.map.off?.('pitchend', this.settleHandler);
+      this.settleHandler = null;
+    }
   }
 
   private unmountAsset(assetId: string): void {
@@ -548,6 +590,10 @@ export class Scene3DManager {
         onFrame: (mvp) => {
           if (mounted.generation !== generation) return;
           mounted.lastMvp = Array.from(mvp as ArrayLike<number>) as Mat4;
+          this.frameStats.count += 1;
+          this.frameStats.lastAt = Date.now();
+          if (this.frameStats.firstAt === 0) this.frameStats.firstAt = this.frameStats.lastAt;
+          this.frameStats.lastCamera = this.cameraSnapshot();
         },
       },
       onRenderError: () => {
@@ -989,6 +1035,47 @@ export class Scene3DManager {
       if (asset.lastMvp) return asset.lastMvp;
     }
     return null;
+  }
+
+  /** 诊断柄读面：rayFromPixel 实际使用的 lastMvp 快照（只读）。 */
+  latestMvpSnapshot(): Mat4 | null {
+    return this.latestMvp();
+  }
+
+  /** 诊断柄读面：从 lastMvp 反解的眼位（与 pick/rayFromPixel 同一套数学）。 */
+  eyeSnapshot(): WorldCoord | null {
+    return this.eyeFromMvp(this.latestMvp());
+  }
+
+  /** 诊断柄读面：custom layer 帧统计快照（只读）。 */
+  frameStatsSnapshot(): {
+    count: number; firstAt: number; lastAt: number;
+    lastCamera: { lng: number; lat: number; zoom: number; pitch: number; bearing: number } | null;
+    settleEvents: number; repaintRequests: number;
+  } {
+    return { ...this.frameStats, lastCamera: this.frameStats.lastCamera ? { ...this.frameStats.lastCamera } : null, ...this.settleStats };
+  }
+
+  /** 诊断辅助：读当前 map 相机快照（无写面）。 */
+  private cameraSnapshot(): { lng: number; lat: number; zoom: number; pitch: number; bearing: number } | null {
+    const m = this.map as unknown as {
+      getCenter?: () => { lng: number; lat: number } | null;
+      getZoom?: () => number;
+      getPitch?: () => number;
+      getBearing?: () => number;
+    };
+    try {
+      const c = m.getCenter?.();
+      if (!c) return null;
+      return {
+        lng: c.lng, lat: c.lat,
+        zoom: m.getZoom?.() ?? -1,
+        pitch: m.getPitch?.() ?? -1,
+        bearing: m.getBearing?.() ?? -1,
+      };
+    } catch {
+      return null;
+    }
   }
 }
 

@@ -36,4 +36,4 @@
 - 字段契约闸 + compat 闸：**16 passed**
 - ruff（0.17.6）：**All checks passed**
 - `pnpm run typecheck`：**退出码 0**
-- 守卫 oracle：`file:///`（三斜线形态）在 docs+planning **0 命中**；本 planning 目录亦 0 命中
+- 守卫 oracle：file 协议绝对链接（file 冒号 + 三条斜线形态）在 docs+planning **0 命中**；本 planning 目录亦 0 命中

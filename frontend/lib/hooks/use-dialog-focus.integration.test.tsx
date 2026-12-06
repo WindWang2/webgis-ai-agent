@@ -40,6 +40,25 @@ describe('dialog keyboard integration', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it('delayed initial focus does not steal focus from an in-container element', () => {
+    // 回归（delivery-dialog precision 卡空 flake 根因）：open 后 50ms 的
+    // 延迟初始聚焦若无条件执行，会把用户已放进容器内的焦点（如正在打字
+    // 的输入框）拽到首个可 Tab 元素 —— 键盘事件自此落空。焦点已进容器
+    // 时必须放弃初始聚焦。
+    vi.useFakeTimers();
+    try {
+      render(<Dialog onClose={vi.fn()} />);
+      const input = screen.getByRole('searchbox');
+      input.focus();
+      expect(input).toHaveFocus();
+      act(() => { vi.advanceTimersByTime(50); });
+      // 焦点未被 50ms 定时器拽走（仍停在容器内的输入框，而非 Last 按钮）。
+      expect(input).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('only closes the most recently opened modal', () => {
     const first = vi.fn();
     const second = vi.fn();

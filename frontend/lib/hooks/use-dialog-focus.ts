@@ -36,6 +36,11 @@ export function useDialogFocus({
     const t = setTimeout(() => {
       const container = containerRef.current;
       if (!container) return;
+      // 焦点已在容器内（用户先于本定时器开始交互 —— 如已点进输入框打字）
+      // 时不得抢焦点：50ms 延迟聚焦若无条件执行，会在用户输入中途把焦点
+      // 拽到首个可 Tab 元素，键盘事件落空（delivery-dialog precision 输入
+      // 「value 卡空」vitest/e2e flake 的根因）。
+      if (container.contains(document.activeElement)) return;
       const target = initialFocusSelector
         ? container.querySelector<HTMLElement>(initialFocusSelector)
         : null;

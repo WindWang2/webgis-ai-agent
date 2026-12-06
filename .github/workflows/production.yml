@@ -326,14 +326,18 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
 
-      - name: Install CJK fonts for vector PDF
+      - name: Install CJK fonts + raster/PDF/GDAL CLI tools
         # WeasyPrint/Pango resolve CJK via fontconfig. Without Noto CJK,
         # publication PDFs emit .notdef glyphs and pypdf cannot extract
         # 标题/图例 text (Backend historically ran unmarked cartography PDF
         # tests; cartography-smoke owns the marked set).
+        # librsvg2-bin/poppler-utils/gdal-bin：temporal_media（rsvg-convert
+        # 服务端栅格化）、flow_publication_formats（pdftotext/pdftoppm）、
+        # project_exchange roundtrip（ogrinfo）与 g41 publication readback
+        # 的二进制依赖 —— 分片是穷举文件发现，这些套件落在 test-backend。
         run: |
           sudo apt-get update
-          sudo apt-get install -y fonts-noto-cjk
+          sudo apt-get install -y fonts-noto-cjk librsvg2-bin poppler-utils gdal-bin
           fc-cache -f
 
       - name: Install Dependencies
@@ -830,10 +834,12 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
 
-      - name: Install CJK fonts for vector PDF
+      - name: Install CJK fonts + raster/PDF/GDAL CLI tools
+        # 与 test-backend 同口径：cartography/perf 矩阵里的
+        # test_frame_product_export_artifacts 等需要 rsvg-convert/pdftoppm。
         run: |
           sudo apt-get update
-          sudo apt-get install -y fonts-noto-cjk
+          sudo apt-get install -y fonts-noto-cjk librsvg2-bin poppler-utils gdal-bin
           fc-cache -f
 
       - name: Install Dependencies
@@ -969,10 +975,12 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
-      - name: Install CJK fonts for vector PDF
+      - name: Install CJK fonts + raster/PDF/GDAL CLI tools
+        # 与 test-backend 同口径：cartography/perf 矩阵里的
+        # test_frame_product_export_artifacts 等需要 rsvg-convert/pdftoppm。
         run: |
           sudo apt-get update
-          sudo apt-get install -y fonts-noto-cjk
+          sudo apt-get install -y fonts-noto-cjk librsvg2-bin poppler-utils gdal-bin
           fc-cache -f
       - run: pip install -c requirements.lock -r requirements-dev.txt
       - name: Set Environment Variables
@@ -1022,6 +1030,13 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
+      - name: Install CJK fonts + raster/PDF/GDAL CLI tools
+        # 与 test-backend 同款二进制依赖（本 job 以相同 marker 排除跑全量
+        # tests 树，temporal_media/project_exchange 等套件同样落在这里）。
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk librsvg2-bin poppler-utils gdal-bin
+          fc-cache -f
       - run: pip install -c requirements.lock -r requirements-dev.txt psycopg2-binary
       - name: Set Environment Variables
         run: |

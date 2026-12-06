@@ -32,7 +32,12 @@ def api_app(media_env, monkeypatch):
         return None
 
     async def fake_user():
-        return {"user_id": "user-g35", "role": "user"}
+        # editor：/temporal-media/plan 在 endpoint-scope-matrix 登记
+        # gis:write（GOAL-20261130-05 收紧后由 _DeclaredWriteScopeMiddleware
+        # 强制）；未知角色按 viewer 最小集回落会被 403 INSUFFICIENT_SCOPE
+        # 拦在路由外 —— 本文件测的是 HTTP 接线与 typed 错误，不是 viewer
+        # 拒权（owner 边界由 test_owner_scope_* 用 media_env 另测）。
+        return {"user_id": "user-g35", "role": "editor"}
 
     async def fake_token():
         return None
