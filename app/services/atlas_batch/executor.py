@@ -654,8 +654,8 @@ def execute_atlas_job(
             _member_paper = next(
                 (p.paper for p in plan.ir.pages if not p.cover), None)
             result["index_map_source"] = {
-                "mode": ("corridor" if getattr(_sheet_plan, "total_length_m",
-                                               None) is not None else "grid"),
+                "mode": ("corridor" if getattr(_sheet_plan, "plan_kind",
+                                               "grid") == "corridor" else "grid"),
                 "rows": int(_sheet_plan.rows),
                 "cols": int(_sheet_plan.cols),
                 "scale": int(_sheet_plan.scale),

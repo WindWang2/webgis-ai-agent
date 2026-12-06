@@ -224,6 +224,9 @@ def _grid_summary_for_response(atlas_policy: Dict[str, Any]) -> Optional[Dict[st
     调用时机在 dry-run 成功之后：planner 已用同参跑过同一次纯函数规划
     （确定性、毫秒级），此处重放只取摘要 —— 拒绝码不可达（同类请求已在
     dry-run typed 400），不吞异常面。走廊摘要附加 total_length_m。
+    **编辑重放**（ADR-0330 review P2-1）：``grid_edits`` 在场时摘要反映
+    编辑后计划（与 planner 同一 ``apply_grid_edits`` —— 单一事实源，
+    dry-run 已 typed 验证过同序列，此处不可达拒绝）。
     """
     gs = atlas_policy.get("grid_sheeting")
     corridor = atlas_policy.get("corridor_sheeting")
@@ -248,18 +251,22 @@ def _grid_summary_for_response(atlas_policy: Dict[str, Any]) -> Optional[Dict[st
             "scale": plan.scale,
             "total_length_m": plan.total_length_m,
         }
-    from app.services.atlas_batch.grid_sheeting import (
-        GridSheetingRequest,
-        plan_grid_sheets,
-    )
+    from app.services.atlas_batch.grid_sheeting import GridSheetingRequest
+    from app.services.atlas_batch.grid_sheeting import enabled_sheet_count
+    from app.services.atlas_batch.planner import apply_grid_edits
+    from app.services.atlas_batch.grid_sheeting import plan_grid_sheets
 
     req = GridSheetingRequest.model_validate(gs)
-    plan = plan_grid_sheets(req, max_sheets=cap)
+    plan = apply_grid_edits(
+        plan_grid_sheets(req, max_sheets=cap),
+        atlas_policy.get("grid_edits"), cap=cap)
     return {
         "mode": "grid",
         "rows": plan.rows,
         "cols": plan.cols,
-        "sheet_count": plan.sheet_count,
+        # 生效口径：sheet_count = 启用格数（未编辑计划 == len(sheets)；编辑
+        # 后计划剔除禁用格 —— 与成员页数一致，review P2-1）。
+        "sheet_count": enabled_sheet_count(plan),
         "projection": plan.projection,
         "scale": plan.scale,
     }

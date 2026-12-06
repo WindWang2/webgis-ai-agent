@@ -370,6 +370,11 @@ export function GridSheetingForm() {
     }
     if (nextId) {
       event.preventDefault();
+      const grid = event.currentTarget.closest('[role="listbox"]');
+      const nextEl = grid?.querySelector<HTMLElement>(
+        `[data-sheet-id="${nextId}"]`,
+      );
+      nextEl?.focus();
       setFocusedId(nextId);
       return;
     }
@@ -554,7 +559,8 @@ export function GridSheetingForm() {
       {preview && !corridorMode && gridRows > 0 && (
         <div className="space-y-2 rounded-md border border-edge-subtle bg-surface-sunken p-2.5" data-testid="grid-editor">
           <div
-            role="grid"
+            role="listbox"
+            aria-multiselectable="true"
             aria-label={t('editor.gridAria')}
             data-testid="grid-editor-cells"
             className="grid gap-1"
@@ -582,7 +588,7 @@ export function GridSheetingForm() {
                 <button
                   key={id}
                   type="button"
-                  role="gridcell"
+                  role="option"
                   data-testid="grid-editor-cell"
                   data-sheet-id={id}
                   aria-selected={selected}

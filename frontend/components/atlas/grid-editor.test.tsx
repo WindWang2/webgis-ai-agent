@@ -131,16 +131,17 @@ describe('网格图幅编辑器（ADR-0330）', () => {
     expect(cell('A-02')).toHaveAttribute('aria-selected', 'false');
   });
 
-  it('方向键移动焦点（roving tabindex）+ Enter 选中', async () => {
-    const user = await renderWithPreview();
+  it('方向键移动真实 DOM 焦点（roving tabindex）+ Enter 选中', async () => {
+    await renderWithPreview();
     cell('A-01').focus();
+    expect(document.activeElement).toBe(cell('A-01'));
     fireEvent.keyDown(cell('A-01'), { key: 'ArrowRight' });
-    await user.tab();
-    fireEvent.keyDown(cell('A-01'), { key: 'ArrowRight' });
-    // roving：A-02 成为焦点格（tabIndex 0）
+    // roving：焦点真实移动到 A-02（review P2-2 —— 只改 tabIndex 不挪焦点
+    // 会让浏览器焦点留在已变 -1 的原格，连续方向键卡死）
     await waitFor(() => {
-      expect(cell('A-02')).toHaveAttribute('tabindex', '0');
+      expect(document.activeElement).toBe(cell('A-02'));
     });
+    expect(cell('A-02')).toHaveAttribute('tabindex', '0');
     fireEvent.keyDown(cell('A-02'), { key: 'Enter' });
     expect(cell('A-02')).toHaveAttribute('aria-selected', 'true');
   });

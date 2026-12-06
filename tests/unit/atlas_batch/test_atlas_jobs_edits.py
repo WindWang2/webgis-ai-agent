@@ -41,13 +41,19 @@ def _data(resp) -> dict:
 
 
 def test_grid_edits_disable_reflects_in_plan(api_env, spec_store):
-    """合法编辑：禁用 B-02 → 页计划 = 封面 + 5 启用格（原 7）。"""
+    """合法编辑：禁用 B-02 → 页计划 = 封面 + 5 启用格（原 7）。
+
+    review P2-1：grid_summary 摘要同样反映编辑后计划（生效幅数 5，
+    非 disabled 前的 6）—— 摘要与 planner 共用 apply_grid_edits。
+    """
     resp = api_env["client"].post("/api/v1/atlas/jobs", json=_edits_body(
         {"kind": "disable_cell", "id": "B-02"}))
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["success"] is True
     assert data["plan"]["page_count"] == 6  # 封面 + 5 启用格（原 1+6=7）
+    gs = data["grid_summary"]
+    assert gs["sheet_count"] == 5  # 生效幅数（剔除禁用格）
 
 
 def test_grid_edits_merge_reflects_in_plan(api_env, spec_store):

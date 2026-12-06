@@ -116,6 +116,10 @@ class GridSheetingPlan(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
+    plan_kind: Literal["grid", "corridor"] = "grid"
+    """计划形态显式标记（ADR-0330 review P3-5：走廊/网格的鸭子类型分派
+    用本字段，不用结构探针 —— 结构将来演化时不静默翻分支）。"""
+
     projection: str
     """proj4/CRS 描述（审计与 manifest 披露用）。"""
     rows: int = Field(ge=1, le=MAX_ATLAS_PAGES)
@@ -390,10 +394,12 @@ def union_covers_request(plan: GridSheetingPlan) -> bool:
     投影面：sheets 的 projected_bounds min/max ⊇ 请求 bbox 4 角的投影
     extent；WGS84 面：sheets 的 bounds min/max ⊇ 请求 bbox（反投影 bbox
     过覆盖使该判据保守成立 —— 报告的是「至少覆盖」，符合门语义）。
-    **禁用格过滤**（ADR-0330）：disabled 格不参与包络 —— 内部单格禁用
-    包络不变（覆盖如实通过，洞由 disabled 披露 + 索引页灰显诚实呈现）；
-    整条边行/列禁用则包络收缩 → 覆盖判据 fail-closed 打回（该区域确实
-    不再出图，绝不假绿）。
+    **禁用格过滤**（ADR-0330）：disabled 格不参与包络 —— 这是**包络级
+    保守判据**：≥2×≥2 网格禁用任意单格（含角/边格）包络均不变 → 覆盖
+    判据通过、真实洞由 ``disabled`` 标志 + QA ``disabled_sheet_count``
+    如实披露（索引页灰显）；仅当整条边行/列禁用使包络收缩时判据才
+    fail-closed 打回。禁用洞的逐格级覆盖复核不在本函数语义内（保守披露
+    而非假绿 —— 洞的区域确实不出页，成员页集合与计划一致由门 6 另证）。
     空 sheets（防御：``plan_grid_sheets`` 不可达，rows/cols ≥1）→ False
     —— 覆盖判据 fail-closed，绝不抛裸异常炸 QA。
     """
@@ -670,9 +676,15 @@ def _op_split(plan: GridSheetingPlan, op: GridPlanEditOp) -> GridSheetingPlan:
     second_id = f"{base}-2"[:16]
     taken = {s.sheet_id for s in plan.sheets}
     n = 2
-    while second_id in taken:
-        second_id = f"{base}-{n + 1}"[:16]
+    # 后缀探测有界（review P3-4）：截断塌缩时 typed 拒绝，绝不无界 while
+    while second_id in taken and n < 64:
         n += 1
+        second_id = f"{base}-{n}"[:16]
+    if second_id in taken:
+        raise MapSpecSchemaError(
+            "grid_edit_invalid",
+            f"split_cell 无法为新子格分配唯一 id（{base}-n 全被占用）"
+            "——请先重命名父格再拆分")
     first = _edited_sheet(plan, target, projected_bounds=first_b)
     second = _edited_sheet(
         plan, target, projected_bounds=second_b, sheet_id=second_id)

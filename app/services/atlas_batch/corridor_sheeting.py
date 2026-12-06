@@ -43,7 +43,7 @@ atlas_batch.grid_sheeting.GridSheet`，row=0、col=里程序号、邻接=前后�
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -103,6 +103,9 @@ class CorridorSheetingPlan(BaseModel):
     """走廊分幅计划（与 :class:`GridSheetingPlan` 鸭子类型同构；确定性）。"""
 
     model_config = ConfigDict(frozen=True)
+
+    plan_kind: Literal["grid", "corridor"] = "corridor"
+    """计划形态显式标记（review P3-5；分派语义见 GridSheetingPlan）。"""
 
     projection: str
     rows: int = Field(ge=1, le=1)
@@ -265,6 +268,12 @@ def plan_corridor_sheets(
     _validate_line(coords)
     geod = _geod()
     seg_azimuths, seg_lengths = _segment_azimuths(geod, coords)
+    # 相邻重复点（零长段）：is_simple 容忍重复顶点，但 Geod.inv 对零长段
+    # 的方位角不可用（NaN 污染 bearing_deg/插值）——逐段 typed 拒绝。
+    if any(seg <= 1e-9 for seg in seg_lengths):
+        raise MapSpecSchemaError(
+            "corridor_invalid_line",
+            "中心线含零长段（相邻折点重复）：请去重后重试")
     total_m = _rz(math.fsum(seg_lengths), 3)
     if total_m <= 1e-6:
         raise MapSpecSchemaError(

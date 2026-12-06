@@ -262,6 +262,34 @@ def _page_feature_count(effective_doc: Dict[str, Any], layer_id: str) -> int:
     return sum(len(v) for v in _inline_feature_collections(effective_doc).values())
 
 
+def apply_grid_edits(plan: Any, edits: Any, *, cap: Optional[int] = None) -> Any:
+    """编辑操作序列重放（planner 与 REST 摘要共用；ADR-0330 review P2-1）。
+
+    逐条 ``GridPlanEditOp`` 校验 + ``edit_grid_plan`` 纯函数重放；拒绝码
+    typed 透传。``cap``：重放后启用格数帽（超帽 typed ``grid_too_many_sheets``
+    ——截断破坏覆盖，拒绝式）。
+    """
+    from app.services.atlas_batch.grid_sheeting import GridPlanEditOp
+
+    for _op_raw in (edits or []):
+        if not isinstance(_op_raw, dict):
+            raise MapSpecSchemaError(
+                "grid_edit_invalid",
+                f"grid_edits 成员必须是对象，得到 {type(_op_raw).__name__}")
+        try:
+            _op = GridPlanEditOp.model_validate(_op_raw)
+        except Exception as ex:  # noqa: BLE001 — 校验面 → typed
+            raise MapSpecSchemaError(
+                "grid_edit_invalid",
+                f"grid_edits 操作非法: {str(ex)[:200]}") from ex
+        plan = edit_grid_plan(plan, _op)
+    if cap is not None and enabled_sheet_count(plan) > cap:
+        raise MapSpecSchemaError(
+            "grid_too_many_sheets",
+            f"编辑后启用格 {enabled_sheet_count(plan)} 幅超成员页预算 {cap}")
+    return plan
+
+
 def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPlan:
     """AtlasJobSpec + MapSpec 文档 → :class:`AtlasPlan`（typed 失败）。"""
     if not isinstance(document, dict):
@@ -323,29 +351,11 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
         sheet_plan = plan_grid_sheets(
             _grid_req, max_sheets=min(spec.atlas.page_budget, MAX_ATLAS_PAGES))
         # P3 ADR-0330：编辑操作序列依序重放（纯函数、确定性；拒绝码
-        # typed 透传 —— REST/dry-run/执行面同一拒绝词表）。
-        _edits = getattr(spec.atlas, "grid_edits", None) or []
-        if _edits:
-            from app.services.atlas_batch.grid_sheeting import GridPlanEditOp
-
-            for _op_raw in _edits:
-                if not isinstance(_op_raw, dict):
-                    raise MapSpecSchemaError(
-                        "grid_edit_invalid",
-                        f"grid_edits 成员必须是对象，得到 {type(_op_raw).__name__}")
-                try:
-                    _op = GridPlanEditOp.model_validate(_op_raw)
-                except Exception as ex:  # noqa: BLE001 — 校验面 → typed
-                    raise MapSpecSchemaError(
-                        "grid_edit_invalid",
-                        f"grid_edits 操作非法: {str(ex)[:200]}") from ex
-                sheet_plan = edit_grid_plan(sheet_plan, _op)
-            if enabled_sheet_count(sheet_plan) > \
-                    min(spec.atlas.page_budget, MAX_ATLAS_PAGES):
-                raise MapSpecSchemaError(
-                    "grid_too_many_sheets",
-                    f"编辑后启用格 {enabled_sheet_count(sheet_plan)} 幅超成员页预算"
-                    f" {min(spec.atlas.page_budget, MAX_ATLAS_PAGES)}")
+        # typed 透传 —— REST/dry-run/执行面同一拒绝词表；review P2-1 起
+        # 与 REST 摘要共用同一重放函数）。
+        sheet_plan = apply_grid_edits(
+            sheet_plan, getattr(spec.atlas, "grid_edits", None),
+            cap=min(spec.atlas.page_budget, MAX_ATLAS_PAGES))
         # 禁用格不出成员页（索引页灰显走计划本体）；成员页 = 启用格。
         pub_ir = plan_publication_pages(
             document, atlas=spec.atlas,
@@ -390,7 +400,7 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
                 and getattr(page, "index_members", None) is None:
             _sheet = sheet_plan.sheet_by_id(str(page.page_id))
             if _sheet is not None:
-                if getattr(sheet_plan, "total_length_m", None) is not None:
+                if getattr(sheet_plan, "plan_kind", "grid") == "corridor":
                     from app.services.atlas_batch.corridor_sheeting import (
                         corridor_binding_view,
                     )
@@ -445,6 +455,7 @@ __all__ = [
     "ATLAS_COMPILER_KEY",
     "AtlasPageBinding",
     "AtlasPlan",
+    "apply_grid_edits",
     "plan_atlas_binding",
     "plan_grid_sheets",
 ]
