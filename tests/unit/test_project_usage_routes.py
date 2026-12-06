@@ -54,7 +54,7 @@ def _seed_route_world():
             usage_json={"source": "host_out_of_band", "caller": "planner",
                         "event_id": "r1", "status": "usage_recorded",
                         "input": 60, "output": 40, "cacheRead": 0,
-                        "cacheWrite": 0, "total": 100},
+                        "cacheWrite": 0},
             cost_total=150, cost_from_provider=False))
         db.commit()
     yield

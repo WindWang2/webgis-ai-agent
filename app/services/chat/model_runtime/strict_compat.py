@@ -312,6 +312,10 @@ def record_vendor_strict_fallback(
     同构（``channel="vendor"``），pi_doctor ``strict_fallbacks_observed``
     跨通道计数。扩展侧是「一次性整剥 + 进程内即焚」语义，本入口只记账、
     绝不反推请求面（无 RPC per-tool strict 开关，D6 边界）。
+    ``attempt=2`` 的 vendor 语义（review P2-7）：**「剥除后的下一次请求
+    构建即非 strict」**——错误文本命中 vendor 重试词表时指同 turn 的
+    auto_retry 第二次尝试；纯 strict 400（词表无 400）不触发 vendor 重试，
+    即指下一 turn（outcome=applied 表述「剥离已应用」，非「重试已成功」）。
     """
     _record_fallback_event(
         tool=tools, reason=reason, attempt=2, exhausted=exhausted,

@@ -1133,8 +1133,23 @@ _PROJECT_OOB_ROWS_WINDOW = 500
 
 
 def _merge_usage_totals(target: Dict[str, int], source: Dict[str, Any]) -> None:
-    for key in ("input", "output", "cacheRead", "cacheWrite"):
-        target[key] += int(source.get(key) or 0)
+    """分项合流（键面双词表兼容，review P1-1）：
+
+    - 宿主行/账本词汇：``input/output/cacheRead/cacheWrite``；
+    - Pi 台账 snapshot 词汇：``input/output/cache_read/cache_write``
+      （pi_usage_ledger.USAGE_TOTAL_FIELDS）。cache 两键双读，缺席归零
+      —— 任何一侧键面漂移都不再静默丢账。
+    """
+    target["input"] += int(source.get("input") or 0)
+    target["output"] += int(source.get("output") or 0)
+    target["cacheRead"] += int(
+        source.get("cacheRead") if source.get("cacheRead") is not None
+        else source.get("cache_read") or 0
+    )
+    target["cacheWrite"] += int(
+        source.get("cacheWrite") if source.get("cacheWrite") is not None
+        else source.get("cache_write") or 0
+    )
 
 
 def _totals_view(agg: Dict[str, int]) -> Dict[str, int]:
@@ -1355,6 +1370,14 @@ async def project_usage_summary(
             notes["pi_side"] = {
                 "available_sessions": pi_sessions,
                 "of_sessions": len(session_ids),
+                # review P2-2：Pi 台账是进程生命周期累计（无窗口）——窗口
+                # 语义只在 turn/oob 两个 DB 分量上成立，此处如实披露。
+                "unwindowed": True,
+                # review P2-4：group_by=model/caller 时 Pi 事件全并入单一
+                # "pi_extension_ledger" 键（台账无模型维度）。
+                "group_key": (
+                    "per_session" if group_by == "session" else "pi_extension_ledger"
+                ),
             }
         except Exception:  # noqa: BLE001 — Pi 投影缺席不阻断聚合
             notes["pi_side"] = {"available_sessions": 0, "of_sessions": len(session_ids)}
@@ -1398,9 +1421,19 @@ async def project_usage_summary(
         "cost_total_micro_usd": cost_sum,
         "cost_source": _cost_source_from_labels(cost_labels),
         "groups": groups,
+        # review P2-1：无主行计数是**全库窗口**口径（无主行无法归属项目，
+        # 各项目响应报同一值——披露口径而非按项目过滤的假数）。
         "unattributed_calls": int(unattributed or 0),
         "tokens_truncated": tokens_truncated,
-        "notes": {**notes, "elapsed_ms": int((_time.monotonic() - started) * 1000)},
+        "notes": {
+            **notes,
+            "unattributed_scope": "global",
+            # review P2-3：tokens_truncated 时 token 分项只在顶层窗口化，
+            # groups 的 oob 分项仍为全量 → Σgroups.totals ≠ totals（成本/
+            # 计数两侧恒全量一致）；如实披露。
+            "tokens_split_on_truncation": bool(tokens_truncated),
+            "elapsed_ms": int((_time.monotonic() - started) * 1000),
+        },
     }
 
 

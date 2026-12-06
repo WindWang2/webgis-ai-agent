@@ -510,11 +510,12 @@ export default function webgisToolsExtension(pi) {
   // strictUploadBase 头注。事件只有 {status, headers}（无 body/tool 名）——
   // 归因集合 = 活跃面 ∩ strict_upload 名单 − 已剥除集，与 direct 通道
   // P1-1「整剥是唯一单次可靠回落语义」裁定一致。
+  // review P2-5：一次性闸在**实际剥除成功后**才置位（候选为空 / API 缺席
+  // 不烧本 turn 回落额度）；400 闸不动（strict schema 拒绝恒为 400）。
   const maybeEngageStrictFallback = (status) => {
     if (status !== 400) return; // strict schema 拒绝是 400；其余状态不回落
     if (strictKillSwitch || strictFallbackEngaged) return;
     if (typeof pi.getActiveTools !== "function") return;
-    strictFallbackEngaged = true; // 一次性：本轮后续 400 不再触发
     let active = [];
     try {
       active = pi.getActiveTools() || [];
@@ -539,6 +540,7 @@ export default function webgisToolsExtension(pi) {
       }
     }
     if (reRegistered === 0) return;
+    strictFallbackEngaged = true; // 一次性：实际剥除后，本轮后续 400 不再触发
     // 有界上报（名字面白名单，宿主 parse_strict_fallback_line 同词表）。
     const reported = candidates.slice(0, 12).map((n) => n.replace(/[^A-Za-z0-9_.\-]/g, ""));
     console.error(
@@ -549,8 +551,12 @@ export default function webgisToolsExtension(pi) {
   // ADR-0332 WP1：vendor 通道 strict 回落状态。语义与 direct 通道同门
   // （单次回落，不循环）：turn 内首个上游 400 → 活跃 strict 工具集一次性
   // 整剥 constrainedSampling（loader.registerTool = Map.set，重注册替换 +
-  // refreshTools；第二次尝试即无 strict 负载）→ 仍失败按既有 auto_retry
-  // 分类 → 健康表 → 路由降级，绝不重挂 strict、绝不二次回落。
+  // refreshTools）。**条件句（D1 裁定，review P2-6 对齐）**：错误文本命中
+  // vendor 重试词表（网关包裹文如 "provider returned an error"）时，
+  // auto_retry 的第二次尝试即无 strict 负载 → 同 turn 内成功；纯 strict
+  // 400（状态词表无 400）vendor 不重试 → 本 turn 仍失败，剥除态保证
+  // **下一 turn** 不复现。第二次失败按既有 auto_retry 分类 → 健康表 →
+  // 路由降级，绝不重挂 strict、绝不二次回落。
   // - `strictUploadBase`：strict_upload 工具的**无** constrainedSampling
   //   注册底稿（回落时重注册即「剥旗标」，execute 闭包复用同一桥接管线）；
   // - `suppressedStrict`：进程内即焚（provider 进程重启即恢复 strict）；

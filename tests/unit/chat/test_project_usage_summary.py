@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.db_model import ChatTurnRuntime, ChatUsageRecord, SessionSourcePolicyRow
@@ -41,10 +42,14 @@ def _oob(session: str, caller: str, event: str, *, total: int,
          model: str = "glm-5.3", cost: int | None = None,
          from_provider: bool | None = None,
          created: datetime | None = None) -> ChatUsageRecord:
+    """**真实 persist 写入面形状**（review P0-1 形状锁）：usage_json 只含
+    四分项键（persist_out_of_band_record 过滤 None 后的落盘形态）——
+    行内**没有** "total" 键；input+output+cacheRead+cacheWrite 即预算
+    admission 与聚合的求和口径。"""
     payload = {
         "source": "host_out_of_band", "caller": caller, "event_id": event,
         "status": "usage_recorded", "input": total - 10, "output": 10,
-        "cacheRead": 0, "cacheWrite": 0, "total": total,
+        "cacheRead": 0, "cacheWrite": 0,
     }
     if model:
         payload["model"] = model
@@ -254,3 +259,65 @@ async def test_admission_turns_only_matches_legacy(db_factory, monkeypatch):
     assert out["cumulative_out_of_band"] == 0
     assert out["cumulative_pi_side"] == 0
     assert out["admitted"] is True
+
+
+@pytest.mark.asyncio
+async def test_admission_counts_real_persist_shape(db_factory):
+    """review P0-1 形状锁：经**真实 persist_out_of_band_record 路径**落行
+    （usage_json 无 "total" 键，四分项过滤 None 后落盘）→ admission 的 oob
+    分量必须等于四分项和，而非恒 0。"""
+    from app.services.chat.model_runtime.usage_ledger import (
+        build_out_of_band_fact,
+        persist_out_of_band_record,
+    )
+
+    sid = "sess-real-persist"
+    usage = {"prompt_tokens": 300, "completion_tokens": 100, "total_tokens": 400}
+    fact, status = build_out_of_band_fact(usage, model="glm-5.3")
+    assert status == "usage_recorded"
+    assert await persist_out_of_band_record(
+        session_id=sid, caller="intent_slot_extraction", event_id="evt-real-1",
+        fact=fact, status=status,
+    ) is True
+    async with db_factory() as db:
+        row = (
+            await db.execute(
+                select(ChatUsageRecord).where(
+                    ChatUsageRecord.session_id == sid,
+                    ChatUsageRecord.turn_id.like("oob:%"),
+                )
+            )
+        ).scalars().one()
+        assert "total" not in (row.usage_json or {}), (
+            "persist 写入面形状漂移（出现 total 键）——本形状锁失效"
+        )
+        out = await budget_admission(db, sid, projected_tokens=0)
+    assert out["cumulative_out_of_band"] == 400, (
+        "admission 必须按四分项求和（真实行无 total 键）"
+    )
+    assert out["cumulative_out_of_band"] == out["cumulative"]
+
+
+@pytest.mark.asyncio
+async def test_project_summary_merges_pi_cache_components(db_factory):
+    """review P1-1 形状锁：Pi 台账 snapshot（cache_read/cache_write 下划线
+    键面）→ project_usage_summary 合流不得静默丢 cache 分项。"""
+    import app.services.chat.pi_usage_ledger as ledger_mod
+
+    sid = "sess-pi-cache"
+    await _seed_sessions(db_factory, {sid: "proj-pi-cache"})
+    ledger = ledger_mod.ledger_for_session(sid)
+    ledger.observe({
+        "status": "usage_recorded", "entry_id": "pi-cache-1",
+        "input": 200, "output": 100, "cache_read": 300, "cache_write": 40,
+        "total_tokens": 640, "cost_total": 0.002,
+    })
+    async with db_factory() as db:
+        summary = await project_usage_summary(db, "proj-pi-cache")
+    totals = summary["totals"]
+    assert totals["cacheRead"] == 300, (
+        "Pi snapshot 的 cache_read 键面必须被合流（双词表兼容）"
+    )
+    assert totals["cacheWrite"] == 40
+    assert totals["total"] == 200 + 100 + 300 + 40
+    assert summary["notes"]["pi_side"]["available_sessions"] == 1

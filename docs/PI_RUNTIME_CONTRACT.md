@@ -612,12 +612,18 @@ vendor 通道补齐 400 单次回落：
   strict_upload 工具**一次性整剥** constrainedSampling（loader
   `registerTool` = Map.set 重注册替换 + refreshTools；事件只有
   `{status, headers}` 无 body/tool 名——整剥是与 direct 通道 P1-1 同款
-  的唯一单次可靠回落语义），进程内即焚；vendor 自身 auto_retry 的第二
-  次尝试即无 strict 负载。剥离动作经 stderr 行
+  的唯一单次可靠回落语义），进程内即焚。**条件句**（review P2-6 措辞
+  对齐 D1：vendor `retry.ts` 重试词表无 400）：错误文本命中重试词表
+  （网关包裹文如 "provider returned an error"）时，auto_retry 的第二次
+  尝试即无 strict 负载 → 同 turn 内成功；纯 strict 400 vendor 不重试 →
+  本 turn 仍按既有路径失败，剥除态保证**下一 turn** 不复现。剥离动作经
+  stderr 行
   `[webgis-tools][strict-fallback] tools=<逗号名单>` 上报，宿主
   `pi_rpc_client.parse_strict_fallback_line`（行尾锚定 + 名字面白名单）
   解析后经 `strict_compat.record_vendor_strict_fallback` 落 decision_log
-  （`channel="vendor"`、attempt=2）；**同一 turn 的第二个 400 不再回落**
+  （`channel="vendor"`、attempt=2——语义为「剥除后的下一次请求构建即
+  非 strict」，无 vendor 重试时即指下一 turn）；**同一 turn 的第二个
+  400 不再回落**
   ——回落仍失败按既有 auto_retry 文本分类 → 健康表
   （capability_mismatch，不开冷却）→ 路由降级。宿主不重发 turn（prompt
   命令在 bridge；引入宿主重试会破坏 attempt 链记账）。

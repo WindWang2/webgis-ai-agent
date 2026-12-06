@@ -288,7 +288,16 @@ async def budget_admission(
             oob_overflow = True
         for payload in oob_rows:
             if isinstance(payload, dict):
-                cumulative_oob += int(payload.get("total") or 0)
+                # review P0-1：写入面（persist_out_of_band_record ←
+                # build_out_of_band_fact）只落四分项键（input/output/
+                # cacheRead/cacheWrite，缺席键被过滤）—— 行内**没有** "total"
+                # 键；与 out_of_band_usage_totals 同口径四分项求和
+                # （reasoning⊂output、cacheWrite1h⊂cacheWrite 不另加）。
+                cumulative_oob += (
+                    int(payload.get("input") or 0) + int(payload.get("output") or 0)
+                    + int(payload.get("cacheRead") or 0)
+                    + int(payload.get("cacheWrite") or 0)
+                )
     except Exception:  # noqa: BLE001 — 合流增量绝不阻断 admission 主路径
         cumulative_oob = 0
     cumulative_pi_side = 0

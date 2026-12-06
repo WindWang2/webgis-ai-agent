@@ -103,6 +103,24 @@ pi_doctor `constrained_sampling_ratio` 分母从 clean 改为资格集
   （无 oob/Pi 数据的会话逐键等价）。
 - 无主带外行不归属任何项目（不编造），`unattributed_calls` 全局计数披露。
 
-## D6：独立 review 清偿记录
+## D6：独立 review 清偿记录（reviewer：独立只读对抗 subagent，ACCEPT-AFTER-FIXES）
 
-（review 完成后补账——见 REVIEW.md 与 LEDGER 对应轮次。）
+- **P0-1 admission oob 合流键面**：写入面（persist_out_of_band_record）只
+  落四分项键，admission 原读 `"total"` 在生产行恒 0 → 改四分项求和（与
+  out_of_band_usage_totals 同口径）+ fixture 改真实形状 + 经真实 persist
+  路径的形状锁测试。
+- **P0-2 usage-summary HTTP 契约键面**（实现者自查）：聚合键 ≠ 契约键 +
+  extra="allow" 假零 → 路由层显式映射 + pi_side 提取 + 真实数据路由测试。
+- **P1-1 Pi snapshot cache 键面**：`cache_read/cache_write` 下划线键在
+  project 合流被静默丢 → `_merge_usage_totals` 双词表兼容 + ledger 播种
+  形状锁。
+- **P2 清偿**：回落闸序（实际剥除后置位）、§17/index.mjs/docstring 条件
+  句措辞、notes 披露（unattributed_scope / pi_side.unwindowed / group_key
+  / tokens_split_on_truncation）、.env 三态注明。
+- **P2-8/P2-9 披露不改行为**：stderr 名单 12 × 正则 600 字符上限耦合
+  （当前最坏 501<600；超限整行不采信 = 剥离发生而宿主账面丢——运维边界，
+  后续可联动上限）；窗口 cutoff（aware）× created_at 列（naive）的边界
+  漂移为仓库既有约定，非本波引入。
+- 教训沉淀：**两条 P0/P1 同属「消费键面 ↔ 写入键面」漂移 + 测试播种形状
+  遮蔽**——账本类改动的测试必须经真实写入路径造行（或对写入形状显式
+  形状锁），手写 usage_json 的 fixture 是盲区制造机。
