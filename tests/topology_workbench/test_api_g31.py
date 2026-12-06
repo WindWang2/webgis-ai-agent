@@ -68,7 +68,10 @@ def seed_users():
     with SessionLocal() as db:
         for uid in ("twb-owner", "twb-other"):
             if db.get(User, uid) is None:
+                # F-SEC-01：写路由挂 gis:write —— viewer 种子即 403；
+                # editor 对齐矩阵 scope（与 test_ruleset_repair_g31 同修）。
                 db.add(User(id=uid, username=uid, email=f"{uid}@x.io",
+                            role="editor",
                             created_at=datetime.now(timezone.utc)))
         if db.get(Conversation, "twb-sess") is None:
             db.add(Conversation(id="twb-sess", title="g31", user_id="twb-owner",
@@ -83,7 +86,7 @@ def _err_code(r) -> str:
     return str((body.get("data") or body.get("detail") or {}).get("code") or body.get("code") or "")
 
 def _store(name: str, payload) -> str:
-    return asyncio.get_event_loop().run_until_complete(
+    return asyncio.run(
         session_data_manager.store("twb-sess", payload, prefix=f"twb{name}")
     )
 
@@ -185,7 +188,7 @@ def test_journey_g31_full(client: TestClient):
 
     # 5) 修复一处真实错误：把建筑裁剪回地块内（直接编辑会话源 —— 等价 G14
     #    提交后的数据状态；修复桥的 G14 预览在 test_repair_bridge 中单独验证）
-    payload = asyncio.get_event_loop().run_until_complete(
+    payload = asyncio.run(
         session_data_manager.get("twb-sess", bld_ref))
     payload["features"][0]["geometry"]["coordinates"][0] = [  # 裁剪到 940..1000m
         [116.40 + 0.01098, 39.90 + 0.00629],
@@ -194,7 +197,7 @@ def test_journey_g31_full(client: TestClient):
         [116.40 + 0.01098, 39.90 + 0.00719],
         [116.40 + 0.01098, 39.90 + 0.00629],
     ]
-    asyncio.get_event_loop().run_until_complete(
+    asyncio.run(
         session_data_manager.overwrite("twb-sess", bld_ref, payload))
 
     # 6) 复验：旧问题 resolved（证据确实消失）
@@ -231,11 +234,11 @@ def test_recheck_blocked_rule_is_not_resolved(client: TestClient):
     assert rules["in"]["outcome"] == "violations_found"
 
     # target 源换成"无有效几何"的载荷 → 新运行该规则 blocked（target_empty）
-    payload = asyncio.get_event_loop().run_until_complete(
+    payload = asyncio.run(
         session_data_manager.get("twb-sess", target_ref))
     payload["features"] = [{"type": "Feature", "properties": {"id": "null-geom"},
                             "geometry": None}]
-    asyncio.get_event_loop().run_until_complete(
+    asyncio.run(
         session_data_manager.overwrite("twb-sess", target_ref, payload))
 
     r = client.post(f"{PREFIX}/runs/{res['run_id']}/recheck", headers=_auth(), json={})
@@ -333,10 +336,10 @@ def test_t15_stale_after_revision_advance(client: TestClient):
         f"{PREFIX}/runs/{res['run_id']}/findings", headers=_auth()).json()["items"][0]
 
     # 源 revision 前进（编辑覆盖洞）
-    payload = asyncio.get_event_loop().run_until_complete(
+    payload = asyncio.run(
         session_data_manager.get("twb-sess", parcels_ref))
     payload["features"][1]["geometry"] = PARCEL_E_RECT
-    asyncio.get_event_loop().run_until_complete(
+    asyncio.run(
         session_data_manager.overwrite("twb-sess", parcels_ref, payload))
 
     r = client.get(f"{PREFIX}/findings/{finding['id']}/witness", headers=_auth())
@@ -408,7 +411,7 @@ def test_t18_cancel_no_late_success(client: TestClient):
     # 手动执行路径：不经 durable job 提交（service submit_job=False —— 与
     # recheck 内联执行同一条 runner 链），验证取消语义本身
     from app.services.topology_workbench.service import submit_run
-    sub = asyncio.get_event_loop().run_until_complete(submit_run(
+    sub = asyncio.run(submit_run(
         ruleset_id=ruleset_id,
         bindings={
             "coverage": {"kind": "session_ref", "ref": parcels_ref_fresh, "session_id": "twb-sess"},
@@ -417,7 +420,7 @@ def test_t18_cancel_no_late_success(client: TestClient):
         actor_user_id="twb-owner", actor_owner_token=None,
         session_id="twb-sess", submit_job=False))
     run_id2 = sub["run_id"]
-    result = asyncio.get_event_loop().run_until_complete(
+    result = asyncio.run(
         execute_topology_run(run_id2, should_cancel=lambda: True))
     assert result["status"] == "cancelled"
     r = client.get(f"{PREFIX}/runs/{run_id2}/findings", headers=_auth())
@@ -468,7 +471,7 @@ def test_t20_exception_stale_after_source_change(client: TestClient):
                 json={"reason": "湖面合法"})
 
     # 源变化（缩小洞）→ 新运行例外不自动延续（stale）
-    payload = asyncio.get_event_loop().run_until_complete(
+    payload = asyncio.run(
         session_data_manager.get("twb-sess", parcels_ref))
     hole = payload["features"][1]["geometry"]["coordinates"][1]
     scale = 0.5
@@ -477,7 +480,7 @@ def test_t20_exception_stale_after_source_change(client: TestClient):
     payload["features"][1]["geometry"]["coordinates"][1] = [
         [cx + (p[0] - cx) * scale, cy + (p[1] - cy) * scale] for p in hole[:-1]
     ] + [[cx + (hole[0][0] - cx) * scale, cy + (hole[0][1] - cy) * scale]]
-    asyncio.get_event_loop().run_until_complete(
+    asyncio.run(
         session_data_manager.overwrite("twb-sess", parcels_ref, payload))
 
     res2 = _submit(client, ruleset_id, bindings)
@@ -505,7 +508,7 @@ def test_t21_source_changed_after_submission(client: TestClient):
     # submit_job=False（手动执行路径）→ 在执行前改源（eager celery 会在
     # POST 内完成，无法制造提交后漂移窗口）
     from app.services.topology_workbench.service import submit_run as _sr
-    sub = asyncio.get_event_loop().run_until_complete(_sr(
+    sub = asyncio.run(_sr(
         ruleset_id=ruleset_id,
         bindings={
             "coverage": {"kind": "session_ref", "ref": parcels_ref, "session_id": "twb-sess"},
@@ -515,14 +518,14 @@ def test_t21_source_changed_after_submission(client: TestClient):
         session_id="twb-sess", submit_job=False))
     run_id = sub["run_id"]
 
-    payload = asyncio.get_event_loop().run_until_complete(
+    payload = asyncio.run(
         session_data_manager.get("twb-sess", parcels_ref))
     payload["features"].append(feat("extra", PARCEL_E_HOLE))
-    asyncio.get_event_loop().run_until_complete(
+    asyncio.run(
         session_data_manager.overwrite("twb-sess", parcels_ref, payload))
 
     from app.services.topology_workbench.runner import execute_topology_run
-    result = asyncio.get_event_loop().run_until_complete(execute_topology_run(run_id))
+    result = asyncio.run(execute_topology_run(run_id))
     assert result["status"] == "failed"
     assert result["code"] == "source_changed_after_submission"
     run = client.get(f"{PREFIX}/runs/{run_id}", headers=_auth()).json()["run"]
@@ -552,7 +555,7 @@ def test_t23_readonly_source_repair_guidance(client: TestClient):
     cand = r.json()["candidates"]
     assert cand and cand[0]["ownership_choice_required"] is True
     # 原源字节未变（修复预览不写数据）
-    payload = asyncio.get_event_loop().run_until_complete(
+    payload = asyncio.run(
         session_data_manager.get("twb-sess", parcels_ref))
     assert payload["features"][1]["geometry"]["coordinates"][1]  # 洞仍在
 
@@ -634,7 +637,7 @@ def test_review2_session_only_tool_journey(client: TestClient):
 
     aoi_ref = _store("p4aoi", aoi_source())
     parcels_ref = _store("p4parcels", parcels_with_hole())
-    rs = asyncio.get_event_loop().run_until_complete(registry.dispatch(
+    rs = asyncio.run(registry.dispatch(
         "topology_ruleset_configure", {
             "name": "session-only-journey",
             "rules": [{"rule_id": "cov", "rule_type": "area_coverage",
@@ -642,7 +645,7 @@ def test_review2_session_only_tool_journey(client: TestClient):
                         "params": {"gap_area_threshold_m2": 5.0}}],
         }))
     assert rs.get("success"), rs
-    run = asyncio.get_event_loop().run_until_complete(registry.dispatch(
+    run = asyncio.run(registry.dispatch(
         "topology_check_run", {
             "ruleset_id": rs["ruleset_id"],
             "bindings": {
@@ -653,11 +656,11 @@ def test_review2_session_only_tool_journey(client: TestClient):
             },
         }))
     assert run.get("success"), run
-    fl = asyncio.get_event_loop().run_until_complete(registry.dispatch(
+    fl = asyncio.run(registry.dispatch(
         "topology_findings_list", {"run_id": run["run_id"], "limit": 5}))
     assert fl.get("success"), fl  # 复审前：not_owned（锚定未接线）
     assert fl["total"] >= 1
-    detail = asyncio.get_event_loop().run_until_complete(registry.dispatch(
+    detail = asyncio.run(registry.dispatch(
         "topology_finding_detail", {"finding_id": fl["findings"][0]["finding_id"]}))
     assert detail.get("success"), detail
 
@@ -815,7 +818,7 @@ def test_p2_run_claim_is_atomic_pending_only(client: TestClient):
     ruleset_id = _create_ruleset(client, "p2-claim", [
         {"rule_id": "cov", "rule_type": "area_coverage", "severity": "error",
          "params": {"gap_area_threshold_m2": 5.0}}])
-    sub = asyncio.get_event_loop().run_until_complete(submit_run(
+    sub = asyncio.run(submit_run(
         ruleset_id=ruleset_id,
         bindings={
             "coverage": {"kind": "session_ref", "ref": parcels_ref,
@@ -831,7 +834,7 @@ def test_p2_run_claim_is_atomic_pending_only(client: TestClient):
         row.status = "running"
         db.commit()
 
-    result = asyncio.get_event_loop().run_until_complete(
+    result = asyncio.run(
         execute_topology_run(run_id))
     assert result["status"] == "running"
     assert result["already_terminal"] is False
@@ -919,7 +922,7 @@ def test_p2_project_artifact_scope_offloaded(monkeypatch):
     monkeypatch.setattr(snap_mod, "_verify_project_access", _fake_verify)
     monkeypatch.setattr(snap_mod, "_resolve_project_artifact_sync", _fake_resolve)
 
-    snap = asyncio.get_event_loop().run_until_complete(
+    snap = asyncio.run(
         snap_mod.resolve_role_snapshot(
             role="checked",
             binding={"kind": "project_artifact", "project_id": "p2-proj",

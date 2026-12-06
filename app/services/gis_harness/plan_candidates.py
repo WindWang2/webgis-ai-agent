@@ -524,8 +524,19 @@ def generate_plan_candidates(
              if c.kind == "recipe" and c.recipe_id == top1_recipe_id),
             None,
         )
-        if top1 is not None and top1.status == "rejected" \
-                and feasible.recipe_id != top1.recipe_id:
+        # 数据不可行（geometry 等 eligibility 门）→ 另一 recipe 可真满足
+        # 同一语义 → 允许改选；science_blocked 只来自 on_violation=
+        # "block_method" 的义务（workflow_schema 只收 block_method 进
+        # method_blockers），其 DSL 语义是「保留该方法、tier=blocked 并
+        # 披露」（compile 侧 fallback 消费 blocked_reasons）——改选成别的
+        # 方法等于悄悄回答另一个问题（如把空间自相关换成象限检验），
+        # 违背义务契约与语料冻结表（quality_corpus _STATE_CONTRACTS）。
+        top1_data_blocked = any(
+            r.startswith("data_blocked:") for r in top1.rejection_reasons
+        ) if top1 is not None else False
+        if (top1 is not None and top1.status == "rejected"
+                and top1_data_blocked
+                and feasible.recipe_id != top1.recipe_id):
             candidate_set.rerouted = True
             candidate_set.reroute_reason = (
                 f"top1_blocked:{'|'.join(top1.rejection_reasons[:2])}")

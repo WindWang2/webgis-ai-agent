@@ -555,6 +555,17 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
                 except Exception:
                     pass
             raise
+        except Exception as e:
+            # 2774fb6bf 把 footer 打开提前到此 try；损坏文件（pq.ParquetFile
+            # 抛 ArrowInvalid）不是 ImportError/DataFabricError，必须按文件头
+            # 契约包装为 typed SourceBadResponseError（与下方执行段同样式），
+            # 不得裸抛 pyarrow 异常。
+            if closer is not None:
+                try:
+                    closer.close()
+                except Exception:
+                    pass
+            raise SourceBadResponseError(f"GeoParquet read failed: {e}") from e
         from app.services.data_fabric.fingerprint import dataset_fingerprint_service
 
         fp = dataset_fingerprint_service.calculate_descriptor_fingerprint(descriptor)

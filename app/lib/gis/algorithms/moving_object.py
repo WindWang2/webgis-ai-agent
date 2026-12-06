@@ -26,7 +26,7 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         required_fields=["entity_id", "timestamp"],
         optional_fields=["source_row", "accuracy_m"],
         crs_requirements="EPSG:4326 lon/lat only",
-        unit_requirements="distances_meters, speeds_km_per_h",
+        unit_requirements="meters",  # 复合串不在封闭单词表；距离/速度以米为基准单位（词表 validate fail-closed）
         max_features_hint=500_000,
         complexity="O(n log n) ingest sort + O(n) segmentation",
         cpu_cost="medium", memory_cost="medium", io_cost="low",
@@ -61,7 +61,7 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         output_artifact_type="point_feature_set",
         geometry_requirements=["point"],
         required_fields=["entity_id", "timestamp"],
-        unit_requirements="radius_meters, durations_seconds",
+        unit_requirements="meters",  # 锚半径基准单位；时长以秒披露于 payload 字段
         max_features_hint=500_000,
         complexity="O(n) anchor-radius run split",
         cpu_cost="low", memory_cost="low", io_cost="low",
@@ -92,7 +92,7 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         output_artifact_type="event_table",
         geometry_requirements=["point", "polygon"],
         required_fields=["entity_id", "timestamp", "region_id"],
-        unit_requirements="times_utc_iso, durations_seconds",
+        unit_requirements="seconds",  # 停留时长基准单位；时间戳为 ISO 字段而非度量单位
         max_features_hint=500_000,
         complexity="O(fixes × candidate_regions) prepared-geometry walk",
         cpu_cost="medium", memory_cost="medium", io_cost="low",

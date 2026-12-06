@@ -37,7 +37,14 @@ _RECIPES: List[CartographyRecipe] = [
                     "权重方案与距离度量（含地理坐标下的投影/反距离处理）必须披露。",
         intent_tasks=["spatial_autocorrelation", "administrative_statistic"],
         intent_cartography=["administrative_choropleth"],
-        required_geometry=["Polygon", "MultiPolygon"],
+        # 不设 recipe 级几何硬门：moran_i_narrated 对任意矢量几何可用
+        # （KNN k=8 权重 + 自动局部 UTM 投影，算法描述符 crs_class=
+        # GEOGRAPHIC_OK；本体任务 geometry_expectations 含 point）。
+        # 点/线数据的科学降档由角色级资格裁决承担（boundary/measure
+        # GEOMETRY_AGGREGATE_REQUIRED → degraded；冻结表 _STATE_CONTRACTS
+        # 的语义）。此前仅 Polygon 会把点数据科学阻断后 reroute 到
+        # point_pattern_quadrat（换了统计量），与冻结表逐对相悖。
+        required_geometry=[],
         eligibility=[],
         preferred_analysis=["admin_boundary_query", "admin_aggregation", "global_morans_i"],
         optional_analysis=["local_morans_i"],
@@ -84,7 +91,7 @@ _RECIPES: List[CartographyRecipe] = [
         description="Local Moran's I 聚类图（HH/LL/HL/LH 四象限）：多重比较校正与聚类显著性披露为强制义务。",
         intent_tasks=["spatial_autocorrelation", "concentration_analysis"],
         intent_cartography=["hotspot_overlay", "administrative_choropleth"],
-        required_geometry=["Polygon", "MultiPolygon"],
+        required_geometry=[],  # KNN 权重族：任意矢量几何可用（见 global_moran_autocorrelation 注）
         preferred_analysis=["admin_boundary_query", "admin_aggregation", "local_morans_i"],
         optional_analysis=["global_morans_i"],
         primary_cartography="hotspot_overlay",
@@ -125,7 +132,7 @@ _RECIPES: List[CartographyRecipe] = [
         description="Geary's C 全局自相关（对局部差异更敏感），与 Moran's I 互为佐证。",
         intent_tasks=["spatial_autocorrelation"],
         intent_cartography=["administrative_choropleth"],
-        required_geometry=["Polygon", "MultiPolygon"],
+        required_geometry=[],  # KNN 权重族：任意矢量几何可用（见 global_moran_autocorrelation 注）
         preferred_analysis=["admin_boundary_query", "admin_aggregation", "global_gearys_c"],
         optional_analysis=["global_morans_i"],
         primary_cartography="administrative_choropleth",
@@ -155,7 +162,7 @@ _RECIPES: List[CartographyRecipe] = [
         description="Gi* 统计显著性热点/冷点图：只有检验条件满足才出显著结论，否则降级描述性密度。",
         intent_tasks=["concentration_analysis", "spatial_autocorrelation"],
         intent_cartography=["hotspot_overlay", "administrative_choropleth"],
-        required_geometry=["Polygon", "MultiPolygon"],
+        required_geometry=[],  # KNN 权重族：任意矢量几何可用（见 global_moran_autocorrelation 注）
         preferred_analysis=["admin_boundary_query", "admin_aggregation", "getis_ord_gi_star"],
         optional_analysis=["hotspot", "kde_density"],
         primary_cartography="hotspot_overlay",
@@ -198,7 +205,7 @@ _RECIPES: List[CartographyRecipe] = [
         description="General G 全局聚集度检验：高值聚集 vs 低值聚集的全局判断。",
         intent_tasks=["spatial_autocorrelation"],
         intent_cartography=["administrative_choropleth"],
-        required_geometry=["Polygon", "MultiPolygon"],
+        required_geometry=[],  # KNN 权重族：任意矢量几何可用（见 global_moran_autocorrelation 注）
         preferred_analysis=["admin_boundary_query", "admin_aggregation", "general_g"],
         primary_cartography="administrative_choropleth",
         default_components=MAP_COMPONENTS_STATS,

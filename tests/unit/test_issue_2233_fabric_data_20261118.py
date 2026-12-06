@@ -472,13 +472,13 @@ class _TrackedResp(FakeResponse):
 
 
 def _geojson_adapter_with(resp, monkeypatch):
-    from app.services.data_fabric.adapters.geojson_url_adapter import GeoJSONURLAdapter
+    from app.services.data_fabric.adapters.geojson_url_adapter import GeojsonUrlAdapter
 
     profile = ConnectionProfile(
         source_type="geojson_url", name="gj",
         endpoint_url="https://data.example.com/fc.geojson?token=SECRET123",
     )
-    adapter = GeoJSONURLAdapter(profile)
+    adapter = GeojsonUrlAdapter(profile)
     monkeypatch.setattr(adapter.session, "get", lambda *a, **kw: resp)
     return adapter
 

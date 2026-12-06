@@ -24,12 +24,30 @@ import app.api.routes.chat  # noqa: F401  # stream_prompt 冷导入预热
 
 
 def _make_rpc():
+    """G22-P1 两相协议 stub：abort()/turn 控制面走 issue（写相位）+
+    collect（响应相位）。只 mock request 的旧形状会让 ``await
+    self._rpc.issue("abort")`` 踩 MagicMock → TypeError，被清理路径吞掉，
+    B-P0 系列契约（abort→诚实终态）无法到达被测面。"""
+    from app.services.chat.pi_rpc_client import IssuedRequest
+
     rpc = MagicMock()
     rpc.events = asyncio.Queue()
     rpc.start = AsyncMock()
     rpc.stop = AsyncMock()
     rpc.request = AsyncMock()
     rpc.process_died_event = asyncio.Event()
+    seq = iter(range(10_000))
+
+    def _fake_issue(cmd, data=None):
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result({"ok": True})
+        return IssuedRequest(id=f"req-{next(seq)}", command=cmd, future=fut)
+
+    rpc.issue = AsyncMock(side_effect=_fake_issue)
+    rpc.collect = AsyncMock(
+        side_effect=lambda issued, cmd=None: issued.future.result())
+    rpc.pending_request_ids = MagicMock(return_value=set())
+    rpc.fail_pending_ids = MagicMock(return_value=0)
     return rpc
 
 
@@ -211,12 +229,16 @@ async def test_cleanup_abort_does_not_override_failure_family(_turn_env, monkeyp
 
 @pytest.mark.asyncio
 async def test_unclassified_exception_fails_nonstream(_turn_env, monkeypatch):
+    """未分类装配异常 → 非流式路径上抛 + 诚实 failed 结算（原契约不变）。
+    patch 名随 F04/G43 链路演进更新：生产路径（agent_pi_bridge 门内本地
+    import）走 ``bind_turn_prompt_with_receipt`` —— 旧名 ``bind_turn_prompt``
+    在现链路不可达（patch 落空 → turn 假装继续 → 120s 静默超时红）。"""
     import app.services.chat.pi_turn_context as ptc
 
     async def boom(*a, **kw):
         raise RuntimeError("context assembly exploded")
 
-    monkeypatch.setattr(ptc, "bind_turn_prompt", boom)
+    monkeypatch.setattr(ptc, "bind_turn_prompt_with_receipt", boom)
     rpc = _make_rpc()
     bridge = PiBridge(rpc=rpc)
     # 非流式路径将异常上抛（既有契约），但结算已完成：kernel/tracker 诚实 failed

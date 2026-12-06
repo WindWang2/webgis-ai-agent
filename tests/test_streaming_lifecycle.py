@@ -144,7 +144,15 @@ async def test_chat_stream_releases_db_connection_before_streaming(monkeypatch):
 
 
 def _make_mock_rpc() -> MagicMock:
-    """MagicMock PiRpcClient with an asyncio events queue (no subprocess)."""
+    """MagicMock PiRpcClient with an asyncio events queue (no subprocess).
+
+    G22-P1 两相协议：abort()/turn 控制面走 ``issue``（写相位）+ ``collect``
+    （响应相位）——stub 必须提供新协议面（issue 是控制面 canonical API，
+    产品语义保留），否则 ``await MagicMock`` 自动属性 → TypeError 被 bridge
+    清理 except 吞成 warning，abort 永远"没发过"。
+    """
+    from app.services.chat.pi_rpc_client import IssuedRequest
+
     rpc = MagicMock()
     rpc.events = asyncio.Queue()
     rpc.start = AsyncMock()
@@ -152,6 +160,18 @@ def _make_mock_rpc() -> MagicMock:
     rpc.process_died = False
     # abort() calls fail_all_pending synchronously (no await).
     rpc.fail_all_pending = MagicMock()
+    seq = iter(range(10_000))
+
+    def _fake_issue(cmd, data=None):
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result({"ok": True})
+        return IssuedRequest(id=f"req-{next(seq)}", command=cmd, future=fut)
+
+    rpc.issue = AsyncMock(side_effect=_fake_issue)
+    rpc.collect = AsyncMock(
+        side_effect=lambda issued, cmd=None: issued.future.result())
+    rpc.pending_request_ids = MagicMock(return_value=set())
+    rpc.fail_pending_ids = MagicMock(return_value=0)
     return rpc
 
 
@@ -196,7 +216,12 @@ async def test_stream_prompt_aborts_pi_on_disconnect():
     # Let the fire-and-forget abort task run on the loop.
     await asyncio.sleep(0.05)
 
-    called_cmds = [c.args[0] for c in rpc.request.call_args_list if c.args]
+    # G22-P1：控制面命令走 issue 写相位（request = issue+collect），两处
+    # 调用清单合并取证。
+    called_cmds = (
+        [c.args[0] for c in rpc.request.call_args_list if c.args]
+        + [c.args[0] for c in rpc.issue.call_args_list if c.args]
+    )
     assert "abort" in called_cmds, (
         f"abort RPC must be sent on client disconnect (B-P0-1); calls={called_cmds}"
     )

@@ -1044,7 +1044,10 @@ async def compile_situation(
     try:
         from app.services.scenario_harness.projection import scenario_situation_fact
 
-        scenarios_fact = await scenario_situation_fact(session_id, store=store)
+# 与 comparison 投影同款（4cf8badf3）：复用本轮已读取的 map_state，
+        # 避免同轮编译对 store 的重复整读。
+        scenarios_fact = await scenario_situation_fact(
+            session_id, store=store, state_hint=map_state)
     except Exception:  # noqa: BLE001 — 增值上下文绝不阻断编译
         scenarios_fact = None
     analysis = analysis if scenarios_fact is None else analysis.model_copy(
