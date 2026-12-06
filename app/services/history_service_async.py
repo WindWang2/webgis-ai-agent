@@ -131,7 +131,7 @@ class AsyncHistoryService(HistoryStoreProtocol):
     # on a token-bearing conversation otherwise fails closed (like a mismatch).
     _internal_load_ok: bool = False
 
-    def __init__(self, db: Optional[AsyncSession] = None):
+    def __init__(self, db: Optional[AsyncSession] = None) -> None:
         self.db = db
 
     async def _get_or_create_with_messages(

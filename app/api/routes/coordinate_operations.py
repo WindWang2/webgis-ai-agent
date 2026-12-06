@@ -56,7 +56,7 @@ def _actor(conv: Conversation, owner_token: Optional[str],
     }
 
 
-def _source_dict(body_source) -> dict:
+def _source_dict(body_source: object) -> dict:
     return body_source.model_dump(exclude_none=True)
 
 

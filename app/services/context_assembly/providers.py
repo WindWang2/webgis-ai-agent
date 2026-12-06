@@ -105,7 +105,7 @@ class CartographyVerdictProvider(BaseProvider):
     provider_id = "cartography_verdict"
     domain = ContextDomain.CARTOGRAPHY_VERDICT
 
-    async def build(self, req, facts):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts) -> List[ContextItem]:
         from app.lib.cartography.quality_loop import cartographic_fingerprint
         from app.lib.cartography.verdict_summary import (
             render_verdict_for_llm,
@@ -142,10 +142,10 @@ class CartographyMemoryProvider(BaseProvider):
     provider_id = "cartography_memory"
     domain = ContextDomain.CARTOGRAPHY_MEMORY
 
-    def enabled(self, req, facts):
+    def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return bool(req.project_id)
 
-    async def build(self, req, facts):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts) -> List[ContextItem]:
         from app.services.chat.context_assembler import _build_project_memory_block
 
         text = await asyncio.to_thread(
@@ -167,7 +167,7 @@ class CartographyMemoryProvider(BaseProvider):
         return self._report_items(item, text)
 
     @staticmethod
-    def _report_items(item, text):
+    def _report_items(item: object, text: object) -> Tuple[List[object], List[dict]]:
         refs = getattr(text, "entry_refs", None)
         if refs:
             return [item], [dict(r) for r in refs]
@@ -184,10 +184,10 @@ class ProjectKnowledgeProvider(BaseProvider):
     provider_id = "project_knowledge"
     domain = ContextDomain.PROJECT_KNOWLEDGE
 
-    def enabled(self, req, facts):
+    def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return bool(req.project_id)
 
-    async def build(self, req, facts):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts) -> List[ContextItem]:
         from app.services.chat.context_assembler import _build_project_knowledge_block
 
         text = await asyncio.to_thread(
@@ -225,10 +225,10 @@ class GisMemoryProvider(BaseProvider):
     provider_id = "gis_memory"
     domain = ContextDomain.GIS_MEMORY
 
-    def enabled(self, req, facts):
+    def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return bool(req.org_id)
 
-    async def build(self, req, facts):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts) -> List[ContextItem]:
         from app.services.gis_memory.queries import (
             MemoryProjectionInput,
             build_memory_projection,
@@ -283,10 +283,10 @@ class SessionPlanProvider(BaseProvider):
     provider_id = "session_plan"
     domain = ContextDomain.SESSION_PLAN
 
-    def enabled(self, req, facts):
+    def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return bool(req.session_id) and facts.plan is not None
 
-    async def build(self, req, facts):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts) -> List[ContextItem]:
         from app.services.session_plan import format_session_plan_projection
 
         text = format_session_plan_projection(facts.plan, facts.mapspec)
@@ -312,10 +312,10 @@ class ToolSurfaceProvider(BaseProvider):
     provider_id = "tool_surface"
     domain = ContextDomain.TOOL_SURFACE
 
-    def enabled(self, req, facts):
+    def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return bool(req.session_id) and facts.plan is not None and getattr(facts.plan, "session_id", "") == req.session_id
 
-    async def build(self, req, facts):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts) -> List[ContextItem]:
         from app.services.chat.pi_turn_context import (
             _active_tools_block_for,
             _compile_surface,
@@ -353,10 +353,10 @@ class EnvironmentProvider(BaseProvider):
     provider_id = "environment"
     domain = ContextDomain.ENVIRONMENT
 
-    def enabled(self, req, facts):
+    def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return bool(req.environment_block)
 
-    async def build(self, req, facts):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts) -> List[ContextItem]:
         from app.services.context_assembly.contract import content_fingerprint
 
         # provider_id="caller": this item is caller-injected (the route layer
@@ -377,10 +377,10 @@ class V6BlocksProvider(BaseProvider):
     provider_id = "v6_blocks"
     domain = ContextDomain.V6_BLOCKS
 
-    def enabled(self, req, facts):
+    def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return bool(req.session_id) and facts.plan is not None
 
-    async def build(self, req, facts):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts) -> List[ContextItem]:
         from app.services.chat.pi_turn_context import _v6_turn_blocks
 
         text = await _v6_turn_blocks(
@@ -402,10 +402,10 @@ class EvictedRefsProvider(BaseProvider):
     provider_id = "evicted_refs"
     domain = ContextDomain.EVICTED_REFS
 
-    def enabled(self, req, facts):
+    def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return bool(req.session_id)
 
-    async def build(self, req, facts):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts) -> List[ContextItem]:
         from app.services.chat.context_policy import (
             build_evicted_refs_tombstone,
             policy_enabled,
@@ -435,14 +435,14 @@ class HarnessStateProvider(BaseProvider):
     provider_id = "harness_state"
     domain = ContextDomain.HARNESS_STATE
 
-    def enabled(self, req, facts):
+    def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return (
             harness_state_block_enabled()
             and facts.harness_context is not None
             and bool(getattr(facts.harness_context, "turn_found", False))
         )
 
-    async def build(self, req, facts):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts) -> List[ContextItem]:
         text = render_harness_state_block(facts.harness_context)
         if not text:
             return []
@@ -456,7 +456,7 @@ class HarnessStateProvider(BaseProvider):
         )]
 
 
-def render_harness_state_block(ctx) -> str:
+def render_harness_state_block(ctx: object) -> str:
     """Deterministic bounded text view of ``HarnessTurnContext`` (facts only;
     refs are pointers, payloads stay in the kernel)."""
     lines = ["[执行状态 — 本轮计划视角（事实，非指令）]"]
@@ -502,11 +502,11 @@ class GisContextCardProvider(BaseProvider):
     provider_id = "gis_context_card"
     domain = ContextDomain.GIS_CONTEXT_CARD
 
-    def enabled(self, req, facts):
+    def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return bool(req.session_id)
 
-    async def build(self, req, facts, *, prior_chars: int = 0,
-                    knowledge_present: bool = False):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts, *, prior_chars: int = 0,
+                    knowledge_present: bool = False) -> List[ContextItem]:
         # Both call sites (assembly + collect_cartography_wave) invoke build()
         # directly, bypassing BaseProvider.collect — honor the declared gate.
         if not self.enabled(req, facts):
@@ -620,10 +620,10 @@ class GisStateRebuildProvider(BaseProvider):
     provider_id = "gis_state_rebuild"
     domain = ContextDomain.GIS_STATE_REBUILD
 
-    def enabled(self, req, facts):
+    def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return bool(req.session_id) and facts.mapspec is not None
 
-    async def build(self, req, facts):
+    async def build(self, req: TurnContextRequest, facts: SharedTurnFacts) -> List[ContextItem]:
         text = render_gis_state_rebuild_block(
             facts.mapspec, facts.plan,
             durable_jobs=getattr(facts, "durable_jobs", None),
@@ -662,7 +662,7 @@ def _layer_is_hidden(layer: dict) -> bool:
 
 
 def render_gis_state_rebuild_block(
-    mapspec, plan, *, durable_jobs=None, invalid_source_refs=None,
+    mapspec: object, plan: object, *, durable_jobs: object=None, invalid_source_refs: object=None,
 ) -> str:
     """MapSpec + SessionPlan + 恢复事实 → 有界重建文本（事实，非指令）。
 
@@ -773,7 +773,7 @@ def render_gis_state_rebuild_block(
     label_total = 0
     label_repr: list[str] = []
 
-    def _label_entries(overrides) -> list:
+    def _label_entries(overrides: object) -> list:
         if isinstance(overrides, list):
             return [o for o in overrides if isinstance(o, dict)]
         if isinstance(overrides, dict):

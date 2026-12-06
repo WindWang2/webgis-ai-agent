@@ -342,7 +342,7 @@ def sanitize_report_svg(svg_content: Optional[str]) -> str:
 
 
 class ReportService:
-    def __init__(self):
+    def __init__(self) -> None:
         template_path = os.path.join(os.path.dirname(__file__), "templates")
         self.template_env = jinja2.Environment(
             loader=jinja2.FileSystemLoader(template_path),
@@ -917,7 +917,7 @@ class ReportService:
 class SpatialReportEngine(ReportService):
     """Deep Spatial Report Engine consolidating metadata extraction, Jinja HTML templating, WeasyPrint PDF conversion, and report status saga."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
 
     async def generate_report_saga(

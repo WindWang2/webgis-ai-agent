@@ -40,7 +40,7 @@ vi.mock('@/lib/workbench/undo', () => ({
 
 function makeMapRef() {
   const handlers = new Map<string, Set<(...a: never[]) => void>>();
-  const map: any = {
+  const map: Record<string, unknown> & { getStyle: () => unknown } = {
     getStyle: () => ({
       layers: [
         { id: 'schools-label' },

@@ -47,6 +47,7 @@ from app.schemas.lakehouse_schema import (
     DatasetRollbackRequest,
     DatasetTagRequest,
 )
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ def _dataset_http_from(exc: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=_client_message(exc))
 
 
-def _owned_dataset_or_404(sync_db, dataset_id: str, session_id: str):
+def _owned_dataset_or_404(sync_db: Session, dataset_id: str, session_id: str) -> None:
     """同步守卫链：dataset 行存在 → owner fail-closed（session 域）。"""
     from app.services.lakehouse import dataset_registry as reg
 
@@ -82,7 +83,7 @@ def _call_in_thread(fn, *args, **kwargs):
     """同步服务在线程池执行（自带 SessionLocal —— 与 GC 端点同纪律）。"""
     from app.core.database import SessionLocal
 
-    def _invoke():
+    def _invoke() -> object:
         with SessionLocal() as sync_db:
             return fn(sync_db, *args, **kwargs)
 
@@ -112,7 +113,7 @@ async def create_lakehouse_dataset(
     await org_quota.enforce_for_principal(
         _user, include_concurrency=False)
 
-    def _fn(sync_db):
+    def _fn(sync_db: Session) -> dict:
         row, created = reg.create_dataset(
             sync_db,
             name=req.name,
@@ -146,7 +147,7 @@ async def list_lakehouse_datasets(
     )
     from app.services.lakehouse import dataset_registry as reg
 
-    def _fn(sync_db):
+    def _fn(sync_db: Session) -> dict:
         rows = reg.list_datasets(
             sync_db, session_id=str(conv.id), limit=limit,
         )
@@ -171,7 +172,7 @@ async def get_lakehouse_dataset(
     )
     from app.services.lakehouse import dataset_registry as reg
 
-    def _fn(sync_db):
+    def _fn(sync_db: Session) -> dict:
         row = _owned_dataset_or_404(sync_db, dataset_id, str(conv.id))
         head = reg.branch_head(sync_db, row.id, row.default_branch)
         return {
@@ -203,7 +204,7 @@ async def list_lakehouse_dataset_versions(
     from app.services.lakehouse import dataset_registry as reg
     from app.services.lakehouse.dataset_registry import DatasetRegistryError
 
-    def _fn(sync_db):
+    def _fn(sync_db: Session) -> dict:
         row = _owned_dataset_or_404(sync_db, dataset_id, str(conv.id))
         versions = reg.list_versions(
             sync_db, row.id, branch=branch or None, limit=limit,
@@ -233,7 +234,7 @@ async def resolve_lakehouse_dataset_version(
     )
     from app.services.lakehouse import dataset_registry as reg
 
-    def _fn(sync_db):
+    def _fn(sync_db: Session) -> dict:
         row = _owned_dataset_or_404(sync_db, dataset_id, str(conv.id))
         resolved = reg.resolve_version(
             sync_db, row, version_id=version_id,
@@ -273,7 +274,7 @@ async def commit_lakehouse_dataset_version(
         await org_quota.enforce_for_principal(_user, include_concurrency=False,
             include_storage=True, storage_incoming=int(manifest.get("byte_size") or 0))
 
-        def _fn(sync_db):
+        def _fn(sync_db: Session) -> dict:
             row = _owned_dataset_or_404(sync_db, dataset_id, str(conv.id))
             result = reg.commit_version(
                 sync_db, row,
@@ -310,7 +311,7 @@ async def create_lakehouse_dataset_branch(
     from app.services.lakehouse import dataset_registry as reg
     from app.services.lakehouse.dataset_registry import DatasetRegistryError
 
-    def _fn(sync_db):
+    def _fn(sync_db: Session) -> dict:
         row = _owned_dataset_or_404(sync_db, dataset_id, str(conv.id))
         ref, created = reg.create_branch(
             sync_db, row, name=req.name,
@@ -342,7 +343,7 @@ async def create_lakehouse_dataset_tag(
     from app.services.lakehouse import dataset_registry as reg
     from app.services.lakehouse.dataset_registry import DatasetRegistryError
 
-    def _fn(sync_db):
+    def _fn(sync_db: Session) -> dict:
         row = _owned_dataset_or_404(sync_db, dataset_id, str(conv.id))
         ref, created = reg.create_tag(
             sync_db, row, name=req.name, version_id=req.version_id,
@@ -373,7 +374,7 @@ async def rollback_lakehouse_dataset(
     from app.services.lakehouse import dataset_registry as reg
     from app.services.lakehouse.dataset_registry import DatasetRegistryError
 
-    def _fn(sync_db):
+    def _fn(sync_db: Session) -> dict:
         row = _owned_dataset_or_404(sync_db, dataset_id, str(conv.id))
         result = reg.rollback_branch(
             sync_db, row, branch=req.branch,
@@ -406,7 +407,7 @@ async def get_lakehouse_dataset_lineage(
     )
     from app.services.lakehouse import dataset_registry as reg
 
-    def _fn(sync_db):
+    def _fn(sync_db: Session) -> dict:
         row = _owned_dataset_or_404(sync_db, dataset_id, str(conv.id))
         return reg.version_lineage(
             sync_db, row.id, version_id, max_depth=max_depth,
@@ -432,7 +433,7 @@ async def plan_lakehouse_dataset_retention(
     from app.services.lakehouse import dataset_retention as ret
     from app.services.lakehouse.dataset_retention import RetentionError
 
-    def _fn(sync_db):
+    def _fn(sync_db: Session) -> dict:
         row = _owned_dataset_or_404(sync_db, dataset_id, str(conv.id))
         return ret.plan_retention(
             sync_db, row,
@@ -466,7 +467,7 @@ async def execute_lakehouse_dataset_retention(
         RetentionStalePlan,
     )
 
-    def _fn(sync_db):
+    def _fn(sync_db: Session) -> dict:
         row = _owned_dataset_or_404(sync_db, dataset_id, str(conv.id))
         plan = dict(req.plan)
         if str(plan.get("dataset_row_id") or "") != str(row.id):

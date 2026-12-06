@@ -29,6 +29,8 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 
 from app.services.context_assembly.source_policy import (
     AUTO_POLICY,
@@ -72,7 +74,7 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _row_to_policy(row) -> SourcePolicy:
+def _row_to_policy(row: Any) -> SourcePolicy:
     preferred = tuple(str(x) for x in (row.preferred or []) if isinstance(x, str))
     excluded = tuple(str(x) for x in (row.excluded or []) if isinstance(x, str))
     return SourcePolicy(
@@ -84,7 +86,7 @@ def _row_to_policy(row) -> SourcePolicy:
     )
 
 
-async def load_policy(session_id: str, db=None) -> SourcePolicy:
+async def load_policy(session_id: str, db: AsyncSession=None) -> SourcePolicy:
     """Effective policy for a session (missing row ⇒ AUTO, never raises
     beyond a caller-supplied session's own DB errors)."""
     if not session_id:
@@ -101,13 +103,13 @@ async def load_policy(session_id: str, db=None) -> SourcePolicy:
     return _row_to_policy(row)
 
 
-def _policy_row_cls():
+def _policy_row_cls() -> type:
     from app.models.db_model import SessionSourcePolicyRow
 
     return SessionSourcePolicyRow
 
 
-def _receipt_row_cls():
+def _receipt_row_cls() -> type:
     from app.models.db_model import TurnContextReceiptRow
 
     return TurnContextReceiptRow
@@ -283,7 +285,7 @@ async def record_assembly(
 
 
 async def _update_receipt(
-    turn_id: str, *, fields: Dict[str, Any], require_rank: Optional[int] = None, db=None
+    turn_id: str, *, fields: Dict[str, Any], require_rank: Optional[int] = None, db: AsyncSession=None
 ) -> bool:
     """Monotonic field update.
 
@@ -328,14 +330,14 @@ async def _update_receipt(
         return False
 
 
-def _select_row(Row, turn_id: str):
+def _select_row(Row: type, turn_id: str) -> Any:
     from sqlalchemy import select as _select
 
     return _select(Row).where(Row.turn_id == turn_id)
 
 
 async def record_not_sent(
-    turn_id: str, *, reason: str, db=None
+    turn_id: str, *, reason: str, db: AsyncSession=None
 ) -> bool:
     if reason not in NOT_SENT_REASONS:
         reason = "pi_send_error"
@@ -348,7 +350,7 @@ async def record_not_sent(
 
 
 async def record_submitted(
-    turn_id: str, *, disposition: str, db=None
+    turn_id: str, *, disposition: str, db: AsyncSession=None
 ) -> bool:
     # review P3：Pi 未来若新增 disposition 词表，收敛为 started（提交事实
     # 已确证，不因词表演进丢失转移）。
@@ -364,7 +366,7 @@ async def record_submitted(
 
 
 async def record_unknown(
-    turn_id: str, *, reason: str = "", db=None
+    turn_id: str, *, reason: str = "", db: AsyncSession=None
 ) -> bool:
     """Honest unknown (process died / socket lost mid-turn). Only applies to
     rows still in ``assembled`` — a confirmed submitted/not_sent state is
@@ -378,7 +380,7 @@ async def record_unknown(
 
 
 async def record_turn_outcome(
-    turn_id: str, *, outcome: str, db=None
+    turn_id: str, *, outcome: str, db: AsyncSession=None
 ) -> bool:
     if outcome not in ("completed", "failed", "cancelled"):
         return False
@@ -390,14 +392,14 @@ async def record_turn_outcome(
     )
 
 
-async def link_user_message(turn_id: str, message_id: int, db=None) -> bool:
+async def link_user_message(turn_id: str, message_id: int, db: AsyncSession=None) -> bool:
     return await _update_receipt(
         turn_id, fields={"user_message_id": int(message_id)}, require_rank=None, db=db
     )
 
 
 async def get_receipt(
-    session_id: str, turn_id: str, *, db=None
+    session_id: str, turn_id: str, *, db: AsyncSession=None
 ) -> Optional[Dict[str, Any]]:
     """Bounded read model for one turn's receipt (None = no durable record)."""
     owns_session = db is None
@@ -415,7 +417,7 @@ async def get_receipt(
     return _receipt_read_model(row)
 
 
-def _receipt_read_model(row) -> Dict[str, Any]:
+def _receipt_read_model(row: Any) -> Dict[str, Any]:
     payload = dict(row.payload or {})
     return {
         "receipt_id": int(row.id),
@@ -437,7 +439,7 @@ def _receipt_read_model(row) -> Dict[str, Any]:
 
 
 async def list_receipts(
-    session_id: str, *, limit: int = 20, db=None
+    session_id: str, *, limit: int = 20, db: AsyncSession=None
 ) -> List[Dict[str, Any]]:
     """Newest-first bounded receipt list for the session panel."""
     owns_session = db is None
@@ -457,7 +459,7 @@ async def list_receipts(
     return [_receipt_read_model(r) for r in rows]
 
 
-def _select_all(Row):
+def _select_all(Row: type) -> Any:
     from sqlalchemy import select as _select
 
     return _select(Row)
@@ -474,7 +476,7 @@ async def list_authorized_sources(
     org_id: str,
     project_id: str,
     user_id: str,
-    db=None,
+    db: AsyncSession=None,
 ) -> List[Dict[str, Any]]:
     """当前会话用户可选资料目录（有界：ids + 版本 + 摘要，无正文）。
 

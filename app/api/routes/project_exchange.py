@@ -12,6 +12,8 @@
 """
 from __future__ import annotations
 
+from sqlalchemy.orm import Session
+
 import logging
 import os
 import tempfile
@@ -74,7 +76,7 @@ def _sync_db(fn, *args, **kwargs):
     """同步 DB 调用统一走线程池（事件循环零阻塞）。"""
     import asyncio
 
-    def _run():
+    def _run() -> object:
         from app.core.database import SessionLocal
 
         with SessionLocal() as db:
@@ -98,7 +100,7 @@ async def inspect_project_exchange(
     """零写入检视：依赖闭包 + 分类 + 复现分级 + 预估体积 + 披露。"""
     from app.services.project_exchange.inspector import inspect_project
 
-    def _run(db):
+    def _run(db: Session) -> object:
         from app.services.project_service import ProjectService
 
         if ProjectService.get_project_with_auth(
@@ -125,7 +127,7 @@ async def plan_project_exchange(
     """零写入打包计划：逻辑 ID 分配 + 逐项载荷预估 + 工作流可运行判定。"""
     from app.services.project_exchange.inspector import plan_project
 
-    def _run(db):
+    def _run(db: Session) -> object:
         from app.services.project_service import ProjectService
 
         if ProjectService.get_project_with_auth(
@@ -199,7 +201,7 @@ async def export_receipt_by_job(
     """按任务 ID 查导出回执（复用任务中心同款归属谓词，404 不泄露存在性）。"""
     from app.services.project_exchange.importer import get_export_receipt
 
-    def _load_sync():
+    def _load_sync() -> Optional[str]:
         package_id = _job_param_sync(job_id, "package_id", user, owner_token)
         return package_id
 

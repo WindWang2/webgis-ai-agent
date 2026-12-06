@@ -5,7 +5,7 @@
 > 各域包 `PARAMETER_CONTRACTS`（参数契约）。
 > 再生成：`python scripts/gen_science_catalog.py`。
 
-统计：205 能力 · 269 算法 · 131 参数契约。
+统计：215 能力 · 274 算法 · 131 参数契约。
 
 ## `accessibility` — 网络可达性
 
@@ -102,6 +102,18 @@ x 与 W·y 的空间共变（Wartenberg 1985；共位相关非因果）。
   - 资源包络：24B/要素，对预算 200000，要素硬上限 500000
   - 取消：chunk_boundary
   - 数值容差：rtol=0.001，atol=1e-09
+
+## `cartography_paper_scale_apply` — 纸面比例尺综合受控落笔
+
+webgis_apply_paper_scale_generalization 声明：preview/commit 受控写 —— QA fail-closed 门 → 工件存新 ref（源数据不动）→ MapSpec 顺序 CAS → 回执环幂等。
+
+## `cartography_paper_scale_inspect` — 纸面比例尺综合证据检视
+
+webgis_inspect_paper_scale_generalization 声明：目标尺度证据面 —— 等效 zoom、Mercator 纬度变化披露、几何族支持、重要性证据与策略提示（inspect，只读）。
+
+## `cartography_paper_scale_preview` — 纸面比例尺综合编译预览
+
+webgis_preview_paper_scale_generalization 声明：零突变完整编译预览（管线 + 工件统计 + QA 审计，不落 ref、不改 MapSpec）。
 
 ## `cartography_scale_apply` — 多尺度表达受控落笔
 
@@ -476,6 +488,14 @@ GEOS 拓扑叠加（intersection/union/difference 等），纯拓扑不量度。
   - 假设：绑定契约：每个候选工具已在 ToolRegistry 注册，且其描述符显式声明本能力（conformance 节点逐能力钉住，漂移即红）
   - 局限：能力语义 planned：算法级参数契约/科学元数据尚未建立；planned 能力不进入分析派发（resolver 对非 native 能力 unavailable）
 
+## `gis_map_comparison` — 情境化多地图对比与跨视图联动
+
+webgis_comparison_inspect/open/configure/close 四工具声明：有身份窗格绑定、候选/历史只读审阅、五维相机/时相联动、选择归属、CAS 场景同步与命名现场恢复。
+
+## `gis_scenario_harness` — 情境化多方案候选治理
+
+webgis_scenario_inspect/propose/execute/compare/adopt/abandon/lock 七工具声明：隔离分支候选的只读检视、提议、干预、结构化对比、选择性采纳（user-wins 守卫）、归档与用户显式锁定登记。
+
 ## `global_gearys_c` — 全局 Geary 指数
 
 全局空间自相关检验（成对差版本，对局部差异更敏感）。
@@ -740,6 +760,10 @@ Mantel 检验（1967）——空间距离矩阵与时间距离矩阵的相关（
 - **`platform.map_annotation_measurement`** 地图标注与量测（工具面绑定契约）（`native`·成熟度 —）
   - 假设：绑定契约：每个候选工具已在 ToolRegistry 注册，且其描述符显式声明本能力（conformance 节点逐能力钉住，漂移即红）
   - 局限：能力语义 planned：算法级参数契约/科学元数据尚未建立；planned 能力不进入分析派发（resolver 对非 native 能力 unavailable）
+
+## `map_design` — 地理锚定统计图符设计
+
+webgis_diagram_symbol_inspect/plan/apply 三工具声明：统计图符（饼/环/条/分段比例）的只读检视、零突变计划与受控落笔，与 thematic_cartography 三分法同构（UI 面板经同一 service 同一 CAS 链）。
 
 ## `map_export_publishing` — 地图导出发布
 
@@ -1416,6 +1440,17 @@ IDW / Kriging 等插值。
   - 局限：大表走空间索引（STRtree）；连接谓词语义见工具描述；不量度（工作帧非投影）——面积/长度属性不在此层生成
   - 资源包络：128B/要素
 
+## `spatial_query_views` — 空间查询视图
+
+把临时筛选提升为可复用的空间查询视图：typed 属性+空间谓词（within/intersects/touches/distance_within 米/显式 CRS）、参数化与 canonical fingerprint、持久化与源锚 stale 语义、物化为派生 ref 并上图（源永不改写）。
+
+- **`spatial_query_view.query`** 空间查询视图定义与预览（`native`·成熟度 —）
+  - 假设：属性谓词复用 feature_pages 闭词表 AST；空间谓词为精确子集（within/intersects/touches/distance_within）；bbox 仅预筛（保守超集披露）；distance 在显式 UTM 投影平面取米
+  - 局限：total_matching 仅在可证时非 null；无效几何单列invalid_geometry 绝不静默；反经线按平面语义（编译面披露）
+- **`spatial_query_view.persist`** 空间查询视图持久化与物化（`native`·成熟度 —）
+  - 假设：命名视图持久化（revision CAS + 源锚）；物化 = 新派生 ref（源永不改写，同定义+参数+源版本幂等）；上图走 MapSpec CAS
+  - 局限：源前进 → typed stale 显式确认（confirm_stale）才切换；未确认预览绝不落层
+
 ## `spatial_regression` — 空间回归
 
 OLS+空间诊断 / SLX / SAR-ML / SEM-ML（LM 决策树支撑）。
@@ -1555,6 +1590,14 @@ FCLS 全约束最小二乘线性光谱解混（Heinz & Chang 2001；逐像元 mi
   - 假设：系数行按传感器显式注册（landsat5_tm/landsat8_oli/sentinel2）；波段按六语义角色显式映射（blue/green/red/nir/swir1/swir2）；reflectance_domain 仅披露（baig2014/shi_xu2019 于 at-satellite 推导）
   - 局限：线性变换不改信息总量（3 轴是 6 波段旋转投影，非独立观测）；未注册传感器显式拒绝（不默认套用他传感器系数）
 
+## `temporal_accessibility` — 时段可达性与供需
+
+多 departure window 的服务覆盖/可达机会/供给压力与分区差异（时间表驱动，容量与开放时段显式入模）。
+
+- **`network.temporal_accessibility`** 时段可达性与供需（`native`·成熟度 已验证，出处: `luo2009e2sfca`）
+  - 假设：每窗口独立求解（departure/cutoff/mode 显式）；步行 OD 当日恒定跨窗口复用；服务覆盖只计开放且容量>0 的设施；可达机会只看地理可达；两者分离输出
+  - 局限：供给压力是被达需求权重/容量（informational），不是容量分配（allocation 域 MILP）；transit 模式每需求点每窗口一次 CSA 全站扫描；规模闸先拒绝后物化
+
 ## `temporal_aggregate` — 时间聚合
 
 按时间窗重采样汇总。
@@ -1607,6 +1650,14 @@ CUSUM 单均值漂移定位 + 固定种子 bootstrap 显著性（多变点不在
   - 假设：绑定契约：每个候选工具已在 ToolRegistry 注册，且其描述符显式声明本能力（conformance 节点逐能力钉住，漂移即红）
   - 局限：能力语义 planned：算法级参数契约/科学元数据尚未建立；planned 能力不进入分析派发（resolver 对非 native 能力 unavailable）
 
+## `temporal_network_inspection` — 时变网络体检
+
+时刻表结构/服务日/跨午夜班次/分时窗口覆盖的资格预览（只读口径检查，不产生分析结果）。
+
+- **`network.temporal_inspect`** 时变网络体检（`native`·成熟度 已验证）
+  - 假设：只读资格预览：时刻表结构/服务日/跨午夜/无障碍 unknown 计数
+  - 局限：不产生分析结果；GTFS 超出最小支持子集（插值时刻等）typed 拒绝
+
 ## `temporal_profile` — 时间画像
 
 时间字段/跨度/粒度画像（元数据，不产新数据）。
@@ -1614,6 +1665,14 @@ CUSUM 单均值漂移定位 + 固定种子 bootstrap 显著性（多变点不在
 - **`temporal.profile`** 时间画像（`native`·成熟度 已验证）
   - 假设：时间字段解析 NaT 剔除并披露（与 ST-DBSCAN 同约定）；画像/聚合为描述性统计，不做趋势推断
   - 局限：无时区归一（时间戳语义由输入披露决定）；空时间维度 → 类型化错误（不伪造空统计）
+
+## `temporal_route` — 时变最早到达路径
+
+给定出发时刻的多模式 earliest-arrival 路径：步行网接驳+ 时刻表公交（候车/换乘/接驳显式分解，FIFO 保证早出发不晚到）。
+
+- **`network.temporal_route`** 时变最早到达路径（`native`·成熟度 已验证，出处: `dijkstra1959`, `delling2009time`）
+  - 假设：边到达函数满足 FIFO（分段常速窗口构造期成立；τ 曲线构造期已证 1+dτ/dt>=0）；封闭窗口按 FIFO-with-waiting：入口等待至窗口结束再通行；步行接驳沿步行网（静态 travel_time），不用直线距离冒充路网时间
+  - 局限：步行速度当日恒定（显式边界）；无实时交通/晚点模型；transit 段为计划时刻表（CSA earliest arrival），错过班车如实反映
 
 ## `temporal_smoothing` — 时序平滑与缺口填补
 
@@ -2016,7 +2075,7 @@ DEM 视域：观察点视线遮挡布尔掩膜、可见比例与可见面积（�
 
 全局多项式趋势面（阶数 1-3 OLS），R²/残差方差证据，外推逐格标记。
 
-- **`interpolation.trend_surface`** 趋势面分析（`native`·成熟度 已验证，契约: `trend_surface_analysis`，出处: `webster_oliver2007`，精度: exact）
+- **`interpolation.trend_surface`** 趋势面分析（`native`·成熟度 已验证，契约: `trend_surface_analysis`，出处: `webster_oliver2007`，精度: approximate）
   - 假设：全局多项式 OLS：z ~ u^i·v^j（i+j≤order），坐标缩放至单位盒（条件数稳定，已披露）；OLS 残差方差 σ̂²=SS_res/(n−p) 是有效的模型方差证据（区别于克里金逐点方差）；bbox 外评估照常输出但逐格标记 extrapolated（趋势模型本就全局外推）
   - 局限：全局多项式只能表达大尺度趋势——局地结构交给克里金/TIN/RBF；高阶多项式边缘振荡（Runge 现象）：order≤3 硬限制；坐标零跨度/设计矩阵不满秩结构化拒绝（DegenerateData）
   - 回退：`interpolation.kriging`→approximation

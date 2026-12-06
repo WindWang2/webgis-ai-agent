@@ -148,7 +148,7 @@ def resolve_thematic_colors(
 
 
 def build_graduated_spec(
-    geojson: Dict[str, Any],
+    geojson: dict[str, object],
     field: str,
     method: Optional[str] = None,
     k: Optional[int] = None,
@@ -160,7 +160,7 @@ def build_graduated_spec(
     decision: Optional[SymbologyDecision] = None,
     clip_policy: Optional[str] = None,
     out_of_range_label: str = "超出门限（已截断）",
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """Build a graduated ``legend_spec`` from a GeoJSON feature collection.
 
     Runs the SINGLE classification (``CartographyService.classify``) over the
@@ -272,7 +272,7 @@ def build_graduated_spec(
         palette_colors = print_desaturate(palette_colors)
     labels = [_graduated_label(breaks[i], breaks[i + 1]) for i in range(len(breaks) - 1)]
 
-    spec: Dict[str, Any] = {
+    spec: dict[str, object] = {
         "type": GRADUATED,
         "field": field,
         "breaks": [float(b) for b in breaks],
@@ -326,7 +326,7 @@ def build_graduated_spec_from_breaks(
     title: Optional[str] = None,
     method: str = "manual",
     why: str = "",
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """G33：从**人工断点**构建 graduated ``legend_spec``（不重新分类）。
 
     与 ``build_graduated_spec`` 同一合同形状（breaks/palette_colors/labels/
@@ -361,7 +361,7 @@ def build_graduated_spec_from_breaks(
         (labels[i] if labels and i < len(labels) and labels[i] else _graduated_label(bs[i], bs[i + 1]))
         for i in range(len(bs) - 1)
     ]
-    spec: Dict[str, Any] = {
+    spec: dict[str, object] = {
         "type": GRADUATED,
         "field": field,
         "breaks": bs,
@@ -391,7 +391,7 @@ def build_categorical_spec(
     nodata: Optional[Dict[str, str]] = None,
     title: Optional[str] = None,
     default: Optional[Dict[str, str]] = None,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """Build a categorical ``legend_spec`` from explicit ``{key,color,label}`` entries.
 
     LISA and other categorical emitters already know their category set; this
@@ -403,10 +403,10 @@ def build_categorical_spec(
     live 端静默失配）；``default``（``{color,label}``）显式声明未列出值的
     颜色与图例文本（other 桶）。两者缺省时行为与历史逐字节一致。
     """
-    cats: List[Dict[str, Any]] = []
+    cats: List[dict[str, object]] = []
     for c in categories or []:
         if isinstance(c, dict) and c.get("key") is not None and c.get("color"):
-            entry: Dict[str, Any] = {
+            entry: dict[str, object] = {
                 "key": str(c["key"]),
                 "color": str(c["color"]),
                 "label": str(c.get("label") or c["key"]),
@@ -419,7 +419,7 @@ def build_categorical_spec(
     if not cats:
         return None
 
-    spec: Dict[str, Any] = {
+    spec: dict[str, object] = {
         "type": CATEGORICAL,
         "field": field,
         "categories": cats,
@@ -444,7 +444,7 @@ def build_continuous_spec(
     palette_colors: Optional[Sequence[str]] = None,
     nodata: Optional[Dict[str, str]] = None,
     unit: Optional[str] = None,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """Build a continuous ``legend_spec`` over ``[min_val, max_val]``.
 
     ``field`` is REQUIRED for the paint derivation to produce a data-driven
@@ -464,7 +464,7 @@ def build_continuous_spec(
     if len(colors) < 2:
         return None
 
-    spec: Dict[str, Any] = {
+    spec: dict[str, object] = {
         "type": CONTINUOUS,
         "min": float(min_val),
         "max": float(max_val),
@@ -489,7 +489,7 @@ def build_divergent_spec(
     k: int = DEFAULT_CLASS_COUNT,
     nodata: Optional[Dict[str, str]] = None,
     unit: Optional[str] = None,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """Build a divergent ``legend_spec`` centered at ``center``.
 
     The domain is derived from the finite ``values`` (clamped to be symmetric
@@ -509,7 +509,7 @@ def build_divergent_spec(
     colors = resolve_palette_colors(palette)
     if len(colors) < 2:
         return None
-    spec: Dict[str, Any] = {
+    spec: dict[str, object] = {
         "type": DIVERGENT,
         "field": field,
         "center": float(center),
@@ -531,7 +531,7 @@ def build_divergent_spec(
 def spec_to_paint(
     legend_spec: Any,
     fallback_color: str = "#999999",
-) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+) -> Tuple[Optional[dict[str, object]], List[str]]:
     """Project a canonical ``legend_spec`` to a MapSpec ``paint.color`` StyleMethod.
 
     Returns ``(style_method_or_None, warnings)``. ``None`` signals "fall back to
@@ -571,8 +571,8 @@ def spec_to_paint(
 
 
 def _bivariate_to_match(
-    legend_spec: Dict[str, Any], warnings: List[str]
-) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    legend_spec: dict[str, object], warnings: List[str]
+) -> Tuple[Optional[dict[str, object]], List[str]]:
     """V4 双变量色阵投影：class field 的 match 表达式（索引 → 色阵色）。
 
     无数据（-1）与越界索引一律透明 —— 『没有数据』不得画成最低类。
@@ -593,8 +593,8 @@ def _bivariate_to_match(
 
 
 def _uncertainty_to_interpolate(
-    legend_spec: Dict[str, Any], warnings: List[str]
-) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    legend_spec: dict[str, object], warnings: List[str]
+) -> Tuple[Optional[dict[str, object]], List[str]]:
     """V4 不确定性透明度通道：fill-opacity ← 不确定度反向插值。
 
     越不确定越透明（0.85 → 0.25）；min/max 为不确定度值域。
@@ -618,7 +618,7 @@ def _uncertainty_to_interpolate(
     return None, warnings
 
 
-def _nodata_color(legend_spec: Dict[str, Any]) -> Optional[str]:
+def _nodata_color(legend_spec: dict[str, object]) -> Optional[str]:
     """legend_spec.nodata.color → StyleMethod 无数据色（H02 §B 双端一致）。"""
     nodata = legend_spec.get("nodata")
     if isinstance(nodata, dict):
@@ -628,7 +628,7 @@ def _nodata_color(legend_spec: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def _graduated_to_step(legend_spec: Dict[str, Any], warnings: List[str]) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+def _graduated_to_step(legend_spec: dict[str, object], warnings: List[str]) -> Tuple[Optional[dict[str, object]], List[str]]:
     field = legend_spec.get("field", "")
     breaks = legend_spec.get("breaks", [])
     palette_colors = legend_spec.get("palette_colors") or legend_spec.get("colors") or []
@@ -648,7 +648,7 @@ def _graduated_to_step(legend_spec: Dict[str, Any], warnings: List[str]) -> Tupl
         # 语义不变：全域一类一色。
         if not stops:
             stops = [[float(breaks[0]), default_color]]
-        method: Dict[str, Any] = {
+        method: dict[str, object] = {
             "method": "step", "field": field, "default": default_color, "stops": stops,
         }
         nodata = _nodata_color(legend_spec)
@@ -660,7 +660,7 @@ def _graduated_to_step(legend_spec: Dict[str, Any], warnings: List[str]) -> Tupl
     return None, warnings
 
 
-def _domain_to_interpolate(legend_spec: Dict[str, Any], warnings: List[str]) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+def _domain_to_interpolate(legend_spec: dict[str, object], warnings: List[str]) -> Tuple[Optional[dict[str, object]], List[str]]:
     field = legend_spec.get("field", "")
     min_val = legend_spec.get("min")
     max_val = legend_spec.get("max")
@@ -677,7 +677,7 @@ def _domain_to_interpolate(legend_spec: Dict[str, Any], warnings: List[str]) -> 
         n = len(palette_colors)
         step = (float(max_val) - float(min_val)) / (n - 1)
         stops = [[round(float(min_val) + i * step, 6), palette_colors[i]] for i in range(n)]
-        method: Dict[str, Any] = {"method": "interpolate", "field": field, "stops": stops}
+        method: dict[str, object] = {"method": "interpolate", "field": field, "stops": stops}
         nodata = _nodata_color(legend_spec)
         if nodata:
             method["nodata"] = nodata
@@ -688,8 +688,8 @@ def _domain_to_interpolate(legend_spec: Dict[str, Any], warnings: List[str]) -> 
 
 
 def _categorical_to_match(
-    legend_spec: Dict[str, Any], fallback_color: str, warnings: List[str]
-) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    legend_spec: dict[str, object], fallback_color: str, warnings: List[str]
+) -> Tuple[Optional[dict[str, object]], List[str]]:
     field = legend_spec.get("field", "")
     categories = legend_spec.get("categories", [])
 
@@ -746,7 +746,7 @@ LEGEND_SPEC_V2_FIELDS = (
 )
 
 
-def upgrade_legend_spec_v2(legend_spec: Any) -> Optional[Dict[str, Any]]:
+def upgrade_legend_spec_v2(legend_spec: Any) -> Optional[dict[str, object]]:
     """把 v1 ``legend_spec`` 升级为 v2 形状（ADR-0152）：**纯加字段**。
 
     v1 字段语义零变化（normalize_legend_spec 继续只做 v1 归一）；本函数在
@@ -777,11 +777,11 @@ def upgrade_legend_spec_v2(legend_spec: Any) -> Optional[Dict[str, Any]]:
 
 
 def apply_symbology_v2(
-    legend_spec: Dict[str, Any],
+    legend_spec: dict[str, object],
     decision: Any,
     *,
     unit: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """把 ``SymbologyDecision`` 的溯源信息以 v2 加字段写入 legend_spec。
 
     与 build_graduated_spec 的内联 v2 组装同口径；供已持有 decision 的
@@ -825,7 +825,7 @@ def apply_symbology_v2(
     return legend_spec
 
 
-def normalize_legend_spec(legend_spec: Any) -> Optional[Dict[str, Any]]:
+def normalize_legend_spec(legend_spec: Any) -> Optional[dict[str, object]]:
     """Normalize a legacy / inbound ``legend_spec`` into the canonical shape.
 
     Semantics-preserving: sorts graduated breaks deterministically, drops

@@ -554,7 +554,7 @@ async def lifespan(app: FastAPI):
 
         await _collab_bus.stop()
     except Exception:  # noqa: BLE001 - 停机尽力而为
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     # ADR-0120：停掉扩展吊销/刷新 tick（best-effort）。
     _ext_tick = _lifespan_state.pop("extension_revocation_tick", None)
     if _ext_tick is not None:
@@ -567,7 +567,7 @@ async def lifespan(app: FastAPI):
         try:
             await bg_task
         except asyncio.CancelledError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     # H04：停机前尽力把账本 sink 队列落盘（幂等；失败放弃不阻塞停机）。
     try:
@@ -580,13 +580,13 @@ async def lifespan(app: FastAPI):
                 pending,
             )
     except Exception:  # noqa: BLE001 - 停机尽力而为
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     if _cluster_coordinator is not None:
         try:
             _cluster_coordinator.stop()
         except Exception:  # noqa: BLE001 - 停机尽力而为
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     # F15-wiring：teardown 前排空 chat fire-and-forget 背景任务（标题生成、
     # ws 广播等），避免它们在 engine/http client 关闭后继续写已失效资源。
@@ -1023,7 +1023,7 @@ class RequestCorrelationMiddleware(BaseHTTPMiddleware):
             try:
                 response.headers["X-Request-ID"] = req_id
             except Exception:  # noqa: BLE001
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             return response
 
 
@@ -1126,7 +1126,7 @@ class ApiVersionDeprecationMiddleware(BaseHTTPMiddleware):
             try:
                 api_version_requests.labels(version=version).inc()
             except Exception:  # noqa: BLE001 — 打点失败不影响响应
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         if version == "v1":
             response.headers["Deprecation"] = "true"
             response.headers["Sunset"] = V1_SUNSET_DATE

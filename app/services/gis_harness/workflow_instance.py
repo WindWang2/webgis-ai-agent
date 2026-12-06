@@ -138,7 +138,7 @@ def canonical_fingerprint(payload: Any) -> str:
     return hashlib.sha256(canonical.encode("utf-8"), usedforsecurity=False).hexdigest()[:32]
 
 
-def _row_params_hash(row: Dict[str, Any]) -> str:
+def _row_params_hash(row: dict[str, object]) -> str:
     """行参数的内容哈希（rows_fingerprint V2：参数编辑必须可见）。"""
     params = row.get("params")
     if not params:
@@ -164,7 +164,7 @@ def row_signature(row: Any) -> str:
     ))
 
 
-def rows_fingerprint(chapter: Dict[str, Any]) -> str:
+def rows_fingerprint(chapter: dict[str, object]) -> str:
     """行状态指纹 V2（completion pipeline 去重门共用本实现——单一计算源）。"""
     parts: List[str] = []
     for row in list(chapter.get("data_requirements") or []) + list(
@@ -179,7 +179,7 @@ def rows_fingerprint(chapter: Dict[str, Any]) -> str:
 PRODUCT_STATE_FINGERPRINT_MAX_CHARS = 2048
 
 
-def product_state_payload(chapter: Dict[str, Any]) -> Dict[str, Any]:
+def product_state_payload(chapter: dict[str, object]) -> dict[str, object]:
     '''去重门第四键的输入事实面（F14 / ADR-0211 follow-up）。
 
     只收产品/交付语义侧状态：``export_receipts`` 全量（record_export_lineage
@@ -188,7 +188,7 @@ def product_state_payload(chapter: Dict[str, Any]) -> Dict[str, Any]:
     评估在 READY 会话不可达。行表/警告/观察由既有三把钥匙覆盖，不入本指纹。
     '''
     receipts = chapter.get("export_receipts")
-    normalized: List[Dict[str, Any]] = []
+    normalized: List[dict[str, object]] = []
     if isinstance(receipts, list):
         for r in receipts:
             if isinstance(r, dict):
@@ -206,7 +206,7 @@ def product_state_payload(chapter: Dict[str, Any]) -> Dict[str, Any]:
     return {"export_receipts": normalized, "product_spec_digest": digest}
 
 
-def product_state_fingerprint(chapter: Dict[str, Any]) -> str:
+def product_state_fingerprint(chapter: dict[str, object]) -> str:
     '''产品状态指纹（F14 第四把钥匙 —— 单一计算源，pipeline 去重门共用）。
 
     与 rows_fingerprint 同规：canonical-JSON sha256 截 32。确定性与敏感性
@@ -224,7 +224,7 @@ class StageEvidence(BaseModel):
     source_rows_fingerprint: str = ""  # 派生时的整章行指纹（[:32]）
     status: str = "current"          # current | stale | unknown
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> dict[str, object]:
         return {
             "fingerprint": self.fingerprint[:32],
             "source_rows_fingerprint": self.source_rows_fingerprint[:32],
@@ -243,7 +243,7 @@ class InstanceStage(BaseModel):
     bound_ref: str = ""
     evidence: StageEvidence = Field(default_factory=StageEvidence)
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> dict[str, object]:
         return {
             "capability": self.capability[:64],
             "kind": self.kind,
@@ -262,7 +262,7 @@ class InstanceDependency(BaseModel):
     producer: str
     state: str = "unknown"                    # satisfied | blocked | stale | unknown
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> dict[str, object]:
         return {
             "consumer": self.consumer[:64],
             "producer": self.producer[:64],
@@ -280,7 +280,7 @@ class StateTransition(BaseModel):
     to_state: str = ""
     reason_code: str = ""
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> dict[str, object]:
         return {
             "revision": self.revision,
             "event": self.event[:32],
@@ -302,7 +302,7 @@ class ScienceRecheck(BaseModel):
     method_blockers: List[str] = Field(default_factory=list)
     disclosure: str = ""
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> dict[str, object]:
         return {
             "evaluated": self.evaluated,
             "recomputed_fingerprint": self.recomputed_fingerprint[:32],
@@ -334,7 +334,7 @@ class WorkflowInstanceState(BaseModel):
     transitions: List[StateTransition] = Field(default_factory=list)
     last_event: str = ""
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> dict[str, object]:
         return {
             "schema": "workflow_instance.v1",
             "instance_id": self.instance_id[:128],
@@ -358,7 +358,7 @@ class WorkflowInstanceState(BaseModel):
 
 # ── 科学契约重算（纯函数；解除方向由服务回写）────────────────────────────
 
-def _contract_core(contract: Dict[str, Any]) -> Dict[str, Any]:
+def _contract_core(contract: dict[str, object]) -> dict[str, object]:
     """contract 的语义核心（重算可比对面；忽略 provenance 键）。"""
     return {
         "roles": contract.get("roles") or [],
@@ -368,7 +368,7 @@ def _contract_core(contract: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def derive_unblock_contract(chapter: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def derive_unblock_contract(chapter: dict[str, object]) -> Optional[dict[str, object]]:
     """数据到位后的**最小安全**契约解除（纯函数，不写任何状态）。
 
     review BLOCKER 修正（Round-1 #1/#2）：本函数**不再**重跑完整评估器
@@ -415,7 +415,7 @@ def derive_unblock_contract(chapter: Dict[str, Any]) -> Optional[Dict[str, Any]]
         if not newly_bound:
             return None
         new_contract = dict(contract)
-        new_roles: List[Dict[str, Any]] = []
+        new_roles: List[dict[str, object]] = []
         for r in baseline_roles:
             role_name = str(r.get("role") or "")
             if role_name in newly_bound:
@@ -456,7 +456,7 @@ def derive_unblock_contract(chapter: Dict[str, Any]) -> Optional[Dict[str, Any]]
         return None
 
 
-def _derive_bound_refs(chapter: Dict[str, Any], profile: Any) -> Dict[str, str]:
+def _derive_bound_refs(chapter: dict[str, object], profile: Any) -> Dict[str, str]:
     """角色 → bound_ref（与 planner finalize 同规则：R1-A3 + R2-9）。
 
     只认 ``data_requirements`` 行（step 行是执行投影不是数据在场证据）；
@@ -515,15 +515,15 @@ def _dependency_state(
 
 
 def derive_workflow_instance(
-    chapter: Dict[str, Any],
+    chapter: dict[str, object],
     *,
     instance_id: str,
     mapspec_revision: int,
     render_seq: int,
-    stored: Optional[Dict[str, Any]] = None,
+    stored: Optional[dict[str, object]] = None,
     event: str = "auto",
-    recomputed_contract: Optional[Dict[str, Any]] = None,
-    science_baseline: Optional[Dict[str, Any]] = None,
+    recomputed_contract: Optional[dict[str, object]] = None,
+    science_baseline: Optional[dict[str, object]] = None,
 ) -> WorkflowInstanceState:
     """从章节纯派生实例态（确定性、O(nodes)、零 I/O）。
 
@@ -543,7 +543,7 @@ def derive_workflow_instance(
     graph = build_plan_graph(chapter, evaluate=True)
     rows_fp = rows_fingerprint(chapter)
 
-    stored_stages: Dict[str, Dict[str, Any]] = {}
+    stored_stages: Dict[str, dict[str, object]] = {}
     if isinstance(stored, dict):
         for s in stored.get("stages") or []:
             if isinstance(s, dict) and s.get("capability"):
@@ -660,7 +660,7 @@ def derive_workflow_instance(
     return new_state
 
 
-def _node_row_signature(chapter: Dict[str, Any], capability: str) -> str:
+def _node_row_signature(chapter: dict[str, object], capability: str) -> str:
     for row in list(chapter.get("data_requirements") or []) + list(
         chapter.get("analysis_steps") or []
     ):
@@ -689,8 +689,8 @@ def _downstream_closure(graph: Any, seeds: Set[str]) -> Set[str]:
 
 
 def _derive_science(
-    chapter: Dict[str, Any],
-    recomputed: Optional[Dict[str, Any]],
+    chapter: dict[str, object],
+    recomputed: Optional[dict[str, object]],
 ) -> ScienceRecheck:
     """科学维裁决：解除候选 vs 基准 contract（有解除候选时）。
 
@@ -742,7 +742,7 @@ def _derive_science(
 
 
 def _derive_dimensions(
-    chapter: Dict[str, Any],
+    chapter: dict[str, object],
     state_by_cap: Dict[str, StageState],
     science: ScienceRecheck,
 ) -> Dict[str, str]:
@@ -820,7 +820,7 @@ def _content_fingerprint(state: WorkflowInstanceState) -> str:
 
 
 def _merge_transitions(
-    stored: Optional[Dict[str, Any]],
+    stored: Optional[dict[str, object]],
     new_state: WorkflowInstanceState,
     revision: int,
     event: str,
@@ -879,7 +879,7 @@ def gate_fingerprint(
 
 # ── 有界投影（LLM 面）────────────────────────────────────────────────────
 
-def format_instance_line(chapter: Optional[Dict[str, Any]]) -> str:
+def format_instance_line(chapter: Optional[dict[str, object]]) -> str:
     """[GIS Instance] 单行投影（SessionPlan projection 的 additive 行）。"""
     if not isinstance(chapter, dict):
         return ""
@@ -919,7 +919,7 @@ async def maybe_update_workflow_instance(
     reason: str = "tool_result",
     event: str = "auto",
     force: bool = False,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """触发点入口：廉价门 + 纯派生 + 锁内持久化（幂等、有界、可关停）。
 
     返回新块 dict（跳过/禁用时 None）。绝不触碰行状态与 map_product 块；
@@ -988,7 +988,7 @@ async def maybe_update_workflow_instance(
     )
     # 解除方向才回写 contract（derive_unblock_contract 的输出自带 provenance
     # ——服务兜底补齐写事件键；重算函数保持纯）。
-    pending_contract: Optional[Dict[str, Any]] = None
+    pending_contract: Optional[dict[str, object]] = None
     if new_state.science.direction == "unblocked" and isinstance(recomputed, dict):
         pending_contract = dict(recomputed)
         pending_contract.setdefault(

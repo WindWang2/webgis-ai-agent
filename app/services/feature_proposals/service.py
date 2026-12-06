@@ -83,7 +83,7 @@ def _new_comment_id() -> str:
     return f"fpc-{uuid.uuid4().hex[:10]}"
 
 
-def _read_only_check(payload: Any) -> Optional[Dict[str, Any]]:
+def _read_only_check(payload: Any) -> Optional[dict[str, object]]:
     if isinstance(payload, dict) and payload.get("read_only") is True:
         return {
             "code": "dataset_read_only_source",
@@ -92,7 +92,7 @@ def _read_only_check(payload: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-async def _load_payload_checked(session_id: str, ref_id: str) -> Tuple[Any, Dict[str, Any]]:
+async def _load_payload_checked(session_id: str, ref_id: str) -> Tuple[Any, dict[str, object]]:
     from app.services.session_data import session_data_manager
 
     if not ref_id or not str(ref_id).startswith("ref:"):
@@ -122,7 +122,7 @@ async def _load_payload_checked(session_id: str, ref_id: str) -> Tuple[Any, Dict
     return payload, descriptor
 
 
-async def _dep_fingerprints_for(session_id: str, ops: List[Dict[str, Any]]) -> Dict[str, str]:
+async def _dep_fingerprints_for(session_id: str, ops: List[dict[str, object]]) -> Dict[str, str]:
     from app.services.data_ingest.pipeline import compute_payload_fingerprint
     from app.services.session_data import session_data_manager
 
@@ -142,7 +142,7 @@ async def create_proposal(
     session_id: str,
     *,
     ref_id: str,
-    ops: List[Dict[str, Any]],
+    ops: List[dict[str, object]],
     feature_ids: Optional[List[str]],
     title: Optional[str],
     author_kind: str,
@@ -215,7 +215,7 @@ async def create_proposal(
             ))
         # 落地检测（R1-P1-5）：候选在 base 形态上必须可求值 —— 死提案（如
         # merge 父集不足）在创建时拒绝，而不是产出不可批准的 blocked 候选。
-        dep_payloads: Dict[str, Any] = {}
+        dep_payloads: dict[str, object] = {}
         for op in ops:
             if op.get("op") == "snap_to_ref" and isinstance(op.get("ref_id"), str):
                 from app.services.session_data import session_data_manager
@@ -294,7 +294,7 @@ async def create_proposal(
     return await proposal_store.save_new_proposal(session_id, record)
 
 
-def _default_title(ops: List[Dict[str, Any]]) -> str:
+def _default_title(ops: List[dict[str, object]]) -> str:
     kinds = [str(op.get("op")) for op in ops if isinstance(op, dict)]
     head = kinds[0] if kinds else "edit"
     return f"Feature change proposal ({head}{f' +{len(kinds)-1}' if len(kinds) > 1 else ''})"
@@ -305,7 +305,7 @@ def _default_title(ops: List[Dict[str, Any]]) -> str:
 
 async def list_proposals(
     session_id: str, *, status: Optional[str] = None, limit: int = 50, offset: int = 0,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     items = await proposal_store.list_proposals(session_id)
     if status:
         items = [p for p in items if p.status == status]
@@ -320,7 +320,7 @@ async def list_proposals(
     }
 
 
-def proposal_summary(p: FeatureProposalRecord) -> Dict[str, Any]:
+def proposal_summary(p: FeatureProposalRecord) -> dict[str, object]:
     return {
         "proposal_id": p.proposal_id,
         "ref_id": p.ref_id,
@@ -343,7 +343,7 @@ def proposal_summary(p: FeatureProposalRecord) -> Dict[str, Any]:
 
 async def get_proposal_detail(
     session_id: str, proposal_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     p = await _get_or_404(session_id, proposal_id)
     detail = proposal_summary(p)
     detail.update({
@@ -374,7 +374,7 @@ async def _get_or_404(session_id: str, proposal_id: str) -> FeatureProposalRecor
 async def get_diff(
     session_id: str, proposal_id: str, *,
     page: int = 1, page_size: int = 20, include_current: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """三方差异（分页，要素级）。几何走摘要/按需（不搬全量到列表页）。"""
     from app.services.data_ingest.pipeline import compute_payload_fingerprint
     from app.services.feature_edit.datasets import extract_geometry_type_declaration
@@ -390,7 +390,7 @@ async def get_diff(
         current_fingerprint = (
             compute_payload_fingerprint(current_payload) if current_payload is not None else None
         )
-    dep_payloads: Dict[str, Any] = {}
+    dep_payloads: dict[str, object] = {}
     cur_dep_fps: Dict[str, str] = {}
     for ref in bridge._dep_refs(p.ops):
         from app.services.session_data import session_data_manager
@@ -448,8 +448,8 @@ async def get_diff(
     }
 
 
-def _bounded_delta(delta: Dict[str, Any]) -> Dict[str, Any]:
-    out: Dict[str, Any] = {"wfid": delta.get("wfid")}
+def _bounded_delta(delta: dict[str, object]) -> dict[str, object]:
+    out: dict[str, object] = {"wfid": delta.get("wfid")}
     presence = delta.get("presence")
     if presence:
         out["presence"] = presence
@@ -472,7 +472,7 @@ def _bounded_delta(delta: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def _bounded_report(report: Dict[str, Any]) -> Dict[str, Any]:
+def _bounded_report(report: dict[str, object]) -> dict[str, object]:
     return {
         "verdict": report.get("verdict"),
         "conflicts": report.get("conflicts", [])[:32],
@@ -484,7 +484,7 @@ def _bounded_report(report: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-async def get_conflicts(session_id: str, proposal_id: str) -> Dict[str, Any]:
+async def get_conflicts(session_id: str, proposal_id: str) -> dict[str, object]:
     payload = await get_diff(session_id, proposal_id, include_current=True)
     return {
         "proposal_id": proposal_id,
@@ -502,7 +502,7 @@ async def get_conflicts(session_id: str, proposal_id: str) -> Dict[str, Any]:
 async def update_proposal(
     session_id: str, proposal_id: str, *,
     expected_revision: int,
-    ops: Optional[List[Dict[str, Any]]] = None,
+    ops: Optional[List[dict[str, object]]] = None,
     feature_ids: Optional[List[str]] = None,
     title: Optional[str] = None,
     actor_kind: str, actor_id: str,
@@ -607,9 +607,9 @@ async def update_proposal(
 async def submit_resolutions(
     session_id: str, proposal_id: str, *,
     expected_revision: int,
-    resolutions: List[Dict[str, Any]],
+    resolutions: List[dict[str, object]],
     actor_kind: str, actor_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """提交显式裁决 —— 应用到候选 ops（新 revision + digest；丢弃留决策记录）。"""
     from app.services.feature_proposals.rebase import apply_resolutions_to_ops
 
@@ -649,7 +649,7 @@ async def submit_resolutions(
             {"findings": post_findings[:4]},
         )
     # 裁决者身份由服务端上下文填充（R1-P1-3：客户端不声明 decided_by）。
-    stamped: List[Dict[str, Any]] = []
+    stamped: List[dict[str, object]] = []
     for r in resolutions:
         item = dict(r)
         item["decided_by"] = actor_id   # R2-5：审计归属服务端无条件覆盖
@@ -689,7 +689,7 @@ async def submit_resolutions(
     return {"proposal": proposal_summary(updated), "applied": applied}
 
 
-async def _current_report(session_id: str, p: FeatureProposalRecord) -> Dict[str, Any]:
+async def _current_report(session_id: str, p: FeatureProposalRecord) -> dict[str, object]:
     from app.services.data_ingest.pipeline import compute_payload_fingerprint
     from app.services.feature_edit.datasets import extract_geometry_type_declaration
     from app.services.session_data import session_data_manager
@@ -699,7 +699,7 @@ async def _current_report(session_id: str, p: FeatureProposalRecord) -> Dict[str
         raise FeatureProposalBlocked(
             "dataset_not_found", "proposal target ref no longer resolvable",
         )
-    dep_payloads: Dict[str, Any] = {}
+    dep_payloads: dict[str, object] = {}
     cur_dep_fps: Dict[str, str] = {}
     for ref in bridge._dep_refs(p.ops):
         dep = await session_data_manager.get(session_id, ref)
@@ -741,7 +741,7 @@ async def rebase_proposal(
     session_id: str, proposal_id: str, *,
     expected_revision: int, apply: bool,
     actor_kind: str, actor_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """rebase 到当前数据：全部冲突已裁决（或 clean）才可执行。
 
     新 base = 当前载荷快照；新 revision/digest；旧批准失效。裁决应用后
@@ -830,7 +830,7 @@ async def decide(
     session_id: str, proposal_id: str, *,
     action: str, note: Optional[str],
     actor_kind: str, actor_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """审阅决定（submit/approve/request_changes/reject/withdraw）。
 
     actor_kind 恒由服务端 auth 上下文传入；agent 调用（工具面）没有此入口。
@@ -854,7 +854,7 @@ async def decide(
             {"current": p.status, "target": target_status},
         )
     approval_payload: Optional[ProposalDecision] = None
-    detail: Dict[str, Any] = {}
+    detail: dict[str, object] = {}
     if action == "approve":
         # 批准前强制冲突复核：verdict 必须 clean。
         report = await _current_report(session_id, p)
@@ -914,7 +914,7 @@ async def decide(
 async def merge(
     session_id: str, proposal_id: str, *,
     actor_kind: str, actor_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """approved → merging → merged（提交桥 + 恢复判据 + 持久回执）。"""
     p = await _get_or_404(session_id, proposal_id)
     # 幂等：已 merged → 重放持久回执（不依赖 journal 仍在，P20）。
@@ -1068,9 +1068,9 @@ def bridge_merge_outcome(rec: FeatureProposalRecord, *, status: str) -> Any:
 
 async def _finalize_merged(
     session_id: str, proposal_id: str,
-    merging_rec: FeatureProposalRecord, receipt: Dict[str, Any],
+    merging_rec: FeatureProposalRecord, receipt: dict[str, object],
     actor_kind: str, actor_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     def _merged(rec: FeatureProposalRecord) -> FeatureProposalRecord:
         if not can_transition(rec.status, MERGED):
             raise FeatureProposalConflict(
@@ -1102,7 +1102,7 @@ async def _finalize_merged(
     }
 
 
-async def recovery_view(session_id: str, proposal_id: str) -> Dict[str, Any]:
+async def recovery_view(session_id: str, proposal_id: str) -> dict[str, object]:
     """recovery_required 的只读证据视图（受影响对象/原候选/当前版本/缺失证据）。"""
     p = await _get_or_404(session_id, proposal_id)
     # merging 同样可看（R1-P0-2：硬崩溃后 merging 是 recovery 的前置态）。
@@ -1138,7 +1138,7 @@ async def recovery_view(session_id: str, proposal_id: str) -> Dict[str, Any]:
 async def resolve_recovery(
     session_id: str, proposal_id: str, *,
     actor_kind: str, actor_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """recovery_required 的**证据门**恢复：只有判据可证时才允许离开。
 
     - executed（journal 幂等键/持久回执）→ 完成为 merged（相同回执）；
@@ -1186,7 +1186,7 @@ async def resolve_recovery(
 async def add_comment(
     session_id: str, proposal_id: str, *,
     body: str, author_kind: str, author_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from app.services.feature_proposals.contracts import MAX_COMMENTS_PER_PROPOSAL
 
     def _mutate(rec: FeatureProposalRecord) -> FeatureProposalRecord:
@@ -1207,7 +1207,7 @@ async def add_comment(
     return {"comments": [c.model_dump(mode="json") for c in updated.comments[-10:]]}
 
 
-async def export_audit(session_id: str, proposal_id: str) -> Dict[str, Any]:
+async def export_audit(session_id: str, proposal_id: str) -> dict[str, object]:
     """有界审阅证据导出（allowlist 投影 —— 不含内部存储路径/凭据）。"""
     p = await _get_or_404(session_id, proposal_id)
     return {
@@ -1250,7 +1250,7 @@ async def export_audit(session_id: str, proposal_id: str) -> Dict[str, Any]:
 async def withdraw(
     session_id: str, proposal_id: str, *,
     actor_kind: str, actor_id: str, note: Optional[str],
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     result = await decide(
         session_id, proposal_id, action="withdraw", note=note,
         actor_kind=actor_kind, actor_id=actor_id,

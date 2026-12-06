@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 
 from app.lib.cartography.symbol_asset import (
     SymbolAssetDocument,
@@ -62,8 +62,8 @@ class SymbolBindingError(Exception):
         self.extra = extra
         super().__init__(f"{code}: {message}")
 
-    def payload(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {
+    def payload(self) -> dict[str, object]:
+        out: dict[str, object] = {
             "success": False, "code": self.code, "message": self.message,
         }
         if self.correction_hint:
@@ -79,7 +79,7 @@ def http_status(exc: SymbolBindingError) -> int:
 # ── 会话/层解析（与 thematic_authoring 同源权威） ─────────────────────────
 
 
-async def _read_mapspec(session_id: str) -> Optional[Dict[str, Any]]:
+async def _read_mapspec(session_id: str) -> Optional[dict[str, object]]:
     from app.services.mapspec_store import mapspec_store
 
     return await mapspec_store.get_mapspec(session_id)
@@ -97,8 +97,8 @@ async def _current_revision(session_id: str) -> int:
         return 0
 
 
-def _find_layer(mapspec: Optional[Dict[str, Any]],
-                layer_id: str) -> Optional[Dict[str, Any]]:
+def _find_layer(mapspec: Optional[dict[str, object]],
+                layer_id: str) -> Optional[dict[str, object]]:
     if not isinstance(mapspec, dict):
         return None
     for layer in mapspec.get("layers") or []:
@@ -110,7 +110,7 @@ def _find_layer(mapspec: Optional[Dict[str, Any]],
 # ── 资格检查 ───────────────────────────────────────────────────────────────
 
 
-def _check_layer_eligibility(layer: Dict[str, Any], kind: str) -> None:
+def _check_layer_eligibility(layer: dict[str, object], kind: str) -> None:
     ltype = str(layer.get("type") or "")
     allowed = POINT_LAYER_TYPES if kind == "point_symbol" else TEXTURE_LAYER_TYPES
     if ltype not in allowed:
@@ -127,7 +127,7 @@ def _check_layer_eligibility(layer: Dict[str, Any], kind: str) -> None:
 
 async def inspect_layer_binding(
     session_id: str, layer_id: str, *, owner_token: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """当前绑定 + 层资格 + builtin 目录页（有界；零 mutation）。"""
     from app.lib.cartography.symbol_asset import builtin_asset_index
 
@@ -152,7 +152,7 @@ async def inspect_layer_binding(
     }
 
 
-def _binding_summary(binding: Any) -> Optional[Dict[str, Any]]:
+def _binding_summary(binding: Any) -> Optional[dict[str, object]]:
     if not isinstance(binding, dict):
         return None
     out = {
@@ -173,8 +173,8 @@ def _binding_summary(binding: Any) -> Optional[Dict[str, Any]]:
 
 
 class _Candidate:
-    def __init__(self, block: Dict[str, Any], doc: SymbolAssetDocument,
-                 meta: Dict[str, Any]) -> None:
+    def __init__(self, block: dict[str, object], doc: SymbolAssetDocument,
+                 meta: dict[str, object]) -> None:
         self.block = block
         self.doc = doc
         self.meta = meta
@@ -187,7 +187,7 @@ def _resolve_db():
 
 
 def _build_candidate(
-    db: Any, session_id: str, layer: Dict[str, Any], plan: Dict[str, Any], *,
+    db: Any, session_id: str, layer: dict[str, object], plan: dict[str, object], *,
     user_id: Optional[str], org_id: Any, role: Optional[str],
 ) -> _Candidate:
     """typed 计划 → 候选绑定块（解析钉版本 + 参数归一 + 类别映射检查）。"""
@@ -218,7 +218,7 @@ def _build_candidate(
         raise SymbolBindingError(
             "INVALID_PARAMS", str(exc), param_code=exc.code) from exc
 
-    block: Dict[str, Any] = {
+    block: dict[str, object] = {
         "schema_version": 1,
         "asset_id": asset_id,
         "revision": revision,
@@ -237,9 +237,9 @@ def _build_candidate(
 
 
 def _build_category_binding(
-    db: Any, layer: Dict[str, Any], plan: Dict[str, Any], doc: SymbolAssetDocument, *,
+    db: Any, layer: dict[str, object], plan: dict[str, object], doc: SymbolAssetDocument, *,
     user_id: Optional[str], org_id: Any, role: Optional[str],
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     raw = plan.get("category_binding")
     if raw is None:
         return None
@@ -257,7 +257,7 @@ def _build_category_binding(
     if not isinstance(rules_raw, list) or len(rules_raw) > _MAX_CATEGORY_RULES:
         raise SymbolBindingError(
             "INVALID_CATEGORY_BINDING", f"map 规则数 ∉ [0,{_MAX_CATEGORY_RULES}]")
-    rules: List[Dict[str, Any]] = []
+    rules: List[dict[str, object]] = []
     for r in rules_raw:
         if not isinstance(r, dict):
             raise SymbolBindingError("INVALID_CATEGORY_BINDING", "map 项必须是对象")
@@ -308,7 +308,7 @@ def _build_category_binding(
     if other_mode not in ("fallback_asset", "keep_current"):
         raise SymbolBindingError(
             "INVALID_CATEGORY_BINDING", f"other_mode {other_mode!r} 非法")
-    out: Dict[str, Any] = {
+    out: dict[str, object] = {
         "field": field, "key_type": key_type, "map": rules,
         "other_mode": other_mode,
     }
@@ -341,13 +341,13 @@ def _build_category_binding(
 
 
 def _receipt(
-    session_id: str, layer: Dict[str, Any], candidate: Optional[_Candidate], *,
+    session_id: str, layer: dict[str, object], candidate: Optional[_Candidate], *,
     committed: bool, revision: Optional[int] = None,
     mapspec_fingerprint: Optional[str] = None,
     can_undo: bool = False, unbound: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     layer_id = str(layer.get("id") or "")
-    out: Dict[str, Any] = {
+    out: dict[str, object] = {
         "success": True,
         "layer_id": layer_id,
         "committed": committed,
@@ -388,10 +388,10 @@ def _receipt(
 
 
 async def preview_binding(
-    session_id: str, layer_id: str, plan: Dict[str, Any], *,
+    session_id: str, layer_id: str, plan: dict[str, object], *,
     owner_token: Optional[str] = None, user_id: Optional[str] = None,
     org_id: Any = None, role: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """预览：构建候选（与 apply 同一构建器），零 mutation。"""
     mapspec = await _read_mapspec(session_id)
     layer = _find_layer(mapspec, layer_id)
@@ -441,11 +441,11 @@ def _disclosures(candidate: _Candidate) -> List[str]:
 
 
 async def apply_binding(
-    session_id: str, layer_id: str, plan: Dict[str, Any], *,
+    session_id: str, layer_id: str, plan: dict[str, object], *,
     expected_revision: int, origin: str = "user", actor: str = "symbol_asset_panel",
     mutation_id: Optional[str] = None, owner_token: Optional[str] = None,
     user_id: Optional[str] = None, org_id: Any = None, role: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """单笔提交：同 id 整层 upsert（一次 CAS / 一个 checkpoint）。"""
     from app.services.gis_world_state.mutation import apply_gis_mutation
     from app.services.mapspec.intents import UpsertLayerIntent
@@ -513,10 +513,10 @@ async def apply_binding(
     return receipt
 
 
-def _snapshot_relevant_paint(layer: Dict[str, Any], kind: str) -> Dict[str, Any]:
+def _snapshot_relevant_paint(layer: dict[str, object], kind: str) -> dict[str, object]:
     keys = _SNAPSHOT_PAINT_KEYS_POINT if kind == "point_symbol" \
         else _SNAPSHOT_PAINT_KEYS_TEXTURE
-    snap: Dict[str, Any] = {}
+    snap: dict[str, object] = {}
     paint = layer.get("paint") if isinstance(layer.get("paint"), dict) else {}
     for k in keys:
         if k in paint:
@@ -528,7 +528,7 @@ async def unbind_layer(
     session_id: str, layer_id: str, *, expected_revision: int,
     origin: str = "user", actor: str = "symbol_asset_panel",
     mutation_id: Optional[str] = None, owner_token: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """解绑：移除块 + 恢复本域接管前的 paint 快照（单笔 CAS）。"""
     from app.services.gis_world_state.mutation import apply_gis_mutation
     from app.services.mapspec.intents import UpsertLayerIntent
@@ -574,7 +574,7 @@ async def unbind_layer(
     return receipt
 
 
-def plan_digest_of(plan: Dict[str, Any]) -> str:
+def plan_digest_of(plan: dict[str, object]) -> str:
     """绑定计划确定性指纹（工具 apply 幂等 mutation_id 用；有界）。"""
     import hashlib
 

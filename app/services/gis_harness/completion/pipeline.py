@@ -78,7 +78,7 @@ def _emit_finalization_chain(result: MapCompletionResult, *, passes: int = 0) ->
 logger = logging.getLogger(__name__)
 
 
-def _product_completeness_report(chapter: Dict[str, Any]):
+def _product_completeness_report(chapter: dict[str, object]):
     """章节持久化 product_spec → 语义完整性报告（ADR-0211 统一消费面）。
 
     纯函数链（load → compile → validate）；编译上下文必须忠实复现生产
@@ -115,7 +115,7 @@ def _product_completeness_report(chapter: Dict[str, Any]):
         return None
 
 
-def _validate_all(inputs: Dict[str, Any], chapter: Dict[str, Any]) -> List[MapCompletionFinding]:
+def _validate_all(inputs: dict[str, object], chapter: dict[str, object]) -> List[MapCompletionFinding]:
     mapspec = inputs["mapspec"]
     findings: List[MapCompletionFinding] = []
     findings.extend(validate_artifacts(chapter, inputs["descriptors"]))
@@ -181,11 +181,11 @@ def _validate_all(inputs: Dict[str, Any], chapter: Dict[str, Any]) -> List[MapCo
 async def run_map_finalization(
     session_id: str,
     *,
-    chapter: Optional[Dict[str, Any]] = None,
+    chapter: Optional[dict[str, object]] = None,
     max_passes: int = MAX_FINALIZATION_PASSES,
     reason: str = "manual",
     prior_repairs: Optional[List[str]] = None,
-    acceptance_out: Optional[Dict[str, Any]] = None,
+    acceptance_out: Optional[dict[str, object]] = None,
 ) -> Optional[MapCompletionResult]:
     """对一个会话运行完成度终验。无 GIS 章节 → None（无事可终验）。
 
@@ -610,22 +610,22 @@ async def run_map_finalization(
     return result
 
 
-def _planned_layers_v3(chapter: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _planned_layers_v3(chapter: dict[str, object]) -> List[dict[str, object]]:
     """章节计划图层（V3 final map verification 的 has_planned 判定输入）。"""
     return [ly for ly in (chapter.get("map_layers") or [])
             if isinstance(ly, dict) and ly.get("layer_id")]
 
 
 def _assemble_visual_snapshot(
-    mapspec: Dict[str, Any],
-    observation: Optional[Dict[str, Any]],
+    mapspec: dict[str, object],
+    observation: Optional[dict[str, object]],
     findings: List[MapCompletionFinding],
     *,
     session_id: str = "",
     mapspec_revision: int = 0,
     mapspec_fingerprint: str = "",
     screenshot: Optional[Any] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """视觉评估 snapshot（有界投影；ref/摘要纪律 —— 无字节/无大 payload）。
 
     后端无截图字节：snapshot 只携带确定性证据（bounded MapSpec 元数据
@@ -640,7 +640,7 @@ def _assemble_visual_snapshot(
 
     observed_layers: List[str] = []
     render_complete = 0
-    component_boxes: List[Dict[str, Any]] = []
+    component_boxes: List[dict[str, object]] = []
     if isinstance(observation, dict):
         raw = observation.get("layers")
         entries = raw if isinstance(raw, list) else list((raw or {}).values())
@@ -699,8 +699,8 @@ def _assemble_visual_snapshot(
 
 
 def _maybe_run_visual_evaluation(
-    mapspec: Dict[str, Any],
-    observation: Optional[Dict[str, Any]],
+    mapspec: dict[str, object],
+    observation: Optional[dict[str, object]],
     findings: List[MapCompletionFinding],
     *,
     session_id: str = "",
@@ -748,7 +748,7 @@ _READY_VERDICTS = (VERDICT_READY, VERDICT_READY_WITH_WARNINGS)
 
 def _dedup_gate_blocks(
     stored: Any,
-    chapter: Dict[str, Any],
+    chapter: dict[str, object],
     revision: int,
     render_seq: int,
     *,
@@ -790,7 +790,7 @@ def _dedup_gate_blocks(
     )
 
 
-def _rows_fingerprint(chapter: Dict[str, Any]) -> str:
+def _rows_fingerprint(chapter: dict[str, object]) -> str:
     """行状态指纹（去重门输入）：capability 行的状态/ref/算法/参数变化即改变。
 
     V4（ADR-0104 Wave 1）：实现移入 workflow_instance.rows_fingerprint
@@ -805,7 +805,7 @@ def _rows_fingerprint(chapter: Dict[str, Any]) -> str:
     return rows_fingerprint(chapter)
 
 
-def _product_state_fingerprint(chapter: Dict[str, Any]) -> str:
+def _product_state_fingerprint(chapter: dict[str, object]) -> str:
     """产品状态指纹（第四把钥匙）：export_receipts + product_spec.digest。
 
     实现单一源在 workflow_instance.product_state_fingerprint（与
@@ -826,21 +826,21 @@ def map_product_block(
     rows_fingerprint: str = "",
     product_state_fingerprint: str = "",
     render_observation_seq: int = 0,
-    methodology_warnings: Optional[List[Dict[str, Any]]] = None,
-    chapter: Optional[Dict[str, Any]] = None,
-    repair_plan: Optional[Dict[str, Any]] = None,
-    observation: Optional[Dict[str, Any]] = None,
+    methodology_warnings: Optional[List[dict[str, object]]] = None,
+    chapter: Optional[dict[str, object]] = None,
+    repair_plan: Optional[dict[str, object]] = None,
+    observation: Optional[dict[str, object]] = None,
     intent_verified: bool = False,
-    intent_acceptance: Optional[Dict[str, Any]] = None,
-    continuation: Optional[Dict[str, Any]] = None,
-    cartographic_review: Optional[Dict[str, Any]] = None,
+    intent_acceptance: Optional[dict[str, object]] = None,
+    continuation: Optional[dict[str, object]] = None,
+    cartographic_review: Optional[dict[str, object]] = None,
     session_id: str = "",
     tenant_id: str = "",
     user_hidden_layers: Optional[List[str]] = None,
     workflow_disclosures: Optional[List[str]] = None,
-    receipts: Optional[Dict[str, Any]] = None,
-    frame_verification: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    receipts: Optional[dict[str, object]] = None,
+    frame_verification: Optional[dict[str, object]] = None,
+) -> dict[str, object]:
     """章节持久化块（additive、bounded、单一键 ``map_product``）。
 
     ``all_repairs``：跨轮累积修复记忆（prior ∪ 本轮 applied）。one-shot
@@ -1106,7 +1106,7 @@ async def _current_mapspec_revision(session_id: str) -> int:
         return 0
 
 
-def _stored_checked_revision(stored: Dict[str, Any]) -> Optional[int]:
+def _stored_checked_revision(stored: dict[str, object]) -> Optional[int]:
     """合法 0 不被误判（review P3：``int(x or -1)`` 把 0 洗成 -1）。"""
     raw = stored.get("checked_revision")
     if isinstance(raw, bool) or raw is None:
@@ -1117,7 +1117,7 @@ def _stored_checked_revision(stored: Dict[str, Any]) -> Optional[int]:
         return None
 
 
-def _stored_render_seq(stored: Dict[str, Any]) -> int:
+def _stored_render_seq(stored: dict[str, object]) -> int:
     """已存块记录的 render observation 代次（旧块无键 → -1 触发一次重验自愈）。"""
     raw = stored.get("render_observation_seq")
     if isinstance(raw, bool) or raw is None:
@@ -1201,7 +1201,7 @@ async def maybe_finalize_map_product(
     # 并拒绝落块（否则验证未见过该 receipt 的裁决被盖上匹配指纹，第四键的
     # 重验触发在该窗口静默失效）。与 rows 漂移守卫同构：漂移 → 留给下一触发点。
     validated_product_fp = _product_state_fingerprint(chapter)
-    acceptance: Dict[str, Any] = {}
+    acceptance: dict[str, object] = {}
     result = await run_map_finalization(
         session_id,
         chapter=chapter,
@@ -1241,8 +1241,8 @@ async def maybe_finalize_map_product(
     # G28（P1/P3 接线）：权威回执 bundle + frame 逐帧终验在锁外预取（与
     # awf_runs 同纪律 —— 不拉长最热锁）。只读公开面；任一失败 → 缺席
     # （评估零漂移降级）；bundle 是**评估快照** —— 迟到结果不改本次裁决。
-    goal_receipts: Optional[Dict[str, Any]] = None
-    frame_verification: Optional[Dict[str, Any]] = None
+    goal_receipts: Optional[dict[str, object]] = None
+    frame_verification: Optional[dict[str, object]] = None
     try:
         from app.services.gis_harness.goal_satisfaction.receipts import (
             collect_capability_receipts,
@@ -1258,7 +1258,7 @@ async def maybe_finalize_map_product(
         )
         from app.services.mapspec_store import mapspec_store
 
-        _frame_spec: Optional[Dict[str, Any]] = None
+        _frame_spec: Optional[dict[str, object]] = None
         try:
             _frame_spec = await mapspec_store.get_mapspec(session_id) or None
         except Exception:  # noqa: BLE001 — spec 读失败 → 无 frame 切面
@@ -1291,12 +1291,12 @@ async def maybe_finalize_map_product(
 
     # V6 W10/W11：修复计划（findings 统一投影 → 护栏 → 计划 → 账本落账）。
     # 增值披露：任何失败不影响块写入；锁集读自 mapspec workbench doc。
-    repair_plan_dict: Optional[Dict[str, Any]] = None
+    repair_plan_dict: Optional[dict[str, object]] = None
     try:
         from app.services.gis_harness.repair_planner import plan_repairs_for_chapter
         from app.services.mapspec_store import mapspec_store
 
-        mapspec_now: Optional[Dict[str, Any]] = None
+        mapspec_now: Optional[dict[str, object]] = None
         try:
             mapspec_now = await mapspec_store.get_mapspec(session_id) or None
         except Exception:  # noqa: BLE001 — spec 读失败按无锁集处理
@@ -1311,7 +1311,7 @@ async def maybe_finalize_map_product(
     # 兑现）—— needs_repair/failed 时裁决 repair/replan/abort；修复不可达
     # 且 replan 预算有余 → request_replan 生产驱动点（replan_pending 置位 +
     # durable 记账）。增值披露，绝不阻断终验。
-    continuation_dict: Optional[Dict[str, Any]] = None
+    continuation_dict: Optional[dict[str, object]] = None
     if result.status in (STATUS_NEEDS_REPAIR, STATUS_FAILED):
         try:
             continuation_dict = await _finalizer_continuation(
@@ -1321,7 +1321,7 @@ async def maybe_finalize_map_product(
                          session_id, exc_info=True)
 
     # 持久化（锁内重读——终验本身的 repair 突变可能已推进 revision）
-    goal_block: Optional[Dict[str, Any]] = None
+    goal_block: Optional[dict[str, object]] = None
     try:
         async with session_lock_registry.lock(session_id, fail_on_degraded=True) as lock:
             fresh = await load_session_plan(session_id)
@@ -1597,8 +1597,8 @@ async def maybe_finalize_map_product(
 async def _finalizer_continuation(
     session_id: str,
     result: MapCompletionResult,
-    chapter: Dict[str, Any],
-) -> Optional[Dict[str, Any]]:
+    chapter: dict[str, object],
+) -> Optional[dict[str, object]]:
     """终验出口的 continuation 裁决（V7 D6；decide_continuation 直连）。
 
     - needs_repair/failed → decide_continuation（recovery 预算 + 渲染失败
@@ -1624,7 +1624,7 @@ async def _finalizer_continuation(
         observation={"state": render_state or "unknown"},
         failure=failure,
     )
-    payload: Dict[str, Any] = dict(decision.to_payload())
+    payload: dict[str, object] = dict(decision.to_payload())
     if decision.verdict == "abort_with_disclosure":
         # deep/requalify/repair 全耗尽（replan 不参与 abort 门槛 —— 评审
         # F2：它是 abort 的逃生舱）→ 重规划生产驱动点（预算有余则置
@@ -1648,7 +1648,7 @@ async def _finalizer_continuation(
     return payload
 
 
-async def read_stored_map_product(session_id: str) -> Optional[Dict[str, Any]]:
+async def read_stored_map_product(session_id: str) -> Optional[dict[str, object]]:
     """读取已持久化的完成块（turn 收尾的 task_complete 披露兜底）。
 
     幂等门跳过终验时（complete + revision 一致），task_complete 仍应携带
@@ -1736,7 +1736,7 @@ async def read_stored_map_product(session_id: str) -> Optional[Dict[str, Any]]:
     return payload
 
 
-def _product_verdict_token(stored: Dict[str, Any]) -> str:
+def _product_verdict_token(stored: dict[str, object]) -> str:
     """stored 块的裁决 token（兼容双形状）：map_product_block 持久化的是
     ``derive_product_verdict`` 的完整 dict（含 reasons/dimensions），而
     result.product_verdict / 旧读方语义是字符串 —— 形状错位使字符串
@@ -1748,8 +1748,8 @@ def _product_verdict_token(stored: Dict[str, Any]) -> str:
 
 
 def _user_hidden_layers_from_spec(
-    mapspec: Optional[Dict[str, Any]],
-    observation: Optional[Dict[str, Any]] = None,
+    mapspec: Optional[dict[str, object]],
+    observation: Optional[dict[str, object]] = None,
 ) -> List[str]:
     """R1-E：user-wins 隐藏层的生产来源（纯函数；spec 单一来源）。
 
@@ -1787,7 +1787,7 @@ def _user_hidden_layers_from_spec(
 _RENDER_PASS = frozenset({"verified", "not_applicable"})
 
 
-def render_allows_task_complete(stored: Dict[str, Any]) -> bool:
+def render_allows_task_complete(stored: dict[str, object]) -> bool:
     """A map task is complete only after a real render observation.
 
     ``verified`` / ``not_applicable`` pass. A legacy block that already folded
@@ -1802,7 +1802,7 @@ def render_allows_task_complete(stored: Dict[str, Any]) -> bool:
     return not render and final_status == "verified"
 
 
-def _is_task_complete(stored: Dict[str, Any]) -> bool:
+def _is_task_complete(stored: dict[str, object]) -> bool:
     """stored map_product 块 → 任务级完成布尔（纯函数，有界输入）。
 
     完成 = 产品裁决 ∈ {READY, READY_WITH_WARNINGS} 且最终地图状态 ∈
@@ -1830,9 +1830,9 @@ def finalization_sse_payload(
     result: MapCompletionResult,
     session_id: str = "",
     *,
-    mapspec: Optional[Dict[str, Any]] = None,
+    mapspec: Optional[dict[str, object]] = None,
     mutation_revision: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """前端 finalizer 消费的有界载荷（视口修复需要 bbox 与状态）。
 
     session_id 参与 frontend INV-2 跨会话守卫（review P1：载荷缺 sid 时
@@ -1912,7 +1912,7 @@ def finalization_sse_payload(
     return payload
 
 
-async def current_mapspec_for_disclosure(session_id: str) -> tuple[Optional[Dict[str, Any]], Optional[int]]:
+async def current_mapspec_for_disclosure(session_id: str) -> tuple[Optional[dict[str, object]], Optional[int]]:
     """修复披露用的当前 spec 快照（只在实际应用过修复时被读取）。"""
     from app.services.mapspec_store import mapspec_store
 

@@ -225,7 +225,7 @@ class PublicationIR(_Bounded):
 # ── 帧几何（publication_export._frame_geometry 的逐字提取；单一真相移入 lib）
 
 
-def page_geometry(frame: Optional[Dict[str, Any]]) -> Tuple[float, float, Optional[List[float]]]:
+def page_geometry(frame: Optional[dict[str, object]]) -> Tuple[float, float, Optional[List[float]]]:
     """帧 → (页宽mm, 页高mm, bounds)。缺省 A4 landscape 297×210。
 
     逐字提取自 publication_export（含 profile 预设、裸尺寸钳制、extent/view
@@ -275,7 +275,7 @@ def page_geometry(frame: Optional[Dict[str, Any]]) -> Tuple[float, float, Option
     return (page_w, page_h, bounds)
 
 
-def resolve_effective_bounds(frame: Optional[Dict[str, Any]]) -> Optional[List[float]]:
+def resolve_effective_bounds(frame: Optional[dict[str, object]]) -> Optional[List[float]]:
     """画幅 → WSEN 有效范围（extent 优先；view → zoom 换算，与 page_geometry
     同口径 —— lib 层单一事实；frame_products resolver 消费本函数）。"""
     if not isinstance(frame, dict):
@@ -307,7 +307,7 @@ def resolve_effective_bounds(frame: Optional[Dict[str, Any]]) -> Optional[List[f
     return None
 
 
-def _paper_of(page_w: float, page_h: float, frame: Optional[Dict[str, Any]]) -> PagePaper:
+def _paper_of(page_w: float, page_h: float, frame: Optional[dict[str, object]]) -> PagePaper:
     profile = ""
     size = frame.get("pageSize") if isinstance(frame, dict) else None
     if isinstance(size, dict) and isinstance(size.get("profile"), str):
@@ -321,7 +321,7 @@ def _paper_of(page_w: float, page_h: float, frame: Optional[Dict[str, Any]]) -> 
 # ── 文档面提取（有界；与 publication_export 帧循环同口径）────────────────
 
 
-def enabled_frames(document: Dict[str, Any], *, cap: int) -> Tuple[List[Any], bool]:
+def enabled_frames(document: dict[str, object], *, cap: int) -> Tuple[List[Any], bool]:
     """``layout.frames`` → (enabled 帧, 是否截断)。过滤后再封顶（同序）。"""
     layout_raw = document.get("layout")
     layout = layout_raw if isinstance(layout_raw, dict) else {}
@@ -334,8 +334,8 @@ def enabled_frames(document: Dict[str, Any], *, cap: int) -> Tuple[List[Any], bo
 
 
 def _inline_feature_collection(
-    document: Dict[str, Any], layers: List[Any], layer_id: str,
-) -> Tuple[str, List[Dict[str, Any]], bool]:
+    document: dict[str, object], layers: List[Any], layer_id: str,
+) -> Tuple[str, List[dict[str, object]], bool]:
     """定位内联 geojson 图层 → (layer_id, features 引用列表, 是否截断读)。
 
     layer.source 是 spec.sources 键引用；geojson 载荷在 ``inlineData``/``data``
@@ -344,7 +344,7 @@ def _inline_feature_collection(
     """
     sources_raw = document.get("sources")
     sources = sources_raw if isinstance(sources_raw, dict) else {}
-    target_layer: Optional[Dict[str, Any]] = None
+    target_layer: Optional[dict[str, object]] = None
     for layer in layers:
         if not isinstance(layer, dict):
             continue
@@ -369,7 +369,7 @@ def _inline_feature_collection(
     return str(target_layer.get("id") or ""), feats, False
 
 
-def _source_features(src: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _source_features(src: dict[str, object]) -> List[dict[str, object]]:
     """geojson 源 → 内联 FeatureCollection 的 features 引用列表（只读）。"""
     payload = src.get("inlineData")
     if not isinstance(payload, dict):
@@ -381,7 +381,7 @@ def _source_features(src: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [f for f in raw if isinstance(f, dict)]
 
 
-def _feature_bbox(feats: List[Dict[str, Any]]) -> Optional[List[float]]:
+def _feature_bbox(feats: List[dict[str, object]]) -> Optional[List[float]]:
     """要素集合 → WSEN bbox（坐标面有界遍历；非有限值/退化跳过）。"""
     w = s = math.inf
     e = n = -math.inf
@@ -432,7 +432,7 @@ def _fit_bounds(bbox: List[float], aspect_wh: float) -> List[float]:
 # ── 计划主入口 ───────────────────────────────────────────────────────────
 
 
-def _cover_ir(page_ids: List[str], page_titles: List[str], paper: PagePaper) -> Dict[str, Any]:
+def _cover_ir(page_ids: List[str], page_titles: List[str], paper: PagePaper) -> dict[str, object]:
     """封面/目录页 C2 IR（确定性文本页版面；title + 逐页 text_note，有界）。
 
     build_layout_ir 冻结契约只承载几何/排版决策（不携带文本载荷）—— 目录
@@ -440,7 +440,7 @@ def _cover_ir(page_ids: List[str], page_titles: List[str], paper: PagePaper) -> 
     导出面 ``_render_toc_svg``、live 渲染器同一事实源。内容页场景
     ≤ MAX_ATLAS_PAGES，组件数 ≤ 1 + 20 < build_layout_ir 的 32 上界。
     """
-    components: List[Dict[str, Any]] = [{
+    components: List[dict[str, object]] = [{
         "id": "cover__title", "kind": "title", "role": "secondary",
         "frame": {"x": 0.04, "y": 0.03, "width": 0.92, "height": 0.08,
                   "anchor": "top_left", "z": 10},
@@ -464,11 +464,11 @@ def _cover_ir(page_ids: List[str], page_titles: List[str], paper: PagePaper) -> 
 
 
 def plan_publication_pages(
-    document: Dict[str, Any],
+    document: dict[str, object],
     *,
     atlas: Optional[AtlasPolicy] = None,
     frames_cap: int = MAX_SPEC_FRAMES,
-    grid_sheets: Optional[List[Dict[str, Any]]] = None,
+    grid_sheets: Optional[List[dict[str, object]]] = None,
 ) -> PublicationIR:
     """MapSpec 文档 → PublicationIR（确定性、有界、typed 失败）。
 
@@ -486,7 +486,7 @@ def plan_publication_pages(
     layers = layers_raw if isinstance(layers_raw, list) else []
 
     degradations: List[Dict[str, str]] = []
-    page_specs: List[Dict[str, Any]] = []  # 中间描述符（paper 为 PagePaper）
+    page_specs: List[dict[str, object]] = []  # 中间描述符（paper 为 PagePaper）
 
     # ── P2 ADR-0323：网格分幅计划源（成员页 = 图幅；driver 分支被取代）──
     # 请求块在 atlas 策略上、sheets 由调用方经 ``plan_grid_sheets`` 产出后
@@ -585,7 +585,7 @@ def plan_publication_pages(
     _g34_layout = document.get("layout") if isinstance(document, dict) else None
     _g34_raw = (_g34_layout or {}).get("print_layout") \
         if isinstance(_g34_layout, dict) else None
-    _g34_plan: Dict[str, Any] = _g34_raw if isinstance(_g34_raw, dict) else {}
+    _g34_plan: dict[str, object] = _g34_raw if isinstance(_g34_raw, dict) else {}
     if _g34_plan:
         from app.lib.cartography.print_layout_schema import validate_print_layout
 
@@ -617,7 +617,7 @@ def plan_publication_pages(
             )
             sp["print_layout"] = _g34_plan
 
-    cover_spec: Optional[Dict[str, Any]] = None
+    cover_spec: Optional[dict[str, object]] = None
     if _reserve_cover:
         cover_spec = {
             "page_id": COVER_PAGE_ID, "title": policy.atlas_title,
@@ -651,7 +651,7 @@ def plan_publication_pages(
     # 驱动）── 成员页 ≥3 才生成；页码预记录最终启用页序（下方统一编号
     # page_number = idx+1，与 print_layout_authoring.page_numbering 同
     # 「最终启用页序」口径）。
-    index_spec: Optional[Dict[str, Any]] = None
+    index_spec: Optional[dict[str, object]] = None
     _member_specs_all = page_specs[1:] if cover_spec is not None else page_specs
     if atlas and policy.include_index and len(_member_specs_all) >= 3:
         _idx_pid = INDEX_PAGE_ID
@@ -667,7 +667,7 @@ def plan_publication_pages(
         # 成员页码 = 插入后列表中的最终位置 + 1（下方统一编号同式）：
         # 有封面 [cover, index, m0…] → m0=3；无封面 [index, m0…] → m0=2。
         _idx_offset = 2 if cover_spec is not None else 1
-        _members: List[Dict[str, Any]] = []
+        _members: List[dict[str, object]] = []
         for _mi, _msp in enumerate(_member_specs_all):
             _mb = _msp.get("bounds")
             _members.append({
@@ -720,10 +720,10 @@ def plan_publication_pages(
 
 
 def _grid_sheet_pages(
-    grid_sheets: List[Dict[str, Any]],
+    grid_sheets: List[dict[str, object]],
     policy: AtlasPolicy,
     degradations: List[Dict[str, str]],
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+) -> Tuple[List[dict[str, object]], List[Dict[str, str]]]:
     """P2 ADR-0323：网格图幅 → 成员页描述符（bounds 驱动视口裁剪）。
 
     纸张 = 请求块 page_width_mm/page_height_mm（与 PAGE_PROFILES 精确匹配
@@ -749,7 +749,7 @@ def _grid_sheet_pages(
         width_mm=pw, height_mm=ph, profile=profile,
         orientation="portrait" if ph > pw else "landscape",
     )
-    specs: List[Dict[str, Any]] = []
+    specs: List[dict[str, object]] = []
     for sh in grid_sheets:
         if not isinstance(sh, dict):
             raise MapSpecSchemaError(
@@ -772,10 +772,10 @@ def _grid_sheet_pages(
 
 
 def _time_pages(
-    document: Dict[str, Any],
+    document: dict[str, object],
     policy: AtlasPolicy,
     degradations: List[Dict[str, str]],
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+) -> Tuple[List[dict[str, object]], List[Dict[str, str]]]:
     """time 驱动（GOAL 03）：temporal 真实帧 → 逐页。
 
     无 temporal / 未启用 / 帧数 < 2 → typed 拒绝（与 bind 同款诚实：单期
@@ -801,7 +801,7 @@ def _time_pages(
             "detail": f"时间帧 {len(frames)} 超页预算 {policy.page_budget}，已截断",
         })
         frames = frames[:policy.page_budget]
-    page_specs: List[Dict[str, Any]] = []
+    page_specs: List[dict[str, object]] = []
     first_layer = None
     layers_raw = document.get("layers")
     if isinstance(layers_raw, list) and layers_raw:
@@ -833,9 +833,9 @@ def _time_pages(
 
 
 def _product_page(
-    document: Dict[str, Any],
+    document: dict[str, object],
     degradations: List[Dict[str, str]],
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+) -> Tuple[List[dict[str, object]], List[Dict[str, str]]]:
     """product 驱动（G15）：frame_product 契约 → 单页 N 画幅内容矩形。
 
     网格 = product.grid.columns（1..3）× ceil(N/C) 行；内容区页边 6%、
@@ -940,11 +940,11 @@ def _product_page(
 
 
 def _category_pages(
-    document: Dict[str, Any],
+    document: dict[str, object],
     layers: List[Any],
     policy: AtlasPolicy,
     degradations: List[Dict[str, str]],
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+) -> Tuple[List[dict[str, object]], List[Dict[str, str]]]:
     """category 驱动：属性去重值 → 逐页（bbox 拟合 + 值过滤描述符）。"""
     prop = policy.category_property
     if not prop:
@@ -964,7 +964,7 @@ def _category_pages(
             "code": "atlas_feature_scan_truncated",
             "detail": f"要素扫描停在上界 {MAX_ATLAS_SCAN_FEATURES}，超出的类别未参与分页",
         })
-    groups: Dict[str, List[Dict[str, Any]]] = {}
+    groups: Dict[str, List[dict[str, object]]] = {}
     for f in feats:
         props_raw = f.get("properties")
         props = props_raw if isinstance(props_raw, dict) else {}
@@ -987,7 +987,7 @@ def _category_pages(
         ordered = ordered[:policy.page_budget]
 
     paper = _atlas_paper(document)
-    page_specs: List[Dict[str, Any]] = []
+    page_specs: List[dict[str, object]] = []
     for key in ordered:
         bbox = _feature_bbox(groups[key])
         if bbox is None:
@@ -1006,11 +1006,11 @@ def _category_pages(
 
 
 def _feature_pages(
-    document: Dict[str, Any],
+    document: dict[str, object],
     layers: List[Any],
     policy: AtlasPolicy,
     degradations: List[Dict[str, str]],
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+) -> Tuple[List[dict[str, object]], List[Dict[str, str]]]:
     """feature 驱动：要素切片分块 → 逐页（块 bbox 拟合 + 切片描述符）。"""
     fid, feats, scan_truncated = _inline_feature_collection(
         document, layers, policy.layer_id)
@@ -1036,7 +1036,7 @@ def _feature_pages(
         chunks = chunks[:policy.page_budget]
 
     paper = _atlas_paper(document)
-    page_specs: List[Dict[str, Any]] = []
+    page_specs: List[dict[str, object]] = []
     for idx, chunk in enumerate(chunks):
         bbox = _feature_bbox(chunk)
         if bbox is None:
@@ -1055,13 +1055,13 @@ def _feature_pages(
     return page_specs, degradations
 
 
-def _atlas_paper(document: Dict[str, Any]) -> PagePaper:
+def _atlas_paper(document: dict[str, object]) -> PagePaper:
     """atlas 页纸张：继承 spec 级 pageSize 表达（帧 0 profile 优先，
     裸尺寸兜底），保证纸型 user-wins；缺省 A4 landscape。"""
     layout_raw = document.get("layout")
     layout = layout_raw if isinstance(layout_raw, dict) else {}
     frames_raw = layout.get("frames")
-    size: Optional[Dict[str, Any]] = None
+    size: Optional[dict[str, object]] = None
     if isinstance(frames_raw, list) and frames_raw and isinstance(frames_raw[0], dict):
         candidate = frames_raw[0].get("pageSize")
         if isinstance(candidate, dict):
@@ -1073,7 +1073,7 @@ def _atlas_paper(document: Dict[str, Any]) -> PagePaper:
 # ── preflight（确定性布局检查；溢出/缺席 → 显式 warning，不 silent crop）──
 
 
-def publication_preflight(ir: PublicationIR, document: Dict[str, Any]) -> List[Dict[str, str]]:
+def publication_preflight(ir: PublicationIR, document: dict[str, object]) -> List[Dict[str, str]]:
     """导出前确定性检查（有界 warning 列表；不改版面，只披露）。
 
     - ``attribution_missing``：spec 无非空 attribution 组件；
@@ -1160,7 +1160,7 @@ class PublicationScaleContext(_Bounded):
 
 def plan_scale_contexts(
     ir: PublicationIR,
-    document: Dict[str, Any],
+    document: dict[str, object],
     *,
     crs: str = "EPSG:3857",
     target_dpi: float = 300.0,

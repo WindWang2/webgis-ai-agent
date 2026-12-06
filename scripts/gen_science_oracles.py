@@ -24,7 +24,7 @@ import json
 import math
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -116,13 +116,13 @@ def _id_tag(v: Any) -> str:
 # ── fixtures（全部固定种子）──────────────────────────────────────────
 
 
-def _fixture_points(seed: int = 12, n: int = 60, extent: float = 1000.0):
+def _fixture_points(seed: int = 12, n: int = 60, extent: float = 1000.0) -> "np.ndarray":
     rng = np.random.default_rng(seed)
     xy = rng.uniform(0, extent, (n, 2))
     return xy
 
 
-def _fixture_clustered_points(seed: int = 13, n_per: int = 40):
+def _fixture_clustered_points(seed: int = 13, n_per: int = 40) -> "np.ndarray":
     rng = np.random.default_rng(seed)
     centers = np.array([[250.0, 250.0], [750.0, 750.0]])
     xy = np.vstack([c + rng.normal(0, 50, (n_per, 2)) for c in centers])
@@ -577,7 +577,7 @@ def _points_fc(xy, fields: Dict[str, Any], crs: str = "EPSG:32650") -> dict:
     return fc
 
 
-def _bh_reference(p):
+def _bh_reference(p: object) -> "np.ndarray":
     """独立 BH-FDR 参考（排序 + 逐步下确界循环，非实现向量化路径）。"""
     p = np.asarray(p, dtype=float)
     n = p.size
@@ -596,7 +596,7 @@ def _bh_reference(p):
     return q
 
 
-def _holm_reference(p):
+def _holm_reference(p: object) -> "np.ndarray":
     p = np.asarray(p, dtype=float)
     n = p.size
     nan = np.isnan(p)
@@ -1172,7 +1172,7 @@ def build_geodetector() -> List[Dict[str, Any]]:
     y_perfect = np.array([5.0] * 4 + [7.0] * 4 + [9.0] * 4)  # 层内零方差
     strata_perfect = np.array(["a"] * 4 + ["b"] * 4 + ["c"] * 4)
 
-    def _q_ref(values, labels):
+    def _q_ref(values: object, labels: object) -> float:
         values = np.asarray(values, dtype=float)
         tot = float(np.var(values))
         if tot <= 0:
@@ -1278,7 +1278,7 @@ def build_geodetector() -> List[Dict[str, Any]]:
     s1_eco = np.array([*"a" * 12, *"b" * 12])
     s2_eco = np.array(["x", "y"] * 12)
 
-    def _eco_refs(y, sa, sb):
+    def _eco_refs(y: object, sa: object, sb: object) -> tuple[float, float, float, float]:
         y = np.asarray(y, dtype=float)
         ssw1 = ssw2 = 0.0
         for h in ("a", "b"):
@@ -1425,7 +1425,7 @@ def build_geodetector() -> List[Dict[str, Any]]:
     )
 
     # --- 风险探测器：Welch t 独立复算 + 方向矩阵 ------------------------
-    def _welch(va, vb):
+    def _welch(va: object, vb: object) -> Tuple[float, float]:
         va, vb = np.asarray(va, dtype=float), np.asarray(vb, dtype=float)
         t = (va.mean() - vb.mean()) / np.sqrt(
             va.var(ddof=1) / va.size + vb.var(ddof=1) / vb.size
@@ -1642,7 +1642,7 @@ def build_geodetector() -> List[Dict[str, Any]]:
 # 错误语义回归覆盖。
 
 
-def _ols_reference(y, x_mat):
+def _ols_reference(y: object, x_mat: object):
     """OLS 全套诊断的独立复算（np.linalg.lstsq + 披露公式）。"""
     from scipy import stats as sps
 
@@ -1685,7 +1685,7 @@ def _ols_reference(y, x_mat):
     }
 
 
-def _ols_fixtures():
+def _ols_fixtures() -> list:
     rng1 = np.random.default_rng(71)
     x1 = rng1.uniform(0, 10, 24)
     x2 = rng1.uniform(0, 10, 24)
@@ -1732,7 +1732,7 @@ def build_regression() -> List[Dict[str, Any]]:
     #   - 拒绝 list → 发一条「list 入参被类型化拒绝」的 error case（诚实
     #     锁定 ndarray-only 契约），数值面记录为运行器局限（见最终报告）。
 
-    def _probe_ok(fn, *args):
+    def _probe_ok(fn: object, *args: object) -> bool:
         try:
             fn(*args)
             return True
@@ -1747,7 +1747,7 @@ def build_regression() -> List[Dict[str, Any]]:
             )
             return False
 
-    def _probe_code(fn, *args):
+    def _probe_code(fn: object, *args: object) -> Optional[str]:
         try:
             fn(*args)
             return None
@@ -2149,7 +2149,7 @@ def build_regression() -> List[Dict[str, Any]]:
     )
     x_mat_g = np.column_stack([np.ones(24), xg])
 
-    def _gwr_local_fit_ref(coords, y, x_mat, k):
+    def _gwr_local_fit_ref(coords: object, y: object, x_mat: object, k: int) -> "np.ndarray":
         n, p = x_mat.shape
         take = max(min(k - 1, n - 1), 1)
         tree = cKDTree(coords)
@@ -2184,7 +2184,7 @@ def build_regression() -> List[Dict[str, Any]]:
     x_gl = x_mat_g.tolist()
     betas_gl = betas_ref.tolist()
 
-    def _gwr_local_r2_ref(coords, y, x_mat, betas, k):
+    def _gwr_local_r2_ref(coords: object, y: object, x_mat: object, betas: object, k: int) -> "np.ndarray":
         n, _p = x_mat.shape
         take = min(max(k - 1, 1), n - 1)
         tree = cKDTree(coords)
@@ -4137,7 +4137,7 @@ N_INT = "app.services.network.interaction"
 N_SA = "app.services.network.service_area"
 
 
-def _ref_haversine(p1, p2):
+def _ref_haversine(p1: Sequence[float], p2: Sequence[float]) -> float:
     """Haversine 大地距离独立参考（asin 形式；R = 6371 km）。"""
     lng1, lat1 = p1
     lng2, lat2 = p2
@@ -4154,7 +4154,7 @@ def _ref_haversine(p1, p2):
     return r * 2.0 * math.asin(min(1.0, math.sqrt(a)))
 
 
-def _brute_force_p_median(cost, weights, p):
+def _brute_force_p_median(cost: Sequence[Sequence[float]], weights: Sequence[float], p: int) -> float:
     """p-median 目标 min Σ w_i·min_j C_ij 的独立枚举参考（inf 惩罚 1e9）。"""
     n, m = len(cost), len(cost[0])
     best = float("inf")
@@ -4167,7 +4167,7 @@ def _brute_force_p_median(cost, weights, p):
     return best
 
 
-def _brute_force_p_center(cost, weights, p):
+def _brute_force_p_center(cost: Sequence[Sequence[float]], weights: Sequence[float], p: int) -> float:
     """p-center 目标 min max_i(min_j C_ij)（可达需求）的独立枚举参考。"""
     n, m = len(cost), len(cost[0])
     best = float("inf")
@@ -4866,7 +4866,7 @@ TI_MOD = "app.lib.geo_analysis.tin_interpolation"
 ID_MOD = "app.lib.geo_analysis.interpolation"
 
 
-def _gamma_ref(model, h, sill, rng_, nugget, nu=0.5):
+def _gamma_ref(model: str, h: object, sill: float, rng_: float, nugget: float, nu: float=0.5) -> "np.ndarray":
     """理论变异函数 γ(h) 的独立闭式参考（scipy.special 承担 matern）。"""
     from scipy.special import gammaln, kv
 
@@ -4913,14 +4913,14 @@ def _gamma_ref(model, h, sill, rng_, nugget, nu=0.5):
     raise ValueError(model)
 
 
-def _anisotropy_matrix(angle_deg, ratio):
+def _anisotropy_matrix(angle_deg: float, ratio: float) -> "np.ndarray":
     """A = diag(1, ratio)·R(−θ) 的独立矩阵参考。"""
     t = math.radians(angle_deg)
     c, sn = math.cos(t), math.sin(t)
     return np.array([[c, sn], [-ratio * sn, ratio * c]])
 
 
-def _unit_box_design_ref(xy, order):
+def _unit_box_design_ref(xy: object, order: int) -> "np.ndarray":
     """单位盒缩放 + 单项式设计矩阵（文档化 billed 顺序）的独立复算。"""
     xy = np.asarray(xy, dtype=float)
     mn = xy.min(axis=0)
@@ -4934,7 +4934,7 @@ def _unit_box_design_ref(xy, order):
     return np.column_stack(cols)
 
 
-def _ref_idw_loocv(pts, vals, power):
+def _ref_idw_loocv(pts: object, vals: object, power: float):
     """IDW LOOCV 的独立双循环参考（k=min(5,n−1) 邻域 + 精确重合恢复）。"""
     from scipy.spatial import cKDTree
 
@@ -4963,7 +4963,7 @@ def _ref_idw_loocv(pts, vals, power):
     return np.asarray(resid)
 
 
-def _fixture_fc(lonlat, values, field="v"):
+def _fixture_fc(lonlat: object, values: object, field: str="v"):
     return {
         "type": "FeatureCollection",
         "features": [
@@ -6514,7 +6514,7 @@ SF_MOD = "app.lib.geo_analysis.sar_filter"
 ST_MOD = "app.lib.geo_analysis.sar_temporal"
 
 
-def _ref_lee_cell(x, filled, valid, size, i, j, enl):
+def _ref_lee_cell(x: object, filled: object, valid: object, size: int, i: int, j: int, enl: int) -> float:
     """Lee MMSE 单像元独立参考（reflect 窗口统计 + k = var/(var+m²/ENL)）。"""
     filled = np.asarray(filled, dtype=float)
     valid = np.asarray(valid, dtype=bool)
@@ -6534,7 +6534,7 @@ def _ref_lee_cell(x, filled, valid, size, i, j, enl):
     return mean + k * (float(x[i, j]) - mean)
 
 
-def _ref_frost_cell(x, filled, valid, size, i, j, enl, damping):
+def _ref_frost_cell(x: object, filled: object, valid: object, size: int, i: int, j: int, enl: int, damping: float) -> float:
     """Frost 单像元独立参考（有效像元归一 exp(−k·d) 权重，zero-pad 偏移）。"""
     filled = np.asarray(filled, dtype=float)
     valid = np.asarray(valid, dtype=bool)
@@ -7979,7 +7979,7 @@ def build_science_v5() -> List[Dict[str, Any]]:
     # ── 批量 LMC：surface 驱动（JSON 原生；内部 fit_lmc 黄金路径）─────
     from app.lib.geo_analysis.cokriging_lmc import cokriging_lmc_surface
 
-    def _fc(points):
+    def _fc(points: Sequence[Tuple[float, float, dict]]):
         feats = []
         for lon, lat, props in points:
             feats.append(

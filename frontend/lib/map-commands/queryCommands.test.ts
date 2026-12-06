@@ -57,9 +57,10 @@ describe('query_features command (#535 ghost command landed)', () => {
     const call = map._calls.queryRenderedFeatures[0];
     // #606: bbox 必须是 [PointLike, PointLike] 嵌套数组 —— 平面四元组会被
     // MapLibre 当成单点（只取前两个元素）→ 缓冲半径静默失效。
-    expect(Array.isArray(call?.geometry)).toBe(true);
-    expect(Array.isArray(call.geometry[0])).toBe(true);
-    const [[x0, y0], [x1, y1]] = call.geometry as [[number, number], [number, number]];
+    const geometry = call?.geometry as unknown as [number, number][] | undefined;
+    expect(Array.isArray(geometry)).toBe(true);
+    expect(Array.isArray(geometry?.[0])).toBe(true);
+    const [[x0, y0], [x1, y1]] = geometry as [[number, number], [number, number]];
     expect(x0).toBeLessThan(128);
     expect(x1).toBeGreaterThan(128);
     expect(y0).toBeLessThan(128);

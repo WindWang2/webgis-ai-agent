@@ -59,7 +59,7 @@ def _canonical_digest(obj: Any) -> str:
     ).hexdigest()
 
 
-def _bounded_json(obj: Any, limit: int, what: str) -> Dict[str, Any]:
+def _bounded_json(obj: Any, limit: int, what: str) -> dict[str, object]:
     raw = json.dumps(obj, ensure_ascii=False, default=str)
     if len(raw.encode("utf-8")) > limit:
         raise CoordinateOperationError(
@@ -81,7 +81,7 @@ def _get_plan_row(db: Any, session_id: str, plan_id: str) -> Any:
     return row
 
 
-def _plan_view(row: Any) -> Dict[str, Any]:
+def _plan_view(row: Any) -> dict[str, object]:
     return {
         "plan_id": row.id,
         "session_id": row.session_id,
@@ -103,7 +103,7 @@ def _plan_view(row: Any) -> Dict[str, Any]:
     }
 
 
-def _operation_summary(raw: Optional[str]) -> Optional[Dict[str, Any]]:
+def _operation_summary(raw: Optional[str]) -> Optional[dict[str, object]]:
     """行内冻结操作 → 有界摘要（完整 PROJJSON 不进回执/UI）。"""
     if not raw:
         return None
@@ -123,7 +123,7 @@ def _operation_summary(raw: Optional[str]) -> Optional[Dict[str, Any]]:
     }
 
 
-def _parse_plan_input(plan_input: Dict[str, Any]) -> Dict[str, Any]:
+def _parse_plan_input(plan_input: dict[str, object]) -> dict[str, object]:
     """计划输入规范化 + typed 校验（不改既有词表，不猜 CRS）。"""
     from app.schemas.coordinate_operations_schema import CoordinateOperationPlanInput
 
@@ -138,8 +138,8 @@ def _parse_plan_input(plan_input: Dict[str, Any]) -> Dict[str, Any]:
 # ── 源与 CRS 面 ────────────────────────────────────────────────────────────
 
 async def describe_source(
-    session_id: str, source: Dict[str, Any], actor: Dict[str, Any],
-) -> Dict[str, Any]:
+    session_id: str, source: dict[str, object], actor: dict[str, object],
+) -> dict[str, object]:
     """源资格 + 权威 CRS 描述（WP02/WP03）。"""
     from app.services.coordinate_operations import freeze
 
@@ -163,13 +163,13 @@ async def describe_source(
     }
 
 
-def _units(desc: Dict[str, Any]) -> Dict[str, Any]:
+def _units(desc: dict[str, object]) -> dict[str, object]:
     from app.services.coordinate_operations.crs_contract import crs_unit_summary
 
     return crs_unit_summary(desc)
 
 
-def lookup_crs(query: str) -> Dict[str, Any]:
+def lookup_crs(query: str) -> dict[str, object]:
     """目标 CRS 查询/描述（轴/单位/维度/范围；typed 解析失败）。"""
     desc = describe_crs(query)
     return {
@@ -188,9 +188,9 @@ def lookup_crs(query: str) -> Dict[str, Any]:
 
 
 async def list_operations(
-    session_id: str, source: Dict[str, Any], target_crs: str,
-    aoi: Optional[Dict[str, Any]], actor: Dict[str, Any],
-) -> Dict[str, Any]:
+    session_id: str, source: dict[str, object], target_crs: str,
+    aoi: Optional[dict[str, object]], actor: dict[str, object],
+) -> dict[str, object]:
     """冻结源 CRS → 目标的候选操作（WP04）。"""
     from app.services.coordinate_operations import candidates, freeze
 
@@ -222,8 +222,8 @@ async def list_operations(
 # ── 计划 CRUD ──────────────────────────────────────────────────────────────
 
 async def create_plan(
-    session_id: str, plan_input: Dict[str, Any], *, actor: Dict[str, Any],
-) -> Dict[str, Any]:
+    session_id: str, plan_input: dict[str, object], *, actor: dict[str, object],
+) -> dict[str, object]:
     from app.core.database import SessionLocal
     from app.models.coordinate_operations import CoordinateOperationPlan
 
@@ -248,8 +248,8 @@ async def create_plan(
 
 
 async def _normalized_digest(
-    session_id: str, plan: Dict[str, Any], source_card: Dict[str, Any],
-    actor: Dict[str, Any],
+    session_id: str, plan: dict[str, object], source_card: dict[str, object],
+    actor: dict[str, object],
 ) -> str:
     """规范 digest：源锚+源指纹+源/目标 CRS canonical+AOI+政策（+锁定操作）。"""
     src_desc = describe_crs(source_card["crs"])
@@ -274,9 +274,9 @@ async def _normalized_digest(
 
 
 async def update_plan(
-    session_id: str, plan_id: str, plan_input: Dict[str, Any],
-    *, expected_revision: int, actor: Dict[str, Any],
-) -> Dict[str, Any]:
+    session_id: str, plan_id: str, plan_input: dict[str, object],
+    *, expected_revision: int, actor: dict[str, object],
+) -> dict[str, object]:
     from app.core.database import SessionLocal
 
     plan = _parse_plan_input(plan_input)
@@ -306,7 +306,7 @@ async def update_plan(
         return _plan_view(row)
 
 
-async def get_plan(session_id: str, plan_id: str) -> Dict[str, Any]:
+async def get_plan(session_id: str, plan_id: str) -> dict[str, object]:
     from app.core.database import SessionLocal
 
     with SessionLocal() as db:
@@ -315,7 +315,7 @@ async def get_plan(session_id: str, plan_id: str) -> Dict[str, Any]:
 
 async def list_plans(
     session_id: str, *, limit: int = 50, include_archived: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from app.core.database import SessionLocal
     from app.models.coordinate_operations import CoordinateOperationPlan
     from sqlalchemy import select
@@ -333,7 +333,7 @@ async def list_plans(
 
 async def archive_plan(
     session_id: str, plan_id: str, *, expected_revision: int,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from app.core.database import SessionLocal
 
     with SessionLocal() as db:
@@ -354,8 +354,8 @@ async def archive_plan(
 
 async def lock_plan(
     session_id: str, plan_id: str, candidate_id: str,
-    *, expected_revision: int, actor: Dict[str, Any],
-) -> Dict[str, Any]:
+    *, expected_revision: int, actor: dict[str, object],
+) -> dict[str, object]:
     """锁定候选：重算候选集 → id 匹配 → 冻结 PROJJSON + 环境证据（WP05）。
 
     客户端只传 candidate_id —— 任意 pipeline/格网参数在此路径外无入口。
@@ -437,7 +437,7 @@ def _frozen_op_from_row(row: Any) -> execute.FrozenOperation:
             "plan_invalid", f"冻结操作定义损坏: {e}") from e
 
 
-def _op_area_bounds(operation_summary: Optional[Dict[str, Any]]) -> Optional[List[float]]:
+def _op_area_bounds(operation_summary: Optional[dict[str, object]]) -> Optional[List[float]]:
     if not operation_summary:
         return None
     aou = (operation_summary.get("candidate") or {}).get("area_of_use")
@@ -446,8 +446,8 @@ def _op_area_bounds(operation_summary: Optional[Dict[str, Any]]) -> Optional[Lis
 
 async def preview_plan(
     session_id: str, plan_id: str, *, expected_revision: int,
-    actor: Dict[str, Any], sample_rows: int = 25,
-) -> Dict[str, Any]:
+    actor: dict[str, object], sample_rows: int = 25,
+) -> dict[str, object]:
     """有界预览（WP06）：样本 before/after、适用范围发现、非有限披露。
 
     样本规则（确定性，回执披露）：源顺序前 ``sample_rows`` 行。
@@ -493,8 +493,8 @@ async def preview_plan(
     feats = snapshot.sample_features(limit=sample_rows)
 
     stats = execute.BatchStats()
-    pairs: List[Dict[str, Any]] = []
-    findings: Dict[str, Any] = {
+    pairs: List[dict[str, object]] = []
+    findings: dict[str, object] = {
         "non_finite_input": 0, "non_finite_output": 0, "out_of_area_of_use": 0,
         "null_geometry": 0, "empty_geometry": 0,
         "first_non_finite_row": None, "first_out_of_area_row": None,
@@ -571,7 +571,7 @@ async def preview_plan(
     return result
 
 
-def _first_xy(geom: Optional[Dict[str, Any]]) -> Optional[List[float]]:
+def _first_xy(geom: Optional[dict[str, object]]) -> Optional[List[float]]:
     node = geom
     for _ in range(12):
         if not isinstance(node, dict):
@@ -614,7 +614,7 @@ def _is_geographic_crs(crs_input: str) -> bool:
 
 # ── 执行 ───────────────────────────────────────────────────────────────────
 
-def _enforce_z_policy(plan: Dict[str, Any], card: Dict[str, Any]) -> None:
+def _enforce_z_policy(plan: dict[str, object], card: dict[str, object]) -> None:
     """z_policy=reject（评审 P2-3 实现 + Round-2 收敛）：
 
     - session_ref/project_artifact：``_profile_fc`` 全扫 has_z —— 权威；
@@ -653,8 +653,8 @@ def _build_idempotency_key(
 
 async def execute_plan(
     session_id: str, plan_id: str, *, expected_revision: int,
-    actor: Dict[str, Any], background: bool = True,
-) -> Dict[str, Any]:
+    actor: dict[str, object], background: bool = True,
+) -> dict[str, object]:
     """执行：锁定/源/环境复核 → 幂等 job + run 行 → 后台/内联执行体。"""
     from app.core.database import SessionLocal
     from app.models.coordinate_operations import CoordinateOperationRun
@@ -786,11 +786,11 @@ async def execute_plan(
 
 
 async def _run_execution_job(
-    run_id: str, job_id: int, ctx: Dict[str, Any],
+    run_id: str, job_id: int, ctx: dict[str, object],
 ) -> None:
     from app.services.data_operations.runner import run_async_job
 
-    async def body(handle: Any) -> Dict[str, Any]:
+    async def body(handle: Any) -> dict[str, object]:
         return await _execute_body(handle, ctx)
 
     await run_async_job(job_id, body)
@@ -798,7 +798,7 @@ async def _run_execution_job(
 
 def _mark_run(
     session_id: str, run_id: str, status: str, *,
-    error_code: Optional[str] = None, patch: Optional[Dict[str, Any]] = None,
+    error_code: Optional[str] = None, patch: Optional[dict[str, object]] = None,
 ) -> None:
     from sqlalchemy import select
 
@@ -823,7 +823,7 @@ def _mark_run(
         db.commit()
 
 
-async def _execute_body(handle: Any, ctx: Dict[str, Any]) -> Dict[str, Any]:
+async def _execute_body(handle: Any, ctx: dict[str, object]) -> dict[str, object]:
     """执行体（WP07–WP09 全链）：详见模块 docstring 的不变式清单。"""
 
     from app.lib.cancellation import OperationCancelled
@@ -1032,8 +1032,8 @@ async def _execute_body(handle: Any, ctx: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _register_native_delivery_refs(
-    session_id: str, run_id: str, plan: Dict[str, Any], stats: Dict[str, Any],
-) -> Dict[str, Any]:
+    session_id: str, run_id: str, plan: dict[str, object], stats: dict[str, object],
+) -> dict[str, object]:
     """主成果的 G18 交付载体登记（增值；失败单独披露，不阻断完成）。
 
     - fabric-parquet（pyarrow 环境必有投影）：保持 target CRS 的原生交付
@@ -1041,7 +1041,7 @@ async def _register_native_delivery_refs(
     - 全量 session FC ref（≤DISPLAY_REF_MAX_ROWS）：非 pyarrow 环境的
       G18 session_ref 交付路径（crs 成员 + schema_info.crs 权威证据）。
     """
-    out: Dict[str, Any] = {
+    out: dict[str, object] = {
         "native_fabric_ref": None, "output_session_ref": None,
         "session_ref_reason": None}
     title = plan.get("title") or run_id
@@ -1107,8 +1107,8 @@ def _transform_display_features(feats: List[Any], op: Any) -> List[Any]:
 
 async def _mint_display_copy(
     handle: Any, session_id: str, run_id: str, target_crs: str,
-    plan: Dict[str, Any],
-) -> Dict[str, Any]:
+    plan: dict[str, object],
+) -> dict[str, object]:
     """WGS84 显示副本（独立转换链 + 证据；失败只影响 display，C21/C22）。"""
     from app.services.coordinate_operations import candidates as cand_mod
 
@@ -1211,7 +1211,7 @@ async def _mint_display_copy(
 
 # ── 运行视图 / 取消 / 结果 / 恢复 ─────────────────────────────────────────
 
-def _run_view(session_id: str, run_id: str) -> Dict[str, Any]:
+def _run_view(session_id: str, run_id: str) -> dict[str, object]:
     from app.core.database import SessionLocal
     from app.models.coordinate_operations import CoordinateOperationRun
     from sqlalchemy import select
@@ -1236,7 +1236,7 @@ def _run_view(session_id: str, run_id: str) -> Dict[str, Any]:
 
 def _find_completed_run_by_key(
     session_id: str, base_key: str,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """按 base_key 前缀匹配（评审 P1-1）：世代键（:g2…）的 completed run
     同样可复用 —— 同输入重复执行不再因历史失败世代而全量重跑。"""
     from app.core.database import SessionLocal
@@ -1259,7 +1259,7 @@ def _find_completed_run_by_key(
 
 def _find_active_run_by_key(
     session_id: str, base_key: str,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """同前缀语义：任一世代的活跃 run 即收敛锚（不并发起新执行）。"""
     from app.core.database import SessionLocal
     from app.models.coordinate_operations import CoordinateOperationRun
@@ -1311,7 +1311,7 @@ def _invalidate_run(session_id: str, run_id: str, code: str) -> None:
 
 async def list_runs(
     session_id: str, *, plan_id: Optional[str] = None, limit: int = 50,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from app.core.database import SessionLocal
     from app.models.coordinate_operations import CoordinateOperationRun
     from sqlalchemy import select
@@ -1330,7 +1330,7 @@ async def list_runs(
             for r in rows]}
 
 
-def _row_dict(r: Any) -> Dict[str, Any]:
+def _row_dict(r: Any) -> dict[str, object]:
     return {
         "run_id": r.id, "plan_id": r.plan_id, "status": r.status,
         "job_id": r.job_id, "error_code": r.error_code,
@@ -1340,20 +1340,20 @@ def _row_dict(r: Any) -> Dict[str, Any]:
     }
 
 
-def _receipt_summary(receipt: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _receipt_summary(receipt: Optional[dict[str, object]]) -> Optional[dict[str, object]]:
     if not isinstance(receipt, dict):
         return None
     return {k: receipt.get(k) for k in (
         "rows_total", "output_crs", "output_ref", "display")}
 
 
-async def inspect_run(session_id: str, run_id: str) -> Dict[str, Any]:
+async def inspect_run(session_id: str, run_id: str) -> dict[str, object]:
     return _run_view(session_id, run_id)
 
 
 async def run_result_page(
     session_id: str, run_id: str, cursor: int, limit: int,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     view = _run_view(session_id, run_id)
     if view["status"] != "completed":
         raise CoordinateOperationError(
@@ -1364,7 +1364,7 @@ async def run_result_page(
             outputs.result_page, run_id, cursor, limit))
 
 
-async def cancel_run(session_id: str, run_id: str) -> Dict[str, Any]:
+async def cancel_run(session_id: str, run_id: str) -> dict[str, object]:
     from app.core.database import SessionLocal
     from app.services.jobs.store import DurableJobStore
 
@@ -1391,8 +1391,8 @@ async def cancel_run(session_id: str, run_id: str) -> Dict[str, Any]:
 
 
 async def display_ref_for_run(
-    session_id: str, run_id: str, actor: Dict[str, Any],
-) -> Dict[str, Any]:
+    session_id: str, run_id: str, actor: dict[str, object],
+) -> dict[str, object]:
     """重新铸显示副本 session ref（刷新后恢复地图层；服务器为事实源）。"""
     view = _run_view(session_id, run_id)
     if view["status"] != "completed":
@@ -1431,7 +1431,7 @@ class _NullHandle:
         return False
 
 
-async def recover_all() -> Dict[str, Any]:
+async def recover_all() -> dict[str, object]:
     """全局孤儿收敛（lifespan 启动接线，评审 P2-5；G38 dj_recovery 同款）。
 
     遍历全部非终态 run 行：job 已终态 → 按权威文件/manifest 收敛（C38）；
@@ -1441,7 +1441,7 @@ async def recover_all() -> Dict[str, Any]:
     from app.models.coordinate_operations import CoordinateOperationRun
     from sqlalchemy import select
 
-    converged: List[Dict[str, Any]] = []
+    converged: List[dict[str, object]] = []
     with SessionLocal() as db:
         runs = db.execute(select(CoordinateOperationRun).where(
             CoordinateOperationRun.status.in_(("pending", "running")))
@@ -1483,7 +1483,7 @@ async def recover_all() -> Dict[str, Any]:
     return {"converged": converged}
 
 
-async def recover(session_id: str) -> Dict[str, Any]:
+async def recover(session_id: str) -> dict[str, object]:
     """孤儿收敛（C29/C38）：崩溃窗口三态按权威文件/manifest 恢复。"""
     from app.core.database import SessionLocal
     from app.models.coordinate_operations import CoordinateOperationRun
@@ -1491,7 +1491,7 @@ async def recover(session_id: str) -> Dict[str, Any]:
     from app.services.jobs.store import DurableJobStore
     from sqlalchemy import select
 
-    converged: List[Dict[str, Any]] = []
+    converged: List[dict[str, object]] = []
     with SessionLocal() as db:
         runs = db.execute(select(CoordinateOperationRun).where(
             CoordinateOperationRun.session_id == session_id,

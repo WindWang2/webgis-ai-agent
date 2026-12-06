@@ -164,7 +164,7 @@ async def _session_caller(
     return {}
 
 
-def _job_scope(user: Dict[str, Any], owner_token: Optional[str]):
+def _job_scope(user: Dict[str, Any], owner_token: Optional[str]) -> object:
     """A capability grants only unbound anonymous jobs, never account/org/project jobs."""
     from app.models.db_model import AnalysisTask, Conversation
 

@@ -19,7 +19,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 
 from app.lib.cartography.export_acceptance import (
     ArtifactCheckRow, ArtifactVerification, verify_export_artifact,
@@ -65,11 +65,11 @@ class PrintLayoutServiceError(Exception):
         self.message = message or code
         self.status_code = status_code
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         return {"success": False, "code": self.code, "message": self.message}
 
 
-async def load_mapspec(session_id: str) -> Dict[str, Any]:
+async def load_mapspec(session_id: str) -> dict[str, object]:
     if not session_id:
         raise PrintLayoutServiceError("SOURCE_UNAVAILABLE", "Missing session_id", 503)
     from app.services.mapspec_store import mapspec_store
@@ -81,13 +81,13 @@ async def load_mapspec(session_id: str) -> Dict[str, Any]:
     return spec
 
 
-def plan_of(mapspec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def plan_of(mapspec: dict[str, object]) -> Optional[dict[str, object]]:
     layout = mapspec.get("layout") if isinstance(mapspec, dict) else None
     raw = layout.get("print_layout") if isinstance(layout, dict) else None
     return copy.deepcopy(raw) if isinstance(raw, dict) and raw else None
 
 
-async def _spec_revision(session_id: str, mapspec: Dict[str, Any]) -> int:
+async def _spec_revision(session_id: str, mapspec: dict[str, object]) -> int:
     """真实 CAS 基线：session_data 的 ``_cartographic_mutation_revision``。
 
     MapSpec 文档本身**不携带** revision 字段（旧实现读 ``mapspec["revision"]``
@@ -107,7 +107,7 @@ async def _spec_revision(session_id: str, mapspec: Dict[str, Any]) -> int:
         return 0
 
 
-async def capabilities() -> Dict[str, Any]:
+async def capabilities() -> dict[str, object]:
     """能力面：字体 / 纸张 / 词表 / 预算 / 单位 corpus（有界，可缓存）。"""
     from app.lib.cartography.publication_ir import PAGE_PROFILES
 
@@ -138,7 +138,7 @@ async def capabilities() -> Dict[str, Any]:
 
 
 async def inspect(session_id: str, *, sync_planner: bool = False,
-                  atlas: Any = None) -> Dict[str, Any]:
+                  atlas: Any = None) -> dict[str, object]:
     """检查当前版式 / 页清单 / 锁 / validation / 字体状态。"""
     mapspec = await load_mapspec(session_id)
     plan = plan_of(mapspec)
@@ -160,7 +160,7 @@ async def inspect(session_id: str, *, sync_planner: bool = False,
                         "component_id": i.component_id}
                        for i in verdict.issues],
         }
-    sync_info: Dict[str, Any] = {}
+    sync_info: dict[str, object] = {}
     if sync_planner:
         try:
             sync_info = sync_pages(plan, mapspec, atlas)
@@ -219,7 +219,7 @@ async def inspect(session_id: str, *, sync_planner: bool = False,
     }
 
 
-async def prepare_pages(session_id: str, atlas: Any = None) -> Dict[str, Any]:
+async def prepare_pages(session_id: str, atlas: Any = None) -> dict[str, object]:
     """真实待导出页清单（消费既有 planner，不新增分幅算法）。"""
     mapspec = await load_mapspec(session_id)
     plan = plan_of(mapspec) or empty_print_layout()
@@ -232,7 +232,7 @@ async def prepare_pages(session_id: str, atlas: Any = None) -> Dict[str, Any]:
 
     numbering = page_numbering(synced["plan"])
     real_by_id = {p["page_id"]: p for p in synced["planner_pages"]}
-    rows: List[Dict[str, Any]] = []
+    rows: List[dict[str, object]] = []
     for r in numbering["toc"]:
         real = real_by_id.get(r["page_id"], {})
         authored = next((p for p in synced["plan"]["atlas"]["pages"]
@@ -266,7 +266,7 @@ async def prepare_pages(session_id: str, atlas: Any = None) -> Dict[str, Any]:
     }
 
 
-def _page_validation_issue(issue: Dict[str, Any], default_page_id: str) -> Dict[str, Any]:
+def _page_validation_issue(issue: dict[str, object], default_page_id: str) -> dict[str, object]:
     """Attach the real page identity to a typed validation issue."""
     out = dict(issue)
     message = str(out.get("message") or "")
@@ -278,8 +278,8 @@ def _page_validation_issue(issue: Dict[str, Any], default_page_id: str) -> Dict[
     return out
 
 
-def _validate_candidate_all_pages(mapspec: Dict[str, Any], plan: Dict[str, Any],
-                                  *, dpi: int) -> Dict[str, Any]:
+def _validate_candidate_all_pages(mapspec: dict[str, object], plan: dict[str, object],
+                                  *, dpi: int) -> dict[str, object]:
     """Validate base plus every enabled page's effective authoring semantics.
 
     ``validate_authoring(page_id=...)`` resolves the same page overrides used by
@@ -288,13 +288,13 @@ def _validate_candidate_all_pages(mapspec: Dict[str, Any], plan: Dict[str, Any],
     explicit page_id so a bad page cannot be hidden by a valid base plan.
     """
     base = validate_authoring(mapspec, plan, dpi=dpi)
-    errors: List[Dict[str, Any]] = []
-    warnings: List[Dict[str, Any]] = []
+    errors: List[dict[str, object]] = []
+    warnings: List[dict[str, object]] = []
     seen_errors: set[str] = set()
     seen_warnings: set[str] = set()
 
-    def add(bucket: List[Dict[str, Any]], seen: set[str],
-            issue: Dict[str, Any], page_id: str) -> None:
+    def add(bucket: List[dict[str, object]], seen: set[str],
+            issue: dict[str, object], page_id: str) -> None:
         normalized = _page_validation_issue(issue, page_id)
         key = json.dumps(normalized, ensure_ascii=False, sort_keys=True, default=str)
         if key not in seen:
@@ -333,9 +333,9 @@ def _validate_candidate_all_pages(mapspec: Dict[str, Any], plan: Dict[str, Any],
     }
 
 
-def _evaluate(mapspec: Dict[str, Any], plan: Dict[str, Any],
+def _evaluate(mapspec: dict[str, object], plan: dict[str, object],
               ops: Any, *, dpi: int = 300,
-              allow_empty: bool = False) -> Dict[str, Any]:
+              allow_empty: bool = False) -> dict[str, object]:
     """纯 dry-run 内核：不改 store、不改入参（``apply_operations`` 自持副本）。
 
     ``propose`` 与 ``apply`` 共用本函数——避免 apply 重读 store 把刚刚由
@@ -348,7 +348,7 @@ def _evaluate(mapspec: Dict[str, Any], plan: Dict[str, Any],
     locks = locks_of(mapspec)
     if allow_empty and not ops:
         # ``initialize=True`` 且不带操作 = 「用默认 A4 计划建版」；不是空提交。
-        result: Dict[str, Any] = {"ok": True, "plan": copy.deepcopy(plan),
+        result: dict[str, object] = {"ok": True, "plan": copy.deepcopy(plan),
                                   "changes": [], "skipped_locked": [], "issues": []}
     else:
         result = operations.apply_operations(plan, ops, locks)
@@ -385,7 +385,7 @@ def _evaluate(mapspec: Dict[str, Any], plan: Dict[str, Any],
     }
 
 
-async def propose(session_id: str, proposal: Dict[str, Any]) -> Dict[str, Any]:
+async def propose(session_id: str, proposal: dict[str, object]) -> dict[str, object]:
     """有界变更 dry-run：采用值 / 覆盖范围 / 锁跳过 / validation，零写入。"""
     mapspec = await load_mapspec(session_id)
     plan = plan_of(mapspec)
@@ -401,10 +401,10 @@ async def propose(session_id: str, proposal: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-async def apply(session_id: str, proposal: Dict[str, Any], *,
+async def apply(session_id: str, proposal: dict[str, object], *,
                 expected_revision: Optional[int] = None,
                 origin: str = "user",
-                actor: str = "print-layout-authoring") -> Dict[str, Any]:
+                actor: str = "print-layout-authoring") -> dict[str, object]:
     """原子应用：一次 dry-run → 一次 ``set_layout`` intent / 一次 CAS。
 
     Pi 与 UI 走同一函数、同一服务、同一 CAS、同一锁规则。失败零写入。
@@ -476,7 +476,7 @@ async def apply(session_id: str, proposal: Dict[str, Any], *,
 async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
                   include_svg: bool = False,
                   cancel_event: Any = None,
-                  plan_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                  plan_override: Optional[dict[str, object]] = None) -> dict[str, object]:
     """纸面预览：真实编译一页，返回有界回执（+ 可选 SVG 供 UI 使用）。
 
     取消 / 字体资源不可用 → 明确终态，绝不返回虚假 completed。
@@ -555,7 +555,7 @@ async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
                 "code": "RENDER_DIAGNOSTIC_BLOCKED",
                 "diagnostics": blocking_diagnostics[:32]}
     svg_bytes = len(comp.svg.encode("utf-8"))
-    out: Dict[str, Any] = {
+    out: dict[str, object] = {
         "success": True, "status": "preview_ready", "committed": False,
         "page_id": page_id, "dpi": dpi_i,
         "plan_source": plan_source,
@@ -578,7 +578,7 @@ async def preview(session_id: str, *, page_id: str = "", dpi: int = 300,
     return out
 
 
-def _paper_for(plan: Dict[str, Any], page_id: str) -> tuple:
+def _paper_for(plan: dict[str, object], page_id: str) -> tuple:
     """单页真实纸面（mm）：页级 ``paper_profile`` > 计划纸张 > A4 横向。
 
     预览与导出都走这里，保证「同一作者决定 → 同一纸面尺寸」，不出现
@@ -597,7 +597,7 @@ def _paper_for(plan: Dict[str, Any], page_id: str) -> tuple:
 
 
 def _typography_artifact_verification(
-    fmt: str, payload: bytes, receipt: Dict[str, Any],
+    fmt: str, payload: bytes, receipt: dict[str, object],
 ) -> ArtifactVerification:
     """既有产物实测 + 有界排版证据行（不新建验收体系）。"""
     base = verify_export_artifact(fmt, payload, require_nonblank=True)
@@ -671,7 +671,7 @@ def _typography_artifact_verification(
 
 async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
                         page_id: str = "", cancel_event: Any = None,
-                        asset_identity: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                        asset_identity: Optional[dict[str, object]] = None) -> dict[str, object]:
     """提交**既有**导出链（PDF/SVG/PNG），作者计划从同一 MapSpec 读取。
 
     返回 refs-only 回执；不返回整页像素或字体 bytes。取消 / 依赖缺失 →
@@ -734,7 +734,7 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
     if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
         return {"success": False, "status": "cancelled", "code": "CANCELLED"}
 
-    manifest: Dict[str, Any] = {
+    manifest: dict[str, object] = {
         "schema_version": PRINT_LAYOUT_SCHEMA_VERSION,
         "render_path": PRINT_RENDER_PATH,
         "format": fmt, "target_dpi": dpi_i,
@@ -802,8 +802,8 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
 
 
 def _resolve_symbol_assets_sync(
-    mapspec: Dict[str, Any],
-    asset_identity: Optional[Dict[str, Any]] = None,
+    mapspec: dict[str, object],
+    asset_identity: Optional[dict[str, object]] = None,
 ) -> tuple:
     """G40：冻结文档 → ({digest: 规范形}, failures)（同步 DB）。
 
@@ -987,7 +987,7 @@ def _svg_to_pdf(svg: str, width_mm: float, height_mm: float, title: str) -> byte
 
 
 async def templates(session_id: str, action: str,
-                    proposal: Dict[str, Any]) -> Dict[str, Any]:
+                    proposal: dict[str, object]) -> dict[str, object]:
     """模板保存 / 应用范围 / 复位（走同一 propose→apply 原子链）。"""
     spec = await load_mapspec(session_id)  # noqa: F841 — 触发有界检查
     if action == "scope":

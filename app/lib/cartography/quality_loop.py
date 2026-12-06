@@ -171,7 +171,7 @@ def _profile_metadata(value: Any, budget: List[int]) -> Any:
     return projected
 
 
-def _project_source(source: Any, budget: List[int]) -> Dict[str, Any]:
+def _project_source(source: Any, budget: List[int]) -> dict[str, object]:
     if not isinstance(source, dict):
         return {"descriptor_type": type(source).__name__}
     projected = {
@@ -193,7 +193,7 @@ def _project_source(source: Any, budget: List[int]) -> Dict[str, Any]:
     return projected
 
 
-def _project_layer(layer: Any, budget: List[int]) -> Optional[Dict[str, Any]]:
+def _project_layer(layer: Any, budget: List[int]) -> Optional[dict[str, object]]:
     if not isinstance(layer, dict):
         return None
     return {
@@ -225,7 +225,7 @@ def _fresh_budget() -> List[int]:
     return [_MAX_METADATA_NODES]
 
 
-def cartographic_projection(mapspec: Dict[str, Any]) -> Dict[str, Any]:
+def cartographic_projection(mapspec: dict[str, object]) -> dict[str, object]:
     """Return the bounded metadata that can affect cartographic review.
 
     Source payloads are deliberately excluded. The profile and stable source
@@ -233,7 +233,7 @@ def cartographic_projection(mapspec: Dict[str, Any]) -> Dict[str, Any]:
     with respect to feature count.
     """
     sources = mapspec.get("sources") if isinstance(mapspec.get("sources"), dict) else {}
-    projected_sources: Dict[str, Any] = {}
+    projected_sources: dict[str, object] = {}
     layers = mapspec.get("layers") if isinstance(mapspec.get("layers"), list) else []
     source_items = list(sources.items())
     for source_id, source in source_items[:_MAX_METADATA_ITEMS]:
@@ -283,7 +283,7 @@ def cartographic_projection(mapspec: Dict[str, Any]) -> Dict[str, Any]:
     return projection
 
 
-def cartographic_fingerprint(mapspec: Dict[str, Any]) -> str:
+def cartographic_fingerprint(mapspec: dict[str, object]) -> str:
     payload = json.dumps(
         cartographic_projection(mapspec),
         ensure_ascii=False,
@@ -305,7 +305,7 @@ def _fingerprint(value: Any) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _failure_fingerprint(review: Dict[str, Any]) -> str:
+def _failure_fingerprint(review: dict[str, object]) -> str:
     failures = [
         {
             "rule": check.get("rule"),
@@ -320,8 +320,8 @@ def _failure_fingerprint(review: Dict[str, Any]) -> str:
     return _fingerprint(failures)
 
 
-def _plan_auto_safe_repairs(review: Dict[str, Any]) -> List[Dict[str, Any]]:
-    repairs: List[Dict[str, Any]] = []
+def _plan_auto_safe_repairs(review: dict[str, object]) -> List[dict[str, object]]:
+    repairs: List[dict[str, object]] = []
     seen: set[str] = set()
     for check in review.get("checks", []):
         if check.get("status") != "fail" or check.get("repairability") != "auto_safe":
@@ -336,7 +336,7 @@ def _plan_auto_safe_repairs(review: Dict[str, Any]) -> List[Dict[str, Any]]:
     return repairs
 
 
-def _apply_palette_change(layer: Dict[str, Any], colors: List[Any]) -> None:
+def _apply_palette_change(layer: dict[str, object], colors: List[Any]) -> None:
     """AUTO_SAFE change_palette：按位替换图例色与 paint 输出色（长度一致才动）。
 
     只换呈现色，不触碰分类断点/类别键——分类语义由 legend_spec 的
@@ -389,8 +389,8 @@ def _apply_palette_change(layer: Dict[str, Any], colors: List[Any]) -> None:
 
 
 def _apply_repairs(
-    mapspec: Dict[str, Any], repairs: List[Dict[str, Any]]
-) -> Dict[str, Any]:
+    mapspec: dict[str, object], repairs: List[dict[str, object]]
+) -> dict[str, object]:
     candidate = _presentation_copy(mapspec)
     layers = candidate.get("layers") if isinstance(candidate.get("layers"), list) else []
     by_id = {
@@ -490,7 +490,7 @@ RepairExecutor = Callable[[Dict[str, Any], List[Dict[str, Any]]], Dict[str, Any]
 CurrentGuard = Callable[[str], bool]
 
 
-def _presentation_copy(mapspec: Dict[str, Any]) -> Dict[str, Any]:
+def _presentation_copy(mapspec: dict[str, object]) -> dict[str, object]:
     """Copy mutable presentation fields while sharing immutable data bodies.
 
     Review and AUTO_SAFE repair never edit source datasets.  Deep-copying a
@@ -558,7 +558,7 @@ class CartographicLoopResult:
     def repair_count(self) -> int:
         return len(self.attempts)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         return {
             "stage": "desired_state",
             "status": self.status,
@@ -577,9 +577,9 @@ class CartographicLoopResult:
 
 
 def _run_grammar_audit(
-    mapspec: Dict[str, Any],
+    mapspec: dict[str, object],
     grammar_decision: Any,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """ADR-0205 D7：grammar 只读对账（有 decision 才评；异常诚实
     not_evaluated，绝不影响 status/verdict）。"""
     if grammar_decision is None:
@@ -600,7 +600,7 @@ def _run_grammar_audit(
         }
 
 
-def representation_at_scale_report(mapspec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def representation_at_scale_report(mapspec: dict[str, object]) -> Optional[dict[str, object]]:
     """方向 5（C7）：spec → representation-at-scale 只读报告。
 
     逐层给出：参考（view）zoom、语义带、活跃表达模式、结构 zoom 门、
@@ -620,7 +620,7 @@ def representation_at_scale_report(mapspec: Dict[str, Any]) -> Optional[Dict[str
     view = mapspec.get("view") if isinstance(mapspec.get("view"), dict) else {}
     raw_zoom = view.get("zoom")
     zoom = float(raw_zoom) if isinstance(raw_zoom, (int, float)) and not isinstance(raw_zoom, bool) else 11.0
-    rows: List[Dict[str, Any]] = []
+    rows: List[dict[str, object]] = []
     any_declared = False
     for layer in layers:
         if not isinstance(layer, dict):
@@ -632,7 +632,7 @@ def representation_at_scale_report(mapspec: Dict[str, Any]) -> Optional[Dict[str
         windows = declared["windows"]
         normalized = normalize_windows(windows)
         gate = zoom_gate_of_layer(layer)
-        row: Dict[str, Any] = {
+        row: dict[str, object] = {
             "layer_id": layer.get("id"),
             "tier": tier_of_zoom(zoom),
             "zoom": zoom,
@@ -666,8 +666,8 @@ def representation_at_scale_report(mapspec: Dict[str, Any]) -> Optional[Dict[str
 
 
 def review_cartography(
-    mapspec: Dict[str, Any],
-    source_profiles: Optional[Dict[str, Dict[str, Any]]] = None,
+    mapspec: dict[str, object],
+    source_profiles: Optional[Dict[str, dict[str, object]]] = None,
     *,
     grammar_decision: Any = None,
 ) -> CartographicLoopResult:
@@ -716,8 +716,8 @@ def review_cartography(
 
 
 def review_and_repair_cartography(
-    mapspec: Dict[str, Any],
-    source_profiles: Optional[Dict[str, Dict[str, Any]]] = None,
+    mapspec: dict[str, object],
+    source_profiles: Optional[Dict[str, dict[str, object]]] = None,
     *,
     max_iterations: int = MAX_REPAIR_ITERATIONS,
     repair_executor: RepairExecutor = _apply_repairs,
@@ -740,7 +740,7 @@ def review_and_repair_cartography(
     bounded_iterations = max(0, min(int(max_iterations), MAX_REPAIR_ITERATIONS))
     current = _presentation_copy(mapspec)
     initial_fingerprint = cartographic_fingerprint(current)
-    attempts: List[Dict[str, Any]] = []
+    attempts: List[dict[str, object]] = []
     seen_failures: set[str] = set()
     seen_patches: set[str] = set()
     review_invocations = 0
@@ -751,7 +751,7 @@ def review_and_repair_cartography(
     guard_locked_layers = frozenset(
         locked_layer_ids_of(current) if isinstance(current, dict) else []
     )
-    locked_suppressed: Dict[str, Dict[str, Any]] = {}
+    locked_suppressed: Dict[str, dict[str, object]] = {}
 
     while True:
         report = evaluate_cartography_semantics(current, source_profiles)

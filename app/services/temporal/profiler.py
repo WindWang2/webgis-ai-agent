@@ -69,7 +69,7 @@ def parse_value_to_instant(val: Any, field_name_hint: str = "") -> Optional[Tupl
                 field_type = TemporalFieldType.DATETIME if "T" in val_str or ":" in val_str else TemporalFieldType.DATE
                 return TimeInstant.from_datetime(dt), field_type, has_tz
             except ValueError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
         if YEAR_MONTH_REGEX.match(val_str):
             try:
@@ -77,7 +77,7 @@ def parse_value_to_instant(val: Any, field_name_hint: str = "") -> Optional[Tupl
                 dt = datetime(year, month, 1, tzinfo=timezone.utc)
                 return TimeInstant.from_datetime(dt), TemporalFieldType.YEAR_MONTH, False
             except ValueError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
         if YEAR_ONLY_REGEX.match(val_str):
             try:
@@ -86,7 +86,7 @@ def parse_value_to_instant(val: Any, field_name_hint: str = "") -> Optional[Tupl
                     dt = datetime(year, 1, 1, tzinfo=timezone.utc)
                     return TimeInstant.from_datetime(dt), TemporalFieldType.YEAR, False
             except ValueError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
         if SLASH_DATE_REGEX.match(val_str):
             try:
@@ -103,7 +103,7 @@ def parse_value_to_instant(val: Any, field_name_hint: str = "") -> Optional[Tupl
                 dt = datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
                 return TimeInstant.from_datetime(dt), TemporalFieldType.DATETIME, False
             except (ValueError, IndexError):
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     # 3. Numeric values (epoch or integer year)
     if isinstance(val, (int, float)) and not isinstance(val, bool):
@@ -117,14 +117,14 @@ def parse_value_to_instant(val: Any, field_name_hint: str = "") -> Optional[Tupl
             try:
                 return TimeInstant.from_epoch(float(val)), TemporalFieldType.EPOCH_SEC, True
             except (ValueError, OverflowError):
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
         # Epoch milliseconds check (e.g. 3e11 to 3e12)
         if 3.0e11 <= val <= 3.0e12:
             try:
                 return TimeInstant.from_epoch(float(val) / 1000.0), TemporalFieldType.EPOCH_MS, True
             except (ValueError, OverflowError):
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     return None
 

@@ -88,27 +88,27 @@ def _now_ts() -> float:
     return round(time.time(), 3)
 
 
-def _spec_layers(spec: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _spec_layers(spec: Optional[dict[str, object]]) -> List[dict[str, object]]:
     if not isinstance(spec, dict):
         return []
     return [lyr for lyr in (spec.get("layers") or []) if isinstance(lyr, dict)]
 
 
-def _find_layer(spec: Optional[Dict[str, Any]], layer_id: str) -> Optional[Dict[str, Any]]:
+def _find_layer(spec: Optional[dict[str, object]], layer_id: str) -> Optional[dict[str, object]]:
     for lyr in _spec_layers(spec):
         if str(lyr.get("id") or "") == layer_id:
             return lyr
     return None
 
 
-def _layer_visible(lyr: Dict[str, Any]) -> bool:
+def _layer_visible(lyr: dict[str, object]) -> bool:
     layout = lyr.get("layout") if isinstance(lyr.get("layout"), dict) else {}
     if layout.get("visibility") == "none":
         return False
     return lyr.get("visible", True) is not False
 
 
-def _layer_opacity(lyr: Dict[str, Any]) -> Optional[float]:
+def _layer_opacity(lyr: dict[str, object]) -> Optional[float]:
     paint = lyr.get("paint") if isinstance(lyr.get("paint"), dict) else {}
     val = paint.get("opacity")
     return float(val) if isinstance(val, (int, float)) else None
@@ -130,7 +130,7 @@ async def read_current_revision(session_id: str) -> int:
     return await _read_revision(session_id)
 
 
-async def _load_spec(session_id: str) -> Optional[Dict[str, Any]]:
+async def _load_spec(session_id: str) -> Optional[dict[str, object]]:
     try:
         from app.services.mapspec.store import mapspec_store_instance
 
@@ -139,7 +139,7 @@ async def _load_spec(session_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-async def _fingerprint(spec: Optional[Dict[str, Any]]) -> str:
+async def _fingerprint(spec: Optional[dict[str, object]]) -> str:
     if not spec:
         return ""
     try:
@@ -150,7 +150,7 @@ async def _fingerprint(spec: Optional[Dict[str, Any]]) -> str:
         return ""
 
 
-def _bbox_view(bbox: List[float]) -> Dict[str, Any]:
+def _bbox_view(bbox: List[float]) -> dict[str, object]:
     """bbox → center/zoom（与 map_view._commit_framed_view 同式）。"""
     west, south, east, north = (float(x) for x in bbox[:4])
     center = [(west + east) / 2.0, (south + north) / 2.0]
@@ -160,9 +160,9 @@ def _bbox_view(bbox: List[float]) -> Dict[str, Any]:
 
 
 def _viewport_after(
-    spec: Optional[Dict[str, Any]], effect: MapOperationEffect
-) -> Dict[str, Any]:
-    view: Dict[str, Any] = {}
+    spec: Optional[dict[str, object]], effect: MapOperationEffect
+) -> dict[str, object]:
+    view: dict[str, object] = {}
     if isinstance(spec, dict) and isinstance(spec.get("view"), dict):
         view = dict(spec["view"])
     if effect.bbox:
@@ -194,8 +194,8 @@ class _CompiledEffect:
         self.effect = effect
         self.resolution = resolution
         self.intent: Optional[Any] = None
-        self.before: Dict[str, Any] = {}
-        self.after: Dict[str, Any] = {}
+        self.before: dict[str, object] = {}
+        self.after: dict[str, object] = {}
         self.state = "planned"
         self.reason_code = ""
         self.note = ""
@@ -207,14 +207,14 @@ class _CompiledEffect:
 async def _compile_effects(
     session_id: str,
     request: MapOperationRequest,
-    spec: Optional[Dict[str, Any]],
-) -> Tuple[List[_CompiledEffect], Optional[Dict[str, Any]]]:
+    spec: Optional[dict[str, object]],
+) -> Tuple[List[_CompiledEffect], Optional[dict[str, object]]]:
     """解析 + 校验全部效果。返回 (compiled, clarification)。
 
     clarification 非 None 时整笔进入澄清态（不写任何状态）。
     """
     compiled: List[_CompiledEffect] = []
-    pending_clarifications: List[Dict[str, Any]] = []
+    pending_clarifications: List[dict[str, object]] = []
 
     for idx, effect in enumerate(request.effects):
         resolution = await resolve_effect_target(session_id, effect, spec)
@@ -256,7 +256,7 @@ async def _compile_effects(
     return compiled, None
 
 
-def _compile_single(ce: _CompiledEffect, spec: Optional[Dict[str, Any]]) -> None:
+def _compile_single(ce: _CompiledEffect, spec: Optional[dict[str, object]]) -> None:
     """单效果编译为 intent + before/after 投影（纯函数；ValueError=拒）。"""
     from app.contracts.mapspec_intents import PatchLayerPresentationIntent, SetViewIntent
     from app.services.mapspec.intents import (
@@ -402,7 +402,7 @@ def _compile_single(ce: _CompiledEffect, spec: Optional[Dict[str, Any]]) -> None
         if not (effect.bbox or effect.center or effect.zoom is not None
                 or effect.bearing is not None or effect.pitch is not None):
             raise ValueError("set_viewport 需要 center/zoom/bbox 之一")
-        current_view: Dict[str, Any] = {}
+        current_view: dict[str, object] = {}
         if isinstance(spec, dict) and isinstance(spec.get("view"), dict):
             current_view = dict(spec["view"])
         after_view = _viewport_after(spec, effect)
@@ -416,7 +416,7 @@ def _compile_single(ce: _CompiledEffect, spec: Optional[Dict[str, Any]]) -> None
             ce.reason_code = RC_NOOP
             ce.note = "视口已是请求状态"
             return
-        kwargs: Dict[str, Any] = {}
+        kwargs: dict[str, object] = {}
         if "center" in ce.after and isinstance(ce.after["center"], list):
             kwargs["center"] = [float(x) for x in ce.after["center"]]
         if ce.after.get("zoom") is not None:
@@ -458,7 +458,7 @@ def _compile_single(ce: _CompiledEffect, spec: Optional[Dict[str, Any]]) -> None
 # ── 回执环 ──────────────────────────────────────────────────────────────
 
 
-async def _read_ring(session_id: str) -> List[Dict[str, Any]]:
+async def _read_ring(session_id: str) -> List[dict[str, object]]:
     try:
         from app.services.session_data import session_data_manager
 
@@ -471,7 +471,7 @@ async def _read_ring(session_id: str) -> List[Dict[str, Any]]:
         return []
 
 
-async def _write_ring(session_id: str, ring: List[Dict[str, Any]]) -> None:
+async def _write_ring(session_id: str, ring: List[dict[str, object]]) -> None:
     try:
         from app.services.session_data import session_data_manager
 
@@ -481,14 +481,14 @@ async def _write_ring(session_id: str, ring: List[Dict[str, Any]]) -> None:
         logger.warning("[map_operations] receipt ring write failed", exc_info=True)
 
 
-def _slim_receipt(receipt: Dict[str, Any]) -> Dict[str, Any]:
+def _slim_receipt(receipt: dict[str, object]) -> dict[str, object]:
     """回执的 LLM/前端投影（剥 mapspec 大对象）。"""
     slim = {k: v for k, v in receipt.items() if k not in ("mapspec", "commands")}
     return slim
 
 
-def _receipt_commands(receipt: Dict[str, Any]) -> List[Dict[str, Any]]:
-    commands: List[Dict[str, Any]] = [
+def _receipt_commands(receipt: dict[str, object]) -> List[dict[str, object]]:
+    commands: List[dict[str, object]] = [
         {"command": RECEIPT_COMMAND, "params": {"receipt": _slim_receipt(receipt)}},
     ]
     fly_to = (receipt.get("viewport_command") or {}).get("fly_to")
@@ -497,8 +497,8 @@ def _receipt_commands(receipt: Dict[str, Any]) -> List[Dict[str, Any]]:
     return commands
 
 
-def _effect_receipt_view(ce: _CompiledEffect) -> Dict[str, Any]:
-    out: Dict[str, Any] = {
+def _effect_receipt_view(ce: _CompiledEffect) -> dict[str, object]:
+    out: dict[str, object] = {
         "index": ce.index,
         "kind": ce.effect.kind,
         "target_kind": ce.effect.target_kind,
@@ -514,7 +514,7 @@ def _effect_receipt_view(ce: _CompiledEffect) -> Dict[str, Any]:
     return out
 
 
-def _build_deferred_symbol(ce: _CompiledEffect, spec: Optional[Dict[str, Any]]) -> None:
+def _build_deferred_symbol(ce: _CompiledEffect, spec: Optional[dict[str, object]]) -> None:
     """执行时构建 symbol intent（B-1/P0 修复的核心）。
 
     从**新鲜 spec** 读该层的当前 paint/layout，只覆盖请求的尺寸键，其余
@@ -603,7 +603,7 @@ def _user_wins(result: Any) -> bool:
 
 async def preview_map_operation(
     session_id: str, request: MapOperationRequest
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """零突变 dry-run：逐效果 before/after + 适用性 + 风险/确认要求。"""
     spec = await _load_spec(session_id)
     compiled, clarification = await _compile_effects(session_id, request, spec)
@@ -638,7 +638,7 @@ async def commit_map_operation(
     origin: str = "agent",
     user_ack: bool = False,
     bypass_replay: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """提交操作（CAS 链）。返回 receipt（同时持久化进回执环）。
 
     ``bypass_replay``：owner 批准 pending(confirmation_required) 操作的
@@ -668,7 +668,7 @@ async def commit_map_operation(
     compiled, clarification = await _compile_effects(session_id, request, spec)
     base_revision = await _read_revision(session_id)
 
-    receipt: Dict[str, Any] = {
+    receipt: dict[str, object] = {
         "schema_version": SCHEMA_VERSION,
         "operation_id": request.operation_id,
         "mode": "commit",
@@ -861,7 +861,7 @@ async def commit_map_operation(
         if ce.effect.kind == KIND_SET_VIEWPORT and ce.state == "applied":
             view = (final_spec or {}).get("view") if isinstance(final_spec, dict) else None
             if isinstance(view, dict) and view.get("center"):
-                fly_params: Dict[str, Any] = {"center": view.get("center")}
+                fly_params: dict[str, object] = {"center": view.get("center")}
                 if view.get("zoom") is not None:
                     fly_params["zoom"] = view.get("zoom")
                 if view.get("bearing") is not None:
@@ -899,7 +899,7 @@ async def commit_map_operation(
     return receipt
 
 
-async def _persist_receipt(session_id: str, receipt: Dict[str, Any]) -> None:
+async def _persist_receipt(session_id: str, receipt: dict[str, object]) -> None:
     ring = await _read_ring(session_id)
     ring = [r for r in ring if r.get("operation_id") != receipt.get("operation_id")]
     stored = _slim_receipt(receipt)
@@ -910,7 +910,7 @@ async def _persist_receipt(session_id: str, receipt: Dict[str, Any]) -> None:
     await _write_ring(session_id, ring)
 
 
-def _receipt_message(receipt: Dict[str, Any]) -> str:
+def _receipt_message(receipt: dict[str, object]) -> str:
     status = receipt.get("status")
     applied = receipt.get("applied_count", 0)
     skipped = receipt.get("skipped_count", 0)
@@ -960,7 +960,7 @@ def _receipt_message(receipt: Dict[str, Any]) -> str:
 
 async def get_operation_receipt(
     session_id: str, operation_id: str
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     ring = await _read_ring(session_id)
     for receipt in ring:
         if receipt.get("operation_id") == operation_id:
@@ -968,7 +968,7 @@ async def get_operation_receipt(
     return None
 
 
-async def list_operation_receipts(session_id: str, limit: int = 8) -> List[Dict[str, Any]]:
+async def list_operation_receipts(session_id: str, limit: int = 8) -> List[dict[str, object]]:
     ring = await _read_ring(session_id)
     return ring[: max(1, min(limit, MAX_RECEIPT_RING))]
 

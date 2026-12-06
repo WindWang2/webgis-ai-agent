@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act } from '@testing-library/react';
 import { MapActionHandler } from './map-action-handler';
-import { makeMockMaplibreMap } from '@/test/__mocks__/maplibre-map';
+import { makeMockMaplibreMap, type MockMaplibreMapShape } from '@/test/__mocks__/maplibre-map';
+import type { Mock } from 'vitest';
 import { COMMAND_CATALOGUE } from '@/lib/map-commands/catalogue';
 import {
   notifyUserGestureStart,
@@ -39,7 +40,7 @@ const mapMockInstance = {
   queryRenderedFeatures: vi.fn(() => []),
 };
 
-const mockGetMap = vi.fn(() => mapMockInstance);
+const mockGetMap: Mock<() => MockMaplibreMapShape | typeof mapMockInstance> = vi.fn(() => mapMockInstance);
 
 let popAction: ReturnType<typeof vi.fn>;
 let dispatchActionFn: ReturnType<typeof vi.fn>;

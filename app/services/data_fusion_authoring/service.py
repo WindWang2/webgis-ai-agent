@@ -39,7 +39,7 @@ TASK_TYPE = "data_fusion_run"
 _RUNNERS: Dict[str, asyncio.Task] = {}
 
 
-def _actor(session_id: str) -> Dict[str, Any]:
+def _actor(session_id: str) -> dict[str, object]:
     """REST 面 actor：JobOrigin 上下文（工具面由 registry 注入 trusted）。"""
     from app.services.jobs.context import current_origin
 
@@ -56,7 +56,7 @@ def _actor(session_id: str) -> Dict[str, Any]:
 _MAX_TITLE = 200
 
 
-def _plan_row_to_view(row: Any) -> Dict[str, Any]:
+def _plan_row_to_view(row: Any) -> dict[str, object]:
     return {
         "plan_id": row.id,
         "session_id": row.session_id,
@@ -87,9 +87,9 @@ def _get_plan_row(db: Any, session_id: str, plan_id: str) -> Any:
 
 
 async def create_plan(
-    session_id: str, plan_data: Dict[str, Any], *,
-    actor: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    session_id: str, plan_data: dict[str, object], *,
+    actor: Optional[dict[str, object]] = None,
+) -> dict[str, object]:
     from app.core.database import SessionLocal
     from app.models.data_fusion_authoring import DataFusionPlan
 
@@ -117,7 +117,7 @@ async def create_plan(
         return _plan_row_to_view(row)
 
 
-async def get_plan(session_id: str, plan_id: str) -> Dict[str, Any]:
+async def get_plan(session_id: str, plan_id: str) -> dict[str, object]:
     from app.core.database import SessionLocal
 
     with SessionLocal() as db:
@@ -127,7 +127,7 @@ async def get_plan(session_id: str, plan_id: str) -> Dict[str, Any]:
 async def list_plans(
     session_id: str, *, limit: int = 50, cursor: int = 0,
     include_archived: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from app.core.database import SessionLocal
     from app.models.data_fusion_authoring import DataFusionPlan
 
@@ -150,9 +150,9 @@ async def list_plans(
 
 
 async def update_plan(
-    session_id: str, plan_id: str, plan_data: Dict[str, Any], *,
-    expected_revision: int, actor: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    session_id: str, plan_id: str, plan_data: dict[str, object], *,
+    expected_revision: int, actor: Optional[dict[str, object]] = None,
+) -> dict[str, object]:
     from app.core.database import SessionLocal
 
     actor = actor or {}
@@ -193,7 +193,7 @@ async def update_plan(
 async def archive_plan(
     session_id: str, plan_id: str, *, expected_revision: int,
     archived: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from app.core.database import SessionLocal
 
     with SessionLocal() as db:
@@ -214,15 +214,15 @@ async def archive_plan(
 # ───────────────────────── 来源资格卡（WP2） ─────────────────────────
 
 async def describe_sources(
-    session_id: str, sources: List[Dict[str, Any]], actor: Dict[str, Any]
-) -> Dict[str, Any]:
+    session_id: str, sources: List[dict[str, object]], actor: dict[str, object]
+) -> dict[str, object]:
     """候选来源资格卡（只读；区分 advertised 与 verified）。
 
     每卡给：解析三态（ok/unresolvable）、行数、CRS 与分类、几何形态、
     声明字段可用性、时间字段可解析率（有界样本）、许可/署名声明。
     绝不自动联网抓取；不可验证项如实标 unknown，不伪造 verified。
     """
-    cards: List[Dict[str, Any]] = []
+    cards: List[dict[str, object]] = []
     for src in sources[:contracts.SOURCES_PER_PLAN]:
         side = str(src.get("side") or "a")
         try:
@@ -239,7 +239,7 @@ async def describe_sources(
     return {"session_id": session_id, "sources": cards}
 
 
-def _probe_spec(side: str, src: Dict[str, Any]) -> FusionPlan:
+def _probe_spec(side: str, src: dict[str, object]) -> FusionPlan:
     """资格卡探测计划（只为复用 resolve_view 的授权/装载路径）。"""
     from app.services.data_fusion_authoring.plan import (
         FieldMapping,
@@ -291,8 +291,8 @@ def _probe_spec(side: str, src: Dict[str, Any]) -> FusionPlan:
 
 
 def _eligibility_card(
-    side: str, spec_probe: FusionPlan, view: Any, evidence: Dict[str, Any]
-) -> Dict[str, Any]:
+    side: str, spec_probe: FusionPlan, view: Any, evidence: dict[str, object]
+) -> dict[str, object]:
     spec = spec_probe.source_a if side == "a" else spec_probe.source_b
     declared = set(view.declared_fields)
     field_report = {}
@@ -346,8 +346,8 @@ def _eligibility_card(
 
 async def preview_plan(
     session_id: str, plan_id: str, *, expected_revision: int,
-    actor: Dict[str, Any],
-) -> Dict[str, Any]:
+    actor: dict[str, object],
+) -> dict[str, object]:
     """融合预览（只读；不建成果、不改源、不偷偷合并）。
 
     给出：双源资格、覆盖对比、字段映射可用性、预算估算、冲突/重复
@@ -418,13 +418,13 @@ async def preview_plan(
 def _preview_samples(
     plan: FusionPlan, src_a: Any, src_b: Any, result: matching.MatchResult,
     ctx: matching.SpatialContext, sample_limit: int = 20,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """预览样本（有界；read-only）。"""
     recs_a, recs_b = matching.build_records(
         src_a.rows, src_a.geoms, plan.source_a, plan), \
         matching.build_records(src_b.rows, src_b.geoms, plan.source_b, plan)
 
-    def _brief(rec: Any, spec: Any) -> Dict[str, Any]:
+    def _brief(rec: Any, spec: Any) -> dict[str, object]:
         return {
             "index": rec.index,
             "name": (rec.row.get(spec.name_field) or "")[:80],
@@ -512,9 +512,9 @@ def _build_idempotency_key(
 
 async def execute_plan(
     session_id: str, plan_id: str, *, expected_revision: int,
-    actor: Dict[str, Any], background: bool = True,
+    actor: dict[str, object], background: bool = True,
     base_run_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """执行：源复核 → 幂等建 job → run 行 → 后台/内联 runner。
 
     ``base_run_id``：增量刷新基底（触发影响面报告；首跑 None）。
@@ -663,7 +663,7 @@ async def execute_plan(
     return _run_view(session_id, run_id)
 
 
-def _entity_brief(rec: Any, spec: Any) -> Dict[str, Any]:
+def _entity_brief(rec: Any, spec: Any) -> dict[str, object]:
     """审阅面板侧名投影（有界；名称 ≤80 字符 + id）。"""
     name = rec.row.get(spec.name_field)
     return {
@@ -674,11 +674,11 @@ def _entity_brief(rec: Any, spec: Any) -> Dict[str, Any]:
 
 async def _run_execution_job(
     run_id: str, job_id: int, session_id: str, plan: FusionPlan,
-    actor: Dict[str, Any], *, fp_a: str, fp_b: str,
+    actor: dict[str, object], *, fp_a: str, fp_b: str,
 ) -> None:
     from app.services.data_operations.runner import run_async_job
 
-    async def body(handle: Any) -> Dict[str, Any]:
+    async def body(handle: Any) -> dict[str, object]:
         return await _execute_body(handle, run_id, session_id, plan, actor,
                                    fp_a=fp_a, fp_b=fp_b)
 
@@ -687,8 +687,8 @@ async def _run_execution_job(
 
 async def _execute_body(
     handle: Any, run_id: str, session_id: str, plan: FusionPlan,
-    actor: Dict[str, Any], *, fp_a: str, fp_b: str,
-) -> Dict[str, Any]:
+    actor: dict[str, object], *, fp_a: str, fp_b: str,
+) -> dict[str, object]:
     """执行体：冻结复核 → 装载 → 匹配 → 匹配包冻结 → run 终态。"""
     from datetime import datetime, timezone
 
@@ -696,7 +696,7 @@ async def _execute_body(
     from app.models.data_fusion_authoring import DataFusionRun
 
     def _mark(status: str, *, error_code: Optional[str] = None,
-              receipt: Optional[Dict[str, Any]] = None) -> None:
+              receipt: Optional[dict[str, object]] = None) -> None:
         with SessionLocal() as db:
             run = db.get(DataFusionRun, run_id)
             if run is not None:
@@ -747,7 +747,7 @@ async def _execute_body(
         recs_a, recs_b = matching.build_records(
             src_a.rows, src_a.geoms, plan.source_a, plan), \
             matching.build_records(src_b.rows, src_b.geoms, plan.source_b, plan)
-        pair_dicts: List[Dict[str, Any]] = []
+        pair_dicts: List[dict[str, object]] = []
         for p in result.pairs:
             d = p.to_dict()
             # pair 稳定键在包写入时冻结（内容指纹；跨刷新/审阅挂靠锚）
@@ -810,7 +810,7 @@ async def _execute_body(
 
 # ───────────────────────── run 视图/查询 ─────────────────────────
 
-def _run_view(session_id: str, run_id: str) -> Dict[str, Any]:
+def _run_view(session_id: str, run_id: str) -> dict[str, object]:
     from app.core.database import SessionLocal
     from app.models.data_fusion_authoring import DataFusionRun
 
@@ -840,13 +840,13 @@ def _run_view(session_id: str, run_id: str) -> Dict[str, Any]:
         }
 
 
-async def inspect_run(session_id: str, run_id: str) -> Dict[str, Any]:
+async def inspect_run(session_id: str, run_id: str) -> dict[str, object]:
     return _run_view(session_id, run_id)
 
 
 async def run_result_page(
     session_id: str, run_id: str, *, cursor: int = 0, limit: int = 50,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     view = _run_view(session_id, run_id)
     if not view["output_ref"]:
         raise DataFusionError(
@@ -857,7 +857,7 @@ async def run_result_page(
     return {"run_id": run_id, **page}
 
 
-async def cancel_run(session_id: str, run_id: str) -> Dict[str, Any]:
+async def cancel_run(session_id: str, run_id: str) -> dict[str, object]:
     """取消（两段式：job 取消请求 + runner 协作收敛；不留假完成）。"""
     from app.core.database import SessionLocal
     from app.services.jobs.store import DurableJobStore
@@ -880,7 +880,7 @@ async def cancel_run(session_id: str, run_id: str) -> Dict[str, Any]:
 
 async def list_runs(
     session_id: str, plan_id: str, *, limit: int = 50,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from app.core.database import SessionLocal
     from app.models.data_fusion_authoring import DataFusionRun
 
@@ -898,7 +898,7 @@ async def list_runs(
 
 def _find_completed_run_by_key(
     session_id: str, base_key: str
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     from app.core.database import SessionLocal
     from app.models.data_fusion_authoring import DataFusionRun
 
@@ -917,7 +917,7 @@ def _find_completed_run_by_key(
 
 def _find_active_run_by_key(
     session_id: str, base_key: str
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     from app.core.database import SessionLocal
     from app.models.data_fusion_authoring import DataFusionRun
 
@@ -978,7 +978,7 @@ def _invalidate_run(session_id: str, run_id: str, code: str) -> None:
 def review_queue(
     session_id: str, run_id: str, *, cursor: int = 0, limit: int = 50,
     status_filter: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """审阅队列分页（needs_review/ambiguous + 未决字段冲突的对）。
 
     每项带两侧字段投影（有界）、证据摘要、既有决定（如有）。
@@ -989,7 +989,7 @@ def review_queue(
             "result_unavailable", "运行匹配包不可读（未完成或已失效）",
             status=409)
     view = _run_view(session_id, run_id)
-    items: List[Dict[str, Any]] = []
+    items: List[dict[str, object]] = []
     decisions = review.load_decisions_by_key(view["plan_id"])
     for p in bundle["pairs"]:
         if p["score"] is None:
@@ -1037,7 +1037,7 @@ def review_queue(
     }
 
 
-def _load_plan_snapshot(plan_id: str) -> Dict[str, Any]:
+def _load_plan_snapshot(plan_id: str) -> dict[str, object]:
     from app.core.database import SessionLocal
     from app.models.data_fusion_authoring import DataFusionPlan
 
@@ -1049,10 +1049,10 @@ def _load_plan_snapshot(plan_id: str) -> Dict[str, Any]:
 async def upsert_decision(
     session_id: str, plan_id: str, *, pair_key: str, action: str,
     decision_run_id: Optional[str] = None, idx_a: Optional[int] = None,
-    idx_b: Optional[int] = None, field_values: Optional[Dict[str, Any]] = None,
+    idx_b: Optional[int] = None, field_values: Optional[dict[str, object]] = None,
     geometry_side: Optional[str] = None, reviewer: Optional[str] = None,
     note: Optional[str] = None, expected_revision: int = 0,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """决定 upsert（CAS；审阅冲突 typed 拒绝，不覆盖他人）。"""
     return review.upsert_decision(
         session_id, plan_id, pair_key=pair_key, action=action,
@@ -1064,14 +1064,14 @@ async def upsert_decision(
 async def delete_decision(
     session_id: str, plan_id: str, pair_key: str, *,
     expected_revision: int,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     return review.delete_decision(
         session_id, plan_id, pair_key, expected_revision=expected_revision)
 
 
 async def list_decisions(
     session_id: str, plan_id: str, *, limit: int = 200, cursor: int = 0,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     out = review.list_decisions(session_id, plan_id, limit=limit,
                                 cursor=cursor)
     out["plan_id"] = plan_id
@@ -1081,9 +1081,9 @@ async def list_decisions(
 # ───────────────────────── commit（受权发布） ─────────────────────────
 
 async def commit_run(
-    session_id: str, run_id: str, *, actor: Dict[str, Any],
+    session_id: str, run_id: str, *, actor: dict[str, object],
     project_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """``project_id``：调用方声明的成果归属项目（入 DataObject
     owner_scope；plan 行不动 —— 计划归属只随 CAS 修订流变，审查 P3）。"""
     """受权提交：匹配包 + 决定 → 不可变融合数据集版本。
@@ -1279,7 +1279,7 @@ async def commit_run(
     return _run_view(session_id, run_id)
 
 
-def view_snapshot_plan(view: Dict[str, Any]) -> Dict[str, Any]:
+def view_snapshot_plan(view: dict[str, object]) -> dict[str, object]:
     return _load_plan_snapshot(view["plan_id"])
 
 
@@ -1287,8 +1287,8 @@ def view_snapshot_plan(view: Dict[str, Any]) -> Dict[str, Any]:
 
 async def refresh_plan(
     session_id: str, plan_id: str, *, expected_revision: int,
-    actor: Dict[str, Any], dry_run: bool = False,
-) -> Dict[str, Any]:
+    actor: dict[str, object], dry_run: bool = False,
+) -> dict[str, object]:
     """来源刷新：识别变动实体 → 影响面报告 →（安全时）受控重跑。
 
     - 与最近一次 completed run 比较实体指纹（added/removed/changed）；
@@ -1367,7 +1367,7 @@ async def refresh_plan(
     }
 
 
-def _old_keys_from_bundle(bundle: Dict[str, Any], side: str) -> set:
+def _old_keys_from_bundle(bundle: dict[str, object], side: str) -> set:
     """基底包冻结信息 → 旧侧实体指纹键集合（完整键集，运行时冻结）。"""
     keys: set = set()
     frozen = bundle.get("side_keys") or {}
@@ -1393,7 +1393,7 @@ RENDER_REF_PREFIX = "fusion-render"
 
 async def render_ref_for_run(
     session_id: str, run_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """地图渲染投影（≤RENDER_REF_MAX_FEATURES 时铸 session FC ref）。"""
     view = _run_view(session_id, run_id)
     if not view["output_ref"]:

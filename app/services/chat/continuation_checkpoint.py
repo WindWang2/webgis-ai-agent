@@ -92,9 +92,9 @@ def _invalidate_session_l1(session_id: str) -> None:
         pass
 
 
-async def _mapspec_facts(session_id: str) -> Dict[str, Any]:
+async def _mapspec_facts(session_id: str) -> dict[str, object]:
     """MapSpec 现值的只读事实（revision / 用户锁；缺席如实）。"""
-    facts: Dict[str, Any] = {"revision": None, "user_locks": {}}
+    facts: dict[str, object] = {"revision": None, "user_locks": {}}
     try:
         from app.services.mapspec.store import mapspec_store_instance
 
@@ -111,12 +111,12 @@ async def _mapspec_facts(session_id: str) -> Dict[str, Any]:
     return facts
 
 
-async def _summary_facts(session_id: str) -> Dict[str, Any]:
+async def _summary_facts(session_id: str) -> dict[str, object]:
     """recovery_summary 权威投影复用（失效 refs / durable jobs / 约束）。
 
     ``build_recovery_summary`` 本身 best-effort、绝不抛；异常时字段留空。
     """
-    facts: Dict[str, Any] = {
+    facts: dict[str, object] = {
         "invalid_source_refs": [], "durable_jobs": [], "user_constraints": {},
     }
     try:
@@ -135,9 +135,9 @@ async def _summary_facts(session_id: str) -> Dict[str, Any]:
     return facts
 
 
-async def _durable_facts(session_id: str, refs: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
+async def _durable_facts(session_id: str, refs: Optional[List[dict[str, object]]]) -> dict[str, object]:
     """durable_context.recovery_state 的 fingerprints / 循环预算。"""
-    out: Dict[str, Any] = {"refs": [], "budget": {}}
+    out: dict[str, object] = {"refs": [], "budget": {}}
     if refs is not None:
         out["refs"] = list(refs)[:MAX_REFS]
         return out
@@ -161,9 +161,9 @@ async def _durable_facts(session_id: str, refs: Optional[List[Dict[str, Any]]]) 
     return out
 
 
-async def _journal_facts(session_id: str, *, turn_id: str) -> Dict[str, Any]:
+async def _journal_facts(session_id: str, *, turn_id: str) -> dict[str, object]:
     """turn journal 尾部事实：settled receipts + 未终局悬挂分类。"""
-    out: Dict[str, Any] = {"receipts": [], "unsettled": []}
+    out: dict[str, object] = {"receipts": [], "unsettled": []}
     try:
         from app.services.turn_journal.ledger import TurnEventLedger
 
@@ -178,7 +178,7 @@ async def _journal_facts(session_id: str, *, turn_id: str) -> Dict[str, Any]:
         return out
     from app.services.turn_journal.ledger import TERMINAL_TURN_KIND
 
-    by_turn: Dict[str, List[Dict[str, Any]]] = {}
+    by_turn: Dict[str, List[dict[str, object]]] = {}
     for event in events:
         by_turn.setdefault(str(event.get("turn_id") or ""), []).append(event)
     for t_id, rows in by_turn.items():
@@ -246,10 +246,10 @@ async def _journal_facts(session_id: str, *, turn_id: str) -> Dict[str, Any]:
     return out
 
 
-def _plan_step_facts(plan: Any) -> Dict[str, Any]:
+def _plan_step_facts(plan: Any) -> dict[str, object]:
     """envelope 步骤 → completed / pending（含状态原因，计划序确定性）。"""
-    completed: List[Dict[str, Any]] = []
-    pending: List[Dict[str, Any]] = []
+    completed: List[dict[str, object]] = []
+    pending: List[dict[str, object]] = []
     for step in getattr(plan, "steps", None) or []:
         status = str(getattr(step, "status", "") or "")
         goal = _bound_text(getattr(step, "goal", ""), MAX_STEP_TEXT)
@@ -290,18 +290,18 @@ def _build_payload(
     session_id: str,
     sequence: int,
     plan: Any,
-    mapspec: Dict[str, Any],
-    summary: Dict[str, Any],
-    durable: Dict[str, Any],
-    journal: Dict[str, Any],
+    mapspec: dict[str, object],
+    summary: dict[str, object],
+    durable: dict[str, object],
+    journal: dict[str, object],
     turn_id: str,
     source: str,
-    compaction: Optional[Dict[str, Any]],
-    usage: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    compaction: Optional[dict[str, object]],
+    usage: Optional[dict[str, object]] = None,
+) -> dict[str, object]:
     goal_text = _bound_text(getattr(plan, "user_goal", "") if plan else "", MAX_GOAL_TEXT)
     steps = _plan_step_facts(plan) if plan is not None else {"completed": [], "pending": []}
-    payload: Dict[str, Any] = {
+    payload: dict[str, object] = {
         "v": CHECKPOINT_VERSION,
         "schema": CHECKPOINT_SCHEMA,
         "session_id": session_id,
@@ -361,11 +361,11 @@ async def build_continuation_checkpoint(
     *,
     turn_id: str = "",
     source: str = "settle",
-    refs: Optional[List[Dict[str, Any]]] = None,
-    compaction: Optional[Dict[str, Any]] = None,
-    usage: Optional[Dict[str, Any]] = None,
+    refs: Optional[List[dict[str, object]]] = None,
+    compaction: Optional[dict[str, object]] = None,
+    usage: Optional[dict[str, object]] = None,
     store: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """冻结当前续作位置（只读权威 + 投影；绝不写权威）。"""
     _invalidate_session_l1(session_id)
     plan = await _load_plan(session_id, store=store)
@@ -418,7 +418,7 @@ async def build_continuation_checkpoint(
 
 async def save_continuation_checkpoint(
     session_id: str,
-    checkpoint: Dict[str, Any],
+    checkpoint: dict[str, object],
     *,
     store: Any = None,
 ) -> bool:
@@ -451,7 +451,7 @@ async def load_continuation_checkpoint(
     session_id: str,
     *,
     store: Any = None,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """读最新检查点；typed 三态：v1 投影 / unknown_version / unavailable。"""
     try:
         backend = store if store is not None else _default_store()
@@ -480,7 +480,7 @@ async def inspect_continuation(
     session_id: str,
     *,
     store: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """四态任务位置视图（只读；歧义呈有限选项，绝不执行副作用）。"""
     checkpoint = await load_continuation_checkpoint(session_id, store=store)
     if checkpoint is None:
@@ -501,7 +501,7 @@ async def inspect_continuation(
 
     completed = list(checkpoint.get("completed") or [])
     pending = list(checkpoint.get("pending") or [])
-    needs_revalidation: List[Dict[str, Any]] = []
+    needs_revalidation: List[dict[str, object]] = []
     for entry in checkpoint.get("refs", [])[:MAX_REFS]:
         verdict = await _revalidate_ref_full(session_id, entry)
         if verdict != "unchanged":
@@ -509,7 +509,7 @@ async def inspect_continuation(
                 "ref": entry.get("ref") or "",
                 "verdict": verdict,
             })
-    unrecoverable: List[Dict[str, Any]] = []
+    unrecoverable: List[dict[str, object]] = []
     plan = await _load_plan(session_id, store=store)
     if plan is None:
         unrecoverable.append({
@@ -546,7 +546,7 @@ async def inspect_continuation(
     }
 
 
-async def _revalidate_ref_full(session_id: str, entry: Dict[str, Any]) -> str:
+async def _revalidate_ref_full(session_id: str, entry: dict[str, object]) -> str:
     """单 ref 全量再验证（WP4 词表；verify-not-assume——无证据只判 unknown）。
 
     - ``session_data_manager.has`` 为 False → ``stale``（引用对象已不在）；
@@ -620,13 +620,13 @@ async def _revalidate_ref_full(session_id: str, entry: Dict[str, Any]) -> str:
 
 
 def _continue_plan_from(
-    pending: List[Dict[str, Any]],
+    pending: List[dict[str, object]],
     *,
     map_verdict: str,
     ref_verdicts: Dict[str, str],
-    unsettled: List[Dict[str, Any]],
-    blocked: List[Dict[str, Any]],
-) -> Dict[str, Any]:
+    unsettled: List[dict[str, object]],
+    blocked: List[dict[str, object]],
+) -> dict[str, object]:
     """从已提交检查点生成下一步计划（typed；**计划不是执行**）。
 
     保守规则：任何漂移（map rebind_required / 任一 ref 非 unchanged）→
@@ -638,7 +638,7 @@ def _continue_plan_from(
     drifted = map_verdict == "rebind_required" or any(
         v != "unchanged" for v in ref_verdicts.values())
     if drifted:
-        resumable: List[Dict[str, Any]] = []
+        resumable: List[dict[str, object]] = []
         requires_replan = [
             {**p, "suggestion": "replan"}
             for p in pending
@@ -671,7 +671,7 @@ async def revalidate_continuation(
     session_id: str,
     *,
     store: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """全量再验证（只读；verify-not-assume）。
 
     - refs：liveness + 指纹比对（``_revalidate_ref_full``）；
@@ -719,7 +719,7 @@ async def revalidate_continuation(
         str(j.get("id") or ""): str(j.get("status") or "")
         for j in fresh.get("durable_jobs", [])
     }
-    job_verdicts: List[Dict[str, Any]] = []
+    job_verdicts: List[dict[str, object]] = []
     for job in checkpoint.get("jobs", []):
         jid = str(job.get("id") or "")
         now_status = fresh_jobs.get(jid)
@@ -749,7 +749,7 @@ async def revalidate_continuation(
         "retained_layers": [x for x in cp_locked if x in now_locked],
     }
 
-    blocked: List[Dict[str, Any]] = []
+    blocked: List[dict[str, object]] = []
     plan_authority = await _load_plan(session_id, store=store)
     if plan_authority is None:
         blocked.append({
@@ -782,7 +782,7 @@ async def continue_plan(
     session_id: str,
     *,
     store: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """从已提交检查点生成下一步计划（typed；绝不执行副作用）。"""
     out = await revalidate_continuation(session_id, store=store)
     if out.get("status") != "ok":
@@ -801,7 +801,7 @@ def _bound_error_text(value: Any, limit: int = 160) -> str:
     return cleaned.strip()[:limit]
 
 
-def extract_compaction_facts(event: Any) -> Optional[Dict[str, Any]]:
+def extract_compaction_facts(event: Any) -> Optional[dict[str, object]]:
     """``compaction_end`` 事件 → 有界 typed 事实（纯函数；WP3 / WP2 证据保持）。
 
     C23 wire 契约：成功时 ``result`` 携带
@@ -822,7 +822,7 @@ def extract_compaction_facts(event: Any) -> Optional[Dict[str, Any]]:
     tb = typed_facts["tokens_before"]
     ta = typed_facts["estimated_tokens_after"]
     fk = typed_facts["first_kept_entry_id"]
-    facts: Dict[str, Any] = {
+    facts: dict[str, object] = {
         "ok": ok,
         "reason": typed_facts["reason"],
         "tokens_before": tb if tb != COMPACTION_UNKNOWN else None,
@@ -861,8 +861,8 @@ async def refresh_after_settle(
     turn_id: str,
     *,
     source: str = "settle",
-    compaction: Optional[Dict[str, Any]] = None,
-    usage: Optional[Dict[str, Any]] = None,
+    compaction: Optional[dict[str, object]] = None,
+    usage: Optional[dict[str, object]] = None,
 ) -> None:
     """生产点包装：构建并保存最新检查点（全链 never-raise）。
 

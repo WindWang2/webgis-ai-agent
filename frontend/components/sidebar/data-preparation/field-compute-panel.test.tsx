@@ -38,19 +38,21 @@ vi.mock('@/lib/api/field-compute', () => ({
     cancelPlan: (...a: unknown[]) => mockCancelPlan(...a),
   },
   // 与真实实现同口径：从 {body:{detail:{...}}} 提取 code/detail/position/hint。
-  parseFieldComputeError: (err: any) => {
-    const body = err?.body;
-    let node = body;
-    if (node && typeof node === 'object' && 'detail' in node) node = node.detail;
-    if (node && typeof node === 'object') {
-      return {
-        code: node.code,
-        detail: node.detail || node.message || '',
-        position: node.position,
-        hint: node.hint,
-      };
-    }
-    return { detail: typeof node === 'string' ? node : (err?.message || 'error') };
+  parseFieldComputeError: (err: { body?: unknown; message?: string }) => {
+    const node: Record<string, unknown> = (() => {
+      const body = err?.body;
+      if (body && typeof body === 'object' && 'detail' in body) {
+        const d = (body as { detail: unknown }).detail;
+        if (d && typeof d === 'object') return d as Record<string, unknown>;
+      }
+      return {};
+    })();
+    return {
+      code: node.code,
+      detail: node.detail || node.message || '',
+      position: node.position,
+      hint: node.hint,
+    };
   },
 }));
 

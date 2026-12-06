@@ -318,7 +318,7 @@ def write_native_tools_file(registry: Any, path: Path) -> Path:
         try:
             os.unlink(temp_file.name)
         except OSError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         raise
     return path
 
@@ -605,7 +605,7 @@ def write_surface_file(registry: Any, path: Path) -> Path:
         try:
             os.unlink(temp_file.name)
         except OSError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         raise
     return path
 
@@ -835,7 +835,7 @@ def compute_turn_active_tools(
                     str(selection.abstain_reason)[:80],
                 )
             except Exception:  # noqa: BLE001 — 披露面绝不阻断
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             try:
                 from app.lib.runtime.chain_emitters import emit_chain_once
                 from app.lib.runtime.gis_trace import Stage
@@ -849,7 +849,7 @@ def compute_turn_active_tools(
                     workflow_stage=str(workflow_stage or "")[:48],
                 )
             except Exception:  # noqa: BLE001 — 记录面绝不阻断 turn
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             if disclosure is not None:
                 disclosure.update({
                     "abstained": True,
@@ -1005,7 +1005,7 @@ def compute_turn_active_tools(
                 _emit_kwargs["surface_fingerprint"] = _turn_receipt.surface_fingerprint
             emit_chain_once(Stage.TOOL_SURFACE, **_emit_kwargs)
         except Exception:  # noqa: BLE001 — 记录面绝不阻断 turn
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         # ADR-0253 D5：面投影快照进 pi_surface_metrics（last-wins，观测面）。
         try:
             from app.services.chat.pi_surface_metrics import record_surface_projection
@@ -1018,7 +1018,7 @@ def compute_turn_active_tools(
                 dynamic_count=len(selection.names),
             )
         except Exception:  # noqa: BLE001 — 指标绝不阻断 turn
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         return safe
     except Exception:  # noqa: BLE001 — 动态面是增强，绝不阻断 turn
         return []

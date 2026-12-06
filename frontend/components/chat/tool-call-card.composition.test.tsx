@@ -11,7 +11,7 @@ import { I18nProvider } from '@/lib/i18n/i18n-provider';
 import { useLanguageStore } from '@/lib/i18n/language-store';
 
 vi.mock('@/lib/store/useHudStore', () => ({
-  useHudStore: (selector: (s: any) => any) =>
+  useHudStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
       focusLayer: vi.fn(),
       layers: [],
