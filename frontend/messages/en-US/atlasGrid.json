@@ -24,7 +24,11 @@
     "overlayOn": "Hide grid overlay",
     "overlayOff": "Overlay grid on map",
     "submit": "Submit grid atlas job",
-    "submitting": "Submitting…"
+    "submitting": "Submitting…",
+    "corridorOff": "Switch to corridor sheeting (strip map)",
+    "corridorOn": "Corridor mode: uses the W–E mid-line of the extent as centerline",
+    "corridorWidth": "Corridor width (m)",
+    "includeIndex": "Include index page (generated when member pages ≥ 3)"
   },
   "result": {
     "summary": "Effective plan: {rows} rows × {cols} cols · {count} sheets · 1:{scale}",
@@ -34,7 +38,11 @@
     "pageNumber": "Page {page}",
     "noNeighbors": "no neighbors",
     "progressNote": "Per-page status and PDF/manifest artifacts appear in the task center as the job completes.",
-    "toast": "Grid atlas job submitted ({count} sheets)"
+    "toast": "Grid atlas job submitted ({count} sheets)",
+    "corridorMode": "Corridor sheeting",
+    "corridorLength": "Centerline mileage {km} km",
+    "edited": "Edited",
+    "disabled": "Disabled"
   },
   "errors": {
     "fallback": "Grid sheeting request failed",
@@ -48,6 +56,46 @@
     "atlas_spec_missing": "No committed MapSpec in this session — submit a map first",
     "atlas_owner_required": "Sign-in required: batch atlas artifacts use the owner download channel",
     "atlas_grid_conflicts_print_layout": "Grid sheeting conflicts with the G34 author plan — remove the print layout and retry",
-    "atlas_policy_invalid": "Invalid atlas policy parameters — check the pagination policy values"
+    "atlas_policy_invalid": "Invalid atlas policy parameters — check the pagination policy values",
+    "grid_edits_invalid": "Invalid edit operation: check sheet ids and op fields",
+    "grid_edits_requires_grid": "Edit operations must be submitted together with grid sheeting",
+    "grid_edit_invalid": "Edit rejected: unknown sheet id / name conflict / no enabled sheet left",
+    "grid_edit_non_adjacent": "Only sheets sharing a full edge can be merged (union must be a rectangle)",
+    "grid_edit_disabled_overlap": "Target sheet is disabled: disabled cells cannot be edited",
+    "atlas_sheeting_conflict": "Grid sheeting and corridor sheeting are mutually exclusive: pick one",
+    "corridor_invalid_line": "Invalid centerline: at least 2 points, non-zero length, non self-intersecting, not crossing the antimeridian",
+    "corridor_too_short": "Centerline mileage is shorter than the corridor width: lengthen the line or narrow the corridor",
+    "corridor_too_many_sheets": "Corridor sheet count exceeds the budget: use a smaller scale (the rejection message includes a suggestion)",
+    "corridor_width_exceeds_page": "Corridor width exceeds the page cross-track extent: lower the scale denominator or increase the page height",
+    "corridor_sheeting_invalid": "Invalid corridor sheeting parameters: check centerline points and width",
+    "atlas_index_map_source_missing": "This atlas has no sheeting-plan snapshot (non-sheeting submit, fewer than 3 member pages, or job incomplete) — nothing to export as an index map",
+    "atlas_index_map_fmt_invalid": "Invalid index map export format (PNG/SVG/PDF only)",
+    "atlas_index_map_rasterizer_missing": "PNG rasterizer unavailable (librsvg required on the server)",
+    "atlas_index_map_rasterize_failed": "Index map PNG rasterization failed",
+    "atlas_index_map_rasterize_timeout": "Index map PNG rasterization timed out"
+  },
+  "editor": {
+    "gridAria": "Grid sheet editor (arrow keys to move, Enter to select, m to merge, d to disable)",
+    "merge": "Merge",
+    "mergeAria": "Merge selected adjacent sheets (shortcut m)",
+    "splitX": "Split horizontally",
+    "splitXAria": "Split the selected sheet into left and right halves",
+    "splitY": "Split vertically",
+    "splitYAria": "Split the selected sheet into upper and lower halves",
+    "disable": "Disable",
+    "disableAria": "Disable the selected sheet (excluded from member pages, shown grayed in the index; shortcut d)",
+    "rename": "Rename",
+    "renameAria": "Rename the selected sheet to the id typed in the input (2–16 chars)",
+    "renamePlaceholder": "New sheet id",
+    "hint": "Click to select sheets (multi-select allowed); arrow keys move focus, Enter/Space selects, m merges, d disables"
+  },
+  "export": {
+    "png": "Export index map PNG",
+    "svg": "Export index map SVG",
+    "pdf": "Export index map PDF",
+    "aria": "Export the standalone index map (available once the job completes)",
+    "working": "Exporting…",
+    "note": "Standalone index map export (available once the job completes; rendered from the job's plan snapshot)",
+    "done": "Index map exported — see Task Center / generated files for the artifact and lineage"
   }
 }

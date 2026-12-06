@@ -203,6 +203,7 @@ function walk(dir, out) {
  *   files: string[],
  *   refs: Array<{ file: string, line: number, dir: string, key: string, raw: string, namespace: string | null }>,
  *   unresolved: Array<{ file: string, line: number, key: string, reason: string }>,
+ *   missed: Array<{ file: string, line: number, dir: string, template: string, reason: string }>,
  * }}
  */
 export function collectKeyReferences(root, dirs = ['components', 'app', 'lib']) {
@@ -211,6 +212,11 @@ export function collectKeyReferences(root, dirs = ['components', 'app', 'lib']) 
 
   const refs = [];
   const unresolved = [];
+  // ADR-0330 WP6-2：模板串/变量键（`t(`ns.${x}`)`）拼接点清单 ——
+  // 此前「missed 不计数」（盲区说明见 key-completeness.test.ts），只减不增
+  // 棘轮无从谈起。现按调用点枚举（file/line/reason），测试侧按文件配额
+  // 只减不增（新增拼接点即红；存量逐点改静态键或登记封闭词表理由）。
+  const missed = [];
 
   for (const file of files) {
     const rel = relative(root, file).split(sep).join('/');
@@ -268,7 +274,39 @@ export function collectKeyReferences(root, dirs = ['components', 'app', 'lib']) 
         namespace: best.namespace,
       });
     }
+
+    // 模板串键调用点（`t(`…${…}…`)`）：translator 绑定判定同字面量面 ——
+    // 绑定缺席也计入 missed（unresolved 面已另行登记绑定盲区）。
+    const tplRe = new RegExp(
+      '(?:^|[^A-Za-z0-9_$.])(' + names.join('|') + ')\\s*\\(\\s*`([^`]*)`',
+      'g',
+    );
+    for (const m of src.matchAll(tplRe)) {
+      const name = m[1];
+      const raw = m[2];
+      const at = m.index + (m[0].startsWith(name) ? 0 : 1);
+      let bound = false;
+      for (const b of bindings) {
+        if (b.name === name && b.at <= at) {
+          bound = true;
+          break;
+        }
+      }
+      if (!bound) continue; // 非 translator 调用（如同级名的普通函数）不误报
+      missed.push({
+        file: rel,
+        line: lineAt(at),
+        dir: rel.split('/')[0],
+        template: raw,
+        reason: 'dynamic-key',
+      });
+    }
   }
 
-  return { files: files.map((f) => relative(root, f).split(sep).join('/')), refs, unresolved };
+  return {
+    files: files.map((f) => relative(root, f).split(sep).join('/')),
+    refs,
+    unresolved,
+    missed,
+  };
 }

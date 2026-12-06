@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -37,7 +37,8 @@ class AtlasSubmitRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=255)
     atlas: Dict[str, Any] = Field(default_factory=dict)
     """AtlasPolicy 投影：driver/layerId/categoryProperty/featuresPerPage/
-    pageBudget/includeCover/atlasTitle（camelCase 与 vector-pdf 请求一致）。"""
+    pageBudget/includeCover/includeIndex/atlasTitle（camelCase 与 vector-pdf
+    请求一致）；grid_sheeting / corridor_sheeting 为 snake_case 请求块。"""
     classification_scope: str = Field(default="shared", pattern="^(shared|local)$")
     target_dpi: int = Field(default=300, ge=72, le=600)
     title: str = Field(default="", max_length=160)
@@ -53,10 +54,11 @@ class AtlasSubmitResponse(BaseModel):
     plan: Optional[Dict[str, Any]] = None
     poll_url: str = ""
     grid_summary: Optional[Dict[str, Any]] = None
-    """网格分幅计划摘要（rows/cols/sheet_count/projection/scale；ADR-0327）。
+    """分幅计划摘要（mode/rows/cols/sheet_count/projection/scale；走廊附
+    total_length_m；ADR-0327/0330）。
 
-    仅请求 ``atlas.grid_sheeting`` 时回显（加性字段，None = 非网格提交，
-    既有响应形状零变化）。"""
+    仅请求 ``grid_sheeting`` / ``corridor_sheeting`` 时回显（加性字段，
+    None = 非分幅提交，既有响应形状零变化）。"""
 
 
 class AtlasJobDetailResponse(BaseModel):
@@ -91,10 +93,16 @@ class AtlasGridPreviewResponse(BaseModel):
 
 _ALLOWED_POLICY_KEYS = {
     "driver", "layerId", "categoryProperty", "featuresPerPage",
-    "pageBudget", "includeCover", "atlasTitle", "grid_sheeting",
+    "pageBudget", "includeCover", "includeIndex", "atlasTitle",
+    "grid_sheeting", "grid_edits", "corridor_sheeting",
 }
 """ADR-0327：``grid_sheeting`` 放行（snake_case，与 AtlasPolicy 字段名 /
-agent 工具 ``export_atlas`` 参数名一致 —— 单一词表，不引入 camelCase 别名）。"""
+agent 工具 ``export_atlas`` 参数名一致 —— 单一词表，不引入 camelCase 别名）。
+ADR-0330：``includeIndex`` 放行（camelCase 与既有键一致，映射 AtlasPolicy
+``include_index``）—— 成员页 ≥3 才生成索引页，<3 沿既有口径不生成并披露
+（QA ``index_page_skipped_few_members``），REST 与 agent 工具同一生成判据；
+``grid_edits`` 放行（snake_case 请求块，编辑操作序列，规划期依序重放）；
+``corridor_sheeting`` 放行（走廊分幅请求块，与 grid_sheeting 互斥）。"""
 
 
 def _grid_sheeting_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -121,30 +129,134 @@ def _grid_sheeting_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]
             status_code=400,
             detail={"code": "grid_sheeting_invalid",
                     "message": f"grid_sheeting 请求非法: {str(ex)[:200]}"})
-    return req.model_dump()
+    # mode='json'：JSON 原生形态（bbox 元组 → list）—— 与 corridor 块同
+    # 纪律（pydantic 元组经 Dict[str, Any] 边界不产生伪影；DB 往返同形态）。
+    return req.model_dump(mode="json")
+
+
+def _grid_edits_from_request(raw: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    """REST ``grid_edits`` 请求块 typed 校验（ADR-0330）。
+
+    形状非法（非列表 / 成员非对象 / kind 不在闭合词表 / 必需字段缺失）→
+    400 ``grid_edits_invalid``；合法 → 原样透传进 AtlasPolicy（语义校验
+    —— 未知图幅 id / 非相邻合并 / 拆分超帽 —— 由 dry-run 规划沿 planner
+    的 ``edit_grid_plan`` typed 400，REST 与 agent 工具同一拒绝面）。
+    """
+    edits = raw.get("grid_edits")
+    if edits is None:
+        return None
+    if not isinstance(edits, list) or len(edits) > 32:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "grid_edits_invalid",
+                    "message": "grid_edits 必须是 ≤32 项的操作列表"})
+    allowed_kinds = {"merge_cells", "split_cell", "rename_sheet", "disable_cell"}
+    for op in edits:
+        if not isinstance(op, dict):
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "grid_edits_invalid",
+                        "message": f"grid_edits 成员必须是对象: {op!r}"[:200]})
+        kind = op.get("kind")
+        if kind not in allowed_kinds:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "grid_edits_invalid",
+                        "message": f"grid_edits kind 非法: {kind!r}"
+                                   f"（允许: {', '.join(sorted(allowed_kinds))}）"})
+        if kind == "merge_cells":
+            ids = op.get("ids")
+            if not isinstance(ids, list) or len(ids) < 2 \
+                    or not all(isinstance(v, str) for v in ids):
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "grid_edits_invalid",
+                            "message": "merge_cells 需要 ids（≥2 个字符串）"})
+        elif not isinstance(op.get("id"), str) or not op.get("id"):
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "grid_edits_invalid",
+                        "message": f"{kind} 需要目标图幅 id（字符串）"})
+        if kind == "split_cell" and op.get("direction") not in ("x", "y"):
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "grid_edits_invalid",
+                        "message": "split_cell 需要 direction（x|y）"})
+        if kind == "rename_sheet":
+            new_id = op.get("new_id")
+            if not isinstance(new_id, str) or not (2 <= len(new_id) <= 16):
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "grid_edits_invalid",
+                            "message": "rename_sheet 需要 new_id（2–16 字符）"})
+    return [dict(op) for op in edits]
+
+
+def _corridor_sheeting_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """REST ``corridor_sheeting`` 请求块 typed 校验（ADR-0330）。
+
+    形状非法 → 400 ``corridor_sheeting_invalid``（planner 规划期同词表）；
+    几何拒绝（非法线 / 过短 / 超预算）由 dry-run ``plan_corridor_sheets``
+    typed 透传 —— 与提交面同一拒绝面。"""
+    corridor = raw.get("corridor_sheeting")
+    if corridor is None:
+        return None
+    from pydantic import ValidationError
+
+    from app.services.atlas_batch.corridor_sheeting import CorridorSheetingRequest
+
+    try:
+        req = CorridorSheetingRequest.model_validate(corridor)
+    except ValidationError as ex:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "corridor_sheeting_invalid",
+                    "message": f"corridor_sheeting 请求非法: {str(ex)[:200]}"})
+    # mode='json'：JSON 原生形态（坐标对 → list，非 tuple）—— 策略 dict
+    # 跨 AtlasPolicy(Dict[str, Any]) 边界与 DB 往返不产生 pydantic 元组
+    # 伪影，且与 agent 工具的 JSON-native 输入同形态。
+    return req.model_dump(mode="json")
 
 
 def _grid_summary_for_response(atlas_policy: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """提交响应的 grid 计划摘要（rows/cols/sheet_count/projection/scale）。
+    """提交响应的分幅计划摘要（mode/rows/cols/sheet_count/projection/scale）。
 
-    调用时机在 dry-run 成功之后：planner 已用同参跑过同一次
-    ``plan_grid_sheets``（纯函数、确定性、<1ms），此处重放只取摘要 ——
-    拒绝码不可达（同类请求已在 dry-run typed 400），不吞异常面。
+    调用时机在 dry-run 成功之后：planner 已用同参跑过同一次纯函数规划
+    （确定性、毫秒级），此处重放只取摘要 —— 拒绝码不可达（同类请求已在
+    dry-run typed 400），不吞异常面。走廊摘要附加 total_length_m。
     """
     gs = atlas_policy.get("grid_sheeting")
-    if not gs:
+    corridor = atlas_policy.get("corridor_sheeting")
+    if not gs and not corridor:
         return None
     from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
+    cap = min(int(atlas_policy.get("page_budget") or 20), MAX_ATLAS_PAGES)
+    if corridor:
+        from app.services.atlas_batch.corridor_sheeting import (
+            CorridorSheetingRequest,
+            plan_corridor_sheets,
+        )
+
+        req = CorridorSheetingRequest.model_validate(corridor)
+        plan = plan_corridor_sheets(req, max_sheets=cap)
+        return {
+            "mode": "corridor",
+            "rows": plan.rows,
+            "cols": plan.cols,
+            "sheet_count": plan.sheet_count,
+            "projection": plan.projection,
+            "scale": plan.scale,
+            "total_length_m": plan.total_length_m,
+        }
     from app.services.atlas_batch.grid_sheeting import (
         GridSheetingRequest,
         plan_grid_sheets,
     )
 
     req = GridSheetingRequest.model_validate(gs)
-    plan = plan_grid_sheets(
-        req, max_sheets=min(int(atlas_policy.get("page_budget") or 20),
-                            MAX_ATLAS_PAGES))
+    plan = plan_grid_sheets(req, max_sheets=cap)
     return {
+        "mode": "grid",
         "rows": plan.rows,
         "cols": plan.cols,
         "sheet_count": plan.sheet_count,
@@ -169,6 +281,14 @@ def _policy_from_request(raw: Dict[str, Any]) -> Dict[str, Any]:
             status_code=400,
             detail={"code": "atlas_policy_invalid",
                     "message": f"atlas 含未知键: {', '.join(sorted(unknown))}"})
+    _grid_raw = raw.get("grid_sheeting")
+    _corridor_raw = raw.get("corridor_sheeting")
+    if _grid_raw is not None and _corridor_raw is not None:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "atlas_sheeting_conflict",
+                    "message": "grid_sheeting 与 corridor_sheeting 互斥："
+                               "成员页来源二选一"})
     def _strict_int(key: str, default: int) -> int:
         """R2-B：仅接受真 int（bool/float/数字串一律 400；键缺席用默认）。"""
         if key not in raw:
@@ -189,6 +309,15 @@ def _policy_from_request(raw: Dict[str, Any]) -> Dict[str, Any]:
             status_code=400,
             detail={"code": "atlas_policy_invalid",
                     "message": "includeCover 必须是布尔值"})
+    # ADR-0330：includeIndex 同 includeCover 口径（缺席/null=False；伪布尔
+    # typed 400）。生成判据（成员页 ≥3）在规划期沿 publication_ir 既有
+    # 口径，REST 不另设阈值。
+    include_index_raw = raw.get("includeIndex")
+    if include_index_raw is not None and not isinstance(include_index_raw, bool):
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "atlas_policy_invalid",
+                    "message": "includeIndex 必须是布尔值"})
     return {
         "driver": str(raw.get("driver") or "frames"),
         "layer_id": str(raw.get("layerId") or ""),
@@ -196,8 +325,11 @@ def _policy_from_request(raw: Dict[str, Any]) -> Dict[str, Any]:
         "features_per_page": features_per_page,
         "page_budget": page_budget,
         "include_cover": bool(include_cover_raw),
+        "include_index": bool(include_index_raw),
         "atlas_title": str(raw.get("atlasTitle") or ""),
         "grid_sheeting": _grid_sheeting_from_request(raw),
+        "grid_edits": _grid_edits_from_request(raw),
+        "corridor_sheeting": _corridor_sheeting_from_request(raw),
     }
 
 
@@ -333,6 +465,160 @@ async def preview_atlas_grid(
     )
 
 
+@router.post("/preview-corridor", response_model=AtlasGridPreviewResponse)
+async def preview_atlas_corridor(
+    body: AtlasGridPreviewRequest,
+) -> AtlasGridPreviewResponse:
+    """走廊分幅只读预览（ADR-0330；纯函数毫秒级，无 durable job / 无渲染）。
+
+    响应形状与 ``preview-grid`` 同构（前端叠加层直接消费）；逐幅额外携带
+    ``bearing_deg``（轴线方位角）。与提交同一拒绝词表（形状 400
+    ``corridor_sheeting_invalid``；非法线 / 过短 / 超预算附建议比例尺由
+    ``plan_corridor_sheets`` typed 抛出）。无会话数据访问 → 无属主面。
+    """
+    from pydantic import ValidationError
+
+    from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
+    from app.services.atlas_batch.corridor_sheeting import (
+        CorridorSheetingRequest,
+        plan_corridor_sheets,
+    )
+
+    try:
+        req = CorridorSheetingRequest.model_validate(body.grid_sheeting)
+    except ValidationError as ex:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "corridor_sheeting_invalid",
+                    "message": f"corridor_sheeting 请求非法: {str(ex)[:200]}"})
+    try:
+        plan = plan_corridor_sheets(req, max_sheets=MAX_ATLAS_PAGES)
+    except MapSpecSchemaError as ex:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": getattr(ex, "code", "corridor_invalid_line"),
+                    "message": str(ex)})
+    return AtlasGridPreviewResponse(
+        rows=plan.rows,
+        cols=plan.cols,
+        sheet_count=plan.sheet_count,
+        projection=plan.projection,
+        scale=plan.scale,
+        coverage_ok=plan.coverage_ok,
+        disclosures=plan.disclosures,
+        sheets=[s.model_dump() for s in plan.sheets],
+    )
+
+
+class AtlasIndexMapRequest(BaseModel):
+    """索引图独立导出请求（ADR-0330 WP4）。"""
+
+    fmt: str = Field(default="pdf", pattern="^(png|svg|pdf)$")
+
+
+class AtlasIndexMapResponse(BaseModel):
+    success: bool = True
+    job_id: str
+    fmt: str
+    filename: str
+    url: str
+    lineage_recorded: bool = False
+
+
+@router.post("/{job_id}/index-map", response_model=AtlasIndexMapResponse)
+async def export_atlas_index_map(
+    job_id: str,
+    body: AtlasIndexMapRequest,
+    db: AsyncSession = Depends(get_async_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasIndexMapResponse:
+    """索引图独立导出（ADR-0330 WP4；PNG/SVG/PDF 经 publication_export 链）。
+
+    渲染源 = job 完成时落定的 ``result_summary.index_map_source`` 计划
+    快照（稳定历史；含禁用格灰显与走廊方位角）。血缘 ``record_export_lineage``
+    进 ``ref:export`` 台账 + ``result_summary.artifacts["index_map"]`` 回填
+    （generated_files atlas 适配器成员行投影）。非属主 404；无快照 /
+    光栅化失败 typed 409 / 400（``IndexMapExportError`` 码表）。
+    """
+    user_id = (user or {}).get("user_id") if (user or {}).get("user_id") not in (None, "anonymous") else None
+    if user_id is None:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "atlas_owner_required",
+                    "message": "索引图导出需要已认证用户（产物走属主通道）"})
+    try:
+        record = await DurableJobStore.get_for_owner(
+            db, job_id, owner_id=user_id, owner_token=owner_token)
+    except JobNotFound:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+
+    summary = record.result_summary if isinstance(record.result_summary, dict) else {}
+    session_id = str(record.session_id or "")
+    from app.services.atlas_batch.index_map import IndexMapExportError, export_index_map
+
+    try:
+        info = await asyncio.to_thread(
+            export_index_map,
+            job_id=int(record.id),
+            summary=summary,
+            fmt=body.fmt,
+            owner_id=user_id,
+            title=str(summary.get("title") or ""),
+        )
+    except IndexMapExportError as ex:
+        raise HTTPException(
+            status_code=409 if ex.code == "atlas_index_map_source_missing" else 400,
+            detail={"code": ex.code, "message": ex.message})
+
+    # 血缘（ref:export 台账；失败不阻断交付）+ artifacts 回填（generated_files
+    # atlas 适配器的成员行投影源）。
+    lineage_recorded = False
+    if session_id:
+        try:
+            from app.services.export_lineage import record_export_lineage
+
+            ext = "." + info["filename"].rsplit(".", 1)[-1]
+            lineage_info = await record_export_lineage(
+                session_id,
+                filename=info["filename"], ext=ext,
+                user_id=user_id, db=db, owner_token=owner_token,
+                title=str(summary.get("title") or "")[:80],
+                vector=(body.fmt == "pdf"), pages=1,
+            )
+            lineage_recorded = bool(lineage_info and lineage_info.get("artifact_recorded"))
+        except Exception as ex:  # noqa: BLE001 — 增值披露，不阻断交付
+            logger.warning("[atlas-index] lineage record failed job=%s: %s",
+                           job_id, ex)
+    try:
+        from sqlalchemy import update
+
+        from app.models.db_model import AnalysisTask
+
+        artifacts = summary.get("artifacts") if isinstance(summary.get("artifacts"), dict) else {}
+        new_summary = {
+            **summary,
+            "artifacts": {**artifacts, "index_map": info["filename"]},
+        }
+        await db.execute(
+            update(AnalysisTask)
+            .where(AnalysisTask.id == int(record.id))
+            .values(result_summary=new_summary)
+        )
+        await db.commit()
+    except Exception as ex:  # noqa: BLE001 — 回填失败不阻断交付（文件已落盘）
+        logger.warning("[atlas-index] artifacts backfill failed job=%s: %s",
+                       job_id, ex)
+
+    return AtlasIndexMapResponse(
+        job_id=str(record.id),
+        fmt=info["fmt"],
+        filename=info["filename"],
+        url=info["url"],
+        lineage_recorded=lineage_recorded,
+    )
+
+
 @router.get("/{job_id}", response_model=AtlasJobDetailResponse)
 async def get_atlas_export_job(
     job_id: str,
@@ -354,6 +640,7 @@ async def get_atlas_export_job(
     artifacts = summary.get("artifacts") if isinstance(summary.get("artifacts"), dict) else {}
     pdf = artifacts.get("pdf")
     manifest = artifacts.get("manifest")
+    index_map = artifacts.get("index_map")
     return AtlasJobDetailResponse(
         job=view.model_dump(),
         pages=view.page_status or [],
@@ -362,6 +649,10 @@ async def get_atlas_export_job(
             "manifest": manifest,
             "pdf_url": f"/api/v1/export/download/{pdf}" if pdf else None,
             "manifest_url": f"/api/v1/export/download/{manifest}" if manifest else None,
+            # P3 ADR-0330：独立索引图（最近一次导出；加性键，None = 未导出）
+            "index_map": index_map,
+            "index_map_url": (
+                f"/api/v1/export/download/{index_map}" if index_map else None),
             "lineage_recorded": bool(summary.get("lineage_recorded")),
         },
     )

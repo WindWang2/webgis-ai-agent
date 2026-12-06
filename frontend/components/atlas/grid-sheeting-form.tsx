@@ -8,8 +8,11 @@ import { useMapAction } from '@/lib/contexts/map-action-context';
 import { getSessionIdentity } from '@/lib/store/session-identity';
 import { Lock } from 'lucide-react';
 import {
+  previewAtlasCorridor,
   previewAtlasGrid,
   submitAtlasJob,
+  type AtlasCorridorSheetingRequest,
+  type AtlasGridEditOp,
   type AtlasGridPreviewResponse,
   type AtlasGridSheetingRequest,
   type AtlasJobSubmitResponse,
@@ -17,7 +20,15 @@ import {
 import { describeApiError } from '@/lib/api/transport';
 import { useToastStore } from '@/components/ui/toast';
 import { GridSheetsResult } from './grid-sheets-result';
-import { gridBboxIssue } from './grid-sheet-model';
+import {
+  applyGridEdit,
+  editableNeighbors,
+  editableSheetsFromPreview,
+  gridBboxIssue,
+  gridEditIssue,
+  type EditableSheet,
+  type GridEditIssueCode,
+} from './grid-sheet-model';
 import {
   buildGridPreviewGeoJSON,
   gridOverlayAddAction,
@@ -46,6 +57,26 @@ const ERROR_KEYS: Record<string, string> = {
   atlas_owner_required: 'errors.atlas_owner_required',
   atlas_grid_conflicts_print_layout: 'errors.atlas_grid_conflicts_print_layout',
   atlas_policy_invalid: 'errors.atlas_policy_invalid',
+  grid_edits_invalid: 'errors.grid_edits_invalid',
+  grid_edits_requires_grid: 'errors.grid_edits_requires_grid',
+  grid_edit_invalid: 'errors.grid_edit_invalid',
+  grid_edit_non_adjacent: 'errors.grid_edit_non_adjacent',
+  grid_edit_disabled_overlap: 'errors.grid_edit_disabled_overlap',
+  atlas_sheeting_conflict: 'errors.atlas_sheeting_conflict',
+  corridor_invalid_line: 'errors.corridor_invalid_line',
+  corridor_too_short: 'errors.corridor_too_short',
+  corridor_too_many_sheets: 'errors.corridor_too_many_sheets',
+  corridor_width_exceeds_page: 'errors.corridor_width_exceeds_page',
+  corridor_sheeting_invalid: 'errors.corridor_sheeting_invalid',
+  atlas_index_map_source_missing: 'errors.atlas_index_map_source_missing',
+  atlas_index_map_fmt_invalid: 'errors.atlas_index_map_fmt_invalid',
+};
+
+/** 编辑拒绝码 → i18n 文案键（与 ERROR_KEYS 同款静态映射）。 */
+const EDIT_ISSUE_KEYS: Record<Exclude<GridEditIssueCode, null>, string> = {
+  grid_edit_invalid: 'errors.grid_edit_invalid',
+  grid_edit_non_adjacent: 'errors.grid_edit_non_adjacent',
+  grid_edit_disabled_overlap: 'errors.grid_edit_disabled_overlap',
 };
 
 /** 原因码提取（review P1-1：生产统一信封把 dict detail 放 `data`
@@ -91,6 +122,16 @@ export function GridSheetingForm() {
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState('');
   const [result, setResult] = useState<AtlasJobSubmitResponse | null>(null);
+  // ── ADR-0330 编辑器 / 走廊 / 索引页 ──────────────────────────────
+  const [corridorMode, setCorridorMode] = useState(false);
+  const [widthM, setWidthM] = useState('2000');
+  const [includeIndex, setIncludeIndex] = useState(false);
+  const [editedSheets, setEditedSheets] = useState<EditableSheet[] | null>(null);
+  const [editOps, setEditOps] = useState<AtlasGridEditOp[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [editIssue, setEditIssue] = useState('');
 
   const wId = useId();
   const sId = useId();
@@ -109,7 +150,8 @@ export function GridSheetingForm() {
     n: Number.parseFloat(north),
     margin: Number.parseFloat(marginMm),
     overlap: Number.parseFloat(overlapPct),
-  }), [west, south, east, north, marginMm, overlapPct]);
+    width: Number.parseFloat(widthM),
+  }), [west, south, east, north, marginMm, overlapPct, widthM]);
 
   const bboxReady = [west, south, east, north].every((v) => v.trim() !== '');
   const bboxIssue = bboxReady
@@ -132,10 +174,32 @@ export function GridSheetingForm() {
     };
   }, [inputReady, nums, pageSize, scale]);
 
+  // 走廊请求：bbox 东西向中线（W→E @ 纬度中点）+ 走廊宽（米）。
+  const corridorRequest = useMemo<AtlasCorridorSheetingRequest | null>(() => {
+    if (!inputReady || !Number.isFinite(nums.width)) return null;
+    if (nums.width <= 0) return null;
+    const page = PAGE_SIZES[pageSize];
+    return {
+      centerline: [
+        [nums.w, (nums.s + nums.n) / 2],
+        [nums.e, (nums.s + nums.n) / 2],
+      ],
+      width_m: nums.width,
+      target_scale: scale,
+      page_width_mm: page.width,
+      page_height_mm: page.height,
+      margin_mm: nums.margin,
+      overlap_ratio: nums.overlap / 100,
+    };
+  }, [inputReady, nums, pageSize, scale]);
+
   // 防抖只读预览（后端纯函数 = 与提交同一词表；前端零投影镜像）。
+  // ADR-0330：模式分派（grid / corridor 同构响应）；预览变化即重置编辑态
+  //（编辑语义绑定计划 —— 换参重规划后旧编辑失效，诚实重置而非带病续编）。
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => {
-    if (!request) {
+    const active = corridorMode ? corridorRequest : request;
+    if (!active) {
       setPreview(null);
       setPreviewing(false);
       return;
@@ -145,7 +209,12 @@ export function GridSheetingForm() {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
-      previewAtlasGrid(request, { signal: controller.signal })
+      const pending = corridorMode
+        ? previewAtlasCorridor(active as AtlasCorridorSheetingRequest,
+            { signal: controller.signal })
+        : previewAtlasGrid(active as AtlasGridSheetingRequest,
+            { signal: controller.signal });
+      pending
         .then((resp) => {
           if (controller.signal.aborted) return;
           setPreview(resp);
@@ -167,7 +236,16 @@ export function GridSheetingForm() {
       clearTimeout(timer);
       abortRef.current?.abort();
     };
-  }, [request, t]);
+  }, [corridorMode, corridorRequest, request, t]);
+
+  useEffect(() => {
+    setEditedSheets(null);
+    setEditOps([]);
+    setSelectedIds([]);
+    setFocusedId(null);
+    setEditIssue('');
+    setRenameDraft('');
+  }, [preview]);
 
   // 网格叠加：预览在场且开关打开 → 经既有 add_layer 通道挂线图层；
   // 关闭/预览变化/卸载 → remove_layer 对称清理（本 run 未挂载则不派发）。
@@ -191,7 +269,9 @@ export function GridSheetingForm() {
   };
 
   const handleSubmit = async () => {
-    if (!request || submitting) return;
+    if (submitting) return;
+    const active = corridorMode ? corridorRequest : request;
+    if (!active) return;
     const { sessionId, ownerToken } = getSessionIdentity();
     if (!sessionId) {
       useToastStore.getState().addToast(t('errors.noSession'), 'error');
@@ -200,14 +280,23 @@ export function GridSheetingForm() {
     setSubmitting(true);
     setErrorText('');
     try {
+      // ADR-0330：提交编辑后的计划 = grid_edits ops 序列（服务端依序重放，
+      // 纯函数确定性 —— 前端镜像只服务 UI 即时反馈）。
+      const atlas: Parameters<typeof submitAtlasJob>[0]['atlas'] = {
+        driver: 'frames',
+        includeCover: true,
+        pageBudget: 20,
+        includeIndex,
+      };
+      if (corridorMode) {
+        atlas.corridor_sheeting = active as AtlasCorridorSheetingRequest;
+      } else {
+        atlas.grid_sheeting = active as AtlasGridSheetingRequest;
+        if (editOps.length > 0) atlas.grid_edits = editOps;
+      }
       const resp = await submitAtlasJob({
         session_id: sessionId,
-        atlas: {
-          driver: 'frames',
-          grid_sheeting: request,
-          includeCover: true,
-          pageBudget: 20,
-        },
+        atlas,
         classification_scope: 'shared',
         target_dpi: 300,
       }, { ownerToken });
@@ -223,6 +312,82 @@ export function GridSheetingForm() {
         : describeApiError(err, t('errors.fallback')));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  // ── 编辑器（ADR-0330 WP2.3；仅网格模式 —— 编辑语义绑定网格计划）────
+  const currentSheets: EditableSheet[] = editedSheets
+    ?? (preview && !corridorMode ? editableSheetsFromPreview(preview.sheets) : []);
+  const gridCols = Math.max(...currentSheets.flatMap(
+    (s) => s.cells.map((c) => c.col + 1)), 0);
+  const gridRows = Math.max(...currentSheets.flatMap(
+    (s) => s.cells.map((c) => c.row + 1)), 0);
+  const neighborMap = editableNeighbors(currentSheets);
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) => (
+      prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]
+    ));
+    setFocusedId(id);
+    setEditIssue('');
+  };
+
+  const runEdit = (op: AtlasGridEditOp) => {
+    if (!editedSheets && preview && !corridorMode) {
+      setEditedSheets(editableSheetsFromPreview(preview.sheets));
+    }
+    const base = editedSheets
+      ?? (preview && !corridorMode
+        ? editableSheetsFromPreview(preview.sheets) : []);
+    const issue = gridEditIssue(base, op);
+    if (issue !== null) {
+      setEditIssue(t(EDIT_ISSUE_KEYS[issue]));
+      return;
+    }
+    setEditedSheets(applyGridEdit(base, op));
+    setEditOps((prev) => [...prev, op]);
+    setEditIssue('');
+    if (op.kind === 'merge_cells') setSelectedIds([]);
+    if (op.kind === 'split_cell' || op.kind === 'rename_sheet') setSelectedIds([]);
+    if (op.kind === 'rename_sheet') setRenameDraft('');
+  };
+
+  const handleCellKeyDown = (event: React.KeyboardEvent, sheetId: string) => {
+    const order = displayOrder(currentSheets);
+    const idx = order.indexOf(sheetId);
+    const colsSpan = Math.max(...currentSheets.flatMap(
+      (s) => s.cells.map((c) => c.col + 1)), 1);
+    let nextId: string | null = null;
+    if (event.key === 'ArrowRight' && idx >= 0) nextId = order[(idx + 1) % order.length];
+    if (event.key === 'ArrowLeft' && idx >= 0) {
+      nextId = order[(idx - 1 + order.length) % order.length];
+    }
+    if (event.key === 'ArrowDown' && idx >= 0) {
+      nextId = order[(idx + colsSpan) % order.length];
+    }
+    if (event.key === 'ArrowUp' && idx >= 0) {
+      nextId = order[(idx - colsSpan + order.length) % order.length];
+    }
+    if (nextId) {
+      event.preventDefault();
+      setFocusedId(nextId);
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      toggleSelected(sheetId);
+      return;
+    }
+    // 快捷键（与工具栏按钮等价；焦点在格上时生效）
+    if (event.key === 'm' || event.key === 'M') {
+      if (selectedIds.includes(sheetId) && selectedIds.length >= 2) {
+        event.preventDefault();
+        runEdit({ kind: 'merge_cells', ids: [...selectedIds] });
+      }
+    }
+    if (event.key === 'd' || event.key === 'D') {
+      event.preventDefault();
+      runEdit({ kind: 'disable_cell', id: sheetId });
     }
   };
 
@@ -348,8 +513,173 @@ export function GridSheetingForm() {
         />
       </div>
 
+      {/* ── ADR-0330：分幅模式（网格 / 走廊）+ 索引页放行 ────────────── */}
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          data-testid="grid-corridor-toggle"
+          aria-pressed={corridorMode}
+          onClick={() => setCorridorMode((v) => !v)}
+          className="rounded-md border border-edge-subtle bg-surface-sunken px-2 py-1 text-caption font-medium text-ink hover:bg-surface-raised aria-pressed:border-[color:var(--agent-accent)] aria-pressed:text-[color:var(--agent-accent)]"
+        >
+          {corridorMode ? t('form.corridorOn') : t('form.corridorOff')}
+        </button>
+        <label className="flex items-center gap-1.5 text-caption text-ink-muted">
+          <input
+            type="checkbox"
+            data-testid="grid-include-index"
+            checked={includeIndex}
+            onChange={(e) => setIncludeIndex(e.target.checked)}
+            className="accent-[color:var(--agent-accent)]"
+          />
+          {t('form.includeIndex')}
+        </label>
+      </div>
+      {corridorMode && (
+        <div className="flex items-center justify-between gap-4">
+          <label htmlFor={`${overlapId}-width`} className="text-ink-muted">
+            {t('form.corridorWidth')}
+          </label>
+          <input
+            id={`${overlapId}-width`} type="text" inputMode="decimal" value={widthM}
+            onChange={(e) => setWidthM(e.target.value)}
+            data-testid="grid-corridor-width"
+            className="w-24 rounded-md border border-edge-subtle bg-surface-sunken px-2 py-1.5 text-body text-ink focus:outline-none focus:ring-1 focus:ring-[color:var(--agent-accent)]"
+          />
+        </div>
+      )}
+
+      {/* ── ADR-0330 WP2.3：网格预览编辑器（选中/合并/拆分/重命名/禁用；
+          键盘可达：方向键移动焦点、Enter/Space 选中、m/d 快捷键）──────── */}
+      {preview && !corridorMode && gridRows > 0 && (
+        <div className="space-y-2 rounded-md border border-edge-subtle bg-surface-sunken p-2.5" data-testid="grid-editor">
+          <div
+            role="grid"
+            aria-label={t('editor.gridAria')}
+            data-testid="grid-editor-cells"
+            className="grid gap-1"
+            style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}
+          >
+            {displayOrder(currentSheets).map((id) => {
+              const sheet = currentSheets.find((s) => s.sheet_id === id);
+              if (!sheet) return null;
+              const rectCells = sheet.cells;
+              const minRow = Math.min(...rectCells.map((c) => c.row));
+              const minCol = Math.min(...rectCells.map((c) => c.col));
+              const spanR = Math.max(...rectCells.map((c) => c.row)) - minRow + 1;
+              const spanC = Math.max(...rectCells.map((c) => c.col)) - minCol + 1;
+              const focused = focusedId === id;
+              const selected = selectedIds.includes(id);
+              const disabled = sheet.disabled;
+              const nb = neighborMap.get(id);
+              const neighborTitle = [
+                nb?.n ? `N:${nb.n}` : null,
+                nb?.s ? `S:${nb.s}` : null,
+                nb?.e ? `E:${nb.e}` : null,
+                nb?.w ? `W:${nb.w}` : null,
+              ].filter(Boolean).join(' · ') || t('result.noNeighbors');
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="gridcell"
+                  data-testid="grid-editor-cell"
+                  data-sheet-id={id}
+                  aria-selected={selected}
+                  aria-disabled={disabled || undefined}
+                  tabIndex={focused || (!focusedId && id === displayOrder(currentSheets)[0]) ? 0 : -1}
+                  onClick={() => toggleSelected(id)}
+                  onKeyDown={(e) => handleCellKeyDown(e, id)}
+                  title={neighborTitle}
+                  style={{
+                    gridColumn: `${minCol + 1} / span ${spanC}`,
+                    gridRow: `${gridRows - minRow - spanR + 1} / span ${spanR}`,
+                  }}
+                  className={`rounded-sm border px-1 py-1.5 text-caption font-mono font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[color:var(--agent-accent)] ${
+                    disabled
+                      ? 'border-edge-subtle bg-surface-overlay text-ink-muted line-through'
+                      : selected
+                        ? 'border-[color:var(--agent-accent)] bg-[color:var(--agent-accent-soft,var(--surface-raised))] text-ink'
+                        : 'border-edge-subtle bg-surface-overlay text-ink hover:bg-surface-raised'
+                  }`}
+                >
+                  {id}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5" data-testid="grid-editor-toolbar">
+            <button
+              type="button"
+              data-testid="grid-edit-merge"
+              aria-label={t('editor.mergeAria')}
+              disabled={selectedIds.length < 2}
+              onClick={() => runEdit({ kind: 'merge_cells', ids: [...selectedIds] })}
+              className="rounded-md border border-edge-subtle bg-surface-overlay px-2 py-1 text-caption font-medium text-ink hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {t('editor.merge')}
+            </button>
+            <button
+              type="button"
+              data-testid="grid-edit-split-x"
+              aria-label={t('editor.splitXAria')}
+              disabled={selectedIds.length !== 1}
+              onClick={() => runEdit({ kind: 'split_cell', id: selectedIds[0], direction: 'x' })}
+              className="rounded-md border border-edge-subtle bg-surface-overlay px-2 py-1 text-caption font-medium text-ink hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {t('editor.splitX')}
+            </button>
+            <button
+              type="button"
+              data-testid="grid-edit-split-y"
+              aria-label={t('editor.splitYAria')}
+              disabled={selectedIds.length !== 1}
+              onClick={() => runEdit({ kind: 'split_cell', id: selectedIds[0], direction: 'y' })}
+              className="rounded-md border border-edge-subtle bg-surface-overlay px-2 py-1 text-caption font-medium text-ink hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {t('editor.splitY')}
+            </button>
+            <button
+              type="button"
+              data-testid="grid-edit-disable"
+              aria-label={t('editor.disableAria')}
+              disabled={selectedIds.length !== 1}
+              onClick={() => runEdit({ kind: 'disable_cell', id: selectedIds[0] })}
+              className="rounded-md border border-edge-subtle bg-surface-overlay px-2 py-1 text-caption font-medium text-ink hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {t('editor.disable')}
+            </button>
+            <input
+              type="text"
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              placeholder={t('editor.renamePlaceholder')}
+              aria-label={t('editor.renameAria')}
+              data-testid="grid-edit-rename-input"
+              className="w-24 rounded-md border border-edge-subtle bg-surface-overlay px-2 py-1 text-caption text-ink focus:outline-none focus:ring-1 focus:ring-[color:var(--agent-accent)]"
+            />
+            <button
+              type="button"
+              data-testid="grid-edit-rename"
+              aria-label={t('editor.renameAria')}
+              disabled={selectedIds.length !== 1 || renameDraft.trim().length < 2}
+              onClick={() => runEdit({
+                kind: 'rename_sheet', id: selectedIds[0], new_id: renameDraft.trim(),
+              })}
+              className="rounded-md border border-edge-subtle bg-surface-overlay px-2 py-1 text-caption font-medium text-ink hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {t('editor.rename')}
+            </button>
+          </div>
+          <p aria-live="polite" data-testid="grid-edit-issue"
+            className={editIssue ? 'text-caption font-medium text-[color:var(--critical)]' : 'text-caption text-ink-muted'}>
+            {editIssue || t('editor.hint')}
+          </p>
+        </div>
+      )}
+
       {shownError && (
-        <p id={bboxErrorId} role="alert" data-testid="grid-error" className="text-caption font-medium text-red-500">
+        <p id={bboxErrorId} role="alert" data-testid="grid-error" className="text-caption font-medium text-[color:var(--critical)]">
           {shownError}
         </p>
       )}
@@ -394,11 +724,31 @@ export function GridSheetingForm() {
         </p>
       )}
 
-      {result && <GridSheetsResult response={result} />}
+      {result && (
+        <GridSheetsResult
+          response={result}
+          editedSheets={editedSheets}
+          previewSheets={preview?.sheets}
+        />
+      )}
     </div>
   );
 }
 
 function round6(v: number): string {
   return String(Math.round(v * 1e6) / 1e6);
+}
+
+/** 编辑器显示序：北→南（row 0 = 最北 → 行号升序）、带内西→东（与后端口径一致）。 */
+function displayOrder(sheets: ReadonlyArray<EditableSheet>): string[] {
+  return [...sheets]
+    .sort((a, b) => {
+      const ra = Math.min(...a.cells.map((c) => c.row));
+      const rb = Math.min(...b.cells.map((c) => c.row));
+      if (ra !== rb) return ra - rb;
+      const ca = Math.min(...a.cells.map((c) => c.col));
+      const cb = Math.min(...b.cells.map((c) => c.col));
+      return ca - cb;
+    })
+    .map((s) => s.sheet_id);
 }

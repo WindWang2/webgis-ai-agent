@@ -80,6 +80,36 @@ def test_geojson_featurecollection_keeps_useful_metadata():
     assert out["geojson"]["count"] == 1234
 
 
+def test_atlas_corridor_centerline_is_preserved_verbatim():
+    """ADR-0330：``centerline``（走廊分幅请求描述符）忠实落库。
+
+    executor 必须依参数重建 spec 重规划 —— 按 bulk/长表截断会产出
+    残缺参数（``corridor_sheeting_invalid``）。白名单仅认「≤200 项 ×
+    恰 2 数值」的有界形状，键名唯一无碰撞。
+    """
+    line = [[103.95 + i * 0.001, 30.50] for i in range(120)]
+    out = safe_parameters({"atlas": {"corridor_sheeting": {
+        "centerline": line, "width_m": 2000.0}}})
+    kept = out["atlas"]["corridor_sheeting"]["centerline"]
+    assert kept == line
+    assert _size(out) <= MAX_PARAMETERS_BYTES
+
+
+def test_atlas_centerline_fails_closed_on_malformed_shapes():
+    """形状不符（>200 项 / 非 2 数值项 / 混入字符串）→ fail-closed 截断。"""
+    too_long = [[float(i), 30.5] for i in range(201)]
+    out = safe_parameters({"centerline": too_long})
+    assert out["centerline"] != too_long  # 走既有截断（head + omitted-tail）
+
+    malformed = [["103.95", 30.5], [104.0, 30.6]]
+    out = safe_parameters({"centerline": malformed})
+    assert out["centerline"] == malformed  # 列表本身 ≤20 项原样 scrub（非 bulk 摘要）
+
+    real_geometry = {"features": [{"geometry": {"coordinates": [[1, 2]] * 9999}}]}
+    out = safe_parameters(real_geometry)
+    assert out["features"] == {"__omitted__": "features", "count": 1}  # bulk 摘要不变
+
+
 def test_result_size_is_hard_bounded(caplog):
     """无论输入多大，序列化后必须落在硬上界内。"""
     monster = {f"key_{i}": "x" * 400 for i in range(500)}

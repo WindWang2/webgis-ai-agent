@@ -29,8 +29,9 @@ from app.lib.cartography.publication_ir import (
     plan_publication_pages,
 )
 from app.services.atlas_batch.grid_sheeting import (
-    GridSheetingPlan,
     GridSheetingRequest,
+    edit_grid_plan,
+    enabled_sheet_count,
     plan_grid_sheets,
     sheet_binding_view,
 )
@@ -90,8 +91,12 @@ class AtlasPlan(BaseModel):
     ir: PublicationIR
     bindings: List[AtlasPageBinding]
     compiler_key: str = ATLAS_COMPILER_KEY
-    #: P2 ADR-0323：网格分幅计划（非网格请求 = None —— 旧计划零变化）。
-    grid: Optional[GridSheetingPlan] = None
+    #: P2 ADR-0323：分幅计划（非分幅请求 = None —— 旧计划零变化）。
+    #: P3 ADR-0330：双形态鸭子类型 —— :class:`GridSheetingPlan`（网格）
+    #: 或 :class:`CorridorSheetingPlan`（走廊；rows=1 / col=里程序号 /
+    #: bearing_deg），消费面（executor 索引示意 / QA 门 6 / manifest 摘要）
+    #: 全部按属性鸭子类型读取，不区分分支。
+    grid: Optional[Any] = None
 
     @property
     def ir_fingerprint(self) -> str:
@@ -261,10 +266,38 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
     """AtlasJobSpec + MapSpec 文档 → :class:`AtlasPlan`（typed 失败）。"""
     if not isinstance(document, dict):
         raise MapSpecSchemaError("atlas_plan_invalid", "MapSpec 文档必须为对象")
-    # ── P2 ADR-0323：网格分幅请求 → 图幅计划 → 成员页来源替换 ─────────
-    grid_plan: Optional[GridSheetingPlan] = None
+    # ── P2/P3 ADR-0323/0330：分幅请求 → 图幅计划 → 成员页来源替换 ─────
+    # 网格（grid_sheeting + grid_edits 编辑重放）与走廊（corridor_sheeting）
+    # 二选一（互斥在 AtlasJobSpec.validate_semantics typed 拒绝）；产出计划
+    # 同构，走同一条 plan_publication_pages(grid_sheets=…) 通道。
+    sheet_plan: Optional[Any] = None
+    _corridor_raw = getattr(spec.atlas, "corridor_sheeting", None)
     _grid_raw = getattr(spec.atlas, "grid_sheeting", None)
-    if _grid_raw is not None:
+    if _corridor_raw is not None:
+        from app.services.atlas_batch.corridor_sheeting import (
+            CorridorSheetingRequest,
+            corridor_binding_view,
+            plan_corridor_sheets,
+        )
+
+        if not isinstance(_corridor_raw, dict):
+            raise MapSpecSchemaError(
+                "corridor_sheeting_invalid",
+                f"corridor_sheeting 必须为对象，得到 {type(_corridor_raw).__name__}")
+        try:
+            _corridor_req = CorridorSheetingRequest.model_validate(_corridor_raw)
+        except MapSpecSchemaError:
+            raise
+        except Exception as ex:  # noqa: BLE001 — pydantic/ValueError 校验面 → typed
+            raise MapSpecSchemaError(
+                "corridor_sheeting_invalid",
+                f"corridor_sheeting 请求非法: {str(ex)[:200]}") from ex
+        sheet_plan = plan_corridor_sheets(
+            _corridor_req, max_sheets=min(spec.atlas.page_budget, MAX_ATLAS_PAGES))
+        pub_ir = plan_publication_pages(
+            document, atlas=spec.atlas,
+            grid_sheets=[s.model_dump() for s in sheet_plan.sheets])
+    elif _grid_raw is not None:
         if not isinstance(_grid_raw, dict):
             raise MapSpecSchemaError(
                 "grid_sheeting_invalid",
@@ -287,11 +320,37 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
             raise MapSpecSchemaError(
                 "grid_sheeting_invalid",
                 f"grid_sheeting 请求非法: {str(ex)[:200]}") from ex
-        grid_plan = plan_grid_sheets(
+        sheet_plan = plan_grid_sheets(
             _grid_req, max_sheets=min(spec.atlas.page_budget, MAX_ATLAS_PAGES))
+        # P3 ADR-0330：编辑操作序列依序重放（纯函数、确定性；拒绝码
+        # typed 透传 —— REST/dry-run/执行面同一拒绝词表）。
+        _edits = getattr(spec.atlas, "grid_edits", None) or []
+        if _edits:
+            from app.services.atlas_batch.grid_sheeting import GridPlanEditOp
+
+            for _op_raw in _edits:
+                if not isinstance(_op_raw, dict):
+                    raise MapSpecSchemaError(
+                        "grid_edit_invalid",
+                        f"grid_edits 成员必须是对象，得到 {type(_op_raw).__name__}")
+                try:
+                    _op = GridPlanEditOp.model_validate(_op_raw)
+                except Exception as ex:  # noqa: BLE001 — 校验面 → typed
+                    raise MapSpecSchemaError(
+                        "grid_edit_invalid",
+                        f"grid_edits 操作非法: {str(ex)[:200]}") from ex
+                sheet_plan = edit_grid_plan(sheet_plan, _op)
+            if enabled_sheet_count(sheet_plan) > \
+                    min(spec.atlas.page_budget, MAX_ATLAS_PAGES):
+                raise MapSpecSchemaError(
+                    "grid_too_many_sheets",
+                    f"编辑后启用格 {enabled_sheet_count(sheet_plan)} 幅超成员页预算"
+                    f" {min(spec.atlas.page_budget, MAX_ATLAS_PAGES)}")
+        # 禁用格不出成员页（索引页灰显走计划本体）；成员页 = 启用格。
         pub_ir = plan_publication_pages(
             document, atlas=spec.atlas,
-            grid_sheets=[s.model_dump() for s in grid_plan.sheets])
+            grid_sheets=[
+                s.model_dump() for s in sheet_plan.sheets if not s.disabled])
     else:
         pub_ir = plan_publication_pages(document, atlas=spec.atlas)
     from app.lib.cartography.publication_ir import enabled_frames
@@ -323,14 +382,22 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
         if getattr(page, "index_members", None) is not None:
             legend_digest = None
             classification = {}
-        # P2 ADR-0323：网格成员页 → 图幅身份（编译注入源 + QA 门判据 +
-        # 指纹输入；仅网格页有该键 —— 旧页指纹投影字节不变）。
+        # P2 ADR-0323 / P3 ADR-0330：分幅成员页 → 图幅身份（编译注入源
+        # + QA 门判据 + 指纹输入；仅分幅页有该键 —— 旧页指纹投影字节
+        # 不变）。走廊页额外携带 bearing_deg（轴线方位角标注）。
         binding_grid: Optional[Dict[str, Any]] = None
-        if grid_plan is not None and not page.cover \
+        if sheet_plan is not None and not page.cover \
                 and getattr(page, "index_members", None) is None:
-            _sheet = grid_plan.sheet_by_id(str(page.page_id))
+            _sheet = sheet_plan.sheet_by_id(str(page.page_id))
             if _sheet is not None:
-                binding_grid = sheet_binding_view(_sheet)
+                if getattr(sheet_plan, "total_length_m", None) is not None:
+                    from app.services.atlas_batch.corridor_sheeting import (
+                        corridor_binding_view,
+                    )
+
+                    binding_grid = corridor_binding_view(_sheet)
+                else:
+                    binding_grid = sheet_binding_view(_sheet)
         binding_fields = {
             "page_id": page.page_id,
             "title": page.title,
@@ -364,7 +431,7 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
                 structural_fingerprint=_effective_structural_fingerprint(effective),
                 print_layout_digest=_pl_digest),
         ))
-    return AtlasPlan(ir=pub_ir, bindings=bindings, grid=grid_plan)
+    return AtlasPlan(ir=pub_ir, bindings=bindings, grid=sheet_plan)
 
 
 def _effective_structural_fingerprint(effective_doc: Dict[str, Any]) -> str:

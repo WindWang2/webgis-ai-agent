@@ -219,11 +219,16 @@ def _owner_allowed_for_caller(
 
 
 def _atlas_member_defs(row: AnalysisTask) -> list[tuple[str, str]]:
-    """completed atlas job → [(artifact_key, filename)]（权威 result_summary）。"""
+    """completed atlas job → [(artifact_key, filename)]（权威 result_summary）。
+
+    P3 ADR-0330：``index_map``（独立索引图，PNG/SVG/PDF 任一，最近一次
+    导出）加入成员投影 —— generated_files 目录/详情把索引图作为图册的
+    一等成员行（role=metadata）。
+    """
     summary = row.result_summary if isinstance(row.result_summary, dict) else {}
     artifacts = summary.get("artifacts") if isinstance(summary.get("artifacts"), dict) else {}
     out: list[tuple[str, str]] = []
-    for key in ("pdf", "manifest"):
+    for key in ("pdf", "manifest", "index_map"):
         filename = _safe_filename(artifacts.get(key))
         if filename:
             out.append((key, filename))
@@ -242,7 +247,7 @@ def atlas_list_items(
         created = _job_epoch(row)
         if status is GeneratedFileStatus.READY:
             for key, filename in _atlas_member_defs(row):
-                if key != "manifest":
+                if key == "pdf":
                     continue  # PDF 行由 ref:export 台账投影（alias 去重）
                 path = _exports_root() / filename
                 evidence = _stat_evidence(path)
@@ -252,7 +257,7 @@ def atlas_list_items(
                     if _owner_allowed_for_caller(owner, session_id, user_id):
                         url = _export_url_for(path, owner)
                 items.append(GeneratedFileItem(
-                    id=f"atlas:{job_id}:manifest",
+                    id=f"atlas:{job_id}:{key}",
                     name=filename,
                     format=media_types.file_ext(filename),
                     source="atlas", created_at=created,

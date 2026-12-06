@@ -2359,6 +2359,17 @@
   "status": "string",
   "success": "boolean"
  },
+ "POST /api/v1/atlas/jobs/preview-corridor": {
+  "__model__": "AtlasGridPreviewResponse",
+  "cols": "integer",
+  "coverage_ok": "boolean",
+  "disclosures": "array<unknown>",
+  "projection": "string",
+  "rows": "integer",
+  "scale": "integer",
+  "sheet_count": "integer",
+  "sheets": "array<unknown>"
+ },
  "POST /api/v1/atlas/jobs/preview-grid": {
   "__model__": "AtlasGridPreviewResponse",
   "cols": "integer",
@@ -2369,6 +2380,15 @@
   "scale": "integer",
   "sheet_count": "integer",
   "sheets": "array<unknown>"
+ },
+ "POST /api/v1/atlas/jobs/{job_id}/index-map": {
+  "__model__": "AtlasIndexMapResponse",
+  "filename": "string",
+  "fmt": "string",
+  "job_id": "string",
+  "lineage_recorded": "boolean",
+  "success": "boolean",
+  "url": "string"
  },
  "POST /api/v1/auth/login": {
   "__model__": "TokenResponse",

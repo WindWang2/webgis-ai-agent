@@ -300,7 +300,7 @@ export function PublicationReaderView({ code }: { code: string }) {
     return (
       <div role="alert" className="flex flex-col items-center justify-center h-screen gap-2 text-center px-6">
         <div className="text-lg font-semibold">{t('unavailable')}</div>
-        <div className="text-sm opacity-70">{t('unavailableDetail')}</div>
+        <div className="text-sm text-ink-muted">{t('unavailableDetail')}</div>
       </div>
     );
   }
@@ -320,7 +320,8 @@ export function PublicationReaderView({ code }: { code: string }) {
     // --ink-primary / --surface-base 从未在主题中定义（无效声明→回退继承值），
     // 改指真实令牌：文字 = text-primary（正是其继承回退值），底 = surface-canvas
     // （即 body 底色）。axe 冒烟（P2 2026-12-03）：canvas 上弱化文本需
-    // opacity-70 才过 AA（60% 时 #646b7a on #e3eaf2 = 4.41:1）。
+    // ADR-0330 WP6-1：调光文本统一 AA 令牌 text-ink-muted（opacity 调光在
+    // 沉底面上会把达标文本拖到线下 —— 深层 a11y 扫描实测 4.41:1）。
     <div className="flex flex-col h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)]">
       {/* 顶部：标题与等价信息 */}
       <header className="px-4 py-3 border-b border-[var(--edge-subtle)] flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -328,16 +329,16 @@ export function PublicationReaderView({ code }: { code: string }) {
         <span className="text-xs px-1.5 py-0.5 rounded border border-[var(--edge-subtle)]">
           {t('versionBadge', { version: doc.version })}
         </span>
-        <span className="text-xs opacity-70 truncate max-w-[40ch]" title={doc.meta.purpose}>
+        <span className="text-xs text-ink-muted truncate max-w-[40ch]" title={doc.meta.purpose}>
           {doc.meta.purpose}
         </span>
-        <span className="text-xs opacity-70">
+        <span className="text-xs text-ink-muted">
           {doc.meta.attribution} · {doc.meta.license} · {doc.scope.crs}
         </span>
         <a href="#publication-about" className="text-xs underline sr-only focus:not-sr-only">{t('skipToAbout')}</a>
         <a href="#publication-table" className="text-xs underline sr-only focus:not-sr-only">{t('skipToTable')}</a>
         {/* 60% 时 #646b7a on canvas = 4.41:1 < AA；70% ≈ 6.0:1（axe P2 2026-12-03） */}
-        <span className="text-xs opacity-70 ml-auto">{t('readonlyNotice')}</span>
+        <span className="text-xs text-ink-muted ml-auto">{t('readonlyNotice')}</span>
       </header>
 
       {status === 'degraded' && (
@@ -376,7 +377,7 @@ export function PublicationReaderView({ code }: { code: string }) {
               </RNMap>
             </MapErrorBoundary>
           ) : (
-            <div className="absolute inset-0 flex items-center justify-center text-sm opacity-70 px-8 text-center">
+            <div className="absolute inset-0 flex items-center justify-center text-sm text-ink-muted px-8 text-center">
               {webglUnavailable ? t('webglUnavailable') : t('loading')}
             </div>
           )}
@@ -406,7 +407,7 @@ export function PublicationReaderView({ code }: { code: string }) {
                 role="tab"
                 aria-selected={activeTab === tab}
                 onClick={() => setActiveTab(tab)}
-                className={`flex-1 px-2 py-2 ${activeTab === tab ? 'font-semibold border-b-2 border-[var(--accent, #2563eb)]' : 'opacity-70'}`}
+                className={`flex-1 px-2 py-2 ${activeTab === tab ? 'font-semibold border-b-2 border-[var(--accent, #2563eb)]' : 'text-ink-muted'}`}
               >
                 {t(tab === 'legend' ? 'tabLegend' : tab === 'table' ? 'tabTable' : tab === 'stats' ? 'tabStats' : 'tabAbout')}
               </button>
@@ -418,7 +419,7 @@ export function PublicationReaderView({ code }: { code: string }) {
             {activeTab === 'legend' && (
               <div className="flex flex-col gap-4">
                 <section aria-label={t('tabLegend')}>
-                  {legendDefs.length === 0 && <div className="opacity-60 text-xs">—</div>}
+                  {legendDefs.length === 0 && <div className="text-ink-muted text-xs">—</div>}
                   {legendDefs.map((def) => (
                     <div key={def.layerId} className="mb-3">
                       <div className="text-xs font-medium mb-1">{def.title}</div>
@@ -464,13 +465,13 @@ export function PublicationReaderView({ code }: { code: string }) {
                     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
                       {Object.entries(selection.properties).map(([key, value]) => (
                         <React.Fragment key={key}>
-                          <dt className="opacity-70">{key}</dt>
+                          <dt className="text-ink-muted">{key}</dt>
                           <dd className="break-all">{String(value ?? '—')}</dd>
                         </React.Fragment>
                       ))}
                     </dl>
                   ) : (
-                    <div className="text-xs opacity-70">{t('selectionEmpty')}</div>
+                    <div className="text-xs text-ink-muted">{t('selectionEmpty')}</div>
                   )}
                 </section>
 
@@ -498,7 +499,7 @@ export function PublicationReaderView({ code }: { code: string }) {
                   >
                     {t('tablePrev')}
                   </button>
-                  <span className="text-xs opacity-70">{t('tablePage', { page: tablePage.pageNo })}</span>
+                  <span className="text-xs text-ink-muted">{t('tablePage', { page: tablePage.pageNo })}</span>
                   <button
                     className="text-xs underline disabled:opacity-40"
                     disabled={tableLoading || !tablePage.cursor}
@@ -530,7 +531,7 @@ export function PublicationReaderView({ code }: { code: string }) {
                       ))}
                       {tablePage.rows.length === 0 && !tableLoading && (
                         <tr>
-                          <td colSpan={Math.max(doc.layers[0]?.field_whitelist.length ?? 1, 1)} className="py-3 text-center opacity-60">
+                          <td colSpan={Math.max(doc.layers[0]?.field_whitelist.length ?? 1, 1)} className="py-3 text-center text-ink-muted">
                             {t('tableEmpty')}
                           </td>
                         </tr>
@@ -538,7 +539,7 @@ export function PublicationReaderView({ code }: { code: string }) {
                     </tbody>
                   </table>
                 </div>
-                {tableLoading && <div role="status" className="text-xs opacity-60 mt-2">{t('loading')}</div>}
+                {tableLoading && <div role="status" className="text-xs text-ink-muted mt-2">{t('loading')}</div>}
               </div>
             )}
 
@@ -555,7 +556,7 @@ export function PublicationReaderView({ code }: { code: string }) {
                   {t('useCurrentExtent')}
                 </label>
                 <label className="flex items-center gap-2 text-xs mb-2">
-                  <span className="opacity-70">{t('statsField')}</span>
+                  <span className="text-ink-muted">{t('statsField')}</span>
                   <select
                     className="text-xs border border-[var(--edge-subtle)] rounded px-1 py-0.5"
                     value={summaryField}
@@ -569,12 +570,12 @@ export function PublicationReaderView({ code }: { code: string }) {
                 {summary ? (
                   <div className="flex flex-col gap-1 text-xs">
                     <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-                      <span className="opacity-70">count</span><span>{summary.stats.count}</span>
-                      <span className="opacity-70">sum</span><span>{summary.stats.sum ?? '—'}</span>
-                      <span className="opacity-70">min</span><span>{summary.stats.min ?? '—'}</span>
-                      <span className="opacity-70">max</span><span>{summary.stats.max ?? '—'}</span>
+                      <span className="text-ink-muted">count</span><span>{summary.stats.count}</span>
+                      <span className="text-ink-muted">sum</span><span>{summary.stats.sum ?? '—'}</span>
+                      <span className="text-ink-muted">min</span><span>{summary.stats.min ?? '—'}</span>
+                      <span className="text-ink-muted">max</span><span>{summary.stats.max ?? '—'}</span>
                     </div>
-                    <div className="opacity-70 mt-2">
+                    <div className="text-ink-muted mt-2">
                       {t('statsDenominator', {
                         total: summary.denominator.total_features,
                         matching: summary.denominator.matching_features ?? '?',
@@ -585,7 +586,7 @@ export function PublicationReaderView({ code }: { code: string }) {
                     <div className="opacity-50 text-[11px]">{t('statsNote')}</div>
                   </div>
                 ) : (
-                  <div className="text-xs opacity-60">{t('loading')}</div>
+                  <div className="text-xs text-ink-muted">{t('loading')}</div>
                 )}
               </div>
             )}
@@ -595,17 +596,17 @@ export function PublicationReaderView({ code }: { code: string }) {
               <div id="publication-about" aria-label={t('aboutTitle')} className="flex flex-col gap-3 text-xs">
                 <div className="text-sm font-medium">{t('aboutTitle')}</div>
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                  <dt className="opacity-70">{t('aboutPurpose')}</dt>
+                  <dt className="text-ink-muted">{t('aboutPurpose')}</dt>
                   <dd>{doc.meta.purpose || '—'}</dd>
-                  <dt className="opacity-70">{t('aboutAttribution')}</dt>
+                  <dt className="text-ink-muted">{t('aboutAttribution')}</dt>
                   <dd>{doc.meta.attribution || '—'}</dd>
-                  <dt className="opacity-70">{t('aboutLicense')}</dt>
+                  <dt className="text-ink-muted">{t('aboutLicense')}</dt>
                   <dd>{doc.meta.license || '—'}</dd>
-                  <dt className="opacity-70">{t('aboutProjection')}</dt>
+                  <dt className="text-ink-muted">{t('aboutProjection')}</dt>
                   <dd>{accessibility.projection || doc.scope.crs}</dd>
-                  <dt className="opacity-70">{t('aboutTimeRange')}</dt>
+                  <dt className="text-ink-muted">{t('aboutTimeRange')}</dt>
                   <dd>{doc.scope.time_start ?? '—'} ~ {doc.scope.time_end ?? '—'}</dd>
-                  <dt className="opacity-70">{t('aboutMissing')}</dt>
+                  <dt className="text-ink-muted">{t('aboutMissing')}</dt>
                   <dd>{doc.meta.missing_values_note || '—'}</dd>
                 </dl>
                 <div>
