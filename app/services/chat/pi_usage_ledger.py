@@ -47,6 +47,22 @@ USAGE_STATUS_WORDS = frozenset({
     USAGE_STATUS_RECORDER_UNAVAILABLE,
 })
 
+# ── 用量覆盖闭合词表（GOAL-20261206-P5 WP4，ADR-0332）───────────────────────
+# 宿主侧模型调用是否进入用量账本的三态词（session_usage_summary 的
+# ``coverage`` 投影与带外行的 usage_json.coverage 标记共用同一词表）：
+#: 有会话归属、已按 usage 事实入账。
+COVERAGE_RECORDED = "recorded"
+#: 已尽力入账但无会话归属通道（不编造归属：行落 session_id="" +
+#: status=usage_unknown；不进任何会话投影，项目级汇总如实单列）。
+COVERAGE_UNATTRIBUTED = "unattributed"
+#: 未接入账本（遗留引擎主循环 TurnEvidence log only、compaction 等）。
+COVERAGE_NOT_INCLUDED = "not_included"
+COVERAGE_WORDS = frozenset({
+    COVERAGE_RECORDED,
+    COVERAGE_UNATTRIBUTED,
+    COVERAGE_NOT_INCLUDED,
+})
+
 #: 事实块进入 totals 累计的字段（与 mapper build_usage_fact_block 同键）。
 USAGE_TOTAL_FIELDS = ("input", "output", "cache_read", "cache_write", "total_tokens")
 

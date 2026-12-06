@@ -1692,6 +1692,22 @@
   "snapshot_id": "string",
   "status": "string"
  },
+ "GET /api/v1/projects/{project_id}/usage-summary": {
+  "__model__": "ProjectUsageSummaryResponse",
+  "calls": "integer",
+  "cost_source": "string",
+  "cost_total_micro_usd": "integer|null",
+  "group_by": "string",
+  "groups": "array<UsageGroup>",
+  "notes": "object",
+  "pi_side_available_sessions": "integer",
+  "project_id": "string",
+  "sessions_counted": "integer",
+  "tokens_truncated": "boolean",
+  "totals": "UsageTotals",
+  "unattributed_calls": "integer",
+  "window_days": "integer"
+ },
  "GET /api/v1/projects/{project_id}/workflow-templates": {
   "__model__": "TemplateListResponse",
   "templates": "array<WorkflowTemplateView>"

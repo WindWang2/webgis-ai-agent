@@ -429,9 +429,13 @@ def check_surface() -> Report:
     # 扫描失败不阻塞域判定（诊断恒可产出）。
     facts: dict = {}
     scan = None
+    eligible_count = None
     strict_note = "strict_ratio=unavailable"
     try:
-        from app.services.chat.pi_strict_hygiene import scan_surface_strict
+        from app.services.chat.pi_strict_hygiene import (
+            scan_surface_strict,
+            strict_upload_eligibility,
+        )
 
         scan = scan_surface_strict([t for t in tools if isinstance(t, dict)])
         strict_note = (
@@ -441,28 +445,43 @@ def check_surface() -> Report:
         facts["strict_ratio"] = round(scan["strict_ratio"], 4)
         facts["strict_clean"] = scan["clean"]
         facts["strict_total"] = scan["total"]
+        # ADR-0332 WP2：变换安全 opt-in 资格（clean ∧ 无裸 object 节点）。
+        eligibility = strict_upload_eligibility([t for t in tools if isinstance(t, dict)])
+        eligible_count = len(eligibility["eligible"])
+        facts["strict_upload_eligible"] = eligible_count
+        facts["strict_upload_optout_transform_unsafe"] = len(
+            eligibility["optout_transform_unsafe"]
+        )
+        strict_note += (
+            f"; strict_upload_eligible={eligible_count} "
+            f"optout_transform_unsafe={facts['strict_upload_optout_transform_unsafe']}"
+        )
     except Exception as exc:  # noqa: BLE001
         strict_note = f"strict_ratio=unavailable ({type(exc).__name__})"
 
     # constrained_sampling 逐工具统计：启用数来自真实注册通道（真扩展 × 真
     # manifest × 本域生产 dump）；node 不可用/加载失败 → 文件级探针回退
     # （只证明声明在场，ratio 如实标 unavailable，不产假 100%）。
+    # ADR-0332 WP2：ratio 分母 = 变换安全资格集（strict_upload eligible，
+    # clean ∧ 无裸 object 节点）—— 扩展 opt-in 名单自该口径收窄后，分母
+    # 若仍用 clean 全集会把「安全的名单收窄」误报为漂移。漂移检测语义
+    # 不变：启用数 ≠ 资格数 = manifest/注册面漂移 → WARN。
     status = PASS
     remediation = ""
     enabled_names = _collect_constrained_names(surface)
     if enabled_names is not None:
         enabled = len(enabled_names)
-        clean = scan["clean"] if scan else None
+        denominator = eligible_count if eligible_count is not None else None
         facts["constrained_sampling_enabled"] = enabled > 0
         facts["constrained_sampling_names_count"] = enabled
-        if clean is not None:
-            facts["constrained_sampling_ratio"] = (enabled / clean) if clean else None
+        if denominator is not None:
+            facts["constrained_sampling_ratio"] = (enabled / denominator) if denominator else None
             ratio_note = (
-                f"constrained_sampling_ratio={enabled}/{clean} "
-                f"({(enabled / clean * 100) if clean else 0:.1f}%)"
+                f"constrained_sampling_ratio={enabled}/{denominator} "
+                f"({(enabled / denominator * 100) if denominator else 0:.1f}%)"
             )
-            if enabled != clean:
-                # 启用数 ≠ strict_clean 数 = manifest 与 live 谓词/注册面漂移
+            if enabled != denominator:
+                # 启用数 ≠ 变换安全资格数 = manifest 与 live 谓词/注册面漂移
                 # （哪个方向都一样：名单漏了新工具 / 谓词收紧后 manifest 未
                 # 再生成）。goal 口径：<100% → WARN（不 FAIL，诊断不阻塞）。
                 status = WARN
@@ -485,12 +504,13 @@ def check_surface() -> Report:
             f"constrained_sampling_enabled={str(constrained).lower()}; "
             "constrained_sampling_ratio=unavailable"
         )
-    # GOAL-20261205-P4 WP3（ADR-0328）：provider 层 strict 上送可观测。
-    # strict_fallbacks_observed 读 strict_compat 进程台账（direct 通道
-    # 400 单次回落事件数）—— 先于 node/provider 检查读取：台账进程内
-    # 必可读，与 node 缺席无关（不产假 0）。provider_strict_upload 报
-    # opt-in 开关状态（enabled 仅当显式 PI_PROVIDER_STRICT_TOOLS=1 且
-    # 家族在能力表内；缺省 disabled；node 缺席或 provider 配置缺失 →
+    # GOAL-20261205-P4 WP3（ADR-0328）+ ADR-0332 WP2：provider 层 strict
+    # 上送可观测。strict_fallbacks_observed 读 strict_compat 进程台账
+    # （direct/vendor 两通道 400 单次回落事件数）—— 先于 node/provider
+    # 检查读取：台账进程内必可读，与 node 缺席无关（不产假 0）。
+    # provider_strict_upload 报能力表缺省开关状态（ADR-0332：未设 env =
+    # 按能力表缺省，声明支持的家族 → enabled；PI_PROVIDER_STRICT_TOOLS=0
+    # → disabled kill-switch；node 缺席或 provider 配置缺失 →
     # unavailable，不产假值）。
     provider_strict_note = "provider_strict_upload=unavailable"
     facts.setdefault("provider_strict_upload", "unavailable")

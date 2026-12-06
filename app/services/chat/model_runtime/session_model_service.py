@@ -221,14 +221,26 @@ async def budget_admission(
     不用累计冒充上下文。返回 {admitted, cap, cumulative, projected,
     history_context, remaining, reason_code, reason_detail}。cap=None →
     无预算控制（如实 admitted，面上披露 unlimited）。
+
+    ADR-0332 WP5 合流口径：``cumulative`` = 真实 turn（chat_turn_runtime）
+    + 同会话带外行（``oob:%``，host_out_of_band 通道）+ Pi 进程内台账投影
+    （session_usage_projection，best-effort：无进程内快照的会话不计入，
+    绝不从 DB 反推）—— 同一会话的 Pi 侧与宿主侧用量共同计入预算。
+    ``history_context``/``last_input`` 语义不变（只看真实 turn）；合流分量
+    以 additive 键披露（``cumulative_turns`` / ``cumulative_out_of_band`` /
+    ``cumulative_pi_side``），存量消费方零漂移。带外 token 分项存于
+    usage_json（无独立列）：按有界窗口行求和（``budget_oob_window``），超
+    窗在 reason_detail 附注（admission 只会低估、绝不会高估超窗部分 ——
+    保守方向的诚实边界）。
     """
     from sqlalchemy import func, select
 
-    from app.models.db_model import ChatTurnRuntime
+    from app.models.db_model import ChatTurnRuntime, ChatUsageRecord
     from app.services.chat.model_runtime.session_model_prefs import (
         effective_session_token_cap,
     )
 
+    budget_oob_window = 500
     cap = await effective_session_token_cap(db, session_id)
     cumulative = (
         await db.execute(
@@ -238,6 +250,7 @@ async def budget_admission(
         )
     ).scalar_one()
     cumulative = int(cumulative or 0)
+    cumulative_turns = cumulative
     # 上一 turn 的真实 input（含当时历史）≈ 本 turn 的历史上下文规模；
     # 无历史（新会话）= 0。R2-P3#1 修复：跳过零输入行（budget_rejected/
     # failed 等回执行 tokens_input=0）—— 否则一次拒绝后的下一次 admission
@@ -255,6 +268,41 @@ async def budget_admission(
     ).scalar_one_or_none()
     history_context = int(last_input or 0)
 
+    # ── ADR-0332 WP5：带外行 + Pi 台账合流（admission 权威口径升级）───────
+    cumulative_oob = 0
+    oob_overflow = False
+    try:
+        oob_rows = (
+            await db.execute(
+                select(ChatUsageRecord.usage_json)
+                .where(
+                    ChatUsageRecord.session_id == session_id,
+                    ChatUsageRecord.turn_id.like("oob:%"),
+                )
+                .order_by(ChatUsageRecord.created_at.desc())
+                .limit(budget_oob_window + 1)
+            )
+        ).scalars().all()
+        if len(oob_rows) > budget_oob_window:
+            oob_rows = oob_rows[:budget_oob_window]
+            oob_overflow = True
+        for payload in oob_rows:
+            if isinstance(payload, dict):
+                cumulative_oob += int(payload.get("total") or 0)
+    except Exception:  # noqa: BLE001 — 合流增量绝不阻断 admission 主路径
+        cumulative_oob = 0
+    cumulative_pi_side = 0
+    try:
+        from app.services.chat.pi_usage_ledger import session_usage_projection
+
+        proj = session_usage_projection(session_id)
+        if isinstance(proj, dict) and proj.get("available"):
+            pi_totals = proj.get("totals") or {}
+            cumulative_pi_side = int(pi_totals.get("total_tokens") or 0)
+    except Exception:  # noqa: BLE001
+        cumulative_pi_side = 0
+    cumulative += cumulative_oob + cumulative_pi_side
+
     out: Dict[str, Any] = {
         "cap": cap,
         "cumulative": cumulative,
@@ -264,7 +312,13 @@ async def budget_admission(
         "admitted": True,
         "reason_code": "",
         "reason_detail": "",
+        # ADR-0332 WP5 additive 合流披露（既有键零漂移）。
+        "cumulative_turns": cumulative_turns,
+        "cumulative_out_of_band": cumulative_oob,
+        "cumulative_pi_side": cumulative_pi_side,
     }
+    if oob_overflow:
+        out["oob_rows_truncated"] = True
     if cap is None:
         return out
     remaining = max(0, int(cap) - cumulative)
@@ -272,13 +326,19 @@ async def budget_admission(
     total_projected = history_context + int(projected_tokens)
     if cumulative + total_projected > int(cap):
         out["admitted"] = False
+        truncation_note = (
+            " (out-of-band token window truncated at "
+            f"{budget_oob_window} rows)" if oob_overflow else ""
+        )
         out["reason_code"] = REASON_BUDGET_EXCEEDED
         out["reason_detail"] = (
-            f"session token budget exceeded: cumulative {cumulative} + "
+            f"session token budget exceeded: cumulative {cumulative} "
+            f"(turns {cumulative_turns} + out-of-band {cumulative_oob} + "
+            f"pi-side {cumulative_pi_side}) + "
             f"projected {total_projected} (history {history_context} + turn "
             f"{int(projected_tokens)}) > cap {int(cap)}; start a new "
             "session, raise your session cap (within the admin limit), or "
-            "select a cheaper model"
+            f"select a cheaper model{truncation_note}"
         )
     return out
 

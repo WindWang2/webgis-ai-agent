@@ -1318,6 +1318,67 @@
     "title": "AssetNewVersionRequest",
     "type": "object"
    },
+   "AtlasGridPreviewRequest": {
+    "description": "网格分幅只读预览请求（ADR-0327：纯几何规划，无会话/无数据访问）。\n\n``grid_sheeting`` 形状 = ``GridSheetingRequest`` 的 dict 投影（与提交\n请求块同词表）；预算帽固定 ``MAX_ATLAS_PAGES``（预览面无 pageBudget\n语义 —— 表单级提前拒绝超预算，提交面再按 ``min(pageBudget, 20)`` 复判）。",
+    "properties": {
+     "grid_sheeting": {
+      "additionalProperties": true,
+      "title": "Grid Sheeting",
+      "type": "object"
+     }
+    },
+    "title": "AtlasGridPreviewRequest",
+    "type": "object"
+   },
+   "AtlasGridPreviewResponse": {
+    "description": "网格分幅预览（rows/cols + 逐幅 WGS84 边界与邻接；前端叠加层直接消费）。",
+    "properties": {
+     "cols": {
+      "title": "Cols",
+      "type": "integer"
+     },
+     "coverage_ok": {
+      "title": "Coverage Ok",
+      "type": "boolean"
+     },
+     "disclosures": {
+      "items": {},
+      "title": "Disclosures",
+      "type": "array"
+     },
+     "projection": {
+      "title": "Projection",
+      "type": "string"
+     },
+     "rows": {
+      "title": "Rows",
+      "type": "integer"
+     },
+     "scale": {
+      "title": "Scale",
+      "type": "integer"
+     },
+     "sheet_count": {
+      "title": "Sheet Count",
+      "type": "integer"
+     },
+     "sheets": {
+      "items": {},
+      "title": "Sheets",
+      "type": "array"
+     }
+    },
+    "required": [
+     "rows",
+     "cols",
+     "sheet_count",
+     "projection",
+     "scale",
+     "coverage_ok"
+    ],
+    "title": "AtlasGridPreviewResponse",
+    "type": "object"
+   },
    "AtlasJobDetailResponse": {
     "properties": {
      "artifacts": {
@@ -1479,6 +1540,18 @@
    },
    "AtlasSubmitResponse": {
     "properties": {
+     "grid_summary": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Grid Summary"
+     },
      "idempotent_reuse": {
       "default": false,
       "title": "Idempotent Reuse",
@@ -15791,18 +15864,14 @@
       "title": "Category Field"
      },
      "category_values": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Category Values"
+      "items": {
+       "type": "string"
+      },
+      "title": "Category Values",
+      "type": [
+       "array",
+       "null"
+      ]
      },
      "curvature": {
       "default": 0.2,
@@ -15931,18 +16000,14 @@
       "type": "string"
      },
      "palette": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Palette"
+      "items": {
+       "type": "string"
+      },
+      "title": "Palette",
+      "type": [
+       "array",
+       "null"
+      ]
      },
      "product_id": {
       "anyOf": [
@@ -16024,25 +16089,16 @@
       "type": "string"
      },
      "weight_domain": {
-      "anyOf": [
-       {
-        "maxItems": 2,
-        "minItems": 2,
-        "prefixItems": [
-         {
-          "type": "number"
-         },
-         {
-          "type": "number"
-         }
-        ],
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Weight Domain"
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "title": "Weight Domain",
+      "type": [
+       "array",
+       "null"
+      ]
      },
      "weight_field": {
       "default": "weight",
@@ -22916,19 +22972,15 @@
       "type": "integer"
      },
      "frame_ids": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "maxItems": 120,
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Frame Ids"
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 120,
+      "title": "Frame Ids",
+      "type": [
+       "array",
+       "null"
+      ]
      },
      "from_frame_id": {
       "anyOf": [
@@ -28367,6 +28419,96 @@
      }
     },
     "title": "ProjectUpdate",
+    "type": "object"
+   },
+   "ProjectUsageSummaryResponse": {
+    "additionalProperties": true,
+    "description": "``GET /api/v1/projects/{project_id}/usage-summary`` 响应。",
+    "properties": {
+     "calls": {
+      "default": 0,
+      "title": "Calls",
+      "type": "integer"
+     },
+     "cost_source": {
+      "default": "unknown",
+      "title": "Cost Source",
+      "type": "string"
+     },
+     "cost_total_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Total Micro Usd"
+     },
+     "group_by": {
+      "title": "Group By",
+      "type": "string"
+     },
+     "groups": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/UsageGroup"
+      },
+      "title": "Groups",
+      "type": "array"
+     },
+     "notes": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Notes",
+      "type": "object"
+     },
+     "pi_side_available_sessions": {
+      "default": 0,
+      "title": "Pi Side Available Sessions",
+      "type": "integer"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "sessions_counted": {
+      "default": 0,
+      "title": "Sessions Counted",
+      "type": "integer"
+     },
+     "tokens_truncated": {
+      "default": false,
+      "title": "Tokens Truncated",
+      "type": "boolean"
+     },
+     "totals": {
+      "$ref": "#/components/schemas/UsageTotals",
+      "default": {
+       "cache_read_tokens": 0,
+       "cache_write_tokens": 0,
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "total_tokens": 0
+      }
+     },
+     "unattributed_calls": {
+      "default": 0,
+      "title": "Unattributed Calls",
+      "type": "integer"
+     },
+     "window_days": {
+      "title": "Window Days",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "project_id",
+     "window_days",
+     "group_by"
+    ],
+    "title": "ProjectUsageSummaryResponse",
     "type": "object"
    },
    "PromoteArtifactsReportItem": {
@@ -39267,19 +39409,15 @@
       "type": "integer"
      },
      "frame_ids": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "maxItems": 120,
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Frame Ids"
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 120,
+      "title": "Frame Ids",
+      "type": [
+       "array",
+       "null"
+      ]
      },
      "from_frame_id": {
       "anyOf": [
@@ -41975,6 +42113,85 @@
      "file_size"
     ],
     "title": "UploadResponse",
+    "type": "object"
+   },
+   "UsageGroup": {
+    "additionalProperties": true,
+    "description": "一个分组键（session / model / caller）下的聚合投影。",
+    "properties": {
+     "calls": {
+      "default": 0,
+      "title": "Calls",
+      "type": "integer"
+     },
+     "cost_source": {
+      "default": "unknown",
+      "title": "Cost Source",
+      "type": "string"
+     },
+     "cost_total_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Total Micro Usd"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "totals": {
+      "$ref": "#/components/schemas/UsageTotals",
+      "default": {
+       "cache_read_tokens": 0,
+       "cache_write_tokens": 0,
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "total_tokens": 0
+      }
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "title": "UsageGroup",
+    "type": "object"
+   },
+   "UsageTotals": {
+    "additionalProperties": true,
+    "description": "token 分项（宿主 turn + 带外行 + Pi 台账投影合流口径）。",
+    "properties": {
+     "cache_read_tokens": {
+      "default": 0,
+      "title": "Cache Read Tokens",
+      "type": "integer"
+     },
+     "cache_write_tokens": {
+      "default": 0,
+      "title": "Cache Write Tokens",
+      "type": "integer"
+     },
+     "input_tokens": {
+      "default": 0,
+      "title": "Input Tokens",
+      "type": "integer"
+     },
+     "output_tokens": {
+      "default": 0,
+      "title": "Output Tokens",
+      "type": "integer"
+     },
+     "total_tokens": {
+      "default": 0,
+      "title": "Total Tokens",
+      "type": "integer"
+     }
+    },
+    "title": "UsageTotals",
     "type": "object"
    },
    "UserInfo": {
@@ -46514,6 +46731,49 @@
      }
     ],
     "summary": "Submit Atlas Export Job",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/preview-grid": {
+   "post": {
+    "description": "网格分幅只读预览（ADR-0327；纯函数毫秒级，无 durable job / 无渲染）。\n\n与提交同一拒绝词表（``grid_sheeting_invalid`` 形状错误在此层 typed 400；\n跨 180° / 极区 / 超预算附建议比例尺由 ``plan_grid_sheets`` typed 抛出）。\n无会话数据访问 → 无属主面（不挂 verify_session_owner；提交面守卫不变）。",
+    "operationId": "preview_atlas_grid_api_v1_atlas_jobs_preview_grid_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasGridPreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasGridPreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Preview Atlas Grid",
     "tags": [
      "地图制图",
      "地图制图"
@@ -93668,6 +93928,78 @@
     "tags": [
      "Project Runtime",
      "Project Runtime"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/usage-summary": {
+   "get": {
+    "description": "项目维度用量聚合（宿主 turn + 带外 + Pi 投影合流口径；只读投影）。",
+    "operationId": "get_project_usage_summary_api_v1_projects__project_id__usage_summary_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "window_days",
+      "required": false,
+      "schema": {
+       "default": 30,
+       "maximum": 3650,
+       "minimum": 1,
+       "title": "Window Days",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "group_by",
+      "required": false,
+      "schema": {
+       "default": "session",
+       "pattern": "^(session|model|caller)$",
+       "title": "Group By",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectUsageSummaryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "项目级用量汇总（按会话/模型/调用方）",
+    "tags": [
+     "项目工作区",
+     "Project Workspace"
     ]
    }
   },

@@ -479,6 +479,10 @@ OUT_OF_BAND_SOURCE = "host_out_of_band"
 USAGE_STATUS_RECORDED = "usage_recorded"
 USAGE_STATUS_UNKNOWN = "usage_unknown"
 
+#: 无主行覆盖标记（与 pi_usage_ledger.COVERAGE_UNATTRIBUTED 同字面；
+#: 字面复用避免 model_runtime → chat 的模块级依赖，与状态词同纪律）。
+COVERAGE_UNATTRIBUTED = "unattributed"
+
 #: usage_json 里有界词的长度上界（caller/event_id；与列宽无关，防滥用）。
 _OUT_OF_BAND_WORD_CAP = 64
 
@@ -595,6 +599,7 @@ async def persist_out_of_band_record(
     status: str = USAGE_STATUS_RECORDED,
     duration_ms: Optional[int] = None,
     requested_model: str = "",
+    unattributed: bool = False,
 ) -> bool:
     """宿主带外模型调用 → chat_usage_records 单行入账（独立短事务）。
 
@@ -602,15 +607,24 @@ async def persist_out_of_band_record(
     唯一约束共同保证同事件重放只记一次。成本：provider 报价优先，否则
     价格表估算（盖版本戳），缺价 → cost_total=None（不写假值）。
     返回是否落盘成功（幂等命中也算成功）。
+
+    ``unattributed``（ADR-0332 WP4）：True 时允许 ``session_id=""`` 落行
+    （调用方无会话归属通道且显式声明愿意无主入账）—— 行带
+    ``usage_json.coverage="unattributed"`` + ``status=usage_unknown``，
+    绝不编造归属：不进任何会话投影（session_id 不匹配），项目级汇总按
+    unattributed 桶单列。默认 False 保持既有「无归属诚实跳过」语义。
     """
     from sqlalchemy import select
 
     from app.core.database import async_db_session
     from app.models.db_model import ChatUsageRecord
 
-    if not session_id or fact is None:
-        # 无会话归属/无事实：诚实跳过（不写无主行，DECISIONS.md 记边界）。
+    if (not session_id and not unattributed) or fact is None:
+        # 无会话归属且未声明无主入账 / 无事实：诚实跳过（不写无主行）。
         return False
+    if not session_id:
+        session_id = ""
+        status = USAGE_STATUS_UNKNOWN
     bounded_caller = _out_of_band_word(caller) or "unknown"
     turn_id = out_of_band_turn_id(bounded_caller, event_id, session_id)
     cost_micro = fact.cost_total_micro_usd
@@ -623,6 +637,9 @@ async def persist_out_of_band_record(
         "status": status if status in (USAGE_STATUS_RECORDED, USAGE_STATUS_UNKNOWN)
         else USAGE_STATUS_UNKNOWN,
     })
+    if not session_id:
+        # ADR-0332 WP4：无主行的覆盖标记（闭合词表 pi_usage_ledger）。
+        usage_payload["coverage"] = COVERAGE_UNATTRIBUTED
     if isinstance(duration_ms, int) and not isinstance(duration_ms, bool) \
             and duration_ms >= 0:
         usage_payload["duration_ms"] = min(int(duration_ms), 10**9)
@@ -734,6 +751,25 @@ def _oob_cost_labels(entries: Any) -> set:
     }
 
 
+def current_out_of_band_session() -> str:
+    """读取带外调用当前的会话归属（``bind_out_of_band_scope`` ContextVar）。
+
+    ADR-0332 WP4 统一入口：无签名会话通道的调用方（intent_slots 的私有线
+   程事件循环、whatif_narrative 的 advisor、工具面 spatial_reasoning）在
+    入账前经本读取器解析归属 —— 调用链上游已绑 ``bind_out_of_band_scope``
+    时返回 session_id，否则空串（调用方走 unattributed 通道，不编造归属）。
+    never-raise：传输模块缺席 → 空串。
+    """
+    try:
+        from app.services.chat.pi_decision_assist_transport import (
+            _OUT_OF_BAND_SCOPE,
+        )
+
+        return str(_OUT_OF_BAND_SCOPE.get() or "")
+    except Exception:  # noqa: BLE001 — 归属解析失败按无主处理
+        return ""
+
+
 def record_out_of_band_call(
     *,
     session_id: str,
@@ -742,15 +778,21 @@ def record_out_of_band_call(
     model: str = "",
     requested_model: str = "",
     duration_ms: Optional[int] = None,
+    unattributed_ok: bool = False,
 ) -> None:
     """调用点便捷入口：OpenAI 兼容响应 → 提取 usage → 后台入账。
 
     never-raise（usage 记账的任何失败都只留诊断日志）；无会话归属或响应
     无 usage 对象时诚实跳过。``event_id`` 取 provider 响应 id，缺席时按
     调用时刻生成 uuid（同事件重放场景由调用方保证传同一 id）。
+
+    ``unattributed_ok``（ADR-0332 WP4）：True 且无会话归属时仍入账 ——
+    行落 ``session_id=""`` + ``status=usage_unknown`` +
+    ``coverage=unattributed``（闭合词表），绝不编造归属；False（默认）
+    保持既有诚实跳过语义。
     """
     try:
-        if not session_id:
+        if not session_id and not unattributed_ok:
             logger.info(
                 "[usage-ledger] out-of-band usage not recorded: caller=%s "
                 "(no session attribution)", caller,
@@ -766,6 +808,8 @@ def record_out_of_band_call(
         )
         if fact is None:
             return   # 无 usage 可记（诚实边界，不伪造）
+        if not session_id and unattributed_ok:
+            status = USAGE_STATUS_UNKNOWN
         event_id = ""
         if isinstance(response, dict) and isinstance(response.get("id"), str):
             event_id = _out_of_band_word(response.get("id"))
@@ -781,6 +825,7 @@ def record_out_of_band_call(
             status=status,
             duration_ms=duration_ms,
             requested_model=requested_model,
+            unattributed=bool(unattributed_ok and not session_id),
         )
     except Exception:  # noqa: BLE001 — 记账绝不打断调用方
         logger.debug(
@@ -1041,26 +1086,326 @@ async def session_usage_summary(db, session_id: str, limit_turns: int = 20) -> D
             }
             for r in reversed(recent_rows)
         ],
+        # ADR-0332 WP4：coverage 投影改用 pi_usage_ledger 闭合三态词表
+        # （recorded / unattributed / not_included）。intent_slots、
+        # whatif_narrative、spatial_reasoning 三类宿主侧模型调用已接入带外
+        # 入账（host_out_of_band 通道），从 not_included 移入 recorded；
+        # 无归属通道的调用以 unattributed 行落账（session_id=""，不进本
+        # 会话投影，项目级汇总单列）。
         "coverage": {
-            "included": [
+            "recorded": [
                 "pi_main_model_calls",
                 "pi_tool_result_nested_usage",
-                # ADR-0329：带外与 Pi 台账入账面（caller 细分见 out_of_band 块）
-                "host_out_of_band_calls (decision_assist/planner/title_generator)",
+                # ADR-0329 + ADR-0332 WP4：带外与 Pi 台账入账面（caller 细分
+                # 见 out_of_band 块）
+                "host_out_of_band_calls (decision_assist/planner/"
+                "title_generator/intent_slot_extraction/whatif_narrative/"
+                "spatial_reasoning)",
                 "pi_extension_out_of_band_usage (vendor appendUsage entries)",
+            ],
+            "unattributed": [
+                # ADR-0332 WP4：无会话归属通道的带外调用（usage_unknown 行，
+                # session_id="" —— 不编造归属；见 out_of_band 块计数）。
+                "host_out_of_band_calls_without_session "
+                "(intent_slot_extraction/whatif_narrative/spatial_reasoning)",
             ],
             "not_included": [
                 "compaction_model_work (reconcile via session_stats)",
-                # ADR-0329 缓记面：无会话归属通道/越波次所有权（DECISIONS.md）
-                "deferred_auxiliary_calls (intent slot extraction / what-if "
-                "narrative / spatial_reasoning tool)",
                 "legacy_host_engine_main_loop (TurnEvidence log only)",
             ],
         },
     }
 
 
+# ── 项目级用量汇总（GOAL-20261206-P5 WP5，ADR-0332）─────────────────────────
+#
+# 会话 → 项目的桥：``session_source_policies.project_id``（主键 session_id，
+# 天然 1:1；不新增表）。聚合 = 既有三账本在项目维度重排：
+#   1. chat_turn_runtime 真实 turn（列聚合，全量准确）；
+#   2. chat_usage_records 带外行（``oob:%``；token 分项按有界窗口行求和，
+#      超窗如实 tokens_truncated —— 与会话级同口径）；
+#   3. Pi 进程内台账投影（best-effort：仅 LRU 快照在场的会话，逐会话
+#      session_usage_projection 求和，pi_side_available_sessions 披露）。
+# 无主带外行（session_id=""，ADR-0332 WP4）不编造归属 —— 不进任何项目，
+# 只回 ``unattributed_calls`` 计数。cost_source 沿闭合四态归并。
+
+_PROJECT_OOB_ROWS_WINDOW = 500
+
+
+def _merge_usage_totals(target: Dict[str, int], source: Dict[str, Any]) -> None:
+    for key in ("input", "output", "cacheRead", "cacheWrite"):
+        target[key] += int(source.get(key) or 0)
+
+
+def _totals_view(agg: Dict[str, int]) -> Dict[str, int]:
+    view = dict(agg)
+    view["total"] = sum(agg.values())
+    return view
+
+
+async def project_usage_summary(
+    db,
+    project_id: str,
+    *,
+    window_days: int = 30,
+    group_by: str = "session",
+    oob_window: int = _PROJECT_OOB_ROWS_WINDOW,
+) -> Dict[str, Any]:
+    """项目维度用量聚合（``GET /projects/{id}/usage-summary`` 数据面）。
+
+    ``group_by`` ∈ ``session | model | caller``（词表外按 session 处理，
+    notes 披露）。never-raise 至可用空投影（表缺席/查询失败 → 零值，不产
+    假数；空项目 = 全零 + ``sessions_counted=0``）。token 分项带外部分按
+    有界窗口行求和（超窗 ``tokens_truncated=True``）；成本/计数走列聚合
+    （全量）。Pi 台账为进程内 best-effort 快照（不在场的会话不计入，
+    绝不从 DB 反推）。
+    """
+    import time as _time
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import func, select
+
+    from app.models.db_model import ChatTurnRuntime, ChatUsageRecord, SessionSourcePolicyRow
+
+    started = _time.monotonic()
+    window_days = max(1, min(int(window_days), 3650))
+    if group_by not in ("session", "model", "caller"):
+        group_by = "session"
+    cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
+    empty_totals = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+
+    notes: Dict[str, Any] = {}
+    try:
+        session_rows = (
+            await db.execute(
+                select(SessionSourcePolicyRow.session_id).where(
+                    SessionSourcePolicyRow.project_id == str(project_id),
+                )
+            )
+        ).scalars().all()
+    except Exception as exc:  # noqa: BLE001 — 桥表缺席按空项目（不产假数）
+        notes["session_bridge"] = f"unavailable ({type(exc).__name__})"
+        session_rows = []
+    session_ids = sorted({str(s) for s in session_rows if s})
+
+    totals: Dict[str, int] = dict(empty_totals)
+    cost_sum: Optional[int] = None
+    cost_labels: set = set()
+    calls = 0
+    groups_acc: Dict[str, Dict[str, Any]] = {}
+    tokens_truncated = False
+
+    def _group(key: str) -> Dict[str, Any]:
+        slot = groups_acc.get(key)
+        if slot is None:
+            slot = {
+                "calls": 0, "cost": None,
+                "totals": dict(empty_totals), "labels": set(),
+            }
+            groups_acc[key] = slot
+        return slot
+
+    def _add_cost(slot: Dict[str, Any], value: Any, label: str) -> None:
+        if value is not None:
+            slot["cost"] = (slot["cost"] or 0) + int(value)
+        slot["labels"].add(label)
+
+    if session_ids:
+        # 1) 真实 turn（列聚合；group 键 = 会话/模型/固定 caller 词）。
+        rows = (
+            await db.execute(
+                select(
+                    ChatTurnRuntime.session_id,
+                    ChatTurnRuntime.effective_model,
+                    ChatTurnRuntime.requested_model,
+                    ChatTurnRuntime.tokens_input,
+                    ChatTurnRuntime.tokens_output,
+                    ChatTurnRuntime.tokens_cache_read,
+                    ChatTurnRuntime.tokens_cache_write,
+                    ChatTurnRuntime.cost_total,
+                    ChatTurnRuntime.cost_source,
+                    ChatTurnRuntime.created_at,
+                ).where(
+                    ChatTurnRuntime.session_id.in_(session_ids),
+                    ChatTurnRuntime.created_at >= cutoff,
+                )
+            )
+        ).all()
+        for (sid, eff_model, req_model, tin, tout, tcr, tcw, cost, csrc, _ca) in rows:
+            usage = {
+                "input": int(tin or 0), "output": int(tout or 0),
+                "cacheRead": int(tcr or 0), "cacheWrite": int(tcw or 0),
+            }
+            _merge_usage_totals(totals, usage)
+            label = str(csrc) if csrc in ("provider", "estimated", "mixed", "unknown") \
+                else "unknown"
+            cost_labels.add(label)
+            if cost is not None:
+                cost_sum = (cost_sum or 0) + int(cost)
+            calls += 1
+            key = {
+                "session": sid,
+                "model": str(eff_model or req_model or "unknown"),
+                "caller": "pi_session_turn",
+            }[group_by]
+            slot = _group(key)
+            slot["calls"] += 1
+            _merge_usage_totals(slot["totals"], usage)
+            _add_cost(slot, cost, label)
+
+        # 2) 带外行（成本/计数列聚合；token 分项按窗口行）。
+        oob_rows = (
+            await db.execute(
+                select(
+                    ChatUsageRecord.session_id,
+                    ChatUsageRecord.model,
+                    ChatUsageRecord.usage_json,
+                    ChatUsageRecord.cost_total,
+                    ChatUsageRecord.cost_from_provider,
+                    ChatUsageRecord.created_at,
+                ).where(
+                    ChatUsageRecord.session_id.in_(session_ids),
+                    ChatUsageRecord.turn_id.like(f"{OUT_OF_BAND_TURN_ID_PREFIX}%"),
+                    ChatUsageRecord.created_at >= cutoff,
+                )
+            )
+        ).all()
+        for (sid, model, payload, cost, from_provider, _ca) in oob_rows:
+            calls += 1
+            slot_key_src = "unknown"
+            if isinstance(payload, dict):
+                slot_key_src = str(payload.get("caller") or "unknown")
+                usage = {
+                    "input": int(payload.get("input") or 0),
+                    "output": int(payload.get("output") or 0),
+                    "cacheRead": int(payload.get("cacheRead") or 0),
+                    "cacheWrite": int(payload.get("cacheWrite") or 0),
+                }
+                _merge_usage_totals(totals, usage)
+                label = (
+                    "provider" if from_provider is True
+                    else "estimated" if from_provider is False and cost is not None
+                    else "unknown"
+                )
+                key = {
+                    "session": sid,
+                    "model": str(model or payload.get("model") or "unknown"),
+                    "caller": slot_key_src,
+                }[group_by]
+                slot = _group(key)
+                slot["calls"] += 1
+                _merge_usage_totals(slot["totals"], usage)
+                _add_cost(slot, cost, label)
+            else:
+                key = {"session": sid, "model": "unknown", "caller": slot_key_src}[group_by]
+                slot = _group(key)
+                slot["calls"] += 1
+                _add_cost(slot, cost, "unknown")
+            if cost is not None:
+                cost_sum = (cost_sum or 0) + int(cost)
+        if len(oob_rows) > oob_window:
+            # token 分项的行级求和只在有界窗口内做（与 out_of_band_usage_totals
+            # 同纪律）：超窗时如实标注（成本/计数仍全量）。
+            window_rows = (
+                await db.execute(
+                    select(ChatUsageRecord.usage_json, ChatUsageRecord.session_id)
+                    .where(
+                        ChatUsageRecord.session_id.in_(session_ids),
+                        ChatUsageRecord.turn_id.like(f"{OUT_OF_BAND_TURN_ID_PREFIX}%"),
+                        ChatUsageRecord.created_at >= cutoff,
+                    )
+                    .order_by(ChatUsageRecord.created_at.desc())
+                    .limit(int(oob_window))
+                )
+            ).all()
+            tokens_truncated = True
+            notes["tokens_window"] = {
+                "rows_scanned": len(window_rows), "rows_total": len(oob_rows),
+            }
+            # 重建 totals：turn 分量 + 窗口内 oob 分量（诚实窗口投影）。
+            turn_totals = dict(empty_totals)
+            for row in rows:
+                turn_totals["input"] += int(row[3] or 0)
+                turn_totals["output"] += int(row[4] or 0)
+                turn_totals["cacheRead"] += int(row[5] or 0)
+                turn_totals["cacheWrite"] += int(row[6] or 0)
+            totals = dict(turn_totals)
+            for payload, _sid in window_rows:
+                if isinstance(payload, dict):
+                    _merge_usage_totals(totals, payload)
+
+        # 3) Pi 进程内台账投影（best-effort：LRU 快照在场才会话计入）。
+        try:
+            from app.services.chat.pi_usage_ledger import session_usage_projection
+
+            pi_sessions = 0
+            for sid in session_ids:
+                proj = session_usage_projection(sid)
+                if isinstance(proj, dict) and proj.get("available"):
+                    pi_sessions += 1
+                    pi_totals = proj.get("totals") or {}
+                    if isinstance(pi_totals, dict):
+                        _merge_usage_totals(totals, pi_totals)
+                        slot = _group(
+                            sid if group_by == "session" else "pi_extension_ledger"
+                        )
+                        _merge_usage_totals(slot["totals"], pi_totals)
+                    if group_by == "session":
+                        groups_acc[sid]["calls"] += int(proj.get("usage_events_counted") or 0)
+                    calls += int(proj.get("usage_events_counted") or 0)
+            notes["pi_side"] = {
+                "available_sessions": pi_sessions,
+                "of_sessions": len(session_ids),
+            }
+        except Exception:  # noqa: BLE001 — Pi 投影缺席不阻断聚合
+            notes["pi_side"] = {"available_sessions": 0, "of_sessions": len(session_ids)}
+
+    # 无主带外行计数（不编造归属，只披露）。
+    try:
+        unattributed = (
+            await db.execute(
+                select(func.count(ChatUsageRecord.id)).where(
+                    ChatUsageRecord.session_id == "",
+                    ChatUsageRecord.turn_id.like(f"{OUT_OF_BAND_TURN_ID_PREFIX}%"),
+                    ChatUsageRecord.created_at >= cutoff,
+                )
+            )
+        ).scalar_one()
+    except Exception:  # noqa: BLE001
+        unattributed = 0
+
+    if session_ids and cost_sum is None:
+        # 全窗口零成本事实（SUM=NULL ≠ 真实 $0）→ 保持 None（M29 口径）。
+        cost_sum = None
+
+    groups = []
+    for key in sorted(groups_acc):
+        slot = groups_acc[key]
+        groups.append({
+            "key": key,
+            "calls": slot["calls"],
+            "totals": _totals_view(slot["totals"]),
+            "cost_total_micro_usd": slot["cost"],
+            "cost_source": _cost_source_from_labels(slot["labels"]),
+        })
+
+    return {
+        "project_id": str(project_id),
+        "window_days": window_days,
+        "group_by": group_by,
+        "sessions_counted": len(session_ids),
+        "calls": calls,
+        "totals": _totals_view(totals),
+        "cost_total_micro_usd": cost_sum,
+        "cost_source": _cost_source_from_labels(cost_labels),
+        "groups": groups,
+        "unattributed_calls": int(unattributed or 0),
+        "tokens_truncated": tokens_truncated,
+        "notes": {**notes, "elapsed_ms": int((_time.monotonic() - started) * 1000)},
+    }
+
+
 __all__ = [
+    "COVERAGE_UNATTRIBUTED",
     "OUT_OF_BAND_SOURCE",
     "OUT_OF_BAND_TOKENS_WINDOW",
     "OUT_OF_BAND_TURN_ID_PREFIX",
@@ -1068,12 +1413,14 @@ __all__ = [
     "MessageUsageFact",
     "TurnUsageCollector",
     "build_out_of_band_fact",
+    "current_out_of_band_session",
     "estimate_cost_micro_usd",
     "extract_usage_fact",
     "out_of_band_turn_id",
     "out_of_band_usage_totals",
     "persist_out_of_band_record",
     "persist_turn_records",
+    "project_usage_summary",
     "record_out_of_band_call",
     "reset_price_table_cache",
     "session_usage_summary",

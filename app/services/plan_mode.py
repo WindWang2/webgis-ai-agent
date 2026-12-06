@@ -22,9 +22,9 @@ import re
 import secrets
 import time
 from collections import deque
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, WithJsonSchema
 
 from app.core.signing import hmac_equals
 from app.services.session_data import session_data_manager
@@ -163,7 +163,11 @@ class PlanStep(BaseModel):
         max_length=32,
     )
     tool: str = Field(..., description="要调用的已注册工具名")
-    args: dict = Field(
+    #: 开放字典（步骤参数，值可含 ${stepId} 占位符引用）。pydantic 对 ``dict``
+    #: 生成 ``additionalProperties: true``（上游 strict 谓词任何非 false 值都
+    #: 拒绝；JSON Schema 该键缺席 = 默认允许附加属性，删除是语义 no-op ——
+    #: strict_schema_types.DictArg 同款背书）。GOAL-20261206-P5 WP3（ADR-0332）。
+    args: Annotated[dict, WithJsonSchema({"type": "object"})] = Field(
         default_factory=dict,
         description=(
             "传给该工具的参数字典。值里可以含 ${stepId} 或 ${stepId.path.to.field} "
@@ -177,12 +181,35 @@ class PlanStep(BaseModel):
     purpose: str = Field("", description="该步的自然语言意图，用于在审核界面解释为什么需要这步")
 
 
+def _plan_step_projection() -> dict:
+    """``PlanStep`` 的内联投影（import 时从活模型现场计算，零手抄漂移）。
+
+    工具面 dump 不携带根级 ``$defs``（surface builder 裁剪），生成 schema 的
+    ``steps.items.$ref`` 在 wire 面是悬空引用（上游 strict 谓词 16 键词表
+    拒绝 $ref，模型面也解不到目标）。field 级 ``json_schema_extra`` callable
+    的改动会被 definitions pass 的 ``$ref`` 重写覆盖（实测），因此走
+    WithJsonSchema **整字段替换**（上一波别名注解同款机制）—— 投影 dict
+    在 import 时从 ``PlanStep.model_json_schema()`` 计算，PlanStep 字段演进
+    时自动跟随（P4 D5「注解必须落权威面」同门）。
+    """
+    target = PlanStep.model_json_schema()
+    target.pop("title", None)
+    return {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 20,
+        "description": "1-20 个计划步骤（顺序执行）",
+        "items": target,
+    }
+
+
 class PlanProposal(BaseModel):
     """完整的计划提案。"""
 
     title: str = Field(..., min_length=1, max_length=200, description="计划标题")
     summary: str = Field("", description="计划总体摘要")
-    steps: list[PlanStep] = Field(..., min_length=1, max_length=20)
+    steps: Annotated[list[PlanStep], Field(min_length=1, max_length=20),
+                     WithJsonSchema(_plan_step_projection())] = Field(...)
 
 
 # ───────────────────────── 校验：DAG + 工具名 ─────────────────────────

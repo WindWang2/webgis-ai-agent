@@ -279,6 +279,28 @@ _PROVIDER_OBS_RE = re.compile(
     r"\[webgis-tools\]\[provider-obs\]\s+status=(\d{3})(?:\s+retry_after=(-?\d+(?:\.\d+)?|-))?"
 )
 
+#: ADR-0332 WP1：vendor 通道 strict 回落上报行（扩展 after_provider_response
+#: 首个 400 一次性整剥活跃 strict 工具后打出）。tools 为逗号连接的工具名
+#: （扩展侧有界截断），行尾锚定 —— 值内任何越界字符即整行不采信。
+_STRICT_FALLBACK_RE = re.compile(
+    r"\[webgis-tools\]\[strict-fallback\]\s+tools=([A-Za-z0-9_.,\-]{1,600})\s*$"
+)
+
+
+def parse_strict_fallback_line(line: "str | bytes") -> Optional[list[str]]:
+    """stderr 行 → 回落工具名列表，或 None（非回落行）。
+
+    纯函数；工具名白名单字符集（名字面 [A-Za-z0-9_.-]，逗号分隔），超界
+    字符即整行不采信（诊断面不透传自由文本，与 provider-obs 同纪律）。
+    """
+    if isinstance(line, bytes):
+        line = line.decode("utf-8", errors="replace")
+    match = _STRICT_FALLBACK_RE.search(_ANSI_ESCAPE_RE.sub("", line))
+    if match is None:
+        return None
+    names = [n for n in match.group(1).split(",") if n]
+    return names or None
+
 
 def parse_provider_observation(line: "str | bytes") -> Optional[dict]:
     """stderr 行 → 有界观测 dict（{status, retry_after}）或 None（非观测行）。
@@ -1298,6 +1320,23 @@ class PiRpcClient:
                                     "[PiRpcClient] provider observation sink failed",
                                     exc_info=True,
                                 )
+                    # ADR-0332 WP1：vendor 通道 strict 回落行 → 进程台账 +
+                    # decision_log 结构化事件（channel=vendor）。延迟 import，
+                    # 落账失败只 debug（与 provider 观测同「绝不打断读循环」
+                    # 纪律；health/降级路径不经此处）。
+                    _fb_tools = parse_strict_fallback_line(text)
+                    if _fb_tools is not None:
+                        try:
+                            from app.services.chat.model_runtime.strict_compat import (
+                                record_vendor_strict_fallback,
+                            )
+
+                            record_vendor_strict_fallback(",".join(_fb_tools))
+                        except Exception:  # noqa: BLE001 — 可观测不反压主流程
+                            logger.debug(
+                                "[PiRpcClient] strict fallback record failed",
+                                exc_info=True,
+                            )
                     if is_stderr_diagnostic_line(text):
                         logger.warning("[PiStderrDiagnostic] %s", text[:_STDERR_DIAG_LOG_CAP])
                     else:

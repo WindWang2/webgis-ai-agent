@@ -1207,6 +1207,26 @@ def extract_slots_with_llm(query: str) -> IntentSlots:
             {"role": "user", "content": query},
         ]
         response = _run_async_call(call_llm(cfg, messages))
+        # ADR-0332 WP4：用量入账（先于解析 —— 解析失败也有账可对）。会话
+        # 归属经 bind_out_of_band_scope ContextVar（调用链上游
+        # resolve_intent_adaptive 绑定；本函数同步执行在外层线程，作用域
+        # 有效）。无归属 → unattributed 行（不编造归属）。
+        try:
+            from app.services.chat.model_runtime.usage_ledger import (
+                current_out_of_band_session,
+                record_out_of_band_call,
+            )
+
+            record_out_of_band_call(
+                session_id=current_out_of_band_session(),
+                caller="intent_slot_extraction",
+                response=response,
+                model=str(getattr(cfg, "model", "") or ""),
+                requested_model=str(getattr(cfg, "model", "") or ""),
+                unattributed_ok=True,
+            )
+        except Exception:  # noqa: BLE001 — 记账绝不打断槽位抽取
+            logger.debug("intent slot usage record failed", exc_info=True)
         content = ((response or {}).get("choices") or [{}])[0].get(
             "message", {}).get("content", "")
         payload = _parse_llm_json(content)
