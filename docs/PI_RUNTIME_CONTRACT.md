@@ -667,8 +667,17 @@ vendor 通道补齐 400 单次回落：
   `parse_strict_fallback_line` 同键同界；调高即解除「12 名单 × 600 字
   符」耦合）。reason 随 `record_vendor_strict_fallback` 进 decision_log。
 - **可观测**：pi_doctor surface 域新增 `strict_upload_eligible_ratio` 与
-  `fallback_signal_precision`（分类命中 / 总 400；诊断进程无线上数据时
-  诚实 `unavailable`，绝不产假 0）。
+  `fallback_signal_precision`（诊断进程无线上数据时诚实 `unavailable`，
+  绝不产假 0；口径披露：precision 分子跨 direct+vendor 通道合计、分母
+  观测仅来自 vendor `[strict-observed]` 行——direct 通道无 stderr 观测面）。
+- **入账边界披露（review P2-1）**：非流式主循环轮的 usage 在截断判定
+  **前**入账（被截断轮已记账）；**流式截断/异常轮不入账**（provider 流在
+  done 帧前终止，usage 帧不到达——master 既有丢失面，非本波引入）。
+  §16 coverage「`not_included` 只剩 compaction」的表述限于**正常完成轮**。
+- **分类词表为「对齐」而非字节级同源（review P2-2）**：扩展侧缺
+  `invalid tools` hint、裸 `strict` 换限定形、分类顺序与宿主相反——残余
+  分歧方向保守（未命中只观测不回落），共享样例由
+  `test_pi_vendor_strict_fallback.py` 钉住。
 
 ### 18.2 fork/tree 恢复加载 Checkpoint 接缝
 

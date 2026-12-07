@@ -45,10 +45,9 @@ def test_window_cutoff_aware_normalized_to_utc_wall():
     assert c_utc.tzinfo is None, "cutoff must be naive (column semantics)"
 
 
-def test_window_cutoff_naive_interpreted_as_utc(monkeypatch):
-    """naive 输入按 UTC 解释（不按本地时区猜）：无论进程 TZ 如何，同一
-    naive 时刻产生同一 cutoff。"""
-    monkeypatch.setenv("TZ", "Asia/Shanghai")
+def test_window_cutoff_naive_interpreted_as_utc():
+    """naive 输入按 UTC 解释：归一函数对 naive 输入只做减法（TZ 无关于
+    构造——review P2-10：naive 算术不触进程时区，无需 tzset 桩）。"""
     naive = datetime(2026, 12, 8, 12, 0, 0)  # noqa: DTZ001 — naive 即被测语义
     expected_next = datetime(2026, 12, 7, 12, 0, 0)  # noqa: DTZ001 — 同上
     assert _window_cutoff_utc(naive, 1) == expected_next

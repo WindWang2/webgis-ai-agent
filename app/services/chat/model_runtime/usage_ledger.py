@@ -1141,7 +1141,10 @@ def _window_cutoff_utc(now: datetime, window_days: int) -> datetime:
     """用量窗口 cutoff 的确定性归一（ADR-0335 WP4，P2-9 清偿）。
 
     ``created_at`` 列为 naive ``DateTime``（仓库既有约定：default 写
-    ``datetime.now(timezone.utc)``，psycopg2 落库即 UTC 墙钟）。此前把
+    ``datetime.now(timezone.utc)``，psycopg2 落库即 UTC 墙钟；写侧等价
+    仅在 PG 会话 TZ=UTC 的部署假设下成立——migrations 禁改使其为既有
+    部署前提，TZ≠UTC 会话的写侧同源漂移不在本波可修面，review P2-11
+    如实披露）。此前把
     **aware** cutoff 直接绑定给该列：psycopg2 发送 timestamptz 参数时按
     **数据库会话时区** 折算 naive —— 服务器/会话 TZ ≠ UTC 的部署里窗口
     边界整体漂移 ±TZ。现统一为：aware → 转 UTC → 剥 tzinfo（= UTC 墙钟

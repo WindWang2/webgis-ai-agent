@@ -556,16 +556,20 @@ def check_surface() -> Report:
     # 独立进程，无线上 stderr 观测数据 → 诚实 unavailable，不产假 0；
     # 线上数值由 strict_compat.fallback_signal_stats 进程台账承载）。
     try:
-        if scan is not None and scan.get("total"):
+        if scan is not None and scan.get("total") and eligible_count is not None:
             facts["strict_upload_eligible_ratio"] = round(
-                (eligible_count or 0) / scan["total"], 4)
-            ratio_note = (
+                eligible_count / scan["total"], 4)
+            strict_note += (
                 f"; strict_upload_eligible_ratio="
                 f"{facts['strict_upload_eligible_ratio']:.3f}"
             )
-            strict_note += ratio_note
+        else:
+            # review P1-1：scan 成功而 strict_upload_eligibility（同一 try 内
+            # 先后执行）抛错时 eligible_count=None —— 诚实 unavailable，
+            # 绝不把诊断回归伪装成 0.000（不产假 0 纪律）。
+            facts.setdefault("strict_upload_eligible_ratio", "unavailable")
     except Exception:  # noqa: BLE001 — 诊断恒可产出
-        pass
+        facts.setdefault("strict_upload_eligible_ratio", "unavailable")
     try:
         from app.services.chat.model_runtime.strict_compat import (
             fallback_signal_stats,

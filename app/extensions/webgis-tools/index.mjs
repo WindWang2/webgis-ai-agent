@@ -516,14 +516,18 @@ export default function webgisToolsExtension(pi) {
   //
   // 1. **分类**（strict / json_schema / tool schema 文本命中才降级）：
   //    message_end（stopReason==="error" 且最近 provider status===400）时
-  //    对 errorMessage 跑宿主同款词表（context_length / strict-schema /
-  //    other；词表与 provider.py `_CONTEXT_HINTS`/`_SCHEMA_HINTS` 单源，
-  //    由 tests/unit/chat/test_pi_vendor_strict_fallback.py 共享样例钉住）：
+  //    对 errorMessage 跑**对齐词表**（context_length / strict-schema /
+  //    other；与 provider.py `_CONTEXT_HINTS`/`_SCHEMA_HINTS` 对齐——
+  //    共享样例由 tests/unit/chat/test_pi_vendor_strict_fallback.py 钉住；
+  //    残余分歧如实披露：扩展缺 "invalid tools" hint、裸 "strict" 换限定
+  //    形、分类顺序相反——方向保守，未命中只观测不回落）：
   //    - strict-schema 命中 → **按工具粒度**回落：从错误文本提取被拒工具
-  //      名（vLLM `schema of tool 'x'` / OpenAI `tools[N]...'x'` 双形态，
-  //      index 型经 getActiveTools 顺序映射）→ 只重注册该工具的
-  //      无 constrainedSampling 底稿（registerTool=Map.set+refreshTools，
-  //      vendor per-tool 面即重注册语义）；
+  //      名（三条文本正则：`schema of tool 'x'` / `Tool 'x' declares
+  //      strict` / `tools[N]…'x'`——与 direct 通道同表；纯 index 无名文本
+  //      提取不到名 → 整剥回退闸，无 index→getActiveTools 映射）→
+  //      只重注册该工具的无 constrainedSampling 底稿
+  //      （registerTool=Map.set+refreshTools，vendor per-tool 面即重注册
+  //      语义）；
   //    - context_length / other → **不降级**，打 `[strict-observed]`
   //      reason=<code> 行（宿主 parse_strict_observation 只观测计数）；
   //    - 提取不到工具名 → 退回既有整剥闸（向后兼容路径，行带 reason）。
@@ -569,8 +573,10 @@ export default function webgisToolsExtension(pi) {
     }
     return null;
   };
-  // 有界上报（名字面白名单，宿主 parse_strict_fallback_line 同词表；名字
-  // 列表按行字符上限截断 —— 超上限的名字整名丢弃，绝不超行界）。
+  // 有界上报（名字面白名单，宿主 parse_strict_fallback_line 同词表）。
+  // 已知边界（review P2-3，纯理论）：上限只数名单段（前缀与 reason 段
+  // 未计入）、首名无条件保留（单名超上限时不截断）、12 名 slice 仍硬编码
+  // —— 实际工具名 ≤40 字符、活体名单 ≪600，三者在生产面均不可达。
   const buildFallbackLine = (names, reason) => {
     const safe = names.map((n) => n.replace(/[^A-Za-z0-9_.\-]/g, "")).filter(Boolean);
     const parts = [];
@@ -640,9 +646,11 @@ export default function webgisToolsExtension(pi) {
     if (rejected && strictUploadBase.has(rejected)) {
       if (suppressedStrict.has(rejected)) {
         // 已剥除的工具再被拒 → 请求面仍有 strict 负载（其余活跃 strict
-        // 工具被上游逐个点名或同样校验失败）→ 升级为整剥剩余（收敛 ≤2
-        // turn；direct 通道 P1-1「per-tool 剥离在多 strict 工具请求上会
-        // 级联 400」同款裁定）。幂等：候选空则整剥闸直接返回。
+        // 工具被上游逐个点名或同样校验失败）→ 升级为整剥剩余（直接通道
+        // P1-1「per-tool 剥离在多 strict 工具请求上会级联 400」同款裁定）。
+        // 注：已剥除工具不再上送 strict → 生产中该升级捷径近不可达
+        // （纯防御）；一般上界 = 逐 turn 点名收敛 ≤ 活跃 strict 工具数
+        // turn（机制单调、无环）。幂等：候选空则整剥闸直接返回。
         maybeEngageStrictFallback(400);
         return;
       }
@@ -847,6 +855,11 @@ export default function webgisToolsExtension(pi) {
     // 路由健康表 record_failure）—— stderr 通道不变，无新增协议面。
     pi.on("after_provider_response", async (event) => {
       const status = Number(event?.status);
+      // ADR-0335 WP1：剥除决策延迟到 message_end 分类归因（400 的 body
+      // 文本在 AssistantMessage.errorMessage）—— 400 记位，其余（含 2xx /
+      // 非有限值）无条件复位（review P2-5：杜绝 stale true 跨请求残留）。
+      // 不再在此处整剥（context-length 型 400 不再触发 strict 降级）。
+      lastProvider400 = Number.isFinite(status) && Number(status) === 400;
       if (!Number.isFinite(status) || status < 400) return undefined;
       const retryAfterRaw = event?.headers?.["retry-after"];
       const retryAfter = Number(Array.isArray(retryAfterRaw) ? retryAfterRaw[0] : retryAfterRaw);
@@ -855,10 +868,6 @@ export default function webgisToolsExtension(pi) {
           Number.isFinite(retryAfter) ? Number(retryAfter) : "-"
         }`,
       );
-      // ADR-0335 WP1：剥除决策延迟到 message_end 分类归因（400 的 body
-      // 文本在 AssistantMessage.errorMessage）—— 400 记位，非 400 复位；
-      // 不再在此处整剥（context-length 型 400 不再触发 strict 降级）。
-      lastProvider400 = Number(status) === 400;
       return undefined;
     });
 

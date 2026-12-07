@@ -69,7 +69,7 @@ ADR-0332 收尾了 strict 车道与用量覆盖，但按其 PR_BODY 披露留了
    `suppressedStrict` 语义 =「该工具下一次调用起关闭 strict 且保持」）；
    context_length / other → **不降级**，typed `[strict-observed]
    reason=<code>` 观测行（宿主 `parse_strict_observation` 只计数）。收敛
-   规则：已剥除工具再被拒 → 整剥剩余活跃 strict 集（收敛 ≤2 turn，direct
+   规则：已剥除工具再被拒 → 整剥剩余活跃 strict 集（升级捷径生产近不可达——已剥除工具不再上送 strict——纯防御；一般收敛上界 ≤ 活跃 strict 工具数 turn、单调无环，direct
    通道 P1-1 级联裁定同款）；提取不到工具名 → 退回整剥回退闸（向后兼容，
    行带 `reason=` 段）；被拒工具不在 strict 上送集 → 不剥除（typed 观测
    `non_strict_tool_rejected`，direct 通道 P1-1 同款裁定）。ADR-0332 的
@@ -133,11 +133,11 @@ ADR-0332 收尾了 strict 车道与用量覆盖，但按其 PR_BODY 披露留了
   vendor 变换透传已源码级核实）；② message_end 分类依赖 vendor 把失败
   body 拼进 errorMessage（v1.8.0 实读；若上游改变错误面，回退路径 =
   整剥回退闸仍在，向后兼容）；③ 按工具粒度在多 strict 工具请求上可能
-  逐 turn 点名收敛（已剥除再被拒即升级整剥，最坏 2 turn）；④
+  逐 turn 点名收敛（一般上界 ≤ 活跃 strict 工具数 turn、单调无环；升级整剥捷径生产近不可达、纯防御）；④
   `tree_restore_unsupported` 是部署事实而非永久裁定——spawn 旗标变更即
   自动翻转，届时需按 ADR-0308 契约补宿主恢复入口路由。
 - **不做事**：不升 pin、不动 floor；不做宿主 turn 重发；不删任何 schema
-  约束（51 个根位/参数级裸 dict + 2 个深层 items 本波不动，可后续波次以
+  约束（50 个根位 property 级裸 dict + 2 个深层 items 本波不动，可后续波次以
   同款单元素 type 数组投影清零——对根位 DictArg 同样无损）；RPC per-tool
   strict 开关（vendor 协议无此面，进程内重注册即唯一杠杆）。
 

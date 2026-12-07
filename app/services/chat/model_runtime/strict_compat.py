@@ -275,6 +275,10 @@ def fallback_signal_stats() -> dict:
 
     ``{"strict_400_total", "fallback_applied", "precision"}``；无观测 →
     ``precision=None``（诚实 unavailable，不写假值）。
+    口径披露（review P2-7）：分子 ``fallback_applied`` 为 direct + vendor
+    **跨通道**合计；分母 ``total_400`` 观测仅来自 vendor 通道
+    ``[strict-observed]`` 行（direct 通道 400 不进分母）——跨通道不对称
+    是构造性的（direct 通道无 stderr 观测面），诊断解读时须知。
     """
     total = _observed_totals["total_400"] + _fallback_totals["applied"]
     applied = _fallback_totals["applied"]
