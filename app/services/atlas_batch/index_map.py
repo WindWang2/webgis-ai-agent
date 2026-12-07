@@ -53,7 +53,13 @@ class IndexMapExportError(Exception):
 
 
 def render_index_map_svg(source: Dict[str, Any]) -> str:
-    """计划快照 → 索引图 SVG（与册内索引页同一渲染器；确定性）。"""
+    """计划快照 → 索引图 SVG（与册内索引页同一渲染器；确定性）。
+
+    ADR-0333 WP5：独立索引图走增强版面（``embellish=True``）—— 图例
+    （网格/走廊/禁用格）、比例尺（20mm 纸面 × 比例尺）、指北针、图幅
+    清单表（id/页码/范围）；mode/scale 取自计划快照；PNG/SVG/PDF 三格式
+    共用本 SVG 自动全部获得。
+    """
     from app.services.atlas_batch.page_compiler import render_grid_index_svg
 
     sheets = [s for s in (source.get("sheets") or []) if isinstance(s, dict)]
@@ -67,6 +73,9 @@ def render_index_map_svg(source: Dict[str, Any]) -> str:
         width_px=int(width_mm * 4),
         height_px=int(height_mm * 4),
         ir_version=str(source.get("ir_version") or "atlas-index-map"),
+        embellish=True,
+        mode=str(source.get("mode") or "grid"),
+        scale=int(source.get("scale") or 0),
     )
 
 
