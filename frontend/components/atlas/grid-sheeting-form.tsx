@@ -50,7 +50,7 @@ import {
 } from '@/lib/api/atlas-jobs';
 import { subscribeMapClick } from '@/lib/raster-authoring/map-click';
 import { registerEscapeHandler } from '@/lib/utils/escape-stack';
-import type { LabelOverrideEntry, LabelOverrideMap } from './grid-sheets-result';
+import type { LabelOverrideMap } from './grid-sheets-result';
 
 /** 页面尺寸枚举 → mm（横/纵 A4/A3；与印刷 PAGE_PROFILES 同值域）。 */
 const PAGE_SIZES: Record<string, { width: number; height: number }> = {
