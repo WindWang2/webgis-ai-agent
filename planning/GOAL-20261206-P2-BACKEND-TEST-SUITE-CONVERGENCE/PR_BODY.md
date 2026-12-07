@@ -39,9 +39,10 @@
   - 新增断言面连续两遍：**4 passed ×2**
   - ruff：`ruff check app/ tests/ main.py manage.py` → **All checks passed!**（exit 0）
   - 边界：`python scripts/check_import_boundaries.py` → **OK**；`git diff --check` → 干净
-- **perf gate 全量（18 文件，CI 同命令）连续两遍**：
-  - 运行 1：**12 passed（基准）/ 1 failed**——failed 仅 `test_quality_scenario_corpus_perf.py::test_quality_corpus_slice_budget[science_]` 的 1 案例残余（hotspot-line，基线既有、审定级，见残余风险①；full-file 的 12 passed 中 data_/basemap_ 两切片由红转绿）
-  - 运行 2：同口径复验（结果一致，见 docs/quality/SHARD_RED_LIST.md §一）
+- **perf gate 全量（18 文件，CI 同命令）连续两遍（两遍逐案一致）**：
+  - 运行 1：**130 passed / 1 failed**（1:53）
+  - 运行 2：**130 passed / 1 failed**（1:49）
+  - 唯一 failed = `tests/benchmarks/test_quality_scenario_corpus_perf.py::test_quality_corpus_slice_budget[science_]` 的 1 案例残余（hotspot-line；**纯净基线同红**、审定级，见残余风险①）。CI 基线的 perf 门 7 红（run 47639740185 实锤）中 6 红已清零（data_/basemap_ 切片、复用×2、planner memo、ring stub）；corpus 切片失败案例数从 50（data_ 26 + science_ 20 + basemap_ 4）降到 1。
 - **六分片连续两遍**（production.yml 同命令；`-n 2` = CI 2 核 runner 实效并行度）：
   | 分片 | 纯净基线 c8b93d7b4 | 本分支 pass1 / pass2（pass3=再生后） |
   |---|---|---|
