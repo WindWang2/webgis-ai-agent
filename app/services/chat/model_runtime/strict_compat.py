@@ -19,13 +19,16 @@ strict JSON-schema tool support"）→ ``resolveJsonSchemaStrictSampling``
      :func:`call_llm_with_strict_fallback` 对 strict_clean 工具注入
      ``function.strict=true``（registry 静态 schema 不动 —— ``get_schemas``
      消费方含 REST /tools、parity 指纹等非请求面）。
-2. **opt-in 开关**：``PI_PROVIDER_STRICT_TOOLS=1`` 显式启用（且家族必须在
-   能力表内）；``=0/false/off`` kill-switch 全局关闭；**未设 = 关闭**
-   （缺省关：vendor 在 strict 解析通过后发送 ``makeStrictJsonSchema``
-   变换后的 schema，裸 ``{"type":"object"}`` 开放字典投影会被闭合成
-   ``additionalProperties:false`` —— 启用必须经运维对真实后端验证，
-   见 :func:`strict_upload_enabled` 头注）。关闭时两通道回退今日行为：
-   请求体零 ``strict`` 字段。
+2. **能力表缺省开关（ADR-0332 修订）**：``PI_PROVIDER_STRICT_TOOLS``
+   ``=0/false/off`` kill-switch 全局关闭（两通道一并回退请求体零 ``strict``
+   字段的 ADR-0325 前行为）；``=1/true/on`` 对未知家族显式强制开；**未设 =
+   按能力表缺省**（声明支持的家族默认上送）。闭合风险（裸 ``{"type":"object"}``
+   节点被 vendor ``makeStrictJsonSchema`` 闭合成 ``additionalProperties:false``
+   只接受 ``{}``，ADR-0328 review P0/D6）由 manifest ``strict_upload`` 门
+   结构性收窄：扩展侧只对 ``clean ∧ 变换安全`` 工具 opt-in
+   constrainedSampling（:func:`pi_strict_hygiene.transform_unsafe_nodes`）；
+   direct 通道发送原始 schema、被拒走单次整剥回落 —— 缺省启用不缩水
+   接受面。
 3. **400 单次回落**（direct 通道）：上游 400 且
    ``classify_exception``/文本判为 ``invalid_tool_schema`` 时，**整请求
    剥除全部 strict 旗标重试恰好一次**（direct 通道发送的是原始 schema
@@ -36,9 +39,11 @@ strict JSON-schema tool support"）→ ``resolveJsonSchemaStrictSampling``
    reason / attempt=2，复用 ToolDecisionRecord 的 ``failure_class``/
    ``recovery_action`` additive 惯例，不改 decision_log schema）；回落
    仍失败按既有错误通道原样上抛（不循环、不静默）。vendor 通道的 400
-   语义沿既有 auto_retry errorMessage → ``classify_retry_error_text`` →
-   健康表通道（capability_mismatch、不开冷却），不在 turn 级循环重试
-   （红线）。
+   回落（ADR-0332 WP1）：扩展注册面对 turn 内首个 400 一次性整剥活跃
+   strict 工具的 constrainedSampling（重注册替换 + refreshTools），vendor
+   自身 auto_retry 的第二次尝试即无 strict 负载；第二次失败按既有
+   auto_retry 分类 → 健康表（capability_mismatch、不开冷却）→ 路由降级，
+   不引入宿主 turn 级循环（红线）。
 
 边界：不做多次回落；不对未声明支持的家族默认启用；不为凑 strict 删
 约束（schema 面纪律仍由 ``pi_strict_hygiene`` 谓词 + C20 双闸把守）。
@@ -71,16 +76,16 @@ PROVIDER_STRICT_SUPPORT: Mapping[str, bool] = {
 #: 宿主现存唯一 transport 家族（descriptors.endpoint_profile 默认值）。
 DEFAULT_PROVIDER_FAMILY = "openai-completions"
 
-#: 显式 opt-in 环境键（.env.example 有登记）。
-#: 语义（ADR-0328 修订版）：``=1/true/on`` → **显式启用**（且家族必须在
-#: 能力表内）；``=0/false/off`` → kill-switch 全局关闭；**未设 → 关闭**。
-#: 为什么缺省不是「能力表默认开」：vendor 在 strict 解析通过后发送的是
-#: ``makeStrictJsonSchema`` **变换后**的 schema —— 裸 ``{"type":"object"}`
-#: 节点（开放字典投影 DictArg 等）被无条件闭合成 ``required=[] +
-#: additionalProperties=false``（wire 面只接受 ``{}``）。本仓 manifest
-#: 谓词只覆盖「拒绝语义」（pi_strict_hygiene 明示不移植变换），开放字典
-#: 投影对强制执行 strict 的上游会缩水 —— 启用必须经运维对真实后端
-#: 验证后显式 opt-in，kill-switch 与 opt-in 共用同一键的两态。
+#: 显式环境键（.env.example 有登记）。语义（ADR-0332 修订版，GOAL-20261206-P5
+#: WP2）：``=0/false/off`` → kill-switch 全局关闭（压过一切）；``=1/true/on``
+#: → 对能力表内家族显式启用；**未设 → 按能力表缺省**（声明支持的家族默认
+#: 上送，现存唯一 transport ``openai-completions`` 缺省 enabled）。
+#: 安全性（ADR-0328 D6 的结构性清偿）：vendor 通道的闭合暴露面由 manifest
+#: ``strict_upload`` 门收窄（``pi_strict_hygiene.strict_upload_eligibility``
+#: —— clean ∧ 无裸 ``{"type":"object"}`` 节点才 opt-in constrainedSampling，
+#: 裸节点会被 vendor ``makeStrictJsonSchema`` 闭合为只接受 ``{}``）；
+#: direct 通道发送原始 schema（无客户端变换），被强制执行 strict 的上游
+#: 拒绝时走既有 400 单次整剥回落。两通道闭环后「缺省启用」不再缩水接受面。
 ENV_SWITCH = "PI_PROVIDER_STRICT_TOOLS"
 
 _TRUTHY = ("1", "true", "on", "yes")
@@ -88,21 +93,21 @@ _FALSY = ("0", "false", "off", "no")
 
 
 def strict_upload_enabled(provider_family: str = DEFAULT_PROVIDER_FAMILY) -> bool:
-    """provider 家族是否启用 strict 工具上送（**显式 opt-in ∧ 家族声明**）。
+    """provider 家族是否启用 strict 工具上送（能力表缺省 + kill-switch）。
 
-    ``PI_PROVIDER_STRICT_TOOLS``：显式 truthy（``1/true/on/yes``）且家族在
-    :data:`PROVIDER_STRICT_SUPPORT` 内 → True；显式 falsy（``0/false/off/
-    no``）→ False（kill-switch，压过一切）；**未设 → False**（缺省关，
-    上送是 opt-in 能力 —— 见模块头注的 vendor 变换缩水问题）。直接 kill
-    语义：关闭时 vendor compat 合并空 dict（models.json 字节面同未启用）、
-    direct 通道零 ``strict`` 注入、回落语义不激活。
+    ``PI_PROVIDER_STRICT_TOOLS``：显式 falsy（``0/false/off/no``）→ False
+    （kill-switch，压过一切）；显式 truthy（``1/true/on/yes``）→ 家族在
+    :data:`PROVIDER_STRICT_SUPPORT` 内即 True；**未设 → 按能力表缺省**
+    （声明支持的家族默认上送 —— ADR-0332；未声明家族保守 False，诚实
+    不编造）。关闭时 vendor compat 合并空 dict（models.json 字节面同未
+    启用）、direct 通道零 ``strict`` 注入、回落语义不激活。
     """
     raw = (os.getenv(ENV_SWITCH) or "").strip().lower()
     if raw in _FALSY:
         return False
     if raw in _TRUTHY:
         return bool(PROVIDER_STRICT_SUPPORT.get(provider_family, False))
-    return False
+    return bool(PROVIDER_STRICT_SUPPORT.get(provider_family, False))
 
 
 def strict_compat_overrides(provider_family: str = DEFAULT_PROVIDER_FAMILY) -> dict[str, Any]:
@@ -254,19 +259,20 @@ def strict_fallbacks_observed() -> int:
 
 def _record_fallback_event(
     *, tool: str, reason: str, attempt: int, exhausted: bool,
-    strict_tool_count: int,
+    strict_tool_count: int, channel: str = "direct",
 ) -> None:
     """回落事件：进程台账（有界）+ decision_log 结构化落账。
 
     decision_log 复用 ``ToolDecisionRecord`` 既有 additive 字段
     （``failure_class`` / ``recovery_action``，design-v3 §6 惯例），
-    ``tool_args.strict_fallback`` 携带 tool/reason/attempt 结构化负载；
-    写盘失败只 warning，绝不影响主流程（与 decision_log 同纪律）。
+    ``tool_args.strict_fallback`` 携带 tool/reason/attempt/channel 结构化
+    负载；写盘失败只 warning，绝不影响主流程（与 decision_log 同纪律）。
     """
     outcome = "exhausted" if exhausted else "applied"
     _fallback_totals[outcome] += 1
     _fallback_ledger.append({
-        "tool": tool, "reason": reason, "attempt": attempt, "outcome": outcome,
+        "tool": tool, "reason": reason, "attempt": attempt,
+        "outcome": outcome, "channel": channel,
     })
     try:
         from app.services.chat.decision_log import ToolDecisionRecord, log_tool_decision
@@ -282,7 +288,7 @@ def _record_fallback_event(
             tool_chosen=str(tool),
             tool_args={"strict_fallback": {
                 "tool": tool, "reason": reason, "attempt": attempt,
-                "outcome": outcome,
+                "outcome": outcome, "channel": channel,
             }},
             result_quality="error" if exhausted else "ok",
             plan_step_matched=None,
@@ -294,6 +300,27 @@ def _record_fallback_event(
         ), background=True)
     except Exception as exc:  # noqa: BLE001 — 可观测不反压主流程
         logger.warning("[strict-compat] fallback decision_log write failed: %s", exc)
+
+
+def record_vendor_strict_fallback(
+    tools: str, reason: str = "invalid_tool_schema", *, exhausted: bool = False,
+) -> None:
+    """vendor 通道 strict 回落事件的宿主侧落账入口（ADR-0332 WP1）。
+
+    ``pi_rpc_client`` 从 stderr ``[webgis-tools][strict-fallback]`` 行解析
+    出回落工具名单后调用本函数：进程台账与 decision_log 与 direct 通道
+    同构（``channel="vendor"``），pi_doctor ``strict_fallbacks_observed``
+    跨通道计数。扩展侧是「一次性整剥 + 进程内即焚」语义，本入口只记账、
+    绝不反推请求面（无 RPC per-tool strict 开关，D6 边界）。
+    ``attempt=2`` 的 vendor 语义（review P2-7）：**「剥除后的下一次请求
+    构建即非 strict」**——错误文本命中 vendor 重试词表时指同 turn 的
+    auto_retry 第二次尝试；纯 strict 400（词表无 400）不触发 vendor 重试，
+    即指下一 turn（outcome=applied 表述「剥离已应用」，非「重试已成功」）。
+    """
+    _record_fallback_event(
+        tool=tools, reason=reason, attempt=2, exhausted=exhausted,
+        strict_tool_count=0, channel="vendor",
+    )
 
 
 async def call_llm_with_strict_fallback(

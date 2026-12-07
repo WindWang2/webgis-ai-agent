@@ -659,6 +659,7 @@ POST,/api/v1/projects/{project_id}/runtime-snapshots,projects:write,N,Y
 DELETE,/api/v1/projects/{project_id}/runtime-snapshots/{snapshot_id},projects:write,N,Y
 GET,/api/v1/projects/{project_id}/runtime-snapshots/{snapshot_id},projects:read,N,Y
 POST,/api/v1/projects/{project_id}/runtime-snapshots/{snapshot_id}/resume,projects:write,N,Y
+GET,/api/v1/projects/{project_id}/usage-summary,projects:read,N,Y
 GET,/api/v1/projects/{project_id}/workflow-templates,projects:read,N,Y
 POST,/api/v1/projects/{project_id}/workflow-templates/{template_id}/instantiate,projects:write,N,Y
 GET,/api/v1/projects/{project_id}/workflows,projects:read,N,Y

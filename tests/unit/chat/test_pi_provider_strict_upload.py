@@ -178,15 +178,15 @@ async def test_kill_switch_omits_all_strict(captured_llm, monkeypatch):
 
 
 def test_switch_overrides_and_capability_table(monkeypatch):
-    """opt-in 语义（ADR-0328 修订）：未设 = **关闭**（上送是 opt-in 能力，
-    vendor 变换会把裸 object 开放字典投影闭合成 additionalProperties:false
-    —— 缺省上送会让 open-dict 参数在强制 strict 的上游缩水为空对象）；
-    ``=1`` = 显式启用（且家族必须在能力表内，未知家族拒绝）；``=0`` =
-    kill-switch 全局关，压过显式启用。"""
+    """开关语义（ADR-0332 WP2 修订）：未设 = **按能力表缺省**（声明支持的
+    家族 openai-completions 默认上送；闭合风险由 manifest ``strict_upload``
+    变换安全门结构性收窄 —— 裸 object 工具不进 vendor opt-in 名单，direct
+    通道被拒走 400 单次整剥回落）；``=1`` = 显式启用（且家族必须在能力表
+    内，未知家族拒绝）；``=0`` = kill-switch 全局关，压过显式启用。"""
     monkeypatch.delenv(ENV_SWITCH, raising=False)
-    assert strict_upload_enabled(DEFAULT_PROVIDER_FAMILY) is False
-    assert strict_upload_enabled("unknown-family") is False
-    assert strict_compat_overrides() == {}  # models.json 字节面同未启用
+    assert strict_upload_enabled(DEFAULT_PROVIDER_FAMILY) is True
+    assert strict_upload_enabled("unknown-family") is False  # 未声明家族保守关
+    assert strict_compat_overrides() == {"supportsStrictMode": True}
     monkeypatch.setenv(ENV_SWITCH, "1")
     assert strict_upload_enabled(DEFAULT_PROVIDER_FAMILY) is True
     assert strict_compat_overrides() == {"supportsStrictMode": True}
@@ -195,7 +195,7 @@ def test_switch_overrides_and_capability_table(monkeypatch):
     assert strict_upload_enabled(DEFAULT_PROVIDER_FAMILY) is False
     monkeypatch.setenv(ENV_SWITCH, "false")
     assert strict_upload_enabled(DEFAULT_PROVIDER_FAMILY) is False
-    assert strict_compat_overrides() == {}
+    assert strict_compat_overrides() == {}  # models.json 字节面同未启用
 
 
 # ── 路径 4：strict 400 → 单次回落 → 成功 + decision_log 结构化事件 ─────────

@@ -1332,6 +1332,9 @@ app.include_router(explorer.router, prefix="/api/v1", tags=["探索引擎"])
 app.include_router(templates.router, prefix="/api/v1", tags=["地图制图模板"])
 app.include_router(raster_routes.router, prefix="/api/v1", tags=["栅格图层"])
 app.include_router(project_routes.router, prefix="/api/v1", tags=["项目工作区"])
+# ADR-0332 WP5：项目级用量汇总（宿主 turn + 带外 + Pi 投影合流口径，只读投影）。
+from app.api.routes import project_usage as project_usage_routes  # noqa: E402
+app.include_router(project_usage_routes.router, prefix="/api/v1", tags=["项目工作区"])
 # V9 data-lifecycle（ADR-0140）：质量规则引擎（P1）/ 统一生命周期策略（P3）。
 app.include_router(data_quality_routes.router, prefix="/api/v1", tags=["数据质量 V9"])
 # GOAL-20261201-02：会话级统一数据就绪投影（UI 与 Agent 工具同源同口径）。

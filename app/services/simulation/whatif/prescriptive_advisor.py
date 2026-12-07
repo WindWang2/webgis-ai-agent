@@ -488,6 +488,26 @@ async def _advise_with_narrative_impl(
             from app.services.chat.llm_client import call_llm as call_fn
         messages = _build_llm_prompt(baseline_metrics, branches, deterministic, goals)
         response = await call_fn(cfg, messages)
+        # ADR-0332 WP4：用量入账（先于解析 —— 解析失败也有账可对）。会话
+        # 归属经 bind_out_of_band_scope ContextVar（未来工具链调用方绑定）；
+        # 当前无生产调用方绑定 → unattributed 行（session_id="" +
+        # usage_unknown + coverage=unattributed，不编造归属）。
+        try:
+            from app.services.chat.model_runtime.usage_ledger import (
+                current_out_of_band_session,
+                record_out_of_band_call,
+            )
+
+            record_out_of_band_call(
+                session_id=current_out_of_band_session(),
+                caller="whatif_narrative",
+                response=response,
+                model=str(getattr(cfg, "model", "") or ""),
+                requested_model=str(getattr(cfg, "model", "") or ""),
+                unattributed_ok=True,
+            )
+        except Exception:  # noqa: BLE001 — 记账绝不打断 advisor 主流程
+            logger.debug("[whatif] usage record failed", exc_info=True)
         content = response["choices"][0]["message"]["content"]
         advice = _LLMAdvice.model_validate_json(_strip_fences(content))
     except (ValidationError, KeyError, IndexError, ValueError):

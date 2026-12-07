@@ -642,7 +642,16 @@ def resolve_intent_adaptive(
     llm_used = False
     slot_conflict = False
     if use_llm:
-        llm_slots = semantic.extract_slots_with_llm(query)
+        # ADR-0332 WP4：LLM 槽位抽取的会话归属通道 —— bind_out_of_band_scope
+        # ContextVar（decision_assist 同款）在调用前绑定，记录发生在
+        # extract_slots_with_llm 内（同步调用线程，作用域仍在本 with 块内，
+        # 私有线程事件循环不复制 ContextVar 也不影响：入账在外层线程读取）。
+        from app.services.chat.pi_decision_assist_transport import (
+            bind_out_of_band_scope,
+        )
+
+        with bind_out_of_band_scope(session_id or ""):
+            llm_slots = semantic.extract_slots_with_llm(query)
         if llm_slots.degraded_reason:
             semantic.record_degraded(llm_slots.degraded_reason)
         llm_used = llm_slots.degraded_reason == ""

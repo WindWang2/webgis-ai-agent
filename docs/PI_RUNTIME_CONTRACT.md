@@ -519,42 +519,120 @@ unknown/失败不写假值/幂等重放/runtime 三态/扩展能力探测）；
 usage_summary/typed 投影）；
 `tests/integration/test_pi_vendor_contract.py::test_v180_extension_types_declare_append_usage`。
 
-## 17. Provider 层 schema strict 上送与回落（GOAL-20261205-P4，ADR-0328）
+**用量全覆盖与项目级汇总（GOAL-20261206-P5 WP4/WP5，ADR-0332）**：
+
+- **带外 caller 扩容**：`intent_slot_extraction`（GIS 意图 LLM 槽位抽取，
+  归属经 `bind_out_of_band_scope` ContextVar 在
+  `resolve_intent_adaptive` 的 use_llm 分支绑定；记录在其同步调用线程——
+  私有线程事件循环不复制 ContextVar，入账在外层作用域读取）、
+  `whatif_narrative`（prescriptive advisor 的 LLM 叙述层；归属同一
+  ContextVar，由未来工具链调用方绑定）、`spatial_reasoning`（工具面真实
+  LLM 调用；归属经可信 `RuntimeContext`——`ToolRegistry.dispatch` 执行期
+  绑定）。caller 词 ≤27 字符（合成 turn_id 列宽上界）；记录先于解析
+  （解析失败也有账）。
+- **无归属通道（不编造归属）**：`record_out_of_band_call`/
+  `persist_out_of_band_record` 新增 `unattributed_ok`——True 且无会话归属
+  时仍入账：行落 `session_id=""` + `status=usage_unknown` +
+  `usage_json.coverage="unattributed"`；**不进任何会话投影**（session_id
+  不匹配），项目级汇总以 `unattributed_calls` 单列披露。缺省 False 保持
+  既有「无归属诚实跳过」语义（存量 3 caller 零行为变化）。
+- **coverage 闭合词表**（`pi_usage_ledger.COVERAGE_*`，与会话摘要
+  `coverage` 投影共用）：`recorded`（有归属已入账）/ `unattributed`（已
+  尽力入账但无归属）/ `not_included`（未接入：compaction、legacy 主循环）。
+  session_usage_summary 的 `coverage` 字典从 `included`/`not_included`
+  两键改为三态键；三类新 caller 从 `not_included` 的
+  `deferred_auxiliary_calls` 移入 `recorded` 的 host_out_of_band 清单。
+- **项目级汇总**：`GET /api/v1/projects/{project_id}/usage-summary
+  ?window_days=&group_by=session|model|caller`（scope `projects:read`
+  由域规则派生；守卫沿用 `ProjectService.get_project_with_auth`——非本人/
+  非同 org → 404 不泄露存在性）。聚合 = 会话集合经
+  `session_source_policies.project_id`（主键 session_id 桥，**不新增
+  表**）→ 宿主 turn（列聚合全量）+ 带外行（成本/计数列聚合，token 分项
+  有界窗口行求和，超窗 `tokens_truncated` 如实）+ Pi 进程内台账投影
+  （best-effort：仅 LRU 快照在场会话，`pi_side_available_sessions`
+  披露）。响应 `response_model=ProjectUsageSummaryResponse`（token 分项
+  `input/output/cache_read/cache_write/total_tokens` + cost
+  micro-USD + cost_source 闭合四态 + groups[]）。
+- **预算 admission 合流口径（g37 权威升级）**：`budget_admission` 的
+  `cumulative` = 真实 turn + 同会话带外行（usage_json total，有界窗口
+  500 行，超窗在 reason_detail 附注——只低估不高估的保守方向）+ Pi 台账
+  投影（best-effort）；`history_context`/`last_input` 语义不变（只看真实
+  turn）；合流分量 additive 披露键 `cumulative_turns` /
+  `cumulative_out_of_band` / `cumulative_pi_side`（存量消费方零漂移；
+  ADR-0329 D5 的「budget 只算真实 turn」口径由本条替代）。
+- **测试锚点**：`tests/unit/chat/test_usage_coverage_closure.py`（三类
+  caller × 有归属/无归属/幂等重放 + coverage 词表 + turn_runtime 零合成
+  行红线）；`tests/unit/chat/test_project_usage_summary.py`（聚合三维/
+  空项目零值/cost_source 四态/无主行披露/admission 合流 + 旧口径等价）；
+  `tests/unit/test_project_usage_routes.py`（守卫/形状/422）。
+
+## 17. Provider 层 schema strict 上送与回落（GOAL-20261205-P4，ADR-0328；ADR-0332 修订）
 
 扩展侧 `constrainedSampling` opt-in（ADR-0325）之上，provider 层真实
 strict 上送由 `app/services/chat/model_runtime/strict_compat.py` 统一供给
-（两通道同一事实源）：
+（两通道同一事实源）。**ADR-0332（GOAL-20261206-P5）修订**：缺省改为
+按能力表启用，闭合风险由 manifest `strict_upload` 变换安全门结构性收窄，
+vendor 通道补齐 400 单次回落：
 
-- **能力表 + opt-in 开关**：`PROVIDER_STRICT_SUPPORT =
+- **能力表 + 缺省开关（ADR-0332）**：`PROVIDER_STRICT_SUPPORT =
   {"openai-completions": true}`（宿主现存唯一 transport；未知家族保守
-  False）。环境键 `PI_PROVIDER_STRICT_TOOLS`：`=1/true/on` 显式启用（且
-  家族必须在能力表内）；`=0/false/off` 全局 kill-switch；**未设 = 关闭**。
-  为什么缺省不是「声明即启用」：vendor 在 strict 解析通过后发送
-  `makeStrictJsonSchema` **变换后**的 schema——裸 `{"type":"object"}`
-  开放字典投影被无条件闭合为 `required=[] + additionalProperties=false`
-  （wire 面只接受 `{}`）；本仓 manifest 谓词只覆盖拒绝语义，「clean」
-  不蕴含「变换后接受面不缩水」——启用是经后端验证的运维 opt-in 动作。
+  False）。环境键 `PI_PROVIDER_STRICT_TOOLS`：`=0/false/off` 全局
+  kill-switch（压过一切，两通道回退请求体零 `strict` 字段）；`=1/true/on`
+  对能力表内家族显式启用；**未设 = 按能力表缺省**（openai-completions →
+  enabled）。闭合风险（裸 `{"type":"object"}` 被 vendor
+  `makeStrictJsonSchema` 闭合成 `additionalProperties:false` 只接受
+  `{}`，ADR-0328 D6）不再依赖运维验证把关：manifest 新增
+  **`strict_upload = strict_clean ∧ 变换安全`**
+  （`pi_strict_hygiene.transform_unsafe_nodes` 收集裸 object 节点——只
+  披露、不移植变换；`type` 数组单节点不受变换影响），扩展 opt-in 名单从
+  `strict_clean` 收窄为 `strict_upload`（637 clean → 458 eligible，
+  179 个变换不安全工具留在 strict 之外，接受面零缩水）。`strict_clean`
+  语义不变（拒绝谓词卫生度量 = strict_ratio 分子）。
 - **vendor 通道**（strict 工具线上唯一通路）：spawn 期 `models.json`
   provider `compat` 块合并 `{"supportsStrictMode": true}`（`pi_rpc_client`
-  写盘处；关闭时合并空 dict，文件字节面不变）。vendor
-  openai-completions 请求构建期随之为每个工具解析 `strict` 字段：谓词过 →
-  `true`；prefer 降级 → `false`。启用前请求体工具定义**不含** `strict`
-  键（`detectCompat` 默认 false）——前后值以请求体为准，不由配置推断。
+  写盘处；kill-switch 时合并空 dict，文件字节面不变）。vendor
+  openai-completions 请求构建期随之为每个**opt-in 工具**解析 `strict`
+  字段：谓词过且变换安全 → `true`；其余 → 无字段。
 - **direct 通道**（ChatEngine 路径）：`call_llm_with_strict_fallback` 为
   统一发送入口（`execution_engine._call_llm` 接线）——strict_clean 工具
-  注入 `function.strict=true`（registry 静态 schema 不动）。
-- **400 单次回落（direct 通道）**：上游 400 且失败分类为
+  注入 `function.strict=true`（registry 静态 schema 不动；direct 通道发
+  原始 schema、无客户端变换，被强制执行 strict 的上游拒绝 → 下方单次
+  整剥回落）。
+- **400 单次回落（direct 通道，ADR-0328）**：上游 400 且失败分类为
   `invalid_tool_schema` 时，**整请求剥除全部 strict 旗标**重试**恰好
   一次**（direct 通道发送原始 schema，per-tool 剥离会在多 strict 工具
   请求上级联 400；被拒工具名仍从文本提取记入事件归因）；成功记
   `strict_fallback_applied` 进 decision_log（结构化：tool / reason /
-  attempt=2，`recovery_action=strict_fallback_non_strict_retry`）；回落
-  仍失败记 `strict_fallback_exhausted` 并按既有错误通道原样上抛。**不
-  循环、不静默**；非 strict 语义失败不触发回落；vendor 通道 400 语义沿
-  既有 auto_retry 文本分类 → 健康表通道，不引入 turn 级循环。
+  attempt=2 / **channel=direct**，`recovery_action=
+  strict_fallback_non_strict_retry`）；回落仍失败记
+  `strict_fallback_exhausted` 并按既有错误通道原样上抛。**不循环、
+  不静默**；非 strict 语义失败不触发回落。
+- **400 单次回落（vendor 通道，ADR-0332 WP1）**：扩展在
+  `after_provider_response` 观测到 turn 内**首个 400**时，对当前活跃的
+  strict_upload 工具**一次性整剥** constrainedSampling（loader
+  `registerTool` = Map.set 重注册替换 + refreshTools；事件只有
+  `{status, headers}` 无 body/tool 名——整剥是与 direct 通道 P1-1 同款
+  的唯一单次可靠回落语义），进程内即焚。**条件句**（review P2-6 措辞
+  对齐 D1：vendor `retry.ts` 重试词表无 400）：错误文本命中重试词表
+  （网关包裹文如 "provider returned an error"）时，auto_retry 的第二次
+  尝试即无 strict 负载 → 同 turn 内成功；纯 strict 400 vendor 不重试 →
+  本 turn 仍按既有路径失败，剥除态保证**下一 turn** 不复现。剥离动作经
+  stderr 行
+  `[webgis-tools][strict-fallback] tools=<逗号名单>` 上报，宿主
+  `pi_rpc_client.parse_strict_fallback_line`（行尾锚定 + 名字面白名单）
+  解析后经 `strict_compat.record_vendor_strict_fallback` 落 decision_log
+  （`channel="vendor"`、attempt=2——语义为「剥除后的下一次请求构建即
+  非 strict」，无 vendor 重试时即指下一 turn）；**同一 turn 的第二个
+  400 不再回落**
+  ——回落仍失败按既有 auto_retry 文本分类 → 健康表
+  （capability_mismatch，不开冷却）→ 路由降级。宿主不重发 turn（prompt
+  命令在 bridge；引入宿主重试会破坏 attempt 链记账）。
 - **可观测**：pi_doctor surface 域 `provider_strict_upload`
   （enabled / disabled / unavailable——node 或 provider 配置缺席时如实
-  unavailable，不产假值）与 `strict_fallbacks_observed`（进程回落台账
-  计数）；`--json` facts 携带。
-- **边界**：不对未声明支持的家族默认启用；不为凑 strict 删除 schema
-  约束（C20 纪律）；vendor gitlink / build 脚本不动。
+  unavailable，不产假值）、`strict_fallbacks_observed`（direct + vendor
+  两通道回落事件计数）、`strict_upload_eligible` /
+  `strict_upload_optout_transform_unsafe`（变换安全门暴露面披露）；
+  `constrained_sampling_ratio` 分母 = 变换安全资格集（458/458=100%，
+  漂移检测语义不变）；`--json` facts 携带。
+- **边界**：不对未声明支持的家族默认启用；不做多次回落重试；不为凑
+  strict 删除 schema 约束（C20 纪律）；vendor gitlink / build 脚本不动。

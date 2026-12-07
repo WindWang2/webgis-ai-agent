@@ -9,9 +9,9 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 #: 计划/清单/收据的独立版本面（与 MapSpec 文档版本解耦）。
 SCHEMA_VERSION = "temporal_media.v1"
@@ -95,6 +95,19 @@ class _Closed(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=False)
 
 
+#: 观测子集 id 列表的 strict 等价投影（GOAL-20261206-P5 WP3，ADR-0332）：
+#: ``Optional[List[str]]`` 的 pydantic 生成 schema 是 anyOf[数组, null] 结构化
+#: 联合（上游 strict 拒绝）—— ``WithJsonSchema`` 重排为单节点
+#: ``type: ["array","null"]``（``app/tools/strict_schema_types.OptStrListArg``
+#: 同款纪律；本模块不反向依赖 tools 层，就地声明）。``maxItems`` 是 Field
+#: **运行时**约束，投影 dict 同步手抄（P4 D5「替换丢约束」教训）。
+FrameIdsArg = Annotated[
+    Optional[List[str]],
+    WithJsonSchema({"type": ["array", "null"], "items": {"type": "string"},
+                    "maxItems": MAX_FRAME_IDS}),
+]
+
+
 class CapabilitiesArgs(_Closed):
     session_id: str = Field(default="", max_length=128)
     expected_revision: Optional[int] = Field(default=None, ge=0)
@@ -108,7 +121,7 @@ class MediaPlanArgs(_Closed):
     #: 观测子集。frame_ids 优先；否则 from/to 为按真实时间排序的闭区间。
     from_frame_id: Optional[str] = Field(default=None, max_length=64)
     to_frame_id: Optional[str] = Field(default=None, max_length=64)
-    frame_ids: Optional[List[str]] = Field(default=None, max_length=MAX_FRAME_IDS)
+    frame_ids: FrameIdsArg = Field(default=None)
     order: Literal["chronological", "reverse"] = "chronological"
     #: equal = 每个真实观测等时长；proportional = 按真实观测间隔缩放展示。
     timing_policy: Literal["equal", "proportional"] = "equal"

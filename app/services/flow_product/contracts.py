@@ -6,9 +6,9 @@ od_matrix) are rejected as flow weights.
 """
 from __future__ import annotations
 
-from typing import List, Literal, Optional, Tuple
+from typing import Annotated, List, Literal, Optional, Tuple
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, WithJsonSchema, field_validator, model_validator
 
 #: Hard caps — 500k input rows, 5000 output edges / nodes (bounded product).
 MAX_INPUT_ROWS = 500_000
@@ -34,6 +34,26 @@ SUPPORTED_MODES = ["directed", "undirected-total", "net"]
 class FlowProductError(ValueError):
     """Bounded, explicit domain rejection (bad CRS, cost semantics, ID
     coordinate conflicts, empty/unresolvable input, over-cap input)."""
+
+
+# ── strict 等价投影（GOAL-20261206-P5 WP3，ADR-0332）─────────────────────────
+# 与 app/tools/strict_schema_types 同纪律（本模块不反向依赖 tools 层，就地
+# 声明）：WithJsonSchema 只重排 schema 形状，运行时校验语义逐键不变。
+# - ``Optional[Tuple[float, float]]`` 生成 prefixItems 真元组（上游 16 键
+#   不支持词表 + 结构化联合双违规）→ 投影为 ``["array","null"]`` 单节点，
+#   ``minItems/maxItems: 2`` 手抄保元组长度约束（P4 D5「替换丢约束」教训）；
+#   排序（max>min）仍住 _domain_ordered 模型验证器，schema 不撒谎。
+# - ``Optional[List[str]]`` 生成 anyOf[数组, null] 结构化联合 → 单节点投影
+#   （strict_schema_types.OptStrListArg 同款）。
+_OptFloatPairArg = Annotated[
+    Optional[Tuple[float, float]],
+    WithJsonSchema({"type": ["array", "null"], "items": {"type": "number"},
+                    "minItems": 2, "maxItems": 2}),
+]
+_OptStrListArg = Annotated[
+    Optional[List[str]],
+    WithJsonSchema({"type": ["array", "null"], "items": {"type": "string"}}),
+]
 
 
 class FlowProductConfig(BaseModel):
@@ -63,7 +83,7 @@ class FlowProductConfig(BaseModel):
     timezone: str = "UTC"
 
     category_field: Optional[str] = None
-    category_values: Optional[List[str]] = None
+    category_values: _OptStrListArg = None
 
     dimension_fields: List[str] = Field(default_factory=list)
 
@@ -82,8 +102,8 @@ class FlowProductConfig(BaseModel):
     width_min_px: float = 1.0
     width_max_px: float = 8.0
     weight_transform: Literal["linear", "sqrt", "log1p"] = "linear"
-    weight_domain: Optional[Tuple[float, float]] = None
-    palette: Optional[List[str]] = None
+    weight_domain: _OptFloatPairArg = None
+    palette: _OptStrListArg = None
     show_nodes: bool = True
     node_totals_scope: Literal["filtered", "thresholded"] = "filtered"
     product_id: Optional[str] = None

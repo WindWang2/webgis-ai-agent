@@ -209,14 +209,115 @@ def classify_bucket(rejects: dict[str, list[str]]) -> str:
     return "typed_non_strict"
 
 
+# ── GOAL-20261206-P5 WP2（ADR-0332）：变换安全门 ─────────────────────────────
+#
+# vendor ``makeStrictJsonSchema``（v1.8.0 constrained-sampling.ts）对每个
+# ``type === "object"``（**字面量单值**）且无 ``properties`` 的节点无条件
+# ``required = propertyNames([]) + additionalProperties = false``（L97/L127-
+# 128）—— 裸 ``{"type":"object"}`` 节点被闭合为 wire 面只接受 ``{}``
+# （ADR-0328 review P0/D6）。``type`` 为**数组**的节点（``["object","null"]``
+# 等单节点投影）不命中对象闸（``isObjectSchema`` 仅匹配字面量），原样透传
+# —— 变换安全。本谓词只**收集**闭合暴露面、不移植变换（与
+# :func:`strict_reject_nodes` 同纪律），供 manifest 的 ``strict_upload``
+# 门与 pi_doctor 暴露面披露使用：``strict_clean ∧ 变换安全`` 才允许 opt-in
+# constrainedSampling（vendor 通道开启 supportsStrictMode 后被变换的唯一
+# 集合），strict_ratio 卫生度量语义不变（D6/D7 裁定）。
+
+
+def _collect_transform_unsafe(schema: object, path: str, out: list[str]) -> None:
+    here = path or "<root>"
+    if isinstance(schema, bool) or not isinstance(schema, dict):
+        return
+    if schema.get("type") == "object" and "properties" not in schema:
+        out.append(here)
+    any_of = schema.get("anyOf")
+    if isinstance(any_of, list):
+        for i, variant in enumerate(any_of):
+            _collect_transform_unsafe(variant, f"{here}.anyOf[{i}]", out)
+    items = schema.get("items")
+    if isinstance(items, dict):
+        _collect_transform_unsafe(items, f"{here}.items", out)
+    properties = schema.get("properties")
+    if isinstance(properties, dict):
+        for name, sub in properties.items():
+            _collect_transform_unsafe(sub, f"{here}.properties.{name}", out)
+    additional = schema.get("additionalProperties")
+    if isinstance(additional, dict):
+        _collect_transform_unsafe(additional, f"{here}.additionalProperties", out)
+    for key in ("oneOf", "allOf", "prefixItems"):
+        branches = schema.get(key)
+        if isinstance(branches, list):
+            for i, sub in enumerate(branches):
+                _collect_transform_unsafe(sub, f"{here}.{key}[{i}]", out)
+    for key in ("$defs", "definitions"):
+        defs = schema.get(key)
+        if isinstance(defs, dict):
+            for name, sub in defs.items():
+                _collect_transform_unsafe(sub, f"{here}.{key}.{name}", out)
+
+
+def transform_unsafe_nodes(schema: object, path: str = "") -> list[str]:
+    """裸 object 节点（闭合暴露面）的节点路径列表；变换安全 → 空列表。"""
+    out: list[str] = []
+    _collect_transform_unsafe(schema, path, out)
+    return out
+
+
+def strict_upload_eligibility(tools: list[dict[str, Any]]) -> dict[str, Any]:
+    """对谓词全净工具集合做变换安全二分（``strict_upload`` 门的活体口径）。
+
+    返回 ``{"eligible": sorted names, "optout_transform_unsafe": sorted names,
+    "unsafe_nodes": {tool: [node paths]}}``。谓词违规工具不在集合内（它们
+    strict 解析即失败、不经变换 —— resolveJsonSchemaStrictSampling 抛错路径，
+    无闭合风险）。
+    """
+    eligible: list[str] = []
+    optout: list[str] = []
+    unsafe_nodes: dict[str, list[str]] = {}
+    for item in tools:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "?"))
+        try:
+            rejects = strict_reject_nodes(item.get("parameters"))
+        except Exception:  # noqa: BLE001 —— 与 scan_surface_strict 同口径
+            rejects = {"bare": [name], "keyword": [], "other": []}
+        if rejects["bare"] or rejects["keyword"] or rejects["other"]:
+            continue
+        try:
+            nodes = transform_unsafe_nodes(item.get("parameters"))
+        except Exception:  # noqa: BLE001 —— 单工具损坏按不安全处理（保守）
+            nodes = ["<root>"]
+        if nodes:
+            optout.append(name)
+            unsafe_nodes[name] = nodes
+        else:
+            eligible.append(name)
+    return {
+        "eligible": sorted(eligible),
+        "optout_transform_unsafe": sorted(optout),
+        "unsafe_nodes": unsafe_nodes,
+    }
+
+
 def build_strict_tool_manifest() -> dict[str, dict[str, Any]]:
     """逐工具 strict 判定表（``strict-tool-manifest.json`` 的内存形态）。
 
     数据源与 pi_doctor surface 域同源：live registry →
     ``pi_surface_for_spawn`` → dump tools[]，逐工具跑完整谓词。返回
-    ``{tool_name: {"strict_clean": bool, "bucket": str}}``，按工具名排序。
-    **不含** ``webgis_execute``（扩展自注册，不在 dump tools[]；其 schema
-    的 ``arguments`` 为开放对象，本就不参与 opt-in）。
+    ``{tool_name: {"strict_clean": bool, "bucket": str,
+    "strict_upload": bool}}``，按工具名排序。**不含** ``webgis_execute``
+    （扩展自注册，不在 dump tools[]；其 schema 的 ``arguments`` 为开放
+    对象，本就不参与 opt-in）。
+
+    ``strict_upload``（GOAL-20261206-P5 WP2，ADR-0332）= ``strict_clean ∧
+    变换安全``（无裸 ``{"type":"object"}`` 节点）—— 扩展侧 opt-in
+    constrainedSampling 的唯一依据：vendor 通道 ``supportsStrictMode`` 开启
+    后，opt-in 工具会被 ``makeStrictJsonSchema`` **变换**（裸 object 闭合为
+    只接受 ``{}``），不安全者必须留在 opt-in 之外（D6/P0 的结构性清偿）。
+    ``strict_clean`` 语义不变（上游拒绝谓词卫生度量，strict_ratio 分子）。
+    扩展侧消费 ``strict_upload``；旧 manifest（无该键）→ 全部不 opt-in
+    （安全方向），pi_doctor ratio 会如实报漂移。
 
     重依赖 import 全部延迟到函数体内（本模块顶层保持零 app 依赖，测试
     与 pi_doctor 可只 import 谓词本体）。
@@ -229,6 +330,8 @@ def build_strict_tool_manifest() -> dict[str, dict[str, Any]]:
     init_tools(registry)
     surface = pi_surface_for_spawn(registry)
     tools = [t for t in surface.get("tools", []) if isinstance(t, dict)]
+    eligibility = strict_upload_eligibility(tools)
+    eligible = set(eligibility["eligible"])
     manifest: dict[str, dict[str, Any]] = {}
     for item in tools:
         name = str(item.get("name", "?"))
@@ -237,9 +340,11 @@ def build_strict_tool_manifest() -> dict[str, dict[str, Any]]:
         except Exception:  # noqa: BLE001 —— 与 scan_surface_strict 同口径
             rejects = {"bare": [name], "keyword": [], "other": []}
         violating = bool(rejects["bare"] or rejects["keyword"] or rejects["other"])
+        clean = not violating
         manifest[name] = {
-            "strict_clean": not violating,
-            "bucket": "clean" if not violating else classify_bucket(rejects),
+            "strict_clean": clean,
+            "bucket": "clean" if clean else classify_bucket(rejects),
+            "strict_upload": bool(clean and name in eligible),
         }
     return {name: manifest[name] for name in sorted(manifest)}
 
@@ -259,12 +364,18 @@ def dump_strict_tool_manifest(path: str | Path) -> int:
         f"[pi_strict_hygiene] manifest: {len(manifest)} tools -> {out}\n"
     )
     clean = sum(1 for v in manifest.values() if v["strict_clean"])
+    upload = sum(1 for v in manifest.values() if v.get("strict_upload") is True)
     sys.stderr.write(
         f"[pi_strict_hygiene] strict_clean={clean}/{len(manifest)} "
         f"({clean / len(manifest) * 100:.1f}%)\n"
         if manifest
         else "[pi_strict_hygiene] manifest is empty\n"
     )
+    if manifest:
+        sys.stderr.write(
+            f"[pi_strict_hygiene] strict_upload={upload}/{len(manifest)} "
+            f"(clean ∧ transform-safe; optout_transform_unsafe={clean - upload})\n"
+        )
     return 0
 
 

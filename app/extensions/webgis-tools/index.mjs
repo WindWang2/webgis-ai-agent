@@ -266,16 +266,23 @@ export function _resetPinnedTurnToken() {}
 // ADR-0325（GOAL-20261204-P4 WP1）：strict 工具 opt-in 名单。manifest 由
 // 谓词生成器落盘（python -m app.services.chat.pi_strict_hygiene
 // --dump-manifest，与 pi_doctor surface 域共享同一谓词实现，CI 一致性测试
-// 钉住 staleness）；strict_clean=true 的工具在 registerTool 时声明
-// constrainedSampling（json_schema/prefer —— 上游 supportsStrictMode 不可用
-// 时 prefer 静默回到 strict:false，require 会让整请求硬失败）。文件相对
+// 钉住 staleness）。
+// ADR-0332（GOAL-20261206-P5 WP2）：opt-in 依据从 strict_clean 收窄为
+// strict_upload（= strict_clean ∧ 变换安全）。vendor 通道 supportsStrictMode
+// 开启后，opt-in 工具会被 makeStrictJsonSchema **变换**：裸 {"type":"object"}
+// 节点被无条件闭合为 required=[] + additionalProperties=false（wire 面只
+// 接受 {}，接受面缩水）—— 只有生成器判定「变换安全」的工具才允许声明
+// constrainedSampling。strict_ratio 卫生度量语义不变（clean 全集），本名单
+// 只是上送面。缺 strict_upload 键的旧 manifest → 全部不 opt-in（安全方向，
+// pi_doctor ratio 如实报漂移）。json_schema/prefer：上游 supportsStrictMode
+// 不可用时 prefer 静默回到 strict:false，require 会让整请求硬失败。文件相对
 // import.meta.url 解析（jiti 加载语义下与 cwd 无关）；读取失败只降级为
 // 空 Set + 一行告警，绝不 throw —— factory 抛错会被 vendor loader 整体
 // 丢弃扩展（所有 GIS 注册面消失），远重于全部非 strict 发送。
 export function loadStrictCleanSet(path = new URL("./strict-tool-manifest.json", import.meta.url)) {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
-    const names = Object.keys(parsed || {}).filter((name) => parsed[name]?.strict_clean === true);
+    const names = Object.keys(parsed || {}).filter((name) => parsed[name]?.strict_upload === true);
     return new Set(names);
   } catch (err) {
     console.error(`[webgis-tools] strict-tool-manifest unavailable (${typeof path === "string" ? path : path.href}); constrained sampling stays disabled:`, err);
@@ -498,6 +505,74 @@ export default function webgisToolsExtension(pi) {
     applyActiveTools(surface.defaultActive, why);
   };
 
+  // ADR-0332 WP1：strict 400 单次回落（vendor 通道；direct 通道同门语义在
+  // 宿主 strict_compat.call_llm_with_strict_fallback）。状态机与边界见上方
+  // strictUploadBase 头注。事件只有 {status, headers}（无 body/tool 名）——
+  // 归因集合 = 活跃面 ∩ strict_upload 名单 − 已剥除集，与 direct 通道
+  // P1-1「整剥是唯一单次可靠回落语义」裁定一致。
+  // review P2-5：一次性闸在**实际剥除成功后**才置位（候选为空 / API 缺席
+  // 不烧本 turn 回落额度）；400 闸不动（strict schema 拒绝恒为 400）。
+  const maybeEngageStrictFallback = (status) => {
+    if (status !== 400) return; // strict schema 拒绝是 400；其余状态不回落
+    if (strictKillSwitch || strictFallbackEngaged) return;
+    if (typeof pi.getActiveTools !== "function") return;
+    let active = [];
+    try {
+      active = pi.getActiveTools() || [];
+    } catch {
+      return; // API 缺席/未初始化：维持既有失败路径，不发明回落
+    }
+    const candidates = [...new Set(active)]
+      .filter((name) => strictClean.has(name) && !suppressedStrict.has(name)
+        && strictUploadBase.has(name));
+    if (candidates.length === 0) return;
+    let reRegistered = 0;
+    for (const name of candidates) {
+      const base = strictUploadBase.get(name);
+      if (!base) continue;
+      try {
+        pi.registerTool({ ...base });
+        suppressedStrict.add(name);
+        reRegistered += 1;
+      } catch (err) {
+        // 重注册失败（stale ctx 等）：该工具本轮保持 strict，如实继续。
+        console.error(`[webgis-tools] strict fallback re-register failed for ${name}:`, err);
+      }
+    }
+    if (reRegistered === 0) return;
+    strictFallbackEngaged = true; // 一次性：实际剥除后，本轮后续 400 不再触发
+    // 有界上报（名字面白名单，宿主 parse_strict_fallback_line 同词表）。
+    const reported = candidates.slice(0, 12).map((n) => n.replace(/[^A-Za-z0-9_.\-]/g, ""));
+    console.error(
+      `[webgis-tools][strict-fallback] tools=${reported.filter(Boolean).join(",")}`,
+    );
+  };
+
+  // ADR-0332 WP1：vendor 通道 strict 回落状态。语义与 direct 通道同门
+  // （单次回落，不循环）：turn 内首个上游 400 → 活跃 strict 工具集一次性
+  // 整剥 constrainedSampling（loader.registerTool = Map.set，重注册替换 +
+  // refreshTools）。**条件句（D1 裁定，review P2-6 对齐）**：错误文本命中
+  // vendor 重试词表（网关包裹文如 "provider returned an error"）时，
+  // auto_retry 的第二次尝试即无 strict 负载 → 同 turn 内成功；纯 strict
+  // 400（状态词表无 400）vendor 不重试 → 本 turn 仍失败，剥除态保证
+  // **下一 turn** 不复现。第二次失败按既有 auto_retry 分类 → 健康表 →
+  // 路由降级，绝不重挂 strict、绝不二次回落。
+  // - `strictUploadBase`：strict_upload 工具的**无** constrainedSampling
+  //   注册底稿（回落时重注册即「剥旗标」，execute 闭包复用同一桥接管线）；
+  // - `suppressedStrict`：进程内即焚（provider 进程重启即恢复 strict）；
+  // - `strictFallbackEngaged`：每轮 before_agent_start 复位 —— 第二个 400
+  //   不再触发回落（宿主侧 parse_strict_fallback_line → strict_compat
+  //   record_vendor_strict_fallback 记账 channel=vendor）。
+  // kill-switch：PI_PROVIDER_STRICT_TOOLS 显式 0/false/off 时 strict 从未
+  // 上送，回落无意义 → 全跳过。env 未设 = ADR-0332 能力表缺省启用（扩展
+  // 看不到家族面，best-effort：误剥离的代价是进程级 strict 降级、可经
+  // kill-switch/provider 重启恢复，诚实记入 stderr 上报行）。
+  const strictKillSwitch = ["0", "false", "off", "no"]
+    .includes(String(process.env.PI_PROVIDER_STRICT_TOOLS ?? "").trim().toLowerCase());
+  const strictUploadBase = new Map();
+  const suppressedStrict = new Set();
+  let strictFallbackEngaged = false;
+
   for (const tool of nativeTools) {
     if (!tool?.name) continue;
     const toolFingerprint = toolFingerprints.get(tool.name);
@@ -531,11 +606,17 @@ export default function webgisToolsExtension(pi) {
     if (tool.annotations && typeof tool.annotations === "object") {
       registration.annotations = tool.annotations;
     }
-    // ADR-0325：strict_clean 工具 opt-in constrained sampling（json_schema/
-    // prefer）。名单外的工具不设字段 = 线上 strict:false（原语义不变）；
-    // webgis_execute（下方直注册，arguments 为开放对象）不参与 opt-in。
+    // ADR-0325 → ADR-0332：strict_upload 门（= strict_clean ∧ 变换安全，
+    // 见 loadStrictCleanSet 头注）内工具 opt-in constrained sampling
+    // （json_schema/prefer）。名单外工具不设字段 = 线上 strict:false（原
+    // 语义不变）；webgis_execute（下方直注册，arguments 为开放对象）不
+    // 参与 opt-in。
     if (strictClean.has(tool.name)) {
       registration.constrainedSampling = { type: "json_schema", strict: "prefer" };
+      // 回落底稿：同 registration 但**不带** constrainedSampling。
+      const base = { ...registration };
+      delete base.constrainedSampling;
+      strictUploadBase.set(tool.name, base);
     }
     pi.registerTool(registration);
   }
@@ -650,10 +731,13 @@ export default function webgisToolsExtension(pi) {
           Number.isFinite(retryAfter) ? Number(retryAfter) : "-"
         }`,
       );
+      maybeEngageStrictFallback(Number(status));
       return undefined;
     });
 
     pi.on("before_agent_start", async (event) => {
+      // ADR-0332 WP1：每轮复位回落闸（一次性语义按 turn 计，不跨轮继承）。
+      strictFallbackEngaged = false;
       const current = event.systemPrompt || "";
       let rewritten = `${GIS_IDENTITY}\n\n${current}`;
       for (const opening of CODING_ASSISTANT_OPENINGS) {
