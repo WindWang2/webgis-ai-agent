@@ -10,7 +10,12 @@ import { render, screen, act, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComparisonView } from './comparison-view';
 import { useHudStore } from '@/lib/store/useHudStore';
-import { makeMockMaplibreMap } from '../../../test/__mocks__/maplibre-map';
+import {
+  makeMockMaplibreMap,
+  type MockLayerDef,
+  type MockOpenRecord,
+  type MockMaplibreMapShape,
+} from '../../../test/__mocks__/maplibre-map';
 import {
   commitMapSpecDocument,
   getCommittedMapSpec,
@@ -20,11 +25,19 @@ import type { MapRef } from 'react-map-gl/maplibre';
 import type { ExternalPaneState } from '@/lib/map-comparison/external-pane-source';
 import { getComparisonExport } from '@/lib/map/comparison-export-registry';
 
-const rmg = vi.hoisted(() => ({
-  lastProps: null as Record<string, any> | null,
-  propsById: new Map<string, Record<string, any>>(),
-  map: null as any,
-}));
+/** MapMock 透传的 props 面：测试只消费 onLoad 入口。 */
+type MapMockProps = Record<string, unknown> & {
+  id?: string;
+  onLoad?: () => void;
+};
+
+const rmg = vi.hoisted(() => {
+  return {
+    lastProps: null as MapMockProps | null,
+    propsById: new Map<string, MapMockProps>(),
+    map: null as MockMaplibreMapShape | null,
+  };
+});
 const ext = vi.hoisted(() => ({
   state: { status: 'idle' } as ExternalPaneState,
   listeners: new Set<() => void>(),
@@ -32,10 +45,10 @@ const ext = vi.hoisted(() => ({
 
 vi.mock('react-map-gl/maplibre', () => {
   const React = require('react');
-  const MapMock = React.forwardRef(function MapMock(props: any, ref: any) {
+  const MapMock = React.forwardRef(function MapMock(props: MapMockProps, ref: React.Ref<{ getMap: () => typeof rmg.map }>) {
     React.useImperativeHandle(ref, () => ({ getMap: () => rmg.map }), []);
     rmg.lastProps = props;
-    rmg.propsById.set(props.id, props);
+    if (props.id !== undefined) rmg.propsById.set(props.id, props);
     return React.createElement('div', { 'data-testid': 'comparison-map-mock' });
   });
   return { default: MapMock };
@@ -122,7 +135,7 @@ describe('ComparisonView · 候选 pane', () => {
     render(<ComparisonView primaryMapRef={primaryRef} mapStyle={STUB_STYLE} sessionId="sess-1" ownerToken="token" />);
     await loadSecondary();
     await waitFor(() => {
-      const layer = secondary._layers.find((l: any) => l.id === 'schools__pts');
+      const layer = secondary._layers.find((l) => l.id === 'schools__pts');
       expect(layer?.paint?.['circle-color']).toBe('#f00');
     });
     expect(getCommittedMapSpec()).toBe(parentBefore);
@@ -151,13 +164,13 @@ describe('ComparisonView · 候选 pane', () => {
     const { secondary, primaryRef } = harness();
     const view = render(<ComparisonView primaryMapRef={primaryRef} mapStyle={STUB_STYLE} sessionId="sess-1" />);
     await loadSecondary();
-    await waitFor(() => expect(secondary._layers.some((l: any) => l.id === 'schools__pts')).toBe(true));
+    await waitFor(() => expect(secondary._layers.some((l) => l.id === 'schools__pts')).toBe(true));
 
     setExternal(candidateState({ status: 'unavailable', code: 'candidate_not_found', spec: null }));
     await waitFor(() => {
       expect(screen.getByTestId('comparison-pane-status-right')).toHaveAttribute('data-status', 'unavailable');
       expect(screen.getByTestId('comparison-pane-status-right')).toHaveAttribute('data-code', 'candidate_unavailable');
-      expect(secondary._layers.some((l: any) => l.id === 'schools__pts')).toBe(false);
+      expect(secondary._layers.some((l) => l.id === 'schools__pts')).toBe(false);
     });
     view.unmount();
   });
@@ -167,10 +180,10 @@ describe('ComparisonView · 候选 pane', () => {
     const { secondary, primaryRef } = harness();
     render(<ComparisonView primaryMapRef={primaryRef} mapStyle={STUB_STYLE} sessionId="sess-1" ownerToken="token" />);
     await loadSecondary();
-    await waitFor(() => expect(secondary._layers.some((l: any) => l.id === 'schools__pts')).toBe(true));
+    await waitFor(() => expect(secondary._layers.some((l) => l.id === 'schools__pts')).toBe(true));
     setExternal(candidateState({ status: 'loading', spec: null }));
     await waitFor(() => {
-      expect(secondary._layers.some((l: any) => l.id === 'schools__pts')).toBe(false);
+      expect(secondary._layers.some((l) => l.id === 'schools__pts')).toBe(false);
     });
   });
 
@@ -180,7 +193,7 @@ describe('ComparisonView · 候选 pane', () => {
     render(<ComparisonView primaryMapRef={primaryRef} mapStyle={STUB_STYLE} sessionId="sess-1" />);
     await loadSecondary();
     expect(screen.queryByTestId('comparison-pane-status-right')).not.toBeInTheDocument();
-    expect(secondary._calls.addLayer.some((c: any) => c.def.id === 'schools__pts')).toBe(false);
+    expect(secondary._calls.addLayer.some((c) => c.def.id === 'schools__pts')).toBe(false);
   });
 
   it('左窗格候选来源：渲染左覆盖宿主，主图 committed spec 不变', async () => {

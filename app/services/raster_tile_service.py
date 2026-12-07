@@ -120,7 +120,7 @@ class RasterRenderStyle:
 class RasterTileError(RuntimeError):
     """样式瓦片渲染失败（可观测，不用透明 PNG 伪装有效空白地图）。"""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
@@ -770,7 +770,7 @@ class TerrainTileError(ValueError):
     """结构化地形瓦片错误（ADR-0199 fail-closed：错误码供降级链/质量门
     与 HTTP 4xx detail 引用，绝不静默渲染伪地形）。"""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
         self.message = message

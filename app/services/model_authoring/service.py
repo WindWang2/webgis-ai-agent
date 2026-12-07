@@ -32,14 +32,14 @@ _MAX_PARAM_VALUES = 16
 class ModelAuthoringError(Exception):
     """模型域 typed 错误（code 稳定词表；HTTP/Pi 面直接映射）。"""
 
-    def __init__(self, code: str, detail: str = "", extra: Optional[Dict[str, Any]] = None):
+    def __init__(self, code: str, detail: str = "", extra: Optional[dict[str, object]] = None):
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         self.detail = detail
         self.extra = extra or {}
 
 
-def _require_document(draft: Dict[str, Any]) -> ModelDocument:
+def _require_document(draft: dict[str, object]) -> ModelDocument:
     try:
         return ModelDocument.model_validate(draft.get("document") or {})
     except Exception as e:  # noqa: BLE001 — 行内文档损坏按 typed 错误面
@@ -48,8 +48,8 @@ def _require_document(draft: Dict[str, Any]) -> ModelDocument:
 
 
 def validate_param_values(
-    params: List[ModelParamSpec], values: Dict[str, Any],
-) -> Dict[str, Any]:
+    params: List[ModelParamSpec], values: dict[str, object],
+) -> dict[str, object]:
     """参数值裁决（user 提供值 ∪ default；required 缺失 typed 拒绝）。
 
     返回 name → resolved value。纪律与 runtime 参数解析同形（user >
@@ -63,7 +63,7 @@ def validate_param_values(
     if unknown:
         raise ModelAuthoringError(
             "UNKNOWN_PARAM", ",".join(unknown[:8]))
-    resolved: Dict[str, Any] = {}
+    resolved: dict[str, object] = {}
     missing: List[str] = []
     for p in params:
         raw = values.get(p.name, p.default.value if p.default else None)
@@ -142,8 +142,8 @@ def _check_value(p: ModelParamSpec, raw: Any) -> Any:
 
 
 def resolve_node_params(
-    doc: ModelDocument, values: Dict[str, Any],
-) -> Dict[str, Dict[str, Any]]:
+    doc: ModelDocument, values: dict[str, object],
+) -> Dict[str, dict[str, object]]:
     """文档节点参数 + `$param:` 引用 → {wire node_id: effective params}。
 
     语义与 driver 的合并方向一致（node.params ∪ 运行时覆盖）：键是
@@ -151,9 +151,9 @@ def resolve_node_params(
     compile 的 wire 命名同规则）—— driver 以 wire id 查 ``node_params``。
     """
     resolved = validate_param_values(doc.params, values)
-    out: Dict[str, Dict[str, Any]] = {}
+    out: Dict[str, dict[str, object]] = {}
     for node in doc.nodes:
-        effective: Dict[str, Any] = {}
+        effective: dict[str, object] = {}
         for key, bv in node.params.values.items():
             v = bv.value
             if isinstance(v, str) and v.startswith("$param:"):
@@ -220,8 +220,8 @@ class ModelAuthoringService:
 
     async def create_draft(
         self, *, project_id: str, document: ModelDocument, model_slug: str,
-        created_by: str = "", evidence_json: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        created_by: str = "", evidence_json: Optional[dict[str, object]] = None,
+    ) -> dict[str, object]:
         if len(document.nodes) == 0:
             raise ModelAuthoringError(
                 "MODEL_EMPTY", "draft must contain at least one node")
@@ -243,14 +243,14 @@ class ModelAuthoringService:
         )
 
     async def get_draft(self, project_id: str, model_slug: str, *,
-                        include_evidence: bool = False) -> Optional[Dict[str, Any]]:
+                        include_evidence: bool = False) -> Optional[dict[str, object]]:
         return await asyncio.to_thread(
             self.store.get_draft, project_id, model_slug,
             include_evidence=include_evidence)
 
     async def list_drafts(
         self, project_id: str, *, limit: int = 50, offset: int = 0,
-    ) -> List[Dict[str, Any]]:
+    ) -> List[dict[str, object]]:
         return await asyncio.to_thread(
             self.store.list_drafts, project_id, limit=limit, offset=offset)
 
@@ -258,8 +258,8 @@ class ModelAuthoringService:
         self, *, project_id: str, model_slug: str, document: ModelDocument,
         expected_revision: int, name: Optional[str] = None,
         description: Optional[str] = None,
-        evidence_json: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        evidence_json: Optional[dict[str, object]] = None,
+    ) -> dict[str, object]:
         existing = await self.get_draft(project_id, model_slug)
         if existing is not None and existing.get("source_kind") == "successful_trace":
             if document.source.kind != "successful_trace" \
@@ -290,7 +290,7 @@ class ModelAuthoringService:
 
     async def validate_model(
         self, project_id: str, model_slug: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         draft = await self.get_draft(project_id, model_slug)
         if draft is None:
             raise ModelAuthoringError("DRAFT_NOT_FOUND", model_slug)
@@ -331,7 +331,7 @@ class ModelAuthoringService:
         refs = {a.artifact_id for a in artifacts}
         for artifact in artifacts:
             refs.update(artifact.inputs or [])
-        descriptors: Dict[str, Dict[str, Any]] = {}
+        descriptors: Dict[str, dict[str, object]] = {}
         for ref in sorted(refs):
             descriptor = await probe_ref(session_id, ref)
             if isinstance(descriptor, dict):
@@ -378,7 +378,7 @@ class ModelAuthoringService:
     async def preview_trace_promotion(
         self, *, project_id: str, session_id: str, turn_id: str,
         owner_scope: str, user_id: str, name: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """Read-only candidate preview; performs no draft/package/instance write."""
         preview = await self._trace_preview(
             project_id=project_id, session_id=session_id, turn_id=turn_id,
@@ -392,7 +392,7 @@ class ModelAuthoringService:
         owner_scope: str, user_id: str, model_slug: str = "",
         name: str = "", confirm_reuse: bool = False,
         preview_digest: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """Create a CAS draft only after explicit reuse confirmation."""
         from app.services.model_authoring.trace_promotion import (
             _result_ref,
@@ -510,7 +510,7 @@ class ModelAuthoringService:
             wanted.update(a.artifact_id for a in artifacts)
             for artifact in artifacts:
                 wanted.update(artifact.inputs or [])
-        descriptors: Dict[str, Dict[str, Any]] = {}
+        descriptors: Dict[str, dict[str, object]] = {}
         for ref in sorted(wanted):
             descriptor = await probe_ref(session_id, ref)
             if isinstance(descriptor, dict):
@@ -550,7 +550,7 @@ class ModelAuthoringService:
         return registry
 
     async def _verify_source_evidence(
-        self, draft: Dict[str, Any], doc: ModelDocument,
+        self, draft: dict[str, object], doc: ModelDocument,
     ) -> None:
         if draft.get("source_kind") != "successful_trace" \
                 and doc.source.kind != "successful_trace":
@@ -620,7 +620,7 @@ class ModelAuthoringService:
             raise ModelAuthoringError("EVIDENCE_STALE", "capability registry fingerprint changed")
 
     async def _verify_validation_evidence(
-        self, draft: Dict[str, Any], doc: ModelDocument,
+        self, draft: dict[str, object], doc: ModelDocument,
     ) -> None:
         envelope = draft.get("evidence_json")
         validation = envelope.get("validation") if isinstance(envelope, dict) else None
@@ -697,10 +697,10 @@ class ModelAuthoringService:
     async def validate_draft_execution(
         self, *, project_id: str, model_slug: str, owner_scope: str,
         session_id: str, org_id: Optional[str] = None,
-        param_values: Optional[Dict[str, Any]] = None,
+        param_values: Optional[dict[str, object]] = None,
         input_bindings: Optional[Dict[str, str]] = None,
         level: str = "original_replay", deadline_s: float = 60.0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """Run a draft through the existing runtime without publishing it.
 
         The validation package uses a deterministic ``umodel_validation_*`` id,
@@ -774,7 +774,7 @@ class ModelAuthoringService:
             version="0.0.0", project_id=project_id, org_id=org_id,
             allow_validation=True)
         instance_id = instance["instance_id"]
-        bindings: Dict[str, Dict[str, Any]] = {}
+        bindings: Dict[str, dict[str, object]] = {}
         try:
             if input_bindings:
                 from app.services.model_authoring.bindings import BindingError, ModelInstanceBinder
@@ -884,7 +884,7 @@ class ModelAuthoringService:
     async def publish_model(
         self, *, project_id: str, model_slug: str, owner_scope: str,
         org_id: Optional[str] = None, change: str = "minor",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         draft = await self.get_draft(project_id, model_slug, include_evidence=True)
         if draft is None:
             raise ModelAuthoringError("DRAFT_NOT_FOUND", model_slug)
@@ -987,7 +987,7 @@ class ModelAuthoringService:
     async def deprecate_model(
         self, *, model_slug: str, version: str, owner_scope: str,
         project_id: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """弃用已发布版本（D6，GOAL-20261130-01）：published → deprecated。
 
         PackageRegistry 的 PKG_DEPRECATED 词表 #2277 起就绪、无服务入口 ——
@@ -1046,10 +1046,10 @@ class ModelAuthoringService:
     async def instantiate_model(
         self, *, project_id: str, model_slug: str, owner_scope: str,
         session_id: str, org_id: Optional[str] = None, version: str = "",
-        param_values: Optional[Dict[str, Any]] = None,
+        param_values: Optional[dict[str, object]] = None,
         input_bindings: Optional[Dict[str, str]] = None,
         batch_job_id: str = "", batch_child_key: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         draft = await self.get_draft(project_id, model_slug)
         # P3-7：已发布包是不可变事实，草稿删除不废其可实例化性 —— 无草稿
         # 且调用方未要求参数覆盖时按包默认继续（wire params 已烘焙默认值；
@@ -1104,7 +1104,7 @@ class ModelAuthoringService:
             batch_job_id=str(batch_job_id or ""),
             batch_child_key=str(batch_child_key or ""))
         inst_id = inst["instance_id"]
-        bindings: Dict[str, Dict[str, Any]] = {}
+        bindings: Dict[str, dict[str, object]] = {}
         if input_bindings:
             from app.services.model_authoring.bindings import (
                 ModelInstanceBinder,
@@ -1132,9 +1132,9 @@ class ModelAuthoringService:
 
     async def run_model_instance(
         self, *, instance_id: str, owner_scope: str,
-        param_values: Optional[Dict[str, Any]] = None,
+        param_values: Optional[dict[str, object]] = None,
         project_id: str = "", deadline_s: float = 60.0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """运行已实例化的模型（参数覆盖经 node_params 注入既有 driver）。
 
         草稿查找一律以**实例行存储的 project_id** 为准（P1-1：不信任
@@ -1148,7 +1148,7 @@ class ModelAuthoringService:
         # 文档声明 default）：runtime `_node_params` 对非模型包形态的参数
         # 行读 `p.get("value")`（模型包写 default 键），缺省注入 None 会
         # 洗掉 wire 参数的 $param 默认——显式逐节点注入面恒胜出。
-        node_params: Dict[str, Dict[str, Any]] = {}
+        node_params: Dict[str, dict[str, object]] = {}
         values = param_values if param_values is not None else {}
         # 实例归属项目是唯一权威（实例化时写入）；调用方 project_id 仅作
         # 为空缺省的回退且不得覆盖实例归属。
@@ -1184,10 +1184,10 @@ class ModelAuthoringService:
 
     async def list_model_catalog(
         self, *, project_id: str, owner_scope: str, limit: int = 50,
-    ) -> List[Dict[str, Any]]:
+    ) -> List[dict[str, object]]:
         drafts = await asyncio.to_thread(
             self.store.list_drafts, project_id, limit=limit)
-        out: List[Dict[str, Any]] = []
+        out: List[dict[str, object]] = []
         for d in drafts:
             pkg_id = d.get("latest_published_package_id") or ""
             doc = _require_document(d)
@@ -1227,7 +1227,7 @@ class ModelAuthoringService:
                 if compiled is None or any(f.severity == MA.SEVERITY_ERROR for f in findings) \
                         or compiled.package.fingerprint != published_row["fingerprint"]:
                     verified = False
-            entry: Dict[str, Any] = {
+            entry: dict[str, object] = {
                 "model_slug": d["model_slug"],
                 "name": d["name"],
                 "description": d.get("description") or "",
@@ -1262,13 +1262,13 @@ class ModelAuthoringService:
     async def find_reusable_models(
         self, *, project_id: str, owner_scope: str, query: str = "",
         required_roles: Optional[List[str]] = None, limit: int = 20,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """Bounded governed matching over already-published model cards."""
         entries = await self.list_model_catalog(
             project_id=project_id, owner_scope=owner_scope, limit=50)
         q = (query or "").strip().lower()
         roles = {str(r) for r in (required_roles or []) if r}
-        matches: List[Dict[str, Any]] = []
+        matches: List[dict[str, object]] = []
         rejected: List[Dict[str, str]] = []
         for entry in entries:
             if not entry.get("published"):
@@ -1314,7 +1314,7 @@ class ModelAuthoringService:
 
     async def export_model(
         self, project_id: str, model_slug: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         draft = await self.get_draft(project_id, model_slug)
         if draft is None:
             raise ModelAuthoringError("DRAFT_NOT_FOUND", model_slug)
@@ -1324,9 +1324,9 @@ class ModelAuthoringService:
         return await asyncio.to_thread(export_document, doc)
 
     async def import_model(
-        self, *, project_id: str, payload: Dict[str, Any],
+        self, *, project_id: str, payload: dict[str, object],
         model_slug: str, created_by: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         from app.services.model_authoring.export import parse_import_document
 
         doc = await asyncio.to_thread(parse_import_document, payload)

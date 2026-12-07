@@ -61,7 +61,7 @@ def uploads_root() -> Path:
     return root
 
 
-def save_package_upload(actor, filename: str, tmp_path: Path, session_id: Optional[str]) -> Dict[str, Any]:
+def save_package_upload(actor, filename: str, tmp_path: Path, session_id: Optional[str]) -> dict[str, object]:
     """接收一个包文件（服务端已校验扩展名/大小），落盘 + owner sidecar。"""
     name = (filename or "").strip()
     if not name.lower().endswith(pc.PACKAGE_FILENAME_SUFFIX) and not name.lower().endswith(".zip"):
@@ -92,7 +92,7 @@ def save_package_upload(actor, filename: str, tmp_path: Path, session_id: Option
     return meta
 
 
-def resolve_package_upload(package_upload_id: str, actor) -> Tuple[Path, Dict[str, Any]]:
+def resolve_package_upload(package_upload_id: str, actor) -> Tuple[Path, dict[str, object]]:
     """受控上传 ID → (zip path, meta)；owner/org 不符一律拒绝（404 语义）。"""
     if not _UPLOAD_ID_RE.fullmatch(package_upload_id or ""):
         raise pc.PackageError(pc.ERR_IMPORT_SOURCE_INVALID, "上传 ID 形态非法")
@@ -115,7 +115,7 @@ def resolve_package_upload(package_upload_id: str, actor) -> Tuple[Path, Dict[st
 
 # ── inspect / plan（零写入）─────────────────────────────────────────────
 
-def inspect_package(zip_path: Path) -> Dict[str, Any]:
+def inspect_package(zip_path: Path) -> dict[str, object]:
     """静态审读 + manifest schema 门（不落 staging）。"""
     inspection = inspect_zip(zip_path)
     assert inspection.manifest_bytes is not None
@@ -196,7 +196,7 @@ async def submit_import(
     target_name: str = "",
     session_id: Optional[str] = None,
     acknowledged_conflicts: Optional[List[str]] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """提交导入：上传复核 → 静态预检 → 幂等 durable job → 进程内 runner。"""
     zip_path, meta = resolve_package_upload(package_upload_id, actor)
     preview = await asyncio.to_thread(inspect_package, zip_path)
@@ -265,7 +265,7 @@ async def submit_import(
 
 async def _run_import_job(job_id: str, zip_path: Path, actor,
                           target_name: str, session_id: Optional[str],
-                          preview: Dict[str, Any]) -> None:
+                          preview: dict[str, object]) -> None:
     from app.lib.cancellation import CancellationToken, OperationCancelled
     from app.services.jobs import registry as cancellation_registry
     from app.services.jobs.store import DurableJobStore
@@ -718,8 +718,8 @@ def _build_remap_table(manifest: pc.PackageManifest, mapping: ImportMapping,
     return {k: v for k, v in remap.items() if k}
 
 
-def _remap_graph(graph: Dict[str, Any],
-                 remap: Dict[str, str]) -> Tuple[Dict[str, Any], List[Dict[str, str]]]:
+def _remap_graph(graph: dict[str, object],
+                 remap: Dict[str, str]) -> Tuple[dict[str, object], List[Dict[str, str]]]:
     """工作流图内字符串值精确重映射（dataset id / upload 引用）。"""
     edits: List[Dict[str, str]] = []
     if not isinstance(graph, dict):
@@ -744,7 +744,7 @@ def _register_dataset(
     db, project_id: str, manifest: pc.PackageManifest,
     entry: pc.ManifestDataset, staging: Path, actor,
     created_files: List[Path],
-) -> Optional[Tuple[str, Optional[int], Optional[Dict[str, Any]]]]:
+) -> Optional[Tuple[str, Optional[int], Optional[dict[str, object]]]]:
     """embedded 数据集 → UploadRecord 承载 + ProjectDataset 直挂。
 
     为什么不走 ``ProjectService.attach_dataset``：该入口的上传 IDOR 守卫
@@ -795,7 +795,7 @@ def _register_dataset(
     db.flush()
     is_gpkg_member = (payload.member is not None
                       and payload.path == pc.LAYERS_GPKG_PATH)
-    session_pending: Optional[Dict[str, Any]] = None
+    session_pending: Optional[dict[str, object]] = None
     if entry.original_ref.startswith("ref:"):
         session_pending = (
             {"source": f"gpkg:{payload.path}:{payload.member}",
@@ -807,7 +807,7 @@ def _register_dataset(
 def _write_upload_file(
     db, entry: pc.ManifestDataset, staging: Path,
     payload: pc.DatasetPayloadRef, created_files: List[Path],
-) -> Tuple[Optional[int], Optional[Path], Dict[str, Any]]:
+) -> Tuple[Optional[int], Optional[Path], dict[str, object]]:
     """包内载荷 → uploads/<id>/original.<ext> + UploadRecord 行。"""
     from app.models.upload import UploadRecord
 
@@ -874,7 +874,7 @@ def _write_upload_file(
 
 def _gpkg_layer_to_features(gpkg: Path, layer: str,
                             max_features: int = pc.MAX_FEATURES_PER_DATASET
-                            ) -> Optional[List[Dict[str, Any]]]:
+                            ) -> Optional[List[dict[str, object]]]:
     """gpkg 图层 → FeatureCollection features（导入方向；有界）。"""
     import pyogrio
 
@@ -888,7 +888,7 @@ def _gpkg_layer_to_features(gpkg: Path, layer: str,
         logger.warning("[project-exchange] layer %s exceeds cap", layer)
         return None
     geom_col = frame.geometry.name
-    features: List[Dict[str, Any]] = []
+    features: List[dict[str, object]] = []
     from shapely.geometry import mapping
 
     props_df = frame.drop(columns=[geom_col])
@@ -904,10 +904,10 @@ def _gpkg_layer_to_features(gpkg: Path, layer: str,
     return features
 
 
-def _json_safe(props: Dict[str, Any]) -> Dict[str, Any]:
+def _json_safe(props: dict[str, object]) -> dict[str, object]:
     import math
 
-    out: Dict[str, Any] = {}
+    out: dict[str, object] = {}
     for k, v in props.items():
         if v is None or isinstance(v, (str, bool, int, float)):
             if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
@@ -1005,7 +1005,7 @@ def _register_artifact(
     return artifact
 
 
-def _plan_map_raster_rewrite(mapspec: Dict[str, Any],
+def _plan_map_raster_rewrite(mapspec: dict[str, object],
                              has_session: bool) -> List[Dict[str, str]]:
     """MapSpec imageRef → 新会话 ref 重写计划（会话恢复提交后执行）。"""
     if not has_session or not isinstance(mapspec, dict):
@@ -1025,8 +1025,8 @@ def _plan_map_raster_rewrite(mapspec: Dict[str, Any],
     return plan
 
 
-def _apply_map_raster_rewrite(mapspec: Dict[str, Any],
-                              plan: List[Dict[str, str]]) -> Dict[str, Any]:
+def _apply_map_raster_rewrite(mapspec: dict[str, object],
+                              plan: List[Dict[str, str]]) -> dict[str, object]:
     by_key = {p["source_key"]: p for p in plan}
     import copy
 
@@ -1044,17 +1044,17 @@ def _apply_map_raster_rewrite(mapspec: Dict[str, Any],
 async def _restore_session_refs(
     mapping: ImportMapping, manifest: pc.PackageManifest, staging: Path,
     session_id: Optional[str], cancel_check,
-) -> List[Dict[str, Any]]:
+) -> List[dict[str, object]]:
     if not session_id or not mapping.session_writebacks:
         return []
-    results: List[Dict[str, Any]] = []
+    results: List[dict[str, object]] = []
     from app.services.workspace.durability import (
         restore_raster_png, write_back_session_payload,
     )
 
     for item in mapping.session_writebacks[:200]:
         cancel_check()
-        entry: Dict[str, Any] = {
+        entry: dict[str, object] = {
             "ref": item.get("ref") or item.get("new_ref") or "",
             "kind": item.get("kind") or "",
         }
@@ -1090,7 +1090,7 @@ async def _restore_session_refs(
 
 def _find_map_raster_package_path(
     mapping: ImportMapping, manifest: pc.PackageManifest, staging: Path,
-    item: Dict[str, Any],
+    item: dict[str, object],
 ) -> Optional[Path]:
     """地图栅格 → 包内文件（导出侧命名 `<map_lid>-r<idx>.png`；按序匹配）。"""
     map_lid = item.get("map_logical_id") or ""
@@ -1113,7 +1113,7 @@ def _find_map_raster_package_path(
     return None
 
 
-def _load_ref_payload(staging: Path, item: Dict[str, Any]) -> Optional[Any]:
+def _load_ref_payload(staging: Path, item: dict[str, object]) -> Optional[Any]:
     source = item.get("source") or ""
     if source.startswith("gpkg:"):
         _prefix, rel, member = source.split(":", 2)
@@ -1134,7 +1134,7 @@ def _load_ref_payload(staging: Path, item: Dict[str, Any]) -> Optional[Any]:
 
 # ── 状态查询 ─────────────────────────────────────────────────────────────
 
-def get_import_receipt(import_id: str) -> Dict[str, Any]:
+def get_import_receipt(import_id: str) -> dict[str, object]:
     """导入回执（授权由 REST 路由层经项目归属校验后调用）。"""
     if not re.fullmatch(r"imp-[0-9a-f]{16}", import_id or ""):
         raise pc.PackageError(pc.ERR_JOB_NOT_FOUND, "import_id 形态非法")
@@ -1149,7 +1149,7 @@ def get_import_receipt(import_id: str) -> Dict[str, Any]:
     return receipt
 
 
-def get_export_receipt(package_id: str) -> Dict[str, Any]:
+def get_export_receipt(package_id: str) -> dict[str, object]:
     """导出回执（授权由 REST 路由层经项目归属校验后调用）。"""
     from app.services.project_exchange.exporter import package_dir
 
@@ -1232,7 +1232,7 @@ def _safe_staging_path(staging: Path, rel: str) -> Path:
     return resolved
 
 
-def _read_json(path: Path) -> Dict[str, Any]:
+def _read_json(path: Path) -> dict[str, object]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}

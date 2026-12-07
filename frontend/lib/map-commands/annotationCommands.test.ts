@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { makeMockMaplibreMap } from '@/test/__mocks__/maplibre-map';
 import { annotationCommands } from './annotationCommands';
+import type { Map } from 'maplibre-gl';
 import { ensureAnnotationLayers, ANNOTATION_SOURCE_ID } from './annotationHelpers';
 import type { MapCommandContext } from './types';
 
@@ -95,7 +96,7 @@ describe('annotationCommands (ROUND-2: confirmed only when data reached the map)
     // clear_annotations does NOT mount the source itself (unlike add_marker /
     // draw_measurement) — in production the map-action-handler's
     // annotation-refresh effect (ensureAnnotationLayers) already mounted it.
-    ensureAnnotationLayers(map);
+    ensureAnnotationLayers(map as unknown as Map);
     const result = annotationCommands.clear_annotations.run(makeCtx(map));
 
     expect(result).toEqual({ status: 'succeeded', result: { confirmed: true } });

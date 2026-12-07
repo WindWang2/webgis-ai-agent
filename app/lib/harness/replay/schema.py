@@ -90,8 +90,8 @@ class ReplayTrace:
     behavior_digest: str = ""
 
     # ── 序列化 ────────────────────────────────────────────────────────────
-    def to_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {}
+    def to_dict(self) -> dict[str, object]:
+        out: dict[str, object] = {}
         for key in (
             "schema_version", "session_id", "turn_id", "request_id", "run_id",
             "created_at_epoch", "user_input", "normalized_goal",
@@ -111,7 +111,7 @@ class ReplayTrace:
         return out
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ReplayTrace":
+    def from_dict(cls, data: dict[str, object]) -> "ReplayTrace":
         known = {f for f in cls.__dataclass_fields__ if f != "behavior_digest"}  # type: ignore[attr-defined]
         kwargs = {k: v for k, v in data.items() if k in known}
         trace = cls(**kwargs)
@@ -129,14 +129,14 @@ class ReplayTrace:
 # ── 构建（recorder / replayer / tests 共用的唯一入口）────────────────────────
 
 
-def _stage_records(chain_dict: TraceChainRecord, stage_name: str) -> List[Dict[str, Any]]:
+def _stage_records(chain_dict: TraceChainRecord, stage_name: str) -> List[dict[str, object]]:
     return [
         rec for rec in (chain_dict.get("stages") or [])
         if isinstance(rec, dict) and rec.get("stage") == stage_name
     ]
 
 
-def _first_payload(chain_dict: TraceChainRecord, stage_name: str) -> Dict[str, Any]:
+def _first_payload(chain_dict: TraceChainRecord, stage_name: str) -> dict[str, object]:
     for rec in _stage_records(chain_dict, stage_name):
         payload = {k: v for k, v in rec.items()
                    if k not in ("stage", "stage_id", "ts")}
@@ -170,7 +170,7 @@ _CALL_ID_KEYS = ("call_id", "tool_call_id")
 _TOOL_NAME_KEYS = ("tool", "tool_name", "name")
 
 
-def _call_id_of(rec: Dict[str, Any]) -> str:
+def _call_id_of(rec: dict[str, object]) -> str:
     for key in _CALL_ID_KEYS:
         value = rec.get(key)
         if isinstance(value, str) and value:
@@ -178,7 +178,7 @@ def _call_id_of(rec: Dict[str, Any]) -> str:
     return ""
 
 
-def _tool_name_of(rec: Dict[str, Any]) -> str:
+def _tool_name_of(rec: dict[str, object]) -> str:
     for key in _TOOL_NAME_KEYS:
         value = rec.get(key)
         if isinstance(value, str) and value:
@@ -196,7 +196,7 @@ def _tool_calls_from_chain(chain_dict: TraceChainRecord) -> List[RecordedToolCal
     """
     calls: Dict[str, RecordedToolCall] = {}
     order: List[str] = []
-    arg_payloads: List[Tuple[str, Dict[str, Any]]] = []
+    arg_payloads: List[Tuple[str, dict[str, object]]] = []
     for rec in _stage_records(chain_dict, "TOOL_CALLS"):
         call_id = _call_id_of(rec)
         name = _tool_name_of(rec)
@@ -321,12 +321,12 @@ def build_trace(
     session_id: str,
     turn_id: str,
     chain_dict: TraceChainRecord,
-    turn_summary: Optional[Dict[str, Any]] = None,
-    map_product: Optional[Dict[str, Any]] = None,
+    turn_summary: Optional[dict[str, object]] = None,
+    map_product: Optional[dict[str, object]] = None,
     final_text: str = "",
     recording: Optional[RecordingMetadata] = None,
     env: Optional[EnvironmentFingerprint] = None,
-    situation_revision: Optional[Dict[str, Any]] = None,
+    situation_revision: Optional[dict[str, object]] = None,
     request_id: str = "",
     run_id: str = "",
 ) -> ReplayTrace:
@@ -398,7 +398,7 @@ def build_trace(
     artifacts = artifacts if isinstance(artifacts, dict) else {}
     artifacts["count"] = int((summary.get("work") or {}).get("artifacts") or 0)
 
-    verdict: Dict[str, Any] = {}
+    verdict: dict[str, object] = {}
     if isinstance(map_product, dict):
         verdict["map_product"] = sanitize_value(map_product, str_limit=300)
     final_verdict_records = _stage_records(chain_dict, "FINAL_VERDICT")
@@ -415,7 +415,7 @@ def build_trace(
         for e in (raw_usage or [])[:_GOVERNOR_ENTRIES_MAX]
         if isinstance(e, dict)
     ]
-    governor_payload: Optional[Dict[str, Any]] = None
+    governor_payload: Optional[dict[str, object]] = None
     if usage_entries:
         est_total = 0.0
         act_total = 0.0
@@ -524,7 +524,7 @@ def _sanitize_decision_value(value: Any, depth: int = 0) -> Any:
     if depth > 6:
         return digest_payload(value)
     if isinstance(value, dict):
-        out: Dict[str, Any] = {}
+        out: dict[str, object] = {}
         for key, item in list(value.items())[:32]:
             key_str = str(key)[:48]
             if key_str.lower() in FORBIDDEN_VALUE_KEYS:
@@ -549,9 +549,9 @@ def _sanitize_decision_value(value: Any, depth: int = 0) -> Any:
     return bounded_str(value, 192)
 
 
-def _collect_raw_chain_decisions(chain_dict: TraceChainRecord) -> List[Dict[str, Any]]:
+def _collect_raw_chain_decisions(chain_dict: TraceChainRecord) -> List[dict[str, object]]:
     """消毒**前**收集链上原始决策记录（index 走域感知消毒专用通道）。"""
-    raw: List[Dict[str, Any]] = []
+    raw: List[dict[str, object]] = []
     for rec in chain_dict.get("stages") or []:
         if not isinstance(rec, dict):
             continue
@@ -571,8 +571,8 @@ def _collect_raw_chain_decisions(chain_dict: TraceChainRecord) -> List[Dict[str,
     return raw[:_DECISIONS_INDEX_MAX]
 
 
-def _decisions_index_from_raw(raw: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
+def _decisions_index_from_raw(raw: List[dict[str, object]]) -> List[dict[str, object]]:
+    out: List[dict[str, object]] = []
     for d in raw:
         if not d.get("decision_id"):
             continue
@@ -601,7 +601,7 @@ def _decisions_index_from_raw(raw: List[Dict[str, Any]]) -> List[Dict[str, Any]]
     return out
 
 
-def _situation_revision_from_raw(raw_decisions: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _situation_revision_from_raw(raw_decisions: List[dict[str, object]]) -> Optional[dict[str, object]]:
     """首个带 situation 投影的决策 → situation_revision（context 版本位）。
 
     旧链 / 无决策链保持 None —— 诚实缺席，不伪造版本。
@@ -624,7 +624,7 @@ def _user_input_from_chain(chain_dict: TraceChainRecord) -> str:
     return ""
 
 
-def _goal_from(summary: Dict[str, Any], chain_dict: TraceChainRecord) -> str:
+def _goal_from(summary: dict[str, object], chain_dict: TraceChainRecord) -> str:
     for payload in (_first_payload(chain_dict, "PARSED_INTENT"),
                     _first_payload(chain_dict, "TASK_ONTOLOGY")):
         # "task" 是生产规划面的键名（PARSED_INTENT/TASK_ONTOLOGY）。

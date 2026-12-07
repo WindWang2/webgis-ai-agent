@@ -303,7 +303,7 @@ def _classify_delta(delta: float, thr: float) -> str:
     return "significant_degradation"  # 显著退化
 
 
-def _array_window_for_bounds(arr: np.ndarray, arr_bounds, common_bounds):
+def _array_window_for_bounds(arr: np.ndarray, arr_bounds: object, common_bounds: object) -> Optional[tuple]:
     """Row/col slice of `arr` (gridded over `arr_bounds`) covering `common_bounds`.
 
     Returns (row0, col0, row1, col1) or None when the intersection holds no
@@ -325,7 +325,7 @@ def _array_window_for_bounds(arr: np.ndarray, arr_bounds, common_bounds):
     return row0, col0, row1, col1
 
 
-def _window_grid(a: np.ndarray, arr_bounds, win):
+def _window_grid(a: np.ndarray, arr_bounds: object, win: object) -> tuple:
     """(res_x, res_y, west, top) of a windowed array's source grid."""
     w, s, e, n = arr_bounds
     res_x = (e - w) / a.shape[1]
@@ -335,7 +335,7 @@ def _window_grid(a: np.ndarray, arr_bounds, win):
     return res_x, res_y, left, top
 
 
-def _grids_pixel_aligned(a1: np.ndarray, b1, w1, a2: np.ndarray, b2, w2) -> bool:
+def _grids_pixel_aligned(a1: np.ndarray, b1: object, w1: object, a2: np.ndarray, b2: object, w2: object) -> bool:
     """True only when the two common windows share ONE pixel grid (#1002).
 
     Equal window shapes are necessary but not sufficient: shapes can coincide
@@ -396,7 +396,7 @@ def _pixel_change_classification(t1: Dict, t2: Dict, change_threshold: float) ->
             from rasterio.transform import from_origin
             from rasterio.warp import Resampling, reproject
 
-            def _window_transform(arr, bounds, win):
+            def _window_transform(arr: object, bounds: object, win: object) -> object:
                 bw, bs_, be, bn = bounds
                 res_x = (be - bw) / arr.shape[1]
                 res_y = (bn - bs_) / arr.shape[0]
@@ -479,7 +479,7 @@ def _compute_change_indices(
     """顺序执行两次 async 指数计算，复用 worker 的有界循环桥。"""
     svc = SpectralRasterEngine()
 
-    async def compute_both():
+    async def compute_both() -> tuple:
         t1 = await svc.compute_vegetation_index(bbox, t1_from, t1_to, index_type=index_type)
         t2 = await svc.compute_vegetation_index(bbox, t2_from, t2_to, index_type=index_type)
         return t1, t2

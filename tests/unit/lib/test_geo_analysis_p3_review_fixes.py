@@ -442,6 +442,7 @@ def test_remove_thermal_noise_rejects_negative_lut_even_with_nan():
 
 def test_gwr_perfect_fit_emits_null_aic_not_neg_inf(monkeypatch):
     import app.lib.geo_analysis.spatial_regression as sr
+    import app.lib.geo_analysis.gwr as gwr_mod
 
     fc = {"type": "FeatureCollection", "features": [
         {"type": "Feature",
@@ -458,8 +459,8 @@ def test_gwr_perfect_fit_emits_null_aic_not_neg_inf(monkeypatch):
     def _fake_r2(coords, y, x_mat, betas, bandwidth):
         return np.ones(len(y))
 
-    monkeypatch.setattr(sr, "_gwr_local_fit", _fake_fit)
-    monkeypatch.setattr(sr, "_gwr_local_r2", _fake_r2)
+    monkeypatch.setattr(gwr_mod, "_gwr_local_fit", _fake_fit)
+    monkeypatch.setattr(gwr_mod, "_gwr_local_r2", _fake_r2)
     res = sr.gwr_regression_narrated(fc, "y", ["x"], bandwidth=5)
     assert res.success is True
     assert res.data["aic"] is None

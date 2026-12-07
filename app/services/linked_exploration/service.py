@@ -41,11 +41,11 @@ def _count_matching_exact(features, where):
     return n, n is not None
 
 
-def _actor_owner_token(actor: Dict[str, Any]) -> Optional[str]:
+def _actor_owner_token(actor: dict[str, object]) -> Optional[str]:
     return actor.get("owner_token")
 
 
-def _trusted(actor: Dict[str, Any]) -> bool:
+def _trusted(actor: dict[str, object]) -> bool:
     return bool(actor.get("trusted_session_id"))
 
 
@@ -54,8 +54,8 @@ def _trusted(actor: Dict[str, Any]) -> bool:
 async def inspect_source(
     session_id: str,
     ref_id: str,
-    actor: Dict[str, Any],
-) -> Dict[str, Any]:
+    actor: dict[str, object],
+) -> dict[str, object]:
     """冻结源 → 源卡（字段 schema + 类别候选 top 值 + 数值字段 min/max）。
 
     预览样本可以有但必须标 sample：类别候选是**抽样估计**（精确机器值集
@@ -68,18 +68,18 @@ async def inspect_source(
         owner_token=_actor_owner_token(actor), trusted_dispatch=_trusted(actor))
     descriptor = await session_data_manager.get_ref_descriptor(
         session_id, frozen.ref_id)
-    field_schema: Dict[str, Any] = {}
+    field_schema: dict[str, object] = {}
     if isinstance(descriptor, dict):
         raw = descriptor.get("field_schema")
         if isinstance(raw, dict):
             field_schema = raw
 
-    fields_out: List[Dict[str, Any]] = []
+    fields_out: List[dict[str, object]] = []
     sample = frozen.features[:_INSPECT_SAMPLE_ROWS]
     for name in sorted(field_schema.keys()):
         meta = field_schema.get(name) or {}
         ftype = str(meta.get("type") or "unknown")
-        entry: Dict[str, Any] = {
+        entry: dict[str, object] = {
             "name": name,
             "type": ftype,
             "null_count": meta.get("null_count"),
@@ -129,10 +129,10 @@ async def preview_conditions(
     ref_id: str,
     charts: Sequence[contract.ChartSpec],
     conditions: Sequence[Any],
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     *,
     create_handle: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """组合条件求值权威面（facet 口径：每图自排除自身条件，其余保留）。
 
     返回：源锚、组合 where digest、完整匹配计数（全条件口径）、每图两套
@@ -149,7 +149,7 @@ async def preview_conditions(
     match_count, match_exact = await asyncio.to_thread(
         _count_matching_exact, frozen.features, combined)
 
-    charts_out: List[Dict[str, Any]] = []
+    charts_out: List[dict[str, object]] = []
     for chart in charts:
         facet_where = contract.compile_combined_where(
             parsed, exclude_chart_id=chart.chart_id)
@@ -184,7 +184,7 @@ async def preview_conditions(
             session_id, frozen.ref_id, frozen.content_revision,
             {"kind": "where", "where": combined}, frozen.features)
 
-    out: Dict[str, Any] = {
+    out: dict[str, object] = {
         "anchor": frozen.anchor(),
         "conditions_digest": digest,
         "combined_where": combined,
@@ -216,7 +216,7 @@ def _resolve_metric_sources(
     primary_id = contract.plan_primary_binding(plan).source_id
     resolved: List[contract.MetricSpec] = []
     for metric in plan.metrics:
-        updates: Dict[str, Any] = {}
+        updates: dict[str, object] = {}
         if metric.source_id is None:
             updates["source_id"] = primary_id
         if metric.grain_source_id is None and metric.source_id is None:
@@ -228,9 +228,9 @@ def _resolve_metric_sources(
 
 
 def _final_map_filter(
-    own_where: Optional[Dict[str, Any]],
-    propagations: List[Dict[str, Any]],
-) -> Dict[str, Any]:
+    own_where: Optional[dict[str, object]],
+    propagations: List[dict[str, object]],
+) -> dict[str, object]:
     """源的最终地图投影：own where + 可投影的单键对传播 AND 组合。
 
     复合键对传播不编译（AND-in 是行乘积超集）→ 整体拒绝投影并披露，
@@ -275,15 +275,15 @@ def _final_map_filter(
 
 
 def _combine_scope_where_ast(
-    own_where: Optional[Dict[str, Any]],
-    propagations: List[Dict[str, Any]],
-) -> Optional[Dict[str, Any]]:
+    own_where: Optional[dict[str, object]],
+    propagations: List[dict[str, object]],
+) -> Optional[dict[str, object]]:
     """尝试把最终 scope 组合成 AST（供 where-scope handle 与结果表下推）。
 
     传播 in-叶受 FILTER_MAX_VALUES/FILTER_MAX_JSON_BYTES 帽约束 ——
     超帽不可表达 → None（调用方披露 handle 跳过原因，不让结果表拿
     过宽范围冒充最终 scope）。"""
-    terms: List[Dict[str, Any]] = []
+    terms: List[dict[str, object]] = []
     if own_where is not None:
         terms.append(own_where)
     for prop in propagations:
@@ -309,14 +309,14 @@ def _combine_scope_where_ast(
 
 async def preview_plan(
     session_id: str,
-    plan_raw: Optional[Dict[str, Any]],
-    actor: Dict[str, Any],
+    plan_raw: Optional[dict[str, object]],
+    actor: dict[str, object],
     *,
     create_handle: bool = True,
     selection_ref: Optional[str] = None,
     selection_source_id: Optional[str] = None,
     _validated_plan: Optional[contract.ExplorationPlan] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """多源联动预览权威面（v3 主面；v2 单源计划同面兼容）。
 
     ``selection_ref``：选择史指代（``previous`` / ``<epoch_seq>``，来自
@@ -353,7 +353,7 @@ async def preview_plan(
 
     # 0. 选择史指代（"只看刚才选中的那组"）：解析句柄（解析只需账本，
     #    id 字段解析在冻结后做 —— 见下方 step 1.5）
-    selection_claimed: Optional[Dict[str, Any]] = None
+    selection_claimed: Optional[dict[str, object]] = None
     selection_target_sid: Optional[str] = None
     if selection_ref:
         target_sid = selection_source_id or \
@@ -367,13 +367,13 @@ async def preview_plan(
         selection_target_sid = target_sid
 
     # 1. 逐源冻结 + 锚核对（同 ref 去重）
-    frozen_by_ref: Dict[str, Any] = {}
+    frozen_by_ref: dict[str, object] = {}
     for binding in bindings:
         ref_id = binding.anchor.ref_id
         if ref_id not in frozen_by_ref:
             frozen_by_ref[ref_id] = await freeze_source_typed(
                 session_id, ref_id, owner_token=owner, trusted_dispatch=trusted)
-    drift: List[Dict[str, Any]] = []
+    drift: List[dict[str, object]] = []
     for binding in bindings:
         frozen = frozen_by_ref[binding.anchor.ref_id]
         if (frozen.content_revision != binding.anchor.content_revision
@@ -400,7 +400,7 @@ async def preview_plan(
         b.source_id: frozen_by_ref[b.anchor.ref_id].features for b in bindings
     }
     # 1.5 选择史 ids → 目标源 id 字段条件（冻结后才能解析 id 字段链）
-    selection_disclosure: Optional[Dict[str, Any]] = None
+    selection_disclosure: Optional[dict[str, object]] = None
     if selection_claimed is not None and selection_target_sid is not None:
         target_features = features_by_source[selection_target_sid]
         id_field = _resolve_id_field(target_features)
@@ -459,7 +459,7 @@ async def preview_plan(
     # 同步函数走 to_thread（250k 行内联会拖住事件循环，多租户面排队）。
     def _evaluate_propagation():
         matching: Dict[str, List[Any]] = {}
-        prop_disclosures: Dict[str, List[Dict[str, Any]]] = {
+        prop_disclosures: Dict[str, List[dict[str, object]]] = {
             b.source_id: [] for b in bindings
         }
         incoming_preds: Dict[str, List[Any]] = {b.source_id: [] for b in bindings}
@@ -524,7 +524,7 @@ async def preview_plan(
     matching, prop_disclosures = await asyncio.to_thread(_evaluate_propagation)
 
     # 3. per-source 权威面
-    per_source: Dict[str, Dict[str, Any]] = {}
+    per_source: Dict[str, dict[str, object]] = {}
     for binding in bindings:
         sid = binding.source_id
         frozen = frozen_by_ref[binding.anchor.ref_id]
@@ -537,7 +537,7 @@ async def preview_plan(
                                 for p in active_props)
         scope_ast = None if empty_propagation else \
             _combine_scope_where_ast(own, props)
-        entry: Dict[str, Any] = {
+        entry: dict[str, object] = {
             "source_id": sid,
             "role": binding.role,
             "granularity_note": binding.granularity_note,
@@ -580,7 +580,7 @@ async def preview_plan(
         per_source[sid] = entry
 
     # 4. 图表 facet/full（图表源最终匹配行 + facet 只排除自身条件）
-    charts_out: List[Dict[str, Any]] = []
+    charts_out: List[dict[str, object]] = []
     for chart in plan.charts:
         sid = contract.resolve_chart_source_id(plan, chart)
         rows = matching.get(sid, [])
@@ -610,7 +610,7 @@ async def preview_plan(
         })
 
     # 5. 指标（联动范围过滤后的行集）
-    metrics_out: List[Dict[str, Any]] = []
+    metrics_out: List[dict[str, object]] = []
     links_by_id = {lk.link_id: lk for lk in plan.links}
     for metric in _resolve_metric_sources(plan):
         metrics_out.append(await asyncio.to_thread(
@@ -635,7 +635,7 @@ async def preview_plan(
     return out
 
 
-async def _resolve_selection_ref(session_id: str, selection_ref: str) -> Dict[str, Any]:
+async def _resolve_selection_ref(session_id: str, selection_ref: str) -> dict[str, object]:
     """选择史句柄解析（gis_situation selection_history；不可解析 →
     typed 拒绝 + 最小澄清，绝不随机挑一代）。基础设施读失败 ≠ 史空：
     区分为 5xx（review B-P3：误报"史空"会引导用户无谓重选）。"""
@@ -687,14 +687,14 @@ _DRILL_COND_PREFIX = "drill-cond-"
 
 async def drill_plan(
     session_id: str,
-    plan_raw: Dict[str, Any],
-    actor: Dict[str, Any],
+    plan_raw: dict[str, object],
+    actor: dict[str, object],
     *,
     source_id: str,
     direction: str,
     parent_value: Any = None,
     create_handle: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """按源声明的层级做一次显式钻取/上卷，并重放权威 preview。
 
     - 层级只来自计划内 ``SourceBinding.hierarchy`` 声明（parent_field）；
@@ -820,8 +820,8 @@ async def drill_plan(
 
 # ─── 命名视图：持久化 CRUD + 锚校验 ──────────────────────────────────────
 
-def _row_to_view(row: Any, *, include_plan: bool = True) -> Dict[str, Any]:
-    out: Dict[str, Any] = {
+def _row_to_view(row: Any, *, include_plan: bool = True) -> dict[str, object]:
+    out: dict[str, object] = {
         "view_id": row.id,
         "title": row.title,
         "status": row.status,
@@ -840,7 +840,7 @@ def _row_to_view(row: Any, *, include_plan: bool = True) -> Dict[str, Any]:
     return out
 
 
-def _validate_plan_payload(plan_raw: Dict[str, Any]) -> contract.ExplorationPlan:
+def _validate_plan_payload(plan_raw: dict[str, object]) -> contract.ExplorationPlan:
     try:
         return contract.ExplorationPlan.model_validate(plan_raw)
     except Exception as e:
@@ -868,14 +868,14 @@ def _plan_charts(plan: contract.ExplorationPlan) -> List[contract.ChartSpec]:
 async def _freeze_plan_sources(
     session_id: str,
     plan: contract.ExplorationPlan,
-    actor: Dict[str, Any],
-) -> Dict[str, Any]:
+    actor: dict[str, object],
+) -> dict[str, object]:
     """逐源冻结（同 ref 去重）并核对计划锚；返回 {ref_id: frozen}。
     任一源锚漂移 → STALE_SOURCE（detail 列出全部漂移源）。"""
     owner = _actor_owner_token(actor)
     trusted = _trusted(actor)
-    frozen_by_ref: Dict[str, Any] = {}
-    drift: List[Dict[str, Any]] = []
+    frozen_by_ref: dict[str, object] = {}
+    drift: List[dict[str, object]] = []
     for binding in contract.plan_source_bindings(plan):
         ref_id = binding.anchor.ref_id
         if ref_id in frozen_by_ref:
@@ -909,12 +909,12 @@ async def _freeze_plan_sources(
 
 async def save_view(
     session_id: str,
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     *,
     title: str,
-    plan_raw: Dict[str, Any],
+    plan_raw: dict[str, object],
     project_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """保存命名视图：逐源重新冻结核对锚（每个源都必须仍同代）。"""
     plan = _validate_plan_payload(plan_raw)
     if not title or len(title) > 200:
@@ -960,10 +960,10 @@ async def save_view(
 
 async def list_views(
     session_id: str,
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     *,
     include_archived: bool = False,
-) -> List[Dict[str, Any]]:
+) -> List[dict[str, object]]:
     def _query() -> List[Any]:
         from sqlalchemy import select as sa_select
         from app.core.database import SessionLocal
@@ -983,8 +983,8 @@ async def list_views(
 async def get_view(
     view_id: str,
     session_id: str,
-    actor: Dict[str, Any],
-) -> Dict[str, Any]:
+    actor: dict[str, object],
+) -> dict[str, object]:
     row = await _owned_view(view_id, session_id)
     return _row_to_view(row)
 
@@ -1012,13 +1012,13 @@ async def _owned_view(view_id: str, session_id: str) -> Any:
 async def update_view(
     view_id: str,
     session_id: str,
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     *,
     title: Optional[str],
-    plan_raw: Optional[Dict[str, Any]],
+    plan_raw: Optional[dict[str, object]],
     status: Optional[str],
     expected_revision: int,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """CAS 修改（E25：并发作者 → stale_view_revision，不盲覆盖）。"""
     if status is not None and status not in ("draft", "archived"):
         raise LinkedExplorationError(
@@ -1080,10 +1080,10 @@ async def update_view(
 async def delete_view(
     view_id: str,
     session_id: str,
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     *,
     expected_revision: int,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     row = await _owned_view(view_id, session_id)
 
     def _delete() -> bool:
@@ -1114,10 +1114,10 @@ async def delete_view(
 async def open_view(
     view_id: str,
     session_id: str,
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     *,
     revalidate: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """重开命名视图：逐源按 pinned 锚校验当前源。
 
     - 全部源锚匹配 → ``state=ready``，返回计划 + 重新预览的完整统计
@@ -1127,7 +1127,7 @@ async def open_view(
     """
     row = await _owned_view(view_id, session_id)
     plan = _validate_plan_payload(row.plan)
-    out: Dict[str, Any] = {
+    out: dict[str, object] = {
         "view": _row_to_view(row),
         "plan": row.plan,
     }
@@ -1136,8 +1136,8 @@ async def open_view(
     bindings = contract.plan_source_bindings(plan)
     owner = _actor_owner_token(actor)
     trusted = _trusted(actor)
-    drift: List[Dict[str, Any]] = []
-    frozen_by_ref: Dict[str, Any] = {}
+    drift: List[dict[str, object]] = []
+    frozen_by_ref: dict[str, object] = {}
     for binding in bindings:
         ref_id = binding.anchor.ref_id
         if ref_id in frozen_by_ref:
@@ -1214,7 +1214,7 @@ async def open_view(
     return out
 
 
-def _bounded_preview(preview: Dict[str, Any]) -> Dict[str, Any]:
+def _bounded_preview(preview: dict[str, object]) -> dict[str, object]:
     """preview 的有界投影（入行 ≤8KB；完整统计由前端实时 preview 获取）。"""
     charts_brief = []
     for c in preview.get("charts", []):
@@ -1278,10 +1278,10 @@ def _bounded_preview(preview: Dict[str, Any]) -> Dict[str, Any]:
 async def apply_view_to_mapspec(
     view_id: str,
     session_id: str,
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     *,
     expected_revision: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """把视图图表组件写入 committed MapSpec（upsert；分步失败回滚）。
 
     组件 options 携带 viewId/chartId/field/kind/aggregation/layerId —— 渲染

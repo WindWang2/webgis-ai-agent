@@ -493,19 +493,22 @@ def test_migrated_schema_matches_models(tmp_path):
         try:
             with engine.connect() as conn:
                 extension_tables = _extension_owned_table_names(conn)
+                # pg_indexes 查询必须在同一个 with 块内执行——此前放在块外，
+                # conn 已被 with 关闭，PG 分支必然 ResourceClosedError
+                # （#2362 上抬迁移水位时引入，CI DB Migration Gate 现场复现）。
+                from sqlalchemy import text as _text
+
+                raw_index_names = {}
+                for tbl, idx_name in conn.execute(_text(
+                    "SELECT tablename, indexname FROM pg_indexes "
+                    "WHERE schemaname = current_schema()"
+                )):
+                    raw_index_names.setdefault(tbl, set()).add(idx_name)
             migrated_tables = (
                 set(insp.get_table_names())
                 - EXCLUDED_MIGRATED_TABLES
                 - extension_tables
             )
-            from sqlalchemy import text as _text
-
-            raw_index_names = {}
-            for tbl, idx_name in conn.execute(_text(
-                "SELECT tablename, indexname FROM pg_indexes "
-                "WHERE schemaname = current_schema()"
-            )):
-                raw_index_names.setdefault(tbl, set()).add(idx_name)
             columns_of = lambda t: {c["name"] for c in insp.get_columns(t)}  # noqa: E731
             index_cols_of = lambda t: {tuple(c["column_names"]) for c in insp.get_indexes(t)}  # noqa: E731
             checks_of = lambda t: {  # noqa: E731

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports --
  * Vitest hoisted mock factories require internal requires for module-level variables.
  */
+import type { Map as MaplibreMap } from 'maplibre-gl';
 import React from 'react';
 import { render, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -326,7 +327,7 @@ describe('Deterministic Work-Count Performance Evidence (Scenarios A - J)', () =
     }
 
     const map = freshInstrumentedMap();
-    const rt = new MapSpecRuntime(map);
+    const rt = new MapSpecRuntime(map as unknown as MaplibreMap);
     const spec = hudStateToMapSpec({
       layers,
       processLayers: {},
@@ -397,7 +398,7 @@ describe('Deterministic Work-Count Performance Evidence (Scenarios A - J)', () =
   it('Scenario E: Layer Opacity Continuous Drag (20 updates)', async () => {
     const layer = makeVectorLayer('layer-1', 'Layer 1');
     const map = freshInstrumentedMap();
-    const rt = new MapSpecRuntime(map);
+    const rt = new MapSpecRuntime(map as unknown as MaplibreMap);
 
     let currentLayer = layer;
     let spec = hudStateToMapSpec({ layers: [currentLayer], processLayers: {}, activeFilters: {}, is3D: false });
@@ -426,7 +427,7 @@ describe('Deterministic Work-Count Performance Evidence (Scenarios A - J)', () =
   it('Scenario F: Filter Continuous Update (20 updates)', async () => {
     const layer = makeVectorLayer('layer-1', 'Layer 1');
     const map = freshInstrumentedMap();
-    const rt = new MapSpecRuntime(map);
+    const rt = new MapSpecRuntime(map as unknown as MaplibreMap);
 
     let spec = hudStateToMapSpec({ layers: [layer], processLayers: {}, activeFilters: {}, is3D: false });
     await rt.reconcileAsync(spec);
@@ -487,7 +488,7 @@ describe('Deterministic Work-Count Performance Evidence (Scenarios A - J)', () =
   it('Scenario H: Basemap Switch Style Invalidation & Re-Apply', async () => {
     const layer = makeVectorLayer('layer-1', 'Layer 1');
     const map = freshInstrumentedMap();
-    const rt = new MapSpecRuntime(map);
+    const rt = new MapSpecRuntime(map as unknown as MaplibreMap);
 
     const spec = hudStateToMapSpec({ layers: [layer], processLayers: {}, activeFilters: {}, is3D: false });
     await rt.reconcileAsync(spec);
@@ -508,7 +509,7 @@ describe('Deterministic Work-Count Performance Evidence (Scenarios A - J)', () =
   it('Scenario I: Session Switch Clean Reconcile & State Isolation', async () => {
     const layer = makeVectorLayer('layer-1', 'Layer 1');
     const map = freshInstrumentedMap();
-    const rt = new MapSpecRuntime(map);
+    const rt = new MapSpecRuntime(map as unknown as MaplibreMap);
 
     const spec = hudStateToMapSpec({ layers: [layer], processLayers: {}, activeFilters: {}, is3D: false });
     await rt.reconcileAsync(spec);
@@ -519,7 +520,7 @@ describe('Deterministic Work-Count Performance Evidence (Scenarios A - J)', () =
 
     // Fresh session runtime
     const map2 = freshInstrumentedMap();
-    const rt2 = new MapSpecRuntime(map2);
+    const rt2 = new MapSpecRuntime(map2 as unknown as MaplibreMap);
     await rt2.reconcileAsync(spec);
     expect(rt2.getAppliedSpec()).toBeTruthy();
     rt2.dispose();
@@ -529,7 +530,7 @@ describe('Deterministic Work-Count Performance Evidence (Scenarios A - J)', () =
   it('Scenario J: Cartographic Repair Reconcile Idempotency', async () => {
     const layer = makeVectorLayer('layer-1', 'Layer 1');
     const map = freshInstrumentedMap();
-    const rt = new MapSpecRuntime(map);
+    const rt = new MapSpecRuntime(map as unknown as MaplibreMap);
 
     const spec1 = hudStateToMapSpec({ layers: [layer], processLayers: {}, activeFilters: {}, is3D: false });
     await rt.reconcileAsync(spec1);

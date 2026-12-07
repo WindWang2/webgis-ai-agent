@@ -168,7 +168,7 @@ describe('navigation', () => {
     });
 
     it('should traverse GeometryCollection (top level and as Feature.geometry)', () => {
-      const top: any = {
+      const top: GeoJSON.Geometry = {
         type: 'GeometryCollection',
         geometries: [
           { type: 'Point', coordinates: [10, 20] },
@@ -177,11 +177,12 @@ describe('navigation', () => {
       };
       expect(calculateBBox(top)).toEqual([10, 5, 40, 20]);
 
-      const wrapped: any = {
+      const wrapped: GeoJSON.FeatureCollection = {
         type: 'FeatureCollection',
         features: [
           {
             type: 'Feature',
+            properties: {},
             geometry: {
               type: 'GeometryCollection',
               geometries: [
@@ -198,13 +199,15 @@ describe('navigation', () => {
     it('recomputes after in-place mutation (no stale identity-keyed cache)', () => {
       // 旧实现以对象身份 WeakMap 缓存 bbox 且无失效机制 —— 同一对象原地
       // 变更 coordinates 后再次调用返回陈旧范围。
-      const geojson: any = {
+      const geojson: GeoJSON.Feature = {
         type: 'Feature',
+        properties: {},
         geometry: { type: 'Point', coordinates: [10, 10] },
       };
       expect(calculateBBox(geojson)).toEqual([10, 10, 10, 10]);
-      geojson.geometry.coordinates[0] = 50;
-      geojson.geometry.coordinates[1] = 60;
+      const pointGeometry = geojson.geometry as GeoJSON.Point;
+      pointGeometry.coordinates[0] = 50;
+      pointGeometry.coordinates[1] = 60;
       expect(calculateBBox(geojson)).toEqual([50, 60, 50, 60]);
     });
   });

@@ -36,7 +36,8 @@ import math
 import threading
 import time
 from collections import OrderedDict
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from collections.abc import Iterator
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.services.feature_pages import FEATURE_ID_KEYS
 from app.services.singleflight import SingleFlight
@@ -125,7 +126,7 @@ _AREA_EPS = 1.0
 _MAX_WEBMERCATOR_LAT = 85.05112878
 
 
-def _finite_pair(lon, lat) -> bool:
+def _finite_pair(lon: float, lat: float) -> bool:
     """True iff both coordinates are present and finite (drops NaN/Inf inputs)."""
     try:
         return math.isfinite(float(lon)) and math.isfinite(float(lat))
@@ -219,7 +220,7 @@ def _project(lon: float, lat: float, z: int) -> Tuple[float, float]:
     return x, y
 
 
-def _transform_z0(coords):
+def _transform_z0(coords: object) -> object:
     """Vectorized _project(..., z=0) for shapely.transform (y-down world px).
 
     Latitude is clamped to the Web-Mercator valid range (see ``_project``); a
@@ -288,7 +289,7 @@ def _encode_feature(
 # ─── geometry helpers ───────────────────────────────────────────────────────
 
 
-def _geometry_parts(gtype: str, coords) -> List[Tuple[str, Optional[str], List[Tuple[float, float]]]]:
+def _geometry_parts(gtype: str, coords: object) -> List[Tuple[str, Optional[str], List[Tuple[float, float]]]]:
     """Split GeoJSON coordinates into (kind, role, lonlat_points) parts.
 
     kind: "point" | "line" | "ring"; role: "exterior"/"hole" for rings, else None.
@@ -327,7 +328,7 @@ def _geometry_parts(gtype: str, coords) -> List[Tuple[str, Optional[str], List[T
 # back into [−180, 180). Non-crossing input is returned unchanged.
 
 
-def _ring_crosses_am(pts) -> bool:
+def _ring_crosses_am(pts: Sequence[Sequence[float]]) -> bool:
     """True if a closed ring wraps the antimeridian (closing edge included).
 
     ``pts`` may or may not repeat the first vertex as the last; the closing
@@ -339,14 +340,14 @@ def _ring_crosses_am(pts) -> bool:
     return any(abs(b[0] - a[0]) > 180.0 for a, b in pairs)
 
 
-def _polyline_crosses_am(pts) -> bool:
+def _polyline_crosses_am(pts: Sequence[Sequence[float]]) -> bool:
     """True if an open polyline has any AM-wrapping edge."""
     return len(pts) >= 2 and any(
         abs(b[0] - a[0]) > 180.0 for a, b in zip(pts, pts[1:])
     )
 
 
-def _unwrap_along(pts, closed: bool):
+def _unwrap_along(pts: Sequence[Sequence[float]], closed: bool) -> List[Tuple[float, float]]:
     """Longitude-unwrap a point list along its walk: each vertex's lon is
     snapped to the 360°-shift nearest its predecessor's unwrapped lon, making
     edges continuous. Returns None when a closed walk does not return to its
@@ -365,7 +366,7 @@ def _unwrap_along(pts, closed: bool):
     return unwrapped
 
 
-def _rewrap(seg):
+def _rewrap(seg: Sequence[Sequence[float]]) -> List[Tuple[float, float]]:
     """Shift a split piece's longitudes back into [−180, 180).
 
     A split piece spans at most ~180°, so the 360°-band that brings the
@@ -383,7 +384,7 @@ def _rewrap(seg):
     return [(lon - shift, lat) for lon, lat in seg]
 
 
-def _split_line(coords):
+def _split_line(coords: Sequence[Sequence[float]]) -> List[List[Tuple[float, float]]]:
     """Split a LineString crossing the antimeridian into non-crossing pieces."""
     pts = [tuple(c) for c in coords]
     if len(pts) < 2:
@@ -413,7 +414,7 @@ def _split_line(coords):
     return out or [coords]
 
 
-def _split_ring(ring):
+def _split_ring(ring: Sequence[Sequence[float]]) -> List[List[Tuple[float, float]]]:
     """Split a closed ring crossing the antimeridian into closed sub-rings.
 
     The ring is cut at the ±180 meridian crossings; each sub-ring is the arc
@@ -459,7 +460,7 @@ def _split_ring(ring):
     return subs or [ring]
 
 
-def _split_polygon(coords):
+def _split_polygon(coords: Sequence[Sequence[Sequence[float]]]) -> List[List[List[Tuple[float, float]]]]:
     """Split a Polygon (exterior + holes) crossing the antimeridian into
     Polygon coordinate lists. Hole pieces are attributed to the exterior piece
     on the same side of the meridian (their median longitude matches)."""
@@ -468,14 +469,14 @@ def _split_polygon(coords):
     if len(ext_pieces) == 1 and not hole_pieces:
         return [coords]
 
-    def _side(seg) -> str:
+    def _side(seg: Sequence[Sequence[float]]) -> str:
         med = sorted(p[0] for p in seg)[len(seg) // 2]
         return "e" if med > 0 else "w"
 
-    def _median_lon(seg) -> float:
+    def _median_lon(seg: Sequence[Sequence[float]]) -> float:
         return sorted(p[0] for p in seg)[len(seg) // 2]
 
-    def _assign(hole):
+    def _assign(hole: Sequence[Sequence[float]]) -> Optional[List[Tuple[float, float]]]:
         side = _side(hole)
         candidates = [e for e in ext_pieces if _side(e) == side]
         if not candidates:
@@ -491,7 +492,7 @@ def _split_polygon(coords):
     return polys or [coords]
 
 
-def _antimeridian_pieces(gtype, coords):
+def _antimeridian_pieces(gtype: str, coords: object) -> List[Tuple[str, object]]:
     """Split an AM-crossing geometry into (piece_gtype, piece_coords) pieces.
 
     Polygon/MultiPolygon pieces are emitted as ``Polygon`` and
@@ -522,7 +523,7 @@ def _antimeridian_pieces(gtype, coords):
     return [(gtype, coords)]
 
 
-def _crosses_antimeridian(gtype, coords) -> bool:
+def _crosses_antimeridian(gtype: str, coords: object) -> bool:
     """True if any ring/line of the geometry wraps the antimeridian."""
     if gtype not in _IS_LINE and gtype not in _IS_POLY:
         return False
@@ -535,7 +536,7 @@ def _crosses_antimeridian(gtype, coords) -> bool:
     return False
 
 
-def _shapely_geom_from_coords(gtype: str, coords) -> Optional[Any]:
+def _shapely_geom_from_coords(gtype: str, coords: object) -> Optional[Any]:
     """Build a shapely geometry (lon/lat space) from GeoJSON coordinates."""
     try:
         if gtype == "Point":
@@ -604,7 +605,7 @@ def _shoelace(pts: List[Tuple[float, float]]) -> float:
     return 0.5 * s
 
 
-def _normalize_ring(coords) -> Optional[List[Tuple[float, float]]]:
+def _normalize_ring(coords: Sequence[Sequence[float]]) -> Optional[List[Tuple[float, float]]]:
     """Ensure the ring is closed and consecutive duplicates are dropped."""
     if len(coords) < 3:
         return None
@@ -631,7 +632,7 @@ def _orient_ring(ring: List[Tuple[float, float]], exterior: bool) -> List[Tuple[
     return ring
 
 
-def _quantize_ring(ring, factor: int, tile_x: int, tile_y: int) -> Optional[List[Tuple[int, int]]]:
+def _quantize_ring(ring: Sequence[Sequence[float]], factor: int, tile_x: int, tile_y: int) -> Optional[List[Tuple[int, int]]]:
     """Quantize a closed z0-px ring to extent coords; None if degenerate."""
     pts = []
     for zx, zy in ring[:-1]:  # drop the closing duplicate
@@ -646,7 +647,7 @@ def _quantize_ring(ring, factor: int, tile_x: int, tile_y: int) -> Optional[List
     return pts
 
 
-def _quantize_line(coords, factor: int, tile_x: int, tile_y: int) -> List[Tuple[int, int]]:
+def _quantize_line(coords: Sequence[Sequence[float]], factor: int, tile_x: int, tile_y: int) -> List[Tuple[int, int]]:
     pts = []
     for zx, zy in coords:
         ex, ey = _to_extent(zx, zy, factor, tile_x, tile_y)
@@ -656,7 +657,7 @@ def _quantize_line(coords, factor: int, tile_x: int, tile_y: int) -> List[Tuple[
     return pts
 
 
-def _emit_line_commands(out: bytearray, q, cursor_x: int, cursor_y: int) -> Tuple[int, int]:
+def _emit_line_commands(out: bytearray, q: Sequence[Sequence[int]], cursor_x: int, cursor_y: int) -> Tuple[int, int]:
     """MoveTo(1) + LineTo(n-1) with cursor delta encoding.
 
     MVT command integer = (count << 3) | command_id.
@@ -673,7 +674,7 @@ def _emit_line_commands(out: bytearray, q, cursor_x: int, cursor_y: int) -> Tupl
     return cursor_x, cursor_y
 
 
-def _emit_ring_commands(out: bytearray, q, cursor_x: int, cursor_y: int) -> Tuple[int, int]:
+def _emit_ring_commands(out: bytearray, q: Sequence[Sequence[int]], cursor_x: int, cursor_y: int) -> Tuple[int, int]:
     """MoveTo(1) + LineTo(n-1) + ClosePath; cursor returns to the ring start."""
     cursor_x, cursor_y = _emit_line_commands(out, q, cursor_x, cursor_y)
     out += _varint((1 << 3) | _CLOSEPATH)
@@ -683,7 +684,7 @@ def _emit_ring_commands(out: bytearray, q, cursor_x: int, cursor_y: int) -> Tupl
 # ─── clipping (pure-python fallback when shapely is unavailable) ────────────
 
 
-def _edge_intersect(a, b, v: float, axis: int):
+def _edge_intersect(a: Sequence[float], b: Sequence[float], v: float, axis: int) -> Sequence[float]:
     da, db = a[axis], b[axis]
     if da == db:
         return b
@@ -691,7 +692,7 @@ def _edge_intersect(a, b, v: float, axis: int):
     return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
 
 
-def _clip_polygon_rect(pts, x0: float, y0: float, x1: float, y1: float):
+def _clip_polygon_rect(pts: Sequence[Sequence[float]], x0: float, y0: float, x1: float, y1: float) -> List[Tuple[float, float]]:
     """Sutherland–Hodgman clip of a ring against the (convex) rect."""
     if len(pts) < 3:
         return []
@@ -720,7 +721,7 @@ def _clip_polygon_rect(pts, x0: float, y0: float, x1: float, y1: float):
     return cur
 
 
-def _clip_segment_lb(a, b, x0: float, y0: float, x1: float, y1: float):
+def _clip_segment_lb(a: Sequence[float], b: Sequence[float], x0: float, y0: float, x1: float, y1: float) -> Optional[Tuple[float, float]]:
     """Liang–Barsky: clip segment a→b to the rect; None if fully outside."""
     ax, ay = a
     bx, by = b
@@ -748,11 +749,11 @@ def _clip_segment_lb(a, b, x0: float, y0: float, x1: float, y1: float):
     return (ax + t0 * dx, ay + t0 * dy), (ax + t1 * dx, ay + t1 * dy)
 
 
-def _same_point(a, b, eps: float = 1e-9) -> bool:
+def _same_point(a: Sequence[float], b: Sequence[float], eps: float = 1e-9) -> bool:
     return abs(a[0] - b[0]) <= eps and abs(a[1] - b[1]) <= eps
 
 
-def _clip_polyline_lb(pts, x0: float, y0: float, x1: float, y1: float):
+def _clip_polyline_lb(pts: Sequence[Sequence[float]], x0: float, y0: float, x1: float, y1: float) -> List[List[Tuple[float, float]]]:
     """Clip a polyline to the rect; returns a list of clipped polylines."""
     if len(pts) < 2:
         return []
@@ -817,7 +818,7 @@ def _encode_points(points: Iterable[Tuple[float, float]], z: int, x: int, y: int
     return bytes(out) if wrote else None
 
 
-def _encode_parts(parts, is_poly: bool, z: int, x: int, y: int) -> Optional[bytes]:
+def _encode_parts(parts: Sequence[Tuple[str, Optional[str], object]], is_poly: bool, z: int, x: int, y: int) -> Optional[bytes]:
     """Encode line/ring parts given in z0 world pixels into MVT commands."""
     out = bytearray()
     cursor_x = 0
@@ -848,7 +849,7 @@ def _encode_parts(parts, is_poly: bool, z: int, x: int, y: int) -> Optional[byte
     return bytes(out) if wrote else None
 
 
-def _shapely_parts(geom):
+def _shapely_parts(geom: object) -> Iterator[Tuple[str, Optional[str], List[Sequence[float]]]]:
     """Yield (kind, role, coords) from a clipped shapely geometry (z0 px)."""
     gt = geom.geom_type
     if gt == "LineString":
@@ -870,7 +871,7 @@ def _shapely_parts(geom):
             yield from _shapely_parts(g)
 
 
-def _simplify_and_project(gtype: str, geom_lonlat, geom_z0, z: int):
+def _simplify_and_project(gtype: str, geom_lonlat: object, geom_z0: object, z: int) -> object:
     """Return the z0 world-px geometry to clip, reusing cached projections.
 
     The geometry construction and (for high zoom) the z0 projection are the
@@ -912,7 +913,7 @@ def _simplify_and_project(gtype: str, geom_lonlat, geom_z0, z: int):
     return simplified if not is_poly or simplified.is_valid else projected
 
 
-def _clip_and_encode(geom, is_poly: bool, z: int, x: int, y: int) -> Optional[bytes]:
+def _clip_and_encode(geom: object, is_poly: bool, z: int, x: int, y: int) -> Optional[bytes]:
     """Clip a z0 geometry to the tile rect and encode it; None if nothing inside."""
     if geom is None:
         return None
@@ -922,7 +923,7 @@ def _clip_and_encode(geom, is_poly: bool, z: int, x: int, y: int) -> Optional[by
     return _encode_parts(_shapely_parts(clipped), is_poly, z, x, y)
 
 
-def _encode_line_polygon_shapely(gtype: str, coords, z: int, x: int, y: int) -> Optional[bytes]:
+def _encode_line_polygon_shapely(gtype: str, coords: object, z: int, x: int, y: int) -> Optional[bytes]:
     """Line/Polygon encode from raw GeoJSON coords (no index to reuse from).
 
     Constructs the lon/lat shapely geometry and lets ``_simplify_and_project``
@@ -935,7 +936,7 @@ def _encode_line_polygon_shapely(gtype: str, coords, z: int, x: int, y: int) -> 
 
 
 def _encode_line_polygon_from_geoms(
-    gtype: str, geom_lonlat, geom_z0, z: int, x: int, y: int
+    gtype: str, geom_lonlat: object, geom_z0: object, z: int, x: int, y: int
 ) -> Optional[bytes]:
     """Line/Polygon encode reusing a feature's pre-built shapely geometries.
 
@@ -948,7 +949,7 @@ def _encode_line_polygon_from_geoms(
     return _clip_and_encode(geom, gtype in _IS_POLY, z, x, y)
 
 
-def _encode_line_polygon_pure(gtype: str, coords, z: int, x: int, y: int) -> Optional[bytes]:
+def _encode_line_polygon_pure(gtype: str, coords: object, z: int, x: int, y: int) -> Optional[bytes]:
     """Line/Polygon encode without shapely: pure-python clipping, no simplify."""
     parts = _geometry_parts(gtype, coords)
     rect = _tile_rect_z0(z, x, y)
@@ -986,7 +987,7 @@ def _encode_line_polygon_pure(gtype: str, coords, z: int, x: int, y: int) -> Opt
     return bytes(out) if wrote else None
 
 
-def _encode_line_polygon_piece(gtype, coords, z: int, x: int, y: int) -> Optional[bytes]:
+def _encode_line_polygon_piece(gtype: str, coords: object, z: int, x: int, y: int) -> Optional[bytes]:
     """Encode one line/polygon piece via the shapely or pure-python path."""
     if _SHAPELY:
         try:
@@ -996,7 +997,7 @@ def _encode_line_polygon_piece(gtype, coords, z: int, x: int, y: int) -> Optiona
     return _encode_line_polygon_pure(gtype, coords, z, x, y)
 
 
-def _encode_geometry_pieces(gtype: str, coords, z: int, x: int, y: int) -> List[bytes]:
+def _encode_geometry_pieces(gtype: str, coords: object, z: int, x: int, y: int) -> List[bytes]:
     """Encode one feature geometry into one or more MVT geometry byte groups.
 
     Issue #598: AM-crossing lines/polygons are split at the antimeridian
@@ -1036,7 +1037,7 @@ class TileFeatureBudgetExceeded(ValueError):
 # ─── public encode API ──────────────────────────────────────────────────────
 
 
-def extract_features(data) -> List[dict]:
+def extract_features(data: object) -> List[dict]:
     """Extract GeoJSON feature dicts from ref-data shapes.
 
     Accepts a bare FeatureCollection, {"geojson": FC} or
@@ -1056,7 +1057,7 @@ def extract_features(data) -> List[dict]:
     ]
 
 
-def _to_feature_dicts(features_data) -> List[dict]:
+def _to_feature_dicts(features_data: object) -> List[dict]:
     """Normalize encode_tile input into a list of GeoJSON feature dicts."""
     if isinstance(features_data, dict):
         fc = features_data.get("geojson", features_data)
@@ -1157,7 +1158,7 @@ def _assemble_mvt(records: List[Tuple[int, bytes, Dict[str, Any]]]) -> bytes:
     return bytes(tile)
 
 
-def encode_tile(features_data, z: int, x: int, y: int, natural_indices=None) -> bytes:
+def encode_tile(features_data: object, z: int, x: int, y: int, natural_indices: object=None) -> bytes:
     """Encode features into a raw (uncompressed) MVT tile for (z, x, y).
 
     ``features_data`` may be a list of GeoJSON feature dicts, a bare
@@ -1316,8 +1317,8 @@ class SpatialIndexEntry:
         "tree", "bounds", "estimated_bytes", "id_index", "natural_indices", "source_features",
     )
 
-    def __init__(self, key, features, geoms, geoms_lonlat, crosses_am, tree, bounds,
-                 estimated_bytes: int = 0, natural_indices=None, source_features=None) -> None:
+    def __init__(self, key: Tuple[str, str], features: List[dict], geoms: object, geoms_lonlat: object, crosses_am: List[bool], tree: object, bounds: object,
+                 estimated_bytes: int = 0, natural_indices: object=None, source_features: object=None) -> None:
         self.natural_indices = list(range(len(features))) if natural_indices is None else natural_indices
         self.source_features = features if source_features is None else source_features
         self.key = key
@@ -1355,7 +1356,7 @@ class SpatialIndexEntry:
         """
         return [self.features[i] for i in self._candidate_indices(z, x, y)]
 
-    def query_candidates(self, z: int, x: int, y: int):
+    def query_candidates(self, z: int, x: int, y: int) -> List[Tuple[dict, object, object, bool]]:
         """Prepared ``(feature, geom_lonlat, geom_z0, crosses_am)`` for each
         bbox-hit candidate.
 
@@ -1367,7 +1368,7 @@ class SpatialIndexEntry:
             for i in self._candidate_indices(z, x, y)
         ]
 
-    def query_candidates_indexed(self, z: int, x: int, y: int):
+    def query_candidates_indexed(self, z: int, x: int, y: int) -> List[Tuple[int, Tuple[dict, object, object, bool]]]:
         """同 ``query_candidates``，但携带 (natural_index, tuple) —— 瓦片编码
         需要自然索引推导位置 id（MVT field 1，仅无链内 id 的要素）。"""
         return [
@@ -1387,7 +1388,7 @@ class SpatialIndexEntry:
         return self.id_index
 
 
-def _pure_bounds(gtype: str, coords) -> Optional[Tuple[float, float, float, float]]:
+def _pure_bounds(gtype: str, coords: object) -> Optional[Tuple[float, float, float, float]]:
     """Bbox in z0 world px computed without shapely; None for bad coords."""
     parts = _geometry_parts(gtype, coords)
     minx = miny = math.inf
@@ -1415,7 +1416,7 @@ def _pure_bounds(gtype: str, coords) -> Optional[Tuple[float, float, float, floa
     return (minx, miny, maxx, maxy)
 
 
-def build_spatial_index_entry(key, data) -> SpatialIndexEntry:
+def build_spatial_index_entry(key: Tuple[str, str], data: object) -> SpatialIndexEntry:
     """Build a spatial index entry for (session_id, ref_id) from raw ref data.
 
     Each kept feature's lon/lat shapely geometry and its z0 projection are
@@ -1575,17 +1576,17 @@ class SpatialIndexCache:
         with self._lock:
             return len(self._entries)
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[SpatialIndexEntry]:
         """Snapshot iteration over the cached entries (read-only introspection)."""
         with self._lock:
             return iter(list(self._entries.values()))
 
-    def keys(self):
+    def keys(self) -> List[Tuple[str, str]]:
         """Snapshot of the cache keys (read-only introspection)."""
         with self._lock:
             return list(self._entries.keys())
 
-    def get(self, key) -> Optional[SpatialIndexEntry]:
+    def get(self, key: object) -> Optional[SpatialIndexEntry]:
         with self._lock:
             entry = self._entries.get(key)
             if entry is None:
@@ -1593,7 +1594,7 @@ class SpatialIndexCache:
             self._entries.move_to_end(key)
             return entry
 
-    def get_or_build(self, key, build_fn) -> SpatialIndexEntry:
+    def get_or_build(self, key: Tuple[str, str], build_fn: object) -> SpatialIndexEntry:
         with self._lock:
             entry = self._entries.get(key)
             if entry is not None:
@@ -1753,7 +1754,7 @@ class TileLRUCache:
         with self._lock:
             return len(self._cache)
 
-    def get(self, key) -> Optional[bytes]:
+    def get(self, key: object) -> Optional[bytes]:
         with self._lock:
             value = self._cache.get(key)
             if value is None:
@@ -1769,10 +1770,10 @@ class TileLRUCache:
         with self._lock:
             return (self._global_gen, self._epochs.get((session_id, ref_id), 0))
 
-    def put(self, key, value: bytes) -> None:
+    def put(self, key: object, value: bytes) -> None:
         self.put_if_current(key, value, self.get_epoch(key[0], key[1]))
 
-    def put_if_current(self, key, value: bytes, expected_epoch: int) -> bool:
+    def put_if_current(self, key: object, value: bytes, expected_epoch: int) -> bool:
         """Insert only while (session_id, ref_id) is still at ``expected_epoch``.
 
         P1-1: a build/encode that raced with an overwrite/rollback must not
@@ -1870,7 +1871,7 @@ class SingleFlightManager:
         with self._lock:
             return len(self._inflight)
 
-    async def run(self, key, coro_factory) -> Any:
+    async def run(self, key: object, coro_factory: object) -> Any:
         """Run a coroutine once per key; concurrent same-key callers await it.
 
         ``coro_factory`` is a zero-arg callable returning a coroutine (or a

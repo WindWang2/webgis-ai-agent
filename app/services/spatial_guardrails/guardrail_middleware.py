@@ -119,7 +119,7 @@ class _ScanState:
         ))
 
 
-def _is_number(v) -> bool:
+def _is_number(v: object) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
@@ -137,7 +137,7 @@ class SpatialGuardrails:
     # ------------------------------------------------------------------
     # 公共入口
     # ------------------------------------------------------------------
-    def check_tool_args(self, tool_name: str, args, *, network_fetch: bool = False) -> GuardrailVerdict:
+    def check_tool_args(self, tool_name: str, args: object, *, network_fetch: bool = False) -> GuardrailVerdict:
         """工具参数全层校验（L1–L4）。BLOCK → 调用方拒绝执行工具；
         AUTO_FLIP → 参数已就地纠偏（verdict.mutated=True）。"""
         t0 = time.perf_counter()
@@ -163,7 +163,7 @@ class SpatialGuardrails:
         self._finalize(verdict, state, t0)
         return verdict
 
-    def check_geojson(self, obj, *, location: str = "$") -> GuardrailVerdict:
+    def check_geojson(self, obj: object, *, location: str = "$") -> GuardrailVerdict:
         """GeoJSON 对象全层校验。"""
         t0 = time.perf_counter()
         verdict = GuardrailVerdict()
@@ -186,7 +186,7 @@ class SpatialGuardrails:
         self._finalize(verdict, state, t0)
         return verdict
 
-    def check_intent(self, intent):
+    def check_intent(self, intent: object) -> tuple[object, GuardrailVerdict]:
         """MapSpec 意图锁前校验：返回 (可能被纠偏的 intent, verdict)。
 
         BLOCK → 调用方（apply_mutation）返回错误 MapSpecResult，不占锁；
@@ -217,7 +217,7 @@ class SpatialGuardrails:
     # ------------------------------------------------------------------
     # 意图分发（鸭子类型，避免对 lifecycle_engine 的反向依赖）
     # ------------------------------------------------------------------
-    def _scan_intent(self, intent, state: _ScanState):
+    def _scan_intent(self, intent: object, state: _ScanState) -> None:
         cls_name = type(intent).__name__
         if cls_name == "SetViewIntent":
             center = getattr(intent, "center", None)
@@ -252,7 +252,7 @@ class SpatialGuardrails:
     # ------------------------------------------------------------------
     # 递归扫描
     # ------------------------------------------------------------------
-    def _scan_value(self, value, path: str, state: _ScanState, *, facility) -> None:
+    def _scan_value(self, value: object, path: str, state: _ScanState, *, facility: object) -> None:
         if isinstance(value, dict):
             geo_type = value.get("type")
             if isinstance(geo_type, str) and geo_type in _GEOJSON_TYPES:
@@ -284,14 +284,14 @@ class SpatialGuardrails:
             for i, item in enumerate(value):
                 self._scan_value(item, f"{path}[{i}]", state, facility=facility)
 
-    def _detect_facility(self, value: dict, inherited) -> str | None:
+    def _detect_facility(self, value: dict, inherited: object) -> str | None:
         for key in _FACILITY_KEYS:
             v = value.get(key)
             if isinstance(v, str) and v.lower() in _ALL_FACILITY_KINDS:
                 return v.lower()
         return inherited
 
-    def _scan_geojson(self, geo, path: str, state: _ScanState, *, facility) -> None:
+    def _scan_geojson(self, geo: object, path: str, state: _ScanState, *, facility: object) -> None:
         if not isinstance(geo, dict):
             return
         geo_type = geo.get("type")
@@ -344,7 +344,7 @@ class SpatialGuardrails:
     # ------------------------------------------------------------------
     # 单项校验
     # ------------------------------------------------------------------
-    def _check_admin_code(self, raw, path: str, state: _ScanState, *, strict: bool = True) -> None:
+    def _check_admin_code(self, raw: object, path: str, state: _ScanState, *, strict: bool = True) -> None:
         if isinstance(raw, bool) or not isinstance(raw, (str, int)):
             return
         code = str(raw).strip()
@@ -393,8 +393,8 @@ class SpatialGuardrails:
             if exc.issue.code == CODE_BBOX_AREA_BUDGET_EXCEEDED:
                 return
 
-    def _check_pair_in_container(self, container, key, path: str,
-                                 state: _ScanState, *, facility,
+    def _check_pair_in_container(self, container: object, key: object, path: str,
+                                 state: _ScanState, *, facility: object,
                                  allow_extra_z: bool = False) -> None:
         """container[key]（或 container 本身，见 _check_lnglat_dict）上的
         点坐标全层校验：L1 值域 → 倒置检测/AUTO_FLIP → L2/L3 海陆常识。"""
@@ -499,7 +499,7 @@ class SpatialGuardrails:
         b_lng_ok = abs(b) <= 180.0 and abs(a) <= 90.0
         return a_lng_ok or b_lng_ok
 
-    def _facility_zone_checks(self, lng: float, lat: float, facility,
+    def _facility_zone_checks(self, lng: float, lat: float, facility: object,
                               location: str, state: _ScanState) -> None:
         try:
             issues = self._validate_point(lng, lat, facility, location)
@@ -508,8 +508,8 @@ class SpatialGuardrails:
             return
         state.issues.extend(issues)
 
-    def _validate_point(self, lng: float, lat: float, facility,
-                        location: str = "$"):
+    def _validate_point(self, lng: float, lat: float, facility: object,
+                        location: str = "$") -> list:
         from app.services.spatial_guardrails.landmask_validator import (
             validate_facility_point,
         )
@@ -521,8 +521,8 @@ class SpatialGuardrails:
             location=location,
         )
 
-    def _check_linestring(self, line, path: str, state: _ScanState, *,
-                          facility) -> None:
+    def _check_linestring(self, line: object, path: str, state: _ScanState, *,
+                          facility: object) -> None:
         if not isinstance(line, list) or len(line) < 2:
             return
         bad = [c for c in line if not (isinstance(c, (list, tuple)) and len(c) >= 2
@@ -545,7 +545,7 @@ class SpatialGuardrails:
             return
         self._sample_zone_checks(line, path, state, facility=facility)
 
-    def _check_polygon(self, rings, path: str, state: _ScanState, *, facility) -> None:
+    def _check_polygon(self, rings: object, path: str, state: _ScanState, *, facility: object) -> None:
         if not isinstance(rings, list) or not rings:
             return
         try:
@@ -567,15 +567,15 @@ class SpatialGuardrails:
             facility=facility,
         )
 
-    def _scan_vertex_list(self, coords, path: str, state: _ScanState, *,
-                          facility, treat_all_ocean_as_block: bool = False) -> None:
+    def _scan_vertex_list(self, coords: object, path: str, state: _ScanState, *,
+                          facility: object, treat_all_ocean_as_block: bool = False) -> None:
         if not isinstance(coords, list):
             return
         self._sample_zone_checks(coords, path, state, facility=facility,
                                  treat_all_ocean_as_block=treat_all_ocean_as_block)
 
-    def _sample_zone_checks(self, vertices, path: str, state: _ScanState, *,
-                            facility, treat_all_ocean_as_block: bool = False) -> None:
+    def _sample_zone_checks(self, vertices: object, path: str, state: _ScanState, *,
+                            facility: object, treat_all_ocean_as_block: bool = False) -> None:
         """线/面要素的顶点抽样海陆判定：已知陆上设施全部顶点落在确信
         开阔水域 → BLOCK；部分落水 → 警示。"""
         pts = [

@@ -48,6 +48,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import logging
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
     from app.tools.registry import ToolRegistry
 
@@ -717,7 +720,7 @@ def _probe_models_json_warning(entry: str, extension: Path, td_path: Path) -> tu
             proc.kill()
             proc.wait(timeout=3)
         except Exception:  # noqa: BLE001
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     warning_lines = [ln for ln in lines if "models.json error" in ln]
     if warning_lines:
         return True, "warning visible on stderr", warning_lines[:3]

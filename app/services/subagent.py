@@ -262,7 +262,7 @@ class SubagentDispatcher:
         "(c) 给主代理的建议下一步。"
     )
 
-    def __init__(self, registry: ToolRegistry, parent_session_id: str):
+    def __init__(self, registry: ToolRegistry, parent_session_id: str) -> None:
         if not parent_session_id:
             raise ValueError("SubagentDispatcher 需要有效的 parent_session_id")
         self.registry = registry
@@ -775,7 +775,7 @@ class SubagentDispatcher:
             否则子代理轮次直接 AttributeError 崩溃。
             """
 
-            def __init__(self, schemas: list[dict]):
+            def __init__(self, schemas: list[dict]) -> None:
                 self._schemas = schemas
 
             def select_schemas(

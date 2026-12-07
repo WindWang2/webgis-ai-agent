@@ -91,7 +91,7 @@ describe('parseMessageContent', () => {
 
     // Find CodeBlock components
     const codeBlocks = result.filter(
-      (el: any) => el?.props?.code
+      (el) => (el as { props?: { code?: unknown } } | undefined)?.props?.code
     );
     expect(codeBlocks.length).toBe(2);
   });
@@ -126,7 +126,7 @@ describe('parseMessageContent', () => {
     const content = 'Streaming output:\n```python\nprint(1)';
     const result = parseMessageContent(content);
 
-    const codeBlocks = result.filter((el: any) => el?.props?.code !== undefined);
+    const codeBlocks = result.filter((el) => (el as { props?: { code?: unknown } } | undefined)?.props?.code !== undefined);
     expect(codeBlocks.length).toBe(1);
     expect((codeBlocks[0] as any).props.language).toBe('python');
     expect((codeBlocks[0] as any).props.code).toBe('print(1)');
@@ -140,7 +140,7 @@ describe('parseMessageContent', () => {
     const content = '```sql\nSELECT 1;\n```\nDone.';
     const result = parseMessageContent(content);
 
-    const codeBlocks = result.filter((el: any) => el?.props?.code !== undefined);
+    const codeBlocks = result.filter((el) => (el as { props?: { code?: unknown } } | undefined)?.props?.code !== undefined);
     expect(codeBlocks.length).toBe(1);
     const { container } = render(<>{result}</>);
     expect(container).toHaveTextContent('Done.');

@@ -29,6 +29,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import logging
+logger = logging.getLogger(__name__)
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
@@ -318,13 +321,13 @@ def _read_vendor_metadata(vendor_dir: Path, sha: str) -> dict[str, str]:
             meta["node_engine"] = str((root_pkg.get("engines") or {}).get("node") or "unknown")
             meta["typescript"] = str((root_pkg.get("devDependencies") or {}).get("typescript") or "unknown")
         except ValueError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     if raw_coding:
         try:
             ca_pkg = json.loads(raw_coding.decode("utf-8"))
             meta["coding_agent_version"] = str(ca_pkg.get("version") or "unknown")
         except ValueError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     return meta
 
 
@@ -536,7 +539,7 @@ def _superproject_pin_and_floor(vendor_dir: Path) -> tuple[str, str]:
 
         floor = PI_MIN_VENDOR_TAG
     except Exception:  # noqa: BLE001
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     return pin, floor
 
 

@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import type { Mock } from 'vitest';
 /**
  * Coverage meta-test for the shared MapLibre mock — issue #404 acceptance
  * criterion.
@@ -22,7 +23,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeMockMaplibreMap } from './__mocks__/maplibre-map';
+import { makeMockMaplibreMap, type MockMaplibreMapShape } from './__mocks__/maplibre-map';
 import { scanMapAccesses } from './helpers/scan-map-accesses';
 
 const FRONTEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -87,9 +88,12 @@ describe('shared MapLibre mock covers the app-level MapLibre surface (#404)', ()
     '%s models the idle interaction state used by camera commands',
     (name) => {
       const map = makeMockMaplibreMap();
-      expect(map[name].isActive()).toBe(false);
-      map[name].isActive.mockReturnValue(true);
-      expect(map[name].isActive()).toBe(true);
+      const member = map[name as keyof MockMaplibreMapShape] as unknown as {
+        isActive: Mock<() => boolean>;
+      };
+      expect(member.isActive()).toBe(false);
+      member.isActive.mockReturnValue(true);
+      expect(member.isActive()).toBe(true);
     },
   );
 
@@ -132,9 +136,11 @@ describe('shared MapLibre mock covers the app-level MapLibre surface (#404)', ()
     }
 
     const missing: string[] = [];
+    const mapRecord = map as unknown as Record<string, unknown>;
     accesses.forEach((sites, name) => {
-      if (HANDLER_MEMBERS.has(name) && map[name] && typeof map[name] === 'object') return;
-      if (typeof map[name] !== 'function') {
+      const member = mapRecord[name];
+      if (HANDLER_MEMBERS.has(name) && member && typeof member === 'object') return;
+      if (typeof member !== 'function') {
         const first = sites[0];
         missing.push(
           `${name} (${first.kind} at ${path.relative(FRONTEND_ROOT, first.file)}:${first.line})`,

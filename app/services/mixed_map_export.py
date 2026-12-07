@@ -50,7 +50,7 @@ class MixedMapExportError(Exception):
     """typed 混合导出错误（code / message / status_code；HTTP 与 Pi 共用）。"""
 
     def __init__(self, code: str, message: str, *, status_code: int = 422,
-                 details: Optional[Dict[str, Any]] = None) -> None:
+                 details: Optional[dict[str, object]] = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
@@ -72,7 +72,7 @@ def _checksum(data: bytes) -> str:
 
 async def _frozen_document(
     session_id: str, expected_revision: Optional[int],
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """一次读冻结（frozen_layers 同模式：CAS → 单读 → 供绑定后复检）。"""
     from app.services.mapspec_store import mapspec_store
     from app.services.raster_authoring.service import current_revision
@@ -94,7 +94,7 @@ async def _frozen_document(
     return {"revision": revision, "document": doc}
 
 
-def _raster_extent_union(bindings: Dict[str, Dict[str, Any]]) -> Optional[List[float]]:
+def _raster_extent_union(bindings: Dict[str, dict[str, object]]) -> Optional[List[float]]:
     """绑定声明范围的并集（无显式 bounds 的层不参与 —— 由渲染窗口自理）。"""
     boxes = []
     for b in bindings.values():
@@ -112,7 +112,7 @@ def _raster_extent_union(bindings: Dict[str, Dict[str, Any]]) -> Optional[List[f
             max(b[2] for b in boxes), max(b[3] for b in boxes)]
 
 
-def _has_geojson_extent(doc: Dict[str, Any]) -> bool:
+def _has_geojson_extent(doc: dict[str, object]) -> bool:
     sources = doc.get("sources")
     if not isinstance(sources, dict):
         return False
@@ -123,7 +123,7 @@ def _has_geojson_extent(doc: Dict[str, Any]) -> bool:
     return False
 
 
-def _frame_with_extent(doc: Dict[str, Any],
+def _frame_with_extent(doc: dict[str, object],
                        raster_union: Optional[List[float]]) -> Optional[List[float]]:
     """既有帧/视图 extent 优先；无 extent 且只有栅格承载 extent → 用栅格
     并集显式建帧（视图决策在导出服务内，披露进 manifest；不改 MapSpec）。"""
@@ -140,8 +140,8 @@ def _frame_with_extent(doc: Dict[str, Any],
 
 
 def _unsupported_layer_report(
-    doc: Dict[str, Any],
-    bindings: Optional[Dict[str, Dict[str, Any]]] = None,
+    doc: dict[str, object],
+    bindings: Optional[Dict[str, dict[str, object]]] = None,
     *,
     hillshade_reasons: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, str]]:
@@ -206,9 +206,9 @@ def _unsupported_layer_report(
 
 
 def _post_compile_omissions(
-    bindings: Dict[str, Dict[str, Any]],
-    raster_layers: List[Dict[str, Any]],
-    diagnostics: List[Dict[str, Any]],
+    bindings: Dict[str, dict[str, object]],
+    raster_layers: List[dict[str, object]],
+    diagnostics: List[dict[str, object]],
 ) -> List[Dict[str, str]]:
     """编译后复检（review P1-2）：冻结绑定的层必须真正进产物（embedded）
     或诚实披露无交集（overlap=none）；否则 = 遗漏（窗口渲染失败被编译面
@@ -271,8 +271,8 @@ async def export_mixed_map(
     target_dpi: int = 300,
     partial_policy: str = "blocking",
     title: str = "",
-    asset_identity: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    asset_identity: Optional[dict[str, object]] = None,
+) -> dict[str, object]:
     """冻结 → 绑定 → 统一编译 → {bytes, media_type, extension, manifest}。
 
     调用方负责受权落盘（HTTP 路由 / Pi 工具经 ``persist_mixed_export``）。
@@ -308,15 +308,15 @@ async def export_mixed_map(
         trusted_dispatch=trusted_dispatch,
         on_unresolvable="disclose" if partial_policy == "allow_partial" else "raise",
     )
-    bindings: Dict[str, Dict[str, Any]] = bound["bindings"]
-    unbound: List[Dict[str, Any]] = bound["unbound"]
+    bindings: Dict[str, dict[str, object]] = bound["bindings"]
+    unbound: List[dict[str, object]] = bound["unbound"]
 
     # P3：地形晕渲冻结绑定（复用 G26 冻结纪律；env=0 → 不冻结，hillshade
     # 层走既有诚实省略路径，字节不变）。unbound 恒披露（不做 raise）：
     # DEM 缺席是省略事实不是快照错误 —— blocking 语义由下方统一裁决
     # （409 EXPORT_BLOCKED_INCOMPLETE，omitted 清单携带披露码）。
-    hillshade_bindings: Dict[str, Dict[str, Any]] = {}
-    hillshade_unbound: List[Dict[str, Any]] = []
+    hillshade_bindings: Dict[str, dict[str, object]] = {}
+    hillshade_unbound: List[dict[str, object]] = []
     if _publication_hillshade_embed_enabled():
         from app.services.raster_authoring.publication_bindings import (
             freeze_hillshade_bindings,
@@ -393,8 +393,8 @@ async def export_mixed_map(
         layout["frames"] = frames
         compile_doc["layout"] = layout
 
-    def _recheck_omissions(raster_layers: List[Dict[str, Any]],
-                           diagnostics: List[Dict[str, Any]]) -> None:
+    def _recheck_omissions(raster_layers: List[dict[str, object]],
+                           diagnostics: List[dict[str, object]]) -> None:
         """编译后遗漏复检（P1-2）：blocking 放行条件 = 冻结绑定层全部真实
         embedded / no-overlap 披露；allow_partial 则并入清单。"""
         post = _post_compile_omissions(bindings, raster_layers, diagnostics)
@@ -412,7 +412,7 @@ async def export_mixed_map(
         manifest["partial"] = True
         manifest["omitted_layers"] = omitted
 
-    manifest: Dict[str, Any] = {
+    manifest: dict[str, object] = {
         "schema_version": MIXED_EXPORT_SCHEMA_VERSION,
         "format": fmt,
         "session_id": session_id,
@@ -449,19 +449,19 @@ async def export_mixed_map(
     return artifact
 
 
-def _pdf_options_payload(bindings: Dict[str, Dict[str, Any]],
-                         symbol_assets: Any = None) -> Dict[str, Any]:
+def _pdf_options_payload(bindings: Dict[str, dict[str, object]],
+                         symbol_assets: Any = None) -> dict[str, object]:
     """绑定（与资产规范形）→ worker 子进程 options（JSON 可序列化）。"""
-    out: Dict[str, Any] = {"raster_bindings": bindings}
+    out: dict[str, object] = {"raster_bindings": bindings}
     if isinstance(symbol_assets, dict) and symbol_assets:
         out["symbol_assets"] = symbol_assets
     return out
 
 
-def _export_pdf(doc: Dict[str, Any], bindings: Dict[str, Any],
-                target_dpi: int, title: str, manifest: Dict[str, Any],
+def _export_pdf(doc: dict[str, object], bindings: dict[str, object],
+                target_dpi: int, title: str, manifest: dict[str, object],
                 has_raster_layers: bool,
-                recheck: Any = None, symbol_assets: Any = None) -> Dict[str, Any]:
+                recheck: Any = None, symbol_assets: Any = None) -> dict[str, object]:
     from app.services.publication_render_worker import render_publication_bounded
 
     try:
@@ -525,7 +525,7 @@ def _map_pdf_error(exc: Exception) -> Exception:
 
 
 def _resolve_symbol_assets_sync(
-    doc: Dict[str, Any], asset_identity: Optional[Dict[str, Any]] = None,
+    doc: dict[str, object], asset_identity: Optional[dict[str, object]] = None,
 ) -> tuple:
     """G40：冻结文档 → ({digest: 规范形}, failures)（同步 DB 面）。
 
@@ -557,7 +557,7 @@ def _resolve_symbol_assets_sync(
         db.close()
 
 
-def _compile_single_svg(doc: Dict[str, Any], bindings: Dict[str, Any],
+def _compile_single_svg(doc: dict[str, object], bindings: dict[str, object],
                         width: int = 1200, height: int = 800,
                         bounds: Any = None, target_dpi: int = 150,
                         symbol_assets: Any = None) -> Any:
@@ -567,7 +567,7 @@ def _compile_single_svg(doc: Dict[str, Any], bindings: Dict[str, Any],
     # publication_ir.plan_publication_pages 从 layout.print_layout 透传）。
     _layout = doc.get("layout") if isinstance(doc, dict) else None
     _plan = (_layout or {}).get("print_layout") if isinstance(_layout, dict) else None
-    _extra: Dict[str, Any] = {}
+    _extra: dict[str, object] = {}
     if isinstance(_plan, dict) and _plan:
         paper = _plan.get("paper") or {}
         pw = float(paper.get("width_mm") or 297.0)
@@ -583,10 +583,10 @@ def _compile_single_svg(doc: Dict[str, Any], bindings: Dict[str, Any],
     )
 
 
-def _export_svg(doc: Dict[str, Any], bindings: Dict[str, Any],
-                manifest: Dict[str, Any], has_raster_layers: bool,
+def _export_svg(doc: dict[str, object], bindings: dict[str, object],
+                manifest: dict[str, object], has_raster_layers: bool,
                 synthetic_extent: Any = None,
-                recheck: Any = None, symbol_assets: Any = None) -> Dict[str, Any]:
+                recheck: Any = None, symbol_assets: Any = None) -> dict[str, object]:
     if not has_raster_layers:
         raise MixedMapExportError(
             "EXPORT_UNSUPPORTED",
@@ -615,10 +615,10 @@ def _export_svg(doc: Dict[str, Any], bindings: Dict[str, Any],
     }
 
 
-def _export_png(doc: Dict[str, Any], bindings: Dict[str, Any],
-                manifest: Dict[str, Any], has_raster_layers: bool,
+def _export_png(doc: dict[str, object], bindings: dict[str, object],
+                manifest: dict[str, object], has_raster_layers: bool,
                 synthetic_extent: Any = None,
-                recheck: Any = None, symbol_assets: Any = None) -> Dict[str, Any]:
+                recheck: Any = None, symbol_assets: Any = None) -> dict[str, object]:
     import subprocess
     import tempfile
     from pathlib import Path
@@ -688,10 +688,10 @@ def _export_png(doc: Dict[str, Any], bindings: Dict[str, Any],
 
 
 async def persist_mixed_export(
-    session_id: str, artifact: Dict[str, Any], *, principal: str,
+    session_id: str, artifact: dict[str, object], *, principal: str,
     user_id: Optional[str] = None, owner_token: Optional[str] = None,
     db: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """受权落盘（复用既有 export 目录/所有权/原子写/签名下载 + lineage）。"""
     import time
     import uuid

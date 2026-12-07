@@ -537,7 +537,7 @@ def _build_environment_turn_context(map_state: Optional[dict]) -> str:
         return ""
 
 
-async def _ingest_request_canvas_actions(session_id: Optional[str], req) -> None:
+async def _ingest_request_canvas_actions(session_id: Optional[str], req: object) -> None:
     """ADR-0194「画布即 Prompt」：turn 捎带的 canvas_actions 落入有界环。
 
     与即时端点 /canvas-actions 同源同 ingest（内容寻重防双计）。增值
@@ -711,7 +711,7 @@ def get_registry() -> ToolRegistry:
     return instance
 
 
-def _bridge_alive(candidate) -> bool:
+def _bridge_alive(candidate: object) -> bool:
     """Liveness for a bridge candidate (C-F15 semantics, parameterized)."""
     if getattr(candidate, "_process_died", False):
         return False
@@ -721,7 +721,7 @@ def _bridge_alive(candidate) -> bool:
     return True
 
 
-def _pi_turn_bridge(session_id: Optional[str]):
+def _pi_turn_bridge(session_id: Optional[str]) -> object:
     """Return the bridge that should run THIS session's turn (V5-B routing).
 
     Pool-aware acquisition seam: with ``PI_BRIDGE_POOL_SIZE > 1`` the session's
@@ -1019,7 +1019,7 @@ async def _may_write_project_memory(project_id: Optional[str], user: dict) -> bo
 
 
 def _pi_stream_capability(
-    conversation,
+    conversation: object,
     created: bool,
     user_id: Optional[str],
     owner_token: Optional[str],

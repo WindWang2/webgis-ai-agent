@@ -46,6 +46,16 @@ from app.services.org_quota_admission import admit_persistent_write, lock_org_tr
 import logging
 import re
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
+from typing import TYPE_CHECKING
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+if TYPE_CHECKING:
+    from app.models.lakehouse_datasets import (
+        LakehouseDataset,
+        LakehouseDatasetRef,
+        LakehouseDatasetVersion,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -438,7 +448,7 @@ def create_dataset(
     return row, True
 
 
-def get_dataset_by_descriptor_id(db, dataset_id: str):
+def get_dataset_by_descriptor_id(db: AsyncSession, dataset_id: str) -> Optional[LakehouseDataset]:
     from sqlalchemy import select
 
     from app.models.lakehouse_datasets import LakehouseDataset
@@ -448,7 +458,7 @@ def get_dataset_by_descriptor_id(db, dataset_id: str):
     ).scalar_one_or_none()
 
 
-def get_dataset(db, dataset_row_id: str):
+def get_dataset(db: AsyncSession, dataset_row_id: str) -> Optional[LakehouseDataset]:
     from sqlalchemy import select
 
     from app.models.lakehouse_datasets import LakehouseDataset
@@ -458,7 +468,7 @@ def get_dataset(db, dataset_row_id: str):
     ).scalar_one_or_none()
 
 
-def dataset_owner_allows(row, *, session_id: Optional[str] = None,
+def dataset_owner_allows(row: Optional[LakehouseDataset], *, session_id: Optional[str] = None,
                          project_id: Optional[str] = None) -> bool:
     """owner 校验（fail-closed：非 owner = False，绝不泄漏存在性）。"""
     if session_id is not None:
@@ -495,7 +505,7 @@ def list_datasets(
 # ── DAO：版本账本与指针 ──────────────────────────────────────────────────
 
 
-def get_version_row(db, dataset_row_id: str, version_id: str):
+def get_version_row(db: AsyncSession, dataset_row_id: str, version_id: str) -> Optional[LakehouseDatasetVersion]:
     from sqlalchemy import select
 
     from app.models.lakehouse_datasets import LakehouseDatasetVersion
@@ -509,7 +519,7 @@ def get_version_row(db, dataset_row_id: str, version_id: str):
 
 
 def list_versions(
-    db, dataset_row_id: str, *, branch: Optional[str] = None,
+    db: AsyncSession, dataset_row_id: str, *, branch: Optional[str] = None,
     limit: int = MAX_LIST_LIMIT,
 ) -> List[Any]:
     """版本历史（新→旧，有界；branch 过滤走台账 branch 列）。"""
@@ -533,7 +543,7 @@ def list_versions(
     )
 
 
-def get_ref(db, dataset_row_id: str, *, ref_type: str, ref_name: str):
+def get_ref(db: AsyncSession, dataset_row_id: str, *, ref_type: str, ref_name: str) -> Optional[LakehouseDatasetRef]:
     from sqlalchemy import select
 
     from app.models.lakehouse_datasets import LakehouseDatasetRef
@@ -551,7 +561,7 @@ def get_ref(db, dataset_row_id: str, *, ref_type: str, ref_name: str):
     ).scalar_one_or_none()
 
 
-def list_refs(db, dataset_row_id: str, *, ref_type: Optional[str] = None):
+def list_refs(db: AsyncSession, dataset_row_id: str, *, ref_type: Optional[str] = None) -> List[LakehouseDatasetRef]:
     from sqlalchemy import select
 
     from app.models.lakehouse_datasets import LakehouseDatasetRef
@@ -571,14 +581,14 @@ def list_refs(db, dataset_row_id: str, *, ref_type: Optional[str] = None):
     )
 
 
-def branch_head(db, dataset_row_id: str, branch: str):
+def branch_head(db: AsyncSession, dataset_row_id: str, branch: str) -> Optional[LakehouseDatasetRef]:
     """分支当前 head 指针行（无提交历史 = None）。"""
     return get_ref(db, dataset_row_id, ref_type="branch", ref_name=branch)
 
 
 def create_branch(
-    db,
-    dataset_row,
+    db: AsyncSession,
+    dataset_row: LakehouseDataset,
     *,
     name: str,
     from_version_id: Optional[str] = None,
@@ -627,7 +637,7 @@ def create_branch(
 
 
 def create_tag(
-    db, dataset_row, *, name: str, version_id: str,
+    db: AsyncSession, dataset_row: LakehouseDataset, *, name: str, version_id: str,
 ) -> Tuple[Any, bool]:
     """创建不可变 tag（已存在 → typed 冲突 —— 绝不静默改写）。"""
     from sqlalchemy.exc import IntegrityError
@@ -660,7 +670,7 @@ def create_tag(
     return row, True
 
 
-def _move_branch_ref(db, dataset_row, *, branch: str, version_id: str,
+def _move_branch_ref(db: AsyncSession, dataset_row: LakehouseDataset, *, branch: str, version_id: str,
                      expect: Optional[Any]) -> int:
     """branch 指针 generation CAS 前移（乐观并发）。
 
@@ -718,7 +728,7 @@ def _move_branch_ref(db, dataset_row, *, branch: str, version_id: str,
 
 
 def _resolve_commit_parent(
-    db, dataset_row, *, branch: str, parent_version_id: Optional[str],
+    db: AsyncSession, dataset_row: LakehouseDataset, *, branch: str, parent_version_id: Optional[str],
 ) -> Optional[str]:
     """parent 解析与校验：显式 parent 必须在台账；缺省 = 分支 head。"""
     if parent_version_id is not None:
@@ -907,8 +917,8 @@ def commit_version(
 
 
 def rollback_branch(
-    db,
-    dataset_row,
+    db: AsyncSession,
+    dataset_row: LakehouseDataset,
     *,
     branch: str,
     to_version_id: str,
@@ -943,7 +953,7 @@ def rollback_branch(
 
 
 def version_lineage(
-    db, dataset_row_id: str, version_id: str, *,
+    db: AsyncSession, dataset_row_id: str, version_id: str, *,
     max_depth: int = MAX_LINEAGE_DEPTH,
 ) -> Dict[str, Any]:
     """沿 parent 链上溯（有界，诚实截断披露；深度钳制到
@@ -976,7 +986,7 @@ def version_lineage(
 
 
 def resolve_version(
-    db, dataset_row, *, version_id: str,
+    db: AsyncSession, dataset_row: LakehouseDataset, *, version_id: str,
     session_id: Optional[str] = None, project_id: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """解析版本（内容 manifest 合成；owner fail-closed）。"""

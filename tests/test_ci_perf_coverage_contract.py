@@ -80,6 +80,22 @@ NIGHTLY_ONLY_PERF_FILES = {
         "ADR-0315: real IDW/OK kernels at 1024² grids; wall-clock and "
         "tracemalloc evidence is nightly-only to avoid PR shared-runner flake"
     ),
+    "test_partition_benchmark.py": (
+        "GOAL-20261128-05 WP4: real durable-job partition benchmark over "
+        "7 fixture families x 3 iterations (wall/CPU/ru_maxrss sampling) "
+        "with deliberately NO threshold gate — measurement report only; "
+        "nightly owns the run so the PR 180s budget stays reserved for "
+        "gated files"
+    ),
+    "test_pi_capability_epoch_perf.py": (
+        "GOAL-20261130-01 WP6: 1k-descriptor anchored recompile wall-clock "
+        "budget (2.5s) + read-path p95 while compiling — flaky under "
+        "PR shared-runner load / --cov"
+    ),
+    "test_typography_perf.py": (
+        "measured-label 100/1k/10k workloads with p95 wall-clock budgets "
+        "(10s at 10k features) — flaky under PR shared-runner load / --cov"
+    ),
 }
 
 _STDLIB = set(sys.stdlib_module_names)
@@ -93,6 +109,33 @@ def _job_run_text(job: str) -> str:
     return "\n".join(
         s.get("run", "") for s in _workflow()["jobs"][job]["steps"] if s.get("run")
     )
+
+
+def _backend_lane_discovered_modules() -> set:
+    """#2123 后 test-backend 的覆盖面由 scripts/backend_test_shards.py 的
+    穷举文件发现决定 —— workflow run 文本不再内联 ``tests/quality`` /
+    ``tests/unit/test_*.py`` 等字面量清单（原子串断言在 sharding 落地后
+    失真）。门禁语义等价迁移：lane 必须经 shard 脚本穷举发现，且目标
+    模块必须真实落在发现集合里（比旧子串更强：目录 allowlist 或
+    --ignore 都会让目标隐身并在此报红）。"""
+    import importlib.util
+
+    run = _job_run_text("test-backend")
+    assert "scripts/backend_test_shards.py --shard" in run, (
+        "test-backend 必须经 backend_test_shards.py 穷举文件发现 "
+        "(#2123)—— 任何目录 allowlist/字面量白名单都会让新交付、"
+        "安全测试隐身"
+    )
+    assert '-m "not perf and not cartography and not real_services"' in run, (
+        "shard lane 的 marker 排除口径变化，请同步本契约"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "backend_test_shards_contract",
+        REPO_ROOT / "scripts" / "backend_test_shards.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return set(module.discover_modules(REPO_ROOT))
 
 
 def _perf_marked_files() -> set:
@@ -316,7 +359,9 @@ def test_quality_corpus_correctness_and_perf_are_both_required() -> None:
         and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets)
         for node in tree.body
     ), "do not move the correctness module out of the coverage lane"
-    assert "tests/quality" in _job_run_text("test-backend")
+    assert "tests/quality/test_quality_scenario_corpus.py" in (
+        _backend_lane_discovered_modules()
+    ), "quality 语料正确性模块必须落在 test-backend 穷举发现的覆盖面里"
     assert "test-perf" in _workflow()["jobs"]["release-gate"]["needs"]
 
 
@@ -424,7 +469,10 @@ def test_closest_facility_correctness_and_original_budget_are_required() -> None
     run = _job_run_text("test-perf")
     assert "tests/benchmarks/test_network_closest_facility_perf.py" in run
     assert "-m perf" in run and "--no-cov" in run
-    assert "tests/unit/test_*.py" in _job_run_text("test-backend")
+    assert (
+        "tests/unit/test_network_issue600_need_paths_accumulation.py"
+        in _backend_lane_discovered_modules()
+    ), "共享 workload 的单元正确性模块必须落在 test-backend 穷举发现的覆盖面里"
     assert "test-perf" in _workflow()["jobs"]["release-gate"]["needs"]
 
 

@@ -176,7 +176,7 @@ def publish_artifact(key: str, src_path: str, compute: Callable[[], str]) -> str
         try:
             os.unlink(tmp)
         except OSError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         logger.warning(f"[artifact_cache] publish failed for {key}", exc_info=True)
         return out_path  # fall back to the direct output
 
@@ -197,7 +197,7 @@ def publish_artifact(key: str, src_path: str, compute: Callable[[], str]) -> str
     # 循环引用 ValueError — sidecar 是记账附属物，写不上只降级为缓存 miss，
     # 绝不把已落盘的产物算成失败。
     except (OSError, TypeError, ValueError):
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     # PERF MAJOR-3: the published size is known — bump the advisory counter
     # (the eviction check below full-scans only when the counter crosses cap).
@@ -335,7 +335,7 @@ def publish_chunk(
         try:
             os.unlink(tmp)
         except OSError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         logger.warning(f"[artifact_cache] chunk publish failed for {key}", exc_info=True)
         return None
     try:
@@ -351,7 +351,7 @@ def publish_chunk(
                 "created_at": time.time(),
             }, f)
     except (OSError, TypeError, ValueError):
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     # PERF MAJOR-3: bump the advisory counter with the stored size (chunk
     # publishes are frequent small writes — never full-scan here unless the
     # counter crosses the dedicated cap).
@@ -475,7 +475,7 @@ def _scan_and_evict(
                 try:
                     os.unlink(p)
                 except OSError:
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             total -= size
             logger.info(
                 f"[artifact_cache] evicted {label}{key} ({size} bytes) for LRU")
@@ -500,7 +500,7 @@ def _evict_chunks_if_needed() -> None:
             heal_orphans=True, label="chunk",
         )
     except OSError:
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
 
 def clear_chunk_cache() -> int:
@@ -515,9 +515,9 @@ def clear_chunk_cache() -> int:
                     os.unlink(p)
                     removed += 1
             except OSError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     except OSError:
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     return removed
 
 
@@ -578,7 +578,7 @@ def sweep_orphan_chunk_cache(*, now: Optional[float] = None) -> dict:
                     try:
                         os.unlink(p)
                     except OSError:
-                        pass
+                        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                 result["chunk_aged"] += 1
         except OSError:
             continue
@@ -600,7 +600,7 @@ def _evict_if_needed() -> None:
             heal_orphans=False, label="",
         )
     except OSError:
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
 
 def clear_artifact_cache() -> int:
@@ -614,9 +614,9 @@ def clear_artifact_cache() -> int:
                 os.unlink(p)
                 removed += 1
             except OSError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     except OSError:
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     return removed
 
 
@@ -660,7 +660,7 @@ def _meta_created_at(meta_path: str) -> float:
         with open(meta_path, "r", encoding="utf-8") as f:
             return float(json.load(f)["created_at"])
     except (OSError, ValueError, TypeError, KeyError):
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     try:
         return os.stat(meta_path).st_mtime
     except OSError:
@@ -736,7 +736,7 @@ def sweep_orphan_disk_artifacts(*, now: Optional[float] = None) -> dict:
                     try:
                         os.unlink(p)
                     except OSError:
-                        pass
+                        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                 result["aged"] += 1
         except OSError:
             continue

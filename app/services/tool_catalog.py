@@ -119,7 +119,19 @@ DOMAIN_KEYWORDS: dict[str, list[str]] = {
     "cartography": ["制图", "图集", "瓦片服务", "多尺度", "缩放", "比例尺",
                     "atlas", "cartography", "tile service", "scale representation"],
     # 多步分析工作流与空间语义检查
-    "analysis": ["分析", "工作流", "坐标系", "空间语义", "analysis",
+    # 2026-12-06 结构门收敛（GOAL-20261206-P1 WP6）：去掉裸词「分析」。
+    # 裸词在 9faa0a7a3（PR #1955，2026-11-04）随回归修复顺手加入，当时
+    # analysis 域只有 4 件 tier1 工具；此后 30+ 件规划/实验类工具声明
+    # domains 含 analysis，「帮我分析一下…」这类近乎必现的弱信号首轮会把
+    # 整个 analysis tier2 面（23KB+）拉进默认投影，把 no_domain_first_turn
+    # 结构基线打红（57625/76 > 37057/49+3）。强词（工作流/坐标系/空间语义/
+    # analysis/workflow/CRS/spatial semantics）保留：显式意图仍激活本域，
+    # tier1 恒可见的 list_available_tools 自救通道不变，规划器
+    # declared_domains / sticky 语义不变。副作用如实披露：唯一以「分析」
+    # 二字激活本域的首轮查询不再自动看到 webgis_analysis_workflow_* 等
+    # tier2 工具（基线记录点 54d2995e4 时代它们是 tier1 必发；现状为
+    # tier=2+domains 声明，恢复 tier1 需改 app/tools/** —— 并行波次占用）。
+    "analysis": ["工作流", "坐标系", "空间语义", "analysis",
                  "workflow", "CRS", "spatial semantics"],
     # 报告 / 导出
     "report": [
@@ -161,8 +173,14 @@ _MAX_ACTIVE_STICKY_DOMAINS = 4
 # 超预算时 tier-2 按「本轮关键词域 → 计划声明域 → 粘性域」的优先级依次纳入，
 # 截断后 LLM 仍可通过 list_available_tools 自救。典型中文多域请求此前可达
 # 57KB/81 工具；该闸把它钉在有界水平。
+# 2026-12-06 结构门收敛（GOAL-20261206-P1 WP6）：默认 24→22KB。11-29 落地
+# 的时空路网族（GOAL-20261129-03，+5.6KB）让 network 轮 tier2 从 20.1KB 增至
+# 24.0KB 顶格，canonical 结构基线（network_turn 57223）被 +1.5KB 打红。收
+# 2KB 让饱和轮按既有优先级（显式标识符 → 域 → webgis_ 前门 → 名字）挤掉
+# 排名最低的尾部 2-3 件 tier2，自救通道与未饱和轮行为不变；显式 env 覆盖
+# （TOOL_SCHEMA_TIER2_BUDGET_KB）语义不变。
 _TIER2_SCHEMA_BUDGET_BYTES = int(
-    os.getenv("TOOL_SCHEMA_TIER2_BUDGET_KB") or 24
+    os.getenv("TOOL_SCHEMA_TIER2_BUDGET_KB") or 22
 ) * 1024
 
 # 本地 OSM GPKG 可用时，不要再把高德/百度 POI 工具塞给模型。
@@ -188,7 +206,7 @@ class ToolCatalog:
     回退为按调用衰减以保持向后兼容。
     """
 
-    def __init__(self, registry: ToolRegistry, sticky_ttl: int = _DEFAULT_STICKY_TTL):
+    def __init__(self, registry: ToolRegistry, sticky_ttl: int = _DEFAULT_STICKY_TTL) -> None:
         self.registry = registry
         self.sticky_ttl = max(0, sticky_ttl)
         # session_id -> {domain -> 剩余轮次}

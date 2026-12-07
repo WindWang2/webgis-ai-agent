@@ -40,8 +40,8 @@ DEFAULT_WAIT_MAX_S = 45.0
 # ───────────────────────── 源解析（G18 复用） ─────────────────────────
 
 async def _resolve_source_view(
-    session_id: str, source: Dict[str, Any], actor: Dict[str, Any], side: str
-) -> Tuple[LoadedSource, Dict[str, Any]]:
+    session_id: str, source: dict[str, object], actor: dict[str, object], side: str
+) -> Tuple[LoadedSource, dict[str, object]]:
     """源锚 + 调用方 → 授权快照 + LoadedSource（行帽内装载）。
 
     返回 (LoadedSource, 源卡 evidence)。解析/授权失败 → typed
@@ -174,8 +174,8 @@ def _load_source(side: str, snapshot: Any) -> LoadedSource:
     """
     from app.services.data_delivery.source_resolver import _normalize_crs
 
-    rows: List[Dict[str, Any]] = []
-    geoms: Optional[List[Optional[Dict[str, Any]]]] = None
+    rows: List[dict[str, object]] = []
+    geoms: Optional[List[Optional[dict[str, object]]]] = None
     crs = snapshot.crs
     if snapshot.is_table:
         payload = snapshot.payload or {}
@@ -225,8 +225,8 @@ def _enforce_source_budget(plan: JoinPlan, left: LoadedSource, right: LoadedSour
 # ───────────────────────── 源卡（describe） ─────────────────────────
 
 async def describe_source(
-    session_id: str, source: Dict[str, Any], actor: Dict[str, Any]
-) -> Dict[str, Any]:
+    session_id: str, source: dict[str, object], actor: dict[str, object]
+) -> dict[str, object]:
     view, evidence = await _resolve_source_view(session_id, source, actor, "left")
     return {
         "session_id": session_id,
@@ -239,7 +239,7 @@ async def describe_source(
 
 # ───────────────────────── 计划 CRUD（CAS） ─────────────────────────
 
-def _plan_row_to_view(row: Any) -> Dict[str, Any]:
+def _plan_row_to_view(row: Any) -> dict[str, object]:
     return {
         "plan_id": row.id,
         "session_id": row.session_id,
@@ -260,11 +260,11 @@ def _plan_row_to_view(row: Any) -> Dict[str, Any]:
 
 async def create_plan(
     session_id: str,
-    plan_data: Dict[str, Any],
+    plan_data: dict[str, object],
     *,
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     project_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     plan = parse_plan(plan_data)
     blob = json.dumps(plan.model_dump(mode="json"), ensure_ascii=False)
     if len(blob) > _PLAN_JSON_MAX:
@@ -300,7 +300,7 @@ def _get_plan_row(db: Any, session_id: str, plan_id: str) -> Any:
     return row
 
 
-async def get_plan(session_id: str, plan_id: str) -> Dict[str, Any]:
+async def get_plan(session_id: str, plan_id: str) -> dict[str, object]:
     from app.core.database import SessionLocal
 
     with SessionLocal() as db:
@@ -309,7 +309,7 @@ async def get_plan(session_id: str, plan_id: str) -> Dict[str, Any]:
 
 async def list_plans(
     session_id: str, *, limit: int = 50, include_archived: bool = False
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from sqlalchemy import select
 
     from app.core.database import SessionLocal
@@ -332,11 +332,11 @@ async def list_plans(
 async def update_plan(
     session_id: str,
     plan_id: str,
-    plan_data: Dict[str, Any],
+    plan_data: dict[str, object],
     *,
     expected_revision: int,
-    actor: Dict[str, Any],
-) -> Dict[str, Any]:
+    actor: dict[str, object],
+) -> dict[str, object]:
     plan = parse_plan(plan_data)
     blob = json.dumps(plan.model_dump(mode="json"), ensure_ascii=False)
     if len(blob) > _PLAN_JSON_MAX:
@@ -367,7 +367,7 @@ async def update_plan(
         return _plan_row_to_view(row)
 
 
-async def archive_plan(session_id: str, plan_id: str, *, expected_revision: int) -> Dict[str, Any]:
+async def archive_plan(session_id: str, plan_id: str, *, expected_revision: int) -> dict[str, object]:
     from app.core.database import SessionLocal
 
     with SessionLocal() as db:
@@ -387,7 +387,7 @@ async def archive_plan(session_id: str, plan_id: str, *, expected_revision: int)
 
 # ───────────────────────── 预览（全量诊断；与执行同一 executor） ─────────────────────────
 
-def _stats_to_diagnostics(stats: JoinStats, plan: JoinPlan) -> Dict[str, Any]:
+def _stats_to_diagnostics(stats: JoinStats, plan: JoinPlan) -> dict[str, object]:
     return {
         "basis": stats.basis,
         "mode": plan.mode,
@@ -419,9 +419,9 @@ async def preview_plan(
     plan_id: str,
     *,
     expected_revision: int,
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     sample_rows: int = contracts.PREVIEW_ROW_LIMIT,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from app.core.database import SessionLocal
 
     with SessionLocal() as db:
@@ -515,9 +515,9 @@ async def execute_plan(
     plan_id: str,
     *,
     expected_revision: int,
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     background: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """执行：源复核 → 幂等建 job → run 行 → 后台/内联 runner。
 
     返回 run 视图（含 job_id/poll）；内联完成时直接带 receipt。
@@ -672,7 +672,7 @@ async def _run_execution_job(
     session_id: str,
     plan: JoinPlan,
     plan_revision: int,
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     *,
     left_fingerprint: str,
     right_fingerprint: str,
@@ -680,7 +680,7 @@ async def _run_execution_job(
     """runner 包装：body 内做源复核 + 执行 + 发布（全部 fenced 终态内）。"""
     from app.services.data_operations.runner import run_async_job
 
-    async def body(handle: Any) -> Dict[str, Any]:
+    async def body(handle: Any) -> dict[str, object]:
         return await _execute_body(
             handle, run_id, session_id, plan, actor,
             left_fingerprint=left_fingerprint, right_fingerprint=right_fingerprint)
@@ -693,11 +693,11 @@ async def _execute_body(
     run_id: str,
     session_id: str,
     plan: JoinPlan,
-    actor: Dict[str, Any],
+    actor: dict[str, object],
     *,
     left_fingerprint: str,
     right_fingerprint: str,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """执行体：冻结复核 → 装载 → 内核 → 装配 → 发布 → 收据。
 
     任何 typed 失败 → run 行 failed（错误码入行），job 终态由 runner 落；
@@ -709,7 +709,7 @@ async def _execute_body(
     from app.models.data_join_authoring import DataJoinRun
 
     def _mark(status: str, *, error_code: Optional[str] = None,
-              receipt: Optional[Dict[str, Any]] = None) -> None:
+              receipt: Optional[dict[str, object]] = None) -> None:
         with SessionLocal() as db:
             run = db.get(DataJoinRun, run_id)
             if run is not None:
@@ -860,7 +860,7 @@ async def _execute_body(
         raise
 
 
-def _bounded(ev: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _bounded(ev: Optional[dict[str, object]]) -> dict[str, object]:
     if not ev:
         return {}
     return {
@@ -872,7 +872,7 @@ def _bounded(ev: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 # ───────────────────────── 运行视图 / 结果 / 取消 ─────────────────────────
 
-def _run_view(session_id: str, run_id: str) -> Dict[str, Any]:
+def _run_view(session_id: str, run_id: str) -> dict[str, object]:
     from app.core.database import SessionLocal
     from app.models.data_join_authoring import DataJoinRun
 
@@ -899,7 +899,7 @@ def _run_view(session_id: str, run_id: str) -> Dict[str, Any]:
         }
 
 
-async def inspect_run(session_id: str, run_id: str) -> Dict[str, Any]:
+async def inspect_run(session_id: str, run_id: str) -> dict[str, object]:
     view = _run_view(session_id, run_id)
     if view["status"] == "completed":
         # 复用前内容核验（J28）：内容损坏 → typed 失效，不虚报完成
@@ -914,7 +914,7 @@ async def inspect_run(session_id: str, run_id: str) -> Dict[str, Any]:
 
 async def run_result_page(
     session_id: str, run_id: str, cursor: int, limit: int
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     view = _run_view(session_id, run_id)
     if view["status"] != "completed":
         raise DataJoinError(
@@ -926,7 +926,7 @@ async def run_result_page(
     return page
 
 
-async def cancel_run(session_id: str, run_id: str) -> Dict[str, Any]:
+async def cancel_run(session_id: str, run_id: str) -> dict[str, object]:
     view = _run_view(session_id, run_id)
     if view["status"] in ("completed", "failed", "cancelled"):
         return {"run_id": run_id, "status": view["status"],
@@ -947,7 +947,7 @@ async def cancel_run(session_id: str, run_id: str) -> Dict[str, Any]:
 
 async def list_runs(
     session_id: str, *, plan_id: Optional[str] = None, limit: int = 50
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from sqlalchemy import select
 
     from app.core.database import SessionLocal
@@ -981,7 +981,7 @@ def _like_prefix(base_key: str) -> str:
 
 def _find_completed_run_by_key(
     session_id: str, base_key: str
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """base 键前缀下最新 **completed** run（跨世代收敛锚点）。"""
     from sqlalchemy import select
 
@@ -1005,7 +1005,7 @@ def _find_completed_run_by_key(
         }
 
 
-def _find_active_run_by_key(session_id: str, base_key: str) -> Optional[Dict[str, Any]]:
+def _find_active_run_by_key(session_id: str, base_key: str) -> Optional[dict[str, object]]:
     """同 base 键（含世代后缀）的 pending/running run（活跃收敛锚点）。"""
     from sqlalchemy import select
 
@@ -1088,7 +1088,7 @@ def _invalidate_run(session_id: str, run_id: str, code: str) -> None:
             db.commit()
 
 
-async def render_ref_for_run(session_id: str, run_id: str) -> Dict[str, Any]:
+async def render_ref_for_run(session_id: str, run_id: str) -> dict[str, object]:
     """上图渲染投影（≤10k；超过 → typed render_ref_over_budget）。"""
     view = _run_view(session_id, run_id)
     if view["status"] != "completed":

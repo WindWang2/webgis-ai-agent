@@ -1318,6 +1318,67 @@
     "title": "AssetNewVersionRequest",
     "type": "object"
    },
+   "AtlasGridPreviewRequest": {
+    "description": "网格分幅只读预览请求（ADR-0327：纯几何规划，无会话/无数据访问）。\n\n``grid_sheeting`` 形状 = ``GridSheetingRequest`` 的 dict 投影（与提交\n请求块同词表）；预算帽固定 ``MAX_ATLAS_PAGES``（预览面无 pageBudget\n语义 —— 表单级提前拒绝超预算，提交面再按 ``min(pageBudget, 20)`` 复判）。",
+    "properties": {
+     "grid_sheeting": {
+      "additionalProperties": true,
+      "title": "Grid Sheeting",
+      "type": "object"
+     }
+    },
+    "title": "AtlasGridPreviewRequest",
+    "type": "object"
+   },
+   "AtlasGridPreviewResponse": {
+    "description": "网格分幅预览（rows/cols + 逐幅 WGS84 边界与邻接；前端叠加层直接消费）。",
+    "properties": {
+     "cols": {
+      "title": "Cols",
+      "type": "integer"
+     },
+     "coverage_ok": {
+      "title": "Coverage Ok",
+      "type": "boolean"
+     },
+     "disclosures": {
+      "items": {},
+      "title": "Disclosures",
+      "type": "array"
+     },
+     "projection": {
+      "title": "Projection",
+      "type": "string"
+     },
+     "rows": {
+      "title": "Rows",
+      "type": "integer"
+     },
+     "scale": {
+      "title": "Scale",
+      "type": "integer"
+     },
+     "sheet_count": {
+      "title": "Sheet Count",
+      "type": "integer"
+     },
+     "sheets": {
+      "items": {},
+      "title": "Sheets",
+      "type": "array"
+     }
+    },
+    "required": [
+     "rows",
+     "cols",
+     "sheet_count",
+     "projection",
+     "scale",
+     "coverage_ok"
+    ],
+    "title": "AtlasGridPreviewResponse",
+    "type": "object"
+   },
    "AtlasJobDetailResponse": {
     "properties": {
      "artifacts": {
@@ -1479,6 +1540,18 @@
    },
    "AtlasSubmitResponse": {
     "properties": {
+     "grid_summary": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Grid Summary"
+     },
      "idempotent_reuse": {
       "default": false,
       "title": "Idempotent Reuse",
@@ -46514,6 +46587,49 @@
      }
     ],
     "summary": "Submit Atlas Export Job",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/preview-grid": {
+   "post": {
+    "description": "网格分幅只读预览（ADR-0327；纯函数毫秒级，无 durable job / 无渲染）。\n\n与提交同一拒绝词表（``grid_sheeting_invalid`` 形状错误在此层 typed 400；\n跨 180° / 极区 / 超预算附建议比例尺由 ``plan_grid_sheets`` typed 抛出）。\n无会话数据访问 → 无属主面（不挂 verify_session_owner；提交面守卫不变）。",
+    "operationId": "preview_atlas_grid_api_v1_atlas_jobs_preview_grid_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasGridPreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasGridPreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Preview Atlas Grid",
     "tags": [
      "地图制图",
      "地图制图"

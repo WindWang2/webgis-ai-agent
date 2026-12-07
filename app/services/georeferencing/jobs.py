@@ -64,18 +64,18 @@ async def cleanup_artifact_resources(session_id: str, art: GeorefArtifactRecord)
         try:
             Path(art.file_path).unlink(missing_ok=True)
         except OSError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     if art.sha256:
         await asyncio.to_thread(release_blob_ref, art.sha256, session_id)
     if art.raster_ref:
         try:
             await session_data_manager.delete_ref(session_id, art.raster_ref)
         except Exception:  # noqa: BLE001
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         try:
             await mark_status(session_id, art.raster_ref, "superseded")
         except Exception:  # noqa: BLE001
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
 
 async def start_georeference_job(
@@ -291,7 +291,7 @@ async def start_georeference_job(
                         handle.token.cancel()
                         return True
             except Exception:  # noqa: BLE001
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             return False
 
         def _on_progress(pct: int, total: int, stage: str) -> None:
@@ -299,7 +299,7 @@ async def start_georeference_job(
             try:
                 handle.set_progress(min(99, max(0, int(pct))))
             except Exception:  # noqa: BLE001
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
         artifact_id = f"gart_{uuid.uuid4().hex[:14]}"
         artifacts_dir = georef_session_dir(session_id) / "artifacts"
@@ -456,7 +456,7 @@ async def start_georeference_job(
             try:
                 mutate_plan_cas(session_id, plan.plan_id, expected_revision=None, mutator=_cleanup_active)
             except Exception:  # noqa: BLE001
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             # Terminal job: drop the process-level stage entry so the mapping does
             # not grow without bound (mirrors the _RUNNERS done_callback pop).
             _STAGE_BY_JOB.pop(job_id, None)

@@ -158,12 +158,12 @@ describe('heatmap commands (issue #393: post-state verification, no fake success
       }));
 
       expect(result).toEqual({ status: 'succeeded', result: { confirmed: true } });
-      const layer = map.getLayer('custom-poi-heat');
+      const layer = map.getLayer('custom-poi-heat')!;
       // metadata.palette 直达 renderer（thermal 首色 rgb(0,102,255)）
-      expect(JSON.stringify(layer.paint['heatmap-color'])).toContain('0,102,255');
+      expect(JSON.stringify(layer.paint!['heatmap-color'])).toContain('0,102,255');
       // metadata.radius=2000 是米制误传 → renderer 防御回落 30px。
       // AC-06：30px 成为 zoom 符号律锚点（zoom=8 停靠点 = 30），随 zoom 平滑展开。
-      expect(layer.paint['heatmap-radius']).toEqual(
+      expect(layer.paint!['heatmap-radius']).toEqual(
         ['interpolate', ['linear'], ['zoom'], 3, 18, 8, 30, 12, 40.5, 16, 51],
       );
     });
@@ -185,13 +185,13 @@ describe('heatmap commands (issue #393: post-state verification, no fake success
 
       const id = 'custom-native-heatmap-pop';
       expect(map.getSource(id)).toBeTruthy();
-      const layer = map.getLayer(id);
+      const layer = map.getLayer(id)!;
       expect(layer).toBeTruthy();
       // 后端一等参数 intensity 进了 heatmap paint
-      expect(layer.paint['heatmap-intensity']).toBe(0.6);
+      expect(layer.paint!['heatmap-intensity']).toBe(0.6);
       // heatPalette 颜色数组进了 heatmap-color（不再是默认 classic 调色板）
-      expect(JSON.stringify(layer.paint['heatmap-color'])).toContain('#0000ff');
-      expect(JSON.stringify(layer.paint['heatmap-color'])).not.toContain('33,102,172');
+      expect(JSON.stringify(layer.paint!['heatmap-color'])).toContain('#0000ff');
+      expect(JSON.stringify(layer.paint!['heatmap-color'])).not.toContain('33,102,172');
 
       // 同模板应用两次 → 稳定 id 原地更新：source 复用（setData），不叠层
       const srcAddsBefore = map._calls.addSource.length;
@@ -207,8 +207,8 @@ describe('heatmap commands (issue #393: post-state verification, no fake success
         makeCtx(map, { geojson: { type: 'FeatureCollection', features: [] }, field: 'pop', palette: 'viridis', intensity: 1.2 }),
       );
       expect(result).toEqual({ status: 'succeeded', result: { confirmed: true } });
-      const layer = map.getLayer('custom-native-heatmap-pop');
-      expect(JSON.stringify(layer.paint['heatmap-color'])).toContain('68,1,84'); // viridis 首色
+      const layer = map.getLayer('custom-native-heatmap-pop')!;
+      expect(JSON.stringify(layer.paint!['heatmap-color'])).toContain('68,1,84'); // viridis 首色
     });
 
     it('requiredParams 放行的 params.id 形态挂成可寻址层（不再落到 native-heatmap-default）', () => {
@@ -274,10 +274,10 @@ describe('add_native_heatmap radius_px contract', () => {
       metadata: { render_type: 'native', radius_px: 22, radius: 2000 },
     }));
     expect(result).toEqual({ status: 'succeeded', result: { confirmed: true } });
-    const layer = map.getLayer('custom-px-heat');
+    const layer = map.getLayer('custom-px-heat')!;
     // 显式 radius_px=22 赢过 legacy 米制 radius=2000；22px 成为 zoom 符号律
     // 锚点（zoom=8 停靠点 = 22），随 zoom 平滑展开（scaleStops round3）。
-    expect(layer.paint['heatmap-radius']).toEqual(
+    expect(layer.paint!['heatmap-radius']).toEqual(
       ['interpolate', ['linear'], ['zoom'], 3, 13.2, 8, 22, 12, 29.7, 16, 37.4],
     );
   });
@@ -290,7 +290,7 @@ describe('add_native_heatmap radius_px contract', () => {
       metadata: { radius_px: 500 },
     }));
     // clamp 后 80 成为 zoom=8 锚点；[4,80] 上限把高 zoom 停靠点也压平在 80。
-    expect(map.getLayer('custom-px-clamp').paint['heatmap-radius']).toEqual(
+    expect(map.getLayer('custom-px-clamp')!.paint!['heatmap-radius']).toEqual(
       ['interpolate', ['linear'], ['zoom'], 3, 48, 8, 80, 12, 80, 16, 80],
     );
   });

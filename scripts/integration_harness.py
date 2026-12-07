@@ -30,6 +30,9 @@ import tempfile
 import time
 from pathlib import Path
 
+import logging
+logger = logging.getLogger(__name__)
+
 REPO = Path(__file__).resolve().parents[1]
 
 TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -38,7 +41,7 @@ TRACEPARENT = f"00-{TRACE_ID}-{SPAN_ID}-01"
 
 
 class Harness:
-    def __init__(self, port: int, workers: int, verbose: bool = False):
+    def __init__(self, port: int, workers: int, verbose: bool = False) -> None:
         self.port = port
         self.workers = workers
         self.verbose = verbose
@@ -89,7 +92,7 @@ class Harness:
         try:
             os.killpg(os.getpgid(self.proc.pid), signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         self.proc.wait(timeout=15)
         self.proc = None
 

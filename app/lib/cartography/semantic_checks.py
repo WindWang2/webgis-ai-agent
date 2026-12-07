@@ -64,7 +64,7 @@ class CartographyFinding:
             return "fail"
         return "warning"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         return {
             "check": self.check,
             "rule": self.check,
@@ -104,7 +104,7 @@ class CartographyCheck:
     def evaluated(self) -> bool:
         return self.status != "not_evaluated"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         return {
             "rule": self.rule,
             "check": self.rule,
@@ -137,9 +137,9 @@ class CartographyReport:
         layer_id: Optional[str] = None,
         source_id: Optional[str] = None,
         evidence_class: str = "deterministic",
-        evidence: Optional[Dict[str, Any]] = None,
+        evidence: Optional[dict[str, object]] = None,
         repairability: str = "not_repairable",
-        suggested_fix: Optional[Dict[str, Any]] = None,
+        suggested_fix: Optional[dict[str, object]] = None,
     ) -> None:
         self.checks.append(CartographyCheck(
             rule=rule,
@@ -227,7 +227,7 @@ class CartographyReport:
         ]
         return bool(deterministic) and all(c.evaluated for c in deterministic)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         checks = self._all_checks()
         passed = self.ok
         return {
@@ -258,7 +258,7 @@ class CartographyReport:
         }
 
 
-def _normalize_paint_spec(prop: str, spec: Any) -> Optional[Dict[str, Any]]:
+def _normalize_paint_spec(prop: str, spec: Any) -> Optional[dict[str, object]]:
     """Normalize a paint property value into a method-discriminated spec.
 
     Recognizes two forms:
@@ -290,7 +290,7 @@ def _normalize_paint_spec(prop: str, spec: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _paint_methods(paint: Dict[str, Any]):
+def _paint_methods(paint: dict[str, object]):
     """Yield (prop_name, method_dict) for every data-driven paint property."""
     if not isinstance(paint, dict):
         return
@@ -300,7 +300,7 @@ def _paint_methods(paint: Dict[str, Any]):
             yield prop, normalized
 
 
-def _paint_output_colors(spec: Dict[str, Any]) -> List[str]:
+def _paint_output_colors(spec: dict[str, object]) -> List[str]:
     """Ordered output colors a StyleMethod produces (for legend equivalence)."""
     method = spec.get("method")
     if method == "step":
@@ -314,7 +314,7 @@ def _paint_output_colors(spec: Dict[str, Any]) -> List[str]:
     return []
 
 
-def _paint_input_stops(spec: Dict[str, Any]) -> List[float]:
+def _paint_input_stops(spec: dict[str, object]) -> List[float]:
     """Ordered numeric inputs of a step/interpolate spec (for domain checks)."""
     method = spec.get("method")
     if method in ("step", "interpolate"):
@@ -322,7 +322,7 @@ def _paint_input_stops(spec: Dict[str, Any]) -> List[float]:
     return []
 
 
-def _legend_colors(legend_spec: Dict[str, Any]) -> List[str]:
+def _legend_colors(legend_spec: dict[str, object]) -> List[str]:
     """Ordered thematic colors declared by a legend_spec.
 
     For graduated/continuous/divergent the ramp is ``palette_colors`` (alias
@@ -342,7 +342,7 @@ def _legend_colors(legend_spec: Dict[str, Any]) -> List[str]:
     return [c.get("color") for c in cats if isinstance(c, dict) and c.get("color")]
 
 
-def _categorical_color_map(legend_spec: Dict[str, Any]) -> Dict[Any, str]:
+def _categorical_color_map(legend_spec: dict[str, object]) -> Dict[Any, str]:
     """{key: color} for a categorical legend_spec (order-independent)."""
     out: Dict[Any, str] = {}
     for c in (legend_spec.get("categories") or []) if isinstance(legend_spec, dict) else []:
@@ -423,7 +423,7 @@ def _valid_bbox(value: Any) -> bool:
     )
 
 
-def _source_is_addressable(source: Dict[str, Any]) -> bool:
+def _source_is_addressable(source: dict[str, object]) -> bool:
     """Whether the current runtime has an actual carrier for this source."""
     source_type = source.get("type")
     if source_type == "raster":
@@ -471,7 +471,7 @@ def _constant_opacities(paint: Any):
                 yield str(name), value
 
 
-def _classification_integrity(legend_spec: Any) -> tuple[str, Dict[str, Any], str]:
+def _classification_integrity(legend_spec: Any) -> tuple[str, dict[str, object], str]:
     """Return (status, evidence, message) for the canonical legend contract."""
     if not isinstance(legend_spec, dict):
         return "fail", {"legend_type": None}, "Thematic layer has no legend_spec"
@@ -590,7 +590,7 @@ def _classification_integrity(legend_spec: Any) -> tuple[str, Dict[str, Any], st
     )
 
 
-def _thematic_color_spec(paint: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _thematic_color_spec(paint: dict[str, object]) -> Optional[dict[str, object]]:
     """Pick the load-bearing thematic color spec from a layer's paint.
 
     Prefers the semantic ``color`` property; falls back to the first
@@ -604,7 +604,7 @@ def _thematic_color_spec(paint: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _thematic_color_property(paint: Dict[str, Any]) -> Optional[str]:
+def _thematic_color_property(paint: dict[str, object]) -> Optional[str]:
     """Return the authoritative paint key paired with the thematic spec."""
     methods = list(_paint_methods(paint))
     for prop, _spec in methods:
@@ -614,7 +614,7 @@ def _thematic_color_property(paint: Dict[str, Any]) -> Optional[str]:
 
 
 def _review_profile(
-    mapspec: Dict[str, Any], layer: Dict[str, Any], source: Dict[str, Any]
+    mapspec: dict[str, object], layer: dict[str, object], source: dict[str, object]
 ) -> str:
     """Select a small typed rule profile without introducing a rule DSL."""
     allowed = {
@@ -638,8 +638,8 @@ def _check_thematic_consistency(
     report: "CartographyReport",
     lid: Optional[str],
     sid: Optional[str],
-    layer: Dict[str, Any],
-    profile: Optional[Dict[str, Any]],
+    layer: dict[str, object],
+    profile: Optional[dict[str, object]],
 ) -> None:
     """ADR-0078 cartographic-semantic checks pairing a layer's legend_spec with
     its paint + source profile. Each check is NOT_EVALUATED when the evidence it
@@ -990,7 +990,7 @@ def _bbox_overlap_ratio(viewport: List[float], bbox: List[float]) -> float:
     return min((e - w) * (n - s) / src_area, 1.0)
 
 
-def _symbol_area_px(layer: Dict[str, Any], geom_types: List[str]) -> Optional[float]:
+def _symbol_area_px(layer: dict[str, object], geom_types: List[str]) -> Optional[float]:
     """单要素平均符号面积（px²）。点/线模型；多边形填充模型推迟 → None。
 
     点层取 paint ``circle-radius``（数值常量，默认 5px）；线层取
@@ -1016,11 +1016,11 @@ def _symbol_area_px(layer: Dict[str, Any], geom_types: List[str]) -> Optional[fl
 
 def _check_viewport_load(
     report: CartographyReport,
-    mapspec: Dict[str, Any],
-    layer: Dict[str, Any],
+    mapspec: dict[str, object],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
-    profile: Optional[Dict[str, Any]],
+    profile: Optional[dict[str, object]],
 ) -> None:
     """carto.load.ratio — 视口内估计墨量负载（点/线模型）。
 
@@ -1113,7 +1113,7 @@ def _check_viewport_load(
 
 def _check_color_separability(
     report: CartographyReport,
-    layer: Dict[str, Any],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
 ) -> None:
@@ -1204,7 +1204,7 @@ def _check_color_separability(
 
 def _check_visual_variable_overload(
     report: CartographyReport,
-    layer: Dict[str, Any],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
 ) -> None:
@@ -1284,7 +1284,7 @@ def _check_visual_variable_overload(
     )
 
 
-def _label_band_top_ratio(label_spec: Dict[str, Any], zoom: float) -> float:
+def _label_band_top_ratio(label_spec: dict[str, object], zoom: float) -> float:
     """标注策略 zoom 分级档内 topRatio（ac-05，ADR-0154）；无档命中 → 1.0。"""
     bands = label_spec.get("zoomBands")
     if not isinstance(bands, list):
@@ -1303,11 +1303,11 @@ def _label_band_top_ratio(label_spec: Dict[str, Any], zoom: float) -> float:
 
 def _check_label_collision(
     report: CartographyReport,
-    mapspec: Dict[str, Any],
-    layer: Dict[str, Any],
+    mapspec: dict[str, object],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
-    profile: Optional[Dict[str, Any]],
+    profile: Optional[dict[str, object]],
 ) -> None:
     """carto.label.collision_est — 注记盒总面积对视口的占比（不做渲染）。
 
@@ -1368,7 +1368,7 @@ def _check_label_collision(
     # ac-05：策略修正 —— 有效注记数按 mode/topN/zoom 档钳制。
     view = mapspec.get("view") if isinstance(mapspec.get("view"), dict) else {}
     zoom = view.get("zoom") if _is_num(view.get("zoom")) else 10.0
-    strategy_evidence: Dict[str, Any] = {"declared": False}
+    strategy_evidence: dict[str, object] = {"declared": False}
     if label_spec:
         mode = label_spec.get("mode") or "all"
         strategy_evidence = {"declared": True, "mode": mode}
@@ -1442,8 +1442,8 @@ def _check_label_collision(
 
 
 def _estimate_label_chars(
-    profile: Dict[str, Any], field_name: str
-) -> tuple[Optional[float], Dict[str, Any]]:
+    profile: dict[str, object], field_name: str
+) -> tuple[Optional[float], dict[str, object]]:
     """标注平均宽度（以 em 计）。无字段样本 → (None, …) 表示不可评。
 
     西文字符按 0.6em、CJK 按 1.0em 折算——同一个 sampleValues 里混排时
@@ -1474,11 +1474,11 @@ def _estimate_label_chars(
 
 def _check_scale_svs(
     report: CartographyReport,
-    mapspec: Dict[str, Any],
-    layer: Dict[str, Any],
+    mapspec: dict[str, object],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
-    profile: Optional[Dict[str, Any]],
+    profile: Optional[dict[str, object]],
 ) -> None:
     """carto.scale.svs — 面要素在当前比例尺下是否达到最小可视尺寸。
 
@@ -1567,8 +1567,8 @@ def _check_scale_svs(
 
 def _check_map_legend_completeness(
     report: CartographyReport,
-    mapspec: Dict[str, Any],
-    layers: List[Dict[str, Any]],
+    mapspec: dict[str, object],
+    layers: List[dict[str, object]],
 ) -> None:
     """carto.legend.completeness — 可见专题层必须有可读的图例通道。
 
@@ -1628,10 +1628,10 @@ def _check_map_legend_completeness(
 
 def _check_layer_source_binding(
     report: CartographyReport,
-    layer: Dict[str, Any],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
-    source: Dict[str, Any],
+    source: dict[str, object],
     source_keys: Set[str],
 ) -> bool:
     """簇 1（ISSUE-1544）：source/layer 引用一致性 + 可寻址性 + raster 工件。
@@ -1744,7 +1744,7 @@ def _check_layer_source_binding(
 
 def _check_layer_visibility(
     report: CartographyReport,
-    layer: Dict[str, Any],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
 ) -> None:
@@ -1876,10 +1876,10 @@ def _check_layer_visibility(
 
 def _check_layer_crs_evidence(
     report: CartographyReport,
-    layer: Dict[str, Any],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
-    profile: Optional[Dict[str, Any]],
+    profile: Optional[dict[str, object]],
 ) -> None:
     """簇 3（ISSUE-1544）：CRS_EVIDENCE / BBOX_VALIDITY / CRS_BBOX_COMPATIBILITY。"""
     # CRS and extent truthfulness. Missing provenance is explicitly
@@ -1965,10 +1965,10 @@ def _check_layer_crs_evidence(
 
 def _check_layer_data_presence(
     report: CartographyReport,
-    layer: Dict[str, Any],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
-    profile: Optional[Dict[str, Any]],
+    profile: Optional[dict[str, object]],
 ) -> None:
     """簇 4（ISSUE-1544）：RESULT_DATA_PRESENCE（空数据不得记成功）。"""
     # 2. Empty-data not success: emit positive/missing evidence as well.
@@ -2006,10 +2006,10 @@ def _check_layer_data_presence(
 
 def _check_layer_geometry_type(
     report: CartographyReport,
-    layer: Dict[str, Any],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
-    profile: Optional[Dict[str, Any]],
+    profile: Optional[dict[str, object]],
 ) -> None:
     """簇 5（ISSUE-1544）：GEOMETRY_LAYER_TYPE（几何类型 vs 图层类型）。"""
     # 3. Geometry type vs layer type (warning).
@@ -2092,10 +2092,10 @@ def _check_layer_geometry_type(
 
 def _check_layer_paint_fields(
     report: CartographyReport,
-    layer: Dict[str, Any],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
-    profile: Optional[Dict[str, Any]],
+    profile: Optional[dict[str, object]],
     explicit_profile_ids: Set[str],
 ) -> None:
     """簇 6（ISSUE-1544）：paint 字段存在性 / 数值型 / stops 值域检查。"""
@@ -2195,10 +2195,10 @@ def _check_layer_paint_fields(
 
 def _check_layer_thematic(
     report: CartographyReport,
-    layer: Dict[str, Any],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
-    profile: Optional[Dict[str, Any]],
+    profile: Optional[dict[str, object]],
     review_profile: str,
 ) -> None:
     """簇 7（ISSUE-1544）：ADR-0078 专题一致性 + LEGEND_STYLE_EQUIVALENCE 修复标注。"""
@@ -2308,11 +2308,11 @@ def _check_layer_thematic(
     )
 def _annotate_legend_equivalence_repair(
     report: CartographyReport,
-    layer: Dict[str, Any],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
     legend_spec: Any,
-    color_spec: Optional[Dict[str, Any]],
+    color_spec: Optional[dict[str, object]],
     findings_before: int,
     equivalence_before: int,
     equivalence_after: int,
@@ -2390,10 +2390,10 @@ def _annotate_legend_equivalence_repair(
 
 def _check_layer_result_provenance(
     report: CartographyReport,
-    layer: Dict[str, Any],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
-    source: Dict[str, Any],
+    source: dict[str, object],
 ) -> None:
     """簇 8（ISSUE-1544）：RESULT_MAP_PROVENANCE + VISUAL_OVERLAP（视觉证据缺失）。"""
     display_ref = source.get("ref_id") or source.get("ref")
@@ -2463,11 +2463,11 @@ def _check_layer_result_provenance(
 
 def _check_layer_quantitative_rules(
     report: CartographyReport,
-    mapspec: Dict[str, Any],
-    layer: Dict[str, Any],
+    mapspec: dict[str, object],
+    layer: dict[str, object],
     lid: Optional[str],
     sid: Optional[str],
-    profile: Optional[Dict[str, Any]],
+    profile: Optional[dict[str, object]],
 ) -> None:
     """簇 9（ISSUE-1544）：量化制图规则分发表（既有 _check_* 辅助函数的编排）。"""
     # 3D 拉伸 / 等值线检查已拆至 semantic_checks_maplevel（ISSUE-044 god_modules
@@ -2502,8 +2502,8 @@ def _check_layer_quantitative_rules(
 
 
 def evaluate_cartography_semantics(
-    mapspec: Dict[str, Any],
-    source_profiles: Optional[Dict[str, Dict[str, Any]]] = None,
+    mapspec: dict[str, object],
+    source_profiles: Optional[Dict[str, dict[str, object]]] = None,
 ) -> CartographyReport:
     """Run deterministic cartographic semantic checks.
 

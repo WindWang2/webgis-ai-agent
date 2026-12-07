@@ -1,7 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { verifyFlowMapSpec } from './flow-export';
 
-function fixture(): any {
+/** fixture 的最小结构类型：测试会原地改写 legend_spec/flow.stats 等字段，
+ *  图层形状异构（line + symbol），用可选具名字段 + 开放索引签名描述。 */
+interface FlowSpecFixture {
+  version: string;
+  sources: Record<string, unknown>;
+  layout: { components: unknown[] };
+  layers: Array<{
+    id: string;
+    [k: string]: unknown;
+    legend_spec?: Record<string, unknown> & { field?: string; direction_mode?: string };
+    flow?: {
+      direction_mode?: string;
+      stats?: { edges?: { displayed?: number } };
+      [k: string]: unknown;
+    };
+  }>;
+}
+
+function fixture(): FlowSpecFixture {
   const source = 'flow-odf_demo-edges-source';
   return {
     version: '1.10',
@@ -33,9 +51,9 @@ describe('OD flow export completeness', () => {
 
   it('fails closed for missing direction, stale legend and source count mismatch', () => {
     const spec = fixture();
-    spec.layers = [spec.layers[0]];
-    spec.layers[0].legend_spec.field = 'trips';
-    spec.layers[0].flow.stats.edges.displayed = 2;
+    spec.layers = [spec.layers[0]!];
+    spec.layers[0]!.legend_spec!.field = 'trips';
+    spec.layers[0]!.flow!.stats!.edges!.displayed = 2;
     const result = verifyFlowMapSpec(spec, { renderedSvg: '<path/>' });
     expect(result.complete).toBe(false);
     expect(new Set(result.issues.map((issue) => issue.code))).toEqual(new Set([
@@ -45,11 +63,11 @@ describe('OD flow export completeness', () => {
 
   it('requires no arrow for undirected totals but rejects a false direction', () => {
     const spec = fixture();
-    spec.layers[0].flow.direction_mode = 'undirected-total';
-    spec.layers[0].legend_spec.direction_mode = 'undirected-total';
-    spec.layers = [spec.layers[0]];
+    spec.layers[0]!.flow!.direction_mode = 'undirected-total';
+    spec.layers[0]!.legend_spec!.direction_mode = 'undirected-total';
+    spec.layers = [spec.layers[0]!];
     expect(verifyFlowMapSpec(spec).complete).toBe(true);
-    spec.layers.push(fixture().layers[1]);
+    spec.layers.push(fixture().layers[1]!);
     expect(verifyFlowMapSpec(spec).issues.map((issue) => issue.code)).toEqual(['flow_direction_unexpected']);
   });
 });

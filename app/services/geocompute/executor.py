@@ -167,7 +167,7 @@ class _RunChargeLedger:
             return (self._rows, self._bytes, self._nodes)
 
 
-def _output_fingerprint(payload: dict[str, Any]) -> str:
+def _output_fingerprint(payload: dict[str, object]) -> str:
     """节点输出的有界内容指纹（checkpoint 校验用，非身份真相）。
 
     确定性：features/rows 取「总数 + 首 16 尾 4 条的 canonical 摘要」，
@@ -175,7 +175,7 @@ def _output_fingerprint(payload: dict[str, Any]) -> str:
     诚实的取舍 —— 它只为检测「上游已变化，缓存陈旧」，身份仍由
     fingerprint/revision 体系承担（ADR-0101 D4）。
     """
-    projection: dict[str, Any] = {}
+    projection: dict[str, object] = {}
     for key in ("features", "rows"):
         items = payload.get(key)
         if isinstance(items, list):
@@ -201,7 +201,7 @@ def cache_owner_isolated(owner_scope: Optional[str]) -> bool:
 
 
 def owner_scope_for(
-    caller: Optional[dict[str, Any]], session_id: Optional[str] = None
+    caller: Optional[dict[str, object]], session_id: Optional[str] = None
 ) -> str:
     """从调用者身份派生 owner 域（复用键 / run 归属共用）。
 
@@ -290,7 +290,7 @@ class NodeResultStore:
         self._max_bytes = max_bytes
         self._exchange = exchange
         self._internal_owner = uuid.uuid4().hex
-        self._entries: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._entries: OrderedDict[str, dict[str, object]] = OrderedDict()
         self._bytes = 0
         self._lock = threading.Lock()
 
@@ -301,14 +301,14 @@ class NodeResultStore:
         return raw
 
     @staticmethod
-    def _measure(payload: dict[str, Any]) -> int:
+    def _measure(payload: dict[str, object]) -> int:
         """Exact serialized UTF8 size, without retaining a full JSON string."""
         import json
 
         return sum(len(chunk.encode("utf-8")) for chunk in json.JSONEncoder(default=str).iterencode(payload))
 
-    def _spill(self, payload: dict[str, Any], *, owner_scope: str,
-               run_id: Optional[str] = None) -> Optional[dict[str, Any]]:
+    def _spill(self, payload: dict[str, object], *, owner_scope: str,
+               run_id: Optional[str] = None) -> Optional[dict[str, object]]:
         """超预算载荷 → exchange stub（fail-open：失败 = V7 丢弃语义）。
 
         **只能在 ``self._lock`` 外调用** —— 序列化+zlib+BlobStore 写 +
@@ -336,7 +336,7 @@ class NodeResultStore:
             return None
 
     def get(self, key: str, *, owner_scope: Optional[str] = None,
-            run_id: Optional[str] = None) -> Optional[dict[str, Any]]:
+            run_id: Optional[str] = None) -> Optional[dict[str, object]]:
         try:
             owner = self._owner(owner_scope, run_id)
         except Exception:
@@ -351,8 +351,8 @@ class NodeResultStore:
                 return entry
         return self._rehydrate(entry, key, owner_scope=owner_scope or self._internal_owner, run_id=run_id)
 
-    def _rehydrate(self, entry: dict[str, Any], key: str, *, owner_scope: str,
-                   run_id: Optional[str] = None) -> Optional[dict[str, Any]]:
+    def _rehydrate(self, entry: dict[str, object], key: str, *, owner_scope: str,
+                   run_id: Optional[str] = None) -> Optional[dict[str, object]]:
         """stub → 原载荷（锁外 IO；失败 = 复用 miss，诚实重算）。
 
         回填走与 ``put`` 相同的**入账 + 驱逐**路径（评审 MAJOR：此前回填
@@ -377,7 +377,7 @@ class NodeResultStore:
             size = min(self._measure(clean) or stub.get("size_bytes", 0),
                        self._max_bytes + 1)
             stub_size = min(_SPILLED_STUB_BYTES, self._max_bytes)
-            re_spilled: Optional[dict[str, Any]] = None
+            re_spilled: Optional[dict[str, object]] = None
             if size > self._max_bytes:
                 # 大载荷回填后立即重新落盘（IO 在锁外；内部驻留回到 stub，
                 # 内存上界不被单次回填突破）；失败 → 摘除条目
@@ -426,7 +426,7 @@ class NodeResultStore:
                 pass
             return None
 
-    def put(self, key: str, payload: dict[str, Any], *, owner_scope: Optional[str] = None,
+    def put(self, key: str, payload: dict[str, object], *, owner_scope: Optional[str] = None,
             run_id: Optional[str] = None) -> None:
         try:
             owner = self._owner(owner_scope, run_id)
@@ -509,7 +509,7 @@ class GeoExecutionEngine:
                 speculative_after_s = 0.0
         self._speculative_after_s = max(0.0, float(speculative_after_s))
         self._runs: OrderedDict[str, ExecutionRun] = OrderedDict()
-        self._run_outputs: dict[str, dict[str, dict[str, Any]]] = {}
+        self._run_outputs: dict[str, dict[str, dict[str, object]]] = {}
         # SEC：run 归属域（owner_scope_for 派生）；REST 读路径按它做
         # 读隔离（他人 run 一律 404，避免存在性预言机）。
         self._run_owners: dict[str, str] = {}
@@ -527,14 +527,14 @@ class GeoExecutionEngine:
         plan: ExecutionPlan,
         *,
         session_id: Optional[str] = None,
-        caller: Optional[dict[str, Any]] = None,
+        caller: Optional[dict[str, object]] = None,
         cancel_token: Optional[CancellationToken] = None,
         governor: Optional[Any] = None,
         governor_parent_path: Optional[str] = None,
         run_id: Optional[str] = None,
         yield_check: Optional[Any] = None,
         owner_scope_override: Optional[str] = None,
-        resource_envelope: Optional[dict[str, Any]] = None,
+        resource_envelope: Optional[dict[str, object]] = None,
         emit_events: bool = False,
     ) -> ExecutionRun:
         """执行整个计划（同步；调用方负责卸载到线程）。
@@ -605,7 +605,7 @@ class GeoExecutionEngine:
                                     policy=n.policy.value)
             for n in plan.nodes
         }
-        outputs: dict[str, dict[str, Any]] = {}
+        outputs: dict[str, dict[str, object]] = {}
         # 本 run 内各节点的输出内容指纹（checkpoint 上游一致性校验用）。
         outputs_fp: dict[str, str] = {}
         # 评审 MINOR：deadline 从**调度开始**计时 —— 身份解析/首次导入等
@@ -799,7 +799,7 @@ class GeoExecutionEngine:
         except Exception:  # noqa: BLE001 - 回放失败按未命中处理（诚实 404）
             return None
 
-    def get_node_output(self, run_id: str, node_id: str, *, owner_scope: Optional[str] = None) -> Optional[dict[str, Any]]:
+    def get_node_output(self, run_id: str, node_id: str, *, owner_scope: Optional[str] = None) -> Optional[dict[str, object]]:
         with self._run_lock:
             if self._run_owners.get(run_id) and self._run_owners.get(run_id) != owner_scope:
                 return None
@@ -868,11 +868,11 @@ class GeoExecutionEngine:
         self,
         run: ExecutionRun,
         plan: ExecutionPlan,
-        outputs: dict[str, dict[str, Any]],
+        outputs: dict[str, dict[str, object]],
         outputs_fp: dict[str, str],
         *,
         session_id: Optional[str],
-        caller: Optional[dict[str, Any]],
+        caller: Optional[dict[str, object]],
         owner_scope: str,
         cancel_token: Optional[CancellationToken],
         deadline_ts: float,
@@ -881,7 +881,7 @@ class GeoExecutionEngine:
         charge_ledger: Optional[Any] = None,
         yield_check: Optional[Any] = None,
         preempt_flag: Optional[dict[str, bool]] = None,
-        resource_envelope: Optional[dict[str, Any]] = None,
+        resource_envelope: Optional[dict[str, object]] = None,
         emit_events: bool = False,
     ) -> None:
         """就绪集调度（ADR-0101 D3）：indegree 驱动，无硬波次屏障。
@@ -905,7 +905,7 @@ class GeoExecutionEngine:
         inflight: dict[Any, str] = {}
         # R7/R9 的 per-run 账簿（有界：键随 settle 移除，run 收尾清空）。
         inflight_units: dict[Any, int] = {}
-        leases: dict[str, dict[str, Any]] = {}
+        leases: dict[str, dict[str, object]] = {}
         lease_reclaimed: set[str] = set()
         launched = 0
 
@@ -1082,11 +1082,11 @@ class GeoExecutionEngine:
         self,
         run: ExecutionRun,
         node: ExecutionNode,
-        outputs: dict[str, dict[str, Any]],
+        outputs: dict[str, dict[str, object]],
         outputs_fp: dict[str, str],
         *,
         session_id: Optional[str],
-        caller: Optional[dict[str, Any]],
+        caller: Optional[dict[str, object]],
         owner_scope: str,
         cancel_token: Optional[CancellationToken],
         deadline_ts: float,
@@ -1094,7 +1094,7 @@ class GeoExecutionEngine:
         governor: Optional[Any] = None,
         gov_path: Optional[str] = None,
         charge_ledger: Optional[Any] = None,
-        resource_envelope: Optional[dict[str, Any]] = None,
+        resource_envelope: Optional[dict[str, object]] = None,
         emit_events: bool = False,
     ) -> None:
         ev = run.evidence[node.node_id]
@@ -1312,7 +1312,7 @@ class GeoExecutionEngine:
         return max(delay, 0.0)
 
     def _checkpoint_stale(
-        self, node: ExecutionNode, cached: dict[str, Any], outputs_fp: dict[str, str]
+        self, node: ExecutionNode, cached: dict[str, object], outputs_fp: dict[str, str]
     ) -> Optional[list[str]]:
         """缓存条目的上游一致性校验；返回已变化的输入列表（None = 新鲜）。
 
@@ -1334,12 +1334,12 @@ class GeoExecutionEngine:
         self,
         run: ExecutionRun,
         node: ExecutionNode,
-        outputs: dict[str, dict[str, Any]],
+        outputs: dict[str, dict[str, object]],
         outputs_fp: dict[str, str],
         ev: NodeEvidence,
         *,
         session_id: Optional[str],
-        caller: Optional[dict[str, Any]] = None,
+        caller: Optional[dict[str, object]] = None,
         owner_scope: str,
         cancel_token: Optional[CancellationToken],
         node_deadline: float,
@@ -1347,7 +1347,7 @@ class GeoExecutionEngine:
         gov_path: Optional[str],
         charge_ledger: Optional[Any] = None,
         budget: Any = None,
-        resource_envelope: Optional[dict[str, Any]] = None,
+        resource_envelope: Optional[dict[str, object]] = None,
         emit_events: bool = False,
     ) -> None:
         """分区 fan-out 执行（V8 Phase D，ADR-0133 §4）。
@@ -1498,8 +1498,8 @@ class GeoExecutionEngine:
             src: outputs_fp[src] for src in node.inputs if src in outputs_fp
         }
         max_tile_attempts = max(1, int(node.retry.max_attempts))
-        results: dict[int, dict[str, Any]] = {}
-        outstanding: dict[int, dict[str, Any]] = {}
+        results: dict[int, dict[str, object]] = {}
+        outstanding: dict[int, dict[str, object]] = {}
         reused_tiles: set[int] = set()
 
         # ── tile 级复用（WP3）：派发前按内容绑定 tile 指纹查缓存 ——
@@ -1548,7 +1548,7 @@ class GeoExecutionEngine:
         for part in plan.parts:
             if part.index in reused_tiles:
                 continue
-            entry: dict[str, Any] = {
+            entry: dict[str, object] = {
                 "attempts": 1,
                 "node": self._tile_node(
                     node, part, plan.scheme, plan.tiles,
@@ -1598,7 +1598,7 @@ class GeoExecutionEngine:
                 # deadline：await 已对在飞 tile 请求持久取消
                 _fail(exc.code, str(exc))
                 return
-            still: dict[int, dict[str, Any]] = {}
+            still: dict[int, dict[str, object]] = {}
             for idx, entry in list(outstanding.items()):
                 st = states.get(entry["job_id"]) \
                     if entry["job_id"] is not None else None
@@ -1733,7 +1733,7 @@ class GeoExecutionEngine:
         )
 
     def _partition_has_secondary_raster(
-        self, node: ExecutionNode, outputs: dict[str, dict[str, Any]],
+        self, node: ExecutionNode, outputs: dict[str, dict[str, object]],
     ) -> bool:
         """raster_calculator 双输入判定（契约裁决输入；保守声明优先）。
 
@@ -1751,7 +1751,7 @@ class GeoExecutionEngine:
         return False
 
     def _partition_secondary_bytes(
-        self, node: ExecutionNode, outputs: dict[str, dict[str, Any]],
+        self, node: ExecutionNode, outputs: dict[str, dict[str, object]],
     ) -> Optional[int]:
         """GLOBAL_SECONDARY 第二输入的字节估计（有界广播预算的裁决输入）。
 
@@ -1781,7 +1781,7 @@ class GeoExecutionEngine:
         return None
 
     def _build_partition_plan(
-        self, node: ExecutionNode, outputs: dict[str, dict[str, Any]],
+        self, node: ExecutionNode, outputs: dict[str, dict[str, object]],
         *, session_id: Optional[str] = None,
         contract: Any = None,
     ) -> Any:
@@ -1990,7 +1990,7 @@ class GeoExecutionEngine:
 
     @staticmethod
     def _has_second_raster_input(
-        node: ExecutionNode, outputs: dict[str, dict[str, Any]],
+        node: ExecutionNode, outputs: dict[str, dict[str, object]],
     ) -> bool:
         found = 0
         for src in node.inputs:
@@ -2034,7 +2034,7 @@ class GeoExecutionEngine:
         供 worker 做**局部且确定**的 owner 切片与第二输入角色判定。
         """
         if scheme == "raster_grid":
-            part_meta: dict[str, Any] = {
+            part_meta: dict[str, object] = {
                 "index": part.index, "count": count, "scheme": scheme,
                 "window": part.window(),
                 "partition_class": partition_class,
@@ -2062,7 +2062,7 @@ class GeoExecutionEngine:
         self,
         node: ExecutionNode,
         plan: Any,
-        outputs: dict[str, dict[str, Any]],
+        outputs: dict[str, dict[str, object]],
         contract: Any,
     ) -> Optional[dict[int, str]]:
         """每 tile 的内容绑定指纹（WP3；不可得 → None = 诚实全派发）。
@@ -2157,7 +2157,7 @@ class GeoExecutionEngine:
         partition_cache: Any,
         owner_scope: str,
         tile_fp: str,
-        payload: dict[str, Any],
+        payload: dict[str, object],
         *,
         session_id: str,
     ) -> None:
@@ -2192,10 +2192,10 @@ class GeoExecutionEngine:
         budget: Any,
         input_refs: dict[str, str],
         input_keys: dict[str, str],
-        resource_envelope: Optional[dict[str, Any]],
+        resource_envelope: Optional[dict[str, object]],
         owner_scope: str,
-        caller: Optional[dict[str, Any]] = None,
-        entry: Optional[dict[str, Any]] = None,
+        caller: Optional[dict[str, object]] = None,
+        entry: Optional[dict[str, object]] = None,
     ) -> Optional[int]:
         """派发单个 tile job；返回 job_id（派发失败 None → tile 重试）。
 
@@ -2254,15 +2254,15 @@ class GeoExecutionEngine:
         self,
         node: ExecutionNode,
         plan: Any,
-        results: dict[int, dict[str, Any]],
+        results: dict[int, dict[str, object]],
         *,
         session_id: Optional[str] = None,
         cancel_token: Optional[CancellationToken] = None,
         reused_tiles: Optional[set[int]] = None,
-        pre_skew: Optional[dict[str, Any]] = None,
+        pre_skew: Optional[dict[str, object]] = None,
         run_id: Optional[str] = None,
-        primary_meta: Optional[dict[str, Any]] = None,
-    ) -> dict[str, Any]:
+        primary_meta: Optional[dict[str, object]] = None,
+    ) -> dict[str, object]:
         """tile 结果 → 单一节点输出（seam 语义的唯一执行点）。
 
         GOAL-20261128-05：合并永远执行（复用不跳过 merge oracle）；回执
@@ -2275,7 +2275,7 @@ class GeoExecutionEngine:
             raise OperationCancelled("partition merge cancelled")
         reused = len(reused_tiles or set())
         recomputed = len(results) - reused
-        meta: dict[str, Any] = {
+        meta: dict[str, object] = {
             "partition_tiles": plan.tiles, "partition_scheme": plan.scheme,
             "partition_reused_tiles": reused,
             "partition_recomputed_tiles": recomputed,
@@ -2330,7 +2330,7 @@ class GeoExecutionEngine:
             return payload
         # raster_grid：core 窗口写回（halo 裁除）
         head = plan.meta.get("header") or {}
-        tiles: list[dict[str, Any]] = []
+        tiles: list[dict[str, object]] = []
         for part in plan.parts:
             payload = results.get(part.index)
             if not payload or not payload.get("raster_path"):
@@ -2367,7 +2367,7 @@ class GeoExecutionEngine:
         return {"raster_path": merged["output_path"], "metadata": meta}
 
     def _store_merged_payload(
-        self, node: ExecutionNode, payload: dict[str, Any],
+        self, node: ExecutionNode, payload: dict[str, object],
         session_id: Optional[str],
     ) -> Optional[str]:
         """合并后的 vector 载荷 → session ref（下游输入交接）。"""
@@ -2389,12 +2389,12 @@ class GeoExecutionEngine:
         self,
         run: ExecutionRun,
         node: ExecutionNode,
-        outputs: dict[str, dict[str, Any]],
+        outputs: dict[str, dict[str, object]],
         outputs_fp: dict[str, str],
         ev: NodeEvidence,
         *,
         session_id: Optional[str],
-        caller: Optional[dict[str, Any]] = None,
+        caller: Optional[dict[str, object]] = None,
         owner_scope: str,
         cancel_token: Optional[CancellationToken],
         node_deadline: float,
@@ -2402,7 +2402,7 @@ class GeoExecutionEngine:
         gov_path: Optional[str],
         charge_ledger: Optional[Any] = None,
         budget: Any = None,
-        resource_envelope: Optional[dict[str, Any]] = None,
+        resource_envelope: Optional[dict[str, object]] = None,
         emit_events: bool = False,
     ) -> None:
         """durable_job 分支：穿透既有 AnalysisTask 运行时（无第二真相）。
@@ -2632,7 +2632,7 @@ class GeoExecutionEngine:
         self,
         node: ExecutionNode,
         run: ExecutionRun,
-        primary_ret: dict[str, Any],
+        primary_ret: dict[str, object],
         *,
         session_id: Optional[str],
         deadline_ts: float,
@@ -2641,10 +2641,10 @@ class GeoExecutionEngine:
         budget: Any = None,
         input_refs: dict[str, str],
         input_keys: dict[str, str],
-        resource_envelope: Optional[dict[str, Any]],
-        caller: Optional[dict[str, Any]] = None,
+        resource_envelope: Optional[dict[str, object]],
+        caller: Optional[dict[str, object]] = None,
         emit_events: bool = False,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """durable job 等待；straggler 触发时派发**投机副本**（Phase F）。
 
         门控（全部满足才启用）：``WEBGIS_SPECULATIVE_AFTER_S`` > 0、节点
@@ -2769,7 +2769,7 @@ class GeoExecutionEngine:
         self,
         run: ExecutionRun,
         node: ExecutionNode,
-        outputs: dict[str, dict[str, Any]],
+        outputs: dict[str, dict[str, object]],
         outputs_fp: dict[str, str],
         ev: NodeEvidence,
         owner_scope: str,
@@ -2889,10 +2889,10 @@ class GeoExecutionEngine:
         self,
         run: ExecutionRun,
         node: ExecutionNode,
-        outputs: dict[str, dict[str, Any]],
+        outputs: dict[str, dict[str, object]],
         outputs_fp: dict[str, str],
         ev: NodeEvidence,
-        payload: dict[str, Any],
+        payload: dict[str, object],
         *,
         source: str,
         out_fp: Optional[str],
@@ -2924,12 +2924,12 @@ class GeoExecutionEngine:
         self,
         run: ExecutionRun,
         node: ExecutionNode,
-        outputs: dict[str, dict[str, Any]],
+        outputs: dict[str, dict[str, object]],
         outputs_fp: dict[str, str],
         owner_scope: str,
         *,
         session_id: Optional[str],
-        payload: dict[str, Any],
+        payload: dict[str, object],
     ) -> None:
         """durable 节点完成 → 写两级复用事实（进程内 store + DB 索引）。
 
@@ -2994,7 +2994,7 @@ class GeoExecutionEngine:
     @staticmethod
     def _resolve_session_ref(
         session_id: Optional[str], ref: Optional[str]
-    ) -> Optional[dict[str, Any]]:
+    ) -> Optional[dict[str, object]]:
         """把 session ref 解析回节点载荷（与 await_node_job 同一形状）。
 
         会话存储不可用 / ref 失效 → None（调用方诚实重算）。
@@ -3035,7 +3035,7 @@ class GeoExecutionEngine:
 
     @staticmethod
     def _governor_charge(governor: Any, gov_path: Optional[str],
-                         node: ExecutionNode, payload: dict[str, Any],
+                         node: ExecutionNode, payload: dict[str, object],
                          charge_ledger: Optional[Any] = None) -> None:
         """节点完成 → 沿层级链记账（行数 + 字节，ADR-0101 D10）。
 
@@ -3056,7 +3056,7 @@ class GeoExecutionEngine:
             charge_ledger.add(len(rows_items), bytes_est, 1)
 
     @staticmethod
-    def _count_rows(payload: dict[str, Any]) -> Optional[int]:
+    def _count_rows(payload: dict[str, object]) -> Optional[int]:
         # #1718：信封形状（features 键下嵌 {"rows": [...]}）经 row_items
         # 还原为真实行数；裸 len(dict) 会恒报 1。都不命中 → None（无行/
         # 要素通道，如 raster tile 的路径通货）。

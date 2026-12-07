@@ -20,6 +20,9 @@ import time
 import uuid
 from pathlib import Path
 
+import logging
+logger = logging.getLogger(__name__)
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -112,7 +115,7 @@ async def _run_one(scenario: str, repeat: int) -> dict:
         try:
             await session_data_manager.clear_session(sid)
         except Exception:  # noqa: BLE001
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     return entry
 
 

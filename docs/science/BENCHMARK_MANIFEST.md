@@ -9,7 +9,7 @@
 > （ResourceScaleMismatch / RasterResourceGuard），benchmark 结构门消费
 > 同一批声明。空字段 = 未声明（不构成承诺）。
 
-统计：141/273 算法进入 heavy 清单（cpu/memory=high 或声明了资源/变体）。
+统计：142/274 算法进入 heavy 清单（cpu/memory=high 或声明了资源/变体）。
 
 | 算法 | 复杂度 | 精度 | 资源包络 | 变体(窗口) | 取消 | 容差 | 成本 cpu/mem | 执行策略 |
 |---|---|---|---|---|---|---|---|---|
@@ -42,8 +42,9 @@
 | `interpolation.sgs` | O(R·N·k³)（R=实现数、N=格点、k≤24；R×N 预算硬顶 2000 万） | sampling | 8B/cell feat≤200000 cells≤20000000 | numpy_batched(numpy,[8,2000000],approximate);numpy_sequential(numpy,[8,200000],approximate) | chunk_boundary | rtol=1e-09,atol=0 | high/high | CELERY |
 | `interpolation.simple_kriging` | 同 OK：拟合 O(N_fit²) + 预测 O(m·(k+1)³)（协方差形式，无约束行） | exact | 24B/feat pairs≤200000 feat≤500000 | numpy_batched(numpy,[8,500000],exact) | chunk_boundary | rtol=1e-06,atol=1e-09 | high/high | CELERY |
 | `interpolation.st_kriging` | 逐目标 (k+1)³ 时空系统 + 空间 cKDTree × 时间窗邻域 | exact | 40B/feat feat≤300000 | numpy_batched(numpy,[12,300000],exact);numpy_st_windowed(numpy,[12,300000],exact) | chunk_boundary | rtol=1e-09,atol=0 | high/high | CELERY |
+| `interpolation.support_transform` | — | — | 96B/feat pairs≤5000000 feat≤20000 | — | chunk_boundary | rtol=1e-06,atol=1e-06 | medium/medium | THREAD |
 | `interpolation.tin` | Delaunay O(n log n) + 逐格重心定位（>20 万样本类型化拒绝） | exact | 32B/feat feat≤200000 | — | none | rtol=1e-09,atol=0 | medium/medium | CELERY |
-| `interpolation.trend_surface` | O(n·d²)（单位盒缩放 OLS，d=多项式项数） | exact | 64B/feat | — | none | rtol=1e-09,atol=1e-12 | low/low | INLINE |
+| `interpolation.trend_surface` | O(n·d²)（单位盒缩放 OLS，d=多项式项数） | approximate | 64B/feat | — | none | rtol=1e-09,atol=1e-12 | low/low | INLINE |
 | `interpolation.universal_kriging` | OLS 趋势 O(n·d²) + 残差 OK（同 kriging 窗口） | exact | 24B/feat pairs≤200000 feat≤500000 | numpy_kriging_with_trend(numpy,[12,500000]) | chunk_boundary | rtol=1e-06,atol=1e-09 | high/high | CELERY |
 | `interpolation.variogram_selection` | 6 家族 × 有界拟合 + AICc 排名（样本 ≤2000） | — | pairs≤200000 feat≤2000 | — | chunk_boundary | rtol=1e-09,atol=0 | high/medium | INLINE |
 | `model.inference.change_detection` | — | — | 0B/feat feat≤65536 | modelops_tiled(external,[1,65536]) | chunk_boundary | rtol=0.001,atol=0.001 | high/high | ASYNC |

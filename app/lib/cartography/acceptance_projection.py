@@ -101,8 +101,8 @@ class EvidenceRef:
     #: ref / receipt id / 观察序号 等定位键（有界字符串，无载荷）。
     ref: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {"source": self.source, "evidence_class": self.evidence_class}
+    def to_dict(self) -> dict[str, object]:
+        out: dict[str, object] = {"source": self.source, "evidence_class": self.evidence_class}
         if self.revision is not None:
             out["revision"] = self.revision
         if self.ref:
@@ -130,8 +130,8 @@ class AcceptanceItem:
     suggested_action: str = ""
     severity: str = "info"       # info/warning/error（对齐诊断词表严重级）
 
-    def to_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, object]:
+        out: dict[str, object] = {
             "id": self.id,
             "check": self.check,
             "layer": self.layer_class,
@@ -166,7 +166,7 @@ class AcceptanceReport:
     stale_reason: str
     generated_from: Dict[str, Any] = field(default_factory=dict)
 
-    def summary(self) -> Dict[str, Any]:
+    def summary(self) -> dict[str, object]:
         counts: Dict[str, int] = {
             STATUS_VERIFIED: 0, STATUS_BLOCKING: 0,
             STATUS_DEGRADED: 0, STATUS_UNKNOWN: 0,
@@ -186,7 +186,7 @@ class AcceptanceReport:
             "report_stale": self.stale,
         }
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         return {
             "schema_version": self.schema_version,
             "session_id": self.session_id,
@@ -219,7 +219,7 @@ def _int_or_none(value: Any) -> Optional[int]:
         return None
 
 
-def _bounded_scope(**kwargs: Any) -> Dict[str, Any]:
+def _bounded_scope(**kwargs: Any) -> dict[str, object]:
     out = {k: _text(v) for k, v in kwargs.items() if v}
     return dict(list(out.items())[:_MAX_SCOPE_KEYS])
 
@@ -291,38 +291,38 @@ def _inline_feature_count(source: Any) -> Optional[int]:
     return len(features) if isinstance(features, list) else None
 
 
-def _desired_visible(layer: Dict[str, Any]) -> bool:
+def _desired_visible(layer: dict[str, object]) -> bool:
     # 与信封同语义：缺席 ≠ False（MapLibre layout.visibility 默认可见）。
     return layer.get("visible") is not False
 
 
-def _sources_of(spec: Dict[str, Any]) -> Dict[str, Any]:
+def _sources_of(spec: dict[str, object]) -> dict[str, object]:
     sources = spec.get("sources")
     return sources if isinstance(sources, dict) else {}
 
 
-def _spec_layers(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _spec_layers(spec: dict[str, object]) -> List[dict[str, object]]:
     return [ly for ly in (spec.get("layers") or []) if isinstance(ly, dict)]
 
 
-def _spec_components(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _spec_components(spec: dict[str, object]) -> List[dict[str, object]]:
     layout = spec.get("layout")
     comps = layout.get("components") if isinstance(layout, dict) else None
     return [c for c in (comps or []) if isinstance(c, dict)]
 
 
-def _invalidation_of(envelope: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _invalidation_of(envelope: Optional[dict[str, object]]) -> dict[str, object]:
     if not isinstance(envelope, dict):
         return {}
     inv = envelope.get("invalidation")
     return inv if isinstance(inv, dict) else {}
 
 
-def _observation_layers_by_id(observation: Optional[Dict[str, Any]]
-                              ) -> Dict[str, Dict[str, Any]]:
+def _observation_layers_by_id(observation: Optional[dict[str, object]]
+                              ) -> Dict[str, dict[str, object]]:
     if not isinstance(observation, dict):
         return {}
-    out: Dict[str, Dict[str, Any]] = {}
+    out: Dict[str, dict[str, object]] = {}
     for entry in observation.get("layers") or []:
         if isinstance(entry, dict):
             key = entry.get("id") or entry.get("runtime_store_id")
@@ -333,11 +333,11 @@ def _observation_layers_by_id(observation: Optional[Dict[str, Any]]
     return out
 
 
-def _component_findings_by_id(observation: Optional[Dict[str, Any]]
-                              ) -> Dict[str, List[Dict[str, Any]]]:
+def _component_findings_by_id(observation: Optional[dict[str, object]]
+                              ) -> Dict[str, List[dict[str, object]]]:
     if not isinstance(observation, dict):
         return {}
-    out: Dict[str, List[Dict[str, Any]]] = {}
+    out: Dict[str, List[dict[str, object]]] = {}
     for finding in observation.get("component_findings") or []:
         if isinstance(finding, dict):
             cid = finding.get("component_id")
@@ -346,11 +346,11 @@ def _component_findings_by_id(observation: Optional[Dict[str, Any]]
     return out
 
 
-def _errors_by_target(observation: Optional[Dict[str, Any]]
-                      ) -> Dict[str, List[Dict[str, Any]]]:
+def _errors_by_target(observation: Optional[dict[str, object]]
+                      ) -> Dict[str, List[dict[str, object]]]:
     if not isinstance(observation, dict):
         return {}
-    out: Dict[str, List[Dict[str, Any]]] = {}
+    out: Dict[str, List[dict[str, object]]] = {}
     for err in observation.get("runtime_errors") or []:
         if isinstance(err, dict):
             target = err.get("target")
@@ -359,8 +359,8 @@ def _errors_by_target(observation: Optional[Dict[str, Any]]
     return out
 
 
-def _entry_by_id(entries: Any, id_key: str) -> Dict[str, Dict[str, Any]]:
-    out: Dict[str, Dict[str, Any]] = {}
+def _entry_by_id(entries: Any, id_key: str) -> Dict[str, dict[str, object]]:
+    out: Dict[str, dict[str, object]] = {}
     if isinstance(entries, list):
         for entry in entries:
             if isinstance(entry, dict) and isinstance(entry.get(id_key), str):
@@ -368,7 +368,7 @@ def _entry_by_id(entries: Any, id_key: str) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-def _ack_identity_ok(ack: Optional[Dict[str, Any]], revision: int) -> bool:
+def _ack_identity_ok(ack: Optional[dict[str, object]], revision: int) -> bool:
     """ACK 的 revision 与冻结代次一致才可作为当前代证据（stale ACK 不可背书）。"""
     if not isinstance(ack, dict):
         return False
@@ -376,7 +376,7 @@ def _ack_identity_ok(ack: Optional[Dict[str, Any]], revision: int) -> bool:
     return ack_rev is not None and ack_rev == revision
 
 
-def _obs_identity(observation: Dict[str, Any], revision: int, fingerprint: str
+def _obs_identity(observation: dict[str, object], revision: int, fingerprint: str
                   ) -> Tuple[bool, str]:
     """观察身份对账：revision 与 fingerprint 任一不符 → 不可背书。"""
     obs_rev = _int_or_none(observation.get("mapspec_revision"))
@@ -397,12 +397,12 @@ def _item_class_from_severity(severity: str) -> str:
 # ═════════════════════════════════════════════════════════════════════
 
 
-def _content_item(layer: Dict[str, Any], *, revision: int, fingerprint: str,
-                  ack_ok: bool, ack_entries: Dict[str, Dict[str, Any]],
-                  obs_ok: bool, observation: Optional[Dict[str, Any]],
-                  obs_layers: Dict[str, Dict[str, Any]],
-                  errors_by_target: Dict[str, List[Dict[str, Any]]],
-                  invalidation: Dict[str, Any],
+def _content_item(layer: dict[str, object], *, revision: int, fingerprint: str,
+                  ack_ok: bool, ack_entries: Dict[str, dict[str, object]],
+                  obs_ok: bool, observation: Optional[dict[str, object]],
+                  obs_layers: Dict[str, dict[str, object]],
+                  errors_by_target: Dict[str, List[dict[str, object]]],
+                  invalidation: dict[str, object],
                   empty_data: bool = False,
                   frame_ok: bool = False) -> AcceptanceItem:
     layer_id = _text(layer.get("id"))
@@ -604,7 +604,7 @@ def _content_item(layer: Dict[str, Any], *, revision: int, fingerprint: str,
     )
 
 
-def _empty_data_item(layer: Dict[str, Any], source: Any, *, revision: int
+def _empty_data_item(layer: dict[str, object], source: Any, *, revision: int
                      ) -> Optional[AcceptanceItem]:
     """J2：desired visible 的 inline 空数据层 → blocking（确定性数据面真值）。"""
     if not _desired_visible(layer):
@@ -648,7 +648,7 @@ RC_THEMATIC_LEGEND_MISSING = "thematic_legend_missing"
 SUGGESTED_ADD_COMPONENT = "add_component"
 
 
-def _declares_publication_export(mapspec: Dict[str, Any]) -> bool:
+def _declares_publication_export(mapspec: dict[str, object]) -> bool:
     """exports 声明含出版格式（镜像 map_critique 同名判定：str/dict 双形状）。"""
     for e in (mapspec.get("exports") or []):
         fmt = ""
@@ -665,15 +665,15 @@ def _declares_publication_export(mapspec: Dict[str, Any]) -> bool:
     return False
 
 
-def _enabled_component_types(components: List[Dict[str, Any]]) -> set:
+def _enabled_component_types(components: List[dict[str, object]]) -> set:
     return {
         _text(c.get("type")) for c in components if c.get("enabled") is not False
     }
 
 
 def _required_component_items(
-    mapspec: Dict[str, Any],
-    spec_components: List[Dict[str, Any]],
+    mapspec: dict[str, object],
+    spec_components: List[dict[str, object]],
     *,
     revision: int,
 ) -> List[AcceptanceItem]:
@@ -734,12 +734,12 @@ def _required_component_items(
     return items
 
 
-def _layout_item(component: Dict[str, Any], *, revision: int,
-                 ack_ok: bool, ack_components: Dict[str, Dict[str, Any]],
-                 obs_ok: bool, observation: Optional[Dict[str, Any]],
-                 obs_components: Dict[str, Dict[str, Any]],
-                 findings_by_id: Dict[str, List[Dict[str, Any]]],
-                 invalidation: Dict[str, Any]) -> AcceptanceItem:
+def _layout_item(component: dict[str, object], *, revision: int,
+                 ack_ok: bool, ack_components: Dict[str, dict[str, object]],
+                 obs_ok: bool, observation: Optional[dict[str, object]],
+                 obs_components: Dict[str, dict[str, object]],
+                 findings_by_id: Dict[str, List[dict[str, object]]],
+                 invalidation: dict[str, object]) -> AcceptanceItem:
     component_id = _text(component.get("id"))
     enabled = component.get("enabled") is not False
     scope = _bounded_scope(component_id=component_id)
@@ -860,11 +860,11 @@ def _layout_item(component: Dict[str, Any], *, revision: int,
     )
 
 
-def _format_item(fmt: str, spec: Dict[str, Any], *, revision: int,
+def _format_item(fmt: str, spec: dict[str, object], *, revision: int,
                  fingerprint: str, ack_ok: bool,
-                 obs_ok: bool, observation: Optional[Dict[str, Any]],
-                 receipts: Tuple[Dict[str, Any], ...],
-                 artifacts: Tuple[Dict[str, Any], ...],
+                 obs_ok: bool, observation: Optional[dict[str, object]],
+                 receipts: Tuple[dict[str, object], ...],
+                 artifacts: Tuple[dict[str, object], ...],
                  frame_id: str, frame_ok: bool = False) -> AcceptanceItem:
     """格式层条目：每个格式凭各自的证据类型验收（互相不可冒充）。"""
     scope = _bounded_scope(format=fmt, frame_id=frame_id)
@@ -1050,12 +1050,12 @@ def project_acceptance_report(
     revision: int,
     fingerprint: str,
     frame_id: str = "",
-    work_envelope: Optional[Dict[str, Any]] = None,
-    apply_ack: Optional[Dict[str, Any]] = None,
-    observation: Optional[Dict[str, Any]] = None,
-    export_receipts: Tuple[Dict[str, Any], ...] = (),
-    artifact_verifications: Tuple[Dict[str, Any], ...] = (),
-    frame_observation: Optional[Dict[str, Any]] = None,
+    work_envelope: Optional[dict[str, object]] = None,
+    apply_ack: Optional[dict[str, object]] = None,
+    observation: Optional[dict[str, object]] = None,
+    export_receipts: Tuple[dict[str, object], ...] = (),
+    artifact_verifications: Tuple[dict[str, object], ...] = (),
+    frame_observation: Optional[dict[str, object]] = None,
 ) -> AcceptanceReport:
     """冻结代次 + 各权威证据 → AcceptanceReport（纯函数，deterministic）。
 
@@ -1107,7 +1107,7 @@ def project_acceptance_report(
     spec_components = _spec_components(mapspec)[:MAX_LAYOUT_ITEMS]
 
     obs_layers = _observation_layers_by_id(obs_effective if obs_ok else None)
-    obs_components: Dict[str, Dict[str, Any]] = {}
+    obs_components: Dict[str, dict[str, object]] = {}
     if obs_ok and isinstance(obs_effective, dict):
         for entry in obs_effective.get("components") or []:
             if isinstance(entry, dict) and isinstance(entry.get("id"), str):
@@ -1190,16 +1190,16 @@ def project_acceptance_report(
 
 
 def diff_acceptance_reports(
-    before: Dict[str, Any],
-    after: Dict[str, Any],
-) -> Dict[str, Any]:
+    before: dict[str, object],
+    after: dict[str, object],
+) -> dict[str, object]:
     """修复前后两份验收投影的对照（WP4：解决/新开/未验证/回归）。
 
     纯函数；输入是 ``AcceptanceReport.to_dict()`` 形状。identity 漂移
     （session/revision/fingerprint 不同）→ ``comparable=False``（跨代
     对比无意义 —— 修复前后必须同一冻结范围）。
     """
-    out: Dict[str, Any] = {
+    out: dict[str, object] = {
         "comparable": True,
         "resolved": [],
         "new_open": [],

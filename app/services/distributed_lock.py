@@ -29,7 +29,7 @@ import weakref
 from contextlib import asynccontextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
-from typing import AsyncIterator, Dict, Optional
+from typing import AsyncIterator, Dict, Optional, Self
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 _client_close_tasks: set = set()
 
 
-def _track_client_close(task) -> None:
+def _track_client_close(task: asyncio.Task) -> None:
     _client_close_tasks.add(task)
     task.add_done_callback(_client_close_tasks.discard)
 
@@ -50,7 +50,7 @@ def _track_client_close(task) -> None:
 _release_tasks: set = set()
 
 
-def _track_release(task) -> None:
+def _track_release(task: asyncio.Task) -> None:
     _release_tasks.add(task)
     task.add_done_callback(_release_tasks.discard)
 
@@ -95,7 +95,7 @@ class LockLostError(LockError):
 class _InProcessLock:
     """Thin wrapper so the fallback path has the same context-manager API with timeout support."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._lock = asyncio.Lock()
 
     @property
@@ -120,11 +120,11 @@ class _InProcessLock:
     def release(self) -> None:
         self._lock.release()
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         await self.acquire()
         return self
 
-    async def __aexit__(self, exc_type, exc, tb):
+    async def __aexit__(self, exc_type: object, exc: object, tb: object) -> None:
         self.release()
 
 
@@ -138,7 +138,7 @@ class _ResilientSessionLock:
 
     def __init__(
         self,
-        client,
+        client: object,
         key: str,
         fallback: _InProcessLock,
         ttl_ms: int = _DEFAULT_TTL_MS,
@@ -267,7 +267,7 @@ class _ResilientSessionLock:
         else:
             self._fallback.release()
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         if self._client is not None:
             try:
                 self._token = secrets.token_hex(16)
@@ -321,7 +321,7 @@ class _ResilientSessionLock:
         self._held = True
         return self
 
-    async def __aexit__(self, exc_type, exc, tb):
+    async def __aexit__(self, exc_type: object, exc: object, tb: object) -> None:
         self._held = False
         if self._mode == "redis":
             if self._renewer:
@@ -342,7 +342,7 @@ class _ResilientSessionLock:
         else:
             self._fallback.release()
 
-    async def _renew_loop(self):
+    async def _renew_loop(self) -> None:
         """Extend the TTL while held so a slow operation doesn't lose ownership.
 
         Renewal 异常（Redis 抖动）按 best-effort 重试；但连续失败跨越一个
@@ -401,7 +401,7 @@ class SessionLockRegistry:
     waiter-aware eviction (review P2-5).
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._client = None
         # The cached client's connection pool is bound to the event loop that
         # was running when it was created (F12); tracked here so a loop change
@@ -429,14 +429,14 @@ class SessionLockRegistry:
         self._fallback_guard = threading.Lock()
 
     @staticmethod
-    async def _close_client(client) -> None:
+    async def _close_client(client: object) -> None:
         """Best-effort close of a client bound to a dead loop; failures expected."""
         try:
             await client.aclose()
         except Exception:
             pass
 
-    def _get_client(self):
+    def _get_client(self) -> Optional[object]:
         import time as _time
         try:
             loop = asyncio.get_running_loop()

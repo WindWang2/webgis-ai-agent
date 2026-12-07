@@ -85,8 +85,8 @@ def _chain_affinity_prior(recipe: Any) -> Optional[Dict[str, float]]:
 
 
 def _composition_alternatives_evidence(
-    plan: Any, profile: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    plan: Any, profile: Optional[dict[str, object]] = None,
+) -> dict[str, object]:
     """V11 W5（ADR-0165，缺口 G1）：备选版面证据（生产接线缝）。
 
     把 harness 事实（intent task / 几何 / 变量 / 产物）投影为
@@ -225,16 +225,16 @@ def fact_signals(
     ctx: Any,
     *,
     intent: Optional[MapRequestIntent] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """EligibilityContext 事实 → 通用信号投影（确定性、有界）。"""
-    out: Dict[str, Any] = {
+    out: dict[str, object] = {
         "evidence": {},
         "conflicts": [],
     }
     if ctx is None:
         return out
-    ev: Dict[str, Any] = {}
-    conflicts: List[Dict[str, Any]] = []
+    ev: dict[str, object] = {}
+    conflicts: List[dict[str, object]] = []
 
     if ctx.n is not None:
         ev["featureCount"] = ctx.n
@@ -323,7 +323,7 @@ def fact_signals(
     return out
 
 
-def _profile_int(profile: Optional[Dict[str, Any]], key: str) -> Optional[int]:
+def _profile_int(profile: Optional[dict[str, object]], key: str) -> Optional[int]:
     v = (profile or {}).get(key)
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
@@ -331,10 +331,10 @@ def _profile_int(profile: Optional[Dict[str, Any]], key: str) -> Optional[int]:
 
 
 def _interpolation_fact_signals(
-    profile: Optional[Dict[str, Any]],
+    profile: Optional[dict[str, object]],
     *,
     query: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """resolver profile 事实 → 插值族选择信号（纯函数、确定性、有界）。
 
     返回 {
@@ -348,7 +348,7 @@ def _interpolation_fact_signals(
     resolver 的硬门（min_features / crs_class / scientific_preconditions）
     仍是最终裁决，本投影只决定 hint 与可选能力，不虚构证据也不绕门。
     """
-    out: Dict[str, Any] = {
+    out: dict[str, object] = {
         "ok_family_suitable": False,
         "fact_hint": "",
         "extra_capabilities": [],
@@ -358,7 +358,7 @@ def _interpolation_fact_signals(
     if not p:
         return out
     n = _profile_int(p, "featureCount")
-    ev: Dict[str, Any] = {}
+    ev: dict[str, object] = {}
     suitable = True
 
     # 1) 点数下限（与 registry min_features=8 同值镜像；未知放行——硬门裁决）
@@ -595,7 +595,7 @@ def _plan_id(query: str, recipe_id: str) -> str:
 class _CompositionRejectedError(Exception):
     """组合校验失败（携带违规明细，供兜底路径记录 evidence）。"""
 
-    def __init__(self, message: str, *, violations: Optional[List[Dict[str, Any]]] = None) -> None:
+    def __init__(self, message: str, *, violations: Optional[List[dict[str, object]]] = None) -> None:
         super().__init__(message)
         self.violations = violations or []
 
@@ -659,7 +659,7 @@ class MapProductPlanner:
         intent: MapRequestIntent,
         *,
         available_tools: Optional[Any] = None,
-        profile: Optional[Dict[str, Any]] = None,
+        profile: Optional[dict[str, object]] = None,
         optional_capabilities: Optional[set] = None,
         algorithm_hint: str = "",
     ) -> tuple[List[DataRequirement], List[AnalysisStep], List[AlgorithmSelectionRecord]]:
@@ -823,7 +823,7 @@ class MapProductPlanner:
                 # ADR-0212：plan_selection 决策溯源 —— 12 层排序的产出（候选
                 # 稳定序）+ 情境投影（situation 参与 decision_id）；排序层无
                 # 逐候选量化分，alternatives 只带 rank（诚实省略 score）。
-                _selection_inputs: Dict[str, Any] = {
+                _selection_inputs: dict[str, object] = {
                     "task": str(getattr(intent, "task", "") or ""),
                     "cartography_intents": [
                         str(c)[:48]
@@ -872,7 +872,7 @@ class MapProductPlanner:
         selection = self.selector.select_product(
             intent=intent, recipe_id=recipe.id,
         )
-        selection_dump: Dict[str, Any] = selection.model_dump()
+        selection_dump: dict[str, object] = selection.model_dump()
         if selection.status == "selected":
             template = self.catalog.get_product_template(selection.template_id)
         if template_id:
@@ -1155,11 +1155,11 @@ class MapProductPlanner:
 
         return plan
 
-    def _map_model_evidence(self, layers: List[PlannedLayer]) -> List[Dict[str, Any]]:
+    def _map_model_evidence(self, layers: List[PlannedLayer]) -> List[dict[str, object]]:
         """图层 → MapModel 解析证据（有界：≤ layers 数）。"""
         from app.lib.cartography.model_library import get_map_model_registry
         models = get_map_model_registry()
-        evidence: List[Dict[str, Any]] = []
+        evidence: List[dict[str, object]] = []
         for layer in layers:
             model = models.resolve(layer.cartography)
             evidence.append({
@@ -1174,7 +1174,7 @@ class MapProductPlanner:
     def finalize_with_profile(
         self,
         plan: MapProductPlan,
-        profile: Optional[Dict[str, Any]],
+        profile: Optional[dict[str, object]],
         *,
         min_points_default: int = 10,
         available_tools: Optional[Any] = None,
@@ -1358,7 +1358,7 @@ class MapProductPlanner:
             # 命名注意：此处局部变量不得叫 fact_signals —— 与模块级
             # fact_signals() 通用投影（ADR-0151 P5）同名会在函数域内遮蔽
             # （finalize 前段的通用信号调用会 UnboundLocalError）。
-            interp_signals: Optional[Dict[str, Any]] = None
+            interp_signals: Optional[dict[str, object]] = None
             if "spatial_interpolation" in capabilities:
                 interp_signals = _interpolation_fact_signals(
                     profile, query=plan.intent.query)
@@ -1457,7 +1457,7 @@ class MapProductPlanner:
         # 一律禁用；声明了 use 目标且该元素有存活图层时提升 primary，否则
         # 提升可用点叠加（converter 按真实几何定型）。每次降级都落带
         # downgrade_class/disclosure 的 FallbackDecision。
-        disabled_by_element: Dict[str, Any] = {}
+        disabled_by_element: dict[str, object] = {}
         for d in report.disabled:
             disabled_by_element.setdefault(d.element, d)
         declared_use: Dict[str, str] = {}
@@ -1525,7 +1525,7 @@ class MapProductPlanner:
         # 保留）并记录带链证据的 RECIPE_INELIGIBLE。此前只禁 cartography 名
         # 恰好出现在 disabled_elements 里的层 —— 失格 recipe 的主层常因此
         # 存活，产出「失格 + 存活主层」的自相矛盾计划（P0 case05/06）。
-        insufficient_card: Optional[Dict[str, Any]] = None
+        insufficient_card: Optional[dict[str, object]] = None
         if not report.eligible:
             for layer in finalized.map_layers:
                 if layer.enabled and layer.role != "reference":
@@ -1646,7 +1646,7 @@ class MapProductPlanner:
                     continue
                 layer_bindings[ly.role] = ly.layer_id
                 layer_model_ids[ly.layer_id] = ly.cartography
-            _alternatives_evidence: Dict[str, Any] = {}
+            _alternatives_evidence: dict[str, object] = {}
             composer = get_component_composer()
             overrides = (template.component_overrides if template else {})  # type: ignore[attr-defined]
             composed = composer.compose(
@@ -1715,7 +1715,7 @@ class MapProductPlanner:
                 "COMPOSITION_INVALID" if isinstance(exc, _CompositionRejectedError)
                 else "COMPOSITION_ERROR"
             )
-            fallback_evidence: Dict[str, Any] = {
+            fallback_evidence: dict[str, object] = {
                 "reason_code": reason_code,
                 "error": str(exc)[:500],
             }
@@ -1803,7 +1803,7 @@ class MapProductPlanner:
         origin_recipe: CartographyRecipe,
         report: EligibilityReport,
         chain: ChainResolution,
-        profile: Optional[Dict[str, Any]],
+        profile: Optional[dict[str, object]],
         *,
         min_points_default: int = 10,
         available_tools: Optional[Any] = None,
@@ -1855,7 +1855,7 @@ class MapProductPlanner:
 
     @staticmethod
     def _append_insufficient_data_card(
-        finalized: MapProductPlan, card: Dict[str, Any],
+        finalized: MapProductPlan, card: dict[str, object],
     ) -> None:
         """数据不足说明卡（复用 methodology_note 通道，前端零改动）。
 
@@ -1886,8 +1886,8 @@ class MapProductPlanner:
         self,
         plan: MapProductPlan,
         recipe: CartographyRecipe,
-        profile: Optional[Dict[str, Any]],
-    ) -> Optional[Dict[str, Any]]:
+        profile: Optional[dict[str, object]],
+    ) -> Optional[dict[str, object]]:
         """workflow 画像的确定性评估（finalize 阶段，Goal C / C4+C6）。
 
         返回有界摘要 dict（写入 plan.workflow_contract）；无 workflow 画像
@@ -1934,7 +1934,7 @@ class MapProductPlanner:
             # 单一资格语义），完成判据（completion.contracts）消费同一份
             # 证据，不再只活在编译器证据侧。失败不阻断 finalize（键缺席 =
             # 旧读者零漂移）。
-            data_qualifications: List[Dict[str, Any]] = []
+            data_qualifications: List[dict[str, object]] = []
             fallback_tier = ""
             # #1549：资格投影失败如实缺席；经 best_effort 可见降级（键缺席 =
             # 旧读者零漂移，但日志/turn 计数留痕）。
@@ -2077,7 +2077,7 @@ class MapProductPlanner:
     def check_recipe_eligibility(
         self,
         recipe: CartographyRecipe,
-        profile: Optional[Dict[str, Any]],
+        profile: Optional[dict[str, object]],
         *,
         min_points_default: int = 10,
     ) -> EligibilityReport:
@@ -2097,7 +2097,7 @@ class MapProductPlanner:
         )
 
     # ── 完整性评估（Harness evidence 消费面）──────────────────────────
-    def assess_completeness(self, plan: MapProductPlan) -> Dict[str, Any]:
+    def assess_completeness(self, plan: MapProductPlan) -> dict[str, object]:
         expected_outputs = set(plan.outputs) or {"interactive_map"}
         present: Dict[str, bool] = {}
         # #716: interactive_map means an AUTHORED+BOUND layer exists — planned

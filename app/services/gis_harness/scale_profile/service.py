@@ -67,7 +67,7 @@ class ScaleProfileError(Exception):
 # ── 目标解析（层 → 源 ref → descriptor/FC）──────────────────────────────
 
 
-async def _load_spec(session_id: str) -> Dict[str, Any]:
+async def _load_spec(session_id: str) -> dict[str, object]:
     from app.services.mapspec.store import mapspec_store_instance
 
     spec = await mapspec_store_instance.get_mapspec(session_id)
@@ -76,7 +76,7 @@ async def _load_spec(session_id: str) -> Dict[str, Any]:
     return spec
 
 
-def _match_layer(spec: Dict[str, Any], target: str) -> Dict[str, Any]:
+def _match_layer(spec: dict[str, object], target: str) -> dict[str, object]:
     layers = [lyr for lyr in (spec.get("layers") or []) if isinstance(lyr, dict)]
     exact = [lyr for lyr in layers if str(lyr.get("id") or "") == target]
     if len(exact) == 1:
@@ -90,8 +90,8 @@ def _match_layer(spec: Dict[str, Any], target: str) -> Dict[str, Any]:
 
 
 def _layer_source(
-    spec: Dict[str, Any], layer: Dict[str, Any]
-) -> Tuple[str, Optional[str], Dict[str, Any]]:
+    spec: dict[str, object], layer: dict[str, object]
+) -> Tuple[str, Optional[str], dict[str, object]]:
     """层 → (anchor, ref|None, source entry)。两种合法载体：
 
     - ref 载荷（``ref_id``/``ref``）：descriptor 身份 + 会话数据面；
@@ -115,7 +115,7 @@ def _layer_source(
         "（瓦片/栅格源不走多尺度综合通道）")
 
 
-def _unwrap_inline_fc(src: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _unwrap_inline_fc(src: dict[str, object]) -> Optional[dict[str, object]]:
     """source entry → inline FeatureCollection（容忍一层包装内嵌）。
 
     规范载体是 entry.inlineData = FC（mapspec_source.store_data 约定）；
@@ -132,8 +132,8 @@ def _unwrap_inline_fc(src: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 async def _resolve_fc(
-    session_id: str, ref: Optional[str], src_entry: Dict[str, Any]
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    session_id: str, ref: Optional[str], src_entry: dict[str, object]
+) -> Tuple[dict[str, object], dict[str, object]]:
     """载体 → (descriptor 形状, FeatureCollection)（鉴权路径与 REST 一致）。"""
     if ref is not None:
         from app.services.session_data import session_data_manager
@@ -182,7 +182,7 @@ async def _resolve_fc(
     return descriptor, fc
 
 
-def _canonical_fc_digest_input(fc: Dict[str, Any]) -> Dict[str, Any]:
+def _canonical_fc_digest_input(fc: dict[str, object]) -> dict[str, object]:
     """inline FC → 指纹输入（几何坐标降精度 1e-7，稳定于浮点序列化）。"""
     import copy as _copy
 
@@ -236,7 +236,7 @@ def _fc_bbox(features: List[Any]) -> Optional[List[float]]:
 
 
 def _candidate_value_counts(
-    field_schema: Dict[str, Any], fc: Dict[str, Any], feature_count: int
+    field_schema: dict[str, object], fc: dict[str, object], feature_count: int
 ) -> Dict[str, Dict[Any, int]]:
     """候选字段（schema 类型 string/number）→ 真实值分布（聚合通道）。"""
     fields = [
@@ -263,7 +263,7 @@ def _candidate_value_counts(
     return counts
 
 
-def _latitude_hint(descriptor: Dict[str, Any]) -> float:
+def _latitude_hint(descriptor: dict[str, object]) -> float:
     bbox = descriptor.get("bbox")
     if isinstance(bbox, (list, tuple)) and len(bbox) >= 4:
         try:
@@ -274,7 +274,7 @@ def _latitude_hint(descriptor: Dict[str, Any]) -> float:
     return 0.0
 
 
-def _geometry_family_of(descriptor: Dict[str, Any], layer: Dict[str, Any]) -> str:
+def _geometry_family_of(descriptor: dict[str, object], layer: dict[str, object]) -> str:
     gtypes = descriptor.get("geometry_types")
     if isinstance(gtypes, list) and gtypes:
         return normalize_geometry_family(str(gtypes[0]))
@@ -283,14 +283,14 @@ def _geometry_family_of(descriptor: Dict[str, Any], layer: Dict[str, Any]) -> st
             "fill": "polygon", "fill-extrusion": "polygon"}.get(layer_type, "unknown")
 
 
-def _fc_content_fingerprint(fc: Dict[str, Any]) -> str:
+def _fc_content_fingerprint(fc: dict[str, object]) -> str:
     """工件内容指纹（规范化 JSON：sort_keys + 坐标浮点经序列化稳定化）。"""
     blob = json.dumps(fc, ensure_ascii=False, sort_keys=True,
                       separators=(",", ":"), allow_nan=False).encode("utf-8")
     return "gen-sha256:" + hashlib.sha256(blob).hexdigest()[:16]
 
 
-def _legend_breaks_fingerprint(layer: Dict[str, Any]) -> Optional[str]:
+def _legend_breaks_fingerprint(layer: dict[str, object]) -> Optional[str]:
     legend = layer.get("legend_spec")
     if not isinstance(legend, dict) or not legend:
         return None
@@ -304,7 +304,7 @@ def _legend_breaks_fingerprint(layer: Dict[str, Any]) -> Optional[str]:
 
 async def _prepare(
     session_id: str, layer_target: str
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """公共解析段：spec/layer/载体/descriptor/fc/重要性证据。"""
     spec = await _load_spec(session_id)
     layer = _match_layer(spec, layer_target)
@@ -324,7 +324,7 @@ async def _prepare(
     }
 
 
-def _source_revision(ctx: Dict[str, Any]) -> SourceRevision:
+def _source_revision(ctx: dict[str, object]) -> SourceRevision:
     d = ctx["descriptor"]
     return SourceRevision(
         ref=ctx["anchor"],
@@ -336,7 +336,7 @@ def _source_revision(ctx: Dict[str, Any]) -> SourceRevision:
     )
 
 
-def _band_preview_rows(profile: ScaleRepresentationProfile) -> List[Dict[str, Any]]:
+def _band_preview_rows(profile: ScaleRepresentationProfile) -> List[dict[str, object]]:
     return [
         {
             "tier": b.scale.tier,
@@ -355,7 +355,7 @@ def _band_preview_rows(profile: ScaleRepresentationProfile) -> List[Dict[str, An
     ]
 
 
-def _parse_overrides(rows: Optional[List[Dict[str, Any]]]) -> List[UserScaleOverride]:
+def _parse_overrides(rows: Optional[List[dict[str, object]]]) -> List[UserScaleOverride]:
     out: List[UserScaleOverride] = []
     for row in rows or []:
         if isinstance(row, dict) and row.get("kind") and row.get("value") is not None:
@@ -366,7 +366,7 @@ def _parse_overrides(rows: Optional[List[Dict[str, Any]]]) -> List[UserScaleOver
 async def _build_profile(
     session_id: str, layer_target: str, *, keep_ranks: Optional[Dict[str, int]],
     overrides: List[UserScaleOverride],
-) -> Tuple[Dict[str, Any], ProfileBuildResult]:
+) -> Tuple[dict[str, object], ProfileBuildResult]:
     ctx = await _prepare(session_id, layer_target)
     result = build_scale_profile(
         layer_id=str(ctx["layer"].get("id")),
@@ -385,7 +385,7 @@ async def _build_profile(
 # ── inspect：只读证据面 ──────────────────────────────────────────────────
 
 
-async def inspect_map_scale_profile(session_id: str, layer_target: str) -> Dict[str, Any]:
+async def inspect_map_scale_profile(session_id: str, layer_target: str) -> dict[str, object]:
     ctx = await _prepare(session_id, layer_target)
     derivation = ctx["derivation"]
     kept_preview: Dict[str, List[Any]] = {}
@@ -432,8 +432,8 @@ async def preview_scale_representation(
     layer_target: str,
     *,
     keep_ranks: Optional[Dict[str, int]] = None,
-    overrides: Optional[List[Dict[str, Any]]] = None,
-) -> Dict[str, Any]:
+    overrides: Optional[List[dict[str, object]]] = None,
+) -> dict[str, object]:
     ctx, result = await _build_profile(
         session_id, layer_target, keep_ranks=keep_ranks,
         overrides=_parse_overrides(overrides))
@@ -462,12 +462,12 @@ async def apply_scale_representation(
     *,
     mode: str = "preview",
     keep_ranks: Optional[Dict[str, int]] = None,
-    overrides: Optional[List[Dict[str, Any]]] = None,
+    overrides: Optional[List[dict[str, object]]] = None,
     operation_id: Optional[str] = None,
     expected_revision: Optional[int] = None,
     note: Optional[str] = None,
     turn_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     op_id = operation_id or f"msp:{int(time.time() * 1000)}:{layer_target}"
     prior = await _find_receipt(session_id, op_id)
     if prior is not None:
@@ -652,7 +652,7 @@ async def _current_revision(session_id: str) -> Optional[int]:
 async def _find_receipt(
     session_id: str, operation_id: str,
     *, statuses: Tuple[str, ...] = ("committed",),
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     from app.services.session_data import session_data_manager
 
     try:
@@ -668,7 +668,7 @@ async def _find_receipt(
     return None
 
 
-async def _persist_receipt(session_id: str, receipt: Dict[str, Any]) -> None:
+async def _persist_receipt(session_id: str, receipt: dict[str, object]) -> None:
     from app.services.session_data import session_data_manager
 
     try:

@@ -134,7 +134,7 @@ class ArtifactGraph:
     dependents(x)（下游闭包）/ replacement_chain(x)。
     """
 
-    def __init__(self, records: Dict[str, ArtifactRecord]):
+    def __init__(self, records: Dict[str, ArtifactRecord]) -> None:
         self.records = records
         self._consumers: Dict[str, List[str]] = {}
         for aid, rec in records.items():

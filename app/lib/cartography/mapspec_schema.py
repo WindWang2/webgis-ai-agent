@@ -1789,7 +1789,7 @@ _UPGRADERS: Dict[Tuple[str, str], Callable[[Dict[str, Any]], Dict[str, Any]]] = 
 }
 
 
-def register_upgrader(fr: str, to: str, fn: Callable[[Dict[str, Any]], Dict[str, Any]]) -> None:
+def register_upgrader(fr: str, to: str, fn: Callable[[dict[str, object]], dict[str, object]]) -> None:
     """声明显式升级路径（破坏性变更必须走这里 + 测试，禁止隐式）。"""
     _UPGRADERS[(fr, to)] = fn
 
@@ -1856,7 +1856,7 @@ def _walk_schema_tree(annotation: Any, payload: Any, path: str, out: List[FieldD
             _walk_model(annotation, payload, path, out)
 
 
-def _walk_model(model: type, payload: Dict[str, Any], path: str, out: List[FieldDisclosure]) -> None:
+def _walk_model(model: type, payload: dict[str, object], path: str, out: List[FieldDisclosure]) -> None:
     # 峰值内存有界：只收集到封顶值 +1（+1 供 truncated 判定），不物化全量。
     if len(out) > MAX_DISCLOSURES_PER_KIND:
         return
@@ -1981,7 +1981,7 @@ def require_parseable_mapspec(payload: Any, *, target_version: str = LATEST_VERS
     return result
 
 
-def canonicalize_mapspec(payload: Any, *, target_version: str = LATEST_VERSION) -> Dict[str, Any]:
+def canonicalize_mapspec(payload: Any, *, target_version: str = LATEST_VERSION) -> dict[str, object]:
     """canonical 形式 = 校验 + 迁移后的**保序深拷贝**。
 
     有意不使用 ``model_dump()``：dump 会按声明序重排键（声明字段先、
@@ -1991,6 +1991,6 @@ def canonicalize_mapspec(payload: Any, *, target_version: str = LATEST_VERSION) 
     return require_parseable_mapspec(payload, target_version=target_version).document
 
 
-def dumps_canonical(document: Dict[str, Any]) -> str:
+def dumps_canonical(document: dict[str, object]) -> str:
     """canonical JSON 序列化（稳定格式：紧凑分隔 + 不转义非 ASCII）。"""
     return _json.dumps(document, ensure_ascii=False, separators=(",", ":"))

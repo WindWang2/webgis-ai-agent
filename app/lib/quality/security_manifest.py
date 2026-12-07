@@ -139,14 +139,22 @@ SECURITY_CONTROLS: Tuple[SecurityControl, ...] = (
         control_id="SEC-RT-01",
         area="path traversal（report download validator + 路由调用点）",
         description=(
-            "report.py:_validate_file_path realpath 前缀门；测试直接 import 真实"
-            "helper 并端到端走 download 路由（原测试文件是伪覆盖 —— 复写 helper "
-            "副本，audit gap #1），含 planted symlink 逃逸向量。"
+            "report download realpath 前缀门：真实实现 validate_report_path "
+            "在 app/services/report_service.py，report.py 以别名 "
+            "_validate_file_path import 并在 download 路由调用；测试直接 "
+            "import 路由模块的真实 helper 并端到端走 download 路由（原测试"
+            "文件是伪覆盖 —— 复写 helper 副本，audit gap #1），含 planted "
+            "symlink 逃逸向量。"
         ),
         impl=(
             ImplAnchor(
+                file="app/services/report_service.py",
+                anchor="def validate_report_path",
+            ),
+            ImplAnchor(
                 file="app/api/routes/report.py",
-                anchor="def _validate_file_path",
+                anchor="from app.services.report_service import "
+                       "validate_report_path as _validate_file_path",
             ),
             ImplAnchor(
                 file="app/api/routes/report.py",
