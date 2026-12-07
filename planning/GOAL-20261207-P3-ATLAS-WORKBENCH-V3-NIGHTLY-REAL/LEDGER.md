@@ -19,3 +19,4 @@
 | 12 | 终验 ruff 修复：api_env/spec_store 挂载到 cartography conftest（同 unit/ 侧模式）替逐文件 import（F811）；删 page_compiler 死变量 sb_len_px（F841） | ruff 全过；受影响 4 文件 24 passed | 通过 | lint/typecheck |
 | 13 | lint 收口：删本文件未用类型导入（LabelOverrideEntry）+ 基线遗留 3 处未用导入（comparison-view 两测试文件，P1 遗留跨域最小触碰——master==基线 lint 即红，记 DECISIONS） | pnpm run lint exit 0；typecheck exit 0；回归 spot 16 passed | 通过 | 契约快照 |
 | 14 | 契约快照：API_CONTRACT_FIELDS_UPDATE=1 再生成（POST /atlas/jobs/preflight + AtlasPreflightResponse）→ 无 flag 复跑 1 passed；AGENTS.md 为 next dev 自动块随树提交 | 快照 0 删纯增；无 flag 1 passed | 通过 | test:ci |
+| 15 | 终验收口：test:ci --maxWorkers=2 第二轮 + build；独立 review（第 3 subagent）审 56 文件 diff → REVIEW.md | run2 exit 0（774 文件 / 7196 passed + 1 expected fail）；build exit 0；**P0/P1 = 0**（P2×5/P3×7 记录级，PR body 披露） | 通过 | rebase + PR |
