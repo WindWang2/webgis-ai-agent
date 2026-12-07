@@ -18,3 +18,4 @@
 | 11 | WP10 文档：ADR-0333（Status: 已实现）+ 用户指南补 4 节（绘制/多排带/覆写/预检）+ UBIQUITOUS_LANGUAGE 补 4 条 | ADR 六 Decision 与实现逐条对齐（裁剪阈值 0.3 / S-<排>-<序> / digest 边界 / 六项三态 / 恒 200 / fail-open） | 通过 | 终验 |
 | 12 | 终验 ruff 修复：api_env/spec_store 挂载到 cartography conftest（同 unit/ 侧模式）替逐文件 import（F811）；删 page_compiler 死变量 sb_len_px（F841） | ruff 全过；受影响 4 文件 24 passed | 通过 | lint/typecheck |
 | 13 | lint 收口：删本文件未用类型导入（LabelOverrideEntry）+ 基线遗留 3 处未用导入（comparison-view 两测试文件，P1 遗留跨域最小触碰——master==基线 lint 即红，记 DECISIONS） | pnpm run lint exit 0；typecheck exit 0；回归 spot 16 passed | 通过 | 契约快照 |
+| 14 | 契约快照：API_CONTRACT_FIELDS_UPDATE=1 再生成（POST /atlas/jobs/preflight + AtlasPreflightResponse）→ 无 flag 复跑 1 passed；AGENTS.md 为 next dev 自动块随树提交 | 快照 0 删纯增；无 flag 1 passed | 通过 | test:ci |

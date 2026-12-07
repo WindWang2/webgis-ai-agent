@@ -2406,6 +2406,12 @@
   "status": "string",
   "success": "boolean"
  },
+ "POST /api/v1/atlas/jobs/preflight": {
+  "__model__": "AtlasPreflightResponse",
+  "checks": "array<PreflightCheckView>",
+  "ok": "boolean",
+  "success": "boolean"
+ },
  "POST /api/v1/atlas/jobs/preview-corridor": {
   "__model__": "AtlasGridPreviewResponse",
   "cols": "integer",
