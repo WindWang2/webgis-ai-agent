@@ -25,7 +25,7 @@ from app.schemas.data_import_schema import (
     PlanSaveRequest,
     PlanSaveResponse,
     PreviewRequest,
-    PreviewResponse,
+    DataImportPreviewResponse,
     ReceiptsResponse,
 )
 from app.services.auth_history_bridge import verify_session_owner
@@ -229,14 +229,14 @@ async def save_plan(
     )
 
 
-@router.post("/data-import/batches/{batch_id}/preview", response_model=PreviewResponse)
+@router.post("/data-import/batches/{batch_id}/preview", response_model=DataImportPreviewResponse)
 async def preview(
     batch_id: str,
     body: PreviewRequest,
     session_id: str = Query(...),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _user: dict = Depends(get_current_user_optional_with_version),
-) -> PreviewResponse:
+) -> DataImportPreviewResponse:
     async with async_db_session() as db:
         await _verify_owner(db, session_id, _user, owner_token)
     try:
@@ -245,7 +245,7 @@ async def preview(
         )
     except DataImportError as e:
         raise _to_http(e) from e
-    return PreviewResponse(**out)
+    return DataImportPreviewResponse(**out)
 
 
 @router.post("/data-import/batches/{batch_id}/commit", response_model=CommitAcceptedResponse)

@@ -226,6 +226,12 @@ class TestAndEdgeSplit:
     # 实现前（pre-V5 代码路径）捕获的 golden：7 源类型 × 4 过滤形态，
     # no-stats + 默认能力矩阵 → 计划必须与基线逐位一致（sha256 钉死）。
     #
+    # 2026-12-06 全表重钉：49cf1356d（autonomous task-driven geodata supply）
+    # 在 QuerySpecV2.canonical_dict() 把 execution 预算三字段（max_vertices/
+    # max_pages/deadline_s）纳入 canonical 序列化 → 经 normalized_query 进入
+    # plan dump → 指纹全表变化。计划语义未变（预算为缺省值的显式投影），
+    # 按下方 C1 同口径全表再生；新旧值对照见 PR 与 planning/DECISIONS.md。
+    #
     # C1（round1 修复）再生说明：``filter_split`` 为守卫路径新增的执行真相
     # 字段 —— 源默认能力矩阵不带过滤下推（ogc_api/stac/geoparquet/pmtiles）
     # 或声明本地 op 时，计划走全本地守卫路径，现在携带
@@ -235,34 +241,34 @@ class TestAndEdgeSplit:
     # （postgis/arcgis/wfs 全可推路径）保持 pre-V5 原值：剔除缺省的
     # ``filter_split=None`` 后其余内容必须与基线逐位一致。
     GOLDEN_PLAN_HASHES = {
-        "arcgis|and_all": "bad7c835b5259ba0",
-        "arcgis|and_mixed": "f2e07a6fb7eca3d7",
-        "arcgis|eq": "4e8d36b77102e99a",
-        "arcgis|or_atomic": "df20d2571090aad7",
-        "geoparquet|and_all": "64fb329a1e0ffc20",
-        "geoparquet|and_mixed": "99f424088a383398",
-        "geoparquet|eq": "cbcb1bfca0a7d7dd",
-        "geoparquet|or_atomic": "a63a00f531d217dc",
-        "ogc_api|and_all": "432ea4ea435bea08",
-        "ogc_api|and_mixed": "d4cb954d1fbf5ba9",
-        "ogc_api|eq": "d40d4404735642f4",
-        "ogc_api|or_atomic": "bb54bfd6614c1679",
-        "pmtiles|and_all": "a703b1427ff69e6e",
-        "pmtiles|and_mixed": "e7730e8db11b0fc6",
-        "pmtiles|eq": "55f2a8c3d8a397af",
-        "pmtiles|or_atomic": "680f42cc3c98dc12",
-        "postgis|and_all": "4752757322fbfd7c",
-        "postgis|and_mixed": "a0f5a907f286bacc",
-        "postgis|eq": "dab489e478a1d8fe",
-        "postgis|or_atomic": "14b40eec56cdf967",
-        "stac|and_all": "684d152042351dfc",
-        "stac|and_mixed": "bd62d71066e5100a",
-        "stac|eq": "cd4dd5f282edd184",
-        "stac|or_atomic": "8ad65cf05e9395d3",
-        "wfs|and_all": "c461fc60c29127e3",
-        "wfs|and_mixed": "cb6bc05b5f6efa6e",
-        "wfs|eq": "ffc3acccd3bfff2f",
-        "wfs|or_atomic": "4ed0c260a2fd4f2e",
+        "arcgis|and_all": "ebf7904fcabefe61",
+        "arcgis|and_mixed": "29fb23836664caf6",
+        "arcgis|eq": "aeb21b9ebaf6945b",
+        "arcgis|or_atomic": "6a6289ccdd9d3b91",
+        "geoparquet|and_all": "6d60ebd0b50a1c09",
+        "geoparquet|and_mixed": "3ce44126bef8318b",
+        "geoparquet|eq": "58331fb6d25525df",
+        "geoparquet|or_atomic": "fb452e323666c762",
+        "ogc_api|and_all": "efc7470ef49d1384",
+        "ogc_api|and_mixed": "6306bd368f1077d0",
+        "ogc_api|eq": "e093c8b7c2d8198a",
+        "ogc_api|or_atomic": "151929833bc9203c",
+        "pmtiles|and_all": "f6d7d60d113e5c9b",
+        "pmtiles|and_mixed": "8ce0db98688d513e",
+        "pmtiles|eq": "aeabac0d672a3989",
+        "pmtiles|or_atomic": "9e30ed6fb58de1f5",
+        "postgis|and_all": "96e8824b8d7aafac",
+        "postgis|and_mixed": "a79a284b6a237471",
+        "postgis|eq": "d66269ddfc295fbc",
+        "postgis|or_atomic": "6d1f2b28a5658fa8",
+        "stac|and_all": "9ac67b8046111e99",
+        "stac|and_mixed": "2d39d0b7ba96270e",
+        "stac|eq": "42c52443d3276805",
+        "stac|or_atomic": "cbbd47239f74f8e7",
+        "wfs|and_all": "5b43a5203f91341d",
+        "wfs|and_mixed": "3c2ec769ea3eee6a",
+        "wfs|eq": "4454e990c63af9e2",
+        "wfs|or_atomic": "8f73d0888e2f64c5",
     }
 
     # C1 再生的守卫路径 pin（filter_split 纳入 hash；见上注释）。

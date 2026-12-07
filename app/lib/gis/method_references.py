@@ -501,6 +501,21 @@ METHOD_REFERENCES: dict[str, MethodReference] = {
             "Webster, R., & Oliver, M. A. (2007). Geostatistics for "
             "Environmental Scientists (2nd ed.). Wiley.",
         ),
+        # 8f984bf38（WP5a 时间依赖路网）引用的两条文献补登记（validate
+        # fail-closed：method_references 必须在语料内）。
+        MethodReference(
+            "delling2009time",
+            "Time-dependent SHARC route planning / time-dependent networks",
+            "Delling, D., Schieferdecker, I., & Sommer, C. (2009). "
+            "Time-Dependent SHARC-Routing. Algorithmica / Springer.",
+        ),
+        MethodReference(
+            "luo2009e2sfca",
+            "Enhanced two-step floating catchment (E2SFCA) accessibility",
+            "Luo, W., & Qi, W. (2009). An enhanced two-step floating "
+            "catchment area (E2SFCA) method for measuring spatial "
+            "accessibility to primary care physicians. Health & Place 15(4).",
+        ),
         # science-v3 审计 02 域 §8 建议 #4：robust variogram 估计器出处。
         # empirical_variogram(robust=True) 的 0.457/0.494/0.045 修正常数
         # 即出自该文（2γ(h) = [mean|Δz|^½]⁴ / (0.457 + 0.494/|N(h)| +

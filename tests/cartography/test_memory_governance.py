@@ -203,6 +203,23 @@ def _patched_route(monkeypatch, db_session):
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
+    # F-SEC-01（74e453239）：写域中间件按矩阵挂强一致身份依赖
+    # （get_current_user_optional_with_version / get_current_user_with_version），
+    # 走 dependency_overrides 官方钩子（app/core/scopes._resolve_request_user
+    # 显式 honor overrides）—— 模块级 _live_identity patch 覆盖不到该链
+    # （测试库存无 proj-owner 行 → 401 "User no longer exists"）。
+    from app.core.auth import (
+        get_current_user_optional_with_version,
+        get_current_user_with_version,
+        scopes_from_payload,
+    )
+
+    def _middleware_identity():
+        return {"user_id": "proj-owner", "role": "editor", "org_id": None,
+                "scopes": scopes_from_payload({}, role_override="editor")}
+
+    app.dependency_overrides[get_current_user_optional_with_version] = _middleware_identity
+    app.dependency_overrides[get_current_user_with_version] = _middleware_identity
     monkeypatch.setattr(
         "app.services.project_service.ProjectService.get_project_with_auth",
         classmethod(lambda cls, db, project_id, user_id=None, org_id=None:

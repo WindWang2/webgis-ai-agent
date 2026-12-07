@@ -44,7 +44,11 @@ AUTH_ENFORCING_DEPS = frozenset(
 # in-body checks it is (anonymous session owner / project ACL).
 # #1441：optional 家族 —— 无 Bearer 匿名放行，须搭配体内所有权检查。
 OPTIONAL_AUTH_DEPS = frozenset(
-    {"get_current_user_optional", "get_current_user_optional_with_version"}
+    {"get_current_user_optional", "get_current_user_optional_with_version",
+     # skill_jobs.py：缺 Bearer 可凭匿名会话能力（owner-token）走体内
+     # _authorize_session/_authorize_job（verify_session_owner 同源）；
+     # 无效/吊销凭证绝不静默降级匿名（_session_caller 语义）。
+     "_session_caller"}
 )
 BODY_OWNERSHIP_CHECKS = frozenset(
     {
@@ -58,6 +62,19 @@ BODY_OWNERSHIP_CHECKS = frozenset(
         "_durable_or_404",  # jobs.py: owner-scoped fetch, 404 if not owned
         "_verify_task_owner",  # task.py: owner-scoped fetch, 404/403 if not owned
         "revoke_project_objects",  # lakehouse.py: project owner-scoped revoke
+        # ── 同族 helper 收录（2026-12-06 WP2 审计：逐一核实转发
+        #    verify_session_owner 或做 owner-scoped 权威解析）────────────
+        "get_for_owner",  # batch_runs.py: DurableJobStore owner-scoped fetch（非属主 404）
+        "_verify_owner",  # data_import.py: 转发 verify_session_owner（upload.py 同款纪律）
+        "_verify_session_access",  # dataset_readiness.py: 转发 verify_session_owner
+        "resolve_file_detail",  # generated_files.py: 逐文件权威解析（无权文件不返回）
+        "collect_batch",  # generated_files.py: 批次逐文件授权
+        "_owned_session",  # goal_repair.py: 转发 verify_session_owner
+        "_visible_series_or_404",  # map_series.py: 非属主/不可见 → 404
+        "require_owned_publication",  # publications.py: publication 属主守卫
+        "_authorize_session",  # skill_jobs.py: 转发 verify_session_owner
+        "_authorize_job",  # skill_jobs.py: job 属主守卫
+        "_verify",  # temporal_media.py: 转发 verify_session_owner
     }
 )
 
@@ -138,6 +155,18 @@ PUBLIC_MUTATING_ALLOWLIST: dict[tuple[str, str], str] = {
     ("data_quality.py", "unified_profile"): (
         "stateless vector/raster profiling of the submitted payload"
     ),
+    # ADR-0327 atlas 网格工作台：纯函数网格预览（docstring 自述无会话数据
+    # 访问 → 无属主面）；与 geocompute.validate_execution_plan 同范式。
+    ("atlas_jobs.py", "preview_atlas_grid"): (
+        "stateless pure-CPU grid preview; no owned-resource access"
+    ),
+    # Pi 交互机器缝：体内做 bridge-secret 常量比较 + 签名 turn token 校验
+    # （无效 → 401/403）——静态 Depends 扫描不可见，与 spatial_events.webhook
+    # 同范式豁免。
+    ("pi_interactions.py", "resolve_interaction"): (
+        "machine seam; bridge-secret + signed turn token verified in-body "
+        "(401 on mismatch)"
+    ),
 }
 
 
@@ -192,12 +221,28 @@ def _fn_body_names(fn: ast.AST) -> set[str]:
     return names
 
 
+def _awaits_export_principal(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    calls = [n.value for n in ast.walk(fn)
+             if isinstance(n, ast.Await) and isinstance(n.value, ast.Call)]
+    return any(
+        isinstance(call.func, ast.Name) and call.func.id == "_export_principal"
+        for call in calls
+    )
+
+
 def _has_auth_fn(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     deps = _fn_depends(fn)
     if any(d in AUTH_ENFORCING_DEPS for d in deps):
         return True
-    if set(deps) & OPTIONAL_AUTH_DEPS and ((_fn_body_names(fn) & BODY_OWNERSHIP_CHECKS) or _has_verified_export_gate(fn)):
-        return True
+    if set(deps) & OPTIONAL_AUTH_DEPS:
+        if _awaits_export_principal(fn):
+            # Pin 优先：走共享导出门（_export_principal）的路由，其鉴权
+            # **只**由 pinned AST 判定 —— 体内其他名字（如 fail-open 的
+            # readiness 披露块里顺带出现的 verify_session_owner）不得旁路
+            # pin 比对，否则七种语义变异检测形同虚设（vector_pdf 旁路）。
+            return _has_verified_export_gate(fn)
+        if _fn_body_names(fn) & BODY_OWNERSHIP_CHECKS:
+            return True
     return False
 
 

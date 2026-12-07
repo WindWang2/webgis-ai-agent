@@ -196,13 +196,24 @@ def test_ref_payload_cache_put_if_current_epoch_guard():
 def test_sanitize_covers_auth_header_variants():
     from app.services.data_fabric.security import DataFabricSecurity
 
+    # 6bfb2db34：headers 子树**整体塌缩**为 "********"（认证头键名不可穷举，
+    # 严格强于逐值打码 —— 未知认证头也无法漏）。逐键断言改为子树级契约。
     out = DataFabricSecurity.sanitize_profile_dict({
         "options": {"headers": {"Authorization": "Bearer x", "x-api-key": "k"}},
         "passwd": "p", "pwd": "p", "private_key": "k", "apikey": "k",
         "normal": "v",
     })
-    assert out["options"]["headers"]["Authorization"] == "********"
-    assert out["options"]["headers"]["x-api-key"] == "********"
+    assert out["options"]["headers"] == "********", (
+        "headers 子树必须整体塌缩（未知认证头也无法漏）")
+    # 变体覆盖：非 headers 子树位置的认证头变体（大小写）经键级子串匹配
+    # 同样命中 —— sanitize 的「变体覆盖」意图保留在值级通道。
+    out2 = DataFabricSecurity.sanitize_profile_dict({
+        "options": {"X-Api-Key": "k", "AUTHORIZATION": "Bearer x"},
+        "normal": "v",
+    })
+    assert out2["options"]["X-Api-Key"] == "********"
+    assert out2["options"]["AUTHORIZATION"] == "********"
+    assert out2["normal"] == "v"
     assert out["passwd"] == "********" and out["pwd"] == "********"
     assert out["private_key"] == "********" and out["apikey"] == "********"
     assert out["normal"] == "v"

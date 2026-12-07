@@ -108,6 +108,12 @@ class TestPlannerRuntimePerf:
         真正的世代失效（内容变化）由 unit 侧
         test_manifest_generation_change_invalidates 锁定。"""
         from app.lib.gis.runtime_manifest import refresh_runtime_manifest
+        # 先把进程级 manifest 缓存归位到惰性编译基线：全量套件顺序下，
+        # 前序 perf 文件可能用**自定义 registry** 编译过缓存（refresh 无
+        # 注入权威时会新建惰性 registry，skills 域词表与自定义实例不同），
+        # 不归位则「首规划」与「refresh」各自读到不同源 → 指纹漂移是上游
+        # 缓存污染而非本契约失效。归位后两次读取同源，契约断言保持全强度。
+        refresh_runtime_manifest()
         planner = get_planner_runtime()
         intent = resolve_map_request_intent("成都小学分布情况")
         planner.plan_from_intent(intent)

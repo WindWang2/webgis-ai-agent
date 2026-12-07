@@ -9437,6 +9437,32 @@
     "title": "DataGcPlanResponse",
     "type": "object"
    },
+   "DataImportPreviewResponse": {
+    "properties": {
+     "batch_id": {
+      "title": "Batch Id",
+      "type": "string"
+     },
+     "plan_version": {
+      "title": "Plan Version",
+      "type": "integer"
+     },
+     "previews": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Previews",
+      "type": "array"
+     }
+    },
+    "required": [
+     "batch_id",
+     "plan_version"
+    ],
+    "title": "DataImportPreviewResponse",
+    "type": "object"
+   },
    "DataJoinDescribeSourceResponse": {
     "additionalProperties": true,
     "description": "源卡回执（授权快照 evidence 的 HTTP 投影）。",
@@ -27103,6 +27129,55 @@
      "session_id"
     ],
     "title": "PreviewRefreshRequest",
+    "type": "object"
+   },
+   "PreviewResponse": {
+    "properties": {
+     "degraded": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Degraded",
+      "type": "array"
+     },
+     "estimated_rows_after": {
+      "default": 0,
+      "title": "Estimated Rows After",
+      "type": "integer"
+     },
+     "plan_id": {
+      "title": "Plan Id",
+      "type": "string"
+     },
+     "quality_delta_sample": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Quality Delta Sample",
+      "type": "object"
+     },
+     "sampled_rows": {
+      "default": 0,
+      "title": "Sampled Rows",
+      "type": "integer"
+     },
+     "steps": {
+      "items": {
+       "$ref": "#/components/schemas/PlanStepOut"
+      },
+      "title": "Steps",
+      "type": "array"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "plan_id"
+    ],
+    "title": "PreviewResponse",
     "type": "object"
    },
    "PrintLayoutAuthorContextClearResponse": {
@@ -45833,81 +45908,6 @@
      }
     },
     "title": "PreviewRequest",
-    "type": "object"
-   },
-   "app__schemas__data_import_schema__PreviewResponse": {
-    "properties": {
-     "batch_id": {
-      "title": "Batch Id",
-      "type": "string"
-     },
-     "plan_version": {
-      "title": "Plan Version",
-      "type": "integer"
-     },
-     "previews": {
-      "items": {
-       "additionalProperties": true,
-       "type": "object"
-      },
-      "title": "Previews",
-      "type": "array"
-     }
-    },
-    "required": [
-     "batch_id",
-     "plan_version"
-    ],
-    "title": "PreviewResponse",
-    "type": "object"
-   },
-   "app__schemas__data_preparation_schema__PreviewResponse": {
-    "properties": {
-     "degraded": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Degraded",
-      "type": "array"
-     },
-     "estimated_rows_after": {
-      "default": 0,
-      "title": "Estimated Rows After",
-      "type": "integer"
-     },
-     "plan_id": {
-      "title": "Plan Id",
-      "type": "string"
-     },
-     "quality_delta_sample": {
-      "additionalProperties": {
-       "type": "integer"
-      },
-      "title": "Quality Delta Sample",
-      "type": "object"
-     },
-     "sampled_rows": {
-      "default": 0,
-      "title": "Sampled Rows",
-      "type": "integer"
-     },
-     "steps": {
-      "items": {
-       "$ref": "#/components/schemas/PlanStepOut"
-      },
-      "title": "Steps",
-      "type": "array"
-     },
-     "truncated": {
-      "default": false,
-      "title": "Truncated",
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "plan_id"
-    ],
-    "title": "PreviewResponse",
     "type": "object"
    },
    "app__schemas__feature_edit_schema__DatasetCreateRequest": {
@@ -70397,7 +70397,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/app__schemas__data_import_schema__PreviewResponse"
+         "$ref": "#/components/schemas/DataImportPreviewResponse"
         }
        }
       },
@@ -72717,7 +72717,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/app__schemas__data_preparation_schema__PreviewResponse"
+         "$ref": "#/components/schemas/PreviewResponse"
         }
        }
       },

@@ -20,7 +20,7 @@ from app.services.geocompute import (
 )
 from app.services.geocompute.budgets import BudgetLimits, ResourceGovernor
 from app.services.geocompute.errors import FailureClass, NodeExecutionError
-from app.services.geocompute.executor import GeoExecutionEngine, owner_scope_for
+from app.services.geocompute.executor import GeoExecutionEngine
 
 _retry_delay_s = GeoExecutionEngine._retry_delay_s
 
@@ -165,12 +165,14 @@ class TestCheckpointAndPartialRerun:
         })
         return ExecutionPlan(plan_id="partial-rerun", nodes=[scan, filt, agg])
 
+    # f1a53effb 起 owner 域 ``anonymous`` 不读写复用库（cache_owner_isolated
+    # SEC fail-closed）—— 复用/checkpoint 契约用例显式携带隔离 owner 域。
     def test_completed_nodes_reused_on_rerun(self, scan_stub):
         eng = GeoExecutionEngine(max_workers=2)
-        first = eng.execute_plan(self._plan())
+        first = eng.execute_plan(self._plan(), owner_scope_override="unittest-owner")
         assert [first.evidence[n].status for n in ("scan", "filt", "agg")] == [
             "completed", "completed", "completed"]
-        second = eng.execute_plan(self._plan())
+        second = eng.execute_plan(self._plan(), owner_scope_override="unittest-owner")
         assert [second.evidence[n].status for n in ("scan", "filt", "agg")] == [
             "reused", "reused", "reused"]
         assert all(second.evidence[n].checkpoint_verified for n in ("scan", "filt", "agg"))
@@ -197,8 +199,8 @@ class TestCheckpointAndPartialRerun:
             return ExecutionPlan(
                 plan_id="diamond", nodes=[scan, fa, agg1, fb, agg2])
 
-        eng.execute_plan(plan("a"))
-        run = eng.execute_plan(plan("b"))
+        eng.execute_plan(plan("a"), owner_scope_override="unittest-owner")
+        run = eng.execute_plan(plan("b"), owner_scope_override="unittest-owner")
         # 上游内容未变 → 未受影响的分支整体复用（§8：仅 D 参数变化 → A/B/C 可复用）。
         assert run.evidence["fa"].status == "reused"
         assert run.evidence["agg1"].status == "reused"
@@ -214,17 +216,18 @@ class TestCheckpointAndPartialRerun:
         from app.services.geocompute.graph import checkpoint_reuse_key
 
         eng = GeoExecutionEngine(max_workers=2)
-        eng.execute_plan(self._plan())
+        eng.execute_plan(self._plan(), owner_scope_override="unittest-owner")
         # 模拟外部源内容漂移：scan 缓存的输出指纹变为新值，而 filt 缓存
         # 条目记录的上游指纹还是旧值（等价于「scan 重算后内容不同」）。
-        owner = owner_scope_for(None, None)
+        # 与上方 owner_scope_override 同域（anonymous 域无缓存条目可寻址）。
+        owner = "unittest-owner"
         filt_key = checkpoint_reuse_key(self._plan().node_map()["filt"], owner)
         with eng._store._lock:
             filt_entry = eng._store._entries[filt_key]
             filt_entry[_UPSTREAM_KEY] = {"scan": "fp:stale0000000000"}
 
         tracing._ring.clear()
-        rerun = eng.execute_plan(self._plan())
+        rerun = eng.execute_plan(self._plan(), owner_scope_override="unittest-owner")
         assert rerun.evidence["scan"].status == "reused"
         assert rerun.evidence["filt"].status == "completed"
         assert rerun.evidence["filt"].checkpoint_verified is False
@@ -234,7 +237,7 @@ class TestCheckpointAndPartialRerun:
 
     def test_unreferenced_dunder_keys_never_leak_into_outputs(self, scan_stub):
         eng = GeoExecutionEngine(max_workers=2, retain_outputs=True)
-        run = eng.execute_plan(self._plan())
+        run = eng.execute_plan(self._plan(), owner_scope_override="unittest-owner")
         payload = eng.get_node_output(run.run_id, "filt", owner_scope=eng._run_owners[run.run_id])
         assert payload is not None
         assert not [k for k in payload if k.startswith("__")]

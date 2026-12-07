@@ -96,6 +96,7 @@ CAPABILITIES: List[CapabilityDescriptor] = [
                         "版本（provenance/质量报告/许可署名随附）、来源刷新"
                         "影响面与锁定继承。",
             output_artifact_types=["feature_collection"],
+            status="planned",  # 工具面真实在场（0854e1326），native 算法未落地——platform.py 同口径
             preferred_execution="local_first",
             deterministic=True,
             purpose_template="{subject} 实体融合",

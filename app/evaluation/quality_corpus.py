@@ -418,7 +418,12 @@ _TOOL_CONTRACTS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...], int]] = {
     'hillshade-product': (('list', 'stats'), (), 4096),
     'hotspot-significance': (('geojson_fc', 'stats'), (), 7168),
     'insar-deformation': (('list', 'stats'), (), 4096),
-    'rs-cube-joint-analysis': (('geojson_fc', 'list', 'stats'), (), 5120),
+    # 重审计（2026-12-06，WP4-corpus）：在语料校准提交 6777ad508 上复现，
+    # 立方体联合链 resolved 类即为 {stats, list, analysis_artifact}（7 工具
+    # schema 合计 4537B ≤ 5120）—— geojson_fc 在当前链从未解析（融合图层
+    # 走 stats 通道；analysis_artifact 来自 214f24063 的条件分位数分区统计）。
+    # 该行为按早期编译器状态撰写、校准时已陈旧。
+    'rs-cube-joint-analysis': (('analysis_artifact', 'list', 'stats'), (), 5120),
     'interannual-comparison': (('geojson_fc', 'stats', 'table'), (), 5120),
     'interpolation-generic': (('geojson_fc', 'list', 'stats'), ('pdf', 'png'), 3072),
     'interpolation-uncertainty': (('geojson_fc', 'list', 'stats'), ('pdf', 'png'), 3072),
@@ -429,8 +434,12 @@ _TOOL_CONTRACTS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...], int]] = {
     'local-autocorrelation': (('geojson_fc', 'stats'), (), 5120),
     'monitoring-coverage': (('geojson_fc', 'stats'), ('pdf', 'png'), 8192),
     'ndvi-monitor': (('list', 'stats'), ('pdf', 'png'), 3072),
-    'od-flow': (('geojson_fc', 'stats', 'table'), (), 5120),
-    'od-matrix': (('geojson_fc', 'stats', 'table'), (), 5120),
+    # 重审计（2026-12-06，WP4-corpus）：ADR-0092 D7（0e40829e0）把网络成本
+    # 矩阵显式移出流量链（「网络成本矩阵不是流量前置」）→ stats/table 类
+    # 不再由 OD 计划解析；od_flow_edges 随 atomic OD product lifecycle 扩
+    # operation 面（inspect|preview|apply|query），实测 schema 7809B。
+    'od-flow': (('geojson_fc',), (), 8192),
+    'od-matrix': (('geojson_fc',), (), 8192),
     'poi-inventory': (('geojson_fc', 'stats'), ('pdf', 'png'), 8192),
     'population-exposure': (('geojson_fc',), (), 8192),
     'rate-normalized': (('geojson_fc', 'stats'), ('csv', 'pdf', 'png'), 7168),
@@ -869,7 +878,9 @@ _STATE_CONTRACTS: Dict[Tuple[str, str], Tuple[str, Dict[str, str]]] = {
     ('closest-facility', 'high_null_ratio'): ('degraded', {'subject': 'transform_required', 'network': 'degraded'}),  # 离小区最近的医院（数值字段八成为空值）
     ('closest-facility', 'temporal_insufficient'): ('degraded', {'subject': 'eligible', 'network': 'degraded'}),  # 离小区最近的医院（观测只有1期）
     ('od-flow', 'nominal_point'): ('preferred', {}),  # 通勤流分析
-    ('od-flow', 'nominal_polygon'): ('degraded', {}),  # 通勤流分析（数据为面要素）
+    # 重审计（2026-12-06）：D7 后 OD 产品从 od_table 构建，主体面几何不降档
+    # （原 polygon 降档来自 0e40829e0 移除的 workflow 角色）。
+    ('od-flow', 'nominal_polygon'): ('preferred', {}),  # 通勤流分析（数据为面要素）
     ('od-flow', 'nominal_raster'): ('preferred', {}),  # 通勤流分析（数据为像元矩阵）
     ('od-flow', 'geometry_line'): ('degraded', {}),  # 通勤流分析（数据为线要素）
     ('od-flow', 'bad_crs'): ('preferred', {}),  # 通勤流分析（数据坐标系为WGS84经纬度）
@@ -1085,7 +1096,7 @@ _STATE_CONTRACTS: Dict[Tuple[str, str], Tuple[str, Dict[str, str]]] = {
     ('warehouse-site', 'high_null_ratio'): ('preferred', {}),  # 仓库选址评价（数值字段八成为空值）
     ('warehouse-site', 'temporal_insufficient'): ('preferred', {}),  # 仓库选址评价（观测只有1期）
     ('od-matrix', 'nominal_point'): ('preferred', {}),  # 医院之间od矩阵
-    ('od-matrix', 'nominal_polygon'): ('degraded', {}),  # 医院之间od矩阵（数据为面要素）
+    ('od-matrix', 'nominal_polygon'): ('preferred', {}),  # 医院之间od矩阵（数据为面要素）
     ('od-matrix', 'nominal_raster'): ('preferred', {}),  # 医院之间od矩阵（数据为像元矩阵）
     ('od-matrix', 'geometry_line'): ('degraded', {}),  # 医院之间od矩阵（数据为线要素）
     ('od-matrix', 'bad_crs'): ('preferred', {}),  # 医院之间od矩阵（数据坐标系为WGS84经纬度）

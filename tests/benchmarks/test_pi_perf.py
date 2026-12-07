@@ -178,8 +178,11 @@ class TestPiRuntimeTimingLanes:
         client._spawn_process = lambda: None
         client._wait_for_ready = _noop
 
-        async def _stub_reader(self_, *_args):
-            return None  # start() 现以 (proc) 位置参调 reader —— 签名跟随
+        async def _stub_reader(self_, *_args, **_kwargs):
+            # start() 以 (proc) 位置参调 _read_responses；f8ce0be6c（per-gen
+            # stderr ring，ADR-0301 D5）起 _read_stderr 另收 ring= 关键字 ——
+            # 本测试纪律是驱动 start() 本体（不自证），stub 签名跟随调用方。
+            return None
 
         monkeypatch.setattr(
             "app.services.chat.pi_rpc_client.PiRpcClient._read_responses",

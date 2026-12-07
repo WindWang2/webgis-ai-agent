@@ -159,6 +159,37 @@ DOMAIN_KEYWORDS: dict[str, list[str]] = {
         "批量", "子任务", "委派", "子代理", "spawn subagent",
         "方法", "方法论", "方法推荐", "组件目录", "methodology",
     ],
+    # ── audit4 不可达域标注收录（2026-12-06 WP1）：tier-2 工具的 domains
+    # 必须 ⊆ 本词表键集（test_tier2_domains_keyword_reachable 不变量）。
+    # 以下键为既有工具域标注补齐可达性（不改变任何工具的 domains 标注），
+    # 关键词沿用「宁严勿宽」纪律。
+    "workflow": [
+        "批处理", "批量执行", "批量生产", "批量出图", "批量任务",
+        "任务批", "重试子任务", "workflow", "batch plan", "batch submit",
+    ],
+    "brief": [
+        "简报", "简报草稿", "简报导出", "简报发布", "证据卡",
+        "brief", "briefing", "brief draft", "brief export",
+    ],
+    "map": [
+        # trajectory_apply 等「结果落图」面；刻意不含裸词「地图」（避免
+        # 几乎所有查询都激活本域）——落图/贴图语义已足够定向。
+        "落图", "贴图", "应用到地图", "轨迹落图", "trajectory apply",
+    ],
+    "context": [
+        "上下文", "延续", "续聊", "继续任务", "context", "continuation",
+    ],
+    "workbench": [
+        "工作台", "工具台", "workbench", "workbench inspect",
+    ],
+    "project": [
+        "工程数据", "项目数据", "数据刷新", "工程刷新",
+        "project", "project refresh", "discard refresh",
+    ],
+    "runtime": [
+        "运行时", "模型目录", "会话预算", "预算状态", "模型状态",
+        "runtime", "budget status", "model catalog",
+    ],
 }
 
 # 命中后保持载入的轮次（衰减式 sticky，避免每轮重复探测）
@@ -339,7 +370,10 @@ class ToolCatalog:
             # #715/#979: harness 前门工具（webgis_*）是确定性意图/产品入口，
             # 预算截断时绝不能被同域的字母序挤掉——否则"各区…数量"这类
             # canonical 场景又回到intent不可达。
-            front_door = 0 if name.startswith("webgis_") else 1
+            # #978: finalize_display 是 SYSTEM_PROMPT 强制的每轮收尾钩子，
+            # 同为「必须可达」面 —— #981 预算扩容（tier-2 池 79KB > 24KB）
+            # 曾把它确定性挤到第 90 位丢弃，钩子失联；与前门同级豁免。
+            front_door = 0 if (name.startswith("webgis_") or name == "finalize_display") else 1
             return (-explicit_matches, min(ranks) if ranks else len(domain_rank), front_door, name)
 
         sizes: dict[str, int] = {}

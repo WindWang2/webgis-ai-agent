@@ -1098,7 +1098,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 |---|---|---|---|
 | `POST` | `/api/v1/data-preparation/inspect` | Inspect | InspectResponse |
 | `POST` | `/api/v1/data-preparation/plan` | Create Plan | PlanResponse |
-| `POST` | `/api/v1/data-preparation/plan/{plan_id}/preview` | Preview Plan | app__schemas__data_preparation_schema__PreviewResponse |
+| `POST` | `/api/v1/data-preparation/plan/{plan_id}/preview` | Preview Plan | PreviewResponse |
 | `POST` | `/api/v1/data-preparation/plan/{plan_id}/execute` | Execute | ExecuteResponse |
 | `GET` | `/api/v1/data-preparation/plans` | Plans | PlanListResponse |
 | `DELETE` | `/api/v1/data-preparation/plan/{plan_id}` | Discard | DiscardPlanResponse |
@@ -1114,7 +1114,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/data-import/batches/{batch_id}` | Get Batch | BatchDetailResponse |
 | `DELETE` | `/api/v1/data-import/batches/{batch_id}` | Delete Batch | DeleteResponse |
 | `POST` | `/api/v1/data-import/batches/{batch_id}/plan` | Save Plan | PlanSaveResponse |
-| `POST` | `/api/v1/data-import/batches/{batch_id}/preview` | Preview | app__schemas__data_import_schema__PreviewResponse |
+| `POST` | `/api/v1/data-import/batches/{batch_id}/preview` | Preview | DataImportPreviewResponse |
 | `POST` | `/api/v1/data-import/batches/{batch_id}/commit` | Commit | CommitAcceptedResponse |
 | `POST` | `/api/v1/data-import/batches/{batch_id}/cancel` | Cancel | CancelResponse |
 | `GET` | `/api/v1/data-import/batches/{batch_id}/receipts` | Receipts | ReceiptsResponse |

@@ -126,7 +126,17 @@ async def test_init_project_leaves_view_unset_when_not_provided(clean_session):
   assert res["mapspec"]["view"] == {}
 
 
+def _jiti_available() -> bool:
+  """compile_mapspec_cli 拉起 frontend/node_modules/.bin/jiti 执行 TS 编译器
+  （coordinator fail-closed：缺依赖不下载）。后端 CI 分片不装 frontend
+  依赖 → 该用例属环境型，按既有 skip 口径缺席即 skip（其余 node 无关
+  用例不受影响）。"""
+  from app.services.mapspec.coordinator import _CLI_LOCAL_BIN
+  return _CLI_LOCAL_BIN.exists()
+
+
 @pytest.mark.asyncio
+@pytest.mark.skipif(not _jiti_available(), reason="frontend jiti 未安装（环境型：backend 分片无 frontend deps，coordinator fail-closed）")
 async def test_validate_and_compile(clean_session):
   layer = {
       "id": "test_layer",

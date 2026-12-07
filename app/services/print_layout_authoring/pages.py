@@ -19,6 +19,11 @@ from typing import Any, Dict, List, Optional
 from app.lib.cartography.publication_ir import AtlasPolicy, plan_publication_pages
 from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
 
+# ADR-0216：实现下沉契约 kernel（app/contracts/print_layout_pages.py，零 app
+# 内依赖的纯计算，lib/services 双层消费）；本模块保留 re-export shim，
+# 既有 import path 全部兼容（tests/test_contract_kernel.py 模式）。
+from app.contracts.print_layout_pages import apply_page_overrides
+
 
 def _binding_digest(page: Any) -> str:
     """页身份 + 数据绑定字段的确定性摘要（只读，不含用户可编辑字段）。"""
@@ -129,34 +134,6 @@ def page_numbering(plan: Dict[str, Any]) -> Dict[str, Any]:
         "by_page_id": {r["page_id"]: r for r in rows},
         "toc_enabled": bool(plan.get("atlas", {}).get("toc")),
     }
-
-
-def apply_page_overrides(components: List[Dict[str, Any]],
-                         page: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """把一页的页级覆写应用到组件副本上（page_plan 的同一优先级）。
-
-    单独拆出来是为了让**锁不变量**能校验「该页生效值」——只比对
-    ``plan.components`` 会漏掉 ``atlas.pages[*].overrides`` 这条改锁组件的旁路。
-    """
-    out = copy.deepcopy(components or [])
-    by_id = {str(c.get("id")): c for c in out if isinstance(c, dict)}
-    for ov in (page or {}).get("overrides") or []:
-        cid = str(ov.get("component_id") or "")
-        comp = by_id.get(cid)
-        if comp is None:
-            continue
-        for key in ("frame", "typography", "text", "legend", "visible"):
-            if key not in ov or ov[key] is None:
-                continue
-            value = copy.deepcopy(ov[key])
-            if (key in ("typography", "text", "legend")
-                    and isinstance(comp.get(key), dict) and isinstance(value, dict)):
-                # 页 override 是补丁：未写出的字段继续继承基础组件。前端
-                # applyPageOverrides 使用同一语义，避免 UI/预览/导出分叉。
-                comp[key] = {**comp[key], **value}
-            else:
-                comp[key] = value
-    return out
 
 
 def page_plan(plan: Dict[str, Any], page_id: str) -> Dict[str, Any]:

@@ -254,7 +254,10 @@ class TestSchema:
     def test_authoring_spec_parses_valid(self):
         r = parse_mapspec(self._spec(authoring={"overrides": [
             {"featureId": "9", "pinned": True}]}))
-        assert r.valid and r.effective_version == "2.1"
+        # 253de298b（MapSpec 2.3 additive）：无 version 声明的 spec 迁移到
+        # LATEST，effective_version 反映迁移目标版本（本文件同族测试已随
+        # 该提交机械更新，此处为漏网点）。
+        assert r.valid and r.effective_version == "2.3"
         assert r.document["layers"][0]["label"]["authoring"]["overrides"][0]["pinned"] is True
 
     def test_labels_config_new_keys(self):

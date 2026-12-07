@@ -3282,7 +3282,7 @@
   "status": "string"
  },
  "POST /api/v1/data-import/batches/{batch_id}/preview": {
-  "__model__": "app__schemas__data_import_schema__PreviewResponse",
+  "__model__": "DataImportPreviewResponse",
   "batch_id": "string",
   "plan_version": "integer",
   "previews": "array<object>"
@@ -3387,7 +3387,7 @@
   "receipt": "ReceiptSummaryOut"
  },
  "POST /api/v1/data-preparation/plan/{plan_id}/preview": {
-  "__model__": "app__schemas__data_preparation_schema__PreviewResponse",
+  "__model__": "PreviewResponse",
   "degraded": "array<string>",
   "estimated_rows_after": "integer",
   "plan_id": "string",

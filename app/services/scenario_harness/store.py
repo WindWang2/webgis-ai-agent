@@ -80,7 +80,16 @@ class RegistryError(Exception):
         return f"[{self.code}] {self.message}"
 
 
-async def _get_map_state(session_id: str, store: Any = None) -> Dict[str, Any]:
+async def _get_map_state(
+    session_id: str,
+    store: Any = None,
+    state_hint: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    # 4cf8badf3 同款复用：调用方已持有本次编译读取的 map_state 时经
+    # ``state_hint`` 注入，避免同一编译轮对 store 的重复整读（situation
+    # compile 的 map_state_reads 契约）。
+    if state_hint is not None:
+        return state_hint if isinstance(state_hint, dict) else {}
     if store is None:
         from app.services.session_data import session_data_manager as store
 
@@ -103,11 +112,12 @@ async def load_registry(
     *,
     corrupt: Optional[List[str]] = None,
     store: Any = None,
+    state_hint: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, T]:
     """读注册表 → {key_field: model}。坏条目跳过并在 ``corrupt`` 披露。"""
     model = _MODEL_OF[registry_key]
     key_field = _KEY_FIELD[registry_key]
-    raw = (await _get_map_state(session_id, store)).get(registry_key)
+    raw = (await _get_map_state(session_id, store, state_hint=state_hint)).get(registry_key)
     out: Dict[str, T] = {}
     if not isinstance(raw, dict):
         return out

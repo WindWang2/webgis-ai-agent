@@ -1247,7 +1247,10 @@ async def test_generated_title_removes_curved_quotes(monkeypatch):
     monkeypatch.setattr(module, "async_db_session", database)
     monkeypatch.setattr(module, "AsyncHistoryService", lambda db: history)
     monkeypatch.setattr(module, "call_llm", AsyncMock(return_value={"choices": [{"message": {"content": "“「城市」”"}}]}))
-    monkeypatch.setattr(routing, "resolve_routed_config", lambda *args, **kwargs: (object(), object()))
+    # 6313e1625（ADR-0329 带外入账）在 _generate_title 里读 cfg.model ——
+    # stub 需提供该属性，否则 AttributeError 落 fallback 标题。
+    monkeypatch.setattr(routing, "resolve_routed_config",
+                        lambda *args, **kwargs: (SimpleNamespace(model="test-model"), object()))
     monkeypatch.setattr(routing, "observe_outcome", lambda *args, **kwargs: None)
     engine = module.ChatExecutionEngine.__new__(module.ChatExecutionEngine)
     await engine._generate_title("sid", "city")

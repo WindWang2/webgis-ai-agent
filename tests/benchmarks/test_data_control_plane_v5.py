@@ -673,15 +673,20 @@ def _spine_wide_plan(n_spine: int):
 
 def test_dag_50_and_100_node_completion_and_reuse():
     """50/100-node spine+wide DAGs complete deterministically; the second
-    identical run hits the reuse store for every node (reuse flag, not time)."""
+    identical run hits the reuse store for every node (reuse flag, not time).
+
+    caller 必须显式给身份：f1a53effb 起 owner 域为 ``anonymous`` 的调用
+    按 SEC 语义绝不入复用库（cache_owner_isolated fail-closed），匿名
+    基准会得到 0 复用而非回归信号。"""
     from app.services.geocompute import GeoExecutionEngine
 
     for n_spine, label in ((25, "50"), (50, "100")):
         plan = _spine_wide_plan(n_spine)
         engine = GeoExecutionEngine(retain_outputs=True)
+        caller = {"user_id": "bench-dag-reuse"}
 
         t0 = time.perf_counter()
-        run = engine.execute_plan(plan)
+        run = engine.execute_plan(plan, caller=caller)
         dt = time.perf_counter() - t0
 
         assert run.status.value == "completed"
@@ -691,7 +696,7 @@ def test_dag_50_and_100_node_completion_and_reuse():
             assert run.evidence[f"spine_{i:03d}"].rows_emitted == 4
             assert run.evidence[f"agg_{i:03d}"].rows_emitted == 1
 
-        run2 = engine.execute_plan(plan)
+        run2 = engine.execute_plan(plan, caller=caller)
         assert run2.status.value == "completed"
         reused = sum(1 for ev in run2.evidence.values() if ev.status == "reused")
         assert reused == n_spine * 2, (

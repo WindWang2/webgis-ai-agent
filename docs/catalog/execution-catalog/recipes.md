@@ -189,11 +189,9 @@
 
 ## geary_global_autocorrelation（全局 Geary's C 检验）
 - capabilities: admin_aggregation, admin_boundary_query, global_gearys_c, global_morans_i, poi_query；optional: global_morans_i
-- geometry: MultiPolygon, Polygon
 
 ## general_g_cluster_analysis（General G 聚集度分析）
 - capabilities: admin_aggregation, admin_boundary_query, general_g, poi_query
-- geometry: MultiPolygon, Polygon
 
 ## generic_mcda_site_ranking（通用多准则选址）
 - capabilities: admin_boundary_query, geometry_buffer, mcda_evaluation, poi_query, proximity_buffer, raster_reclassify, zonal_statistics；optional: raster_reclassify, zonal_statistics
@@ -203,11 +201,9 @@
 
 ## getis_ord_hotspot_significance（Getis-Ord Gi* 显著性热点）
 - capabilities: admin_aggregation, admin_boundary_query, getis_ord_gi_star, hotspot, kde_density, poi_query；optional: hotspot, kde_density
-- geometry: MultiPolygon, Polygon
 
 ## global_moran_autocorrelation（全局空间自相关（Moran's I））
 - capabilities: admin_aggregation, admin_boundary_query, global_morans_i, local_morans_i, poi_query；optional: local_morans_i
-- geometry: MultiPolygon, Polygon
 
 ## grassland_condition_index（草地状况评价）
 - capabilities: admin_boundary_query, ndvi, raster_source, spectral_index, temporal_trend, zonal_statistics
@@ -321,7 +317,6 @@
 
 ## local_moran_lisa（局部自相关聚类图（LISA））
 - capabilities: admin_aggregation, admin_boundary_query, global_morans_i, local_morans_i, poi_query；optional: global_morans_i
-- geometry: MultiPolygon, Polygon
 
 ## location_allocation_planning（选址-分配优化）
 - capabilities: admin_boundary_query, closest_facility, location_allocation, poi_query, point_profile
