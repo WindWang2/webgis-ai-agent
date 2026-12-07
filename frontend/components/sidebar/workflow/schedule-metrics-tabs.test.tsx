@@ -15,6 +15,10 @@ vi.mock('@/lib/workflow/schedules', () => ({
   runScheduleNow: vi.fn(),
   validateScheduleExpr: vi.fn().mockReturnValue(null),
   scheduleFromWire: vi.fn(),
+  // ADR-0334 WP3：SchedulePanel 新增的历史台账边界（tabs 测试不触达，
+  // mock 需保持与模块导出对齐）。
+  fetchScheduleRuns: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+  scheduleRunFromWire: vi.fn(),
 }));
 
 vi.mock(import('@/lib/workflow/metrics'), async (importOriginal) => ({

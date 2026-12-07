@@ -249,3 +249,56 @@ export const runScheduleNow = (
   scheduleId: string,
   opts?: { signal?: AbortSignal },
 ) => scheduleAction(projectId, workflowId, scheduleId, 'run-now', opts);
+
+/* ── 调度执行历史台账（ADR-0334 WP3）────────────────────────────────── */
+
+export interface ScheduleRunWire {
+  id: number;
+  schedule_id: string;
+  /** 被认领的到期时刻（UTC ISO）；run_now 为其触发时刻。 */
+  slot: string;
+  run_id: string | null;
+  status: 'pending' | 'triggered' | 'failed' | 'skipped';
+  triggered_at: string | null;
+  error_code: string | null;
+}
+
+export interface ScheduleRunView {
+  id: number;
+  slot: string;
+  runId: string | null;
+  status: ScheduleRunWire['status'];
+  triggeredAt: string | null;
+  errorCode: string | null;
+}
+
+export function scheduleRunFromWire(wire: ScheduleRunWire): ScheduleRunView {
+  return {
+    id: wire.id,
+    slot: wire.slot,
+    runId: wire.run_id,
+    status: wire.status,
+    triggeredAt: wire.triggered_at,
+    errorCode: wire.error_code,
+  };
+}
+
+export async function fetchScheduleRuns(
+  projectId: string,
+  workflowId: string,
+  scheduleId: string,
+  opts?: { signal?: AbortSignal; limit?: number; offset?: number },
+): Promise<{ items: ScheduleRunView[]; total: number }> {
+  const params = new URLSearchParams();
+  if (opts?.limit != null) params.set('limit', String(opts.limit));
+  if (opts?.offset != null) params.set('offset', String(opts.offset));
+  const suffix = params.size > 0 ? `?${params.toString()}` : '';
+  const wire = await apiFetch<{ items: ScheduleRunWire[]; total: number }>(
+    `${wfBase(projectId, workflowId)}/schedules/${encodeURIComponent(scheduleId)}/runs${suffix}`,
+    { signal: opts?.signal, label: 'Workflow schedule runs error' },
+  );
+  return {
+    items: (wire.items ?? []).map(scheduleRunFromWire),
+    total: wire.total ?? 0,
+  };
+}

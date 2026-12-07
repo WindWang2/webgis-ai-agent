@@ -15,9 +15,13 @@ import {
   fetchRunMetrics,
   latencyBars,
   reuseHitPercent,
+  runCountPolylinePoints,
+  seriesPoints,
   successRatePercent,
   summarizeMetrics,
+  summarizeSeries,
   type RunMetrics,
+  type SeriesPoint,
 } from '@/lib/workflow/metrics';
 import { useT } from '@/lib/i18n/useT';
 
@@ -33,6 +37,45 @@ const BAR_HEIGHT = 12;
 const BAR_GAP = 6;
 const BAR_MAX_WIDTH = 180;
 const SVG_PAD = 2;
+
+/* ── 时间序列折线（ADR-0334 WP6；原生 SVG，零依赖）───────────────────── */
+
+const LINE_WIDTH = 220;
+const LINE_HEIGHT = 40;
+
+function RunCountLine({ points }: { points: SeriesPoint[] }) {
+  const t = useT();
+  const pts = runCountPolylinePoints(points, LINE_WIDTH, LINE_HEIGHT);
+  const summary = summarizeSeries(points, (key, params) => t(key, params));
+  if (!pts) return null;
+  return (
+    <figure className="space-y-1" data-testid="wf-metrics-series">
+      <figcaption className="text-[10px] font-medium text-[var(--theme-text-secondary)]">
+        {t('workflowSchedule.metrics.seriesTitle')}
+      </figcaption>
+      <svg
+        role="img"
+        aria-label={summary}
+        viewBox={`0 0 ${LINE_WIDTH} ${LINE_HEIGHT}`}
+        width="100%"
+        height={LINE_HEIGHT}
+        className="max-w-[240px]"
+      >
+        <title>{summary}</title>
+        <polyline
+          points={pts}
+          fill="none"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          style={{ stroke: 'var(--agent-accent, #16a34a)' }}
+          data-testid="wf-metrics-series-line"
+        />
+      </svg>
+      <figcaption className="text-[10px] text-[var(--theme-text-muted)]">{summary}</figcaption>
+    </figure>
+  );
+}
 
 function BarChart({
   label,
@@ -124,7 +167,9 @@ export function MetricsPanel({
     setLoading(true);
     setError(null);
     try {
-      const data = await load(projectId, workflowId, { signal, windowDays });
+      // ADR-0334 WP6：附 bucket=day 请求时间序列（响应 additive；旧 mock
+      // 桩无 series 字段时折线静默缺省）。
+      const data = await load(projectId, workflowId, { signal, windowDays, bucket: 'day' });
       setMetrics(data);
     } catch (err: unknown) {
       if (signal?.aborted) return;
@@ -161,6 +206,10 @@ export function MetricsPanel({
   const reuseRows = useMemo(() => (
     reuse === null ? [] : [{ label: t('workflowSchedule.metrics.reuseTitle'), pct: reuse / 100, valueText: `${reuse}%` }]
   ), [reuse, t]);
+  const seriesLine = useMemo(
+    () => seriesPoints(metrics?.series, metrics?.bucket ?? null),
+    [metrics?.series, metrics?.bucket],
+  );
 
   const summary = metrics ? summarizeMetrics(metrics, (key, params) => t(key, params)) : '';
 
@@ -227,6 +276,7 @@ export function MetricsPanel({
               testId="wf-metrics-reuse"
             />
           )}
+          {seriesLine.length > 0 && <RunCountLine points={seriesLine} />}
           <p className="sr-only">{summary}</p>
         </div>
       )}

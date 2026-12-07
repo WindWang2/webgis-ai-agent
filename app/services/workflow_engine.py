@@ -494,12 +494,16 @@ class WorkflowEngine:
         seed_artifact_records: Optional[List[dict[str, object]]] = None,
         rerun_disclosures: Optional[dict[str, object]] = None,
         available_tools: Optional[set] = None,
+        parent_run_id: Optional[str] = None,
+        resume_from_node: Optional[str] = None,
     ) -> WorkflowRun:
         """Run ``execution_order`` steps, snapshotting everything immutable.
 
         ``seed_*`` carry prior-run state for resume: reconstructed outputs of
         already-completed steps, their trace entries, and artifact records (so the
         resumed run's manifest reflects the whole workflow, not just the tail).
+        ``parent_run_id`` / ``resume_from_node`` (ADR-0334) are lineage pointers
+        set by resume/rerun-diff entries; plain executions leave them None.
         """
         step_map = {s.step_id: s for s in steps}
         bound_inputs = input_bindings or {}
@@ -535,6 +539,8 @@ class WorkflowEngine:
             run_manifest=None,
             run_fingerprint=None,
             durable_job_id=None,
+            parent_run_id=parent_run_id,
+            resume_from_node=resume_from_node,
             created_at=datetime.now(timezone.utc),
         )
         db.add(run)
@@ -1207,6 +1213,7 @@ class WorkflowEngine:
             seed_completed=completed,
             seed_trace=seed_trace,
             seed_artifact_records=seed_artifacts,
+            parent_run_id=prior.id,
         )
 
     @staticmethod
@@ -1460,16 +1467,41 @@ class WorkflowEngine:
         expected_project_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> WorkflowRun:
-        """Incremental re-run (ADR-0092 A5): re-execute ``from_step`` and its
-        descendants; keep every other already-completed step's results.
+        """Incremental re-run (ADR-0092 A5) — 单步委托 :meth:`rerun_steps`。"""
+        return await WorkflowEngine.rerun_steps(
+            db, prior_run_id, tool_registry,
+            from_steps=[from_step],
+            input_bindings=input_bindings,
+            user_id=user_id, org_id=org_id,
+            expected_project_id=expected_project_id,
+            session_id=session_id,
+        )
 
-        Unlike resume_run (which reuses prior steps only for *recovery*), this
-        is the deliberate invalidate-descendants entry: a changed dataset,
-        parameter or AOI invalidates exactly the affected subgraph. Reused
-        steps still require fingerprint equality (same guard as resume), and
-        re-executed steps re-resolve capability → algorithm → tool through the
-        registries — old tool calls are never replayed blindly.
+    @staticmethod
+    async def rerun_steps(
+        db: Session,
+        prior_run_id: str,
+        tool_registry,
+        from_steps: "list[str] | set[str] | frozenset[str]",
+        input_bindings: Optional[dict[str, object]] = None,
+        arg_overrides: Optional[Dict[str, dict[str, object]]] = None,
+        user_id: Optional[str] = None,
+        org_id: Optional[int] = None,
+        expected_project_id: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> WorkflowRun:
+        """增量重跑（ADR-0092 A5 + ADR-0334 WP4/WP5）：重执行
+        ``from_steps``（可多分支）及其全部后代；其余已完成步骤按指纹
+        守卫种子复用（输入漂移拒绝、capability re-resolution 变化失效、
+        产物不可重建拒绝）。``arg_overrides``（WP5 差异重跑）把选中步骤
+        的 args 换成 peer run 的参数后再执行（参数进指纹 → 自然重算）。
+        新 run 记 ``parent_run_id=prior.id``、``resume_from_node``=最早
+        失效步（多步时逗号连接，≤128 列宽截断）。不传 ``arg_overrides``
+        时单步调用与既有 ``rerun_from_step`` 逐位等价。
         """
+        roots = sorted(set(from_steps))
+        if not roots:
+            raise ValueError("rerun_steps requires at least one from_step")
         prior = WorkflowEngine._load_and_authorize_run(
             db, prior_run_id, expected_project_id, user_id, org_id
         )
@@ -1481,14 +1513,30 @@ class WorkflowEngine:
         graph_spec = prior.graph_snapshot or {"steps": []}
         steps = [WorkflowStepSpec(**s) for s in graph_spec.get("steps", [])]
         step_map = {s.step_id: s for s in steps}
-        if from_step not in step_map:
+        missing = [s for s in roots if s not in step_map]
+        if missing:
             raise ValueError(
-                f"from_step '{from_step}' not found in workflow graph"
+                f"from_step(s) not found in workflow graph: {missing}"
             )
         topo_order = WorkflowEngine.validate_dag(steps)
 
-        # Descendants via reverse-adjacency BFS (O(S + E), single pass).
-        descendants = WorkflowEngine._descendants_of(steps, {from_step}, step_map)
+        # arg_overrides（WP5）：改写选中步骤的 args_template（pydantic 拷贝，
+        # 不动 prior 行）——参数变化会传导到每步指纹，重算语义与手动改参
+        # 一致；子 run 的 graph_snapshot 如实记录改参后的图（INV-SNAP1）。
+        overrides = arg_overrides or {}
+        if overrides:
+            by_id = {s.step_id: s for s in steps}
+            for sid, args in overrides.items():
+                spec = by_id.get(sid)
+                if spec is not None:
+                    spec.args_template = dict(args or {})
+            graph_spec = {
+                **graph_spec,
+                "steps": [s.model_dump() for s in steps],
+            }
+
+        # 失效集 = 根步骤 ∪ 其全部后代（多分支：多根合并闭包，单 pass BFS）。
+        descendants = WorkflowEngine._descendants_of(steps, set(roots), step_map)
 
         completed = set(prior.completed_steps or [])
         seed_completed = [s for s in topo_order if s in (completed - descendants)]
@@ -1502,7 +1550,7 @@ class WorkflowEngine:
                 if (prior.input_dataset_fingerprints or {}).get(k) != current_fps.get(k)
             )
             logger.info(
-                "[WorkflowEngine] rerun_from_step of %s: input drift detected "
+                "[WorkflowEngine] rerun_steps of %s: input drift detected "
                 "(%s) — invalidation set honored, fingerprints refreshed",
                 prior.id, drifted,
             )
@@ -1525,7 +1573,7 @@ class WorkflowEngine:
         )
         if stale_steps:
             logger.info(
-                "[WorkflowEngine] rerun_from_step of %s: capability re-resolution "
+                "[WorkflowEngine] rerun_steps of %s: capability re-resolution "
                 "changed for seed steps %s — invalidating them too",
                 prior.id, stale_steps,
             )
@@ -1538,19 +1586,22 @@ class WorkflowEngine:
         drift_disclosure["invalidated_steps"] = sorted(
             completed - set(seed_completed)
         )
+        if overrides:
+            drift_disclosure["arg_overridden_steps"] = sorted(overrides)
 
         seed_outputs, seed_trace, seed_artifacts, _ = await WorkflowEngine._reconstruct_prior(
             db, prior, seed_completed, session_id
         )
         if seed_outputs is None and seed_completed:
             raise ValueError(
-                f"cannot rerun from '{from_step}': reusable upstream steps' outputs "
+                f"cannot rerun from {sorted(roots)}: reusable upstream steps' outputs "
                 f"are no longer reconstructable (session expired); run a full rerun"
             )
 
         execution_order = [s for s in topo_order if s not in set(seed_completed)]
         revision = WorkflowEngine._revision_or_snapshot(
-            db, workflow, graph_spec, prior, user_id
+            db, workflow, graph_spec, prior, user_id,
+            prefer_prior_revision=not bool(overrides),
         )
         project_datasets = list(db.execute(
             select(ProjectDataset).where(
@@ -1582,6 +1633,13 @@ class WorkflowEngine:
             seed_artifact_records=seed_artifacts,
             rerun_disclosures=drift_disclosure or None,
             available_tools=available_tools,
+            parent_run_id=prior.id,
+            # diff: 前缀隔离 rerun-diff 与 from_node resume 的幂等键空间
+            # （review P2：两者共用 (parent, from_node) 键——diff 子 run
+            # 携带 peer 参数，绝不能被后续 resume 当幂等命中复用）。
+            resume_from_node=(
+                ("diff:" if overrides else "") + ",".join(roots)
+            )[:128] if roots else None,
         )
 
     # ── run loading / reconstruction helpers ────────────────────────────────
@@ -1609,10 +1667,16 @@ class WorkflowEngine:
 
     @staticmethod
     def _revision_or_snapshot(
-        db: Session, workflow: Workflow, graph_spec: dict[str, object], prior: WorkflowRun, user_id: Optional[str]
+        db: Session, workflow: Workflow, graph_spec: dict[str, object], prior: WorkflowRun, user_id: Optional[str],
+        *, prefer_prior_revision: bool = True,
     ) -> WorkflowRevision:
-        """Resolve the revision for a replay/resume, preferring the prior one."""
-        if prior.workflow_revision_id:
+        """Resolve the revision for a replay/resume, preferring the prior one.
+
+        ``prefer_prior_revision=False``（ADR-0334 WP5 arg_overrides）：改参
+        重跑执行的是**不同**的图——必须落一个新快照 revision（throwaway），
+        让子 run 的 graph_snapshot 如实记录实际执行的图（INV-SNAP1）。
+        """
+        if prefer_prior_revision and prior.workflow_revision_id:
             rev = db.execute(
                 select(WorkflowRevision).where(WorkflowRevision.id == prior.workflow_revision_id)
             ).scalar_one_or_none()

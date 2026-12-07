@@ -501,6 +501,11 @@ async def resume_run(
 
     Re-authorizes project ownership (INV-AUTH1). Rejects (409) when resume
     preconditions fail unless ``allow_rerun=True``.
+
+    ADR-0334 WP4：``from_node`` 有值时从指定失败节点续跑——该节点+后代
+    失效重跑、上游已完成步骤按指纹门种子复用、新 run 记 parent_run_id。
+    仅 failed run（409 RUN_NOT_RESUMABLE）；节点不存在/成环 → typed 422
+    （NODE_NOT_FOUND / CYCLE_DETECTED）。
     """
     user_id, org_id = actor_ids(user)
     project = await _get_project_for_write_offloaded(
@@ -511,6 +516,27 @@ async def resume_run(
     # #1741：run/workflow 存在性前置校验（数据驱动 404）。
     await _require_run_in_project(run_id, project_id)
     tool_registry = get_tool_registry()
+    if req.from_node:
+        # ADR-0334 WP4：from_node 续跑——先 offloaded 校验（状态/节点/环/
+        # 幂等），再走 rerun_steps 引擎通路（与 rerun 端点同一失效-复用语义）。
+        from app.api.routes.workflow_run_recovery import validate_resume_from_node_offloaded
+
+        verdict = await validate_resume_from_node_offloaded(project_id, run_id, req.from_node)
+        if not verdict.get("proceed"):
+            # 幂等命中：同 (parent_run_id, from_node) 的非 failed 子 run 已存在。
+            return verdict["child_response"]
+        try:
+            return await _run_workflow_engine(
+                WorkflowEngine.rerun_steps,
+                prior_run_id=run_id,
+                tool_registry=tool_registry,
+                from_steps=[req.from_node],
+                user_id=user_id,
+                org_id=org_id,
+                expected_project_id=project_id,
+            )
+        except ValueError as e:
+            raise _engine_conflict(e)
     try:
         return await _run_workflow_engine(
             WorkflowEngine.resume_run,

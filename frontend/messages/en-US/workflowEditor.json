@@ -76,6 +76,19 @@
     "instantiated": "Draft \"{name}\" created, opening editor",
     "stepCount": "{count} steps",
     "refCount": "{count} ref bindings",
-    "error": "Template operation failed"
+    "error": "Template operation failed",
+    "paramCount": "{count} params",
+    "paramFormTitle": "Instantiation params: {name}",
+    "paramPick": "Pick one…",
+    "paramCancel": "Cancel",
+    "paramError": {
+      "required": "{field} is required",
+      "typeString": "{field} must be a string",
+      "typeNumber": "{field} must be a number",
+      "typeInteger": "{field} must be an integer",
+      "typeBoolean": "{field} must be a boolean",
+      "enum": "{field} value is not one of the allowed options",
+      "unknown": "{field} is not a declared template param"
+    }
   }
 }

@@ -185,6 +185,10 @@ class WorkflowRunResponse(BaseModel):
     completed_steps: List[str] = Field(default_factory=list)
     run_manifest: Optional[Dict[str, Any]] = None
     run_fingerprint: Optional[str] = None
+    # ADR-0334 WP4/WP5 血缘（additive，缺省 None）：续跑/差异重跑产物指向
+    # 父 run 与续跑锚点节点；普通执行为 None。
+    parent_run_id: Optional[str] = None
+    resume_from_node: Optional[str] = None
     created_at: datetime
 
 
@@ -218,6 +222,10 @@ class RunReplayRequest(BaseModel):
 
 class RunResumeRequest(BaseModel):
     allow_rerun: bool = Field(False, description="Fall back to a full rerun if resume preconditions fail")
+    # ADR-0334 WP4：从指定失败节点续跑（该节点+后代失效重跑、上游指纹
+    # 复用）；缺省保持既有 resume_run 语义（从失败处继续）。仅 failed
+    # run 接受 from_node（409 RUN_NOT_RESUMABLE），节点不存在/成环 422。
+    from_node: Optional[str] = Field(None, max_length=128, description="Resume from this failed node (invalidate it and its descendants)")
 
 
 class WorkflowRerunRequest(BaseModel):

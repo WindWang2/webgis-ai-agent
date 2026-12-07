@@ -76,6 +76,19 @@
     "instantiated": "已创建草稿「{name}」，正在打开编辑器",
     "stepCount": "{count} 个步骤",
     "refCount": "{count} 个 ref 绑定",
-    "error": "模板操作失败"
+    "error": "模板操作失败",
+    "paramCount": "{count} 个参数",
+    "paramFormTitle": "实例化参数：{name}",
+    "paramPick": "请选择…",
+    "paramCancel": "取消",
+    "paramError": {
+      "required": "{field} 为必填项",
+      "typeString": "{field} 必须是字符串",
+      "typeNumber": "{field} 必须是数字",
+      "typeInteger": "{field} 必须是整数",
+      "typeBoolean": "{field} 必须是布尔值",
+      "enum": "{field} 的取值不在允许范围内",
+      "unknown": "{field} 不是模板声明的参数"
+    }
   }
 }

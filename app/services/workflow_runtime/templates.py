@@ -39,6 +39,10 @@ WORKFLOW_TEMPLATE_SENTINEL = "workflow-template"
 _MAX_NAME = 255
 _MAX_DESCRIPTION = 16000
 _MAX_REF_BINDINGS = 64
+_MAX_PARAM_VALUES = 64
+
+#: 参数类型词表（inputs_schema.properties[k].type 的受支持子集）。
+_PARAM_TYPES = ("string", "number", "integer", "boolean")
 
 
 class TemplateError(Exception):
@@ -52,6 +56,126 @@ class TemplateError(Exception):
 
 def is_template(workflow: Workflow) -> bool:
     return (workflow.created_from_session or "") == WORKFLOW_TEMPLATE_SENTINEL
+
+
+def validate_param_values(
+    inputs_schema: Optional[Dict[str, Any]],
+    param_values: Optional[Dict[str, Any]],
+) -> Dict[str, str]:
+    """模板参数 schema 校验（WP7 的**服务端权威判定**；前端同规则做即时文案）。
+
+    规则：``required`` 列表缺值 → 必填错误；``properties[k].type`` ∈
+    {string, number, integer, boolean} 按类型判值；``enum`` 限定取值成员；
+    schema 未声明的键 → unknown 错误（拒绝静默丢弃）。返回
+    ``{field: error_code}``（空 dict = 合法）。error_code 词表：
+    required / type_string / type_number / type_integer / type_boolean /
+    enum / unknown。
+    """
+    errors: Dict[str, str] = {}
+    values = dict(param_values or {})
+    schema = inputs_schema if isinstance(inputs_schema, dict) else {}
+    properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    required = schema.get("required") if isinstance(schema.get("required"), list) else []
+    for key in required:
+        if isinstance(key, str) and (key not in values or values[key] is None or values[key] == ""):
+            errors[key] = "required"
+    for key, value in values.items():
+        spec = properties.get(key) if isinstance(properties.get(key), dict) else None
+        if spec is None:
+            errors[key] = "unknown"
+            continue
+        ptype = spec.get("type")
+        if value is None or (isinstance(value, str) and value.strip() == ""):
+            continue  # 缺省语义由 required 承担（前端同口径：空串视为缺省）
+        if ptype == "string" and not isinstance(value, str):
+            errors[key] = "type_string"
+        elif ptype == "number" and not isinstance(value, (int, float)) or (
+            ptype == "number" and isinstance(value, bool)
+        ):
+            errors[key] = "type_number"
+        elif ptype == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
+            errors[key] = "type_integer"
+        elif ptype == "boolean" and not isinstance(value, bool):
+            errors[key] = "type_boolean"
+        enum = spec.get("enum")
+        if isinstance(enum, list) and enum:
+            # 类型感知成员判定（review P2）：Python `in` 用 ==，True 命中
+            # [1]、1 命中 [True]——与前端 === 语义对齐需区分 bool/int。
+            matched = any(
+                value == e and (isinstance(value, bool) == isinstance(e, bool))
+                for e in enum
+            )
+            if not matched:
+                errors.setdefault(key, "enum")
+    return errors
+
+
+def instantiate_template(
+    db: Session,
+    project_id: str,
+    template_id: str,
+    *,
+    name: Optional[str] = None,
+    description: Optional[str] = None,
+    param_values: Optional[Dict[str, Any]] = None,
+    user_id: Optional[str] = None,
+    org_id: Optional[int] = None,
+) -> Workflow:
+    """模板 → 新草稿（version=1 正常工作流；图逐字节复制 → 指纹一致）。
+
+    ``param_values``（WP7）：按模板 ``inputs_schema`` 校验（非法 →
+    TEMPLATE_PARAMS_INVALID + 字段级错误），合法值落到草稿
+    ``graph_spec.metadata.param_values``（实例参数默认值；编译器与引擎
+    不读取该键——运行时输入仍以 POST run 的 input_bindings 为准）。
+    """
+    project = ProjectService.get_project_for_write(db, project_id, user_id, org_id)
+    if not project:
+        raise TemplateError("PROJECT_NOT_WRITABLE", "Project not found")
+    template = db.execute(
+        select(Workflow).where(
+            Workflow.id == template_id, Workflow.project_id == project_id
+        )
+    ).scalar_one_or_none()
+    if template is None or not is_template(template):
+        raise TemplateError("TEMPLATE_NOT_FOUND", "Template not found")
+
+    param_errors: Dict[str, str] = {}
+    if param_values is not None:
+        if not isinstance(param_values, dict) or len(param_values) > _MAX_PARAM_VALUES:
+            raise TemplateError(
+                "TEMPLATE_PARAMS_INVALID", "param_values must be an object (<=64 keys)")
+        param_errors = validate_param_values(template.inputs_schema, param_values)
+        if param_errors:
+            raise TemplateError(
+                "TEMPLATE_PARAMS_INVALID",
+                "template parameter validation failed: " + ", ".join(
+                    f"{k}={v}" for k, v in sorted(param_errors.items())
+                ),
+            )
+
+    graph_spec = WorkflowGraphSpec.model_validate(template.graph_spec or {"steps": []})
+    if param_values:
+        spec_dict = graph_spec.model_dump()
+        metadata = dict(spec_dict.get("metadata") or {})
+        metadata["param_values"] = dict(param_values)
+        spec_dict["metadata"] = metadata
+        graph_spec = WorkflowGraphSpec.model_validate(spec_dict)
+    draft = ProjectService.save_workflow(
+        db,
+        project_id,
+        WorkflowCreate(
+            name=(name or "").strip()[:_MAX_NAME] or template.name,
+            description=(description or "").strip()[:_MAX_DESCRIPTION] or template.description,
+            graph_spec=graph_spec,
+            inputs_schema=template.inputs_schema or {},
+            created_from_session=None,
+        ),
+        user_id=user_id,
+        org_id=org_id,
+    )
+    if draft is None:
+        raise TemplateError("PROJECT_NOT_WRITABLE", "Project not found")
+    return draft
 
 
 def scan_ref_bindings(graph_spec: Optional[Dict[str, Any]]) -> List[Dict[str, str]]:
@@ -194,47 +318,6 @@ def get_template(
     return row
 
 
-def instantiate_template(
-    db: Session,
-    project_id: str,
-    template_id: str,
-    *,
-    name: Optional[str] = None,
-    description: Optional[str] = None,
-    user_id: Optional[str] = None,
-    org_id: Optional[int] = None,
-) -> Workflow:
-    """模板 → 新草稿（version=1 正常工作流；图逐字节复制 → 指纹一致）。"""
-    project = ProjectService.get_project_for_write(db, project_id, user_id, org_id)
-    if not project:
-        raise TemplateError("PROJECT_NOT_WRITABLE", "Project not found")
-    template = db.execute(
-        select(Workflow).where(
-            Workflow.id == template_id, Workflow.project_id == project_id
-        )
-    ).scalar_one_or_none()
-    if template is None or not is_template(template):
-        raise TemplateError("TEMPLATE_NOT_FOUND", "Template not found")
-
-    graph_spec = WorkflowGraphSpec.model_validate(template.graph_spec or {"steps": []})
-    draft = ProjectService.save_workflow(
-        db,
-        project_id,
-        WorkflowCreate(
-            name=(name or "").strip()[:_MAX_NAME] or template.name,
-            description=(description or "").strip()[:_MAX_DESCRIPTION] or template.description,
-            graph_spec=graph_spec,
-            inputs_schema=template.inputs_schema or {},
-            created_from_session=None,
-        ),
-        user_id=user_id,
-        org_id=org_id,
-    )
-    if draft is None:
-        raise TemplateError("PROJECT_NOT_WRITABLE", "Project not found")
-    return draft
-
-
 __all__ = [
     "WORKFLOW_TEMPLATE_SENTINEL",
     "TemplateError",
@@ -244,4 +327,5 @@ __all__ = [
     "list_templates",
     "get_template",
     "instantiate_template",
+    "validate_param_values",
 ]

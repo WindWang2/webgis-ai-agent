@@ -74,6 +74,10 @@ class WorkflowTemplateView(BaseModel):
     source_workflow_id: Optional[str] = None
     source_version: Optional[int] = None
     ref_bindings: List[RefBinding] = Field(default_factory=list)
+    # ADR-0334 WP7：模板参数 schema（inputs_schema 原样投影）——前端实例化
+    # 前按它渲染表单校验（必填/类型/枚举）；服务端 instantiate 以同规则
+    # 权威复验（TEMPLATE_PARAMS_INVALID）。additive，缺省 {}。
+    inputs_schema: Dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
 
 
@@ -88,6 +92,9 @@ class TemplateListResponse(BaseModel):
 class TemplateInstantiateRequest(BaseModel):
     name: Optional[str] = Field(None, max_length=255)
     description: Optional[str] = Field(None, max_length=16000)
+    # ADR-0334 WP7：实例化参数值（按模板 inputs_schema 校验后落到草稿
+    # metadata.param_values 作为默认参数；缺省不校验不落值）。
+    param_values: Optional[Dict[str, Any]] = None
 
 
 class TemplateInstantiateResponse(BaseModel):
@@ -123,6 +130,7 @@ def _template_view(row: Workflow) -> WorkflowTemplateView:
         ref_bindings=[
             RefBinding(**item) for item in scan_ref_bindings(spec)
         ],
+        inputs_schema=row.inputs_schema if isinstance(row.inputs_schema, dict) else {},
         created_at=row.created_at,
     )
 
@@ -190,6 +198,7 @@ def instantiate_workflow_template(
         draft = instantiate_template(
             db, project_id, template_id,
             name=req.name, description=req.description,
+            param_values=req.param_values,
             user_id=user_id, org_id=org_id,
         )
     except TemplateError as exc:

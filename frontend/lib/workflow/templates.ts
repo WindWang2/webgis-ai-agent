@@ -32,6 +32,8 @@ export interface WorkflowTemplateWire {
   source_workflow_id?: string | null;
   source_version?: number | null;
   ref_bindings: RefBindingWire[];
+  /** ADR-0334 WP7：模板参数 schema（additive；缺省 {}）。 */
+  inputs_schema?: TemplateParamsSchema | null;
   created_at: string;
 }
 
@@ -45,6 +47,7 @@ export interface WorkflowTemplateView {
   sourceWorkflowId: string | null;
   sourceVersion: number | null;
   refBindings: RefBindingWire[];
+  inputsSchema: TemplateParamsSchema;
   createdAt: string;
 }
 
@@ -61,6 +64,7 @@ export function templateFromWire(wire: WorkflowTemplateWire): WorkflowTemplateVi
     sourceWorkflowId: wire.source_workflow_id ?? null,
     sourceVersion: wire.source_version ?? null,
     refBindings: wire.ref_bindings,
+    inputsSchema: wire.inputs_schema ?? {},
     createdAt: wire.created_at,
   };
 }
@@ -100,7 +104,7 @@ export async function saveWorkflowAsTemplate(
 export async function instantiateWorkflowTemplate(
   projectId: string,
   templateId: string,
-  patch: { name?: string; description?: string } = {},
+  patch: { name?: string; description?: string; paramValues?: Record<string, unknown> } = {},
   opts?: { signal?: AbortSignal },
 ): Promise<WorkflowRecord> {
   const wire = await apiFetch<{ workflow: Parameters<typeof workflowFromWire>[0] }>(
@@ -110,10 +114,75 @@ export async function instantiateWorkflowTemplate(
       body: {
         ...(patch.name ? { name: patch.name } : {}),
         ...(patch.description ? { description: patch.description } : {}),
+        ...(patch.paramValues && Object.keys(patch.paramValues).length > 0
+          ? { param_values: patch.paramValues }
+          : {}),
       },
       signal: opts?.signal,
       label: 'Workflow template instantiate error',
     },
   );
   return workflowFromWire(wire.workflow, projectId);
+}
+
+/* ── 模板参数校验（ADR-0334 WP7；纯函数）───────────────────────────── */
+
+/** 模板参数 schema（inputs_schema 原样投影；仅消费受支持子集）。 */
+export interface TemplateParamsSchema {
+  required?: string[];
+  properties?: Record<
+    string,
+    { type?: string; enum?: Array<string | number | boolean>; description?: string }
+  >;
+}
+
+export type TemplateParamError =
+  | 'required'
+  | 'type_string'
+  | 'type_number'
+  | 'type_integer'
+  | 'type_boolean'
+  | 'enum'
+  | 'unknown';
+
+/**
+ * 实例化前校验（与后端 `templates.validate_param_values` 同规则同词表；
+ * 前端只做即时文案，权威判定在后端 422 TEMPLATE_PARAMS_INVALID）。
+ * 返回 {} = 合法，否则 {field: errorCode} 字段级错误。
+ */
+export function validateTemplateParams(
+  schema: TemplateParamsSchema | null | undefined,
+  values: Record<string, unknown>,
+): Record<string, TemplateParamError> {
+  const errors: Record<string, TemplateParamError> = {};
+  const required = Array.isArray(schema?.required) ? schema!.required! : [];
+  for (const key of required) {
+    const v = values[key];
+    if (v === undefined || v === null || v === '') errors[key] = 'required';
+  }
+  const properties = schema?.properties ?? {};
+  for (const [key, value] of Object.entries(values)) {
+    const spec = properties[key];
+    if (!spec || typeof spec !== 'object') {
+      errors[key] = 'unknown';
+      continue;
+    }
+    if (value === null || value === undefined || value === '') continue;
+    if (spec.type === 'string' && typeof value !== 'string') {
+      errors[key] = 'type_string';
+    } else if (spec.type === 'number' && (typeof value !== 'number' || typeof value === 'boolean')) {
+      errors[key] = 'type_number';
+    } else if (
+      (spec.type === 'integer' && (typeof value !== 'number' || !Number.isInteger(value)))
+      || (spec.type === 'integer' && typeof value === 'boolean')
+    ) {
+      errors[key] = 'type_integer';
+    } else if (spec.type === 'boolean' && typeof value !== 'boolean') {
+      errors[key] = 'type_boolean';
+    }
+    if (Array.isArray(spec.enum) && spec.enum.length > 0 && !spec.enum.includes(value as never)) {
+      errors[key] ??= 'enum';
+    }
+  }
+  return errors;
 }

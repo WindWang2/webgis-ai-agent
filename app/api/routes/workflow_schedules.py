@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -28,6 +28,7 @@ from app.schemas.workflow_schedule_schema import (
     ScheduleCreateRequest,
     ScheduleListResponse,
     ScheduleMutationResponse,
+    ScheduleRunListResponse,
     ScheduleUpdateRequest,
     ScheduleView,
     WorkflowRunMetricsResponse,
@@ -203,15 +204,47 @@ def run_schedule_now(
     )
 
 
+@router.get("/{workflow_id}/schedules/{schedule_id}/runs", response_model=ScheduleRunListResponse)
+def list_schedule_runs(
+    project_id: str,
+    workflow_id: str,
+    schedule_id: str,
+    limit: int = 20,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+):
+    """调度执行历史台账（ADR-0334 WP3；triggered_at 倒序分页）。"""
+    user_id, org_id = actor_ids(user)
+    try:
+        items, total = SCHED.list_schedule_runs(
+            db, project_id, workflow_id, schedule_id,
+            user_id=user_id, org_id=org_id, limit=limit, offset=offset,
+        )
+    except SCHED.ScheduleError as exc:
+        raise _http_schedule_error(exc) from exc
+    from app.schemas.workflow_schedule_schema import ScheduleRunView
+
+    return ScheduleRunListResponse(
+        items=[ScheduleRunView.model_validate(r) for r in items],
+        total=total, limit=min(max(limit, 1), 100), offset=max(offset, 0),
+    )
+
+
 @router.get("/{workflow_id}/metrics", response_model=WorkflowRunMetricsResponse)
 def get_workflow_run_metrics(
     project_id: str,
     workflow_id: str,
     window_days: int = 30,
+    bucket: Optional[str] = None,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """运行指标窗口聚合（run_count/成功率/p50/p95/复用命中率/失败原因）。"""
+    """运行指标窗口聚合（run_count/成功率/p50/p95/复用命中率/失败原因）。
+
+    ADR-0334 WP6：``bucket=hour|day`` 时附 ``series[]`` 时间桶序列；
+    缺省（None）不请求序列（旧客户端零变化）。
+    """
     from app.models.project import Workflow
     from app.services.project_service import ProjectService
 
@@ -226,4 +259,14 @@ def get_workflow_run_metrics(
     if workflow is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
     window = min(max(window_days, 1), 365)
-    return WF_METRICS.workflow_run_metrics(db, workflow_id=workflow_id, window_days=window)
+    if not bucket:
+        return WF_METRICS.workflow_run_metrics(db, workflow_id=workflow_id, window_days=window)
+    try:
+        return WF_METRICS.workflow_run_metrics_series(
+            db, workflow_id=workflow_id, window_days=window, bucket=bucket
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_BUCKET", "reason": str(exc)},
+        ) from exc

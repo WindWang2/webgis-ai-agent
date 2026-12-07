@@ -1379,6 +1379,57 @@
     "title": "AtlasGridPreviewResponse",
     "type": "object"
    },
+   "AtlasIndexMapRequest": {
+    "description": "索引图独立导出请求（ADR-0330 WP4）。",
+    "properties": {
+     "fmt": {
+      "default": "pdf",
+      "pattern": "^(png|svg|pdf)$",
+      "title": "Fmt",
+      "type": "string"
+     }
+    },
+    "title": "AtlasIndexMapRequest",
+    "type": "object"
+   },
+   "AtlasIndexMapResponse": {
+    "properties": {
+     "filename": {
+      "title": "Filename",
+      "type": "string"
+     },
+     "fmt": {
+      "title": "Fmt",
+      "type": "string"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "lineage_recorded": {
+      "default": false,
+      "title": "Lineage Recorded",
+      "type": "boolean"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "job_id",
+     "fmt",
+     "filename",
+     "url"
+    ],
+    "title": "AtlasIndexMapResponse",
+    "type": "object"
+   },
    "AtlasJobDetailResponse": {
     "properties": {
      "artifacts": {
@@ -19144,6 +19195,33 @@
     "title": "HookListResponse",
     "type": "object"
    },
+   "HookRotateResponse": {
+    "description": "轮换响应（ADR-0334 WP2）：新明文 secret **只在本次响应出现一次**；\n旧签名在 ``grace_until`` 前仍被接受，到期后只认新 secret。",
+    "properties": {
+     "grace_until": {
+      "description": "旧签名宽限截止（UTC）",
+      "format": "date-time",
+      "title": "Grace Until",
+      "type": "string"
+     },
+     "hook": {
+      "$ref": "#/components/schemas/HookView"
+     },
+     "secret": {
+      "description": "新 HMAC 签名密钥；仅本次响应返回明文",
+      "minLength": 16,
+      "title": "Secret",
+      "type": "string"
+     }
+    },
+    "required": [
+     "hook",
+     "secret",
+     "grace_until"
+    ],
+    "title": "HookRotateResponse",
+    "type": "object"
+   },
    "HookView": {
     "description": "钩子投影（**永不**含 token/secret 明文或摘要）。",
     "properties": {
@@ -23365,6 +23443,71 @@
      }
     },
     "title": "MemberConfig",
+    "type": "object"
+   },
+   "MetricSeriesPoint": {
+    "description": "单个时间桶的窗口口径指标（桶内样本不足的维度诚实降级为 null）。",
+    "properties": {
+     "bucket_start": {
+      "description": "桶起点（UTC；hour/day 桶界）",
+      "format": "date-time",
+      "title": "Bucket Start",
+      "type": "string"
+     },
+     "p50_ms": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "P50 Ms"
+     },
+     "p95_ms": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "P95 Ms"
+     },
+     "reuse_hit_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reuse Hit Rate"
+     },
+     "run_count": {
+      "title": "Run Count",
+      "type": "integer"
+     },
+     "success_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Success Rate"
+     }
+    },
+    "required": [
+     "bucket_start",
+     "run_count"
+    ],
+    "title": "MetricSeriesPoint",
     "type": "object"
    },
    "MixedMapExportRequest": {
@@ -34311,6 +34454,71 @@
     "title": "RunRequest",
     "type": "object"
    },
+   "RunRerunDiffRequest": {
+    "description": "POST …/runs/{run_id}/rerun-diff 请求体。",
+    "properties": {
+     "peer_run_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Peer Run Id",
+      "type": "string"
+     },
+     "step_ids": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 64,
+      "minItems": 1,
+      "title": "Step Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "peer_run_id",
+     "step_ids"
+    ],
+    "title": "RunRerunDiffRequest",
+    "type": "object"
+   },
+   "RunRerunDiffResponse": {
+    "description": "重跑产物 + 计划披露（受影响集 / 参数覆盖 / 种子复用）。",
+    "properties": {
+     "arg_overridden_steps": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Arg Overridden Steps",
+      "type": "array"
+     },
+     "parent_run_id": {
+      "title": "Parent Run Id",
+      "type": "string"
+     },
+     "peer_run_id": {
+      "title": "Peer Run Id",
+      "type": "string"
+     },
+     "rerun_steps": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Rerun Steps",
+      "type": "array"
+     },
+     "run": {
+      "$ref": "#/components/schemas/WorkflowRunResponse"
+     }
+    },
+    "required": [
+     "run",
+     "peer_run_id",
+     "rerun_steps",
+     "arg_overridden_steps",
+     "parent_run_id"
+    ],
+    "title": "RunRerunDiffResponse",
+    "type": "object"
+   },
    "RunResumeRequest": {
     "properties": {
      "allow_rerun": {
@@ -34318,6 +34526,19 @@
       "description": "Fall back to a full rerun if resume preconditions fail",
       "title": "Allow Rerun",
       "type": "boolean"
+     },
+     "from_node": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Resume from this failed node (invalidate it and its descendants)",
+      "title": "From Node"
      }
     },
     "title": "RunResumeRequest",
@@ -35317,6 +35538,101 @@
      "schedule"
     ],
     "title": "ScheduleMutationResponse",
+    "type": "object"
+   },
+   "ScheduleRunListResponse": {
+    "description": "GET …/schedules/{schedule_id}/runs 响应（triggered_at 倒序分页）。",
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ScheduleRunView"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "limit": {
+      "title": "Limit",
+      "type": "integer"
+     },
+     "offset": {
+      "title": "Offset",
+      "type": "integer"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total",
+     "limit",
+     "offset"
+    ],
+    "title": "ScheduleRunListResponse",
+    "type": "object"
+   },
+   "ScheduleRunView": {
+    "description": "调度执行历史台账行投影（ADR-0334 WP3）。",
+    "properties": {
+     "error_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Code"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "schedule_id": {
+      "title": "Schedule Id",
+      "type": "string"
+     },
+     "slot": {
+      "title": "Slot",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "triggered_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Triggered At"
+     }
+    },
+    "required": [
+     "id",
+     "schedule_id",
+     "slot",
+     "status"
+    ],
+    "title": "ScheduleRunView",
     "type": "object"
    },
    "ScheduleUpdateRequest": {
@@ -40837,6 +41153,18 @@
        }
       ],
       "title": "Name"
+     },
+     "param_values": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Param Values"
      }
     },
     "title": "TemplateInstantiateRequest",
@@ -44516,8 +44844,19 @@
     "type": "object"
    },
    "WorkflowRunMetricsResponse": {
-    "description": "GET …/metrics 响应（窗口聚合；数据不足的维度诚实降级为 null）。",
+    "description": "GET …/metrics 响应（窗口聚合；数据不足的维度诚实降级为 null）。\n\nADR-0334 WP6 增补（additive，BREAKING=0）：``bucket`` + ``series[]``\n—— 按桶的同类口径时间序列；不传 ``bucket`` 参数时 series 为空列表\n（旧客户端不受影响）。",
     "properties": {
+     "bucket": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bucket"
+     },
      "failure_reasons": {
       "items": {
        "$ref": "#/components/schemas/FailureReasonCount"
@@ -44561,6 +44900,13 @@
      "run_count": {
       "title": "Run Count",
       "type": "integer"
+     },
+     "series": {
+      "items": {
+       "$ref": "#/components/schemas/MetricSeriesPoint"
+      },
+      "title": "Series",
+      "type": "array"
      },
      "success_rate": {
       "anyOf": [
@@ -44684,6 +45030,17 @@
       "title": "Outputs",
       "type": "object"
      },
+     "parent_run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Run Id"
+     },
      "project_id": {
       "anyOf": [
        {
@@ -44694,6 +45051,17 @@
        }
       ],
       "title": "Project Id"
+     },
+     "resume_from_node": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resume From Node"
      },
      "run_fingerprint": {
       "anyOf": [
@@ -45019,6 +45387,11 @@
      "id": {
       "title": "Id",
       "type": "string"
+     },
+     "inputs_schema": {
+      "additionalProperties": true,
+      "title": "Inputs Schema",
+      "type": "object"
      },
      "name": {
       "title": "Name",
@@ -47298,6 +47671,49 @@
     ]
    }
   },
+  "/api/v1/atlas/jobs/preview-corridor": {
+   "post": {
+    "description": "走廊分幅只读预览（ADR-0330；纯函数毫秒级，无 durable job / 无渲染）。\n\n响应形状与 ``preview-grid`` 同构（前端叠加层直接消费）；逐幅额外携带\n``bearing_deg``（轴线方位角）。与提交同一拒绝词表（形状 400\n``corridor_sheeting_invalid``；非法线 / 过短 / 超预算附建议比例尺由\n``plan_corridor_sheets`` typed 抛出）。无会话数据访问 → 无属主面。",
+    "operationId": "preview_atlas_corridor_api_v1_atlas_jobs_preview_corridor_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasGridPreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasGridPreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Preview Atlas Corridor",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
   "/api/v1/atlas/jobs/preview-grid": {
    "post": {
     "description": "网格分幅只读预览（ADR-0327；纯函数毫秒级，无 durable job / 无渲染）。\n\n与提交同一拒绝词表（``grid_sheeting_invalid`` 形状错误在此层 typed 400；\n跨 180° / 极区 / 超预算附建议比例尺由 ``plan_grid_sheets`` typed 抛出）。\n无会话数据访问 → 无属主面（不挂 verify_session_owner；提交面守卫不变）。",
@@ -47400,6 +47816,81 @@
      }
     ],
     "summary": "Get Atlas Export Job",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/{job_id}/index-map": {
+   "post": {
+    "description": "索引图独立导出（ADR-0330 WP4；PNG/SVG/PDF 经 publication_export 链）。\n\n渲染源 = job 完成时落定的 ``result_summary.index_map_source`` 计划\n快照（稳定历史；含禁用格灰显与走廊方位角）。血缘 ``record_export_lineage``\n进 ``ref:export`` 台账 + ``result_summary.artifacts[\"index_map\"]`` 回填\n（generated_files atlas 适配器成员行投影）。非属主 404；无快照 /\n光栅化失败 typed 409 / 400（``IndexMapExportError`` 码表）。",
+    "operationId": "export_atlas_index_map_api_v1_atlas_jobs__job_id__index_map_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasIndexMapRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasIndexMapResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Export Atlas Index Map",
     "tags": [
      "地图制图",
      "地图制图"
@@ -94182,9 +94673,77 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/runs/{run_id}/rerun-diff": {
+   "post": {
+    "description": "从 RunCompare 差异生成重跑计划并执行（ADR-0334 WP5）。\n\n只允许同 workflow 的两个 run（否则 422 WORKFLOW_MISMATCH）；选中\n步骤以 peer run 的 manifest 参数重跑（422 PEER_PARAMS_UNAVAILABLE\n当参数缺失）；上游完成步骤按指纹门复用；产物 = 新 run（parent_run_id\n指向原 run）。",
+    "operationId": "rerun_diff_api_v1_projects__project_id__runs__run_id__rerun_diff_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RunRerunDiffRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunRerunDiffResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Rerun Diff",
+    "tags": [
+     "Workflow Run Recovery",
+     "Workflow Run Recovery"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/runs/{run_id}/resume": {
    "post": {
-    "description": "Continue a failed/partial prior run from where it stopped.\n\nRe-authorizes project ownership (INV-AUTH1). Rejects (409) when resume\npreconditions fail unless ``allow_rerun=True``.",
+    "description": "Continue a failed/partial prior run from where it stopped.\n\nRe-authorizes project ownership (INV-AUTH1). Rejects (409) when resume\npreconditions fail unless ``allow_rerun=True``.\n\nADR-0334 WP4：``from_node`` 有值时从指定失败节点续跑——该节点+后代\n失效重跑、上游已完成步骤按指纹门种子复用、新 run 记 parent_run_id。\n仅 failed run（409 RUN_NOT_RESUMABLE）；节点不存在/成环 → typed 422\n（NODE_NOT_FOUND / CYCLE_DETECTED）。",
     "operationId": "resume_run_api_v1_projects__project_id__runs__run_id__resume_post",
     "parameters": [
      {
@@ -95271,9 +95830,76 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id}/rotate": {
+   "post": {
+    "description": "轮换钩子密钥（ADR-0334 WP2）：新明文 secret 只在本次响应出现一次。\n\n旧签名在 ``grace_until``（默认 10 分钟）内仍被接受，到期后拒绝；\n轮换事件入 deliveries 台账（status=rotated）。",
+    "operationId": "rotate_workflow_hook_api_v1_projects__project_id__workflows__workflow_id__hooks__hook_id__rotate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "hook_id",
+      "required": true,
+      "schema": {
+       "title": "Hook Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HookRotateResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Rotate Workflow Hook",
+    "tags": [
+     "Workflow Webhooks",
+     "Workflow Webhooks"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/workflows/{workflow_id}/metrics": {
    "get": {
-    "description": "运行指标窗口聚合（run_count/成功率/p50/p95/复用命中率/失败原因）。",
+    "description": "运行指标窗口聚合（run_count/成功率/p50/p95/复用命中率/失败原因）。\n\nADR-0334 WP6：``bucket=hour|day`` 时附 ``series[]`` 时间桶序列；\n缺省 ``none`` 不请求序列（旧客户端零变化）。",
     "operationId": "get_workflow_run_metrics_api_v1_projects__project_id__workflows__workflow_id__metrics_get",
     "parameters": [
      {
@@ -95302,6 +95928,16 @@
        "default": 30,
        "title": "Window Days",
        "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "bucket",
+      "required": false,
+      "schema": {
+       "default": "none",
+       "title": "Bucket",
+       "type": "string"
       }
      }
     ],
@@ -96165,6 +96801,93 @@
      }
     ],
     "summary": "Run Schedule Now",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/runs": {
+   "get": {
+    "description": "调度执行历史台账（ADR-0334 WP3；triggered_at 倒序分页）。",
+    "operationId": "list_schedule_runs_api_v1_projects__project_id__workflows__workflow_id__schedules__schedule_id__runs_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "schedule_id",
+      "required": true,
+      "schema": {
+       "title": "Schedule Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScheduleRunListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Schedule Runs",
     "tags": [
      "Workflow Schedules",
      "Workflow Schedules"
