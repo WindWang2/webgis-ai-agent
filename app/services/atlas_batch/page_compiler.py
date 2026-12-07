@@ -298,7 +298,6 @@ def render_grid_index_svg(
 
     # 比例尺（20mm 纸面段 × 比例尺 → 实地距离；4px/mm 同源）
     sb_y = lg_y + 34
-    sb_len_px = 80  # = 20mm @4px/mm
     if scale > 0:
         real_m = 20.0 * scale / 1000.0
         sb_label = (f"{real_m / 1000.0:.1f} km" if real_m >= 1000

@@ -31,12 +31,8 @@ from app.services.atlas_batch.qa import (  # noqa: E402
 
 pytestmark = pytest.mark.cartography
 
-# api_env / spec_store 是 test_atlas_jobs_api 的模块级 fixture —— 经 import
-# 挂载到本模块（与 tests/unit/atlas_batch/conftest.py 同款单一事实源模式）。
-from tests.cartography.atlas_batch.test_atlas_jobs_api import (  # noqa: E402, F401
-    api_env,
-    spec_store,
-)
+# api_env / spec_store 经本目录 conftest 挂载（单一事实源仍是
+# test_atlas_jobs_api 的模块级 fixture）。
 
 
 def _grid_request() -> GridSheetingRequest:

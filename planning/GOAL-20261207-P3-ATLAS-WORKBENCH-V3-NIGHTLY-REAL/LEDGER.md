@@ -16,3 +16,4 @@
 | 9 | WP9：j66（绘制→预览→预检→提交→覆写 payload）与 j67（走廊 2 排带）旅程 + registry 恰 2 行 | j66/j67 Playwright 各 1 passed（真实画布点击驱动） | 通过 | WP8 |
 | 10 | WP8 质量收尾验证：test:a11y 四路由 + i18n 动态键守卫 + /p/[code] 深层 tab | 四路由 critical/serious/moderate/minor/color-contrast 全 0（基线全 0 持平，/p deep-tabs=4）；key-completeness 11 passed（本轮代码零新增动态键点） | 通过 | WP10 |
 | 11 | WP10 文档：ADR-0333（Status: 已实现）+ 用户指南补 4 节（绘制/多排带/覆写/预检）+ UBIQUITOUS_LANGUAGE 补 4 条 | ADR 六 Decision 与实现逐条对齐（裁剪阈值 0.3 / S-<排>-<序> / digest 边界 / 六项三态 / 恒 200 / fail-open） | 通过 | 终验 |
+| 12 | 终验 ruff 修复：api_env/spec_store 挂载到 cartography conftest（同 unit/ 侧模式）替逐文件 import（F811）；删 page_compiler 死变量 sb_len_px（F841） | ruff 全过；受影响 4 文件 24 passed | 通过 | lint/typecheck |

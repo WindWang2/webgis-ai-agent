@@ -19,11 +19,8 @@ from app.services.atlas_batch.preflight import (  # noqa: E402
 
 pytestmark = pytest.mark.cartography
 
-# api_env / spec_store 单一事实源（test_atlas_jobs_api 模块级 fixture）。
-from tests.cartography.atlas_batch.test_atlas_jobs_api import (  # noqa: E402, F401
-    api_env,
-    spec_store,
-)
+# api_env / spec_store 经本目录 conftest 挂载（单一事实源仍是
+# test_atlas_jobs_api 的模块级 fixture）。
 
 
 def _spec(**atlas_overrides) -> AtlasJobSpec:
