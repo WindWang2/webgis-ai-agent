@@ -28,41 +28,41 @@ import { describeApiError } from '@/lib/api/transport';
 import { useT } from '@/lib/i18n/useT';
 
 const STATE_KEYS: Record<string, string> = {
-  draft: 'taskSupply.stateDraft',
-  requires_confirmation: 'taskSupply.stateNeedsConfirmation',
-  ready: 'taskSupply.stateReady',
-  executing: 'taskSupply.stateExecuting',
-  completed: 'taskSupply.stateCompleted',
-  partial: 'taskSupply.statePartial',
-  cancelled: 'taskSupply.stateCancelled',
+  draft: 'stateDraft',
+  requires_confirmation: 'stateNeedsConfirmation',
+  ready: 'stateReady',
+  executing: 'stateExecuting',
+  completed: 'stateCompleted',
+  partial: 'statePartial',
+  cancelled: 'stateCancelled',
 };
 
 const ACTION_KEYS: Record<string, string> = {
-  use_bound: 'taskSupply.actionUseBound',
-  acquire: 'taskSupply.actionAcquire',
-  derive: 'taskSupply.actionDerive',
-  clarify: 'taskSupply.actionClarify',
-  user_upload: 'taskSupply.actionUserUpload',
+  use_bound: 'actionUseBound',
+  acquire: 'actionAcquire',
+  derive: 'actionDerive',
+  clarify: 'actionClarify',
+  user_upload: 'actionUserUpload',
 };
 
 const VERDICT_KEYS: Record<string, string> = {
-  full: 'taskSupply.verdictFull',
-  partial: 'taskSupply.verdictPartial',
-  declared_only: 'taskSupply.verdictDeclaredOnly',
-  none: 'taskSupply.verdictNone',
-  unknown: 'taskSupply.verdictUnknown',
+  full: 'verdictFull',
+  partial: 'verdictPartial',
+  declared_only: 'verdictDeclaredOnly',
+  none: 'verdictNone',
+  unknown: 'verdictUnknown',
 };
 
 const OUTCOME_KEYS: Record<string, string> = {
-  completed: 'taskSupply.stateCompleted',
-  partial: 'taskSupply.statePartial',
-  cancelled: 'taskSupply.stateCancelled',
+  completed: 'stateCompleted',
+  partial: 'statePartial',
+  cancelled: 'stateCancelled',
 };
 
 const ACTIVE_JOB_STATUSES = new Set(['pending', 'queued', 'running', 'cancelling']);
 
 function verdictLabel(verdict: string, t: (k: string) => string): string {
-  return t(VERDICT_KEYS[verdict] ?? 'taskSupply.verdictUnknown');
+  return t(VERDICT_KEYS[verdict] ?? 'verdictUnknown');
 }
 
 function stateLabel(state: string, t: (k: string) => string): string {
@@ -551,7 +551,7 @@ export function TaskSupplyPanel({ sessionId, ownerToken }: TaskSupplyPanelProps)
                 rc.evaluations.map((ev) => (
                   <div key={ev.candidate_id} className="mt-1 flex flex-col gap-0.5 text-caption" data-testid="tds-eval-row">
                     <span className="text-ink">
-                      {ev.candidate_id} — {verdictLabel(ev.verdict, tCommon)}
+                      {ev.candidate_id} — {verdictLabel(ev.verdict, t)}
                     </span>
                     <span className="text-ink-secondary" data-testid="tds-candidate-evidence">
                       {t('spatialRatio')}: {ev.spatial_ratio == null ? '—' : `${Math.round(ev.spatial_ratio * 100)}%`}
@@ -580,7 +580,7 @@ export function TaskSupplyPanel({ sessionId, ownerToken }: TaskSupplyPanelProps)
         <section aria-label={t('planTitle')} className="flex flex-col gap-1.5">
           <h3 className="text-caption font-medium text-ink">{t('planTitle')}</h3>
           <p className="text-caption text-ink-secondary" data-testid="tds-plan-state">
-            {t('planState')}: {stateLabel(plan.state, tCommon)}
+            {t('planState')}: {stateLabel(plan.state, t)}
             {plan.budget_status === 'exceeded' ? ` — ${t('budgetExceeded')}` : ''}
           </p>
           {plan.job_status ? (
@@ -613,7 +613,7 @@ export function TaskSupplyPanel({ sessionId, ownerToken }: TaskSupplyPanelProps)
           {plan.steps.map((s) => (
             <div key={s.role} className="rounded-md border border-edge-subtle p-1.5" data-testid="tds-step">
               <p className="text-caption font-medium text-ink">
-                {s.role} — {actionLabel(s.action, tCommon)}
+                {s.role} — {actionLabel(s.action, t)}
                 {s.candidate_id ? ` (${s.candidate_id})` : ''}
               </p>
               {(s.disclosures ?? []).map((d, i) => (
@@ -621,7 +621,7 @@ export function TaskSupplyPanel({ sessionId, ownerToken }: TaskSupplyPanelProps)
               ))}
               {s.outcome && s.outcome !== 'pending' ? (
                 <p className="text-caption text-ink-secondary">
-                  {t('stepOutcome')}: {outcomeLabel(s.outcome, tCommon)}
+                  {t('stepOutcome')}: {outcomeLabel(s.outcome, t)}
                   {s.receipt_ref ? ` · ${t('receipt')}: ${s.receipt_ref}` : ''}
                 </p>
               ) : null}

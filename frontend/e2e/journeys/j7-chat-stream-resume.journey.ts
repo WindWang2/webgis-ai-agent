@@ -100,7 +100,11 @@ test.describe('journey-7 chat 流断线重连与发送保护', () => {
     // 无重复：用户气泡恰好一条；重放未把 tool_call 行翻倍。
     await expect(page.getByText('测重连', { exact: true })).toHaveCount(1);
     await expect(page.getByText(/hotspot_analysis/).first()).toBeVisible();
-    await expect(page.locator('[data-chat-message-index]')).toHaveCount(3); // 欢迎 + 用户 + 助手
+    // 2026-12-08 两态口径：会话消息 = 用户 + 助手（count 2）。journey 初版
+    // （2026-09）的「欢迎」种子消息已被建议提示词 UX 取代（useChatStore
+    // 恒空种子 + SuggestedPromptButtons isNewSession），DUP-1 不变量
+    //（用户气泡恰 1 / 工具行不翻倍 / 内容连续）才是本断言域。
+    await expect(page.locator('[data-chat-message-index]')).toHaveCount(2); // 用户 + 助手
 
     // 重放段挂载的图层可见（step_result 生产路径真实执行）。
     await page.locator('[role="tab"][aria-label*="图层"]').first().click();
