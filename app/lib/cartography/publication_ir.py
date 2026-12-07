@@ -114,6 +114,24 @@ class AtlasPolicy(_Bounded):
     即 ``grid_sheeting_requires_plan`` typed 拒绝）；None = 既有 driver
     分页零变化。
     """
+    grid_edits: Optional[List[Dict[str, Any]]] = None
+    """P3 ADR-0330：网格计划编辑操作序列（``edit_grid_plan`` 的 op dict
+    投影；仅 ``grid_sheeting`` 在场时有意义，规划期依序重放）。
+
+    形状 = ``[{kind: merge_cells|split_cell|rename_sheet|disable_cell, ids?,
+    id?, direction?, new_id?}]``；planner 逐条应用纯函数并重跑覆盖校验，
+    拒绝码（``grid_edit_non_adjacent`` / ``grid_edit_disabled_overlap`` /
+    ``grid_edit_invalid``）typed 透传。None = 无编辑（既有提交零变化）。"""
+    corridor_sheeting: Optional[Dict[str, Any]] = None
+    """P3 ADR-0330：走廊分幅请求块（strip map；与 ``grid_sheeting`` 互斥 ——
+    二者同时在场 typed 400 ``atlas_sheeting_conflict``）。
+
+    形状 = ``atlas_batch.corridor_sheeting.CorridorSheetingRequest`` 的
+    dict 投影（coordinates/width_m/target_scale/page_width_mm/
+    page_height_mm/margin_mm/overlap_ratio）；产出计划与网格同构
+    （``CorridorSheetingPlan``，row=0 / col=里程序号 / bearing_deg 轴线
+    方位角），成员页来源替换与 ``grid_sheeting`` 同一条
+    ``plan_publication_pages(grid_sheets=…)`` 通道。None = 既有零变化。"""
     atlas_title: str = Field(default="", max_length=160)
 
 
@@ -501,13 +519,16 @@ def plan_publication_pages(
             "atlas.grid_sheeting 请求在场但未提供 grid_sheets："
             "请经 atlas_batch.grid_sheeting.plan_grid_sheets 产出图幅后传入"
             "（禁止绕过分幅规划静默拿到 driver 页）")
-    if atlas and policy.grid_sheeting is None and grid_sheets is not None:
+    if atlas and policy.grid_sheeting is None \
+            and getattr(policy, "corridor_sheeting", None) is None \
+            and grid_sheets is not None:
         # 对称守卫（review P2-4）：sheets 在场而请求块缺席 → 纸张会落到
         # 缺省尺寸、与分幅计划脱钩 —— typed 拒绝而非静默半一致计划。
+        # （P3 ADR-0330：corridor_sheeting 在场同样成对合法。）
         raise MapSpecSchemaError(
             "grid_sheeting_requires_request",
-            "提供了 grid_sheets 但 atlas.grid_sheeting 请求块缺席："
-            "页面尺寸/分幅参数无法核验，请成对传入")
+            "提供了 grid_sheets 但 atlas.grid_sheeting / corridor_sheeting "
+            "请求块缺席：页面尺寸/分幅参数无法核验，请成对传入")
     if grid_sheets is not None:
         page_specs, degradations = _grid_sheet_pages(
             grid_sheets, policy, degradations)
@@ -733,6 +754,10 @@ def _grid_sheet_pages(
     形状防御（sheet_id 缺失 typed 拒绝，绝不静默产页）。
     """
     req = policy.grid_sheeting if isinstance(policy.grid_sheeting, dict) else {}
+    if not req and isinstance(policy.corridor_sheeting, dict):
+        # P3 ADR-0330：走廊成员页纸张取走廊请求块（页面尺寸语义与网格
+        # 一致；与 PAGE_PROFILES 精确匹配时用 profile 名）。
+        req = policy.corridor_sheeting
     try:
         pw = float(req.get("page_width_mm") or 297.0)
         ph = float(req.get("page_height_mm") or 210.0)

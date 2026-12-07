@@ -199,15 +199,77 @@ async function scan(page: Page, route: string) {
   return new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
 }
 
+/**
+ * /p/[code] 深层扫描（ADR-0330 WP6-3）：reader 页 tab 内容是条件渲染
+ * （懒挂载）—— 默认态 axe 只见到 legend tab；逐个激活 ≥3 个 tab 后再扫，
+ * 把深层 DOM（数据表 / 统计面 / 关于页）纳入同一硬门与基线棘轮。
+ *
+ * 合并语义：默认态 + 各 tab 态的全页扫描结果，按 (ruleId + node target)
+ * **统一去重联合** —— 共享 chrome（页头/地图容器）在多次扫描中重复出现
+ * 不重复计数；新增的 tab 内违规按其唯一 target 计入。返回值与 scan()
+ * 同形（violations 数组，node 列表为去重后的联合）。
+ */
+async function scanReaderDeepTabs(
+  page: Page,
+  defaultViolations: Awaited<ReturnType<AxeBuilder['analyze']>>['violations'],
+): Promise<{ merged: typeof defaultViolations; tabsScanned: number }> {
+  const tabs = page.getByRole('tab');
+  const tabCount = await tabs.count();
+  const allScans = [defaultViolations];
+  for (let i = 0; i < tabCount; i += 1) {
+    await tabs.nth(i).click();
+    // 等条件渲染挂载 + 稳定一拍（表格/统计面有取数）
+    await page.waitForTimeout(600);
+    const res = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    allScans.push(res.violations);
+  }
+  // 统一去重：(ruleId, target) 首见保留 —— 合并各 tab 态的违规节点。
+  const seen = new Set<string>();
+  const byRule = new Map<string, typeof defaultViolations[number]>();
+  for (const violations of allScans) {
+    for (const v of violations) {
+      for (const n of v.nodes) {
+        const key = `${v.id}|${JSON.stringify(n.target)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        let entry = byRule.get(v.id);
+        if (!entry) {
+          entry = { ...v, nodes: [] };
+          byRule.set(v.id, entry);
+        }
+        entry.nodes.push(n);
+      }
+    }
+  }
+  return { merged: [...byRule.values()], tabsScanned: tabCount };
+}
+
 for (const route of ['/', '/story', '/geoai', `/p/${READER_CODE}`] as const) {
   test(`a11y 冒烟：${route}（critical/serious=0，moderate 只减不增）`, async ({ page }) => {
     if (route.startsWith('/p/')) await stubPublicationApi(page);
-    const results = await scan(page, route);
+    let results = await scan(page, route);
+    let tabsScanned = 0;
+    if (route.startsWith('/p/')) {
+      // WP6-3：reader 懒挂载 tab 的深层 DOM 纳入扫描（≥3 tab 硬断言）。
+      const { merged, tabsScanned: n } = await scanReaderDeepTabs(page, results.violations);
+      tabsScanned = n;
+      expect(
+        tabsScanned,
+        `/p/[code] 深层扫描期望 ≥3 个 reader tab，实测 ${tabsScanned}`,
+      ).toBeGreaterThanOrEqual(3);
+      results = { ...results, violations: merged };
+    }
     const s = summarizeViolations(results.violations);
     const baseline = loadBaseline();
 
+    // WP6-1：wcag2aa 的 color-contrast 规则命中统计（moderate 基线收敛的
+    // 主观察面 —— 主题变量层修复前后贴此计数）。
+    const contrast = results.violations.find((v) => v.id === 'color-contrast');
     console.log(
-      `[a11y] ${route} → critical=${s.critical} serious=${s.serious} moderate=${s.moderate} minor=${s.minor} | rules=${JSON.stringify(s.perRule)}`,
+      `[a11y] ${route} → critical=${s.critical} serious=${s.serious} moderate=${s.moderate} minor=${s.minor}`
+      + ` color-contrast=${contrast ? contrast.nodes.length : 0}`
+      + (tabsScanned ? ` (deep-tabs=${tabsScanned})` : '')
+      + ` | rules=${JSON.stringify(s.perRule)}`,
     );
 
     const hard = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious' || v.impact === null);

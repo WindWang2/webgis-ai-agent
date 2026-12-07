@@ -24,7 +24,11 @@
     "overlayOn": "隐藏网格叠加",
     "overlayOff": "叠加网格到地图",
     "submit": "提交网格图册任务",
-    "submitting": "提交中…"
+    "submitting": "提交中…",
+    "corridorOff": "切换走廊分幅（strip map）",
+    "corridorOn": "走廊模式：取范围东西向中线为中心线",
+    "corridorWidth": "走廊宽度（米）",
+    "includeIndex": "包含索引页（成员页 ≥3 时生成）"
   },
   "result": {
     "summary": "生效计划：{rows} 行 × {cols} 列 · {count} 幅 · 1:{scale}",
@@ -34,7 +38,11 @@
     "pageNumber": "第 {page} 页",
     "noNeighbors": "无邻接",
     "progressNote": "逐页状态与 PDF/manifest 产物在任务中心随完成进度可见。",
-    "toast": "网格图册任务已提交（{count} 幅）"
+    "toast": "网格图册任务已提交（{count} 幅）",
+    "corridorMode": "走廊分幅",
+    "corridorLength": "中心线里程 {km} km",
+    "edited": "已编辑",
+    "disabled": "已禁用"
   },
   "errors": {
     "fallback": "网格分幅请求失败",
@@ -48,6 +56,46 @@
     "atlas_spec_missing": "当前会话无已提交的权威 MapSpec，请先提交地图",
     "atlas_owner_required": "需要登录：批量图册产物走属主下载通道",
     "atlas_grid_conflicts_print_layout": "网格分幅与 G34 作者计划互斥：请移除版面计划后重试",
-    "atlas_policy_invalid": "atlas 策略参数非法：请检查分页策略取值"
+    "atlas_policy_invalid": "atlas 策略参数非法：请检查分页策略取值",
+    "grid_edits_invalid": "编辑操作非法：请检查图幅 id 与操作字段",
+    "grid_edits_requires_grid": "编辑操作需与网格分幅成对提交",
+    "grid_edit_invalid": "编辑被拒绝：未知图幅 id / 重名 / 禁用后无启用格",
+    "grid_edit_non_adjacent": "只能合并共享完整边的相邻图幅（并集须为矩形）",
+    "grid_edit_disabled_overlap": "目标图幅已禁用：不能对禁用格编辑",
+    "atlas_sheeting_conflict": "网格分幅与走廊分幅互斥：二选一",
+    "corridor_invalid_line": "中心线非法：至少 2 点、非零长、非自交、不跨 180° 经线",
+    "corridor_too_short": "中心线里程小于走廊宽度：请加长中心线或减窄走廊",
+    "corridor_too_many_sheets": "走廊图幅数超预算：请改用更小比例尺（拒绝消息含建议值）",
+    "corridor_width_exceeds_page": "走廊宽度超出页面横向幅面：请减小比例尺分母或加大页高",
+    "corridor_sheeting_invalid": "走廊分幅参数非法：请检查中心线折点与宽度",
+    "atlas_index_map_source_missing": "本图册无分幅计划快照（非分幅提交、成员页 <3 或任务未完成）—— 无索引内容可独立导出",
+    "atlas_index_map_fmt_invalid": "索引图导出格式非法（允许 PNG/SVG/PDF）",
+    "atlas_index_map_rasterizer_missing": "PNG 光栅化器不可用（系统需安装 librsvg）",
+    "atlas_index_map_rasterize_failed": "索引图 PNG 光栅化失败",
+    "atlas_index_map_rasterize_timeout": "索引图 PNG 光栅化超时"
+  },
+  "editor": {
+    "gridAria": "网格图幅编辑器（方向键移动，Enter 选中，m 合并，d 禁用）",
+    "merge": "合并",
+    "mergeAria": "合并选中的相邻图幅（快捷键 m）",
+    "splitX": "横向拆分",
+    "splitXAria": "把选中图幅拆分为左右两幅",
+    "splitY": "纵向拆分",
+    "splitYAria": "把选中图幅拆分为上下两幅",
+    "disable": "禁用",
+    "disableAria": "禁用选中图幅（不出成员页，索引页灰显示意；快捷键 d）",
+    "rename": "重命名",
+    "renameAria": "把选中图幅重命名为输入框中的新 id（2–16 字符）",
+    "renamePlaceholder": "新图幅 id",
+    "hint": "点击选中图幅（可多选）；方向键移动焦点，Enter/Space 选中，m 合并，d 禁用"
+  },
+  "export": {
+    "png": "导出索引图 PNG",
+    "svg": "导出索引图 SVG",
+    "pdf": "导出索引图 PDF",
+    "aria": "导出独立索引图（任务完成后可用）",
+    "working": "导出中…",
+    "note": "索引图独立导出（任务完成后可用；渲染自任务计划快照）",
+    "done": "索引图已导出—— 产物与血缘见任务中心 / 生成文件"
   }
 }

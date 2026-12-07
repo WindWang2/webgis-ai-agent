@@ -35,7 +35,7 @@ rows×cols 图幅计划（每幅：id、投影范围、WGS84 范围、比例尺�
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -99,12 +99,26 @@ class GridSheet(BaseModel):
     scale: int
     neighbors: Dict[str, Optional[str]]
     """四向邻接（{"n","s","e","w"} → 图幅 id 或 None）。"""
+    disabled: bool = False
+    """P3 ADR-0330：禁用格（``edit_grid_plan`` disable 操作置位）。
+
+    True = 从成员页剔除但**保留在计划内**（索引页灰显示意必需几何；
+    ``union_covers_request`` 过滤禁用格、QA 第 6 门按启用格数断言）。
+    缺省 False = 既有计划（含走廊计划）零行为变化。"""
+    bearing_deg: Optional[float] = None
+    """P3 ADR-0330：轴线方位角（走廊分幅专用；``Geod`` AZ12 前向方位角，
+    北顺时针，round 0.1°）。None = 网格图幅（无轴线语义；binding 投影
+    不携带该键，既有网格页指纹字节不变）。"""
 
 
 class GridSheetingPlan(BaseModel):
     """网格分幅计划（确定性；JSON 序列化逐字节可复现）。"""
 
     model_config = ConfigDict(frozen=True)
+
+    plan_kind: Literal["grid", "corridor"] = "grid"
+    """计划形态显式标记（ADR-0330 review P3-5：走廊/网格的鸭子类型分派
+    用本字段，不用结构探针 —— 结构将来演化时不静默翻分支）。"""
 
     projection: str
     """proj4/CRS 描述（审计与 manifest 披露用）。"""
@@ -380,29 +394,36 @@ def union_covers_request(plan: GridSheetingPlan) -> bool:
     投影面：sheets 的 projected_bounds min/max ⊇ 请求 bbox 4 角的投影
     extent；WGS84 面：sheets 的 bounds min/max ⊇ 请求 bbox（反投影 bbox
     过覆盖使该判据保守成立 —— 报告的是「至少覆盖」，符合门语义）。
+    **禁用格过滤**（ADR-0330）：disabled 格不参与包络 —— 这是**包络级
+    保守判据**：≥2×≥2 网格禁用任意单格（含角/边格）包络均不变 → 覆盖
+    判据通过、真实洞由 ``disabled`` 标志 + QA ``disabled_sheet_count``
+    如实披露（索引页灰显）；仅当整条边行/列禁用使包络收缩时判据才
+    fail-closed 打回。禁用洞的逐格级覆盖复核不在本函数语义内（保守披露
+    而非假绿 —— 洞的区域确实不出页，成员页集合与计划一致由门 6 另证）。
     空 sheets（防御：``plan_grid_sheets`` 不可达，rows/cols ≥1）→ False
     —— 覆盖判据 fail-closed，绝不抛裸异常炸 QA。
     """
-    if not plan.sheets:
+    enabled = [s for s in plan.sheets if not s.disabled]
+    if not enabled:
         return False
     req = plan.request.bbox_wgs84
     fwd, _ = _transformers(plan.projection)
     corners = [(req[0], req[1]), (req[2], req[1]), (req[2], req[3]), (req[0], req[3])]
     px = [fwd.transform(lon, lat)[0] for lon, lat in corners]
     py = [fwd.transform(lon, lat)[1] for lon, lat in corners]
-    pminx = min(s.projected_bounds[0] for s in plan.sheets)
-    pminy = min(s.projected_bounds[1] for s in plan.sheets)
-    pmaxx = max(s.projected_bounds[2] for s in plan.sheets)
-    pmaxy = max(s.projected_bounds[3] for s in plan.sheets)
+    pminx = min(s.projected_bounds[0] for s in enabled)
+    pminy = min(s.projected_bounds[1] for s in enabled)
+    pmaxx = max(s.projected_bounds[2] for s in enabled)
+    pmaxy = max(s.projected_bounds[3] for s in enabled)
     tol_m = 0.01
     projected_ok = (
         pminx <= min(px) + tol_m and pminy <= min(py) + tol_m
         and pmaxx >= max(px) - tol_m and pmaxy >= max(py) - tol_m
     )
-    wminx = min(s.bounds_wgs84[0] for s in plan.sheets)
-    wminy = min(s.bounds_wgs84[1] for s in plan.sheets)
-    wmaxx = max(s.bounds_wgs84[2] for s in plan.sheets)
-    wmaxy = max(s.bounds_wgs84[3] for s in plan.sheets)
+    wminx = min(s.bounds_wgs84[0] for s in enabled)
+    wminy = min(s.bounds_wgs84[1] for s in enabled)
+    wmaxx = max(s.bounds_wgs84[2] for s in enabled)
+    wmaxy = max(s.bounds_wgs84[3] for s in enabled)
     tol_deg = 1e-6
     wgs84_ok = (
         wminx <= req[0] + tol_deg and wminy <= req[1] + tol_deg
@@ -423,10 +444,323 @@ def sheet_binding_view(sheet: GridSheet) -> Dict[str, Any]:
     }
 
 
+# ── 计划级编辑操作（ADR-0330 WP2；纯函数，与 plan_grid_sheets 同确定性纪律）──
+#
+# 不变量（QA 第 6 门复算面）：
+# 1. 合并 = 共享**正长度完整边**且并集恰为矩形（Σ面积 == 包络面积）——
+#    范围并集不变、包络不变（union_covers_request 原样通过）；
+# 2. 拆分 = 原格中心二分（direction x|y），子格精确铺贴父格；
+# 3. 禁用 = disabled 置位、保留几何（索引页灰显），从成员页与覆盖包络剔除；
+# 4. 任何编辑后：几何邻接重算（共享边检测，非行列推导 —— 编辑后格网
+#    不规则，索引空间邻接会撒谎）、行列按「北→南带、带内西→东」确定性
+#    重排（(row,col) 恒唯一，索引页格位不塌缩）、披露 ``grid_plan_edited``。
+
+_EDIT_TOL_M = 1e-3
+"""投影米容差（与 test_grid_sheeting.py:75-82 边相等断言同口径）。"""
+
+
+class GridPlanEditOp(BaseModel):
+    """计划编辑操作（闭合词表；kind 判别 + 按需字段）。"""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: Literal["merge_cells", "split_cell", "rename_sheet", "disable_cell"]
+    ids: Optional[List[str]] = Field(default=None, max_length=8)
+    """merge_cells：参与合并的图幅 id（≥2；非相邻 / 非矩形并集拒绝）。"""
+    id: Optional[str] = Field(default=None, max_length=16)
+    """split_cell / rename_sheet / disable_cell 的目标图幅 id。"""
+    direction: Optional[Literal["x", "y"]] = None
+    """split_cell：二分轴向（x = 东西分、y = 南北分）。"""
+    new_id: Optional[str] = Field(default=None, min_length=2, max_length=16)
+    """rename_sheet：新图幅 id（重名拒绝）。"""
+
+
+def _require_enabled(*sheets: GridSheet) -> None:
+    """操作目标含禁用格 → typed 拒绝（``grid_edit_disabled_overlap``）。"""
+    for s in sheets:
+        if s.disabled:
+            raise MapSpecSchemaError(
+                "grid_edit_disabled_overlap",
+                f"图幅 {s.sheet_id} 已禁用：编辑操作不得作用于禁用格"
+                "（先恢复再编辑）")
+
+
+def _sheet_by_id(plan: GridSheetingPlan, sheet_id: str) -> GridSheet:
+    for s in plan.sheets:
+        if s.sheet_id == sheet_id:
+            return s
+    raise MapSpecSchemaError(
+        "grid_edit_invalid", f"未知图幅 id: {sheet_id}（计划中不存在）")
+
+
+def _rect_union(bounds: List[Tuple[float, float, float, float]],
+                ) -> Tuple[Tuple[float, float, float, float], float]:
+    """矩形列表 → (包络, Σ面积)；供合并的矩形铺贴校验。"""
+    xmin = min(b[0] for b in bounds)
+    ymin = min(b[1] for b in bounds)
+    xmax = max(b[2] for b in bounds)
+    ymax = max(b[3] for b in bounds)
+    area_sum = sum((b[2] - b[0]) * (b[3] - b[1]) for b in bounds)
+    return (xmin, ymin, xmax, ymax), area_sum
+
+
+def _split_bounds(
+    bounds: Tuple[float, float, float, float], direction: str,
+) -> Tuple[Tuple[float, float, float, float],
+           Tuple[float, float, float, float]]:
+    """原格中心二分（x = 东西两半、y = 南北两半；子格精确铺贴父格）。"""
+    xmin, ymin, xmax, ymax = bounds
+    if direction == "x":
+        mid = (xmin + xmax) / 2.0
+        return ((xmin, ymin, mid, ymax), (mid, ymin, xmax, ymax))
+    mid = (ymin + ymax) / 2.0
+    return ((xmin, mid, xmax, ymax), (xmin, ymin, xmax, mid))
+
+
+def _bounds_wgs84_for(
+    projection: str, bounds: Tuple[float, float, float, float],
+    ref_w: float,
+) -> Tuple[float, float, float, float]:
+    """投影矩形 → WGS84 bbox（与 plan_grid_sheets 同款 8 点采样 + 展开）。"""
+    _fwd, inv = _transformers(projection)
+    xmin, ymin, xmax, ymax = bounds
+    w = xmax - xmin
+    h = ymax - ymin
+    lons: List[float] = []
+    lats: List[float] = []
+    for tx in _SAMPLE_TS:
+        for ty in _SAMPLE_TS:
+            if tx in (0.0, 1.0) or ty in (0.0, 1.0):
+                lon, lat = inv.transform(xmin + tx * w, ymin + ty * h)
+                lons.append(_unwrap_lon(lon, ref_w))
+                lats.append(lat)
+    return (_rz(min(lons), 9), _rz(min(lats), 9),
+            _rz(max(lons), 9), _rz(max(lats), 9))
+
+
+def _geometric_neighbors(sheets: List[GridSheet]) -> Dict[str, Dict[str, Optional[str]]]:
+    """几何邻接检测 → 逐幅四向邻接（编辑后唯一诚实的邻接事实源）。
+
+    网格图幅带重叠率（缺省 5%）：邻接 = **主轴相贴或正重叠 + 交叠轴满
+    覆盖**：
+    - 东/西邻：x 向相贴（|边界差|≤容差，拆分子格精确铺贴）或正重叠
+     （网格重叠率），且 y 向覆盖对方全高（对角 5%×5% 重叠因 y 不满
+      覆盖被排除）；
+    - 南/北邻：y 向相贴或正重叠，且 x 向覆盖对方全宽（同列纵排）；
+    - 方向 = 中心偏移符号。一格一侧触多邻（合并后可能）→ 取共享段最
+      长者，并列取最北/最西 —— 确定性；纸面标注是单值词表（``E:<id>``），
+      多邻取舍如实披露 ``grid_plan_edited``。
+    """
+    out: Dict[str, Dict[str, Optional[str]]] = {
+        s.sheet_id: {"n": None, "s": None, "e": None, "w": None} for s in sheets
+    }
+    best: Dict[tuple, tuple] = {}  # (sheet_id, 方向) → (共享段长, tie, 邻 id)
+    for a in sheets:
+        for b in sheets:
+            if a.sheet_id == b.sheet_id:
+                continue
+            ax0, ay0, ax1, ay1 = a.projected_bounds
+            bx0, by0, bx1, by1 = b.projected_bounds
+            x_ov = min(ax1, bx1) - max(ax0, bx0)
+            y_ov = min(ay1, by1) - max(ay0, by0)
+            ah, bh = ay1 - ay0, by1 - by0
+            aw, bw = ax1 - ax0, bx1 - bx0
+            dcx = (ax0 + ax1) / 2.0 - (bx0 + bx1) / 2.0
+            dcy = (ay0 + ay1) / 2.0 - (by0 + by1) / 2.0
+            x_touch = abs(ax1 - bx0) <= _EDIT_TOL_M or abs(ax0 - bx1) <= _EDIT_TOL_M
+            y_touch = abs(ay1 - by0) <= _EDIT_TOL_M or abs(ay0 - by1) <= _EDIT_TOL_M
+            if (x_ov > _EDIT_TOL_M or x_touch) \
+                    and y_ov >= min(ah, bh) - _EDIT_TOL_M:
+                # 同带横排：dcx<0 → a 西 b 东；dcx>0 → a 东 b 西
+                #（并列 tie 键 = by1 取大 → 最北者胜，与 docstring 口径一致）
+                if dcx < 0 and (max(y_ov, 0.0), by1, ) > best.get((a.sheet_id, "e"), (-1.0, 0.0, ""))[:2]:
+                    best[(a.sheet_id, "e")] = (max(y_ov, 0.0), by1, b.sheet_id)
+                if dcx > 0 and (max(y_ov, 0.0), by1, ) > best.get((a.sheet_id, "w"), (-1.0, 0.0, ""))[:2]:
+                    best[(a.sheet_id, "w")] = (max(y_ov, 0.0), by1, b.sheet_id)
+            if (y_ov > _EDIT_TOL_M or y_touch) \
+                    and x_ov >= min(aw, bw) - _EDIT_TOL_M:
+                # 同列纵排：dcy<0 → a 南 b 北；dcy>0 → a 北 b 南
+                if dcy < 0 and (max(x_ov, 0.0), -bx0, ) > best.get((a.sheet_id, "n"), (-1.0, 0.0, ""))[:2]:
+                    best[(a.sheet_id, "n")] = (max(x_ov, 0.0), -bx0, b.sheet_id)
+                if dcy > 0 and (max(x_ov, 0.0), -bx0, ) > best.get((a.sheet_id, "s"), (-1.0, 0.0, ""))[:2]:
+                    best[(a.sheet_id, "s")] = (max(x_ov, 0.0), -bx0, b.sheet_id)
+    for (sid, direction), (_shared, _tie, nid) in best.items():
+        out[sid][direction] = nid
+    return out
+
+
+def _renumber(sheets: List[GridSheet]) -> List[GridSheet]:
+    """北→南分带、带内西→东编号（(row,col) 恒唯一；确定性）。
+
+    带 = 唯一 ymin 值（round 3 位）降序分组；合并格归属其顶带，拆分子格
+    同带依次占位 —— 索引页格位不塌缩、门 6 查表 (row,col) 单射。
+    """
+    by_ymin: Dict[float, List[GridSheet]] = {}
+    for s in sheets:
+        by_ymin.setdefault(_rz(s.projected_bounds[1], 3), []).append(s)
+    out: List[GridSheet] = []
+    for row, ymin in enumerate(sorted(by_ymin, reverse=True)):
+        band = sorted(by_ymin[ymin], key=lambda s: s.projected_bounds[0])
+        for col, s in enumerate(band):
+            out.append(s.model_copy(update={"row": row, "col": col}))
+    return out
+
+
+def _with_sheets(plan: GridSheetingPlan, sheets: List[GridSheet]) -> GridSheetingPlan:
+    """编辑后装配：几何邻接 + 行列重排 + 披露（纯函数出口）。"""
+    neighbors = _geometric_neighbors(sheets)
+    rebuilt = [
+        s.model_copy(update={"neighbors": neighbors[s.sheet_id]})
+        for s in sheets
+    ]
+    rebuilt = _renumber(rebuilt)
+    disclosures = list(plan.disclosures)
+    if "grid_plan_edited" not in disclosures:
+        disclosures.append("grid_plan_edited")
+    rows = max(s.row for s in rebuilt) + 1
+    cols = max(s.col for s in rebuilt) + 1
+    return plan.model_copy(update={
+        "sheets": rebuilt, "rows": rows, "cols": cols,
+        "disclosures": disclosures,
+    })
+
+
+def _edited_sheet(
+    plan: GridSheetingPlan, sheet: GridSheet,
+    **updates: Any,
+) -> GridSheet:
+    """编辑单格：投影边界更新时重算 WGS84 bbox（8 点采样同源）。"""
+    if "projected_bounds" in updates:
+        updates["bounds_wgs84"] = _bounds_wgs84_for(
+            plan.projection, updates["projected_bounds"],
+            plan.request.bbox_wgs84[0])
+    return sheet.model_copy(update=updates)
+
+
+def _op_merge(plan: GridSheetingPlan, op: GridPlanEditOp) -> GridSheetingPlan:
+    if not op.ids or len(op.ids) < 2:
+        raise MapSpecSchemaError(
+            "grid_edit_invalid", "merge_cells 需要 ≥2 个图幅 id")
+    members = [_sheet_by_id(plan, i) for i in op.ids]
+    if len({m.sheet_id for m in members}) != len(members):
+        raise MapSpecSchemaError(
+            "grid_edit_invalid", "merge_cells 的图幅 id 重复")
+    _require_enabled(*members)
+    envelope, area_sum = _rect_union([m.projected_bounds for m in members])
+    env_area = (envelope[2] - envelope[0]) * (envelope[3] - envelope[1])
+    if area_sum < env_area - _EDIT_TOL_M:
+        raise MapSpecSchemaError(
+            "grid_edit_non_adjacent",
+            f"merge_cells {op.ids} 并集非矩形铺贴（Σ面积 {area_sum:.3f} < "
+            f"包络 {env_area:.3f}）：仅允许共享完整边的相邻格合并")
+    # 合并格 id = 西北序第一员（确定性）；其余成员从计划剔除
+    anchor = sorted(members, key=lambda s: (-s.projected_bounds[3],
+                                            s.projected_bounds[0]))[0]
+    merged = _edited_sheet(plan, anchor, projected_bounds=envelope)
+    kept = [s for s in plan.sheets if s.sheet_id not in set(op.ids)]
+    return _with_sheets(plan, kept + [merged])
+
+
+def _op_split(plan: GridSheetingPlan, op: GridPlanEditOp) -> GridSheetingPlan:
+    if not op.id or op.direction is None:
+        raise MapSpecSchemaError(
+            "grid_edit_invalid", "split_cell 需要 id 与 direction(x|y)")
+    target = _sheet_by_id(plan, op.id)
+    _require_enabled(target)
+    if len(plan.sheets) + 1 > MAX_ATLAS_PAGES:
+        raise MapSpecSchemaError(
+            "grid_too_many_sheets",
+            f"拆分后 {len(plan.sheets) + 1} 幅超成员页预算 {MAX_ATLAS_PAGES}")
+    first_b, second_b = _split_bounds(target.projected_bounds, op.direction)
+    base = target.sheet_id[:12]
+    second_id = f"{base}-2"[:16]
+    taken = {s.sheet_id for s in plan.sheets}
+    n = 2
+    # 后缀探测有界（review P3-4）：截断塌缩时 typed 拒绝，绝不无界 while
+    while second_id in taken and n < 64:
+        n += 1
+        second_id = f"{base}-{n}"[:16]
+    if second_id in taken:
+        raise MapSpecSchemaError(
+            "grid_edit_invalid",
+            f"split_cell 无法为新子格分配唯一 id（{base}-n 全被占用）"
+            "——请先重命名父格再拆分")
+    first = _edited_sheet(plan, target, projected_bounds=first_b)
+    second = _edited_sheet(
+        plan, target, projected_bounds=second_b, sheet_id=second_id)
+    kept = [s for s in plan.sheets if s.sheet_id != target.sheet_id]
+    return _with_sheets(plan, kept + [first, second])
+
+
+def _op_rename(plan: GridSheetingPlan, op: GridPlanEditOp) -> GridSheetingPlan:
+    if not op.id or not op.new_id:
+        raise MapSpecSchemaError(
+            "grid_edit_invalid", "rename_sheet 需要 id 与 new_id")
+    target = _sheet_by_id(plan, op.id)
+    _require_enabled(target)
+    if op.new_id == op.id:
+        return plan
+    if any(s.sheet_id == op.new_id for s in plan.sheets):
+        raise MapSpecSchemaError(
+            "grid_edit_invalid",
+            f"rename_sheet 冲突：{op.new_id} 已存在（重名拒绝）")
+    renamed = target.model_copy(update={"sheet_id": op.new_id})
+    kept = [s for s in plan.sheets if s.sheet_id != op.id]
+    return _with_sheets(plan, kept + [renamed])
+
+
+def _op_disable(plan: GridSheetingPlan, op: GridPlanEditOp) -> GridSheetingPlan:
+    if not op.id:
+        raise MapSpecSchemaError("grid_edit_invalid", "disable_cell 需要 id")
+    target = _sheet_by_id(plan, op.id)
+    _require_enabled(target)
+    if len([s for s in plan.sheets if not s.disabled]) - 1 < 1:
+        raise MapSpecSchemaError(
+            "grid_edit_invalid", "禁用后启用格为 0：至少保留 1 个启用格")
+    disabled = target.model_copy(update={"disabled": True})
+    kept = [s for s in plan.sheets if s.sheet_id != op.id]
+    return _with_sheets(plan, kept + [disabled])
+
+
+_OP_HANDLERS = {
+    "merge_cells": _op_merge,
+    "split_cell": _op_split,
+    "rename_sheet": _op_rename,
+    "disable_cell": _op_disable,
+}
+
+
+def edit_grid_plan(plan: GridSheetingPlan, op: GridPlanEditOp) -> GridSheetingPlan:
+    """计划级编辑纯函数（ADR-0330 WP2）：``plan + op → 新计划``。
+
+    两次调用同一 (plan, op) JSON 序列化逐字节相同；拒绝码
+    ``grid_edit_non_adjacent``（合并非相邻/非矩形并集）、
+    ``grid_edit_disabled_overlap``（操作目标含禁用格）、
+    ``grid_edit_invalid``（未知 id / 重名 / 字段缺失）、
+    ``grid_too_many_sheets``（拆分超帽）。编辑后：几何邻接重算、行列
+    确定性重排、披露 ``grid_plan_edited``；范围包络不变（合并/拆分），
+    覆盖校验（``union_covers_request``）随编辑重跑。
+    """
+    if plan.coverage_ok is False:
+        # 编辑只接受可交付基线：基线本身覆盖不成立的计划（不可达——
+        # plan_grid_sheets 保证 coverage_ok）不进入编辑域，fail-closed。
+        raise MapSpecSchemaError(
+            "grid_edit_invalid", "基线计划覆盖校验未通过，不可编辑")
+    return _OP_HANDLERS[op.kind](plan, op)
+
+
+def enabled_sheet_count(plan: GridSheetingPlan) -> int:
+    """启用格数（QA 第 6 门期望页数；未编辑计划 == sheet_count）。"""
+    return sum(1 for s in plan.sheets if not s.disabled)
+
+
 __all__ = [
     "GridSheet",
     "GridSheetingPlan",
     "GridSheetingRequest",
+    "GridPlanEditOp",
+    "edit_grid_plan",
+    "enabled_sheet_count",
     "expected_neighbors",
     "plan_grid_sheets",
     "sheet_binding_view",

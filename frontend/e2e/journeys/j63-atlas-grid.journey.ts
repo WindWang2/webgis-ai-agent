@@ -124,7 +124,23 @@ test.describe('journey-63 图集网格分幅工作台 @smoke', () => {
     );
     await expect(page.getByTestId('grid-preview-summary')).toContainText('6 幅');
 
-    // 提交 durable job → 请求体携带 grid_sheeting 请求块。
+    // ADR-0330：交互式分幅编辑 → 提交编辑后的计划（grid_edits ops 序列）。
+    // 选中 A-01 + A-02（同行相邻）→ 合并 → 格数 5。
+    await page.getByTestId('grid-editor-cells')
+      .locator('[data-sheet-id="A-01"]').click();
+    await page.getByTestId('grid-editor-cells')
+      .locator('[data-sheet-id="A-02"]').click();
+    await page.getByTestId('grid-edit-merge').click();
+    const editorCells = page.getByTestId('grid-editor-cells').locator('[data-sheet-id]');
+    await expect(editorCells).toHaveCount(5, { timeout: 15_000 });
+    // 禁用 B-02（不出成员页，结果面板标「已禁用」）。
+    await page.getByTestId('grid-editor-cells')
+      .locator('[data-sheet-id="B-02"]').click();
+    await page.getByTestId('grid-edit-disable').click();
+    await expect(page.getByTestId('grid-editor-cells')
+      .locator('[data-sheet-id="B-02"]')).toHaveAttribute('aria-disabled', 'true');
+
+    // 提交 durable job → 请求体携带 grid_sheeting + grid_edits 编辑序列。
     await page.getByTestId('grid-submit').click();
     await expect(page.getByTestId('grid-sheets-result')).toBeVisible({ timeout: 30_000 });
     expect(submitBodies).toHaveLength(1);
@@ -133,12 +149,18 @@ test.describe('journey-63 图集网格分幅工作台 @smoke', () => {
       bbox_wgs84: [103.9, 30.45, 104.3, 30.55],
       target_scale: 50000,
     });
+    expect(atlas.grid_edits).toEqual([
+      { kind: 'merge_cells', ids: ['A-01', 'A-02'] },
+      { kind: 'disable_cell', id: 'B-02' },
+    ]);
 
-    // 结果面板：≥4 个图幅行（id / 页码 / 邻接）。
+    // 结果面板：编辑态图幅行（5 行；B-02 标已禁用、摘要带「已编辑」）。
     const sheetRows = page.getByTestId('grid-sheet-row');
     await expect(sheetRows.first()).toBeVisible({ timeout: 15_000 });
-    expect(await sheetRows.count()).toBeGreaterThanOrEqual(4);
-    await expect(page.getByTestId('grid-sheet-row').first()).toContainText('A-01');
+    expect(await sheetRows.count()).toBe(5);
+    await expect(page.getByTestId('grid-sheets-result')
+      .locator('[data-disabled="true"]').first()).toContainText('已禁用');
+    await expect(page.getByTestId('grid-result-summary')).toContainText('已编辑');
 
     // 工作台证据截图（结果面板在场状态；ADR-0327）。
     await page.screenshot({ path: '../docs/assets/adr-0327-grid-workbench.png', fullPage: false });

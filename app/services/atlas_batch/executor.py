@@ -332,20 +332,27 @@ def execute_atlas_job(
 
         # P2 ADR-0323：网格模式 → 索引页网格示意输入（rows×cols + 图幅
         # 页码/范围；成员页图幅整饰走 binding.grid_sheet 逐页传入）。
+        # P3 ADR-0330：示意源 = 计划本体（含禁用格 —— 索引页灰显示意，
+        # 成员页已剔除）；启用格页码经 sheet_id 回查 binding。
         grid_index: Optional[Dict[str, Any]] = None
         if plan.grid is not None:
+            _page_by_sheet = {
+                b.grid_sheet["sheet_id"]: b.page_number
+                for b in plan.bindings if b.grid_sheet is not None
+            }
             grid_index = {
                 "rows": plan.grid.rows,
                 "cols": plan.grid.cols,
                 "sheets": [
                     {
-                        "sheet_id": b.grid_sheet["sheet_id"],
-                        "row": b.grid_sheet["row"],
-                        "col": b.grid_sheet["col"],
-                        "page_number": b.page_number,
-                        "bounds": b.bounds,
+                        "sheet_id": s.sheet_id,
+                        "row": s.row,
+                        "col": s.col,
+                        "page_number": _page_by_sheet.get(s.sheet_id),
+                        "bounds": list(s.bounds_wgs84),
+                        "disabled": bool(s.disabled),
                     }
-                    for b in plan.bindings if b.grid_sheet is not None
+                    for s in plan.grid.sheets
                 ],
             }
 
@@ -635,6 +642,41 @@ def execute_atlas_job(
             "simulated_data": bool(spec.simulated_data),
         }
         _progress(99, f"图册完成：{total} 页")
+        # P3 ADR-0330：索引图独立导出的**计划快照**（result_summary 加性键）。
+        # 稳定历史：导出端点从本快照渲染（含禁用格/方位角），不重规划
+        # ——会话 spec 后续变更不会让已交付图册的索引图漂移。
+        _page_by_sheet = {
+            b.grid_sheet["sheet_id"]: b.page_number
+            for b in plan.bindings if b.grid_sheet is not None
+        }
+        _sheet_plan = plan.grid
+        if _sheet_plan is not None:
+            _member_paper = next(
+                (p.paper for p in plan.ir.pages if not p.cover), None)
+            result["index_map_source"] = {
+                "mode": ("corridor" if getattr(_sheet_plan, "plan_kind",
+                                               "grid") == "corridor" else "grid"),
+                "rows": int(_sheet_plan.rows),
+                "cols": int(_sheet_plan.cols),
+                "scale": int(_sheet_plan.scale),
+                "atlas_title": str(spec.atlas.atlas_title or ""),
+                "width_mm": float(_member_paper.width_mm) if _member_paper else 297.0,
+                "height_mm": float(_member_paper.height_mm) if _member_paper else 210.0,
+                "ir_version": str(plan.ir.ir_version),
+                "sheets": [
+                    {
+                        "sheet_id": s.sheet_id,
+                        "row": int(s.row),
+                        "col": int(s.col),
+                        "bounds": [round(float(v), 6) for v in s.bounds_wgs84],
+                        "disabled": bool(s.disabled),
+                        "bearing_deg": (
+                            float(s.bearing_deg) if s.bearing_deg is not None else None),
+                        "page_number": _page_by_sheet.get(s.sheet_id),
+                    }
+                    for s in _sheet_plan.sheets
+                ],
+            }
         return result
     finally:
         # 取消/失败/成功统一清理本 job 工作目录（页级证据已在 DB/缓存）。
