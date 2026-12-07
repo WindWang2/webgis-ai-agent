@@ -85,14 +85,17 @@ def inject_grid_annotations(
     width_px: int,
     height_px: int,
     bearing_deg: Optional[float] = None,
+    band_label: Optional[str] = None,
 ) -> str:
     """网格成员页左下角注入图幅整饰块（确定性；批量路径专属）。
 
     两行小字：第一行 ``图幅 <id> · 1:<scale>``（走廊图幅追加
-    `` · 方位角 <az>°``）；第二行四向邻接 ``N:<id> S:<id> E:<id> W:<id>``
-    （无邻接方向记 ``—``）。布局 = 左下角左对齐（与右上角页头对角互补）；
-    不改 viewBox/既有元素。ADR-0330：走廊页方位角经 ``bearing_deg``
-    参数注入（网格页缺省 None 不注入该段 —— 既有输出字节不变）。
+    `` · 方位角 <az>°``；多排带追加 `` · 排 r/n``）；第二行四向邻接
+    ``N:<id> S:<id> E:<id> W:<id>``（无邻接方向记 ``—``）。布局 = 左下角
+    左对齐（与右上角页头对角互补）；不改 viewBox/既有元素。ADR-0330：
+    走廊页方位角经 ``bearing_deg`` 参数注入（网格页缺省 None 不注入该段
+    —— 既有输出字节不变）。ADR-0333：``band_label``（``排 r/n``）仅多排
+    带注入（单排/网格传 None —— 字节不变）。
     """
     if "</svg>" not in svg:
         return svg
@@ -102,6 +105,8 @@ def inject_grid_annotations(
     first = f"图幅 {sheet_id} · 1:{scale}"
     if bearing_deg is not None:
         first += f" · 方位角 {float(bearing_deg):.1f}°"
+    if band_label:
+        first += f" · {band_label}"
     neighbor_txt = " · ".join(
         f"{label}:{neighbors.get(key) or '—'}" for key, label in _NEIGHBOR_DIR_LABELS
     )
@@ -206,6 +211,7 @@ def compile_atlas_page(
     atlas_title: str = "",
     grid_sheet: Optional[Dict[str, Any]] = None,
     grid_index: Optional[Dict[str, Any]] = None,
+    band_label: Optional[str] = None,
 ) -> PageCompileOutcome:
     """单页编译（接缝）+ 批量页头注入（内容页）。
 
@@ -275,6 +281,7 @@ def compile_atlas_page(
             width_px=page.paper.width_px,
             height_px=page.paper.height_px,
             bearing_deg=(float(_bearing) if _bearing is not None else None),
+            band_label=band_label,
         )
     # svg_bytes 反映最终页面体（缓存/预算记账与实际载荷一致）
     return PageCompileOutcome(

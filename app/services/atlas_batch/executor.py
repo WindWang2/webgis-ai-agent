@@ -330,6 +330,22 @@ def execute_atlas_job(
         cache_hits = 0
         compiled_count = 0
 
+        # ADR-0333 多排带：页编译「排 r/n」标注（仅多排走廊注入；单排/
+        # 网格 None —— 既有输出字节不变）。
+        _band_total = int(getattr(plan.grid, "rows", 1) or 1) \
+            if (plan.grid is not None
+                and getattr(plan.grid, "plan_kind", "grid") == "corridor") else 0
+
+        def _band_label_of(binding_row: Any) -> Optional[str]:
+            if _band_total and _band_total > 1 and binding_row is not None:
+                try:
+                    r = int(binding_row) + 1
+                    if 1 <= r <= _band_total:
+                        return f"排 {r}/{_band_total}"
+                except (TypeError, ValueError):
+                    return None
+            return None
+
         # P2 ADR-0323：网格模式 → 索引页网格示意输入（rows×cols + 图幅
         # 页码/范围；成员页图幅整饰走 binding.grid_sheet 逐页传入）。
         # P3 ADR-0330：示意源 = 计划本体（含禁用格 —— 索引页灰显示意，
@@ -385,6 +401,9 @@ def execute_atlas_job(
                         atlas_title=spec.atlas.atlas_title,
                         grid_sheet=binding.grid_sheet,
                         grid_index=grid_index,
+                        band_label=_band_label_of(
+                            (binding.grid_sheet or {}).get("row")
+                            if binding.grid_sheet else None),
                     )
                     svg = outcome.svg
                     compiled_count += 1
