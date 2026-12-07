@@ -206,9 +206,17 @@ test.describe('journey-g48 GCP Georeferencing Workbench', () => {
       .toBeGreaterThan(0);
 
     // 7) Execute full GeoTIFF/COG job -> wait until completed status & Bind + Download appear
+    // 2026-12-08 两态口径（ADR-0333 WP6；v2 BASELINE 修复单）：georef job 为
+    // uvicorn 进程内 runner（data_operations/runner.py submit_async_job，非
+    // celery），冷 runner 首次 GDAL/COG 路径 + SQLite 写锁争用下 45s 可不够
+    // （nightly g48 46.6s ≈ 前奏 1.6s + 45s 空烧）。real 90s；mock 无双胞胎
+    //（本旅程 real-only），分档常量保持两态口径可读。超时未达时 toContainText
+    // 的失败消息自带元素当前文本（执行中 / 失败终态）——「快速终态失败 vs
+    // 真超时」在报告里即可分辨，无需 retries 掩盖。
+    const COG_JOB_TIMEOUT_MS = MODE === 'real' ? 90_000 : 45_000;
     await page.getByTestId('georef-execute-btn').click();
     await expect(page.getByTestId('georef-job-status')).toContainText(/GeoTIFF 已就绪|GeoTIFF Ready/i, {
-      timeout: 45_000,
+      timeout: COG_JOB_TIMEOUT_MS,
     });
     const bindBtn = page.getByTestId('georef-bind-layer-btn');
     await expect(bindBtn).toBeVisible({ timeout: 15_000 });

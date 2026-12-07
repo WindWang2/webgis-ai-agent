@@ -46,3 +46,57 @@ Worktree：`../wt-20261207-p3`，分支 `zcode/p3-atlas-workbench-v3-nightly-rea
 - 新契约字段全部加性：`polygon`（grid_sheeting 块）、`label_overrides`（atlas 策略块）、preflight 端点与响应、index_map_source 加性键、grid_summary 多排带字段。
 - 禁改面照任务书：`frontend/package.json`/`pnpm-lock.yaml`/`eslint.config.mjs`/`playwright.config.ts`/`production.yml`/`CHANGELOG.md`/workflow_runtime/**/components/workflow/**/Pi 文件。
 - 契约快照重生成：`API_CONTRACT_FIELDS_UPDATE=1 pytest tests/unit/api_contract/test_field_contract.py --no-cov -q`。
+
+## WP6 nightly real 旅程修复 — 取证与落地（2026-12-08）
+
+### 执行机约束（如实披露）
+
+- **docker 不可用**（redis/postgis 服务端均无、无 docker CLI）→ real 车道
+  compose 栈无法本地起。按任务书授权回退口径：**修复单逐项证据 + mock
+  车道同路径通过**。
+
+### 取证纠错（对 v2 BASELINE 修复单的两点修正）
+
+1. **失败 HEAD 误记**：v2 BASELINE 记「失败 commit e99fd986」——静态取证
+   实测 nightly 触发时刻 master HEAD = **c8b93d7b4**（#2364 合并点；
+   e99fd986 在时间线上仅停留 24s，cron 不可能落进去）。正确的两态 A/B
+   对 = `fdb208fb4`（上一个绿 nightly）vs `c8b93d7b4`。
+2. **`--project=journeys` 有效**：分诊曾报 playwright.config.ts 无 named
+   projects —— 实测 config:51-57 定义了 `journeys` project（testMatch
+   `**/*.journey.ts`）。`--project=journeys` 与 j61 隔离的 CLI grep 均有效。
+
+### 嫌疑裁决（静态证据）
+
+- **#2363 strict-tools**：`PI_PROVIDER_STRICT_TOOLS` 在 nightly real env
+  **未设 = 缺省关**（strict_compat.py:84-106），改动惰性 → 排除。
+- **#2364 记账**：改动全在 chat 回合路径（resp 后 fire-and-forget）；
+  j1 失败点在 sendChat 之前的 upload 腿 → 物理不相交 → 排除。
+- **georeferencing COG 队列**：execute 走进程内 runner
+  （`submit_async_job`，非 celery），#2363/2364 未触碰 georeferencing →
+  排除。
+- **结论：环境型**（冷 runner 的 geopandas/GDAL 冷 import + 单 uvicorn/
+  SQLite/默认线程池上的全量旅程并发）。j1 22.3s ≈ 上传腿 2×15s 内超；
+  g48 46.6s ≈ 前奏 1.6s + 45s 空烧。
+
+### 落地（两态口径阈值，显式常量 + 环境依据注释；非 retries 掩盖）
+
+- `j1-upload-analyze-export.journey.ts`：`UPLOAD_DONE_TIMEOUT_MS`
+  （mock 15s / real 45s）用于两处上传腿断言；real 变体
+  `test.setTimeout(150_000)`。
+- `g48-georeferencing.journey.ts`：`COG_JOB_TIMEOUT_MS`（real 90s /
+  mock 45s）；超时失败消息自带 `georef-job-status` 当前文本 ——
+  「快速终态失败 vs 真超时」报告内可分辨（组件禁改面零触碰）。
+
+### mock 车道同路径证据（本地实测 2026-12-08）
+
+- `E2E_MODE=mock pnpm exec playwright test j1-upload-analyze-export.journey.ts
+  --project=journeys --workers=1` → **1 passed / 1 skipped**（12.8s）——
+  上传→分析→制图→导出同 UI 路径绿。
+- g48 real-only 无 mock 双胞胎（旅程 `test.skip(MODE !== 'real')`）→
+  后端回归网：`pytest -k georeferencing` → unit/cartography 面
+  **60 passed**；`tests/integration/test_georeferencing_api.py` 3 failed
+  （401 UNAUTHORIZED，**master 基线 stash 复跑同红**；该文件归 P2 分片
+  残余测试域，本目标不改）。
+- 两态 A/B（fdb208fb4 vs c8b93d7b4 各 dispatch 一轮 quality-e2e）需线上
+  CI 权限，本环境不执行（任务书禁等线上 CI）；阈值口径 + 静态取证即
+  本目标的落地证据，PR body 如实披露。
