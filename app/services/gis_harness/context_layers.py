@@ -74,7 +74,7 @@ def _bounded_str(value: Any, limit: int) -> str:
 # ── 域投影（纯函数；每域从权威事实派生）────────────────────────────────
 
 
-def _turn_domain(runtime_state: Dict[str, Any]) -> Dict[str, Any]:
+def _turn_domain(runtime_state: dict[str, object]) -> dict[str, object]:
     rs = runtime_state if isinstance(runtime_state, dict) else {}
     return {
         "phase": _bounded_str(rs.get("phase"), 24),
@@ -84,7 +84,7 @@ def _turn_domain(runtime_state: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _session_domain(chapter: Dict[str, Any], recovery: Dict[str, Any]) -> Dict[str, Any]:
+def _session_domain(chapter: dict[str, object], recovery: dict[str, object]) -> dict[str, object]:
     loops = {k: int(v) for k, v in list((recovery.get("loops") or {}).items())[:6]}
     return {
         "user_goal": _bounded_str(chapter.get("query"), 160),
@@ -94,7 +94,7 @@ def _session_domain(chapter: Dict[str, Any], recovery: Dict[str, Any]) -> Dict[s
     }
 
 
-def _project_domain(chapter: Dict[str, Any]) -> Dict[str, Any]:
+def _project_domain(chapter: dict[str, object]) -> dict[str, object]:
     return {
         "plan_id": _bounded_str(chapter.get("plan_id"), 64),
         "recipe_id": _bounded_str(chapter.get("recipe_id"), 64),
@@ -102,7 +102,7 @@ def _project_domain(chapter: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _workspace_domain(chapter: Dict[str, Any]) -> Dict[str, Any]:
+def _workspace_domain(chapter: dict[str, object]) -> dict[str, object]:
     return {
         "manifest_fingerprint": _bounded_str(
             chapter.get("manifest_fingerprint"), 32),
@@ -110,7 +110,7 @@ def _workspace_domain(chapter: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _map_domain(map_digest: Dict[str, Any]) -> Dict[str, Any]:
+def _map_domain(map_digest: dict[str, object]) -> dict[str, object]:
     md = map_digest if isinstance(map_digest, dict) else {}
     return {
         "mapspec_revision": int(md.get("mapspec_revision") or 0),
@@ -120,7 +120,7 @@ def _map_domain(map_digest: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _data_domain(recovery: Dict[str, Any]) -> Dict[str, Any]:
+def _data_domain(recovery: dict[str, object]) -> dict[str, object]:
     fps = recovery.get("source_fingerprints") if isinstance(
         recovery, dict) else None
     items = []
@@ -138,7 +138,7 @@ def _data_domain(recovery: Dict[str, Any]) -> Dict[str, Any]:
     return {"refs": items}
 
 
-def _workflow_domain(chapter: Dict[str, Any]) -> Dict[str, Any]:
+def _workflow_domain(chapter: dict[str, object]) -> dict[str, object]:
     block = chapter.get("workflow_instance")
     if not isinstance(block, dict):
         return {"revision": 0, "stages_digest": ""}
@@ -152,7 +152,7 @@ def _workflow_domain(chapter: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _artifact_domain(chapter: Dict[str, Any]) -> Dict[str, Any]:
+def _artifact_domain(chapter: dict[str, object]) -> dict[str, object]:
     refs = []
     for row in list(chapter.get("data_requirements") or []) + list(
             chapter.get("analysis_steps") or []):
@@ -165,7 +165,7 @@ def _artifact_domain(chapter: Dict[str, Any]) -> Dict[str, Any]:
     return {"bound_refs": refs[:16]}
 
 
-def _capability_domain(chapter: Dict[str, Any]) -> Dict[str, Any]:
+def _capability_domain(chapter: dict[str, object]) -> dict[str, object]:
     caps = sorted({
         str(r.get("capability") or "")
         for r in list(chapter.get("data_requirements") or [])
@@ -176,12 +176,12 @@ def _capability_domain(chapter: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def derive_context_layers(
-    chapter: Optional[Dict[str, Any]],
+    chapter: Optional[dict[str, object]],
     *,
-    map_digest: Optional[Dict[str, Any]] = None,
-    recovery: Optional[Dict[str, Any]] = None,
-    runtime_state: Optional[Dict[str, Any]] = None,
-    stored: Optional[Dict[str, Any]] = None,
+    map_digest: Optional[dict[str, object]] = None,
+    recovery: Optional[dict[str, object]] = None,
+    runtime_state: Optional[dict[str, object]] = None,
+    stored: Optional[dict[str, object]] = None,
 ) -> "ContextLayersState":
     """权威事实 → 九域投影（确定性纯函数；重建等价）。
 
@@ -189,7 +189,7 @@ def derive_context_layers(
     """
     chapter = chapter if isinstance(chapter, dict) else {}
     recovery = recovery if isinstance(recovery, dict) else new_empty_recovery()
-    payloads: Dict[str, Dict[str, Any]] = {
+    payloads: Dict[str, dict[str, object]] = {
         "turn": _turn_domain(runtime_state or {}),
         "session": _session_domain(chapter, recovery),
         "project": _project_domain(chapter),
@@ -218,7 +218,7 @@ def derive_context_layers(
     return state
 
 
-def new_empty_recovery() -> Dict[str, Any]:
+def new_empty_recovery() -> dict[str, object]:
     return {"loops": {}, "position": {}, "source_fingerprints": []}
 
 
@@ -280,7 +280,7 @@ class DomainBlock(BaseModel):
     compacted: bool = False
     pruned: bool = False
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> dict[str, object]:
         import json
 
         try:
@@ -305,7 +305,7 @@ class ContextLayersState(BaseModel):
     domains: Dict[str, DomainBlock] = Field(default_factory=dict)
     violations: List[str] = Field(default_factory=list)
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> dict[str, object]:
         return {
             "schema": self.schema_version,
             "revision": int(self.revision),
@@ -325,7 +325,7 @@ class ContextLayersState(BaseModel):
 # ── 锚点桥（durable 白名单纪律：只带摘要，不带载荷）────────────────────
 
 
-def context_digest_for_anchor(state: Optional[ContextLayersState]) -> Dict[str, Any]:
+def context_digest_for_anchor(state: Optional[ContextLayersState]) -> dict[str, object]:
     """九域状态 → 锚点内嵌摘要（rebuildable 纪律 —— 载荷永不进锚点）。"""
     if state is None or not state.domains:
         return {}
@@ -347,7 +347,7 @@ def context_digest_for_anchor(state: Optional[ContextLayersState]) -> Dict[str, 
 # ── 服务入口 ─────────────────────────────────────────────────────────────
 
 
-async def checkpoint_context_layers(session_id: str) -> Optional[Dict[str, Any]]:
+async def checkpoint_context_layers(session_id: str) -> Optional[dict[str, object]]:
     """turn 边界 / 终验后 checkpoint（读权威事实 → 投影 → 单键写）。
 
     原子性：整块单键一次写（session_data set_map_state 单键语义）+

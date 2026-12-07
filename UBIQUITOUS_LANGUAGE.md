@@ -277,3 +277,14 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **IR kinds (ADR-0285 additions)** | `chart_selection_changed` / `table_selection_changed` (observation; category predicate & row locate keep their source identity) / `temporal_window_settled` (mutation-linked, replace_pending, carries `pinned` user-lock). Admitted only because real frontend hooks exist (ADR-0227 discipline). | UI events, telemetry (vague) |
 | **Situation view** | The read-only JSON face (`GET /chat/sessions/{sid}/situation`, `.../turn-chain`): situation + inconsistencies + selection history + claimed scope. The refresh/reconnect recovery source for the status bar — server truth, localStorage is never authoritative. | context API (loose) |
 | **invertible receipt** | The additive map_operation receipt flag: true only when every applied effect is presentation-family (visibility/opacity). Drives frontend undo recording (reverse-replay through the same CAS channel per ADR-0278); never a new undo primitive. | undoable (overpromising) |
+
+## Atlas Publication Workbench (ADR-0330)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **走廊分幅 (Corridor sheeting / strip map)** | 沿折线中心线按 WGS84 测地里程等距切分带状图幅的计划（`atlas_batch.corridor_sheeting.plan_corridor_sheets`）：rows=1、图幅 id 按里程序号 `S-001…`、前后幅互为邻接、每幅携带段轴线方位角（`bearing_deg`，Geod AZ12 北顺时针）。与网格分幅互斥（`atlas_sheeting_conflict`）；横向幅面须 ≥ 走廊宽。 | strip 分幅（中英混拼）、线分幅 |
+| **图幅编辑 (Sheet plan edit)** | 对分幅计划的服务端重放式操作序列（`grid_edits` ops → `edit_grid_plan` 纯函数）：合并（共享完整边且并集为矩形铺贴）/ 拆分（中心二分）/ 重命名 / 禁用。提交载荷是 **ops 序列而非编辑后计划 JSON**——服务端是唯一权威，前端镜像只服务即时反馈。 | 拖拽绘制（明确不在域内）、计划覆写 |
+| **禁用格 (Disabled sheet)** | `GridSheet.disabled=true` 的图幅：**不出成员页**但几何保留在计划内（索引页灰显示意、manifest 披露 `disabled_sheet_count`）；不参与覆盖包络——内部单格禁用如实通过，整条边行/列禁用让 QA 第 6 门覆盖判据 fail-closed。 | 删除格（几何并未消失）、隐藏页 |
+| **编辑后计划 (Edited plan)** | 经 ops 重放后的 `GridSheetingPlan`：几何邻接重算（共享边/重叠带检测，非行列推导）、行列「北→南带、带内西→东」确定性重排、披露 `grid_plan_edited`；QA 第 6 门按**启用格数**断言（未编辑计划与 rows×cols 等值）。 | 手工计划、自由格网 |
+| **索引图 (Index map)** | 图册索引页升格的**独立单页产品**（PNG/SVG/PDF，`POST /atlas/jobs/{id}/index-map`）：网格/走廊示意 + 图幅 id + 页码 + 范围框 + 标题，与册内索引页同一渲染器；渲染自 job 完成时的**计划快照**（`result_summary.index_map_source`）——会话后续变更不使已交付图册的索引图漂移；血缘进 generated_files atlas 适配器成员行。 | 缩略图、locator（那是区位插图） |
+| **中心线里程 (Centerline mileage)** | 走廊图幅的沿线坐标系统：`pyproj.Geod(ellps="WGS84")` 测地长度（米），起点锚定里程 0；里程桩惯例决定了切分与编号，投影（UTM）只用于矩形构造与覆盖判据。 | 沿线长度（欠测地语义）、弧长参数化 |

@@ -11,11 +11,11 @@ WS_SEND_TIMEOUT = 2.0
 
 class ConnectionManager:
     """Handles active WebSocket connections for real-time GIS data broadcasting"""
-    def __init__(self):
+    def __init__(self) -> None:
         # session_id -> list of active websockets
         self.active_connections: Dict[str, List[WebSocket]] = {}
 
-    async def connect(self, websocket: WebSocket, session_id: str, subprotocol: Optional[str] = None):
+    async def connect(self, websocket: WebSocket, session_id: str, subprotocol: Optional[str] = None) -> None:
         # #757: 若客户端以 subprotocol 传 token，accept 必须回显选中的
         # subprotocol，否则浏览器会按约定直接断开连接。
         from starlette.websockets import WebSocketState
@@ -26,7 +26,7 @@ class ConnectionManager:
         self.active_connections[session_id].append(websocket)
         logger.info(f"WebSocket connected for session: {session_id}")
 
-    def disconnect(self, websocket: WebSocket, session_id: str):
+    def disconnect(self, websocket: WebSocket, session_id: str) -> None:
         if session_id in self.active_connections:
             if websocket in self.active_connections[session_id]:
                 self.active_connections[session_id].remove(websocket)
@@ -34,7 +34,7 @@ class ConnectionManager:
                 del self.active_connections[session_id]
         logger.info(f"WebSocket disconnected for session: {session_id}")
 
-    async def broadcast(self, session_id: str, message: dict):
+    async def broadcast(self, session_id: str, message: dict) -> None:
         connections = self.active_connections.get(session_id)
         if not connections:
             return
@@ -72,7 +72,7 @@ class ConnectionManager:
 # Global instance for the entire application
 manager = ConnectionManager()
 
-async def broadcast_ws_event(session_id: str, event_type: str, data: Any):
+async def broadcast_ws_event(session_id: str, event_type: str, data: Any) -> None:
     """Entry point for other services to broadcast events to the frontend"""
     await manager.broadcast(session_id, {
         "event": event_type,
@@ -97,7 +97,7 @@ def _finite_number(value: Any) -> bool:
     )
 
 
-async def handle_viewport_change(session_id: str, data: dict):
+async def handle_viewport_change(session_id: str, data: dict) -> None:
     viewport = {
         "center": data.get("center", [0, 0]),
         "zoom": data.get("zoom", 0),
@@ -166,7 +166,7 @@ async def _ws_legacy_provenance(session_id: str, kind: str, target: str, detail:
         pass
 
 
-async def handle_layer_toggled(session_id: str, data: dict):
+async def handle_layer_toggled(session_id: str, data: dict) -> None:
     layer_id = data.get("layer_id")
     visible = data.get("visible")
     if isinstance(layer_id, str) and len(layer_id) <= 200 and isinstance(visible, bool):
@@ -178,7 +178,7 @@ async def handle_layer_toggled(session_id: str, data: dict):
         )
 
 
-async def handle_layer_opacity(session_id: str, data: dict):
+async def handle_layer_opacity(session_id: str, data: dict) -> None:
     layer_id = data.get("layer_id")
     opacity = data.get("opacity")
     if isinstance(layer_id, str) and len(layer_id) <= 200 and _finite_number(opacity) and 0 <= opacity <= 1:
@@ -189,7 +189,7 @@ async def handle_layer_opacity(session_id: str, data: dict):
         )
 
 
-async def handle_layer_removed(session_id: str, data: dict):
+async def handle_layer_removed(session_id: str, data: dict) -> None:
     layer_id = data.get("layer_id")
     if layer_id:
         await session_data_manager.remove_layer_from_state(session_id, layer_id)
@@ -200,21 +200,21 @@ async def handle_layer_removed(session_id: str, data: dict):
         )
 
 
-async def handle_base_layer_changed(session_id: str, data: dict):
+async def handle_base_layer_changed(session_id: str, data: dict) -> None:
     name = data.get("name")
     if isinstance(name, str) and 0 < len(name) <= 200:
         await session_data_manager.set_map_state(session_id, "base_layer", name)
         await session_data_manager.append_event(session_id, "base_layer_changed", data)
 
 
-async def handle_mode_changed(session_id: str, data: dict):
+async def handle_mode_changed(session_id: str, data: dict) -> None:
     is_3d = data.get("is_3d")
     if isinstance(is_3d, bool):
         await session_data_manager.set_map_state(session_id, "is_3d", is_3d)
         await session_data_manager.append_event(session_id, "mode_changed", data)
 
 
-async def handle_upload(session_id: str, data: dict):
+async def handle_upload(session_id: str, data: dict) -> None:
     await session_data_manager.append_event(session_id, "upload_completed", data)
 
 
@@ -226,7 +226,7 @@ _WS_SNAPSHOT_ALLOWED_KEYS = frozenset({
 })
 
 
-async def handle_state_snapshot(session_id: str, data: dict):
+async def handle_state_snapshot(session_id: str, data: dict) -> None:
     for k, v in (data or {}).items():
         if k.startswith("_") or k not in _WS_SNAPSHOT_ALLOWED_KEYS:
             # #811: 内部键（_cartographic_deleted/_cartographic_review 等）与
@@ -243,7 +243,7 @@ async def handle_state_snapshot(session_id: str, data: dict):
             await session_data_manager.set_map_state(session_id, k, v)
 
 
-async def handle_layers_changed(session_id: str, data: dict):
+async def handle_layers_changed(session_id: str, data: dict) -> None:
     # #811: wholesale layers 替换与 REST 路由同样拒绝（#643：客户端图层不是
     # Desired MapSpec）—— 单层变更走 layer_toggled/layer_opacity_changed/
     # layer_removed 事件。
@@ -255,7 +255,7 @@ async def handle_layers_changed(session_id: str, data: dict):
 _MAX_LAYER_ORDER_ENTRIES = 500
 
 
-async def handle_layers_reordered(session_id: str, data: dict):
+async def handle_layers_reordered(session_id: str, data: dict) -> None:
     order = data.get("order")
     if (
         isinstance(order, list)
@@ -269,7 +269,7 @@ async def handle_layers_reordered(session_id: str, data: dict):
         await session_data_manager.append_event(session_id, "layers_reordered", data)
 
 
-async def handle_situation_interaction(session_id: str, data: dict):
+async def handle_situation_interaction(session_id: str, data: dict) -> None:
     """结构化交互观察摄入（ADR-0252 S4）：去重 + generation 单调 + 有界环。
 
     前端把 Harness 需要感知的轮间交互（viewport/selection/focus/rendered/

@@ -149,6 +149,29 @@ def _assert_not_metadata(hostname: str) -> None:
 
 
 class DataFabricSecurity:
+    # #2233：query 串常驻凭证（token/key/signature…）。错误 details 与
+    # egress 展示只脱敏**值**：键名与 URL 结构保留，非敏感参数（如
+    # sslmode）原样；名称含凭证词根的参数一律打码 —— 宁枉勿纵（误遮蔽
+    # 良性值无害，泄漏即事故）。
+    _QUERY_SECRET_NAME_RE = re.compile(
+        r"(?i)(^|[&;])"
+        r"([^=&#;]*(?:token|key|secret|passw|signature|sig|credential|auth)[^=&#;]*)"
+        r"=([^&#;]*)"
+    )
+
+    @classmethod
+    def _redact_query_values(cls, url: str) -> str:
+        match = re.search(r"\?([^#]*)", url)
+        if not match:
+            return url
+        query = match.group(1)
+
+        def _sub(m: "re.Match[str]") -> str:
+            # 保留 =（token=********）—— 可读性：键与遮蔽值的边界清晰。
+            return m.group(1) + m.group(2) + "=********"
+
+        return url[: match.start(1)] + cls._QUERY_SECRET_NAME_RE.sub(_sub, query) + url[match.end(1):]
+
     @staticmethod
     def validate_url(url: str, allow_private: bool = False) -> str:
         """
@@ -370,6 +393,7 @@ class DataFabricSecurity:
         Preserve everything else, including IPv6 brackets and malformed legacy
         host/port values: egress redaction must not validate or normalize URLs.
         Non-URLs and URLs without authority userinfo are returned unchanged.
+        #2233：query 中凭证类参数的**值**一并打码（键名/结构保留）。
         """
         if not url or not isinstance(url, str):
             return url
@@ -383,9 +407,10 @@ class DataFabricSecurity:
             url,
         )
         if not match or "@" not in match.group(2):
-            return url
+            return DataFabricSecurity._redact_query_values(url)
         hostport = match.group(2).rsplit("@", 1)[1]
-        return match.group(1) + hostport + url[match.end():]
+        return DataFabricSecurity._redact_query_values(
+            match.group(1) + hostport + url[match.end():])
 
     @staticmethod
     def sanitize_profile_dict(profile_dict: Dict[str, Any]) -> Dict[str, Any]:

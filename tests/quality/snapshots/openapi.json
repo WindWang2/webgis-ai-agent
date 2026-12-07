@@ -9437,6 +9437,32 @@
     "title": "DataGcPlanResponse",
     "type": "object"
    },
+   "DataImportPreviewResponse": {
+    "properties": {
+     "batch_id": {
+      "title": "Batch Id",
+      "type": "string"
+     },
+     "plan_version": {
+      "title": "Plan Version",
+      "type": "integer"
+     },
+     "previews": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Previews",
+      "type": "array"
+     }
+    },
+    "required": [
+     "batch_id",
+     "plan_version"
+    ],
+    "title": "DataImportPreviewResponse",
+    "type": "object"
+   },
    "DataJoinDescribeSourceResponse": {
     "additionalProperties": true,
     "description": "源卡回执（授权快照 evidence 的 HTTP 投影）。",
@@ -15882,18 +15908,14 @@
       "title": "Category Field"
      },
      "category_values": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Category Values"
+      "items": {
+       "type": "string"
+      },
+      "title": "Category Values",
+      "type": [
+       "array",
+       "null"
+      ]
      },
      "curvature": {
       "default": 0.2,
@@ -16022,18 +16044,14 @@
       "type": "string"
      },
      "palette": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Palette"
+      "items": {
+       "type": "string"
+      },
+      "title": "Palette",
+      "type": [
+       "array",
+       "null"
+      ]
      },
      "product_id": {
       "anyOf": [
@@ -16115,25 +16133,16 @@
       "type": "string"
      },
      "weight_domain": {
-      "anyOf": [
-       {
-        "maxItems": 2,
-        "minItems": 2,
-        "prefixItems": [
-         {
-          "type": "number"
-         },
-         {
-          "type": "number"
-         }
-        ],
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Weight Domain"
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "title": "Weight Domain",
+      "type": [
+       "array",
+       "null"
+      ]
      },
      "weight_field": {
       "default": "weight",
@@ -23130,19 +23139,15 @@
       "type": "integer"
      },
      "frame_ids": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "maxItems": 120,
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Frame Ids"
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 120,
+      "title": "Frame Ids",
+      "type": [
+       "array",
+       "null"
+      ]
      },
      "from_frame_id": {
       "anyOf": [
@@ -27246,6 +27251,55 @@
     "title": "PreviewRefreshRequest",
     "type": "object"
    },
+   "PreviewResponse": {
+    "properties": {
+     "degraded": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Degraded",
+      "type": "array"
+     },
+     "estimated_rows_after": {
+      "default": 0,
+      "title": "Estimated Rows After",
+      "type": "integer"
+     },
+     "plan_id": {
+      "title": "Plan Id",
+      "type": "string"
+     },
+     "quality_delta_sample": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Quality Delta Sample",
+      "type": "object"
+     },
+     "sampled_rows": {
+      "default": 0,
+      "title": "Sampled Rows",
+      "type": "integer"
+     },
+     "steps": {
+      "items": {
+       "$ref": "#/components/schemas/PlanStepOut"
+      },
+      "title": "Steps",
+      "type": "array"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "plan_id"
+    ],
+    "title": "PreviewResponse",
+    "type": "object"
+   },
    "PrintLayoutAuthorContextClearResponse": {
     "additionalProperties": true,
     "description": "DELETE /author-context 回执（cleared；带墓碑序号时可选字段在场）。",
@@ -28581,6 +28635,96 @@
      }
     },
     "title": "ProjectUpdate",
+    "type": "object"
+   },
+   "ProjectUsageSummaryResponse": {
+    "additionalProperties": true,
+    "description": "``GET /api/v1/projects/{project_id}/usage-summary`` 响应。",
+    "properties": {
+     "calls": {
+      "default": 0,
+      "title": "Calls",
+      "type": "integer"
+     },
+     "cost_source": {
+      "default": "unknown",
+      "title": "Cost Source",
+      "type": "string"
+     },
+     "cost_total_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Total Micro Usd"
+     },
+     "group_by": {
+      "title": "Group By",
+      "type": "string"
+     },
+     "groups": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/UsageGroup"
+      },
+      "title": "Groups",
+      "type": "array"
+     },
+     "notes": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Notes",
+      "type": "object"
+     },
+     "pi_side_available_sessions": {
+      "default": 0,
+      "title": "Pi Side Available Sessions",
+      "type": "integer"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "sessions_counted": {
+      "default": 0,
+      "title": "Sessions Counted",
+      "type": "integer"
+     },
+     "tokens_truncated": {
+      "default": false,
+      "title": "Tokens Truncated",
+      "type": "boolean"
+     },
+     "totals": {
+      "$ref": "#/components/schemas/UsageTotals",
+      "default": {
+       "cache_read_tokens": 0,
+       "cache_write_tokens": 0,
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "total_tokens": 0
+      }
+     },
+     "unattributed_calls": {
+      "default": 0,
+      "title": "Unattributed Calls",
+      "type": "integer"
+     },
+     "window_days": {
+      "title": "Window Days",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "project_id",
+     "window_days",
+     "group_by"
+    ],
+    "title": "ProjectUsageSummaryResponse",
     "type": "object"
    },
    "PromoteArtifactsReportItem": {
@@ -39797,19 +39941,15 @@
       "type": "integer"
      },
      "frame_ids": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "maxItems": 120,
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Frame Ids"
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 120,
+      "title": "Frame Ids",
+      "type": [
+       "array",
+       "null"
+      ]
      },
      "from_frame_id": {
       "anyOf": [
@@ -42505,6 +42645,85 @@
      "file_size"
     ],
     "title": "UploadResponse",
+    "type": "object"
+   },
+   "UsageGroup": {
+    "additionalProperties": true,
+    "description": "一个分组键（session / model / caller）下的聚合投影。",
+    "properties": {
+     "calls": {
+      "default": 0,
+      "title": "Calls",
+      "type": "integer"
+     },
+     "cost_source": {
+      "default": "unknown",
+      "title": "Cost Source",
+      "type": "string"
+     },
+     "cost_total_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Total Micro Usd"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "totals": {
+      "$ref": "#/components/schemas/UsageTotals",
+      "default": {
+       "cache_read_tokens": 0,
+       "cache_write_tokens": 0,
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "total_tokens": 0
+      }
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "title": "UsageGroup",
+    "type": "object"
+   },
+   "UsageTotals": {
+    "additionalProperties": true,
+    "description": "token 分项（宿主 turn + 带外行 + Pi 台账投影合流口径）。",
+    "properties": {
+     "cache_read_tokens": {
+      "default": 0,
+      "title": "Cache Read Tokens",
+      "type": "integer"
+     },
+     "cache_write_tokens": {
+      "default": 0,
+      "title": "Cache Write Tokens",
+      "type": "integer"
+     },
+     "input_tokens": {
+      "default": 0,
+      "title": "Input Tokens",
+      "type": "integer"
+     },
+     "output_tokens": {
+      "default": 0,
+      "title": "Output Tokens",
+      "type": "integer"
+     },
+     "total_tokens": {
+      "default": 0,
+      "title": "Total Tokens",
+      "type": "integer"
+     }
+    },
+    "title": "UsageTotals",
     "type": "object"
    },
    "UserInfo": {
@@ -46394,81 +46613,6 @@
      }
     },
     "title": "PreviewRequest",
-    "type": "object"
-   },
-   "app__schemas__data_import_schema__PreviewResponse": {
-    "properties": {
-     "batch_id": {
-      "title": "Batch Id",
-      "type": "string"
-     },
-     "plan_version": {
-      "title": "Plan Version",
-      "type": "integer"
-     },
-     "previews": {
-      "items": {
-       "additionalProperties": true,
-       "type": "object"
-      },
-      "title": "Previews",
-      "type": "array"
-     }
-    },
-    "required": [
-     "batch_id",
-     "plan_version"
-    ],
-    "title": "PreviewResponse",
-    "type": "object"
-   },
-   "app__schemas__data_preparation_schema__PreviewResponse": {
-    "properties": {
-     "degraded": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Degraded",
-      "type": "array"
-     },
-     "estimated_rows_after": {
-      "default": 0,
-      "title": "Estimated Rows After",
-      "type": "integer"
-     },
-     "plan_id": {
-      "title": "Plan Id",
-      "type": "string"
-     },
-     "quality_delta_sample": {
-      "additionalProperties": {
-       "type": "integer"
-      },
-      "title": "Quality Delta Sample",
-      "type": "object"
-     },
-     "sampled_rows": {
-      "default": 0,
-      "title": "Sampled Rows",
-      "type": "integer"
-     },
-     "steps": {
-      "items": {
-       "$ref": "#/components/schemas/PlanStepOut"
-      },
-      "title": "Steps",
-      "type": "array"
-     },
-     "truncated": {
-      "default": false,
-      "title": "Truncated",
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "plan_id"
-    ],
-    "title": "PreviewResponse",
     "type": "object"
    },
    "app__schemas__feature_edit_schema__DatasetCreateRequest": {
@@ -70958,7 +71102,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/app__schemas__data_import_schema__PreviewResponse"
+         "$ref": "#/components/schemas/DataImportPreviewResponse"
         }
        }
       },
@@ -73278,7 +73422,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/app__schemas__data_preparation_schema__PreviewResponse"
+         "$ref": "#/components/schemas/PreviewResponse"
         }
        }
       },
@@ -94423,6 +94567,78 @@
     "tags": [
      "Project Runtime",
      "Project Runtime"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/usage-summary": {
+   "get": {
+    "description": "项目维度用量聚合（宿主 turn + 带外 + Pi 投影合流口径；只读投影）。",
+    "operationId": "get_project_usage_summary_api_v1_projects__project_id__usage_summary_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "window_days",
+      "required": false,
+      "schema": {
+       "default": 30,
+       "maximum": 3650,
+       "minimum": 1,
+       "title": "Window Days",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "group_by",
+      "required": false,
+      "schema": {
+       "default": "session",
+       "pattern": "^(session|model|caller)$",
+       "title": "Group By",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectUsageSummaryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "项目级用量汇总（按会话/模型/调用方）",
+    "tags": [
+     "项目工作区",
+     "Project Workspace"
     ]
    }
   },

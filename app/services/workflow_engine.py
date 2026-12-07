@@ -68,7 +68,7 @@ async def _dispatch_step_via_service(
     service,
     executed_tools: set,
     tool_call_id: str = "wf-step",
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """#694：workflow 步骤经 ToolDispatchService 执行（不再直调 registry）。
 
     此前直调绕过了 #589 错误形态折叠与 Redis-unavailable ref 哨兵检测
@@ -156,7 +156,7 @@ class WorkflowEngine:
     )
 
     @staticmethod
-    def _profile_digest(profile: Dict[str, Any]) -> str:
+    def _profile_digest(profile: dict[str, object]) -> str:
         """画像确定性摘要（freshness token；单一实现在 science_final_gate
         —— plan/execute/final 三段共用同一键集与序列化）。"""
         from app.lib.gis.science_final_gate import science_profile_digest
@@ -168,8 +168,8 @@ class WorkflowEngine:
         step_spec: WorkflowStepSpec,
         tool_registry,
         available: Optional[set] = None,
-        profile: Optional[Dict[str, Any]] = None,
-    ) -> Tuple[str, Optional[str], Optional[str], Dict[str, Any]]:
+        profile: Optional[dict[str, object]] = None,
+    ) -> Tuple[str, Optional[str], Optional[str], dict[str, object]]:
         """Resolve the tool a step executes, honoring capability semantics.
 
         A capability-bearing step is re-resolved through AlgorithmResolver
@@ -211,7 +211,7 @@ class WorkflowEngine:
             resolution = get_algorithm_resolver().resolve(
                 capability, available_tools=available, profile=profile
             )
-            evidence: Dict[str, Any] = {
+            evidence: dict[str, object] = {
                 "resolver_status": resolution.status,
                 "resolver_reason": resolution.reason,
                 "recorded_tool": step_spec.tool_name,
@@ -293,8 +293,8 @@ class WorkflowEngine:
 
     @staticmethod
     async def _resolver_profile_for_args(
-        session_id: Optional[str], tool_args: Dict[str, Any]
-    ) -> Optional[Dict[str, Any]]:
+        session_id: Optional[str], tool_args: dict[str, object]
+    ) -> Optional[dict[str, object]]:
         """step args → resolver 事实画像（descriptor O(1) 投影；有界、诚实）。
 
         审计 (d) 推荐路径的落实：workflow_engine 拿不到持久化 profile 时，
@@ -450,7 +450,7 @@ class WorkflowEngine:
 
     @staticmethod
     def _attribute_source_dataset(
-        datasets: List[ProjectDataset], tool_args: Dict[str, Any]
+        datasets: List[ProjectDataset], tool_args: dict[str, object]
     ) -> Tuple[Optional[str], Optional[str]]:
         """Best-effort attribution of the input dataset seeding a root step.
 
@@ -481,18 +481,18 @@ class WorkflowEngine:
         tool_registry,
         steps: List[WorkflowStepSpec],
         execution_order: List[str],
-        input_bindings: Optional[Dict[str, Any]],
+        input_bindings: Optional[dict[str, object]],
         dataset_fingerprints: Dict[str, str],
         project_datasets: List[ProjectDataset],
         user_id: Optional[str],
         org_id: Optional[int],
         session_id: Optional[str],
         run_id_hint: Optional[str] = None,
-        seed_outputs: Optional[Dict[str, Dict[str, Any]]] = None,
+        seed_outputs: Optional[Dict[str, dict[str, object]]] = None,
         seed_completed: Optional[List[str]] = None,
-        seed_trace: Optional[List[Dict[str, Any]]] = None,
-        seed_artifact_records: Optional[List[Dict[str, Any]]] = None,
-        rerun_disclosures: Optional[Dict[str, Any]] = None,
+        seed_trace: Optional[List[dict[str, object]]] = None,
+        seed_artifact_records: Optional[List[dict[str, object]]] = None,
+        rerun_disclosures: Optional[dict[str, object]] = None,
         available_tools: Optional[set] = None,
     ) -> WorkflowRun:
         """Run ``execution_order`` steps, snapshotting everything immutable.
@@ -563,7 +563,7 @@ class WorkflowEngine:
         for rec in (seed_artifact_records or []):
             manifest_builder.add_artifact(**rec)
 
-        step_outputs: Dict[str, Dict[str, Any]] = dict(seed_outputs)
+        step_outputs: Dict[str, dict[str, object]] = dict(seed_outputs)
         step_artifacts: Dict[str, str] = {}  # step_id -> artifact_id
         # Rebuild step->artifact mapping for seeded (reused) steps so downstream
         # lineage in the resumed tail links to the prior artifacts correctly.
@@ -574,8 +574,8 @@ class WorkflowEngine:
                 step_artifacts[sid] = aid
 
         completed_steps: List[str] = list(seed_completed)
-        execution_trace: List[Dict[str, Any]] = list(seed_trace or [])
-        artifact_records: List[Dict[str, Any]] = list(seed_artifact_records or [])
+        execution_trace: List[dict[str, object]] = list(seed_trace or [])
+        artifact_records: List[dict[str, object]] = list(seed_artifact_records or [])
 
         from app.services.tool_dispatch_service import ToolDispatchService
         step_dispatch_service = ToolDispatchService(registry=tool_registry)
@@ -603,7 +603,7 @@ class WorkflowEngine:
                 tool_args = WorkflowEngine._resolve_step_args(
                     step_spec, step_outputs, bound_inputs
                 )
-                step_profile: Optional[Dict[str, Any]] = None
+                step_profile: Optional[dict[str, object]] = None
                 if _runtime_profile_gates_enabled() and step_spec.capability:
                     try:
                         step_profile = await WorkflowEngine._resolver_profile_for_args(
@@ -690,7 +690,7 @@ class WorkflowEngine:
                 # Truthful artifact metadata from the real result (INV-ART1/2).
                 meta = extract_artifact_metadata(tool_name, tool_result)
                 artifact_id = f"art_{uuid.uuid4().hex[:16]}"
-                artifact_meta: Dict[str, Any] = {
+                artifact_meta: dict[str, object] = {
                     "step_id": step_id,
                     "tool_name": tool_name,
                 }
@@ -920,9 +920,9 @@ class WorkflowEngine:
     @staticmethod
     def _resolve_step_args(
         step_spec: WorkflowStepSpec,
-        step_outputs: Dict[str, Dict[str, Any]],
-        bound_inputs: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        step_outputs: Dict[str, dict[str, object]],
+        bound_inputs: dict[str, object],
+    ) -> dict[str, object]:
         """Merge args_template with explicit input bindings / prior step outputs."""
         tool_args = dict(step_spec.args_template)
         for param_key, bind_val in step_spec.input_bindings.items():
@@ -946,7 +946,7 @@ class WorkflowEngine:
         db: Session,
         workflow_id: str,
         tool_registry,
-        input_bindings: Optional[Dict[str, Any]] = None,
+        input_bindings: Optional[dict[str, object]] = None,
         start_from_step: Optional[str] = None,
         user_id: Optional[str] = None,
         org_id: Optional[int] = None,
@@ -1262,7 +1262,7 @@ class WorkflowEngine:
             runtime_fp = None
         if not session_id:
             return runtime_fp
-        mapspec: Optional[Dict[str, Any]] = None
+        mapspec: Optional[dict[str, object]] = None
         try:
             from app.lib.cartography.quality_loop import cartographic_fingerprint
             from app.services.mapspec.store import mapspec_store_instance
@@ -1319,7 +1319,7 @@ class WorkflowEngine:
         *,
         runtime_manifest_fingerprint: Optional[str],
         tool_versions: Optional[Dict[str, str]] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """Honest per-run reproducibility classification (Wave-11, audit 08
         §5.2/§6.2.1) using the geocompute bundle taxonomy (reproducible /
         conditionally_reproducible / stale / source_unavailable /
@@ -1424,7 +1424,7 @@ class WorkflowEngine:
             spec = step_map.get(sid)
             if spec is None or not spec.capability:
                 continue
-            step_profile: Optional[Dict[str, Any]] = None
+            step_profile: Optional[dict[str, object]] = None
             if _runtime_profile_gates_enabled() and session_id:
                 try:
                     step_profile = await WorkflowEngine._resolver_profile_for_args(
@@ -1454,7 +1454,7 @@ class WorkflowEngine:
         prior_run_id: str,
         tool_registry,
         from_step: str,
-        input_bindings: Optional[Dict[str, Any]] = None,
+        input_bindings: Optional[dict[str, object]] = None,
         user_id: Optional[str] = None,
         org_id: Optional[int] = None,
         expected_project_id: Optional[str] = None,
@@ -1495,7 +1495,7 @@ class WorkflowEngine:
 
         # Current dataset fingerprints (drift detection like resume).
         current_fps = WorkflowEngine._capture_dataset_fingerprints(db, workflow.project_id)
-        drift_disclosure: Dict[str, Any] = {}
+        drift_disclosure: dict[str, object] = {}
         if (prior.input_dataset_fingerprints or {}) != current_fps:
             drifted = sorted(
                 k for k in set(prior.input_dataset_fingerprints or {}) | set(current_fps)
@@ -1559,7 +1559,7 @@ class WorkflowEngine:
             )
         ).scalars().all())
 
-        merged_bindings: Dict[str, Any] = dict(prior.input_bindings or {})
+        merged_bindings: dict[str, object] = dict(prior.input_bindings or {})
         if input_bindings:
             merged_bindings.update(input_bindings)
 
@@ -1609,7 +1609,7 @@ class WorkflowEngine:
 
     @staticmethod
     def _revision_or_snapshot(
-        db: Session, workflow: Workflow, graph_spec: Dict[str, Any], prior: WorkflowRun, user_id: Optional[str]
+        db: Session, workflow: Workflow, graph_spec: dict[str, object], prior: WorkflowRun, user_id: Optional[str]
     ) -> WorkflowRevision:
         """Resolve the revision for a replay/resume, preferring the prior one."""
         if prior.workflow_revision_id:
@@ -1646,9 +1646,9 @@ class WorkflowEngine:
     async def _reconstruct_prior(
         db: Session, prior: WorkflowRun, completed: List[str], session_id: Optional[str]
     ) -> Tuple[
-        Optional[Dict[str, Dict[str, Any]]],
-        List[Dict[str, Any]],
-        List[Dict[str, Any]],
+        Optional[Dict[str, dict[str, object]]],
+        List[dict[str, object]],
+        List[dict[str, object]],
         Dict[str, str],
     ]:
         """Rebuild prior completed-step outputs/artifacts for resume.
@@ -1683,9 +1683,9 @@ class WorkflowEngine:
 
         if completed and not session_id:
             return None, [], [], {}
-        seed_outputs: Dict[str, Dict[str, Any]] = {}
+        seed_outputs: Dict[str, dict[str, object]] = {}
         step_artifact_map: Dict[str, str] = {}
-        seed_artifacts: List[Dict[str, Any]] = []
+        seed_artifacts: List[dict[str, object]] = []
         for sid in completed:
             art = step_to_artifact.get(sid)
             if art is None:
@@ -1717,7 +1717,7 @@ class WorkflowEngine:
             })
 
         # Carry the prior trace entries for completed steps into the new manifest.
-        seed_trace: List[Dict[str, Any]] = []
+        seed_trace: List[dict[str, object]] = []
         for entry in (prior.execution_trace or []):
             if entry.get("step_id") in completed:
                 seed_trace.append(entry)
@@ -1728,7 +1728,7 @@ class WorkflowEngine:
     @staticmethod
     def compare_runs(
         db: Optional[Session], run_a: WorkflowRun, run_b: WorkflowRun
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """Compare two runs across the full provenance surface (spec §23).
 
         ``db`` is accepted for signature compatibility but not required — the
@@ -1738,7 +1738,7 @@ class WorkflowEngine:
         man_a = run_a.run_manifest or {}
         man_b = run_b.run_manifest or {}
 
-        def _diff_dict(a: Optional[Dict[str, Any]], b: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        def _diff_dict(a: Optional[dict[str, object]], b: Optional[dict[str, object]]) -> dict[str, object]:
             a = a or {}
             b = b or {}
             keys = set(a) | set(b)
@@ -1760,7 +1760,7 @@ class WorkflowEngine:
 
         steps_a = {s.get("step_id"): s for s in (man_a.get("steps") or [])}
         steps_b = {s.get("step_id"): s for s in (man_b.get("steps") or [])}
-        params_changed: Dict[str, Any] = {}
+        params_changed: dict[str, object] = {}
         for sid in set(steps_a) | set(steps_b):
             sa = steps_a.get(sid, {})
             sb = steps_b.get(sid, {})

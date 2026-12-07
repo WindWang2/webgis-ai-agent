@@ -63,6 +63,21 @@ class AtlasJobSpec(BaseModel):
         if not self.session_id.strip():
             raise MapSpecSchemaError(
                 "atlas_session_missing", "atlas job 需要 session_id（权威 spec 归属）")
+        if self.atlas.grid_edits and self.atlas.grid_sheeting is None:
+            # P3 ADR-0330：编辑操作只有网格计划这一个作用域 —— 缺席即
+            # 拒绝，绝不静默忽略（静默忽略 = 用户以为编辑生效了）。
+            raise MapSpecSchemaError(
+                "grid_edits_requires_grid",
+                "grid_edits 需要与 grid_sheeting 成对提交（编辑操作作用于"
+                "网格分幅计划；无网格请求则无计划可编辑）")
+        if self.atlas.grid_sheeting is not None \
+                and self.atlas.corridor_sheeting is not None:
+            # P3 ADR-0330：网格与走廊分幅互斥（成员页来源单选；双块并提
+            # 是形状歧义，typed 拒绝而非静默取其一）。
+            raise MapSpecSchemaError(
+                "atlas_sheeting_conflict",
+                "grid_sheeting 与 corridor_sheeting 互斥：成员页来源二选一"
+                "（网格矩形分幅 / 走廊带状分幅）")
         if self.atlas.grid_sheeting is not None \
                 and self.classification_scope == ClassificationScope.local:
             # P2 ADR-0323：网格页 = 整幅裁剪页（共享 spec 级分类），逐页

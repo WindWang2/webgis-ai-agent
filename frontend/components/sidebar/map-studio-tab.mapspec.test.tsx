@@ -40,7 +40,7 @@ const mockState: Record<string, any> = {
 };
 
 vi.mock('@/lib/store/useHudStore', () => ({
-  useHudStore: (selector: (s: any) => any) => selector(mockState),
+  useHudStore: (selector: (s: Record<string, unknown>) => unknown) => selector(mockState),
 }));
 vi.mock('@/lib/contexts/map-action-context', () => ({
   useMapAction: () => ({ dispatchAction }),

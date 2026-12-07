@@ -83,7 +83,7 @@ class ToolSurfaceProjection:
 class ToolSurfaceProjector:
     """组合 ToolCatalog 选择语义 + 生命周期 + 检索补强 + 压缩的投影器。"""
 
-    def __init__(self, registry: ToolRegistry, catalog: Optional[Any] = None):
+    def __init__(self, registry: ToolRegistry, catalog: Optional[Any] = None) -> None:
         self.registry = registry
         self.catalog = catalog
 

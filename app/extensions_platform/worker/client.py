@@ -43,6 +43,9 @@ from .protocol import (
     write_frame,
 )
 
+import logging
+logger = logging.getLogger(__name__)
+
 # 空闲时允许入队的控制帧。result / stream_* / broker_request 在非 in_flight
 # 时是协议违规（否则解码后的帧会在两次调用之间堆在宿主里）。
 _CONTROL_FRAME_TYPES = frozenset({"handshake_ok", "handshake_failed", "bye", "error"})
@@ -457,7 +460,7 @@ class WorkerProcess:
                     proc.kill()
                 proc.wait(timeout=2)
         except Exception:  # noqa: BLE001 - 进程已死/权限/等待超时都不阻断留痕
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         capture = self._stderr_capture
         if capture is None:
             return ""
@@ -689,7 +692,7 @@ class WorkerProcess:
                         if parsed is not None and "__stream_end__" in parsed:
                             break
                 except (ExtensionPlatformError, ProtocolError, OSError):
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                 raise
         finally:
             # Mi-3：正常结束不发冗余 cancel（worker 侧取消集对已结束流 id
@@ -707,7 +710,7 @@ class WorkerProcess:
                             {"type": "stream_cancel", "id": stream_id},
                         )
                 except (ProtocolError, BrokenPipeError, OSError):
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             self.in_flight = False
 
     def _next_stream_frame(
@@ -889,11 +892,11 @@ class WorkerProcess:
                 else:
                     proc.kill()
             except (ProcessLookupError, PermissionError, OSError):
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         try:
-            proc.wait(timeout=5)
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         except subprocess.TimeoutExpired:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         self._release()
 
     def _release(self) -> None:
@@ -906,7 +909,7 @@ class WorkerProcess:
                     if stream is not None:
                         stream.close()
                 except Exception:  # noqa: BLE001
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         self._proc = None
         self.pid = None
         self.in_flight = False

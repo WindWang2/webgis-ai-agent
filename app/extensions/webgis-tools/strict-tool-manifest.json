@@ -1,2690 +1,3362 @@
 {
   "add_marker": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "add_tile_service_layer": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "aggregate_dataset": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "alias_layer": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "analyze_vegetation_index": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "apply_layer_filter": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "apply_layer_style": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "apply_scene_representation": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "apply_template": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "attribute_filter": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "audit_spatial_quality": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "band_correlation_table": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "batch_geocode_cn": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "bivariate_join_count": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "bivariate_local_moran": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "bivariate_moran": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "block_kriging_surface": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "brief_create_draft": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "brief_export": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "brief_freeze_release": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "brief_inspect_evidence": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "brief_preflight": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "brief_update_block": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "buffer_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "cancel_execution_run": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "cancel_supply_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "capability_runtime_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "catalog_conformance": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "catalog_discover": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "catalog_lookup": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "central_feature": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "check_batch_collection": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "clear_annotations": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "clip_layer": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "cloud_qc_basic": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "cluster_stability": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "cokriging_lmc_surface": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "cokriging_surface": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "combine_map_theme": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "compare_task_coverage": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "compile_workflow_semantics": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "compute_ndvi": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "compute_spectral_index": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "compute_terrain": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "compute_vegetation_index": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "conditional_quantile_zonal_stats": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "connect_data_source": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "control_floating_chart": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "convert_raster_to_cog": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "convex_hull": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "cost_distance_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "create_3d_extrusion_map": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "create_thematic_map": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "cross_k_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "cross_pcf_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "cut_fill_volume_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "dasymetric_reallocation": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "deep_explore": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "delivery_capabilities": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "density_edge_diagnostic": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "depression_fill": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "describe_artifact": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "describe_dataset": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "describe_workspace": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "detect_change_cva": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "detect_raster_change": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "detect_ratio_change": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "detect_vegetation_change": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "dinf_flow_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "directional_variogram_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "discover_task_data": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "display_layer": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "dissolve_layer": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "distance_matrix_cn": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "emerging_hotspot_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "execute_execution_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "execute_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "execute_supply_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "export_atlas": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "export_batch_maps": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "export_thematic_map": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "extract_contours": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "extract_endmembers_vca": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "fetch_dem": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "fetch_sentinel": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "field_compute_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "field_compute_catalog": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "field_compute_preview": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "field_compute_result": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "field_compute_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "finalize_display": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "find_artifacts_by_role": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "fishnet_grid": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "flow_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "flow_length_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "fly_camera": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "fly_to_location": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "frame_product_bind": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "frame_product_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "frame_product_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "frame_product_unbind": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "frame_product_update": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "g_f_j_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "geary_c": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "general_g": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "generate_analysis_report": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "generate_chart": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "generate_monitoring_report": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "geoai_embed": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "geoai_prompt_artifact_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "geoai_prompt_refine": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "geoai_run_promptable": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "geoai_semantic_zero_shot": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "geocode": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "geocode_cn": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "geodetector": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "geodetector_ecological": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "geodetector_risk": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "geomorphon_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_3d_capabilities": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_admin_division": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_child_districts": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_data_delivery": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_district": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_execution_run": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_generated_file": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_impact": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "get_lineage": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_local_admin_boundary": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_local_child_districts": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_local_osm_catalog": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_local_stats_catalog": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_plan_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_sub_districts_polygons": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_supply_plan_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_township_center": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_traffic_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "get_upload_info": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "gis_component_query": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "gis_method_explain": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "gis_method_qualify": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "gis_method_rank": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "gis_skill_detail": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "gis_skill_job_prepare": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "gis_skill_job_start": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "gis_skill_job_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "gis_skill_policy": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "gis_skill_replay_check": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "gis_skill_search": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "gis_task_classify": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "gis_template_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "gwr_regression": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "h3_binning": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "h3_lisa": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "habitat_suitability_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "heatmap_data": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "horizon_angle_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "hotspot_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "hydrology_v4_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "ica_transform": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "idw_interpolation": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "import_batch_commit": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "import_batch_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "import_batch_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "import_batch_receipt": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "import_commit_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "import_plan_configure": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "indicator_kriging_surface": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "ingest_dataset": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "input_tips": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "inspect_data_service": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "inspect_data_source": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "inspect_dataset_readiness": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "inspect_edit_constraints": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "inspect_spatial_semantics": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "interpolation_block_cv": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "interpolation_model_compare": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "inventory_layers": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "isochrone_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "isochrone_network": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "join_count": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "kde_contours": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "kde_surface": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "knox_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "kriging_interpolation": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "landform_classify": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "landscape_metrics_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "least_cost_path_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "line_of_sight_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "linear_unmixing": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "list_analysis_assets": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "list_available_tools": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "list_datasets": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "list_generated_files": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "list_templates": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "list_uploaded_data": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "list_workspace_snapshots": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "local_geary": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "local_join_count": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "local_moran": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "ls_factor_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "mad_change": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "mantel_test_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "matched_filter": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "materialize_dataset": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "materialize_remote_raster_asset": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "measure_area": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "measure_distance": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "medoid_composite": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "mgwr_regression": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "mnf_transform": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "modelops_cancel_inference": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "modelops_check_compatibility": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "modelops_compare_results": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "modelops_estimate_resources": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "modelops_evaluate_model": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "modelops_inspect_model": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "modelops_inspect_provenance": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "modelops_list_models": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "modelops_model_history": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "modelops_publish_layers": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "modelops_record_metrics": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "modelops_run_inference": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "modelops_run_promptable": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "moran_i": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "multi_ring_buffer": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "multiazimuth_hillshade": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "natural_neighbor_surface": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "nearest_facility": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "nearest_neighbor": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "nearest_neighbor_surface": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "network_accessibility": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "network_centrality": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "network_closest_facility": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "network_gravity_access": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "network_huff_interaction": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "network_od_matrix": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "network_service_area": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "network_service_coverage_consistency": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "network_shortest_path": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "network_temporal_accessibility": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "network_temporal_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "network_temporal_route": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "od_flow_edges": {
-    "bucket": "keyword",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
   },
   "ols_regression": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "overlay_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "pcf_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "phenology_features": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "plan_data_query": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "plan_map_scene": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "plan_route": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "plan_task_supply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "prepare_dataset": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "preview_data_delivery": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "profile_dataset": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "profile_dataset_semantics": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "project_exchange_export": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "project_exchange_export_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "project_exchange_import": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "project_exchange_import_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "project_exchange_import_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "project_exchange_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "propose_plan": {
-    "bucket": "keyword",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": false
   },
   "publication_draft": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "publication_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "publication_prepare": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "publication_validate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "quadrat_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "query_dataset": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "query_federated_chain": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "query_federated_data": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "query_local_osm": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "query_local_poi": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "query_local_yearbook": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "query_map_features": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "query_osm_boundary": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "query_osm_buildings": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "query_osm_poi": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "query_osm_roads": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "raster_calculator": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "raster_pca": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "raster_reclassify": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "raster_resample": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "rate_smoothing": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "rbf_interpolation": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "read_coverage_subset": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "refresh_data_source": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "regression_kriging": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "remove_layer": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "reorder_layer": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "repair_spatial_dataset": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "reproject_coordinates": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "rerun_workflow": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "reset_map_view": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "resolve_field_semantics": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "restore_workspace_snapshot": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "return_supply_to_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "revalidate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "reverse_geocode": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "reverse_geocode_cn": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "ripley_k_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "ripley_k_envelope_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "robust_normalize": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "rs_cube_align": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "rs_cube_describe": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "rs_cube_sample_split": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "rs_joint_fusion_stack": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "rs_temporal_feature_pack": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "run_3d_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "rx_anomaly": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "sample_random_points": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "sample_stratified_points": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "sample_systematic_grid": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "sar_calibrate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "sar_coherence_estimate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "sar_enl_map": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "sar_glcm_texture": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "sar_layover_shadow_mask": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "sar_log_scale": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "sar_ml_regression": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "sar_multitemporal_speckle": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "sar_radiometric_terrain_correction": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "sar_remove_thermal_noise": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "sar_speckle_filter": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "sar_temporal_composite": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "sar_temporal_stats": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "sar_vh_ratio": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "save_plan_as_workflow": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "save_workspace_snapshot": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "search_and_extract_poi": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "search_datasets": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "search_poi": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "search_poi_around": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "search_poi_polygon": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "search_spatial_catalog": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "search_transit_route": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "segment_image": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "sem_ml_regression": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "service_area_simple": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "set_layer_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "set_map_scene": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "set_map_view": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "set_scene_assets": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "sgs_simulation": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "sky_view_factor_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "slx_regression": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "space_time_k_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "spatial_aggregate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "spatial_cluster": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "spatial_decision_v3": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "spatial_join": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "spatial_stats": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "spawn_subagent": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "spectral_angle_mapper": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "spectral_information_divergence": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "st_dbscan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "st_kriging_surface": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "standard_deviational_ellipse": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "stream_network": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "submit_data_delivery": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "suggest_analysis_patterns": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "support_transform_compare": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "support_transform_execute": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "support_transform_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "support_transform_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "surface_area_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "surface_distance_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "survey_create_design": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "survey_design_preview": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "survey_estimate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "survey_frame_preview": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "survey_get_estimate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "survey_progress": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "survey_record_reference": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "survey_samples": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "switch_base_layer": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "tasseled_cap": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "temporal_aggregate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_anomaly": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_change": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_changepoint": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_cube_stats": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_features": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_filter": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_profile": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_seasonal_decompose": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_trend": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_view_bind": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_view_compare": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_view_control": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_view_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "temporal_view_unbind": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "terrain_derivatives": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "terrain_openness_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "terrain_profile": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "tin_interpolation": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "topographic_index": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "topology_check_run": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "topology_check_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "topology_finding_detail": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "topology_findings_list": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "topology_repair_preview": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "topology_ruleset_configure": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "trajectory_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "trajectory_build": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "trajectory_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "trajectory_query": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "transform_coordinates": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "trend_surface": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "ts_smooth_gapfill": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "update_layer_appearance": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "validate_execution_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "variogram_model_selection": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "vector_change_proposal_create": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "vector_change_proposal_diff": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "vector_change_proposal_list": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "vector_change_proposal_rebase_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "vector_dataset_provision": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "vector_feature_edit_commit": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "vector_feature_edit_history": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "vector_feature_edit_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "vector_feature_lineage": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "viewshed_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "voronoi_polygons": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "watershed_delineation": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "watershed_morphometry_analysis": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "web_search": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_action_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_adopt_project_data_refresh": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_analysis_workflow_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_analysis_workflow_recompute": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_analysis_workflow_run": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_analysis_workflow_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_apply_composition": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_apply_paper_scale_generalization": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_apply_scale_portrayal": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_apply_scale_representation": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "webgis_batch_cancel": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_batch_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_batch_results": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_batch_retry_child": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_batch_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_batch_submit": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_bivariate_reliability_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_bivariate_reliability_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_bivariate_reliability_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_cartography_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_check_project_source_updates": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_checkpoint": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_comparison_close": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_comparison_configure": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_comparison_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_comparison_open": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_compile_map_plan": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "webgis_compile_maplibre": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_component_catalog": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_component_update": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "webgis_context_bind_mission": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_context_revalidate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_continuation_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_coordop_cancel": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_coordop_crs_lookup": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_coordop_describe_source": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_coordop_execute": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_coordop_list_operations": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_coordop_lock": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_coordop_plan_upsert": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_coordop_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_coordop_result": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_coordop_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_cube_window_compare": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_cube_window_describe": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_cube_window_freeze": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_cube_window_open": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_cube_window_series": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_fusion_commit": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_fusion_decide": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_fusion_describe_sources": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_fusion_execute": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_fusion_plan_upsert": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_data_fusion_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_fusion_refresh": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_fusion_result": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_fusion_review_queue": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_fusion_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_join_cancel": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_join_describe": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_data_join_execute": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_join_list": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_join_plan_upsert": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_data_join_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_join_result": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_data_join_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_design_spec_create": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_design_spec_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_design_spec_list": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_design_spec_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_design_spec_version": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_diagram_symbol_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_diagram_symbol_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_diagram_symbol_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_discard_project_data_refresh": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_discover_components": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_dorling_cartogram_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_dorling_cartogram_export": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_dorling_cartogram_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_dorling_cartogram_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_dorling_cartogram_run": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_dorling_cartogram_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_execute_project_data_refresh": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_explain_stale_map_product": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_exploration_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_exploration_drill": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_exploration_export": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_exploration_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_exploration_plan_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_exploration_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_exploration_view_save": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_exploration_view_update": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_exploration_views": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_field_contract_assess": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_field_contract_draft": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_field_contract_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_field_contract_result": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_georef_execute": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_georef_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_georef_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_georef_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_georef_report": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_georef_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_goal_repair_cancel": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_goal_repair_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_goal_repair_start": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_goal_repair_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_inspect_map_scale_profile": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_inspect_paper_scale_generalization": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_inspect_scale_portrayal": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_label_author": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_label_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_layer_aggregate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_layer_feature_detail": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_layer_features_page": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_layer_remove": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_layer_upsert": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_layout_set": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_list_composition_template_assets": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_acceptance_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_combine": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_design_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_design_check_bindings": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_design_extract": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_design_recommend": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_map_design_select": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_export": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_intent": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_operation": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_map_product": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_remediation_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_remediation_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_series_add_member": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_series_consistency": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_series_create": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_map_series_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_series_list": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_map_series_propagation_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_map_series_propagation_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_method_experiment_adopt": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_method_experiment_compare": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_method_experiment_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_method_experiment_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_method_experiment_prediction_cancel": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_method_experiment_prediction_compare": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_method_experiment_prediction_execute": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_method_experiment_prediction_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_method_experiment_prediction_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_method_experiment_run": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_method_experiment_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_capabilities": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_create_draft": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_create_draft_from_trace": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_deprecate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_find_reusable": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_instantiate_run": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_list_models": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_patch": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_preview_trace": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_publish": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_validate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_builder_validate_execution": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_model_catalog": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_pick_detail": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_plan_component_replace": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_preview_paper_scale_generalization": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_preview_project_data_refresh": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_preview_scale_representation": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "webgis_print_layout_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_print_layout_capabilities": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_print_layout_export": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_print_layout_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_print_layout_pages": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_print_layout_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_print_layout_propose": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_product_edit": {
     "bucket": "typed_non_strict",
-    "strict_clean": false
+    "strict_clean": false,
+    "strict_upload": false
   },
   "webgis_project_init": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_project_refresh_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_query_view_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_query_view_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_query_view_materialize": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_query_view_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_query_view_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_query_view_preview_diff": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_query_view_save": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_query_view_views": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_raster_expression_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_raster_expression_describe": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_raster_expression_export": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_raster_expression_probe": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_raster_sampling_execute": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_raster_sampling_plan": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_raster_sampling_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_raster_sampling_results": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_raster_sampling_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_requirement_compile": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_rollback": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_rollback_project_data_refresh": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_runtime_validate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_save_composition_template": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_scenario_abandon": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_scenario_adopt": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_scenario_compare": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_scenario_execute": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_scenario_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_scenario_lock": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_scenario_propose": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_scenario_revert": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_selection_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_selection_scope": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_series_production_submit": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_session_budget_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_session_model_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_source_profile": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_state_get": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_symbol_asset_create": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_symbol_asset_list": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_symbol_layer_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_symbol_layer_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_symbol_layer_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_symbol_layer_unbind": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_temporal_media_cancel": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_temporal_media_capabilities": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_temporal_media_plan": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_temporal_media_result": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_temporal_media_status": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_temporal_media_submit": {
-    "bucket": "typed_non_strict",
-    "strict_clean": false
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_thematic_style_apply": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_thematic_style_inspect": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_thematic_style_preview": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_turn_context_receipt": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_user_decision": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "webgis_validate": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_view_anchor": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_view_restore": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_view_scope": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_view_set": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_visual_evidence_read": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "webgis_world_state": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "weights_diagnostics": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "weights_sensitivity": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "zonal_stats": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": false
   },
   "zoom_to_bbox": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   },
   "zoom_to_layer": {
     "bucket": "clean",
-    "strict_clean": true
+    "strict_clean": true,
+    "strict_upload": true
   }
 }

@@ -64,7 +64,7 @@ _harness_feature_enabled = os.getenv("PI_HARNESS_ENABLED", "").lower() in (
 _quality_fact_tasks: set = set()
 
 
-def _spawn_quality_fact_record(result: dict[str, Any]) -> None:
+def _spawn_quality_fact_record(result: dict[str, object]) -> None:
     """落库钩子：``_cartographic_review`` 产出处 → 制图质量事实库。
 
     只写账本、不改判定（store 自吞一切异常且可经
@@ -196,7 +196,7 @@ def _build_session_harness(session_id: str) -> PiAgentHarness:
     from app.services.mapspec.store import mapspec_store_instance
     from app.lib.harness.ref_resolver import make_session_store_resolver
 
-    async def read_cartographic_state(requested_session_id: str) -> dict[str, Any]:
+    async def read_cartographic_state(requested_session_id: str) -> dict[str, object]:
         mapspec, map_state = await asyncio.gather(
             mapspec_store_instance.get_mapspec(requested_session_id),
             sdm.get_map_state(requested_session_id),
@@ -269,9 +269,9 @@ def _discard_session_harness(session_id: str) -> None:
         _harness = next(reversed(_harnesses.values()), None) if _harnesses else None
 
 
-def _persistable_cartographic_result(result: dict[str, Any]) -> dict[str, Any]:
+def _persistable_cartographic_result(result: dict[str, object]) -> dict[str, object]:
     """Project one mutation result to bounded, non-dataset harness evidence."""
-    projected: dict[str, Any] = {}
+    projected: dict[str, object] = {}
     for key in (
         "status", "success", "is_compiled", "checkpoint_id",
         "mapspec_fingerprint", "runtime_observation_seq",
@@ -295,7 +295,7 @@ def _persistable_cartographic_result(result: dict[str, Any]) -> dict[str, Any]:
 async def _persist_cartographic_harness_context(
     session_id: str,
     event: ToolCallEvent,
-    actions: list[dict[str, Any]],
+    actions: list[dict[str, object]],
     *,
     session_lock_held: bool = False,
     _session_lock: Any = None,
@@ -483,7 +483,7 @@ async def _hydrate_cartographic_harness(
 
 async def _persist_cartographic_issued_action(
     session_id: str,
-    action: dict[str, Any],
+    action: dict[str, object],
     *,
     session_lock_held: bool = False,
     _session_lock: Any = None,
@@ -548,7 +548,7 @@ async def _persist_cartographic_issued_action(
         raise RuntimeError("cartographic issued-action persistence rejected")
 
 
-def _not_evaluated_no_harness(session_id: str) -> dict[str, Any]:
+def _not_evaluated_no_harness(session_id: str) -> dict[str, object]:
     """#1069(A-7): not_evaluated/no_session_harness 门（此前 4 处逐字粘贴）。"""
     return {
         "session_id": session_id,
@@ -577,7 +577,7 @@ async def evaluate_cartographic_session(
     state: Optional[dict] = None,
     _defer_selfheal_commit: bool = True,
     _session_lock: Any = None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Serialize and recompute the session gate after meaningful evidence.
 
     The distributed session lock makes evaluation atomic with deletion across
@@ -628,7 +628,7 @@ async def record_cartographic_dispatch_evidence(
     session_id: str,
     tool_call_id: str,
     tool_name: str,
-    arguments: dict[str, Any],
+    arguments: dict[str, object],
     outcome: "ToolDispatchResult",
     duration_ms: int,
 ) -> None:
@@ -690,7 +690,7 @@ async def _evaluate_cartographic_session_unlocked(
     session_id: str,
     state: Optional[dict] = None,
     *, _session_lock: Any = None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     harness = _get_session_harness(session_id)
     if harness is None:
         return _not_evaluated_no_harness(session_id)
@@ -814,20 +814,20 @@ async def _evaluate_cartographic_session_unlocked(
 _pending_selfheal_commit_tasks: set = set()
 
 
-def _schedule_selfheal_commit(session_id: str, pending: dict[str, Any]) -> None:
+def _schedule_selfheal_commit(session_id: str, pending: dict[str, object]) -> None:
     task = asyncio.create_task(_execute_selfheal_commit(session_id, pending))
     _pending_selfheal_commit_tasks.add(task)
     task.add_done_callback(_pending_selfheal_commit_tasks.discard)
 
 
 async def _execute_selfheal_commit(
-    session_id: str, pending: dict[str, Any]
+    session_id: str, pending: dict[str, object]
 ) -> None:
     from app.services.mapspec_store import mapspec_store
     from app.services.session_data import session_data_manager as sdm
 
     commit_call_id = str(pending.get("commit_call_id") or "")
-    results: list[dict[str, Any]] = []
+    results: list[dict[str, object]] = []
     failure: Optional[str] = None
     try:
         # 锁纪律：layer_upsert → apply_mutation 自带 per-session 分布式锁，
@@ -947,11 +947,11 @@ async def _advance_runtime_cartographic_repair(
     *,
     session_id: str,
     harness: PiAgentHarness,
-    result: dict[str, Any],
-    map_state: dict[str, Any],
-    actions: list[dict[str, Any]],
+    result: dict[str, object],
+    map_state: dict[str, object],
+    actions: list[dict[str, object]],
     _session_lock: Any = None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Issue at most one event-driven AUTO_SAFE repair for current evidence."""
     if session_id in _deleted_cartography_sessions:
         return result
@@ -973,7 +973,7 @@ async def _advance_runtime_cartographic_repair(
     from app.services.mapspec.store import mapspec_store_instance
     from app.services.session_data import session_data_manager
 
-    async def persist_repair_state(value: dict[str, Any]) -> None:
+    async def persist_repair_state(value: dict[str, object]) -> None:
         if session_id not in _deleted_cartography_sessions:
             _check_write_lock(session_id, _session_lock)
             persisted = await session_data_manager.set_map_state(
@@ -1002,7 +1002,7 @@ async def _advance_runtime_cartographic_repair(
         # ADR-0158 P5：呈现提交会推进世代 → 指纹变化触发重置。为防"换代后
         # 同一动作无限重选/无法回退"，重置时继承上一代的有界尝试历史与
         # tried 集合（防色带轮换循环）。
-        prior_attempts: list[dict[str, Any]] = []
+        prior_attempts: list[dict[str, object]] = []
         inherited_tried: set[str] = set()
         if isinstance(previous, dict) and isinstance(previous.get("attempts"), list):
             prior_attempts = [
@@ -1050,7 +1050,7 @@ async def _advance_runtime_cartographic_repair(
     pending_rollback = None
     pending_commit_revert = None
 
-    def _judge(entry: dict[str, Any]) -> bool:
+    def _judge(entry: dict[str, object]) -> bool:
         """对一条已成功尝试做一次性改善判定；返回是否本轮新判定。"""
         if entry.get("quality_after") is not None:
             return False
@@ -1111,12 +1111,12 @@ async def _advance_runtime_cartographic_repair(
     source_tool_call_id = str(cartography.get("source_tool_call_id") or "")
 
     async def issue_frontend_patch(
-        plan: dict[str, Any],
+        plan: dict[str, object],
         *,
         kind: str,
         action_name: str,
         covers: list[str],
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """签发一个同代前端修复动作（既有 cartographic_runtime_repair 通道）。"""
         action_id = f"ma-carto-{uuid.uuid4().hex[:16]}"
         patch_fingerprint = str(plan["patch_fingerprint"])
@@ -1185,7 +1185,7 @@ async def _advance_runtime_cartographic_repair(
 
     async def terminate(
         status: str, reason: str, *, extra: Optional[dict] = None
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         cartography["status"] = status
         cartography["passed"] = False
         cartography["termination_reason"] = reason
@@ -1393,8 +1393,8 @@ async def _advance_runtime_cartographic_repair(
             layer for layer in (mapspec.get("layers") or [])
             if isinstance(layer, dict)
         ]
-        commits: list[dict[str, Any]] = []
-        suggestion_recipes: list[dict[str, Any]] = []
+        commits: list[dict[str, object]] = []
+        suggestion_recipes: list[dict[str, object]] = []
         for layer in layers[:8]:
             rejected = next(
                 (
@@ -1448,8 +1448,8 @@ async def _advance_runtime_cartographic_repair(
                 "repair_exhausted", "runtime_repair_iteration_limit"
             )
         commit_call_id = f"selfheal-{uuid.uuid4().hex[:16]}"
-        commit_updates: list[dict[str, Any]] = []
-        before_presentation: dict[str, Any] = {}
+        commit_updates: list[dict[str, object]] = []
+        before_presentation: dict[str, object] = {}
         for recipe in commits:
             layer_id = str(recipe.get("layer_id") or "")
             target = next(
@@ -1561,7 +1561,7 @@ def get_harness(session_id: Optional[str] = None) -> Optional[PiAgentHarness]:
     return _harness
 
 
-def get_harness_telemetry_summary() -> Optional[dict[str, Any]]:
+def get_harness_telemetry_summary() -> Optional[dict[str, object]]:
     """#792 (F-A-4): service-level harness telemetry aggregated across the
     per-session harness registry.
 
@@ -1583,7 +1583,7 @@ def get_harness_telemetry_summary() -> Optional[dict[str, Any]]:
         for summary in summaries
         for key in (summary.get("rates") or {})
     })
-    rates: dict[str, Any] = {}
+    rates: dict[str, object] = {}
     evaluated: dict[str, bool] = {}
     for key in rate_keys:
         values = [

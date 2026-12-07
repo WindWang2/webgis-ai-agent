@@ -119,7 +119,19 @@ DOMAIN_KEYWORDS: dict[str, list[str]] = {
     "cartography": ["制图", "图集", "瓦片服务", "多尺度", "缩放", "比例尺",
                     "atlas", "cartography", "tile service", "scale representation"],
     # 多步分析工作流与空间语义检查
-    "analysis": ["分析", "工作流", "坐标系", "空间语义", "analysis",
+    # 2026-12-06 结构门收敛（GOAL-20261206-P1 WP6）：去掉裸词「分析」。
+    # 裸词在 9faa0a7a3（PR #1955，2026-11-04）随回归修复顺手加入，当时
+    # analysis 域只有 4 件 tier1 工具；此后 30+ 件规划/实验类工具声明
+    # domains 含 analysis，「帮我分析一下…」这类近乎必现的弱信号首轮会把
+    # 整个 analysis tier2 面（23KB+）拉进默认投影，把 no_domain_first_turn
+    # 结构基线打红（57625/76 > 37057/49+3）。强词（工作流/坐标系/空间语义/
+    # analysis/workflow/CRS/spatial semantics）保留：显式意图仍激活本域，
+    # tier1 恒可见的 list_available_tools 自救通道不变，规划器
+    # declared_domains / sticky 语义不变。副作用如实披露：唯一以「分析」
+    # 二字激活本域的首轮查询不再自动看到 webgis_analysis_workflow_* 等
+    # tier2 工具（基线记录点 54d2995e4 时代它们是 tier1 必发；现状为
+    # tier=2+domains 声明，恢复 tier1 需改 app/tools/** —— 并行波次占用）。
+    "analysis": ["工作流", "坐标系", "空间语义", "analysis",
                  "workflow", "CRS", "spatial semantics"],
     # 报告 / 导出
     "report": [
@@ -147,6 +159,37 @@ DOMAIN_KEYWORDS: dict[str, list[str]] = {
         "批量", "子任务", "委派", "子代理", "spawn subagent",
         "方法", "方法论", "方法推荐", "组件目录", "methodology",
     ],
+    # ── audit4 不可达域标注收录（2026-12-06 WP1）：tier-2 工具的 domains
+    # 必须 ⊆ 本词表键集（test_tier2_domains_keyword_reachable 不变量）。
+    # 以下键为既有工具域标注补齐可达性（不改变任何工具的 domains 标注），
+    # 关键词沿用「宁严勿宽」纪律。
+    "workflow": [
+        "批处理", "批量执行", "批量生产", "批量出图", "批量任务",
+        "任务批", "重试子任务", "workflow", "batch plan", "batch submit",
+    ],
+    "brief": [
+        "简报", "简报草稿", "简报导出", "简报发布", "证据卡",
+        "brief", "briefing", "brief draft", "brief export",
+    ],
+    "map": [
+        # trajectory_apply 等「结果落图」面；刻意不含裸词「地图」（避免
+        # 几乎所有查询都激活本域）——落图/贴图语义已足够定向。
+        "落图", "贴图", "应用到地图", "轨迹落图", "trajectory apply",
+    ],
+    "context": [
+        "上下文", "延续", "续聊", "继续任务", "context", "continuation",
+    ],
+    "workbench": [
+        "工作台", "工具台", "workbench", "workbench inspect",
+    ],
+    "project": [
+        "工程数据", "项目数据", "数据刷新", "工程刷新",
+        "project", "project refresh", "discard refresh",
+    ],
+    "runtime": [
+        "运行时", "模型目录", "会话预算", "预算状态", "模型状态",
+        "runtime", "budget status", "model catalog",
+    ],
 }
 
 # 命中后保持载入的轮次（衰减式 sticky，避免每轮重复探测）
@@ -161,8 +204,14 @@ _MAX_ACTIVE_STICKY_DOMAINS = 4
 # 超预算时 tier-2 按「本轮关键词域 → 计划声明域 → 粘性域」的优先级依次纳入，
 # 截断后 LLM 仍可通过 list_available_tools 自救。典型中文多域请求此前可达
 # 57KB/81 工具；该闸把它钉在有界水平。
+# 2026-12-06 结构门收敛（GOAL-20261206-P1 WP6）：默认 24→22KB。11-29 落地
+# 的时空路网族（GOAL-20261129-03，+5.6KB）让 network 轮 tier2 从 20.1KB 增至
+# 24.0KB 顶格，canonical 结构基线（network_turn 57223）被 +1.5KB 打红。收
+# 2KB 让饱和轮按既有优先级（显式标识符 → 域 → webgis_ 前门 → 名字）挤掉
+# 排名最低的尾部 2-3 件 tier2，自救通道与未饱和轮行为不变；显式 env 覆盖
+# （TOOL_SCHEMA_TIER2_BUDGET_KB）语义不变。
 _TIER2_SCHEMA_BUDGET_BYTES = int(
-    os.getenv("TOOL_SCHEMA_TIER2_BUDGET_KB") or 24
+    os.getenv("TOOL_SCHEMA_TIER2_BUDGET_KB") or 22
 ) * 1024
 
 # 本地 OSM GPKG 可用时，不要再把高德/百度 POI 工具塞给模型。
@@ -188,7 +237,7 @@ class ToolCatalog:
     回退为按调用衰减以保持向后兼容。
     """
 
-    def __init__(self, registry: ToolRegistry, sticky_ttl: int = _DEFAULT_STICKY_TTL):
+    def __init__(self, registry: ToolRegistry, sticky_ttl: int = _DEFAULT_STICKY_TTL) -> None:
         self.registry = registry
         self.sticky_ttl = max(0, sticky_ttl)
         # session_id -> {domain -> 剩余轮次}
@@ -321,7 +370,10 @@ class ToolCatalog:
             # #715/#979: harness 前门工具（webgis_*）是确定性意图/产品入口，
             # 预算截断时绝不能被同域的字母序挤掉——否则"各区…数量"这类
             # canonical 场景又回到intent不可达。
-            front_door = 0 if name.startswith("webgis_") else 1
+            # #978: finalize_display 是 SYSTEM_PROMPT 强制的每轮收尾钩子，
+            # 同为「必须可达」面 —— #981 预算扩容（tier-2 池 79KB > 24KB）
+            # 曾把它确定性挤到第 90 位丢弃，钩子失联；与前门同级豁免。
+            front_door = 0 if (name.startswith("webgis_") or name == "finalize_display") else 1
             return (-explicit_matches, min(ranks) if ranks else len(domain_rank), front_door, name)
 
         sizes: dict[str, int] = {}

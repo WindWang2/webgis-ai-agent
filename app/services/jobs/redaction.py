@@ -93,6 +93,27 @@ def _is_bulk(key: str) -> bool:
     return key.lower() in BULK_KEYS
 
 
+#: 允许**完整落库**的有界数值列表键（ADR-0330：atlas 走廊分幅请求块）。
+#: ``centerline`` 是请求描述符（≤200 折点、每项恰 2 个浮点标量；模型层
+#: 帽与 8KB 参数帽共同保证体积），executor 必须依它重建 spec 重规划 ——
+#: 按 bulk/长表截断会产出跑不起来的残缺参数。键名唯一（全仓无第二生产
+#: 者）；形状不符时 fail-closed 走既有截断（防误用撑库）。
+BOUNDED_LIST_KEYS: tuple[str, ...] = ("centerline",)
+_BOUNDED_LIST_MAX_ITEMS = 200
+
+
+def _is_bounded_list(key: str, value: Any) -> bool:
+    if key.lower() not in BOUNDED_LIST_KEYS:
+        return False
+    if not isinstance(value, (list, tuple)) or not (1 <= len(value) <= _BOUNDED_LIST_MAX_ITEMS):
+        return False
+    return all(
+        isinstance(item, (list, tuple)) and len(item) == 2
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in item)
+        for item in value
+    )
+
+
 def _summarize_bulk(key: str, value: Any) -> Any:
     """把大对象替换成结构化摘要，保留对用户仍有意义的元信息。"""
     if isinstance(value, (list, tuple)):
@@ -132,6 +153,10 @@ def _scrub(value: Any, depth: int = 0) -> Any:
             key = str(raw_key)
             if _is_sensitive(key):
                 out[key] = REDACTED
+            elif _is_bounded_list(key, raw_val):
+                # ADR-0330：有界数值对列表（走廊中心线）忠实保留 ——
+                # 请求描述符而非几何载荷；体积由模型帽 + 参数帽双保险。
+                out[key] = [_scrub(v, depth + 1) for v in raw_val]
             elif _is_bulk(key):
                 out[key] = _summarize_bulk(key, raw_val)
             else:

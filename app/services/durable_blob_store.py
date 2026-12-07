@@ -30,6 +30,7 @@ import logging
 import os
 import uuid
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Callable, NamedTuple, Optional, Union
 
 logger = logging.getLogger(__name__)
@@ -71,7 +72,7 @@ class BlobDigestMismatch(RuntimeError):
 
     code = "BLOB_DIGEST_MISMATCH"
 
-    def __init__(self, key: str):
+    def __init__(self, key: str) -> None:
         super().__init__(f"digest mismatch while streaming blob {key[:16]}")
         self.key = key
         self.message = str(self)
@@ -91,7 +92,7 @@ class BlobSizeExceeded(RuntimeError):
 
     code = "BLOB_SIZE_EXCEEDED"
 
-    def __init__(self, key: str, size: int):
+    def __init__(self, key: str, size: int) -> None:
         super().__init__(
             f"blob {key[:16]} is {size} bytes (> {MAX_BLOB_READ_BYTES}); "
             "refusing full materialization — use get_blob_stream"
@@ -150,7 +151,7 @@ class BlobStore:
     def location(self, key: str) -> str:
         raise NotImplementedError
 
-    def put_json(self, payload) -> "tuple[str, str]":
+    def put_json(self, payload: object) -> "tuple[str, str]":
         """canonical 序列化 → sha256 → put。返回 (key, sha256)（CAS 下相等）。
 
         使用既有 canonical 序列化口径（app/lib/data/fingerprints.canonical_dumps，
@@ -168,7 +169,7 @@ class BlobStore:
     # ── V7 流式/枚举面（有界内存；后端可选实现）────────────────────────
 
     def put_blob_from_path(
-        self, key: str, path, content_type: str = "binary", *,
+        self, key: str, path: object, content_type: str = "binary", *,
         chunk_size: int = 1024 * 1024,
     ) -> PutResult:
         """文件 → blob 的流式发布（峰值内存 O(chunk_size)，评审 R0-27：
@@ -203,7 +204,7 @@ class BlobStore:
         for i in range(0, len(data), chunk_size):
             yield data[i:i + chunk_size]
 
-    def iter_objects(self, *, limit: int = 10_000):
+    def iter_objects(self, *, limit: int = 10_000) -> Iterator[dict]:
         """有界对象枚举（元数据级；孤儿扫描/GC 的后端 parity 面）。
         产出 ``{"key", "size", "etag", "last_modified"}``（key 为相对
         布局键，如 ``<shard>/<key>.json``）。不支持枚举的后端 = 空迭代 +
@@ -228,7 +229,7 @@ class FilesystemBlobStore(BlobStore):
     monkeypatch 时根地址实时解析，不固化陈旧路径）。
     """
 
-    def __init__(self, root: Union[str, Path, Callable[[], Path]]):
+    def __init__(self, root: Union[str, Path, Callable[[], Path]]) -> None:
         self._root_provider: Callable[[], Path] = (
             root if callable(root) else (lambda: Path(root))  # type: ignore[arg-type,return-value]
         )
@@ -239,7 +240,7 @@ class FilesystemBlobStore(BlobStore):
 
     # ── 路径派生（唯一的路径真相；读向后兼容既有布局）─────────────────
 
-    def _candidate_paths(self, key: str):
+    def _candidate_paths(self, key: str) -> tuple[Path, Path, Path]:
         """读序：JSON（既有晋升布局）→ binary → 无后缀（防御性兼容）。"""
         shard = key[:4]
         base = self.root / shard
@@ -364,7 +365,7 @@ class FilesystemBlobStore(BlobStore):
     # ── V7 流式/枚举面（真流式实现）────────────────────────────────────
 
     def put_blob_from_path(
-        self, key: str, path, content_type: str = "binary", *,
+        self, key: str, path: object, content_type: str = "binary", *,
         chunk_size: int = 1024 * 1024,
     ) -> PutResult:
         """文件 → blob 真流式（分块读写临时文件 + 原子 rename）；
@@ -410,7 +411,7 @@ class FilesystemBlobStore(BlobStore):
         return PutResult(put_new=True, location=location)
 
     @staticmethod
-    def _digest_of(path: Path, _ignore=None) -> str:
+    def _digest_of(path: Path, _ignore: object=None) -> str:
         import hashlib as _hashlib
 
         h = _hashlib.sha256()
@@ -449,7 +450,7 @@ class FilesystemBlobStore(BlobStore):
     def supports_enumeration(self) -> bool:
         return True
 
-    def iter_objects(self, *, limit: int = 10_000):
+    def iter_objects(self, *, limit: int = 10_000) -> Iterator[dict]:
         """有界对象枚举（FS rglob；相对布局键）。"""
         root = self.root
         n = 0
@@ -554,7 +555,7 @@ class FilesystemBlobStore(BlobStore):
                 pass
         return deleted_primary
 
-    def iter_blob_files(self):
+    def iter_blob_files(self) -> Iterator[tuple[str, Path]]:
         """全量枚举（GC 清扫器用）：产出 (key, path)。非 blob 后缀跳过。"""
         root = self.root
         if not root.is_dir():

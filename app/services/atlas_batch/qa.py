@@ -15,9 +15,10 @@
    与 print_layout_authoring 一致）；成员页 <3 不生成并如实披露
    （``index_page_skipped_few_members``），出现索引页反而违规。
 6. **网格分幅完备（P2 ADR-0323）**：请求网格分幅（``grid_sheeting``）时
-   ``sheet_grid_complete`` 断言 ① 成员页数 == rows×cols；② 图幅并集覆盖
-   请求范围（投影 + WGS84 双面复算）；③ 每页邻接标注（binding
-   ``grid_sheet``，页编译注入源）与 ``grid_sheeting`` 输出逐页一致。
+   ``sheet_grid_complete`` 断言 ① 成员页数 == 启用格数（ADR-0330：未编辑
+   计划 == rows×cols；编辑后计划剔除禁用格）；② 图幅并集覆盖
+   请求范围（投影 + WGS84 双面复算；禁用格不参与包络）；③ 每页邻接标注
+   （binding ``grid_sheet``，页编译注入源）与计划输出逐页一致。
    未请求网格时为 ``None``（门不适用）。
 
 输出 :class:`AtlasQaReport`（violations 有界，code + 单行 detail）。索引页
@@ -61,6 +62,10 @@ class AtlasQaReport(BaseModel):
     index_page_skipped_few_members: bool = False
     #: P2 第 6 门：网格分幅完备性（None = 未请求网格，门不适用）。
     sheet_grid_complete: Optional[bool] = None
+    #: P3 ADR-0330：编辑后计划中的禁用格数（None = 无禁用格 / 门不适用）。
+    #: 禁用格不出图（成员页剔除）但保留在计划与索引页灰显示意中 ——
+    #: 如实计数披露，不伪造成员页口径。
+    disabled_sheet_count: Optional[int] = None
     violations: List[Dict[str, str]] = Field(default_factory=list)
 
     def _fail(self, code: str, detail: str) -> None:
@@ -226,31 +231,36 @@ def verify_sheet_grid(
 
     仅在请求网格分幅时由 executor 调用（未请求 → 字段保持 None）。断言：
 
-    1. **图幅数 == rows×cols**：成员页数与携带图幅身份（``grid_sheet``）
-       的页数都必须等于分幅计划的 rows×cols；
+    1. **图幅数 == 启用格数**（ADR-0330 起：未编辑计划启用格数 ==
+       rows×cols，等值；编辑后计划按 ``enabled_sheet_count`` 断言 ——
+       禁用格不计页）：成员页数与携带图幅身份（``grid_sheet``）的页数
+       都必须等于启用格数；
     2. **并集覆盖**：``union_covers_request`` 独立复算（投影面 + WGS84
-       面；不是复述 plan 构造期标志）；
+       面；不是复述 plan 构造期标志；禁用格不参与包络）；
     3. **邻接标注逐页一致**：每页 ``binding.grid_sheet`` 的 sheet_id 与
-       neighbors 与分幅计划按行列索引复算（``expected_neighbors``）逐一
-       相等 —— 页编译注入源即本字段，QA 锁 binding ↔ plan 一致即锁
-       「纸面标注 ↔ 分幅输出」一致。
+       neighbors 与分幅计划逐一相等 —— 页编译注入源即本字段，QA 锁
+       binding ↔ plan 一致即锁「纸面标注 ↔ 分幅输出」一致。
 
     违规码：``grid_sheet_count_mismatch`` / ``grid_coverage_insufficient`` /
     ``grid_annotation_mismatch``。
     """
     from app.services.atlas_batch.grid_sheeting import (
+        enabled_sheet_count,
         union_covers_request,
     )
 
-    expected = int(grid_plan.rows) * int(grid_plan.cols)
+    expected = int(enabled_sheet_count(grid_plan))
+    disabled_n = len(getattr(grid_plan, "sheets", []) or []) - expected
+    report.disabled_sheet_count = disabled_n if disabled_n else None
     members = [b for b in bindings if not b.cover and not _is_index_page(b)]
     annotated = [b for b in members if getattr(b, "grid_sheet", None)]
     if len(members) != expected or len(annotated) != expected:
         report.sheet_grid_complete = False
         report._fail(
             "grid_sheet_count_mismatch",
-            f"网格 {grid_plan.rows}×{grid_plan.cols} 期望 {expected} 页，"
-            f"实际成员页 {len(members)}（携带图幅身份 {len(annotated)}）")
+            f"网格期望 {expected} 页（启用格数；编辑后计划含 "
+            f"{disabled_n} 禁用格），实际成员页 {len(members)}"
+            f"（携带图幅身份 {len(annotated)}）")
     else:
         report.sheet_grid_complete = True
     if not union_covers_request(grid_plan):

@@ -380,9 +380,12 @@ def test_executor_reuses_nodes_on_second_identical_run(monkeypatch: pytest.Monke
     _inject_source(monkeypatch, features)
     engine = GeoExecutionEngine()
     plan = _dag_plan(1_000)
+    # f1a53effb 起 owner 域 ``anonymous`` 按 SEC 语义不入复用库
+    # （cache_owner_isolated fail-closed）—— 基准须以显式身份执行。
+    caller = {"user_id": "bench-reuse"}
 
-    run1 = engine.execute_plan(plan)
-    run2 = engine.execute_plan(plan)  # same engine, same plan semantics
+    run1 = engine.execute_plan(plan, caller=caller)
+    run2 = engine.execute_plan(plan, caller=caller)  # same engine, same plan semantics
 
     assert run1.status.value == "completed"
     assert run2.status.value == "completed"

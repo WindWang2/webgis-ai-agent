@@ -180,14 +180,15 @@ def test_mgwr_guards_typed_errors(monkeypatch):
     fc = _mgwr_exact_plane_fc()
     # n > MGWR_MAX_N → ResourceScaleMismatch（monkeypatch 小上限，守卫在
     # 任何重计算之前触发）
-    import app.lib.geo_analysis.spatial_regression as sr
+    import app.lib.geo_analysis.gwr as gwr_mod
+    from app.lib.geo_analysis.spatial_regression import mgwr_regression_narrated as mgwr_call
 
-    monkeypatch.setattr(sr, "MGWR_MAX_N", 10)
+    monkeypatch.setattr(gwr_mod, "MGWR_MAX_N", 10)
     with pytest.raises(ResourceScaleMismatch) as excinfo:
-        sr.mgwr_regression_narrated(fc, "y", ["x1", "x2"])
+        mgwr_call(fc, "y", ["x1", "x2"])
     assert excinfo.value.estimated and excinfo.value.limit
-    monkeypatch.setattr(sr, "MGWR_MAX_N", 2000)  # 还原后再测其余守卫
-    assert sr.MGWR_MAX_N == 2000
+    monkeypatch.setattr(gwr_mod, "MGWR_MAX_N", 2000)  # 还原后再测其余守卫
+    assert gwr_mod.MGWR_MAX_N == 2000
 
     # 变量数 > 20 → UnsupportedMethod（21 个解释变量、n=49 ≥ 2p+2）
     def wide_props(r, c):

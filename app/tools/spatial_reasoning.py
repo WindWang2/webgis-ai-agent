@@ -237,6 +237,30 @@ async def _call_llm_real(system_prompt: str, user_prompt: str) -> dict:
 
     try:
         response = await call_llm(cfg, messages)
+        # ADR-0332 WP4：用量入账（先于解析）。会话归属经可信 RuntimeContext
+        # （ToolRegistry.dispatch 已在执行期绑定 session_id；HTTP 链路路由层
+        # 预绑、内部调用 dispatch 补绑）。无归属 → unattributed 行（不编造
+        # 归属）。带外入账走 chat_usage_records（ADR-0329 D1 红线：合成行
+        # 不写 chat_turn_runtime，避免污染 budget admission 的 cumulative/
+        # last_input —— WP5 起 admission 合流读 oob 行，双写会重复计数）。
+        try:
+            from app.core.runtime_context import current_runtime_context
+            from app.services.chat.model_runtime.usage_ledger import (
+                record_out_of_band_call,
+            )
+
+            ctx = current_runtime_context()
+            ctx_session = str(getattr(ctx, "session_id", "") or "") if ctx else ""
+            record_out_of_band_call(
+                session_id=ctx_session,
+                caller="spatial_reasoning",
+                response=response,
+                model=str(getattr(cfg, "model", "") or ""),
+                requested_model=str(getattr(cfg, "model", "") or ""),
+                unattributed_ok=True,
+            )
+        except Exception:  # noqa: BLE001 — 记账绝不打断工具主流程
+            logger.debug("[SpatialReasoning] usage record failed", exc_info=True)
         content = (response.get("choices") or [{}])[0].get("message", {}).get("content", "")
 
         if not content:

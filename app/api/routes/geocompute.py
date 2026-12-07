@@ -462,7 +462,7 @@ async def cluster_metrics(
     _reject_org_scoped_cluster_admin(user)
     from app.services.geocompute.cluster.metrics import ClusterMetrics
 
-    def _snap():
+    def _snap() -> dict:
         return ClusterMetrics().snapshot()
 
     try:
@@ -737,7 +737,7 @@ async def cluster_stuck_runs(user: Dict[str, Any] = Depends(require_admin)):
     _reject_org_scoped_cluster_admin(user)
     from app.services.geocompute.cluster.store import ClusterRunStore
 
-    def _stuck():
+    def _stuck() -> list:
         return ClusterRunStore().stuck_runs()
 
     try:

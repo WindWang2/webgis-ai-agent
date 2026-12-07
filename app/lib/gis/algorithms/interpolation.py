@@ -337,7 +337,7 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
             cpu_cost="low", memory_cost="low", io_cost="low",
             preferred_execution_policy="INLINE", compatible_map_models=["raster_surface"],
             complexity="O(n·d²)（单位盒缩放 OLS，d=多项式项数）",
-            approximation_class="approximate",
+            approximation_class="approximate", approximate=True,
             fallback_algorithms=["interpolation.kriging"], priority=17,
             fallback_semantics={"interpolation.kriging": "approximation"},
             algorithm_family="global_polynomial_regression",

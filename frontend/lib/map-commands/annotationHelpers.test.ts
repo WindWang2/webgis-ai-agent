@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { Map as MaplibreMap } from 'maplibre-gl';
 import {
   ANNOTATION_SOURCE_ID,
   ensureAnnotationLayers,
@@ -31,7 +32,7 @@ describe('raiseAnnotationLayers — basemap setStyle wipe (#460)', () => {
   });
 
   it('early-returns (no mount) when no annotations exist — fresh maps stay clean', () => {
-    raiseAnnotationLayers(map);
+    raiseAnnotationLayers(map as unknown as MaplibreMap);
     expect(map.getStyle().layers).toEqual([]);
     expect(map.getSource(ANNOTATION_SOURCE_ID)).toBeNull();
   });
@@ -39,14 +40,14 @@ describe('raiseAnnotationLayers — basemap setStyle wipe (#460)', () => {
   it('re-mounts the source + all 4 layers with their data after a full style wipe', () => {
     useHudStore.setState({ annotations: [markerFeature] as any });
     // Mounted once by MapActionHandler's refresh effect, then wiped by setStyle.
-    ensureAnnotationLayers(map);
+    ensureAnnotationLayers(map as unknown as MaplibreMap);
     for (const l of [...map._layers]) map.removeLayer(l.id);
     for (const id of Object.keys(map._sources)) map.removeSource(id);
     expect(map.getLayer(`${ANNOTATION_SOURCE_ID}-fill`)).toBeNull();
 
     // The post-reconcile raise must REMOUNT (mirror of #402's highlight fix),
     // not early-return on the all-four-gone post-wipe state.
-    raiseAnnotationLayers(map);
+    raiseAnnotationLayers(map as unknown as MaplibreMap);
 
     for (const id of ANNOTATION_LAYER_IDS) {
       expect(map.getLayer(id)).toBeTruthy();
@@ -56,16 +57,16 @@ describe('raiseAnnotationLayers — basemap setStyle wipe (#460)', () => {
       (c: { id: string }) => c.id === ANNOTATION_SOURCE_ID,
     );
     expect(dataCalls.length).toBeGreaterThan(0);
-    expect(dataCalls[dataCalls.length - 1].data.features).toEqual([markerFeature]);
+    expect((dataCalls[dataCalls.length - 1].data as { features: unknown[] }).features).toEqual([markerFeature]);
   });
 
   it('re-raises (moves to top) when the stack survives a reconcile', () => {
     useHudStore.setState({ annotations: [markerFeature] as any });
-    ensureAnnotationLayers(map);
+    ensureAnnotationLayers(map as unknown as MaplibreMap);
     // Spec-style layer stacked above the annotations by syncLayerZOrder.
     map.addLayer({ id: 'poi__point', type: 'circle', source: 'poi' });
     // Bottom-to-top re-raise order: fill, line, circle, label.
-    raiseAnnotationLayers(map);
+    raiseAnnotationLayers(map as unknown as MaplibreMap);
     const ids = map._layers.map((l: any) => l.id);
     expect(ids.indexOf('poi__point')).toBeLessThan(
       ids.indexOf(`${ANNOTATION_SOURCE_ID}-fill`),
@@ -77,7 +78,7 @@ describe('raiseAnnotationLayers — basemap setStyle wipe (#460)', () => {
 
   it('is a silent no-op for layer mutation failures mid-reconcile', () => {
     useHudStore.setState({ annotations: [markerFeature] as any });
-    ensureAnnotationLayers(map);
+    ensureAnnotationLayers(map as unknown as MaplibreMap);
     map.moveLayer = vi.fn(() => {
       throw new Error('layer vanished mid-reconcile');
     });
@@ -93,7 +94,7 @@ describe('raiseAnnotationLayers — basemap setStyle wipe (#460)', () => {
     useHudStore.setState({ annotations: [markerFeature] as any });
     const reloading = makeMockMaplibreMap({ styleLoaded: false });
 
-    expect(() => raiseAnnotationLayers(reloading)).not.toThrow();
+    expect(() => raiseAnnotationLayers(reloading as unknown as MaplibreMap)).not.toThrow();
     expect(reloading.getSource(ANNOTATION_SOURCE_ID)).toBeNull();
     expect(reloading.getStyle().layers).toEqual([]);
 
@@ -106,17 +107,17 @@ describe('raiseAnnotationLayers — basemap setStyle wipe (#460)', () => {
       (c: { id: string }) => c.id === ANNOTATION_SOURCE_ID,
     );
     expect(dataCalls.length).toBeGreaterThan(0);
-    expect(dataCalls[dataCalls.length - 1].data.features).toEqual([markerFeature]);
+    expect((dataCalls[dataCalls.length - 1].data as { features: unknown[] }).features).toEqual([markerFeature]);
   });
 
   it('skips the deferred remount when another path mounted the stack meanwhile', () => {
     useHudStore.setState({ annotations: [markerFeature] as any });
     const reloading = makeMockMaplibreMap({ styleLoaded: false });
 
-    raiseAnnotationLayers(reloading); // schedules the deferred remount
+    raiseAnnotationLayers(reloading as unknown as MaplibreMap); // schedules the deferred remount
     // MapActionHandler's style-gated refresh effect wins the race and mounts
     // first (the mock, unlike real MapLibre, tolerates the pre-load window).
-    ensureAnnotationLayers(reloading);
+    ensureAnnotationLayers(reloading as unknown as MaplibreMap);
     const addSourceCallsBefore = reloading._calls.addSource.length;
 
     reloading._fire('load');

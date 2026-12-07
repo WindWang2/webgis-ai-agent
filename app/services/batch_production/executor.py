@@ -64,8 +64,8 @@ class BatchExecutionError(Exception):
 
 
 def build_manifest(
-    *, request_dict: Dict[str, Any], plan: Dict[str, Any],
-) -> Dict[str, Any]:
+    *, request_dict: dict[str, object], plan: dict[str, object],
+) -> dict[str, object]:
     """计划 + 请求 → 执行 manifest（可 JSON 序列化；进 job 行 parameters）。
 
     child 清单经合同层 ``expand_children`` 物化（axes/cartesian/zip 与
@@ -114,7 +114,7 @@ def build_manifest(
     }
 
 
-def manifest_fingerprint(manifest: Dict[str, Any]) -> str:
+def manifest_fingerprint(manifest: dict[str, object]) -> str:
     """manifest 规范化 sha256（前 32 hex）—— ref 加载后的完整性校验。"""
     payload = json.dumps(manifest, sort_keys=True, ensure_ascii=False,
                          default=str)
@@ -160,7 +160,7 @@ async def _load_manifest_payload_async(parameters: Any,
             f"manifest ref unreadable: {exc}") from exc
 
 
-def _validate_manifest(parameters: Any, manifest: Any) -> Dict[str, Any]:
+def _validate_manifest(parameters: Any, manifest: Any) -> dict[str, object]:
     if not isinstance(parameters, dict):
         raise BatchExecutionError(
             "MANIFEST_MISSING", "job row carries no batch parameters")
@@ -184,7 +184,7 @@ def _validate_manifest(parameters: Any, manifest: Any) -> Dict[str, Any]:
     return manifest
 
 
-def load_manifest(parameters: Any, *, source_session_id: str = "") -> Dict[str, Any]:
+def load_manifest(parameters: Any, *, source_session_id: str = "") -> dict[str, object]:
     """job 行 parameters → manifest（同步上下文；ref 优先，inline 兼容）。
 
     jobs redaction 对行内 JSON 有 20 项列表截断（MAX_SEQUENCE_ITEMS）——
@@ -198,7 +198,7 @@ def load_manifest(parameters: Any, *, source_session_id: str = "") -> Dict[str, 
 
 
 async def load_manifest_async(parameters: Any, *,
-                              source_session_id: str = "") -> Dict[str, Any]:
+                              source_session_id: str = "") -> dict[str, object]:
     """load_manifest 的 async 变体（_drive 路径；await session 读）。"""
     manifest = await _load_manifest_payload_async(parameters,
                                                   source_session_id)
@@ -209,9 +209,9 @@ async def load_manifest_async(parameters: Any, *,
 
 
 async def default_child_runner(
-    ctx: Dict[str, Any],
+    ctx: dict[str, object],
     *, authoring: Any, runtime: Any,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """单 child 执行：复制输入 ref → 实例化 → 绑定 → 运行 → receipt。
 
     全部走既有权威面（ModelAuthoringService / ModelInstanceBinder /
@@ -226,7 +226,7 @@ async def default_child_runner(
     spec = ctx["spec"]
     child_session = f"{CHILD_SESSION_PREFIX}-{ctx['job_id']}-" \
                     f"{ctx['child_index']:03d}-{ctx['attempt']}"
-    receipt: Dict[str, Any] = {
+    receipt: dict[str, object] = {
         "child_key": ctx["child_key"],
         "attempt": ctx["attempt"],
         "child_session": child_session,
@@ -367,7 +367,7 @@ class ChildFailure(Exception):
 # ── 结果摘要（result_summary 投影；JobView 再二次有界）──────────────
 
 
-def summarize_receipts(receipts: List[Dict[str, Any]]) -> Dict[str, Any]:
+def summarize_receipts(receipts: List[dict[str, object]]) -> dict[str, object]:
     """计数按**每 child 最新 attempt**（重试历史如实保留、不污染分母）。
 
     - ``children_total`` = 逻辑 child 数（去重 child_key）；
@@ -375,7 +375,7 @@ def summarize_receipts(receipts: List[Dict[str, Any]]) -> Dict[str, Any]:
       attempt 最大行的状态；
     - 成功分母只计真实 succeeded；失败/取消/跳过不折算、不填 0。
     """
-    latest: Dict[str, Dict[str, Any]] = {}
+    latest: Dict[str, dict[str, object]] = {}
     for r in receipts:
         key = str(r.get("child_key") or "")
         if not key:
@@ -404,9 +404,9 @@ def summarize_receipts(receipts: List[Dict[str, Any]]) -> Dict[str, Any]:
 def execute_batch_production(
     job_id: int, *, job: Any = None,
     authoring: Any = None, runtime: Any = None,
-    runner: Optional[Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]]] = None,
+    runner: Optional[Callable[[dict[str, object]], Awaitable[dict[str, object]]]] = None,
     store: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """Celery 任务体入口（durable_job 语义；同 atlas executor 门法）。
 
     ``store``：InstanceStore 注入面（生产默认进程单例工厂；测试注入
@@ -448,13 +448,13 @@ def execute_batch_production(
 
 
 def _make_default_runner(authoring: Any, runtime: Any):
-    async def _run(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    async def _run(ctx: dict[str, object]) -> dict[str, object]:
         return await default_child_runner(
             ctx, authoring=authoring, runtime=runtime)
     return _run
 
 
-def _load_manifest_for_job(job_id: int) -> Dict[str, Any]:
+def _load_manifest_for_job(job_id: int) -> dict[str, object]:
     from app.services.jobs.store import DurableJobStore
     from app.tools._utils import db_session
 
@@ -470,11 +470,11 @@ def _load_manifest_for_job(job_id: int) -> Dict[str, Any]:
 
 
 async def _drive(
-    job_id: int, parameters: Dict[str, Any], job: Any,
-    runner: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]],
+    job_id: int, parameters: dict[str, object], job: Any,
+    runner: Callable[[dict[str, object]], Awaitable[dict[str, object]]],
     *, runtime: Any = None, store: Any = None,
     source_session_id: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from app.services.workflow_runtime.store import InstanceStore
 
     manifest = await load_manifest_async(parameters,
@@ -495,8 +495,8 @@ async def _drive(
     # （含 failed/cancelled）保留作 attempt 序号种子。
     prior = await _load_prior_receipts(
         job_id, source_session_id=source_session_id)
-    prior_by_key: Dict[str, Dict[str, Any]] = {}
-    verified_succeeded: Dict[str, Dict[str, Any]] = {}
+    prior_by_key: Dict[str, dict[str, object]] = {}
+    verified_succeeded: Dict[str, dict[str, object]] = {}
     for r in prior:
         key = str(r.get("child_key") or "")
         if not key:
@@ -529,7 +529,7 @@ async def _drive(
     state = {"cancelled": False, "stop": False}
     cancel_event = asyncio.Event()
     inflight: Dict[str, Dict[str, str]] = {}  # child_key -> instance slot
-    receipts: Dict[str, Dict[str, Any]] = dict(verified_succeeded)
+    receipts: Dict[str, dict[str, object]] = dict(verified_succeeded)
     order = [c["key"] for c in manifest["children"]
              if c["key"] not in verified_succeeded]
     specs = {c["key"]: c for c in manifest["children"]}
@@ -673,7 +673,7 @@ async def _drive(
     return final
 
 
-def _load_row_summary(job_id: int) -> Dict[str, Any]:
+def _load_row_summary(job_id: int) -> dict[str, object]:
     from app.services.jobs.store import DurableJobStore
     from app.tools._utils import db_session
 
@@ -693,7 +693,7 @@ async def _cancel_instance(runtime: Any, instance_id: str,
         logger.warning("[batch] cancel_instance %s: %s", instance_id, exc)
 
 
-def _skipped(child_key: str, reason: str) -> Dict[str, Any]:
+def _skipped(child_key: str, reason: str) -> dict[str, object]:
     return {"child_key": child_key, "attempt": 0, "status": "skipped",
             "skip_reason": reason, "error_code": "", "error_detail": "",
             "instance_id": "", "child_session": "", "param_values": {},
@@ -701,7 +701,7 @@ def _skipped(child_key: str, reason: str) -> Dict[str, Any]:
             "output_refs_truncated": 0, "reuse_nodes": 0, "duration_ms": 0}
 
 
-def _next_attempt(prior: Optional[Dict[str, Any]], default: int) -> int:
+def _next_attempt(prior: Optional[dict[str, object]], default: int) -> int:
     """attempt 序号：prior receipt（任意终态）+1；首轮 = default(1)。"""
     if not prior:
         return max(1, default)
@@ -710,13 +710,13 @@ def _next_attempt(prior: Optional[Dict[str, Any]], default: int) -> int:
 
 async def _load_prior_receipts(job_id: int, *,
                                source_session_id: str = ""
-                               ) -> List[Dict[str, Any]]:
+                               ) -> List[dict[str, object]]:
     """prior receipts 三源合并：result_summary（可能被字节闸截断）∪
     result_ref/summary_ref 载荷（全量）—— 每 child 取最新 attempt。"""
     from app.services.jobs.store import DurableJobStore
     from app.tools._utils import db_session
 
-    rows: List[Dict[str, Any]] = []
+    rows: List[dict[str, object]] = []
     with db_session() as db:
         row = DurableJobStore.get_sync(db, int(job_id))
         rs = getattr(row, "result_summary", None) if row is not None \
@@ -746,7 +746,7 @@ async def _load_prior_receipts(job_id: int, *,
             if isinstance(extra, list):
                 rows.extend(c for c in extra if isinstance(c, dict))
     # 按 (child_key, attempt) 去重，保留最新 attempt
-    latest: Dict[str, Dict[str, Any]] = {}
+    latest: Dict[str, dict[str, object]] = {}
     for r in rows:
         key = str(r.get("child_key") or "")
         if not key:
@@ -761,7 +761,7 @@ async def _load_prior_receipts(job_id: int, *,
 
 
 
-def _slim_receipt(r: Dict[str, Any]) -> Dict[str, Any]:
+def _slim_receipt(r: dict[str, object]) -> dict[str, object]:
     """终态投影行的最小形态（result_summary 16KB 预算内可预测）。"""
     return {
         "child_key": str(r.get("child_key") or "")[:96],
@@ -775,9 +775,9 @@ def _slim_receipt(r: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _projection(receipts: Any, manifest: Dict[str, Any],
+def _projection(receipts: Any, manifest: dict[str, object],
                 *, phase: str, child_cap: int = 100,
-                slim: bool = False) -> Dict[str, Any]:
+                slim: bool = False) -> dict[str, object]:
     if isinstance(receipts, dict):
         items = list(receipts.values())
     else:
@@ -809,8 +809,8 @@ def _projection(receipts: Any, manifest: Dict[str, Any],
     }
 
 
-async def _store_summary_ref(manifest: Dict[str, Any],
-                             summary: Dict[str, Any]) -> str:
+async def _store_summary_ref(manifest: dict[str, object],
+                             summary: dict[str, object]) -> str:
     """有界汇总表 → source session ref（用户可从批次详情 drill 到原始 ref）。"""
     from app.services.session_data import session_data_manager
 
@@ -831,7 +831,7 @@ async def _store_summary_ref(manifest: Dict[str, Any],
         prefix="batch_summary")
 
 
-def _persist(job_id: int, payload: Dict[str, Any]) -> None:
+def _persist(job_id: int, payload: dict[str, object]) -> None:
     """receipts 直写 result_summary（普通列更新，不触碰状态机；同 atlas）。"""
     try:
         from sqlalchemy import update
@@ -861,7 +861,7 @@ def _run_async_blocking(coro: Awaitable[Any]) -> Any:
 
         return run_sync(coro)
 
-    out: Dict[str, Any] = {}
+    out: dict[str, object] = {}
 
     def _runner() -> None:
         try:

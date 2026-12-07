@@ -1,16 +1,21 @@
-"""strict-tool-manifest 一致性闸（GOAL-20261204-P4 WP1，ADR-0325）。
+"""strict-tool-manifest 一致性闸（GOAL-20261204-P4 WP1，ADR-0325；ADR-0332 WP2）。
 
 manifest（``app/extensions/webgis-tools/strict-tool-manifest.json``）是扩展侧
 ``constrainedSampling`` opt-in 的唯一名单源。两道闸防它撒谎：
 
 1. **生成器一致**：已提交 manifest 与谓词现算（live registry → spawn dump →
-   完整拒绝谓词）逐工具整 dict 相等 —— 删/改/增任一条目、谓词或白名单漂移、
-   忘记重跑生成命令，都在这里翻红（同 tests/quality 的 committed ==
-   generate() 字节闸模式）；
+   完整拒绝谓词 + 变换安全门）逐工具整 dict 相等 —— 删/改/增任一条目、
+   谓词或白名单漂移、忘记重跑生成命令，都在这里翻红（同 tests/quality 的
+   committed == generate() 字节闸模式）；
 2. **投影一致**：真实 ``index.mjs``（node 子进程加载，与 pi_doctor extension
    域同保真度）在 registerTool 时实际声明 ``constrainedSampling`` 的工具
-   集合 == manifest ``strict_clean=true`` 集合 —— 扩展投影逻辑被重构/删除
+   集合 == manifest ``strict_upload=true`` 集合 —— 扩展投影逻辑被重构/删除
    时，重放式检查会假 100%，只有真实注册通道能抓回归。
+
+``strict_upload``（ADR-0332 WP2）= ``strict_clean ∧ 变换安全``：vendor 通道
+``supportsStrictMode`` 开启后 opt-in 工具会被 ``makeStrictJsonSchema`` 变换，
+裸 ``{"type":"object"}`` 节点会被闭合为只接受 ``{}`` —— 只有变换安全工具
+允许 opt-in。``strict_clean`` 语义不变（卫生度量，strict_ratio 分子）。
 
 webgis_execute（扩展自注册 proxy）不在 dump tools[]、不参与 opt-in ——
 manifest 不得含它，注册面也不得给它设字段。
@@ -57,8 +62,27 @@ def test_manifest_matches_live_predicate():
     raw_keys = list(json.loads(MANIFEST_PATH.read_text(encoding="utf-8")))
     assert raw_keys == sorted(raw_keys), "manifest keys must be sorted"
     assert all(
-        set(entry) == {"strict_clean", "bucket"} for entry in committed.values()
-    ), "manifest entries carry exactly {strict_clean, bucket}"
+        set(entry) == {"strict_clean", "bucket", "strict_upload"}
+        for entry in committed.values()
+    ), "manifest entries carry exactly {strict_clean, bucket, strict_upload}"
+    # strict_upload ⊆ strict_clean（变换安全门是 clean 的子集关系）。
+    assert all(
+        (not entry["strict_upload"]) or entry["strict_clean"]
+        for entry in committed.values()
+    ), "strict_upload must imply strict_clean"
+
+
+def test_strict_upload_gate_excludes_bare_object_clean_tools():
+    """ADR-0332 WP2：clean 但含裸 object 节点的工具必须落在 strict_upload
+    之外（vendor makeStrictJsonSchema 会把裸 object 闭合为只接受 {}）——
+    至少覆盖一个已知实例（geojson 型参数：items 裸 object）。"""
+    live = build_strict_tool_manifest()
+    gated = {n for n, v in live.items()
+             if v["strict_clean"] and not v["strict_upload"]}
+    assert gated, "transform-safety gate regressed to allow-all clean tools"
+    assert "buffer_analysis" in gated, (
+        "known bare-geojson-items tool must stay outside strict_upload"
+    )
 
 
 def test_manifest_tamper_negatives():
@@ -101,11 +125,12 @@ def test_strict_clean_set_is_nonempty_and_bounded():
 
 
 @_requires_node
-def test_extension_projection_matches_manifest_strict_clean(tmp_path):
+def test_extension_projection_matches_manifest_strict_upload(tmp_path):
     """闸 2：真实 index.mjs 注册面实际声明 constrainedSampling 的集合 ==
-    manifest strict_clean=true 集合（node harness，真实 manifest 读取路径）。"""
+    manifest strict_upload=true 集合（node harness，真实 manifest 读取路径；
+    ADR-0332 WP2 起名单 = strict_upload 门，不再是 strict_clean 全集）。"""
     manifest = _committed()
-    strict_clean = {n for n, v in manifest.items() if v["strict_clean"]}
+    strict_upload = {n for n, v in manifest.items() if v.get("strict_upload") is True}
     # 最小 dump：每个 manifest 工具一个 strict-clean 形状的条目（投影逻辑
     # 只看名字；schema 由闸 1 的谓词现算负责）。
     dump = {
@@ -152,10 +177,10 @@ def test_extension_projection_matches_manifest_strict_clean(tmp_path):
     payload = json.loads(proc.stdout.strip().splitlines()[-1])
     assert payload["registered"] == len(manifest) + 1, payload["registered"]
     assert payload["proxyFlagged"] is False, "webgis_execute must never opt in"
-    assert set(payload["enabled"]) == strict_clean, (
+    assert set(payload["enabled"]) == strict_upload, (
         f"projection drift: enabled={len(payload['enabled'])} vs "
-        f"strict_clean={len(strict_clean)}; diff="
-        f"{sorted(set(payload['enabled']) ^ strict_clean)[:8]}"
+        f"strict_upload={len(strict_upload)}; diff="
+        f"{sorted(set(payload['enabled']) ^ strict_upload)[:8]}"
     )
 
 

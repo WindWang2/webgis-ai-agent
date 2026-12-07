@@ -100,7 +100,7 @@ def _authorize_project(project_id: str, actor, *, write: bool = False):
 
 async def submit_export(
     project_id: str,
-    actor,
+    actor: object,
     *,
     selection: Optional[Dict[str, Any]] = None,
     package_name: str = "",
@@ -199,7 +199,7 @@ def _read_closure_sync(project_id: str, selection: Dict[str, Any]) -> ProjectClo
 
 
 def _execution_key(task_type: str, project_id: str, selection: Dict[str, Any],
-                   name: str, actor) -> str:
+                   name: str, actor: object) -> str:
     from app.services.jobs.submit import build_execution_key
 
     params = {"project_id": project_id, "selection": selection, "name": name}
@@ -215,7 +215,7 @@ def _execution_key(task_type: str, project_id: str, selection: Dict[str, Any],
 # ── runner ───────────────────────────────────────────────────────────────
 
 async def _run_export_job(
-    job_id: str, project_id: str, selection: Dict[str, Any], actor,
+    job_id: str, project_id: str, selection: Dict[str, Any], actor: object,
     package_name: str, session_id: Optional[str],
 ) -> None:
     from app.lib.cancellation import CancellationToken, OperationCancelled
@@ -289,7 +289,7 @@ async def _run_export_job(
         cancellation_registry.discard(job_id)
 
 
-def _cancel_check(token) -> Callable[[], None]:
+def _cancel_check(token: object) -> Callable[[], None]:
     from app.lib.cancellation import OperationCancelled
 
     def check() -> None:
@@ -326,7 +326,7 @@ def _discard_staging(package_id: str) -> None:
         shutil.rmtree(staging, ignore_errors=True)
 
 
-def _make_progress(job_id: str):
+def _make_progress(job_id: str) -> Callable[[int, str], None]:
     from app.services.jobs.store import DurableJobStore, _utcnow
 
     def _progress(pct: int, msg: str) -> None:
@@ -345,7 +345,7 @@ def _make_progress(job_id: str):
 # ── 阶段 A：载荷解析 ─────────────────────────────────────────────────────
 
 async def _resolve_all_payloads(
-    closure: ProjectClosure, session_id: Optional[str], token,
+    closure: ProjectClosure, session_id: Optional[str], token: object,
 ) -> Dict[str, PayloadOutcome]:
     """逐依赖解析真实载荷；解析失败落为分类事实（missing/unsupported+reason）。"""
     from app.lib.cancellation import OperationCancelled
@@ -582,7 +582,7 @@ def _execute_export_sync(
 
 def _materialize_dataset(
     mat: PackageMaterializer, lid: str, node: DatasetNode,
-    payload: ResolvedPayload, cancel_check,
+    payload: ResolvedPayload, cancel_check: Callable[[], None],
 ) -> pc.DatasetPayloadRef:
     """单数据集载荷 → 包内标准形态（gpkg 图层 / 栅格拷贝 / CSV）。"""
     if payload.kind == "featurecollection":
@@ -647,7 +647,7 @@ def _materialize_dataset(
 
 def _materialize_artifacts(
     mat: PackageMaterializer, closure: ProjectClosure,
-    resolved: Dict[str, PayloadOutcome], logical, cancel_check,
+    resolved: Dict[str, PayloadOutcome], logical: dict, cancel_check: Callable[[], None],
 ) -> List[pc.ManifestArtifact]:
     entries: List[pc.ManifestArtifact] = []
     for real_id, node in closure.artifacts.items():
@@ -701,8 +701,8 @@ def _write_artifact_file(mat: PackageMaterializer, lid: str,
 
 
 def _materialize_maps(
-    mat: PackageMaterializer, closure: ProjectClosure, logical,
-    session_id: Optional[str], cancel_check,
+    mat: PackageMaterializer, closure: ProjectClosure, logical: dict,
+    session_id: Optional[str], cancel_check: Callable[[], None],
 ) -> List[pc.ManifestMap]:
     entries: List[pc.ManifestMap] = []
     for real_id, node in closure.maps.items():
@@ -728,7 +728,7 @@ def _materialize_maps(
 
 
 def _map_source_bindings(mapspec: Dict[str, Any], closure: ProjectClosure,
-                         logical) -> List[pc.MapSourceBinding]:
+                         logical: dict) -> List[pc.MapSourceBinding]:
     """MapSpec 源 → dataset/artifact 绑定（按 source_ref 精确匹配）。"""
     sources = mapspec.get("sources") or {}
     out: List[pc.MapSourceBinding] = []
@@ -776,7 +776,7 @@ def _materialize_map_rasters(mat: PackageMaterializer, lid: str,
 
 
 def _write_workflows(mat: PackageMaterializer, closure: ProjectClosure,
-                     logical) -> List[pc.ManifestWorkflow]:
+                     logical: dict) -> List[pc.ManifestWorkflow]:
     entries: List[pc.ManifestWorkflow] = []
     for real_id, node in closure.workflows.items():
         lid = logical["workflows"][real_id]
@@ -946,7 +946,7 @@ def _write_zip(staging: Path, filename: str, job_id: str) -> Tuple[int, str]:
 # ── 阶段 C：登记 ─────────────────────────────────────────────────────────
 
 async def _finalize_export(job_id: str, package_id: str, outcome: Dict[str, Any],
-                           actor, session_id: Optional[str]) -> None:
+                           actor: object, session_id: Optional[str]) -> None:
     """exports owner 侧车 + 会话面板 export ref + durable 完成态。"""
     from app.core.database import SessionLocal
     from app.services.export_storage import set_export_owner

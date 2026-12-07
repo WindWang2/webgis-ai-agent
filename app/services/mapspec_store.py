@@ -40,7 +40,7 @@ from app.services.session_data_protocol import is_unavailable_ref
 logger = logging.getLogger(__name__)
 
 
-def _with_evidence(res, base: Dict[str, Any]) -> Dict[str, Any]:
+def _with_evidence(res, base: dict[str, object]) -> dict[str, object]:
     """Merge real MapSpec-result evidence into an adapter return dict.
 
     HARNESS-V2 / CARTO-LOOP: the harness MapSpecValidity ladder reads
@@ -102,7 +102,7 @@ class MapSpecStore:
     def get_session_dir(self, session_id: str) -> Path:
         return self.raw_store.get_session_dir(session_id)
 
-    async def get_mapspec(self, session_id: str) -> Optional[Dict[str, Any]]:
+    async def get_mapspec(self, session_id: str) -> Optional[dict[str, object]]:
         return await self.raw_store.get_mapspec(session_id)
 
     async def _apply(
@@ -142,18 +142,18 @@ class MapSpecStore:
         )
 
 
-    async def save_mapspec(self, session_id: str, mapspec: Dict[str, Any]) -> Dict[str, Any]:
+    async def save_mapspec(self, session_id: str, mapspec: dict[str, object]) -> dict[str, object]:
         return await self.raw_store.save_mapspec(session_id, mapspec)
 
     async def init_project(
         self,
         session_id: str,
-        view: Optional[Dict[str, Any]] = None,
-        thresholds: Optional[Dict[str, Any]] = None,
+        view: Optional[dict[str, object]] = None,
+        thresholds: Optional[dict[str, object]] = None,
         *,
         origin: str = "agent",
         actor: str = "mapspec_adapter",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         res = await self._apply(session_id, InitProjectIntent(view=view, thresholds=thresholds), origin=origin, actor=actor)
         return _with_evidence(res, {
             "success": not res.is_error,
@@ -170,7 +170,7 @@ class MapSpecStore:
         *,
         origin: str = "agent",
         actor: str = "mapspec_adapter",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         res = await self._apply(
             session_id, SetViewIntent(center=center, zoom=zoom, pitch=pitch, bearing=bearing),
             origin=origin, actor=actor,
@@ -183,13 +183,13 @@ class MapSpecStore:
     async def set_scene(
         self,
         session_id: str,
-        scene: Optional[Dict[str, Any]] = None,
+        scene: Optional[dict[str, object]] = None,
         *,
         origin: str = "agent",
         actor: str = "mapspec_adapter",
         expected_revision: Optional[int] = None,
         mutation_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """顶层场景配置写入（ADR-0199；presentation 面，不触碰数据/图例）。
 
         ``scene=None`` = 清除场景配置（回到既有 2d 语义）。shape 校验在
@@ -212,13 +212,13 @@ class MapSpecStore:
     async def set_scene_assets(
         self,
         session_id: str,
-        assets: Optional[List[Dict[str, Any]]] = None,
+        assets: Optional[List[dict[str, object]]] = None,
         *,
         origin: str = "agent",
         actor: str = "mapspec_adapter",
         expected_revision: Optional[int] = None,
         mutation_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """三维场景资产表写入（v1.7 G3D02；presentation 面）。
 
         整表替换 ``scene.assets``（mode/terrain/camera 原样保留）；空列表 =
@@ -247,15 +247,15 @@ class MapSpecStore:
         *,
         origin: str = "agent",
         actor: str = "mapspec_adapter",
-        task_scope: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        task_scope: Optional[dict[str, object]] = None,
+    ) -> dict[str, object]:
         """``task_scope``（G03 GD-05，可选）：``{place?, bbox?}`` 任务范围
         声明——记录在 source 绑定（``task_scope_fingerprint``），重绑定时
         与既有绑定对账；城市/视口切换 → 复用裁决 RECOMPUTE +
         TASK_SCOPE_CHANGED（旧范围资格不得凭指纹复用）。缺省不记录、
         不对账（向后兼容）。"""
         from app.services.spatial_meta_profiler import profile_geojson_source
-        descriptor: Optional[Dict[str, Any]] = None
+        descriptor: Optional[dict[str, object]] = None
         if not isinstance(geojson_data, dict) and not (
             isinstance(geojson_data, str) and geojson_data.startswith("ref:")
         ):
@@ -308,7 +308,7 @@ class MapSpecStore:
             profile, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
             allow_nan=False,
         ).encode("utf-8")
-        source: Dict[str, Any] = {
+        source: dict[str, object] = {
             "type": "geojson",
             "profile": profile,
             "profile_fingerprint": "profile-sha256:" + hashlib.sha256(profile_payload).hexdigest(),
@@ -516,14 +516,14 @@ class MapSpecStore:
     async def layer_upsert(
         self,
         session_id: str,
-        layer: Dict[str, Any],
+        layer: dict[str, object],
         source_data: Optional[Any] = None,
         *,
         origin: str = "agent",
         actor: str = "mapspec_adapter",
         mutation_id: Optional[str] = None,
         expected_revision: Optional[int] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         # GOAL-20261129-02：expected_revision 透传（origin="user" 的 CAS
         # 纪律 —— 引擎要求 user 突变必须带期望 revision）。
         res = await self._apply(
@@ -548,7 +548,7 @@ class MapSpecStore:
     async def layer_remove(
         self, session_id: str, layer_id: str,
         *, origin: str = "agent", actor: str = "mapspec_adapter",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         res = await self._apply(session_id, RemoveLayerIntent(layer_id=layer_id), origin=origin, actor=actor)
         return _with_evidence(res, {
             "success": not res.is_error,
@@ -556,7 +556,7 @@ class MapSpecStore:
             "removed_id": layer_id,
         })
 
-    async def compile_mapspec_cli(self, session_id: str, out_dir: Optional[Path] = None) -> Dict[str, Any]:
+    async def compile_mapspec_cli(self, session_id: str, out_dir: Optional[Path] = None) -> dict[str, object]:
         mapspec = await self.get_mapspec(session_id)
         if not mapspec:
             return {"success": False, "message": "MapSpec not found"}
@@ -566,7 +566,7 @@ class MapSpecStore:
         from app.services.mapspec.coordinator import compile_via_cli
         return await compile_via_cli(mapspec_file, target_out_dir)
 
-    async def validate_mapspec(self, session_id: str) -> Dict[str, Any]:
+    async def validate_mapspec(self, session_id: str) -> dict[str, object]:
         mapspec = await self.get_mapspec(session_id)
         if not mapspec:
             return {"success": False, "message": "MapSpec not found", "errors": ["MapSpec not initialized"]}
@@ -576,7 +576,7 @@ class MapSpecStore:
     async def set_basemap(
         self, session_id: str, provider_id: str,
         *, origin: str = "agent", actor: str = "mapspec_adapter",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """#722: sanctioned basemap mutation so the persisted spec tracks
         BASE_LAYER_CHANGE commands emitted by the legacy basemap tools."""
         from app.services.mapspec.lifecycle_engine import SetBasemapIntent
@@ -592,18 +592,18 @@ class MapSpecStore:
     async def layout_set(
         self,
         session_id: str,
-        legend: Optional[Dict[str, Any]] = None,
-        controls: Optional[List[Dict[str, Any]]] = None,
-        margins: Optional[Dict[str, Any]] = None,
-        components: Optional[List[Dict[str, Any]]] = None,
+        legend: Optional[dict[str, object]] = None,
+        controls: Optional[List[dict[str, object]]] = None,
+        margins: Optional[dict[str, object]] = None,
+        components: Optional[List[dict[str, object]]] = None,
         *,
-        labels: Optional[Dict[str, Any]] = None,
-        component_links: Optional[List[Dict[str, Any]]] = None,
-        composition: Optional[Dict[str, Any]] = None,
+        labels: Optional[dict[str, object]] = None,
+        component_links: Optional[List[dict[str, object]]] = None,
+        composition: Optional[dict[str, object]] = None,
         expected_revision: Optional[int] = None,
         origin: str = "agent",
         actor: str = "mapspec_adapter",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         res = await self._apply(
             session_id,
             SetLayoutIntent(
@@ -630,16 +630,16 @@ class MapSpecStore:
         component_type: Optional[str] = None,
         enabled: Optional[bool] = None,
         position: Optional[str] = None,
-        placement: Optional[Dict[str, Any]] = None,
+        placement: Optional[dict[str, object]] = None,
         variant: Optional[str] = None,
-        style: Optional[Dict[str, Any]] = None,
-        options: Optional[Dict[str, Any]] = None,
+        style: Optional[dict[str, object]] = None,
+        options: Optional[dict[str, object]] = None,
         upsert: bool = False,
         expected_revision: Optional[int] = None,
         origin: str = "agent",
         actor: str = "mapspec_adapter",
         mutation_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """组件局部突变（单组件事务；Agent 工具与用户 UI 同一入口）。
 
         与 layout_set 的整表替换相对；expected_revision 提供乐观并发
@@ -675,7 +675,7 @@ class MapSpecStore:
         origin: str = "agent",
         actor: str = "mapspec_adapter",
         mutation_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """Component Lifecycle V3（Runtime V4 §18）：组件真删除。"""
         res = await self._apply(
             session_id,
@@ -698,7 +698,7 @@ class MapSpecStore:
         origin: str = "agent",
         actor: str = "mapspec_adapter",
         mutation_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """Component Lifecycle V3（§19）：复制多实例组件。"""
         res = await self._apply(
             session_id,
@@ -721,7 +721,7 @@ class MapSpecStore:
         origin: str = "agent",
         actor: str = "mapspec_adapter",
         mutation_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """Component Lifecycle V3（§19）：重绑定引用字段。"""
         res = await self._apply(
             session_id,
@@ -737,7 +737,7 @@ class MapSpecStore:
     async def checkpoint(
         self, session_id: str, checkpoint_id: Optional[str] = None,
         *, origin: str = "agent", actor: str = "mapspec_adapter",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         res = await self._apply(session_id, CheckpointIntent(checkpoint_id=checkpoint_id), origin=origin, actor=actor)
         return _with_evidence(res, {
             "success": not res.is_error,
@@ -749,7 +749,7 @@ class MapSpecStore:
     async def rollback(
         self, session_id: str, checkpoint_id: str,
         *, origin: str = "agent", actor: str = "mapspec_adapter",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         res = await self._apply(session_id, RollbackIntent(checkpoint_id=checkpoint_id), origin=origin, actor=actor)
         return _with_evidence(res, {
             "success": not res.is_error,

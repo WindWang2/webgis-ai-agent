@@ -270,8 +270,12 @@ def test_list_assets_scoped(db):
                      publish=True)
     rows_u1 = svc.list_assets(db, user_id="u1", org_id=1)
     assert len(rows_u1) == 1 and rows_u1[0]["asset_id"].startswith("asset.")
-    rows_admin = svc.list_assets(db, user_id="admin", org_id=None, role="admin")
-    assert len(rows_admin) == 2
+    # ac6b2c787：admin 是组织角色 —— org-1 admin 只见 org-1 资产（不跨租户）；
+    # org_id=None 的 admin 只见自建（两资产分属 u1/u2 → 0 条）。
+    rows_admin_org1 = svc.list_assets(db, user_id="admin", org_id=1, role="admin")
+    assert len(rows_admin_org1) == 1
+    rows_admin_no_org = svc.list_assets(db, user_id="admin", org_id=None, role="admin")
+    assert rows_admin_no_org == []
     rows_anon = svc.list_assets(db, user_id=None, org_id=None)
     assert rows_anon == []
 

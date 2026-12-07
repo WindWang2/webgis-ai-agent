@@ -1702,6 +1702,22 @@
   "snapshot_id": "string",
   "status": "string"
  },
+ "GET /api/v1/projects/{project_id}/usage-summary": {
+  "__model__": "ProjectUsageSummaryResponse",
+  "calls": "integer",
+  "cost_source": "string",
+  "cost_total_micro_usd": "integer|null",
+  "group_by": "string",
+  "groups": "array<UsageGroup>",
+  "notes": "object",
+  "pi_side_available_sessions": "integer",
+  "project_id": "string",
+  "sessions_counted": "integer",
+  "tokens_truncated": "boolean",
+  "totals": "UsageTotals",
+  "unattributed_calls": "integer",
+  "window_days": "integer"
+ },
  "GET /api/v1/projects/{project_id}/workflow-templates": {
   "__model__": "TemplateListResponse",
   "templates": "array<WorkflowTemplateView>"
@@ -2390,6 +2406,17 @@
   "status": "string",
   "success": "boolean"
  },
+ "POST /api/v1/atlas/jobs/preview-corridor": {
+  "__model__": "AtlasGridPreviewResponse",
+  "cols": "integer",
+  "coverage_ok": "boolean",
+  "disclosures": "array<unknown>",
+  "projection": "string",
+  "rows": "integer",
+  "scale": "integer",
+  "sheet_count": "integer",
+  "sheets": "array<unknown>"
+ },
  "POST /api/v1/atlas/jobs/preview-grid": {
   "__model__": "AtlasGridPreviewResponse",
   "cols": "integer",
@@ -2400,6 +2427,15 @@
   "scale": "integer",
   "sheet_count": "integer",
   "sheets": "array<unknown>"
+ },
+ "POST /api/v1/atlas/jobs/{job_id}/index-map": {
+  "__model__": "AtlasIndexMapResponse",
+  "filename": "string",
+  "fmt": "string",
+  "job_id": "string",
+  "lineage_recorded": "boolean",
+  "success": "boolean",
+  "url": "string"
  },
  "POST /api/v1/auth/login": {
   "__model__": "TokenResponse",
@@ -3313,7 +3349,7 @@
   "status": "string"
  },
  "POST /api/v1/data-import/batches/{batch_id}/preview": {
-  "__model__": "app__schemas__data_import_schema__PreviewResponse",
+  "__model__": "DataImportPreviewResponse",
   "batch_id": "string",
   "plan_version": "integer",
   "previews": "array<object>"
@@ -3418,7 +3454,7 @@
   "receipt": "ReceiptSummaryOut"
  },
  "POST /api/v1/data-preparation/plan/{plan_id}/preview": {
-  "__model__": "app__schemas__data_preparation_schema__PreviewResponse",
+  "__model__": "PreviewResponse",
   "degraded": "array<string>",
   "estimated_rows_after": "integer",
   "plan_id": "string",

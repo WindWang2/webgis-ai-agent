@@ -256,7 +256,7 @@ describe('viewCommands camera commands (V3 Promise<MapCommandResult> contract)',
     // A user grab mid-flyTo: the HandlerManager activates synchronously (a real
     // grab sets dragPan.isActive() BEFORE the dragstart DOM event dispatches).
     // The gesture flag is NOT set yet — dragstart lands the next frame.
-    map.dragPan = { isActive: () => true };
+    map.dragPan = { enable: vi.fn(), disable: vi.fn(), isEnabled: vi.fn(() => true), isActive: vi.fn(() => true) };
     // The grab stops the animation → interrupt moveend fires synchronously.
     map.stop();
 

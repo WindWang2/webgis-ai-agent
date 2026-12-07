@@ -23,7 +23,7 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         id="survey.frame_build", name="概率抽样框构建",
         category="survey_sampling",
         capabilities=["survey_sampling"],
-        input_artifact_types=["raster_object"],
+        input_artifact_types=["raster_surface"],
         output_artifact_type="stats_table",
         tool_candidates=["survey_frame_preview"],
         cpu_cost="medium", memory_cost="medium", io_cost="medium",
@@ -118,7 +118,7 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
             "非响应 missing-at-random 假设不可验证——只披露不宣称",
         ],
         crs_class="CRS_AGNOSTIC",
-        uncertainty_outputs=["se", "ci95"],
+        uncertainty_outputs=["scalar_uncertainty"],
         random_seed_policy="deterministic",
         numerical_tolerance="估计量与手算 oracle 一致；CI 覆盖模拟 95%±MC",
         scientific_status="VALIDATED",
@@ -129,7 +129,7 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         conformance_tests=[
             "tests/unit/survey_sampling/test_estimation_oracle.py::test_hand_computed_oracle",
             "tests/unit/survey_sampling/test_estimation_oracle.py::test_full_census_zero_variance",
-            "tests/unit/survey_sampling/test_estimation_oracle.py::test_ci_coverage_simulation",
+            "tests/unit/survey_sampling/test_coverage_simulation.py::test_ci_coverage_simulation",
         ],
     ),
 ]

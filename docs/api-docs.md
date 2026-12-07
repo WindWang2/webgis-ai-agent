@@ -1098,7 +1098,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 |---|---|---|---|
 | `POST` | `/api/v1/data-preparation/inspect` | Inspect | InspectResponse |
 | `POST` | `/api/v1/data-preparation/plan` | Create Plan | PlanResponse |
-| `POST` | `/api/v1/data-preparation/plan/{plan_id}/preview` | Preview Plan | app__schemas__data_preparation_schema__PreviewResponse |
+| `POST` | `/api/v1/data-preparation/plan/{plan_id}/preview` | Preview Plan | PreviewResponse |
 | `POST` | `/api/v1/data-preparation/plan/{plan_id}/execute` | Execute | ExecuteResponse |
 | `GET` | `/api/v1/data-preparation/plans` | Plans | PlanListResponse |
 | `DELETE` | `/api/v1/data-preparation/plan/{plan_id}` | Discard | DiscardPlanResponse |
@@ -1114,7 +1114,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/data-import/batches/{batch_id}` | Get Batch | BatchDetailResponse |
 | `DELETE` | `/api/v1/data-import/batches/{batch_id}` | Delete Batch | DeleteResponse |
 | `POST` | `/api/v1/data-import/batches/{batch_id}/plan` | Save Plan | PlanSaveResponse |
-| `POST` | `/api/v1/data-import/batches/{batch_id}/preview` | Preview | app__schemas__data_import_schema__PreviewResponse |
+| `POST` | `/api/v1/data-import/batches/{batch_id}/preview` | Preview | DataImportPreviewResponse |
 | `POST` | `/api/v1/data-import/batches/{batch_id}/commit` | Commit | CommitAcceptedResponse |
 | `POST` | `/api/v1/data-import/batches/{batch_id}/cancel` | Cancel | CancelResponse |
 | `GET` | `/api/v1/data-import/batches/{batch_id}/receipts` | Receipts | ReceiptsResponse |
@@ -1288,6 +1288,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/workspace/snapshots/{snapshot_id}/restore` | Restore Workspace Snapshot | WorkspaceSnapshotRestoreResponse |
 | `POST` | `/api/v1/projects/{project_id}/workspace/snapshots/{snapshot_id}/clone` | Clone Workspace Snapshot | WorkspaceSnapshotCloneResponse |
 | `GET` | `/api/v1/projects/{project_id}/workspace` | Describe Workspace | WorkspaceDescribeResponse |
+| `GET` | `/api/v1/projects/{project_id}/usage-summary` | 项目级用量汇总（按会话/模型/调用方） | ProjectUsageSummaryResponse |
 
 ### Workflow Templates
 
@@ -1872,6 +1873,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：925（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：926（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

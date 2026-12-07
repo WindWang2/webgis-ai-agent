@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable
 from typing import Any, Dict, List, Optional, cast
 
 from app.lib.harness.result_contracts import (
@@ -167,10 +168,10 @@ class Scenario:
 # ── fixture 注入缝（与生产 ref_resolver / cartography_state_reader 同签名）────
 
 
-def make_ref_resolver(refs: Dict[str, Any]):
+def make_ref_resolver(refs: Dict[str, Any]) -> Callable[[str, str], Awaitable[RefResolution]]:
     """场景级 ref 解析器：fixture 命中 → RESOLVED，未命中 → NOT_FOUND。"""
 
-    async def _resolve(session_id: str, ref_cursor: str):
+    async def _resolve(session_id: str, ref_cursor: str) -> RefResolution:
         if refs.get(ref_cursor) is None:
             return RefResolution(
                 ref=ref_cursor, session_id=session_id,
@@ -187,7 +188,7 @@ def make_ref_resolver(refs: Dict[str, Any]):
     return _resolve
 
 
-def make_cartography_reader(turn: TurnSpec):
+def make_cartography_reader(turn: TurnSpec) -> Callable[[str], Awaitable[dict]]:
     """生产 reader 契约的 fixture 版：返回 **session 状态 dict**
     （``{session_id, mapspec, map_state}``），harness 自行重算确定性评审
     （``evaluate_cartography_semantics``）与指纹收敛。fixture 缺席 →
@@ -196,7 +197,7 @@ def make_cartography_reader(turn: TurnSpec):
     spec_fixture = turn.cartography if isinstance(turn.cartography, dict) else {}
     fixture_mapspec = spec_fixture.get("mapspec")
 
-    async def _reader(session_id: str):
+    async def _reader(session_id: str) -> dict:
         return {
             "session_id": session_id,
             "mapspec": fixture_mapspec,
@@ -317,7 +318,7 @@ class _sandboxed_mutation_store:
         store_module.BASE_STORAGE_DIR = Path(self._tmp)
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc) -> bool:
         self._module.BASE_STORAGE_DIR = self._saved
         # 沙箱目录用完即清：只还原不删除会让每次 replay_mutations 泄漏一个
         # 含全部写入 mutation 的 /tmp 目录（CI/长驻进程无界累积）。
@@ -424,7 +425,7 @@ class _offline_judge_env:
         os.environ[_OFFLINE_SCREENSHOT_ENV] = _SCREENSHOT_FIXTURE_DEFAULT
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc) -> bool:
         import os
 
         judge, screenshot = self._saved
@@ -526,7 +527,7 @@ class OfflineReplayer:
 
     def __init__(self, *, seed: int = 0,
                  evaluator: Optional[HarnessEvaluator] = None,
-                 run_token: Optional[str] = None):
+                 run_token: Optional[str] = None) -> None:
         import uuid
 
         self.seed = seed
@@ -592,11 +593,11 @@ class OfflineReplayer:
         )
 
     @staticmethod
-    def _fixture_tool_registry(tool_registry: Dict[str, List[str]]):
+    def _fixture_tool_registry(tool_registry: Dict[str, List[str]]) -> object:
         """bind gate 的最小 registry stub（metadata(name) → capabilities）。"""
 
         class _StubRegistry:
-            def __init__(self, mapping: Dict[str, List[str]]):
+            def __init__(self, mapping: Dict[str, List[str]]) -> None:
                 self._mapping = mapping
 
             def metadata(self, name: str) -> Dict[str, Any]:

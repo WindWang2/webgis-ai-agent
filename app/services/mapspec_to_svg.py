@@ -540,7 +540,7 @@ def _resolve_paint_value(
     return val.get("value", fallback)
 
 
-def _source_geojson(src: Dict[str, Any]) -> Any:
+def _source_geojson(src: dict[str, object]) -> Any:
     """#714: the canonical writer (mapspec_source.store_data) emits
     ``inlineData`` / ``ref`` / ``url`` / ``dataPath`` — never ``data``. Read
     the canonical key first; keep the legacy ``data`` read for hand-built
@@ -572,7 +572,7 @@ from app.services.export_lineage import (  # noqa: E402
 #: 表格卡装配前高度估计（review P2-7：渲染几何同表，消除右下栈重叠估算差）。
 
 
-def _view_bearing(mapspec: Dict[str, Any]) -> float:
+def _view_bearing(mapspec: dict[str, object]) -> float:
     """MapSpec ``view.bearing``（度；缺席/非法 → 0，不虚构方位）。"""
     view = mapspec.get("view") if isinstance(mapspec, dict) else None
     if not isinstance(view, dict):
@@ -583,7 +583,7 @@ def _view_bearing(mapspec: Dict[str, Any]) -> float:
     return float(bearing)
 
 
-def _temporal_note(mapspec: Dict[str, Any]) -> str:
+def _temporal_note(mapspec: dict[str, object]) -> str:
     """GOAL 03 M6 时序注记（temporal 启用时当前帧标签；缺席 → 空）。"""
     temporal_cfg = mapspec.get("temporal") if isinstance(mapspec, dict) else None
     if not (isinstance(temporal_cfg, dict) and temporal_cfg.get("enabled")):
@@ -603,13 +603,13 @@ def _temporal_note(mapspec: Dict[str, Any]) -> str:
 
 
 def _render_authored_chrome(
-    mapspec: Dict[str, Any],
-    draw_plan: Dict[str, Any],
+    mapspec: dict[str, object],
+    draw_plan: dict[str, object],
     geo_bounds: List[float],
     canvas_w: float,
     canvas_h: float,
     project: Any,
-) -> Tuple[str, Dict[str, Any]]:
+) -> Tuple[str, dict[str, object]]:
     """G34 opt-in：把作者计划的毫米框/字体/文本行/图例排版真正画进 SVG。
 
     这是 WP11 的最终绘制消费面：``print_layout=None`` 时本函数完全不会被
@@ -712,13 +712,13 @@ def _render_authored_chrome(
 
 
 def _render_chrome_groups(
-    mapspec: Dict[str, Any],
+    mapspec: dict[str, object],
     geo_bounds: List[float],
     canvas_w: float,
     canvas_h: float,
     project: Any,
     draw_plan: Any = None,
-) -> Tuple[str, Dict[str, Any]]:
+) -> Tuple[str, dict[str, object]]:
     """W7：canonical scene 组件 → publication 整饰 SVG 组（include_chrome）。
 
     版面 = academic print 布局：title/subtitle 顶部（top-center 居中），
@@ -869,7 +869,7 @@ def _render_chrome_groups(
                 parts.append(fragment)
                 _mark_rendered("inset_map")
         except (ValueError, TypeError, OverflowError):
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     # 署名（左下）
     attr = _first_of_type("attribution")
@@ -1233,7 +1233,7 @@ def _render_chrome_groups(
 
 
 def _flow_direction_anchors(
-    geom: Dict[str, Any],
+    geom: dict[str, object],
     project: Any,
     spacing: float,
 ) -> List[Tuple[float, float, float]]:
@@ -1380,7 +1380,7 @@ def _diagram_disclosure_detail(code: str, message: str) -> str:
 
 
 def _render_diagram_symbol_layer_svg(
-    block: Dict[str, Any],
+    block: dict[str, object],
     features: List[Any],
     project: Any,
     dpi_scale: float,
@@ -1473,7 +1473,7 @@ def _render_diagram_symbol_layer_svg(
             layer_id=layer_id,
         )
 
-    geo_by_fid: Dict[str, Dict[str, Any]] = {}
+    geo_by_fid: Dict[str, dict[str, object]] = {}
     for fid, geometry in zip(qualified["glyph_feature_ids"], geometries):
         geo_by_fid[str(fid)] = geometry
 
@@ -1525,7 +1525,7 @@ def _render_diagram_symbol_layer_svg(
                         f'stroke="#475569" stroke-width="{_fmt_num(dpi_scale)}" />'
                     )
                 except (TypeError, ValueError):
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
         g_kind = str(geometry.get("kind"))
         if g_kind in ("composition_pie", "composition_donut"):
@@ -1619,7 +1619,7 @@ def _render_diagram_symbol_layer_svg(
 
 
 def compile_mapspec_to_svg(
-    mapspec: Dict[str, Any],
+    mapspec: dict[str, object],
     target_dpi: int = 300,
     width: int = 1200,
     height: int = 800,
@@ -1633,7 +1633,7 @@ def compile_mapspec_to_svg(
 
 
 def compile_mapspec_to_svg_detailed(
-    mapspec: Dict[str, Any],
+    mapspec: dict[str, object],
     target_dpi: int = 300,
     width: int = 1200,
     height: int = 800,
@@ -1687,7 +1687,7 @@ def compile_mapspec_to_svg_detailed(
     _labels_budget = min(max(0, _labels_budget), _MAX_LABELS_PER_EXPORT)
     timeout_s = timeout_ms_val / 1000.0
     start_mono = _time.monotonic()
-    diagnostics: List[Dict[str, Any]] = []
+    diagnostics: List[dict[str, object]] = []
     # 方向 5（C6）：导出 = 固定 zoom 的一次裁决（spec.view.zoom authored；
     # 前端孪生 options.zoom??view.zoom 同口径 —— 缺省 8）。
     _export_zoom = export_zoom_of_mapspec(mapspec if isinstance(mapspec, dict) else {})
@@ -1717,7 +1717,7 @@ def compile_mapspec_to_svg_detailed(
     _authoring_seen_fids: Dict[str, set] = {}  # layer_id → 命中覆写的 fid 集
     _segment_obstacle_groups: List[List[_ObstacleBox]] = []  # 图层级（绘制序）
     _circle_obstacles_v1: List[_ObstacleBox] = []
-    label_requests: List[Dict[str, Any]] = []
+    label_requests: List[dict[str, object]] = []
     # W2.1（ADR-0283 D3）：点符号图元障碍盒（circle 层；AABB，中心即锚点，
     # 边长 = 2×(radius + stroke/2)）。每层采样前 _MAX_OBSTACLES_PER_LAYER
     # 个点（资源包络，与求解侧 MAX_OBSTACLES_PER_SOLVE 同值）；求解器侧
@@ -1727,10 +1727,10 @@ def compile_mapspec_to_svg_detailed(
     # candidates must avoid visible ink; exhaustion is disclosed suppression.
     glyph_obstacles: List[Tuple[float, float, float, float]] = []
     # G26：数值栅格嵌入回执（绑定在场时逐层填充；见 _embed_numeric_raster_window）
-    raster_placements: List[Dict[str, Any]] = []
+    raster_placements: List[dict[str, object]] = []
 
     # ── G40：规范化符号资产消费面（纯函数；缺 digest 诚实披露不伪装）──
-    _symasset_docs: Dict[str, Any] = {}
+    _symasset_docs: dict[str, object] = {}
     if isinstance(symbol_assets, dict) and symbol_assets:
         from app.lib.cartography.symbol_asset import SymbolAssetDocument
         for _sa_digest, _sa_doc in symbol_assets.items():
@@ -1741,7 +1741,7 @@ def compile_mapspec_to_svg_detailed(
                     _symasset_docs[str(_sa_digest)] = \
                         SymbolAssetDocument.model_validate(_sa_doc)
                 except Exception:  # noqa: BLE001 - 损坏文档不进绘制面
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     _symasset_defs: Dict[str, str] = {}       # defs_id → 片段（去重，S25）
     _symasset_def_seq = 0                     # defs 硬帽内单调命名
     _MAX_SYMASSET_DEFS = 128
@@ -1752,7 +1752,7 @@ def compile_mapspec_to_svg_detailed(
             return doc
         return None
 
-    def _symasset_defs_id(doc: Any, params: Dict[str, Any]) -> Optional[str]:
+    def _symasset_defs_id(doc: Any, params: dict[str, object]) -> Optional[str]:
         """点符号 defs 注册（同 digest+params 去重；超帽 None=不画+诊断）。"""
         nonlocal _symasset_def_seq
         from app.lib.cartography.symbol_asset import params_digest as _pd
@@ -1768,7 +1768,7 @@ def compile_mapspec_to_svg_detailed(
         _symasset_def_seq += 1
         return defs_id
 
-    def _symasset_pattern_id(doc: Any, params: Dict[str, Any]) -> Optional[str]:
+    def _symasset_pattern_id(doc: Any, params: dict[str, object]) -> Optional[str]:
         """面纹理 pattern 注册（同 digest+params 去重；超帽 None=不画+诊断）。"""
         nonlocal _symasset_def_seq
         from app.lib.cartography.symbol_asset import params_digest as _pd
@@ -1784,8 +1784,8 @@ def compile_mapspec_to_svg_detailed(
         return pat_id
 
     def _symasset_for_feature(
-        binding: Dict[str, Any], props: Dict[str, Any],
-    ) -> Optional[Tuple[Any, Dict[str, Any]]]:
+        binding: dict[str, object], props: dict[str, object],
+    ) -> Optional[Tuple[Any, dict[str, object]]]:
         """要素级绑定解析（类别映射 typed 匹配；S02 不字符串化并类）。
 
         返回 (doc, params)；不可解析（缺 digest/类别不匹配且无 other）时
@@ -1954,13 +1954,13 @@ def compile_mapspec_to_svg_detailed(
                 if all(_math.isfinite(v) for v in _b) and _b[2] > _b[0] and _b[3] > _b[1]:
                     min_x, min_y, max_x, max_y = _b[0], _b[1], _b[2], _b[3]
             except (ValueError, TypeError, OverflowError):
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
         geo_bounds = [min_x, min_y, max_x, max_y]
 
         # ── G34 opt-in：作者计划 → 真实绘制计划（仅此处建立一次）──────
-        _g34_draw: Optional[Dict[str, Any]] = None
-        _g34_map: Optional[Dict[str, Any]] = None
+        _g34_draw: Optional[dict[str, object]] = None
+        _g34_map: Optional[dict[str, object]] = None
         if isinstance(print_layout, dict) and print_layout:
             from app.lib.cartography.print_layout_schema import parse_print_layout
             from app.services.print_layout_authoring.compile import (
@@ -2076,8 +2076,8 @@ def compile_mapspec_to_svg_detailed(
         _clip_x1 = (_clip_x0 + float(_g34_clip["width"])) if _g34_clip else float(scaled_width)
         _clip_y1 = (_clip_y0 + float(_g34_clip["height"])) if _g34_clip else float(scaled_height)
 
-        def _embed_numeric_raster_window(layer: Dict[str, Any],
-                                         binding: Dict[str, Any],
+        def _embed_numeric_raster_window(layer: dict[str, object],
+                                         binding: dict[str, object],
                                          opacity_attr: str) -> str:
             import base64 as _b64
             from app.services.raster_authoring.publication_window import (
@@ -2276,7 +2276,7 @@ def compile_mapspec_to_svg_detailed(
                 # G16：本层 authoring 覆写索引（featureId → override dict）
                 # + 源 content_revision（stale 判定）。无 authoring → 空。
                 _label_cfg_map = layer.get("label")
-                _authoring_by_fid: Dict[str, Dict[str, Any]] = {}
+                _authoring_by_fid: Dict[str, dict[str, object]] = {}
                 if isinstance(_label_cfg_map, dict):
                     _authoring_cfg = _label_cfg_map.get("authoring")
                     if isinstance(_authoring_cfg, dict):
@@ -2319,7 +2319,7 @@ def compile_mapspec_to_svg_detailed(
                 # 前端孪生语料）。
                 if _layer_type == "hillshade":
                     _hs_binding = None
-                    _hs_sentinel: Optional[Dict[str, Any]] = None
+                    _hs_sentinel: Optional[dict[str, object]] = None
                     if isinstance(raster_bindings, dict):
                         _hs_candidate = raster_bindings.get(str(_lid or ""))
                         if isinstance(_hs_candidate, dict):
@@ -2904,7 +2904,7 @@ def compile_mapspec_to_svg_detailed(
                                                 p_min_y = min(p_min_y, yv)
                                                 p_max_y = max(p_max_y, yv)
                                         except (ValueError, TypeError, OverflowError):
-                                            pass
+                                            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                                     elif isinstance(c, list):
                                         for sub in c:
                                             extract_poly_pts(sub)
@@ -2932,7 +2932,7 @@ def compile_mapspec_to_svg_detailed(
                                     x = _fmt_num(float(x) + float(_ov_off["dx"]) * base_size * dpi_scale)
                                     y = _fmt_num(float(y) + float(_ov_off["dy"]) * base_size * dpi_scale)
                                 except (KeyError, TypeError, ValueError):
-                                    pass
+                                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                             font_size = _fmt_num(base_size * dpi_scale)
                             letter_spacing = _fmt_num(_safe_float(
                                 layout.get("text-letter-spacing") or 0.0, 0.0
@@ -3126,7 +3126,7 @@ def compile_mapspec_to_svg_detailed(
                                             _ax += float(_ov_off_all["dx"]) * base_size * dpi_scale
                                             _ay += float(_ov_off_all["dy"]) * base_size * dpi_scale
                                         except (KeyError, TypeError, ValueError):
-                                            pass
+                                            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                                     label_requests.append({
                                         "id": f"lbl{len(label_requests)}{_id_suffix}-{_lid}-{_fmt_num(coord[0])}-{_fmt_num(coord[1])}",
                                         "text": _coll_text,
@@ -3563,7 +3563,7 @@ def compile_mapspec_to_svg_detailed(
                 )
 
         chrome_group = ""
-        chrome_coverage: Dict[str, Any] = {"rendered": [], "omitted": [], "diagnostics": []}
+        chrome_coverage: dict[str, object] = {"rendered": [], "omitted": [], "diagnostics": []}
         a11y_role_attr = ""
         a11y_title_elems = ""
         if include_chrome:

@@ -40,8 +40,8 @@ def _frame_id_slug(prefix: str, value: Any) -> str:
     return f"{prefix}-{slug}"[:64]
 
 
-def _refusal(code: str, message: str, **extra: Any) -> Dict[str, Any]:
-    out: Dict[str, Any] = {"status": "refused", "code": code, "message": message}
+def _refusal(code: str, message: str, **extra: Any) -> dict[str, object]:
+    out: dict[str, object] = {"status": "refused", "code": code, "message": message}
     out.update(extra)
     return out
 
@@ -68,7 +68,7 @@ async def _resolve_ref_fc(session_id: str, ref_id: str) -> Tuple[str, Dict, Opti
     return resolved, descriptor or {}, _extract_fc(res.data)
 
 
-async def _committed_spec(session_id: str) -> Dict[str, Any]:
+async def _committed_spec(session_id: str) -> dict[str, object]:
     from app.services.mapspec.lifecycle_engine import mapspec_lifecycle_engine
 
     spec = await mapspec_lifecycle_engine.store.get_mapspec(session_id)
@@ -91,7 +91,7 @@ async def _apply(
     )
 
 
-def _write_refusal(result: Any, *, step: str) -> Optional[Dict[str, Any]]:
+def _write_refusal(result: Any, *, step: str) -> Optional[dict[str, object]]:
     """写入结果 → typed refusal（is_error 或 superseded —— review R2-A：
     CAS 过期的 superseded 回执 is_error=False 但什么都没写，绝不能当
     成功上报（否则出现「回执 ok 而产品缺席」的空壳成功）。"""
@@ -111,7 +111,7 @@ def _write_refusal(result: Any, *, step: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _fc_bbox(fc: Dict[str, Any]) -> Optional[List[float]]:
+def _fc_bbox(fc: dict[str, object]) -> Optional[List[float]]:
     """FeatureCollection → WSEN bbox（坐标面有界遍历；非有限值跳过）。"""
     import math
 
@@ -149,7 +149,7 @@ def _pad_bbox(bbox: List[float]) -> List[float]:
     return [bbox[0] - pad_lng, bbox[1] - pad_lat, bbox[2] + pad_lng, bbox[3] + pad_lat]
 
 
-def _finite_field_values(fc: Dict[str, Any], field: str) -> List[float]:
+def _finite_field_values(fc: dict[str, object], field: str) -> List[float]:
     out: List[float] = []
     for f in (fc.get("features") or []):
         if not isinstance(f, dict):
@@ -166,7 +166,7 @@ def _finite_field_values(fc: Dict[str, Any], field: str) -> List[float]:
     return out
 
 
-def _filter_fc_where(fc: Dict[str, Any], where: Dict[str, Any]) -> Dict[str, Any]:
+def _filter_fc_where(fc: dict[str, object], where: dict[str, object]) -> dict[str, object]:
     """FC 按 where AST 过滤（evaluate_where 同词表）。"""
     from app.services.feature_pages import evaluate_where
 
@@ -181,7 +181,7 @@ def _filter_fc_where(fc: Dict[str, Any], where: Dict[str, Any]) -> Dict[str, Any
 
 
 def plan_from_data(
-    fc: Dict[str, Any],
+    fc: dict[str, object],
     *,
     product_kind: str,
     layer_id: str,
@@ -194,7 +194,7 @@ def plan_from_data(
     extents: Optional[Sequence[Sequence[float]]] = None,
     frames_limit: int = MAX_PLAN_FRAMES,
     title: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """纯函数：FeatureCollection + 参数 → 帧计划（无 IO、无写入）。
 
     返回 ``{"ok": True, "frames": [...], "disclosures": [...], "grid": {...}}``
@@ -207,7 +207,7 @@ def plan_from_data(
             f"frames_limit 必须在 2..{MAX_PLAN_FRAMES}（资源有界声明）",
         )
     disclosures: List[str] = []
-    frames: List[Dict[str, Any]] = []
+    frames: List[dict[str, object]] = []
 
     if product_kind == "time_series":
         from app.services.gis_harness.temporal_products.frames import detect_time_binding
@@ -436,7 +436,7 @@ async def bind_frame_product(
     denominator: Optional[str] = None,
     expected_revision: Optional[int] = None,
     force: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """ref + 参数 → 计划 → 帧登记 + 产品契约 + 共享分级（CAS 写入）。
 
     成功回执 refs-only：产品摘要 + 逐帧绑定 + 共享分级状态；失败 typed
@@ -495,8 +495,8 @@ async def bind_frame_product(
     want_shared = shared
     if want_shared is None:
         want_shared = product_kind in ("time_series", "category_compare")
-    shared_cfg: Optional[Dict[str, Any]] = None
-    shared_refusal: Optional[Dict[str, Any]] = None
+    shared_cfg: Optional[dict[str, object]] = None
+    shared_refusal: Optional[dict[str, object]] = None
     shared_field = field or plan.get("field")
     if want_shared and shared_field:
         from app.services.gis_harness.frame_products.shared_expression import (
@@ -535,9 +535,9 @@ async def bind_frame_product(
         and str(f.get("id")) not in {fr["frame_id"] for fr in plan["frames"]}
     ]
     default_extent = plan.get("default_extent")
-    new_frames: List[Dict[str, Any]] = []
+    new_frames: List[dict[str, object]] = []
     for f in plan["frames"]:
-        entry: Dict[str, Any] = {
+        entry: dict[str, object] = {
             "id": f["frame_id"],
             "title": f["title"],
             "enabled": True,
@@ -557,14 +557,14 @@ async def bind_frame_product(
         return frames_refusal
 
     # 产品契约。
-    product_frames: List[Dict[str, Any]] = []
+    product_frames: List[dict[str, object]] = []
     for f in plan["frames"]:
-        slot: Dict[str, Any] = {
+        slot: dict[str, object] = {
             "frame_id": f["frame_id"],
             "title": f["title"],
             "legend": "shared" if want_shared else "independent",
         }
-        data: Dict[str, Any] = {
+        data: dict[str, object] = {
             "ref": resolved,
             "layer_id": layer_id,
         }
@@ -580,7 +580,7 @@ async def bind_frame_product(
         slot["data"] = data
         product_frames.append(slot)
 
-    config: Dict[str, Any] = {
+    config: dict[str, object] = {
         "schema_version": "frame_product.v1",
         "enabled": True,
         "product_kind": product_kind,
@@ -626,15 +626,15 @@ async def bind_frame_product(
     )
 
 
-def _setlayout_frames_intent(frames: List[Dict[str, Any]]):
+def _setlayout_frames_intent(frames: List[dict[str, object]]):
     from app.services.mapspec.intents import SetLayoutIntent
 
     return SetLayoutIntent(frames=frames)
 
 
 def _set_frame_product_intent(
-    *, config: Optional[Dict[str, Any]] = None,
-    patch: Optional[Dict[str, Any]] = None,
+    *, config: Optional[dict[str, object]] = None,
+    patch: Optional[dict[str, object]] = None,
     remove: bool = False,
 ):
     from app.services.mapspec.intents import SetFrameProductIntent
@@ -646,13 +646,13 @@ def _product_summary(
     session_id: str,
     revision: Optional[int],
     *,
-    plan: Optional[Dict[str, Any]] = None,
-    shared_cfg: Optional[Dict[str, Any]] = None,
-    shared_refusal: Optional[Dict[str, Any]] = None,
+    plan: Optional[dict[str, object]] = None,
+    shared_cfg: Optional[dict[str, object]] = None,
+    shared_refusal: Optional[dict[str, object]] = None,
     layer_id: str = "",
     ref: str = "",
-) -> Dict[str, Any]:
-    out: Dict[str, Any] = {"status": "ok", "session_id": session_id}
+) -> dict[str, object]:
+    out: dict[str, object] = {"status": "ok", "session_id": session_id}
     if revision is not None:
         out["mutation_revision"] = revision
     if layer_id:
@@ -679,10 +679,10 @@ def _product_summary(
 
 async def update_frame_product(
     session_id: str,
-    patch: Dict[str, Any],
+    patch: dict[str, object],
     *,
     expected_revision: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """增量控制（键级 patch：active_frame/frames/grid/shared_expression/…）。"""
     if not isinstance(patch, dict) or not patch:
         return _refusal("patch_empty", "patch 不能为空")
@@ -693,7 +693,7 @@ async def update_frame_product(
     refusal = _write_refusal(result, step="update")
     if refusal is not None:
         return refusal
-    out: Dict[str, Any] = {"status": "ok"}
+    out: dict[str, object] = {"status": "ok"}
     if getattr(result, "mutation_revision", None) is not None:
         out["mutation_revision"] = result.mutation_revision
     return out
@@ -701,7 +701,7 @@ async def update_frame_product(
 
 async def unbind_frame_product(
     session_id: str, *, expected_revision: Optional[int] = None
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """解绑产品语义（layout.frames 画幅登记保留 —— 身份不随产品消失）。"""
     result = await _apply(
         session_id, _set_frame_product_intent(remove=True),
@@ -721,7 +721,7 @@ async def unbind_frame_product(
     }
 
 
-async def frame_product_status(session_id: str) -> Dict[str, Any]:
+async def frame_product_status(session_id: str) -> dict[str, object]:
     """refs-only 产品状态摘要（逐帧绑定/共享分级/资格，无要素载荷）。"""
     spec = await _committed_spec(session_id)
     product = spec.get("frame_product")
@@ -731,12 +731,12 @@ async def frame_product_status(session_id: str) -> Dict[str, Any]:
         resolve_frame_document,
     )
 
-    frames_out: List[Dict[str, Any]] = []
+    frames_out: List[dict[str, object]] = []
     for slot in (product.get("frames") or []):
         if not isinstance(slot, dict):
             continue
         fid = str(slot.get("frame_id") or "")
-        entry: Dict[str, Any] = {"frame_id": fid, "title": slot.get("title")}
+        entry: dict[str, object] = {"frame_id": fid, "title": slot.get("title")}
         data = slot.get("data") if isinstance(slot.get("data"), dict) else {}
         if data:
             entry["binding"] = {
@@ -786,7 +786,7 @@ async def frame_product_status(session_id: str) -> Dict[str, Any]:
         verify_frame_product,
     )
 
-    observed: Dict[str, Dict[str, Any]] = {}
+    observed: Dict[str, dict[str, object]] = {}
     current_mutation_revision: Optional[int] = None
     try:
         from app.services.session_data import session_data_manager
@@ -811,7 +811,7 @@ async def frame_product_status(session_id: str) -> Dict[str, Any]:
                     if isinstance(stamped_revision, int)
                     else row.get("mapspec_revision")
                 )
-                entry: Dict[str, Any] = {
+                entry: dict[str, object] = {
                     "revision": revision if isinstance(revision, int) else -1,
                     "mode": mode,
                 }

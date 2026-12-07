@@ -19,7 +19,10 @@ const rmg = vi.hoisted(() => ({
 
 vi.mock('react-map-gl/maplibre', () => {
   const React = require('react');
-  const MapMock = React.forwardRef(function MapMock(props: any, ref: any) {
+  const MapMock = React.forwardRef(function MapMock(
+    props: Record<string, unknown> & { onLoad?: () => void },
+    ref: React.Ref<{ getMap: () => unknown }>,
+  ) {
     React.useImperativeHandle(ref, () => ({ getMap: () => rmg.map }), []);
     React.useEffect(() => {
       rmg.mapMounts += 1;
@@ -53,7 +56,7 @@ function mount() {
   const utils = render(
     <FrameViewport
        
-      ref={(h: any) => { handleRef.current = h; }}
+      ref={(h: FrameViewportHandle | null) => { handleRef.current = h; }}
       frameId="fp-1"
       effectiveSpec={spec}
       onMountedFact={onMountedFact}
@@ -144,7 +147,7 @@ describe('FrameViewport 生命周期（P4）', () => {
     const handleRef: { current: FrameViewportHandle | null } = { current: null };
     render(
       <FrameViewport
-        ref={(h: any) => { handleRef.current = h; }}
+        ref={(h: FrameViewportHandle | null) => { handleRef.current = h; }}
         frameId="fp-1"
         effectiveSpec={spec}
         onMountedFact={vi.fn()}

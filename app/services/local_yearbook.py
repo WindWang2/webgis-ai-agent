@@ -145,7 +145,7 @@ def _jsonable(v: Any) -> Any:
 class DistrictIndex:
     """district.shp 名称索引：最长前缀匹配、县↔区 改名别名、多省消歧。"""
 
-    def __init__(self, gdf: pd.DataFrame):
+    def __init__(self, gdf: pd.DataFrame) -> None:
         df = pd.DataFrame({
             "dt_name": gdf["dt_name"].astype(str),
             "dt_adcode": gdf["dt_adcode"].astype(str).str.zfill(6),

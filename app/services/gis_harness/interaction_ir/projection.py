@@ -60,14 +60,14 @@ _OVERRIDE_FIELDS = {
 }
 
 
-def _payload_view(record: Dict[str, Any]) -> Dict[str, Any]:
+def _payload_view(record: dict[str, object]) -> dict[str, object]:
     payload = record.get("payload")
     return payload if isinstance(payload, dict) else {}
 
 
-def _mutation_link(record: Dict[str, Any]) -> Dict[str, Any]:
+def _mutation_link(record: dict[str, object]) -> dict[str, object]:
     """causality 链视图（Agent 问"为什么保留这个图层"的证据入口）。"""
-    link: Dict[str, Any] = {}
+    link: dict[str, object] = {}
     if record.get("client_mutation_id"):
         link["client_mutation_id"] = record["client_mutation_id"]
         link["mutation_verified"] = bool(record.get("mutation_verified"))
@@ -83,20 +83,20 @@ def _mutation_link(record: Dict[str, Any]) -> Dict[str, Any]:
     return link
 
 
-def project_interaction_snapshot(ledger_events: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+def project_interaction_snapshot(ledger_events: Iterable[dict[str, object]]) -> dict[str, object]:
     """ledger 记录 → 有界语义快照（纯函数，server_seq 顺序输入）。"""
     events = [rec for rec in ledger_events if isinstance(rec, dict)]
 
-    viewport: Optional[Dict[str, Any]] = None
-    selection: Optional[Dict[str, Any]] = None
-    active_aoi: Optional[Dict[str, Any]] = None
+    viewport: Optional[dict[str, object]] = None
+    selection: Optional[dict[str, object]] = None
+    active_aoi: Optional[dict[str, object]] = None
     last_aoi_kind: Optional[str] = None
     # ADR-0285 D2：图表类别选择 / 时间窗 settle 的语义面（最新事实）。
     chart_selection: Optional[ChartSelectionView] = None
     temporal_window: Optional[TemporalWindowView] = None
-    overrides: Dict[str, Dict[str, Any]] = {}
+    overrides: Dict[str, dict[str, object]] = {}
     override_order: List[str] = []
-    attempted: List[Dict[str, Any]] = []
+    attempted: List[dict[str, object]] = []
 
     for record in events:
         kind = str(record.get("kind") or "")
@@ -181,7 +181,7 @@ def project_interaction_snapshot(ledger_events: Iterable[Dict[str, Any]]) -> Dic
         override_order = override_order[-MAX_OVERRIDES:]
 
     recent = _recent_interactions(events)
-    snapshot: Dict[str, Any] = {
+    snapshot: dict[str, object] = {
         "schema_version": SCHEMA_VERSION,
         "viewport": viewport,
         "selection": selection,
@@ -194,7 +194,7 @@ def project_interaction_snapshot(ledger_events: Iterable[Dict[str, Any]]) -> Dic
         "recent_interactions": recent,
         "event_count": len(events),
     }
-    omitted: List[Dict[str, Any]] = []
+    omitted: List[dict[str, object]] = []
     if omitted_override:
         omitted.append({"reason": "override_cap", "count": omitted_override})
     if len(attempted) > MAX_ATTEMPTED:
@@ -205,7 +205,7 @@ def project_interaction_snapshot(ledger_events: Iterable[Dict[str, Any]]) -> Dic
     return snapshot
 
 
-def _viewport_view(record: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+def _viewport_view(record: dict[str, object], payload: dict[str, object]) -> dict[str, object]:
     view: dict[str, object] = {key: payload[key] for key in ("center", "zoom", "bearing", "pitch", "bounds")
             if key in payload}
     # GOAL-20261128-04 additive：provenance 三分透传（缺席=user 兼容语义）
@@ -224,7 +224,7 @@ def _viewport_view(record: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str,
     return view
 
 
-def _selection_view(record: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+def _selection_view(record: dict[str, object], payload: dict[str, object]) -> dict[str, object]:
     view: dict[str, object] = {key: payload[key] for key in (
         "layer_id", "feature_id", "field_names", "geometry_digest", "dataset_ref",
         "selected_ids", "id_field",
@@ -238,7 +238,7 @@ def _selection_view(record: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
     return view
 
 
-def _aoi_view(record: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+def _aoi_view(record: dict[str, object], payload: dict[str, object]) -> dict[str, object]:
     view: dict[str, object] = {key: payload[key] for key in ("geometry_type", "vertex_count", "geometry_digest")
             if key in payload}
     view["source"] = {
@@ -293,14 +293,14 @@ def _temporal_window_view(record: Mapping[str, object], payload: Mapping[str, ob
     return view
 
 
-def _recent_interactions(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _recent_interactions(events: List[dict[str, object]]) -> List[dict[str, object]]:
     """最近有意义交互（新 → 旧输出）。
 
     合并语义：窗口内同 kind 的 ``replace_pending`` 类（viewport/temporal）
     只保留最新一条 —— 500 次 pan/zoom 风暴投影为 1 条 settled 事实
     （ADR-0227 I 场景）。
     """
-    recent: List[Dict[str, Any]] = []
+    recent: List[dict[str, object]] = []
     seen_coalesced: set = set()
     omitted_recent = 0
     for record in reversed(events):
@@ -310,7 +310,7 @@ def _recent_interactions(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 omitted_recent += 1
                 continue
             seen_coalesced.add(kind)
-        entry: Dict[str, Any] = {"kind": kind}
+        entry: dict[str, object] = {"kind": kind}
         payload = _payload_view(record)
         if payload.get("layer_id") is not None:
             entry["layer_id"] = payload["layer_id"]
@@ -333,13 +333,13 @@ def _recent_interactions(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return recent
 
 
-def _token_estimate(snapshot: Dict[str, Any]) -> int:
+def _token_estimate(snapshot: dict[str, object]) -> int:
     import json
 
     return max(1, len(json.dumps(snapshot, ensure_ascii=False, sort_keys=True)) // 4)
 
 
-def interaction_snapshot_from_map_state(map_state: Dict[str, Any]) -> Dict[str, Any]:
+def interaction_snapshot_from_map_state(map_state: dict[str, object]) -> dict[str, object]:
     """map_state → 投影（compile_integration / GET 投影端点共用读面）。"""
     ledger = map_state.get("_interaction_ir_ledger")
     events = list(ledger) if isinstance(ledger, list) else []
@@ -350,7 +350,7 @@ def interaction_snapshot_from_map_state(map_state: Dict[str, Any]) -> Dict[str, 
     return snapshot
 
 
-async def interaction_snapshot_via_store(store: Any, session_id: str) -> Dict[str, Any]:
+async def interaction_snapshot_via_store(store: Any, session_id: str) -> dict[str, object]:
     """定向读（#1064 纪律）：只为投影读 ledger/meta 两键，不物化全量 map_state
     （重会话 mapspec 可达 MiB 级）。读失败 → 空投影（只读面 fail-open）。"""
     get_field = getattr(store, "get_state_field", None)

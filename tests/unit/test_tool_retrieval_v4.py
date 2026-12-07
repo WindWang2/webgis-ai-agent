@@ -180,7 +180,10 @@ def test_rerank_phase_fit_moves_preferred_tool_up(registry, _v4_on):
     # k_max=64（投影钳位上限）：工具面持续扩容（tier-2 已 541 工具）后
     # planning 阶段的 generate_chart 序位已跌至 ~48，相对序断言需要它在
     # 两个相位都入榜；2026-11-19 实测 assembly=20 / planning=48。
-    ctx_kw = dict(user_message="导出地图产品 输出图件", k_max=64)
+    # tier-2 池扩容（541→630+）后原探针消息使 generate_chart 在 planning 相位
+    # 跌出 top-64（_MAX_K_MAX=64 硬钳位）——按本文件「随扩容维护探针」先例
+    # 换定向探针消息，三断言（在榜/phase_preferred/相对序）保持全强度。
+    ctx_kw = dict(user_message="导出地图产品 生成图表", k_max=64)
     sel_assembly = _select(registry, **ctx_kw, workflow_stage="assembly")
     sel_planning = _select(registry, **ctx_kw, workflow_stage="planning")
     assert "generate_chart" in sel_assembly.names

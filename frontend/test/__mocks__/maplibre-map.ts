@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import type { Mock } from 'vitest';
 
 /**
  * Shared MapLibre mock factory (Harness–Map Interaction V3, design §6/§9).
@@ -57,7 +58,7 @@ export interface MockMapCallLog {
   triggerRepaint: number[];
   addSource: Array<{ id: string; def: unknown }>;
   removeSource: string[];
-  addLayer: Array<{ def: Record<string, unknown>; beforeId?: string | null }>;
+  addLayer: Array<{ def: MockLayerDef; beforeId?: string | null }>;
   removeLayer: string[];
   moveLayer: Array<{ id: string; beforeId?: string | null }>;
   setFilter: Array<{ layerId: string; filter: unknown }>;
@@ -89,6 +90,32 @@ export interface MakeMockMaplibreMapOptions {
    *  center ± 0.1°, so the default viewport yields [116.3, 39.8, 116.5, 40.0]. */
   bounds?: [number, number, number, number];
 }
+
+/** Mock 内部存的高开放度对象（source/layer 定义、相机参数、事件载荷）。
+ *  统一用「具名字段 + 未知值索引签名」的 type alias：比 `any` 严（读出的
+ *  任意属性是 unknown，不得隐式当 any 用），又保留开放形状的诚实性。 */
+export type MockOpenRecord = Record<string, unknown>;
+
+export type MockSourceDef = {
+  /** 工厂 addSource 后总是附带；测试直接写 `_sources` 时可省。 */
+  setData?: (data: unknown) => void;
+} & MockOpenRecord;
+
+export type MockLayerDef = {
+  id: string;
+  filter?: unknown;
+  layout?: MockOpenRecord;
+  paint?: MockOpenRecord;
+} & MockOpenRecord;
+
+export type MockCameraOpts = {
+  center?: [number, number];
+  zoom?: number;
+  bearing?: number;
+  pitch?: number;
+} & MockOpenRecord;
+
+export type MockMapEventHandler = (...args: unknown[]) => void;
 
 /** Minimal 2D-context stub (mirrors test/setup.ts) so drawing-heavy paths
  *  (exporter composition) can run without a real GL/2D context. */
@@ -135,7 +162,101 @@ function makeCanvasLike() {
   };
 }
 
-export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}) {
+/** mock 地图的结构接口：既是工厂字面量的显式类型（消灭 `const map: any` 的
+ *  循环推断退路），也是 `MockMaplibreMap` 的真实返回类型 —— 消费侧测试因此
+ *  拿到精确的 `_calls`/`_layers` 形状与上下文类型。方法一律 `Mock<…>`：保留
+ *  vi.fn 的 `.mock*` 断言/覆写面（此前 any 掩盖了这些用法），同时参数/返回
+ *  受类型约束。`addImage` 等自引用返回在接口里合法。 */
+export interface MockMaplibreMapShape {
+  style: { _loaded: boolean };
+  getCenter: Mock<() => { lng: number; lat: number }>;
+  getZoom: Mock<() => number>;
+  getBearing: Mock<() => number>;
+  getPitch: Mock<() => number>;
+  getStyle: Mock<() => { sources: Record<string, MockSourceDef>; layers: MockLayerDef[] }>;
+  setStyle: Mock<(style: unknown, options?: Record<string, unknown>) => void>;
+  getSource: Mock<(id: string) => MockSourceDef | null>;
+  getLayer: Mock<(id: string) => MockLayerDef | null>;
+  addSource: Mock<(id: string, def: MockOpenRecord) => void>;
+  removeSource: Mock<(id: string) => void>;
+  addLayer: Mock<(def: MockLayerDef, beforeId?: string | null) => void>;
+  removeLayer: Mock<(id: string) => void>;
+  moveLayer: Mock<(id: string, beforeId?: string | null) => void>;
+  setFilter: Mock<(layerId: string, filter: unknown) => void>;
+  getFilter: Mock<(layerId: string) => unknown>;
+  setLayoutProperty: Mock<(layerId: string, name: string, value: unknown) => void>;
+  setPaintProperty: Mock<(layerId: string, name: string, value: unknown) => void>;
+  getLayoutProperty: Mock<(layerId: string, name: string) => unknown>;
+  getPaintProperty: Mock<(layerId: string, name: string) => unknown>;
+  isStyleLoaded: Mock<() => boolean>;
+  isSourceLoaded: Mock<(sourceId?: string) => boolean>;
+  querySourceFeatures: Mock<(sourceId?: string) => unknown[]>;
+  loaded: Mock<() => boolean>;
+  getBounds: Mock<() => {
+    getWest(): number;
+    getSouth(): number;
+    getEast(): number;
+    getNorth(): number;
+  }>;
+  queryRenderedFeatures: Mock<(geometry: unknown, params?: unknown) => unknown[]>;
+  project: Mock<(lngLat: [number, number]) => { x: number; y: number }>;
+  unproject: Mock<(point: { x: number; y: number }) => { lng: number; lat: number }>;
+  dragPan: {
+    enable: Mock<() => void>;
+    disable: Mock<() => void>;
+    isEnabled: Mock<() => boolean>;
+    isActive: Mock<() => boolean>;
+  };
+  scrollZoom: { isActive: Mock<() => boolean> };
+  dragRotate: { isActive: Mock<() => boolean> };
+  tapZoom: { isActive: Mock<() => boolean> };
+  keyboard: { isActive: Mock<() => boolean> };
+  touchZoomRotate: {
+    isActive: Mock<() => boolean>;
+    enable: Mock<() => void>;
+    disable: Mock<() => void>;
+    isEnabled: Mock<() => boolean>;
+    enableRotation: Mock<() => void>;
+    disableRotation: Mock<() => void>;
+  };
+  touchPitch: { enable: Mock<() => void>; disable: Mock<() => void> };
+  boxZoom: { enable: Mock<() => void>; disable: Mock<() => void>; isEnabled: Mock<() => boolean> };
+  getCanvas: Mock<() => ReturnType<typeof makeCanvasLike>>;
+  getContainer: Mock<() => HTMLDivElement | null>;
+  getCanvasContainer: Mock<() => HTMLDivElement | null>;
+  queryTerrainElevation: Mock<() => null>;
+  addImage: Mock<(id: string, image: unknown) => MockMaplibreMapShape>;
+  hasImage: Mock<(id: string) => boolean>;
+  removeImage: Mock<(id: string) => void>;
+  getPixelRatio: Mock<() => number>;
+  setPixelRatio: Mock<(ratio: number) => void>;
+  addControl: Mock<(control: unknown, position?: string) => MockMaplibreMapShape>;
+  setTerrain: Mock<(opts: { source: string; exaggeration?: number } | null) => MockMaplibreMapShape>;
+  flyTo: Mock<(opts: MockCameraOpts) => void>;
+  fitBounds: Mock<(bbox: [number, number, number, number], opts?: MockCameraOpts) => void>;
+  jumpTo: Mock<(opts?: MockCameraOpts) => void>;
+  easeTo: Mock<() => void>;
+  zoomIn: Mock<(opts?: MockCameraOpts) => void>;
+  zoomOut: Mock<(opts?: MockCameraOpts) => void>;
+  zoomTo: Mock<(zoom: number, opts?: MockCameraOpts) => void>;
+  resetNorthPitch: Mock<(opts?: MockCameraOpts) => void>;
+  stop: Mock<() => void>;
+  on: Mock<(event: string, handler: MockMapEventHandler) => MockMaplibreMapShape>;
+  once: Mock<(event: string, handler: MockMapEventHandler) => MockMaplibreMapShape>;
+  off: Mock<(event: string, handler?: MockMapEventHandler) => MockMaplibreMapShape>;
+  triggerRepaint: Mock<() => void>;
+  _calls: MockMapCallLog;
+  _sources: Record<string, MockSourceDef>;
+  _layers: MockLayerDef[];
+  _images: Set<string>;
+  readonly _terrain: { source: string; exaggeration?: number } | null;
+  _controls: Array<{ control: unknown; position?: string }>;
+  _viewport: MockMapViewport;
+  _setViewport: Mock<(partial: Partial<MockMapViewport>) => void>;
+  _fire: Mock<(event: string, payload?: unknown) => void>;
+}
+
+export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}): MockMaplibreMapShape {
   const viewport: MockMapViewport = {
     center: options.center ?? [116.4, 39.9],
     zoom: options.zoom ?? 10,
@@ -143,11 +264,11 @@ export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}) {
     pitch: options.pitch ?? 0,
   };
 
-  const sources: Record<string, any> = {};
-  const layers: Array<Record<string, any>> = [];
+  const sources: Record<string, MockSourceDef> = {};
+  const layers: MockLayerDef[] = [];
   const filters: Record<string, unknown> = {};
-  const onceListeners = new Map<string, Set<(...args: any[]) => void>>();
-  const onListeners = new Map<string, Set<(...args: any[]) => void>>();
+  const onceListeners = new Map<string, Set<MockMapEventHandler>>();
+  const onListeners = new Map<string, Set<MockMapEventHandler>>();
   // ROUND-2: track whether a camera animation is in flight so stop() can model
   // MapLibre reality — stopping an in-flight animation fires moveend
   // SYNCHRONOUSLY (HandlerManager._stop → _afterEase → moveend). flyTo/fitBounds/
@@ -208,7 +329,7 @@ export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}) {
     }
   };
 
-  const map: any = {
+  const map: MockMaplibreMapShape = {
     style: { _loaded: true },
     // ─── Viewport (mutable) ────────────────────────────────────────────────
     getCenter: vi.fn(() => ({ lng: viewport.center[0], lat: viewport.center[1] })),
@@ -228,10 +349,10 @@ export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}) {
     }),
     getSource: vi.fn((id: string) => sources[id] ?? null),
     getLayer: vi.fn((id: string) => layers.find((l) => l.id === id) ?? null),
-    addSource: vi.fn((id: string, def: any) => {
+    addSource: vi.fn((id: string, def: MockOpenRecord) => {
       sources[id] = {
         ...def,
-        setData: vi.fn((data: any) => {
+        setData: vi.fn((data: unknown) => {
           calls.setData.push({ id, data });
         }),
       };
@@ -241,7 +362,7 @@ export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}) {
       delete sources[id];
       calls.removeSource.push(id);
     }),
-    addLayer: vi.fn((def: any, beforeId?: string | null) => {
+    addLayer: vi.fn((def: MockLayerDef, beforeId?: string | null) => {
       layers.push(def);
       calls.addLayer.push({ def, beforeId: beforeId ?? null });
     }),
@@ -269,7 +390,7 @@ export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}) {
     // Issue #393: setFilter/getFilter bookkeeping — the mock stores the applied
     // filter per layer so commands can run their post-mutation verification
     // (a real MapLibre map records the expression; getFilter returns it).
-    setFilter: vi.fn((layerId: string, filter: any) => {
+    setFilter: vi.fn((layerId: string, filter: unknown) => {
       filters[layerId] = filter ?? null;
       calls.setFilter.push({ layerId, filter });
     }),
@@ -384,15 +505,15 @@ export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}) {
     }),
 
     // ─── Camera ────────────────────────────────────────────────────────────
-    flyTo: vi.fn((opts: any) => {
+    flyTo: vi.fn((opts: MockCameraOpts) => {
       calls.flyTo.push(opts);
       animating = true;
     }),
-    fitBounds: vi.fn((bbox: [number, number, number, number], opts?: any) => {
+    fitBounds: vi.fn((bbox: [number, number, number, number], opts?: MockCameraOpts) => {
       calls.fitBounds.push({ bbox, options: opts });
       animating = true;
     }),
-    jumpTo: vi.fn((opts: any = {}) => {
+    jumpTo: vi.fn((opts: MockCameraOpts = {}) => {
       // Instant move — applies the target immediately and fires moveend
       // synchronously (real MapLibre jumpTo ends the camera state + moveend).
       if (Array.isArray(opts.center)) viewport.center = opts.center;
@@ -404,19 +525,19 @@ export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}) {
     easeTo: vi.fn(() => {
       animating = true;
     }),
-    zoomIn: vi.fn((_opts?: any) => {
+    zoomIn: vi.fn((_opts?: MockCameraOpts) => {
       viewport.zoom += 1;
       animating = true;
     }),
-    zoomOut: vi.fn((_opts?: any) => {
+    zoomOut: vi.fn((_opts?: MockCameraOpts) => {
       viewport.zoom = Math.max(0, viewport.zoom - 1);
       animating = true;
     }),
-    zoomTo: vi.fn((zoom: number, _opts?: any) => {
+    zoomTo: vi.fn((zoom: number, _opts?: MockCameraOpts) => {
       viewport.zoom = zoom;
       animating = true;
     }),
-    resetNorthPitch: vi.fn((_opts?: any) => {
+    resetNorthPitch: vi.fn((_opts?: MockCameraOpts) => {
       viewport.bearing = 0;
       viewport.pitch = 0;
       animating = true;
@@ -433,17 +554,17 @@ export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}) {
     }),
 
     // ─── Events ────────────────────────────────────────────────────────────
-    on: vi.fn((event: string, handler: (...args: any[]) => void) => {
+    on: vi.fn((event: string, handler: MockMapEventHandler) => {
       if (!onListeners.has(event)) onListeners.set(event, new Set());
       onListeners.get(event)!.add(handler);
       return map;
     }),
-    once: vi.fn((event: string, handler: (...args: any[]) => void) => {
+    once: vi.fn((event: string, handler: MockMapEventHandler) => {
       if (!onceListeners.has(event)) onceListeners.set(event, new Set());
       onceListeners.get(event)!.add(handler);
       return map;
     }),
-    off: vi.fn((event: string, handler?: (...args: any[]) => void) => {
+    off: vi.fn((event: string, handler?: MockMapEventHandler) => {
       if (handler) {
         onceListeners.get(event)?.delete(handler);
         onListeners.get(event)?.delete(handler);
@@ -468,13 +589,13 @@ export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}) {
     },
     _controls: controls,
     _viewport: viewport,
-    _setViewport(partial: Partial<MockMapViewport>) {
+    _setViewport: vi.fn((partial: Partial<MockMapViewport>) => {
       if (partial.center) viewport.center = partial.center;
       if (partial.zoom !== undefined) viewport.zoom = partial.zoom;
       if (partial.bearing !== undefined) viewport.bearing = partial.bearing;
       if (partial.pitch !== undefined) viewport.pitch = partial.pitch;
-    },
-    _fire: emit,
+    }),
+    _fire: vi.fn(emit),
   };
 
   return map;

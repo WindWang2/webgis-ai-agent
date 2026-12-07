@@ -84,25 +84,31 @@ def inject_grid_annotations(
     neighbors: Dict[str, Any],
     width_px: int,
     height_px: int,
+    bearing_deg: Optional[float] = None,
 ) -> str:
     """网格成员页左下角注入图幅整饰块（确定性；批量路径专属）。
 
-    两行小字：第一行 ``图幅 <id> · 1:<scale>``；第二行四向邻接
-    ``N:<id> S:<id> E:<id> W:<id>``（无邻接方向记 ``—``）。布局 =
-    左下角左对齐（与右上角页头对角互补）；不改 viewBox/既有元素。
+    两行小字：第一行 ``图幅 <id> · 1:<scale>``（走廊图幅追加
+    `` · 方位角 <az>°``）；第二行四向邻接 ``N:<id> S:<id> E:<id> W:<id>``
+    （无邻接方向记 ``—``）。布局 = 左下角左对齐（与右上角页头对角互补）；
+    不改 viewBox/既有元素。ADR-0330：走廊页方位角经 ``bearing_deg``
+    参数注入（网格页缺省 None 不注入该段 —— 既有输出字节不变）。
     """
     if "</svg>" not in svg:
         return svg
     x = int(width_px * 0.025)
     y2 = int(height_px * 0.972)
     y1 = y2 - _GRID_FONT_PX - 6
+    first = f"图幅 {sheet_id} · 1:{scale}"
+    if bearing_deg is not None:
+        first += f" · 方位角 {float(bearing_deg):.1f}°"
     neighbor_txt = " · ".join(
         f"{label}:{neighbors.get(key) or '—'}" for key, label in _NEIGHBOR_DIR_LABELS
     )
     lines = [
         f'<text x="{x}" y="{y1}" font-family="sans-serif" '
         f'font-size="{_GRID_FONT_PX}" fill="#475569">'
-        f'{_esc(f"图幅 {sheet_id} · 1:{scale}")}</text>',
+        f'{_esc(first)}</text>',
         f'<text x="{x}" y="{y2}" font-family="sans-serif" '
         f'font-size="{_GRID_FONT_PX_LABEL}" fill="#64748b">'
         f'{_esc(neighbor_txt)}</text>',
@@ -126,6 +132,8 @@ def render_grid_index_svg(
     每格 = ``render_inset_locator`` 图幅缩略（#2348 同一缩略生产者）+
     ``图幅 id · p<页码>`` 标注；格子位置 = 图幅 row/col（真实网格拓扑，
     非 legacy ≤3 列流式排布）。成员帽 20（``MAX_ATLAS_PAGES``）。
+    ADR-0330：``disabled=True`` 的格灰显（描边浅灰 + 「禁用」标注）——
+    诚实示意「计划在册、不出页」，与成员页剔除口径一致。
     """
     from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
     from app.lib.cartography.svg_marginalia import render_inset_locator
@@ -153,6 +161,7 @@ def render_grid_index_svg(
         for m in members:
             row = int(m.get("row") or 0)
             col = int(m.get("col") or 0)
+            disabled = bool(m.get("disabled"))
             cell_x = x0 + col * cell_w
             cell_y = y0 + row * cell_h
             box_w = cell_w * 0.86
@@ -160,13 +169,19 @@ def render_grid_index_svg(
             mb = m.get("bounds")
             if isinstance(mb, list) and len(mb) == 4:
                 locator = render_inset_locator(
-                    cell_x, cell_y, (box_w, box_h), context_bounds, mb)
+                    cell_x, cell_y, (box_w, box_h), context_bounds, mb,
+                    color="#94a3b8" if disabled else "#1e3a8a")
                 if locator:
                     lines.append(locator)
-            label = f"{m.get('sheet_id')} · p{m.get('page_number')}"
+            if disabled:
+                label = f"{m.get('sheet_id')} · 禁用"
+                fill = "#94a3b8"
+            else:
+                label = f"{m.get('sheet_id')} · p{m.get('page_number')}"
+                fill = "#0f172a"
             lines.append(
                 f'<text x="{cell_x + 4:.1f}" y="{cell_y + box_h + 16:.1f}" '
-                f'font-family="sans-serif" font-size="13" fill="#0f172a">'
+                f'font-family="sans-serif" font-size="13" fill="{fill}">'
                 f'{_esc(label)}</text>')
     footer = f"{rows}×{cols} sheets · PublicationIR {ir_version}"
     lines.append(
@@ -251,6 +266,7 @@ def compile_atlas_page(
         atlas_title=atlas_title,
     )
     if grid_sheet is not None:
+        _bearing = grid_sheet.get("bearing_deg")
         injected = inject_grid_annotations(
             injected,
             sheet_id=str(grid_sheet.get("sheet_id") or ""),
@@ -258,6 +274,7 @@ def compile_atlas_page(
             neighbors=dict(grid_sheet.get("neighbors") or {}),
             width_px=page.paper.width_px,
             height_px=page.paper.height_px,
+            bearing_deg=(float(_bearing) if _bearing is not None else None),
         )
     # svg_bytes 反映最终页面体（缓存/预算记账与实际载荷一致）
     return PageCompileOutcome(

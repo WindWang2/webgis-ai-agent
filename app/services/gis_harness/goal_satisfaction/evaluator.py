@@ -131,11 +131,11 @@ _PROXY_CLASSES = frozenset({"proxy", "approximation", "degraded"})
 _NON_COMPARABLE_CLASSES = frozenset({"not_allowed"})
 
 
-def _dict(value: Any) -> Dict[str, Any]:
+def _dict(value: Any) -> dict[str, object]:
     return value if isinstance(value, dict) else {}
 
 
-def _rows(value: Any) -> List[Dict[str, Any]]:
+def _rows(value: Any) -> List[dict[str, object]]:
     if not isinstance(value, list):
         return []
     return [r for r in value if isinstance(r, dict)]
@@ -149,14 +149,14 @@ def _int_or_none(value: Any) -> Optional[int]:
         return None
 
 
-def _verdict_token(map_product: Optional[Dict[str, Any]]) -> str:
+def _verdict_token(map_product: Optional[dict[str, object]]) -> str:
     verdict = _dict(map_product).get("product_verdict")
     return str(
         verdict.get("verdict") if isinstance(verdict, dict) else verdict or ""
     )
 
 
-def _frame_gate(map_product: Optional[Dict[str, Any]]):
+def _frame_gate(map_product: Optional[dict[str, object]]):
     """frame_product 终验块 → 闸函数（None = 无闸；闭包写 out 的部分应用）。
 
     只消费 G15 ``verify_frame_product`` 产出的有界块（status ∈
@@ -243,7 +243,7 @@ def _frame_gate(map_product: Optional[Dict[str, Any]]):
     return None
 
 
-def _finding_codes(map_product: Optional[Dict[str, Any]]) -> List[str]:
+def _finding_codes(map_product: Optional[dict[str, object]]) -> List[str]:
     return list(dict.fromkeys(
         str(f.get("code") or "") for f in _rows(_dict(map_product).get("issues"))
         if f.get("code")
@@ -251,7 +251,7 @@ def _finding_codes(map_product: Optional[Dict[str, Any]]) -> List[str]:
 
 
 def _rows_by_classification(
-    chapter: Dict[str, Any], classification: str
+    chapter: dict[str, object], classification: str
 ) -> List[str]:
     """章节分析行 → 语义分类命中的 capability id 列表（稳定序）。"""
     out: List[str] = []
@@ -264,7 +264,7 @@ def _rows_by_classification(
     return out
 
 
-def _row_param(row: Dict[str, Any], keys: Tuple[str, ...]) -> str:
+def _row_param(row: dict[str, object], keys: Tuple[str, ...]) -> str:
     """行 params 的首个非空标量（确定性读取；无则空串）。"""
     params = _dict(row.get("params"))
     for key in keys:
@@ -274,11 +274,11 @@ def _row_param(row: Dict[str, Any], keys: Tuple[str, ...]) -> str:
     return ""
 
 
-def _scope_of_row(row: Dict[str, Any]) -> str:
+def _scope_of_row(row: dict[str, object]) -> str:
     return _row_param(row, ("scope", "region", "city", "district", "adm", "area"))
 
 
-def _group_of_row(row: Dict[str, Any]) -> str:
+def _group_of_row(row: dict[str, object]) -> str:
     return _row_param(row, ("group_by", "by", "category_field", "district_field"))
 
 
@@ -288,7 +288,7 @@ def _contains(a: str, b: str) -> bool:
 
 
 def resolve_goal_contract(
-    chapter: Optional[Dict[str, Any]],
+    chapter: Optional[dict[str, object]],
     user_goal: str = "",
 ) -> Optional[GoalContract]:
     """契约解析：显式 ``chapter["goal_contract"]``（校验后有界收窄）优先，
@@ -312,8 +312,8 @@ def resolve_goal_contract(
 def _eval_map_requirement(
     requirement: GoalRequirement,
     evidence: List[GoalEvidence],
-    chapter: Dict[str, Any],
-    map_product: Optional[Dict[str, Any]],
+    chapter: dict[str, object],
+    map_product: Optional[dict[str, object]],
 ) -> ReqVerdict:
     verdict_token = _verdict_token(map_product)
     final_status = str(_dict(map_product).get("final_map_status") or "")
@@ -393,9 +393,9 @@ def _eval_map_requirement(
 def _eval_row_requirement(
     requirement: GoalRequirement,
     evidence: List[GoalEvidence],
-    chapter: Dict[str, Any],
-    map_product: Optional[Dict[str, Any]],
-    receipts: Optional[Dict[str, Any]] = None,
+    chapter: dict[str, object],
+    map_product: Optional[dict[str, object]],
+    receipts: Optional[dict[str, object]] = None,
 ) -> ReqVerdict:
     """analysis / comparison / statistics / chart 的行证据裁决。
 
@@ -513,8 +513,8 @@ def _rows2(value: Any) -> List[str]:
 
 
 def _row_for(
-    requirement: GoalRequirement, chapter: Dict[str, Any]
-) -> Optional[Dict[str, Any]]:
+    requirement: GoalRequirement, chapter: dict[str, object]
+) -> Optional[dict[str, object]]:
     if requirement.kind != RequirementKind.ANALYSIS:
         return None
     for row in _rows(chapter.get("analysis_steps"))[:32]:
@@ -543,11 +543,11 @@ _CAP_NEXT_ACTION = {
 
 
 def _bound_refs_for(requirement: GoalRequirement,
-                    chapter: Dict[str, Any]) -> List[str]:
+                    chapter: dict[str, object]) -> List[str]:
     """需求 → 相关行 bound_ref 清单（ANALYSIS 单行；statistics/comparison/
     chart 族按分类行全量，去重有界）。"""
     refs: List[str] = []
-    rows: List[Dict[str, Any]] = []
+    rows: List[dict[str, object]] = []
     if requirement.kind == RequirementKind.ANALYSIS:
         row = _row_for(requirement, chapter)
         if row is not None:
@@ -571,8 +571,8 @@ def _bound_refs_for(requirement: GoalRequirement,
 
 def _receipt_caps_verdict(
     requirement: GoalRequirement,
-    chapter: Dict[str, Any],
-    receipts: Dict[str, Any],
+    chapter: dict[str, object],
+    receipts: dict[str, object],
     out: ReqVerdict,
 ) -> Optional[ReqVerdict]:
     """绑定回执 cap 码 → 降级裁决（None = 无绑定/无码，零漂移）。
@@ -609,7 +609,7 @@ def _receipt_caps_verdict(
     return out
 
 
-def _worst_fallback(chapter: Dict[str, Any]) -> Tuple[str, str]:
+def _worst_fallback(chapter: dict[str, object]) -> Tuple[str, str]:
     """章节回退 → 最差 downgrade_class（not_allowed > proxy 族 > equivalent）。"""
     worst_class, note = "equivalent", ""
     for fb in _rows(chapter.get("fallbacks"))[:8]:
@@ -626,7 +626,7 @@ def _worst_fallback(chapter: Dict[str, Any]) -> Tuple[str, str]:
 def _eval_export_requirement(
     requirement: GoalRequirement,
     evidence: List[GoalEvidence],
-    receipts: Optional[Dict[str, Any]] = None,
+    receipts: Optional[dict[str, object]] = None,
 ) -> ReqVerdict:
     out = ReqVerdict(requirement_id=requirement.id, kind=requirement.kind)
     receipt_id = f"export_receipt:{requirement.export_format}"
@@ -695,7 +695,7 @@ def _eval_export_requirement(
 
 def _delivery_caps_verdict(
     requirement: GoalRequirement,
-    receipts: Dict[str, Any],
+    receipts: dict[str, object],
     out: ReqVerdict,
     evidence: Optional[GoalEvidence] = None,
 ) -> Optional[ReqVerdict]:
@@ -765,9 +765,9 @@ def _delivery_caps_verdict(
 def _eval_requirement(
     requirement: GoalRequirement,
     evidence: List[GoalEvidence],
-    chapter: Dict[str, Any],
-    map_product: Optional[Dict[str, Any]],
-    receipts: Optional[Dict[str, Any]] = None,
+    chapter: dict[str, object],
+    map_product: Optional[dict[str, object]],
+    receipts: Optional[dict[str, object]] = None,
 ) -> ReqVerdict:
     if requirement.polarity == "must_not":
         out = ReqVerdict(requirement_id=requirement.id,
@@ -858,8 +858,8 @@ def _derive_signal(
     verdict: GoalVerdict,
     verdicts: List[ReqVerdict],
     contract: GoalContract,
-    chapter: Dict[str, Any],
-    map_product: Optional[Dict[str, Any]],
+    chapter: dict[str, object],
+    map_product: Optional[dict[str, object]],
 ) -> HarnessSignal:
     if verdict == GoalVerdict.SATISFIED:
         return HarnessSignal.COMPLETE
@@ -899,12 +899,12 @@ def _derive_signal(
 
 
 def evaluate_goal_satisfaction(
-    chapter: Optional[Dict[str, Any]],
+    chapter: Optional[dict[str, object]],
     *,
     user_goal: str = "",
-    map_product: Optional[Dict[str, Any]] = None,
-    cartographic_review: Optional[Dict[str, Any]] = None,
-    receipts: Optional[Dict[str, Any]] = None,
+    map_product: Optional[dict[str, object]] = None,
+    cartographic_review: Optional[dict[str, object]] = None,
+    receipts: Optional[dict[str, object]] = None,
 ) -> Optional[GoalSatisfactionReport]:
     """评估入口（纯函数、零 IO、fail-closed）。
 

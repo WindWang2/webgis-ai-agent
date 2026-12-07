@@ -16,18 +16,30 @@ import { render, screen, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ComparisonView } from './comparison-view';
 import { useHudStore } from '@/lib/store/useHudStore';
-import { makeMockMaplibreMap } from '../../../test/__mocks__/maplibre-map';
+import {
+  makeMockMaplibreMap,
+  type MockLayerDef,
+  type MockMaplibreMapShape,
+} from '../../../test/__mocks__/maplibre-map';
 import { commitMapSpecDocument, setMapSpecSessionCursor } from '@/lib/mapspec/session-cursor';
 import type { MapRef } from 'react-map-gl/maplibre';
 
-const rmg = vi.hoisted(() => ({
-  lastProps: null as Record<string, any> | null,
-  map: null as any,
-}));
+/** MapMock 透传的 props 面：测试只消费 onLoad/onMove 两个入口。 */
+type MapMockProps = Record<string, unknown> & {
+  onLoad?: () => void;
+  onMove?: (e: { viewState: Record<string, unknown> }) => void;
+};
+
+const rmg = vi.hoisted(() => {
+  return {
+    lastProps: null as MapMockProps | null,
+    map: null as MockMaplibreMapShape | null,
+  };
+});
 
 vi.mock('react-map-gl/maplibre', () => {
   const React = require('react');
-  const MapMock = React.forwardRef(function MapMock(props: any, ref: any) {
+  const MapMock = React.forwardRef(function MapMock(props: MapMockProps, ref: React.Ref<{ getMap: () => typeof rmg.map }>) {
     React.useImperativeHandle(ref, () => ({ getMap: () => rmg.map }), []);
     rmg.lastProps = props;
     return React.createElement('div', { 'data-testid': 'comparison-map-mock' });
@@ -76,7 +88,7 @@ function temporalSpec(cursor: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-function harness(overrides: { primary?: any; secondary?: any } = {}) {
+function harness(overrides: { primary?: MockMaplibreMapShape; secondary?: MockMaplibreMapShape } = {}) {
   const primary = overrides.primary ?? makeMockMaplibreMap();
   const secondary = overrides.secondary ?? makeMockMaplibreMap();
   rmg.map = secondary;
@@ -85,9 +97,9 @@ function harness(overrides: { primary?: any; secondary?: any } = {}) {
 }
 
 /** 副图上某层「当前生效」的 filter（setFilter 快路径与 addLayer 定义两处取最后写入者）。 */
-function appliedFilter(map: any, layerId: string): unknown {
-  const fromLayer = map._layers.find((l: any) => l.id === layerId)?.filter;
-  const setCalls = map._calls.setFilter.filter((c: any) => c.layerId === layerId);
+function appliedFilter(map: MockMaplibreMapShape, layerId: string): unknown {
+  const fromLayer = map._layers.find((l) => l.id === layerId)?.filter;
+  const setCalls = map._calls.setFilter.filter((c) => c.layerId === layerId);
   return setCalls.length > 0 ? setCalls[setCalls.length - 1].filter : fromLayer;
 }
 
@@ -115,7 +127,7 @@ describe('ComparisonView · 时间过滤 parity（WP05）', () => {
     render(<ComparisonView primaryMapRef={primaryRef} mapStyle={STUB_STYLE} />);
     await settleSecondary();
     await waitFor(() => {
-      expect(secondary._calls.addLayer.some((c: any) => c.def.id === 'B__pts')).toBe(true);
+      expect(secondary._calls.addLayer.some((c) => c.def.id === 'B__pts')).toBe(true);
     });
     expect(appliedFilter(secondary, 'B__pts')).toEqual([
       'all', ['>=', ['get', 'year'], 2025], ['<', ['get', 'year'], 2026],
@@ -165,7 +177,7 @@ describe('ComparisonView · 时间过滤 parity（WP05）', () => {
       expect(screen.getByTestId('comparison-pane-status-right').getAttribute('data-status')).toBe('unavailable');
     });
     expect(screen.getByTestId('comparison-pane-status-right').getAttribute('data-code')).toBe('frame_unavailable');
-    expect(secondary._calls.addLayer.some((c: any) => c.def.id === 'B__pts')).toBe(false);
+    expect(secondary._calls.addLayer.some((c) => c.def.id === 'B__pts')).toBe(false);
   });
 });
 
@@ -177,7 +189,7 @@ describe('ComparisonView · 同步维度（WP03）', () => {
     useHudStore.getState().enterComparison({ primaryLayerId: 'A', secondaryLayerId: 'B', syncBearing: false });
     render(<ComparisonView primaryMapRef={primaryRef} mapStyle={STUB_STYLE} />);
     act(() => {
-      rmg.lastProps?.onMove({
+      rmg.lastProps?.onMove?.({
         viewState: { longitude: 121.47, latitude: 31.23, zoom: 10, bearing: 45, pitch: 0 },
       });
     });

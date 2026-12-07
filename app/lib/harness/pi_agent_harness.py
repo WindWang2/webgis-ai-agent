@@ -81,7 +81,7 @@ _FLOAT_EPSILON = 1e-9
 
 
 def _expected_runtime_refs(
-    layer: Dict[str, Any], sources: Dict[str, Any]
+    layer: dict[str, object], sources: dict[str, object]
 ) -> List[str]:
     """Stable identities that may represent one desired layer in the HUD.
 
@@ -108,14 +108,14 @@ def _expected_runtime_refs(
     return list(dict.fromkeys(str(value) for value in candidates if value))
 
 
-def _actual_runtime_refs(layer: Dict[str, Any]) -> List[str]:
+def _actual_runtime_refs(layer: dict[str, object]) -> List[str]:
     return list(dict.fromkeys(
         str(value) for value in (layer.get("id"), layer.get("_refId")) if value
     ))
 
 
 def _runtime_identity_match(
-    desired: Dict[str, Any], sources: Dict[str, Any], actual: Dict[str, Any]
+    desired: dict[str, object], sources: dict[str, object], actual: dict[str, object]
 ) -> Optional[str]:
     """Match exact result provenance when the HUD exposes a result ref.
 
@@ -137,7 +137,7 @@ def _runtime_identity_match(
     return next((ref for ref in expected_refs if ref in actual_refs), None)
 
 
-def _constant_layer_opacity(layer: Dict[str, Any]) -> Optional[float]:
+def _constant_layer_opacity(layer: dict[str, object]) -> Optional[float]:
     """Return an explicitly desired constant opacity, never an expression."""
     paint = layer.get("paint")
     if not isinstance(paint, dict):
@@ -331,12 +331,12 @@ class PiAgentHarness:
         self.result_denies_credit = result_denies_credit
 
         # Raw event buffers (legacy-compatible shape), FIFO-capped.
-        self.tool_calls: List[Dict[str, Any]] = []
-        self.tool_results: List[Dict[str, Any]] = []
-        self.sse_events: List[Dict[str, Any]] = []
-        self.mapspec_mutations: List[Dict[str, Any]] = []
-        self.ref_cursors: List[Dict[str, Any]] = []
-        self.exceptions: List[Dict[str, Any]] = []
+        self.tool_calls: List[dict[str, object]] = []
+        self.tool_results: List[dict[str, object]] = []
+        self.sse_events: List[dict[str, object]] = []
+        self.mapspec_mutations: List[dict[str, object]] = []
+        self.ref_cursors: List[dict[str, object]] = []
+        self.exceptions: List[dict[str, object]] = []
         # Round-2 P2：单例 harness 跨 session 累积时，错误状态必须按 session
         # 隔离 —— session A 的错误绝不能被 session B 的后续成功"恢复"。
         self._recovered_exceptions_count: Dict[str, int] = {}
@@ -352,7 +352,7 @@ class PiAgentHarness:
         # V3: 已发出的地图动作（issued 侧证据，FIFO 上限与其它累积面一致）。
         # 终态 ACK 由前端经 session store 上报；evaluate_with_evidence 通过
         # map_action_reader 读取并匹配（action_id 精确匹配）。
-        self.map_actions_issued: List[Dict[str, Any]] = []
+        self.map_actions_issued: List[dict[str, object]] = []
         # 最近一次 evaluate_with_evidence() 构建的 MapActionEvidence（issued ∪ ack）。
         self._map_action_evidence: List[MapActionEvidence] = []
 
@@ -368,11 +368,11 @@ class PiAgentHarness:
         self._validity_cache: Dict[str, MapSpecValidityEvidence] = {}
         # Desired reviews are pure and keyed by content fingerprint. Runtime
         # observations/ACKs are intentionally not cached; they remain live.
-        self._cartography_review_cache: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        self._cartography_review_cache: Dict[Tuple[str, str], dict[str, object]] = {}
 
     # ── FIFO cap + correlation stamping ──────────────────────────────────
 
-    def _append_capped(self, lst: List[Dict[str, Any]], item: Dict[str, Any]) -> None:
+    def _append_capped(self, lst: List[dict[str, object]], item: dict[str, object]) -> None:
         lst.append(item)
         if len(lst) > self.MAX_EVENTS:
             del lst[: len(lst) - self.MAX_EVENTS]
@@ -409,12 +409,12 @@ class PiAgentHarness:
         self,
         tool_call_id: str,
         name: str,
-        arguments: Dict[str, Any],
+        arguments: dict[str, object],
         *,
         run_id: str = "",
         turn_id: str = "",
         session_id: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """记录一次工具调用。
 
         V3 新增可选 per-record run_id/turn_id：显式透传（生产路径绝不调用全局
@@ -457,14 +457,14 @@ class PiAgentHarness:
         self,
         tool_call_id: str,
         name: str,
-        result: Dict[str, Any],
+        result: dict[str, object],
         is_error: bool = False,
         error_msg: Optional[str] = None,
         *,
         run_id: str = "",
         turn_id: str = "",
         session_id: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """记录一次工具结果。
 
         V3 新增可选 per-record run_id/turn_id（语义同 record_tool_call）。
@@ -588,7 +588,7 @@ class PiAgentHarness:
                     break
         return result_entry
 
-    def record_sse_event(self, event: Dict[str, Any]) -> None:
+    def record_sse_event(self, event: dict[str, object]) -> None:
         """记录一条 SSE 事件。Round-2 P2：补 session_id 归属戳（事件本身不携带
         session 时回退评估目标），使 sse_events 可被 session 过滤/审计。
         #796: 归属戳写入副本 —— 此前就地改写调用方的共享 dict，把 session_id
@@ -625,9 +625,9 @@ class PiAgentHarness:
         turn_id: str = "",
         action_id: str = "",
         command: str = "",
-        requested: Optional[Dict[str, Any]] = None,
+        requested: Optional[dict[str, object]] = None,
         mapspec_fingerprint: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """记录一次已发出的地图动作（V3 issued 侧证据），FIFO 受 MAX_EVENTS 约束。
 
         终态 ACK 由前端经 session store 上报（BE-1 的 append_map_action_event），
@@ -672,7 +672,7 @@ class PiAgentHarness:
     })
 
     def _scan_and_record_ref_cursors(
-        self, tool_call_id: str, args: Dict[str, Any], session_id: str = ""
+        self, tool_call_id: str, args: dict[str, object], session_id: str = ""
     ) -> None:
         """#793: per-value scan (never ``str(args)``) of string values only.
 
@@ -715,7 +715,7 @@ class PiAgentHarness:
         ideal_step_count: Optional[int] = None,
         *,
         map_action_reader: Optional[MapActionReader] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """Perform REAL ref resolution + structured evidence collection.
 
         Returns a structured evaluation with the validity ladder + ref statuses.
@@ -874,7 +874,7 @@ class PiAgentHarness:
         # matches the current desired MapSpec.
         # state sink: 同一次 evaluate 内 feedback 轴复用这次读取，不二读
         # （read-budget 红线：evaluate_with_evidence 全程恰好 1 次 state 读）。
-        read_state: Dict[str, Any] = {}
+        read_state: dict[str, object] = {}
         cartography = await self._collect_cartographic_evidence(
             results_by_id, state_out=read_state
         )
@@ -960,7 +960,7 @@ class PiAgentHarness:
         ]
         if not issued:
             return []
-        acks_by_id: Dict[str, Dict[str, Any]] = {}
+        acks_by_id: Dict[str, dict[str, object]] = {}
         if map_action_reader is not None:
             try:
                 acks = await map_action_reader(self.session_id)
@@ -978,7 +978,7 @@ class PiAgentHarness:
 
     @staticmethod
     def _map_action_evidence_from_record(
-        rec: Dict[str, Any], ack: Optional[Dict[str, Any]]
+        rec: dict[str, object], ack: Optional[dict[str, object]]
     ) -> MapActionEvidence:
         """从 issued 记录 + 可选 ACK 构建 MapActionEvidence。
 
@@ -988,14 +988,14 @@ class PiAgentHarness:
         ACK 侧 requested 仅兜底。
         """
         status = MapActionStatus.ISSUED
-        actual: Dict[str, Any] = {}
+        actual: dict[str, object] = {}
         error = ""
         started_at = finished_at = ""
         duration_ms: Optional[float] = None
         run_id = str(rec.get("run_id") or "")
         turn_id = str(rec.get("turn_id") or "")
         sse_event_id = ""
-        requested: Dict[str, Any] = rec.get("requested") if isinstance(rec.get("requested"), dict) else {}
+        requested: dict[str, object] = rec.get("requested") if isinstance(rec.get("requested"), dict) else {}
 
         if ack is not None:
             ack_status = str(ack.get("status") or "")
@@ -1042,7 +1042,7 @@ class PiAgentHarness:
             mapspec_fingerprint=rec.get("mapspec_fingerprint"),
         )
 
-    def _interaction_section(self) -> Dict[str, Any]:
+    def _interaction_section(self) -> dict[str, object]:
         """评估结果中的 interaction 段：{issued, acked, actions}。"""
         actions = self._map_action_evidence
         return {
@@ -1057,12 +1057,12 @@ class PiAgentHarness:
     def _cartography_check(
         rule: str,
         status: str,
-        evidence: Dict[str, Any],
+        evidence: dict[str, object],
         *,
         message: str,
         severity: str = "error",
         repairability: str = "not_repairable",
-        suggested_fix: Optional[Dict[str, Any]] = None,
+        suggested_fix: Optional[dict[str, object]] = None,
     ) -> CartographicCheck:
         return {
             "rule": rule,
@@ -1077,9 +1077,9 @@ class PiAgentHarness:
 
     async def _collect_cartographic_evidence(
         self,
-        results_by_id: Dict[str, Dict[str, Any]],
+        results_by_id: Dict[str, dict[str, object]],
         *,
-        state_out: Optional[Dict[str, Any]] = None,
+        state_out: Optional[dict[str, object]] = None,
     ) -> CartographicReviewEvidence:
         """Build the trusted final cartographic stage from owned state.
 
@@ -1852,7 +1852,7 @@ class PiAgentHarness:
     @staticmethod
     def _success_levels(
         run: EvaluationRun, cartography: CartographicReviewEvidence
-    ) -> Dict[str, Dict[str, Any]]:
+    ) -> Dict[str, dict[str, object]]:
         execution_failed = any(item.is_error for item in run.evidence)
         execution_status = "fail" if execution_failed else ("pass" if run.evidence else "not_evaluated")
         structural_status = (
@@ -1913,7 +1913,7 @@ class PiAgentHarness:
         }
 
     def _validity_for_mutation(
-        self, tcid: str, mut: Dict[str, Any], res: Dict[str, Any]
+        self, tcid: str, mut: dict[str, object], res: dict[str, object]
     ) -> MapSpecValidityEvidence:
         """Build the validity ladder from recorded mutation evidence."""
         accepted = bool(mut.get("mutation_accepted", False))
@@ -2143,7 +2143,7 @@ class PiAgentHarness:
             if entry.get("session_id") == self.session_id
         )
 
-    def get_telemetry_summary(self) -> Dict[str, Any]:
+    def get_telemetry_summary(self) -> dict[str, object]:
         """Production telemetry digest (consumed by /metrics/digest).
 
         OBSERVABILITY (false-success fix): a rate with NO positive evidence is

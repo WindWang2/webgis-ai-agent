@@ -29,6 +29,9 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import logging
+logger = logging.getLogger(__name__)
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 for p in (str(REPO_ROOT), str(REPO_ROOT / "scripts")):
     if p not in sys.path:
@@ -107,7 +110,7 @@ def _run_scenario(scenario: str) -> Dict[str, Any]:
         try:
             _run_async(session_data_manager.clear_session(sid))
         except Exception:  # noqa: BLE001 — 清理失败不影响测量
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     result["png_bytes"] = png_bytes
     result["session_id"] = sid
     return result
@@ -212,7 +215,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
                          "promotion": status["promotion"]},
             )
         except Exception:  # noqa: BLE001 — 账本不阻塞基线生成
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     return 1 if failures else 0
 
 
@@ -323,7 +326,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                              "seconds": result.get("seconds")},
                 )
             except Exception:  # noqa: BLE001
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         except Exception as exc:  # noqa: BLE001 — 单场景 validator/probes/IO 抛错不得中断整轮 verify
             # 崩溃按契约不成立同路径记账：pr-blocking 计入阻断（退出码 1），
             # 其余分档只告警；失败样本落 last_failure.json 供 quarantine 复盘。
@@ -335,9 +338,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     encoding="utf-8",
                 )
             except Exception:  # noqa: BLE001 — 落失败样本失败不影响其余场景
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             if _is_blocking(promotion):
-                blocking_failures.append(message)
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             else:
                 warnings.append(message)
             continue

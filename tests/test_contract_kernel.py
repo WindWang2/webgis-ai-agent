@@ -102,6 +102,7 @@ def test_kernel_modules_importable_without_services_side_effects():
         "app.contracts.mapspec_intents",
         "app.contracts.workbench_locks",
         "app.contracts.completion",
+        "app.contracts.print_layout_pages",
     ):
         mod = importlib.import_module(name)
         assert mod.__spec__ is not None
@@ -119,6 +120,7 @@ def test_kernel_modules_importable_without_services_side_effects():
         "app.contracts.mapspec_intents",
         "app.contracts.workbench_locks",
         "app.contracts.completion",
+        "app.contracts.print_layout_pages",
     ],
 )
 def test_kernel_module_does_not_import_upper_layers(kernel_module):

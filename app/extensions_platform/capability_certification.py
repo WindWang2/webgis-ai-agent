@@ -103,7 +103,7 @@ def _result_digest(result: Any) -> str:
 
 
 # ── 阶段 1：supply_chain（复用既有确定性助手）────────────────────────────
-def _stage_supply_chain(host: ExtensionHost, record) -> list[CapabilityCheckRecord]:
+def _stage_supply_chain(host: ExtensionHost, record: object) -> list[CapabilityCheckRecord]:
     from .certification import (
         _check_package_layout,
         _check_protocol_compat,
@@ -176,7 +176,7 @@ def _stage_supply_chain(host: ExtensionHost, record) -> list[CapabilityCheckReco
 _SCHEMA_STATUS_VOCAB = frozenset({"", "EXPERIMENTAL", "VALIDATED", "PRODUCTION", "DEPRECATED"})
 
 
-def _stage_schema(manifest) -> list[CapabilityCheckRecord]:
+def _stage_schema(manifest: object) -> list[CapabilityCheckRecord]:
     checks: list[CapabilityCheckRecord] = []
     for decl in manifest.tools:
         classified = decl.side_effect != "unclassified"
@@ -200,7 +200,7 @@ def _stage_schema(manifest) -> list[CapabilityCheckRecord]:
     return checks
 
 
-def _validate_skill_contract(manifest, decl) -> tuple[bool, str]:
+def _validate_skill_contract(manifest: object, decl: object) -> tuple[bool, str]:
     """skill 契约校验：结构（SkillContract pydantic）+ 引用存在性。
 
     不复制第二套 schema：结构校验复用 gis_harness ``SkillContract``；
@@ -248,7 +248,7 @@ def _bounded(detail: str, limit: int = 400) -> str:
     return detail if len(detail) <= limit else detail[:limit] + "…(truncated)"
 
 
-def _call_with_probe_timeout(call) -> Any:
+def _call_with_probe_timeout(call: object) -> Any:
     """在 daemon 线程中执行一次探针调用，等待 _PROBE_TIMEOUT_S 后熔断。
 
     Python 无强杀线程原语：超时的探针线程按 daemon 留场到进程退出——
@@ -276,7 +276,7 @@ def _call_with_probe_timeout(call) -> Any:
     return box.get("value")
 
 
-def _probe_callable(func, args: dict[str, Any]) -> tuple[Optional[Any], str]:
+def _probe_callable(func: object, args: dict[str, Any]) -> tuple[Optional[Any], str]:
     """执行一次探针调用；async 工具在无运行循环时驱动事件循环。
 
     运行循环已存在（进程内服务侧调用）时无法同步等待协程——按探针失败
@@ -331,7 +331,7 @@ def _classify_result_size(policy: Optional[str], result: Any) -> tuple[bool, str
     return True, f"result within {policy} budget ({size} bytes)"
 
 
-def _run_probe(host: ExtensionHost, manifest, target_tool: str, probe, stage: str,
+def _run_probe(host: ExtensionHost, manifest: object, target_tool: str, probe: object, stage: str,
                capability_label: str) -> list[CapabilityCheckRecord]:
     """按 manifest 短名定位工具并执行探针。"""
     return _run_probe_by_registered_name(
@@ -340,7 +340,7 @@ def _run_probe(host: ExtensionHost, manifest, target_tool: str, probe, stage: st
 
 
 def _run_probe_by_registered_name(
-    host: ExtensionHost, projected: str, probe, stage: str, capability_label: str,
+    host: ExtensionHost, projected: str, probe: object, stage: str, capability_label: str,
 ) -> list[CapabilityCheckRecord]:
     """对真实注册的工具执行一个探针（断言 + 重放 + 类别核验）。"""
     checks: list[CapabilityCheckRecord] = []

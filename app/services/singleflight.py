@@ -32,7 +32,7 @@ class _Entry:
 class SingleFlight:
     """线程上下文的 per-key single-flight。"""
 
-    def __init__(self, *, max_inflight: int = 1024, wait_timeout: Optional[float] = 30.0):
+    def __init__(self, *, max_inflight: int = 1024, wait_timeout: Optional[float] = 30.0) -> None:
         self._max_inflight = max_inflight
         self._wait_timeout = wait_timeout
         self._inflight: Dict[Any, _Entry] = {}

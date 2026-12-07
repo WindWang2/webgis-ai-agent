@@ -195,7 +195,9 @@ async def test_compile_empty_session_all_unknown():
 
 @pytest.mark.asyncio
 async def test_compile_layer_ids_bounded_like_layer_summaries():
-    """layer_ids 与 layers 同裁剪上限：>100 层不得全量随快照持久化。"""
+    """layers 摘要按 MAX_LAYER_SUMMARIES 裁剪并披露 omitted；layer_ids 是
+    「完整身份清单」不裁剪（78f02afd6：裁剪会让 >100 层的地图被误判缺失，
+    体量由 layer_count/layers 摘要 + omitted 披露承担）。"""
     session_id = _sid()
     spec = {
         "layers": [
@@ -208,7 +210,8 @@ async def test_compile_layer_ids_bounded_like_layer_summaries():
         mapspec_store=FakeMapspecStore(spec),
     )
     assert len(situation.map.layers.value) == MAX_LAYER_SUMMARIES
-    assert len(situation.map.layer_ids.value) == MAX_LAYER_SUMMARIES
+    # layer_ids 全量（125）随快照 —— 消费方靠它判断某层是否仍在。
+    assert len(situation.map.layer_ids.value) == MAX_LAYER_SUMMARIES + 25
     assert "map.layers(+25)" in situation.evidence.omitted
 
 

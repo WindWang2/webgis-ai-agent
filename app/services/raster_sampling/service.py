@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 from app.services.raster_sampling import freeze, publish, stations as stations_mod
 from app.services.raster_sampling import reader_schedule, store
@@ -45,12 +45,12 @@ async def describe_sources(
     owner_token: Optional[str],
     *,
     trusted_dispatch: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """可采样数值栅格源清单（与 raster_authoring /refs 同款授权过滤）。"""
     from app.services.session_data import session_data_manager
 
     refs = await session_data_manager.list_refs(session_id)
-    out: List[Dict[str, Any]] = []
+    out: List[dict[str, object]] = []
     for ref_id in list(refs)[:32]:
         if trusted_dispatch:
             raw = await session_data_manager.get(session_id, ref_id)
@@ -104,7 +104,7 @@ def _validate_bands_against_source(bands: List[int], band_count: int,
 async def _resolve_bindings(
     session_id: str,
     owner_token: Optional[str],
-    source_specs: Sequence[Dict[str, Any]],
+    source_specs: Sequence[dict[str, object]],
     *,
     trusted_dispatch: bool,
 ) -> List[SourceBinding]:
@@ -202,7 +202,7 @@ async def create_plan(
     name: str,
     mode: str,
     points_ref: str = "",
-    selection: Optional[Dict[str, Any]] = None,
+    selection: Optional[dict[str, object]] = None,
     lines_ref: str = "",
     line_feature_id: str = "",
     station_crs: str = "EPSG:4326",
@@ -211,16 +211,16 @@ async def create_plan(
     include_vertices: bool = True,
     method: str = METHOD_SOURCE_PIXEL,
     nodata_policy: str = "strict",
-    sources: Optional[Sequence[Dict[str, Any]]] = None,
+    sources: Optional[Sequence[dict[str, object]]] = None,
     project_id: str = "",
     owner: str = "",
     trusted_dispatch: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """创建采样计划（冻结站位输入 + 源绑定；selection 即时物化）。"""
     if mode not in (STATION_MODE_SOURCE_POINTS, STATION_MODE_LINE_STATIONS):
         raise RasterSamplingError(
             "INVALID_PLAN", f"unknown station mode {mode!r}", field="mode")
-    materialized: Optional[Dict[str, Any]] = None
+    materialized: Optional[dict[str, object]] = None
     if mode == STATION_MODE_SOURCE_POINTS and selection:
         # G24 handle 只在准备阶段消费：materialize → 冻结 ref（S22）
         layer_ref = str(selection.get("ref_id") or "")
@@ -304,9 +304,9 @@ async def revise_plan(
     plan_id: str,
     expected_revision: int,
     owner_token: Optional[str],
-    updates: Dict[str, Any],
+    updates: dict[str, object],
     trusted_dispatch: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """CAS 修订：方法/波段/步长/预算；站位输入 ref 本身不可改（新计划）。"""
     plan = await store.get_plan(session_id, plan_id)
     if plan is None:
@@ -346,7 +346,7 @@ async def revise_plan(
             "stations": _station_summary(station_set)}
 
 
-def plan_to_payload(plan: SamplingPlan) -> Dict[str, Any]:
+def plan_to_payload(plan: SamplingPlan) -> dict[str, object]:
     return {
         "plan_id": plan.plan_id,
         "session_id": plan.session_id,
@@ -366,7 +366,7 @@ def plan_to_payload(plan: SamplingPlan) -> Dict[str, Any]:
     }
 
 
-def _station_summary(station_set: stations_mod.StationSet) -> Dict[str, Any]:
+def _station_summary(station_set: stations_mod.StationSet) -> dict[str, object]:
     sample = [s.sample_id for s in station_set.stations[:8]]
     return {
         "count": len(station_set.stations),
@@ -381,7 +381,7 @@ def _station_summary(station_set: stations_mod.StationSet) -> Dict[str, Any]:
     }
 
 
-async def get_plan_payload(session_id: str, plan_id: str) -> Dict[str, Any]:
+async def get_plan_payload(session_id: str, plan_id: str) -> dict[str, object]:
     plan = await store.get_plan(session_id, plan_id)
     if plan is None:
         raise RasterSamplingError(
@@ -390,7 +390,7 @@ async def get_plan_payload(session_id: str, plan_id: str) -> Dict[str, Any]:
     return {"success": True, "plan": plan_to_payload(plan)}
 
 
-async def list_plans_payload(session_id: str) -> Dict[str, Any]:
+async def list_plans_payload(session_id: str) -> dict[str, object]:
     plans = await store.list_plans(session_id)
     receipts = {r.plan_id: r for r in await store.list_receipts(session_id)}
     items = []
@@ -404,7 +404,7 @@ async def list_plans_payload(session_id: str) -> Dict[str, Any]:
     return {"success": True, "plans": items}
 
 
-def receipt_summary(receipt: Any) -> Dict[str, Any]:
+def receipt_summary(receipt: Any) -> dict[str, object]:
     return {
         "execution_id": receipt.execution_id,
         "plan_id": receipt.plan_id,
@@ -475,7 +475,7 @@ async def preview(
     expected_revision: Optional[int] = None,
     limit: int = MAX_PREVIEW_STATIONS,
     trusted_dispatch: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     plan = await store.get_plan(session_id, plan_id)
     if plan is None:
         raise RasterSamplingError(
@@ -544,10 +544,10 @@ async def execute(
     owner_token: Optional[str],
     expected_revision: Optional[int] = None,
     background: bool = False,
-    actor: Optional[Dict[str, Any]] = None,
+    actor: Optional[dict[str, object]] = None,
     project_id: str = "",
     trusted_dispatch: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from app.services.raster_sampling.jobs import submit_sampling_job
 
     plan = await store.get_plan(session_id, plan_id)
@@ -569,7 +569,7 @@ async def run_plan_execution(
     owner_token: Optional[str],
     trusted_dispatch: bool,
     progress_hook: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     """job body：准备 → 采样 → 发布 → 收据（收据落盘后才算完成）。"""
     station_set, resolved = await _prepare_execution(
         plan, session_id, owner_token, trusted_dispatch=trusted_dispatch)
@@ -612,11 +612,11 @@ async def run_plan_execution(
 
 async def _latest_job(
     session_id: str, plan_id: str
-) -> Optional[Dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     return await asyncio.to_thread(_latest_job_sync, session_id, plan_id)
 
 
-def _latest_job_sync(session_id: str, plan_id: str) -> Optional[Dict[str, Any]]:
+def _latest_job_sync(session_id: str, plan_id: str) -> Optional[dict[str, object]]:
     from app.services.data_operations.runner import _sync_session
     from app.models.db_model import AnalysisTask
     from sqlalchemy import select
@@ -670,7 +670,7 @@ async def status(
     session_id: str,
     plan_id: str,
     owner_token: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     await _require_read_owner(session_id, owner_token)
     plan = await store.get_plan(session_id, plan_id)
     if plan is None:
@@ -681,7 +681,7 @@ async def status(
     receipts = [r for r in await store.list_receipts(session_id)
                 if r.plan_id == plan_id]
     latest = receipts[-1] if receipts else None
-    payload: Dict[str, Any] = {
+    payload: dict[str, object] = {
         "success": True,
         "plan_id": plan_id,
         "revision": plan.revision,
@@ -702,7 +702,7 @@ async def status(
     return payload
 
 
-async def _outputs_alive(receipt: Any) -> Dict[str, Any]:
+async def _outputs_alive(receipt: Any) -> dict[str, object]:
     from app.services.artifact_registry import fabric_parquet_ref_exists
 
     ref = receipt.outputs.get("sample_table_ref") or ""
@@ -722,7 +722,7 @@ async def results(
     source_ref: str = "",
     band: Optional[int] = None,
     valid: Optional[bool] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     await _require_read_owner(session_id, owner_token)
     receipt = None
     if execution_id:
@@ -756,7 +756,7 @@ async def results(
     rows_page, _total, pagination_facts, curves = await asyncio.to_thread(
         _read_page, str(path), page, max(1, min(int(per_page), 500)),
         source_ref, band, valid, include_curves=include_curves)
-    out: Dict[str, Any] = {
+    out: dict[str, object] = {
         "success": True,
         "execution_id": receipt.execution_id,
         "plan_id": receipt.plan_id,
@@ -775,8 +775,8 @@ def _read_page(
     path: str, page: int, per_page: int,
     source_ref: str, band: Optional[int], valid: Optional[bool],
     *, include_curves: bool = False,
-) -> Tuple[List[Dict[str, Any]], int, Dict[str, Any],
-           Optional[Dict[str, Any]]]:
+) -> Tuple[List[dict[str, object]], int, dict[str, object],
+           Optional[dict[str, object]]]:
     import pyarrow as pa
     import pyarrow.compute as pc
     import pyarrow.parquet as pq
@@ -786,8 +786,8 @@ def _read_page(
     start = max(0, (page - 1) * per_page)
     end = start + per_page
     filtered = 0
-    rows: List[Dict[str, Any]] = []
-    curve_rows: List[Dict[str, Any]] = []
+    rows: List[dict[str, object]] = []
+    curve_rows: List[dict[str, object]] = []
     for batch in parquet.iter_batches(use_threads=False):
         if include_curves:
             curve_rows.extend(
@@ -829,7 +829,7 @@ async def cancel(
     session_id: str,
     plan_id: str,
     owner_token: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> dict[str, object]:
     from app.services.data_operations.runner import find_active_jobs, _sync_session
     from app.services.jobs.store import DurableJobStore
 
@@ -843,7 +843,7 @@ async def cancel(
             "EXECUTION_NOT_RUNNING",
             f"no active sampling execution for plan {plan_id}",
             field="plan_id", status_code=409)
-    cancelled: List[Dict[str, Any]] = []
+    cancelled: List[dict[str, object]] = []
     for job_id, _status in hits:
         with _sync_session() as db:
             ok, st = DurableJobStore.request_cancel_sync(db, job_id)

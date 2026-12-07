@@ -70,21 +70,30 @@ def _baseline_row(b: Optional[ScenarioBaseline]) -> Optional[Dict[str, Any]]:
 async def scenario_situation_value(
     session_id: str,
     store: Any = None,
+    *,
+    state_hint: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Optional[Dict[str, Any]], List[str]]:
     """异步编译输入：读注册表 → (fact value | None, corrupt 披露)。"""
-    if store is None:
+    if store is None and state_hint is None:
         from app.services.session_data import session_data_manager as store
     corrupt: List[str] = []
     candidates_map = await load_registry(
-        session_id, REGISTRY_CANDIDATES, corrupt=corrupt, store=store
+        session_id, REGISTRY_CANDIDATES, corrupt=corrupt, store=store,
+        state_hint=state_hint,
     )
     if not candidates_map and not corrupt:
-        raw = await store.get_map_state(session_id)
+        raw = (
+            state_hint
+            if isinstance(state_hint, dict)
+            else await store.get_map_state(session_id)
+        )
         # 注册表键完全缺席 → unknown（无数候选 ≠ 编译失败）
         if not isinstance(raw, dict) or REGISTRY_CANDIDATES not in raw:
             return None, corrupt
-    baselines_map = await load_registry(session_id, REGISTRY_BASELINES, store=store)
-    locks_map = await load_registry(session_id, REGISTRY_LOCKS, store=store)
+    baselines_map = await load_registry(
+        session_id, REGISTRY_BASELINES, store=store, state_hint=state_hint)
+    locks_map = await load_registry(
+        session_id, REGISTRY_LOCKS, store=store, state_hint=state_hint)
 
     candidates = sorted(
         candidates_map.values(),
@@ -134,13 +143,19 @@ async def scenario_situation_value(
     return value, corrupt
 
 
-async def scenario_situation_fact(session_id: str, store: Any = None):
+async def scenario_situation_fact(
+    session_id: str,
+    store: Any = None,
+    *,
+    state_hint: Optional[Dict[str, Any]] = None,
+):
     """→ SitFact（known / unknown；编译器消费）。编译失败降级 unknown。"""
     from app.services.gis_situation.facts import known, unknown
 
     source = "map_state._scenario_candidates"
     try:
-        value, _corrupt = await scenario_situation_value(session_id, store=store)
+        value, _corrupt = await scenario_situation_value(
+            session_id, store=store, state_hint=state_hint)
     except Exception:  # noqa: BLE001 — 投影是增值上下文，绝不阻断编译
         return unknown(source=source)
     if value is None:

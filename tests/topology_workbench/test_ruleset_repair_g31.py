@@ -137,8 +137,12 @@ def seed():
 
     with SessionLocal() as db:
         if db.get(User, "twb-owner") is None:
+            # F-SEC-01：workbench 写路由按矩阵挂 gis:write —— viewer 缺
+            # scope 直接 403（与被测服务语义无关）；种子对齐 editor 角色
+            # （_EDITOR_SCOPES 含 gis:write）。
             db.add(User(id="twb-owner", username="twb-owner",
-                        email="twb@x.io", created_at=datetime.now(timezone.utc)))
+                        email="twb@x.io", role="editor",
+                        created_at=datetime.now(timezone.utc)))
         if db.get(Conversation, "twb-sess") is None:
             db.add(Conversation(id="twb-sess", title="g31",
                                 user_id="twb-owner",
@@ -147,7 +151,7 @@ def seed():
 
 
 def _store(name, payload):
-    return asyncio.get_event_loop().run_until_complete(
+    return asyncio.run(
         session_data_manager.store("twb-sess", payload, prefix=name))
 
 
@@ -173,13 +177,13 @@ def test_repair_ownership_choice_required(client: TestClient):
                                   "severity": "error", "params": {"gap_area_threshold_m2": 5.0}}],
         "session_id": "twb-sess"})
     ruleset_id = rs.json()["ruleset"]["id"]
-    sub = asyncio.get_event_loop().run_until_complete(submit_run(
+    sub = asyncio.run(submit_run(
         ruleset_id=ruleset_id,
         bindings={"coverage": {"kind": "session_ref", "ref": parcels_ref, "session_id": "twb-sess"},
                    "aoi": {"kind": "session_ref", "ref": aoi_ref, "session_id": "twb-sess"}},
         actor_user_id="twb-owner", actor_owner_token=None,
         session_id="twb-sess", submit_job=False))
-    asyncio.get_event_loop().run_until_complete(execute_topology_run(sub["run_id"]))
+    asyncio.run(execute_topology_run(sub["run_id"]))
     finding = client.get(
         f"/api/v1/topology-workbench/runs/{sub['run_id']}/findings",
         headers=H).json()["items"][0]
@@ -190,7 +194,7 @@ def test_repair_ownership_choice_required(client: TestClient):
 
     # 无 keeper 的 G14 预览 → typed 拒绝
     with pytest.raises(WorkbenchError, match="归属"):
-        asyncio.get_event_loop().run_until_complete(build_g14_preview(
+        asyncio.run(build_g14_preview(
             finding["id"], session_id="twb-sess", kind="fill_gap",
             actor_user_id="twb-owner"))
 
@@ -214,13 +218,13 @@ def test_repair_candidates_no_deterministic_op(client: TestClient):
                                    "severity": "error", "params": {"overlap_area_threshold_m2": 1.0}}],
         "session_id": "twb-sess"})
     ruleset_id = rs.json()["ruleset"]["id"]
-    sub = asyncio.get_event_loop().run_until_complete(submit_run(
+    sub = asyncio.run(submit_run(
         ruleset_id=ruleset_id,
         bindings={"source_a": {"kind": "session_ref", "ref": a_ref, "session_id": "twb-sess"},
                    "source_b": {"kind": "session_ref", "ref": b_ref, "session_id": "twb-sess"}},
         actor_user_id="twb-owner", actor_owner_token=None,
         session_id="twb-sess", submit_job=False))
-    asyncio.get_event_loop().run_until_complete(execute_topology_run(sub["run_id"]))
+    asyncio.run(execute_topology_run(sub["run_id"]))
     finding = client.get(
         f"/api/v1/topology-workbench/runs/{sub['run_id']}/findings",
         headers=H).json()["items"][0]
@@ -249,7 +253,7 @@ def test_p2_trim_identity_kind_limited_and_empty_rejected():
     ref = _store("rb-kind", payload)
     target_ref = _store("rb-kind-tgt", fc(feat("tgt", PARCEL_E_RECT)))
 
-    geom = asyncio.get_event_loop().run_until_complete(_compute_trim_geometry(
+    geom = asyncio.run(_compute_trim_geometry(
         "twb-sess",
         {"role": "checked", "ref": ref,
          "identity": {"kind": "natural_id", "value": "shared-id"}},
@@ -261,7 +265,7 @@ def test_p2_trim_identity_kind_limited_and_empty_rejected():
     empty_ref = _store("rb-empty", fc(
         {"type": "Feature", "properties": {}, "geometry": PARCEL_E_RECT}))
     with pytest.raises(WorkbenchError) as exc:
-        asyncio.get_event_loop().run_until_complete(_compute_trim_geometry(
+        asyncio.run(_compute_trim_geometry(
             "twb-sess",
             {"role": "checked", "ref": empty_ref,
              "identity": {"kind": "natural_id", "value": ""}},

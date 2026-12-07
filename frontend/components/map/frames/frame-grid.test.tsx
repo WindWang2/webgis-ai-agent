@@ -31,7 +31,10 @@ const rmg = vi.hoisted(() => ({
 
 vi.mock('react-map-gl/maplibre', () => {
   const React = require('react');
-  const MapMock = React.forwardRef(function MapMock(props: any, ref: any) {
+  const MapMock = React.forwardRef(function MapMock(
+    props: Record<string, unknown> & { onLoad?: () => void },
+    ref: React.Ref<{ getMap: () => unknown }>,
+  ) {
     React.useImperativeHandle(ref, () => ({ getMap: () => rmg.map }), []);
     // onLoad 在 effect 中触发（模拟 react-map-gl 的 load 事件）。
     React.useEffect(() => {

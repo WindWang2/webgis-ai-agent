@@ -95,7 +95,10 @@ class PreviewRequest(BaseModel):
     row_limit: int = Field(200, ge=1, le=2000)
 
 
-class PreviewResponse(BaseModel):
+# 与 data_preparation_schema.PreviewResponse 同名会触发 FastAPI 全局
+# 消歧（get_model_name_map），把既有短名改写为长名 —— 共享契约破坏
+# （G19 P1-1）。本模块域前缀化：DataImportPreviewResponse。
+class DataImportPreviewResponse(BaseModel):
     batch_id: str
     plan_version: int
     previews: List[Dict[str, Any]] = Field(default_factory=list)

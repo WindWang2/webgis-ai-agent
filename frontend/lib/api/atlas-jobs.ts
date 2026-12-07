@@ -16,9 +16,43 @@ export interface AtlasPolicyRequest {
   featuresPerPage?: number;
   pageBudget?: number;
   includeCover?: boolean;
+  /** 索引页放行（ADR-0330；成员页 ≥3 才生成，与 agent 工具同一判据）。 */
+  includeIndex?: boolean;
   atlasTitle?: string;
   /** 网格分幅请求块（ADR-0327；snake_case 与后端 GridSheetingRequest 同形）。 */
   grid_sheeting?: AtlasGridSheetingRequest;
+  /** 网格计划编辑操作序列（ADR-0330；与 grid_sheeting 成对，规划期依序重放）。 */
+  grid_edits?: AtlasGridEditOp[];
+  /** 走廊分幅请求块（ADR-0330；与 grid_sheeting 互斥，typed 400）。 */
+  corridor_sheeting?: AtlasCorridorSheetingRequest;
+}
+
+/** 网格计划编辑操作（闭合词表；与后端 GridPlanEditOp 同形）。 */
+export interface AtlasGridEditOp {
+  kind: 'merge_cells' | 'split_cell' | 'rename_sheet' | 'disable_cell';
+  /** merge_cells：参与合并的图幅 id（≥2）。 */
+  ids?: string[];
+  /** split_cell / rename_sheet / disable_cell 的目标图幅 id。 */
+  id?: string;
+  /** split_cell：二分轴向（x = 东西分、y = 南北分）。 */
+  direction?: 'x' | 'y';
+  /** rename_sheet：新图幅 id（2–16 字符）。 */
+  new_id?: string;
+}
+
+/** 走廊分幅请求（键名与后端 CorridorSheetingRequest 一致；REST 契约 snake_case）。 */
+export interface AtlasCorridorSheetingRequest {
+  /** 中心线折点 (lon, lat)，度（WGS84）；2–200 点（与后端词表同界）。 */
+  centerline: Array<[number, number]>;
+  /** 走廊宽度（米）。 */
+  width_m: number;
+  target_scale: number;
+  page_width_mm: number;
+  page_height_mm: number;
+  /** 印刷边距（单侧毫米；缺省 10）。 */
+  margin_mm?: number;
+  /** 相邻图幅重叠率（0–0.2；缺省 0.05）。 */
+  overlap_ratio?: number;
 }
 
 /** 网格分幅请求（键名与后端 GridSheetingRequest 一致；REST 契约 snake_case）。 */
@@ -35,13 +69,17 @@ export interface AtlasGridSheetingRequest {
   overlap_ratio?: number;
 }
 
-/** 提交响应回显的生效 grid 计划摘要（仅 grid 提交非 null）。 */
+/** 提交响应回显的生效 grid 计划摘要（仅 grid 提交非 null；走廊附 total_length_m）。 */
 export interface AtlasGridSummary {
+  /** 分幅模式（ADR-0330；缺省 grid —— 旧响应无该键时按 grid 解释）。 */
+  mode?: 'grid' | 'corridor';
   rows: number;
   cols: number;
   sheet_count: number;
   projection: string;
   scale: number;
+  /** 走廊中心线测地总长（米；仅 corridor）。 */
+  total_length_m?: number;
 }
 
 /** 单幅预览（几何 + 邻接；sheet_id/row/col/bounds/neighbors）。 */
@@ -52,6 +90,10 @@ export interface AtlasGridSheet {
   scale: number;
   bounds_wgs84: [number, number, number, number];
   neighbors: { n: string | null; s: string | null; e: string | null; w: string | null };
+  /** 禁用格（ADR-0330；编辑后计划示意 —— true = 不出成员页）。 */
+  disabled?: boolean;
+  /** 轴线方位角（度，北顺时针；仅走廊图幅）。 */
+  bearing_deg?: number | null;
 }
 
 /** 网格分幅只读预览（POST /atlas/jobs/preview-grid；纯几何规划）。 */
@@ -65,7 +107,6 @@ export interface AtlasGridPreviewResponse {
   disclosures: string[];
   sheets: AtlasGridSheet[];
 }
-
 export interface AtlasJobSubmitRequest {
   session_id: string;
   atlas: AtlasPolicyRequest;
@@ -143,6 +184,52 @@ export async function previewAtlasGrid(
     signal: options.signal,
     label: 'Atlas grid preview API error',
   });
+}
+
+/** 走廊分幅只读预览（ADR-0330；响应形状与网格预览同构，逐幅含 bearing_deg）。 */
+export async function previewAtlasCorridor(
+  corridorSheeting: AtlasCorridorSheetingRequest,
+  options: { signal?: AbortSignal } = {},
+): Promise<AtlasGridPreviewResponse> {
+  return apiFetch<AtlasGridPreviewResponse>(
+    '/api/v1/atlas/jobs/preview-corridor',
+    {
+      method: 'POST',
+      body: { grid_sheeting: corridorSheeting },
+      signal: options.signal,
+      label: 'Atlas corridor preview API error',
+    },
+  );
+}
+
+/** 索引图独立导出格式（ADR-0330 WP4）。 */
+export type AtlasIndexMapFmt = 'png' | 'svg' | 'pdf';
+
+export interface AtlasIndexMapResponse {
+  success: boolean;
+  job_id: string;
+  fmt: AtlasIndexMapFmt;
+  filename: string;
+  url: string;
+  lineage_recorded: boolean;
+}
+
+/** 索引图独立导出（job 完成后；渲染自 result_summary 计划快照）。 */
+export async function exportAtlasIndexMap(
+  jobId: string,
+  fmt: AtlasIndexMapFmt,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasIndexMapResponse> {
+  return apiFetch<AtlasIndexMapResponse>(
+    `/api/v1/atlas/jobs/${encodeURIComponent(jobId)}/index-map`,
+    {
+      method: 'POST',
+      body: { fmt },
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Atlas index map export API error',
+    },
+  );
 }
 
 export async function getAtlasJob(

@@ -522,7 +522,8 @@ def validate_print_layout(raw: Any) -> PrintLayoutValidation:
             PrintLayoutIssue(code="PRINT_LAYOUT_INVALID", message=str(ex)[:512])])
 
     from app.lib.cartography.publication_ir import PAGE_PROFILES
-    from app.services.print_layout_authoring.pages import apply_page_overrides
+    # ADR-0216：lib 层禁止依赖 services —— 页级覆写纯计算已下沉契约 kernel。
+    from app.contracts.print_layout_pages import apply_page_overrides
 
     issues: List[PrintLayoutIssue] = []
     w, h = plan.paper.width_mm, plan.paper.height_mm

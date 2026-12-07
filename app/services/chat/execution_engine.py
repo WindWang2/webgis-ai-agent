@@ -11,7 +11,7 @@ import os
 import re
 import time
 import uuid
-from typing import AsyncGenerator, Optional, Any, TYPE_CHECKING
+from typing import AsyncGenerator, Optional, Any, Self, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.services.tool_catalog import ToolCatalog
@@ -196,7 +196,7 @@ class SessionClearingError(RuntimeError):
 _background_tasks: set = set()
 
 
-def _track_background_task(task) -> None:
+def _track_background_task(task: asyncio.Task) -> None:
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
 
@@ -469,7 +469,7 @@ class ChatExecutionEngine:
         user_text: str,
         declared_domains: Optional[set],
         turn_id: Optional[str],
-        surface,
+        surface: object,
     ) -> Optional[list]:
         """经 ToolSurfaceProjector 后处理 catalog 选择结果（异常安全）。"""
         from app.services.tool_catalog import ToolCatalog as _RealCatalog
@@ -567,7 +567,7 @@ class ChatExecutionEngine:
         # （audit ISSUE-020 的健壮性硬化）。
         return SYSTEM_PROMPT.replace("{skill_list}", skill_text)
 
-    def update_config(self, base_url: str = None, model: str = None, api_key: str = None, use_prompt_caching: bool = None):
+    def update_config(self, base_url: str = None, model: str = None, api_key: str = None, use_prompt_caching: bool = None) -> None:
         """动态更新 LLM 配置"""
         if base_url:
             self.base_url = base_url.rstrip("/")
@@ -615,7 +615,7 @@ class ChatExecutionEngine:
             ))
             _track_background_task(asyncio.wrap_future(future))  # F15
 
-    def _db_msg_to_llm(self, msg) -> dict:
+    def _db_msg_to_llm(self, msg: object) -> dict:
         """将 DB 消息转换成 LLM 格式 dict"""
         d = {"role": msg.role, "content": msg.content or ""}
         if msg.reasoning_content:
@@ -1178,7 +1178,7 @@ class ChatExecutionEngine:
 
     _PLAN_PROJECTION_STASH_MAX = 64
 
-    def _stash_plan_projection_events(self, session_id: str, events) -> None:
+    def _stash_plan_projection_events(self, session_id: str, events: object) -> None:
         """ARCH-14: hold K4 SessionPlan projection events for chat_stream.
 
         ``_maybe_plan`` also runs on the non-streaming path (which has no SSE
@@ -1193,7 +1193,7 @@ class ChatExecutionEngine:
         while len(stash) > self._PLAN_PROJECTION_STASH_MAX:
             stash.pop(next(iter(stash)), None)
 
-    def _pop_plan_projection_events(self, session_id: str):
+    def _pop_plan_projection_events(self, session_id: str) -> list:
         stash = getattr(self, "_plan_projection_events", None)
         if not stash:
             return []
@@ -2040,7 +2040,7 @@ class ChatExecutionEngine:
                 f"session {session_id} is being cleared; start a new turn after it completes"
             )
 
-    async def _cancel_and_await(self, tasks, timeout: Optional[float] = None) -> None:
+    async def _cancel_and_await(self, tasks: object, timeout: Optional[float] = None) -> None:
         """Cancel a batch of tool tasks and await them briefly (bounded).
 
         P1: a straggler tool that cannot be interrupted (worker thread parked

@@ -144,7 +144,7 @@ class ModelOpsService:
         model_id: str,
         model_version: str,
         *,
-        metrics: Dict[str, Any],
+        metrics: dict[str, object],
         actor: str = "",
     ) -> LineageEvent:
         """登记一个模型版本的训练指标（append-only lineage 事件）。"""
@@ -159,12 +159,12 @@ class ModelOpsService:
         model_version: str,
         *,
         data_object_id: Optional[str] = None,
-        metrics_summary: Optional[Dict[str, Any]] = None,
+        metrics_summary: Optional[dict[str, object]] = None,
         dataset_refs: Optional[List[str]] = None,
         actor: str = "",
     ) -> LineageEvent:
         """登记一次评估（data_object 引用 + 摘要 + 数据 lineage）。"""
-        payload: Dict[str, Any] = {
+        payload: dict[str, object] = {
             "evaluation_data_object_id": data_object_id,
             "metrics_summary": metrics_summary or {},
             "dataset_refs": dataset_refs or [],
@@ -214,7 +214,7 @@ class ModelOpsService:
 
     def model_metrics(
         self, model_id: str, *, model_version: str
-    ) -> Optional[Dict[str, Any]]:
+    ) -> Optional[dict[str, object]]:
         """最近一次训练/评估指标（registry inspect 的伴生查询）。"""
         return self._lineage.latest_metrics(model_id, model_version)
 
@@ -269,7 +269,7 @@ class ModelOpsService:
         owner_scope: Dict[str, str],
         package_bytes: Optional[bytes] = None,
         registered_by: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """注册一个模型（真实包过 package_security 门 + 内容寻址落盘）。
 
         descriptor 接受 :class:`GeoModelDescriptor` 或其 JSON dict
@@ -284,7 +284,7 @@ class ModelOpsService:
 
         if not isinstance(descriptor, GeoModelDescriptor):
             descriptor = GeoModelDescriptor.model_validate(descriptor)
-        package_report: Optional[Dict[str, Any]] = None
+        package_report: Optional[dict[str, object]] = None
         if package_bytes is not None:
             single_suffix = SINGLE_FILE_FORMAT_SUFFIXES.get(descriptor.artifact_format)
             if single_suffix is not None:
@@ -340,7 +340,7 @@ class ModelOpsService:
         session_id: Optional[str] = None,
         project_id: Optional[str] = None,
         task_type: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+    ) -> List[dict[str, object]]:
         records = self._registry.list_models(
             session_id=session_id, project_id=project_id, task_type=task_type
         )
@@ -364,7 +364,7 @@ class ModelOpsService:
         model_version: Optional[str] = None,
         session_id: Optional[str] = None,
         project_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         record = self._registry.resolve(
             model_id, model_version,
             session_id=session_id, project_id=project_id,
@@ -393,7 +393,7 @@ class ModelOpsService:
         session_id: Optional[str] = None,
         project_id: Optional[str] = None,
         allowed_roots: Optional[List[Path]] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         self._gate_source_uri(source_uri, allowed_roots=self._scope_roots(session_id, project_id, allowed_roots))
         record = self._registry.resolve(
             model_id, None, session_id=session_id, project_id=project_id
@@ -414,7 +414,7 @@ class ModelOpsService:
         session_id: Optional[str] = None,
         project_id: Optional[str] = None,
         allowed_roots: Optional[List[Path]] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         self._gate_source_uri(source_uri, allowed_roots=self._scope_roots(session_id, project_id, allowed_roots))
         record = self._registry.resolve(
             model_id, None, session_id=session_id, project_id=project_id
@@ -518,13 +518,13 @@ class ModelOpsService:
             if self._cancel_tokens.get(run_key) is token:
                 self._cancel_tokens.pop(run_key, None)
 
-    async def check_compatibility_async(self, model_id: str, source_uri: str, **kw: Any) -> Dict[str, Any]:
+    async def check_compatibility_async(self, model_id: str, source_uri: str, **kw: Any) -> dict[str, object]:
         """R2-M10：GDAL IO 不上事件循环。"""
         return await asyncio.to_thread(
             self.check_compatibility, model_id, source_uri, **kw
         )
 
-    async def estimate_resources_async(self, model_id: str, source_uri: str, **kw: Any) -> Dict[str, Any]:
+    async def estimate_resources_async(self, model_id: str, source_uri: str, **kw: Any) -> dict[str, object]:
         """R2-M10：plan_tiles/reader 不上事件循环（C-1 同源守门）。"""
         return await asyncio.to_thread(
             self.estimate_resources, model_id, source_uri, **kw
@@ -601,12 +601,12 @@ class ModelOpsService:
 
     def compile_geo_prompt(
         self,
-        artifact_payload: Dict[str, Any],
+        artifact_payload: dict[str, object],
         source_uri: str,
         *,
         mask_root: Optional[Path] = None,
         allowed_roots: Optional[List[Path]] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """GeoPrompt artifact → 运行时 PromptSpec + 审计。
 
         IO 全部有界 + fail-closed：mask sidecar 内容寻址（sha256 校验后
@@ -713,7 +713,7 @@ class ModelOpsService:
         session_id: Optional[str] = None,
         project_id: Optional[str] = None,
         allowed_roots: Optional[List[Path]] = None,
-    ) -> Tuple[Any, Dict[str, Any]]:
+    ) -> Tuple[Any, dict[str, object]]:
         """候选精化（WP-C/G）：选定候选栅格化为内容寻址 mask sidecar →
         先验 artifact → 重新推理。
 
@@ -866,13 +866,13 @@ class ModelOpsService:
         }
 
     # ── 评估 / 复用 / provenance ────────────────────────────────────
-    def evaluate(self, request: EvaluationRequest, *, allowed_roots: Optional[List[Path]] = None) -> Dict[str, Any]:
+    def evaluate(self, request: EvaluationRequest, *, allowed_roots: Optional[List[Path]] = None) -> dict[str, object]:
         self._gate_eval_paths(request, allowed_roots=allowed_roots)
         report = self._evaluation.evaluate(request)
         self._record_eval_lineage(request.model_id, request.model_version, report)
         return report
 
-    def evaluate_drift(self, request: DriftEvaluationRequest, *, allowed_roots: Optional[List[Path]] = None) -> Dict[str, Any]:
+    def evaluate_drift(self, request: DriftEvaluationRequest, *, allowed_roots: Optional[List[Path]] = None) -> dict[str, object]:
         """漂移评估（V3 §G）+ 自动 lineage 记录（model_id 提供时）。"""
         self._gate_eval_paths(request, allowed_roots=allowed_roots)
         report = self._evaluation.evaluate_drift(request)
@@ -883,7 +883,7 @@ class ModelOpsService:
         self,
         model_id: Optional[str],
         model_version: Optional[str],
-        report: Dict[str, Any],
+        report: dict[str, object],
     ) -> None:
         if not model_id or not model_version:
             return
@@ -929,22 +929,22 @@ class ModelOpsService:
 
     async def evaluate_async(
         self, request: EvaluationRequest, *, allowed_roots: Optional[List[Path]] = None
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         # SEC-06：LLM 工具面不再绕过 source-path 门 —— 服务层是所有调用者
         # （工具/HTTP/内部）的唯一入口，默认只放行 DATA_DIR 数据域。
         self._gate_eval_paths(request, allowed_roots=allowed_roots)
         return await asyncio.to_thread(self.evaluate, request, allowed_roots=allowed_roots)
 
-    async def evaluate_drift_async(self, request: DriftEvaluationRequest) -> Dict[str, Any]:
+    async def evaluate_drift_async(self, request: DriftEvaluationRequest) -> dict[str, object]:
         return await asyncio.to_thread(self.evaluate_drift, request)
 
     def compare_results(
         self,
-        manifest_a: Dict[str, Any],
-        manifest_b: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        manifest_a: dict[str, object],
+        manifest_b: dict[str, object],
+    ) -> dict[str, object]:
         """两个推理 manifest 的差异对比（模型/参数/性能/复用身份）。"""
-        def side(manifest: Dict[str, Any]) -> Dict[str, Any]:
+        def side(manifest: dict[str, object]) -> dict[str, object]:
             perf = manifest.get("performance") or {}
             return {
                 "model": (manifest.get("model") or {}).get("model_id"),
@@ -966,10 +966,10 @@ class ModelOpsService:
 
     def inspect_provenance(
         self,
-        manifest: Dict[str, Any],
+        manifest: dict[str, object],
         *,
         section: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """manifest 检视（section = model|provider|input|preprocess|tile_plan|
         postprocess|performance|outputs；默认全部——已 redact）。"""
         if section:
@@ -978,25 +978,25 @@ class ModelOpsService:
             return {section: manifest[section]}
         return manifest
 
-    def reuse_stats(self, *, owner_scope: Dict[str, str]) -> Dict[str, Any]:
+    def reuse_stats(self, *, owner_scope: Dict[str, str]) -> dict[str, object]:
         return self._reuse.stats(owner_scope=owner_scope)
 
     # ── embedding cache 观测/失效（Platform 11）──────────────────────
-    def embedding_cache_stats(self) -> Dict[str, Any]:
+    def embedding_cache_stats(self) -> dict[str, object]:
         """cache 状态（entries/bytes/hits/misses/evictions/digest_failures）。"""
         if self._embed_cache is None:
             return {"enabled": False}
         return {"enabled": True, **self._embed_cache.stats()}
 
     # ── 语义类映射（Platform 11 / WP-E）─────────────────────────────
-    def semantic_encoder_caps(self) -> Dict[str, Any]:
+    def semantic_encoder_caps(self) -> dict[str, object]:
         """文本 encoder 能力（None = 未接线，语义面 typed 拒绝）。"""
         caps = self._semantic_map.encoder_caps
         return {"wired": caps is not None, **(caps.as_dict() if caps else {})}
 
     def register_semantic_classes(
         self, class_names: List[str], *, replace: bool = False
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """注册类别原型（无 encoder = MultimodalUnsupported，不伪装）。"""
         return self._semantic_map.register(class_names, replace=replace)
 
@@ -1012,7 +1012,7 @@ class ModelOpsService:
 
     def semantic_zero_shot(
         self, embedding: List[float], *, top_k: int = 1
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """chip embedding → 类别原型余弦排序（typed 拒绝缺席路径）。"""
         return self._semantic_map.map_embedding(embedding, top_k=top_k)
 

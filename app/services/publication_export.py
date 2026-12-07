@@ -176,7 +176,7 @@ def _strip_raster_images(svg: str) -> str:
     return _g26_image_re().sub("", svg)
 
 
-def _layered_page_html(svg: str, placements: List[Dict[str, Any]],
+def _layered_page_html(svg: str, placements: List[dict[str, object]],
                        page_w_mm: float, page_h_mm: float) -> Optional[str]:
     """页 SVG 含栅格嵌入时 → 分层 HTML 体；否则 None（调用面走整页 SVG）。
 
@@ -237,7 +237,7 @@ def _layered_page_html(svg: str, placements: List[Dict[str, Any]],
 
 
 def compile_publication_page(
-    doc: Dict[str, Any],
+    doc: dict[str, object],
     page: PageLayoutIR,
     pub_ir: PublicationIR,
     *,
@@ -287,7 +287,7 @@ def compile_publication_page(
         )
     # G34：作者计划从 PageLayoutIR 真实下传到 SVG 编译器（不是只填 IR）。
     _g34_plan = getattr(page, "print_layout", None) or {}
-    _g34_kwargs: Dict[str, Any] = {}
+    _g34_kwargs: dict[str, object] = {}
     if _g34_plan:
         _g34_kwargs = {
             "print_layout": _g34_plan,
@@ -340,7 +340,7 @@ def compile_publication_page(
     # （PDF 面走 <img> 层叠，不携带 base64 进 SVG；嵌入图另有独立预算），
     # 否则单张合法嵌入即触发 8MB 页预算误拒。（getattr：atlas executor 等
     # 调用面以 SimpleNamespace 桩替 compile 结果 —— 新字段缺席按空处理。）
-    _page_placements: List[Dict[str, Any]] = list(
+    _page_placements: List[dict[str, object]] = list(
         getattr(comp, "raster_placements", None) or[])
     # review P2-2：嵌入在场但分层体无法构建（防御路径）→ typed 页失败，
     # 绝不退回整页 SVG（WeasyPrint 会静默丢 <image> 却留下 embedded 回执）。
@@ -641,7 +641,7 @@ def _font_face_for_page(print_layout_active: bool) -> str:
     return _cjk_font_face_css()
 
 
-def _effective_max_features(frame_doc: Dict[str, Any]) -> int:
+def _effective_max_features(frame_doc: dict[str, object]) -> int:
     """spec.thresholds.maxFeatures（合法时）否则 EXPORT_MAX_FEATURES —— 调用方再做绝对封顶。"""
     import math as _math
 
@@ -657,7 +657,7 @@ def _effective_max_features(frame_doc: Dict[str, Any]) -> int:
     return EXPORT_MAX_FEATURES
 
 
-def _frame_geometry(frame: Optional[Dict[str, Any]]) -> Tuple[float, float, Optional[List[float]]]:
+def _frame_geometry(frame: Optional[dict[str, object]]) -> Tuple[float, float, Optional[List[float]]]:
     """帧 → (页宽mm, 页高mm, bounds)。缺省 A4 landscape 297×210。
 
     C14 起委托 lib 单一真相（``publication_ir.page_geometry``，逐字提取）。
@@ -665,7 +665,7 @@ def _frame_geometry(frame: Optional[Dict[str, Any]]) -> Tuple[float, float, Opti
     return _page_geometry_lib(frame)
 
 
-def _apply_frame_overrides(doc: Dict[str, Any], frame: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _apply_frame_overrides(doc: dict[str, object], frame: Optional[dict[str, object]]) -> dict[str, object]:
     """帧 layerOverrides 逐键 deep-merge（R1-M5：未提及键保留）。
 
     返回轻拷贝文档（layers 列表浅拷贝 + 命中层浅拷贝）—— 不改写入参。
@@ -675,7 +675,7 @@ def _apply_frame_overrides(doc: Dict[str, Any], frame: Optional[Dict[str, Any]])
         return doc
     out = dict(doc)
     layers = list(out.get("layers") or [])
-    new_layers: List[Dict[str, Any]] = []
+    new_layers: List[dict[str, object]] = []
     for layer in layers:
         if not isinstance(layer, dict):
             new_layers.append(layer)
@@ -732,8 +732,8 @@ def _slot_inner(svg: str) -> "tuple[str, str]":
 
 
 def _shared_legend_band_svg(
-    doc: Dict[str, Any], page: PageLayoutIR, w_px: int,
-    shared_legend_spec: Optional[Dict[str, Any]],
+    doc: dict[str, object], page: PageLayoutIR, w_px: int,
+    shared_legend_spec: Optional[dict[str, object]],
 ) -> str:
     """共享图例带（产品 shared_expression 的单一图例；有界、确定性）。
 
@@ -783,7 +783,7 @@ def _shared_legend_band_svg(
 
 
 def _compile_product_page(
-    doc: Dict[str, Any],
+    doc: dict[str, object],
     page: PageLayoutIR,
     pub_ir: PublicationIR,
     *,
@@ -817,10 +817,10 @@ def _compile_product_page(
     frame_diagnostics: List[Any] = []
     total_bytes = 0
     rendered_types: set = set()
-    shared_legend_spec: Optional[Dict[str, Any]] = None
+    shared_legend_spec: Optional[dict[str, object]] = None
     _slot_svgs: List[str] = []
     _slot_viewboxes: List[str] = []
-    _slot_placements: List[List[Dict[str, Any]]] = []
+    _slot_placements: List[List[dict[str, object]]] = []
     for i, slot in enumerate(page.frame_slots or []):
         try:
             res = resolve_frame_document(doc, slot.frame_id)
@@ -1042,9 +1042,9 @@ def _compile_product_page(
 
 
 def _shared_legend_band_html(
-    doc: Dict[str, Any],
+    doc: dict[str, object],
     page: PageLayoutIR,
-    shared_legend_spec: Optional[Dict[str, Any]],
+    shared_legend_spec: Optional[dict[str, object]],
 ) -> str:
     """共享图例带（PDF/HTML 面）—— 与 SVG 面同数据源（resolver 盖章的
     共享图例，不读主文档局部分级 —— review#2：两面包同源）。"""
@@ -1135,7 +1135,7 @@ def _render_toc_svg(ir: PublicationIR, cover: PageLayoutIR) -> str:
     )
 
 
-def _atlas_page_entry(page: PageLayoutIR) -> Dict[str, Any]:
+def _atlas_page_entry(page: PageLayoutIR) -> dict[str, object]:
     """atlas 页摘要（回执面；有界、无载荷）。"""
     return {
         "page_id": page.page_id[:64],
@@ -1219,7 +1219,7 @@ def _render_index_svg(ir: PublicationIR, index_page: PageLayoutIR) -> str:
     )
 
 
-def _page_filtered_doc(doc: Dict[str, Any], page: PageLayoutIR) -> Dict[str, Any]:
+def _page_filtered_doc(doc: dict[str, object], page: PageLayoutIR) -> dict[str, object]:
     """atlas 过滤页文档：按 IR 描述符过滤内联要素（触达路径浅拷贝，有界）。
 
     category：``properties[filter_property] == filter_value``；
@@ -1281,7 +1281,7 @@ def _page_filtered_doc(doc: Dict[str, Any], page: PageLayoutIR) -> Dict[str, Any
     return out
 
 
-def _structural_fingerprint(doc: Dict[str, Any]) -> str:
+def _structural_fingerprint(doc: dict[str, object]) -> str:
     """导出载荷的结构指纹（有界投影；不做全 payload 序列化）。
 
     覆盖 version/sources 描述符（type + content_revision + descriptor
@@ -1291,7 +1291,7 @@ def _structural_fingerprint(doc: Dict[str, Any]) -> str:
     """
     sources_raw = doc.get("sources")
     sources = sources_raw if isinstance(sources_raw, dict) else {}
-    proj_sources: Dict[str, Any] = {}
+    proj_sources: dict[str, object] = {}
     for key, src in sources.items():
         if not isinstance(src, dict):
             continue
@@ -1366,13 +1366,13 @@ def render_pdf_exclusive(render_fn: Callable[[], _RenderResult]) -> _RenderResul
 
 
 def render_publication_pdf(
-    payload: Dict[str, Any], *, title: str = "", max_frames: int = MAX_SPEC_FRAMES,
+    payload: dict[str, object], *, title: str = "", max_frames: int = MAX_SPEC_FRAMES,
     max_labels: int = MAX_LABELS_PER_EXPORT, target_dpi: int = 300,
     atlas: Optional[AtlasPolicy] = None,
     page_profile: Optional[str] = None,
     raster_bindings: Any = None,
     symbol_assets: Any = None,
-    readiness: Optional[Dict[str, Any]] = None,
+    readiness: Optional[dict[str, object]] = None,
 ) -> PublicationPdfResult:
     """Render a publication and observe successful and failed export duration.
 
@@ -1395,7 +1395,7 @@ def render_publication_pdf(
         observe_export_duration(time.monotonic() - started)
 
 
-async def hydrate_ref_sources(payload: Dict[str, Any], session_id: str) -> Dict[str, Any]:
+async def hydrate_ref_sources(payload: dict[str, object], session_id: str) -> dict[str, object]:
     """R1-M5：内联 ``ref:`` 载体矢量源（会话数据面），使导出渲染与 live
     同一份数据。**async 本体**（R2-A：async 路由直接 await，不再经 run_sync
     桥）；best-effort per source（水合失败的 ref 保持原样，由 unhydrated
@@ -1409,7 +1409,7 @@ async def hydrate_ref_sources(payload: Dict[str, Any], session_id: str) -> Dict[
     out_sources = spec.get("sources", {})
     # #1220（audit3 C-5）：必须收集 dict 引用本身 —— 此前误存 id(src)（int），
     # 消费端 `src["inlineData"] = ...` 对 int 赋值直接 TypeError（接线即炸）。
-    refs: List[Tuple[Dict[str, Any], str]] = []
+    refs: List[Tuple[dict[str, object], str]] = []
     for src in out_sources.values():
         if not isinstance(src, dict):
             continue
@@ -1434,7 +1434,7 @@ async def hydrate_ref_sources(payload: Dict[str, Any], session_id: str) -> Dict[
     return spec
 
 
-def hydrate_ref_sources_sync(payload: Dict[str, Any], session_id: str) -> Dict[str, Any]:
+def hydrate_ref_sources_sync(payload: dict[str, object], session_id: str) -> dict[str, object]:
     """同步包装（worker 线程无运行 loop 时经 run_sync 持久 loop）。"""
     from app.core.async_runner import run_sync
 
@@ -1442,8 +1442,8 @@ def hydrate_ref_sources_sync(payload: Dict[str, Any], session_id: str) -> Dict[s
 
 
 async def evaluate_publication_readiness(
-    payload: Dict[str, Any], session_id: str,
-) -> Dict[str, Any]:
+    payload: dict[str, object], session_id: str,
+) -> dict[str, object]:
     """出版前数据就绪披露（GOAL-20261201-02 WP09/F · 有界、fail-open）。
 
     对每个 geojson 源的**记录面** descriptor 指纹与语义 store 当前头对账：
@@ -1452,7 +1452,7 @@ async def evaluate_publication_readiness(
     只披露、不阻断出版（与 dispatch gate fail-open 纪律一致）；stale 源
     明确告知"出版图件基于旧语义"，绝不静默。
     """
-    disclosure: Dict[str, Any] = {
+    disclosure: dict[str, object] = {
         "version": "publication-readiness.v1",
         "evaluated": False,
         "sources": [],
@@ -1468,7 +1468,7 @@ async def evaluate_publication_readiness(
         from app.services.mapspec_source import ref as source_ref
 
         store = get_dataset_semantic_store()
-        entries: List[Dict[str, Any]] = []
+        entries: List[dict[str, object]] = []
         for key, src in list(sources.items())[:24]:
             if not isinstance(src, dict):
                 continue
@@ -1530,7 +1530,7 @@ async def evaluate_publication_readiness(
         return disclosure
 
 
-def _unhydrated_geojson_keys(doc: Dict[str, Any]) -> List[str]:
+def _unhydrated_geojson_keys(doc: dict[str, object]) -> List[str]:
     """无 inlineData/data 的 geojson/vector 源键（将静默渲染为空 → 拒绝）。"""
     sources = doc.get("sources")
     if not isinstance(sources, dict):
@@ -1548,7 +1548,7 @@ def _unhydrated_geojson_keys(doc: Dict[str, Any]) -> List[str]:
     return out
 
 
-def validate_publication_payload(payload: Dict[str, Any]):
+def validate_publication_payload(payload: dict[str, object]):
     """出版链载荷公共校验入口（C15 批量图册 executor 复用）。
 
     权威 schema 校验 + ref 载体源内联检查 —— 与
@@ -1581,7 +1581,7 @@ def clamp_target_dpi(value: Any) -> int:
 
 
 def _render_publication_pdf(
-    payload: Dict[str, Any],
+    payload: dict[str, object],
     *,
     title: str = "",
     max_frames: int = MAX_SPEC_FRAMES,
@@ -1591,7 +1591,7 @@ def _render_publication_pdf(
     page_profile: Optional[str] = None,
     raster_bindings: Any = None,
     symbol_assets: Any = None,
-    readiness: Optional[Dict[str, Any]] = None,
+    readiness: Optional[dict[str, object]] = None,
 ) -> PublicationPdfResult:
     """publication PDF 主入口（同步；CPU/IO 由调用方置于工作线程）。
 
@@ -1707,17 +1707,17 @@ def _render_publication_pdf(
             doc, cap=_atlas_effective.page_budget if _atlas_effective else max_frames)
 
     page_specs: List[Tuple[str, str, float, float]] = []  # (page_name, svg, w_mm, h_mm)
-    flow_verification: Dict[str, Any] = {
+    flow_verification: dict[str, object] = {
         "complete": True, "evaluated": False, "issues": [], "products": [],
     }
     rendered = 0
     skipped = 0
     _accumulated = 0
     coverage_rendered: set = set()
-    coverage_omitted: List[Dict[str, Any]] = []
+    coverage_omitted: List[dict[str, object]] = []
     _omitted_seen: set = set()
-    atlas_pages_summary: List[Dict[str, Any]] = []
-    raster_layers_summary: List[Dict[str, Any]] = []
+    atlas_pages_summary: List[dict[str, object]] = []
+    raster_layers_summary: List[dict[str, object]] = []
 
     for page in pub_ir.pages:
         # P3：协作式取消检查点（逐页；无 token 时零开销）。WeasyPrint 串行
