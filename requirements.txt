@@ -132,7 +132,7 @@ psycopg2-binary>=2.9.12
 # materialize_geoparquet / sample_table 持久化硬依赖（import 失败即
 # RasterSamplingError，tests/raster_sampling 全族红灯自 a59eae4f5 起）。
 # 代码只用了稳定 API（pa.table / pq.write_table / iter_batches），下界保守。
-pyarrow>=14.0
+pyarrow>=26.0.1
 matplotlib>=3.8.0
 # Measured cartographic typography reads cmap/hmtx from the pinned bundled font.
 fonttools>=4.60.0
