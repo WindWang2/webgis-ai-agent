@@ -551,6 +551,32 @@ def check_surface() -> Report:
                 provider_strict_note = "provider_strict_upload=disabled"
     except Exception as exc:  # noqa: BLE001 — 诊断恒可产出，不产假值
         provider_strict_note = f"provider_strict_upload=unavailable ({type(exc).__name__})"
+    # ADR-0335 WP7：回落信号精化观测 —— strict_upload_eligible_ratio（资格
+    # 占比）与 fallback_signal_precision（分类命中 / 总 400；pi_doctor 是
+    # 独立进程，无线上 stderr 观测数据 → 诚实 unavailable，不产假 0；
+    # 线上数值由 strict_compat.fallback_signal_stats 进程台账承载）。
+    try:
+        if scan is not None and scan.get("total"):
+            facts["strict_upload_eligible_ratio"] = round(
+                (eligible_count or 0) / scan["total"], 4)
+            ratio_note = (
+                f"; strict_upload_eligible_ratio="
+                f"{facts['strict_upload_eligible_ratio']:.3f}"
+            )
+            strict_note += ratio_note
+    except Exception:  # noqa: BLE001 — 诊断恒可产出
+        pass
+    try:
+        from app.services.chat.model_runtime.strict_compat import (
+            fallback_signal_stats,
+        )
+
+        precision = fallback_signal_stats().get("precision")
+        facts["fallback_signal_precision"] = (
+            round(precision, 4) if precision is not None else "unavailable"
+        )
+    except Exception:  # noqa: BLE001 — 诊断恒可产出
+        facts["fallback_signal_precision"] = "unavailable"
     return Report(
         "surface", status,
         f"{len(tools)} tools; native 7/7; proxy={EXECUTE_PROXY_NAME}; "
@@ -558,7 +584,8 @@ def check_surface() -> Report:
         f"exposure direct={exposure_counts['direct']} "
         f"deferred={exposure_counts['deferred']}; {strict_note}; "
         f"{constrained_note}; {provider_strict_note}; "
-        f"strict_fallbacks_observed={facts.get('strict_fallbacks_observed', 0)}",
+        f"strict_fallbacks_observed={facts.get('strict_fallbacks_observed', 0)}; "
+        f"fallback_signal_precision={facts.get('fallback_signal_precision', 'unavailable')}",
         remediation,
         facts,
     )

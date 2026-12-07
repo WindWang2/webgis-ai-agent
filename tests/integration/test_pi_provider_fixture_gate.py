@@ -256,3 +256,141 @@ def test_provider_fixture_stream_cut(make_harness):
     ends = [e for e in events if e.get("type") == "auto_retry_end"]
     if ends:
         assert isinstance(ends[-1].get("success"), bool), ends[-1]
+
+
+# ── F4（ADR-0335 WP5）：totalFromProvider 经真实 vendor 序列化的端到端 ────────
+
+_APPEND_PROBE_JS = r"""
+// Boot-only probe: real rpc-entry + a tiny probe extension that calls
+// pi.appendUsage twice (billed / catalog) on session start — NO LLM call.
+// Collect stdout JSON events for a bounded window and report the
+// entry_appended usage entries plus every [append-probe] stderr line.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const [entry, webgisExt, probeExtDir, dump] = process.argv.slice(2);
+const agentDir = mkdtempSync(join(tmpdir(), 'pi-append-'));
+mkdirSync(probeExtDir, { recursive: true });
+writeFileSync(join(probeExtDir, 'index.mjs'), `
+export default function extension(pi) {
+  let done = false;
+  let attempts = 0;
+  const fire = () => {
+    if (done) return;
+    if (typeof pi.appendUsage !== "function") {
+      console.error("[append-probe] appendUsage unavailable");
+      return;
+    }
+    attempts += 1;
+    try {
+      pi.appendUsage({ kind: "probe_billed", provider: "webgis", model: "stub-model",
+        usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.001,
+                  totalFromProvider: true } },
+        note: "billed" });
+      pi.appendUsage({ kind: "probe_catalog", provider: "webgis", model: "stub-model",
+        usage: { input: 7, output: 3, cacheRead: 0, cacheWrite: 0, totalTokens: 10,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.002 } },
+        note: "catalog" });
+      done = true;
+      console.error("[append-probe] appended ok");
+    } catch (e) {
+      if (attempts < 20) setTimeout(fire, 400);
+      else console.error("[append-probe] append failed: " + (e?.message ?? e));
+    }
+  };
+  if (typeof pi.on === "function") { try { pi.on("session_start", fire); } catch {} }
+  setTimeout(fire, 600);
+}
+`);
+writeFileSync(join(agentDir, 'models.json'), JSON.stringify({
+  providers: { webgis: {
+    baseUrl: 'http://127.0.0.1:9/v1',
+    api: 'openai-completions', apiKey: '$STUB_KEY',
+    compat: { supportsDeveloperRole: false, supportsReasoningEffort: false },
+    models: [{ id: 'stub-model', name: 'stub-model', reasoning: false }],
+  } },
+}));
+writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({
+  defaultProvider: 'webgis', defaultModel: 'stub-model' }));
+const spawnArgv = [entry, '--mode', 'rpc', '--no-session', '--no-builtin-tools',
+  '--extension', webgisExt, '--extension', probeExtDir];
+const spawnEnv = { ...process.env,
+  PI_SESSION_DIR: join(agentDir, 'sessions'), PI_OFFLINE: '1',
+  PI_SKIP_VERSION_CHECK: '1', WEBGIS_NATIVE_TOOLS_PATH: dump,
+  WEBGIS_API_BASE: 'http://127.0.0.1:9',
+  WEBGIS_BRIDGE_SECRET: 'contract-secret', STUB_KEY: 'k',
+  PI_CODING_AGENT_DIR: agentDir };
+const child = spawn('node', spawnArgv, { env: spawnEnv,
+  stdio: ['pipe', 'pipe', 'pipe'] });
+let out = ''; let err = '';
+child.stdout.setEncoding('utf8'); child.stdout.on('data', (d) => (out += d));
+child.stderr.setEncoding('utf8'); child.stderr.on('data', (d) => (err += d));
+const deadline = Date.now() + 20000;
+while (Date.now() < deadline) {
+  await new Promise((r) => setTimeout(r, 150));
+  if (err.includes('[append-probe] appended ok')) break;
+}
+child.kill('SIGTERM');
+const events = out.split('\n').map((l) => {
+  try { return JSON.parse(l); } catch { return null; }
+}).filter((e) => e && e.type === 'entry_appended' && e.entry?.type === 'usage');
+const payload = { events,
+  probeLines: err.split('\n').filter((line) => line.includes('[append-probe]')) };
+console.error('RESULT=' + JSON.stringify(payload));
+"""
+
+
+def test_provider_fixture_appendusage_totalfromprovider(tmp_path):
+    """F4（ADR-0335 WP5，fixture ≥2 之一：携带）：真实 rpc-entry —— 探针扩展
+    经 ``pi.appendUsage`` 记带 ``cost.totalFromProvider=true`` 的 usage →
+    vendor UsageEntry 序列化**原样保留**（session-manager appendUsage 按引用
+    存储）→ entry_appended 事件 → 宿主 ``build_usage_fact_block`` 提取
+    ``cost_from_provider=True`` 且台账入 provider 桶（cost_source=provider
+    精确成本链路全通）。"""
+    entry = _C._vendor_entry()
+    assert entry is not None, "vendor entry must be built"
+    probe_js = tmp_path / "probe_append.mjs"
+    probe_js.write_text(_APPEND_PROBE_JS, encoding="utf-8")
+    dump = tmp_path / "native-tools.json"
+    dump.write_text(json.dumps(_C.CONTRACT_DUMP), encoding="utf-8")
+    import subprocess
+    res = subprocess.run(
+        ["node", str(probe_js), str(entry), str(_C.EXTENSION_PATH),
+         str(tmp_path / "append-probe-ext"), str(dump)],
+        capture_output=True, text=True, timeout=60, check=False,
+    )
+    payload = None
+    for line in reversed(res.stderr.splitlines()):
+        if line.startswith("RESULT="):
+            payload = json.loads(line[len("RESULT="):])
+            break
+    assert payload is not None, f"probe produced no RESULT: rc={res.returncode} err={res.stderr[:600]}"
+    assert any("appended ok" in line for line in payload["probeLines"]), payload["probeLines"]
+
+    from app.services.chat.pi_event_mapper import build_usage_fact_block
+    from app.services.chat.pi_usage_ledger import ledger_for_session
+
+    facts = {}
+    for event in payload["events"]:
+        fact = build_usage_fact_block(event)
+        assert fact is not None, event
+        facts[str(fact.get("kind"))] = fact
+    assert set(facts) == {"probe_billed", "probe_catalog"}, facts.keys()
+    billed = facts["probe_billed"]
+    catalog = facts["probe_catalog"]
+    # 携带 totalFromProvider=true → 精确成本（provider 桶）。
+    assert billed["cost_from_provider"] is True, billed
+    assert billed["cost_total"] == 0.001
+    # 未携带（fixture 之二在同一探针内）→ 目录价 estimated（None = 非供应商报价）。
+    assert catalog["cost_from_provider"] is None, catalog
+    assert catalog["cost_total"] == 0.002
+    # 台账合流：provider 1 + estimated 1，金额精确累计（1000 + 2000 micro-USD）。
+    ledger = ledger_for_session("fixture-append-probe")
+    assert ledger.observe(billed) == "usage_recorded"
+    assert ledger.observe(catalog) == "usage_recorded"
+    snap = ledger.snapshot()
+    assert snap["cost_entries"] == {"provider": 1, "estimated": 1, "unknown": 0}
+    assert snap["cost_total_micro_usd"] == 3000

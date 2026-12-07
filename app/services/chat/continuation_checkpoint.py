@@ -60,6 +60,18 @@ REVALIDATION_VERDICTS = (
     "unchanged", "rebind_required", "stale", "revoked", "unknown",
 )
 
+# ── ADR-0335 WP3：fork/tree 恢复加载 Checkpoint 接缝 ────────────────────────
+#: restore 动词闭合词表（``restore_continuation`` 的 ``restore`` 键）。
+RESTORE_OUTCOMES = ("resumed", "requires_replan", "absent", "blocked")
+#: vendor tree 恢复不支持的 typed reason_code（事实披露，非能力缺陷：
+#: worker 以 ``--no-session`` spawn —— pi_rpc_client.VENDOR_RPC_BASE_FLAGS）。
+TREE_RESTORE_UNSUPPORTED = "tree_restore_unsupported"
+#: 恢复不继承 alias 的披露句（alias_note 固定文案）。
+_RESTORE_ALIAS_NOTE = (
+    "target does not inherit source checkpoint alias; first settle rebuilds "
+    "it via refresh_after_settle from sequence=1"
+)
+
 #: 挥发键——不参与内容指纹（时间戳），其余任何事实变化都改变指纹。
 _VOLATILE_KEYS = ("fingerprint", "created_at")
 
@@ -792,6 +804,110 @@ async def continue_plan(
             "session_id": session_id,
         }
     return {"status": "ok", **out["plan"]}
+
+
+async def restore_continuation(
+    target_session_id: str,
+    source_session_id: str,
+    *,
+    store: Any = None,
+) -> dict[str, object]:
+    """会话 fork/tree 恢复时加载并 revalidate 续作 Checkpoint（ADR-0335 WP3，
+    CONTEXT.md:533「A future Pi fork/tree restore loads a Checkpoint」的宿主
+    侧接缝；只读 —— 绝不执行副作用、绝不伪造恢复）。
+
+    - source 检查点存在 → ``revalidate_continuation(source)``：unchanged →
+      ``restore=resumed``（``plan.resumable`` 即续作建议，随下一 turn 投影
+      披露）；map/ref 漂移 → ``requires_replan``（逐项 verdict 披露，
+      ``plan.requires_replan``）；stale/revoked 沿 revalidate 既有口径
+      （revoked 保留词不动）；
+    - source 检查点缺席 → ``restore=absent``（恢复照走、如实空位）；
+    - store 故障/未知版本 → ``restore=blocked`` + 既有 reason_code 透传；
+    - vendor tree 恢复能力 = **事实披露**（``vendor_tree.supported`` 由
+      ``pi_rpc_client.vendor_persisted_sessions_enabled`` 探针判定；当前
+      ``--no-session`` 部署恒 false + ``reason_code=tree_restore_unsupported``
+      —— RPC 协议有 fork/get_tree 命令面，但 vendor 侧无可恢复会话态）；
+    - **所有权纪律**：target 不静默继承 source 的 alias
+      （``alias_inherited=False`` + ``alias_note`` 披露）—— 恢复后 target
+      检查点缺席，首次 settle 由 ``refresh_after_settle`` 以 sequence=1
+      重建（对照 recovery_ledger「恢复不重获完整预算」先例）。
+
+    never-raise（与模块写入侧同纪律）：任何意外 → ``blocked`` +
+    ``reason_code=restore_failed``，绝不打断恢复主流程。
+    """
+    supported = False
+    try:
+        from app.services.chat.pi_rpc_client import (
+            vendor_persisted_sessions_enabled,
+        )
+
+        supported = bool(vendor_persisted_sessions_enabled())
+    except Exception:  # noqa: BLE001 — 探针失败保守披露不支持，不伪造能力
+        logger.debug("[continuation] vendor tree probe failed", exc_info=True)
+    out: dict[str, object] = {
+        "target_session_id": str(target_session_id or ""),
+        "source_session_id": str(source_session_id or ""),
+        "restore_vocabulary": list(RESTORE_OUTCOMES),
+        "vendor_tree": {
+            "supported": supported,
+            "reason_code": None if supported else TREE_RESTORE_UNSUPPORTED,
+        },
+        "alias_inherited": False,
+    }
+    try:
+        checkpoint = await load_continuation_checkpoint(
+            str(source_session_id or ""), store=store)
+        if checkpoint is None:
+            out.update({"restore": "absent", "checkpoint_found": False,
+                        "verdict": "absent"})
+            return out
+        if checkpoint.get("_unavailable") or checkpoint.get("_unknown_version"):
+            out.update({
+                "restore": "blocked", "checkpoint_found": True,
+                "reason_code": str(
+                    checkpoint.get("reason_code")
+                    or ("unknown_checkpoint_version"
+                        if checkpoint.get("_unknown_version")
+                        else "store_unavailable")
+                ),
+            })
+            return out
+        reval = await revalidate_continuation(
+            str(source_session_id or ""), store=store)
+        if reval.get("status") == "blocked":
+            out.update({"restore": "blocked", "checkpoint_found": True,
+                        "reason_code": str(reval.get("reason_code") or "")})
+            return out
+        if reval.get("status") != "ok":
+            # 检查点存在但 revalidate 途中消失（race）——按缺席披露。
+            out.update({"restore": "absent", "checkpoint_found": False,
+                        "verdict": "absent"})
+            return out
+        plan = reval.get("plan") or {}
+        resumable = bool(plan.get("resumable"))
+        out.update({
+            "restore": "resumed" if resumable else "requires_replan",
+            "checkpoint_found": True,
+            "checkpoint_id": reval.get("checkpoint_id") or "",
+            "fingerprint": reval.get("fingerprint") or "",
+            "verdict": "unchanged" if resumable else "rebind_required",
+            "map_verdict": reval.get("map_verdict") or "",
+            "map_verdict_reason": reval.get("map_verdict_reason") or "",
+            "ref_verdicts": reval.get("ref_verdicts") or {},
+            "job_verdicts": reval.get("job_verdicts") or [],
+            "user_lock_verdict": reval.get("user_lock_verdict") or {},
+            "verdict_vocabulary": list(REVALIDATION_VERDICTS),
+            "plan": plan,
+            "alias_note": _RESTORE_ALIAS_NOTE,
+        })
+        return out
+    except Exception as exc:  # noqa: BLE001 — 恢复面绝不打断主流程
+        logger.debug("[continuation] restore failed target=%s source=%s",
+                     target_session_id, source_session_id, exc_info=True)
+        out.update({"restore": "blocked", "checkpoint_found": None,
+                    "reason_code": "restore_failed",
+                    "error": _bound_error_text(exc)})
+        return out
 
 
 def _bound_error_text(value: Any, limit: int = 160) -> str:

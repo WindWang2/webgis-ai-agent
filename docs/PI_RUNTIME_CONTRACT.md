@@ -636,3 +636,71 @@ vendor 通道补齐 400 单次回落：
   漂移检测语义不变）；`--json` facts 携带。
 - **边界**：不对未声明支持的家族默认启用；不做多次回落重试；不为凑
   strict 删除 schema 约束（C20 纪律）；vendor gitlink / build 脚本不动。
+
+## 18. 回落信号精化 / fork-tree 恢复接缝 / provider 精确成本（ADR-0335，pin 不变 v1.8.0）
+
+> 本节为 ADR-0335 的三面收尾记录（上游零 diff，gitlink `867444aa6` 不动）；
+> §16/§17 语义在其基础上精化，冲突处以本节为准。
+
+### 18.1 回落信号精化（§17 vendor 通道修订）
+
+- **分类归因**：400 的响应体经 vendor `formatProviderError` 拼进
+  `AssistantMessage.errorMessage`，`message_end` 扩展事件携带完整消息
+  ——剥除决策从 `after_provider_response`（仅 {status, headers}）延迟到
+  `message_end`。分类词表与 direct 通道（`provider.py`
+  `_CONTEXT_HINTS`/`_SCHEMA_HINTS`）单源：strict / json schema / tool
+  schema 文本命中才降级；`context_length` 类与 `other` **不降级**，扩展
+  打 typed `[webgis-tools][strict-observed] reason=<code>` 观测行（宿主
+  `parse_strict_observation` → `record_vendor_strict_observation` 只计数，
+  绝不剥除）。
+- **按工具粒度**：strict 命中时从错误文本提取被拒工具名
+  （`schema of tool 'x'` / `Tool 'x' declares strict` / `tools[N]…'x'`
+  三正则，与 direct 通道同表），只重注册该工具的无 constrainedSampling
+  底稿（`suppressedStrict` =「该工具下一次调用起关闭 strict 且保持」，
+  provider 进程重启恢复）；已剥除工具再被拒 → 升级整剥剩余活跃 strict
+  集（收敛 ≤2 turn）；提取不到工具名 → 退回整剥回退闸（向后兼容）；
+  被拒工具不在 strict 上送集 → 不剥除（typed 观测
+  `non_strict_tool_rejected`）。ADR-0332 的 turn 内一次性闸退役为整剥
+  回退路径专用。
+- **上报行**：`[webgis-tools][strict-fallback][ reason=<code>] tools=<名单>`；
+  字符上限 `PI_STRICT_FALLBACK_LINE_CAP`（默认 600，扩展侧截断与宿主
+  `parse_strict_fallback_line` 同键同界；调高即解除「12 名单 × 600 字
+  符」耦合）。reason 随 `record_vendor_strict_fallback` 进 decision_log。
+- **可观测**：pi_doctor surface 域新增 `strict_upload_eligible_ratio` 与
+  `fallback_signal_precision`（分类命中 / 总 400；诊断进程无线上数据时
+  诚实 `unavailable`，绝不产假 0）。
+
+### 18.2 fork/tree 恢复加载 Checkpoint 接缝
+
+CONTEXT.md「A future Pi fork/tree restore loads a Checkpoint」的宿主侧
+接缝 = `continuation_checkpoint.restore_continuation(target, source)`
+（只读，typed 词表 `resumed / requires_replan / absent / blocked`）：
+
+- source 检查点在册 → `revalidate_continuation(source)`：unchanged →
+  `resumed`（`plan.resumable` 即续作建议）；map/ref 漂移 →
+  `requires_replan`（逐项 verdict 披露）；stale 按既有口径（revoked 保留
+  词无生产者）；store 故障/未知版本 → `blocked` + reason_code 透传
+  （`store_unavailable` / `unknown_checkpoint_version`）；缺席 →
+  `absent`（恢复照走、如实空位）。
+- **vendor tree 恢复 = 事实披露**：RPC 协议有 `fork/get_tree` 命令面，但
+  宿主 worker 以 `--no-session` spawn（`pi_rpc_client.VENDOR_RPC_BASE_FLAGS`
+  单一事实源）→ vendor 侧无可恢复会话态。`vendor_tree.supported` 由
+  `vendor_persisted_sessions_enabled()` 探针判定，当前恒 false +
+  `reason_code=tree_restore_unsupported`——**typed 披露而非伪造恢复**；
+  未来 spawn 携带 session 文件时旗标变更即自动翻转，届时按 ADR-0308 契约
+  补宿主恢复入口路由。
+- **所有权纪律**：target 不静默继承 source 的 checkpoint alias
+  （`alias_inherited=false` + `alias_note` 披露）——首次 settle 由
+  `refresh_after_settle` 以 sequence=1 重建（「恢复不重获既有续作态」，
+  recovery_ledger 同款先例）。
+
+### 18.3 provider 精确成本（`totalFromProvider`）
+
+vendor `Usage.cost.totalFromProvider: boolean`（types.ts:513；OpenRouter
+计费上报时 true，缺席 = 目录价估算）的宿主解析链路（§16）经 fixture 闸
+F4 端到端实证：真实 rpc-entry + 探针扩展 `pi.appendUsage` 记 billed/
+catalog 两形态 → vendor `appendUsage` 按引用存储 usage → 序列化原样保留
+→ entry_appended → 宿主 `build_usage_fact_block.cost_from_provider`
+（True/None）→ 台账 `cost_entries` provider/estimated 分桶 +
+`cost_total_micro_usd` 精确累计。**未携带时维持目录价 estimated，绝不
+写假值**（M29：$0 仅在 provider 报价时为「确认为零」）。
