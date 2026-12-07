@@ -14,3 +14,5 @@
 | 7 | WP6：j1/g48 两态口径阈值常量（UPLOAD 45s/COG 90s + setTimeout）+ 取证纠错（失败 HEAD=c8b93d7b4 非 e99fd986；projects 在场）+ mock 同路径证据（j1 mock passed；g48 回归网 60 passed，integration 3 失败=基线同红归 P2） | j1 mock 1 passed；pytest -k georeferencing 60 passed | 通过 | WP8 前端质量 |
 | 8 | 前端 WP1/3/4：polygon-draft 纯函数层 + draw_atlas_polygon 工具注册（toolSlice/map-panel 早退）+ 表单绘制三按钮/Escape/草稿叠加/包络回填 + label_overrides 结果面板覆写编辑 + PreflightPanel 显式预检面板（fail-open 门控）+ atlasGrid 两语言键 + api 类型/客户端 + 14 vitest 新用例 | atlas vitest 36 passed（22 既有 + 14 新）；tsc 干净；i18n 守卫 11 passed | 通过 | j66/j67 |
 | 9 | WP9：j66（绘制→预览→预检→提交→覆写 payload）与 j67（走廊 2 排带）旅程 + registry 恰 2 行 | j66/j67 Playwright 各 1 passed（真实画布点击驱动） | 通过 | WP8 |
+| 10 | WP8 质量收尾验证：test:a11y 四路由 + i18n 动态键守卫 + /p/[code] 深层 tab | 四路由 critical/serious/moderate/minor/color-contrast 全 0（基线全 0 持平，/p deep-tabs=4）；key-completeness 11 passed（本轮代码零新增动态键点） | 通过 | WP10 |
+| 11 | WP10 文档：ADR-0333（Status: 已实现）+ 用户指南补 4 节（绘制/多排带/覆写/预检）+ UBIQUITOUS_LANGUAGE 补 4 条 | ADR 六 Decision 与实现逐条对齐（裁剪阈值 0.3 / S-<排>-<序> / digest 边界 / 六项三态 / 恒 200 / fail-open） | 通过 | 终验 |

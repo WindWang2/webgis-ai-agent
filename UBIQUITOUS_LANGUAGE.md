@@ -288,3 +288,12 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **编辑后计划 (Edited plan)** | 经 ops 重放后的 `GridSheetingPlan`：几何邻接重算（共享边/重叠带检测，非行列推导）、行列「北→南带、带内西→东」确定性重排、披露 `grid_plan_edited`；QA 第 6 门按**启用格数**断言（未编辑计划与 rows×cols 等值）。 | 手工计划、自由格网 |
 | **索引图 (Index map)** | 图册索引页升格的**独立单页产品**（PNG/SVG/PDF，`POST /atlas/jobs/{id}/index-map`）：网格/走廊示意 + 图幅 id + 页码 + 范围框 + 标题，与册内索引页同一渲染器；渲染自 job 完成时的**计划快照**（`result_summary.index_map_source`）——会话后续变更不使已交付图册的索引图漂移；血缘进 generated_files atlas 适配器成员行。 | 缩略图、locator（那是区位插图） |
 | **中心线里程 (Centerline mileage)** | 走廊图幅的沿线坐标系统：`pyproj.Geod(ellps="WGS84")` 测地长度（米），起点锚定里程 0；里程桩惯例决定了切分与编号，投影（UTM）只用于矩形构造与覆盖判据。 | 沿线长度（欠测地语义）、弧长参数化 |
+
+## Atlas Workbench v3 (ADR-0333)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **分幅范围 (Sheeting polygon)** | 网格分幅的可选裁剪多边形（`GridSheetingRequest.polygon_wgs84`，≤200 顶点）：凸包络必须等于请求 bbox（1e-9° 容差），格心在内保留、跨界格裁后面积 ≥0.3 保留，界外格剔除并按保留格诚实重算邻接；披露 `grid_cells_clipped`，拒绝 `grid_polygon_invalid` / `grid_polygon_too_small`。判定在投影平面（shapely/GEOS），序列化不携带 GEOS 派生浮点（确定性红线）。 | 裁剪框（不是框，是不规则多边形）、AOI（那是分析范围） |
+| **排带 (Multi-row band)** | 走廊宽于单幅横向幅面时的自动多排布局：各排共享同一套里程锚、横向偏移 `((n_rows+1)/2 - row_1b) × across_m`（第 1 排在 +v 侧），id 为 `S-<排>-<序>`（单排保持 `S-001` 逐字节不变），排间同里程邻接、页脚附 `排 r/n`；取代 `corridor_width_exceeds_page` 拒绝。排间邻接在 (u,v) 里程系断言（投影收敛使 bbox y 向天然重叠，不作判据）。 | 分组（欠里程锚语义）、双车道 |
+| **标注覆写 (Label override)** | frame 级标注改写（`AtlasPolicy.label_overrides = {sheet_id: {title?, subtitle?, note?}}`，≤20 条）：计划级参数，**不参与 binding_digest**（digest 只绑几何与页序——改标注不换幂等键）；QA 第 7 门 `label_overrides_consistent`（sheet 存在 / title 非空 / 禁用格不可覆写）；执行期 compile 注入。 | 富文本编辑（只有纯文本三字段）、页面模板 |
+| **出版预检 (Publication preflight)** | 提交时点体检（`atlas_batch.preflight.run_preflight`，REST `POST /atlas/jobs/preflight` 恒 200）：六项三态 check（字体 / 页数预算 / DEM / 索引请求 / 分幅互斥 / 图幅上限）；QA 第 8 门 `preflight_passed` 在执行期复跑，阻断 → `atlas_preflight_failed`。前端 **fail-open**：显式按钮不自动跑，只有显式运行的阻断才禁提交。 | 提交校验（不是提交前置条件）、CI 门 |
