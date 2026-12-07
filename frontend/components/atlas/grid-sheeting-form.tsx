@@ -34,6 +34,23 @@ import {
   gridOverlayAddAction,
   gridOverlayRemoveAction,
 } from './grid-preview-layer';
+import {
+  buildCropDraftGeoJSON,
+  cropPreviewAddAction,
+  cropPreviewRemoveAction,
+  isPolygonReady,
+  polygonEnvelope,
+  round6 as round6Num,
+  type LngLat,
+} from './polygon-draft';
+import { PreflightPanel } from './preflight-panel';
+import {
+  runAtlasPreflight,
+  type AtlasPreflightResponse,
+} from '@/lib/api/atlas-jobs';
+import { subscribeMapClick } from '@/lib/raster-authoring/map-click';
+import { registerEscapeHandler } from '@/lib/utils/escape-stack';
+import type { LabelOverrideEntry, LabelOverrideMap } from './grid-sheets-result';
 
 /** 页面尺寸枚举 → mm（横/纵 A4/A3；与印刷 PAGE_PROFILES 同值域）。 */
 const PAGE_SIZES: Record<string, { width: number; height: number }> = {
@@ -132,6 +149,15 @@ export function GridSheetingForm() {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [editIssue, setEditIssue] = useState('');
+  // ── ADR-0333：绘制多边形 / 标注覆写 / 出版预检 ──────────────────────
+  const [draftVerts, setDraftVerts] = useState<LngLat[]>([]);
+  const [drawing, setDrawing] = useState(false);
+  const [labelOverrides, setLabelOverrides] = useState<LabelOverrideMap>({});
+  const [preflight, setPreflight] = useState<AtlasPreflightResponse | null>(null);
+  const [preflightRunning, setPreflightRunning] = useState(false);
+  const [preflightError, setPreflightError] = useState('');
+  const draftVertsRef = useRef<LngLat[]>([]);
+  draftVertsRef.current = draftVerts;
 
   const wId = useId();
   const sId = useId();
@@ -161,10 +187,11 @@ export function GridSheetingForm() {
     && Number.isFinite(nums.margin) && nums.margin >= 0 && nums.margin <= 60
     && Number.isFinite(nums.overlap) && nums.overlap >= 0 && nums.overlap <= 20;
 
+  const polygonReady = isPolygonReady(draftVerts);
   const request = useMemo<AtlasGridSheetingRequest | null>(() => {
     if (!inputReady) return null;
     const page = PAGE_SIZES[pageSize];
-    return {
+    const base: AtlasGridSheetingRequest = {
       bbox_wgs84: [nums.w, nums.s, nums.e, nums.n],
       target_scale: scale,
       page_width_mm: page.width,
@@ -172,7 +199,12 @@ export function GridSheetingForm() {
       margin_mm: nums.margin,
       overlap_ratio: nums.overlap / 100,
     };
-  }, [inputReady, nums, pageSize, scale]);
+    // ADR-0333：多边形在场 → 附顶点（bbox 已由「完成绘制」回填为包络，
+    // 满足后端 bbox == 多边形包络契约；顶点不足 3 个的草稿不附）。
+    return polygonReady
+      ? { ...base, polygon_wgs84: draftVerts.map(([lng, lat]) => [lng, lat]) }
+      : base;
+  }, [inputReady, nums, pageSize, scale, polygonReady, draftVerts]);
 
   // 走廊请求：bbox 东西向中线（W→E @ 纬度中点）+ 走廊宽（米）。
   const corridorRequest = useMemo<AtlasCorridorSheetingRequest | null>(() => {
@@ -259,6 +291,76 @@ export function GridSheetingForm() {
     };
   }, [overlayOn, preview, dispatchAction]);
 
+  // ── ADR-0333 绘制多边形：面板专用地图工具（draw_atlas_polygon）激活
+  // 期间订阅既有地图点击总线（GeoreferencingWorkbenchPanel 同款门控写法
+  // —— map-panel 在点击链顶端无条件广播，早退列表已含本工具 id）。
+  // Escape 取消草稿并退出工具；「完成」闭合成多边形并把包络回填 bbox
+  // 输入（后端契约 bbox == 多边形包络）；「清除」重绘。
+  useEffect(() => {
+    if (!drawing) return;
+    return subscribeMapClick(([lng, lat]) => {
+      const lon = round6Num(Number(lng));
+      const la = round6Num(Number(lat));
+      setDraftVerts((prev) => {
+        const last = prev[prev.length - 1];
+        // 相邻重复点击去重（面板侧拿不到 map.project，坐标相等即弃）。
+        if (last && last[0] === lon && last[1] === la) return prev;
+        return [...prev, [lon, la]];
+      });
+    });
+  }, [drawing]);
+
+  useEffect(() => {
+    if (!drawing) return;
+    return registerEscapeHandler(40, () => {
+      setDrawing(false);
+      setDraftVerts([]);
+      useHudStore.getState().setActiveMapTool(null);
+      return true;
+    });
+  }, [drawing]);
+
+  useEffect(() => {
+    if (draftVerts.length === 0) {
+      return;
+    }
+    for (const action of cropPreviewAddAction(buildCropDraftGeoJSON(draftVerts))) {
+      dispatchAction(action);
+    }
+    return () => {
+      for (const action of cropPreviewRemoveAction()) dispatchAction(action);
+    };
+  }, [draftVerts, dispatchAction]);
+
+  const finishDrawing = () => {
+    if (!isPolygonReady(draftVerts)) return;
+    const [w, s, e, n] = polygonEnvelope(draftVerts);
+    setWest(String(round6Num(w)));
+    setSouth(String(round6Num(s)));
+    setEast(String(round6Num(e)));
+    setNorth(String(round6Num(n)));
+    setDrawing(false);
+    useHudStore.getState().setActiveMapTool(null);
+    setPreflight(null);
+    setPreflightError('');
+  };
+
+  const clearPolygon = () => {
+    setDraftVerts([]);
+    setDrawing(false);
+    useHudStore.getState().setActiveMapTool(null);
+    setPreflight(null);
+    setPreflightError('');
+  };
+
+  const startDrawing = () => {
+    setDraftVerts([]);
+    setDrawing(true);
+    useHudStore.getState().setActiveMapTool('draw_atlas_polygon');
+    setPreflight(null);
+    setPreflightError('');
+  };
+
   const takeCurrentView = () => {
     if (!viewportBounds) return;
     const [w, s, e, n] = viewportBounds;
@@ -267,6 +369,48 @@ export function GridSheetingForm() {
     setEast(round6(e));
     setNorth(round6(n));
   };
+
+  // 出版预检（ADR-0333 WP4）：显式运行 —— 网络失败 fail-open（只显示
+  // 错误行），提交按钮仅在「已有明确阻断结论（ok=false）」时 disabled。
+  const runPreflight = async () => {
+    const active = corridorMode ? corridorRequest : request;
+    if (!active || preflightRunning) return;
+    const { sessionId, ownerToken } = getSessionIdentity();
+    if (!sessionId) {
+      useToastStore.getState().addToast(t('errors.noSession'), 'error');
+      return;
+    }
+    setPreflightRunning(true);
+    setPreflightError('');
+    try {
+      const resp = await runAtlasPreflight({
+        session_id: sessionId,
+        atlas: {
+          driver: 'frames',
+          includeCover: true,
+          pageBudget: 20,
+          includeIndex,
+          ...(corridorMode
+            ? { corridor_sheeting: active as AtlasCorridorSheetingRequest }
+            : { grid_sheeting: active as AtlasGridSheetingRequest,
+                ...(editOps.length > 0 ? { grid_edits: editOps } : {}) }),
+          ...(Object.keys(labelOverrides).length > 0
+            ? { label_overrides: labelOverrides }
+            : {}),
+        },
+        classification_scope: 'shared',
+        target_dpi: 300,
+      }, { ownerToken });
+      setPreflight(resp);
+    } catch (err) {
+      setPreflight(null);
+      setPreflightError(describeApiError(err, t('preflight.failed')));
+    } finally {
+      setPreflightRunning(false);
+    }
+  };
+
+  const preflightBlocked = preflight !== null && preflight.ok === false;
 
   const handleSubmit = async () => {
     if (submitting) return;
@@ -293,6 +437,14 @@ export function GridSheetingForm() {
       } else {
         atlas.grid_sheeting = active as AtlasGridSheetingRequest;
         if (editOps.length > 0) atlas.grid_edits = editOps;
+      }
+      // ADR-0333：非空覆写条目才入 payload（清空输入即清除覆写）。
+      const nonEmptyOverrides = Object.fromEntries(
+        Object.entries(labelOverrides).filter(([, v]) =>
+          Boolean(v.title?.trim() || v.subtitle?.trim() || v.note?.trim())),
+      );
+      if (Object.keys(nonEmptyOverrides).length > 0) {
+        atlas.label_overrides = nonEmptyOverrides;
       }
       const resp = await submitAtlasJob({
         session_id: sessionId,
@@ -425,6 +577,46 @@ export function GridSheetingForm() {
           >
             {t('form.useCurrentView')}
           </button>
+
+      {/* ADR-0333 绘制分幅范围：三按钮（开始[aria-pressed]/完成/清除）+
+        aria-live 顶点通报；Escape 取消草稿。 */}
+      <div className="flex flex-wrap items-center gap-1.5" data-testid="atlas-draw-polygon">
+        <button
+          type="button"
+          data-testid="atlas-draw-start"
+          aria-pressed={drawing}
+          onClick={startDrawing}
+          className="rounded-md border border-edge-subtle bg-surface-sunken px-2 py-1 text-caption font-medium text-ink hover:bg-surface-raised aria-pressed:border-[color:var(--agent-accent)] aria-pressed:text-[color:var(--agent-accent)]"
+        >
+          {drawing ? t('form.drawing') : t('form.drawStart')}
+        </button>
+        <button
+          type="button"
+          data-testid="atlas-draw-finish"
+          onClick={finishDrawing}
+          disabled={!drawing || !isPolygonReady(draftVerts)}
+          className="rounded-md border border-edge-subtle bg-surface-sunken px-2 py-1 text-caption font-medium text-ink hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {t('form.drawFinish')}
+        </button>
+        <button
+          type="button"
+          data-testid="atlas-draw-clear"
+          onClick={clearPolygon}
+          disabled={draftVerts.length === 0 && !drawing}
+          className="rounded-md border border-edge-subtle bg-surface-sunken px-2 py-1 text-caption font-medium text-ink hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {t('form.drawClear')}
+        </button>
+        <p aria-live="polite" data-testid="atlas-draw-status" className="w-full text-caption text-ink-muted">
+          {drawing
+            ? t('form.drawHint', { count: draftVerts.length })
+            : (isPolygonReady(draftVerts)
+              ? t('form.drawDone', { count: draftVerts.length })
+              : t('form.drawIdle'))}
+        </p>
+      </div>
+
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div>
@@ -710,11 +902,19 @@ export function GridSheetingForm() {
         </button>
       </div>
 
+      <PreflightPanel
+        result={preflight}
+        running={preflightRunning}
+        errorText={preflightError}
+        onRun={() => void runPreflight()}
+        disabled={!request}
+      />
+
       <button
         type="button"
         data-testid="grid-submit"
         onClick={() => void handleSubmit()}
-        disabled={!authUser || !request || submitting}
+        disabled={!authUser || !request || submitting || preflightBlocked}
         title={authUser ? undefined : t('errors.loginRequired')}
         className="w-full rounded-md py-1.5 text-body font-semibold text-ink-on-accent transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
         style={{
@@ -735,6 +935,18 @@ export function GridSheetingForm() {
           response={result}
           editedSheets={editedSheets}
           previewSheets={preview?.sheets}
+          labelOverrides={labelOverrides}
+          onOverrideChange={(sheetId, field, value) => {
+            setLabelOverrides((prev) => {
+              const next = { ...prev, [sheetId]: { ...prev[sheetId], [field]: value } };
+              // 全空条目清除键（提交 payload 只带非空覆写）。
+              const entry = next[sheetId];
+              if (!entry.title?.trim() && !entry.subtitle?.trim() && !entry.note?.trim()) {
+                delete next[sheetId];
+              }
+              return next;
+            });
+          }}
         />
       )}
     </div>

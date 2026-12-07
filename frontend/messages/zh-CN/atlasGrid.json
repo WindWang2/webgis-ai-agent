@@ -28,7 +28,14 @@
     "corridorOff": "切换走廊分幅（strip map）",
     "corridorOn": "走廊模式：取范围东西向中线为中心线",
     "corridorWidth": "走廊宽度（米）",
-    "includeIndex": "包含索引页（成员页 ≥3 时生成）"
+    "includeIndex": "包含索引页（成员页 ≥3 时生成）",
+    "drawStart": "绘制分幅范围",
+    "drawing": "绘制中（点击地图加顶点）",
+    "drawFinish": "完成绘制",
+    "drawClear": "清除 / 重绘",
+    "drawHint": "已添加 {count} 个顶点；至少 3 个后可「完成绘制」，Esc 取消",
+    "drawDone": "已闭合 {count} 顶点多边形（bbox 已回填为包络）",
+    "drawIdle": "绘制裁剪范围多边形（可选；留空 = 按 bbox 整幅分幅）"
   },
   "result": {
     "summary": "生效计划：{rows} 行 × {cols} 列 · {count} 幅 · 1:{scale}",
@@ -42,7 +49,11 @@
     "corridorMode": "走廊分幅",
     "corridorLength": "中心线里程 {km} km",
     "edited": "已编辑",
-    "disabled": "已禁用"
+    "disabled": "已禁用",
+    "overrideToggle": "标注覆写",
+    "override_title": "标题",
+    "override_subtitle": "副标题",
+    "override_note": "注记"
   },
   "errors": {
     "fallback": "网格分幅请求失败",
@@ -62,7 +73,7 @@
     "grid_edit_invalid": "编辑被拒绝：未知图幅 id / 重名 / 禁用后无启用格",
     "grid_edit_non_adjacent": "只能合并共享完整边的相邻图幅（并集须为矩形）",
     "grid_edit_disabled_overlap": "目标图幅已禁用：不能对禁用格编辑",
-    "atlas_sheeting_conflict": "网格分幅与走廊分幅互斥：二选一",
+    "atlas_sheeting_conflict": "网格与走廊分幅互斥",
     "corridor_invalid_line": "中心线非法：至少 2 点、非零长、非自交、不跨 180° 经线",
     "corridor_too_short": "中心线里程小于走廊宽度：请加长中心线或减窄走廊",
     "corridor_too_many_sheets": "走廊图幅数超预算：请改用更小比例尺（拒绝消息含建议值）",
@@ -72,7 +83,15 @@
     "atlas_index_map_fmt_invalid": "索引图导出格式非法（允许 PNG/SVG/PDF）",
     "atlas_index_map_rasterizer_missing": "PNG 光栅化器不可用（系统需安装 librsvg）",
     "atlas_index_map_rasterize_failed": "索引图 PNG 光栅化失败",
-    "atlas_index_map_rasterize_timeout": "索引图 PNG 光栅化超时"
+    "atlas_index_map_rasterize_timeout": "索引图 PNG 光栅化超时",
+    "label_overrides_invalid": "标注覆写格式非法（键为图幅 id，值含 title/subtitle/note）",
+    "label_override_unknown_sheet": "覆写引用的图幅不在计划中",
+    "label_override_disabled_sheet": "禁用格不可覆写",
+    "label_override_empty_title": "覆写后标题不能为空",
+    "label_overrides_requires_sheeting": "标注覆写需与网格/走廊分幅成对提交",
+    "atlas_preflight_failed": "出版预检未通过",
+    "grid_polygon_invalid": "多边形范围非法（自交/零面积/包络与 bbox 不一致）",
+    "grid_polygon_too_small": "多边形裁剪后无可用图幅"
   },
   "editor": {
     "gridAria": "网格图幅编辑器（方向键移动，Enter 选中，m 合并，d 禁用）",
@@ -97,5 +116,26 @@
     "working": "导出中…",
     "note": "索引图独立导出（任务完成后可用；渲染自任务计划快照）",
     "done": "索引图已导出—— 产物与血缘见任务中心 / 生成文件"
+  },
+  "preflight": {
+    "title": "出版预检",
+    "run": "运行预检",
+    "running": "预检中…",
+    "rerun": "重新预检",
+    "idle": "提交前运行预检（可选，不阻断未运行的提交）",
+    "failed": "预检请求失败",
+    "aria": "出版预检结果",
+    "blockedNote": "存在 {count} 项阻断，提交已禁用；修正后重跑预检",
+    "status_pass": "通过",
+    "status_error": "阻断",
+    "status_na": "不适用",
+    "checks": {
+      "fonts_available": "字体可用性",
+      "page_budget_ok": "页面预算",
+      "dem_available": "DEM 可用性",
+      "index_page_request_valid": "索引页请求",
+      "sheeting_mutual_exclusion": "网格/走廊互斥",
+      "sheet_count_within_cap": "图幅数量上限"
+    }
   }
 }
