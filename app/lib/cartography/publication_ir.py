@@ -132,6 +132,17 @@ class AtlasPolicy(_Bounded):
     （``CorridorSheetingPlan``，row=0 / col=里程序号 / bearing_deg 轴线
     方位角），成员页来源替换与 ``grid_sheeting`` 同一条
     ``plan_publication_pages(grid_sheets=…)`` 通道。None = 既有零变化。"""
+    label_overrides: Optional[Dict[str, Dict[str, str]]] = None
+    """P3 v3 ADR-0333：frame 级标注覆写（计划级；键 = 图幅 id，值 =
+    ``{title?, subtitle?, note?}``，闭合键表）。
+
+    **不进入 binding 数据身份**（filter/载荷/binding digest 域不变 ——
+    覆写是纸面标注语义）；title/subtitle/note 全部进页指纹投影（页头/
+    注记渲染变化必须换缓存键）。形状校验在 REST/agent 输入面（闭合键表
+    与值域）；语义校验（引用图幅存在/禁用格禁改/覆写后标题非空）在
+    planner 规划期与 QA 第 7 门 ``label_overrides_consistent`` 双面。
+    仅对分幅计划（grid/corridor）有意义 —— 无分幅请求时非空 = typed
+    ``label_overrides_requires_sheeting``。None = 无覆写（既有零变化）。"""
     atlas_title: str = Field(default="", max_length=160)
 
 

@@ -48,6 +48,7 @@ from app.services.atlas_batch.planner import (
 from app.services.atlas_batch.qa import (
     verify_atlas_pages,
     verify_index_page,
+    verify_label_overrides,
     verify_pdf_page_count,
     verify_sheet_grid,
 )
@@ -404,6 +405,7 @@ def execute_atlas_job(
                         band_label=_band_label_of(
                             (binding.grid_sheet or {}).get("row")
                             if binding.grid_sheet else None),
+                        label_override=binding.label_override,
                     )
                     svg = outcome.svg
                     compiled_count += 1
@@ -474,6 +476,12 @@ def execute_atlas_job(
         # 并集覆盖请求范围、邻接标注与 grid_sheeting 输出逐页一致）。
         if plan.grid is not None:
             qa_report = verify_sheet_grid(qa_report, plan.bindings, grid_plan=plan.grid)
+        # P3 v3 第 7 门：label_overrides_consistent（ADR-0333：覆写引用的
+        # 图幅必须存在、禁用格禁改、覆写后标题非空；无覆写 → 门不适用）。
+        qa_report = verify_label_overrides(
+            qa_report, plan.bindings,
+            label_overrides=getattr(spec.atlas, "label_overrides", None),
+            grid_plan=plan.grid)
         if not qa_report.passed:
             _persist_result_summary(int(job_id), {
                 "spec_version": ATLAS_JOB_SPEC_VERSION,

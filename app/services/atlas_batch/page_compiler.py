@@ -52,26 +52,42 @@ def inject_page_header(
     width_px: int,
     height_px: int,
     atlas_title: str = "",
+    subtitle: str = "",
+    note: str = "",
 ) -> str:
     """内容页 SVG 右上角注入页题/页码/图册题（确定性；批量路径专属）。
 
     插入点 = 最后一个 ``</svg>`` 之前；不解析/不改写既有内容。布局：
-    右上角右对齐两行 —— 第一行页题（+ 可选图册题前缀），第二行 ``第 n / N 页``。
+    右上角右对齐 —— 第一行页题（+ 可选图册题前缀），``subtitle`` 非空时
+    插入次行（小一号，ADR-0333 标注覆写），随后 ``第 n / N 页``；
+    ``note`` 非空时在右下角注入单行注记（与左下角图幅整饰块对角互补）。
+    subtitle/note 缺省空串 = 既有输出字节不变（v3 覆写专用增量）。
     """
     if "</svg>" not in svg:
         return svg  # 结构异常（非编译面产物）→ 不注入不破坏
     x = int(width_px * 0.975)
     y1 = int(height_px * 0.045)
-    y2 = int(height_px * 0.045) + _HEADER_FONT_PX_TITLE + 6
+    y2 = y1 + _HEADER_FONT_PX_TITLE + 6
     title_text = f"{atlas_title} · {page_title}" if atlas_title else page_title
     lines = [
         f'<text x="{x}" y="{y1}" text-anchor="end" font-family="sans-serif" '
         f'font-size="{_HEADER_FONT_PX_TITLE}" font-weight="600" fill="#0f172a">'
         f'{_esc(title_text[:80])}</text>',
+    ]
+    if subtitle:
+        lines.append(
+            f'<text x="{x}" y="{y2}" text-anchor="end" font-family="sans-serif" '
+            f'font-size="15" fill="#475569">{_esc(subtitle[:160])}</text>')
+        y2 += 15 + 6
+    lines.append(
         f'<text x="{x}" y="{y2}" text-anchor="end" font-family="sans-serif" '
         f'font-size="{_HEADER_FONT_PX_NUMBER}" fill="#475569">'
-        f'{_esc(f"第 {page_number} / {page_count} 页")}</text>',
-    ]
+        f'{_esc(f"第 {page_number} / {page_count} 页")}</text>')
+    if note:
+        lines.append(
+            f'<text x="{x}" y="{int(height_px * 0.972)}" text-anchor="end" '
+            f'font-family="sans-serif" font-size="13" fill="#64748b">'
+            f'{_esc(note[:400])}</text>')
     idx = svg.rfind("</svg>")
     return svg[:idx] + "".join(lines) + svg[idx:]
 
@@ -212,6 +228,7 @@ def compile_atlas_page(
     grid_sheet: Optional[Dict[str, Any]] = None,
     grid_index: Optional[Dict[str, Any]] = None,
     band_label: Optional[str] = None,
+    label_override: Optional[Dict[str, Any]] = None,
 ) -> PageCompileOutcome:
     """单页编译（接缝）+ 批量页头注入（内容页）。
 
@@ -220,6 +237,8 @@ def compile_atlas_page(
     :class:`PageCompileFailure` 上抛（调用方证据化）；返回的 ``svg`` 即最终
     页面体（含注入）。P2 网格增量：``grid_sheet``（成员页图幅整饰）与
     ``grid_index``（索引页网格示意）；两者缺席 = 既有路径零变化。
+    ADR-0333：``label_override``（{title?, subtitle?, note?}）— title 替换
+    页题、subtitle/note 增量注入；缺席 = 既有路径字节不变。
     """
     outcome = compile_publication_page(
         document, page, pub_ir,
@@ -262,14 +281,17 @@ def compile_atlas_page(
         # G34：页码/页标题由作者计划的受控绑定组件承载（最终启用页序），
         # 不再叠加 legacy 页头，避免两个标题/两套字体口径。
         return outcome
+    _ov = label_override or {}
     injected = inject_page_header(
         outcome.svg,
         page_number=page.page_number,
         page_count=page.page_count,
-        page_title=str(page.title or page.page_id),
+        page_title=str(_ov.get("title") or page.title or page.page_id),
         width_px=page.paper.width_px,
         height_px=page.paper.height_px,
         atlas_title=atlas_title,
+        subtitle=str(_ov.get("subtitle") or ""),
+        note=str(_ov.get("note") or ""),
     )
     if grid_sheet is not None:
         _bearing = grid_sheet.get("bearing_deg")

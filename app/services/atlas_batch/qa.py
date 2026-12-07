@@ -62,6 +62,8 @@ class AtlasQaReport(BaseModel):
     index_page_skipped_few_members: bool = False
     #: P2 第 6 门：网格分幅完备性（None = 未请求网格，门不适用）。
     sheet_grid_complete: Optional[bool] = None
+    #: P3 v3 ADR-0333 第 7 门：标注覆写一致性（None = 无覆写，门不适用）。
+    label_overrides_consistent: Optional[bool] = None
     #: P3 ADR-0330：编辑后计划中的禁用格数（None = 无禁用格 / 门不适用）。
     #: 禁用格不出图（成员页剔除）但保留在计划与索引页灰显示意中 ——
     #: 如实计数披露，不伪造成员页口径。
@@ -290,6 +292,55 @@ def verify_sheet_grid(
     return report
 
 
+def verify_label_overrides(
+    report: AtlasQaReport,
+    bindings: List[Any],
+    *,
+    label_overrides: Optional[Dict[str, Dict[str, str]]],
+    grid_plan: Any,
+) -> AtlasQaReport:
+    """门 7：``label_overrides_consistent``（P3 v3 ADR-0333）。
+
+    仅在请求标注覆写时由 executor 调用（无覆写 → 字段保持 None）。断言：
+
+    1. **引用图幅在场**：覆写键引用的图幅必须存在于分幅计划
+       （``label_override_unknown_sheet``）；
+    2. **禁用格禁改**：``disabled`` 格不出页，覆写它 = 违规
+       （``label_override_disabled_sheet``）；
+    3. **覆写后标题非空**：title 键在场的条目剥离空白后必须非空
+       （``label_override_empty_title``）。
+
+    与 planner 规划期 ``_resolve_label_overrides`` 同一词表（规划期 typed
+    拒绝 + 执行期门复算双面 fail-closed —— 两个消费面不各说各话）。
+    """
+    if not label_overrides:
+        report.label_overrides_consistent = None
+        return report
+    report.label_overrides_consistent = True
+    for sheet_id in sorted(label_overrides):
+        ov = label_overrides[sheet_id] or {}
+        sheet = grid_plan.sheet_by_id(sheet_id) \
+            if grid_plan is not None else None
+        if sheet is None:
+            report.label_overrides_consistent = False
+            report._fail(
+                "label_override_unknown_sheet",
+                f"覆写引用图幅 {sheet_id} 不在分幅计划中")
+            continue
+        if sheet.disabled:
+            report.label_overrides_consistent = False
+            report._fail(
+                "label_override_disabled_sheet",
+                f"禁用格 {sheet_id} 不出页，不得覆写标注")
+            continue
+        if "title" in ov and not str(ov.get("title") or "").strip():
+            report.label_overrides_consistent = False
+            report._fail(
+                "label_override_empty_title",
+                f"图幅 {sheet_id} 覆写后标题为空")
+    return report
+
+
 def verify_pdf_page_count(report: AtlasQaReport, pdf_page_count: int) -> AtlasQaReport:
     """门 2 的第三元：pypdf 实际页数 == expected（组装后复核）。"""
     if pdf_page_count != report.page_count_expected:
@@ -300,4 +351,5 @@ def verify_pdf_page_count(report: AtlasQaReport, pdf_page_count: int) -> AtlasQa
 
 
 __all__ = ["AtlasQaReport", "verify_atlas_pages", "verify_pdf_page_count",
-           "verify_index_page", "verify_sheet_grid", "MIN_INDEX_MEMBERS"]
+           "verify_index_page", "verify_sheet_grid", "verify_label_overrides",
+           "MIN_INDEX_MEMBERS"]

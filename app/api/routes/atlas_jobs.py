@@ -94,7 +94,7 @@ class AtlasGridPreviewResponse(BaseModel):
 _ALLOWED_POLICY_KEYS = {
     "driver", "layerId", "categoryProperty", "featuresPerPage",
     "pageBudget", "includeCover", "includeIndex", "atlasTitle",
-    "grid_sheeting", "grid_edits", "corridor_sheeting",
+    "grid_sheeting", "grid_edits", "corridor_sheeting", "label_overrides",
 }
 """ADR-0327：``grid_sheeting`` 放行（snake_case，与 AtlasPolicy 字段名 /
 agent 工具 ``export_atlas`` 参数名一致 —— 单一词表，不引入 camelCase 别名）。
@@ -102,7 +102,70 @@ ADR-0330：``includeIndex`` 放行（camelCase 与既有键一致，映射 Atlas
 ``include_index``）—— 成员页 ≥3 才生成索引页，<3 沿既有口径不生成并披露
 （QA ``index_page_skipped_few_members``），REST 与 agent 工具同一生成判据；
 ``grid_edits`` 放行（snake_case 请求块，编辑操作序列，规划期依序重放）；
-``corridor_sheeting`` 放行（走廊分幅请求块，与 grid_sheeting 互斥）。"""
+``corridor_sheeting`` 放行（走廊分幅请求块，与 grid_sheeting 互斥）；
+ADR-0333：``label_overrides`` 放行（frame 级标注覆写请求块，规划期语义
+校验 + QA 第 7 门执行期复算）。"""
+
+
+def _label_overrides_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """REST ``label_overrides`` 请求块 typed 校验（ADR-0333）。
+
+    形状：对象；键 = 图幅 id（2–16 字符）；条目 ≤ ``MAX_ATLAS_PAGES``；
+    值 = 对象且键闭合于 {title, subtitle, note}，值域 title ≤200 /
+    subtitle ≤160 / note ≤400 且至少一键非空。非法 → 400
+    ``label_overrides_invalid``；语义校验（图幅存在/禁用格/标题非空）由
+    dry-run 规划沿 planner ``_resolve_label_overrides`` typed 400。
+    """
+    lo = raw.get("label_overrides")
+    if lo is None:
+        return None
+    from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
+
+    if not isinstance(lo, dict) or not lo or len(lo) > MAX_ATLAS_PAGES:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "label_overrides_invalid",
+                    "message": f"label_overrides 必须是 1–{MAX_ATLAS_PAGES} "
+                               "项的对象（键 = 图幅 id）"})
+    bounds = {"title": 200, "subtitle": 160, "note": 400}
+    out: Dict[str, Any] = {}
+    for sheet_id, ov in lo.items():
+        if not isinstance(sheet_id, str) or not (2 <= len(sheet_id) <= 16):
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "label_overrides_invalid",
+                        "message": f"label_overrides 键必须是 2–16 字符的"
+                                   f"图幅 id: {sheet_id!r}"[:200]})
+        if not isinstance(ov, dict):
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "label_overrides_invalid",
+                        "message": f"label_overrides[{sheet_id}] 必须为对象"})
+        unknown = set(ov) - set(bounds)
+        if unknown:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "label_overrides_invalid",
+                        "message": f"label_overrides[{sheet_id}] 含未知键: "
+                                   f"{', '.join(sorted(unknown))}"
+                                   f"（允许: title, subtitle, note）"})
+        norm: Dict[str, Any] = {}
+        for key, limit in bounds.items():
+            val = ov.get(key)
+            if val is None:
+                continue
+            if not isinstance(val, str) or not val.strip():
+                continue
+            if len(val) > limit:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "label_overrides_invalid",
+                            "message": f"label_overrides[{sheet_id}].{key} "
+                                       f"超长（≤{limit} 字符）"})
+            norm[key] = val
+        if norm:
+            out[sheet_id] = norm
+    return out or None
 
 
 def _grid_sheeting_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -337,6 +400,7 @@ def _policy_from_request(raw: Dict[str, Any]) -> Dict[str, Any]:
         "grid_sheeting": _grid_sheeting_from_request(raw),
         "grid_edits": _grid_edits_from_request(raw),
         "corridor_sheeting": _corridor_sheeting_from_request(raw),
+        "label_overrides": _label_overrides_from_request(raw),
     }
 
 
