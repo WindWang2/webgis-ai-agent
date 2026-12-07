@@ -16,7 +16,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 #: 应用器版本（回执可追溯）。
 APPLY_PLAN_VERSION = "design_spec_apply.v1"
@@ -35,9 +35,9 @@ _VALID_LOCKS = {
 }
 
 
-def _thematic_layers(document: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _thematic_layers(document: Dict[str, object]) -> List[Dict[str, object]]:
     """文档 → 专题层集合（legend_spec 或 data_binding 声明在场）。"""
-    out: List[Dict[str, Any]] = []
+    out: List[Dict[str, object]] = []
     for layer in (document.get("layers") or []):
         if not isinstance(layer, dict):
             continue
@@ -48,21 +48,21 @@ def _thematic_layers(document: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-def _palette_of(layer: Dict[str, Any]) -> Optional[str]:
+def _palette_of(layer: Dict[str, object]) -> Optional[str]:
     legend = layer.get("legend_spec")
     if isinstance(legend, dict) and isinstance(legend.get("palette"), str):
         return legend["palette"]
     return None
 
 
-def _k_of(layer: Dict[str, Any]) -> Optional[int]:
+def _k_of(layer: Dict[str, object]) -> Optional[int]:
     legend = layer.get("legend_spec")
     if isinstance(legend, dict) and isinstance(legend.get("classes"), int):
         return legend["classes"]
     return None
 
 
-def _method_of(layer: Dict[str, Any]) -> Optional[str]:
+def _method_of(layer: Dict[str, object]) -> Optional[str]:
     legend = layer.get("legend_spec")
     if isinstance(legend, dict):
         method = legend.get("method") or legend.get("classification")
@@ -72,8 +72,8 @@ def _method_of(layer: Dict[str, Any]) -> Optional[str]:
 
 
 def _print_typography_ops(
-    print_layout: Dict[str, Any], typography: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    print_layout: Dict[str, object], typography: Dict[str, object]
+) -> List[Dict[str, object]]:
     """Design-spec typography → 既有纸面 ``set_typography`` 操作。
 
     设计规范只有 title/base 两档；纸面组件保留各自身份。标题使用
@@ -96,11 +96,11 @@ def _print_typography_ops(
     font_id = typography.get("font_resource")
     title_size = typography.get("title_size_pt")
     base_size = typography.get("base_size_pt")
-    ops: List[Dict[str, Any]] = []
+    ops: List[Dict[str, object]] = []
     for component_ids, size in ((title_ids, title_size), (base_ids, base_size)):
         if not component_ids:
             continue
-        patch: Dict[str, Any] = {}
+        patch: Dict[str, object] = {}
         if font_id:
             patch["font_id"] = font_id
         if size is not None:
@@ -115,21 +115,21 @@ def _print_typography_ops(
 
 
 def build_apply_plan(
-    spec_payload: Dict[str, Any],
-    document: Dict[str, Any],
+    spec_payload: Dict[str, object],
+    document: Dict[str, object],
     *,
     locked_fields: Tuple[str, ...] = (),
     role_field: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """规范 × 当前图 → 应用计划（纯函数；dry-run 与 apply 共用）。"""
     spec_locks = set((spec_payload.get("overrides") or {}).get("locked") or [])
     effective_locks = (spec_locks | set(locked_fields)) & _VALID_LOCKS
 
-    style_actions: List[Dict[str, Any]] = []
+    style_actions: List[Dict[str, object]] = []
     skipped_locked: List[Dict[str, str]] = []
     conflicts: List[Dict[str, str]] = []
-    component_ensures: List[Dict[str, Any]] = []
-    layout_ops: List[Dict[str, Any]] = []
+    component_ensures: List[Dict[str, object]] = []
+    layout_ops: List[Dict[str, object]] = []
     disclosures: List[str] = []
 
     palette = (spec_payload.get("color") or {}).get("palette_sequential")
@@ -145,7 +145,7 @@ def build_apply_plan(
         field = str(binding.get("field") or "") or None
         if role_field and field and str(role_field) != field:
             continue
-        plan: Dict[str, Any] = {"layer_id": layer_id, "mode": "graduated_auto"}
+        plan: Dict[str, object] = {"layer_id": layer_id, "mode": "graduated_auto"}
         changes: List[str] = []
         if palette and _palette_of(layer) != palette:
             if _LOCK_PALETTES in effective_locks:
@@ -220,7 +220,7 @@ def build_apply_plan(
     typography = spec_payload.get("typography") or {}
     output = spec_payload.get("output") or {}
     if print_layout:
-        ops: List[Dict[str, Any]] = []
+        ops: List[Dict[str, object]] = []
         if typography and _LOCK_TYPOGRAPHY not in effective_locks:
             typography_ops = _print_typography_ops(print_layout, typography)
             ops.extend(typography_ops)
@@ -282,12 +282,12 @@ def build_apply_plan(
 
 async def dry_run_apply(
     session_id: str,
-    spec_payload: Dict[str, Any],
+    spec_payload: Dict[str, object],
     *,
     locked_fields: Tuple[str, ...] = (),
     role_field: Optional[str] = None,
     owner_token: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """dry-run：计划 + 逐层真实 preview 回执（零 mutation）。"""
     from app.services.mapspec_store import mapspec_store
     from app.services.thematic_authoring.contract import ThematicAuthoringPlan
@@ -305,7 +305,7 @@ async def dry_run_apply(
         spec_payload, document,
         locked_fields=locked_fields, role_field=role_field,
     )
-    previews: List[Dict[str, Any]] = []
+    previews: List[Dict[str, object]] = []
     for action in plan["style_actions"]:
         try:
             theme_plan = ThematicAuthoringPlan(
@@ -357,7 +357,7 @@ async def dry_run_apply(
 
 async def apply_design_spec(
     session_id: str,
-    spec_payload: Dict[str, Any],
+    spec_payload: Dict[str, object],
     *,
     expected_revision: int,
     locked_fields: Tuple[str, ...] = (),
@@ -365,7 +365,7 @@ async def apply_design_spec(
     origin: str = "user",
     actor: str = "design_spec_apply",
     owner_token: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """真实应用：逐层 CAS 提交 + 组件 ensure CAS + 纸面 CAS；返回逐项回执。
 
     语义如实：样式逐层各自 CAS（一次一层）；组件 ensure 一笔 CAS；
@@ -393,7 +393,7 @@ async def apply_design_spec(
     if not plan["has_changes"]:
         return {**plan, "applied": False, "reason": "no_changes", "items": []}
 
-    items: List[Dict[str, Any]] = []
+    items: List[Dict[str, object]] = []
     revision = int(expected_revision)
 
     # 1) 样式轴：逐层 commit（每层一次 CAS；失败不断批）

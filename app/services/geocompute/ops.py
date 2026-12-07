@@ -50,11 +50,11 @@ class OperatorContext:
     run_id: str
     node_id: str
     session_id: Optional[str] = None
-    caller: Optional[dict[str, Any]] = None
+    caller: Optional[dict[str, object]] = None
     budget: Optional[ResourceBudget] = None
     deadline_ts: Optional[float] = None  # time.monotonic() 绝对时刻
     cancel_token: Optional[CancellationToken] = None
-    metadata: dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, object] = field(default_factory=dict)
 
     def remaining_seconds(self) -> Optional[float]:
         if self.deadline_ts is None:
@@ -78,13 +78,13 @@ class OperatorContext:
 
 #: 节点载荷：features（GeoJSON feature dict 列表）/ rows（属性行）/ ref_id /
 #: raster_path / metadata。只承载有界数据；大输出走 ref。
-NodePayload = dict[str, Any]
+NodePayload = dict[str, object]
 
 #: 可注入的目录查询入口：(db, item_id, query_spec_dict) -> QueryResult-like
-QueryCatalogFn = Callable[[Any, str, dict[str, Any]], Any]
+QueryCatalogFn = Callable[[Any, str, dict[str, object]], Any]
 
 
-def _default_query_catalog_fn(db: Any, item_id: str, query_spec: dict[str, Any]) -> Any:
+def _default_query_catalog_fn(db: Any, item_id: str, query_spec: dict[str, object]) -> Any:
     from app.services.data_fabric.manager import DataFabricManager
     from app.schemas.data_fabric_schema import QuerySpec
 
@@ -124,7 +124,7 @@ catalog_item_resolver: CatalogItemResolver = _default_catalog_item_resolver
 _ANONYMOUS_USER_IDS = frozenset({"anonymous", "anon"})
 
 
-def _caller_identity(caller: Optional[dict[str, Any]]) -> tuple[Optional[str], Optional[Any]]:
+def _caller_identity(caller: Optional[dict[str, object]]) -> tuple[Optional[str], Optional[Any]]:
     """auth user dict → (user_id, org_id)；匿名哨兵折叠为 None。
 
     与 app/core/auth.actor_ids / data_fabric._real_user_id 同一判定：
@@ -140,10 +140,10 @@ def _caller_identity(caller: Optional[dict[str, Any]]) -> tuple[Optional[str], O
 
 #: 可注入的目录授权谓词：(db, item, caller) -> bool。
 #: ``item`` 是已解析的 CatalogItemModel 行；deny 一律 False（fail closed）。
-CatalogAuthorizeFn = Callable[[Any, Any, Optional[dict[str, Any]]], bool]
+CatalogAuthorizeFn = Callable[[Any, Any, Optional[dict[str, object]]], bool]
 
 
-def _default_catalog_authorize_fn(db: Any, item: Any, caller: Optional[dict[str, Any]]) -> bool:
+def _default_catalog_authorize_fn(db: Any, item: Any, caller: Optional[dict[str, object]]) -> bool:
     """镜像 ``data_fabric._require_tenant_owned`` 的租户谓词（bool 形式）。
 
     * 数据源行缺失 → False（路由层同一输入会 404）；
@@ -198,7 +198,7 @@ def _features_from_input(payloads: dict[str, NodePayload], node: ExecutionNode) 
     )
 
 
-def _input_fc(payloads: dict[str, NodePayload], node: ExecutionNode) -> dict[str, Any]:
+def _input_fc(payloads: dict[str, NodePayload], node: ExecutionNode) -> dict[str, object]:
     """features → FC（GOAL 01 G2 修复：上游声明的 CRS 随载荷过管）。
 
     旧实现重建 FC 时丢掉 crs member —— 已投影（3857/UTM）载荷进入
@@ -206,7 +206,7 @@ def _input_fc(payloads: dict[str, NodePayload], node: ExecutionNode) -> dict[str
     由 ``_payload_from_feature_collection`` 记入 metadata，在此重新挂回。
     """
     feats = _features_from_input(payloads, node)
-    fc: dict[str, Any] = {"type": "FeatureCollection", "features": feats}
+    fc: dict[str, object] = {"type": "FeatureCollection", "features": feats}
     # 只信 inputs 载荷的 metadata.crs（数据带来的声明）。不读
     # node.parameters["crs"]（R1 P2：parameters 是工作流作者自由 dict，
     # "crs" 不是已接线 op 的标准参数 —— 从那里取会发明数据没有的声明）。
@@ -262,9 +262,9 @@ def _rows_from_input(payloads: dict[str, NodePayload], node: ExecutionNode) -> l
     )
 
 
-def _payload_from_feature_collection(fc: dict[str, Any], **extra: Any) -> NodePayload:
+def _payload_from_feature_collection(fc: dict[str, object], **extra: Any) -> NodePayload:
     feats = fc.get("features", fc if isinstance(fc, list) else [])
-    meta: dict[str, Any] = {"feature_count": len(feats), **extra}
+    meta: dict[str, object] = {"feature_count": len(feats), **extra}
     # GOAL 01 G2：声明 CRS 随载荷传递（_input_fc 在下游重建 FC 时挂回）。
     if isinstance(fc, dict) and fc.get("crs"):
         meta["crs"] = fc["crs"]
@@ -321,7 +321,7 @@ def _op_query(ctx: OperatorContext, node: OperationNodeAny, payloads: dict[str, 
     features = list(getattr(result, "features", None) or [])
     _check_row_budget(features, ctx, node)
     _record_planner_feedback(node, result, len(features))
-    metadata: dict[str, Any] = {}
+    metadata: dict[str, object] = {}
     for attr, key in (("query_plan", "query_plan"), ("query_evidence", "query_evidence")):
         val = getattr(result, "metadata", None)
         if isinstance(val, dict) and val.get(attr) is not None:
@@ -390,7 +390,7 @@ def _op_filter(ctx: OperatorContext, node: "ExecutionNode", payloads: dict[str, 
             "predicate": str(pred_dict.get("op", "predicate")),
         }}
     feats = _features_from_input(payloads, node)
-    out: list[dict[str, Any]] = []
+    out: list[dict[str, object]] = []
     for f in feats:
         ctx.checkpoint()
         if evaluate_predicate(predicate, _props_of(f)):
@@ -544,13 +544,13 @@ def _op_vector_operation(ctx: OperatorContext, node: "ExecutionNode", payloads: 
     return _payload_from_feature_collection({"features": out_feats}, vector_op=str(op))
 
 
-def _payloads_fc(payloads: dict[str, NodePayload], node: "ExecutionNode", idx: int) -> dict[str, Any]:
+def _payloads_fc(payloads: dict[str, NodePayload], node: "ExecutionNode", idx: int) -> dict[str, object]:
     src = node.inputs[idx] if idx < len(node.inputs) else None
     meta = (payloads.get(src or "", {}) or {}).get("metadata")
     feats = (payloads.get(src or "", {}) or {}).get("features")
     if not feats:
         raise NodeExecutionError(f"node '{node.node_id}' missing secondary feature input", node_id=node.node_id)
-    fc: dict[str, Any] = {"type": "FeatureCollection", "features": feats}
+    fc: dict[str, object] = {"type": "FeatureCollection", "features": feats}
     if isinstance(meta, dict) and meta.get("crs"):
         fc["crs"] = meta["crs"]
     return fc
@@ -736,7 +736,7 @@ def _op_artifact_register(ctx: OperatorContext, node: "ExecutionNode", payloads:
     # 输出 descriptor 从 session ref descriptor 元数据零扫描投影（与
     # ingest/mapspec 同一身份体系）；转换记录 = 输入 descriptor 指纹 +
     # 算法/参数 digest —— MapSpec layer → artifact → source 可追查。
-    payload_meta: dict[str, Any] = {
+    payload_meta: dict[str, object] = {
         "artifact_state": getattr(record, "state", None) and str(getattr(record, "state")),
         "registered": record is not None,
     }
@@ -859,7 +859,7 @@ def execute_node(ctx: OperatorContext, node: ExecutionNode, payloads: dict[str, 
                 # 返回空输出（filter/vector_operation 语义：空入 → 空出），
                 # 绝不让「空」伪装成「缺失输入」而打挂 tile job。
                 meta_p = dict(part)
-                empty_meta: dict[str, Any] = {"partition": {
+                empty_meta: dict[str, object] = {"partition": {
                     k: meta_p[k]
                     for k in ("index", "count", "scheme")
                     if k in meta_p
@@ -898,7 +898,7 @@ def execute_node(ctx: OperatorContext, node: ExecutionNode, payloads: dict[str, 
 
 def _prepare_raster_tile_node(
     node: ExecutionNode,
-    part: dict[str, Any],
+    part: dict[str, object],
     payloads: dict[str, NodePayload],
     *, session_id: Optional[str] = None,
 ) -> ExecutionNode:
@@ -965,7 +965,7 @@ def _prepare_raster_tile_node(
 
 def _apply_partition_slice(
     payloads: dict[str, NodePayload],
-    part: dict[str, Any],
+    part: dict[str, object],
     node: ExecutionNode,
 ) -> "tuple[dict[str, NodePayload], bool]":
     """分区 job 的输入切片（V8 Phase D；GOAL-20261128-05 WP2 精确化）。
@@ -1070,7 +1070,7 @@ def _apply_partition_slice(
 
 def _slice_primary_owner(
     feats: list[Any],
-    part: dict[str, Any],
+    part: dict[str, object],
     in_owner_bbox,
     representative_point,
 ) -> "tuple[list[Any], int]":

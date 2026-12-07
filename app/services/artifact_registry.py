@@ -68,7 +68,7 @@ _PREFIX_TYPE_MAP = {
 def infer_artifact_type(
     ref: str,
     *,
-    result: Optional[Dict[str, Any]] = None,
+    result: Optional[Dict[str, object]] = None,
     capability_outputs: Optional[Sequence[str]] = None,
 ) -> str:
     """artifact_type 推断：capability 输出类型 > result 形状 > ref 前缀。"""
@@ -107,9 +107,9 @@ class ArtifactRecord:
     empty: bool = False
     status: str = A_VALID
     storage_ref: str = ""
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: Dict[str, object] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> Dict[str, object]:
         d = asdict(self)
         d["inputs"] = list(self.inputs)[:16]
         d["metadata"] = {
@@ -118,7 +118,7 @@ class ArtifactRecord:
         return d
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "ArtifactRecord":
+    def from_dict(cls, d: Dict[str, object]) -> "ArtifactRecord":
         known = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
         return cls(**{k: v for k, v in d.items() if k in known})
 
@@ -261,10 +261,10 @@ def _evict(records: Dict[str, ArtifactRecord]) -> Dict[str, ArtifactRecord]:
     return records
 
 
-def _descriptor_fields(descriptor: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _descriptor_fields(descriptor: Optional[Dict[str, object]]) -> Dict[str, object]:
     if not isinstance(descriptor, dict):
         return {}
-    out: Dict[str, Any] = {}
+    out: Dict[str, object] = {}
     bbox = descriptor.get("bbox")
     if isinstance(bbox, (list, tuple)) and len(bbox) == 4:
         try:
@@ -491,7 +491,7 @@ async def probe_ref(
     ref: str,
     *,
     session_data_manager: Any = None,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """统一 ref 探测：session store descriptor（geojson/heatmap/chart…）或
     磁盘栅格 stat（ref:raster/*）。返回 None = 不存活/不可判定。
 
@@ -548,10 +548,10 @@ async def register_artifact(
     producer_tool: str = "",
     producer_node: str = "",
     inputs: Optional[Sequence[str]] = None,
-    descriptor: Optional[Dict[str, Any]] = None,
+    descriptor: Optional[Dict[str, object]] = None,
     revision: int = 0,
-    metadata: Optional[Dict[str, Any]] = None,
-    profile_digest: Optional[Dict[str, Any]] = None,
+    metadata: Optional[Dict[str, object]] = None,
+    profile_digest: Optional[Dict[str, object]] = None,
     lock: Any = None,
     store: Any = None,
 ) -> Optional[ArtifactRecord]:
@@ -684,13 +684,13 @@ async def register_tool_artifact(
     ref: str,
     *,
     tool: str = "",
-    result: Optional[Dict[str, Any]] = None,
+    result: Optional[Dict[str, object]] = None,
     analysis_key: Optional[str] = None,
     input_shapes: Optional[Dict[str, dict]] = None,
     raster_fingerprints: Optional[Dict[str, str]] = None,
     ref_revisions: Optional[Dict[str, int]] = None,
     inputs: Optional[List[str]] = None,
-    profile_digest: Optional[Dict[str, Any]] = None,
+    profile_digest: Optional[Dict[str, object]] = None,
 ) -> Optional[ArtifactRecord]:
     """dispatch/chart seam 的便捷注册（无 capability 上下文；type 由推断得出）。
 
@@ -723,7 +723,7 @@ async def register_tool_artifact(
             profile_digest = descriptor_profile_digest(descriptor, ref=ref)
         except Exception:  # noqa: BLE001 — digest 是增值记录，绝不阻断注册
             profile_digest = None
-    metadata: Dict[str, Any] = {"seam": "dispatch"} if result is None else {
+    metadata: Dict[str, object] = {"seam": "dispatch"} if result is None else {
         "seam": "dispatch",
         "result_type": str(result.get("type") or "")[:32],
     }
@@ -810,7 +810,7 @@ async def update_record_metadata(
     session_id: str,
     artifact_id: str,
     *,
-    metadata: Optional[Dict[str, Any]] = None,
+    metadata: Optional[Dict[str, object]] = None,
     status: Optional[str] = None,
 ) -> bool:
     """V3 data foundation 的增量记录更新（不复活、不重注册）。
@@ -858,7 +858,7 @@ async def update_record_metadata(
         return False
 
 
-async def _load_chapter_fresh(session_id: str) -> Optional[Dict[str, Any]]:
+async def _load_chapter_fresh(session_id: str) -> Optional[Dict[str, object]]:
     """从 store 重载当前章节（活引用必须来自实时真相，不吃调用方快照）。"""
     try:
         from app.services.session_plan import load_session_plan
@@ -869,7 +869,7 @@ async def _load_chapter_fresh(session_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-async def _load_mapspec_fresh(session_id: str) -> Optional[Dict[str, Any]]:
+async def _load_mapspec_fresh(session_id: str) -> Optional[Dict[str, object]]:
     try:
         from app.services.mapspec_store import mapspec_store
 
@@ -880,8 +880,8 @@ async def _load_mapspec_fresh(session_id: str) -> Optional[Dict[str, Any]]:
 
 async def load_records_for_plan(
     session_id: str,
-    chapter: Optional[Dict[str, Any]],
-    mapspec: Optional[Dict[str, Any]],
+    chapter: Optional[Dict[str, object]],
+    mapspec: Optional[Dict[str, object]],
 ) -> set[str]:
     """当前活引用集合（章节行 + MapSpec sources + 组件 chartRef）。
 
@@ -902,7 +902,7 @@ async def load_records_for_plan(
                 _add(row.get("bound_ref"))
     if isinstance(mapspec, dict):
         raw_sources = mapspec.get("sources")
-        source_defs: Iterable[Dict[str, Any]]
+        source_defs: Iterable[Dict[str, object]]
         if isinstance(raw_sources, dict):
             source_defs = [v for v in raw_sources.values() if isinstance(v, dict)]
         else:
@@ -930,8 +930,8 @@ async def load_records_for_plan(
 async def sweep_statuses(
     session_id: str,
     *,
-    chapter: Optional[Dict[str, Any]] = None,
-    mapspec: Optional[Dict[str, Any]] = None,
+    chapter: Optional[Dict[str, object]] = None,
+    mapspec: Optional[Dict[str, object]] = None,
 ) -> Dict[str, List[str]]:
     """生命周期巡检（派生状态刷新，不删数据）：
 
@@ -1065,8 +1065,8 @@ def _gc_protection_skip(aid: str, records: Dict[str, ArtifactRecord]) -> Optiona
 async def collect_orphan_refs(
     session_id: str,
     *,
-    chapter: Optional[Dict[str, Any]] = None,
-    mapspec: Optional[Dict[str, Any]] = None,
+    chapter: Optional[Dict[str, object]] = None,
+    mapspec: Optional[Dict[str, object]] = None,
 ) -> List[str]:
     """GC：删除「GC 态且不在活引用集合」产物背后的 store ref。
 
@@ -1190,7 +1190,7 @@ async def collect_orphan_refs(
     return deleted
 
 
-async def artifact_dependency_report(session_id: str) -> Dict[str, Any]:
+async def artifact_dependency_report(session_id: str) -> Dict[str, object]:
     """血缘快照（诊断/测试/未来 product-graph 输入；派生只读）。"""
     records = {
         r.artifact_id: r for r in await list_artifacts(session_id)

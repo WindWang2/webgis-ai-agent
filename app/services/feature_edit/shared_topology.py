@@ -69,7 +69,7 @@ _MAX_RESHAPE_PATH_POINTS = 1024
 
 # ─── 几何路径枚举（坐标结构与 (addr, coords) 的双向映射） ─────────────────
 
-def _iter_paths(geometry: Dict[str, Any]) -> List[Tuple[List[int], List[List[Any]]]]:
+def _iter_paths(geometry: Dict[str, object]) -> List[Tuple[List[int], List[List[Any]]]]:
     """geometry.coordinates → [(addr, coords)]；addr 是定位该 path 的下标链。
 
     Point → ([], [p])；MultiPoint → 每个 p 一条 path（[i], [p]）；
@@ -179,7 +179,7 @@ class SharedTopologyIndex:
         self.paths: Dict[str, List[Tuple[int, List[List[Any]], List[int], str]]] = {}
         self.excluded: Dict[str, int] = {}
         self.vertex_count = 0
-        self._feature_level: Dict[str, Any] = {}
+        self._feature_level: Dict[str, object] = {}
         # (wfid, path_i, k) → nid：vertex ref 的精确定址（exact/容差坐标查询
         # 无法区分同坐标多层级节点；成员身份查询恒唯一）。
         self.member_nid: Dict[Tuple[str, int, int], int] = {}
@@ -230,7 +230,7 @@ class SharedTopologyIndex:
             return None, sorted(vals, key=lambda n: n.nid)
         return None, []
 
-    def neighbors_of(self, wfids: Set[str]) -> List[Dict[str, Any]]:
+    def neighbors_of(self, wfids: Set[str]) -> List[Dict[str, object]]:
         """目标要素的邻接受影响对象（shares_edge / incident_node / shares_vertex）。
 
         以节点/边成员关系判定（非 bbox 近似）；仅返回与目标**不同**的要素。
@@ -256,7 +256,7 @@ class SharedTopologyIndex:
                 continue
             for w in wf - inter:
                 edge_links.setdefault(w, set()).update(inter)
-        out: List[Dict[str, Any]] = []
+        out: List[Dict[str, object]] = []
         for w in sorted(set(vertex_links) | set(edge_links)):
             relation = "shares_edge" if w in edge_links else "incident_node"
             out.append(
@@ -268,7 +268,7 @@ class SharedTopologyIndex:
             )
         return out
 
-    def dangling_endpoints(self, limit: int = 32) -> List[Dict[str, Any]]:
+    def dangling_endpoints(self, limit: int = 32) -> List[Dict[str, object]]:
         """线网悬挂端点（仅属于一条线的端点节点），辅助数字化定位用。"""
         line_end_count: Dict[int, int] = {}
         for node in self.nodes.values():
@@ -282,7 +282,7 @@ class SharedTopologyIndex:
                     count += 1
             if count:
                 line_end_count[node.nid] = count
-        out: List[Dict[str, Any]] = []
+        out: List[Dict[str, object]] = []
         for nid in sorted(line_end_count):
             if line_end_count[nid] != 1:
                 continue
@@ -543,7 +543,7 @@ def _resolve_wfid(index: SharedTopologyIndex, ref: Any) -> Optional[str]:
     return None
 
 
-def _feature_geometry(fc: GeoJSONFeatureCollection, wfid: str) -> Optional[Dict[str, Any]]:
+def _feature_geometry(fc: GeoJSONFeatureCollection, wfid: str) -> Optional[Dict[str, object]]:
     for feature in fc.get("features") or []:
         if not isinstance(feature, dict):
             continue
@@ -596,12 +596,12 @@ def _coord_of(node: Any) -> Optional[Tuple[float, float]]:
     return None
 
 
-def _coords_equal(ga: Dict[str, Any], gb: Dict[str, Any]) -> bool:
+def _coords_equal(ga: Dict[str, object], gb: Dict[str, object]) -> bool:
     return ga.get("type") == gb.get("type") and ga.get("coordinates") == gb.get("coordinates")
 
 
 def _validated_shape(
-    geometry: Dict[str, Any], findings: List[EditFinding], wfid: str
+    geometry: Dict[str, object], findings: List[EditFinding], wfid: str
 ) -> Optional[BaseGeometry]:
     try:
         geom = shape(geometry)
@@ -710,7 +710,7 @@ def _apply_vertex_edit(
     return deltas
 
 
-def _coords_at(geometry: Dict[str, Any], addr: Sequence[int]) -> Optional[List[List[Any]]]:
+def _coords_at(geometry: Dict[str, object], addr: Sequence[int]) -> Optional[List[List[Any]]]:
     node: Any = geometry.get("coordinates")
     for idx in addr:
         if not isinstance(node, (list, tuple)) or idx >= len(node):
@@ -733,7 +733,7 @@ def _same_coord(p: Sequence[Any], xy: Tuple[float, float]) -> bool:
 def move_shared_vertex(
     fc: GeoJSONFeatureCollection,
     index: SharedTopologyIndex,
-    op: Dict[str, Any],
+    op: Dict[str, object],
 ) -> Tuple[List[FeatureDelta], List[EditFinding], OperationSummary]:
     """移动一个共享节点：所有引用该节点的要素顶点同步移动（Z 保留）。
 
@@ -782,7 +782,7 @@ def move_shared_vertex(
     return deltas, findings, summary
 
 
-def _node_target(node: _Node, op: Dict[str, Any]) -> Any:
+def _node_target(node: _Node, op: Dict[str, object]) -> Any:
     """move 目标：to 绝对坐标（返回 tuple）或 dx_m/dy_m 测地偏移；错误返回 finding。"""
     to = op.get("to")
     if to is not None:
@@ -813,7 +813,7 @@ def _node_target(node: _Node, op: Dict[str, Any]) -> Any:
 def insert_shared_vertex(
     fc: GeoJSONFeatureCollection,
     index: SharedTopologyIndex,
-    op: Dict[str, Any],
+    op: Dict[str, object],
 ) -> Tuple[List[FeatureDelta], List[EditFinding], OperationSummary]:
     """在边（共享边双侧同步 / 单侧边单侧）上插入顶点。
 
@@ -910,7 +910,7 @@ def insert_shared_vertex(
 def delete_shared_vertex(
     fc: GeoJSONFeatureCollection,
     index: SharedTopologyIndex,
-    op: Dict[str, Any],
+    op: Dict[str, object],
 ) -> Tuple[List[FeatureDelta], List[EditFinding], OperationSummary]:
     """删除一个共享节点：所有引用要素同步删除；环删除后自动再闭合。"""
     op_name = "delete_shared_vertex"
@@ -966,7 +966,7 @@ def delete_shared_vertex(
 def reshape_shared_edge(
     fc: GeoJSONFeatureCollection,
     index: SharedTopologyIndex,
-    op: Dict[str, Any],
+    op: Dict[str, object],
 ) -> Tuple[List[FeatureDelta], List[EditFinding], OperationSummary]:
     """重塑共享边：两端节点之间的直边在所有共享要素上同步替换为新路径。
 
@@ -1053,7 +1053,7 @@ def reshape_shared_edge(
 def connect_endpoint(
     fc: GeoJSONFeatureCollection,
     index: SharedTopologyIndex,
-    op: Dict[str, Any],
+    op: Dict[str, object],
 ) -> Tuple[List[FeatureDelta], List[EditFinding], OperationSummary]:
     """受控端点连接：把线要素指定端点移动到目标节点/坐标（容差 fail-closed）。
 
@@ -1181,7 +1181,7 @@ def inspect_shared_structure(
     index: SharedTopologyIndex,
     *,
     neighbor_wfids: Optional[List[str]] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """共享结构的有界摘要（匹配模式/共享边数/节点度分布/悬挂端点/邻接）。"""
     degree_hist: Dict[int, int] = {}
     shared_edges = 0
@@ -1192,7 +1192,7 @@ def inspect_shared_structure(
         d = len({m[0] for m in node.members})
         if d >= 2:
             degree_hist[d] = degree_hist.get(d, 0) + 1
-    out: Dict[str, Any] = {
+    out: Dict[str, object] = {
         "match_mode": "tolerance" if index.tolerance_m is not None else "exact",
         "tolerance_m": index.tolerance_m,
         "level_field": index.level_field,
@@ -1208,22 +1208,22 @@ def inspect_shared_structure(
     return out
 
 
-def vertex_delta_summary(deltas: List[FeatureDelta]) -> Dict[str, Any]:
+def vertex_delta_summary(deltas: List[FeatureDelta]) -> Dict[str, object]:
     """delta 的测地面积/长度变化摘要（impact 投影复用）。"""
     from pyproj import Geod as _G
 
     geod = _G(ellps="WGS84")
-    per_feature: List[Dict[str, Any]] = []
+    per_feature: List[Dict[str, object]] = []
     area_delta = 0.0
     length_delta = 0.0
     truncated = len(deltas) > MAX_SHARED_TOUCHED_FEATURES
     for d in deltas[:MAX_SHARED_TOUCHED_FEATURES]:
-        rec: Dict[str, Any] = {"wfid": d.get("wfid")}
+        rec: Dict[str, object] = {"wfid": d.get("wfid")}
         gb, ga = d.get("geometry_before"), d.get("geometry_after")
         try:
             if isinstance(gb, dict) and isinstance(ga, dict):
-                g_before = shape(cast(Dict[str, Any], gb))
-                g_after = shape(cast(Dict[str, Any], ga))
+                g_before = shape(cast(Dict[str, object], gb))
+                g_after = shape(cast(Dict[str, object], ga))
                 if g_before.geom_type in ("Polygon", "MultiPolygon"):
                     a_before, _p = geod.geometry_area_perimeter(g_before)
                     a_after, _p = geod.geometry_area_perimeter(g_after)
@@ -1239,7 +1239,7 @@ def vertex_delta_summary(deltas: List[FeatureDelta]) -> Dict[str, Any]:
         except Exception:
             rec["measure"] = "unavailable"
         per_feature.append(rec)
-    summary: Dict[str, Any] = {"touched": per_feature}
+    summary: Dict[str, object] = {"touched": per_feature}
     if truncated:
         summary["truncated"] = True  # 度量投影截断披露（R1-F9；delta 本身不截断）
     if area_delta:
@@ -1251,7 +1251,7 @@ def vertex_delta_summary(deltas: List[FeatureDelta]) -> Dict[str, Any]:
 
 # ─── 内部定位小件 ──────────────────────────────────────────────────────────
 
-def _locate_node(index: SharedTopologyIndex, op: Dict[str, Any]) -> Tuple[Optional[_Node], List[EditFinding]]:
+def _locate_node(index: SharedTopologyIndex, op: Dict[str, object]) -> Tuple[Optional[_Node], List[EditFinding]]:
     """op.at：坐标（容差内唯一）或 {wfid, path_index, vertex_index} 精确引用。"""
     at = op.get("at")
     tol = op.get("tolerance_m")
@@ -1308,7 +1308,7 @@ def _locate_node(index: SharedTopologyIndex, op: Dict[str, Any]) -> Tuple[Option
 
 
 def _locate_edge(
-    index: SharedTopologyIndex, op: Dict[str, Any]
+    index: SharedTopologyIndex, op: Dict[str, object]
 ) -> Tuple[Optional[List[Tuple[str, int, int, int]]], List[EditFinding]]:
     """op.edge：{between: [coordA, coordB]} 精确边 或 {near: coord, tolerance_m} 最近边。"""
     edge_spec = op.get("edge")

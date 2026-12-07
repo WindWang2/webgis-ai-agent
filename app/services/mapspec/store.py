@@ -101,7 +101,7 @@ def _atomic_write_json_sync(path: Path, payload: Any) -> None:
         try:
             os.unlink(tmp_name)
         except OSError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         raise
 
 
@@ -133,7 +133,7 @@ def _atomic_write_text_sync(path: Path, data: str) -> None:
         try:
             os.unlink(tmp_name)
         except OSError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         raise
 
 
@@ -245,7 +245,7 @@ class MapSpecStore:
             try:
                 shutil.rmtree(session_dir)
             except FileNotFoundError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
         await asyncio.to_thread(_rmtree)
 
@@ -613,7 +613,7 @@ async def purge_session_disk_state(session_id: str) -> None:
     try:
         await mapspec_store_instance.clear_session_files(session_id)
     except FileNotFoundError:
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     except Exception as e:  # noqa: BLE001
         logger.warning("[mapspec] disk purge failed for session %s: %s", session_id, e)
 

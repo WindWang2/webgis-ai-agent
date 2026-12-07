@@ -53,7 +53,7 @@ class DeliveryActor:
     owner_token: Optional[str] = None
 
     @classmethod
-    def from_user_dict(cls, user: Optional[Dict[str, Any]]) -> "DeliveryActor":
+    def from_user_dict(cls, user: Optional[Dict[str, object]]) -> "DeliveryActor":
         user = user or {}
         uid = user.get("user_id") or user.get("id")
         if uid in (None, "", "anonymous"):
@@ -115,7 +115,7 @@ def _canonical_json_sha256(obj: Any) -> str:
 
 # ── payload 形态识别 ──────────────────────────────────────────────────────
 
-def _as_fc_payload(payload: Any) -> Optional[Dict[str, Any]]:
+def _as_fc_payload(payload: Any) -> Optional[Dict[str, object]]:
     """FC 形态：{type: FeatureCollection, features: [...]}（宽容 bbox/properties）。"""
     if isinstance(payload, dict) and payload.get("type") == "FeatureCollection" \
             and isinstance(payload.get("features"), list) \
@@ -124,7 +124,7 @@ def _as_fc_payload(payload: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _as_rows_payload(payload: Any) -> Optional[Dict[str, Any]]:
+def _as_rows_payload(payload: Any) -> Optional[Dict[str, object]]:
     """rows 形态：{rows: [dict,...]}（feature_aggregate 等标准表格产物）。"""
     if isinstance(payload, dict) and isinstance(payload.get("rows"), list) \
             and all(isinstance(r, dict) for r in payload["rows"]):
@@ -162,13 +162,13 @@ def _infer_type(value: Any, current: str) -> str:
     return current
 
 
-def _profile_fc(features: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]]:
+def _profile_fc(features: List[Dict[str, object]]) -> Tuple[List[Dict[str, object]], Dict[str, object], Dict[str, object]]:
     """全扫 FC：字段类型画像 + 几何摘要 + properties 层证据。"""
-    fields: Dict[str, Dict[str, Any]] = {}
+    fields: Dict[str, Dict[str, object]] = {}
     geo_types: Dict[str, int] = {}
     null_geom = empty_geom = 0
     has_z = False
-    props_evidence: Dict[str, Any] = {}
+    props_evidence: Dict[str, object] = {}
 
     def _first_coord(g: Any) -> Optional[list]:
         node = g
@@ -218,8 +218,8 @@ def _profile_fc(features: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], D
     return ordered, geometry, props_evidence
 
 
-def _profile_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    fields: Dict[str, Dict[str, Any]] = {}
+def _profile_rows(rows: List[Dict[str, object]]) -> List[Dict[str, object]]:
+    fields: Dict[str, Dict[str, object]] = {}
     for row in rows:
         for k, v in row.items():
             ent = fields.setdefault(k, {"name": k, "inferred_type": "unknown",
@@ -230,9 +230,9 @@ def _profile_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [fields[k] for k in sorted(fields)]
 
 
-def _completeness_from_fc_props(props: Dict[str, Any]) -> Dict[str, Any]:
+def _completeness_from_fc_props(props: Dict[str, object]) -> Dict[str, object]:
     """materialize 落在 FC properties 的完整性证据（诚实转发，缺省空）。"""
-    out: Dict[str, Any] = {}
+    out: Dict[str, object] = {}
     for key in ("total_count", "truncated", "total_matching"):
         if key in props:
             out[key] = props[key]
@@ -255,16 +255,16 @@ class SourceSnapshot:
     content_revision: Optional[int] = None
     artifact_revision_no: Optional[int] = None
     crs: Optional[str] = None
-    completeness: Dict[str, Any] = field(default_factory=dict)
-    fields: List[Dict[str, Any]] = field(default_factory=list)
-    geometry: Optional[Dict[str, Any]] = None
+    completeness: Dict[str, object] = field(default_factory=dict)
+    fields: List[Dict[str, object]] = field(default_factory=list)
+    geometry: Optional[Dict[str, object]] = None
     # 载体（二选一）：
-    payload: Optional[Dict[str, Any]] = None       # FC 或 rows（已驻内存）
+    payload: Optional[Dict[str, object]] = None       # FC 或 rows（已驻内存）
     parquet_path: Optional[Path] = None            # fabric-parquet 磁盘工件
 
     # ── 批式迭代（读取与变换有界；调用方逐批检查取消/预算）───────────────
 
-    def iter_feature_batches(self, batch_rows: int) -> Iterator[List[Dict[str, Any]]]:
+    def iter_feature_batches(self, batch_rows: int) -> Iterator[List[Dict[str, object]]]:
         """产出 Feature 批次（表格源产出行 dict 批次 —— 消费方按 is_table 分派）。"""
         if self.parquet_path is not None:
             import pyarrow.parquet as pq
@@ -288,7 +288,7 @@ class SourceSnapshot:
         raise SourceResolutionError(
             dl_contracts.ERR_SOURCE_EXPIRED, "源快照无可用载体")
 
-    def sample_features(self, limit: int = 50) -> List[Dict[str, Any]]:
+    def sample_features(self, limit: int = 50) -> List[Dict[str, object]]:
         """有界样本读取（≤limit 行）—— 绝不整表物化。
 
         parquet 载体经 iter_batches 惰性读（上界 = 单个 row group，
@@ -296,7 +296,7 @@ class SourceSnapshot:
         （评审 P1：ids 范围探测曾用 features()[:50] 整表读入内存。）
         """
         if self.parquet_path is not None:
-            out: List[Dict[str, Any]] = []
+            out: List[Dict[str, object]] = []
             for batch in self.iter_feature_batches(max(limit, 1)):
                 out.extend(batch)
                 if len(out) >= limit:
@@ -309,7 +309,7 @@ class SourceSnapshot:
         raise SourceResolutionError(
             dl_contracts.ERR_SOURCE_EXPIRED, "源快照无可用载体")
 
-    def features(self) -> List[Dict[str, Any]]:
+    def features(self) -> List[Dict[str, object]]:
         """整表读取（表格行同构返回）—— 仅用于已在内存的 payload 或受限格式。"""
         if self.payload is not None:
             if self.is_table:
@@ -317,7 +317,7 @@ class SourceSnapshot:
             return list(self.payload.get("features") or [])
         if self.parquet_path is not None:
             batches = list(self.iter_feature_batches(dl_contracts.READ_BATCH_ROWS))
-            out: List[Dict[str, Any]] = []
+            out: List[Dict[str, object]] = []
             for b in batches:
                 out.extend(b)
             return out
@@ -541,7 +541,7 @@ def _snapshot_from_parquet(ref: str, path: Path) -> SourceSnapshot:
                 crs = _normalize_crs((geo.get("columns") or {}).get(col, {}).get("crs"))
         except Exception:  # noqa: BLE001 — geo meta 损坏按未知 CRS 处理
             crs = None
-    fields: List[Dict[str, Any]] = []
+    fields: List[Dict[str, object]] = []
     for f in schema:
         if f.name == geometry_column:
             continue
@@ -567,7 +567,7 @@ def sample_parquet_geometry(snap: SourceSnapshot, limit: int = 2000) -> None:
     """首批采样补齐 parquet 几何摘要（types/has_z/null 计数 = 采样证据）。"""
     if snap.parquet_path is None or snap.geometry is None:
         return
-    feats: List[Dict[str, Any]] = []
+    feats: List[Dict[str, object]] = []
     for batch in snap.iter_feature_batches(limit):
         feats.extend(batch)
         if len(feats) >= limit:

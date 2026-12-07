@@ -61,7 +61,7 @@ async def inspect(
     field: Optional[str] = Query(None, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> ThematicInspectResponse:
     try:
         return await inspect_layer(
             session_id, layer_id, field=field,
@@ -79,7 +79,7 @@ async def preview(
     body: PreviewBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> ThematicExpressionReceipt:
     try:
         plan = parse_plan({**body.plan, "layer_id": layer_id})
         return await preview_expression(
@@ -98,7 +98,7 @@ async def commit(
     body: CommitBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> ThematicExpressionReceipt:
     try:
         plan = parse_plan({**body.plan, "layer_id": layer_id})
         return await commit_expression(

@@ -40,10 +40,10 @@ _PSC = "psc."
 
 SEMANTIC_CHECK_STATUSES = ("pass", "warning", "fail", "not_evaluated")
 
-CheckRow = Dict[str, Any]
+CheckRow = Dict[str, object]
 
 
-def _fid(feature: Dict[str, Any], index: int) -> str:
+def _fid(feature: Dict[str, object], index: int) -> str:
     fid = feature.get("id")
     return str(fid) if isinstance(fid, (str, int)) else f"__idx{index}"
 
@@ -58,8 +58,8 @@ def _metric_factors(latitude_hint: float) -> Tuple[float, float]:
 
 
 def audit_geometry_validity(
-    features: Sequence[Dict[str, Any]],
-) -> Dict[str, Any]:
+    features: Sequence[Dict[str, object]],
+) -> Dict[str, object]:
     """shapely is_valid 逐要素审计（几何族全检；空几何跳过计数）。"""
     invalid: List[str] = []
     checked = 0
@@ -84,14 +84,14 @@ def audit_geometry_validity(
 
 
 def audit_polygon_pairwise_seams(
-    features: Sequence[Dict[str, Any]],
+    features: Sequence[Dict[str, object]],
     *,
     latitude_hint: float = 0.0,
     overlap_tolerance_m2: float = DEFAULT_SEAM_TOLERANCE_M2,
     gap_tolerance_m2: float = DEFAULT_SEAM_TOLERANCE_M2,
-    reference_features: Optional[Sequence[Dict[str, Any]]] = None,
+    reference_features: Optional[Sequence[Dict[str, object]]] = None,
     gap_distance_tolerance_m: float = 5.0,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """面集合逐对缝隙/重叠审计（shapely 独立复核，米口径）。
 
     - ``max_pairwise_overlap_m2``：任意两要素 intersection 面积最大值；
@@ -102,7 +102,7 @@ def audit_polygon_pairwise_seams(
       离，> ``gap_distance_tolerance_m`` 记 gap 对（米）。邻接对按参考
       索引稀疏复核（非全对 O(n²) 距离）。
     """
-    def _collect(seq: Sequence[Dict[str, Any]]):
+    def _collect(seq: Sequence[Dict[str, object]]):
         out = []
         for feature in seq:
             geom_dict = feature.get("geometry")
@@ -155,7 +155,7 @@ def audit_polygon_pairwise_seams(
     # 跳过数如实披露。
     adjacent_pairs_checked = 0
     adjacent_pairs_skipped = 0
-    gap_pairs: List[Dict[str, Any]] = []
+    gap_pairs: List[Dict[str, object]] = []
     ref_geoms = _collect(reference_features) if reference_features else []
     if ref_geoms:
         from app.lib.cartography.multiscale.generalize import (
@@ -184,7 +184,7 @@ def audit_polygon_pairwise_seams(
                         qs.add((round(c[0], 9), round(c[1], 9)))
             ref_fid_q.append((_fid(feature, ref_index), qs))
 
-        derived_by_fid: Dict[str, Any] = {}
+        derived_by_fid: Dict[str, object] = {}
         for feature in features:
             gd = feature.get("geometry")
             if not isinstance(gd, dict):
@@ -197,7 +197,7 @@ def audit_polygon_pairwise_seams(
                 derived_by_fid[_fid(feature, len(derived_by_fid))] = g
         lon0, lat0 = _orig(ref_geoms)
         to_m, _to_ll = _mt(lon0, lat0)
-        derived_m: Dict[str, Any] = {}
+        derived_m: Dict[str, object] = {}
         for fid_key, g in derived_by_fid.items():
             try:
                 derived_m[fid_key] = to_m(g)
@@ -241,12 +241,12 @@ def audit_polygon_pairwise_seams(
 
 
 def audit_min_display_size(
-    features: Sequence[Dict[str, Any]],
+    features: Sequence[Dict[str, object]],
     *,
     min_area_m2: Optional[float] = None,
     min_length_m: Optional[float] = None,
     latitude_hint: float = 0.0,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """目标尺度最小可辨尺寸达标审计（面斑面积 / 线长；米口径）。"""
     kx, ky = _metric_factors(latitude_hint)
     deg_to_m2 = kx * ky
@@ -292,11 +292,11 @@ def audit_min_display_size(
 
 
 def audit_sum_conservation(
-    input_features: Sequence[Dict[str, Any]],
-    artifact_features: Sequence[Dict[str, Any]],
+    input_features: Sequence[Dict[str, object]],
+    artifact_features: Sequence[Dict[str, object]],
     *,
     sum_fields: Sequence[str],
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """sum_fields Σ(原始) == Σ(派生可显示值) 守恒审计。
 
     派生可显示值 = 派生 FC properties 中的字段值（消除幸存者/聚合代表
@@ -305,7 +305,7 @@ def audit_sum_conservation(
     if not sum_fields:
         return {"evaluated": False, "reason": "no_sum_fields_declared"}
 
-    def _totals(features: Sequence[Dict[str, Any]]) -> Dict[str, Tuple[float, int]]:
+    def _totals(features: Sequence[Dict[str, object]]) -> Dict[str, Tuple[float, int]]:
         out: Dict[str, Tuple[float, int]] = {}
         for feature in features:
             props = feature.get("properties") if isinstance(
@@ -321,7 +321,7 @@ def audit_sum_conservation(
 
     src = _totals(input_features)
     art = _totals(artifact_features)
-    per_field: Dict[str, Dict[str, Any]] = {}
+    per_field: Dict[str, Dict[str, object]] = {}
     conserved = True
     for field in sum_fields:
         s_total, s_n = src.get(field, (0.0, 0))
@@ -339,10 +339,10 @@ def audit_sum_conservation(
 
 
 def audit_network_connectivity(
-    features: Sequence[Dict[str, Any]],
+    features: Sequence[Dict[str, object]],
     *,
     snap_digits: int = 9,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """线工件连通分量审计（复用 network_select 图语义的独立计数）。"""
     from app.lib.cartography.multiscale.network_select import count_line_components
 
@@ -350,7 +350,7 @@ def audit_network_connectivity(
     return {"components": components, "fully_connected": components <= 1}
 
 
-def audit_scale_consistency(contract: Any) -> Dict[str, Any]:
+def audit_scale_consistency(contract: Any) -> Dict[str, object]:
     """契约合法 + 等效 zoom 域内 + Mercator 变化披露判定。"""
     from app.lib.cartography.multiscale.paper_scale import (
         equivalent_display_zoom,
@@ -381,11 +381,11 @@ def audit_scale_consistency(contract: Any) -> Dict[str, Any]:
 
 def run_paper_scale_qa(
     contract: Any,
-    input_features: Sequence[Dict[str, Any]],
-    artifact_features: Sequence[Dict[str, Any]],
+    input_features: Sequence[Dict[str, object]],
+    artifact_features: Sequence[Dict[str, object]],
     *,
     geometry_family: str,
-    reference_features: Optional[Sequence[Dict[str, Any]]] = None,
+    reference_features: Optional[Sequence[Dict[str, object]]] = None,
     sum_fields: Sequence[str] = (),
     latitude_hint: float = 0.0,
     min_area_m2: Optional[float] = None,
@@ -484,7 +484,7 @@ def run_paper_scale_qa(
     return rows
 
 
-def qa_summary(rows: Sequence[CheckRow]) -> Dict[str, Any]:
+def qa_summary(rows: Sequence[CheckRow]) -> Dict[str, object]:
     """检查行 → 简要判定面（fail 计数 / 状态机可读）。"""
     counts: Dict[str, int] = {}
     for row in rows:

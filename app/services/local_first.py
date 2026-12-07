@@ -76,7 +76,7 @@ _SYNONYM_TAGS: List[Tuple[Tuple[str, ...], Tuple[str, ...]]] = [
 
 # 高德 POI 检索提示：中文关键词 → amap 一级大类(category)/二三级(subtype)。
 # gd 库与 amap 同源同分类法，比 OSM 标签映射更直接；顺序即优先级（长词在前）。
-_GD_KEYWORD_HINTS: List[Tuple[Tuple[str, ...], Dict[str, Any]]] = [
+_GD_KEYWORD_HINTS: List[Tuple[Tuple[str, ...], Dict[str, object]]] = [
     (("三级甲等", "三甲"), {"category": "医疗保健服务", "subtype": "三级甲等"}),
     # G-8（#872）：复合学段词专属词条——此前"中小学"按子串顺序先命中
     # ("小学",) 只查小学（漏掉中学），而 OSM 出网链解析为全学段 school，
@@ -167,7 +167,7 @@ def resolve_local_admin(
     to_wgs84: bool = True,
     simplified: bool = True,
     levels: Optional[Sequence[str]] = None,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """名称命中本地行政区则返回 FeatureCollection，否则 None。"""
     if not name or not local_query_first_enabled():
         return None
@@ -197,7 +197,7 @@ def admin_bbox_wgs84(name: str) -> Optional[List[float]]:
     return None
 
 
-def _stamp(payload: Dict[str, Any], source: str) -> Dict[str, Any]:
+def _stamp(payload: Dict[str, object], source: str) -> Dict[str, object]:
     out = dict(payload)
     out["source"] = source
     return out
@@ -339,7 +339,7 @@ def _local_osm(
     name_like: Optional[str] = None,
     tag: Optional[str] = None,
     limit: int = 200,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """GPKG 不可用返回 None；查得到（含 0 条）返回 FeatureCollection。"""
     from app.services.local_osm import query_osm_features
 
@@ -357,11 +357,11 @@ def _local_osm_pois(
     tags: Sequence[str],
     name_like: Optional[str],
     limit: int,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     if not tags:
         return _local_osm("pois", bbox, name_like=name_like, tag=None, limit=limit)
     seen: Dict[Any, bool] = {}
-    features: List[Dict[str, Any]] = []
+    features: List[Dict[str, object]] = []
     available = False
     per = max(1, int(limit) // len(tags)) if len(tags) > 1 else int(limit)
     for tag in tags:
@@ -389,7 +389,7 @@ def _local_osm_pois(
     }
 
 
-def _poi_collection(osm: Dict[str, Any], bbox: Sequence[float]) -> Dict[str, Any]:
+def _poi_collection(osm: Dict[str, object], bbox: Sequence[float]) -> Dict[str, object]:
     features = osm.get("features") or []
     return {
         "type": "FeatureCollection",
@@ -414,7 +414,7 @@ def _local_gd_poi(
     keyword: str = "",
     types: str = "",
     limit: int = 50,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """gd_poi 库检索；库不可用返回 None（走 OSM），命中返回 FeatureCollection。
 
     关键词能对上 amap 分类走 category/subtype（召回最准）；对不上退
@@ -451,7 +451,7 @@ def _local_poi_chain(
     keyword: str = "",
     types: str = "",
     limit: int = 50,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """本地 POI 检索链：gd_poi → OSM pois。任一命中即返回；全空返回 None
     （调用方据此出网）。
 
@@ -491,7 +491,7 @@ def _local_poi_chain(
 def _spatial_poi_query(
     bbox: Sequence[float], *, keyword: str = "", types: str = "", limit: int = 50,
     polygon: Any = None, center: Optional[Sequence[float]] = None, radius_m: Optional[float] = None,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """Filter a bounded candidate window with the requested actual spatial predicate."""
     from app.services.local_poi import _coerce_polygon
     from shapely.geometry import Point
@@ -545,7 +545,7 @@ def _spatial_poi_query(
 def try_local_admin_division(
     keywords: str,
     child_level: int = 0,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """拦截 get_admin_division。街道级（child_level>=2 或区级下级）本地没有，返回 None。"""
     if not local_query_first_enabled() or not keywords:
         return None
@@ -570,7 +570,7 @@ def try_local_admin_division(
     return hit
 
 
-def try_local_child_districts(keywords: str) -> Optional[Dict[str, Any]]:
+def try_local_child_districts(keywords: str) -> Optional[Dict[str, object]]:
     if not local_query_first_enabled() or not keywords:
         return None
     hit = resolve_local_admin(keywords, to_wgs84=False, simplified=True)
@@ -591,7 +591,7 @@ def try_local_osm_poi(
     area: str,
     category: str = "restaurant",
     limit: int = 50,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """拦截 query_osm_poi：本地链（gd_poi → OSM）命中即返回；未命中放行出网。"""
     if not local_query_first_enabled() or not area:
         return None
@@ -630,7 +630,7 @@ def try_local_osm_roads(
     area: str,
     road_type: str = "primary",
     limit: int = 100,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     if not local_query_first_enabled() or not area:
         return None
     bbox = admin_bbox_wgs84(_clean_area(area))
@@ -658,7 +658,7 @@ def try_local_osm_roads(
 def try_local_osm_boundary(
     name: str,
     admin_level: int = 8,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     if not local_query_first_enabled() or not name:
         return None
     mapped = _OSM_ADMIN_LEVEL.get(int(admin_level), "district")
@@ -683,7 +683,7 @@ def try_local_search_poi(
     keyword: str,
     city: str = "",
     limit: int = 20,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """拦截 search_poi：本地链（gd_poi → OSM）命中即返回；未命中放行出网。"""
     if not local_query_first_enabled() or not keyword:
         return None
@@ -709,7 +709,7 @@ def try_local_search_poi_polygon(
     keyword: str = "",
     types: str = "",
     limit: int = 50,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     if not local_query_first_enabled() or (not keyword and not types):
         return None
     from app.services.local_poi import _coerce_polygon
@@ -729,7 +729,7 @@ def try_local_search_poi_around(
     keyword: str = "",
     types: str = "",
     limit: int = 20,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     if not local_query_first_enabled() or not center or len(center) != 2:
         return None
     if not keyword and not types:
@@ -745,7 +745,7 @@ def try_local_search_poi_around(
     return hit
 
 
-def try_local_web_poi(query: str, limit: int = 20) -> Optional[Dict[str, Any]]:
+def try_local_web_poi(query: str, limit: int = 20) -> Optional[Dict[str, object]]:
     """拦截 search_and_extract_poi：查询串里能解析出中国行政区就走本地链。"""
     if not local_query_first_enabled() or not query:
         return None

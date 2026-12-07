@@ -49,9 +49,9 @@ _MAX_STALE_NODES = 32
 async def verify_resumed_refs(
     new_session_id: str,
     ref_map: Dict[str, str],
-    ref_evidence: Optional[Dict[str, Any]],
+    ref_evidence: Optional[Dict[str, object]],
     old_session_id: str = "",
-) -> Dict[str, Dict[str, Any]]:
+) -> Dict[str, Dict[str, object]]:
     """逐 ref 验证（key 为新 session ref id）。
 
     ``ref_map``：锚点旧 ref → 新 session ref（重水合映射）；
@@ -65,7 +65,7 @@ async def verify_resumed_refs(
     """
     from app.services.session_data import session_data_manager
 
-    verdicts: Dict[str, Dict[str, Any]] = {}
+    verdicts: Dict[str, Dict[str, object]] = {}
     evidence = ref_evidence if isinstance(ref_evidence, dict) else {}
     for old_ref, new_ref in list(ref_map.items())[:_MAX_VERDICTS]:
         checks: Dict[str, str] = {}
@@ -214,9 +214,9 @@ def _snapshot_usable(expected: Any) -> bool:
 
 
 def _identity_drift(
-    descriptor: Dict[str, Any],
-    old_descriptor: Optional[Dict[str, Any]],
-    expected: Dict[str, Any],
+    descriptor: Dict[str, object],
+    old_descriptor: Optional[Dict[str, object]],
+    expected: Dict[str, object],
 ) -> Optional[Tuple[str, str]]:
     """修订比对；一致 → None，漂移 → （checks 键，中文原因）。
 
@@ -277,9 +277,9 @@ def _combine_verdict(checks: Dict[str, str]) -> str:
 
 
 def verify_workflow_fingerprint(
-    anchor_fingerprint: Optional[Dict[str, Any]],
-    restored_instance: Optional[Dict[str, Any]],
-) -> Dict[str, Any]:
+    anchor_fingerprint: Optional[Dict[str, object]],
+    restored_instance: Optional[Dict[str, object]],
+) -> Dict[str, object]:
     """工作流指纹比对（纯函数）：行指纹决定裁决，package 指纹仅披露。
 
     ``anchor_fingerprint``：锚点快照 ``{rows_fingerprint, state_revision,
@@ -338,10 +338,10 @@ def verify_workflow_fingerprint(
 
 
 def verify_mapspec_dependencies(
-    mapspec_like: Optional[Dict[str, Any]],
+    mapspec_like: Optional[Dict[str, object]],
     ref_map: Dict[str, str],
-    ref_verdicts: Dict[str, Dict[str, Any]],
-) -> Dict[str, Any]:
+    ref_verdicts: Dict[str, Dict[str, object]],
+) -> Dict[str, object]:
     """图面依赖验证（纯函数 + 真实 source 解析）。
 
     ``mapspec_like``：恢复后章节内的 mapspec 形态 maddict（``sources`` +
@@ -356,7 +356,7 @@ def verify_mapspec_dependencies(
             "reason": "恢复后章节无 mapspec 证据（图面依赖无法验证）",
             "layers": [],
         }
-    layers_out: List[Dict[str, Any]] = []
+    layers_out: List[Dict[str, object]] = []
     worst = VERDICT_LIVE
     layers = mapspec_like.get("layers")
     if not isinstance(layers, list):
@@ -413,10 +413,10 @@ def _worst(current: str, candidate: str) -> str:
 
 async def verify_resume(
     new_session_id: str,
-    anchor: Dict[str, Any],
+    anchor: Dict[str, object],
     ref_map: Dict[str, str],
-    restored_chapter: Dict[str, Any],
-) -> Dict[str, Any]:
+    restored_chapter: Dict[str, object],
+) -> Dict[str, object]:
     """恢复后验证编排（恢复管线内调用，绝不抛错——失败降级为披露）。
 
     返回有界报告 ``{ref_verdicts, workflow, mapspec, stale_nodes,
@@ -490,7 +490,7 @@ async def verify_resume(
     return report
 
 
-def _extract_mapspec_like(chapter: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _extract_mapspec_like(chapter: Dict[str, object]) -> Optional[Dict[str, object]]:
     """从恢复后章节提取 mapspec 形态证据（内嵌 mapspec 优先，map_product 兜底）。"""
     if not isinstance(chapter, dict):
         return None
@@ -505,13 +505,13 @@ def _extract_mapspec_like(chapter: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def _mark_stale_and_plan(
-    chapter: Dict[str, Any],
+    chapter: Dict[str, object],
     ref_map: Dict[str, str],
-    ref_verdicts: Dict[str, Dict[str, Any]],
+    ref_verdicts: Dict[str, Dict[str, object]],
     missing_old: List[str],
-    workflow: Dict[str, Any],
+    workflow: Dict[str, object],
     disclosures: List[str],
-) -> Tuple[List[str], Dict[str, Any]]:
+) -> Tuple[List[str], Dict[str, object]]:
     """satisfied-but-unverified stage 翻 stale → W5 闭包（纯内存改 chapter）。
 
     种子规则（保守正确，宁可多算）：stage 状态为 satisfied 且其 bound_ref
@@ -603,13 +603,13 @@ def _mark_stale_and_plan(
     return stale_nodes, bounded
 
 
-def _instance_dag(instance: Dict[str, Any]) -> Dict[str, Any]:
+def _instance_dag(instance: Dict[str, object]) -> Dict[str, object]:
     """workflow_instance stages/dependencies → bounded DAG（闭包计算用）。
 
     节点 id 取 capability（依赖边同词，见 workflow_instance 构造处）；
     边同时给 ``from/to``（port 形态，引擎自归一）与 ``depends_on``。
     """
-    nodes: List[Dict[str, Any]] = []
+    nodes: List[Dict[str, object]] = []
     for stage in (instance.get("stages") or [])[:64]:
         if not isinstance(stage, dict):
             continue

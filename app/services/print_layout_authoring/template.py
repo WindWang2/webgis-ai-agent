@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 from app.lib.cartography.print_layout_schema import (
     MAX_TEMPLATES, MAX_TEMPLATE_BYTES, PrintTemplate, validate_print_layout,
@@ -36,19 +36,19 @@ class PrintTemplateError(Exception):
         self.message = message or code
 
 
-def _template_bytes(tpl: Dict[str, Any]) -> int:
+def _template_bytes(tpl: Dict[str, object]) -> int:
     import json
 
     return len(json.dumps(tpl, ensure_ascii=False, sort_keys=True).encode("utf-8"))
 
 
-def save_template(plan: Dict[str, Any], name: str,
+def save_template(plan: Dict[str, object], name: str,
                   template_id: str, *,
                   paper_profile: str = "a4_landscape",
-                  components: Optional[List[Dict[str, Any]]] = None,
-                  legend_defaults: Optional[Dict[str, Any]] = None,
-                  safe_area: Optional[Dict[str, Any]] = None,
-                  placeholders: Optional[List[str]] = None) -> Dict[str, Any]:
+                  components: Optional[List[Dict[str, object]]] = None,
+                  legend_defaults: Optional[Dict[str, object]] = None,
+                  safe_area: Optional[Dict[str, object]] = None,
+                  placeholders: Optional[List[str]] = None) -> Dict[str, object]:
     """保存/更新一个有限版式模板（同 id 时 version+1；字节与数量有界）。"""
     tid = str(template_id or "").strip()
     if not (tid.startswith("tpl:") and 4 <= len(tid) <= 128):
@@ -60,7 +60,7 @@ def save_template(plan: Dict[str, Any], name: str,
     placeholders = [p for p in (placeholders or []) if p in ALLOWED_PLACEHOLDERS][:16]
     existing = next((t for t in plan.get("templates", []) if t.get("id") == tid), None)
     version = int(existing["version"]) + 1 if existing else 1
-    tpl: Dict[str, Any] = {
+    tpl: Dict[str, object] = {
         "id": tid, "version": version, "name": str(name or "")[:128],
         "paper_profile": paper_profile,
         "safe_area": copy.deepcopy(safe_area or plan.get("safe_area") or {}),
@@ -81,7 +81,7 @@ def save_template(plan: Dict[str, Any], name: str,
     return out
 
 
-def template_scope(plan: Dict[str, Any], template_id: str) -> Dict[str, Any]:
+def template_scope(plan: Dict[str, object], template_id: str) -> Dict[str, object]:
     """应用前列出覆盖范围（用户可核对，避免半应用）。"""
     tpl = next((t for t in plan.get("templates", []) if t.get("id") == template_id), None)
     if tpl is None:
@@ -105,8 +105,8 @@ def template_scope(plan: Dict[str, Any], template_id: str) -> Dict[str, Any]:
     }
 
 
-def apply_template(plan: Dict[str, Any], template_id: str, *,
-                   page_id: str = "") -> Dict[str, Any]:
+def apply_template(plan: Dict[str, object], template_id: str, *,
+                   page_id: str = "") -> Dict[str, object]:
     """应用模板（原子：整份 copy 后一次替换，失败零写入）。
 
     只替换版式参数；同 id 组件已有的 ``text``（人工文字）保留，
@@ -118,7 +118,7 @@ def apply_template(plan: Dict[str, Any], template_id: str, *,
     width, height = PAGE_PROFILES.get(tpl["paper_profile"], PAGE_PROFILES["a4_landscape"])
     out = copy.deepcopy(plan)
     prev_by_id = {str(c.get("id")): c for c in out.get("components") or []}
-    new_components: List[Dict[str, Any]] = []
+    new_components: List[Dict[str, object]] = []
     for src in tpl.get("components") or []:
         c = copy.deepcopy(src)
         prev = prev_by_id.get(str(c.get("id")))
@@ -151,7 +151,7 @@ def apply_template(plan: Dict[str, Any], template_id: str, *,
     return out
 
 
-def reset_overrides(plan: Dict[str, Any], page_id: str = "") -> Dict[str, Any]:
+def reset_overrides(plan: Dict[str, object], page_id: str = "") -> Dict[str, object]:
     """复位**只清本领域页级覆写**，不删除源图标题/标签/锁/图层可见性。"""
     out = copy.deepcopy(plan)
     pages = out.get("atlas", {}).get("pages", [])
@@ -169,9 +169,9 @@ def reset_overrides(plan: Dict[str, Any], page_id: str = "") -> Dict[str, Any]:
     return out
 
 
-def resolve_binding(binding: str, context: Dict[str, Any], *,
+def resolve_binding(binding: str, context: Dict[str, object], *,
                     fmt: str = "plain",
-                    placeholder: str = "〔数据缺失〕") -> Dict[str, Any]:
+                    placeholder: str = "〔数据缺失〕") -> Dict[str, object]:
     """只读可信元数据 → 有界文本；缺值可见占位，不猜地名/年份/许可。"""
     if binding not in ALLOWED_PLACEHOLDERS:
         return {"value": placeholder, "resolved": False, "missing": True,
@@ -205,9 +205,9 @@ def resolve_binding(binding: str, context: Dict[str, Any], *,
     }
 
 
-def binding_context(mapspec: Dict[str, Any], page: Dict[str, Any], *,
+def binding_context(mapspec: Dict[str, object], page: Dict[str, object], *,
                     page_number: int = 1, page_count: int = 1,
-                    unit: str = "") -> Dict[str, Any]:
+                    unit: str = "") -> Dict[str, object]:
     """从**只读** MapSpec/页元数据装配绑定上下文（不写回任何字段）。"""
     layout = mapspec.get("layout") if isinstance(mapspec, dict) else None
     comps = (layout or {}).get("components") or [] if isinstance(layout, dict) else []
@@ -230,7 +230,7 @@ def binding_context(mapspec: Dict[str, Any], page: Dict[str, Any], *,
     }
 
 
-def template_fingerprint(plan: Dict[str, Any]) -> str:
+def template_fingerprint(plan: Dict[str, object]) -> str:
     """页缓存/导出 fingerprint 用：模板 id+version+组件几何摘要。"""
     payload = "|".join([
         str(plan.get("template_id") or ""), str(plan.get("template_version") or 0),

@@ -164,18 +164,18 @@ def build_run_manifest(
     *,
     workflow_revision_id: Optional[str],
     graph_fingerprint: Optional[str],
-    input_bindings: Optional[Dict[str, Any]],
+    input_bindings: Optional[Dict[str, object]],
     input_dataset_fingerprints: Optional[Dict[str, str]],
-    steps: Iterable[Dict[str, Any]],
+    steps: Iterable[Dict[str, object]],
     tool_versions: Dict[str, str],
-    artifacts: Iterable[Dict[str, Any]],
+    artifacts: Iterable[Dict[str, object]],
     runtime_manifest_fingerprint: Optional[str] = None,
     mapspec_fingerprint: Optional[str] = None,
-    product_facets: Optional[List[Dict[str, Any]]] = None,
-    qa_summary: Optional[Dict[str, Any]] = None,
-    finalization_summary: Optional[Dict[str, Any]] = None,
-    reproducibility: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    product_facets: Optional[List[Dict[str, object]]] = None,
+    qa_summary: Optional[Dict[str, object]] = None,
+    finalization_summary: Optional[Dict[str, object]] = None,
+    reproducibility: Optional[Dict[str, object]] = None,
+) -> Dict[str, object]:
     """Assemble the canonical run manifest (the full, storable document).
 
     ``steps`` items: {step_id, tool_name, tool_version, status, args} (args are
@@ -193,7 +193,7 @@ def build_run_manifest(
     not the compute plan, and two replays may legitimately differ in render/QA
     timing without being different runs.
     """
-    steps_list: List[Dict[str, Any]] = []
+    steps_list: List[Dict[str, object]] = []
     for s in steps:
         steps_list.append(
             {
@@ -245,7 +245,7 @@ def build_run_manifest(
     return manifest
 
 
-def _stable_projection(manifest: Dict[str, Any]) -> Dict[str, Any]:
+def _stable_projection(manifest: Dict[str, object]) -> Dict[str, object]:
     """Project the manifest down to the deterministic, reproducible identity.
 
     Excludes: artifact ids + storage refs (random per run); per-step **resolved
@@ -289,7 +289,7 @@ def _stable_projection(manifest: Dict[str, Any]) -> Dict[str, Any]:
     return projection
 
 
-def compute_run_fingerprint(manifest: Dict[str, Any]) -> str:
+def compute_run_fingerprint(manifest: Dict[str, object]) -> str:
     """sha256 over the stable projection of the manifest (INV-MAN2)."""
     return _sha256(canonical_dumps(_stable_projection(manifest)))
 
@@ -306,32 +306,32 @@ class RunManifestBuilder:
         *,
         workflow_revision_id: Optional[str],
         graph_fingerprint: Optional[str],
-        input_bindings: Optional[Dict[str, Any]],
+        input_bindings: Optional[Dict[str, object]],
         input_dataset_fingerprints: Optional[Dict[str, str]],
     ):
         self._revision_id = workflow_revision_id
         self._graph_fp = graph_fingerprint
         self._inputs = input_bindings or {}
         self._dataset_fps = input_dataset_fingerprints or {}
-        self._steps: List[Dict[str, Any]] = []
+        self._steps: List[Dict[str, object]] = []
         self._tool_versions: Dict[str, str] = {}
-        self._artifacts: List[Dict[str, Any]] = []
+        self._artifacts: List[Dict[str, object]] = []
         self._runtime_manifest_fp: Optional[str] = None
         self._mapspec_fp: Optional[str] = None
-        self._product_facets: Optional[List[Dict[str, Any]]] = None
-        self._qa_summary: Optional[Dict[str, Any]] = None
-        self._finalization_summary: Optional[Dict[str, Any]] = None
-        self._reproducibility: Optional[Dict[str, Any]] = None
+        self._product_facets: Optional[List[Dict[str, object]]] = None
+        self._qa_summary: Optional[Dict[str, object]] = None
+        self._finalization_summary: Optional[Dict[str, object]] = None
+        self._reproducibility: Optional[Dict[str, object]] = None
 
     def set_outcome_context(
         self,
         *,
         runtime_manifest_fingerprint: Optional[str] = None,
         mapspec_fingerprint: Optional[str] = None,
-        product_facets: Optional[List[Dict[str, Any]]] = None,
-        qa_summary: Optional[Dict[str, Any]] = None,
-        finalization_summary: Optional[Dict[str, Any]] = None,
-        reproducibility: Optional[Dict[str, Any]] = None,
+        product_facets: Optional[List[Dict[str, object]]] = None,
+        qa_summary: Optional[Dict[str, object]] = None,
+        finalization_summary: Optional[Dict[str, object]] = None,
+        reproducibility: Optional[Dict[str, object]] = None,
     ) -> None:
         """Attach bounded product-outcome evidence (ADR-0092 A2). Called once
         before :meth:`build`; every field is optional and omitted fields keep
@@ -356,7 +356,7 @@ class RunManifestBuilder:
         tool_name: str,
         tool_version: str,
         status: str,
-        args: Optional[Dict[str, Any]] = None,
+        args: Optional[Dict[str, object]] = None,
         capability: Optional[str] = None,
         algorithm: Optional[str] = None,
     ) -> None:
@@ -377,7 +377,7 @@ class RunManifestBuilder:
     def add_artifact(self, **fields: Any) -> None:
         self._artifacts.append(fields)
 
-    def build(self) -> Dict[str, Any]:
+    def build(self) -> Dict[str, object]:
         return build_run_manifest(
             workflow_revision_id=self._revision_id,
             graph_fingerprint=self._graph_fp,

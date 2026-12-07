@@ -139,7 +139,7 @@ async def list_catalog(
     offset: int = Query(0, ge=0),
     include_retired: bool = Query(False),
     user: Any = Depends(get_current_user_optional),
-):
+) -> CartographicAssetListResponse:
     user_id, org_id, role = _actor(user)
     db_assets, total = await _run(
         _list_assets_with_db, user_id=user_id, org_id=org_id, role=role,
@@ -476,7 +476,7 @@ async def inspect_binding(
     layer_id: str,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> SymbolBindingInspectResponse:
     try:
         return await inspect_layer_binding(
             session_id, layer_id, owner_token=owner_token)
@@ -492,7 +492,7 @@ async def preview(
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     user: Any = Depends(get_current_user_optional),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> SymbolBindingReceipt:
     user_id, org_id, role = _actor(user)
     try:
         return await preview_binding(
@@ -510,7 +510,7 @@ async def apply(
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     user: Any = Depends(get_current_user_optional),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> SymbolBindingReceipt:
     user_id, org_id, role = _actor(user)
     try:
         return await apply_binding(
@@ -531,7 +531,7 @@ async def unbind(
     body: UnbindBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> SymbolBindingReceipt:
     try:
         return await unbind_layer(
             session_id, layer_id, expected_revision=body.expected_revision,

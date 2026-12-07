@@ -40,7 +40,7 @@ def parse_instant(value: str) -> datetime:
     return dt
 
 
-def _contract_tz(temporal: Dict[str, Any]) -> ZoneInfo:
+def _contract_tz(temporal: Dict[str, object]) -> ZoneInfo:
     name = str(temporal.get("timezone") or "UTC")
     try:
         return ZoneInfo(name)
@@ -103,12 +103,12 @@ def _iso_z(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def detect_gaps(observations: List[Dict[str, Any]],
-                temporal: Dict[str, Any]) -> List[Dict[str, Any]]:
+def detect_gaps(observations: List[Dict[str, object]],
+                temporal: Dict[str, object]) -> List[Dict[str, object]]:
     """在两个真实观测之间枚举**缺期**（不是观测桶），供展示与披露。"""
     granularity = str(temporal.get("granularity") or "year")
     tz = _contract_tz(temporal)
-    gaps: List[Dict[str, Any]] = []
+    gaps: List[Dict[str, object]] = []
     for prev, nxt in zip(observations, observations[1:]):
         cursor = parse_instant(prev["start"]).astimezone(tz)
         target = parse_instant(nxt["start"]).astimezone(tz)
@@ -134,8 +134,8 @@ def detect_gaps(observations: List[Dict[str, Any]],
     return gaps
 
 
-def select_observations(frames: List[Dict[str, Any]],
-                        args: Any) -> Dict[str, Any]:
+def select_observations(frames: List[Dict[str, object]],
+                        args: Any) -> Dict[str, object]:
     """按真实时间顺序选择有限观测子集；省略数必须明示，不静默截断。"""
     ordered = sorted(frames, key=lambda f: parse_instant(f["start"]))
     by_id = {str(f["id"]): f for f in ordered}
@@ -185,9 +185,9 @@ def select_observations(frames: List[Dict[str, Any]],
     }
 
 
-def _proportional_durations(observations: List[Dict[str, Any]],
-                            segments: List[Dict[str, Any]],
-                            base_dwell_ms: int) -> Dict[str, Any]:
+def _proportional_durations(observations: List[Dict[str, object]],
+                            segments: List[Dict[str, object]],
+                            base_dwell_ms: int) -> Dict[str, object]:
     """按真实观测间隔缩放：Fraction 精确比值 → 整数毫秒量化。"""
     real_intervals: List[int] = []
     for prev, nxt in zip(observations, observations[1:]):
@@ -246,16 +246,16 @@ def _repeats(duration_ms: int, fps: int) -> List[int]:
     return [base + (1 if i < remainder else 0) for i in range(count)]
 
 
-def build_display_segments(selection: Dict[str, Any], gaps: List[Dict[str, Any]],
-                           args: Any, temporal: Dict[str, Any]) -> Dict[str, Any]:
+def build_display_segments(selection: Dict[str, object], gaps: List[Dict[str, object]],
+                           args: Any, temporal: Dict[str, object]) -> Dict[str, object]:
     """观测/缺期 → 显示段（含时长、时间标注、编码帧映射的确定合同）。"""
     observations = selection["observations"]
     missing_display = str(args.missing_display)
     order = str(args.order)
     granularity = str(temporal.get("granularity") or "year")
 
-    entries: List[Dict[str, Any]] = []
-    gap_after: Dict[str, List[Dict[str, Any]]] = {}
+    entries: List[Dict[str, object]] = []
+    gap_after: Dict[str, List[Dict[str, object]]] = {}
     for gap in gaps:
         gap_after.setdefault(str(gap["after_observation_id"]), []).append(gap)
     for idx, obs in enumerate(observations):
@@ -326,7 +326,7 @@ def build_display_segments(selection: Dict[str, Any], gaps: List[Dict[str, Any]]
                 status_code=413)
 
     time_display = str(args.time_display)
-    segments: List[Dict[str, Any]] = []
+    segments: List[Dict[str, object]] = []
     encoded_total = 0
     for idx, (entry, duration) in enumerate(zip(entries, durations)):
         if time_display == "none":
@@ -397,7 +397,7 @@ def build_display_segments(selection: Dict[str, Any], gaps: List[Dict[str, Any]]
     }
 
 
-def _plan_core(plan: Dict[str, Any]) -> Dict[str, Any]:
+def _plan_core(plan: Dict[str, object]) -> Dict[str, object]:
     """计划 hash 覆盖用户所见全部字段 + 冻结指纹（不含 volatile id/时间戳）。"""
     keys = (
         "schema_version", "owner", "session_id", "expected_revision",
@@ -408,12 +408,12 @@ def _plan_core(plan: Dict[str, Any]) -> Dict[str, Any]:
     return {k: plan.get(k) for k in keys}
 
 
-def plan_hash_of(plan: Dict[str, Any]) -> str:
+def plan_hash_of(plan: Dict[str, object]) -> str:
     return sha256_text(canonical_json(_plan_core(plan)))
 
 
-def build_plan(frozen: Dict[str, Any], args: Any, owner: str,
-               capabilities: Dict[str, Any]) -> Dict[str, Any]:
+def build_plan(frozen: Dict[str, object], args: Any, owner: str,
+               capabilities: Dict[str, object]) -> Dict[str, object]:
     """预览与提交共用：用户看到的计划与实际编码采用的计划是同一份。"""
     renderer = capabilities.get("renderer") or {}
     if not renderer.get("available"):
@@ -528,7 +528,7 @@ def build_plan(frozen: Dict[str, Any], args: Any, owner: str,
             disclosures.append(
                 "gif_loop_count_1_is_container_repetition_count_not_apng_num_plays")
 
-    plan: Dict[str, Any] = {
+    plan: Dict[str, object] = {
         "schema_version": SCHEMA_VERSION,
         "plan_id": uuid.uuid4().hex,
         "owner": owner,
@@ -610,7 +610,7 @@ def build_plan(frozen: Dict[str, Any], args: Any, owner: str,
     return plan
 
 
-def assert_plan_hash(plan: Dict[str, Any], submitted: str) -> None:
+def assert_plan_hash(plan: Dict[str, object], submitted: str) -> None:
     if plan_hash_of(plan) != submitted:
         raise TemporalMediaError(
             "PLAN_VERSION_MISMATCH",

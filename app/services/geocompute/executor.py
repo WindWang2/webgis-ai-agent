@@ -328,7 +328,7 @@ class NodeResultStore:
 
                 record_spill(handle.size_bytes)
             except Exception:  # noqa: BLE001 - 观测失败不倒灌
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             return {self._SPILL_KEY: {"key": handle.key,
                                       "size_bytes": handle.size_bytes,
                                       "codec": handle.codec}}
@@ -413,7 +413,7 @@ class NodeResultStore:
 
                 record_spill_rehydrate(True)
             except Exception:  # noqa: BLE001
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             return self._entries.get(key)
         except Exception:  # noqa: BLE001 - 重hydration失败 = 复用 miss
             try:
@@ -423,7 +423,7 @@ class NodeResultStore:
 
                 record_spill_rehydrate(False)
             except Exception:  # noqa: BLE001
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             return None
 
     def put(self, key: str, payload: dict[str, object], *, owner_scope: Optional[str] = None,
@@ -1536,7 +1536,7 @@ class GeoExecutionEngine:
                     try:
                         partition_cache.forget_tile(owner_scope, fp)
                     except Exception:  # noqa: BLE001
-                        pass
+                        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                     continue
                 results[part.index] = payload
                 reused_tiles.add(part.index)
@@ -1662,7 +1662,7 @@ class GeoExecutionEngine:
                             for jid in live:
                                 _DJS.request_cancel_sync(db, int(jid))
                     except Exception:  # noqa: BLE001
-                        pass
+                        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                 _fail(
                     "PARTITION_TILE_LOST"
                     if st["status"] in {"stale", "cancelled"} else "TILE_FAILED",
@@ -2598,7 +2598,7 @@ class GeoExecutionEngine:
                     owner_scope, node_fp, run_id=run.run_id,
                     error_code=ev.error_code)
             except Exception:  # noqa: BLE001 - 登记失败不倒灌
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         tracing.emit("node_failed", run_id=run.run_id, node_id=node.node_id,
                      status="failed", error_code=ev.error_code,
                      policy="durable_job",
@@ -2680,7 +2680,7 @@ class GeoExecutionEngine:
                 cancel_on_deadline=False,
             )
         except DeadlineExceededError:
-            pass  # primary 是 straggler（窗口到点，仍在跑）→ 派投机副本
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         else:
             st = states.get(primary_id, {})
             if st.get("status") == "completed":
@@ -2754,7 +2754,7 @@ class GeoExecutionEngine:
             with durable.session_factory() as db:
                 DurableJobStore.request_cancel_sync(db, loser)
         except Exception:  # noqa: BLE001 - 取消失败 = 资源浪费，非正确性问题
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         _emit_run_event(run.run_id, "speculative_resolved",
                         enabled=emit_events, node_id=node.node_id,
                         status="winner=primary" if winner_id == primary_id
@@ -2862,7 +2862,7 @@ class GeoExecutionEngine:
 
                 reuse_index.delete_result(owner_scope, node_fp)
             except Exception:  # noqa: BLE001 - 卫生删除是尽力而为
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             return False
 
         out_fp = _output_fingerprint(payload)
@@ -2962,7 +2962,7 @@ class GeoExecutionEngine:
                 },
              owner_scope=owner_scope, run_id=run.run_id)
         except Exception:  # noqa: BLE001 - 复用记录是尽力而为
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         ref = payload.get("ref_id")
         if not ref or not session_id:
             return

@@ -96,7 +96,7 @@ async def inspect_project_exchange(
     project_id: str,
     body: ExchangeInspectRequest,
     user: dict = Depends(get_current_user),
-):
+) -> ExchangeInspectionResponse:
     """零写入检视：依赖闭包 + 分类 + 复现分级 + 预估体积 + 披露。"""
     from app.services.project_exchange.inspector import inspect_project
 
@@ -123,7 +123,7 @@ async def plan_project_exchange(
     project_id: str,
     body: ExchangeInspectRequest,
     user: dict = Depends(get_current_user),
-):
+) -> ExchangePlanResponse:
     """零写入打包计划：逻辑 ID 分配 + 逐项载荷预估 + 工作流可运行判定。"""
     from app.services.project_exchange.inspector import plan_project
 
@@ -152,7 +152,7 @@ async def export_project_package(
     body: ExportSubmitRequest,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ExportSubmitResponse:
     """提交工程包导出（幂等 durable job；产物进 exports 下载链 + 会话面板）。"""
     from app.services.project_exchange.exporter import submit_export
 
@@ -174,7 +174,7 @@ async def export_receipt(
     package_id: str,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ExportStatusResponse:
     """导出回执（project 授权后投影）。"""
     from app.services.project_exchange.exporter import _authorize_project
     from app.services.project_exchange.importer import get_export_receipt
@@ -197,7 +197,7 @@ async def export_receipt_by_job(
     job_id: str,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ExportStatusResponse:
     """按任务 ID 查导出回执（复用任务中心同款归属谓词，404 不泄露存在性）。"""
     from app.services.project_exchange.importer import get_export_receipt
 
@@ -223,7 +223,7 @@ async def import_receipt_by_job(
     job_id: str,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ImportStatusResponse:
     """按任务 ID 查导入恢复报告（归属谓词同任务中心）。"""
     from app.services.project_exchange.importer import get_import_receipt
 
@@ -272,7 +272,7 @@ async def upload_project_package(
     file: UploadFile = File(...),
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> PackageUploadResponse:
     """工程包受控上传（.zip 白名单 + 预算 + owner sidecar；返回受控 ID）。"""
     from app.services.project_exchange.importer import save_package_upload
 
@@ -323,7 +323,7 @@ async def import_inspect(
     body: ImportInspectRequest,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ImportInspectResponse:
     """导入预检（零解包）：manifest 摘要 + 许可 + 冲突 + 复现分级。"""
     from app.services.project_exchange.importer import (
         inspect_package, resolve_package_upload,
@@ -346,7 +346,7 @@ async def import_plan(
     body: ImportPlanRequest,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ImportPlanResponse:
     """导入计划 = 预检 + 默认目标策略（全新隔离项目；无覆盖路径）。"""
     return await import_inspect(
         ImportInspectRequest(package_upload_id=body.package_upload_id),
@@ -359,7 +359,7 @@ async def submit_import_route(
     body: ImportSubmitRequest,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ImportSubmitResponse:
     """提交工程包导入（幂等 durable job；默认全新隔离项目，不覆盖现有）。"""
     from app.services.project_exchange.importer import submit_import
 
@@ -381,7 +381,7 @@ async def import_receipt(
     import_id: str,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ImportStatusResponse:
     """导入回执/恢复报告（新项目授权后投影）。"""
     from app.services.project_exchange.exporter import _authorize_project
     from app.services.project_exchange.importer import get_import_receipt

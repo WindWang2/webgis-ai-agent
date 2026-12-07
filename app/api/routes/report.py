@@ -68,7 +68,7 @@ async def create_report(
     db: AsyncSession = Depends(get_async_db),
     _user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ApiResponse:
     """从会话历史生成报告（ADR-0023: 状态 Saga 已收敛至 ReportService）"""
     user_id = _user.get("user_id")
     await verify_session_owner(
@@ -104,7 +104,7 @@ async def list_reports(
     db: AsyncSession = Depends(get_async_db),
     _user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ApiResponse:
     """列出报告
 
     审计 S35：之前无 session_id 时返回最近 100 条全局报告 —— 任何认证用户
@@ -217,7 +217,7 @@ async def get_report(
     db: AsyncSession = Depends(get_async_db),
     _user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ApiResponse:
     """获取报告详情"""
     report = await _check_report_owner(
         db, report_id, _user.get("user_id"), owner_token=owner_token
@@ -276,7 +276,7 @@ async def create_share_link(
     db: AsyncSession = Depends(get_async_db),
     _user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> ApiResponse:
     """生成分享链接"""
     report = await _check_report_owner(
         db, report_id, _user.get("user_id"), owner_token=owner_token

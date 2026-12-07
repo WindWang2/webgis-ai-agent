@@ -56,7 +56,7 @@ async def build_frame(
     session_id: str = Query(..., min_length=8, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> SurveyFrameResponse:
     try:
         payload = await service.build_survey_frame(
             session_id, owner_token, _scope(session_id, None),
@@ -71,7 +71,7 @@ async def build_frame(
 async def list_frames(
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> FrameListResponse:
     from app.services.survey_sampling import store
 
     return FrameListResponse(
@@ -84,7 +84,7 @@ async def preview_design(
     body: DesignPreviewIn,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> DesignPreviewResponse:
     try:
         preview = service.preview_allocation(
             {"session_id": session_id}, body.frame_digest,
@@ -102,7 +102,7 @@ async def create_survey(
     session_id: str = Query(..., min_length=8, max_length=128),
     user: Optional[dict] = Depends(get_current_user_optional),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> SurveyCreateResponse:
     try:
         result = await service.create_survey(
             {"session_id": session_id}, body.frame_digest,
@@ -127,7 +127,7 @@ async def survey_detail(
     session_id: str = Query(..., min_length=8, max_length=128),
     blind: Optional[bool] = Query(None),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> SurveyDetailResponse:
     try:
         doc = service.survey_detail({"session_id": session_id}, survey_id,
                                     blind=blind)
@@ -142,7 +142,7 @@ async def survey_progress(
     survey_id: str,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> ProgressResponse:
     try:
         return ProgressResponse(
             progress=service.survey_progress({"session_id": session_id},
@@ -159,7 +159,7 @@ async def record_reference(
     session_id: str = Query(..., min_length=8, max_length=128),
     user: Optional[dict] = Depends(get_current_user_optional),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RecordResponse:
     try:
         result = await service.record_reference(
             {"session_id": session_id}, survey_id,
@@ -182,7 +182,7 @@ async def import_records(
     body: ImportIn,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> ImportResponse:
     try:
         result = await service.import_records(
             {"session_id": session_id}, survey_id, body.rows,
@@ -200,7 +200,7 @@ async def adjudicate(
     session_id: str = Query(..., min_length=8, max_length=128),
     user: Optional[dict] = Depends(get_current_user_optional),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RecordResponse:
     try:
         result = await service.adjudicate(
             {"session_id": session_id}, survey_id,
@@ -219,7 +219,7 @@ async def estimate(
     session_id: str = Query(..., min_length=8, max_length=128),
     user: Optional[dict] = Depends(get_current_user_optional),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> EstimateResponse:
     try:
         payload = await service.estimate_survey(
             {"session_id": session_id}, survey_id,
@@ -235,7 +235,7 @@ async def list_estimates(
     survey_id: str,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> EstimatesListResponse:
     from app.services.survey_sampling import store
 
     return EstimatesListResponse(
@@ -246,6 +246,6 @@ async def list_estimates(
 async def list_surveys(
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> SurveyListResponse:
     return SurveyListResponse(
         surveys=service.list_surveys({"session_id": session_id}))

@@ -351,7 +351,7 @@ class InferenceEngine:
                 if provider_ref is not None:
                     provider_ref.cancel(None, run_id)  # best-effort 通知
             except Exception:  # noqa: BLE001 — 通知失败不改变取消语义
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             raise
         finally:
             self._slots.release()
@@ -850,7 +850,7 @@ class InferenceEngine:
                 try:
                     reproject_source.unlink()
                 except OSError:
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         perf.finish()
 
         # ── manifest + reuse 发布 ───────────────────────────────────
@@ -2227,7 +2227,7 @@ def _process_peak_rss_bytes() -> int:
         # ru_maxrss 单位随平台而异：Linux = KiB，macOS = 字节。
         return rss if sys.platform == "darwin" else rss * 1024
     except Exception:  # noqa: BLE001
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     try:
         import ctypes
 
@@ -2249,7 +2249,7 @@ def _process_peak_rss_bytes() -> int:
         ):
             return int(pmc.PeakWorkingSetSize)
     except Exception:  # noqa: BLE001
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     return 0
 
 

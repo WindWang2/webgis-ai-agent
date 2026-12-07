@@ -95,8 +95,8 @@ def _record_step_event(event: str, *, skill_id: str, skill_version: str,
 
 async def _resolve_role_data(
     prepared: PreparedSkillCall,
-    inline_payloads: Dict[str, Any],
-) -> Dict[str, Any]:
+    inline_payloads: Dict[str, object],
+) -> Dict[str, object]:
     """start 期数据解析：inline 落会话存储；ref 重读 + digest 复核。
 
     返回 role → 实际数据（工具实参用）。任何漂移 → typed INPUT_DRIFT。
@@ -104,7 +104,7 @@ async def _resolve_role_data(
     from app.services.session_data import session_data_manager
     from app.services.gis_harness.skill_jobs.prepare import extract_binding_facts
 
-    role_data: Dict[str, Any] = {}
+    role_data: Dict[str, object] = {}
     for b in prepared.bindings:
         if b.inline:
             payload = inline_payloads.get(b.role)
@@ -157,7 +157,7 @@ def _verify_asset(prepared: PreparedSkillCall) -> None:
                     "current_digest": skill.fingerprint()[:16]})
 
 
-def _materialize_args(args: Dict[str, Any], role_data: Dict[str, Any]) -> Dict[str, Any]:
+def _materialize_args(args: Dict[str, object], role_data: Dict[str, object]) -> Dict[str, object]:
     """prepared step args → 具体实参（$role 标记 → 实际数据）。"""
 
     def _walk(node: Any) -> Any:
@@ -176,11 +176,11 @@ def _materialize_args(args: Dict[str, Any], role_data: Dict[str, Any]) -> Dict[s
     return {k: _walk(v) for k, v in args.items()}
 
 
-def _bounded_tool_result(result: Any) -> Dict[str, Any]:
+def _bounded_tool_result(result: Any) -> Dict[str, object]:
     """单步结果的有界投影（大 geojson 只留关键事实；ref 保留）。"""
     if not isinstance(result, dict):
         return {"value_preview": str(result)[:120]}
-    out: Dict[str, Any] = {}
+    out: Dict[str, object] = {}
     for i, (k, v) in enumerate(result.items()):
         if i >= _STEP_RESULT_INLINE_KEYS:
             out["_truncated"] = True
@@ -200,15 +200,15 @@ def _bounded_tool_result(result: Any) -> Dict[str, Any]:
 async def _execute_steps(
     handle: Any,
     prepared: PreparedSkillCall,
-    role_data: Dict[str, Any],
+    role_data: Dict[str, object],
     owner: SkillJobOwner,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """执行体：逐步统一派发 + 步间协作取消检查 + run 记录编译。"""
     from app.agent_pi_bridge import _get_shared_dispatch_service
     from app.services.session_data import session_data_manager
 
     executed: set = set()
-    step_records: List[Dict[str, Any]] = []
+    step_records: List[Dict[str, object]] = []
     evidence_covered: set = set()
     artifact_refs: Dict[str, str] = {}
     primary_result_ref = ""
@@ -252,7 +252,7 @@ async def _execute_steps(
             logger.debug("[skill-job] apply_tool_result skipped step=%s",
                          step.step_id, exc_info=True)
 
-        step_record: Dict[str, Any] = {
+        step_record: Dict[str, object] = {
             "step_id": step.step_id,
             "tool": step.tool,
             "status": dispatch_status if success else "failed",
@@ -317,7 +317,7 @@ async def _execute_steps(
         artifact_refs["report"] = report_ref
         primary_result_ref = primary_result_ref or report_ref
 
-    run_record: Dict[str, Any] = {
+    run_record: Dict[str, object] = {
         "schema_version": "skilljob.run/v1",
         "skill": {"id": skill_id, "version": skill_version,
                   "digest": prepared.skill_digest[:16],
@@ -348,12 +348,12 @@ async def _execute_steps(
 
 async def start_skill_job(
     prepared: PreparedSkillCall,
-    inline_payloads: Dict[str, Any],
+    inline_payloads: Dict[str, object],
     *,
     owner: SkillJobOwner,
     wait_timeout_s: Optional[float] = DEFAULT_WAIT_TIMEOUT_S,
     session_busy_check: bool = False,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """启动（幂等）执行；返回有界运行视图。
 
     ``wait_timeout_s``：>0 有界等待执行体（Pi 回调闭环）；0/None 立即返回
@@ -449,7 +449,7 @@ async def start_skill_job(
     done = asyncio.Event()
     _run_state.events[job_id] = done
 
-    async def _body(handle: Any) -> Dict[str, Any]:
+    async def _body(handle: Any) -> Dict[str, object]:
         return await _execute_steps(handle, prepared, role_data, owner)
 
     async def _runner() -> None:
@@ -479,12 +479,12 @@ async def start_skill_job(
     return view
 
 
-def _job_view_from_row(row: Any) -> Dict[str, Any]:
+def _job_view_from_row(row: Any) -> Dict[str, object]:
     """从 durable job 行构造有界运行视图（刷新回看的权威来源）。"""
     from app.services.jobs.lifecycle import coerce_status, is_active, is_cancellable, is_retryable_status
 
     status = coerce_status(row.status or "pending")
-    view: Dict[str, Any] = {
+    view: Dict[str, object] = {
         "job_id": str(row.id),
         "kind": "skill_job",
         "status": status.value,
@@ -521,7 +521,7 @@ def _job_view_from_row(row: Any) -> Dict[str, Any]:
     return view
 
 
-def _job_view_sync(job_id: int) -> Optional[Dict[str, Any]]:
+def _job_view_sync(job_id: int) -> Optional[Dict[str, object]]:
     """从 durable job 行构造有界运行视图（刷新回看的权威来源）。"""
     from app.core.database import SessionLocal
     from app.models.db_model import AnalysisTask
@@ -535,15 +535,15 @@ def _job_view_sync(job_id: int) -> Optional[Dict[str, Any]]:
         return _job_view_from_row(row)
 
 
-async def get_skill_job_view(job_id: int) -> Optional[Dict[str, Any]]:
+async def get_skill_job_view(job_id: int) -> Optional[Dict[str, object]]:
     return await asyncio.to_thread(_job_view_sync, job_id)
 
 
 async def list_skill_job_views(
     *, session_id: str, limit: int = 20,
-) -> List[Dict[str, Any]]:
+) -> List[Dict[str, object]]:
     """会话的技能作业运行列表（刷新回看；有界）。"""
-    def _list() -> List[Dict[str, Any]]:
+    def _list() -> List[Dict[str, object]]:
         from app.core.database import SessionLocal
         from app.models.db_model import AnalysisTask
         from sqlalchemy import select

@@ -46,12 +46,12 @@ def _bounded(text: str, limit: int = _MAX_PURPOSE_LEN) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _execution_nodes(chapter: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _execution_nodes(chapter: Optional[Dict[str, object]]) -> List[Dict[str, object]]:
     """PlanGraph → 有界执行节点（capability DAG）。"""
     from app.services.gis_harness.plan_graph import build_plan_graph
 
     graph = build_plan_graph(chapter)
-    nodes: List[Dict[str, Any]] = []
+    nodes: List[Dict[str, object]] = []
     for n in graph.nodes[:_MAX_EXECUTION_NODES]:
         nodes.append({
             "id": n.node_id,
@@ -76,14 +76,14 @@ def _execution_nodes(chapter: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def _product_nodes(
-    chapter: Optional[Dict[str, Any]],
-    mapspec: Optional[Dict[str, Any]],
+    chapter: Optional[Dict[str, object]],
+    mapspec: Optional[Dict[str, object]],
     *,
-    descriptors: Optional[Dict[str, Any]] = None,
-    observation: Optional[Dict[str, Any]] = None,
+    descriptors: Optional[Dict[str, object]] = None,
+    observation: Optional[Dict[str, object]] = None,
     current_revision: int = 0,
     facets: Optional[List[Any]] = None,
-) -> List[Dict[str, Any]]:
+) -> List[Dict[str, object]]:
     """ProductGraph facets → 有界产品节点（完成度 + 渲染证据）。"""
     if facets is None:
         from app.services.gis_harness.product_graph import build_facet_completion
@@ -94,7 +94,7 @@ def _product_nodes(
             observation=observation,
             current_revision=current_revision,
         )
-    nodes: List[Dict[str, Any]] = []
+    nodes: List[Dict[str, object]] = []
     for f in facets[:_MAX_PRODUCT_NODES]:
         nodes.append({
             "id": f.facet_id,
@@ -124,10 +124,10 @@ def _plan_attr(plan: Any, name: str, default: Any = "") -> Any:
 
 def _goal_node(
     plan: Any,
-    chapter: Optional[Dict[str, Any]],
-) -> Dict[str, Any]:
+    chapter: Optional[Dict[str, object]],
+) -> Dict[str, object]:
     goal = _plan_attr(plan, "user_goal", "") or (chapter or {}).get("query", "")
-    warnings: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, object]] = []
     for w in (chapter or {}).get("methodology_warnings") or []:
         if isinstance(w, dict):
             warnings.append({
@@ -140,7 +140,7 @@ def _goal_node(
             })
         if len(warnings) >= _MAX_WARNINGS:
             break
-    goal_block: Dict[str, Any] = {
+    goal_block: Dict[str, object] = {
         "id": "goal",
         "kind": "goal",
         "label": _bounded(goal, 200),
@@ -181,21 +181,21 @@ def _goal_node(
 
 def build_analysis_graph(
     plan: Any,
-    mapspec: Optional[Dict[str, Any]] = None,
+    mapspec: Optional[Dict[str, object]] = None,
     *,
-    descriptors: Optional[Dict[str, Any]] = None,
-    observation: Optional[Dict[str, Any]] = None,
+    descriptors: Optional[Dict[str, object]] = None,
+    observation: Optional[Dict[str, object]] = None,
     current_revision: int = 0,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """SessionPlan + MapSpec + 证据 → 显式分析图（纯投影，有界，可序列化）。
 
     ``plan`` 为 None（无会话计划）时返回空图 —— 空图是诚实状态，不是错误。
     """
-    chapter: Optional[Dict[str, Any]] = getattr(plan, "gis_chapter", None)
+    chapter: Optional[Dict[str, object]] = getattr(plan, "gis_chapter", None)
     if chapter is None and isinstance(plan, dict):
         chapter = plan.get("gis_chapter")
 
-    graph: Dict[str, Any] = {
+    graph: Dict[str, object] = {
         "session_id": str(getattr(plan, "session_id", "") or ""),
         "envelope_id": str(getattr(plan, "envelope_id", "") or ""),
         "goal": None,
@@ -210,13 +210,13 @@ def build_analysis_graph(
 
     # 执行/产品投影与 next_action/goal_graph 同纪律：畸形章节（下游
     # 投影抛错）按缺席降级，绝不逃出「绝不抛给调用方」的承诺。
-    execution: List[Dict[str, Any]] = []
+    execution: List[Dict[str, object]] = []
     try:
         execution = _execution_nodes(chapter)
     except Exception:  # noqa: BLE001 — 执行投影是增值视图，缺席不阻断
         execution = []
         graph["notes"].append("execution projection failed")
-    product: List[Dict[str, Any]] = []
+    product: List[Dict[str, object]] = []
     facets: Optional[List[Any]] = None
     try:
         from app.services.gis_harness.product_graph import build_facet_completion
@@ -240,7 +240,7 @@ def build_analysis_graph(
     goal = _goal_node(plan, chapter)
 
     # 统一确定性下一动作（执行债 → 产品债 → 观察债 → 收尾债）。
-    next_action: Optional[Dict[str, Any]] = None
+    next_action: Optional[Dict[str, object]] = None
     try:
         from app.services.gis_harness.action_intent import resolve_next_gis_action
 
@@ -282,15 +282,15 @@ def build_analysis_graph(
     return graph
 
 
-async def build_analysis_graph_for_session(session_id: str) -> Dict[str, Any]:
+async def build_analysis_graph_for_session(session_id: str) -> Dict[str, object]:
     """会话入口：加载 SessionPlan + MapSpec + 渲染观察 → 显式分析图。
 
     加载失败按缺席投影（空图/降级证据），绝不抛给调用方 —— 图是检视图，
     不是门槛。渲染观察只在 revision 匹配时参与（与 facet 契约一致）。
     """
     plan = None
-    mapspec: Optional[Dict[str, Any]] = None
-    observation: Optional[Dict[str, Any]] = None
+    mapspec: Optional[Dict[str, object]] = None
+    observation: Optional[Dict[str, object]] = None
     current_revision = 0
     try:
         from app.services.session_plan import load_session_plan

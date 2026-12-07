@@ -41,7 +41,7 @@ def _notify_spatial_mapproduct_event(
     *,
     project_id: str,
     version_no: int,
-    diff_summary: Optional[Dict[str, Any]],
+    diff_summary: Optional[Dict[str, object]],
 ) -> None:
     """Spatial Event Control Plane（E4）：版本行 commit 后发事件。
 
@@ -82,15 +82,15 @@ def _sha256(payload: str) -> str:
 
 
 def _project_steps(
-    manifest: Dict[str, Any], *, include_args: bool = False, sort: bool = False
-) -> List[Dict[str, Any]]:
+    manifest: Dict[str, object], *, include_args: bool = False, sort: bool = False
+) -> List[Dict[str, object]]:
     """Single per-step manifest projection (fingerprint / compute-plan / diff
     all share this — four hand-rolled projections used to drift apart)."""
-    plan: List[Dict[str, Any]] = []
+    plan: List[Dict[str, object]] = []
     for s in (manifest.get("steps") or [])[:_MAX_PLAN_STEPS]:
         if not isinstance(s, dict):
             continue
-        row: Dict[str, Any] = {
+        row: Dict[str, object] = {
             "step_id": s.get("step_id"),
             "capability": s.get("capability"),
             "algorithm": s.get("algorithm"),
@@ -108,7 +108,7 @@ def _project_steps(
 def compute_product_fingerprint(
     *,
     input_dataset_fingerprints: Optional[Dict[str, str]],
-    run_manifest: Optional[Dict[str, Any]],
+    run_manifest: Optional[Dict[str, object]],
     mapspec_fingerprint: Optional[str],
     artifact_fingerprints: List[str],
 ) -> str:
@@ -137,8 +137,8 @@ class MapProductService:
         recipe_id: Optional[str] = None,
         artifact_ids: Optional[List[str]] = None,
         input_dataset_fingerprints: Optional[Dict[str, str]] = None,
-        run_manifest: Optional[Dict[str, Any]] = None,
-        mapspec_snapshot: Optional[Dict[str, Any]] = None,
+        run_manifest: Optional[Dict[str, object]] = None,
+        mapspec_snapshot: Optional[Dict[str, object]] = None,
         label: Optional[str] = None,
         actor: Optional[str] = None,
         parent_version_no: Optional[int] = None,
@@ -304,7 +304,7 @@ class MapProductService:
         db: Session,
         run: WorkflowRun,
         *,
-        mapspec_snapshot: Optional[Dict[str, Any]] = None,
+        mapspec_snapshot: Optional[Dict[str, object]] = None,
         label: Optional[str] = None,
     ) -> Optional[MapProductVersion]:
         """Run 完成后的幂等自动记录（ADR-0236 auto-record）。
@@ -359,7 +359,7 @@ class MapProductService:
     @staticmethod
     def open_version(
         db: Session, project_id: str, version_no: int
-    ) -> Dict[str, Any]:
+    ) -> Dict[str, object]:
         """只读检视一个历史版本（绝不触碰当前会话状态）。
 
         返回版本事实 + 能力披露：snapshot 是否在场、哪些恢复模式可用、
@@ -374,7 +374,7 @@ class MapProductService:
             row.mapspec_snapshot
         )
         has_run = bool(row.workflow_run_id)
-        restore_modes: List[Dict[str, Any]] = []
+        restore_modes: List[Dict[str, object]] = []
         if has_snapshot:
             restore_modes.append({
                 "mode": "style_only",
@@ -428,7 +428,7 @@ class MapProductService:
         *,
         session_id: str,
         actor: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    ) -> Dict[str, object]:
         """style-only restore：版本快照的表达面 → 活会话（ADR-0236）。
 
         数据/计算不动 —— 五维 diff 的 style-only 契约在此是操作语义：
@@ -679,15 +679,15 @@ class MapProductService:
         )
 
     @staticmethod
-    def bounded_compute_plan(manifest: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def bounded_compute_plan(manifest: Dict[str, object]) -> List[Dict[str, object]]:
         """Bounded per-step compute-plan projection stored with each version."""
         return _project_steps(manifest, include_args=True)
 
     @staticmethod
     def diff_versions(
         previous: Optional[Any],
-        current: Dict[str, Any],
-    ) -> Dict[str, Any]:
+        current: Dict[str, object],
+    ) -> Dict[str, object]:
         """Five-dimension diff of a product state vs the previous one."""
         prev_inputs: Dict[str, str] = dict(
             getattr(previous, "input_dataset_fingerprints", None) or {}
@@ -697,12 +697,12 @@ class MapProductService:
         # Previous compute plan comes from the stored snapshot column; the
         # current one from the (possibly inline) manifest. Both use the
         # shared projection so the diff compares like with like.
-        prev_manifest: Dict[str, Any] = {
+        prev_manifest: Dict[str, object] = {
             "steps": list(getattr(previous, "compute_plan", None) or [])
         }
-        curr_manifest: Dict[str, Any] = current.get("run_manifest") or {}
+        curr_manifest: Dict[str, object] = current.get("run_manifest") or {}
 
-        def _index(manifest: Dict[str, Any], key: str) -> Dict[str, Any]:
+        def _index(manifest: Dict[str, object], key: str) -> Dict[str, object]:
             return {
                 str(s.get("step_id")): (s.get(key) or "")
                 for s in _project_steps(manifest, include_args=True)
@@ -784,7 +784,7 @@ class MapProductService:
         ).scalar_one_or_none()
 
     @staticmethod
-    def _stored_version_diff_input(row: MapProductVersion) -> Dict[str, Any]:
+    def _stored_version_diff_input(row: MapProductVersion) -> Dict[str, object]:
         """Project a STORED version row into the dict shape ``diff_versions``
         expects for ``current`` (mirrors the columns the row was recorded
         with, so a pairwise diff compares like with like)."""
@@ -798,7 +798,7 @@ class MapProductService:
     @staticmethod
     def diff_versions_pairwise(
         db: Session, project_id: str, from_version_no: int, to_version_no: int
-    ) -> Dict[str, Any]:
+    ) -> Dict[str, object]:
         """Five-dimension diff between ANY two stored versions (ADR-0092 A6
         + version-workspace UI): reuses ``diff_versions`` on the stored
         projections, then attaches the drill-down details the UI renders
@@ -821,7 +821,7 @@ class MapProductService:
         prev_inputs = dict(prev.input_dataset_fingerprints or {})
         curr_inputs = dict(curr.input_dataset_fingerprints or {})
 
-        def _index_args(row: MapProductVersion) -> Dict[str, Any]:
+        def _index_args(row: MapProductVersion) -> Dict[str, object]:
             return {
                 str(s.get("step_id")): (s.get("args") or "")
                 for s in _project_steps({"steps": row.compute_plan or []}, include_args=True)

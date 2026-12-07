@@ -106,8 +106,8 @@ def capture_runtime_env() -> Dict[str, str]:
     return {k: v[:40] for k, v in sorted(env.items())}
 
 # severity 语义：
-#  fatal   —— 运行时必需 contract 破损：启动 fail-fast（GIS_MANIFEST_STRICT=0
-#             可降级为 warning，供运维逃生）。
+#  fatal   —— 运行时必需 contract 破损：启动 fail-fast（无逃生开关；破损
+#             contract 不能带病上生产）。
 #  warning —— 可恢复的漂移（部分候选缺失 / 悬空次要引用 / 重复注册）。
 #  planned —— 有意的规划态（planned capability/model 无 native 实现）。
 _SEVERITIES = ("fatal", "warning", "planned")
@@ -768,20 +768,19 @@ def refresh_runtime_manifest_if_anchored(
 def validate_runtime_manifest_strict(manifest: CompiledRuntimeManifest) -> None:
     """启动 fail-fast 门（lifespan 调用）。
 
-    fatal 议题 → RuntimeError（GIS_MANIFEST_STRICT=0 降级为日志）。
+    fatal 议题 → RuntimeError，一律 fail-fast，无降级逃生——manifest
+    fatal=0 由 CI 守门 job 与测试保证，逃生口只会把破损 contract 放上
+    生产（2026-12-07 移除原环境变量降级开关，见 GOAL-20261207-P1 WP6）。
     warning/planned → 日志（可观测，不阻断）。
     """
-    import os
-
     fatal = manifest.fatal_issues()
     for issue in manifest.issues:
         logger.log(
             logging.WARNING if issue.severity == "fatal" else logging.INFO,
             "[runtime-manifest] %s %s: %s", issue.severity, issue.code, issue.detail,
         )
-    if fatal and os.environ.get("GIS_MANIFEST_STRICT", "1") != "0":
+    if fatal:
         raise RuntimeError(
             "Compiled GIS Runtime Manifest has fatal issues: "
             + "; ".join(f"{i.code}: {i.detail}" for i in fatal)
-            + " (set GIS_MANIFEST_STRICT=0 to downgrade)"
         )

@@ -74,7 +74,7 @@ async def upload_georef_source(
     ignore_exif: bool = Query(False),
     file: UploadFile = File(...),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefSourceResponse:
     chunks: list[bytes] = []
     total = 0
     while True:
@@ -115,7 +115,7 @@ async def upload_georef_source(
 async def list_georef_sources(
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefSourceListResponse:
     sources = await asyncio.to_thread(store.list_sources, session_id)
     return GeorefSourceListResponse(
         session_id=session_id,
@@ -132,7 +132,7 @@ async def get_georef_source(
     source_id: str,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefSourceResponse:
     try:
         src = await asyncio.to_thread(service.require_source, session_id, source_id)
     except GeorefDomainError as exc:
@@ -168,7 +168,7 @@ async def delete_georef_source(
     source_id: str,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefDeleteResponse:
     try:
         released = await service.delete_source(session_id, source_id)
     except GeorefDomainError as exc:
@@ -185,7 +185,7 @@ async def create_georef_plan(
     body: CreatePlanIn,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefPlanResponse:
     if body.session_id and body.session_id != session_id:
         raise HTTPException(
             status_code=422,
@@ -216,7 +216,7 @@ async def create_georef_plan(
 async def list_georef_plans(
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefPlanListResponse:
     plans = await asyncio.to_thread(store.list_plans, session_id)
     return GeorefPlanListResponse(
         session_id=session_id,
@@ -233,7 +233,7 @@ async def get_georef_plan(
     plan_id: str,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefPlanResponse:
     try:
         plan = await asyncio.to_thread(service.require_plan, session_id, plan_id)
         src = await asyncio.to_thread(store.get_source, session_id, plan.source_id)
@@ -255,7 +255,7 @@ async def update_georef_draft(
     body: DraftPlanUpdateIn,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefPlanResponse:
     try:
         plan = await asyncio.to_thread(
             service.revise_draft,
@@ -289,7 +289,7 @@ async def import_georef_gcps(
     body: ImportGcpsIn,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefPlanResponse:
     try:
         plan = await asyncio.to_thread(
             service.import_gcps,
@@ -341,7 +341,7 @@ async def preview_georef_plan(
     body: Optional[PreviewPlanIn] = None,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefPreviewResponse:
     try:
         resp = await asyncio.to_thread(
             service.generate_preview,
@@ -382,7 +382,7 @@ async def execute_georef_plan(
     user: Optional[dict] = Depends(get_current_user_optional),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefExecuteResponse:
     await _sync_owner_verifier(session_id, conv)
     owner = _owner_info(conv, user, owner_token)
     try:
@@ -420,7 +420,7 @@ async def cancel_georef_plan(
     plan_id: str,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefJobStatusResponse:
     try:
         res = await service.cancel_job(session_id, plan_id)
     except GeorefDomainError as exc:
@@ -441,7 +441,7 @@ async def get_georef_status(
     plan_id: str,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefJobStatusResponse:
     try:
         res = await asyncio.to_thread(service.get_status, session_id, plan_id)
     except GeorefDomainError as exc:
@@ -464,7 +464,7 @@ async def bind_georef_mapspec_layer(
     session_id: str = Query(..., min_length=8, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> GeorefBindLayerResponse:
     await _sync_owner_verifier(session_id, conv)
     tok = owner_token or transport_owner_token(getattr(conv, "owner_token", None))
     try:

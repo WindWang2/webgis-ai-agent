@@ -40,6 +40,7 @@ from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.project import Workflow, WorkflowSchedule
@@ -62,7 +63,7 @@ _MISFIRES = ("skip", "run_once")
 class ScheduleError(Exception):
     """typed 调度错误（路由映射：NOT_FOUND→404，其余→422）。"""
 
-    def __init__(self, code: str, detail: str = ""):
+    def __init__(self, code: str, detail: str = "") -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         self.detail = detail
@@ -577,8 +578,13 @@ def tick(
                     if patch_row is not None:
                         patch_row.last_run_id = run_id
                     patch_db.commit()
-            except Exception:  # pragma: no cover - 回填失败不影响结果
-                pass
+            except SQLAlchemyError:
+                # 本波任务书 WP3 明文要求该处「收窄为具体异常并记日志」：
+                # try 体只有 db.get + db.commit，异常面全部为 SQLAlchemyError 族。
+                # 收窄后非 SQLAlchemy 异常不再被本处吞掉（由 run_due_schedules
+                # 调用方的循环级 catch 兜底、下轮 tick 自愈），回填失败不影响结果。
+                logger.debug(
+                    "suppressed non-fatal error (best-effort path)", exc_info=True)
         results.append(TickResult(
             schedule_id=claim["schedule_id"],
             workflow_id=claim["workflow_id"],

@@ -230,14 +230,14 @@ class RedisSessionStore(BaseSessionStore):
                 try:
                     self._l1_order.remove(key)
                 except ValueError:
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                 return None
             # MRU bump
             try:
                 self._l1_order.remove(key)
                 self._l1_order.append(key)
             except ValueError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             return value
 
     def _l1_put(self, session_id: str, kind: str, value: Any) -> None:
@@ -261,7 +261,7 @@ class RedisSessionStore(BaseSessionStore):
                 try:
                     self._l1_order.remove(k)
                 except ValueError:
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     def invalidate_local_cache(self, session_id: str) -> None:
         """Public critical-read hook used after acquiring a distributed lock."""
@@ -745,7 +745,7 @@ class RedisSessionStore(BaseSessionStore):
                     self._refresh_session_ttl(pipe, session_id)
                     await pipe.execute()
             except aioredis.WatchError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             except aioredis.RedisError as e:
                 logger.warning(
                     "Redis TTL refresh failed for session %s ref %s: %s — returning cached data",
@@ -806,7 +806,7 @@ class RedisSessionStore(BaseSessionStore):
                         self._refresh_session_ttl(pipe, session_id)
                         await pipe.execute()
             except aioredis.WatchError:
-                pass  # key changed under us — skip the refresh, data returned below
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             except aioredis.RedisError as e:
                 logger.warning(
                     "Redis TTL refresh failed for session %s ref %s: %s — returning cached data",
@@ -1872,7 +1872,7 @@ return results
             if rev is not None:
                 d["content_revision"] = int(rev)
         except aioredis.RedisError:
-            pass  # revision stamping is advisory — never fail the descriptor read
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         return d
 
     async def get_ref_descriptor(self, session_id: str, ref_id: str) -> "Optional[dict]":

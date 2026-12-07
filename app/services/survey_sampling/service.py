@@ -80,7 +80,7 @@ async def build_survey_frame(
     band: int,
     class_dictionary: Dict[int, str],
     trusted_dispatch: bool = False,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """分类栅格 → 冻结抽样框（计数/面积/digest；无样本副作用）。"""
     if not class_dictionary:
         raise SurveySamplingError(
@@ -129,7 +129,7 @@ async def build_survey_frame(
 
 def _find_frame_by_source(
     owner_scope: Dict[str, str], source: Any,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """同源（uri+fingerprint）幂等：已有冻结框直接复用。
 
     指纹前缀比较：RasterSource.content_fingerprint（16 hex）是
@@ -175,7 +175,7 @@ def preview_allocation(
     n_total: Optional[int] = None,
     target_se_oa: Optional[float] = None,
     prior_precision: Optional[Dict[str, float]] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     payload = store.get_frame_payload(owner_scope, frame_digest)
     if payload is None:
         raise SurveySamplingError(
@@ -197,7 +197,7 @@ def preview_allocation(
     return preview
 
 
-def _specs_from_payload(payload: Dict[str, Any]) -> List[StratumSpec]:
+def _specs_from_payload(payload: Dict[str, object]) -> List[StratumSpec]:
     return [
         StratumSpec(stratum_id=sid, N_units=int(info["N_units"]),
                     area=float(info["area"]))
@@ -222,7 +222,7 @@ async def create_survey(
     blind_labelling: bool = True,
     max_nonresponse_rate: float = 0.2,
     notes: str = "",
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """创建调查：冻结设计（digest 不可变快照）→ 立即选样（幂等）。"""
     existing = store.list_surveys(owner_scope)
     if len(existing) >= MAX_SURVEYS_PER_SCOPE:
@@ -301,7 +301,7 @@ async def create_survey(
     }
 
 
-def _design_to_payload(design: SurveyDesign, preview: Dict[str, Any]) -> Dict[str, Any]:
+def _design_to_payload(design: SurveyDesign, preview: Dict[str, object]) -> Dict[str, object]:
     out = design.canonical_payload()
     out["digest"] = design.digest
     out["weights_W"] = preview["weights_W"]
@@ -342,7 +342,7 @@ def _load_design(owner_scope: Dict[str, str], survey_id: str) -> SurveyDesign:
 
 def _draw_for_survey(
     owner_scope: Dict[str, str], survey_id: str,
-    design: SurveyDesign, frame_payload: Dict[str, Any],
+    design: SurveyDesign, frame_payload: Dict[str, object],
 ) -> List[sel_lib.SampleUnit]:
     """重建索引数组并选样（确定性；源指纹已由调用方核对）。"""
     from app.lib.geo_raster.reader import RasterReader
@@ -388,7 +388,7 @@ async def record_reference(
     note: str = "",
     actor: str = "user",
     expected_revision: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """记录一条调查观测（append-only；同 sample_id 版本递增）。
 
     盲标约束：响应**不回显**预测类/层名（design.blind_labelling）。
@@ -448,7 +448,7 @@ def _class_names(class_dictionary_version: str) -> List[str]:
     return [str(v) for v in data.values()] if isinstance(data, dict) else []
 
 
-def _sample_stratum(samples_doc: Dict[str, Any], sample_id: str) -> str:
+def _sample_stratum(samples_doc: Dict[str, object], sample_id: str) -> str:
     for s in samples_doc.get("samples", []):
         if s.get("sample_id") == sample_id:
             return str(s.get("stratum_id"))
@@ -459,10 +459,10 @@ def _sample_stratum(samples_doc: Dict[str, Any], sample_id: str) -> str:
 
 async def import_records(
     owner_scope: Dict[str, str], survey_id: str,
-    rows: List[Dict[str, Any]], *,
+    rows: List[Dict[str, object]], *,
     actor: str = "import",
     expected_revision: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """批量导入参考表（按 sample_id 精确关联；冲突显式处置）。
 
     冲突规则：同 sample_id 已有可用标签且**参考类不同** → 该行以
@@ -483,7 +483,7 @@ async def import_records(
                  for s in samples_doc.get("samples", [])}
     names = set(_class_names(design.class_dictionary_version))
     effective = effective_labels(owner_scope, survey_id)
-    appended: List[Dict[str, Any]] = []
+    appended: List[Dict[str, object]] = []
     skipped_same = 0
     conflicts = 0
     for row_index, row in enumerate(rows):
@@ -521,7 +521,7 @@ async def import_records(
                 field="rows")
         appended.append(_import_row(survey_id, sid, known_ids[sid], status,
                                     rclass, row, actor, row_index))
-    assigned: List[Dict[str, Any]] = []
+    assigned: List[Dict[str, object]] = []
     new_revision = 0
     if appended:
         # 单一临界区（R1 P2-2）：CAS → 版本 → 追加 → revision
@@ -541,9 +541,9 @@ async def import_records(
 
 def _import_row(
     survey_id: str, sample_id: str, stratum_id: str, status: str,
-    reference_class: Optional[str], row: Dict[str, Any], actor: str,
+    reference_class: Optional[str], row: Dict[str, object], actor: str,
     row_index: int,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """构造导入记录（version=0 占位；锁内分配）。校验失败 typed 包装
     （R1 P2-4：与 record_reference 同 typed 口径，不再裸 ValueError）。"""
     from app.services.survey_sampling.contracts import ReferenceRecord
@@ -570,9 +570,9 @@ def _import_row(
 
 def effective_labels(
     owner_scope: Dict[str, str], survey_id: str,
-) -> Dict[str, Dict[str, Any]]:
+) -> Dict[str, Dict[str, object]]:
     """sample_id → 当前生效记录（最高版本；历史保留于 jsonl）。"""
-    out: Dict[str, Dict[str, Any]] = {}
+    out: Dict[str, Dict[str, object]] = {}
     for rec in store.load_records(owner_scope, survey_id):
         sid = str(rec.get("sample_id"))
         cur = out.get(sid)
@@ -588,7 +588,7 @@ async def adjudicate(
     actor: str = "user",
     expected_revision: Optional[int] = None,
     note: str = "",
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """争议裁定：落一条 labelled 终版记录（旧版本保留可追溯）。"""
     return await record_reference(
         owner_scope, survey_id, sample_id=sample_id, status=REC_LABELLED,
@@ -599,12 +599,12 @@ async def adjudicate(
 
 # ── 进度（调查状态可见性） ──────────────────────────────────────────
 
-def survey_progress(owner_scope: Dict[str, str], survey_id: str) -> Dict[str, Any]:
+def survey_progress(owner_scope: Dict[str, str], survey_id: str) -> Dict[str, object]:
     design = _load_design(owner_scope, survey_id)
     samples_doc = store.get_survey_document(owner_scope, survey_id,
                                             "samples.json") or {}
     effective = effective_labels(owner_scope, survey_id)
-    per_stratum: Dict[str, Dict[str, Any]] = {}
+    per_stratum: Dict[str, Dict[str, object]] = {}
     for s in samples_doc.get("samples", []):
         sid_h = str(s["stratum_id"])
         bucket = per_stratum.setdefault(sid_h, {
@@ -646,7 +646,7 @@ def survey_progress(owner_scope: Dict[str, str], survey_id: str) -> Dict[str, An
 async def estimate_survey(
     owner_scope: Dict[str, str], survey_id: str, *,
     actor: str = "user",
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     design = _load_design(owner_scope, survey_id)
     frame_payload = store.get_frame_payload(owner_scope, design.frame_ref)
     if frame_payload is None:
@@ -697,7 +697,7 @@ async def estimate_survey(
 
 def _verify_source_current(
     owner_scope: Dict[str, str], survey_id: str,
-    frame_payload: Dict[str, Any],
+    frame_payload: Dict[str, object],
 ) -> None:
     """源漂移检查（journey 2）：fingerprint 不符 ⇒ stale 拒绝。"""
     src = frame_payload.get("source") or {}
@@ -729,8 +729,8 @@ def _verify_source_current(
 
 
 def _assemble_counts(
-    design: SurveyDesign, samples_doc: Dict[str, Any],
-    effective: Dict[str, Dict[str, Any]],
+    design: SurveyDesign, samples_doc: Dict[str, object],
+    effective: Dict[str, Dict[str, object]],
 ) -> est_lib.StratifiedCounts:
     """分析集组装：主样本按 draw_rank；非响应 → 预抽替补按序顶替。
 
@@ -753,7 +753,7 @@ def _assemble_counts(
     substitution_rate = {s: 0.0 for s in strata}
     shortfall_rate = {s: 0.0 for s in strata}
 
-    by_stratum: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+    by_stratum: Dict[str, Dict[str, List[Dict[str, object]]]] = {}
     for s in samples_doc.get("samples", []):
         b = by_stratum.setdefault(str(s["stratum_id"]),
                                   {"main": [], "backup": []})
@@ -811,7 +811,7 @@ def _assemble_counts(
 def survey_detail(
     owner_scope: Dict[str, str], survey_id: str, *,
     blind: Optional[bool] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """调查详情；``blind``（默认=设计值）控制解释员视图是否含层名。"""
     design = _load_design(owner_scope, survey_id)
     doc = _design_to_payload(design, {
@@ -845,7 +845,7 @@ def survey_detail(
     return doc
 
 
-def list_surveys(owner_scope: Dict[str, str]) -> List[Dict[str, Any]]:
+def list_surveys(owner_scope: Dict[str, str]) -> List[Dict[str, object]]:
     """调查清单（design 文档归一化：survey_id = design_id）。"""
     out = []
     for doc in store.list_surveys(owner_scope):

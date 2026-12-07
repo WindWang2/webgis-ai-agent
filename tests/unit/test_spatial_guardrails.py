@@ -169,8 +169,10 @@ def test_t2_coarse_ocean_facility_warns(lng, lat, kind):
 
 
 def test_t2_land_facility_passes():
-    validate_facility_point(116.4074, 39.9042, facility_kind="school")
-    validate_facility_point(104.0668, 30.5728, facility_kind="hospital")
+    assert validate_facility_point(
+        116.4074, 39.9042, facility_kind="school") == []
+    assert validate_facility_point(
+        104.0668, 30.5728, facility_kind="hospital") == []
 
 
 def test_t2_coastal_band_not_blocked():

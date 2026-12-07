@@ -84,7 +84,7 @@ async def get_context_sources(
     project_id: str = Query(default="", max_length=255),
     _conv: Conversation = Depends(require_owned_session),
     user: Optional[dict] = Depends(get_current_user_optional),
-):
+) -> ContextSourcesResponse:
     """当前用户在本会话可选择的资料目录（有界 ids + 权威版本 + 摘要）。"""
     user_id, org_id = _actor(user)
     sources = await list_authorized_sources(
@@ -110,7 +110,7 @@ async def get_context_sources(
 async def get_context_policy(
     session_id: str,
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> ContextPolicyResponse:
     policy = await load_policy(session_id)
     return {
         "session_id": session_id,
@@ -128,7 +128,7 @@ async def put_context_policy(
     req: SourcePolicyUpdate,
     _conv: Conversation = Depends(require_owned_session),
     user: Optional[dict] = Depends(get_current_user_optional),
-):
+) -> ContextPolicyResponse:
     """CAS 更新会话可选资料策略（server-minted 源 id；越权/未知 id 拒绝）。"""
     user_id, org_id = _actor(user)
     catalog = await list_authorized_sources(
@@ -173,7 +173,7 @@ async def post_context_preview(
     req: PreviewRequest,
     _conv: Conversation = Depends(require_owned_session),
     user: Optional[dict] = Depends(get_current_user_optional),
-):
+) -> ContextPreviewResponse:
     """无副作用预览：只读投影下一轮可选资料（不推进任何世界状态）。"""
     from app.services.context_assembly.preview import preview_turn_context
     from app.services.context_assembly.source_policy import SourcePolicy
@@ -235,7 +235,7 @@ async def get_context_receipts(
     session_id: str,
     limit: int = Query(default=20, ge=1, le=100),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> ContextReceiptsResponse:
     """最近 turn 的回执列表（有界摘要，含提交状态与源计数）。"""
     receipts = await list_receipts(session_id, limit=limit)
     return {
@@ -253,7 +253,7 @@ async def get_context_receipt(
     session_id: str,
     turn_id: str,
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> ContextReceiptResponse:
     """单 turn 完整回执（有界投影；无记录 = 404，UI 显示 limited）。"""
     receipt = await get_receipt(session_id, turn_id)
     if receipt is None:

@@ -102,7 +102,7 @@ def _utc_ts() -> str:
     return _dt.datetime.now(_dt.timezone.utc).isoformat()
 
 
-def _area_total(features: List[Dict[str, Any]]) -> float:
+def _area_total(features: List[Dict[str, object]]) -> float:
     """数据集多边形总面积（lineage area_delta 的统一量纲）。"""
     total = 0.0
     for f in features:
@@ -192,10 +192,10 @@ class RepairOpPlan:
         self,
         *,
         ops: List[str],
-        op_params: Dict[str, Dict[str, Any]],
+        op_params: Dict[str, Dict[str, object]],
         reasons: Dict[str, List[str]],
         destructive_decisions: Dict[str, str],
-        advisories: List[Dict[str, Any]],
+        advisories: List[Dict[str, object]],
         skipped_ops: List[Dict[str, str]],
         source_crs: Optional[str],
         target_crs: str,
@@ -222,7 +222,7 @@ class RepairOpPlan:
             "ops so tolerances are interpreted in TARGET CRS units (GIS-17)."
         )
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> Dict[str, object]:
         return {
             "ops": [str(op)[:32] for op in self.ops],
             "op_params": {
@@ -239,7 +239,7 @@ class RepairOpPlan:
             "execution_note": self.execution_note,
         }
 
-    def pipeline_kwargs(self) -> Dict[str, Any]:
+    def pipeline_kwargs(self) -> Dict[str, object]:
         """直接可传给 SpatialRepairPipeline.repair_dataset_with_lineage 的参数。"""
         return {
             "ops": list(self.ops),
@@ -282,9 +282,9 @@ def plan_repair_ops(
     geometry_mix_ratio: float = 0.0,
     attribute_type_mix_ratio: float = 0.0,
     overlap_pair_ratio: float = 0.0,
-    outlier_fields: Optional[List[Dict[str, Any]]] = None,
+    outlier_fields: Optional[List[Dict[str, object]]] = None,
     null_heavy_fields: Optional[List[str]] = None,
-    crs_inference: Optional[Dict[str, Any]] = None,
+    crs_inference: Optional[Dict[str, object]] = None,
     declared_crs: Optional[str] = None,
     target_crs: str = "EPSG:4326",
     tolerance: float = 1e-5,
@@ -310,7 +310,7 @@ def plan_repair_ops(
     inference = dict(crs_inference or {})
     inferred_crs = inference.get("crs")
     destructive_decisions: Dict[str, str] = {}
-    advisories: List[Dict[str, Any]] = []
+    advisories: List[Dict[str, object]] = []
     skipped_ops: List[Dict[str, str]] = []
     reasons: Dict[str, List[str]] = {}
 
@@ -426,7 +426,7 @@ def plan_repair_ops(
             source_crs = target_crs
 
     # ── 新 op 的模式裁决（默认只标记 / 只计划）────────────────────────────
-    op_params: Dict[str, Dict[str, Any]] = {}
+    op_params: Dict[str, Dict[str, object]] = {}
     if "remove_empty" in candidate_ops and "NULL_ISLAND" in codes:
         if allow_destructive:
             op_params["remove_empty"] = {"drop_zero_coordinates": True}
@@ -507,14 +507,14 @@ def plan_repair_ops(
 class SpatialRepairPipeline:
     @staticmethod
     def repair_dataset(
-        geojson_data: Dict[str, Any],
+        geojson_data: Dict[str, object],
         ops: Optional[List[str]] = None,
         tolerance: float = 1e-5,
         operations: Optional[List[str]] = None,
         source_crs: str = "EPSG:4326",
         target_crs: str = "EPSG:4326",
-        op_params: Optional[Dict[str, Dict[str, Any]]] = None,
-    ) -> Tuple[Dict[str, Any], List[str]]:
+        op_params: Optional[Dict[str, Dict[str, object]]] = None,
+    ) -> Tuple[Dict[str, object], List[str]]:
         """
         Remediates GeoJSON dataset without mutating original input.
         Returns (repaired_geojson, audit_logs).
@@ -537,14 +537,14 @@ class SpatialRepairPipeline:
 
     @staticmethod
     def repair_dataset_detailed(
-        geojson_data: Dict[str, Any],
+        geojson_data: Dict[str, object],
         ops: Optional[List[str]] = None,
         tolerance: float = 1e-5,
         operations: Optional[List[str]] = None,
         source_crs: str = "EPSG:4326",
         target_crs: str = "EPSG:4326",
-        op_params: Optional[Dict[str, Dict[str, Any]]] = None,
-    ) -> Tuple[Dict[str, Any], List[str], List[Dict[str, Any]]]:
+        op_params: Optional[Dict[str, Dict[str, object]]] = None,
+    ) -> Tuple[Dict[str, object], List[str], List[Dict[str, object]]]:
         """
         Same remediation as :meth:`repair_dataset`, additionally returning
         bounded per-operation evidence: ``[{op, features_affected,
@@ -565,14 +565,14 @@ class SpatialRepairPipeline:
 
     @staticmethod
     def repair_dataset_with_lineage(
-        geojson_data: Dict[str, Any],
+        geojson_data: Dict[str, object],
         ops: Optional[List[str]] = None,
         tolerance: float = 1e-5,
         operations: Optional[List[str]] = None,
         source_crs: str = "EPSG:4326",
         target_crs: str = "EPSG:4326",
-        op_params: Optional[Dict[str, Dict[str, Any]]] = None,
-    ) -> Tuple[Dict[str, Any], List[str], List[Dict[str, Any]], List[Dict[str, Any]]]:
+        op_params: Optional[Dict[str, Dict[str, object]]] = None,
+    ) -> Tuple[Dict[str, object], List[str], List[Dict[str, object]], List[Dict[str, object]]]:
         """ADR-0153：同 :meth:`repair_dataset_detailed`，额外返回修复血缘。
 
         lineage 条目：``{op, before_count, after_count, area_delta,
@@ -594,16 +594,16 @@ class SpatialRepairPipeline:
 
     @staticmethod
     def _repair_impl(
-        geojson_data: Dict[str, Any],
+        geojson_data: Dict[str, object],
         ops: Optional[List[str]] = None,
         tolerance: float = 1e-5,
         operations: Optional[List[str]] = None,
         source_crs: str = "EPSG:4326",
         target_crs: str = "EPSG:4326",
-        op_params: Optional[Dict[str, Dict[str, Any]]] = None,
-    ) -> Tuple[Dict[str, Any], List[str], List[Dict[str, Any]], List[Dict[str, Any]]]:
+        op_params: Optional[Dict[str, Dict[str, object]]] = None,
+    ) -> Tuple[Dict[str, object], List[str], List[Dict[str, object]], List[Dict[str, object]]]:
         """统一执行体：修复 + per-op 证据 + 修复血缘（非破坏，deepcopy 输入）。"""
-        params_by_op: Dict[str, Dict[str, Any]] = {
+        params_by_op: Dict[str, Dict[str, object]] = {
             str(k): dict(v) if isinstance(v, dict) else {}
             for k, v in (op_params or {}).items()
         }
@@ -1277,7 +1277,7 @@ class SpatialRepairPipeline:
         repaired_geojson["features"] = cleaned_features
 
         # Wave-4: bounded per-op evidence in canonical op order (≤16 entries).
-        ops_evidence: List[Dict[str, Any]] = []
+        ops_evidence: List[Dict[str, object]] = []
         for op in _EVIDENCE_OP_ORDER:
             if op in op_stats:
                 stat = op_stats[op]
@@ -1321,7 +1321,7 @@ class SpatialRepairPipeline:
                 "attribute_drop_or_flag",
             ) else _post_loop_count_actual
 
-        lineage: List[Dict[str, Any]] = []
+        lineage: List[Dict[str, object]] = []
         for op in _EVIDENCE_OP_ORDER:
             if op not in op_stats:
                 continue
