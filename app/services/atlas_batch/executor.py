@@ -317,6 +317,20 @@ def execute_atlas_job(
     try:
         _progress(3, "加载权威 MapSpec")
         document, mapspec_revision = _load_committed_document(spec)
+        _progress(5, "出版预检")
+        # P3 v3 第 8 门：preflight_passed（渲染前重跑同一 run_preflight；
+        # 失败 = typed 拒绝，checks 投影进错误详情 —— 不带病渲染）。
+        from app.services.atlas_batch.preflight import run_preflight
+
+        preflight = run_preflight(spec, document)
+        if not preflight.ok:
+            raise AtlasJobError(
+                "atlas_preflight_failed",
+                "出版预检未通过（"
+                + "; ".join(
+                    f"{c.id}: {c.detail}" for c in preflight.checks
+                    if c.status == "failed")[:180]
+                + "）—— 请按预检结论修正后重新提交")
         _progress(6, "规划图册页面")
         plan = plan_atlas_binding(spec, document)
 
@@ -482,6 +496,9 @@ def execute_atlas_job(
             qa_report, plan.bindings,
             label_overrides=getattr(spec.atlas, "label_overrides", None),
             grid_plan=plan.grid)
+        # P3 v3 第 8 门：preflight_passed（渲染前已跑过 —— 此处把结论
+        # 落进 QA 报告交付面；预检失败已在渲染前 typed 拒绝）。
+        qa_report.preflight_passed = preflight.ok
         if not qa_report.passed:
             _persist_result_summary(int(job_id), {
                 "spec_version": ATLAS_JOB_SPEC_VERSION,

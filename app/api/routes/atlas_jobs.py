@@ -690,6 +690,82 @@ async def export_atlas_index_map(
     )
 
 
+class PreflightCheckView(BaseModel):
+    """预检单项（id 闭合词表见 PREFLIGHT_CHECK_IDS；status 三态）。"""
+
+    id: str
+    status: str
+    detail: str = ""
+
+
+class AtlasPreflightResponse(BaseModel):
+    """出版预检响应（``ok`` = 无阻断项；200 恒 —— 失败在 checks 里）。"""
+
+    success: bool = True
+    ok: bool
+    checks: List[PreflightCheckView] = Field(default_factory=list)
+
+
+@router.post("/preflight", response_model=AtlasPreflightResponse)
+async def preflight_atlas_export_job(
+    body: AtlasSubmitRequest,
+    db: AsyncSession = Depends(get_async_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasPreflightResponse:
+    """出版预检（ADR-0333 WP4；只读结构化结论，无 durable job / 无渲染）。
+
+    与提交同请求形状、同策略校验面（形状非法 typed 400 沿既有码表）；
+    会话归属同提交守卫（预检读 committed spec 的水合文档）。200 恒：
+    可行性失败以 ``ok=false`` + 逐项 checks 结构化返回（一次看到全部
+    阻断项），HTTP 层只有形状/归属错误。executor 第 8 门
+    ``preflight_passed`` 消费同一 ``run_preflight``（单一事实源）。
+    """
+    user_id = (user or {}).get("user_id") if (user or {}).get("user_id") not in (None, "anonymous") else None
+    if user_id is None:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "atlas_owner_required",
+                    "message": "出版预检需要已认证用户（会话归属域）"})
+    await verify_session_owner(
+        db, body.session_id, user_id=user_id, owner_token=owner_token)
+
+    from app.services.atlas_batch.preflight import run_preflight
+    from app.services.atlas_batch.submit import build_atlas_job_spec
+
+    try:
+        atlas_policy = _policy_from_request(body.atlas)
+        spec = build_atlas_job_spec(
+            session_id=body.session_id,
+            atlas_policy=atlas_policy,
+            classification_scope=body.classification_scope,
+            target_dpi=body.target_dpi,
+            title=body.title,
+            simulated_data=body.simulated_data,
+        )
+    except MapSpecSchemaError as ex:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": getattr(ex, "code", "atlas_policy_invalid"),
+                    "message": str(ex)})
+
+    from app.services.mapspec_store import mapspec_store
+    from app.services.publication_export import hydrate_ref_sources
+
+    document = await mapspec_store.get_mapspec(body.session_id)
+    if not isinstance(document, dict):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "atlas_spec_missing",
+                    "message": f"会话 {body.session_id} 无已提交的权威 MapSpec"})
+    hydrated_document = await hydrate_ref_sources(document, body.session_id)
+    report = await asyncio.to_thread(run_preflight, spec, hydrated_document)
+    return AtlasPreflightResponse(
+        ok=report.ok,
+        checks=[PreflightCheckView(**c.model_dump()) for c in report.checks],
+    )
+
+
 @router.get("/{job_id}", response_model=AtlasJobDetailResponse)
 async def get_atlas_export_job(
     job_id: str,

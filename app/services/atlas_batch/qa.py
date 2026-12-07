@@ -64,6 +64,9 @@ class AtlasQaReport(BaseModel):
     sheet_grid_complete: Optional[bool] = None
     #: P3 v3 ADR-0333 第 7 门：标注覆写一致性（None = 无覆写，门不适用）。
     label_overrides_consistent: Optional[bool] = None
+    #: P3 v3 ADR-0333 第 8 门：出版预检（executor 渲染前重跑
+    #: ``run_preflight``；None = 未运行 —— 旧 job / 直接 QA 构造面）。
+    preflight_passed: Optional[bool] = None
     #: P3 ADR-0330：编辑后计划中的禁用格数（None = 无禁用格 / 门不适用）。
     #: 禁用格不出图（成员页剔除）但保留在计划与索引页灰显示意中 ——
     #: 如实计数披露，不伪造成员页口径。
