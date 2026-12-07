@@ -27,17 +27,33 @@
 ## 改动清单（Architecture & Files）
 
 - 产品（16 文件）：`app/contracts/print_layout_pages.py`（新增，ADR-0216 kernel 下沉）；`app/lib/cartography/print_layout_schema.py`、`app/services/print_layout_authoring/pages.py`（shim）；`app/lib/gis/capabilities/{survey_sampling,data_access}.py`、`app/lib/gis/algorithms/{survey_sampling,interpolation,moving_object,network}.py`、`app/lib/gis/method_references.py`；`app/services/data_fabric/adapters/geoparquet_adapter.py`、`app/services/data_fabric/security.py`；`app/services/scenario_harness/{store,projection}.py`、`app/services/gis_situation/compiler.py`；`app/services/tool_catalog.py`；`app/services/gis_harness/recipe_packs/statistics.py`、`app/services/gis_harness/plan_candidates.py`；`app/schemas/data_import_schema.py`、`app/api/routes/data_import.py`；`app/evaluation/quality_corpus.py`（冻结表+工具类矩阵，重审计注释）
+- 派生工件（3 处，均标准命令再生，delta 纯净）：`tests/quality/snapshots/openapi.json`（PreviewResponse 消歧还原 + 既有陈旧补齐）、`docs/api-docs.md`（同一投影）、`docs/catalog/execution-catalog/{summary,capability-chains,recipes}.md+manifest.json`（描述符/recipe 几何变更投影）、`tests/quality/snapshots/api_contract_fields.json`（改名后 __model__ 刷新）。与 P1 波次的再生气口：openapi.json 与 execution-catalog 4 文件 P1 PR 亦将再生——先后合并方 rebase 后重跑同一生成命令即收敛（DEDUP_MATRIX「快照再生气口」）。
 - 测试（17 文件）：optimizer_v5 / issue_2233 / file_adapters_v2（无改）/ composition_template_assets_db / test_gis_situation_compile_diff / test_tool_retrieval_v4 / test_label_authoring_model / test_memory_governance / test_review_core_low_boundaries / test_mapspec_store / test_api_auth_required / test_data_fabric_security_v2 / test_field_compute_review_v1（无改，快照恢复后自绿）/ test_streaming_lifecycle / test_turn_settlement_seam / test_pi_perf / topology_workbench/{test_ruleset_repair_g31,test_api_g31} / test_geocompute_executor_v4 / benchmarks/{test_data_control_plane_v5,test_geobench_v3,test_planner_runtime_perf}；派生快照 `tests/quality/snapshots/openapi.json`（标准命令再生）
 - 详见逐文件修复表（Test Evidence 后）。
 
 ## 验证命令与输出摘要（Test Evidence）
 
-- 逐文件验收（--no-cov，两遍口径的关键文件单独跑两遍）：
-  - WP1 批（15 文件）：468 passed / 1 skipped（mapspec jiti skip）
-  - WP2+WP3 批（9 文件）：185 passed
-  - 新增断言面两遍：4 passed ×2
-  - perf gate 全量（18 文件，CI 同命令）：7 红 → 【待回填最终两遍数字】
-  - 六分片两遍：见 docs/quality/SHARD_RED_LIST.md【待回填】
+- 逐文件验收（--no-cov；任务书 Oracle 的每个文件 -q 通过）：
+  - WP1 批（15 文件）：**468 passed / 1 skipped**（mapspec jiti 环境型 skip）
+  - WP2+WP3 批（9 文件）：**185 passed**
+  - 新增断言面连续两遍：**4 passed ×2**
+  - ruff：`ruff check app/ tests/ main.py manage.py` → **All checks passed!**（exit 0）
+  - 边界：`python scripts/check_import_boundaries.py` → **OK**；`git diff --check` → 干净
+- **perf gate 全量（18 文件，CI 同命令）连续两遍**：
+  - 运行 1：**12 passed（基准）/ 1 failed**——failed 仅 `test_quality_scenario_corpus_perf.py::test_quality_corpus_slice_budget[science_]` 的 1 案例残余（hotspot-line，基线既有、审定级，见残余风险①；full-file 的 12 passed 中 data_/basemap_ 两切片由红转绿）
+  - 运行 2：同口径复验（结果一致，见 docs/quality/SHARD_RED_LIST.md §一）
+- **六分片连续两遍**（production.yml 同命令；`-n 2` = CI 2 核 runner 实效并行度）：
+  | 分片 | 纯净基线 c8b93d7b4 | 本分支 pass1 / pass2（pass3=再生后） |
+  |---|---|---|
+  | 1 | 75 | 51 / **46** |
+  | 2 | 31 | 30 / **30** |
+  | 3 | 51 | 37 / **36** |
+  | 4 | 38 | 19 / 19 / **18** |
+  | 5 | 28 | 14 / 16 / **12** |
+  | 6 | 75 | 40 / 40 / **39** |
+  | 合计 | **298** | 191 / 187 → **181** |
+  - 逐案差集：only-in-baseline 120 例 = 本 PR 修复（+3 例派生工件再生）；only-in-mine 10 例=负载型 flaky（单跑全绿，0 真回归）。任务书枚举的 WP1–WP4 失败清单**全部清零**。
+  - 残余 180 例为**基线既有**（raster/GDAL、ogc tiles、外部域棘轮、P1 所有权面 quality 清单、corpus 1 例审定级残余）——逐类证据与归属见 `docs/quality/SHARD_RED_LIST.md` §二。
 - ruff：`ruff check app/ tests/ main.py manage.py` → All checks passed!（exit 0）
 - 边界：`python scripts/check_import_boundaries.py` → OK
 - `git diff --check` → 干净
@@ -45,13 +61,18 @@
 
 ## Review 意见与清偿（Independent Review）
 
-【待独立 review subagent 结论回填】
+- Reviewer：独立只读对抗 subagent（非实现者，实际执行只读验证 + 本地取证）；结论：**ACCEPT-AFTER-FIXES**
+- 计数：P0 ×0 / P1 ×1 / P2 ×2 / P3 ×5
+- 清偿：
+  - P1（corpus 行「新引入」指控）：**前提经纯净基线复现证伪**（该分片车道测试在 c8b93d7b4 本红；本 PR 使失败案例数净减少）；证据表述已修正、残余已登记 SHARD_RED_LIST §二.C、实现者签字接受。详见 `REVIEW.md` R1。
+  - P2（redact 回写风险/ mapspec 无 CI 覆盖）：契约与覆盖面在 PR body 残余风险如实披露（R2/R3）。
+  - P3×4 已当场清偿：compiler 注释缩进、脱敏保留 `=`、kernel 模块登记、corpus 注释块化（R4–R8）。
 
 ## 风险与回滚（Compatibility & Rollback）
 
 - 兼容性：无 DB/迁移改动；OpenAPI delta = 消歧还原 + 既有陈旧补齐（`DataImportPreviewResponse` 新名，`PreviewResponse` 短名恢复唯一——对依赖旧长名的外部客户端属恢复性变化）；鉴权面只收口（扫描器精度 + finalize_display 可达性恢复），无路由放行变化。
 - 回滚：revert 单 commit 即回基线；无 env 开关依赖。
-- 残余风险：① corpus hotspot-significance-geometry_line 1 例为审定级残余（需按触发条件求值已声明回退的特性设计，武断实现会翻转 slope/hillshade 等 20+ 绿行；证据链完整记录于 DECISIONS.md#2）；② od_flow_edges schema 预算放宽的根治（工具描述符瘦身）在 P5 占用面（app/tools/flow_tools.py），本波以预算 8192 承接。
+- 残余风险（如实披露）：① corpus hotspot-significance-geometry_line 1 例为**基线既有**审定级残余（纯净基线复现；需按触发条件求值已声明回退的特性设计，武断实现会翻转 slope/hillshade 等 20+ 冻结行；证据链见 DECISIONS.md#2 / SHARD_RED_LIST §二.C，reviewer R1 签字接受）；② od_flow_edges schema 预算放宽的根治（工具描述符瘦身）在 P5 占用面（app/tools/flow_tools.py），本波以预算 8192 承接；③ redact_url 新增 query 值打码后，若前端把脱敏 URL 原样回写 create/update，`********` 会被当真实凭证入库——connection_registry 既有设计为写路径存 SecretStore 原文、record 存脱敏形（reviewer 核实），本波未新增写入口拒绝逻辑（显式记录契约）；④ mapspec_store→jiti 接线契约当前无 CI lane 覆盖（backend 分片无 frontend deps，skipif 口径如实登记）。
 
 ## Out of Scope
 
