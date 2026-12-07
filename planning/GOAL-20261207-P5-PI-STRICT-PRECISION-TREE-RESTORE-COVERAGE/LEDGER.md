@@ -25,3 +25,6 @@
 21 | WP7：doctor 两指标（strict_upload_eligible_ratio=0.871 / fallback_signal_precision=unavailable）+ 矩阵 C20/§4.8 + ADR-0335 + 契约 §18 | doctor PASS | 通过 | WP8
 22 | WP8 哨兵 v1.8.0→main（后台，隔离构建 PASS + doctor 五域 PASS+vendor WARN + 契约 23 passed；协议四文档全零 diff；pin/floor 未动） | SENTINEL_REPORT.md + docs §5 | 通过 | 收尾验证
 23 | ruff + 新增子集两遍 + 边界守卫 + 提交 | 见验收输出 | 待验证 | review + PR
+24 | 独立 review（subagent C）：P0×0 / P1×1 / P2×12 | ACCEPT-AFTER-FIXES | 通过 | 清偿
+25 | P1-1 doctor 假 ratio 修复 + P2×10 修复（复位前置/措辞/披露句/BASELINE 重写）+ P2×2 披露（REVIEW.md） | 全子集复跑两遍 164 passed + 2 skipped；doctor 0.871 不变；ruff 全绿 | 通过 | 提交
+26 | 提交 + push + PR #2382（未合并、未等 CI）；master 无前移（push 前复核 4a73b6787） | PR https://github.com/WindWang2/webgis-ai-agent/pull/2382 | 完结 | —
