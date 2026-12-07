@@ -39,7 +39,12 @@ import {
 } from '@/lib/api/project';
 import { ApiError, ApiTimeoutError } from '@/lib/api/transport';
 import { t } from '@/lib/i18n/t';
-import { isAbortError, isActiveRunStatus, parseApiErrorDetail } from '@/lib/workflow/recovery';
+import {
+  isAbortError,
+  isActiveRunStatus,
+  isTemplateRequiresInstantiation,
+  parseApiErrorDetail,
+} from '@/lib/workflow/recovery';
 import {
   fetchWorkflow,
   isEditorRequestExpired,
@@ -65,6 +70,9 @@ export interface UseWorkflowWorkspaceResult {
   runs: WorkflowRunSummary[];
   runsHasMore: boolean;
   loadMoreRuns: () => Promise<void>;
+  /** ADR-0331 对比 peer 扩展：q 搜索（run id 前缀 / workflow 名）。 */
+  searchRuns: (q: string) => Promise<void>;
+  runsSearchActive: boolean;
   selectedWorkflow: WorkflowSummary | null;
   selectedRunId: string;
   runDetail: WorkflowRunDetail | null;
@@ -115,6 +123,8 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
   const [revisions, setRevisions] = useState<WorkflowRevisionSummary[]>([]);
   const [runs, setRuns] = useState<WorkflowRunSummary[]>([]);
   const [runsHasMore, setRunsHasMore] = useState(false);
+  // ADR-0331：peer 搜索词（loadMoreRuns 以同一 q 续页；空串 = 无搜索）。
+  const [runsSearch, setRunsSearch] = useState('');
   const [selectedWorkflowId, setSelectedWorkflowId] = useState('');
   const [selectedRunId, setSelectedRunId] = useState('');
   const [runDetail, setRunDetail] = useState<WorkflowRunDetail | null>(null);
@@ -369,7 +379,9 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
       invalidateProjectRunCaches(selectedProjectId);
       if (!mounted.current) return { ok: false, error: null } as ActionResult;
       if (isAbortError(err)) return { ok: false, error: null } as ActionResult;
-      const message = parseApiErrorDetail(err, t('workbench.wfErrRejected'));
+      const message = isTemplateRequiresInstantiation(err)
+        ? t('workflowEditor.runBlocked')
+        : parseApiErrorDetail(err, t('workbench.wfErrRejected'));
       setActionError(message);
       return { ok: false, error: message };
     } finally {
@@ -635,6 +647,7 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
       const page = await fetchWorkflowRuns(selectedProjectId, {
         workflowId: selectedWorkflowId,
         offset,
+        q: runsSearch || undefined,
         forceRefresh: true,
       });
       if (gen !== workflowGen.current) return;
@@ -647,7 +660,30 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
       if (isAbortError(err) || gen !== workflowGen.current) return;
       setError(parseApiErrorDetail(err, t('workbench.wfErrLoadMoreRuns')));
     }
-  }, [selectedProjectId, selectedWorkflowId, runsHasMore, runs.length]);
+  }, [selectedProjectId, selectedWorkflowId, runsHasMore, runs.length, runsSearch]);
+
+  // ADR-0331：peer 搜索——首页重查（q 过滤），加载更多同 q 续页。
+  const searchRuns = useCallback(async (q: string) => {
+    if (!selectedProjectId || !selectedWorkflowId) return;
+    const gen = ++workflowGen.current;
+    const needle = q.trim();
+    try {
+      const page = await fetchWorkflowRuns(selectedProjectId, {
+        workflowId: selectedWorkflowId,
+        q: needle || undefined,
+        offset: 0,
+        forceRefresh: true,
+      });
+      // review P2-10：序号守卫——慢的旧搜索响应不得覆盖新搜索/新工作流。
+      if (gen !== workflowGen.current) return;
+      setRunsSearch(needle);
+      setRuns(page.items);
+      setRunsHasMore(page.has_more);
+    } catch (err: unknown) {
+      if (isAbortError(err) || gen !== workflowGen.current) return;
+      setError(parseApiErrorDetail(err, t('workbench.wfErrLoadRuns')));
+    }
+  }, [selectedProjectId, selectedWorkflowId]);
 
   const refreshRunsIfCurrent = useCallback(async (projectId: string, workflowId: string, epoch: number) => {
     if (!projectId || !workflowId) return;
@@ -698,7 +734,9 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
         const timedOut = err instanceof ApiTimeoutError;
         const message = timedOut
           ? t('workbench.wfErrTimeout')
-          : parseApiErrorDetail(err, t('workbench.wfErrRejected'));
+          : isTemplateRequiresInstantiation(err)
+            ? t('workflowEditor.runBlocked')
+            : parseApiErrorDetail(err, t('workbench.wfErrRejected'));
         const stillSameProject =
           epoch === actionEpoch.current && selectedProjectIdRef.current === sourceProjectId;
         if (stillSameProject) {
@@ -764,6 +802,8 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
     runs,
     runsHasMore,
     loadMoreRuns,
+    searchRuns,
+    runsSearchActive: runsSearch.trim().length > 0,
     selectedWorkflow,
     selectedRunId,
     runDetail,

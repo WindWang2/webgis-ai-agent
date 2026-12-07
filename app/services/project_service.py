@@ -908,16 +908,34 @@ class ProjectService:
         org_id: Optional[int] = None,
         limit: int = 50,
         offset: int = 0,
+        q: Optional[str] = None,
+        status: Optional[str] = None,
     ) -> Tuple[List[WorkflowRun], int]:
         project = ProjectService.get_project_with_auth(db, project_id, user_id, org_id)
         if not project:
             return [], 0
 
-        from sqlalchemy import func
+        from sqlalchemy import func, or_
 
         base = select(WorkflowRun).join(Workflow).where(Workflow.project_id == project_id)
         if workflow_id:
             base = base.where(WorkflowRun.workflow_id == workflow_id)
+        # ADR-0331 对比 peer 扩展：q 搜索（run id 前缀 / workflow 名模糊，
+        # LIKE 通配符转义防注入式全表匹配）+ status 词表过滤（词表校验在
+        # 路由层 422；服务层对未知值按不过滤处理以保持幂等）。
+        needle = (q or "").strip()
+        if needle:
+            escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            # 显式 escape（review P2-8）：PG 默认反斜杠转义成立，SQLite 无
+            # 默认转义符——不显式声明则测试/生产行为分叉。
+            base = base.where(
+                or_(
+                    WorkflowRun.id.ilike(f"{escaped}%", escape="\\"),
+                    Workflow.name.ilike(f"%{escaped}%", escape="\\"),
+                )
+            )
+        if status:
+            base = base.where(WorkflowRun.status == status)
         count_stmt = select(func.count()).select_from(base.subquery())
         total = int(db.execute(count_stmt).scalar_one() or 0)
 

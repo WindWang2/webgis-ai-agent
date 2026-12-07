@@ -14164,6 +14164,24 @@
     "title": "ExpressionBody",
     "type": "object"
    },
+   "FailureReasonCount": {
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reason",
+     "count"
+    ],
+    "title": "FailureReasonCount",
+    "type": "object"
+   },
    "FeatureCounts": {
     "description": "精确要素差异计数（只有 EXACT 证据才允许非 None）。",
     "properties": {
@@ -19058,6 +19076,129 @@
      "agent_runtime"
     ],
     "title": "HealthResponse",
+    "type": "object"
+   },
+   "HookActionResponse": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok",
+     "id"
+    ],
+    "title": "HookActionResponse",
+    "type": "object"
+   },
+   "HookCreateResponse": {
+    "description": "创建响应：明文 token/secret **只在本次响应出现一次**。",
+    "properties": {
+     "hook": {
+      "$ref": "#/components/schemas/HookView"
+     },
+     "secret": {
+      "description": "HMAC 签名密钥；仅创建响应返回明文",
+      "minLength": 16,
+      "title": "Secret",
+      "type": "string"
+     },
+     "token": {
+      "description": "触发 URL 末段；仅创建响应返回明文",
+      "minLength": 16,
+      "title": "Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "hook",
+     "token",
+     "secret"
+    ],
+    "title": "HookCreateResponse",
+    "type": "object"
+   },
+   "HookListResponse": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/HookView"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "HookListResponse",
+    "type": "object"
+   },
+   "HookView": {
+    "description": "钩子投影（**永不**含 token/secret 明文或摘要）。",
+    "properties": {
+     "algo": {
+      "title": "Algo",
+      "type": "string"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created By"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "workflow_id": {
+      "title": "Workflow Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "workflow_id",
+     "project_id",
+     "algo",
+     "enabled"
+    ],
+    "title": "HookView",
     "type": "object"
    },
    "ImpactPreviewRequest": {
@@ -35050,6 +35191,322 @@
     "title": "SceneSyncRequest",
     "type": "object"
    },
+   "ScheduleActionResponse": {
+    "description": "DELETE 等无投影动作的确认响应。",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok",
+     "id"
+    ],
+    "title": "ScheduleActionResponse",
+    "type": "object"
+   },
+   "ScheduleCreateRequest": {
+    "description": "POST /projects/{p}/workflows/{w}/schedules 请求体。",
+    "properties": {
+     "expr": {
+      "description": "cron 5 字段表达式或间隔秒数",
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Expr",
+      "type": "string"
+     },
+     "inputs": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "触发时注入的 input_bindings",
+      "title": "Inputs"
+     },
+     "kind": {
+      "description": "调度种类：cron | interval",
+      "pattern": "^(cron|interval)$",
+      "title": "Kind",
+      "type": "string"
+     },
+     "misfire": {
+      "default": "skip",
+      "description": "错过触发策略",
+      "pattern": "^(skip|run_once)$",
+      "title": "Misfire",
+      "type": "string"
+     },
+     "timezone": {
+      "default": "UTC",
+      "description": "IANA 时区名",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Timezone",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "expr"
+    ],
+    "title": "ScheduleCreateRequest",
+    "type": "object"
+   },
+   "ScheduleListResponse": {
+    "description": "GET …/schedules 响应。",
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ScheduleView"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "ScheduleListResponse",
+    "type": "object"
+   },
+   "ScheduleMutationResponse": {
+    "description": "创建/更新/暂停/恢复/删除/立即运行的统一响应。",
+    "properties": {
+     "run_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Error"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "schedule": {
+      "$ref": "#/components/schemas/ScheduleView"
+     }
+    },
+    "required": [
+     "schedule"
+    ],
+    "title": "ScheduleMutationResponse",
+    "type": "object"
+   },
+   "ScheduleUpdateRequest": {
+    "description": "PUT …/schedules/{schedule_id} 请求体（全部可选；expr 变更即重算 next_run_at）。",
+    "properties": {
+     "expr": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expr"
+     },
+     "inputs": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Inputs"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "pattern": "^(cron|interval)$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kind"
+     },
+     "misfire": {
+      "anyOf": [
+       {
+        "pattern": "^(skip|run_once)$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Misfire"
+     },
+     "timezone": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timezone"
+     }
+    },
+    "title": "ScheduleUpdateRequest",
+    "type": "object"
+   },
+   "ScheduleView": {
+    "description": "调度行投影。",
+    "properties": {
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created By"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "expr": {
+      "title": "Expr",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "inputs_json": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Inputs Json"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "last_run_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Run At"
+     },
+     "last_run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Run Id"
+     },
+     "misfire": {
+      "title": "Misfire",
+      "type": "string"
+     },
+     "next_run_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Run At"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "timezone": {
+      "title": "Timezone",
+      "type": "string"
+     },
+     "workflow_id": {
+      "title": "Workflow Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "workflow_id",
+     "project_id",
+     "kind",
+     "expr",
+     "timezone",
+     "misfire",
+     "enabled"
+    ],
+    "title": "ScheduleView",
+    "type": "object"
+   },
    "ScopeParams": {
     "description": "任务范围 + 角色需求（工具面同参数语义）。",
     "properties": {
@@ -43407,6 +43864,35 @@
     "title": "WebhookBody",
     "type": "object"
    },
+   "WebhookTriggerResponse": {
+    "description": "202 响应：run 已创建（同步执行完成后返回）。",
+    "properties": {
+     "delivery_id": {
+      "title": "Delivery Id",
+      "type": "string"
+     },
+     "run_id": {
+      "title": "Run Id",
+      "type": "string"
+     },
+     "status": {
+      "default": "accepted",
+      "title": "Status",
+      "type": "string"
+     },
+     "workflow_id": {
+      "title": "Workflow Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "delivery_id",
+     "run_id",
+     "workflow_id"
+    ],
+    "title": "WebhookTriggerResponse",
+    "type": "object"
+   },
    "WorkbenchArtifactStatusResponse": {
     "additionalProperties": true,
     "description": "GET /chat/sessions/{session_id}/workbench/artifact-status 响应。\n\n派生投影（V6 Must-have H，零新真相），形状由\napp/services/collab/artifact_status.py 决定 —— 开放对象。",
@@ -44027,6 +44513,81 @@
      "created_at"
     ],
     "title": "WorkflowRevisionSummary",
+    "type": "object"
+   },
+   "WorkflowRunMetricsResponse": {
+    "description": "GET …/metrics 响应（窗口聚合；数据不足的维度诚实降级为 null）。",
+    "properties": {
+     "failure_reasons": {
+      "items": {
+       "$ref": "#/components/schemas/FailureReasonCount"
+      },
+      "title": "Failure Reasons",
+      "type": "array"
+     },
+     "p50_ms": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "P50 Ms"
+     },
+     "p95_ms": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "P95 Ms"
+     },
+     "reuse_hit_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reuse Hit Rate"
+     },
+     "run_count": {
+      "title": "Run Count",
+      "type": "integer"
+     },
+     "success_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Success Rate"
+     },
+     "window_days": {
+      "title": "Window Days",
+      "type": "integer"
+     },
+     "workflow_id": {
+      "title": "Workflow Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "workflow_id",
+     "run_count",
+     "window_days"
+    ],
+    "title": "WorkflowRunMetricsResponse",
     "type": "object"
    },
    "WorkflowRunRequest": {
@@ -79998,6 +80559,50 @@
     ]
    }
   },
+  "/api/v1/hooks/workflows/{token}": {
+   "post": {
+    "description": "免登录触发（校验顺序 token→签名→时间窗→重放→enabled→治理→触发）。",
+    "operationId": "trigger_workflow_webhook_api_v1_hooks_workflows__token__post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "token",
+      "required": true,
+      "schema": {
+       "title": "Token",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WebhookTriggerResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Trigger Workflow Webhook",
+    "tags": [
+     "Workflow Webhooks",
+     "Workflow Webhooks"
+    ]
+   }
+  },
   "/api/v1/knowledge/document/{document_id}": {
    "delete": {
     "description": "删除指定文档（审计 S41：仅删除属于自己的文档）",
@@ -93189,6 +93794,40 @@
        "title": "Offset",
        "type": "integer"
       }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 100,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Q"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(pending|running|completed|failed|cancelled)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
      }
     ],
     "responses": {
@@ -94452,6 +95091,254 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks": {
+   "get": {
+    "operationId": "list_workflow_hooks_api_v1_projects__project_id__workflows__workflow_id__hooks_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HookListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Workflow Hooks",
+    "tags": [
+     "Workflow Webhooks",
+     "Workflow Webhooks"
+    ]
+   },
+   "post": {
+    "description": "创建钩子；明文 token/secret **只在本次响应**出现（库中只存摘要）。",
+    "operationId": "create_workflow_hook_api_v1_projects__project_id__workflows__workflow_id__hooks_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HookCreateResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Workflow Hook",
+    "tags": [
+     "Workflow Webhooks",
+     "Workflow Webhooks"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id}": {
+   "delete": {
+    "description": "删除钩子（丢失凭证的轮换路径：删了重建）。",
+    "operationId": "delete_workflow_hook_api_v1_projects__project_id__workflows__workflow_id__hooks__hook_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "hook_id",
+      "required": true,
+      "schema": {
+       "title": "Hook Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HookActionResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Workflow Hook",
+    "tags": [
+     "Workflow Webhooks",
+     "Workflow Webhooks"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/metrics": {
+   "get": {
+    "description": "运行指标窗口聚合（run_count/成功率/p50/p95/复用命中率/失败原因）。",
+    "operationId": "get_workflow_run_metrics_api_v1_projects__project_id__workflows__workflow_id__metrics_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "window_days",
+      "required": false,
+      "schema": {
+       "default": 30,
+       "title": "Window Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkflowRunMetricsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Workflow Run Metrics",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/workflows/{workflow_id}/revisions": {
    "get": {
     "description": "List immutable workflow revisions (tenant-scoped).",
@@ -94815,6 +95702,472 @@
     "tags": [
      "Workflow Run Compare",
      "Workflow Run Compare"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules": {
+   "get": {
+    "description": "工作流的调度列表（created_at 倒序）。",
+    "operationId": "list_schedules_api_v1_projects__project_id__workflows__workflow_id__schedules_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScheduleListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Schedules",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   },
+   "post": {
+    "description": "创建定时调度（cron/interval + 时区 + misfire；首算 next_run_at）。",
+    "operationId": "create_schedule_api_v1_projects__project_id__workflows__workflow_id__schedules_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ScheduleCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScheduleMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Schedule",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}": {
+   "delete": {
+    "operationId": "delete_schedule_api_v1_projects__project_id__workflows__workflow_id__schedules__schedule_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "schedule_id",
+      "required": true,
+      "schema": {
+       "title": "Schedule Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScheduleActionResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Schedule",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   },
+   "put": {
+    "description": "编辑调度（expr/kind/tz 变更 → next_run_at 按新语义重算）。",
+    "operationId": "update_schedule_api_v1_projects__project_id__workflows__workflow_id__schedules__schedule_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "schedule_id",
+      "required": true,
+      "schema": {
+       "title": "Schedule Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ScheduleUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScheduleMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Update Schedule",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/pause": {
+   "post": {
+    "description": "暂停：enabled=False，tick 不再认领（next_run_at 冻结）。",
+    "operationId": "pause_schedule_api_v1_projects__project_id__workflows__workflow_id__schedules__schedule_id__pause_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "schedule_id",
+      "required": true,
+      "schema": {
+       "title": "Schedule Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScheduleMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Pause Schedule",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/resume": {
+   "post": {
+    "description": "恢复：enabled=True 且 next_run_at 从现在重算（暂停期不补跑）。",
+    "operationId": "resume_schedule_api_v1_projects__project_id__workflows__workflow_id__schedules__schedule_id__resume_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "schedule_id",
+      "required": true,
+      "schema": {
+       "title": "Schedule Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScheduleMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Resume Schedule",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/run-now": {
+   "post": {
+    "description": "立即运行一次（next_run_at 不动；同步执行与 POST run 同款语义）。",
+    "operationId": "run_schedule_now_api_v1_projects__project_id__workflows__workflow_id__schedules__schedule_id__run_now_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "schedule_id",
+      "required": true,
+      "schema": {
+       "title": "Schedule Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ScheduleMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Run Schedule Now",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
     ]
    }
   },

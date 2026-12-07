@@ -30,6 +30,8 @@
   "loadFailed": "Failed to load workflow",
   "retry": "Retry",
   "run": "Run",
+  "runBlocked": "Template rows cannot run directly: instantiate a draft first",
+  "runBlockedHint": "Instantiation entry: {endpoint}",
   "runSection": "Run inspector",
   "tabWorkflows": "Workflows",
   "compare": {

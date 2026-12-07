@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 from sqlalchemy import (
     Column, Integer, String, Text, DateTime, BigInteger, ForeignKey, Index, JSON,
-    CheckConstraint, UniqueConstraint, Float, func, text
+    CheckConstraint, UniqueConstraint, Float, Boolean, func, text
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -526,12 +526,112 @@ class MapProductVersion(Base):
     )
 
 
+class WorkflowSchedule(Base):
+    """工作流定时调度（ADR-0331）。
+
+    一行 = 一个工作流的「何时运行」声明：cron 表达式或固定间隔 +
+    IANA 时区 + misfire 策略。执行器（``workflow_runtime.schedules.tick``）
+    以 ``(enabled, next_run_at)`` 轮询到期行并以 ``FOR UPDATE SKIP LOCKED``
+    认领（多 worker 下同一到期行只触发一次；SQLite 方言忽略锁子句，
+    可观察的只触发一次语义由「先提交者推进 next_run_at」保证）。
+    触发产物是既有 ``WorkflowRun``（复用 WorkflowEngine，无第二执行器）；
+    ``last_run_id`` 是调度→运行的溯源指针。
+    """
+
+    __tablename__ = "workflow_schedules"
+
+    id = Column(String(255), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id = Column(String(255), nullable=False)
+    workflow_id = Column(String(255), ForeignKey("workflows.id", ondelete="CASCADE"), nullable=False)
+    kind = Column(String(16), nullable=False)
+    #: cron: 5 字段表达式（分 时 日 月 周）；interval: 正整数秒（字符串承载）。
+    expr = Column(String(255), nullable=False)
+    timezone = Column(String(64), nullable=False, default="UTC")
+    misfire = Column(String(16), nullable=False, default="skip")
+    inputs_json = Column(JSON, nullable=True)
+    enabled = Column(Boolean, nullable=False, default=True)
+    next_run_at = Column(DateTime, nullable=True)
+    last_run_at = Column(DateTime, nullable=True)
+    last_run_id = Column(String(255), nullable=True)
+    created_by = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        Index("idx_workflow_schedule_due", "enabled", "next_run_at"),
+        Index("idx_workflow_schedule_workflow", "workflow_id"),
+        CheckConstraint(
+            "kind IN ('cron', 'interval')", name="ck_workflow_schedule_kind",
+        ),
+        CheckConstraint(
+            "misfire IN ('skip', 'run_once')", name="ck_workflow_schedule_misfire",
+        ),
+    )
+
+
+class WorkflowWebhookHook(Base):
+    """工作流 Webhook 钩子（ADR-0331）。
+
+    token/secret 只存 sha256 摘要；明文在创建响应中一次性返回，此后
+    不可再取（丢失即轮换：删钩子重建）。触发入口
+    ``POST /api/v1/hooks/workflows/{token}`` 免登录——签名即凭证。
+    """
+
+    __tablename__ = "workflow_webhook_hooks"
+
+    id = Column(String(255), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id = Column(String(255), nullable=False)
+    workflow_id = Column(String(255), ForeignKey("workflows.id", ondelete="CASCADE"), nullable=False)
+    token_sha256 = Column(String(64), nullable=False)
+    secret_sha256 = Column(String(64), nullable=False)
+    algo = Column(String(32), nullable=False, default="hmac-sha256")
+    enabled = Column(Boolean, nullable=False, default=True)
+    created_by = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        Index("uq_workflow_webhook_hook_token", "token_sha256", unique=True),
+        Index("idx_workflow_webhook_hook_workflow", "workflow_id"),
+    )
+
+
+class WorkflowWebhookDelivery(Base):
+    """Webhook 投递流水（ADR-0331 防重放台账）。
+
+    ``delivery_id`` 唯一约束即防重放锁：先插入后触发，撞约束 = 重放
+    （409），无检查-再插入竞态窗口。
+    """
+
+    __tablename__ = "workflow_webhook_deliveries"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    delivery_id = Column(String(255), nullable=False)
+    hook_id = Column(String(255), ForeignKey("workflow_webhook_hooks.id", ondelete="CASCADE"), nullable=False)
+    received_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    status = Column(String(32), nullable=False, default="accepted")
+    #: 触发产物（WorkflowRun.id）；触发失败时为 NULL，detail 记原因。
+    run_id = Column(String(255), nullable=True)
+    detail = Column(String(255), nullable=True)
+    #: review P1-1：签名摘要（sha256(hook_id + v1 签名)）——与 hook 组成
+    #: 唯一约束，改 delivery id 重放同一签名同样 409（防重放绑定已签名
+    #: 材料，而非仅信任未签名的 header id）。
+    sig_sha256 = Column(String(64), nullable=False, default="")
+
+    __table_args__ = (
+        Index("uq_workflow_webhook_delivery_id", "delivery_id", unique=True),
+        Index("uq_workflow_webhook_delivery_sig", "hook_id", "sig_sha256", unique=True),
+        Index("idx_workflow_webhook_delivery_hook", "hook_id"),
+    )
+
+
 __all__ = [
     "Project",
     "ProjectDataset",
     "Workflow",
     "WorkflowRevision",
     "WorkflowRun",
+    "WorkflowSchedule",
+    "WorkflowWebhookHook",
+    "WorkflowWebhookDelivery",
     "Artifact",
     "ArtifactRevision",
     "ArtifactLineage",

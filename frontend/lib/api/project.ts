@@ -323,6 +323,10 @@ export async function fetchWorkflowRuns(
     signal?: AbortSignal;
     limit?: number;
     offset?: number;
+    /** ADR-0331 对比 peer 扩展：run id 前缀 / workflow 名搜索。 */
+    q?: string;
+    /** ADR-0331 对比 peer 扩展：状态过滤（后端词表校验 422）。 */
+    status?: string;
   },
 ): Promise<Page<WorkflowRunSummary>> {
   const path = `${API}/${encodeURIComponent(projectId)}/runs`;
@@ -333,6 +337,8 @@ export async function fetchWorkflowRuns(
       workflow_id: opts?.workflowId,
       limit: opts?.limit ?? 50,
       offset: opts?.offset ?? 0,
+      ...(opts?.q ? { q: opts.q } : {}),
+      ...(opts?.status ? { status: opts.status } : {}),
     },
     label: 'Workflow runs error',
   });

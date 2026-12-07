@@ -199,6 +199,10 @@ DOMAIN_RULES: dict[str, tuple[str, str] | str] = {
     "uploads": ("gis:read", "gis:write"),
     "version": "public:read",
     "workflow-runtime": ("workflow:read", "workflow:write"),
+    # ADR-0331 workflow webhook 触发面（POST /hooks/workflows/{token} 免
+    # 登录——签名即凭证，语义上是「触发一次工作流运行」→ workflow:write；
+    # auth_user 由依赖判 N，与 spatial-events webhook 同款标注法）。
+    "hooks": ("workflow:read", "workflow:write"),
 }
 
 #: 直接依赖中的用户鉴权函数（qualname 匹配；嵌套依赖不计 —— require_*

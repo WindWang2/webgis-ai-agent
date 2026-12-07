@@ -194,6 +194,16 @@ export function isAbortError(err: unknown): boolean {
   return name === 'AbortError';
 }
 
+/**
+ * ADR-0331：模板行经 POST run 的 typed 409（全局错误信封把 typed detail
+ * 放进 ``data.code``）→ 前端展示「实例化为草稿」提示而非通用拒绝文案。
+ */
+export function isTemplateRequiresInstantiation(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 409) return false;
+  const body = err.body as { data?: { code?: string } } | null | undefined;
+  return body?.data?.code === 'template_requires_instantiation';
+}
+
 export function parseApiErrorDetail(err: unknown, fallback: string): string {
   if (isAbortError(err)) return fallback;
   if (err instanceof ApiError) {

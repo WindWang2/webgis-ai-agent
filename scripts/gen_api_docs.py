@@ -40,11 +40,16 @@ def _load_spec():
 
 
 def _response_model(op: dict) -> str:
-    """200 响应列：$ref → schema 名；无 200 → —；200 无 schema → object。"""
+    """主成功响应列：$ref → schema 名；无 2xx → —；2xx 无 schema → object。
+
+    取全部 2xx 中键最小者（202 端点此前落 "—"——geocompute submit 与
+    ADR-0331 webhook 触发同为 202 契约）。
+    """
     responses = op.get("responses") or {}
-    if "200" not in responses:
+    keys_2xx = sorted(k for k in responses if k.isdigit() and 200 <= int(k) < 300)
+    if not keys_2xx:
         return "—"
-    content = (responses["200"].get("content") or {})
+    content = (responses[keys_2xx[0]].get("content") or {})
     schema = (content.get("application/json") or {}).get("schema")
     if not schema:
         return "object"

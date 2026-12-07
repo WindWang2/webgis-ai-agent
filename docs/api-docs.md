@@ -523,7 +523,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 
 | 方法 | 路径 | 说明 | 响应模型 |
 |---|---|---|---|
-| `POST` | `/api/v1/auth/register` | Register | — |
+| `POST` | `/api/v1/auth/register` | Register | TokenResponse |
 | `POST` | `/api/v1/auth/login` | Login | TokenResponse |
 | `POST` | `/api/v1/auth/refresh` | Refresh | TokenResponse |
 | `POST` | `/api/v1/auth/logout` | Logout | LogoutResponse |
@@ -681,7 +681,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | 方法 | 路径 | 说明 | 响应模型 |
 |---|---|---|---|
 | `GET` | `/api/v1/goal-repair/sessions/{session_id}/preview` | Preview Goal Repair | GoalRepairPreviewResponse |
-| `POST` | `/api/v1/goal-repair/sessions/{session_id}/attempts` | Start Goal Repair | — |
+| `POST` | `/api/v1/goal-repair/sessions/{session_id}/attempts` | Start Goal Repair | GoalRepairAttemptView |
 | `GET` | `/api/v1/goal-repair/attempts/{attempt_id}` | Get Goal Repair Attempt | GoalRepairAttemptView |
 | `POST` | `/api/v1/goal-repair/attempts/{attempt_id}/cancel` | Cancel Goal Repair | GoalRepairAttemptView |
 
@@ -830,7 +830,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/chat/sessions/{session_id}` | Clear Session | ClearSessionResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/clarifications/pending` | Get Pending Clarification | ClarificationEnvelope |
 | `POST` | `/api/v1/chat/sessions/{session_id}/clarifications/answer` | Answer Session Clarification | object |
-| `POST` | `/api/v1/chat/sessions/{session_id}/map-state` | Push Session Map State | — |
+| `POST` | `/api/v1/chat/sessions/{session_id}/map-state` | Push Session Map State | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/map-state` | Get Session Map State | SessionMapStateResponse |
 | `POST` | `/api/v1/chat/sessions/{session_id}/canvas-actions` | Push Session Canvas Actions | CanvasActionsAckResponse |
 | `POST` | `/api/v1/chat/sessions/{session_id}/cartographic-observation` | Push Cartographic Runtime Observation | CartographicObservationResponse |
@@ -984,7 +984,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 
 | 方法 | 路径 | 说明 | 响应模型 |
 |---|---|---|---|
-| `POST` | `/api/v1/chat/sessions/{session_id}/review/proposals` | Create Review Proposal | — |
+| `POST` | `/api/v1/chat/sessions/{session_id}/review/proposals` | Create Review Proposal | ProposalProjectionResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/review/proposals` | List Review Proposals | app__schemas__review_schema__ProposalListResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/review/proposals/{proposal_id}` | Get Review Proposal | ProposalProjectionResponse |
 | `POST` | `/api/v1/chat/sessions/{session_id}/review/proposals/{proposal_id}/submit` | Submit Review Proposal | ProposalProjectionResponse |
@@ -1226,7 +1226,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | 方法 | 路径 | 说明 | 响应模型 |
 |---|---|---|---|
 | `GET` | `/api/v1/templates` | 查询地图制图模板列表 | Page_TemplateView_ |
-| `POST` | `/api/v1/templates` | 另存为新模板 (Save as Template) | — |
+| `POST` | `/api/v1/templates` | 另存为新模板 (Save as Template) | TemplateView |
 | `GET` | `/api/v1/templates/{template_id}` | 获取模板详情 (含 payload) | TemplateView |
 | `DELETE` | `/api/v1/templates/{template_id}` | 删除用户模板 | TemplateDeleteResponse |
 
@@ -1240,7 +1240,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 
 | 方法 | 路径 | 说明 | 响应模型 |
 |---|---|---|---|
-| `POST` | `/api/v1/projects` | Create Project | — |
+| `POST` | `/api/v1/projects` | Create Project | ProjectResponse |
 | `GET` | `/api/v1/projects` | List Projects | Page_ProjectSummary_ |
 | `GET` | `/api/v1/projects/{project_id}` | Get Project | ProjectResponse |
 | `PUT` | `/api/v1/projects/{project_id}` | Update Project | ProjectResponse |
@@ -1261,13 +1261,13 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/runs/{run_id}/rerun` | Rerun From Step | WorkflowRunResponse |
 | `POST` | `/api/v1/projects/{project_id}/runs/{run_id}/promote-artifacts` | Promote Run Artifacts Endpoint | PromoteArtifactsResponse |
 | `GET` | `/api/v1/projects/{project_id}/map-products` | List Map Products | Page_MapProductVersionSummary_ |
-| `POST` | `/api/v1/projects/{project_id}/map-products` | Record Map Product Version | — |
+| `POST` | `/api/v1/projects/{project_id}/map-products` | Record Map Product Version | MapProductVersionResponse |
 | `GET` | `/api/v1/projects/{project_id}/map-products/{version_no}` | Get Map Product Version | MapProductVersionResponse |
 | `GET` | `/api/v1/projects/{project_id}/map-products/{from_version_no}/diff/{to_version_no}` | Diff Map Product Versions | MapProductDiffResponse |
 | `GET` | `/api/v1/projects/{project_id}/map-products/{version_no}/open` | Open Map Product Version | MapProductOpenResponse |
 | `POST` | `/api/v1/projects/{project_id}/map-products/{version_no}/restore` | Restore Map Product Version | MapProductRestoreResponse |
-| `POST` | `/api/v1/projects/{project_id}/map-products/{version_no}/fork` | Fork Map Product Version | — |
-| `POST` | `/api/v1/projects/{project_id}/map-products/merge` | Merge Map Product Versions | — |
+| `POST` | `/api/v1/projects/{project_id}/map-products/{version_no}/fork` | Fork Map Product Version | MapProductVersionResponse |
+| `POST` | `/api/v1/projects/{project_id}/map-products/merge` | Merge Map Product Versions | MapProductVersionResponse |
 | `POST` | `/api/v1/projects/{project_id}/map-products/{version_no}/rerun` | Rerun Map Product Version | MapProductRerunResponse |
 | `POST` | `/api/v1/projects/{project_id}/quality-audit` | Audit Spatial Quality | QualityAuditResponse |
 | `POST` | `/api/v1/projects/{project_id}/repair` | Repair Spatial Dataset | RepairResponse |
@@ -1386,7 +1386,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 |---|---|---|---|
 | `GET` | `/api/v1/data-delivery/capabilities` | Delivery Capabilities | DeliveryCapabilitiesResponse |
 | `POST` | `/api/v1/data-delivery/preview` | Delivery Preview | DeliveryPreview |
-| `POST` | `/api/v1/data-delivery/jobs` | Create Delivery Job | — |
+| `POST` | `/api/v1/data-delivery/jobs` | Create Delivery Job | DeliveryJobCreateResponse |
 | `GET` | `/api/v1/data-delivery/jobs` | List Jobs | array |
 | `GET` | `/api/v1/data-delivery/jobs/{job_id}` | Get Job | DeliveryJobView |
 | `GET` | `/api/v1/data-delivery/jobs/{job_id}/download` | Download Delivery | object |
@@ -1488,7 +1488,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 |---|---|---|---|
 | `POST` | `/api/v1/geocompute/plans/validate` | Validate Execution Plan | PlanValidateResponse |
 | `POST` | `/api/v1/geocompute/plans/execute` | Execute Execution Plan | PlanExecuteResponse |
-| `POST` | `/api/v1/geocompute/plans/runs` | Submit Execution Plan | — |
+| `POST` | `/api/v1/geocompute/plans/runs` | Submit Execution Plan | PlanRunSubmitResponse |
 | `GET` | `/api/v1/geocompute/runs` | List Execution Runs | RunsListResponse |
 | `GET` | `/api/v1/geocompute/cluster/metrics` | Cluster Metrics | ClusterMetricsResponse |
 | `GET` | `/api/v1/geocompute/runs/{run_id}` | Get Execution Run | RunDetailResponse |
@@ -1537,6 +1537,28 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | 方法 | 路径 | 说明 | 响应模型 |
 |---|---|---|---|
 | `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/runs/compare` | Compare Workflow Runs | RunCompareResponse |
+
+### Workflow Schedules
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules` | Create Schedule | ScheduleMutationResponse |
+| `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules` | List Schedules | ScheduleListResponse |
+| `PUT` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}` | Update Schedule | ScheduleMutationResponse |
+| `DELETE` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}` | Delete Schedule | ScheduleActionResponse |
+| `POST` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/pause` | Pause Schedule | ScheduleMutationResponse |
+| `POST` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/resume` | Resume Schedule | ScheduleMutationResponse |
+| `POST` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/run-now` | Run Schedule Now | ScheduleMutationResponse |
+| `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/metrics` | Get Workflow Run Metrics | WorkflowRunMetricsResponse |
+
+### Workflow Webhooks
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks` | Create Workflow Hook | HookCreateResponse |
+| `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks` | List Workflow Hooks | HookListResponse |
+| `DELETE` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id}` | Delete Workflow Hook | HookActionResponse |
+| `POST` | `/api/v1/hooks/workflows/{token}` | Trigger Workflow Webhook | WebhookTriggerResponse |
 
 ### Model Authoring / 模型构建器
 
@@ -1802,7 +1824,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v2/lakehouse/datasets/{dataset_id}/retention/execute` | Execute Lakehouse Dataset Retention | object |
 | `POST` | `/api/v2/geocompute/plans/validate` | Validate Execution Plan | PlanValidateResponse |
 | `POST` | `/api/v2/geocompute/plans/execute` | Execute Execution Plan | PlanExecuteResponse |
-| `POST` | `/api/v2/geocompute/plans/runs` | Submit Execution Plan | — |
+| `POST` | `/api/v2/geocompute/plans/runs` | Submit Execution Plan | PlanRunSubmitResponse |
 | `GET` | `/api/v2/geocompute/runs` | List Execution Runs | RunsListResponse |
 | `GET` | `/api/v2/geocompute/cluster/metrics` | Cluster Metrics | ClusterMetricsResponse |
 | `GET` | `/api/v2/geocompute/runs/{run_id}` | Get Execution Run | RunDetailResponse |
@@ -1851,6 +1873,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：914（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：926（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

@@ -38,6 +38,10 @@ export interface RunInspectorProps {
   comparePeerId: string;
   onComparePeerChange: (id: string) => void;
   onCompare: () => void;
+  /** ADR-0331 peer 扩展：q 搜索 + 继续加载候选 run。 */
+  onPeerSearch?: (q: string) => void;
+  onPeerLoadMore?: () => void;
+  peerHasMore?: boolean;
   lineageByArtifact: Record<string, LineageGraph | 'loading' | 'empty' | 'error'>;
   onLoadLineage: (artifactId: string) => void;
   onBack: () => void;
@@ -67,6 +71,9 @@ export function RunInspector({
   comparePeerId,
   onComparePeerChange,
   onCompare,
+  onPeerSearch,
+  onPeerLoadMore,
+  peerHasMore,
   lineageByArtifact,
   onLoadLineage,
   onBack,
@@ -252,6 +259,9 @@ const t = useT();
         result={compare}
         busy={compareBusy}
         error={compareError}
+        onSearch={onPeerSearch}
+        onLoadMore={onPeerLoadMore}
+        hasMore={peerHasMore}
       />
 
       {/* ADR-0324 WP1：步骤级运行对比（并排两列 + 差异高亮，键盘可达）。

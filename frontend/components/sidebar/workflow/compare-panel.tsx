@@ -14,6 +14,11 @@ export interface ComparePanelProps {
   result: RunComparison | null;
   busy?: boolean;
   error?: string | null;
+  /** ADR-0331 peer 扩展：q 搜索（run id 前缀 / workflow 名）。 */
+  onSearch?: (q: string) => void;
+  /** ADR-0331 peer 扩展：继续加载更多候选 run。 */
+  onLoadMore?: () => void;
+  hasMore?: boolean;
 }
 
 export function ComparePanel({
@@ -25,6 +30,9 @@ export function ComparePanel({
   result,
   busy,
   error,
+  onSearch,
+  onLoadMore,
+  hasMore,
 }: ComparePanelProps) {
 const t = useT();
   const peers = runs.filter((r) => r.id !== selectedRunId);
@@ -36,6 +44,40 @@ const t = useT();
       <h3 id="wf-compare-heading" className="text-[11px] font-semibold uppercase tracking-wide text-[var(--theme-text-muted)]">
         {t('sidebar.wf.compare')}
       </h3>
+      {onSearch && (
+        <form
+          className="flex gap-1.5"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const input = e.currentTarget.elements.namedItem('wf-compare-q') as HTMLInputElement | null;
+            onSearch(input?.value ?? '');
+          }}
+        >
+          <label className="sr-only" htmlFor="wf-compare-q">
+            {t('sidebar.wf.searchRuns')}
+          </label>
+          <input
+            id="wf-compare-q"
+            name="wf-compare-q"
+            type="search"
+            placeholder={t('sidebar.wf.searchRuns')}
+            className="min-w-0 flex-1 rounded border px-2 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-[color:var(--agent-accent)]"
+            style={{
+              backgroundColor: 'var(--theme-bg-input)',
+              borderColor: 'var(--theme-border)',
+              color: 'var(--theme-text-primary)',
+            }}
+          />
+          <button
+            type="submit"
+            className="shrink-0 rounded border px-2 py-1 text-[11px]"
+            style={{ borderColor: 'var(--theme-border)', color: 'var(--theme-text-secondary)' }}
+          >
+            {t('sidebar.wf.searchGo')}
+          </button>
+        </form>
+      )}
       {peers.length === 0 ? (
         <p className="text-[11px] text-[var(--theme-text-muted)]">{t('sidebar.wf.noOtherRuns')}</p>
       ) : (
@@ -71,6 +113,16 @@ const t = useT();
             {busy ? t('sidebar.wf.comparing') : t('sidebar.wf.compare')}
           </button>
         </div>
+      )}
+      {onLoadMore && hasMore && (
+        <button
+          type="button"
+          onClick={onLoadMore}
+          className="w-full rounded border py-1 text-[10px]"
+          style={{ borderColor: 'var(--theme-border)', color: 'var(--theme-text-secondary)' }}
+        >
+          {t('sidebar.wf.loadMorePeers')}
+        </button>
       )}
       {error && <InlineNotice variant="warning">{error}</InlineNotice>}
 

@@ -283,6 +283,37 @@ async def run_workflow(
     if not await asyncio.to_thread(workflow_belongs_to_project, project_id, workflow_id):
         raise HTTPException(status_code=404, detail="Workflow not found")
 
+    # ADR-0331 治理：模板行（created_from_session 哨兵）不得经 POST run
+    # 直接执行——必须先经 instantiate 获得实例化草稿（评审残余统一收口）。
+    # to_thread + 独立会话（#565：async 子树内不做同步 ORM）。
+    def _template_row_worker() -> bool:
+        from sqlalchemy import select as _select
+        from app.core.database import SessionLocal
+        from app.models.project import Workflow as _Workflow
+        from app.services.workflow_runtime.templates import WORKFLOW_TEMPLATE_SENTINEL
+
+        with SessionLocal() as thread_db:
+            row = thread_db.execute(
+                _select(_Workflow).where(
+                    _Workflow.id == workflow_id,
+                    _Workflow.project_id == project_id,
+                )
+            ).scalar_one_or_none()
+            return row is not None and (row.created_from_session or "") == WORKFLOW_TEMPLATE_SENTINEL
+
+    if await asyncio.to_thread(_template_row_worker):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "template_requires_instantiation",
+                "message": "template rows cannot run directly; instantiate a draft first",
+                "instantiate_endpoint": (
+                    f"/api/v1/projects/{project_id}"
+                    f"/workflow-templates/{workflow_id}/instantiate"
+                ),
+            },
+        )
+
     try:
         run = await _run_workflow_engine(
             WorkflowEngine.execute_workflow_run,
@@ -308,6 +339,11 @@ def list_runs(
     workflow_id: Optional[str] = None,
     limit: Optional[int] = Query(None, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    # ADR-0331 对比 peer 扩展：q 搜索（run id 前缀 / workflow 名）+ 状态过滤。
+    q: Optional[str] = Query(None, max_length=100),
+    status: Optional[str] = Query(
+        None, pattern="^(pending|running|completed|failed|cancelled)$"
+    ),
     db: Session = Depends(get_db),
     user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
 ):
@@ -316,7 +352,7 @@ def list_runs(
     rows, total = ProjectService.list_workflow_runs(
         db=db, project_id=project_id, workflow_id=workflow_id,
         user_id=user_id, org_id=org_id,
-        limit=limit, offset=offset,
+        limit=limit, offset=offset, q=q, status=status,
     )
     items = [WorkflowRunSummary.model_validate(r) for r in rows]
     return Page(items=items, total=total, limit=limit, offset=offset,

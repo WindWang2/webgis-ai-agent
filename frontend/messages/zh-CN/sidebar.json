@@ -758,6 +758,9 @@
   "wf": {
     "compare": "对比",
     "noOtherRuns": "没有其他运行可对比",
+    "searchRuns": "搜索运行（ID 前缀或名称）",
+    "searchGo": "搜索",
+    "loadMorePeers": "加载更多候选",
     "compareRun": "对比运行",
     "pickRun": "选择另一次运行…",
     "sameFingerprint": "后端判定运行指纹相同",
