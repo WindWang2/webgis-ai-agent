@@ -130,7 +130,7 @@ jobs:
       - name: Set up Node.js
         # 与 test-frontend job 保持一致：固定 Node 22（ESLint 9 要求
         # node ^18.18 || ^20.9 || >=21.1），并启用 pnpm 缓存。
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -356,7 +356,7 @@ jobs:
           version: 10
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -893,7 +893,7 @@ jobs:
           version: 10
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -1072,7 +1072,7 @@ jobs:
       - name: Set up Node.js
         # Node 20 已被 GitHub Actions 弃用（runner 强制升到 Node 24 运行 action）。
         # 用当前 LTS (22) 保持与本地开发环境兼容。
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: 'pnpm'
