@@ -167,7 +167,7 @@
 - algorithm `platform.crs_transformation`（priority=50）→ tools: reproject_coordinates, transform_coordinates
 
 ## data_fusion_authoring（多源实体融合）
-- status: native；version: 1.0
+- status: planned；version: 1.0
 - output: feature_collection
 - （无 native 算法实现）
 
@@ -998,7 +998,7 @@
 
 ## survey_sampling（概率抽样调查）
 - status: native；version: 1.0
-- input: raster_object, stats_table
+- input: raster_surface, stats_table
 - output: point_feature_set, stats_table
 - algorithm `survey.design_preview`（priority=20；scientific=VALIDATED）→ tools: survey_design_preview
 - algorithm `survey.frame_build`（priority=20；scientific=VALIDATED）→ tools: survey_frame_preview
