@@ -24,6 +24,7 @@ import asyncio
 import logging
 import math
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 if TYPE_CHECKING:
@@ -1106,6 +1107,11 @@ async def session_usage_summary(
                 "host_out_of_band_calls (decision_assist/planner/"
                 "title_generator/intent_slot_extraction/whatif_narrative/"
                 "spatial_reasoning)",
+                # ADR-0335 WP4：legacy 引擎主循环可达（Pi runtime 不可用时
+                # 的 fallback 引擎），主循环每轮模型调用经 host_out_of_band
+                # 通道按 caller=legacy_host_engine_main_loop 入账（执行点
+                # execution_engine 非流式/流式两处），不再 TurnEvidence-only。
+                "host_out_of_band_calls (legacy_host_engine_main_loop)",
                 "pi_extension_out_of_band_usage (vendor appendUsage entries)",
             ],
             "unattributed": [
@@ -1116,7 +1122,6 @@ async def session_usage_summary(
             ],
             "not_included": [
                 "compaction_model_work (reconcile via session_stats)",
-                "legacy_host_engine_main_loop (TurnEvidence log only)",
             ],
         },
     }
@@ -1135,6 +1140,24 @@ async def session_usage_summary(
 # 只回 ``unattributed_calls`` 计数。cost_source 沿闭合四态归并。
 
 _PROJECT_OOB_ROWS_WINDOW = 500
+
+
+def _window_cutoff_utc(now: datetime, window_days: int) -> datetime:
+    """用量窗口 cutoff 的确定性归一（ADR-0335 WP4，P2-9 清偿）。
+
+    ``created_at`` 列为 naive ``DateTime``（仓库既有约定：default 写
+    ``datetime.now(timezone.utc)``，psycopg2 落库即 UTC 墙钟；写侧等价
+    仅在 PG 会话 TZ=UTC 的部署假设下成立——migrations 禁改使其为既有
+    部署前提，TZ≠UTC 会话的写侧同源漂移不在本波可修面，review P2-11
+    如实披露）。此前把
+    **aware** cutoff 直接绑定给该列：psycopg2 发送 timestamptz 参数时按
+    **数据库会话时区** 折算 naive —— 服务器/会话 TZ ≠ UTC 的部署里窗口
+    边界整体漂移 ±TZ。现统一为：aware → 转 UTC → 剥 tzinfo（= UTC 墙钟
+    语义，与列内存储逐一对齐）；naive 输入按 UTC 解释（不按本地时区猜）。
+    """
+    if now.tzinfo is not None:
+        now = now.astimezone(timezone.utc).replace(tzinfo=None)
+    return now - timedelta(days=int(window_days))
 
 
 def _merge_usage_totals(target: Dict[str, int], source: Dict[str, Any]) -> None:
@@ -1181,7 +1204,7 @@ async def project_usage_summary(
     绝不从 DB 反推）。
     """
     import time as _time
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timezone
     from sqlalchemy import func, select
 
     from app.models.db_model import ChatTurnRuntime, ChatUsageRecord, SessionSourcePolicyRow
@@ -1190,7 +1213,7 @@ async def project_usage_summary(
     window_days = max(1, min(int(window_days), 3650))
     if group_by not in ("session", "model", "caller"):
         group_by = "session"
-    cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
+    cutoff = _window_cutoff_utc(datetime.now(timezone.utc), window_days)
     empty_totals = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
 
     notes: Dict[str, Any] = {}

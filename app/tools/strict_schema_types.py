@@ -24,11 +24,16 @@ from typing_extensions import Annotated
 
 #: GeoJSON 三栖输入（``safe_parse`` 合同：JSON 文本字符串/ref 名 | GeoJSON
 #: dict | 要素 dict 列表）。投影：``items`` 逐元素要求 dict，与
-#: ``List[Dict[str, Any]]`` 全元素 dict 语义逐项等价。
+#: ``List[Dict[str, Any]]`` 全元素 dict 语义逐项等价。ADR-0335 WP2：items
+#: 写作**单元素 type 数组** ``["object"]``（JSON Schema 2020-12 §6.1.1 与
+#: 单值 type 语义全等）—— vendor makeStrictJsonSchema 的对象闭合闸是
+#: ``type === "object"`` 字面量全等（constrained-sampling.ts L97），单值
+#: 裸对象会被闭合为只接受 ``{}``（D6/P0），type 数组原样透传（37 个既有
+#: eligible 工具同款先例）。
 GeoJSONArg = Annotated[
     Union[str, Dict[str, Any], List[Dict[str, Any]]],
     WithJsonSchema({"type": ["string", "object", "array"],
-                    "items": {"type": "object"}}),
+                    "items": {"type": ["object"]}}),
 ]
 
 #: 单点位输入：``[lng, lat]`` 坐标数组 | GeoJSON Point/Feature dict（地址
@@ -79,11 +84,12 @@ OptStrListArg = Annotated[
 ]
 
 #: 可选开放对象列表（barrier 点/面等：Dict[str, Any] 开放 dict 等价投影
-#: 为 ``items: {type: object}`` —— JSON Schema 对象默认允许附加属性）。
+#: 为 ``items: {type: ["object"]}`` —— JSON Schema 对象默认允许附加属性；
+#: 单元素 type 数组避开 vendor 裸对象闭合闸，ADR-0335 WP2，见 GeoJSONArg 注）。
 OptBarrierListArg = Annotated[
     Optional[List[Dict[str, Any]]],
     WithJsonSchema({"type": ["array", "null"],
-                    "items": {"type": "object"}}),
+                    "items": {"type": ["object"]}}),
 ]
 
 #: 多边形输入（``search_poi_polygon`` 合同）：GeoJSON（str/dict）| 坐标列表
@@ -113,12 +119,16 @@ LevelsArg = Annotated[
 # 属性 —— 删除该键是语义 no-op（P5 OptBarrierListArg 注释同款背书）。
 # 对 ``Dict[str, X]``（值类型已知）删除 additionalProperties 则会从公告契约
 # 抹掉值类型 = 真「删约束」（C20 禁止）→ 这类保持 typed_non_strict。
-# ⚠️ wire 面警示（ADR-0328 review P0）：开放字典投影（``{"type":"object"}`
-# 无 properties 的单 type 节点）在上游 strict **变换**（vendor
-# makeJsonSchemaNodeStrict 末尾 required=[] + additionalProperties=false）
-# 下会被闭合为只接受 ``{}`` —— 本别名只满足「拒绝谓词 clean」，strict
-# 上送（PI_PROVIDER_STRICT_TOOLS=1）启用前必须对真实后端验证开放字典
-# 参数的语义保持。
+# ⚠️ wire 面警示（ADR-0328 review P0；ADR-0335 WP2 修订）：开放字典投影
+# 的**单值裸对象节点**（``{"type":"object"}`` 无 properties）在上游 strict
+# **变换**（vendor makeJsonSchemaNodeStrict 末尾 required=[] +
+# additionalProperties=false）下会被闭合为只接受 ``{}``。本文件 items 位
+# 已全部改写为**单元素 type 数组** ``{"type":["object"]}``（JSON Schema
+# 语义全等、vendor 对象闸字面量全等不命中 → 原样透传，127 工具由此恢复
+# strict 上送资格）；**根位** ``DictArg``/``OptDictArg`` 仍是单值裸对象
+# （52 工具 optout_transform_unsafe 残留，本波范围外）。strict 上送
+# （PI_PROVIDER_STRICT_TOOLS 缺省启用）对真实后端的 items 位 type 数组
+# 接受度与 37 个既有 eligible 先例同风险类，ADR-0328 单次去 strict 回落兜底。
 
 #: 单点开放对象（payload/manifest/options 型 ``Dict[str, Any]``）。
 DictArg = Annotated[
@@ -135,7 +145,7 @@ OptDictArg = Annotated[
 #: 开放对象列表（``List[Dict[str, Any]]``；Optional 版直接复用 OptBarrierListArg）。
 DictListArg = Annotated[
     List[Dict[str, Any]],
-    WithJsonSchema({"type": "array", "items": {"type": "object"}}),
+    WithJsonSchema({"type": "array", "items": {"type": ["object"]}}),
 ]
 
 #: 可选开放对象列表。
@@ -144,7 +154,7 @@ DictListArg = Annotated[
 #: （JSON 序列化面不可达的形态，运行时 JSON 工具调用无法产生非 str 键）。
 OptDictListArg = Annotated[
     Optional[List[Dict[str, Any]]],
-    WithJsonSchema({"type": ["array", "null"], "items": {"type": "object"}}),
+    WithJsonSchema({"type": ["array", "null"], "items": {"type": ["object"]}}),
 ]
 
 #: 可选整数列表（id/索引序列等）。

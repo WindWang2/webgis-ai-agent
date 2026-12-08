@@ -1,10 +1,10 @@
 {
  "artifacts": {
   "app/extensions/webgis-tools/strict-tool-manifest.json": {
-   "content_fingerprint": "dd527c6d7834c188ada35e7e5f6b7c83011401f94140458a358ca0a8f808b7c4",
+   "content_fingerprint": "cbe91ef7f9224c6c757a9d375dd21fcd7da96f5f7ac4521d41a30246d480656e",
    "generator": "app/services/chat/pi_strict_hygiene.py",
    "generator_version": 1,
-   "input_fingerprint": "30d712452b3320cd58ff9ed03d8037e5482409f59bb2ce24c8a12ee684325c6b",
+   "input_fingerprint": "8719cdb0a7b4897b496df763fb2dd9de905d504c9428d1c8744077f1b31b43fe",
    "inputs": [
     "app/services/chat/pi_strict_hygiene.py",
     "app/services/chat/pi_native_surface.py"

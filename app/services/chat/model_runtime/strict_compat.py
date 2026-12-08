@@ -251,6 +251,43 @@ def _classify_failure(exc: BaseException) -> FailureKind:
 _fallback_ledger: deque = deque(maxlen=64)
 _fallback_totals = {"applied": 0, "exhausted": 0}
 
+# ADR-0308/0335 WP1：non-fallback 400 typed 观测计数（扩展 [strict-observed]
+# 行）。``fallback_signal_precision`` = 分类命中（回落发生）/ 总 400 观测
+# （回落 + 非回落观测）；无数据 → None（pi_doctor 如实 unavailable）。
+_observed_totals = {"total_400": 0, "context_too_large": 0, "other": 0}
+
+
+def record_vendor_strict_observation(reason_code: str) -> None:
+    """扩展 [strict-observed] 行的宿主侧观测计数入口（ADR-0308/0335 WP1）。
+
+    400 命中分类但非 strict 回落语义（``context_too_large`` / ``other``）
+    时只计数、绝不剥除、绝不进回落台账 —— 信号精化后「context-length 型
+    400 不再触发降级」的可见面。
+    """
+    code = str(reason_code or "other")
+    _observed_totals["total_400"] += 1
+    key = code if code in _observed_totals else "other"
+    _observed_totals[key] += 1
+
+
+def fallback_signal_stats() -> dict:
+    """回落信号精度快照（pi_doctor surface 域 ``fallback_signal_precision``）。
+
+    ``{"strict_400_total", "fallback_applied", "precision"}``；无观测 →
+    ``precision=None``（诚实 unavailable，不写假值）。
+    口径披露（review P2-7）：分子 ``fallback_applied`` 为 direct + vendor
+    **跨通道**合计；分母 ``total_400`` 观测仅来自 vendor 通道
+    ``[strict-observed]`` 行（direct 通道 400 不进分母）——跨通道不对称
+    是构造性的（direct 通道无 stderr 观测面），诊断解读时须知。
+    """
+    total = _observed_totals["total_400"] + _fallback_totals["applied"]
+    applied = _fallback_totals["applied"]
+    return {
+        "strict_400_total": total,
+        "fallback_applied": applied,
+        "precision": (applied / total) if total else None,
+    }
+
 
 def strict_fallbacks_observed() -> int:
     """本进程 strict 回落事件数（applied + exhausted；诊断面消费）。"""
@@ -389,9 +426,12 @@ async def call_llm_with_strict_fallback(
 
 
 def reset_strict_compat_for_tests() -> None:
-    """测试隔离：清 manifest 缓存与回落台账（进程内状态不跨用例泄漏）。"""
+    """测试隔离：清 manifest 缓存与回落/观测台账（进程内状态不跨用例泄漏）。"""
     global _manifest_cache
     _manifest_cache = None
     _fallback_ledger.clear()
     _fallback_totals["applied"] = 0
     _fallback_totals["exhausted"] = 0
+    _observed_totals["total_400"] = 0
+    _observed_totals["context_too_large"] = 0
+    _observed_totals["other"] = 0

@@ -169,3 +169,24 @@ feature 门控消费（扩展能力探测 + 宿主能力位），v1.7.0 checkout
   可用性 —— radius TLS 抖动已在矩阵 §4.6 与本波次两次实测）。宿主无缓存时
   如实 skip 并走在线路径（诚实降级，不掩盖）。
 - 哨兵报告落盘：`planning/GOAL-20261204-P5-PI-V180-UPGRADE-USAGE/SENTINEL_V180.md`。
+
+## 5. 前瞻扫描报告：`v1.8.0` → `main`（2026-12-07，ADR-0335 WP8）
+
+复跑命令：`python scripts/pi_upstream_sentinel.py --from v1.8.0 --to main
+--output planning/GOAL-20261207-P5-PI-STRICT-PRECISION-TREE-RESTORE-COVERAGE/SENTINEL_REPORT.md`。
+**pin 与 floor 未动**：gitlink 保持 `867444aa6`（v1.8.0），`PI_MIN_VENDOR_TAG`
+保持 `v1.5.1`（本节为前瞻记录，不构成升级决议 —— 矩阵 §3 第 6 条）。
+
+- **`--to` 快照**：`main` = `ba1fcafef`（`v1.8.0-834-gba1fcafef`，无正式
+  release tag —— 未发布 rev，禁止升 pin）；`coding-agent` 元数据 `1.8.0` →
+  `1.8.0`、`engines.node`/`typescript` 均无漂移。
+- **协议四文档（json/rpc/rpc-commands/rpc-extension-ui）逐字节全零 diff**；
+  `modes/rpc` 零变更 —— 已消费协议面（C1–C26/C33）零漂移。
+- 上游领先 834 commits / 2526 files；宿主关注路径仅两处小变更：
+  `agent-session.ts`（+2/−1）、`extensions/types.ts`（+3/−3），归属待正式
+  release notes 发布后甄别（当前均为未发布候选，本仓不消费未发布 API）。
+- **隔离验证三步全 PASS**：隔离构建（rc=0，bundle ready，缓存播种命中）→
+  `pi_doctor --json`（vendor=WARN 为隔离 checkout tag 漂移的预期披露，其余
+  五域 PASS）→ 两份契约测试（23 passed / 144s）。
+- **四栏裁决草稿**：已消费协议 = 零漂移；新能力 = 待发布后甄别；破坏性 =
+  未触及本仓消费面；项目策略 = **不升 pin、不动 floor**。
