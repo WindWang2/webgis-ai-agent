@@ -1065,19 +1065,28 @@ async def _require_owned_session_qtoken(
                     conv = None
         elif ref:
             # 纯签名 URL（MapLibre 瓦片取数无法附带 token/自定义头）：binding
-            # 取库内存储的 owner_token 摘要（签名侧同源入参）。快速路径
-            # best-effort：读取或验签的任何失败都落入下方活凭证重检
+            # 取库内会话能力主体（匿名 owner_token 或认证 user:id:ver，#2384）。
+            # 快速路径 best-effort：读取或验签的任何失败都落入下方活凭证重检
             # （authoritative，fail-closed），绝不因快速路径故障改变裁决。
             try:
                 from sqlalchemy import select
+                from app.core.signing import capability_principal_for_conversation as _cap_principal
                 result = await db.execute(select(Conversation).where(Conversation.id == session_id))
                 stored = result.scalar_one_or_none()
             except Exception:  # noqa: BLE001 — 同上：快速路径故障 ≠ 授权/拒绝裁决
                 stored = None
-            if stored is not None and verify_signature(
-                terrain_capability_path(session_id, ref, owner_token=stored.owner_token),
-                exp,
-                sig,
+                _cap_principal = None  # type: ignore[assignment]
+            if (
+                stored is not None
+                and _cap_principal is not None
+                and verify_signature(
+                    terrain_capability_path(
+                        session_id, ref,
+                        owner_token=_cap_principal(stored),
+                    ),
+                    exp,
+                    sig,
+                )
             ):
                 conv = stored
         if conv is not None:
@@ -1251,14 +1260,18 @@ async def get_terrain_tilejson(
 
         maxzoom = native_zoom_for_gsd(gsd_m, tuple(bounds))
 
-    from app.core.signing import signed_terrain_query
+    from app.core.signing import (
+        capability_principal_for_conversation,
+        signed_terrain_query,
+    )
     # 用签名 capability 进来的请求不能把 exp 续到原 URL 之后，否则泄露的
     # tiles URL 可以每 10 分钟自我续期。活的用户/owner_token 认证不受此限。
     cap_exp = getattr(getattr(request, "state", None), "terrain_capability_exp", None)
     tiles_url = (f"/api/v1/layers/data/{ref_id}/terrain-tiles/{{z}}/{{x}}/{{y}}.png"
                  + signed_terrain_query(
                      session_id, ref_id,
-                     owner_token=_conv.owner_token, max_exp=cap_exp,
+                     owner_token=capability_principal_for_conversation(_conv),
+                     max_exp=cap_exp,
                  ))
 
     synthetic = bool(receipt_data.get("synthetic")) if isinstance(receipt_data, dict) else False
@@ -1437,9 +1450,13 @@ async def list_terrain_sources(
                 content_sha256=str(payload.get("content_sha256") or ""),
             )
         # Publish a short-lived, ref-bound capability; never embed the owner credential.
-        from app.core.signing import signed_terrain_query
+        from app.core.signing import (
+            capability_principal_for_conversation,
+            signed_terrain_query,
+        )
         _auth_qs = signed_terrain_query(
-            session_id, ref_id, owner_token=_conv.owner_token,
+            session_id, ref_id,
+            owner_token=capability_principal_for_conversation(_conv),
         )
         session_entries.append(SessionTerrainSourceEntry(
             ref_id=ref_id,

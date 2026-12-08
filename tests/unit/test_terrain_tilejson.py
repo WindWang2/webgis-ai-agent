@@ -205,11 +205,14 @@ class TestTileJsonContract:
         assert r3.status_code == 200
         assert r3.headers['ETag'] != etag
         old = parse_qs(urlsplit(r1.json()['tiles'][0]).query)
-        assert signing.verify_signature(signing.terrain_capability_path(SESSION + 'b', ref_id),
-                                        old['exp'][0], old['sig'][0])
+        # #2384: authenticated TileJSON binds user:{id}:ver{n} into the capability.
+        bound = signing.terrain_capability_path(
+            SESSION + 'b', ref_id,
+            owner_token=signing.auth_user_principal(_MOCK_USER['user_id'], 0),
+        )
+        assert signing.verify_signature(bound, old['exp'][0], old['sig'][0])
         clock[0] = int(old['exp'][0]) + 1
-        assert not signing.verify_signature(signing.terrain_capability_path(SESSION + 'b', ref_id),
-                                            old['exp'][0], old['sig'][0])
+        assert not signing.verify_signature(bound, old['exp'][0], old['sig'][0])
 
     async def test_cross_session_404(self, client, env):
         await _seed_conversation(env["db"], SESSION + "c", user_id=_MOCK_USER["user_id"])
