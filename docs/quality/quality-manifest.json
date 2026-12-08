@@ -11476,7 +11476,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "63d9e416555a30a3a82e471e064a103fa9df1b5b35b50c2bd1497fab4a19020f",
+ "fingerprint": "5263a749550d7ec2aadbec2b02806d24a63b578538db4d98f427fe2abdd72eb4",
  "gate": {
   "fields": {
    "capabilities": {
@@ -20689,6 +20689,7 @@
     "tests/integration/test_pi_continuation_journeys.py",
     "tests/unit/feature_edit/test_shared_edit_flow.py",
     "tests/unit/gis_context/test_revalidation_scenarios.py",
+    "tests/unit/test_pi_continuation_restore.py",
     "tests/unit/test_pi_continuation_tools.py"
    ],
    "tier": 2
@@ -26324,7 +26325,8 @@
     "创建"
    ],
    "tests": [
-    "tests/unit/design_specs/test_design_spec_tools.py"
+    "tests/unit/design_specs/test_design_spec_tools.py",
+    "tests/unit/test_strict_tool_manifest.py"
    ],
    "tier": 2
   },

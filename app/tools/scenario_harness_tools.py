@@ -52,7 +52,7 @@ class ScenarioProposeArgs(BaseModel):
     hypothesis: str = Field(
         default="", max_length=200, description="该候选要验证的假设（可空）。"
     )
-    intents: Annotated[List[Dict[str, Any]], WithJsonSchema({"type": "array", "items": {"type": "object"}, "maxItems": 24})] = Field(
+    intents: Annotated[List[Dict[str, Any]], WithJsonSchema({"type": "array", "items": {"type": ["object"]}, "maxItems": 24})] = Field(
         default_factory=list,
         max_length=24,
         description=(
@@ -65,7 +65,7 @@ class ScenarioProposeArgs(BaseModel):
 
 class ScenarioExecuteArgs(BaseModel):
     candidate_id: str = Field(min_length=1, max_length=64, description="候选 id。")
-    intents: Annotated[List[Dict[str, Any]], WithJsonSchema({"type": "array", "items": {"type": "object"}, "maxItems": 24})] = Field(
+    intents: Annotated[List[Dict[str, Any]], WithJsonSchema({"type": "array", "items": {"type": ["object"]}, "maxItems": 24})] = Field(
         default_factory=list,
         max_length=24,
         description="追加干预（空 = 重放候选已声明的全部未应用 delta）。",
