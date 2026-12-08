@@ -22,6 +22,9 @@ const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 const ALLOWED_TAGS = new Set([
   'svg',
   'g',
+  // <a> is kept as a container, but its href is restricted to same-document
+  // fragments (see isSafeUrlAttr) → no external / phishing / javascript links.
+  'a',
   'defs',
   'symbol',
   'use',
@@ -152,8 +155,8 @@ function isSafeFragment(value: string): boolean {
  * - <image href>: #fragment, data:image/(png|jpeg|gif|webp|avif), http(s)://,
  *   root-relative "/…" (basemap tile templates may be same-origin).
  *   Never data:image/svg+xml (nested active content), javascript:, blob:, //.
- * - <use href> / anything else: same-document #fragment only (external <use>
- *   can pull in foreign SVG; <a> is not allowlisted at all → no phishing links).
+ * - <use href> / <a href> / anything else: same-document #fragment only
+ *   (external <use> can pull in foreign SVG; external <a> = phishing links).
  */
 function isSafeUrlAttr(tag: string, value: string): boolean {
   const v = normalizeUrl(value);
@@ -251,7 +254,10 @@ export function sanitizeSvgForInnerHTML(markup: string): string {
     if (!root || root.tagName.toLowerCase() === 'parsererror' || root.querySelector('parsererror')) {
       return EMPTY_SVG;
     }
-    if ((root.localName || root.tagName).toLowerCase() !== 'svg' || !isSvgElement(root)) {
+    // The root may be <svg> or an SVG fragment root such as <g> (symbol
+    // swatches are injected inside an outer <svg>, see #2386). Any other /
+    // disallowed root fails closed.
+    if (!ALLOWED_TAGS.has((root.localName || root.tagName).toLowerCase()) || !isSvgElement(root)) {
       return EMPTY_SVG;
     }
     sanitizeElement(root);

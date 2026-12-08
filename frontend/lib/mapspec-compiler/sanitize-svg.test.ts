@@ -85,12 +85,12 @@ describe('sanitizeSvgForInnerHTML', () => {
     expect(out).toContain('<rect');
   });
 
-  it('#2389 R2: removes <a> anchors entirely (no phishing links) but keeps fragment <use>', () => {
-    const markup = `<svg ${NS} xmlns:xlink="http://www.w3.org/1999/xlink"><a href="https://phish.example/login"><text>click</text></a><use xlink:href="#sym"/></svg>`;
+  it('#2389 R2: strips external/phishing hrefs from <a> but keeps fragment <use>', () => {
+    const markup = `<svg ${NS} xmlns:xlink="http://www.w3.org/1999/xlink"><a href="https://phish.example/login" target="_blank"><text>click</text></a><a xlink:href="//phish.example"/><a href="#local"/><use xlink:href="#sym"/></svg>`;
     const out = sanitizeSvgForInnerHTML(markup);
-    expect(out).not.toContain('<a');
     expect(out).not.toContain('phish.example');
-    expect(out).not.toContain('click');
+    expect(out).not.toContain('target=');
+    expect(out).toContain('href="#local"');
     expect(out).toContain('xlink:href="#sym"');
   });
 
@@ -144,6 +144,14 @@ describe('sanitizeSvgForInnerHTML', () => {
   it('fails closed on malformed or non-SVG roots', () => {
     expect(sanitizeSvgForInnerHTML('<svg><rect></svg>')).toBe(EMPTY);
     expect(sanitizeSvgForInnerHTML('<html xmlns="http://www.w3.org/1999/xhtml"><body/></html>')).toBe(EMPTY);
+    expect(sanitizeSvgForInnerHTML('<script>alert(1)</script>')).toBe(EMPTY);
     expect(sanitizeSvgForInnerHTML('')).toBe(EMPTY);
+  });
+
+  it('keeps an allowed SVG fragment root (<g> swatch) and sanitizes it', () => {
+    const out = sanitizeSvgForInnerHTML('<g class="cartoasset-swatch"><script>alert(1)</script><path d="M 0 0 L 1 1" fill="#000" onload="alert(2)"/></g>');
+    expect(out).toContain('<g class="cartoasset-swatch"');
+    expect(out).toContain('<path d="M 0 0 L 1 1" fill="#000"/>');
+    expect(out).not.toMatch(/script|onload|alert/);
   });
 });
