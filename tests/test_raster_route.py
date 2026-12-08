@@ -179,3 +179,17 @@ def test_cartography_raster_url_carries_no_owner_token():
 
   src = inspect.getsource(cartography_tools)
   assert "?token={session_token}" not in src
+
+@pytest.mark.asyncio
+async def test_get_raster_png_rejects_query_token_when_sunset(client, monkeypatch):
+  """#2388 M1：OWNER_TOKEN_QUERY_REJECT 拒绝 ?token=，头仍可用。"""
+  from app.core.config import settings
+  monkeypatch.setattr(settings, "OWNER_TOKEN_QUERY_REJECT", True)
+  res = await client.get("/api/v1/sessions/owned-session/raster/ndvi_src.png?token=tok-123")
+  assert res.status_code == 401
+  res = await client.get(
+      "/api/v1/sessions/owned-session/raster/ndvi_src.png",
+      headers={"X-Session-Token": "tok-123"},
+  )
+  assert res.status_code == 200
+

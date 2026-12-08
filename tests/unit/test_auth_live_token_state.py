@@ -82,12 +82,28 @@ async def test_get_current_user_uses_db_role(live_db):
 
 
 @pytest.mark.asyncio
-async def test_optional_revoked_becomes_anonymous(live_db):
+async def test_optional_revoked_rejects_by_default(live_db, monkeypatch):
+    """#2388 M3：吊销 JWT + optional 默认 401（不再软降级匿名）。"""
     from app.core.auth import get_current_user_optional
+    from app.core.config import settings
 
+    monkeypatch.setattr(settings, "OPTIONAL_AUTH_REJECT_INVALID_BEARER", True)
     add_user, _ = live_db
     await add_user("u-rev2", ver=3)
-    user = await get_current_user_optional(_creds("u-rev2", ver=0))
+    with pytest.raises(HTTPException) as caught:
+        await get_current_user_optional(_creds("u-rev2", ver=0))
+    assert caught.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_optional_revoked_soft_anon_when_flag_off(live_db, monkeypatch):
+    from app.core.auth import get_current_user_optional
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "OPTIONAL_AUTH_REJECT_INVALID_BEARER", False)
+    add_user, _ = live_db
+    await add_user("u-rev2b", ver=3)
+    user = await get_current_user_optional(_creds("u-rev2b", ver=0))
     assert user["user_id"] == "anonymous"
 
 

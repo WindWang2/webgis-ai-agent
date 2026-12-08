@@ -137,6 +137,20 @@ class Settings(BaseSettings):
     # 保持默认。当前签发路径均写入 type+ver（access TTL 30min）。
     JWT_REJECT_LEGACY_TOKENS: bool = True
 
+    # #2388 M1：raster/terrain ``?token=`` query 日落开关。默认 False = 观测期
+    # （接受并打点）；指标归零后运维置 true，拒绝 query 明文 owner_token，
+    # 仅保留 X-Session-Token 头与 exp/sig 签名 URL。
+    OWNER_TOKEN_QUERY_REJECT: bool = False
+
+    # #2388 M3：optional 认证对「出示了 Bearer 但校验失败」的行为。
+    # True（默认）→ 401（与 with_version 强一致）；False → 旧软降级匿名。
+    OPTIONAL_AUTH_REJECT_INVALID_BEARER: bool = True
+
+    # #2388 M4：静态能力 URL 独立签名密钥。空 = 继续由 JWT_SECRET_KEY 经
+    # HKDF 域分离派生（既有行为）。设置后签发走本密钥；验签同时接受本密钥
+    # 与 JWT 派生密钥（双钥 verify，便于轮换窗口内旧 URL 仍可用）。
+    URL_SIGNING_SECRET: str = ""
+
     # /metrics Bearer 门禁 token（app/main.py 的 _require_metrics_token 消费）。
     # issue #1673（SEC-01）：登记为 Settings 字段以便启动期熵闸校验 ——
     # METRICS_TOKEN=tok123 会让 /metrics 门禁形同虚设。空值 = 端点

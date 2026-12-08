@@ -3,9 +3,9 @@
 签名格式（追加到 URL 查询串）：
     ?exp=<unix ts>&sig=<hex hmac sha256>
 
-签名输入：`{path}|{exp}`，密钥由 JWT_SECRET_KEY 经域分离派生
-（#1221/D-13：静态文件能力 URL 与 JWT 不再共享同一对称密钥命名空间 ——
-任一信道的泄露/轮换不再耦合另一信道；派生确定性，密钥轮换行为不变）。
+签名输入：`{path}|{exp}`。密钥优先取独立 ``URL_SIGNING_SECRET``（#2388 M4）；
+未配置时回退 JWT_SECRET_KEY 经 HKDF 域分离派生（#1221/D-13）。验签接受
+当前签发密钥与 JWT 派生密钥的双钥窗口，便于独立轮换而不立刻废掉已发 URL。
 TTL 默认 1 小时；超过 exp 即视为过期。
 """
 from __future__ import annotations
@@ -21,18 +21,46 @@ _ALG = hashlib.sha256
 _INFO = b"webgis:static-url-signing:v1"
 
 
-def _secret() -> bytes:
-    if not settings.JWT_SECRET_KEY:
-        raise RuntimeError("JWT_SECRET_KEY is required for URL signing")
-    base = settings.JWT_SECRET_KEY.encode("utf-8")
-    # extract-then-expand（单块）：prk = HMAC(base, salt=info)，key = HMAC(prk, info||0x01)
+def _hkdf_from_base(base: bytes) -> bytes:
+    """HKDF-style extract-then-expand（单块）—— JWT 根密钥域分离派生。"""
     prk = hmac.new(_INFO, base, _ALG).digest()
     return hmac.new(prk, _INFO + b"\x01", _ALG).digest()
+
+
+def _jwt_derived_secret() -> bytes:
+    if not settings.JWT_SECRET_KEY:
+        raise RuntimeError("JWT_SECRET_KEY is required for URL signing")
+    return _hkdf_from_base(settings.JWT_SECRET_KEY.encode("utf-8"))
+
+
+def _primary_secret() -> bytes:
+    """签发密钥：独立 URL_SIGNING_SECRET 优先，否则 JWT 派生。"""
+    dedicated = (settings.URL_SIGNING_SECRET or "").strip()
+    if dedicated:
+        return dedicated.encode("utf-8")
+    return _jwt_derived_secret()
+
+
+def _verify_secrets() -> tuple[bytes, ...]:
+    """验签密钥集：当前签发密钥 +（若不同）JWT 派生密钥，去重保序。"""
+    keys: list[bytes] = []
+    seen: set[bytes] = set()
+    for key in (_secret(), _jwt_derived_secret()):
+        if key not in seen:
+            seen.add(key)
+            keys.append(key)
+    return tuple(keys)
+
+
+def _secret() -> bytes:
+    """Back-compat alias for callers/tests that monkeypatch ``_secret``."""
+    return _primary_secret()
 
 
 def make_signature(path: str, exp: int) -> str:
     """生成给定路径 + 过期时间的 HMAC-SHA256 签名（hex）。"""
     msg = f"{path}|{exp}".encode("utf-8")
+    # 走 ``_secret()`` 以便测试 monkeypatch 签发密钥仍生效。
     return hmac.new(_secret(), msg, _ALG).hexdigest()
 
 
@@ -189,8 +217,13 @@ def verify_signature(
     bare = path.split("?", 1)[0]
     if bind_export:
         bare = export_capability_path(bare, principal=principal)
-    expected = make_signature(bare, exp_int)
-    return hmac_equals(expected, sig or "")
+    msg = f"{bare}|{exp_int}".encode("utf-8")
+    presented = sig or ""
+    for key in _verify_secrets():
+        expected = hmac.new(key, msg, _ALG).hexdigest()
+        if hmac_equals(expected, presented):
+            return True
+    return False
 
 
 def terrain_owner_binding(owner_token: object | None) -> str:

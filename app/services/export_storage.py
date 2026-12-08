@@ -20,11 +20,16 @@ EXPORT_OWNERS_MAX = 2048
 
 
 def export_download_url(filename: str, principal: str) -> str:
+    """Issue a signed download URL bound to the *caller-authorized* principal.
+
+    #2388 M2：不再回查 sidecar 再签。调用方已授权的 ``principal`` 直接写入
+    capability binding；sidecar lookup 只留给下载侧 verify 回查属主。避免
+    多 worker / sidecar 尚未可见时签发裸路径 HMAC。
+    """
     path = f"/api/v1/export/download/{filename}"
     if principal.startswith("session:"):
         from app.core.signing import sign_path
-        exp, sig = sign_path(path, ttl_seconds=3600,
-                             principal=export_owner_for_path(path))
+        exp, sig = sign_path(path, ttl_seconds=3600, principal=principal)
         return f"{path}?exp={exp}&sig={sig}"
     return path
 

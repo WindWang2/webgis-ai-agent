@@ -207,8 +207,22 @@ class TestGetCurrentUserOptional:
         assert user["user_id"] == "anonymous"
 
     @pytest.mark.asyncio
-    async def test_invalid_token_returns_anonymous(self):
+    async def test_invalid_token_rejects_when_flag_on(self, monkeypatch):
+        """#2388 M3：默认 OPTIONAL_AUTH_REJECT_INVALID_BEARER → 401。"""
+        from fastapi import HTTPException
         from fastapi.security import HTTPAuthorizationCredentials
+        from app.core.config import settings
+        monkeypatch.setattr(settings, "OPTIONAL_AUTH_REJECT_INVALID_BEARER", True)
+        creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials="bad")
+        with pytest.raises(HTTPException) as ei:
+            await get_current_user_optional(creds)
+        assert ei.value.status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_invalid_token_soft_anon_when_flag_off(self, monkeypatch):
+        from fastapi.security import HTTPAuthorizationCredentials
+        from app.core.config import settings
+        monkeypatch.setattr(settings, "OPTIONAL_AUTH_REJECT_INVALID_BEARER", False)
         creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials="bad")
         user = await get_current_user_optional(creds)
         assert user["user_id"] == "anonymous"
