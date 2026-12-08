@@ -195,6 +195,32 @@ describe('PrintLayoutPanel', () => {
     expect(screen.getByLabelText('title-x')).toHaveValue(30);
   });
 
+  it('sanitizes a malicious preview SVG before innerHTML injection', async () => {
+    const malicious = [
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">',
+      '<script>alert(2)</script>',
+      '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml"><script>alert(3)</script></div></foreignObject>',
+      '<rect width="10" height="10" fill="#fff" onclick="alert(4)"/>',
+      '<a href="javascript:alert(5)"><text x="1" y="1">bad</text></a>',
+      '</svg>',
+    ].join('');
+    mocked(postPreview).mockResolvedValue({ success: true, svg: malicious, plan_source: 'committed' } as never);
+    await renderLoaded();
+    fireEvent.click(screen.getByTestId('print-layout-preview'));
+    await waitFor(() => {
+      expect(screen.getByTestId('print-layout-svg').querySelector('rect')).not.toBeNull();
+    });
+    const injected = screen.getByTestId('print-layout-svg');
+    const html = injected.innerHTML.toLowerCase();
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('foreignobject');
+    expect(html).not.toContain('onload');
+    expect(html).not.toContain('onclick');
+    expect(html).not.toContain('javascript:');
+    expect(html).not.toContain('alert(');
+    expect(injected.querySelector('rect')).toHaveAttribute('fill', '#fff');
+  });
+
   it('debounced propose ignores a response after the draft identity changes', async () => {
     let resolvePropose!: (value: unknown) => void;
     mocked(postPropose).mockImplementationOnce(() => new Promise((resolve) => {

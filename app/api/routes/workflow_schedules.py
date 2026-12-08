@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -23,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import actor_ids, get_current_user
 from app.core.database import get_db
+from app.models.project import WorkflowSchedule
 from app.schemas.workflow_schedule_schema import (
     ScheduleActionResponse,
     ScheduleCreateRequest,
@@ -58,10 +58,10 @@ def _require_schedule(
     project_id: str,
     workflow_id: str,
     schedule_id: str,
-    user: Dict[str, Any],
+    user: dict[str, object],
     *,
     for_write: bool,
-):
+) -> WorkflowSchedule:
     user_id, org_id = actor_ids(user)
     row = SCHED.get_schedule(
         db, project_id, workflow_id, schedule_id,
@@ -69,7 +69,7 @@ def _require_schedule(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Schedule not found")
-    return row, user_id, org_id
+    return row
 
 
 @router.post("/{workflow_id}/schedules", response_model=ScheduleMutationResponse, status_code=201)
@@ -78,8 +78,8 @@ def create_schedule(
     workflow_id: str,
     req: ScheduleCreateRequest,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
-):
+    user: dict[str, object] = Depends(get_current_user),
+) -> ScheduleMutationResponse:
     """创建定时调度（cron/interval + 时区 + misfire；首算 next_run_at）。"""
     user_id, org_id = actor_ids(user)
     try:
@@ -99,8 +99,8 @@ def list_schedules(
     project_id: str,
     workflow_id: str,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
-):
+    user: dict[str, object] = Depends(get_current_user),
+) -> ScheduleListResponse:
     """工作流的调度列表（created_at 倒序）。"""
     user_id, org_id = actor_ids(user)
     try:
@@ -119,10 +119,10 @@ def update_schedule(
     schedule_id: str,
     req: ScheduleUpdateRequest,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
-):
+    user: dict[str, object] = Depends(get_current_user),
+) -> ScheduleMutationResponse:
     """编辑调度（expr/kind/tz 变更 → next_run_at 按新语义重算）。"""
-    row, _, _ = _require_schedule(
+    row = _require_schedule(
         db, project_id, workflow_id, schedule_id, user, for_write=True
     )
     try:
@@ -142,9 +142,9 @@ def delete_schedule(
     workflow_id: str,
     schedule_id: str,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
-):
-    row, _, _ = _require_schedule(
+    user: dict[str, object] = Depends(get_current_user),
+) -> ScheduleActionResponse:
+    row = _require_schedule(
         db, project_id, workflow_id, schedule_id, user, for_write=True
     )
     SCHED.delete_schedule(db, row)
@@ -157,10 +157,10 @@ def pause_schedule(
     workflow_id: str,
     schedule_id: str,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
-):
+    user: dict[str, object] = Depends(get_current_user),
+) -> ScheduleMutationResponse:
     """暂停：enabled=False，tick 不再认领（next_run_at 冻结）。"""
-    row, _, _ = _require_schedule(
+    row = _require_schedule(
         db, project_id, workflow_id, schedule_id, user, for_write=True
     )
     row = SCHED.pause_schedule(db, row)
@@ -173,10 +173,10 @@ def resume_schedule(
     workflow_id: str,
     schedule_id: str,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
-):
+    user: dict[str, object] = Depends(get_current_user),
+) -> ScheduleMutationResponse:
     """恢复：enabled=True 且 next_run_at 从现在重算（暂停期不补跑）。"""
-    row, _, _ = _require_schedule(
+    row = _require_schedule(
         db, project_id, workflow_id, schedule_id, user, for_write=True
     )
     row = SCHED.resume_schedule(db, row)
@@ -189,10 +189,10 @@ def run_schedule_now(
     workflow_id: str,
     schedule_id: str,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
-):
+    user: dict[str, object] = Depends(get_current_user),
+) -> ScheduleMutationResponse:
     """立即运行一次（next_run_at 不动；同步执行与 POST run 同款语义）。"""
-    row, _, _ = _require_schedule(
+    row = _require_schedule(
         db, project_id, workflow_id, schedule_id, user, for_write=True
     )
     result = SCHED.run_now(db, row)
@@ -209,8 +209,8 @@ def get_workflow_run_metrics(
     workflow_id: str,
     window_days: int = 30,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
-):
+    user: dict[str, object] = Depends(get_current_user),
+) -> WorkflowRunMetricsResponse:
     """运行指标窗口聚合（run_count/成功率/p50/p95/复用命中率/失败原因）。"""
     from app.models.project import Workflow
     from app.services.project_service import ProjectService

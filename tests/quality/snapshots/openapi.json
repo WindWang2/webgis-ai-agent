@@ -1379,6 +1379,57 @@
     "title": "AtlasGridPreviewResponse",
     "type": "object"
    },
+   "AtlasIndexMapRequest": {
+    "description": "索引图独立导出请求（ADR-0330 WP4）。",
+    "properties": {
+     "fmt": {
+      "default": "pdf",
+      "pattern": "^(png|svg|pdf)$",
+      "title": "Fmt",
+      "type": "string"
+     }
+    },
+    "title": "AtlasIndexMapRequest",
+    "type": "object"
+   },
+   "AtlasIndexMapResponse": {
+    "properties": {
+     "filename": {
+      "title": "Filename",
+      "type": "string"
+     },
+     "fmt": {
+      "title": "Fmt",
+      "type": "string"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "lineage_recorded": {
+      "default": false,
+      "title": "Lineage Recorded",
+      "type": "boolean"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "job_id",
+     "fmt",
+     "filename",
+     "url"
+    ],
+    "title": "AtlasIndexMapResponse",
+    "type": "object"
+   },
    "AtlasJobDetailResponse": {
     "properties": {
      "artifacts": {
@@ -47298,6 +47349,49 @@
     ]
    }
   },
+  "/api/v1/atlas/jobs/preview-corridor": {
+   "post": {
+    "description": "走廊分幅只读预览（ADR-0330；纯函数毫秒级，无 durable job / 无渲染）。\n\n响应形状与 ``preview-grid`` 同构（前端叠加层直接消费）；逐幅额外携带\n``bearing_deg``（轴线方位角）。与提交同一拒绝词表（形状 400\n``corridor_sheeting_invalid``；非法线 / 过短 / 超预算附建议比例尺由\n``plan_corridor_sheets`` typed 抛出）。无会话数据访问 → 无属主面。",
+    "operationId": "preview_atlas_corridor_api_v1_atlas_jobs_preview_corridor_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasGridPreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasGridPreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Preview Atlas Corridor",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
   "/api/v1/atlas/jobs/preview-grid": {
    "post": {
     "description": "网格分幅只读预览（ADR-0327；纯函数毫秒级，无 durable job / 无渲染）。\n\n与提交同一拒绝词表（``grid_sheeting_invalid`` 形状错误在此层 typed 400；\n跨 180° / 极区 / 超预算附建议比例尺由 ``plan_grid_sheets`` typed 抛出）。\n无会话数据访问 → 无属主面（不挂 verify_session_owner；提交面守卫不变）。",
@@ -47400,6 +47494,81 @@
      }
     ],
     "summary": "Get Atlas Export Job",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/{job_id}/index-map": {
+   "post": {
+    "description": "索引图独立导出（ADR-0330 WP4；PNG/SVG/PDF 经 publication_export 链）。\n\n渲染源 = job 完成时落定的 ``result_summary.index_map_source`` 计划\n快照（稳定历史；含禁用格灰显与走廊方位角）。血缘 ``record_export_lineage``\n进 ``ref:export`` 台账 + ``result_summary.artifacts[\"index_map\"]`` 回填\n（generated_files atlas 适配器成员行投影）。非属主 404；无快照 /\n光栅化失败 typed 409 / 400（``IndexMapExportError`` 码表）。",
+    "operationId": "export_atlas_index_map_api_v1_atlas_jobs__job_id__index_map_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasIndexMapRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasIndexMapResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Export Atlas Index Map",
     "tags": [
      "地图制图",
      "地图制图"
@@ -76579,7 +76748,7 @@
   },
   "/api/v1/files/batch-download": {
    "get": {
-    "description": "整包兑换：HMAC 验签 + 进程内路径复核（无登记 = 已清理/未授权 404）。",
+    "description": "整包兑换：HMAC 验签 + 共享 staging 安全 basename/原子认领复核。",
     "operationId": "download_batch_archive_api_v1_files_batch_download_get",
     "parameters": [
      {

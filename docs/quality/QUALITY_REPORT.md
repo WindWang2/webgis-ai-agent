@@ -6,19 +6,19 @@
 
 ## Capability Coverage（QualityManifest）
 
-- tools 666 · algorithms 273 · capabilities 214 · artifact_types 23 · recipes 166
-- 描述符富化闸：**FAIL**（可执行工具 666）
+- tools 685 · algorithms 274 · capabilities 215 · artifact_types 24 · recipes 166
+- 描述符富化闸：**FAIL**（可执行工具 685）
 
 | finding code | count |
 |---|---|
 | ALGO_HEAVY_NO_VARIANTS | 4 |
-| CAPABILITY_NO_PRODUCER | 1 |
+| ARTIFACT_TYPE_UNTESTED | 1 |
 | TOOL_DESCRIPTOR_INCOMPLETE | 143 |
-| TOOL_UNTESTED | 26 |
+| TOOL_UNTESTED | 27 |
 
 ## Contract Drift
 
-- total 10 · BLOCKER 6 · MAJOR 4 · MINOR 0
+- total 2 · BLOCKER 2 · MAJOR 0 · MINOR 0
 
 ## Certifications
 

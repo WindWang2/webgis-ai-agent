@@ -1,54 +1,12 @@
 {
  "counts": {
-  "BLOCKER": 6,
-  "MAJOR": 4,
+  "BLOCKER": 2,
+  "MAJOR": 0,
   "MINOR": 0,
-  "total": 10
+  "total": 2
  },
- "fingerprint": "08c969226d1030f00fcc64275136bb7f88bdb9e2acc178dc4e727d01905c55c2",
+ "fingerprint": "2e63a667f1ce54ff4c6bef31b5b4817b57acbfe9a4d82ec005fdbfd282dc48d5",
  "issues": [
-  {
-   "checker": "algorithm_contract",
-   "code": "ALGO_ARTIFACT_TYPE_DANGLING",
-   "detail": "artifact type 'event_table' not registered",
-   "severity": "BLOCKER",
-   "subject": "moving_object.region_events"
-  },
-  {
-   "checker": "algorithm_contract",
-   "code": "ALGO_ARTIFACT_TYPE_DANGLING",
-   "detail": "artifact type 'raster_object' not registered",
-   "severity": "BLOCKER",
-   "subject": "survey.frame_build"
-  },
-  {
-   "checker": "algorithm_contract",
-   "code": "ALGO_METHOD_REF_DANGLING",
-   "detail": "method_reference 'luo2009e2sfca' unknown",
-   "severity": "MAJOR",
-   "subject": "network.temporal_accessibility"
-  },
-  {
-   "checker": "algorithm_contract",
-   "code": "ALGO_METHOD_REF_DANGLING",
-   "detail": "method_reference 'delling2009time' unknown",
-   "severity": "MAJOR",
-   "subject": "network.temporal_route"
-  },
-  {
-   "checker": "algorithm_contract",
-   "code": "ALGO_UNCERTAINTY_TERM_UNKNOWN",
-   "detail": "uncertainty_outputs term 'ci95' outside vocabulary",
-   "severity": "MAJOR",
-   "subject": "survey.stratified_estimate"
-  },
-  {
-   "checker": "algorithm_contract",
-   "code": "ALGO_UNCERTAINTY_TERM_UNKNOWN",
-   "detail": "uncertainty_outputs term 'se' outside vocabulary",
-   "severity": "MAJOR",
-   "subject": "survey.stratified_estimate"
-  },
   {
    "checker": "api_frontend",
    "code": "FRONTEND_CALL_NO_BACKEND_ROUTE",
@@ -62,20 +20,6 @@
    "detail": "frontend calls /api/v1/print-layout/author-context** ×1 but no backend route matches",
    "severity": "BLOCKER",
    "subject": "/api/v1/print-layout/author-context**"
-  },
-  {
-   "checker": "capability_contract",
-   "code": "CAP_ARTIFACT_TYPE_DANGLING",
-   "detail": "artifact type 'event_table' not registered",
-   "severity": "BLOCKER",
-   "subject": "region_events"
-  },
-  {
-   "checker": "capability_contract",
-   "code": "CAP_ARTIFACT_TYPE_DANGLING",
-   "detail": "artifact type 'raster_object' not registered",
-   "severity": "BLOCKER",
-   "subject": "survey_sampling"
   }
  ]
 }

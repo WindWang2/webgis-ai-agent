@@ -6,6 +6,8 @@ from fastapi import HTTPException
 
 from app.core.scopes import (
     ENFORCED_WRITE_SCOPES,
+    _is_anonymous_principal,
+    exempt_from_declared_write_scopes,
     has_scope,
     require_scope,
     scopes_for_role,
@@ -31,6 +33,30 @@ def test_viewer_keeps_session_and_read_scopes():
         "geocompute:read",
     ):
         assert scope in viewer
+
+
+def test_f18_mission_workflow_jobs_write_scopes_are_runtime_enforced():
+    """F-18 回归钉：中央强制集必须覆盖三类控制面写 scope。"""
+    assert {"jobs:write", "mission:write", "workflow:write"} <= ENFORCED_WRITE_SCOPES
+
+
+def test_anonymous_principal_detection_normalizes_id_aliases():
+    """``id``/``sub`` 主体不得被误判为匿名 owner 能力 caller。"""
+    assert _is_anonymous_principal({"user_id": "anonymous", "role": "anonymous"})
+    assert _is_anonymous_principal({})
+    assert not _is_anonymous_principal({"id": "user-a", "role": "viewer"})
+    assert not _is_anonymous_principal({"sub": "user-a", "role": "viewer"})
+
+
+def test_public_write_scope_exemption_requires_reason_and_marks_function():
+    with pytest.raises(ValueError):
+        exempt_from_declared_write_scopes("")
+
+    @exempt_from_declared_write_scopes("pure-function test double")
+    def _endpoint():
+        return None
+
+    assert getattr(_endpoint, "__declared_write_scope_exempt__") == "pure-function test double"
 
 
 @pytest.mark.asyncio

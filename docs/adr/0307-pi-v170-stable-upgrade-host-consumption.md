@@ -26,7 +26,7 @@ v1.6.1→v1.7.0 的 diff 规模（781 commits、1400 files、+115317/−23832）
 
 1. **已消费协议零漂移**：协议四文档（json/rpc/rpc-extension-ui/rpc-commands.md）
    逐字节一致；`modes/rpc`、`agent-session-runtime`、`agent-session`、
-   `session-manager`、`core/extensions/types.ts` 源码逐字节零 diff；
+   `session-manager`、vendor Pi 内 `core/extensions/` 的 `types.ts` 源码逐字节零 diff；
    `packages/schema`、`packages/agent` 源码零 diff（仅 CHANGELOG 与版本元数据
    bump）→ C1–C24 语义（agent_settled 终判、abort 批量终态、会话生命周期、
    disposition、发现 merge、嵌套事件、有序停机）全部保持。

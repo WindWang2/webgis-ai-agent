@@ -10,32 +10,32 @@
   },
   "contract_drift": {
    "counts": {
-    "BLOCKER": 6,
-    "MAJOR": 4,
+    "BLOCKER": 2,
+    "MAJOR": 0,
     "MINOR": 0,
-    "total": 10
+    "total": 2
    },
-   "fingerprint": "08c969226d1030f00fcc64275136bb7f88bdb9e2acc178dc4e727d01905c55c2"
+   "fingerprint": "2e63a667f1ce54ff4c6bef31b5b4817b57acbfe9a4d82ec005fdbfd282dc48d5"
   },
   "quality_manifest": {
    "counts": {
-    "algorithms": 273,
-    "artifact_types": 23,
-    "capabilities": 214,
-    "findings": 174,
+    "algorithms": 274,
+    "artifact_types": 24,
+    "capabilities": 215,
+    "findings": 175,
     "recipes": 166,
-    "tools": 666
+    "tools": 685
    },
    "findings_by_code": {
     "ALGO_HEAVY_NO_VARIANTS": 4,
-    "CAPABILITY_NO_PRODUCER": 1,
+    "ARTIFACT_TYPE_UNTESTED": 1,
     "TOOL_DESCRIPTOR_INCOMPLETE": 143,
-    "TOOL_UNTESTED": 26
+    "TOOL_UNTESTED": 27
    },
-   "fingerprint": "4ec951d492e81272851b82fc0c4dbcf47828797d1fac9aaae7c3f4b64d38065f",
+   "fingerprint": "63d9e416555a30a3a82e471e064a103fa9df1b5b35b50c2bd1497fab4a19020f",
    "gate": {
     "pass": false,
-    "total": 666
+    "total": 685
    }
   },
   "scenario_corpus": {

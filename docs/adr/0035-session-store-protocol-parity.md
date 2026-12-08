@@ -6,9 +6,11 @@ Date: 2026-08-02
 
 Accepted
 
+Supersedes: ADR-0025 (carrying forward its 16-method runtime-checkable parity contract; this ADR's additional scope is the unified implementation aliases, active-provider factory, and shared two-backend contract suite).
+
 ## Context
 
-Prior to this decision, `SessionDataManager` (in-memory) and `RedisSessionDataManager` (Redis) relied on duck typing rather than a formal runtime-checkable protocol seam with a unified contract test suite. Subtle behavioral divergences in map state mutations, ref alias resolution, and session metadata structures risked contract drift over time.
+ADR-0025 had already made `SessionStoreProtocol` runtime-checkable and closed the 16-method interface gap. Before this decision, however, the seam still lacked unified implementation names, an active-provider factory, and a shared contract suite exercising both backends as first-class stores. Subtle behavioral divergences in map state mutations, ref alias resolution, and session metadata structures risked contract drift over time.
 
 ## Decisions
 

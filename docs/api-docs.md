@@ -1052,6 +1052,8 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 |---|---|---|---|
 | `POST` | `/api/v1/atlas/jobs` | Submit Atlas Export Job | AtlasSubmitResponse |
 | `POST` | `/api/v1/atlas/jobs/preview-grid` | Preview Atlas Grid | AtlasGridPreviewResponse |
+| `POST` | `/api/v1/atlas/jobs/preview-corridor` | Preview Atlas Corridor | AtlasGridPreviewResponse |
+| `POST` | `/api/v1/atlas/jobs/{job_id}/index-map` | Export Atlas Index Map | AtlasIndexMapResponse |
 | `GET` | `/api/v1/atlas/jobs/{job_id}` | Get Atlas Export Job | AtlasJobDetailResponse |
 
 ### 批量生产
@@ -1873,6 +1875,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：926（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：928（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

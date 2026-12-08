@@ -37,6 +37,7 @@ from app.core.auth import (
     get_owner_token,
     require_admin,
 )
+from app.core.scopes import exempt_from_declared_write_scopes
 from app.services.geocompute import BudgetExceededError, GeoComputeError
 
 logger = logging.getLogger(__name__)
@@ -159,6 +160,9 @@ def _authorize_session_write_sync(
 
 
 @router.post("/plans/validate", response_model=PlanValidateResponse, tags=["GeoCompute / 执行平面"])
+@exempt_from_declared_write_scopes(
+    "stateless pure-CPU plan validation; no catalog/data access or persistence"
+)
 async def validate_execution_plan(
     plan_in: ExecutionPlanIn,
     user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),

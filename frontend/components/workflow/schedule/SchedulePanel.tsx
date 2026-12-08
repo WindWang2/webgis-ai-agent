@@ -21,6 +21,7 @@ import {
   runScheduleNow,
   updateSchedule,
   validateScheduleExpr,
+  type ScheduleExprErrorKey,
   type ScheduleUpsertPatch,
   type ScheduleView,
 } from '@/lib/workflow/schedules';
@@ -112,6 +113,22 @@ export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps
   // 双击可双发（重复 create / 双 run-now）；ref 同步挡住。
   const busyRef = useRef(false);
 
+  // F-06：封闭词表 ↔ 静态键映射（替代 `t(`…cronError.${key}`)` 模板串拼接 ——
+  // 三字面键由 key-completeness 扫描器静态验证 ⊆ catalog；词表在
+  // lib/workflow/schedules 的 ScheduleExprErrorKey 封闭，switch 穷尽性由
+  // TS 收窄保证，双语言真 translator 解析由
+  // test/i18n/workflowschedule-real-translator.test.ts 兜住）。
+  const cronErrorText = useCallback((key: ScheduleExprErrorKey): string => {
+    switch (key) {
+      case 'fiveFields':
+        return t('workflowSchedule.schedule.cronError.fiveFields');
+      case 'fieldRange':
+        return t('workflowSchedule.schedule.cronError.fieldRange');
+      case 'intervalSeconds':
+        return t('workflowSchedule.schedule.cronError.intervalSeconds');
+    }
+  }, [t]);
+
   const reload = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setLoadError(null);
@@ -134,10 +151,9 @@ export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps
 
   const exprError = useMemo(() => {
     if (!form) return null;
-    const kind = form.kind;
-    const key = validateScheduleExpr(kind, form.expr);
-    return key ? t(`workflowSchedule.schedule.cronError.${key}`) : null;
-  }, [form, t]);
+    const key = validateScheduleExpr(form.kind, form.expr);
+    return key ? cronErrorText(key) : null;
+  }, [form, cronErrorText]);
 
   const startCreate = () => {
     setEditingId(null);
@@ -170,12 +186,14 @@ export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps
     busyRef.current = true;
     const exprKey = validateScheduleExpr(form.kind, form.expr);
     if (exprKey) {
-      setFormError(t(`workflowSchedule.schedule.cronError.${exprKey}`));
+      setFormError(cronErrorText(exprKey));
+      busyRef.current = false;
       return;
     }
     const inputs = parseInputs(form.inputs);
     if (!inputs.ok) {
       setFormError(t('workflowSchedule.schedule.inputsInvalid'));
+      busyRef.current = false;
       return;
     }
     setBusy(true);

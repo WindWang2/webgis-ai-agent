@@ -1,6 +1,6 @@
 # ADR-0259-f03：Harness Lifecycle Convergence —— canonical lifecycle 成为生产唯一生命周期语言
 
-状态：Proposed（随 F03 PR 交付）。上位 ADR：0204-harness-kernel-canonical-turn-lifecycle-and-ownership（#1485）、0204-pi-harness-ownership-boundary（#1481）、0180（K9 遗留）。
+状态：Accepted（F03 PR 已交付）。上位 ADR：ADR-0208（canonical turn lifecycle/ownership，#1485）、ADR-0210（Pi harness ownership boundary，#1481）、ADR-0180（K9 遗留）。
 
 ## 背景
 

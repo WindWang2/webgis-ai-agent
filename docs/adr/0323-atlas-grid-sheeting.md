@@ -1,7 +1,7 @@
 # ADR-0323：图集网格分幅（map series grid sheeting）+ 邻接图幅标注 + QA 第 6 门
 
 日期：2026-12-04 · 状态：已实现 · 关联：GOAL-20261204-P2、
-`docs/adr/0317-publication-hillshade-embed-and-atlas-index-page.md`（索引页与
+`docs/adr/0322-publication-hillshade-embed-and-atlas-index-page.md`（索引页与
 `MAX_ATLAS_PAGES` 成员页口径）、ADR-0299（frame product 契约；本决策不改其
 分页语义）、G34（print_layout 作者计划；互斥见 D6）、C14（PublicationIR 单一真相）
 

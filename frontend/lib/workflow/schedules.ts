@@ -65,6 +65,16 @@ export function scheduleFromWire(wire: ScheduleWire): ScheduleView {
 
 /* ── cron 形状校验（纯函数；与后端子集一致）─────────────────────────── */
 
+/**
+ * 校验错误键封闭词表 —— 与 catalog `workflowSchedule.schedule.cronError.*`
+ * 一一对应（F-06）。消费方按封闭词表做静态键映射（switch/字面量），
+ * 不得拼模板串键；词表与 catalog 的对应由
+ * test/i18n/workflowschedule-real-translator.test.ts 双语言真 translator 兜住。
+ */
+export type CronExprErrorKey = 'fiveFields' | 'fieldRange';
+export type IntervalExprErrorKey = 'intervalSeconds';
+export type ScheduleExprErrorKey = CronExprErrorKey | IntervalExprErrorKey;
+
 const CRON_FIELD_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0, 59], // minute
   [0, 23], // hour
@@ -99,9 +109,9 @@ function cronFieldOk(field: string, lo: number, hi: number): boolean {
 }
 
 /**
- * cron 表达式形状校验（5 字段子集）。返回 null = 合法，否则返回错误文案键。
+ * cron 表达式形状校验（5 字段子集）。返回 null = 合法，否则返回封闭词表错误键。
  */
-export function validateCronExpr(expr: string): string | null {
+export function validateCronExpr(expr: string): CronExprErrorKey | null {
   const fields = expr.trim().split(/\s+/);
   if (fields.length !== 5) return 'fiveFields';
   for (let i = 0; i < 5; i += 1) {
@@ -114,13 +124,13 @@ export function validateCronExpr(expr: string): string | null {
 /**
  * interval 表达式校验：正整数秒。返回 null = 合法。
  */
-export function validateIntervalExpr(expr: string): string | null {
+export function validateIntervalExpr(expr: string): IntervalExprErrorKey | null {
   const seconds = Number(expr.trim());
   if (!Number.isInteger(seconds) || seconds < 1) return 'intervalSeconds';
   return null;
 }
 
-export function validateScheduleExpr(kind: 'cron' | 'interval', expr: string): string | null {
+export function validateScheduleExpr(kind: 'cron' | 'interval', expr: string): ScheduleExprErrorKey | null {
   return kind === 'cron' ? validateCronExpr(expr) : validateIntervalExpr(expr);
 }
 

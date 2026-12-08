@@ -1,6 +1,8 @@
 # SessionStoreProtocol 100% Interface Parity across Backends
 
-**Status:** accepted
+**Status:** superseded by ADR-0035 (2026-08-02)
+
+> Supersession note: ADR-0035 carries forward the 16-method runtime-checkable parity contract unchanged and makes it part of the unified implementation/active-provider seam. This file remains as the original narrow decision record.
 
 We guarantee 100% interface parity between `SessionDataManager` (in-memory) and `RedisSessionDataManager` (Redis) behind the `@runtime_checkable` `SessionStoreProtocol` interface (ADR-0018).
 

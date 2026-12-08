@@ -1,7 +1,7 @@
 # ADR 0283 — Publication Constraint Layout & Label Disclosure（出版约束版面与标注披露）
 
 日期：2026-11-06
-状态：Proposed（随 zcode/goal-cartographic-publication-vnext-20261105 交付）
+状态：Accepted（zcode/goal-cartographic-publication-vnext-20261105 已交付）
 前置：ADR-0084（像素布局引擎）、ADR-0238 D5/D8（Layout Solver V2/V3、结构化 golden）、ADR-0118 D1（降级词表后端权威）、ADR-0120 W6（导出标签孪生）、ADR-0156（V4 冲突自愈）、ADR-0157（WYSIWYG 范围/高DPI/出版档）、ADR-0214（组件 ABI）
 
 ## 背景

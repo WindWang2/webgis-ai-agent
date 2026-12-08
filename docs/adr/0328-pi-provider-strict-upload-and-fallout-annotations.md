@@ -1,4 +1,4 @@
-# 0328. Provider 层 strict 真实上送（能力表 + kill-switch + 400 单次回落）与长尾注解第三波
+# ADR-0328 — Provider 层 strict 真实上送（能力表 + kill-switch + 400 单次回落）与长尾注解第三波
 
 **Date:** 2026-12-06
 **Status:** 已实现

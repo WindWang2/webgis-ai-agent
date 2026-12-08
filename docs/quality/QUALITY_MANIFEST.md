@@ -3,16 +3,16 @@
 > 本文件由 `python scripts/gen_quality_manifest.py` 从各 registry 与测试引用索引派生，请勿手改。唯一事实源：ToolRegistry / AlgorithmRegistry / CapabilityRegistry / ArtifactTypeRegistry / RecipeRegistry 与 tests/ 源码本身。
 
 - Manifest 版本：**2**
-- 内容指纹：`4ec951d492e81272…`
+- 内容指纹：`63d9e416555a30a3…`
 
 ## 总览
 
 | section | total | 静态测试引用 | findings |
 |---|---|---|---|
-| tools | 666 | 640 | 169 |
-| algorithms | 273 | 196 | 4 |
-| capabilities | 214 | 141 | 1 |
-| artifact_types | 23 | 23 | 0 |
+| tools | 685 | 658 | 170 |
+| algorithms | 274 | 198 | 4 |
+| capabilities | 215 | 142 | 0 |
+| artifact_types | 24 | 23 | 1 |
 | recipes | 166 | 166（conformance 由 workflow 闸保护） | 0 |
 
 ## 描述符富化闸（ADR-0103，可执行工具）
@@ -25,22 +25,22 @@
 | memory_class | 100% | 95% | PASS（缺 0） |
 | capabilities | 79% | 95% | FAIL（缺 143） |
 
-**gate: FAIL**（`total=666`）
+**gate: FAIL**（`total=685`）
 
 ## 行为化覆盖与 findings 棘轮（Quality V2）
 
-- 工具行为证据：dispatch **314** / mention 326 / none 26（dispatch 覆盖率 47%）
-- findings 棘轮：**FAIL**（dispatch 下限 163，当前 314；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
+- 工具行为证据：dispatch **320** / mention 338 / none 27（dispatch 覆盖率 47%）
+- findings 棘轮：**FAIL**（dispatch 下限 163，当前 320；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
   - 违规：`ALGO_HEAVY_NO_VARIANTS` 当前 4 > 基线 1
-  - 违规：`CAPABILITY_NO_PRODUCER` 当前 1 > 基线 0
+  - 违规：`ARTIFACT_TYPE_UNTESTED` 当前 1 > 基线 0
   - 违规：`TOOL_DESCRIPTOR_INCOMPLETE` 当前 143 > 基线 0
-  - 违规：`TOOL_UNTESTED` 当前 26 > 基线 8
+  - 违规：`TOOL_UNTESTED` 当前 27 > 基线 8
 
 ## Findings（派生线索，非缺陷判定）
 
 > 静态引用 ≠ 行为覆盖。findings 只回答"哪里没有任何测试证据"，修复优先级需结合 02-coverage-risk-map 的风险分级。
 
-### TOOL_UNTESTED（26）
+### TOOL_UNTESTED（27）
 
 - `habitat_suitability_analysis`（medium）— registered tool without any static test reference
 - `modelops_model_history`（medium）— registered tool without any static test reference
@@ -48,6 +48,7 @@
 - `sample_random_points`（medium）— registered tool without any static test reference
 - `sample_stratified_points`（medium）— registered tool without any static test reference
 - `sample_systematic_grid`（medium）— registered tool without any static test reference
+- `support_transform_inspect`（medium）— registered tool without any static test reference
 - `ts_smooth_gapfill`（medium）— registered tool without any static test reference
 - `vector_change_proposal_rebase_preview`（medium）— registered tool without any static test reference
 - `webgis_coordop_cancel`（medium）— registered tool without any static test reference
@@ -127,9 +128,9 @@
 - `vector_feature_edit_history`（low）— missing descriptor fields: capabilities
 - …另有 93 条，见 quality-manifest.json
 
-### CAPABILITY_NO_PRODUCER（1）
+### CAPABILITY_NO_PRODUCER（0）
 
-- `data_fusion_authoring`（high）— native capability without algorithm/tool producer
+（无）
 
 ### CAPABILITY_NO_CONFORMANCE（0）
 
@@ -154,9 +155,9 @@
 
 （无）
 
-### ARTIFACT_TYPE_UNTESTED（0）
+### ARTIFACT_TYPE_UNTESTED（1）
 
-（无）
+- `event_table`（medium）— artifact type without any static test reference
 
 ## 已知边界
 

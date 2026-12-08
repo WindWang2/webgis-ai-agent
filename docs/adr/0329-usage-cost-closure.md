@@ -1,4 +1,4 @@
-# 0329. 用量与成本闭环：宿主侧带外调用入账、Pi/model_runtime 用量合流、cost_source 真实来源
+# ADR-0329 — 用量与成本闭环：宿主侧带外调用入账、Pi/model_runtime 用量合流、cost_source 真实来源
 
 **Date:** 2026-12-06
 **Status:** 已实现

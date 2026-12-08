@@ -12,7 +12,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import logging
+import os
 import threading
 import time
 from collections import defaultdict, deque
@@ -20,9 +22,14 @@ from datetime import datetime, timezone
 from typing import Any, Deque, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, Field, ValidationError
 
+from app.api.bounded_webhook import BoundedWebhookRoute, MAX_WEBHOOK_BYTES
 from app.core.auth import get_current_user, require_admin
+from app.core.scopes import exempt_from_declared_write_scopes
+from app.core.signing import hmac_equals
 from app.services.spatial_events import flags
 from app.services.spatial_events.contracts import (
     EVENT_KINDS,
@@ -32,8 +39,6 @@ from app.services.spatial_events.service import get_spatial_event_service
 from app.utils.sse import sse_event
 
 logger = logging.getLogger(__name__)
-
-from app.api.bounded_webhook import BoundedWebhookRoute
 
 router = APIRouter(prefix="/spatial-events", tags=["Spatial Events"], route_class=BoundedWebhookRoute)
 
@@ -329,6 +334,147 @@ class WebhookBody(BaseModel):
     project_id: Optional[str] = Field(default=None, max_length=64)
 
 
+def _webhook_body_schema_carrier(body: WebhookBody) -> None:
+    """OpenAPI-only schema carrier（永不作为真实路由挂载）。"""
+    return None
+
+
+# FastAPI 只在路由 body/response 字段里收集 Pydantic 组件。webhook 按安全
+# 顺序改为「验签后手工解析」后不再声明 body 参数；这个 documentation-only
+# callback 只负责继续把 WebhookBody 放进 components。openapi_extra 里的
+# ``callbacks: None`` 会在最终文档中抹掉该伪 callback，外部契约形状不变。
+_WEBHOOK_BODY_SCHEMA_ROUTE = APIRoute(
+    "/_schema/spatial-events/webhook-body",
+    _webhook_body_schema_carrier,
+    methods=["POST"],
+)
+_WEBHOOK_OPENAPI_EXTRA = {
+    "callbacks": None,
+    "requestBody": {
+        "content": {
+            "application/json": {
+                "schema": {"$ref": "#/components/schemas/WebhookBody"}
+            }
+        },
+        "required": True,
+    },
+}
+
+_WEBHOOK_ORG_SECRET_PREFIX = "GIS_SPATIAL_EVENT_WEBHOOK_SECRET__ORG_"
+
+
+async def _read_bounded_webhook_body(request: Request) -> bytes:
+    """在任何 JSON/Pydantic 解析前，有界读取 webhook 原始字节。
+
+    Content-Length 只是预检；chunked/缺头或撒谎的长度仍按 receive 流逐块
+    计数。超过 8 KiB 立即 413，不等待完整 body 入内存。
+    """
+    length = request.headers.get("content-length")
+    if length:
+        try:
+            content_length = int(length)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid_content_length") from None
+        if content_length < 0:
+            raise HTTPException(status_code=400, detail="invalid_content_length")
+        if content_length > MAX_WEBHOOK_BYTES:
+            raise HTTPException(status_code=413, detail="webhook_body_too_large")
+
+    cached = getattr(request, "_body", None)
+    if cached is not None:
+        if len(cached) > MAX_WEBHOOK_BYTES:
+            raise HTTPException(status_code=413, detail="webhook_body_too_large")
+        return cached
+
+    total = 0
+    chunks: list[bytes] = []
+    while True:
+        message = await request.receive()
+        mtype = message.get("type")
+        if mtype == "http.disconnect":
+            raise HTTPException(status_code=400, detail="client disconnected")
+        if mtype != "http.request":
+            continue
+        chunk = message.get("body", b"")
+        total += len(chunk)
+        if total > MAX_WEBHOOK_BYTES:
+            raise HTTPException(status_code=413, detail="webhook_body_too_large")
+        if chunk:
+            chunks.append(chunk)
+        if not message.get("more_body"):
+            break
+    return b"".join(chunks)
+
+
+def _configured_webhook_secrets() -> tuple[str, ...]:
+    """返回当前所有可能授权 webhook 的密钥（去重）。
+
+    per-org 密钥名由 org 派生，但 org 本身位于**已签名的** body 内：在验签
+    前不能解析 body 来选取密钥，也不能信任其中声明的 org。因此第一阶段只能
+    用配置全集认证原始字节；解析后再按 body org 精确重绑密钥（见 webhook）。
+    """
+    secrets = {
+        value
+        for key, value in tuple(os.environ.items())
+        if key.startswith(_WEBHOOK_ORG_SECRET_PREFIX) and value
+    }
+    # 部署级密钥只有在配置了唯一 default org 时才可能授权任何请求。
+    deploy_secret = flags.webhook_secret()
+    if deploy_secret and flags.webhook_default_org():
+        secrets.add(deploy_secret)
+    return tuple(sorted(secrets))
+
+
+def _signature_matches_any_configured_secret(
+    raw: bytes, provided: str, secrets: tuple[str, ...]
+) -> bool:
+    if not provided:
+        return False
+    for secret in secrets:
+        expected = hmac.new(secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+        if hmac_equals(provided, expected):
+            return True
+    return False
+
+
+def _parse_webhook_body(raw: bytes) -> WebhookBody:
+    """HMAC 通过后的 JSON → model 两阶段解析。
+
+    显式分开 json/model 让 malformed JSON 保持 FastAPI 的 422 形态，也避免
+    pydantic-core 把非法 UTF-8 的原始 bytes 放进错误对象（响应编码会变 500）。
+    """
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise RequestValidationError(
+            [
+                {
+                    "type": "json_invalid",
+                    "loc": ("body", exc.pos),
+                    "msg": "JSON decode error",
+                    "input": {},
+                    "ctx": {"error": exc.msg},
+                }
+            ],
+            body=exc.doc,
+        ) from exc
+    except (UnicodeDecodeError, RecursionError) as exc:
+        raise HTTPException(
+            status_code=400, detail="There was an error parsing the body"
+        ) from exc
+    try:
+        return WebhookBody.model_validate(parsed)
+    except ValidationError as exc:
+        # FastAPI 自动 body 校验会把 model 错误包在 ``body`` 位置下；
+        # 手工解析后保持同一错误形状，避免客户端把根字段误读成 query 参数。
+        errors = []
+        for error in exc.errors():
+            item = dict(error)
+            item["loc"] = ("body", *tuple(item.get("loc", ())))
+            errors.append(item)
+        raise RequestValidationError(errors, body=parsed) from exc
+
+
 #: 每 org webhook 速率（有界内存；≤256 org）
 # #1711（loop-affinity，同 #1681 族）：模块级 asyncio.Lock 在首次「有竞争」的
 # await 时绑定所在事件循环；同一 ASGI app 若被第二个事件循环驱动，竞争路径直接
@@ -372,9 +518,15 @@ async def _rate_limit(org_id: str) -> bool:
         return True
 
 
-@router.post("/webhook")
+@router.post(
+    "/webhook",
+    callbacks=[_WEBHOOK_BODY_SCHEMA_ROUTE],
+    openapi_extra=_WEBHOOK_OPENAPI_EXTRA,
+)
+@exempt_from_declared_write_scopes(
+    "per-org HMAC-signed machine seam; signature is the credential"
+)
 async def webhook(
-    body: WebhookBody,
     request: Request,
     x_webgis_signature: str = Header(default=""),
 ) -> dict:
@@ -386,6 +538,23 @@ async def webhook(
     持部署密钥的集成方**不能**向其他租户注入事件。HMAC 覆盖整个 body
     （含 org_id 声明），密钥即身份。
     """
+    # 顺序红线（F-19）：先流式读原始字节并执行 8 KiB 帽，再验 HMAC；
+    # 只有签名能对任一已配置 webhook 密钥通过时才进入 JSON/Pydantic 解析。
+    raw = await _read_bounded_webhook_body(request)
+    provided = x_webgis_signature.strip()
+    if provided.startswith("sha256="):
+        provided = provided[len("sha256="):]
+    configured_secrets = _configured_webhook_secrets()
+    if not configured_secrets:
+        raise HTTPException(status_code=503, detail="webhook_disabled_for_org")
+    if not _signature_matches_any_configured_secret(raw, provided, configured_secrets):
+        raise HTTPException(status_code=401, detail="invalid_signature")
+
+    body = _parse_webhook_body(raw)
+
+    # 第一阶段只能证明投递者持有**某个** webhook 密钥；解析出 org 后再做
+    # 精确租户绑定，防止 org A 的密钥向 org B 注入事件。部署级密钥仍只对
+    # default org 有效（语义与旧实现一致）。
     secret = flags.webhook_org_secret(body.org_id)
     if not secret:
         if (
@@ -395,18 +564,10 @@ async def webhook(
             secret = flags.webhook_secret()
     if not secret:
         raise HTTPException(status_code=503, detail="webhook_disabled_for_org")
-    raw = await request.body()
-    if len(raw) > 8192:
-        raise HTTPException(status_code=413, detail="webhook_body_too_large")
-    provided = x_webgis_signature.strip()
-    if provided.startswith("sha256="):
-        provided = provided[len("sha256="):]
     expected = hmac.new(
         secret.encode("utf-8"), raw, hashlib.sha256
     ).hexdigest()
-    from app.core.signing import hmac_equals
-
-    if not (provided and hmac_equals(provided, expected)):
+    if not hmac_equals(provided, expected):
         raise HTTPException(status_code=401, detail="invalid_signature")
     if not await _rate_limit(body.org_id):
         raise HTTPException(status_code=429, detail="webhook_rate_limited")

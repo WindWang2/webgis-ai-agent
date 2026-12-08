@@ -5,7 +5,7 @@
 > cancellable）；行为认证：tests/quality/
 > test_cancellation_resource_certification.py。
 
-- 覆盖：**29/82** 个重计算文件含取消检查点。
+- 覆盖：**30/84** 个重计算文件含取消检查点。
 
 | file | cancellation sites | loop sites（粗计） | status |
 |---|---|---|---|
@@ -24,6 +24,7 @@
 | app/lib/geo_analysis/geometry_ops.py | 2 | 10 | certified |
 | app/lib/geo_analysis/geometry_repair.py | 0 | 3 | no-checkpoints |
 | app/lib/geo_analysis/glcm.py | 0 | 14 | no-checkpoints |
+| app/lib/geo_analysis/gwr.py | 1 | 55 | certified |
 | app/lib/geo_analysis/heatmap_grid.py | 1 | 6 | certified |
 | app/lib/geo_analysis/interpolation.py | 2 | 23 | certified |
 | app/lib/geo_analysis/interpolation_compare.py | 0 | 4 | no-checkpoints |
@@ -57,13 +58,14 @@
 | app/lib/geo_analysis/sar_filter.py | 0 | 6 | no-checkpoints |
 | app/lib/geo_analysis/sar_temporal.py | 0 | 10 | no-checkpoints |
 | app/lib/geo_analysis/sar_v3.py | 0 | 2 | no-checkpoints |
-| app/lib/geo_analysis/spatial_regression.py | 2 | 72 | certified |
+| app/lib/geo_analysis/spatial_regression.py | 1 | 17 | certified |
 | app/lib/geo_analysis/spatial_sampling.py | 2 | 16 | certified |
 | app/lib/geo_analysis/spatial_weights.py | 0 | 5 | no-checkpoints |
 | app/lib/geo_analysis/spatiotemporal_eha.py | 2 | 18 | certified |
 | app/lib/geo_analysis/spectral.py | 0 | 8 | no-checkpoints |
 | app/lib/geo_analysis/statistics.py | 10 | 132 | certified |
 | app/lib/geo_analysis/statistics_v3_diag.py | 0 | 6 | no-checkpoints |
+| app/lib/geo_analysis/support_transform.py | 0 | 50 | no-checkpoints |
 | app/lib/geo_analysis/tasseled_cap.py | 0 | 10 | no-checkpoints |
 | app/lib/geo_analysis/temporal_cube.py | 0 | 2 | no-checkpoints |
 | app/lib/geo_analysis/terrain.py | 12 | 101 | certified |

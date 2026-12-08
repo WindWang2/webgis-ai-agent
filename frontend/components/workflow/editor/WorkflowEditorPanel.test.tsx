@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkflowEditorPanel } from './WorkflowEditorPanel';
@@ -259,7 +259,7 @@ describe('WorkflowEditorPanel', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     fireEvent.change(input, { target: { value: '保存期间键入' } });
     // 服务端返回（宿主 setEditorWorkflow → 新 workflow prop）。
-    resolveSave(true);
+    await act(async () => resolveSave(true));
     rerender(
       <WorkflowEditorPanel
         workflow={makeWorkflow({ version: 2 })}
@@ -273,19 +273,39 @@ describe('WorkflowEditorPanel', () => {
     expect(screen.getByText('v2')).toBeInTheDocument();
   });
 
-  it('⑨ P3-4 画布节点为 role=switch + aria-checked（选中态切换语义）', () => {
+  it('⑨ P3-4 画布节点为 listbox/option + aria-selected（选中态语义）', () => {
     render(
       <WorkflowEditorPanel workflow={makeWorkflow()} onSave={noop} onRun={noop} onBack={noop} />,
     );
     const node = screen.getByTestId('wf-node-step_1');
-    expect(node).toHaveAttribute('role', 'switch');
-    expect(node).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('listbox')).toContainElement(node);
+    expect(node).toHaveAttribute('role', 'option');
+    expect(node).toHaveAttribute('aria-selected', 'false');
     fireEvent.click(node);
-    expect(node).toHaveAttribute('aria-checked', 'true');
+    expect(node).toHaveAttribute('aria-selected', 'true');
+    expect(node).toHaveAttribute('tabindex', '0');
+    expect(screen.getByTestId('wf-node-step_2')).toHaveAttribute('tabindex', '-1');
+    expect(node).toHaveFocus();
+    expect(node).not.toHaveAttribute('aria-checked');
     expect(node).not.toHaveAttribute('aria-pressed');
   });
 
-  it('⑩ P3-5 条件保存：revisions 端点携带 base_revision；409 冲突提示渲染', async () => {
+  it('⑩ listbox 方向键移动最近邻节点的焦点与选中态（roving tabindex）', () => {
+    render(
+      <WorkflowEditorPanel workflow={makeWorkflow()} onSave={noop} onRun={noop} onBack={noop} />,
+    );
+    const node1 = screen.getByTestId('wf-node-step_1');
+    const node2 = screen.getByTestId('wf-node-step_2');
+    node1.focus();
+    fireEvent.keyDown(node1, { key: 'ArrowRight' });
+    expect(node2).toHaveFocus();
+    expect(node2).toHaveAttribute('aria-selected', 'true');
+    expect(node2).toHaveAttribute('tabindex', '0');
+    expect(node1).toHaveAttribute('aria-selected', 'false');
+    expect(node1).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('⑪ P3-5 条件保存：revisions 端点携带 base_revision；409 冲突提示渲染', async () => {
     mockApiFetch.mockResolvedValue({
       id: 'wf_1', project_id: 'proj_1', name: 'x', description: null, version: 2,
       graph_spec: { steps: [] }, inputs_schema: {}, created_from_session: null,
@@ -310,7 +330,7 @@ describe('WorkflowEditorPanel', () => {
     expect(conflict).toHaveTextContent(defaultTranslator('workflowEditor.saveConflict'));
   });
 
-  it('⑪ P3-1 保存进行中（saveBusy）参数输入禁用', () => {
+  it('⑫ P3-1 保存进行中（saveBusy）参数输入禁用', () => {
     render(
       <WorkflowEditorPanel
         workflow={makeWorkflow()}

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 /**
  * E-F-2: API base must use ?? (not ||) so a production build that sets
@@ -17,6 +17,10 @@ describe("API config (E-F-2: ?? not ||)", () => {
     delete process.env[WS_KEY];
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("empty string -> same-origin (empty), NOT the localhost fallback", async () => {
     process.env[KEY] = "";
     const { API_BASE } = await import("./config");
@@ -27,6 +31,23 @@ describe("API config (E-F-2: ?? not ||)", () => {
     delete process.env[KEY];
     const { API_BASE } = await import("./config");
     expect(API_BASE).toBe("http://localhost:8001");
+  });
+
+  it("production + unset -> same-origin empty string, never localhost", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    delete process.env[KEY];
+    const { API_BASE, WS_BASE } = await import("./config");
+    expect(API_BASE).toBe("");
+    expect(API_BASE).not.toContain("localhost");
+    expect(WS_BASE).toBe("");
+    expect(WS_BASE).not.toContain("localhost");
+  });
+
+  it("production + explicitly empty Docker build arg -> same-origin empty string", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    process.env[KEY] = "";
+    const { API_BASE } = await import("./config");
+    expect(API_BASE).toBe("");
   });
 
   it("explicit value is honored", async () => {

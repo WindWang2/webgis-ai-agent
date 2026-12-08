@@ -24,7 +24,10 @@ import asyncio
 import logging
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, TypedDict, Unpack, cast
+
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing_extensions import NotRequired
 
 logger = logging.getLogger(__name__)
 
@@ -447,7 +450,31 @@ async def persist_turn_records(
 _persist_tasks: set[asyncio.Task] = set()
 
 
-def spawn_persist_task(collector: TurnUsageCollector, **kwargs) -> asyncio.Task:
+class PersistTurnKwargs(TypedDict, total=False):
+    """``persist_turn_records`` 可选关键字的确切键面。"""
+
+    runtime_epoch: str
+    catalog_generation: str
+    config_generation: str
+    preference_revision: Optional[int]
+    mode: str
+    requested_model: str
+    thinking_requested: Optional[str]
+    effective_provider: Optional[str]
+    effective_model: Optional[str]
+    thinking_effective: Optional[str]
+    status: str
+    failure_reason: Optional[str]
+    finalize: bool
+    provider_retry_attempts: int
+    route_reason_codes: str
+    last_provider_failure_kind: str
+
+
+def spawn_persist_task(
+    collector: TurnUsageCollector,
+    **kwargs: Unpack[PersistTurnKwargs],
+) -> asyncio.Task:
     """fire-and-forget 落盘（SSE 循环内调用，绝不 await）。"""
     task = asyncio.create_task(persist_turn_records(collector, **kwargs))
     _persist_tasks.add(task)
@@ -488,6 +515,166 @@ _OUT_OF_BAND_WORD_CAP = 64
 
 #: 汇总侧 token 分项聚合的有界窗口（超出部分如实标注 truncated）。
 OUT_OF_BAND_TOKENS_WINDOW = 200
+
+
+class OutOfBandPersistKwargs(TypedDict):
+    """``persist_out_of_band_record`` 的关键字合约。
+
+    前四项是入账所需最小事实；其余键与持久化函数的可选参数一一对应。
+    """
+
+    session_id: str
+    caller: str
+    event_id: str
+    fact: MessageUsageFact
+    status: NotRequired[str]
+    duration_ms: NotRequired[Optional[int]]
+    requested_model: NotRequired[str]
+    unattributed: NotRequired[bool]
+
+
+class CostEntries(TypedDict):
+    """成本来源计数（三闭合桶，完整投影）。"""
+
+    provider: int
+    estimated: int
+    unknown: int
+
+
+class TokenUsageParts(TypedDict):
+    """四分项 token 累加器（total 由 ``_totals_view`` 派生）。"""
+
+    input: int
+    output: int
+    cacheRead: int
+    cacheWrite: int
+
+
+class TokenUsageTotals(TokenUsageParts):
+    """四分项 + total 的对外投影。"""
+
+    total: int
+
+
+class OutOfBandUsageTotals(TypedDict):
+    """带外行有界聚合投影（``out_of_band_usage_totals`` 返回形状）。"""
+
+    available: bool
+    calls: int
+    cost_total_micro_usd: Optional[int]
+    cost_entries: CostEntries
+    tokens: TokenUsageTotals
+    tokens_truncated: bool
+
+
+class PiSideProjection(TypedDict):
+    """Pi 进程内台账投影的既有事实形状（缺席时仅 available=false）。"""
+
+    available: bool
+    totals: NotRequired[dict[str, int]]
+    usage_events_counted: NotRequired[int]
+    cost_total_micro_usd: NotRequired[int]
+    cost_entries: NotRequired[dict[str, int]]
+
+
+class SessionUsageBudget(TypedDict):
+    """预算块：cap/token_cap 恒在；used/remaining 仅在有界 cap 时出现。"""
+
+    cap: Optional[int]
+    token_cap: Optional[int]
+    used: NotRequired[int]
+    remaining: NotRequired[int]
+
+
+class UsageRecordCounts(TypedDict):
+    expected: int
+    written: int
+
+
+class SessionUsageRecentTurn(TypedDict):
+    """最近 turn 明细投影（与 SessionUsageResponse 的加性契约对齐）。"""
+
+    turn_id: str
+    status: str
+    mode: str
+    requested_model: str
+    effective_model: Optional[str]
+    thinking_requested: Optional[str]
+    thinking_effective: Optional[str]
+    response_model: Optional[str]
+    provider_retry_attempts: int
+    route_reason_codes: List[str]
+    last_provider_failure_kind: Optional[str]
+    tokens: TokenUsageTotals
+    cost_total_micro_usd: Optional[int]
+    cost_source: str
+    complete: bool
+    records: UsageRecordCounts
+    created_at: Optional[str]
+
+
+class SessionPiSideSummary(TypedDict):
+    available: bool
+    usage_events_counted: int
+    totals: dict[str, int]
+    cost_total_micro_usd: int
+    cost_entries: dict[str, int]
+
+
+class UsageCoverage(TypedDict):
+    recorded: List[str]
+    unattributed: List[str]
+    not_included: List[str]
+
+
+class SessionUsageSummary(TypedDict):
+    """``session_usage_summary`` 返回的完整顶层形状。"""
+
+    session_id: str
+    totals: TokenUsageTotals
+    turns_recorded: int
+    turns_incomplete: int
+    cost_total_micro_usd: Optional[int]
+    cost_source: str
+    budget: SessionUsageBudget
+    out_of_band: OutOfBandUsageTotals
+    pi_side: SessionPiSideSummary
+    recent_turns: List[SessionUsageRecentTurn]
+    coverage: UsageCoverage
+
+
+class UsageGroupAccumulator(TypedDict):
+    """项目级 groups 的内部累加槽。"""
+
+    calls: int
+    cost: Optional[int]
+    totals: TokenUsageParts
+    labels: set[str]
+
+
+class ProjectUsageGroup(TypedDict):
+    key: str
+    calls: int
+    totals: TokenUsageTotals
+    cost_total_micro_usd: Optional[int]
+    cost_source: str
+
+
+class ProjectUsageSummary(TypedDict):
+    """``project_usage_summary`` 返回的完整顶层形状。"""
+
+    project_id: str
+    window_days: int
+    group_by: str
+    sessions_counted: int
+    calls: int
+    totals: TokenUsageTotals
+    cost_total_micro_usd: Optional[int]
+    cost_source: str
+    groups: List[ProjectUsageGroup]
+    unattributed_calls: int
+    tokens_truncated: bool
+    notes: dict[str, object]
 
 
 def out_of_band_turn_id(
@@ -703,7 +890,9 @@ async def persist_out_of_band_record(
         return False
 
 
-def spawn_out_of_band_persist(**kwargs) -> Optional[asyncio.Task]:
+def spawn_out_of_band_persist(
+    **kwargs: Unpack[OutOfBandPersistKwargs],
+) -> Optional[asyncio.Task]:
     """fire-and-forget 带外入账（调用点内使用，绝不 await/绝不抛）。"""
     try:
         task = asyncio.create_task(persist_out_of_band_record(**kwargs))
@@ -715,13 +904,17 @@ def spawn_out_of_band_persist(**kwargs) -> Optional[asyncio.Task]:
         return None
 
 
-def _pi_side_projection(session_id: str) -> Dict[str, Any]:
+def _pi_side_projection(session_id: str) -> PiSideProjection:
     """Pi 扩展台账有界投影（never-raise；缺席 → available=false）。"""
     try:
         from app.services.chat.pi_usage_ledger import session_usage_projection
 
         proj = session_usage_projection(session_id)
-        return proj if isinstance(proj, dict) else {"available": False}
+        if isinstance(proj, dict):
+            # pi_usage_ledger.snapshot 的键面在本文件顶部显式建模；cast 只
+            # 命名该跨模块契约，不改变/重排任何运行时数据。
+            return cast(PiSideProjection, proj)
+        return {"available": False}
     except Exception:  # noqa: BLE001 — 合流绝不因 Pi 台账缺席而失败
         logger.debug("[usage-ledger] pi usage projection unavailable", exc_info=True)
         return {"available": False}
@@ -835,8 +1028,8 @@ def record_out_of_band_call(
 
 
 async def out_of_band_usage_totals(
-    db, session_id: str, *, window: int = OUT_OF_BAND_TOKENS_WINDOW,
-) -> Dict[str, Any]:
+    db: AsyncSession, session_id: str, *, window: int = OUT_OF_BAND_TOKENS_WINDOW,
+) -> OutOfBandUsageTotals:
     """带外记录的有界聚合（session_usage_summary 合流用）。
 
     成本/计数走列聚合（全量、准确）；token 分项从最近 ``window`` 行的
@@ -847,7 +1040,7 @@ async def out_of_band_usage_totals(
 
     from app.models.db_model import ChatUsageRecord
 
-    empty: Dict[str, Any] = {
+    empty: OutOfBandUsageTotals = {
         "available": False, "calls": 0, "cost_total_micro_usd": None,
         "cost_entries": {"provider": 0, "estimated": 0, "unknown": 0},
         "tokens": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0,
@@ -881,7 +1074,7 @@ async def out_of_band_usage_totals(
                 .group_by(ChatUsageRecord.cost_from_provider)
             )
         ).all()
-        labels: Dict[str, int] = {"provider": 0, "estimated": 0, "unknown": 0}
+        labels: CostEntries = {"provider": 0, "estimated": 0, "unknown": 0}
         for flag, n in label_rows:
             if flag is True:
                 labels["provider"] += int(n)
@@ -921,7 +1114,9 @@ async def out_of_band_usage_totals(
         return empty
 
 
-async def session_usage_summary(db, session_id: str, limit_turns: int = 20) -> Dict[str, Any]:
+async def session_usage_summary(
+    db: AsyncSession, session_id: str, limit_turns: int = 20,
+) -> SessionUsageSummary:
     """会话累计 + 最近 turn 明细（API/工具/预算投影共用口径）。
 
     coverage 如实分层：assistant/tool_result 为主链已采；compaction 与
@@ -1011,7 +1206,7 @@ async def session_usage_summary(db, session_id: str, limit_turns: int = 20) -> D
     )
 
     cap = await effective_session_token_cap(db, session_id)
-    budget: Dict[str, Any] = {"cap": cap, "token_cap": cap}
+    budget: SessionUsageBudget = {"cap": cap, "token_cap": cap}
     if cap is not None:
         budget["used"] = int(totals_row[4] or 0)
         budget["remaining"] = max(0, int(cap) - int(totals_row[4] or 0))
@@ -1132,7 +1327,7 @@ async def session_usage_summary(db, session_id: str, limit_turns: int = 20) -> D
 _PROJECT_OOB_ROWS_WINDOW = 500
 
 
-def _merge_usage_totals(target: Dict[str, int], source: Dict[str, Any]) -> None:
+def _merge_usage_totals(target: TokenUsageParts, source: Mapping[str, object]) -> None:
     """分项合流（键面双词表兼容，review P1-1）：
 
     - 宿主行/账本词汇：``input/output/cacheRead/cacheWrite``；
@@ -1152,20 +1347,24 @@ def _merge_usage_totals(target: Dict[str, int], source: Dict[str, Any]) -> None:
     )
 
 
-def _totals_view(agg: Dict[str, int]) -> Dict[str, int]:
-    view = dict(agg)
-    view["total"] = sum(agg.values())
-    return view
+def _totals_view(agg: TokenUsageParts) -> TokenUsageTotals:
+    return {
+        "input": agg["input"],
+        "output": agg["output"],
+        "cacheRead": agg["cacheRead"],
+        "cacheWrite": agg["cacheWrite"],
+        "total": sum(agg.values()),
+    }
 
 
 async def project_usage_summary(
-    db,
+    db: AsyncSession,
     project_id: str,
     *,
     window_days: int = 30,
     group_by: str = "session",
     oob_window: int = _PROJECT_OOB_ROWS_WINDOW,
-) -> Dict[str, Any]:
+) -> ProjectUsageSummary:
     """项目维度用量聚合（``GET /projects/{id}/usage-summary`` 数据面）。
 
     ``group_by`` ∈ ``session | model | caller``（词表外按 session 处理，
@@ -1186,9 +1385,11 @@ async def project_usage_summary(
     if group_by not in ("session", "model", "caller"):
         group_by = "session"
     cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
-    empty_totals = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+    empty_totals: TokenUsageParts = {
+        "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0,
+    }
 
-    notes: Dict[str, Any] = {}
+    notes: dict[str, object] = {}
     try:
         session_rows = (
             await db.execute(
@@ -1202,24 +1403,26 @@ async def project_usage_summary(
         session_rows = []
     session_ids = sorted({str(s) for s in session_rows if s})
 
-    totals: Dict[str, int] = dict(empty_totals)
+    totals: TokenUsageParts = dict(empty_totals)
     cost_sum: Optional[int] = None
     cost_labels: set = set()
     calls = 0
-    groups_acc: Dict[str, Dict[str, Any]] = {}
+    groups_acc: dict[str, UsageGroupAccumulator] = {}
     tokens_truncated = False
 
-    def _group(key: str) -> Dict[str, Any]:
+    def _group(key: str) -> UsageGroupAccumulator:
         slot = groups_acc.get(key)
         if slot is None:
             slot = {
-                "calls": 0, "cost": None,
-                "totals": dict(empty_totals), "labels": set(),
+                "calls": 0,
+                "cost": None,
+                "totals": dict(empty_totals),
+                "labels": set(),
             }
             groups_acc[key] = slot
         return slot
 
-    def _add_cost(slot: Dict[str, Any], value: Any, label: str) -> None:
+    def _add_cost(slot: UsageGroupAccumulator, value: Optional[int], label: str) -> None:
         if value is not None:
             slot["cost"] = (slot["cost"] or 0) + int(value)
         slot["labels"].add(label)
@@ -1400,7 +1603,7 @@ async def project_usage_summary(
         # 全窗口零成本事实（SUM=NULL ≠ 真实 $0）→ 保持 None（M29 口径）。
         cost_sum = None
 
-    groups = []
+    groups: List[ProjectUsageGroup] = []
     for key in sorted(groups_acc):
         slot = groups_acc[key]
         groups.append({

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user_optional, get_owner_token
 from app.core.database import get_async_db
+from app.core.scopes import exempt_from_declared_write_scopes
 from app.lib.cartography.mapspec_schema import MapSpecSchemaError
 from app.services.auth_history_bridge import verify_session_owner
 from app.services.jobs.store import DurableJobStore, JobNotFound
@@ -429,6 +430,9 @@ async def submit_atlas_export_job(
 
 
 @router.post("/preview-grid", response_model=AtlasGridPreviewResponse)
+@exempt_from_declared_write_scopes(
+    "stateless pure-function grid preview; no session or owned-resource access"
+)
 async def preview_atlas_grid(
     body: AtlasGridPreviewRequest,
 ) -> AtlasGridPreviewResponse:
@@ -473,6 +477,9 @@ async def preview_atlas_grid(
 
 
 @router.post("/preview-corridor", response_model=AtlasGridPreviewResponse)
+@exempt_from_declared_write_scopes(
+    "stateless pure-function corridor preview; no session or owned-resource access"
+)
 async def preview_atlas_corridor(
     body: AtlasGridPreviewRequest,
 ) -> AtlasGridPreviewResponse:

@@ -160,6 +160,18 @@ PUBLIC_MUTATING_ALLOWLIST: dict[tuple[str, str], str] = {
     ("atlas_jobs.py", "preview_atlas_grid"): (
         "stateless pure-CPU grid preview; no owned-resource access"
     ),
+    # ADR-0328 corridor preview is the same closed pure-function family as
+    # preview-grid: caller-supplied corridor/grid inputs only, no session or
+    # owned-resource lookup. Keeping the exception explicit preserves the
+    # scanner's signal for every other mutating atlas route.
+    ("atlas_jobs.py", "preview_atlas_corridor"): (
+        "stateless pure-CPU corridor preview; no owned-resource access"
+    ),
+    # Workflow hook delivery is a machine seam whose HMAC digest/signature is
+    # verified in-body before enqueueing; static Depends scanning cannot see it.
+    ("workflow_hooks.py", "trigger_workflow_webhook"): (
+        "HMAC-signed machine seam; signature verified in-body (401 on mismatch)"
+    ),
     # Pi 交互机器缝：体内做 bridge-secret 常量比较 + 签名 turn token 校验
     # （无效 → 401/403）——静态 Depends 扫描不可见，与 spatial_events.webhook
     # 同范式豁免。

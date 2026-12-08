@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 
 import json
+import threading
 
 import pytest
 
@@ -241,6 +242,57 @@ async def test_publish_requires_explicit_confirm(world, monkeypatch):
     )
     assert status == 400
     assert body["detail"]["reason"] == "confirmation_required"
+
+
+async def test_publish_endpoint_submits_job_off_event_loop_and_returns_it(world, monkeypatch):
+    """F-21：同步 durable-job 提交（DB + broker）不得占住 ASGI 事件循环。"""
+    from app.services.publication.service import create_draft
+
+    async with world["db_factory"]() as db:
+        row = await create_draft(
+            db,
+            session_id=SESSION_A,
+            owner_token=OWNER_TOKEN_A,
+            creator_id=None,
+            org_id=None,
+            meta_params={"title": "后台发布图", "license": "CC0-SIMULATED"},
+            selected_layer_ids=["lyr-schools", "lyr-districts"],
+            field_whitelists={
+                "lyr-schools": ["school_name", "level", "students"],
+                "lyr-districts": ["district_name", "population"],
+            },
+        )
+        draft_id = row.id
+
+    import app.services.jobs.submit as submit_mod
+
+    loop_thread = threading.get_ident()
+    calls = []
+
+    def fake_submit(**kwargs):
+        calls.append({**kwargs, "thread_ident": threading.get_ident()})
+        return {
+            "status": "analysis_task_started",
+            "job_id": "123",
+            "task_id": "celery-publish-123",
+            "idempotent_reuse": False,
+            "message": "publication publish queued",
+        }
+
+    monkeypatch.setattr(submit_mod, "submit_durable_job", fake_submit)
+
+    from tests.unit.publication.author_client import author_request
+
+    status, body = await author_request(
+        world, "POST", f"/api/v1/publications/{draft_id}/publish", json={"confirm": True}
+    )
+    assert status == 200, body
+    assert len(calls) == 1
+    assert calls[0]["thread_ident"] != loop_thread
+    assert calls[0]["params"] == {"publication_id": draft_id}
+    assert body["data"]["publication"]["id"] == draft_id
+    assert body["data"]["job"]["job_id"] == "123"
+    assert body["data"]["job"]["status"] == "analysis_task_started"
 
 
 async def test_publish_blocked_without_license(world):

@@ -492,64 +492,50 @@ const TemplateCard = React.memo(function TemplateCard({
   const handleApplyClick = useCallback(() => onApply(template), [template, onApply]);
 
   return (
-    // jsx-a11y（P2 2026-12-03）：整卡点击补齐键盘等效（Enter/Space，
-    // e.target 守卫保证只响应卡片自身焦点）。
-    // 不能改成真 <button> —— 卡片内含 Apply 按钮（嵌套交互元素非法）；
-    // role=button + Tab 可达是"可选卡片 + 卡内主操作"的最小合规模式。
-    // 已知豁免：role=button 内嵌焦点后代属 ARIA nested-interactive
-    // 反模式（axe best-practice 档，非 wcag2a/2aa；本 lane 不扫抽屉态）。
-    // 更优解（容器非交互 + 覆盖按钮）涉及卡片布局重排，留待后续。
+    // 容器只承载视觉卡片；选择是内含非交互摘要的真实 button，Apply 是其兄弟
+    // button。两个交互控件在 DOM 上互不包含，从结构上消除 nested-interactive。
     <div
-      role="button"
-      tabIndex={0}
-      aria-pressed={selected}
-      // 显式可访问名 = 模板名：否则子按钮文本（应用）会被吸收进卡片名，
-      // 既污染 AT 播报，也让 getByRole(/应用$/) 命中歧义（P2 test:ci 回归）。
-      aria-label={template.name}
-      onClick={handleClick}
-      onKeyDown={(e) => {
-        // 只响应卡片自身为焦点目标（e.target 守卫）：子 Apply 按钮的
-        // Enter/Space 必须走按钮原生激活，不得被卡片吞掉或误触选择。
-        if (e.target !== e.currentTarget) return;
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          handleClick();
-        }
-      }}
-      className="group cursor-pointer rounded-md border p-3 transition-colors"
+      className="group rounded-md border p-3 transition-colors"
       style={{
         borderColor: selected ? 'var(--agent-accent)' : 'var(--border-subtle)',
         background: selected ? 'var(--surface-selected)' : 'var(--surface-raised)',
         boxShadow: selected ? '0 0 0 1px color-mix(in srgb, var(--agent-accent) 35%, transparent)' : undefined,
       }}
     >
-      <div className="flex items-start gap-2">
-        <div
-          className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-md font-mono text-xs text-white/90"
-          style={{ background: swatch }}
-          aria-hidden
-        >
-          {template.kind === 'composite' ? '⧉' : template.kind[0]?.toUpperCase()}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-body font-medium text-ink">{template.name}</div>
-          <div className="mt-0.5 line-clamp-2 text-meta text-ink-muted">{template.description || '—'}</div>
-          <div className="mt-1.5 flex flex-wrap gap-1">
-            {(template.keywords || []).slice(0, 3).map((k) => (
-              <span key={k} className="rounded-sm bg-surface-sunken px-1.5 py-0.5 text-micro text-ink-secondary">
-                {k}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
+      <button
+        type="button"
+        aria-pressed={selected}
+        // 显式可访问名 = 模板名：否则描述/关键词会被吸收进控件名，干扰 AT 播报。
+        aria-label={template.name}
+        onClick={handleClick}
+        className="block w-full cursor-pointer rounded-sm text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-status-accent"
+      >
+        <span className="flex items-start gap-2">
+          <span
+            className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-md font-mono text-xs text-white/90"
+            style={{ background: swatch }}
+            aria-hidden
+          >
+            {template.kind === 'composite' ? '⧉' : template.kind[0]?.toUpperCase()}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-body font-medium text-ink">{template.name}</span>
+            <span className="mt-0.5 line-clamp-2 text-meta text-ink-muted">{template.description || '—'}</span>
+            <span className="mt-1.5 flex flex-wrap gap-1">
+              {(template.keywords || []).slice(0, 3).map((k) => (
+                <span key={k} className="rounded-sm bg-surface-sunken px-1.5 py-0.5 text-micro text-ink-secondary">
+                  {k}
+                </span>
+              ))}
+            </span>
+          </span>
+        </span>
+      </button>
       <div className="mt-2 flex items-center justify-between">
         <span className="font-mono text-micro text-ink-muted">{template.id}</span>
         <button
-          onClick={(e) => {
-            e.stopPropagation();
-            handleApplyClick();
-          }}
+          type="button"
+          onClick={handleApplyClick}
           disabled={applyDisabled}
           aria-busy={applying}
           className="rounded-sm px-2 py-1 text-caption font-medium text-agent-accent transition-opacity hover:opacity-80 disabled:opacity-50"
