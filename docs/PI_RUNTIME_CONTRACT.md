@@ -698,6 +698,12 @@ CONTEXT.md「A future Pi fork/tree restore loads a Checkpoint」的宿主侧
   `reason_code=tree_restore_unsupported`——**typed 披露而非伪造恢复**；
   未来 spawn 携带 session 文件时旗标变更即自动翻转，届时按 ADR-0308 契约
   补宿主恢复入口路由。
+- **宿主 fork 入口 residual（#2390 M1）**：生产侧尚无 fork/clone 路由调用
+  `restore_continuation`。返回体与
+  `continuation_restore_residuals()` / `pi_doctor` 均披露
+  `host_fork_entry.wired=false` + `residual=host_fork_unwired`——**接缝已落
+  ≠ 产品恢复闭环**；不得读成「#2382 已接通恢复」。有安全宿主入口后再接线，
+  不伪造 vendor tree 能力。
 - **所有权纪律**：target 不静默继承 source 的 checkpoint alias
   （`alias_inherited=false` + `alias_note` 披露）——首次 settle 由
   `refresh_after_settle` 以 sequence=1 重建（「恢复不重获既有续作态」，

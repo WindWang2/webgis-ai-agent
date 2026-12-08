@@ -24,6 +24,8 @@ Checks (fail-open = WARN only; fail-closed = FAIL exit code):
                  → FAIL on protocol drift (skipped when --offline)
   6. env         spawn env contract (bridge secret resolvable, entry args
                  flags present in the built vendor)        → WARN
+  7. continuation restore_continuation seam + host_fork_unwired residual
+                 (#2390 M1)                                → PASS with facts
 
 Usage:
   python scripts/pi_doctor.py            # all checks incl. live RPC probe
@@ -916,6 +918,57 @@ def check_env() -> Report:
     return Report("env", PASS, "bridge secret resolvable; entry self-contained")
 
 
+
+# ── 6b. continuation restore residual (#2390 M1) ───────────────────────────
+
+def check_continuation_restore() -> Report:
+    """Disclose that restore_continuation is a service seam without a host fork entry.
+
+    PASS with residual facts (not FAIL): intentional unfinished product wiring.
+    WARN only if the residual probe itself is missing/drifted.
+    """
+    try:
+        from app.services.chat.continuation_checkpoint import (
+            HOST_FORK_UNWIRED,
+            continuation_restore_residuals,
+            restore_continuation,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return Report(
+            "continuation", WARN,
+            f"continuation restore probe unavailable: {exc}",
+            "",
+        )
+    snap = continuation_restore_residuals()
+    if snap.get("host_fork_entry_wired") is True:
+        return Report(
+            "continuation", WARN,
+            "host_fork_entry reports wired=true but doctor still expects residual "
+            "until a production fork route is confirmed",
+            "verify the host fork/clone caller and clear residual deliberately",
+            facts=dict(snap),
+        )
+    if snap.get("host_fork_residual") != HOST_FORK_UNWIRED:
+        return Report(
+            "continuation", WARN,
+            f"unexpected residual {snap.get('host_fork_residual')!r}",
+            "",
+            facts=dict(snap),
+        )
+    if not callable(restore_continuation):
+        return Report(
+            "continuation", FAIL,
+            "restore_continuation missing",
+            "restore app/services/chat/continuation_checkpoint.py",
+        )
+    return Report(
+        "continuation", PASS,
+        "restore_continuation seam present; host fork entry residual="
+        f"{HOST_FORK_UNWIRED} (not product-closed)",
+        facts=dict(snap),
+    )
+
+
 CHECKS = [
     ("vendor", check_vendor),
     ("build", check_build),
@@ -923,6 +976,7 @@ CHECKS = [
     ("surface", check_surface),
     ("rpc", check_rpc),
     ("env", check_env),
+    ("continuation", check_continuation_restore),
 ]
 
 

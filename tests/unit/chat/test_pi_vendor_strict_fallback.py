@@ -125,6 +125,11 @@ def _extension_harness(tmp_path: Path, *, manifest: dict | None = None) -> str:
       const events = JSON.parse(process.env.HARNESS_EVENTS || "[]");
       const outcomes = [];
       for (const ev of events) {{
+        if (ev.type === "sleep") {{
+          await new Promise((r) => setTimeout(r, Number(ev.ms) || 0));
+          outcomes.push({{ strictFlags: null, stderr: [] }});
+          continue;
+        }}
         if (ev.type === "turn") {{ await handlers.before_agent_start({{ systemPrompt: "", prompt: "" }}); }}
         else if (ev.type === "provider") {{ await handlers.after_provider_response({{ status: ev.status, headers: {{}} }}); }}
         else if (ev.type === "message") {{
@@ -138,7 +143,8 @@ def _extension_harness(tmp_path: Path, *, manifest: dict | None = None) -> str:
             .filter((r) => r.name !== "webgis_execute")
             .map((r) => [r.name, Boolean(r.constrainedSampling)])),
           stderr: stderrLines.splice(0).filter((line) =>
-            line.includes("strict-fallback") || line.includes("strict-observed")),
+            line.includes("strict-fallback") || line.includes("strict-observed")
+            || line.includes("strict-retry")),
         }});
       }}
       process.stdout.write(JSON.stringify(outcomes));
@@ -430,3 +436,24 @@ def test_vendor_fallback_record_updates_ledger_and_decision_log(monkeypatch):
     assert events[1].recovery_action == "strict_fallback_exhausted"
     assert events[2].tool_args["strict_fallback"]["reason"] == "context_too_large"
     reset_strict_compat_for_tests()
+
+
+@_requires_node
+def test_suppressed_strict_ttl_retries_after_expiry(tmp_path):
+    """#2390 M5: after TTL, before_agent_start re-registers constrainedSampling."""
+    outcomes = _run_harness(
+        tmp_path,
+        [
+            {"type": "turn"},
+            {"type": "provider", "status": 400},
+            {"type": "message", "errorMessage": _VLLM_STRICT_TEXT},
+            {"type": "sleep", "ms": 1100},
+            {"type": "turn"},
+        ],
+        env_extra={"PI_SUPPRESSED_STRICT_TTL_MS": "1000"},
+    )
+    stripped = outcomes[2]["strictFlags"]
+    assert stripped["strict_tool_a"] is False
+    restored = outcomes[4]["strictFlags"]
+    assert restored["strict_tool_a"] is True, "TTL expiry must restore strict prefer"
+    assert any("strict-retry" in ln for ln in outcomes[4]["stderr"]), outcomes[4]["stderr"]

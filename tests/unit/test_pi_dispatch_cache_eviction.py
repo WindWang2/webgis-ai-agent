@@ -30,11 +30,13 @@ def clean_caches():
     _session_plan_sse_cache.clear()
     _session_executed_sets.clear()
     bridge_mod._active_turn_context = None
+    bridge_mod._dispatch_cache_hard_evictions = 0
     yield
     _dispatch_result_cache.clear()
     _session_plan_sse_cache.clear()
     _session_executed_sets.clear()
     bridge_mod._active_turn_context = None
+    bridge_mod._dispatch_cache_hard_evictions = 0
 
 
 def test_active_turn_dispatch_result_not_evicted_under_load(monkeypatch):
@@ -296,3 +298,44 @@ def test_outer_cleanup_runs_when_table_empty_or_same_turn():
         assert "sess-same-turn" not in _session_executed_sets
     finally:
         bridge_mod._active_turns.pop("sess-same-turn", None)
+
+
+def test_hard_cap_force_evicts_when_all_sessions_active(monkeypatch):
+    """#2390 M3: when every key is active-protected, hard cap still bounds growth."""
+    from app.agent_pi_bridge import dispatch_cache_stats
+
+    soft = 4
+    hard = 6
+    monkeypatch.setattr(bridge_mod, "_DISPATCH_CACHE_MAX", soft)
+    monkeypatch.setattr(bridge_mod, "_DISPATCH_CACHE_HARD_MAX", hard)
+
+    dummy = ToolDispatchResult(
+        status="ok",
+        llm_payload="ok",
+        slim_event={"ok": True},
+        geojson_ref=None,
+        raw_result={"ok": True},
+        error_msg=None,
+    )
+
+    # Mark every session we insert as in-flight so soft eviction cannot pop.
+    for i in range(hard + 3):
+        sid = f"sess-live-{i}"
+        bridge_mod._active_turns[sid] = bridge_mod._ActiveTurnEntry(
+            session_id=sid, turn_id=f"turn-{i}", token=None,
+        )
+        cache_dispatch_result(f"call-{i}", dummy, session_id=sid)
+
+    try:
+        assert len(_dispatch_result_cache) <= hard
+        stats = dispatch_cache_stats()
+        assert stats["dispatch_cache_size"] == len(_dispatch_result_cache)
+        assert stats["dispatch_cache_hard_evictions"] >= 1
+        # Oldest live keys must have been force-evicted under hard cap.
+        assert get_cached_dispatch_result("call-0", session_id="sess-live-0") is None
+        assert get_cached_dispatch_result(
+            f"call-{hard + 2}", session_id=f"sess-live-{hard + 2}"
+        ) is not None
+    finally:
+        for i in range(hard + 3):
+            bridge_mod._active_turns.pop(f"sess-live-{i}", None)

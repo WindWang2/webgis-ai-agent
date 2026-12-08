@@ -103,6 +103,27 @@ async def test_begin_turn_idempotent_on_same_turn(sid):
 
 
 @pytest.mark.asyncio
+async def test_begin_turn_idempotent_when_same_turn_already_terminal(sid):
+    """#2390 M2: completed/failed/… same turn_id must not insert a second row."""
+    rt = get_runtime(sid)
+    await rt.begin_turn("turn-term", host="pi")
+    await rt.end_turn("turn-term", host="pi", status="completed")
+    plan = await load_session_plan(sid)
+    n_records = len(plan.turns)
+    statuses = [t.status for t in plan.turns if t.turn_id == "turn-term"]
+    assert statuses == ["completed"]
+    dup_before = hk_metrics.get_counter("duplicate_turn_prevented|host=pi")
+    await rt.begin_turn("turn-term", host="pi", message="replay after settle")
+    plan = await load_session_plan(sid)
+    assert len(plan.turns) == n_records
+    statuses = [t.status for t in plan.turns if t.turn_id == "turn-term"]
+    assert statuses == ["completed"]
+    assert hk_metrics.get_counter("duplicate_turn_prevented|host=pi") == dup_before + 1
+    kinds = [d.kind for d in plan.decisions]
+    assert "duplicate_turn" in kinds
+
+
+@pytest.mark.asyncio
 async def test_unsettled_turn_marked_interrupted_on_next_begin(sid):
     """Pi restart / crash: previous running turn → interrupted + resume note."""
     rt = get_runtime(sid)
