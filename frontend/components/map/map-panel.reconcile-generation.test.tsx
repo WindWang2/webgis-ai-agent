@@ -2,6 +2,15 @@
  * vi.mock 工厂被 vitest hoist 到顶层 import 之上，引用模块级变量会 TDZ 报错，
  * 只能在工厂内 require（vitest 官方模式）；仅本测试文件适用。 */
 /**
+ * MERGE GATE (#2389 F-FE-R5): generation-safety invariants for the
+ * cartography / MapSpec observe→repair and reconcile paths. Runs in the
+ * required frontend vitest job (`pnpm run test:ci`). Do not skip, quarantine
+ * or delete these cases to get a PR green — a failure here means a stale
+ * response can overwrite newer map state. New observation→repair paths must
+ * carry a generation/epoch check or AbortSignal and add a case here.
+ */
+
+/**
  * P2：reconcile 完成回调的代次守卫。
  *
  * mapKey 重建（WebGL 重试）会 dispose 旧 runtime 并为新地图实例新建；

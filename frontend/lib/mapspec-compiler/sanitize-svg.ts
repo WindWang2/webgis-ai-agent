@@ -1,82 +1,262 @@
 /**
  * Defense-in-depth sanitizer for compiled SVG markup before it is injected
- * via dangerouslySetInnerHTML (flow product preview, etc.).
+ * via dangerouslySetInnerHTML (flow product preview, print-layout preview).
  *
- * The MapSpec compiler already escapes attribute values; this pass strips
- * leftover executable tags and event-handler attributes if a payload still
- * makes it through.
+ * The MapSpec compiler already escapes attribute values; this pass is the
+ * last gate before injection and is therefore an ALLOWLIST (#2389 F-FE-R2):
+ * only known-safe SVG elements and attributes survive, everything else
+ * (script/foreignObject/iframe/style/animate/set/handler/a, event handlers,
+ * unknown namespaced attributes, …) is removed. Without a DOMParser (SSR)
+ * the input cannot be parsed structurally, so the sanitizer fails closed to
+ * an empty SVG instead of falling back to regex stripping.
  */
-const BLOCKED_TAGS = new Set([
-  'script',
-  'foreignobject',
-  'iframe',
-  'object',
-  'embed',
-  'link',
-  'meta',
-  'base',
+
+const EMPTY_SVG = '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const XLINK_NS = 'http://www.w3.org/1999/xlink';
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+
+/** Static, non-executable SVG content used by the MapSpec / print compilers. */
+const ALLOWED_TAGS = new Set([
+  'svg',
+  'g',
+  'defs',
+  'symbol',
+  'use',
+  'switch',
+  'title',
+  'desc',
+  'rect',
+  'circle',
+  'ellipse',
+  'line',
+  'polyline',
+  'polygon',
+  'path',
+  'text',
+  'tspan',
+  'textpath',
+  'image',
+  'clippath',
+  'mask',
+  'pattern',
+  'marker',
+  'lineargradient',
+  'radialgradient',
+  'stop',
 ]);
 
-const SAFE_HREF = /^(#|https?:|data:image\/(png|jpe?g|gif|webp|avif))/i;
+/** Presentation / geometry / metadata attributes (compared lower-cased). */
+const ALLOWED_ATTRS = new Set([
+  'id',
+  'class',
+  'transform',
+  'opacity',
+  'x',
+  'y',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'cx',
+  'cy',
+  'r',
+  'rx',
+  'ry',
+  'dx',
+  'dy',
+  'width',
+  'height',
+  'd',
+  'points',
+  'pathlength',
+  'viewbox',
+  'preserveaspectratio',
+  'overflow',
+  'fill',
+  'fill-opacity',
+  'fill-rule',
+  'stroke',
+  'stroke-width',
+  'stroke-opacity',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'stroke-dasharray',
+  'stroke-dashoffset',
+  'stroke-miterlimit',
+  'vector-effect',
+  'paint-order',
+  'shape-rendering',
+  'color',
+  'display',
+  'visibility',
+  'font-family',
+  'font-size',
+  'font-weight',
+  'font-style',
+  'text-anchor',
+  'dominant-baseline',
+  'alignment-baseline',
+  'letter-spacing',
+  'word-spacing',
+  'text-decoration',
+  'textlength',
+  'lengthadjust',
+  'rotate',
+  'clip-path',
+  'clip-rule',
+  'mask',
+  'patternunits',
+  'patterncontentunits',
+  'patterntransform',
+  'gradientunits',
+  'gradienttransform',
+  'spreadmethod',
+  'offset',
+  'stop-color',
+  'stop-opacity',
+  'markerwidth',
+  'markerheight',
+  'markerunits',
+  'refx',
+  'refy',
+  'orient',
+  'maskunits',
+  'maskcontentunits',
+  'clippathunits',
+  'role',
+  'focusable',
+  'href',
+]);
 
-function isBlockedTag(name: string): boolean {
-  return BLOCKED_TAGS.has(name.toLowerCase());
+const DATA_OR_ARIA_ATTR = /^(data|aria)-[a-z0-9_.:-]+$/;
+
+/** Fragment-only references, raster data: images, http(s) and root-relative URLs. */
+const RASTER_DATA_URL = /^data:image\/(png|jpe?g|gif|webp|avif)[;,]/i;
+const HTTP_URL = /^https?:\/\//i;
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+/** Strip ASCII whitespace / control chars that browsers ignore inside URLs. */
+function normalizeUrl(value: string): string {
+  return value.replace(/[\u0000-\u0020\u007f-\u009f]+/g, '');
 }
 
-function sanitizeHref(value: string): string | null {
-  const trimmed = value.trim();
-  if (SAFE_HREF.test(trimmed)) return value;
-  return null;
-}
-
-function sanitizeElement(el: Element): void {
-  const tag = el.tagName;
-  if (isBlockedTag(tag)) {
-    el.remove();
-    return;
-  }
-  // Copy first — namedItem live NamedNodeMap shrinks as we remove.
-  const attrs = Array.from(el.attributes);
-  for (const attr of attrs) {
-    const name = attr.name;
-    const lower = name.toLowerCase();
-    if (lower.startsWith('on') || lower === 'xlink:href' && !SAFE_HREF.test(attr.value.trim())) {
-      // xlink:href handled below too; on* always dropped.
-    }
-    if (lower.startsWith('on')) {
-      el.removeAttribute(name);
-      continue;
-    }
-    if (lower === 'href' || lower === 'xlink:href' || lower === 'src') {
-      const kept = sanitizeHref(attr.value);
-      if (kept === null) el.removeAttribute(name);
-    }
-  }
-  for (const child of Array.from(el.children)) {
-    sanitizeElement(child);
-  }
+function isSafeFragment(value: string): boolean {
+  return /^#[^\s]*$/.test(value);
 }
 
 /**
- * Return a safe SVG string for HTML injection. Malformed markup fails closed
- * to an empty SVG rather than being passed through.
+ * URL policy per element:
+ * - <image href>: #fragment, data:image/(png|jpeg|gif|webp|avif), http(s)://,
+ *   root-relative "/…" (basemap tile templates may be same-origin).
+ *   Never data:image/svg+xml (nested active content), javascript:, blob:, //.
+ * - <use href> / anything else: same-document #fragment only (external <use>
+ *   can pull in foreign SVG; <a> is not allowlisted at all → no phishing links).
+ */
+function isSafeUrlAttr(tag: string, value: string): boolean {
+  const v = normalizeUrl(value);
+  if (!v) return false;
+  if (isSafeFragment(v)) return true;
+  if (tag !== 'image') return false;
+  if (RASTER_DATA_URL.test(v)) return true;
+  if (HTTP_URL.test(v)) return true;
+  if (v.startsWith('/') && !v.startsWith('//')) return true;
+  // Relative path without a scheme (e.g. "tiles/1/2/3.png").
+  return !SCHEME.test(v) && !v.startsWith('//') && !v.startsWith('\\');
+}
+
+/** Paint servers / clipping may reference local fragments only. */
+function isSafeFuncIriAttr(value: string): boolean {
+  const v = normalizeUrl(value);
+  if (!/url\(/i.test(v)) return !SCHEME.test(v);
+  // Every url(...) must be a local fragment: url(#id) or url('#id').
+  const refs = v.match(/url\([^)]*\)/gi) ?? [];
+  return refs.every((ref) => /^url\((['"]?)#[^)'"]*\1\)$/i.test(ref));
+}
+
+const FUNC_IRI_ATTRS = new Set(['fill', 'stroke', 'clip-path', 'mask']);
+
+function isAllowedAttribute(el: Element, attr: Attr): boolean {
+  const ns = attr.namespaceURI;
+  const name = attr.name.toLowerCase();
+  const local = (attr.localName || attr.name).toLowerCase();
+  const tag = (el.localName || el.tagName).toLowerCase();
+
+  if (ns === XMLNS_NS) {
+    // Keep only the SVG default namespace and the xlink prefix declaration.
+    if (name === 'xmlns') return attr.value === SVG_NS;
+    if (name === 'xmlns:xlink') return attr.value === XLINK_NS;
+    return false;
+  }
+  if (ns === XML_NS) return local === 'space' || local === 'lang';
+  if (ns === XLINK_NS) {
+    return local === 'href' && isSafeUrlAttr(tag, attr.value);
+  }
+  if (ns) return false; // unknown namespace → drop
+
+  if (local === 'href') return isSafeUrlAttr(tag, attr.value);
+  if (DATA_OR_ARIA_ATTR.test(local)) return true;
+  if (!ALLOWED_ATTRS.has(local)) return false;
+  if (FUNC_IRI_ATTRS.has(local)) return isSafeFuncIriAttr(attr.value);
+  return true;
+}
+
+function isSvgElement(el: Element): boolean {
+  const ns = el.namespaceURI;
+  return ns === SVG_NS || ns === null;
+}
+
+function sanitizeChildren(parent: Element): void {
+  for (const child of Array.from(parent.childNodes)) {
+    if (child.nodeType === Node.ELEMENT_NODE) {
+      sanitizeElement(child as Element);
+    } else if (child.nodeType === Node.TEXT_NODE) {
+      // Text is kept (labels). It is serialized escaped.
+    } else {
+      // Comments, processing instructions (<?xml-stylesheet?>), CDATA, …
+      parent.removeChild(child);
+    }
+  }
+}
+
+function sanitizeElement(el: Element): void {
+  const tag = (el.localName || el.tagName).toLowerCase();
+  if (!isSvgElement(el) || !ALLOWED_TAGS.has(tag)) {
+    // Drop the whole subtree: disallowed containers (foreignObject, style,
+    // animate, a, …) must not leak their children back into the output.
+    el.remove();
+    return;
+  }
+  for (const attr of Array.from(el.attributes)) {
+    if (!isAllowedAttribute(el, attr)) el.removeAttributeNode(attr);
+  }
+  sanitizeChildren(el);
+}
+
+/**
+ * Return a safe SVG string for HTML injection. Malformed markup, a non-SVG
+ * root, or a missing DOMParser/XMLSerializer fails closed to an empty SVG
+ * rather than being passed through.
  */
 export function sanitizeSvgForInnerHTML(markup: string): string {
-  if (!markup || typeof markup !== 'string') {
-    return '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
-  }
+  if (!markup || typeof markup !== 'string') return EMPTY_SVG;
   if (typeof DOMParser === 'undefined' || typeof XMLSerializer === 'undefined') {
-    return markup.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+    return EMPTY_SVG;
   }
   try {
     const doc = new DOMParser().parseFromString(markup, 'image/svg+xml');
     const root = doc.documentElement;
     if (!root || root.tagName.toLowerCase() === 'parsererror' || root.querySelector('parsererror')) {
-      return '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+      return EMPTY_SVG;
+    }
+    if ((root.localName || root.tagName).toLowerCase() !== 'svg' || !isSvgElement(root)) {
+      return EMPTY_SVG;
     }
     sanitizeElement(root);
     return new XMLSerializer().serializeToString(root);
   } catch {
-    return '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+    return EMPTY_SVG;
   }
 }

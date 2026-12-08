@@ -8,7 +8,7 @@ import { useMapAction } from '@/lib/contexts/map-action-context';
 
 // Refactored custom hooks
 import { useWorkspaceSession } from '@/lib/hooks/use-workspace-session';
-import { installStoryTokenResponder } from '@/lib/session/story-token-handoff';
+import { installStoryTokenResponder, openStoryTab } from '@/lib/session/story-token-handoff';
 import { useWorkbenchUndoKeys } from '@/lib/workbench/use-undo';
 import { useSessionPlan } from '@/lib/hooks/use-session-plan';
 import { StreamingChatHost } from '@/components/chat/streaming-chat-host';
@@ -365,7 +365,10 @@ export default function Home() {
         when: () => Boolean(sessionIdRef.current),
         run: () => {
           const sid = sessionIdRef.current;
-          if (sid) window.open(`/story?session_id=${encodeURIComponent(sid)}`, '_blank');
+          // #2389 F-FE-R3: openStoryTab binds a per-tab handoff nonce (+ session)
+          // into the child's window.name, so the token responder only answers
+          // Story tabs opened here.
+          if (sid) openStoryTab(sid);
         },
       },
     ],

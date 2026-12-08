@@ -71,7 +71,9 @@ cp .env.example .env
 # frontend/.env.local
 NEXT_PUBLIC_API_URL=http://localhost:18000
 NEXT_PUBLIC_WS_URL=ws://localhost:18000
-# 浏览器侧底图/地理编码 key（可选）
+# 浏览器侧底图/地理编码 key（可选）。NEXT_PUBLIC_* 会在构建期内联进浏览器
+# bundle 并可从瓦片 URL 中看到：生产只用服务商按 referrer/域名限制的浏览器端
+# key，并配置配额告警；禁止把服务端密钥放进 NEXT_PUBLIC_*（#2389 F-FE-R4）。
 NEXT_PUBLIC_TIANDITU_TOKEN=
 NEXT_PUBLIC_AMAP_JS_KEY=
 NEXT_PUBLIC_AMAP_JS_SECURITY_KEY=

@@ -15,7 +15,7 @@
  * - 全部文案走 i18n（G13 CJK 门禁）。
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Eye, Loader2, ShieldCheck, X, Check, AlertTriangle, Lock } from 'lucide-react'
 import { apiFetch } from '@/lib/api/transport'
 import { useT } from '@/lib/i18n/useT'
@@ -83,9 +83,20 @@ export function VisualRepairCard(props: {
   const [phase, setPhase] = useState<CardPhase>({ kind: 'idle' })
   // 会话切换即重置 —— 旧会话的展开态/plan/proposal_id 不得带入新会话
   // （旧 proposal 打到新会话只会得到 404，安全但困惑；C13 review P3-4）。
+  // #2389 F-FE-R5: generation gate for the plan/apply/reject requests. The
+  // reset effect below only clears state that is already rendered; a request
+  // still in flight when the session switches (or the card unmounts) would
+  // otherwise land afterwards and paint the OLD session's plan/receipt into
+  // the new session. Each request captures the epoch and drops its result
+  // when the epoch has moved on.
+  const requestEpochRef = useRef(0)
   useEffect(() => {
     setOpen(false)
     setPhase({ kind: 'idle' })
+    requestEpochRef.current += 1
+    return () => {
+      requestEpochRef.current += 1
+    }
   }, [sessionId])
   // rules-of-hooks：guard 在全部 hook 之后（渲染面兜底 sessionId 缺席）。
   const base = sessionId
@@ -94,6 +105,7 @@ export function VisualRepairCard(props: {
 
   const buildPlan = useCallback(async () => {
     if (!sessionId) return
+    const epoch = requestEpochRef.current
     setPhase({ kind: 'checking' })
     try {
       const plan = await apiFetch<VisualRepairPlanResponse>(`${base}/plan`, {
@@ -102,8 +114,10 @@ export function VisualRepairCard(props: {
         ownerToken,
         label: 'Visual repair plan error',
       })
+      if (epoch !== requestEpochRef.current) return
       setPhase({ kind: 'plan', plan })
     } catch (error) {
+      if (epoch !== requestEpochRef.current) return
       devOnly.warn('[visual-repair-card] plan failed', error)
       setPhase({ kind: 'error' })
     }
@@ -112,6 +126,7 @@ export function VisualRepairCard(props: {
   const approve = useCallback(async (plan: VisualRepairPlanResponse) => {
     if (!Number.isInteger(plan.base_revision)) return
     if (!plan.proposal_id) return
+    const epoch = requestEpochRef.current
     setPhase({ kind: 'applying', plan })
     try {
       const receipt = await apiFetch<VisualRepairApplyResponse>(
@@ -127,6 +142,7 @@ export function VisualRepairCard(props: {
           label: 'Visual repair apply error',
         },
       )
+      if (epoch !== requestEpochRef.current) return
       if (receipt.applied) {
         setPhase({ kind: 'applied', duplicate: Boolean(receipt.duplicate) })
       } else if (receipt.hard_stop) {
@@ -135,6 +151,7 @@ export function VisualRepairCard(props: {
         setPhase({ kind: 'apply_failed', reason: receipt.reason || '' })
       }
     } catch (error) {
+      if (epoch !== requestEpochRef.current) return
       devOnly.warn('[visual-repair-card] apply failed', error)
       setPhase({ kind: 'error' })
     }
@@ -142,6 +159,7 @@ export function VisualRepairCard(props: {
 
   const reject = useCallback(async (plan: VisualRepairPlanResponse) => {
     if (!plan.proposal_id) return
+    const epoch = requestEpochRef.current
     try {
       await apiFetch(`${base}/reject`, {
         method: 'POST',
@@ -155,6 +173,7 @@ export function VisualRepairCard(props: {
       devOnly.warn('[visual-repair-card] reject failed', error)
       return
     }
+    if (epoch !== requestEpochRef.current) return
     setPhase({ kind: 'idle' })
     setOpen(false)
   }, [base, ownerToken])

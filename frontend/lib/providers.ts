@@ -48,6 +48,9 @@ export interface TileProvider {
 // `tk=` 空参 → 瓦片静默 403、底图空白且无任何提示。与下方 local-xyz
 // 同款的「诚实缺席」：未配置 token 就不进注册表，切换器里也不出现
 // 必然失败的选项。
+// #2389 F-FE-R4: browser-side keys (NEXT_PUBLIC_*) are extractable from the
+// bundle and tile URLs — configure referrer/domain-restricted browser keys
+// in production and monitor quota; never place server secrets here.
 const _TIANDITU_TOKEN = process.env.NEXT_PUBLIC_TIANDITU_TOKEN || "";
 const _CARTO_KEY = (process.env.NEXT_PUBLIC_CARTO_BASEMAP_KEY || "").trim();
 
