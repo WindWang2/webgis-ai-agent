@@ -15,6 +15,7 @@ import { ApiError } from '@/lib/api/transport';
 import {
   createSchedule,
   deleteSchedule,
+  fetchScheduleRuns,
   fetchSchedules,
   pauseSchedule,
   resumeSchedule,
@@ -22,6 +23,7 @@ import {
   updateSchedule,
   validateScheduleExpr,
   type ScheduleExprErrorKey,
+  type ScheduleRunView,
   type ScheduleUpsertPatch,
   type ScheduleView,
 } from '@/lib/workflow/schedules';
@@ -43,9 +45,18 @@ export interface SchedulePanelApi {
   pauseSchedule: typeof pauseSchedule;
   resumeSchedule: typeof resumeSchedule;
   runScheduleNow: typeof runScheduleNow;
+  /** ADR-0334 WP3：调度执行历史台账。 */
+  fetchScheduleRuns: typeof fetchScheduleRuns;
 }
 
 const DEFAULT_TIMEZONES = ['UTC', 'Asia/Shanghai', 'Asia/Tokyo', 'Europe/London', 'America/New_York'];
+
+const HISTORY_STATUS_KEYS = {
+  pending: 'workflowSchedule.history.status.pending',
+  triggered: 'workflowSchedule.history.status.triggered',
+  failed: 'workflowSchedule.history.status.failed',
+  skipped: 'workflowSchedule.history.status.skipped',
+} as const;
 
 interface FormState {
   kind: 'cron' | 'interval';
@@ -83,6 +94,153 @@ function parseInputs(raw: string): { ok: true; value: Record<string, unknown> } 
   }
 }
 
+/* ── 执行历史台账（ADR-0334 WP3）────────────────────────────────────── */
+
+const HISTORY_PAGE_SIZE = 10;
+
+function ScheduleHistoryList({
+  schedules,
+  projectId,
+  workflowId,
+  impl,
+}: {
+  schedules: ScheduleView[];
+  projectId: string;
+  workflowId: string;
+  impl: SchedulePanelApi;
+}) {
+  const t = useT();
+  const [selectedId, setSelectedId] = useState<string>(schedules[0]?.id ?? '');
+  const [runs, setRuns] = useState<ScheduleRunView[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async (scheduleId: string, pageOffset: number, signal?: AbortSignal) => {
+    if (!scheduleId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await impl.fetchScheduleRuns(projectId, workflowId, scheduleId, {
+        signal, limit: HISTORY_PAGE_SIZE, offset: pageOffset,
+      });
+      setRuns(data.items);
+      setTotal(data.total);
+      setOffset(pageOffset);
+    } catch (err: unknown) {
+      if (signal?.aborted) return;
+      setError(err instanceof ApiError ? String(err.status) : 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [impl, projectId, workflowId]);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    void load(selectedId, 0, ac.signal);
+    return () => ac.abort();
+  }, [load, selectedId]);
+
+  if (schedules.length === 0) {
+    return (
+      <p className="text-[11px] text-[var(--theme-text-muted)]">
+        {t('workflowSchedule.history.empty')}
+      </p>
+    );
+  }
+
+  const statusClass = (status: ScheduleRunView['status']): string => {
+    if (status === 'triggered') return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
+    if (status === 'failed') return 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300';
+    return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300';
+  };
+
+  return (
+    <div className="space-y-2" data-testid="wf-schedule-history">
+      {schedules.length > 1 && (
+        <label className="block text-[11px] text-[var(--theme-text-secondary)]">
+          {t('workflowSchedule.history.pickSchedule')}
+          <select
+            value={selectedId}
+            onChange={(e) => setSelectedId(e.target.value)}
+            data-testid="wf-history-schedule-select"
+            className="mt-0.5 w-full rounded border px-2 py-1 text-[11px]"
+            style={{ backgroundColor: 'var(--theme-bg-input)', borderColor: 'var(--theme-border)', color: 'var(--theme-text-primary)' }}
+          >
+            {schedules.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.kind === 'cron' ? s.expr : `@ ${s.expr}s`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {error && <InlineNotice variant="error">{error}</InlineNotice>}
+      {loading && runs.length === 0 && (
+        <p className="text-[11px] text-[var(--theme-text-muted)]">{t('workflowSchedule.history.loading')}</p>
+      )}
+      {!loading && runs.length === 0 && !error && (
+        <p className="text-[11px] text-[var(--theme-text-muted)]">{t('workflowSchedule.history.empty')}</p>
+      )}
+
+      <ul className="space-y-1">
+        {runs.map((r) => (
+          <li
+            key={r.id}
+            data-testid="wf-history-row"
+            className="flex items-center justify-between gap-2 rounded border border-[var(--theme-border)] bg-[var(--theme-bg-subtle)] px-2 py-1"
+          >
+            <span className="min-w-0 truncate font-mono text-[10px] text-[var(--theme-text-muted)]">
+              {r.slot}
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {r.runId && (
+                <span className="font-mono text-[10px] text-[var(--theme-text-secondary)]" title={r.runId}>
+                  {r.runId.slice(0, 12)}
+                </span>
+              )}
+              {r.errorCode && (
+                <span className="font-mono text-[10px] text-red-600 dark:text-red-300">{r.errorCode}</span>
+              )}
+              <span className={`rounded px-1.5 py-0.5 text-[10px] ${statusClass(r.status)}`}>
+                {t(HISTORY_STATUS_KEYS[r.status])}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {total > HISTORY_PAGE_SIZE && (
+        <div className="flex items-center justify-between text-[10px] text-[var(--theme-text-muted)]">
+          <span>{t('workflowSchedule.history.pageStat', { from: offset + 1, to: Math.min(offset + runs.length, total), total })}</span>
+          <span className="flex gap-1">
+            <button
+              type="button"
+              disabled={offset <= 0 || loading}
+              onClick={() => void load(selectedId, Math.max(offset - HISTORY_PAGE_SIZE, 0))}
+              className="rounded border px-1.5 py-0.5 disabled:opacity-40"
+              style={{ borderColor: 'var(--theme-border)', color: 'var(--theme-text-secondary)' }}
+            >
+              {t('workflowSchedule.history.prev')}
+            </button>
+            <button
+              type="button"
+              disabled={offset + HISTORY_PAGE_SIZE >= total || loading}
+              onClick={() => void load(selectedId, offset + HISTORY_PAGE_SIZE)}
+              className="rounded border px-1.5 py-0.5 disabled:opacity-40"
+              style={{ borderColor: 'var(--theme-border)', color: 'var(--theme-text-secondary)' }}
+            >
+              {t('workflowSchedule.history.next')}
+            </button>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps) {
   const t = useT();
   // 稳定引用：api 注入（测试）或默认实现；useMemo 防止 exhaustive-deps
@@ -96,6 +254,7 @@ export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps
       pauseSchedule,
       resumeSchedule,
       runScheduleNow,
+      fetchScheduleRuns,
     },
     [api],
   );
@@ -109,6 +268,8 @@ export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // ADR-0334 WP3：「调度 / 历史」子标签（历史 = 执行台账分页列表）。
+  const [tab, setTab] = useState<'schedules' | 'history'>('schedules');
   // review P2-10：in-flight 守卫——busy 经 re-render 生效前，同一 tick 的
   // 双击可双发（重复 create / 双 run-now）；ref 同步挡住。
   const busyRef = useRef(false);
@@ -266,7 +427,39 @@ export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps
         <h3 id="wf-schedule-heading" className="text-[11px] font-semibold uppercase tracking-wide text-[var(--theme-text-muted)]">
           {t('workflowSchedule.schedule.title')}
         </h3>
-        {form === null && (
+        <div role="tablist" aria-label={t('workflowSchedule.schedule.title')} className="flex gap-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'schedules'}
+            data-testid="wf-schedule-tab-current"
+            onClick={() => setTab('schedules')}
+            className="rounded px-2 py-0.5 text-[11px]"
+            style={{
+              background: tab === 'schedules' ? 'var(--agent-accent, #16a34a)' : 'transparent',
+              color: tab === 'schedules' ? '#fff' : 'var(--theme-text-secondary)',
+              border: '1px solid var(--theme-border)',
+            }}
+          >
+            {t('workflowSchedule.history.tabSchedules')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'history'}
+            data-testid="wf-schedule-tab-history"
+            onClick={() => setTab('history')}
+            className="rounded px-2 py-0.5 text-[11px]"
+            style={{
+              background: tab === 'history' ? 'var(--agent-accent, #16a34a)' : 'transparent',
+              color: tab === 'history' ? '#fff' : 'var(--theme-text-secondary)',
+              border: '1px solid var(--theme-border)',
+            }}
+          >
+            {t('workflowSchedule.history.tab')}
+          </button>
+        </div>
+        {form === null && tab === 'schedules' && (
           <button
             type="button"
             onClick={startCreate}
@@ -279,6 +472,17 @@ export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps
         )}
       </div>
 
+      {tab === 'history' && (
+        <ScheduleHistoryList
+          schedules={schedules}
+          projectId={projectId}
+          workflowId={workflowId}
+          impl={impl}
+        />
+      )}
+
+      {tab === 'schedules' && (
+        <>
       {loadError && <InlineNotice variant="error">{loadError}</InlineNotice>}
       {notice && <InlineNotice variant="info">{notice}</InlineNotice>}
       {loading && schedules.length === 0 && (
@@ -475,6 +679,8 @@ export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps
           </li>
         ))}
       </ul>
+      </>
+      )}
     </section>
   );
 }

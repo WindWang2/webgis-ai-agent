@@ -66,6 +66,25 @@
     "summaryRateUnknown": "success rate unknown",
     "summaryP50": "p50 duration {ms} ms",
     "summaryP95": "p95 duration {ms} ms",
-    "summaryReuse": "reuse hit rate {rate}%"
+    "summaryReuse": "reuse hit rate {rate}%",
+    "seriesTitle": "Run count trend (daily)",
+    "seriesEmpty": "No time series data yet",
+    "seriesSummary": "{buckets} buckets; peak {peakBucket} ({peakCount} runs)"
+  },
+  "history": {
+    "tabSchedules": "Current",
+    "tab": "History",
+    "pickSchedule": "Pick a schedule",
+    "loading": "Loading execution history…",
+    "empty": "No execution history yet — trigger a schedule first.",
+    "status": {
+      "pending": "Dispatched",
+      "triggered": "Triggered",
+      "failed": "Failed",
+      "skipped": "Skipped"
+    },
+    "pageStat": "{from}–{to} of {total}",
+    "prev": "Prev",
+    "next": "Next"
   }
 }

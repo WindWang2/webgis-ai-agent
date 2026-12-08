@@ -1673,7 +1673,9 @@
   "input_bindings": "object",
   "input_dataset_fingerprints": "object",
   "outputs": "object",
+  "parent_run_id": "null|string",
   "project_id": "null|string",
+  "resume_from_node": "null|string",
   "run_fingerprint": "null|string",
   "run_manifest": "null|object",
   "started_at": "null|string",
@@ -1751,11 +1753,13 @@
  },
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/metrics": {
   "__model__": "WorkflowRunMetricsResponse",
+  "bucket": "null|string",
   "failure_reasons": "array<FailureReasonCount>",
   "p50_ms": "integer|null",
   "p95_ms": "integer|null",
   "reuse_hit_rate": "null|number",
   "run_count": "integer",
+  "series": "array<MetricSeriesPoint>",
   "success_rate": "null|number",
   "window_days": "integer",
   "workflow_id": "string"
@@ -1785,6 +1789,13 @@
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules": {
   "__model__": "ScheduleListResponse",
   "items": "array<ScheduleView>",
+  "total": "integer"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/runs": {
+  "__model__": "ScheduleRunListResponse",
+  "items": "array<ScheduleRunView>",
+  "limit": "integer",
+  "offset": "integer",
   "total": "integer"
  },
  "GET /api/v1/projects/{project_id}/workspace": {
@@ -4329,7 +4340,9 @@
   "input_bindings": "object",
   "input_dataset_fingerprints": "object",
   "outputs": "object",
+  "parent_run_id": "null|string",
   "project_id": "null|string",
+  "resume_from_node": "null|string",
   "run_fingerprint": "null|string",
   "run_manifest": "null|object",
   "started_at": "null|string",
@@ -4350,7 +4363,9 @@
   "input_bindings": "object",
   "input_dataset_fingerprints": "object",
   "outputs": "object",
+  "parent_run_id": "null|string",
   "project_id": "null|string",
+  "resume_from_node": "null|string",
   "run_fingerprint": "null|string",
   "run_manifest": "null|object",
   "started_at": "null|string",
@@ -4358,6 +4373,14 @@
   "workflow_id": "string",
   "workflow_revision_id": "null|string",
   "workflow_version": "integer"
+ },
+ "POST /api/v1/projects/{project_id}/runs/{run_id}/rerun-diff [201]": {
+  "__model__": "RunRerunDiffResponse",
+  "arg_overridden_steps": "array<string>",
+  "parent_run_id": "string",
+  "peer_run_id": "string",
+  "rerun_steps": "array<string>",
+  "run": "WorkflowRunResponse"
  },
  "POST /api/v1/projects/{project_id}/runs/{run_id}/resume": {
   "__model__": "WorkflowRunResponse",
@@ -4371,7 +4394,9 @@
   "input_bindings": "object",
   "input_dataset_fingerprints": "object",
   "outputs": "object",
+  "parent_run_id": "null|string",
   "project_id": "null|string",
+  "resume_from_node": "null|string",
   "run_fingerprint": "null|string",
   "run_manifest": "null|object",
   "started_at": "null|string",
@@ -4447,6 +4472,12 @@
   "secret": "string",
   "token": "string"
  },
+ "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id}/rotate": {
+  "__model__": "HookRotateResponse",
+  "grace_until": "string",
+  "hook": "HookView",
+  "secret": "string"
+ },
  "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/revisions": {
   "__model__": "WorkflowResponse",
   "created_at": "string",
@@ -4473,7 +4504,9 @@
   "input_bindings": "object",
   "input_dataset_fingerprints": "object",
   "outputs": "object",
+  "parent_run_id": "null|string",
   "project_id": "null|string",
+  "resume_from_node": "null|string",
   "run_fingerprint": "null|string",
   "run_manifest": "null|object",
   "started_at": "null|string",

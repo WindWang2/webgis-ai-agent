@@ -66,6 +66,25 @@
     "summaryRateUnknown": "成功率数据不足",
     "summaryP50": "p50 耗时 {ms} ms",
     "summaryP95": "p95 耗时 {ms} ms",
-    "summaryReuse": "复用命中率 {rate}%"
+    "summaryReuse": "复用命中率 {rate}%",
+    "seriesTitle": "运行数趋势（按天）",
+    "seriesEmpty": "暂无时间序列数据",
+    "seriesSummary": "共 {buckets} 个时间桶；峰值 {peakBucket}（{peakCount} 次运行）"
+  },
+  "history": {
+    "tabSchedules": "当前",
+    "tab": "历史",
+    "pickSchedule": "选择调度",
+    "loading": "执行历史加载中…",
+    "empty": "暂无执行历史：触发一次调度后再来查看。",
+    "status": {
+      "pending": "已投递",
+      "triggered": "已触发",
+      "failed": "失败",
+      "skipped": "已跳过"
+    },
+    "pageStat": "第 {from}–{to} 条 / 共 {total} 条",
+    "prev": "上一页",
+    "next": "下一页"
   }
 }

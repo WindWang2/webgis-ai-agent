@@ -49,7 +49,12 @@ async def _run_workflow_engine(engine_method, **kwargs) -> WorkflowRun:
     from app.services.workflow_session_scope import (
         create_workflow_session, continuation_session, require_legacy_rerun_owner,
     )
-    continuing = engine_method in (WorkflowEngine.resume_run, WorkflowEngine.rerun_from_step)
+    continuing = engine_method in (
+        WorkflowEngine.resume_run, WorkflowEngine.rerun_from_step,
+        # ADR-0334 WP5：差异重跑与 rerun_from_step 同一 continuation 语义
+        #（产物重建依赖 prior run 的会话存储，不能用全新会话）。
+        WorkflowEngine.rerun_steps,
+    )
     legacy_rerun = False
     if continuing:
         def _preflight() -> Optional[str]:

@@ -184,6 +184,12 @@ class WorkflowRun(Base):
     # Optional link to the unified durable job runtime (ADR-0052). Integration,
     # not a rewrite: a run MAY be backed by a durable AnalysisTask row.
     durable_job_id = Column(BigInteger, nullable=True)
+    # 血缘指针（ADR-0334，无 FK —— 与 durable_job_id 同款指针惯例）：本 run
+    # 由 parent run 续跑/差异重跑产生；resume_from_node 记录续跑锚点节点
+    # （resume_run 语义为 NULL）。溯源用，不参与删除链（workflow 删除时
+    # runs 已随 CASCADE 整体消失）。
+    parent_run_id = Column(String(255), nullable=True)
+    resume_from_node = Column(String(128), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     __table_args__ = (
@@ -193,6 +199,23 @@ class WorkflowRun(Base):
         # Tenant-scoped run list/compare without a Workflow join.
         Index("idx_workflow_run_project_created", "project_id", "created_at"),
         Index("idx_workflow_run_fingerprint", "run_fingerprint"),
+        # ADR-0334 WP4 续跑幂等（review P1-3）：同 (parent, from_node) 至多
+        # 一个非 failed/cancelled 子 run——DB 级守卫关闭 check-then-act 并发
+        # 窗口（部分唯一索引；failed/cancelled 子 run 不占用键位，允许新一次
+        # 可续跑请求）。两方言谓词等价。
+        Index(
+            "uq_workflow_run_resume_child", "parent_run_id", "resume_from_node",
+            unique=True,
+            sqlite_where=text(
+                "resume_from_node IS NOT NULL "
+                "AND status NOT IN ('failed', 'cancelled')"
+            ),
+            postgresql_where=text(
+                "resume_from_node IS NOT NULL "
+                "AND status NOT IN ('failed', 'cancelled')"
+            ),
+        ),
+        Index("idx_workflow_run_parent", "parent_run_id"),
         CheckConstraint(
             "status IN ('pending', 'running', 'completed', 'failed', 'cancelled')",
             name="ck_workflow_run_status",
@@ -568,6 +591,38 @@ class WorkflowSchedule(Base):
     )
 
 
+class WorkflowScheduleRun(Base):
+    """调度执行历史台账（ADR-0334 WP3）。
+
+    tick / run-now 每次实际触发写一行：``slot`` = 被认领的到期时刻
+    （naive UTC ISO），``(schedule_id, slot)`` 唯一约束即 durable 投递的
+    幂等锁（ADR-0334 D1/D3）——同一到期时刻重复投递只可能存在一行，
+    第二次插入撞约束即视为重复投递并跳过。``status`` 生命周期：
+    pending（已认领、job 已投递）→ triggered（run 已创建）/ failed
+    （投递失败或重试耗尽）；``skipped`` 保留给 misfire 收敛的诚实披露
+    （当前 tick 不写，词表预留）。
+    """
+
+    __tablename__ = "workflow_schedule_runs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    schedule_id = Column(String(255), ForeignKey("workflow_schedules.id", ondelete="CASCADE"), nullable=False)
+    slot = Column(String(64), nullable=False)
+    run_id = Column(String(255), nullable=True)
+    status = Column(String(16), nullable=False, default="pending", server_default="pending")
+    triggered_at = Column(DateTime, nullable=False)
+    error_code = Column(String(64), nullable=True)
+
+    __table_args__ = (
+        Index("uq_workflow_schedule_run_slot", "schedule_id", "slot", unique=True),
+        Index("idx_workflow_schedule_run_history", "schedule_id", "triggered_at"),
+        CheckConstraint(
+            "status IN ('pending', 'triggered', 'failed', 'skipped')",
+            name="ck_workflow_schedule_run_status",
+        ),
+    )
+
+
 class WorkflowWebhookHook(Base):
     """工作流 Webhook 钩子（ADR-0331）。
 
@@ -583,6 +638,11 @@ class WorkflowWebhookHook(Base):
     workflow_id = Column(String(255), ForeignKey("workflows.id", ondelete="CASCADE"), nullable=False)
     token_sha256 = Column(String(64), nullable=False)
     secret_sha256 = Column(String(64), nullable=False)
+    # 密钥轮换宽限（ADR-0334）：轮换把旧摘要移入 grace 字段并盖 grace_until
+    # 戳——宽限期内旧签名仍接受（调用方平滑换钥），到期后只认新摘要。
+    # 惰性失效：不主动清列，验签读路径按时间判定（无清扫任务）。
+    grace_secret_sha256 = Column(String(64), nullable=True)
+    grace_until = Column(DateTime, nullable=True)
     algo = Column(String(32), nullable=False, default="hmac-sha256")
     enabled = Column(Boolean, nullable=False, default=True)
     created_by = Column(String(255), nullable=True)
@@ -630,6 +690,7 @@ __all__ = [
     "WorkflowRevision",
     "WorkflowRun",
     "WorkflowSchedule",
+    "WorkflowScheduleRun",
     "WorkflowWebhookHook",
     "WorkflowWebhookDelivery",
     "Artifact",

@@ -1394,11 +1394,16 @@ from app.api.routes import workflow_compare as workflow_compare_routes  # noqa: 
 from app.api.routes import workflow_templates as workflow_templates_routes  # noqa: E402
 from app.api.routes import workflow_schedules as workflow_schedules_routes  # noqa: E402
 from app.api.routes import workflow_hooks as workflow_hooks_routes  # noqa: E402
+from app.api.routes import workflow_run_recovery as workflow_run_recovery_routes  # noqa: E402
 app.include_router(workflow_compare_routes.router, prefix="/api/v1", tags=["Workflow Run Compare"])  # ADR-0324
 app.include_router(workflow_templates_routes.router, prefix="/api/v1", tags=["Workflow Templates"])  # ADR-0324
 app.include_router(workflow_schedules_routes.router, prefix="/api/v1", tags=["Workflow Schedules"])  # ADR-0331
 app.include_router(workflow_hooks_routes.router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（管理面）
 app.include_router(workflow_hooks_routes.public_router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（免登录触发面）
+# resume 端点自 project.py 拆出（god-module 棘轮）；沿用原 Project Workspace
+# 双标签，OpenAPI 标签/operationId 与拆前一致。
+app.include_router(workflow_run_recovery_routes.resume_router, prefix="/api/v1", tags=["项目工作区", "Project Workspace"])
+app.include_router(workflow_run_recovery_routes.router, prefix="/api/v1", tags=["Workflow Run Recovery"])  # ADR-0334 WP5
 app.include_router(model_authoring_routes.router, prefix="/api/v1", tags=["Model Authoring / 模型构建器"])
 app.include_router(mission_runtime_routes.router, prefix="/api/v1", tags=["Mission Runtime"])
 app.include_router(project_runtime_routes.router, prefix="/api/v1", tags=["Project Runtime"])  # ADR-0226

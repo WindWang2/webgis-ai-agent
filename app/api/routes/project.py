@@ -28,7 +28,7 @@ from app.schemas.project_schema import (
     WorkflowRunRequest, WorkflowRunResponse, QualityAuditRequest,
     RunComparisonResponse,
     WorkflowRevisionResponse, WorkflowRevisionSummary,
-    RunReplayRequest, RunResumeRequest,
+    RunReplayRequest,
     WorkflowRerunRequest, MapProductVersionCreate, MapProductVersionResponse,
     MapProductVersionSummary, PromoteArtifactsResponse,
     ArtifactPinRequest, ArtifactPinResponse, ArtifactCloneResponse,
@@ -485,41 +485,6 @@ async def replay_run(
             user_id=user_id,
             org_id=org_id,
             expected_project_id=project_id,
-        )
-    except ValueError as e:
-        raise _engine_conflict(e)
-
-
-@router.post("/{project_id}/runs/{run_id}/resume", response_model=WorkflowRunResponse)
-async def resume_run(
-    project_id: str,
-    run_id: str,
-    req: RunResumeRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
-) -> WorkflowRunResponse:
-    """Continue a failed/partial prior run from where it stopped.
-
-    Re-authorizes project ownership (INV-AUTH1). Rejects (409) when resume
-    preconditions fail unless ``allow_rerun=True``.
-    """
-    user_id, org_id = actor_ids(user)
-    project = await _get_project_for_write_offloaded(
-        project_id=project_id, user_id=user_id, org_id=org_id
-    )
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-    # #1741：run/workflow 存在性前置校验（数据驱动 404）。
-    await _require_run_in_project(run_id, project_id)
-    tool_registry = get_tool_registry()
-    try:
-        return await _run_workflow_engine(
-            WorkflowEngine.resume_run,
-            prior_run_id=run_id,
-            tool_registry=tool_registry,
-            user_id=user_id,
-            org_id=org_id,
-            expected_project_id=project_id,
-            allow_rerun=req.allow_rerun,
         )
     except ValueError as e:
         raise _engine_conflict(e)

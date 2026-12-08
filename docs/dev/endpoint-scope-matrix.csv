@@ -657,6 +657,7 @@ GET,/api/v1/projects/{project_id}/runs/{run_id},projects:read,N,Y
 POST,/api/v1/projects/{project_id}/runs/{run_id}/promote-artifacts,projects:write,N,Y
 POST,/api/v1/projects/{project_id}/runs/{run_id}/replay,projects:write,N,Y
 POST,/api/v1/projects/{project_id}/runs/{run_id}/rerun,projects:write,N,Y
+POST,/api/v1/projects/{project_id}/runs/{run_id}/rerun-diff,projects:write,N,Y
 POST,/api/v1/projects/{project_id}/runs/{run_id}/resume,projects:write,N,Y
 GET,/api/v1/projects/{project_id}/runtime-snapshots,projects:read,N,Y
 POST,/api/v1/projects/{project_id}/runtime-snapshots,projects:write,N,Y
@@ -674,6 +675,7 @@ PUT,/api/v1/projects/{project_id}/workflows/{workflow_id},projects:write,N,Y
 GET,/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks,projects:read,N,Y
 POST,/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks,projects:write,N,Y
 DELETE,/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id},projects:write,N,Y
+POST,/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id}/rotate,projects:write,N,Y
 GET,/api/v1/projects/{project_id}/workflows/{workflow_id}/metrics,projects:read,N,Y
 GET,/api/v1/projects/{project_id}/workflows/{workflow_id}/revisions,projects:read,N,Y
 POST,/api/v1/projects/{project_id}/workflows/{workflow_id}/revisions,projects:write,N,Y
@@ -687,6 +689,7 @@ PUT,/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id
 POST,/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/pause,projects:write,N,Y
 POST,/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/resume,projects:write,N,Y
 POST,/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/run-now,projects:write,N,Y
+GET,/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/runs,projects:read,N,Y
 POST,/api/v1/projects/{project_id}/workflows/{workflow_id}/templates,projects:write,N,Y
 GET,/api/v1/projects/{project_id}/workspace,projects:read,N,Y
 GET,/api/v1/projects/{project_id}/workspace/snapshots,projects:read,N,Y

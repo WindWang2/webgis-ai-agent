@@ -1,9 +1,19 @@
-"""Workflow 定时调度器（ADR-0331，additive）。
+"""Workflow 定时调度器（ADR-0331/0334，additive）。
 
 「何时运行」的单一通路：``workflow_schedules`` 行（cron / interval +
 IANA 时区 + misfire 策略）由 :func:`tick` 轮询认领并触发既有
 ``WorkflowEngine.execute_workflow_run``（复用唯一 run 创建入口；
 V5 ``driver.py`` 属 instance 体系，不接入——见 DECISIONS D1/D2）。
+
+ADR-0334 起 tick 的**缺省触发通路为 durable job**（``schedule_jobs.
+dispatch_schedule_fire``）：认领后投递 ``workflow_schedule_fire``，
+幂等键 ``wf-schedule:{schedule_id}:{slot}``（slot = 被认领的到期时刻），
+worker 崩溃后 slot 由 ``analysis_tasks`` 行承载、stale 清扫可重派——
+不再有「认领提交后触发失败 = 该次执行丢失」的 at-most-once 缺口。
+注入 ``trigger=`` 保持既有**同步**通路（既有单测的钉扎面；run_now
+永远同步——立即运行绕过 slot 节拍语义）。每次实际触发在
+``workflow_schedule_runs`` 台账写一行，``(schedule_id, slot)`` 唯一
+约束与 durable 幂等键互为第二道锁（WP3）。
 
 锁语义：到期行选取 ``SELECT … ORDER BY next_run_at LIMIT n`` +
 ``with_for_update(skip_locked=True)``——PostgreSQL 行锁使多 worker 下
@@ -17,13 +27,15 @@ misfire 语义（tick 时按「调度器是否跟得上」判定）：
 - 之间还有已过去的更晚到期时刻（worker 停摆错过 ≥1 次）→ ``skip``
   丢弃全部错过次数直接快进；``run_once`` 只补跑一次再快进。
 快进目标一律 = 第一个严格晚于 now 的时刻（``compute_next_run``）。
+misfire 两策略在 durable 通路下语义不变：skip 不投递、run_once 只投递一次。
 
-语义边界（诚实披露）：两阶段 tick 的认领提交后触发失败 = **该次执行
-丢失**（at-most-once；``TickResult.run_id=None`` + warning 日志为唯一
-账目，``last_run_at`` 不回滚）。SKIP LOCKED 的「只触发一次」在
-PostgreSQL 行锁下严格成立；SQLite 测试路径在**顺序化**前提下成立
-（第二事务在第一提交后读到的 next_run_at 已越过 now）——交错读仍可
-双触发，生产库为 PostgreSQL。
+语义边界（诚实披露）：同步通路（``trigger=`` 注入 / run_now）下认领
+提交后触发失败 = **该次执行丢失**（at-most-once；``TickResult.run_id=
+None`` + warning 日志 + 台账 failed 行为账目，``last_run_at`` 不回滚）。
+durable 通路下投递后执行失败不丢 slot（job 行 + 重试上限兜底）。
+SKIP LOCKED 的「只触发一次」在 PostgreSQL 行锁下严格成立；SQLite 测试
+路径在**顺序化**前提下成立（第二事务在第一提交后读到的 next_run_at 已
+越过 now）——交错读仍可双触发，生产库为 PostgreSQL。
 
 库内时间统一 naive UTC（store.py ``_utcnow`` 同款）；时区只影响 cron
 的本地化推进。cron 解析为标准库自实现 5 字段子集（零新依赖，
@@ -39,12 +51,13 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Callable, FrozenSet, List, Mapping, Optional, Tuple, TypedDict
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.models.project import Workflow, WorkflowSchedule
+from app.models.project import Workflow, WorkflowSchedule, WorkflowScheduleRun
 from app.services.project_service import ProjectService
+from app.services.workflow_runtime.schedule_jobs import dispatch_schedule_fire, slot_of
 from app.services.workflow_runtime.templates import is_template
 
 logger = logging.getLogger(__name__)
@@ -467,15 +480,18 @@ class ScheduleTriggerClaim(TypedDict):
     workflow_id: str
     project_id: str
     inputs_json: dict[str, object]
+    #: PR 台账/幂等键使用的认领 slot（master 的类型收紧与 durable dispatch 合并）。
+    slot: str
 
 
 def _default_trigger(claim: ScheduleTriggerClaim) -> Optional[str]:
     """认领后的 run 触发：SessionLocal + run_sync 持久 loop（project.py
     `_run_workflow_engine` 同款纪律；同步会话绝不跨线程）。
 
-    本函数是**同步阻塞**的（整个 run 执行完才返回）——tick 保持同步、
-    慢触发绝不持锁；async 调用方（lifespan 循环）用 to_thread 卸载
-    整个 tick。线程内 run_sync 在该线程持久 loop 上执行引擎协程。
+    本函数是**同步阻塞**的（整个 run 执行完才返回）——同步通路绝不持锁；
+    async 调用方（lifespan 循环）用 to_thread 卸载整个 tick。线程内
+    run_sync 在该线程持久 loop 上执行引擎协程。durable 通路（worker 内）
+    复用同一函数建 run。
     """
     from app.core.async_runner import run_sync
     from app.core.database import SessionLocal
@@ -512,6 +528,105 @@ class TickResult:
     triggered: bool
     misfire_applied: str  # "" = 正常触发；"skip" / "run_once" = 停摆收敛
     run_id: Optional[str] = None
+    #: durable 通路：durable job id（同步通路为 None）。
+    job_id: Optional[int] = None
+    #: 台账幂等键里的 slot（被认领的到期时刻 ISO）。
+    slot: str = ""
+
+
+# ── 执行历史台账（WP3）─────────────────────────────────────────────────
+
+
+def _ledger_insert(db: Session, schedule_id: str, slot: str, now: datetime) -> None:
+    """认领事务内写台账行（status=pending）；同 slot 已存在则跳过。
+
+    幂等性：PG 下调度行本身被 FOR UPDATE 锁定，同 slot 的并发写者只能
+    是持有同一行锁的 tick —— 不可能；SQLite 测试路径顺序化成立。唯一
+    约束 ``uq_workflow_schedule_run_slot`` 兜底任何残余竞态（插入前
+    先查，避免 IntegrityError 毒化认领事务）。
+    """
+    existing = db.execute(
+        select(WorkflowScheduleRun.id).where(
+            WorkflowScheduleRun.schedule_id == schedule_id,
+            WorkflowScheduleRun.slot == slot,
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return
+    # savepoint 包裹：任何残余竞态（理论上面级）只回滚本插入，不毒化
+    # 整批认领事务。
+    with db.begin_nested():
+        db.add(WorkflowScheduleRun(
+            schedule_id=schedule_id,
+            slot=slot,
+            status="pending",
+            triggered_at=now,
+        ))
+
+
+def _ledger_finish(
+    factory: Callable[[], Session],
+    schedule_id: str,
+    slot: str,
+    *,
+    run_id: Optional[str],
+    status: str,
+    error_code: Optional[str] = None,
+) -> None:
+    """触发阶段收尾台账行（best-effort；失败不影响 tick 结果）。"""
+    try:
+        with factory() as db:
+            db.execute(
+                update(WorkflowScheduleRun)
+                .where(
+                    WorkflowScheduleRun.schedule_id == schedule_id,
+                    WorkflowScheduleRun.slot == slot,
+                )
+                .values(
+                    run_id=run_id,
+                    status=status,
+                    error_code=error_code,
+                )
+            )
+            db.commit()
+    except SQLAlchemyError:  # pragma: no cover - 台账收尾失败不影响结果
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
+
+
+def list_schedule_runs(
+    db: Session,
+    project_id: str,
+    workflow_id: str,
+    schedule_id: str,
+    *,
+    user_id: Optional[str] = None,
+    org_id: Optional[int] = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> Tuple[List[WorkflowScheduleRun], int]:
+    """调度执行历史（读守卫；triggered_at 倒序分页）。"""
+    row = get_schedule(
+        db, project_id, workflow_id, schedule_id,
+        user_id=user_id, org_id=org_id,
+    )
+    if row is None:
+        raise ScheduleError("PROJECT_NOT_WRITABLE", "Schedule not found")
+    limit = min(max(int(limit), 1), 100)
+    offset = max(int(offset), 0)
+    base = select(WorkflowScheduleRun).where(
+        WorkflowScheduleRun.schedule_id == schedule_id
+    )
+    total = int(db.execute(
+        select(func.count()).select_from(base.subquery())
+    ).scalar_one())
+    items = list(
+        db.execute(
+            base.order_by(
+                WorkflowScheduleRun.triggered_at.desc(), WorkflowScheduleRun.id.desc()
+            ).offset(offset).limit(limit)
+        ).scalars().all()
+    )
+    return items, total
 
 
 def tick(
@@ -519,18 +634,20 @@ def tick(
     *,
     factory: Optional[Callable[[], Session]] = None,
     trigger: Optional[Callable[[ScheduleTriggerClaim], Optional[str]]] = None,
+    dispatch: Optional[Callable[[ScheduleTriggerClaim], object]] = None,
     limit: int = TICK_BATCH_LIMIT,
 ) -> List[TickResult]:
     """轮询到期调度并触发（同步；async 调用方用 to_thread 卸载）。
 
     两阶段：① 单事务认领——SKIP LOCKED 取到期行，逐行判 misfire、
-    快进 next_run_at、记 last_run_at，提交即释放锁；② 锁外触发 run
-    （慢操作绝不持锁），run id best-effort 回填 last_run_id。
+    快进 next_run_at、记 last_run_at、为实际触发写台账 pending 行，
+    提交即释放锁；② 锁外触发——缺省投递 durable job
+    （``schedule_jobs.dispatch_schedule_fire``，幂等键
+    ``wf-schedule:{schedule_id}:{slot}``）；注入 ``trigger=`` 时走既有
+    同步通路（单测钉扎面；run_now 同款语义）。
     """
     if factory is None:
         from app.core.database import SessionLocal as factory  # type: ignore[assignment]
-    if trigger is None:
-        trigger = _default_trigger
     now = _naive_utc(now or datetime.now(dt_timezone.utc))
 
     with factory() as db:
@@ -563,6 +680,10 @@ def tick(
                 will_run, applied = True, "run_once"
             else:
                 will_run, applied = False, "skip"
+            # slot 取认领时刻的到期值（先取后推进；unique 即 durable 幂等锁）。
+            slot = slot_of(row.next_run_at)
+            if will_run:
+                _ledger_insert(db, row.id, slot, now)
             row.next_run_at = nxt
             row.last_run_at = now
             claims.append((
@@ -571,6 +692,7 @@ def tick(
                     "workflow_id": row.workflow_id,
                     "project_id": row.project_id,
                     "inputs_json": dict(row.inputs_json or {}),
+                    "slot": slot,
                 },
                 will_run,
                 applied,
@@ -580,27 +702,59 @@ def tick(
     results: List[TickResult] = []
     for claim, will_run, applied in claims:
         run_id: Optional[str] = None
+        job_id: Optional[int] = None
         if will_run:
-            try:
-                run_id = trigger(claim)
-            except Exception as exc:  # pragma: no cover - 触发失败不炸 tick
-                logger.warning("[workflow-schedule] trigger raised for %s: %s", claim["schedule_id"], exc)
-        if run_id:
-            try:
-                with factory() as patch_db:
-                    patch_row = patch_db.get(WorkflowSchedule, claim["schedule_id"])
-                    if patch_row is not None:
-                        patch_row.last_run_id = run_id
-                    patch_db.commit()
-            except SQLAlchemyError:  # pragma: no cover - 回填失败不影响结果
-                # try 体只有 db.get/db.commit，异常面为 SQLAlchemyError 族；
-                # 非 SQLAlchemy 异常继续交给外层 tick 循环告警。保留审计所
-                # 需的 schedule/run 上下文，避免 best-effort 回填静默丢失。
-                logger.warning(
-                    "[workflow-schedule] last_run_id backfill failed "
-                    "schedule=%s run=%s",
-                    claim["schedule_id"], run_id, exc_info=True,
-                )
+            if trigger is not None:
+                # 同步通路（既有单测钉扎面 / 显式注入）。
+                try:
+                    run_id = trigger(claim)
+                except Exception as exc:  # pragma: no cover - 触发失败不炸 tick
+                    logger.warning("[workflow-schedule] trigger raised for %s: %s", claim["schedule_id"], exc)
+                if run_id:
+                    try:
+                        with factory() as patch_db:
+                            patch_row = patch_db.get(WorkflowSchedule, claim["schedule_id"])
+                            if patch_row is not None:
+                                patch_row.last_run_id = run_id
+                            patch_db.commit()
+                    except SQLAlchemyError:  # pragma: no cover - 回填失败不影响结果
+                        # try 体只有 db.get/db.commit，异常面为 SQLAlchemyError 族；
+                        # 非 SQLAlchemy 异常继续交给外层 tick 循环告警。保留审计所
+                        # 需的 schedule/run 上下文，避免 best-effort 回填静默丢失。
+                        logger.warning(
+                            "[workflow-schedule] last_run_id backfill failed "
+                            "schedule=%s run=%s",
+                            claim["schedule_id"], run_id, exc_info=True,
+                        )
+                    _ledger_finish(
+                        factory, claim["schedule_id"], claim["slot"],
+                        run_id=run_id, status="triggered",
+                    )
+                else:
+                    _ledger_finish(
+                        factory, claim["schedule_id"], claim["slot"],
+                        run_id=None, status="failed", error_code="TRIGGER_FAILED",
+                    )
+            else:
+                # 缺省 durable 通路：投递后 slot 由 analysis_tasks 行承载
+                # （worker 崩溃不丢）；台账行保持 pending，worker 收尾。
+                try:
+                    outcome = (
+                        dispatch(claim) if dispatch is not None
+                        else dispatch_schedule_fire(claim, factory=factory)
+                    )
+                    job_id = getattr(outcome, "job_id", None)
+                    if job_id is None and not getattr(outcome, "reused", False):
+                        _ledger_finish(
+                            factory, claim["schedule_id"], claim["slot"],
+                            run_id=None, status="failed", error_code="DISPATCH_FAILED",
+                        )
+                except Exception as exc:  # pragma: no cover - 投递失败不炸 tick
+                    logger.warning("[workflow-schedule] dispatch raised for %s: %s", claim["schedule_id"], exc)
+                    _ledger_finish(
+                        factory, claim["schedule_id"], claim["slot"],
+                        run_id=None, status="failed", error_code="DISPATCH_FAILED",
+                    )
         results.append(TickResult(
             schedule_id=claim["schedule_id"],
             workflow_id=claim["workflow_id"],
@@ -608,6 +762,8 @@ def tick(
             triggered=will_run,
             misfire_applied=applied,
             run_id=run_id,
+            job_id=job_id,
+            slot=claim["slot"],
         ))
     return results
 
@@ -618,19 +774,46 @@ def run_now(
     *,
     trigger: Optional[Callable[[ScheduleTriggerClaim], Optional[str]]] = None,
 ) -> TickResult:
-    """立即运行：不等 next_run_at；next_run_at 不动（不改既定节拍）。"""
+    """立即运行：不等 next_run_at；next_run_at 不动（不改既定节拍）。
+
+    永远走同步通路（绕过 slot 节拍语义，ADR-0334 WP1 验收项）；
+    台账照记（slot = 本次运行的 now）。
+    """
     if trigger is None:
         trigger = _default_trigger
+    now = _naive_utc(datetime.now(dt_timezone.utc))
+    slot = slot_of(now)
     claim = {
         "schedule_id": row.id,
         "workflow_id": row.workflow_id,
         "project_id": row.project_id,
         "inputs_json": dict(row.inputs_json or {}),
+        "slot": slot,
     }
+    _ledger_insert(db, row.id, slot, now)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        # 并发同秒 run_now：对方已插入同 slot 台账行（唯一约束兜底）——
+        # 回滚后继续执行（run 本身照跑，台账由对方行承载，收尾 UPDATE
+        # 写同一行）。
+        db.rollback()
     run_id = trigger(claim)
-    row.last_run_at = _naive_utc(datetime.now(dt_timezone.utc))
+    row.last_run_at = now
     if run_id:
         row.last_run_id = run_id
+    db.execute(
+        update(WorkflowScheduleRun)
+        .where(
+            WorkflowScheduleRun.schedule_id == row.id,
+            WorkflowScheduleRun.slot == slot,
+        )
+        .values(
+            run_id=run_id,
+            status="triggered" if run_id else "failed",
+            error_code=None if run_id else "TRIGGER_FAILED",
+        )
+    )
     db.commit()
     return TickResult(
         schedule_id=row.id,
@@ -639,6 +822,7 @@ def run_now(
         triggered=True,
         misfire_applied="run_now",
         run_id=run_id,
+        slot=slot,
     )
 
 
@@ -652,6 +836,7 @@ __all__ = [
     "create_schedule",
     "delete_schedule",
     "get_schedule",
+    "list_schedule_runs",
     "list_schedules",
     "parse_cron",
     "parse_interval",

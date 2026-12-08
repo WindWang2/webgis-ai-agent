@@ -85,6 +85,31 @@ class ScheduleListResponse(BaseModel):
     total: int
 
 
+class ScheduleRunView(BaseModel):
+    """调度执行历史台账行投影（ADR-0334 WP3）。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    schedule_id: str
+    #: 被认领的到期时刻（naive UTC ISO；run_now 为其触发时刻）。
+    slot: str
+    run_id: Optional[str] = None
+    #: pending / triggered / failed（skipped 词表预留）。
+    status: str
+    triggered_at: Optional[datetime] = None
+    error_code: Optional[str] = None
+
+
+class ScheduleRunListResponse(BaseModel):
+    """GET …/schedules/{schedule_id}/runs 响应（triggered_at 倒序分页）。"""
+
+    items: List[ScheduleRunView]
+    total: int
+    limit: int
+    offset: int
+
+
 # ── Webhook 触发（WP2）────────────────────────────────────────────────
 
 
@@ -126,6 +151,15 @@ class HookActionResponse(BaseModel):
     id: str
 
 
+class HookRotateResponse(BaseModel):
+    """轮换响应（ADR-0334 WP2）：新明文 secret **只在本次响应出现一次**；
+    旧签名在 ``grace_until`` 前仍被接受，到期后只认新 secret。"""
+
+    hook: HookView
+    secret: str = Field(min_length=16, description="新 HMAC 签名密钥；仅本次响应返回明文")
+    grace_until: datetime = Field(description="旧签名宽限截止（UTC）")
+
+
 class WebhookTriggerRequest(BaseModel):
     """POST /hooks/workflows/{token} 请求体（签名覆盖原始字节，本模型仅入参形状）。"""
 
@@ -144,7 +178,7 @@ class WebhookTriggerResponse(BaseModel):
     status: str = "accepted"
 
 
-# ── 运行指标（WP4）────────────────────────────────────────────────────
+# ── 运行指标（WP4 / ADR-0334 WP6 时间序列）────────────────────────────
 
 
 class FailureReasonCount(BaseModel):
@@ -152,8 +186,24 @@ class FailureReasonCount(BaseModel):
     count: int
 
 
+class MetricSeriesPoint(BaseModel):
+    """单个时间桶的窗口口径指标（桶内样本不足的维度诚实降级为 null）。"""
+
+    bucket_start: datetime = Field(description="桶起点（UTC；hour/day 桶界）")
+    run_count: int
+    success_rate: Optional[float] = None
+    p50_ms: Optional[int] = None
+    p95_ms: Optional[int] = None
+    reuse_hit_rate: Optional[float] = None
+
+
 class WorkflowRunMetricsResponse(BaseModel):
-    """GET …/metrics 响应（窗口聚合；数据不足的维度诚实降级为 null）。"""
+    """GET …/metrics 响应（窗口聚合；数据不足的维度诚实降级为 null）。
+
+    ADR-0334 WP6 增补（additive，BREAKING=0）：``bucket`` + ``series[]``
+    —— 按桶的同类口径时间序列；不传 ``bucket`` 参数时 series 为空列表
+    （旧客户端不受影响）。
+    """
 
     workflow_id: str
     run_count: int
@@ -166,6 +216,10 @@ class WorkflowRunMetricsResponse(BaseModel):
     reuse_hit_rate: Optional[float] = None
     failure_reasons: List[FailureReasonCount] = Field(default_factory=list)
     window_days: int
+    #: "hour" | "day"；未请求时间序列时为 None。
+    bucket: Optional[str] = None
+    #: 时间桶序列（bucket_start 升序、含空桶——空桶 run_count=0 其余 null）。
+    series: List[MetricSeriesPoint] = Field(default_factory=list)
 
 
 __all__ = [
@@ -174,11 +228,15 @@ __all__ = [
     "HookCreateRequest",
     "HookCreateResponse",
     "HookListResponse",
+    "HookRotateResponse",
     "HookView",
+    "MetricSeriesPoint",
     "ScheduleActionResponse",
     "ScheduleCreateRequest",
     "ScheduleListResponse",
     "ScheduleMutationResponse",
+    "ScheduleRunListResponse",
+    "ScheduleRunView",
     "ScheduleUpdateRequest",
     "ScheduleView",
     "WebhookTriggerRequest",

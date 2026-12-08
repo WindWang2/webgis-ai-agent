@@ -34,7 +34,7 @@ import hmac as _hmac
 import logging
 import secrets
 import uuid
-from datetime import datetime, timezone as dt_timezone
+from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Callable, Mapping, Optional, Tuple, TypedDict
 
 from sqlalchemy import select
@@ -53,6 +53,8 @@ SIGNATURE_TTL_SECONDS = 300
 #: 请求体字节上界（与 bounded_webhook.MAX_WEBHOOK_BYTES 同值）。
 MAX_BODY_BYTES = 8192
 _MAX_DELIVERY_ID = 255
+#: 密钥轮换宽限期默认值（秒；任务书 10 分钟）。
+ROTATION_GRACE_SECONDS = 600
 
 
 class WebhookError(Exception):
@@ -247,6 +249,78 @@ def delete_hook(db: Session, row: WorkflowWebhookHook) -> None:
     db.commit()
 
 
+# ── 密钥轮换（ADR-0334 WP2）───────────────────────────────────────────
+
+
+def rotate_hook(
+    db: Session,
+    row: WorkflowWebhookHook,
+    *,
+    grace_seconds: int = ROTATION_GRACE_SECONDS,
+    now: Optional[datetime] = None,
+) -> Tuple[WorkflowWebhookHook, str, datetime]:
+    """轮换 secret：新摘要覆盖、旧摘要入宽限字段、deliveries 记 ``rotated``。
+
+    返回 (row, 新明文 secret, grace_until)。旧签名在 ``grace_until`` 之前
+    仍被接受（调用方平滑换钥），到期后只认新摘要。重复轮换：grace 字段
+    被当前摘要覆盖（上一轮宽限立即失效——诚实且简单，无叠层语义）。
+    """
+    now = (now or datetime.now(dt_timezone.utc)).replace(tzinfo=None)
+    grace_until = now + timedelta(seconds=max(int(grace_seconds), 0))
+    _token, secret = generate_hook_credentials()
+    new_digest = sha256_hex(secret)
+    row.grace_secret_sha256 = row.secret_sha256
+    row.grace_until = grace_until
+    row.secret_sha256 = new_digest
+    db.add(WorkflowWebhookDelivery(
+        delivery_id=f"rotate-{uuid.uuid4().hex[:24]}",
+        hook_id=row.id,
+        received_at=now,
+        status="rotated",
+        # 轮换事件非投递：sig_sha256 取轮换材料摘要，满足 (hook_id, sig)
+        # 唯一约束且每次轮换唯一（同一新摘要重复轮换同值——但 rotation
+        # delivery_id 唯一先行，不会撞约束）。
+        sig_sha256=sha256_hex(f"rotate:{new_digest}"),
+        detail=f"secret rotated; grace until {grace_until.isoformat()}"[:_MAX_DELIVERY_ID],
+    ))
+    db.commit()
+    db.refresh(row)
+    return row, secret, grace_until
+
+
+def verify_signature_with_grace(
+    hook: WorkflowWebhookHook,
+    header: str,
+    body: bytes,
+    *,
+    now_epoch: Optional[int] = None,
+    now: Optional[datetime] = None,
+) -> Tuple[bool, str, bool]:
+    """宽限感知验签：当前摘要 → 失败且宽限未过 → 试旧摘要。
+
+    返回 (ok, typed_code, used_grace)。``used_grace=True`` 表示旧签名在
+    宽限期内被接受（路由可据此观测）。宽限期后旧签名与任何其他错误
+    签名一样返回 INVALID_SIGNATURE（不区分「过期宽限」与「伪造」，
+    不给攻击者额外信号）。
+    """
+    ok, code = verify_signature(header, body, hook.secret_sha256, now_epoch=now_epoch)
+    if ok:
+        return True, "", False
+    if code != "INVALID_SIGNATURE":
+        # 时间窗问题与密钥无关——宽限路径不参与。
+        return False, code, False
+    grace_digest = (hook.grace_secret_sha256 or "").strip()
+    if not grace_digest:
+        return False, code, False
+    _now = now or datetime.now(dt_timezone.utc).replace(tzinfo=None)
+    if hook.grace_until is None or _now >= hook.grace_until:
+        return False, "INVALID_SIGNATURE", False
+    ok, code = verify_signature(header, body, grace_digest, now_epoch=now_epoch)
+    if ok:
+        return True, "", True
+    return False, code, False
+
+
 def set_hook_enabled(db: Session, row: WorkflowWebhookHook, enabled: bool) -> WorkflowWebhookHook:
     row.enabled = bool(enabled)
     db.commit()
@@ -370,6 +444,7 @@ def trigger_webhook_run(
 __all__ = [
     "ALGO",
     "MAX_BODY_BYTES",
+    "ROTATION_GRACE_SECONDS",
     "SIGNATURE_TTL_SECONDS",
     "WebhookError",
     "WebhookTriggerClaim",
@@ -383,8 +458,10 @@ __all__ = [
     "parse_signature_header",
     "record_delivery",
     "resolve_hook_by_token",
+    "rotate_hook",
     "set_hook_enabled",
     "sha256_hex",
     "trigger_webhook_run",
     "verify_signature",
+    "verify_signature_with_grace",
 ]

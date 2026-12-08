@@ -34,6 +34,7 @@ from app.schemas.workflow_schedule_schema import (
     HookActionResponse,
     HookCreateResponse,
     HookListResponse,
+    HookRotateResponse,
     HookView,
     WebhookTriggerResponse,
 )
@@ -151,7 +152,9 @@ async def trigger_workflow_webhook(
             hook = WH.resolve_hook_by_token(db, token)
             if hook is None:
                 raise WH.WebhookError("HOOK_NOT_FOUND", "unknown token")
-            ok, code = WH.verify_signature(signature, raw, hook.secret_sha256)
+            # ADR-0334 WP2：宽限感知验签——当前摘要失败且轮换宽限未过时
+            # 接受旧签名（平滑换钥）；宽限后旧签名与其他错误签名同判。
+            ok, code, _used_grace = WH.verify_signature_with_grace(hook, signature, raw)
             if not ok:
                 raise WH.WebhookError(code)
             parsed = WH.parse_signature_header(signature)
@@ -237,6 +240,34 @@ def list_workflow_hooks(
     except WH.WebhookError as exc:
         raise _http_from_webhook_error(exc) from exc
     return HookListResponse(items=[HookView.model_validate(r) for r in rows], total=len(rows))
+
+
+@router.post("/{workflow_id}/hooks/{hook_id}/rotate", response_model=HookRotateResponse)
+def rotate_workflow_hook(
+    project_id: str,
+    workflow_id: str,
+    hook_id: str,
+    db: Session = Depends(get_db),
+    user: dict[str, object] = Depends(get_current_user),
+) -> HookRotateResponse:
+    """轮换钩子密钥（ADR-0334 WP2）：新明文 secret 只在本次响应出现一次。
+
+    旧签名在 ``grace_until``（默认 10 分钟）内仍被接受，到期后拒绝；
+    轮换事件入 deliveries 台账（status=rotated）。
+    """
+    user_id, org_id = actor_ids(user)
+    row = WH.get_hook_for_admin(
+        db, project_id, workflow_id, hook_id, user_id=user_id, org_id=org_id
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Hook not found")
+    try:
+        row, secret, grace_until = WH.rotate_hook(db, row)
+    except WH.WebhookError as exc:
+        raise _http_from_webhook_error(exc) from exc
+    return HookRotateResponse(
+        hook=HookView.model_validate(row), secret=secret, grace_until=grace_until
+    )
 
 
 @router.delete("/{workflow_id}/hooks/{hook_id}", response_model=HookActionResponse)

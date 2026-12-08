@@ -352,6 +352,7 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j65', file: 'journeys/j65-atlas-corridor.journey.ts', title: '图集走廊分幅：走廊模式→填表→预览带状图幅→提交→结果面板走廊摘要（mock 档；ADR-0330）', smoke: true, modes: ['mock'], owner: 'p3-atlas-publication-workbench' },
   { id: 'j66', file: 'journeys/j66-atlas-draw-grid.journey.ts', title: '图集绘制分幅范围：地图绘制多边形→包络回填→带 polygon 预览→出版预检→提交→覆写标题随再提交入 payload（mock 档；ADR-0333）', smoke: true, modes: ['mock'], owner: 'p3-atlas-workbench-v3' },
   { id: 'j67', file: 'journeys/j67-atlas-corridor-rows.journey.ts', title: '图集走廊多排带：走廊宽超横向幅面→2 排带预览（排间邻接）→提交→结果面板双排行（mock 档；ADR-0333）', smoke: true, modes: ['mock'], owner: 'p3-atlas-workbench-v3' },
+  { id: 'j68', file: 'journeys/j68-workflow-resume-history.journey.ts', title: '工作流运行时 v3：创建调度→立即运行→历史台账→from_node 续跑→指标折线（mock 档；ADR-0334）', smoke: true, modes: ['mock'], owner: 'p4-workflow-runtime-v3' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);
