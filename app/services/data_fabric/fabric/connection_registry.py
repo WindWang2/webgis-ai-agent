@@ -31,6 +31,7 @@ from typing import Any, Dict, Optional, Protocol
 from pydantic import BaseModel, Field
 
 from app.services.data_fabric.errors import DataFabricError
+from app.services.data_fabric.spatial_catalog import global_owner_visibility_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -591,7 +592,13 @@ class ConnectionRegistry:
         with self._lock:
             entry = self._entries.get(key)
             fallback = None
-            if entry is None and allow_global_fallback and not scope.is_global:
+            if (
+                entry is None
+                and allow_global_fallback
+                and not scope.is_global
+                and global_owner_visibility_allowed()
+            ):
+                # #2392 F-DATA-06：strict（多租户）下关闭全局域回退。
                 fallback = self._entries.get((_GLOBAL_SCOPE_KEY, str(profile_id)))
             target = entry or fallback
             if target is None:

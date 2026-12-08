@@ -15,7 +15,11 @@ from app.schemas.data_fabric_schema import (
 )
 from app.services.data_fabric.base_adapter import GeospatialDataSourceAdapter
 from app.services.data_fabric.security import DataFabricSecurity
-from app.services.data_fabric.spatial_catalog import spatial_catalog_service
+from app.services.data_fabric.spatial_catalog import (
+    global_owner_visibility_allowed,
+    owner_scope_visible,
+    spatial_catalog_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -427,7 +431,8 @@ class DataFabricConnectionManager:
             if adapter is not None:
                 self._last_access[key] = self._clock()
                 return adapter
-            if owner is None:
+            if owner is None or not global_owner_visibility_allowed():
+                # #2392 F-DATA-06：strict（多租户）下禁止跨 owner 回落全局连接。
                 return None
             # 全局（legacy）连接对会话可见；其它会话的连接不可见
             fallback = self._key(profile_id, None)
@@ -446,7 +451,7 @@ class DataFabricConnectionManager:
             if profile is not None:
                 self._last_access[key] = self._clock()
                 return profile
-            if owner is None:
+            if owner is None or not global_owner_visibility_allowed():
                 return None
             fallback = self._key(profile_id, None)
             profile = self._profiles.get(fallback)
@@ -457,9 +462,11 @@ class DataFabricConnectionManager:
     def list_profiles(self, owner: Optional[str] = None) -> List[ConnectionProfile]:
         self._sweep()
         with self._lock:
+            allow_global = global_owner_visibility_allowed()
             return [
                 p for (o, _pid), p in self._profiles.items()
-                if o is None or o == owner
+                if (o is None if owner is None
+                    else owner_scope_visible(o, owner, allow_global=allow_global))
             ]
 
     def get_all_adapters(self) -> Dict[str, GeospatialDataSourceAdapter]:

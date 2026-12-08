@@ -24,6 +24,7 @@ import logging
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
+from app.services.data_fabric.spatial_catalog import global_owner_visibility_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -129,7 +130,11 @@ class FabricRuntime:
         # 命中），治理元数据（revision/source_type/health）必须同源 —— 否则
         # 全局连接被误报 governed=False，探测/富集被静默禁用。
         record = registry.peek(str(pid), scope)
-        if record is None and not scope.is_global:
+        if (
+            record is None
+            and not scope.is_global
+            and global_owner_visibility_allowed()
+        ):
             record = registry.peek(str(pid), _tenant_scope(None))
         if adapter is None and record is not None:
             # record 在、adapter 被 LRU 驱逐 → 按 redacted profile 重建
@@ -406,7 +411,14 @@ class FabricRuntime:
             return None
         adapter = connection_manager.get_adapter(profile_id, owner=owner)
         scoped_profile = connection_manager.get_profile(profile_id, owner=owner)
-        profile = scoped_profile or connection_manager.get_profile(profile_id)
+        profile = scoped_profile
+        if (
+            profile is None
+            and owner is not None
+            and global_owner_visibility_allowed()
+        ):
+            # 显式全局回退仅 legacy 可见性开启时生效（#2392 F-DATA-06）。
+            profile = connection_manager.get_profile(profile_id)
         effective_owner = owner if scoped_profile is not None else None
         if adapter is None and profile is None:
             return None
