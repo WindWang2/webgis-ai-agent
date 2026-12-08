@@ -244,8 +244,8 @@ export function rationalLineLattice(
   return { p: 0, q: 1, size: fallbackSize };
 }
 
-function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+function esc(v: unknown): string {
+  return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
@@ -317,23 +317,28 @@ export function swatchSvgString(
 }
 
 function primSvg(prims: SymbolPrimitive[]): string {
+  // #2386（F-FE-R1）：path `d` / points / 数值几何属性与 fill-opacity /
+  // stroke-width 同样可能携带 `"`/`>` 打断属性 —— 全部经 esc()，与
+  // mapspec-to-svg.ts g40PrimitiveSvg 的 escapeSvgAttr 对齐。
   const out: string[] = [];
   for (const p of prims) {
     const attrs: string[] = [`fill="${esc(p.fill ?? 'none')}"`];
-    if ((p.opacity ?? 1) < 1) attrs.push(`fill-opacity="${p.opacity}"`);
+    if ((p.opacity ?? 1) < 1) attrs.push(`fill-opacity="${esc(p.opacity)}"`);
     if (p.stroke && p.stroke !== 'none') {
-      attrs.push(`stroke="${esc(p.stroke)}" stroke-width="${p.stroke_width ?? 1}"`);
+      attrs.push(`stroke="${esc(p.stroke)}" stroke-width="${esc(p.stroke_width ?? 1)}"`);
     }
     if (p.op === 'path' && p.d) {
-      out.push(`<path d="${p.d.map((c) => c.join(' ')).join(' ')}" ${attrs.join(' ')}/>`);
+      const d = p.d.map((c) => c.join(' ')).join(' ');
+      out.push(`<path d="${esc(d)}" ${attrs.join(' ')}/>`);
     } else if (p.op === 'circle') {
-      out.push(`<circle cx="${p.cx}" cy="${p.cy}" r="${p.r}" ${attrs.join(' ')}/>`);
+      out.push(`<circle cx="${esc(p.cx)}" cy="${esc(p.cy)}" r="${esc(p.r)}" ${attrs.join(' ')}/>`);
     } else if (p.op === 'rect') {
-      out.push(`<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" ${attrs.join(' ')}/>`);
+      out.push(`<rect x="${esc(p.x)}" y="${esc(p.y)}" width="${esc(p.w)}" height="${esc(p.h)}" ${attrs.join(' ')}/>`);
     } else if (p.op === 'polygon' || p.op === 'polyline') {
-      out.push(`<${p.op} points="${(p.points ?? []).map((q) => q.join(',')).join(' ')}" ${attrs.join(' ')}/>`);
+      const pts = (p.points ?? []).map((q) => q.join(',')).join(' ');
+      out.push(`<${p.op} points="${esc(pts)}" ${attrs.join(' ')}/>`);
     } else if (p.op === 'line') {
-      out.push(`<line x1="${p.x}" y1="${p.y}" x2="${(p.x ?? 0) + (p.w ?? 0)}" y2="${(p.y ?? 0) + (p.h ?? 0)}" stroke="${esc(String(p.stroke))}" stroke-width="${p.stroke_width ?? 1}"/>`);
+      out.push(`<line x1="${esc(p.x)}" y1="${esc(p.y)}" x2="${esc((p.x ?? 0) + (p.w ?? 0))}" y2="${esc((p.y ?? 0) + (p.h ?? 0))}" stroke="${esc(String(p.stroke))}" stroke-width="${esc(p.stroke_width ?? 1)}"/>`);
     }
   }
   return out.join('');
