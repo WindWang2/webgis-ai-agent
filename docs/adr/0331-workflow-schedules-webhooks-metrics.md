@@ -1,4 +1,4 @@
-# 0331. 工作流调度与触发：定时调度器（cron/interval + misfire）、Webhook（HMAC 摘要密钥 + 防重放）、模板行执行治理、运行指标面板
+# ADR-0331 — 工作流调度与触发：定时调度器（cron/interval + misfire）、Webhook（HMAC 摘要密钥 + 防重放）、模板行执行治理、运行指标面板
 
 **Date:** 2026-12-06
 **Status:** 已实现

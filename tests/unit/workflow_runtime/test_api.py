@@ -35,7 +35,10 @@ def client(monkeypatch):
     from app.core.auth import get_current_user
     from app.main import app
 
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice"}
+    # 功能用例的主体必须是已授权 writer；viewer/scope 失败面由
+    # tests/unit/test_write_scope_enforcement.py 独立锁定。
+    app.dependency_overrides[get_current_user] = lambda: {
+        "user_id": "alice", "role": "editor"}
     with TestClient(app, raise_server_exceptions=False) as c:
         yield c
     app.dependency_overrides.pop(get_current_user, None)
@@ -108,7 +111,7 @@ def test_cross_owner_register_same_package_id_succeeds(client):
     }, headers=_AUTH)
     assert r1.status_code == 200
     client.app.dependency_overrides[get_current_user] = lambda: {
-        "user_id": "bob"}
+        "user_id": "bob", "role": "editor"}
     r2 = client.post("/api/v1/workflow-runtime/packages/register", json={
         "query": "对工厂污染源周边做缓冲区分析并评估影响范围",
     }, headers=_AUTH)
@@ -131,7 +134,7 @@ def test_owner_isolation_between_users(client, monkeypatch):
     pkg = r.json()["package"]
     # 切换为 bob
     client.app.dependency_overrides[get_current_user] = lambda: {
-        "user_id": "bob"}
+        "user_id": "bob", "role": "editor"}
     r2 = client.get(
         f"/api/v1/workflow-runtime/packages/{pkg['package_id']}/versions",
         headers=_AUTH)

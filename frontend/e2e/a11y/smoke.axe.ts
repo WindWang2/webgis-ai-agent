@@ -121,11 +121,17 @@ const READER_DOC = {
 };
 
 const READER_MAP = {
+  // /map 载荷是待编译的 MapSpec（reader-view 调 compileMapSpec），不是已经
+  // 编译完的 MapLibre style；version=8 会被编译器按词表外版本诚实拒绝。
   spec: {
-    version: 8,
-    sources: {},
-    layers: [],
-    glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
+    version: '1.0',
+    sources: {
+      empty: { type: 'geojson', inlineData: { type: 'FeatureCollection', features: [] } },
+    },
+    layers: [
+      { id: 'empty__pts', source: 'empty', type: 'circle', paint: { 'circle-color': '#2563eb' } },
+    ],
+    view: { center: [116.4, 39.9], zoom: 9 },
   },
   degradations: [],
   snapshot_fingerprint: 'a11y-smoke-fingerprint',
@@ -172,30 +178,45 @@ async function stubPublicationApi(page: Page): Promise<void> {
     }));
 }
 
+/** Web 字体加载完成是扫描前必须等待的明确浏览器信号（不用墙钟 sleep 估算）。 */
+async function documentFontsReady(page: Page): Promise<void> {
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+/**
+ * 地图区域的明确终态 DOM 信号：正常路径是 MapLibre canvas；无 WebGL 或
+ * 初始化失败路径则是等价的降级/恢复 UI。底图瓦片绘制不改变 axe 扫描的 DOM
+ * 树，因此不再用固定毫秒数“等它大概画完”。
+ */
+async function expectMapTerminalDom(page: Page): Promise<void> {
+  const canvas = page.locator('canvas.maplibregl-canvas').first();
+  const recovery = page.getByRole('button', { name: /重试(?:初始化)?地图/ }).first();
+  const webglUnavailable = page.getByText('当前环境不支持 WebGL').first();
+  await expect(canvas.or(recovery).or(webglUnavailable)).toBeVisible({ timeout: 30_000 });
+}
+
 /** 每条路由的「就绪」信号：等到稳定 DOM 再扫，避免扫到水合中间态。 */
 async function readyFor(route: string, page: Page): Promise<void> {
   if (route === '/') {
     await expect(page.locator('textarea[aria-label="输入空间分析指令"]')).toBeVisible({ timeout: 30_000 });
-    return;
-  }
-  if (route === '/story') {
+    await expectMapTerminalDom(page);
+  } else if (route === '/story') {
     // story 无 main 地标：叙事面板是加载完成后的稳定壳（无 session 也渲染）。
     await expect(page.getByTestId('story-narrative-panel')).toBeVisible({ timeout: 30_000 });
-    return;
-  }
-  if (route === '/geoai') {
+    await expectMapTerminalDom(page);
+  } else if (route === '/geoai') {
     await expect(page.getByTestId('geoai-panel')).toBeVisible({ timeout: 30_000 });
-    return;
+  } else {
+    // /p/[code]：标题代表 reader doc 已返回；地图 canvas/降级 UI 代表地图初始化收尾。
+    await expect(page.getByText('可达性冒烟发布').first()).toBeVisible({ timeout: 30_000 });
+    await expectMapTerminalDom(page);
   }
-  // /p/[code]
-  await expect(page.getByText('可达性冒烟发布').first()).toBeVisible({ timeout: 30_000 });
+  await documentFontsReady(page);
 }
 
 async function scan(page: Page, route: string) {
   await page.goto(route);
   await readyFor(route, page);
-  // 稳定一拍：MapLibre/字体加载可能晚于首个就绪信号
-  await page.waitForTimeout(500);
   return new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
 }
 
@@ -209,6 +230,30 @@ async function scan(page: Page, route: string) {
  * 不重复计数；新增的 tab 内违规按其唯一 target 计入。返回值与 scan()
  * 同形（violations 数组，node 列表为去重后的联合）。
  */
+/** reader tab 激活后的语义挂载点（顺序与 reader-view 的 tab 定义一致）。 */
+const READER_TAB_READY_SELECTORS = [
+  'aside section[aria-label="图例"]',
+  '#publication-table',
+  'aside div[aria-label="统计（当前筛选）"]',
+  '#publication-about',
+] as const;
+
+/**
+ * 等某个 reader tab 的条件渲染真实挂载。
+ *
+ * 本 smoke fixture 的 `layers` 为空，因此 tab 切换后不会发出 features/summary
+ * 取数；React 的 aria-selected=true 与对应内容节点可见就是完整就绪信号。
+ * 若未来夹具加入图层，应在对应 stub 上显式等待 features/summary response，
+ * 而不是恢复固定毫秒 sleep。
+ */
+async function expectReaderTabReady(page: Page, index: number): Promise<void> {
+  const tab = page.getByRole('tab').nth(index);
+  await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 });
+  const selector = READER_TAB_READY_SELECTORS[index] ?? 'aside div[role="tablist"] + div > div';
+  await expect(page.locator(selector).first()).toBeVisible({ timeout: 10_000 });
+  await documentFontsReady(page);
+}
+
 async function scanReaderDeepTabs(
   page: Page,
   defaultViolations: Awaited<ReturnType<AxeBuilder['analyze']>>['violations'],
@@ -218,8 +263,7 @@ async function scanReaderDeepTabs(
   const allScans = [defaultViolations];
   for (let i = 0; i < tabCount; i += 1) {
     await tabs.nth(i).click();
-    // 等条件渲染挂载 + 稳定一拍（表格/统计面有取数）
-    await page.waitForTimeout(600);
+    await expectReaderTabReady(page, i);
     const res = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     allScans.push(res.violations);
   }

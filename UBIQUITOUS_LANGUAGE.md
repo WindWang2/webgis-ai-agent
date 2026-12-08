@@ -97,7 +97,7 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **Cube revision** | An immutable cube state identified by a manifest; produced either by publication or a hardlink copy-on-write fork (the source store stays byte-identical). | version (weaker), snapshot (reserved) |
 | **Lazy materialization** | ref-only until a bounded window/chunk read; proven structurally (row-group prune counts, chunk-touch counts), never by wall-clock alone. | streaming |
 
-## Offline / Air-gapped Deployment (ADR-0197)
+## Offline / Air-gapped Deployment (ADR-0202)
 
 | Term | Definition | Aliases to avoid |
 | ---- | ---------- | ---------------- |
@@ -143,7 +143,7 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 > **Dev:** "And if the verdict block never shows up in the next turn?"
 > **Domain expert:** "Then there was **no-activity**, the generation was **superseded**, or the fingerprint didn't match. Since #657, silence is never pass — a passing current generation injects a tiny `pass` token."
 
-## Map Review (ADR-0201)
+## Map Review (ADR-0203)
 
 | Term | Definition | Aliases to avoid |
 | ---- | ---------- | ---------------- |
@@ -172,7 +172,7 @@ opinionated glossary; where it disagrees with older docs, this file wins.
   #657 it means only **no-activity** or **superseded** — never pass.
 - **"skip"** is overloaded between injection policy (verdict skipped) and pytest **self-skip**;
   both are deliberate non-events, but one is a delivery decision and the other a test-lane guard.
-- **Map Review vs lifecycle review vs harness review**: three different "review"s. Say **Map Review**（审查/会签）for the governance workflow (ADR-0201), **lifecycle review** for the desired-state stage, **harness review** for the stored evaluation.
+- **Map Review vs lifecycle review vs harness review**: three different "review"s. Say **Map Review**（审查/会签）for the governance workflow (ADR-0203), **lifecycle review** for the desired-state stage, **harness review** for the stored evaluation.
 
 ## Extension trees (ADR-0216)
 
@@ -183,7 +183,7 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **Example Pack** | Sample extension packs at `examples/extensions/extdemo-*` (living docs; certification/model-provider fixtures). Loaded opt-in via `EXTENSIONS_DIRS`. | root `extensions/` (removed 2026-09), demo pack |
 | **Extension Pack** | A user-authored pack directory (`manifest.json` + entry module) installable through the platform; see Extension pack certification below. | plugin (uncontrolled word) |
 
-## Extension pack certification (ADR-0199)
+## Extension pack certification (ADR-0201)
 
 | Term | Definition | Aliases to avoid |
 | ---- | ---------- | ---------------- |
@@ -208,6 +208,8 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **Invalidated on resume** | Render observations, visual evidence, working-context caches, in-flight jobs — old-generation evidence is never restored as current. | carried over, kept |
 
 ## Workflow Orchestration (ADR-0317)
+
+> Later increments: ADR-0324 (run compare, workflow templates, conditional revision save) and ADR-0331 (workflow schedules, webhook triggers).
 
 | Term | Definition | Aliases to avoid |
 | ---- | ---------- | ---------------- |

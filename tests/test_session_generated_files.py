@@ -523,9 +523,160 @@ async def test_batch_collection_builds_authorized_zip(catalog):
         for info in zf.infolist():
             if info.filename != "manifest.json":
                 assert info.compress_type == 0
-    # 整包票据不可重复兑换（一次性登记，防重放盘剥）。
+    # 整包票据不可重复兑换（一次性原子认领，防重放盘剥）。
     replay = await client.get(body["archive_url"], headers=OWNER)
     assert replay.status_code == 404
+
+
+async def test_batch_archive_redeemable_from_cold_process(catalog, tmp_path):
+    """F-20：铸票进程/副本不留内存登记 —— 冷 Python 进程仍可兑换。
+
+    子进程重建独立 FastAPI/ASGI 栈并走真实 HTTP 兑换（不继承父进程
+    对象/内存表）。旧实现会在空 ``_BATCH_ARCHIVE_S`` 上 404；共享
+    staging + 自包含 HMAC 票据实现必须能读出同一 ZIP。archive_name
+    使用 Unicode stem，同时锁定安全
+    basename 生成器与严格校验器字符族一致（不自我拒绝）。
+    """
+    client, _ = catalog
+    response = await client.post(
+        "/api/v1/files/batch-collection",
+        json={"file_ids": ["ref:export/result.pdf"],
+              "archive_name": "中文收取包"},
+        headers=OWNER,
+    )
+    assert response.status_code == 200, response.text
+    archive_url = response.json()["archive_url"]
+    assert archive_url
+    from urllib.parse import parse_qs, urlparse
+
+    query = parse_qs(urlparse(archive_url).query)
+    file_id = query["file_id"][0]
+    assert "中文收取包" in file_id
+
+    import subprocess
+    import sys
+
+    child = r'''
+import asyncio
+import io
+import sys
+import zipfile
+
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+from app.core.config import settings
+settings.DATA_DIR = sys.argv[2]
+from app.api.routes.generated_files import router
+
+app = FastAPI()
+app.include_router(router, prefix="/api/v1")
+
+
+async def redeem():
+    async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://cold-process") as client:
+        return await client.get(sys.argv[1])
+
+
+response = asyncio.run(redeem())
+assert response.status_code == 200, response.text
+with zipfile.ZipFile(io.BytesIO(response.content)) as zf:
+    assert zf.read("result.pdf") == b"result.pdf"
+print("cold-redeem-ok")
+'''
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[1]
+    completed = subprocess.run(
+        [sys.executable, "-c", child, archive_url, str(tmp_path)],
+        capture_output=True, text=True, timeout=30,
+        cwd=str(repo_root),
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "cold-redeem-ok" in completed.stdout
+    # 冷进程已成功认领：母进程重放同一票据仍是一次性语义 404。
+    replay = await client.get(archive_url, headers=OWNER)
+    assert replay.status_code == 404
+
+
+async def test_batch_download_signed_arbitrary_path_is_rejected(catalog):
+    """路径边界纵深：即使测试用签名 oracle 铸出有效 HMAC，非服务端
+    生成的安全 batch basename 也只能 404，绝不按 query 派生任意路径。"""
+    client, _ = catalog
+    from urllib.parse import quote, urlencode
+
+    from app.services.generated_files import tickets
+
+    file_id = "../../etc/passwd"
+    version = "size:1"
+    sig, exp = tickets.mint_ticket(file_id, "u:alice", version=version)
+    url = "/api/v1/files/batch-download?" + urlencode({
+        "file_id": file_id, "disposition": "attachment",
+        "binding": "u:alice", "exp": exp, "sig": sig, "v": version,
+    }, quote_via=quote)
+    assert (await client.get(url)).status_code == 404
+
+
+def test_batch_archive_claim_is_single_winner(tmp_path, monkeypatch):
+    """目录内 rename 认领是原子消费点：第二个兑换者只能得到 None/404。"""
+    from app.core.config import settings
+    from app.services.generated_files import batch
+
+    monkeypatch.setattr(settings, "DATA_DIR", str(tmp_path))
+    name = batch.new_batch_archive_name("claim-test")
+    path = batch.batch_archive_path(name)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"zip")
+    first = batch.claim_batch_archive(name)
+    second = batch.claim_batch_archive(name)
+    assert first is not None and first.is_file()
+    assert second is None
+    assert not path.exists()
+
+
+def test_batch_archive_staging_name_validation_and_sweep(tmp_path, monkeypatch):
+    """共享 staging 的本地不变量：生成名可验收、穿越名拒绝、TTL/容量有界。"""
+    import os
+    import time
+
+    from app.core.config import settings
+    from app.services.generated_files import batch
+
+    monkeypatch.setattr(settings, "DATA_DIR", str(tmp_path))
+    generated = batch.new_batch_archive_name("中文 收取/包")
+    assert batch.valid_batch_archive_name(generated)
+    long_unicode = batch.new_batch_archive_name("中" * 120)
+    assert batch.valid_batch_archive_name(long_unicode)
+    assert len(long_unicode.encode("utf-8")) <= 160
+    assert batch.batch_archive_path(generated).parent == batch.batch_archive_root().resolve()
+    for malformed in [
+        "../etc/passwd", "batch_0_safe.zip", "batch_" + "0" * 32 + "_a.zip/evil",
+        "batch_" + "0" * 32 + "_a..zip", "batch_" + "0" * 32 + "_a b.zip",
+    ]:
+        assert not batch.valid_batch_archive_name(malformed), malformed
+        assert batch.batch_archive_path(malformed) is None
+
+    root = batch.batch_archive_root()
+    root.mkdir(parents=True)
+    now = time.time()
+    names = [f"batch_{i:032x}_s.zip" for i in range(9)]
+    for index, name in enumerate(names):
+        path = root / name
+        path.write_bytes(b"zip")
+        os.utime(path, (now - 100 + index, now - 100 + index))
+    unrelated = root / "unrelated-old-file"
+    unrelated.write_bytes(b"keep")
+    os.utime(unrelated, (now - 3600, now - 3600))
+    expired = root / f"batch_{99:032x}_old.zip"
+    expired.write_bytes(b"zip")
+    os.utime(expired, (now - 3600, now - 3600))
+    batch.sweep_batch_archives()
+    remaining = {p.name for p in root.iterdir()}
+    assert names[0] not in remaining, "容量帽应淘汰最旧 final 包"
+    assert all(name in remaining for name in names[1:])
+    assert expired.name not in remaining, "TTL 过期 final 包应删除"
+    assert unrelated.name in remaining, "清扫器不得删除陌生文件"
 
 
 async def test_preview_bounded_text_geojson_and_unknown(catalog, tmp_path):

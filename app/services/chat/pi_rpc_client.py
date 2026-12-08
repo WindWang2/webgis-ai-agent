@@ -69,6 +69,29 @@ def _write_agent_text(path: Path, text: str, *, encoding: str = "utf-8") -> None
 
 logger = logging.getLogger(__name__)
 
+# ── worker spawn 基础旗标（单一事实源，ADR-0335 WP3）────────────────────────
+# GIS product: Pi is the host, not a coding agent. Built-in bash/read/write/
+# edit would otherwise swallow GIS failures (live: cartography status
+# validation error → bash). Extension tools stay enabled.
+# ``--no-session`` 是 vendor tree/fork 恢复能力的**事实锚点**：宿主 worker
+# 不携带 vendor 侧持久会话 —— ADR-0308 Context（"vendor 侧无持久会话"）
+# 与 ADR-0335 WP3 的 ``tree_restore_unsupported`` typed 披露据此判定
+# （:func:`vendor_persisted_sessions_enabled`），未来若改 spawn 携带
+# session 文件，仅需在此处改旗标（探针随事实自动翻转，不散落判定）。
+VENDOR_RPC_BASE_FLAGS = ("--mode", "rpc", "--no-session", "--no-builtin-tools")
+
+
+def vendor_persisted_sessions_enabled() -> bool:
+    """vendor 侧持久会话是否在 worker spawn 面启用（当前恒 False）。
+
+    事实探针（不写死结论）：spawn 旗标含 ``--no-session`` → vendor 无
+    可恢复的会话文件/tree，RPC 协议的 fork/get_tree 命令面对空会话无
+    意义。continuation_checkpoint.restore_continuation 的
+    ``vendor_tree.supported`` 披露消费本探针。
+    """
+    return "--no-session" not in VENDOR_RPC_BASE_FLAGS
+
+
 # Bundled Pi (vendor/pi) — never the user's global `pi` CLI / ~/.pi tree.
 REPO_ROOT = Path(__file__).resolve().parents[3]
 # Pi ≥v1.5.0 ships `dist/bundle/rpc-entry.js`; loading even an .mjs extension
@@ -280,26 +303,90 @@ _PROVIDER_OBS_RE = re.compile(
 )
 
 #: ADR-0332 WP1：vendor 通道 strict 回落上报行（扩展 after_provider_response
-#: 首个 400 一次性整剥活跃 strict 工具后打出）。tools 为逗号连接的工具名
-#: （扩展侧有界截断），行尾锚定 —— 值内任何越界字符即整行不采信。
-_STRICT_FALLBACK_RE = re.compile(
-    r"\[webgis-tools\]\[strict-fallback\]\s+tools=([A-Za-z0-9_.,\-]{1,600})\s*$"
-)
+#: 首个 400 后打出；ADR-0335 WP1 起扩展侧按 400 文本分类——仅 strict/json
+#: schema/tool schema 命中才回落并打本行，行含可选 ``reason=<code>`` 段；
+#: context_length/other 类不回落，改打 ``[strict-observed]`` 行，见
+#: :func:`parse_strict_observation`）。tools 为逗号连接的工具名，行尾锚定
+#: —— 值内任何越界字符即整行不采信。
+#: ADR-0335 WP4（P2-8 清偿）：名单字符上限从硬编码 600 改为可配置
+#: （``PI_STRICT_FALLBACK_LINE_CAP``，默认 600；扩展侧同键截断，两侧一致
+#: 升高即解除「12 名单 × 600 字符」耦合）。非法/越界值回落默认（不盲信 env）。
+_STRICT_FALLBACK_LINE_CAP_DEFAULT = 600
+STRICT_FALLBACK_LINE_CAP_ENV = "PI_STRICT_FALLBACK_LINE_CAP"
+_strict_fallback_re_cache: "dict[int, re.Pattern]" = {}
 
 
-def parse_strict_fallback_line(line: "str | bytes") -> Optional[list[str]]:
-    """stderr 行 → 回落工具名列表，或 None（非回落行）。
+def strict_fallback_line_cap() -> int:
+    """strict-fallback 上报行字符上限（可配置；默认 600）。
+
+    上界 200_000 防御性封顶（stderr 单行诊断本身有界）；下界 128 保证
+    至少可容纳锚点 + 少量工具名；非法值（非整数/越界）一律回落默认。
+    """
+    raw = (os.getenv(STRICT_FALLBACK_LINE_CAP_ENV) or "").strip()
+    if not raw:
+        return _STRICT_FALLBACK_LINE_CAP_DEFAULT
+    try:
+        value = int(raw)
+    except ValueError:
+        return _STRICT_FALLBACK_LINE_CAP_DEFAULT
+    return value if 128 <= value <= 200_000 else _STRICT_FALLBACK_LINE_CAP_DEFAULT
+
+
+def _strict_fallback_re(cap: int) -> "re.Pattern":
+    rx = _strict_fallback_re_cache.get(cap)
+    if rx is None:
+        if len(_strict_fallback_re_cache) > 8:
+            _strict_fallback_re_cache.clear()
+        rx = re.compile(
+            r"\[webgis-tools\]\[strict-fallback\](?: reason=([a-z0-9_]{1,64}))?"
+            r"\s+tools=([A-Za-z0-9_.,\-]{1,%d})\s*$" % cap
+        )
+        _strict_fallback_re_cache[cap] = rx
+    return rx
+
+
+def parse_strict_fallback_line(line: "str | bytes") -> "Optional[dict]":
+    """stderr 行 → ``{"tools": [...], "reason": <code>}``，或 None（非回落行）。
 
     纯函数；工具名白名单字符集（名字面 [A-Za-z0-9_.-]，逗号分隔），超界
     字符即整行不采信（诊断面不透传自由文本，与 provider-obs 同纪律）。
+    ``reason`` 缺席（ADR-0332 旧行格式）→ ``"invalid_tool_schema"``（既有
+    语义：命中分类才回落）；新行格式由扩展侧显式携带。reason 白名单外
+    （含大写/越界字符）整行不采信 —— 与 tools 同纪律。
     """
     if isinstance(line, bytes):
         line = line.decode("utf-8", errors="replace")
-    match = _STRICT_FALLBACK_RE.search(_ANSI_ESCAPE_RE.sub("", line))
+    match = _strict_fallback_re(strict_fallback_line_cap()).search(
+        _ANSI_ESCAPE_RE.sub("", line)
+    )
     if match is None:
         return None
-    names = [n for n in match.group(1).split(",") if n]
-    return names or None
+    names = [n for n in match.group(2).split(",") if n]
+    if not names:
+        return None
+    return {"tools": names, "reason": match.group(1) or "invalid_tool_schema"}
+
+
+#: ADR-0308/0332 既有词表之外的 strict-observed reason_code（ADR-0335 WP1）：
+#: 400 命中分类但**不属于** strict 回落语义（context_length / other）时扩展
+#: 打 ``[strict-observed] reason=<code>`` 行 —— 只观测计数，绝不剥除。
+_STRICT_OBSERVED_RE = re.compile(
+    r"\[webgis-tools\]\[strict-observed\]\s+reason=([a-z0-9_]{1,64})\s*$"
+)
+
+
+def parse_strict_observation(line: "str | bytes") -> "Optional[dict]":
+    """stderr ``[strict-observed]`` 行 → ``{"reason_code": <code>}`` 或 None。
+
+    non-fallback 400 的 typed 观测（pi_doctor ``fallback_signal_precision``
+    分母来源之一）；白名单外字符整行不采信。
+    """
+    if isinstance(line, bytes):
+        line = line.decode("utf-8", errors="replace")
+    match = _STRICT_OBSERVED_RE.search(_ANSI_ESCAPE_RE.sub("", line))
+    if match is None:
+        return None
+    return {"reason_code": match.group(1)}
 
 
 def parse_provider_observation(line: "str | bytes") -> Optional[dict]:
@@ -1146,10 +1233,7 @@ class PiRpcClient:
         # GIS product: Pi is the host, not a coding agent. Built-in bash/read/
         # write/edit would otherwise swallow GIS failures (live: cartography
         # status validation error → bash). Extension tools stay enabled.
-        args = [
-            "node", str(rpc_entry), "--mode", "rpc", "--no-session",
-            "--no-builtin-tools",
-        ]
+        args = ["node", str(rpc_entry), *VENDOR_RPC_BASE_FLAGS]
         for ext_path in self._extension_paths:
             args.extend(["--extension", str(ext_path)])
 
@@ -1323,18 +1407,35 @@ class PiRpcClient:
                     # ADR-0332 WP1：vendor 通道 strict 回落行 → 进程台账 +
                     # decision_log 结构化事件（channel=vendor）。延迟 import，
                     # 落账失败只 debug（与 provider 观测同「绝不打断读循环」
-                    # 纪律；health/降级路径不经此处）。
-                    _fb_tools = parse_strict_fallback_line(text)
-                    if _fb_tools is not None:
+                    # 纪律；health/降级路径不经此处）。ADR-0335 WP1：reason
+                    # code 随行透传（分类命中才回落）；[strict-observed] 行
+                    # 只观测计数（non-fallback 400），不落 fallback 台账。
+                    _fb = parse_strict_fallback_line(text)
+                    if _fb is not None:
                         try:
                             from app.services.chat.model_runtime.strict_compat import (
                                 record_vendor_strict_fallback,
                             )
 
-                            record_vendor_strict_fallback(",".join(_fb_tools))
+                            record_vendor_strict_fallback(
+                                ",".join(_fb["tools"]), reason=_fb["reason"],
+                            )
                         except Exception:  # noqa: BLE001 — 可观测不反压主流程
                             logger.debug(
                                 "[PiRpcClient] strict fallback record failed",
+                                exc_info=True,
+                            )
+                    _so = parse_strict_observation(text)
+                    if _so is not None:
+                        try:
+                            from app.services.chat.model_runtime.strict_compat import (
+                                record_vendor_strict_observation,
+                            )
+
+                            record_vendor_strict_observation(_so["reason_code"])
+                        except Exception:  # noqa: BLE001 — 可观测不反压主流程
+                            logger.debug(
+                                "[PiRpcClient] strict observation record failed",
                                 exc_info=True,
                             )
                     if is_stderr_diagnostic_line(text):

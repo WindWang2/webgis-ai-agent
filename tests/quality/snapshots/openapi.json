@@ -77186,7 +77186,7 @@
   },
   "/api/v1/files/batch-download": {
    "get": {
-    "description": "整包兑换：HMAC 验签 + 进程内路径复核（无登记 = 已清理/未授权 404）。",
+    "description": "整包兑换：HMAC 验签 + 共享 staging 安全 basename/原子认领复核。",
     "operationId": "download_batch_archive_api_v1_files_batch_download_get",
     "parameters": [
      {

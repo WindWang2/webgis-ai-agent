@@ -65,6 +65,11 @@ async def http_env(tmp_path, monkeypatch):
     foreign = auth.create_access_token({"sub": other}, token_version=0)
     app = FastAPI()
     app.include_router(skill_jobs.router, prefix="/api/v1")
+    # F-18：在裸 router 测试应用上也安装同一声明式写 scope 中间件，
+    # 证明匿名 owner-token 能力路径穿过 scope 层后仍由体内归属守卫收口。
+    from app.core.scopes import apply_declared_write_scopes
+
+    apply_declared_write_scopes(app)
     # Infrastructure seam only: actual auth, session, job guards are never overridden.
     app.dependency_overrides[database.get_async_db] = dep
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

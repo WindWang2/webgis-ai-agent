@@ -27,7 +27,9 @@ import json
 import logging
 import os
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, List, Literal, Mapping, Optional, Sequence, Tuple, TypedDict, cast
+
+from pydantic import JsonValue
 
 from app.services.data_fabric import vector_carrier
 from app.services.data_fabric.arrow_ops import (
@@ -57,7 +59,9 @@ from app.services.data_fabric.query.execution import (
     compute_aggregates,
     deterministic_sample,
 )
-from app.services.data_fabric.query.models import OffsetPage, QuerySpecV2, ResultMode
+from app.services.data_fabric.query.models import (
+    OffsetPage, QueryEvidence, QueryPlan, QuerySpecV2, ResultMode,
+)
 from app.services.data_fabric.query.normalize import normalize_query_spec
 from app.services.data_fabric.query.planner import plan_query
 from app.services.data_fabric.query.predicates import (
@@ -88,7 +92,56 @@ MAX_QUERY_LIMIT = 5000
 BATCH_SIZE = 1024
 _REMOTE_SCHEMES = ("http://", "https://", "s3://", "minio://", "gs://")
 
-SYNTHETIC_GEOPARQUET_FIXTURES: Dict[str, Dict[str, Any]] = {
+
+class GeoParquetFeature(TypedDict):
+    """本适配器产出的 GeoJSON-like feature 结构。
+
+    Parquet 属性值在解码后可能是 datetime/decimal 等 Python 对象，因此
+    properties 使用 ``object``（诚实描述运行时值域），而不是把键面伪装成
+    严格 JSON schema；几何成员已经投影为 GeoJSON mapping 或 None。
+    """
+
+    type: Literal["Feature"]
+    geometry: Optional[dict[str, object]]
+    properties: dict[str, object]
+
+
+class SyntheticGeoParquetFixture(TypedDict):
+    """显式 demo fixture 的固定结构（仅在无端点 demo 模式使用）。"""
+
+    dataset_id: str
+    title: str
+    description: str
+    feature_count: int
+    bbox: List[float]
+    columns: dict[str, str]
+    features: List[GeoParquetFeature]
+
+
+class GeoParquetDatasetInfo(TypedDict):
+    """``list_datasets`` 的固定目录项投影。"""
+
+    id: str
+    title: str
+    source_type: Literal["geoparquet"]
+    format: Literal["parquet"]
+
+
+class GeoParquetPreviewSchema(TypedDict):
+    table: str
+    columns: List[str]
+
+
+class GeoParquetPreview(TypedDict):
+    """``preview`` 响应的固定顶层结构。"""
+
+    schema: GeoParquetPreviewSchema
+    properties: dict[str, object]
+    features: List[GeoParquetFeature]
+    bbox: Optional[Sequence[float]]
+
+
+SYNTHETIC_GEOPARQUET_FIXTURES: dict[str, SyntheticGeoParquetFixture] = {
     "us_states_geoparquet": {
         "dataset_id": "us_states_geoparquet",
         "title": "US State Boundaries GeoParquet",
@@ -147,7 +200,7 @@ SYNTHETIC_GEOPARQUET_FIXTURES: Dict[str, Dict[str, Any]] = {
 }
 
 
-def _wkb_to_geojson(raw: Any) -> Optional[Dict[str, Any]]:
+def _wkb_to_geojson(raw: Any) -> Optional[dict[str, object]]:
     """GeoParquet geometry（WKB bytes / shapely 对象）→ GeoJSON dict。
 
     shapely 不可用或值不可解码时返回 None（诚实缺省，不伪造几何）。
@@ -184,6 +237,31 @@ def iter_planned_batches(
     if row_groups == []:
         return iter(())
     return pf.iter_batches(batch_size=batch_size, columns=columns, row_groups=row_groups)
+
+
+def _close_source_handle(
+    closer: Any,
+    *,
+    context: str,
+    dataset_id: Optional[str] = None,
+) -> None:
+    """Close an fsspec/file-like handle without masking the primary result.
+
+    ``closer`` is supplied by optional third-party IO backends and does not expose
+    a narrower common exception hierarchy.  Cleanup therefore still catches
+    ``Exception``, but the failure is now structured diagnostic evidence instead
+    of a silent drop: it includes the logical dataset, the close site, and the
+    exception type/trace while preserving the original query error or result.
+    """
+    if closer is None:
+        return
+    try:
+        closer.close()
+    except Exception:
+        logger.debug(
+            "GeoParquet source close failed dataset=%s context=%s",
+            dataset_id or "<unknown>", context, exc_info=True,
+        )
 
 
 class GeoParquetAdapter(GeospatialDataSourceAdapter):
@@ -308,8 +386,7 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
                 try:
                     return src.read(4) == b"PAR1"
                 finally:
-                    if closer is not None:
-                        closer.close()
+                    _close_source_handle(closer, context="probe")
             else:
                 resolved = resolve_safe_local_path(self.endpoint, _local_file_roots_from_settings(), _local_file_max_bytes_from_settings())
                 with open(resolved, "rb") as f:
@@ -333,7 +410,7 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
             "lazy_batching",
         ]
 
-    def list_datasets(self) -> List[Dict[str, Any]]:
+    def list_datasets(self) -> List[GeoParquetDatasetInfo]:
         """Discover available GeoParquet datasets."""
         dataset_name = os.path.basename(self.endpoint) if self.endpoint else "us_states_geoparquet"
         if not dataset_name.strip():
@@ -383,11 +460,9 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
             try:
                 return self._describe_pyarrow(dataset_id, src)
             finally:
-                if closer is not None:
-                    try:
-                        closer.close()
-                    except Exception:
-                        pass
+                _close_source_handle(
+                    closer, context="describe", dataset_id=dataset_id,
+                )
         except DataFabricError as e:
             logger.warning(f"GeoParquet describe error for '{dataset_id}': {e}")
             return self._honest_stub(dataset_id, e.code, str(e))
@@ -459,19 +534,23 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
         )
 
     @staticmethod
-    def _read_geo_meta(pf: Any) -> Dict[str, Any]:
+    def _read_geo_meta(pf: Any) -> dict[str, JsonValue]:
         md = pf.metadata.metadata or {}
         raw = md.get(b"geo")
         if not raw:
             return {}
         try:
             parsed = json.loads(raw.decode("utf-8"))
-            return parsed if isinstance(parsed, dict) else {}
+            if isinstance(parsed, dict):
+                # parquet ``geo`` 元数据由 JSON 字节解码而来；cast 表达的是
+                # 该事实约束，而不是把任意 Python 对象重新命名为 JSON。
+                return cast(dict[str, JsonValue], parsed)
+            return {}
         except Exception:
             return {}
 
     @staticmethod
-    def _result_crs(geo_meta: Dict[str, Any], primary_geom: str) -> Optional[str]:
+    def _result_crs(geo_meta: Mapping[str, JsonValue], primary_geom: str) -> Optional[str]:
         """geo 元数据 → 结果面 CRS 字符串（round-1 review MAJOR）。
 
         materialize（geoparquet）分支从 ``schema_info["crs"]`` 取值编码进
@@ -498,7 +577,7 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
         except Exception:
             return None
 
-    def preview(self, dataset_id: str, limit: int = 10) -> Dict[str, Any]:
+    def preview(self, dataset_id: str, limit: int = 10) -> GeoParquetPreview:
         """Fetch sample records with bounded limit."""
         bounded_limit = max(1, min(limit, MAX_PREVIEW_LIMIT))
         q_spec = QuerySpec(limit=bounded_limit)
@@ -543,28 +622,25 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
             pf = pq.ParquetFile(src)
             descriptor = self._describe_pyarrow(dataset_id, src, pf=pf)
         except ImportError:
-            if closer is not None:
-                closer.close()
+            _close_source_handle(
+                closer, context="open-footer:pyarrow-missing", dataset_id=dataset_id,
+            )
             descriptor = self.describe(dataset_id)
             pf = None
             src, closer = None, None
         except DataFabricError:
-            if closer is not None:
-                try:
-                    closer.close()
-                except Exception:
-                    pass
+            _close_source_handle(
+                closer, context="open-footer:data-fabric-error", dataset_id=dataset_id,
+            )
             raise
         except Exception as e:
             # 2774fb6bf 把 footer 打开提前到此 try；损坏文件（pq.ParquetFile
             # 抛 ArrowInvalid）不是 ImportError/DataFabricError，必须按文件头
             # 契约包装为 typed SourceBadResponseError（与下方执行段同样式），
             # 不得裸抛 pyarrow 异常。
-            if closer is not None:
-                try:
-                    closer.close()
-                except Exception:
-                    pass
+            _close_source_handle(
+                closer, context="open-footer:bad-response", dataset_id=dataset_id,
+            )
             raise SourceBadResponseError(f"GeoParquet read failed: {e}") from e
         from app.services.data_fabric.fingerprint import dataset_fingerprint_service
 
@@ -579,10 +655,9 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
 
         if v2.output.mode == ResultMode.DESCRIPTOR:
             if closer is not None:
-                try:
-                    closer.close()
-                except Exception:
-                    pass
+                _close_source_handle(
+                    closer, context="descriptor-result", dataset_id=dataset_id,
+                )
                 closer = None
             evidence = build_evidence(
                 plan, started_at=started, result_count=0, dataset_version=None,
@@ -630,11 +705,9 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
             logger.warning(f"GeoParquet file query failed for '{dataset_id}': {e}")
             raise SourceBadResponseError(f"GeoParquet read failed: {e}") from e
         finally:
-            if closer is not None:
-                try:
-                    closer.close()
-                except Exception:
-                    pass
+            _close_source_handle(
+                closer, context="query-completion", dataset_id=dataset_id,
+            )
 
     # ── pyarrow 有界流式执行 ───────────────────────────────────────────
 
@@ -747,7 +820,7 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
         page = v2.page
         offset = page.offset if isinstance(page, OffsetPage) else 0
         window = v2.sample.size if (mode == ResultMode.SAMPLE and v2.sample) else page.limit
-        collected: List[Dict[str, Any]] = []
+        collected: List[GeoParquetFeature] = []
         # FEATURES：读到 offset+limit+1（哨兵判定 has_more）即停；
         # SAMPLE：reservoir 需要尽量多的匹配行 → 受执行预算约束。
         scan_cap = (
@@ -831,7 +904,7 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
         v2: QuerySpecV2,
         pf: Any,
         schema_names: List[str],
-        geo_meta: Dict[str, Any],
+        geo_meta: Mapping[str, JsonValue],
         query_bbox: Optional[List[float]],
     ) -> Optional[Tuple[Any, Any, List[str]]]:
         """Arrow fast lane 资格判定 → (attr_expr, bbox_expr, covering 列) 或 None。
@@ -907,7 +980,7 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
         table: Any,
         primary_geom: Optional[str],
         emit_select: Optional[Sequence[str]],
-    ) -> List[Dict[str, Any]]:
+    ) -> List[GeoParquetFeature]:
         """批边界一次性 Arrow → feature dict 转换（列式 to_pylist 一次，
         谓词/剪枝已在 pa.compute 完成 —— 流中绝不逐行 to_pylist）。"""
         names = [c for c in table.column_names if c != primary_geom]
@@ -917,7 +990,7 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
         else:
             geom_col = [None] * num_rows
         pycols = {n: table.column(n).to_pylist() for n in names}
-        out: List[Dict[str, Any]] = []
+        out: List[GeoParquetFeature] = []
         for i in range(num_rows):
             props = {n: pycols[n][i] for n in names}
             out.append({
@@ -957,7 +1030,7 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
         import pyarrow as pa
 
         expr = self._combine_expressions(attr_expr, bbox_expr)
-        collected: List[Dict[str, Any]] = []
+        collected: List[GeoParquetFeature] = []
         # FEATURES：读到 offset+limit+1（哨兵判定 has_more）即停；
         # SAMPLE：reservoir 需要尽量多的匹配行 → 受执行预算约束。
         scan_cap = (
@@ -1137,7 +1210,7 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
             rows = [{"count": footer_num_rows}]
             rows_scanned = 0
         else:
-            rows: List[Dict[str, Any]] = []
+            rows: List[dict[str, object]] = []
             query_bbox = self._require_bbox(v2)
             primary_geom = (self._read_geo_meta(pf).get("primary_column") or "geometry")
             schema_names = list(pf.schema_arrow.names)
@@ -1234,11 +1307,9 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
         except Exception as e:
             raise SourceBadResponseError(f"GeoParquet arrow lane read failed: {e}") from e
         finally:
-            if closer is not None:
-                try:
-                    closer.close()
-                except Exception:
-                    pass
+            _close_source_handle(
+                closer, context="arrow-lane-completion", dataset_id=dataset_id,
+            )
 
     @staticmethod
     def _require_bbox(v2: QuerySpecV2) -> Optional[List[float]]:
@@ -1254,8 +1325,8 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
     def _row_passes(
         self,
         v2: QuerySpecV2,
-        props: Dict[str, Any],
-        geometry: Optional[Dict[str, Any]],
+        props: dict[str, object],
+        geometry: Optional[dict[str, object]],
         query_bbox: Optional[List[float]] = None,
     ) -> bool:
         """逐行本地过滤：精确 bbox 相交 + 属性谓词 + 时间谓词。
@@ -1279,14 +1350,20 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
         return True
 
     @staticmethod
-    def _split_row(row: Dict[str, Any], primary_geom: Optional[str]) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+    def _split_row(
+        row: dict[str, object], primary_geom: Optional[str],
+    ) -> Tuple[dict[str, object], Optional[dict[str, object]]]:
         if primary_geom is None:
             return dict(row), None
         raw_geom = row.pop(primary_geom, None)
         return row, _wkb_to_geojson(raw_geom)
 
     @staticmethod
-    def _emit_properties(props: Dict[str, Any], select: Optional[Sequence[str]], primary_geom: Optional[str]) -> Dict[str, Any]:
+    def _emit_properties(
+        props: dict[str, object],
+        select: Optional[Sequence[str]],
+        primary_geom: Optional[str],
+    ) -> dict[str, object]:
         if select is None:
             return {k: v for k, v in props.items() if k != primary_geom}
         return {k: props[k] for k in select if k in props}
@@ -1306,7 +1383,7 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
         return [n for n in schema_names if n in names]
 
     def _row_group_plan(
-        self, pf: Any, geo_meta: Dict[str, Any], primary_geom: str, query_bbox: Optional[List[float]]
+        self, pf: Any, geo_meta: Mapping[str, JsonValue], primary_geom: str, query_bbox: Optional[List[float]]
     ) -> Tuple[List[int], int]:
         """返回 (要读取的行组序号, 被剪枝行组数)。
 
@@ -1399,7 +1476,7 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
         select = v2.select
 
         # ---- 谓词过滤 + 投影（bbox 精确过滤与真实路径同一语义）----
-        kept: List[Dict[str, Any]] = []
+        kept: List[GeoParquetFeature] = []
         for feat in fixture["features"]:
             if v2.filter is not None and not evaluate_predicate(v2.filter, feat["properties"]):
                 continue
@@ -1503,8 +1580,13 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
     # ── 公共 metadata 组装 ─────────────────────────────────────────────
 
     @staticmethod
-    def _metadata(plan, evidence, started: float, extra: Dict[str, Any]) -> Dict[str, Any]:
-        md: Dict[str, Any] = {
+    def _metadata(
+        plan: QueryPlan,
+        evidence: QueryEvidence,
+        started: float,
+        extra: Mapping[str, object],
+    ) -> dict[str, object]:
+        md: dict[str, object] = {
             "exec_time_ms": round((time.monotonic() - started) * 1000, 2),
             "pushdown_bbox": plan.pushed_spatial,
             "pushdown_filter": bool(plan.pushed_filters),

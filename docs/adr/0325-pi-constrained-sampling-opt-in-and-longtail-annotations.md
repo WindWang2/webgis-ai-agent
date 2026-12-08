@@ -1,4 +1,4 @@
-# 0325. Pi 扩展侧 constrainedSampling opt-in（manifest 驱动）与长尾 strict 注解第二波
+# ADR-0325 — Pi 扩展侧 constrainedSampling opt-in（manifest 驱动）与长尾 strict 注解第二波
 
 **Date:** 2026-12-05
 **Status:** 已实现

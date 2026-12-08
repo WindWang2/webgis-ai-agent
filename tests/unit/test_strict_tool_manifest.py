@@ -75,13 +75,20 @@ def test_manifest_matches_live_predicate():
 def test_strict_upload_gate_excludes_bare_object_clean_tools():
     """ADR-0332 WP2：clean 但含裸 object 节点的工具必须落在 strict_upload
     之外（vendor makeStrictJsonSchema 会把裸 object 闭合为只接受 {}）——
-    至少覆盖一个已知实例（geojson 型参数：items 裸 object）。"""
+    至少覆盖一个已知实例。ADR-0335 WP2：items 位裸 object 已全部等价投影
+    为单元素 type 数组（``["object"]``，127 工具翻入 strict_upload）；门仍
+    须把**根位**裸 object（DictArg payload 型，52 工具）挡在门外 —— 锚点
+    换为 ``webgis_design_spec_create``（payload 根位裸 object，52 名单内）。"""
     live = build_strict_tool_manifest()
     gated = {n for n, v in live.items()
              if v["strict_clean"] and not v["strict_upload"]}
     assert gated, "transform-safety gate regressed to allow-all clean tools"
-    assert "buffer_analysis" in gated, (
-        "known bare-geojson-items tool must stay outside strict_upload"
+    assert "webgis_design_spec_create" in gated, (
+        "known root-position bare-object tool must stay outside strict_upload"
+    )
+    # items 位投影已恢复资格的反向锚（投影回归即红）。
+    assert "buffer_analysis" not in gated, (
+        "items-position type-array projection must keep buffer_analysis eligible"
     )
 
 

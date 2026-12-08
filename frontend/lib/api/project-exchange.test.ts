@@ -2,10 +2,14 @@
  * Project Exchange API 客户端测试（05 线）——纯逻辑面：
  * blockingConflicts 映射、formatBytes、pollJobTerminal 终态语义。
  */
+const transport = vi.hoisted(() => ({ apiFetch: vi.fn() }));
+vi.mock('./transport', () => ({ apiFetch: transport.apiFetch }));
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   blockingConflicts,
+  getJob,
   formatBytes,
   pollJobTerminal,
 } from './project-exchange';
@@ -36,6 +40,17 @@ describe('formatBytes', () => {
     expect(formatBytes(512)).toBe('512 B');
     expect(formatBytes(2048)).toBe('2.0 KB');
     expect(formatBytes(5 * 1024 * 1024)).toBe('5.0 MB');
+  });
+});
+
+describe('getJob', () => {
+  it('uses the canonical task-center route and encodes the job id', async () => {
+    transport.apiFetch.mockReset();
+    transport.apiFetch.mockResolvedValue({ id: 'a/b', kind: 'analysis', name: 'x', status: 'running' });
+
+    await getJob('a/b');
+
+    expect(transport.apiFetch).toHaveBeenCalledWith('/api/v1/tasks/jobs/a%2Fb');
   });
 });
 

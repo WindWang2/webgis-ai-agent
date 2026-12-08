@@ -396,6 +396,10 @@ def _frontend_api_calls() -> Dict[str, int]:
                     # MapLibre tile URL 的字面量占位 {z}/{x}/{y} 在后端是
                     # 真 path 参数，统一折叠为 *（与 backend 侧口径一致）。
                     raw = _PARAM_RE.sub("*", raw)
+                    # 相邻模板参数（如 `${q(ctx)}${suffix}`）折叠后是连续的
+                    # 多个通配符；它们表达的是同一段参数尾部，不是多个路径段。
+                    # 不折叠会让 `/x**` 这类扫描伪影被误判为悬空调用。
+                    raw = re.sub(r"\*+", "*", raw)
                     if not raw or raw == "/api/v1":
                         continue
                     counts[raw] = counts.get(raw, 0) + 1

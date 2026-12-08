@@ -26,7 +26,7 @@
     "blocked": "Corrupt records or missing key facts — do not draw conclusions"
   },
   "refs": {
-    "title": "Datasets ({{count}})",
+    "title": "Datasets ({count})",
     "readStatus": {
       "ok": "Readable",
       "missing": "No semantic record",
@@ -34,11 +34,11 @@
       "unsupported": "Unsupported version",
       "not_in_session": "Not in this session"
     },
-    "features": "{{count}} features",
-    "fields": "{{count}} fields",
+    "features": "{count} features",
+    "fields": "{count} fields",
     "time": "Time field",
     "noTime": "No temporal evidence",
-    "quality": "Quality: {{gate}} ({{count}} issues)",
+    "quality": "Quality: {gate} ({count} issues)",
     "qualityGate": {
       "ready": "ready",
       "degraded": "degraded",
@@ -47,7 +47,7 @@
     }
   },
   "gaps": {
-    "title": "Gaps & suggestions ({{count}})",
+    "title": "Gaps & suggestions ({count})",
     "action": "Suggested",
     "noGaps": "No structured gaps found"
   },
@@ -61,7 +61,7 @@
   "reasonCodes": "Reason codes",
   "footer": "One verdict consumed by both the UI and the agent tools; unknown ≠ pass.",
   "roles": {
-    "title": "Role bindings ({{count}})",
+    "title": "Role bindings ({count})",
     "status": {
       "bound": "Bound",
       "bound_by_ref": "Explicitly bound",

@@ -308,10 +308,6 @@ describe('i18n 代码引用键 ⊆ catalog（#1748）', () => {
       'components/workbench/scenario-panel.tsx': 2,
       'components/workbench/view-history-panel.tsx': 1,
       'components/workflow/editor/RunCompareView.tsx': 1,
-      // 2026-12-08 基线上移（留痕）：ADR-0331（P4）落 master 6c01cee13 引入
-      // SchedulePanel 2 处模板串键——落库时未更新本棘轮（master 上本用例
-      // 红）。本目标（ADR-0333）自身零新增；归 P4 后续收敛，非本目标存量。
-      'components/workflow/schedule/SchedulePanel.tsx': 2,
     }
 
     const failures: string[] = []

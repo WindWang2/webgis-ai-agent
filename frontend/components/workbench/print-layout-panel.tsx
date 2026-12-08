@@ -42,6 +42,7 @@ import {
   alignFrames, clamp, distributeFrames,
 } from '@/lib/print-layout/paper-geometry';
 import { PrintLayoutOverlay } from '@/components/workbench/print-layout-overlay';
+import { sanitizeSvgForInnerHTML } from '@/lib/mapspec-compiler/sanitize-svg';
 import {
   asPrintLayoutError, fetchCapabilities, fetchInspect, fetchPages,
   postApply, postAuthorContext, deleteAuthorContext, postPreview, postPropose, postExport, postTemplate,
@@ -633,6 +634,12 @@ export function PrintLayoutPanel({ onClose }: Props) {
         orientation: pagePaperProfile.height_mm > pagePaperProfile.width_mm ? 'portrait' as const : 'landscape' as const }
     : state.draft?.paper ?? { width_mm: 297, height_mm: 210, orientation: 'landscape' as const };
   const scale = previewScale(state.zoom);
+  // 预览 SVG 跨越网络边界，即使生产编译器可信也按不可信标记做纵深消毒；
+  // memo 只在预览内容换代时重跑，避免拖动/键入路径重复 parse。
+  const sanitizedPreviewSvg = useMemo(
+    () => (state.previewSvg ? sanitizeSvgForInnerHTML(state.previewSvg) : null),
+    [state.previewSvg],
+  );
   // 页生效组件（基础+override）：overlay/inspector/手势读写都走这里；
   // 基础版式编辑只在「主计划页」（pageId=''）发生。
   const effectiveComponents = useMemo(
@@ -820,12 +827,12 @@ export function PrintLayoutPanel({ onClose }: Props) {
             )}
             {/* 真实 SVG（同一作者决定，来自生产编译器；渲染 committed——
                 草稿形状由 overlay ghost 独立表达，二者不冒充彼此） */}
-            {state.previewSvg && (
+            {sanitizedPreviewSvg && (
               <div className="absolute inset-0 [&>svg]:h-full [&>svg]:w-full"
                    data-testid="print-layout-svg"
                    data-fingerprint={state.previewFingerprint ?? ''}
-                   // SVG 由后端生产编译器生成并转义；不含用户注入脚本。
-                   dangerouslySetInnerHTML={{ __html: state.previewSvg }} />
+                   // 注入前必经 sanitizeSvgForInnerHTML：后端编译器可信边界之外的纵深防线。
+                   dangerouslySetInnerHTML={{ __html: sanitizedPreviewSvg }} />
             )}
             {/* 直接交互 overlay（拖动/缩放/框选/吸附/键盘 nudge） */}
             {state.draft && (

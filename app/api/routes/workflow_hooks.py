@@ -17,13 +17,19 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import JsonValue
+from sqlalchemy import Select
 from sqlalchemy.orm import Session
+
+if TYPE_CHECKING:
+    from app.models.project import Workflow
 
 from app.core.auth import actor_ids, get_current_user
 from app.core.database import get_db
+from app.core.scopes import exempt_from_declared_write_scopes
 from app.schemas.workflow_schedule_schema import (
     HookActionResponse,
     HookCreateResponse,
@@ -34,11 +40,6 @@ from app.schemas.workflow_schedule_schema import (
 )
 from app.services.workflow_runtime import webhooks as WH
 from app.services.workflow_runtime.templates import is_template
-
-if TYPE_CHECKING:
-    from sqlalchemy import Select
-
-    from app.models.project import Workflow
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +114,9 @@ async def _read_bounded_body(request: Request) -> bytes:
 
 
 @public_router.post("/{token}", response_model=WebhookTriggerResponse, status_code=202)
+@exempt_from_declared_write_scopes(
+    "HMAC-signed machine seam; signature/replay checks are the credential"
+)
 async def trigger_workflow_webhook(
     token: str,
     request: Request,
@@ -122,7 +126,7 @@ async def trigger_workflow_webhook(
     raw = await _read_bounded_body(request)
     signature = request.headers.get(_SIGNATURE_HEADER, "")
     delivery_id = request.headers.get(_DELIVERY_HEADER, "")
-    inputs: Optional[Mapping[str, Any]] = None
+    inputs: Optional[dict[str, JsonValue]] = None
     if raw:
         try:
             payload = json.loads(raw)
@@ -194,7 +198,7 @@ async def trigger_workflow_webhook(
         raise _http_from_webhook_error(exc) from exc
 
 
-def _select_workflow() -> "Select[Workflow]":
+def _select_workflow() -> Select[tuple[Workflow]]:
     from sqlalchemy import select
 
     from app.models.project import Workflow
@@ -210,7 +214,7 @@ def create_workflow_hook(
     project_id: str,
     workflow_id: str,
     db: Session = Depends(get_db),
-    user: Mapping[str, Any] = Depends(get_current_user),
+    user: dict[str, object] = Depends(get_current_user),
 ) -> HookCreateResponse:
     """创建钩子；明文 token/secret **只在本次响应**出现（库中只存摘要）。"""
     user_id, org_id = actor_ids(user)
@@ -228,7 +232,7 @@ def list_workflow_hooks(
     project_id: str,
     workflow_id: str,
     db: Session = Depends(get_db),
-    user: Mapping[str, Any] = Depends(get_current_user),
+    user: dict[str, object] = Depends(get_current_user),
 ) -> HookListResponse:
     user_id, org_id = actor_ids(user)
     try:
@@ -244,7 +248,7 @@ def rotate_workflow_hook(
     workflow_id: str,
     hook_id: str,
     db: Session = Depends(get_db),
-    user: Mapping[str, Any] = Depends(get_current_user),
+    user: dict[str, object] = Depends(get_current_user),
 ) -> HookRotateResponse:
     """轮换钩子密钥（ADR-0334 WP2）：新明文 secret 只在本次响应出现一次。
 
@@ -272,7 +276,7 @@ def delete_workflow_hook(
     workflow_id: str,
     hook_id: str,
     db: Session = Depends(get_db),
-    user: Mapping[str, Any] = Depends(get_current_user),
+    user: dict[str, object] = Depends(get_current_user),
 ) -> HookActionResponse:
     """删除钩子（丢失凭证的轮换路径：删了重建）。"""
     user_id, org_id = actor_ids(user)

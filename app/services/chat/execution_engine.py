@@ -1681,6 +1681,23 @@ class ChatExecutionEngine:
                     _ev.add_llm_round(total_ms=(time.perf_counter() - _t_llm) * 1000.0)
                     # audit4 #985: 非流式响应里的 usage 同样记账
                     _ev.add_llm_usage(response.get("usage"))
+                # ADR-0335 WP4：legacy 引擎主循环模型调用此前只进 TurnEvidence
+                # log（coverage=not_included 的最后一项）。路径可达（Pi runtime
+                # 不可用时的 fallback 引擎），且不走 ChatTurnRuntime（turn 行
+                # 仅 Pi bridge 侧生产写入）→ 无双计面；经 host_out_of_band
+                # 通道按 caller=legacy_host_engine_main_loop 入账（never-raise，
+                # evidence 面不变）。
+                from app.services.chat.model_runtime.usage_ledger import (
+                    record_out_of_band_call as _record_engine_loop_usage,
+                )
+
+                _record_engine_loop_usage(
+                    session_id=session_id,
+                    caller="legacy_host_engine_main_loop",
+                    response=response,
+                    model=str(response.get("model") or ""),
+                    requested_model=str(response.get("model") or ""),
+                )
                 choice = (response.get("choices") or [{}])[0]
                 if choice.get("finish_reason") == "length":
                     raise ProviderStreamTruncated("provider output exceeded its token budget; response is incomplete")
@@ -2525,6 +2542,18 @@ class ChatExecutionEngine:
                     # include_usage）经 done 事件透传，落 evidence 记账
                     if _ev is not None:
                         _ev.add_llm_usage(event_data.get("usage"))
+                    # ADR-0335 WP4：流式轮同样入账（done 帧无 wire model/id
+                    # —— 二次路由解析被否（避免第二决策），token 分项照记、
+                    # 目录价如实 unknown；非流式轮带 model 可估价）。
+                    from app.services.chat.model_runtime.usage_ledger import (
+                        record_out_of_band_call as _record_engine_loop_usage,
+                    )
+
+                    _record_engine_loop_usage(
+                        session_id=session_id,
+                        caller="legacy_host_engine_main_loop",
+                        response={"usage": event_data.get("usage")},
+                    )
                 elif event_type == "keep_alive":
                     # #409: provider silent for _LLM_TOKEN_KEEPALIVE_S
                     # — heartbeat the wire so idle proxies don't kill

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "adr_watermark": 315,
-  "migration_watermark": 111,
+  "migration_watermark": 115,
   "rules": [
     {
       "pattern": "docs/adr/*",
@@ -219,6 +219,14 @@
       "pattern": "docs/integration/ownership.json",
       "owner": "integration",
       "policy": "single-writer"
+    },
+    {
+      "pattern": "app/extensions/webgis-tools/strict-tool-manifest.json",
+      "owner": "extensions",
+      "policy": "regenerate-dont-edit",
+      "suites": [
+        "backend"
+      ]
     },
     {
       "pattern": "docs/integration/frontend-behavior.json",

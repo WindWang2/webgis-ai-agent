@@ -67,15 +67,16 @@ def api(se_factory, monkeypatch):
     reset_mission_runtime_for_tests()
 
     def _fake_org(user):
-        return {"alice": "org-a", "bob": "org-b"}.get(str(user.get("id")), "")
+        uid = user.get("user_id") or user.get("id") or user.get("sub")
+        return {"alice": "org-a", "bob": "org-b"}.get(str(uid), "")
 
     from app.core import tenancy
 
     monkeypatch.setattr(tenancy, "effective_org_in_thread", _fake_org)
-    app.dependency_overrides[get_current_user] = lambda: {"id": "alice", "org_id": "org-a"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "org_id": "org-a", "role": "editor"}
     from app.core.auth import require_admin
 
-    app.dependency_overrides[require_admin] = lambda: {"id": "alice", "org_id": "org-a", "role": "admin"}
+    app.dependency_overrides[require_admin] = lambda: {"user_id": "alice", "org_id": "org-a", "role": "admin"}
     yield SimpleNamespace(client=TestClient(app), ledger=ledger, runtime=runtime,
                           service=service, factory=se_factory)
     app.dependency_overrides.pop(get_current_user, None)
@@ -146,14 +147,14 @@ class TestEventsAPI:
         r = api.client.post("/api/v1/spatial-events/events",
                             json=_ingest_body())
         event_id = r.json()["event_id"]
-        app.dependency_overrides[get_current_user] = lambda: {"id": "bob", "org_id": "org-b"}
+        app.dependency_overrides[get_current_user] = lambda: {"user_id": "bob", "org_id": "org-b", "role": "editor"}
         detail = api.client.get(
             f"/api/v1/spatial-events/events/{event_id}"
         )
         assert detail.status_code == 404  # 404-not-403：不泄露存在性
         lst = api.client.get("/api/v1/spatial-events/events").json()
         assert lst["count"] == 0
-        app.dependency_overrides[get_current_user] = lambda: {"id": "alice", "org_id": "org-a"}
+        app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "org_id": "org-a", "role": "editor"}
 
     def test_stats_and_health(self, api):
         api.client.post("/api/v1/spatial-events/events", json=_ingest_body())
@@ -194,6 +195,30 @@ class TestWatchesAPI:
         kw.update(over)
         return kw
 
+    def test_viewer_cannot_create_watch_but_editor_can(self, api):
+        """F-18 回归：viewer 无 mission:write，写 watch 在 scope 层 403；
+        editor 持 mission:write，同一请求不被误伤。"""
+        app.dependency_overrides[get_current_user] = lambda: {
+            "user_id": "alice", "org_id": "org-a", "role": "viewer",
+        }
+        denied = api.client.post(
+            "/api/v1/spatial-events/watches",
+            json=self._watch_body(watch_id="viewer-denied"),
+        )
+        assert denied.status_code == 403
+        assert "INSUFFICIENT_SCOPE" in str(denied.json())
+        assert api.ledger.get_watch("viewer-denied", org_id="org-a") is None
+
+        app.dependency_overrides[get_current_user] = lambda: {
+            "user_id": "alice", "org_id": "org-a", "role": "editor",
+        }
+        allowed = api.client.post(
+            "/api/v1/spatial-events/watches",
+            json=self._watch_body(watch_id="editor-allowed"),
+        )
+        assert allowed.status_code == 200, allowed.text
+        assert api.ledger.get_watch("editor-allowed", org_id="org-a") is not None
+
     def test_watch_crud_and_trigger(self, api):
         r = api.client.post("/api/v1/spatial-events/watches",
                             json=self._watch_body())
@@ -220,10 +245,10 @@ class TestWatchesAPI:
         assert fires["count"] == 1
         assert fires["fires"][0]["outcome"] == "mission_created"
         # 跨租户触发负例：org-b watch 不吃 org-a 事件
-        app.dependency_overrides[get_current_user] = lambda: {"id": "bob", "org_id": "org-b"}
+        app.dependency_overrides[get_current_user] = lambda: {"user_id": "bob", "org_id": "org-b", "role": "editor"}
         api.client.post("/api/v1/spatial-events/watches",
                         json=self._watch_body(watch_id="bob-w"))
-        app.dependency_overrides[get_current_user] = lambda: {"id": "alice", "org_id": "org-a"}
+        app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "org_id": "org-a", "role": "editor"}
         api.client.post("/api/v1/spatial-events/events",
                         json=_ingest_body(subject_key="dataset:other"))
         api.client.post("/api/v1/spatial-events/drain")
@@ -237,10 +262,10 @@ class TestWatchesAPI:
     def test_watch_cross_tenant_read_404(self, api):
         api.client.post("/api/v1/spatial-events/watches",
                         json=self._watch_body())
-        app.dependency_overrides[get_current_user] = lambda: {"id": "bob", "org_id": "org-b"}
+        app.dependency_overrides[get_current_user] = lambda: {"user_id": "bob", "org_id": "org-b", "role": "editor"}
         assert api.client.get(
             "/api/v1/spatial-events/watches/api-w1").status_code == 404
-        app.dependency_overrides[get_current_user] = lambda: {"id": "alice", "org_id": "org-a"}
+        app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "org_id": "org-a", "role": "editor"}
 
 
 class TestWebhook:
@@ -277,6 +302,127 @@ class TestWebhook:
                      "Content-Type": "application/json"},
         )
         assert r3.json()["status"] == "duplicate"
+
+    def test_oversize_invalid_body_is_413_before_json_or_signature(self, api, monkeypatch):
+        """F-19：超限 body 必须先 413；不得先进入 JSON/Pydantic 或签名校验分支。"""
+        monkeypatch.setenv(
+            "GIS_SPATIAL_EVENT_WEBHOOK_SECRET__ORG_ORG_A", "sekrit-org-a"
+        )
+        raw = b"{" + b" " * 8200  # >8 KiB 且非法 JSON；无有效签名
+        r = api.client.post(
+            "/api/v1/spatial-events/webhook",
+            content=raw,
+            headers={"Content-Type": "application/json"},
+        )
+        assert len(raw) > 8192
+        assert r.status_code == 413
+
+    def test_oversize_chunked_body_is_413_without_content_length(self, api, monkeypatch):
+        """chunked/无 Content-Length 不绕过 8 KiB streaming 帽。"""
+        monkeypatch.setenv(
+            "GIS_SPATIAL_EVENT_WEBHOOK_SECRET__ORG_ORG_A", "sekrit-org-a"
+        )
+
+        def chunks():
+            yield b"{" + b" " * 5000
+            yield b" " * 4000
+
+        r = api.client.post(
+            "/api/v1/spatial-events/webhook",
+            content=chunks(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 413
+
+    def test_bad_signature_is_401_before_model_validation(self, api, monkeypatch):
+        """F-19：缺 required 字段的 body 在坏签名下必须 401，而非 FastAPI 先 422。"""
+        monkeypatch.setenv(
+            "GIS_SPATIAL_EVENT_WEBHOOK_SECRET__ORG_ORG_A", "sekrit-org-a"
+        )
+        raw = b'{"org_id":"org-a"}'  # 缺 kind/subject_*：若先 Pydantic 解析会 422
+        r = api.client.post(
+            "/api/v1/spatial-events/webhook",
+            content=raw,
+            headers={"X-WebGIS-Signature": "deadbeef",
+                     "Content-Type": "application/json"},
+        )
+        assert r.status_code == 401
+
+    def test_exactly_8kib_signed_body_is_accepted(self, api, monkeypatch):
+        """8 KiB 帽是 inclusive upper bound（JSON 尾部合法空白 padding，不改变模型）。"""
+        monkeypatch.setenv(
+            "GIS_SPATIAL_EVENT_WEBHOOK_SECRET__ORG_ORG_A", "sekrit-org-a"
+        )
+        import json as jsonlib
+
+        body = _ingest_body(org_id="org-a", event_id="wh-8192")
+        compact = jsonlib.dumps(body, separators=(",", ":")).encode()
+        raw = compact + b" " * (8192 - len(compact))
+        assert len(raw) == 8192
+        sig = hmac_mod.new(b"sekrit-org-a", raw, hashlib.sha256).hexdigest()
+        r = api.client.post(
+            "/api/v1/spatial-events/webhook",
+            content=raw,
+            headers={"X-WebGIS-Signature": f"sha256={sig}",
+                     "Content-Type": "application/json"},
+        )
+        assert r.status_code == 200, r.text
+
+    def test_valid_signature_model_error_keeps_fastapi_body_loc(self, api, monkeypatch):
+        """手工 model 校验的 422 形状与 FastAPI 自动 body 校验一致（loc 以 body 为根）。"""
+        monkeypatch.setenv(
+            "GIS_SPATIAL_EVENT_WEBHOOK_SECRET__ORG_ORG_A", "sekrit-org-a"
+        )
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "DEBUG", True)
+        raw = b'{"org_id":"org-a"}'  # 缺 kind/subject_*；签名合法才进入 model 层
+        sig = hmac_mod.new(b"sekrit-org-a", raw, hashlib.sha256).hexdigest()
+        r = api.client.post(
+            "/api/v1/spatial-events/webhook",
+            content=raw,
+            headers={"X-WebGIS-Signature": f"sha256={sig}",
+                     "Content-Type": "application/json"},
+        )
+        assert r.status_code == 422
+        assert r.json()["errors"][0]["loc"][0] == "body"
+
+    def test_valid_signature_then_json_errors_are_bounded_4xx(self, api, monkeypatch):
+        """验签通过后才解析：malformed JSON/非法 UTF-8 仍是有界 4xx（不得 500）。"""
+        monkeypatch.setenv(
+            "GIS_SPATIAL_EVENT_WEBHOOK_SECRET__ORG_ORG_A", "sekrit-org-a"
+        )
+        for raw, expected_status in ((b"{", 422), (b"\xff", 400)):
+            sig = hmac_mod.new(b"sekrit-org-a", raw, hashlib.sha256).hexdigest()
+            r = api.client.post(
+                "/api/v1/spatial-events/webhook",
+                content=raw,
+                headers={"X-WebGIS-Signature": f"sha256={sig}",
+                         "Content-Type": "application/json"},
+            )
+            assert r.status_code == expected_status, (raw, r.status_code, r.text)
+
+    def test_per_org_secret_cannot_write_other_org(self, api, monkeypatch):
+        """全集预验签只是第一闸；解析后必须按 body org 精确重绑密钥。"""
+        monkeypatch.setenv(
+            "GIS_SPATIAL_EVENT_WEBHOOK_SECRET__ORG_ORG_A", "sekrit-org-a"
+        )
+        monkeypatch.setenv(
+            "GIS_SPATIAL_EVENT_WEBHOOK_SECRET__ORG_ORG_B", "sekrit-org-b"
+        )
+        import json as jsonlib
+
+        body = _ingest_body(org_id="org-b", event_id="evil-cross-org")
+        raw = jsonlib.dumps(body).encode()
+        sig = hmac_mod.new(b"sekrit-org-a", raw, hashlib.sha256).hexdigest()
+        r = api.client.post(
+            "/api/v1/spatial-events/webhook",
+            content=raw,
+            headers={"X-WebGIS-Signature": f"sha256={sig}",
+                     "Content-Type": "application/json"},
+        )
+        assert r.status_code == 401
+        assert api.ledger.get_event_by_event_id("evil-cross-org", org_id="org-b") is None
 
     def test_org_binds_tenant(self, api, monkeypatch):
         """部署级密钥持有人不能向其他租户注入（P1 修复红测）。"""
@@ -356,7 +502,7 @@ class TestReplayAPI:
         # not the shared actor fixture used by the ordinary-user auth tests.
         monkeypatch.setitem(
             app.dependency_overrides, get_current_user,
-            lambda: {"id": "alice", "org_id": "org-a", "role": "admin"},
+            lambda: {"user_id": "alice", "org_id": "org-a", "role": "admin"},
         )
         # force 重放：幂等（fire/mission 不重复）
         force_response = api.client.post(
@@ -384,7 +530,7 @@ class TestReplayAPI:
         )
         assert response.status_code == 200, response.text
         row_id = response.json()["row_id"]
-        actor = {"id": "alice", "org_id": "org-a"}
+        actor = {"user_id": "alice", "org_id": "org-a"}
         if role is not None:
             actor["role"] = role
         monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: actor)
@@ -397,7 +543,13 @@ class TestReplayAPI:
         assert rejected.status_code == 403
         error = rejected.json()
         assert error["code"] == "FORBIDDEN"
-        assert error["message"] == "admin_required"
+        if role == "editor":
+            # editor 有 mission:write，穿过中央 scope 层后才由路由 admin 守卫拒绝。
+            assert error["message"] == "admin_required"
+        else:
+            # viewer/无 role 在中央写 scope 层即拒绝；这是 F-18 期望的新边界。
+            assert error["message"]["code"] == "INSUFFICIENT_SCOPE"
+            assert error["message"]["scope"] == "mission:write"
         assert error["category"] == "permission"
         assert error["retryable"] is False
         assert error["data"] is None
@@ -429,10 +581,10 @@ class TestPortfolioAPI:
         d = api.client.get("/api/v1/portfolio/projects/proj-1").json()
         assert d["counts"]["recent_events"] >= 1
         # 跨租户 404
-        app.dependency_overrides[get_current_user] = lambda: {"id": "bob", "org_id": "org-b"}
+        app.dependency_overrides[get_current_user] = lambda: {"user_id": "bob", "org_id": "org-b", "role": "editor"}
         assert api.client.get(
             "/api/v1/portfolio/projects/proj-1").status_code == 404
-        app.dependency_overrides[get_current_user] = lambda: {"id": "alice", "org_id": "org-a"}
+        app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "org_id": "org-a", "role": "editor"}
 
 
 class TestSSEStream:

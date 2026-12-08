@@ -35,7 +35,7 @@ import logging
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone as dt_timezone
-from typing import Any, Dict, Optional, Tuple
+from typing import Callable, Mapping, Optional, Tuple, TypedDict
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -377,7 +377,15 @@ def record_delivery(
     return delivery
 
 
-def _default_trigger(claim: Dict[str, Any]) -> str:
+class WebhookTriggerClaim(TypedDict):
+    """webhook run 触发器的结构化 claim（键面固定，输入值仍是对象）。"""
+
+    workflow_id: str
+    project_id: str
+    inputs: dict[str, object]
+
+
+def _default_trigger(claim: WebhookTriggerClaim) -> str:
     """webhook 触发的 run 创建（schedules._default_trigger 同款线程纪律）。"""
     from app.core.async_runner import run_sync
     from app.core.database import SessionLocal
@@ -404,9 +412,9 @@ def trigger_webhook_run(
     db: Session,
     hook: WorkflowWebhookHook,
     delivery: WorkflowWebhookDelivery,
-    inputs: Optional[Dict[str, Any]],
+    inputs: Optional[Mapping[str, object]],
     *,
-    trigger: Optional[Any] = None,
+    trigger: Optional[Callable[[WebhookTriggerClaim], Optional[str]]] = None,
 ) -> str:
     """创建 WorkflowRun 并回填 delivery.run_id；失败 → delivery 标 failed
     + WebhookError(TRIGGER_FAILED)。``db`` 是 delivery 所属会话（与
@@ -439,6 +447,7 @@ __all__ = [
     "ROTATION_GRACE_SECONDS",
     "SIGNATURE_TTL_SECONDS",
     "WebhookError",
+    "WebhookTriggerClaim",
     "client_signature",
     "compute_signature",
     "create_hook",

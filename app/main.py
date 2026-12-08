@@ -1459,9 +1459,9 @@ app.include_router(static_routes.router, prefix="/api/v1", tags=["静态文件"]
 app.include_router(temporal_media_routes.router, prefix="/api/v1",
                    tags=["时序媒体交付 (G35)"])
 
-# F-SEC-01：按 docs/dev/endpoint-scope-matrix.csv 把写 scope 挂到路由依赖，
-# 使 viewer 无法调用 projects:write / gis:write / lakehouse:write /
-# geocompute:submit。须在全部 include_router 之后执行。
+# F-SEC-01/F-18：按 docs/dev/endpoint-scope-matrix.csv 安装声明式写 scope
+# 中间件，使 viewer 无法调用 projects/gis/lakehouse/jobs/mission/workflow
+# 等写面。须在全部 include_router 之后执行。
 from app.core.scopes import apply_declared_write_scopes
 
 apply_declared_write_scopes(app)

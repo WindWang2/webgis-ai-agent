@@ -51,7 +51,7 @@ def main() -> int:
 
     doc = load_document(REPO)
     print(f"分配成功：{target}/{nxt:04d}-{args.slug}.md")
-    print(f"  标题行  : # ADR {nxt:04d} — <标题>")
+    print(f"  标题行  : # ADR-{nxt:04d} — <标题>")
     if nxt <= doc.adr_watermark:
         print(f"警告：目标编号 {nxt} ≤ 当前 watermark {doc.adr_watermark}，"
               "疑似与存量或并发分支撞号")

@@ -20,7 +20,7 @@ GOAL-20261201-04 增补：atlas / temporal / batch 三类 producer 接入、
 | `POST /files/download-ticket` | 铸造短时下载票据 | TTL 600s（≤3600s）；绑定 `u:{user}` / `s:{owner_digest}:{session}`；`version` 锚 = `{sha}@{size}` 或 `size:{n}` |
 | `GET /files/download?...` | 票据兑换 → 流式交付 | FileResponse（Range/206/416/ETag）；签名含 `v`；字节身份不符 → 409；带真实身份的跨主体重放 404 |
 | `POST /files/batch-collection` | 受控组包收取 | ≤50 输入（组 id 会展开，成员帽 50）/ 总字节 ≤2GiB / 单成员 ≤1GiB；同物理路径去重；ZIP_STORED；manifest 每成员带 id/version/sha/status |
-| `GET /files/batch-download?...` | 整包一次性兑换 | 进程内登记；兑换即注销；size 锚防占位替换 |
+| `GET /files/batch-download?...` | 整包一次性兑换 | 自包含 HMAC（不依赖进程内登记）+ `DATA_DIR/batch_collections` 共享 staging；严格安全 basename；原子 rename 认领；size 锚防占位替换 |
 | `GET /files/preview?file_id=` | 安全预览 | image/pdf 预算内 inline；text 有界截断；geojson 画像；manifest 结构化摘要（schema/计数）；未知格式仅下载 |
 | `GET /files/projects/{id}` | 项目范围目录 | 项目 membership + delivery 四链；叠加 `project_id` 关联的 atlas/batch 作业行（可见性，下载走各自授权链） |
 
@@ -67,8 +67,14 @@ success 不复活（durable jobs 终态收敛既有纪律）。
   state store 的 frame 缓存上限。
 - 目录投影如实反映权威结果：字节被 GC → `unavailable`（`download_url=null`）；
   ref 过期 → `expired`。历史消息链接指向已清理文件 → 下载端 404。
-- 批量包（batch archive）为临时传输物：兑换后注销；进程重启未兑换即作废；
-  未兑换包不进入任何目录投影。
+- 批量包（batch archive）为临时传输物：F-20 后写入 `DATA_DIR/batch_collections`
+  （与 exports/delivery 同一共享数据卷），票据自包含，进程重启/冷副本不再
+  使未兑换包结构性失效；兑换时目录内原子 rename 认领并在响应后删除。未兑换
+  包按 mtime 有 30min TTL，后续收取时 opportunistic sweep，并以容量帽 8
+  限制磁盘爆炸半径；未兑换包不进入任何目录投影。若进程在认领后、响应
+  完成前崩溃，该包保持一次性语义不可重试，隐藏 claim 文件由同一 TTL 清扫。
+  多副本部署仍须满足既有 `DATA_DIR` 共享卷前提（compose `webgis_data` /
+  k8s RWX PVC）。
 - batch child 产物位于合成会话（`bpx-*`）的会话存储/磁盘栅格目录：
   refs TTL 过期后成员探测失败 → 不投影（诚实缺席）；不会外推"仍在"。
   child 产物 owner 是合成会话（非当前会话/用户）→ 不铸 legacy URL，

@@ -46,13 +46,13 @@ class PreviewArgs(BaseModel):
     ref: str = Field(..., min_length=1, max_length=128,
                      json_schema_extra={"ref_cursor": True})
     charts: Annotated[List[Dict[str, Any]], WithJsonSchema(
-        {"type": "array", "items": {"type": "object"}, "maxItems": 8})] = Field(
+        {"type": "array", "items": {"type": ["object"]}, "maxItems": 8})] = Field(
         default_factory=list, max_length=8,
         description="ChartSpec dict 列表：chart_id/kind(category|range)/"
                     "field/aggregation(count|sum|mean|min|max)/value_field/"
                     "title/bins(2-32)/layer_id")
     conditions: Annotated[List[Dict[str, Any]], WithJsonSchema(
-        {"type": "array", "items": {"type": "object"}, "maxItems": 16})] = Field(
+        {"type": "array", "items": {"type": ["object"]}, "maxItems": 16})] = Field(
         default_factory=list, max_length=16,
         description="条件 dict 列表：category(values[]+include_null) 或 "
                     "range(gte/gt/lte/lt 各≤1 端有限数)")

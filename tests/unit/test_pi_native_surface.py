@@ -303,9 +303,15 @@ def test_strict_hygiene_longtail_disclosure(capsys):
         "vanished — if the annotation was narrowed, update the front-door "
         "allowance table too"
     )
-    assert any(rejects["bare"] for rejects in per_tool.values()), (
-        "no #12049-delta bare nodes anywhere — the scanner lost its delta "
-        "predicate (type/anyOf/enum) or every schema was annotated at once"
+    # ADR-0335 WP2 修订（master 既有红清偿）：活体面在注解波次 + items 位
+    # 单元素 type 数组投影后 **合法地** 归零了 #12049 裸节点桶（上一波已把
+    # strict_ratio 推到 94.8%，残余 35 全为 keyword/typed_non_strict）——
+    # 「面内仍有裸节点」的旧自证前提不再成立。扫描器活性改用**合成裸 schema
+    # **直接钉（谓词对无 type/anyOf/enum 节点必须报 bare），不再依赖表面
+    # 内容恰好含某类违规（那会随每次合法注解/投影波次翻红）。
+    assert _strict_reject_nodes({"properties": {"x": {}}})["bare"], (
+        "scanner lost its #12049 delta predicate (type/anyOf/enum) — "
+        "synthetic bare node must be reported as bare"
     )
     other_classes: dict[str, int] = {}
     for rejects in per_tool.values():

@@ -1,4 +1,4 @@
-# 0326. vendor Pi v1.8.0 升级、`pi.appendUsage()` 用量记账与构建可重复性
+# ADR-0326 — vendor Pi v1.8.0 升级、`pi.appendUsage()` 用量记账与构建可重复性
 
 **Date:** 2026-12-05
 **Status:** 已实现

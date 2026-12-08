@@ -225,6 +225,74 @@ def test_declared_write_scopes_are_wired_as_dependencies():
     )
 
 
+def test_enforced_write_routes_have_explicit_auth_or_exemption_shape():
+    """F-18：强制写面不得存在「无认证形状且未显式公开例外」的路由。
+
+    auth_user 只是矩阵评审标记（optional 变体也计 Y）；运行时必须按真实
+    依赖树区分强制登录、匿名 owner 能力面、显式公开 webhook/纯函数 preview。
+    """
+    from app.main import app
+    from app.core.scopes import (
+        ENFORCED_WRITE_SCOPES,
+        _POLICY_UNAUTHENTICATED,
+        _write_scope_policy,
+        iter_api_routes,
+        load_endpoint_scope_matrix,
+    )
+
+    matrix = load_endpoint_scope_matrix()
+    routes = {}
+    for route, path in iter_api_routes(app.routes):
+        for method in route.methods or ():
+            if method != "HEAD":
+                routes[(method, path)] = route
+
+    unmarked = []
+    for (method, path), row in matrix.items():
+        if row["scope"] not in ENFORCED_WRITE_SCOPES:
+            continue
+        route = routes.get((method, path))
+        if route is not None and _write_scope_policy(route) == _POLICY_UNAUTHENTICATED:
+            unmarked.append((method, path, row["scope"]))
+    assert not unmarked, (
+        "强制写 scope 路由无认证形状且未显式标记公开例外: "
+        + "; ".join(f"{m} {p} ({s})" for m, p, s in unmarked[:20])
+    )
+
+
+def test_f18_representative_write_scope_policies():
+    """F-18 三个代表面：viewer 必拦、匿名 owner 能力放行到体内守卫、
+    HMAC webhook 显式公开例外。"""
+    from app.main import app
+    from app.core.scopes import (
+        _POLICY_ANONYMOUS_OWNER,
+        _POLICY_PUBLIC_EXEMPT,
+        _POLICY_USER_REQUIRED,
+        _write_scope_policy,
+        iter_api_routes,
+    )
+
+    by_path = {}
+    for route, path in iter_api_routes(app.routes):
+        by_path.setdefault(path, route)
+    expectations = {
+        "/api/v1/spatial-events/watches": _POLICY_USER_REQUIRED,
+        "/api/v1/skill-jobs/runs/{job_id}/cancel": _POLICY_ANONYMOUS_OWNER,
+        "/api/v1/spatial-events/webhook": _POLICY_PUBLIC_EXEMPT,
+        "/api/v1/hooks/workflows/{token}": _POLICY_PUBLIC_EXEMPT,
+        "/api/v1/atlas/jobs/preview-grid": _POLICY_PUBLIC_EXEMPT,
+        "/api/v1/atlas/jobs/preview-corridor": _POLICY_PUBLIC_EXEMPT,
+    }
+    actual = {
+        path: _write_scope_policy(by_path[path])
+        for path in expectations
+        if path in by_path
+    }
+    missing = sorted(set(expectations) - set(actual))
+    assert not missing, f"representative routes missing: {missing}"
+    assert actual == expectations
+
+
 def test_public_and_session_routes_are_not_write_gated():
     """公开面与 session:read/write 不得被强制写 scope 误伤。"""
     from app.main import app
