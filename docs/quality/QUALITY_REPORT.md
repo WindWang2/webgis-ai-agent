@@ -18,7 +18,7 @@
 
 ## Contract Drift
 
-- total 2 · BLOCKER 2 · MAJOR 0 · MINOR 0
+- total 0 · BLOCKER 0 · MAJOR 0 · MINOR 0
 
 ## Certifications
 

@@ -12,7 +12,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.json": {
-   "content_fingerprint": "14a7dadbc9954379f10523782e023b42a5801d176bbcbbd1c10b3569c26d974b",
+   "content_fingerprint": "13910e9e64ae61e81e234cd14a8de60234537d1744ac75671c3fe2984ebcad60",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -22,7 +22,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.md": {
-   "content_fingerprint": "be54af473b968fba166a5810df641371bac4f546d8936b9e142edb1373ba81b6",
+   "content_fingerprint": "633ed5d480879c18f57c6c6df143699ccb1e857c086d4a02fa989bd376cce694",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -42,10 +42,10 @@
    "scope": "global"
   },
   "docs/quality/CONTRACT_DRIFT_REPORT.md": {
-   "content_fingerprint": "77f0e755504842ebd2fcfbf8cae43c05cca25b78358da3cb35698b86cd27cf7c",
+   "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "5769705903540bc595f478e9bd9db75d790228d4e561b75b8b0c772f28c114d5",
+   "input_fingerprint": "e11efada95d6b668588e2fada1b971881c7dcfddae67323f3fd5d46c78cb3ea9",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -68,10 +68,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_REPORT.md": {
-   "content_fingerprint": "bfdd520d7086d00afda6f0794e3d1f34e067d55ce7698dcc4fcf35eff8b3b6a3",
+   "content_fingerprint": "936c4bf7983ef4c2d66242fa2a78ff41cf17576aa61c43baf0a2177b5a021864",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "d931daed5e4215c887d261d6bbcf2deec99054c505b4cf541f9a0a60e6b8c991",
+   "input_fingerprint": "a887403134ef40a51dfc81b263b32bc224d84859fb6f11d2bc9940db7cd0d1b1",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -132,10 +132,10 @@
    "scope": "global"
   },
   "docs/quality/contract-drift-report.json": {
-   "content_fingerprint": "798af764f3dbad3a15fb51460836287d5056fb39cbda582dd7b6dffc1b734150",
+   "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "5769705903540bc595f478e9bd9db75d790228d4e561b75b8b0c772f28c114d5",
+   "input_fingerprint": "e11efada95d6b668588e2fada1b971881c7dcfddae67323f3fd5d46c78cb3ea9",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -158,10 +158,10 @@
    "scope": "global"
   },
   "docs/quality/quality-report.json": {
-   "content_fingerprint": "30ff2f66815dc94b7bbf3f4e43e36de5f7e18c239f1db8e8fac1bfb7a3f9ecd5",
+   "content_fingerprint": "029d1b1c5e9c7fcec432f6cbdd1362a1b063863491bb1d4674ca3bd20da2db64",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "d931daed5e4215c887d261d6bbcf2deec99054c505b4cf541f9a0a60e6b8c991",
+   "input_fingerprint": "a887403134ef40a51dfc81b263b32bc224d84859fb6f11d2bc9940db7cd0d1b1",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",

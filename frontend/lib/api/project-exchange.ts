@@ -5,7 +5,7 @@
  * 契约源：`app/api/routes/project_exchange.py`。检视/计划（零写入）→ 导出
  * 提交（durable job，幂等）→ 按 job 查回执 → 认证下载；导入侧：包上传
  * （受控 ID）→ 预检 → 提交 → 按 job 查恢复报告。取消复用统一任务中心
- * `DELETE /api/v1/jobs/{id}`，不另建通道。
+ * `DELETE /api/v1/tasks/jobs/{id}`，不另建通道。
  */
 import { apiFetch } from './transport';
 
@@ -242,7 +242,7 @@ export async function getImportReceiptByJob(jobId: string): Promise<ImportReceip
 }
 
 export async function getJob(jobId: string): Promise<JobView> {
-  return apiFetch<JobView>(`/api/v1/jobs/${encodeURIComponent(jobId)}`);
+  return apiFetch<JobView>(`/api/v1/tasks/jobs/${encodeURIComponent(jobId)}`);
 }
 
 /** 轮询直至终态（completed/failed/cancelled/stale）；intervalMs 默认 1500。 */

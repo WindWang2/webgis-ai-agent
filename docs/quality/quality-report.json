@@ -10,12 +10,12 @@
   },
   "contract_drift": {
    "counts": {
-    "BLOCKER": 2,
+    "BLOCKER": 0,
     "MAJOR": 0,
     "MINOR": 0,
-    "total": 2
+    "total": 0
    },
-   "fingerprint": "2e63a667f1ce54ff4c6bef31b5b4817b57acbfe9a4d82ec005fdbfd282dc48d5"
+   "fingerprint": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
   },
   "quality_manifest": {
    "counts": {
