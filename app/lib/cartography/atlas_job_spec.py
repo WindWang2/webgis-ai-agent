@@ -78,6 +78,16 @@ class AtlasJobSpec(BaseModel):
                 "atlas_sheeting_conflict",
                 "grid_sheeting 与 corridor_sheeting 互斥：成员页来源二选一"
                 "（网格矩形分幅 / 走廊带状分幅）")
+        if self.atlas.label_overrides and self.atlas.grid_sheeting is None \
+                and self.atlas.corridor_sheeting is None:
+            # P3 v3 ADR-0333：标注覆写的作用域是分幅计划（键 = 图幅 id）
+            # —— 无分幅请求时无图幅可覆写，typed 拒绝而非静默忽略
+            #（静默忽略 = 用户以为覆写生效了）。
+            raise MapSpecSchemaError(
+                "label_overrides_requires_sheeting",
+                "label_overrides 需要与 grid_sheeting / corridor_sheeting "
+                "成对提交（覆写作用于分幅计划的图幅；无分幅请求则无图幅"
+                "可覆写）")
         if self.atlas.grid_sheeting is not None \
                 and self.classification_scope == ClassificationScope.local:
             # P2 ADR-0323：网格页 = 整幅裁剪页（共享 spec 级分类），逐页

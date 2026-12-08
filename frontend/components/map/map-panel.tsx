@@ -1348,7 +1348,8 @@ export function MapPanel({
     const sketchTool = useHudStore.getState().activeMapTool
     if (sketchTool === 'draw_point' || sketchTool === 'draw_line' || sketchTool === 'draw_polygon'
       || sketchTool === 'delete_feature' || sketchTool === 'edit_vertices'
-      || sketchTool === 'edit_labels' || sketchTool === 'georef_pick_map') {
+      || sketchTool === 'edit_labels' || sketchTool === 'georef_pick_map'
+      || sketchTool === 'draw_atlas_polygon') {
       // G16：标注编辑模式点选语义归 LabelEditor；G48：控制点拾取仅广播坐标。
       return
     }

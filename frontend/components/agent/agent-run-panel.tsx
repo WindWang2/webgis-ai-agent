@@ -39,6 +39,8 @@ const TOOL_LABEL_KEYS: Record<MapToolId, string> = {
   edit_labels: 'map.toolbar.editLabels',
   split_feature: 'runPanel.tools.splitFeature',
   georef_pick_map: 'runPanel.tools.georefPickMap',
+// ADR-0333：图集分幅范围绘制（面板专用工具名）。
+draw_atlas_polygon: 'runPanel.tools.drawAtlasPolygon',
 };
 
 /** 阶段名展示词表：键 = aiStatus 逻辑值（保留），值 = 消息 key。 */

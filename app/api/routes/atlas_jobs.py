@@ -94,7 +94,7 @@ class AtlasGridPreviewResponse(BaseModel):
 _ALLOWED_POLICY_KEYS = {
     "driver", "layerId", "categoryProperty", "featuresPerPage",
     "pageBudget", "includeCover", "includeIndex", "atlasTitle",
-    "grid_sheeting", "grid_edits", "corridor_sheeting",
+    "grid_sheeting", "grid_edits", "corridor_sheeting", "label_overrides",
 }
 """ADR-0327：``grid_sheeting`` 放行（snake_case，与 AtlasPolicy 字段名 /
 agent 工具 ``export_atlas`` 参数名一致 —— 单一词表，不引入 camelCase 别名）。
@@ -102,7 +102,70 @@ ADR-0330：``includeIndex`` 放行（camelCase 与既有键一致，映射 Atlas
 ``include_index``）—— 成员页 ≥3 才生成索引页，<3 沿既有口径不生成并披露
 （QA ``index_page_skipped_few_members``），REST 与 agent 工具同一生成判据；
 ``grid_edits`` 放行（snake_case 请求块，编辑操作序列，规划期依序重放）；
-``corridor_sheeting`` 放行（走廊分幅请求块，与 grid_sheeting 互斥）。"""
+``corridor_sheeting`` 放行（走廊分幅请求块，与 grid_sheeting 互斥）；
+ADR-0333：``label_overrides`` 放行（frame 级标注覆写请求块，规划期语义
+校验 + QA 第 7 门执行期复算）。"""
+
+
+def _label_overrides_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """REST ``label_overrides`` 请求块 typed 校验（ADR-0333）。
+
+    形状：对象；键 = 图幅 id（2–16 字符）；条目 ≤ ``MAX_ATLAS_PAGES``；
+    值 = 对象且键闭合于 {title, subtitle, note}，值域 title ≤200 /
+    subtitle ≤160 / note ≤400 且至少一键非空。非法 → 400
+    ``label_overrides_invalid``；语义校验（图幅存在/禁用格/标题非空）由
+    dry-run 规划沿 planner ``_resolve_label_overrides`` typed 400。
+    """
+    lo = raw.get("label_overrides")
+    if lo is None:
+        return None
+    from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
+
+    if not isinstance(lo, dict) or not lo or len(lo) > MAX_ATLAS_PAGES:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "label_overrides_invalid",
+                    "message": f"label_overrides 必须是 1–{MAX_ATLAS_PAGES} "
+                               "项的对象（键 = 图幅 id）"})
+    bounds = {"title": 200, "subtitle": 160, "note": 400}
+    out: Dict[str, Any] = {}
+    for sheet_id, ov in lo.items():
+        if not isinstance(sheet_id, str) or not (2 <= len(sheet_id) <= 16):
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "label_overrides_invalid",
+                        "message": f"label_overrides 键必须是 2–16 字符的"
+                                   f"图幅 id: {sheet_id!r}"[:200]})
+        if not isinstance(ov, dict):
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "label_overrides_invalid",
+                        "message": f"label_overrides[{sheet_id}] 必须为对象"})
+        unknown = set(ov) - set(bounds)
+        if unknown:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "label_overrides_invalid",
+                        "message": f"label_overrides[{sheet_id}] 含未知键: "
+                                   f"{', '.join(sorted(unknown))}"
+                                   f"（允许: title, subtitle, note）"})
+        norm: Dict[str, Any] = {}
+        for key, limit in bounds.items():
+            val = ov.get(key)
+            if val is None:
+                continue
+            if not isinstance(val, str) or not val.strip():
+                continue
+            if len(val) > limit:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "label_overrides_invalid",
+                            "message": f"label_overrides[{sheet_id}].{key} "
+                                       f"超长（≤{limit} 字符）"})
+            norm[key] = val
+        if norm:
+            out[sheet_id] = norm
+    return out or None
 
 
 def _grid_sheeting_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -337,6 +400,7 @@ def _policy_from_request(raw: Dict[str, Any]) -> Dict[str, Any]:
         "grid_sheeting": _grid_sheeting_from_request(raw),
         "grid_edits": _grid_edits_from_request(raw),
         "corridor_sheeting": _corridor_sheeting_from_request(raw),
+        "label_overrides": _label_overrides_from_request(raw),
     }
 
 
@@ -623,6 +687,82 @@ async def export_atlas_index_map(
         filename=info["filename"],
         url=info["url"],
         lineage_recorded=lineage_recorded,
+    )
+
+
+class PreflightCheckView(BaseModel):
+    """预检单项（id 闭合词表见 PREFLIGHT_CHECK_IDS；status 三态）。"""
+
+    id: str
+    status: str
+    detail: str = ""
+
+
+class AtlasPreflightResponse(BaseModel):
+    """出版预检响应（``ok`` = 无阻断项；200 恒 —— 失败在 checks 里）。"""
+
+    success: bool = True
+    ok: bool
+    checks: List[PreflightCheckView] = Field(default_factory=list)
+
+
+@router.post("/preflight", response_model=AtlasPreflightResponse)
+async def preflight_atlas_export_job(
+    body: AtlasSubmitRequest,
+    db: AsyncSession = Depends(get_async_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasPreflightResponse:
+    """出版预检（ADR-0333 WP4；只读结构化结论，无 durable job / 无渲染）。
+
+    与提交同请求形状、同策略校验面（形状非法 typed 400 沿既有码表）；
+    会话归属同提交守卫（预检读 committed spec 的水合文档）。200 恒：
+    可行性失败以 ``ok=false`` + 逐项 checks 结构化返回（一次看到全部
+    阻断项），HTTP 层只有形状/归属错误。executor 第 8 门
+    ``preflight_passed`` 消费同一 ``run_preflight``（单一事实源）。
+    """
+    user_id = (user or {}).get("user_id") if (user or {}).get("user_id") not in (None, "anonymous") else None
+    if user_id is None:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "atlas_owner_required",
+                    "message": "出版预检需要已认证用户（会话归属域）"})
+    await verify_session_owner(
+        db, body.session_id, user_id=user_id, owner_token=owner_token)
+
+    from app.services.atlas_batch.preflight import run_preflight
+    from app.services.atlas_batch.submit import build_atlas_job_spec
+
+    try:
+        atlas_policy = _policy_from_request(body.atlas)
+        spec = build_atlas_job_spec(
+            session_id=body.session_id,
+            atlas_policy=atlas_policy,
+            classification_scope=body.classification_scope,
+            target_dpi=body.target_dpi,
+            title=body.title,
+            simulated_data=body.simulated_data,
+        )
+    except MapSpecSchemaError as ex:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": getattr(ex, "code", "atlas_policy_invalid"),
+                    "message": str(ex)})
+
+    from app.services.mapspec_store import mapspec_store
+    from app.services.publication_export import hydrate_ref_sources
+
+    document = await mapspec_store.get_mapspec(body.session_id)
+    if not isinstance(document, dict):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "atlas_spec_missing",
+                    "message": f"会话 {body.session_id} 无已提交的权威 MapSpec"})
+    hydrated_document = await hydrate_ref_sources(document, body.session_id)
+    report = await asyncio.to_thread(run_preflight, spec, hydrated_document)
+    return AtlasPreflightResponse(
+        ok=report.ok,
+        checks=[PreflightCheckView(**c.model_dump()) for c in report.checks],
     )
 
 

@@ -7,6 +7,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { GridSheetsResult } from './grid-sheets-result';
 import type { AtlasJobSubmitResponse } from '@/lib/api/atlas-jobs';
 
@@ -63,5 +64,32 @@ describe('GridSheetsResult', () => {
     const resp = response({ grid_summary: null });
     render(<GridSheetsResult response={resp} />);
     expect(screen.queryByTestId('grid-sheets-result')).not.toBeInTheDocument();
+  });
+
+  // ── ADR-0333：frame 级标注覆写 UI ──────────────────────────────────
+  it('覆写编辑器：展开输入并回调（onOverrideChange）；缺回调时不渲染入口', async () => {
+    const onChange = vi.fn();
+    render(
+      <GridSheetsResult
+        response={response()}
+        labelOverrides={{ 'A-01': { title: '锦江区' } }}
+        onOverrideChange={onChange}
+      />,
+    );
+    // 缺省折叠；有覆写的行徽章高亮（文本相同，取首行锚定）
+    const toggle = screen.getByTestId('grid-override-toggle-A-01');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText('A-01 标题')).toBeNull();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const titleInput = screen.getByLabelText('A-01 标题');
+    expect(titleInput).toHaveValue('锦江区');
+    await userEvent.type(screen.getByLabelText('A-01 副标题'), '修订版');
+    expect(onChange).toHaveBeenCalledWith('A-01', 'subtitle', '修');
+  });
+
+  it('缺 onOverrideChange 回调时不渲染覆写入口（既有消费者零变化）', () => {
+    render(<GridSheetsResult response={response()} />);
+    expect(screen.queryByTestId('grid-override-toggle-A-01')).toBeNull();
   });
 });
