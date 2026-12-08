@@ -113,11 +113,19 @@ describe('DatasetManager', () => {
   it('两段确认后解绑调用 API 且行移除', async () => {
     render(<DatasetManager projectId="p1" authed />);
     const arm = await screen.findAllByRole('button', { name: '解绑' });
-    fireEvent.click(arm[0]);
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 260));
-    });
-    fireEvent.click(screen.getByRole('button', { name: '确认解绑？' }));
+    // ConfirmAction 明确拒绝 arm 后 250ms 内的确认点击。列表就绪后再切
+    // fake timers：先断言确认态已渲染，再确定性推进最小间隔（不做墙钟 sleep）。
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(arm[0]);
+      expect(screen.getByRole('button', { name: '确认解绑？' })).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      fireEvent.click(screen.getByRole('button', { name: '确认解绑？' }));
+    } finally {
+      vi.useRealTimers();
+    }
     await waitFor(() => expect(api.detachDataset).toHaveBeenCalledWith('p1', 'ds-1'));
     await waitFor(() => expect(screen.queryByText('数据集 1')).not.toBeInTheDocument());
     expect(toastStore.addToast).toHaveBeenCalledWith('已解绑数据集 数据集 1', 'success');

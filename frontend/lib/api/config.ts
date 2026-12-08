@@ -5,11 +5,15 @@
  * Transport goal E-F-2: NEXT_PUBLIC_* vars are inlined at BUILD time. The
  * Dockerfiles pass NEXT_PUBLIC_API_URL as a build arg defaulting to "" so a
  * production bundle uses same-origin (relative) URLs behind the reverse proxy.
- * We use ?? (not ||) so an explicitly-built empty string wins over the dev
- * fallback — with ||, "" would fall through to localhost:8001 and break prod.
- * Local `npm run dev` (var unset) still gets http://localhost:8001.
+ * We use ?? (not ||) so an explicitly-built empty string wins over every
+ * fallback — with ||, "" would fall through and break prod. Local `npm run dev`
+ * (var unset) still gets http://localhost:8001, but an unconfigured production
+ * build must never send a deployed user's traffic to their own localhost; it
+ * fails closed to same-origin relative URLs instead.
  */
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8001';
+const configuredApiBase = process.env.NEXT_PUBLIC_API_URL;
+const productionBuild = process.env.NODE_ENV === 'production';
+export const API_BASE = configuredApiBase ?? (productionBuild ? '' : 'http://localhost:8001');
 export const WS_BASE = process.env.NEXT_PUBLIC_WS_URL ?? deriveWsFromApiBase(API_BASE);
 
 function deriveWsFromApiBase(apiBase: string): string {

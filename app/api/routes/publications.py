@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import math
@@ -213,7 +214,10 @@ async def publish_publication(
     from app.services.jobs.submit import submit_durable_job
     from app.services.publication.tasks import run_publication_publish
 
-    submit_result = submit_durable_job(
+    # submit_durable_job 同步做 durable-row DB 写入、状态认领和 broker
+    # apply_async；任一环抖动都不能占用 ASGI 事件循环（F-21/#565 纪律）。
+    submit_result = await asyncio.to_thread(
+        submit_durable_job,
         celery_task=run_publication_publish,
         task_type=PUBLICATION_TASK_TYPE,
         display_name=f"{PUBLICATION_DISPLAY_NAME} · {publication.title[:24]}",

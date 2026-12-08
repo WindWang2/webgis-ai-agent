@@ -2,7 +2,7 @@
 
 - 状态：Accepted（direction F12）
 - 关联：ADR-0058（mutation origin/CAS）、ADR-0076/0180（SessionPlan = plan 真相）、
-  ADR-0257（mutation 事务/幂等）、ADR-0201（body_to_intent 单一映射）、
+  ADR-0257（mutation 事务/幂等）、ADR-0203（body_to_intent 单一映射）、
   ADR-0205（cartographic grammar）、ADR-0207（measurement semantics）、
   ADR-0212（trace/replay + DecisionRecord）、ADR-0211（export lineage/completeness）
 - 勘察/规格：`docs/dev/f12-map-plan-compiler-recon.md`、`docs/dev/f12-map-plan-compiler-decisions.md`

@@ -13,13 +13,13 @@
 
 require_scope 与 require_admin 的关系：require_admin 仍是 admin 面
 的权威守卫（role 实时读 DB）；require_scope 是细粒度声明层。矩阵中
-``ENFORCED_WRITE_SCOPES``（projects:write / gis:write / lakehouse:write /
-geocompute:submit）在应用启动时挂到对应路由的依赖上，viewer 不能再调
-这些写接口。二者可在同一端点叠加。
+``ENFORCED_WRITE_SCOPES``（projects/gis/lakehouse/jobs/mission/workflow/
+extensions 的写 scope + geocompute:submit）在应用启动时由声明式中间件强制，
+viewer 不能再调这些写接口。二者可在同一端点叠加。
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Callable, Optional, TypeVar, cast
 
 from fastapi import Depends, HTTPException, status
 
@@ -116,14 +116,48 @@ def has_scope(user: Optional[dict], scope: str) -> bool:
 
 
 #: 矩阵中必须在运行时强制的写 scope（viewer / anonymous 均不持有）。
-#: 至少覆盖 F-SEC-01 要求的 projects:write / gis:write / lakehouse:write /
-#: geocompute:submit。session:read/write 不在此列，避免误伤观众的合法会话面。
+#: 覆盖 F-SEC-01 的 projects/gis/lakehouse/geocompute 写面，以及 F-18
+#: 发现的 jobs/mission/workflow/extensions 写面。session:read/write 不在此列，
+#: 避免误伤观众的合法会话面；auth:write 覆盖登录/注册等必须公开的凭证面，
+#: 也不按普通资源写权限强制。
 ENFORCED_WRITE_SCOPES: frozenset[str] = frozenset({
     "projects:write",
     "gis:write",
     "lakehouse:write",
     "geocompute:submit",
+    "jobs:write",
+    "mission:write",
+    "workflow:write",
+    "extensions:write",
 })
+
+_EXEMPT_ATTR = "__declared_write_scope_exempt__"
+_F = TypeVar("_F")
+
+
+def exempt_from_declared_write_scopes(reason: str) -> Callable[[_F], _F]:
+    """标记**有意公开**的 mutating 路由，使声明式写 scope 中间件放行。
+
+    该标记只适用于两类端点，且必须把 ``reason`` 留在路由旁供评审：
+
+    - 机器 seam：请求由 HMAC/bridge secret 等凭证在路由体内验证
+      （例如签名 webhook；Bearer scope 不是该通道的授权模型）；
+    - 纯函数 preview/validate：不读写任何 owner-scoped 资源，也不创建
+      durable job/持久事实。若端点在某些请求参数下会持久化（混合语义），
+      不得使用本标记。
+
+    这不是匿名 owner 能力的开关：owner-scoped 写路径仍由中间件按
+    「匿名放行到体内所有权守卫、登录 viewer 按 scope 拒绝」处理。
+    """
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("write-scope exemption requires a non-empty reason")
+
+    def _decorate(fn: _F) -> _F:
+        setattr(fn, _EXEMPT_ATTR, reason.strip())
+        return fn
+
+    return _decorate
+
 
 _MATRIX_PATH = (
     __import__("pathlib").Path(__file__).resolve().parents[2]
@@ -131,7 +165,7 @@ _MATRIX_PATH = (
 )
 
 
-def require_scope(scope: str, *, allow_anonymous_owner: bool = False):
+def require_scope(scope: str, *, allow_anonymous_owner: bool = False) -> Callable[..., Any]:
     """FastAPI 依赖工厂：要求当前用户持有 ``scope``。
 
     基于 ``get_current_user_with_version``（ver 实时校验，logout 即时
@@ -169,14 +203,21 @@ def require_scope(scope: str, *, allow_anonymous_owner: bool = False):
 
 
 def _is_anonymous_principal(user: Optional[dict]) -> bool:
+    """无登录主体判定（与 ``auth.actor_ids`` 的 id 归一化同源）。
+
+    测试与少数组合依赖会用 ``id``/``sub`` 而非 ``user_id`` 表达主体；
+    只认 ``user_id`` 会把已登录用户误判成匿名，进而在 auth_user=N 的
+    owner 能力面上绕过写 scope。匿名哨兵统一按无主体处理。
+    """
     if not user:
         return True
     if user.get("role") == "anonymous":
         return True
-    return user.get("user_id") in (None, "", "anonymous")
+    uid = user.get("user_id") or user.get("id") or user.get("sub")
+    return uid in (None, "", "anonymous", "anon")
 
 
-def load_endpoint_scope_matrix(path=None) -> dict[tuple[str, str], dict[str, str]]:
+def load_endpoint_scope_matrix(path: Any = None) -> dict[tuple[str, str], dict[str, str]]:
     """``(method, path)`` → 矩阵行（至少含 ``scope`` / ``auth_user``）。"""
     import csv
     from pathlib import Path
@@ -189,7 +230,7 @@ def load_endpoint_scope_matrix(path=None) -> dict[tuple[str, str], dict[str, str
         }
 
 
-def iter_api_routes(routes, prefix: str = ""):
+def iter_api_routes(routes: Any, prefix: str = "") -> Any:
     """递归展开 FastAPI / 0.140+ ``_IncludedRouter`` 路由。"""
     from fastapi.routing import APIRoute
 
@@ -209,10 +250,10 @@ def iter_api_routes(routes, prefix: str = ""):
             yield from iter_api_routes(sub, prefix + (getattr(route, "path", "") or ""))
 
 
-def route_enforces_scope(route, scope: str) -> bool:
+def route_enforces_scope(route: Any, scope: str) -> bool:
     """该路由依赖树是否强制 ``scope``（显式 require_scope 或矩阵写守卫）。"""
 
-    def _walk(dep) -> bool:
+    def _walk(dep: Any) -> bool:
         call = getattr(dep, "call", None)
         if call is not None:
             if getattr(call, "__require_scope__", None) == scope:
@@ -230,7 +271,7 @@ def route_enforces_scope(route, scope: str) -> bool:
     return bool(dependant is not None and _walk(dependant))
 
 
-def _attach_dependency(route, dependency) -> None:
+def _attach_dependency(route: Any, dependency: Any) -> None:
     """把无参 FastAPI 依赖挂到已构造的 APIRoute 上并重建 dependant。"""
     from fastapi.dependencies.utils import get_parameterless_sub_dependant
     from fastapi.params import Depends as DependsParam
@@ -249,7 +290,7 @@ def _attach_dependency(route, dependency) -> None:
         )
 
 
-def apply_declared_write_scopes(app, *, matrix_path=None) -> int:
+def apply_declared_write_scopes(app: Any, *, matrix_path: Any = None) -> int:
     """在主应用上安装写 scope 中间件（F-SEC-01）。
 
     使用 HTTP 中间件而不是改写共享 ``APIRoute`` 对象，这样单测里自行
@@ -265,6 +306,93 @@ def apply_declared_write_scopes(app, *, matrix_path=None) -> int:
     return 1
 
 
+_POLICY_PUBLIC_EXEMPT = "public_exempt"
+_POLICY_USER_REQUIRED = "user_required"
+_POLICY_ANONYMOUS_OWNER = "anonymous_owner_capable"
+_POLICY_UNAUTHENTICATED = "unauthenticated"
+
+# 依赖树中的认证形状。矩阵的 auth_user 只是「是否直接出现
+# get_current_user*」的评审标记：optional 变体也会标 Y，不能用来推断
+# 匿名是否被允许。运行时策略必须以真实依赖树为准。
+_MANDATORY_USER_DEP_QUALNAMES = frozenset({
+    "get_current_user",
+    "get_current_user_with_version",
+    "require_admin",
+})
+_OPTIONAL_USER_DEP_QUALNAMES = frozenset({
+    "get_current_user_optional",
+    "get_current_user_optional_with_version",
+    # skill_jobs.py：无 Bearer 时返回 {}，体内再验 owner_token/session。
+    "_session_caller",
+})
+_OWNER_CAPABILITY_DEP_QUALNAMES = frozenset({
+    "get_owner_token",
+    # 组合守卫本身嵌套 optional auth；显式收录是为让意图可读（递归仍兜底）。
+    "require_owned_session",
+    "_session_caller",
+})
+
+
+def _iter_dependency_calls(route: Any) -> Any:
+    """递归展开 route.dependant 中的依赖 callable（去重、保持先序）。"""
+    dependant = getattr(route, "dependant", None)
+    if dependant is None:
+        return
+    seen: set[int] = set()
+
+    def _walk(dep: Any) -> Any:
+        call = getattr(dep, "call", None)
+        if call is not None and id(call) not in seen:
+            seen.add(id(call))
+            yield call
+        for child in getattr(dep, "dependencies", []) or []:
+            yield from _walk(child)
+
+    yield from _walk(dependant)
+
+
+def _write_scope_policy(route: Any) -> str:
+    """路由的写 scope 放行策略（启动期从真实依赖树推导）。
+
+    - ``public_exempt``：端点显式标记机器凭证/纯函数公开例外；
+    - ``anonymous_owner_capable``：无 Bearer 可进入路由，由体内 owner_token/
+      会话所有权守卫收口；登录用户仍照常做 scope 判定；
+    - ``user_required``：依赖树含强制 Bearer/require_scope；
+    - ``unauthenticated``：无任何用户认证形状。对强制写 scope 而言这是
+      编程/审计错误，中间件按 fail-closed 处理，公开例外必须显式标记。
+    """
+    endpoint = getattr(route, "endpoint", None)
+    if getattr(endpoint, _EXEMPT_ATTR, None):
+        return _POLICY_PUBLIC_EXEMPT
+
+    mandatory = False
+    optional_user = False
+    owner_capability = False
+    explicit_owner_bypass = False
+    for call in _iter_dependency_calls(route):
+        if getattr(call, "__require_scope__", None):
+            if getattr(call, "__allow_anonymous_owner__", False):
+                explicit_owner_bypass = True
+            else:
+                mandatory = True
+        qualname = getattr(call, "__qualname__", "")
+        if qualname in _MANDATORY_USER_DEP_QUALNAMES:
+            mandatory = True
+        if qualname in _OPTIONAL_USER_DEP_QUALNAMES:
+            optional_user = True
+        if qualname in _OWNER_CAPABILITY_DEP_QUALNAMES:
+            owner_capability = True
+    if mandatory:
+        return _POLICY_USER_REQUIRED
+    # optional auth  alone 不是匿名授权证据：它只表示端点愿意个性化响应。
+    # 必须同时出现 owner-token/会话所有权守卫形状，才按能力面放行匿名请求。
+    if explicit_owner_bypass or (optional_user and owner_capability):
+        return _POLICY_ANONYMOUS_OWNER
+    if optional_user:
+        return _POLICY_USER_REQUIRED
+    return _POLICY_UNAUTHENTICATED
+
+
 def _compile_route_entries(route_entries: list) -> list:
     """Pre-compile full path templates (APIRoute.path may omit include prefix)."""
     from starlette.routing import compile_path
@@ -272,30 +400,35 @@ def _compile_route_entries(route_entries: list) -> list:
     compiled = []
     for route, path in route_entries:
         regex, _fmt, _conv = compile_path(path)
-        compiled.append((route, path, regex))
+        compiled.append((route, path, regex, _write_scope_policy(route)))
     return compiled
 
 
-def _lookup_matrix_row(request, matrix: dict, route_entries: list):
+def _lookup_matrix_row(request: Any, matrix: dict, route_entries: list) -> Any:
+    """匹配请求 → ``(matrix_row, path_template, write_scope_policy)``。"""
     method = request.method
     lookup_method = "GET" if method == "HEAD" else method
     path = request.url.path
     for item in route_entries:
-        if len(item) == 3:
+        if len(item) == 4:
+            route, template, regex, policy = item
+        elif len(item) == 3:
             route, template, regex = item
+            policy = _write_scope_policy(route)
         else:
             from starlette.routing import compile_path
             route, template = item
             regex, _fmt, _conv = compile_path(template)
+            policy = _write_scope_policy(route)
         methods = route.methods or ()
         if method not in methods and not (method == "HEAD" and "GET" in methods):
             continue
         if regex.match(path) is not None:
-            return matrix.get((lookup_method, template))
+            return matrix.get((lookup_method, template)), template, policy
     return None
 
 
-async def _resolve_request_user(request):
+async def _resolve_request_user(request: Any) -> dict:
     """Honor TestClient dependency_overrides, else run the optional-with-version path."""
     import inspect
 
@@ -323,6 +456,13 @@ async def _resolve_request_user(request):
             scheme="Bearer", credentials=header.split(" ", 1)[1],
         )
     from app.core.database import get_async_db
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    # auth 依赖的 FastAPI 参数注解仍按「必须有 Bearer」声明；optional 变体
+    # 运行时明确接受 None。中间件绕开 Depends 手工调用，因此这里只做类型层
+    # 归一，不改变运行时 None→anonymous 哨兵语义。db_factory 是 get_async_db
+    # 或其测试 override，权威类型同样是 AsyncSession。
+    typed_creds = cast(HTTPAuthorizationCredentials, creds)
 
     db_factory = overrides.get(get_async_db, get_async_db)
     db_gen = db_factory()
@@ -330,7 +470,7 @@ async def _resolve_request_user(request):
         db = await db_gen.__anext__()
         try:
             return await auth_mod.get_current_user_optional_with_version(
-                credentials=creds, db=db,
+                credentials=typed_creds, db=cast(AsyncSession, db),
             )
         finally:
             try:
@@ -341,16 +481,16 @@ async def _resolve_request_user(request):
         db = next(db_gen)
         try:
             return await auth_mod.get_current_user_optional_with_version(
-                credentials=creds, db=db,
+                credentials=typed_creds, db=cast(AsyncSession, db),
             )
         finally:
             db_gen.close()
     return await auth_mod.get_current_user_optional_with_version(
-        credentials=creds, db=db_gen,
+        credentials=typed_creds, db=cast(AsyncSession, db_gen),
     )
 
 
-def _scope_error_response(request, exc: HTTPException):
+def _scope_error_response(request: Any, exc: HTTPException) -> Any:
     from fastapi.responses import JSONResponse
 
     from app.core.exception import (
@@ -376,7 +516,7 @@ def _scope_error_response(request, exc: HTTPException):
 class _DeclaredWriteScopeMiddleware:
     """Starlette-style middleware; only wraps the app it is installed on."""
 
-    def __init__(self, app, matrix: dict, route_entries: list):
+    def __init__(self, app: Any, matrix: dict, route_entries: list) -> None:
         from starlette.middleware.base import BaseHTTPMiddleware
 
         self._inner = BaseHTTPMiddleware(
@@ -388,21 +528,29 @@ class _DeclaredWriteScopeMiddleware:
         self.app = self._inner
         self.__enforces_matrix_write_scopes__ = True
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         await self._inner(scope, receive, send)
 
-    async def dispatch(self, request, call_next):
-        row = _lookup_matrix_row(request, self.matrix, self.route_entries)
+    async def dispatch(self, request: Any, call_next: Any) -> Any:
+        matched = _lookup_matrix_row(request, self.matrix, self.route_entries)
+        if not matched:
+            return await call_next(request)
+        row, _template, policy = matched
         if not row or row["scope"] not in ENFORCED_WRITE_SCOPES:
             return await call_next(request)
         scope = row["scope"]
-        allow_anon = row.get("auth_user") != "Y"
+        # 显式公开例外（签名机器 seam / 纯函数 preview）不是用户 OAuth
+        # scope 面；路由体仍负责自己的 HMAC/输入/预算校验。
+        if policy == _POLICY_PUBLIC_EXEMPT:
+            return await call_next(request)
         try:
             user = await _resolve_request_user(request)
         except HTTPException as exc:
             return _scope_error_response(request, exc)
         if _is_anonymous_principal(user):
-            if allow_anon:
+            # 匿名 owner 能力面只放行到路由体内的所有权守卫；无认证形状的
+            # 端点若要公开必须显式标记，否则 fail-closed。
+            if policy == _POLICY_ANONYMOUS_OWNER:
                 return await call_next(request)
             return _scope_error_response(
                 request,

@@ -105,6 +105,20 @@ describe('TemplateGalleryV2', () => {
     expect(screen.getByText('专题模板乙')).toBeInTheDocument();
   });
 
+  it('keeps card selection and apply as sibling controls (no nested interactive)', async () => {
+    mockTemplates.list.mockResolvedValue(page([SUMMARY_A]));
+    render(<TemplateGalleryV2 open={true} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText('蓝色底图甲')).toBeInTheDocument());
+    const select = screen.getByRole('button', { name: '蓝色底图甲' });
+    const apply = screen.getByRole('button', { name: /^蓝色底图甲:\s*应用$/ });
+    expect(select.contains(apply)).toBe(false);
+    expect(apply.contains(select)).toBe(false);
+    expect(select.querySelector('button, a[href], input, select, textarea, [tabindex]')).toBeNull();
+    expect(select).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(select);
+    expect(select).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('drives the page counter from the envelope total (#464)', async () => {
     // 120 total templates at 50/page → footer shows 第 1 / 3 页, 下一页 enabled.
     mockTemplates.list.mockResolvedValue(

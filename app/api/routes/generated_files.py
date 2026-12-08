@@ -11,7 +11,6 @@ file 级端点在解析路径内按权威复核（detail.resolver 内聚）。
 from __future__ import annotations
 
 import os
-import time
 from pathlib import Path
 from typing import Annotated, Optional
 from urllib.parse import quote
@@ -375,13 +374,16 @@ async def create_batch_collection(
     else:
         binding = tickets.session_binding(
             tickets.owner_digest_for_token(owner_token), "-")
-    # D1：整包票据锚定物理 ZIP 的 size 身份（进程内登记的文件在 mint 后
-    # 不再变化 —— 驱逐即删除；size 锚防登记路径被占位/替换后误发）。
+    # D1：整包票据锚定物理 ZIP 的 size 身份（ZIP 原子发布后不再变化 ——
+    # 驱逐/兑换即删除；size 锚防 staging 路径被占位/替换后误发）。
     # 注意锚 = ZIP 文件自身大小（非 total_bytes —— 后者含成员原始字节）。
-    archive_version = f"size:{result.archive_path.stat().st_size}"
+    import asyncio as _asyncio
+
+    archive_stat = await _asyncio.to_thread(result.archive_path.stat)
+    archive_version = f"size:{archive_stat.st_size}"
     sig, exp = tickets.mint_ticket(result.archive_name or "", binding,
                                    version=archive_version)
-    # 整包票据的资源 id 与单文件不同 —— 用 batch: 前缀与同款验签域。
+    # 整包票据的资源 id 是服务端随机 batch_*.zip basename（同款验签域）。
     from urllib.parse import quote, urlencode
 
     query = urlencode({
@@ -391,29 +393,16 @@ async def create_batch_collection(
     }, quote_via=quote)
     result.response.archive_url = f"/api/v1/files/batch-download?{query}"
     result.response.archive_expires_at = exp
-    # 保存签名与路径供 batch-download 兑换（同进程内存表；进程重启即失效，
-    # 兑换端有 HMAC 验签 + 存在性检查兜底）。登记有界（R1-B F-4）：
-    # TTL 30min 过期清扫 + 容量帽 8（LRU 驱逐即删文件）。
-    _batch_registry_sweep()
-    _BATCH_ARCHIVE_S[result.archive_name] = (
-        str(result.archive_path), sig, binding, exp,
-        result.response.total_bytes, time.time())
-    while len(_BATCH_ARCHIVE_S) > _BATCH_ARCHIVE_MAX:
-        _oldest = min(_BATCH_ARCHIVE_S.items(), key=lambda kv: kv[1][5])
-        _evicted = _BATCH_ARCHIVE_S.pop(_oldest[0])
-        _unlink_quiet(_evicted[0])
+    # F-20：票据自包含 —— 不登记签名/路径进进程内存。共享 staging 用
+    # TTL + 容量帽有界清扫（protect 保证刚铸票的包不被本次清扫误删）；
+    # 兑换端严格校验 basename 后派生路径，并原子 rename 认领（多副本
+    # 同时兑换仍只有一个成功）。
+    await _asyncio.to_thread(
+        batch.sweep_batch_archives, protect=result.archive_name)
     return Response(
         status_code=200,
         content=result.response.model_dump_json(),
         media_type="application/json")
-
-
-#: 进程内整包登记（name → (path, sig, binding, exp, size, mint_ts)）。
-#: 有界：TTL 30min 扫描 + 容量帽 8；驱逐/兑换后均 unlink 文件
-#: （R1-B F-4：防磁盘/内存双泄漏）。
-_BATCH_ARCHIVE_S: dict[str, tuple[str, str, str, int, int, float]] = {}
-_BATCH_ARCHIVE_MAX = 8
-_BATCH_ARCHIVE_TTL_S = 30 * 60
 
 
 def _unlink_quiet(path: str) -> None:
@@ -421,14 +410,6 @@ def _unlink_quiet(path: str) -> None:
         os.unlink(path)
     except OSError:
         pass
-
-
-def _batch_registry_sweep() -> None:
-    now = time.time()
-    for name, entry in list(_BATCH_ARCHIVE_S.items()):
-        if now - entry[5] > _BATCH_ARCHIVE_TTL_S:
-            _BATCH_ARCHIVE_S.pop(name, None)
-            _unlink_quiet(entry[0])
 
 
 @router.get("/files/batch-download")
@@ -441,8 +422,8 @@ async def download_batch_archive(
     user: dict = Depends(get_current_user_optional),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> Response:
-    """整包兑换：HMAC 验签 + 进程内路径复核（无登记 = 已清理/未授权 404）。"""
-    from app.services.generated_files import tickets
+    """整包兑换：HMAC 验签 + 共享 staging 安全 basename/原子认领复核。"""
+    from app.services.generated_files import batch, tickets
 
     claims = tickets.verify_ticket(file_id, binding, "attachment", exp, sig,
                                    version=str(v or ""))
@@ -453,21 +434,26 @@ async def download_batch_archive(
         claims.binding.startswith("u:") and claims.binding[2:] == user_id
     ):
         raise HTTPException(status_code=404, detail="下载票据无效或已过期")
-    registered = _BATCH_ARCHIVE_S.pop(str(file_id), None)
-    if registered is None:
+    import asyncio as _asyncio
+
+    claimed_path = await _asyncio.to_thread(
+        batch.claim_batch_archive, str(file_id))
+    if claimed_path is None:
         raise HTTPException(status_code=404, detail="收取包不存在或已清理")
-    path, _sig, _binding, _exp, size, _mint_ts = registered
-    if not os.path.isfile(path):
-        raise HTTPException(status_code=404, detail="收取包不存在或已清理")
-    # D1：物理包 size 与票据锚复核（登记被占位/替换 → typed 404）。
+    path = str(claimed_path)
+    # D1：物理包 size 与票据锚复核（staging 被占位/替换 → typed 409）。
+    # 复核发生在原子 rename 之后：并发副本/重复请求不能抢走同一final名，
+    # 被服务的就是刚完成身份复核的那份字节。
     try:
-        actual = os.path.getsize(path)
+        actual = await _asyncio.to_thread(os.path.getsize, path)
     except OSError:
+        _unlink_quiet(path)
         raise HTTPException(status_code=404, detail="收取包不存在或已清理")
     if file_detail.version_matches_evidence(
         str(v or ""), file_detail.FileEvidence(
             attestation="stat_only", size_bytes=actual),
     ) is False:
+        _unlink_quiet(path)
         raise HTTPException(status_code=409, detail="收取包身份不符，请重新收取")
     headers = {
         "Content-Disposition":

@@ -107,3 +107,24 @@
 - `docs/integration/RELEASE_READINESS.{md,json}` 的 `adr-duplicate-313` 条目为 `scripts/gen_release_readiness.py` 对 `app.lib.integration.adr.scan().duplicates()` 的动态投影，重编号后该撞号不复存在，随本单更新移除（等价于重跑生成器的对应产出）。
 - 附带修正（标题—文件名编号一致性，`tests/test_adr_numbering.py` 棘轮首次运行检出）：`0316-spatial-prediction-workbench.md` 首行 `# ADR-0315：` 与文件名不符（#2318 顺延取号时未同步），改回 `# ADR-0316：`；`0313-batch-production-parent.md` 首行 `# ADR 0313 —` 空格分隔统一为本表 `ADR-NNNN` 连字符形式。
 - 新增棘轮：`tests/test_adr_numbering.py`（编号唯一 + 非豁免篇目首行 `# ADR-NNNN` 与文件名一致，存量 108 篇无标准标题者入显式豁免清单，只减不增）；`tests/test_adr_numbering_contract.py` 的改号号段断言扩展为 0231–0273 ∪ 0320–0322。
+
+## 2026-12-08 增补（并行分支局部重编号史 + 标题棘轮边界）
+
+### 先于 #1679 的 2026-09 局部重编号
+
+#1679 之前已有两轮并行 PR 撞号收敛。这些重编号只同步了当时各分支识别的引用面；后续合并又带入若干旧编号散文。语义消歧时必须记住：**`ADR-NNNN` 能解析到文件，不代表它指向正确决策**。
+
+- 2026-09-18 offline/air-gapped deployment：`0197 → 0202`（`a77a735db`；0197 已由 Durable GIS Mission Runtime 占用）。因此 Offline / air-gapped 术语与 egress/deployment profile 语义的权威是 ADR-0202；ADR-0197 仅在 mission runtime 语境正确。
+- 2026-09-18 GIS pack capability certification：`0199 → 0201`（`c1dbe0353`；0199 已由 Multiscale Scene Intelligence 占用）。因此 extension pack certification 的权威是 ADR-0201；ADR-0199 仅在 multiscale scene 语境正确。
+- 2026-09-18 spatial review / Map Review：`0201 → 0203`（`7cf19f50d`；0201 已由 pack certification 占用）。因此 ReviewProposal、空间审查/会签、`body_to_intent` 单一映射的权威是 ADR-0203；ADR-0201 仅在 pack certification 语境正确。
+- 2026-09-21 `0204×10`：#1377–#1488 十个并发 PR 全部自分配 0204，`b51876204` 裁决 capability-abi 保留 0204，其余改号 0205–0213。由此，harness-kernel canonical lifecycle 是 ADR-0208、Pi harness ownership boundary 是 ADR-0210；F03（后来的 ADR-0259）开头的两处裸 `0204-*` 上位引用正是这一并行史的残留，不能按现存 `0204-capability-abi...` 机械解析。
+
+### 首行标题格式的处理边界
+
+2026-12-08 修复前实测 `docs/adr/` 有 319 个 markdown（315 个编号文件 + 4 个未编号/台账文件），其中 118 个首行不匹配严格前缀 `# ADR-[0-9]{4}`，构成如下：
+
+- 108 篇：2026-12-04 冻结的历史豁免。它们早期使用句式标题、`# ADR NNNN`（空格）或 `# NNNN.` 等格式；部分重编号文件的首行还保留撞号前的原始编号，具有历史证据价值。仓库纪律是**不机械重写既有 ADR 正文**，因此这些文件继续留在 `LEGACY_TITLE_EXEMPT` 中显式披露为历史豁免，而不是被伪装成合规。
+- 4 篇：`G20/G22/G27` 是并行分支期间刻意暂缓定号的方向文档，`RENUMBERING_MAP.md` 是治理台账。它们不参与编号标题判定，但必须在 `tests/test_adr_numbering.py` 的未编号分类表中带理由登记；新增未编号文件会红。
+- 6 篇：0325/0326/0328/0329/0331/0332 是 2026-12-04 棘轮冻结后新增却未带标准首行的编号 ADR。它们不属于历史豁免，本次只补写首行编号前缀，不改正文决策内容。
+
+配套修复：`scripts/allocate_adr.py` 的新 ADR 标题模板统一输出 `# ADR-NNNN — <标题>`；`tests/test_adr_numbering.py` 同时钉住未编号文件显式分类、豁免清单诚实性、同 slug ADR supersede 关系、术语表 ADR 归属矩阵与上述并行重编号语义回归。

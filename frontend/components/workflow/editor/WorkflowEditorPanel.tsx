@@ -4,10 +4,10 @@
  * workflow recipe (ADR-0317).
  *
  * Canvas: one SVG layer for dependency edges + absolutely-positioned HTML
- * nodes (role="button"), mirroring the audited a11y contract of
- * `components/model-builder/model-canvas.tsx`: Tab reaches nodes, arrow keys
- * move focus to the nearest node, Delete removes the selected step (edges
- * cascade), Enter opens the parameter form. Connection is port-to-port via
+ * nodes exposed as `option`s of one single-select `listbox`: Tab reaches the
+ * selected/first node, arrow keys move focus to the nearest node, Delete
+ * removes the selected step (edges cascade), Enter opens the parameter form.
+ * Connection is port-to-port via
  * two real buttons per node (output → input), so edge editing is fully
  * keyboard operable. Layout comes from the pure `layeredLayout` of
  * `lib/workflow/model-graph.ts` (read-only reuse).
@@ -286,48 +286,59 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
             );
           })}
         </svg>
-        {doc.steps.map((step, index) => {
-          const p = pos(step.stepId);
-          const isSelected = step.stepId === selectedId;
-          return (
-            <div
-              key={step.stepId}
-              ref={(el) => {
-                nodeRefs.current[step.stepId] = el;
-              }}
-              role="switch"
-              tabIndex={0}
-              aria-label={t('node.label', {
-                tool: step.toolName,
-                args: stepSummary(step) || t('node.noArgs'),
-              })}
-              aria-checked={isSelected}
-              data-testid={`wf-node-${step.stepId}`}
-              onClick={() => {
-                setSelectedId(step.stepId);
-                setParamOpen(false);
-              }}
-              onKeyDown={(e) => handleNodeKeyDown(e, step.stepId)}
-              className={`absolute rounded-md border bg-surface-raised px-2 py-1 text-left shadow-sm transition-colors ${
-                isSelected ? 'border-status-accent ring-1 ring-status-accent' : 'border-edge-subtle'
-              }`}
-              style={{ left: p.x, top: p.y, width: NODE_W, minHeight: NODE_H }}
-            >
-              <div className="flex items-center gap-1 text-caption font-semibold text-ink">
-                <Workflow size={11} aria-hidden />
-                <span className="truncate">{step.toolName}</span>
+        {/* 节点选择语义是单选 listbox/option，而不是开关。端口按钮保持
+            在 listbox 外部（下方兄弟层），避免 option 内嵌交互元素。 */}
+        <div
+          role="listbox"
+          aria-label={t('canvas.label', { nodeCount: doc.steps.length, edgeCount: doc.edges.length })}
+          className="absolute inset-0"
+        >
+          {doc.steps.map((step, index) => {
+            const p = pos(step.stepId);
+            const isSelected = step.stepId === selectedId;
+            return (
+              <div
+                key={step.stepId}
+                ref={(el) => {
+                  nodeRefs.current[step.stepId] = el;
+                }}
+                role="option"
+                tabIndex={isSelected || (!selectedId && index === 0) ? 0 : -1}
+                aria-label={t('node.label', {
+                  tool: step.toolName,
+                  args: stepSummary(step) || t('node.noArgs'),
+                })}
+                aria-selected={isSelected}
+                data-testid={`wf-node-${step.stepId}`}
+                onClick={(event) => {
+                  setSelectedId(step.stepId);
+                  setParamOpen(false);
+                  // roving tabindex 下未选项是 -1；显式聚焦保证鼠标路径后
+                  // Delete/方向键仍作用于刚选中的节点。
+                  event.currentTarget.focus();
+                }}
+                onKeyDown={(e) => handleNodeKeyDown(e, step.stepId)}
+                className={`absolute cursor-pointer rounded-md border bg-surface-raised px-2 py-1 text-left shadow-sm transition-colors ${
+                  isSelected ? 'border-status-accent ring-1 ring-status-accent' : 'border-edge-subtle'
+                }`}
+                style={{ left: p.x, top: p.y, width: NODE_W, minHeight: NODE_H }}
+              >
+                <div className="flex items-center gap-1 text-caption font-semibold text-ink">
+                  <Workflow size={11} aria-hidden />
+                  <span className="truncate">{step.toolName}</span>
+                </div>
+                <div className="truncate text-micro text-ink-muted">
+                  {stepSummary(step) || t('node.noArgs')}
+                </div>
+                <span className="absolute -top-2 -left-1 rounded-sm bg-surface-panel px-1 text-[9px] text-ink-muted">
+                  {index + 1}
+                </span>
               </div>
-              <div className="truncate text-micro text-ink-muted">
-                {stepSummary(step) || t('node.noArgs')}
-              </div>
-              <span className="absolute -top-2 -left-1 rounded-sm bg-surface-panel px-1 text-[9px] text-ink-muted">
-                {index + 1}
-              </span>
-            </div>
-          );
-        })}
-        {/* 端口是节点的**兄弟**按钮（review P2-7：role=button 内不嵌套交互元素），
-            绝对定位到节点左右边缘。 */}
+            );
+          })}
+        </div>
+        {/* 端口是节点 listbox 外部的兄弟按钮（review P2-7：option 内不嵌套
+            交互元素），绝对定位到节点左右边缘。 */}
         {doc.steps.map((step) => {
           const p = pos(step.stepId);
           const portY = p.y + NODE_H / 2 - 8;
@@ -340,7 +351,7 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
                 aria-label={t('port.out', { step: step.toolName })}
                 data-testid={`wf-port-out-${step.stepId}`}
                 onClick={() => setConnectFrom(isConnectSource ? '' : step.stepId)}
-                className={`absolute h-4 w-4 rounded-full border text-[8px] leading-none ${
+                className={`absolute z-10 h-4 w-4 rounded-full border text-[8px] leading-none ${
                   isConnectSource
                     ? 'border-status-accent bg-status-accent text-ink-on-accent'
                     : 'border-edge-strong bg-surface-panel text-ink-muted'
@@ -360,7 +371,7 @@ export function WorkflowEditorPanel(props: WorkflowEditorPanelProps) {
                     setConnectFrom('');
                   }
                 }}
-                className="absolute h-4 w-4 rounded-full border border-edge-strong bg-surface-panel text-[8px] leading-none text-ink-muted"
+                className="absolute z-10 h-4 w-4 rounded-full border border-edge-strong bg-surface-panel text-[8px] leading-none text-ink-muted"
                 style={{ left: p.x - 8, top: portY }}
               >
                 ←

@@ -102,3 +102,19 @@ def test_frontend_template_with_nullish_expression_remains_a_parameter(tmp_path,
     )
     monkeypatch.setattr(drift, "repo_root", lambda: tmp_path)
     assert drift._frontend_api_calls() == {"/api/v1/export/download/*": 2}
+
+
+def test_adjacent_template_parameters_collapse_to_one_wildcard(tmp_path, monkeypatch):
+    """相邻插值不是多个路径段：`${q(ctx)}${suffix}` 只能产生一个尾部 wildcard。"""
+    from app.lib.quality import drift
+
+    source = tmp_path / "frontend" / "lib"
+    source.mkdir(parents=True)
+    (source / "print-layout.ts").write_text(
+        "const url = `/api/v1/print-layout/author-context${q(ctx)}${suffix}`;\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(drift, "repo_root", lambda: tmp_path)
+    assert drift._frontend_api_calls() == {
+        "/api/v1/print-layout/author-context*": 1,
+    }

@@ -36,7 +36,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone as dt_timezone
-from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple
+from typing import Callable, FrozenSet, List, Mapping, Optional, Tuple, TypedDict
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -292,7 +292,7 @@ def create_schedule(
     expr: str,
     timezone_name: str = "UTC",
     misfire: str = "skip",
-    inputs: Optional[Dict[str, Any]] = None,
+    inputs: Optional[Mapping[str, object]] = None,
     user_id: Optional[str] = None,
     org_id: Optional[int] = None,
 ) -> WorkflowSchedule:
@@ -399,7 +399,7 @@ def update_schedule(
     expr: Optional[str] = None,
     timezone_name: Optional[str] = None,
     misfire: Optional[str] = None,
-    inputs: Optional[Dict[str, Any]] = None,
+    inputs: Optional[Mapping[str, object]] = None,
 ) -> WorkflowSchedule:
     """编辑调度（expr/kind/tz 变更 → next_run_at 立即按新语义重算）。"""
     new_kind = kind if kind is not None else row.kind
@@ -455,7 +455,21 @@ def resume_schedule(db: Session, row: WorkflowSchedule) -> WorkflowSchedule:
 # ── 触发（复用唯一 run 创建入口，DECISIONS D1）────────────────────────
 
 
-def _default_trigger(claim: Dict[str, Any]) -> Optional[str]:
+class ScheduleTriggerClaim(TypedDict):
+    """锁外触发器接收的认领快照（提交后与 ORM 会话解耦）。
+
+    ``inputs_json`` 与 ``WorkflowEngine.execute_workflow_run`` 的
+    ``input_bindings: dict[str, object]`` 契约对齐：值是调用方提供的 JSON/
+    Python 对象，键面不再是不可检查的开放 ``Any`` 包。
+    """
+
+    schedule_id: str
+    workflow_id: str
+    project_id: str
+    inputs_json: dict[str, object]
+
+
+def _default_trigger(claim: ScheduleTriggerClaim) -> Optional[str]:
     """认领后的 run 触发：SessionLocal + run_sync 持久 loop（project.py
     `_run_workflow_engine` 同款纪律；同步会话绝不跨线程）。
 
@@ -504,7 +518,7 @@ def tick(
     now: Optional[datetime] = None,
     *,
     factory: Optional[Callable[[], Session]] = None,
-    trigger: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
+    trigger: Optional[Callable[[ScheduleTriggerClaim], Optional[str]]] = None,
     limit: int = TICK_BATCH_LIMIT,
 ) -> List[TickResult]:
     """轮询到期调度并触发（同步；async 调用方用 to_thread 卸载）。
@@ -533,7 +547,7 @@ def tick(
             ).scalars().all()
         )
         # 认领账目 = 纯数据快照（提交后会话关闭，ORM 行属性不可再读）。
-        claims: List[Tuple[Dict[str, Any], bool, str]] = []
+        claims: List[Tuple[ScheduleTriggerClaim, bool, str]] = []
         for row in rows:
             try:
                 keeping_up = _is_latest_due(row, now)
@@ -578,13 +592,15 @@ def tick(
                     if patch_row is not None:
                         patch_row.last_run_id = run_id
                     patch_db.commit()
-            except SQLAlchemyError:
-                # 本波任务书 WP3 明文要求该处「收窄为具体异常并记日志」：
-                # try 体只有 db.get + db.commit，异常面全部为 SQLAlchemyError 族。
-                # 收窄后非 SQLAlchemy 异常不再被本处吞掉（由 run_due_schedules
-                # 调用方的循环级 catch 兜底、下轮 tick 自愈），回填失败不影响结果。
-                logger.debug(
-                    "suppressed non-fatal error (best-effort path)", exc_info=True)
+            except SQLAlchemyError:  # pragma: no cover - 回填失败不影响结果
+                # try 体只有 db.get/db.commit，异常面为 SQLAlchemyError 族；
+                # 非 SQLAlchemy 异常继续交给外层 tick 循环告警。保留审计所
+                # 需的 schedule/run 上下文，避免 best-effort 回填静默丢失。
+                logger.warning(
+                    "[workflow-schedule] last_run_id backfill failed "
+                    "schedule=%s run=%s",
+                    claim["schedule_id"], run_id, exc_info=True,
+                )
         results.append(TickResult(
             schedule_id=claim["schedule_id"],
             workflow_id=claim["workflow_id"],
@@ -600,7 +616,7 @@ def run_now(
     db: Session,
     row: WorkflowSchedule,
     *,
-    trigger: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
+    trigger: Optional[Callable[[ScheduleTriggerClaim], Optional[str]]] = None,
 ) -> TickResult:
     """立即运行：不等 next_run_at；next_run_at 不动（不改既定节拍）。"""
     if trigger is None:
@@ -630,6 +646,7 @@ __all__ = [
     "TICK_BATCH_LIMIT",
     "CronSpec",
     "ScheduleError",
+    "ScheduleTriggerClaim",
     "TickResult",
     "compute_next_run",
     "create_schedule",

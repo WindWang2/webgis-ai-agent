@@ -32,6 +32,7 @@ from app.core.auth import (
     get_current_user_optional,
     get_owner_token,
 )
+from app.core.scopes import exempt_from_declared_write_scopes
 from app.schemas.pagination import Page, clamp_pagination
 # A7 阈值单点（§8.1.1 以先合入者为准：单点归 V11 data_tiers；本线自建单点已删）。
 from app.lib.cartography.data_tiers import TIER_SCAN_CAP_FEATURES
@@ -424,6 +425,9 @@ def get_quality_report(
 
 
 @router.post("/autofix/dry-run")
+@exempt_from_declared_write_scopes(
+    "stateless dry-run preview; never mutates input or owned resources"
+)
 def autofix_dry_run(
     body: AutofixRequest,
     _user: dict = Depends(get_current_user_optional),
@@ -510,6 +514,9 @@ def autofix_apply(
 
 
 @router.post("/profile")
+@exempt_from_declared_write_scopes(
+    "stateless profiling of caller-submitted payload; no owned-resource access"
+)
 def unified_profile(
     body: ProfileRequest,
     _user: dict = Depends(get_current_user_optional),

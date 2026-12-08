@@ -26,7 +26,7 @@
     "blocked": "记录损坏或关键事实缺失——不得据此产出结论"
   },
   "refs": {
-    "title": "数据集（{{count}}）",
+    "title": "数据集（{count}）",
     "readStatus": {
       "ok": "可读",
       "missing": "缺少语义记录",
@@ -34,11 +34,11 @@
       "unsupported": "版本不支持",
       "not_in_session": "不在当前会话"
     },
-    "features": "{{count}} 要素",
-    "fields": "{{count}} 字段",
+    "features": "{count} 要素",
+    "fields": "{count} 字段",
     "time": "时间字段",
     "noTime": "无时间证据",
-    "quality": "质量：{{gate}}（{{count}} 问题）",
+    "quality": "质量：{gate}（{count} 问题）",
     "qualityGate": {
       "ready": "就绪",
       "degraded": "降级",
@@ -47,7 +47,7 @@
     }
   },
   "gaps": {
-    "title": "缺口与建议（{{count}}）",
+    "title": "缺口与建议（{count}）",
     "action": "建议",
     "noGaps": "未发现结构化缺口"
   },
@@ -61,7 +61,7 @@
   "reasonCodes": "原因码",
   "footer": "同一份裁决由普通界面与 Agent 工具共同消费；unknown ≠ 通过。",
   "roles": {
-    "title": "角色绑定（{{count}}）",
+    "title": "角色绑定（{count}）",
     "status": {
       "bound": "已绑定",
       "bound_by_ref": "显式绑定",
