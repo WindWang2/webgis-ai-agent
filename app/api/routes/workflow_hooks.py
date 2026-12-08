@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any, Callable, Dict, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -33,6 +33,11 @@ from app.schemas.workflow_schedule_schema import (
 )
 from app.services.workflow_runtime import webhooks as WH
 from app.services.workflow_runtime.templates import is_template
+
+if TYPE_CHECKING:
+    from sqlalchemy import Select
+
+    from app.models.project import Workflow
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +116,7 @@ async def trigger_workflow_webhook(
     token: str,
     request: Request,
     factory: Callable[[], Session] = Depends(webhook_session_factory),
-):
+) -> WebhookTriggerResponse:
     """免登录触发（校验顺序 token→签名→时间窗→重放→enabled→治理→触发）。"""
     raw = await _read_bounded_body(request)
     signature = request.headers.get(_SIGNATURE_HEADER, "")
@@ -186,7 +191,7 @@ async def trigger_workflow_webhook(
         raise _http_from_webhook_error(exc) from exc
 
 
-def _select_workflow():
+def _select_workflow() -> "Select[Workflow]":
     from sqlalchemy import select
 
     from app.models.project import Workflow
@@ -203,7 +208,7 @@ def create_workflow_hook(
     workflow_id: str,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> HookCreateResponse:
     """创建钩子；明文 token/secret **只在本次响应**出现（库中只存摘要）。"""
     user_id, org_id = actor_ids(user)
     try:
@@ -221,7 +226,7 @@ def list_workflow_hooks(
     workflow_id: str,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> HookListResponse:
     user_id, org_id = actor_ids(user)
     try:
         rows = WH.list_hooks(db, project_id, workflow_id, user_id=user_id, org_id=org_id)
@@ -237,7 +242,7 @@ def delete_workflow_hook(
     hook_id: str,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> HookActionResponse:
     """删除钩子（丢失凭证的轮换路径：删了重建）。"""
     user_id, org_id = actor_ids(user)
     row = WH.get_hook_for_admin(

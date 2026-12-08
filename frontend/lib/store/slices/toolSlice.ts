@@ -31,7 +31,9 @@ export type MapToolId =
   // G14：真实图层编辑（需先选定 editTarget）
   | 'split_feature'
   // G48：控制点影像配准（地图选点，仅发布点击坐标）
-  | 'georef_pick_map';
+  | 'georef_pick_map'
+  // ADR-0333：图集分幅范围多边形绘制（atlas 面板专用，仅广播点击坐标）
+  | 'draw_atlas_polygon';
 
 export const MAP_TOOLS: readonly MapToolId[] = [
   'measure_distance',
@@ -47,6 +49,8 @@ export const MAP_TOOLS: readonly MapToolId[] = [
   // G48：地图选点虽是配准面板专用工具，仍属同一封闭词表 —— 漏收会让
   // 按 MAP_TOOLS 渲染/校验的调用方无法激活它。
   'georef_pick_map',
+  // ADR-0333：atlas 分幅范围绘制（面板专用；同上封闭词表纪律）。
+  'draw_atlas_polygon',
 ];
 
 /** G14：真实图层编辑目标（HUD 行 ↔ ref 绑定；null = 未进入编辑）。 */

@@ -63,7 +63,7 @@ async def list_documents(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     _user: dict = Depends(get_current_user_with_version),
-):
+) -> ApiResponse:
     """列出当前用户/组织的知识库文档（审计 S41：隔离不同租户的文档）"""
     result = await rag_service.list_documents(
         limit=limit, offset=offset,
@@ -79,7 +79,7 @@ async def semantic_search(
     top_k: int = Query(5, ge=1, le=20),
     document_id: Optional[str] = Query(None, description="限定文档ID"),
     _user: dict = Depends(get_current_user_with_version),
-):
+) -> ApiResponse:
     """向量语义搜索（仅搜索当前用户/组织有权访问的文档）"""
     if not q.strip():
         return ApiResponse.fail(

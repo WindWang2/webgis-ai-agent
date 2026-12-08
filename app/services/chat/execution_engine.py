@@ -252,7 +252,7 @@ async def drain_background_tasks(timeout: float = 5.0) -> None:
                 asyncio.gather(*pending, return_exceptions=True), timeout=timeout
             )
         except asyncio.TimeoutError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
 
 def _lock_in_use(lock: asyncio.Lock) -> bool:
@@ -1854,7 +1854,7 @@ class ChatExecutionEngine:
                                         timeout=self._cancel_wait_timeout,
                                     )
                                 except (asyncio.TimeoutError, asyncio.CancelledError):
-                                    pass
+                                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                                 except Exception:  # noqa: BLE001
                                     logger.exception(
                                         "persist completed tool on unwind failed (session=%s)", session_id
@@ -2029,7 +2029,7 @@ class ChatExecutionEngine:
                     timeout=self._cancel_wait_timeout,
                 )
             except (asyncio.TimeoutError, asyncio.CancelledError):
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             raise
         except Exception:
             self.tracker.fail_task(task.id, "non-streaming chat exception")
@@ -2373,7 +2373,7 @@ class ChatExecutionEngine:
                     try:
                         await plan_wait
                     except BaseException:  # noqa: BLE001 — 取消路径
-                        pass
+                        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                     _settle_cancel()  # cooperative cancel ≠ success
                     yield ctx.emitter.task_cancelled(task.id)
                     yield ctx.emitter.done()
@@ -2389,13 +2389,13 @@ class ChatExecutionEngine:
                 try:
                     await plan_wait
                 except BaseException:  # noqa: BLE001 — consumer already exiting
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             if _plan_cancel_watch is not None and not _plan_cancel_watch.done():
                 _plan_cancel_watch.cancel()
                 try:
                     await _plan_cancel_watch
                 except BaseException:  # noqa: BLE001
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         # ARCH-14: forward the K4 adapter's SessionPlan projection
         # events into the legacy SSE stream (Pi parity). Previously
         # the adapter's return value was discarded, so the panel
@@ -3118,7 +3118,7 @@ class ChatExecutionEngine:
                     timeout=self._cancel_wait_timeout,
                 )
             except (asyncio.TimeoutError, asyncio.CancelledError):
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             except Exception:  # noqa: BLE001 - never mask the disconnect
                 logger.exception(
                     "persist completed tools on disconnect failed (session=%s)", ctx.session_id
@@ -3136,7 +3136,7 @@ class ChatExecutionEngine:
                 timeout=self._cancel_wait_timeout,
             )
         except (asyncio.TimeoutError, asyncio.CancelledError):
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         ctx.rt_ev.settle(Outcome.CANCELLED)
 
     def _stream_on_failure(self, ctx: "StreamTurnContext") -> None:
@@ -3263,7 +3263,7 @@ class ChatExecutionEngine:
                     {turn_task}, timeout=self._clear_quiesce_timeout
                 )
             except (asyncio.TimeoutError, asyncio.CancelledError):
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     async def clear_session(
         self,
@@ -3356,7 +3356,7 @@ class ChatExecutionEngine:
                     from app.services.chat.context.layer_schema import clear_layer_schema_cache
                     clear_layer_schema_cache(session_id)
                 except ImportError:
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                 except Exception as e:
                     logger.warning(f"clear_session: layer schema cleanup failed for {session_id}: {e}")
                 if self.catalog is not None:

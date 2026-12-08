@@ -148,7 +148,7 @@ def _load_and_maybe_purge(
                 store.purge(mission_id, org_id=org_id)
                 return None, "mission_terminal", goal_revision
     except Exception:  # noqa: BLE001 — mission lookup is a guard, not a gate
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     if wc is None:
         return None, "no_context", goal_revision
     return wc, "", goal_revision
@@ -282,7 +282,7 @@ async def assemble_gis_context_card(
 
                 set_mission_id(session_id, mission_id, tenant_id=org_id)
             except Exception:  # noqa: BLE001
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             persisted = await _persist_binding(session_id, mission_id, org_id)
             receipt.notes.append(
                 "mission_bound" if persisted else "mission_bound_persist_failed"
@@ -590,7 +590,7 @@ async def assemble_gis_context_card(
                     wc.revision = int(wc.revision) + 1
                     graph_changed_late = True
         except Exception:  # noqa: BLE001 — recompute is additive to the turn
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     if graph_changed_late:
         try:
@@ -640,7 +640,7 @@ def _log_receipt(session_id: str, mission_id: str, receipt: ContextCardReceipt) 
             payload["chars"], ",".join(payload["notes"]) or "-",
         )
     except Exception:  # noqa: BLE001 — logging must never break a turn
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
 
 # ── Cross-session continuation (ADR-0215 D7) ─────────────────────────────

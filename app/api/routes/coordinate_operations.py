@@ -68,7 +68,7 @@ async def describe_source(
     body: DescribeSourceBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOpsDescribeSourceResponse:
     try:
         return await service.describe_source(
             session_id, _source_dict(body.source),
@@ -80,7 +80,7 @@ async def describe_source(
 @router.get("/crs/lookup", response_model=CoordinateOpsCrsLookupResponse)
 async def crs_lookup(
     q: str = Query(..., min_length=1, max_length=256),
-):
+) -> CoordinateOpsCrsLookupResponse:
     try:
         return service.lookup_crs(q)
     except CoordinateOperationError as err:
@@ -93,7 +93,7 @@ async def list_operations(
     body: ListOperationsBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOpsListOperationsResponse:
     try:
         return await service.list_operations(
             session_id, _source_dict(body.source), body.target_crs,
@@ -111,7 +111,7 @@ async def create_plan(
     body: PlanBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationPlanView:
     try:
         return await service.create_plan(
             session_id, body.plan.model_dump(exclude_none=True),
@@ -126,7 +126,7 @@ async def list_plans(
     limit: int = Query(50, ge=1, le=100),
     include_archived: bool = Query(False),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationPlanListResponse:
     try:
         return await service.list_plans(
             session_id, limit=limit, include_archived=include_archived)
@@ -139,7 +139,7 @@ async def get_plan(
     session_id: str,
     plan_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationPlanView:
     try:
         return await service.get_plan(session_id, plan_id)
     except CoordinateOperationError as err:
@@ -153,7 +153,7 @@ async def update_plan(
     body: UpdatePlanBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationPlanView:
     try:
         return await service.update_plan(
             session_id, plan_id, body.plan.model_dump(exclude_none=True),
@@ -169,7 +169,7 @@ async def archive_plan(
     plan_id: str,
     expected_revision: int = Query(..., ge=1),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationPlanArchiveResponse:
     try:
         return await service.archive_plan(
             session_id, plan_id, expected_revision=expected_revision)
@@ -184,7 +184,7 @@ async def lock_plan(
     body: LockBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationPlanView:
     try:
         return await service.lock_plan(
             session_id, plan_id, body.candidate_id,
@@ -203,7 +203,7 @@ async def preview_plan(
     body: PreviewBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationPlanPreviewResponse:
     try:
         return await service.preview_plan(
             session_id, plan_id,
@@ -221,7 +221,7 @@ async def execute_plan(
     body: ExecuteBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationRunView:
     try:
         return await service.execute_plan(
             session_id, plan_id,
@@ -240,7 +240,7 @@ async def list_runs(
     plan_id: Optional[str] = Query(None, max_length=64),
     limit: int = Query(50, ge=1, le=100),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationRunListResponse:
     try:
         return await service.list_runs(
             session_id, plan_id=plan_id, limit=limit)
@@ -253,7 +253,7 @@ async def inspect_run(
     session_id: str,
     run_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationRunView:
     try:
         return await service.inspect_run(session_id, run_id)
     except CoordinateOperationError as err:
@@ -267,7 +267,7 @@ async def run_results(
     cursor: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationRunResultsResponse:
     try:
         return await service.run_result_page(
             session_id, run_id, cursor, limit)
@@ -280,7 +280,7 @@ async def cancel_run(
     session_id: str,
     run_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationRunCancelResponse:
     try:
         return await service.cancel_run(session_id, run_id)
     except CoordinateOperationError as err:
@@ -293,7 +293,7 @@ async def display_ref(
     run_id: str,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationDisplayRefResponse:
     """WGS84 显示副本重铸（地图层挂载；主成果独立，C21/C22）。"""
     try:
         return await service.display_ref_for_run(
@@ -306,7 +306,7 @@ async def display_ref(
 async def recover(
     session_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CoordinateOperationRecoverResponse:
     """孤儿 run/staging 收敛（C29/C38）。"""
     try:
         return await service.recover(session_id)

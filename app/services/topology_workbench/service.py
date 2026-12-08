@@ -70,10 +70,10 @@ class WorkbenchError(Exception):
 
 
 def create_ruleset(
-    *, name: str, rules: List[Dict[str, Any]],
+    *, name: str, rules: List[Dict[str, object]],
     project_id: Optional[str], session_id: Optional[str],
     created_by: Optional[str], org_id: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """创建规则集（v1；非法 DSL → WorkbenchError invalid_params）。"""
     from app.core.database import SessionLocal
     from app.models.topology_workbench import TopologyRuleset
@@ -98,9 +98,9 @@ def create_ruleset(
 
 
 def update_ruleset(
-    ruleset_id: str, *, name: Optional[str], rules: List[Dict[str, Any]],
+    ruleset_id: str, *, name: Optional[str], rules: List[Dict[str, object]],
     actor_user_id: Optional[str], anchor_session_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """修改规则集内容 → 新版本（历史运行持有旧 digest，不受影响）。"""
     from app.core.database import SessionLocal
 
@@ -129,7 +129,7 @@ def update_ruleset(
 def get_ruleset(
     ruleset_id: str, *, actor_user_id: Optional[str],
     anchor_session_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     from app.core.database import SessionLocal
 
     with SessionLocal() as db:
@@ -142,7 +142,7 @@ def list_rulesets(
     actor_user_id: Optional[str], is_admin: bool = False,
     actor_org_id: Optional[Any] = None,
     limit: int = 50, offset: int = 0,
-) -> Tuple[List[Dict[str, Any]], int]:
+) -> Tuple[List[Dict[str, object]], int]:
     from app.core.database import SessionLocal
     from app.models.topology_workbench import TopologyRuleset
 
@@ -251,7 +251,7 @@ def _owned(db: Any, row: Any, actor_user_id: Optional[str],
     return False
 
 
-def _ruleset_view(row: Any) -> Dict[str, Any]:
+def _ruleset_view(row: Any) -> Dict[str, object]:
     return {
         "id": row.id, "name": row.name, "project_id": row.project_id,
         "session_id": row.session_id, "current_version": row.current_version,
@@ -265,12 +265,12 @@ def _ruleset_view(row: Any) -> Dict[str, Any]:
 
 
 async def submit_run(
-    *, ruleset_id: str, bindings: Dict[str, Dict[str, Any]],
+    *, ruleset_id: str, bindings: Dict[str, Dict[str, object]],
     actor_user_id: Optional[str], actor_owner_token: Optional[str],
     org_id: Optional[int] = None, project_id: Optional[str] = None,
     session_id: Optional[str] = None, submit_job: bool = True,
     anchor_session_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """提交运行：绑定校验 → 快照解析（提交期）→ run 行 → durable job。
 
     提交期即解析快照并固化指纹/revision（执行期再解析比对 —— 漂移即 typed
@@ -279,7 +279,7 @@ async def submit_run(
     from app.core.database import SessionLocal
     from app.models.topology_workbench import TopologyRun
 
-    def _load_ruleset() -> Tuple[List[Dict[str, Any]], Any, Any, str, Optional[str]]:
+    def _load_ruleset() -> Tuple[List[Dict[str, object]], Any, Any, str, Optional[str]]:
         # anchor_session_id 只由工具路径显式传入（bridge 已校验 turn 的
         # 会话绑定）；REST 不传 —— 请求体 session_id 不构成所有权证明。
         with SessionLocal() as db:
@@ -301,7 +301,7 @@ async def submit_run(
 
     # 逐（规则 × 角色）解析快照 —— 同一角色跨规则只解析一次，但按规则校验
     # complete/scope 兼容性（scope_not_allowed 在此 typed 拒绝，T12）。
-    snapshots: Dict[str, Any] = {}
+    snapshots: Dict[str, object] = {}
     for rule in rules:
         if not rule.get("enabled"):
             continue
@@ -345,9 +345,9 @@ async def submit_run(
 
     run_id = await asyncio.to_thread(_create_run_row)
 
-    result: Dict[str, Any] = {"run_id": run_id, "status": "pending"}
+    result: Dict[str, object] = {"run_id": run_id, "status": "pending"}
     if submit_job:
-        def _submit_and_record() -> Dict[str, Any]:
+        def _submit_and_record() -> Dict[str, object]:
             info = _submit_durable_topology_job(run_id)
             with SessionLocal() as db:
                 row = db.get(TopologyRun, run_id)
@@ -362,15 +362,15 @@ async def submit_run(
 
 
 def binding_of(
-    role_bindings: Dict[str, Dict[str, Dict[str, Any]]], role: str
-) -> Dict[str, Any]:
+    role_bindings: Dict[str, Dict[str, Dict[str, object]]], role: str
+) -> Dict[str, object]:
     for per_rule in role_bindings.values():
         if role in per_rule:
             return per_rule[role]
     return {}
 
 
-def _submit_durable_topology_job(run_id: str) -> Dict[str, Any]:
+def _submit_durable_topology_job(run_id: str) -> Dict[str, object]:
     """durable job 提交（与 data_quality 同模式；eager 模式测试内联执行）。"""
     from app.services.jobs.submit import submit_durable_job
     from app.services.topology_workbench.jobs import topology_run_task
@@ -387,7 +387,7 @@ def _submit_durable_topology_job(run_id: str) -> Dict[str, Any]:
 def get_run(
     run_id: str, *, actor_user_id: Optional[str], is_admin: bool = False,
     anchor_session_id: Optional[str] = None, actor_org_id: Optional[Any] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     from app.core.database import SessionLocal
 
     with SessionLocal() as db:
@@ -403,7 +403,7 @@ def list_runs(
     session_id: Optional[str] = None, actor_user_id: Optional[str],
     is_admin: bool = False, actor_org_id: Optional[Any] = None,
     limit: int = 50, offset: int = 0,
-) -> Tuple[List[Dict[str, Any]], int]:
+) -> Tuple[List[Dict[str, object]], int]:
     from app.core.database import SessionLocal
     from app.models.topology_workbench import TopologyRun
 
@@ -446,7 +446,7 @@ def _get_owned_run(
     return row
 
 
-def _run_view(row: Any, *, detail: bool = True) -> Dict[str, Any]:
+def _run_view(row: Any, *, detail: bool = True) -> Dict[str, object]:
     view = {
         "id": row.id, "ruleset_id": row.ruleset_id,
         "ruleset_digest": row.ruleset_digest, "ruleset_version": row.ruleset_version,
@@ -476,7 +476,7 @@ def list_findings(
     is_admin: bool = False, actor_org_id: Optional[Any] = None,
     limit: int = 50, offset: int = 0,
     anchor_session_id: Optional[str] = None,
-) -> Tuple[List[Dict[str, Any]], int, Dict[str, Any]]:
+) -> Tuple[List[Dict[str, object]], int, Dict[str, object]]:
     """问题分页（完整计数披露 —— total 是全量计数，不是当前页）。"""
     from app.core.database import SessionLocal
     from app.models.topology_workbench import TopologyFinding
@@ -513,7 +513,7 @@ def list_findings(
 def get_finding(
     finding_id: str, *, actor_user_id: Optional[str], is_admin: bool = False,
     anchor_session_id: Optional[str] = None, actor_org_id: Optional[Any] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     from app.core.database import SessionLocal
     from app.models.topology_workbench import TopologyFinding
 
@@ -531,7 +531,7 @@ def get_finding(
 async def get_finding_witness(
     finding_id: str, *, actor_user_id: Optional[str], is_admin: bool = False,
     anchor_session_id: Optional[str] = None, actor_org_id: Optional[Any] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """finding 的完整 witness 几何（BlobStore 读回 + 摘要校验 + stale 判定）。"""
     from app.core.database import SessionLocal
     from app.models.topology_workbench import TopologyFinding
@@ -589,7 +589,7 @@ async def get_finding_witness(
     }
 
 
-async def _locator_staleness(run: Any, finding: Any) -> Dict[str, Any]:
+async def _locator_staleness(run: Any, finding: Any) -> Dict[str, object]:
     """定位失效判定（T15）：locator 的 revision 与源的**当前** revision 比对。
 
     运行绑定证据是提交期快照（不可变）—— 与之比较永远不触发；真正的失效
@@ -652,7 +652,7 @@ def _finding_status_counts(db: Any, run_id: str) -> Dict[str, int]:
     return {status: int(cnt) for status, cnt in rows}
 
 
-def _finding_view(row: Any, *, detail: bool) -> Dict[str, Any]:
+def _finding_view(row: Any, *, detail: bool) -> Dict[str, object]:
     view = {
         "id": row.id, "run_id": row.run_id, "rule_id": row.rule_id,
         "rule_type": row.rule_type, "finding_key": row.finding_key,

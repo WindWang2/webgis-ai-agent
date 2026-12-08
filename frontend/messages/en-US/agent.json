@@ -17,7 +17,8 @@
       "editVertices": "Edit vertices",
       "deleteFeature": "Delete feature",
       "splitFeature": "Split feature",
-      "georefPickMap": "Georef GCP map pick"
+      "georefPickMap": "Georef GCP map pick",
+      "drawAtlasPolygon": "Draw atlas crop polygon"
     },
     "currentExecution": "Current execution",
     "graphHeading": "Intent & execution chain",

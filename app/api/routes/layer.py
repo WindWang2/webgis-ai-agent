@@ -301,7 +301,7 @@ async def get_session_layer_aggregate(
     where: Optional[str] = Query(None, max_length=2048, description="typed 谓词 AST（JSON，同 /features）"),
     max_groups: int = Query(64, ge=1, le=256, description="组数上限（溢出并入 __other__）"),
     v: Optional[int] = Query(None, alias="v", description="revision guard"),
-):
+) -> SessionFeatureAggregateResponse:
     """会话 ref 的分组聚合（Track B vNext）—— 视口/过滤统计的服务端真值。
 
     诚实规则：超 AGG_SCAN_LIMIT → 422（不是慢扫）；sum/mean/min/max 只吃
@@ -896,7 +896,7 @@ async def get_layer_descriptor(
     session_id: str = Query(..., min_length=8, max_length=128, description="会话 ID"),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> LayerDescriptorResponse:
     """返回轻量级图层元数据描述符 (Count, Bounds, Geometry Types, MVT Capability, Est Bytes).
     
     V3 Performance: reads pre-computed descriptor from storage (computed once at
@@ -1357,7 +1357,7 @@ async def list_terrain_sources(
     token: Optional[str] = Query(None, max_length=128, description="匿名会话 owner token"),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _conv: Conversation = Depends(_require_owned_session_qtoken),
-):
+) -> MapResourceAvailabilitySummary:
     """地图资源可用性 typed 摘要（G3D-V2-A A6 —— Agent/前端发现面）。
 
     三腿合成单一真相：

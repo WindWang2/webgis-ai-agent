@@ -33,7 +33,7 @@ from app.services.print_layout_authoring.units import (
 )
 
 DRAW_PLAN_VERSION = "print_layout_draw.v1"
-DEFAULT_TYPOGRAPHY: Dict[str, Any] = {
+DEFAULT_TYPOGRAPHY: Dict[str, object] = {
     "font_id": "noto-sans-sc-embedded", "size_pt": 9.0, "line_height": 1.35,
     "weight": "normal", "style": "normal", "align": "left",
     "letter_spacing_pt": 0.0, "color": "#1e293b",
@@ -51,7 +51,7 @@ def _inv_merc_y(y: float) -> float:
 
 
 def build_map_projection(geo_bounds: Sequence[float], rect: Dict[str, float],
-                         fit: str) -> Dict[str, Any]:
+                         fit: str) -> Dict[str, object]:
     """地图槽等比映射：单一 scale 同时作用于经度和墨卡托 Y（禁止非等比拉伸）。
 
     ``contain`` = 保全范围 + 留白（有效范围外扩）；``crop`` = 明确裁切
@@ -103,7 +103,7 @@ def build_map_projection(geo_bounds: Sequence[float], rect: Dict[str, float],
     }
 
 
-def _component_typography(c: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
+def _component_typography(c: Dict[str, object], plan: Dict[str, object]) -> Dict[str, object]:
     return {**DEFAULT_TYPOGRAPHY, **(c.get("typography") or {})}
 
 
@@ -130,7 +130,7 @@ def _transform_path(path: str, scale: float, ox: float, oy: float) -> str:
     return "".join(out)
 
 
-def _compile_diagram(spec: Dict[str, Any], box: Dict[str, float]) -> Dict[str, Any]:
+def _compile_diagram(spec: Dict[str, object], box: Dict[str, float]) -> Dict[str, object]:
     """G47 diagram 场景 → canvas 单位（等比 contain；绝不非等比拉伸）。
 
     示意图是**示意坐标**，没有 CRS；这里只做统一缩放与居中，让纸面上的
@@ -180,7 +180,7 @@ def _compile_diagram(spec: Dict[str, Any], box: Dict[str, float]) -> Dict[str, A
     }
 
 
-def _text_of(c: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+def _text_of(c: Dict[str, object], ctx: Dict[str, object]) -> Dict[str, object]:
     spec = c.get("text")
     if not isinstance(spec, dict):
         return {"value": "", "resolved": True, "missing": False, "code": ""}
@@ -195,16 +195,16 @@ def _text_of(c: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def build_draw_plan(
-    mapspec: Dict[str, Any],
-    plan: Dict[str, Any],
+    mapspec: Dict[str, object],
+    plan: Dict[str, object],
     *,
     target_dpi: Any,
     geo_bounds: Sequence[float],
     page_id: str = "",
     paper_mm: Optional[Tuple[float, float]] = None,
-    atlas_page: Optional[Dict[str, Any]] = None,
+    atlas_page: Optional[Dict[str, object]] = None,
     symbol_assets: Any = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """作者计划 → 绘制计划（所有几何单位 = SVG viewBox user unit）。"""
     from app.services.print_layout_authoring.units import clamp_dpi
 
@@ -216,7 +216,7 @@ def build_draw_plan(
 
     # 页级覆写（确定性优先级；复位只清本领域）
     effective_plan = plan
-    page_info: Dict[str, Any] = {}
+    page_info: Dict[str, object] = {}
     if page_id and (plan.get("atlas") or {}).get("pages"):
         pp = page_plan(plan, page_id)
         if pp.get("found"):
@@ -235,11 +235,11 @@ def build_draw_plan(
         unit=str(legend_content.get("unit") or ""),
     )
 
-    components: List[Dict[str, Any]] = []
+    components: List[Dict[str, object]] = []
     map_rect: Optional[Dict[str, float]] = None
     map_fit = "contain"
     diagnostics: List[Dict[str, str]] = []
-    geometry_mm: Dict[str, Any] = {}
+    geometry_mm: Dict[str, object] = {}
 
     for c in sorted(effective_plan.get("components") or [],
                     key=lambda x: (int(x.get("z") or 0), str(x.get("id") or ""))):
@@ -259,7 +259,7 @@ def build_draw_plan(
                             str(typo["style"]))
         size_units = pt_to_canvas_units(float(typo["size_pt"]), dpi)
         line_units = size_units * float(typo["line_height"])
-        draw: Dict[str, Any] = {
+        draw: Dict[str, object] = {
             "id": cid, "kind": kind, "box": box, "frame_mm": geometry_mm[cid],
             "z": int(c.get("z") or 0), "locked": bool(c.get("locked")),
             "visible": bool(c.get("visible", True)),
@@ -395,7 +395,7 @@ def build_draw_plan(
     }
 
 
-def serializable_receipt(draw_plan: Dict[str, Any]) -> Dict[str, Any]:
+def serializable_receipt(draw_plan: Dict[str, object]) -> Dict[str, object]:
     """UI / Pi 消费的有界回执（不含整页 SVG、字体 bytes、栅格数组）。"""
     return {
         "version": draw_plan.get("version"),

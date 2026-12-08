@@ -30,7 +30,7 @@ def _trace_emit(turn_id: str, kind: str, /, **meta) -> None:
 
         get_trace_registry().emit(turn_id, kind, **meta)
     except Exception:  # noqa: BLE001
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +201,7 @@ class ToolExecutionPipeline:
                         kinds=",".join(sorted({r.kind for r in _repairs}))[:120],
                     )
             except Exception:  # noqa: BLE001
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             return _outcome
 
         def _error_outcome(exc: BaseException) -> ToolDispatchResult:
@@ -253,7 +253,7 @@ class ToolExecutionPipeline:
                     try:
                         self.tracker.cancel_step(task_id, pre_created_step.id)
                     except Exception:
-                        pass
+                        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             elif is_error:
                 pre_created_step.error = str(outcome.raw_result)
             pre_created_step.background_job_ids = list(origin.created_job_ids)
@@ -283,7 +283,7 @@ class ToolExecutionPipeline:
                             try:
                                 self.tracker.cancel_step(task_id, step.id)
                             except Exception:
-                                pass
+                                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                     elif is_error:
                         step.error = str(outcome.raw_result)
                     step.background_job_ids = list(origin.created_job_ids)

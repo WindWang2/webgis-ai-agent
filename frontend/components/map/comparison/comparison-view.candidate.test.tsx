@@ -12,8 +12,6 @@ import { ComparisonView } from './comparison-view';
 import { useHudStore } from '@/lib/store/useHudStore';
 import {
   makeMockMaplibreMap,
-  type MockLayerDef,
-  type MockOpenRecord,
   type MockMaplibreMapShape,
 } from '../../../test/__mocks__/maplibre-map';
 import {

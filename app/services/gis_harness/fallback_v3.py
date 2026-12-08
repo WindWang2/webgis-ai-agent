@@ -67,10 +67,16 @@ def resolve_fallback_tier(
     uses_planned_capability: bool = False,
     scenario_minimal_disclosure: str = "",
     extra_disclosures: Tuple[str, ...] = (),
+    declared_degraded_disclosure: str = "",
 ) -> FallbackResolution:
     """四层回退的确定性裁决（同输入同输出）。
 
     优先级：blocked > minimal > degraded > preferred（只降不升）。
+
+    ``declared_degraded_disclosure`` 非空 = 调用方已按触发条件（任务原生
+    workflow + 可执行近似目标 + 目标生产能力在计划内，见 workflow_compiler
+    的预筛门）核实「recipe 已声明的 degraded 级近似回退真实可走」——此时
+    无可执行角色不再意味着 minimal，而是按声明走 degraded（近似披露随行）。
     """
     from app.services.gis_harness.gis_ontology import get_task_ontology
 
@@ -130,6 +136,17 @@ def resolve_fallback_tier(
 
     has_executable = bool(states & {"eligible", "transform_required"})
     if not has_executable:
+        # 已声明回退的触发求值：调用方按触发条件（任务原生 workflow +
+        # 可执行近似目标 + 目标生产能力在计划内）预筛过的声明回退真实
+        # 可走 → minimal 升 degraded，近似披露随行。只作用于本分支——
+        # blocked 优先级与 has_executable 分支不受影响。
+        if declared_degraded_disclosure:
+            disclosures.append(declared_degraded_disclosure)
+            return FallbackResolution(
+                tier="degraded", downgrade_class="approximation",
+                disclosures=disclosures, blocked_reasons=[],
+                evidence=evidence,
+            )
         # 事实在手且无任何可执行路径：仅描述性输出（minimal）
         if scenario_minimal_disclosure:
             disclosures.append(scenario_minimal_disclosure)

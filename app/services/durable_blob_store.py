@@ -319,7 +319,7 @@ class FilesystemBlobStore(BlobStore):
                 try:
                     tmp.unlink(missing_ok=True)
                 except OSError:
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                 raise
             if content_type == "binary":
                 self._write_sidecar(key, len(data), content_type)
@@ -346,7 +346,7 @@ class FilesystemBlobStore(BlobStore):
                 try:
                     tmp.unlink(missing_ok=True)
                 except OSError:
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                 raise
         except Exception as e:  # noqa: BLE001 — sidecar 缺失只影响展示元数据
             logger.warning("[blob_store] sidecar write failed for %s: %s", key, e)
@@ -404,7 +404,7 @@ class FilesystemBlobStore(BlobStore):
             try:
                 tmp.unlink(missing_ok=True)
             except OSError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             raise
         if content_type == "binary":
             self._write_sidecar(key, size, content_type)
@@ -552,7 +552,7 @@ class FilesystemBlobStore(BlobStore):
                 if meta.is_file():
                     meta.unlink()
             except OSError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         return deleted_primary
 
     def iter_blob_files(self) -> Iterator[tuple[str, Path]]:

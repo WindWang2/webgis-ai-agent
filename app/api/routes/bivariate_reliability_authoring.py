@@ -53,7 +53,7 @@ async def inspect(
     layer_id: str,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> BivariateInspectResponse:
     try:
         return await inspect_layer(
             session_id, layer_id,
@@ -69,7 +69,7 @@ async def preview(
     body: PreviewBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> BivariateExpressionReceipt:
     try:
         plan = parse_plan({**body.plan, "layer_id": layer_id})
         return await preview_expression(
@@ -86,7 +86,7 @@ async def commit(
     body: CommitBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> BivariateExpressionReceipt:
     try:
         plan = parse_plan({**body.plan, "layer_id": layer_id})
         return await commit_expression(

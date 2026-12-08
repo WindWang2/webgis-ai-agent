@@ -129,12 +129,23 @@ jobs:
       - name: Install chromium
         working-directory: frontend
         run: pnpm exec playwright install --with-deps chromium
-      - name: Run full mock journeys
+      - name: Run full mock journeys (j61 excluded)
         working-directory: frontend
         env:
           E2E_MODE: mock
           CI: '1'
-        run: pnpm exec playwright test --project=journeys
+        # ADR-0333（GOAL-20261207-P3 WP7，采纳 GOAL-20261206-P3 BASELINE
+        # 建议）：j61 双画布压力旅程单独 worker 隔离 —— 主套件排除后跑，
+        # 避免与其余旅程并置时的 GPU 长帧/DOM 压力互相放大 flake；
+        # playwright.config.ts 不改（CLI --workers 非 config 变更），
+        # ADR-0146 retries=0 契约不动。
+        run: pnpm exec playwright test --project=journeys --grep-invert "journey-61"
+      - name: Run j61 alone (single worker)
+        working-directory: frontend
+        env:
+          E2E_MODE: mock
+          CI: '1'
+        run: pnpm exec playwright test e2e/journeys/j61-map-comparison.journey.ts --project=journeys --workers=1
       - name: axe a11y smoke (mock, nightly)
         working-directory: frontend
         env:

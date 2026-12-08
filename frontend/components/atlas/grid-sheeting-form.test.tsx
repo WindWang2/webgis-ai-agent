@@ -16,6 +16,7 @@ import userEvent from '@testing-library/user-event';
 const apiMock = vi.hoisted(() => ({
   previewAtlasGrid: vi.fn(),
   submitAtlasJob: vi.fn(),
+  runAtlasPreflight: vi.fn(),
 }));
 const dispatchAction = vi.fn();
 const addToast = vi.fn();
@@ -24,10 +25,14 @@ const hudState = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 vi.mock('@/lib/api/atlas-jobs', () => ({
   previewAtlasGrid: apiMock.previewAtlasGrid,
   submitAtlasJob: apiMock.submitAtlasJob,
+  runAtlasPreflight: apiMock.runAtlasPreflight,
 }));
 vi.mock('@/lib/store/useHudStore', () => ({
-  useHudStore: (selector: (s: Record<string, unknown>) => unknown) =>
-    selector(hudState.state),
+  useHudStore: Object.assign(
+    (selector: (s: Record<string, unknown>) => unknown) =>
+      selector(hudState.state),
+    { getState: () => hudState.state },
+  ),
 }));
 vi.mock('@/lib/contexts/map-action-context', () => ({
   useMapAction: () => ({ dispatchAction }),
@@ -43,6 +48,7 @@ vi.mock('@/lib/store/session-identity', () => ({
 }));
 
 import { GridSheetingForm } from './grid-sheeting-form';
+import { publishMapClick } from '@/lib/raster-authoring/map-click';
 
 const PREVIEW_RESPONSE = {
   rows: 2,
@@ -124,7 +130,11 @@ function fillBbox(w = '103.9', s = '30.45', e = '104.3', n = '30.55') {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  hudState.state = { viewport: { bounds: [103.9, 30.45, 104.3, 30.55] } };
+  hudState.state = {
+    viewport: { bounds: [103.9, 30.45, 104.3, 30.55] },
+    // ADR-0333：绘制工具激活/退出走 setActiveMapTool（命令面为 spy）。
+    setActiveMapTool: vi.fn(),
+  };
   apiMock.previewAtlasGrid.mockResolvedValue(PREVIEW_RESPONSE);
 });
 
@@ -303,5 +313,116 @@ describe('GridSheetingForm 叠加与提交', () => {
       expect(screen.getByTestId('grid-error')).toHaveTextContent('参数非法');
     });
     expect(screen.queryByTestId('grid-sheets-result')).not.toBeInTheDocument();
+  });
+});
+
+
+// ── ADR-0333：绘制多边形 / 出版预检 / 标注覆写 ─────────────────────────
+
+describe('GridSheetingForm ADR-0333 增量', () => {
+  it('绘制流：开始 → 3 次地图点击 → 完成回填 bbox 包络 → 预览请求附 polygon_wgs84', async () => {
+    render(<GridSheetingForm />);
+    fillBbox();
+    await waitFor(() => expect(apiMock.previewAtlasGrid).toHaveBeenCalled());
+    const start = screen.getByTestId('atlas-draw-start');
+    expect(start).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(start);
+    expect(start).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('atlas-draw-finish')).toBeDisabled();
+    publishMapClick([103.95, 30.46]);
+    publishMapClick([104.25, 30.46]);
+    publishMapClick([104.25, 30.54]);
+    await waitFor(() => {
+      expect(screen.getByTestId('atlas-draw-status')).toHaveTextContent('3');
+    });
+    expect(screen.getByTestId('atlas-draw-finish')).toBeEnabled();
+    await userEvent.click(screen.getByTestId('atlas-draw-finish'));
+    // 包络回填 bbox（后端契约 bbox == 多边形包络）
+    expect(screen.getByTestId('grid-bbox-w')).toHaveValue('103.95');
+    expect(screen.getByTestId('grid-bbox-e')).toHaveValue('104.25');
+    expect(screen.getByTestId('grid-bbox-n')).toHaveValue('30.54');
+    // 预览请求附顶点
+    await waitFor(() => {
+      const last = apiMock.previewAtlasGrid.mock.calls.at(-1)?.[0];
+      expect(last?.polygon_wgs84).toHaveLength(3);
+    });
+  });
+
+  it('Escape 取消草稿：顶点清空、绘制态退出（按钮回弹）', async () => {
+    render(<GridSheetingForm />);
+    fillBbox();
+    await waitFor(() => expect(apiMock.previewAtlasGrid).toHaveBeenCalled());
+    await userEvent.click(screen.getByTestId('atlas-draw-start'));
+    publishMapClick([103.95, 30.46]);
+    publishMapClick([104.2, 30.5]);
+    await waitFor(() => {
+      expect(screen.getByTestId('atlas-draw-status')).toHaveTextContent('2');
+    });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.getByTestId('atlas-draw-start')).toHaveAttribute('aria-pressed', 'false');
+    });
+    expect(screen.getByTestId('atlas-draw-clear')).toBeDisabled();
+  });
+
+  it('清除重绘：草稿与叠加层移除，bbox 不变', async () => {
+    render(<GridSheetingForm />);
+    fillBbox();
+    await waitFor(() => expect(apiMock.previewAtlasGrid).toHaveBeenCalled());
+    await userEvent.click(screen.getByTestId('atlas-draw-start'));
+    publishMapClick([103.95, 30.46]);
+    publishMapClick([104.2, 30.5]);
+    publishMapClick([104.0, 30.52]);
+    await userEvent.click(screen.getByTestId('atlas-draw-clear'));
+    await waitFor(() => {
+      expect(screen.getByTestId('atlas-draw-start')).toHaveAttribute('aria-pressed', 'false');
+    });
+    expect(screen.getByTestId('atlas-draw-status')).toHaveTextContent('绘制');
+  });
+
+  it('出版预检：显式运行渲染 checks；存在阻断 → 提交禁用', async () => {
+    apiMock.runAtlasPreflight.mockResolvedValue({
+      success: true,
+      ok: false,
+      checks: [
+        { id: 'fonts_available', status: 'ok', detail: 'x' },
+        { id: 'sheet_count_within_cap', status: 'failed', detail: '超帽' },
+        { id: 'dem_available', status: 'not_applicable', detail: '' },
+      ],
+    });
+    render(<GridSheetingForm />);
+    fillBbox();
+    await waitFor(() => expect(apiMock.previewAtlasGrid).toHaveBeenCalled());
+    const submit = screen.getByTestId('grid-submit');
+    expect(submit).toBeEnabled(); // 未运行预检 → 不阻断（fail-open 语义）
+    await userEvent.click(screen.getByTestId('atlas-preflight-run'));
+    await waitFor(() => {
+      expect(screen.getByTestId('atlas-preflight-checks')).toBeInTheDocument();
+    });
+    expect(screen.getByText('阻断')).toBeInTheDocument();
+    expect(screen.getByText('不适用')).toBeInTheDocument();
+    expect(screen.getByTestId('grid-submit')).toBeDisabled();
+  });
+
+  it('标注覆写随提交入 payload（非空条目；空条目剔除）', async () => {
+    apiMock.submitAtlasJob.mockResolvedValue(SUBMIT_RESPONSE);
+    render(<GridSheetingForm />);
+    fillBbox();
+    await waitFor(() => expect(apiMock.previewAtlasGrid).toHaveBeenCalled());
+    await userEvent.click(screen.getByTestId('grid-submit'));
+    await waitFor(() => {
+      expect(screen.getByTestId('grid-sheets-result')).toBeInTheDocument();
+    });
+    // 展开首行覆写编辑器并输入标题
+    await userEvent.click(screen.getByTestId('grid-override-toggle-A-01'));
+    const input = screen.getByLabelText('A-01 标题');
+    await userEvent.type(input, '锦江区');
+    // 再次提交 → payload 带覆写
+    await userEvent.click(screen.getByTestId('grid-submit'));
+    await waitFor(() => {
+      expect(apiMock.submitAtlasJob).toHaveBeenCalledTimes(2);
+    });
+    const second = apiMock.submitAtlasJob.mock.calls[1][0];
+    expect(second.atlas.label_overrides).toEqual({ 'A-01': { title: '锦江区' } });
   });
 });

@@ -111,7 +111,8 @@ def test_check_legacy_rejects_missing_ver_even_with_type(_reject_mode):
 
 
 def test_check_legacy_passes_modern_payload(_reject_mode):
-    auth._check_legacy_token({"sub": "u", "type": "access", "ver": 3}, "tok")
+    assert auth._check_legacy_token(
+        {"sub": "u", "type": "access", "ver": 3}, "tok") is None
 
 
 # ── 观测期证据链：指标断言（防重构静默丢失，sunset 翻开关的前置证据）────

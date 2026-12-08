@@ -192,7 +192,7 @@ class CrossRule:
 
 @dataclass(frozen=True)
 class NormalizedContract:
-    document: Dict[str, Any]           # canonical JSON dict（digest 输入）
+    document: Dict[str, object]           # canonical JSON dict（digest 输入）
     fields: Tuple[FieldRule, ...]
     cross_rules: Tuple[CrossRule, ...]
     field_map: Dict[str, FieldRule]
@@ -201,7 +201,7 @@ class NormalizedContract:
         return [f.field for f in self.fields]
 
 
-def normalize_document(raw: Dict[str, Any]) -> NormalizedContract:
+def normalize_document(raw: Dict[str, object]) -> NormalizedContract:
     """合同文档 → 归一化合同（作者期错误 → ContractDocumentError，全量列出）。"""
     errors: List[str] = []
     if not isinstance(raw, dict):
@@ -470,8 +470,8 @@ def _violation(
     code: str, *, rule_id: Optional[str] = None, field_name: Optional[str] = None,
     wfid: Optional[str] = None, row: Optional[int] = None, value: Any = None,
     **detail: Any,
-) -> Dict[str, Any]:
-    out: Dict[str, Any] = {"code": code}
+) -> Dict[str, object]:
+    out: Dict[str, object] = {"code": code}
     if rule_id:
         out["rule_id"] = rule_id
     if field_name:
@@ -497,9 +497,9 @@ def _violation(
     return out
 
 
-def _check_value_against_rule(rule: FieldRule, value: Any, *, wfid: Optional[str], row: Optional[int]) -> List[Dict[str, Any]]:
+def _check_value_against_rule(rule: FieldRule, value: Any, *, wfid: Optional[str], row: Optional[int]) -> List[Dict[str, object]]:
     """单字段单值检查（value 已非 missing 且非 None）。"""
-    out: List[Dict[str, Any]] = []
+    out: List[Dict[str, object]] = []
     t = rule.type
     jt = _json_type(value)
     # 严格类型面
@@ -569,14 +569,14 @@ def _check_value_against_rule(rule: FieldRule, value: Any, *, wfid: Optional[str
 
 
 def check_feature(
-    props: Optional[Dict[str, Any]],
+    props: Optional[Dict[str, object]],
     nc: NormalizedContract,
     *,
     wfid: Optional[str] = None,
     row: Optional[int] = None,
-) -> List[Dict[str, Any]]:
+) -> List[Dict[str, object]]:
     """单要素全字段 + 跨字段（非唯一）检查。"""
-    out: List[Dict[str, Any]] = []
+    out: List[Dict[str, object]] = []
     props = props if isinstance(props, dict) else {}
     for rule in nc.fields:
         if rule.field not in props:
@@ -705,7 +705,7 @@ def check_feature(
 class ContractAssessmentOutcome:
     total_features: int
     checked_features: int
-    violations_materialized: List[Dict[str, Any]]
+    violations_materialized: List[Dict[str, object]]
     violations_total: int
     overflow_count: int                      # 物化上限之外的违规数（只计数）
     counts_by_code: Dict[str, int]
@@ -714,7 +714,7 @@ class ContractAssessmentOutcome:
     complete: bool                           # False = 预算耗尽/中止（incomplete，不可激活）
     stop_reason: Optional[str]
 
-    def summary(self) -> Dict[str, Any]:
+    def summary(self) -> Dict[str, object]:
         return {
             "total_features": self.total_features,
             "checked_features": self.checked_features,
@@ -730,7 +730,7 @@ class ContractAssessmentOutcome:
 
 
 def assess_feature_collection(
-    fc: Dict[str, Any],
+    fc: Dict[str, object],
     nc: NormalizedContract,
     *,
     materialize_limit: int = MAX_MATERIALIZED_FINDINGS,
@@ -752,12 +752,12 @@ def assess_feature_collection(
         outcome.stop_reason = "dataset_exceeds_assessable_size"
         return outcome
     # 唯一性分组：rule_id -> {key_tuple: [行定位...]}
-    unique_groups: Dict[str, Dict[Tuple[Any, ...], List[Dict[str, Any]]]] = {
+    unique_groups: Dict[str, Dict[Tuple[Any, ...], List[Dict[str, object]]]] = {
         cr.rule_id: {} for cr in nc.cross_rules if cr.kind == "unique"
     }
     continue_iter = iter(should_continue) if should_continue is not None else None
 
-    def _record(v: Dict[str, Any]) -> None:
+    def _record(v: Dict[str, object]) -> None:
         outcome.violations_total += 1
         code = str(v.get("code"))
         outcome.counts_by_code[code] = outcome.counts_by_code.get(code, 0) + 1
@@ -840,7 +840,7 @@ def assess_feature_collection(
             outcome.unique_conflict_groups[cr.rule_id] = (
                 outcome.unique_conflict_groups.get(cr.rule_id, 0) + 1
             )
-            key_repr: Dict[str, Any] = {}
+            key_repr: Dict[str, object] = {}
             for uf, comp in zip(cr.fields, kt):
                 key_repr[uf] = (
                     comp if isinstance(comp, (str, bool, int, float)) or comp is None
@@ -859,12 +859,12 @@ def assess_feature_collection(
 
 
 def validate_candidate_state(
-    candidate_fc: Dict[str, Any],
+    candidate_fc: Dict[str, object],
     nc: NormalizedContract,
     *,
     changed_wfids: Optional[set] = None,
     schema_changed: bool = False,
-) -> List[Dict[str, Any]]:
+) -> List[Dict[str, object]]:
     """候选全量属性状态校验（编辑链唯一入口；与完整评估同一检查实现）。
 
     - 字段/跨字段（非唯一）规则：schema_changed=True 或 changed_wfids=None 时全量
@@ -881,15 +881,15 @@ def validate_candidate_state(
         }]
     # 唯一性分组（与评估共用语义）
     unique_rules = [cr for cr in nc.cross_rules if cr.kind == "unique"]
-    groups: Dict[str, Dict[Tuple[Any, ...], List[Dict[str, Any]]]] = {
+    groups: Dict[str, Dict[Tuple[Any, ...], List[Dict[str, object]]]] = {
         cr.rule_id: {} for cr in unique_rules
     }
-    findings: List[Dict[str, Any]] = []
+    findings: List[Dict[str, object]] = []
     findings_total = 0
 
     # R1-P3：增量封顶（同 assess_feature_collection）—— 中间列表不随
     # features×rules 增长，溢出只计数并在尾部披露。
-    def _record(finding: Dict[str, Any]) -> None:
+    def _record(finding: Dict[str, object]) -> None:
         nonlocal findings_total
         findings_total += 1
         if len(findings) < MAX_MATERIALIZED_FINDINGS:

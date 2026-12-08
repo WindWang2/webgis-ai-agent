@@ -27,7 +27,7 @@ import logging
 import copy
 import os
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 # ── 风险与执行面常量 ─────────────────────────────────────────────────────
 
@@ -158,7 +158,7 @@ def authorized(spec: SelfHealActionSpec) -> bool:
 
 # ── 触发词提取（评审证据 → 触发集合） ───────────────────────────────────
 
-def _iter_review_checks(cartography: Dict[str, Any]):
+def _iter_review_checks(cartography: Dict[str, object]):
     """评审检查行的两个证据面：runtime checks + desired_review checks。
 
     期望态失败（如 ``carto.color.separability``）只落在
@@ -173,7 +173,7 @@ def _iter_review_checks(cartography: Dict[str, Any]):
             yield check
 
 
-def triggers_from_review(cartography: Dict[str, Any]) -> Set[str]:
+def triggers_from_review(cartography: Dict[str, object]) -> Set[str]:
     """从 cartography 证据提取失败规则与视觉维度触发词。"""
     triggers: set = set()
     for check in _iter_review_checks(cartography):
@@ -209,7 +209,7 @@ def select_actions(
 
 # ── 03 线联动：SymbologyDecision.rejected[] 候选（接口 + fixture 消费） ──
 
-def candidates_from_rejected(mapspec: Dict[str, Any]) -> List[Dict[str, Any]]:
+def candidates_from_rejected(mapspec: Dict[str, object]) -> List[Dict[str, object]]:
     """读取 03 线落选者约定（未合入时无该键 → 空列表，诚实降级）。
 
     约定形状（``cartographic_profile.symbology_decision.rejected[]``）::
@@ -234,16 +234,16 @@ def candidates_from_rejected(mapspec: Dict[str, Any]) -> List[Dict[str, Any]]:
 def build_runtime_patch(
     spec: SelfHealActionSpec,
     *,
-    layer: Dict[str, Any],
-    observed: Dict[str, Any],
+    layer: Dict[str, object],
+    observed: Dict[str, object],
     runtime_layer_id: str,
     intent_generation: int,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """runtime 面：把权威投影构造为同代前端 patch（与既有 planner 同形）。"""
     if spec.surface != SURFACE_RUNTIME:
         return None
-    desired: Dict[str, Any] = {}
-    before: Dict[str, Any] = {"_intentGeneration": intent_generation}
+    desired: Dict[str, object] = {}
+    before: Dict[str, object] = {"_intentGeneration": intent_generation}
     action_id = spec.action_id
     if action_id == "restore_visibility":
         layout = layer.get("layout") if isinstance(layer.get("layout"), dict) else {}
@@ -286,9 +286,9 @@ def build_runtime_patch(
 def build_presentation_commit(
     spec: SelfHealActionSpec,
     *,
-    layer: Dict[str, Any],
-    rejected: Optional[Dict[str, Any]] = None,
-) -> Optional[Dict[str, Any]]:
+    layer: Dict[str, object],
+    rejected: Optional[Dict[str, object]] = None,
+) -> Optional[Dict[str, object]]:
     """desired_state 面：构造 layer 的呈现级变更（供 lifecycle layer_upsert）。
 
     只产出呈现字段（paint 颜色 / legend_spec 呈现部分），不改数据绑定、
@@ -313,14 +313,14 @@ def build_presentation_commit(
     return None
 
 
-def _legend_colors(legend_spec: Dict[str, Any]) -> Optional[str]:
+def _legend_colors(legend_spec: Dict[str, object]) -> Optional[str]:
     for key in ("palette_colors", "colors"):
         if isinstance(legend_spec.get(key), list) and legend_spec[key]:
             return key
     return None
 
 
-def _rotate_step_colors(paint_spec: Dict[str, Any], colors: List[str]) -> None:
+def _rotate_step_colors(paint_spec: Dict[str, object], colors: List[str]) -> None:
     """按既有 step/interpolate/match 结构替换输出色（呈现级，结构不动）。"""
     method = paint_spec.get("method")
     if method == "step":
@@ -342,7 +342,7 @@ def _rotate_step_colors(paint_spec: Dict[str, Any], colors: List[str]) -> None:
                 case[1] = color
 
 
-def _build_palette_rotation(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _build_palette_rotation(layer: Dict[str, object]) -> Optional[Dict[str, object]]:
     """换色带：从注册表选当前色带之外的替代（感知色差最优，名字并列裁决）。
 
     同时产出 paint 输出色补丁 —— legend 与 paint 必须一起换，否则新提交
@@ -400,7 +400,7 @@ def _build_palette_rotation(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         new_legend["categories"] = new_categories
     # paint 输出色同步轮换（与 quality_loop._apply_palette_change 同语义）。
     paint = layer.get("paint")
-    paint_patch: Optional[Dict[str, Any]] = None
+    paint_patch: Optional[Dict[str, object]] = None
     if isinstance(paint, dict):
         for prop, spec in paint.items():
             if not isinstance(spec, dict) or not spec.get("method"):
@@ -430,7 +430,7 @@ def _build_palette_rotation(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-def _build_layout_clamp(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _build_layout_clamp(layer: Dict[str, object]) -> Optional[Dict[str, object]]:
     """改版面（呈现级）：仅整饰钳制 —— 图例显式可见性翻转不做，这里只把
     legend_spec 的越界放置字段钳回有效范围；无放置信息 → 不适用。"""
     legend_spec = layer.get("legend_spec")
@@ -460,8 +460,8 @@ def _build_layout_clamp(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def _build_classification_adjustment(
-    layer: Dict[str, Any], rejected: Optional[Dict[str, Any]]
-) -> Optional[Dict[str, Any]]:
+    layer: Dict[str, object], rejected: Optional[Dict[str, object]]
+) -> Optional[Dict[str, object]]:
     """换分类方法/级数（语义级）：仅当 03 线落选者提供显式候选时构造 ——
     本模块绝不自行猜新断点；断点重算发生在工具/recipe 侧。"""
     if not isinstance(rejected, dict):
@@ -485,7 +485,7 @@ def _build_classification_adjustment(
     }
 
 
-def _build_value_clip(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _build_value_clip(layer: Dict[str, object]) -> Optional[Dict[str, object]]:
     """重裁值域（语义级）：产出裁剪建议参数；断点重算由工具侧完成。"""
     legend_spec = layer.get("legend_spec")
     if not isinstance(legend_spec, dict):
@@ -505,7 +505,7 @@ def _build_value_clip(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-def _build_label_adjustment(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _build_label_adjustment(layer: Dict[str, object]) -> Optional[Dict[str, object]]:
     """改标注策略（语义级）：注记呈现降档建议（layout text 字段钳制）。"""
     layout = layer.get("layout")
     if not isinstance(layout, dict):
@@ -524,7 +524,7 @@ def _build_label_adjustment(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 # ── 质量快照（P5 改善判定；确定性优先，visual 只作降级信号） ─────────────
 
-def quality_snapshot(cartography: Dict[str, Any]) -> Dict[str, int]:
+def quality_snapshot(cartography: Dict[str, object]) -> Dict[str, int]:
     """有界质量快照：误差计数元组（越小越好）。
 
     deterministic fail > deterministic warning > visual error 的字典序：

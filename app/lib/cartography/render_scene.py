@@ -70,13 +70,13 @@ class ResolvedComponent:
     variant: str
     layer_id: str
     collapsed: bool
-    options: Dict[str, Any]
-    floating_rect: Optional[Dict[str, Any]] = None
+    options: Dict[str, object]
+    floating_rect: Optional[Dict[str, object]] = None
     #: 原始组件（style/options 原样携带，供 publication 消费）。
-    raw: Dict[str, Any] = _dc_field(default_factory=dict)
+    raw: Dict[str, object] = _dc_field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {
+    def to_dict(self) -> Dict[str, object]:
+        out: Dict[str, object] = {
             "id": self.id,
             "type": self.type,
             "enabled": self.enabled,
@@ -93,7 +93,7 @@ class ResolvedComponent:
         return out
 
 
-def resolve_component(component: Dict[str, Any]) -> Optional[ResolvedComponent]:
+def resolve_component(component: Dict[str, object]) -> Optional[ResolvedComponent]:
     """单组件解析（placement > position > 类型默认）。"""
     if not isinstance(component, dict) or not isinstance(component.get("type"), str):
         return None
@@ -101,7 +101,7 @@ def resolve_component(component: Dict[str, Any]) -> Optional[ResolvedComponent]:
     if not isinstance(placement, dict):
         placement = {}
     floating = placement.get("mode") == "floating"
-    floating_rect: Optional[Dict[str, Any]] = None
+    floating_rect: Optional[Dict[str, object]] = None
     if floating:
         floating_rect = {
             "x": _num(placement.get("x")) or 0.0,
@@ -149,7 +149,7 @@ def resolve_component(component: Dict[str, Any]) -> Optional[ResolvedComponent]:
     )
 
 
-def resolve_components(spec: Optional[Dict[str, Any]]) -> List[ResolvedComponent]:
+def resolve_components(spec: Optional[Dict[str, object]]) -> List[ResolvedComponent]:
     """解析整个 spec 的组件列表（enabled 过滤留给消费端）。"""
     if not isinstance(spec, dict):
         return []
@@ -214,7 +214,7 @@ def _pick_continuous_color(colors: List[Any], t: float) -> str:
     return val if isinstance(val, str) and val else "#888"
 
 
-def derive_legend_items(legend_spec: Any) -> Optional[Dict[str, Any]]:
+def derive_legend_items(legend_spec: Any) -> Optional[Dict[str, object]]:
     """legend_spec → 图例条目模型（前端 deriveLegendModel 同语义）。
 
     返回 None = 无可呈现条目（消费端不画空卡）；bivariate kind 只承载
@@ -241,7 +241,7 @@ def derive_legend_items(legend_spec: Any) -> Optional[Dict[str, Any]]:
         fld = spec.get("field")
         return f"字段: {fld}" if isinstance(fld, str) and fld else "图例"
 
-    def _finish(kind: str, allow_empty: bool = False) -> Optional[Dict[str, Any]]:
+    def _finish(kind: str, allow_empty: bool = False) -> Optional[Dict[str, object]]:
         if nodata_entry:
             entries.append(nodata_entry)
         if not entries and not allow_empty:
@@ -377,7 +377,7 @@ def derive_legend_title(legend_spec: Any) -> str:
     return f"字段: {fld}" if isinstance(fld, str) and fld else "图例"
 
 
-def legend_oracle(legend_spec: Any) -> Dict[str, Any]:
+def legend_oracle(legend_spec: Any) -> Dict[str, object]:
     """(entryCount, hasNodata, title) —— 前端 oracle 同口径（W5 起由
     derive_legend_items 单源派生）。"""
     model = derive_legend_items(legend_spec)
@@ -404,7 +404,7 @@ class RenderSceneLayer:
     has_legend_spec: bool
     has_label: bool
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> Dict[str, object]:
         return {
             "id": self.id,
             "visible": self.visible,
@@ -420,7 +420,7 @@ class RenderSceneLegend:
     entry_count: int
     has_nodata: bool
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> Dict[str, object]:
         return {
             "layerId": self.layer_id,
             "title": self.title,
@@ -432,11 +432,11 @@ class RenderSceneLegend:
 @dataclass
 class RenderSceneSnapshot:
     layers: List[RenderSceneLayer]
-    components: List[Dict[str, Any]]
+    components: List[Dict[str, object]]
     legends: List[RenderSceneLegend]
     degradation_codes: List[str]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> Dict[str, object]:
         return {
             "layers": [x.to_dict() for x in self.layers],
             "components": self.components,
@@ -450,15 +450,15 @@ class RenderSceneSnapshot:
         return json.dumps(self.to_dict(), ensure_ascii=False, **kwargs)
 
 
-def _layer_visible(layer: Dict[str, Any]) -> bool:
+def _layer_visible(layer: Dict[str, object]) -> bool:
     layout = layer.get("layout")
     visibility = layout.get("visibility") if isinstance(layout, dict) else None
     return visibility != "none" and layer.get("visible") is not False
 
 
 def describe_render_scene(
-    spec: Optional[Dict[str, Any]],
-    degradations: Optional[List[Dict[str, Any]]] = None,
+    spec: Optional[Dict[str, object]],
+    degradations: Optional[List[Dict[str, object]]] = None,
 ) -> RenderSceneSnapshot:
     """MapSpec dict → 语义快照（与前端 describeRenderScene 同投影）。
 
@@ -545,7 +545,7 @@ class LegendDrawPlan:
     component_id: str
     component_type: str
     layer_id: str
-    model: Dict[str, Any]
+    model: Dict[str, object]
     entries_total: int
 
     @property
@@ -560,7 +560,7 @@ def plan_legend_draws(enabled: List[Any], layers: Any) -> List[LegendDrawPlan]:
     携带 ``legend_spec`` 的图层（只取一次）；``derive_legend_items`` 单源
     派生，``None``（无可呈现条目）不入计划。计划保序（enabled 序）。
     """
-    legend_specs_by_layer: Dict[Any, Dict[str, Any]] = {}
+    legend_specs_by_layer: Dict[Any, Dict[str, object]] = {}
     if isinstance(layers, list):
         for layer in layers:
             if isinstance(layer, dict) and isinstance(layer.get("legend_spec"), dict):
@@ -571,7 +571,7 @@ def plan_legend_draws(enabled: List[Any], layers: Any) -> List[LegendDrawPlan]:
         if getattr(comp, "type", "") not in LEGEND_COMPONENT_TYPES:
             continue
         cid = getattr(comp, "layer_id", "") or ""
-        spec_d: Optional[Dict[str, Any]] = None
+        spec_d: Optional[Dict[str, object]] = None
         if cid and cid in legend_specs_by_layer:
             spec_d = legend_specs_by_layer[cid]
         elif not cid and not drawn_unbound and legend_specs_by_layer:

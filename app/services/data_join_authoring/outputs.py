@@ -29,7 +29,7 @@ import os
 import shutil
 import secrets
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from app.services.data_join_authoring import contracts
 from app.services.data_join_authoring.errors import DataJoinError
@@ -80,20 +80,20 @@ _INTERNAL_GEOM_KEY = "__geometry__"
 
 
 def assemble_feature_collection(
-    outputs: List[Dict[str, Any]], crs: Optional[str], name: str
-) -> Dict[str, Any]:
+    outputs: List[Dict[str, object]], crs: Optional[str], name: str
+) -> Dict[str, object]:
     """执行行 → GeoJSON FeatureCollection（左几何保留；行序确定性）。"""
     features = []
     for row in outputs:
         geom = row.pop(_INTERNAL_GEOM_KEY, None)
         props = {k: v for k, v in row.items()}
-        feature: Dict[str, Any] = {"type": "Feature", "properties": props}
+        feature: Dict[str, object] = {"type": "Feature", "properties": props}
         if geom is not None:
             feature["geometry"] = geom
         else:
             feature["geometry"] = None
         features.append(feature)
-    fc: Dict[str, Any] = {
+    fc: Dict[str, object] = {
         "type": "FeatureCollection",
         "name": name,
         "features": features,
@@ -108,7 +108,7 @@ def assemble_feature_collection(
     return fc
 
 
-def assemble_rows(outputs: List[Dict[str, Any]]) -> Dict[str, Any]:
+def assemble_rows(outputs: List[Dict[str, object]]) -> Dict[str, object]:
     """执行行 → 纯表行集（JSON 类型保真；无伪造 geometry）。"""
     rows = []
     for row in outputs:
@@ -131,10 +131,10 @@ def write_staging(
     run_id: str,
     *,
     output_kind: str,
-    fc: Optional[Dict[str, Any]],
-    rows: Optional[Dict[str, Any]],
-    manifest: Dict[str, Any],
-) -> Dict[str, Any]:
+    fc: Optional[Dict[str, object]],
+    rows: Optional[Dict[str, object]],
+    manifest: Dict[str, object],
+) -> Dict[str, object]:
     """staging 写入 + 回读 oracle。返回成员摘要（manifest 补全后落盘）。"""
     d = staging_dir(run_id)
     members: Dict[str, str] = {}
@@ -176,14 +176,14 @@ def atomic_publish(run_id: str) -> Path:
     return dst
 
 
-def write_receipt(run_id: str, receipt: Dict[str, Any]) -> Path:
+def write_receipt(run_id: str, receipt: Dict[str, object]) -> Path:
     p = final_dir(run_id) / "receipt.json"
     p.write_text(json.dumps(receipt, ensure_ascii=False, indent=2),
                  encoding="utf-8")
     return p
 
 
-def read_receipt(run_id: str) -> Optional[Dict[str, Any]]:
+def read_receipt(run_id: str) -> Optional[Dict[str, object]]:
     try:
         return json.loads(
             (final_dir(run_id) / "receipt.json").read_text(encoding="utf-8"))
@@ -191,7 +191,7 @@ def read_receipt(run_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def read_manifest(run_id: str) -> Optional[Dict[str, Any]]:
+def read_manifest(run_id: str) -> Optional[Dict[str, object]]:
     try:
         return json.loads(
             (final_dir(run_id) / "manifest.json").read_text(encoding="utf-8"))
@@ -199,7 +199,7 @@ def read_manifest(run_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def verify_published(run_id: str) -> Dict[str, Any]:
+def verify_published(run_id: str) -> Dict[str, object]:
     """终态包核验：成员存在 + sha256 与 manifest 一致 + 可解析。
 
     返回成员核验摘要；任一失败 → typed 失效（复用前检查 / 恢复依据）。
@@ -228,7 +228,7 @@ def publish_data_object_for_run(
     owner_scope: Dict[str, str],
     source_refs: Optional[List[str]] = None,
     input_fingerprint: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """终态包 → durable DataObject（CAS；单一内容后端 ``publish_data_object``）。
 
     返回三态可区分结果（published/oversized/failed —— 诚实降级，本体不受影响）。
@@ -272,8 +272,8 @@ def publish_data_object_for_run(
 
 
 async def register_session_artifact(
-    session_id: str, run_id: str, descriptor: Dict[str, Any],
-    metadata: Dict[str, Any],
+    session_id: str, run_id: str, descriptor: Dict[str, object],
+    metadata: Dict[str, object],
 ) -> Optional[str]:
     """session 台账登记（ref:data-join/<run_id>；增值记录，绝不阻断本体）。"""
     try:
@@ -298,10 +298,10 @@ async def register_session_artifact(
 
 # ───────────────────────── 结果分页（读权威文件） ─────────────────────────
 
-_page_cache: Dict[str, Tuple[int, Dict[str, Any]]] = {}
+_page_cache: Dict[str, Tuple[int, Dict[str, object]]] = {}
 
 
-def load_output_content(run_id: str) -> Dict[str, Any]:
+def load_output_content(run_id: str) -> Dict[str, object]:
     """读终态包输出（LRU=2 缓存 keyed by (run_id, mtime)）。"""
     d = final_dir(run_id)
     cached = _page_cache.get(run_id)
@@ -313,7 +313,7 @@ def load_output_content(run_id: str) -> Dict[str, Any]:
         except OSError:
             pass
     if (d / "output.geojson").is_file():
-        payload: Dict[str, Any] = {"kind": "enriched_layer",
+        payload: Dict[str, object] = {"kind": "enriched_layer",
                                    "fc": json.loads(
                                        (d / "output.geojson").read_text(
                                            encoding="utf-8"))}
@@ -334,7 +334,7 @@ def load_output_content(run_id: str) -> Dict[str, Any]:
     return payload
 
 
-def result_page(run_id: str, cursor: int, limit: int) -> Dict[str, Any]:
+def result_page(run_id: str, cursor: int, limit: int) -> Dict[str, object]:
     """权威文件上的分页读（行序 = 冻结快照输出序）。"""
     limit = max(1, min(int(limit), contracts.RESULT_PAGE_MAX_ROWS))
     cursor = max(0, int(cursor))
@@ -368,7 +368,7 @@ def result_page(run_id: str, cursor: int, limit: int) -> Dict[str, Any]:
     }
 
 
-def _geom_summary(geom: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _geom_summary(geom: Optional[Dict[str, object]]) -> Optional[Dict[str, object]]:
     if not geom:
         return None
     return {"type": geom.get("type")}
@@ -376,7 +376,7 @@ def _geom_summary(geom: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 # ───────────────────────── 渲染投影（上图用有界 FC ref） ─────────────────────────
 
-async def mint_render_ref(session_id: str, run_id: str) -> Dict[str, Any]:
+async def mint_render_ref(session_id: str, run_id: str) -> Dict[str, object]:
     """≤RENDER_REF_MAX_ROWS 时铸 session FC ref（渲染投影，非权威副本）。"""
     content = load_output_content(run_id)
     if content["kind"] != "enriched_layer":

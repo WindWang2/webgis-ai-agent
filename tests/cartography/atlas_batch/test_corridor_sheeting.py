@@ -124,10 +124,128 @@ def test_corridor_invalid_line_typed_rejected():
         assert ex.value.code == "corridor_invalid_line", bad
 
 
-def test_corridor_width_exceeds_page_typed_rejected():
-    """横向幅面 < 走廊宽 → ``corridor_width_exceeds_page``（typed，非 500）。"""
+def test_corridor_wide_band_multi_rows_layout():
+    """宽走廊（5000 m > 单排横向 2850 m）→ 2 排带（ADR-0333）：
+    id 词表 S-<排>-<seq>、排 1 = +v（北）侧、排间零重叠相贴、同 seq 同
+    方位角、邻接 e/w 排内闭合 + n/s 同 seq 相邻排。"""
+    plan = plan_corridor_sheets(_request(width_m=5000.0))
+    assert plan.rows == 2
+    assert plan.cols >= 5
+    assert plan.sheet_count == plan.rows * plan.cols
+    assert "corridor_multi_row" in plan.disclosures
+    ids = [s.sheet_id for s in plan.sheets]
+    assert ids[:plan.cols] == [f"S-1-{j + 1:03d}" for j in range(plan.cols)]
+    assert ids[plan.cols:] == [f"S-2-{j + 1:03d}" for j in range(plan.cols)]
+    by_id = {s.sheet_id: s for s in plan.sheets}
+    # 排 1 = +v（北）侧：北缘高于排 2
+    assert by_id["S-1-001"].projected_bounds[3] > by_id["S-2-001"].projected_bounds[3]
+    # (row,col) 唯一（QA 门 6 查表域）
+    assert len({(s.row, s.col) for s in plan.sheets}) == plan.sheet_count
+    # 排间零重叠相贴：两排中心沿法向 v 的距离 = across（旋转矩形 bbox 的
+    # y 域因轴向倾斜天然重叠 ~2hl×|uy|，相贴判据必须在 (u,v) 标架 ——
+    # 东西向线 ux≈1 → 包络中心 y 差 ≈ across，1m 容差）。
+    for j in range(plan.cols):
+        r1 = by_id[f"S-1-{j + 1:03d}"].projected_bounds
+        r2 = by_id[f"S-2-{j + 1:03d}"].projected_bounds
+        cy1 = (r1[1] + r1[3]) / 2.0
+        cy2 = (r2[1] + r2[3]) / 2.0
+        assert abs((cy1 - cy2) - across_of(plan)) <= 1.0, \
+            f"排 1/2 中心法向距 = across（相贴，seq {j + 1}）"
+        assert abs((r1[2] - r1[0]) - (r2[2] - r2[0])) <= 2e-3, \
+            "同 seq 两排包络同宽（共享里程锚点）"
+    # 同 seq 同里程 → 同方位角
+    assert by_id["S-1-001"].bearing_deg == by_id["S-2-001"].bearing_deg
+    # 邻接：排内 e/w 闭合；排间 n/s 同 seq 互指；边界方向 None
+    s11 = by_id["S-1-001"]
+    assert s11.neighbors["w"] is None and s11.neighbors["n"] is None
+    assert s11.neighbors["e"] == "S-1-002"
+    assert s11.neighbors["s"] == "S-2-001"
+    assert by_id["S-2-001"].neighbors["n"] == "S-1-001"
+    assert by_id["S-2-001"].neighbors["s"] is None
+    last = by_id[f"S-1-{plan.cols:03d}"]
+    assert last.neighbors["e"] is None
+
+
+def across_of(plan) -> float:
+    """单幅横向幅面（投影米）= 可用页高 × 比例尺（基准 190mm×15000）。"""
+    return (plan.request.page_height_mm - 2 * plan.request.margin_mm) \
+        / 1000.0 * plan.request.target_scale
+
+
+def test_corridor_single_row_output_unchanged():
+    """窄走廊（既有域）零行为变化：rows=1、S-001 词表、n/s=None、无
+    multi_row 披露、id/邻接词表与 ADR-0330 逐字段一致。"""
+    plan = plan_corridor_sheets(_request())
+    assert plan.rows == 1
+    assert "corridor_multi_row" not in plan.disclosures
+    assert [s.sheet_id for s in plan.sheets] == [
+        f"S-{i + 1:03d}" for i in range(plan.sheet_count)]
+    assert all(s.neighbors["n"] is None and s.neighbors["s"] is None
+               for s in plan.sheets)
+    assert all(s.row == 0 and s.col == i
+               for i, s in enumerate(plan.sheets))
+
+
+def test_corridor_band_budget_counts_rows_times_cols():
+    """预算帽按 排×每排 复判：2 排 × 5 幅 = 10，帽 9 → typed 拒绝；帽 10 → 放行。"""
     with pytest.raises(MapSpecSchemaError) as ex:
-        plan_corridor_sheets(_request(width_m=5000.0))  # 横向幅面 2850 m < 5000 m
+        plan_corridor_sheets(_request(width_m=5000.0), max_sheets=9)
+    assert ex.value.code == "corridor_too_many_sheets"
+    assert "2 排" in str(ex.value), "拒绝消息含排数（预算口径 = 排×每排）"
+    ok = plan_corridor_sheets(_request(width_m=5000.0), max_sheets=10)
+    assert ok.rows == 2 and ok.sheet_count == 10
+
+
+def test_corridor_band_passes_qa_gate6_and_coverage():
+    """多排带走同一条 QA 第 6 门：enabled 数/覆盖/邻接一致全过；构造期
+    覆盖判据（含横向边缘采样）成立。"""
+    plan = plan_corridor_sheets(_request(width_m=5000.0))
+    assert enabled_sheet_count(plan) == plan.sheet_count
+    assert plan.coverage_ok is True
+    assert union_covers_request(plan) is True
+    bindings = [
+        _B(s.sheet_id, grid_sheet=corridor_binding_view(s))
+        for s in plan.sheets
+    ]
+    report = verify_sheet_grid(AtlasQaReport(), bindings, grid_plan=plan)
+    assert report.sheet_grid_complete is True, report.violations
+
+
+def test_corridor_band_deterministic_bytes():
+    """多排带确定性：同一请求两次规划 JSON 逐字节相同。"""
+    a = plan_corridor_sheets(_request(width_m=5000.0))
+    b = plan_corridor_sheets(_request(width_m=5000.0))
+    assert json.dumps(a.model_dump(mode="json"), sort_keys=True) == \
+        json.dumps(b.model_dump(mode="json"), sort_keys=True)
+
+
+def test_corridor_band_annotation_label_in_page_compile():
+    """页编译「排 r/n」标注：多排带注入 ``排 1/2``、单排/网格不注入
+    （既有输出字节不变）。"""
+    from app.services.atlas_batch.page_compiler import inject_grid_annotations
+
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+           '<rect width="100" height="100"/></svg>')
+    with_band = inject_grid_annotations(
+        svg, sheet_id="S-1-001", scale=15000,
+        neighbors={"n": None, "s": "S-2-001", "e": "S-1-002", "w": None},
+        width_px=1188, height_px=840, bearing_deg=90.0, band_label="排 1/2")
+    assert "排 1/2" in with_band
+    without = inject_grid_annotations(
+        svg, sheet_id="S-001", scale=15000,
+        neighbors={"n": None, "s": None, "e": "S-002", "w": None},
+        width_px=1188, height_px=840, bearing_deg=90.0)
+    assert "排" not in without
+    assert "方位角 90.0°" in without
+
+
+def test_corridor_width_exceeds_page_rows_overflow_only():
+    """``corridor_width_exceeds_page`` 词表收窄为排数溢出（排数 >
+    MAX_ATLAS_PAGES 时才拒绝；宽度超幅面 → 多排带，不再是拒绝场景）。"""
+    with pytest.raises(MapSpecSchemaError) as ex:
+        plan_corridor_sheets(_request(
+            centerline=[(104.0, 30.0), (104.0, 30.4)],  # ≈44 km > 20 km 宽
+            width_m=20_000.0, target_scale=100))  # across=19 m → 排 1053 > 20
     assert ex.value.code == "corridor_width_exceeds_page"
 
 

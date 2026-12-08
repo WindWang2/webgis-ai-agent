@@ -150,7 +150,7 @@ class HealOp:
     rationale: str
     severity: str = "warning"
     defect_key: str = ""
-    layout_patch: Optional[Dict[str, Any]] = None
+    layout_patch: Optional[Dict[str, object]] = None
     colors: Optional[Tuple[str, ...]] = None
     paint_opacity: Optional[Dict[str, float]] = None
     move_above: Optional[Tuple[str, str]] = None
@@ -180,7 +180,7 @@ def defect_fingerprint(defects: Sequence[VisualCritiqueItem]) -> str:
     return f"vheal-sha256:{hashlib.sha256(payload).hexdigest()}"
 
 
-def dataclass_dict(item: VisualCritiqueItem) -> Dict[str, Any]:
+def dataclass_dict(item: VisualCritiqueItem) -> Dict[str, object]:
     return {
         "category": item.category,
         "severity": item.severity,
@@ -324,7 +324,7 @@ def normalize_visual_report(
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def canvas_color(mapspec: Optional[Dict[str, Any]]) -> str:
+def canvas_color(mapspec: Optional[Dict[str, object]]) -> str:
     """画布色 = 第一个 background 层的 background-color（缺席 → 白底）。"""
     layers = (mapspec or {}).get("layers")
     if isinstance(layers, list):
@@ -337,12 +337,12 @@ def canvas_color(mapspec: Optional[Dict[str, Any]]) -> str:
     return "#ffffff"
 
 
-def _paint_color_methods(layer: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
+def _paint_color_methods(layer: Dict[str, object]) -> List[Tuple[str, Dict[str, object]]]:
     """paint 中携带分类色的 method 包装（step/interpolate/match），按属性名稳定序。"""
     paint = layer.get("paint")
     if not isinstance(paint, dict):
         return []
-    out: List[Tuple[str, Dict[str, Any]]] = []
+    out: List[Tuple[str, Dict[str, object]]] = []
     for prop in sorted(paint):
         spec = paint[prop]
         if (
@@ -354,7 +354,7 @@ def _paint_color_methods(layer: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any
     return out
 
 
-def _method_output_colors(spec: Dict[str, Any]) -> List[str]:
+def _method_output_colors(spec: Dict[str, object]) -> List[str]:
     """单个 method 包装的输出色序（与 _apply_palette_change 的取色面一致）：
 
     step = [default] + stops（有 default 时）；interpolate = stops；match = cases。
@@ -377,7 +377,7 @@ def _method_output_colors(spec: Dict[str, Any]) -> List[str]:
     return colors
 
 
-def extract_layer_colors(layer: Dict[str, Any]) -> List[str]:
+def extract_layer_colors(layer: Dict[str, object]) -> List[str]:
     """图层当前分类色（paint 方法色优先，legend 色带兜底）。"""
     for _prop, spec in _paint_color_methods(layer):
         colors = [c for c in _method_output_colors(spec) if c]
@@ -428,7 +428,7 @@ def select_contrast_palette(
     return best[3]
 
 
-def apply_palette_to_layer(layer: Dict[str, Any], colors: Sequence[str]) -> bool:
+def apply_palette_to_layer(layer: Dict[str, object], colors: Sequence[str]) -> bool:
     """按位替换呈现色（长度一致才动）。镜像 quality_loop._apply_palette_change：
     legend 色带 + paint step/interpolate/match；分类断点/类别键不动。"""
     color_list = list(colors)
@@ -487,8 +487,8 @@ def apply_palette_to_layer(layer: Dict[str, Any], colors: Sequence[str]) -> bool
 
 
 def _find_layer(
-    mapspec: Optional[Dict[str, Any]], layer_id: str
-) -> Optional[Dict[str, Any]]:
+    mapspec: Optional[Dict[str, object]], layer_id: str
+) -> Optional[Dict[str, object]]:
     layers = (mapspec or {}).get("layers")
     if not isinstance(layers, list):
         return None
@@ -513,7 +513,7 @@ class LabelCollisionResolver:
 
     def resolve(
         self,
-        mapspec: Optional[Dict[str, Any]],
+        mapspec: Optional[Dict[str, object]],
         defect: VisualCritiqueItem,
         *,
         attempt: int = 0,
@@ -545,7 +545,7 @@ class LabelCollisionResolver:
                 if isinstance(padding, (int, float)) and padding > 0
                 else _LABEL_PADDING_DEFAULT
             )
-            patch: Dict[str, Any] = {
+            patch: Dict[str, object] = {
                 "text-allow-overlap": False,
                 "text-ignore-placement": False,
                 "text-padding": min(base_padding * 2, _LABEL_PADDING_CAP),
@@ -572,7 +572,7 @@ class ContrastRemapper:
 
     def resolve(
         self,
-        mapspec: Optional[Dict[str, Any]],
+        mapspec: Optional[Dict[str, object]],
         defect: VisualCritiqueItem,
         *,
         attempt: int = 0,
@@ -624,7 +624,7 @@ class LayerZOrderAdjuster:
 
     def resolve(
         self,
-        mapspec: Optional[Dict[str, Any]],
+        mapspec: Optional[Dict[str, object]],
         defect: VisualCritiqueItem,
         *,
         attempt: int = 0,
@@ -680,7 +680,7 @@ class OpacityAdjuster:
 
     def resolve(
         self,
-        mapspec: Optional[Dict[str, Any]],
+        mapspec: Optional[Dict[str, object]],
         defect: VisualCritiqueItem,
         *,
         attempt: int = 0,
@@ -746,7 +746,7 @@ class VisualHealStrategyPlanner:
     """缺陷清单 → 确定性 VisualHealPlan（排序 → 冲突消解 → 派发 Resolver）。"""
 
     def __init__(self) -> None:
-        self._resolvers: Dict[str, Any] = {
+        self._resolvers: Dict[str, object] = {
             "label_collision": LabelCollisionResolver(),
             "contrast": ContrastRemapper(),
             "layer_order": LayerZOrderAdjuster(),
@@ -755,7 +755,7 @@ class VisualHealStrategyPlanner:
 
     def plan(
         self,
-        mapspec: Optional[Dict[str, Any]],
+        mapspec: Optional[Dict[str, object]],
         defects: Sequence[VisualCritiqueItem],
         *,
         attempt: int = 0,
@@ -808,19 +808,19 @@ class VisualHealStrategyPlanner:
 
 
 def apply_heal_plan(
-    mapspec: Optional[Dict[str, Any]], plan: VisualHealPlan
-) -> Tuple[Dict[str, Any], int]:
+    mapspec: Optional[Dict[str, object]], plan: VisualHealPlan
+) -> Tuple[Dict[str, object], int]:
     """将 plan 应用到 spec 副本。返回 (new_mapspec, applied_op_count)。
 
     未命中任何图层的 op 不计数——引擎以 applied==0 视为空操作诚实拒绝。
     """
-    out: Dict[str, Any] = dict(mapspec) if isinstance(mapspec, dict) else {}
+    out: Dict[str, object] = dict(mapspec) if isinstance(mapspec, dict) else {}
     layers: List[Any] = list(out.get("layers") or [])
     out["layers"] = layers
     applied = 0
-    copied: Dict[str, Dict[str, Any]] = {}
+    copied: Dict[str, Dict[str, object]] = {}
 
-    def layer_copy(layer_id: str) -> Optional[Dict[str, Any]]:
+    def layer_copy(layer_id: str) -> Optional[Dict[str, object]]:
         if layer_id in copied:
             return copied[layer_id]
         for index, layer in enumerate(layers):

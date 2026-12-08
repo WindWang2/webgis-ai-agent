@@ -82,11 +82,11 @@ def _num(value: Any) -> Optional[int]:
     return int(value)
 
 
-def _layer_summary(layer: Dict[str, Any]) -> Dict[str, Any]:
+def _layer_summary(layer: Dict[str, object]) -> Dict[str, object]:
     """有界图层摘要（与 gis_world_state._layer_summary 同投影面）。"""
     layout = layer.get("layout") if isinstance(layer.get("layout"), dict) else {}
     role = layer.get("context_role") or layer.get("role")
-    summary: Dict[str, Any] = {
+    summary: Dict[str, object] = {
         "id": layer.get("id"),
         "type": layer.get("type"),
         "visible": layout.get("visibility", "visible") != "none",
@@ -161,7 +161,7 @@ MAX_LAYOUT_SUMMARIES = 10
 _MAX_LAYOUT_TEXT_CHARS = 32
 
 
-def _layout_summary(mapspec: Any) -> Optional[List[Dict[str, Any]]]:
+def _layout_summary(mapspec: Any) -> Optional[List[Dict[str, object]]]:
     """MapSpec layout.components → 有界版面摘要（装饰族；文本截断）。
 
     None = spec 无 layout.components 列表（unknown）；[] = 有列表但无装饰。
@@ -170,11 +170,11 @@ def _layout_summary(mapspec: Any) -> Optional[List[Dict[str, Any]]]:
     comps = layout.get("components") if isinstance(layout, dict) else None
     if not isinstance(comps, list):
         return None
-    rows: List[Dict[str, Any]] = []
+    rows: List[Dict[str, object]] = []
     for comp in comps:
         if not isinstance(comp, dict) or comp.get("type") not in _LAYOUT_SUMMARY_TYPES:
             continue
-        row: Dict[str, Any] = {
+        row: Dict[str, object] = {
             "type": comp["type"],
             "enabled": comp.get("enabled") is not False,
         }
@@ -261,12 +261,12 @@ def _safe(fn, *args, **kwargs):
 
 
 def compile_geographic(
-    map_state: Dict[str, Any],
-    mapspec: Dict[str, Any],
-    pre_turn: Optional[Dict[str, Any]],
+    map_state: Dict[str, object],
+    mapspec: Dict[str, object],
+    pre_turn: Optional[Dict[str, object]],
     evidence: SituationEvidence,
     *,
-    view_anchors: Optional[Dict[str, Any]] = None,
+    view_anchors: Optional[Dict[str, object]] = None,
     view_cursor: Optional[Any] = None,
 ) -> GeographicContext:
     # viewport 取数优先级：pre-turn 前端快照（本轮最新用户声明）>
@@ -404,7 +404,7 @@ def compile_user_goal(
 
 
 def compile_temporal(
-    map_state: Dict[str, Any], plan: Any, evidence: SituationEvidence,
+    map_state: Dict[str, object], plan: Any, evidence: SituationEvidence,
 ) -> TemporalContext:
     started_at = map_state.get("_started_at") or ""
     session_started = (
@@ -427,9 +427,9 @@ def compile_temporal(
 
 
 def compile_map(
-    map_state: Dict[str, Any],
-    mapspec: Dict[str, Any],
-    observation: Optional[Dict[str, Any]],
+    map_state: Dict[str, object],
+    mapspec: Dict[str, object],
+    observation: Optional[Dict[str, object]],
     evidence: SituationEvidence,
     *,
     session_id: str = "",
@@ -466,14 +466,14 @@ def compile_map(
     ) if raw_layers else unknown(source="mapspec.layers")
 
     raw_sources = mapspec.get("sources") if isinstance(mapspec, dict) else None
-    source_summaries: List[Dict[str, Any]] = []
+    source_summaries: List[Dict[str, object]] = []
     if isinstance(raw_sources, dict):
         for sid in sorted(raw_sources):
             entry = raw_sources.get(sid)
             if not isinstance(entry, dict):
                 continue
             profile = entry.get("profile") if isinstance(entry.get("profile"), dict) else {}
-            summary: Dict[str, Any] = {"id": sid, "type": entry.get("type")}
+            summary: Dict[str, object] = {"id": sid, "type": entry.get("type")}
             ref = entry.get("ref_id") or entry.get("ref")
             if isinstance(ref, str) and ref:
                 summary["ref"] = ref
@@ -556,7 +556,7 @@ def compile_map(
 
 
 def compile_cartographic(
-    chapter: Dict[str, Any],
+    chapter: Dict[str, object],
     review: Any,
     current_fingerprint: Optional[str],
     mutation_revision: Optional[int],
@@ -616,8 +616,8 @@ def compile_cartographic(
 
 
 def compile_interaction(
-    map_state: Dict[str, Any],
-    event_log: List[Dict[str, Any]],
+    map_state: Dict[str, object],
+    event_log: List[Dict[str, object]],
 ) -> InteractionContext:
     pre_turn = map_state.get("_cartographic_context_observation")
     pre_turn = pre_turn if isinstance(pre_turn, dict) else {}
@@ -711,7 +711,7 @@ def compile_interaction(
     # /goal 03：要素编辑回执投影（EditActionReceipt）—— journal 最近 ≤5
     # 条跨数据集 receipt（kind/actor/变更数/数据版本），Agent 下一 turn 可
     # 观察「数据真的改了、谁改的、改了几个」；FIFO 丢弃以 dropped 披露。
-    feature_edit_receipts: List[Dict[str, Any]] = []
+    feature_edit_receipts: List[Dict[str, object]] = []
     journals = map_state.get("_feature_edit_journals")
     if isinstance(journals, dict):
         for ref_id, journal in journals.items():
@@ -747,7 +747,7 @@ def compile_interaction(
 
 
 def compile_analysis(
-    chapter: Dict[str, Any], plan: Any,
+    chapter: Dict[str, object], plan: Any,
     claimed_scope: Optional[ClaimedScope] = None,
     scenarios: Optional[SitFact] = None,
 ) -> AnalysisContext:
@@ -802,7 +802,7 @@ def compile_analysis(
     )
 
 
-def compile_delivery(chapter: Dict[str, Any], is_3d: SitFact) -> DeliveryContext:
+def compile_delivery(chapter: Dict[str, object], is_3d: SitFact) -> DeliveryContext:
     product = chapter.get("map_product") if isinstance(chapter, dict) else None
     target = unknown(source="session_plan.gis_chapter.map_product")
     export_format = unknown(source="session_plan.gis_chapter.map_product")
@@ -820,7 +820,7 @@ def compile_delivery(chapter: Dict[str, Any], is_3d: SitFact) -> DeliveryContext
     )
 
 
-def compile_constraints(chapter: Dict[str, Any]) -> ConstraintsContext:
+def compile_constraints(chapter: Dict[str, object]) -> ConstraintsContext:
     raw = chapter.get("constraints") if isinstance(chapter, dict) else None
     explicit = (
         known(raw, source="session_plan.gis_chapter.constraints")
@@ -836,12 +836,12 @@ def compile_constraints(chapter: Dict[str, Any]) -> ConstraintsContext:
 async def _bounded_descriptors(
     session_id: str, store: Any, refs: Any, preferred: List[str],
     evidence: SituationEvidence,
-) -> Dict[str, Dict[str, Any]]:
+) -> Dict[str, Dict[str, object]]:
     """定向描述符读取（≤MAX_DATASET_FACTS，mapspec 引用优先，其余字典序）。
 
     绝不读 payload；描述符是 O(1) 预计算缓存（V3 Performance）。
     """
-    out: Dict[str, Dict[str, Any]] = {}
+    out: Dict[str, Dict[str, object]] = {}
     if not isinstance(refs, dict) or not refs:
         return out
     ordered = [r for r in preferred if r in refs]
@@ -868,7 +868,7 @@ async def _bounded_descriptors(
     return out
 
 
-def _interaction_sequence(map_state: Dict[str, Any]) -> int:
+def _interaction_sequence(map_state: Dict[str, object]) -> int:
     ring = map_state.get(_INTERACTIONS_KEY)
     legacy = 0
     if isinstance(ring, list) and ring and isinstance(ring[-1], dict):
@@ -880,7 +880,7 @@ def _interaction_sequence(map_state: Dict[str, Any]) -> int:
     return max(legacy, ir_seq)
 
 
-def _observation_sequence(map_state: Dict[str, Any]) -> int:
+def _observation_sequence(map_state: Dict[str, object]) -> int:
     """runtime 渲染观察通道序（reconciliation 事件驱动，独立计数器）。"""
     obs = map_state.get("_cartographic_observation")
     if isinstance(obs, dict):
@@ -888,7 +888,7 @@ def _observation_sequence(map_state: Dict[str, Any]) -> int:
     return 0
 
 
-def _frontend_sequence(map_state: Dict[str, Any]) -> int:
+def _frontend_sequence(map_state: Dict[str, object]) -> int:
     """pre-turn 前端快照通道的序号（独立计数器，不与 runtime 观察混用）。
 
     review P1-3：把该序纳入复合 revision —— 纯交互变化（selection/focus/
@@ -935,10 +935,10 @@ def _mark_unavailable_backing(situation: GISSituation, failed: frozenset) -> GIS
         "user_goal", "geographic", "temporal", "data", "map",
         "analysis", "cartographic", "interaction", "delivery", "constraints",
     )
-    updates: Dict[str, Any] = {}
+    updates: Dict[str, object] = {}
     for ctx_name in context_names:
         ctx = getattr(situation, ctx_name)
-        ctx_updates: Dict[str, Any] = {}
+        ctx_updates: Dict[str, object] = {}
         for fact_name in ctx.model_dump():
             fact = getattr(ctx, fact_name)
             if fact.status != "unknown":
@@ -994,7 +994,7 @@ async def compile_situation(
     observation = observation if isinstance(observation, dict) else None
 
     # GOAL-20261128-04：视图史锚点/游标预载（best-effort；缺席 = unknown）
-    view_anchors: Optional[Dict[str, Any]] = None
+    view_anchors: Optional[Dict[str, object]] = None
     view_cursor: Any = None
     try:
         from app.services.gis_situation.view_history import (
@@ -1107,7 +1107,7 @@ async def _compile_data(
     session_id: str,
     store: Any,
     refs: Any,
-    spec: Dict[str, Any],
+    spec: Dict[str, object],
     revision: Optional[int],
     evidence: SituationEvidence,
 ):
@@ -1132,7 +1132,7 @@ async def _compile_data(
         for ref_id in sorted(descriptors):
             desc = descriptors[ref_id]
             alias = refs.get(ref_id, "")
-            row: Dict[str, Any] = {"ref_id": ref_id}
+            row: Dict[str, object] = {"ref_id": ref_id}
             if alias:
                 row["alias"] = alias
             for key in ("feature_count", "geometry_types", "crs",
@@ -1186,19 +1186,19 @@ async def _compile_data(
 
 # ── 延迟导入的既有投影口（单一事实源复用，非第二实现） ────────────────────
 
-def _cartographic_fingerprint(mapspec: Dict[str, Any]) -> str:
+def _cartographic_fingerprint(mapspec: Dict[str, object]) -> str:
     from app.lib.cartography.quality_loop import cartographic_fingerprint
 
     return cartographic_fingerprint(mapspec)
 
 
-def _observation_summary(observation: Dict[str, Any]) -> Dict[str, Any]:
+def _observation_summary(observation: Dict[str, object]) -> Dict[str, object]:
     from app.services.gis_harness.observation_states import build_observation_summary
 
     return build_observation_summary(observation)
 
 
-def _build_plan_graph(chapter: Dict[str, Any]):
+def _build_plan_graph(chapter: Dict[str, object]):
     from app.services.gis_harness.plan_graph import build_plan_graph
 
     return build_plan_graph(chapter)

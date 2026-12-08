@@ -111,7 +111,7 @@ def test_mark_step_done_matches_by_tool_domain():
 
 def test_mark_step_done_no_plan_is_noop():
     reg = ToolRegistry()
-    mark_step_done("no-plan-sess", "anything", reg)  # 不抛异常即通过
+    assert mark_step_done("no-plan-sess", "anything", reg) is None  # 不抛即 noop
 
 
 from app.services.chat.llm_client import LLMConfig

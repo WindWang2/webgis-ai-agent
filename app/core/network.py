@@ -145,7 +145,7 @@ def _set_loop_session(loop: asyncio.AbstractEventLoop, session: aiohttp.ClientSe
         try:
             delattr(loop, _SESSION_ATTR)
         except AttributeError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         return
     setattr(loop, _SESSION_ATTR, session)
     _known_loops.add(loop)
@@ -301,7 +301,7 @@ async def close_shared_client() -> None:
             try:
                 delattr(sess_loop, _LOCK_ATTR)
             except AttributeError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         for sess_loop, sess in items:
             if sess is None or sess.closed:
                 continue
@@ -319,7 +319,7 @@ async def close_shared_client() -> None:
                     # can't, just drop.
                     pass
             except Exception:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         return
 
     lock = _get_loop_lock(loop)
@@ -338,4 +338,4 @@ async def close_shared_client() -> None:
         try:
             delattr(loop, _LOCK_ATTR)
         except AttributeError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
