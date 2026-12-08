@@ -84,7 +84,7 @@ async def list_raster_refs(
     session_id: str = Query(..., min_length=8, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterRefsResponse:
     from app.services.session_data import session_data_manager
 
     refs = await session_data_manager.list_refs(session_id)
@@ -120,7 +120,7 @@ async def descriptor(
     buckets: Optional[int] = Query(None, ge=2, le=64),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterDescriptorResponse:
     try:
         bands = None
         if histogram_bands:
@@ -149,7 +149,7 @@ async def probe(
     session_id: str = Query(..., min_length=8, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterProbeResponse:
     try:
         return await probe_raster(
             session_id, body.ref_id, body.points,
@@ -169,7 +169,7 @@ async def preview(
     session_id: str = Query(..., min_length=8, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterExpressionReceipt:
     try:
         return await validate_expression(
             session_id, body.ref_id, body.expression,
@@ -186,7 +186,7 @@ async def commit(
     session_id: str = Query(..., min_length=8, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterExpressionReceipt:
     try:
         return await commit_expression(
             session_id, body.ref_id, body.layer_id, body.expression,
@@ -280,7 +280,7 @@ async def export_map(
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
     user: dict = Depends(get_current_user_optional_with_version),
-):
+) -> RasterExportResponse:
     """冻结一次 MapSpec 修订 → 真实 PNG / 离线可读 SVG → 受权下载引用。"""
     from app.services.raster_authoring.delivery import persist_snapshot_artifact
 

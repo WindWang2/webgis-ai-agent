@@ -25,8 +25,8 @@ MAX_LEGEND_ENTRIES = 256
 DEFAULT_COLUMNS = 1
 
 
-def _legend_specs_of(mapspec: Dict[str, Any],
-                     component_id: str = "") -> List[Dict[str, Any]]:
+def _legend_specs_of(mapspec: Dict[str, object],
+                     component_id: str = "") -> List[Dict[str, object]]:
     """从 MapSpec 收集 canonical legend_spec（layer 面优先，layout.legend 兜底）。
 
     返回 ``[{layer_id, spec}]``；组件显式 ``options.layerId`` 时只取该层。
@@ -41,7 +41,7 @@ def _legend_specs_of(mapspec: Dict[str, Any],
                 if isinstance(opts.get("layerId"), str):
                     wanted_layer = opts["layerId"]
                 break
-    out: List[Dict[str, Any]] = []
+    out: List[Dict[str, object]] = []
     layers = mapspec.get("layers") if isinstance(mapspec, dict) else None
     if isinstance(layers, list):
         for layer in layers:
@@ -49,7 +49,7 @@ def _legend_specs_of(mapspec: Dict[str, Any],
                 continue
             if wanted_layer and layer.get("id") != wanted_layer:
                 continue
-            raw: Optional[Dict[str, Any]] = None
+            raw: Optional[Dict[str, object]] = None
             for key in ("legend_spec", "legendSpec"):
                 if isinstance(layer.get(key), dict) and layer.get(key):
                     raw = layer[key]
@@ -75,14 +75,14 @@ def _legend_specs_of(mapspec: Dict[str, Any],
     return out
 
 
-def _proportional_samples(spec: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _proportional_samples(spec: Optional[Dict[str, object]]) -> List[Dict[str, object]]:
     """只读抽取比例符号样本；G33 未声明则返回空，不伪造数据。"""
     if not isinstance(spec, dict):
         return []
     raw = spec.get("proportional_symbols")
     if not isinstance(raw, list):
         raw = spec.get("proportionalSymbols")
-    out: List[Dict[str, Any]] = []
+    out: List[Dict[str, object]] = []
     for item in (raw if isinstance(raw, list) else [])[:32]:
         if not isinstance(item, dict):
             continue
@@ -118,10 +118,10 @@ def _symbol_asset_doc(symbol_assets: Any, digest: Any):
     return doc
 
 
-def _swatch_of(binding: Dict[str, Any], symbol_assets: Any) -> Optional[Dict[str, Any]]:
+def _swatch_of(binding: Dict[str, object], symbol_assets: Any) -> Optional[Dict[str, object]]:
     """绑定块 → 图例 swatch 描述符（含预渲染 SVG 片段；doc 缺席仅描述符）。"""
     doc = _symbol_asset_doc(symbol_assets, binding.get("content_digest"))
-    desc: Dict[str, Any] = {
+    desc: Dict[str, object] = {
         "asset_id": str(binding.get("asset_id") or ""),
         "revision": binding.get("revision"),
         "content_digest": str(binding.get("content_digest") or ""),
@@ -135,8 +135,8 @@ def _swatch_of(binding: Dict[str, Any], symbol_assets: Any) -> Optional[Dict[str
     return desc
 
 
-def _swatch_for_entry_key(binding: Dict[str, Any], cb: Dict[str, Any],
-                          key: Any, symbol_assets: Any) -> Optional[Dict[str, Any]]:
+def _swatch_for_entry_key(binding: Dict[str, object], cb: Dict[str, object],
+                          key: Any, symbol_assets: Any) -> Optional[Dict[str, object]]:
     """类别条目 → 该类别的规则资产 swatch（未匹配走 other/主绑定）。"""
     for rule in cb.get("map") or []:
         if not isinstance(rule, dict):
@@ -156,10 +156,10 @@ def _swatch_for_entry_key(binding: Dict[str, Any], cb: Dict[str, Any],
     return _swatch_of(binding, symbol_assets)
 
 
-def read_legend_content(mapspec: Dict[str, Any],
+def read_legend_content(mapspec: Dict[str, object],
                         component_id: str = "",
                         group_by_layer: bool = False,
-                        symbol_assets: Any = None) -> Dict[str, Any]:
+                        symbol_assets: Any = None) -> Dict[str, object]:
     """返回完整图例内容（含 nodata / 范围外 / unit / notes / 比例样本）。
 
     条目来自 ``derive_legend_items`` 这一 canonical 单源；G34 不重算断点、
@@ -171,12 +171,12 @@ def read_legend_content(mapspec: Dict[str, Any],
     # 允许**多个** canonical（图例组件可聚合同一 MapSpec 的多层）：只保留第一份
     # 会让其余层的条目整块消失且仍报 complete（复审 P1）。canonical 层不再产生
     # 扁平条目，绘制器负责画完整矩阵；非 canonical 层照旧走扁平条目。
-    canonicals: List[Dict[str, Any]] = []
-    entries: List[Dict[str, Any]] = []
+    canonicals: List[Dict[str, object]] = []
+    entries: List[Dict[str, object]] = []
     titles: List[str] = []
     units: List[str] = []
     notes: List[str] = []
-    samples: List[Dict[str, Any]] = []
+    samples: List[Dict[str, object]] = []
     layer_ids: List[str] = []
     has_nodata = False
     kind = "categorical"
@@ -304,7 +304,7 @@ def read_legend_content(mapspec: Dict[str, Any],
     }
 
 
-def _row_height_pt(layout: Dict[str, Any], typography: Dict[str, Any],
+def _row_height_pt(layout: Dict[str, object], typography: Dict[str, object],
                    line_count: int = 1) -> float:
     size_pt = float(typography.get("size_pt") or 9.0) * 0.92
     line_pt = size_pt * float(typography.get("line_height") or 1.35)
@@ -315,12 +315,12 @@ def _row_height_pt(layout: Dict[str, Any], typography: Dict[str, Any],
 
 
 def layout_legend(
-    content: Dict[str, Any],
-    layout: Dict[str, Any],
-    frame_mm: Dict[str, Any],
-    typography: Dict[str, Any],
+    content: Dict[str, object],
+    layout: Dict[str, object],
+    frame_mm: Dict[str, object],
+    typography: Dict[str, object],
     dpi: Any,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """计算真实排版计划（单位 = SVG user unit；条目零 slice）。"""
 
     columns = max(1, min(4, int(layout.get("columns") or DEFAULT_COLUMNS)))
@@ -331,7 +331,7 @@ def layout_legend(
     frame_w = float(frame_mm.get("width") or 100.0)
     frame_h = float(frame_mm.get("height") or 20.0)
 
-    entries: List[Dict[str, Any]] = [
+    entries: List[Dict[str, object]] = [
         dict(entry) for entry in (content.get("entries") or []) if isinstance(entry, dict)
     ]
     if content.get("truncated"):
@@ -419,7 +419,7 @@ def layout_legend(
     samples = list(content.get("proportional_samples") or [])
     max_value = max((float(s["value"]) for s in samples), default=0.0)
     max_radius_mm = symbol_mm / 2.0
-    proportional: List[Dict[str, Any]] = []
+    proportional: List[Dict[str, object]] = []
     for s in samples:
         ratio = math.sqrt(s["value"] / max_value) if max_value > 0 else 0.0
         proportional.append({
@@ -433,7 +433,7 @@ def layout_legend(
     symbol_units = mm_to_canvas_units(symbol_mm, dpi)
     col_units = mm_to_canvas_units(col_w_mm, dpi)
 
-    def _box(start: int, count: int, box_index: int, height_mm: float) -> Dict[str, Any]:
+    def _box(start: int, count: int, box_index: int, height_mm: float) -> Dict[str, object]:
         return {
             "box_index": box_index,
             "entry_start": start,

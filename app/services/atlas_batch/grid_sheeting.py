@@ -13,9 +13,12 @@ rows×cols 图幅计划（每幅：id、投影范围、WGS84 范围、比例尺�
   原因码，绝不抛裸异常）——跨 180° 经线（``grid_crosses_antimeridian``）、
   经度跨度 ≥180°/投影奇点（``grid_extent_invalid``）、极区
   （``grid_polar_unsupported``）、图幅超预算
-  （``grid_too_many_sheets``，附建议比例尺）。
+  （``grid_too_many_sheets``，附建议比例尺）；多边形模式（ADR-0333）
+  追加 ``grid_polygon_invalid``（<3 顶点/越域/包络≠bbox/自交/零面积）与
+  ``grid_polygon_too_small``（裁剪后 0 格）。
 - **披露而非拒绝**：比例尺/页面导致单幅 ≥ 请求范围时退化为 1×1 并披露
-  ``grid_single_sheet``（诚实降级，不是错误）。
+  ``grid_single_sheet``（诚实降级，不是错误）；多边形裁剪的跨界格按
+  面积比阈值保留时披露 ``grid_cells_clipped``。
 - 计划源语义：本模块只产出**图幅几何**；成员页装配/编号/索引页插入
   100% 复用 ``publication_ir.plan_publication_pages``（PublicationIR 单一
   真相，ADR-0323）。
@@ -45,6 +48,14 @@ from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
 #: 覆盖判据（目标书口径：并集面积 ≥ 请求面积 × 0.999）。
 _COVERAGE_RATIO_MIN = 0.999
 
+#: 多边形裁剪保留阈值（ADR-0333）：跨边界格 ∩面积/格面积 ≥ 0.3 保留。
+_CLIP_KEEP_RATIO = 0.3
+#: 阈值边界保护（与 ``_grid_shape`` 的 ±1e-9 相对带同手法：ratio 恰在
+#: 0.3 附近时 GEOS 末位差异不翻转去留）。
+_CLIP_RATIO_EPS = 1e-9
+#: bbox == 多边形包络的契约容差（度）。
+_POLYGON_ENVELOPE_TOL_DEG = 1e-9
+
 #: 投影选择纬度分界（≥60° 用等积 —— UTM 六度带在高纬变形过大）。
 _UTM_LAT_LIMIT = 60.0
 #: 极区上界（|lat|>85 拒绝：UTM/aea 均不适用的分幅域）。
@@ -73,6 +84,20 @@ class GridSheetingRequest(BaseModel):
     """印刷边距（单侧毫米）；可用幅面 = 页面 − 2×margin。"""
     overlap_ratio: float = Field(default=0.05, ge=0.0, le=0.2)
     """相邻图幅重叠率（占单幅边长比例）。"""
+    polygon_wgs84: Optional[List[Tuple[float, float]]] = Field(
+        default=None, max_length=200)
+    """P3 v3 ADR-0333：可选分幅范围多边形（WGS84 顶点 (lon, lat)，3..200 点）。
+
+    在场时网格按多边形裁剪：格心在多边形内（含边界）保留；跨边界格按
+    投影面 ∩面积/格面积 ≥ 0.3 保留并披露 ``grid_cells_clipped``；其余剔除
+    （不入计划 —— 与 ``disable_cell`` 的「在册不出页」语义区分，这里是
+    「范围外无格」）。**bbox_wgs84 必须等于多边形包络**（容差 1e-9 度）：
+    bbox 继续驱动投影选择 / 网格铺铺 / 拒绝面（反经线/极区/跨度），
+    polygon 只收窄保留集 —— 既有管线零改动。跨 180° 经线不在能力域
+    （W≥E 包络被既有 ``grid_crosses_antimeridian`` 拒绝）。顶点帽 200 对齐
+    走廊 centerline（``BOUNDED_LIST_KEYS`` 体积纪律；键名不含
+    ``coordinates`` 等脱敏词表词，durable 参数忠实落库供 executor 重规划）。
+    """
 
     @model_validator(mode="after")
     def _usable_page(self) -> "GridSheetingRequest":
@@ -220,6 +245,68 @@ def _validate_extent(bbox: Tuple[float, float, float, float]) -> None:
             "分幅不在本能力域内")
 
 
+def _validate_polygon_envelope(
+    bbox: Tuple[float, float, float, float],
+    vertices: List[Tuple[float, float]],
+) -> None:
+    """多边形形状校验（typed ``grid_polygon_invalid``；投影面校验在调用方）。
+
+    判定顺序固定（词表单门，逐条给具体顶点证据）：顶点数 <3 → 坐标越域
+    → 包络 ≠ bbox（bbox 是投影选择/网格铺铺/拒绝面的驱动域，多边形只
+    收窄保留集 —— 不允许「bbox 大圈套多边形小圈」的双域漂移）。
+    """
+    if len(vertices) < 3:
+        raise MapSpecSchemaError(
+            "grid_polygon_invalid",
+            f"分幅范围多边形至少需要 3 个顶点（得到 {len(vertices)}）")
+    for lon, lat in vertices:
+        if not (-180.0 <= lon <= 180.0 and -90.0 <= lat <= 90.0):
+            raise MapSpecSchemaError(
+                "grid_polygon_invalid",
+                f"多边形顶点越域: ({lon}, {lat})（经度 ±180 / 纬度 ±90）")
+    tol = _POLYGON_ENVELOPE_TOL_DEG
+    env = (
+        min(v[0] for v in vertices), min(v[1] for v in vertices),
+        max(v[0] for v in vertices), max(v[1] for v in vertices))
+    if any(abs(a - b) > tol for a, b in zip(env, bbox)):
+        raise MapSpecSchemaError(
+            "grid_polygon_invalid",
+            f"bbox_wgs84 {bbox} 与多边形包络 {env} 不一致（容差 "
+            f"{tol:.0e}°）：bbox 必须等于多边形包络 —— bbox 驱动投影选择"
+            "与网格铺铺，多边形只收窄保留集")
+
+
+def _projected_polygon(
+    vertices: List[Tuple[float, float]], fwd: Any,
+) -> Any:
+    """WGS84 顶点 → 投影面 shapely Polygon（typed 校验；调用方现建现用）。
+
+    校验：自交（``is_valid`` 含 bowtie/环重叠）、零/退化面积（三点共线）、
+    投影坐标非有限（奇点守卫，与 bbox 4 角守卫同口径）。GEOS 布尔同构建
+    逐位确定（与走廊 ``LineString.is_simple`` 同先例）；不缓存（模块纪律）。
+    """
+    from shapely.geometry import Polygon
+
+    pts: List[Tuple[float, float]] = []
+    for lon, lat in vertices:
+        x, y = fwd.transform(float(lon), float(lat))
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise MapSpecSchemaError(
+                "grid_polygon_invalid",
+                f"顶点 ({lon}, {lat}) 在该投影下产生非有限坐标（投影奇点）")
+        pts.append((x, y))
+    poly = Polygon(pts)
+    if not poly.is_valid:
+        raise MapSpecSchemaError(
+            "grid_polygon_invalid",
+            "分幅范围多边形自交（bowtie/环重叠）：请简化或拆分顶点序列")
+    if poly.area <= 1e-9:
+        raise MapSpecSchemaError(
+            "grid_polygon_invalid",
+            "分幅范围多边形零面积（顶点共线或退化）：请检查顶点序列")
+    return poly
+
+
 def _sheet_extent_m(
     page_usable_m: Tuple[float, float], scale: int,
 ) -> Tuple[float, float]:
@@ -280,6 +367,26 @@ def _unwrap_lon(lon: float, ref_w: float) -> float:
     return ref_w + ((lon - ref_w + 180.0) % 360.0) - 180.0
 
 
+def _polygon_cell_verdict(
+    poly: Any, rect: Tuple[float, float, float, float],
+) -> int:
+    """多边形 × 格矩形去留判定（0=剔除 1=格心在内 2=跨界按阈值保留）。
+
+    全程投影面（格是投影轴对齐矩形；WGS84 测地面与矩形不同构且引入第二
+    套数值口径）。判定序：格心 ``covers``（含边界）→ 1；∩面积比 round 9
+    位后 ≥ 0.3−1e-9（GEOS 末位抖动不翻转去留）→ 2；否则 0。返回 int 而
+    非枚举：路径内联热循环，避免字符串比较（全计划毫秒级口径）。
+    """
+    from shapely.geometry import Point, box
+
+    xmin, ymin, xmax, ymax = rect
+    if poly.covers(Point((xmin + xmax) / 2.0, (ymin + ymax) / 2.0)):
+        return 1
+    inter = poly.intersection(box(xmin, ymin, xmax, ymax)).area
+    ratio = round(inter / max((xmax - xmin) * (ymax - ymin), 1e-12), 9)
+    return 2 if ratio >= _CLIP_KEEP_RATIO - _CLIP_RATIO_EPS else 0
+
+
 def plan_grid_sheets(
     request: GridSheetingRequest, *, max_sheets: int = MAX_ATLAS_PAGES,
 ) -> GridSheetingPlan:
@@ -292,15 +399,31 @@ def plan_grid_sheets(
 
     纯函数：同一请求恒产出同一计划（JSON 序列化逐字节相同）。拒绝码
     ``grid_crosses_antimeridian`` / ``grid_polar_unsupported`` /
-    ``grid_extent_invalid`` / ``grid_too_many_sheets``；退化披露
-    ``grid_single_sheet``。
+    ``grid_extent_invalid`` / ``grid_too_many_sheets``；多边形模式追加
+    ``grid_polygon_invalid``（形状/包络契约）/ ``grid_polygon_too_small``
+    （裁剪后 0 格）；退化披露 ``grid_single_sheet`` / ``grid_cells_clipped``
+    （ADR-0333：跨界格按阈值保留时披露）。
+
+    多边形模式（``polygon_wgs84`` 在场）：网格照常按 bbox 铺铺，逐格
+    判定去留（格心在内保留 / ∩面积比 ≥0.3 保留并计数 / 其余剔除），
+    邻接只指向在册格（被剔除格置 None），``coverage_ok`` 改判
+    「启用格并集 ∩ 多边形 ≥ 多边形面积 × 0.999」（投影面 shapely 布尔，
+    同机构建逐位确定；GEOS 派生浮点不进序列化输出 —— 去留与披露是
+    布尔/整数，``bounds_wgs84`` 仍出自既有 8 点采样管线）。
     """
     bbox = tuple(float(v) for v in request.bbox_wgs84)  # type: ignore[arg-type]
     _validate_extent(bbox)  # type: ignore[arg-type]
+    polygon: Optional[List[Tuple[float, float]]] = None
+    if request.polygon_wgs84 is not None:
+        polygon = [(float(lon), float(lat)) for lon, lat in request.polygon_wgs84]
+        _validate_polygon_envelope(bbox, polygon)  # type: ignore[arg-type]
 
     disclosures: List[str] = []
     proj4 = _projection_for(bbox, disclosures)  # type: ignore[arg-type]
     fwd, inv = _transformers(proj4)
+    poly_proj = None
+    if polygon is not None:
+        poly_proj = _projected_polygon(polygon, fwd)
 
     w, s, e, n = bbox
     corners = [(w, s), (e, s), (e, n), (w, n)]
@@ -322,7 +445,7 @@ def plan_grid_sheets(
     rows, cols = _grid_shape((ext_w, ext_h), (sheet_w, sheet_h), request.overlap_ratio)
 
     cap = max(1, min(int(max_sheets), MAX_ATLAS_PAGES))
-    if rows * cols > cap:
+    if poly_proj is None and rows * cols > cap:
         factor = int(math.ceil(math.sqrt((rows * cols) / cap)))
         suggested = request.target_scale * factor
         raise MapSpecSchemaError(
@@ -330,6 +453,8 @@ def plan_grid_sheets(
             f"网格 {rows}×{cols}={rows * cols} 幅超成员页预算 {cap}"
             f"（上限 {MAX_ATLAS_PAGES}）；截断会破坏并集覆盖，不予分幅 —— "
             f"建议比例尺 ≥ 1:{suggested}（当前 1:{request.target_scale}）")
+    # 多边形模式的预算帽在**裁剪后**按保留格数复判（裁剪前 rows×cols 超
+    # 帽不必然超页：polygon 可能剔除大半格；裁剪后保留数才是成员页真值）。
     if rows == 1 and cols == 1:
         disclosures.append("grid_single_sheet")
 
@@ -343,12 +468,22 @@ def plan_grid_sheets(
     y0 = (ymin + ymax) / 2.0 - total_h / 2.0
 
     sheets: List[GridSheet] = []
+    clipped_cells = 0
+    kept_rects: List[Tuple[float, float, float, float]] = []
     for row in range(rows):
         for col in range(cols):
             sxmin = x0 + col * step_x
             symin = y0 + (rows - 1 - row) * step_y  # row 0 = 最北行
             sxmax = sxmin + sheet_w
             symax = symin + sheet_h
+            if poly_proj is not None:
+                verdict = _polygon_cell_verdict(
+                    poly_proj, (sxmin, symin, sxmax, symax))
+                if verdict == 0:
+                    continue  # 范围外无格（非 disabled —— 不在计划内）
+                if verdict == 2:
+                    clipped_cells += 1
+                kept_rects.append((sxmin, symin, sxmax, symax))
             lons: List[float] = []
             lats: List[float] = []
             for tx in _SAMPLE_TS:
@@ -372,9 +507,51 @@ def plan_grid_sheets(
             )
             sheets.append(sheet)
 
-    coverage_ok = (total_w * total_h) >= (ext_w * ext_h) * _COVERAGE_RATIO_MIN \
-        and x0 <= xmin + 1e-6 and y0 <= ymin + 1e-6 \
-        and x0 + total_w >= xmax - 1e-6 and y0 + total_h >= ymax - 1e-6
+    if poly_proj is not None:
+        if not sheets:
+            raise MapSpecSchemaError(
+                "grid_polygon_too_small",
+                f"多边形范围裁剪后 0 格（格心全在多边形外且跨界格 ∩面积比 "
+                f"< {_CLIP_KEEP_RATIO}）：范围过小或与网格错位，"
+                "请扩大多边形或减小比例尺分母")
+        if len(sheets) > cap:
+            factor = int(math.ceil(math.sqrt(len(sheets) / cap)))
+            suggested = request.target_scale * factor
+            raise MapSpecSchemaError(
+                "grid_too_many_sheets",
+                f"多边形裁剪后保留 {len(sheets)} 幅仍超成员页预算 {cap}"
+                f"（上限 {MAX_ATLAS_PAGES}）；截断会破坏多边形覆盖，"
+                f"不予分幅 —— 建议比例尺 ≥ 1:{suggested}"
+                f"（当前 1:{request.target_scale}）")
+        # 邻接只指向在册格：被剔除方向的 id 置 None（诚实邻接 —— 纸面
+        # 标注 N:<id> 不指向不存在的图幅；在册格的 id 与 expected_neighbors
+        # 同一词表，bbox 全格模式不进本分支、输出字节不变）。
+        kept_keys = {(s.row, s.col) for s in sheets}
+        _dir_deltas = (("n", -1, 0), ("s", 1, 0), ("e", 0, 1), ("w", 0, -1))
+        sheets = [
+            s.model_copy(update={"neighbors": {
+                d: (_sheet_id(s.row + dr, s.col + dc)
+                    if (s.row + dr, s.col + dc) in kept_keys else None)
+                for d, dr, dc in _dir_deltas
+            }})
+            for s in sheets
+        ]
+        if clipped_cells:
+            disclosures.append("grid_cells_clipped")
+
+    if poly_proj is not None:
+        # 多边形模式覆盖判据（构造期）：启用格并集 ∩ 多边形 ≥ 多边形
+        # 面积 × 0.999（QA 门 6 经 union_covers_request 同口径复算）。
+        from shapely.geometry import box as _shp_box
+        from shapely.ops import unary_union as _shp_union
+
+        _cells = _shp_union([_shp_box(*r) for r in kept_rects])
+        ratio = round(_cells.intersection(poly_proj).area / poly_proj.area, 9)
+        coverage_ok = bool(ratio >= _COVERAGE_RATIO_MIN - _CLIP_RATIO_EPS)
+    else:
+        coverage_ok = (total_w * total_h) >= (ext_w * ext_h) * _COVERAGE_RATIO_MIN \
+            and x0 <= xmin + 1e-6 and y0 <= ymin + 1e-6 \
+            and x0 + total_w >= xmax - 1e-6 and y0 + total_h >= ymax - 1e-6
 
     return GridSheetingPlan(
         projection=proj4,
@@ -391,23 +568,43 @@ def plan_grid_sheets(
 def union_covers_request(plan: GridSheetingPlan) -> bool:
     """图幅并集覆盖校验（QA 第 6 门复算入口）。
 
-    投影面：sheets 的 projected_bounds min/max ⊇ 请求 bbox 4 角的投影
-    extent；WGS84 面：sheets 的 bounds min/max ⊇ 请求 bbox（反投影 bbox
-    过覆盖使该判据保守成立 —— 报告的是「至少覆盖」，符合门语义）。
-    **禁用格过滤**（ADR-0330）：disabled 格不参与包络 —— 这是**包络级
-    保守判据**：≥2×≥2 网格禁用任意单格（含角/边格）包络均不变 → 覆盖
-    判据通过、真实洞由 ``disabled`` 标志 + QA ``disabled_sheet_count``
-    如实披露（索引页灰显）；仅当整条边行/列禁用使包络收缩时判据才
-    fail-closed 打回。禁用洞的逐格级覆盖复核不在本函数语义内（保守披露
-    而非假绿 —— 洞的区域确实不出页，成员页集合与计划一致由门 6 另证）。
-    空 sheets（防御：``plan_grid_sheets`` 不可达，rows/cols ≥1）→ False
-    —— 覆盖判据 fail-closed，绝不抛裸异常炸 QA。
+    **多边形模式**（``request.polygon_wgs84`` 在场，ADR-0333）：投影面
+    单门 —— 启用格并集 ∩ 多边形 ≥ 多边形面积 × 0.999（``_COVERAGE_RATIO_MIN``
+    复用；构造期 ``coverage_ok`` 同口径 —— 计划输出与 QA 复算不各说各话）。
+    bbox 包络双门在多边形模式下**替换而非叠加**：凹多边形的 bbox 角点
+    必然伸出格并集，包络判据会误杀合法计划；与计划构造同款 shapely
+    投影面布尔（同机构建逐位确定）。空 sheets / 空交 → False（fail-closed）。
+
+    **bbox 模式**（缺省，语义不变）：sheets 的 projected_bounds min/max
+    ⊇ 请求 bbox 4 角的投影 extent；WGS84 面：sheets 的 bounds min/max ⊇
+    请求 bbox（反投影 bbox 过覆盖使该判据保守成立 —— 报告的是「至少
+    覆盖」，符合门语义）。**禁用格过滤**（ADR-0330）：disabled 格不参与
+    包络 —— 这是**包络级保守判据**：≥2×≥2 网格禁用任意单格（含角/边格）
+    包络均不变 → 覆盖判据通过、真实洞由 ``disabled`` 标志 + QA
+    ``disabled_sheet_count`` 如实披露（索引页灰显）；仅当整条边行/列禁用
+    使包络收缩时判据才 fail-closed 打回。禁用洞的逐格级覆盖复核不在本
+    函数语义内（保守披露而非假绿 —— 洞的区域确实不出页，成员页集合与
+    计划一致由门 6 另证）。空 sheets（防御：``plan_grid_sheets`` 不可达，
+    rows/cols ≥1）→ False —— 覆盖判据 fail-closed，绝不抛裸异常炸 QA。
     """
     enabled = [s for s in plan.sheets if not s.disabled]
     if not enabled:
         return False
-    req = plan.request.bbox_wgs84
     fwd, _ = _transformers(plan.projection)
+    polygon = getattr(plan.request, "polygon_wgs84", None)
+    if polygon:
+        from shapely.geometry import Polygon as _shp_polygon
+        from shapely.geometry import box as _shp_box
+        from shapely.ops import unary_union as _shp_union
+
+        pts = [fwd.transform(float(lon), float(lat)) for lon, lat in polygon]
+        poly = _shp_polygon(pts)
+        if poly.area <= 0:
+            return False
+        cells = _shp_union([_shp_box(*s.projected_bounds) for s in enabled])
+        ratio = round(cells.intersection(poly).area / poly.area, 9)
+        return bool(ratio >= _COVERAGE_RATIO_MIN - _CLIP_RATIO_EPS)
+    req = plan.request.bbox_wgs84
     corners = [(req[0], req[1]), (req[2], req[1]), (req[2], req[3]), (req[0], req[3])]
     px = [fwd.transform(lon, lat)[0] for lon, lat in corners]
     py = [fwd.transform(lon, lat)[1] for lon, lat in corners]

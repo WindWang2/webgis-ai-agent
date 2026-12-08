@@ -14,7 +14,8 @@ atlas_batch.grid_sheeting.GridSheet`，row=0、col=里程序号、邻接=前后�
 - **typed 拒绝**：沿 ``MapSpecSchemaError``（原因码即披露词表）——
   ``corridor_invalid_line``（点数 <2 / 坐标越域 / 零长 / 自交）、
   ``corridor_too_short``（测地长 < 走廊宽：退化非走廊）、
-  ``corridor_width_exceeds_page``（横向幅面 < 走廊宽：带状不可承载）、
+  ``corridor_width_exceeds_page``（ADR-0333 起仅排数超 ``MAX_ATLAS_PAGES``
+  时；宽度超单幅横向幅面不再拒绝 —— 排成多排带，见下）、
   ``corridor_too_many_sheets``（超成员页预算，附建议比例尺）。
 - **测地里程（ADR-0330 D-走廊）**：长度/插值/方位角全部经
   ``pyproj.Geod(ellps="WGS84")``（仓库既有科学口径：距离/方位为 WGS84
@@ -23,22 +24,29 @@ atlas_batch.grid_sheeting.GridSheet`，row=0、col=里程序号、邻接=前后�
 - **计划源语义**：本模块只产出**图幅几何**；成员页装配/编号/索引页插入
   100% 复用 ``publication_ir.plan_publication_pages``（单一真相）。
 
-算法（详见 ADR-0330）：
+算法（详见 ADR-0330 / ADR-0333）：
 
 1. 中心线合法性：点数 ≥2、坐标值域、shapely ``LineString.is_simple``
    （自交拒绝）、测地总长 >0。
 2. 投影：中心线包络中心 → UTM 带（与网格 ``_projection_for`` 同口径）。
-3. 单幅沿线实地长 = 可用页宽 × 比例尺分母；横向幅面 = 可用页高 × 分母
-   （必须 ≥ 走廊宽，否则 typed 拒绝）；步距 = 幅长 × (1−重叠率)；
-   n = ceil((L−幅长)/步距)+1（L ≤ 幅长 → 1）；**起点锚定**（里程 0 起
-   铺 —— 走廊图幅编号=里程桩惯例，非网格的中心对称）。
-4. 图幅矩形（投影面）：沿线插值点（段行走 + ``Geod.fwd``）起止里程 →
+3. 单幅沿线实地长 = 可用页宽 × 比例尺分母；横向幅面 = 可用页高 × 分母；
+   步距 = 幅长 × (1−重叠率)；n = ceil((L−幅长)/步距)+1（L ≤ 幅长 → 1）；
+   **起点锚定**（里程 0 起铺 —— 走廊图幅编号=里程桩惯例，非网格的中心
+   对称）。
+4. **多排带（ADR-0333）**：走廊宽 > 横向幅面时排成 ``n_rows =
+   ceil(width/across)`` 排 —— 每排独立图幅序列（id ``S-<排>-<排内序
+   3 位>``），排间零重叠相贴、中心对称展开（排 1 = +v 最大正偏移侧，
+   v = 轴线右手侧法向），**全部排共享同一里程锚点**（同 seq 同里程、
+   bearing 一致）；排间邻接 = 同 seq 相邻排。预算按 排×每排 幅数复判。
+5. 图幅矩形（投影面）：沿线插值点（段行走 + ``Geod.fwd``）起止里程 →
    投影轴线向量 u；横向 v = u 旋转 90°；矩形 = 中点 ± (幅长/2)u ±
-   (横向幅面/2)v；WGS84 bbox = 8 点采样反投影（角点即极值 —— lat/lon
-   是投影坐标的线性函数，rotated 矩形极值恒在角点）。
-5. ``bearing_deg`` = 该幅中心里程所在段的 AZ12 前向方位角（round 0.1°）；
-   id = ``S-001…``（里程序号）；邻接 = 前后幅（``expected_neighbors(0,
-   i, 1, n)`` 现成语义，QA 门 6 查表复用）。
+   (横向幅面/2)v（多排加排偏移 off_v·v）；WGS84 bbox = 8 点采样反投影
+   （角点即极值 —— lat/lon 是投影坐标的线性函数，rotated 矩形极值恒在
+   角点）。
+6. ``bearing_deg`` = 该幅中心里程所在段的 AZ12 前向方位角（round 0.1°）；
+   单排 id = ``S-001…``（里程序号）；邻接 = 前后幅（``expected_neighbors(
+   0, i, 1, n)`` 现成语义，QA 门 6 查表复用）；多排 e/w=排内前后、
+   n/s=同里程相邻排。
 """
 from __future__ import annotations
 
@@ -100,7 +108,12 @@ class CorridorSheetingRequest(BaseModel):
 
 
 class CorridorSheetingPlan(BaseModel):
-    """走廊分幅计划（与 :class:`GridSheetingPlan` 鸭子类型同构；确定性）。"""
+    """走廊分幅计划（与 :class:`GridSheetingPlan` 鸭子类型同构；确定性）。
+
+    P3 v3 ADR-0333：走廊宽 > 单幅横向幅面时自动排成**多排带**（``rows``
+    = 排数；每排同里程锚点独立 S 序列；排间零重叠相贴、中心对称展开）。
+    单排计划 ``rows=1``、id 词表 ``S-001``（既有输出逐字节不变）。
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -108,9 +121,10 @@ class CorridorSheetingPlan(BaseModel):
     """计划形态显式标记（review P3-5；分派语义见 GridSheetingPlan）。"""
 
     projection: str
-    rows: int = Field(ge=1, le=1)
-    """恒 1（带状单排；格位 col = 里程序号）。"""
+    rows: int = Field(ge=1, le=MAX_ATLAS_PAGES)
+    """排数（ADR-0333 多排带；单排恒 1 —— 既有窄走廊零变化）。"""
     cols: int = Field(ge=1, le=MAX_ATLAS_PAGES)
+    """每排图幅数（多排带各排共享同一里程锚点序列 → 恒等长）。"""
     scale: int
     sheets: List[GridSheet] = Field(max_length=MAX_ATLAS_PAGES)
     coverage_ok: bool
@@ -220,8 +234,15 @@ def _sheet_rectangle(
     p_end_proj: Tuple[float, float],
     sheet_len_m: float,
     across_m: float,
+    off_v: float = 0.0,
 ) -> Tuple[Tuple[float, float, float, float], Tuple[float, float]]:
-    """投影面轴线 → 旋转矩形（角点 4 + 包络 bbox + 中心点）。"""
+    """投影面轴线 → 旋转矩形（角点 4 + 包络 bbox + 中心点）。
+
+    ``off_v``：沿法向 v 的排偏移（ADR-0333 多排带；缺省 0 = 单排原路径
+    字节不变）。排 1 = +v 最大正偏移侧（v = 轴线右手侧法向；东西向线即
+    北侧 —— docstring 固定声明，确定性不依赖地理北）。排间零重叠相贴：
+    相邻排 |Δoff| = across → 边界精确相贴。
+    """
     sx, sy = p_start_proj
     ex, ey = p_end_proj
     seg = math.hypot(ex - sx, ey - sy)
@@ -232,7 +253,7 @@ def _sheet_rectangle(
     vx, vy = -uy, ux  # 轴线右手侧法向
     hl = sheet_len_m / 2.0
     hw = across_m / 2.0
-    cx, cy = (sx + ex) / 2.0, (sy + ey) / 2.0
+    cx, cy = (sx + ex) / 2.0 + off_v * vx, (sy + ey) / 2.0 + off_v * vy
     corners = [
         (cx - hl * ux - hw * vx, cy - hl * uy - hw * vy),
         (cx + hl * ux - hw * vx, cy + hl * uy - hw * vy),
@@ -251,6 +272,25 @@ def _corridor_neighbors(index: int, total: int) -> Dict[str, Optional[str]]:
         "s": None,
         "e": f"S-{index + 2:03d}" if index + 1 < total else None,
         "w": f"S-{index:03d}" if index > 0 else None,
+    }
+
+
+def _band_sheet_id(row_1b: int, seq_1b: int) -> str:
+    """多排带图幅 id 词表：``S-<排>-<排内序 3 位>``（排 1 起、seq 3 位）。"""
+    return f"S-{row_1b}-{seq_1b:03d}"
+
+
+def _band_neighbors(
+    row_1b: int, seq_1b: int, n_rows: int, n_seq: int,
+) -> Dict[str, Optional[str]]:
+    """多排带邻接：e/w = 同排前后（seq ±1）；n/s = 同里程相邻排（同 seq、
+    排 ±1，排不存在 → None —— ragged 不适用：各排共享里程锚点恒等长，
+    但词表仍只指向**在册** id，绝不捏造）。"""
+    return {
+        "n": _band_sheet_id(row_1b - 1, seq_1b) if row_1b > 1 else None,
+        "s": _band_sheet_id(row_1b + 1, seq_1b) if row_1b < n_rows else None,
+        "e": _band_sheet_id(row_1b, seq_1b + 1) if seq_1b < n_seq else None,
+        "w": _band_sheet_id(row_1b, seq_1b - 1) if seq_1b > 1 else None,
     }
 
 
@@ -295,11 +335,17 @@ def plan_corridor_sheets(
     usable_h_m = (request.page_height_mm - 2 * request.margin_mm) / 1000.0
     sheet_len_m = usable_w_m * request.target_scale
     across_m = usable_h_m * request.target_scale
-    if across_m + 1e-6 < request.width_m:
+    # ADR-0333 多排带：宽度超单幅横向幅面 → 排成多排（每排独立 S 序列、
+    # 排间零重叠相贴、中心对称展开），取代既有 ``corridor_width_exceeds_page``
+    # typed 拒绝（旧词表场景现在是合法输入 —— 排数 = ceil(width/across)）。
+    n_rows = 1
+    if request.width_m > across_m * (1.0 + _EPS):
+        n_rows = int(math.ceil(request.width_m / across_m - _EPS))
+    if n_rows > MAX_ATLAS_PAGES:
         raise MapSpecSchemaError(
             "corridor_width_exceeds_page",
-            f"横向幅面 {across_m:.1f} m < 走廊宽 {request.width_m:.1f} m："
-            "当前页面/比例尺无法承载走廊带宽 —— 减小比例尺分母或加大页高")
+            f"走廊宽 {request.width_m:.1f} m 需 {n_rows} 排（排数超上限 "
+            f"{MAX_ATLAS_PAGES}）：减小比例尺分母或加大页高")
 
     if total_m <= sheet_len_m * (1.0 + _EPS):
         n = 1
@@ -307,61 +353,79 @@ def plan_corridor_sheets(
         step = sheet_len_m * (1.0 - request.overlap_ratio)
         n = int(math.ceil((total_m - sheet_len_m) / step - _EPS)) + 1
     cap = max(1, min(int(max_sheets), MAX_ATLAS_PAGES))
-    if n > cap:
-        factor = int(math.ceil(math.sqrt(n / cap)))
+    if n_rows * n > cap:
+        factor = int(math.ceil(math.sqrt(n_rows * n / cap)))
         suggested = request.target_scale * factor
         raise MapSpecSchemaError(
             "corridor_too_many_sheets",
-            f"走廊 {n} 幅超成员页预算 {cap}（上限 {MAX_ATLAS_PAGES}）；"
-            "截断会破坏沿线覆盖，不予分幅 —— "
-            f"建议比例尺 ≥ 1:{suggested}（当前 1:{request.target_scale}）")
-    if n == 1:
+            f"走廊 {n_rows} 排 × 每排 {n} 幅 = {n_rows * n} 幅超成员页预算 "
+            f"{cap}（上限 {MAX_ATLAS_PAGES}）；截断会破坏沿线覆盖，不予分幅"
+            f" —— 建议比例尺 ≥ 1:{suggested}（当前 1:{request.target_scale}）")
+    if n == 1 and n_rows == 1:
         disclosures.append("corridor_single_sheet")
+    if n_rows > 1:
+        disclosures.append("corridor_multi_row")
 
     step = sheet_len_m * (1.0 - request.overlap_ratio) if n > 1 else 0.0
     ref_w = request.bbox_wgs84[0]
     sheets: List[GridSheet] = []
-    for i in range(n):
-        m_start = i * step
-        m_end = min(m_start + sheet_len_m, max(total_m, m_start + sheet_len_m))
-        lon_s, lat_s = _point_at_mileage(
-            geod, coords, seg_lengths, seg_azimuths, m_start)
-        lon_e, lat_e = _point_at_mileage(
-            geod, coords, seg_lengths, seg_azimuths,
-            min(m_end, total_m) if n > 1 else total_m)
-        ps = fwd_t.transform(lon_s, lat_s)
-        pe = fwd_t.transform(lon_e, lat_e)
-        envelope, _mid = _sheet_rectangle(fwd_t, ps, pe, sheet_len_m, across_m)
-        xmin, ymin, xmax, ymax = envelope
-        # WGS84 bbox：矩形 4 角 + 4 边中点反投影（rotated 矩形极值恒在
-        # 角点；8 点与网格同款采样集，含轴线起止中点 → 中心线端点在 hull 内）
-        lons: List[float] = []
-        lats: List[float] = []
-        rect_pts = _rect_sample_points(envelope)
-        for px, py in rect_pts:
-            lon, lat = inv_t.transform(px, py)
-            lons.append(_unwrap_lon(lon, ref_w))
-            lats.append(lat)
-        sheet = GridSheet(
-            sheet_id=f"S-{i + 1:03d}",
-            row=0,
-            col=i,
-            projected_bounds=(
-                _rz(xmin, 3), _rz(ymin, 3), _rz(xmax, 3), _rz(ymax, 3)),
-            bounds_wgs84=(
-                _rz(min(lons), 9), _rz(min(lats), 9),
-                _rz(max(lons), 9), _rz(max(lats), 9)),
-            scale=request.target_scale,
-            neighbors=_corridor_neighbors(i, n),
-            bearing_deg=_azimuth_at_mileage(
-                seg_lengths, seg_azimuths, (m_start + m_end) / 2.0),
-        )
-        sheets.append(sheet)
+    for row_1b in range(1, n_rows + 1):
+        # 排 1 = +v 最大正偏移侧（_sheet_rectangle docstring 固定声明）；
+        # 排间零重叠相贴：|Δoff| = across → 边界精确相贴。
+        off_v = ((n_rows + 1) / 2.0 - row_1b) * across_m
+        for i in range(n):
+            m_start = i * step
+            m_end = min(m_start + sheet_len_m, max(total_m, m_start + sheet_len_m))
+            lon_s, lat_s = _point_at_mileage(
+                geod, coords, seg_lengths, seg_azimuths, m_start)
+            lon_e, lat_e = _point_at_mileage(
+                geod, coords, seg_lengths, seg_azimuths,
+                min(m_end, total_m) if n > 1 else total_m)
+            ps = fwd_t.transform(lon_s, lat_s)
+            pe = fwd_t.transform(lon_e, lat_e)
+            envelope, _mid = _sheet_rectangle(
+                fwd_t, ps, pe, sheet_len_m, across_m,
+                off_v=off_v if n_rows > 1 else 0.0)
+            xmin, ymin, xmax, ymax = envelope
+            # WGS84 bbox：矩形 4 角 + 4 边中点反投影（rotated 矩形极值恒在
+            # 角点；8 点与网格同款采样集，含轴线起止中点 → 中心线端点在 hull 内）
+            lons: List[float] = []
+            lats: List[float] = []
+            rect_pts = _rect_sample_points(envelope)
+            for px, py in rect_pts:
+                lon, lat = inv_t.transform(px, py)
+                lons.append(_unwrap_lon(lon, ref_w))
+                lats.append(lat)
+            if n_rows == 1:
+                sheet_id = f"S-{i + 1:03d}"
+                neighbors = _corridor_neighbors(i, n)
+                row_idx, col_idx = 0, i
+            else:
+                sheet_id = _band_sheet_id(row_1b, i + 1)
+                neighbors = _band_neighbors(row_1b, i + 1, n_rows, n)
+                row_idx, col_idx = row_1b - 1, i
+            sheet = GridSheet(
+                sheet_id=sheet_id,
+                row=row_idx,
+                col=col_idx,
+                projected_bounds=(
+                    _rz(xmin, 3), _rz(ymin, 3), _rz(xmax, 3), _rz(ymax, 3)),
+                bounds_wgs84=(
+                    _rz(min(lons), 9), _rz(min(lats), 9),
+                    _rz(max(lons), 9), _rz(max(lats), 9)),
+                scale=request.target_scale,
+                neighbors=neighbors,
+                bearing_deg=_azimuth_at_mileage(
+                    seg_lengths, seg_azimuths, (m_start + m_end) / 2.0),
+            )
+            sheets.append(sheet)
 
-    coverage_ok = _corridor_coverage_ok(request, sheets)
+    coverage_ok = _corridor_coverage_ok(
+        request, sheets, fwd_t=fwd_t, inv_t=inv_t, n_rows=n_rows,
+        across_m=across_m)
     return CorridorSheetingPlan(
         projection=proj4,
-        rows=1,
+        rows=n_rows,
         cols=n,
         scale=request.target_scale,
         sheets=sheets,
@@ -386,12 +450,23 @@ def _rect_sample_points(
 
 
 def _corridor_coverage_ok(
-    request: CorridorSheetingRequest, sheets: List[GridSheet],
+    request: CorridorSheetingRequest,
+    sheets: List[GridSheet],
+    *,
+    fwd_t: Any = None,
+    inv_t: Any = None,
+    n_rows: int = 1,
+    across_m: float = 0.0,
 ) -> bool:
     """沿线覆盖判据（中心线 1/4 幅长采样 ∈ 图幅 WGS84 bbox 并集）。
 
     投影面矩形构造保证沿线连续覆盖；此处采样复核是「至少覆盖」的保守
     证据（QA 门 6 ``union_covers_request`` 另做包络复算，双面 fail-closed）。
+
+    ADR-0333 多排带追加横向边缘采样（``n_rows > 1`` 时）：每个里程采样
+    点沿该处轴线法向 v 平移 ±外排轴偏移（(n_rows−1)/2×across，即最外排
+    的轴线 —— 构造保证在其矩形 v 域中心），must ∈ 某幅 bbox —— 抓排偏移
+    /排数错误。单排不进该分支（采样面与既有输出语义一致）。
     """
     if not sheets:
         return False
@@ -406,15 +481,38 @@ def _corridor_coverage_ok(
     boxes = [s.bounds_wgs84 for s in sheets if not s.disabled]
     if not boxes:
         return False
+
+    def _inside(lon: float, lat: float) -> bool:
+        return any(
+            b[0] - 1e-6 <= lon <= b[2] + 1e-6 and b[1] - 1e-6 <= lat <= b[3] + 1e-6
+            for b in boxes)
+
     for k in range(n_samples):
         mileage = total_m * k / (n_samples - 1)
         lon, lat = _point_at_mileage(
             geod, coords, seg_lengths, seg_azimuths, mileage)
-        inside = any(
-            b[0] - 1e-6 <= lon <= b[2] + 1e-6 and b[1] - 1e-6 <= lat <= b[3] + 1e-6
-            for b in boxes)
-        if not inside:
+        if not _inside(lon, lat):
             return False
+        if n_rows > 1 and fwd_t is not None and inv_t is not None:
+            # 横向边缘采样：该里程轴线在投影面的单位向量 u → 法向 v；
+            # 外排轴偏移 = (n_rows−1)/2 × across（v 域中心，构造保证在册）。
+            px, py = fwd_t.transform(lon, lat)
+            d_m = min(max(mileage - 1.0, 0.0), total_m)
+            if abs(mileage - d_m) <= 1e-9 and mileage + 1.0 <= total_m:
+                d_m = min(mileage + 1.0, total_m)
+            dx, dy = _point_at_mileage(
+                geod, coords, seg_lengths, seg_azimuths, d_m)
+            qx, qy = fwd_t.transform(dx, dy)
+            seg = math.hypot(qx - px, qy - py)
+            if seg <= _EPS:
+                continue  # 投影退化段（构面已 typed 拒绝；此处防御跳过）
+            ux, uy = (qx - px) / seg, (qy - py) / seg
+            off = (n_rows - 1) / 2.0 * across_m
+            for sgn in (1.0, -1.0):
+                ex, ey = px + sgn * off * (-uy), py + sgn * off * ux
+                elon, elat = inv_t.transform(ex, ey)
+                if not _inside(elon, elat):
+                    return False
     return True
 
 

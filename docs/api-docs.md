@@ -1054,6 +1054,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/atlas/jobs/preview-grid` | Preview Atlas Grid | AtlasGridPreviewResponse |
 | `POST` | `/api/v1/atlas/jobs/preview-corridor` | Preview Atlas Corridor | AtlasGridPreviewResponse |
 | `POST` | `/api/v1/atlas/jobs/{job_id}/index-map` | Export Atlas Index Map | AtlasIndexMapResponse |
+| `POST` | `/api/v1/atlas/jobs/preflight` | Preflight Atlas Export Job | AtlasPreflightResponse |
 | `GET` | `/api/v1/atlas/jobs/{job_id}` | Get Atlas Export Job | AtlasJobDetailResponse |
 
 ### 批量生产
@@ -1259,7 +1260,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/revisions/{revision_id}` | Get Workflow Revision | WorkflowRevisionResponse |
 | `GET` | `/api/v1/projects/{project_id}/runs/{run_id}` | Get Run Detail | WorkflowRunResponse |
 | `POST` | `/api/v1/projects/{project_id}/runs/{run_id}/replay` | Replay Run | WorkflowRunResponse |
-| `POST` | `/api/v1/projects/{project_id}/runs/{run_id}/resume` | Resume Run | WorkflowRunResponse |
 | `POST` | `/api/v1/projects/{project_id}/runs/{run_id}/rerun` | Rerun From Step | WorkflowRunResponse |
 | `POST` | `/api/v1/projects/{project_id}/runs/{run_id}/promote-artifacts` | Promote Run Artifacts Endpoint | PromoteArtifactsResponse |
 | `GET` | `/api/v1/projects/{project_id}/map-products` | List Map Products | Page_MapProductVersionSummary_ |
@@ -1291,6 +1291,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/workspace/snapshots/{snapshot_id}/clone` | Clone Workspace Snapshot | WorkspaceSnapshotCloneResponse |
 | `GET` | `/api/v1/projects/{project_id}/workspace` | Describe Workspace | WorkspaceDescribeResponse |
 | `GET` | `/api/v1/projects/{project_id}/usage-summary` | 项目级用量汇总（按会话/模型/调用方） | ProjectUsageSummaryResponse |
+| `POST` | `/api/v1/projects/{project_id}/runs/{run_id}/resume` | Resume Run | WorkflowRunResponse |
 
 ### Workflow Templates
 
@@ -1883,6 +1884,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：931（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：932（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

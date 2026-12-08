@@ -48,6 +48,7 @@ from app.services.atlas_batch.planner import (
 from app.services.atlas_batch.qa import (
     verify_atlas_pages,
     verify_index_page,
+    verify_label_overrides,
     verify_pdf_page_count,
     verify_sheet_grid,
 )
@@ -316,6 +317,20 @@ def execute_atlas_job(
     try:
         _progress(3, "加载权威 MapSpec")
         document, mapspec_revision = _load_committed_document(spec)
+        _progress(5, "出版预检")
+        # P3 v3 第 8 门：preflight_passed（渲染前重跑同一 run_preflight；
+        # 失败 = typed 拒绝，checks 投影进错误详情 —— 不带病渲染）。
+        from app.services.atlas_batch.preflight import run_preflight
+
+        preflight = run_preflight(spec, document)
+        if not preflight.ok:
+            raise AtlasJobError(
+                "atlas_preflight_failed",
+                "出版预检未通过（"
+                + "; ".join(
+                    f"{c.id}: {c.detail}" for c in preflight.checks
+                    if c.status == "failed")[:180]
+                + "）—— 请按预检结论修正后重新提交")
         _progress(6, "规划图册页面")
         plan = plan_atlas_binding(spec, document)
 
@@ -329,6 +344,22 @@ def execute_atlas_job(
         total = len(pages)
         cache_hits = 0
         compiled_count = 0
+
+        # ADR-0333 多排带：页编译「排 r/n」标注（仅多排走廊注入；单排/
+        # 网格 None —— 既有输出字节不变）。
+        _band_total = int(getattr(plan.grid, "rows", 1) or 1) \
+            if (plan.grid is not None
+                and getattr(plan.grid, "plan_kind", "grid") == "corridor") else 0
+
+        def _band_label_of(binding_row: Any) -> Optional[str]:
+            if _band_total and _band_total > 1 and binding_row is not None:
+                try:
+                    r = int(binding_row) + 1
+                    if 1 <= r <= _band_total:
+                        return f"排 {r}/{_band_total}"
+                except (TypeError, ValueError):
+                    return None
+            return None
 
         # P2 ADR-0323：网格模式 → 索引页网格示意输入（rows×cols + 图幅
         # 页码/范围；成员页图幅整饰走 binding.grid_sheet 逐页传入）。
@@ -385,6 +416,10 @@ def execute_atlas_job(
                         atlas_title=spec.atlas.atlas_title,
                         grid_sheet=binding.grid_sheet,
                         grid_index=grid_index,
+                        band_label=_band_label_of(
+                            (binding.grid_sheet or {}).get("row")
+                            if binding.grid_sheet else None),
+                        label_override=binding.label_override,
                     )
                     svg = outcome.svg
                     compiled_count += 1
@@ -455,6 +490,15 @@ def execute_atlas_job(
         # 并集覆盖请求范围、邻接标注与 grid_sheeting 输出逐页一致）。
         if plan.grid is not None:
             qa_report = verify_sheet_grid(qa_report, plan.bindings, grid_plan=plan.grid)
+        # P3 v3 第 7 门：label_overrides_consistent（ADR-0333：覆写引用的
+        # 图幅必须存在、禁用格禁改、覆写后标题非空；无覆写 → 门不适用）。
+        qa_report = verify_label_overrides(
+            qa_report, plan.bindings,
+            label_overrides=getattr(spec.atlas, "label_overrides", None),
+            grid_plan=plan.grid)
+        # P3 v3 第 8 门：preflight_passed（渲染前已跑过 —— 此处把结论
+        # 落进 QA 报告交付面；预检失败已在渲染前 typed 拒绝）。
+        qa_report.preflight_passed = preflight.ok
         if not qa_report.passed:
             _persist_result_summary(int(job_id), {
                 "spec_version": ATLAS_JOB_SPEC_VERSION,

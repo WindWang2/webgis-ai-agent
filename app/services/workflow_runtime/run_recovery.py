@@ -18,13 +18,16 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.project import WorkflowRun
 from app.services.workflow_runtime.compare import diff_runs
+
+if TYPE_CHECKING:
+    from app.schemas.project_schema import WorkflowStepSpec
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +48,7 @@ class RunRecoveryError(Exception):
         "RESUME_PRECONDITION_FAILED": 409,
     }
 
-    def __init__(self, code: str, detail: str = ""):
+    def __init__(self, code: str, detail: str = "") -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         self.detail = detail
@@ -66,7 +69,7 @@ def inspect_resume_target(
     graph_snapshot: Optional[Dict[str, Any]],
     from_node: str,
     *,
-    validate_dag_fn,
+    validate_dag_fn: Callable[[List[WorkflowStepSpec]], List[str]],
 ) -> GraphFacts:
     """from_node 存在性 + 全图无环（纯函数，供 offloaded 校验调用）。
 

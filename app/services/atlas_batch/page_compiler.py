@@ -52,26 +52,42 @@ def inject_page_header(
     width_px: int,
     height_px: int,
     atlas_title: str = "",
+    subtitle: str = "",
+    note: str = "",
 ) -> str:
     """内容页 SVG 右上角注入页题/页码/图册题（确定性；批量路径专属）。
 
     插入点 = 最后一个 ``</svg>`` 之前；不解析/不改写既有内容。布局：
-    右上角右对齐两行 —— 第一行页题（+ 可选图册题前缀），第二行 ``第 n / N 页``。
+    右上角右对齐 —— 第一行页题（+ 可选图册题前缀），``subtitle`` 非空时
+    插入次行（小一号，ADR-0333 标注覆写），随后 ``第 n / N 页``；
+    ``note`` 非空时在右下角注入单行注记（与左下角图幅整饰块对角互补）。
+    subtitle/note 缺省空串 = 既有输出字节不变（v3 覆写专用增量）。
     """
     if "</svg>" not in svg:
         return svg  # 结构异常（非编译面产物）→ 不注入不破坏
     x = int(width_px * 0.975)
     y1 = int(height_px * 0.045)
-    y2 = int(height_px * 0.045) + _HEADER_FONT_PX_TITLE + 6
+    y2 = y1 + _HEADER_FONT_PX_TITLE + 6
     title_text = f"{atlas_title} · {page_title}" if atlas_title else page_title
     lines = [
         f'<text x="{x}" y="{y1}" text-anchor="end" font-family="sans-serif" '
         f'font-size="{_HEADER_FONT_PX_TITLE}" font-weight="600" fill="#0f172a">'
         f'{_esc(title_text[:80])}</text>',
+    ]
+    if subtitle:
+        lines.append(
+            f'<text x="{x}" y="{y2}" text-anchor="end" font-family="sans-serif" '
+            f'font-size="15" fill="#475569">{_esc(subtitle[:160])}</text>')
+        y2 += 15 + 6
+    lines.append(
         f'<text x="{x}" y="{y2}" text-anchor="end" font-family="sans-serif" '
         f'font-size="{_HEADER_FONT_PX_NUMBER}" fill="#475569">'
-        f'{_esc(f"第 {page_number} / {page_count} 页")}</text>',
-    ]
+        f'{_esc(f"第 {page_number} / {page_count} 页")}</text>')
+    if note:
+        lines.append(
+            f'<text x="{x}" y="{int(height_px * 0.972)}" text-anchor="end" '
+            f'font-family="sans-serif" font-size="13" fill="#64748b">'
+            f'{_esc(note[:400])}</text>')
     idx = svg.rfind("</svg>")
     return svg[:idx] + "".join(lines) + svg[idx:]
 
@@ -85,14 +101,17 @@ def inject_grid_annotations(
     width_px: int,
     height_px: int,
     bearing_deg: Optional[float] = None,
+    band_label: Optional[str] = None,
 ) -> str:
     """网格成员页左下角注入图幅整饰块（确定性；批量路径专属）。
 
     两行小字：第一行 ``图幅 <id> · 1:<scale>``（走廊图幅追加
-    `` · 方位角 <az>°``）；第二行四向邻接 ``N:<id> S:<id> E:<id> W:<id>``
-    （无邻接方向记 ``—``）。布局 = 左下角左对齐（与右上角页头对角互补）；
-    不改 viewBox/既有元素。ADR-0330：走廊页方位角经 ``bearing_deg``
-    参数注入（网格页缺省 None 不注入该段 —— 既有输出字节不变）。
+    `` · 方位角 <az>°``；多排带追加 `` · 排 r/n``）；第二行四向邻接
+    ``N:<id> S:<id> E:<id> W:<id>``（无邻接方向记 ``—``）。布局 = 左下角
+    左对齐（与右上角页头对角互补）；不改 viewBox/既有元素。ADR-0330：
+    走廊页方位角经 ``bearing_deg`` 参数注入（网格页缺省 None 不注入该段
+    —— 既有输出字节不变）。ADR-0333：``band_label``（``排 r/n``）仅多排
+    带注入（单排/网格传 None —— 字节不变）。
     """
     if "</svg>" not in svg:
         return svg
@@ -102,6 +121,8 @@ def inject_grid_annotations(
     first = f"图幅 {sheet_id} · 1:{scale}"
     if bearing_deg is not None:
         first += f" · 方位角 {float(bearing_deg):.1f}°"
+    if band_label:
+        first += f" · {band_label}"
     neighbor_txt = " · ".join(
         f"{label}:{neighbors.get(key) or '—'}" for key, label in _NEIGHBOR_DIR_LABELS
     )
@@ -126,6 +147,9 @@ def render_grid_index_svg(
     width_px: int,
     height_px: int,
     ir_version: str,
+    embellish: bool = False,
+    mode: str = "grid",
+    scale: int = 0,
 ) -> str:
     """网格模式索引页（rows×cols 示意；确定性文本页，无数据访问）。
 
@@ -134,17 +158,78 @@ def render_grid_index_svg(
     非 legacy ≤3 列流式排布）。成员帽 20（``MAX_ATLAS_PAGES``）。
     ADR-0330：``disabled=True`` 的格灰显（描边浅灰 + 「禁用」标注）——
     诚实示意「计划在册、不出页」，与成员页剔除口径一致。
+
+    ADR-0333（WP5 ``embellish=True``，独立索引图产品面）：图例（网格/
+    走廊/禁用格）、比例尺（20mm 纸面 × 比例尺 → 实地距离）、指北针、
+    图幅清单表（id / 页码 / 范围）—— 版面压缩地图区让位清单；PNG/SVG/
+    PDF 三格式共用本渲染器自动全部获得。``embellish=False``（册内索引
+    页）输出与既有版本**逐字节一致**（缺省参数零行为变化）。
     """
     from app.lib.cartography.print_layout_schema import MAX_ATLAS_PAGES
     from app.lib.cartography.svg_marginalia import render_inset_locator
 
     members = [m for m in sheets if isinstance(m, dict)][:MAX_ATLAS_PAGES]
     w, h = int(width_px), int(height_px)
-    lines = [
-        f'<text x="{w / 2:.1f}" y="{h * 0.12:.1f}" text-anchor="middle" '
-        f'font-family="sans-serif" font-size="32" font-weight="bold" '
-        f'fill="#0f172a">{_esc(title_text)}</text>',
-    ]
+    lines: List[str] = []
+    if not embellish:
+        # ── 既有版面（册内索引页；字节不变域）─────────────────────────
+        lines.append(
+            f'<text x="{w / 2:.1f}" y="{h * 0.12:.1f}" text-anchor="middle" '
+            f'font-family="sans-serif" font-size="32" font-weight="bold" '
+            f'fill="#0f172a">{_esc(title_text)}</text>')
+        spans = [m.get("bounds") for m in members
+                 if isinstance(m.get("bounds"), list) and len(m["bounds"]) == 4]
+        if spans and rows > 0 and cols > 0:
+            context_bounds = [
+                min(s[0] for s in spans), min(s[1] for s in spans),
+                max(s[2] for s in spans), max(s[3] for s in spans),
+            ]
+            grid_w = w * 0.84
+            grid_h = h * 0.70
+            cell_w = grid_w / cols
+            cell_h = grid_h / rows
+            x0 = w * 0.08
+            y0 = h * 0.20
+            for m in members:
+                row = int(m.get("row") or 0)
+                col = int(m.get("col") or 0)
+                disabled = bool(m.get("disabled"))
+                cell_x = x0 + col * cell_w
+                cell_y = y0 + row * cell_h
+                box_w = cell_w * 0.86
+                box_h = cell_h * 0.78
+                mb = m.get("bounds")
+                if isinstance(mb, list) and len(mb) == 4:
+                    locator = render_inset_locator(
+                        cell_x, cell_y, (box_w, box_h), context_bounds, mb,
+                        color="#94a3b8" if disabled else "#1e3a8a")
+                    if locator:
+                        lines.append(locator)
+                if disabled:
+                    label = f"{m.get('sheet_id')} · 禁用"
+                    fill = "#94a3b8"
+                else:
+                    label = f"{m.get('sheet_id')} · p{m.get('page_number')}"
+                    fill = "#0f172a"
+                lines.append(
+                    f'<text x="{cell_x + 4:.1f}" y="{cell_y + box_h + 16:.1f}" '
+                    f'font-family="sans-serif" font-size="13" fill="{fill}">'
+                    f'{_esc(label)}</text>')
+        footer = f"{rows}×{cols} sheets · PublicationIR {ir_version}"
+        lines.append(
+            f'<text x="{w / 2:.1f}" y="{h * 0.96:.1f}" text-anchor="middle" '
+            f'font-family="sans-serif" font-size="11" fill="#94a3b8">{_esc(footer)}</text>')
+        return (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
+            f'viewBox="0 0 {w} {h}"><rect width="{w}" height="{h}" fill="#ffffff"/>'
+            + "".join(lines) + "</svg>"
+        )
+
+    # ── 增强版面（独立索引图；图例 + 比例尺 + 指北针 + 清单表）────────
+    lines.append(
+        f'<text x="{w / 2:.1f}" y="{h * 0.09:.1f}" text-anchor="middle" '
+        f'font-family="sans-serif" font-size="30" font-weight="bold" '
+        f'fill="#0f172a">{_esc(title_text)}</text>')
     spans = [m.get("bounds") for m in members
              if isinstance(m.get("bounds"), list) and len(m["bounds"]) == 4]
     if spans and rows > 0 and cols > 0:
@@ -153,11 +238,11 @@ def render_grid_index_svg(
             max(s[2] for s in spans), max(s[3] for s in spans),
         ]
         grid_w = w * 0.84
-        grid_h = h * 0.70
+        grid_h = h * 0.40
         cell_w = grid_w / cols
         cell_h = grid_h / rows
         x0 = w * 0.08
-        y0 = h * 0.20
+        y0 = h * 0.16
         for m in members:
             row = int(m.get("row") or 0)
             col = int(m.get("col") or 0)
@@ -173,19 +258,87 @@ def render_grid_index_svg(
                     color="#94a3b8" if disabled else "#1e3a8a")
                 if locator:
                     lines.append(locator)
-            if disabled:
-                label = f"{m.get('sheet_id')} · 禁用"
-                fill = "#94a3b8"
-            else:
-                label = f"{m.get('sheet_id')} · p{m.get('page_number')}"
-                fill = "#0f172a"
+            label = (f"{m.get('sheet_id')} · 禁用" if disabled
+                     else f"{m.get('sheet_id')} · p{m.get('page_number')}")
             lines.append(
-                f'<text x="{cell_x + 4:.1f}" y="{cell_y + box_h + 16:.1f}" '
-                f'font-family="sans-serif" font-size="13" fill="{fill}">'
+                f'<text x="{cell_x + 4:.1f}" y="{cell_y + box_h + 14:.1f}" '
+                f'font-family="sans-serif" font-size="12" '
+                f'fill="{"#94a3b8" if disabled else "#0f172a"}">'
                 f'{_esc(label)}</text>')
+
+    # 指北针（右上角；箭头 + N —— 示意用简单几何，确定性）
+    nx, ny = w * 0.93, h * 0.10
+    lines.append(
+        f'<polygon points="{nx},{ny - 26} {nx - 8},{ny + 10} {nx},{ny + 2} '
+        f'{nx + 8},{ny + 10}" fill="#0f172a"/>')
+    lines.append(
+        f'<text x="{nx}" y="{ny + 24:.1f}" text-anchor="middle" '
+        f'font-family="sans-serif" font-size="13" font-weight="bold" '
+        f'fill="#0f172a">N</text>')
+
+    # 图例（网格 / 走廊 / 禁用格三态样 + 文本；走廊态仅 corridor 模式）
+    lg_x, lg_y = w * 0.08, h * 0.63
+    legend_items = [("网格图幅", "#1e3a8a")]
+    if mode == "corridor":
+        legend_items = [("走廊图幅", "#1e3a8a")]
+    legend_items.append(("禁用格（在册不出页）", "#94a3b8"))
+    lines.append(
+        f'<text x="{lg_x}" y="{lg_y:.1f}" font-family="sans-serif" '
+        f'font-size="12" font-weight="bold" fill="#0f172a">图例</text>')
+    lx = lg_x
+    for name, color in legend_items:
+        lines.append(
+            f'<rect x="{lx:.1f}" y="{lg_y + 8:.1f}" width="16" height="10" '
+            f'fill="none" stroke="{color}" stroke-width="2"/>')
+        lines.append(
+            f'<text x="{lx + 20:.1f}" y="{lg_y + 17:.1f}" '
+            f'font-family="sans-serif" font-size="11" fill="#475569">'
+            f'{_esc(name)}</text>')
+        lx += 20 + len(name) * 12 + 24
+
+    # 比例尺（20mm 纸面段 × 比例尺 → 实地距离；4px/mm 同源）
+    sb_y = lg_y + 34
+    if scale > 0:
+        real_m = 20.0 * scale / 1000.0
+        sb_label = (f"{real_m / 1000.0:.1f} km" if real_m >= 1000
+                    else f"{real_m:.0f} m")
+        sb_text = f"0 ── {sb_label}（20 mm 纸面 @ 1:{scale}）"
+    else:
+        sb_text = "0 ── 20 mm 纸面（比例尺未提供）"
+    lines.append(
+        f'<text x="{lg_x}" y="{sb_y:.1f}" font-family="sans-serif" '
+        f'font-size="11" fill="#475569">{_esc(sb_text)}</text>')
+
+    # 图幅清单表（id / 页码 / 范围；双栏 × n/2 行，超帽按成员帽截断披露）
+    tb_y0 = h * 0.72
+    col2_x = w * 0.52
+    lines.append(
+        f'<text x="{w * 0.08:.1f}" y="{tb_y0 - 8:.1f}" '
+        f'font-family="sans-serif" font-size="12" font-weight="bold" '
+        f'fill="#0f172a">图幅清单（{len(members)} 幅）</text>')
+    for idx_m, m in enumerate(members):
+        column = idx_m % 2
+        row_i = idx_m // 2
+        mx = w * 0.08 if column == 0 else col2_x
+        my = tb_y0 + 14 + row_i * 15
+        mb = m.get("bounds") if isinstance(m.get("bounds"), list) \
+            and len(m.get("bounds") or []) == 4 else None
+        if mb:
+            span = (f"{mb[0]:.2f},{mb[1]:.2f} – {mb[2]:.2f},{mb[3]:.2f}")
+        else:
+            span = "范围不可用"
+        page_no = m.get("page_number")
+        page_txt = f"p{page_no}" if page_no else "—"
+        row_txt = f"{m.get('sheet_id')} · {page_txt} · {span}"
+        if m.get("disabled"):
+            row_txt += "（禁用）"
+        lines.append(
+            f'<text x="{mx:.1f}" y="{my:.1f}" font-family="sans-serif" '
+            f'font-size="10" fill="#475569">{_esc(row_txt)}</text>')
+
     footer = f"{rows}×{cols} sheets · PublicationIR {ir_version}"
     lines.append(
-        f'<text x="{w / 2:.1f}" y="{h * 0.96:.1f}" text-anchor="middle" '
+        f'<text x="{w / 2:.1f}" y="{h * 0.97:.1f}" text-anchor="middle" '
         f'font-family="sans-serif" font-size="11" fill="#94a3b8">{_esc(footer)}</text>')
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
@@ -206,6 +359,8 @@ def compile_atlas_page(
     atlas_title: str = "",
     grid_sheet: Optional[Dict[str, Any]] = None,
     grid_index: Optional[Dict[str, Any]] = None,
+    band_label: Optional[str] = None,
+    label_override: Optional[Dict[str, Any]] = None,
 ) -> PageCompileOutcome:
     """单页编译（接缝）+ 批量页头注入（内容页）。
 
@@ -214,6 +369,8 @@ def compile_atlas_page(
     :class:`PageCompileFailure` 上抛（调用方证据化）；返回的 ``svg`` 即最终
     页面体（含注入）。P2 网格增量：``grid_sheet``（成员页图幅整饰）与
     ``grid_index``（索引页网格示意）；两者缺席 = 既有路径零变化。
+    ADR-0333：``label_override``（{title?, subtitle?, note?}）— title 替换
+    页题、subtitle/note 增量注入；缺席 = 既有路径字节不变。
     """
     outcome = compile_publication_page(
         document, page, pub_ir,
@@ -256,14 +413,17 @@ def compile_atlas_page(
         # G34：页码/页标题由作者计划的受控绑定组件承载（最终启用页序），
         # 不再叠加 legacy 页头，避免两个标题/两套字体口径。
         return outcome
+    _ov = label_override or {}
     injected = inject_page_header(
         outcome.svg,
         page_number=page.page_number,
         page_count=page.page_count,
-        page_title=str(page.title or page.page_id),
+        page_title=str(_ov.get("title") or page.title or page.page_id),
         width_px=page.paper.width_px,
         height_px=page.paper.height_px,
         atlas_title=atlas_title,
+        subtitle=str(_ov.get("subtitle") or ""),
+        note=str(_ov.get("note") or ""),
     )
     if grid_sheet is not None:
         _bearing = grid_sheet.get("bearing_deg")
@@ -275,6 +435,7 @@ def compile_atlas_page(
             width_px=page.paper.width_px,
             height_px=page.paper.height_px,
             bearing_deg=(float(_bearing) if _bearing is not None else None),
+            band_label=band_label,
         )
     # svg_bytes 反映最终页面体（缓存/预算记账与实际载荷一致）
     return PageCompileOutcome(

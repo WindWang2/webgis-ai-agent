@@ -73,19 +73,19 @@ class CartographicResultEvidence(TypedDict, total=False):
     checkpoint_id: str
     message: str
     correction_hint: str
-    cartography_findings: List[Dict[str, Any]]
-    cartographic_review: Dict[str, Any]
+    cartography_findings: List[Dict[str, object]]
+    cartographic_review: Dict[str, object]
     mapspec_fingerprint: str
     runtime_observation_seq: int
     runtime_projection_fingerprint: str
     mutation_revision: int
-    map_product_evidence: Dict[str, Any]
+    map_product_evidence: Dict[str, object]
     # agent_pi_bridge 取消路径的标记（无世代证据可投影时唯一的在场键）。
     cancelled: bool
 
 
 def project_cartographic_result_evidence(
-    raw: Dict[str, Any],
+    raw: Dict[str, object],
     *,
     status: str,
     llm_payload_len: int,
@@ -98,7 +98,7 @@ def project_cartographic_result_evidence(
     循环在此收敛为一处。动态键循环经 ``cast`` 落地 —— 键清单即契约
     （TypedDict 键必须是字面量，无法按变量下标赋值）。
     """
-    projected: Dict[str, Any] = {
+    projected: Dict[str, object] = {
         "status": status,
         "llm_payload_len": llm_payload_len,
     }
@@ -108,7 +108,7 @@ def project_cartographic_result_evidence(
     return cast("CartographicResultEvidence", projected)
 
 
-def _bounded_cartographic_review(review: Dict[str, Any]) -> Dict[str, Any]:
+def _bounded_cartographic_review(review: Dict[str, object]) -> Dict[str, object]:
     """Return a storage-safe review summary without changing its verdict.
 
     Rule counts and terminal status remain authoritative even when an extreme
@@ -199,8 +199,8 @@ class MapActionEvidence:
     finished_at: str = ""
     duration_ms: Optional[float] = None
     error: str = ""
-    requested: Dict[str, Any] = field(default_factory=dict)
-    actual: Dict[str, Any] = field(default_factory=dict)
+    requested: Dict[str, object] = field(default_factory=dict)
+    actual: Dict[str, object] = field(default_factory=dict)
     mapspec_fingerprint: Optional[str] = None
 
     @property
@@ -229,9 +229,9 @@ class MapSpecValidityEvidence:
     tier: MapSpecValidityTier = MapSpecValidityTier.NOT_EVALUATED
     # 各层原始证据（可观察，不静默）
     mutation_accepted: Optional[bool] = None
-    semantic_errors: List[Dict[str, Any]] = field(default_factory=list)
+    semantic_errors: List[Dict[str, object]] = field(default_factory=list)
     compile_success: Optional[bool] = None
-    compile_errors: List[Dict[str, Any]] = field(default_factory=list)
+    compile_errors: List[Dict[str, object]] = field(default_factory=list)
     runtime_valid: Optional[bool] = None
     runtime_fatal_error: Optional[str] = None
     mapspec_revision: Optional[str] = None
@@ -263,14 +263,14 @@ class CartographicReviewEvidence:
     reported_fingerprint: Optional[str] = None
     source_tool_call_id: Optional[str] = None
     trusted: bool = False
-    desired_review: Dict[str, Any] = field(default_factory=dict)
+    desired_review: Dict[str, object] = field(default_factory=dict)
     # #1550：check 条目是 CartographicCheck 投影（_cartography_check 产出）。
     checks: List["CartographicCheck"] = field(default_factory=list)
-    repair_attempts: List[Dict[str, Any]] = field(default_factory=list)
-    visual_evidence: List[Dict[str, Any]] = field(default_factory=list)
+    repair_attempts: List[Dict[str, object]] = field(default_factory=list)
+    visual_evidence: List[Dict[str, object]] = field(default_factory=list)
     # Unified cartography feedback axes (visual / template_codegen / gis_semantics).
     # Populated by cartography_feedback.attach_unified_feedback — never invent pass.
-    feedback: Dict[str, Any] = field(default_factory=dict)
+    feedback: Dict[str, object] = field(default_factory=dict)
     termination_reason: str = "missing_evidence"
     counters: Dict[str, int] = field(default_factory=dict)
 
@@ -282,7 +282,7 @@ class CartographicReviewEvidence:
     def passed(self) -> bool:
         return self.status in ("passed", "passed_with_warnings")
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> Dict[str, object]:
         desired_review = _bounded_cartographic_review(self.desired_review)
         checks = self.checks[-_MAX_CARTOGRAPHIC_CHECKS:]
         repair_attempts = self.repair_attempts[:_MAX_REPAIR_ATTEMPTS]
@@ -325,15 +325,15 @@ class MapProductEvidence:
     （绝不为 PASS）。条目有界：fallback/组件列表截断保留 + omitted 计数。
     """
     tool_call_id: str = ""
-    intent_resolution: Dict[str, Any] = field(default_factory=dict)
-    recipe_selection: Dict[str, Any] = field(default_factory=dict)
-    recipe_eligibility: Dict[str, Any] = field(default_factory=dict)
-    fallback_decisions: List[Dict[str, Any]] = field(default_factory=list)
+    intent_resolution: Dict[str, object] = field(default_factory=dict)
+    recipe_selection: Dict[str, object] = field(default_factory=dict)
+    recipe_eligibility: Dict[str, object] = field(default_factory=dict)
+    fallback_decisions: List[Dict[str, object]] = field(default_factory=list)
     component_selection: List[str] = field(default_factory=list)
-    completeness: Dict[str, Any] = field(default_factory=dict)
+    completeness: Dict[str, object] = field(default_factory=dict)
 
     @classmethod
-    def from_result(cls, result: Optional[Dict[str, Any]]) -> Optional["MapProductEvidence"]:
+    def from_result(cls, result: Optional[Dict[str, object]]) -> Optional["MapProductEvidence"]:
         """从工具结果提取产品证据；无 ``map_product_evidence`` 键 → None。"""
         if not isinstance(result, dict):
             return None
@@ -356,7 +356,7 @@ class MapProductEvidence:
             completeness=raw.get("map_product_completeness") or {},
         )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> Dict[str, object]:
         return {
             "intent_resolution": self.intent_resolution,
             "recipe_selection": self.recipe_selection,
@@ -406,7 +406,7 @@ class EvaluationRun:
         self.evidence.append(ev)
 
 
-# ─── #1550：评估证据的序列化投影（具名载体，替代裸 dict[str, Any]）────────
+# ─── #1550：评估证据的序列化投影（具名载体，替代裸 dict[str, object]）────────
 #
 # dataclass 出栈即拍平回裸 dict 的三条序列化接缝（pi_agent_harness 的
 # _cartography_check / _map_action_evidence_to_dict / _evidence_to_dict）
@@ -427,9 +427,9 @@ class CartographicCheck(TypedDict):
     severity: str
     message: str
     evidence_class: str
-    evidence: Dict[str, Any]
+    evidence: Dict[str, object]
     repairability: str
-    suggested_fix: Optional[Dict[str, Any]]
+    suggested_fix: Optional[Dict[str, object]]
 
 
 class MapActionEvidenceDict(TypedDict):
@@ -447,8 +447,8 @@ class MapActionEvidenceDict(TypedDict):
     finished_at: str
     duration_ms: Optional[float]
     error: str
-    requested: Dict[str, Any]
-    actual: Dict[str, Any]
+    requested: Dict[str, object]
+    actual: Dict[str, object]
     mapspec_fingerprint: Optional[str]
     verifiable: bool
     # 不可验证 ACK 的收敛判定为 None（绝不用假收敛充数）。
@@ -491,5 +491,5 @@ class ToolCallEvidenceDict(TypedDict):
     refs: List[RefResolutionDict]
     mapspec_validity: Optional[MapSpecValidityDict]
     runtime_evidence_path: Optional[str]
-    map_product: Optional[Dict[str, Any]]
+    map_product: Optional[Dict[str, object]]
     map_actions: List[MapActionEvidenceDict]

@@ -24,7 +24,10 @@ import asyncio
 import logging
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
@@ -447,7 +450,7 @@ async def persist_turn_records(
 _persist_tasks: set[asyncio.Task] = set()
 
 
-def spawn_persist_task(collector: TurnUsageCollector, **kwargs) -> asyncio.Task:
+def spawn_persist_task(collector: TurnUsageCollector, **kwargs: Any) -> asyncio.Task:
     """fire-and-forget 落盘（SSE 循环内调用，绝不 await）。"""
     task = asyncio.create_task(persist_turn_records(collector, **kwargs))
     _persist_tasks.add(task)
@@ -703,7 +706,7 @@ async def persist_out_of_band_record(
         return False
 
 
-def spawn_out_of_band_persist(**kwargs) -> Optional[asyncio.Task]:
+def spawn_out_of_band_persist(**kwargs: Any) -> Optional[asyncio.Task]:
     """fire-and-forget 带外入账（调用点内使用，绝不 await/绝不抛）。"""
     try:
         task = asyncio.create_task(persist_out_of_band_record(**kwargs))
@@ -835,7 +838,7 @@ def record_out_of_band_call(
 
 
 async def out_of_band_usage_totals(
-    db, session_id: str, *, window: int = OUT_OF_BAND_TOKENS_WINDOW,
+    db: Session, session_id: str, *, window: int = OUT_OF_BAND_TOKENS_WINDOW,
 ) -> Dict[str, Any]:
     """带外记录的有界聚合（session_usage_summary 合流用）。
 
@@ -921,7 +924,9 @@ async def out_of_band_usage_totals(
         return empty
 
 
-async def session_usage_summary(db, session_id: str, limit_turns: int = 20) -> Dict[str, Any]:
+async def session_usage_summary(
+    db: Session, session_id: str, limit_turns: int = 20,
+) -> Dict[str, Any]:
     """会话累计 + 最近 turn 明细（API/工具/预算投影共用口径）。
 
     coverage 如实分层：assistant/tool_result 为主链已采；compaction 与
@@ -1159,7 +1164,7 @@ def _totals_view(agg: Dict[str, int]) -> Dict[str, int]:
 
 
 async def project_usage_summary(
-    db,
+    db: Session,
     project_id: str,
     *,
     window_days: int = 30,

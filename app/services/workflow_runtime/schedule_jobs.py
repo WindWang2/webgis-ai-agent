@@ -25,7 +25,9 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone as dt_timezone
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
+
+from sqlalchemy.orm import Session
 
 from app.services.jobs.lifecycle import JobKind, JobStatus
 from app.services.jobs.store import DurableJobStore
@@ -72,8 +74,8 @@ class DispatchOutcome:
 def dispatch_schedule_fire(
     claim: Dict[str, Any],
     *,
-    factory=None,
-    celery_send=None,
+    factory: Optional[Callable[[], Session]] = None,
+    celery_send: Optional[Callable[..., Any]] = None,
 ) -> DispatchOutcome:
     """把一次到期触发投递为 durable job（幂等；入队失败不抛——返回失败账目）。
 

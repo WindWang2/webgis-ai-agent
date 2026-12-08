@@ -79,7 +79,7 @@ async def describe_source(
     body: DescribeBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinDescribeSourceResponse:
     try:
         return await service.describe_source(
             session_id, body.source, _actor(conv, owner_token, session_id))
@@ -95,7 +95,7 @@ async def create_plan(
     body: PlanBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinPlanView:
     try:
         return await service.create_plan(
             session_id, body.plan, actor=_actor(conv, owner_token, session_id))
@@ -109,7 +109,7 @@ async def list_plans(
     limit: int = Query(50, ge=1, le=100),
     include_archived: bool = Query(False),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinPlanListResponse:
     try:
         return await service.list_plans(
             session_id, limit=limit, include_archived=include_archived)
@@ -122,7 +122,7 @@ async def get_plan(
     session_id: str,
     plan_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinPlanView:
     try:
         return await service.get_plan(session_id, plan_id)
     except DataJoinError as err:
@@ -136,7 +136,7 @@ async def update_plan(
     body: UpdatePlanBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinPlanView:
     try:
         return await service.update_plan(
             session_id, plan_id, body.plan,
@@ -152,7 +152,7 @@ async def archive_plan(
     plan_id: str,
     expected_revision: int = Query(..., ge=1),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinPlanView:
     try:
         return await service.archive_plan(
             session_id, plan_id, expected_revision=expected_revision)
@@ -169,7 +169,7 @@ async def preview_plan(
     body: PreviewBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinPlanPreviewResponse:
     try:
         return await service.preview_plan(
             session_id, plan_id,
@@ -189,7 +189,7 @@ async def execute_plan(
     body: ExecuteBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinRunView:
     try:
         return await service.execute_plan(
             session_id, plan_id,
@@ -206,7 +206,7 @@ async def list_runs(
     plan_id: Optional[str] = Query(None, max_length=64),
     limit: int = Query(50, ge=1, le=100),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinRunListResponse:
     try:
         return await service.list_runs(
             session_id, plan_id=plan_id, limit=limit)
@@ -219,7 +219,7 @@ async def inspect_run(
     session_id: str,
     run_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinRunView:
     try:
         return await service.inspect_run(session_id, run_id)
     except DataJoinError as err:
@@ -233,7 +233,7 @@ async def run_results(
     cursor: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinRunResultsResponse:
     try:
         return await service.run_result_page(session_id, run_id, cursor, limit)
     except DataJoinError as err:
@@ -245,7 +245,7 @@ async def cancel_run(
     session_id: str,
     run_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinRunCancelResponse:
     try:
         return await service.cancel_run(session_id, run_id)
     except DataJoinError as err:
@@ -257,7 +257,7 @@ async def render_ref(
     session_id: str,
     run_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinRenderRefResponse:
     """上图渲染投影（≤10k 行；超过 → typed render_ref_over_budget）。"""
     try:
         return await service.render_ref_for_run(session_id, run_id)
@@ -269,7 +269,7 @@ async def render_ref(
 async def recover(
     session_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DataJoinRecoverResponse:
     """孤儿收据收敛（J21；也可由服务启动钩子触发）。"""
     import asyncio
 

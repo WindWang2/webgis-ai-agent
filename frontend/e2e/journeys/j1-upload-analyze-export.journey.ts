@@ -24,6 +24,15 @@ import {
 } from '../helpers/assertions';
 import { MODE, REAL_ONLY_REASON } from '../helpers/mode';
 
+// 2026-12-08 两态口径（ADR-0333 WP6；v2 BASELINE 修复单落地）：上传腿的
+// 可见性等待分档。环境依据：POST /api/v1/upload 的解析在 run_in_executor
+// 的 geopandas 冷 import + 真实 IO 上（app/api/routes/upload.py 「常常需要
+// 数秒」段），real 车道冷 runner + 全量旅程并发下 P99 超过 15s（nightly
+// j1 22.3s 超时的 upload 腿；静态取证 c8b93d7b4 vs fdb208fb4 无 upload/
+// dataset 链路代码变更 → 环境型，非回归）。mock 同路径 <1s。显式常量
+// 而非 retries 掩盖（ADR-0146 retries=0 不动）。
+const UPLOAD_DONE_TIMEOUT_MS = MODE === 'real' ? 45_000 : 15_000;
+
 /**
  * 通过真实 UI 上传一个数据文件：项目面板 → 数据集 → 挂载表单（upload 档）。
  * 全程用户交互（rail tab / 按钮 / select / 文件选择器），不触碰任何 API。
@@ -57,9 +66,13 @@ async function uploadViaProjectUi(page: Page): Promise<void> {
         })),
       }), 'utf8'),
     });
-  await expect(page.getByTestId('dataset-upload-done')).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page.getByTestId('dataset-upload-done'),
+  ).toBeVisible({ timeout: UPLOAD_DONE_TIMEOUT_MS });
   await page.getByRole('button', { name: '确认挂载' }).click();
-  await expect(page.getByText(/已挂载数据集/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/已挂载数据集/)).toBeVisible({
+    timeout: UPLOAD_DONE_TIMEOUT_MS,
+  });
   // 回对话面板：后续 chat leg 的 composer 只在对话视图存在。
   await openRailTab(page, '对话');
 }
@@ -114,6 +127,9 @@ test.describe('journey-1 分析出图导出 @smoke', () => {
 
   test('real：UI 上传 + 对话分析 → 图层挂载 → 制图发布 → PNG 导出落盘', async ({ page }) => {
     test.skip(MODE !== 'real', REAL_ONLY_REASON);
+    // 两态口径（见 UPLOAD_DONE_TIMEOUT_MS）：real 上传腿 2×45s + 出图/导出
+    // 腿超出默认 60s 预算 —— 显式放宽单测预算（非 retries 掩盖）。
+    test.setTimeout(150_000);
     // Real stack: the nightly lane provisions admin credentials (E2E_USER/
     // E2E_PASS) and runs a deterministic LLM stub behind LLM_BASE_URL, so the
     // turn contract holds without LLM randomness. Export requires login.

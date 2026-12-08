@@ -65,10 +65,10 @@ def _bounded_str(value: Any, cap: int = 64) -> str:
     return str(value)[:cap] if value is not None else ""
 
 
-def _source_projection(source_id: str, source: Dict[str, Any]) -> Dict[str, Any]:
+def _source_projection(source_id: str, source: Dict[str, object]) -> Dict[str, object]:
     """bounded ref descriptor：无坐标/凭据，只有身份与计数。"""
     ref = source.get("ref") or source.get("ref_id") or ""
-    out: Dict[str, Any] = {
+    out: Dict[str, object] = {
         "id": _bounded_str(source_id),
         "kind": _bounded_str(source.get("type"), 24),
     }
@@ -88,11 +88,11 @@ def _source_projection(source_id: str, source: Dict[str, Any]) -> Dict[str, Any]
     return out
 
 
-def _legend_semantics(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _legend_semantics(layer: Dict[str, object]) -> Optional[Dict[str, object]]:
     legend = layer.get("legend_spec")
     if not isinstance(legend, dict):
         return None
-    out: Dict[str, Any] = {
+    out: Dict[str, object] = {
         "type": _bounded_str(legend.get("type"), 24),
         "field": _bounded_str(
             legend.get("field") or legend.get("class_field"), 64),
@@ -112,7 +112,7 @@ def _legend_semantics(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {k: v for k, v in out.items() if v != "" or k == "field"}
 
 
-def _paint_semantics(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _paint_semantics(layer: Dict[str, object]) -> Optional[Dict[str, object]]:
     paint = layer.get("paint")
     color = paint.get("color") if isinstance(paint, dict) else None
     if not isinstance(color, dict):
@@ -124,11 +124,11 @@ def _paint_semantics(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def build_product_manifest(
-    spec: Dict[str, Any],
+    spec: Dict[str, object],
     *,
     export_format: str = "",
-    diagnostics: Optional[List[Dict[str, Any]]] = None,
-) -> Dict[str, Any]:
+    diagnostics: Optional[List[Dict[str, object]]] = None,
+) -> Dict[str, object]:
     """MapSpec + 导出事实 → versioned 语义 manifest（纯函数）。"""
     from app.lib.cartography.quality_loop import cartographic_fingerprint
 
@@ -149,14 +149,14 @@ def build_product_manifest(
         if isinstance(c, dict)
     ][:_MAX_MANIFEST_COMPONENTS]
 
-    layer_rows: List[Dict[str, Any]] = []
+    layer_rows: List[Dict[str, object]] = []
     for layer in layers:
         layer_layout = layer.get("layout")
         visibility = (
             layer_layout.get("visibility")
             if isinstance(layer_layout, dict) else None
         )
-        row: Dict[str, Any] = {
+        row: Dict[str, object] = {
             "id": _bounded_str(layer.get("id")),
             "type": _bounded_str(layer.get("type"), 24),
             "visible": layer.get("visible") is not False
@@ -181,7 +181,7 @@ def build_product_manifest(
         layer_rows.append(row)
 
     identity = layout.get("composition")
-    manifest: Dict[str, Any] = {
+    manifest: Dict[str, object] = {
         "schema_version": PRODUCT_MANIFEST_SCHEMA_VERSION,
         "mapspec_version": _bounded_str(spec.get("version"), 16),
         "mapspec_fingerprint": cartographic_fingerprint(spec),
@@ -204,7 +204,7 @@ def build_product_manifest(
         ],
     }
     if isinstance(identity, dict) and identity.get("template_id"):
-        composition_block: Dict[str, Any] = {
+        composition_block: Dict[str, object] = {
             "template_id": _bounded_str(identity.get("template_id")),
             "template_version": _bounded_str(identity.get("template_version"), 16),
             "component_abi_version": identity.get("component_abi_version"),
@@ -235,15 +235,15 @@ def build_product_manifest(
     return manifest
 
 
-def _scene_provenance(spec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _scene_provenance(spec: Dict[str, object]) -> Optional[Dict[str, object]]:
     """spec.scene → 有界溯源投影（None = 无场景，不写块）。"""
     scene = spec.get("scene")
     if not isinstance(scene, dict) or not scene:
         return None
-    out: Dict[str, Any] = {"mode": _bounded_str(scene.get("mode"), 8)}
+    out: Dict[str, object] = {"mode": _bounded_str(scene.get("mode"), 8)}
     terrain = scene.get("terrain")
     if isinstance(terrain, dict):
-        terrain_out: Dict[str, Any] = {}
+        terrain_out: Dict[str, object] = {}
         src = _bounded_str(terrain.get("source"), 64)
         if src:
             terrain_out["source"] = src
@@ -258,7 +258,7 @@ def _scene_provenance(spec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             out["terrain"] = terrain_out
     camera = scene.get("camera")
     if isinstance(camera, dict):
-        cam_out: Dict[str, Any] = {}
+        cam_out: Dict[str, object] = {}
         for key in ("pitch", "bearing"):
             v = camera.get(key)
             if isinstance(v, (int, float)) and not isinstance(v, bool):
@@ -290,10 +290,10 @@ def _scene_provenance(spec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def _layer_field_consistency(
-    layer_rows: List[Dict[str, Any]],
-) -> Tuple[str, List[Dict[str, Any]]]:
+    layer_rows: List[Dict[str, object]],
+) -> Tuple[str, List[Dict[str, object]]]:
     """legend 专题字段 ↔ paint StyleMethod 字段一致（manifest 内联复核）。"""
-    mismatches: List[Dict[str, Any]] = []
+    mismatches: List[Dict[str, object]] = []
     checked = 0
     for row in layer_rows:
         legend = row.get("legend")
@@ -314,12 +314,12 @@ def _layer_field_consistency(
 
 
 def verify_export_semantic_consistency(
-    spec: Dict[str, Any],
+    spec: Dict[str, object],
     *,
     export_format: str = "",
-    diagnostics: Optional[List[Dict[str, Any]]] = None,
-    extra_templates: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    diagnostics: Optional[List[Dict[str, object]]] = None,
+    extra_templates: Optional[Dict[str, object]] = None,
+) -> Dict[str, object]:
     """live（权威 MapSpec）↔ export（交付事实）语义一致性验证报告。
 
     每个维度给出既有词表的状态与有界证据；缺证据 → not_evaluated，
@@ -334,7 +334,7 @@ def verify_export_semantic_consistency(
         spec, export_format=export_format, diagnostics=diagnostics)
     diagnostics = [d for d in (diagnostics or []) if isinstance(d, dict)]
     codes = {str(d.get("code") or "") for d in diagnostics}
-    checks: List[Dict[str, Any]] = []
+    checks: List[Dict[str, object]] = []
 
     # 1) 数据 revision 披露：源携带 content_revision / data_fingerprint。
     with_revision = [
@@ -402,7 +402,7 @@ def verify_export_semantic_consistency(
                 enabled_types = {
                     c["type"] for c in manifest["components"] if c["enabled"]
                 }
-                missing: List[Dict[str, Any]] = []
+                missing: List[Dict[str, object]] = []
                 for slot in tpl.component_slots:
                     if slot.cardinality != "required":
                         continue

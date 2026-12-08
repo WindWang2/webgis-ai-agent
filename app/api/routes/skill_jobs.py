@@ -118,7 +118,7 @@ def _typed_error(e: Exception) -> HTTPException:
 async def get_catalog(
     domain: str = Query("", max_length=40),
     _user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> SkillJobsCatalogResponse:
     """分类型目录：GIS 技能（版本/摘要/runnability）+ md 指南 + 扩展 candidate。"""
     from app.services.gis_harness.skill_jobs.catalog_views import build_catalog
 
@@ -129,7 +129,7 @@ async def get_catalog(
 async def get_skill_detail(
     skill_id: str,
     _user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> SkillJobSkillDetailResponse:
     """单技能详情（完整参数 schema + 绑定需求 + 过程步骤摘要；有界）。"""
     from app.services.gis_harness.skill_jobs.catalog_views import gis_skill_entry
     from app.services.gis_harness.skills.loader import get_skill_library
@@ -224,7 +224,7 @@ async def prepare(
     user: Dict[str, Any] = Depends(_session_caller),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> SkillJobPrepareResponse:
     """零业务副作用 prepared call（typed 拒绝带 code）。"""
     await _authorize_session(db, req.session_id, user, owner_token)
     from app.services.gis_harness.skill_jobs.prepare import prepare_skill_job
@@ -254,7 +254,7 @@ async def start(
     user: Dict[str, Any] = Depends(_session_caller),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> SkillJobRunView:
     """启动运行（幂等；活跃 agent turn → 409 SESSION_BUSY）。"""
     await _authorize_session(db, req.session_id, user, owner_token)
     from app.services.gis_harness.skill_jobs.runner import (
@@ -295,7 +295,7 @@ async def list_runs(
     user: Dict[str, Any] = Depends(_session_caller),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> SkillJobRunsListResponse:
     """会话的技能作业运行列表（刷新回看权威：durable job 行）。"""
     await _authorize_session(db, session_id, user, owner_token)
     from app.models.db_model import AnalysisTask
@@ -328,7 +328,7 @@ async def get_run(
     user: Dict[str, Any] = Depends(_session_caller),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> SkillJobRunView:
     """单运行视图（含步骤/产物 refs/证据覆盖）。
 
     review P1-2：单读必须归属验证 —— 无 session_id 的裸 id 读不再放行
@@ -357,7 +357,7 @@ async def cancel_run(
     user: Dict[str, Any] = Depends(_session_caller),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> SkillJobCancelResponse:
     """取消（既有 durable 两阶段取消；已提交合法结果不虚假回滚）。"""
     from app.services.gis_harness.skill_jobs.runner import get_skill_job_view
 
@@ -402,7 +402,7 @@ async def cancel_run(
 async def list_presets_ep(
     project_id: str = Query("", max_length=255),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> SkillJobPresetsListResponse:
     import asyncio
 
     from app.services.gis_harness.skill_jobs.presets import list_presets
@@ -418,7 +418,7 @@ async def list_presets_ep(
 async def create_preset_ep(
     req: PresetRequest,
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> SkillJobPresetView:
     import asyncio
 
     from app.services.gis_harness.skill_jobs.presets import PresetPayload, save_preset
@@ -441,7 +441,7 @@ async def create_preset_ep(
 async def get_preset_ep(
     preset_id: str,
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> SkillJobPresetView:
     import asyncio
 
     from app.services.gis_harness.skill_jobs.presets import get_preset
@@ -459,7 +459,7 @@ async def update_preset_ep(
     preset_id: str,
     req: PresetRequest,
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> SkillJobPresetView:
     import asyncio
 
     from app.services.gis_harness.skill_jobs.presets import PresetPayload, save_preset
@@ -484,7 +484,7 @@ async def update_preset_ep(
 async def delete_preset_ep(
     preset_id: str,
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> SkillJobPresetDeleteResponse:
     import asyncio
 
     from app.services.gis_harness.skill_jobs.presets import delete_preset
@@ -503,7 +503,7 @@ async def preset_prepare_ep(
     user: Dict[str, Any] = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> SkillJobPresetPrepareResponse:
     """预设重用 = 显式新绑定 + 参数覆盖 → 重新 prepare（不携带任何授权）。
 
     预设里的旧 ref 只作「沿用哪些输入」的提示；ref 过期/不可见 →

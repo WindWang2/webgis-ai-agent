@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.1.9] - 2026-12-07
+
+统计：收录 2026-12-06 至 2026-12-07 合入 master 的全部 **14 个合并提交**（基线 `c8b93d7b4` 之后至 `4a73b6787`；PR #2365–#2378，全部为 PR 合并：12-06 波次 5 条 + dependabot 8 条 + 热修 1 条）。按主题分组，组内按合并顺序。
+
+### 基线与质量（1 条）
+
+- PR #2365 p1: CI 门禁与派生文件清零（OpenAPI/scope/契约刷新、perf 覆盖契约、安全锚点、科学目录、g05 pin、结构性能门）+ Debt Ratchet 全类别重锚与收敛 + CHANGELOG 0.1.8
+
+### 后端测试套件（1 条）
+
+- PR #2369 p2: 后端测试套件收敛——六个分片 60+ 既有失败按域清零（数据织物/GIS 注册表、鉴权安全、Pi 运行时/流式、拓扑/执行器、性能基准）+ 分片红灯清单归零
+
+### 制图与出版（1 条）
+
+- PR #2366 p3: 图集出版工作台 v2——索引页 REST 放行 + 交互式分幅编辑 + 走廊分幅 + 独立索引图 + nightly 旅程诊断 + 前端质量后续（ADR-0330）
+
+### 工作流编排（1 条）
+
+- PR #2368 p4: 工作流调度与触发——定时调度器 + Webhook（HMAC + 防重放）+ 模板行执行治理 / 对比分页 + 运行指标面板（ADR-0331）
+
+### Pi 原生运行时（1 条）
+
+- PR #2367 p5: Pi strict 收尾（vendor 回落 + 缺省启用 + 长尾第四波 637/672）+ 用量全覆盖 + 项目级用量汇总与预算联动（ADR-0332）
+
+### 依赖与维护（9 条）
+
+- PR #2370 chore(deps): bump node from `6bd9ab4` to `6bd9ab4`
+- PR #2371 chore(deps): bump actions/setup-node from 7.1.0 to 7.2.0
+- PR #2372 chore(deps): bump the npm-minor group in /frontend with 8 updates
+- PR #2373 chore(deps-dev): bump @maplibre/maplibre-gl-style-spec from 26.11.0 to 27.1.0 in /frontend
+- PR #2374 chore(deps): update pandas requirement from <3.0,>=2.2.2 to >=2.2.2,<4.0
+- PR #2375 chore(deps): update sqlalchemy requirement from <2.1,>=2.0.25 to >=2.0.25,<2.2
+- PR #2376 chore(deps): update python-dateutil requirement from <3,>=2.8.2 to >=2.8.2,<5
+- PR #2377 chore(deps): update pyarrow requirement from >=14.0 to >=26.0.1
+- PR #2378 fix(deps): restore pnpm-lock overrides block dropped by dependabot #2373
+
 ## [0.1.8] - 2026-12-06
 
 统计：收录 2026-12-05 至 2026-12-06 合入 master 的全部 **5 个合并提交**（基线 `fdb208fb4` 之后至 `c8b93d7b4`；PR #2360–#2364，全部为 PR 合并）。按主题分组，组内按合并顺序。

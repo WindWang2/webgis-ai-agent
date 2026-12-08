@@ -642,7 +642,7 @@ async def _maybe_bind_pi_mission(
                     if not bound_org or not org_id or bound_org == org_id:
                         existing = str(raw.get("mission_id") or "")[:64]
             except Exception:  # noqa: BLE001
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         maybe_bind_mission_for_pi_turn(
             session_id=session_id or "",
             org_id=org_id or "",
@@ -1049,7 +1049,7 @@ async def chat_completions(
     _user: dict = Depends(get_current_user_optional),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> ChatResponse:
     """非流式对话接口"""
     user_id = _user.get("user_id")
     await _guard_body_session(db, req.session_id, user_id, owner_token)
@@ -1113,7 +1113,7 @@ async def chat_completions(
                             owner_token_digest(_conv_token),
                         )
                     except Exception:  # noqa: BLE001 — guard wiring is additive
-                        pass
+                        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             # C-F2 parity：守卫与能力写完后 request 级连接即可归还 ——
             # 后续 turn（LLM+工具，秒~分钟）与持久化各用短生命周期会话。
             if db is not None:
@@ -1335,7 +1335,7 @@ async def chat_stream(
     # route-level tests that invoke the function directly.
     last_event_id_header: Annotated[Optional[int], Header(alias="Last-Event-ID")] = None,
     last_event_id_query: Annotated[Optional[int], Query(alias="last_event_id")] = None,
-):
+) -> None:
     """SSE 流式对话接口
 
     DB-session lifecycle (transport goal C-F2): FastAPI keeps yield-dependencies
@@ -1407,7 +1407,7 @@ async def chat_stream(
                             owner_token_digest(_conv_token),
                         )
                     except Exception:  # noqa: BLE001 — guard wiring is additive
-                        pass
+                        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     finally:
         # Release the connection NOW, not when the stream ends. The guard is
         # the only consumer; nothing downstream uses ``db``.
@@ -1755,7 +1755,7 @@ async def list_sessions(
     limit: int = Query(50, ge=1, le=200, description="每页数量"),
     offset: int = Query(0, ge=0, description="偏移量"),
     _user: dict = Depends(get_current_user_optional),
-):
+) -> SessionListResponse:
     """列出当前用户的历史会话；匿名调用方返回空列表（A2）。
 
     审计 A5：加 limit (默认 50, 上限 200) + offset 分页，直接传递至 DB 查询。
@@ -1797,7 +1797,7 @@ async def get_session_detail(
         description="每页消息数。默认 200（前端会话恢复期望完整历史；超长会话只取最新一页）",
     ),
     offset: int = Query(0, ge=0, description="从最新消息一端的偏移"),
-):
+) -> SessionDetailResponse:
     """获取会话详情（只读）— 受所有权检查保护（A2 + SEC-08）。
 
     #525: the ownership guard (require_owned_session → get_session_meta)
@@ -2041,7 +2041,7 @@ async def push_session_canvas_actions(
     session_id: str,
     req: CanvasActionsEnvelopeDTO,
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> CanvasActionsAckResponse:
     """ADR-0194：画布动作即时上报端点（「画布即 Prompt」通道 ①）。
 
     前端手势完成即发（fire-and-forget，< 100ms 同步预算），与 turn 捎带
@@ -2064,7 +2064,7 @@ async def push_cartographic_runtime_observation(
     session_id: str,
     req: CartographicRuntimeObservationRequest,
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> CartographicObservationResponse:
     """Persist live post-reconcile evidence and re-run the trusted gate.
 
     This endpoint is event-driven by MapSpec reconciliation. It is not called
@@ -2253,7 +2253,7 @@ async def push_cartographic_runtime_observation(
                     map_idle=observation["map_idle"],
                 )
             except Exception:  # noqa: BLE001 — 记录面绝不阻断观察接受
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             from app.services.cartography_runtime import evaluate_cartographic_session
 
             try:
@@ -2488,7 +2488,7 @@ async def push_map_action_acks(
     req: MapActionAckRequest,
     request: Request,
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> MapActionAckResponse:
     """接收前端上报的地图动作终态 ACK（V3 闭环）。
 
     鉴权与 map-state 推送完全一致（require_owned_session：登录用户归属或
@@ -2565,7 +2565,7 @@ async def rotate_session_owner_token(
     conv: Conversation = Depends(require_owned_session),
     db: AsyncSession = Depends(get_async_db),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> RotateOwnerTokenResponse:
     """audit ISSUE-006（#1346）：匿名会话 owner_token 轮换/撤销。
 
     SEC-08 的 owner_token 此前全生命周期无轮换/失效手段——持当前
@@ -2589,7 +2589,7 @@ async def clear_session(
     _user: dict = Depends(get_current_user_optional),
     owner_token: Optional[str] = Depends(get_owner_token),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> ClearSessionResponse:
     """清除会话（内存 + DB）— 受所有权检查保护（A2 + SEC-08）。"""
     user_id = _user.get("user_id")
 
@@ -2629,7 +2629,7 @@ async def clear_session(
                 try:
                     await mapspec_store_instance.clear_session_files(session_id)
                 except FileNotFoundError:
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                 except Exception as purge_error:  # noqa: BLE001
                     logger.error(
                         "Unable to purge durable MapSpec state for %s: %s",
@@ -2702,7 +2702,7 @@ async def execute_tool_direct(
     _user: dict = Depends(require_admin),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> ToolExecuteResponse:
     """直接执行单个工具（非流式通过 chat）
 
     审计 S30：原本任何登录用户都能 dispatch 任意工具，包括 tier-3 的

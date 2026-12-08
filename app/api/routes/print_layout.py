@@ -169,7 +169,7 @@ async def capabilities(
     session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> PrintLayoutCapabilitiesResponse:
     return await _call(service.capabilities())
 
 
@@ -179,7 +179,7 @@ async def inspect(
     sync_planner: bool = Query(False),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> PrintLayoutInspectResponse:
     return await _call(service.inspect(session_id, sync_planner=sync_planner))
 
 
@@ -190,7 +190,7 @@ async def pages(
     page_budget: int = Query(20, ge=1, le=20),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> PrintLayoutPagesResponse:
     from app.lib.cartography.publication_ir import AtlasPolicy
 
     atlas = AtlasPolicy(driver=driver, page_budget=page_budget)
@@ -206,7 +206,7 @@ async def propose(
     session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> PrintLayoutProposalReceipt:
     verified = _verified_body_session(body.session_id, session_id, conv)
     return await _call(service.propose(verified, body.model_dump()))
 
@@ -217,7 +217,7 @@ async def apply(
     session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> PrintLayoutProposalReceipt:
     verified = _verified_body_session(body.session_id, session_id, conv)
     payload = body.model_dump()
     result = await _call(service.apply(
@@ -235,7 +235,7 @@ async def preview(
     session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> PrintLayoutPreviewResponse:
     verified = _verified_body_session(body.session_id, session_id, conv)
     cancel_event, watcher = await _disconnect_event(request)
     try:
@@ -257,7 +257,7 @@ async def export(
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     user: Any = Depends(get_current_user_optional),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> PrintLayoutExportResponse:
     verified = _verified_body_session(body.session_id, session_id, conv)
     # F7（评审）：透传调用者身份 —— 符号资产冻结解析按属主 scope（此前
     # 回落匿名 → 属主 DB 资产在版式导出中 symbol_asset_unavailable）。
@@ -287,7 +287,7 @@ async def publish_author_context(
     session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> PrintLayoutAuthorContextPublishResponse:
     """UI 显式发布编辑现场（选择/页/草稿存在性）。
 
     只进进程内有界注册表，供 inspect / Pi 工具 / situation 投影读取；
@@ -320,7 +320,7 @@ async def clear_author_context(
     body: Optional[AuthorContextClearBody] = None,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> PrintLayoutAuthorContextClearResponse:
     from app.services.print_layout_authoring import author_context
 
     body_sequence = body.sequence if body is not None else None
@@ -341,7 +341,7 @@ async def templates(
     session_id: str = Query(..., min_length=1, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> PrintLayoutProposalReceipt:
     verified = _verified_body_session(body.session_id, session_id, conv)
     proposal = {k: v for k, v in body.model_dump().items()
                 if v is not None and k not in ("session_id", "action")}

@@ -239,7 +239,7 @@ class ClusterCoordinator:
             stats["artifacts_purged"] = get_exchange().cleanup_expired(
                 limit=64)
         except Exception:  # noqa: BLE001 - 清扫失败不阻断 tick
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         # V7：孤儿事件 TTL 兜底（不依赖 run 行存活）+ 缓存位置声明 TTL
         self._events.purge_older_than(older_than_s=self._retention_s, limit=256)
         if self._cache_registry is not None:
@@ -323,7 +323,7 @@ class ClusterCoordinator:
             if celery_app.conf.task_always_eager:
                 return None
         except Exception:  # noqa: BLE001 - conf 不可读按真实 broker 处理
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         return self._store.live_workers(role="worker")
 
     def _dispatch(self, stats: dict[str, Any]) -> None:
@@ -535,7 +535,7 @@ class ClusterCoordinator:
             try:
                 self._cache_registry.drop_worker(worker_id)
             except Exception:  # noqa: BLE001 - 级联失败 = 幽灵声明（miss 方向安全）
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     # -------------------------------------------------------- execution
 
@@ -570,7 +570,7 @@ class ClusterCoordinator:
                             ).timestamp()
                             _record(max(0.0, time.time() - flag_ts))
                         except Exception:  # noqa: BLE001 - 观测失败不阻断
-                            pass
+                            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                     if row.get("yield_requested_at"):
                         exec_state.yield_event.set()
                 except Exception:  # noqa: BLE001 - DB 抖动由 lease TTL 容纳
@@ -801,7 +801,7 @@ def record_cancellation_latency(run_id: str, store: ClusterRunStore) -> None:
 
         _record(max(0.0, _parse(row["terminal_at"]) - _parse(row["cancel_requested_at"])))
     except Exception:  # noqa: BLE001 - 观测失败不阻断控制面
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
 
 def tracing_preempt(victim_run_id: str, waiter_run_id: str) -> None:

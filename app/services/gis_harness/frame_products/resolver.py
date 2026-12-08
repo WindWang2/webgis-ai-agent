@@ -58,7 +58,7 @@ class FrameResolution:
     """一帧解析产物（refs-only 摘要 + 有效文档）。"""
 
     frame_id: str
-    document: Dict[str, Any]
+    document: Dict[str, object]
     #: 有界投影指纹（同输入 ⇒ 同指纹；用于渲染缓存/逐帧对账）。
     fingerprint: str
     #: 本帧生效的解析步骤（ordered：layer_overrides / where_filter /
@@ -74,8 +74,8 @@ class FrameResolution:
 
 
 def apply_frame_overrides(
-    doc: Dict[str, Any], frame: Optional[Dict[str, Any]]
-) -> Dict[str, Any]:
+    doc: Dict[str, object], frame: Optional[Dict[str, object]]
+) -> Dict[str, object]:
     """帧 layerOverrides 逐键 deep-merge（R1-M5：未提及键保留）。
 
     返回轻拷贝文档（layers 列表浅拷贝 + 命中层浅拷贝）—— 不改写入参。
@@ -85,7 +85,7 @@ def apply_frame_overrides(
         return doc
     out = dict(doc)
     layers = list(out.get("layers") or [])
-    new_layers: List[Dict[str, Any]] = []
+    new_layers: List[Dict[str, object]] = []
     for layer in layers:
         if not isinstance(layer, dict):
             new_layers.append(layer)
@@ -106,7 +106,7 @@ def apply_frame_overrides(
 # ── 步骤 2/3 的文档面辅助（触达路径浅拷贝）。
 
 
-def _layer_source(doc: Dict[str, Any], layer_id: str) -> Optional[Dict[str, Any]]:
+def _layer_source(doc: Dict[str, object], layer_id: str) -> Optional[Dict[str, object]]:
     """绑定层 → 其 source 条目（未命中返回 None）。"""
     layers_raw = doc.get("layers")
     layers = layers_raw if isinstance(layers_raw, list) else []
@@ -124,7 +124,7 @@ def _layer_source(doc: Dict[str, Any], layer_id: str) -> Optional[Dict[str, Any]
     return src if isinstance(src, dict) else None
 
 
-def _inline_features(src: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+def _inline_features(src: Dict[str, object]) -> Optional[List[Dict[str, object]]]:
     payload = src.get("inlineData")
     if not isinstance(payload, dict):
         data_raw = src.get("data")
@@ -136,8 +136,8 @@ def _inline_features(src: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
 
 
 def _apply_where_filter(
-    doc: Dict[str, Any], layer_id: str, where: Dict[str, Any]
-) -> Tuple[Dict[str, Any], int]:
+    doc: Dict[str, object], layer_id: str, where: Dict[str, object]
+) -> Tuple[Dict[str, object], int]:
     """绑定层内联要素按 where AST 过滤（求值器 = feature_pages.evaluate_where）。
 
     非内联源/层缺席 → FrameResolutionError（绑定悬空不静默全通过）。
@@ -168,8 +168,8 @@ def _apply_where_filter(
 
 
 def _copy_with_filtered_source(
-    doc: Dict[str, Any], layer_id: str, kept: List[Dict[str, Any]]
-) -> Dict[str, Any]:
+    doc: Dict[str, object], layer_id: str, kept: List[Dict[str, object]]
+) -> Dict[str, object]:
     """过滤后的文档（触达路径浅拷贝：顶层 + layers 命中层 + sources 命中源）。"""
     layers_raw = doc.get("layers")
     layers = layers_raw if isinstance(layers_raw, list) else []
@@ -205,8 +205,8 @@ def _canon_json(payload: Any) -> str:
 
 
 def _apply_shared_expression(
-    doc: Dict[str, Any], layer_id: str, shared: Dict[str, Any]
-) -> Tuple[Dict[str, Any], Tuple[str, ...], bool]:
+    doc: Dict[str, object], layer_id: str, shared: Dict[str, object]
+) -> Tuple[Dict[str, object], Tuple[str, ...], bool]:
     """共享分级（breaks/method/palette/k）覆写绑定层 legend_spec + paint。
 
     只在共享域键上覆写（breaks/method/palette/palette_colors/labels/k/
@@ -303,7 +303,7 @@ def _graduated_label(lo: float, hi: float) -> str:
 # ── 主入口。
 
 
-def frame_by_id(document: Dict[str, Any], frame_id: str) -> Optional[Dict[str, Any]]:
+def frame_by_id(document: Dict[str, object], frame_id: str) -> Optional[Dict[str, object]]:
     """layout.frames 里按 id 找画幅（身份 = id，不是下标）。"""
     layout_raw = document.get("layout")
     layout = layout_raw if isinstance(layout_raw, dict) else {}
@@ -315,8 +315,8 @@ def frame_by_id(document: Dict[str, Any], frame_id: str) -> Optional[Dict[str, A
 
 
 def product_slot_by_frame(
-    document: Dict[str, Any], frame_id: str
-) -> Optional[Dict[str, Any]]:
+    document: Dict[str, object], frame_id: str
+) -> Optional[Dict[str, object]]:
     """frame_product.frames 里按 frame_id 找产品槽（无产品/未收录 → None）。"""
     product_raw = document.get("frame_product")
     product = product_raw if isinstance(product_raw, dict) else {}
@@ -326,11 +326,11 @@ def product_slot_by_frame(
     return None
 
 
-def _effective_fingerprint(frame_id: str, doc: Dict[str, Any]) -> str:
+def _effective_fingerprint(frame_id: str, doc: Dict[str, object]) -> str:
     """帧有效文档的有界投影指纹（结构面 + 过滤后要素计数，不含要素内容）。"""
     sources_raw = doc.get("sources")
     sources = sources_raw if isinstance(sources_raw, dict) else {}
-    proj_sources: Dict[str, Any] = {}
+    proj_sources: Dict[str, object] = {}
     for key, src in sources.items():
         if not isinstance(src, dict):
             continue
@@ -353,7 +353,7 @@ def _effective_fingerprint(frame_id: str, doc: Dict[str, Any]) -> str:
 
 
 def resolve_frame_document(
-    document: Dict[str, Any],
+    document: Dict[str, object],
     frame_id: str,
     *,
     apply_product_semantics: bool = True,
@@ -374,7 +374,7 @@ def resolve_frame_document(
         )
     applied: List[str] = []
     disclosures: List[str] = []
-    doc: Dict[str, Any] = document
+    doc: Dict[str, object] = document
     filtered_count: Optional[int] = None
 
     # 步骤 1：帧 layerOverrides（逐键 merge）。
@@ -382,7 +382,7 @@ def resolve_frame_document(
     if isinstance(frame.get("layerOverrides"), dict) and frame["layerOverrides"]:
         applied.append("layer_overrides")
 
-    slot: Optional[Dict[str, Any]] = None
+    slot: Optional[Dict[str, object]] = None
     if apply_product_semantics:
         slot = product_slot_by_frame(document, frame_id)
     if slot is not None:

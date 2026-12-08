@@ -59,7 +59,7 @@ def _map_error(exc: DeliveryError) -> HTTPException:
             tags=["Data Delivery / 数据交付"])
 async def delivery_capabilities(
     _user: Optional[dict] = Depends(get_current_user_optional),
-):
+) -> DeliveryCapabilitiesResponse:
     """交付能力查询 —— 运行时真实驱动探测（可用/受限/不可用 + 约束说明）。
 
     纯静态探测（无数据访问），可选认证 —— 与地图导出能力查询同宽。
@@ -105,7 +105,7 @@ async def delivery_preview(
     spec: DeliverySpec,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> DeliveryPreview:
     """交付预览：源身份/完整性、逐格式能力、损失与阻断项、需确认清单。"""
     try:
         return await preview_delivery(spec, _actor(user, owner_token))
@@ -119,7 +119,7 @@ async def create_delivery_job(
     req: DeliveryJobCreateRequest,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> DeliveryJobCreateResponse:
     """提交交付任务（服务端复检 + 损失确认强制；幂等键防重复制造输出）。"""
     try:
         result = await submit_delivery(
@@ -138,7 +138,7 @@ async def list_jobs(
     limit: int = Query(50, ge=1, le=200),
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> List[DeliveryJobView]:
     """本人可见的交付任务（server state 恢复 —— 页面刷新/项目重开后重建）。"""
     try:
         return await list_delivery_jobs(_actor(user, owner_token),
@@ -153,7 +153,7 @@ async def get_job(
     job_id: str,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> DeliveryJobView:
     """交付任务状态 + 完成后的完整回执。"""
     try:
         return await get_delivery_job(job_id, _actor(user, owner_token))

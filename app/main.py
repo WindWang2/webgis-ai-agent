@@ -418,8 +418,7 @@ async def lifespan(app: FastAPI):
     # v2(Phase 3, audit R1)：启动即编译 Compiled GIS Runtime Manifest 并做
     # cross-registry 校验 —— 此前 validate_gis_library 只有测试调用，悬空
     # 引用（孤儿工具/错绑 capability/dangling alias）在运行期静默降级。
-    # fatal 议题 fail-fast（GIS_MANIFEST_STRICT=0 可逃生），warning/planned
-    # 记日志。
+    # fatal 议题一律 fail-fast（逃生开关已移除），warning/planned 记日志。
     from app.lib.gis.runtime_manifest import (
         compile_runtime_manifest,
         validate_runtime_manifest_strict,
@@ -1401,6 +1400,9 @@ app.include_router(workflow_templates_routes.router, prefix="/api/v1", tags=["Wo
 app.include_router(workflow_schedules_routes.router, prefix="/api/v1", tags=["Workflow Schedules"])  # ADR-0331
 app.include_router(workflow_hooks_routes.router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（管理面）
 app.include_router(workflow_hooks_routes.public_router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（免登录触发面）
+# resume 端点自 project.py 拆出（god-module 棘轮）；沿用原 Project Workspace
+# 双标签，OpenAPI 标签/operationId 与拆前一致。
+app.include_router(workflow_run_recovery_routes.resume_router, prefix="/api/v1", tags=["项目工作区", "Project Workspace"])
 app.include_router(workflow_run_recovery_routes.router, prefix="/api/v1", tags=["Workflow Run Recovery"])  # ADR-0334 WP5
 app.include_router(model_authoring_routes.router, prefix="/api/v1", tags=["Model Authoring / 模型构建器"])
 app.include_router(mission_runtime_routes.router, prefix="/api/v1", tags=["Mission Runtime"])

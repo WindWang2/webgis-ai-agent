@@ -77,11 +77,11 @@ class TemporalRasterEngine:
 
     def select_time_slice(
         self,
-        raster_series: List[Dict[str, Any]],
+        raster_series: List[Dict[str, object]],
         start_time: Optional[Union[str, datetime]] = None,
         end_time: Optional[Union[str, datetime]] = None,
         time_field: str = "timestamp",
-    ) -> List[Dict[str, Any]]:
+    ) -> List[Dict[str, object]]:
         """
         Filters a list of raster metadata objects by time range.
         """
@@ -129,7 +129,7 @@ class TemporalRasterEngine:
             if match:
                 selected.append(item)
 
-        def epoch(item: Dict[str, Any]) -> float:
+        def epoch(item: Dict[str, object]) -> float:
             value = next((item.get(key) for key in (time_field, "time", "datetime", "date") if item.get(key) is not None), None)
             parsed = parse_value_to_instant(value)
             return parsed[0].epoch_seconds if parsed else float("inf")
@@ -137,11 +137,11 @@ class TemporalRasterEngine:
 
     def temporal_raster_statistics(
         self,
-        raster_series: List[Dict[str, Any]],
+        raster_series: List[Dict[str, object]],
         metrics: Optional[List[str]] = None,
-        aoi_geometry: Optional[Dict[str, Any]] = None,
+        aoi_geometry: Optional[Dict[str, object]] = None,
         raster_path_field: str = "path",
-    ) -> Dict[str, Any]:
+    ) -> Dict[str, object]:
         """
         Calculates windowed zonal statistics for raster series over an AOI.
         """
@@ -152,7 +152,7 @@ class TemporalRasterEngine:
             rpath = item.get(raster_path_field) or item.get("raster_path") or item.get("file")
             t_val = item.get("timestamp") or item.get("time") or item.get("datetime") or item.get("date")
 
-            stats_res: Dict[str, Any] = {}
+            stats_res: Dict[str, object] = {}
 
             if rpath and isinstance(rpath, str) and os.path.exists(rpath):
                 # Use windowed rasterstats zonal_stats. Issue #541: without an
@@ -208,7 +208,7 @@ class TemporalRasterEngine:
         }
 
     @staticmethod
-    def _scene_aoi(rpath: str) -> Optional[Dict[str, Any]]:
+    def _scene_aoi(rpath: str) -> Optional[Dict[str, object]]:
         """Scene-covering AOI polygon for a raster, in the raster's own CRS.
 
         Issue #541: when no AOI is supplied the statistics must cover the
@@ -240,7 +240,7 @@ class TemporalRasterEngine:
             "geometry": {"type": "Polygon", "coordinates": [ring]},
         }
 
-    def _aoi_intersects_raster(self, aoi_geometry: Dict[str, Any], rpath: str) -> bool:
+    def _aoi_intersects_raster(self, aoi_geometry: Dict[str, object], rpath: str) -> bool:
         """True when the AOI (in its own CRS) intersects the raster extent.
 
         Guards against a non-intersecting AOI producing all-zero zonal
@@ -269,10 +269,10 @@ class TemporalRasterEngine:
 
     def raster_difference(
         self,
-        raster_t1: Union[str, Dict[str, Any]],
-        raster_t2: Union[str, Dict[str, Any]],
-        aoi_geometry: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        raster_t1: Union[str, Dict[str, object]],
+        raster_t2: Union[str, Dict[str, object]],
+        aoi_geometry: Optional[Dict[str, object]] = None,
+    ) -> Dict[str, object]:
         """
         Performs pixel/zonal raster difference (T2 - T1).
 
@@ -365,7 +365,7 @@ class TemporalRasterEngine:
     _DIFF_BLOCK_SIZE = 1024
 
     @classmethod
-    def _streamed_difference_stats(cls, src1, src2, window) -> Dict[str, Any]:
+    def _streamed_difference_stats(cls, src1, src2, window) -> Dict[str, object]:
         """Nodata-aware difference statistics over the full window, accumulated
         over fixed-size rasterio sub-windows (bounded memory, #448).
 
@@ -448,7 +448,7 @@ class TemporalRasterEngine:
         }
 
     @staticmethod
-    def _empty_difference() -> Dict[str, Any]:
+    def _empty_difference() -> Dict[str, object]:
         return {
             "mean_difference": None,
             "min_difference": None,
@@ -500,7 +500,7 @@ class TemporalRasterEngine:
         )
 
     @staticmethod
-    def _aoi_bounds_in_crs(src, aoi_geometry: Optional[Dict[str, Any]]) -> Optional[tuple]:
+    def _aoi_bounds_in_crs(src, aoi_geometry: Optional[Dict[str, object]]) -> Optional[tuple]:
         """Returns AOI bounds in the raster's CRS (or None when not usable)."""
         if not aoi_geometry:
             return None
@@ -582,11 +582,11 @@ class TemporalRasterEngine:
 
     def raster_trend_over_aoi(
         self,
-        raster_series: List[Dict[str, Any]],
-        aoi_geometry: Optional[Dict[str, Any]] = None,
+        raster_series: List[Dict[str, object]],
+        aoi_geometry: Optional[Dict[str, object]] = None,
         raster_path_field: str = "path",
-        stats_info: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        stats_info: Optional[Dict[str, object]] = None,
+    ) -> Dict[str, object]:
         """
         Computes trend line (slope, intercept, direction) of AOI zonal mean across raster time series.
 
@@ -605,7 +605,7 @@ class TemporalRasterEngine:
 
         timestamps = []
         means = []
-        skipped: List[Dict[str, Any]] = []
+        skipped: List[Dict[str, object]] = []
 
         for idx, entry in enumerate(stats_info["series_statistics"]):
             # #458: a missing/failed raster yields empty statistics — it must
@@ -683,10 +683,10 @@ class TemporalRasterEngine:
 
     def execute_raster_analysis(
         self,
-        raster_series: List[Dict[str, Any]],
+        raster_series: List[Dict[str, object]],
         start_time: Optional[Union[str, datetime]] = None,
         end_time: Optional[Union[str, datetime]] = None,
-        aoi_geometry: Optional[Dict[str, Any]] = None,
+        aoi_geometry: Optional[Dict[str, object]] = None,
         operation: str = "all",
     ) -> TemporalRasterResult:
         """

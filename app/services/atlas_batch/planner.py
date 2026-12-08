@@ -74,6 +74,10 @@ class AtlasPageBinding(BaseModel):
     #: digest）。**数据值变化（含属性覆写）必须轮换指纹** —— 否则内容寻址
     #: 页缓存会误命中旧页（计数/几何不变的属性变更是最小反例）。
     data_digest: str = ""
+    #: P3 v3 ADR-0333：本页的标注覆写（{title?, subtitle?, note?}；仅分幅
+    #: 页且有覆写时非 None）。进页指纹投影（纸面标注变化必须换缓存键）
+    #: 与页编译注入源；不在 binding 数据身份（filter/digest）域内。
+    label_override: Optional[Dict[str, str]] = None
     #: 本页有效文档全部图层 legend_spec 的 canonical digest（无 legend = None）。
     legend_digest: Optional[str] = None
     #: 目标图层（过滤层或首个带 legend 的层）的分类摘要（manifest 投影用）。
@@ -262,6 +266,56 @@ def _page_feature_count(effective_doc: Dict[str, Any], layer_id: str) -> int:
     return sum(len(v) for v in _inline_feature_collections(effective_doc).values())
 
 
+def _resolve_label_overrides(
+    sheet_plan: Any, overrides: Optional[Dict[str, Any]],
+) -> Dict[str, Dict[str, str]]:
+    """标注覆写语义校验 + 归一化（planner 规划期 typed 拒绝；ADR-0333）。
+
+    判定序：引用图幅必须在分幅计划（``label_override_unknown_sheet``）→
+    禁用格禁改（``label_override_disabled_sheet``）→ title 在场但剥离后
+    为空（``label_override_empty_title``）。归一化：值剥离空白、空值键
+    剔除、全空条目剔除（空覆写 = 无覆写，不是错误）。QA 第 7 门对同一
+    词表复算（规划期拒绝 + 执行期门双面 fail-closed）。
+    """
+    out: Dict[str, Dict[str, str]] = {}
+    if not overrides:
+        return out
+    for sheet_id in sorted(overrides):
+        ov = overrides[sheet_id]
+        if not isinstance(ov, dict):
+            raise MapSpecSchemaError(
+                "label_overrides_invalid",
+                f"label_overrides[{sheet_id}] 必须为对象")
+        sheet = sheet_plan.sheet_by_id(str(sheet_id)) \
+            if sheet_plan is not None else None
+        if sheet is None:
+            raise MapSpecSchemaError(
+                "label_override_unknown_sheet",
+                f"标注覆写引用的图幅 {sheet_id} 不在分幅计划中"
+                "（编辑/重排后 id 可能已变）")
+        if sheet.disabled:
+            raise MapSpecSchemaError(
+                "label_override_disabled_sheet",
+                f"禁用格 {sheet_id} 不出页，不得覆写标注")
+        if "title" in ov and not str(ov.get("title") or "").strip():
+            raise MapSpecSchemaError(
+                "label_override_empty_title",
+                f"图幅 {sheet_id} 覆写后标题为空（title 必须非空）")
+        norm: Dict[str, str] = {}
+        for key in ("title", "subtitle", "note"):
+            if key not in ov:
+                continue
+            val = str(ov.get(key) or "").strip()
+            if not val:
+                continue
+            norm[key] = val[:200 if key == "title" else
+                            (160 if key == "subtitle" else 400)]
+        if not norm:
+            continue
+        out[str(sheet_id)] = norm
+    return out
+
+
 def apply_grid_edits(plan: Any, edits: Any, *, cap: Optional[int] = None) -> Any:
     """编辑操作序列重放（planner 与 REST 摘要共用；ADR-0330 review P2-1）。
 
@@ -369,6 +423,23 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
     if spec.atlas.driver == "frames":
         frames_lookup, _ = enabled_frames(document, cap=spec.atlas.page_budget)
 
+    # P3 v3 ADR-0333：frame 级标注覆写（规划期语义校验 typed 拒绝；
+    # 详见 _resolve_label_overrides）。title 覆写进 pub_ir 页标题（页头/
+    # 目录渲染源 —— 页指纹随之轮换），覆写块进 binding（页指纹投影 +
+    # 页编译注入源）。binding 数据身份（filter/digest 域）不变。
+    label_overrides = _resolve_label_overrides(
+        sheet_plan, getattr(spec.atlas, "label_overrides", None))
+    if label_overrides:
+        _pages = list(pub_ir.pages)
+        _changed = False
+        for _i, _p in enumerate(_pages):
+            _ov = label_overrides.get(str(_p.page_id))
+            if _ov and _ov.get("title"):
+                _pages[_i] = _p.model_copy(update={"title": _ov["title"]})
+                _changed = True
+        if _changed:
+            pub_ir = pub_ir.model_copy(update={"pages": _pages})
+
     ir_fp = pub_ir.ir_fingerprint()
     # G34：layout.print_layout 的确定性摘要（含每页 overrides / 模板版本）。
     _pl = (document.get("layout") or {}).get("print_layout") \
@@ -433,6 +504,11 @@ def plan_atlas_binding(spec: AtlasJobSpec, document: Dict[str, Any]) -> AtlasPla
         }
         if binding_grid is not None:
             binding_fields["grid_sheet"] = binding_grid
+        _lo = label_overrides.get(str(page.page_id)) \
+            if not page.cover and getattr(page, "index_members", None) is None \
+            else None
+        if _lo:
+            binding_fields["label_override"] = _lo
         bindings.append(AtlasPageBinding(
             **binding_fields,
             classification=classification,
@@ -458,4 +534,5 @@ __all__ = [
     "apply_grid_edits",
     "plan_atlas_binding",
     "plan_grid_sheets",
+    "_resolve_label_overrides",
 ]

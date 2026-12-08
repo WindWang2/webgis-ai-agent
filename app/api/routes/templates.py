@@ -140,7 +140,7 @@ async def list_templates(
     ),
     _user: Optional[dict] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> _Page[TemplateView]:
     """
     获取模板列表 (合并数据库内置与用户保存的模板, 受 auth + 租户隔离保护).
 
@@ -259,7 +259,7 @@ async def get_template(
     template_id: str,
     _user: Optional[dict] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> TemplateView:
     """返回模板完整 DTO (含 payload JSON)。
 
     Gallery V2 在用户点击模板卡时调用；列表路径不再下发 payload。
@@ -299,7 +299,7 @@ async def create_template(
     req: CreateTemplateRequest,
     _user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> TemplateView:
     """
     用户写路径：将当前图层样式或导出配置保存为新模板 (is_builtin=False)
     """
@@ -344,7 +344,7 @@ async def delete_template(
     template_id: str,
     _user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> TemplateDeleteResponse:
     """
     删除指定的模板。内置模板 (is_builtin=True) 保持只读，禁止删除。
     创建者或管理员有权删除自定义模板。

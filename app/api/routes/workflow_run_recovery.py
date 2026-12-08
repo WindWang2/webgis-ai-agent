@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Dict, List
+from typing import Any, List, Mapping
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -24,7 +24,8 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import actor_ids, get_current_user
 from app.core.database import get_db
-from app.schemas.project_schema import WorkflowRunResponse
+from app.schemas.project_schema import RunResumeRequest, WorkflowRunResponse
+from app.services.workflow_runtime.run_recovery import RunRecoveryError
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,9 @@ router = APIRouter(
     prefix="/projects/{project_id}/runs",
     tags=["Workflow Run Recovery"],
 )
+# resume 是从 project.py 拆出的既有端点：独立无标签 router，main 以原
+# Project Workspace 双标签挂载，保持 OpenAPI 标签逐字节不变。
+resume_router = APIRouter(prefix="/projects/{project_id}/runs")
 
 
 class RunRerunDiffRequest(BaseModel):
@@ -51,7 +55,7 @@ class RunRerunDiffResponse(BaseModel):
     parent_run_id: str
 
 
-def _http_from_recovery_error(exc) -> HTTPException:
+def _http_from_recovery_error(exc: RunRecoveryError) -> HTTPException:
     return HTTPException(
         status_code=exc.status,
         detail={"code": exc.code, "reason": exc.detail},
@@ -62,7 +66,7 @@ async def validate_resume_from_node_offloaded(
     project_id: str,
     run_id: str,
     from_node: str,
-) -> Dict[str, Any]:
+) -> Mapping[str, Any]:
     """resume 端点 from_node 分支的 offloaded 前置校验（typed 422/409）。
 
     返回 ``{"proceed": True}`` 或 ``{"child_response": WorkflowRunResponse}``
@@ -83,7 +87,7 @@ async def validate_resume_from_node_offloaded(
         inspect_resume_target,
     )
 
-    def _worker() -> Dict[str, Any]:
+    def _worker() -> Mapping[str, Any]:
         with SessionLocal() as thread_db:
             run = thread_db.execute(
                 _select(WorkflowRun).where(WorkflowRun.id == run_id)
@@ -123,12 +127,82 @@ async def validate_resume_from_node_offloaded(
     return await asyncio.to_thread(_worker)
 
 
+@resume_router.post("/{run_id}/resume", response_model=WorkflowRunResponse)
+async def resume_run(
+    project_id: str,
+    run_id: str,
+    req: RunResumeRequest,
+    user: Mapping[str, Any] = Depends(get_current_user),
+) -> WorkflowRunResponse:
+    """Continue a failed/partial prior run from where it stopped.
+
+    Re-authorizes project ownership (INV-AUTH1). Rejects (409) when resume
+    preconditions fail unless ``allow_rerun=True``.
+
+    ADR-0334 WP4：``from_node`` 有值时从指定失败节点续跑——该节点+后代
+    失效重跑、上游已完成步骤按指纹门种子复用、新 run 记 parent_run_id。
+    仅 failed run（409 RUN_NOT_RESUMABLE）；节点不存在/成环 → typed 422
+    （NODE_NOT_FOUND / CYCLE_DETECTED）。
+    """
+    from app.api.routes import project as project_mod
+    from app.api.routes._project_route_helpers import (
+        _engine_conflict,
+        _get_project_for_write_offloaded,
+        _require_run_in_project,
+        _run_workflow_engine,
+    )
+    from app.services.workflow_engine import WorkflowEngine
+
+    user_id, org_id = actor_ids(user)
+    project = await _get_project_for_write_offloaded(
+        project_id=project_id, user_id=user_id, org_id=org_id
+    )
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    # #1741：run/workflow 存在性前置校验（数据驱动 404）。
+    await _require_run_in_project(run_id, project_id)
+    # 保留原 project.py 端点的测试/运行接缝： monkeypatch 针对
+    # project_mod.get_tool_registry（与移动前逐字节同语义）。
+    tool_registry = project_mod.get_tool_registry()
+    if req.from_node:
+        # ADR-0334 WP4：from_node 续跑——先 offloaded 校验（状态/节点/环/
+        # 幂等），再走 rerun_steps 引擎通路（与 rerun 端点同一失效-复用语义）。
+        verdict = await validate_resume_from_node_offloaded(project_id, run_id, req.from_node)
+        if not verdict.get("proceed"):
+            # 幂等命中：同 (parent_run_id, from_node) 的非 failed 子 run 已存在。
+            return verdict["child_response"]
+        try:
+            return await _run_workflow_engine(
+                WorkflowEngine.rerun_steps,
+                prior_run_id=run_id,
+                tool_registry=tool_registry,
+                from_steps=[req.from_node],
+                user_id=user_id,
+                org_id=org_id,
+                expected_project_id=project_id,
+            )
+        except ValueError as e:
+            raise _engine_conflict(e)
+    try:
+        return await _run_workflow_engine(
+            WorkflowEngine.resume_run,
+            prior_run_id=run_id,
+            tool_registry=tool_registry,
+            user_id=user_id,
+            org_id=org_id,
+            expected_project_id=project_id,
+            allow_rerun=req.allow_rerun,
+        )
+    except ValueError as e:
+        raise _engine_conflict(e)
+
+
 def _rerun_diff_preflight(
     project_id: str,
     run_id: str,
     peer_run_id: str,
     step_ids: List[str],
-) -> Dict[str, Any]:
+) -> Mapping[str, Any]:
     """worker 线程内完成全部读面预检与重跑计划计算（#565：sync ORM）。"""
     from sqlalchemy import select as _select
 
@@ -136,7 +210,6 @@ def _rerun_diff_preflight(
     from app.models.project import WorkflowRun
     from app.services.workflow_engine import WorkflowEngine
     from app.services.workflow_runtime.run_recovery import (
-        RunRecoveryError,
         diff_selected_steps,
         extract_peer_step_args,
     )
@@ -213,8 +286,8 @@ async def rerun_diff(
     run_id: str,
     req: RunRerunDiffRequest,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
-):
+    user: Mapping[str, Any] = Depends(get_current_user),
+) -> RunRerunDiffResponse:
     """从 RunCompare 差异生成重跑计划并执行（ADR-0334 WP5）。
 
     只允许同 workflow 的两个 run（否则 422 WORKFLOW_MISMATCH）；选中
@@ -228,7 +301,6 @@ async def rerun_diff(
     )
     from app.agent_pi_bridge import get_tool_registry
     from app.services.workflow_engine import WorkflowEngine
-    from app.services.workflow_runtime.run_recovery import RunRecoveryError
 
     user_id, org_id = actor_ids(user)
     project = await _get_project_for_write_offloaded(

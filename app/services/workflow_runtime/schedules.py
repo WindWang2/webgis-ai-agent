@@ -48,7 +48,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone as dt_timezone
-from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Callable, FrozenSet, List, Mapping, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
@@ -76,7 +76,7 @@ _MISFIRES = ("skip", "run_once")
 class ScheduleError(Exception):
     """typed 调度错误（路由映射：NOT_FOUND→404，其余→422）。"""
 
-    def __init__(self, code: str, detail: str = ""):
+    def __init__(self, code: str, detail: str = "") -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         self.detail = detail
@@ -305,7 +305,7 @@ def create_schedule(
     expr: str,
     timezone_name: str = "UTC",
     misfire: str = "skip",
-    inputs: Optional[Dict[str, Any]] = None,
+    inputs: Optional[Mapping[str, Any]] = None,
     user_id: Optional[str] = None,
     org_id: Optional[int] = None,
 ) -> WorkflowSchedule:
@@ -412,7 +412,7 @@ def update_schedule(
     expr: Optional[str] = None,
     timezone_name: Optional[str] = None,
     misfire: Optional[str] = None,
-    inputs: Optional[Dict[str, Any]] = None,
+    inputs: Optional[Mapping[str, Any]] = None,
 ) -> WorkflowSchedule:
     """编辑调度（expr/kind/tz 变更 → next_run_at 立即按新语义重算）。"""
     new_kind = kind if kind is not None else row.kind
@@ -468,7 +468,7 @@ def resume_schedule(db: Session, row: WorkflowSchedule) -> WorkflowSchedule:
 # ── 触发（复用唯一 run 创建入口，DECISIONS D1）────────────────────────
 
 
-def _default_trigger(claim: Dict[str, Any]) -> Optional[str]:
+def _default_trigger(claim: Mapping[str, Any]) -> Optional[str]:
     """同步通路的 run 触发：SessionLocal + run_sync 持久 loop（project.py
     `_run_workflow_engine` 同款纪律；同步会话绝不跨线程）。
 
@@ -617,8 +617,8 @@ def tick(
     now: Optional[datetime] = None,
     *,
     factory: Optional[Callable[[], Session]] = None,
-    trigger: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
-    dispatch: Optional[Callable[[Dict[str, Any]], Any]] = None,
+    trigger: Optional[Callable[[Mapping[str, Any]], Optional[str]]] = None,
+    dispatch: Optional[Callable[[Mapping[str, Any]], Any]] = None,
     limit: int = TICK_BATCH_LIMIT,
 ) -> List[TickResult]:
     """轮询到期调度并触发（同步；async 调用方用 to_thread 卸载）。
@@ -648,7 +648,7 @@ def tick(
             ).scalars().all()
         )
         # 认领账目 = 纯数据快照（提交后会话关闭，ORM 行属性不可再读）。
-        claims: List[Tuple[Dict[str, Any], bool, str]] = []
+        claims: List[Tuple[Mapping[str, Any], bool, str]] = []
         for row in rows:
             try:
                 keeping_up = _is_latest_due(row, now)
@@ -702,9 +702,10 @@ def tick(
                                 patch_row.last_run_id = run_id
                             patch_db.commit()
                     except SQLAlchemyError:
-                        # 与 P1 收窄口径一致：try 体只有 db.get + db.commit，
-                        # 异常面为 SQLAlchemyError 族；回填失败不影响结果
-                        #（下轮 tick 自愈），debug 记账不吞非 ORM 异常。
+                        # master 审计收窄口径：try 体只有 db.get + db.commit，
+                        # 异常面全部为 SQLAlchemyError 族；非 SQLAlchemy 异常不再
+                        # 被本处吞掉（由调用方循环级 catch 兜底、下轮 tick 自愈），
+                        # 回填失败不影响结果。
                         logger.debug(
                             "suppressed non-fatal error (best-effort path)", exc_info=True)
                     _ledger_finish(
@@ -753,7 +754,7 @@ def run_now(
     db: Session,
     row: WorkflowSchedule,
     *,
-    trigger: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
+    trigger: Optional[Callable[[Mapping[str, Any]], Optional[str]]] = None,
 ) -> TickResult:
     """立即运行：不等 next_run_at；next_run_at 不动（不改既定节拍）。
 

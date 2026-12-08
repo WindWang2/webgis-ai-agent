@@ -17,6 +17,9 @@ from typing import Any
 
 from app.services.jobs.cancellation import CancellationToken
 from app.services.jobs.cancellation import registry as cancellation_registry
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class StepStatus(str, Enum):
@@ -119,13 +122,13 @@ class _TrackStepContext:
                 try:
                     self.tracker.cancel_step(self.task_id, self.step.id)
                 except Exception:
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                 return False  # Re-raise CancelledError
             err_msg = str(exc_val) if exc_val else f"Exception: {exc_type.__name__}"
             try:
                 self.tracker.fail_step(self.task_id, self.step.id, err_msg)
             except Exception:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             return False  # Re-raise exception
 
         if getattr(self.step, "error", None) or getattr(self.step, "is_error", False):
@@ -133,12 +136,12 @@ class _TrackStepContext:
             try:
                 self.tracker.fail_step(self.task_id, self.step.id, str(err_msg))
             except Exception:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         else:
             try:
                 self.tracker.complete_step(self.task_id, self.step.id, self.step.result)
             except Exception:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         return False
 
 

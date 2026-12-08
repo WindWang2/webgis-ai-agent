@@ -66,7 +66,7 @@ async def inspect(
     layer_id: str,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CartogramInspectResponse:
     try:
         return await inspect_layer(
             session_id, layer_id, owner_token=await _owned(owner_token, conv))
@@ -81,7 +81,7 @@ async def plan(
     body: PlanBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CartogramPlanReceipt:
     try:
         parsed = parse_plan({**body.plan, "layer_id": layer_id})
         return await plan_layout(
@@ -98,7 +98,7 @@ async def run(
     body: PlanBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CartogramPlanReceipt:
     try:
         parsed = parse_plan({**body.plan, "layer_id": layer_id})
         return await start_layout(
@@ -115,7 +115,7 @@ async def apply(
     body: ApplyBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CartogramApplyReceipt:
     try:
         return await apply_layout(
             session_id, layer_id,
@@ -135,7 +135,7 @@ async def job_status(
     session_id: str,
     job_id: int,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CartogramJobStatusResponse:
     try:
         return await layout_status(session_id, job_id)
     except AuthoringError as err:
@@ -147,7 +147,7 @@ async def layouts(
     session_id: str,
     limit: int = Query(default=20, ge=1, le=50),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CartogramLayoutListResponse:
     try:
         return await list_layouts(session_id, limit=limit)
     except AuthoringError as err:
@@ -160,7 +160,7 @@ async def layout_detail(
     layout_ref: str,
     full: bool = Query(default=False),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> CartogramLayoutDetailResponse:
     try:
         return await get_layout(session_id, layout_ref, full=full)
     except AuthoringError as err:

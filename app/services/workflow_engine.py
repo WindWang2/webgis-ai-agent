@@ -1481,7 +1481,7 @@ class WorkflowEngine:
     async def rerun_steps(
         db: Session,
         prior_run_id: str,
-        tool_registry,
+        tool_registry: Any,
         from_steps: "list[str] | set[str] | frozenset[str]",
         input_bindings: Optional[dict[str, object]] = None,
         arg_overrides: Optional[Dict[str, dict[str, object]]] = None,
