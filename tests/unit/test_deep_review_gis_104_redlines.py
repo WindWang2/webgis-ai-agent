@@ -31,9 +31,9 @@ def test_bbox_crossing_zone_interior_is_blocked():
 
 def test_bbox_clear_of_zone_is_allowed():
     reg = _registry()
-    reg.check_bbox([10.0, 10.0, 11.0, 11.0], action="fetch")
+    assert reg.check_bbox([10.0, 10.0, 11.0, 11.0], action="fetch") is None
     # directly south of the zone (no overlap)
-    reg.check_bbox([116.3, 39.5, 116.6, 39.8], action="fetch")
+    assert reg.check_bbox([116.3, 39.5, 116.6, 39.8], action="fetch") is None
 
 
 def test_bbox_fully_inside_zone_still_blocked():
@@ -50,7 +50,7 @@ def test_bbox_touching_zone_edge_is_blocked():
 
 def test_non_restricted_action_is_exempt():
     reg = _registry()
-    reg.check_bbox([116.0, 40.0, 117.0, 40.1], action="metadata")
+    assert reg.check_bbox([116.0, 40.0, 117.0, 40.1], action="metadata") is None
 
 
 def test_check_radius_uses_cos_lat():

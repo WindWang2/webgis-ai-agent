@@ -10,6 +10,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from app.services.session_data_redis import RedisSessionStore
 
+# 单例初始化必须落在本模块：`global` 语句绑定的是本模块命名空间，
+# 拆分时该行留在 session_data_redis.py 会导致本函数冷调用 NameError
+#（test_issue_1626_session_infra_residual 实测红，2026-12-07 修复）。
+_ref_fetch_flight = None
+
 def _get_ref_fetch_flight():
     """惰性单例：ref payload GET+parse 的 per-key 去重管理器。"""
     global _ref_fetch_flight

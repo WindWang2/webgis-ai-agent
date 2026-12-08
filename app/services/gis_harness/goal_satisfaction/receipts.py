@@ -48,7 +48,7 @@ FAMILY_BUDGETS = {
 _FAMILIES = ("edit", "compute", "import", "delivery", "raster", "refresh")
 
 
-def _dict(value: Any) -> Dict[str, Any]:
+def _dict(value: Any) -> Dict[str, object]:
     return value if isinstance(value, dict) else {}
 
 
@@ -58,7 +58,7 @@ def adapters_enabled() -> bool:
 
 
 def empty_bundle(session_id: str = "", *, disabled: bool = False,
-                 notes: Optional[List[str]] = None) -> Dict[str, Any]:
+                 notes: Optional[List[str]] = None) -> Dict[str, object]:
     return {
         "session_id": str(session_id or "")[:64],
         "families": {f: [] for f in _FAMILIES},
@@ -67,10 +67,10 @@ def empty_bundle(session_id: str = "", *, disabled: bool = False,
     }
 
 
-def _project(row: Any, whitelist: tuple) -> Dict[str, Any]:
+def _project(row: Any, whitelist: tuple) -> Dict[str, object]:
     """模型/字典 → 白名单字段投影（值统一截断标量化；缺字段 = 不出场）。"""
     src = row if isinstance(row, dict) else _model_dump(row)
-    out: Dict[str, Any] = {}
+    out: Dict[str, object] = {}
     for key, limit in whitelist:
         if key not in src:
             continue
@@ -86,7 +86,7 @@ def _project(row: Any, whitelist: tuple) -> Dict[str, Any]:
     return out
 
 
-def _model_dump(row: Any) -> Dict[str, Any]:
+def _model_dump(row: Any) -> Dict[str, object]:
     dump = getattr(row, "model_dump", None)
     if callable(dump):
         try:
@@ -99,7 +99,7 @@ def _model_dump(row: Any) -> Dict[str, Any]:
 
 # ── 收集器（async；每族独立开路）────────────────────────────────────────
 
-async def _collect_edit(session_id: str) -> List[Dict[str, Any]]:
+async def _collect_edit(session_id: str) -> List[Dict[str, object]]:
     """G14 编辑 journal 头（真源 = 持久 journal；回执由 executor 派生）。"""
     from app.services.feature_edit.contracts import JOURNALS_STATE_KEY
     from app.services.feature_edit.journal import head_entry
@@ -109,7 +109,7 @@ async def _collect_edit(session_id: str) -> List[Dict[str, Any]]:
         session_id, JOURNALS_STATE_KEY)
     if not isinstance(journals, dict):
         return []
-    rows: List[Dict[str, Any]] = []
+    rows: List[Dict[str, object]] = []
     for ref_id, journal in list(journals.items())[:FAMILY_BUDGETS["edit"]]:
         head = head_entry(journal if isinstance(journal, dict) else {})
         if not isinstance(head, dict) or not head:
@@ -130,13 +130,13 @@ async def _collect_edit(session_id: str) -> List[Dict[str, Any]]:
     return rows
 
 
-async def _collect_compute(session_id: str) -> List[Dict[str, Any]]:
+async def _collect_compute(session_id: str) -> List[Dict[str, object]]:
     """G19 ComputeReceipt（published 即持久权威；草稿回执不在场）。"""
     from app.services.data_preparation.field_compute import receipt as fc_receipt
 
     receipts = await fc_receipt.list_receipts(
         session_id, published_only=True, limit=FAMILY_BUDGETS["compute"])
-    rows: List[Dict[str, Any]] = []
+    rows: List[Dict[str, object]] = []
     for rcpt in receipts:
         dump = _model_dump(rcpt) or _dict(rcpt)
         row = _project(dump, (
@@ -163,13 +163,13 @@ async def _collect_compute(session_id: str) -> List[Dict[str, Any]]:
     return rows
 
 
-async def _collect_import(session_id: str) -> List[Dict[str, Any]]:
+async def _collect_import(session_id: str) -> List[Dict[str, object]]:
     """G17 导入回执（batch.json 持久面；只读 get_receipts 公开入口）。"""
     from app.services.data_import.service import get_data_import_service
 
     service = get_data_import_service()
     summaries = await service.list_batches(session_id)
-    rows: List[Dict[str, Any]] = []
+    rows: List[Dict[str, object]] = []
     for summary in summaries[:2]:
         batch_id = str((summary or {}).get("batch_id") or "")
         if not batch_id:
@@ -197,10 +197,10 @@ async def _collect_import(session_id: str) -> List[Dict[str, Any]]:
     return rows
 
 
-async def _collect_delivery(session_id: str) -> List[Dict[str, Any]]:
+async def _collect_delivery(session_id: str) -> List[Dict[str, object]]:
     """G18 交付回执（AnalysisTask 按 session 过滤 + 既有 get_delivery_job
     授权 —— 授权不放宽：匿名会话/无权任务 → 诚实缺席）。"""
-    rows: List[Dict[str, Any]] = []
+    rows: List[Dict[str, object]] = []
     try:
         from app.core.database import SessionLocal
         from app.models.db_model import AnalysisTask, Conversation
@@ -265,7 +265,7 @@ async def _collect_delivery(session_id: str) -> List[Dict[str, Any]]:
     return rows
 
 
-async def _collect_raster(session_id: str) -> List[Dict[str, Any]]:
+async def _collect_raster(session_id: str) -> List[Dict[str, object]]:
     """G20 栅格表达对账（MapSpec numeric_raster 源 = durable truth）。"""
     try:
         from app.services.mapspec_store import mapspec_store
@@ -274,7 +274,7 @@ async def _collect_raster(session_id: str) -> List[Dict[str, Any]]:
         if not isinstance(spec, dict):
             return []
         sources = _dict(spec.get("sources"))
-        rows: List[Dict[str, Any]] = []
+        rows: List[Dict[str, object]] = []
         for source_id, source in list(sources.items())[:32]:
             src = _dict(source)
             if str(src.get("type") or "") != "numeric_raster":
@@ -300,7 +300,7 @@ async def _collect_raster(session_id: str) -> List[Dict[str, Any]]:
         return []
 
 
-async def _collect_refresh(chapter: Dict[str, Any]) -> List[Dict[str, Any]]:
+async def _collect_refresh(chapter: Dict[str, object]) -> List[Dict[str, object]]:
     """G10 刷新采纳回执（project 上下文在场才消费；session 桥不存在 =
     诚实空 —— A30：不伪造未合入能力的事实源）。"""
     project_id = str(chapter.get("project_id")
@@ -313,7 +313,7 @@ async def _collect_refresh(chapter: Dict[str, Any]) -> List[Dict[str, Any]]:
 
         store = get_refresh_store()
         proposals = await store.list_proposals(project_id)
-        rows: List[Dict[str, Any]] = []
+        rows: List[Dict[str, object]] = []
         for proposal in proposals[:FAMILY_BUDGETS["refresh"]]:
             receipt = _dict(proposal.get("receipt"))
             if not receipt:
@@ -334,8 +334,8 @@ async def _collect_refresh(chapter: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 async def collect_capability_receipts(
     session_id: str,
-    chapter: Optional[Dict[str, Any]],
-) -> Dict[str, Any]:
+    chapter: Optional[Dict[str, object]],
+) -> Dict[str, object]:
     """会话权威回执 → 有界 bundle（finalizer 锁外预取；每族独立开路）。
 
     任何一族失败不影响其余族；全关（kill switch）→ empty(disabled=True)。
@@ -347,7 +347,7 @@ async def collect_capability_receipts(
     if not session_id:
         return empty_bundle()
     chapter = chapter if isinstance(chapter, dict) else {}
-    families: Dict[str, List[Dict[str, Any]]] = {}
+    families: Dict[str, List[Dict[str, object]]] = {}
     notes: List[str] = []
 
     collectors = (
@@ -375,11 +375,11 @@ async def collect_capability_receipts(
 
 # ── 纯投影面（同输入同输出；测试直接构造 bundle）────────────────────────
 
-def _latest_per_identity(rows: List[Dict[str, Any]],
-                         identity_keys: tuple) -> List[Dict[str, Any]]:
+def _latest_per_identity(rows: List[Dict[str, object]],
+                         identity_keys: tuple) -> List[Dict[str, object]]:
     """同身份回执去重（取 created_at / seq 最大者）—— 旧回执不背书新事实
     （A29 语义：数据更新后旧证据失效，靠「保留最新」+ 引用对账）。"""
-    best: Dict[tuple, Dict[str, Any]] = {}
+    best: Dict[tuple, Dict[str, object]] = {}
     for row in rows:
         ident = tuple(str(row.get(k) or "") for k in identity_keys)
         if not any(ident):
@@ -392,7 +392,7 @@ def _latest_per_identity(rows: List[Dict[str, Any]],
     return [r for r in rows if id(r) in keep]
 
 
-def _order_key(row: Dict[str, Any]) -> tuple:
+def _order_key(row: Dict[str, object]) -> tuple:
     created = str(row.get("created_at") or "")
     seq = row.get("seq") or row.get("entry_seq") or 0
     try:
@@ -403,7 +403,7 @@ def _order_key(row: Dict[str, Any]) -> tuple:
 
 
 def receipt_evidence_rows(
-    bundle: Optional[Dict[str, Any]],
+    bundle: Optional[Dict[str, object]],
     *,
     session_id: str = "",
 ) -> List[GoalEvidence]:
@@ -553,8 +553,8 @@ def receipt_evidence_rows(
 
 
 def bounded_capability_receipts(
-    bundle: Optional[Dict[str, Any]],
-) -> Optional[Dict[str, Any]]:
+    bundle: Optional[Dict[str, object]],
+) -> Optional[Dict[str, object]]:
     """bundle → 块持久化/SSE 有界投影（无内容 → None，零漂移）。"""
     if not isinstance(bundle, dict) or bundle.get("disabled"):
         return None
@@ -569,10 +569,10 @@ def bounded_capability_receipts(
 
 
 def bound_receipt_rows(
-    bundle: Optional[Dict[str, Any]],
+    bundle: Optional[Dict[str, object]],
     family: str,
     ref: str,
-) -> List[Dict[str, Any]]:
+) -> List[Dict[str, object]]:
     """ref（行 bound_ref / 工件 ref）→ 绑定回执行（绑定键 = 源回执自带的
     input_ref/output_ref/ref_id；空 ref 不绑定 —— 不猜）。"""
     if not isinstance(bundle, dict) or not ref:

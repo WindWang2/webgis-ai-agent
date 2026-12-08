@@ -37,9 +37,9 @@ NodeKey = Tuple[str, str]  # ("id", business_id) | ("coord", "lng,lat")
 class FlowProductResult:
     """Value object returned by :func:`build_flow_product`."""
 
-    product: Dict[str, Any]
-    edge_fc: Dict[str, Any]
-    node_fc: Dict[str, Any]
+    product: Dict[str, object]
+    edge_fc: Dict[str, object]
+    node_fc: Dict[str, object]
 
 
 # ── canonical helpers ────────────────────────────────────────────────────
@@ -79,7 +79,7 @@ def _haversine_km(lng1: float, lat1: float, lng2: float, lat2: float) -> float:
 # ── input extraction ─────────────────────────────────────────────────────
 
 
-def _extract_rows(payload: Any) -> List[Dict[str, Any]]:
+def _extract_rows(payload: Any) -> List[Dict[str, object]]:
     """Accept od_table docs, plain row lists, or FCs with OD properties."""
     if isinstance(payload, list):
         return [r for r in payload if isinstance(r, dict)]
@@ -138,11 +138,11 @@ def _node_conflict(id_value: str, prev: Tuple[float, float],
 
 def _parse_node_table(
     node_payload: Any, config: FlowProductConfig
-) -> Dict[str, Dict[str, Any]]:
+) -> Dict[str, Dict[str, object]]:
     """Explicit node table: rows or Point FeatureCollection, one-to-one."""
     if node_payload is None:
         return {}
-    table: Dict[str, Dict[str, Any]] = {}
+    table: Dict[str, Dict[str, object]] = {}
 
     def put(nid: Any, lng: Any, lat: Any, name: Any = None) -> None:
         if nid is None or nid == "":
@@ -202,14 +202,14 @@ class _NodeRegistry:
 
     def __init__(self, scope: str) -> None:
         self.scope = scope
-        self.nodes: Dict[NodeKey, Dict[str, Any]] = {}
+        self.nodes: Dict[NodeKey, Dict[str, object]] = {}
 
     @staticmethod
     def sort_key(key: NodeKey) -> Tuple[str, str]:
         return (key[0], key[1])
 
     def resolve(self, id_value: Any, lng: Any, lat: Any,
-                table: Dict[str, Dict[str, Any]]) -> Tuple[Optional[NodeKey], Optional[str]]:
+                table: Dict[str, Dict[str, object]]) -> Tuple[Optional[NodeKey], Optional[str]]:
         """Returns (node_key, exclusion_reason). Exactly one is None."""
         inline: Optional[Tuple[float, float]] = None
         try:
@@ -271,7 +271,7 @@ class _NodeRegistry:
                    "id_type": key[0], "id_value": key[1]}
         return "n_" + _sha(_canon(payload))[:16]
 
-    def require(self, key: NodeKey) -> Dict[str, Any]:
+    def require(self, key: NodeKey) -> Dict[str, object]:
         return self.nodes[key]
 
 
@@ -348,8 +348,8 @@ def build_flow_product(
     table = _parse_node_table(node_payload, config)
     registry = _NodeRegistry(source_scope)
 
-    warnings: List[Dict[str, Any]] = []
-    degradations: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, object]] = []
+    degradations: List[Dict[str, object]] = []
     excluded: Dict[str, int] = {}
 
     def exclude(reason: str) -> None:
@@ -371,7 +371,7 @@ def build_flow_product(
     cat_values = set(config.category_values) if config.category_values else None
 
     # Pass 1 — field validity + filters + directed aggregation by dimensions.
-    agg: Dict[Tuple[NodeKey, NodeKey, Tuple[str, ...]], Dict[str, Any]] = {}
+    agg: Dict[Tuple[NodeKey, NodeKey, Tuple[str, ...]], Dict[str, object]] = {}
     n_raw = len(rows)
     n_valid = 0
     n_filtered = 0
@@ -448,8 +448,8 @@ def build_flow_product(
         )
 
     # Pass 2 — unordered links (canonical node-ascending orientation).
-    links: Dict[Tuple[NodeKey, NodeKey, Tuple[str, ...]], Dict[str, Any]] = {}
-    self_loops: List[Tuple[NodeKey, Tuple[str, ...], Dict[str, Any]]] = []
+    links: Dict[Tuple[NodeKey, NodeKey, Tuple[str, ...]], Dict[str, object]] = {}
+    self_loops: List[Tuple[NodeKey, Tuple[str, ...], Dict[str, object]]] = []
     for (o_key, d_key, dims), bucket in agg.items():
         if o_key == d_key:
             self_loops.append((o_key, dims, bucket))
@@ -475,9 +475,9 @@ def build_flow_product(
     # Pass 3 — mode projection.
     mode = config.direction_mode
     unknown_net_pairs = 0
-    projected: List[Dict[str, Any]] = []
+    projected: List[Dict[str, object]] = []
 
-    def link_stats(lo: NodeKey, hi: NodeKey, link: Dict[str, Any]) -> Dict[str, Any]:
+    def link_stats(lo: NodeKey, hi: NodeKey, link: Dict[str, object]) -> Dict[str, object]:
         fwd, bwd = link["fwd"], link["bwd"]
         f_obs, b_obs = fwd is not None, bwd is not None
         if f_obs and b_obs:
@@ -592,7 +592,7 @@ def build_flow_product(
     min_w = config.min_weight
     thresholded = [p for p in projected if p["weight"] >= min_w]
 
-    def edge_render_id(p: Dict[str, Any]) -> str:
+    def edge_render_id(p: Dict[str, object]) -> str:
         # Directed identity includes the direction; net/undirected identity is
         # the canonical (node-ascending) link, stable under reverse swaps.
         o_key, d_key = (p["o"], p["d"]) if mode == "directed" else (p["lo"], p["hi"])
@@ -644,9 +644,9 @@ def build_flow_product(
         if p["lo"] != p["hi"] and mode == "directed":
             pair_both[(p["lo"], p["hi"])] = pair_both.get((p["lo"], p["hi"]), 0) + 1
 
-    features: List[Dict[str, Any]] = []
+    features: List[Dict[str, object]] = []
     touched: Dict[NodeKey, None] = {}
-    members_out: Dict[str, Any] = {}
+    members_out: Dict[str, object] = {}
     zero_len = 0
     for p in selected:
         o_node = registry.require(p["o"])
@@ -665,7 +665,7 @@ def build_flow_product(
         touched[p["lo"]] = None
         touched[p["hi"]] = None
         encoded = _encode(p["weight"], config.weight_transform, d0, d1)
-        props: Dict[str, Any] = {
+        props: Dict[str, object] = {
             "id": p["render_id"],
             "origin_id": o_node["legacy_id"],
             "destination_id": d_node["legacy_id"],
@@ -779,7 +779,7 @@ def build_flow_product(
         for p in selected
     )
 
-    def net_magnitude(population: List[Dict[str, Any]]) -> float:
+    def net_magnitude(population: List[Dict[str, object]]) -> float:
         seen = set()
         total = 0.0
         for p in population:
@@ -856,7 +856,7 @@ def build_flow_product(
     if net_available:
         supported_modes.append("net")
 
-    product: Dict[str, Any] = {
+    product: Dict[str, object] = {
         "schema_version": SCHEMA_VERSION,
         "family_id": family_id,
         "product_id": config.product_id or f"od-flow-{analysis_fingerprint[:12]}",

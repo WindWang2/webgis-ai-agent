@@ -196,7 +196,8 @@ def test_assert_raises_typed_error_with_evidence():
 
 def test_assert_allowed_passes_silently_for_private():
     policy = _policy()
-    policy.assert_allowed("http://127.0.0.1:18000/v1/models")  # 不抛
+    assert policy.assert_allowed(
+        "http://127.0.0.1:18000/v1/models") is None  # 不抛即放行
 
 
 def test_error_is_runtime_error_subclass():

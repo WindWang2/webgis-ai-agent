@@ -106,7 +106,7 @@ async def describe_sources(
     body: DescribeBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionDescribeResponse:
     try:
         return await service.describe_sources(
             session_id, body.sources, _actor(conv, owner_token, session_id))
@@ -122,7 +122,7 @@ async def create_plan(
     body: PlanBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionPlanView:
     try:
         return await service.create_plan(
             session_id, body.plan,
@@ -139,7 +139,7 @@ async def list_plans(
     cursor: int = Query(0, ge=0),
     include_archived: bool = Query(True),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionPlanListResponse:
     try:
         return await service.list_plans(
             session_id, limit=limit, cursor=cursor,
@@ -154,7 +154,7 @@ async def get_plan(
     session_id: str,
     plan_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionPlanView:
     try:
         return await service.get_plan(session_id, plan_id)
     except DataFusionError as err:
@@ -169,7 +169,7 @@ async def update_plan(
     body: UpdatePlanBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionPlanView:
     try:
         return await service.update_plan(
             session_id, plan_id, body.plan,
@@ -187,7 +187,7 @@ async def archive_plan(
     body: UpdatePlanBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionPlanView:
     try:
         return await service.archive_plan(
             session_id, plan_id,
@@ -206,7 +206,7 @@ async def preview_plan(
     body: PreviewBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionPlanPreviewResponse:
     try:
         return await service.preview_plan(
             session_id, plan_id, expected_revision=body.expected_revision,
@@ -225,7 +225,7 @@ async def execute_plan(
     body: ExecuteBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionRunView:
     try:
         return await service.execute_plan(
             session_id, plan_id, expected_revision=body.expected_revision,
@@ -242,7 +242,7 @@ async def list_runs(
     plan_id: str,
     limit: int = Query(50, ge=1, le=200),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionRunListResponse:
     try:
         return await service.list_runs(session_id, plan_id, limit=limit)
     except DataFusionError as err:
@@ -255,7 +255,7 @@ async def inspect_run(
     session_id: str,
     run_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionRunView:
     try:
         return await service.inspect_run(session_id, run_id)
     except DataFusionError as err:
@@ -268,7 +268,7 @@ async def cancel_run(
     session_id: str,
     run_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionRunCancelResponse:
     try:
         return await service.cancel_run(session_id, run_id)
     except DataFusionError as err:
@@ -283,7 +283,7 @@ async def run_results(
     cursor: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionRunResultsResponse:
     try:
         return await service.run_result_page(
             session_id, run_id, cursor=cursor, limit=limit)
@@ -302,7 +302,7 @@ async def review_queue(
     limit: int = Query(50, ge=1, le=200),
     status: Optional[str] = Query(None),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionReviewQueueResponse:
     try:
         return service.review_queue(
             session_id, run_id, cursor=cursor, limit=limit,
@@ -319,7 +319,7 @@ async def list_decisions(
     limit: int = Query(200, ge=1, le=200),
     cursor: int = Query(0, ge=0),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionDecisionListResponse:
     try:
         return await service.list_decisions(
             session_id, plan_id, limit=limit, cursor=cursor)
@@ -335,7 +335,7 @@ async def upsert_decision(
     body: DecisionBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionDecisionView:
     try:
         return await service.upsert_decision(
             session_id, plan_id,
@@ -358,7 +358,7 @@ async def delete_decision(
     plan_id: str,
     body: DeleteDecisionBody,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionDecisionListResponse:
     try:
         out = await service.delete_decision(
             session_id, plan_id, body.pair_key,
@@ -381,7 +381,7 @@ async def commit_run(
     body: CommitBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionRunView:
     try:
         return await service.commit_run(
             session_id, run_id,
@@ -399,7 +399,7 @@ async def render_ref(
     session_id: str,
     run_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionRenderRefResponse:
     try:
         return await service.render_ref_for_run(session_id, run_id)
     except DataFusionError as err:
@@ -419,7 +419,7 @@ async def refresh_plan(
     body: RefreshBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionRefreshResponse:
     try:
         return await service.refresh_plan(
             session_id, plan_id, expected_revision=body.expected_revision,
@@ -434,7 +434,7 @@ async def refresh_plan(
 async def recover(
     session_id: str,
     conv: Conversation = Depends(require_owned_session),
-):
+) -> FusionRecoverResponse:
     """孤儿 run 收敛（进程重启恢复；typed 记录，不伪造完成）。"""
     n = service.recover_pending_runs(session_id)
     return FusionRecoverResponse(recovered=n)

@@ -22,7 +22,7 @@ Scenarios (mapped to the WP6 fixture list):
 from __future__ import annotations
 
 import random
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from pyproj import Geod
 
@@ -34,7 +34,7 @@ def _fwd(lon: float, lat: float, az_deg: float, dist_m: float) -> Tuple[float, f
     return lon2, lat2
 
 
-def _fc(features: List[Dict]) -> Dict[str, Any]:
+def _fc(features: List[Dict]) -> Dict[str, object]:
     return {"type": "FeatureCollection", "features": features}
 
 
@@ -61,7 +61,7 @@ def straight_line_oracle(
     start_epoch_s: float = 1_700_000_000.0,
     azimuth_deg: float = 90.0,
     entity_id: str = "ORACLE-1",
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+) -> Tuple[Dict[str, object], Dict[str, object]]:
     """Due-east constant-speed run. Ground truth: per-interval distance ==
     speed*dt (±1 m geodesic fwd rounding), overall bearing == azimuth."""
     features: List[Dict] = []
@@ -83,7 +83,7 @@ def straight_line_oracle(
     return _fc(features), truth
 
 
-def two_entities_oracle() -> Tuple[Dict[str, Any], Dict[str, Any]]:
+def two_entities_oracle() -> Tuple[Dict[str, object], Dict[str, object]]:
     """Two objects with different windows/speeds; truth counts per entity."""
     fc1, t1 = straight_line_oracle(n_points=6, entity_id="BUS-A")
     fc2, t2 = straight_line_oracle(
@@ -95,7 +95,7 @@ def two_entities_oracle() -> Tuple[Dict[str, Any], Dict[str, Any]]:
     return merged, truth
 
 
-def dateline_oracle() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+def dateline_oracle() -> Tuple[Dict[str, object], Dict[str, object], Dict[str, object]]:
     """Track crossing ±180 plus a near-dateline region.
 
     Truth: enter when first fix inside region; cross when both fixes
@@ -129,7 +129,7 @@ def dateline_oracle() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     return _fc(feats), region, truth
 
 
-def sparse_region_skip_oracle() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+def sparse_region_skip_oracle() -> Tuple[Dict[str, object], Dict[str, object], Dict[str, object]]:
     """Two fixes 1200 s apart straddle the region; only a cross may fire."""
     region = {
         "type": "FeatureCollection",
@@ -150,7 +150,7 @@ def sparse_region_skip_oracle() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[st
     return _fc(feats), region, truth
 
 
-def hole_oracle() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+def hole_oracle() -> Tuple[Dict[str, object], Dict[str, object], Dict[str, object]]:
     """Outer square with a hole; ring pass and hole pass on the same run."""
     region = {
         "type": "FeatureCollection",
@@ -181,7 +181,7 @@ def hole_oracle() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     return _fc(feats), region, truth
 
 
-def zero_time_oracle() -> Tuple[Dict[str, Any], Dict[str, Any]]:
+def zero_time_oracle() -> Tuple[Dict[str, object], Dict[str, object]]:
     """Duplicate timestamps: coincident pair (kept, degenerate) plus a
     same-time positional conflict (segment break)."""
     feats = [
@@ -209,7 +209,7 @@ def static_noise_oracle(
     jitter_m: float = 8.0,
     dt_s: float = 60.0,
     seed: int = 7,
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+) -> Tuple[Dict[str, object], Dict[str, object]]:
     """Parked vehicle with bounded jitter → one dwell; then a fast exit."""
     rng = random.Random(seed)
     feats: List[Dict] = []
@@ -235,7 +235,7 @@ def static_noise_oracle(
     return _fc(feats), truth
 
 
-def low_quality_oracle() -> Tuple[Dict[str, Any], Dict[str, Any]]:
+def low_quality_oracle() -> Tuple[Dict[str, object], Dict[str, object]]:
     """Naive times, missing entity id, unparseable time, degenerate geom."""
     feats = [
         # naive timestamp (no tz) — must be flagged, not rejected
@@ -274,7 +274,7 @@ def low_quality_oracle() -> Tuple[Dict[str, Any], Dict[str, Any]]:
 
 def bus_route_oracle(
     seed: int = 11,
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+) -> Tuple[Dict[str, object], Dict[str, object]]:
     """Journey-1 fixture: 3 anonymous buses over a shared corridor with two
     stops each. Truth: 3 entities, 2 dwells each (>=120 s), known segment
     count (no jumps: speeds kept < thresholds)."""

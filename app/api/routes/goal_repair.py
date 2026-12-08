@@ -115,7 +115,7 @@ async def preview_goal_repair(
     session_id: str,
     _user: Optional[dict] = Depends(get_current_user_optional),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> GoalRepairPreviewResponse:
     """版本化补全预览（零副作用；无计划/satisfied → typed 语义错误）。"""
     await _owned_session(session_id, _user, owner_token)
     try:
@@ -132,7 +132,7 @@ async def start_goal_repair(
     body: AttemptStartRequest,
     _user: Optional[dict] = Depends(get_current_user_optional),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> GoalRepairAttemptView:
     """启动一次有界补全（幂等：活跃 attempt 复用；busy 语义见 409 code）。"""
     await _owned_session(session_id, _user, owner_token)
     ctx = _owner_ctx(session_id, _user, owner_token,
@@ -155,7 +155,7 @@ async def get_goal_repair_attempt(
     attempt_id: str,
     _user: Optional[dict] = Depends(get_current_user_optional),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> GoalRepairAttemptView:
     """attempt 状态视图（含 waiting_delivery/runner 丢失的惰性对账）。"""
     from app.services.gis_harness.goal_repair_execution.store import (
         ensure_attempt as ensure_view,
@@ -178,7 +178,7 @@ async def cancel_goal_repair(
     attempt_id: str,
     _user: Optional[dict] = Depends(get_current_user_optional),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> GoalRepairAttemptView:
     """两阶段取消（幂等；已终态 = no-op 披露）。"""
     from app.services.gis_harness.goal_repair_execution.store import (
         ensure_attempt as ensure_view,

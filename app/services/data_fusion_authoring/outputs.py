@@ -84,13 +84,13 @@ def _sha256_file(path: Path) -> str:
 def write_match_bundle(
     run_id: str,
     *,
-    pairs: List[Dict[str, Any]],
-    match_stats: Dict[str, Any],
-    source_cards: Dict[str, Any],
-    plan_snapshot: Dict[str, Any],
+    pairs: List[Dict[str, object]],
+    match_stats: Dict[str, object],
+    source_cards: Dict[str, object],
+    plan_snapshot: Dict[str, object],
     side_keys: Optional[Dict[str, List[str]]] = None,
-    side_briefs: Optional[Dict[str, Dict[str, Dict[str, Any]]]] = None,
-    budget_event: Optional[Dict[str, Any]] = None,
+    side_briefs: Optional[Dict[str, Dict[str, Dict[str, object]]]] = None,
+    budget_event: Optional[Dict[str, object]] = None,
 ) -> Path:
     """run 完成时冻结匹配包（staging 内；commit 由 executor 原子发布）。"""
     d = staging_dir(run_id)
@@ -107,7 +107,7 @@ def write_match_bundle(
     return d
 
 
-def read_match_bundle(run_id: str) -> Optional[Dict[str, Any]]:
+def read_match_bundle(run_id: str) -> Optional[Dict[str, object]]:
     """读取匹配包（commit/分页/审阅查询共用）。缺包 → None（typed 上层）。
 
     commit 后 staging 原子改名为 final —— 两处都可读（同一内容）。
@@ -122,7 +122,7 @@ def read_match_bundle(run_id: str) -> Optional[Dict[str, Any]]:
         pairs = json.load(f)
     with open(d / "match_stats.json", encoding="utf-8") as f:
         stats = json.load(f)
-    cards: Dict[str, Any] = {}
+    cards: Dict[str, object] = {}
     if (d / "source_cards.json").exists():
         with open(d / "source_cards.json", encoding="utf-8") as f:
             cards = json.load(f)
@@ -130,7 +130,7 @@ def read_match_bundle(run_id: str) -> Optional[Dict[str, Any]]:
     if (d / "side_keys.json").exists():
         with open(d / "side_keys.json", encoding="utf-8") as f:
             side_keys = json.load(f)
-    side_briefs: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    side_briefs: Dict[str, Dict[str, Dict[str, object]]] = {}
     if (d / "side_briefs.json").exists():
         with open(d / "side_briefs.json", encoding="utf-8") as f:
             side_briefs = json.load(f)
@@ -148,9 +148,9 @@ def read_match_bundle(run_id: str) -> Optional[Dict[str, Any]]:
 def write_commit_staging(
     run_id: str,
     *,
-    feature_collection: Dict[str, Any],
-    quality_report: Dict[str, Any],
-    lineage: Dict[str, Any],
+    feature_collection: Dict[str, object],
+    quality_report: Dict[str, object],
+    lineage: Dict[str, object],
 ) -> str:
     """commit 包（除收据外）落 staging；返回 fused_fc.json 的文件字节哈希
     —— 收据哈希与核验哈希同源（先写文件后哈希，绝不用内存序列化另算）。"""
@@ -161,7 +161,7 @@ def write_commit_staging(
     return _sha256_file(d / "fused_fc.json")
 
 
-def write_commit_receipt(run_id: str, receipt: Dict[str, Any]) -> None:
+def write_commit_receipt(run_id: str, receipt: Dict[str, object]) -> None:
     """收据最后落盘（携带 fc_sha256 后）；发布前最后一步。"""
     _write_json(staging_dir(run_id) / "receipt.json", receipt)
 
@@ -200,7 +200,7 @@ def claimed_matches_staging(run_id: str) -> bool:
         return False
 
 
-def read_receipt(run_id: str) -> Optional[Dict[str, Any]]:
+def read_receipt(run_id: str) -> Optional[Dict[str, object]]:
     p = final_dir(run_id) / "receipt.json"
     if not p.exists():
         return None
@@ -211,7 +211,7 @@ def read_receipt(run_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def verify_published(run_id: str) -> Dict[str, Any]:
+def verify_published(run_id: str) -> Dict[str, object]:
     """内容可核验性检查（幂等复用前的 J28 同款纪律）。
 
     收据缺失/不可读/缺 fc_sha256 = 核验失败（typed 上层映射
@@ -233,7 +233,7 @@ def verify_published(run_id: str) -> Dict[str, Any]:
     return {"sha256": sha, "receipt": receipt}
 
 
-def load_output_content(run_id: str) -> Optional[Dict[str, Any]]:
+def load_output_content(run_id: str) -> Optional[Dict[str, object]]:
     p = final_dir(run_id) / "fused_fc.json"
     if not p.exists():
         return None
@@ -244,7 +244,7 @@ def load_output_content(run_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def result_page(run_id: str, cursor: int, limit: int) -> Dict[str, Any]:
+def result_page(run_id: str, cursor: int, limit: int) -> Dict[str, object]:
     """融合结果分页（读权威文件；稳定序 = 组装序）。"""
     fc = load_output_content(run_id)
     if fc is None:
@@ -268,7 +268,7 @@ def publish_data_object_for_run(
     owner_scope: Dict[str, str],
     source_refs: Optional[List[str]] = None,
     input_fingerprint: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """commit 包 → durable DataObject（CAS；单一内容后端）。"""
     from app.services.lakehouse.data_object import (
         DataObjectTooLargeError,
@@ -309,8 +309,8 @@ def publish_data_object_for_run(
 
 
 async def register_session_artifact(
-    session_id: str, run_id: str, descriptor: Dict[str, Any],
-    metadata: Dict[str, Any],
+    session_id: str, run_id: str, descriptor: Dict[str, object],
+    metadata: Dict[str, object],
 ) -> Optional[str]:
     """session 台账登记（ref:data-fusion/<run_id>；增值记录，绝不阻断）。"""
     try:

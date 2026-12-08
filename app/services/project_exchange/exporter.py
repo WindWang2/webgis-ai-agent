@@ -102,10 +102,10 @@ async def submit_export(
     project_id: str,
     actor: object,
     *,
-    selection: Optional[Dict[str, Any]] = None,
+    selection: Optional[Dict[str, object]] = None,
     package_name: str = "",
     session_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """提交导出：授权 → 零写入预检 → durable job（幂等）→ 进程内 runner。"""
     project = await _authorize_project(project_id, actor)
     if project is None:
@@ -176,7 +176,7 @@ async def submit_export(
             "message": "工程包导出已启动（进度见任务中心）"}
 
 
-def _normalize_selection(selection: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _normalize_selection(selection: Optional[Dict[str, object]]) -> Dict[str, object]:
     sel = dict(selection or {})
     kind = str(sel.get("kind") or pc.SCOPE_PROJECT)
     if kind not in pc.SCOPES:
@@ -191,14 +191,14 @@ def _normalize_selection(selection: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return out
 
 
-def _read_closure_sync(project_id: str, selection: Dict[str, Any]) -> ProjectClosure:
+def _read_closure_sync(project_id: str, selection: Dict[str, object]) -> ProjectClosure:
     from app.core.database import SessionLocal
 
     with SessionLocal() as db:
         return read_project_closure(db, project_id, selection=selection)
 
 
-def _execution_key(task_type: str, project_id: str, selection: Dict[str, Any],
+def _execution_key(task_type: str, project_id: str, selection: Dict[str, object],
                    name: str, actor: object) -> str:
     from app.services.jobs.submit import build_execution_key
 
@@ -215,7 +215,7 @@ def _execution_key(task_type: str, project_id: str, selection: Dict[str, Any],
 # ── runner ───────────────────────────────────────────────────────────────
 
 async def _run_export_job(
-    job_id: str, project_id: str, selection: Dict[str, Any], actor: object,
+    job_id: str, project_id: str, selection: Dict[str, object], actor: object,
     package_name: str, session_id: Optional[str],
 ) -> None:
     from app.lib.cancellation import CancellationToken, OperationCancelled
@@ -392,7 +392,7 @@ def _execute_export_sync(
     token,
     progress,
     cancel_check,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """物化 → 保真读回 → manifest → ZIP → 原子发布。返回 outcome dict。"""
     staging = packages_root() / f"{package_id}.staging"
     _discard_staging(package_id)
@@ -727,7 +727,7 @@ def _materialize_maps(
     return entries
 
 
-def _map_source_bindings(mapspec: Dict[str, Any], closure: ProjectClosure,
+def _map_source_bindings(mapspec: Dict[str, object], closure: ProjectClosure,
                          logical: dict) -> List[pc.MapSourceBinding]:
     """MapSpec 源 → dataset/artifact 绑定（按 source_ref 精确匹配）。"""
     sources = mapspec.get("sources") or {}
@@ -751,7 +751,7 @@ def _map_source_bindings(mapspec: Dict[str, Any], closure: ProjectClosure,
 
 
 def _materialize_map_rasters(mat: PackageMaterializer, lid: str,
-                             mapspec: Dict[str, Any],
+                             mapspec: Dict[str, object],
                              session_id: Optional[str]) -> None:
     if not session_id:
         return
@@ -783,7 +783,7 @@ def _write_workflows(mat: PackageMaterializer, closure: ProjectClosure,
         runnable = closure._workflow_runnable(node)
         reason = "" if runnable else "存在未 embedded 的输入依赖（见数据集分类）"
         graph_path: Optional[str] = None
-        graph_inline: Dict[str, Any] = {}
+        graph_inline: Dict[str, object] = {}
         if node.graph_spec:
             graph_path = _write_workflow_graph(mat, lid, node.graph_spec)
         bindings = {
@@ -805,7 +805,7 @@ def _write_workflows(mat: PackageMaterializer, closure: ProjectClosure,
 
 
 def _write_workflow_graph(mat: PackageMaterializer, lid: str,
-                          graph: Dict[str, Any]) -> str:
+                          graph: Dict[str, object]) -> str:
     wf_dir = mat.root / "workflows"
     wf_dir.mkdir(parents=True, exist_ok=True)
     path = wf_dir / f"{lid}.graph.json"
@@ -817,7 +817,7 @@ def _write_workflow_graph(mat: PackageMaterializer, lid: str,
 
 # ── manifest 组装辅助 ────────────────────────────────────────────────────
 
-def _bounded_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
+def _bounded_profile(profile: Dict[str, object]) -> Dict[str, object]:
     blob = json.dumps(profile or {}, ensure_ascii=False, default=str)
     if len(blob) <= 32 * 1024:
         return profile or {}
@@ -825,24 +825,24 @@ def _bounded_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
             "reason": "schema_profile 超过 32KB（不随包携带完整画像）"}
 
 
-def _bounded_parameters(params: Dict[str, Any]) -> Dict[str, Any]:
+def _bounded_parameters(params: Dict[str, object]) -> Dict[str, object]:
     blob = json.dumps(params or {}, ensure_ascii=False, default=str)
     if len(blob) <= 16 * 1024:
         return params or {}
     return {"__truncated__": True}
 
 
-def _bounded_inputs_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
+def _bounded_inputs_schema(schema: Dict[str, object]) -> Dict[str, object]:
     blob = json.dumps(schema or {}, ensure_ascii=False, default=str)
     if len(blob) <= 16 * 1024:
         return schema or {}
     return {"__truncated__": True}
 
 
-def _safe_metadata(metadata: Dict[str, Any]) -> Dict[str, Any]:
+def _safe_metadata(metadata: Dict[str, object]) -> Dict[str, object]:
     """项目 metadata_json → 白名单键（防凭据/路径混入 manifest）。"""
     allowed = ("title", "description", "tags", "area", "theme", "crs_preference")
-    out: Dict[str, Any] = {}
+    out: Dict[str, object] = {}
     for key in allowed:
         value = metadata.get(key)
         if isinstance(value, (str, int, float, bool)):
@@ -855,10 +855,10 @@ def _safe_metadata(metadata: Dict[str, Any]) -> Dict[str, Any]:
 
 def _disclosure_payload(closure: ProjectClosure,
                         resolved: Dict[str, PayloadOutcome],
-                        counts: Dict[str, int]) -> Dict[str, Any]:
-    not_included: List[Dict[str, Any]] = []
-    external_links: List[Dict[str, Any]] = []
-    unsupported: List[Dict[str, Any]] = []
+                        counts: Dict[str, int]) -> Dict[str, object]:
+    not_included: List[Dict[str, object]] = []
+    external_links: List[Dict[str, object]] = []
+    unsupported: List[Dict[str, object]] = []
     for real_id, node in closure.datasets.items():
         outcome = resolved.get(real_id) or PayloadOutcome()
         name = node.name or real_id
@@ -945,7 +945,7 @@ def _write_zip(staging: Path, filename: str, job_id: str) -> Tuple[int, str]:
 
 # ── 阶段 C：登记 ─────────────────────────────────────────────────────────
 
-async def _finalize_export(job_id: str, package_id: str, outcome: Dict[str, Any],
+async def _finalize_export(job_id: str, package_id: str, outcome: Dict[str, object],
                            actor: object, session_id: Optional[str]) -> None:
     """exports owner 侧车 + 会话面板 export ref + durable 完成态。"""
     from app.core.database import SessionLocal

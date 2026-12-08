@@ -72,9 +72,9 @@ def _origin(ctx: RepairOwnerContext):
 
 
 async def _dispatch_tool(
-    ctx: RepairOwnerContext, tool_name: str, args: Dict[str, Any],
+    ctx: RepairOwnerContext, tool_name: str, args: Dict[str, object],
     *, call_id: str,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """统一派发（同 wave gate/权限闸；JobOrigin 绑定 actor 身份）。"""
     from app.agent_pi_bridge import _get_shared_dispatch_service
     from app.services.jobs.context import use_origin
@@ -137,8 +137,8 @@ async def preview_delivery_for_binding(
 
 
 async def execute_map_export(
-    ctx: RepairOwnerContext, binding: Dict[str, Any], *, attempt_id: str,
-) -> Dict[str, Any]:
+    ctx: RepairOwnerContext, binding: Dict[str, object], *, attempt_id: str,
+) -> Dict[str, object]:
     """真实地图导出（webgis_map_export；blocking 保留 + CAS 修订）。"""
     params = binding.get("params") or {}
     fmt = str(params.get("format") or "")[:8]
@@ -170,11 +170,11 @@ async def execute_map_export(
 
 
 async def execute_delivery(
-    ctx: RepairOwnerContext, binding: Dict[str, Any], *,
+    ctx: RepairOwnerContext, binding: Dict[str, object], *,
     attempt_id: str, acked_losses: List[str],
     filename_hint: str = "",
     check_cancel: Optional[Any] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """数据成果交付（预览复检 → 损失确认闸 → submit → 有界等待 job）。
 
     ``check_cancel``：协作取消检查点（runner 注入 ``handle.checkpoint``；
@@ -189,7 +189,7 @@ async def execute_delivery(
 
     def _receipt(status: str, *, detail: str = "", error_code: str = "",
                  job_id: str = "", download_url: str = "",
-                 evidence_ref: str = "") -> Dict[str, Any]:
+                 evidence_ref: str = "") -> Dict[str, object]:
         return bounded_action_receipt(
             action_id=aid, action=action, requirement_id=rid, status=status,
             detail=detail, evidence_ref=evidence_ref,
@@ -237,7 +237,7 @@ async def execute_delivery(
 async def _wait_delivery_job(
     ctx: RepairOwnerContext, job_id: str, *, rid: str, aid: str,
     action: str, check_cancel: Optional[Any] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """有界等待交付 job（读路径只读轮询；超时 → waiting_delivery 披露）。"""
     from app.services.data_delivery import get_delivery_job
     from app.services.jobs.lifecycle import JobStatus
@@ -285,9 +285,9 @@ async def _wait_delivery_job(
 
 
 async def execute_runtime_repair(
-    ctx: RepairOwnerContext, binding: Dict[str, Any], *,
-    chapter: Dict[str, Any],
-) -> Dict[str, Any]:
+    ctx: RepairOwnerContext, binding: Dict[str, object], *,
+    chapter: Dict[str, object],
+) -> Dict[str, object]:
     """复用既有 runtime_repair（预算/CAS/用户锁内部自理，不双扣）。"""
     from app.services.gis_harness.map_completion import (
         current_mapspec_for_disclosure,
@@ -299,7 +299,7 @@ async def execute_runtime_repair(
     from app.services.session_data import session_data_manager
 
     def _receipt(status: str, *, detail: str, error_code: str = "",
-                 evidence_ref: str = "") -> Dict[str, Any]:
+                 evidence_ref: str = "") -> Dict[str, object]:
         return bounded_action_receipt(
             action_id=str(binding.get("action_id") or ""),
             action=str(binding.get("action") or ""),
@@ -330,10 +330,10 @@ async def execute_runtime_repair(
 
 
 async def wait_fresh_observation(
-    ctx: RepairOwnerContext, binding: Dict[str, Any], *,
+    ctx: RepairOwnerContext, binding: Dict[str, object], *,
     start_seq: Any, revision: int,
     check_cancel: Optional[Any] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """等待当前修订的真实浏览器新观察（不伪造 verified；有界等待）。"""
     from app.services.gis_harness.render_observation import (
         load_render_observation,
@@ -342,7 +342,7 @@ async def wait_fresh_observation(
     from app.services.session_data import session_data_manager
 
     def _receipt(status: str, *, detail: str, error_code: str = "",
-                 evidence_ref: str = "") -> Dict[str, Any]:
+                 evidence_ref: str = "") -> Dict[str, object]:
         return bounded_action_receipt(
             action_id=str(binding.get("action_id") or ""),
             action=str(binding.get("action") or ""),
@@ -380,8 +380,8 @@ async def wait_fresh_observation(
 
 
 async def execute_state_reread(
-    ctx: RepairOwnerContext, binding: Dict[str, Any],
-) -> Dict[str, Any]:
+    ctx: RepairOwnerContext, binding: Dict[str, object],
+) -> Dict[str, object]:
     """stale_reread：只读重读当前权威状态（新事实由重终验自然消费）。"""
     from app.services.session_data import session_data_manager
 
@@ -403,9 +403,9 @@ async def execute_state_reread(
 
 
 async def execute_requalify(
-    ctx: RepairOwnerContext, binding: Dict[str, Any],
-    chapter: Dict[str, Any],
-) -> Dict[str, Any]:
+    ctx: RepairOwnerContext, binding: Dict[str, object],
+    chapter: Dict[str, object],
+) -> Dict[str, object]:
     """requalify：只读数据资格重判（workflow_contract 角色状态重读）。"""
     contract = (chapter or {}).get("workflow_contract") \
         if isinstance(chapter, dict) else None
@@ -427,7 +427,7 @@ async def execute_requalify(
         evidence_ref="qualification:reread")
 
 
-def needs_user_receipt(binding: Dict[str, Any]) -> Dict[str, Any]:
+def needs_user_receipt(binding: Dict[str, object]) -> Dict[str, object]:
     return bounded_action_receipt(
         action_id=str(binding.get("action_id") or ""),
         action=str(binding.get("action") or ""),

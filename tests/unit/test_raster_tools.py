@@ -78,6 +78,7 @@ async def test_raster_reclassify_invalid_path(advanced_tools):
         "scheme": [{"min": 0, "max": 1, "value": 1}],
     })
     _assert_error(result)
+    assert result.get("success") is False
 
 
 @pytest.mark.asyncio
@@ -88,6 +89,7 @@ async def test_raster_reclassify_empty_scheme(advanced_tools, tmp_raster):
         "scheme": [],
     })
     _assert_error(result)
+    assert result.get("success") is False
 
 
 # ─── raster_calculator ──────────────────────────────────────────

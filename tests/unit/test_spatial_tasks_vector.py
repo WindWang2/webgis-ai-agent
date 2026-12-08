@@ -8,6 +8,7 @@ order (row-major), same geometry coordinates, same count/weight properties.
 import math
 
 import numpy as np
+import pytest
 
 from app.services.spatial_tasks import _build_grid_features, _build_heatmap_grid
 
@@ -75,7 +76,7 @@ def test_build_grid_features_row_major_order():
 
 def test_build_grid_features_too_dense_raises():
     H = np.ones((800, 700), dtype=int)  # 560k nonzero > 500k cap
-    with np.testing.assert_raises(ValueError):
+    with pytest.raises(ValueError):
         _build_grid_features(H, np.arange(801.0), np.arange(701.0), 1.0)
 
 

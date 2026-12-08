@@ -192,7 +192,7 @@ async def get_celery_task_status(
     db: AsyncSession = Depends(get_async_db),
     _user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> CeleryTaskStatusResponse:
     """查询 Celery 异步任务状态（审计 S34：校验任务所有权）
 
     ADR-0052：保持原响应键不变（Celery 语义的 status/result/progress），但在存在
@@ -221,7 +221,7 @@ async def revoke_celery_task(
     db: AsyncSession = Depends(get_async_db),
     _user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> CeleryTaskRevokeResponse:
     """撤销 Celery 异步任务（审计 S34：校验任务所有权）
 
     ADR-0052：撤销改为「先协作、后 revoke」—— 先把 durable job 的

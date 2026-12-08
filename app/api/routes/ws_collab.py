@@ -219,7 +219,7 @@ class _CollabConnection:
             try:
                 self.queue.put_nowait(None)  # 结束 send_loop
             except asyncio.QueueFull:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             self._schedule_close()
 
     def _schedule_close(self) -> None:
@@ -227,13 +227,13 @@ class _CollabConnection:
         try:
             asyncio.get_running_loop().create_task(self._close_ws())
         except RuntimeError:
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     async def _close_ws(self) -> None:
         try:
             await self.ws.close()
         except Exception:  # noqa: BLE001
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     async def send_loop(self) -> None:
         try:
@@ -609,7 +609,7 @@ async def collab_websocket(websocket: WebSocket, session_id: str) -> None:
                 }})
             # 其他事件：白名单外静默丢弃（预算已扣 —— 洪水会被断开）。
     except WebSocketDisconnect:
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     except Exception as exc:  # noqa: BLE001
         logger.error(f"[ws-collab] error for {session_id}: {exc}")
     finally:

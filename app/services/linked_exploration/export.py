@@ -43,14 +43,14 @@ _ANNOTATION_MAX_CHARS = 400
 
 async def export_exploration(
     session_id: str,
-    actor: Dict[str, Any],
+    actor: Dict[str, object],
     *,
     fmt: str = "svg",
     dpi: int = 150,
     view_id: Optional[str] = None,
-    plan_raw: Optional[Dict[str, Any]] = None,
+    plan_raw: Optional[Dict[str, object]] = None,
     title: str = "",
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """冻结导出：组合条件进图面 + 图表统计同范围印出（三格式）。"""
     fmt = str(fmt or "svg").lower()
     if fmt not in _VALID_FORMATS:
@@ -123,7 +123,7 @@ async def export_exploration(
     if not (isinstance(bounds, list) and len(bounds) == 4):
         bounds = None
 
-    manifest: Dict[str, Any] = {
+    manifest: Dict[str, object] = {
         "schema_version": 1,
         "domain": "linked_exploration",
         "format": fmt,
@@ -149,14 +149,14 @@ async def export_exploration(
 
 async def _render_and_persist(
     session_id: str,
-    doc: Dict[str, Any],
+    doc: Dict[str, object],
     *,
     fmt: str,
     dpi: int,
     bounds: Optional[List[Any]],
-    manifest: Dict[str, Any],
-    summary: Dict[str, Any],
-) -> Dict[str, Any]:
+    manifest: Dict[str, object],
+    summary: Dict[str, object],
+) -> Dict[str, object]:
     """SVG 编码 → PNG/PDF 转换 → 持久化（v2/v3 共享尾链）。"""
     from app.services.mapspec_to_svg import compile_mapspec_to_svg_detailed
 
@@ -201,7 +201,7 @@ async def _render_and_persist(
     }
 
 
-def _build_frozen_fc(features: List[Any]) -> Dict[str, Any]:
+def _build_frozen_fc(features: List[Any]) -> Dict[str, object]:
     """冻结要素 → inlineData FC（纯 CPU 循环；调用方走 to_thread）。"""
     return {
         "type": "FeatureCollection",
@@ -218,13 +218,13 @@ def _build_frozen_fc(features: List[Any]) -> Dict[str, Any]:
 
 async def _export_multi_source(
     session_id: str,
-    actor: Dict[str, Any],
+    actor: Dict[str, object],
     *,
     plan: Any,
     fmt: str,
     dpi: int,
     title: str,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """v3 多源冻结导出：逐源图层过滤（传播投影后）+ 逐源口径卡。
 
     诚实性边界（沿 P1-3 纪律）：
@@ -245,7 +245,7 @@ async def _export_multi_source(
 
     # 2. 逐源冻结（导出图面同代数据；预览后再冻结并复核锚 —— 收窄
     #    TOCTOU 窗口到编码期间，编码内不再读源）
-    frozen_by_ref: Dict[str, Any] = {}
+    frozen_by_ref: Dict[str, object] = {}
     for binding in contract.plan_source_bindings(plan):
         ref_id = binding.anchor.ref_id
         if ref_id in frozen_by_ref:
@@ -277,7 +277,7 @@ async def _export_multi_source(
     filtered_layer_ids: List[str] = []
     unprojected: List[str] = []
     not_on_map: List[str] = []
-    per_source_manifest: Dict[str, Any] = {}
+    per_source_manifest: Dict[str, object] = {}
     for binding in contract.plan_source_bindings(plan):
         sid = binding.source_id
         ref_id = binding.anchor.ref_id
@@ -343,7 +343,7 @@ async def _export_multi_source(
     if not (isinstance(bounds, list) and len(bounds) == 4):
         bounds = None
 
-    manifest: Dict[str, Any] = {
+    manifest: Dict[str, object] = {
         "schema_version": 1,
         "domain": "linked_exploration",
         "format": fmt,
@@ -373,7 +373,7 @@ async def _export_multi_source(
         manifest=manifest, summary=summary)
 
 
-def _layer_source_ref(layer: Dict[str, Any], doc: Dict[str, Any]) -> Optional[str]:
+def _layer_source_ref(layer: Dict[str, object], doc: Dict[str, object]) -> Optional[str]:
     """图层 source → ref id（与 G41 source_ref_of 同协议）。
 
     生产形态：``layer["source"] = "<source key>"`` + 顶层
@@ -405,8 +405,8 @@ def _layer_source_ref(layer: Dict[str, Any], doc: Dict[str, Any]) -> Optional[st
 
 
 def _apply_layer_filters(
-    doc: Dict[str, Any], ref_id: str, combined_expr: Optional[List[Any]],
-    frozen_fc: Optional[Dict[str, Any]] = None,
+    doc: Dict[str, object], ref_id: str, combined_expr: Optional[List[Any]],
+    frozen_fc: Optional[Dict[str, object]] = None,
 ) -> List[str]:
     """引用探索源 ref 的图层：filter AND 组合表达式（与既有用户过滤相交，
     不覆盖 —— E15）+ 同代水化 source → inlineData（SVG 编译器消费 inline；
@@ -445,7 +445,7 @@ def _apply_layer_filters(
     return filtered
 
 
-def _chart_rows_for(statistics: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], int]:
+def _chart_rows_for(statistics: Dict[str, object]) -> Tuple[List[Dict[str, object]], int]:
     """类别行有界投影 → (导出行, 统计总行数)。
 
     硬切会丢弃排序尾部的 other 溢出桶（它汇总被并入的类别）—— 有截断时
@@ -459,7 +459,7 @@ def _chart_rows_for(statistics: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], i
     return rows, len(rows_all)
 
 
-def _chart_payload_for(statistics: Dict[str, Any], chart: Any) -> Optional[Dict[str, Any]]:
+def _chart_payload_for(statistics: Dict[str, object], chart: Any) -> Optional[Dict[str, object]]:
     """facet 统计 → chart_panel inline 数据（[{name,value}]，有界）。
 
     聚合口径取 ``chart.aggregation``（count/sum/mean/min/max）—— 不再
@@ -520,8 +520,8 @@ def _chart_payload_for(statistics: Dict[str, Any], chart: Any) -> Optional[Dict[
 
 
 def _inject_chart_components(
-    doc: Dict[str, Any], preview: Dict[str, Any], charts: List[Any], title: str,
-) -> List[Dict[str, Any]]:
+    doc: Dict[str, object], preview: Dict[str, object], charts: List[Any], title: str,
+) -> List[Dict[str, object]]:
     """注入 chart_panel ×N（SVG 编译器渲染 inline chart）。
 
     返回图表行截断与 other 溢出桶披露（manifest 落盘，不静默丢行）。
@@ -540,7 +540,7 @@ def _inject_chart_components(
         if not (isinstance(c, dict)
                 and str(c.get("id") or "").startswith("g46-export-"))
     ]
-    disclosures: List[Dict[str, Any]] = []
+    disclosures: List[Dict[str, object]] = []
     for chart_preview in preview.get("charts", []):
         chart = next(
             (c for c in charts if c.chart_id == chart_preview.get("chart_id")), None)
@@ -578,9 +578,9 @@ def _inject_chart_components(
 
 
 def _inject_annotation(
-    doc: Dict[str, Any], preview: Dict[str, Any], conditions: List[Any],
+    doc: Dict[str, object], preview: Dict[str, object], conditions: List[Any],
     ref_id: str, title: str, *,
-    per_source: Optional[Dict[str, Any]] = None,
+    per_source: Optional[Dict[str, object]] = None,
     not_on_map: Optional[List[str]] = None,
     unprojected: Optional[List[str]] = None,
     plan_digest: Optional[str] = None,

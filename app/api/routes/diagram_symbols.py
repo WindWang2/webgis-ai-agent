@@ -78,7 +78,7 @@ async def inspect(
     layer_id: str,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DiagramSymbolInspectResponse:
     result = await inspect_diagram_symbol(session_id, layer_id)
     if result.get("status") == "rejected":
         raise _fail(result["diagnostics"]) from None
@@ -93,7 +93,7 @@ async def plan(
     body: PlanBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DiagramSymbolPlanResponse:
     result = await plan_diagram_symbol(
         session_id, layer_id, body.block, layout_policy=body.layout_policy)
     if result.get("status") == "rejected":
@@ -109,7 +109,7 @@ async def apply(
     body: ApplyBody,
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     conv: Conversation = Depends(require_owned_session),
-):
+) -> DiagramSymbolApplyResponse:
     result = await apply_diagram_symbol(
         session_id, layer_id, body.block,
         mode=body.mode,

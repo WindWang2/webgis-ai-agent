@@ -35,7 +35,7 @@ class PreconditionResult:
     verdict: PreconditionVerdict
     message: str = ""
     transform_hint: str = ""
-    facts_used: Dict[str, Any] = field(default_factory=dict)
+    facts_used: Dict[str, object] = field(default_factory=dict)
     # G02：显式 deferred 标志 —— verdict=PASS 且本标志为 True 表示
     # 「通过是因为事实缺席（未知 ≠ 满足）」，而非证据支持的方法学通过。
     # 显式字段而非 facts_used 启发式：temporal_field_required 等 checker
@@ -66,7 +66,7 @@ def pass_evidence_state(result: PreconditionResult) -> str:
 
 
 # ── 事实读取助手（缺省安全）──────────────────────────────────────────
-def _fact(profile: Dict[str, Any], key: str, *types: type) -> Optional[Any]:
+def _fact(profile: Dict[str, object], key: str, *types: type) -> Optional[Any]:
     v = (profile or {}).get(key)
     if v is None:
         return None
@@ -75,25 +75,25 @@ def _fact(profile: Dict[str, Any], key: str, *types: type) -> Optional[Any]:
     return v
 
 
-def _int_fact(profile: Dict[str, Any], key: str) -> Optional[int]:
+def _int_fact(profile: Dict[str, object], key: str) -> Optional[int]:
     v = _fact(profile, key, int, float)
     if v is None or isinstance(v, bool):
         return None
     return int(v)
 
 
-def _fields_known(profile: Dict[str, Any]) -> bool:
+def _fields_known(profile: Dict[str, object]) -> bool:
     return bool(isinstance((profile or {}).get("fields"), dict)
                 and (profile or {}).get("fields"))
 
 
-def _numeric_fields(profile: Dict[str, Any]) -> List[str]:
+def _numeric_fields(profile: Dict[str, object]) -> List[str]:
     v = _fact(profile, "numericFields", list)
     return [str(x) for x in v] if v else []
 
 
 # ── 前置条件实现 ─────────────────────────────────────────────────────
-def _check_numeric_field_required(profile: Dict[str, Any]) -> PreconditionResult:
+def _check_numeric_field_required(profile: Dict[str, object]) -> PreconditionResult:
     rid = "numeric_field_required"
     if not _fields_known(profile):
         return PreconditionResult(rid, "PASS", "fields unknown — deferred", deferred=True)
@@ -112,7 +112,7 @@ def _check_numeric_field_required(profile: Dict[str, Any]) -> PreconditionResult
         "画像字段已知但无数值字段 —— 本方法需要至少一个数值属性")
 
 
-def _check_nonzero_variance(profile: Dict[str, Any]) -> PreconditionResult:
+def _check_nonzero_variance(profile: Dict[str, object]) -> PreconditionResult:
     rid = "nonzero_variance_required"
     var = _fact(profile, "valueVariance", int, float)
     if var is None:
@@ -125,7 +125,7 @@ def _check_nonzero_variance(profile: Dict[str, Any]) -> PreconditionResult:
         facts_used={"valueVariance": float(var)})
 
 
-def _check_projected_crs(profile: Dict[str, Any]) -> PreconditionResult:
+def _check_projected_crs(profile: Dict[str, object]) -> PreconditionResult:
     rid = "projected_crs_required"
     crs = _fact(profile, "crs", str)
     if not crs:
@@ -144,7 +144,7 @@ def _check_projected_crs(profile: Dict[str, Any]) -> PreconditionResult:
         facts_used={"crsClass": data_class})
 
 
-def _check_local_metric_crs(profile: Dict[str, Any]) -> PreconditionResult:
+def _check_local_metric_crs(profile: Dict[str, object]) -> PreconditionResult:
     rid = "local_metric_crs_required"
     crs = _fact(profile, "crs", str)
     if not crs:
@@ -169,7 +169,7 @@ def _check_local_metric_crs(profile: Dict[str, Any]) -> PreconditionResult:
         facts_used={"crsClass": data_class})
 
 
-def _check_temporal_field_required(profile: Dict[str, Any]) -> PreconditionResult:
+def _check_temporal_field_required(profile: Dict[str, object]) -> PreconditionResult:
     rid = "temporal_field_required"
     has_time = _fact(profile, "hasTimeField", bool)
     if has_time is None:
@@ -180,7 +180,7 @@ def _check_temporal_field_required(profile: Dict[str, Any]) -> PreconditionResul
         rid, "INSUFFICIENT_DATA", "数据无时间字段 —— 时序方法不适用")
 
 
-def _check_min_temporal_observations(n_min: int, profile: Dict[str, Any]) -> PreconditionResult:
+def _check_min_temporal_observations(n_min: int, profile: Dict[str, object]) -> PreconditionResult:
     rid = f"min_temporal_observations:{n_min}"
     count = _int_fact(profile, "temporalObservationCount")
     if count is None:
@@ -198,13 +198,13 @@ def _check_min_temporal_observations(n_min: int, profile: Dict[str, Any]) -> Pre
         facts_used={"temporalObservationCount": count})
 
 
-def _make_min_temporal(n_min: int) -> Callable[[Dict[str, Any]], PreconditionResult]:
-    def _check(profile: Dict[str, Any]) -> PreconditionResult:
+def _make_min_temporal(n_min: int) -> Callable[[Dict[str, object]], PreconditionResult]:
+    def _check(profile: Dict[str, object]) -> PreconditionResult:
         return _check_min_temporal_observations(n_min, profile)
     return _check
 
 
-def _check_raster_band_required(n_bands: int, profile: Dict[str, Any]) -> PreconditionResult:
+def _check_raster_band_required(n_bands: int, profile: Dict[str, object]) -> PreconditionResult:
     rid = f"raster_band_required:{n_bands}"
     count = _int_fact(profile, "bandCount")
     if count is None:
@@ -217,13 +217,13 @@ def _check_raster_band_required(n_bands: int, profile: Dict[str, Any]) -> Precon
         facts_used={"bandCount": count})
 
 
-def _make_raster_band(n_bands: int) -> Callable[[Dict[str, Any]], PreconditionResult]:
-    def _check(profile: Dict[str, Any]) -> PreconditionResult:
+def _make_raster_band(n_bands: int) -> Callable[[Dict[str, object]], PreconditionResult]:
+    def _check(profile: Dict[str, object]) -> PreconditionResult:
         return _check_raster_band_required(n_bands, profile)
     return _check
 
 
-def _check_band_semantics_required(profile: Dict[str, Any]) -> PreconditionResult:
+def _check_band_semantics_required(profile: Dict[str, object]) -> PreconditionResult:
     rid = "band_semantics_required"
     roles = _fact(profile, "bandSemantics", list)
     if roles is None:
@@ -236,7 +236,7 @@ def _check_band_semantics_required(profile: Dict[str, Any]) -> PreconditionResul
         transform_hint="declare band_map roles (red/nir/...)")
 
 
-def _check_point_support_required(profile: Dict[str, Any]) -> PreconditionResult:
+def _check_point_support_required(profile: Dict[str, object]) -> PreconditionResult:
     rid = "point_support_required"
     types = _fact(profile, "geometryTypes", list)
     if not types:
@@ -251,7 +251,7 @@ def _check_point_support_required(profile: Dict[str, Any]) -> PreconditionResult
         f"几何族 {sorted(families)} 不是点支撑 —— 方法需要点过程支撑")
 
 
-def _check_positive_weights_required(profile: Dict[str, Any]) -> PreconditionResult:
+def _check_positive_weights_required(profile: Dict[str, object]) -> PreconditionResult:
     rid = "positive_weights_required"
     has_negative = _fact(profile, "hasNegativeWeights", bool)
     if has_negative is None:
@@ -262,7 +262,7 @@ def _check_positive_weights_required(profile: Dict[str, Any]) -> PreconditionRes
         rid, "INVALID_METHOD", "权重含负值 —— 该方法要求非负权重")
 
 
-def _check_grid_identity_match(profile: Dict[str, Any]) -> PreconditionResult:
+def _check_grid_identity_match(profile: Dict[str, object]) -> PreconditionResult:
     """grid_identity_match —— 光学/SAR 跨模态对齐的网格恒等前置。
 
     画像携带 grid 事实（crs/width/height/transform 任一）时核查双模态
@@ -283,7 +283,7 @@ def _check_grid_identity_match(profile: Dict[str, Any]) -> PreconditionResult:
         rid, "PASS", facts_used={"grid": sorted(k for k in grid)})
 
 
-def _check_binary_field_required(profile: Dict[str, Any]) -> PreconditionResult:
+def _check_binary_field_required(profile: Dict[str, object]) -> PreconditionResult:
     rid = "binary_field_required"
     if not _fields_known(profile):
         return PreconditionResult(rid, "PASS", "fields unknown — deferred", deferred=True)
@@ -301,7 +301,7 @@ def _check_binary_field_required(profile: Dict[str, Any]) -> PreconditionResult:
     )
 
 
-def _check_min_numeric_samples(n_min: int, profile: Dict[str, Any]) -> PreconditionResult:
+def _check_min_numeric_samples(n_min: int, profile: Dict[str, object]) -> PreconditionResult:
     rid = f"min_numeric_samples:{n_min}"
     count = _int_fact(profile, "numericSampleCount")
     if count is None:
@@ -323,15 +323,15 @@ def _check_min_numeric_samples(n_min: int, profile: Dict[str, Any]) -> Precondit
         facts_used={"sampleCount": count})
 
 
-def _make_min_numeric(n_min: int) -> Callable[[Dict[str, Any]], PreconditionResult]:
-    def _check(profile: Dict[str, Any]) -> PreconditionResult:
+def _make_min_numeric(n_min: int) -> Callable[[Dict[str, object]], PreconditionResult]:
+    def _check(profile: Dict[str, object]) -> PreconditionResult:
         return _check_min_numeric_samples(n_min, profile)
     return _check
 
 
 # ── 注册表 ───────────────────────────────────────────────────────────
 # 固定 id → checker；参数化 id（prefix:N）由 _resolve_checker 解析。
-_PRECONDITIONS: Dict[str, Callable[[Dict[str, Any]], PreconditionResult]] = {
+_PRECONDITIONS: Dict[str, Callable[[Dict[str, object]], PreconditionResult]] = {
     "numeric_field_required": _check_numeric_field_required,
     "nonzero_variance_required": _check_nonzero_variance,
     "projected_crs_required": _check_projected_crs,
@@ -375,7 +375,7 @@ PRECONDITION_DESCRIPTIONS: Dict[str, str] = {
 }
 
 
-def _resolve_checker(precondition_id: str) -> Optional[Callable[[Dict[str, Any]], PreconditionResult]]:
+def _resolve_checker(precondition_id: str) -> Optional[Callable[[Dict[str, object]], PreconditionResult]]:
     if precondition_id in _PRECONDITIONS:
         return _PRECONDITIONS[precondition_id]
     prefix = precondition_id.split(":", 1)[0]
@@ -402,7 +402,7 @@ def precondition_exists(precondition_id: str) -> bool:
 
 
 def evaluate_precondition(
-    precondition_id: str, profile: Optional[Dict[str, Any]],
+    precondition_id: str, profile: Optional[Dict[str, object]],
 ) -> PreconditionResult:
     checker = _resolve_checker(precondition_id)
     if checker is None:
@@ -413,7 +413,7 @@ def evaluate_precondition(
 
 
 def evaluate_preconditions(
-    precondition_ids: List[str], profile: Optional[Dict[str, Any]],
+    precondition_ids: List[str], profile: Optional[Dict[str, object]],
 ) -> List[PreconditionResult]:
     return [evaluate_precondition(pid, profile) for pid in precondition_ids]
 

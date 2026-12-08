@@ -64,7 +64,7 @@ class RemediationServiceError(Exception):
     """typed 服务错误（code / message / status_code；REST 与 Pi 共用）。"""
 
     def __init__(self, code: str, message: str, *, status_code: int = 422,
-                 details: Optional[Dict[str, Any]] = None) -> None:
+                 details: Optional[Dict[str, object]] = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
@@ -98,7 +98,7 @@ async def _decision_lock(session_id: str):
 # ═════════════════════════════════════════════════════════════════════
 
 
-async def _save_plan(session_id: str, plan: Dict[str, Any]) -> bool:
+async def _save_plan(session_id: str, plan: Dict[str, object]) -> bool:
     from app.services.session_data import session_data_manager
     from app.services.session_state_atomic import atomic_update_state
 
@@ -123,7 +123,7 @@ async def _save_plan(session_id: str, plan: Dict[str, Any]) -> bool:
         return False
 
 
-async def _load_plan(session_id: str, plan_id: str) -> Optional[Dict[str, Any]]:
+async def _load_plan(session_id: str, plan_id: str) -> Optional[Dict[str, object]]:
     from app.services.session_data import session_data_manager
 
     try:
@@ -140,7 +140,7 @@ async def _load_plan(session_id: str, plan_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-async def _record_decision(session_id: str, entry: Dict[str, Any]) -> bool:
+async def _record_decision(session_id: str, entry: Dict[str, object]) -> bool:
     from app.services.session_data import session_data_manager
     from app.services.session_state_atomic import atomic_update_state
 
@@ -164,7 +164,7 @@ async def _record_decision(session_id: str, entry: Dict[str, Any]) -> bool:
         return False
 
 
-async def _load_decisions(session_id: str) -> List[Dict[str, Any]]:
+async def _load_decisions(session_id: str) -> List[Dict[str, object]]:
     from app.services.session_data import session_data_manager
 
     try:
@@ -187,14 +187,14 @@ def _plan_id(plan_fingerprint: str, base_revision: int) -> str:
 # ═════════════════════════════════════════════════════════════════════
 
 
-def _spec_components_of(mapspec: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _spec_components_of(mapspec: Dict[str, object]) -> List[Dict[str, object]]:
     layout = mapspec.get("layout") if isinstance(mapspec, dict) else None
     comps = layout.get("components") if isinstance(layout, dict) else None
     return [c for c in (comps or []) if isinstance(c, dict)]
 
 
 def _derive_free_position(
-    mapspec: Dict[str, Any], component_type: str, current_id: str,
+    mapspec: Dict[str, object], component_type: str, current_id: str,
 ) -> Tuple[Optional[str], Optional[str]]:
     """注册表 allowed_positions 词表内选第一个空闲槽位。
 
@@ -228,8 +228,8 @@ def _derive_free_position(
     return None, "no_free_position"
 
 
-def _component_entry(mapspec: Dict[str, Any], component_id: str
-                     ) -> Optional[Dict[str, Any]]:
+def _component_entry(mapspec: Dict[str, object], component_id: str
+                     ) -> Optional[Dict[str, object]]:
     for comp in _spec_components_of(mapspec):
         if str(comp.get("id") or "") == component_id:
             return comp
@@ -237,11 +237,11 @@ def _component_entry(mapspec: Dict[str, Any], component_id: str
 
 
 def _preview_entries(
-    plan: Dict[str, Any], candidates: List[Dict[str, Any]], mapspec: Dict[str, Any],
-) -> Dict[str, Any]:
+    plan: Dict[str, object], candidates: List[Dict[str, object]], mapspec: Dict[str, object],
+) -> Dict[str, object]:
     """组件类候选的 before/after 作用域投影（纯；零持久修改）。"""
-    previews: List[Dict[str, Any]] = []
-    refusals: List[Dict[str, Any]] = []
+    previews: List[Dict[str, object]] = []
+    refusals: List[Dict[str, object]] = []
     for cand in candidates:
         kind = str(cand.get("kind") or "")
         params = cand.get("params") or {}
@@ -317,7 +317,7 @@ async def plan_remediation(
     session_id: str,
     *,
     finding_ids: Sequence[str] = (),
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """验收报告 → 有界修复计划（提案持久化；零 mutation）。"""
     from app.contracts.workbench_locks import (
         locked_component_ids_of,
@@ -401,7 +401,7 @@ async def preview_remediation(
     plan_id: str,
     *,
     candidate_ids: Sequence[str] = (),
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """只读 before/after 预览（不改持久 MapSpec）。"""
     from app.services.mapspec_store import mapspec_store
 
@@ -439,7 +439,7 @@ async def apply_remediation(
     expected_revision: Optional[int] = None,
     owner_id: Optional[str] = None,
     owner_token: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """修复事务执行（顺序 CAS；首败即停并如实报部分状态）。
 
     ``owner_id`` / ``owner_token``：调用方属主身份（REST 从
@@ -547,8 +547,8 @@ async def apply_remediation(
         locked_layers = set(locked_layer_ids_of(doc))
         locked_components = set(locked_component_ids_of(doc))
 
-        applied: List[Dict[str, Any]] = []
-        refused: List[Dict[str, Any]] = []
+        applied: List[Dict[str, object]] = []
+        refused: List[Dict[str, object]] = []
         partial = False
         stop_reason = ""
         rev = current
@@ -735,7 +735,7 @@ async def apply_remediation(
 async def _apply_export_verify(
     session_id: str, export_fmt: str, expected_revision: int,
     *, owner_id: Optional[str] = None, owner_token: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """导出类候选：webgis_map_export（dispatcher 唯一入口）→ 真实产物
     字节实测 → lineage 持久关联（WP4 闭环）。
 
@@ -808,7 +808,7 @@ async def _apply_export_verify(
         persist=True, revision=int(expected_revision),
         fingerprint="")
     manifest_checksum = str(raw.get("checksum") or "")[:80]
-    detail: Dict[str, Any] = {
+    detail: Dict[str, object] = {
         "format": export_fmt,
         "artifact_ok": verification.get("ok") is True,
         "artifact_checksum": str(verification.get("checksum") or "")[:80],
@@ -833,7 +833,7 @@ async def _apply_export_verify(
 
 async def _apply_intent(
     session_id: str, intent: Any, expected_revision: int, mutation_id: str,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """单笔组件 mutation（既有 lifecycle 事务：锁/CAS/checkpoint/undo）。"""
     from app.services.mapspec.shared_engine import get_shared_lifecycle_engine
 
@@ -852,7 +852,7 @@ async def _apply_intent(
 
 
 async def _apply_runtime_restore(session_id: str, revision: int
-                                 ) -> Dict[str, Any]:
+                                 ) -> Dict[str, object]:
     """既有 run_runtime_repair 复用（预算/锁/CAS 内部自理）。"""
     from app.services.gis_harness.map_completion import (
         current_mapspec_for_disclosure,
@@ -866,7 +866,7 @@ async def _apply_runtime_restore(session_id: str, revision: int
     map_state = await session_data_manager.get_map_state(session_id)
     mapspec, cur = await current_mapspec_for_disclosure(session_id)
     observation = await load_render_observation(session_id, map_state)
-    chapter: Dict[str, Any] = {}
+    chapter: Dict[str, object] = {}
     try:
         from app.services.session_plan import load_session_plan
 
@@ -914,7 +914,7 @@ async def reject_remediation(
     plan_id: str,
     *,
     reason: str = "",
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """用户否决提案（决策入账；下一轮 plan 对同 finding 标注）。"""
     async with _decision_lock(session_id):
         plan = await _load_plan(session_id, plan_id)

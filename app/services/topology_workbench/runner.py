@@ -65,8 +65,8 @@ class RunExecutionError(Exception):
 
 
 def compute_input_digest(
-    ruleset_digest: str, role_fingerprints: Dict[str, str], scopes: Dict[str, Any],
-    role_refs: Optional[Dict[str, Dict[str, Any]]] = None,
+    ruleset_digest: str, role_fingerprints: Dict[str, str], scopes: Dict[str, object],
+    role_refs: Optional[Dict[str, Dict[str, object]]] = None,
 ) -> str:
     """复用键：全部源内容指纹 + 源绑定身份（kind/ref）+ 规则 digest + scope + 方法版本。
 
@@ -99,7 +99,7 @@ async def execute_topology_run(
     should_cancel: Callable[[], bool] = lambda: False,
     allow_source_refresh: bool = False,
     recheck_of_run_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """执行一次运行（幂等：terminal 状态直接返回；失败路径落 failed 行）。"""
 
     from app.core.database import SessionLocal
@@ -135,8 +135,8 @@ async def execute_topology_run(
             }
         run = db.get(TopologyRun, run_id)
 
-        rules: List[Dict[str, Any]] = list(run.rules_snapshot or [])
-        bindings_evidence: Dict[str, Dict[str, Any]] = dict(run.bindings or {})
+        rules: List[Dict[str, object]] = list(run.rules_snapshot or [])
+        bindings_evidence: Dict[str, Dict[str, object]] = dict(run.bindings or {})
         try:
             result = await _execute(
                 db, run, rules, bindings_evidence,
@@ -178,11 +178,11 @@ async def execute_topology_run(
 
 
 async def _execute(
-    db: Any, run: Any, rules: List[Dict[str, Any]],
-    bindings_evidence: Dict[str, Dict[str, Any]],
+    db: Any, run: Any, rules: List[Dict[str, object]],
+    bindings_evidence: Dict[str, Dict[str, object]],
     *, should_cancel: Callable[[], bool],
     allow_source_refresh: bool, recheck_of_run_id: Optional[str],
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """核心执行（在 run.status=running 下；异常由调用方落 failed）。"""
 
     enabled_rules = [r for r in rules if r.get("enabled")]
@@ -194,10 +194,10 @@ async def _execute(
     # ── 1. 逐角色再解析 + 指纹比对（提交期 vs 执行期） ──────────────────
     # worker 侧鉴权与 data_quality 同纪律：提交者（created_by）必须仍是会话
     # 所有者（Conversation.user_id 匹配）；伪造任务参数不能读他人会话 ref。
-    role_snapshots: Dict[str, Any] = {}
+    role_snapshots: Dict[str, object] = {}
     role_fingerprints: Dict[str, str] = {}
-    role_scopes: Dict[str, Any] = {}
-    role_refs: Dict[str, Dict[str, Any]] = {}
+    role_scopes: Dict[str, object] = {}
+    role_refs: Dict[str, Dict[str, object]] = {}
     for role, ev in bindings_evidence.items():
         binding = ev.get("binding") or {}
         snap = await _resolve_binding_for_execution(role, binding, run)
@@ -287,7 +287,7 @@ async def _execute(
 # ─── 内部：绑定再解析 / 复用 / 预检族 / 求值分派 ─────────────────────────
 
 
-async def _resolve_binding_for_execution(role: str, binding: Dict[str, Any], run: Any):
+async def _resolve_binding_for_execution(role: str, binding: Dict[str, object], run: Any):
     """worker 侧再解析（同一服务面；鉴权 = 提交者仍拥有该会话/项目）。"""
     from app.services.topology_workbench.snapshots import (
         SnapshotError,
@@ -342,14 +342,14 @@ def _find_reusable_run(db: Any, run: Any) -> Optional[Any]:
     return row
 
 
-def _clone_reused_run(db: Any, run: Any, reused: Any) -> Dict[str, Any]:
+def _clone_reused_run(db: Any, run: Any, reused: Any) -> Dict[str, object]:
     """复用运行 = **同一份结论的完整投影**：逐条克隆 findings（同 key 同证据，
     新 run_id 归属），规则结果/完整性/witness 指针随行复制；例外按锚点重新
     应用（复用不虚构处理状态）。这保证 findings 查询在新 run 上有完整问题集
     （复用是计算缓存，不是结论隐藏）。"""
     from app.models.topology_workbench import TopologyFinding
 
-    exception_by_key: Dict[str, Any] = {}
+    exception_by_key: Dict[str, object] = {}
     for exc in _load_active_exceptions(db, run.ruleset_id):
         anchor = exc.anchor or {}
         if anchor.get("ruleset_digest") == run.ruleset_digest:
@@ -405,7 +405,7 @@ def _clone_reused_run(db: Any, run: Any, reused: Any) -> Dict[str, Any]:
     }
 
 
-def _union_expected_family(rules: List[Dict[str, Any]], role: str) -> str:
+def _union_expected_family(rules: List[Dict[str, object]], role: str) -> str:
     """跨规则合并角色期望族（any 为并集下限）。"""
     families = set()
     for rule in rules:
@@ -450,7 +450,7 @@ def _source_bbox_wgs84(prep: PreparedSource) -> Optional[Tuple[float, float, flo
 
 
 async def _eval_rule(
-    rule: Dict[str, Any], prepared: Dict[str, PreparedSource],
+    rule: Dict[str, object], prepared: Dict[str, PreparedSource],
     measure: MeasureSpace, ruleset_digest: str,
     should_cancel: Callable[[], bool],
 ) -> RuleEvalOutput:
@@ -461,7 +461,7 @@ async def _eval_rule(
 
     required = {r for r, req in RULE_ROLE_SPECS[rt].items() if req.startswith("required")}
     budget = _Budget()
-    kwargs: Dict[str, Any] = {
+    kwargs: Dict[str, object] = {
         "rule": rule, "measure": measure, "ruleset_digest": ruleset_digest,
         "budget": budget, "should_cancel": should_cancel,
     }
@@ -481,7 +481,7 @@ async def _eval_rule(
     return await asyncio.to_thread(fn, **kwargs)
 
 
-def _blocked_result(rule: Dict[str, Any], code: str, message: str) -> RuleEvalOutput:
+def _blocked_result(rule: Dict[str, object], code: str, message: str) -> RuleEvalOutput:
     out = RuleEvalOutput(rule_id=rule["rule_id"], rule_type=rule["rule_type"])
     return out.blocked(code, message)
 
@@ -491,19 +491,19 @@ def _blocked_result(rule: Dict[str, Any], code: str, message: str) -> RuleEvalOu
 
 async def _finalize_run(
     db: Any, run: Any, rule_results: List[RuleEvalOutput],
-    enabled_rules: List[Dict[str, Any]], prepared: Dict[str, PreparedSource],
+    enabled_rules: List[Dict[str, object]], prepared: Dict[str, PreparedSource],
     *, measure_crs: Optional[str], should_cancel: Callable[[], bool],
     measure: Optional[MeasureSpace] = None,
     region_blocked: Optional[str] = None,
     recheck_of: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     from app.models.topology_workbench import (
         TopologyFinding,
     )
 
     cancelled = should_cancel()
-    findings_rows: List[Dict[str, Any]] = []
-    witness_features: List[Dict[str, Any]] = []
+    findings_rows: List[Dict[str, object]] = []
+    witness_features: List[Dict[str, object]] = []
 
     for out in rule_results:
         for i, f in enumerate(out.findings):
@@ -564,7 +564,7 @@ async def _finalize_run(
     anchor_sources = {
         role: snap.fingerprint for role, snap in prepared.items()
     }
-    exception_by_key: Dict[str, Any] = {}
+    exception_by_key: Dict[str, object] = {}
     for exc in active_exceptions:
         anchor = exc.anchor or {}
         if anchor.get("ruleset_digest") != run.ruleset_digest:
@@ -653,7 +653,7 @@ async def _finalize_run(
     }
 
 
-def _bbox_of_gj(gj: Dict[str, Any]) -> Tuple[float, float, float, float]:
+def _bbox_of_gj(gj: Dict[str, object]) -> Tuple[float, float, float, float]:
     xs: List[float] = []
     ys: List[float] = []
 

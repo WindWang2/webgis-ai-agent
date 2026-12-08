@@ -147,7 +147,7 @@ async def upload_files(
     x_session_id: Optional[str] = Header(None, alias="X-Session-Id", description="存在即视为请求 register_ref（值不作为会话来源——归属一律以已校验的 session_id 表单为准）"),
     _user: dict = Depends(get_current_user_optional_with_version),
     request: Request = None,
-):
+) -> UploadResponse:
     """
     上传 GIS 数据文件
 
@@ -729,7 +729,7 @@ async def list_uploads(
     limit: int = Query(100, ge=1, le=200),
     offset: int = Query(0, ge=0),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
-):
+) -> UploadListResponse:
     """获取上传文件列表
 
     审计 S42：session_id 缺省时之前返回全局最近 100 条 —— 任何登录用户能拉到
@@ -775,7 +775,7 @@ async def get_upload(
     upload_id: int,
     _user: dict = Depends(get_current_user_optional_with_version),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
-):
+) -> UploadResponse:
     """获取单个上传文件的详情
 
     审计 S42：upload_id 是顺序整数易枚举；通过 record.session_id 解析归属。
@@ -860,7 +860,7 @@ async def delete_upload(
     upload_id: int,
     _user: dict = Depends(get_current_user_optional_with_version),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
-):
+) -> UploadDeleteResponse:
     """删除上传记录及文件"""
     async with async_db_session() as db:
         result = await db.execute(select(UploadRecord).where(UploadRecord.id == upload_id))

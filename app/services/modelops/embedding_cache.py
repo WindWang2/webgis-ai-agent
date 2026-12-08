@@ -160,12 +160,12 @@ class EmbeddingCache:
                 try:
                     orphan.unlink()
                 except OSError:
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         for leaked_tmp in list(self._root.rglob("*.tmp*")):
             try:
                 leaked_tmp.unlink()
             except OSError:
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         self._enforce_bounds()
 
     # ── 路径 ────────────────────────────────────────────────────────
@@ -230,7 +230,7 @@ class EmbeddingCache:
                 try:
                     tmp_meta.unlink(missing_ok=True)
                 except OSError:
-                    pass
+                    logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             self._hits += 1
             return array
 
@@ -296,7 +296,7 @@ class EmbeddingCache:
                     try:
                         tmp.unlink(missing_ok=True)
                     except OSError:
-                        pass
+                        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
                 if isinstance(exc, (KeyboardInterrupt, SystemExit)):
                     raise
                 logger.warning(
@@ -371,7 +371,7 @@ class EmbeddingCache:
         try:
             entry["npy"].parent.rmdir()
         except OSError:
-            pass  # 目录非空（同前缀邻居）或已删
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     def _evict_lru(self, *, until_slots: int = 0) -> None:
         allowed = max(0, self._max_entries - until_slots)

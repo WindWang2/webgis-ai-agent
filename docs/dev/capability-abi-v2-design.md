@@ -81,7 +81,7 @@ bind 结论：`allowed`（记录证据，继续）/ `refused`（释放 dedup 槽
 ## Failure Semantics
 
 - conformance fatal = 引用破损（悬空 capability id）→ 启动 fail-fast
-  （`GIS_MANIFEST_STRICT=0` 逃生既有）；warning = 完整度/分歧（不阻断）。
+  （逃生开关已移除，fatal 无降级路径）；warning = 完整度/分歧（不阻断）。
 - dispatch bind：fail-open 纪律承袭 #1477（图缺席/异常/闸关 → 放行）；
   拒绝仅当 INELIGIBLE 且存在 eligible 替代（无替代 → 诚实放行给
   registry/governor 闸）。
@@ -130,7 +130,8 @@ bind 结论：`allowed`（记录证据，继续）/ `refused`（释放 dedup 槽
 ## Rollback / Feature Flag
 
 - `GIS_CAPABILITY_DISPATCH_BIND=0`：bind 全路径关闸（含新 legacy 覆盖）；
-- `GIS_MANIFEST_STRICT=0`：conformance fatal 降级为日志；
+- conformance fatal 无降级开关（原环境变量逃生已移除，
+  fatal 一律 fail-fast；回滚 = revert）；
 - 声明面合并无独立开关（编译期纯投影；回滚 = revert）。
 
 ## Acceptance Matrix

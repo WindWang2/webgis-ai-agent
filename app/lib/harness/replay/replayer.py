@@ -56,8 +56,8 @@ class ScenarioOp:
 
     call_id: str
     tool: str
-    arguments: Dict[str, Any] = field(default_factory=dict)
-    result: Dict[str, Any] = field(default_factory=dict)
+    arguments: Dict[str, object] = field(default_factory=dict)
+    result: Dict[str, object] = field(default_factory=dict)
     is_error: bool = False
     error_msg: str = ""
     duration_ms: float = 0.0
@@ -66,7 +66,7 @@ class ScenarioOp:
     error_code: str = ""
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ScenarioOp":
+    def from_dict(cls, data: Dict[str, object]) -> "ScenarioOp":
         return cls(
             call_id=str(data.get("call_id") or ""),
             tool=str(data.get("tool") or ""),
@@ -85,18 +85,18 @@ class TurnSpec:
 
     user_input: str = ""
     ops: List[ScenarioOp] = field(default_factory=list)
-    mutations: List[Dict[str, Any]] = field(default_factory=list)  # T2 op 序列
-    visual_report: Optional[Dict[str, Any]] = None   # L5 视觉摘要 fixture
-    cartography: Optional[Dict[str, Any]] = None     # L4 审查证据 fixture
-    refs: Dict[str, Any] = field(default_factory=dict)  # ref → fixture payload
-    expect: Dict[str, Any] = field(default_factory=dict)  # exact 比对白名单
+    mutations: List[Dict[str, object]] = field(default_factory=list)  # T2 op 序列
+    visual_report: Optional[Dict[str, object]] = None   # L5 视觉摘要 fixture
+    cartography: Optional[Dict[str, object]] = None     # L4 审查证据 fixture
+    refs: Dict[str, object] = field(default_factory=dict)  # ref → fixture payload
+    expect: Dict[str, object] = field(default_factory=dict)  # exact 比对白名单
     #: 重放实际侧最终输出文本（nondeterministic_text 校验用；语料显式声明，
     #: 缺席 = 无输出证据，绝不拿 user_input 冒充）。追加在末尾，保持既有
     #: 位置参数构造兼容。
     output_text: str = ""
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "TurnSpec":
+    def from_dict(cls, data: Dict[str, object]) -> "TurnSpec":
         return cls(
             user_input=str(data.get("user_input") or ""),
             output_text=str(data.get("output_text") or ""),
@@ -117,12 +117,12 @@ class Scenario:
     description: str = ""
     schema_version: int = SCENARIO_SCHEMA_VERSION
     dispatch_backed: bool = False    # T3：bind-gate 重放（见 replay_scenario）
-    faults: List[Dict[str, Any]] = field(default_factory=list)  # M5 编译进环境
+    faults: List[Dict[str, object]] = field(default_factory=list)  # M5 编译进环境
     tags: List[str] = field(default_factory=list)
     # ── ADR-0212 additive ──────────────────────────────────────────────
     # 录制 roundtrip 场景携带的决策索引 + 录制时 registry 指纹
     # （bench 重放期做 registry drift 检测 + 决策重推导比对）。
-    decisions: List[Dict[str, Any]] = field(default_factory=list)
+    decisions: List[Dict[str, object]] = field(default_factory=list)
     registry_digest: str = ""
     # T3 bind-gate fixture：tool → capability 声明（缺席 + dispatch_backed
     # → not_run 诚实标注）。
@@ -131,12 +131,12 @@ class Scenario:
     #: "recorded" = expect 由录制事实回填（roundtrip）；"" = 手写语料。
     expect_source: str = ""
     #: 校准收据（回填期被裁掉的期望叶 + 原因；可审计，非绿-by-construction）。
-    expect_calibration: List[Dict[str, Any]] = field(default_factory=list)
+    expect_calibration: List[Dict[str, object]] = field(default_factory=list)
     #: T4 receipt 级：真实 ToolDispatchService 沙箱重放（ADR-0262 D6）。
     receipt_backed: bool = False
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "Scenario":
+    def from_dict(cls, data: Dict[str, object]) -> "Scenario":
         return cls(
             scenario_id=str(data.get("scenario_id") or ""),
             category=str(data.get("category") or ""),
@@ -168,7 +168,7 @@ class Scenario:
 # ── fixture 注入缝（与生产 ref_resolver / cartography_state_reader 同签名）────
 
 
-def make_ref_resolver(refs: Dict[str, Any]) -> Callable[[str, str], Awaitable[RefResolution]]:
+def make_ref_resolver(refs: Dict[str, object]) -> Callable[[str, str], Awaitable[RefResolution]]:
     """场景级 ref 解析器：fixture 命中 → RESOLVED，未命中 → NOT_FOUND。"""
 
     async def _resolve(session_id: str, ref_cursor: str) -> RefResolution:
@@ -264,7 +264,7 @@ _MUTATION_OPS = (
 )
 
 
-def fingerprint_of(mapspec: Optional[Dict[str, Any]]) -> Optional[str]:
+def fingerprint_of(mapspec: Optional[Dict[str, object]]) -> Optional[str]:
     """生产同源指纹（``cartographic_fingerprint``）—— 占位符解析专用。
 
     与 harness 收敛检查用的必须是同一函数，否则占位符指纹永远不收敛。
@@ -281,7 +281,7 @@ def fingerprint_of(mapspec: Optional[Dict[str, Any]]) -> Optional[str]:
 _SESSION_SCOPED_SOURCE_KEYS = ("ref", "ref_id", "data_fingerprint")
 
 
-def normalized_fingerprint(mapspec: Optional[Dict[str, Any]]) -> Optional[str]:
+def normalized_fingerprint(mapspec: Optional[Dict[str, object]]) -> Optional[str]:
     """重放归一化指纹：剥 session 限定别名后的 sha256（session 无关）。"""
     if not isinstance(mapspec, dict) or not mapspec:
         return None
@@ -329,7 +329,7 @@ class _sandboxed_mutation_store:
 
 
 async def replay_mutations(
-    session_id: str, mutations: List[Dict[str, Any]],
+    session_id: str, mutations: List[Dict[str, object]],
 ) -> List[MutationOutcome]:
     """op 序列 → 真实 lifecycle engine（沙箱存储）；产出确定性证据。"""
     from app.services.mapspec_store import mapspec_store
@@ -600,14 +600,14 @@ class OfflineReplayer:
             def __init__(self, mapping: Dict[str, List[str]]) -> None:
                 self._mapping = mapping
 
-            def metadata(self, name: str) -> Dict[str, Any]:
+            def metadata(self, name: str) -> Dict[str, object]:
                 return {"capabilities": list(self._mapping.get(name) or [])}
 
         return _StubRegistry(tool_registry)
 
     @staticmethod
     def _rederive_decisions(
-        decisions: List[Dict[str, Any]],
+        decisions: List[Dict[str, object]],
     ) -> Dict[str, RederivedDecision]:
         """scenario 级决策重推导（只 capability_resolution 面；缺席诚实）。"""
         if not decisions:
@@ -843,7 +843,7 @@ class OfflineReplayer:
         """重放结论 → tolerant ratchet 观测行（turn 粒度）。"""
         rows: List[MetricRow] = []
         for r in turn_results:
-            trace_like: Dict[str, Any] = {
+            trace_like: Dict[str, object] = {
                 "verdict": {"map_product": {}},
                 "tool_calls": [
                     {"is_error": bool(op.is_error), "arg_bytes": 0}

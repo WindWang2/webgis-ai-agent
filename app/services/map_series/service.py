@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
-async def load_member_mapspec(session_id: str) -> Optional[Dict[str, Any]]:
+async def load_member_mapspec(session_id: str) -> Optional[Dict[str, object]]:
     """读取成员 session 的权威 MapSpec（store 权威；含磁盘兜底）。"""
     from app.services.mapspec.store import mapspec_store_instance
 
@@ -24,7 +24,7 @@ async def load_member_mapspec(session_id: str) -> Optional[Dict[str, Any]]:
 
 
 async def member_fingerprint(
-    session_id: str, mapspec: Optional[Dict[str, Any]] = None
+    session_id: str, mapspec: Optional[Dict[str, object]] = None
 ) -> Optional[str]:
     """成员身份指纹：``session_id + mapspec_fingerprint`` 的 fingerprint 半边。
 
@@ -69,7 +69,7 @@ async def member_revision(session_id: str) -> Optional[int]:
 # ── 表达证据投影（纯函数；一致性/传播 preview/freeze 共用） ────────────
 
 
-def components_of(mapspec: Dict[str, Any]) -> List[Dict[str, Any]]:
+def components_of(mapspec: Dict[str, object]) -> List[Dict[str, object]]:
     layout = mapspec.get("layout") if isinstance(mapspec.get("layout"), dict) else {}
     comps = layout.get("components")
     if not isinstance(comps, list):
@@ -77,25 +77,25 @@ def components_of(mapspec: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [c for c in comps if isinstance(c, dict)]
 
 
-def component_types(mapspec: Dict[str, Any]) -> List[str]:
+def component_types(mapspec: Dict[str, object]) -> List[str]:
     return [str(c.get("type") or "") for c in components_of(mapspec) if c.get("type")]
 
 
-def layers_of(mapspec: Dict[str, Any]) -> List[Dict[str, Any]]:
+def layers_of(mapspec: Dict[str, object]) -> List[Dict[str, object]]:
     layers = mapspec.get("layers")
     if not isinstance(layers, list):
         return []
     return [layer for layer in layers if isinstance(layer, dict)]
 
 
-def _paint_has_stops(paint: Dict[str, Any]) -> bool:
+def _paint_has_stops(paint: Dict[str, object]) -> bool:
     for value in paint.values():
         if isinstance(value, dict) and isinstance(value.get("stops"), list):
             return True
     return False
 
 
-def legend_method(layer: Dict[str, Any]) -> Optional[str]:
+def legend_method(layer: Dict[str, object]) -> Optional[str]:
     """层的分类方法声明（legend_spec.method；无 = None）。"""
     ls = layer.get("legend_spec")
     if isinstance(ls, dict) and ls.get("method"):
@@ -103,7 +103,7 @@ def legend_method(layer: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def palette_evidence(layer: Dict[str, Any]) -> Optional[str]:
+def palette_evidence(layer: Dict[str, object]) -> Optional[str]:
     """层的色带证据（legend_spec.colors / palette id / paint 主色）。"""
     ls = layer.get("legend_spec")
     if isinstance(ls, dict):
@@ -120,11 +120,11 @@ def palette_evidence(layer: Dict[str, Any]) -> Optional[str]:
 
 
 def thematic_layers(
-    mapspec: Dict[str, Any], bound_fields: Tuple[str, ...] = ()
-) -> List[Dict[str, Any]]:
+    mapspec: Dict[str, object], bound_fields: Tuple[str, ...] = ()
+) -> List[Dict[str, object]]:
     """专题层投影：带 legend_spec 的层，或 paint 携带分级 stops 的层，
     或图例字段命中成员 data_bindings 字段名的层。"""
-    out: List[Dict[str, Any]] = []
+    out: List[Dict[str, object]] = []
     for layer in layers_of(mapspec):
         ls = layer.get("legend_spec") if isinstance(layer.get("legend_spec"), dict) else None
         paint = layer.get("paint") if isinstance(layer.get("paint"), dict) else {}
@@ -135,8 +135,8 @@ def thematic_layers(
 
 
 def primary_thematic_layer(
-    mapspec: Dict[str, Any], bound_fields: Tuple[str, ...] = ()
-) -> Optional[Dict[str, Any]]:
+    mapspec: Dict[str, object], bound_fields: Tuple[str, ...] = ()
+) -> Optional[Dict[str, object]]:
     """成员的主专题层：优先图例字段命中绑定字段的层，否则第一个专题层。"""
     thematics = thematic_layers(mapspec, bound_fields)
     for layer in thematics:
@@ -146,7 +146,7 @@ def primary_thematic_layer(
     return thematics[0] if thematics else None
 
 
-def declared_unit(layer: Dict[str, Any]) -> Optional[str]:
+def declared_unit(layer: Dict[str, object]) -> Optional[str]:
     """层声明的单位（legend_spec.unit / metadata.unit；无声明 = None）。"""
     ls = layer.get("legend_spec") if isinstance(layer.get("legend_spec"), dict) else None
     if ls and ls.get("unit"):
@@ -157,7 +157,7 @@ def declared_unit(layer: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def source_bounds(mapspec: Dict[str, Any]) -> Optional[Tuple[float, float, float, float]]:
+def source_bounds(mapspec: Dict[str, object]) -> Optional[Tuple[float, float, float, float]]:
     """来源 bounds 投影（第一个 4 数 bounds；[w, s, e, n]）。"""
     sources = mapspec.get("sources") if isinstance(mapspec.get("sources"), dict) else {}
     for src in sources.values():
@@ -175,9 +175,9 @@ def source_bounds(mapspec: Dict[str, Any]) -> Optional[Tuple[float, float, float
     return None
 
 
-def symbol_asset_bindings(mapspec: Dict[str, Any]) -> List[Dict[str, Any]]:
+def symbol_asset_bindings(mapspec: Dict[str, object]) -> List[Dict[str, object]]:
     """G40 符号资产绑定投影（asset_id + revision；层族定位）。"""
-    out: List[Dict[str, Any]] = []
+    out: List[Dict[str, object]] = []
     for layer in layers_of(mapspec):
         binding = layer.get("symbol_asset")
         if isinstance(binding, dict) and binding.get("asset_id"):
