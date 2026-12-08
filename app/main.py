@@ -418,8 +418,7 @@ async def lifespan(app: FastAPI):
     # v2(Phase 3, audit R1)：启动即编译 Compiled GIS Runtime Manifest 并做
     # cross-registry 校验 —— 此前 validate_gis_library 只有测试调用，悬空
     # 引用（孤儿工具/错绑 capability/dangling alias）在运行期静默降级。
-    # fatal 议题 fail-fast（GIS_MANIFEST_STRICT=0 可逃生），warning/planned
-    # 记日志。
+    # fatal 议题一律 fail-fast（逃生开关已移除），warning/planned 记日志。
     from app.lib.gis.runtime_manifest import (
         compile_runtime_manifest,
         validate_runtime_manifest_strict,

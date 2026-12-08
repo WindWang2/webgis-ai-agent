@@ -244,5 +244,7 @@ class TestTerrariumRangeGuard:
         assert ei.value.code == "TERRAIN_ELEVATION_OUT_OF_RANGE"
 
     def test_boundary_values_encode(self):
-        encode_terrarium(np.array([[-32768.0]]), np.array([[True]]))
-        encode_terrarium(np.array([[32767.9]]), np.array([[True]]))
+        low = encode_terrarium(np.array([[-32768.0]]), np.array([[True]]))
+        high = encode_terrarium(np.array([[32767.9]]), np.array([[True]]))
+        assert low.shape == (1, 1, 3)
+        assert high.shape == (1, 1, 3)

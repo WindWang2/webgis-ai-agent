@@ -232,7 +232,7 @@ async def upload_map_export(
     _user: dict = Depends(get_current_user_optional_with_version),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> MapExportResponse:
     """接收来自前端的 Canvas 合成结果并持久化，返回可供下载访问的链接。"""
     export_owner = await _export_principal(_user, session_id, owner_token, db)
     if not file.filename:
@@ -529,7 +529,7 @@ async def export_map_as_vector_pdf(
     _user: dict = Depends(get_current_user_optional_with_version),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> VectorPdfExportResponse:
     """MapSpec → 真矢量 PDF（publication 链：可选文本 + 出版整饰 + spec 级帧）。
 
     - 引擎不可用（weasyprint 缺席）→ 503 + vector_pdf_unavailable 结构化
@@ -756,7 +756,7 @@ async def export_map_as_mixed(
     _user: dict = Depends(get_current_user_optional_with_version),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> MixedMapExportResponse:
     """G26：会话权威 MapSpec → 矢量+数值栅格混合地图（PNG/SVG/PDF 统一编译）。
 
     - 冻结一个 MapSpec 修订（``expected_revision`` CAS 可选）；栅格 ref 的
@@ -854,7 +854,7 @@ async def export_map_as_pdf(
     session_id: Optional[str] = Form(default=None),
     owner_token: Optional[str] = Depends(get_owner_token),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> PdfExportResponse:
     """
     将前端合成的地图图片嵌入标准 A4 横向专题底图 PDF。
 

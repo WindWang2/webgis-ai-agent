@@ -94,14 +94,14 @@ def _role_capability_map(recipe_id: str) -> Dict[str, str]:
 
 def _node_state_for_capability(
     capability: str,
-    state_by_cap: Dict[str, Any],
+    state_by_cap: Dict[str, object],
 ) -> Optional[str]:
     """capability → StageState 值（经 PlanNodeStatus 同一映射）；无行 → None。"""
     state = state_by_cap.get(capability)
     return str(state) if state else None
 
 
-def _edge_endpoints(edge: Dict[str, Any]) -> Tuple[str, str]:
+def _edge_endpoints(edge: Dict[str, object]) -> Tuple[str, str]:
     """bounded 边 dict（{"from": "node.port", "to": "node.port"}）→ 节点对。"""
     raw_from = str(edge.get("from") or "")
     raw_to = str(edge.get("to") or "")
@@ -111,15 +111,15 @@ def _edge_endpoints(edge: Dict[str, Any]) -> Tuple[str, str]:
 
 
 def derive_runtime_block(
-    chapter: Dict[str, Any],
+    chapter: Dict[str, object],
     *,
-    mapspec: Optional[Dict[str, Any]] = None,
+    mapspec: Optional[Dict[str, object]] = None,
     mapspec_revision: int = 0,
     render_seq: int = 0,
-    stored: Optional[Dict[str, Any]] = None,
-    records: Optional[Dict[str, Any]] = None,
+    stored: Optional[Dict[str, object]] = None,
+    records: Optional[Dict[str, object]] = None,
     compile_fn: Any = None,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """从章节纯派生运行态块（确定性、零 I/O 于派生本体；编译经 memo）。
 
     返回 None = 无 plan / 方法族未映射 / 编译失败（诚实留白，调用方保持
@@ -187,7 +187,7 @@ def derive_runtime_block(
     # 行签名（证据指纹）：row_signature 同一实现，但覆盖该 capability 的
     # **全部**行（requirement + step）——只取首行会对另一行的重绑/换参
     # 失明（step-only 参数编辑必须可见；排序拼接保证确定性）。
-    rows_by_cap: Dict[str, List[Dict[str, Any]]] = {}
+    rows_by_cap: Dict[str, List[Dict[str, object]]] = {}
     for row in list(chapter.get("data_requirements") or []) + list(
         chapter.get("analysis_steps") or []
     ):
@@ -197,13 +197,13 @@ def derive_runtime_block(
     role_to_cap = _role_capability_map(recipe_id)
 
     # stored 旧证据（仅 satisfied 节点参与失配检测——与 instance 同规则）。
-    stored_nodes: Dict[str, Dict[str, Any]] = {}
+    stored_nodes: Dict[str, Dict[str, object]] = {}
     if isinstance(stored, dict):
         for s in stored.get("nodes") or []:
             if isinstance(s, dict) and s.get("node_id"):
                 stored_nodes[str(s["node_id"])] = s
 
-    nodes_out: List[Dict[str, Any]] = []
+    nodes_out: List[Dict[str, object]] = []
     unmapped: List[str] = []
     evidence_by_node: Dict[str, str] = {}
     state_by_node: Dict[str, str] = {}
@@ -235,7 +235,7 @@ def derive_runtime_block(
         return refs
 
     # 第一遍：结构节点 → 状态/证据（output 节点第二遍按产出者回填）。
-    typed_by_id: Dict[str, Dict[str, Any]] = {}
+    typed_by_id: Dict[str, Dict[str, object]] = {}
     for n in dag_nodes[:_MAX_NODES]:
         node_id = str(n.get("node_id") or "")
         if node_id:
@@ -397,9 +397,9 @@ def derive_runtime_block(
     # 消费节点 / 依赖图层 / 依赖组件。全部投影既有引用（行 bound_ref、
     # spec source ref、组件 chartRef），不发明第二血缘；liveness 不在此处
     # 裁决（ reuse validation 由消费方带快照评估 —— W5）。
-    artifact_index: Dict[str, Dict[str, Any]] = {}
+    artifact_index: Dict[str, Dict[str, object]] = {}
 
-    def _idx(ref: str) -> Optional[Dict[str, Any]]:
+    def _idx(ref: str) -> Optional[Dict[str, object]]:
         key = ref[:64]
         entry = artifact_index.get(key)
         if entry is None:
@@ -461,7 +461,7 @@ def derive_runtime_block(
     stored_package_fp = str(
         (stored or {}).get("package_fingerprint") or "") if isinstance(stored, dict) else ""
     dirty_set = set(recompute_plan.recompute) if recompute_plan is not None else set()
-    reuse_validation: Dict[str, Dict[str, Any]] = {}
+    reuse_validation: Dict[str, Dict[str, object]] = {}
     forced_recompute: List[str] = []
     for item in nodes_out:
         if item["kind"] == "output" or item["state"] != "satisfied":
@@ -530,7 +530,7 @@ def derive_runtime_block(
             f"reuse=unsafe → 保守重算: {','.join(forced_recompute[:4])}",
         ]
 
-    block: Dict[str, Any] = {
+    block: Dict[str, object] = {
         "schema": "workflow_runtime.v1",
         "plan_id": str(chapter.get("plan_id") or "")[:64],
         "compiler_version": str(getattr(compilation, "compiler_version", "") or "")[:16],
@@ -594,7 +594,7 @@ async def maybe_update_runtime_projection(
     *,
     reason: str = "auto",
     force: bool = False,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, object]]:
     """廉价门 + 纯派生 + 锁内单键持久化（幂等、有界、可关停）。
 
     返回新块 dict（跳过/禁用/无 V4 语义时 None）。绝不触碰行状态、
@@ -634,7 +634,7 @@ async def maybe_update_runtime_projection(
         revision = 0
     render_seq = observation_sequence(await load_render_observation(session_id, map_state))
 
-    mapspec: Optional[Dict[str, Any]] = None
+    mapspec: Optional[Dict[str, object]] = None
     try:
         from app.services.mapspec_store import mapspec_store
 
@@ -644,7 +644,7 @@ async def maybe_update_runtime_projection(
 
     # W5 reuse validation 的 artifact 健康快照（有界账本 ≤128；读失败 →
     # None → 全部 unknown —— 证据不足不假设复用安全）。
-    records: Optional[Dict[str, Any]] = None
+    records: Optional[Dict[str, object]] = None
     try:
         from app.services.artifact_registry import list_artifacts
 
@@ -743,8 +743,8 @@ async def maybe_update_runtime_projection(
 # ── 查询辅助（W3 双向 lineage 的消费 API；纯读块，零派生）─────────────────
 
 def artifact_lineage(
-    block: Optional[Dict[str, Any]], ref: str,
-) -> Optional[Dict[str, Any]]:
+    block: Optional[Dict[str, object]], ref: str,
+) -> Optional[Dict[str, object]]:
     """artifact ref 的反向血缘：生产节点 / 消费节点 / 依赖图层 / 依赖组件。
 
     反查链 rendered layer → MapSpec source → artifact → workflow node 的
@@ -764,7 +764,7 @@ def artifact_lineage(
     }
 
 
-def node_lineage(block: Optional[Dict[str, Any]], node_id: str) -> Optional[Dict[str, Any]]:
+def node_lineage(block: Optional[Dict[str, object]], node_id: str) -> Optional[Dict[str, object]]:
     """节点的正向血缘：消费了什么（inputs）、生成了什么（bound_ref）、
     哪些图层/组件依赖它的产物（经 artifact_index 反查）。"""
     if not isinstance(block, dict) or not node_id:
@@ -790,7 +790,7 @@ def node_lineage(block: Optional[Dict[str, Any]], node_id: str) -> Optional[Dict
     }
 
 
-def format_recompute_line(chapter: Optional[Dict[str, Any]]) -> str:
+def format_recompute_line(chapter: Optional[Dict[str, object]]) -> str:
     """[GIS Recompute] 单行投影（SessionPlan projection 的 additive 行）。
 
     把运行态块里的 recompute 债（stale 节点 + 变更维 + reuse 裁决）暴露

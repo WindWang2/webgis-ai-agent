@@ -172,7 +172,7 @@ def _granted_scope_permissions() -> Tuple[str, ...]:
 
         granted.update(str(p) for p in (_ctx_granted() or ()) if p)
     except Exception:  # noqa: BLE001 — ContextVar 缺席 = 仅 env 声明
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     return tuple(sorted(granted))
 
 
@@ -186,7 +186,7 @@ def _present_scope_credentials() -> Dict[str, CredentialPresence]:
             if cid and cid not in presences:
                 presences[cid] = CredentialPresence(credential_id=cid, source="session")
     except Exception:  # noqa: BLE001 — ContextVar 缺席 = 仅部署声明
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
     return presences
 
 
@@ -240,7 +240,7 @@ def _build_provider_fact(
             consecutive = v.consecutive_failures
             last_failure_class = v.last_failure_class
         except Exception:  # noqa: BLE001 — 健康面缺席中性
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     required_creds: Tuple[str, ...] = ()
     required_perm = ""
@@ -252,7 +252,7 @@ def _build_provider_fact(
             )
             required_perm = str(meta.get("required_permission") or "")[:64]
         except Exception:  # noqa: BLE001 — metadata 缺席 = 无要求(既有闸语义)
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     entry = _catalog_entry("tool" if kind == "tool" else kind, pid)
     certification_state = ""
@@ -324,7 +324,7 @@ def build_capability_runtime_snapshot(
 
         with_health = provider_health_enabled()
     except Exception:  # noqa: BLE001
-        pass
+        logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     ids: List[str] = []
     total_capabilities = 0

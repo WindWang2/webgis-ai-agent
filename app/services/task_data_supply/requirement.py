@@ -168,7 +168,7 @@ def _comparable_instant(value: Any) -> datetime:
     return datetime(value.year, value.month, value.day, tzinfo=_tz.utc)
 
 
-def _geometry_summary(geometry: Any) -> Dict[str, Any]:
+def _geometry_summary(geometry: Any) -> Dict[str, object]:
     """GeoJSON 几何 → 有界摘要（顶点数/bbox/类型）——不保留全量坐标。"""
     if geometry is None:
         return {}
@@ -217,7 +217,7 @@ class TaskScope:
     """任务空间-时间范围声明（place / bbox / geometry / time_range）。"""
     place: str = ""
     bbox: Optional[List[float]] = None
-    geometry: Optional[Dict[str, Any]] = None
+    geometry: Optional[Dict[str, object]] = None
     time_range: Optional[List[str]] = None
 
     def __post_init__(self) -> None:
@@ -234,9 +234,9 @@ class TaskScope:
             self._geometry_summary = {}
         self.time_range = _validate_time_range(self.time_range)
 
-    def normalized(self) -> Dict[str, Any]:
+    def normalized(self) -> Dict[str, object]:
         """归一化声明 dict（place 归一；跨线 bbox 原样保留）。"""
-        out: Dict[str, Any] = {}
+        out: Dict[str, object] = {}
         if self.place:
             out["place"] = self.place
         if self.bbox is not None:
@@ -261,32 +261,32 @@ class TaskScope:
         return scope_fingerprint(place=norm.get("place"),
                                  bbox=norm.get("bbox"))
 
-    def to_preflight_dict(self) -> Dict[str, Any]:
+    def to_preflight_dict(self) -> Dict[str, object]:
         """既有 preflight 闸的投影（{place?, bbox?}）。
 
         跨线 bbox 原样传入：既有闸对不可解析 bbox 如实回报
         PREFLIGHT_SCOPE_UNVERIFIABLE（declared-but-unparseable 路径），
         不会静默当作未声明。
         """
-        out: Dict[str, Any] = {}
+        out: Dict[str, object] = {}
         if self.place:
             out["place"] = self.place
         if self.bbox is not None:
             out["bbox"] = list(self.bbox)
         return out
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> Dict[str, object]:
         out = self.normalized()
         if self.bbox is not None:
             out["crosses_dateline"] = self.crosses_dateline
         return out
 
-    def to_persistent_dict(self) -> Dict[str, Any]:
+    def to_persistent_dict(self) -> Dict[str, object]:
         """Full but constructor-bounded scope document for durable plans."""
         return asdict(self)
 
     @classmethod
-    def from_persistent_dict(cls, payload: Dict[str, Any]) -> "TaskScope":
+    def from_persistent_dict(cls, payload: Dict[str, object]) -> "TaskScope":
         if not isinstance(payload, dict):
             raise ValueError("REQUIREMENT_SCOPE_PERSISTENCE_INVALID: expected object")
         allowed = {f.name for f in fields(cls)}
@@ -379,7 +379,7 @@ class RoleDemand:
     def satisfied(self) -> bool:
         return self.state == "satisfied"
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> Dict[str, object]:
         return {
             "role": self.role,
             "required": self.required,
@@ -401,11 +401,11 @@ class RoleDemand:
             "provenance": list(self.provenance)[:4],
         }
 
-    def to_persistent_dict(self) -> Dict[str, Any]:
+    def to_persistent_dict(self) -> Dict[str, object]:
         return asdict(self)
 
     @classmethod
-    def from_persistent_dict(cls, payload: Dict[str, Any]) -> "RoleDemand":
+    def from_persistent_dict(cls, payload: Dict[str, object]) -> "RoleDemand":
         if not isinstance(payload, dict):
             raise ValueError("REQUIREMENT_ITEM_PERSISTENCE_INVALID: expected object")
         allowed = {f.name for f in fields(cls)}
@@ -531,9 +531,9 @@ class TaskDataRequirement:
                 return it
         return None
 
-    def missing_obligations(self) -> List[Dict[str, Any]]:
+    def missing_obligations(self) -> List[Dict[str, object]]:
         """required 且未满足的角色 → 有界缺口清单（WP3 供给计划的输入）。"""
-        out: List[Dict[str, Any]] = []
+        out: List[Dict[str, object]] = []
         for it in self.items:
             if not it.required or it.satisfied():
                 continue
@@ -549,7 +549,7 @@ class TaskDataRequirement:
             })
         return out
 
-    def to_bounded_dict(self) -> Dict[str, Any]:
+    def to_bounded_dict(self) -> Dict[str, object]:
         return {
             "version": TDR_VERSION,
             "requirement_id": self.requirement_id,
@@ -568,7 +568,7 @@ class TaskDataRequirement:
             "parent_requirement_id": self.parent_requirement_id,
         }
 
-    def to_persistent_dict(self) -> Dict[str, Any]:
+    def to_persistent_dict(self) -> Dict[str, object]:
         return {
             "version": TDR_VERSION,
             "task_scope": self.task_scope.to_persistent_dict(),
@@ -582,7 +582,7 @@ class TaskDataRequirement:
         }
 
     @classmethod
-    def from_persistent_dict(cls, payload: Dict[str, Any]) -> "TaskDataRequirement":
+    def from_persistent_dict(cls, payload: Dict[str, object]) -> "TaskDataRequirement":
         if not isinstance(payload, dict):
             raise ValueError(
                 "REQUIREMENT_PERSISTENCE_INVALID: expected object")
@@ -624,7 +624,7 @@ _STATUS_TO_STATE = {
 
 def task_requirement(
     task_scope: TaskScope,
-    demands: List[Dict[str, Any]],
+    demands: List[Dict[str, object]],
     *,
     provenance: Optional[List[Dict[str, str]]] = None,
     confirmed_by_user: bool = False,
@@ -668,7 +668,7 @@ def revise_task_requirement(
 
 
 def requirement_from_role_demands(
-    demands: List[Dict[str, Any]],
+    demands: List[Dict[str, object]],
     task_scope: TaskScope,
     *,
     provenance: Optional[List[Dict[str, str]]] = None,
@@ -696,7 +696,7 @@ def requirement_from_workflow_v4(
     not_searched（规划期不可证伪 ≠ 已找到）；degraded→degraded（披露
     保留）。不复制 AcquisitionPlan——那是通道可行性声明，本合同是需求侧。
     """
-    demands: List[Dict[str, Any]] = []
+    demands: List[Dict[str, object]] = []
     for r in list(role_resolutions)[:_MAX_DEMANDS]:
         role = str(getattr(r, "role", "") or
                    (r.get("role") if isinstance(r, dict) else "") or "")
@@ -711,7 +711,7 @@ def requirement_from_workflow_v4(
         required_fields = (getattr(r, "required_fields", None)
                            if not isinstance(r, dict)
                            else r.get("required_fields"))
-        demand: Dict[str, Any] = {
+        demand: Dict[str, object] = {
             "role": role,
             "required": bool(getattr(r, "required", True)
                              if not isinstance(r, dict)

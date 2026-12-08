@@ -982,7 +982,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y fonts-noto-cjk librsvg2-bin poppler-utils gdal-bin
           fc-cache -f
-      - run: pip install -c requirements.lock -r requirements-dev.txt
+      - run: pip install -c requirements.lock -r requirements-dev.txt asgi-lifespan==2.1.0
+        # asgi-lifespan：test_continuation_real_provider 旅程的测试专用依赖
+        #（LifespanManager），与 order-randomization lane 加 psycopg2-binary
+        # 同款「lane 级测试 extras」先例；不进 lock，不影响 freshness 口径。
+        # TEST-10 同款钉版纪律（2.1.0 为 2026-12-07 解析的最新版）。
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
       - name: Set Environment Variables
         run: |
           echo "REDIS_URL=redis://localhost:6379/0" >> $GITHUB_ENV
@@ -996,6 +1003,36 @@ jobs:
         # 无 Node 依赖部分全跑；需要 Node/Playwright 的 runtime 验证在独立
         # runtime-validator lane（REQUIRE_BROWSER=1 硬失败，#532）。
         run: pytest -m "cartography or perf" --no-cov --timeout=180 --timeout-method=thread -q
+      - name: Real-provider continuation journey (secret-gated, honest not_run)
+        # 12-03 P6 的真实 Provider 续作旅程（tests/integration/
+        # test_continuation_real_provider.py）此前没有任何 lane 接线。接入
+        # nightly：PI_REAL_PROVIDER_JOURNEY=1 且 secrets.LLM_API_KEY 为真实
+        # 非占位值时真正运行（先 init vendor 子模块并构建 rpc-entry —— 与
+        # quality-e2e 的 Pi vendor lane 同款前置）；secret 缺省/占位/vendor
+        # 未构建/无 node 时测试自身诚实 skip（绝不伪造通过），并把 not_run
+        # 与跳过原因写入作业摘要。本步骤 step 级 env 覆盖上面的占位 key。
+        env:
+          PI_REAL_PROVIDER_JOURNEY: '1'
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          set -o pipefail
+          case "${LLM_API_KEY:-}" in
+            ""|"your-api-key-here"|"test-key-not-real"|"stub-journey-key") armed=0 ;;
+            *) armed=1 ;;
+          esac
+          if [ "$armed" = "1" ]; then
+            git submodule update --init vendor/pi
+            bash scripts/build-vendor-pi.sh
+          fi
+          pytest tests/integration/test_continuation_real_provider.py --no-cov --timeout=180 --timeout-method=thread -q -rs \
+            | tee /tmp/real-provider-journey.log
+          if [ "$armed" = "0" ]; then
+            echo "real-provider continuation journey: not_run — secrets.LLM_API_KEY 未配置（测试自身 skip，不伪造通过）" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if grep -qE "[1-9][0-9]* skipped" /tmp/real-provider-journey.log; then
+            reason=$(grep -m1 -E "SKIPPED.*(not built|not configured|requires node)" /tmp/real-provider-journey.log | cut -c1-200)
+            echo "real-provider continuation journey: not_run（${reason:-skipped}）" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   # ============ Nightly：seeded 测试顺序轮换（TEST-11）============
   # tests/conftest.py 的 QUALITY_ORDER_SEED 支持确定性 shuffle，但此前没有

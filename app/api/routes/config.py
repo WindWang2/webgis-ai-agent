@@ -92,7 +92,7 @@ async def get_llm_config(_user: dict = Depends(require_admin)) -> LLMConfigRespo
 async def update_llm_config(
     req: LLMConfigRequest,
     _user: dict = Depends(require_admin),
-):
+) -> LLMConfigUpdateResponse:
     """更新 LLM 配置（admin only）"""
     if _user.get("org_id") not in (None, ""):
         raise HTTPException(
@@ -162,7 +162,7 @@ def _provider_error_detail(err: httpx.HTTPError) -> str:
 async def test_llm_config(
     req: LLMTestRequest,
     _user: dict = Depends(require_admin),
-):
+) -> LLMTestResponse:
     """LLM 连通性测试（admin only，#390）。
 
     向 provider 发一次最小补全请求，验证 base_url + api_key + model
@@ -249,7 +249,7 @@ async def _check_rag_store() -> str:
 async def test_rag_config(
     req: RagTestRequest,
     _user: dict = Depends(require_admin),
-):
+) -> RagTestResponse:
     """知识库连通性测试（admin only，#390）。
 
     当前后端检索使用内置本地 FAISS 向量库（无外部向量数据库依赖），
@@ -294,7 +294,7 @@ async def list_skills(_user: dict = Depends(require_admin)) -> SkillsListRespons
 async def upload_skill(
     file: UploadFile = File(...),
     _user: dict = Depends(require_admin),
-):
+) -> SkillUploadResponse:
     """上传并热加载技能脚本（admin only）
 
     SECURITY: 写入 .py 后会被 importlib.exec_module 执行 → 等同于 RCE。

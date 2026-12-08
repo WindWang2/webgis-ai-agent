@@ -94,7 +94,7 @@ async def get_session_model(
     session_id: str,
     _conv: Conversation = Depends(require_owned_session),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> SessionModelViewResponse:
     """目录 + preference + 实际生效状态（读真实回执，不从 UI 乐观态反推）。"""
     catalog = session_catalog.build_catalog()
     target = await resolve_session_target(db, session_id)
@@ -151,7 +151,7 @@ async def put_session_model(
     req: ModelPreferenceUpdate,
     _conv: Conversation = Depends(require_owned_session),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> SessionModelPutResponse:
     """设置/恢复 preference（CAS + owner + 目录重验证）。
 
     写入只持久「目录项 identity + 请求档位」—— 实际生效永远以 turn 期
@@ -264,7 +264,7 @@ async def get_session_usage(
     session_id: str,
     _conv: Conversation = Depends(require_owned_session),
     db: AsyncSession = Depends(get_async_db),
-):
+) -> SessionUsageResponse:
     """会话用量：累计 + 最近 turn + coverage/completeness（诚实分层）。"""
     return await session_usage_summary(db, session_id)
 
@@ -295,7 +295,7 @@ async def get_session_runtime(
     _conv: Conversation = Depends(require_owned_session),
     db: AsyncSession = Depends(get_async_db),
     revalidate: bool = False,
-):
+) -> SessionRuntimeResponse:
     """运行质量聚合投影（WP4，只读）：既有权威的有界投影，非第二事实源。
 
     - turns：账本最近 turn（含 WP3 attempt 链列）；

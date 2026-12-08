@@ -182,7 +182,7 @@ MapRequestIntent ──► Recipe/Template 选择 ──► MapProductPlanner（
     patch 合并为一个引擎事务(单锁/单读/单校验/revision 恰 +1);finalize
     的展示集与隐藏集同以 agent origin 服务端落盘(不再经 user 路由洗白)。
   - **Compiled Runtime Manifest**:启动编译全部 registry 为不可变快照 +
-    分级校验(fatal fail-fast,`GIS_MANIFEST_STRICT=0` 逃生);O(1)
+    分级校验(fatal 一律 fail-fast,无逃生开关);O(1)
     tool↔capability 反查;内容指纹入 plan,恢复比对不一致 → STALE_PLAN。
   - **Layer Runtime**:custom-* 覆盖层挂载账本(setStyle 重挂);观察证据
     家族键联合匹配;label 子层上活地图;样式面板对 spec 层走

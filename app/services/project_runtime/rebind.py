@@ -22,7 +22,7 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterator, List, Tuple
+from typing import Dict, Iterator, List, Tuple
 
 from app.services.mapspec_source import (
     is_data_fabric_entry,
@@ -48,7 +48,7 @@ _ALL_REF_KEYS = frozenset(
 _MASK_PLACEHOLDER = "\x00masked-ref\x00"
 
 
-def canonical_fingerprint(mapspec: Dict[str, Any]) -> str:
+def canonical_fingerprint(mapspec: Dict[str, object]) -> str:
     """spec 文档的 canonical-JSON SHA256（与 store._fingerprint_sync 同式，
     独立实现以免依赖私有符号；freeze/validate/rebind 三处共用此单点）。"""
     blob = json.dumps(mapspec, ensure_ascii=False, sort_keys=True,
@@ -56,7 +56,7 @@ def canonical_fingerprint(mapspec: Dict[str, Any]) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
-def _entry_ref_keys(entry: Dict[str, Any]) -> Tuple[str, ...]:
+def _entry_ref_keys(entry: Dict[str, object]) -> Tuple[str, ...]:
     if is_raster_entry(entry):
         return _RASTER_REF_KEYS
     if is_data_fabric_entry(entry):
@@ -64,7 +64,7 @@ def _entry_ref_keys(entry: Dict[str, Any]) -> Tuple[str, ...]:
     return _GEOJSON_REF_KEYS
 
 
-def _component_entries(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _component_entries(spec: Dict[str, object]) -> List[Dict[str, object]]:
     layout = spec.get("layout")
     if not isinstance(layout, dict):
         return []
@@ -76,7 +76,7 @@ def _component_entries(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
     return []
 
 
-def _source_entries(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _source_entries(spec: Dict[str, object]) -> List[Dict[str, object]]:
     sources = spec.get("sources")
     if isinstance(sources, dict):
         return [v for v in sources.values() if isinstance(v, dict)]
@@ -85,7 +85,7 @@ def _source_entries(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
     return []
 
 
-def _iter_ref_positions(spec: Dict[str, Any]) -> Iterator[Tuple[Dict[str, Any], str]]:
+def _iter_ref_positions(spec: Dict[str, object]) -> Iterator[Tuple[Dict[str, object], str]]:
     """产出全部 ref 键位 ``(容器, 键)``：source 条目 + layout 组件 options。"""
     for entry in _source_entries(spec):
         for key in _entry_ref_keys(entry):
@@ -99,7 +99,7 @@ def _iter_ref_positions(spec: Dict[str, Any]) -> Iterator[Tuple[Dict[str, Any], 
                     yield opts, key
 
 
-def _mask_spec(spec: Dict[str, Any]) -> Dict[str, Any]:
+def _mask_spec(spec: Dict[str, object]) -> Dict[str, object]:
     """深拷贝并把**已知 ref 键位**上的字符串值替换为占位符（路径感知遮蔽）。"""
     masked = json.loads(json.dumps(spec, ensure_ascii=False))
     for container, key in _iter_ref_positions(masked):
@@ -107,7 +107,7 @@ def _mask_spec(spec: Dict[str, Any]) -> Dict[str, Any]:
     return masked
 
 
-def semantics_preserved(frozen: Dict[str, Any], rebound: Dict[str, Any]) -> bool:
+def semantics_preserved(frozen: Dict[str, object], rebound: Dict[str, object]) -> bool:
     """ref 键位遮蔽后 canonical 相等 ⇔ ref 键位之外无任何漂移。"""
     try:
         a = json.dumps(_mask_spec(frozen), ensure_ascii=False, sort_keys=True,
@@ -120,7 +120,7 @@ def semantics_preserved(frozen: Dict[str, Any], rebound: Dict[str, Any]) -> bool
 
 
 def _sanctioned_ref_changes(
-    frozen: Dict[str, Any], rebound: Dict[str, Any], ref_map: Dict[str, str]
+    frozen: Dict[str, object], rebound: Dict[str, object], ref_map: Dict[str, str]
 ) -> bool:
     """逐键位断言：新值 ∈ {原值, ref_map[旧值], ""（旧值不可恢复）}。
 
@@ -149,18 +149,18 @@ def _sanctioned_ref_changes(
 
 
 def rewrite_spec_refs(
-    mapspec: Dict[str, Any],
+    mapspec: Dict[str, object],
     ref_map: Dict[str, str],
     missing: List[str],
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """纯函数：返回重绑定后的 spec 副本（sources + layout 组件绑定面）。
 
     无法恢复的 ref（不在 ref_map）→ 对应键置空并记入 missing（诚实披露，
     绝不悬空谎报绑定）。``missing`` 由调用方传入并就地追加。
     """
-    out: Dict[str, Any] = json.loads(json.dumps(mapspec, ensure_ascii=False))
+    out: Dict[str, object] = json.loads(json.dumps(mapspec, ensure_ascii=False))
 
-    def _apply(entry: Dict[str, Any], keys: Tuple[str, ...]) -> None:
+    def _apply(entry: Dict[str, object], keys: Tuple[str, ...]) -> None:
         for key in keys:
             value = entry.get(key)
             if not (isinstance(value, str) and value.startswith("ref:")):
@@ -197,7 +197,7 @@ class RebindResult:
 
 async def rebind_mapspec_into_session(
     session_id: str,
-    frozen_mapspec: Dict[str, Any],
+    frozen_mapspec: Dict[str, object],
     frozen_fingerprint: str,
     ref_map: Dict[str, str],
 ) -> RebindResult:
@@ -270,7 +270,7 @@ async def rebind_mapspec_into_session(
     return result
 
 
-def extract_spec_refs(mapspec: Dict[str, Any]) -> List[Tuple[str, str, str]]:
+def extract_spec_refs(mapspec: Dict[str, object]) -> List[Tuple[str, str, str]]:
     """从 spec 提取 ``(source_id, kind, ref)`` 三元组（sources + 组件面）。
 
     与 workspace snapshot 的 ``_extract_layer_refs`` 同面（含 chart/table

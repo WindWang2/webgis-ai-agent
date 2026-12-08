@@ -45,7 +45,7 @@ _RUNNERS: Dict[str, asyncio.Task] = {}
 
 
 class FieldContractError(RuntimeError):
-    def __init__(self, code: str, message: str, detail: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(self, code: str, message: str, detail: Optional[Dict[str, object]] = None) -> None:
         super().__init__(message)
         self.code = code
         self.detail = detail or {}
@@ -71,7 +71,7 @@ def _findings_dir(session_id: str) -> Path:
     return target
 
 
-def _write_findings_atomic(assessment_id: str, session_id: str, payload: Dict[str, Any]) -> Optional[str]:
+def _write_findings_atomic(assessment_id: str, session_id: str, payload: Dict[str, object]) -> Optional[str]:
     rdir = _findings_dir(session_id)
     rdir.mkdir(parents=True, exist_ok=True)
     blob = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
@@ -92,7 +92,7 @@ def _write_findings_atomic(assessment_id: str, session_id: str, payload: Dict[st
     return str(final)
 
 
-def _read_findings(session_id: str, assessment_id: str) -> Optional[Dict[str, Any]]:
+def _read_findings(session_id: str, assessment_id: str) -> Optional[Dict[str, object]]:
     path = _findings_dir(session_id) / f"{assessment_id}.json"
     if not path.exists():
         return None
@@ -118,7 +118,7 @@ def _digest_payload(data: Any) -> str:
     ).hexdigest()
 
 
-async def _load_dataset(session_id: str, ref_id: str) -> Dict[str, Any]:
+async def _load_dataset(session_id: str, ref_id: str) -> Dict[str, object]:
     """载荷 + descriptor + 资格（editable ref 才可绑定合同；F15）。"""
     from app.services.data_ingest.pipeline import compute_payload_fingerprint
     from app.services.feature_edit.datasets import qualify_dataset
@@ -155,10 +155,10 @@ async def create_contract(
     session_id: str,
     *,
     ref_id: str,
-    document: Dict[str, Any],
+    document: Dict[str, object],
     actor: Optional[str] = None,
     project_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     dataset = await _load_dataset(session_id, ref_id)
     try:
         normalized = normalize_document(document)
@@ -204,9 +204,9 @@ async def revise_contract(
     contract_id: str,
     *,
     expected_revision: int,
-    document: Dict[str, Any],
+    document: Dict[str, object],
     actor: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     row = await asyncio.to_thread(field_contract_store.get_contract, contract_id)
     if row is None or row.get("session_id") != session_id:
         raise FieldContractError("contract_not_found", "contract not found in this session")
@@ -231,7 +231,7 @@ async def revise_contract(
     from app.models.field_contracts import FieldContract
 
     digest = contract_digest(normalized)
-    def _update() -> Optional[Dict[str, Any]]:
+    def _update() -> Optional[Dict[str, object]]:
         with SessionLocal() as db:
             target = db.get(FieldContract, contract_id)
             if target is None or target.status != "draft":
@@ -258,7 +258,7 @@ async def revise_contract(
     return _contract_view(updated, qualification)
 
 
-async def get_contract(session_id: str, contract_id: str) -> Dict[str, Any]:
+async def get_contract(session_id: str, contract_id: str) -> Dict[str, object]:
     row = await asyncio.to_thread(field_contract_store.get_contract, contract_id)
     if row is None or row.get("session_id") != session_id:
         raise FieldContractError("contract_not_found", "contract not found in this session")
@@ -271,17 +271,17 @@ async def get_contract(session_id: str, contract_id: str) -> Dict[str, Any]:
     return _contract_view(row, qual)
 
 
-async def list_contracts(session_id: str, ref_id: Optional[str] = None) -> List[Dict[str, Any]]:
+async def list_contracts(session_id: str, ref_id: Optional[str] = None) -> List[Dict[str, object]]:
     rows = await asyncio.to_thread(field_contract_store.list_contracts, session_id, ref_id)
     return [_contract_view(r, {}) for r in rows]
 
 
-def _qualification_lite(session_id: str, ref_id: str) -> Dict[str, Any]:
+def _qualification_lite(session_id: str, ref_id: str) -> Dict[str, object]:
     """同步薄资格（列表视图用；完整资格在评估/创建路径）。"""
     return {"ref_id": ref_id}
 
 
-def _contract_view(row: Dict[str, Any], qualification: Dict[str, Any]) -> Dict[str, Any]:
+def _contract_view(row: Dict[str, object], qualification: Dict[str, object]) -> Dict[str, object]:
     return {
         "contract_id": row["id"],
         "contract_key": row.get("contract_key"),
@@ -311,7 +311,7 @@ async def start_assessment(
     *,
     actor: Optional[str] = None,
     background: bool = True,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """幂等启动完整评估：冻结快照 + 逐行 + 唯一性 + 收据落账。"""
     row = await asyncio.to_thread(field_contract_store.get_contract, contract_id)
     if row is None or row.get("session_id") != session_id:
@@ -410,7 +410,7 @@ async def start_assessment(
 async def _run_assessment_job(job_id: int, assessment_id: str, session_id: str, contract_id: str) -> None:
     from app.services.data_operations.runner import run_async_job
 
-    async def body(handle: Any) -> Dict[str, Any]:
+    async def body(handle: Any) -> Dict[str, object]:
         return await _execute_assessment(handle, assessment_id, session_id, contract_id)
 
     try:
@@ -436,7 +436,7 @@ async def _run_assessment_job(job_id: int, assessment_id: str, session_id: str, 
 
 async def _execute_assessment(
     handle: Any, assessment_id: str, session_id: str, contract_id: str
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """评估体：锁内冻结快照 → 逐行/唯一性 → 原子收据（partial 永不激活）。"""
     row = await asyncio.to_thread(field_contract_store.get_contract, contract_id)
     if row is None:
@@ -522,7 +522,7 @@ async def _execute_assessment(
     return {"status": final_status, "violations": outcome.violations_total}
 
 
-async def get_assessment(session_id: str, assessment_id: str) -> Dict[str, Any]:
+async def get_assessment(session_id: str, assessment_id: str) -> Dict[str, object]:
     row = await asyncio.to_thread(field_contract_store.get_assessment, assessment_id)
     if row is None or row.get("session_id") != session_id:
         raise FieldContractError("assessment_not_found", "assessment not found in this session")
@@ -536,7 +536,7 @@ async def assessment_findings_page(
     cursor: Optional[str] = None,
     limit: int = FINDINGS_PAGE_DEFAULT,
     code: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """违规分页（只分页展示；总数/后续页可追溯，F17）。"""
     row = await asyncio.to_thread(field_contract_store.get_assessment, assessment_id)
     if row is None or row.get("session_id") != session_id:
@@ -581,7 +581,7 @@ async def assessment_findings_page(
 
 async def activate_contract(
     session_id: str, contract_id: str, *, actor: Optional[str] = None
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """owner 激活：完整零违反收据 + 编辑锁内指纹复核 + DB CAS。"""
     from app.services.feature_edit import executor as fe_executor
 
@@ -697,7 +697,7 @@ async def activate_contract(
 
 async def retire_contract(
     session_id: str, contract_id: str, *, actor: Optional[str] = None
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     row = await asyncio.to_thread(field_contract_store.get_contract, contract_id)
     if row is None or row.get("session_id") != session_id:
         raise FieldContractError("contract_not_found", "contract not found in this session")
@@ -721,7 +721,7 @@ async def retire_contract(
 # ─── 观测 × 声明对照（工作台/Pi inspect）─────────────────────────────────
 
 
-async def observe_fields(session_id: str, ref_id: str) -> Dict[str, Any]:
+async def observe_fields(session_id: str, ref_id: str) -> Dict[str, object]:
     """观测画像（attr_ops 既有扫描）+ active/草稿声明对照（只读，不改其语义）。"""
     from app.services.feature_edit.attr_ops import profile_fields
     from app.services.feature_edit.plan import extract_fc
@@ -737,7 +737,7 @@ async def observe_fields(session_id: str, ref_id: str) -> Dict[str, Any]:
     latest = await asyncio.to_thread(
         field_contract_store.latest_for_binding, session_id, ref_id
     )
-    declared: List[Dict[str, Any]] = []
+    declared: List[Dict[str, object]] = []
     if latest and latest.get("rules"):
         try:
             normalized = normalize_document(latest.get("rules") or {})

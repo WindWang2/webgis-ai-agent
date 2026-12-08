@@ -61,7 +61,7 @@ def extract_lat_lon(item: dict) -> tuple[Optional[float], Optional[float]]:
             try:
                 return float(loc[0]), float(loc[1])
             except (ValueError, TypeError):
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             
     # Location dict
     loc_dict = item.get("location")
@@ -72,7 +72,7 @@ def extract_lat_lon(item: dict) -> tuple[Optional[float], Optional[float]]:
             try:
                 return float(lon), float(lat)
             except (ValueError, TypeError):
-                pass
+                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             
     # Top level lat / lon / lng
     lat = item.get("lat")
@@ -81,7 +81,7 @@ def extract_lat_lon(item: dict) -> tuple[Optional[float], Optional[float]]:
         try:
             return float(lon), float(lat)
         except (ValueError, TypeError):
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         
     # direct loc array
     loc = item.get("loc")
@@ -89,7 +89,7 @@ def extract_lat_lon(item: dict) -> tuple[Optional[float], Optional[float]]:
         try:
             return float(loc[0]), float(loc[1])
         except (ValueError, TypeError):
-            pass
+            logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
 
     return None, None
 

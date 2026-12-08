@@ -181,7 +181,7 @@ async def _selection_payload(session_id: str, scope: ScopeSpec) -> Any:
     return await session_data_manager.get(session_id, scope.selection_ref)
 
 
-def _infer_types(rows: Sequence[Dict[str, Any]]) -> Dict[str, str]:
+def _infer_types(rows: Sequence[Dict[str, object]]) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for r in rows[:200]:
         for k, v in r.items():
@@ -203,8 +203,8 @@ def _infer_types(rows: Sequence[Dict[str, Any]]) -> Dict[str, str]:
     return out
 
 
-def _scope_features(rows: Sequence[Tuple[Dict[str, Any], Any]]
-                    ) -> List[Dict[str, Any]]:
+def _scope_features(rows: Sequence[Tuple[Dict[str, object], Any]]
+                    ) -> List[Dict[str, object]]:
     return [{"properties": props} for props, _ in rows]
 
 
@@ -221,7 +221,7 @@ def _bounded_sample_value(v: Any) -> Any:
 
 # ── describe ───────────────────────────────────────────────────────────────
 
-async def describe_source(session_id: str, source_ref: str) -> Dict[str, Any]:
+async def describe_source(session_id: str, source_ref: str) -> Dict[str, object]:
     """有界源描述：schema/字段/单位提示/函数/范围/预算/CRS 资格（无数据本体）。"""
     payload = await _payload(session_id, source_ref)
     shape, rows, crs, crs_source, _meta = parse_payload(payload)
@@ -259,7 +259,7 @@ async def describe_source(session_id: str, source_ref: str) -> Dict[str, Any]:
 
 # ── compile ────────────────────────────────────────────────────────────────
 
-async def create_plan(req: Dict[str, Any]) -> Dict[str, Any]:
+async def create_plan(req: Dict[str, object]) -> Dict[str, object]:
     """编译 + 版本锚 + 落盘（不执行、不产出公开 ref）。"""
     session_id = str(req.get("session_id") or "")
     source_ref = str(req.get("source_ref") or "")
@@ -327,8 +327,8 @@ def _compile_warnings(columns, crs: str, mode: str, reason: str) -> List[str]:
 # ── 预览 / 执行共用 ────────────────────────────────────────────────────────
 
 async def _prepare(plan: ComputePlan, session_id: str
-                   ) -> Tuple[Any, List[Tuple[Dict[str, Any], Any]],
-                              List[bool], Dict[str, Any], str, str, str]:
+                   ) -> Tuple[Any, List[Tuple[Dict[str, object], Any]],
+                              List[bool], Dict[str, object], str, str, str]:
     payload = await _payload(session_id, plan.input_ref)
     _shape, _rows, crs, crs_source, _meta = parse_payload(payload)
     now = build_anchor(payload, plan.input_ref)
@@ -361,7 +361,7 @@ def _eval_config(plan: ComputePlan, crs: str, crs_source: str) -> EvalConfig:
     )
 
 
-def _column_meta(plan: ComputePlan) -> List[Dict[str, Any]]:
+def _column_meta(plan: ComputePlan) -> List[Dict[str, object]]:
     out = []
     for c in plan.columns:
         info = static_unit(c.expression, plan.field_units,
@@ -381,7 +381,7 @@ def _column_meta(plan: ComputePlan) -> List[Dict[str, Any]]:
 
 
 async def preview(plan_id: str, session_id: str, *, generation: int = 0
-                  ) -> Dict[str, Any]:
+                  ) -> Dict[str, object]:
     """采样预览（sample/estimate 明确标注；不落任何 store、不产出公开 ref）。"""
     plan = await store.get_plan(session_id, plan_id)
     if plan is None:
@@ -454,7 +454,7 @@ async def preview(plan_id: str, session_id: str, *, generation: int = 0
 
 async def execute(plan_id: str, session_id: str, *, project_id: str = "",
                   owner: str = "", expected_fingerprint: str = "",
-                  actor: Optional[Dict[str, Any]] = None
+                  actor: Optional[Dict[str, object]] = None
                   ) -> ComputeReceipt:
     """有界批执行 → 原子派生登记（取消/失败不发布半成品）。
 
@@ -534,8 +534,8 @@ async def execute(plan_id: str, session_id: str, *, project_id: str = "",
 
 async def execute_background(plan_id: str, session_id: str, *, project_id: str = "",
                              owner: str = "", expected_fingerprint: str = "",
-                             actor: Optional[Dict[str, Any]] = None
-                             ) -> Dict[str, Any]:
+                             actor: Optional[Dict[str, object]] = None
+                             ) -> Dict[str, object]:
     """后台执行：返回 durable job 句柄（不阻塞调用方等待结果）。
 
     供 Pi 工具等不能长时间占用调用的入口使用；状态/收据经任务中心
@@ -639,10 +639,10 @@ async def _execute_locked(plan: ComputePlan, session_id: str,
         columns = list(plan.columns)
 
         # ① compute：分批 offload + 每批协作取消。
-        new_rows: List[Dict[str, Any]] = []
+        new_rows: List[Dict[str, object]] = []
         stats: Dict[str, ColumnStats] = {c.name: ColumnStats() for c in columns}
         precision = ""
-        geometry_evidence: Dict[str, Any] = {}
+        geometry_evidence: Dict[str, object] = {}
         computed_rows = 0
         try:
             for start in range(0, len(rows_wg), MAX_BATCH_ROWS):
@@ -935,8 +935,8 @@ def _manifest_lock(path: Path) -> "asyncio.Lock":
     return lock
 
 
-def _append_manifest_sync(path: Path, record: Dict[str, Any]) -> None:
-    records: List[Dict[str, Any]] = []
+def _append_manifest_sync(path: Path, record: Dict[str, object]) -> None:
+    records: List[Dict[str, object]] = []
     if path.exists():
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -997,7 +997,7 @@ def _remove_from_project_sync(path: Path, project_id: str,
     """删除单条项目记录（发布失败回滚用）；无匹配或文件不存在视为成功。"""
     if not path.exists():
         return True
-    records: List[Dict[str, Any]] = []
+    records: List[Dict[str, object]] = []
     try:
         with open(path, "r", encoding="utf-8") as f:
             for line in f:
@@ -1030,7 +1030,7 @@ def _remove_from_project_sync(path: Path, project_id: str,
 
 
 async def list_project_results(session_id: str, project_id: str
-                               ) -> List[Dict[str, Any]]:
+                               ) -> List[Dict[str, object]]:
     """重开项目后找回公式/来源/成果 ref（不冒充 session ref 长期有效）。"""
     path = _manifest_path(session_id, project_id)
     if not path.exists():
@@ -1039,7 +1039,7 @@ async def list_project_results(session_id: str, project_id: str
         lines = await asyncio.to_thread(path.read_text, encoding="utf-8")
     except Exception:  # noqa: BLE001
         return []
-    out: List[Dict[str, Any]] = []
+    out: List[Dict[str, object]] = []
     for line in lines.splitlines():
         line = line.strip()
         if not line:
@@ -1066,7 +1066,7 @@ async def list_plans(session_id: str) -> List[ComputePlan]:
     return await store.list_plans(session_id)
 
 
-async def get_result(session_id: str, output_ref: str) -> Dict[str, Any]:
+async def get_result(session_id: str, output_ref: str) -> Dict[str, object]:
     """回读验证：真实数据可读 + 字段可查 + 有界样本（不把 unknown 当通过）。"""
     payload = await _payload(session_id, output_ref)
     shape, rows, crs, _src, _meta = parse_payload(payload)

@@ -57,7 +57,7 @@ _LABEL_COLLISION_KEYS: Tuple[str, ...] = (
 )
 
 
-def _spec_components(mapspec: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _spec_components(mapspec: Optional[Dict[str, object]]) -> List[Dict[str, object]]:
     """spec 组件面：canonical 形态在 ``layout.components``（MapSpecLayoutConfig；
     与 tools_component/product_graph/runtime_bridge 同读径）。顶层
     ``components`` 键只作手工/旧载荷兼容回落 —— 只读顶层会让真实 spec 的
@@ -72,20 +72,20 @@ def _spec_components(mapspec: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [c for c in (comps or []) if isinstance(c, dict)]
 
 
-def _component_types(mapspec: Optional[Dict[str, Any]]) -> set:
+def _component_types(mapspec: Optional[Dict[str, object]]) -> set:
     return {
         str(c.get("type") or "") for c in _spec_components(mapspec) if c.get("type")
     }
 
 
-def _planned_layers(chapter: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _planned_layers(chapter: Dict[str, object]) -> List[Dict[str, object]]:
     return [
         ly for ly in (chapter.get("map_layers") or [])
         if isinstance(ly, dict) and ly.get("layer_id")
     ]
 
 
-def _observed_layers(observation: Optional[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+def _observed_layers(observation: Optional[Dict[str, object]]) -> Dict[str, Dict[str, object]]:
     """观察层索引（layer_id → 条目），双形状兼容。
 
     canonical 载荷是 list[dict]（chat_schema，条目带 id/runtime_store_id，
@@ -99,7 +99,7 @@ def _observed_layers(observation: Optional[Dict[str, Any]]) -> Dict[str, Dict[st
     raw = observation.get("layers")
     if isinstance(raw, dict):
         return {str(k): v for k, v in raw.items() if isinstance(v, dict)}
-    out: Dict[str, Dict[str, Any]] = {}
+    out: Dict[str, Dict[str, object]] = {}
     for entry in raw or []:
         if not isinstance(entry, dict):
             continue
@@ -123,7 +123,7 @@ def _finite_bbox(bbox: Any) -> bool:
     return minx < maxx and miny < maxy
 
 
-def _label_collision_ratio(observation: Optional[Dict[str, Any]]) -> Optional[float]:
+def _label_collision_ratio(observation: Optional[Dict[str, object]]) -> Optional[float]:
     """遥测比率提取（可选键；缺席 → None —— 诚实降级不猜）。"""
     if not isinstance(observation, dict):
         return None
@@ -158,8 +158,8 @@ def _label_thresholds() -> Tuple[float, float]:
 
 
 def check_blank_map(
-    chapter: Dict[str, Any],
-    observation: Optional[Dict[str, Any]],
+    chapter: Dict[str, object],
+    observation: Optional[Dict[str, object]],
 ) -> List[MapCompletionFinding]:
     """全层已渲染但特征计数全 0 → blank_map_risk（error；无遥测则缺席）。
 
@@ -196,8 +196,8 @@ def check_blank_map(
 
 
 def check_invalid_bounds(
-    chapter: Dict[str, Any],
-    observation: Optional[Dict[str, Any]],
+    chapter: Dict[str, object],
+    observation: Optional[Dict[str, object]],
 ) -> List[MapCompletionFinding]:
     """结果 bbox 倒置/非有限 → invalid_result_bounds（error；仅观察证据）。
 
@@ -220,8 +220,8 @@ def check_invalid_bounds(
 
 
 def check_publication_components(
-    chapter: Dict[str, Any],
-    mapspec: Optional[Dict[str, Any]],
+    chapter: Dict[str, object],
+    mapspec: Optional[Dict[str, object]],
 ) -> List[MapCompletionFinding]:
     """出版件完整性：有结果图层且声明 png/pdf 导出 → title/north_arrow/
     scale_bar 应在 spec 组件中（缺席 → warning + add_component 修复路由）。
@@ -248,7 +248,7 @@ def check_publication_components(
 
 
 def check_label_collision(
-    observation: Optional[Dict[str, Any]],
+    observation: Optional[Dict[str, object]],
 ) -> List[MapCompletionFinding]:
     """遥测比率 vs 既有 CARTO_LABEL_* 阈值（可选遥测；缺席 → 零 finding）。"""
     ratio = _label_collision_ratio(observation)
@@ -273,8 +273,8 @@ def check_label_collision(
 
 
 def check_overlay_mismatch(
-    chapter: Dict[str, Any],
-    observation: Optional[Dict[str, Any]],
+    chapter: Dict[str, object],
+    observation: Optional[Dict[str, object]],
 ) -> List[MapCompletionFinding]:
     """planned ∩ observed = ∅ 且观察在场 → 硬错位披露（error）。
 
@@ -299,7 +299,7 @@ def check_overlay_mismatch(
 
 
 def check_export_label_diagnostics(
-    mapspec: Optional[Dict[str, Any]],
+    mapspec: Optional[Dict[str, object]],
 ) -> List[MapCompletionFinding]:
     """确定性导出编译的标注证据（budget/抑制/截断）→ bounded findings。
 
@@ -377,7 +377,7 @@ def check_export_label_diagnostics(
     return findings
 
 
-def _declares_publication_export(mapspec: Dict[str, Any]) -> bool:
+def _declares_publication_export(mapspec: Dict[str, object]) -> bool:
     """exports 声明是否含出版格式 —— 兼容 str（"png"）与 dict 形状。
 
     R3 评审：map_plan_compiler（projector.py:238）产出 ``{"fmt": "png", ...}``
@@ -417,9 +417,9 @@ def _parse_suppressed(detail: str) -> Optional[int]:
 
 
 def critique_map_state(
-    chapter: Optional[Dict[str, Any]],
-    mapspec: Optional[Dict[str, Any]] = None,
-    observation: Optional[Dict[str, Any]] = None,
+    chapter: Optional[Dict[str, object]],
+    mapspec: Optional[Dict[str, object]] = None,
+    observation: Optional[Dict[str, object]] = None,
 ) -> List[MapCompletionFinding]:
     """全量批评（纯函数；bounded findings —— 供 finalizer 并轨/独立消费）。"""
     if not isinstance(chapter, dict) or not chapter:

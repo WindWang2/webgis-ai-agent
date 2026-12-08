@@ -166,7 +166,7 @@ def _authorize_session_write_sync(
 async def validate_execution_plan(
     plan_in: ExecutionPlanIn,
     user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
-):
+) -> PlanValidateResponse:
     """校验执行图并返回确定性指纹（不执行）。
 
     安全说明（SEC 评审）：保持**可选认证** —— 纯 CPU 校验，无目录/数据
@@ -201,7 +201,7 @@ async def execute_execution_plan(
     body: ExecutePlanRequest,
     user: Dict[str, Any] = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> PlanExecuteResponse:
     """执行执行图（同步卸载到工作线程；预算/取消/deadline 全程生效）。
 
     强制认证（无/坏 Bearer → 401）。``session_id`` 归属校验与执行同一
@@ -252,7 +252,7 @@ async def submit_execution_plan(
     body: ClusterSubmitRequest,
     user: Dict[str, Any] = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-):
+) -> PlanRunSubmitResponse:
     """V6 cluster 提交：plan → 持久 run 行（queued）→ 202 立即返回。
 
     与同步 ``/plans/execute`` 同一 authz 纪律（强制认证 + session 写归属
@@ -397,7 +397,7 @@ async def list_execution_runs(
     limit: int = 50,
     offset: int = 0,
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> RunsListResponse:
     """V6：列出**我的** runs（强制认证 + owner 域隔离）。
 
     合并两个真相域：cluster run 行（任意状态）∪ 终态证据快照（进程内
@@ -456,7 +456,7 @@ def _reject_org_scoped_cluster_admin(user: Dict[str, Any]) -> None:
 @router.get("/cluster/metrics", response_model=ClusterMetricsResponse, tags=["GeoCompute / Cluster Runtime V6"])
 async def cluster_metrics(
     user: Dict[str, Any] = Depends(require_admin),
-):
+) -> ClusterMetricsResponse:
     """V6 集群快照（**require_admin**：暴露队列/账本/worker 全局视图）。
 
     有界基数：status/priority/role/profile 封闭词表；账本投影 ≤20 scope；
@@ -479,7 +479,7 @@ async def cluster_metrics(
 async def get_execution_run(
     run_id: str,
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> RunDetailResponse:
     """查询 run（强制认证 + 读隔离：他人 run 一律 404，避免存在性预言机）。
 
     V5：内存未命中时回读终态证据快照（owner 域校验在引擎读取侧）——
@@ -550,7 +550,7 @@ async def get_execution_run(
 async def cancel_execution_run(
     run_id: str,
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> RunCancelResponse:
     """请求取消一个 run（V6 起跨进程生效）。
 
     与 run 读端点同一 authz 纪律：强制认证 + owner 域读隔离（未知 run 与
@@ -642,7 +642,7 @@ async def cancel_execution_run(
 async def get_execution_run_summary(
     run_id: str,
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> RunSummaryResponse:
     """查询 run 摘要（强制认证 + 与 GET /runs 相同的读隔离）。"""
     from app.services.geocompute.executor import engine, owner_scope_for
 
@@ -658,7 +658,7 @@ async def list_run_events(
     after_id: int = 0,
     limit: int = 200,
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> RunEventsResponse:
     """V7 分布式执行事件（有界 observability trace；断点续读游标 after_id）。
 
     owner 域读隔离（他人/未知 run 一律 404）。**诚实边界**：events 是尽力
@@ -756,7 +756,7 @@ async def cluster_reset_run(
     run_id: str,
     body: ClusterRunResetRequest | None = None,
     user: Dict[str, Any] = Depends(require_admin),
-):
+) -> ClusterRunResetResponse:
     """V7 admin 强制回队（stuck run 复位）：语义与 reclaim_expired 单行版本
     完全一致（attempt 预算内 → queued；耗尽 → failed[WORKER_LOSS]；
     同事务精确归还账本）。CAS 幂等：并发转移/非占用态 → 409。
@@ -803,7 +803,7 @@ async def cluster_reset_run(
 async def cluster_set_ledger_limits(
     body: LedgerLimitsRequest,
     user: Dict[str, Any] = Depends(require_admin),
-):
+) -> LedgerLimitsResponse:
     """V7 admin 设置账本 scope 限额（NULL = 解除该维限制；enforcing/advisory
     模式不变 —— 限额只定义「账本行的 limit_* 列」这一事实）。
 
@@ -849,7 +849,7 @@ async def cluster_set_ledger_limits(
 async def drift_check(
     body: PlanDriftCheckRequest,
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> PlanDriftCheckResponse:
     """对持久化计划记录做语义漂移判定（ADR-0096 D7）。
 
     body: {"stored": {...持久记录...}, "plan": {ExecutionPlanIn（可选）}}

@@ -156,7 +156,7 @@ describe('TaskSupplyPanel', () => {
     );
     const body = document.body.textContent ?? '';
     expect(body).toContain('ref:poi');
-    expect(body).toContain('taskSupply.verdictDeclaredOnly');
+    expect(body).toContain('verdictDeclaredOnly');
     expect(body).toContain('仅元数据 bbox 相交');
     expect(screen.getByTestId('tds-scope-preview')).toBeTruthy();
     expect(screen.getByTestId('tds-candidate-evidence')).toHaveTextContent('temporal');
@@ -176,7 +176,7 @@ describe('TaskSupplyPanel', () => {
     fireEvent.click(screen.getByTestId('tds-create-plan'));
     await waitFor(() => expect(screen.getByTestId('tds-step')).toBeTruthy());
     expect(document.body.textContent).toContain(
-      'taskSupply.stateNeedsConfirmation');
+      'stateNeedsConfirmation');
     // 执行被禁用（needs confirmation）
     expect(
       (screen.getByTestId('tds-execute') as HTMLButtonElement).disabled,
@@ -295,7 +295,7 @@ describe('TaskSupplyPanel', () => {
     );
     expect(screen.getByTestId('tds-execute')).toBeDisabled();
     await waitFor(() =>
-      expect(screen.getByTestId('tds-plan-state')).toHaveTextContent('taskSupply.stateCompleted'),
+      expect(screen.getByTestId('tds-plan-state')).toHaveTextContent('stateCompleted'),
       { timeout: 3000 },
     );
     expect(document.body.textContent).toContain('ref:polled-receipt');
@@ -352,7 +352,7 @@ describe('TaskSupplyPanel', () => {
     expect(mockListPlans).toHaveBeenCalledWith('sess-1', { ownerToken: undefined });
     expect(mockGetPlan).toHaveBeenCalledWith('sup-latest', 'sess-1', { ownerToken: undefined });
     expect(screen.getByTestId('task-supply-panel')).toHaveAttribute('data-storage-mode', 'session_store');
-    expect(screen.getByTestId('tds-plan-state')).toHaveTextContent('taskSupply.stateCompleted');
+    expect(screen.getByTestId('tds-plan-state')).toHaveTextContent('stateCompleted');
     expect(document.body.textContent).toContain('ref:latest-receipt');
 
     const refreshed = {
@@ -374,7 +374,7 @@ describe('TaskSupplyPanel', () => {
 
     await waitFor(() => expect(mockListPlans).toHaveBeenCalledTimes(2));
     await waitFor(() =>
-      expect(screen.getByTestId('tds-plan-state')).toHaveTextContent('taskSupply.statePartial'),
+      expect(screen.getByTestId('tds-plan-state')).toHaveTextContent('statePartial'),
     );
   });
 
@@ -420,7 +420,7 @@ describe('TaskSupplyPanel', () => {
       expect(mockCancelPlan).toHaveBeenCalledWith(plan.plan_id, 'sess-1', { ownerToken: undefined }),
     );
     await waitFor(() =>
-      expect(screen.getByTestId('tds-plan-state')).toHaveTextContent('taskSupply.stateCancelled'),
+      expect(screen.getByTestId('tds-plan-state')).toHaveTextContent('stateCancelled'),
     );
     expect(mockGetPlan).toHaveBeenCalledTimes(2);
     expect(document.body.textContent).toContain('ref:completed-receipt');
@@ -487,7 +487,7 @@ describe('TaskSupplyPanel', () => {
     expect(error).toHaveTextContent('operationFailed');
     expect(error).toHaveTextContent('TASK_SUPPLY_MATERIALIZATION_FAILED');
     expect(error).toHaveTextContent('fixture materialization failed');
-    expect(screen.getByTestId('tds-plan-state')).toHaveTextContent('taskSupply.statePartial');
+    expect(screen.getByTestId('tds-plan-state')).toHaveTextContent('statePartial');
     expect(document.body.textContent).toContain('ref:kept-receipt');
   });
 

@@ -40,7 +40,7 @@ _RENDER_MODES = ("continuous", "hillshade", "classified", "hillshade_blend",
                  "bivariate")
 
 
-def _has_numeric_array(payload: Dict[str, Any]) -> bool:
+def _has_numeric_array(payload: Dict[str, object]) -> bool:
   """True if `payload` carries a numpy/numeric array under any known array key,
   at top level or nested under 'raster_source'."""
   candidates: List[Any] = [payload.get(k) for k in _ARRAY_KEYS]
@@ -50,7 +50,7 @@ def _has_numeric_array(payload: Dict[str, Any]) -> bool:
   return any(isinstance(c, np.ndarray) for c in candidates)
 
 
-def _extract_array(payload: Dict[str, Any]) -> Optional[np.ndarray]:
+def _extract_array(payload: Dict[str, object]) -> Optional[np.ndarray]:
   """Pull the array out of the payload (top-level or raster_source-nested)."""
   for k in _ARRAY_KEYS:
     if isinstance(payload.get(k), np.ndarray):
@@ -63,7 +63,7 @@ def _extract_array(payload: Dict[str, Any]) -> Optional[np.ndarray]:
   return None
 
 
-def _extract_bounds(payload: Dict[str, Any]) -> Optional[List[float]]:
+def _extract_bounds(payload: Dict[str, object]) -> Optional[List[float]]:
   """Pull bounds [w,s,e,n] out of the payload (top-level or raster_source-nested)."""
   for src in (payload, payload.get("raster_source", {}) if isinstance(payload.get("raster_source"), dict) else {}):
     b = src.get("bounds")
@@ -72,7 +72,7 @@ def _extract_bounds(payload: Dict[str, Any]) -> Optional[List[float]]:
   return None
 
 
-def _extract_render_mode(payload: Dict[str, Any]) -> str:
+def _extract_render_mode(payload: Dict[str, object]) -> str:
   """V4：payload 顶层或 raster_source 嵌套的 render_mode。非法值回落
   continuous（纯解析无副作用；与历史 docstring 声明不同，非法但非空的
   值不写 provenance 警告 —— 本处如实记录实际行为）。"""
@@ -84,7 +84,7 @@ def _extract_render_mode(payload: Dict[str, Any]) -> str:
   return "continuous"
 
 
-def _extract_second_array(payload: Dict[str, Any]) -> Optional[np.ndarray]:
+def _extract_second_array(payload: Dict[str, object]) -> Optional[np.ndarray]:
   """V4 bivariate 模式：第二个波段数组（array_b / band_b）。"""
   for src in (payload, payload.get("raster_source") if isinstance(payload.get("raster_source"), dict) else None):
     if isinstance(src, dict):
@@ -190,7 +190,7 @@ def render_array_to_png(array: np.ndarray, palette: str = DEFAULT_RASTER_PALETTE
 # ─── main entry point ──────────────────────────────────────────────────────
 
 
-def _hillshade_cell_size(params: Dict[str, Any]) -> float:
+def _hillshade_cell_size(params: Dict[str, object]) -> float:
   """Require horizontal pixel spacing in the DEM elevation unit.
 
   WGS84 display bounds cannot supply this metric: guessing one metre per
@@ -205,7 +205,7 @@ def _hillshade_cell_size(params: Dict[str, Any]) -> float:
   return value
 
 
-def _render_hillshade_png(array: np.ndarray, params: Dict[str, Any]) -> bytes:
+def _render_hillshade_png(array: np.ndarray, params: Dict[str, object]) -> bytes:
   """V4 hillshade 模式：DEM 数组 → Horn 法晕渲灰度 PNG（服务端预渲染；
   live 端由 MapLibre 原生 hillshade 图层消费 raster-dem 源渲染（AC-06/
   ADR-0155 已声明），出版链以同一 Horn 组合做冻结栅格窗口嵌入（P3，
@@ -224,8 +224,8 @@ def _render_hillshade_png(array: np.ndarray, params: Dict[str, Any]) -> bytes:
 
 
 def _render_classified_png(
-    array: np.ndarray, params: Dict[str, Any]
-) -> Tuple[bytes, Dict[str, Any], str]:
+    array: np.ndarray, params: Dict[str, object]
+) -> Tuple[bytes, Dict[str, object], str]:
   """V4 classified 模式：连续栅格按断点分级为离散色阶 PNG。
 
   断点来源优先级：显式 ``breaks`` > ``n_classes``（等距）。返回
@@ -287,8 +287,8 @@ def _render_classified_png(
 
 
 def _render_hillshade_blend_png(
-    array: np.ndarray, params: Dict[str, Any]
-) -> Tuple[bytes, Dict[str, Any]]:
+    array: np.ndarray, params: Dict[str, object]
+) -> Tuple[bytes, Dict[str, object]]:
   """V4 hillshade_blend 模式：分层设色（continuous colormap）× 晕渲 alpha
   合成（经典 hypsometric tint + hillshade）。光源参数进 legend 披露。"""
   from app.lib.cartography.palettes import COLOR_PALETTES
@@ -348,8 +348,8 @@ def _render_hillshade_blend_png(
 
 
 def _render_bivariate_png(
-    array_a: np.ndarray, array_b: np.ndarray, params: Dict[str, Any]
-) -> Tuple[bytes, Dict[str, Any]]:
+    array_a: np.ndarray, array_b: np.ndarray, params: Dict[str, object]
+) -> Tuple[bytes, Dict[str, object]]:
   """V4 bivariate 模式：双波段逐格 3×3 分级色阵 PNG。"""
   from app.lib.cartography.bivariate import (
       BIVARIATE_MATRICES,
@@ -415,12 +415,12 @@ def build_raster_layer(
     bounds: List[float],
     array: Any,
     palette: str = DEFAULT_RASTER_PALETTE,
-    provenance: Optional[Dict[str, Any]] = None,
+    provenance: Optional[Dict[str, object]] = None,
     layer_id: Optional[str] = None,
     render_mode: str = "continuous",
-    render_params: Optional[Dict[str, Any]] = None,
+    render_params: Optional[Dict[str, object]] = None,
     second_array: Any = None,
-) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], Optional[bytes]]:
+) -> Tuple[Dict[str, object], Optional[Dict[str, object]], Optional[bytes]]:
   """Render `array` to a PNG and build a `type:"raster"` MapSpec layer.
 
   V4：``render_mode`` 支持 continuous（缺省，原行为）/ hillshade /
@@ -517,10 +517,10 @@ def _known_palettes() -> Tuple[str, ...]:
 
 
 def convert_raster_to_mapspec_layer(
-    payload: Dict[str, Any],
-    layer: Optional[Dict[str, Any]] = None,
+    payload: Dict[str, object],
+    layer: Optional[Dict[str, object]] = None,
     session_dir: Optional[Any] = None,
-) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], Optional[bytes], Optional[Dict[str, Any]]]:
+) -> Tuple[Dict[str, object], Optional[Dict[str, object]], Optional[bytes], Optional[Dict[str, object]]]:
   """Convert a raster payload into a MapSpec raster layer + source-ready data."""
   base_layer = dict(layer) if isinstance(layer, dict) else {}
   source_id = base_layer.get("source") or "raster_source"
@@ -551,7 +551,7 @@ def convert_raster_to_mapspec_layer(
     from app.services.gis_harness.product_templates import chrome_for_legend_type
     raster_layer["recommended_chrome"] = chrome_for_legend_type(legend.get("type"))
 
-  source_data: Optional[Dict[str, Any]] = None
+  source_data: Optional[Dict[str, object]] = None
   if png is not None and isinstance(arr, np.ndarray) and arr.ndim == 2:
     h, w = arr.shape
     image_ref: Optional[str] = None

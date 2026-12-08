@@ -263,8 +263,9 @@ C25 之外的 stderr 新行形态。
 - `PI_JOURNEY_E2E=1 test_pi_stub_llm_journeys.py` PASS（成都小学全真旅程）。
 - g37 session model journeys：master 集成树 baseline boot 失败
   （`validate_runtime_manifest_strict` capability_id_dangling ×14，他线
-  工具声明——与 pin 无关，崩点在 Pi 接线之前）；文档化逃生门
-  `GIS_MANIFEST_STRICT=0` 下 **PASS**（J0/J3/M06 respawn 偏好重应用）。
+  工具声明——与 pin 无关，崩点在 Pi 接线之前）；彼时曾用降级逃生门复现
+  **PASS**（J0/J3/M06 respawn 偏好重应用）——该逃生门已于 2026-12-07 移除
+  （fatal 一律 fail-fast），此条仅存档当时观测。
 - 旧→新 pin 性能对照（交错 3×2 中位数）：startup 460→443ms、
   prompt→settled 98→96ms、峰值 RSS 149.9→151.4MB —— 平价。
 - 能力快照：v1.7.0 下 16/16（+models_json_diagnostics +agent_dir_flag）。

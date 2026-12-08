@@ -25,6 +25,8 @@ export interface AtlasPolicyRequest {
   grid_edits?: AtlasGridEditOp[];
   /** 走廊分幅请求块（ADR-0330；与 grid_sheeting 互斥，typed 400）。 */
   corridor_sheeting?: AtlasCorridorSheetingRequest;
+  /** frame 级标注覆写（ADR-0333；键 = 图幅 id，值 {title?, subtitle?, note?}）。 */
+  label_overrides?: Record<string, { title?: string; subtitle?: string; note?: string }>;
 }
 
 /** 网格计划编辑操作（闭合词表；与后端 GridPlanEditOp 同形）。 */
@@ -53,6 +55,8 @@ export interface AtlasCorridorSheetingRequest {
   margin_mm?: number;
   /** 相邻图幅重叠率（0–0.2；缺省 0.05）。 */
   overlap_ratio?: number;
+  /** 分幅范围多边形（ADR-0333；WGS84 顶点 3..200，bbox 必须等于其包络）。 */
+  polygon_wgs84?: Array<[number, number]>;
 }
 
 /** 网格分幅请求（键名与后端 GridSheetingRequest 一致；REST 契约 snake_case）。 */
@@ -67,6 +71,8 @@ export interface AtlasGridSheetingRequest {
   margin_mm?: number;
   /** 相邻图幅重叠率（0–0.2；缺省 0.05）。 */
   overlap_ratio?: number;
+  /** 分幅范围多边形（ADR-0333；WGS84 顶点 3..200，bbox 必须等于其包络）。 */
+  polygon_wgs84?: Array<[number, number]>;
 }
 
 /** 提交响应回显的生效 grid 计划摘要（仅 grid 提交非 null；走廊附 total_length_m）。 */
@@ -183,6 +189,42 @@ export async function previewAtlasGrid(
     body: { grid_sheeting: gridSheeting },
     signal: options.signal,
     label: 'Atlas grid preview API error',
+  });
+}
+
+/** 出版预检单项（id 闭合词表见 PREFLIGHT_CHECK_IDS；status 三态）。 */
+export type AtlasPreflightCheckId =
+  | 'fonts_available'
+  | 'page_budget_ok'
+  | 'dem_available'
+  | 'index_page_request_valid'
+  | 'sheeting_mutual_exclusion'
+  | 'sheet_count_within_cap';
+
+export interface AtlasPreflightCheck {
+  id: AtlasPreflightCheckId;
+  status: 'ok' | 'failed' | 'not_applicable';
+  detail: string;
+}
+
+/** 出版预检响应（POST /atlas/jobs/preflight；200 恒 —— 失败在 checks 里）。 */
+export interface AtlasPreflightResponse {
+  success: boolean;
+  ok: boolean;
+  checks: AtlasPreflightCheck[];
+}
+
+/** 出版预检（ADR-0333 WP4；与提交同请求形状、同策略校验面）。 */
+export async function runAtlasPreflight(
+  req: AtlasJobSubmitRequest,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasPreflightResponse> {
+  return apiFetch<AtlasPreflightResponse>('/api/v1/atlas/jobs/preflight', {
+    method: 'POST',
+    body: req,
+    ownerToken: options.ownerToken ?? undefined,
+    signal: options.signal,
+    label: 'Atlas preflight API error',
   });
 }
 

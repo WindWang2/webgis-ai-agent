@@ -40,6 +40,7 @@ from typing import Callable, FrozenSet, List, Mapping, Optional, Tuple, TypedDic
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.project import Workflow, WorkflowSchedule
@@ -591,7 +592,10 @@ def tick(
                     if patch_row is not None:
                         patch_row.last_run_id = run_id
                     patch_db.commit()
-            except Exception:  # pragma: no cover - 回填失败不影响结果
+            except SQLAlchemyError:  # pragma: no cover - 回填失败不影响结果
+                # try 体只有 db.get/db.commit，异常面为 SQLAlchemyError 族；
+                # 非 SQLAlchemy 异常继续交给外层 tick 循环告警。保留审计所
+                # 需的 schedule/run 上下文，避免 best-effort 回填静默丢失。
                 logger.warning(
                     "[workflow-schedule] last_run_id backfill failed "
                     "schedule=%s run=%s",

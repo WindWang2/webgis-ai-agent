@@ -55,7 +55,7 @@ _BLOCKING_AUDIT_CODES = frozenset({
 # ─────────────────────────────────────────────────────────────────────────────
 # P3：CRS 自动识别（4326 / 3857 / CGCS2000 / UTM 带号）
 # ─────────────────────────────────────────────────────────────────────────────
-def _sample_feature_bounds(geojson_data: Dict[str, Any]) -> Tuple[List[List[float]], int]:
+def _sample_feature_bounds(geojson_data: Dict[str, object]) -> Tuple[List[List[float]], int]:
     """有界采样：前 _SAMPLE_CAP 个可解析要素的 bounds 列表 + 总要素数。"""
     features: List[Any] = []
     if isinstance(geojson_data, dict):
@@ -102,7 +102,7 @@ def _bbox_of(bounds_list: List[List[float]]) -> Optional[List[float]]:
     ]
 
 
-def _parse_declared_crs(geojson_data: Dict[str, Any]) -> Optional[str]:
+def _parse_declared_crs(geojson_data: Dict[str, object]) -> Optional[str]:
     if not isinstance(geojson_data, dict):
         return None
     crs_member = geojson_data.get("crs")
@@ -234,13 +234,13 @@ def _utm_zone_epsg(lon_hint: float, lat_hint: Optional[float] = None) -> Optiona
 
 
 def infer_crs(
-    geojson_data: Dict[str, Any],
+    geojson_data: Dict[str, object],
     *,
     declared_crs: Optional[str] = None,
     crs_name_hint: str = "",
     lon_hint: Optional[float] = None,
     lat_hint: Optional[float] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """按 bbox 量级 + 坐标范围 + 常见投影特征推断 CRS（任务书 §2 P3）。
 
     返回（有界 dict，契约字段稳定）::
@@ -263,7 +263,7 @@ def infer_crs(
     declared = declared_crs or _parse_declared_crs(geojson_data)
     hint = str(crs_name_hint or "").upper()
 
-    evidence: Dict[str, Any] = {
+    evidence: Dict[str, object] = {
         "sampled_features": len(bounds_list),
         "total_features": total,
     }
@@ -290,7 +290,7 @@ def infer_crs(
             "evidence": evidence,
         }
 
-    def _result(crs: Optional[str], confidence: str, method: str, note: str = "") -> Dict[str, Any]:
+    def _result(crs: Optional[str], confidence: str, method: str, note: str = "") -> Dict[str, object]:
         if note:
             evidence["note"] = note
         return {
@@ -373,7 +373,7 @@ def infer_crs(
 # ─────────────────────────────────────────────────────────────────────────────
 # P4：离群值与值域剖析（只剖析不裁剪；裁剪由 03 线按 outlier_policy 执行）
 # ─────────────────────────────────────────────────────────────────────────────
-def profile_outlier_policy(values: List[float]) -> Dict[str, Any]:
+def profile_outlier_policy(values: List[float]) -> Dict[str, object]:
     """单数值字段的离群/分布剖析 → ``outlier_policy`` 契约（确定性）。
 
     返回 {field_policy: none|clip_p99|head_tail|log, outlier_ratio, skew,
@@ -386,7 +386,7 @@ def profile_outlier_policy(values: List[float]) -> Dict[str, Any]:
     - 相异值 ≤12 且 max/min>100 → head_tail（序数长尾，类断点按首尾处理）；
     - 其余 |skew|≥1 或存在 >3σ 点 → clip_p99（suggested_clip=p99）。
     """
-    out: Dict[str, Any] = {
+    out: Dict[str, object] = {
         "field_policy": "none",
         "outlier_ratio": 0.0,
         "skew": 0.0,
@@ -493,10 +493,10 @@ def profile_outlier_policy(values: List[float]) -> Dict[str, Any]:
 
 
 def profile_numeric_fields(
-    features: List[Dict[str, Any]],
+    features: List[Dict[str, object]],
     *,
     field_cap: int = _FIELD_CAP,
-) -> Dict[str, Dict[str, Any]]:
+) -> Dict[str, Dict[str, object]]:
     """数据集级数值字段剖析（有界：取非空样本最多的前 field_cap 个字段）。"""
     values_by_field: Dict[str, List[float]] = {}
     for feat in features:
@@ -515,7 +515,7 @@ def profile_numeric_fields(
 # ─────────────────────────────────────────────────────────────────────────────
 # P1/P7：门禁评估 + Spatial Profile 契约扩展
 # ─────────────────────────────────────────────────────────────────────────────
-def default_quality_profile() -> Dict[str, Any]:
+def default_quality_profile() -> Dict[str, object]:
     """P7 契约的默认值兜底 —— 02/03 线在本线合入前即可按此消费。"""
     return {
         "geometry_mix": {"types": {}, "dominant": None, "mix_ratio": 0.0},
@@ -532,7 +532,7 @@ def default_quality_profile() -> Dict[str, Any]:
     }
 
 
-def _geometry_mix(features: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _geometry_mix(features: List[Dict[str, object]]) -> Dict[str, object]:
     types: Dict[str, int] = {}
     for feat in features:
         if not isinstance(feat, dict):
@@ -555,7 +555,7 @@ def _geometry_mix(features: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def _extent_of(features: List[Dict[str, Any]]) -> Optional[List[float]]:
+def _extent_of(features: List[Dict[str, object]]) -> Optional[List[float]]:
     from shapely.geometry import shape as _shape
 
     minx = miny = maxx = maxy = None
@@ -588,12 +588,12 @@ def _extent_of(features: List[Dict[str, Any]]) -> Optional[List[float]]:
 def build_quality_advisories(
     report: Any,
     *,
-    crs_inference: Optional[Dict[str, Any]] = None,
-    outlier_fields: Optional[Dict[str, Dict[str, Any]]] = None,
-    extra: Optional[List[Dict[str, Any]]] = None,
-) -> List[Dict[str, Any]]:
+    crs_inference: Optional[Dict[str, object]] = None,
+    outlier_fields: Optional[Dict[str, Dict[str, object]]] = None,
+    extra: Optional[List[Dict[str, object]]] = None,
+) -> List[Dict[str, object]]:
     """audit 报告 + 剖析 → 有界 quality_advisories（≤16 条，07/09 线消费）。"""
-    advisories: List[Dict[str, Any]] = []
+    advisories: List[Dict[str, object]] = []
     issues = list(getattr(report, "issues", None) or [])
     for issue in issues:
         if issue.level == "info":
@@ -644,7 +644,7 @@ def evaluate_quality_gate(
     declared_crs: Optional[str] = None,
     dataset_id: str = "",
     max_features: int = _MAX_FEATURES_DEFAULT,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """一次有门禁判定（纯同步 CPU —— 调用方必须放线程池）。
 
     返回（封闭键集）::
@@ -660,7 +660,7 @@ def evaluate_quality_gate(
     from app.services.spatial_repair_pipeline import plan_repair_ops
 
     base = default_quality_profile()
-    result: Dict[str, Any] = {
+    result: Dict[str, object] = {
         "dataset_id": str(dataset_id)[:80],
         "verdict": "pass",
         "mode": "enforce",
@@ -831,7 +831,7 @@ def evaluate_quality_gate(
 # ─────────────────────────────────────────────────────────────────────────────
 # 审计事件（逃生舱使用必须留痕；失败绝不影响主流程）
 # ─────────────────────────────────────────────────────────────────────────────
-_gate_metrics: Dict[str, Any] = {}
+_gate_metrics: Dict[str, object] = {}
 
 
 def record_gate_event(

@@ -38,7 +38,7 @@ DIFF_SAMPLE_LIMIT = 16
 # ─── 源解析（fail-closed） ─────────────────────────────────────────────────
 
 
-async def _resolve_source_fc(session_id: str, ref_id: str) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
+async def _resolve_source_fc(session_id: str, ref_id: str) -> Tuple[str, Dict[str, object], Dict[str, object]]:
     """alias → resolved ref + descriptor + FeatureCollection（typed fail-closed）。"""
     from app.services.session_data import session_data_manager
 
@@ -93,7 +93,7 @@ def _identity_map(features: List[Any]) -> Dict[str, str]:
 
 def diff_snapshots(
     old_features: List[Any], new_features: List[Any]
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """稳定 id × 内容 digest 差异（added/removed/changed，计数精确、样本有界）。"""
     old_map = _identity_map(old_features)
     new_map = _identity_map(new_features)
@@ -115,7 +115,7 @@ def diff_snapshots(
 # ─── 源字段画像（资格面） ───────────────────────────────────────────────────
 
 
-def _sample_source_fields(fc: Dict[str, Any], limit: int = 200) -> Dict[str, str]:
+def _sample_source_fields(fc: Dict[str, object], limit: int = 200) -> Dict[str, str]:
     """采样字段名→粗类型（number/string/other）—— 编译资格面输入。"""
     fields: Dict[str, str] = {}
     for f in fc.get("features", [])[:limit]:
@@ -141,9 +141,9 @@ def _sample_source_fields(fc: Dict[str, Any], limit: int = 200) -> Dict[str, str
 
 async def _run_and_collect(
     session_id: str,
-    view: Dict[str, Any],
-    param_values: Optional[Dict[str, Any]],
-) -> Tuple[Any, List[Any], Dict[str, Any]]:
+    view: Dict[str, object],
+    param_values: Optional[Dict[str, object]],
+) -> Tuple[Any, List[Any], Dict[str, object]]:
     """绑定定义 → 解析源（fail-closed）→ 全量收集 → receipt。
 
     取数后复查 revision（R1 P2 TOCTOU）：先读 revision 再取数会让「覆写
@@ -190,8 +190,8 @@ async def preview(
     session_id: str,
     view_id: str,
     *,
-    param_values: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    param_values: Optional[Dict[str, object]] = None,
+) -> Dict[str, object]:
     """零突变预览：当前源重跑 + 与 snapshot 稳定 id diff + 资格面 receipt。"""
     view = await view_store.get_view(view_id, session_id)
     resolved, features, receipt = await _run_and_collect(
@@ -222,12 +222,12 @@ async def preview(
 
 async def materialize(
     session_id: str,
-    actor: Dict[str, Any],
+    actor: Dict[str, object],
     view_id: str,
     *,
-    param_values: Optional[Dict[str, Any]] = None,
+    param_values: Optional[Dict[str, object]] = None,
     confirm_stale: bool = False,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """物化：查询 → 新派生 ref（幂等）→ 行内 snapshot 指针更新。
 
     - **单飞**：per-session 互斥锁（SessionLockRegistry，Redis 跨 pod /
@@ -248,12 +248,12 @@ async def materialize(
 
 async def _materialize_locked(
     session_id: str,
-    actor: Dict[str, Any],
+    actor: Dict[str, object],
     view_id: str,
     *,
-    param_values: Optional[Dict[str, Any]] = None,
+    param_values: Optional[Dict[str, object]] = None,
     confirm_stale: bool = False,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     view = await view_store.get_view(view_id, session_id)
     resolved, features, receipt = await _run_and_collect(
         session_id, view, param_values)
@@ -395,11 +395,11 @@ async def _materialize_locked(
 
 
 def build_layer_body(
-    view: Dict[str, Any],
+    view: Dict[str, object],
     snapshot_ref: str,
     *,
-    legend_spec: Optional[Dict[str, Any]] = None,
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    legend_spec: Optional[Dict[str, object]] = None,
+) -> Tuple[Dict[str, object], Dict[str, object]]:
     """派生层 MapSpec 载荷（layer + source_data ref 模式）。
 
     层是真 MapSpec 层（非视觉 filter）；provenance 携带定义指纹/源锚/
@@ -438,7 +438,7 @@ def build_layer_body(
     return layer, source_data
 
 
-def _condition_note(view: Dict[str, Any]) -> str:
+def _condition_note(view: Dict[str, object]) -> str:
     """有界条件说明（图例/标题合法来源提示；只描述，不渲染验收）。"""
     parts: List[str] = []
     definition = view.get("definition") or {}
@@ -469,7 +469,7 @@ def _bound_repr(value: Any) -> str:
     return str(value)
 
 
-def _where_note(where: Dict[str, Any], depth: int = 0) -> str:
+def _where_note(where: Dict[str, object], depth: int = 0) -> str:
     op = where.get("op")
     if depth > 4:
         return "…"
@@ -498,13 +498,13 @@ def _where_note(where: Dict[str, Any], depth: int = 0) -> str:
 
 async def apply_layer(
     session_id: str,
-    actor: Dict[str, Any],
+    actor: Dict[str, object],
     view_id: str,
     *,
     expected_mapspec_revision: Optional[int] = None,
-    legend_spec: Optional[Dict[str, Any]] = None,
+    legend_spec: Optional[Dict[str, object]] = None,
     origin: str = "user",
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """把已物化 snapshot 挂为 MapSpec 派生层（CAS；无 snapshot → typed 拒绝）。
 
     ``origin="user"``（UI 面板）必须带 ``expected_mapspec_revision``

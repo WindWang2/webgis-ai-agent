@@ -539,6 +539,52 @@ def compile_workflow(
             selected_candidate.scenario_id)
         if _scn is not None:
             scenario_minimal = _scn.minimal_disclosure
+
+    # V3+：已声明回退的触发求值（SHARD_RED_LIST §二.C 审定机制的落地）。
+    # recipe 声明的 fallback policy 此前只进 completion_contract 的声明面，
+    # 从不参与 tier 裁决 —— hotspot 族在 geometry_line 下声明了
+    # fb→visual_density（degraded 级近似回退）却仍被判 minimal。升档触发
+    # 条件（四条同时满足；缺一保持 minimal，保护 slope/hillshade 等 113
+    # 条 minimal 冻结行不被武断翻转）：
+    #   1) 资格面无可执行角色（natural outcome = minimal 的前置）；
+    #   2) 无 method/data 阻断（blocked 优先级不动）；
+    #   3) 所选 workflow 是本体主任务的原生 workflow（ontology task 尾段
+    #      == workflow_family）—— 两族 line 失配会选中同一 getis recipe，
+    #      但 spatial-regression 本体的 degraded 档条件是样本量临界，
+    #      密度近似不回答回归面，故只有 hotspot 族升档；
+    #   4) 声明了 degraded 级、不阻断完成、目标为「可执行近似产物」
+    #      （白名单：visual_density）的回退，且目标生产能力已在计划
+    #      analysis_steps 内（kde_density/hotspot/grid_binning）。
+    # 白名单外目标（descriptive_summary/summary/dem_view/raster_view）
+    # 是描述性兜底或其数据面不可执行，一律不升档。
+    _DECLARED_FALLBACK_EXECUTABLE_TARGETS = {
+        "visual_density": ("kde_density", "hotspot", "grid_binning"),
+    }
+    declared_degraded_disclosure = ""
+    _declared_fallback_target = ""
+    _role_states = tuple(states.values())
+    _no_executable_role = bool(_role_states) and not (
+        {"eligible", "transform_required"} & set(_role_states))
+    _wf_family = getattr(wf_profile, "workflow_family", "") if wf_profile else ""
+    if (_no_executable_role
+            and not (contract_report.method_blockers
+                     or contract_report.data_blockers)
+            and _wf_family
+            and onto_matches
+            and onto_matches[0].task_id.split(".", 1)[-1] == _wf_family):
+        _plan_caps = {
+            step.get("capability") if isinstance(step, dict) else str(step)
+            for step in (plan_dump.get("analysis_steps") or [])
+        }
+        for _policy in (getattr(wf_profile, "fallback_policies", None) or []):
+            if (_policy.downgrade_class == "degraded"
+                    and not _policy.blocks_completion
+                    and set(_DECLARED_FALLBACK_EXECUTABLE_TARGETS.get(
+                        _policy.to_element, ())) & _plan_caps):
+                declared_degraded_disclosure = _policy.disclosure
+                _declared_fallback_target = _policy.to_element
+                break
+
     fallback_res = resolve_fallback_tier(
         ontology_task_id=(onto_matches[0].task_id if onto_matches else ""),
         data_states=tuple(states.values()),
@@ -548,7 +594,11 @@ def compile_workflow(
             selected_candidate is not None
             and selected_candidate.cost.uses_planned_capability),
         scenario_minimal_disclosure=scenario_minimal,
+        declared_degraded_disclosure=declared_degraded_disclosure,
     )
+    if declared_degraded_disclosure:
+        fallback_res.evidence["declared_fallback"] = (
+            f"{_wf_family}:fb->{_declared_fallback_target}")
     compilation.fallback_resolution = fallback_res.to_bounded_dict()
 
     dim_states: Dict[str, Optional[bool]] = {}

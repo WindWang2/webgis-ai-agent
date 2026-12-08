@@ -56,7 +56,7 @@ async def describe(
     session_id: str = Query(..., min_length=8, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterSamplingDescribeResponse:
     try:
         return await service.describe_sources(
             session_id, await _owned(session_id, owner_token, _conv))
@@ -71,7 +71,7 @@ async def create_plan(
     user: Optional[dict] = Depends(get_current_user_optional),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterSamplingPlanResponse:
     try:
         return await service.create_plan(
             session_id=session_id,
@@ -104,7 +104,7 @@ async def revise_plan(
     session_id: str = Query(..., min_length=8, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterSamplingPlanResponse:
     try:
         return await service.revise_plan(
             session_id=session_id,
@@ -122,7 +122,7 @@ async def get_plan(
     plan_id: str,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterSamplingPlanResponse:
     try:
         return await service.get_plan_payload(session_id, plan_id)
     except RasterSamplingError as exc:
@@ -133,7 +133,7 @@ async def get_plan(
 async def list_plans(
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterSamplingPlanListResponse:
     try:
         return await service.list_plans_payload(session_id)
     except RasterSamplingError as exc:
@@ -147,7 +147,7 @@ async def preview(
     session_id: str = Query(..., min_length=8, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterSamplingPreviewResponse:
     try:
         return await service.preview(
             session_id=session_id,
@@ -168,7 +168,7 @@ async def execute(
     user: Optional[dict] = Depends(get_current_user_optional),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterSamplingExecuteResponse:
     try:
         return await service.execute(
             session_id=session_id,
@@ -189,7 +189,7 @@ async def status(
     session_id: str = Query(..., min_length=8, max_length=128),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterSamplingStatusResponse:
     try:
         return await service.status(
             session_id=session_id, plan_id=plan_id,
@@ -211,7 +211,7 @@ async def results(
     valid: Optional[bool] = Query(None),
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterSamplingResultsResponse:
     if not plan_id and not execution_id:
         raise HTTPException(status_code=422, detail={
             "code": "INVALID_PLAN", "detail": "plan_id or execution_id required"})
@@ -230,7 +230,7 @@ async def cancel(
     plan_id: str,
     session_id: str = Query(..., min_length=8, max_length=128),
     _conv: Conversation = Depends(require_owned_session),
-):
+) -> RasterSamplingCancelResponse:
     try:
         return await service.cancel(session_id=session_id, plan_id=plan_id)
     except RasterSamplingError as exc:

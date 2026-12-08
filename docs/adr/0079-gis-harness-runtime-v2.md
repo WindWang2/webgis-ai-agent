@@ -58,7 +58,9 @@ GISWorldState / GISMutation / MapSpec / Cartographic Runtime），但五个系�
   （capabilities/algorithms/tools/map_models/components/templates/recipes/
   product_templates + O(1) 反查图）。编译是只读投影——registry 仍是注册权威。
 - **cross-registry 校验分级**：fatal（悬空 capability/全候选缺失/dangling
-  alias/recipe 悬空）→ lifespan fail-fast（`GIS_MANIFEST_STRICT=0` 逃生）；
+  alias/recipe 悬空）→ lifespan fail-fast（2026-12-07 起 fatal 一律抛出，
+  原设计期的环境变量降级逃生开关已移除——manifest fatal=0 由
+  CI 守门 job 保证，逃生口只会把破损 contract 放上生产）；
   warning / planned 记日志。当前源编译 0 fatal。
 - **网络 parity 修复**（R2）：closest_facility / accessibility / od_matrix /
   location_allocation / route_optimization 五个 capability 就位；拓扑服务区

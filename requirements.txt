@@ -24,7 +24,7 @@ python-multipart>=0.0.6
 #     _to_async_url() 显式改写为 postgresql+asyncpg://，已规避；同步引擎
 #     get_engine() 仍传裸 URL，生产 sync Postgres 连接应显式写 driver 后缀
 #     （如 postgresql+psycopg2://），避免依赖 2.1.x 的默认方言。
-# lock 现状：sqlalchemy==2.0.57 + greenlet==3.5.6（via sqlalchemy），与下方
+# lock 现状：sqlalchemy==2.0.59 + greenlet==3.5.6（via sqlalchemy），与下方
 # <2.1 上界一致。2.1.x（如 2.1.4）会被该上界拒绝，不写进 lock；解禁 2.1 前须
 # 先过 #1512 门禁并保留 #1592 的驱动健壮性加固。#1734：注释随 lock 重编译
 # 同步（原写 2.0.54），避免「注释宣称的现状」与 lock 实际钉版互相矛盾。
@@ -139,7 +139,9 @@ fonttools>=4.60.0
 weasyprint>=70.0  # V6 ADR-0120: publication vector PDF（可选依赖，缺席时运行时诚实降级）
 # 与 requirements-dev.txt 和 requirements.lock 同步；lock 低于声明下限会使
 # `pip install -c requirements.lock -r requirements.txt` 无法解析。
-pypdf>=7.2.0  # V6 ADR-0120: PDF 结构化读取（页数/文本提取验证）
+# pypdf 上界 <7.3：7.3.0 改变页码文本抽取空白（如「第2 / 13 页」vs「第 2 / 13 页」），
+# 击穿 Cartography atlas flagship 页码断言。保持 7.2.x 直到断言/抽取两侧对齐。
+pypdf>=7.2.0,<7.3  # V6 ADR-0120: PDF 结构化读取（页数/文本提取验证）
 
 # RAG & Vector Search
 # audit ISSUE-060（#1343）：下界提到 5.6.0 —— CVE-2026-68770 本地模型加载

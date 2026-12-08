@@ -16,7 +16,7 @@ ISSUE-1544（``evaluate_cartography_semantics`` 按 check 簇拆分后需为文�
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Dict, List, Optional
 
 from app.lib.cartography.semantic_checks import CartographyFinding
 
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from app.lib.cartography.semantic_checks import CartographyReport
 
 
-def _check_component_layout(report: CartographyReport, mapspec: Dict[str, Any]) -> None:
+def _check_component_layout(report: CartographyReport, mapspec: Dict[str, object]) -> None:
     """C4（Cartographic QA）：组件布局检查——desired-state 证据即可评。
 
     维度（layout_constraints 的 zone 模型 + floating 矩形）：
@@ -56,7 +56,7 @@ def _check_component_layout(report: CartographyReport, mapspec: Dict[str, Any]) 
         if isinstance(layer, dict)
     }
 
-    def _adapt(c: Dict[str, Any]) -> SimpleNamespace:
+    def _adapt(c: Dict[str, object]) -> SimpleNamespace:
         placement = c.get("placement") if isinstance(c.get("placement"), dict) else {}
         return SimpleNamespace(
             id=str(c.get("id") or ""),
@@ -108,7 +108,7 @@ def _check_component_layout(report: CartographyReport, mapspec: Dict[str, Any]) 
 
 
 def _check_component_graph_semantics(
-    report: CartographyReport, mapspec: Dict[str, Any]
+    report: CartographyReport, mapspec: Dict[str, object]
 ) -> None:
     """V7（Goal 08 Phase I）组件图级 QA——图语义与几何越界。
 
@@ -237,7 +237,7 @@ def _check_component_graph_semantics(
                         and cid in i.component_ids:
                     assumed_out.append({"component_ids": [cid],
                                         "message": i.message})
-    fix_placements: List[Dict[str, Any]] = []
+    fix_placements: List[Dict[str, object]] = []
     if unreachable or assumed_out:
         fix_report = resolve_floating_rects(components, canvas, safe)
         target_ids = {c for i in (*unreachable, *assumed_out)
@@ -284,7 +284,7 @@ def _check_component_graph_semantics(
         )
 
 
-def _detect_floating_overlaps(components: List[Dict[str, Any]]) -> List[str]:
+def _detect_floating_overlaps(components: List[Dict[str, object]]) -> List[str]:
     """floating 组件矩形重叠（归一化 x/y/width/height 相交检测）。
 
     仅报 warning：用户可能有意叠放（如临时收起的统计卡）；QA 曝光即可，
@@ -303,11 +303,11 @@ def _detect_floating_overlaps(components: List[Dict[str, Any]]) -> List[str]:
 
 def _check_3d_extrusion_rules(
     report: CartographyReport,
-    mapspec: Dict[str, Any],
-    layer: Dict[str, Any],
+    mapspec: Dict[str, object],
+    layer: Dict[str, object],
     lid: str,
     sid: str,
-    profile: Optional[Dict[str, Any]],
+    profile: Optional[Dict[str, object]],
 ) -> None:
     """ADR-0095: 3D 挤出图层语义检查（高度字段存在性、极值/全零检测、相机俯仰建议、高倾角遮挡预警）。"""
     ltype = layer.get("type")
@@ -412,8 +412,8 @@ def _check_3d_extrusion_rules(
 
 def _check_isoline_contour_rules(
     report: CartographyReport,
-    mapspec: Dict[str, Any],
-    layer: Dict[str, Any],
+    mapspec: Dict[str, object],
+    layer: Dict[str, object],
     lid: str,
     sid: str,
 ) -> None:
@@ -502,7 +502,7 @@ def _classify_measure_family(text: str) -> Optional[str]:
     return None
 
 
-def _layer_measure_text(layer: Dict[str, Any]) -> str:
+def _layer_measure_text(layer: Dict[str, object]) -> str:
     """层的度量语义面：图层名 + legend_spec 标题/单位 + data_binding 字段。"""
     parts: List[str] = [str(layer.get("name") or "")]
     legend = layer.get("legend_spec")
@@ -517,7 +517,7 @@ def _layer_measure_text(layer: Dict[str, Any]) -> str:
     return " ".join(p for p in parts if p)
 
 
-def _thematic_layers(layers: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _thematic_layers(layers: List[Dict[str, object]]) -> List[Dict[str, object]]:
     """主题层：带 legend_spec 或 data_binding 的可见层（口径对账的对象面）。"""
     return [
         ly for ly in layers
@@ -528,8 +528,8 @@ def _thematic_layers(layers: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def _chart_measure_components(
-    mapspec: Dict[str, Any],
-) -> List[Dict[str, Any]]:
+    mapspec: Dict[str, object],
+) -> List[Dict[str, object]]:
     """携带度量语义的图表/表格组件（chart_panel / table_panel）。"""
     layout = mapspec.get("layout") if isinstance(mapspec.get("layout"), dict) else {}
     raw = layout.get("components")
@@ -552,7 +552,7 @@ def _chart_measure_components(
 
 
 def _check_chart_map_field_coherence(
-    report: "CartographyReport", mapspec: Dict[str, Any],
+    report: "CartographyReport", mapspec: Dict[str, object],
 ) -> None:
     """统计图 ↔ 地图主题层度量口径对账（M4；图面共同口径收据）。
 
@@ -566,7 +566,7 @@ def _check_chart_map_field_coherence(
     thematic = _thematic_layers(layers)
     if not charts or not thematic:
         return
-    worst: Optional[Dict[str, Any]] = None
+    worst: Optional[Dict[str, object]] = None
     for chart in charts:
         chart_family = _classify_measure_family(chart["text"])
         for layer in thematic:
@@ -621,7 +621,7 @@ def _check_chart_map_field_coherence(
 
 
 def _check_viewport_covers_results(
-    report: "CartographyReport", mapspec: Dict[str, Any],
+    report: "CartographyReport", mapspec: Dict[str, object],
 ) -> None:
     """视口必须覆盖可见结果层（M4；补 carto.load.ratio coverage=0 反 pass 漏洞）。
 
@@ -635,7 +635,7 @@ def _check_viewport_covers_results(
     sources = mapspec.get("sources") if isinstance(mapspec.get("sources"), dict) else {}
     layers = [ly for ly in (mapspec.get("layers") or []) if isinstance(ly, dict)]
 
-    visible_with_bbox: List[Dict[str, Any]] = []
+    visible_with_bbox: List[Dict[str, object]] = []
     for layer in layers:
         if not layer.get("visible", True):
             continue
@@ -713,7 +713,7 @@ _COUNT_FIELD_TOKENS = ("count", "数量", "计数", "总数", "num", "_cnt",
 
 
 def _check_density_semantics_honesty(
-    report: "CartographyReport", mapspec: Dict[str, Any],
+    report: "CartographyReport", mapspec: Dict[str, object],
 ) -> None:
     """密度图面语义诚实（M4；分布图误标密度 / KDE 冒充人口密度）。
 

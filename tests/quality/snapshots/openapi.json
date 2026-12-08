@@ -1454,6 +1454,32 @@
     "title": "AtlasJobDetailResponse",
     "type": "object"
    },
+   "AtlasPreflightResponse": {
+    "description": "出版预检响应（``ok`` = 无阻断项；200 恒 —— 失败在 checks 里）。",
+    "properties": {
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/PreflightCheckView"
+      },
+      "title": "Checks",
+      "type": "array"
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok"
+    ],
+    "title": "AtlasPreflightResponse",
+    "type": "object"
+   },
    "AtlasRequestPolicy": {
     "additionalProperties": false,
     "description": "C14：atlas 分页策略（POST /export/vector-pdf 可选 ``atlas`` 字段）。\n\ndrivers 封闭词表：frames（spec 显式多帧即页）/ category（属性去重值\n分页）/ feature（要素切片分页）。页数诚实封顶（≤20，超出截断并披露\n``atlas_truncated``）；category 必填 ``categoryProperty``；category/\nfeature 需要 spec 携带内联 geojson 源（服务端 typed 拒绝缺失面）。",
@@ -3212,6 +3238,7 @@
       "description": "一批本地数据文件",
       "items": {
        "contentMediaType": "application/octet-stream",
+       "format": "binary",
        "type": "string"
       },
       "title": "Files",
@@ -3251,6 +3278,7 @@
      },
      "file": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "File",
       "type": "string"
      },
@@ -3321,6 +3349,7 @@
      },
      "image": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "Image",
       "type": "string"
      },
@@ -3412,6 +3441,7 @@
       "description": "GIS 数据文件（支持多文件上传）",
       "items": {
        "contentMediaType": "application/octet-stream",
+       "format": "binary",
        "type": "string"
       },
       "title": "Files",
@@ -3482,6 +3512,7 @@
     "properties": {
      "file": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "File",
       "type": "string"
      }
@@ -3507,6 +3538,7 @@
      },
      "file": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "File",
       "type": "string"
      },
@@ -3554,6 +3586,7 @@
     "properties": {
      "file": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "File",
       "type": "string"
      }
@@ -3568,6 +3601,7 @@
     "properties": {
      "file": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "File",
       "type": "string"
      }
@@ -3582,6 +3616,7 @@
     "properties": {
      "screenshot": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "Screenshot",
       "type": "string"
      }
@@ -27082,6 +27117,30 @@
     "title": "PredictionPlanBody",
     "type": "object"
    },
+   "PreflightCheckView": {
+    "description": "预检单项（id 闭合词表见 PREFLIGHT_CHECK_IDS；status 三态）。",
+    "properties": {
+     "detail": {
+      "default": "",
+      "title": "Detail",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "status"
+    ],
+    "title": "PreflightCheckView",
+    "type": "object"
+   },
    "PrepareRequest": {
     "properties": {
      "bindings": {
@@ -47343,6 +47402,72 @@
      }
     ],
     "summary": "Submit Atlas Export Job",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/preflight": {
+   "post": {
+    "description": "出版预检（ADR-0333 WP4；只读结构化结论，无 durable job / 无渲染）。\n\n与提交同请求形状、同策略校验面（形状非法 typed 400 沿既有码表）；\n会话归属同提交守卫（预检读 committed spec 的水合文档）。200 恒：\n可行性失败以 ``ok=false`` + 逐项 checks 结构化返回（一次看到全部\n阻断项），HTTP 层只有形状/归属错误。executor 第 8 门\n``preflight_passed`` 消费同一 ``run_preflight``（单一事实源）。",
+    "operationId": "preflight_atlas_export_job_api_v1_atlas_jobs_preflight_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasSubmitRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasPreflightResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Preflight Atlas Export Job",
     "tags": [
      "地图制图",
      "地图制图"

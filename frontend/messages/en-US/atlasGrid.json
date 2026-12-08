@@ -28,7 +28,14 @@
     "corridorOff": "Switch to corridor sheeting (strip map)",
     "corridorOn": "Corridor mode: uses the W–E mid-line of the extent as centerline",
     "corridorWidth": "Corridor width (m)",
-    "includeIndex": "Include index page (generated when member pages ≥ 3)"
+    "includeIndex": "Include index page (generated when member pages ≥ 3)",
+    "drawStart": "Draw crop polygon",
+    "drawing": "Drawing (click map to add vertices)",
+    "drawFinish": "Finish drawing",
+    "drawClear": "Clear / redraw",
+    "drawHint": "{count} vertices added; at least 3 to finish, Esc cancels",
+    "drawDone": "Polygon closed with {count} vertices (bbox backfilled from envelope)",
+    "drawIdle": "Draw a crop polygon (optional; empty = sheet the whole bbox)"
   },
   "result": {
     "summary": "Effective plan: {rows} rows × {cols} cols · {count} sheets · 1:{scale}",
@@ -42,7 +49,11 @@
     "corridorMode": "Corridor sheeting",
     "corridorLength": "Centerline mileage {km} km",
     "edited": "Edited",
-    "disabled": "Disabled"
+    "disabled": "Disabled",
+    "overrideToggle": "Label overrides",
+    "override_title": "Title",
+    "override_subtitle": "Subtitle",
+    "override_note": "Note"
   },
   "errors": {
     "fallback": "Grid sheeting request failed",
@@ -62,7 +73,7 @@
     "grid_edit_invalid": "Edit rejected: unknown sheet id / name conflict / no enabled sheet left",
     "grid_edit_non_adjacent": "Only sheets sharing a full edge can be merged (union must be a rectangle)",
     "grid_edit_disabled_overlap": "Target sheet is disabled: disabled cells cannot be edited",
-    "atlas_sheeting_conflict": "Grid sheeting and corridor sheeting are mutually exclusive: pick one",
+    "atlas_sheeting_conflict": "Grid and corridor sheeting are mutually exclusive",
     "corridor_invalid_line": "Invalid centerline: at least 2 points, non-zero length, non self-intersecting, not crossing the antimeridian",
     "corridor_too_short": "Centerline mileage is shorter than the corridor width: lengthen the line or narrow the corridor",
     "corridor_too_many_sheets": "Corridor sheet count exceeds the budget: use a smaller scale (the rejection message includes a suggestion)",
@@ -72,7 +83,15 @@
     "atlas_index_map_fmt_invalid": "Invalid index map export format (PNG/SVG/PDF only)",
     "atlas_index_map_rasterizer_missing": "PNG rasterizer unavailable (librsvg required on the server)",
     "atlas_index_map_rasterize_failed": "Index map PNG rasterization failed",
-    "atlas_index_map_rasterize_timeout": "Index map PNG rasterization timed out"
+    "atlas_index_map_rasterize_timeout": "Index map PNG rasterization timed out",
+    "label_overrides_invalid": "Invalid label overrides (keys are sheet ids; values have title/subtitle/note)",
+    "label_override_unknown_sheet": "Override references a sheet not in the plan",
+    "label_override_disabled_sheet": "Disabled sheets cannot be overridden",
+    "label_override_empty_title": "Overridden title must not be empty",
+    "label_overrides_requires_sheeting": "Label overrides require grid/corridor sheeting",
+    "atlas_preflight_failed": "Publication preflight failed",
+    "grid_polygon_invalid": "Invalid polygon (self-intersecting / zero area / envelope mismatch with bbox)",
+    "grid_polygon_too_small": "Polygon clipping left no usable sheets"
   },
   "editor": {
     "gridAria": "Grid sheet editor (arrow keys to move, Enter to select, m to merge, d to disable)",
@@ -97,5 +116,26 @@
     "working": "Exporting…",
     "note": "Standalone index map export (available once the job completes; rendered from the job's plan snapshot)",
     "done": "Index map exported — see Task Center / generated files for the artifact and lineage"
+  },
+  "preflight": {
+    "title": "Publication preflight",
+    "run": "Run preflight",
+    "running": "Checking…",
+    "rerun": "Re-run preflight",
+    "idle": "Run preflight before submitting (optional; never blocks un-run submits)",
+    "failed": "Preflight request failed",
+    "aria": "Publication preflight results",
+    "blockedNote": "{count} blocking issue(s); submission disabled until resolved",
+    "status_pass": "Pass",
+    "status_error": "Blocking",
+    "status_na": "N/A",
+    "checks": {
+      "fonts_available": "Font availability",
+      "page_budget_ok": "Page budget",
+      "dem_available": "DEM availability",
+      "index_page_request_valid": "Index page request",
+      "sheeting_mutual_exclusion": "Grid/corridor exclusivity",
+      "sheet_count_within_cap": "Sheet count cap"
+    }
   }
 }

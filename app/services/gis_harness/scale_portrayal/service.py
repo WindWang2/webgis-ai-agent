@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import copy
 import logging
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from app.lib.cartography import scale_portrayal as sp
 
@@ -37,7 +37,7 @@ class ScalePortrayalError(Exception):
     """服务级 typed 错误（工具/API 面转结构化 error，不泄漏栈）。"""
 
 
-async def _load_spec(session_id: str) -> Dict[str, Any]:
+async def _load_spec(session_id: str) -> Dict[str, object]:
     from app.services.mapspec.store import mapspec_store_instance
 
     spec = await mapspec_store_instance.get_mapspec(session_id)
@@ -46,7 +46,7 @@ async def _load_spec(session_id: str) -> Dict[str, Any]:
     return spec
 
 
-def _match_layer(spec: Dict[str, Any], target: str) -> Dict[str, Any]:
+def _match_layer(spec: Dict[str, object], target: str) -> Dict[str, object]:
     layers = [lyr for lyr in (spec.get("layers") or []) if isinstance(lyr, dict)]
     exact = [lyr for lyr in layers if str(lyr.get("id") or "") == target]
     if len(exact) == 1:
@@ -59,7 +59,7 @@ def _match_layer(spec: Dict[str, Any], target: str) -> Dict[str, Any]:
         f"未唯一命中图层 {target!r}；候选：{', '.join(ids[:12])}")
 
 
-def _available_fields(spec: Dict[str, Any], layer: Dict[str, Any]) -> List[str]:
+def _available_fields(spec: Dict[str, object], layer: Dict[str, object]) -> List[str]:
     """字段引用校验的证据面：只从 inline FC 有界扫描属性键（refs-only）。
 
     ref 载荷不在此读取数据（避免把大对象拉进解释面）；此时仅返回 schema
@@ -95,7 +95,7 @@ def _available_fields(spec: Dict[str, Any], layer: Dict[str, Any]) -> List[str]:
     return fields[:MAX_FIELDS]
 
 
-def _frame_of_spec(spec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _frame_of_spec(spec: Dict[str, object]) -> Optional[Dict[str, object]]:
     view = spec.get("view") if isinstance(spec.get("view"), dict) else {}
     center = view.get("center")
     if isinstance(center, (list, tuple)) and len(center) >= 2:
@@ -103,7 +103,7 @@ def _frame_of_spec(spec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _source_revision(spec: Dict[str, Any], layer: Dict[str, Any]) -> str:
+def _source_revision(spec: Dict[str, object], layer: Dict[str, object]) -> str:
     src_id = layer.get("source")
     sources = spec.get("sources") if isinstance(spec.get("sources"), dict) else {}
     src = sources.get(src_id) if isinstance(src_id, str) else None
@@ -115,7 +115,7 @@ def _source_revision(spec: Dict[str, Any], layer: Dict[str, Any]) -> str:
     return ""
 
 
-def _effective_zoom(spec: Dict[str, Any], observed_zoom: Optional[float]) -> float:
+def _effective_zoom(spec: Dict[str, object], observed_zoom: Optional[float]) -> float:
     """优先 observed camera（只读解释）；缺省回落 authored view.zoom。"""
     if isinstance(observed_zoom, (int, float)) and not isinstance(observed_zoom, bool):
         return float(observed_zoom)
@@ -123,7 +123,7 @@ def _effective_zoom(spec: Dict[str, Any], observed_zoom: Optional[float]) -> flo
     return export_zoom_of_mapspec(spec)
 
 
-def _components_of_spec(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _components_of_spec(spec: Dict[str, object]) -> List[Dict[str, object]]:
     """页面组件声明（有界 32 条）—— P3 的生产输入面。"""
     layout = spec.get("layout") if isinstance(spec.get("layout"), dict) else {}
     comps = layout.get("components")
@@ -133,7 +133,7 @@ def _components_of_spec(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _resolve(
-    spec: Dict[str, Any], layer: Dict[str, Any], *,
+    spec: Dict[str, object], layer: Dict[str, object], *,
     observed_zoom: Optional[float] = None,
     crs: str = "EPSG:3857",
     target_dpi: float = 96.0,
@@ -159,7 +159,7 @@ async def inspect_scale_portrayal(
     observed_zoom: Optional[float] = None,
     crs: str = "EPSG:3857",
     target_dpi: float = 96.0,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """只读：返回与 UI 同一份有界有效策略解释（A22/A24）。"""
     spec = await _load_spec(session_id)
     hit = _match_layer(spec, layer)
@@ -181,8 +181,8 @@ async def inspect_scale_portrayal(
     }
 
 
-def _project_layer_patch(layer: Dict[str, Any], policy: Optional[Dict[str, Any]],
-                         *, fields: Sequence[str]) -> Dict[str, Any]:
+def _project_layer_patch(layer: Dict[str, object], policy: Optional[Dict[str, object]],
+                         *, fields: Sequence[str]) -> Dict[str, object]:
     """局部深拷贝 + 命名空间子键写入 + 既有 spec 字段投影。
 
     ``policy=None`` = 恢复自动：移除命名空间与 G27 投影的 zoomBands
@@ -221,14 +221,14 @@ async def apply_scale_portrayal(
     session_id: str,
     layer: str,
     *,
-    policy: Optional[Dict[str, Any]],
+    policy: Optional[Dict[str, object]],
     mode: str = "preview",
     expected_revision: Optional[int] = None,
     operation_id: Optional[str] = None,
     note: str = "",
     origin: str = "agent",
     actor: str = "webgis_apply_scale_portrayal",
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """局部受控写：preview 零突变 / commit 走既有 CAS 单事务（A19/A20）。"""
     if mode not in ("preview", "commit"):
         return {"status": "rejected", "diagnostics": [
