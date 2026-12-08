@@ -78641,7 +78641,7 @@
   },
   "/api/v1/geocompute/plans/drift-check": {
    "post": {
-    "description": "对持久化计划记录做语义漂移判定（ADR-0096 D7）。\n\nbody: {\"stored\": {...持久记录...}, \"plan\": {ExecutionPlanIn（可选）}}\n返回 DriftVerdict（current/stale_runtime/degraded_plan/unknown）。\n强制认证：stored 记录可能携带计划元数据，不向匿名暴露。",
+    "description": "对持久化计划记录做语义漂移判定（ADR-0096 D7）。\n\nbody: {\"stored\": {...持久记录...}, \"plan\": {ExecutionPlanIn（可选）}}\n返回 DriftVerdict（current/stale_runtime/degraded_plan/unknown）。\nadmin 面（#2385）：需 ``geocompute:admin`` scope（矩阵同标注）——\n未登录 401，已登录但缺该 scope → 403 ``INSUFFICIENT_SCOPE``。",
     "operationId": "drift_check_api_v1_geocompute_plans_drift_check_post",
     "requestBody": {
      "content": {
@@ -109096,7 +109096,7 @@
   },
   "/api/v2/geocompute/plans/drift-check": {
    "post": {
-    "description": "对持久化计划记录做语义漂移判定（ADR-0096 D7）。\n\nbody: {\"stored\": {...持久记录...}, \"plan\": {ExecutionPlanIn（可选）}}\n返回 DriftVerdict（current/stale_runtime/degraded_plan/unknown）。\n强制认证：stored 记录可能携带计划元数据，不向匿名暴露。",
+    "description": "对持久化计划记录做语义漂移判定（ADR-0096 D7）。\n\nbody: {\"stored\": {...持久记录...}, \"plan\": {ExecutionPlanIn（可选）}}\n返回 DriftVerdict（current/stale_runtime/degraded_plan/unknown）。\nadmin 面（#2385）：需 ``geocompute:admin`` scope（矩阵同标注）——\n未登录 401，已登录但缺该 scope → 403 ``INSUFFICIENT_SCOPE``。",
     "operationId": "v2_geocompute_drift_check_api_v2_geocompute_plans_drift-check",
     "requestBody": {
      "content": {

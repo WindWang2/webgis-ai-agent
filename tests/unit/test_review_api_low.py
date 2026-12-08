@@ -132,10 +132,14 @@ def test_revision_pagination_is_performed_in_database(db_factory):
 
 def test_geocompute_malformed_drift_body_is_422_and_control_failure_is_sanitized():
     from app.api.routes import geocompute
-    from app.core.auth import get_current_user
+    from app.core.auth import get_current_user_with_version
     app = FastAPI()
     app.include_router(geocompute.router)
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "u"}
+    # #2385：drift-check 现挂 require_scope("geocompute:admin")（基于
+    # get_current_user_with_version），用 admin 身份覆盖以触达 422 校验路径。
+    app.dependency_overrides[get_current_user_with_version] = lambda: {
+        "user_id": "u", "role": "admin",
+    }
     response = TestClient(app).post("/geocompute/plans/drift-check", json={"plan": {"nodes": "invalid"}})
     assert response.status_code == 422
     error = geocompute._cluster_failure("CLUSTER_UNAVAILABLE", RuntimeError("internal-database-password"))

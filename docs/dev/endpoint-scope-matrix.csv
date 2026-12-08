@@ -431,7 +431,7 @@ GET,/api/v1/geocompute/cluster/metrics,admin:read,Y,N
 GET,/api/v1/geocompute/cluster/runs/stuck,admin:read,Y,N
 POST,/api/v1/geocompute/cluster/runs/{run_id}/reset,admin:write,Y,N
 GET,/api/v1/geocompute/cluster/workers,admin:read,Y,N
-POST,/api/v1/geocompute/plans/drift-check,geocompute:admin,N,Y
+POST,/api/v1/geocompute/plans/drift-check,geocompute:admin,N,N
 POST,/api/v1/geocompute/plans/execute,geocompute:submit,N,Y
 POST,/api/v1/geocompute/plans/runs,geocompute:submit,N,Y
 POST,/api/v1/geocompute/plans/runs/{run_id}/cancel,geocompute:submit,N,Y
@@ -871,7 +871,7 @@ GET,/api/v2/geocompute/cluster/metrics,admin:read,Y,N
 GET,/api/v2/geocompute/cluster/runs/stuck,admin:read,Y,N
 POST,/api/v2/geocompute/cluster/runs/{run_id}/reset,admin:write,Y,N
 GET,/api/v2/geocompute/cluster/workers,admin:read,Y,N
-POST,/api/v2/geocompute/plans/drift-check,geocompute:admin,N,Y
+POST,/api/v2/geocompute/plans/drift-check,geocompute:admin,N,N
 POST,/api/v2/geocompute/plans/execute,geocompute:submit,N,Y
 POST,/api/v2/geocompute/plans/runs,geocompute:submit,N,Y
 POST,/api/v2/geocompute/plans/runs/{run_id}/cancel,geocompute:submit,N,Y
