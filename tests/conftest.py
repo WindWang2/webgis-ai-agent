@@ -254,6 +254,19 @@ def _isolated_database_url() -> str:
 
 
 os.environ["DATABASE_URL"] = _isolated_database_url()
+
+# #2391 G-M3：测试临时根钉到仓库 ``tmp/``（DATA_DIR 同级，validate_data_path
+# 允许的临时工作区）。geo_analysis 栅格 lib 入口现在对路径做 DATA_DIR 纵深
+# 校验；pytest ``tmp_path`` 与 ``tempfile.TemporaryDirectory()`` 默认落在系统
+# ``/tmp``，会被守卫如实拒绝。pytest 在 ``tmp/pytest-of-<user>/pytest-N`` 下
+# 按会话编号建目录（不清共享根），并发会话互不干扰。
+_TEST_TMP_ROOT = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tmp")
+os.makedirs(_TEST_TMP_ROOT, exist_ok=True)
+os.environ["TMPDIR"] = _TEST_TMP_ROOT
+import tempfile  # noqa: E402
+
+tempfile.tempdir = _TEST_TMP_ROOT
 _DATABASE_IS_ISOLATED_TEMP = "webgis-test-db-" in os.environ["DATABASE_URL"]
 
 import contextlib

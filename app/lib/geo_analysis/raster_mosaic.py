@@ -60,6 +60,11 @@ def crop_window(raster_path: str, window: dict[str, int], out_path: str) -> dict
     height = int(window["height"])
     if width <= 0 or height <= 0:
         raise ValueError(f"invalid crop window: {window}")
+    # #2391 G-M3：lib 公共入口纵深校验（输入 + 输出）。
+    from app.utils.path import validate_raster_input_path
+
+    raster_path = validate_raster_input_path(raster_path)
+    out_path = validate_raster_input_path(out_path)
     os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
     from app.lib.artifacts import atomic_output
 
@@ -83,6 +88,10 @@ def crop_window(raster_path: str, window: dict[str, int], out_path: str) -> dict
 def raster_header(raster_path: str) -> dict[str, Any]:
     """栅格头元数据（分区计划输入）：宽高/CRS/transform/nodata/波段数。"""
     _require_rasterio()
+    # #2391 G-M3：lib 公共入口纵深校验。
+    from app.utils.path import validate_raster_input_path
+
+    raster_path = validate_raster_input_path(raster_path)
     import rasterio
 
     with rasterio.open(raster_path) as src:
@@ -128,6 +137,15 @@ def mosaic_tiles(
 
     if not tiles:
         raise ValueError("mosaic_tiles requires at least one tile")
+    # #2391 G-M3：lib 公共入口纵深校验（每个 tile 输入 + 输出）。
+    from app.utils.path import validate_raster_input_path
+
+    out_path = validate_raster_input_path(out_path)
+    tiles = [
+        {**tile, "path": validate_raster_input_path(tile["path"])}
+        if isinstance(tile, dict) and "path" in tile else tile
+        for tile in tiles
+    ]
     os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
     from app.lib.artifacts import atomic_output
 

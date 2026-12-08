@@ -100,7 +100,9 @@ def test_zonal_statistics_raises_on_reprojection_failure(monkeypatch):
     with pytest.raises(ValueError, match="Reprojection|refusing|mismatched"):
         raster_ops.zonal_statistics(
             {"type": "FeatureCollection", "features": []},
-            "/nonexistent.tif",
+            # #2391 G-M3：lib 入口纵深路径校验 —— 用 DATA_DIR 内的（不存在的）
+            # 路径，rasterio.open 已被 mock；被测的是重投影失败语义。
+            "nonexistent.tif",
         )
 
 
@@ -131,7 +133,9 @@ def test_zonal_statistics_passes_through_when_no_crs(monkeypatch):
 
     # V4: rasterstats 依赖已移除，zonal_statistics 经 _windowed_zonal_stats 取数。
     monkeypatch.setattr(raster_ops, "_windowed_zonal_stats", _fake_zonal)
-    res = raster_ops.zonal_statistics({"type": "FeatureCollection", "features": []}, "/x.tif")
+    # #2391 G-M3：lib 入口纵深路径校验 —— DATA_DIR 内的（不存在的）路径，
+    # rasterio.open 已被 mock；被测的是无 CRS 透传语义。
+    res = raster_ops.zonal_statistics({"type": "FeatureCollection", "features": []}, "x.tif")
     assert res == [{"mean": 1.0}]
     assert called["input"] == {"type": "FeatureCollection", "features": []}
     assert called["strict"] is True  # 默认 strict 门透传（W3 契约）
