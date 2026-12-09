@@ -1,16 +1,17 @@
 {
-  "maxOccurrences": 5,
-  "maxFiles": 3,
+  "maxOccurrences": 6,
+  "maxFiles": 4,
   "files": {
     "e2e/journeys/j9-scene3d-assets.journey.ts": 1,
     "e2e/journeys/j24-g44-field-contracts.journey.ts": 1,
-    "e2e/journeys/j61-map-comparison.journey.ts": 3
+    "e2e/journeys/j61-map-comparison.journey.ts": 3,
+    "e2e/journeys/j70-workflow-resume-calendar-export.journey.ts": 1
   },
   "lockedAt": {
-    "occurrences": 5,
-    "files": 3,
-    "ref": "9a2ec2c81-postmerge",
-    "date": "2026-12-09",
+    "occurrences": 6,
+    "files": 4,
+    "ref": "本分支（ADR-0336，基于 origin/master b89447ec8）",
+    "date": "2026-12-10",
     "note": "剩余实例为动画/静息测量/有界重试退避；新增固定 sleep 必须先证明没有可用的生产就绪信号。"
   }
 }

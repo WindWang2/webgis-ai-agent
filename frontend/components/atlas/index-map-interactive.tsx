@@ -51,10 +51,12 @@ export function AtlasIndexMapInteractive({
   const [focusId, setFocusId] = useState<string | null>(null);
 
   const sheets = source.sheets;
+  // 变量名避开裸 ``map``（maplibre-mock-surface 扫描器按 map.<method>
+  // 启发式收集应用面调用——本地 Map 结构的 .set 会误报）。
   const byCell = useMemo(() => {
-    const map = new Map<string, AtlasIndexMapSheet>();
-    for (const s of sheets) map.set(`${s.row}:${s.col}`, s);
-    return map;
+    const cellMap = new Map<string, AtlasIndexMapSheet>();
+    for (const s of sheets) cellMap.set(`${s.row}:${s.col}`, s);
+    return cellMap;
   }, [sheets]);
 
   const width = PAD * 2 + source.cols * CELL + (source.cols - 1) * GAP;

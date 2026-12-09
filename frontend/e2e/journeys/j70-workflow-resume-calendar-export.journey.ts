@@ -212,7 +212,10 @@ test.describe('journey-70 工作流续跑 UI/日历/导出 @smoke', () => {
     await page.getByLabel('选择失败节点').selectOption('step_2');
     const confirm = page.getByTestId('wf-resume-from-node-confirm');
     await confirm.click(); // arm
-    // ConfirmAction 最小确认间隔 250ms（双击保护）——间隔后二次点击才是确认。
+    // ConfirmAction 的 250ms 双击保护窗是**时间基守卫**，无 DOM 信号表达
+    // 「窗口已过」（确认文案在 arm 即出现，早于窗口结束）——有界
+    // waitForTimeout（400ms < 3s 自动还原）是唯一可行等待；已豁免登记
+    // no-fixed-sleep-budget.json（含证明）。
     await page.waitForTimeout(400);
     await confirm.click(); // confirm（两段式）
     // withActionLock 跳转新 run（runDetail('completed', 'run-j70-c')）。

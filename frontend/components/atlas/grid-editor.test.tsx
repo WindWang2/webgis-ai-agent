@@ -28,6 +28,15 @@ vi.mock('@/lib/api/atlas-jobs', () => ({
   previewAtlasCorridor: apiMock.previewAtlasCorridor,
   submitAtlasJob: apiMock.submitAtlasJob,
   exportAtlasIndexMap: apiMock.exportAtlasIndexMap,
+  // ADR-0336 v4 面板（grid-sheeting-form 提交后挂载）所需的 client 导出：
+  // 面板自治拉数，未桩化时 fail-open/空态，不参与本文件断言面。
+  getAtlasJob: vi.fn().mockRejectedValue(new Error('not stubbed')),
+  exportAtlasQaReport: vi.fn().mockRejectedValue(new Error('not stubbed')),
+  diffAtlasJobPlans: vi.fn().mockRejectedValue(new Error('not stubbed')),
+  listAtlasTemplates: vi.fn().mockResolvedValue({ success: true, templates: [] }),
+  saveAtlasTemplate: vi.fn(),
+  deleteAtlasTemplate: vi.fn(),
+  applyAtlasTemplate: vi.fn(),
 }));
 vi.mock('@/lib/store/useHudStore', () => ({
   useHudStore: (selector: (s: Record<string, unknown>) => unknown) =>
