@@ -16,6 +16,7 @@ import {
   ANCHORS, PointAnchor, SymbolAssetDocument,
 } from '@/lib/cartographic-assets/contracts';
 import { swatchSvgString } from '@/lib/cartographic-assets/rasterize';
+import { sanitizeSvgForInnerHTML } from '@/lib/mapspec-compiler/sanitize-svg';
 import {
   AssetSummary, BindingReceipt,
   applyBinding, inspectLayerBinding, listAssets, previewBinding, unbindLayer,
@@ -270,7 +271,8 @@ export default function SymbolAssetPanel({ layerId }: { layerId: string }) {
         <div className="border border-border-default rounded p-1 inline-block" data-testid="symbol-asset-swatch">
           <svg width="40" height="32" viewBox="0 0 40 32" role="img" aria-label={t('swatchAria')}>
             <rect width="40" height="32" fill="#ffffff" />
-            <g dangerouslySetInnerHTML={{ __html: swatchPreview }} />
+            {/* #2386：注入前再过一道纵深消毒（与 flow / print 预览一致） */}
+            <g dangerouslySetInnerHTML={{ __html: sanitizeSvgForInnerHTML(swatchPreview) }} />
           </svg>
         </div>
       )}
