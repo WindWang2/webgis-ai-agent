@@ -54,6 +54,23 @@ export function runStatusLabel(status: string): string {
   return key ? t(key) : status;
 }
 
+/**
+ * 失败步骤 id 集（ADR-0336 WP5「从此节点续跑」的候选源）。
+ *
+ * 只认 run_manifest.steps 的 status=failed（引擎落账面）；空数组 = 无
+ * 可选锚点（UI 隐藏入口，不编造候选）。后端仍是权威（409/422 语义不变）。
+ */
+export function failedStepsOf(
+  run: Pick<WorkflowRunDetail, 'run_manifest'> | null | undefined,
+): string[] {
+  const steps = run?.run_manifest?.steps ?? [];
+  const seen = new Set<string>();
+  for (const step of steps) {
+    if (step.status === 'failed' && step.step_id) seen.add(step.step_id);
+  }
+  return [...seen].sort();
+}
+
 export type OutcomeToastVariant = 'success' | 'info' | 'warning' | 'error';
 
 /** Toast chrome follows run status, not HTTP 2xx. */

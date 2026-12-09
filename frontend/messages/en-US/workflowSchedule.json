@@ -86,5 +86,18 @@
     "pageStat": "{from}–{to} of {total}",
     "prev": "Prev",
     "next": "Next"
+  },
+  "calendar": {
+    "tab": "Calendar",
+    "pickSchedule": "Schedule",
+    "loading": "Computing preview…",
+    "loadError": "Preview failed (invalid expression or timezone rejected by server)",
+    "empty": "No schedules yet — create one on the Current schedules tab.",
+    "exprPrefix": "Expression {expr}",
+    "everySeconds": "Every {seconds} seconds",
+    "cronFields": "min hour dom month dow: {fields}",
+    "timezoneSuffix": "timezone {timezone}",
+    "listAria": "Upcoming run times",
+    "note": "Preview is read-only (does not advance next_run_at); up to 10 shown, server clamps 1..20."
   }
 }

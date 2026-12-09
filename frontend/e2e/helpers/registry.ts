@@ -353,6 +353,8 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j66', file: 'journeys/j66-atlas-draw-grid.journey.ts', title: '图集绘制分幅范围：地图绘制多边形→包络回填→带 polygon 预览→出版预检→提交→覆写标题随再提交入 payload（mock 档；ADR-0333）', smoke: true, modes: ['mock'], owner: 'p3-atlas-workbench-v3' },
   { id: 'j67', file: 'journeys/j67-atlas-corridor-rows.journey.ts', title: '图集走廊多排带：走廊宽超横向幅面→2 排带预览（排间邻接）→提交→结果面板双排行（mock 档；ADR-0333）', smoke: true, modes: ['mock'], owner: 'p3-atlas-workbench-v3' },
   { id: 'j68', file: 'journeys/j68-workflow-resume-history.journey.ts', title: '工作流运行时 v3：创建调度→立即运行→历史台账→from_node 续跑→指标折线（mock 档；ADR-0334）', smoke: true, modes: ['mock'], owner: 'p4-workflow-runtime-v3' },
+  { id: 'j69', file: 'journeys/j69-atlas-template-diff-report.journey.ts', title: '图集工作台 v4：保存模板→从模板生成计划草稿→版本对比→导出 QA 报告→交互式索引图点击（mock 档；ADR-0336）', smoke: true, modes: ['mock'], owner: 'p4-atlas-v4-workflow-v4-frontend-guards' },
+  { id: 'j70', file: 'journeys/j70-workflow-resume-calendar-export.journey.ts', title: '工作流运行时 v4：失败 run→从此节点续跑（UI）→调度日历预览→导出包 JSON（mock 档；ADR-0336）', smoke: true, modes: ['mock'], owner: 'p4-atlas-v4-workflow-v4-frontend-guards' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

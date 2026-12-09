@@ -107,7 +107,7 @@ export interface UseWorkflowWorkspaceResult {
   openCompare: () => Promise<void>;
   triggerRun: (workflowId: string) => Promise<ActionResult>;
   replay: (mode: ReplayMode) => Promise<ActionResult>;
-  resume: () => Promise<ActionResult>;
+  resume: (fromNode?: string) => Promise<ActionResult>;
 }
 
 export type ActionResult =
@@ -770,11 +770,14 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
     [selectedProjectId, selectedRunId, withActionLock],
   );
 
-  const resume = useCallback(() => {
+  const resume = useCallback((fromNode?: string) => {
     if (!selectedProjectId || !selectedRunId) {
       return Promise.resolve({ ok: false, error: null } as ActionResult);
     }
-    return withActionLock(() => resumeWorkflowRun(selectedProjectId, selectedRunId));
+    // ADR-0336 WP5：fromNode 有值 = 失败节点续跑（POST body 扩 from_node）；
+    // 无值 = 既有无锚点恢复语义逐位不变。跳转新 run 由 withActionLock 承担。
+    return withActionLock(() => resumeWorkflowRun(
+      selectedProjectId, selectedRunId, fromNode ? { fromNode } : undefined));
   }, [selectedProjectId, selectedRunId, withActionLock]);
 
   useEffect(

@@ -28,6 +28,7 @@ import {
   type ScheduleView,
 } from '@/lib/workflow/schedules';
 import { useT } from '@/lib/i18n/useT';
+import { ScheduleCalendar } from './ScheduleCalendar';
 
 export interface SchedulePanelProps {
   projectId: string;
@@ -269,7 +270,7 @@ export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps
   const [form, setForm] = useState<FormState | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   // ADR-0334 WP3：「调度 / 历史」子标签（历史 = 执行台账分页列表）。
-  const [tab, setTab] = useState<'schedules' | 'history'>('schedules');
+  const [tab, setTab] = useState<'schedules' | 'history' | 'calendar'>('schedules');
   // review P2-10：in-flight 守卫——busy 经 re-render 生效前，同一 tick 的
   // 双击可双发（重复 create / 双 run-now）；ref 同步挡住。
   const busyRef = useRef(false);
@@ -458,6 +459,21 @@ export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps
           >
             {t('workflowSchedule.history.tab')}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'calendar'}
+            data-testid="wf-schedule-tab-calendar"
+            onClick={() => setTab('calendar')}
+            className="rounded px-2 py-0.5 text-[11px]"
+            style={{
+              background: tab === 'calendar' ? 'var(--agent-accent, #16a34a)' : 'transparent',
+              color: tab === 'calendar' ? '#fff' : 'var(--theme-text-secondary)',
+              border: '1px solid var(--theme-border)',
+            }}
+          >
+            {t('workflowSchedule.calendar.tab')}
+          </button>
         </div>
         {form === null && tab === 'schedules' && (
           <button
@@ -478,6 +494,15 @@ export function SchedulePanel({ projectId, workflowId, api }: SchedulePanelProps
           projectId={projectId}
           workflowId={workflowId}
           impl={impl}
+        />
+      )}
+
+      {/* ADR-0336 WP7：调度日历（下次 N 次运行预览 + 人话解释） */}
+      {tab === 'calendar' && (
+        <ScheduleCalendar
+          schedules={schedules}
+          projectId={projectId}
+          workflowId={workflowId}
         />
       )}
 

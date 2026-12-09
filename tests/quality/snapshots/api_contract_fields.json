@@ -1,4 +1,9 @@
 {
+ "DELETE /api/v1/atlas/templates/{template_id}": {
+  "__model__": "AtlasTemplateMutationResponse",
+  "success": "boolean",
+  "template": "AtlasTemplateView"
+ },
  "DELETE /api/v1/briefs/sessions/{session_id}/blocks/{block_id}": {
   "__type__": "unknown"
  },
@@ -207,8 +212,24 @@
  "GET /api/v1/atlas/jobs/{job_id}": {
   "__model__": "AtlasJobDetailResponse",
   "artifacts": "object",
+  "index_map_source": "null|object",
   "job": "object",
   "pages": "array<unknown>"
+ },
+ "GET /api/v1/atlas/jobs/{job_id}/plan-diff": {
+  "__model__": "AtlasPlanDiffResponse",
+  "diff": "object",
+  "success": "boolean"
+ },
+ "GET /api/v1/atlas/templates": {
+  "__model__": "AtlasTemplateListResponse",
+  "success": "boolean",
+  "templates": "array<AtlasTemplateView>"
+ },
+ "GET /api/v1/atlas/templates/{template_id}": {
+  "__model__": "AtlasTemplateMutationResponse",
+  "success": "boolean",
+  "template": "AtlasTemplateView"
  },
  "GET /api/v1/auth/me": {
   "__model__": "MeResponse",
@@ -1732,6 +1753,11 @@
   "offset": "integer",
   "total": "integer"
  },
+ "GET /api/v1/projects/{project_id}/workflows/export": {
+  "__model__": "WorkflowExportResponse",
+  "bundle": "WorkflowBundle",
+  "success": "boolean"
+ },
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}": {
   "__model__": "WorkflowResponse",
   "created_at": "string",
@@ -1790,6 +1816,16 @@
   "__model__": "ScheduleListResponse",
   "items": "array<ScheduleView>",
   "total": "integer"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/preview": {
+  "__model__": "SchedulePreviewResponse",
+  "count": "integer",
+  "describe": "object",
+  "expr": "string",
+  "items": "array<SchedulePreviewItem>",
+  "kind": "string",
+  "schedule_id": "string",
+  "timezone": "string"
  },
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/runs": {
   "__model__": "ScheduleRunListResponse",
@@ -2453,6 +2489,29 @@
   "lineage_recorded": "boolean",
   "success": "boolean",
   "url": "string"
+ },
+ "POST /api/v1/atlas/jobs/{job_id}/qa-report": {
+  "__model__": "AtlasQaReportExportResponse",
+  "filename": "string",
+  "fmt": "string",
+  "job_id": "string",
+  "lineage_recorded": "boolean",
+  "preflight_ok": "boolean|null",
+  "qa_passed": "boolean|null",
+  "url": "string"
+ },
+ "POST /api/v1/atlas/templates [201]": {
+  "__model__": "AtlasTemplateMutationResponse",
+  "success": "boolean",
+  "template": "AtlasTemplateView"
+ },
+ "POST /api/v1/atlas/templates/{template_id}/apply": {
+  "__model__": "AtlasTemplateApplyResponse",
+  "grid_summary": "null|object",
+  "plan": "null|object",
+  "policy_resolved": "object",
+  "success": "boolean",
+  "template_id": "string"
  },
  "POST /api/v1/auth/login": {
   "__model__": "TokenResponse",
@@ -4465,6 +4524,15 @@
   "estimate": "object",
   "warnings": "array<object>",
   "workflow": "WorkflowResponse"
+ },
+ "POST /api/v1/projects/{project_id}/workflows/import [201]": {
+  "__model__": "WorkflowImportResponse",
+  "conflict_policy": "string",
+  "fingerprints": "array<object>",
+  "imported": "array<ImportEntry>",
+  "schedules": "object",
+  "success": "boolean",
+  "webhooks": "object"
  },
  "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/hooks [201]": {
   "__model__": "HookCreateResponse",

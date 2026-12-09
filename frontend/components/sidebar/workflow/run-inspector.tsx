@@ -47,6 +47,8 @@ export interface RunInspectorProps {
   onBack: () => void;
   onReplay: (mode: ReplayMode) => void;
   onResume: () => void;
+  /** ADR-0336 WP5：从此节点续跑（可选；缺省入口不渲染）。 */
+  onResumeFromNode?: (stepId: string) => void;
 }
 
 function kv(label: string, value: string) {
@@ -79,6 +81,7 @@ export function RunInspector({
   onBack,
   onReplay,
   onResume,
+  onResumeFromNode,
 }: RunInspectorProps) {
 const t = useT();
   const [showManifest, setShowManifest] = useState(false);
@@ -248,6 +251,7 @@ const t = useT();
         error={actionError}
         onReplay={onReplay}
         onResume={onResume}
+        onResumeFromNode={onResumeFromNode}
       />
 
       <ComparePanel

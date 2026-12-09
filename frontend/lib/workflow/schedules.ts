@@ -312,3 +312,111 @@ export async function fetchScheduleRuns(
     total: wire.total ?? 0,
   };
 }
+
+// ── 调度日历（ADR-0336 WP7）────────────────────────────────────────────
+
+export interface SchedulePreviewItemView {
+  /** naive UTC ISO（slot 语义，与台账一致）。 */
+  slot: string;
+  /** 调度时区本地 ISO（含偏移量）。 */
+  local: string;
+}
+
+export interface ScheduleDescribe {
+  kind: 'cron' | 'interval';
+  /** cron：五字段排序值集合 + 全域布尔；interval：seconds。 */
+  minute?: number[];
+  hour?: number[];
+  day_of_month?: number[];
+  month?: number[];
+  day_of_week?: number[];
+  minute_all?: boolean;
+  hour_all?: boolean;
+  day_of_month_all?: boolean;
+  month_all?: boolean;
+  day_of_week_all?: boolean;
+  seconds?: number;
+}
+
+export interface SchedulePreview {
+  scheduleId: string;
+  kind: 'cron' | 'interval';
+  expr: string;
+  timezone: string;
+  count: number;
+  items: SchedulePreviewItemView[];
+  describe: ScheduleDescribe;
+}
+
+/**
+ * 下次 N 次运行预览（ADR-0336 WP7；纯读面，服务端不推进 next_run_at）。
+ */
+export async function previewSchedule(
+  projectId: string,
+  workflowId: string,
+  scheduleId: string,
+  n: number,
+  opts?: { signal?: AbortSignal },
+): Promise<SchedulePreview> {
+  const wire = await apiFetch<{
+    schedule_id: string;
+    kind: 'cron' | 'interval';
+    expr: string;
+    timezone: string;
+    count: number;
+    items: Array<{ slot: string; local: string }>;
+    describe: ScheduleDescribe;
+  }>(
+    `${wfBase(projectId, workflowId)}/schedules/${encodeURIComponent(scheduleId)}/preview?n=${n}`,
+    { signal: opts?.signal, label: 'Workflow schedule preview error' },
+  );
+  return {
+    scheduleId: wire.schedule_id,
+    kind: wire.kind,
+    expr: wire.expr,
+    timezone: wire.timezone,
+    count: wire.count,
+    items: wire.items ?? [],
+    describe: wire.describe ?? { kind: wire.kind },
+  };
+}
+
+/**
+ * 结构化描述 → 人话摘要（zh/en 由调用方传入文案词表；纯函数可测）。
+ *
+ * cron 例：「分 30 · 时 9 · 日 * · 月 * · 周 1-5」压缩为
+ * ``"30 9 * * 1-5"`` + 友好行；本函数产出**字段级**片段数组，句子组装
+ * 交给组件（i18n 属组件层）。
+ */
+export function describeScheduleParts(d: ScheduleDescribe): string[] {
+  if (d.kind === 'interval') {
+    return [String(d.seconds ?? 0)];
+  }
+  const field = (values: number[] | undefined, all: boolean | undefined, lo: number, hi: number): string => {
+    if (all) return '*';
+    if (!values || values.length === 0) return '*';
+    // 连续区间压缩（1-5 形态）；离散集合逗号列出
+    const sorted = [...values].sort((a, b) => a - b);
+    const parts: string[] = [];
+    let start = sorted[0];
+    let prev = sorted[0];
+    for (let i = 1; i <= sorted.length; i += 1) {
+      const cur = sorted[i];
+      if (cur !== prev + 1) {
+        parts.push(start === prev ? String(start) : `${start}-${prev}`);
+        start = cur;
+      }
+      prev = cur;
+    }
+    void lo;
+    void hi;
+    return parts.join(',');
+  };
+  return [
+    field(d.minute, d.minute_all, 0, 59),
+    field(d.hour, d.hour_all, 0, 23),
+    field(d.day_of_month, d.day_of_month_all, 1, 31),
+    field(d.month, d.month_all, 1, 12),
+    field(d.day_of_week, d.day_of_week_all, 0, 6),
+  ];
+}

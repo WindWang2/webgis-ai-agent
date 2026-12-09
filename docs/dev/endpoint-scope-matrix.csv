@@ -10,6 +10,13 @@ POST,/api/v1/atlas/jobs/preview-corridor,gis:write,N,N
 POST,/api/v1/atlas/jobs/preview-grid,gis:write,N,N
 GET,/api/v1/atlas/jobs/{job_id},gis:read,N,Y
 POST,/api/v1/atlas/jobs/{job_id}/index-map,gis:write,N,Y
+POST,/api/v1/atlas/jobs/{job_id}/qa-report,gis:write,N,Y
+GET,/api/v1/atlas/jobs/{job_id}/plan-diff,gis:read,N,Y
+POST,/api/v1/atlas/templates,gis:write,N,Y
+GET,/api/v1/atlas/templates,gis:read,N,Y
+GET,/api/v1/atlas/templates/{template_id},gis:read,N,Y
+DELETE,/api/v1/atlas/templates/{template_id},gis:write,N,Y
+POST,/api/v1/atlas/templates/{template_id}/apply,gis:write,N,Y
 POST,/api/v1/auth/login,auth:write,N,N
 POST,/api/v1/auth/logout,auth:write,N,Y
 GET,/api/v1/auth/me,session:read,N,Y
@@ -670,6 +677,8 @@ POST,/api/v1/projects/{project_id}/workflow-templates/{template_id}/instantiate,
 GET,/api/v1/projects/{project_id}/workflows,projects:read,N,Y
 POST,/api/v1/projects/{project_id}/workflows,projects:write,N,Y
 POST,/api/v1/projects/{project_id}/workflows/from-session,projects:write,N,Y
+GET,/api/v1/projects/{project_id}/workflows/export,projects:read,N,Y
+POST,/api/v1/projects/{project_id}/workflows/import,projects:write,N,Y
 GET,/api/v1/projects/{project_id}/workflows/{workflow_id},projects:read,N,Y
 PUT,/api/v1/projects/{project_id}/workflows/{workflow_id},projects:write,N,Y
 GET,/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks,projects:read,N,Y
@@ -690,6 +699,7 @@ POST,/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_i
 POST,/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/resume,projects:write,N,Y
 POST,/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/run-now,projects:write,N,Y
 GET,/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/runs,projects:read,N,Y
+GET,/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/preview,projects:read,N,Y
 POST,/api/v1/projects/{project_id}/workflows/{workflow_id}/templates,projects:write,N,Y
 GET,/api/v1/projects/{project_id}/workspace,projects:read,N,Y
 GET,/api/v1/projects/{project_id}/workspace/snapshots,projects:read,N,Y

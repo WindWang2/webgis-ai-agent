@@ -137,5 +137,86 @@
       "sheeting_mutual_exclusion": "Grid/corridor exclusivity",
       "sheet_count_within_cap": "Sheet count cap"
     }
+  },
+  "indexMap": {
+    "caption": "Interactive index map · {mode} {rows}×{cols} · 1:{scale}",
+    "modeGrid": "grid",
+    "modeCorridor": "corridor",
+    "aria": "Atlas sheet index map (one cell per sheet; arrow keys to move, Enter to open member page)",
+    "cell": "Sheet {sheetId}",
+    "cellWithPage": "Sheet {sheetId} (page {page}), press Enter to open member page",
+    "cellDisabled": "Sheet {sheetId} (disabled, not rendered)",
+    "pageShort": "P{page}",
+    "keyboardNote": "Arrow keys move focus between sheets, Enter opens the member page artifact; disabled sheets are not rendered."
+  },
+  "templates": {
+    "title": "Atlas templates",
+    "save": "Save as template",
+    "saving": "Saving…",
+    "load": "New from template",
+    "apply": "Draft plan",
+    "applying": "Drafting…",
+    "cancel": "Cancel",
+    "delete": "Delete template",
+    "empty": "No templates yet — save the current sheeting configuration as a template first.",
+    "nameLabel": "Template name",
+    "namePlaceholder": "e.g. Weekly flood sheeting",
+    "descLabel": "Description (optional)",
+    "paramTitle": "Template parameters",
+    "paramRequired": "required",
+    "paramOptional": "optional",
+    "savedNote": "Template saved.",
+    "appliedNote": "Draft plan generated: {pages} pages (no job submitted).",
+    "listAria": "Atlas template list",
+    "errors": {
+      "fallback": "Template operation failed",
+      "atlas_template_name_invalid": "Template name invalid (1..160 chars)",
+      "atlas_template_policy_invalid": "Template config has out-of-vocabulary keys",
+      "atlas_template_marker_undeclared": "Placeholder marker not declared in the parameter schema",
+      "atlas_template_marker_unresolved": "Parameter missing and no default available",
+      "atlas_template_params_invalid": "Template parameter validation failed",
+      "atlas_spec_missing": "Session has no committed MapSpec; cannot draft plan",
+      "atlas_owner_required": "Authenticated user required"
+    }
+  },
+  "diff": {
+    "title": "Plan version diff",
+    "run": "Compare selected versions",
+    "peerLabel": "Compare against (another atlas job version)",
+    "identical": "The two plans are identical.",
+    "sheetsAdded": "Sheets added: {count}",
+    "sheetsRemoved": "Sheets removed: {count}",
+    "disabledChanged": "Disabled-state changes: {count}",
+    "pageNumberChanged": "Page-number changes: {count}",
+    "overridesChanged": "Label override changes: {count}",
+    "qaChanged": "QA result changed",
+    "qaPassedSame": "QA verdict identical ({passed})",
+    "sourceSnapshot": "Diff face: plan snapshot",
+    "sourcePages": "Diff face: rendered page list",
+    "cellOld": "old",
+    "cellNew": "new",
+    "errors": {
+      "fallback": "Diff failed",
+      "atlas_plan_diff_same_job": "Cannot diff a job with itself",
+      "ATLAS_JOB_NOT_COMPLETED": "Only completed atlases can be diffed",
+      "atlas_owner_required": "Authenticated user required"
+    }
+  },
+  "qaReport": {
+    "title": "QA report",
+    "exportJson": "Export QA report (JSON)",
+    "exportPdf": "Export QA report (PDF)",
+    "exporting": "Exporting…",
+    "done": "QA report exported — artifact and lineage in generated files.",
+    "note": "Report includes the 8 QA gates and itemized preflight (available after job completion).",
+    "passed": "passed",
+    "failed": "failed",
+    "errors": {
+      "fallback": "QA report export failed",
+      "ATLAS_JOB_NOT_COMPLETED": "Only completed jobs can export a QA report",
+      "atlas_qa_report_pdf_unavailable": "PDF assembly unavailable (WeasyPrint missing or render failure)",
+      "atlas_qa_report_fmt_invalid": "Invalid export format",
+      "atlas_owner_required": "Authenticated user required"
+    }
   }
 }

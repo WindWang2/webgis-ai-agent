@@ -20,6 +20,8 @@ import {
 import { describeApiError } from '@/lib/api/transport';
 import { useToastStore } from '@/components/ui/toast';
 import { GridSheetsResult } from './grid-sheets-result';
+import { AtlasTemplatePanel } from './atlas-template-panel';
+import { AtlasJobExtrasPanel } from './atlas-job-extras-panel';
 import {
   applyGridEdit,
   editableNeighbors,
@@ -137,6 +139,8 @@ export function GridSheetingForm() {
   const [preview, setPreview] = useState<AtlasGridPreviewResponse | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // 最近一次提交的 atlas 请求块（WP1「存为模板」的快照来源；ADR-0336）。
+  const [lastAtlasRequest, setLastAtlasRequest] = useState<Parameters<typeof submitAtlasJob>[0]['atlas'] | null>(null);
   const [errorText, setErrorText] = useState('');
   const [result, setResult] = useState<AtlasJobSubmitResponse | null>(null);
   // ── ADR-0330 编辑器 / 走廊 / 索引页 ──────────────────────────────
@@ -446,6 +450,8 @@ export function GridSheetingForm() {
       if (Object.keys(nonEmptyOverrides).length > 0) {
         atlas.label_overrides = nonEmptyOverrides;
       }
+      // WP1：快照当前提交配置（模板面板「存为模板」消费；纯客户端状态）。
+      setLastAtlasRequest(atlas);
       const resp = await submitAtlasJob({
         session_id: sessionId,
         atlas,
@@ -949,6 +955,11 @@ export function GridSheetingForm() {
           }}
         />
       )}
+
+      {/* ADR-0336：v4 工具面板（模板库 / 交互索引图 / QA 报告 / 版本对比）
+          —— 提交后可用，面板自治（jobId 无则只保留模板面）。 */}
+      <AtlasTemplatePanel currentAtlas={lastAtlasRequest} />
+      <AtlasJobExtrasPanel jobId={result?.job_id ?? null} />
     </div>
   );
 }

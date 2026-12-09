@@ -821,6 +821,9 @@
     "loginRequiredBrief": "Sign-in required (Settings → Account)",
     "comparing": "Comparing…",
     "upstream": "Upstream",
-    "downstream": "Downstream"
+    "downstream": "Downstream",
+    "resumeFromSelect": "Failed node",
+    "resumeFrom": "Resume from this node",
+    "resumeFromConfirm": "Resume from node {node} and its descendants? (completed upstream steps are reused via fingerprints)"
   }
 }
