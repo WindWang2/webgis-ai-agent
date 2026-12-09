@@ -140,6 +140,9 @@ from app.models.coordinate_operations import (  # noqa: F401 — 模型注册 + 
 from app.models.map_publication import (  # noqa: F401 — 模型注册 + 再导出（04 线·只读发布）
     MapPublication,
 )
+from app.models.atlas_template import (  # noqa: F401 — 模型注册 + 再导出（ADR-0336 WP1 图集模板）
+    AtlasTemplate,
+)
 
 __all__ = [
     "TurnEventRow",
@@ -204,4 +207,5 @@ __all__ = [
     "CartoFeedbackSignal",
     "CartoRecipeAffinity",
     "MapPublication",
+    "AtlasTemplate",
 ]

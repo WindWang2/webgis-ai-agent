@@ -17,10 +17,12 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user_optional, get_owner_token
-from app.core.database import get_async_db
+from app.core.database import get_async_db, get_db
 from app.core.scopes import exempt_from_declared_write_scopes
 from app.lib.cartography.mapspec_schema import MapSpecSchemaError
 from app.services.auth_history_bridge import verify_session_owner
@@ -30,6 +32,10 @@ from app.services.jobs.views import job_from_record
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/atlas/jobs", tags=["地图制图"])
+
+#: 图集模板面（ADR-0336 WP1）：与 jobs router 分前缀注册，端点语义是
+#: 「提交预设库」而非单次任务；main.py 以独立 include 行挂载。
+templates_router = APIRouter(prefix="/atlas/templates", tags=["地图制图"])
 
 
 class AtlasSubmitRequest(BaseModel):
@@ -66,6 +72,9 @@ class AtlasJobDetailResponse(BaseModel):
     job: Dict[str, Any]
     pages: list = Field(default_factory=list)
     artifacts: Dict[str, Any] = Field(default_factory=dict)
+    index_map_source: Optional[Dict[str, Any]] = None
+    """分幅计划快照（ADR-0336 WP4 交互式索引图数据源；additive，None =
+    非分幅提交 / 旧 job —— 与 result_summary 落账键同名投影）。"""
 
 
 class AtlasGridPreviewRequest(BaseModel):
@@ -809,4 +818,481 @@ async def get_atlas_export_job(
                 f"/api/v1/export/download/{index_map}" if index_map else None),
             "lineage_recorded": bool(summary.get("lineage_recorded")),
         },
+        # ADR-0336 WP4：计划快照加性投影（前端交互式索引图直接消费）
+        index_map_source=(
+            summary["index_map_source"]
+            if isinstance(summary.get("index_map_source"), dict) else None),
+    )
+
+
+# ── 图集模板（ADR-0336 WP1：可复用提交预设 + 参数 schema）──────────────
+
+
+class AtlasTemplateCreateRequest(BaseModel):
+    """保存模板：policy 投影（词表同提交请求块 + 提交级预设）+ 参数 schema。"""
+
+    name: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=2000)
+    policy: Dict[str, Any] = Field(default_factory=dict)
+    param_schema: Optional[Dict[str, Any]] = None
+
+
+class AtlasTemplateView(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    policy: Dict[str, Any] = Field(default_factory=dict)
+    param_schema: Optional[Dict[str, Any]] = None
+    created_by: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class AtlasTemplateMutationResponse(BaseModel):
+    success: bool = True
+    template: AtlasTemplateView
+
+
+class AtlasTemplateListResponse(BaseModel):
+    success: bool = True
+    templates: List[AtlasTemplateView] = Field(default_factory=list)
+
+
+class AtlasTemplateApplyRequest(BaseModel):
+    """从模板产出计划草稿（不建 job）：参数校验 → 标记替换 → dry-run。"""
+
+    session_id: str = Field(min_length=1, max_length=255)
+    param_values: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AtlasTemplateApplyResponse(BaseModel):
+    success: bool = True
+    template_id: str
+    policy_resolved: Dict[str, Any] = Field(default_factory=dict)
+    plan: Optional[Dict[str, Any]] = None
+    grid_summary: Optional[Dict[str, Any]] = None
+
+
+def _template_view(row) -> AtlasTemplateView:
+    return AtlasTemplateView(
+        id=str(row.id),
+        name=str(row.name),
+        description=str(row.description or ""),
+        policy=row.policy if isinstance(row.policy, dict) else {},
+        param_schema=row.param_schema if isinstance(row.param_schema, dict) else None,
+        created_by=row.created_by,
+        created_at=str(row.created_at or ""),
+        updated_at=str(row.updated_at or ""),
+    )
+
+
+def _template_owner(
+    user: Optional[dict], owner_token: Optional[str]
+) -> tuple[Optional[str], Optional[str]]:
+    """模板归属三元组的 user/owner_token 两元（与提交面同纪律）。"""
+    uid = (user or {}).get("user_id")
+    user_id = uid if uid not in (None, "anonymous") else None
+    return user_id, owner_token
+
+
+@templates_router.post("", response_model=AtlasTemplateMutationResponse, status_code=201)
+def create_atlas_template(
+    body: AtlasTemplateCreateRequest,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasTemplateMutationResponse:
+    """保存图集模板（保存期校验 typed 422；归属需要认证用户或 owner_token）。
+
+    同步端点（workflow_schedules.py 同款：FastAPI 线程池承载 Session）。
+    """
+    from app.services.atlas_batch.atlas_templates import (
+        AtlasTemplateError,
+        save_template,
+    )
+
+    user_id, token = _template_owner(user, owner_token)
+    try:
+        row = save_template(
+            db,
+            name=body.name,
+            policy=body.policy,
+            description=body.description,
+            param_schema=body.param_schema,
+            user_id=user_id,
+            owner_token=token,
+        )
+    except AtlasTemplateError as ex:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": ex.code, "message": ex.detail})
+    return AtlasTemplateMutationResponse(template=_template_view(row))
+
+
+@templates_router.get("", response_model=AtlasTemplateListResponse)
+def list_atlas_templates(
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasTemplateListResponse:
+    """归属模板列表（created_at 倒序；无归属证明返回空列表）。"""
+    from app.services.atlas_batch.atlas_templates import list_templates
+
+    user_id, token = _template_owner(user, owner_token)
+    rows = list_templates(db, user_id=user_id, owner_token=token)
+    return AtlasTemplateListResponse(templates=[_template_view(r) for r in rows])
+
+
+@templates_router.get("/{template_id}", response_model=AtlasTemplateMutationResponse)
+def get_atlas_template(
+    template_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasTemplateMutationResponse:
+    """单模板（非属主 404 不泄露存在性）。"""
+    from app.services.atlas_batch.atlas_templates import get_template
+
+    user_id, token = _template_owner(user, owner_token)
+    row = get_template(db, template_id, user_id=user_id, owner_token=token)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Template {template_id} not found")
+    return AtlasTemplateMutationResponse(template=_template_view(row))
+
+
+@templates_router.delete("/{template_id}", response_model=AtlasTemplateMutationResponse)
+def delete_atlas_template(
+    template_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasTemplateMutationResponse:
+    """删除模板（非属主 404）。"""
+    from app.services.atlas_batch.atlas_templates import delete_template, get_template
+
+    user_id, token = _template_owner(user, owner_token)
+    row = get_template(db, template_id, user_id=user_id, owner_token=token)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Template {template_id} not found")
+    view = _template_view(row)
+    delete_template(db, row)
+    return AtlasTemplateMutationResponse(template=view)
+
+
+@templates_router.post("/{template_id}/apply", response_model=AtlasTemplateApplyResponse)
+async def apply_atlas_template(
+    template_id: str,
+    body: AtlasTemplateApplyRequest,
+    db: AsyncSession = Depends(get_async_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasTemplateApplyResponse:
+    """从模板产出计划草稿（ADR-0336 WP1：纯规划无渲染、不建 job）。
+
+    与提交面同纪律：会话归属校验 → committed spec 存在性 → dry-run
+    （typed 400 同词表）；模板归属 404；参数字段级错误 422
+    （``atlas_template_params_invalid`` + ``fields``）。
+    """
+    from app.models.atlas_template import AtlasTemplate
+    from app.services.atlas_batch.atlas_templates import (
+        AtlasTemplateError,
+        owner_predicate,
+        resolve_template,
+    )
+
+    user = user or {}
+    uid = user.get("user_id") if user.get("user_id") not in (None, "anonymous") else None
+    if uid is None:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "atlas_owner_required",
+                    "message": "模板应用需要已认证用户（数据访问走会话归属通道）"})
+    row = (
+        (await db.execute(
+            select(AtlasTemplate).where(
+                AtlasTemplate.id == template_id,
+                owner_predicate(uid, owner_token),
+            )
+        )).scalars().one_or_none()
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Template {template_id} not found")
+
+    try:
+        policy, spec_kwargs = resolve_template(row, body.param_values)
+    except AtlasTemplateError as ex:
+        status = 422
+        detail: Dict[str, Any] = {"code": ex.code, "message": ex.detail}
+        fields = getattr(ex, "fields", None)
+        if isinstance(fields, dict):
+            detail["fields"] = fields
+        raise HTTPException(status_code=status, detail=detail)
+
+    await verify_session_owner(db, body.session_id, user_id=uid, owner_token=owner_token)
+
+    from app.services.atlas_batch.submit import build_atlas_job_spec
+    from app.services.mapspec_store import mapspec_store
+    from app.services.publication_export import hydrate_ref_sources
+
+    document = await mapspec_store.get_mapspec(body.session_id)
+    if not isinstance(document, dict):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "atlas_spec_missing",
+                    "message": f"会话 {body.session_id} 无已提交的权威 MapSpec"})
+
+    # 模板存「请求形状」policy（camelCase 请求块，与前端提交体同词表）——
+    # apply 走与提交面相同的 _policy_from_request 归一化（未知键/伪布尔/
+    # 类型不符 typed 400），单一转换路径。
+    atlas_policy = _policy_from_request(policy)
+
+    from app.lib.cartography.mapspec_schema import MapSpecSchemaError as _MSPE
+
+    try:
+        spec = build_atlas_job_spec(
+            session_id=body.session_id,
+            atlas_policy=atlas_policy,
+            **spec_kwargs,
+        )
+    except _MSPE as ex:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": getattr(ex, "code", "atlas_policy_invalid"),
+                    "message": str(ex)})
+
+    hydrated_document = await hydrate_ref_sources(document, body.session_id)
+    from app.services.atlas_batch.submit import dry_run_plan
+
+    try:
+        plan_summary = await asyncio.to_thread(dry_run_plan, spec, hydrated_document)
+    except _MSPE as ex:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": getattr(ex, "code", "atlas_plan_invalid"),
+                    "message": str(ex)})
+
+    return AtlasTemplateApplyResponse(
+        template_id=str(row.id),
+        policy_resolved=policy,
+        plan=plan_summary,
+        grid_summary=_grid_summary_for_response(atlas_policy),
+    )
+
+
+# ── 版本对比（ADR-0336 WP2：两版计划的 diff）──────────────────────────
+
+
+class AtlasPlanDiffResponse(BaseModel):
+    """两版计划差异（compare.diff_runs 同风格的 typed 投影）。"""
+
+    success: bool = True
+    diff: Dict[str, Any] = Field(default_factory=dict)
+
+
+@router.get("/{job_id}/plan-diff", response_model=AtlasPlanDiffResponse)
+async def diff_atlas_job_plans(
+    job_id: str,
+    peer_job_id: str,
+    db: AsyncSession = Depends(get_async_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasPlanDiffResponse:
+    """两版图册计划的差异（图幅集合 / 标注覆写 / 页码 / QA 结果）。
+
+    双侧属主校验（非属主 404 不泄露存在性）；任一侧未完成（无 QA
+    落账）→ 409 ``ATLAS_JOB_NOT_COMPLETED``；同 job 自比 → 422。
+    diff 本体为纯函数投影（app/services/atlas_batch/plan_diff.py）。
+    """
+    if peer_job_id == job_id:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "atlas_plan_diff_same_job",
+                    "message": "peer_job_id 不能与 job_id 相同（自比无差异语义）"})
+    user = user or {}
+    owner_id = user.get("user_id") if user.get("user_id") not in (None, "anonymous") else None
+    try:
+        record_a = await DurableJobStore.get_for_owner(
+            db, job_id, owner_id=owner_id, owner_token=owner_token)
+        record_b = await DurableJobStore.get_for_owner(
+            db, peer_job_id, owner_id=owner_id, owner_token=owner_token)
+    except JobNotFound:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+
+    for record in (record_a, record_b):
+        summary = record.result_summary if isinstance(record.result_summary, dict) else {}
+        if not isinstance(summary.get("qa"), dict):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "ATLAS_JOB_NOT_COMPLETED",
+                        "message": f"Job {record.id} 尚无 QA 结果（仅已完成图册可对比）"})
+
+    from app.services.atlas_batch.plan_diff import diff_atlas_plans
+
+    diff = diff_atlas_plans(record_a, record_b)
+    return AtlasPlanDiffResponse(diff=diff.model_dump())
+
+
+# ── QA 报告产品（ADR-0336 WP3：8 门结果 + 预检 → JSON/PDF）────────────
+
+
+class AtlasQaReportExportRequest(BaseModel):
+    """QA 报告导出请求（json=结构化证据；pdf=整饰报告页）。"""
+
+    fmt: str = Field(default="json", pattern="^(json|pdf)$")
+
+
+class AtlasQaReportExportResponse(BaseModel):
+    job_id: str
+    fmt: str
+    filename: str
+    url: str
+    qa_passed: Optional[bool] = None
+    preflight_ok: Optional[bool] = None
+    lineage_recorded: bool = False
+
+
+@router.post("/{job_id}/qa-report", response_model=AtlasQaReportExportResponse)
+async def export_atlas_qa_report(
+    job_id: str,
+    body: AtlasQaReportExportRequest,
+    db: AsyncSession = Depends(get_async_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasQaReportExportResponse:
+    """导出图册 QA 报告（ADR-0336 WP3：8 门 + 预检逐项 → JSON/PDF）。
+
+    报告体来自执行期落账的 ``result_summary.qa``（8 门证据）+ 现场重跑
+    ``run_preflight``（committed spec 仍在时逐项呈现；不在时 ``unavailable``
+    诚实降级）。产物落 exports 根 → ``record_export_lineage`` 进
+    ``ref:export`` 台账 + ``result_summary.artifacts["qa_report"]`` 回填
+    （generated_files atlas 适配器成员行投影）。非属主 404；未完成 409。
+    """
+    user_id = (user or {}).get("user_id") if (user or {}).get("user_id") not in (None, "anonymous") else None
+    if user_id is None:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "atlas_owner_required",
+                    "message": "QA 报告导出需要已认证用户（产物走属主通道）"})
+    try:
+        record = await DurableJobStore.get_for_owner(
+            db, job_id, owner_id=user_id, owner_token=owner_token)
+    except JobNotFound:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+
+    summary = record.result_summary if isinstance(record.result_summary, dict) else {}
+    params = record.parameters if isinstance(record.parameters, dict) else {}
+    if not isinstance(summary.get("qa"), dict):
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "ATLAS_JOB_NOT_COMPLETED",
+                    "message": "本图册尚无 QA 落账（仅已完成任务可导出 QA 报告）"})
+    session_id = str(record.session_id or params.get("session_id") or "")
+
+    # 现场重跑预检（单一事实源；committed spec 缺失 → unavailable 降级）。
+    preflight_dump: Optional[Dict[str, Any]] = None
+    preflight_unavailable = ""
+    spec = None
+    from app.lib.cartography.atlas_job_spec import AtlasJobSpec
+    from app.lib.cartography.publication_ir import AtlasPolicy
+
+    try:
+        spec = AtlasJobSpec(
+            spec_version=params.get("spec_version") or "atlas_job.v1",
+            session_id=str(params.get("session_id") or session_id),
+            atlas=AtlasPolicy.model_validate(params.get("atlas") or {}),
+            classification_scope=params.get("classification_scope") or "shared",
+            target_dpi=int(params.get("target_dpi") or 300),
+            title=str(params.get("title") or ""),
+            simulated_data=bool(params.get("simulated_data")),
+        )
+    except Exception as ex:  # noqa: BLE001 — 旧行参数不可重建 → 降级不阻断
+        preflight_unavailable = f"spec 参数不可重建：{str(ex)[:120]}"
+    if spec is not None:
+        from app.services.mapspec_store import mapspec_store
+        from app.services.publication_export import hydrate_ref_sources
+
+        document = await mapspec_store.get_mapspec(session_id)
+        if isinstance(document, dict):
+            hydrated_document = await hydrate_ref_sources(document, session_id)
+            from app.services.atlas_batch.preflight import run_preflight
+
+            preflight_report = await asyncio.to_thread(run_preflight, spec, hydrated_document)
+            preflight_dump = preflight_report.model_dump()
+        else:
+            preflight_unavailable = "会话无已提交的权威 MapSpec（committed spec 已不在）"
+
+    from app.services.atlas_batch.qa_report import (
+        QaReportExportError,
+        build_qa_report,
+        export_qa_report,
+    )
+
+    report = build_qa_report(
+        job_id=int(record.id),
+        parameters=params,
+        summary=summary,
+        preflight=preflight_dump,
+        preflight_unavailable_reason=preflight_unavailable,
+    )
+    try:
+        info = await asyncio.to_thread(
+            export_qa_report,
+            job_id=int(record.id),
+            report=report,
+            fmt=body.fmt,
+            owner_id=user_id,
+        )
+    except QaReportExportError as ex:
+        raise HTTPException(
+            status_code=400 if ex.code == "atlas_qa_report_fmt_invalid" else 409,
+            detail={"code": ex.code, "message": ex.message})
+
+    # 血缘（ref:export 台账）+ artifacts 回填（generated_files atlas 适配器
+    # 成员行投影源）——失败不阻断交付（index-map 端点同款纪律）。
+    lineage_recorded = False
+    if session_id:
+        try:
+            from app.services.export_lineage import record_export_lineage
+
+            lineage_info = await record_export_lineage(
+                session_id,
+                filename=info["filename"],
+                ext="." + info["filename"].rsplit(".", 1)[-1],
+                user_id=user_id, db=db, owner_token=owner_token,
+                title=str(report.get("atlas_title") or "")[:80],
+                vector=(body.fmt == "pdf"),
+                pages=int(info.get("pages") or 0),
+            )
+            lineage_recorded = bool(lineage_info and lineage_info.get("artifact_recorded"))
+        except Exception as ex:  # noqa: BLE001 — 增值披露，不阻断交付
+            logger.warning("[atlas-qa-report] lineage record failed job=%s: %s",
+                           job_id, ex)
+    try:
+        from sqlalchemy import update
+
+        from app.models.db_model import AnalysisTask
+
+        artifacts = summary.get("artifacts") if isinstance(summary.get("artifacts"), dict) else {}
+        new_summary = {
+            **summary,
+            "artifacts": {**artifacts, "qa_report": info["filename"]},
+        }
+        await db.execute(
+            update(AnalysisTask)
+            .where(AnalysisTask.id == int(record.id))
+            .values(result_summary=new_summary)
+        )
+        await db.commit()
+    except Exception as ex:  # noqa: BLE001 — 回填失败不阻断交付（文件已落盘）
+        logger.warning("[atlas-qa-report] artifacts backfill failed job=%s: %s",
+                       job_id, ex)
+
+    return AtlasQaReportExportResponse(
+        job_id=str(record.id),
+        fmt=info["fmt"],
+        filename=info["filename"],
+        url=info["url"],
+        qa_passed=report.get("qa", {}).get("passed"),
+        preflight_ok=preflight_dump.get("ok") if preflight_dump else None,
+        lineage_recorded=lineage_recorded,
     )
