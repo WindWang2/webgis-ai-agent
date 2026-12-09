@@ -84,7 +84,8 @@ async def get_raster_png(
   if user_id == "anonymous":
     user_id = None
   signed_path = f"/api/v1/sessions/{session_id}/raster/{raster_id}.png"
-  # F-SEC-05：验签使用与签发相同的 owner 绑定；owner_token 轮换后旧 URL 失效。
+  # F-SEC-05 / #2384：验签使用与签发相同的会话能力绑定
+  # （匿名 owner_token 或认证 user:id:ver）；token 轮换 / ver bump 后旧 URL 失效。
   # bind_export=False：capability path 已自行构造，避免导出路径逻辑误伤。
   bound_path = raster_capability_path(
       signed_path,

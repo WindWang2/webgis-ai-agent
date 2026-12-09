@@ -85,9 +85,75 @@ def sign_path(
     return exp, make_signature(bare, exp)
 
 
-#: 签名 URL 有效期。F-SEC-05：从 24h 缩短到 1h（与默认 sign_path TTL 对齐），
-# 地图刷新窗口内仍可用，被转发的能力凭证寿命显著缩短。
-RASTER_URL_TTL_S = 3600
+#: 签名 URL 有效期。#2384：与 access JWT TTL（30min）对齐；认证能力另绑
+# ``user:{id}:ver{n}``，登出 bump ver 后 HMAC 立即失效。
+# F-SEC-05 曾从 24h→1h；本轮再收到 access 同窗。
+RASTER_URL_TTL_S = 1800
+
+
+def auth_user_principal(user_id: object, token_version: object | None = None) -> str:
+    """Stable capability principal for an authenticated session.
+
+    Format ``user:{user_id}:ver{n}``. Embedding ``token_version`` means a
+    logout / forced revoke (``User.token_version`` bump) changes the HMAC
+    binding so previously issued raster/terrain URLs stop verifying —
+    matching access-JWT revocation semantics (#2384).
+    """
+    return f"user:{user_id}:ver{int(token_version or 0)}"
+
+
+def session_capability_principal(
+    *,
+    owner_token: object | None = None,
+    user_id: object | None = None,
+    token_version: object | None = None,
+) -> object | None:
+    """Binding material for raster/terrain capability HMAC.
+
+    Prefer the anonymous ``owner_token`` when present; otherwise bind the
+    authenticated user principal. Empty when neither is available (legacy
+    unbound signatures — only for sessions with no owner and no user).
+    """
+    if owner_token:
+        return owner_token
+    if user_id:
+        return auth_user_principal(user_id, token_version)
+    return None
+
+
+def capability_principal_for_conversation(conv: object | None) -> object | None:
+    """Resolve capability binding material from a Conversation row.
+
+    Anonymous rows → stored ``owner_token`` (digest-preserving).
+    Authenticated rows → ``user:{id}:ver{n}`` using the live ``User.token_version``.
+    """
+    if conv is None:
+        return None
+    owner_token = getattr(conv, "owner_token", None)
+    if owner_token:
+        return owner_token
+    user_id = getattr(conv, "user_id", None)
+    if not user_id:
+        return None
+    return session_capability_principal(
+        user_id=user_id,
+        token_version=_lookup_user_token_version(str(user_id)),
+    )
+
+
+def _lookup_user_token_version(user_id: str) -> int:
+    """Best-effort live ``User.token_version`` for capability binding."""
+    try:
+        from app.core.database import SessionLocal
+        from app.models.db_model import User
+
+        with SessionLocal() as db:
+            user = db.get(User, user_id)
+            if user is None:
+                return 0
+            return int(getattr(user, "token_version", 0) or 0)
+    except Exception:
+        return 0
 
 
 def principal_binding(principal: object | None) -> str:
@@ -120,9 +186,38 @@ def raster_capability_path(
     return f"{base}:{binding}"
 
 
-def _lookup_raster_owner_token(path: str) -> object | None:
-    """Best-effort session owner for auto-binding raster signatures.
+def lookup_session_capability_principal(session_id: str) -> object | None:
+    """DB-backed capability principal for a session id.
 
+    Anonymous → stored ``owner_token``; authenticated → ``user:{id}:ver{n}``.
+    """
+    if not session_id:
+        return None
+    try:
+        from app.core.database import SessionLocal
+        from app.models.db_model import Conversation, User
+
+        with SessionLocal() as db:
+            conv = db.get(Conversation, session_id)
+            if conv is None:
+                return None
+            owner_token = getattr(conv, "owner_token", None)
+            if owner_token:
+                return owner_token
+            user_id = getattr(conv, "user_id", None)
+            if not user_id:
+                return None
+            user = db.get(User, user_id)
+            ver = int(getattr(user, "token_version", 0) or 0) if user is not None else 0
+            return auth_user_principal(user_id, ver)
+    except Exception:
+        return None
+
+
+def _lookup_raster_owner_token(path: str) -> object | None:
+    """Best-effort session principal for auto-binding raster signatures.
+
+    Returns anonymous ``owner_token`` or authenticated ``user:{id}:ver{n}``.
     Lazy imports keep signing usable in isolation; lookup failures (no DB,
     unknown session) return None and the signature stays path-only.
     """
@@ -131,15 +226,7 @@ def _lookup_raster_owner_token(path: str) -> object | None:
     match = re.search(r"/sessions/([^/]+)/raster/", path)
     if not match:
         return None
-    try:
-        from app.core.database import SessionLocal
-        from app.models.db_model import Conversation
-
-        with SessionLocal() as db:
-            conv = db.get(Conversation, match.group(1))
-            return getattr(conv, "owner_token", None) if conv is not None else None
-    except Exception:
-        return None
+    return lookup_session_capability_principal(match.group(1))
 
 
 def export_capability_path(
@@ -162,6 +249,7 @@ def signed_raster_query(
     ttl_seconds: int = RASTER_URL_TTL_S,
     *,
     owner_token: object | None = None,
+    max_exp: int | None = None,
 ) -> str:
     """``/api/v1/sessions/<sid>/raster/<id>.png`` → ``exp=..&sig=..``（F-13）。
 
@@ -170,14 +258,18 @@ def signed_raster_query(
     签名基础设施职责，下沉至此；raster.py 保留 re-export 兼容。
 
     F-SEC-05：把当前会话 ``owner_token`` digest 纳入 HMAC（与 terrain 对齐）。
-    未显式传入时按路径回查会话属主，便于既有签发方无需改动即可绑定；
-    轮换 owner_token 后旧签名失效。
+    #2384：认证会话无 owner_token 时绑定 ``user:{id}:ver{n}``；登出 bump ver
+    后旧签名失效。未显式传入时按路径回查会话属主/用户。
+    ``max_exp`` 与 terrain 对齐，避免泄露 URL 自我续期超过原能力窗。
     """
     bare = path.split("?", 1)[0]
     if owner_token is None:
         owner_token = _lookup_raster_owner_token(bare)
     cap = raster_capability_path(bare, owner_token=owner_token)
     exp, sig = sign_path(cap, ttl_seconds, bind_export=False)
+    if max_exp is not None:
+        exp = min(int(exp), int(max_exp))
+        sig = make_signature(cap, exp)
     return f"exp={exp}&sig={sig}"
 
 
@@ -227,12 +319,13 @@ def verify_signature(
 
 
 def terrain_owner_binding(owner_token: object | None) -> str:
-    """Stable binding for the session's current anonymous credential.
+    """Stable binding for the session's capability principal.
 
-    Empty when the session has no owner token (authenticated sessions).
-    ``OwnerTokenDigest`` is already the stored verifier; raw tokens are hashed
-    the same way so issue and verify agree. Rotate changes the stored value,
-    so previously issued signatures stop verifying.
+    Accepts anonymous ``owner_token`` (raw or ``OwnerTokenDigest``) **or** an
+    authenticated principal string (``user:{id}:ver{n}``, #2384). Empty when
+    neither is available. Digests are stable across raw/stored forms; rotating
+    the anonymous token or bumping ``token_version`` changes the binding so
+    previously issued signatures stop verifying.
     """
     if not owner_token:
         return ""
@@ -271,7 +364,8 @@ def signed_terrain_query(
     Minute issuance windows keep TileJSON bytes/ETags stable across adjacent
     requests. ``max_exp`` caps a reissue at the caller's incoming capability
     so a leaked URL cannot mint a later expiry. ``owner_token`` binds the
-    signature to the current credential (rotate invalidates it).
+    signature to the current credential — anonymous owner token **or**
+    authenticated ``user:{id}:ver{n}`` (#2384); rotate / ver bump invalidates it.
     """
     from urllib.parse import urlencode
     exp = (int(time.time()) // 60) * 60 + 600

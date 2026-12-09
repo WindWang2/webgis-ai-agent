@@ -687,9 +687,13 @@ async def _run_raster_ingest_lane(
     out["warnings"] = list(result.get("warnings") or [])
     if receipt_dump is not None:
         # Publish a short-lived, ref-bound capability; never embed the owner credential.
-        from app.core.signing import signed_terrain_query
+        # #2384：匿名用呈交 owner_token；认证会话无 token 时回查 user:ver 绑定。
+        from app.core.signing import lookup_session_capability_principal, signed_terrain_query
+        principal = owner_token
+        if principal is None and session_id:
+            principal = lookup_session_capability_principal(session_id)
         auth_qs = signed_terrain_query(
-            session_id, str(result.get("ref_id") or ""), owner_token=owner_token,
+            session_id, str(result.get("ref_id") or ""), owner_token=principal,
         )
         out["terrain"] = {
             "qualification": receipt_dump.get("qualification"),
