@@ -46,6 +46,9 @@ export function buildTileTransformRequest(
     if (!isFirstPartyUrl(url)) {
       // Third-party or unknown host: never forward session credentials.
       let basemapUrl = url;
+      // #2389 F-FE-R4: NEXT_PUBLIC_* is public (bundled + visible in the tile
+      // URL query) — production must use a referrer/domain-restricted CARTO
+      // browser key, never a server-side secret.
       const key = (process.env.NEXT_PUBLIC_CARTO_BASEMAP_KEY || '').trim();
       if (key) {
         try {

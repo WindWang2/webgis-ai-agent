@@ -1,4 +1,13 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
+/**
+ * MERGE GATE (#2389 F-FE-R5): generation-safety invariants for the
+ * cartography / MapSpec observe→repair and reconcile paths. Runs in the
+ * required frontend vitest job (`pnpm run test:ci`). Do not skip, quarantine
+ * or delete these cases to get a PR green — a failure here means a stale
+ * response can overwrite newer map state. New observation→repair paths must
+ * carry a generation/epoch check or AbortSignal and add a case here.
+ */
+
 import { render, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MapPanel } from './map-panel';

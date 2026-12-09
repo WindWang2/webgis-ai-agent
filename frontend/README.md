@@ -39,6 +39,8 @@ npm run dev        # http://localhost:3000
 
 环境变量(完整见 `.env.example`):`NEXT_PUBLIC_API_URL`、`NEXT_PUBLIC_WS_URL`、`NEXT_PUBLIC_TIANDITU_TOKEN`、`NEXT_PUBLIC_APP_VERSION`。
 
+> 安全提示:`NEXT_PUBLIC_*` 会打进浏览器 bundle。第三方底图/地理编码 key(`NEXT_PUBLIC_CARTO_BASEMAP_KEY`、`NEXT_PUBLIC_TIANDITU_TOKEN`、`NEXT_PUBLIC_AMAP_JS_KEY`、`NEXT_PUBLIC_AMAP_JS_SECURITY_KEY`)在生产环境只能使用按 referrer/域名限制的浏览器端 key,并监控配额;不要把服务端密钥放进 `NEXT_PUBLIC_*`(#2389 F-FE-R4)。
+
 ## 页面与组件架构
 
 页面(App Router,共 2 个):

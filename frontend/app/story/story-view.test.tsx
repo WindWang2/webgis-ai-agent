@@ -80,18 +80,32 @@ describe('StoryView 长叙事（48 章节）', () => {
 
 describe('StoryView anonymous owner token (F-09)', () => {
   it('asks the opener for the owner token and sends it as X-Session-Token', async () => {
-    const { installStoryTokenResponder } = await import('@/lib/session/story-token-handoff');
+    const { installStoryTokenResponder, openStoryTab } = await import('@/lib/session/story-token-handoff');
     const uninstall = installStoryTokenResponder((sid) => (sid === 'long48' ? 'owner-long48' : null));
     const origOpener = Object.getOwnPropertyDescriptor(window, 'opener');
+    const origName = window.name;
+    // #2389 R3: the opener only answers a Story tab it opened via
+    // openStoryTab (top-level child, opener === workspace, bound nonce).
+    const child: { postMessage: (reply: unknown) => void; name: string; opener: unknown; top: unknown } = {
+      postMessage: () => {},
+      name: '',
+      opener: window,
+      top: null,
+    };
+    child.top = child;
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(child as unknown as Window);
+    openStoryTab('long48');
+    openSpy.mockRestore();
+    window.name = child.name; // this jsdom window plays the Story tab
     const opener = {
       postMessage: (data: unknown) =>
         window.dispatchEvent(new MessageEvent('message', {
           data,
           origin: window.location.origin,
-          source: {
+          source: Object.assign(child, {
             postMessage: (reply: unknown) =>
               window.dispatchEvent(new MessageEvent('message', { data: reply, origin: window.location.origin, source: opener as unknown as Window })),
-          } as unknown as Window,
+          }) as unknown as Window,
         })),
     };
     Object.defineProperty(window, 'opener', { configurable: true, value: opener });
@@ -104,6 +118,7 @@ describe('StoryView anonymous owner token (F-09)', () => {
       expect(sessionCall?.[1]?.headers?.['X-Session-Token']).toBe('owner-long48');
     } finally {
       uninstall();
+      window.name = origName;
       if (origOpener) Object.defineProperty(window, 'opener', origOpener);
       vi.unstubAllGlobals();
     }

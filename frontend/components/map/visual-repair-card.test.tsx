@@ -154,4 +154,42 @@ describe('VisualRepairCard', () => {
     fireEvent.click(screen.getByTestId('visual-repair-open'))
     await waitFor(() => expect(screen.getByTestId('visual-repair-error')).toBeInTheDocument())
   })
+
+  it('#2389 R5: a plan that resolves after a session switch is dropped (generation gate)', async () => {
+    const resolvers: Array<(r: Response) => void> = []
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { resolvers.push(resolve) }))
+    const { rerender } = render(<VisualRepairCard sessionId="s1" />)
+    fireEvent.click(screen.getByTestId('visual-repair-open'))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    // Session switches while the s1 plan is still in flight.
+    rerender(<VisualRepairCard sessionId="s2" />)
+    // The user opens the card for s2; its own plan is still pending too.
+    fireEvent.click(screen.getByTestId('visual-repair-open'))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      resolvers[0](fetchJson(PLAN_OK)) // the stale s1 response lands
+      await Promise.resolve()
+    })
+    // The old session's plan must not be painted into s2's open card.
+    expect(screen.getByTestId('visual-repair-card')).toBeInTheDocument()
+    expect(screen.queryByTestId('visual-repair-ops')).not.toBeInTheDocument()
+    expect(screen.getByTestId('visual-repair-checking')).toBeInTheDocument()
+  })
+
+  it('#2389 R5: a plan error from a previous session does not surface in the new session', async () => {
+    const rejecters: Array<(e: unknown) => void> = []
+    fetchMock.mockImplementation(() => new Promise<Response>((_resolve, reject) => { rejecters.push(reject) }))
+    const { rerender } = render(<VisualRepairCard sessionId="s1" />)
+    fireEvent.click(screen.getByTestId('visual-repair-open'))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    rerender(<VisualRepairCard sessionId="s2" />)
+    fireEvent.click(screen.getByTestId('visual-repair-open'))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      rejecters[0](new Error('network'))
+      await Promise.resolve()
+    })
+    expect(screen.queryByTestId('visual-repair-error')).not.toBeInTheDocument()
+    expect(screen.getByTestId('visual-repair-checking')).toBeInTheDocument()
+  })
 })
