@@ -40,7 +40,7 @@
 | app/lib/geo_analysis/raster_grid.py | 0 | 7 | no-checkpoints |
 | app/lib/geo_analysis/raster_guard.py | 0 | 2 | no-checkpoints |
 | app/lib/geo_analysis/raster_math.py | 2 | 24 | certified |
-| app/lib/geo_analysis/raster_mosaic.py | 0 | 5 | no-checkpoints |
+| app/lib/geo_analysis/raster_mosaic.py | 0 | 6 | no-checkpoints |
 | app/lib/geo_analysis/raster_ops.py | 0 | 16 | no-checkpoints |
 | app/lib/geo_analysis/raster_pca.py | 0 | 3 | no-checkpoints |
 | app/lib/geo_analysis/raster_windowed.py | 2 | 16 | certified |

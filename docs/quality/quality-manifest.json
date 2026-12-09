@@ -10032,6 +10032,7 @@
     "tests/unit/lib/test_geometry_repair_v4.py",
     "tests/unit/test_crs_correctness_round3.py",
     "tests/unit/test_domain_c_raster.py",
+    "tests/unit/test_geo_analysis_raster_path_guard_2391.py",
     "tests/unit/test_raster_runtime_v3.py",
     "tests/unit/test_semantic_retrieval_v6.py",
     "tests/unit/test_zonal_stats_crs_682.py"
@@ -11478,7 +11479,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "4e237e8fbdfb8914f2b682de1276e38d1733f2c3c7da5ffa2311e8b9b5dc3c29",
+ "fingerprint": "72871990e01b975d31fad8325c6d721bdc2e184d5b367d6219646275acb65e4e",
  "gate": {
   "fields": {
    "capabilities": {
@@ -13595,6 +13596,7 @@
     "差异"
    ],
    "tests": [
+    "tests/unit/test_geo_analysis_raster_path_guard_2391.py",
     "tests/unit/test_raster_large_windowed.py",
     "tests/unit/test_raster_runtime_v3.py",
     "tests/unit/test_raster_tools.py"
@@ -17388,6 +17390,7 @@
     "tests/unit/test_data_fabric_services.py",
     "tests/unit/test_data_fabric_stac_truthfulness_430.py",
     "tests/unit/test_data_fabric_tools.py",
+    "tests/unit/test_data_plane_medium_2392.py",
     "tests/unit/test_deep_review_api_data_tiles.py",
     "tests/unit/test_deep_review_security_data01.py",
     "tests/unit/test_deep_review_security_data05.py",
@@ -20101,6 +20104,7 @@
     "tests/unit/lib/test_geo_raster_v5.py",
     "tests/unit/test_domain_c_raster.py",
     "tests/unit/test_final_data_high_evidence.py",
+    "tests/unit/test_geo_analysis_raster_path_guard_2391.py",
     "tests/unit/test_geocompute_v8_fabric.py",
     "tests/unit/test_geocompute_v8_partition.py",
     "tests/unit/test_partition_exact_semantics.py",
