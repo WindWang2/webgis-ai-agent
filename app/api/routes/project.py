@@ -794,7 +794,6 @@ async def restore_map_product_version(
     project_id: str,
     version_no: int,
     req: MapProductRestoreRequest,
-    db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> MapProductRestoreResponse:
@@ -959,7 +958,6 @@ def merge_map_product_versions(
 async def rerun_map_product_version(
     project_id: str,
     version_no: int,
-    db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
 ) -> MapProductRerunResponse:
     """Rerun the analysis a version represents (ADR-0236): bind version →
@@ -1740,7 +1738,6 @@ def activate_carto_fact(
 async def save_workspace_snapshot(
     project_id: str,
     req: WorkspaceSnapshotSaveRequest,
-    db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotSaveResponse:
@@ -1783,7 +1780,6 @@ async def save_workspace_snapshot(
 async def list_workspace_snapshots(
     project_id: str,
     session_id: Optional[str] = Query(None, max_length=128),
-    db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotListResponse:
@@ -1816,7 +1812,6 @@ async def inspect_workspace_snapshot(
     project_id: str,
     snapshot_id: str,
     session_id: str = Query(..., max_length=128),
-    db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotInspectResponse:
@@ -1847,7 +1842,6 @@ async def restore_workspace_snapshot(
     project_id: str,
     snapshot_id: str,
     req: WorkspaceSnapshotRestoreRequest,
-    db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotRestoreResponse:
@@ -1885,7 +1879,6 @@ async def clone_workspace_snapshot(
     project_id: str,
     snapshot_id: str,
     req: WorkspaceSnapshotCloneRequest,
-    db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotCloneResponse:
@@ -1917,7 +1910,6 @@ async def delete_workspace_snapshot(
     project_id: str,
     snapshot_id: str,
     session_id: str = Query(..., max_length=128),
-    db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotDeleteResponse:
@@ -1945,7 +1937,6 @@ async def delete_workspace_snapshot(
 async def describe_workspace(
     project_id: str,
     session_id: Optional[str] = Query(None, max_length=128),
-    db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceDescribeResponse:

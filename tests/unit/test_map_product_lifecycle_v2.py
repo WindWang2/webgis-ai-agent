@@ -549,8 +549,10 @@ async def test_rest_rerun_records_from_owned_session_not_detached_run(monkeypatc
 
     monkeypatch.setattr(project_mod, "_run_workflow_engine", _fake_engine)
     monkeypatch.setattr(project_mod, "get_tool_registry", lambda: object())
+    # #565：路由不再持有未使用的 Depends(get_db)（同步 ORM 全部卸线程），
+    # 直接调用按新签名传 user，不再占位 db。
     resp = await project_mod.rerun_map_product_version(
-        project_id, int(v1.version_no), SessionLocal(), {"user_id": "u_lc"})
+        project_id, int(v1.version_no), {"user_id": "u_lc"})
     assert resp["run_id"] == run_id
     assert resp["recorded_version_no"] == int(v1.version_no) + 1
 
@@ -606,8 +608,9 @@ async def test_rerun_route_never_consumes_request_level_db(monkeypatch):
 
     monkeypatch.setattr(project_mod, "_run_workflow_engine", _fake_engine)
     monkeypatch.setattr(project_mod, "get_tool_registry", lambda: object())
+    # 「路由不得消费请求级 db」改由 #565 AST 守卫在签名层强制（参数已移除）。
     resp = await project_mod.rerun_map_product_version(
-        project_id, int(v1.version_no), _ExplodingDb(), {"user_id": "u_lc"})
+        project_id, int(v1.version_no), {"user_id": "u_lc"})
     assert resp["run_id"] == run_id
     assert resp["recorded_version_no"] == int(v1.version_no)
 
@@ -656,5 +659,5 @@ async def test_workspace_snapshot_route_never_consumes_request_level_db(monkeypa
     )
     req = project_mod.WorkspaceSnapshotSaveRequest(session_id="sess", label="l")
     resp = await project_mod.save_workspace_snapshot(
-        project_id, req, _ExplodingDb(), {"user_id": "u_lc"}, None)
+        project_id, req, {"user_id": "u_lc"}, None)
     assert resp.snapshot_id == "snap-1"

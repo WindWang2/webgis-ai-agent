@@ -8,6 +8,7 @@ import json
 import threading
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -233,6 +234,19 @@ async def test_login_kdf_off_loop(monkeypatch):
     fake_result.scalar_one_or_none.return_value = user
     fake_db = AsyncMock()
     fake_db.execute = AsyncMock(return_value=fake_result)
+    # db.add 是同步方法（AsyncMock 会把调用变成未 await 的 coroutine，
+    # 触发 RuntimeWarning 并污染警告面）。
+    fake_db.add = MagicMock()
+
+    async def _fake_refresh(obj, *a, **kw):
+        # 登录计数/时间戳已改 DB 侧原子自增（UPDATE coalesce+1，
+        # synchronize_session=False，不回写 ORM 对象）—— 桩按真实 DB
+        # 语义在 refresh 时回填，断言的用户可见契约（计数=1、last_login
+        # 非空）不变。
+        obj.login_count = (obj.login_count or 0) + 1
+        obj.last_login = obj.last_login or datetime.now(timezone.utc)
+
+    fake_db.refresh = AsyncMock(side_effect=_fake_refresh)
 
     req = auth_mod.LoginRequest(identifier="tester", password="secret123")
     resp = await _run_offload_probe(
@@ -278,7 +292,12 @@ async def test_run_workflow_engine_off_loop(monkeypatch):
         def get_project_for_write(**kwargs):
             return {"id": "proj_1"}
 
-    monkeypatch.setattr(route_mod, "ProjectService", _FakeProjectService)
+    # 项目属主校验已卸线程（#565）：_get_project_for_write_offloaded 走
+    # _project_route_helpers 命名空间的 ProjectService —— patch 必须打在
+    # helper 模块（route_mod 上的同名符号已不被写路径引用）。
+    monkeypatch.setattr(
+        "app.api.routes._project_route_helpers.ProjectService", _FakeProjectService
+    )
     monkeypatch.setattr("app.services.workflow_revision_queries.workflow_belongs_to_project", lambda *args: True)
 
     req = WorkflowRunRequest(input_bindings={"aoi": "Haidian"}, start_from_step=None)
