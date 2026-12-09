@@ -1089,12 +1089,21 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         client_ip = client_ip_from(request)
         limiter = await get_rate_limiter()
-        data_request = path.startswith(self.DATA_PREFIXES)
-        allowed = await limiter.is_allowed(
-            f"rate_limit:{'data' if data_request else 'general'}:{client_ip}",
-            max(480, self.max_requests) if data_request else self.max_requests,
-            self.window,
+        # #2388 M5：未认证 CPU preview/validate 面独立更严桶（与 data 面分桶）。
+        from app.core.cpu_surface_limits import (
+            CPU_SURFACE_MAX_REQUESTS,
+            is_cpu_surface_path,
         )
+        if is_cpu_surface_path(path):
+            bucket = f"rate_limit:cpu:{client_ip}"
+            budget = min(self.max_requests, CPU_SURFACE_MAX_REQUESTS)
+        elif path.startswith(self.DATA_PREFIXES):
+            bucket = f"rate_limit:data:{client_ip}"
+            budget = max(480, self.max_requests)
+        else:
+            bucket = f"rate_limit:general:{client_ip}"
+            budget = self.max_requests
+        allowed = await limiter.is_allowed(bucket, budget, self.window)
         if not allowed:
             # ADR-0138「根治双信封」（#1741）：路由内 HTTPException(429) 走
             # 统一错误信封，中间件这条路径原先绕过异常处理链直接回 legacy

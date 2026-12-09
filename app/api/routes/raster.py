@@ -91,8 +91,12 @@ async def get_raster_png(
       owner_token=_lookup_raster_owner_token(signed_path),
   )
   if not (exp and sig and verify_signature(bound_path, exp, sig, bind_export=False)):
+    from app.core.owner_token_query import coalesce_owner_token
+    effective_token = coalesce_owner_token(
+        header_token=owner_token, query_token=token,
+    )
     await verify_session_owner(
-        db, session_id, user_id=user_id, owner_token=owner_token or token
+        db, session_id, user_id=user_id, owner_token=effective_token
     )
 
   png_path = BASE_STORAGE_DIR / session_id / "raster" / f"{raster_id}.png"

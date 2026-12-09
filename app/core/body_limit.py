@@ -86,13 +86,25 @@ class BodySizeLimitMiddleware:
         self.app = app
         self.max_bytes = max_bytes
 
+    def _limit_for(self, scope: Scope) -> int:
+        """#2388 M5：CPU preview/validate 面使用更小 body 帽。"""
+        from app.core.cpu_surface_limits import (
+            CPU_SURFACE_MAX_BODY_BYTES,
+            is_cpu_surface_path,
+        )
+        path = scope.get("path") or ""
+        if is_cpu_surface_path(path):
+            return min(self.max_bytes, CPU_SURFACE_MAX_BODY_BYTES)
+        return self.max_bytes
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
+        limit = self._limit_for(scope)
         declared = _content_length(scope)
         if declared is not None:
-            if declared > self.max_bytes:
+            if declared > limit:
                 await _reject(scope, send)
                 return
             await self.app(scope, receive, send)
@@ -107,7 +119,7 @@ class BodySizeLimitMiddleware:
             message = await receive()
             if message.get("type") == "http.request":
                 total += len(message.get("body") or b"")
-                if total > self.max_bytes:
+                if total > limit:
                     raise _BodyTooLarge()
             return message
 

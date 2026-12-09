@@ -52,6 +52,11 @@ _ENV_BASELINE = {
     # 安全/工作流开关（与 Settings 默认等价；#1346 后新增键的钉扎补登）。
     # 套件内保留 back-compat 演练面；Settings 默认已改为 true（F-SEC-06）。
     "JWT_REJECT_LEGACY_TOKENS": "false",
+    # #2388：套件内保留 query-token / optional soft-anon 演练面（与 Settings 默认
+    # 可不同；专项测试显式翻转）。
+    "OWNER_TOKEN_QUERY_REJECT": "false",
+    "OPTIONAL_AUTH_REJECT_INVALID_BEARER": "true",
+    "URL_SIGNING_SECRET": "",
     "REVIEW_WORKFLOW_ENABLED": "true",
     "GIS_AWF_PRODUCT_GATE": "true",
     "LOCAL_GEODATA_DIR": "",

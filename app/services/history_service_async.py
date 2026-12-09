@@ -7,14 +7,17 @@
   返回空（匿名用户没有列表入口，会话只能凭 session_id 直访）。
 - `get_session(session_id, user_id, owner_token)` / `delete_session(session_id, user_id)`：
   - 认证会话 user_id 已绑定：仅原用户可见
-  - 匿名会话 user_id IS NULL 且 owner_token IS NULL → grandfather 旧记录，允许
+  - 匿名会话 user_id IS NULL 且 owner_token IS NULL → #1109 fail-closed（拒绝）。
+    旧「session_id 即能力」放行路径是可枚举 IDOR；迁移 g1109 已为存量行
+    铸造随机 token，本分支覆盖未迁移残余。与
+    ``authorize_session_write``（``app/core/auth.py``）同口径。
   - 匿名会话 user_id IS NULL 且 owner_token 已设置 → 调用方必须提供匹配的
     owner_token（SEC-08），否则视为不存在
   - 否则返回 None / 静默忽略，**统一 404 风格**避免泄露存在性。
 
 SEC-08：新建的匿名会话会生成 server-issued `owner_token`（secrets.token_urlsafe(32)）。
 前端必须在后续请求的 `X-Session-Token` 头里回传该 token 才能访问该会话。
-认证会话与历史匿名会话（token 为 NULL）不受影响。
+认证会话不受影响；legacy NULL/NULL 匿名行一律拒绝（#1109）。
 """
 import json
 import logging

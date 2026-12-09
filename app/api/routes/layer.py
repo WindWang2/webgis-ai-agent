@@ -1090,8 +1090,12 @@ async def _require_owned_session_qtoken(
         # expired capability grants nothing, but does not invalidate a caller's
         # independently supplied live user/session credential.
     user_id = _user.get("user_id") if isinstance(_user, dict) else None
+    from app.core.owner_token_query import coalesce_owner_token
+    effective_token = coalesce_owner_token(
+        header_token=owner_token, query_token=token,
+    )
     return await verify_session_owner(
-        db, session_id=session_id, user_id=user_id, owner_token=owner_token or token
+        db, session_id=session_id, user_id=user_id, owner_token=effective_token
     )
 
 

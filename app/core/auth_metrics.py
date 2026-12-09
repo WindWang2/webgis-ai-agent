@@ -51,9 +51,30 @@ def inc_jwt_legacy_accepted() -> None:
         logger.debug("auth_jwt_legacy_accepted_total inc failed", exc_info=True)
 
 
+
+# #2388 M1：raster/terrain 仍经 ``?token=`` query 呈交 owner_token 的次数。
+# 运维观察曲线归零后再置 OWNER_TOKEN_QUERY_REJECT=true。
+AUTH_OWNER_TOKEN_QUERY_ACCEPTED = Counter(
+    "auth_owner_token_query_accepted_total",
+    "Total number of raster/terrain requests that accepted a plaintext "
+    "owner_token via ?token= query (deprecated). Track to zero before "
+    "enabling OWNER_TOKEN_QUERY_REJECT.",
+)
+
+
+def inc_owner_token_query_accepted() -> None:
+    """Record one accepted ?token= query (fire-and-forget)."""
+    try:
+        AUTH_OWNER_TOKEN_QUERY_ACCEPTED.inc()
+    except Exception:  # noqa: BLE001
+        logger.debug("auth_owner_token_query_accepted_total inc failed", exc_info=True)
+
+
 __all__ = [
     "AUTH_JWT_VALIDATION_ERRORS",
     "inc_jwt_validation_error",
     "AUTH_JWT_LEGACY_ACCEPTED",
     "inc_jwt_legacy_accepted",
+    "AUTH_OWNER_TOKEN_QUERY_ACCEPTED",
+    "inc_owner_token_query_accepted",
 ]
