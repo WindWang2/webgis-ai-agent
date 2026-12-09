@@ -1,0 +1,397 @@
+"""工作流包（Workflow Bundle）导入 / 导出（ADR-0336 WP8，additive）。
+
+``export_bundle`` / ``import_bundle``：项目内工作流面（定义 + 模板 +
+调度 + Webhook 钩子元数据）的可迁移 JSON 包（``workflow_bundle.v1``）。
+
+**红线（诚实性契约）**：
+- Webhook 的 token/secret **只存 sha256 摘要，摘要即凭证**（webhooks.py
+  验签用存储摘要作 HMAC 密钥）——摘要不导出；导入侧经既有
+  ``create_hook`` 重建全新凭证并在响应中一次性返回明文（与创建语义同）；
+- 调度的运行时状态（next_run_at / last_run_at / last_run_id）不导出；
+  导入侧按导入时刻重算首次到期时刻；
+- 冲突策略三选一（``skip`` / ``rename`` / ``overwrite``），冲突键 =
+  目标项目内同名工作流；overwrite 原位改写（保留 id 与既有调度/钩子）；
+- 往返一致性：graph_fingerprint = ``compute_graph_fingerprint(graph_spec)``
+  （canonical-JSON sha256）——导出→导入→重算逐字节相等（测试钉扎）。
+
+形状/语义先例参照 ``project_exchange`` 的有界投影与冲突语义（不复用其
+ZIP 管线）；本模块不改 ``reuse.py`` / ``fingerprints.py`` 语义（只读调用
+既有指纹函数）。
+"""
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.project import (
+    Workflow,
+    WorkflowSchedule,
+    WorkflowWebhookHook,
+)
+from app.services.project_service import ProjectService
+from app.services.provenance.fingerprint import compute_graph_fingerprint
+from app.services.workflow_runtime.schedules import (
+    ScheduleError,
+    compute_next_run,
+    parse_schedule,
+)
+from app.services.workflow_runtime.templates import WORKFLOW_TEMPLATE_SENTINEL, is_template
+from app.services.workflow_runtime.webhooks import create_hook
+
+logger = logging.getLogger(__name__)
+
+BUNDLE_SPEC_VERSION = "workflow_bundle.v1"
+_CONFLICT_POLICIES = ("skip", "rename", "overwrite")
+_MAX_BUNDLE_WORKFLOWS = 64
+_MAX_NAME = 255
+
+
+class PortableError(Exception):
+    """typed 包错误（路由映射：PROJECT_NOT_WRITABLE/WORKFLOW_NOT_FOUND→404，
+    其余→422）。"""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+        self.detail = detail
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+# ── 导出 ────────────────────────────────────────────────────────────────
+
+
+def export_bundle(
+    db: Session,
+    project_id: str,
+    *,
+    workflow_ids: Optional[Iterable[str]] = None,
+    include_templates: bool = True,
+    include_schedules: bool = True,
+    include_webhooks: bool = True,
+    user_id: Optional[str] = None,
+    org_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """导出工作流包（读守卫；幂等纯投影，无副作用）。
+
+    ``workflow_ids`` 为 None = 全部非模板工作流；模板行（哨兵）按
+    ``include_templates`` 随包。调度/钩子按导出的工作流集合过滤。
+    """
+    if not ProjectService.get_project_with_auth(db, project_id, user_id, org_id):
+        raise PortableError("PROJECT_NOT_WRITABLE", "Project not found")
+
+    stmt = select(Workflow).where(Workflow.project_id == project_id)
+    ids = [str(i) for i in workflow_ids] if workflow_ids is not None else None
+    if ids:
+        stmt = stmt.where(Workflow.id.in_(ids))
+    rows = list(db.execute(stmt).scalars().all())
+    if ids:
+        found = {r.id for r in rows}
+        missing = [i for i in ids if i not in found]
+        if missing:
+            raise PortableError(
+                "WORKFLOW_NOT_FOUND", f"workflow not in project: {', '.join(missing[:4])}")
+
+    exported_rows = [r for r in rows if not is_template(r)]
+    template_rows = [r for r in rows if is_template(r)] if include_templates else []
+    if len(exported_rows) + len(template_rows) > _MAX_BUNDLE_WORKFLOWS:
+        raise PortableError(
+            "BUNDLE_TOO_LARGE",
+            f"导出对象超过 {_MAX_BUNDLE_WORKFLOWS} 上限（请用 workflow_ids 选择）")
+
+    keyed: List[Tuple[str, Workflow, bool]] = []
+    for index, row in enumerate(exported_rows, start=1):
+        keyed.append((f"wf-{index}", row, False))
+    for index, row in enumerate(template_rows, start=1):
+        keyed.append((f"tpl-{index}", row, True))
+
+    workflows: List[Dict[str, Any]] = []
+    key_by_id: Dict[str, str] = {}
+    for key, row, template in keyed:
+        key_by_id[row.id] = key
+        workflows.append({
+            "key": key,
+            "name": row.name,
+            "description": row.description or "",
+            "graph_spec": row.graph_spec,
+            "inputs_schema": row.inputs_schema,
+            "is_template": template,
+            "graph_fingerprint": compute_graph_fingerprint(row.graph_spec),
+        })
+
+    exported_ids = set(key_by_id)
+    schedules: List[Dict[str, Any]] = []
+    if include_schedules:
+        sched_rows = list(db.execute(
+            select(WorkflowSchedule).where(
+                WorkflowSchedule.project_id == project_id,
+                WorkflowSchedule.workflow_id.in_(exported_ids),
+            )
+        ).scalars().all())
+        for row in sched_rows:
+            schedules.append({
+                "workflow_key": key_by_id[row.workflow_id],
+                "kind": row.kind,
+                "expr": row.expr,
+                "timezone": row.timezone,
+                "misfire": row.misfire,
+                "inputs": dict(row.inputs_json or {}),
+                "enabled": bool(row.enabled),
+            })
+
+    webhooks: List[Dict[str, Any]] = []
+    if include_webhooks:
+        hook_rows = list(db.execute(
+            select(WorkflowWebhookHook).where(
+                WorkflowWebhookHook.project_id == project_id,
+                WorkflowWebhookHook.workflow_id.in_(exported_ids),
+            )
+        ).scalars().all())
+        for row in hook_rows:
+            # 红线：token/secret 摘要不导出（摘要即凭证）——只带算法与开关。
+            webhooks.append({
+                "workflow_key": key_by_id[row.workflow_id],
+                "algo": row.algo,
+                "enabled": bool(row.enabled),
+            })
+
+    return {
+        "spec_version": BUNDLE_SPEC_VERSION,
+        "exported_at": _utcnow().isoformat(timespec="seconds"),
+        "source_project_id": project_id,
+        "workflows": workflows,
+        "schedules": schedules,
+        "webhooks": webhooks,
+    }
+
+
+# ── 导入 ────────────────────────────────────────────────────────────────
+
+
+def _validate_bundle(bundle: Any) -> Dict[str, Any]:
+    if not isinstance(bundle, dict):
+        raise PortableError("BUNDLE_INVALID", "bundle 必须是对象")
+    version = bundle.get("spec_version")
+    if version != BUNDLE_SPEC_VERSION:
+        raise PortableError(
+            "BUNDLE_VERSION", f"spec_version {version!r} ≠ {BUNDLE_SPEC_VERSION}")
+    workflows = bundle.get("workflows")
+    if not isinstance(workflows, list) or not workflows:
+        raise PortableError("BUNDLE_INVALID", "workflows 必须是非空数组")
+    if len(workflows) > _MAX_BUNDLE_WORKFLOWS:
+        raise PortableError("BUNDLE_TOO_LARGE", f"workflows 超过 {_MAX_BUNDLE_WORKFLOWS} 上限")
+    seen_keys: set = set()
+    for entry in workflows:
+        if not isinstance(entry, dict):
+            raise PortableError("BUNDLE_INVALID", "workflows 元素必须是对象")
+        key = entry.get("key")
+        name = entry.get("name")
+        if not isinstance(key, str) or not key:
+            raise PortableError("BUNDLE_INVALID", "workflow key 缺失")
+        if key in seen_keys:
+            raise PortableError("BUNDLE_INVALID", f"workflow key 重复: {key}")
+        seen_keys.add(key)
+        if not isinstance(name, str) or not name.strip() or len(name) > _MAX_NAME:
+            raise PortableError("BUNDLE_INVALID", f"workflow {key} 的 name 非法")
+        if entry.get("graph_spec") is not None and not isinstance(entry["graph_spec"], dict):
+            raise PortableError("BUNDLE_INVALID", f"workflow {key} 的 graph_spec 必须是对象或 null")
+    for section in ("schedules", "webhooks"):
+        entries = bundle.get(section, [])
+        if not isinstance(entries, list):
+            raise PortableError("BUNDLE_INVALID", f"{section} 必须是数组")
+        for entry in entries:
+            if not isinstance(entry, dict) or entry.get("workflow_key") not in seen_keys:
+                raise PortableError(
+                    "BUNDLE_INVALID", f"{section} 引用了未导出的 workflow key")
+    return bundle
+
+
+def _find_existing(db: Session, project_id: str, name: str) -> Optional[Workflow]:
+    return db.execute(
+        select(Workflow).where(
+            Workflow.project_id == project_id, Workflow.name == name
+        ).order_by(Workflow.created_at.asc())
+    ).scalars().first()
+
+
+def _renamed_free(db: Session, project_id: str, base: str) -> str:
+    candidate = f"{base} (imported)"
+    suffix = 2
+    while _find_existing(db, project_id, candidate) is not None:
+        candidate = f"{base} (imported {suffix})"
+        suffix += 1
+        if suffix > 64:
+            raise PortableError("BUNDLE_INVALID", f"rename 槽位耗尽: {base}")
+    return candidate
+
+
+def import_bundle(
+    db: Session,
+    project_id: str,
+    bundle: Any,
+    *,
+    conflict_policy: str = "skip",
+    user_id: Optional[str] = None,
+    org_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """导入工作流包（写守卫；三冲突策略；调度/钩子按导入侧重建）。"""
+    if conflict_policy not in _CONFLICT_POLICIES:
+        raise PortableError(
+            "CONFLICT_POLICY_INVALID",
+            f"conflict_policy 必须是 {'/'.join(_CONFLICT_POLICIES)}")
+    if not ProjectService.get_project_for_write(db, project_id, user_id, org_id):
+        raise PortableError("PROJECT_NOT_WRITABLE", "Project not found")
+    _validate_bundle(bundle)
+
+    imported: List[Dict[str, Any]] = []
+    id_by_key: Dict[str, str] = {}
+    fingerprint_checks: List[Dict[str, Any]] = []
+
+    for entry in bundle["workflows"]:
+        key = entry["key"]
+        name = str(entry["name"]).strip()
+        existing = _find_existing(db, project_id, name)
+        action = "created"
+        if existing is not None:
+            if conflict_policy == "skip":
+                imported.append({
+                    "key": key, "id": existing.id, "name": name,
+                    "action": "skipped",
+                    "existing_id": existing.id,
+                })
+                # skip：不回填 id_by_key —— 该定义的调度/钩子段一并跳过
+                # （不把包内调度附着到可能语义不同的既有行上）。
+                continue
+            if conflict_policy == "rename":
+                name = _renamed_free(db, project_id, name)
+                existing = None
+                action = "renamed"
+            else:  # overwrite：原位改写，保留 id 与既有调度/钩子
+                existing.graph_spec = entry.get("graph_spec")
+                existing.inputs_schema = entry.get("inputs_schema")
+                existing.description = entry.get("description") or ""
+                existing.updated_at = _utcnow()
+                imported.append({
+                    "key": key, "id": existing.id, "name": name,
+                    "action": "overwritten", "existing_id": existing.id,
+                })
+                id_by_key[key] = existing.id
+                fingerprint_checks.append(_fingerprint_check(key, entry, existing.graph_spec))
+                continue
+        row = Workflow(
+            id=f"wf_{uuid.uuid4().hex[:20]}",
+            project_id=project_id,
+            name=name,
+            description=entry.get("description") or "",
+            version=1,
+            graph_spec=entry.get("graph_spec"),
+            inputs_schema=entry.get("inputs_schema"),
+            created_from_session=(
+                WORKFLOW_TEMPLATE_SENTINEL if entry.get("is_template") else None),
+            created_at=_utcnow(),
+            updated_at=_utcnow(),
+        )
+        db.add(row)
+        db.flush()  # 取 id（调度/钩子段引用）
+        imported.append({"key": key, "id": row.id, "name": name, "action": action})
+        id_by_key[key] = row.id
+        fingerprint_checks.append(_fingerprint_check(key, entry, row.graph_spec))
+
+    # 调度段：表达式经 parse_schedule 校验（非法披露不静默）；运行时状态
+    # 按导入时刻重算（next_run_at；last_run_* 不迁移）。
+    schedules_created: List[Dict[str, Any]] = []
+    schedules_skipped: List[Dict[str, Any]] = []
+    now = _utcnow()
+    for entry in bundle.get("schedules") or []:
+        key = entry["workflow_key"]
+        target_id = id_by_key.get(key)
+        if not target_id:
+            schedules_skipped.append({
+                "key": key, "reason": "目标工作流被 skip 策略跳过且不存在"})
+            continue
+        try:
+            norm_kind, norm_expr, tz = parse_schedule(
+                str(entry.get("kind")), str(entry.get("expr")),
+                str(entry.get("timezone") or "UTC"))
+        except ScheduleError as exc:
+            schedules_skipped.append({"key": key, "reason": exc.detail or exc.code})
+            continue
+        misfire = entry.get("misfire")
+        if misfire not in ("skip", "run_once"):
+            schedules_skipped.append({"key": key, "reason": f"misfire 非法: {misfire!r}"})
+            continue
+        db.add(WorkflowSchedule(
+            id=f"wsched_{uuid.uuid4().hex[:16]}",
+            project_id=project_id,
+            workflow_id=target_id,
+            kind=norm_kind,
+            expr=norm_expr,
+            timezone=tz.key,
+            misfire=misfire,
+            inputs_json=dict(entry.get("inputs") or {}),
+            enabled=bool(entry.get("enabled", True)),
+            next_run_at=compute_next_run(norm_kind, norm_expr, tz.key, now),
+            created_by=user_id,
+            created_at=now,
+        ))
+        schedules_created.append({"key": key, "workflow_id": target_id})
+
+    # 钩子段：经既有 create_hook 重建全新凭证（明文一次性随响应返回）。
+    hooks_created: List[Dict[str, Any]] = []
+    credentials: List[Dict[str, Any]] = []
+    for entry in bundle.get("webhooks") or []:
+        key = entry["workflow_key"]
+        target_id = id_by_key.get(key)
+        if not target_id:
+            continue
+        try:
+            _, token, secret = create_hook(
+                db, project_id, target_id, user_id=user_id, org_id=org_id)
+        except Exception as exc:  # noqa: BLE001 — 单钩子失败披露不阻断
+            schedules_skipped.append({"key": f"hook:{key}", "reason": str(exc)[:120]})
+            continue
+        hooks_created.append({"key": key, "workflow_id": target_id})
+        credentials.append({"key": key, "token": token, "secret": secret})
+
+    db.commit()
+    return {
+        "spec_version": BUNDLE_SPEC_VERSION,
+        "conflict_policy": conflict_policy,
+        "imported": imported,
+        "schedules": {
+            "created": schedules_created,
+            "skipped": schedules_skipped,
+        },
+        "webhooks": {
+            "created": hooks_created,
+            # 明文凭证只出现在本次响应（创建语义同款）；分发明文走安全通道。
+            "credentials": credentials,
+        },
+        "fingerprints": fingerprint_checks,
+    }
+
+
+def _fingerprint_check(key: str, entry: Dict[str, Any], graph_spec: Any) -> Dict[str, Any]:
+    exported = entry.get("graph_fingerprint")
+    recomputed = compute_graph_fingerprint(graph_spec)
+    return {
+        "key": key,
+        "exported": exported,
+        "imported": recomputed,
+        "match": (exported == recomputed) if exported else None,
+    }
+
+
+__all__ = [
+    "BUNDLE_SPEC_VERSION",
+    "PortableError",
+    "export_bundle",
+    "import_bundle",
+]

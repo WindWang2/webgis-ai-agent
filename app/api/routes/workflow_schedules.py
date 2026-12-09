@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -228,6 +229,60 @@ def list_schedule_runs(
     return ScheduleRunListResponse(
         items=[ScheduleRunView.model_validate(r) for r in items],
         total=total, limit=min(max(limit, 1), 100), offset=max(offset, 0),
+    )
+
+
+class SchedulePreviewItem(BaseModel):
+    """单次预演时刻：slot = naive UTC ISO；local = 调度时区本地 ISO（含偏移）。"""
+
+    slot: str
+    local: str
+
+
+class SchedulePreviewResponse(BaseModel):
+    """调度日历预览（ADR-0336 WP7）：下次 N 次运行 + 结构化人话字段。
+
+    ``describe`` 由前端按 locale 组装文案（后端不出句子）；cron 五字段
+    为排序值集合 + ``*_all`` 全域布尔，interval 为 ``seconds``。
+    """
+
+    schedule_id: str
+    kind: str
+    expr: str
+    timezone: str
+    count: int
+    items: list[SchedulePreviewItem] = Field(default_factory=list)
+    describe: dict[str, object] = Field(default_factory=dict)
+
+
+@router.get("/{workflow_id}/schedules/{schedule_id}/preview", response_model=SchedulePreviewResponse)
+def preview_schedule(
+    project_id: str,
+    workflow_id: str,
+    schedule_id: str,
+    n: int = 5,
+    db: Session = Depends(get_db),
+    user: dict[str, object] = Depends(get_current_user),
+) -> SchedulePreviewResponse:
+    """调度日历预览（ADR-0336 WP7；纯读面，不推进 next_run_at）。
+
+    ``n`` 钳 1..20（``PREVIEW_MAX_N``）；时区感知（逐点
+    ``compute_next_run``，与 tick 同一计算面）；表达式/时区非法 422
+    （typed ScheduleError 词表）。
+    """
+    row = _require_schedule(db, project_id, workflow_id, schedule_id, user, for_write=False)
+    try:
+        preview = SCHED.preview_next(row, n)
+    except SCHED.ScheduleError as exc:
+        raise _http_schedule_error(exc) from exc
+    return SchedulePreviewResponse(
+        schedule_id=row.id,
+        kind=preview["kind"],
+        expr=preview["expr"],
+        timezone=preview["timezone"],
+        count=preview["count"],
+        items=[SchedulePreviewItem(**i) for i in preview["items"]],
+        describe=preview["describe"],
     )
 
 
