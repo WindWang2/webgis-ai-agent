@@ -97,8 +97,10 @@ own 目录收敛口径。本波补齐「可复用、可对比、可报告、可�
    槽位探测）；`overwrite`（原位改写定义，保留 id / version / 既有调度
    与钩子）。调度导入经 `parse_schedule` 校验（非法披露进 `skipped` 不
    静默）、`next_run_at` 按导入时刻重算；钩子导入 = 既有 `create_hook`
-   重建全新凭证（明文一次性随导入响应返回，与创建语义同）。往返一致：
-   导出→导入→canonical 指纹逐字节相等（测试钉扎）。端点
+   重建全新凭证（明文一次性随导入响应返回，与创建语义同）。事务性 =
+   **逐项尽力**（工作流/调度段一次 commit；钩子段经 create_hook 逐个
+   落库——其自带 commit 与创建端点同语义），失败项在回执逐条披露，不做
+   静默半包。往返一致：导出→导入→canonical 指纹逐字节相等（测试钉扎）。端点
    `GET /projects/{p}/workflows/export?ids=`、`POST …/workflows/import`。
    形状/冲突语义参照 `project_exchange` 的有界投影先例（不复用其 ZIP
    管线）；不改 `reuse.py` / `fingerprints.py` 语义（只读调用既有指纹

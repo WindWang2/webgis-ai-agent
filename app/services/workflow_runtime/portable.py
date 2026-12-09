@@ -13,6 +13,10 @@
   目标项目内同名工作流；overwrite 原位改写（保留 id 与既有调度/钩子）；
 - 往返一致性：graph_fingerprint = ``compute_graph_fingerprint(graph_spec)``
   （canonical-JSON sha256）——导出→导入→重算逐字节相等（测试钉扎）。
+- 事务性（诚实披露，非伪原子）：工作流/调度段共用一次 commit；钩子段经
+  既有 ``create_hook`` 逐个落库（其自带 commit，与创建端点同语义）——
+  导入为**逐项尽力**语义，任何失败项在回执 ``schedules.skipped`` /
+  ``imported[].action`` 中逐条披露，不做静默半包。
 
 形状/语义先例参照 ``project_exchange`` 的有界投影与冲突语义（不复用其
 ZIP 管线）；本模块不改 ``reuse.py`` / ``fingerprints.py`` 语义（只读调用

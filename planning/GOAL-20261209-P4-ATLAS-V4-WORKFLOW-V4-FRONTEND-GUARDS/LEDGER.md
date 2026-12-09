@@ -15,3 +15,5 @@
 | 10 | WP9 a11y 全路由：smoke.axe.ts 路由表派生（enumerateAppRoutes + ROUTE_FIXTURES）+ 派生守卫用例（未纳管即红）+ color-contrast 显式清零门 + 基线元数据更新 | `pnpm run test:a11y` **5 passed**（守卫+4 路由；全部 critical/serious=0、color-contrast=0、deep-tabs=4；路由清单 /、/geoai、/story、/p/[code]→夹具 a11ysmoke01） | 通过 | WP10 i18n |
 | 11 | WP10 i18n：RunCompareView 动态键→静态映射表；DYNAMIC_QUOTA 删行 + 55 文件逐条理由；own 三目录清零专用用例 | vitest key-completeness **12 passed**（含 own 目录清零断言） | 通过 | WP11 旅程 |
 | 12 | WP11 旅程：j69（模板→草稿→对比→QA 报告→索引图点击）/j70（失败→UI from_node 续跑→日历→导出包）+ registry 末尾 2 行 | Playwright journeys **j69 passed (8.0s) / j70 passed (7.3s)**（修复：j69 缺制图 tab 切换 + aria-disabled 格不可点击断言改属性；j70 补 run 列表入口 + ConfirmAction 250ms 间隔 + back 导航） | 通过 | 契约快照 + WP12 文档 |
+| 13 | WP12 文档：ADR-0336 + docs/user-guide/{atlas-workbench-v4,workflow-runtime-v4}.md + UBIQUITOUS_LANGUAGE 8 词 + CONTEXT.md Workflow v4 段 | 文件落盘（Status: 已实现）；词表/CONTEXT 锚定既有格式 | 通过 | 契约快照 |
+| 14 | 契约：API_SNAPSHOT_UPDATE=1 刷 OpenAPI（+1496 行）+ API_CONTRACT_FIELDS_UPDATE=1 刷字段契约（+68）；endpoint-scope-matrix 10 新行（auth_user 漂移 4 行按测试修正） | 契约测试 **20 passed** + matrix **15 passed** | 通过 | 全量验收 |
