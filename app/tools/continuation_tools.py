@@ -73,7 +73,10 @@ def register_continuation_tools(registry: ToolRegistry) -> None:
         memory_class="light",
         scale_class="small",
         tags=("续作", "恢复", "检查点", "再验证", "continuation"),
-        output_semantic_type="text",
+        # 结构化状态 dict（status/position/plan typed 视图），与族 face 一致
+        # （bind_mission/revalidate 均 json）；原 "text" 为误标（capability_
+        # binding_governance suspected_misdeclaration）。
+        output_semantic_type="json",
         result_size_policy="inline_small",
         failure_modes=("invalid_args", "checkpoint_absent", "store_unavailable"),
     )

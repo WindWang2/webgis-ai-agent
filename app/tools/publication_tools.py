@@ -74,7 +74,10 @@ def register_publication_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         scale_class="small",
-        output_semantic_type="stats",
+        # 检视/计划/校验均为结构化报告面（族 face 含 report：compile_maplibre
+        # /runtime_validate 同型）；原 "stats" 为误标（capability_binding_
+        # governance suspected_misdeclaration）。
+        output_semantic_type="report",
         result_size_policy="inline_small",
         tags=("发布", "分享", "可授权", "只读地图", "publication"),
         failure_modes=("missing_data", "invalid_args"),
@@ -127,7 +130,7 @@ def register_publication_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         scale_class="small",
-        output_semantic_type="stats",
+        output_semantic_type="report",  # 发布计划建议面（族 face 含 report）
         result_size_policy="inline_small",
         tags=("发布", "计划", "白名单", "许可", "alt text"),
         failure_modes=("invalid_args", "missing_data"),
@@ -313,7 +316,7 @@ def register_publication_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         scale_class="small",
-        output_semantic_type="stats",
+        output_semantic_type="report",  # 发布校验/QA 报告面（族 face 含 report）
         result_size_policy="inline_small",
         tags=("发布", "校验", "QA", "publication"),
         failure_modes=("invalid_args", "missing_data"),
