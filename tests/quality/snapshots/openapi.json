@@ -27091,6 +27091,132 @@
     "title": "PolicyUpsertRequest",
     "type": "object"
    },
+   "PortableSessionExportResponse": {
+    "additionalProperties": true,
+    "description": "``GET /chat/sessions/{id}/export`` 的 portable bundle（脱敏 + 有界）。",
+    "properties": {
+     "bundle_fingerprint": {
+      "default": "",
+      "title": "Bundle Fingerprint",
+      "type": "string"
+     },
+     "continuation_checkpoint": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Continuation Checkpoint"
+     },
+     "decision_log_summary": {
+      "additionalProperties": true,
+      "title": "Decision Log Summary",
+      "type": "object"
+     },
+     "exported_at": {
+      "default": "",
+      "title": "Exported At",
+      "type": "string"
+     },
+     "format": {
+      "default": "webgis.portable_session",
+      "title": "Format",
+      "type": "string"
+     },
+     "source_session_id": {
+      "default": "",
+      "title": "Source Session Id",
+      "type": "string"
+     },
+     "usage_summary": {
+      "additionalProperties": true,
+      "title": "Usage Summary",
+      "type": "object"
+     },
+     "version": {
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "title": "PortableSessionExportResponse",
+    "type": "object"
+   },
+   "PortableSessionImportRequest": {
+    "additionalProperties": false,
+    "description": "``POST /chat/sessions/import`` 请求体（冲突策略封闭词表）。",
+    "properties": {
+     "bundle": {
+      "additionalProperties": true,
+      "description": "export_session 产出的 portable bundle",
+      "title": "Bundle",
+      "type": "object"
+     },
+     "conflict_policy": {
+      "default": "rename",
+      "description": "skip | rename | overwrite",
+      "title": "Conflict Policy",
+      "type": "string"
+     }
+    },
+    "required": [
+     "bundle"
+    ],
+    "title": "PortableSessionImportRequest",
+    "type": "object"
+   },
+   "PortableSessionImportResponse": {
+    "additionalProperties": true,
+    "description": "导入结果（typed：imported / skipped / 校验错误由端点层 422/413 承载）。",
+    "properties": {
+     "bundle_fingerprint": {
+      "default": "",
+      "title": "Bundle Fingerprint",
+      "type": "string"
+     },
+     "checkpoint_imported": {
+      "default": false,
+      "title": "Checkpoint Imported",
+      "type": "boolean"
+     },
+     "conflict_policy": {
+      "default": "",
+      "title": "Conflict Policy",
+      "type": "string"
+     },
+     "identity_preserved": {
+      "default": false,
+      "title": "Identity Preserved",
+      "type": "boolean"
+     },
+     "imported": {
+      "default": false,
+      "title": "Imported",
+      "type": "boolean"
+     },
+     "session_id": {
+      "default": "",
+      "title": "Session Id",
+      "type": "string"
+     },
+     "skipped": {
+      "default": false,
+      "title": "Skipped",
+      "type": "boolean"
+     },
+     "source_session_id": {
+      "default": "",
+      "title": "Source Session Id",
+      "type": "string"
+     }
+    },
+    "title": "PortableSessionImportResponse",
+    "type": "object"
+   },
    "PredictionCompareBody": {
     "properties": {
      "ref_a": {
@@ -52060,6 +52186,72 @@
     ]
    }
   },
+  "/api/v1/chat/sessions/import": {
+   "post": {
+    "description": "会话导入（ADR-0337 WP4）：校验（format/version/schema）→ 冲突策略\n（skip/rename/overwrite）→ checkpoint 写入 + 新会话归属当前 caller。\n体积超限 413；校验失败 typed 422；overwrite 越权 404（存在性不泄漏）。",
+    "operationId": "import_session_endpoint_api_v1_chat_sessions_import_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PortableSessionImportRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PortableSessionImportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Import Session Endpoint",
+    "tags": [
+     "AI对话",
+     "对话"
+    ]
+   }
+  },
   "/api/v1/chat/sessions/{session_id}": {
    "delete": {
     "description": "清除会话（内存 + DB）— 受所有权检查保护（A2 + SEC-08）。",
@@ -53773,6 +53965,71 @@
     "tags": [
      "AI对话",
      "AI对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/export": {
+   "get": {
+    "description": "会话导出（ADR-0337 WP4）：portable bundle（checkpoint + 用量摘要 +\n决策摘要；脱敏 token / 内网地址 / 用户标识）。守卫沿用会话归属。",
+    "operationId": "export_session_endpoint_api_v1_chat_sessions__session_id__export_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PortableSessionExportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Export Session Endpoint",
+    "tags": [
+     "AI对话",
+     "对话"
     ]
    }
   },
@@ -61324,7 +61581,7 @@
   },
   "/api/v1/chat/sessions/{session_id}/runtime": {
    "get": {
-    "description": "运行质量聚合投影（WP4，只读）：既有权威的有界投影，非第二事实源。\n\n- turns：账本最近 turn（含 WP3 attempt 链列）；\n- provider_health：进程内路由健康表快照的白名单投影（进程级运营元数据，\n  无用户内容；UI/API 双入口共用）；\n- vendor_session_stats：vendor 视角 usage 汇总对账块 —— RPC 不可达时\n  ``{\"available\": false, \"reason\": ...}`` 如实降级（不伪造空值）；\n- vendor_diagnostics：vendor stderr 诊断的 typed 投影（进程级配置诊断，\n  与 provider_health 同类；原始 stderr 行不出进程）—— 桥缺席/环不可读\n  时同样 ``available=false + reason``。",
+    "description": "运行质量聚合投影（WP4，只读）：既有权威的有界投影，非第二事实源。\n\n- turns：账本最近 turn（含 WP3 attempt 链列）；\n- provider_health：进程内路由健康表快照的白名单投影（进程级运营元数据，\n  无用户内容；UI/API 双入口共用）；\n- vendor_session_stats：vendor 视角 usage 汇总对账块 —— RPC 不可达时\n  ``{\"available\": false, \"reason\": ...}`` 如实降级（不伪造空值）；\n- vendor_diagnostics：vendor stderr 诊断的 typed 投影（进程级配置诊断，\n  与 provider_health 同类；原始 stderr 行不出进程）—— 桥缺席/环不可读\n  时同样 ``available=false + reason``。\n\nADR-0337 WP3：``?restore=1&source=<session_id>`` —— fork/tree 恢复的\nHTTP 产品入口：source 经生产授权谓词（``verify_session_owner``，与\n``require_owned_session`` 同源）校验归属（越权/缺席统一 404，不泄漏\n存在性），恢复结果为 ``continuation.restore`` **加性键**（typed 四态\n``resumed / requires_replan / absent / blocked``；恢复只读——不写\ntarget 检查点，alias 不继承）。``source`` 缺席 → ``restore=blocked +\nsource_context_missing``（typed 披露，不伪造恢复）。",
     "operationId": "get_session_runtime_api_v1_chat_sessions__session_id__runtime_get",
     "parameters": [
      {
@@ -61344,6 +61601,27 @@
        "default": false,
        "title": "Revalidate",
        "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "restore",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Restore",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "source",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 255,
+       "title": "Source",
+       "type": "string"
       }
      },
      {

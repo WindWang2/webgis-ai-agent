@@ -69,7 +69,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_coordop_describe_source(
         source: Annotated[
-            Dict[str, Any], WithJsonSchema({"type": "object", "ref_cursor": True})],
+            Dict[str, Any], WithJsonSchema({"type": ["object"], "ref_cursor": True})],
         session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not session_id:
@@ -141,7 +141,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_coordop_list_operations(
         source: Annotated[
-            Dict[str, Any], WithJsonSchema({"type": "object", "ref_cursor": True})],
+            Dict[str, Any], WithJsonSchema({"type": ["object"], "ref_cursor": True})],
         target_crs: str,
         aoi: OptDictArg = None,
         session_id: Optional[str] = None,
@@ -184,7 +184,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
     )
     async def webgis_coordop_plan_upsert(
         plan: Annotated[
-            Dict[str, Any], WithJsonSchema({"type": "object", "ref_cursor": True})],
+            Dict[str, Any], WithJsonSchema({"type": ["object"], "ref_cursor": True})],
         plan_id: Optional[str] = None,
         expected_revision: Optional[int] = None,
         session_id: Optional[str] = None,

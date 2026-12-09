@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Compass, RefreshCw } from 'lucide-react';
+import { Compass, History, RefreshCw } from 'lucide-react';
 import { apiFetch } from '@/lib/api/transport';
 import { useT } from '@/lib/i18n/useT';
 
@@ -15,6 +15,13 @@ import { useT } from '@/lib/i18n/useT';
  * **计划不是执行**：继续工作由用户下一轮对话推进；本面板没有任何
  * 会触发副作用的操作（写操作仍走 dispatch 既有 CAS/权限/幂等链）。
  *
+ * ADR-0337 WP3 —— 「从检查点恢复」：宿主恢复入口的第三面（工具动作 /
+ * runtime `?restore=1&source=` / 本按钮）。`restoreSourceSessionId` 由
+ * 宿主在知道 fork 来源时传入（面板绝不自己发明 source）；点击走
+ * `?restore=1&source=` 让**服务器**做只读恢复核验并返回 typed 四态
+ * （resumed / requires_replan / absent / blocked），面板只如实呈现
+ * 服务端结果——restore 不落任何恢复态（alias 不继承，首次 settle 重建）。
+ *
  * 诚实约定（与后端口径一致）：检查点缺席 / 存储不可用 / 拉取失败 →
  * 整卡隐藏；技术 id（checkpoint/fingerprint/ref/job）只进 title 诊断
  * 属性；provider 窗口未知 → 明示 unknown，不编造数字。
@@ -25,6 +32,15 @@ export interface ContinuationTaskPosition {
   pending?: Array<{ step_id?: string; goal?: string; status?: string; reason?: string }>;
   needs_revalidation?: Array<{ ref?: string; verdict?: string }>;
   unrecoverable?: Array<{ authority?: string; reason?: string }>;
+}
+
+/** ADR-0337 WP3：恢复核验的 typed 四态结果（服务端 `continuation.restore`）。 */
+export interface ContinuationRestoreResult {
+  restore?: 'resumed' | 'requires_replan' | 'absent' | 'blocked';
+  reason_code?: string;
+  source_session_id?: string;
+  checkpoint_id?: string;
+  alias_inherited?: boolean;
 }
 
 export interface ContinuationView {
@@ -54,35 +70,47 @@ export interface ContinuationView {
     user_lock_verdict?: { lost_layers?: string[]; retained_layers?: string[] };
   };
   plan?: Record<string, unknown>;
+  restore?: ContinuationRestoreResult;
 }
 
 interface Props {
   sessionId?: string | null;
   /** SEC-08：匿名会话经 X-Session-Token 回传所有权 token。 */
   ownerToken?: string | null;
+  /** ADR-0337 WP3：fork 来源会话 id（宿主知道来源时传入；缺省无恢复入口）。 */
+  restoreSourceSessionId?: string | null;
 }
 
 function fetchContinuation(
   sessionId: string,
   ownerToken: string | null | undefined,
   revalidate: boolean,
+  restoreSource?: string | null,
 ): Promise<ContinuationView | null> {
-  const qs = revalidate ? '?revalidate=1' : '';
+  const qs = restoreSource
+    ? `?${revalidate ? 'revalidate=1&' : ''}restore=1&source=${encodeURIComponent(restoreSource)}`
+    : revalidate
+      ? '?revalidate=1'
+      : '';
   return apiFetch<{ continuation?: ContinuationView }>(
     `/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/runtime${qs}`,
     { ownerToken },
   ).then((data) => data?.continuation ?? null);
 }
 
-export function ContinuationPanel({ sessionId, ownerToken }: Props) {
+export function ContinuationPanel({ sessionId, ownerToken, restoreSourceSessionId }: Props) {
   const t = useT();
   const [view, setView] = useState<ContinuationView | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [revalidating, setRevalidating] = useState(false);
+  const [revalidatingRestore, setRevalidatingRestore] = useState(false);
   const [revalidation, setRevalidation] = useState<
     ContinuationView['revalidation'] | null
   >(null);
   const [plan, setPlan] = useState<ContinuationView['plan'] | null>(null);
+  const [restoreResult, setRestoreResult] = useState<
+    ContinuationRestoreResult | null
+  >(null);
 
   useEffect(() => {
     if (!sessionId) {
@@ -123,6 +151,25 @@ export function ContinuationPanel({ sessionId, ownerToken }: Props) {
       setRevalidating(false);
     }
   }, [sessionId, ownerToken, revalidating]);
+
+  const restore = useCallback(async () => {
+    if (!sessionId || !restoreSourceSessionId || revalidatingRestore) return;
+    setRevalidatingRestore(true);
+    try {
+      const data = await fetchContinuation(
+        sessionId, ownerToken, false, restoreSourceSessionId,
+      );
+      if (data) {
+        setView(data);
+        setRestoreResult(data.restore ?? null);
+        setExpanded(true);
+      }
+    } catch {
+      // 降级：保留既有视图，不弹错误阻断聊天面。
+    } finally {
+      setRevalidatingRestore(false);
+    }
+  }, [sessionId, restoreSourceSessionId, ownerToken, revalidatingRestore]);
 
   // 诚实缺席：检查点不存在 / 存储不可用 / 拉取失败 → 整卡隐藏。
   if (!sessionId || !view || view.available !== true) return null;
@@ -170,9 +217,27 @@ export function ContinuationPanel({ sessionId, ownerToken }: Props) {
             {t('chat.continuation.needsAttention')}
           </span>
         )}
+        {restoreSourceSessionId && (
+          <button
+            type="button"
+            className="ml-auto flex items-center gap-1 text-meta text-ink-muted underline-offset-2 hover:underline disabled:opacity-50"
+            onClick={restore}
+            disabled={revalidatingRestore}
+            aria-label={t('chat.continuation.restoreAria')}
+            data-testid="continuation-restore"
+          >
+            <History
+              className={`h-3 w-3 ${revalidatingRestore ? 'animate-spin' : ''}`}
+              aria-hidden
+            />
+            {revalidatingRestore
+              ? t('chat.continuation.restoring')
+              : t('chat.continuation.restore')}
+          </button>
+        )}
         <button
           type="button"
-          className="ml-auto flex items-center gap-1 text-meta text-ink-muted underline-offset-2 hover:underline disabled:opacity-50"
+          className={`${restoreSourceSessionId ? '' : 'ml-auto '}flex items-center gap-1 text-meta text-ink-muted underline-offset-2 hover:underline disabled:opacity-50`}
           onClick={revalidate}
           disabled={revalidating}
           aria-label={t('chat.continuation.revalidateAria')}
@@ -255,6 +320,23 @@ export function ContinuationPanel({ sessionId, ownerToken }: Props) {
               })}
               {' · '}
               {t('chat.continuation.planNotExecution')}
+            </p>
+          )}
+          {restoreResult && (
+            <p
+              className="text-meta text-ink-muted"
+              role="status"
+              data-testid="continuation-restore-result"
+            >
+              {restoreResult.restore === 'resumed'
+                ? t('chat.continuation.restoreResumed')
+                : restoreResult.restore === 'requires_replan'
+                  ? t('chat.continuation.restoreRequiresReplan')
+                  : restoreResult.restore === 'absent'
+                    ? t('chat.continuation.restoreAbsent')
+                    : t('chat.continuation.restoreBlocked', {
+                        reason: restoreResult.reason_code ?? 'unknown',
+                      })}
             </p>
           )}
         </div>

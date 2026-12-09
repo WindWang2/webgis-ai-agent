@@ -69,7 +69,7 @@ def register_project_tools(registry: ToolRegistry) -> None:
                         "properties": {
                             "step_id": {"type": "string"},
                             "tool_name": {"type": "string"},
-                            "args_template": {"type": "object"},
+                            "args_template": {"type": ["object"]},
                             "dependencies": {"type": "array", "items": {"type": "string"}},
                         },
                         "required": ["step_id", "tool_name"],
@@ -242,7 +242,7 @@ def register_project_tools(registry: ToolRegistry) -> None:
             "properties": {
                 "project_id": {"type": "string", "description": "Target Project ID"},
                 "workflow_id": {"type": "string", "description": "Target Workflow ID"},
-                "input_bindings": {"type": "object", "description": "Overridden inputs or parameters"},
+                "input_bindings": {"type": ["object"], "description": "Overridden inputs or parameters"},
                 "start_from_step": {"type": "string", "description": "Optional root step to run from"},
                 "from_run_id": {
                     "type": "string",
@@ -349,7 +349,7 @@ def register_project_tools(registry: ToolRegistry) -> None:
         parameters={
             "type": "object",
             "properties": {
-                "geojson": {"type": "object", "description": "GeoJSON FeatureCollection data"},
+                "geojson": {"type": ["object"], "description": "GeoJSON FeatureCollection data"},
                 "dataset_id": {"type": "string", "description": "Dataset identifier"},
                 "crs": {"type": "string", "description": "Coordinate reference system"},
             },
@@ -397,7 +397,7 @@ def register_project_tools(registry: ToolRegistry) -> None:
         parameters={
             "type": "object",
             "properties": {
-                "geojson": {"type": "object", "description": "GeoJSON FeatureCollection data"},
+                "geojson": {"type": ["object"], "description": "GeoJSON FeatureCollection data"},
                 "operations": {
                     "type": "array",
                     "items": {"type": "string"},

@@ -719,3 +719,76 @@ catalog 两形态 → vendor `appendUsage` 按引用存储 usage → 序列化�
 （True/None）→ 台账 `cost_entries` provider/estimated 分桶 +
 `cost_total_micro_usd` 精确累计。**未携带时维持目录价 estimated，绝不
 写假值**（M29：$0 仅在 provider 报价时为「确认为零」）。
+
+## 19. 恢复产品入口 / 会话可携带包 / 精度实测 / 资格清零（ADR-0337，pin 不变 v1.8.0）
+
+> 本节为 ADR-0337 的收尾记录（上游零 diff，gitlink `867444aa6` 不动）；
+> §16–§18 语义在其基础上精化，冲突处以本节为准。
+
+### 19.1 optout 清零（§18 资格面收尾）
+
+根位 `DictArg` 与深层 `PlanStep.args` 与 ADR-0308 §18 同款单元素 type 数组
+投影（§6.1.1 语义全等、vendor 对象闸字面量全等不命中 → 透传）——52 工具 /
+60 裸节点全翻，17 处编辑；`strict_upload_eligible 585 → 637/672 (0.948)`，
+`optout_transform_unsafe=0`，`strict_ratio=637/672 (94.8%)` 不降，
+`constrained_sampling_ratio=637/637 (100.0%)`。锚点测试守卫意图改合成裸
+schema 直钉门逻辑（活体面「含裸节点」前提被合法清零推翻）；root 位纯单元素
+数组为新 wire 形态，与 37 个既有 eligible 先例同风险类（ADR-0328 单次去
+strict 回落兜底）。
+
+### 19.2 回落信号精度实测（§18.1 观测面收尾）
+
+`fallback_signal_corpus.py`：五类真实上游 400 文本形态（strict /
+json_schema / tool_schema / context_length / other）各 3 例，经宿主单源分类
+器 `classify_status_failure` 混淆矩阵，`precision = 命中数 / 400 总数`
+（实测 15/15 = 1.0）。pi_doctor surface 域：线上台账非空 →
+`sample_source=live` 优先；空（doctor 独立进程恒空）→ chaos 实测填充 +
+`sample_source=chaos` 显式披露——不与线上样本混装、不产假值。词表对齐非同
+源（§18.1 review P2-2 口径不变）。
+
+### 19.3 fork/tree 恢复产品入口（§18.2 接缝的产品化）
+
+ADR-0335 的服务层接缝由三入口消费（`host_fork_unwired` residual 清偿，
+`HOST_FORK_ENTRIES` 单一事实源，`restore_seam=supported`）：
+
+- **工具动作**：`webgis_continuation_inspect` `action="restore"` +
+  `source_session_id`——工具层以 target 已证归属为身份过生产授权谓词
+  （`AsyncHistoryService.get_session_meta`/`_authorize`），越权/缺席统一
+  typed `cross_owner_restore_refused`（与 404 同方向，不泄漏存在性）；
+- **runtime**：`GET /chat/sessions/{id}/runtime?restore=1&source=`——source
+  经 `verify_session_owner`（统一 404），结果为 `continuation.restore`
+  加性键（Dict 零漂移）；
+- **面板**：`ContinuationPanel` `restoreSourceSessionId` prop +
+  「从检查点恢复」按钮 + typed 四态文案（resumed / requires_replan /
+  absent / blocked；宿主不知道 fork 来源时无此入口——面板不发明 source）。
+
+恢复仍是**只读披露**（load + revalidate；不写 target 检查点、
+`alias_inherited=false`）；vendor tree 能力仍由 `--no-session` 探针判定
+（事实披露，不伪造）。
+
+### 19.4 portable session 会话包（新增面）
+
+`app/services/chat/portable_session.py`：`export_session`（checkpoint
+payload 原样携带 + 用量聚合白名单投影 + 决策日志尾窗 ≤16 + 版本号；
+出包净化确定性幂等：用户标识零携带 / 秘密键 `[REDACTED]` / 内网地址
+`<intranet>` / 绝对路径 `<path>`；`bundle_fingerprint` = checkpoint 去挥发
+键 `content_fingerprint`）与 `import_session`（format/version/schema 三闸
+→ 422；冲突策略 skip / rename〔新 id `portable-<uuid12>` + 立即落 caller
+Conversation 行，杜绝「首个发言者认领」窗口〕/ overwrite〔越权 404，只覆
+写检查点 alias〕）。端点 `GET /chat/sessions/{id}/export`（scope
+session:read）+ `POST /chat/sessions/import`（scope session:write；2 MiB
+闸 → 413）。导入的检查点是 as-of-export 投影（identity 保留），revalidate
+按 target 世界状态裁决（漂移 → `requires_replan`）——**不是状态迁移**。
+往返：export → import → 再 export 指纹逐字节一致；doctor continuation 域
+`export_import_check=ok/mismatch`。
+
+### 19.5 totalFromProvider 三态（§18.3 收尾）
+
+vendor `appendUsage`（session-manager.ts L1283）**无形状校验、按引用存储**
+——畸形标志 wire 级可达宿主。宿主双通道（entry_appended /
+`build_usage_fact_block`；message_end / `extract_usage_fact`）严判
+`isinstance(..., bool)`：`true` → provider 桶（精确成本）；显式 `false` =
+vendor 明示目录价；缺席 / 非布尔（如 `"true"` 字符串）→ None → estimated
+桶（绝不把非布尔真值当供应商报价）。`cost_source` 词表不变（provider /
+estimated / mixed / unknown）。F4 fixture 闸三形态（携带 / 未携带 / 畸形）
+wire 端到端实证。

@@ -35,11 +35,11 @@
       "chat": "Chat",
       "delivery": "Data delivery",
       "georef": "Georeferencing",
-      "brief": "Brief"
-    ,
+      "brief": "Brief",
       "atlas": "Atlas",
       "temporal": "Temporal animation",
-      "batch": "Batch analysis"},
+      "batch": "Batch analysis"
+    },
     "status": {
       "ready": "Ready",
       "pending": "Generating",
@@ -545,7 +545,14 @@
     "mapVerdict": "Map state re-validation: {verdict}",
     "locksLost": "{n} user lock(s) lost",
     "planSummary": "Plan: resumable {resume} · needs replan {replan}",
-    "planNotExecution": "Plan is advisory — continue in the conversation"
+    "planNotExecution": "Plan is advisory — continue in the conversation",
+    "restore": "Restore from checkpoint",
+    "restoring": "Verifying restore…",
+    "restoreAria": "Restore from the source session's continuation checkpoint (read-only server check)",
+    "restoreResumed": "Restore verified: checkpoint matches current world state; resume via the plan",
+    "restoreRequiresReplan": "Replan required: world state drifted from the checkpoint (see revalidation)",
+    "restoreAbsent": "The source session has no continuation checkpoint",
+    "restoreBlocked": "Restore unavailable: {reason}"
   },
   "sources": {
     "label": "Session materials",

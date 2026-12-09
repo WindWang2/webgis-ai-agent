@@ -157,9 +157,9 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
                     "type": "string",
                     "description": "Session ref/alias of the dataset to profile",
                 },
-                "geojson": {"type": "object", "description": "Inline GeoJSON (fallback when no ref)"},
+                "geojson": {"type": ["object"], "description": "Inline GeoJSON (fallback when no ref)"},
                 "user_roles": {
-                    "type": "object",
+                    "type": ["object"],
                     "description": "field → role overrides declared by the user (highest confidence)",
                 },
             },
@@ -226,7 +226,7 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
                     "description": "Optional dataset ref to ground the pattern check in real fields",
                 },
                 "semantic_profile": {
-                    "type": "object",
+                    "type": ["object"],
                     "description": "Precomputed semantic profile (from profile_dataset_semantics)",
                 },
             },
@@ -302,7 +302,7 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
                     "description": "Optional explicit recipe override (default: semantic routing)",
                 },
                 "profile": {
-                    "type": "object",
+                    "type": ["object"],
                     "description": "Optional dataset profile facts (featureCount/geometryTypes/fields/crs) to ground qualification",
                 },
             },
@@ -520,13 +520,13 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
                     "type": "string",
                     "description": "Session ref/alias of the dataset",
                 },
-                "geojson": {"type": "object", "description": "Inline GeoJSON (fallback when no ref)"},
+                "geojson": {"type": ["object"], "description": "Inline GeoJSON (fallback when no ref)"},
                 "semantic_profile": {
-                    "type": "object",
+                    "type": ["object"],
                     "description": "Precomputed semantic profile (from profile_dataset_semantics)",
                 },
                 "aliases": {
-                    "type": "object",
+                    "type": ["object"],
                     "description": "Optional bounded alias→field map from project knowledge",
                 },
             },
@@ -620,7 +620,7 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
                     "description": "Analysis kind for semantic preflight (e.g. 'density')",
                 },
                 "task_scope": {
-                    "type": "object",
+                    "type": ["object"],
                     "description": "Task scope {place?, bbox?} — enables scope-mismatch checks",
                 },
                 "include_sampling": {

@@ -261,3 +261,91 @@ describe('ContinuationPanel — 续作位置面板（GOAL-20261129-01 WP5 / P6 W
     expect(container.querySelector('[data-testid="continuation-panel"]')).toBeNull();
   });
 });
+
+// ── ADR-0337 WP3：「从检查点恢复」动作与四态结果 ────────────────────────────
+describe('ContinuationPanel — restore 动作（ADR-0337 WP3）', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+  });
+
+  function mountWithRestore(view: ContinuationView | undefined, source: string | null) {
+    apiFetch.mockImplementationOnce(() =>
+      view instanceof Error ? Promise.reject(view) : Promise.resolve({ continuation: view }),
+    );
+    return render(
+      <I18nProvider>
+        <ContinuationPanel sessionId="s1" ownerToken="tok-1" restoreSourceSessionId={source} />
+      </I18nProvider>,
+    );
+  }
+
+  it('无 restoreSource 时诚实缺省：不渲染恢复入口（面板不发明 source）', async () => {
+    mountWithRestore(FULL, null);
+    await screen.findByTestId('continuation-panel');
+    expect(screen.queryByTestId('continuation-restore')).toBeNull();
+  });
+
+  it('点击恢复按钮走 ?restore=1&source= 契约并呈现 resumed 结果', async () => {
+    const { userEvent } = await import('@testing-library/user-event');
+    // 首次：水合；第二次：restore 调用
+    mountWithRestore(FULL, 'src-9');
+    await screen.findByTestId('continuation-panel');
+    const user = userEvent.setup();
+    apiFetch.mockImplementationOnce(() =>
+      Promise.resolve({
+        continuation: { ...FULL, restore: { restore: 'resumed', source_session_id: 'src-9' } },
+      }),
+    );
+    await user.click(screen.getByTestId('continuation-restore'));
+    await waitFor(() => {
+      expect(screen.getByTestId('continuation-restore-result')).toHaveTextContent(
+        /恢复核验通过/,
+      );
+    });
+    // URL 契约：restore=1 + source 编码携带（同一 runtime 端点）。
+    const restoreCall = apiFetch.mock.calls.find(
+      ([path]) => typeof path === 'string' && path.includes('restore=1'),
+    );
+    expect(restoreCall?.[0]).toBe(
+      '/api/v1/chat/sessions/s1/runtime?restore=1&source=src-9',
+    );
+    expect(restoreCall?.[1]).toMatchObject({ ownerToken: 'tok-1' });
+  });
+
+  it('四态结果文案：requires_replan / absent / blocked（含 reason）', async () => {
+    const { userEvent } = await import('@testing-library/user-event');
+    mountWithRestore(FULL, 'src-9');
+    await screen.findByTestId('continuation-panel');
+    const user = userEvent.setup();
+    apiFetch.mockImplementationOnce(() =>
+      Promise.resolve({
+        continuation: { ...FULL, restore: { restore: 'requires_replan' } },
+      }),
+    );
+    await user.click(screen.getByTestId('continuation-restore'));
+    expect(await screen.findByTestId('continuation-restore-result')).toHaveTextContent(
+      /需重新规划/,
+    );
+    apiFetch.mockImplementationOnce(() =>
+      Promise.resolve({
+        continuation: { ...FULL, restore: { restore: 'absent' } },
+      }),
+    );
+    await user.click(screen.getByTestId('continuation-restore'));
+    expect(await screen.findByTestId('continuation-restore-result')).toHaveTextContent(
+      /来源会话没有续作检查点/,
+    );
+    apiFetch.mockImplementationOnce(() =>
+      Promise.resolve({
+        continuation: {
+          ...FULL,
+          restore: { restore: 'blocked', reason_code: 'cross_owner_restore_refused' },
+        },
+      }),
+    );
+    await user.click(screen.getByTestId('continuation-restore'));
+    expect(await screen.findByTestId('continuation-restore-result')).toHaveTextContent(
+      /恢复不可用：cross_owner_restore_refused/,
+    );
+  });
+});

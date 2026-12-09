@@ -294,6 +294,11 @@ export default function extension(pi) {
         usage: { input: 7, output: 3, cacheRead: 0, cacheWrite: 0, totalTokens: 10,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.002 } },
         note: "catalog" });
+      pi.appendUsage({ kind: "probe_malformed", provider: "webgis", model: "stub-model",
+        usage: { input: 4, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 5,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.007,
+                  totalFromProvider: "true" } },
+        note: "malformed" });
       done = true;
       console.error("[append-probe] appended ok");
     } catch (e) {
@@ -378,19 +383,26 @@ def test_provider_fixture_appendusage_totalfromprovider(tmp_path):
         fact = build_usage_fact_block(event)
         assert fact is not None, event
         facts[str(fact.get("kind"))] = fact
-    assert set(facts) == {"probe_billed", "probe_catalog"}, facts.keys()
+    assert set(facts) == {"probe_billed", "probe_catalog", "probe_malformed"}, facts.keys()
     billed = facts["probe_billed"]
     catalog = facts["probe_catalog"]
+    malformed = facts["probe_malformed"]
     # 携带 totalFromProvider=true → 精确成本（provider 桶）。
     assert billed["cost_from_provider"] is True, billed
     assert billed["cost_total"] == 0.001
     # 未携带（fixture 之二在同一探针内）→ 目录价 estimated（None = 非供应商报价）。
     assert catalog["cost_from_provider"] is None, catalog
     assert catalog["cost_total"] == 0.002
-    # 台账合流：provider 1 + estimated 1，金额精确累计（1000 + 2000 micro-USD）。
+    # 畸形（fixture 之三：字符串 "true"）→ vendor appendUsage 按引用存储原样
+    # 保留（无形状校验），宿主严判 isinstance(bool) → None → estimated（绝不
+    # 把非布尔真值当供应商报价）。
+    assert malformed["cost_from_provider"] is None, malformed
+    assert malformed["cost_total"] == 0.007
+    # 台账合流：provider 1 + estimated 2，金额精确累计（1000 + 2000 + 7000 micro-USD）。
     ledger = ledger_for_session("fixture-append-probe")
     assert ledger.observe(billed) == "usage_recorded"
     assert ledger.observe(catalog) == "usage_recorded"
+    assert ledger.observe(malformed) == "usage_recorded"
     snap = ledger.snapshot()
-    assert snap["cost_entries"] == {"provider": 1, "estimated": 1, "unknown": 0}
-    assert snap["cost_total_micro_usd"] == 3000
+    assert snap["cost_entries"] == {"provider": 1, "estimated": 2, "unknown": 0}
+    assert snap["cost_total_micro_usd"] == 10000

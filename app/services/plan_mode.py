@@ -167,7 +167,9 @@ class PlanStep(BaseModel):
     #: 生成 ``additionalProperties: true``（上游 strict 谓词任何非 false 值都
     #: 拒绝；JSON Schema 该键缺席 = 默认允许附加属性，删除是语义 no-op ——
     #: strict_schema_types.DictArg 同款背书）。GOAL-20261206-P5 WP3（ADR-0332）。
-    args: Annotated[dict, WithJsonSchema({"type": "object"})] = Field(
+    # ADR-0337 WP1：单元素 type 数组（§6.1.1 语义全等；vendor 对象闸字面量
+    # 全等不命中 → 透传不闭合；运行时 dict + default_factory 不变）。
+    args: Annotated[dict, WithJsonSchema({"type": ["object"]})] = Field(
         default_factory=dict,
         description=(
             "传给该工具的参数字典。值里可以含 ${stepId} 或 ${stepId.path.to.field} "

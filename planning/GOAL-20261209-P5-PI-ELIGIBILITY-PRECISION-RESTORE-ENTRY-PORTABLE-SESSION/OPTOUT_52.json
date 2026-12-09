@@ -1,0 +1,166 @@
+{
+ "audit_spatial_quality": [
+  "<root>.properties.geojson"
+ ],
+ "compile_workflow_semantics": [
+  "<root>.properties.profile"
+ ],
+ "frame_product_update": [
+  "<root>.properties.patch"
+ ],
+ "geoai_prompt_artifact_inspect": [
+  "<root>.properties.artifact"
+ ],
+ "geoai_prompt_refine": [
+  "<root>.properties.run_outputs"
+ ],
+ "gis_skill_job_prepare": [
+  "<root>.properties.params"
+ ],
+ "ingest_dataset": [
+  "<root>.properties.data"
+ ],
+ "inspect_dataset_readiness": [
+  "<root>.properties.task_scope"
+ ],
+ "modelops_compare_results": [
+  "<root>.properties.manifest_a",
+  "<root>.properties.manifest_b"
+ ],
+ "modelops_inspect_provenance": [
+  "<root>.properties.manifest"
+ ],
+ "modelops_publish_layers": [
+  "<root>.properties.outputs"
+ ],
+ "preview_data_delivery": [
+  "<root>.properties.spec"
+ ],
+ "profile_dataset_semantics": [
+  "<root>.properties.geojson",
+  "<root>.properties.user_roles"
+ ],
+ "propose_plan": [
+  "<root>.properties.steps.items.properties.args"
+ ],
+ "repair_spatial_dataset": [
+  "<root>.properties.geojson"
+ ],
+ "rerun_workflow": [
+  "<root>.properties.input_bindings"
+ ],
+ "resolve_field_semantics": [
+  "<root>.properties.geojson",
+  "<root>.properties.semantic_profile",
+  "<root>.properties.aliases"
+ ],
+ "rs_cube_align": [
+  "<root>.properties.optical_descriptor",
+  "<root>.properties.sar_descriptor"
+ ],
+ "rs_cube_describe": [
+  "<root>.properties.descriptor"
+ ],
+ "rs_joint_fusion_stack": [
+  "<root>.properties.optical_features",
+  "<root>.properties.sar_features"
+ ],
+ "save_plan_as_workflow": [
+  "<root>.properties.steps.items.properties.args_template"
+ ],
+ "submit_data_delivery": [
+  "<root>.properties.spec"
+ ],
+ "suggest_analysis_patterns": [
+  "<root>.properties.semantic_profile"
+ ],
+ "webgis_bivariate_reliability_apply": [
+  "<root>.properties.plan"
+ ],
+ "webgis_bivariate_reliability_preview": [
+  "<root>.properties.plan"
+ ],
+ "webgis_comparison_configure": [
+  "<root>.properties.sync"
+ ],
+ "webgis_comparison_open": [
+  "<root>.properties.sync"
+ ],
+ "webgis_coordop_describe_source": [
+  "<root>.properties.source"
+ ],
+ "webgis_coordop_list_operations": [
+  "<root>.properties.source"
+ ],
+ "webgis_coordop_plan_upsert": [
+  "<root>.properties.plan"
+ ],
+ "webgis_data_fusion_plan_upsert": [
+  "<root>.properties.plan"
+ ],
+ "webgis_data_join_describe": [
+  "<root>.properties.source"
+ ],
+ "webgis_data_join_plan_upsert": [
+  "<root>.properties.plan"
+ ],
+ "webgis_design_spec_create": [
+  "<root>.properties.payload"
+ ],
+ "webgis_diagram_symbol_apply": [
+  "<root>.properties.block"
+ ],
+ "webgis_diagram_symbol_plan": [
+  "<root>.properties.block",
+  "<root>.properties.layout_policy"
+ ],
+ "webgis_dorling_cartogram_plan": [
+  "<root>.properties.plan"
+ ],
+ "webgis_dorling_cartogram_run": [
+  "<root>.properties.plan",
+  "<root>.properties.source_anchor"
+ ],
+ "webgis_exploration_drill": [
+  "<root>.properties.plan"
+ ],
+ "webgis_exploration_plan_preview": [
+  "<root>.properties.plan"
+ ],
+ "webgis_exploration_view_save": [
+  "<root>.properties.plan"
+ ],
+ "webgis_field_contract_draft": [
+  "<root>.properties.document"
+ ],
+ "webgis_layer_upsert": [
+  "<root>.properties.layer"
+ ],
+ "webgis_map_design_recommend": [
+  "<root>.properties.facts"
+ ],
+ "webgis_map_series_create": [
+  "<root>.properties.payload"
+ ],
+ "webgis_map_series_propagation_apply": [
+  "<root>.properties.intents"
+ ],
+ "webgis_map_series_propagation_preview": [
+  "<root>.properties.intents"
+ ],
+ "webgis_raster_expression_apply": [
+  "<root>.properties.expression"
+ ],
+ "webgis_symbol_layer_apply": [
+  "<root>.properties.plan"
+ ],
+ "webgis_symbol_layer_preview": [
+  "<root>.properties.plan"
+ ],
+ "webgis_thematic_style_apply": [
+  "<root>.properties.plan"
+ ],
+ "webgis_thematic_style_preview": [
+  "<root>.properties.plan"
+ ]
+}

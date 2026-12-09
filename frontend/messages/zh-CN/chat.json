@@ -35,11 +35,11 @@
       "chat": "聊天",
       "delivery": "数据交付",
       "georef": "地理配准",
-      "brief": "简报专报"
-    ,
+      "brief": "简报专报",
       "atlas": "图册",
       "temporal": "时序动画",
-      "batch": "批量分析"},
+      "batch": "批量分析"
+    },
     "status": {
       "ready": "就绪",
       "pending": "生成中",
@@ -545,7 +545,14 @@
     "mapVerdict": "地图状态再验证：{verdict}",
     "locksLost": "{n} 个用户锁已失效",
     "planSummary": "计划：可续 {resume} · 需重规划 {replan}",
-    "planNotExecution": "计划是建议，继续工作请在对话中推进"
+    "planNotExecution": "计划是建议，继续工作请在对话中推进",
+    "restore": "从检查点恢复",
+    "restoring": "恢复核验中…",
+    "restoreAria": "从来源会话的续作检查点恢复（服务器只读核验）",
+    "restoreResumed": "恢复核验通过：检查点与当前世界状态一致，可按计划续作",
+    "restoreRequiresReplan": "需重新规划：世界状态相对检查点已漂移（详见再验证）",
+    "restoreAbsent": "来源会话没有续作检查点",
+    "restoreBlocked": "恢复不可用：{reason}"
   },
   "sources": {
     "label": "会话资料选择",

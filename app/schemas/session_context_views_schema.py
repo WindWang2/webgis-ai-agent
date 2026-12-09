@@ -254,3 +254,47 @@ class ContextReceiptResponse(BaseModel):
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
     payload: Dict[str, Any] = Field(default_factory=dict)
+
+
+# ── ADR-0337 WP4：portable session 导出 / 导入契约 ──────────────────────────
+
+
+class PortableSessionExportResponse(BaseModel):
+    """``GET /chat/sessions/{id}/export`` 的 portable bundle（脱敏 + 有界）。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    format: str = "webgis.portable_session"
+    version: int = 1
+    exported_at: str = ""
+    source_session_id: str = ""
+    bundle_fingerprint: str = ""
+    continuation_checkpoint: Optional[Dict[str, Any]] = None
+    usage_summary: Dict[str, Any] = Field(default_factory=dict)
+    decision_log_summary: Dict[str, Any] = Field(default_factory=dict)
+
+
+class PortableSessionImportRequest(BaseModel):
+    """``POST /chat/sessions/import`` 请求体（冲突策略封闭词表）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bundle: Dict[str, Any] = Field(..., description="export_session 产出的 portable bundle")
+    conflict_policy: str = Field(
+        default="rename", description="skip | rename | overwrite",
+    )
+
+
+class PortableSessionImportResponse(BaseModel):
+    """导入结果（typed：imported / skipped / 校验错误由端点层 422/413 承载）。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    imported: bool = False
+    skipped: bool = False
+    session_id: str = ""
+    conflict_policy: str = ""
+    checkpoint_imported: bool = False
+    identity_preserved: bool = False
+    source_session_id: str = ""
+    bundle_fingerprint: str = ""

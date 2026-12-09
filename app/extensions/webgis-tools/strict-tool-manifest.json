@@ -52,7 +52,7 @@
   "audit_spatial_quality": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "band_correlation_table": {
     "bucket": "typed_non_strict",
@@ -202,7 +202,7 @@
   "compile_workflow_semantics": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "compute_ndvi": {
     "bucket": "clean",
@@ -507,7 +507,7 @@
   "frame_product_update": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "g_f_j_analysis": {
     "bucket": "clean",
@@ -547,12 +547,12 @@
   "geoai_prompt_artifact_inspect": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "geoai_prompt_refine": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "geoai_run_promptable": {
     "bucket": "clean",
@@ -717,7 +717,7 @@
   "gis_skill_job_prepare": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "gis_skill_job_start": {
     "bucket": "clean",
@@ -842,7 +842,7 @@
   "ingest_dataset": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "input_tips": {
     "bucket": "clean",
@@ -862,7 +862,7 @@
   "inspect_dataset_readiness": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "inspect_edit_constraints": {
     "bucket": "clean",
@@ -1067,7 +1067,7 @@
   "modelops_compare_results": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "modelops_estimate_resources": {
     "bucket": "clean",
@@ -1087,7 +1087,7 @@
   "modelops_inspect_provenance": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "modelops_list_models": {
     "bucket": "clean",
@@ -1102,7 +1102,7 @@
   "modelops_publish_layers": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "modelops_record_metrics": {
     "bucket": "clean",
@@ -1267,7 +1267,7 @@
   "preview_data_delivery": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "profile_dataset": {
     "bucket": "clean",
@@ -1277,7 +1277,7 @@
   "profile_dataset_semantics": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "project_exchange_export": {
     "bucket": "clean",
@@ -1312,7 +1312,7 @@
   "propose_plan": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "publication_draft": {
     "bucket": "typed_non_strict",
@@ -1452,7 +1452,7 @@
   "repair_spatial_dataset": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "reproject_coordinates": {
     "bucket": "clean",
@@ -1462,7 +1462,7 @@
   "rerun_workflow": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "reset_map_view": {
     "bucket": "clean",
@@ -1472,7 +1472,7 @@
   "resolve_field_semantics": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "restore_workspace_snapshot": {
     "bucket": "clean",
@@ -1517,12 +1517,12 @@
   "rs_cube_align": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "rs_cube_describe": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "rs_cube_sample_split": {
     "bucket": "clean",
@@ -1532,7 +1532,7 @@
   "rs_joint_fusion_stack": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "rs_temporal_feature_pack": {
     "bucket": "clean",
@@ -1637,7 +1637,7 @@
   "save_plan_as_workflow": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "save_workspace_snapshot": {
     "bucket": "clean",
@@ -1797,12 +1797,12 @@
   "submit_data_delivery": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "suggest_analysis_patterns": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "support_transform_compare": {
     "bucket": "clean",
@@ -2217,7 +2217,7 @@
   "webgis_bivariate_reliability_apply": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_bivariate_reliability_inspect": {
     "bucket": "clean",
@@ -2227,7 +2227,7 @@
   "webgis_bivariate_reliability_preview": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_cartography_status": {
     "bucket": "clean",
@@ -2252,7 +2252,7 @@
   "webgis_comparison_configure": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_comparison_inspect": {
     "bucket": "clean",
@@ -2262,7 +2262,7 @@
   "webgis_comparison_open": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_compile_map_plan": {
     "bucket": "typed_non_strict",
@@ -2312,7 +2312,7 @@
   "webgis_coordop_describe_source": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_coordop_execute": {
     "bucket": "clean",
@@ -2322,7 +2322,7 @@
   "webgis_coordop_list_operations": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_coordop_lock": {
     "bucket": "clean",
@@ -2332,7 +2332,7 @@
   "webgis_coordop_plan_upsert": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_coordop_preview": {
     "bucket": "clean",
@@ -2397,7 +2397,7 @@
   "webgis_data_fusion_plan_upsert": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_data_fusion_preview": {
     "bucket": "clean",
@@ -2432,7 +2432,7 @@
   "webgis_data_join_describe": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_data_join_execute": {
     "bucket": "clean",
@@ -2447,7 +2447,7 @@
   "webgis_data_join_plan_upsert": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_data_join_preview": {
     "bucket": "clean",
@@ -2467,7 +2467,7 @@
   "webgis_design_spec_create": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_design_spec_inspect": {
     "bucket": "clean",
@@ -2492,7 +2492,7 @@
   "webgis_diagram_symbol_apply": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_diagram_symbol_inspect": {
     "bucket": "clean",
@@ -2502,7 +2502,7 @@
   "webgis_diagram_symbol_plan": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_discard_project_data_refresh": {
     "bucket": "clean",
@@ -2532,12 +2532,12 @@
   "webgis_dorling_cartogram_plan": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_dorling_cartogram_run": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_dorling_cartogram_status": {
     "bucket": "clean",
@@ -2562,7 +2562,7 @@
   "webgis_exploration_drill": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_exploration_export": {
     "bucket": "clean",
@@ -2577,7 +2577,7 @@
   "webgis_exploration_plan_preview": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_exploration_preview": {
     "bucket": "clean",
@@ -2587,7 +2587,7 @@
   "webgis_exploration_view_save": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_exploration_view_update": {
     "bucket": "clean",
@@ -2607,7 +2607,7 @@
   "webgis_field_contract_draft": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_field_contract_inspect": {
     "bucket": "clean",
@@ -2717,7 +2717,7 @@
   "webgis_layer_upsert": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_layout_set": {
     "bucket": "clean",
@@ -2757,7 +2757,7 @@
   "webgis_map_design_recommend": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_map_design_select": {
     "bucket": "clean",
@@ -2807,7 +2807,7 @@
   "webgis_map_series_create": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_map_series_inspect": {
     "bucket": "clean",
@@ -2822,12 +2822,12 @@
   "webgis_map_series_propagation_apply": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_map_series_propagation_preview": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_method_experiment_adopt": {
     "bucket": "clean",
@@ -3072,7 +3072,7 @@
   "webgis_raster_expression_apply": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_raster_expression_describe": {
     "bucket": "clean",
@@ -3227,7 +3227,7 @@
   "webgis_symbol_layer_apply": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_symbol_layer_inspect": {
     "bucket": "clean",
@@ -3237,7 +3237,7 @@
   "webgis_symbol_layer_preview": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_symbol_layer_unbind": {
     "bucket": "clean",
@@ -3277,7 +3277,7 @@
   "webgis_thematic_style_apply": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_thematic_style_inspect": {
     "bucket": "clean",
@@ -3287,7 +3287,7 @@
   "webgis_thematic_style_preview": {
     "bucket": "clean",
     "strict_clean": true,
-    "strict_upload": false
+    "strict_upload": true
   },
   "webgis_turn_context_receipt": {
     "bucket": "clean",

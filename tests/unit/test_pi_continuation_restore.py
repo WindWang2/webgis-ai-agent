@@ -20,7 +20,6 @@ import pytest
 from app.services.chat.continuation_checkpoint import (
     CHECKPOINT_ALIAS,
     CHECKPOINT_SCHEMA,
-    HOST_FORK_UNWIRED,
     RESTORE_OUTCOMES,
     TREE_RESTORE_UNSUPPORTED,
     build_continuation_checkpoint,
@@ -173,8 +172,9 @@ async def test_restore_without_checkpoint_is_honest_absent(monkeypatch):
     assert out["checkpoint_found"] is False
     assert out["vendor_tree"]["supported"] is False
     assert out["vendor_tree"]["reason_code"] == TREE_RESTORE_UNSUPPORTED
-    assert out["host_fork_entry"]["wired"] is False
-    assert out["host_fork_entry"]["residual"] == HOST_FORK_UNWIRED
+    # ADR-0337 WP3：三入口接线后 wired 翻转（entries 单一事实源披露）。
+    assert out["host_fork_entry"]["wired"] is True
+    assert len(out["host_fork_entry"]["entries"]) == 3
     assert out["restore"] in RESTORE_OUTCOMES
 
 
@@ -296,12 +296,18 @@ async def test_restore_never_raises(monkeypatch):
     assert out["reason_code"] == "restore_failed"
 
 
-def test_continuation_restore_residuals_disclose_unwired():
-    """#2390 M1: doctor/contract residual probe must stay honest (unwired)."""
+def test_continuation_restore_residuals_disclose_wired_entries():
+    """ADR-0337 WP3: residual probe must stay honest about wiring (wired).
+
+    ADR-0335 的 ``host_fork_unwired`` residual 由三入口接线清偿（工具动作 /
+    runtime ``?restore=1`` / ContinuationPanel）——快照如实披露 wired=True +
+    入口清单；vendor tree 能力仍是事实披露（探针判定，不伪造）。
+    """
     snap = continuation_restore_residuals()
     assert snap["restore_continuation_defined"] is True
-    assert snap["host_fork_entry_wired"] is False
-    assert snap["host_fork_residual"] == HOST_FORK_UNWIRED
+    assert snap["host_fork_entry_wired"] is True
+    assert snap["host_fork_residual"] is None
+    assert len(snap["host_fork_entries"]) == 3
     assert snap["vendor_tree_supported"] is False
     assert snap["vendor_tree_reason_code"] == TREE_RESTORE_UNSUPPORTED
     assert "note" in snap and snap["note"]

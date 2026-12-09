@@ -119,21 +119,25 @@ LevelsArg = Annotated[
 # 属性 —— 删除该键是语义 no-op（P5 OptBarrierListArg 注释同款背书）。
 # 对 ``Dict[str, X]``（值类型已知）删除 additionalProperties 则会从公告契约
 # 抹掉值类型 = 真「删约束」（C20 禁止）→ 这类保持 typed_non_strict。
-# ⚠️ wire 面警示（ADR-0328 review P0；ADR-0335 WP2 修订）：开放字典投影
-# 的**单值裸对象节点**（``{"type":"object"}`` 无 properties）在上游 strict
-# **变换**（vendor makeJsonSchemaNodeStrict 末尾 required=[] +
-# additionalProperties=false）下会被闭合为只接受 ``{}``。本文件 items 位
-# 已全部改写为**单元素 type 数组** ``{"type":["object"]}``（JSON Schema
-# 语义全等、vendor 对象闸字面量全等不命中 → 原样透传，127 工具由此恢复
-# strict 上送资格）；**根位** ``DictArg``/``OptDictArg`` 仍是单值裸对象
-# （52 工具 optout_transform_unsafe 残留，本波范围外）。strict 上送
-# （PI_PROVIDER_STRICT_TOOLS 缺省启用）对真实后端的 items 位 type 数组
-# 接受度与 37 个既有 eligible 先例同风险类，ADR-0328 单次去 strict 回落兜底。
+# ⚠️ wire 面警示（ADR-0328 review P0；ADR-0335 WP2 修订；ADR-0337 WP1 收尾）：
+# 开放字典投影的**单值裸对象节点**（``{"type":"object"}`` 无 properties）在上
+# 游 strict **变换**（vendor makeJsonSchemaNodeStrict 末尾 required=[] +
+# additionalProperties=false）下会被闭合为只接受 ``{}``。本文件 items 位已
+# 全部改写为**单元素 type 数组** ``{"type":["object"]}``（JSON Schema 语义
+# 全等、vendor 对象闸字面量全等不命中 → 原样透传，127 工具由此恢复 strict
+# 上送资格）；**根位** ``DictArg`` 同款投影（ADR-0337 WP1：52 工具全量翻转
+# ——50 根位 + 2 深层，模拟验证 0 新谓词违规、0 残留闭合面；optout_transform_
+# _unsafe 清零）。strict 上送（PI_PROVIDER_STRICT_TOOLS 缺省启用）对真实
+# 后端的 type 数组接受度与 37 个既有 eligible 先例同风险类，ADR-0328 单次
+# 去 strict 回落兜底。
 
 #: 单点开放对象（payload/manifest/options 型 ``Dict[str, Any]``）。
+#: ADR-0337 WP1：单值裸对象 → 单元素 type 数组（§6.1.1 语义全等；vendor
+#: 对象闸字面量全等不命中 → 透传，不闭合）；运行时 ``Dict[str, Any]`` lax
+#: 校验不变（WithJsonSchema 只重排生成 schema）。
 DictArg = Annotated[
     Dict[str, Any],
-    WithJsonSchema({"type": "object"}),
+    WithJsonSchema({"type": ["object"]}),
 ]
 
 #: 可选开放对象。

@@ -578,11 +578,52 @@ def check_surface() -> Report:
         )
 
         precision = fallback_signal_stats().get("precision")
-        facts["fallback_signal_precision"] = (
-            round(precision, 4) if precision is not None else "unavailable"
-        )
+        if precision is not None:
+            facts["fallback_signal_precision"] = round(precision, 4)
+            facts["fallback_signal_sample_source"] = "live"
     except Exception:  # noqa: BLE001 — 诊断恒可产出
-        facts["fallback_signal_precision"] = "unavailable"
+        precision = None
+    # ADR-0337 WP2：线上台账为空（doctor 独立进程恒空）→ chaos 语料实测
+    # 填充（五类 ×3 例经宿主单源分类器的混淆矩阵；sample_source=chaos 显式
+    # 披露，不与线上样本混装、不产假值——实测失败如实 unavailable）。
+    if facts.get("fallback_signal_sample_source") != "live":
+        try:
+            from app.services.chat.model_runtime.fallback_signal_corpus import (
+                measure_fallback_signal_precision,
+            )
+
+            measured = measure_fallback_signal_precision()
+            if measured.get("precision") is not None:
+                facts["fallback_signal_precision"] = round(
+                    measured["precision"], 4)
+                facts["fallback_signal_sample_source"] = "chaos"
+                facts["fallback_signal_chaos"] = {
+                    "hits": measured["hits"], "total": measured["total"],
+                    "per_category": measured["per_category"],
+                }
+                precision_note = (
+                    "fallback_signal_precision="
+                    f"{facts['fallback_signal_precision']} (chaos "
+                    f"{measured['hits']}/{measured['total']};"
+                    " sample_source=chaos)"
+                )
+            else:
+                facts.setdefault("fallback_signal_precision", "unavailable")
+                precision_note = (
+                    f"fallback_signal_precision="
+                    f"{facts.get('fallback_signal_precision', 'unavailable')}"
+                )
+        except Exception:  # noqa: BLE001 — 实测失败诚实 unavailable
+            facts.setdefault("fallback_signal_precision", "unavailable")
+            precision_note = (
+                f"fallback_signal_precision="
+                f"{facts.get('fallback_signal_precision', 'unavailable')}"
+            )
+    else:
+        precision_note = (
+            f"fallback_signal_precision={facts['fallback_signal_precision']} "
+            "(sample_source=live)"
+        )
     return Report(
         "surface", status,
         f"{len(tools)} tools; native 7/7; proxy={EXECUTE_PROXY_NAME}; "
@@ -591,7 +632,7 @@ def check_surface() -> Report:
         f"deferred={exposure_counts['deferred']}; {strict_note}; "
         f"{constrained_note}; {provider_strict_note}; "
         f"strict_fallbacks_observed={facts.get('strict_fallbacks_observed', 0)}; "
-        f"fallback_signal_precision={facts.get('fallback_signal_precision', 'unavailable')}",
+        f"{precision_note}",
         remediation,
         facts,
     )
@@ -922,14 +963,15 @@ def check_env() -> Report:
 # ── 6b. continuation restore residual (#2390 M1) ───────────────────────────
 
 def check_continuation_restore() -> Report:
-    """Disclose that restore_continuation is a service seam without a host fork entry.
+    """Restore seam + portable export/import probe（ADR-0337 WP3/WP7）.
 
-    PASS with residual facts (not FAIL): intentional unfinished product wiring.
-    WARN only if the residual probe itself is missing/drifted.
+    ADR-0337 起宿主恢复入口已接线（工具动作 / runtime ``?restore=1`` /
+    ContinuationPanel）—— ``restore_seam=supported`` 是接线事实 +
+    ``restore_continuation`` 可调用的合取；wired=True 但入口清单缺失或
+    函数缺席 → FAIL/WARN（探针漂移），wired=False（接线回退）→ WARN。
     """
     try:
         from app.services.chat.continuation_checkpoint import (
-            HOST_FORK_UNWIRED,
             continuation_restore_residuals,
             restore_continuation,
         )
@@ -940,32 +982,71 @@ def check_continuation_restore() -> Report:
             "",
         )
     snap = continuation_restore_residuals()
-    if snap.get("host_fork_entry_wired") is True:
-        return Report(
-            "continuation", WARN,
-            "host_fork_entry reports wired=true but doctor still expects residual "
-            "until a production fork route is confirmed",
-            "verify the host fork/clone caller and clear residual deliberately",
-            facts=dict(snap),
-        )
-    if snap.get("host_fork_residual") != HOST_FORK_UNWIRED:
-        return Report(
-            "continuation", WARN,
-            f"unexpected residual {snap.get('host_fork_residual')!r}",
-            "",
-            facts=dict(snap),
-        )
+    facts = dict(snap)
+    wired = snap.get("host_fork_entry_wired") is True
+    entries = snap.get("host_fork_entries")
     if not callable(restore_continuation):
+        facts["restore_seam"] = "unavailable"
         return Report(
             "continuation", FAIL,
             "restore_continuation missing",
             "restore app/services/chat/continuation_checkpoint.py",
+            facts=facts,
+        )
+    if not wired:
+        facts["restore_seam"] = "unavailable"
+        return Report(
+            "continuation", WARN,
+            "restore seam present but host entries unwired (residual="
+            f"{snap.get('host_fork_residual')!r})",
+            "wire the tool action / runtime param / panel entry",
+            facts=facts,
+        )
+    if not isinstance(entries, list) or not entries:
+        facts["restore_seam"] = "unavailable"
+        return Report(
+            "continuation", WARN,
+            "host_fork_entry reports wired=true without an entry manifest",
+            "verify HOST_FORK_ENTRIES single source in continuation_checkpoint",
+            facts=facts,
+        )
+    facts["restore_seam"] = "supported"
+    # export_import_check（WP7）：portable_session 面的活体探针 —— 模块与
+    # 双端点在场 → ok；缺席/形状漂移 → mismatch（诚实披露，不产假 ok）。
+    try:
+        from app.services.chat import portable_session
+
+        eic = portable_session.export_import_probe()
+        facts["export_import_check"] = eic.get("status", "mismatch")
+        if eic.get("status") != "ok":
+            return Report(
+                "continuation", WARN,
+                f"export/import probe mismatch: {eic.get('detail', '')}"[:200],
+                "check app/services/chat/portable_session.py + session_model_views routes",
+                facts=facts,
+            )
+    except ImportError:
+        facts["export_import_check"] = "mismatch"
+        return Report(
+            "continuation", WARN,
+            "portable_session module unavailable",
+            "restore app/services/chat/portable_session.py",
+            facts=facts,
+        )
+    except Exception as exc:  # noqa: BLE001 — 探针绝不崩 doctor
+        facts["export_import_check"] = "mismatch"
+        return Report(
+            "continuation", WARN,
+            f"export/import probe crashed: {type(exc).__name__}",
+            "",
+            facts=facts,
         )
     return Report(
         "continuation", PASS,
-        "restore_continuation seam present; host fork entry residual="
-        f"{HOST_FORK_UNWIRED} (not product-closed)",
-        facts=dict(snap),
+        "restore seam supported (entries: "
+        f"{len(entries)}); export_import_check=ok",
+        "",
+        facts=facts,
     )
 
 
