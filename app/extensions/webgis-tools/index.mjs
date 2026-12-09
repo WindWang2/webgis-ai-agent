@@ -198,8 +198,9 @@ const FALLBACK_NATIVE = [
 
 const EXECUTE_PROXY_NAME = "webgis_execute";
 
-// ADR-0288（W04）：上游内置发现入口 —— `--no-builtin-tools` 只清默认工具
-// 选择，内置扩展（tool-search/codemode）仍以 defaultActive:false +
+// ADR-0288（W04）：上游内置发现入口 —— 启动期清空上游默认工具选择的那个
+// spawn 旗标（属 pi_rpc_client 面，#1028 契约：本文件不得携带该旗标字面量）
+// 只清默认工具选择，内置扩展（tool-search/codemode）仍以 defaultActive:false +
 // exposure:"model-only" 注册（C11）。把它们并入常驻激活集后，模型可
 // tool_search 发现 deferred 长尾（C12 merge 语义，前门不丢），或经 codemode
 // 沙箱做有界只读组合（C13）。两者只能被模型直调，脚本不可触达。
@@ -830,7 +831,7 @@ export default function webgisToolsExtension(pi) {
       properties: {
         toolName: {
           type: "string",
-          description: "Name of a GIS tool that is not already registered (e.g. finalize_display). Do not pass heatmap_data or a native tool.",
+          description: "Name of a GIS tool that is not already registered (e.g., finalize_display). Do not pass heatmap_data or a native tool.",
         },
         arguments: {
           type: "object",

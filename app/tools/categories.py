@@ -215,6 +215,35 @@ _MODULE_DEFAULTS: Dict[str, str] = {
     "app.tools.mixed_map_export_tools": "export",
     # 本轮上下文装配回执（只读）
     "app.tools.turn_context_tools": "inspection",
+    # Agent 生成文件只读面（GOAL-20261130-02 WP4：列表/详情/收取资格校验，
+    # refs-only 不回传字节）
+    "app.tools.generated_files_tools": "inspection",
+    # 时变网络（GOAL-20261129-03 WP5）：可达性/路径是分析；inspect 体检
+    # 名字覆盖只读
+    "app.tools.temporal_network_tools": "analysis",
+    # 统计支撑转换（GOAL-20261128-02 WP5）：面→面面积插值分析族（与
+    # dasymetric 同构）；plan/inspect 零执行预览名字覆盖只读
+    "app.tools.support_transform_tools": "analysis",
+    # 批次生产（GOAL-20261130-05）：submit/cancel/retry_child 是批次生产
+    # 生命周期（导出成品域）；plan/status/results 只读名字覆盖
+    "app.tools.batch_production_tools": "export",
+    # 情境化多地图对比（GOAL-20261201-06 WP08）：open/configure/close 经
+    # set_comparison 前端命令通道变更活动场景；inspect 已有名字覆盖只读
+    "app.tools.map_comparison_tools": "map_mutation",
+    # 续作检视（GOAL-20261129-01 WP5）：只读三合一，计划不是执行
+    "app.tools.continuation_tools": "inspection",
+    # cube 活窗口（GOAL-20261129-05 WP5, ADR-0312）：describe/series/compare
+    # 只读；open/freeze 活动图层写入名字覆盖
+    "app.tools.cube_window_tools": "inspection",
+    # 成图验收（GOAL-20261128-03 WP5）：inspect/plan 只读；remediation_apply
+    # 修复落图名字覆盖
+    "app.tools.acceptance_tools": "inspection",
+    # 空间查询视图（GOAL-20261129-02 WP4）：定义持久化/读取是数据面；
+    # 只读预览族与物化成图名字覆盖细分
+    "app.tools.spatial_query_view_tools": "data_access",
+    # 视图历史（GOAL-20261128-04 WP2/WP3）：锚定/范围只读；restore 恢复
+    # 地图状态名字覆盖
+    "app.tools.view_history_tools": "inspection",
 }
 
 # 工具名覆盖（模块默认之外的精确归类）
@@ -420,6 +449,31 @@ _NAME_OVERRIDES: Dict[str, str] = {
     "webgis_model_builder_inspect": "inspection",
     "webgis_model_builder_validate": "inspection",
     "webgis_model_builder_list_models": "inspection",
+    # temporal_network_tools：体检/口径预览只读（accessibility/route 走模块默认 analysis）
+    "network_temporal_inspect": "inspection",
+    # support_transform_tools：零执行预览只读（compare/execute 走模块默认 analysis）
+    "support_transform_inspect": "inspection",
+    "support_transform_plan": "inspection",
+    # batch_production_tools：零写预览与有界读取只读（submit/cancel/retry_child
+    # 走模块默认 export —— 生产生命周期动作）
+    "webgis_batch_plan": "inspection",
+    "webgis_batch_status": "inspection",
+    "webgis_batch_results": "inspection",
+    # cube_window_tools：open 挂活动图层 / freeze 冻结落层 —— 活动图层写入
+    "webgis_cube_window_open": "map_mutation",
+    "webgis_cube_window_freeze": "map_mutation",
+    # acceptance_tools：修复落图（inspect/plan 走模块默认 inspection）
+    "webgis_map_remediation_apply": "map_mutation",
+    # spatial_query_view_tools：只读预览族（定义管理 save/apply/delete 走模块
+    # 默认 data_access；materialize 物化成图 → map_mutation）
+    "webgis_query_view_inspect": "inspection",
+    "webgis_query_view_views": "inspection",
+    "webgis_query_view_preview": "inspection",
+    "webgis_query_view_preview_diff": "inspection",
+    "webgis_query_view_plan": "inspection",
+    "webgis_query_view_materialize": "map_mutation",
+    # view_history_tools：restore 恢复历史地图状态（anchor/scope 走模块默认 inspection）
+    "webgis_view_restore": "map_mutation",
 }
 
 #: 分类有限集合（审计与披露依赖）
