@@ -346,6 +346,77 @@ def test_public_and_session_routes_are_not_write_gated():
     )
 
 
+def _is_admin_scope(scope: str) -> bool:
+    return scope.startswith("admin:") or scope == "geocompute:admin"
+
+
+def _admin_guards_in_dependency_tree(route) -> tuple[bool, set[str]]:
+    """(依赖树含 require_admin, 依赖树中 require_scope 声明的 scope 集)。"""
+    from app.core.auth import require_admin
+    from app.core.scopes import _iter_dependency_calls
+
+    has_require_admin = False
+    declared: set[str] = set()
+    for call in _iter_dependency_calls(route):
+        if call is require_admin:
+            has_require_admin = True
+        single = getattr(call, "__require_scope__", None)
+        # allow_anonymous_owner=True 的 require_scope 对匿名放行，不算 admin 守卫。
+        if single and not getattr(call, "__allow_anonymous_owner__", False):
+            declared.add(single)
+        declared.update(getattr(call, "__require_scopes__", None) or ())
+    return has_require_admin, declared
+
+
+def test_admin_scoped_rows_enforce_admin_in_dependency_tree():
+    """#2385：矩阵标 admin:* / geocompute:admin 的端点，运行时依赖树必须
+    真正强制 admin —— 含 ``require_admin``，或含 ``require_scope(<admin scope>)``。
+
+    声明式写 scope 中间件的 ``ENFORCED_WRITE_SCOPES`` 不含 admin 面，
+    admin 守卫全靠路由依赖自觉挂载；本断言防止「矩阵说 admin、路由只
+    ``get_current_user``」的权限模型漂移（drift-check 即此类）。
+    """
+    from app.main import app
+    from app.core.scopes import load_endpoint_scope_matrix
+
+    matrix = load_endpoint_scope_matrix()
+    routes = {}
+    for route, path in _iter_api_routes(app.routes):
+        for method in route.methods or ():
+            if method != "HEAD":
+                routes[(method, path)] = route
+
+    unenforced = []
+    checked = 0
+    for (method, path), row in sorted(matrix.items()):
+        scope = row["scope"]
+        if not _is_admin_scope(scope):
+            continue
+        route = routes.get((method, path))
+        if route is None:
+            continue  # 陈旧行由 test_matrix_has_no_stale_rows 负责
+        checked += 1
+        has_require_admin, declared = _admin_guards_in_dependency_tree(route)
+        if has_require_admin:
+            continue
+        if any(_is_admin_scope(s) for s in declared):
+            continue
+        unenforced.append((method, path, scope))
+    assert checked, "expected admin-scoped rows in matrix"
+    assert not unenforced, (
+        f"{len(unenforced)} 个矩阵 admin scope 端点的依赖树未强制 admin "
+        "(缺 require_admin / require_scope(admin))：\n"
+        + "\n".join(f"  {m} {p} ({s})" for m, p, s in unenforced[:20])
+    )
+
+
+def test_drift_check_is_admin_scope_in_matrix():
+    """#2385 回归：drift-check 保持矩阵 geocompute:admin 标注。"""
+    matrix = _matrix_rows()
+    for prefix in ("/api/v1", "/api/v2"):
+        assert matrix[("POST", f"{prefix}/geocompute/plans/drift-check")] == "geocompute:admin"
+
+
 def test_m6_admin_matrix_scopes_are_enforced():
     """#2388 M6：矩阵 admin:* / geocompute:admin 必须落在 ENFORCED_WRITE_SCOPES。
 

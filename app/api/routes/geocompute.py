@@ -5,8 +5,9 @@
 计划执行证据是**有界摘要**；节点载荷只经 ref/产物通道出平面。
 
 安全语义（SEC 评审）：
-- ``/plans/execute``、``/runs/*``、``/plans/drift-check`` 强制认证
-  （无/坏 Bearer → 401）；``/plans/validate`` 保持可选认证 —— 纯 CPU
+- ``/plans/execute``、``/runs/*`` 强制认证
+  （无/坏 Bearer → 401）；``/plans/drift-check`` 为 admin 面（矩阵
+  ``geocompute:admin``，``require_scope("geocompute:admin")``，#2385）；``/plans/validate`` 保持可选认证 —— 纯 CPU
   校验，只暴露指纹/波次等派生信息，不触达数据与目录。
 - 执行请求的 ``session_id`` 若已存在 Conversation 行，必须属于当前
   调用者（与 data_fabric 物化路由同一 ``authorize_session_write`` 判定；
@@ -37,7 +38,7 @@ from app.core.auth import (
     get_owner_token,
     require_admin,
 )
-from app.core.scopes import exempt_from_declared_write_scopes
+from app.core.scopes import exempt_from_declared_write_scopes, require_scope
 from app.services.geocompute import BudgetExceededError, GeoComputeError
 
 logger = logging.getLogger(__name__)
@@ -848,13 +849,14 @@ async def cluster_set_ledger_limits(
 @router.post("/plans/drift-check", response_model=PlanDriftCheckResponse, tags=["GeoCompute / 执行平面"])
 async def drift_check(
     body: PlanDriftCheckRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: Dict[str, Any] = Depends(require_scope("geocompute:admin")),
 ) -> PlanDriftCheckResponse:
     """对持久化计划记录做语义漂移判定（ADR-0096 D7）。
 
     body: {"stored": {...持久记录...}, "plan": {ExecutionPlanIn（可选）}}
     返回 DriftVerdict（current/stale_runtime/degraded_plan/unknown）。
-    强制认证：stored 记录可能携带计划元数据，不向匿名暴露。
+    admin 面（#2385）：需 ``geocompute:admin`` scope（矩阵同标注）——
+    未登录 401，已登录但缺该 scope → 403 ``INSUFFICIENT_SCOPE``。
     """
     from app.services.geocompute.drift import check_plan_drift
 

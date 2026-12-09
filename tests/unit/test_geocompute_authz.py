@@ -45,6 +45,9 @@ def _live_route_identities():
         for uid in ['gc-sec-user', 'gc-runner', 'gc-owner', 'gc-other', 'gc-session-user']:
             db.merge(User(id=uid, username=uid, email=f"{uid}@example.com",
                           password_hash="unused", role="editor", is_active=True, token_version=0))
+        for uid, role in [('gc-admin', 'admin'), ('gc-viewer', 'viewer')]:
+            db.merge(User(id=uid, username=uid, email=f"{uid}@example.com",
+                          password_hash="unused", role=role, is_active=True, token_version=0))
         db.commit()
 
 
@@ -283,10 +286,10 @@ class TestReuseOwnerIsolation:
 # ------------------------------------------------------ 4. REST authz/route
 
 
-def _auth(user_id="gc-sec-user") -> dict[str, str]:
+def _auth(user_id="gc-sec-user", role="editor") -> dict[str, str]:
     from app.core.auth import create_access_token
 
-    return {"Authorization": f"Bearer {create_access_token({'sub': user_id, 'role': 'editor'})}"}
+    return {"Authorization": f"Bearer {create_access_token({'sub': user_id, 'role': role})}"}
 
 
 def _plan_body():
@@ -335,9 +338,19 @@ class TestRoutesAuthz:
         resp = client.post("/api/v1/geocompute/plans/drift-check", json={"stored": None})
         assert resp.status_code == 401
         ok = client.post("/api/v1/geocompute/plans/drift-check",
-                         json={"stored": None}, headers=_auth())
+                         json={"stored": None}, headers=_auth("gc-admin", role="admin"))
         assert ok.status_code == 200
         assert ok.json()["state"] == "unknown"
+
+    @pytest.mark.parametrize("user_id,role", [("gc-viewer", "viewer"), ("gc-sec-user", "editor")])
+    def test_drift_check_requires_geocompute_admin_scope(self, user_id, role):
+        """#2385：矩阵标 geocompute:admin —— viewer/editor 登录用户 403。"""
+        for prefix in ("/api/v1", "/api/v2"):
+            resp = client.post(f"{prefix}/geocompute/plans/drift-check",
+                               json={"stored": None}, headers=_auth(user_id, role=role))
+            assert resp.status_code == 403, resp.text
+            assert "INSUFFICIENT_SCOPE" in resp.text
+            assert "geocompute:admin" in resp.text
 
     def test_foreign_session_denied(self):
         from datetime import datetime, timezone
