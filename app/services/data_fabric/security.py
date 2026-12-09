@@ -524,6 +524,37 @@ class _SafeConnectionMixin:
         raise last_error
 
 
+def make_ssrf_safe_resolver(*, allow_private: bool = False):
+    """aiohttp resolver that rejects blocked/metadata DNS answers at connect time.
+
+    Shared by ``safe_fsspec_http_client`` and ``app.core.network.create_client_session``
+    so gov / shared aiohttp paths get the same pin semantics as data_fabric
+    (issue #2387 DNS-rebinding → IMDS).
+    """
+    import aiohttp
+
+    blocked = _is_metadata_ip if allow_private else _is_blocked_ip
+
+    class SafeResolver(aiohttp.resolver.DefaultResolver):
+        async def resolve(self, host: str, port: int = 0, family: int = socket.AF_INET) -> list[dict[str, Any]]:
+            addresses = await super().resolve(host, port, family)
+            if not addresses or any(blocked(item["host"]) for item in addresses):
+                raise DataFabricSecurityError("SSRF Protection: blocked HTTP DNS result")
+            return addresses
+
+    return SafeResolver()
+
+
+def ssrf_safe_tcp_connector(*, allow_private: bool = False, **connector_kwargs: Any):
+    """TCPConnector whose resolver pins/validates every DNS answer used to connect."""
+    import aiohttp
+
+    return aiohttp.TCPConnector(
+        resolver=make_ssrf_safe_resolver(allow_private=allow_private),
+        **connector_kwargs,
+    )
+
+
 async def safe_fsspec_http_client(*, allow_private: bool = False, **kwargs: Any) -> Any:
     """fsspec HTTP sessions validate the actual DNS answers used to connect.
 
@@ -532,15 +563,7 @@ async def safe_fsspec_http_client(*, allow_private: bool = False, **kwargs: Any)
     """
     import aiohttp
 
-    class SafeResolver(aiohttp.resolver.DefaultResolver):
-        async def resolve(self, host: str, port: int = 0, family: int = socket.AF_INET) -> list[dict[str, Any]]:
-            addresses = await super().resolve(host, port, family)
-            blocked = _is_metadata_ip if allow_private else _is_blocked_ip
-            if not addresses or any(blocked(item["host"]) for item in addresses):
-                raise DataFabricSecurityError("SSRF Protection: blocked HTTP DNS result")
-            return addresses
-
-    kwargs["connector"] = aiohttp.TCPConnector(resolver=SafeResolver())
+    kwargs["connector"] = ssrf_safe_tcp_connector(allow_private=allow_private)
     return aiohttp.ClientSession(**kwargs)
 
 

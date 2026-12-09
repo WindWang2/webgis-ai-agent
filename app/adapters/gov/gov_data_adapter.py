@@ -12,6 +12,8 @@ from app.services.explorer.models import (
 )
 from app.services.explorer.quality_engine import QualityEngine
 from app.core.network import create_client_session, get_base_headers
+# create_client_session (#2387) mounts SafeResolver connect-time DNS pin —
+# pre-flight validate_url alone cannot stop rebinding to IMDS after resolve.
 
 logger = logging.getLogger(__name__)
 

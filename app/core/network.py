@@ -94,16 +94,29 @@ async def create_client_session(**kwargs) -> aiohttp.ClientSession:
     """
     创建一个预配置的 aiohttp.ClientSession。
     会自动处理 Proxy 设置（如果配置了）。
+
+    SSRF (#2387)：默认挂 SafeResolver 连接期 DNS 钉扎（与
+    ``safe_fsspec_http_client`` / ``SSRFSafeHTTPAdapter`` 同语义），杜绝
+    ``validate_url`` 预检通过后 DNS 重绑定到 IMDS。调用方传入自建
+    ``connector`` 时视为自行负责解析策略，不再覆盖。
     """
     headers = get_base_headers()
     if "headers" in kwargs:
         headers.update(kwargs.pop("headers"))
+
+    allow_private = bool(kwargs.pop("allow_private", False))
 
     # egress 守卫（ADR-0197）：allowlist 模式下每请求出网前过白名单；
     # 与调用方自带 trace_configs 合并，不覆盖。
     guard_trace = _egress_trace_config_if_active()
     if guard_trace is not None:
         kwargs["trace_configs"] = [guard_trace, *kwargs.pop("trace_configs", [])]
+
+    # 连接期 DNS 钉扎：未显式传入 connector 时强制 SafeResolver。
+    if "connector" not in kwargs:
+        from app.services.data_fabric.security import ssrf_safe_tcp_connector
+
+        kwargs["connector"] = ssrf_safe_tcp_connector(allow_private=allow_private)
 
     # 注意：aiohttp.ClientSession 不直接在构造函数中接收 proxy，
     # 但我们可以在这层封装中处理通用的握手逻辑或默认设置。
