@@ -256,7 +256,10 @@ def test_heat_matrix_svg_and_embedded_pdf_font_are_renderable():
     ]})
     assert status == "drawn" and "<rect" in svg
     resource = _deny_url_fetcher("data:font/ttf;base64," + base64.b64encode(b"font-bytes").decode())
-    assert resource["string"] == b"font-bytes"
+    # fetcher 面升级为 WeasyPrint 70 的 URLFetcherResponse（dict 返回会被
+    # assert 吞成 warning → 资源静默缺失）：断言走 file-like read() face。
+    assert resource.read() == b"font-bytes"
+    assert resource.content_type == "font/ttf"
     with pytest.raises(ValueError):
         _deny_url_fetcher("https://external.example/font.ttf")
 

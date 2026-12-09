@@ -38,7 +38,13 @@ from app.evaluation import index
 _BASELINES = Path(__file__).parent / "baselines"
 # G4 separates canonical raw UTF-8 JSON (same 30,000 cap) from the real
 # dispatch model payload (new 2,500-byte cap). No other case was changed.
-_GOLDEN_HASH_BASELINE = "a8a70a17cbbac2cac8262df014ed476e"
+# 2026-12-10 重钉（基线显式更新，测试头注契约）：6777ad508..b89447ec8 间
+# quality_corpus.py 完成 WP4-corpus 重审计（rs-cube-joint-analysis 的
+# resolved 族纠正为 {analysis_artifact,list,stats}；od-flow/od-matrix 按
+# ADR-0092 D7「网络成本矩阵不是流量前置」收窄为 geojson_fc，od polygon
+# 降档随之取消）—— 语料内容演进，conformance / gis-form 两族 version_hash
+# 与 golden 哈希随之刷新；漂移源逐条带出处，非实现回归。
+_GOLDEN_HASH_BASELINE = "055fe56c041013353ceab6e3040adf28"
 
 #: 注册目标态：每个语料模块 + golden 语料都应受 manifest 管理。
 #: 当前 index._ensure_builtin_registrations 只登记 18 条（缺
