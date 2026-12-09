@@ -17,9 +17,16 @@ from app.core.scopes import (
 def test_viewer_is_not_granted_enforced_write_scopes():
     viewer = scopes_for_role("viewer")
     editor = scopes_for_role("editor")
+    admin = scopes_for_role("admin")
+    # #2388 M6：admin:write / geocompute:admin 仅 admin 角色持有。
+    admin_only = frozenset({"admin:write", "geocompute:admin"})
     for scope in ENFORCED_WRITE_SCOPES:
         assert scope not in viewer
-        assert scope in editor
+        if scope in admin_only:
+            assert scope not in editor
+            assert scope in admin
+        else:
+            assert scope in editor
 
 
 def test_viewer_keeps_session_and_read_scopes():
@@ -38,6 +45,11 @@ def test_viewer_keeps_session_and_read_scopes():
 def test_f18_mission_workflow_jobs_write_scopes_are_runtime_enforced():
     """F-18 回归钉：中央强制集必须覆盖三类控制面写 scope。"""
     assert {"jobs:write", "mission:write", "workflow:write"} <= ENFORCED_WRITE_SCOPES
+
+
+def test_m6_admin_scopes_are_runtime_enforced():
+    """#2388 M6：admin 面纳入中间件强制集，防矩阵/路由漂移。"""
+    assert {"admin:write", "geocompute:admin"} <= ENFORCED_WRITE_SCOPES
 
 
 def test_anonymous_principal_detection_normalizes_id_aliases():

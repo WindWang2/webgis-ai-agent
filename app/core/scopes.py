@@ -14,8 +14,9 @@
 require_scope 与 require_admin 的关系：require_admin 仍是 admin 面
 的权威守卫（role 实时读 DB）；require_scope 是细粒度声明层。矩阵中
 ``ENFORCED_WRITE_SCOPES``（projects/gis/lakehouse/jobs/mission/workflow/
-extensions 的写 scope + geocompute:submit）在应用启动时由声明式中间件强制，
-viewer 不能再调这些写接口。二者可在同一端点叠加。
+extensions 的写 scope + geocompute:submit，以及 #2388 起的 admin:write /
+geocompute:admin）在应用启动时由声明式中间件强制，viewer 不能再调这些写
+接口。二者可在同一端点叠加。
 """
 from __future__ import annotations
 
@@ -120,6 +121,9 @@ def has_scope(user: Optional[dict], scope: str) -> bool:
 #: 发现的 jobs/mission/workflow/extensions 写面。session:read/write 不在此列，
 #: 避免误伤观众的合法会话面；auth:write 覆盖登录/注册等必须公开的凭证面，
 #: 也不按普通资源写权限强制。
+#: #2388 M6：admin:write / geocompute:admin 纳入中间件兜底 —— 矩阵标了
+#: admin 面但路由漏挂 require_admin/require_scope 时，viewer/editor 仍被拦
+#: （仅 admin 角色默认持有这两词）。路由仍应显式挂 require_admin 作权威守卫。
 ENFORCED_WRITE_SCOPES: frozenset[str] = frozenset({
     "projects:write",
     "gis:write",
@@ -129,6 +133,8 @@ ENFORCED_WRITE_SCOPES: frozenset[str] = frozenset({
     "mission:write",
     "workflow:write",
     "extensions:write",
+    "admin:write",
+    "geocompute:admin",
 })
 
 _EXEMPT_ATTR = "__declared_write_scope_exempt__"

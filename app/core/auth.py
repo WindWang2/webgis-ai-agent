@@ -462,7 +462,8 @@ async def _load_live_user_state(user_id: str) -> tuple[str, Optional[tuple]]:
 async def _live_identity(user_id: str, payload: dict) -> Optional[dict]:
     """复核实时状态；返回 DB role/org，缺席或查询失败时拒绝认证。
 
-    ver 不符 / 停用抛 HTTPException（调用方 optional 变体自行降级匿名）。
+    ver 不符 / 停用抛 HTTPException（optional 在
+    OPTIONAL_AUTH_REJECT_INVALID_BEARER=false 时仍可降级匿名）。
     """
     kind, state = await _load_live_user_state(str(user_id))
     if kind == "error":
@@ -550,8 +551,11 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
 async def get_current_user_optional(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
     """获取当前用户 - 可选认证 (用于公开接口)。
 
-    security F-07：带 token 时复核 DB 实时状态（被撤销/停用 → 匿名）；
-    DB 不可用时降级为匿名。强一致路径用 `get_current_user_optional_with_version`。
+    security F-07 / #2388 M3：带 Bearer 时复核 DB 实时状态。
+    ``OPTIONAL_AUTH_REJECT_INVALID_BEARER``（默认 True）时，曾出示 Bearer
+    但校验失败 → 401/403/503（与 with_version 强一致，不再软降级匿名）。
+    无 Bearer → 匿名哨兵。强一致写路径仍优先
+    ``get_current_user_optional_with_version``。
     """
     if auth_bypass_enabled():
         # bypass 身份而非匿名哨兵：会话归属/所有权守卫与受保护端点一致，
@@ -565,6 +569,8 @@ async def get_current_user_optional(credentials: HTTPAuthorizationCredentials = 
         return {"user_id": "anonymous", "role": "anonymous",
                 "scopes": ANON_SCOPES}
 
+    reject_invalid = bool(settings.OPTIONAL_AUTH_REJECT_INVALID_BEARER)
+
     if credentials is None:
         return _anon()
 
@@ -572,21 +578,41 @@ async def get_current_user_optional(credentials: HTTPAuthorizationCredentials = 
     payload = verify_token(token)
 
     if payload is None:
+        if reject_invalid:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid authentication credentials",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         return _anon()
 
     user_id = payload.get("sub")
     if not user_id:
+        if reject_invalid:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token payload",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         return _anon()
 
     # 拒绝 refresh token 被当 access 用 (新 token)
     tok_type = payload.get("type")
     if tok_type is not None and tok_type != TOKEN_TYPE_ACCESS:
+        if reject_invalid:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Wrong token type; use an access token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         return _anon()
 
     try:
         _check_legacy_token(payload, token)
         live = await _live_identity(user_id, payload)
     except HTTPException:
+        if reject_invalid:
+            raise
         return _anon()
 
     role = (live or {}).get("role") or payload.get("role") or "viewer"

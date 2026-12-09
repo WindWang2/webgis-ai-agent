@@ -415,3 +415,28 @@ def test_drift_check_is_admin_scope_in_matrix():
     matrix = _matrix_rows()
     for prefix in ("/api/v1", "/api/v2"):
         assert matrix[("POST", f"{prefix}/geocompute/plans/drift-check")] == "geocompute:admin"
+
+
+def test_m6_admin_matrix_scopes_are_enforced():
+    """#2388 M6：矩阵 admin:* / geocompute:admin 必须落在 ENFORCED_WRITE_SCOPES。
+
+    中间件兜底：即使路由漏挂 require_admin / require_scope，viewer/editor
+    仍会被拦。auth_admin=Y ⇒ admin scope 的既有断言仍保留。
+    """
+    from app.core.scopes import ENFORCED_WRITE_SCOPES
+
+    # 只钉写面：admin:read 是只读诊断面，不进 ENFORCED_WRITE_SCOPES。
+    expected = {"admin:write", "geocompute:admin"}
+    with MATRIX.open(newline="", encoding="utf-8") as f:
+        adminish = {
+            r["scope"]
+            for r in __import__("csv").DictReader(f)
+            if r["scope"] in expected
+        }
+    assert adminish == expected, f"矩阵缺少 admin 写 scope 行: {expected - adminish}"
+    missing = sorted(expected - ENFORCED_WRITE_SCOPES)
+    assert not missing, (
+        "矩阵 admin 面 scope 未纳入 ENFORCED_WRITE_SCOPES 中间件兜底: "
+        + ", ".join(missing)
+    )
+

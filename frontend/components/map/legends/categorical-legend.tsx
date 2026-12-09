@@ -3,6 +3,7 @@
 import React from 'react';
 import type { CategoricalLegendSpec } from '@/lib/map-kit/types';
 import { resolveBindingSwatch } from '@/lib/cartographic-assets/legend-swatch';
+import { sanitizeSvgForInnerHTML } from '@/lib/mapspec-compiler/sanitize-svg';
 import { useT } from '@/lib/i18n/useT';
 import { LegendCard } from './legend-card';
 
@@ -26,7 +27,10 @@ function AssetSwatch({
       // F19（评审）：按类别键解析规则资产（与出版图例同语义 —— 此前
       // 所有类别共用主绑定 swatch，live 类别区分度丢失）。
       const svg = resolveBindingSwatch(binding, categoryKey);
-      return svg;
+      // #2386：swatchSvgString 已转义全部属性；注入前再过一道纵深消毒。
+      // 注意只消毒 swatch 片段（单个 <g> 根）—— 与前面的 <rect> 拼接后
+      // 是双根，XML 解析会 fail-closed 成空 <svg>。
+      return svg ? sanitizeSvgForInnerHTML(svg) : null;
     } catch {
       return null;
     }

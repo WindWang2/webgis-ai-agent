@@ -88,3 +88,104 @@ describe('swatchSvgString primitive attributes', () => {
     }
   });
 });
+
+// #2386（F-FE-R1）：path `d` / points / 数值几何属性未转义 —— 与
+// mapspec-to-svg.primitives.test.ts 的恶意载荷同构。
+describe('swatchSvgString geometry attribute escaping (#2386)', () => {
+  const PATH_PAYLOAD = '1" /><script>alert(2)</script><path d="';
+  const POINTS_PAYLOAD = '2" onload="alert(3)" x="';
+  const NUM_PAYLOAD = '3"><image href="javascript:alert(4)"/><rect x="';
+
+  function pointDoc(primitives: SymbolPrimitive[]): SymbolAssetDocument {
+    return {
+      schema_version: 1,
+      kind: 'point_symbol',
+      content_digest: 'sha256:' + 'c'.repeat(64),
+      viewbox: [12, 12],
+      primitives,
+    };
+  }
+
+  const malicious: SymbolPrimitive[] = [
+    {
+      op: 'path',
+      fill: '#000',
+      d: [['M', 0, 0], ['L', PATH_PAYLOAD, 2]] as unknown as (string | number)[][],
+    },
+    {
+      op: 'polygon',
+      fill: '#000',
+      points: [[0, 0], [POINTS_PAYLOAD, 1], [2, 2]] as unknown as [number, number][],
+    },
+    {
+      op: 'polyline',
+      stroke: '#000',
+      points: [[0, 0], [POINTS_PAYLOAD, 1]] as unknown as [number, number][],
+    },
+    {
+      op: 'circle',
+      fill: '#000',
+      cx: NUM_PAYLOAD as unknown as number,
+      cy: NUM_PAYLOAD as unknown as number,
+      r: NUM_PAYLOAD as unknown as number,
+    },
+    {
+      op: 'rect',
+      fill: '#000',
+      x: NUM_PAYLOAD as unknown as number,
+      y: 0,
+      w: NUM_PAYLOAD as unknown as number,
+      h: 1,
+      opacity: NUM_PAYLOAD as unknown as number,
+    },
+    {
+      op: 'line',
+      stroke: '#000',
+      x: 0,
+      y: 0,
+      w: NUM_PAYLOAD as unknown as number,
+      h: 1,
+      stroke_width: NUM_PAYLOAD as unknown as number,
+    },
+  ];
+
+  it.each([
+    ['point symbol', () => swatchSvgString(pointDoc(malicious), {}, 24, 24)],
+    ['svg_tile', () => swatchSvgString(tileDoc([12, 12], malicious), {}, 24, 24)],
+  ])('escapes path d, points and numeric geometry attrs (%s)', (_name, render) => {
+    const svg = render();
+    for (const payload of [PATH_PAYLOAD, POINTS_PAYLOAD, NUM_PAYLOAD]) {
+      expect(svg).not.toContain(payload);
+    }
+    expect(svg).not.toContain('<script');
+    expect(svg).not.toContain('<image');
+    expect(svg).not.toContain('onload="');
+    expect(svg).toContain('d="M 0 0 L 1&quot; /&gt;&lt;script&gt;alert(2)&lt;/script&gt;&lt;path d=&quot; 2"');
+    expect(svg).toContain('points="0,0 2&quot; onload=&quot;alert(3)&quot; x=&quot;,1 2,2"');
+    expect(svg).toContain('<polygon');
+    expect(svg).toContain('<polyline');
+    expect(svg).toContain('cx="3&quot;&gt;&lt;image href=&quot;javascript:alert(4)&quot;/&gt;&lt;rect x=&quot;"');
+
+    // 解析后不得出现注入元素或事件属性
+    const doc = new DOMParser().parseFromString(
+      `<svg xmlns="http://www.w3.org/2000/svg">${svg}</svg>`, 'image/svg+xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelectorAll('script, image').length).toBe(0);
+    for (const el of Array.from(doc.querySelectorAll('*'))) {
+      for (const attr of Array.from(el.attributes)) {
+        expect(attr.name.toLowerCase().startsWith('on')).toBe(false);
+      }
+    }
+  });
+
+  it('keeps benign geometry byte-identical', () => {
+    const svg = swatchSvgString(pointDoc([
+      { op: 'path', fill: '#123456', d: [['M', 0, 0], ['L', 12, 12]] },
+      { op: 'circle', fill: '#123456', cx: 6, cy: 6, r: 3 },
+      { op: 'polygon', fill: '#123456', points: [[0, 0], [1, 0], [1, 1]] },
+    ]), {}, 12, 12);
+    expect(svg).toContain('<path d="M 0 0 L 12 12" fill="#123456"/>');
+    expect(svg).toContain('<circle cx="6" cy="6" r="3" fill="#123456"/>');
+    expect(svg).toContain('<polygon points="0,0 1,0 1,1" fill="#123456"/>');
+  });
+});

@@ -66,6 +66,13 @@ RESTORE_OUTCOMES = ("resumed", "requires_replan", "absent", "blocked")
 #: vendor tree 恢复不支持的 typed reason_code（事实披露，非能力缺陷：
 #: worker 以 ``--no-session`` spawn —— pi_rpc_client.VENDOR_RPC_BASE_FLAGS）。
 TREE_RESTORE_UNSUPPORTED = "tree_restore_unsupported"
+#: #2390 M1：宿主尚无 fork/clone 生产入口调用 ``restore_continuation``；
+#: 服务层接缝已落地，但产品恢复语义未闭环 —— 显式 residual，避免读成已恢复。
+HOST_FORK_UNWIRED = "host_fork_unwired"
+_HOST_FORK_RESIDUAL_NOTE = (
+    "no production host fork/clone entry calls restore_continuation; "
+    "service-layer seam only — do not treat as product restore closed"
+)
 #: 恢复不继承 alias 的披露句（alias_note 固定文案）。
 _RESTORE_ALIAS_NOTE = (
     "target does not inherit source checkpoint alias; first settle rebuilds "
@@ -827,6 +834,9 @@ async def restore_continuation(
       ``pi_rpc_client.vendor_persisted_sessions_enabled`` 探针判定；当前
       ``--no-session`` 部署恒 false + ``reason_code=tree_restore_unsupported``
       —— RPC 协议有 fork/get_tree 命令面，但 vendor 侧无可恢复会话态）；
+    - **宿主 fork 入口 residual（#2390 M1）**：当前无生产 fork/clone 路由
+      调用本函数；``host_fork_entry.wired=false`` +
+      ``residual=host_fork_unwired`` 显式记账，不伪造接线；
     - **所有权纪律**：target 不静默继承 source 的 alias
       （``alias_inherited=False`` + ``alias_note`` 披露）—— 恢复后 target
       检查点缺席，首次 settle 由 ``refresh_after_settle`` 以 sequence=1
@@ -851,6 +861,12 @@ async def restore_continuation(
         "vendor_tree": {
             "supported": supported,
             "reason_code": None if supported else TREE_RESTORE_UNSUPPORTED,
+        },
+        # #2390 M1：显式 residual —— 服务层接缝 ≠ 宿主 fork 已接线。
+        "host_fork_entry": {
+            "wired": False,
+            "residual": HOST_FORK_UNWIRED,
+            "note": _HOST_FORK_RESIDUAL_NOTE,
         },
         "alias_inherited": False,
     }
@@ -908,6 +924,31 @@ async def restore_continuation(
                     "reason_code": "restore_failed",
                     "error": _bound_error_text(exc)})
         return out
+
+
+def continuation_restore_residuals() -> dict[str, object]:
+    """Doctor/contract residual snapshot for fork/tree restore (#2390 M1).
+
+    Never invents a host fork route. Reports whether the service-layer seam
+    exists and that the production host entry remains unwired.
+    """
+    from app.services.chat.pi_rpc_client import vendor_persisted_sessions_enabled
+
+    vendor_supported = False
+    try:
+        vendor_supported = bool(vendor_persisted_sessions_enabled())
+    except Exception:  # noqa: BLE001 — probe never raises into doctor
+        vendor_supported = False
+    return {
+        "restore_continuation_defined": True,
+        "host_fork_entry_wired": False,
+        "host_fork_residual": HOST_FORK_UNWIRED,
+        "vendor_tree_supported": vendor_supported,
+        "vendor_tree_reason_code": (
+            None if vendor_supported else TREE_RESTORE_UNSUPPORTED
+        ),
+        "note": _HOST_FORK_RESIDUAL_NOTE,
+    }
 
 
 def _bound_error_text(value: Any, limit: int = 160) -> str:
