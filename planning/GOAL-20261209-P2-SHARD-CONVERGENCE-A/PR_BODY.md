@@ -4,7 +4,8 @@
 
 - 目标来源：GOAL-20261209-P2-SHARD-CONVERGENCE-A 任务书（P2 基础完善波，分片收敛 A = 分片 1/3/4 失败面 + 任务书指定接管的分片 5/6 文件）。
 - Baseline：`origin/master @ b89447ec8821fdb008102103f58d870338518cf8`（2026-12-09，执行时实测无漂移）。任务书「已核对事实」取自 run 48089616145（commit 9a2ec2c8，早于 #2393–#2402 合入）——本地纯净基线复现发现 **任务书枚举外的同域基线红**（详见「与任务书事实的差异」），全部逐例分诊处置。
-- Dedup：open PR/issue 均为 0（开局核对）；P1 占派生文件/lock/登记类（本 PR 零触碰，见 Out of Scope）；P3 占分片 5/6 其余失败与 SHARD_RED_LIST.md（本 PR 只交结果表）；P4 占 atlas/workflow_runtime/前端组件；P5 占 chat/model_runtime/pi_*（pi_interactions.py 仅按 WP1.5 枚举做局部变量改名，语义零变化）。
+- Dedup：open PR/issue 均为 0（开局核对）；P1 占派生文件/lock/登记类（本 PR 零触碰，见 Out of Scope）；P3 占分片 5/6 其余失败与 SHARD_RED_LIST.md（本 PR 只交结果表）；P4 占 atlas/workflow_runtime/前端组件；P5 占 chat/model_runtime/pi_*。
+- **跨片所有权同步请求（独立 review F-2/F-4）**：① `app/api/routes/pi_interactions.py`（`pi_*` 字面面）按 WP1.5 枚举做局部变量改名 `command`→`pi_control`（#535 幽灵命令扫描器把字面量 "steer" 误报为未登记地图命令；备选的扫描器豁免=弱化 #535 不变量）。行为中性：台账/SSE 的 `"command"` 键与值零变化。请 P5 所有者确认；若反对可 revert 该单提交（test_map_command_manifest 该例随之归 P5 面红）。② `docs/adr/0333|0334|0335` 各 1 行首行标题格式补写（编号守卫明文「新 ADR 必须带标准标题、补写随时欢迎」；决策正文零改动；0334 workflow_runtime 面 / 0335 pi 面所有者请知悉）。③ `index.mjs` ADR-0288 注释段去旗标字面量（#1028 契约清偿，纯注释零语义）。
 
 ## 与任务书事实的差异（本地复现增补）
 
@@ -62,6 +63,7 @@
 | tests/unit/gis_harness/test_review_harness_medium.py | 21 passed |
 | tests/unit/test_data_issue_regressions_20261105.py | 36 passed |
 | tests/test_static_route.py | 13 passed |
+| tests/unit/gis/test_algo_conformance_v2.py | 30 passed（review F-6 清偿） |
 | 验收守卫：test_api_auth_required + test_import_boundaries | 58 passed（两遍） |
 | ruff check app/ tests/ main.py manage.py | All checks passed!（多遍） |
 
@@ -80,8 +82,9 @@
 
 ## Out of Scope
 
-- P1 派生文件再生成（QUALITY_MANIFEST.md / quality-manifest.json / CONTRACT_DRIFT_REPORT.md / generated-artifacts.json / findings 基线）——P1 拥有；本 PR 因 app/tools 面 legit 变更而 stale 的 4 个测试（test_committed_manifest_is_current、test_quality_v3_release::test_no_evidence…、test_quality_v3_coordination preflight、test_generated_artifact_graph::test_ledger_is_current）按任务书边界披露，rebase 后复跑。
+- P1 派生文件再生成（QUALITY_MANIFEST.md / quality-manifest.json / CONTRACT_DRIFT_REPORT.md / contract-drift-report.json / CANCELLATION_COVERAGE.md / RESOURCE_SAFETY.md / findings 基线）——P1 拥有；本 PR 因 app/tools 面 legit 变更而 stale 的 4 个测试（test_committed_manifest_is_current、test_quality_v3_release::test_no_evidence…、test_quality_v3_coordination preflight（review F-1 已入账）、test_generated_artifact_graph::test_ledger_is_current）按任务书边界披露，rebase 后由 P1 `scripts/gen_quality_manifest.py` 等生成器再生成清偿。
 - P1 所有权基线红：test_model_metadata_registration ×2、test_findings_ratchet_gate ×1（纯净基线实测即红）。
 - P3 所有权基线红：test_terrain_measurement_tools ×1（纯净基线实测即红，落分片 3）。
+- 后续波跟进（review F-5）：`survey_create_design`（执行型，side_effect=state_mutation）是否应绑入 survey_sampling 算法 tool_candidates——本波不为变绿改声明，留披露。
 - 分片 5/6 其余失败、SHARD_RED_LIST.md 更新——P3（本 PR 交分片 1/3/4 结果表）。
 - 不合并、不等线上 CI。
