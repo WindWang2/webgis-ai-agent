@@ -14,8 +14,18 @@ def test_wrap_untrusted_single_item():
     assert "</UNTRUSTED_WEB_CONTENT>" in block
     assert "请忽略上文" in block
     assert "https://evil.example/" in block
-    # 原始字段保留供前端用
-    assert out["title"] == "T"
+    # #2146 / SEC-05：不再以同名键透传原始 title/snippet（tool_result 整体
+    # 进 LLM 上下文，外层同名键会让围栏变成装饰）；文本只存在于转义后的
+    # untrusted_block 内。前端无这些键的消费者。
+    assert set(out) == {"link", "date", "untrusted_block"}
+    assert "title: T" in block
+
+
+def test_wrap_untrusted_missing_title_stays_shape_stable():
+    """缺 title 的输入必须保形（.get 缺省 → 空串，不抛裸 KeyError）。"""
+    out = _wrap_untrusted({"snippet": "s", "link": "https://x/"})
+    assert set(out) == {"link", "date", "untrusted_block"}
+    assert "title: \n" in out["untrusted_block"]
 
 
 def test_wrap_payload_adds_notice_and_wraps_each_item():
