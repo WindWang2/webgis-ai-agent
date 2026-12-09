@@ -236,64 +236,75 @@ async def test_sync_release_issues_token_checked_del_and_task_is_tracked():
 
 
 def test_sync_release_without_running_loop_issues_token_del():
-    """#1690：无运行 loop 的同步上下文（同步调用方 / 关停路径）也必须立即发完 DEL。
+    """#1690 + B-4：无运行 loop 的同步上下文（工作线程）sync release() 必须
+    把 DEL 递交到 client 绑定的常驻 loop —— 立即生效而非等 TTL。
 
-    旧行为：get_running_loop() 抛 RuntimeError 被宽 except 吞掉 → Redis 锁根本不
-    释放，只能等 30s TTL 自然过期，期间同 session 的 acquire 全部 LockContentionError。
+    B-4 契约（review-fix-rereview-20261108）：redis-py 连接池 loop 亲和，
+    旧实现的 asyncio.run 临时循环必失败（DEL 从未生效）。绑定 loop 已死
+    的关停分支由 test_distributed_lock_sync_release.py::…_does_not_raise
+    钉住（诚实降级 + TTL + warning），此处钉住「绑定 loop 存活」的主路径。
     """
     client = _ReleaseEchoClient()
     lock = _ResilientSessionLock(client, "s1690:rel-noloop", _InProcessLock())
 
-    async def _acquire():
-        await lock.__aenter__()
-        # 关停路径语义：续约任务随 loop 收尾先行取消，避免对已关闭 loop 的 cancel
-        lock._renewer.cancel()
-        try:
-            await lock._renewer
-        except (asyncio.CancelledError, Exception):
-            pass
+    bg_loop = asyncio.new_event_loop()
+    bg_thread = threading.Thread(target=bg_loop.run_forever, daemon=True)
+    bg_thread.start()
+    try:
+        async def _acquire_on_bg():
+            await lock.__aenter__()
+            lock._renewer.cancel()
+            try:
+                await lock._renewer
+            except (asyncio.CancelledError, Exception):
+                pass
 
-    # asyncio.run 收尾会把 current loop 置 None —— 保存/恢复，避免影响其它用例
-    try:
-        prev_loop = asyncio.get_event_loop()
-    except RuntimeError:
-        prev_loop = None
-    try:
-        asyncio.run(_acquire())
+        fut = asyncio.run_coroutine_threadsafe(_acquire_on_bg(), bg_loop)
+        fut.result(timeout=10)
         assert lock.is_redis_backed
-        lock.release()           # 此处无运行 loop
-    finally:
-        if prev_loop is not None:
-            asyncio.set_event_loop(prev_loop)
 
-    assert client.calls, "无运行 loop 时 sync release() 未发出 DEL —— key 只能等 TTL 过期"
-    assert client.calls[0][1] == lock._token, "DEL 必须带 token 校验"
+        # 主线程无运行 loop → release() 走 B-4 递交分支（run_coroutine_threadsafe
+        # 到 bg_loop），有界等待 DEL 完成。
+        lock.release()
+
+        deadline = time.time() + 5
+        while not client.calls and time.time() < deadline:
+            time.sleep(0.01)
+        assert client.calls, "无运行 loop 时 sync release() 未把 DEL 递交到绑定 loop —— key 只能等 TTL 过期"
+        assert client.calls[0][1] == lock._token, "DEL 必须带 token 校验"
+    finally:
+        bg_loop.call_soon_threadsafe(bg_loop.stop)
+        bg_thread.join(timeout=5)
+        bg_loop.close()
 
 
 def test_sync_release_without_running_loop_failure_is_observable(caplog):
-    """#1690：无 loop 的同步 DEL 失败必须升级为 warning（旧代码只 logger.debug）。"""
+    """#1690 + B-4：递交路径上的同步 DEL 失败必须升级为 warning（旧代码只
+    logger.debug 静默丢弃）。"""
     client = _ReleaseEchoClient(del_error=ConnectionError("redis gone"))
     lock = _ResilientSessionLock(client, "s1690:rel-fail", _InProcessLock())
 
-    async def _acquire():
-        await lock.__aenter__()
-        lock._renewer.cancel()
-        try:
-            await lock._renewer
-        except (asyncio.CancelledError, Exception):
-            pass
+    bg_loop = asyncio.new_event_loop()
+    bg_thread = threading.Thread(target=bg_loop.run_forever, daemon=True)
+    bg_thread.start()
+    try:
+        async def _acquire_on_bg():
+            await lock.__aenter__()
+            lock._renewer.cancel()
+            try:
+                await lock._renewer
+            except (asyncio.CancelledError, Exception):
+                pass
 
-    try:
-        prev_loop = asyncio.get_event_loop()
-    except RuntimeError:
-        prev_loop = None
-    try:
-        asyncio.run(_acquire())
+        fut = asyncio.run_coroutine_threadsafe(_acquire_on_bg(), bg_loop)
+        fut.result(timeout=10)
+
         with caplog.at_level(logging.WARNING):
             lock.release()       # 失败可观测但不致命：不得抛异常
     finally:
-        if prev_loop is not None:
-            asyncio.set_event_loop(prev_loop)
+        bg_loop.call_soon_threadsafe(bg_loop.stop)
+        bg_thread.join(timeout=5)
+        bg_loop.close()
 
     assert any(
         "sync release failed" in rec.getMessage() and rec.levelno == logging.WARNING

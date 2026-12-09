@@ -51,6 +51,14 @@ async def app_and_dir(tmp_path, monkeypatch):
                 id="ops-admin", username="ops-admin", email="ops-admin@test",
                 password_hash="x", role="admin",
             ))
+            # #2388 M3：带 Bearer 时复核 DB 实时状态 —— 普通 viewer 的
+            # SEC-F3 用例需要真实存在的用户行，否则无效 Bearer 在依赖层
+            # 401（OPTIONAL_AUTH_REJECT_INVALID_BEARER），走不到 handler
+            # 的 404 语义。
+            db.add(User(
+                id="user-alice", username="user-alice", email="alice@test",
+                password_hash="x", role="viewer",
+            ))
             await db.commit()
 
     await _seed_admin()
@@ -149,7 +157,10 @@ async def test_private_file_rejected_after_logout_ver_bump(app_and_dir, monkeypa
             "/api/v1/static/private/secret.txt",
             headers={"Authorization": f"Bearer {token}"},
         )
-        assert resp.status_code == 404
+        # #2388 M3（OPTIONAL_AUTH_REJECT_INVALID_BEARER，默认 True）：ver
+        # bump 后旧 token 在依赖层即 401（不再软降级匿名 → 404）。拒绝语义
+        # 更强：登出即失效，旧 admin token 无法读私有树。
+        assert resp.status_code == 401
 
 
 @pytest.mark.asyncio

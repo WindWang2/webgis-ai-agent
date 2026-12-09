@@ -363,10 +363,26 @@ def compile_runtime_manifest(tool_registry: Optional[Any] = None) -> CompiledRun
     raw_tool_meta: Dict[str, Any] = {}
     try:
         if tool_registry is None:
-            from app.tools import init_tools
-            from app.tools.registry import ToolRegistry
-            tool_registry = ToolRegistry()
-            init_tools(tool_registry)
+            # GOAL-20261130-01 权威优先（与 refresh_if_anchored 同纪律）：
+            # set_tool_registry 已注入权威 registry 时，bare 编译（含惰性
+            # 冷启动）一律以注入面为源 —— 否则裸编译（fresh + init_tools，
+            # 无技能面）会在 init_tools→load_skills→锚定刷新链里被注入面
+            # 改写缓存，函数返回值（裸面）与缓存（注入面）分叉成两代指纹，
+            # stale 判定（session_plan_stale / _manifest_stale）随之连环
+            # 误报（runtime_v2_manifest 三例回因）。
+            try:
+                from app.agent_pi_bridge import try_get_tool_registry
+
+                injected = try_get_tool_registry()
+            except Exception:  # noqa: BLE001 — 注入点缺席按惰性构建
+                injected = None
+            if injected is not None:
+                tool_registry = injected
+            else:
+                from app.tools import init_tools
+                from app.tools.registry import ToolRegistry
+                tool_registry = ToolRegistry()
+                init_tools(tool_registry)
         # v2(review R3-P1-1)：真实访问器是 metadata(name)/all_metadata()/
         # list_tools()（此前探测的 get_metadata/list_tool_names 不存在 →
         # 全部工具投影为默认值，network_tool_orphan 守卫恒不触发、指纹对
@@ -715,17 +731,21 @@ def refresh_runtime_manifest_if_anchored(
         _lock.release()
     if not anchored:
         return None
-    # 权威优先：投影始终对齐 set_tool_registry 注入的权威 registry —— 调用方
-    # （如 load_skills）传入非注入对象时（测试替身）绝不污染全局投影。
-    source = tool_registry
+    # 权威优先：投影始终对齐 set_tool_registry 注入的权威 registry。注入点
+    # 缺席时绝不改写缓存 —— load_skills 携带的是局部/替身 registry，用它
+    # 改写进程单例会让缓存与 bare 编译分叉成两代指纹（stale 判定连环误报，
+    # runtime_v2_manifest 三例回因）。生产序不受影响：启动序 load_skills
+    # 触发本函数时缓存仍为 None（上方 no-op）；动态注册重算均发生在
+    # set_tool_registry 注入之后（injected 在场，照常对齐）。
     try:
         from app.agent_pi_bridge import try_get_tool_registry
 
         injected = try_get_tool_registry()
-        if injected is not None:
-            source = injected
     except Exception:  # noqa: BLE001 — 注入点缺席按调用方 registry 编译
-        pass
+        injected = None
+    if injected is None:
+        return None
+    source = injected
     # 变更基线：非阻塞取锁（编译进行中 → 无基线，跳过本轮 diff 记录）。
     if _lock.acquire(blocking=False):
         try:

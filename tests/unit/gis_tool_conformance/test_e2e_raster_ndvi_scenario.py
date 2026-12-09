@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import importlib
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -144,8 +145,14 @@ async def test_raster_ndvi_artifact_produced_via_dispatch(sandbox, rasters):
     data = raw.get("data") or {}
     out_path = data.get("output_path")
     assert out_path, "NDVI 工件必须返回 output_path（产物 ref 语义）"
-    produced_path = rasters.data_dir / "red_calc.tif"
+    # #2132：栅格输出名 = 输入名 + 操作参数短哈希（防并发互覆/共享路径），
+    # 固定 "red_calc.tif" 命名已演进 —— 以工具自返的 output_path 为权威，
+    # 并钉住命名形状（可选 8-hex 参数哈希段）而不钉哈希值。
+    import re as _re
+    produced_path = Path(out_path)
     assert produced_path.exists(), f"NDVI 工件必须真实落地: {out_path}"
+    assert _re.fullmatch(r"red(?:_[0-9a-f]{8})?_calc\.tif", produced_path.name), (
+        f"输出命名形状漂移: {produced_path.name}")
 
     with rasterio.open(produced_path) as ds:
         produced = ds.read(1)
