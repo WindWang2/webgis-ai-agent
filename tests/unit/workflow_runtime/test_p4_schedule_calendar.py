@@ -126,6 +126,15 @@ def test_preview_next_is_read_only(db):
     assert (fresh.next_run_at, fresh.last_run_at) == before
 
 
+def test_preview_next_never_matching_cron_typed(db):
+    """review P2-2：`0 9 31 2 *` 通过 parse 但推进上界 ValueError →
+    ScheduleError（422 词表）而非 500。"""
+    row = _mk_schedule(db, expr="0 9 31 2 *", timezone="UTC")
+    with pytest.raises(SCHED.ScheduleError) as ei:
+        SCHED.preview_next(row, 3, now=_dt(2026, 12, 10, 0, 0))
+    assert ei.value.code == "INVALID_SCHEDULE"
+
+
 def test_describe_schedule_shapes():
     d1 = SCHED.describe_schedule("cron", "* * * * *")
     assert d1["minute_all"] and d1["hour_all"] and d1["day_of_month_all"] \

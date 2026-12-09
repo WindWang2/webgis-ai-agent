@@ -39,6 +39,7 @@ const TPL = {
     properties: {
       title: { type: 'string' },
       budget: { type: 'integer', default: 20 },
+      enabled: { type: 'boolean' },
     },
     required: ['title'],
   },
@@ -105,13 +106,17 @@ describe('AtlasTemplatePanel', () => {
     expect(screen.getByTestId('atlas-template-apply')).toHaveTextContent('必填');
     const titleInput = screen.getByLabelText('汛期分幅 title');
     await user.type(titleInput, '汛期');
+    // review P1-4：数值参数按 schema 类型收口（REST 面字符串 "12" → 真
+    // integer；boolean 三态 select）；空串 = 缺省（不入 param_values）。
+    await user.type(screen.getByLabelText('汛期分幅 budget'), '12');
+    await user.selectOptions(screen.getByLabelText('汛期分幅 enabled'), 'true');
     await user.click(screen.getByTestId('atlas-template-apply-run'));
     await waitFor(() => {
       expect(apiMock.applyAtlasTemplate).toHaveBeenCalledWith(
         'tpl-1',
         expect.objectContaining({
           session_id: 'sess-tpl',
-          param_values: { title: '汛期' },
+          param_values: { title: '汛期', budget: 12, enabled: true },
         }),
         expect.anything(),
       );

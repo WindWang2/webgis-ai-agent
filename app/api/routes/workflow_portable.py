@@ -131,6 +131,13 @@ def export_workflows_bundle(
 ) -> WorkflowExportResponse:
     """导出工作流包（读守卫；``ids``=逗号分隔 workflow_id 选择子集）。"""
     user_id, org_id = actor_ids(user)
+    if ids is not None and not [i.strip() for i in ids.split(",") if i.strip()]:
+        # review P2-7：显式 ids 参数但解析后为空（如 `?ids=,,`）→ typed
+        # 422，不静默回落「全量导出」（意外超大响应）。
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "BUNDLE_INVALID",
+                    "reason": "ids 选择子解析后为空（省略 ids 参数 = 全量导出）"})
     id_list = [i.strip() for i in ids.split(",") if i.strip()] if ids else None
     try:
         bundle = export_bundle(

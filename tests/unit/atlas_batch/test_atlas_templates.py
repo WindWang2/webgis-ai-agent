@@ -270,6 +270,21 @@ def test_apply_template_param_field_errors(tpl_apply_env):
     assert (r3.json().get("data") or {}).get("fields") == {"budget": "type_integer"}
 
 
+def test_substitute_embedded_marker_unresolved_typed(tpl_env):
+    """review P1-3：字符串内嵌标记缺值且无 default → typed 错误
+    （atlas_template_marker_unresolved），字面标记绝不写进 spec。"""
+    from app.services.atlas_batch.atlas_templates import (
+        AtlasTemplateError,
+        substitute_params,
+    )
+
+    schema = {"type": "object", "properties": {"tag": {"type": "string"}}}
+    policy = {"atlasTitle": "{{tag}} 图册", "includeCover": True}
+    with pytest.raises(AtlasTemplateError) as ei:
+        substitute_params(policy, {}, schema)
+    assert ei.value.code == "atlas_template_marker_unresolved"
+
+
 def test_apply_template_requires_authenticated_user(tpl_apply_env):
     client = tpl_apply_env["client"]
     tid = client.post(

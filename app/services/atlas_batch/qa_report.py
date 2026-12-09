@@ -152,12 +152,14 @@ def _report_html(report: Dict[str, Any]) -> str:
         f"<tr><td>{esc(g['label'])}</td>{gate_cell(g['value'], g['applicable'])}</tr>"
         for g in report.get("qa", {}).get("gates", [])
     )
-    violations = report.get("qa", {}).get("violations") or []
+    violations = [v for v in (report.get("qa", {}).get("violations") or [])
+                  if isinstance(v, dict)]
     violation_rows = "".join(
         f"<tr><td>{esc(v.get('code'))}</td><td>{esc(v.get('detail'))}</td></tr>"
         for v in violations
     ) or "<tr><td colspan=\"2\" class=\"muted\">无违规项</td></tr>"
-    checks = report.get("preflight", {}).get("checks") or []
+    checks = [c for c in (report.get("preflight", {}).get("checks") or [])
+              if isinstance(c, dict)]
     check_rows = "".join(
         f"<tr><td>{esc(c.get('id'))}</td><td>{esc(c.get('status'))}</td>"
         f"<td>{esc(c.get('detail'))}</td></tr>"
@@ -166,7 +168,7 @@ def _report_html(report: Dict[str, Any]) -> str:
         f"<tr><td colspan=\"3\" class=\"muted\">预检不可得："
         f"{esc(report.get('preflight', {}).get('unavailable') or '—')}</td></tr>"
     )
-    pages = report.get("pages") or []
+    pages = [p for p in (report.get("pages") or []) if isinstance(p, dict)]
     page_rows = "".join(
         f"<tr><td>{esc(p.get('page_number'))}</td><td>{esc(p.get('page_id'))}</td>"
         f"<td>{esc(p.get('title'))}</td><td>{esc(p.get('status'))}</td></tr>"

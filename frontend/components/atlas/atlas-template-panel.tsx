@@ -128,6 +128,31 @@ export function AtlasTemplatePanel({
     }
   };
 
+  /**
+   * 参数按 schema 类型收口（review P1-4）：后端 validate_param_values 是
+   * === 语义（字符串 "20" ≠ integer）——REST 面数值参数必须转成真类型
+   * （TemplateGallery 的 Number(raw) 同款先例）；boolean 用三态 select。
+   */
+  const coerceParamValues = (
+    props: Record<string, ParamSpec>,
+    raw: Record<string, string>,
+  ): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(raw)) {
+      if (value === '' || value == null) continue; // 空串 = 缺省（required 由服务端判）
+      const ptype = props?.[name]?.type;
+      if (ptype === 'number' || ptype === 'integer') {
+        const num = Number(value);
+        out[name] = Number.isFinite(num) ? num : value; // 非法数值原样交服务端 typed 422
+      } else if (ptype === 'boolean') {
+        out[name] = value === 'true' ? true : value === 'false' ? false : value;
+      } else {
+        out[name] = value;
+      }
+    }
+    return out;
+  };
+
   const applySelected = async () => {
     if (applying || !selected) return;
     const { sessionId, ownerToken } = getSessionIdentity();
@@ -140,7 +165,7 @@ export function AtlasTemplatePanel({
     try {
       const resp = await applyAtlasTemplate(selected.id, {
         session_id: sessionId,
-        param_values: paramValues,
+        param_values: coerceParamValues(properties ?? {}, paramValues),
       }, { ownerToken });
       setNote(t('templates.appliedNote', { pages: resp.plan?.page_count ?? 0 }));
     } catch (err) {
@@ -221,22 +246,38 @@ export function AtlasTemplatePanel({
             <div className="space-y-1.5 rounded-sm bg-surface-overlay p-2" data-testid="atlas-template-apply">
               <p className="text-micro font-semibold text-ink">{t('templates.paramTitle')}</p>
               {properties && Object.keys(properties).length > 0 ? (
-                Object.entries(properties).map(([paramName, _spec]) => (
+                Object.entries(properties).map(([paramName, spec]) => (
                   <label key={paramName} className="flex items-center gap-1.5 text-caption">
                     <span className="w-24 shrink-0 truncate text-ink-muted">
                       {paramName}
                       {required.includes(paramName) ? ` · ${t('templates.paramRequired')}` : ''}
                     </span>
-                    <input
-                      type="text"
-                      value={paramValues[paramName] ?? ''}
-                      onChange={(e) => setParamValues((prev) => ({
-                        ...prev,
-                        [paramName]: e.target.value,
-                      }))}
-                      className="min-w-0 flex-1 rounded-sm border border-edge-subtle bg-surface-raised px-1.5 py-0.5 text-caption text-ink"
-                      aria-label={`${selected.name} ${paramName}`}
-                    />
+                    {spec?.type === 'boolean' ? (
+                      <select
+                        value={paramValues[paramName] ?? ''}
+                        onChange={(e) => setParamValues((prev) => ({
+                          ...prev,
+                          [paramName]: e.target.value,
+                        }))}
+                        className="min-w-0 flex-1 rounded-sm border border-edge-subtle bg-surface-raised px-1.5 py-0.5 text-caption text-ink"
+                        aria-label={`${selected.name} ${paramName}`}
+                      >
+                        <option value="">—</option>
+                        <option value="true">true</option>
+                        <option value="false">false</option>
+                      </select>
+                    ) : (
+                      <input
+                        type={spec?.type === 'number' || spec?.type === 'integer' ? 'number' : 'text'}
+                        value={paramValues[paramName] ?? ''}
+                        onChange={(e) => setParamValues((prev) => ({
+                          ...prev,
+                          [paramName]: e.target.value,
+                        }))}
+                        className="min-w-0 flex-1 rounded-sm border border-edge-subtle bg-surface-raised px-1.5 py-0.5 text-caption text-ink"
+                        aria-label={`${selected.name} ${paramName}`}
+                      />
+                    )}
                   </label>
                 ))
               ) : (

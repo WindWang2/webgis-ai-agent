@@ -231,6 +231,60 @@ def test_conflict_policy_overwrite(db):
     assert "ws-keep" in {s.id for s in scheds}  # 既有调度不被覆盖
 
 
+def test_import_schedule_to_template_row_disclosed(db):
+    """review P1-1：包内调度指向模板哨兵行 → 披露跳过（与直连
+    create_schedule 的 template_requires_instantiation 守卫同口径）——
+    schedule fire 通路不得绕过 POST run 的模板门。"""
+    bundle = PT.export_bundle(db, "p1", user_id="alice")
+    # 把一条调度的 workflow_key 改指模板行（tpl-1）
+    tpl_key = [w["key"] for w in bundle["workflows"] if w["is_template"]][0]
+    bundle["schedules"] = [{
+        "workflow_key": tpl_key, "kind": "cron", "expr": "0 9 * * *",
+        "timezone": "UTC", "misfire": "skip", "inputs": {}, "enabled": True,
+    }]
+    result = PT.import_bundle(db, "p2", bundle, user_id="alice")
+    assert result["schedules"]["created"] == []
+    assert "template_requires_instantiation" in result["schedules"]["skipped"][0]["reason"]
+
+
+def test_import_hook_on_template_row_disclosed(db):
+    """review P1-1 同口径（钩子段）：模板行不重建钩子（披露跳过）。"""
+    bundle = PT.export_bundle(db, "p1", user_id="alice")
+    bundle["webhooks"] = [{
+        "workflow_key": "tpl-1", "algo": "hmac-sha256", "enabled": True,
+    }]
+    result = PT.import_bundle(db, "p2", bundle, user_id="alice")
+    assert result["webhooks"]["created"] == []
+    assert result["webhooks"]["credentials"] == []
+    assert any("template_requires_instantiation" in s["reason"]
+               for s in result["schedules"]["skipped"])
+
+
+def test_import_never_matching_cron_disclosed_not_500(db):
+    """review P2-2：永不匹配表达式（`0 9 31 2 *`）通过 parse 但首算
+    ValueError → 披露跳过（不 500、不半提交）。"""
+    bundle = PT.export_bundle(db, "p1", workflow_ids=["wf-a"],
+                              include_schedules=False, include_webhooks=False,
+                              user_id="alice")
+    bundle["schedules"] = [{
+        "workflow_key": "wf-1", "kind": "cron", "expr": "0 9 31 2 *",
+        "timezone": "UTC", "misfire": "skip", "inputs": {}, "enabled": True,
+    }]
+    result = PT.import_bundle(db, "p2", bundle, user_id="alice")
+    assert result["schedules"]["created"] == []
+    assert result["schedules"]["skipped"][0]["reason"]
+
+
+def test_import_is_template_must_be_bool(db):
+    """review P2-5：is_template 非 bool（truthy 字符串）→ BUNDLE_INVALID
+    （不得把普通工作流升级成模板哨兵行）。"""
+    bundle = PT.export_bundle(db, "p1", workflow_ids=["wf-a"], user_id="alice")
+    bundle["workflows"][0]["is_template"] = "yes"
+    with pytest.raises(PT.PortableError) as ei:
+        PT.import_bundle(db, "p2", bundle, user_id="alice")
+    assert ei.value.code == "BUNDLE_INVALID"
+
+
 def test_schedule_invalid_expression_disclosed(db):
     bundle = PT.export_bundle(db, "p1", workflow_ids=["wf-a"], user_id="alice")
     bundle["schedules"][0]["expr"] = "not a cron"
@@ -297,3 +351,11 @@ def test_portable_routes_export_import(db):
     # 404 守卫（读/写均不泄漏）
     r3 = client.get("/api/v1/projects/pz/workflows/export")
     assert r3.status_code == 404
+    # review P2-7：显式 ids 解析后为空 → 422（不静默变全量）。
+    r4 = client.get("/api/v1/projects/p1/workflows/export?ids=,,")
+    assert r4.status_code == 422
+    # 本测试的 app 未挂统一信封 handler → 裸 detail 形态（信封形态由
+    # 真实 app 的 ADR-0138 handler 负责，atlas 模板路由测试已覆盖）。
+    body4 = r4.json()
+    code4 = ((body4.get("data") or {}) or (body4.get("detail") or {})).get("code")
+    assert code4 == "BUNDLE_INVALID"

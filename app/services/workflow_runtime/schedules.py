@@ -513,7 +513,14 @@ def preview_next(
     tz = _validate_zone(row.timezone)  # 提前校验：非法时区在循环前 typed 失败
     items: List[Dict[str, str]] = []
     for _ in range(n):
-        nxt = compute_next_run(row.kind, row.expr, row.timezone, cursor)
+        try:
+            nxt = compute_next_run(row.kind, row.expr, row.timezone, cursor)
+        except ValueError as exc:
+            # review P2-2：永不匹配的受限表达式（如 `0 9 31 2 *`）绕过
+            # parse、在推进上界处炸（datetime 溢出 ValueError）——typed
+            # 422 而非 500（与 ScheduleError 同路）。
+            raise ScheduleError(
+                "INVALID_SCHEDULE", f"cron '{row.expr}' never matches: {exc}") from exc
         items.append({
             "slot": nxt.isoformat(),
             "local": _to_local(nxt, tz).isoformat(),

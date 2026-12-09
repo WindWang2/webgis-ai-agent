@@ -45,15 +45,19 @@ export function ScheduleCalendar({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // review P2-4：首选拉取——select 展示第一条（effectiveId）时即发起预览，
+  // 不等用户重复点选同值（onChange 对同值不触发会卡住首屏）。
+  const effectiveId = scheduleId || schedules[0]?.id || '';
+
   useEffect(() => {
-    if (!scheduleId) {
+    if (!effectiveId) {
       setPreview(null);
       return;
     }
     let cancelled = false;
     setLoading(true);
     setError('');
-    previewSchedule(projectId, workflowId, scheduleId, PREVIEW_N)
+    previewSchedule(projectId, workflowId, effectiveId, PREVIEW_N)
       .then((result) => {
         if (!cancelled) setPreview(result);
       })
@@ -67,9 +71,7 @@ export function ScheduleCalendar({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t 稳定引用（translator 闭包）
-  }, [projectId, workflowId, scheduleId]);
-
-  const effectiveId = scheduleId || schedules[0]?.id || '';
+  }, [projectId, workflowId, effectiveId]);
   if (schedules.length === 0) {
     return (
       <p className="text-[11px] text-[var(--theme-text-muted)]" data-testid="wf-calendar-empty">

@@ -26,6 +26,9 @@ from pydantic import BaseModel, Field
 #: 标注覆写的字段词表（AtlasPolicy.label_overrides 值对象闭合集）。
 LABEL_OVERRIDE_FIELDS = ("title", "subtitle", "note")
 #: QA 门观测面（AtlasQaReport 的可选布尔/计数字段；None = 门不适用）。
+#: 口径注：文案「8 门」= 本表 7 个 AtlasQaReport 字段 + 页数一致门
+#: （page_count_match 由 qa_report.build_qa_report 现算，报告体独有）；
+#: plan_diff 只能观测落账面，故为 7。
 QA_GATE_FIELDS = (
     "ordering_ok",
     "classification_consistent",
@@ -312,6 +315,11 @@ def diff_atlas_plans(job_a: Any, job_b: Any) -> AtlasPlanDiff:
     session_a = face_a["session_id"]
     session_b = face_b["session_id"]
 
+    # identical 口径（review P2-6 文档化）：判定面 = 四维可观测差异
+    # （图幅集合/禁用态/页码/覆写）+ QA 差异。plan_fingerprint 不同但四维
+    # 全同时 identical=true 与 plan_fingerprint_same=False **并存**——指纹
+    # 覆盖更快照细节（如坐标规整位差），不回灌 identical 判定；消费方
+    # 需要位级等价断言时用 plan_fingerprint_same。
     identical = not (
         added or removed or disabled_changed or number_changes
         or override_changes or qa_diff.passed_a != qa_diff.passed_b

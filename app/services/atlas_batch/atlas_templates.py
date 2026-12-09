@@ -186,6 +186,9 @@ def substitute_params(
             def _sub(m: "re.Match[str]") -> str:
                 val = value_for(m.group(1))
                 if val is None:
+                    # review P1-3：内嵌标记缺值同样计入 missing（typed
+                    # 错误路径）——绝不把字面 {{param}} 留进 spec。
+                    missing.append(m.group(1))
                     return m.group(0)
                 return str(val)
             return _MARKER_RE.sub(_sub, node)

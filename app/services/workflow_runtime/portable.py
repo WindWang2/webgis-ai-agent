@@ -13,10 +13,11 @@
   目标项目内同名工作流；overwrite 原位改写（保留 id 与既有调度/钩子）；
 - 往返一致性：graph_fingerprint = ``compute_graph_fingerprint(graph_spec)``
   （canonical-JSON sha256）——导出→导入→重算逐字节相等（测试钉扎）。
-- 事务性（诚实披露，非伪原子）：工作流/调度段共用一次 commit；钩子段经
-  既有 ``create_hook`` 逐个落库（其自带 commit，与创建端点同语义）——
-  导入为**逐项尽力**语义，任何失败项在回执 ``schedules.skipped`` /
-  ``imported[].action`` 中逐条披露，不做静默半包。
+- 事务性（诚实披露）：导入全程**单事务一次 commit**——钩子段不走
+  ``create_hook``（其自带 commit 会中途提交 + 失败 rollback 使回执与库态
+  背离），而是 no-commit 内联创建（凭证生成/摘要 helper 单源复用）。
+  校验失败的项在回执 ``schedules.skipped`` / ``imported[].action`` 逐条
+  披露（校验先行、不入事务面），不做静默半包。
 
 形状/语义先例参照 ``project_exchange`` 的有界投影与冲突语义（不复用其
 ZIP 管线）；本模块不改 ``reuse.py`` / ``fingerprints.py`` 语义（只读调用
@@ -45,7 +46,11 @@ from app.services.workflow_runtime.schedules import (
     parse_schedule,
 )
 from app.services.workflow_runtime.templates import WORKFLOW_TEMPLATE_SENTINEL, is_template
-from app.services.workflow_runtime.webhooks import create_hook
+from app.services.workflow_runtime.webhooks import (
+    ALGO as _HOOK_ALGO,
+    generate_hook_credentials,
+)
+from app.services.workflow_runtime.webhooks import sha256_hex as _hook_sha256_hex
 
 logger = logging.getLogger(__name__)
 
@@ -206,10 +211,21 @@ def _validate_bundle(bundle: Any) -> Dict[str, Any]:
             raise PortableError("BUNDLE_INVALID", f"workflow {key} 的 name 非法")
         if entry.get("graph_spec") is not None and not isinstance(entry["graph_spec"], dict):
             raise PortableError("BUNDLE_INVALID", f"workflow {key} 的 graph_spec 必须是对象或 null")
-    for section in ("schedules", "webhooks"):
+    if not isinstance(bundle.get("workflows"), list):
+        raise PortableError("BUNDLE_INVALID", "workflows 必须是数组")
+    for entry in bundle["workflows"]:
+        # P2-5（review）：is_template 必须是真 bool（任意 truthy 会把普通
+        # 工作流升级成模板哨兵行）。
+        if not isinstance(entry.get("is_template", False), bool):
+            raise PortableError(
+                "BUNDLE_INVALID", f"workflow {entry.get('key')} 的 is_template 必须是布尔")
+    # P2-5（review）：调度/钩子段基数上界（防御畸形 bundle 的行洪泛）。
+    for section, cap in (("schedules", 256), ("webhooks", 256)):
         entries = bundle.get(section, [])
         if not isinstance(entries, list):
             raise PortableError("BUNDLE_INVALID", f"{section} 必须是数组")
+        if len(entries) > cap:
+            raise PortableError("BUNDLE_TOO_LARGE", f"{section} 超过 {cap} 上限")
         for entry in entries:
             if not isinstance(entry, dict) or entry.get("workflow_key") not in seen_keys:
                 raise PortableError(
@@ -310,9 +326,22 @@ def import_bundle(
 
     # 调度段：表达式经 parse_schedule 校验（非法披露不静默）；运行时状态
     # 按导入时刻重算（next_run_at；last_run_* 不迁移）。
+    # P1-1（review）：目标为模板哨兵行时拒绝挂调度（与直连 create_schedule
+    # 的 template_requires_instantiation 守卫同口径）——否则 schedule fire
+    # 通路每个到期 tick 都会对模板行发起 run，绕过 POST run 的模板门。
     schedules_created: List[Dict[str, Any]] = []
     schedules_skipped: List[Dict[str, Any]] = []
     now = _utcnow()
+    # 目标行中的模板哨兵集合（P1-1：模板行不可挂调度/钩子）。
+    template_ids: set = set()
+    if id_by_key:
+        template_ids = set(db.execute(
+            select(Workflow.id).where(
+                Workflow.project_id == project_id,
+                Workflow.id.in_(set(id_by_key.values())),
+                Workflow.created_from_session == WORKFLOW_TEMPLATE_SENTINEL,
+            )
+        ).scalars().all())
     for entry in bundle.get("schedules") or []:
         key = entry["workflow_key"]
         target_id = id_by_key.get(key)
@@ -320,12 +349,21 @@ def import_bundle(
             schedules_skipped.append({
                 "key": key, "reason": "目标工作流被 skip 策略跳过且不存在"})
             continue
+        if target_id in template_ids:
+            schedules_skipped.append({
+                "key": key,
+                "reason": "template_requires_instantiation: 模板行不可挂调度；请先实例化",
+            })
+            continue
         try:
             norm_kind, norm_expr, tz = parse_schedule(
                 str(entry.get("kind")), str(entry.get("expr")),
                 str(entry.get("timezone") or "UTC"))
-        except ScheduleError as exc:
-            schedules_skipped.append({"key": key, "reason": exc.detail or exc.code})
+            # P2-2（review）：永不匹配的表达式（如 `0 9 31 2 *`）会绕过
+            # parse 校验、在首算处炸（ValueError/Overflow）——首算即披露。
+            compute_next_run(norm_kind, norm_expr, tz.key, now)
+        except (ScheduleError, ValueError) as exc:
+            schedules_skipped.append({"key": key, "reason": str(exc)[:160]})
             continue
         misfire = entry.get("misfire")
         if misfire not in ("skip", "run_once"):
@@ -347,7 +385,10 @@ def import_bundle(
         ))
         schedules_created.append({"key": key, "workflow_id": target_id})
 
-    # 钩子段：经既有 create_hook 重建全新凭证（明文一次性随响应返回）。
+    # 钩子段：重建全新凭证（明文一次性随响应返回）。P1-2（review）：不用
+    # create_hook（其自带 commit——中途提交 + 失败 rollback 会让回执与库态
+    # 背离）；本段 no-commit 内联创建（凭证生成/摘要 helper 单源复用），
+    # 全程与工作流/调度段共用一次 commit（见模块 docstring 事务性）。
     hooks_created: List[Dict[str, Any]] = []
     credentials: List[Dict[str, Any]] = []
     for entry in bundle.get("webhooks") or []:
@@ -355,12 +396,24 @@ def import_bundle(
         target_id = id_by_key.get(key)
         if not target_id:
             continue
-        try:
-            _, token, secret = create_hook(
-                db, project_id, target_id, user_id=user_id, org_id=org_id)
-        except Exception as exc:  # noqa: BLE001 — 单钩子失败披露不阻断
-            schedules_skipped.append({"key": f"hook:{key}", "reason": str(exc)[:120]})
+        if target_id in template_ids:
+            schedules_skipped.append({
+                "key": f"hook:{key}",
+                "reason": "template_requires_instantiation: 模板行不可挂钩子",
+            })
             continue
+        token, secret = generate_hook_credentials()
+        db.add(WorkflowWebhookHook(
+            id=f"whook_{uuid.uuid4().hex[:16]}",
+            project_id=project_id,
+            workflow_id=target_id,
+            token_sha256=_hook_sha256_hex(token),
+            secret_sha256=_hook_sha256_hex(secret),
+            algo=_HOOK_ALGO,
+            enabled=True,
+            created_by=user_id,
+            created_at=now,
+        ))
         hooks_created.append({"key": key, "workflow_id": target_id})
         credentials.append({"key": key, "token": token, "secret": secret})
 

@@ -912,6 +912,13 @@ def create_atlas_template(
     )
 
     user_id, token = _template_owner(user, owner_token)
+    if user_id is None and token is None:
+        # review P3：与 apply 同语义——匿名无任何归属证明 → 401（服务层
+        # 的 owner_required 词表保留给内部守卫面）。
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "atlas_owner_required",
+                    "message": "模板保存需要认证用户或 owner_token"})
     try:
         row = save_template(
             db,
