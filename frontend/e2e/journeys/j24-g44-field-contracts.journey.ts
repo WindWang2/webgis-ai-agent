@@ -99,15 +99,12 @@ async function seedWorld(page: import('playwright/test').Page, seeded: Seeded): 
   });
   expect(assessed.ok(), 'assess start').toBeTruthy();
   const started = (await assessed.json()) as { assessment: { id: string } };
-  let status = '';
-  for (let i = 0; i < 120 && status !== 'completed'; i += 1) {
-    await page.waitForTimeout(500);
+  await expect.poll(async () => {
     const got = await page.request.get(
       `${base}/field-contracts-assessments/${started.assessment.id}`, { headers });
-    if (!got.ok()) break;
-    status = ((await got.json()) as { status: string }).status;
-  }
-  expect(status, 'assessment completed').toBe('completed');
+    if (!got.ok()) return `http-${got.status()}`;
+    return ((await got.json()) as { status: string }).status;
+  }, { timeout: 60_000, intervals: [500, 1_000, 2_000] }).toBe('completed');
 
   const activated = await page.request.post(
     `${base}/field-contracts/${contract.contract_id}/activate`, { headers });
@@ -139,9 +136,9 @@ test.describe('journey-24 G44 业务字段合同与结构化录入', () => {
     expect(lastBody).toContain('task_complete');
 
     // ── turn 完全落定：进行中的 turn 会让应用进入聚焦态（侧栏收起）。
-    // task_complete 已在流内断言；再给 UI 一小段收敛窗口（不依赖具体
-    // status 文案 —— 完成态文案随 locale/任务类型变化）。
-    await page.waitForTimeout(2_500);
+    // task_complete 已在流内断言；UI 收敛信号 = composer 发送按钮重新可见
+    // （busy 期间它被停止按钮替换），不依赖具体 status 文案。
+    await expect(page.locator('button[aria-label="发送消息"]')).toBeVisible({ timeout: 120_000 });
 
     // ── 种子：图层 + 要素 + 合同（真实 REST，Bearer 通道）─────────
     // 工作台面板的 UI 打开路径由组件测试（mock 档）覆盖；

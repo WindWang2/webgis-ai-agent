@@ -37,7 +37,6 @@ test.describe('journey-10 情境状态面恢复 @smoke', () => {
     await awaitShellReady(page);
     // 建立会话（状态面在会话在场后拉取投影）。
     await sendChat(page, '分析成都学校分布');
-    await page.waitForTimeout(1500);
 
     const bar = page.getByTestId('situation-status-bar');
     await expect(bar).toBeVisible({ timeout: 15_000 });

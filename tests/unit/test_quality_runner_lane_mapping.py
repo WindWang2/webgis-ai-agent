@@ -177,3 +177,28 @@ def test_full_local_failure_report_lists_only_executed_lanes(
     assert payload["lanes_run"] == ran
     assert ran == [qr.FULL_ORDER[0]], "首车道失败后应停止执行（行为不变）"
     assert payload["lanes_run"] != qr.FULL_ORDER
+
+
+def test_comma_separated_lanes_run_in_one_report(
+    qr: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """release readiness 需要 quick+backend 同时出现在同一 runner 报告。"""
+    ran: list[str] = []
+
+    def fake_run_lane(lane: str, retry_failed: bool) -> dict:
+        ran.append(lane)
+        return {"lane": lane, "title": lane, "ok": True,
+                "flake_recovered": 0,
+                "steps": [{"command": "pytest", "exit": 0,
+                           "elapsed_s": 0.0, "tail": ""}]}
+
+    monkeypatch.setattr(qr, "_run_lane", fake_run_lane)
+    monkeypatch.setattr(qr, "REPORT_DIR", tmp_path)
+    monkeypatch.setattr(qr.sys, "argv", ["quality_runner.py", "quick,backend"])
+
+    assert qr.main() == 0
+    assert ran == ["quick", "backend"]
+    payload = json.loads(
+        (tmp_path / "runner-report.json").read_text(encoding="utf-8"))
+    assert payload["lanes_run"] == ["quick", "backend"]
+    assert [lane["lane"] for lane in payload["lanes"]] == ["quick", "backend"]

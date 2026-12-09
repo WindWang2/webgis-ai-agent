@@ -37,7 +37,6 @@ test.describe('journey-53 属性表工作台 @smoke', () => {
     await page.goto('/');
     await awaitShellReady(page);
     await sendChat(page, '加载成都小学数据');
-    await page.waitForTimeout(1200);
 
     await openAttributeTable(page);
 
@@ -151,7 +150,6 @@ test.describe('journey-53 属性表工作台 @smoke', () => {
     await page.goto('/');
     await awaitShellReady(page);
     await sendChat(page, '加载成都小学数据');
-    await page.waitForTimeout(1200);
     await openAttributeTable(page);
     await expect(page.getByTestId('attribute-row-0')).toBeVisible({ timeout: 10_000 });
 
@@ -175,7 +173,6 @@ test.describe('journey-53 属性表工作台 @smoke', () => {
     await page.goto('/');
     await awaitShellReady(page);
     await sendChat(page, '加载成都小学数据');
-    await page.waitForTimeout(1200);
     await openAttributeTable(page);
 
     // 总数诚实披露 100,000；DOM 行窗口有界（虚拟化）
@@ -253,11 +250,29 @@ test.describe('journey-53 属性表 real 档（真实后端）', () => {
     await awaitShellReady(page);
     // warmup turn：建立真实会话（stub LLM 全脚本化；无工具）。
     // turn 之间等发送按钮恢复可用（首轮含 RAG 模型加载 ~10s；busy 态点发送无效）。
+    const readConversationId = (): string => {
+      try {
+        return latestConversationId();
+      } catch {
+        return '';
+      }
+    };
     for (let attempt = 0; attempt < 3; attempt += 1) {
       await sendChat(page, attempt === 0 ? '建立会话' : `建立会话 ${attempt}`);
       await waitComposerIdle(page);
-      await page.waitForTimeout(2_000);
-      if (latestConversationId()) break;
+      let settledSid = '';
+      try {
+        await expect.poll(() => {
+          settledSid = readConversationId();
+          return settledSid;
+        }, {
+          timeout: 10_000,
+          intervals: [250, 500, 1_000, 2_000],
+        }).not.toBe('');
+      } catch {
+        // SSE 完成与 SQLite 读回之间仍可能有提交尾延迟；失败时进入下一次有界重试。
+      }
+      if (settledSid) break;
     }
     const sid = latestConversationId();
     expect(sid, 'no conversation created by warmup turn').toBeTruthy();
@@ -302,7 +317,6 @@ test.describe('journey-53 属性表 real 档（真实后端）', () => {
     await expect(page.locator('[data-testid^="layer-row-"]').first()).toBeVisible({ timeout: 240_000 });
 
     // 图层树打开停靠属性表（结果层 ref → MVT/ref 通道 → 真实 /features）
-    await page.waitForTimeout(3_000);
     await page.locator('[role="tab"][aria-label*="图层"]').first().click();
     const row = page.locator('[data-testid^="layer-row-"]').first();
     await expect(row).toBeVisible({ timeout: 30_000 });

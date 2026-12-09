@@ -20,7 +20,6 @@ test.describe('journey-12 情境面降级', () => {
     await page.goto('/');
     await awaitShellReady(page);
     await sendChat(page, '分析学校分布');
-    await page.waitForTimeout(1500);
 
     const bar = page.getByTestId('situation-status-bar');
     await expect(bar).toBeVisible({ timeout: 15_000 });
@@ -37,7 +36,6 @@ test.describe('journey-12 情境面降级', () => {
     await page.goto('/');
     await awaitShellReady(page);
     await sendChat(page, '分析学校分布');
-    await page.waitForTimeout(1500);
 
     await expect(page.getByTestId('situation-status-bar')).toBeVisible({
       timeout: 15_000,

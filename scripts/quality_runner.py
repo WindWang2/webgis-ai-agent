@@ -14,6 +14,7 @@ OOM），pytest 自带 timeout 兜底；frontend lane 受 pnpm 自身并发控�
     python scripts/quality_runner.py data                  # 数据面
     python scripts/quality_runner.py security              # 安全回归
     python scripts/quality_runner.py quality               # tests/quality 全部红线
+    python scripts/quality_runner.py quick,backend         # 只跑指定车道子集（同一报告）
     python scripts/quality_runner.py full                  # 以上全部（串行）
     python scripts/quality_runner.py full --retry-failed   # 失败车道重试（--lf）
 
@@ -299,9 +300,10 @@ def _render_md(report: dict) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("lane", choices=[*LANES.keys(), "full",
-                                         "changed", "full-local",
-                                         "impact", "integration", "real"])
+    parser.add_argument("lane", metavar="lane[,lane...]",
+                        help="quick/backend/frontend/...、full、changed、"
+                             "full-local、impact、integration、real；"
+                             "基础车道可用逗号选择子集（同一报告）")
     parser.add_argument("--retry-failed", action="store_true",
                         help="失败车道用 pytest --lf 重试")
     parser.add_argument("--json", action="store_true", help="只打印 JSON 摘要")
@@ -401,7 +403,21 @@ def main() -> int:
                               str(int(time.time()) % 100000))
         lanes = FULL_ORDER
     else:
-        lanes = FULL_ORDER if args.lane == "full" else [args.lane]
+        requested = [part.strip() for part in args.lane.split(",") if part.strip()]
+        special = {"changed", "full-local", "impact", "integration", "real"}
+        invalid = [name for name in requested
+                   if name != "full" and name not in LANES]
+        if not requested or invalid or any(name in special for name in requested):
+            parser.error(
+                "lane 必须是基础车道（quick/backend/frontend/science/"
+                "cartography/data/security/quality/perf）之一，或用逗号组合；"
+                "full/changed/full-local/impact/integration/real 不能组合")
+        if "full" in requested:
+            if len(requested) != 1:
+                parser.error("full 不能与其他 lane 组合")
+            lanes = FULL_ORDER
+        else:
+            lanes = requested
     started = time.monotonic()
     lane_reports = []
     for lane in lanes:
