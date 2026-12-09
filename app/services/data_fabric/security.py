@@ -15,10 +15,11 @@ from typing import Dict, Any, Optional
 
 import requests.adapters
 
-# #2392 F-DATA-04/05：元数据主机名判定的单一实现位于 ``app.core.egress``
-#（顶层仅标准库，无 import 环）；egress allowlist 门与 data_fabric SSRF 门
-# 据此保持同一口径。
-from app.core.egress import is_metadata_hostname
+# #2392 F-DATA-04/05：元数据主机名判定与 IPv4 嵌入展开的单一实现位于
+# ``app.core.egress``（顶层仅标准库，无 import 环）；egress allowlist 门与
+# data_fabric SSRF 门据此保持同一口径。``_embedded_ipv4`` 再导出被
+# test_data_plane_medium_2392 钉为模块属性同一性（is egress 同一对象）。
+from app.core.egress import _embedded_ipv4, is_metadata_hostname  # noqa: F401 -- _embedded_ipv4 为 #2392 再导出 face
 
 # ADR-0216：SSRF 策略原件（错误类型 / 屏蔽清单 / IP 判定 / aiohttp 解析器
 # 与连接器工厂）的 kernel 唯一定义点在 ``app.core.ssrf_http``——#2387 曾经
