@@ -4,7 +4,7 @@ import logging
 import re
 import secrets
 import warnings
-from typing import List, Optional
+from typing import Any, List, Optional
 from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -442,6 +442,14 @@ class Settings(BaseSettings):
     DATA_FABRIC_V7_RESULT_CACHE_TTL_S: float = 300.0
     DATA_FABRIC_V7_FEEDBACK_MAX_ROWS: int = 20_000
 
+    # #2392 F-DATA-06：legacy ``owner=None`` 全局连接/目录条目是否对带 owner
+    # 的会话可见（SpatialCatalog / ConnectionManager / ConnectionRegistry 全局域
+    # 回退）。``auto``（默认）：已部署环境（ENV=production|staging，多租户
+    # 生产面）关闭跨 owner 全局回退；development/test 保留 legacy 可见性。
+    # ``allow``：始终保留 legacy 全局可见（单租户部署显式选择）。
+    # ``deny``：始终关闭 —— 会话只见自己 owner 注册的条目。
+    DATA_FABRIC_GLOBAL_OWNER_VISIBILITY: str = "auto"
+
     # ── Data Fabric V8 自适应联邦数据面（ADR-0132）──────────────────────
     # 引擎回退熔断：连续 V6 崩溃（非 typed 异常回退 V5）达阈值后，engine=v6
     # 请求在 cool_down 窗口内直接走 V5（双执行成本归零）；窗口后半开单
@@ -810,6 +818,21 @@ class Settings(BaseSettings):
                 "dynamic skills execute code in-process. Keep it off in prod."
             )
         return self
+
+    @field_validator("DATA_FABRIC_GLOBAL_OWNER_VISIBILITY", mode="before")
+    @classmethod
+    def _normalize_global_owner_visibility(cls, v: Any) -> Any:
+        """#2392 F-DATA-06：值域封闭 auto|allow|deny；非法值启动期拒绝
+        （拼写错误不得静默回落 legacy 全局可见）。"""
+        value = v.strip().lower() if isinstance(v, str) else v
+        if value in (None, ""):
+            return "auto"
+        if value not in ("auto", "allow", "deny"):
+            raise ValueError(
+                f"DATA_FABRIC_GLOBAL_OWNER_VISIBILITY={v!r} is invalid; "
+                "expected one of ['auto', 'allow', 'deny']."
+            )
+        return value
 
     @field_validator("DEPLOYMENT_PROFILE", "NETWORK_EGRESS_MODE", mode="before")
     @classmethod

@@ -167,6 +167,11 @@
       "title": "Data Dir",
       "type": "string"
     },
+    "DATA_FABRIC_GLOBAL_OWNER_VISIBILITY": {
+      "default": "auto",
+      "title": "Data Fabric Global Owner Visibility",
+      "type": "string"
+    },
     "DATA_FABRIC_LOCAL_FILE_MAX_BYTES": {
       "default": 1073741824,
       "title": "Data Fabric Local File Max Bytes",

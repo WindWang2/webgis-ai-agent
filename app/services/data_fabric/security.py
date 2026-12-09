@@ -15,6 +15,11 @@ from typing import Dict, Any, Optional
 
 import requests.adapters
 
+# #2392 F-DATA-04/05：IPv4 嵌入展开（ipv4_mapped / 6to4 / NAT64）与元数据
+# 主机名判定的单一实现位于 ``app.core.egress``（顶层仅标准库，无 import
+# 环）；egress allowlist 门与 data_fabric SSRF 门据此保持同一口径。
+from app.core.egress import _embedded_ipv4, is_metadata_hostname
+
 try:
     # defusedxml hardens ElementTree against XXE / external entity / entity
     # expansion attacks. It is a declared project dependency (pyproject.toml).
@@ -75,22 +80,6 @@ class DataFabricSecurityError(ValueError):
     pass
 
 
-# Well-known NAT64 prefix (RFC 6052). Shared by the blocked-IP and
-# metadata-IP gates so 6to4 / NAT64 wrappers cannot slip past one of them.
-_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
-
-
-def _embedded_ipv4(ip: ipaddress._BaseAddress):
-    """IPv4 embedded via ipv4_mapped, 6to4, or the well-known NAT64 prefix."""
-    mapped = getattr(ip, "ipv4_mapped", None)
-    if mapped is not None:
-        return mapped
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.sixtofour is not None:
-            return ip.sixtofour
-        if ip in _NAT64_WELL_KNOWN:
-            return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
-    return None
 
 
 def _is_blocked_ip(ip_str: str) -> bool:
@@ -132,10 +121,10 @@ def _is_metadata_ip(ip_str: str) -> bool:
 
 
 def _assert_not_metadata(hostname: str) -> None:
-    lowered = hostname.lower().strip("[]")
-    if lowered in {"metadata.google.internal", "metadata"} or lowered.endswith(
-        ".metadata.google.internal"
-    ):
+    # #2392 F-DATA-05：主机名层与 egress._METADATA_HOSTS 同一集合（含
+    # metadata.goog / metadata.tencentyun.com）。先于 DNS 判定，因此
+    # allow_private=True 且预检解析为空（NXDOMAIN）时仍 fail-closed。
+    if is_metadata_hostname(hostname):
         raise DataFabricSecurityError(
             f"SSRF Protection: metadata host '{hostname}' is blocked"
         )

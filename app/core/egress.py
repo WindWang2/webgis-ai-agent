@@ -70,7 +70,62 @@ _METADATA_HOSTS = frozenset({
     "100.100.100.200",          # 阿里云 IMDS（100.64/10 CGNAT 段字面 IP）
     "169.254.0.23",             # 腾讯云 IMDS（链路本地）
     "metadata.tencentyun.com",  # 腾讯云 IMDS 主机名形态
+    # #2392 F-DATA-05：短名 ``metadata`` 此前只在 data_fabric 字符串黑名单里；
+    # 并入本清单后两层共用单一来源（见 ``is_metadata_hostname``）。
+    "metadata",
 })
+
+
+# Well-known NAT64 prefix (RFC 6052). 与 data_fabric 共用（#2332/#2392
+# F-DATA-04）：6to4 / NAT64 包装的 IMDS 不得绕过元数据比对。
+_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _embedded_ipv4(
+    ip: "ipaddress._BaseAddress",
+) -> Optional["ipaddress.IPv4Address"]:
+    """IPv4 embedded via ipv4_mapped, 6to4, or the well-known NAT64 prefix."""
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        return mapped
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.sixtofour is not None:
+            return ip.sixtofour
+        if ip in _NAT64_WELL_KNOWN:
+            return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return None
+
+
+def _metadata_hostnames() -> frozenset[str]:
+    names = set()
+    for entry in _METADATA_HOSTS:
+        try:
+            ipaddress.ip_address(entry)
+        except ValueError:
+            names.add(entry)
+    return frozenset(names)
+
+
+#: 元数据主机名形态（``_METADATA_HOSTS`` 去掉 IP 字面量）—— data_fabric
+#: ``_assert_not_metadata`` 的字符串层消费同一集合。
+METADATA_HOSTNAMES = _metadata_hostnames()
+
+
+def is_metadata_hostname(host: str) -> bool:
+    """主机名（非 DNS 解析）是否为云元数据主机名或其子域。
+
+    大小写、方括号、DNS 尾点均规范化后比对；不解析 DNS —— 解析为空
+    （NXDOMAIN）时调用方仍可据此 fail-closed。
+    """
+    if not host:
+        return False
+    lowered = str(host).strip().strip("[]").lower().rstrip(".")
+    if not lowered:
+        return False
+    for name in METADATA_HOSTNAMES:
+        if lowered == name or lowered.endswith("." + name):
+            return True
+    return False
 
 
 class EgressDeniedReason(str, Enum):
@@ -247,18 +302,21 @@ def _extract_host(url: str) -> Optional[str]:
 
 
 def _canonical_metadata_host(host: str) -> str:
-    """元数据判定前的规范化：IPv4-mapped IPv6 折回内层 IPv4 字面量。
+    """元数据判定前的规范化：IPv4-mapped / 6to4 / NAT64 IPv6 折回内层 IPv4。
 
     ``[::ffff:169.254.169.254]`` 经 _is_private_host 的 mapped 折叠会被
     判为链路本地（私网豁免）——元数据比对必须先于该豁免并看到内层
-    IPv4（review P1-1）。
+    IPv4（review P1-1）。#2392 F-DATA-04：6to4（``2002:a9fe:a9fe::``）
+    同样落入私网豁免、NAT64（``64:ff9b::a9fe:a9fe``）可被精确 allowlist
+    放行 —— 与 data_fabric ``_embedded_ipv4`` 同一实现展开后再比对。
     """
+    bare = host.strip("[]")
     try:
-        ip = ipaddress.ip_address(host.strip("[]"))
+        ip = ipaddress.ip_address(bare.split("%", 1)[0])
     except ValueError:
-        return host
-    mapped = getattr(ip, "ipv4_mapped", None)
-    return str(mapped) if mapped is not None else str(ip)
+        return bare.lower().rstrip(".")
+    embedded = _embedded_ipv4(ip)
+    return str(embedded) if embedded is not None else str(ip)
 
 
 def _redact_url_query(url: str) -> str:

@@ -19,6 +19,50 @@ _DEFAULT_MAX_DATASETS = 20_000
 _ANY_OWNER: Any = object()
 
 
+def global_owner_visibility_allowed() -> bool:
+    """legacy ``owner=None`` 全局条目是否对带 owner 的会话可见（#2392 F-DATA-06）。
+
+    ``DATA_FABRIC_GLOBAL_OWNER_VISIBILITY``：
+    - ``allow`` → True（legacy 单租户）；
+    - ``deny``  → False（多租户隔离）；
+    - ``auto``（默认）/ 未知 → 已部署环境（production/staging）False，
+      development/test True。配置层不可用时按 deny（fail-closed）。
+    """
+    try:
+        from app.core.config import settings
+
+        mode = str(getattr(settings, "DATA_FABRIC_GLOBAL_OWNER_VISIBILITY", "auto") or "auto")
+        mode = mode.strip().lower()
+        if mode == "allow":
+            return True
+        if mode == "deny":
+            return False
+        return not settings.is_deployed_environment()
+    except Exception:  # noqa: BLE001 - 配置不可用：隔离优先
+        return False
+
+
+def owner_scope_visible(
+    entry_owner: Optional[str],
+    owner: Optional[str],
+    *,
+    allow_global: Optional[bool] = None,
+) -> bool:
+    """条目 owner 对请求 owner 是否可见（SpatialCatalog / ConnectionManager 共用）。
+
+    - 请求 ``owner=None``（legacy/全局视图）：legacy 看全部；strict 只看全局条目；
+    - 请求带 owner：自己的条目恒可见；全局条目（entry_owner=None）仅在
+      legacy 全局可见开启时可见；其它 owner 的条目恒不可见。
+    """
+    if allow_global is None:
+        allow_global = global_owner_visibility_allowed()
+    if owner is None:
+        return True if allow_global else entry_owner is None
+    if entry_owner == owner:
+        return True
+    return entry_owner is None and allow_global
+
+
 def _bbox_intersects(box1: List[float], box2: List[float]) -> bool:
     """
     Check if two 2D bounding boxes [minx, miny, maxx, maxy] intersect.
@@ -135,13 +179,20 @@ class SpatialCatalogService:
             return True
         return False
 
-    def _visible(self, dataset_id: str, owner: Optional[str]) -> bool:
+    def _visible(
+        self,
+        dataset_id: str,
+        owner: Optional[str],
+        allow_global: Optional[bool] = None,
+    ) -> bool:
         """owner 作用域可见性：owner=None（legacy/全局视图）看全部；
-        带 owner 看自己 + owner=None 注册的全局条目。"""
-        if owner is None:
-            return True
-        entry_owner = self._owner_map.get(dataset_id, None)
-        return entry_owner is None or entry_owner == owner
+        带 owner 看自己 + owner=None 注册的全局条目。
+
+        #2392 F-DATA-06：strict（多租户）下全局条目对带 owner 的会话不可见，
+        ``owner=None`` 视图也只看全局条目（见 ``owner_scope_visible``）。"""
+        return owner_scope_visible(
+            self._owner_map.get(dataset_id, None), owner, allow_global=allow_global
+        )
 
     def get_dataset(
         self, dataset_id: str, owner: Optional[str] = None
@@ -203,11 +254,14 @@ class SpatialCatalogService:
             profile_snapshot = dict(self._profile_map)
             owner_snapshot = dict(self._owner_map)
 
+        # #2392 F-DATA-06：与 _visible 同一 owner 口径（此前 search 自带一份
+        # 过滤，owner=None 视图与全局条目回落无法统一收紧）。
+        allow_global = global_owner_visibility_allowed()
         for dataset_id, descriptor in catalog_snapshot:
-            if owner is not None:
-                entry_owner = owner_snapshot.get(dataset_id)
-                if entry_owner is not None and entry_owner != owner:
-                    continue
+            if not owner_scope_visible(
+                owner_snapshot.get(dataset_id), owner, allow_global=allow_global
+            ):
+                continue
             dataset_tags = tags_snapshot.get(dataset_id, [])
 
             # 1. Source type filter
