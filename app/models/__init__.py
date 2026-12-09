@@ -140,6 +140,17 @@ from app.models.coordinate_operations import (  # noqa: F401 — 模型注册 + 
 from app.models.map_publication import (  # noqa: F401 — 模型注册 + 再导出（04 线·只读发布）
     MapPublication,
 )
+from app.models.map_series import (  # noqa: F401 — 模型注册 + 再导出（G30）
+    CartographyMapSeries,
+    CartographyMapSeriesVersion,
+)
+from app.models.design_spec import (  # noqa: F401 — 模型注册 + 再导出（G39）
+    CartographyDesignSpec,
+    CartographyDesignSpecVersion,
+)
+from app.models.spatial_query_view import (  # noqa: F401 — 模型注册 + 再导出（G37）
+    SpatialQueryView,
+)
 
 __all__ = [
     "TurnEventRow",
@@ -204,4 +215,9 @@ __all__ = [
     "CartoFeedbackSignal",
     "CartoRecipeAffinity",
     "MapPublication",
+    "CartographyMapSeries",
+    "CartographyMapSeriesVersion",
+    "CartographyDesignSpec",
+    "CartographyDesignSpecVersion",
+    "SpatialQueryView",
 ]
