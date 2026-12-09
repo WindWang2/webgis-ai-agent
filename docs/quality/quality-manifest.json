@@ -6491,7 +6491,8 @@
     "tests/unit/test_reproducible_gis_runtime.py",
     "tests/unit/test_runtime_metrics.py",
     "tests/unit/test_tool_descriptor_v3.py",
-    "tests/unit/workflow_runtime/test_p4_adapters_science.py"
+    "tests/unit/workflow_runtime/test_p4_adapters_science.py",
+    "tests/unit/workflow_runtime/test_p4_run_recovery.py"
    ]
   },
   {
@@ -8443,6 +8444,7 @@
     "tests/unit/test_reproducible_gis_runtime.py",
     "tests/unit/test_runtime_v2_manifest.py",
     "tests/unit/test_session_plan.py",
+    "tests/unit/workflow_runtime/test_p4_run_recovery.py",
     "tests/unit/workflow_runtime/test_reliability_scenarios.py"
    ]
   },
@@ -11476,7 +11478,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "5263a749550d7ec2aadbec2b02806d24a63b578538db4d98f427fe2abdd72eb4",
+ "fingerprint": "4e237e8fbdfb8914f2b682de1276e38d1733f2c3c7da5ffa2311e8b9b5dc3c29",
  "gate": {
   "fields": {
    "capabilities": {
@@ -14813,7 +14815,8 @@
     "tests/unit/test_mapbrief_core.py",
     "tests/unit/test_pi_bridge_compat.py",
     "tests/unit/test_reproducible_gis_runtime.py",
-    "tests/unit/test_tool_retrieval_v4.py"
+    "tests/unit/test_tool_retrieval_v4.py",
+    "tests/unit/workflow_runtime/test_p4_run_recovery.py"
    ],
    "tier": 2
   },
@@ -19856,7 +19859,8 @@
     "tests/unit/test_session_plan.py",
     "tests/unit/test_tool_architecture_fixes.py",
     "tests/unit/test_tool_retrieval_v4.py",
-    "tests/unit/test_tool_surface_v2.py"
+    "tests/unit/test_tool_surface_v2.py",
+    "tests/unit/workflow_runtime/test_p4_run_recovery.py"
    ],
    "tier": 1
   },

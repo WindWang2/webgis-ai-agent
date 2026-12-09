@@ -113,7 +113,6 @@ test.describe('journey-55 成功轨迹到模型 @smoke', () => {
     await projectSelect.selectOption('p-j');
     await page.locator('#rail-tab-chat').click();
     await sendChat(page, '生成学校三档缓冲');
-    await page.waitForTimeout(500);
     const analyzeMode = page.locator('[data-testid="mode-analyze"]');
     if (await analyzeMode.count()) await analyzeMode.first().click();
     await page.locator('#rail-tab-model').click();

@@ -52,11 +52,10 @@ test.describe('journey-25 G45 坐标操作与重投影', () => {
     const sendBtn = page.locator('button[aria-label="发送消息"]');
     // 冷编译注水可能较慢：重试 fill 直至受控输入真正进入 React 状态
     // （未注水时 fill 不触发 onChange，按钮保持 disabled）。
-    for (let i = 0; i < 90; i += 1) {
+    await expect.poll(async () => {
       await composer.fill('你好，准备做一次坐标操作重投影。');
-      await page.waitForTimeout(1000);
-      if (!(await sendBtn.isDisabled())) break;
-    }
+      return !(await sendBtn.isDisabled());
+    }, { timeout: 90_000, intervals: [500, 1_000, 2_000] }).toBe(true);
     expect(await sendBtn.isDisabled(), 'composer hydrated and sendable').toBeFalsy();
     const streamResp = page.waitForResponse(
       (r) => STREAM_PATH.test(new URL(r.url()).pathname) && r.status() === 200,
@@ -206,13 +205,13 @@ test.describe('journey-25 G45 坐标操作与重投影', () => {
     expect(jobResp.ok()).toBeTruthy();
     const job = (await jobResp.json()) as { job_id: string };
     let dlStatus = 'pending';
-    for (let i = 0; i < 90 && !['completed', 'failed', 'cancelled'].includes(dlStatus); i += 1) {
-      await page.waitForTimeout(2000);
+    await expect.poll(async () => {
       const view = await page.request.get(
         new URL(`/api/v1/data-delivery/jobs/${job.job_id}`, API_ORIGIN).href,
         { headers: sessionHeaders });
       dlStatus = ((await view.json()) as { status: string }).status;
-    }
+      return dlStatus;
+    }, { timeout: 180_000, intervals: [1_000, 2_000, 5_000] }).toBe('completed');
     expect(dlStatus, 'delivery completed').toBe('completed');
     const dl = await page.request.get(
       new URL(`/api/v1/data-delivery/jobs/${job.job_id}/download`, API_ORIGIN).href,

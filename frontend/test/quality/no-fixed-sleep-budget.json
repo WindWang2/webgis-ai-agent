@@ -1,0 +1,16 @@
+{
+  "maxOccurrences": 5,
+  "maxFiles": 3,
+  "files": {
+    "e2e/journeys/j9-scene3d-assets.journey.ts": 1,
+    "e2e/journeys/j24-g44-field-contracts.journey.ts": 1,
+    "e2e/journeys/j61-map-comparison.journey.ts": 3
+  },
+  "lockedAt": {
+    "occurrences": 5,
+    "files": 3,
+    "ref": "9a2ec2c81-postmerge",
+    "date": "2026-12-09",
+    "note": "剩余实例为动画/静息测量/有界重试退避；新增固定 sleep 必须先证明没有可用的生产就绪信号。"
+  }
+}

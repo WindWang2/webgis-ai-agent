@@ -23,7 +23,9 @@ test.describe('journey-27 视图历史与受控恢复 @smoke', () => {
     await page.goto('/');
     await awaitShellReady(page);
     await sendChat(page, '分析成都学校分布');
-    await page.waitForTimeout(1500);
+    await expect.poll(() => world.interactionEvents.some(
+      (e) => e.kind === 'viewport_settled' && e.payload['origin'] === 'agent',
+    ), { timeout: 15_000 }).toBe(true);
 
     // 1) 用户手势移动地图（originalEvent 路径）：点击画布左下空白区聚焦，
     // 再用方向键平移（MapLibre keyboard pan 的 move 事件带 originalEvent
@@ -38,8 +40,10 @@ test.describe('journey-27 视图历史与受控恢复 @smoke', () => {
       await mapApp.press('ArrowLeft');
       await mapApp.press('ArrowUp');
     }
-    // 100ms debounce + outbox flush。
-    await page.waitForTimeout(1500);
+    // 100ms debounce + outbox flush 的完成信号 = user provenance 事件真实上行。
+    await expect.poll(() => world.interactionEvents.some(
+      (e) => e.kind === 'viewport_settled' && e.payload['origin'] === 'user',
+    ), { timeout: 15_000 }).toBe(true);
 
     // provenance 三分在真实链路可辨：mock 对话轮的相机命令落定 = agent；
     // 用户拖拽落定 = user（带上行 map_revision）。中断的 agent 命令可能被
@@ -73,7 +77,9 @@ test.describe('journey-27 视图历史与受控恢复 @smoke', () => {
     expect((restoreReq?.body as Record<string, unknown>)['mode']).toBe('view');
 
     // 4) 程序性落定以 origin=restore 上报（导航不开新史代）。
-    await page.waitForTimeout(1500);
+    await expect.poll(() => world.interactionEvents.some(
+      (e) => e.kind === 'viewport_settled' && e.payload['origin'] === 'restore',
+    ), { timeout: 15_000 }).toBe(true);
     const origins = world.interactionEvents
       .filter((e) => e.kind === 'viewport_settled')
       .map((e) => e.payload['origin']);

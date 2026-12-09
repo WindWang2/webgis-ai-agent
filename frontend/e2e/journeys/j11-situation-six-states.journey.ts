@@ -46,7 +46,6 @@ test.describe('journey-11 情境六态 @smoke', () => {
     await page.goto('/');
     await awaitShellReady(page);
     await sendChat(page, '分析各区学校数量');
-    await page.waitForTimeout(1500);
 
     for (const chip of ['scope', 'selection', 'provenance', 'running', 'verifying', 'retryable']) {
       await expect(page.getByTestId(`situation-chip-${chip}`)).toBeVisible({

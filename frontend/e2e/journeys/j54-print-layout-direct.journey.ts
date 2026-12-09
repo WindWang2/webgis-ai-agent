@@ -185,7 +185,6 @@ test.describe('journey-54 纸面直接交互 @smoke', () => {
     await page.goto('/');
     await awaitShellReady(page);
     await sendChat(page, '加载成都小学数据');
-    await page.waitForTimeout(800);
 
     await openPrintLayout(page);
     await expect(page.getByTestId('print-layout-typography-diagnostics')).toContainText('😀');
@@ -302,7 +301,6 @@ test.describe('journey-54 纸面直接交互 @smoke', () => {
     await page.goto('/');
     await awaitShellReady(page);
     await sendChat(page, '加载成都小学数据');
-    await page.waitForTimeout(600);
 
     // 暗色经真实 UI 面板（j5 同款路径），不用 localStorage 私造形状。
     await page.locator('button[aria-label="UI 调整"]').first().click();

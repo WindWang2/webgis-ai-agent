@@ -1,7 +1,7 @@
 {
   "version": 1,
   "adr_watermark": 315,
-  "migration_watermark": 115,
+  "migration_watermark": 116,
   "rules": [
     {
       "pattern": "docs/adr/*",

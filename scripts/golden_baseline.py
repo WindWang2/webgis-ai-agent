@@ -340,7 +340,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             except Exception:  # noqa: BLE001 — 落失败样本失败不影响其余场景
                 logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
             if _is_blocking(promotion):
-                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
+                blocking_failures.append(message)
             else:
                 warnings.append(message)
             continue

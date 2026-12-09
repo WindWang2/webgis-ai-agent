@@ -136,6 +136,8 @@ export function PublicationReaderView({ code }: { code: string }) {
             setMapStyle(result.style as unknown as StyleSpecification);
             setCompiledLayerIds(result.legend.map((l) => l.layerId));
             setLegendDefs(result.legend);
+          } else {
+            setStatus('degraded', result.report.errors[0]?.message ?? t('error'));
           }
         } catch (mapErr) {
           // map spec 失败不阻断等价信息视图（表/统计/说明仍可用）。
@@ -378,7 +380,7 @@ export function PublicationReaderView({ code }: { code: string }) {
             </MapErrorBoundary>
           ) : (
             <div className="absolute inset-0 flex items-center justify-center text-sm text-ink-muted px-8 text-center">
-              {webglUnavailable ? t('webglUnavailable') : t('loading')}
+              {webglUnavailable ? t('webglUnavailable') : status === 'degraded' ? (statusDetail || t('error')) : t('loading')}
             </div>
           )}
           {/* 图层显隐（仅获准层） */}

@@ -38,7 +38,6 @@ test.describe('journey-28 空间查询视图 @smoke', () => {
     await page.goto('/');
     await awaitShellReady(page);
     await sendChat(page, '加载成都小学数据');
-    await page.waitForTimeout(1200);
 
     // 1) 命令面板打开查询视图面板。
     await page.keyboard.press('ControlOrMeta+k');
@@ -47,6 +46,8 @@ test.describe('journey-28 空间查询视图 @smoke', () => {
     await expect(page.getByTestId('query-views-panel')).toBeVisible({ timeout: 10_000 });
 
     // 2) 选源图层（mock 对话轮挂载的 ref 层：面板源选择器来自 HUD _refId）。
+    // 就绪信号 = 对话轮挂载的 ref option 真实出现在源选择器中。
+    await expect(page.getByTestId('query-views-source').locator('option[value="ref:j1-hotspot"]')).toHaveCount(1, { timeout: 10_000 });
     await page.getByTestId('query-views-source').selectOption('ref:j1-hotspot');
     // inspect 自动拉取 → 属性条件行出现。
     await expect(page.getByTestId('query-views-field')).toBeVisible({ timeout: 10_000 });
