@@ -20,9 +20,11 @@ import pytest
 from app.services.chat.continuation_checkpoint import (
     CHECKPOINT_ALIAS,
     CHECKPOINT_SCHEMA,
+    HOST_FORK_UNWIRED,
     RESTORE_OUTCOMES,
     TREE_RESTORE_UNSUPPORTED,
     build_continuation_checkpoint,
+    continuation_restore_residuals,
     load_continuation_checkpoint,
     restore_continuation,
     save_continuation_checkpoint,
@@ -171,6 +173,8 @@ async def test_restore_without_checkpoint_is_honest_absent(monkeypatch):
     assert out["checkpoint_found"] is False
     assert out["vendor_tree"]["supported"] is False
     assert out["vendor_tree"]["reason_code"] == TREE_RESTORE_UNSUPPORTED
+    assert out["host_fork_entry"]["wired"] is False
+    assert out["host_fork_entry"]["residual"] == HOST_FORK_UNWIRED
     assert out["restore"] in RESTORE_OUTCOMES
 
 
@@ -290,3 +294,14 @@ async def test_restore_never_raises(monkeypatch):
     out = await restore_continuation(TARGET, SOURCE, store=_FakeStore())
     assert out["restore"] == "blocked"
     assert out["reason_code"] == "restore_failed"
+
+
+def test_continuation_restore_residuals_disclose_unwired():
+    """#2390 M1: doctor/contract residual probe must stay honest (unwired)."""
+    snap = continuation_restore_residuals()
+    assert snap["restore_continuation_defined"] is True
+    assert snap["host_fork_entry_wired"] is False
+    assert snap["host_fork_residual"] == HOST_FORK_UNWIRED
+    assert snap["vendor_tree_supported"] is False
+    assert snap["vendor_tree_reason_code"] == TREE_RESTORE_UNSUPPORTED
+    assert "note" in snap and snap["note"]

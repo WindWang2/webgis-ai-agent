@@ -644,6 +644,21 @@ class GISSessionRuntime:
                 hk_metrics.record("duplicate_turn_prevented", host=host)
                 await _save_if_fresh(plan, store=self._store, host=host)
                 return []
+            # #2390 M2: same turn_id already terminal (completed/failed/…) —
+            # never re-insert a running row (ledger/end_turn reverse-scan
+            # would otherwise see two records for one id).
+            if current is not None:
+                _journal(
+                    plan, "duplicate_turn", host=host, turn_id=turn_id,
+                    note=(
+                        f"begin_turn for terminal turn "
+                        f"status={current.status} — ignored"
+                    ),
+                    detail={"existing_status": current.status},
+                )
+                hk_metrics.record("duplicate_turn_prevented", host=host)
+                await _save_if_fresh(plan, store=self._store, host=host)
+                return []
             # Interrupt an older still-running turn (restart/resume path).
             # ADR-0208: the phase walks the table to its terminal state too
             # (running → verifying → interrupted) BEFORE the status write —

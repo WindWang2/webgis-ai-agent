@@ -601,7 +601,7 @@ export default function webgisToolsExtension(pi) {
       return; // API 缺席/未初始化：维持既有失败路径，不发明回落
     }
     const candidates = [...new Set(active)]
-      .filter((name) => strictClean.has(name) && !suppressedStrict.has(name)
+      .filter((name) => strictClean.has(name) && !isStrictSuppressed(name)
         && strictUploadBase.has(name));
     if (candidates.length === 0) return;
     let reRegistered = 0;
@@ -610,7 +610,7 @@ export default function webgisToolsExtension(pi) {
       if (!base) continue;
       try {
         pi.registerTool({ ...base });
-        suppressedStrict.add(name);
+        suppressStrictTool(name);
         reRegistered += 1;
       } catch (err) {
         // 重注册失败（stale ctx 等）：该工具本轮保持 strict，如实继续。
@@ -644,7 +644,7 @@ export default function webgisToolsExtension(pi) {
     if (typeof pi.getActiveTools !== "function") return;
     const rejected = extractRejectedTool(errorText);
     if (rejected && strictUploadBase.has(rejected)) {
-      if (suppressedStrict.has(rejected)) {
+      if (isStrictSuppressed(rejected)) {
         // 已剥除的工具再被拒 → 请求面仍有 strict 负载（其余活跃 strict
         // 工具被上游逐个点名或同样校验失败）→ 升级为整剥剩余（直接通道
         // P1-1「per-tool 剥离在多 strict 工具请求上会级联 400」同款裁定）。
@@ -656,7 +656,7 @@ export default function webgisToolsExtension(pi) {
       }
       try {
         pi.registerTool({ ...strictUploadBase.get(rejected) });
-        suppressedStrict.add(rejected);
+        suppressStrictTool(rejected);
         console.error(buildFallbackLine([rejected], "invalid_tool_schema"));
       } catch (err) {
         console.error(`[webgis-tools] strict fallback re-register failed for ${rejected}:`, err);
@@ -687,10 +687,10 @@ export default function webgisToolsExtension(pi) {
   // 绝不二次回落）。
   // - `strictUploadBase`：strict_upload 工具的**无** constrainedSampling
   //   注册底稿（回落时重注册即「剥旗标」，execute 闭包复用同一桥接管线）；
-  // - `suppressedStrict`：进程内即焚（provider 进程重启即恢复 strict）——
-  //   语义 =「该工具下一次调用起关闭 strict 且保持」（per-tool 粒度的
-  //   宿主侧实现，ADR-0335；vendor 协议无跨进程 per-tool 面，进程内
-  //   重注册即唯一面）；
+  // - `suppressedStrict`：进程内 per-tool 抑制表（Map name→ts；#2390 M5）——
+  //   语义 =「该工具下一次调用起关闭 strict」；默认 TTL 300s 后 before_agent_start
+  //   重挂 constrainedSampling（PI_SUPPRESSED_STRICT_TTL_MS=0 退回粘性/重启才恢复）；
+  //   vendor 协议无跨进程 per-tool 面，进程内重注册即唯一面；
   // - `strictFallbackEngaged`：**仅整剥回退路径**的 turn 内一次性闸，每轮
   //   before_agent_start 复位（per-tool 路径不经此闸 —— suppressedStrict
   //   天然幂等；宿主侧 parse_strict_fallback_line → strict_compat
@@ -702,7 +702,59 @@ export default function webgisToolsExtension(pi) {
   const strictKillSwitch = ["0", "false", "off", "no"]
     .includes(String(process.env.PI_PROVIDER_STRICT_TOOLS ?? "").trim().toLowerCase());
   const strictUploadBase = new Map();
-  const suppressedStrict = new Set();
+  // #2390 M5: Map name → suppressAtMs. TTL / periodic retry clears sticky
+  // process-level suppression so a misclassified tool can regain strict
+  // without restarting the Pi worker. Default 5 minutes; 0 = sticky (legacy).
+  const suppressedStrict = new Map();
+  const suppressedStrictTtlMs = (() => {
+    const raw = String(process.env.PI_SUPPRESSED_STRICT_TTL_MS ?? "").trim();
+    const value = Number.parseInt(raw, 10);
+    if (raw === "0") return 0;
+    return Number.isFinite(value) && value >= 1000 && value <= 86400000
+      ? value
+      : 300000;
+  })();
+  const suppressStrictTool = (name) => {
+    suppressedStrict.set(name, Date.now());
+  };
+  const isStrictSuppressed = (name) => {
+    if (!suppressedStrict.has(name)) return false;
+    const ttl = suppressedStrictTtlMs;
+    if (!ttl) return true; // sticky legacy when TTL disabled
+    const at = suppressedStrict.get(name);
+    if (!Number.isFinite(at) || Date.now() - at >= ttl) {
+      suppressedStrict.delete(name);
+      return false;
+    }
+    return true;
+  };
+  const retryExpiredSuppressedStrict = () => {
+    const ttl = suppressedStrictTtlMs;
+    if (!ttl || typeof pi.registerTool !== "function") return;
+    const now = Date.now();
+    for (const [name, at] of [...suppressedStrict.entries()]) {
+      if (Number.isFinite(at) && now - at < ttl) continue;
+      const base = strictUploadBase.get(name);
+      if (!base) {
+        suppressedStrict.delete(name);
+        continue;
+      }
+      try {
+        pi.registerTool({
+          ...base,
+          constrainedSampling: { type: "json_schema", strict: "prefer" },
+        });
+        suppressedStrict.delete(name);
+        console.error(
+          `[webgis-tools][strict-retry] tool=${String(name).replace(/[^A-Za-z0-9_.\-]/g, "")} after_ttl_ms=${ttl}`,
+        );
+      } catch (err) {
+        // Keep suppressed and bump timestamp so we do not spin every turn.
+        suppressedStrict.set(name, now);
+        console.error(`[webgis-tools] strict retry re-register failed for ${name}:`, err);
+      }
+    }
+  };
   let strictFallbackEngaged = false;
 
   for (const tool of nativeTools) {
@@ -882,6 +934,8 @@ export default function webgisToolsExtension(pi) {
     pi.on("before_agent_start", async (event) => {
       // ADR-0332 WP1：每轮复位回落闸（一次性语义按 turn 计，不跨轮继承）。
       strictFallbackEngaged = false;
+      // #2390 M5：TTL 到期的 suppressedStrict 重试挂回 strict 底稿。
+      retryExpiredSuppressedStrict();
       const current = event.systemPrompt || "";
       let rewritten = `${GIS_IDENTITY}\n\n${current}`;
       for (const opening of CODING_ASSISTANT_OPENINGS) {

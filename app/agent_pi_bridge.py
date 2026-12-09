@@ -298,6 +298,23 @@ def _get_shared_dispatch_service() -> "ToolDispatchService":
 _DISPATCH_CACHE_MAX = 128
 _SESSION_PLAN_CACHE_MAX = 128
 _SESSION_EXECUTED_SETS_MAX = 128
+# #2390 M3: secondary hard cap when soft eviction stops because every
+# remaining key is still in an in-flight ``_active_turns`` session. Soft
+# protect (#1384 H04) still preferred; hard cap bounds process memory.
+_DISPATCH_CACHE_HARD_MAX = 512
+_SESSION_PLAN_CACHE_HARD_MAX = 512
+_SESSION_EXECUTED_SETS_HARD_MAX = 512
+_dispatch_cache_hard_evictions = 0
+
+
+def dispatch_cache_stats() -> dict[str, int]:
+    """Cheap process-local sizes for ops / doctor (#2390 M3)."""
+    return {
+        "dispatch_cache_size": len(_dispatch_result_cache),
+        "session_plan_sse_cache_size": len(_session_plan_sse_cache),
+        "session_executed_sets_size": len(_session_executed_sets),
+        "dispatch_cache_hard_evictions": int(_dispatch_cache_hard_evictions),
+    }
 
 
 def _cache_session_is_active(sid: object) -> bool:
@@ -328,8 +345,16 @@ def _evict_cache_protect_active(
     cache: dict,
     max_cap: int,
     is_tuple_key: bool = True,
+    *,
+    hard_max: int | None = None,
 ) -> None:
-    """Evict oldest inactive entries; never pop in-flight ``_active_turns`` keys (#1384 H04)."""
+    """Evict oldest inactive entries; prefer not to pop in-flight ``_active_turns`` keys (#1384 H04).
+
+    When every remaining key is still active-protected and size exceeds
+    ``hard_max`` (#2390 M3), force-evict oldest entries so a long-lived
+    multi-session worker cannot grow without bound.
+    """
+    global _dispatch_cache_hard_evictions
     if len(cache) <= max_cap:
         return
     for key in list(cache.keys()):
@@ -338,22 +363,49 @@ def _evict_cache_protect_active(
             cache.pop(key, None)
             if len(cache) <= max_cap:
                 return
-    # H04 (#1384): never evict keys belonging to in-flight ``_active_turns``.
-    # If the cache is still over cap (all remaining sessions are live), leave
-    # them — refuse further eviction rather than dropping geojson_ref for a
-    # turn whose SSE adapter has not yet consumed the result.
+    # H04 (#1384): prefer not to evict keys belonging to in-flight
+    # ``_active_turns``. Soft path stops here when still over soft cap.
+    if hard_max is None or len(cache) <= hard_max:
+        return
+    # Hard secondary cap: FIFO force-evict oldest (dict insertion order).
+    while len(cache) > hard_max:
+        try:
+            oldest = next(iter(cache))
+        except StopIteration:
+            break
+        cache.pop(oldest, None)
+        _dispatch_cache_hard_evictions += 1
+    logger.warning(
+        "[PiBridge] cache hard-cap eviction applied size=%s soft_max=%s hard_max=%s",
+        len(cache), max_cap, hard_max,
+    )
 
 
 def _evict_dispatch_result_cache() -> None:
-    _evict_cache_protect_active(_dispatch_result_cache, _DISPATCH_CACHE_MAX, is_tuple_key=True)
+    _evict_cache_protect_active(
+        _dispatch_result_cache,
+        _DISPATCH_CACHE_MAX,
+        is_tuple_key=True,
+        hard_max=_DISPATCH_CACHE_HARD_MAX,
+    )
 
 
 def _evict_session_plan_sse_cache() -> None:
-    _evict_cache_protect_active(_session_plan_sse_cache, _SESSION_PLAN_CACHE_MAX, is_tuple_key=True)
+    _evict_cache_protect_active(
+        _session_plan_sse_cache,
+        _SESSION_PLAN_CACHE_MAX,
+        is_tuple_key=True,
+        hard_max=_SESSION_PLAN_CACHE_HARD_MAX,
+    )
 
 
 def _evict_session_executed_set() -> None:
-    _evict_cache_protect_active(_session_executed_sets, _SESSION_EXECUTED_SETS_MAX, is_tuple_key=False)
+    _evict_cache_protect_active(
+        _session_executed_sets,
+        _SESSION_EXECUTED_SETS_MAX,
+        is_tuple_key=False,
+        hard_max=_SESSION_EXECUTED_SETS_HARD_MAX,
+    )
 
 
 def cache_dispatch_result(
