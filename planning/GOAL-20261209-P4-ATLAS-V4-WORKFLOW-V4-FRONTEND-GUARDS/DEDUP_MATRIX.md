@@ -23,3 +23,13 @@
 1. **openapi.json**：若 rebase 时 P1 已合入并重刷快照，直接在合并结果上再跑本波刷新命令（一次重刷覆盖双方端点）。
 2. **endpoint-scope-matrix.csv**：纯追加型 CSV，rebase 手工保留两侧行即可。
 3. **registry.ts / messages.ts**：同为追加型，双方保留。
+
+## 追记（2026-12-10 review 清偿）
+
+- `app/models/project.py`：本波唯一接触 = `WorkflowScheduleRun` 类 docstring 的
+  漂移修正（skipped「词表预留不写」→「ADR-0336 已实装」），零语义/零列变更；
+  该文件不被任何并行波占用（P1 动 `app/models/__init__.py`，无冲突面）。
+- `frontend/lib/api/project.ts` / `lib/hooks/use-workflow-workspace.ts` /
+  `components/sidebar/workflow/{recovery-actions,run-inspector}.tsx` /
+  `components/sidebar/project-tab.tsx`：WP5 明示目标面（续跑 UI 入口），
+  全部为可选 prop/可选参数扩展（缺省行为逐位不变）；DEDUP 无并行波占用记录。

@@ -41,24 +41,31 @@
 
 ## 验证命令与输出摘要（Test Evidence）
 
-- `pytest tests/unit/atlas_batch tests/cartography/atlas_batch --no-cov -q` → 累计 **≥66 通过**（基线 183 + 新增 31：模板 10 / 对比 12 / QA 报告 9）；两遍一致。
-- `pytest tests/unit/workflow_runtime --no-cov -q` → 累计 **≥95 通过**（基线 539 + 新增 23：misfire 5 / 日历 7 / portable 11）；导入导出往返指纹一致测试通过；两遍一致。
+- `pytest tests/unit/atlas_batch tests/cartography/atlas_batch --no-cov -q` → 基线 183 + 新增 **38**（模板 11 / 对比 12 / QA 报告 9 / 清偿 2 直驱面）→ 两遍累计口径见下行。
+- `pytest tests/unit/atlas_batch tests/cartography/atlas_batch tests/unit/workflow_runtime --no-cov -q`（三目录一次跑）→ **pass1 777 passed / pass2 783 passed EXIT=0**（差值 = review 清偿 +7 测试；远超任务书 ≥66 / ≥95 门槛）；导入导出往返指纹一致测试通过（两遍均含）。
 - `alembic upgrade head && alembic heads` → 单 head `0117_atlas_templates`；`tests/test_deploy_migration_wiring.py`、`tests/test_sqlite_fk_noop_contract.py` 通过（随 contract 批次 94 passed）。
 - `pytest tests/quality/test_api_compatibility.py tests/unit/api_contract/test_field_contract.py tests/unit/api_contract/test_response_model_coverage.py --no-cov -q` → **20 passed**（刷新后验证模式）；`pytest tests/test_endpoint_scope_matrix.py --no-cov -q` → **15 passed**。
-- `pnpm vitest run`（新增面）→ 索引图 6 / 模板面板 5 / 工具面板 6 / 日历 4 / key-completeness 12（含 own 目录清零新用例）= **新增 ≥22 用例**；`pnpm run test:ci --maxWorkers=2` 连续两遍通过；`pnpm run lint`、`pnpm run typecheck` 退出码 0。
+- `pnpm vitest run`（新增面）→ 索引图 6 / 模板面板 6 / 工具面板 6 / 日历 4 / key-completeness 12（含 own 目录清零新用例）= **新增 ≥30 用例**。
+- `pnpm run test:ci --maxWorkers=2` → 第一遍（修复 3 组回归后）**788 文件 / 7290 例全过 EXIT=0**；第二遍首跑 1 例与本波无关的既有 flaky（`components/data-import/import-workbench`：隔离复跑 2×13 全过 + `git diff origin/master...HEAD` 对 data-import 零触碰），复跑 **788 文件 / 7290 例全过 EXIT=0**——flake 证据链如实披露。
+- `pnpm run lint`、`pnpm run typecheck` 退出码 0（review 清偿后复验）。
 - `pnpm run test:a11y` → **5 passed**（路由派生守卫 + `/`、`/geoai`、`/story`、`/p/[code]`→夹具 a11ysmoke01；全部 critical=0 serious=0 color-contrast=0，reader 深层 tabs=4）。
 - Playwright：`npx playwright test --project=journeys e2e/journeys/j69-* e2e/journeys/j70-* --workers=1` → **2 passed**（j69 8.0s / j70 7.3s）。
 - `rg -n ": any" frontend/components/atlas frontend/components/workflow frontend/lib/workflow` → **0 命中**。
-- `pnpm run build` → 终验一次通过（见终验记录）。
+- `pnpm run build` → 终验一次通过（`BUILD_EXIT=0`，Compiled successfully）。
 - `git diff --name-only origin/master...HEAD` 不含 `frontend/package.json`、`pnpm-lock.yaml`、`quality-e2e.yml`、既有旅程（j1/g48/j30/j7）、CHANGELOG、`.goal-loop-ledger.md`、chat.json、P5 Pi 面。
 - `ruff check app/ tests/ main.py manage.py` → All checks passed!（退出码 0）。
 
 ## Review 意见与清偿（Independent Review）
 
-- Reviewer：独立只读对抗 review subagent（与实现者不同上下文）；结论：<待回填>
-- 计数：P0 ×<n> / P1 ×<n> / P2 ×<n>
-- 逐条清偿：<待回填>
-- 未清偿项：<待回填>
+- Reviewer：独立只读对抗 review subagent（独立上下文，逐文件审查 + 运行时验证）；结论：**ACCEPT-AFTER-FIXES**（P1 全清偿后可合入）
+- 计数：P0 ×0 / P1 ×4 / P2 ×8 / P3 ×4（详见 planning/REVIEW.md）
+- 逐条清偿（commit 0c4ea2271）：
+  - `P1-1 包导入可把调度挂到模板行（绕过 template 守卫）` → 调度/钩子段对哨兵行拒绝（`template_requires_instantiation` 披露跳过）+ `test_import_schedule_to_template_row_disclosed` / `test_import_hook_on_template_row_disclosed`
+  - `P1-2 导入事务性（create_hook 中途 commit 使回执与库态背离）` → 钩子段 no-commit 内联创建（凭证 helper 单源复用），全程单事务一次 commit；docstring 承诺同步修正
+  - `P1-3 内嵌标记缺值静默留 {{param}} 入 spec` → `_sub` 缺值计入 missing 走 typed 抛错 + `test_substitute_embedded_marker_unresolved_typed`
+  - `P1-4 面板参数全按字符串发送（integer/boolean 必 422）` → `coerceParamValues` 按 schema 类型收口 + 面板测试断言 `param_values` 真类型
+  - P2 即修 6 项（preview/导入首算 typed 422、docstring 漂移、日历首选拉取、bundle is_template bool + 段基数上界、identical 口径文档化、空 ids 422）+ P3 3 项（HTML 元素守卫/create 匿名 401 对齐/QA 门口径注）；P2-1（overwrite 复导入复制调度/钩子）披露为有意语义归属后续、P2-8 无需修
+- 未清偿项：无 P0/P1；P2-1 与 P3-缩进（实检未复现）见 REVIEW.md 处置记录
 
 ## 风险与回滚（Compatibility & Rollback）
 
