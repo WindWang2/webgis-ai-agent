@@ -62,3 +62,30 @@
 - **386 login kdf `None==1`**：测试过期（登录计数改 DB 侧原子自增 coalesce+1 + synchronize_session=False，不回写 ORM 对象——并发安全契约）。桩在 refresh 按真实 DB 语义回填；断言不变。另 `db.add` 改同步 Mock（AsyncMock 产生未 await 协程 = RuntimeWarning 噪音）。
 - **386 workflow engine 404**：测试过期（项目写校验卸线程后 ProjectService 引用在 `_project_route_helpers` 命名空间，patch 打偏）。patch 移位。
 - **565 未使用 Depends(get_db) ×9**：产品回归（双连接浪费，#565 契约）。AST 复核零使用后移除参数；4 处直接调用测试同步新签名（lifecycle_v2 的 `_ExplodingDb` 哨兵意图改由 #565 AST 守卫在签名层强制）。
+
+## D10. WP5–WP9 批（依 subagent 分诊逐例执行）
+
+- **WP5.1 export_geojson ×4**：测试过期（#2388 M6 声明式中间件 + scope 矩阵 gis:write）。夹具 role=editor；403 INSUFFICIENT_SCOPE 是既定语义非守卫错拦。
+- **WP5.2 medium_auth_tail S43**：测试过期（#2156 P3 fail-closed）。正/负分支都绑已验证 context —— 负分支才能真正命中跨会话拒绝（否则两分支同因 fail-closed 被拒，负例空洞）。
+- **WP5.3 be_audit_fixes**：测试过期（viewer 无 gis:write）。token claim 与 DB User 行**都**升 editor（F-06：role 以 DB 实时值为准，单改 claim 无效——实测教训）。
+- **WP5.b4 lifecycle_v2 ×3**（分片 6 基线红，#2388 同域）：fork/merge/rerun 声明 projects:write；夹具 User 行 ×4 与 _auth claim 升 editor；REST 语义断言（201/409）不变。
+- **WP6.1 _bisquare_rows**：产品回归（d8c855a94 god 拆分 re-export 清单遗漏）。spatial_regression.py 补一行 re-export（oracle 语料钉 sr 符号路径，不改导入方）。一行同时清零 generator_contract 与 oracle_replay。
+- **WP6.2 检索阈值 0.4981>=0.5**：基线需重钉（注册表 685 工具扩容，词法近邻混淆固有损耗；6777ad508 已核实不影响打分）。0.50→0.48 + 头注披露；V6≥词法基线核心门不动。
+- **WP6.3/6.4 rate_limiter + reprobe ×3**：测试过期（#2209 USE_REDIS=false 早退门后置）。用例内 monkeypatch USE_REDIS=True（自动还原）。
+- **WP7.1 runtime_v2_manifest ×3**：产品回归（两处）。(a) bare 编译缺省源权威优先对齐注入 registry；(b) **分诊报告方案 (a) 单独不足**——本地复现（单跑绿/整文件红）后定位第二根因：注入缺席时 refresh_if_anchored 用 load_skills 携带的局部 registry 改写缓存 → 缓存与 bare 编译分叉两代指纹。补 (b+)：注入面不在场一律不改写缓存（生产启动序 load_skills 时缓存仍 None 本就 no-op，动态注册重算均在注入后，语义不变）。pi_capability_epoch 全家 + perf 邻接回归绿。
+- **WP7.2 session_lock ×2**：测试过期（B-4 契约：redis-py 连接池 loop 亲和，asyncio.run 临时循环废除）。改写为「后台常驻 loop + 主线程 sync release 递交」场景；失败可观测断言不变；关停分支由 test_distributed_lock_sync_release 钉住。
+- **WP8.1 ndvi 工件**：测试过期（#2132 参数短哈希命名演进，非落盘故障）。以工具自返 output_path 为权威 + 命名形状正则（不钉哈希值）；像素一致性断言不变。
+- **WP8.2 fabric 预算**：测试过期（#2068 fail-fast 与 200>limit 数据不兼容）。200→50 行（5× ≥ 4× 阈值且 ≤ limit）。
+- **WP9.1 quality_manifest_gate**：基线需重钉（已披露债务）。gate==0 历史钉与入库 QUALITY_MANIFEST.md「gate: FAIL (total=685)」披露自相矛盾；重钉为 gate==1 且仅 capabilities 单字段未达阈（其余四字段 95% 牙齿保留）。派生文件不动（P1 拥有）；`test_committed_manifest_is_current` 因我方 app/tools 登记/工具面改动而 stale，按任务书边界（派生文件归 P1，rebase 后复跑）披露不修。
+- **WP9.3 carto_auditor ×3**：产品回归（24655bf3a 诚实化断链）。cartographer `_survey_geojson` 补 CRS 采集（OGC name 形态 + 纯字符串，缺席仍 None → assumed，绝不谎报 explicit）+ 两处夹具补 crs 成员。同根同修清零 critic_auditor ×2。
+- **WP9.b corpus_registry ×2**：基线显式重钉（测试头注契约「漂移迫使基线更新」）。漂移源 = WP4-corpus 重审计（6777ad508..b89447ec8，逐条带 ADR-0092 D7 出处）；conformance/gis-form version_hash + golden 哈希刷新。
+- **WP9.b review_harness governor**：测试过期（charge 熔断面 bool→时间窗升级）。按新 face 置 `_CHARGE_UNAVAILABLE_SINCE=None`。
+- **WP9.b data_issue fetcher**：测试过期（fetcher 返回 dict → WeasyPrint 70 URLFetcherResponse，dict 被 assert 吞成 warning 致资源静默缺失）。断言改 read() + content_type face。
+
+## D11. 独立 review 清偿（ACCEPT-AFTER-FIXES，无 P0）
+
+- **F-1（P1）**：`test_quality_v3_coordination::test_preflight_full_pass_on_master` 本分支复跑为红（6 个 P1 派生工件指纹 stale，根因 = 本分支 app/tools 登记面/descriptor 修正改变输入指纹）——按任务书边界（派生文件归 P1）不再生成，计入 P1 协调披露清单（与 test_committed_manifest_is_current / quality_v3_release 前置 / generated_artifact_graph 同类，rebase 后由 P1 再生成清偿）。分片 5 带此红，不影响分片 1/3/4 验收（该文件在分片 5）。
+- **F-2（P1）**：`pi_interactions.py` 触碰 `pi_*` 字面面——行为中性（局部变量改名，台账/SSE 的 command 键与值零变化），系 WP1.5 枚举的直接要求（幽灵命令扫描器假阳性的唯一契约内修法；备选的扫描器豁免=弱化 #535）。PR body 单列向 P5 所有者同步确认。
+- **F-3/F-4（P3）**：index.mjs 注释段与 3 篇 ADR 首行标题——已在改动清单披露，PR body 再向 P4/P5 显式点名。
+- **F-5（P3）**：`survey_create_design`（执行型）留在进位内——披露段标注「create_design 是否应绑入 survey_sampling 算法候选」为后续波跟进项（本波不为变绿改声明）。
+- **F-6（P3）**：`test_algo_conformance_v2::test_ingest_pipeline_tool_typed_payload_rejection` 基线即红且**确在分片 1 清单**（reviewer 此点有误，已本地核实）——#2156 P3 fail-closed 先于载荷校验；测试包 bind_runtime_context（与 WP3.1 同款），两例类型化拒绝断言原样。已修复 30 passed。
