@@ -590,6 +590,13 @@ def union_covers_request(plan: GridSheetingPlan) -> bool:
     enabled = [s for s in plan.sheets if not s.disabled]
     if not enabled:
         return False
+    if getattr(plan, "plan_kind", "grid") == "corridor":
+        # #2391 G-M2：走廊计划的请求域是**走廊带**（中心线 ± width/2，
+        # 多排带含横向排偏移），不是中心线包络 bbox —— 复用构造期
+        # ``_corridor_coverage_ok`` 同一采样口径独立复算（含多排横向
+        # 边缘采样），再叠加下方包络双门（只收紧不放宽）。
+        if not _corridor_plan_coverage_ok(plan):
+            return False
     fwd, _ = _transformers(plan.projection)
     polygon = getattr(plan.request, "polygon_wgs84", None)
     if polygon:
@@ -627,6 +634,34 @@ def union_covers_request(plan: GridSheetingPlan) -> bool:
         and wmaxx >= req[2] - tol_deg and wmaxy >= req[3] - tol_deg
     )
     return bool(projected_ok and wgs84_ok)
+
+
+def _corridor_plan_coverage_ok(plan: Any) -> bool:
+    """走廊计划的沿线 + 横向覆盖复算（QA 门 6 与构造期同口径）。
+
+    ``corridor_sheeting._corridor_coverage_ok`` 是构造期 ``coverage_ok``
+    的事实源：中心线按 1/4 幅长采样，多排带（``rows > 1``）追加每个里程
+    点沿法向 ±外排轴偏移的横向边缘采样。此处从计划自身重建投影
+    Transformer 与横向幅面，使 QA 复算走**同一**采样面（而非只看
+    ``request.bbox_wgs84`` 中心线包络）。异常 → False（fail-closed）。
+    """
+    from app.services.atlas_batch.corridor_sheeting import _corridor_coverage_ok
+
+    request = plan.request
+    try:
+        fwd, inv = _transformers(plan.projection)
+        across_m = (float(request.page_height_mm) - 2 * float(request.margin_mm)) \
+            / 1000.0 * float(request.target_scale)
+        return bool(_corridor_coverage_ok(
+            request,
+            list(plan.sheets),
+            fwd_t=fwd,
+            inv_t=inv,
+            n_rows=int(getattr(plan, "rows", 1) or 1),
+            across_m=across_m,
+        ))
+    except Exception:  # noqa: BLE001 — 覆盖判据 fail-closed，不炸 QA
+        return False
 
 
 def sheet_binding_view(sheet: GridSheet) -> Dict[str, Any]:

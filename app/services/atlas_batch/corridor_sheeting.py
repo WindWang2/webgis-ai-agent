@@ -101,7 +101,11 @@ class CorridorSheetingRequest(BaseModel):
 
     @property
     def bbox_wgs84(self) -> Tuple[float, float, float, float]:
-        """中心线包络 (W, S, E, N)（QA 门 6 ``union_covers_request`` 判据域）。"""
+        """中心线包络 (W, S, E, N)（投影选择 / QA 门 6 包络双门的判据域）。
+
+        注意：这只是中心线包络，不含 ``width_m`` 横向缓冲 —— 走廊带的
+        沿线 + 横向覆盖由 QA 门 6 经 ``_corridor_coverage_ok`` 同口径
+        复算（#2391 G-M2）。"""
         lons = [c[0] for c in self.centerline]
         lats = [c[1] for c in self.centerline]
         return (min(lons), min(lats), max(lons), max(lats))

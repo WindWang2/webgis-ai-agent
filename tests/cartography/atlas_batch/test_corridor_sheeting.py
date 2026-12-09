@@ -286,3 +286,69 @@ def test_corridor_qa_gate6_detects_annotation_tamper():
     assert report.sheet_grid_complete is False
     assert any(v["code"] == "grid_annotation_mismatch"
                for v in report.violations)
+
+
+# ── #2391 G-M2：QA 门 6 走廊覆盖复算与构造期 _corridor_coverage_ok 同口径 ──
+
+
+def _shift_sheets_north(plan, sheets_to_shift, dy_m):
+    """把指定图幅在投影面沿 +y 平移 dy_m（同步更新 WGS84 包络）。"""
+    from app.services.atlas_batch.grid_sheeting import _transformers
+
+    _fwd, inv = _transformers(plan.projection)
+    moved = []
+    for s in plan.sheets:
+        if s.sheet_id not in sheets_to_shift:
+            moved.append(s)
+            continue
+        pb = s.projected_bounds
+        bw = s.bounds_wgs84
+        lat0 = inv.transform(pb[0], pb[1])[1]
+        lat1 = inv.transform(pb[0], pb[1] + dy_m)[1]
+        dlat = lat1 - lat0
+        moved.append(s.model_copy(update={
+            "projected_bounds": (pb[0], pb[1] + dy_m, pb[2], pb[3] + dy_m),
+            "bounds_wgs84": (bw[0], bw[1] + dlat, bw[2], bw[3] + dlat),
+        }))
+    return plan.model_copy(update={"sheets": moved})
+
+
+def test_gm2_gate6_detects_collapsed_multi_row_lateral_coverage():
+    """多排带：把第 2 排整体北移到与第 1 排重叠 → 南侧横向边缘漏盖。
+
+    中心线包络仍被图幅并集盖住（旧门 6 只看中心线 bbox → 假绿）；
+    构造期 ``_corridor_coverage_ok`` 的横向边缘采样判 False —— QA 门 6
+    必须同口径判 ``sheet_grid_complete=False``。
+    """
+    from app.services.atlas_batch.corridor_sheeting import _corridor_coverage_ok
+    from app.services.atlas_batch.grid_sheeting import _transformers
+
+    plan = plan_corridor_sheets(_request(width_m=5000.0), max_sheets=20)
+    assert plan.rows == 2
+    across = across_of(plan)
+    row2_ids = {s.sheet_id for s in plan.sheets if s.row == 1}
+    collapsed = _shift_sheets_north(plan, row2_ids, across)
+
+    fwd, inv = _transformers(plan.projection)
+    assert _corridor_coverage_ok(
+        plan.request, collapsed.sheets, fwd_t=fwd, inv_t=inv,
+        n_rows=plan.rows, across_m=across) is False, "构造期口径：横向漏盖"
+    assert union_covers_request(collapsed) is False, \
+        "QA 门 6 复算须与构造期同口径（旧实现只看中心线包络 → True）"
+
+    bindings = [
+        _B(s.sheet_id, grid_sheet=corridor_binding_view(s))
+        for s in collapsed.sheets
+    ]
+    report = verify_sheet_grid(AtlasQaReport(), bindings, grid_plan=collapsed)
+    assert report.sheet_grid_complete is False
+    assert any(v["code"] == "grid_coverage_insufficient"
+               for v in report.violations)
+
+
+def test_gm2_unedited_corridor_plans_still_pass_gate6():
+    """未编辑的单排 / 多排走廊计划：新口径不误杀。"""
+    for width in (2000.0, 5000.0):
+        plan = plan_corridor_sheets(_request(width_m=width), max_sheets=20)
+        assert plan.coverage_ok is True
+        assert union_covers_request(plan) is True

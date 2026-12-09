@@ -105,6 +105,14 @@ def detect_raster_change(
     if threshold is not None and not (np.isfinite(threshold) and threshold > 0):
         raise ValueError(f"threshold must be a positive finite number, got {threshold!r}")
 
+    # #2391 G-M3：lib 公共入口纵深校验（A/B 输入 + 显式/派生输出）。
+    from app.utils.path import validate_raster_input_path
+
+    raster_a = validate_raster_input_path(raster_a)
+    raster_b = validate_raster_input_path(raster_b)
+    if out_path is not None:
+        out_path = validate_raster_input_path(out_path)
+
     with rasterio.open(raster_a) as _probe_a, rasterio.open(raster_b) as _probe_b:
         if not (1 <= band <= _probe_a.count):
             raise ValueError(

@@ -395,6 +395,9 @@ def reclassify(
         dict with output_path, stats, and metadata.
     """
     _validate_scheme(scheme)
+    # #2391 G-M3：lib 公共入口纵深校验（输入 + 同目录派生输出均在 DATA_DIR）。
+    from app.utils.path import validate_raster_input_path
+    raster_path = validate_raster_input_path(raster_path)
     out_path = _suffix_output_path(
         raster_path, "_reclassified.tif",
         params={"scheme": [
@@ -525,6 +528,11 @@ def raster_calculator(
     import numexpr as ne
 
     _validate_raster_expression(expression)
+    # #2391 G-M3：lib 公共入口纵深校验（A/B 输入 + 同目录派生输出）。
+    from app.utils.path import validate_raster_input_path
+    raster_a = validate_raster_input_path(raster_a)
+    if raster_b is not None:
+        raster_b = validate_raster_input_path(raster_b)
     out_path = _suffix_output_path(
         raster_a, "_calc.tif",
         params={"expression": expression,
@@ -751,6 +759,9 @@ def resample_raster(
         "resampling": resampling,
         "resolution_unit": resolution_unit,
     }
+    # #2391 G-M3：lib 公共入口纵深校验（输入 + 同目录派生输出）。
+    from app.utils.path import validate_raster_input_path
+    raster_path = validate_raster_input_path(raster_path)
     out_path = _suffix_output_path(raster_path, "_resampled.tif",
                                    params=params)
 

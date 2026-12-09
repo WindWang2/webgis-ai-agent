@@ -71,6 +71,12 @@ def zonal_statistics(
     if stats is None:
         stats = ['mean', 'sum', 'max', 'min']
 
+    # #2391 G-M3：lib 公共入口纵深校验 —— 直调 / 绕过 SpatialAnalyzer 时
+    # raster_path 同样不得逃出 DATA_DIR（polygons 路径 #2134 同纪律）。
+    from app.utils.path import validate_raster_input_path
+
+    raster_path = validate_raster_input_path(raster_path)
+
     with rasterio.open(raster_path) as src:
         raster_crs = src.crs
 

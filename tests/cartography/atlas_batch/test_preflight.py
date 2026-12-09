@@ -163,3 +163,59 @@ def test_rest_preflight_endpoint(api_env, spec_store):
     body["session_id"] = "no-such-session"
     resp = api_env["client"].post("/api/v1/atlas/jobs/preflight", json=body)
     assert resp.status_code == 404
+
+
+# ── #2391 G-M1：DEM 可用性全量检查 + 晕渲层缺 DEM 源不假绿 ──────────────
+
+
+def _dem(status_doc):
+    return _checks(run_preflight(_spec(), status_doc))["dem_available"]
+
+
+def test_gm1_hillshade_without_dem_source_fails():
+    """仅有 hillshade 层、无任何 raster-dem 源 → failed（旧实现假绿 ok）。"""
+    doc = {**_MIN_DOC, "layers": [
+        *_MIN_DOC["layers"],
+        {"id": "hs", "type": "hillshade", "source": "dem"}]}
+    c = _dem(doc)
+    assert c.status == "failed"
+    assert "晕渲层缺 DEM 源" in c.detail
+    assert run_preflight(_spec(), doc).ok is False
+
+
+def test_gm1_all_raster_dem_sources_checked_regardless_of_order():
+    """多个 raster-dem 源：任一缺载体 → failed，且与 sources 插入序无关。"""
+    good = {"type": "raster-dem", "url": "https://dem.test/tiles.json"}
+    bad = {"type": "raster-dem"}
+    # 合法在前、缺载体在后（旧实现首个合法即 return True → 假阳）
+    doc_good_first = {**_MIN_DOC, "sources": {
+        **_MIN_DOC["sources"], "dem_a": good, "dem_b": bad}}
+    # 缺载体在前、合法在后（旧实现首个缺载体即 return False）
+    doc_bad_first = {**_MIN_DOC, "sources": {
+        **_MIN_DOC["sources"], "dem_b": bad, "dem_a": good}}
+    for doc in (doc_good_first, doc_bad_first):
+        c = _dem(doc)
+        assert c.status == "failed"
+        assert "dem_b" in c.detail and "dem_a" not in c.detail
+
+
+def test_gm1_multiple_resolvable_dem_sources_ok_and_ref_carrier():
+    """全部 raster-dem 源载体在场（url / ref: 引用）→ ok。"""
+    doc = {**_MIN_DOC, "sources": {
+        **_MIN_DOC["sources"],
+        "dem_a": {"type": "raster-dem", "url": "https://dem.test/a.json"},
+        "dem_b": {"type": "raster-dem", "ref": "ref:dem-b"}}}
+    assert _dem(doc).status == "ok"
+
+
+def test_gm1_hillshade_referencing_non_dem_source_fails():
+    """晕渲层引用的源不是 raster-dem（且另有合法 dem 源）→ failed。"""
+    doc = {
+        "layers": [*_MIN_DOC["layers"],
+                   {"id": "hs", "type": "hillshade", "source": "s1"}],
+        "sources": {**_MIN_DOC["sources"],
+                    "dem": {"type": "raster-dem", "url": "https://dem.test/a"}},
+    }
+    c = _dem(doc)
+    assert c.status == "failed"
+    assert "s1" in c.detail

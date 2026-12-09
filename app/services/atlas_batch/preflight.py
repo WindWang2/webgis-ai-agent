@@ -11,7 +11,10 @@ checks 闭合词表（``{id, status, detail}``；status ∈ ok|failed|not_applic
 2. ``page_budget_ok`` —— dry-run 规划页数 ≤ ``page_budget``（规划 typed
    失败 = 该项 failed，detail 携带原因码 —— 提交面同一词表）；
 3. ``dem_available`` —— 文档含 raster-dem/晕渲层时源可解析（raster 载体
-   在场判定）；无晕渲 = not_applicable（不出假阴性）；
+   在场判定）；无晕渲 = not_applicable（不出假阴性）。#2391 G-M1：
+   **全部** raster-dem 源逐一检查（任一缺载体 → failed，与 sources 插入
+   序无关）；有晕渲层而无 raster-dem 源 → failed（晕渲层缺 DEM 源，
+   不假绿）；
 4. ``index_page_request_valid`` —— ``include_index`` 请求时成员页 ≥
    ``MIN_INDEX_MEMBERS``（QA 第 5 门同判据提前披露）；未请求 = not_applicable；
 5. ``sheeting_mutual_exclusion`` —— grid_sheeting / corridor_sheeting 互斥
@@ -27,7 +30,7 @@ typed ``atlas_preflight_failed``（checks 投影进错误详情）。
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel
 
@@ -72,41 +75,74 @@ def _check(cid: str, status: str, detail: str = "") -> PreflightCheck:
     return PreflightCheck(id=cid, status=status, detail=detail[:200])
 
 
-def _document_has_dem(document: Dict[str, Any]) -> bool:
-    """文档含 raster-dem 源或引用它的图层（晕渲请求面探测）。"""
+def _raster_dem_sources(document: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """文档内全部 raster-dem 源（id → 源 dict）。"""
     sources = document.get("sources") \
         if isinstance(document.get("sources"), dict) else {}
-    dem_sources = {
-        sid for sid, src in sources.items()
+    return {
+        str(sid): src for sid, src in sources.items()
         if isinstance(src, dict) and str(src.get("type")) == "raster-dem"
     }
-    if dem_sources:
-        return True
+
+
+def _hillshade_layers(document: Dict[str, Any]) -> List[Dict[str, Any]]:
     layers = document.get("layers") if isinstance(document.get("layers"), list) else []
-    for layer in layers:
-        if isinstance(layer, dict) and str(layer.get("type")) == "hillshade":
+    return [layer for layer in layers
+            if isinstance(layer, dict) and str(layer.get("type")) == "hillshade"]
+
+
+def _dem_carrier_present(src: Dict[str, Any]) -> bool:
+    """单个 raster-dem 源的载体在场（inlineData/data/url/tiles 或 ref: 引用）。"""
+    for key in ("inlineData", "data", "url", "tiles"):
+        value = src.get(key)
+        if isinstance(value, (dict, str, list)) and value:
+            return True
+    for key in ("ref", "ref_id"):
+        if str(src.get(key) or "").startswith("ref:"):
             return True
     return False
 
 
-def _dem_source_resolvable(document: Dict[str, Any]) -> bool:
-    """raster-dem 源的载体在场判定（inlineData/data 或 ref: 引用形态）。
+def _dem_availability(document: Dict[str, Any]) -> Tuple[str, str]:
+    """``dem_available`` 结论（status, detail）—— #2391 G-M1。
+
+    - 无 raster-dem 源且无晕渲层 → not_applicable；
+    - 有晕渲层但文档没有任何 raster-dem 源 → **failed**（晕渲层缺 DEM
+      源；旧实现此处 ``_dem_source_resolvable`` 返回 True → 假绿）；
+    - 有 raster-dem 源 → **全量**检查每个源的载体：任一缺载体 → failed
+      （detail 列出缺载体源 id），全部在场 → ok。旧实现遇首个源即
+      return，结论依赖 dict 插入序（假阴 / 假阳）。
 
     ref: 载体源在提交/执行链经 ``hydrate_ref_sources`` 水合 —— 预检面对
     未水合文档只做**形态级**判定（ref: 键存在 = 可水合候选，不发起 IO）。
     """
-    sources = document.get("sources") \
-        if isinstance(document.get("sources"), dict) else {}
-    for sid, src in sources.items():
-        if not isinstance(src, dict) or str(src.get("type")) != "raster-dem":
-            continue
-        for key in ("inlineData", "data", "url", "tiles"):
-            if isinstance(src.get(key), (dict, str)) and src.get(key):
-                return True
-        if str(src.get("ref") or "").startswith("ref:"):
-            return True
-        return False  # 首个 raster-dem 源载体缺席 → 不可解析
-    return True  # 无 raster-dem 源（调用方已挡 not_applicable）
+    dem_sources = _raster_dem_sources(document)
+    hillshades = _hillshade_layers(document)
+    if not dem_sources:
+        if hillshades:
+            return (_STATUS_FAILED,
+                    f"文档含 {len(hillshades)} 个晕渲（hillshade）层但无任何 "
+                    "raster-dem 源（晕渲层缺 DEM 源）")
+        return _STATUS_NA, "文档无 raster-dem/晕渲层（门不适用）"
+
+    missing = sorted(sid for sid, src in dem_sources.items()
+                     if not _dem_carrier_present(src))
+    # 晕渲层引用了不存在 / 非 raster-dem 的源 → 该晕渲层无 DEM 数据面。
+    dangling = sorted({
+        str(layer.get("source"))
+        for layer in hillshades
+        if layer.get("source") and str(layer.get("source")) not in dem_sources
+    })
+    problems: List[str] = []
+    if missing:
+        problems.append(
+            f"raster-dem 源缺载体（inlineData/url/ref 均缺席）：{missing[:8]}")
+    if dangling:
+        problems.append(
+            f"晕渲层引用的源不是在册 raster-dem 源：{dangling[:8]}")
+    if problems:
+        return _STATUS_FAILED, "；".join(problems)
+    return _STATUS_OK, f"raster-dem 源载体在场（{len(dem_sources)} 个全部可解析）"
 
 
 def run_preflight(spec: AtlasJobSpec, document: Any) -> PreflightReport:
@@ -153,16 +189,11 @@ def run_preflight(spec: AtlasJobSpec, document: Any) -> PreflightReport:
         checks.append(_check("page_budget_ok", _STATUS_FAILED,
                              f"规划 {page_count} 页 > 预算 {budget}"))
 
-    # ③ DEM 可用性（晕渲请求时）
-    if not _document_has_dem(document):
-        checks.append(_check("dem_available", _STATUS_NA,
-                             "文档无 raster-dem/晕渲层（门不适用）"))
-    elif _dem_source_resolvable(document):
-        checks.append(_check("dem_available", _STATUS_OK,
-                             "raster-dem 源载体在场"))
-    else:
-        checks.append(_check("dem_available", _STATUS_FAILED,
-                             "raster-dem 源缺载体（inlineData/url/ref 均缺席）"))
+    # ③ DEM 可用性（晕渲请求时；#2391 G-M1：全量 raster-dem 源 + 晕渲层
+    # 缺 DEM 源 → failed，不假绿）
+    dem_status, dem_detail = _dem_availability(
+        document if isinstance(document, dict) else {})
+    checks.append(_check("dem_available", dem_status, dem_detail))
 
     # ④ 索引页请求合法性（QA 第 5 门同判据；<3 成员沿既有口径 = 跳过并
     # 披露 —— 不是阻断项，预检如实预告而非改写既有语义）

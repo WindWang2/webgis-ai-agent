@@ -68,3 +68,46 @@ def validate_data_path(path: str, data_dir: Optional[str] = None) -> str:
         return resolved
 
     raise ValueError(f"非法路径: '{path}' 超出允许目录范围 ({data_dir_real})")
+
+
+def validate_raster_input_path(path: str) -> str:
+    """栅格文件路径的纵深校验（#2391 G-M3）。
+
+    ``geo_analysis`` 栅格 lib 公共入口（zonal_statistics / reclassify /
+    raster_calculator / resample_raster / detect_raster_change /
+    crop_window / raster_header / mosaic_tiles）在 ``rasterio.open`` 之前
+    调用：lib 被直调或绕过工具层 ``SpatialAnalyzer._prepare_raster_paths``
+    时，路径同样不能逃出 ``DATA_DIR``（或其同级 ``tmp``）。
+
+    - 拒绝 GDAL 虚拟文件系统（``/vsi*``）与带 scheme 的 URI（``x://``）
+      —— 这些不是本地受控文件，可能触发远程读取；
+    - 其余交 ``validate_data_path``（realpath 解析 symlink 后比对根）。
+
+    Returns:
+        realpath 规范化后的绝对路径（调用方应使用返回值打开文件，
+        避免校验与打开之间经 symlink 二次解析）。
+
+    Raises:
+        ValueError: 非字符串 / 空 / 虚拟或远程路径 / 超出允许目录。
+    """
+    if not isinstance(path, (str, os.PathLike)):
+        raise ValueError(f"非法栅格路径: {path!r}（须为字符串路径）")
+    raw = os.fspath(path)
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", errors="strict")
+    if not raw.strip():
+        raise ValueError("非法栅格路径: 空路径")
+    if raw.startswith("/vsi") or "://" in raw:
+        raise ValueError(
+            f"非法栅格路径: '{raw}' 是 GDAL 虚拟文件系统或远程 URI，"
+            "仅允许 DATA_DIR 内的本地文件")
+    if not os.path.isabs(raw):
+        # 相对路径先按进程 cwd 解析（既有 lib 调用方如 ``data/tmp_v3_tests``
+        # 相对仓库根）；若落在允许根内则采用。否则回落 validate_data_path
+        # 的「相对 DATA_DIR」语义。两者都经 realpath，symlink 逃逸仍拒绝。
+        cwd_resolved = os.path.realpath(raw)
+        try:
+            return validate_data_path(cwd_resolved)
+        except ValueError:
+            pass
+    return validate_data_path(raw)
