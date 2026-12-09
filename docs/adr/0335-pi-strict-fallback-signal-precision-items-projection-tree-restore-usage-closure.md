@@ -1,4 +1,4 @@
-# 0335. Pi strict 回落信号精化（按错误类别 + 按工具粒度）、127 个 items 裸对象等价投影、fork/tree 恢复加载 Checkpoint 接缝、用量覆盖与预算窗口收尾、provider 精确成本预备
+# ADR-0335：Pi strict 回落信号精化（按错误类别 + 按工具粒度）、127 个 items 裸对象等价投影、fork/tree 恢复加载 Checkpoint 接缝、用量覆盖与预算窗口收尾、provider 精确成本预备
 
 **Date:** 2026-12-08（基线 2026-12-07）
 **Status:** 已实现
