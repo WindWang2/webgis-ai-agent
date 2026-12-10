@@ -2123,6 +2123,59 @@ def test_point_heatmap_layer_passes_geometry_check():
     assert geometry["status"] == "pass"
 
 
+def test_polygon_boundary_line_layer_passes_geometry_check():
+    """Polygon / MultiPolygon 行政边界允许以 line 图层做仅描边渲染。"""
+    for geom_type in ("Polygon", "MultiPolygon"):
+        mapspec = {
+            "sources": {"boundary": {}},
+            "layers": [{
+                "id": "boundary-outline",
+                "source": "boundary",
+                "type": "line",
+                "paint": {"line-color": "#334155", "line-width": 1.5},
+            }],
+        }
+        profile = {"featureCount": 1, "geometryTypes": [geom_type], "fields": {}}
+        report = evaluate_cartography_semantics(
+            mapspec, {"boundary": profile}
+        ).to_dict()
+        geometry = next(c for c in report["checks"] if c["rule"] == "GEOMETRY_LAYER_TYPE")
+        assert geometry["status"] == "pass"
+
+
+def test_raster_heatmap_continuous_legend_passes_thematic_check():
+    """栅格热力图（type='raster'）配色编码在 PNG 像素中，不应被强求矢量 interpolate paint。"""
+    mapspec = {
+        "sources": {
+            "heat-src": {
+                "type": "raster",
+                "imageRef": "ref:raster/heat-src",
+                "bounds": [103.5, 30.2, 104.5, 31.1],
+            }
+        },
+        "layers": [{
+            "id": "heat-raster",
+            "source": "heat-src",
+            "type": "raster",
+            "paint": {"raster-opacity": 0.85},
+            "legend_spec": {
+                "type": "continuous",
+                "min": 0.0,
+                "max": 1.0,
+                "palette": "YlOrRd",
+                "palette_colors": ["#428cd2", "#3dbce8", "#60d678", "#fae032", "#fa8c28", "#eb2828"],
+            },
+        }],
+    }
+    report = evaluate_cartography_semantics(mapspec, {}).to_dict()
+    checks = {c["rule"]: c for c in report["checks"]}
+    assert checks.get("LEGEND_STYLE_EQUIVALENCE", {}).get("status") != "fail"
+    assert not any(
+        f["check"] == "LEGEND_STYLE_EQUIVALENCE" and f["severity"] == "error"
+        for f in report["findings"]
+    )
+
+
 def test_projection_budgets_are_per_domain_not_shared():
     """P2：共享 4096 节点预算被 sources 耗尽 → layers/view 全塌为 truncated。
 

@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { API_BASE } from '@/lib/api/config';
 import type { GeoJSONFeatureCollection } from '@/lib/types';
 import { 
   addGeoJsonSource, 
   refreshGeoJsonSourcesByViewport,
   addVectorLayer, 
   addNativeHeatmap, 
+  addImageSource,
   removeLayerStack, 
   updateLayerStyle,
   addThematicLayer,
@@ -599,5 +601,72 @@ describe('resolveHeatmapRadiusPx — heatmap radius contract mirror', () => {
 
   it('JSON null is not an explicit radius (falls back to default 30px)', () => {
     expect(resolveHeatmapRadiusPx({ id: 'x', source: 's', radiusPx: null } as any)).toBe(30);
+  });
+});
+
+describe('addImageSource', () => {
+  const coords: [[number, number], [number, number], [number, number], [number, number]] = [
+    [103.0, 31.0],
+    [104.5, 31.0],
+    [104.5, 30.0],
+    [103.0, 30.0],
+  ];
+
+  it('resolves relative /api/ raster URLs against API_BASE when adding source', () => {
+    const mapMock: any = {
+      getSource: vi.fn().mockReturnValue(undefined),
+      addSource: vi.fn(),
+    };
+    const relUrl = '/api/v1/sessions/s1/raster/r1.png?sig=abc';
+    const expectedUrl = API_BASE ? `${API_BASE.replace(/\/$/, '')}${relUrl}` : relUrl;
+
+    addImageSource(mapMock, 'raster-1', relUrl, coords);
+
+    expect(mapMock.addSource).toHaveBeenCalledWith('raster-1', {
+      type: 'image',
+      url: expectedUrl,
+      coordinates: coords,
+    });
+  });
+
+  it('passes resolved /api/ URL to updateImage when source already exists', () => {
+    const updateImage = vi.fn();
+    const mapMock: any = {
+      getSource: vi.fn().mockReturnValue({ updateImage }),
+      addSource: vi.fn(),
+    };
+    const relUrl = '/api/v1/sessions/s1/raster/r2.png?sig=xyz';
+    const expectedUrl = API_BASE ? `${API_BASE.replace(/\/$/, '')}${relUrl}` : relUrl;
+
+    addImageSource(mapMock, 'raster-1', relUrl, coords);
+
+    expect(updateImage).toHaveBeenCalledWith({
+      url: expectedUrl,
+      coordinates: coords,
+    });
+    expect(mapMock.addSource).not.toHaveBeenCalled();
+  });
+
+  it('leaves absolute https and data URLs unchanged', () => {
+    const mapMock: any = {
+      getSource: vi.fn().mockReturnValue(undefined),
+      addSource: vi.fn(),
+    };
+    const httpsUrl = 'https://example.com/a.png';
+    const dataUrl = 'data:image/png;base64,AAA';
+
+    addImageSource(mapMock, 'img-https', httpsUrl, coords);
+    addImageSource(mapMock, 'img-data', dataUrl, coords);
+
+    expect(mapMock.addSource).toHaveBeenNthCalledWith(1, 'img-https', {
+      type: 'image',
+      url: httpsUrl,
+      coordinates: coords,
+    });
+    expect(mapMock.addSource).toHaveBeenNthCalledWith(2, 'img-data', {
+      type: 'image',
+      url: dataUrl,
+      coordinates: coords,
+    });
   });
 });
