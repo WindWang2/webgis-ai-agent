@@ -599,8 +599,9 @@ class WorkflowScheduleRun(Base):
     幂等锁（ADR-0334 D1/D3）——同一到期时刻重复投递只可能存在一行，
     第二次插入撞约束即视为重复投递并跳过。``status`` 生命周期：
     pending（已认领、job 已投递）→ triggered（run 已创建）/ failed
-    （投递失败或重试耗尽）；``skipped`` 保留给 misfire 收敛的诚实披露
-    （当前 tick 不写，词表预留）。
+    （投递失败或重试耗尽）；``skipped`` = misfire 收敛的诚实披露
+    （ADR-0336 WP6 实装：status=skipped + error_code=misfire_skipped，
+    无 run_id）。
     """
 
     __tablename__ = "workflow_schedule_runs"

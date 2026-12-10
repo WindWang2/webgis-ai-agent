@@ -26,6 +26,15 @@ vi.mock('@/lib/api/atlas-jobs', () => ({
   previewAtlasGrid: apiMock.previewAtlasGrid,
   submitAtlasJob: apiMock.submitAtlasJob,
   runAtlasPreflight: apiMock.runAtlasPreflight,
+  // ADR-0336 v4 面板（提交后挂载）所需导出：面板自治拉数，未桩化时
+  // fail-open/空态，不参与本文件断言面。
+  getAtlasJob: vi.fn().mockRejectedValue(new Error('not stubbed')),
+  exportAtlasQaReport: vi.fn().mockRejectedValue(new Error('not stubbed')),
+  diffAtlasJobPlans: vi.fn().mockRejectedValue(new Error('not stubbed')),
+  listAtlasTemplates: vi.fn().mockResolvedValue({ success: true, templates: [] }),
+  saveAtlasTemplate: vi.fn(),
+  deleteAtlasTemplate: vi.fn(),
+  applyAtlasTemplate: vi.fn(),
 }));
 vi.mock('@/lib/store/useHudStore', () => ({
   useHudStore: Object.assign(

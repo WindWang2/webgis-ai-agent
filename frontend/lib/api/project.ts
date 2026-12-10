@@ -411,10 +411,14 @@ export async function replayWorkflowRun(
 export async function resumeWorkflowRun(
   projectId: string,
   runId: string,
+  opts?: { fromNode?: string },
 ): Promise<WorkflowRunDetail> {
+  // ADR-0336 WP5：可选 from_node（失败节点续跑）——缺省保持无锚点恢复
+  // 语义逐位不变（「续跑」按钮既有调用零变化）。
+  const fromNode = opts?.fromNode;
   const run = await apiFetch<WorkflowRunDetail>(`${API}/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/resume`, {
     method: 'POST',
-    body: { allow_rerun: false },
+    body: { allow_rerun: false, ...(fromNode ? { from_node: fromNode } : {}) },
     timeoutMs: 120_000,
     label: 'Workflow resume error',
   });

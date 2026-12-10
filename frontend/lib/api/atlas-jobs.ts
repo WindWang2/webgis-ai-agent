@@ -164,6 +164,8 @@ export interface AtlasJobDetailResponse {
   job: Record<string, unknown>;
   pages: AtlasPageStatus[];
   artifacts: AtlasJobArtifacts;
+  /** 分幅计划快照（WP4 交互式索引图；非分幅提交/旧 job 为 null）。 */
+  index_map_source: AtlasIndexMapSourceWire | null;
 }
 
 export async function submitAtlasJob(
@@ -285,6 +287,199 @@ export async function getAtlasJob(
       ownerToken: options.ownerToken ?? undefined,
       signal: options.signal,
       label: 'Atlas job detail API error',
+    },
+  );
+}
+
+// ── ADR-0336 WP4：交互式索引图数据面 ─────────────────────────────────
+
+/** result_summary.index_map_source 计划快照 wire 形状（WP4 组件消费）。 */
+export interface AtlasIndexMapSourceWire {
+  mode: 'grid' | 'corridor';
+  rows: number;
+  cols: number;
+  scale: number;
+  sheets: Array<{
+    sheet_id: string;
+    row: number;
+    col: number;
+    bounds: [number, number, number, number];
+    disabled: boolean;
+    bearing_deg?: number | null;
+    page_number?: number | null;
+  }>;
+}
+
+// ── ADR-0336 WP2：计划版本对比 ───────────────────────────────────────
+
+export interface AtlasPlanDiffResponse {
+  success: boolean;
+  diff: Record<string, unknown>;
+}
+
+/** 两版计划差异（compare.diff_runs 同风格 typed 投影；属主 404 / 自比 422 / 未完成 409）。 */
+export async function diffAtlasJobPlans(
+  jobId: string,
+  peerJobId: string,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasPlanDiffResponse> {
+  return apiFetch<AtlasPlanDiffResponse>(
+    `/api/v1/atlas/jobs/${encodeURIComponent(jobId)}/plan-diff?peer_job_id=${encodeURIComponent(peerJobId)}`,
+    {
+      method: 'GET',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Atlas plan diff API error',
+    },
+  );
+}
+
+// ── ADR-0336 WP3：QA 报告产品 ────────────────────────────────────────
+
+export type AtlasQaReportFmt = 'json' | 'pdf';
+
+export interface AtlasQaReportExportResponse {
+  success: boolean;
+  job_id: string;
+  fmt: AtlasQaReportFmt;
+  filename: string;
+  url: string;
+  qa_passed?: boolean | null;
+  preflight_ok?: boolean | null;
+  lineage_recorded: boolean;
+}
+
+/** 导出 QA 报告（8 门 + 预检 → JSON/PDF；产物进 generated_files 血缘）。 */
+export async function exportAtlasQaReport(
+  jobId: string,
+  fmt: AtlasQaReportFmt,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasQaReportExportResponse> {
+  return apiFetch<AtlasQaReportExportResponse>(
+    `/api/v1/atlas/jobs/${encodeURIComponent(jobId)}/qa-report`,
+    {
+      method: 'POST',
+      body: { fmt },
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Atlas QA report export API error',
+    },
+  );
+}
+
+// ── ADR-0336 WP1：图集模板 ───────────────────────────────────────────
+
+export interface AtlasTemplateWire {
+  id: string;
+  name: string;
+  description: string;
+  policy: Record<string, unknown>;
+  param_schema: Record<string, unknown> | null;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AtlasTemplateMutationResponse {
+  success: boolean;
+  template: AtlasTemplateWire;
+}
+
+export interface AtlasTemplateListResponse {
+  success: boolean;
+  templates: AtlasTemplateWire[];
+}
+
+export interface AtlasTemplateCreateRequest {
+  name: string;
+  description?: string;
+  policy: Record<string, unknown>;
+  param_schema?: Record<string, unknown> | null;
+}
+
+export interface AtlasTemplateApplyRequest {
+  session_id: string;
+  param_values?: Record<string, unknown>;
+}
+
+export interface AtlasTemplateApplyResponse {
+  success: boolean;
+  template_id: string;
+  policy_resolved: Record<string, unknown>;
+  plan: { page_count?: number } | null;
+  grid_summary: AtlasGridSummary | null;
+}
+
+const TEMPLATES_LABEL = 'Atlas templates API error';
+
+export async function saveAtlasTemplate(
+  req: AtlasTemplateCreateRequest,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasTemplateMutationResponse> {
+  return apiFetch<AtlasTemplateMutationResponse>('/api/v1/atlas/templates', {
+    method: 'POST',
+    body: req,
+    ownerToken: options.ownerToken ?? undefined,
+    signal: options.signal,
+    label: TEMPLATES_LABEL,
+  });
+}
+
+export async function listAtlasTemplates(
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasTemplateListResponse> {
+  return apiFetch<AtlasTemplateListResponse>('/api/v1/atlas/templates', {
+    method: 'GET',
+    ownerToken: options.ownerToken ?? undefined,
+    signal: options.signal,
+    label: TEMPLATES_LABEL,
+  });
+}
+
+export async function getAtlasTemplate(
+  templateId: string,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasTemplateMutationResponse> {
+  return apiFetch<AtlasTemplateMutationResponse>(
+    `/api/v1/atlas/templates/${encodeURIComponent(templateId)}`,
+    {
+      method: 'GET',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: TEMPLATES_LABEL,
+    },
+  );
+}
+
+export async function deleteAtlasTemplate(
+  templateId: string,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasTemplateMutationResponse> {
+  return apiFetch<AtlasTemplateMutationResponse>(
+    `/api/v1/atlas/templates/${encodeURIComponent(templateId)}`,
+    {
+      method: 'DELETE',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: TEMPLATES_LABEL,
+    },
+  );
+}
+
+/** 从模板生成计划草稿（服务端 dry-run 纯规划；不建 job）。 */
+export async function applyAtlasTemplate(
+  templateId: string,
+  req: AtlasTemplateApplyRequest,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasTemplateApplyResponse> {
+  return apiFetch<AtlasTemplateApplyResponse>(
+    `/api/v1/atlas/templates/${encodeURIComponent(templateId)}/apply`,
+    {
+      method: 'POST',
+      body: req,
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: TEMPLATES_LABEL,
     },
   );
 }

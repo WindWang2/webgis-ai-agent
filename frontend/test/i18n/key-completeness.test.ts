@@ -241,46 +241,58 @@ describe('i18n 代码引用键 ⊆ catalog（#1748）', () => {
     // 此前模板串键（`t(`ns.${x}`)`）是扫描盲区（「missed 不计数」，2026-10-20
     // 基线说明）—— 只减不增棘轮无从谈起。ADR-0330 起按调用点枚举并入棘轮：
     // 基线 = 2026-12-06 实测 99 处 / 56 文件（translator 绑定感知
-    // 扫描，非裸 grep）。存量拼接点的三类合法理由（逐点收敛时消行）：
-    //   ① 封闭枚举驱动：键段来自代码内常量词表 ↔ catalog 一一对应（如
-    //      acceptance-panel 的 remediation.kind.*、map-studio-tab 的
-    //      ERROR_KEYS 类映射）——由组件级「全键真 translator」测试兜住；
+    // 扫描，非裸 grep）；ADR-0336 WP10 收敛 1 处（RunCompareView 静态
+    // 映射表化 → 98 处 / 55 文件）。存量逐条理由（行尾标注，收敛时消行）：
+    //   ① 封闭枚举驱动：键段来自代码内常量词表 ↔ catalog 一一对应（由
+    //      组件级「全键真 translator」测试兜住）；
     //   ② 扫描器盲区的等价静态面：键在调用点经局部映射表（Record<string,string>）
     //      间接化 —— 静态可验证但形态上是模板串；
     //   ③ 历史遗留（其余大多数）：收敛方向 = 内联静态键或并入 ① 的映射表。
-    // 新增任何拼接点即红（配额表外文件 / 表内增长）；清存量后同步删行。
-    // 本目标（ADR-0330）新增代码零拼接点（components/atlas/** 全静态键 +
-    // 静态映射表）。
+    // 新增任何拼接点即红（配额外新增文件 / 表内增长）；清存量后同步删行。
+    // 本波（ADR-0336）新增代码零拼接点（components/atlas、components/workflow
+    // 全静态键 + 静态映射表；own 目录清零由下方专用用例钉扎）。
     const DYNAMIC_QUOTA: Record<string, number> = {
+      // ① 封闭枚举：生成文件状态 taxonomy（后端枚举 ↔ catalog 对应）
       'components/chat/generated-files-panel.tsx': 3,
+      // ① 封闭枚举：repair kind 词表（remediation_planning 封闭集）
       'components/chat/goal-repair-panel.tsx': 1,
+      // ③ 历史遗留：结果卡字段标签按数据键拼接（收敛=静态映射表）
       'components/chat/h3-lisa-result-card.tsx': 2,
       'components/chat/isochrone-result-card.tsx': 1,
       'components/chat/runtime-interaction-card.tsx': 1,
       'components/chat/session-model-selector.tsx': 1,
       'components/chat/session-plan-panel.tsx': 1,
       'components/chat/turn-context-sources.tsx': 1,
+      // ③ 历史遗留：cockpit 视图状态标签（收敛=静态映射表）
       'components/cockpit/agent-ops-cockpit.tsx': 1,
       'components/cockpit/execution-views.tsx': 2,
       'components/cockpit/mission-view.tsx': 4,
       'components/cockpit/session-views.tsx': 1,
+      // ③ 历史遗留：模板画廊分类标签
       'components/drawers/template-gallery-v2.tsx': 1,
+      // ③ 历史遗留：HUD 面板段标签
       'components/hud/diagram-symbol-panel.tsx': 1,
       'components/hud/embodied-hud.tsx': 1,
       'components/hud/thematic-authoring-panel.tsx': 1,
+      // ③ 历史遗留：布局壳语义标签
       'components/layout/context-panel.tsx': 2,
       'components/layout/nav-rail.tsx': 2,
       'components/layout/top-bar.tsx': 1,
+      // ③ 历史遗留：地图对比/场景控制面标签
       'components/map/comparison/comparison-controls.tsx': 2,
       'components/map/map-harness-cards.tsx': 4,
       'components/map/scene-controller.tsx': 2,
       'components/map/structured-feature-form/index.tsx': 1,
       'components/map/visual-repair-card.tsx': 2,
+      // ③ 历史遗留：方法实验面板状态标签
       'components/method-experiment/experiment-panel.tsx': 1,
+      // ③ 历史遗留：模型构建器节点属性标签
       'components/model-builder/model-builder-tab.tsx': 2,
       'components/model-builder/node-props-panel.tsx': 1,
       'components/model-builder/trace-promotion-panel.tsx': 1,
+      // ③ 历史遗留：设置面板分组标签
       'components/settings/settings-panel.tsx': 1,
+      // ③ 历史遗留：侧栏各 tab 状态/分组标签（收敛=静态映射表）
       'components/sidebar/analysis-tab.tsx': 4,
       'components/sidebar/carto-memory-panel.tsx': 2,
       'components/sidebar/chat-tab.tsx': 1,
@@ -293,21 +305,27 @@ describe('i18n 代码引用键 ⊆ catalog（#1748）', () => {
       'components/sidebar/data-sources/source-item-card.tsx': 1,
       'components/sidebar/field-contracts/field-contracts-panel.tsx': 1,
       'components/sidebar/map-product-versions.tsx': 1,
+      // ① 封闭枚举：ERROR_KEYS 类映射（后端错误码词表 ↔ catalog 一一对应）
       'components/sidebar/map-studio-tab.tsx': 3,
       'components/sidebar/project-tab.tsx': 1,
+      // ① 封闭枚举：remediation.kind（remediation_planning 封闭词表；
+      //    acceptance-real-translator.test.ts 全键真 translator 兜住）
       'components/sidebar/project/acceptance-panel.tsx': 4,
+      // ③ 历史遗留：拓扑工作台操作标签
       'components/sidebar/project/topology-workbench-panel.tsx': 7,
+      // ③ 历史遗留：结果详情字段标签
       'components/sidebar/results/result-detail.tsx': 3,
       'components/sidebar/visual-attach.tsx': 1,
+      // ③ 历史遗留：表格属性编辑字段标签
       'components/table/attribute-edit-dialog.tsx': 2,
       'components/table/attribute-field-detail.tsx': 1,
+      // ③ 历史遗留：工作台面板操作标签
       'components/workbench/feature-proposal-drawer.tsx': 5,
       'components/workbench/frame-product-panel.tsx': 1,
       'components/workbench/print-layout-panel.tsx': 4,
       'components/workbench/review-drawer.tsx': 1,
       'components/workbench/scenario-panel.tsx': 2,
       'components/workbench/view-history-panel.tsx': 1,
-      'components/workflow/editor/RunCompareView.tsx': 1,
     }
 
     const failures: string[] = []
@@ -323,5 +341,21 @@ describe('i18n 代码引用键 ⊆ catalog（#1748）', () => {
       }
     }
     expect(failures.length ? '动态键拼接点需维护：\n  ' + failures.join('\n  ') : '').toBe('')
+  })
+
+  it('ADR-0336 WP10：本波所有权目录拼接点 = 0（atlas / workflow / lib/workflow）', () => {
+    const { missed } = collectKeyReferences(ROOT)
+    const OWNED_PREFIXES = [
+      'components/atlas/',
+      'components/workflow/',
+      'lib/workflow/',
+    ]
+    const owned = missed.filter((m) => OWNED_PREFIXES.some((p) => m.file.startsWith(p)))
+    expect(
+      owned.length
+        ? '本波所有权目录存在动态键拼接点（新增即红——改静态键或静态映射表）：\n  '
+            + owned.map((m) => `  ${m.file}:${m.line}`).join('\n')
+        : '',
+    ).toBe('')
   })
 })

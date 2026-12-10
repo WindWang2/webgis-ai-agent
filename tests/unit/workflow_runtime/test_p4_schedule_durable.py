@@ -335,7 +335,13 @@ def test_tick_misfire_skip_durable_no_dispatch(db, factory):
 
     results = SCHED.tick(_dt(2026, 12, 7, 12, 0), factory=factory, dispatch=fake_dispatch)
     assert dispatched == [] and results[0].triggered is False
-    assert _ledger_rows(db) == []
+    # ADR-0336 WP6：skip 收敛落账（skipped 行、无投递、无 run_id）——
+    # 12-07 v3 的「词表预留不写行」语义由本波实装取代。
+    rows = _ledger_rows(db)
+    assert len(rows) == 1
+    assert rows[0].status == "skipped"
+    assert rows[0].error_code == "misfire_skipped"
+    assert rows[0].run_id is None
 
 
 def test_tick_misfire_run_once_durable_dispatched_once(db, factory):

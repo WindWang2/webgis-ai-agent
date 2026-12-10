@@ -1437,6 +1437,18 @@
       "title": "Artifacts",
       "type": "object"
      },
+     "index_map_source": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Index Map Source"
+     },
      "job": {
       "additionalProperties": true,
       "title": "Job",
@@ -1452,6 +1464,23 @@
      "job"
     ],
     "title": "AtlasJobDetailResponse",
+    "type": "object"
+   },
+   "AtlasPlanDiffResponse": {
+    "description": "两版计划差异（compare.diff_runs 同风格的 typed 投影）。",
+    "properties": {
+     "diff": {
+      "additionalProperties": true,
+      "title": "Diff",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "title": "AtlasPlanDiffResponse",
     "type": "object"
    },
    "AtlasPreflightResponse": {
@@ -1478,6 +1507,74 @@
      "ok"
     ],
     "title": "AtlasPreflightResponse",
+    "type": "object"
+   },
+   "AtlasQaReportExportRequest": {
+    "description": "QA 报告导出请求（json=结构化证据；pdf=整饰报告页）。",
+    "properties": {
+     "fmt": {
+      "default": "json",
+      "pattern": "^(json|pdf)$",
+      "title": "Fmt",
+      "type": "string"
+     }
+    },
+    "title": "AtlasQaReportExportRequest",
+    "type": "object"
+   },
+   "AtlasQaReportExportResponse": {
+    "properties": {
+     "filename": {
+      "title": "Filename",
+      "type": "string"
+     },
+     "fmt": {
+      "title": "Fmt",
+      "type": "string"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "lineage_recorded": {
+      "default": false,
+      "title": "Lineage Recorded",
+      "type": "boolean"
+     },
+     "preflight_ok": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preflight Ok"
+     },
+     "qa_passed": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Qa Passed"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "job_id",
+     "fmt",
+     "filename",
+     "url"
+    ],
+    "title": "AtlasQaReportExportResponse",
     "type": "object"
    },
    "AtlasRequestPolicy": {
@@ -1675,6 +1772,209 @@
      "status"
     ],
     "title": "AtlasSubmitResponse",
+    "type": "object"
+   },
+   "AtlasTemplateApplyRequest": {
+    "description": "从模板产出计划草稿（不建 job）：参数校验 → 标记替换 → dry-run。",
+    "properties": {
+     "param_values": {
+      "additionalProperties": true,
+      "title": "Param Values",
+      "type": "object"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "AtlasTemplateApplyRequest",
+    "type": "object"
+   },
+   "AtlasTemplateApplyResponse": {
+    "properties": {
+     "grid_summary": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Grid Summary"
+     },
+     "plan": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Plan"
+     },
+     "policy_resolved": {
+      "additionalProperties": true,
+      "title": "Policy Resolved",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "template_id": {
+      "title": "Template Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "template_id"
+    ],
+    "title": "AtlasTemplateApplyResponse",
+    "type": "object"
+   },
+   "AtlasTemplateCreateRequest": {
+    "description": "保存模板：policy 投影（词表同提交请求块 + 提交级预设）+ 参数 schema。",
+    "properties": {
+     "description": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Description",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 160,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "param_schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Param Schema"
+     },
+     "policy": {
+      "additionalProperties": true,
+      "title": "Policy",
+      "type": "object"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "AtlasTemplateCreateRequest",
+    "type": "object"
+   },
+   "AtlasTemplateListResponse": {
+    "properties": {
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "templates": {
+      "items": {
+       "$ref": "#/components/schemas/AtlasTemplateView"
+      },
+      "title": "Templates",
+      "type": "array"
+     }
+    },
+    "title": "AtlasTemplateListResponse",
+    "type": "object"
+   },
+   "AtlasTemplateMutationResponse": {
+    "properties": {
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "template": {
+      "$ref": "#/components/schemas/AtlasTemplateView"
+     }
+    },
+    "required": [
+     "template"
+    ],
+    "title": "AtlasTemplateMutationResponse",
+    "type": "object"
+   },
+   "AtlasTemplateView": {
+    "properties": {
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created By"
+     },
+     "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "param_schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Param Schema"
+     },
+     "policy": {
+      "additionalProperties": true,
+      "title": "Policy",
+      "type": "object"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "AtlasTemplateView",
     "type": "object"
    },
    "AttemptStartRequest": {
@@ -3667,6 +3967,135 @@
      "expected_revision"
     ],
     "title": "BriefPatchRequest",
+    "type": "object"
+   },
+   "BundleScheduleEntry": {
+    "properties": {
+     "enabled": {
+      "default": true,
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "expr": {
+      "title": "Expr",
+      "type": "string"
+     },
+     "inputs": {
+      "additionalProperties": true,
+      "title": "Inputs",
+      "type": "object"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "misfire": {
+      "default": "skip",
+      "title": "Misfire",
+      "type": "string"
+     },
+     "timezone": {
+      "default": "UTC",
+      "title": "Timezone",
+      "type": "string"
+     },
+     "workflow_key": {
+      "title": "Workflow Key",
+      "type": "string"
+     }
+    },
+    "required": [
+     "workflow_key",
+     "kind",
+     "expr"
+    ],
+    "title": "BundleScheduleEntry",
+    "type": "object"
+   },
+   "BundleWebhookEntry": {
+    "properties": {
+     "algo": {
+      "default": "hmac-sha256",
+      "title": "Algo",
+      "type": "string"
+     },
+     "enabled": {
+      "default": true,
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "workflow_key": {
+      "title": "Workflow Key",
+      "type": "string"
+     }
+    },
+    "required": [
+     "workflow_key"
+    ],
+    "title": "BundleWebhookEntry",
+    "type": "object"
+   },
+   "BundleWorkflowEntry": {
+    "properties": {
+     "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+     },
+     "graph_fingerprint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Graph Fingerprint"
+     },
+     "graph_spec": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Graph Spec"
+     },
+     "inputs_schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Inputs Schema"
+     },
+     "is_template": {
+      "default": false,
+      "title": "Is Template",
+      "type": "boolean"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "name"
+    ],
+    "title": "BundleWorkflowEntry",
     "type": "object"
    },
    "CameraKeyframe": {
@@ -19374,6 +19803,45 @@
      "ops"
     ],
     "title": "ImpactPreviewRequest",
+    "type": "object"
+   },
+   "ImportEntry": {
+    "properties": {
+     "action": {
+      "title": "Action",
+      "type": "string"
+     },
+     "existing_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Existing Id"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "id",
+     "name",
+     "action"
+    ],
+    "title": "ImportEntry",
     "type": "object"
    },
    "ImportGcpsIn": {
@@ -35599,6 +36067,71 @@
     "title": "ScheduleMutationResponse",
     "type": "object"
    },
+   "SchedulePreviewItem": {
+    "description": "单次预演时刻：slot = naive UTC ISO；local = 调度时区本地 ISO（含偏移）。",
+    "properties": {
+     "local": {
+      "title": "Local",
+      "type": "string"
+     },
+     "slot": {
+      "title": "Slot",
+      "type": "string"
+     }
+    },
+    "required": [
+     "slot",
+     "local"
+    ],
+    "title": "SchedulePreviewItem",
+    "type": "object"
+   },
+   "SchedulePreviewResponse": {
+    "description": "调度日历预览（ADR-0336 WP7）：下次 N 次运行 + 结构化人话字段。\n\n``describe`` 由前端按 locale 组装文案（后端不出句子）；cron 五字段\n为排序值集合 + ``*_all`` 全域布尔，interval 为 ``seconds``。",
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "describe": {
+      "additionalProperties": true,
+      "title": "Describe",
+      "type": "object"
+     },
+     "expr": {
+      "title": "Expr",
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SchedulePreviewItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "schedule_id": {
+      "title": "Schedule Id",
+      "type": "string"
+     },
+     "timezone": {
+      "title": "Timezone",
+      "type": "string"
+     }
+    },
+    "required": [
+     "schedule_id",
+     "kind",
+     "expr",
+     "timezone",
+     "count"
+    ],
+    "title": "SchedulePreviewResponse",
+    "type": "object"
+   },
    "ScheduleRunListResponse": {
     "description": "GET …/schedules/{schedule_id}/runs 响应（triggered_at 倒序分页）。",
     "properties": {
@@ -44338,6 +44871,52 @@
     "title": "WorkerRequest",
     "type": "object"
    },
+   "WorkflowBundle": {
+    "description": "``workflow_bundle.v1`` wire 形状（导出响应体 = 导入请求体同构）。\n\n红线：webhook 段只含元数据（algo/enabled）——token/secret 摘要即凭证，\n永不出现在包内。",
+    "properties": {
+     "exported_at": {
+      "default": "",
+      "title": "Exported At",
+      "type": "string"
+     },
+     "schedules": {
+      "items": {
+       "$ref": "#/components/schemas/BundleScheduleEntry"
+      },
+      "title": "Schedules",
+      "type": "array"
+     },
+     "source_project_id": {
+      "default": "",
+      "title": "Source Project Id",
+      "type": "string"
+     },
+     "spec_version": {
+      "default": "workflow_bundle.v1",
+      "title": "Spec Version",
+      "type": "string"
+     },
+     "webhooks": {
+      "items": {
+       "$ref": "#/components/schemas/BundleWebhookEntry"
+      },
+      "title": "Webhooks",
+      "type": "array"
+     },
+     "workflows": {
+      "items": {
+       "$ref": "#/components/schemas/BundleWorkflowEntry"
+      },
+      "title": "Workflows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "workflows"
+    ],
+    "title": "WorkflowBundle",
+    "type": "object"
+   },
    "WorkflowCompileResponse": {
     "properties": {
      "estimate": {
@@ -44419,6 +44998,23 @@
     "title": "WorkflowCreate",
     "type": "object"
    },
+   "WorkflowExportResponse": {
+    "properties": {
+     "bundle": {
+      "$ref": "#/components/schemas/WorkflowBundle"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "bundle"
+    ],
+    "title": "WorkflowExportResponse",
+    "type": "object"
+   },
    "WorkflowFromSessionRequest": {
     "additionalProperties": false,
     "properties": {
@@ -44488,6 +45084,67 @@
      }
     },
     "title": "WorkflowGraphSpec",
+    "type": "object"
+   },
+   "WorkflowImportRequest": {
+    "properties": {
+     "bundle": {
+      "$ref": "#/components/schemas/WorkflowBundle"
+     },
+     "conflict_policy": {
+      "default": "skip",
+      "pattern": "^(skip|rename|overwrite)$",
+      "title": "Conflict Policy",
+      "type": "string"
+     }
+    },
+    "required": [
+     "bundle"
+    ],
+    "title": "WorkflowImportRequest",
+    "type": "object"
+   },
+   "WorkflowImportResponse": {
+    "properties": {
+     "conflict_policy": {
+      "title": "Conflict Policy",
+      "type": "string"
+     },
+     "fingerprints": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Fingerprints",
+      "type": "array"
+     },
+     "imported": {
+      "items": {
+       "$ref": "#/components/schemas/ImportEntry"
+      },
+      "title": "Imported",
+      "type": "array"
+     },
+     "schedules": {
+      "additionalProperties": true,
+      "title": "Schedules",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "webhooks": {
+      "additionalProperties": true,
+      "title": "Webhooks",
+      "type": "object"
+     }
+    },
+    "required": [
+     "conflict_policy"
+    ],
+    "title": "WorkflowImportResponse",
     "type": "object"
    },
    "WorkflowRerunRequest": {
@@ -48016,6 +48673,478 @@
      }
     ],
     "summary": "Export Atlas Index Map",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/{job_id}/plan-diff": {
+   "get": {
+    "description": "两版图册计划的差异（图幅集合 / 标注覆写 / 页码 / QA 结果）。\n\n双侧属主校验（非属主 404 不泄露存在性）；任一侧未完成（无 QA\n落账）→ 409 ``ATLAS_JOB_NOT_COMPLETED``；同 job 自比 → 422。\ndiff 本体为纯函数投影（app/services/atlas_batch/plan_diff.py）。",
+    "operationId": "diff_atlas_job_plans_api_v1_atlas_jobs__job_id__plan_diff_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "peer_job_id",
+      "required": true,
+      "schema": {
+       "title": "Peer Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasPlanDiffResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Diff Atlas Job Plans",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/{job_id}/qa-report": {
+   "post": {
+    "description": "导出图册 QA 报告（ADR-0336 WP3：8 门 + 预检逐项 → JSON/PDF）。\n\n报告体来自执行期落账的 ``result_summary.qa``（8 门证据）+ 现场重跑\n``run_preflight``（committed spec 仍在时逐项呈现；不在时 ``unavailable``\n诚实降级）。产物落 exports 根 → ``record_export_lineage`` 进\n``ref:export`` 台账 + ``result_summary.artifacts[\"qa_report\"]`` 回填\n（generated_files atlas 适配器成员行投影）。非属主 404；未完成 409。",
+    "operationId": "export_atlas_qa_report_api_v1_atlas_jobs__job_id__qa_report_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasQaReportExportRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasQaReportExportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Export Atlas Qa Report",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates": {
+   "get": {
+    "description": "归属模板列表（created_at 倒序；无归属证明返回空列表）。",
+    "operationId": "list_atlas_templates_api_v1_atlas_templates_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasTemplateListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Atlas Templates",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   },
+   "post": {
+    "description": "保存图集模板（保存期校验 typed 422；归属需要认证用户或 owner_token）。\n\n同步端点（workflow_schedules.py 同款：FastAPI 线程池承载 Session）。",
+    "operationId": "create_atlas_template_api_v1_atlas_templates_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasTemplateCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasTemplateMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Atlas Template",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/{template_id}": {
+   "delete": {
+    "description": "删除模板（非属主 404）。",
+    "operationId": "delete_atlas_template_api_v1_atlas_templates__template_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasTemplateMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Atlas Template",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   },
+   "get": {
+    "description": "单模板（非属主 404 不泄露存在性）。",
+    "operationId": "get_atlas_template_api_v1_atlas_templates__template_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasTemplateMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Atlas Template",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/{template_id}/apply": {
+   "post": {
+    "description": "从模板产出计划草稿（ADR-0336 WP1：纯规划无渲染、不建 job）。\n\n与提交面同纪律：会话归属校验 → committed spec 存在性 → dry-run\n（typed 400 同词表）；模板归属 404；参数字段级错误 422\n（``atlas_template_params_invalid`` + ``fields``）。",
+    "operationId": "apply_atlas_template_api_v1_atlas_templates__template_id__apply_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasTemplateApplyRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasTemplateApplyResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Apply Atlas Template",
     "tags": [
      "地图制图",
      "地图制图"
@@ -95576,6 +96705,101 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/workflows/export": {
+   "get": {
+    "description": "导出工作流包（读守卫；``ids``=逗号分隔 workflow_id 选择子集）。",
+    "operationId": "export_workflows_bundle_api_v1_projects__project_id__workflows_export_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "ids",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Ids"
+      }
+     },
+     {
+      "in": "query",
+      "name": "include_templates",
+      "required": false,
+      "schema": {
+       "default": true,
+       "title": "Include Templates",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "include_schedules",
+      "required": false,
+      "schema": {
+       "default": true,
+       "title": "Include Schedules",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "include_webhooks",
+      "required": false,
+      "schema": {
+       "default": true,
+       "title": "Include Webhooks",
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkflowExportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Export Workflows Bundle",
+    "tags": [
+     "Workflow Portable",
+     "Workflow Portable"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/workflows/from-session": {
    "post": {
     "description": "会话成功工具调用轨迹 → Workflow 草稿 + 估验/校验结果。",
@@ -95648,6 +96872,65 @@
     "tags": [
      "Workflow Compiler（会话轨迹 → 工作流草稿）",
      "workflow-compiler"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/import": {
+   "post": {
+    "description": "导入工作流包（写守卫；三冲突策略；一次性明文凭证在响应中）。",
+    "operationId": "import_workflows_bundle_api_v1_projects__project_id__workflows_import_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WorkflowImportRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkflowImportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Import Workflows Bundle",
+    "tags": [
+     "Workflow Portable",
+     "Workflow Portable"
     ]
    }
   },
@@ -96798,6 +98081,83 @@
      }
     ],
     "summary": "Pause Schedule",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/preview": {
+   "get": {
+    "description": "调度日历预览（ADR-0336 WP7；纯读面，不推进 next_run_at）。\n\n``n`` 钳 1..20（``PREVIEW_MAX_N``）；时区感知（逐点\n``compute_next_run``，与 tick 同一计算面）；表达式/时区非法 422\n（typed ScheduleError 词表）。",
+    "operationId": "preview_schedule_api_v1_projects__project_id__workflows__workflow_id__schedules__schedule_id__preview_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "schedule_id",
+      "required": true,
+      "schema": {
+       "title": "Schedule Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "n",
+      "required": false,
+      "schema": {
+       "default": 5,
+       "title": "N",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SchedulePreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Preview Schedule",
     "tags": [
      "Workflow Schedules",
      "Workflow Schedules"

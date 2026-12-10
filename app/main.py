@@ -1353,6 +1353,7 @@ app.include_router(jobs_routes.router, prefix="/api/v1", tags=["任务管理"])
 # G30：可执行技能作业工作台（目录/prepare/start/运行回看/预设）。
 app.include_router(skill_job_routes.router, prefix="/api/v1", tags=["技能作业"])
 app.include_router(atlas_jobs_routes.router, prefix="/api/v1", tags=["地图制图"])
+app.include_router(atlas_jobs_routes.templates_router, prefix="/api/v1", tags=["地图制图"])  # ADR-0336 WP1 图集模板
 # GOAL-20261130-05（ADR-0313）：有界参数批次生产（plan 零写/submit 幂等/child 分页）
 from app.api.routes import batch_runs as batch_runs_routes  # noqa: E402
 app.include_router(batch_runs_routes.router, prefix="/api/v1", tags=["批量生产"])
@@ -1403,12 +1404,14 @@ from app.api.routes import workflow_compare as workflow_compare_routes  # noqa: 
 from app.api.routes import workflow_templates as workflow_templates_routes  # noqa: E402
 from app.api.routes import workflow_schedules as workflow_schedules_routes  # noqa: E402
 from app.api.routes import workflow_hooks as workflow_hooks_routes  # noqa: E402
+from app.api.routes import workflow_portable as workflow_portable_routes  # noqa: E402
 from app.api.routes import workflow_run_recovery as workflow_run_recovery_routes  # noqa: E402
 app.include_router(workflow_compare_routes.router, prefix="/api/v1", tags=["Workflow Run Compare"])  # ADR-0324
 app.include_router(workflow_templates_routes.router, prefix="/api/v1", tags=["Workflow Templates"])  # ADR-0324
 app.include_router(workflow_schedules_routes.router, prefix="/api/v1", tags=["Workflow Schedules"])  # ADR-0331
 app.include_router(workflow_hooks_routes.router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（管理面）
 app.include_router(workflow_hooks_routes.public_router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（免登录触发面）
+app.include_router(workflow_portable_routes.router, prefix="/api/v1", tags=["Workflow Portable"])  # ADR-0336 WP8 工作流包导入导出
 # resume 端点自 project.py 拆出（god-module 棘轮）；沿用原 Project Workspace
 # 双标签，OpenAPI 标签/operationId 与拆前一致。
 app.include_router(workflow_run_recovery_routes.resume_router, prefix="/api/v1", tags=["项目工作区", "Project Workspace"])

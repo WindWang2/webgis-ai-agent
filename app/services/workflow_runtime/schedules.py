@@ -48,7 +48,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone as dt_timezone
-from typing import Callable, FrozenSet, List, Mapping, Optional, Tuple, TypedDict
+from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Tuple, TypedDict
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
@@ -465,6 +465,77 @@ def resume_schedule(db: Session, row: WorkflowSchedule) -> WorkflowSchedule:
     return row
 
 
+# ── 调度日历（ADR-0336 WP7：下次 N 次运行预览 + 结构化人话字段）────────
+
+
+#: preview_next 的点数上界（有界响应；前端日历面板的列表长度帽）。
+PREVIEW_MAX_N = 20
+
+
+def describe_schedule(kind: str, expr: str, timezone_name: str = "") -> Dict[str, Any]:
+    """调度表达式的**结构化**描述（前端按 locale 组装人话文案）。
+
+    cron：五字段的值集合 + 全域布尔（``*`` 判定）——不生成中英文句子
+    （i18n 属前端）；interval：秒数。非法表达式 → typed ScheduleError
+    （路由 422）。词表：与 parse_cron/parse_interval 同源，无第二解析器。
+    """
+    if timezone_name:
+        _validate_zone(timezone_name)  # 形参给定时先校验（非法 typed 失败）
+    if kind == "interval":
+        return {"kind": "interval", "seconds": parse_interval(expr)}
+    spec = parse_cron(expr)
+    # 全域判定区间（DOW 7 归一为 0 后全集是 0..6，与 parse_cron 一致）。
+    _RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 6))
+    fields = (spec.minutes, spec.hours, spec.days_of_month, spec.months, spec.days_of_week)
+    names = ("minute", "hour", "day_of_month", "month", "day_of_week")
+    out: Dict[str, Any] = {"kind": "cron"}
+    for name, values, (lo, hi) in zip(names, fields, _RANGES):
+        out[name] = sorted(values)
+        out[f"{name}_all"] = values == frozenset(range(lo, hi + 1))
+    return out
+
+
+def preview_next(
+    row: WorkflowSchedule,
+    n: int = 5,
+    *,
+    now: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """下次 N 次运行时间预览（时区感知；n 钳 1..``PREVIEW_MAX_N``）。
+
+    逐点 ``compute_next_run`` 推进（与 tick 同一计算面，无第二解析器）；
+    返回 naive UTC slot ISO + 调度时区本地时刻 ISO（含偏移量）+ 结构化
+    人话字段（``describe_schedule``）。纯读面：不改行、不推进
+    next_run_at。
+    """
+    n = min(max(int(n), 1), PREVIEW_MAX_N)
+    cursor = _naive_utc(now or datetime.now(dt_timezone.utc))
+    tz = _validate_zone(row.timezone)  # 提前校验：非法时区在循环前 typed 失败
+    items: List[Dict[str, str]] = []
+    for _ in range(n):
+        try:
+            nxt = compute_next_run(row.kind, row.expr, row.timezone, cursor)
+        except ValueError as exc:
+            # review P2-2：永不匹配的受限表达式（如 `0 9 31 2 *`）绕过
+            # parse、在推进上界处炸（datetime 溢出 ValueError）——typed
+            # 422 而非 500（与 ScheduleError 同路）。
+            raise ScheduleError(
+                "INVALID_SCHEDULE", f"cron '{row.expr}' never matches: {exc}") from exc
+        items.append({
+            "slot": nxt.isoformat(),
+            "local": _to_local(nxt, tz).isoformat(),
+        })
+        cursor = nxt
+    return {
+        "kind": row.kind,
+        "expr": row.expr,
+        "timezone": row.timezone,
+        "count": len(items),
+        "items": items,
+        "describe": describe_schedule(row.kind, row.expr, row.timezone),
+    }
+
+
 # ── 触发（复用唯一 run 创建入口，DECISIONS D1）────────────────────────
 
 
@@ -537,13 +608,25 @@ class TickResult:
 # ── 执行历史台账（WP3）─────────────────────────────────────────────────
 
 
-def _ledger_insert(db: Session, schedule_id: str, slot: str, now: datetime) -> None:
-    """认领事务内写台账行（status=pending）；同 slot 已存在则跳过。
+def _ledger_insert(
+    db: Session,
+    schedule_id: str,
+    slot: str,
+    now: datetime,
+    *,
+    status: str = "pending",
+    error_code: Optional[str] = None,
+) -> None:
+    """认领事务内写台账行（status=pending / skipped）；同 slot 已存在则跳过。
 
     幂等性：PG 下调度行本身被 FOR UPDATE 锁定，同 slot 的并发写者只能
     是持有同一行锁的 tick —— 不可能；SQLite 测试路径顺序化成立。唯一
     约束 ``uq_workflow_schedule_run_slot`` 兜底任何残余竞态（插入前
     先查，避免 IntegrityError 毒化认领事务）。
+
+    ADR-0336 WP6：misfire-skip 也落账（``status=skipped``、
+    ``error_code=misfire_skipped``、无 run_id）——「停摆期间丢掉的到期
+    时刻」从词表预留变成执行历史的诚实行，历史面板可见。
     """
     existing = db.execute(
         select(WorkflowScheduleRun.id).where(
@@ -559,8 +642,9 @@ def _ledger_insert(db: Session, schedule_id: str, slot: str, now: datetime) -> N
         db.add(WorkflowScheduleRun(
             schedule_id=schedule_id,
             slot=slot,
-            status="pending",
+            status=status,
             triggered_at=now,
+            error_code=error_code,
         ))
 
 
@@ -684,6 +768,12 @@ def tick(
             slot = slot_of(row.next_run_at)
             if will_run:
                 _ledger_insert(db, row.id, slot, now)
+            else:
+                # ADR-0336 WP6：misfire-skip 落账（诚实披露被丢弃的到期
+                # 时刻；slot 唯一约束使同一次收敛只可能存在一行）。
+                _ledger_insert(
+                    db, row.id, slot, now,
+                    status="skipped", error_code="misfire_skipped")
             row.next_run_at = nxt
             row.last_run_at = now
             claims.append((

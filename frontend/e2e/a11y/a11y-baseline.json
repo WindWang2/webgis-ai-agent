@@ -1,13 +1,21 @@
 {
   "lockedAt": {
-    "ref": "本分支（基于 origin/master ca20baee6）",
-    "date": "2026-12-03"
+    "ref": "本分支（基于 origin/master b89447ec8）",
+    "date": "2026-12-10"
   },
   "routes": {
-    "/": { "moderated": {} },
-    "/story": { "moderated": {} },
-    "/geoai": { "moderated": {} },
-    "/p/a11ysmoke01": { "moderated": {} }
+    "/": {
+      "moderated": {}
+    },
+    "/story": {
+      "moderated": {}
+    },
+    "/geoai": {
+      "moderated": {}
+    },
+    "/p/a11ysmoke01": {
+      "moderated": {}
+    }
   },
-  "_comment": "axe 运行时扫描只减不增基线（moderate/minor 桶，按 路由×规则 计数）。serious/critical 是硬门=0，不进本基线。首建时实测即全 0（首轮扫描发现的 3+2 处 serious 全部真修，见 PR 描述），空对象 = 最严基线：任何新增 moderate/minor 违规即红；清理存量后同步下调（本文件当前没有存量可清）。"
+  "_comment": "axe 运行时扫描只减不增基线（moderate/minor 桶，按 路由×规则 计数）。serious/critical 是硬门=0，不进本基线；color-contrast 自 ADR-0336 WP9 起为显式清零门（违规即红，不入桶）。路由面自 WP9 起从 frontend/app 路由表派生（动态段经 ROUTE_FIXTURES 夹具映射），新路由未纳管即红。空对象 = 最严基线：任何新增 moderate/minor 违规即红。"
 }

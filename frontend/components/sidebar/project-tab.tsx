@@ -118,8 +118,9 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
     }
   };
 
-  const handleResume = async () => {
-    const result = await ws.resume();
+  const handleResume = async (fromNode?: string) => {
+    // ADR-0336 WP5：fromNode 有值 = 从失败节点续跑（新 run 记 parent/from_node）。
+    const result = await ws.resume(fromNode);
     if (result.ok && result.applied) {
       addToast(formatOutcomeMessage('resume', result.run), outcomeToastVariant(result.run.status));
     }
@@ -502,6 +503,9 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
                         onResume={() => {
                           void handleResume();
                         }}
+                        onResumeFromNode={(stepId) => {
+                          void handleResume(stepId);
+                        }}
                       />
                     ) : undefined
                   }
@@ -541,6 +545,9 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
                 onResume={() => {
                   void handleResume();
                 }}
+                        onResumeFromNode={(stepId) => {
+                          void handleResume(stepId);
+                        }}
               />
             )}
           </>

@@ -1,11 +1,17 @@
 /**
- * axe 运行时可达性冒烟 lane（P2 frontend quality ratchet，2026-12-03）。
+ * axe 运行时可达性冒烟 lane（P2 frontend quality ratchet，2026-12-03；
+ * ADR-0336 WP9 全路由口径，2026-12-10）。
  *
- * 覆盖四条路由：/（工作台）、/story、/geoai、/p/[code]（发布读者页）。
+ * 路由面：**从 frontend/app 路由表派生**全部可静态访问路由（本应用是单
+ * URL 工作台，page.tsx 全集即路由表；动态段经 ROUTE_FIXTURES 夹具映射）。
+ * 守卫：新路由加入路由表而未配夹具/就绪信号 → 派生守卫用例红（不再靠
+ * 手工同步硬编码清单）。
  * 规则集：wcag2a + wcag2aa。
  *
  * 门（只减不增棘轮）：
  *   - critical / serious 违规 = 0（硬门，任何新增即红）；
+ *   - color-contrast = 0（WP9 显式化：对比度不再进 moderate 基线桶，
+ *     违规即红——基线 JSON 的 moderated 桶全 0 是本门的持久化形态）；
  *   - moderate / minor 违规按「路由 × 规则」计数写入同目录 a11y-baseline.json，
  *     实测 > 基线即红；清理后同步下调基线。
  *
@@ -18,12 +24,54 @@
  * `pnpm run test:a11y`（= playwright test --project=a11y --workers=1）。
  * 本 lane 不注册进 e2e/helpers/registry.ts（journey registry 只收旅程）。
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page, type Route } from 'playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const READER_CODE = 'a11ysmoke01'; // token_urlsafe 字符集，8-64 位（reader-api 校验）
+
+// ── 路由表派生（WP9：frontend/app/page.tsx 全集）────────────────────
+
+/** 动态路由段的夹具映射（新增动态路由必须在此登记，否则派生守卫红）。 */
+const ROUTE_FIXTURES: Record<string, string> = {
+  '/p/[code]': `/p/${READER_CODE}`,
+};
+
+/**
+ * 从 frontend/app 目录派生全部可静态访问路由（App Router 惯例：
+ * `page.tsx` 文件即路由叶子；`(group)` 段不进路径；`[param]` 段为动态）。
+ */
+function enumerateAppRoutes(appDir: string): string[] {
+  const routes: string[] = [];
+  const walk = (dir: string, segments: string[]) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        const nextSegments = entry.name.startsWith('(')
+          ? segments // route group：路径段不变
+          : [...segments, entry.name];
+        walk(path.join(dir, entry.name), nextSegments);
+      } else if (entry.name === 'page.tsx' || entry.name === 'page.ts') {
+        const route = `/${segments.join('/')}`;
+        routes.push(route === '//' ? '/' : route);
+      }
+    }
+  };
+  walk(appDir, []);
+  return routes.sort();
+}
+
+/**
+ * 派生路由 → 可扫描 URL：静态路由原样；动态路由查夹具表；未登记的
+ * 动态路由返回 null（守卫用例红——新路由必须先配夹具再上车）。
+ */
+function resolveRoute(route: string): string | null {
+  if (!route.includes('[')) return route;
+  return ROUTE_FIXTURES[route] ?? null;
+}
+
+const APP_DIR = path.join(process.cwd(), 'app');
+const APP_ROUTES = enumerateAppRoutes(APP_DIR);
 
 interface RouteCounts {
   /** moderate+minor 违规按 axe ruleId 计数（棘轮对象）。 */
@@ -288,8 +336,21 @@ async function scanReaderDeepTabs(
   return { merged: [...byRule.values()], tabsScanned: tabCount };
 }
 
-for (const route of ['/', '/story', '/geoai', `/p/${READER_CODE}`] as const) {
-  test(`a11y 冒烟：${route}（critical/serious=0，moderate 只减不增）`, async ({ page }) => {
+/** 派生守卫（WP9）：路由表全集必须全部可解析为可扫描 URL——新路由未配
+ * 夹具/未纳管即红；集合规模下限防枚举器失灵（空目录误读为空路由表）。 */
+test('a11y 路由派生守卫：frontend/app 路由表全部纳管', () => {
+  expect(APP_ROUTES.length, '路由表枚举为空或过小——枚举器失灵？').toBeGreaterThanOrEqual(4);
+  const unresolved = APP_ROUTES.filter((route) => resolveRoute(route) === null);
+  expect(
+    unresolved,
+    `以下路由缺少 a11y 夹具映射（ROUTE_FIXTURES 登记 + readyFor 就绪信号）：\n  ${unresolved.join('\n  ')}`,
+  ).toEqual([]);
+});
+
+for (const derivedRoute of APP_ROUTES) {
+  const route = resolveRoute(derivedRoute);
+  if (route === null) continue; // 守卫用例已红；此处跳过避免误扫
+  test(`a11y 冒烟：${derivedRoute}${route === derivedRoute ? '' : `（夹具 ${route}）`}（critical/serious=0，contrast=0，moderate 只减不增）`, async ({ page }) => {
     if (route.startsWith('/p/')) await stubPublicationApi(page);
     let results = await scan(page, route);
     let tabsScanned = 0;
@@ -306,15 +367,21 @@ for (const route of ['/', '/story', '/geoai', `/p/${READER_CODE}`] as const) {
     const s = summarizeViolations(results.violations);
     const baseline = loadBaseline();
 
-    // WP6-1：wcag2aa 的 color-contrast 规则命中统计（moderate 基线收敛的
-    // 主观察面 —— 主题变量层修复前后贴此计数）。
+    // WP9：color-contrast 显式清零门（不再仅依赖 moderate 基线桶）。
     const contrast = results.violations.find((v) => v.id === 'color-contrast');
     console.log(
-      `[a11y] ${route} → critical=${s.critical} serious=${s.serious} moderate=${s.moderate} minor=${s.minor}`
+      `[a11y] ${derivedRoute} → critical=${s.critical} serious=${s.serious} moderate=${s.moderate} minor=${s.minor}`
       + ` color-contrast=${contrast ? contrast.nodes.length : 0}`
       + (tabsScanned ? ` (deep-tabs=${tabsScanned})` : '')
       + ` | rules=${JSON.stringify(s.perRule)}`,
     );
+    expect(
+      contrast,
+      `${derivedRoute} 存在 color-contrast 违规（WP9 对比度清零门，${contrast?.nodes.length ?? 0} 节点）：\n${(contrast?.nodes ?? [])
+        .slice(0, 4)
+        .map((n) => `  ${JSON.stringify(n.target)} — ${n.failureSummary ?? ''}`)
+        .join('\n')}`,
+    ).toBeUndefined();
 
     const hard = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious' || v.impact === null);
     expect(

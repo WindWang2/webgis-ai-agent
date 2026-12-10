@@ -821,6 +821,9 @@
     "loginRequiredBrief": "需要登录账号（设置 → 账户）",
     "comparing": "对比中…",
     "upstream": "上游",
-    "downstream": "下游"
+    "downstream": "下游",
+    "resumeFromSelect": "选择失败节点",
+    "resumeFrom": "从此节点续跑",
+    "resumeFromConfirm": "确认从节点 {node} 及其后代续跑？（上游已完成步骤按指纹复用）"
   }
 }

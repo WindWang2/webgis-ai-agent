@@ -30,6 +30,21 @@ export interface RunCompareViewProps {
   runs: WorkflowRunSummary[];
 }
 
+/**
+ * 变化维度 → 静态 i18n 键（ADR-0336 WP10：替代 ``t(`compare.kind.${kind}`)``
+ * 模板串拼接 —— kinds 是 changeKindsOf 的封闭词表（status/duration/
+ * fingerprint/params/bindings/tool ↔ catalog compare.kind.* 一一对应），
+ * 静态映射让 key-completeness 扫描器可静态验证全部键；词表外回退原文。
+ */
+const CHANGE_KIND_LABELS: Record<string, string> = {
+  status: 'compare.kind.status',
+  duration: 'compare.kind.duration',
+  fingerprint: 'compare.kind.fingerprint',
+  params: 'compare.kind.params',
+  bindings: 'compare.kind.bindings',
+  tool: 'compare.kind.tool',
+} as const;
+
 export function RunCompareView({ projectId, workflowId, currentRunId, runs }: RunCompareViewProps) {
   const t = useT('workflowEditor');
   const uid = useId();
@@ -193,7 +208,7 @@ export function RunCompareView({ projectId, workflowId, currentRunId, runs }: Ru
                         <div className="space-y-0.5">
                           {row.kinds.map((kind) => (
                             <span key={kind} className="block" data-kind={kind}>
-                              {t(`compare.kind.${kind}`)}
+                              {CHANGE_KIND_LABELS[kind] ? t(CHANGE_KIND_LABELS[kind] as Parameters<typeof t>[0]) : kind}
                             </span>
                           ))}
                         </div>

@@ -137,5 +137,86 @@
       "sheeting_mutual_exclusion": "网格/走廊互斥",
       "sheet_count_within_cap": "图幅数量上限"
     }
+  },
+  "indexMap": {
+    "caption": "交互式索引图 · {mode} {rows}×{cols} · 1:{scale}",
+    "modeGrid": "网格",
+    "modeCorridor": "走廊",
+    "aria": "图集分幅索引图（每格一个图幅，可用方向键移动、回车打开成员页）",
+    "cell": "图幅 {sheetId}",
+    "cellWithPage": "图幅 {sheetId}（第 {page} 页），回车打开成员页",
+    "cellDisabled": "图幅 {sheetId}（已禁用，不出图）",
+    "pageShort": "P{page}",
+    "keyboardNote": "方向键在图幅间移动焦点，Enter 打开成员页产物；禁用格不出图。"
+  },
+  "templates": {
+    "title": "图集模板",
+    "save": "存为模板",
+    "saving": "保存中…",
+    "load": "从模板新建",
+    "apply": "生成计划草稿",
+    "applying": "生成中…",
+    "cancel": "取消",
+    "delete": "删除模板",
+    "empty": "暂无模板——先把当前分幅配置保存为模板。",
+    "nameLabel": "模板名称",
+    "namePlaceholder": "例如：汛期周报分幅",
+    "descLabel": "描述（可选）",
+    "paramTitle": "模板参数",
+    "paramRequired": "必填",
+    "paramOptional": "可选",
+    "savedNote": "模板已保存。",
+    "appliedNote": "计划草稿已生成：{pages} 页（未提交任务）。",
+    "listAria": "图集模板列表",
+    "errors": {
+      "fallback": "模板操作失败",
+      "atlas_template_name_invalid": "模板名称非法（1..160 字符）",
+      "atlas_template_policy_invalid": "模板配置含词表外字段",
+      "atlas_template_marker_undeclared": "占位标记未在参数 schema 中声明",
+      "atlas_template_marker_unresolved": "参数缺省且无默认值",
+      "atlas_template_params_invalid": "模板参数校验未通过",
+      "atlas_spec_missing": "会话无已提交的 MapSpec，无法生成草稿",
+      "atlas_owner_required": "需要已认证用户"
+    }
+  },
+  "diff": {
+    "title": "计划版本对比",
+    "run": "对比所选版本",
+    "peerLabel": "对比目标（另一版本的图册任务）",
+    "identical": "两版计划完全一致。",
+    "sheetsAdded": "新增图幅：{count}",
+    "sheetsRemoved": "移除图幅：{count}",
+    "disabledChanged": "禁用态变化：{count}",
+    "pageNumberChanged": "页码变化：{count}",
+    "overridesChanged": "标注覆写变化：{count}",
+    "qaChanged": "QA 结果变化",
+    "qaPassedSame": "QA 结论一致（{passed}）",
+    "sourceSnapshot": "对比面：计划快照",
+    "sourcePages": "对比面：渲染页清单",
+    "cellOld": "旧",
+    "cellNew": "新",
+    "errors": {
+      "fallback": "对比失败",
+      "atlas_plan_diff_same_job": "不能与自身对比",
+      "ATLAS_JOB_NOT_COMPLETED": "仅已完成图册可对比",
+      "atlas_owner_required": "需要已认证用户"
+    }
+  },
+  "qaReport": {
+    "title": "QA 报告",
+    "exportJson": "导出 QA 报告 (JSON)",
+    "exportPdf": "导出 QA 报告 (PDF)",
+    "exporting": "导出中…",
+    "done": "QA 报告已导出——产物与血缘见生成文件。",
+    "note": "报告含 8 门 QA 结果与出版预检逐项（job 完成后可用）。",
+    "passed": "通过",
+    "failed": "未通过",
+    "errors": {
+      "fallback": "QA 报告导出失败",
+      "ATLAS_JOB_NOT_COMPLETED": "仅已完成任务可导出 QA 报告",
+      "atlas_qa_report_pdf_unavailable": "PDF 组装不可用（WeasyPrint 缺席或渲染失败）",
+      "atlas_qa_report_fmt_invalid": "导出格式非法",
+      "atlas_owner_required": "需要已认证用户"
+    }
   }
 }
