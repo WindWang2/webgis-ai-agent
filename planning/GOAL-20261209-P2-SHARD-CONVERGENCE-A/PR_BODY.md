@@ -68,7 +68,15 @@
 | ruff check app/ tests/ main.py manage.py | All checks passed!（多遍） |
 
 分片 1/3/4 两遍运行摘要（CI 命令本地 `-n 2` 口径）：
-<!-- SHARD_RESULTS -->
+### 分片 1/3/4 终验（CI 分片命令本地 `-n 2` 口径，最终代码态，两遍）
+
+| 分片 | 纯净基线（本地同 harness） | 本分支 pass a | 本分支 pass b | 两遍一致性 | 归因 |
+|---|---|---|---|---|---|
+| 1 | 45 failed（纯净 b89447ec8） | **27 failed** / 6434 passed | **27 failed** / 6434 passed | 两遍**完全同集** | 26 例 = 基线同集外部域本地红（逐案同集：raster_runtime_v3×8 GDAL/rasterio 本地版本面、ingest_seam×5、geocompute 组×6、extensions worker×2、env/CJK×1、mixed_map×1、SSE×1、pi_vendor gitlink×1、multi_pod×1、science_contract_v4×1）；1 例 = P1 派生物 staleness（generated_artifact_graph，rebase 后 P1 再生成清偿）。**基线 19 例已被本分支修复清零**（adr×2、path×2、audit_1414、fabric、590_592、live_registry×2、module_uniqueness、tool_meta×2、oracle_replay、corpus×2、data_plane_2392、capability_governance、static… 等）；pi_bridge_leak 负载翻转在发布收口后消失 |
+| 3 | 29 failed | **6 failed** / 5487 passed | **6 failed** / 5487 passed | 两遍**完全同集** | 4 例 = 基线同集（findings_ratchet P1、model_metadata×2 P1、terrain P3——纯净基线实测即红）；2 例 = P1 派生物 staleness（committed_manifest_is_current / quality_v3_release 前置）。**基线 25 例已被本分支修复清零**（含 runtime_v2_manifest×3 经发布收口后全绿） |
+| 4 | 51 failed（**同盘**纯净基线，tmpfs 基线 38 证明负载序敏感） | 43 failed / 5710 passed | **39 failed** / 5714 passed | 失败集为 flaky 翻转（project_api×5 / project_runtime×4 / geocompute_v6×8 / data_fabric×5 等组 a/b 互换） | **pass b 失败集是纯净基线失败集的严格子集（0 例新增）**；12 例为本分支修复清零；其余为既有外部域负载序 collateral（单文件/四文件同进程均全绿，仅有全分片并发负载下出现） |
+
+结论：本分支在分片 1/3/4 **零新增失败**（分片 4 pass b ⊆ 纯净基线失败集；分片 1/3 两遍同集且全部为基线同集或已披露 P1/P3 归属）；任务书 WP1–WP9 枚举面全绿（逐文件表见上）；残余红按「基线同集外部域本地红 / P1 派生物 staleness / P1-P3 所有权基线红 / 负载序 flaky」四类逐条披露，全部有纯净基线证据。分片 1/3/4 结果表交付 P3 汇总。
 
 ## Review 意见与清偿（Independent Review）
 
