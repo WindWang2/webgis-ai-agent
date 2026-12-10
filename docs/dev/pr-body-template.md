@@ -10,6 +10,11 @@
 2. PR 创建：`gh pr create --base master --title "<标题>" --body-file <PR_BODY.md>`；不等线上 CI（CLAUDE.md 约定）。
 3. 如需存档：`cp <PR_BODY.md> docs/dev/<goal-id>-pr-body.md`，并在总账 `.goal-loop-ledger.md` 所属波次节补完结行。
 4. 自校验：用文末「字段核对清单」逐项核对成文；核对结果随 PR body 提交。
+5. **合并前**（2026-12-10 P1 起惯例）：先跑
+   `python scripts/refresh_derived_artifacts.py`——一条命令按依赖顺序再生成
+   契约快照 / api-docs / scope 矩阵 / catalog / science 文档 / 生成物账本，
+   `--check` 只报告漂移；OpenAPI 字节快照为显式闸，漂移时按工具打印的
+   `API_SNAPSHOT_UPDATE=1 …` 命令人工刷新。详见 docs/quality/README.md「一键刷新」。
 
 ## 模板正文
 

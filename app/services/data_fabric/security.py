@@ -10,6 +10,8 @@ import ipaddress
 import logging
 import re
 import socket
+from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path
 from urllib.parse import urlparse
 from typing import Dict, Any, Optional
 
@@ -513,7 +515,7 @@ class _SafeConnectionMixin:
         raise last_error
 
 
-def make_ssrf_safe_resolver(*, allow_private: bool = False):
+def make_ssrf_safe_resolver(*, allow_private: bool = False) -> Any:
     """aiohttp resolver that rejects blocked/metadata DNS answers at connect time.
 
     Shared by ``safe_fsspec_http_client`` and ``app.core.network.create_client_session``
@@ -534,7 +536,7 @@ def make_ssrf_safe_resolver(*, allow_private: bool = False):
     return SafeResolver()
 
 
-def ssrf_safe_tcp_connector(*, allow_private: bool = False, **connector_kwargs: Any):
+def ssrf_safe_tcp_connector(*, allow_private: bool = False, **connector_kwargs: Any) -> Any:
     """TCPConnector whose resolver pins/validates every DNS answer used to connect."""
     import aiohttp
 
@@ -556,7 +558,7 @@ async def safe_fsspec_http_client(*, allow_private: bool = False, **kwargs: Any)
     return aiohttp.ClientSession(**kwargs)
 
 
-def _safe_pool_classes(ip_blocked=_is_blocked_ip) -> dict[str, type]:
+def _safe_pool_classes(ip_blocked: Callable[[str], bool] = _is_blocked_ip) -> dict[str, type]:
     from urllib3.connection import HTTPConnection, HTTPSConnection
     from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 
@@ -582,11 +584,11 @@ class SSRFSafeHTTPAdapter(requests.adapters.HTTPAdapter):
     initial requests AND every redirect hop are validated.
     """
 
-    def __init__(self, *args, allow_private: bool = False, **kwargs) -> None:
+    def __init__(self, *args: Any, allow_private: bool = False, **kwargs: Any) -> None:
         self._allow_private = allow_private
         super().__init__(*args, **kwargs)
 
-    def _ip_predicate(self):
+    def _ip_predicate(self) -> Callable[[str], bool]:
         return _is_metadata_ip if self._allow_private else _is_blocked_ip
 
     def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
@@ -598,7 +600,7 @@ class SSRFSafeHTTPAdapter(requests.adapters.HTTPAdapter):
         manager.pool_classes_by_scheme = _safe_pool_classes(self._ip_predicate())
         return manager
 
-    def send(self, request, **kwargs):  # type: ignore[override]
+    def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:  # type: ignore[override]
         url = getattr(request, "url", None)
         if url:
             from requests.utils import select_proxy
@@ -622,7 +624,8 @@ class SSRFSafeHTTPAdapter(requests.adapters.HTTPAdapter):
         return super().send(request, **kwargs)
 
 
-def make_safe_session(allow_private: bool = False, rate_limit=None):
+def make_safe_session(allow_private: bool = False,
+                      rate_limit: Optional[tuple[str, int]] = None) -> requests.Session:
     """Return a ``requests.Session`` whose every request (incl. redirects) is
     SSRF-validated. Adapters MUST use this instead of a bare ``requests.Session``.
 
@@ -646,7 +649,7 @@ def make_safe_session(allow_private: bool = False, rate_limit=None):
         key, rpm = rate_limit
         _orig_send = session.send
 
-        def _rate_limited_send(request, **kwargs):
+        def _rate_limited_send(request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
             allowed, retry_after = check_rate(f"outbound:{key}", int(rpm))
             if not allowed:
                 raise SourceRateLimitedError(
@@ -664,7 +667,9 @@ def make_safe_session(allow_private: bool = False, rate_limit=None):
 _MIN_HTTP_BODY_CAP = 16 * 1024 * 1024
 
 
-def bounded_get(session, url, *, params=None, timeout=15, max_bytes=None, headers=None):
+def bounded_get(session: requests.Session, url: str, *, params: Optional[Mapping[str, Any]] = None,
+                timeout: Any = 15, max_bytes: Optional[int] = None,
+                headers: Optional[Mapping[str, str]] = None) -> bytes:
     """流式 + 有界 GET：Content-Length 预检 + 解压后逐块字节上限。
 
     返回 ``bytes``；超限抛 ``SourceBadResponseError``（typed）。
@@ -710,7 +715,9 @@ def bounded_get(session, url, *, params=None, timeout=15, max_bytes=None, header
     return b"".join(chunks)
 
 
-def safe_json_get(session, url, *, params=None, timeout=15, max_bytes=None, headers=None):
+def safe_json_get(session: requests.Session, url: str, *, params: Optional[Mapping[str, Any]] = None,
+                  timeout: Any = 15, max_bytes: Optional[int] = None,
+                  headers: Optional[Mapping[str, str]] = None) -> Any:
     """bounded_get + JSON 解析（depth/size 由字节上限间接约束）。"""
     import json as _json
 
@@ -773,7 +780,8 @@ def _is_under(child: str, parent: str) -> bool:
         return False
 
 
-def resolve_safe_local_path(path, allowed_roots=None, max_bytes=None):
+def resolve_safe_local_path(path: str, allowed_roots: Optional[Iterable[str]] = None,
+                            max_bytes: Optional[int] = None) -> Path:
     """Validate a local file path for adapter reads (Section 44).
 
     Defenses (defense-in-depth — the public REST API already blocks bare/file:

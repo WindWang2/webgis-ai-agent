@@ -6,6 +6,7 @@ centralizes the sunset flag + metric so routes share one reject/accept path.
 """
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import Optional
 
 from fastapi import HTTPException, status
@@ -37,11 +38,11 @@ def coalesce_owner_token(
             ),
             headers={"WWW-Authenticate": "Bearer"},
         )
-    try:
+    # metrics must not break auth（#2388 M1）：显式 suppress 代替静默
+    # except-pass —— 语义不变（import 失败同样吞掉），债务棘轮可读。
+    with suppress(Exception):
         from app.core.auth_metrics import inc_owner_token_query_accepted
         inc_owner_token_query_accepted()
-    except Exception:  # noqa: BLE001 — metrics must not break auth
-        pass
     return query_token
 
 
