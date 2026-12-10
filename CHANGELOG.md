@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.1.10] - 2026-12-09
+
+统计：收录 2026-12-07 至 2026-12-09 合入 master 的全部 **16 个合并提交**（基线 `4a73b6787` 之后至 `b89447ec8`；PR #2379–#2403，全部为 PR 合并：12-07 波次 4 条 + 全树评审修复 1 条 + issue 修复 9 条 + 收尾 2 条）。按主题分组，组内按合并顺序。
+
+### 基线与质量（2 条）
+
+- PR #2379 p1: CI 门禁与派生文件清零（OpenAPI/api-docs/契约重生成）+ Debt Ratchet 新增债务清零与再收敛 + lock 新鲜度/filelock CVE + 性能门 hotspot 审定级残余 + GIS_MANIFEST_STRICT 移除 + real-provider nightly 接线 + CHANGELOG 0.1.9
+- PR #2403 chore: refresh post-merge generated quality artifacts（合并后生成物账本刷新）
+
+### 制图与出版（1 条）
+
+- PR #2380 p3: 图集出版工作台 v3——拖拽绘制范围 + 走廊多排带 + frame 级标注覆写 + 出版预检 + 索引图增强 + nightly real 旅程
+
+### 工作流编排（1 条）
+
+- PR #2381 p4: 工作流运行时 v3——调度 durable job 化 + Webhook 密钥轮换 + 执行历史台账 + 失败节点续跑 + 对比差异重跑 + 指标面板
+
+### Pi 原生运行时（1 条）
+
+- PR #2382 p5: Pi strict 回落信号精化 + 127 个 items 裸对象工具投影改造（资格 ≥540/672）+ fork/tree 恢复加载 Checkpoint 接缝 + 覆盖收尾
+
+### 安全与契约评审修复（11 条）
+
+- PR #2383 fix: close whole-tree audit security and contract regressions（81 文件全树评审修复）
+- PR #2393 fix(security): connect-time DNS pin for create_client_session (#2387)
+- PR #2394 fix(#2390): runtime/Pi/harness Medium residuals (M1–M3, M5)
+- PR #2395 fix(security): #2388 Medium API hardening (M1–M7)
+- PR #2396 fix(security): bind auth raster/terrain signed URLs to user:ver (#2384)
+- PR #2397 fix(frontend): escape primSvg geometry attrs and sanitize swatch sinks (#2386)
+- PR #2398 fix(security): enforce geocompute:admin on drift-check + admin matrix dependency-tree CI ratchet (#2385)
+- PR #2399 fix(data-plane): egress/data_fabric 元数据判定单一实现 + 多租户关闭 owner=None 全局回退 (#2392)
+- PR #2400 fix(frontend): #2389 Medium frontend hardening (SVG sanitizer allowlist, Story token handoff binding, key docs, generation gate)
+- PR #2401 fix(geo): 遥感/制图 Medium 汇总修复（G-M1 预检 DEM / G-M2 走廊 QA 门 6 / G-M3 栅格路径纵深校验）
+- PR #2402 fix: close post-merge reader and quality-gate gaps
+
 ## [0.1.9] - 2026-12-07
 
 统计：收录 2026-12-06 至 2026-12-07 合入 master 的全部 **14 个合并提交**（基线 `c8b93d7b4` 之后至 `4a73b6787`；PR #2365–#2378，全部为 PR 合并：12-06 波次 5 条 + dependabot 8 条 + 热修 1 条）。按主题分组，组内按合并顺序。

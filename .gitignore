@@ -92,6 +92,9 @@ scripts/
 # 的闸测试引用其退出码语义，必须入库 —— history: check_tool_descriptor_
 # coverage.py 漏入库曾使 master 全量收集红）
 !/scripts/check_generated_staleness.py
+# 派生文件一键刷新（2026-12-10 P1）：合并前一条命令再生成全部派生文件；
+# docs/quality/README.md 与 PR 模板引用，必须入库。
+!/scripts/refresh_derived_artifacts.py
 # Quality V3（Epic 10）：协调面脚本 —— preflight / 分配器 / manifest /
 # merge-sim / release readiness / 多进程 harness（闸测试 import 或 runner
 # 引用，必须入库；history: check_tool_descriptor_coverage.py 漏入库曾使

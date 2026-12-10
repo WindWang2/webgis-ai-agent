@@ -343,7 +343,7 @@
     "app/tools/what_if_simulate.py": 1
   },
   "god_modules": {
-    "app/agent_pi_bridge.py": 5164,
+    "app/agent_pi_bridge.py": 5216,
     "app/api/routes/chat.py": 2776,
     "app/extensions_platform/host.py": 2402,
     "app/lib/cartography/semantic_checks.py": 2608,
@@ -699,7 +699,7 @@
     "app/services/data_fabric/retrieval/cards.py": 1,
     "app/services/data_fabric/retrieval/embeddings.py": 2,
     "app/services/data_fabric/retrieval/keyword.py": 1,
-    "app/services/data_fabric/security.py": 10,
+    "app/services/data_fabric/security.py": 0,
     "app/services/data_fabric/source_registry.py": 5,
     "app/services/data_fabric/spatial_catalog.py": 1,
     "app/services/data_fabric/spatial_index_runtime.py": 1,

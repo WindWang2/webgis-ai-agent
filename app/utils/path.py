@@ -1,4 +1,5 @@
 import os
+from contextlib import suppress
 from pathlib import Path
 from typing import Optional
 
@@ -106,8 +107,6 @@ def validate_raster_input_path(path: str) -> str:
         # 相对仓库根）；若落在允许根内则采用。否则回落 validate_data_path
         # 的「相对 DATA_DIR」语义。两者都经 realpath，symlink 逃逸仍拒绝。
         cwd_resolved = os.path.realpath(raw)
-        try:
+        with suppress(ValueError):
             return validate_data_path(cwd_resolved)
-        except ValueError:
-            pass
     return validate_data_path(raw)

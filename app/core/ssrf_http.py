@@ -92,7 +92,7 @@ def _is_metadata_ip(ip_str: str) -> bool:
     return False
 
 
-def make_ssrf_safe_resolver(*, allow_private: bool = False):
+def make_ssrf_safe_resolver(*, allow_private: bool = False) -> Any:
     """aiohttp resolver that rejects blocked/metadata DNS answers at connect time.
 
     Shared by ``safe_fsspec_http_client`` and ``app.core.network.create_client_session``
@@ -113,7 +113,7 @@ def make_ssrf_safe_resolver(*, allow_private: bool = False):
     return SafeResolver()
 
 
-def ssrf_safe_tcp_connector(*, allow_private: bool = False, **connector_kwargs: Any):
+def ssrf_safe_tcp_connector(*, allow_private: bool = False, **connector_kwargs: Any) -> Any:
     """TCPConnector whose resolver pins/validates every DNS answer used to connect."""
     import aiohttp
 
