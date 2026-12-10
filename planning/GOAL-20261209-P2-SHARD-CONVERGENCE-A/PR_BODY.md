@@ -80,7 +80,16 @@
 
 ## Review 意见与清偿（Independent Review）
 
-<!-- REVIEW_SECTION -->
+- Reviewer：独立对抗 review subagent（只读、独立于实现者）；结论：**ACCEPT-AFTER-FIXES → 清偿后 ACCEPT**
+- 计数：P0 ×0 / P1 ×2 / P2 ×0 / P3 ×4
+- 逐条清偿：
+  - `P1-F1 quality_v3_coordination preflight 红未入账` → 已入 LEDGER/ DECISIONS D11 与本文 Out of Scope（P1 派生物 staleness，rebase 后生成器再生成清偿）
+  - `P1-F2 pi_interactions.py 触 pi_* 字面面` → 行为中性局部变量改名（WP1.5 枚举直接要求，备选=弱化 #535）；本文「跨片所有权同步请求」单列请 P5 确认，可 revert 单提交
+  - `P3-F3 index.mjs 注释段` → 改动清单 + 同步请求披露（#1028 契约清偿，纯注释）
+  - `P3-F4 ADR 0333/0334/0335 首行标题` → 同步请求披露（守卫明文邀请，正文零改动）
+  - `P3-F5 survey_create_design 进位归属` → 披露段标注后续波跟进项
+  - `P3-F6 algo_conformance ingest 基线红` → 已修（bind_runtime_context，断言原样；该文件确在分片 1，review 误判已本地核实纠正）
+- reviewer 亲跑 15+ 文件域（含鉴权/边界 58 passed、ruff 全绿、ssrf kernel face、检索实测数字逐位吻合）；断言强度核对（删 assert 15/增 25 全部等价或更强回填）；所有权逐文件核对（P1/P3/P4 零触碰，2 处越界披露已清偿）
 
 ## 风险与回滚（Compatibility & Rollback）
 
