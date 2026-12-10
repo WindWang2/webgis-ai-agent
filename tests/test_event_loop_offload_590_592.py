@@ -158,6 +158,40 @@ async def test_redis_descriptor_fallback_loads_off_loop(monkeypatch):
 
     payload = json.dumps(_big_fc(2500)).encode("utf-8")
 
+    class _FakePipeline:
+        """redis 事务桩：保形 WATCH→MULTI→queued SET→EXEC face（无并发冲突
+        路径，WatchError 分支由真 redis 的集成面拥有）。"""
+
+        def __init__(self, store):
+            self._store = store
+            self._queued = []
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def watch(self, key):
+            return None
+
+        async def get(self, key):
+            return await self._store.get(key)
+
+        def multi(self):
+            return None
+
+        def set(self, *a, **kw):
+            self._queued.append((a, kw))
+
+        async def execute(self):
+            out = []
+            for a, kw in self._queued:
+                self._store.sets.append((a, kw))
+                out.append(True)
+            self._queued.clear()
+            return out
+
     class _FakeRedis:
         def __init__(self):
             self.sets = []
@@ -175,6 +209,11 @@ async def test_redis_descriptor_fallback_loads_off_loop(monkeypatch):
         async def hget(self, key, field):
             # V5-E content-revision stamping (advisory): no revisions recorded.
             return None
+
+        def pipeline(self):
+            # P2 并发写回：descriptor 回退经 WATCH 复核后事务内缓存 —— 桩
+            # 保形该 face，测试才能驱动真实回退路径（compute + 事务写回）。
+            return _FakePipeline(self)
 
     store = sdr.RedisSessionStore(redis_url="redis://unused", redis=_FakeRedis())
 

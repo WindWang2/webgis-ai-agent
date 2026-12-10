@@ -158,7 +158,14 @@ def _district_geojson(values: List[float], field: str = "schools") -> Dict[str, 
             },
             "geometry": {"type": "Polygon", "coordinates": _square(104.0 + i * 0.05, 30.5 + i * 0.05)},
         })
-    return {"type": "FeatureCollection", "features": features}
+    return {
+        "type": "FeatureCollection",
+        # CRS 显式证据（RFC 7946 前的 OGC name 形态）：cartographer 勘察
+        # 采集后 profile 走 crs_status="explicit"，CRS_EVIDENCE 语义检查
+        # 才可评估（24655bf3a 诚实化后缺席即 assumed → not_evaluated）。
+        "crs": {"type": "name", "properties": {"name": "EPSG:4326"}},
+        "features": features,
+    }
 
 
 def _numeric_request(values: List[float], **overrides: Any) -> Dict[str, Any]:

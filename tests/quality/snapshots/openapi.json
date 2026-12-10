@@ -3538,6 +3538,7 @@
       "description": "一批本地数据文件",
       "items": {
        "contentMediaType": "application/octet-stream",
+       "format": "binary",
        "type": "string"
       },
       "title": "Files",
@@ -3577,6 +3578,7 @@
      },
      "file": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "File",
       "type": "string"
      },
@@ -3647,6 +3649,7 @@
      },
      "image": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "Image",
       "type": "string"
      },
@@ -3738,6 +3741,7 @@
       "description": "GIS 数据文件（支持多文件上传）",
       "items": {
        "contentMediaType": "application/octet-stream",
+       "format": "binary",
        "type": "string"
       },
       "title": "Files",
@@ -3808,6 +3812,7 @@
     "properties": {
      "file": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "File",
       "type": "string"
      }
@@ -3833,6 +3838,7 @@
      },
      "file": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "File",
       "type": "string"
      },
@@ -3880,6 +3886,7 @@
     "properties": {
      "file": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "File",
       "type": "string"
      }
@@ -3894,6 +3901,7 @@
     "properties": {
      "file": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "File",
       "type": "string"
      }
@@ -3908,6 +3916,7 @@
     "properties": {
      "screenshot": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "Screenshot",
       "type": "string"
      }

@@ -37,8 +37,8 @@ from app.evaluation import index
 
 _BASELINES = Path(__file__).parent / "baselines"
 # G4 separates canonical raw UTF-8 JSON (same 30,000 cap) from the real
-# dispatch model payload (new 2,500-byte cap). No other case was changed.
-_GOLDEN_HASH_BASELINE = "a8a70a17cbbac2cac8262df014ed476e"
+# dispatch model payload (new 2,500-byte cap). 2026-12-10 重钉：WP4-corpus 重审计（出处 DECISIONS D10）
+_GOLDEN_HASH_BASELINE = "055fe56c041013353ceab6e3040adf28"
 
 #: 注册目标态：每个语料模块 + golden 语料都应受 manifest 管理。
 #: 当前 index._ensure_builtin_registrations 只登记 18 条（缺

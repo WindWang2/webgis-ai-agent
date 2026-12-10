@@ -121,8 +121,14 @@ class TestUploadToolsPathTraversal:
         register_upload_tools(registry)
         fn = registry._tools["get_upload_info"]
 
-        with pytest.raises(KeyError, match="文件路径校验失败"):
-            fn(upload_id=1, session_id="sess-1")
+        # #2156 P3：_resolve_session_id 无 runtime context 时 fail closed ——
+        # 以已验证上下文扮演正常用户（绑定值与调用一致，先例
+        # tests/test_upload_tools.py），让测试命中目标的路径校验分支而非
+        # 所有权前置拒绝；拒绝语义断言（KeyError 文件路径校验失败）不变。
+        from app.lib.runtime.context import bind_runtime_context
+        with bind_runtime_context(session_id="sess-1"):
+            with pytest.raises(KeyError, match="文件路径校验失败"):
+                fn(upload_id=1, session_id="sess-1")
 
 
 class TestNatureResourcesPathTraversal:
@@ -152,6 +158,10 @@ class TestNatureResourcesPathTraversal:
 
         # #543：会话校验无条件化（先于文件操作）—— 传合法 owner session 以
         # 让测试命中路径校验；无 session 的调用会先在所有权检查被拒。
-        result = fn(asset_id=1, action="delete", session_id="sess-1")
+        # #2156 P3 后「合法 owner session」必须来自已验证 runtime context
+        #（fail closed），故绑上下文后再调用（绑定值与调用一致）。
+        from app.lib.runtime.context import bind_runtime_context
+        with bind_runtime_context(session_id="sess-1"):
+            result = fn(asset_id=1, action="delete", session_id="sess-1")
         assert result.get("error"), "Path traversal delete was not blocked"
         assert "校验失败" in result["error"]

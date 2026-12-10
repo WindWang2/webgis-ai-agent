@@ -42,7 +42,11 @@ def test_preview_public_schema_stays_flat_bounded_and_dict_based(tools):
         # ADR-0325（strict 投影 WP2）：pydantic 对 Dict[str, Any] 生成的
         # additionalProperties: true 被 WithJsonSchema 投影删除 —— RFC 6901
         # 语义 no-op（键缺席 = 默认允许附加属性），上游 strict 谓词才放行。
-        assert entry["items"] == {"type": "object"}
+        # ADR-0335（db4277e52）：vendor makeStrictJsonSchema 的对象闭合闸是
+        # `type === "object"` 字面量全等，裸对象会被闭合为只接受 {}；单元素
+        # 数组 ["object"] 在 JSON Schema 2020-12 §6.1.1 与单值 type 语义全等
+        # 且 vendor 透传 —— 断言钉住数组形状（schema/注解层为权威投影层）。
+        assert entry["items"] == {"type": ["object"]}
     assert PreviewArgs(ref="ref:source").model_dump() == {
         "ref": "ref:source", "charts": [], "conditions": [],
     }

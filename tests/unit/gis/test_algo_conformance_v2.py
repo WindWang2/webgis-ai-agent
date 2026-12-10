@@ -275,12 +275,17 @@ async def test_ingest_pipeline_tool_typed_payload_rejection(_ingest_reset):
     fn = reg._tools["ingest_dataset"]
     sid = "algo-conf-ingest-tool"
 
-    bad = await fn(data="not-a-dict", session_id=sid)
-    assert bad["success"] is False and bad["code"] == "INVALID_PAYLOAD"
+    # #2156 P3：会话归属走 _resolve_session_id 运行时上下文校验且先于
+    # 载荷校验 —— 以已验证上下文扮演正常用户（绑定值与调用一致），让
+    # 测试命中目标的两类类型化拒绝而非 NO_SESSION 前置。
+    from app.lib.runtime.context import bind_runtime_context
+    with bind_runtime_context(session_id=sid):
+        bad = await fn(data="not-a-dict", session_id=sid)
+        assert bad["success"] is False and bad["code"] == "INVALID_PAYLOAD"
 
-    big = {"type": "FeatureCollection", "features": [], "pad": "x" * (9 * 1024 * 1024)}
-    oversized = await fn(data=big, session_id=sid)
-    assert oversized["success"] is False and oversized["code"] == "PAYLOAD_TOO_LARGE"
+        big = {"type": "FeatureCollection", "features": [], "pad": "x" * (9 * 1024 * 1024)}
+        oversized = await fn(data=big, session_id=sid)
+        assert oversized["success"] is False and oversized["code"] == "PAYLOAD_TOO_LARGE"
 
 
 # ── geometry.center_statistics ─────────────────────────────────────────

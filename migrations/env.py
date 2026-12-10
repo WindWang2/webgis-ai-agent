@@ -72,6 +72,20 @@ import app.models.harness_journal  # noqa: F401, E402  (H04/ADR-0268: turn_event
 import app.models.gis_context  # noqa: F401, E402  (ADR-0206: gis_working_contexts)
 import app.models.composition_template_asset  # noqa: F401, E402  (G04: composition_template_assets(_versions))
 import app.models.ads_fabric  # noqa: F401, E402  (ADR-0175/0178: ads_* 三张账本镜像)
+import app.models.cartographic_symbol_asset  # noqa: F401, E402  (G40/#2206: cartographic_symbol_assets(_versions))
+import app.models.coordinate_operations  # noqa: F401, E402  (G45: coordinate_operations)
+import app.models.data_fusion_authoring  # noqa: F401, E402  (G41: 融合工作台)
+import app.models.data_join_authoring  # noqa: F401, E402  (G38: data_join 工作台)
+import app.models.design_spec  # noqa: F401, E402  (G39: cartography_design_specs(_versions))
+import app.models.field_contracts  # noqa: F401, E402  (G44: field_contracts)
+import app.models.linked_exploration  # noqa: F401, E402  (G46: linked_exploration)
+import app.models.map_brief  # noqa: F401, E402  (G11/ADR-0298: map_briefs)
+import app.models.map_publication  # noqa: F401, E402  (04 线·只读发布: map_publications)
+import app.models.atlas_template  # noqa: F401, E402  (ADR-0336: atlas_templates)
+import app.models.map_series  # noqa: F401, E402  (G30: cartography_map_series(_versions))
+import app.models.model_authoring  # noqa: F401, E402  (模型构建器域)
+import app.models.spatial_query_view  # noqa: F401, E402  (G37: spatial_query_views)
+import app.models.topology_workbench  # noqa: F401, E402  (G31: topology_*)
 # 注意：漏 import 任何一个 model 模块，autogenerate 都会把该模块的表当作
 # 「metadata 里不存在」→ 对已迁移库生成 drop_table（数据丢失风险）。
 # security F-09：手工清单已漏掉 ads_fabric / gis_context / harness_journal

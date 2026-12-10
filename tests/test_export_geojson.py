@@ -10,7 +10,11 @@ from app.main import app
 # token_version）——测试覆写必须对准路由实际消费的依赖。
 from app.core.auth import get_current_user_with_version as _auth_dep
 
-_mock_user = {"user_id": "test-user"}
+# #2388 M6：POST /export/geojson 在 scope 矩阵（docs/dev/endpoint-scope-
+# matrix.csv）声明 gis:write，由声明式中间件强制 —— mock 用户须持 editor
+# 角色（ROLE_SCOPES 回退含 gis:write）；裸 user_id 回退 viewer 最小集
+# → 403 INSUFFICIENT_SCOPE。
+_mock_user = {"user_id": "test-user", "role": "editor"}
 
 
 class TestGeoJSONExportEndpoint:

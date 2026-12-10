@@ -192,8 +192,12 @@ async def test_project_scope_roots_exclude_data_dir(data_dir, monkeypatch):
     from app.api.routes import geoai as geoai_mod
 
     _stub_registry(monkeypatch, data_dir)
+    # #2072 起 UploadRecord.filename 是文件路径：_upload_dir_under_data_root
+    # 取 resolve().parent 且必须严格落在 DATA_DIR/uploads 之下（夹具按生产
+    # 写入口径给绝对真路径，upload.py / spatial_tasks.py 同形）。
+    upload_filename = str(data_dir / "uploads" / "up-7" / "a.tif")
     roots = await geoai_mod._roots_for_scope(
-        _FakeDB([("7",)], [(7, "up-7/a.tif")]), {"project_id": "proj-mine"}
+        _FakeDB([("7",)], [(7, upload_filename)]), {"project_id": "proj-mine"}
     )
     resolved = [r.resolve() for r in roots]
     assert data_dir.resolve() not in resolved

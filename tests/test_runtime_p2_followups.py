@@ -91,6 +91,10 @@ class TestRateLimiterReprobe:
 
         monkeypatch.setattr("redis.asyncio.from_url", _FakeClient)
         monkeypatch.setattr(rl, "_FALLBACK_REPROBE_S", 60.0)
+        # #2209：USE_REDIS=False 早退在探测 Redis 之前返回，reprobe 面根本
+        # 不会执行 —— 本组用例专测 fallback/reprobe，须在用例内打开
+        #（conftest 套件钉扎 USE_REDIS=false；monkeypatch 自动还原）。
+        monkeypatch.setattr(rl.settings, "USE_REDIS", True)
 
         limiter1 = await rl.get_rate_limiter()
         assert isinstance(limiter1, MemoryRateLimiter)
@@ -125,6 +129,8 @@ class TestRateLimiterReprobe:
         monkeypatch.setattr(
             "app.core.rate_limiter.time.monotonic", lambda: 1000.0
         )
+        # #2209 早退门同上：reprobe 面须在 USE_REDIS=True 下才可达。
+        monkeypatch.setattr(rl.settings, "USE_REDIS", True)
         rl._rate_limiter_fallback_at = 0.0  # 早已超过间隔
         limiter = await rl.get_rate_limiter()
         assert isinstance(limiter, MemoryRateLimiter)

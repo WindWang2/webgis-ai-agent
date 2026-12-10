@@ -10,15 +10,32 @@ import ipaddress
 import logging
 import re
 import socket
+from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path
 from urllib.parse import urlparse
 from typing import Dict, Any, Optional
 
 import requests.adapters
 
-# #2392 F-DATA-04/05：IPv4 嵌入展开（ipv4_mapped / 6to4 / NAT64）与元数据
-# 主机名判定的单一实现位于 ``app.core.egress``（顶层仅标准库，无 import
-# 环）；egress allowlist 门与 data_fabric SSRF 门据此保持同一口径。
-from app.core.egress import _embedded_ipv4, is_metadata_hostname
+# #2392 F-DATA-04/05：元数据主机名判定与 IPv4 嵌入展开的单一实现位于
+# ``app.core.egress``（顶层仅标准库，无 import 环）；egress allowlist 门与
+# data_fabric SSRF 门据此保持同一口径。``_embedded_ipv4`` 再导出被
+# test_data_plane_medium_2392 钉为模块属性同一性（is egress 同一对象）。
+from app.core.egress import _embedded_ipv4, is_metadata_hostname  # noqa: F401 -- _embedded_ipv4 为 #2392 再导出 face
+
+# ADR-0216：SSRF 策略原件（错误类型 / 屏蔽清单 / IP 判定 / aiohttp 解析器
+# 与连接器工厂）的 kernel 唯一定义点在 ``app.core.ssrf_http``——#2387 曾经
+# 本模块向 ``app.core.network`` 反向供货，构成 core→services 回潮边。此处
+# 再导出仅为保持既有 import face（services→core 方向合法）。
+from app.core.ssrf_http import (
+    BLOCKED_IPS_EXPLICIT,  # noqa: F401 -- re-export（kernel 唯一定义点见 ssrf_http）
+    BLOCKED_NETWORKS,  # noqa: F401 -- re-export
+    DataFabricSecurityError,
+    _is_blocked_ip,
+    _is_metadata_ip,
+    make_ssrf_safe_resolver,  # noqa: F401 -- re-export
+    ssrf_safe_tcp_connector,
+)
 
 try:
     # defusedxml hardens ElementTree against XXE / external entity / entity
@@ -42,15 +59,9 @@ BLOCKED_HOSTNAMES = {
     "metadata",
 }
 
-# Cloud metadata & link-local endpoints that must never be reachable.
-BLOCKED_IPS_EXPLICIT = {
-    ipaddress.ip_address("169.254.169.254"),  # AWS / GCP metadata
-    ipaddress.ip_address("fd00:ec2::254"),     # AWS IMDSv6 metadata
-    # #1694 SEC-11：阿里云/腾讯云 IMDS（与 app/core/egress.py _METADATA_HOSTS
-    # 同清单）—— 缺项时内网豁免下这些元数据端点被当普通私网目标放行。
-    ipaddress.ip_address("100.100.100.200"),   # 阿里云 IMDS
-    ipaddress.ip_address("169.254.0.23"),      # 腾讯云 IMDS
-}
+# Cloud metadata & link-local endpoints must never be reachable: the block
+# list lives in the kernel (app/core/ssrf_http.py, #1694 SEC-11) and is
+# re-exported above.
 
 # System directories a geospatial local-file adapter must never read from, even
 # when an internal caller supplies such a path (defense in depth — the public
@@ -60,64 +71,6 @@ SENSITIVE_SYSTEM_DIRS = (
     "/etc", "/proc", "/sys", "/dev", "/run", "/boot",
     "/root", "/var/log", "/usr/lib", "/usr/sbin", "/sbin", "/bin",
 )
-
-# Networks that are private/loopback/link-local and must be blocked.
-BLOCKED_NETWORKS = [
-    ipaddress.ip_network("0.0.0.0/8"),          # "this network"
-    ipaddress.ip_network("10.0.0.0/8"),         # RFC1918
-    ipaddress.ip_network("172.16.0.0/12"),      # RFC1918
-    ipaddress.ip_network("192.168.0.0/16"),     # RFC1918
-    ipaddress.ip_network("127.0.0.0/8"),        # IPv4 loopback
-    ipaddress.ip_network("169.254.0.0/16"),     # IPv4 link-local
-    ipaddress.ip_network("::1/128"),            # IPv6 loopback
-    ipaddress.ip_network("fc00::/7"),           # IPv6 unique-local
-    ipaddress.ip_network("fe80::/10"),          # IPv6 link-local
-]
-
-
-class DataFabricSecurityError(ValueError):
-    """Security policy violation exception for Data Fabric."""
-    pass
-
-
-
-
-def _is_blocked_ip(ip_str: str) -> bool:
-    """Return True if the IP is private/loopback/link-local/metadata.
-
-    Uses ipaddress for correct prefix semantics; handles IPv4, IPv6, and
-    IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1) transparently. 6to4 and
-    well-known NAT64 wrappers are unwrapped before the same checks run.
-    """
-    try:
-        ip = ipaddress.ip_address(ip_str)
-    except ValueError:
-        # Not a parseable IP — treat as blocked (defensive; callers resolve first).
-        return True
-    if ip in BLOCKED_IPS_EXPLICIT:
-        return True
-    embedded = _embedded_ipv4(ip)
-    if embedded is not None and _is_blocked_ip(str(embedded)):
-        return True
-    return not ip.is_global or ip.is_multicast or any(ip in net for net in BLOCKED_NETWORKS)
-
-
-def _is_metadata_ip(ip_str: str) -> bool:
-    """云元数据地址。allow_private 可以放行普通内网，但不能放行这些地址。
-
-    Unwraps ipv4_mapped / sixtofour / 64:ff9b::/96 the same way
-    ``_is_blocked_ip`` does, then compares against ``BLOCKED_IPS_EXPLICIT``.
-    """
-    try:
-        ip = ipaddress.ip_address(ip_str.split("%", 1)[0])
-    except ValueError:
-        return False
-    if ip in BLOCKED_IPS_EXPLICIT:
-        return True
-    embedded = _embedded_ipv4(ip)
-    if embedded is not None and _is_metadata_ip(str(embedded)):
-        return True
-    return False
 
 
 def _assert_not_metadata(hostname: str) -> None:
@@ -513,37 +466,6 @@ class _SafeConnectionMixin:
         raise last_error
 
 
-def make_ssrf_safe_resolver(*, allow_private: bool = False):
-    """aiohttp resolver that rejects blocked/metadata DNS answers at connect time.
-
-    Shared by ``safe_fsspec_http_client`` and ``app.core.network.create_client_session``
-    so gov / shared aiohttp paths get the same pin semantics as data_fabric
-    (issue #2387 DNS-rebinding → IMDS).
-    """
-    import aiohttp
-
-    blocked = _is_metadata_ip if allow_private else _is_blocked_ip
-
-    class SafeResolver(aiohttp.resolver.DefaultResolver):
-        async def resolve(self, host: str, port: int = 0, family: int = socket.AF_INET) -> list[dict[str, Any]]:
-            addresses = await super().resolve(host, port, family)
-            if not addresses or any(blocked(item["host"]) for item in addresses):
-                raise DataFabricSecurityError("SSRF Protection: blocked HTTP DNS result")
-            return addresses
-
-    return SafeResolver()
-
-
-def ssrf_safe_tcp_connector(*, allow_private: bool = False, **connector_kwargs: Any):
-    """TCPConnector whose resolver pins/validates every DNS answer used to connect."""
-    import aiohttp
-
-    return aiohttp.TCPConnector(
-        resolver=make_ssrf_safe_resolver(allow_private=allow_private),
-        **connector_kwargs,
-    )
-
-
 async def safe_fsspec_http_client(*, allow_private: bool = False, **kwargs: Any) -> Any:
     """fsspec HTTP sessions validate the actual DNS answers used to connect.
 
@@ -556,7 +478,7 @@ async def safe_fsspec_http_client(*, allow_private: bool = False, **kwargs: Any)
     return aiohttp.ClientSession(**kwargs)
 
 
-def _safe_pool_classes(ip_blocked=_is_blocked_ip) -> dict[str, type]:
+def _safe_pool_classes(ip_blocked: Callable[[str], bool] = _is_blocked_ip) -> dict[str, type]:
     from urllib3.connection import HTTPConnection, HTTPSConnection
     from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 
@@ -582,11 +504,11 @@ class SSRFSafeHTTPAdapter(requests.adapters.HTTPAdapter):
     initial requests AND every redirect hop are validated.
     """
 
-    def __init__(self, *args, allow_private: bool = False, **kwargs) -> None:
+    def __init__(self, *args: Any, allow_private: bool = False, **kwargs: Any) -> None:
         self._allow_private = allow_private
         super().__init__(*args, **kwargs)
 
-    def _ip_predicate(self):
+    def _ip_predicate(self) -> Callable[[str], bool]:
         return _is_metadata_ip if self._allow_private else _is_blocked_ip
 
     def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
@@ -598,7 +520,7 @@ class SSRFSafeHTTPAdapter(requests.adapters.HTTPAdapter):
         manager.pool_classes_by_scheme = _safe_pool_classes(self._ip_predicate())
         return manager
 
-    def send(self, request, **kwargs):  # type: ignore[override]
+    def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:  # type: ignore[override]
         url = getattr(request, "url", None)
         if url:
             from requests.utils import select_proxy
@@ -622,7 +544,8 @@ class SSRFSafeHTTPAdapter(requests.adapters.HTTPAdapter):
         return super().send(request, **kwargs)
 
 
-def make_safe_session(allow_private: bool = False, rate_limit=None):
+def make_safe_session(allow_private: bool = False,
+                      rate_limit: Optional[tuple[str, int]] = None) -> requests.Session:
     """Return a ``requests.Session`` whose every request (incl. redirects) is
     SSRF-validated. Adapters MUST use this instead of a bare ``requests.Session``.
 
@@ -646,7 +569,7 @@ def make_safe_session(allow_private: bool = False, rate_limit=None):
         key, rpm = rate_limit
         _orig_send = session.send
 
-        def _rate_limited_send(request, **kwargs):
+        def _rate_limited_send(request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
             allowed, retry_after = check_rate(f"outbound:{key}", int(rpm))
             if not allowed:
                 raise SourceRateLimitedError(
@@ -664,7 +587,9 @@ def make_safe_session(allow_private: bool = False, rate_limit=None):
 _MIN_HTTP_BODY_CAP = 16 * 1024 * 1024
 
 
-def bounded_get(session, url, *, params=None, timeout=15, max_bytes=None, headers=None):
+def bounded_get(session: requests.Session, url: str, *, params: Optional[Mapping[str, Any]] = None,
+                timeout: Any = 15, max_bytes: Optional[int] = None,
+                headers: Optional[Mapping[str, str]] = None) -> bytes:
     """流式 + 有界 GET：Content-Length 预检 + 解压后逐块字节上限。
 
     返回 ``bytes``；超限抛 ``SourceBadResponseError``（typed）。
@@ -710,7 +635,9 @@ def bounded_get(session, url, *, params=None, timeout=15, max_bytes=None, header
     return b"".join(chunks)
 
 
-def safe_json_get(session, url, *, params=None, timeout=15, max_bytes=None, headers=None):
+def safe_json_get(session: requests.Session, url: str, *, params: Optional[Mapping[str, Any]] = None,
+                  timeout: Any = 15, max_bytes: Optional[int] = None,
+                  headers: Optional[Mapping[str, str]] = None) -> Any:
     """bounded_get + JSON 解析（depth/size 由字节上限间接约束）。"""
     import json as _json
 
@@ -773,7 +700,8 @@ def _is_under(child: str, parent: str) -> bool:
         return False
 
 
-def resolve_safe_local_path(path, allowed_roots=None, max_bytes=None):
+def resolve_safe_local_path(path: str, allowed_roots: Optional[Iterable[str]] = None,
+                            max_bytes: Optional[int] = None) -> Path:
     """Validate a local file path for adapter reads (Section 44).
 
     Defenses (defense-in-depth — the public REST API already blocks bare/file:

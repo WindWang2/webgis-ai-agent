@@ -47,7 +47,10 @@ def make_lifecycle_project():
     }
     with SessionLocal() as s:
         s.merge(User(id="u_lc", username="lc", email="lc@example.com",
-                     password_hash="x", role="viewer", is_active=True))
+                     # fork/merge/rerun 在 scope 矩阵声明 projects:write
+                     #（#2388 M6 强制）；F-06 role 以 DB 实时值为准 —— 夹具
+                     # 行与 token claim 都须 editor。
+                     password_hash="x", role="editor", is_active=True))
         s.add(Project(id=project_id, name="lifecycle", owner_id="u_lc"))
         s.commit()
         # V1: base with snapshot
@@ -466,8 +469,10 @@ def _client():
 def _auth(user_id="u_lc"):
     from app.core.auth import create_access_token
 
+    # map-product 写面（fork/merge/rerun）声明 projects:write —— token
+    # claim 须 editor（DB 行同升，见各 fixture 的 User 行）。
     return {"Authorization": "Bearer " + create_access_token(
-        {"sub": user_id, "username": user_id, "role": "viewer"})}
+        {"sub": user_id, "username": user_id, "role": "editor"})}
 
 
 def test_rest_open_and_fork(lifecycle_project, _client):
@@ -516,7 +521,10 @@ async def test_rest_rerun_records_from_owned_session_not_detached_run(monkeypatc
     run_id = f"run_{uuid.uuid4().hex[:8]}"
     with SessionLocal() as s:
         s.merge(User(id="u_lc", username="lc", email="lc@example.com",
-                     password_hash="x", role="viewer", is_active=True))
+                     # fork/merge/rerun 在 scope 矩阵声明 projects:write
+                     #（#2388 M6 强制）；F-06 role 以 DB 实时值为准 —— 夹具
+                     # 行与 token claim 都须 editor。
+                     password_hash="x", role="editor", is_active=True))
         s.add(Project(id=project_id, name="rerun-detach", owner_id="u_lc"))
         s.add(Workflow(id=workflow_id, project_id=project_id, name="w", graph_spec={}))
         s.add(WorkflowRun(
@@ -549,8 +557,10 @@ async def test_rest_rerun_records_from_owned_session_not_detached_run(monkeypatc
 
     monkeypatch.setattr(project_mod, "_run_workflow_engine", _fake_engine)
     monkeypatch.setattr(project_mod, "get_tool_registry", lambda: object())
+    # #565：路由不再持有未使用的 Depends(get_db)（同步 ORM 全部卸线程），
+    # 直接调用按新签名传 user，不再占位 db。
     resp = await project_mod.rerun_map_product_version(
-        project_id, int(v1.version_no), SessionLocal(), {"user_id": "u_lc"})
+        project_id, int(v1.version_no), {"user_id": "u_lc"})
     assert resp["run_id"] == run_id
     assert resp["recorded_version_no"] == int(v1.version_no) + 1
 
@@ -569,7 +579,10 @@ async def test_rerun_route_never_consumes_request_level_db(monkeypatch):
     run_id = f"run_{uuid.uuid4().hex[:8]}"
     with SessionLocal() as s:
         s.merge(User(id="u_lc", username="lc", email="lc@example.com",
-                     password_hash="x", role="viewer", is_active=True))
+                     # fork/merge/rerun 在 scope 矩阵声明 projects:write
+                     #（#2388 M6 强制）；F-06 role 以 DB 实时值为准 —— 夹具
+                     # 行与 token claim 都须 editor。
+                     password_hash="x", role="editor", is_active=True))
         s.add(Project(id=project_id, name="rerun-nodb", owner_id="u_lc"))
         s.add(Workflow(id=workflow_id, project_id=project_id, name="w", graph_spec={}))
         s.add(WorkflowRun(
@@ -606,8 +619,9 @@ async def test_rerun_route_never_consumes_request_level_db(monkeypatch):
 
     monkeypatch.setattr(project_mod, "_run_workflow_engine", _fake_engine)
     monkeypatch.setattr(project_mod, "get_tool_registry", lambda: object())
+    # 「路由不得消费请求级 db」改由 #565 AST 守卫在签名层强制（参数已移除）。
     resp = await project_mod.rerun_map_product_version(
-        project_id, int(v1.version_no), _ExplodingDb(), {"user_id": "u_lc"})
+        project_id, int(v1.version_no), {"user_id": "u_lc"})
     assert resp["run_id"] == run_id
     assert resp["recorded_version_no"] == int(v1.version_no)
 
@@ -625,7 +639,10 @@ async def test_workspace_snapshot_route_never_consumes_request_level_db(monkeypa
     project_id = f"proj_{uuid.uuid4().hex[:8]}"
     with SessionLocal() as s:
         s.merge(User(id="u_lc", username="lc", email="lc@example.com",
-                     password_hash="x", role="viewer", is_active=True))
+                     # fork/merge/rerun 在 scope 矩阵声明 projects:write
+                     #（#2388 M6 强制）；F-06 role 以 DB 实时值为准 —— 夹具
+                     # 行与 token claim 都须 editor。
+                     password_hash="x", role="editor", is_active=True))
         s.add(Project(id=project_id, name="ws-nodb", owner_id="u_lc"))
         s.commit()
 
@@ -656,5 +673,5 @@ async def test_workspace_snapshot_route_never_consumes_request_level_db(monkeypa
     )
     req = project_mod.WorkspaceSnapshotSaveRequest(session_id="sess", label="l")
     resp = await project_mod.save_workspace_snapshot(
-        project_id, req, _ExplodingDb(), {"user_id": "u_lc"}, None)
+        project_id, req, {"user_id": "u_lc"}, None)
     assert resp.snapshot_id == "snap-1"

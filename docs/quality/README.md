@@ -25,6 +25,23 @@
 | 本地 runner（W19） | `scripts/quality`（`quick/backend/frontend/science/cartography/data/security/quality/perf/full`） | JSON+MD 报告 → `.agent-work/quality-v1/runner-report.*`（gitignored；该目录其余为已入库审计文档） |
 | 质量报告（W20） | `scripts/gen_quality_report.py` | 聚合投影，字节一致 |
 
+### 一键刷新（合并前必跑）
+
+上述生成物 + 契约快照（openapi / 字段契约 / realtime）+ api-docs + scope
+矩阵 + catalog/science 文档 + 生成物账本，全部由一条命令按依赖顺序再生成：
+
+```bash
+python scripts/refresh_derived_artifacts.py          # 再生成全部过期派生文件
+python scripts/refresh_derived_artifacts.py --check  # 只检查漂移（零写入）
+```
+
+- OpenAPI 字节一致快照是**显式闸**：工具只检查；漂移时打印
+  `API_SNAPSHOT_UPDATE=1 pytest tests/quality/test_api_compatibility.py`
+  由人决定刷新。
+- 账本（DECLARED）生成物按输入指纹只重生 stale 条目——无变化不落盘，
+  避免本机运行时态（如 CAPABILITY_CATALOG 的 modelops 注册面）污染提交面。
+- `import app.main` 的步骤需要 `JWT_SECRET_KEY`（缺省按 CI contract lane）。
+
 跨波集成：`tests/quality/test_system_scenarios.py`（全链
 plan→tools→MapSpec→verify→trace 认证）。
 

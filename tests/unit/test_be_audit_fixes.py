@@ -13,13 +13,16 @@ from datetime import timedelta
 # 可能已超默认 30min TTL（过期 → 401），与 test_templates_api 同款纪律。
 _TEST_TOKEN_TTL = timedelta(hours=12)
 
+# BE-AUDIT-02 走 POST /templates（scope 矩阵声明 gis:write，#2388 M6 声明式
+# 中间件强制）—— role 须持 editor（ROLE_SCOPES 回退含 gis:write）；viewer
+# 在创建步即 403，测不到属主语义。12h TTL 纪律保留。
 user1_token = create_access_token(
-    {"sub": "user_audit_1", "role": "viewer"}, expires_delta=_TEST_TOKEN_TTL
+    {"sub": "user_audit_1", "role": "editor"}, expires_delta=_TEST_TOKEN_TTL
 )
 user1_headers = {"Authorization": f"Bearer {user1_token}"}
 
 user2_token = create_access_token(
-    {"sub": "user_audit_2", "role": "viewer"}, expires_delta=_TEST_TOKEN_TTL
+    {"sub": "user_audit_2", "role": "editor"}, expires_delta=_TEST_TOKEN_TTL
 )
 user2_headers = {"Authorization": f"Bearer {user2_token}"}
 
@@ -111,7 +114,11 @@ async def clean_user_templates(tmp_path, monkeypatch):
     async with _TmplSession() as db:
         for uid in ("user_audit_1", "user_audit_2", "admin_audit"):
             db.add(User(id=uid, username=uid, email=f"{uid}@test.example",
-                        role="admin" if uid == "admin_audit" else "viewer", is_active=True, token_version=0))
+                        # POST/DELETE /templates 在 scope 矩阵声明 gis:write
+                        #（#2388 M6 强制）；F-06：role 以 DB 实时值为准 ——
+                        # JWT claim 与 DB 行都须 editor（viewer 建行即 403）。
+                        role="admin" if uid == "admin_audit" else "editor",
+                        is_active=True, token_version=0))
         await db.commit()
     yield
     app.dependency_overrides.clear()

@@ -65,6 +65,9 @@ GLOSSARY_SECTION_ADRS = {
     "Interaction IR": "0227",
     "Situated Interaction Closure": "0285",
     "Atlas Publication Workbench": "0330",
+    # 3d5a74bb7 新增 section；已按 docs/adr/0333 标题核验（图集出版工作台
+    # v3：分幅范围绘制 / 走廊多排带 / frame 级标注覆写 / 出版预检）。
+    "Atlas Workbench v3": "0333",
 }
 
 #: 存量豁免（冻结于 2026-12-04，实测 305 篇中 108 篇首行无标准标题）。
