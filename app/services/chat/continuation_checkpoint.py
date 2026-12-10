@@ -66,12 +66,21 @@ RESTORE_OUTCOMES = ("resumed", "requires_replan", "absent", "blocked")
 #: vendor tree 恢复不支持的 typed reason_code（事实披露，非能力缺陷：
 #: worker 以 ``--no-session`` spawn —— pi_rpc_client.VENDOR_RPC_BASE_FLAGS）。
 TREE_RESTORE_UNSUPPORTED = "tree_restore_unsupported"
-#: #2390 M1：宿主尚无 fork/clone 生产入口调用 ``restore_continuation``；
-#: 服务层接缝已落地，但产品恢复语义未闭环 —— 显式 residual，避免读成已恢复。
+#: #2390 M1 的历史 residual 值（ADR-0335；ADR-0337 三入口接线后清偿——
+#: 保留常量供测试/文档对照，生产面不再产出）。
 HOST_FORK_UNWIRED = "host_fork_unwired"
-_HOST_FORK_RESIDUAL_NOTE = (
-    "no production host fork/clone entry calls restore_continuation; "
-    "service-layer seam only — do not treat as product restore closed"
+#: ADR-0337 WP3：宿主恢复入口已接线（产品入口清单——事实披露，单一来源：
+#: residual 快照与 restore_continuation 返回块共用，doctor/工具/HTTP 各面
+#: 不各说各话）。
+HOST_FORK_ENTRIES = (
+    "tool_action:webgis_continuation_inspect:action=restore",
+    "runtime:GET /chat/sessions/{id}/runtime?restore=1&source=",
+    "panel:ContinuationPanel restore action",
+)
+_HOST_FORK_WIRED_NOTE = (
+    "host restore entries wired (tool action / runtime param / panel); "
+    "restore remains read-only disclosure — vendor tree capability still "
+    "governed by the --no-session probe"
 )
 #: 恢复不继承 alias 的披露句（alias_note 固定文案）。
 _RESTORE_ALIAS_NOTE = (
@@ -834,9 +843,11 @@ async def restore_continuation(
       ``pi_rpc_client.vendor_persisted_sessions_enabled`` 探针判定；当前
       ``--no-session`` 部署恒 false + ``reason_code=tree_restore_unsupported``
       —— RPC 协议有 fork/get_tree 命令面，但 vendor 侧无可恢复会话态）；
-    - **宿主 fork 入口 residual（#2390 M1）**：当前无生产 fork/clone 路由
-      调用本函数；``host_fork_entry.wired=false`` +
-      ``residual=host_fork_unwired`` 显式记账，不伪造接线；
+    - **宿主恢复入口（ADR-0337 WP3 接线）**：三入口（工具动作 /
+      runtime ``?restore=1&source=`` / ContinuationPanel）经
+      ``continuation_restore_residuals()`` 与本函数返回块同源披露
+      ``host_fork_entry.wired=True`` + ``entries``（``HOST_FORK_ENTRIES``
+      单一事实源）——恢复仍是只读披露，不伪造 vendor tree 能力；
     - **所有权纪律**：target 不静默继承 source 的 alias
       （``alias_inherited=False`` + ``alias_note`` 披露）—— 恢复后 target
       检查点缺席，首次 settle 由 ``refresh_after_settle`` 以 sequence=1
@@ -862,11 +873,12 @@ async def restore_continuation(
             "supported": supported,
             "reason_code": None if supported else TREE_RESTORE_UNSUPPORTED,
         },
-        # #2390 M1：显式 residual —— 服务层接缝 ≠ 宿主 fork 已接线。
+        # ADR-0337 WP3：三入口已接线（与 continuation_restore_residuals 同源
+        # 的单一事实披露）；恢复仍是只读语义，不伪造 vendor tree 能力。
         "host_fork_entry": {
-            "wired": False,
-            "residual": HOST_FORK_UNWIRED,
-            "note": _HOST_FORK_RESIDUAL_NOTE,
+            "wired": True,
+            "entries": list(HOST_FORK_ENTRIES),
+            "note": _HOST_FORK_WIRED_NOTE,
         },
         "alias_inherited": False,
     }
@@ -927,10 +939,12 @@ async def restore_continuation(
 
 
 def continuation_restore_residuals() -> dict[str, object]:
-    """Doctor/contract residual snapshot for fork/tree restore (#2390 M1).
+    """Doctor/contract residual snapshot for fork/tree restore (ADR-0337 WP3).
 
-    Never invents a host fork route. Reports whether the service-layer seam
-    exists and that the production host entry remains unwired.
+    ADR-0335 时的 residual（``host_fork_unwired``）已由三入口接线清偿：
+    工具动作 / runtime 查询参数 / ContinuationPanel 动作（清单 =
+    :data:`HOST_FORK_ENTRIES` 单一事实源）。恢复语义仍是只读披露；
+    vendor tree 能力仍由 ``--no-session`` 探针判定，不伪造。
     """
     from app.services.chat.pi_rpc_client import vendor_persisted_sessions_enabled
 
@@ -941,13 +955,14 @@ def continuation_restore_residuals() -> dict[str, object]:
         vendor_supported = False
     return {
         "restore_continuation_defined": True,
-        "host_fork_entry_wired": False,
-        "host_fork_residual": HOST_FORK_UNWIRED,
+        "host_fork_entry_wired": True,
+        "host_fork_entries": list(HOST_FORK_ENTRIES),
+        "host_fork_residual": None,
         "vendor_tree_supported": vendor_supported,
         "vendor_tree_reason_code": (
             None if vendor_supported else TREE_RESTORE_UNSUPPORTED
         ),
-        "note": _HOST_FORK_RESIDUAL_NOTE,
+        "note": _HOST_FORK_WIRED_NOTE,
     }
 
 

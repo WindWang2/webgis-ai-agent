@@ -74,6 +74,7 @@ GET,/api/v1/cartographic-assets/{asset_id}/versions/{revision}/content,gis:read,
 POST,/api/v1/cartographic-assets/{asset_id}/versions/{revision}/publish,gis:write,N,Y
 POST,/api/v1/chat/completions,session:write,N,Y
 GET,/api/v1/chat/sessions,session:read,N,Y
+POST,/api/v1/chat/sessions/import,session:write,N,Y
 DELETE,/api/v1/chat/sessions/{session_id},session:write,N,Y
 GET,/api/v1/chat/sessions/{session_id},session:read,N,N
 POST,/api/v1/chat/sessions/{session_id}/canvas-actions,session:write,N,N
@@ -97,6 +98,7 @@ GET,/api/v1/chat/sessions/{session_id}/context-receipts/{turn_id},session:read,N
 GET,/api/v1/chat/sessions/{session_id}/context-sources,session:read,N,Y
 GET,/api/v1/chat/sessions/{session_id}/display-confirmation,session:read,N,N
 POST,/api/v1/chat/sessions/{session_id}/display-confirmation/ack,session:write,N,N
+GET,/api/v1/chat/sessions/{session_id}/export,session:read,N,N
 POST,/api/v1/chat/sessions/{session_id}/feature-edits/datasets,session:write,N,N
 POST,/api/v1/chat/sessions/{session_id}/feature-edits/datasets/promote-sketch,session:write,N,N
 POST,/api/v1/chat/sessions/{session_id}/feature-edits/datasets/{ref_id}/editable-copy,session:write,N,N
@@ -192,7 +194,7 @@ POST,/api/v1/chat/sessions/{session_id}/review/proposals/{proposal_id}/submit,se
 POST,/api/v1/chat/sessions/{session_id}/review/proposals/{proposal_id}/supersede,session:write,N,Y
 POST,/api/v1/chat/sessions/{session_id}/review/proposals/{proposal_id}/withdraw,session:write,N,Y
 POST,/api/v1/chat/sessions/{session_id}/rotate-owner-token,session:write,N,N
-GET,/api/v1/chat/sessions/{session_id}/runtime,session:read,N,N
+GET,/api/v1/chat/sessions/{session_id}/runtime,session:read,N,Y
 GET,/api/v1/chat/sessions/{session_id}/runtime-interactions,session:read,N,N
 POST,/api/v1/chat/sessions/{session_id}/runtime-interactions/{interaction_id}/answer,session:write,N,N
 POST,/api/v1/chat/sessions/{session_id}/runtime-interactions/{interaction_id}/cancel,session:write,N,N

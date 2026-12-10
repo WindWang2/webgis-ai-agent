@@ -484,6 +484,17 @@
   "session_id": "string",
   "verdict_present": "boolean"
  },
+ "GET /api/v1/chat/sessions/{session_id}/export": {
+  "__model__": "PortableSessionExportResponse",
+  "bundle_fingerprint": "string",
+  "continuation_checkpoint": "null|object",
+  "decision_log_summary": "object",
+  "exported_at": "string",
+  "format": "string",
+  "source_session_id": "string",
+  "usage_summary": "object",
+  "version": "integer"
+ },
  "GET /api/v1/chat/sessions/{session_id}/feature-proposals": {
   "__model__": "FeatureProposalListResponse",
   "items": "array<FeatureProposalSummaryResponse>",
@@ -2801,6 +2812,17 @@
   "owner_token": "null|string",
   "session_id": "string",
   "turn_receipt": "null|object"
+ },
+ "POST /api/v1/chat/sessions/import": {
+  "__model__": "PortableSessionImportResponse",
+  "bundle_fingerprint": "string",
+  "checkpoint_imported": "boolean",
+  "conflict_policy": "string",
+  "identity_preserved": "boolean",
+  "imported": "boolean",
+  "session_id": "string",
+  "skipped": "boolean",
+  "source_session_id": "string"
  },
  "POST /api/v1/chat/sessions/{session_id}/canvas-actions": {
   "__model__": "CanvasActionsAckResponse",

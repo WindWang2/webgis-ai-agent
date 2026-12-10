@@ -74,20 +74,48 @@ def test_manifest_matches_live_predicate():
 
 def test_strict_upload_gate_excludes_bare_object_clean_tools():
     """ADR-0332 WP2：clean 但含裸 object 节点的工具必须落在 strict_upload
-    之外（vendor makeStrictJsonSchema 会把裸 object 闭合为只接受 {}）——
-    至少覆盖一个已知实例。ADR-0335 WP2：items 位裸 object 已全部等价投影
-    为单元素 type 数组（``["object"]``，127 工具翻入 strict_upload）；门仍
-    须把**根位**裸 object（DictArg payload 型，52 工具）挡在门外 —— 锚点
-    换为 ``webgis_design_spec_create``（payload 根位裸 object，52 名单内）。"""
+    之外（vendor makeStrictJsonSchema 会把裸 object 闭合为只接受 {}）。
+    ADR-0335 WP2：items 位裸 object 已全部等价投影（127 工具翻入）。
+    ADR-0337 WP1：**根位** DictArg 同款投影后 52 工具全量恢复资格——活体面
+    optout 清零，「面内仍含裸节点」的自证前提被合法清零推翻（12-07 D10 同
+    款），守卫意图改**合成裸 schema 直接钉门逻辑**：裸 object 节点进 optout、
+    单元素 type 数组节点恢复资格（投影回归即红）。"""
+    from app.services.chat.pi_strict_hygiene import (
+        strict_reject_nodes,
+        strict_upload_eligibility,
+        transform_unsafe_nodes,
+    )
+
+    bare = {"type": "object", "title": "Payload"}  # 单值裸对象（无 properties）
+    projected = {"type": ["object"], "title": "Payload"}  # 等价投影
+    assert transform_unsafe_nodes(bare) == ["<root>"]
+    assert transform_unsafe_nodes(projected) == []
+    # 投影不引入谓词违规（单元素数组 ≠ 结构化联合；§6.1.1 语义全等）。
+    rejects = strict_reject_nodes(projected)
+    assert not (rejects["bare"] or rejects["keyword"] or rejects["other"])
+
+    synth_tools = [
+        {"name": "synthetic_bare_payload", "parameters": {
+            "type": "object", "properties": {"payload": bare},
+            "required": ["payload"]}},
+        {"name": "synthetic_projected_payload", "parameters": {
+            "type": "object", "properties": {"payload": projected},
+            "required": ["payload"]}},
+    ]
+    elig = strict_upload_eligibility(synth_tools)
+    assert elig["optout_transform_unsafe"] == ["synthetic_bare_payload"]
+    assert "synthetic_projected_payload" in elig["eligible"]
+
+    # 活体面：52 根位/深层裸节点全部投影后 optout 清零（资格上界 637=clean）。
     live = build_strict_tool_manifest()
     gated = {n for n, v in live.items()
              if v["strict_clean"] and not v["strict_upload"]}
-    assert gated, "transform-safety gate regressed to allow-all clean tools"
-    assert "webgis_design_spec_create" in gated, (
-        "known root-position bare-object tool must stay outside strict_upload"
+    assert not gated, (
+        "ADR-0337 WP1 projected every clean bare-object tool; a clean tool "
+        "outside strict_upload means a bare node regressed or projection drifted"
     )
     # items 位投影已恢复资格的反向锚（投影回归即红）。
-    assert "buffer_analysis" not in gated, (
+    assert live["buffer_analysis"]["strict_upload"] is True, (
         "items-position type-array projection must keep buffer_analysis eligible"
     )
 

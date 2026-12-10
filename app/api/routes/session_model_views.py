@@ -25,15 +25,22 @@ import asyncio
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.auth import get_current_user_optional, get_owner_token
 from app.core.database import get_async_db
 from app.models.db_model import Conversation
-from app.services.auth_history_bridge import require_owned_session
+from app.services.auth_history_bridge import (
+    require_owned_session,
+    verify_session_owner,
+)
 from app.schemas.session_context_views_schema import (
+    PortableSessionExportResponse,
+    PortableSessionImportRequest,
+    PortableSessionImportResponse,
     SessionModelPutResponse,
     SessionModelViewResponse,
     SessionUsageResponse,
@@ -286,6 +293,84 @@ _HEALTH_SNAPSHOT_FIELDS = (
 )
 
 
+#: ADR-0337 WP4：import bundle 体积上限（2 MiB；checkpoint 构造纪律下
+#: 合法包 ≪ 此界——超限是畸形请求，413 拒绝而非静默截断）。
+_MAX_IMPORT_BUNDLE_BYTES = 2 * 1024 * 1024
+
+
+@router.get(
+    "/sessions/{session_id}/export",
+    response_model=PortableSessionExportResponse,
+)
+async def export_session_endpoint(
+    session_id: str,
+    _conv: Conversation = Depends(require_owned_session),
+    db: AsyncSession = Depends(get_async_db),
+) -> PortableSessionExportResponse:
+    """会话导出（ADR-0337 WP4）：portable bundle（checkpoint + 用量摘要 +
+    决策摘要；脱敏 token / 内网地址 / 用户标识）。守卫沿用会话归属。"""
+    from app.services.chat.portable_session import export_session
+
+    bundle = await export_session(session_id, db=db)
+    return PortableSessionExportResponse(**bundle)
+
+
+@router.post(
+    "/sessions/import",
+    response_model=PortableSessionImportResponse,
+)
+async def import_session_endpoint(
+    request: PortableSessionImportRequest,
+    db: AsyncSession = Depends(get_async_db),
+    _user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> PortableSessionImportResponse:
+    """会话导入（ADR-0337 WP4）：校验（format/version/schema）→ 冲突策略
+    （skip/rename/overwrite）→ checkpoint 写入 + 新会话归属当前 caller。
+    体积超限 413；校验失败 typed 422；overwrite 越权 404（存在性不泄漏）。"""
+    import json as _json
+
+    from fastapi import HTTPException, status
+
+    from app.services.chat.portable_session import import_session
+
+    try:
+        raw_len = len(_json.dumps(request.bundle, ensure_ascii=False,
+                                  default=str).encode("utf-8"))
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="bundle is not JSON-serializable",
+        )
+    if raw_len > _MAX_IMPORT_BUNDLE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"bundle exceeds {_MAX_IMPORT_BUNDLE_BYTES} bytes",
+        )
+    user_id = _user.get("user_id") if isinstance(_user, dict) else None
+    try:
+        result = await import_session(
+            request.bundle,
+            conflict_policy=request.conflict_policy,
+            user_id=user_id,
+            owner_token=owner_token,
+            db=db,
+        )
+    except ValueError as exc:
+        # 校验失败（format/version/schema/策略）vs 越权覆写分型：
+        # ownership 词 → 404（与既有守卫同方向），其余 → 422。
+        if "not owned" in str(exc):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Session not found",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc)[:200],
+        )
+    return PortableSessionImportResponse(**result)
+
+
 @router.get(
     "/sessions/{session_id}/runtime",
     response_model=SessionRuntimeResponse,
@@ -295,6 +380,10 @@ async def get_session_runtime(
     _conv: Conversation = Depends(require_owned_session),
     db: AsyncSession = Depends(get_async_db),
     revalidate: bool = False,
+    restore: bool = False,
+    source: str = Query(default="", max_length=255),
+    _user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
 ) -> SessionRuntimeResponse:
     """运行质量聚合投影（WP4，只读）：既有权威的有界投影，非第二事实源。
 
@@ -306,6 +395,14 @@ async def get_session_runtime(
     - vendor_diagnostics：vendor stderr 诊断的 typed 投影（进程级配置诊断，
       与 provider_health 同类；原始 stderr 行不出进程）—— 桥缺席/环不可读
       时同样 ``available=false + reason``。
+
+    ADR-0337 WP3：``?restore=1&source=<session_id>`` —— fork/tree 恢复的
+    HTTP 产品入口：source 经生产授权谓词（``verify_session_owner``，与
+    ``require_owned_session`` 同源）校验归属（越权/缺席统一 404，不泄漏
+    存在性），恢复结果为 ``continuation.restore`` **加性键**（typed 四态
+    ``resumed / requires_replan / absent / blocked``；恢复只读——不写
+    target 检查点，alias 不继承）。``source`` 缺席 → ``restore=blocked +
+    source_context_missing``（typed 披露，不伪造恢复）。
     """
     summary = await session_usage_summary(db, session_id)
 
@@ -390,6 +487,13 @@ async def get_session_runtime(
     continuation = await _continuation_view(
         session_id, vendor_stats=vendor_stats, revalidate=revalidate,
     )
+    # ADR-0337 WP3：restore 结果为 continuation 加性键（Dict 零漂移）。
+    if restore:
+        continuation["restore"] = await _restore_view(
+            db, session_id, source,
+            user_id=(_user.get("user_id") if isinstance(_user, dict) else None),
+            owner_token=owner_token,
+        )
     # ADR-0329（goal P5 WP2/WP3）：用量闭环可见面 —— continuation 新增加性
     # 字段 usage_summary（合流后的会话用量：宿主 turn + 宿主带外 + Pi 台账；
     # 披露块分列）。continuation 为 Dict[str, Any] —— OpenAPI/字段契约快照
@@ -413,6 +517,41 @@ async def get_session_runtime(
         capability_epoch=capability_epoch,
         continuation=continuation,
     )
+
+
+async def _restore_view(
+    db: AsyncSession,
+    session_id: str,
+    source: str,
+    *,
+    user_id: Optional[str],
+    owner_token: Optional[str],
+) -> dict:
+    """ADR-0337 WP3：``?restore=1`` 的恢复投影（只读 typed 四态披露）。
+
+    - source 缺席 → ``blocked + source_context_missing``（不伪造恢复）；
+    - source 归属校验走生产谓词 ``verify_session_owner``（与路径会话的
+      ``require_owned_session`` 同源）：越权/缺席统一 404（存在性不泄露）；
+    - 恢复本体 = ``restore_continuation(target, source)``（服务层只读——
+      load + revalidate，不写 target 检查点、alias 不继承）。
+    """
+    if not source:
+        return {
+            "restore": "blocked",
+            "reason_code": "source_context_missing",
+            "restore_vocabulary": ["resumed", "requires_replan", "absent", "blocked"],
+            "hint": "provide source query param of the same-owner source session",
+        }
+    await verify_session_owner(
+        db=db, session_id=source, user_id=user_id, owner_token=owner_token,
+    )
+    from app.services.chat.continuation_checkpoint import restore_continuation
+
+    result = await restore_continuation(session_id, source)
+    result.setdefault(
+        "restore_vocabulary", ["resumed", "requires_replan", "absent", "blocked"],
+    )
+    return result
 
 
 async def _continuation_view(
