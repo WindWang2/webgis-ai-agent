@@ -642,6 +642,23 @@ def compile_runtime_manifest(tool_registry: Optional[Any] = None) -> CompiledRun
         _canonical(fingerprint_payload).encode("utf-8"), usedforsecurity=False,
     ).hexdigest()
     manifest.issues = issues
+    # 权威代发布（GOAL-20261130-01 读路径一致性收口）：缓存已锚定（非空）
+    # 时，本次编译的投影即当前权威代 —— 直接发布到进程单例，保证
+    # 「bare 编译返回值 == 进程缓存代」的不变量（stale 判定族
+    # session_plan_stale / _manifest_stale 依赖此式）。否则注入面在两次
+    # 刷新之间发生动态变化（测试的直接 register/替身）时，缓存停留在旧代
+    # 而 bare 编译给出新代，stale 判定连环误报（runtime_v2_manifest 在
+    # 全分片负载下的复红回因）。
+    # 边界：未锚定（冷启动/未注入）绝不写入 —— #1084「未锚定绝不编译钉死
+    # 进程」语义不变；本函数在 get_runtime_manifest 的锁内路径被调用时
+    # 非阻塞取锁失败 → 跳过发布（该调用方随后自行赋值，结果同代，无死锁
+    # —— threading.Lock 不可重入）。
+    global _cached_manifest
+    if _cached_manifest is not None and _lock.acquire(blocking=False):
+        try:
+            _cached_manifest = manifest
+        finally:
+            _lock.release()
     return manifest
 
 
