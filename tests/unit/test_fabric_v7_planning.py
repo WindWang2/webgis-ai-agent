@@ -301,7 +301,9 @@ def test_bushy_replan_triggers_on_deviation_and_requires_better():
         plan.previous_cost = 500.0  # 严格更优 → 切换
         return plan
 
-    data_a = [_pt(i, i, k=str(i % 50)) for i in range(200)]  # est 10 → actual 200
+    # #2068 fail-fast：源扫描 incoming > fetch_limit 即抛（不再静默截断）
+    # —— 偏差数据须 ≤ limit 仍达 ≥4× 偏差阈值：est 10 → actual 50（5×）。
+    data_a = [_pt(i, i, k=str(i % 50)) for i in range(50)]  # est 10 → actual 50
     data_b = [_pt(i, i, k=str(i)) for i in range(1)]
     adapters = {"a": _Fake({"da": data_a}), "b": _Fake({"db": data_b})}
     tree = _tree(["a", "b"], [10, 1])

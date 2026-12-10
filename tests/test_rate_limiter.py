@@ -45,6 +45,10 @@ async def test_get_rate_limiter_synchronized_burst(monkeypatch):
     monkeypatch.setattr(rl_mod, "_rate_limiter", None)
     monkeypatch.setattr(rl_mod, "_rate_limiter_fallback_at", None)
     monkeypatch.setattr(rl_mod, "_limiter_lock", None)
+    # #2209：USE_REDIS=False 时早退直返内存后端（绝不拨 REDIS_URL）——
+    # 套件 conftest 钉扎 USE_REDIS=false，本用例专门验证 Redis 客户端的
+    # 并发单次创建，须在用例内打开（monkeypatch 自动还原，不污染套件钉扎）。
+    monkeypatch.setattr(rl_mod.settings, "USE_REDIS", True)
 
     fake_client = AsyncMock()
     fake_client.ping = AsyncMock(return_value=True)

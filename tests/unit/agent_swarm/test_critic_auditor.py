@@ -54,7 +54,14 @@ def _geojson(values: List[float], field: str = "schools") -> Dict[str, Any]:
                 "coordinates": [_square(104.0 + i * 0.05, 30.5 + i * 0.05)],
             },
         })
-    return {"type": "FeatureCollection", "features": features}
+    return {
+        "type": "FeatureCollection",
+        # CRS 显式证据（与 test_specialist_carto_auditor 同因同修）：
+        # cartographer 勘察采集后 crs_status="explicit"，CRS_EVIDENCE 才
+        # 可评估；缺席即 assumed → not_evaluated（24655bf3a 诚实化）。
+        "crs": {"type": "name", "properties": {"name": "EPSG:4326"}},
+        "features": features,
+    }
 
 
 _MODERATE = [10, 14, 18, 25, 30, 40, 52, 68, 90, 120]

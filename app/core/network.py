@@ -113,8 +113,10 @@ async def create_client_session(**kwargs) -> aiohttp.ClientSession:
         kwargs["trace_configs"] = [guard_trace, *kwargs.pop("trace_configs", [])]
 
     # 连接期 DNS 钉扎：未显式传入 connector 时强制 SafeResolver。
+    # （ADR-0216：实现原件 kernel 化于 app.core.ssrf_http；曾误引
+    # app.services.data_fabric.security，构成 core→services 回潮边。）
     if "connector" not in kwargs:
-        from app.services.data_fabric.security import ssrf_safe_tcp_connector
+        from app.core.ssrf_http import ssrf_safe_tcp_connector
 
         kwargs["connector"] = ssrf_safe_tcp_connector(allow_private=allow_private)
 

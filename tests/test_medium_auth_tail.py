@@ -81,15 +81,20 @@ def test_s43_manage_analysis_asset_rejects_cross_session(monkeypatch):
 
     monkeypatch.setattr(nr_mod, "db_session", fake_db_session)
 
-    # 用 session-B 调用 -> 应拒绝
-    result = fn(asset_id=1, action="rename", new_name="foo", session_id="session-B")
-    assert isinstance(result, dict)
-    assert "error" in result
-    assert "不属于当前会话" in result["error"]
+    # #2156 P3：_resolve_session_id 无 runtime context 时 fail closed ——
+    # 两个分支都绑已验证上下文（session-A），负分支才能真正命中「跨会话
+    # 不匹配」拒绝语义（否则两分支都因 fail-closed 被拒，负例空洞）。
+    from app.lib.runtime.context import bind_runtime_context
+    with bind_runtime_context(session_id="session-A"):
+        # 用 session-B 调用 -> 应拒绝
+        result = fn(asset_id=1, action="rename", new_name="foo", session_id="session-B")
+        assert isinstance(result, dict)
+        assert "error" in result
+        assert "不属于当前会话" in result["error"]
 
-    # 用 session-A 调用 -> 允许（进入 rename 分支）
-    result = fn(asset_id=1, action="rename", new_name="foo", session_id="session-A")
-    assert result.get("success") is True
+        # 用 session-A 调用 -> 允许（进入 rename 分支）
+        result = fn(asset_id=1, action="rename", new_name="foo", session_id="session-A")
+        assert result.get("success") is True
 
 
 # ── S49: get_upload_geojson 文件大小限制 ─────────────────────────────────

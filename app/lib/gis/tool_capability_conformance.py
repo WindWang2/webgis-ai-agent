@@ -559,6 +559,33 @@ def _audit_science(
                 return True
         return False
 
+    def _sibling_requires(pname: str, cid: str) -> bool:
+        """同契约家族中是否有别的工具在 schema 里把该参数列为 required。
+
+        家族并集原则在 required 维度的延伸：族契约写死 required，但个别
+        家族成员按自身语义把该参设为可选（如 support_transform_inspect 的
+        「缺省=语义未声明草案」，其 description 自述该设计）。只要家族中
+        有成员 schema required，契约的 required 语义即被家族整体满足 ——
+        对账面向的是「全族无人满足契约」的漂移，不是单一工具的合法分工。
+        """
+        if not contract_tools:
+            return False
+        for sibling in contract_tools.get(cid, ()):
+            if sibling == descriptor.name:
+                continue
+            s_schema = _schema_for(facts.registry, sibling)
+            if not isinstance(s_schema, dict):
+                continue
+            s_required = s_schema.get("required")
+            s_required = (
+                {str(r) for r in s_required}
+                if isinstance(s_required, (list, tuple))
+                else set()
+            )
+            if pname in s_required:
+                return True
+        return False
+
     issues: List[str] = []
     family_waived = 0
     for cid in dict.fromkeys(contract_ids):
@@ -581,7 +608,12 @@ def _audit_science(
             if is_required and not contract_required and has_default:
                 issues.append(f"{cid}.{pname}: schema required, contract has default")
             elif not is_required and contract_required:
-                issues.append(f"{cid}.{pname}: contract required, schema optional")
+                if _sibling_requires(pname, cid):
+                    # 家族分工（见 _sibling_requires）：契约 required 由家族
+                    # 中 schema required 的成员满足，本成员合法可选。
+                    family_waived += 1
+                else:
+                    issues.append(f"{cid}.{pname}: contract required, schema optional")
             enum_values = getattr(spec, "enum_values", None) or []
             schema_enum = prop.get("enum")
             if enum_values and isinstance(schema_enum, (list, tuple)):

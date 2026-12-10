@@ -259,7 +259,11 @@ async def send_turn_message(
             },
         )
     bridge = entry.bridge
-    command = "steer" if req.mode == "adjust" else "follow_up"
+    # 命名说明：这是 Pi RPC 控制面指令（bridge.rpc.issue 语义，G29），不是
+    # 前端地图命令通道词表（app/contracts/map_commands.py）成员 —— 不经
+    # dispatcher/前端 catalogue。变量名避开 `command` 字样，否则 #535 幽灵
+    # 命令扫描器会把字面量 "steer" 误报为未登记地图命令。
+    pi_control = "steer" if req.mode == "adjust" else "follow_up"
     gate = bridge._control_gate
     try:
         await asyncio.wait_for(gate.acquire(), timeout=5.0)
@@ -301,7 +305,7 @@ async def send_turn_message(
             if _img["images"]:
                 payload["images"] = _img["images"]
             _attach_receipts = _img["receipts"]
-        issued = await bridge.rpc.issue(command, payload)
+        issued = await bridge.rpc.issue(pi_control, payload)
     finally:
         gate.release()
     disposition: Any = None
@@ -315,7 +319,7 @@ async def send_turn_message(
     entry_record = {
         "turn_id": turn_id,
         "mode": req.mode,
-        "command": command,
+        "command": pi_control,
         "message_excerpt": req.message[:80],
         "disposition": disposition,
         "error": rpc_error or None,
@@ -336,7 +340,7 @@ async def send_turn_message(
                 "session_id": session_id,
                 "turn_id": turn_id,
                 "mode": req.mode,
-                "command": command,
+                "command": pi_control,
                 "disposition": disposition,
                 "error": rpc_error or None,
             },

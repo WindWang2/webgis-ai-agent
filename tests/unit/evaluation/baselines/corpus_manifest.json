@@ -15,7 +15,7 @@
   "count": 20412,
   "group": "conformance",
   "prefix": "CF-",
-  "version_hash": "ed8ecb85185738b8bda53fe351587a5d"
+  "version_hash": "329032f0261f4da4589eb6bf4d413aad"
  },
  "evidence_grounding": {
   "count": 8,
@@ -39,7 +39,7 @@
   "count": 273,
   "group": "form",
   "prefix": "GIS-",
-  "version_hash": "f798934a8f0422e96a8070ac6242d22a"
+  "version_hash": "7466a20502ce88679a8edfeaf06f6138"
  },
  "hard_negative": {
   "count": 12,
@@ -63,7 +63,7 @@
   "count": 6514,
   "group": "quality",
   "prefix": "QS-",
-  "version_hash": "4f71a1bb551b585aca02b1a2f5b61b2a"
+  "version_hash": "29ca7a413cdeee98ca924cec43509fa8"
  },
  "recovery": {
   "count": 29,

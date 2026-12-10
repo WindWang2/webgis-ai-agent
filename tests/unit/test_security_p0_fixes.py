@@ -133,8 +133,15 @@ def test_wrap_untrusted_escapes_html_special_chars():
 
 
 def test_wrap_untrusted_preserves_original_fields_for_frontend():
-    """The raw fields stay on the dict (unescaped) so the frontend can render them."""
+    """#2146 / SEC-05：原始 title/snippet 不再以同名键透传 —— tool_result
+    整体进 LLM 上下文，外层同名键会让 UNTRUSTED 围栏变成装饰（LLM 同时
+    读到围栏内外同一份未隔离文本）。前端无这些键的消费者（tool-call-card
+    仅展示工具名）；文本只存在于转义后的 untrusted_block 内。"""
     item = {"title": "A&B", "snippet": "C<D", "link": "https://x/"}
     out = _wrap_untrusted(item)
-    assert out["title"] == "A&B"
-    assert out["snippet"] == "C<D"
+    # 负向钉死透传键不回归：返回形状恰为 link/date/untrusted_block。
+    assert set(out) == {"link", "date", "untrusted_block"}
+    assert "title" not in out and "snippet" not in out
+    # 原文仅以 HTML 转义形出现在 block 内。
+    assert "title: A&amp;B" in out["untrusted_block"]
+    assert "C&lt;D" in out["untrusted_block"]

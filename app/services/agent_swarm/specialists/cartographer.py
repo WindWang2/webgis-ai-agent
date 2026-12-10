@@ -114,7 +114,12 @@ def _walk_coordinates(geometry: Dict[str, Any]) -> List[Tuple[float, float]]:
 def _survey_geojson(
     geojson: Dict[str, Any], field: str,
 ) -> Dict[str, Any]:
-    """字段勘察：有限值 / 类别值 / null 数 / bbox / 几何类型（诚实统计）。"""
+    """字段勘察：有限值 / 类别值 / null 数 / bbox / 几何类型（诚实统计）。
+
+    CRS 勘察（24655bf3a 诚实化配套）：源文档带 crs 声明时如实采集（OGC
+    name 形态或纯字符串），缺席一律 None —— _build_source_profile 据此
+    判 explicit / assumed，绝不把 assumed 谎报成 explicit。
+    """
     features = (geojson or {}).get("features", []) or []
     raw_values: List[Any] = []
     categories: List[str] = []
@@ -122,6 +127,15 @@ def _survey_geojson(
     xs: List[float] = []
     ys: List[float] = []
     null_count = 0
+    crs_raw = (geojson or {}).get("crs")
+    crs: Optional[str] = None
+    if isinstance(crs_raw, str) and crs_raw.strip():
+        crs = crs_raw.strip()
+    elif isinstance(crs_raw, dict):
+        # RFC 7946 前的 OGC name 形态：{"type":"name","properties":{"name":"EPSG:4326"}}
+        name = (crs_raw.get("properties") or {}).get("name")
+        if isinstance(name, str) and name.strip():
+            crs = name.strip()
     for f in features:
         if not isinstance(f, dict):
             continue
@@ -153,6 +167,7 @@ def _survey_geojson(
         "null_count": null_count,
         "geometry_types": geometry_types,
         "bbox": bbox,
+        "crs": crs,
     }
 
 

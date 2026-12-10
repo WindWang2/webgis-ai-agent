@@ -117,6 +117,7 @@ def multiple_testing_correction(
 # 保持既有导入路径（sr.mgwr_regression_narrated / sr._gwr_* 等）不变。
 from app.lib.geo_analysis.gwr import (  # noqa: F401 — re-export
     _bisquare,
+    _bisquare_rows,
     _check_min_samples,
     _design_matrix,
     _filter_fields_gdf,

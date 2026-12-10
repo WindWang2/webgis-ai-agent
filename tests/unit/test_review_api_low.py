@@ -103,10 +103,12 @@ async def test_map_product_rerun_errors_do_not_expose_internal_exception(monkeyp
     monkeypatch.setattr(project, "_run_workflow_engine", AsyncMock(side_effect=RuntimeError("postgres://private-password@internal")))
     with pytest.raises(HTTPException) as failed:
         if operation == "restore":
+            # #565：路由不再持有未使用的 Depends(get_db) —— 直接调用按新
+            # 签名传 user/owner_token，不再占位 db。
             await project.restore_map_product_version("p", 1, MapProductRestoreRequest(session_id="s", mode="full"),
-                                                      object(), {"user_id": "u"}, None)
+                                                      {"user_id": "u"}, None)
         else:
-            await project.rerun_map_product_version("p", 1, object(), {"user_id": "u"})
+            await project.rerun_map_product_version("p", 1, {"user_id": "u"})
     assert failed.value.status_code == 409
     assert "private-password" not in str(failed.value.detail)
 

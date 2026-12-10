@@ -69,7 +69,10 @@ async def test_auto_repair_reservation_is_atomic_and_failure_refunds_only_its_to
 def test_governor_failure_uses_bounded_local_reservations(monkeypatch):
     from app.services.gis_harness import loop_budget
     monkeypatch.setattr(loop_budget, "_LOCAL_ATTEMPTS", OrderedDict())
-    monkeypatch.setattr(loop_budget, "_CHARGE_UNAVAILABLE", False)
+    # charge 熔断面已从粘滞 bool 升级为时间窗（_CHARGE_UNAVAILABLE_SINCE +
+    # _CHARGE_COOLDOWN 半开重试）：测试从「governor 不可用」起步，置 None
+    # = 熔断器复位。
+    monkeypatch.setattr(loop_budget, "_CHARGE_UNAVAILABLE_SINCE", None)
     monkeypatch.setattr(loop_budget, "_retry_budget", lambda: None)
     decisions = [loop_budget.loop_retry_admissible("loop-review", "repair")[0] for _ in range(8)]
     assert decisions == [True, True, True, False, False, False, False, False]

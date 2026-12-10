@@ -618,7 +618,7 @@ async def test_restore_snapshot_error_mapping_uses_verification(
         await mod.restore_workspace_snapshot(
             "p1", "snap-1",
             WorkspaceSnapshotRestoreRequest(session_id="sess-1"),
-            db=MagicMock(), user={"user_id": "u"}, owner_token=None)
+            user={"user_id": "u"}, owner_token=None)
     assert ei.value.status_code == status
 
 
