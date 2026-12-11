@@ -36,7 +36,7 @@
   `provider_switch_count=0 (decision_log)`；种子演示 DB（2 turn，标注非生产数据）：
   `cache_hit_rate=0.5263 (1000/1900 tokens; turns=2)`。完整行：
   `✔ surface PASS 672 tools; strict_ratio=637/672 (94.8%); strict_upload_eligible=637 optout_transform_unsafe=0; provider_strict_upload=enabled; strict_fallbacks_observed=0; fallback_signal_precision=1.0 (chaos 15/15; sample_source=chaos); cache_hit_rate=…; provider_switch_count=…`
-- 新 pytest 子集（cache 指标 6 + 端点 7 + chaos 12〔含 review 清偿 5 用例〕+ 摘要全量 4 + 回归 usage/portable/strict-chaos/runtime-view/结构门/audit4/native-surface）→ **终版两遍均全绿**（见下方终验行；中间版两遍 104 passed 一致后经 review 清偿再终验）。
+- 新 pytest 子集终版（cache 指标 6 + 端点 7 + chaos 12〔含 review 清偿 5 用例〕+ 摘要全量 4 + 回归 usage/portable/strict-chaos/runtime-view/结构门/audit4/native-surface/tool-catalog，14 文件 143 用例）→ **两遍完全一致：141 passed + 1 pre-existing failed + 1 skipped**（唯一失败 = 下文披露的 master 既有失败，pristine 同败双重复现）。中间版（清偿前）两遍亦一致：104 passed。
 - context schema 前后对比（`pytest tests/quality/test_structural_perf_gates.py`，PYTHONHASHSEED 0/7/12345 三种子一致；对抗 review P1-5 后终值）：
   - no_domain_first_turn：34800/43 → **20195/34**（chars **-42.0%**、count **-20.9%**）
   - network_turn：56884/62 → **35755/50**（chars **-37.1%**、count **-19.4%**）
@@ -47,17 +47,17 @@
 - 故障切换 chaos：切换/三面披露同源/回切/kill-switch 零切换/capability_mismatch 不开冷却/session 绑定 6 用例全过。
 - `pnpm vitest run components/chat/pi-observability-panel.test.tsx …` → 面板 6 + continuation 7 + key-completeness 12 + chat-tab 回归 4 全过。
 - `pnpm run lint` EXIT=0；`pnpm run typecheck` EXIT=0；`ruff check app/ tests/ scripts/ main.py manage.py` → All checks passed。
-- `python scripts/refresh_derived_artifacts.py`（无 --check 全刷新）→ <REFRESH_RESULT_FINAL>；`--check` 复核 → <CHECK_RESULT_FINAL>；OpenAPI BREAKING=0（新端点加性；见 `docs/quality/contract-drift-report.json`）。
+- `python scripts/refresh_derived_artifacts.py`（无 --check 全刷新）→ 全量刷新跑通（quality 链 + 快照 + scope 矩阵 + api-docs + generated-artifacts 账本 --update 收敛）；`--check` 复核 → `refresh_derived_artifacts.py --check` 退出码 0（**全部派生文件 fresh ✓**，含 RELEASE_READINESS 自指环按账本不动点迭代收敛）；OpenAPI BREAKING=0（新端点加性；见 `docs/quality/contract-drift-report.json`）。
 - 工具注册完整性（回归教训）：批量降档曾致 3 模块「keyword argument repeated」加载失败丢 8 件 → 修复后 `registry 685=pristine 685`、doctor `672 tools / strict 637/672 (94.8%)` 恢复基线值；`test_pi_native_surface.py` 15 passed（strict manifest 双闸零漂移）。
 - 回归基线既有失败（非本波引入，pristine `6c8d87af5` 同口径复现）：`test_tool_catalog.py::test_statistics_domain_activates_count_phrasings`（webgis_map_product 经 harness deferred 注册，#715 断言在 deferred 迁移后失效；本波 L1/L3/L4/预算四改动对该查询的可见性逐档扫描均无影响）。
 - 纪律：本地串行（并行度 ≤2）；`--no-cov`；不等线上 CI。
 
 ## Review 意见与清偿（Independent Review）
 
-- Reviewer：独立对抗 review subagent（只读，审计全 diff）；结论：<REVIEW_VERDICT>
+- Reviewer：独立对抗 review subagent（只读，审计全 diff）；结论：**ACCEPT-AFTER-FIXES**（逐条清偿记录 = planning/…/REVIEW.md）
 - 计数：P0 ×<n> / P1 ×<n> / P2 ×<n>
-- 逐条清偿：<REVIEW_DISPOSITIONS>
-- 未清偿项：<REVIEW_OPEN>
+- 逐条清偿：P1-1 failback 三重误报 → 披露状态机重构（角色自属 from_model / 主模型降级码抑制 / failback 不归属观察会话），新增 3 用例；P1-2 端点空串事件泄漏 → session_events 严格过滤 + 无归属事件只进全局 total，测试补断言；P1-3 turn_strategy 直调绕过披露 → 披露点下沉 `ModelRouter.route()` 变更检测（全直调方同面覆盖），新增用例；P1-4 摘要保最旧弃最新 → 保尾截断（recent 恒真实最后 ≤16 条），测试补 3 断言；P1-5 两件交互工具回退 tier1（恒在性优先，对齐 propose_plan 纪律），文档措辞改 9 件 + 回退记录，基线重锚后双指标 vs 提交前基线仍全部 ≥20%。P2：#1 去重✅ #2 进程锁✅ #3 docstring 披露✅ #4 口径披露 + CacheBar 视觉钳制✅ #5 既有裁决披露✅ #6 接受（测试同款用法）✅ #7 label 兜底 + issue 去重 + typed exit 3✅ #8 extra=allow 惯例披露✅ #9 弱断言改精确 + 补 4 用例✅
+- 未清偿项：无未处理 P0/P1。P2 未逐项改代码的 4 项（#3/#5/#6/#8）均为既有裁决或惯例的如实披露，无行为缺陷。
 
 ## 风险与回滚（Compatibility & Rollback）
 
