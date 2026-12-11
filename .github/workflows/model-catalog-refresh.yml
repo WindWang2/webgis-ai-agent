@@ -66,11 +66,21 @@ jobs:
             exit "$code"
           fi
 
-      - name: Open drift issue (only when drifted)
+      - name: Open drift issue (only when drifted, deduped)
         if: steps.drift.outputs.drifted == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # label 兜底（review P2-7）：仓库无 pi-upstream label 时先建，避免红 job。
+          gh label create pi-upstream --color "0E8A16" \
+            --description "Pi upstream / vendor catalog watch" 2>/dev/null || true
+          # 去重：已有同题开放 issue 时跳过（drift 持续期间每周不重复开）。
+          existing="$(gh issue list --state open --search \
+            "model catalog drift in:title" --json number --jq 'length')"
+          if [ "${existing}" != "0" ]; then
+            echo "open drift issue already exists (${existing}) — skip create"
+            exit 0
+          fi
           gh issue create \
             --title "model catalog drift: pinned v1.8.0 aggregator no longer matches live models.dev（只报告）" \
             --body-file model-catalog-drift-body.md \

@@ -247,7 +247,10 @@ def _decision_summary_projection(session_id: str) -> Dict[str, Any]:
     total = len(matched)
     page_size = DECISION_SUMMARY_PAGE_SIZE
     max_entries = page_size * DECISION_SUMMARY_MAX_PAGES
-    carried = matched[:max_entries]
+    # 保尾截断（review P1-4）：携带**最新** max_entries 条 —— recent（最后
+    # ≤16 条）在任何日志长度下都是日志真实的最后 16 条；超长日志被截掉的
+    # 是最旧段（truncated=true 如实披露），最新事实不丢。
+    carried = matched[-max_entries:] if total > max_entries else matched
     page_count = (len(carried) + page_size - 1) // page_size
     summary: Dict[str, Any] = {
         "available": True,

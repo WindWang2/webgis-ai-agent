@@ -63,7 +63,7 @@ def register_visual_context_tools(registry: ToolRegistry) -> None:
         registry,
         name="webgis_visual_evidence_read",
         domains=["cartography"],
-        tier=2,
+        tier=1,
         args_model=VisualEvidenceReadArgs,
         description=(
             "读取当前会话已授权的视觉证据（用户附的当前地图截图/框选局部/参考图），"

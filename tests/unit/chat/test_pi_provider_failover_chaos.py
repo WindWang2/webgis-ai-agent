@@ -15,6 +15,14 @@
 5. capability_mismatch 不开冷却不切换：不自愈类失败标能力位但**不进退避**
    （ADR-0328 语义）→ 主模型保持，零故障切换事件。
 
+对抗 review（P1-1/P1-3、P2-1/P2-9）清偿用例：
+6. 持续故障去重：同一 fallback 态下重复 resolve_config 不刷事件；
+7. no_capable_fallback 回落主模型**不是恢复**：整链不可用 → 零 failback；
+8. 跨角色隔离：failback from_model 取该角色自己的 fallback 落点（他角色
+   事件不串）；operator prefer_model 换型零披露；
+9. failback 不归属会话（进程级恢复事实，attribute_session=False）；
+10. 披露点下沉 route()：turn_strategy 的 Pi inherit 直调路径同面覆盖。
+
 不静默降级红线：任何切换事件都必须带非空 reason_codes + 封闭词表的
 direction/trigger（用例 1/3 内断言）。
 """
@@ -40,9 +48,24 @@ pytest.importorskip("app.services.chat.model_routing_bridge")
 
 
 @pytest.fixture(autouse=True)
-def _reset_switch_state():
+def _reset_switch_state(monkeypatch, tmp_path):
+    # decision_log 全文件级重定向：本文件任何用例的披露事件绝不落真实
+    # logs/tool_decisions.jsonl（pi_doctor 扫描面——此前两轮污染的教训）。
+    import time
+
+    import app.services.chat.decision_log as dl
+
+    monkeypatch.setattr(dl, "_LOG_PATH", tmp_path / "chaos-decisions.jsonl")
     reset_provider_switch_stats_for_tests()
     yield
+    # background=True 写盘在单工作线程异步落账——teardown（monkeypatch
+    # 撤除）前必须等队列排空，否则补写会打到恢复后的真实路径。
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        with dl._bg_lock:
+            if dl._bg_inflight == 0:
+                break
+        time.sleep(0.01)
     reset_provider_switch_stats_for_tests()
 
 
@@ -149,7 +172,7 @@ def test_recovery_failback_records_direction_and_trigger(
 
     cfg2, decision2 = router.resolve_config(RouteRequest(role="execution"))
     assert cfg2.model == "main-model"  # 回切生效
-    assert "primary_configured" in decision2.reason_codes or decision2.reason_codes
+    assert decision2.reason_codes == ("primary_configured",)  # 健康主模型
     stats = provider_switch_stats()
     assert stats["total"] == 2
     failback = stats["recent"][1]
@@ -159,6 +182,120 @@ def test_recovery_failback_records_direction_and_trigger(
     assert failback["to_model"] == "main-model"
     assert len(decision_log_records) == 2
     assert decision_log_records[1].recovery_action == "provider_switched"
+
+
+# ── 6. 持续故障去重（review P2-1） ───────────────────────────────────────
+
+
+def test_ongoing_failure_does_not_spam_events(monkeypatch, decision_log_records):
+    """同一 fallback 态下重复 resolve_config（每次 LLM 调用都会走路由）
+    → 台账与 decision_log 均不重复刷事件。"""
+    router, _, health = _stack()
+    _patch_primary(monkeypatch)
+    for _ in range(2):
+        health.record_failure("webgis", "main-model", kind="transport")
+    router.resolve_config(RouteRequest(role="execution"))
+    assert provider_switch_stats()["total"] == 1
+    for _ in range(5):
+        cfg, _ = router.resolve_config(RouteRequest(role="execution"))
+        assert cfg.model == "cheap-model"
+    stats = provider_switch_stats()
+    assert stats["total"] == 1  # 去重：不刷屏
+    assert len(decision_log_records) == 1
+
+
+# ── 7. no_capable_fallback 回落主模型不是恢复（review P1-1c） ────────────
+
+
+def test_no_capable_fallback_does_not_record_failback(monkeypatch):
+    """fallback 后主模型仍在冷却、整链也打冷 → route 走
+    no_capable_fallback **回落主模型**——回落不是恢复（主模型健康恢复
+    与整链不可用是两件事），primary_cooldown 码在场 → 零 failback。"""
+    router, _, health = _stack()
+    _patch_primary(monkeypatch)
+    for _ in range(2):
+        health.record_failure("webgis", "main-model", kind="transport")
+    router.resolve_config(RouteRequest(role="execution"))
+    assert provider_switch_stats()["recent"][0]["direction"] == "fallback"
+
+    # 整链打冷（主模型冷却未恢复 + cheap 也进入冷却）→ 链空
+    for _ in range(3):
+        health.record_failure("webgis", "cheap-model", kind="transport")
+
+    cfg, decision = router.resolve_config(RouteRequest(role="execution"))
+    assert cfg.model == "main-model"  # 回落主模型（诚实单次尝试）
+    assert "no_capable_fallback" in decision.reason_codes
+    assert any(c.startswith("primary_cooldown:") for c in decision.reason_codes)
+    stats = provider_switch_stats()
+    assert stats["total"] == 1  # 只有 fallback，无 failback
+    assert stats["recent"][0]["direction"] == "fallback"
+
+
+# ── 8. 跨角色隔离 + operator 偏好零披露（review P1-1b） ──────────────────
+
+
+def test_failback_from_model_is_role_scoped_and_prefer_not_disclosed(monkeypatch):
+    """他角色事件不串 failback 的 from_model；operator prefer_model 换型
+    零披露、不进状态机。"""
+    from app.services.chat.model_runtime.routing import record_provider_switch
+
+    router, _, health = _stack()
+    _patch_primary(monkeypatch)
+    for _ in range(2):
+        health.record_failure("webgis", "main-model", kind="transport")
+    router.resolve_config(RouteRequest(role="execution"))  # execution → cheap
+
+    # 他角色（planner）经直接记录落一个事件（deque 尾部被污染）
+    record_provider_switch(
+        role="planner", from_model="m-x", to_model="m-y",
+        direction="fallback", trigger="cooldown", session_id="",
+    )
+    assert provider_switch_stats()["total"] == 2
+
+    # operator 偏好：healthy primary 上显式 prefer cheap-model → 换型不披露
+    cfg_prefer, _ = router.resolve_config(
+        RouteRequest(role="planner", prefer_model="cheap-model")
+    )
+    assert cfg_prefer.model == "cheap-model"  # 偏好生效（组装面）
+    total_after_prefer = provider_switch_stats()["total"]
+    assert total_after_prefer == 2  # operator 换型不进披露
+
+    # execution 恢复 → failback from_model 必须是 execution 自己的落点
+    health.record_success("webgis", "main-model", latency_s=0.1)
+    router.resolve_config(RouteRequest(role="execution"))
+    stats = provider_switch_stats()
+    failback = [e for e in stats["recent"] if e["direction"] == "failback"]
+    assert len(failback) == 1
+    assert failback[0]["from_model"] == "cheap-model"  # 不是 planner 的 m-y
+    assert failback[0]["to_model"] == "main-model"
+
+
+# ── 9. failback 不归属会话（review P1-1a） ───────────────────────────────
+
+
+def test_failback_is_unattributed_to_observing_session(
+    monkeypatch, decision_log_records,
+):
+    """failback 是进程级健康事实：观察会话的 runtime context 不给它背书
+    （session_id=""），fallback 事件仍归属触发会话。"""
+    from app.lib.runtime.context import bind_runtime_context
+
+    router, _, health = _stack()
+    _patch_primary(monkeypatch)
+    for _ in range(2):
+        health.record_failure("webgis", "main-model", kind="transport")
+    with bind_runtime_context(session_id="sess-fallback-owner"):
+        router.resolve_config(RouteRequest(role="execution"))
+    assert provider_switch_stats()["recent"][0]["session_id"] == "sess-fallback-owner"
+
+    health.record_success("webgis", "main-model", latency_s=0.1)
+    with bind_runtime_context(session_id="sess-unlucky-observer"):
+        router.resolve_config(RouteRequest(role="execution"))
+
+    failback = provider_switch_stats()["recent"][1]
+    assert failback["direction"] == "failback"
+    assert failback["session_id"] == ""  # 不归属观察会话
+    assert decision_log_records[1].session_id == ""
 
 
 # ── 4. kill-switch 下不切换 ──────────────────────────────────────────────
@@ -200,21 +337,19 @@ def test_capability_mismatch_no_cooldown_no_switch(monkeypatch):
     assert provider_switch_stats()["total"] == 0
 
 
-# ── 6. 会话归属经 runtime context 绑定（面板会话过滤的前提） ─────────────
+# ── 10. 披露点下沉 route()：turn_strategy Pi inherit 直调路径同面覆盖 ────
 
 
-def test_switch_event_binds_session_from_runtime_context(
-    monkeypatch, decision_log_records,
-):
-    from app.lib.runtime.context import bind_runtime_context
-
+def test_turn_strategy_inherit_path_discloses_via_route(monkeypatch):
+    """turn_strategy 直接调 route()（不经 resolve_config）——披露点在
+    route() 内，该路径的切换同样进台账（review P1-3）。"""
     router, _, health = _stack()
     _patch_primary(monkeypatch)
     for _ in range(2):
         health.record_failure("webgis", "main-model", kind="transport")
-    with bind_runtime_context(session_id="sess-chaos-1"):
-        router.resolve_config(RouteRequest(role="execution"))
 
-    event = provider_switch_stats()["recent"][0]
-    assert event["session_id"] == "sess-chaos-1"
-    assert decision_log_records[0].session_id == "sess-chaos-1"
+    # turn_strategy 同款：直接 route()，不 resolve_config
+    decision = router.route(RouteRequest(role="execution"))
+    assert decision.model_id == "cheap-model"
+    assert provider_switch_stats()["total"] == 1
+    assert provider_switch_stats()["recent"][0]["direction"] == "fallback"

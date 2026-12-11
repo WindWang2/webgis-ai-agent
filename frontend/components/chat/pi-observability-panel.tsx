@@ -107,9 +107,13 @@ function StatusDot({ tone, label }: { tone: 'ok' | 'warn' | 'muted'; label: stri
   );
 }
 
-/** 命中率条形：原生 SVG（0-100 viewBox），unknown 态不画填充条。 */
+/** 命中率条形：原生 SVG（0-100 viewBox），unknown 态不画填充条。
+ * 宽度按 100 钳制（review P2-4：越界分母口径下防御视觉溢出，数值仍如实）。 */
 function CacheBar({ rate, label }: { rate: number | null; label: string }) {
-  const pct = rate !== null && rate !== undefined ? Math.round(rate * 100) : null;
+  const pct =
+    rate !== null && rate !== undefined
+      ? Math.max(0, Math.min(100, Math.round(rate * 100)))
+      : null;
   return (
     <svg
       viewBox="0 0 100 8"

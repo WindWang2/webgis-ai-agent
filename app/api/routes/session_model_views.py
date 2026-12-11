@@ -572,14 +572,15 @@ async def get_session_pi_observability(
         from app.services.chat.model_runtime.routing import provider_switch_stats
 
         stats = provider_switch_stats()
+        # 严格会话过滤（review P1-2）：session_events 只含**本会话归属**的
+        # 事件；无归属事件（session_id=""，如 failback 进程级事件）不进任何
+        # 会话的明细 —— 只计入全局 total（运营面如实分列）。
         recent = [e for e in stats.get("recent", [])
                   if isinstance(e, dict)
-                  and (not e.get("session_id") or e.get("session_id") == session_id)]
+                  and e.get("session_id") == session_id]
         provider_switch = {
             "available": True,
-            "session_count": sum(
-                1 for e in recent if e.get("session_id") == session_id
-            ),
+            "session_count": len(recent),
             "session_events": recent[:16],
             "total": stats.get("total", 0),
         }

@@ -46,10 +46,13 @@ ADR-0337 收尾后，Pi 宿主的运行时状态仍缺一个「看得见、测�
    隐藏（ContinuationPanel 同款降级约定）。
 2. **provider 故障切换披露（WP2）**：`routing.record_provider_switch`
    单一披露入口——`direction`（fallback/failback）与 `trigger`
-   （cooldown/capability/rate_limit/recovery/health）闭合词表；挂点在
-   `resolve_config` 的「有效模型 ≠ 主模型」检测处（健康驱动理由码在场才
-   记，operator `prefer_model` 常规换型不算故障切换；failback 的
-   `from_model` = 上次切换落点）。进程台账（面板/端点读）+ decision_log
+   （cooldown/capability/rate_limit/recovery/health）闭合词表；挂点在 route() 的
+   变更检测处（覆盖 resolve_config 与 turn_strategy Pi inherit 等一切
+   直调路径——review P1-3；比较基准 = prefer 调整后的 primary；健康驱动
+   理由码在场才记，operator `prefer_model` 常规换型不算故障切换；持续
+   故障期间重复选择不刷屏；failback 三闸：from_model = 该角色自己的
+   fallback 落点、本次理由码无主模型降级痕迹、不归属观察会话——review
+   P1-1）。进程台账（面板/端点读）+ decision_log
    结构化事件（`recovery_action=provider_switched`，
    `tool_args.provider_switch` 负载；pi_doctor 跨进程 JSONL 扫描计数）。
    chaos ≥4 用例钉住语义：切换 + 三面披露同源、恢复回切、kill-switch
@@ -74,24 +77,29 @@ ADR-0337 收尾后，Pi 宿主的运行时状态仍缺一个「看得见、测�
    展示形态影响——ADR-0237 minimal 档纪律延伸到默认 tier 投影；
    strict_clean/eligible 谓词只读约束键，不受影响；pi_native_surface
    指纹面走 `get_schemas_subset` 独立管线，不受影响）。
-   ③ **L4 默认面裁剪（既有口径 = WP6 的 tier1→2+domains）**：11 件低频
+   ③ **L4 默认面裁剪（既有口径 = WP6 的 tier1→2+domains）**：9 件低频
    / 重体积 tier1 降档（query_local_poi 2251、create_thematic_map 1645、
-   spatial_aggregate 1517、webgis_user_decision 1486、
-   inspect_dataset_readiness 1402、query_local_osm 1311、
-   webgis_visual_evidence_read 1222、spatial_join 1081、
-   buffer_analysis 956、overlay_analysis 680、spatial_stats 548），
-   新增 `poi`/`spatial_ops` 两个**紧词表**激活域（与分析域强词表分离，
-   避免复现「裸词分析拉 23KB 面」的 WP6 问题）；propose_plan **保持
-   tier1**（无域关键词可激活、phase 前门不含它——降档即砍计划入口，
-   触碰「不删能力」红线）；`list_available_tools` 自救通道不变。
+   spatial_aggregate 1517、inspect_dataset_readiness 1402、
+   query_local_osm 1311、spatial_join 1081、buffer_analysis 956、
+   overlay_analysis 680、spatial_stats 548），新增 `poi`/`spatial_ops`
+   两个**紧词表**激活域（与分析域强词表分离，避免复现「裸词分析拉
+   23KB 面」的 WP6 问题）；propose_plan **保持 tier1**（无域关键词可
+   激活、phase 前门不含它——降档即砍计划入口）；webgis_user_decision
+   与 webgis_visual_evidence_read 实现中曾一并降档，对抗 review P1-5
+   指出二者是交互通道（用户核对/视觉证据读取需恒在可达，域词表覆盖
+   不了泛化轮）→ **回退 tier1**（交互恒在性优先于瘦身余量）；
+   `list_available_tools` 自救通道不变。
    ④ **L3 预算下调 22→18KB**：L1 让 tier2 单件更小，同预算会多收件
    （count 回涨吃掉瘦身）；下调让瘦身真实落到饱和轮 count。
-   结果（vs 本波前清洁基线）：no_domain 34800/43 → **17988/32**
-   （-48.3%/-25.6%）、network 56884/62 → **33548/48**（-41.0%/-22.6%）、
-   multi 57318/64 → **34003/50**（-40.7%/-21.9%）；vs 12-05 基线
-   （57625/76）更达 -65%~-69%/-58%。基线重锚**只降不升**；预算排序
-   测试显式钉 24KB（合成 20000B 假尺寸按旧 22KB 默认标定——排序语义
-   与默认值解耦）。已知前越权损坏（与本波无关，pristine 基线双重复现）：
+   结果（vs 提交前基线 37057/49、57223/69、61616/72）：no_domain →
+   **20195/34**（chars -45.5% / count -30.6%）、network → **35755/50**
+   （-37.5% / -27.5%）、multi → **36210/52**（-41.2% / -27.8%）——双指标
+   全部 ≥20%；vs 12-05 实测基线（57625/76）更达 -65%~-73%。相对本波
+   清洁前实测（34800/43、56884/62、57318/64）：chars -42.0%/-37.1%/-36.8%
+   （count -20.9%/-19.4%/-18.8%，network/multi 的 count 让位于 P1-5 交互
+   恒在性回退——如实披露）。基线重锚**只降不升**（vs 提交前值）；预算
+   排序测试显式钉 24KB（合成 20000B 假尺寸按旧 22KB 默认标定——排序
+   语义与默认值解耦）。已知前越权损坏（与本波无关，pristine 基线双重复现）：
    `test_statistics_domain_activates_count_phrasings` 在 6c8d87af5 即
    失败（webgis_map_product 为 harness deferred 注册面，#715 断言在
    deferred 迁移后失效）。
@@ -142,7 +150,7 @@ ADR-0337 收尾后，Pi 宿主的运行时状态仍缺一个「看得见、测�
   strict 回落计数 / 切换披露会话过滤 / owner 依赖正路径）；
   面板 vitest 6 个；key-completeness 12 passed。
 - 故障切换 chaos 6 个；cache 指标 6 个；决策摘要全量扫描 4 个。
-- 结构门两遍 8 passed（重锚后基线 17988/32、33548/48、34003/50）。
+- 结构门两遍 7 passed（重锚后基线 20195/34、35755/50、36210/52）。
 - workflow YAML 可解析；漂移检查本地正路径 exit 0 / 负路径 exit 2。
 - 哨兵三报告落盘；pin/floor 未变（`git -C vendor/pi describe --tags`
   = `v1.8.0`）。

@@ -823,9 +823,13 @@ pi_doctor surface 域显示 `cache_hit_rate`（用量台账 DB 全量实测；DB
 
 `routing.record_provider_switch`：`direction ∈ {fallback, failback}` ×
 `trigger ∈ {cooldown, capability, rate_limit, recovery, health}` 闭合词
-表。挂点 = `ModelRouter.resolve_config` 的「有效模型 ≠ 主模型」检测
-（健康驱动理由码在场才记；operator `prefer_model` 常规换型不披露；
-failback `from_model` = 上次切换落点）。双面同源：进程台账
+表。挂点 = `ModelRouter.route()` 选择定稿后的**变更检测**（覆盖
+resolve_config 与 turn_strategy 等一切 route() 直调方；比较基准 =
+prefer 调整后的 primary）。fallback：健康驱动理由码在场才记、持续故障
+期间重复选择不刷屏（operator `prefer_model` 常规换型不披露）；failback
+三闸：`from_model` = 该角色自己的 fallback 落点、本次理由码无主模型
+降级痕迹（`primary_cooldown:*`/`no_capable_fallback` 在场即非恢复）、
+`session_id=` 不归属观察会话（进程级恢复事实）。台账变更持进程级锁。双面同源：进程台账
 （`provider_switch_stats()` → 面板/端点）+ decision_log 结构化事件
 （`recovery_action=provider_switched`、`tool_args.provider_switch` 负载；
 pi_doctor `provider_switch_count` 跨进程 JSONL 扫描）。kill-switch

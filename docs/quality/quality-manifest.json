@@ -11482,7 +11482,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "3fb00906997ba2e4a3f460dbf7e862376ca7c8ef64cf14da5ee0c074969e49c5",
+ "fingerprint": "d2a9a8e72944919501935bef81b2ee796014b628756e19301fda8aa5f558e991",
  "gate": {
   "fields": {
    "capabilities": {
@@ -30834,7 +30834,7 @@
     "tests/unit/test_pi_composition_tracker.py",
     "tests/unit/test_pi_extension_hardening.py"
    ],
-   "tier": 2
+   "tier": 1
   },
   {
    "behavior": "dispatch",
@@ -31012,7 +31012,7 @@
     "tests/integration/test_pi_g36_visual_context_journey.py",
     "tests/unit/test_pi_issue2212.py"
    ],
-   "tier": 2
+   "tier": 1
   },
   {
    "behavior": "dispatch",

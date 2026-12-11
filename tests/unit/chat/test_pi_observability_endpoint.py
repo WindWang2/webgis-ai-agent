@@ -36,9 +36,23 @@ SID = "sess-pi-obs"
 
 
 @pytest.fixture(autouse=True)
-def _reset_switch_stats():
+def _reset_switch_stats(monkeypatch, tmp_path):
+    # decision_log 全文件级重定向（同 chaos 文件纪律）：披露事件绝不落真实
+    # logs/tool_decisions.jsonl。teardown 前等后台写队列排空（异步补写会
+    # 打到恢复后的真实路径）。
+    import time
+
+    import app.services.chat.decision_log as dl
+
+    monkeypatch.setattr(dl, "_LOG_PATH", tmp_path / "obs-decisions.jsonl")
     reset_provider_switch_stats_for_tests()
     yield
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        with dl._bg_lock:
+            if dl._bg_inflight == 0:
+                break
+        time.sleep(0.01)
     reset_provider_switch_stats_for_tests()
 
 
@@ -260,7 +274,8 @@ async def test_pi_observability_provider_switch_session_filtering(
     )
     record_provider_switch(
         role="execution", from_model="m-b", to_model="m-a",
-        direction="failback", trigger="recovery", session_id=SID,
+        direction="failback", trigger="recovery",
+        session_id="", attribute_session=False,  # 进程级恢复：无归属
     )
     record_provider_switch(
         role="planner", from_model="m-a", to_model="m-c",
@@ -273,13 +288,12 @@ async def test_pi_observability_provider_switch_session_filtering(
 
     ps = payload["provider_switch"]
     assert ps["available"] is True
-    assert ps["session_count"] == 2
-    assert ps["total"] == 3
+    assert ps["session_count"] == 1  # 只数本会话（failback 无归属不计）
+    assert ps["total"] == 3  # 全局计数如实分列
     session_events = ps["session_events"]
-    assert len(session_events) == 2
+    assert len(session_events) == 1
     assert all(e["session_id"] == SID for e in session_events)
-    directions = [e["direction"] for e in session_events]
-    assert directions == ["fallback", "failback"]
+    assert session_events[0]["direction"] == "fallback"
     assert session_events[0]["reason_codes"] == [
         "primary_cooldown:30s", "fallback_first_capable",
     ]

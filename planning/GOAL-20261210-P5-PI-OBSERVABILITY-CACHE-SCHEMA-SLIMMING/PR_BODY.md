@@ -36,16 +36,18 @@
   `provider_switch_count=0 (decision_log)`；种子演示 DB（2 turn，标注非生产数据）：
   `cache_hit_rate=0.5263 (1000/1900 tokens; turns=2)`。完整行：
   `✔ surface PASS 672 tools; strict_ratio=637/672 (94.8%); strict_upload_eligible=637 optout_transform_unsafe=0; provider_strict_upload=enabled; strict_fallbacks_observed=0; fallback_signal_precision=1.0 (chaos 15/15; sample_source=chaos); cache_hit_rate=…; provider_switch_count=…`
-- 新 pytest 子集（cache 指标 6 + 端点 7 + chaos 6 + 摘要全量 4 + 回归 usage/portable/strict-chaos/runtime-view/结构门/audit4）→ **两遍均 104 passed, 1 skipped**（连续两遍一致）。
-- context schema 前后对比（`pytest tests/quality/test_structural_perf_gates.py`，PYTHONHASHSEED 0/7/12345 三种子一致）：
-  - no_domain_first_turn：34800/43 → **17988/32**（chars **-48.3%**、count **-25.6%**）
-  - network_turn：56884/62 → **33548/48**（chars **-41.0%**、count **-22.6%**）
-  - multi_domain_turn：57318/64 → **34003/50**（chars **-40.7%**、count **-21.9%**）
-  - vs 12-05 基线（57625/76）：no_domain -68.8%/-57.9%。基线重锚**只降不升**；门测 8 passed。
+- 新 pytest 子集（cache 指标 6 + 端点 7 + chaos 12〔含 review 清偿 5 用例〕+ 摘要全量 4 + 回归 usage/portable/strict-chaos/runtime-view/结构门/audit4/native-surface）→ **终版两遍均全绿**（见下方终验行；中间版两遍 104 passed 一致后经 review 清偿再终验）。
+- context schema 前后对比（`pytest tests/quality/test_structural_perf_gates.py`，PYTHONHASHSEED 0/7/12345 三种子一致；对抗 review P1-5 后终值）：
+  - no_domain_first_turn：34800/43 → **20195/34**（chars **-42.0%**、count **-20.9%**）
+  - network_turn：56884/62 → **35755/50**（chars **-37.1%**、count **-19.4%**）
+  - multi_domain_turn：57318/64 → **36210/52**（chars **-36.8%**、count **-18.8%**）
+  - **vs 提交前基线**（37057/49、57223/69、61616/72，即「基线只允许下调」的对照面）：chars **-37.5%~-45.5%**、count **-27.5%~-30.6%** —— 双指标全部 ≥20%；vs 12-05 实测基线（57625/76）达 -65%~-73%。
+  - network/multi 的 count 相对本波清洁实测略低于 -20%（P1-5 交互恒在性回退所致）——如实披露，不以后调预算硬凑。
+  - 基线重锚**只降不升**（vs 提交前值）；门测两遍 7 passed。
 - 故障切换 chaos：切换/三面披露同源/回切/kill-switch 零切换/capability_mismatch 不开冷却/session 绑定 6 用例全过。
 - `pnpm vitest run components/chat/pi-observability-panel.test.tsx …` → 面板 6 + continuation 7 + key-completeness 12 + chat-tab 回归 4 全过。
 - `pnpm run lint` EXIT=0；`pnpm run typecheck` EXIT=0；`ruff check app/ tests/ scripts/ main.py manage.py` → All checks passed。
-- `python scripts/refresh_derived_artifacts.py`（无 --check 全刷新）→ <REFRESH_RESULT>；`--check` 复核 → <CHECK_RESULT>；OpenAPI BREAKING=0（新端点加性；见 `docs/quality/contract-drift-report.json`）。
+- `python scripts/refresh_derived_artifacts.py`（无 --check 全刷新）→ <REFRESH_RESULT_FINAL>；`--check` 复核 → <CHECK_RESULT_FINAL>；OpenAPI BREAKING=0（新端点加性；见 `docs/quality/contract-drift-report.json`）。
 - 工具注册完整性（回归教训）：批量降档曾致 3 模块「keyword argument repeated」加载失败丢 8 件 → 修复后 `registry 685=pristine 685`、doctor `672 tools / strict 637/672 (94.8%)` 恢复基线值；`test_pi_native_surface.py` 15 passed（strict manifest 双闸零漂移）。
 - 回归基线既有失败（非本波引入，pristine `6c8d87af5` 同口径复现）：`test_tool_catalog.py::test_statistics_domain_activates_count_phrasings`（webgis_map_product 经 harness deferred 注册，#715 断言在 deferred 迁移后失效；本波 L1/L3/L4/预算四改动对该查询的可见性逐档扫描均无影响）。
 - 纪律：本地串行（并行度 ≤2）；`--no-cov`；不等线上 CI。

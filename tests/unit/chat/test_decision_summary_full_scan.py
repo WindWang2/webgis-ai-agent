@@ -107,6 +107,13 @@ def test_long_log_paginates_and_truncates_honestly(log_path):
     )
     assert capped["page_count"] == DECISION_SUMMARY_MAX_PAGES
     assert capped["truncated"] is True
+    # 保尾截断（review P1-4）：携带的是**最新**段 —— decisions[0] 是第
+    # （over_cap - 容量）条，recent = 日志真实的最后 16 条（不是被截断
+    # 段的尾部）。
+    oldest_kept = over_cap - DECISION_SUMMARY_PAGE_SIZE * DECISION_SUMMARY_MAX_PAGES
+    assert capped["decisions"][0]["tool_chosen"] == f"tool_{oldest_kept}"
+    assert capped["recent"][-1]["tool_chosen"] == f"tool_{over_cap - 1}"
+    assert len(capped["recent"]) == DECISION_SUMMARY_WINDOW
 
 
 def test_malformed_lines_skipped_not_fatal(log_path):
