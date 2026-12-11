@@ -69,14 +69,15 @@ import {
 // #1747：heatmap 表达窗子层的安全 paint 与 live runtime 单一实现
 // （此前只发 heatmap-radius，原生 heatmap-color 色带在导出里掉落）。
 import { heatmapOnlyPaint } from "./heatmap-paint";
+// headless CLI（jiti 直跑本文件）不解析 tsconfig paths。运行时值导入用相对路径。
 import {
   normalizePointParams,
   normalizeTextureParams,
   pointImageId,
   patternImageId,
   type SymbolAssetBinding,
-} from "@/lib/cartographic-assets/contracts";
-import { categoryIconExpression } from "@/lib/cartographic-assets/live-project";
+} from "../cartographic-assets/contracts";
+import { categoryIconExpression } from "../cartographic-assets/live-project";
 
 /**
  * AC-06：headless 编译器可识别的源类型白名单。白名单外的类型此前静默降级

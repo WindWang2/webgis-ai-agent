@@ -15,8 +15,8 @@
 - ``resolve_vertical_reference`` 把「DEM 高程」与「外部覆盖值（绝对高程
   override）」的垂直基准/单位显式化 —— 声明的 datum 不一致 →
   ``VERTICAL_REFERENCE_MISMATCH``（拒绝混算，不静默换算；本仓库不内置
-  geoid 模型，跨 datum 换算一律拒绝）；``z_units`` 词表 {m, ft}，ft 以
-  精确 0.3048 折算米并记 transformation；datum="unknown" 允许**单源**
+  geoid 模型，跨 datum 换算一律拒绝）；``z_units`` 词表 {m, ft, ft_us}，
+  ft 按 0.3048、ft_us 按 1200/3937 折算米并记 transformation；datum="unknown" 允许**单源**
   运算（DEM + 离地偏移量），输出 quality_flags 披露。
 
 职责边界与 terrain.py 同（CONTRACT_BACKBONE §1）：纯 NumPy/标量数学，

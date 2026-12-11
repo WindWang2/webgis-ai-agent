@@ -555,8 +555,11 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                 name="z_units",
                 type="enum",
                 default="m",
-                enum_values=["m", "ft"],
-                description="DEM 高程存储单位（ft 按 0.3048 精确折算米并披露）",
+                enum_values=["m", "ft", "ft_us"],
+                description=(
+                    "DEM 高程存储单位（ft 按 0.3048 精确折算米并披露；"
+                    "ft_us 为 US survey foot，经 unit_authority ×1200/3937 权威折算）"
+                ),
             ),
         ],
     ),
@@ -667,8 +670,11 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                 name="z_units",
                 type="enum",
                 default="m",
-                enum_values=["m", "ft"],
-                description="DEM 高程存储单位",
+                enum_values=["m", "ft", "ft_us"],
+                description=(
+                    "DEM 高程存储单位（ft 按 0.3048 精确折算米；ft_us 为 US survey foot，"
+                    "经 unit_authority ×1200/3937 权威折算）"
+                ),
             ),
         ],
     ),
@@ -708,8 +714,11 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                 name="z_units",
                 type="enum",
                 default="m",
-                enum_values=["m", "ft"],
-                description="DEM 高程存储单位",
+                enum_values=["m", "ft", "ft_us"],
+                description=(
+                    "DEM 高程存储单位（ft 按 0.3048 精确折算米；ft_us 为 US survey foot，"
+                    "经 unit_authority ×1200/3937 权威折算）"
+                ),
             ),
         ],
     ),
@@ -744,8 +753,11 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                 name="z_units",
                 type="enum",
                 default="m",
-                enum_values=["m", "ft"],
-                description="DEM 高程存储单位",
+                enum_values=["m", "ft", "ft_us"],
+                description=(
+                    "DEM 高程存储单位（ft 按 0.3048 精确折算米；ft_us 为 US survey foot，"
+                    "经 unit_authority ×1200/3937 权威折算）"
+                ),
             ),
         ],
     ),
@@ -813,8 +825,11 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                 name="z_units",
                 type="enum",
                 default="m",
-                enum_values=["m", "ft"],
-                description="DEM 高程存储单位",
+                enum_values=["m", "ft", "ft_us"],
+                description=(
+                    "DEM 高程存储单位（ft 按 0.3048 精确折算米；ft_us 为 US survey foot，"
+                    "经 unit_authority ×1200/3937 权威折算）"
+                ),
             ),
             ParameterSpec(
                 name="include_geometry",

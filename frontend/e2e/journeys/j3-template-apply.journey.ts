@@ -63,9 +63,10 @@ async function baseLayerLabel(page: Page): Promise<string | null> {
 /** 打开模板库 → 找到底图模板卡片 → 应用。 */
 async function applyDarkBasemap(page: Page): Promise<void> {
   await page.getByRole('button', { name: '模板库' }).click();
-  const card = page.locator('div.cursor-pointer').filter({ hasText: '深色影像底图' }).first();
+  // TemplateCard：选择控件是 aria-label=模板名的 button，Apply 是兄弟 button。
+  const card = page.getByRole('button', { name: '深色影像底图', exact: true });
   await expect(card).toBeVisible({ timeout: 15_000 });
-  await card.getByRole('button', { name: '应用' }).click();
+  await page.getByRole('button', { name: '深色影像底图: 应用' }).click();
 }
 
 /**
@@ -125,7 +126,7 @@ test.describe('journey-3 模板应用', () => {
     // Explicit, honest skip: the real backend's template registry may not
     // carry this builtin — visible in the run, never silent green.
     await page.getByRole('button', { name: '模板库' }).click();
-    const card = page.locator('div.cursor-pointer').filter({ hasText: '深色影像底图' }).first();
+    const card = page.getByRole('button', { name: '深色影像底图', exact: true });
     if (!(await card.isVisible().catch(() => false))) {
       test.skip(true, 'real-mode template registry has no 深色影像底图 builtin (seed templates in nightly to enable)');
     }

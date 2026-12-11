@@ -139,7 +139,8 @@ jobs:
         # 避免与其余旅程并置时的 GPU 长帧/DOM 压力互相放大 flake；
         # playwright.config.ts 不改（CLI --workers 非 config 变更），
         # ADR-0146 retries=0 契约不动。
-        run: pnpm exec playwright test --project=journeys --grep-invert "journey-61"
+        # 主套件固定 --workers=2：地图重型旅程在默认全核并发下失败面会在旅程间漂移。
+        run: pnpm exec playwright test --project=journeys --grep-invert "journey-61" --workers=2
       - name: Run j61 alone (single worker)
         working-directory: frontend
         env:
@@ -231,14 +232,41 @@ jobs:
         if: always()
         run: docker compose -f tests/integration/chaos/docker-compose.chaos.yml down -v
 
+  # real 车道的 docker 前置探测。执行机没有 docker 时显式 skip，并在摘要里写明 not_run。
+  journey-real-gate:
+    name: Real lane docker gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    outputs:
+      available: ${{ steps.probe.outputs.available }}
+    steps:
+      - name: Probe docker for real lane services
+        id: probe
+        run: |
+          if docker info > /dev/null 2>&1; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo '## Journeys real — not_run'
+              echo ''
+              echo '- 原因：执行机 docker 不可用（`docker info` 探测失败），'
+              echo '  real 车道的 redis/postgis service 容器无法启动。'
+              echo '- 口径：本作业按车道契约显式 skip（不是绿通过）：'
+              echo '  real 旅程本轮 not_run。'
+              echo '- 后续：在 docker 可用的执行机上 workflow_dispatch 重跑本车道。'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
   journey-real:
     name: Journeys real (backend + LLM stub, nightly)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # G15：最重的 nightly 腿（真实后端 + 前端构建 + Chromium）同以
-    # journey-smoke 为前置快门。
-    needs: [journey-smoke]
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # journey-smoke 为前置快门。docker 不可用时由 gate 显式 skip。
+    needs: [journey-smoke, journey-real-gate]
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.journey-real-gate.outputs.available == 'true'
     services:
       redis:
         image: redis:7-alpine
