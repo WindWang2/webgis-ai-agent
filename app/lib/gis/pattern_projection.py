@@ -128,7 +128,9 @@ def _match_score(pattern: AnalysisPattern, task: str, query: str) -> Tuple[int, 
     if task and task in pattern.task_aliases:
         score += 10
         via.append("task")
-    lowered = (query or "").lower()
+    from app.lib.gis.normalized_indicators import query_without_named_rates
+
+    lowered = query_without_named_rates(query or "")
     for kw in pattern.query_keywords:
         if kw.lower() in lowered:
             score += 2

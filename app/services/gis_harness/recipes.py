@@ -1683,7 +1683,10 @@ class RecipeRegistry:
         """
         if not query:
             return []
-        low = query.lower()
+        from app.lib.gis.normalized_indicators import query_without_named_rates
+
+        # 「人均地区生产总值」是指标名，不是再求一个人口分母。
+        low = query_without_named_rates(query)
         hit_count: Dict[int, int] = {}
         hit_recipes: Dict[int, CartographyRecipe] = {}
         for kw, recipes in self._keyword_index.items():

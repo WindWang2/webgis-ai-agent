@@ -116,6 +116,17 @@ _NORMALIZATION_TABLE: Tuple[Tuple[Tuple[str, ...], NormalizationVocab], ...] = (
     (("人均", "每万人", "per capita", "per_capita"), "per_capita"),
 )
 
+# 指标名本身已是人均口径（年鉴字段）。先摘掉再找「人均」，
+# 避免「人均地区生产总值分级图」被当成还要再除一次人口。
+_ALREADY_PER_CAPITA_INDICATORS: Tuple[str, ...] = (
+    "农村居民人均可支配收入",
+    "人均地区生产总值",
+    "人均可支配收入",
+    "人均消费支出",
+    "人均gdp",
+    "人均消费",
+)
+
 
 def normalize_normalization(text: str) -> NormalizationVocab:
     """归一化口径规范形。只有显式口径词（每平方公里/人均…）才产出；
@@ -124,6 +135,8 @@ def normalize_normalization(text: str) -> NormalizationVocab:
     value = normalize_text(text)
     if not value:
         return "none"
+    for name in _ALREADY_PER_CAPITA_INDICATORS:
+        value = value.replace(name, " ")
     for synonyms, normalization in _NORMALIZATION_TABLE:
         for synonym in synonyms:
             if _contains(value, synonym):
