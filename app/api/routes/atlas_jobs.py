@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_current_user_optional, get_owner_token
+from app.core.auth import get_current_user, get_current_user_optional, get_owner_token
 from app.core.database import get_async_db, get_db
 from app.core.scopes import exempt_from_declared_write_scopes
 from app.lib.cartography.mapspec_schema import MapSpecSchemaError
@@ -117,7 +117,7 @@ ADR-0333：``label_overrides`` 放行（frame 级标注覆写请求块，规划�
 校验 + QA 第 7 门执行期复算）。"""
 
 
-def _label_overrides_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _label_overrides_from_request(raw: Dict[str, object]) -> Optional[Dict[str, object]]:
     """REST ``label_overrides`` 请求块 typed 校验（ADR-0333）。
 
     形状：对象；键 = 图幅 id（2–16 字符）；条目 ≤ ``MAX_ATLAS_PAGES``；
@@ -138,7 +138,7 @@ def _label_overrides_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any
                     "message": f"label_overrides 必须是 1–{MAX_ATLAS_PAGES} "
                                "项的对象（键 = 图幅 id）"})
     bounds = {"title": 200, "subtitle": 160, "note": 400}
-    out: Dict[str, Any] = {}
+    out: Dict[str, object] = {}
     for sheet_id, ov in lo.items():
         if not isinstance(sheet_id, str) or not (2 <= len(sheet_id) <= 16):
             raise HTTPException(
@@ -159,7 +159,7 @@ def _label_overrides_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any
                         "message": f"label_overrides[{sheet_id}] 含未知键: "
                                    f"{', '.join(sorted(unknown))}"
                                    f"（允许: title, subtitle, note）"})
-        norm: Dict[str, Any] = {}
+        norm: Dict[str, object] = {}
         for key, limit in bounds.items():
             val = ov.get(key)
             if val is None:
@@ -178,7 +178,7 @@ def _label_overrides_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any
     return out or None
 
 
-def _grid_sheeting_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _grid_sheeting_from_request(raw: Dict[str, object]) -> Optional[Dict[str, object]]:
     """REST ``grid_sheeting`` 请求块 typed 校验（ADR-0327）。
 
     形状非法（非对象 / 未知键 / 值域越界 / 边距吃光可用幅面）→ 400
@@ -207,7 +207,7 @@ def _grid_sheeting_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]
     return req.model_dump(mode="json")
 
 
-def _grid_edits_from_request(raw: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+def _grid_edits_from_request(raw: Dict[str, object]) -> Optional[List[Dict[str, object]]]:
     """REST ``grid_edits`` 请求块 typed 校验（ADR-0330）。
 
     形状非法（非列表 / 成员非对象 / kind 不在闭合词表 / 必需字段缺失）→
@@ -265,7 +265,7 @@ def _grid_edits_from_request(raw: Dict[str, Any]) -> Optional[List[Dict[str, Any
     return [dict(op) for op in edits]
 
 
-def _corridor_sheeting_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _corridor_sheeting_from_request(raw: Dict[str, object]) -> Optional[Dict[str, object]]:
     """REST ``corridor_sheeting`` 请求块 typed 校验（ADR-0330）。
 
     形状非法 → 400 ``corridor_sheeting_invalid``（planner 规划期同词表）；
@@ -291,7 +291,7 @@ def _corridor_sheeting_from_request(raw: Dict[str, Any]) -> Optional[Dict[str, A
     return req.model_dump(mode="json")
 
 
-def _grid_summary_for_response(atlas_policy: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _grid_summary_for_response(atlas_policy: Dict[str, object]) -> Optional[Dict[str, object]]:
     """提交响应的分幅计划摘要（mode/rows/cols/sheet_count/projection/scale）。
 
     调用时机在 dry-run 成功之后：planner 已用同参跑过同一次纯函数规划
@@ -345,7 +345,7 @@ def _grid_summary_for_response(atlas_policy: Dict[str, Any]) -> Optional[Dict[st
     }
 
 
-def _policy_from_request(raw: Dict[str, Any]) -> Dict[str, Any]:
+def _policy_from_request(raw: Dict[str, object]) -> Dict[str, object]:
     """camelCase 请求投影 → AtlasPolicy 构造键（严格转换；缺省与 vector-pdf 同值）。
 
     R1-P2：类型强转/未知键/伪布尔一律 typed 400（``atlas_policy_invalid``），
@@ -873,7 +873,7 @@ class AtlasTemplateApplyResponse(BaseModel):
     grid_summary: Optional[Dict[str, Any]] = None
 
 
-def _template_view(row) -> AtlasTemplateView:
+def _template_view(row: Any) -> AtlasTemplateView:
     return AtlasTemplateView(
         id=str(row.id),
         name=str(row.name),
@@ -899,10 +899,12 @@ def _template_owner(
 def create_atlas_template(
     body: AtlasTemplateCreateRequest,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user_optional),
+    # 守卫回归修复（12-12 P1 WP1）：模板落库是 mutating 面，与 apply 同纪律
+    # 要求已认证用户（归属谓词仍按 #2406 的 user_id/owner_token OR 链）。
+    user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> AtlasTemplateMutationResponse:
-    """保存图集模板（保存期校验 typed 422；归属需要认证用户或 owner_token）。
+    """保存图集模板（保存期校验 typed 422；创建者归属 = 调用者）。
 
     同步端点（workflow_schedules.py 同款：FastAPI 线程池承载 Session）。
     """
@@ -912,9 +914,9 @@ def create_atlas_template(
     )
 
     user_id, token = _template_owner(user, owner_token)
-    if user_id is None and token is None:
-        # review P3：与 apply 同语义——匿名无任何归属证明 → 401（服务层
-        # 的 owner_required 词表保留给内部守卫面）。
+    if user_id is None:
+        # review P3：与 apply 同语义——get_current_user 已在依赖层拒绝匿名；
+        # 此分支是 bypass/兜底面的 fail-closed 双保险（正常流不可达）。
         raise HTTPException(
             status_code=401,
             detail={"code": "atlas_owner_required",
@@ -971,7 +973,9 @@ def get_atlas_template(
 def delete_atlas_template(
     template_id: str,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user_optional),
+    # 守卫回归修复（12-12 P1 WP1）：删除是 mutating 面，要求已认证用户；
+    # 非属主仍走 owner-scoped 404（存在性不泄漏）。
+    user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> AtlasTemplateMutationResponse:
     """删除模板（非属主 404）。"""

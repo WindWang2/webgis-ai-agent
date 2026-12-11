@@ -10,6 +10,15 @@ from typing import List
 from app.lib.gis.capability_registry import CapabilityDescriptor
 
 CAPABILITIES: List[CapabilityDescriptor] = [
+# 12-12 P1 WP8：planned 工具面能力（声明见各 register；无算法链 producer → 治理面 legal/metadata 通道）。
+    CapabilityDescriptor(
+        id="temporal_media_delivery", name="时序媒体交付", category="platform",
+        domain="temporal",
+        description=("webgis_temporal_media_* 六工具声明：时序地图动画（G35）的能力探测、冻结计划预览、提交渲染编码核验发布、阶段状态、结果读取与协作取消。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
 
         # ── GOAL 03：时态视图控制面（planned —— 工具面真实存在，非分析
         # producer；resolver 不派发为分析，仅作能力图节点/工具绑定契约）。

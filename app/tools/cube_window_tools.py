@@ -148,6 +148,7 @@ def register_cube_window_tools(registry: ToolRegistry) -> None:
         result_size_policy="inline_small",
         crs_semantics="crs_aware",
         failure_modes=("invalid_args", "missing_data"),
+        capabilities=['rs_cube_window'],
     )
     async def describe(ref: str, session_id: Optional[str] = None) -> Dict[str, Any]:
         from app.services.lakehouse.cube_window import (
@@ -208,6 +209,7 @@ def register_cube_window_tools(registry: ToolRegistry) -> None:
         result_size_policy="inline_small",
         crs_semantics="crs_aware",
         failure_modes=("invalid_args", "missing_data", "budget", "no_intersection"),
+        capabilities=['rs_cube_window'],
     )
     async def open_window(
         ref: str,
@@ -303,6 +305,7 @@ def register_cube_window_tools(registry: ToolRegistry) -> None:
         result_size_policy="inline_small",
         crs_semantics="crs_aware",
         failure_modes=("invalid_args", "missing_data"),
+        capabilities=['rs_cube_window'],
     )
     async def point_series(
         ref: str,
@@ -363,6 +366,7 @@ def register_cube_window_tools(registry: ToolRegistry) -> None:
         result_size_policy="inline_small",
         crs_semantics="crs_aware",
         failure_modes=("invalid_args", "missing_data", "budget", "grid_mismatch"),
+        capabilities=['rs_cube_window'],
     )
     async def compare(
         ref: str,
@@ -444,6 +448,7 @@ def register_cube_window_tools(registry: ToolRegistry) -> None:
         result_size_policy="inline_small",
         crs_semantics="crs_aware",
         failure_modes=("invalid_args", "missing_data", "cas_superseded"),
+        capabilities=['rs_cube_window'],
     )
     async def freeze(
         ref: str,

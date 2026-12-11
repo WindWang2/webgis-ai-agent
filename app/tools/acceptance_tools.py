@@ -88,6 +88,7 @@ def register_acceptance_tools(registry: ToolRegistry) -> None:
             "\n何时不用：执行修复（用 webgis_map_remediation_plan/apply 或 "
             "visual repair 工具族）；导出（用 webgis_map_export）。"
         ),
+        capabilities=['cartography_acceptance_qa'],
     )
     async def webgis_map_acceptance_inspect(
         mode: str = "inspect",
@@ -233,6 +234,7 @@ def _register_remediation_tools(registry: ToolRegistry) -> None:
             "\n何时不用：healer 四类呈现面（label_collision/contrast/"
             "layer_order/opacity）的用户批准修复走 REST /visual-repairs 面。"
         ),
+        capabilities=['cartography_acceptance_qa'],
     )
     async def webgis_map_remediation_plan(
         mode: str = "plan",
@@ -304,6 +306,7 @@ def _register_remediation_tools(registry: ToolRegistry) -> None:
         ),
         side_effect="state_mutation",
         deterministic=False,
+        capabilities=['cartography_acceptance_qa'],
     )
     async def webgis_map_remediation_apply(
         plan_id: str,

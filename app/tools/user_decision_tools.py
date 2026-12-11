@@ -85,6 +85,7 @@ def register_user_decision_tools(registry: ToolRegistry) -> None:
         anti_examples=(
             "任务事实齐全且用户未要求核对——不要凭空追加审批卡",
         ),
+        capabilities=['session_governance'],
     )
     async def webgis_user_decision(
         kind: str,

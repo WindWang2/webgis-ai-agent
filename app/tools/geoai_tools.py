@@ -54,6 +54,7 @@ def register_geoai_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         result_size_policy="bounded",
+        capabilities=['model_promptable_segmentation'],
     )
     async def geoai_prompt_artifact_inspect(
         artifact: DictArg,
@@ -324,6 +325,7 @@ def register_geoai_tools(registry: ToolRegistry) -> None:
         latency_class="slow",
         memory_class="medium",
         result_size_policy="bounded",
+        capabilities=['model_promptable_segmentation'],
     )
     async def geoai_semantic_zero_shot(
         classes: List[str],

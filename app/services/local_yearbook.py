@@ -257,7 +257,7 @@ def _sheet_rows(
         values = [_jsonable(v) for v in rec[1 : 1 + len(cols)]]
         if not any(v is not None and str(v) != "" for v in values):
             continue  # 整行无数据（表尾空白/省名行/章节行）
-        indicators: Dict[str, Any] = {}
+        indicators: Dict[str, object] = {}
         for merged, v in zip(cols, values):
             if v is None or str(v) == "" or not merged:
                 continue  # 空占位列只保对齐，不产生无名指标
@@ -392,7 +392,7 @@ def ingest_yearbook(
     force: bool = False,
     years: Optional[Iterable[int]] = None,
     progress_cb: Optional[Any] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """乡镇卷 zip 系列 → township_yearbook。幂等：默认跳过已标记完成的年份。
 
     中断恢复语义：年内 DELETE + 全部 sheet INSERT + 完成标记收进**单个
@@ -402,7 +402,7 @@ def ingest_yearbook(
     """
     db = yearbook_db_path()
     conn = _open_db(db)
-    stats: Dict[str, Any] = {"zips": 0, "years": [], "skipped": 0}
+    stats: Dict[str, object] = {"zips": 0, "years": [], "skipped": 0}
     try:
         completed = _completed_years(conn)
         partial_years = {
@@ -482,7 +482,7 @@ def ingest_county_panel(
     xlsx_path: Optional[Path] = None,
     *,
     force: bool = False,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     path = (
         Path(xlsx_path) if xlsx_path
         else yearbook_source_dir() / "【数据年份2000-2024】中国县域面板数据.xlsx"
@@ -539,7 +539,7 @@ def ingest_county_panel(
 # ── 查询面（工具 / 路由共用）─────────────────────────────────────────────
 
 
-def _rows(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> List[Dict[str, Any]]:
+def _rows(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> List[Dict[str, object]]:
     cur = conn.execute(sql, args)
     cols = [d[0] for d in cur.description]
     return [dict(zip(cols, r)) for r in cur.fetchall()]
@@ -549,7 +549,7 @@ def _ro_conn() -> sqlite3.Connection:
     return sqlite3.connect(f"file:{yearbook_db_path()}?mode=ro", uri=True)
 
 
-def yearbook_catalog() -> Dict[str, Any]:
+def yearbook_catalog() -> Dict[str, object]:
     if not yearbook_available():
         return {
             "available": False,
@@ -558,7 +558,7 @@ def yearbook_catalog() -> Dict[str, Any]:
         }
     conn = _ro_conn()
     try:
-        out: Dict[str, Any] = {"available": True, "db": str(yearbook_db_path())}
+        out: Dict[str, object] = {"available": True, "db": str(yearbook_db_path())}
         try:
             out["township_years"] = [
                 r[0] for r in conn.execute(
@@ -606,8 +606,8 @@ def _literal_like(value: str) -> str:
 
 
 def _indicator_filter(
-    full: Dict[str, Any], indicators: Optional[List[str]]
-) -> Dict[str, Any]:
+    full: Dict[str, object], indicators: Optional[List[str]]
+) -> Dict[str, object]:
     """Filter indicator dict by exact key or case-insensitive substring."""
     if not indicators:
         return full
@@ -648,7 +648,7 @@ def query_township(
     district_adcode: str = "",
     indicators: Optional[List[str]] = None,
     limit: int = 200,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """乡镇卷查询：支持按乡镇/区县/地级市名、省份或行政编码查询。"""
     if not yearbook_available():
         return {"error": "年鉴库未生成（python manage.py yearbook-ingest）"}
@@ -706,7 +706,7 @@ def query_county_panel(
     year_to: Optional[int] = None,
     indicators: Optional[List[str]] = None,
     limit: int = 100,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """县域面板查询（2000-2024）：支持按区县名、省份、地级市或 adcode（含省/市前缀）查询。"""
     if not yearbook_available():
         return {"error": "年鉴库未生成（python manage.py yearbook-ingest）"}
@@ -760,7 +760,7 @@ def query_county_panel(
 _CENTER_COLS = ("name", "adcode", "lng", "lat", "province", "city", "county")
 
 
-def lookup_township_center(name: str, adcode: str = "") -> Optional[Dict[str, Any]]:
+def lookup_township_center(name: str, adcode: str = "") -> Optional[Dict[str, object]]:
     """乡镇中心点（WGS84，gd-poi-ingest 从高德乡镇级地名回填）；adcode 可选消歧。"""
     if not yearbook_available() or not name:
         return None

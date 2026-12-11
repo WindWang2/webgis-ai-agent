@@ -45,6 +45,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         result_size_policy="bounded",
+        capabilities=['modelops_governance'],
     )
     async def modelops_list_models(
         task_type: Optional[str] = None,
@@ -80,6 +81,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         result_size_policy="bounded",
+        capabilities=['modelops_governance'],
     )
     async def modelops_inspect_model(
         model_id: str,
@@ -115,6 +117,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         result_size_policy="bounded",
+        capabilities=['modelops_governance'],
     )
     async def modelops_check_compatibility(
         model_id: str,
@@ -148,6 +151,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         result_size_policy="bounded",
+        capabilities=['modelops_governance'],
     )
     async def modelops_estimate_resources(
         model_id: str,
@@ -329,6 +333,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         latency_class="medium",
         memory_class="medium",
         result_size_policy="bounded",
+        capabilities=['modelops_governance'],
     )
     async def modelops_evaluate_model(
         task_type: str,
@@ -371,6 +376,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         result_size_policy="bounded",
+        capabilities=['modelops_governance'],
     )
     async def modelops_compare_results(manifest_a: DictArg, manifest_b: DictArg) -> dict:
         from app.services.modelops.service import get_modelops_service
@@ -393,6 +399,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         result_size_policy="bounded",
+        capabilities=['modelops_governance'],
     )
     async def modelops_inspect_provenance(manifest: DictArg, section: Optional[str] = None) -> dict:
         from app.services.modelops.service import get_modelops_service
@@ -419,6 +426,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         tags=("modelops", "geoai"),
         latency_class="fast",
         memory_class="light",
+        capabilities=['modelops_governance'],
     )
     async def modelops_record_metrics(
         model_id: str,
@@ -480,6 +488,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         result_size_policy="bounded",
+        capabilities=['modelops_governance'],
     )
     async def modelops_model_history(
         model_id: str,
@@ -510,6 +519,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         result_size_policy="bounded",
+        capabilities=['modelops_governance'],
     )
     async def modelops_publish_layers(
         outputs: DictArg,
@@ -571,6 +581,7 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         latency_class="fast",
         memory_class="light",
         result_size_policy="inline_small",
+        capabilities=['modelops_governance'],
     )
     async def modelops_cancel_inference(cancel_key: str) -> dict:
         from app.services.modelops.service import get_modelops_service

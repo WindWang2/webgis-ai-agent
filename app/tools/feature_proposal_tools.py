@@ -59,6 +59,7 @@ def register_feature_proposal_tools(registry: ToolRegistry) -> None:
             "title": "optional human-readable title",
             "submit": "true to submit for review immediately (default false = draft)",
         },
+        capabilities=['vector_change_proposal'],
     )
     async def vector_change_proposal_create(
         ref_id: str,
@@ -132,6 +133,7 @@ def register_feature_proposal_tools(registry: ToolRegistry) -> None:
             "status": "optional status filter (draft/submitted/approved/merging/merged/...)",
             "proposal_id": "optional — return this proposal's detail instead of a list",
         },
+        capabilities=['vector_change_proposal'],
     )
     async def vector_change_proposal_list(
         status: Optional[str] = None,
@@ -184,6 +186,7 @@ def register_feature_proposal_tools(registry: ToolRegistry) -> None:
             "proposal_id": "proposal to inspect",
             "page": "delta page (1-based, default 1)",
         },
+        capabilities=['vector_change_proposal'],
     )
     async def vector_change_proposal_diff(
         proposal_id: str,
@@ -246,6 +249,7 @@ def register_feature_proposal_tools(registry: ToolRegistry) -> None:
         param_descriptions={
             "proposal_id": "proposal to preview a rebase for",
         },
+        capabilities=['vector_change_proposal'],
     )
     async def vector_change_proposal_rebase_preview(
         proposal_id: str,

@@ -10,6 +10,15 @@ from typing import List
 from app.lib.gis.capability_registry import CapabilityDescriptor
 
 CAPABILITIES: List[CapabilityDescriptor] = [
+# 12-12 P1 WP8：planned 工具面能力（声明见各 register；无算法链 producer → 治理面 legal/metadata 通道）。
+    CapabilityDescriptor(
+        id="analysis_diagnostics", name="分析质量诊断原语", category="analysis",
+        domain="statistics",
+        description=("interpolation_block_cv / density_edge_diagnostic / cluster_stability 声明：空间分块交叉验证（防泄漏）、KDE 密度质量守恒诊断与聚类稳定性（ARI 一致性 + 轮廓系数）的确定性量度。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
 
         CapabilityDescriptor(
             id="point_profile", name="数据画像", category="statistics",

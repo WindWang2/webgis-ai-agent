@@ -87,7 +87,7 @@ def export_bundle(
     include_webhooks: bool = True,
     user_id: Optional[str] = None,
     org_id: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """导出工作流包（读守卫；幂等纯投影，无副作用）。
 
     ``workflow_ids`` 为 None = 全部非模板工作流；模板行（哨兵）按
@@ -121,7 +121,7 @@ def export_bundle(
     for index, row in enumerate(template_rows, start=1):
         keyed.append((f"tpl-{index}", row, True))
 
-    workflows: List[Dict[str, Any]] = []
+    workflows: List[Dict[str, object]] = []
     key_by_id: Dict[str, str] = {}
     for key, row, template in keyed:
         key_by_id[row.id] = key
@@ -136,7 +136,7 @@ def export_bundle(
         })
 
     exported_ids = set(key_by_id)
-    schedules: List[Dict[str, Any]] = []
+    schedules: List[Dict[str, object]] = []
     if include_schedules:
         sched_rows = list(db.execute(
             select(WorkflowSchedule).where(
@@ -155,7 +155,7 @@ def export_bundle(
                 "enabled": bool(row.enabled),
             })
 
-    webhooks: List[Dict[str, Any]] = []
+    webhooks: List[Dict[str, object]] = []
     if include_webhooks:
         hook_rows = list(db.execute(
             select(WorkflowWebhookHook).where(
@@ -184,7 +184,7 @@ def export_bundle(
 # ── 导入 ────────────────────────────────────────────────────────────────
 
 
-def _validate_bundle(bundle: Any) -> Dict[str, Any]:
+def _validate_bundle(bundle: Any) -> Dict[str, object]:
     if not isinstance(bundle, dict):
         raise PortableError("BUNDLE_INVALID", "bundle 必须是对象")
     version = bundle.get("spec_version")
@@ -260,7 +260,7 @@ def import_bundle(
     conflict_policy: str = "skip",
     user_id: Optional[str] = None,
     org_id: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """导入工作流包（写守卫；三冲突策略；调度/钩子按导入侧重建）。"""
     if conflict_policy not in _CONFLICT_POLICIES:
         raise PortableError(
@@ -270,9 +270,9 @@ def import_bundle(
         raise PortableError("PROJECT_NOT_WRITABLE", "Project not found")
     _validate_bundle(bundle)
 
-    imported: List[Dict[str, Any]] = []
+    imported: List[Dict[str, object]] = []
     id_by_key: Dict[str, str] = {}
-    fingerprint_checks: List[Dict[str, Any]] = []
+    fingerprint_checks: List[Dict[str, object]] = []
 
     for entry in bundle["workflows"]:
         key = entry["key"]
@@ -329,8 +329,8 @@ def import_bundle(
     # P1-1（review）：目标为模板哨兵行时拒绝挂调度（与直连 create_schedule
     # 的 template_requires_instantiation 守卫同口径）——否则 schedule fire
     # 通路每个到期 tick 都会对模板行发起 run，绕过 POST run 的模板门。
-    schedules_created: List[Dict[str, Any]] = []
-    schedules_skipped: List[Dict[str, Any]] = []
+    schedules_created: List[Dict[str, object]] = []
+    schedules_skipped: List[Dict[str, object]] = []
     now = _utcnow()
     # 目标行中的模板哨兵集合（P1-1：模板行不可挂调度/钩子）。
     template_ids: set = set()
@@ -389,8 +389,8 @@ def import_bundle(
     # create_hook（其自带 commit——中途提交 + 失败 rollback 会让回执与库态
     # 背离）；本段 no-commit 内联创建（凭证生成/摘要 helper 单源复用），
     # 全程与工作流/调度段共用一次 commit（见模块 docstring 事务性）。
-    hooks_created: List[Dict[str, Any]] = []
-    credentials: List[Dict[str, Any]] = []
+    hooks_created: List[Dict[str, object]] = []
+    credentials: List[Dict[str, object]] = []
     for entry in bundle.get("webhooks") or []:
         key = entry["workflow_key"]
         target_id = id_by_key.get(key)
@@ -435,7 +435,7 @@ def import_bundle(
     }
 
 
-def _fingerprint_check(key: str, entry: Dict[str, Any], graph_spec: Any) -> Dict[str, Any]:
+def _fingerprint_check(key: str, entry: Dict[str, object], graph_spec: Any) -> Dict[str, object]:
     exported = entry.get("graph_fingerprint")
     recomputed = compute_graph_fingerprint(graph_spec)
     return {

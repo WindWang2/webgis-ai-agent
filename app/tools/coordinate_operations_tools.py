@@ -66,6 +66,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
         param_descriptions={
             "source": "源锚 {kind: session_ref|fabric_parquet|project_artifact, ...}",
         },
+        capabilities=['coordinate_operations'],
     )
     async def webgis_coordop_describe_source(
         source: Annotated[
@@ -103,6 +104,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
             "选目标 CRS 前先确认其语义。"
         ),
         param_descriptions={"query": "CRS 标识（EPSG:xxxx 或名称）"},
+        capabilities=['coordinate_operations'],
     )
     async def webgis_coordop_crs_lookup(
         query: str,
@@ -138,6 +140,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
             "target_crs": "目标 CRS 标识",
             "aoi": "可选 {west,south,east,north}（度；影响候选适用性排序）",
         },
+        capabilities=['coordinate_operations'],
     )
     async def webgis_coordop_list_operations(
         source: Annotated[
@@ -181,6 +184,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
             "plan_id": "已有计划 id（更新时必填）",
             "expected_revision": "更新时的 CAS 修订号",
         },
+        capabilities=['coordinate_operations'],
     )
     async def webgis_coordop_plan_upsert(
         plan: Annotated[
@@ -239,6 +243,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
             "candidate_id": "list_operations 返回的服务器签发候选 id",
             "expected_revision": "CAS 修订号",
         },
+        capabilities=['coordinate_operations'],
     )
     async def webgis_coordop_lock(
         plan_id: str,
@@ -286,6 +291,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
             "expected_revision": "CAS 修订号",
             "sample_rows": "样本行数（≤50，默认 25）",
         },
+        capabilities=['coordinate_operations'],
     )
     async def webgis_coordop_preview(
         plan_id: str,
@@ -374,6 +380,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
             "run_id": "执行返回的 run id",
             "wait_max": "最多等待秒数（默认 0 = 立即返回）",
         },
+        capabilities=['coordinate_operations'],
     )
     async def webgis_coordop_status(
         run_id: str,
@@ -430,6 +437,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
             "cursor": "分页游标（默认 0）",
             "limit": "每页行数（≤200）",
         },
+        capabilities=['coordinate_operations'],
     )
     async def webgis_coordop_result(
         run_id: str,
@@ -461,6 +469,7 @@ def register_coordinate_operations_tools(registry: ToolRegistry) -> None:
         failure_modes=["invalid_args", "missing_data"],
         description="请求取消一个执行中的坐标操作 run（协作取消；已终态则幂等返回）。",
         param_descriptions={"run_id": "run id"},
+        capabilities=['coordinate_operations'],
     )
     async def webgis_coordop_cancel(
         run_id: str,

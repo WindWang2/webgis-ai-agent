@@ -2924,6 +2924,7 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
            output_semantic_type="geojson_fc",
            result_size_policy="ref_offload",
            unit_semantics="meters",
+           capabilities=['closest_facility'],
            failure_modes=("invalid_args", "missing_data"))
     async def nearest_facility(
         source_points: GeoJSONArg,

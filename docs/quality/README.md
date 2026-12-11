@@ -28,16 +28,26 @@
 ### 一键刷新（合并前必跑）
 
 上述生成物 + 契约快照（openapi / 字段契约 / realtime）+ api-docs + scope
-矩阵 + catalog/science 文档 + 生成物账本，全部由一条命令按依赖顺序再生成：
+矩阵（含 #1417 auth flags pytest 半面）+ catalog/science 文档 + 生成物账本
++ 门禁等价命令（Mypy allowlist 棘轮 / Lockfile 新鲜度），全部由一条命令按
+依赖顺序再生成 / 复核：
 
 ```bash
 python scripts/refresh_derived_artifacts.py          # 再生成全部过期派生文件
 python scripts/refresh_derived_artifacts.py --check  # 只检查漂移（零写入）
+python scripts/refresh_derived_artifacts.py --lock   # 只重编译 requirements.lock（CI 等价复核收尾）
 ```
 
 - OpenAPI 字节一致快照是**显式闸**：工具只检查；漂移时打印
   `API_SNAPSHOT_UPDATE=1 pytest tests/quality/test_api_compatibility.py`
   由人决定刷新。
+- Mypy allowlist 棘轮步 = production.yml 等价命令 `python -m mypy`；钉版
+  依赖清单（mypy==2.3.1 + sqlalchemy<2.1 + aiohttp/pydantic/fastapi/httpx/
+  PyJWT 钉版）见 workflow 注释，本工具不代装。
+- Lockfile 新鲜度步 = production.yml 等价命令；refresh 面显式
+  `--python-version 3.12` 且先删旧 lock（uv 对已存在目标复用旧钉版的
+  #1734 坑）。上游 PyPI 发版即红是本闸的设计语义（时间耦合），红即跑
+  `--lock` 对齐。
 - 账本（DECLARED）生成物按输入指纹只重生 stale 条目——无变化不落盘，
   避免本机运行时态（如 CAPABILITY_CATALOG 的 modelops 注册面）污染提交面。
 - `import app.main` 的步骤需要 `JWT_SECRET_KEY`（缺省按 CI contract lane）。

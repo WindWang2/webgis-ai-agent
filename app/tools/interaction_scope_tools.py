@@ -89,6 +89,7 @@ def register_interaction_scope_tools(registry: ToolRegistry) -> None:
         failure_modes=("no_selection", "no_dataset_ref", "ref_unresolvable", "layer_removed",
                        "layer_unavailable", "source_ref_mismatch",
                        "revision_drifted", "features_missing", "disabled"),
+                       capabilities=['map_selection_introspection'],
     )
     async def webgis_selection_scope(
         selection_ref: str = "current",
