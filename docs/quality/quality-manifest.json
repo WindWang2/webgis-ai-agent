@@ -6866,7 +6866,8 @@
     "tests/unit/gis/test_g02_contract_semantics.py",
     "tests/unit/lib/test_cokriging_lmc_v4.py",
     "tests/unit/lib/test_geo_analysis_p3_review_fixes.py",
-    "tests/unit/lib/test_geostat_v3.py"
+    "tests/unit/lib/test_geostat_v3.py",
+    "tests/unit/test_retrieval_eval_v6.py"
    ]
   },
   {
@@ -9388,6 +9389,7 @@
     "tests/survey_sampling/test_reference_loop.py",
     "tests/survey_sampling/test_service_journeys.py",
     "tests/survey_sampling/test_survey_perf.py",
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/survey_sampling/test_coverage_simulation.py",
     "tests/unit/survey_sampling/test_design.py",
     "tests/unit/survey_sampling/test_estimation_oracle.py",
@@ -9841,6 +9843,7 @@
    "status": "planned",
    "supports_large_data": true,
    "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/moving_object/test_tools.py"
    ]
   },
@@ -11479,7 +11482,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "72871990e01b975d31fad8325c6d721bdc2e184d5b367d6219646275acb65e4e",
+ "fingerprint": "3fb00906997ba2e4a3f460dbf7e862376ca7c8ef64cf14da5ee0c074969e49c5",
  "gate": {
   "fields": {
    "capabilities": {
@@ -12348,7 +12351,7 @@
     "tests/unit/test_workflow_run_transactions.py",
     "tests/unit/tools/test_execution_evidence_wiring.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -13243,7 +13246,7 @@
     "tests/unit/test_thematic_measurement_wiring.py",
     "tests/unit/test_tool_surface_v2.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "mention",
@@ -15463,7 +15466,8 @@
     "tests/unit/test_pi_extension_hardening.py",
     "tests/unit/test_pi_surface_metrics.py",
     "tests/unit/test_pi_tool_spec.py",
-    "tests/unit/test_session_plan.py"
+    "tests/unit/test_session_plan.py",
+    "tests/unit/test_spatial_guardrails.py"
    ],
    "tier": 2
   },
@@ -16768,7 +16772,7 @@
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_dataset_readiness_route.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -19059,7 +19063,7 @@
     "tests/unit/test_artifact_registry.py",
     "tests/unit/tools/test_execution_evidence_wiring.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "mention",
@@ -19793,7 +19797,7 @@
     "tests/unit/test_local_stats_data.py",
     "tests/unit/test_tool_catalog.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -19860,12 +19864,13 @@
     "tests/unit/test_pi_tool_spec.py",
     "tests/unit/test_reproducible_gis_runtime.py",
     "tests/unit/test_session_plan.py",
+    "tests/unit/test_spatial_guardrails.py",
     "tests/unit/test_tool_architecture_fixes.py",
     "tests/unit/test_tool_retrieval_v4.py",
     "tests/unit/test_tool_surface_v2.py",
     "tests/unit/workflow_runtime/test_p4_run_recovery.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -19893,6 +19898,7 @@
    "tests": [
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_local_stats_data.py",
+    "tests/unit/test_spatial_guardrails.py",
     "tests/unit/test_tool_architecture_fixes.py"
    ],
    "tier": 2
@@ -22198,7 +22204,7 @@
     "tests/unit/test_strict_annotation_dispatch_probes.py",
     "tests/unit/test_tool_descriptor_v3.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -22339,7 +22345,7 @@
     "tests/unit/test_spatial_analyzer_deepening.py",
     "tests/unit/tools/test_execution_evidence_wiring.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -22428,7 +22434,7 @@
     "tests/unit/tools/test_behavioral_spatial_stats.py",
     "tests/unit/workflow_runtime/test_reliability_scenarios.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "mention",
@@ -23907,6 +23913,7 @@
     "CAS"
    ],
    "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/moving_object/test_tools.py"
    ],
    "tier": 2
@@ -25471,7 +25478,9 @@
     "continuation"
    ],
    "tests": [
-    "tests/unit/test_pi_continuation_tools.py"
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/test_pi_continuation_tools.py",
+    "tests/unit/test_pi_restore_entry_points.py"
    ],
    "tier": 2
   },
@@ -26333,8 +26342,7 @@
     "创建"
    ],
    "tests": [
-    "tests/unit/design_specs/test_design_spec_tools.py",
-    "tests/unit/test_strict_tool_manifest.py"
+    "tests/unit/design_specs/test_design_spec_tools.py"
    ],
    "tier": 2
   },
@@ -30826,7 +30834,7 @@
     "tests/unit/test_pi_composition_tracker.py",
     "tests/unit/test_pi_extension_hardening.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -31004,7 +31012,7 @@
     "tests/integration/test_pi_g36_visual_context_journey.py",
     "tests/unit/test_pi_issue2212.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",

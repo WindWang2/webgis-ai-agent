@@ -163,6 +163,35 @@ class SessionRuntimeResponse(BaseModel):
     capability_epoch: Dict[str, Any] = Field(default_factory=dict)
 
 
+class PiObservabilityResponse(BaseModel):
+    """GET /sessions/{id}/pi-observability（ADR-0339 WP1，只读聚合）。
+
+    Pi 运行时状态的统一可观测面（「看得见、测得准、省得下」）：全部块为
+    既有权威的**有界投影**，非第二事实源；任何块不可用 → ``available=false
+    + reason``（typed 降级，不伪造空值）。
+
+    - ``provider_health``：路由健康表白名单投影（进程级运营元数据，与
+      runtime 端点同源同字段）；
+    - ``strict_fallback``：strict 上送回落事件计数与信号统计（strict_compat
+      进程台账）；
+    - ``provider_switch``：provider 故障切换披露（ADR-0339 WP2：会话过滤的
+      切换/回切事件 + 全局计数；decision_log 结构化事件的同源投影）；
+    - ``usage_summary``：会话用量合流摘要（含 ADR-0339 WP3 的
+      ``cache_hit_rate`` 加性视图；分母 0 = unknown，不写假值）；
+    - ``continuation_checkpoint``：续作检查点四态位置（absent/blocked/ok）。
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    session_id: str
+    provider_health: Dict[str, Any] = Field(default_factory=dict)
+    strict_fallback: Dict[str, Any] = Field(default_factory=dict)
+    provider_switch: Dict[str, Any] = Field(default_factory=dict)
+    usage_summary: Dict[str, Any] = Field(default_factory=dict)
+    cache_hit_rate: Dict[str, Any] = Field(default_factory=dict)
+    continuation_checkpoint: Dict[str, Any] = Field(default_factory=dict)
+
+
 # ── G43 上下文资料视图 ────────────────────────────────────────────────────
 
 

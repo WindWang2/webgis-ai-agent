@@ -39,7 +39,9 @@ def _build_list_available_tools_args_model(registry: ToolRegistry) -> Type[BaseM
             str,
             Field(
                 ...,
-                description=f"要查询的领域，取值之一：{' / '.join(domains)}",
+                # ADR-0339 WP4（L6）：合法取值由下方 enum 权威携带（此前描述
+                # 里逐字重复同一份 / 分隔列表，~230 chars × 每轮恒发）。
+                description="要查询的领域（合法取值见本字段的枚举表）",
                 # audit4 #983: schema 层枚举 —— 此前拼错域名静默返回 count=0
                 # 死胡同，LLM 无从纠正。
                 json_schema_extra={"enum": domains},

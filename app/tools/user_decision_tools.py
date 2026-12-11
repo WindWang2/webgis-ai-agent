@@ -63,7 +63,7 @@ def register_user_decision_tools(registry: ToolRegistry) -> None:
             "结果原样回到本任务——不要同时在文本里臆测答案。"
         ),
         args_model=UserDecisionArgs,
-        tier=1,
+        tier=2,
         domains=["mapspec", "dataset"],
         side_effect="pure",
         deterministic=False,

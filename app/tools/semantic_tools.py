@@ -632,7 +632,7 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
         # refs 是会话 ref 游标：registry 跳过透明解引用，由投影函数自行
         # 读语义 store（跨会话 ref 由投影诚实标 not_in_session）。
         field_extras={"refs": {"ref_cursor": True}},
-        tier=1, domains=["report", "statistics"],
+        tier=2, domains=["report", "statistics"],
         tags=["readiness", "preflight", "就绪", "预检", "诊断", "数据质量"],
         side_effect="pure",
         network=False,

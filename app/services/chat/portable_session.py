@@ -5,7 +5,8 @@
 - 续作 Checkpoint（ADR-0308 投影 payload，原样携带——import 后 revalidate
   按 target 世界状态裁决，漂移 → ``requires_replan``，不伪造恢复）；
 - 用量摘要（ADR-0329 台账的会话聚合子集：totals / cost / coverage）；
-- 决策日志摘要（ADR-0318 JSONL 按 session 过滤的有界尾窗，自由文本不出包）；
+- 决策日志摘要（ADR-0318 JSONL 按 session 过滤的分页全量扫描——ADR-0339
+  WP5：总数与日志一致，内容分页携带，自由文本不出包）；
 - 元数据与版本号（format / version / exported_at / bundle_fingerprint）。
 
 脱敏纪律（导出面构造即封闭 + 出包前主动净化）：
@@ -16,7 +17,7 @@
   同款词表 + ``sanitize_error_msg``）；**内网地址**：绝对路径 → ``<path>``
   （``redact_paths``）+ 私网 host/DSN → ``<intranet>``（``_INTRANET_RE``）。
 - bundle 级有界：checkpoint 受检查点构造纪律约束（goal≤480 / steps≤16 /
-  refs≤16 / receipts≤16 / jobs≤8），决策摘要尾窗 ≤16 条、自由文本零携带。
+  refs≤16 / receipts≤16 / jobs≤8），决策摘要分页全量（≤4096 条截断如实披露）、自由文本零携带。
 
 往返指纹：``bundle_fingerprint`` = checkpoint payload（去挥发键）的内容
 指纹（``content_fingerprint`` 单一来源）—— export → import → 再 export
@@ -43,7 +44,13 @@ logger = logging.getLogger(__name__)
 BUNDLE_FORMAT = "webgis.portable_session"
 BUNDLE_VERSION = 1
 
-#: 决策摘要尾窗与字段边界（有界：决策日志是运营观测，不是会话内容）。
+#: 决策摘要分页边界（ADR-0339 WP5：摘要从尾窗改为**分页全量**——扫描恒
+#: 全量（总数与日志一致），内容按页携带；页面上界如实披露 truncated，
+#: 绝不让超长日志把导出包撑爆 2 MiB import 闸）。
+DECISION_SUMMARY_PAGE_SIZE = 256
+DECISION_SUMMARY_MAX_PAGES = 16
+
+#: 既有尾窗兼容面（bundle v1 读面保留：recent = 最后 ≤16 条）。
 DECISION_SUMMARY_WINDOW = 16
 
 #: 用户标识键（导出面零携带；值出现即剔除）。
@@ -198,38 +205,61 @@ async def _usage_summary_projection(session_id: str, *, db: Any = None) -> Dict[
 
 
 def _decision_summary_projection(session_id: str) -> Dict[str, Any]:
-    """决策日志摘要：JSONL 按 session 过滤的有界尾窗（自由文本零携带）。"""
+    """决策日志摘要（ADR-0339 WP5）：JSONL 按 session 过滤的**分页全量**
+    扫描（自由文本零携带）。
+
+    - 扫描恒全量（流式逐行，不整读进内存）→ ``total_decisions`` 与决策
+      日志条数一致（导出包摘要 = 日志事实，不再只是尾窗）；
+    - 内容分页携带（``page_size``×``page_count``），超长日志在
+      ``DECISION_SUMMARY_MAX_PAGES`` 处截断并 ``truncated=true`` 如实披露；
+    - ``recent``（最后 ≤16 条）保留 —— bundle v1 读面兼容（只增不改）。
+    """
     from app.services.chat.decision_log import _LOG_PATH
 
-    try:
-        raw = _LOG_PATH.read_text(encoding="utf-8") if _LOG_PATH.exists() else ""
-    except (OSError, ValueError):
-        # OSError=IO 失败；ValueError（含 UnicodeDecodeError 子类）=非 UTF-8
-        # 行——摘要缺席如实降级，绝不让 export 500。
-        raw = ""
     matched: list[Dict[str, Any]] = []
-    for line in raw.splitlines():
-        if not line.strip():
-            continue
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(record, dict) or record.get("session_id") != session_id:
-            continue
-        matched.append({
-            "ts": str(record.get("ts") or ""),
-            "round": record.get("round"),
-            "tool_chosen": str(record.get("tool_chosen") or "")[:96],
-            "result_quality": str(record.get("result_quality") or "")[:24],
-            "failure_class": str(record.get("failure_class") or "")[:48] or None,
-            "subset_size": record.get("subset_size"),
-            "total_tools": record.get("total_tools"),
-        })
+    try:
+        if _LOG_PATH.exists():
+            with _LOG_PATH.open("r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if not line.strip():
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(record, dict) \
+                            or record.get("session_id") != session_id:
+                        continue
+                    matched.append({
+                        "ts": str(record.get("ts") or ""),
+                        "round": record.get("round"),
+                        "tool_chosen": str(record.get("tool_chosen") or "")[:96],
+                        "result_quality": str(
+                            record.get("result_quality") or "")[:24],
+                        "failure_class": str(
+                            record.get("failure_class") or "")[:48] or None,
+                        "subset_size": record.get("subset_size"),
+                        "total_tools": record.get("total_tools"),
+                    })
+    except OSError:
+        # IO 失败（读中断/权限）——摘要缺席如实降级，绝不让 export 500。
+        matched = []
     total = len(matched)
-    tail = matched[-DECISION_SUMMARY_WINDOW:]
-    return {"available": True, "total_decisions": total,
-            "recent": sanitize_bundle_node(tail)}
+    page_size = DECISION_SUMMARY_PAGE_SIZE
+    max_entries = page_size * DECISION_SUMMARY_MAX_PAGES
+    carried = matched[:max_entries]
+    page_count = (len(carried) + page_size - 1) // page_size
+    summary: Dict[str, Any] = {
+        "available": True,
+        "total_decisions": total,
+        "page_size": page_size,
+        "page_count": page_count,
+        "truncated": total > len(carried),
+        "decisions": sanitize_bundle_node(carried),
+    }
+    # bundle v1 兼容面：recent = 最后 ≤16 条（语义不变，只是不再是唯一内容）。
+    summary["recent"] = summary["decisions"][-DECISION_SUMMARY_WINDOW:]
+    return summary
 
 
 # ── 导入 ────────────────────────────────────────────────────────────────────

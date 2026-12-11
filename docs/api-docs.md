@@ -847,7 +847,10 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/chat/sessions/{session_id}/model` | Get Session Model | SessionModelViewResponse |
 | `PUT` | `/api/v1/chat/sessions/{session_id}/model` | Put Session Model | SessionModelPutResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/usage` | Get Session Usage | SessionUsageResponse |
+| `GET` | `/api/v1/chat/sessions/{session_id}/export` | Export Session Endpoint | PortableSessionExportResponse |
+| `POST` | `/api/v1/chat/sessions/import` | Import Session Endpoint | PortableSessionImportResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/runtime` | Get Session Runtime | SessionRuntimeResponse |
+| `GET` | `/api/v1/chat/sessions/{session_id}/pi-observability` | Get Session Pi Observability | PiObservabilityResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/context-sources` | Get Context Sources | ContextSourcesResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/context-policy` | Get Context Policy | ContextPolicyResponse |
 | `PUT` | `/api/v1/chat/sessions/{session_id}/context-policy` | Put Context Policy | ContextPolicyResponse |
@@ -1056,6 +1059,13 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/atlas/jobs/{job_id}/index-map` | Export Atlas Index Map | AtlasIndexMapResponse |
 | `POST` | `/api/v1/atlas/jobs/preflight` | Preflight Atlas Export Job | AtlasPreflightResponse |
 | `GET` | `/api/v1/atlas/jobs/{job_id}` | Get Atlas Export Job | AtlasJobDetailResponse |
+| `GET` | `/api/v1/atlas/jobs/{job_id}/plan-diff` | Diff Atlas Job Plans | AtlasPlanDiffResponse |
+| `POST` | `/api/v1/atlas/jobs/{job_id}/qa-report` | Export Atlas Qa Report | AtlasQaReportExportResponse |
+| `POST` | `/api/v1/atlas/templates` | Create Atlas Template | AtlasTemplateMutationResponse |
+| `GET` | `/api/v1/atlas/templates` | List Atlas Templates | AtlasTemplateListResponse |
+| `GET` | `/api/v1/atlas/templates/{template_id}` | Get Atlas Template | AtlasTemplateMutationResponse |
+| `DELETE` | `/api/v1/atlas/templates/{template_id}` | Delete Atlas Template | AtlasTemplateMutationResponse |
+| `POST` | `/api/v1/atlas/templates/{template_id}/apply` | Apply Atlas Template | AtlasTemplateApplyResponse |
 
 ### 批量生产
 
@@ -1553,6 +1563,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/resume` | Resume Schedule | ScheduleMutationResponse |
 | `POST` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/run-now` | Run Schedule Now | ScheduleMutationResponse |
 | `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/runs` | List Schedule Runs | ScheduleRunListResponse |
+| `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/schedules/{schedule_id}/preview` | Preview Schedule | SchedulePreviewResponse |
 | `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/metrics` | Get Workflow Run Metrics | WorkflowRunMetricsResponse |
 
 ### Workflow Webhooks
@@ -1564,6 +1575,13 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id}/rotate` | Rotate Workflow Hook | HookRotateResponse |
 | `DELETE` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id}` | Delete Workflow Hook | HookActionResponse |
 | `POST` | `/api/v1/hooks/workflows/{token}` | Trigger Workflow Webhook | WebhookTriggerResponse |
+
+### Workflow Portable
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `GET` | `/api/v1/projects/{project_id}/workflows/export` | Export Workflows Bundle | WorkflowExportResponse |
+| `POST` | `/api/v1/projects/{project_id}/workflows/import` | Import Workflows Bundle | WorkflowImportResponse |
 
 ### Workflow Run Recovery
 
@@ -1884,6 +1902,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：932（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：945（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

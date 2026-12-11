@@ -343,6 +343,8 @@ def register_cartography_tools(registry: ToolRegistry):
             return {"error": str(e)}
 
     @tool(registry, name="create_thematic_map",
+           tier=2,
+           domains=["cartography", "mapspec"],
     capabilities=['thematic_cartography'],
            description="根据指定字段制作分层设色专题图 (Choropleth Map)，自动计算颜色级别。",
            args_model=ThematicMapArgs,

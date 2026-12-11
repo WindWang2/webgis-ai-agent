@@ -1,0 +1,331 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { apiFetch } from '@/lib/api/transport';
+import { useT } from '@/lib/i18n/useT';
+
+/**
+ * ADR-0339 WP1 —— Pi 运行时可观测面板（「看得见、测得准、省得下」）。
+ *
+ * 数据面：`GET /chat/sessions/{id}/pi-observability`（只读聚合，端点全部
+ * 块为既有权威的有界投影）：provider 健康表、strict 回落计数、provider
+ * 故障切换披露（ADR-0339 WP2：provider_switched 事件同源投影）、用量与
+ * prompt cache 命中率（ADR-0339 WP3 加性视图）、续作检查点状态。
+ *
+ * 呈现约定（与后端口径一致）：
+ * - 原生 SVG 条形与状态徽标（无图标库依赖），条形/徽标均带 aria 语义；
+ * - 键盘可达：折叠开关是真实 <button>（aria-expanded/aria-controls），
+ *   刷新按钮真实 <button>（aria-label）；
+ * - 诚实缺席：拉取失败 / 无 sessionId → 整卡隐藏；cache 分母 0（unknown）、
+ *   检查点缺席、块不可用 → 明示 unknown/unavailable，不编造数字。
+ */
+
+export interface ProviderHealthEntry {
+  available?: boolean;
+  cooldown_remaining_s?: number;
+  consecutive_failures?: number;
+  last_failure_kind?: string | null;
+  rate_limited_recently?: boolean;
+  capability_mismatch?: boolean;
+  total_success?: number;
+  total_failure?: number;
+}
+
+export interface ProviderSwitchEvent {
+  seq?: number;
+  role?: string;
+  from_model?: string;
+  to_model?: string;
+  direction?: string;
+  trigger?: string;
+}
+
+export interface PiObservabilityView {
+  session_id?: string;
+  provider_health?: Record<string, ProviderHealthEntry>;
+  strict_fallback?: {
+    available?: boolean;
+    fallbacks_observed?: number;
+    reason?: string;
+  };
+  provider_switch?: {
+    available?: boolean;
+    session_count?: number;
+    total?: number;
+    session_events?: ProviderSwitchEvent[];
+    reason?: string;
+  };
+  usage_summary?: {
+    available?: boolean;
+    totals?: Record<string, number>;
+    cost_total_micro_usd?: number | null;
+    cost_source?: string;
+    turns_recorded?: number;
+    reason?: string;
+  };
+  cache_hit_rate?: {
+    rate?: number | null;
+    state?: string;
+    cache_read?: number;
+    input?: number;
+  };
+  continuation_checkpoint?: {
+    available?: boolean;
+    status?: string;
+    reason_code?: string;
+  };
+}
+
+interface Props {
+  sessionId?: string | null;
+  /** SEC-08：匿名会话经 X-Session-Token 回传所有权 token。 */
+  ownerToken?: string | null;
+}
+
+function fetchPiObservability(
+  sessionId: string,
+  ownerToken: string | null | undefined,
+): Promise<PiObservabilityView | null> {
+  return apiFetch<PiObservabilityView>(
+    `/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/pi-observability`,
+    { ownerToken },
+  ).then((data) => data ?? null);
+}
+
+/** 状态徽标：原生 SVG 圆点（ok=绿 / 降级=琥珀 / 不可用=灰）。 */
+function StatusDot({ tone, label }: { tone: 'ok' | 'warn' | 'muted'; label: string }) {
+  const fill = tone === 'ok' ? 'fill-emerald-500' : tone === 'warn' ? 'fill-amber-500' : 'fill-zinc-400';
+  return (
+    <svg
+      viewBox="0 0 8 8"
+      className={`h-2 w-2 shrink-0 ${fill}`}
+      role="img"
+      aria-label={label}
+    >
+      <circle cx="4" cy="4" r="4" />
+    </svg>
+  );
+}
+
+/** 命中率条形：原生 SVG（0-100 viewBox），unknown 态不画填充条。 */
+function CacheBar({ rate, label }: { rate: number | null; label: string }) {
+  const pct = rate !== null && rate !== undefined ? Math.round(rate * 100) : null;
+  return (
+    <svg
+      viewBox="0 0 100 8"
+      preserveAspectRatio="none"
+      className="h-2 w-full rounded-sm bg-edge-subtle"
+      role="img"
+      aria-label={label}
+      data-testid="pi-observability-cache-bar"
+    >
+      {pct !== null && (
+        <rect x="0" y="0" width={pct} height="8" className="fill-sky-500" />
+      )}
+    </svg>
+  );
+}
+
+export function PiObservabilityPanel({ sessionId, ownerToken }: Props) {
+  const t = useT();
+  const [view, setView] = useState<PiObservabilityView | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(
+    async (target: string) => {
+      setRefreshing(true);
+      try {
+        const data = await fetchPiObservability(target, ownerToken);
+        if (data && data.session_id === target) setView(data);
+      } catch {
+        // 降级：保留既有视图，不弹错误阻断聊天面。
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [ownerToken],
+  );
+
+  useEffect(() => {
+    if (!sessionId) {
+      setView(null);
+      return;
+    }
+    let cancelled = false;
+    // 会话切换先清空：陈旧会话的运行态绝不涂到新会话的面板上。
+    setView(null);
+    setExpanded(false);
+    fetchPiObservability(sessionId, ownerToken)
+      .then((data) => {
+        if (!cancelled && data && data.session_id === sessionId) setView(data);
+      })
+      .catch(() => {
+        if (!cancelled) setView(null); // 降级：隐藏而非报错
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, ownerToken]);
+
+  // 诚实缺席：无会话 / 拉取失败 / 响应无会话标识 → 整卡隐藏。
+  if (!sessionId || !view || !view.session_id) return null;
+
+  const cache = view.cache_hit_rate ?? {};
+  const cacheKnown = cache.state === 'measured' && typeof cache.rate === 'number';
+  const cachePct = cacheKnown ? Math.round((cache.rate as number) * 100) : null;
+  const switches = view.provider_switch ?? {};
+  const strict = view.strict_fallback ?? {};
+  const checkpoint = view.continuation_checkpoint ?? {};
+  const healthEntries = Object.entries(view.provider_health ?? {});
+  const cooling = healthEntries.filter(
+    ([, h]) => (h.cooldown_remaining_s ?? 0) > 0,
+  ).length;
+  const mismatched = healthEntries.filter(([, h]) => h.capability_mismatch).length;
+
+  const title = t('chat.piObservability.title', {
+    cache: cacheKnown ? `${cachePct}%` : t('chat.piObservability.unknown'),
+    switches: String(switches.session_count ?? 0),
+  });
+
+  return (
+    <div
+      data-testid="pi-observability-panel"
+      className="mx-panel mt-2 rounded-md border border-edge-subtle bg-surface-raised px-2.5 py-1.5"
+    >
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+        <StatusDot
+          tone={cooling > 0 || mismatched > 0 ? 'warn' : 'ok'}
+          label={t('chat.piObservability.healthAria', {
+            cooling: cooling + mismatched,
+          })}
+        />
+        <button
+          type="button"
+          className="flex items-center gap-1 text-meta text-ink-muted underline-offset-2 hover:underline"
+          aria-expanded={expanded}
+          aria-controls="pi-observability-detail"
+          onClick={() => setExpanded((v) => !v)}
+          data-testid="pi-observability-toggle"
+        >
+          {title}
+        </button>
+        <span className="text-meta text-ink-muted" role="status">
+          {t('chat.piObservability.strictFallback', {
+            n: strict.fallbacks_observed ?? 0,
+          })}
+        </span>
+        <button
+          type="button"
+          className="ml-auto flex items-center gap-1 text-meta text-ink-muted underline-offset-2 hover:underline disabled:opacity-50"
+          onClick={() => load(sessionId)}
+          disabled={refreshing}
+          aria-label={t('chat.piObservability.refreshAria')}
+          data-testid="pi-observability-refresh"
+        >
+          <svg
+            viewBox="0 0 12 12"
+            className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`}
+            aria-hidden
+          >
+            <path
+              d="M10 6a4 4 0 1 1-1.2-2.8M10 1v2.5H7.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          {refreshing
+            ? t('chat.piObservability.refreshing')
+            : t('chat.piObservability.refresh')}
+        </button>
+      </div>
+
+      {expanded && (
+        <div
+          id="pi-observability-detail"
+          className="mt-1.5 space-y-1"
+          aria-label={t('chat.piObservability.detailAria')}
+          data-testid="pi-observability-detail"
+        >
+          <div>
+            <p className="text-meta text-ink-muted">
+              {cacheKnown
+                ? t('chat.piObservability.cacheLabel', {
+                    percent: cachePct ?? 0,
+                    read: cache.cache_read ?? 0,
+                    denom: (cache.input ?? 0) + (cache.cache_read ?? 0),
+                  })
+                : t('chat.piObservability.cacheLabelUnknown')}
+            </p>
+            <CacheBar
+              rate={cacheKnown ? (cache.rate as number) : null}
+              label={
+                cacheKnown
+                  ? t('chat.piObservability.cacheLabel', {
+                      percent: cachePct ?? 0,
+                      read: cache.cache_read ?? 0,
+                      denom: (cache.input ?? 0) + (cache.cache_read ?? 0),
+                    })
+                  : t('chat.piObservability.cacheLabelUnknown')
+              }
+            />
+          </div>
+          <p className="text-meta text-ink-muted" role="status">
+            {t('chat.piObservability.providerSwitch', {
+              n: switches.session_count ?? 0,
+              total: switches.total ?? 0,
+            })}
+          </p>
+          {healthEntries.length > 0 && (
+            <ul
+              className="list-none space-y-0.5"
+              aria-label={t('chat.piObservability.healthListAria')}
+            >
+              {healthEntries.slice(0, 4).map(([key, h]) => {
+                const isCooling = (h.cooldown_remaining_s ?? 0) > 0;
+                const tone = h.capability_mismatch || isCooling ? 'warn' : h.available === false ? 'muted' : 'ok';
+                const stateText = h.capability_mismatch
+                  ? t('chat.piObservability.providerMismatch')
+                  : isCooling
+                    ? t('chat.piObservability.providerCooldown', {
+                        seconds: h.cooldown_remaining_s ?? 0,
+                      })
+                    : t('chat.piObservability.providerOk');
+                return (
+                  <li
+                    key={key}
+                    className="flex items-center gap-1 text-meta text-ink-muted"
+                  >
+                    <StatusDot tone={tone} label={stateText} />
+                    <span>
+                      {key} — {stateText}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="text-meta text-ink-muted">
+            {checkpoint.status === 'ok'
+              ? t('chat.piObservability.checkpointOk')
+              : checkpoint.status === 'absent'
+                ? t('chat.piObservability.checkpointAbsent')
+                : t('chat.piObservability.checkpointBlocked', {
+                    reason: checkpoint.reason_code ?? checkpoint.status ?? 'unknown',
+                  })}
+          </p>
+          {view.usage_summary?.available && (
+            <p className="text-meta text-ink-muted">
+              {t('chat.piObservability.turns', {
+                n: view.usage_summary.turns_recorded ?? 0,
+              })}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

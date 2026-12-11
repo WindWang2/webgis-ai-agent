@@ -554,6 +554,27 @@
     "restoreAbsent": "The source session has no continuation checkpoint",
     "restoreBlocked": "Restore unavailable: {reason}"
   },
+  "piObservability": {
+    "title": "Pi runtime · cache {cache} · switches {switches}",
+    "unknown": "unknown",
+    "strictFallback": "Strict fallbacks: {n}",
+    "providerSwitch": "Provider switches (this session): {n} · total {total}",
+    "cacheLabel": "Prompt cache hit rate: {percent}% ({read} of {denom} tokens)",
+    "cacheLabelUnknown": "Prompt cache hit rate: unknown (no prompt tokens recorded)",
+    "providerOk": "healthy",
+    "providerCooldown": "cooling down {seconds}s",
+    "providerMismatch": "capability mismatch",
+    "healthAria": "Provider health: {cooling} degraded lane(s)",
+    "healthListAria": "Provider health table",
+    "checkpointOk": "Continuation checkpoint ready",
+    "checkpointAbsent": "No continuation checkpoint",
+    "checkpointBlocked": "Checkpoint unavailable: {reason}",
+    "turns": "Turns recorded: {n}",
+    "refresh": "Refresh",
+    "refreshing": "Refreshing…",
+    "refreshAria": "Refresh Pi runtime observability",
+    "detailAria": "Pi runtime observability details"
+  },
   "sources": {
     "label": "Session materials",
     "explicitBadge": "customized",
