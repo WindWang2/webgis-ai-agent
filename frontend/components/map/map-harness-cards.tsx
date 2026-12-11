@@ -422,7 +422,7 @@ export function MapHarnessCards(props: {
   return (
     <div
       data-testid="map-harness-cards"
-      className="pointer-events-none absolute bottom-24 left-3 z-40 flex flex-col gap-2"
+      className="pointer-events-none absolute bottom-8 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2"
     >
       {confirmStatus?.pending ? (
         <DisplayConfirmationCard

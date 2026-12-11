@@ -102,19 +102,21 @@ def register_local_stats_tools(registry: ToolRegistry):
             "本地统计年鉴查询：中国县域统计年鉴（乡镇卷 2014-2025，乡镇级指标）"
             "与县域面板（2000-2024，75+ 县级指标，含 GDP/人口/财政/教育/医疗）。"
             "✅ 用于：『郫都区唐昌镇户籍人口』『金堂县各乡镇 2023 年工业企业』"
-            "『雷波县历年 GDP』等中国县域/乡镇社会经济数据——离线秒级，"
-            "优先于任何在线检索。"
+            "『浙江省各区县 2023 年 GDP（dataset='county_panel', province='浙江省', year=2023）』"
+            "『苏州市各乡镇 2025 年统计（dataset='township', city='苏州市', year=2025）』"
+            "等中国县域/乡镇社会经济数据——离线秒级，支持按省/市/区县/乡镇名或 6 位 adcode 查询，优先于任何在线检索。"
             "\n❌ 不要用于：境外数据、非统计属性（那用 get_local_admin_boundary）。"
-            "返回行自带 district_adcode（已与行政区连接）与 indicators 指标字典。"
+            "返回行自带 district_adcode/adcode（已与行政区连接）与 indicators 指标字典。"
         ),
         param_descriptions={
             "dataset": "'township'（乡镇卷，乡镇粒度）或 'county_panel'（县域面板，县级时间序列）",
-            "name": "乡镇名/全名（如 '唐昌镇'、'郫都区唐昌镇'）或区县名（如 '金堂县'），包含匹配",
-            "adcode": "六位区县行政编码精确下钻（如 '510124'=郫都区），与 name 二选一或并用",
+            "name": "乡镇名/全名（如 '唐昌镇'）、区县名（如 '金堂县'）或地级市名（如 '苏州市'），包含匹配",
+            "adcode": "六位行政编码下钻（如 '510124'=郫都区、'330000'=浙江省全县、'320500'=苏州市下辖全部），与 name/province/city 任选其一",
             "year": "township: 出版年份（数据年≈前一年）；county_panel: 起始年",
             "year_to": "county_panel 截止年（默认同 year，单年）；township 忽略",
-            "province": "省份名过滤（同名区县多省时消歧），如 '四川省'",
-            "indicators": "county_panel 可选：只返回这些指标（逗号分隔，如 '地区生产总值(万元),户籍人口数(万人)'）",
+            "province": "省份名过滤（支持单独传 province='浙江省' 批量查询全省区县/乡镇），如 '浙江省'、'四川省'",
+            "city": "地级市名过滤（支持单独传 city='苏州市' 批量查询全市下辖区县/乡镇）",
+            "indicators": "可选指标过滤（逗号分隔，支持精确名或关键字模糊匹配，如 '地区生产总值' 或 '规模以上工业企业'）",
             "limit": "返回上限（默认 200，最大 2000）",
         },
         execution_policy=ToolExecutionPolicy.THREAD,
@@ -137,6 +139,7 @@ def register_local_stats_tools(registry: ToolRegistry):
         year: Union[int, str] = 0,
         year_to: Union[int, str] = 0,
         province: str = "",
+        city: str = "",
         indicators: str = "",
         limit: Union[int, str] = 200,
     ) -> dict:
@@ -150,18 +153,22 @@ def register_local_stats_tools(registry: ToolRegistry):
         limit_i = _to_int(limit, 200)
         if dataset == "county_panel":
             return query_county_panel(
-                name=name or None,
-                adcode=adcode_s or None,
+                name=name or "",
+                adcode=adcode_s or "",
+                province=province or "",
+                city=city or "",
                 year_from=year_i or None,
                 year_to=(year_to_i or year_i) or None,
                 indicators=ind_list,
                 limit=limit_i,
             )
         return query_township(
-            name or None,
+            name or "",
             pub_year=year_i or None,
-            province=province,
+            province=province or "",
+            city=city or "",
             district_adcode=adcode_s,
+            indicators=ind_list,
             limit=limit_i,
         )
 

@@ -578,3 +578,12 @@ def test_t10_low_confidence_threshold_disables_soft_flip(monkeypatch):
     assert verdict.passed
     assert not verdict.mutated, "阈值提高到软信号之上时不应自动翻转"
     assert any(i.code == "SUSPICIOUS_LATLON_ORDER" for i in verdict.issues)
+
+
+def test_t11_empty_optional_adcode_is_not_flagged_as_fabricated():
+    """可选的空字符串 adcode='' 是缺省占位，不得触发 FABRICATED_ADMIN_CODE。"""
+    gw = SpatialGuardrails()
+    for tool_name in ("query_local_yearbook", "get_local_admin_boundary", "query_local_poi"):
+        verdict = gw.check_tool_args(tool_name, {"name": "苏州市", "adcode": ""})
+        assert verdict.passed, f"{tool_name} empty adcode unexpectedly blocked: {verdict.issues}"
+        assert not any(i.code == "CODE_FABRICATED_ADMIN_CODE" or i.code == "FABRICATED_ADMIN_CODE" for i in verdict.issues)

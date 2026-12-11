@@ -408,15 +408,21 @@ def match_scope(
         if city not in CITY_FAST_PATH and city.rstrip("市") not in CITY_FAST_PATH:
             _validate_with_service(city)  # 词表外 → 服务校验（P2）
         return ScopeResult(name=city, level="city"), trace
-    # 3) 省份（后缀 + 快路径）
+    # 3) 省份（快路径优先，防止 "2023年浙江省" 被通用正则截取为 "年浙江省"；后缀正则兜底）
+    prov_hit = ""
+    for province in PROVINCE_FAST_PATH:
+        if province in query and len(province) > len(prov_hit):
+            prov_hit = province
+    if prov_hit:
+        resolved = f"{prov_hit}省" if f"{prov_hit}省" in query else prov_hit
+        trace["source"] = "fast_path_province"
+        return ScopeResult(name=resolved, level="province"), trace
     m = _PROVINCE_SUFFIX_RE.search(query)
     if m:
-        trace["source"] = "regex_province_suffix"
-        return ScopeResult(name=m.group(1), level="province"), trace
-    for province in PROVINCE_FAST_PATH:
-        if province in query:
-            trace["source"] = "fast_path_province"
-            return ScopeResult(name=province, level="province"), trace
+        cleaned_prov = re.sub(r"^(?:年|的|在|从|于|对|查|看|析)+", "", m.group(1))
+        if len(cleaned_prov) >= 3:
+            trace["source"] = "regex_province_suffix"
+            return ScopeResult(name=cleaned_prov, level="province"), trace
     # 4) 区县（legacy 守卫保留：分组词/疑问词排除）
     m = _DISTRICT_RE.search(query)
     if m:
@@ -574,7 +580,8 @@ def _build_rules() -> List[TaskRule]:
         r"route\s+planning|directions?\s+between)")
     add("administrative_statistic", "administrative_statistic", SPEC_SPECIFIC,
         r"(各|每个|按?分?)(?:个)?(?:区|县|市|街道|乡镇|镇|村|州|省)[^，。?？]*"
-        r"(数量|多少|几|统计|计数|汇总|排名|最多|最少)|"
+        r"(数量|多少|几|统计|计数|汇总|排名|最多|最少|地区生产总值|生产总值|gdp|人均可支配收入|总产值|工业企业|经济指标|统计年鉴)|"
+        r"(各|每个|按)(?:个)?(?:区县|区|县|市|街道|乡镇|镇|村|州|省)[^，。?？]{0,36}(?:分级设色|分层设色|自然断点)|"
         r"(数量|统计|汇总)按?(?:行政)?(?:区|县|市|街道|划分)|"
         r"(?:number|count|total)\s+of\s+[^，。?？]{1,40}?\s+"
         r"(?:by|per|in)\s+(?:each\s+)?(?:district|county|borough|ward)|"
@@ -781,6 +788,14 @@ class TaskDecision:
     # (rule_id, task, specificity, span_len)
 
 
+_VECTOR_NETWORK_RE = re.compile(
+    r"(osm|矢量|铁路|路网|公路|道路|轨道交通|地铁线路)", re.I
+)
+_HYDRO_DEM_RE = re.compile(
+    r"(dem|高程|流域|汇水|水文|淹没|洪水|内涝|分水岭|汇流|坡度)", re.I
+)
+
+
 def decide_task(query: str) -> TaskDecision:
     """特异性分级裁决：全部规则参与，取 (specificity, span, -order) 最大。
 
@@ -790,7 +805,12 @@ def decide_task(query: str) -> TaskDecision:
     """
     decision = TaskDecision()
     best: Optional[Tuple[int, int, int, str, str]] = None
+    is_vector_network = bool(_VECTOR_NETWORK_RE.search(query)) and not bool(
+        _HYDRO_DEM_RE.search(query)
+    )
     for rule in TASK_RULES:
+        if rule.task == "watershed_analysis" and is_vector_network:
+            continue
         m = rule.pattern.search(query)
         if not m:
             continue

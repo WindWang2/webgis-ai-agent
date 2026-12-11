@@ -348,6 +348,8 @@ class SpatialGuardrails:
         if isinstance(raw, bool) or not isinstance(raw, (str, int)):
             return
         code = str(raw).strip()
+        if not code:
+            return
         if len(code) == 12 and code.isdigit():
             code = code[:6]
         report = verify_code(code)
