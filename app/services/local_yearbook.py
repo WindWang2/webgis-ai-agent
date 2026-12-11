@@ -605,32 +605,74 @@ def _literal_like(value: str) -> str:
     return str(value).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _indicator_filter(
+    full: Dict[str, Any], indicators: Optional[List[str]]
+) -> Dict[str, Any]:
+    """Filter indicator dict by exact key or case-insensitive substring."""
+    if not indicators:
+        return full
+    lowered = [ind.strip().lower() for ind in indicators if ind and ind.strip()]
+    if not lowered:
+        return full
+    return {
+        k: v
+        for k, v in full.items()
+        if k in indicators or any(ind in k.lower() for ind in lowered)
+    }
+
+
+def _append_adcode_clause(
+    sql: str, args: List[Any], col: str, code_raw: str
+) -> str:
+    """Support 6-digit exact district match as well as province/city prefix codes."""
+    code = str(code_raw).strip()
+    if len(code) == 6 and code.isdigit():
+        if code.endswith("0000"):
+            args.append(f"{code[:2]}%")
+            return sql + f" AND {col} LIKE ?"
+        if code.endswith("00"):
+            args.append(f"{code[:4]}%")
+            return sql + f" AND {col} LIKE ?"
+        args.append(code)
+        return sql + f" AND {col} = ?"
+    args.append(code.zfill(6) if code.isdigit() else code)
+    return sql + f" AND {col} = ?"
+
+
 def query_township(
     name: str = "",
     *,
     pub_year: Optional[int] = None,
     province: str = "",
+    city: str = "",
     district_adcode: str = "",
+    indicators: Optional[List[str]] = None,
     limit: int = 200,
 ) -> Dict[str, Any]:
-    """乡镇卷查询：名称包含匹配（乡镇名或全名），或按区县 adcode 下钻全部乡镇。"""
+    """乡镇卷查询：支持按乡镇/区县/地级市名、省份或行政编码查询。"""
     if not yearbook_available():
         return {"error": "年鉴库未生成（python manage.py yearbook-ingest）"}
-    if not name and not district_adcode:
-        return {"error": "name 与 district_adcode 至少提供一个"}
+    if not name and not district_adcode and not province and not city:
+        return {"error": "name、district_adcode、province、city 至少提供一个"}
     conn = _ro_conn()
     try:
         sql = "SELECT * FROM township_yearbook WHERE 1=1"
         args: List[Any] = []
         if name:
-            sql += " AND (full_name LIKE ? ESCAPE '\\' OR township LIKE ? ESCAPE '\\' )"
-            args += [f"%{_literal_like(name)}%", f"%{_literal_like(name)}%"]
+            like = f"%{_literal_like(name)}%"
+            sql += (
+                " AND (full_name LIKE ? ESCAPE '\\' OR township LIKE ? ESCAPE '\\'"
+                " OR district LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\')"
+            )
+            args += [like, like, like, like]
         if district_adcode:
-            sql += " AND district_adcode = ?"
-            args.append(str(district_adcode).zfill(6))
+            sql = _append_adcode_clause(sql, args, "district_adcode", district_adcode)
         if province:
             sql += " AND province LIKE ? ESCAPE '\\'"
             args.append(f"%{_literal_like(province)}%")
+        if city:
+            sql += " AND city LIKE ? ESCAPE '\\'"
+            args.append(f"%{_literal_like(city)}%")
         if pub_year:
             sql += " AND pub_year = ?"
             args.append(int(pub_year))
@@ -639,14 +681,15 @@ def query_township(
         args.append(limit)
         rows = _rows(conn, sql, tuple(args))
         for r in rows:
-            r["indicators"] = json.loads(r["indicators"])
+            full = json.loads(r["indicators"])
+            r["indicators"] = _indicator_filter(full, indicators)
         return {
             "dataset": "township",
             "count": len(rows),
             "rows": rows,
             **({
                 "truncated": True,
-                "note": "结果截断，可加 pub_year/province/adcode 收窄。",
+                "note": "结果截断，可加 pub_year/province/city/adcode 收窄。",
             } if len(rows) >= limit else {}),
         }
     finally:
@@ -657,26 +700,37 @@ def query_county_panel(
     name: str = "",
     *,
     adcode: str = "",
+    province: str = "",
+    city: str = "",
     year_from: Optional[int] = None,
     year_to: Optional[int] = None,
     indicators: Optional[List[str]] = None,
     limit: int = 100,
 ) -> Dict[str, Any]:
-    """县域面板查询（2000-2024）：按区县名或 adcode 取时间序列。"""
+    """县域面板查询（2000-2024）：支持按区县名、省份、地级市或 adcode（含省/市前缀）查询。"""
     if not yearbook_available():
         return {"error": "年鉴库未生成（python manage.py yearbook-ingest）"}
-    if not name and not adcode:
-        return {"error": "name 与 adcode 至少提供一个"}
+    if not name and not adcode and not province and not city:
+        return {"error": "name、adcode、province、city 至少提供一个"}
     conn = _ro_conn()
     try:
         sql = "SELECT * FROM county_panel WHERE 1=1"
         args: List[Any] = []
         if adcode:
-            sql += " AND adcode = ?"
-            args.append(str(adcode).zfill(6))
-        else:
-            sql += " AND county LIKE ? ESCAPE '\\'"
-            args.append(f"%{_literal_like(name)}%")
+            sql = _append_adcode_clause(sql, args, "adcode", adcode)
+        if name:
+            like = f"%{_literal_like(name)}%"
+            sql += (
+                " AND (county LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\'"
+                " OR province LIKE ? ESCAPE '\\')"
+            )
+            args += [like, like, like]
+        if province:
+            sql += " AND province LIKE ? ESCAPE '\\'"
+            args.append(f"%{_literal_like(province)}%")
+        if city:
+            sql += " AND city LIKE ? ESCAPE '\\'"
+            args.append(f"%{_literal_like(city)}%")
         if year_from:
             sql += " AND year >= ?"
             args.append(int(year_from))
@@ -689,10 +743,7 @@ def query_county_panel(
         rows = _rows(conn, sql, tuple(args))
         for r in rows:
             full = json.loads(r["indicators"])
-            r["indicators"] = (
-                {k: v for k, v in full.items() if k in indicators}
-                if indicators else full
-            )
+            r["indicators"] = _indicator_filter(full, indicators)
         return {
             "dataset": "county_panel",
             "count": len(rows),

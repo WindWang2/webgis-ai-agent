@@ -238,6 +238,22 @@ async def test_county_panel_roundtrip(stats_env):
     assert ts["rows"][1]["indicators"]["地区生产总值(万元)"] == 5400000
     assert "户籍人口数(万人)" not in ts["rows"][0]["indicators"]  # indicators 裁剪
 
+    # 省/市级批量检索 + 指标模糊匹配 + 6 位前缀编码下钻
+    by_prov = query_county_panel(
+        province="四川省", year_from=2023, year_to=2023, indicators=["地区生产总值"]
+    )
+    assert by_prov["count"] == 1
+    assert by_prov["rows"][0]["county"] == "金堂县"
+    assert by_prov["rows"][0]["indicators"] == {"地区生产总值(万元)": 5400000}
+
+    from app.services.local_yearbook import query_township
+    by_city = query_township(name="成都市", pub_year=2024, indicators=["工业企业"])
+    assert by_city["count"] == 3
+    assert all("工业企业个数(个)" in r["indicators"] for r in by_city["rows"])
+    assert any("规模以上工业企业个数(个)" in r["indicators"] for r in by_city["rows"])
+    by_city_prefix = query_township(district_adcode="510100", pub_year=2024)
+    assert by_city_prefix["count"] == 3
+
 
 @pytest.mark.asyncio
 async def test_yearbook_catalog(stats_env):

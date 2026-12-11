@@ -304,3 +304,24 @@ class TestIssue785SubjectHeadNoun:
     def test_single_subject_unchanged(self):
         it = resolve_map_request_intent("成都小学的分布情况")
         assert it.subject.category == "小学"
+
+
+class TestFiveQaPromptRegressions:
+    """5 例真实制图 QA 暴露出的作用域/配方误路由回归测试。"""
+
+    def test_year_prefix_before_province_does_not_corrupt_scope(self):
+        it = resolve_map_request_intent(
+            "请基于本地统计年鉴数据，分析2023年浙江省各区县的地区生产总值（GDP）空间分布差异，"
+            "按自然断点法分5级制作分级设色专题图，并展示图例与前5名区县摘要。"
+        )
+        assert it.scope.name == "浙江省"
+        assert it.scope.level == "province"
+        assert it.task == "administrative_statistic"
+
+    def test_osm_waterways_and_railways_not_misrouted_to_watershed(self):
+        it = resolve_map_request_intent(
+            "请从本地OSM数据提取武汉市的河流水系和铁路网络，叠加武汉市行政区划边界，"
+            "分别配置清晰的蓝色水系与橙色铁路线状样式并配图例，生成武汉市水系与铁路空间格局图。"
+        )
+        assert it.scope.name in ("武汉", "武汉市")
+        assert it.task != "watershed_analysis"

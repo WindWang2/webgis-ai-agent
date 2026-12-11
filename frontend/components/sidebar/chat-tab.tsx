@@ -674,24 +674,26 @@ export function ChatTab({ messages, aiStatus, onSend, onCancel, onPlanAction, on
       {/* SessionPlan 面板（Pi 路径，#1047）：会话级只读水合卡。无信封 / 拉取
           失败时整卡隐藏 —— ChatEngine 兜底会话的侧边栏与今天完全一致。
           #1048：sessionPlan（useSessionPlan.view）提供时由流式增量驱动。 */}
-      <SessionPlanPanel sessionId={sessionId} ownerToken={ownerToken} live={sessionPlan} />
-      {/* 显式分析图（ADR-0097）：与 SessionPlan 同一世界状态的图检视面 ——
-          目标/方法论警告/执行 DAG/产品 facets/下一动作。只读投影，端点
-          失败时整卡隐藏（与 SessionPlanPanel 同降级约定）。 */}
-      <AnalysisGraphPanel
-        sessionId={sessionId}
-        ownerToken={ownerToken}
-        refreshKey={messages.length}
-      />
-      {/* G22-P6（会话恢复可读性）：恢复摘要横幅挂在 transcript 上方 —— 自水合
-          `?recovery=1`，未恢复 / 拉取失败整条隐藏（同 SessionPlanPanel 降级
-          约定），技术 id 只进 title 诊断属性。 */}
-      <RecoveryBanner sessionId={sessionId} ownerToken={ownerToken} />
-      {/* GOAL-20261129-01 WP5（续作位置）：四态任务位置 + 再验证操作 ——
-          只读投影，检查点缺席/失败整卡隐藏（同 RecoveryBanner 降级约定）。 */}
-      <ContinuationPanel sessionId={sessionId} ownerToken={ownerToken} />
+      <div className="max-h-[42%] shrink-0 [overflow-y:auto]">
+        <SessionPlanPanel sessionId={sessionId} ownerToken={ownerToken} live={sessionPlan} />
+        {/* 显式分析图（ADR-0097）：与 SessionPlan 同一世界状态的图检视面 ——
+            目标/方法论警告/执行 DAG/产品 facets/下一动作。只读投影，端点
+            失败时整卡隐藏（与 SessionPlanPanel 同降级约定）。 */}
+        <AnalysisGraphPanel
+          sessionId={sessionId}
+          ownerToken={ownerToken}
+          refreshKey={messages.length}
+        />
+        {/* G22-P6（会话恢复可读性）：恢复摘要横幅挂在 transcript 上方 —— 自水合
+            `?recovery=1`，未恢复 / 拉取失败整条隐藏（同 SessionPlanPanel 降级
+            约定），技术 id 只进 title 诊断属性。 */}
+        <RecoveryBanner sessionId={sessionId} ownerToken={ownerToken} />
+        {/* GOAL-20261129-01 WP5（续作位置）：四态任务位置 + 再验证操作 ——
+            只读投影，检查点缺席/失败整卡隐藏（同 RecoveryBanner 降级约定）。 */}
+        <ContinuationPanel sessionId={sessionId} ownerToken={ownerToken} />
+      </div>
       {/* Messages scroll area */}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="min-h-[140px] flex-1 overflow-y-auto">
 
         {/*
           a11y：流式回复此前完全没有播报 —— 助手 token、工具调用状态、
