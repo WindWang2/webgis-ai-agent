@@ -1,4 +1,5 @@
 import { devOnly } from '@/lib/utils/logger';
+import { API_BASE } from '@/lib/api/config';
 import type { GeoJSONSource, ImageSource, Map } from 'maplibre-gl';
 import { ThematicStyleDef } from './types';
 import { filterFeaturesByBounds, thinFeaturesForViewport } from '@/lib/utils/geo';
@@ -165,28 +166,31 @@ function _filterForViewport(
  * Safely adds or updates an image source.
  */
 export function addImageSource(map: Map, id: string, url: string, coordinates: [[number, number], [number, number], [number, number], [number, number]]) {
+  const resolvedUrl = url.startsWith('/api/') && API_BASE
+    ? `${API_BASE.replace(/\/$/, '')}${url}`
+    : url;
   const source = map.getSource(id) as ImageSource;
   if (source) {
     // v2(review R4-P1-2)：image 更新路径同样刷新账本（同 GeoJSON 理由）。
-    recordCustomOverlaySource(id, { kind: 'image', url, coordinates });
+    recordCustomOverlaySource(id, { kind: 'image', url: resolvedUrl, coordinates });
     if (source.updateImage) {
       // 审计 F28：同 url 加 cache-buster，防 MapLibre 内部缓存命中显示旧图
       const lastUrl = _lastImageUrl.get(source);
-      const effectiveUrl = lastUrl === url && !/^(?:data|blob):/i.test(url)
-        ? `${url}${url.includes('?') ? '&' : '?'}_=${Date.now()}`
-        : url;
-      _lastImageUrl.set(source, url);  // 记录原始 url（不含 cache-buster）
+      const effectiveUrl = lastUrl === resolvedUrl && !/^(?:data|blob):/i.test(resolvedUrl)
+        ? `${resolvedUrl}${resolvedUrl.includes('?') ? '&' : '?'}_=${Date.now()}`
+        : resolvedUrl;
+      _lastImageUrl.set(source, resolvedUrl);  // 记录原始 url（不含 cache-buster）
       source.updateImage({ url: effectiveUrl, coordinates });
     }
   } else {
     map.addSource(id, {
       type: 'image',
-      url,
+      url: resolvedUrl,
       coordinates
     });
     const newSource = map.getSource(id);
-    if (newSource) _lastImageUrl.set(newSource, url);
-    recordCustomOverlaySource(id, { kind: 'image', url, coordinates });
+    if (newSource) _lastImageUrl.set(newSource, resolvedUrl);
+    recordCustomOverlaySource(id, { kind: 'image', url: resolvedUrl, coordinates });
   }
 }
 

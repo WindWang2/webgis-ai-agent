@@ -38,8 +38,8 @@ _GEOM_LAYER_TYPE = {
     "MultiPoint": {"circle", "symbol", "heatmap"},
     "LineString": {"line"},
     "MultiLineString": {"line"},
-    "Polygon": {"fill", "fill-extrusion"},
-    "MultiPolygon": {"fill", "fill-extrusion"},
+    "Polygon": {"fill", "fill-extrusion", "line"},
+    "MultiPolygon": {"fill", "fill-extrusion", "line"},
 }
 
 
@@ -652,6 +652,8 @@ def _check_thematic_consistency(
     has_legend = isinstance(legend_spec, dict)
     if not has_legend and color_spec is None:
         return  # nothing thematic to check on this layer
+    if layer.get("type") == "raster":
+        return  # raster colormap lives in RGBA PNG pixels, not vector paint expressions
 
     # A legend is a claim about the active data-driven encoding.  Its mere
     # presence cannot certify a constant paint or a different classification
