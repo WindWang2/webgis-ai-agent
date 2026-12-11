@@ -91,6 +91,7 @@ LOCKFILE_REFRESH_ARGS = [
 ]
 LOCKFILE_CHECK_ARGS = [
     "bash", "-c",
+    f"rm -f /tmp/requirements.lock.fresh && "
     f"{_UV} pip compile requirements.txt --python-version 3.12 "
     f"-o /tmp/requirements.lock.fresh && "
     f"diff -I '^#' -q requirements.lock /tmp/requirements.lock.fresh",
@@ -152,8 +153,10 @@ STEPS: list[Step] = [
     ),
     Step(
         name="lockfile-freshness",
-        refresh=LOCKFILE_REFRESH_ARGS,
-        check=LOCKFILE_CHECK_ARGS,
+        # Step.refresh/check 是 list[list[str]]（每面可含多条命令）——
+        # bash -c 链作为一个整体命令项包裹。
+        refresh=[LOCKFILE_REFRESH_ARGS],
+        check=[LOCKFILE_CHECK_ARGS],
         note=f"production.yml「Lockfile Freshness (Backend)」等价（uv {UV_PIN} "
              "pin + 显式 --python-version 3.12 + refresh 先删旧 lock）；"
              "可单独执行：--lock",
@@ -263,6 +266,14 @@ def _run_lockfile_only() -> int:
     耦合闸，根因见 planning/GOAL-20261210-P1-*/DECISIONS.md D5）——把与
     CI 逐字等价的重编译口径固化为一条命令。
     """
+    ver = _run([PY, "-m", "uv", "--version"])
+    ver_out = (ver.stdout or "").strip()
+    if ver.returncode != 0 or UV_PIN not in ver_out:
+        print(f"[FAIL] uv 版本与 CI pin 不一致：期望 {UV_PIN}，实际 "
+              f"{ver_out or 'uv 不可用'} —— 先 `.venv/bin/python -m pip "
+              f"install uv=={UV_PIN}`（TEST-10 pin 纪律，解析器版本变化会"
+              "改变选版结果）")
+        return 1
     print(f"[lock] 重编译 requirements.lock（{_UV} pip compile "
           "--python-version 3.12，先删旧文件防 uv 复用旧钉版）")
     proc = _run(LOCKFILE_REFRESH_ARGS)
@@ -278,6 +289,9 @@ def _run_lockfile_only() -> int:
 def main() -> int:
     check_only = "--check" in sys.argv
     if "--lock" in sys.argv:
+        if check_only:
+            print("[FAIL] --lock 与 --check 互斥（--check 含同一只读闸）")
+            return 2
         return _run_lockfile_only()
     failures: list[str] = []
 
@@ -319,10 +333,14 @@ def main() -> int:
             if not _report(f"{art} (--check)", proc.returncode == 0, proc):
                 failures.append(art)
     else:
-        refreshed: set[str] = set()
+        # 2026-12-12 P1 修正：残余闸原以 input_fingerprint 判断「未再生成」，
+        # 但该指纹只有 --update 记账后才刷新 —— 合法 regen 后必然仍然
+        # input-stale（12-09 当时输入面恰好未变未暴露）。改为按「本轮是否
+        # 成功再生成」判定；级联轮次内允许同一面因上游内容变化再次 stale
+        # 并再生成（原 `not in refreshed` 过滤会跳过它）。
+        regenerated: set[str] = set()
         for round_no in range(1, 5):  # 级联收敛上限；正常 1–2 轮
-            stale = [a for a in _stale_declared()
-                     if a in DECLARED_REFRESH and a not in refreshed]
+            stale = [a for a in _stale_declared() if a in DECLARED_REFRESH]
             if not stale:
                 if round_no == 1:
                     print("账本全部 fresh：跳过 DECLARED 生成物（避免本机运行时态落盘）。")
@@ -338,7 +356,7 @@ def main() -> int:
                 proc = _run(argv)
                 # 同一脚本可能产出多份产物（md + json）——一次通过即整组覆盖。
                 group = {a for a, cmd in DECLARED_REFRESH.items() if cmd == argv}
-                refreshed |= group
+                regenerated |= group
                 if not _report(f"{art} (regen)", proc.returncode == 0, proc):
                     failures.append(art)
                     broke = True
@@ -352,10 +370,11 @@ def main() -> int:
         if not _report("generated-artifacts.json (staleness)", proc.returncode == 0, proc):
             failures.append("generated-artifacts.json")
     else:
-        # --update 前置校验：级联未收敛（还有 stale）即 fail，不写账本 ——
-        # 账本只登记「输入指纹与已再生成产物一致」的面，绝不祝福 stale 产物。
-        residual = _stale_declared()
-        residual = [a for a in residual if a in DECLARED_REFRESH]
+        # --update 前置校验：输入已变且本轮未成功再生成的面即 fail，不写
+        # 账本 —— 账本只祝福已再生成面，绝不把「输入已变但产物未重生成」
+        # 登记为 fresh（regen 后残留的 input-stale 由 --update 记账清账）。
+        residual = [a for a in _stale_declared()
+                    if a in DECLARED_REFRESH and a not in regenerated]
         if residual:
             print("[FAIL] 级联未收敛，拒绝刷新账本（输入已变但产物未再生成）：")
             for art in residual:

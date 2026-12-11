@@ -116,7 +116,7 @@ CI 等价环境（mypy==2.3.1 + 钉版依赖）复现 3 错误 → 修复 → **
 
 - `atlas_jobs.py` 仅 3 处守卫（import + 2 路由）+ `_template_view` 注解 + 8 处注解转换；`session_model_views.py` 仅 import 守卫。
 - 不改 `data/tmp_v3_tests`、`frontend/e2e/**`、`quality-e2e.yml`、`SHARD_RED_LIST.md`、P2 外部域产品面、P4 atlas/workflow 新功能、P5 Pi 新功能（`app/agent_pi_bridge.py` 仅 WP7 明文授权的 3 行收敛）。
-- WP7/WP8 对 P2/P4/P5 引入文件的最小触碰（suppress/注解/元数据 kwarg）逐文件登记于 DEDUP_MATRIX.md，全部行为保持。
+- WP7/WP8 对 P2/P4/P5 引入文件的最小触碰（suppress/注解/元数据 kwarg）逐文件登记于 DEDUP_MATRIX.md，全部行为保持；其中 dict[Any]→object 转换含 `app/lib/gis/runtime_manifest.py`（×6）与 `tool_capability_conformance.py`（×5）——review 实证零运行时风险（全 127 处均函数注解位，无 pydantic 类体/cast/isinstance 波及）。
 - 无 ADR 新增（不新增 ADR 约束遵守）；ADR 0336–0337 未动。
 
 ## 风险与回滚
@@ -126,8 +126,16 @@ CI 等价环境（mypy==2.3.1 + 钉版依赖）复现 3 错误 → 修复 → **
 - WP8 的 143 处声明是元数据登记（不改工具行为）；misdeclaration 17/17 已达棘轮上限——后续任何新的「声明 vs 派生面」输出冲突需先补算法链或修声明，否则治理测试红。
 - 回滚：单 PR revert 即可整体回退（无 schema/数据迁移）。
 
+## 独立 review 结论与处置（全文见 REVIEW.md）
+
+只读 subagent 对抗 review（commit `8f60eeeae`）：**P0×1 + P1×1 已修复，P2×3 已处置，P3×6 已处置/披露，七维 PASS 后放行**：
+
+- **P0-1**（已修）：`tests/unit/gis_tool_conformance/test_live_registry_audit.py` 的 `binding_unbacked` 棘轮被 WP8 的 143 处声明推破（111→254）——本波验收清单盲区（其余 conformance/governance/manifest/catalog 面全绿，唯独漏此文件）。处置：上限披露推进 111→**254**（沿用 12-10 的 74→111 进位先例，22 planned 能力全部声明型无算法链），实测通过。
+- **P1-1**（已修）：lock 重编译后上游又发 filelock 4.5.1 → 工作树已随全量 refresh 顺带重编译对齐，随本 PR 提交。
+- P2-1 `--check` 面 `/tmp` 残留复用（#1734 同款）已修（rm -f 前置）；P2-2 `--lock` 增加 uv 版本与 pin 比对（漂移即 FAIL）；P2-3 WP7 转换面含 `runtime_manifest.py`/`tool_capability_conformance.py`（reviewer 实证零运行时风险，保留 + 明示）。
+- P3：新增**真正的基线探测器用例**（匿名 + 自选 X-Session-Token：基线 201 → 修复后 401，已实证基线红/修复绿）；`--lock/--check` 互斥报错；README 明示无参 refresh 的 lock 副作用。
+
 ## 自校验
 
 - 按 `docs/dev/pr-body-template.md` 字段集成文；验收命令与输出见上表，全部在 worktree 实测。
-- 独立 review（只读 subagent）结论见 planning/GOAL-20261210-P1-CI-GATES-AUTH-REGRESSION-REFRESH-TOOL/REVIEW.md；P0/P1 已清零后推送。
-- 纪律：不合并、不等线上 CI；`refresh_derived_artifacts.py --check` 在 rebase 后终验通过后推送。
+- 纪律：不合并、不等线上 CI；`refresh_derived_artifacts.py --check` 双遍终验在 rebase 后通过后推送。

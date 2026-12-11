@@ -46,8 +46,9 @@ python scripts/refresh_derived_artifacts.py --lock   # 只重编译 requirements
   PyJWT 钉版）见 workflow 注释，本工具不代装。
 - Lockfile 新鲜度步 = production.yml 等价命令；refresh 面显式
   `--python-version 3.12` 且先删旧 lock（uv 对已存在目标复用旧钉版的
-  #1734 坑）。上游 PyPI 发版即红是本闸的设计语义（时间耦合），红即跑
-  `--lock` 对齐。
+  #1734 坑）。**无参 refresh 会顺带重编译 requirements.lock**——时间耦合
+  闸（上游 PyPI 发版即红是设计语义）意味着无关 PR 也会吸收当时窗口内的
+  版本上移；只想验证不想重编译用 `--check`，只想对齐 lock 用 `--lock`。
 - 账本（DECLARED）生成物按输入指纹只重生 stale 条目——无变化不落盘，
   避免本机运行时态（如 CAPABILITY_CATALOG 的 modelops 注册面）污染提交面。
 - `import app.main` 的步骤需要 `JWT_SECRET_KEY`（缺省按 CI contract lane）。

@@ -68,6 +68,18 @@ class TestAnonymousMutatingRoutes401:
         r = client.post("/api/v1/atlas/templates", json=TEMPLATE_BODY)
         assert r.status_code == 401, r.text
 
+    def test_anonymous_with_self_chosen_owner_token_create_401(self):
+        """真正的基线探测器（WP1）：基线路由对「匿名 + 攻击者自选
+        X-Session-Token」放行 201（归属可被任意伪造），守卫后在依赖层
+        401——本用例在基线必红、修复后绿。"""
+        client = fastapi_testclient.TestClient(_build_app())
+        r = client.post(
+            "/api/v1/atlas/templates",
+            json=TEMPLATE_BODY,
+            headers={"X-Session-Token": "attacker-chosen-token"},
+        )
+        assert r.status_code == 401, r.text
+
     def test_anonymous_delete_atlas_template_401(self):
         client = fastapi_testclient.TestClient(_build_app())
         r = client.delete("/api/v1/atlas/templates/does-not-matter")

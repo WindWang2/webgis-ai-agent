@@ -29,3 +29,11 @@
 ## 与 open PR #2410 的冲突面预判
 
 #2410 改本地制图路由 + 端点 scope 矩阵（其分支含「按当前路由顺序刷新端点 scope 矩阵」提交）。本波也重生成 `docs/dev/endpoint-scope-matrix.csv` 与 `docs/api-docs.md`。处置：收尾 rebase 时若冲突，以「rebase 后重跑 `generate_endpoint_scope_matrix.py` / `gen_api_docs.py`」为准（派生文件永远以最终 app 状态再生成，不做手工合并）。
+
+## 追记（WP7 dict_str_any 收敛的完整文件清单，2026-12-12 实盘）
+
+WP7 明文授权「12-09 波合并后新增的债务一并收敛」；dict_str_any +59 的实体是 12-09 合并在函数签名/局部注解新增的 `Dict[str, Any]`。全部 126 处转换（`Dict[str, Any]`→`Dict[str, object]`，仅函数注解位，避开 pydantic 类体与 `app/schemas/**`、`app/core/**`）分布在：
+
+`agent_swarm/specialists/cartographer.py`×15、`atlas_batch/plan_diff.py`×15、`workflow_runtime/portable.py`×13、`local_yearbook.py`×12、`tools/terrain_measurements.py`×11、`atlas_batch/atlas_templates.py`×10、`api/routes/atlas_jobs.py`×8、`tools/project_tools.py`×8、`atlas_batch/qa_report.py`×7、`lib/gis/runtime_manifest.py`×6、`chat/portable_session.py`×6、`tools/semantic_tools.py`×6、`lib/gis/tool_capability_conformance.py`×5、`gis_harness/intent_semantic.py`×4。
+
+全部为注解位替换（运行时零行为变化；`object` 语义严于 `Any`，消费端需显式收窄）。涉及 P2 占用面的 terrain 词表语义未触碰（z_units 词表零改动）。基线联动下调见 LEDGER 第 5 轮。
