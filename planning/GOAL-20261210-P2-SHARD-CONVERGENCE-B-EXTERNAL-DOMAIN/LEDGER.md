@@ -26,3 +26,5 @@
 | 22 | 终验 final4 shard-1 两遍：a=1 failed（import_commit，单跑两遍绿）、b=2 failed（closed_loop / delivery_loop，a 均绿）——失败集 a∩b=∅（负载顺序 flaky，12-06 D 类定义；dispatch/import 单例 + xdist 共享 to_thread 执行器面） | 6536+6535 passed；20 skipped | 披露（P3 harness 顺序面） | shard 5/6 终验 |
 | 23 | 终验 final4 shard-5 两遍（a≡b 9 例同集）：3 例修复（skills kwargs 白名单、alembic 0118 领号、j2 确定化）+ 6 例披露（debt ratchet dict_str_any / quality_v3 ADR-0339 悬空 ×2 / gc recovery spawn ×3；j2 交付面竞态残留） | 7906 passed ×2 | 部分修复+披露 | shard-6 终验与收尾 |
 | 24 | 终验 final4 shard-6 pass-a：**5 failed / 5913 passed / 35 skipped**（从 18 降至 5）：gpu_worker 保持（flaky）、p4 webhooks（P4 面）、live_registry 棘轮 255>254（P1 合并点 dd8037ea4 实测同为 255 —— P1 账差）、scale_300k（负载 RSS）、multi_pod（flaky） | pass-b 运行中 | 分诊 | 终表 |
+| 25 | 终验 final4 shard-6 pass-b：7 failed / 5911 passed（gpu/live_registry/behavioral×3/scale/multi_pod）；两遍并集 = 2 顺序面 flaky + P1 棘轮账差 + 负载 RSS + 12-09 基线同集 | 六遍终态锁定 | 披露矩阵定稿 | post-fix shard-5 复验 |
+| 26 | push 分支 origin/zcode/p2-shard-convergence-b-...（25 提交） | push OK | 通过 | PR 创建 |
