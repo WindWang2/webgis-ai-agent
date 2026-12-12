@@ -30,6 +30,71 @@ def _cap(cap_id: str, name: str, description: str, *,
 
 
 CAPABILITIES: List[CapabilityDescriptor] = [
+# 12-12 P1 WP8：planned 工具面能力（声明见各 register；无算法链 producer → 治理面 legal/metadata 通道）。
+    CapabilityDescriptor(
+        id="map_print_layout", name="纸面版式工作台", category="platform",
+        domain="platform",
+        description=("webgis_print_layout_* 七工具声明：纸面版式的只读检视/能力矩阵/页清单/有界 dry-run/原子提交（与 UI 同一服务、锁与撤销栈）与真实 PDF/SVG/PNG 导出。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="map_series_authoring", name="系列地图计划与出版生产", category="platform",
+        domain="platform",
+        description=("webgis_map_series_* 七工具 + webgis_series_production_submit 声明：系列计划的 CRUD/一致性检查/传播预览与逐成员受控应用，以及以冻结计划为输入的逐成员真实渲染出版作业。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="map_symbol_library", name="制图符号资产库", category="platform",
+        domain="platform",
+        description=("webgis_symbol_asset_* / webgis_symbol_layer_* 六工具声明：受控 SVG 符号/纹理资产的导入与清单、图层绑定资格检视、零突变预览、钉版本单笔 CAS 绑定与解绑恢复。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="cartography_acceptance_qa", name="成图验收与修复证据链", category="platform",
+        domain="platform",
+        description=("webgis_map_acceptance_inspect / webgis_map_remediation_plan / webgis_map_remediation_apply / webgis_visual_evidence_read 声明：分层四态成图验收、finding→修复候选编译、用户同意后的顺序 CAS 修复执行，与已授权视觉证据的权威读取。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="map_selection_introspection", name="地图选择集检视", category="platform",
+        domain="platform",
+        description=("webgis_selection_scope / webgis_selection_inspect 声明：用户框选/条件选择的权威全集句柄检视与可作为分析输入的 scope 验证投影。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="session_governance", name="会话运行治理面", category="platform",
+        domain="platform",
+        description=("webgis_session_budget_status / webgis_session_model_status / webgis_model_catalog / webgis_turn_context_receipt / webgis_user_decision / webgis_goal_repair_* 声明：会话预算与模型运行状态投影、模型目录、turn 资料回执、有界用户问答与目标补全修复的检视/取消。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="mixed_map_export", name="混合地图导出", category="platform",
+        domain="platform",
+        description=("webgis_map_export 声明：把冻结 MapSpec 修订编译为矢量边界 + 数值栅格 + 标注 + 图例/标题/比例尺统一的出版链 PDF 或栅格成品。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="project_exchange", name="工程包交换", category="platform",
+        domain="platform",
+        description=("project_exchange_* 六工具声明：.wgproject 工程包的闭包检视、导出/导入计划、受控导入（隔离项目 + ID 重映射 + 单事务回滚）与导出提交（保真回执 + 受保护下载链）。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
     _cap(
         "map_viewport_control", "地图视口控制",
         "地图相机/视口控制：坐标飞行定位、bbox/图层缩放适配、zoom/pitch/bearing "

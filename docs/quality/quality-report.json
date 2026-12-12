@@ -21,21 +21,21 @@
    "counts": {
     "algorithms": 274,
     "artifact_types": 24,
-    "capabilities": 215,
-    "findings": 175,
+    "capabilities": 237,
+    "findings": 43,
     "recipes": 166,
-    "tools": 685
+    "tools": 686
    },
    "findings_by_code": {
     "ALGO_HEAVY_NO_VARIANTS": 4,
     "ARTIFACT_TYPE_UNTESTED": 1,
-    "TOOL_DESCRIPTOR_INCOMPLETE": 143,
+    "TOOL_DESCRIPTOR_INCOMPLETE": 11,
     "TOOL_UNTESTED": 27
    },
-   "fingerprint": "d2a9a8e72944919501935bef81b2ee796014b628756e19301fda8aa5f558e991",
+   "fingerprint": "b2c9a47a4c9c366d611d6b3b95a898cc8e071b52b76894ad258f9d7f8391b0bb",
    "gate": {
-    "pass": false,
-    "total": 685
+    "pass": true,
+    "total": 686
    }
   },
   "scenario_corpus": {

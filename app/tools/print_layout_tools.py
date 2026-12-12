@@ -142,6 +142,7 @@ def register_print_layout_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         required_context=("map_state",),
         failure_modes=("source_unavailable",),
+        capabilities=['map_print_layout'],
     )
     async def webgis_print_layout_capabilities(session_id: str = "") -> dict:
         try:
@@ -181,6 +182,7 @@ def register_print_layout_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         required_context=("map_state",),
         failure_modes=("source_unavailable", "invalid_plan"),
+        capabilities=['map_print_layout'],
     )
     async def webgis_print_layout_inspect(
         sync_planner: bool = False, session_id: str = "",
@@ -213,6 +215,7 @@ def register_print_layout_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         required_context=("map_state",),
         failure_modes=("source_unavailable", "atlas_plan_failed", "page_budget_exceeded"),
+        capabilities=['map_print_layout'],
     )
     async def webgis_print_layout_pages(
         driver: str = "frames", page_budget: int = 20, session_id: str = "",
@@ -250,6 +253,7 @@ def register_print_layout_tools(registry: ToolRegistry) -> None:
         required_context=("map_state",),
         failure_modes=("invalid_proposal", "locked_component", "not_configured",
                        "text_overflow_blocked", "legend_incomplete"),
+                       capabilities=['map_print_layout'],
     )
     async def webgis_print_layout_propose(
         operations: List[Dict[str, Any]] = None, initialize: bool = False,
@@ -287,6 +291,7 @@ def register_print_layout_tools(registry: ToolRegistry) -> None:
         required_context=("map_state",),
         failure_modes=("superseded", "missing_expected_revision",
                        "locked_component", "invalid_proposal", "mutation_rejected"),
+                       capabilities=['map_print_layout'],
     )
     async def webgis_print_layout_apply(
         operations: List[Dict[str, Any]] = None, initialize: bool = False,
@@ -327,6 +332,7 @@ def register_print_layout_tools(registry: ToolRegistry) -> None:
         required_context=("map_state",),
         failure_modes=("font_unavailable", "cancelled", "compile_failed",
                        "not_configured"),
+                       capabilities=['map_print_layout'],
     )
     async def webgis_print_layout_preview(
         page_id: str = "", dpi: int = 300, session_id: str = "",
@@ -363,6 +369,7 @@ def register_print_layout_tools(registry: ToolRegistry) -> None:
         failure_modes=("not_configured", "unsupported_format", "pdf_render_failed",
                        "png_renderer_unavailable", "cancelled", "superseded",
                        "export_persist_failed"),
+                       capabilities=['map_print_layout'],
     )
     async def webgis_print_layout_export(
         format: str = "pdf", dpi: int = 300, page_id: str = "",

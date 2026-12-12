@@ -191,6 +191,7 @@ def register_ogc_service_tools(registry: ToolRegistry) -> None:
         result_size_policy="ref_offload",
         failure_modes=["network_error", "budget_exceeded", "capability_not_declared",
                        "axis_not_identifiable", "timeout"],
+                       capabilities=['dataset_materialization'],
     )
     async def read_coverage_subset(
         url: str,
@@ -291,6 +292,7 @@ def register_ogc_service_tools(registry: ToolRegistry) -> None:
         result_size_policy="ref_offload",
         failure_modes=["network_error", "budget_exceeded", "ssrf_blocked",
                        "not_a_raster", "cancelled", "timeout"],
+                       capabilities=['dataset_materialization'],
     )
     async def materialize_remote_raster_asset(
         href: str,

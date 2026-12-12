@@ -183,6 +183,7 @@ def register_georeferencing_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="crs_aware",
         failure_modes=("missing_data", "invalid_args"),
+        capabilities=['georeferencing'],
     )
     async def georef_inspect(
         source_id: Optional[str] = None,
@@ -285,6 +286,7 @@ def register_georeferencing_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="crs_aware",
         failure_modes=("invalid_args", "validation_error", "superseded", "missing_data"),
+        capabilities=['georeferencing'],
     )
     async def georef_plan(
         action: Literal["create", "update"] = "create",
@@ -397,6 +399,7 @@ def register_georeferencing_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="crs_aware",
         failure_modes=("invalid_args", "validation_error", "superseded", "missing_data"),
+        capabilities=['georeferencing'],
     )
     async def georef_preview(
         plan_id: str,
@@ -453,6 +456,7 @@ def register_georeferencing_tools(registry: ToolRegistry) -> None:
         crs_semantics="crs_aware",
         data_mutations=("artifact_write",),
         failure_modes=("invalid_args", "validation_error", "superseded", "missing_data", "execution_failed"),
+        capabilities=['georeferencing'],
     )
     async def georef_execute(
         plan_id: str,
@@ -546,6 +550,7 @@ def register_georeferencing_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="crs_aware",
         failure_modes=("missing_data", "invalid_args"),
+        capabilities=['georeferencing'],
     )
     async def georef_status(
         plan_id: str,
@@ -593,6 +598,7 @@ def register_georeferencing_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="crs_aware",
         failure_modes=("missing_data", "invalid_args"),
+        capabilities=['georeferencing'],
     )
     async def georef_report(
         plan_id: str,

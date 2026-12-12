@@ -55,6 +55,7 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
             "ref_id": "目标 ref（ref:…）；缺省取当前选中",
             "feature_ids": "目标要素 id（delete/replace/merge 用；缺省取选中集）",
         },
+        capabilities=['vector_feature_editing'],
     )
     async def webgis_vector_feature_edit_preview(
         ops: DictListArg,
@@ -119,6 +120,7 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
             "plan_id": "webgis_vector_feature_edit_preview 返回的 plan_id",
             "session_id": "会话 id（运行时注入，无需传）",
         },
+        capabilities=['vector_feature_editing'],
     )
     async def webgis_vector_feature_edit_commit(
         plan_id: str,
@@ -161,6 +163,7 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
             "变更要素数/数据版本 + dropped 披露）。undo/redo 由用户在界面执行。"
         ),
         param_descriptions={"ref_id": "数据集 ref（ref:…）", "limit": "条数（≤50）"},
+        capabilities=['vector_feature_editing'],
     )
     async def webgis_vector_feature_edit_history(
         ref_id: str,
@@ -220,6 +223,7 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
             "features": "升格要素 [{geometry, properties}]（与 geometry_type 二选一）",
             "topology_rules": "声明拓扑规则（如 ['no_overlap']）",
         },
+        capabilities=['vector_feature_editing'],
     )
     async def webgis_vector_dataset_provision(
         name: str,
@@ -278,6 +282,7 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
             "按 lineage 事件显式失效或迁移，绝不按数组位置猜对象。"
         ),
         param_descriptions={"ref_id": "数据集 ref（ref:…）", "wfid": "可选：只看与该身份相关的事件"},
+        capabilities=['vector_feature_editing'],
     )
     async def webgis_vector_feature_lineage(
         ref_id: str,
@@ -336,6 +341,7 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
             "level_field": "可选：层级守卫字段名（桥/隧/匝道分层）",
             "wfids": "可选：要查看邻接关系的目标要素（≤8）",
         },
+        capabilities=['topology_workbench'],
     )
     async def webgis_inspect_edit_constraints(
         ref_id: str,
@@ -383,6 +389,7 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
             "tolerance_m": "可选：容差匹配（米）；缺省 exact",
             "level_field": "可选：层级守卫字段名",
         },
+        capabilities=['vector_feature_editing'],
     )
     async def webgis_get_impact(
         ref_id: str,
@@ -426,6 +433,7 @@ def register_feature_edit_tools(registry: ToolRegistry) -> None:
             "（declared-rules-only 纪律，绝不套用隐式规则）。"
         ),
         param_descriptions={"ref_id": "数据集 ref（ref:…）"},
+        capabilities=['topology_workbench'],
     )
     async def webgis_revalidate(ref_id: str, session_id: Optional[str] = None) -> Dict[str, Any]:
         if not session_id:

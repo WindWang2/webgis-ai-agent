@@ -91,6 +91,7 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
         output_semantic_type="text", result_size_policy="inline_small",
         tags=("系列地图", "制图", "一致性"),
         failure_modes=("invalid_args",),
+        capabilities=['map_series_authoring'],
     )
     @_guard
     async def webgis_map_series_list(limit: int = 10) -> dict:
@@ -134,6 +135,7 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
         output_semantic_type="text", result_size_policy="inline_small",
         tags=("系列地图", "检查"),
         failure_modes=("invalid_args", "not_found"),
+        capabilities=['map_series_authoring'],
     )
     @_guard
     async def webgis_map_series_inspect(series_id: str) -> dict:
@@ -186,6 +188,7 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
         data_mutations=("project_memory_write",),
         tags=("系列地图", "创建"),
         failure_modes=("invalid_args", "conflict"),
+        capabilities=['map_series_authoring'],
     )
     @_guard
     async def webgis_map_series_create(payload: DictArg) -> dict:
@@ -235,6 +238,7 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
         data_mutations=("project_memory_write",),
         tags=("系列地图", "成员"),
         failure_modes=("invalid_args", "conflict", "not_found"),
+        capabilities=['map_series_authoring'],
     )
     @_guard
     async def webgis_map_series_add_member(
@@ -293,6 +297,7 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
         output_semantic_type="text", result_size_policy="inline_small",
         tags=("系列地图", "一致性"),
         failure_modes=("invalid_args", "not_found"),
+        capabilities=['map_series_authoring'],
     )
     @_guard
     async def webgis_map_series_consistency(
@@ -329,6 +334,7 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
         output_semantic_type="text", result_size_policy="inline_small",
         tags=("系列地图", "传播", "预览"),
         failure_modes=("invalid_args", "not_found"),
+        capabilities=['map_series_authoring'],
     )
     @_guard
     async def webgis_map_series_propagation_preview(
@@ -370,6 +376,7 @@ def register_map_series_tools(registry: ToolRegistry) -> None:
         data_mutations=("project_memory_write",),
         tags=("系列地图", "传播", "应用"),
         failure_modes=("invalid_args", "not_found", "forbidden"),
+        capabilities=['map_series_authoring'],
     )
     @_guard
     async def webgis_map_series_propagation_apply(

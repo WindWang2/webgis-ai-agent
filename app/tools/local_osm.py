@@ -88,15 +88,17 @@ def register_local_osm_tools(registry: ToolRegistry):
         description=(
             f"本地 OSM 数据查询：按主题（{_THEMES_HELP}）在 bbox 范围内查询要素，"
             "支持名称与标签过滤。数据来自本地预处理 GPKG（离线、秒级响应）。"
-            "✅ 用于：『这个范围内的主干路/铁路/水系』——roads/railways/waterways "
-            "是本工具专属。"
+            "✅ 用于：『成都市的河流/主干路』——roads/railways/waterways 是本工具专属。"
+            "传 region='成都市' 即可，不必先查边界再写 bbox。"
+            "画水系或道路时必须调用本工具，不要只返回行政区面就结束。"
             "\n⚠️ POI 检索的主力是 query_local_poi（高德库，5174 万点、中文商户名全），"
             "不要用它替代。本工具 pois 主题会自动先查高德库（含 amenity=school 等"
             "标签的自动翻译），gd 查不到才回落 OSM。返回坐标为 WGS84。"
         ),
         param_descriptions={
             "theme": f"主题: {', '.join(THEME_SPECS)}",
-            "bbox": "WGS84 边界框 [minx,miny,maxx,maxy]（可由行政区边界 total_bounds 获得）",
+            "bbox": "WGS84 边界框 [minx,miny,maxx,maxy]。与 region 二选一",
+            "region": "行政区名，如『成都市』。给出后自动用本地边界的范围查询，不必再手写 bbox",
             "name_like": "可选：名称包含匹配（中英文均可）",
             "tag": "可选：标签过滤，如 'amenity=restaurant' 或 'amenity=school'",
             "amenity": "可选：等价于 tag='amenity=<值>'，如 school / university / hospital",
@@ -123,12 +125,32 @@ def register_local_osm_tools(registry: ToolRegistry):
     )
     def query_local_osm(
         theme: str,
-        bbox: BboxArg,
+        bbox: Optional[BboxArg] = None,
         name_like: Optional[str] = None,
         tag: Optional[str] = None,
         amenity: Optional[str] = None,
         limit: int = 200,
+        region: str = "",
     ) -> dict:
+        if not bbox and region:
+            from app.tools.local_admin import query_admin_boundary
+            resolved = None
+            for level in ("city", "district", "province"):
+                candidate = query_admin_boundary(
+                    level, name=region, to_wgs84=True, simplified=True,
+                )
+                bounds = candidate.get("total_bounds") if isinstance(candidate, dict) else None
+                if bounds and not candidate.get("error"):
+                    resolved = bounds
+                    break
+            if not resolved:
+                return {
+                    "error": f"无法从本地行政区解析 '{region}' 的查询范围",
+                    "correction_hint": "换一个行政区名，或直接传 bbox。",
+                }
+            bbox = resolved
+        if not bbox:
+            return {"error": "bbox 与 region 至少提供一个"}
         if not tag and amenity:
             raw = str(amenity).strip()
             tag = raw if "=" in raw else f"amenity={raw}"

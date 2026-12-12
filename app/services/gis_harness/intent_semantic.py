@@ -361,7 +361,7 @@ def match_scope(
     query: str,
     *,
     entity_service=None,
-) -> Tuple[ScopeResult, Dict[str, Any]]:
+) -> Tuple[ScopeResult, Dict[str, object]]:
     """双语 scope 解析：快路径词表 → 正则 → 行政区服务校验（P2）。
 
     ``entity_service`` 注入 ``resolve_local_admin``-形态的可调用；缺省时
@@ -369,7 +369,7 @@ def match_scope(
     **校验词表外**的正则命中（回填 ``entity_resolved`` 证据）；服务不可用
     **不阻塞、不改判定**，记 ``degraded_reason``（零静默降级）。
     """
-    trace: Dict[str, Any] = {"source": "none", "degraded_reason": ""}
+    trace: Dict[str, object] = {"source": "none", "degraded_reason": ""}
 
     def _validate_with_service(name: str) -> None:
         nonlocal entity_service
@@ -521,13 +521,16 @@ def _build_rules() -> List[TaskRule]:
         r"density\s*(?:\(|in\s)[^，。?？]{0,16}(?:km|square)")
     add("spatial_equity_request", "spatial_equity", SPEC_DECISION,
         r"(公平性|公平|均衡|是否合理|分布合理|教育资源不足|资源(不足|缺口)|"
-        r"欠发达|不平等|差距[有大多小]?|人均|万人拥有|千人拥有|"
+        r"欠发达|不平等|差距[有大多小]?|"
+        # 年鉴指标名本身已是人均口径，不是「再除人口」的公平性评价。
+        r"人均(?!地区生产总值|gdp|可支配收入|消费)|"
+        r"万人拥有|千人拥有|"
         r"equity|equitable|fairness|fair\s+access|"
         r"fairly\s+(?:distributed|allocated)|balanced\s+distribution|"
         r"underserved|under.?privileged)")
     add("site_selection_request", "site_selection", SPEC_DECISION,
         r"(选址|选址推荐|选址分析|最优位置|最佳位置|候选位置|候选址|"
-        r"新校址|新院址|新站址|布点|选址建议|(?:哪里|何处|哪些地方?|哪儿)适合建|"
+        r"新校址|新院址|新站址|(?<!分)布点|选址建议|(?:哪里|何处|哪些地方?|哪儿)适合建|"
         r"(?:位置|地点)[^，。?？]{0,3}怎么选|怎么选(?:位置|地点)|"
         r"适合建(?:新|一)|"
         r"site\s+selection|choose\s+a\s+site|"
@@ -1115,7 +1118,7 @@ def compute_confidence(
 # ─── 本体对齐（ontology_link） ───────────────────────────────────────────
 
 
-def ontology_link_for(task: str) -> Optional[Dict[str, Any]]:
+def ontology_link_for(task: str) -> Optional[Dict[str, object]]:
     """task → gis_ontology TaskDescriptor 的对齐信息（懒加载、可失败）。"""
     try:
         from app.services.gis_harness import gis_ontology as onto
@@ -1164,7 +1167,7 @@ def llm_available() -> bool:
         return False
 
 
-def _parse_llm_json(content: str) -> Optional[Dict[str, Any]]:
+def _parse_llm_json(content: str) -> Optional[Dict[str, object]]:
     """剥 markdown fence → json.loads（spatial_reasoning 同款最小修复）。"""
     text = (content or "").strip()
     if text.startswith("```"):

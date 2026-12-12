@@ -188,7 +188,7 @@ class CompiledRuntimeManifest:
             return False
         return stored != self.fingerprint
 
-    def summary(self) -> Dict[str, Any]:
+    def summary(self) -> Dict[str, object]:
         by_sev: Dict[str, int] = {s: 0 for s in _SEVERITIES}
         for issue in self.issues:
             by_sev[issue.severity] = by_sev.get(issue.severity, 0) + 1
@@ -222,7 +222,7 @@ def _registry_ids(registry: Any) -> List[str]:
     return list(attr() if callable(attr) else attr)
 
 
-def _project_capability(cap) -> Dict[str, Any]:
+def _project_capability(cap) -> Dict[str, object]:
     # v2（F06）：depends_on/alternative_to 改变解析语义（依赖降级/替代并
     # 集）→ 必须参与指纹（声明后既有持久计划诚实判 stale）。声明为空不
     # 占条目 —— 今日零声明 ⇒ 指纹零漂移（与 declared bindings 同纪律）。
@@ -243,7 +243,7 @@ def _project_capability(cap) -> Dict[str, Any]:
     return projection
 
 
-def _project_algorithm(algo) -> Dict[str, Any]:
+def _project_algorithm(algo) -> Dict[str, object]:
     return {
         "id": algo.id,
         "capabilities": sorted(algo.capabilities or []),
@@ -272,7 +272,7 @@ def _project_algorithm(algo) -> Dict[str, Any]:
     }
 
 
-def _project_tool(meta: Any, descriptor_fingerprint: str = "") -> Dict[str, Any]:
+def _project_tool(meta: Any, descriptor_fingerprint: str = "") -> Dict[str, object]:
     def _get(key: str, default):
         if isinstance(meta, dict):
             return meta.get(key, default) or default
@@ -360,7 +360,7 @@ def compile_runtime_manifest(tool_registry: Optional[Any] = None) -> CompiledRun
 
     # ── 2. tool registry（真实实例优先）──────────────────────────────
     tool_names: set = set()
-    raw_tool_meta: Dict[str, Any] = {}
+    raw_tool_meta: Dict[str, object] = {}
     try:
         if tool_registry is None:
             # GOAL-20261130-01 权威优先（与 refresh_if_anchored 同纪律）：
@@ -394,7 +394,7 @@ def compile_runtime_manifest(tool_registry: Optional[Any] = None) -> CompiledRun
             tool_names = set(getattr(tool_registry, "_tools", {}).keys())
         meta_getter = getattr(tool_registry, "metadata", None)
         dfp_getter = getattr(tool_registry, "descriptor_fingerprint", None)
-        raw_tool_meta: Dict[str, Any] = {}
+        raw_tool_meta: Dict[str, object] = {}
         for name in sorted(tool_names):
             meta = meta_getter(name) if callable(meta_getter) else None
             if meta is None:

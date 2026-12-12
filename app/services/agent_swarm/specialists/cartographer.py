@@ -94,7 +94,7 @@ def _finite_numbers(raw: Any) -> List[float]:
     return out
 
 
-def _walk_coordinates(geometry: Dict[str, Any]) -> List[Tuple[float, float]]:
+def _walk_coordinates(geometry: Dict[str, object]) -> List[Tuple[float, float]]:
     """递归收集坐标对（Point/LineString/Polygon/Multi* 通吃）。"""
     out: List[Tuple[float, float]] = []
 
@@ -112,8 +112,8 @@ def _walk_coordinates(geometry: Dict[str, Any]) -> List[Tuple[float, float]]:
 
 
 def _survey_geojson(
-    geojson: Dict[str, Any], field: str,
-) -> Dict[str, Any]:
+    geojson: Dict[str, object], field: str,
+) -> Dict[str, object]:
     """字段勘察：有限值 / 类别值 / null 数 / bbox / 几何类型（诚实统计）。
 
     CRS 勘察（24655bf3a 诚实化配套）：源文档带 crs 声明时如实采集（OGC
@@ -172,10 +172,10 @@ def _survey_geojson(
 
 
 def _build_source_profile(
-    survey: Dict[str, Any], field: str,
-) -> Dict[str, Any]:
+    survey: Dict[str, object], field: str,
+) -> Dict[str, object]:
     """内嵌源 profile（语义检查的评估面；缺席 → not_evaluated）。"""
-    fields_entry: Dict[str, Any]
+    fields_entry: Dict[str, object]
     if survey["categories"]:
         fields_entry = {
             "type": "string",
@@ -191,7 +191,7 @@ def _build_source_profile(
         }
     else:
         fields_entry = {"type": "unknown", "null_count": survey["null_count"]}
-    profile: Dict[str, Any] = {
+    profile: Dict[str, object] = {
         "featureCount": survey["feature_count"],
         "geometryTypes": survey["geometry_types"] or ["Unknown"],
         "fields": {field: fields_entry},
@@ -245,7 +245,7 @@ class CartographerAgent(BaseSpecialistAgent):
 
     # ── compose（ADR-0189 D1 七步流水线）─────────────────────
 
-    def compose(self, request: Dict[str, Any]) -> MapSpecDeliveryRef:
+    def compose(self, request: Dict[str, object]) -> MapSpecDeliveryRef:
         """多字段 GeoJSON → 最优分类/色彩裁决 → 规范化 MapSpec 交付券。"""
         self.heartbeat("survey")
         self.check_deadline()
@@ -273,8 +273,8 @@ class CartographerAgent(BaseSpecialistAgent):
         survey = _survey_geojson(geojson, field)
         self.heartbeat("symbology")
 
-        classification: Dict[str, Any] = {}
-        legend_spec: Optional[Dict[str, Any]] = None
+        classification: Dict[str, object] = {}
+        legend_spec: Optional[Dict[str, object]] = None
         thematic = False
         _collapse_outcome = None
 
@@ -427,7 +427,7 @@ class CartographerAgent(BaseSpecialistAgent):
                 f" {step.from_zone}->{step.to_zone}（{step.reason}）"
             )
 
-        components: List[Dict[str, Any]] = []
+        components: List[Dict[str, object]] = []
         for placement in solution.placements:
             position = (
                 placement.zone if placement.zone in _MAPSPEC_POSITIONS else "none"
@@ -459,7 +459,7 @@ class CartographerAgent(BaseSpecialistAgent):
             layer_type = "circle"
         else:
             layer_type = "fill"
-        layer: Dict[str, Any] = {
+        layer: Dict[str, object] = {
             "id": "thematic-main",
             "source": source_id,
             "type": layer_type,
@@ -491,7 +491,7 @@ class CartographerAgent(BaseSpecialistAgent):
             except Exception as exc:  # noqa: BLE001 - 数据改写失败退原始 FC
                 logger.warning("collapse feature rewrite skipped: %s", exc)
                 _delivery_geojson = geojson
-        mapspec: Dict[str, Any] = {
+        mapspec: Dict[str, object] = {
             "version": "1.2",
             "view": {"center": center, "zoom": _zoom_for_bbox(bbox) if survey.get("bbox") else 10},
             "sources": {
@@ -585,8 +585,8 @@ class CartographerAgent(BaseSpecialistAgent):
 
     def _emit_ref(
         self,
-        payload: Dict[str, Any],
-        classification: Dict[str, Any],
+        payload: Dict[str, object],
+        classification: Dict[str, object],
         warnings: List[str],
         *,
         revision: int,

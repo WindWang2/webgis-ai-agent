@@ -20,7 +20,8 @@ description: 本地地理数据资源优先——中国行政区边界与 OSM �
    - 要**某范围内的设施/POI** → 步骤 3；要**路网/铁路/水系** → 步骤 4；
 2. 行政区查询：
    - `get_local_admin_boundary(name='成都市', level='city')`——名称模糊或 `adcode='510100'` 精确；
-   - 下级区划用 `get_local_child_districts`（parent_name=成都市, parent_level=city）；
+   - 下级区县用 `get_local_child_districts(parent_name='成都市', parent_level='city')`；
+   - **地级市**用 `get_local_child_districts(parent_name='四川省', parent_level='province', child_level='city', simplified=true)`。默认 child_level 是区县，画地级市时不要用默认值；
    - 省级以上大边界加 simplified=true 防超大 payload；与 MapSpec/在线 WGS 数据叠加分析时加 to_wgs84=true。
 3. **POI 检索 → 高德库为主**（详见 local-stats 技能）：直接用
    `query_local_poi(district='成都市', category='科教文化服务', subtype='高等院校')`。
@@ -31,8 +32,9 @@ description: 本地地理数据资源优先——中国行政区边界与 OSM �
    （total_matched 给真实命中数），不会只取某个区县；
    OSM 仅作补充——`query_local_osm(theme='pois', tag='amenity=school')` 会自动
    翻译标签先查高德库，gd 查不到才回落 OSM。
-4. **路网/铁路/水系 → OSM 专属**：
-   - `query_local_osm(theme='roads', bbox=[...], tag='highway=primary')`；
+4. **路网/铁路/水系 → 必须 `query_local_osm`，不要只画行政区面就结束**：
+   - `query_local_osm(theme='waterways', region='成都市')`；
+   - `query_local_osm(theme='roads', region='成都市', tag='highway=primary')`；
    - 不确定主题是否已导入时先 `get_local_osm_catalog()`。
 5. 结果制图：把查询返回的 FeatureCollection 通过 `webgis_layer_upsert` 挂载为图层
    （工具结果携带 geojson ref，可直接作为 source_data）。

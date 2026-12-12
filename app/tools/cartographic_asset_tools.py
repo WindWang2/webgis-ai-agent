@@ -193,6 +193,7 @@ def register_cartographic_asset_tools(registry: ToolRegistry) -> None:
         output_semantic_type="json",
         result_size_policy="bounded",
         failure_modes=("invalid_args", "permission_denied"),
+        capabilities=['map_symbol_library'],
     )
 
     # ── webgis_symbol_asset_create ────────────────────────────────────────
@@ -263,6 +264,7 @@ def register_cartographic_asset_tools(registry: ToolRegistry) -> None:
         output_semantic_type="json",
         result_size_policy="bounded",
         failure_modes=("invalid_args", "svg_rejected", "permission_denied"),
+        capabilities=['map_symbol_library'],
     )
 
     # ── webgis_symbol_layer_inspect（复用 list 语义 + 层资格） ────────────
@@ -304,6 +306,7 @@ def register_cartographic_asset_tools(registry: ToolRegistry) -> None:
         output_semantic_type="json",
         result_size_policy="bounded",
         failure_modes=("invalid_args", "missing_data"),
+        capabilities=['map_symbol_library'],
     )
 
     # ── webgis_symbol_layer_preview ───────────────────────────────────────
@@ -328,6 +331,7 @@ def register_cartographic_asset_tools(registry: ToolRegistry) -> None:
         output_semantic_type="json",
         result_size_policy="bounded",
         failure_modes=("invalid_args", "validation_error", "missing_data"),
+        capabilities=['map_symbol_library'],
     )
 
     # ── webgis_symbol_layer_apply ─────────────────────────────────────────
@@ -369,6 +373,7 @@ def register_cartographic_asset_tools(registry: ToolRegistry) -> None:
         map_mutations=("symbol_asset",),
         failure_modes=("invalid_args", "superseded", "validation_error",
                        "missing_data", "asset_unavailable"),
+                       capabilities=['map_symbol_library'],
     )
 
     # ── webgis_symbol_layer_unbind ────────────────────────────────────────
@@ -394,4 +399,5 @@ def register_cartographic_asset_tools(registry: ToolRegistry) -> None:
         required_context=("map_state",),
         map_mutations=("symbol_asset",),
         failure_modes=("invalid_args", "superseded", "missing_data"),
+        capabilities=['map_symbol_library'],
     )

@@ -10,6 +10,31 @@ from typing import List
 from app.lib.gis.capability_registry import CapabilityDescriptor
 
 CAPABILITIES: List[CapabilityDescriptor] = [
+# 12-12 P1 WP8：planned 工具面能力（声明见各 register；无算法链 producer → 治理面 legal/metadata 通道）。
+    CapabilityDescriptor(
+        id="topology_workbench", name="拓扑规则工作台", category="analysis",
+        domain="geometry",
+        description=("topology_* 七工具 + inspect_edit_constraints + revalidate 声明：跨图层拓扑规则集作者面、durable 检查运行、分页问题面/证据 witness、修复预览与数据集编辑约束面（声明规则 + 基线违规）的只读复检。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="vector_feature_editing", name="矢量要素受控编辑", category="analysis",
+        domain="geometry",
+        description=("vector_dataset_provision / vector_feature_edit_preview / vector_feature_edit_commit / vector_feature_edit_history / vector_feature_lineage / get_impact 声明：typed 编辑目标供给、暂存预览（before/after diff + plan TTL）、会话锁 + 数据版本 CAS 提交、有界 journal 与分割/合并血缘及候选影响投影。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="vector_change_proposal", name="要素变更提案", category="analysis",
+        domain="geometry",
+        description=("vector_change_proposal_* 四工具声明：持久化待审变更提案的起草/列表/三方冲突 diff 与 rebase 预览（应用是所有者 REST 动作）。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
 
         CapabilityDescriptor(
             id="geometry_buffer", name="几何缓冲", category="analysis",

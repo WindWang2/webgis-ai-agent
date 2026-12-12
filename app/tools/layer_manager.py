@@ -1,6 +1,6 @@
 """图层管理工具 (Session Context Management)"""
 import logging
-from typing import List, Optional
+from typing import Any, List, Optional, Union
 from pydantic import BaseModel, Field
 
 from app.tools.strict_schema_types import AnyJsonArg  # noqa: F401 —— strict 投影（ADR-0325 WP2）
@@ -535,7 +535,7 @@ def register_layer_management_tools(registry: ToolRegistry):
         stroke_width: Optional[float] = None,
         stroke_color: Optional[str] = None,
         point_size: Optional[float] = None,
-        dash_array: Optional[str] = None,
+        dash_array: Optional[Union[str, List[Any]]] = None,
         fill: Optional[bool] = None,
         render_type: Optional[str] = None,
         session_id: Optional[str] = None,
@@ -558,7 +558,9 @@ def register_layer_management_tools(registry: ToolRegistry):
         if point_size is not None:
             style["pointSize"] = point_size
         if dash_array is not None:
-            style["dashArray"] = dash_array
+            if isinstance(dash_array, (list, tuple)):
+                dash_array = " ".join(str(part) for part in dash_array)
+            style["dashArray"] = str(dash_array)
         if fill is not None:
             style["fill"] = fill
         if render_type is not None:

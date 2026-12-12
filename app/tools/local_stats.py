@@ -379,6 +379,75 @@ def register_local_stats_tools(registry: ToolRegistry):
         failure_modes=["empty_result"],
         capabilities=["poi_query"],
     )
+    @tool(
+        registry,
+        tier=1,
+        domains=["statistics", "chinese"],
+        name="map_local_yearbook_choropleth",
+        description=(
+            "县域年鉴分级统计图【画年鉴专题图的唯一入口】。"
+            "把县域面板指标接到县级行政区面上，返回带图例的分级填色面。"
+            "✅ 用于：『2020年四川省各县人均地区生产总值分级统计图』"
+            "『某省各县常住人口分级设色』。必须用本工具，不要只调用"
+            "get_local_child_districts 画边界线。"
+            "\n❌ 不要用于：点状 POI、道路、水系。"
+        ),
+        param_descriptions={
+            "region": "统计范围，如 '四川省'、'成都市'",
+            "region_level": "province（下辖县）或 city（下辖区县）",
+            "indicator": "年鉴指标名或子串，如 '人均地区生产总值'",
+            "year": "数据年（县域面板年份，不是出版年）",
+        },
+        execution_policy=ToolExecutionPolicy.THREAD,
+        timeout=120.0,
+        side_effect="pure",
+        network=False,
+        deterministic=True,
+        latency_class="medium",
+        memory_class="medium",
+        scale_class="large",
+        crs_semantics="wgs84",
+        tags=["年鉴", "分级统计图", "choropleth", "行政区", "专题图"],
+        output_semantic_type="geojson_fc",
+        result_size_policy="bounded",
+        failure_modes=["missing_data", "empty_result"],
+        capabilities=["admin_aggregation", "local_data_query"],
+    )
+    def map_local_yearbook_choropleth(
+        region: str,
+        indicator: str,
+        year: Union[int, str] = 2020,
+        region_level: str = "province",
+    ) -> dict:
+        from app.services.local_yearbook import build_yearbook_choropleth
+        from app.tools.local_admin import query_child_districts
+
+        year_i = _to_int(year, 2020)
+        level = "city" if str(region_level).strip().lower() == "city" else "province"
+        rows = query_county_panel(
+            province=region if level == "province" else "",
+            city=region if level == "city" else "",
+            year_from=year_i,
+            year_to=year_i,
+            indicators=[indicator],
+            limit=2000,
+        )
+        if rows.get("error"):
+            return rows
+        boundaries = query_child_districts(
+            region, level, to_wgs84=True, simplified=True,
+        )
+        if isinstance(boundaries, dict) and boundaries.get("error"):
+            return boundaries
+        result = build_yearbook_choropleth(
+            rows.get("rows") or [], boundaries, indicator, year=year_i,
+        )
+        if not result.get("count"):
+            result["correction_hint"] = (
+                "没有把年鉴指标接到行政区面上。检查 region/year/indicator 是否与县域面板一致。"
+            )
+        return result
+
     def get_township_center(name: str, adcode: Union[str, int] = "") -> dict:
         hit = lookup_township_center(name, _to_str(adcode))
         if hit is None:

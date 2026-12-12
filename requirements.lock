@@ -106,9 +106,9 @@ et-xmlfile==2.0.0
     # via openpyxl
 faiss-cpu==1.16.1
     # via -r requirements.txt
-fastapi==0.166.0
+fastapi==0.167.0
     # via -r requirements.txt
-filelock==4.4.1
+filelock==4.5.1
     # via
     #   huggingface-hub
     #   torch
@@ -151,13 +151,13 @@ httpx==0.29.0
     # via -r requirements.txt
 httpx2==2.18.1
     # via huggingface-hub
-huggingface-hub==2.6.0
+huggingface-hub==2.7.0
     # via
     #   kernels
     #   sentence-transformers
     #   tokenizers
     #   transformers
-idna==3.21
+idna==3.22
     # via
     #   anyio
     #   httpx
@@ -275,7 +275,7 @@ openpyxl==3.1.5
     # via -r requirements.txt
 opentelemetry-api==1.46.1
     # via fastapi
-osmium==4.3.2
+osmium==4.4.0
     # via -r requirements.txt
 packaging==26.4
     # via
@@ -465,7 +465,7 @@ rasterstats==0.23.0
     # via -r requirements.txt
 redis==8.2.0
     # via -r requirements.txt
-regex==2026.12.8
+regex==2026.12.10
     # via
     #   tiktoken
     #   transformers
@@ -482,7 +482,7 @@ rich==15.0.0
     #   typer
 safetensors==0.8.0
     # via transformers
-scikit-learn==1.9.1
+scikit-learn==1.10.0
     # via
     #   -r requirements.txt
     #   esda
@@ -548,7 +548,7 @@ tqdm==4.70.1
     #   huggingface-hub
     #   sentence-transformers
     #   transformers
-transformers==5.27.0
+transformers==5.27.1
     # via sentence-transformers
 triton==3.9.0
     # via torch

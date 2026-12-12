@@ -31,6 +31,7 @@ Conversation 行**——resume_anchor 同款，杜绝「首个发言者认领」
 """
 from __future__ import annotations
 
+from contextlib import suppress
 import json
 import logging
 import re
@@ -96,7 +97,7 @@ def _is_secret_key(key: str) -> bool:
 def _sanitize_node(value: Any, key: str = "") -> Any:
     """递归净化（确定性）：身份键剔除、秘密键打码、文本叶子净化。"""
     if isinstance(value, dict):
-        out: Dict[str, Any] = {}
+        out: Dict[str, object] = {}
         for k, v in value.items():
             ks = str(k)
             if ks.lower() in _IDENTITY_KEYS:
@@ -119,7 +120,7 @@ def sanitize_bundle_node(value: Any) -> Any:
 # ── 指纹（往返一致性的唯一度量；content_fingerprint 单一来源） ───────────────
 
 
-def bundle_fingerprint(bundle: Dict[str, Any]) -> str:
+def bundle_fingerprint(bundle: Dict[str, object]) -> str:
     """包指纹 = checkpoint payload（去挥发键）内容指纹；缺席 → 空串。"""
     from app.services.chat.continuation_checkpoint import (
         _VOLATILE_KEYS,
@@ -183,11 +184,12 @@ async def _usage_summary_projection(session_id: str, *, db: Any = None) -> Dict[
         return {"available": False, "reason": type(exc).__name__[:40]}
     finally:
         if gen is not None:
-            # brief_tools 同款：驱动 get_async_db 生成器走清理分支（归还连接）。
+            # brief_tools 同款：驱动 get_async_db 生成器走清理分支（归还
+            # 连接）。StopAsyncIteration 是耗尽哨兵——suppress 的语句级
+            # 显式形态（WP7 棘轮：静默 except 收敛）。
             try:
-                await gen.__anext__()
-            except StopAsyncIteration:
-                pass
+                with suppress(StopAsyncIteration):
+                    await gen.__anext__()
             except Exception:  # noqa: BLE001 — 归还失败不掩盖主流程
                 logger.debug("[portable] db release failed", exc_info=True)
     return sanitize_bundle_node({
@@ -388,10 +390,11 @@ async def import_session(
     finally:
         if own_db and gen is not None:
             # brief_tools 同款：驱动 get_async_db 生成器走清理分支。
+            # StopAsyncIteration 是生成器耗尽的控制流哨兵——suppress 的
+            # 语句级显式形态（WP7 棘轮：静默 except 收敛）。
             try:
-                await gen.__anext__()
-            except StopAsyncIteration:
-                pass
+                with suppress(StopAsyncIteration):
+                    await gen.__anext__()
             except Exception:  # noqa: BLE001 — 归还失败不掩盖主流程
                 logger.debug("[portable] db release failed", exc_info=True)
 
@@ -399,13 +402,13 @@ async def import_session(
 # ── doctor 探针（WP7：export_import_check = ok / mismatch） ─────────────────
 
 
-def export_import_probe() -> Dict[str, Any]:
+def export_import_probe() -> Dict[str, object]:
     """导出/导入面的活体探针（pi_doctor continuation 域消费，零写副作用）。
 
     服务函数在场 + 版本一致 + 双端点在路由表 → ``ok``；任一缺席/漂移 →
     ``mismatch``（诚实披露，不产假 ok）。
     """
-    checks: Dict[str, Any] = {
+    checks: Dict[str, object] = {
         "export_session": callable(globals().get("export_session")),
         "import_session": callable(globals().get("import_session")),
         "bundle_version": BUNDLE_VERSION == 1,

@@ -49055,7 +49055,7 @@
     ]
    },
    "post": {
-    "description": "保存图集模板（保存期校验 typed 422；归属需要认证用户或 owner_token）。\n\n同步端点（workflow_schedules.py 同款：FastAPI 线程池承载 Session）。",
+    "description": "保存图集模板（保存期校验 typed 422；创建者归属 = 调用者）。\n\n同步端点（workflow_schedules.py 同款：FastAPI 线程池承载 Session）。",
     "operationId": "create_atlas_template_api_v1_atlas_templates_post",
     "parameters": [
      {
@@ -53371,7 +53371,7 @@
   },
   "/api/v1/chat/sessions/import": {
    "post": {
-    "description": "会话导入（ADR-0337 WP4）：校验（format/version/schema）→ 冲突策略\n（skip/rename/overwrite）→ checkpoint 写入 + 新会话归属当前 caller。\n体积超限 413；校验失败 typed 422；overwrite 越权 404（存在性不泄漏）。",
+    "description": "会话导入（ADR-0337 WP4）：校验（format/version/schema）→ 冲突策略\n（skip/rename/overwrite）→ checkpoint 写入 + 新会话归属当前 caller。\n体积超限 413；校验失败 typed 422；overwrite 越权 404（存在性不泄漏）。\n匿名在依赖层 401（服务层 owner_token 纪律保留给内部调用面）。",
     "operationId": "import_session_endpoint_api_v1_chat_sessions_import_post",
     "parameters": [
      {

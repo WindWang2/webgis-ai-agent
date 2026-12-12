@@ -27,6 +27,24 @@ logger = logging.getLogger(__name__)
 
 LEVELS = ("country", "province", "city", "district")
 
+# 县级行政区在 ChinaAdminDivisonSHP 里落在 District 层。模型常传 county。
+_LEVEL_ALIASES = {
+    "county": "district",
+    "counties": "district",
+    "县": "district",
+    "区县": "district",
+    "县级": "district",
+    "prefecture": "city",
+    "地级市": "city",
+    "省": "province",
+    "国": "country",
+}
+
+
+def _canonicalize_level(level: str) -> str:
+    key = (level or "").strip().lower()
+    return _LEVEL_ALIASES.get(key, key)
+
 _LEVEL_FILES = {
     "country": ("1. Country", "country.shp"),
     "province": ("2. Province", "province.shp"),
@@ -168,8 +186,9 @@ def query_admin_boundary(
     simplified: bool = False,
 ) -> Dict[str, Any]:
     """共享查询实现：工具与 HTTP 路由共用。"""
+    level = _canonicalize_level(level)
     if level not in _LEVEL_FILES:
-        return {"error": f"不支持的级别: {level}（可选 {', '.join(LEVELS)}）"}
+        return {"error": f"不支持的级别: {level}（可选 {', '.join(LEVELS)}；县/区县用 district 或 county）"}
     if not name and not adcode:
         return {"error": "name 与 adcode 至少提供一个"}
     gdf = _load_level(level)
@@ -270,13 +289,17 @@ def query_child_districts(
     *,
     to_wgs84: bool = False,
     simplified: bool = False,
+    child_level: str = "district",
 ) -> Dict[str, Any]:
-    """子级统一从 district.shp 查询；父级列按 parent_level 选择。"""
+    """下级区划。默认区县（district.shp）；地级市用 child_level=city。"""
     parent_col_map = {"city": "ct_name", "province": "pr_name"}
     filter_col = parent_col_map.get(parent_level)
     if filter_col is None:
         return {"error": f"parent_level 仅支持 {', '.join(parent_col_map)}"}
-    gdf = _load_level("district")
+    child_level = _canonicalize_level(child_level)
+    if child_level not in ("city", "district"):
+        return {"error": "child_level 仅支持 city（地级市）或 district（区县）"}
+    gdf = _load_level(child_level)
     if gdf is None:
         # 在线高德下级行政区查询降级
         try:
@@ -349,15 +372,15 @@ def query_child_districts(
         filter_col = fallback
     result = gdf[gdf[filter_col].astype(str).str.contains(str(parent_name), na=False, regex=False)]
     if result.empty:
-        return {"error": f"未找到 '{parent_name}'（{parent_level}）下的区/县"}
+        label = "地级市" if child_level == "city" else "区/县"
+        return {"error": f"未找到 '{parent_name}'（{parent_level}）下的{label}"}
     result = _project_result(result, to_wgs84=to_wgs84, simplified=simplified)
     out = _to_feature_collection(
         result,
         note=_CRS_NOTE_WGS if to_wgs84 else _CRS_NOTE_GCJ,
         crs=None if to_wgs84 else "gcj02",
     )
-    # 子级查询恒为 district 级（区/县界）
-    out["metadata"] = {**(out.get("metadata") or {}), "admin_level": "district"}
+    out["metadata"] = {**(out.get("metadata") or {}), "admin_level": child_level}
     return out
 
 
@@ -372,7 +395,7 @@ def register_local_admin_tools(registry: ToolRegistry):
           ),
           param_descriptions={
               "name": "行政区名称（包含匹配），如'成都市'、'锦江区'",
-              "level": "级别: 'country', 'province', 'city', 'district'",
+              "level": "级别: country / province / city / district。县、区县在 district 层，传 county 会自动按 district 查",
               "adcode": "六位行政编码精确查询（与 name 二选一），如 '510100'",
               "to_wgs84": "true 时将 GCJ-02 转为 WGS84（默认 false 保持原生坐标系）",
               "simplified": "true 时简化几何（~100m 容差），省级以上大边界建议开启",
@@ -405,7 +428,11 @@ def register_local_admin_tools(registry: ToolRegistry):
         )
 
     @tool(registry, tier=2, domains=["chinese"], name="get_local_child_districts",
-          description="本地下级行政区查询：获取指定城市或省份下的所有区/县边界。比在线 API 更快。",
+          description=(
+              "本地下级行政区查询：省下的地级市用 child_level=city，"
+              "市或省下的区县用 child_level=district（默认）。"
+              "画『四川省各地级市边界』必须 child_level=city，不要用默认区县层。"
+          ),
           side_effect="pure",
           network=True,
           latency_class="fast",
@@ -420,6 +447,7 @@ def register_local_admin_tools(registry: ToolRegistry):
           param_descriptions={
               "parent_name": "上级行政区名称，如'成都市'、'四川省'",
               "parent_level": "上级级别: 'province', 'city'",
+              "child_level": "子级: district=区县（默认），city=地级市",
               "to_wgs84": "true 时将 GCJ-02 转为 WGS84（默认 false）",
               "simplified": "true 时简化几何（推荐，区县数量多）",
           })
@@ -428,7 +456,9 @@ def register_local_admin_tools(registry: ToolRegistry):
         parent_level: str = "city",
         to_wgs84: bool = False,
         simplified: bool = False,
+        child_level: str = "district",
     ) -> dict:
         return query_child_districts(
             parent_name, parent_level, to_wgs84=to_wgs84, simplified=simplified,
+            child_level=child_level,
         )

@@ -45,7 +45,11 @@ def tpl_env(tmp_path, monkeypatch):
     from sqlalchemy.orm import sessionmaker
 
     from app.api.routes import atlas_jobs as atlas_routes
-    from app.core.auth import get_current_user_optional, get_owner_token
+    from app.core.auth import (
+        get_current_user,
+        get_current_user_optional,
+        get_owner_token,
+    )
     from app.core.database import get_async_db, get_db
     from app.models.db_model import Base, Conversation
 
@@ -100,6 +104,9 @@ def tpl_env(tmp_path, monkeypatch):
         return {"user_id": holder["user_id"]}
 
     app.dependency_overrides[get_current_user_optional] = current_user
+    # 12-12 P1 WP1 守卫回归修复后 create/delete 走 get_current_user（强
+    # 制认证）；override 同一身份，保持被测行为不变。
+    app.dependency_overrides[get_current_user] = current_user
     app.dependency_overrides[get_owner_token] = lambda: None
     app.dependency_overrides[get_async_db] = override_async_db
     app.dependency_overrides[get_db] = override_sync_db

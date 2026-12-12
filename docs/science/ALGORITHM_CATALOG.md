@@ -5,7 +5,7 @@
 > 各域包 `PARAMETER_CONTRACTS`（参数契约）。
 > 再生成：`python scripts/gen_science_catalog.py`。
 
-统计：215 能力 · 274 算法 · 131 参数契约。
+统计：237 能力 · 274 算法 · 131 参数契约。
 
 ## `accessibility` — 网络可达性
 
@@ -33,6 +33,10 @@
 - **`admin.boundary_lookup`** 行政区边界获取（`native`·成熟度 实验）
   - 假设：行政区边界检索（本地优先，在线兜底）
   - 局限：在线兜底结果可变（deterministic=False 已声明）
+
+## `analysis_diagnostics` — 分析质量诊断原语
+
+interpolation_block_cv / density_edge_diagnostic / cluster_stability 声明：空间分块交叉验证（防泄漏）、KDE 密度质量守恒诊断与聚类稳定性（ARI 一致性 + 轮廓系数）的确定性量度。
 
 ## `analytical_density` — 分析密度
 
@@ -102,6 +106,10 @@ x 与 W·y 的空间共变（Wartenberg 1985；共位相关非因果）。
   - 资源包络：24B/要素，对预算 200000，要素硬上限 500000
   - 取消：chunk_boundary
   - 数值容差：rtol=0.001，atol=1e-09
+
+## `cartography_acceptance_qa` — 成图验收与修复证据链
+
+webgis_map_acceptance_inspect / webgis_map_remediation_plan / webgis_map_remediation_apply / webgis_visual_evidence_read 声明：分层四态成图验收、finding→修复候选编译、用户同意后的顺序 CAS 修复执行，与已授权视觉证据的权威读取。
 
 ## `cartography_paper_scale_apply` — 纸面比例尺综合受控落笔
 
@@ -251,6 +259,10 @@ G27 尺度表达策略的只读检查面：图层当前有效尺度/档位/隐�
   - 假设：绑定契约：每个候选工具已在 ToolRegistry 注册，且其描述符显式声明本能力（conformance 节点逐能力钉住，漂移即红）
   - 局限：能力语义 planned：算法级参数契约/科学元数据尚未建立；planned 能力不进入分析派发（resolver 对非 native 能力 unavailable）
 
+## `data_delivery` — 数据交付通道
+
+delivery_capabilities / preview_data_delivery / submit_data_delivery / get_data_delivery / check_batch_collection 声明：交付格式能力真实探测、提交前有界预览（损失清单 requires_ack）、多格式交付提交与任务回执/批量收取资格校验。
+
 ## `data_fusion_authoring` — 多源实体融合
 
 多来源同一地理实体的可证明融合作者面：来源资格卡、融合预览（只读不合并）、ID/空间/名称三通道 blocking 匹配与证据评分、歧义保护、字段/几何冲突审阅（CAS 决定+人工锁定）、受权 commit 产出不可变融合数据集版本（provenance/质量报告/许可署名随附）、来源刷新影响面与锁定继承。
@@ -290,6 +302,10 @@ G27 尺度表达策略的只读检查面：图层当前有效尺度/档位/隐�
 ## `dataset_ingestion` — 导入批次提交
 
 staged 导入批次提交为多容器图层与表格（import_batch_commit）。
+
+## `dataset_materialization` — 远程数据受控物化
+
+materialize_dataset / materialize_remote_raster_asset / read_coverage_subset 声明：远程查询/COG 资产/OGC Coverage 的显式预算窗口读取与本地 ref 物化（SSRF 门 + 可取消 + 请求记账）。
 
 ## `dataset_preparation` — 导入计划与批次预览
 
@@ -363,6 +379,10 @@ N 源（2..4）有界左深链式联邦查询：属性/空间连接与聚合逐�
 
 安全表达式类型化字段计算：函数目录、预览与完整派生、成果回读（field_compute_catalog/preview/apply/result 工具）。
 
+## `field_contract_authoring` — 业务字段合同
+
+webgis_field_contract_* 四工具声明：数据集业务字段合同（类型/必填/取值域/唯一性/条件规则）的草稿、检视、幂等评估作业与激活证据收据。
+
 ## `frame_product_bind` — 多画幅产品绑定
 
 把会话数据绑定为多画幅产品：画幅身份登记（layout.frames）+产品契约（frame_product）+ 跨画幅共享分级（真实数据并集只算一次；frame_product_bind/unbind）。
@@ -390,6 +410,10 @@ N 源（2..4）有界左深链式联邦查询：属性/空间连接与聚合逐�
 - **`stats.general_g`** Getis-Ord General G（全局高值聚集）（`native`·成熟度 已验证，契约: `general_g_analysis`，出处: `getis_ord1992`）
   - 假设：G=Σ_{i≠j} w_ij·x_i·x_j / Σ_{i≠j} x_i·x_j，二值距离阈值权重；值必须非负（计数/强度语义）；负值拒绝；距离阈值缺省按 8 近邻平均距离自动（E-7 规则）
   - 局限：G 显著偏低=低值聚集（clustered-low），不是『高值聚集』的镜像陈述；G 只检验高值聚集，不能定位热点（定位用 hotspot_analysis/h3_lisa）；非负约束使 General G 不适用于中心化/标准化变量
+
+## `generated_files_registry` — 生成文件登记面
+
+get_generated_file / list_generated_files 声明：会话已生成文件（地图/报告/交付/配准/简报）的目录与单文件权威详情（refs-only，不含下载票据）。
 
 ## `geocoding` — 地理编码
 
@@ -456,6 +480,10 @@ GEOS 拓扑叠加（intersection/union/difference 等），纯拓扑不量度。
   - 假设：GEOS 精确拓扑叠加（intersection/union/difference/symmetric_difference/identity）；叠加在 WGS84 工作帧执行：图层 CRS 不一致时先对齐到 layer_a；结果属性 = 两图层属性列的并集（gpd.overlay 语义）
   - 局限：纯拓扑运算：叠加输出坐标仍是度，叠加面积须另投影后量测；输入几何经 make_valid 修复（无效多边形可能改变边界形状）；面×点叠加结果是点集（输出按 polygon_feature_set 声明以面×面为主）
   - 资源包络：512B/要素
+
+## `georeferencing` — 影像地理配准
+
+webgis_georef_* 六工具声明：上传源检视、GCP 草稿计划 CAS、仿射诊断与降采样预览、GCP 残差/检查点报告、durable warp/COG 执行与作业状态。
 
 ## `geostatistical_simulation` — 地统计模拟
 
@@ -777,6 +805,22 @@ webgis_diagram_symbol_inspect/plan/apply 三工具声明：统计图符（饼/�
 
 要素级标注覆写/固定/移位/文字/恢复自动的检视与授权（webgis_label_inspect/webgis_label_author）。
 
+## `map_print_layout` — 纸面版式工作台
+
+webgis_print_layout_* 七工具声明：纸面版式的只读检视/能力矩阵/页清单/有界 dry-run/原子提交（与 UI 同一服务、锁与撤销栈）与真实 PDF/SVG/PNG 导出。
+
+## `map_selection_introspection` — 地图选择集检视
+
+webgis_selection_scope / webgis_selection_inspect 声明：用户框选/条件选择的权威全集句柄检视与可作为分析输入的 scope 验证投影。
+
+## `map_series_authoring` — 系列地图计划与出版生产
+
+webgis_map_series_* 七工具 + webgis_series_production_submit 声明：系列计划的 CRUD/一致性检查/传播预览与逐成员受控应用，以及以冻结计划为输入的逐成员真实渲染出版作业。
+
+## `map_symbol_library` — 制图符号资产库
+
+webgis_symbol_asset_* / webgis_symbol_layer_* 六工具声明：受控 SVG 符号/纹理资产的导入与清单、图层绑定资格检视、零突变预览、钉版本单笔 CAS 绑定与解绑恢复。
+
 ## `map_viewport_control` — 地图视口控制
 
 地图相机/视口控制：坐标飞行定位、bbox/图层缩放适配、zoom/pitch/bearing 调整与全国视图复位（含 MapSpec 视图参数）。
@@ -800,6 +844,10 @@ Agent 自省与扩展面：工具清单查询、子代理委派、技能脚本�
 - **`platform.meta_tool_surface`** 元工具面（工具面绑定契约）（`native`·成熟度 —）
   - 假设：绑定契约：每个候选工具已在 ToolRegistry 注册，且其描述符显式声明本能力（conformance 节点逐能力钉住，漂移即红）
   - 局限：能力语义 planned：算法级参数契约/科学元数据尚未建立；planned 能力不进入分析派发（resolver 对非 native 能力 unavailable）
+
+## `mixed_map_export` — 混合地图导出
+
+webgis_map_export 声明：把冻结 MapSpec 修订编译为矢量边界 + 数值栅格 + 标注 + 图例/标题/比例尺统一的出版链 PDF 或栅格成品。
 
 ## `mnf_transform` — MNF 变换
 
@@ -901,6 +949,10 @@ GeoAI 可提示分割：GeoPrompt artifact（点/框/折线/多边形/参考图�
   - 假设：时序栅格栈（波段=变量）单窗口推理
   - 资源包络：0B/要素，要素硬上限 1
   - 取消：chunk_boundary
+
+## `modelops_governance` — GeoAI 模型治理面
+
+modelops_list/inspect/compatibility/estimate/evaluate/compare/provenance/metrics/history/publish/cancel 十一工具声明：模型目录与描述符检视、资源估算、评估与空间泄漏审计、manifest 对比与出处、lineage 指标登记、图层发布与推理取消。
 
 ## `multi_ring_buffer` — 多环缓冲
 
@@ -1009,6 +1061,10 @@ G/F/J 距离函数（Diggle 1983 / van Lieshout–Baddeley 1996）——最近�
   - 假设：画像为描述性统计（计数/几何/字段元数据），不产出新几何
   - 局限：字段类型推断是启发式（数值/类别判定规则披露于工具层）
 
+## `project_exchange` — 工程包交换
+
+project_exchange_* 六工具声明：.wgproject 工程包的闭包检视、导出/导入计划、受控导入（隔离项目 + ID 重映射 + 单事务回滚）与导出提交（保真回执 + 受保护下载链）。
+
 ## `project_source_version_inventory` — 项目源版本盘点
 
 检查项目数据源版本变化（webgis_check_project_source_updates）。
@@ -1062,6 +1118,10 @@ G/F/J 距离函数（Diggle 1983 / van Lieshout–Baddeley 1996）——最近�
   - 假设：标准 SVD/PCA 无单一经典出处声明——method_references 诚实留空；公共有效掩膜：任一波段无效 → 整行剔除（非 pairwise-complete）；standardize=False 协方差 PCA / True 相关矩阵 PCA（方差 ddof=1）
   - 局限：无流式实现：n_bands·H·W ≤ 16M 像元，超限先拒绝（不假装可扩展）；载荷符号不唯一（SVD 符号约定）——跨运行比较需固定实现版本
 
+## `raster_display_expression` — 栅格显示表达
+
+webgis_raster_expression_* 四工具声明：数值栅格波段清单/单位的权威检视、像元探针、显示表达（组合/拉伸/色带）提交与单幅导出（与 UI 面板同一 CAS 语义）。
+
 ## `raster_reclassify` — 栅格重分类
 
 连续栅格值按方案映射为离散类别。
@@ -1077,6 +1137,10 @@ G/F/J 距离函数（Diggle 1983 / van Lieshout–Baddeley 1996）——最近�
 - **`raster.resample.grid`** 网格重采样/重投影（`native`·成熟度 已验证）
   - 假设：重采样方法（邻近/双线性/平均）显式声明；目标网格由对齐参数决定（WarpedVRT）
   - 局限：重投影经 GDAL/PROJ；极区/跨子午线由 Warp 处理（披露）
+
+## `raster_sampling_workbench` — 栅格采样工作台
+
+webgis_raster_sampling_* 五工具声明：点/线采样计划创建、有界预览、durable 幂等执行（长表 ref + 站点层 + 收据）、成果分页读取与作业状态。
 
 ## `raster_source` — 栅格数据源
 
@@ -1184,6 +1248,10 @@ refs-only 时序立方体描述符：资产/时间/波段/极化/网格/质量/�
 - **`remote.cube.describe`** 时序立方体描述符盘点（`native`·成熟度 已验证）
   - 假设：refs-only：描述符只携带 ref + 元数据，绝不加载栅格 payload；上下文摘要有界（资产样本 + 覆盖摘要），供 planner 消费
   - 局限：本盘点不做质量判断——缺口是上游声明的类型化语义
+
+## `rs_cube_window` — 多维 cube 活窗口
+
+webgis_cube_window_* 五工具声明：多维 cube 的活窗口检视、地理 bbox 有界窗口读、锚点全时相序列、跨时相定量比较与比较成果冻结为可复现专题图层。
 
 ## `rs_joint_fusion` — SAR×光学联合特征融合
 
@@ -1333,6 +1401,10 @@ SAR 地形效应校正：RTC gamma 平坦化（Small 2011，γ_flat=σ⁰·cosθ
 - **`network.service_coverage.consistency`** 多方案路网服务覆盖一致性（`native`·成熟度 已验证，契约: `network_service_coverage_consistency`）
   - 假设：比较对象 = 各方案 Dijkstra 可达的**覆盖边集**（Jaccard），不是地表覆盖面积比；边集相等 ⇔ consistency=1；边权量纲由 cost_unit 声明：米制 = 平面几何长度；时间制 = 显式 travel_time_s/duration_s/cost_s（要素级按段长占比分摊，多段线不重复计总时间）或 speed_mps 换算；时间模式缺真实时间成本 → typed TIME_COST_NOT_EVALUATED，绝不以几何长度冒充秒（秒 ≠ 米）
   - 局限：设施点按最近节点欧氏吸附；不可达设施与吸附失败分别计数披露，不把无覆盖悄悄当零差异；不建模转向惩罚/拥堵；需要转向成本应改用 service_area 族并披露；方案两两比较 O(k²)：方案数受 MAX_SCHEMES 上界约束，超限 typed 拒绝
+
+## `session_governance` — 会话运行治理面
+
+webgis_session_budget_status / webgis_session_model_status / webgis_model_catalog / webgis_turn_context_receipt / webgis_user_decision / webgis_goal_repair_* 声明：会话预算与模型运行状态投影、模型目录、turn 资料回执、有界用户问答与目标补全修复的检视/取消。
 
 ## `shortest_path` — 最短路径
 
@@ -1649,6 +1721,10 @@ CUSUM 单均值漂移定位 + 固定种子 bootstrap 显著性（多变点不在
 - **`platform.temporal_filtering`** 时间筛选（工具面绑定契约）（`native`·成熟度 —）
   - 假设：绑定契约：每个候选工具已在 ToolRegistry 注册，且其描述符显式声明本能力（conformance 节点逐能力钉住，漂移即红）
   - 局限：能力语义 planned：算法级参数契约/科学元数据尚未建立；planned 能力不进入分析派发（resolver 对非 native 能力 unavailable）
+
+## `temporal_media_delivery` — 时序媒体交付
+
+webgis_temporal_media_* 六工具声明：时序地图动画（G35）的能力探测、冻结计划预览、提交渲染编码核验发布、阶段状态、结果读取与协作取消。
 
 ## `temporal_network_inspection` — 时变网络体检
 
@@ -2027,6 +2103,10 @@ DEM 视域：观察点视线遮挡布尔掩膜、可见比例与可见面积（�
   - 假设：绑定契约：每个候选工具已在 ToolRegistry 注册，且其描述符显式声明本能力（conformance 节点逐能力钉住，漂移即红）
   - 局限：能力语义 planned：算法级参数契约/科学元数据尚未建立；planned 能力不进入分析派发（resolver 对非 native 能力 unavailable）
 
+## `topology_workbench` — 拓扑规则工作台
+
+topology_* 七工具 + inspect_edit_constraints + revalidate 声明：跨图层拓扑规则集作者面、durable 检查运行、分页问题面/证据 witness、修复预览与数据集编辑约束面（声明规则 + 基线违规）的只读复检。
+
 ## `traffic_status` — 实时路况
 
 指定矩形/圆形范围内的实时道路拥堵状态查询（拥堵等级+路段长度；外部服务商 API，实时语义、结果不缓存）。
@@ -2118,6 +2198,14 @@ Delaunay TIN 三角网插值（linear / clough_tocher），凸包外不外推。
   - 资源包络：对预算 200000，要素硬上限 2000
   - 取消：chunk_boundary
   - 数值容差：rtol=1e-09，atol=0
+
+## `vector_change_proposal` — 要素变更提案
+
+vector_change_proposal_* 四工具声明：持久化待审变更提案的起草/列表/三方冲突 diff 与 rebase 预览（应用是所有者 REST 动作）。
+
+## `vector_feature_editing` — 矢量要素受控编辑
+
+vector_dataset_provision / vector_feature_edit_preview / vector_feature_edit_commit / vector_feature_edit_history / vector_feature_lineage / get_impact 声明：typed 编辑目标供给、暂存预览（before/after diff + plan TTL）、会话锁 + 数据版本 CAS 提交、有界 journal 与分割/合并血缘及候选影响投影。
 
 ## `volume_estimation` — 基准面土方量
 

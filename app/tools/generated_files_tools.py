@@ -58,6 +58,7 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
         scale_class="small",
         tags=["生成文件", "交付", "目录", "文件管理"],
         failure_modes=["session_not_found", "unauthorized"],
+        capabilities=['generated_files_registry'],
     )
     async def list_generated_files_tool(
         session_id: Optional[str] = None,
@@ -133,6 +134,7 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
         scale_class="small",
         tags=["生成文件", "交付", "详情", "证据"],
         failure_modes=["not_found", "unauthorized", "invalid_id"],
+        capabilities=['generated_files_registry'],
     )
     async def get_generated_file_tool(
         file_id: str,
@@ -188,6 +190,7 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
         scale_class="small",
         tags=["生成文件", "批量收取", "资格", "预算"],
         failure_modes=["invalid_id", "not_found", "unauthorized", "batch_total_exceeded"],
+        capabilities=['data_delivery'],
     )
     async def check_batch_collection_tool(
         file_ids: list[str],

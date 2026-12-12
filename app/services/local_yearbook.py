@@ -257,7 +257,7 @@ def _sheet_rows(
         values = [_jsonable(v) for v in rec[1 : 1 + len(cols)]]
         if not any(v is not None and str(v) != "" for v in values):
             continue  # 整行无数据（表尾空白/省名行/章节行）
-        indicators: Dict[str, Any] = {}
+        indicators: Dict[str, object] = {}
         for merged, v in zip(cols, values):
             if v is None or str(v) == "" or not merged:
                 continue  # 空占位列只保对齐，不产生无名指标
@@ -392,7 +392,7 @@ def ingest_yearbook(
     force: bool = False,
     years: Optional[Iterable[int]] = None,
     progress_cb: Optional[Any] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """乡镇卷 zip 系列 → township_yearbook。幂等：默认跳过已标记完成的年份。
 
     中断恢复语义：年内 DELETE + 全部 sheet INSERT + 完成标记收进**单个
@@ -402,7 +402,7 @@ def ingest_yearbook(
     """
     db = yearbook_db_path()
     conn = _open_db(db)
-    stats: Dict[str, Any] = {"zips": 0, "years": [], "skipped": 0}
+    stats: Dict[str, object] = {"zips": 0, "years": [], "skipped": 0}
     try:
         completed = _completed_years(conn)
         partial_years = {
@@ -482,7 +482,7 @@ def ingest_county_panel(
     xlsx_path: Optional[Path] = None,
     *,
     force: bool = False,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     path = (
         Path(xlsx_path) if xlsx_path
         else yearbook_source_dir() / "【数据年份2000-2024】中国县域面板数据.xlsx"
@@ -539,7 +539,7 @@ def ingest_county_panel(
 # ── 查询面（工具 / 路由共用）─────────────────────────────────────────────
 
 
-def _rows(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> List[Dict[str, Any]]:
+def _rows(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> List[Dict[str, object]]:
     cur = conn.execute(sql, args)
     cols = [d[0] for d in cur.description]
     return [dict(zip(cols, r)) for r in cur.fetchall()]
@@ -549,7 +549,7 @@ def _ro_conn() -> sqlite3.Connection:
     return sqlite3.connect(f"file:{yearbook_db_path()}?mode=ro", uri=True)
 
 
-def yearbook_catalog() -> Dict[str, Any]:
+def yearbook_catalog() -> Dict[str, object]:
     if not yearbook_available():
         return {
             "available": False,
@@ -558,7 +558,7 @@ def yearbook_catalog() -> Dict[str, Any]:
         }
     conn = _ro_conn()
     try:
-        out: Dict[str, Any] = {"available": True, "db": str(yearbook_db_path())}
+        out: Dict[str, object] = {"available": True, "db": str(yearbook_db_path())}
         try:
             out["township_years"] = [
                 r[0] for r in conn.execute(
@@ -606,8 +606,8 @@ def _literal_like(value: str) -> str:
 
 
 def _indicator_filter(
-    full: Dict[str, Any], indicators: Optional[List[str]]
-) -> Dict[str, Any]:
+    full: Dict[str, object], indicators: Optional[List[str]]
+) -> Dict[str, object]:
     """Filter indicator dict by exact key or case-insensitive substring."""
     if not indicators:
         return full
@@ -648,7 +648,7 @@ def query_township(
     district_adcode: str = "",
     indicators: Optional[List[str]] = None,
     limit: int = 200,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """乡镇卷查询：支持按乡镇/区县/地级市名、省份或行政编码查询。"""
     if not yearbook_available():
         return {"error": "年鉴库未生成（python manage.py yearbook-ingest）"}
@@ -706,7 +706,7 @@ def query_county_panel(
     year_to: Optional[int] = None,
     indicators: Optional[List[str]] = None,
     limit: int = 100,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """县域面板查询（2000-2024）：支持按区县名、省份、地级市或 adcode（含省/市前缀）查询。"""
     if not yearbook_available():
         return {"error": "年鉴库未生成（python manage.py yearbook-ingest）"}
@@ -757,10 +757,155 @@ def query_county_panel(
         conn.close()
 
 
+# 最浅档不用近白：叠在浅色底图上县界几乎看不见。
+_CHOROPLETH_BLUES = ("#9ecae1", "#6baed6", "#4292c6", "#2171b5", "#084594")
+
+
+def _as_float(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+        return number if number == number else None
+    if isinstance(value, str):
+        text = value.replace(",", "").replace("，", "").strip()
+        if not text:
+            return None
+        try:
+            number = float(text)
+        except ValueError:
+            return None
+        return number if number == number else None
+    return None
+
+
+def _pick_indicator_value(indicators: Dict[str, Any], needle: str) -> Optional[float]:
+    if needle in indicators:
+        return _as_float(indicators[needle])
+    folded = needle.strip().lower()
+    if not folded:
+        return None
+    for key, raw in indicators.items():
+        if folded in str(key).lower():
+            return _as_float(raw)
+    return None
+
+
+def _quantile_breaks(values: List[float], classes: int = 5) -> List[float]:
+    ordered = sorted(v for v in values if isinstance(v, float))
+    if len(ordered) < 2:
+        return []
+    classes = max(2, min(classes, len(ordered)))
+    breaks = [ordered[0]]
+    for index in range(1, classes):
+        pos = round(index * (len(ordered) - 1) / classes)
+        breaks.append(ordered[pos])
+    breaks.append(ordered[-1])
+    unique = [breaks[0]]
+    for item in breaks[1:]:
+        if item > unique[-1]:
+            unique.append(item)
+    if len(unique) < 2:
+        unique = [ordered[0], ordered[-1] if ordered[-1] > ordered[0] else ordered[0] + 1.0]
+    return unique
+
+
+def build_yearbook_choropleth(
+    rows: List[Dict[str, Any]],
+    boundaries: Dict[str, Any],
+    indicator: str,
+    *,
+    year: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Join county-panel rows onto admin polygons and emit a fill choropleth.
+
+    Boundary tools render as outlines. A graded yearbook map needs the value
+    on the polygon plus a legend, or the canvas stays a single blue stroke.
+    """
+    by_code: Dict[str, float] = {}
+    by_name: Dict[str, float] = {}
+    for row in rows:
+        indicators = row.get("indicators") if isinstance(row.get("indicators"), dict) else {}
+        value = _pick_indicator_value(indicators, indicator)
+        if value is None:
+            continue
+        code = str(row.get("adcode") or "").strip()
+        if code.isdigit():
+            by_code[code.zfill(6)] = value
+        name = str(row.get("county") or row.get("name") or "").strip()
+        if name:
+            by_name[name] = value
+    features_in = boundaries.get("features") if isinstance(boundaries, dict) else None
+    if not isinstance(features_in, list):
+        return {"error": "行政区边界不是 FeatureCollection"}
+    features: List[Dict[str, Any]] = []
+    matched = 0
+    for feature in features_in:
+        if not isinstance(feature, dict):
+            continue
+        props = dict(feature.get("properties") or {})
+        code = ""
+        for key in ("dt_adcode", "adcode", "ct_adcode"):
+            raw = props.get(key)
+            if raw is not None and str(raw).strip():
+                code = str(raw).strip()
+                break
+        if code.isdigit():
+            code = code.zfill(6)
+        name = str(props.get("dt_name") or props.get("name") or "").strip()
+        value = by_code.get(code)
+        if value is None and name:
+            value = by_name.get(name)
+        field_name = indicator.strip() or "value"
+        props[field_name] = value
+        props["indicator"] = indicator
+        if year is not None:
+            props["year"] = year
+        if value is not None:
+            matched += 1
+        geometry = feature.get("geometry")
+        if not isinstance(geometry, dict):
+            continue
+        features.append({"type": "Feature", "properties": props, "geometry": geometry})
+    field_name = indicator.strip() or "value"
+    values = [
+        float(f["properties"][field_name])
+        for f in features
+        if isinstance(f["properties"].get(field_name), float)
+    ]
+    breaks = _quantile_breaks(values, 5)
+    n_classes = max(1, len(breaks) - 1)
+    colors = list(_CHOROPLETH_BLUES[-n_classes:])
+    legend = {
+        "type": "graduated",
+        "field": field_name,
+        "title": indicator,
+        "breaks": breaks,
+        "palette": "Blues",
+        "palette_colors": colors,
+        "method": "quantile",
+        "title": indicator,
+        "nodata": {"color": "#e5e7eb", "label": "无数据"},
+    } if len(breaks) >= 2 else None
+    return {
+        "algorithm": "map_local_yearbook_choropleth",
+        "analysis_type": "choropleth",
+        "legend_spec": legend,
+        "data": {"type": "FeatureCollection", "features": features},
+        "metadata": {
+            "indicator": indicator,
+            "year": year,
+            "matched": matched,
+            "features": len(features),
+        },
+        "count": matched,
+    }
+
+
 _CENTER_COLS = ("name", "adcode", "lng", "lat", "province", "city", "county")
 
 
-def lookup_township_center(name: str, adcode: str = "") -> Optional[Dict[str, Any]]:
+def lookup_township_center(name: str, adcode: str = "") -> Optional[Dict[str, object]]:
     """乡镇中心点（WGS84，gd-poi-ingest 从高德乡镇级地名回填）；adcode 可选消歧。"""
     if not yearbook_available() or not name:
         return None

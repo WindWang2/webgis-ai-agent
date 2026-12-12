@@ -55,7 +55,7 @@ def _get(job: Any, name: str, default: Any = None) -> Any:
     return getattr(job, name, default)
 
 
-def _as_dict(value: Any) -> Dict[str, Any]:
+def _as_dict(value: Any) -> Dict[str, object]:
     return dict(value) if isinstance(value, Mapping) else {}
 
 
@@ -67,11 +67,11 @@ def _clean_str(value: Any) -> str:
     return str(value)[:_MAX_STR] if value is not None else ""
 
 
-def _result_summary(job: Any) -> Dict[str, Any]:
+def _result_summary(job: Any) -> Dict[str, object]:
     return _as_dict(_get(job, "result_summary"))
 
 
-def _atlas_params(job: Any) -> Dict[str, Any]:
+def _atlas_params(job: Any) -> Dict[str, object]:
     params = _as_dict(_get(job, "parameters"))
     atlas = _as_dict(params.get("atlas"))
     return atlas if atlas else {}
@@ -153,29 +153,29 @@ class AtlasPlanDiff(BaseModel):
 # ── 内部投影 ─────────────────────────────────────────────────────────────
 
 
-def _sheet_entries(summary: Dict[str, Any]) -> Optional[Dict[str, Dict[str, Any]]]:
+def _sheet_entries(summary: Dict[str, object]) -> Optional[Dict[str, Dict[str, object]]]:
     """index_map_source.sheets → {sheet_id: entry}（计划快照面）。"""
     source = _as_dict(summary.get("index_map_source"))
     sheets = _as_list(source.get("sheets"))
     if not sheets and not source:
         return None
-    out: Dict[str, Dict[str, Any]] = {}
+    out: Dict[str, Dict[str, object]] = {}
     for sheet in sheets[:_MAX_SHEETS]:
         if isinstance(sheet, Mapping) and sheet.get("sheet_id"):
             out[str(sheet["sheet_id"])[:64]] = dict(sheet)
     return out
 
 
-def _page_entries(summary: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+def _page_entries(summary: Dict[str, object]) -> Dict[str, Dict[str, object]]:
     """result_summary.pages → {page_id: entry}（渲染结果面）。"""
-    out: Dict[str, Dict[str, Any]] = {}
+    out: Dict[str, Dict[str, object]] = {}
     for page in _as_list(summary.get("pages"))[:_MAX_SHEETS]:
         if isinstance(page, Mapping) and page.get("page_id"):
             out[str(page["page_id"])[:64]] = dict(page)
     return out
 
 
-def _plan_faces(job: Any, use_index: bool) -> Dict[str, Any]:
+def _plan_faces(job: Any, use_index: bool) -> Dict[str, object]:
     """单侧计划面投影：sheets（约定取数面）+ overrides + qa + 指纹。
 
     ``use_index``：True = index_map_source 计划快照面（网格/走廊分幅）；
@@ -214,7 +214,7 @@ def _override_values(raw: Any) -> Dict[str, Optional[str]]:
     return values
 
 
-def _violation_codes(qa: Dict[str, Any]) -> List[str]:
+def _violation_codes(qa: Dict[str, object]) -> List[str]:
     codes = []
     for v in _as_list(qa.get("violations")):
         if isinstance(v, Mapping) and v.get("code"):
@@ -235,8 +235,8 @@ def diff_atlas_plans(job_a: Any, job_b: Any) -> AtlasPlanDiff:
     face_a = _plan_faces(job_a, use_index=use_index)
     face_b = _plan_faces(job_b, use_index=use_index)
 
-    sheets_a: Dict[str, Dict[str, Any]] = face_a["sheets"]
-    sheets_b: Dict[str, Dict[str, Any]] = face_b["sheets"]
+    sheets_a: Dict[str, Dict[str, object]] = face_a["sheets"]
+    sheets_b: Dict[str, Dict[str, object]] = face_b["sheets"]
     ids_a = set(sheets_a)
     ids_b = set(sheets_b)
     added = sorted(ids_b - ids_a)
@@ -270,8 +270,8 @@ def diff_atlas_plans(job_a: Any, job_b: Any) -> AtlasPlanDiff:
             unavailable.add("page_number")
 
     # 标注覆写（sheet_id 并集；added/removed 单侧覆写也计入 changed 计数）。
-    overrides_a: Dict[str, Any] = face_a["overrides"]
-    overrides_b: Dict[str, Any] = face_b["overrides"]
+    overrides_a: Dict[str, object] = face_a["overrides"]
+    overrides_b: Dict[str, object] = face_b["overrides"]
     override_ids = set(overrides_a) | set(overrides_b)
     override_changes: List[LabelOverrideChange] = []
     overrides_added = overrides_removed = 0
@@ -289,8 +289,8 @@ def diff_atlas_plans(job_a: Any, job_b: Any) -> AtlasPlanDiff:
                 values_a=vals_a, values_b=vals_b))
 
     # QA 差异（门观测面 + violations code 增删）。
-    qa_a: Dict[str, Any] = face_a["qa"]
-    qa_b: Dict[str, Any] = face_b["qa"]
+    qa_a: Dict[str, object] = face_a["qa"]
+    qa_b: Dict[str, object] = face_b["qa"]
     if not face_a["qa_present"] or not face_b["qa_present"]:
         unavailable.add("qa")
     gates_changed = sorted(

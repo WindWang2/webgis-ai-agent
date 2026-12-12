@@ -99,7 +99,11 @@ def auth_user_principal(user_id: object, token_version: object | None = None) ->
     binding so previously issued raster/terrain URLs stop verifying —
     matching access-JWT revocation semantics (#2384).
     """
-    return f"user:{user_id}:ver{int(token_version or 0)}"
+    # token_version 按不可信输入面（object）签名；falsy 一律回落 0，truthy
+    # 时运行时为 int-like（调用面保证）。int() 的声明重载不含 object——
+    # 行内精确码放行（WP6 棘轮），运行时逐字节等价。
+    version = token_version or 0
+    return f"user:{user_id}:ver{int(version)}"  # type: ignore[call-overload]
 
 
 def session_capability_principal(

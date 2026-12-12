@@ -12,6 +12,15 @@ from typing import List
 from app.lib.gis.capability_registry import CapabilityDescriptor
 
 CAPABILITIES: List[CapabilityDescriptor] = [
+# 12-12 P1 WP8：planned 工具面能力（声明见各 register；无算法链 producer → 治理面 legal/metadata 通道）。
+    CapabilityDescriptor(
+        id="rs_cube_window", name="多维 cube 活窗口", category="analysis",
+        domain="raster",
+        description=("webgis_cube_window_* 五工具声明：多维 cube 的活窗口检视、地理 bbox 有界窗口读、锚点全时相序列、跨时相定量比较与比较成果冻结为可复现专题图层。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
 
         CapabilityDescriptor(
             id="rs_cube_describe", name="时序立方体描述", category="raster",

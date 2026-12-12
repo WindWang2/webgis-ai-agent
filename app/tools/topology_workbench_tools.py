@@ -73,6 +73,7 @@ def register_topology_workbench_tools(registry: ToolRegistry) -> None:
             "project_id": "项目归属（可选）",
             "session_id": "会话归属（可选；运行时注入）",
         },
+        capabilities=['topology_workbench'],
     )
     async def webgis_topology_ruleset_configure(
         name: str,
@@ -151,6 +152,7 @@ def register_topology_workbench_tools(registry: ToolRegistry) -> None:
             "session_id": "会话 id（运行时注入，无需传）",
             "project_id": "项目 id（可选）",
         },
+        capabilities=['topology_workbench'],
     )
     async def webgis_topology_check_run(
         ruleset_id: str,
@@ -212,6 +214,7 @@ def register_topology_workbench_tools(registry: ToolRegistry) -> None:
             "注意：全部规则 blocked/unknown 时整体不是'通过' —— 诚实呈现未知范围。"
         ),
         param_descriptions={"run_id": "topology_check_run 返回的 run_id"},
+        capabilities=['topology_workbench'],
     )
     async def webgis_topology_check_status(run_id: str) -> Dict[str, Any]:
         user_id, _org, ctx_session = _caller()
@@ -280,6 +283,7 @@ def register_topology_workbench_tools(registry: ToolRegistry) -> None:
             "limit": "页大小（默认 20，≤50）",
             "offset": "偏移",
         },
+        capabilities=['topology_workbench'],
     )
     async def webgis_topology_findings_list(
         run_id: str,
@@ -339,6 +343,7 @@ def register_topology_workbench_tools(registry: ToolRegistry) -> None:
             "有效（stale=true 表示源已变化，定位过期需重检）。"
         ),
         param_descriptions={"finding_id": "问题 id（来自 topology_findings_list）"},
+        capabilities=['topology_workbench'],
     )
     async def webgis_topology_finding_detail(finding_id: str) -> Dict[str, Any]:
         user_id, _org, ctx_session = _caller()
@@ -416,6 +421,7 @@ def register_topology_workbench_tools(registry: ToolRegistry) -> None:
             "session_id": "会话 id（G14 编辑在会话源上执行；运行时注入）",
             "ownership_choice": "归属选择（fill_gap/resolve_overlap 必填）: {'keeper_locator': {...}}",
         },
+        capabilities=['topology_workbench'],
     )
     async def webgis_topology_repair_preview(
         finding_id: str,

@@ -113,6 +113,7 @@ def register_design_spec_tools(registry: ToolRegistry) -> None:
         output_semantic_type="text", result_size_policy="inline_small",
         tags=("设计规范", "制图", "系列地图"),
         failure_modes=("invalid_args",),
+        capabilities=['map_design'],
     )
     @_guard
     def webgis_design_spec_list(limit: int = 10) -> dict:
@@ -153,6 +154,7 @@ def register_design_spec_tools(registry: ToolRegistry) -> None:
         output_semantic_type="text", result_size_policy="inline_small",
         tags=("设计规范", "制图"),
         failure_modes=("invalid_args", "not_found"),
+        capabilities=['map_design'],
     )
     @_guard
     def webgis_design_spec_inspect(spec_id: str) -> dict:
@@ -207,6 +209,7 @@ def register_design_spec_tools(registry: ToolRegistry) -> None:
         output_semantic_type="text", result_size_policy="inline_small",
         tags=("设计规范", "预览"),
         failure_modes=("invalid_args", "not_found"),
+        capabilities=['map_design'],
     )
     @_guard
     def webgis_design_spec_preview(spec_id: str, version: Optional[int] = None) -> dict:
@@ -249,6 +252,7 @@ def register_design_spec_tools(registry: ToolRegistry) -> None:
         data_mutations=("project_memory_write",),
         tags=("设计规范", "创建"),
         failure_modes=("invalid_args", "conflict"),
+        capabilities=['map_design'],
     )
     @_guard
     def webgis_design_spec_create(payload: DictArg) -> dict:
@@ -297,6 +301,7 @@ def register_design_spec_tools(registry: ToolRegistry) -> None:
         data_mutations=("project_memory_write",),
         tags=("设计规范", "版本"),
         failure_modes=("invalid_args", "conflict", "forbidden"),
+        capabilities=['map_design'],
     )
     @_guard
     def webgis_design_spec_version(
@@ -380,6 +385,7 @@ def register_map_design_tools(registry: ToolRegistry) -> None:
         tags=("设计规范", "提取", "系列地图"),
         failure_modes=("invalid_args", "not_found"),
         required_context=("map_state",),
+        capabilities=['map_design'],
     )
     @_guard
     async def webgis_map_design_extract(session_id: str = "") -> dict:
@@ -413,6 +419,7 @@ def register_map_design_tools(registry: ToolRegistry) -> None:
         output_semantic_type="text", result_size_policy="inline_small",
         tags=("设计规范", "推荐"),
         failure_modes=("invalid_args",),
+        capabilities=['map_design'],
     )
     @_guard
     def webgis_map_design_recommend(facts: DictArg) -> dict:
@@ -439,6 +446,7 @@ def register_map_design_tools(registry: ToolRegistry) -> None:
         output_semantic_type="text", result_size_policy="inline_small",
         tags=("设计规范", "绑定", "可比性"),
         failure_modes=("invalid_args", "not_found"),
+        capabilities=['map_design'],
     )
     @_guard
     async def webgis_map_design_check_bindings(spec_id: str, bindings: BareListArg) -> dict:
@@ -486,6 +494,7 @@ def register_map_design_tools(registry: ToolRegistry) -> None:
         tags=("设计规范", "应用", "系列地图"),
         failure_modes=("invalid_args", "not_found", "superseded", "forbidden"),
         required_context=("map_state",),
+        capabilities=['map_design'],
     )
     @_guard
     async def webgis_map_design_apply(

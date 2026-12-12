@@ -118,6 +118,7 @@ def register_goal_repair_tools(registry: ToolRegistry) -> None:
         tags=("GIS", "目标", "补全", "修复", "预览"),
         output_semantic_type="object",
         result_size_policy="bounded",
+        capabilities=['session_governance'],
     )
     async def webgis_goal_repair_preview(session_id: str = "") -> dict:
         from app.services.gis_harness.goal_repair_execution import (
@@ -212,6 +213,7 @@ def register_goal_repair_tools(registry: ToolRegistry) -> None:
         tags=("GIS", "目标", "补全", "状态"),
         output_semantic_type="object",
         result_size_policy="bounded",
+        capabilities=['session_governance'],
     )
     async def webgis_goal_repair_status(
         attempt_id: str = "", session_id: str = "",
@@ -271,6 +273,7 @@ def register_goal_repair_tools(registry: ToolRegistry) -> None:
         tags=("GIS", "目标", "补全", "取消"),
         output_semantic_type="object",
         result_size_policy="bounded",
+        capabilities=['session_governance'],
     )
     async def webgis_goal_repair_cancel(
         attempt_id: str = "", session_id: str = "",
