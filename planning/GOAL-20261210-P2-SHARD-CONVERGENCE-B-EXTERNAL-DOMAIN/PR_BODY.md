@@ -111,7 +111,7 @@ ruff：`ruff check app/ tests/ main.py manage.py` → **All checks passed!**（e
 | 5 | b | **9 failed / 7906 passed**（1599s，与 a 完全同集） | 同上 |
 | 6 | a | **5 failed / 5913 passed / 35 skipped**（1374s） | gpu_worker_holds（单跑绿，顺序面）、p4_webhooks（P4 面/顺序面）、live_registry 255>254（**P1 合并点 dd8037ea4 实测同为 255 —— P1 棘轮账差**）、scale_300k（负载 RSS）、multi_pod（hostname 前缀，12-09 基线同集） |
 | 6 | b | **7 failed / 5911 passed / 35 skipped**（1381s） | 同上 + behavioral_execution ×3（a 遍全绿，顺序面）；p4_webhooks 翻绿 |
-| 5 | post-fix | <!-- POSTFIX --> | 三例修复（skills/alloc/j2 确定化）落地后复验 |
+| 5 | post-fix | **10 failed / 7905 passed / 21 skipped**（1676s） | skills + alloc 已清零 ✓；交付族 j1/j2_ticket/j3 由 j2 硬化初始版本的误注入污染（**已修**，清理后 9/10 green）；j2 残留 = 产品契约缺口（见 D17） |
 
 说明：分片 1 两遍的失败集互不相交且每例单跑两遍绿 —— 12-06 D 类「负载型 flaky（单跑全绿，两遍归属不一致）」的严格定义；根因面 = dispatch/import 单例 + xdist 共享 to_thread 执行器在满载 worker 内的顺序交互（P3 的 harness 顺序独立性面）。本波已把 3 例从「稳定红」加固为「偶发」（有界轮询 + manifest refresh 纪律），单例隔离属 P3 专项。
 
