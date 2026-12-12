@@ -56,6 +56,49 @@ python scripts/refresh_derived_artifacts.py --lock   # 只重编译 requirements
 跨波集成：`tests/quality/test_system_scenarios.py`（全链
 plan→tools→MapSpec→verify→trace 认证）。
 
+## 旅程车道（quality-e2e，ADR-0146）
+
+journey E2E 三档车道的本地运行口径（lane 定义见
+`.github/workflows/quality-e2e.yml`；旅程注册表与模式契约见
+`frontend/e2e/README.md`）。
+
+### 本地命令
+
+```bash
+cd frontend
+# 冒烟档（mock，无后端，PR 快门）：
+E2E_MODE=mock CI=1 pnpm exec playwright test --project=journeys --grep @smoke
+# full 档（mock，nightly 主套件；j61 双画布压力旅程按 ADR-0333 隔离单跑）：
+E2E_MODE=mock CI=1 pnpm exec playwright test --project=journeys --grep-invert "journey-61" --workers=2
+E2E_MODE=mock CI=1 pnpm exec playwright test e2e/journeys/j61-map-comparison.journey.ts --project=journeys --workers=1
+pnpm run test:a11y
+# real 档（真实后端栈，nightly）：先起依赖栈再跑，见下方前置依赖。
+E2E_MODE=real REQUIRE_BROWSER=1 pnpm exec playwright test --project=journeys
+```
+
+### 前置依赖
+
+- **mock / smoke / a11y**：无后端（`page.route` 应答全部产品 API）；需要
+  chromium（`pnpm exec playwright install chromium`）与字体（CJK 渲染断言
+  依赖 `fonts-noto-cjk`）。
+- **real**：docker 栈（redis + postgis，见 quality-e2e.yml `journey-real`
+  的 services 定义）、确定性 LLM stub（`frontend/e2e/tools/llm-stub.mjs`）、
+  `manage.py create-admin` 预置 `E2E_USER/E2E_PASS`、PostGIS fabric fixture
+  （`frontend/e2e/tools/seed-fabric-source.py`）、celery solo worker、
+  `pnpm build` + `next start`。执行机无 docker 时 CI 的 `journey-real-gate`
+  显式 skip 并在作业摘要写明 `not_run` 与原因（不是绿通过）。
+
+### 判定口径
+
+- **retries=0**（ADR-0146）：flaky 即红，不用重试掩盖；失败面漂移按
+  「两态取证」定位（mock 与 real / 干净与负载两态对照），阈值分档必须
+  显式常量 + 环境依据注释（如 `UPLOAD_DONE_TIMEOUT_MS`/`COG_JOB_TIMEOUT_MS`）。
+- **两态取证**：real-only 旅程（如 g48）无 mock 双胞胎时，以同域后端回归网
+  （如 `pytest -k georeferencing`）+ real 车道运行输出为准；mock 车道
+  同 UI 路径通过只作为辅助证据，不得替代 real 结论。
+- real 车道本地未跑（如开发机无 docker）时，PR 必须如实披露 `not_run`
+  并给出上述替代证据链，不得以 mock 通过冒充 real 通过。
+
 ## 原则
 
 1. **派生优先**：registry 与测试套件是唯一事实源；本平台一切产物可再生，

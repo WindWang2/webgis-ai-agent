@@ -19,6 +19,8 @@ scripts/
 !/scripts/g05_task_acceptance.py
 # G06：能力生态 5 分钟本地验收入口（CLI/检查器/离线演示/Oracle pytest/catalog 漂移门）
 !/scripts/verify_capability_ecosystem.py
+# P3 2026-12-12：分片顺序独立性校验（默认序 vs 逆序 junitxml 失败集比对）
+!/scripts/check_shard_order_independence.py
 # G05：本地运行产物（CLI 报告）与栅格 fixture 工作区（validate_data_path 允许区）
 /reports/
 /tmp/

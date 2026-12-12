@@ -123,6 +123,10 @@ test.describe('journey-g48 GCP Georeferencing Workbench', () => {
     page,
   }) => {
     test.skip(MODE !== 'real', REAL_ONLY_REASON);
+    // 两态口径（见 COG_JOB_TIMEOUT_MS）：real 前奏（登录/会话/工作台）+
+    // 上传 + COG 作业等待（90s 分档）超出默认 60s 单测预算 —— 显式放宽
+    // 单测预算，让 90s 分档真正可达（非 retries 掩盖）。
+    test.setTimeout(150_000);
     const token = await loginViaApi(page);
     const authHeaders = { Authorization: `Bearer ${token}` };
 

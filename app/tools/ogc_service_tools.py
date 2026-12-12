@@ -229,6 +229,18 @@ def register_ogc_service_tools(registry: ToolRegistry) -> None:
                 bands=bands,
                 max_cells=int(max_cells),
             )
+        except CoverageReadError as e:
+            # 必须先于 DataFabricError：CoverageReadError 是其子类，若被
+            # 泛化分支截获，error_type 会退化为类级 code（SOURCE_BAD_RESPONSE）
+            # 而丢掉封闭 reason_code（capability_not_declared 等，M3 测试断言
+            # 依据）—— typed 拒绝契约被顺序性破坏。
+            return {
+                "status": "error",
+                "error_type": e.reason_code,
+                "error": str(e),
+                "details": e.details,
+                "ref": None,
+            }
         except DataFabricError as e:
             # SSRF 拒绝/连接剖面非法 → typed 回执（与 inspect_data_service
             # 的 R2 N4a 修法同口径），不裸穿。
@@ -245,14 +257,6 @@ def register_ogc_service_tools(registry: ToolRegistry) -> None:
                 "error_type": "invalid_args",
                 "error": f"subsets/bbox 形态非法: {e}"[:300],
                 "details": None,
-                "ref": None,
-            }
-        except CoverageReadError as e:
-            return {
-                "status": "error",
-                "error_type": e.reason_code,
-                "error": str(e),
-                "details": e.details,
                 "ref": None,
             }
         return _bounded_receipt(result)
