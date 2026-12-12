@@ -26,7 +26,8 @@
 
 ## 验证命令与输出摘要（Test Evidence）
 
-- `pytest tests/test_api_auth_required.py tests/unit/local_cartography tests/unit/yearbook -q --no-cov` → **100 passed**（auth 守卫 42 + local_cartography 42 + yearbook REST 16）；PUBLIC_MUTATING_ALLOWLIST 零新增（AST 扫描全 mutating 路由通过）。
+- `pytest tests/test_api_auth_required.py tests/unit/local_cartography tests/unit/yearbook -q --no-cov` → **106 passed**（auth 守卫 42 + local_cartography 46 + yearbook REST 18，含 review 跟进 +6）；PUBLIC_MUTATING_ALLOWLIST 零新增（AST 扫描全 mutating 路由通过）。
+- 独立对抗 review 跟进（第二提交 `6aae3716a`）：0 P0；P1 ×2 清零（派生文件门：preflight exit 0 + readiness 快照不动点收敛；工作树修复随本 PR 入账）；P2 ×6 全修（发布文案三元反转 / 并发唯一键冲突 typed 409 / job kind 校验 409 / QA 空集不通过 / 单项长度帽 typed 400 / 索引写失败 download_url 置 None）——逐条登记见 `planning/.../REVIEW.md`。
 - 三模板确定性测试（`test_templates_deterministic_two_runs_identical`，parametric ×3）通过；QA 披露码三态测试通过（空值 `choropleth_null_dominant` / 零方差 `choropleth_zero_variance` failure / 极值 `choropleth_outlier_dominant`，样例见 qa.py 测试输出）。
 - 审批接入与回滚审计测试通过（`test_publish_and_rollback_full_flow` 等 16 例 REST + 10 例服务级）。
 - 前端 `npx vitest run components/yearbook test/i18n/key-completeness.test.ts` → 17 + 12 passed；`pnpm run lint` / `pnpm run typecheck` 退出码 0；`rg -n ": any" frontend/components/yearbook frontend/lib/api/yearbook.ts` → 0 命中。
