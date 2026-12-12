@@ -14,7 +14,7 @@
 | 算法 | 复杂度 | 精度 | 资源包络 | 变体(窗口) | 取消 | 容差 | 成本 cpu/mem | 执行策略 |
 |---|---|---|---|---|---|---|---|---|
 | `data.ingest.pipeline` | — | — | — | pure_python_inline(pure_python,[1,50000]) | — | — | medium/high | ASYNC |
-| `data.linked_exploration.preview` | — | — | — | — | — | — | medium/high | ASYNC |
+| `data.linked_exploration.preview` | — | — | 96B/feat | — | none | rtol=1e-09,atol=1e-09 | medium/high | ASYNC |
 | `density.analytical.mixed` | — | approximate | — | — | — | — | high/medium | CELERY |
 | `ecology.habitat_suitability` | — | — | 48B/feat | — | none | — | low/low | THREAD |
 | `ecology.landscape_metrics` | — | — | 24B/cell cells≤50000000 | — | chunk_boundary | — | medium/medium | THREAD |
@@ -72,8 +72,8 @@
 | `network.route_optimization` | — | — | — | — | — | — | high/medium | ASYNC |
 | `network.service_area.multi` | — | — | — | — | — | — | high/medium | ASYNC |
 | `network.shortest_path` | — | — | — | — | — | — | high/medium | ASYNC |
-| `network.temporal_accessibility` | — | — | — | — | — | — | high/high | ASYNC |
-| `network.temporal_route` | — | — | — | — | — | — | medium/high | ASYNC |
+| `network.temporal_accessibility` | — | — | 96B/feat | — | none | rtol=1e-09,atol=1e-09 | high/high | ASYNC |
+| `network.temporal_route` | — | — | 64B/feat | — | none | rtol=1e-09,atol=1e-09 | medium/high | ASYNC |
 | `point_pattern.cross_pcf` | — | — | — | — | — | — | high/medium | THREAD |
 | `point_pattern.ripley_k_env` | — | — | — | numpy_permutation_envelopes(numpy,[1,20000]) | — | — | medium/high | THREAD |
 | `point_pattern.space_time_k` | — | — | — | — | — | — | high/medium | THREAD |

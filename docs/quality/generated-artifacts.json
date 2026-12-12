@@ -53,10 +53,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_MANIFEST.md": {
-   "content_fingerprint": "90e8f83ed4f8def7c9ad3c30e663bbf2c9a642a383c9503733c1530061c997af",
+   "content_fingerprint": "300f9e982ad74a82a31dcd1c76b570a21a42e322677256f5970b8d0098eff1cc",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "5b9c50a1cf4d9ec115a705b78b9e77247470653133212187f0a830faa66b0986",
+   "input_fingerprint": "315d215c1ae90926dadab4c36521eb362b57e9afe9a0cd893c3ddbebc0ef9bd2",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -71,7 +71,7 @@
    "content_fingerprint": "41b0f9aab899a0e645c8d7ebd85f09fc63c5cc184d91ae3f2e300dbf29c267d5",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "3ac68f9be6fb7fa7690465778425a87198433227b1a8ab914ef8597323d10f05",
+   "input_fingerprint": "0b53dd70e85991d7e9883a9b8770ba3e77c15bbe7e6ea6e0d30e2e7392b2b36b",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -104,7 +104,7 @@
    "content_fingerprint": "e25c1d1695942b575c006abdfd877b8bd725a6722de6399ed6aba83b6cbfb519",
    "generator": "scripts/gen_determinism_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "00a68224a11e693b6e9f990205d94e672b954018ddaad5ae99a9b4efab2f5a1e",
+   "input_fingerprint": "0a7b8049112a5c61c1341e69acd61fb40ab45294c145f377246d02b50b167ad5",
    "inputs": [
     "app/lib/gis/algorithms"
    ],
@@ -143,10 +143,10 @@
    "scope": "global"
   },
   "docs/quality/quality-manifest.json": {
-   "content_fingerprint": "e608f776de66c7ffcac28d9098a6d839d76c71c788900610b6ebb24f52b47649",
+   "content_fingerprint": "9384eb9fef185b274d20bb854f317bec8d18454dba776780044ebc4e98ae3633",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "5b9c50a1cf4d9ec115a705b78b9e77247470653133212187f0a830faa66b0986",
+   "input_fingerprint": "315d215c1ae90926dadab4c36521eb362b57e9afe9a0cd893c3ddbebc0ef9bd2",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -158,10 +158,10 @@
    "scope": "global"
   },
   "docs/quality/quality-report.json": {
-   "content_fingerprint": "2d8705ed3394c9e8a7dd08575336fb432394e9688db3426fc95946704ee9cf9a",
+   "content_fingerprint": "60a2f1028bc6554b073b3b9e8125106dd845b14bbf46e35dc63b348dabe6495e",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "3ac68f9be6fb7fa7690465778425a87198433227b1a8ab914ef8597323d10f05",
+   "input_fingerprint": "0b53dd70e85991d7e9883a9b8770ba3e77c15bbe7e6ea6e0d30e2e7392b2b36b",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -170,10 +170,10 @@
    "scope": "global"
   },
   "docs/science/BENCHMARK_MANIFEST.md": {
-   "content_fingerprint": "8390b526df866c2e3acae2ce62f2480a693d8c94ef280e6e243c5d9851e393aa",
+   "content_fingerprint": "17bc6d72c2509b32d8d311b38601516b72116a661db787327a65eb832ab0f9e4",
    "generator": "scripts/gen_science_benchmark_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "ab4a0200f254e3a01bc6533f841b7a6fa201cfd706ed4be93f0a9a3228ffbc1f",
+   "input_fingerprint": "38325d865488aface87062dbb9348c588f4400bd2d6bd14b841c8a4acb4edd93",
    "inputs": [
     "app/lib/gis/algorithm_registry.py",
     "app/lib/gis/algorithms"
@@ -181,10 +181,10 @@
    "scope": "global"
   },
   "docs/science/CAPABILITY_CATALOG.md": {
-   "content_fingerprint": "c20ae62fcf45a579f65b2b7f660cce960aa7bd5903bf2c02c6b32f58b1f77885",
+   "content_fingerprint": "1ac4a860a029710733529d73b41bce74a6ff7e774461306d79724700165aa460",
    "generator": "scripts/gen_capability_catalog.py",
    "generator_version": 1,
-   "input_fingerprint": "e6f5789028613ab5b412d089319d8c95ec269a22e79cb7519cd6dd69c27f075d",
+   "input_fingerprint": "b04820bf8e73565516c7708ad6573577a986393544b11676908095425beff445",
    "inputs": [
     "app/lib/gis/capability_registry.py",
     "app/lib/gis/capabilities",

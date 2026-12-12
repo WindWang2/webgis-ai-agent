@@ -14,7 +14,7 @@
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import logging
 
@@ -405,13 +405,13 @@ class WorkflowCostsResponse(BaseModel):
     threshold_events: List[BudgetEventView] = Field(default_factory=list)
 
 
-def _budget_view(row) -> BudgetView:
+def _budget_view(row: Any) -> BudgetView:
     from app.services.workflow_runtime.budgets import budget_view
 
     return BudgetView(**budget_view(row))
 
 
-def _event_view(row) -> BudgetEventView:
+def _event_view(row: Any) -> BudgetEventView:
     return BudgetEventView(
         id=int(row.id),
         budget_id=str(row.budget_id),
