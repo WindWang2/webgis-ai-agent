@@ -54,7 +54,9 @@ async def test_import_commit_status_running_then_completed(ops_env):
     # （分片 -n2 负载下立即查询曾稳定读到 configured —— 竞态非产品缺陷；
     # 与同文件 slow_commit 用例的 120×0.25s 轮询同纪律）。
     st = None
-    for _ in range(120):
+    # 60s 有界窗（xdist 满载下后台 executor 排队可 >30s；同文件 slow_commit
+    # 用例 30s 为下限纪律，此处按分片实测翻倍，仍为有界轮询）。
+    for _ in range(240):
         st = await reg.dispatch(
             "import_commit_status",
             {"batch_id": state.batch_id, "session_id": SESS}, session_id=SESS)

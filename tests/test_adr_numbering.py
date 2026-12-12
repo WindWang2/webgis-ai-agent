@@ -71,6 +71,9 @@ GLOSSARY_SECTION_ADRS = {
     # 0336 首行标题补写后进位；已按 docs/adr/0336 标题核验（图集出版工作台
     # v4 + 工作流运行时 v4 + 前端质量全量守卫）。12-09 D2 同款白名单进位。
     "Atlas Workbench v4 / Workflow Runtime v4": "0336",
+    # 0338 首行标题补写后进位（12-09 D2 / 本波 D14 同款；标题已核验）。
+    # 0339 未引入术语表 section —— 不入白名单。
+    "Atlas Workbench v5 / Workflow Runtime v5": "0338",
 }
 
 #: 存量豁免（冻结于 2026-12-04，实测 305 篇中 108 篇首行无标准标题）。

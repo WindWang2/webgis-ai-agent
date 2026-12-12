@@ -40,14 +40,23 @@ def _list_available_tools_schema(registry) -> dict:
 
 
 def _advertised_domains(registry) -> list[str]:
+    """主动披露的合法域名集合。
+
+    ADR-0339 WP4（L6，P5）：合法取值迁到 schema `enum` 权威携带（此前后
+    描述里逐字重复同一份 / 分隔列表，~230 chars × 每轮恒发）。断言直接读
+    enum（模型 structured-output 实际消费的机器面，比字符串解析更强），
+    描述仅要求指向枚举表。
+    """
     schema = _list_available_tools_schema(registry)
-    desc = (
+    domain_prop = (
         (schema.get("function", {}).get("parameters", {})
-         .get("properties", {}).get("domain", {}).get("description", ""))
+         .get("properties", {}).get("domain", {}))
     )
-    assert "取值之一：" in desc, f"domain description lost its vocab marker: {desc!r}"
-    vocab = desc.split("取值之一：", 1)[1]
-    return [d.strip() for d in vocab.split("/") if d.strip()]
+    desc = domain_prop.get("description", "")
+    assert "枚举" in desc, f"domain description must reference the enum table: {desc!r}"
+    vocab = list(domain_prop.get("enum") or [])
+    assert vocab, "domain field lost its schema enum (audit4 #983 dead-end guard)"
+    return vocab
 
 
 def _registry_domains(registry) -> dict[str, int]:
