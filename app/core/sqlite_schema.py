@@ -22,7 +22,12 @@ from sqlalchemy.engine import Engine
 #: (org_id 归一, name) 重复行，普通启动会在建索引时 IntegrityError 响亮
 #: 失败（非静默；与维护路径同语义）——需先清重再启动。新修订毕业后上抬本
 #: 常量，并同步 tests/unit/test_review_migration_cutover.py 的水位断言。
-_MANAGED_WATERMARK = "0116_workflow_schedule_runs_run_lineage"
+#:
+#: ADR-0338（12-12 P4）：0116→0118。0117/0118 均为加性表/列（0118 另含
+#: atlas_templates 旧行的 lineage_id 常量回填）——不上抬则 fresh SQLite 的
+#: workflows/atlas_templates 停在 0116/0117 形态，init_db 的 create_all
+#: 见表已存在即跳过 → 缺列（no such column: workflows.template_visibility）。
+_MANAGED_WATERMARK = "0118_atlas_v5_workflow_v5"
 
 
 def upgrade_sqlite_schema(engine: Engine) -> None:

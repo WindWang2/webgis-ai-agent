@@ -143,6 +143,14 @@ from app.models.map_publication import (  # noqa: F401 — 模型注册 + 再导
 from app.models.atlas_template import (  # noqa: F401 — 模型注册 + 再导出（ADR-0336 WP1 图集模板）
     AtlasTemplate,
 )
+from app.models.atlas_approval import (  # noqa: F401 — 模型注册 + 再导出（ADR-0338 WP3 审批状态机）
+    AtlasApproval,
+    AtlasApprovalEvent,
+)
+from app.models.workflow_budget import (  # noqa: F401 — 模型注册 + 再导出（ADR-0338 WP6 预算阈值事件）
+    WorkflowBudget,
+    WorkflowBudgetEvent,
+)
 from app.models.map_series import (  # noqa: F401 — 模型注册 + 再导出（G30）
     CartographyMapSeries,
     CartographyMapSeriesVersion,
@@ -219,6 +227,10 @@ __all__ = [
     "CartoRecipeAffinity",
     "MapPublication",
     "AtlasTemplate",
+    "AtlasApproval",
+    "AtlasApprovalEvent",
+    "WorkflowBudget",
+    "WorkflowBudgetEvent",
     "CartographyMapSeries",
     "CartographyMapSeriesVersion",
     "CartographyDesignSpec",
