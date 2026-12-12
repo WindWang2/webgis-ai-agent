@@ -30,7 +30,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.auth import get_current_user_optional, get_owner_token
+from app.core.auth import get_current_user, get_current_user_optional, get_owner_token
 from app.core.database import get_async_db
 from app.models.db_model import Conversation
 from app.services.auth_history_bridge import (
@@ -322,12 +322,15 @@ async def export_session_endpoint(
 async def import_session_endpoint(
     request: PortableSessionImportRequest,
     db: AsyncSession = Depends(get_async_db),
-    _user: dict = Depends(get_current_user_optional),
+    # 守卫回归修复（12-12 P1 WP1）：导入是 mutating 面，必须经
+    # get_current_user（匿名不可写）；导入后的会话 owner = 调用者。
+    user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> PortableSessionImportResponse:
     """会话导入（ADR-0337 WP4）：校验（format/version/schema）→ 冲突策略
     （skip/rename/overwrite）→ checkpoint 写入 + 新会话归属当前 caller。
-    体积超限 413；校验失败 typed 422；overwrite 越权 404（存在性不泄漏）。"""
+    体积超限 413；校验失败 typed 422；overwrite 越权 404（存在性不泄漏）。
+    匿名在依赖层 401（服务层 owner_token 纪律保留给内部调用面）。"""
     import json as _json
 
     from fastapi import HTTPException, status
@@ -347,7 +350,7 @@ async def import_session_endpoint(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"bundle exceeds {_MAX_IMPORT_BUNDLE_BYTES} bytes",
         )
-    user_id = _user.get("user_id") if isinstance(_user, dict) else None
+    user_id = user.get("user_id") if isinstance(user, dict) else None
     try:
         result = await import_session(
             request.bundle,
