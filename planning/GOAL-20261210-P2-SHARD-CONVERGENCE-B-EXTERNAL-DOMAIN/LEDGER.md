@@ -23,3 +23,4 @@
 | 19 | rebase 到 master ec60e6d24（#2410/#2411/#2412/#2413 合入）：P1 鉴权修复 42 passed 自愈；新增清偿——intent 指标词 lookahead + explicit_distribution_map 规则（F004/C009）、14 个 P4/P5 def 注解（debt ratchet 不升基线）、派生终态再生成 | benchmark+intent 47 passed；quality/artifact graph 38 passed 中 3 例跨波披露 | 通过 | 最终六遍 |
 | 20 | 终态六遍验证：shard 1/5/6 × a/b（/tmp/final3/*.log） | 见 PR_BODY 终表 | — | 提交+PR |
 | 21 | 首轮终验（final3）暴露 master 合并交互 7 例：ADR 0338 标题/白名单、P5 enum 迁移的 meta 契约、planner 文档串字面量、strict manifest 漂移、import_commit 轮询窗；另 ruff F601（#2410 local_yearbook 重复键）+ Any 导入 | 修复面两遍 32 passed；ruff All checks passed! | 通过 | 最终六遍（final4） |
+| 22 | 终验 final4 shard-1 两遍：a=1 failed（import_commit，单跑两遍绿）、b=2 failed（closed_loop / delivery_loop，a 均绿）——失败集 a∩b=∅（负载顺序 flaky，12-06 D 类定义；dispatch/import 单例 + xdist 共享 to_thread 执行器面） | 6536+6535 passed；20 skipped | 披露（P3 harness 顺序面） | shard 5/6 终验 |
