@@ -1852,6 +1852,16 @@
       "message": "高 DPI 重渲染等待超时，已降级为当前分辨率画布导出（{detail}）"
     },
     {
+      "code": "hillshade_dem_missing",
+      "severity": "warning",
+      "message": "山体阴影层的 DEM 源不可解析，晕渲无法嵌入（layer: {detail}）"
+    },
+    {
+      "code": "hillshade_embedded_frozen_window",
+      "severity": "info",
+      "message": "山体阴影层按预渲染 Horn 晕渲以冻结栅格窗口地理对齐嵌入导出件（{detail}）"
+    },
+    {
       "code": "hillshade_not_vectorizable",
       "severity": "warning",
       "message": "山体阴影图层无法以矢量形式表达，已在导出件中省略（layer: {detail}）"

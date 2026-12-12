@@ -22,7 +22,12 @@ from __future__ import annotations
 
 from typing import List
 
-from app.lib.gis.algorithm_registry import AlgorithmDescriptor, BackendVariant
+from app.lib.gis.algorithm_registry import (
+    AlgorithmDescriptor,
+    BackendVariant,
+    NumericalTolerance,
+    ResourceEnvelope,
+)
 from app.lib.gis.parameter_contracts import ParameterContract, ParameterSpec
 
 ALGORITHMS: List[AlgorithmDescriptor] = [
@@ -800,6 +805,13 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         ),
     # ── GOAL-20261129-03：时变网络算法 ─────────────────────────────
     AlgorithmDescriptor(
+        # science_v4 契约 ratchet：heavy（memory_cost=high）必须三声明。
+        resource_envelope=ResourceEnvelope(
+            bytes_per_feature=64.0,
+            notes="每网络节点标签（到达时间/前驱/标志位）主数组；边扫描不复制",
+        ),
+        cancellation_profile="none",
+        tolerance=NumericalTolerance(rtol=1e-9, atol=1e-9, policy="conformance"),
         id="network.temporal_route", name="时变最早到达路径", category="network_analysis",
         capabilities=["temporal_route"],
         output_artifact_type="line_feature_set", tool_candidates=["network_temporal_route"],
@@ -827,6 +839,13 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         ],
     ),
     AlgorithmDescriptor(
+        # science_v4 契约 ratchet：heavy（cpu/memory=high）必须三声明。
+        resource_envelope=ResourceEnvelope(
+            bytes_per_feature=96.0,
+            notes="每需求点/设施窗口累计数组（E2SFCA 分段）；窗口数显式、规模闸先拒绝后物化",
+        ),
+        cancellation_profile="none",
+        tolerance=NumericalTolerance(rtol=1e-9, atol=1e-9, policy="conformance"),
         id="network.temporal_accessibility", name="时段可达性与供需", category="network_analysis",
         capabilities=["temporal_accessibility"],
         output_artifact_type="stats_table", tool_candidates=["network_temporal_accessibility"],

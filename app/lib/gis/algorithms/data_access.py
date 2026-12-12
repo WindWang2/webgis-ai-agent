@@ -8,11 +8,23 @@ from __future__ import annotations
 
 from typing import List
 
-from app.lib.gis.algorithm_registry import AlgorithmDescriptor, BackendVariant
+from app.lib.gis.algorithm_registry import (
+    AlgorithmDescriptor,
+    BackendVariant,
+    NumericalTolerance,
+    ResourceEnvelope,
+)
 
 ALGORITHMS: List[AlgorithmDescriptor] = [
 
     AlgorithmDescriptor(
+        # science_v4 契约 ratchet：heavy（memory_cost=high）必须三声明。
+        resource_envelope=ResourceEnvelope(
+            bytes_per_feature=96.0,
+            notes="有界 JSON 统计/facet 条件求交（max_features_hint=250k 为提示非硬闸）",
+        ),
+        cancellation_profile="none",
+        tolerance=NumericalTolerance(rtol=1e-9, atol=1e-9, policy="conformance"),
         id="data.linked_exploration.preview",
         name="联动探索冻结源条件预览",
         capabilities=["linked_exploration"],
