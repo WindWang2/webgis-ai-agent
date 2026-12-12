@@ -99,5 +99,25 @@
     "timezoneSuffix": "timezone {timezone}",
     "listAria": "Upcoming run times",
     "note": "Preview is read-only (does not advance next_run_at); up to 10 shown, server clamps 1..20."
+  },
+  "costs": {
+    "title": "Run costs & budget",
+    "load": "Load costs",
+    "totalLine": "Window cost total {total} (source {source})",
+    "budgetLine": "Budget: used {used} / threshold {threshold}",
+    "pauseOn": "pause-on-exceed scheduling enabled",
+    "disabled": "disabled",
+    "progressAria": "Budget usage progress",
+    "disableBudget": "Disable budget (release scheduling pause)",
+    "eventsAria": "Budget threshold events",
+    "eventLine": "threshold exceeded: cost {cost} ≥ threshold {threshold} ({scope})",
+    "seriesLine": "cost time series {points} points",
+    "thresholdLabel": "Budget threshold (micro-USD)",
+    "pauseOptin": "Pause scheduling on exceed (opt-in)",
+    "createBudget": "Create budget",
+    "budgetCreated": "Budget created",
+    "errors": {
+      "fallback": "Failed to load costs, please retry"
+    }
   }
 }

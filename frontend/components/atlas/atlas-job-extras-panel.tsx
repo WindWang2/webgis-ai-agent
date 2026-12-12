@@ -12,6 +12,9 @@ import {
 import { describeApiError } from '@/lib/api/transport';
 import { getSessionIdentity } from '@/lib/store/session-identity';
 import { AtlasIndexMapInteractive } from './index-map-interactive';
+import { AtlasApprovalPanel } from './atlas-approval-panel';
+import { AtlasMarketPanel } from './atlas-market-panel';
+import { QaReportDiffView } from './qa-report-diff-view';
 
 const QA_ERROR_KEYS: Record<string, string> = {
   ATLAS_JOB_NOT_COMPLETED: 'qaReport.errors.ATLAS_JOB_NOT_COMPLETED',
@@ -215,6 +218,11 @@ export function AtlasJobExtrasPanel({ jobId }: { jobId: string | null }) {
         className="text-caption text-ink-muted">
         {note || ''}
       </p>
+
+      {/* v5（ADR-0338）：审批状态机 + QA 报告对比 + 模板市场（additive）。 */}
+      <AtlasApprovalPanel jobId={jobId} />
+      <QaReportDiffView jobId={jobId} />
+      <AtlasMarketPanel />
     </div>
   );
 }

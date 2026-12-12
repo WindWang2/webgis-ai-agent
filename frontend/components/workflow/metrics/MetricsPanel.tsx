@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { InlineNotice } from '@/components/shared/inline-notice';
+import { CostPanel } from '@/components/workflow/cost/CostPanel';
 import { ApiError } from '@/lib/api/transport';
 import {
   failureBars,
@@ -280,6 +281,9 @@ export function MetricsPanel({
           <p className="sr-only">{summary}</p>
         </div>
       )}
+
+      {/* v5（ADR-0338 WP5/WP6）：运行成本与预算阈值面板（additive）。 */}
+      <CostPanel projectId={projectId} workflowId={workflowId} />
     </section>
   );
 }

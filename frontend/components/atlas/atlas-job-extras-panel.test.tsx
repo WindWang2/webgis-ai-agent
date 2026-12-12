@@ -6,7 +6,7 @@
  * 计数（identical 分支）与 typed 错误（自比 422 文案）。client 模块 mock。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const apiMock = vi.hoisted(() => ({
@@ -121,7 +121,8 @@ describe('AtlasJobExtrasPanel', () => {
     apiMock.getAtlasJob.mockResolvedValue(DETAIL);
     apiMock.diffAtlasJobPlans.mockResolvedValue(DIFF_BODY);
     render(<AtlasJobExtrasPanel jobId="job-1" />);
-    await user.type(await screen.findByRole('textbox'), 'job-0');
+    const diffScope = within(screen.getByTestId('atlas-plan-diff'));
+    await user.type(diffScope.getByRole('textbox'), 'job-0');
     await user.click(screen.getByTestId('atlas-plan-diff-run'));
     await waitFor(() => {
       expect(apiMock.diffAtlasJobPlans).toHaveBeenCalledWith('job-1', 'job-0');
@@ -142,15 +143,16 @@ describe('AtlasJobExtrasPanel', () => {
       diff: { summary: { identical: true } },
     });
     render(<AtlasJobExtrasPanel jobId="job-1" />);
-    await user.type(await screen.findByRole('textbox'), 'job-1x');
+    const diffScope2 = within(screen.getByTestId('atlas-plan-diff'));
+    await user.type(diffScope2.getByRole('textbox'), 'job-1x');
     await user.click(screen.getByTestId('atlas-plan-diff-run'));
     expect(await screen.findByTestId('atlas-plan-diff-identical')).toHaveTextContent('完全一致');
 
     apiMock.diffAtlasJobPlans.mockRejectedValue({
       body: { data: { code: 'atlas_plan_diff_same_job' } },
     });
-    await user.clear(screen.getByRole('textbox'));
-    await user.type(screen.getByRole('textbox'), 'job-1');
+    await user.clear(diffScope2.getByRole('textbox'));
+    await user.type(diffScope2.getByRole('textbox'), 'job-1');
     await user.click(screen.getByTestId('atlas-plan-diff-run'));
     await waitFor(() => {
       expect(screen.getByTestId('atlas-extras-status')).toHaveTextContent('不能与自身对比');
