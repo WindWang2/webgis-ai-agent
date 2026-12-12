@@ -642,6 +642,8 @@ class SessionUsageSummary(TypedDict):
     pi_side: SessionPiSideSummary
     recent_turns: List[SessionUsageRecentTurn]
     coverage: UsageCoverage
+    # ADR-0339 WP3：prompt cache 命中率加性视图（分母 0 = unknown，不写假值）
+    cache_hit_rate: CacheHitRateView
 
 
 class UsageGroupAccumulator(TypedDict):
@@ -659,6 +661,7 @@ class ProjectUsageGroup(TypedDict):
     totals: TokenUsageTotals
     cost_total_micro_usd: Optional[int]
     cost_source: str
+    cache_hit_rate: CacheHitRateView
 
 
 class ProjectUsageSummary(TypedDict):
@@ -676,6 +679,7 @@ class ProjectUsageSummary(TypedDict):
     unattributed_calls: int
     tokens_truncated: bool
     notes: dict[str, object]
+    cache_hit_rate: CacheHitRateView
 
 
 def out_of_band_turn_id(
@@ -1236,6 +1240,9 @@ async def session_usage_summary(
     return {
         "session_id": session_id,
         "totals": merged_totals,
+        # ADR-0339 WP3：prompt cache 命中率（merged 三账本口径；分母 0 =
+        # unknown，不写假值）。
+        "cache_hit_rate": cache_hit_rate_view(merged_totals),
         "turns_recorded": int(totals_row[5] or 0),
         "turns_incomplete": int(incomplete or 0),
         "cost_total_micro_usd": (
@@ -1377,6 +1384,43 @@ def _totals_view(agg: TokenUsageParts) -> TokenUsageTotals:
         "cacheRead": agg["cacheRead"],
         "cacheWrite": agg["cacheWrite"],
         "total": sum(agg.values()),
+    }
+
+
+class CacheHitRateView(TypedDict):
+    """prompt cache 命中率加性视图（ADR-0339 WP3）。
+
+    ``rate = cache_read / (input + cache_read)``；分母为 0（无任何 prompt
+    输入事实）→ ``rate=None`` + ``state="unknown"`` —— 不写假值（goal 边界）。
+    """
+
+    rate: Optional[float]
+    state: str  # measured | unknown（闭合词表）
+    cache_read: int
+    input: int
+
+
+def cache_hit_rate_view(totals: Mapping[str, object]) -> CacheHitRateView:
+    """从 token totals 计算 prompt cache 命中率（纯函数，双键面兼容）。
+
+    键面与 ``_merge_usage_totals`` 同款：宿主词汇 ``cacheRead`` 与 Pi 台账
+    词汇 ``cache_read`` 双读，缺席归零。四舍五入到 1e-6（投影稳定性）。
+    """
+    cache_read = int(
+        totals.get("cacheRead") if totals.get("cacheRead") is not None
+        else totals.get("cache_read") or 0
+    )
+    input_tokens = int(totals.get("input") or 0)
+    if input_tokens + cache_read <= 0:
+        return {
+            "rate": None, "state": "unknown",
+            "cache_read": cache_read, "input": input_tokens,
+        }
+    return {
+        "rate": round(cache_read / (input_tokens + cache_read), 6),
+        "state": "measured",
+        "cache_read": cache_read,
+        "input": input_tokens,
     }
 
 
@@ -1635,6 +1679,8 @@ async def project_usage_summary(
             "totals": _totals_view(slot["totals"]),
             "cost_total_micro_usd": slot["cost"],
             "cost_source": _cost_source_from_labels(slot["labels"]),
+            # ADR-0339 WP3：组级命中率（与组 totals 同口径的加性视图）。
+            "cache_hit_rate": cache_hit_rate_view(_totals_view(slot["totals"])),
         })
 
     return {
@@ -1651,6 +1697,8 @@ async def project_usage_summary(
         # 各项目响应报同一值——披露口径而非按项目过滤的假数）。
         "unattributed_calls": int(unattributed or 0),
         "tokens_truncated": tokens_truncated,
+        # ADR-0339 WP3：项目级 prompt cache 命中率（顶层窗口化 totals 口径）。
+        "cache_hit_rate": cache_hit_rate_view(_totals_view(totals)),
         "notes": {
             **notes,
             "unattributed_scope": "global",
@@ -1674,6 +1722,7 @@ __all__ = [
     "build_out_of_band_fact",
     "current_out_of_band_session",
     "estimate_cost_micro_usd",
+    "cache_hit_rate_view",
     "extract_usage_fact",
     "out_of_band_turn_id",
     "out_of_band_usage_totals",

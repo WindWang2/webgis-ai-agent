@@ -203,7 +203,7 @@ def register_local_stats_tools(registry: ToolRegistry):
                 "（空间分布覆盖整个查询范围），total_matched 字段给出真实命中数"
             ),
         },
-        tier=1,
+        tier=2,
         domains=["poi", "dataset"],
         execution_policy=ToolExecutionPolicy.THREAD,
         timeout=120.0,

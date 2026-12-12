@@ -554,6 +554,27 @@
     "restoreAbsent": "来源会话没有续作检查点",
     "restoreBlocked": "恢复不可用：{reason}"
   },
+  "piObservability": {
+    "title": "Pi 运行时 · cache {cache} · 切换 {switches}",
+    "unknown": "未知",
+    "strictFallback": "strict 回落：{n}",
+    "providerSwitch": "provider 切换（本会话）：{n} · 累计 {total}",
+    "cacheLabel": "prompt cache 命中率：{percent}%（{read} / {denom} tokens）",
+    "cacheLabelUnknown": "prompt cache 命中率：未知（无 prompt 输入记录）",
+    "providerOk": "健康",
+    "providerCooldown": "冷却中 {seconds}s",
+    "providerMismatch": "能力不匹配",
+    "healthAria": "provider 健康：{cooling} 条降级链路",
+    "healthListAria": "provider 健康表",
+    "checkpointOk": "续作检查点就绪",
+    "checkpointAbsent": "无续作检查点",
+    "checkpointBlocked": "检查点不可用：{reason}",
+    "turns": "已记录 turn：{n}",
+    "refresh": "刷新",
+    "refreshing": "刷新中…",
+    "refreshAria": "刷新 Pi 运行时可观测",
+    "detailAria": "Pi 运行时可观测明细"
+  },
   "sources": {
     "label": "会话资料选择",
     "explicitBadge": "已自定义",

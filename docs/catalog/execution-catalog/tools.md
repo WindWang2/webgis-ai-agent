@@ -210,6 +210,7 @@
 | mad_change | 1.0#cv1 | stable | deterministic_compute | unknown | unknown | unknown | raster_change_detection |
 | manage_analysis_asset | 1.0#cv1 | stable | destructive | fast | light | small | data_source_pipeline |
 | mantel_test_analysis | 1.0#cv1 | stable | deterministic_compute | slow | medium | medium | mantel_test |
+| map_local_yearbook_choropleth | 1.0#cv1 | stable | pure | medium | medium | large | admin_aggregation, local_data_query |
 | matched_filter | 1.0#cv1 | stable | deterministic_compute | unknown | unknown | unknown | spectral_target_detection |
 | materialize_dataset | 1.0#cv1 | stable | state_mutation | medium | medium | medium | dataset_materialization |
 | materialize_remote_raster_asset | 1.0#cv1 | stable | state_mutation | slow | medium | large | dataset_materialization |

@@ -1265,9 +1265,7 @@ def register_semantic_tools(registry: ToolRegistry) -> None:
         # 读语义 store（跨会话 ref 由投影诚实标 not_in_session）。
 
         field_extras={"refs": {"ref_cursor": True}},
-
         tier=1, domains=["report", "statistics"],
-
         tags=["readiness", "preflight", "就绪", "预检", "诊断", "数据质量"],
 
         side_effect="pure",

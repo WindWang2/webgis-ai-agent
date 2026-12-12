@@ -41,6 +41,22 @@ class ToolSurfaceLike(Protocol):
 # 关键：宁严勿宽。误激活只是多发了几个工具 schema (轻量 token 损失)，
 # 漏激活会导致 LLM 在该领域无可用工具直接放弃。
 DOMAIN_KEYWORDS: dict[str, list[str]] = {
+    # ADR-0339 WP4（L4）：POI 查询域 —— query_local_poi tier1→2 后的激活
+    # 通道（紧词表：邻域词，不用「医院/学校」这类常见分析主语，避免把
+    # 统计/分析轮误拉进 POI 面）。
+    "poi": [
+        "POI", "兴趣点", "附近", "周边", "餐厅", "酒店", "景点", "地标",
+        "poi search", "nearby", "points of interest",
+    ],
+    # ADR-0339 WP4（L4）：基础空间操作域 —— spatial_aggregate/join/stats、
+    # buffer/overlay demote 后的激活通道（与分析域强词表分离：不共用
+    # 「工作流/analysis」等词，避免把 23KB analysis tier2 面拉进普通轮）。
+    "spatial_ops": [
+        "叠加分析", "缓冲区", "裁剪", "相交", "融合", "空间连接",
+        "聚合统计", "汇总统计", "分组统计",
+        "overlay", "buffer", "clip", "intersect", "union", "dissolve",
+        "spatial join", "spatial aggregate", "group by",
+    ],
     # GOAL-20261127-03：概率抽样调查与精度核查（survey_sampling 域）
     "survey_sampling": [
         "概率抽样", "抽样调查", "抽样框", "精度核查", "精度评估",
@@ -210,8 +226,11 @@ _MAX_ACTIVE_STICKY_DOMAINS = 4
 # 2KB 让饱和轮按既有优先级（显式标识符 → 域 → webgis_ 前门 → 名字）挤掉
 # 排名最低的尾部 2-3 件 tier2，自救通道与未饱和轮行为不变；显式 env 覆盖
 # （TOOL_SCHEMA_TIER2_BUDGET_KB）语义不变。
+# ADR-0339 WP4（L3）：默认 22KB → 18KB —— L1 剥注解键后 tier2 单件更小，
+# 同预算会多收 1-3 件（count 回涨）；下调默认预算让瘦身真实落到饱和轮
+# count 上，而不是被预算回填吃掉。
 _TIER2_SCHEMA_BUDGET_BYTES = int(
-    os.getenv("TOOL_SCHEMA_TIER2_BUDGET_KB") or 22
+    os.getenv("TOOL_SCHEMA_TIER2_BUDGET_KB") or 18
 ) * 1024
 
 # 本地 OSM GPKG 可用时，不要再把高德/百度 POI 工具塞给模型。
@@ -221,6 +240,25 @@ _SUPPRESS_WHEN_LOCAL_OSM = frozenset({
     "search_poi_around",
     "search_and_extract_poi",
 })
+
+# ADR-0339 WP4（L1）：投影层剥离的 pydantic 注解键。``title``/``default``
+# 在 JSON Schema 里都是 annotation（非 assertion）——剥离不改变任何校验
+# 语义：pydantic 服务端校验读 args_model，不读 wire 展示形态（ADR-0237
+# minimal 档在 V2/V3 投影先例；本处把同一纪律应用到默认 tier 投影出口）。
+_STRIP_ANNOTATION_KEYS = frozenset({"title", "default"})
+
+
+def _strip_annotation_keys(node):
+    """递归剥离 schema 注解键（title/default），返回同构新结构。"""
+    if isinstance(node, dict):
+        return {
+            k: _strip_annotation_keys(v)
+            for k, v in node.items()
+            if k not in _STRIP_ANNOTATION_KEYS
+        }
+    if isinstance(node, list):
+        return [_strip_annotation_keys(v) for v in node]
+    return node
 
 
 class ToolCatalog:
@@ -309,7 +347,7 @@ class ToolCatalog:
             "[ToolCatalog] session=%s domains=%s selected=%d/%d",
             session_id, sorted(active_domains), len(schemas), len(self.registry.get_schemas()),
         )
-        return schemas
+        return _strip_annotation_keys(schemas)
 
     def _enforce_schema_budget(
         self,
@@ -495,8 +533,12 @@ class ToolCatalog:
                 self._sticky_turn[session_id] = turn_id
         else:
             decayed = {d: t - 1 for d, t in sticky.items() if t - 1 > 0}
-        # 新命中的 domain 满 TTL 重置（pop+reinsert 维护 recency 插入序）
-        for d in fresh:
+        # 新命中的 domain 满 TTL 重置（pop+reinsert 维护 recency 插入序）。
+        # sorted(fresh)：fresh 是 set —— 迭代序随 PYTHONHASHSEED 漂移会把
+        # 同 turn 命中的域以随机顺序 reinsert，下方超限裁剪 `list(decayed)[-N:]`
+        # 就会保留不同域（multi_domain 门测 count 63~71 波动的根因）。
+        # 同 turn 命中的 recency 等价（同一轮），字典序 tie-break 保持确定性。
+        for d in sorted(fresh):
             decayed.pop(d, None)
             decayed[d] = self.sticky_ttl
         # audit4 #981: 粘性域总量上限 —— 超限保留最近命中的 N 个域，

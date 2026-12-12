@@ -317,6 +317,8 @@ def register_spatial_tools(registry: ToolRegistry):
     """注册空间分析工具"""
 
     @tool(registry, name="buffer_analysis",
+           tier=2,
+           domains=["spatial_ops"],
            description=(
                "缓冲区分析：对点/线/面要素生成指定距离的缓冲多边形。"
                "\n何时用：『学校 500m 范围内』『地铁站 1km 缓冲』『高压线两侧 50m 退让』等距离邻近查询的母图层；"
@@ -383,6 +385,8 @@ def register_spatial_tools(registry: ToolRegistry):
             resp, pf, distance_m=distance_m, distance_unit=unit)
 
     @tool(registry, name="spatial_stats",
+           tier=2,
+           domains=["statistics", "spatial_ops"],
            description=(
                "几何级聚合统计：对一个 FeatureCollection 计算总面积、总长度、要素数、bbox、平均中心点。"
                "\n何时用：用户问『这个图层有多大』『总长多少公里』『大致位置在哪』；"

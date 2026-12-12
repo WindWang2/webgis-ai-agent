@@ -624,6 +624,58 @@ def check_surface() -> Report:
             f"fallback_signal_precision={facts['fallback_signal_precision']} "
             "(sample_source=live)"
         )
+    # ADR-0339 WP3：prompt cache 命中率（用量台账 DB 全量口径，与面板/端点
+    # 同源；分母 0 = unknown，不写假值）。doctor 独立进程读 DB —— 连接失败
+    # 如实 unavailable，不产 0 冒充。
+    try:
+        import asyncio
+
+        from sqlalchemy import func, select
+
+        from app.core.database import async_db_session
+        from app.models.db_model import ChatTurnRuntime
+
+        async def _cache_totals() -> tuple[int, int, int]:
+            async with async_db_session() as db:
+                row = (
+                    await db.execute(
+                        select(
+                            func.coalesce(
+                                func.sum(ChatTurnRuntime.tokens_input), 0),
+                            func.coalesce(
+                                func.sum(ChatTurnRuntime.tokens_cache_read), 0),
+                            func.count(ChatTurnRuntime.id),
+                        )
+                    )
+                ).one()
+                return int(row[0] or 0), int(row[1] or 0), int(row[2] or 0)
+
+        input_t, cache_t, turns = asyncio.run(_cache_totals())
+        facts["cache_hit_rate_turns"] = turns
+        if turns <= 0 or input_t + cache_t <= 0:
+            facts["cache_hit_rate"] = "unknown"
+            cache_note = (
+                f"cache_hit_rate=unknown (turns={turns}; denominator=0"
+                " — no fake values)"
+            )
+        else:
+            rate = cache_t / (input_t + cache_t)
+            facts["cache_hit_rate"] = round(rate, 6)
+            facts["cache_hit_rate_sample"] = {
+                "input": input_t, "cache_read": cache_t,
+            }
+            cache_note = (
+                f"cache_hit_rate={rate:.4f} "
+                f"({cache_t}/{input_t + cache_t} tokens; turns={turns})"
+            )
+    except Exception as exc:  # noqa: BLE001 — 诊断恒可产出
+        facts["cache_hit_rate"] = "unavailable"
+        cache_note = f"cache_hit_rate=unavailable ({type(exc).__name__})"
+    # ADR-0339 WP2：provider_switch_count —— decision_log JSONL 跨进程扫描
+    # （进程台账在 doctor 进程恒 0，持久 JSONL 才是事实源；解析失败 = 0 假
+    # 值风险由防御性解析规避，读不了文件才 0）。
+    facts["provider_switch_count"] = _count_provider_switch_events()
+    switch_note = f"provider_switch_count={facts['provider_switch_count']} (decision_log)"
     return Report(
         "surface", status,
         f"{len(tools)} tools; native 7/7; proxy={EXECUTE_PROXY_NAME}; "
@@ -632,10 +684,44 @@ def check_surface() -> Report:
         f"deferred={exposure_counts['deferred']}; {strict_note}; "
         f"{constrained_note}; {provider_strict_note}; "
         f"strict_fallbacks_observed={facts.get('strict_fallbacks_observed', 0)}; "
-        f"{precision_note}",
+        f"{precision_note}; {cache_note}; {switch_note}",
         remediation,
         facts,
     )
+
+
+def _count_provider_switch_events() -> int:
+    """decision_log JSONL 的 provider_switched 事件计数（防御性解析）。
+
+    行级双闸：快速子串预筛（无匹配行零解析开销）+ 逐行 JSON 解析确认
+    （recovery_action=provider_switched 或 tool_args.provider_switch 在场）。
+    任何读失败 → 0（诊断恒可产出；与 strict_fallbacks_observed 同口径）。
+    """
+    try:
+        from app.services.chat.decision_log import _LOG_PATH
+
+        if not _LOG_PATH.exists():
+            return 0
+        count = 0
+        with _LOG_PATH.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"provider_switch"' not in line \
+                        and "provider_switched" not in line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict):
+                    continue
+                if record.get("recovery_action") == "provider_switched" or (
+                    isinstance(record.get("tool_args"), dict)
+                    and "provider_switch" in record["tool_args"]
+                ):
+                    count += 1
+        return count
+    except Exception:  # noqa: BLE001 — 诊断恒可产出
+        return 0
 
 
 def _probe_constrained_sampling(extension_path: Path) -> bool:

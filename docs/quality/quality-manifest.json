@@ -6380,7 +6380,7 @@
  ],
  "behavioral": {
   "dispatch": 320,
-  "mention": 338,
+  "mention": 339,
   "none": 27
  },
  "capabilities": [
@@ -6514,6 +6514,7 @@
     "tests/unit/gis_harness/test_capability_benchmark.py",
     "tests/unit/gis_harness/test_data_qualification.py",
     "tests/unit/gis_harness/test_goal_graph.py",
+    "tests/unit/gis_harness/test_intent.py",
     "tests/unit/gis_harness/test_plan_graph.py",
     "tests/unit/gis_harness/test_resource_aware_selection.py",
     "tests/unit/gis_harness/test_skill_replay_benchmark_v1.py",
@@ -8595,6 +8596,7 @@
     "tests/unit/gis_harness/test_graph_replan_corpus.py",
     "tests/unit/gis_harness/test_h01_capability_scenarios.py",
     "tests/unit/gis_harness/test_harness_tools.py",
+    "tests/unit/gis_harness/test_intent.py",
     "tests/unit/gis_harness/test_map_completion.py",
     "tests/unit/gis_harness/test_map_product_unified_completeness.py",
     "tests/unit/gis_harness/test_multiturn_scenarios.py",
@@ -8673,6 +8675,7 @@
     "tests/unit/gis/test_gis_lib_registries.py",
     "tests/unit/gis/test_scientific_contracts_vnext.py",
     "tests/unit/gis_harness/test_harness_tools.py",
+    "tests/unit/gis_harness/test_intent.py",
     "tests/unit/gis_harness/test_plan_graph.py",
     "tests/unit/gis_harness/test_typed_dag_v4.py"
    ]
@@ -10345,7 +10348,7 @@
   "capabilities": 237,
   "findings": 43,
   "recipes": 166,
-  "tools": 685
+  "tools": 686
  },
  "findings": [
   {
@@ -10723,7 +10726,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "307d9c1b6f7f0dd92261b2444f3cd35fd780f0bbb5539481cd6d41cc7959bdc0",
+ "fingerprint": "b2c9a47a4c9c366d611d6b3b95a898cc8e071b52b76894ad258f9d7f8391b0bb",
  "gate": {
   "fields": {
    "capabilities": {
@@ -10778,7 +10781,7 @@
    }
   },
   "pass": true,
-  "total": 685
+  "total": 686
  },
  "manifest_version": 2,
  "recipes": {
@@ -11571,7 +11574,7 @@
     "tests/unit/test_workflow_run_transactions.py",
     "tests/unit/tools/test_execution_evidence_wiring.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -12464,7 +12467,7 @@
     "tests/unit/test_thematic_measurement_wiring.py",
     "tests/unit/test_tool_surface_v2.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "mention",
@@ -16958,6 +16961,33 @@
   {
    "behavior": "mention",
    "capabilities": [
+    "admin_aggregation",
+    "local_data_query"
+   ],
+   "deterministic": true,
+   "execution_policy": "thread",
+   "latency_class": "medium",
+   "memory_class": "medium",
+   "name": "map_local_yearbook_choropleth",
+   "requires_confirmation": false,
+   "scale_class": "large",
+   "side_effect": "pure",
+   "status": "stable",
+   "tags": [
+    "年鉴",
+    "分级统计图",
+    "choropleth",
+    "行政区",
+    "专题图"
+   ],
+   "tests": [
+    "tests/unit/test_yearbook_choropleth.py"
+   ],
+   "tier": 1
+  },
+  {
+   "behavior": "mention",
+   "capabilities": [
     "spectral_target_detection"
    ],
    "deterministic": null,
@@ -18259,7 +18289,7 @@
     "tests/unit/test_artifact_registry.py",
     "tests/unit/tools/test_execution_evidence_wiring.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "mention",
@@ -18986,7 +19016,7 @@
     "tests/unit/test_local_stats_data.py",
     "tests/unit/test_tool_catalog.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -19059,7 +19089,7 @@
     "tests/unit/test_tool_surface_v2.py",
     "tests/unit/workflow_runtime/test_p4_run_recovery.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -21391,7 +21421,7 @@
     "tests/unit/test_strict_annotation_dispatch_probes.py",
     "tests/unit/test_tool_descriptor_v3.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -21532,7 +21562,7 @@
     "tests/unit/test_spatial_analyzer_deepening.py",
     "tests/unit/tools/test_execution_evidence_wiring.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -21621,7 +21651,7 @@
     "tests/unit/tools/test_behavioral_spatial_stats.py",
     "tests/unit/workflow_runtime/test_reliability_scenarios.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "mention",

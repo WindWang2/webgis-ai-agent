@@ -792,3 +792,60 @@ vendor 明示目录价；缺席 / 非布尔（如 `"true"` 字符串）→ None 
 桶（绝不把非布尔真值当供应商报价）。`cost_source` 词表不变（provider /
 estimated / mixed / unknown）。F4 fixture 闸三形态（携带 / 未携带 / 畸形）
 wire 端到端实证。
+
+## 20. 可观测面板 / cache 指标 / 故障切换披露 / 模型目录刷新（ADR-0339，pin 不变 v1.8.0）
+
+### 20.1 Pi 运行时可观测端点与面板
+
+`GET /chat/sessions/{id}/pi-observability`（`session_model_views.py`，
+`require_owned_session` 同源守卫，越权/缺席统一 404；只读零写入）聚合五
+块既有权威的有界投影：provider 健康表白名单（与 `GET .../runtime` 同一字
+段集）、strict 回落计数（`strict_compat` 进程台账 + 信号统计透传）、
+provider 切换披露（会话过滤 `session_events` ≤16 + `session_count` +
+全局 `total`）、用量摘要（合流口径 + WP3 `cache_hit_rate` 加性视图）、
+续作检查点四态（`inspect_continuation`）。块不可用 → `available=false +
+reason` typed 降级（不伪造空值）。前端 `PiObservabilityPanel`（原生 SVG
+状态徽标/命中率条形、真实 button 键盘可达、chat.json 两语种；拉取失败
+整卡隐藏）。响应 schema `PiObservabilityResponse`（`extra="allow"`，
+OpenAPI 加性零漂移）。
+
+### 20.2 prompt cache 命中率
+
+`cache_hit_rate_view(totals)`（`usage_ledger.py`，纯函数双键面）：
+`rate = cache_read / (input + cache_read)`；**分母 0 → `rate=None` +
+`state="unknown"`（不写假值）**。进 `session_usage_summary`（三账本合流
+totals 口径）与 `project_usage_summary`（顶层 + 每组）的加性视图；
+pi_doctor surface 域显示 `cache_hit_rate`（用量台账 DB 全量实测；DB
+不可达 → `unavailable`，不产 0 冒充）与 `cache_hit_rate_turns` /
+`cache_hit_rate_sample` 佐证事实。
+
+### 20.3 provider 故障切换披露
+
+`routing.record_provider_switch`：`direction ∈ {fallback, failback}` ×
+`trigger ∈ {cooldown, capability, rate_limit, recovery, health}` 闭合词
+表。挂点 = `ModelRouter.route()` 选择定稿后的**变更检测**（覆盖
+resolve_config 与 turn_strategy 等一切 route() 直调方；比较基准 =
+prefer 调整后的 primary）。fallback：健康驱动理由码在场才记、持续故障
+期间重复选择不刷屏（operator `prefer_model` 常规换型不披露）；failback
+三闸：`from_model` = 该角色自己的 fallback 落点、本次理由码无主模型
+降级痕迹（`primary_cooldown:*`/`no_capable_fallback` 在场即非恢复）、
+`session_id=` 不归属观察会话（进程级恢复事实）。台账变更持进程级锁。双面同源：进程台账
+（`provider_switch_stats()` → 面板/端点）+ decision_log 结构化事件
+（`recovery_action=provider_switched`、`tool_args.provider_switch` 负载；
+pi_doctor `provider_switch_count` 跨进程 JSONL 扫描）。kill-switch
+（`MODEL_ROUTER_ENABLED=0`）下 decision=None → 零切换零披露（「无
+decision 无观测」既有契约的切换面延伸）；capability_mismatch 不开冷却
+不切换（ADR-0328）。不静默：任何切换事件必带非空 reason_codes。
+
+### 20.4 模型目录漂移监视（只报告）
+
+`model-catalog-refresh.yml`（周调度周一 03:17 UTC + workflow_dispatch）：
+隔离 checkout（pin gitlink 永不改动）→ `build-vendor-pi.sh
+--refresh-models`（在线重建可能重写 vendor 内
+`packages/ai/src/models.generated.ts`）→ `model_catalog_drift_check.py`
+比较 manifest `model_data_cache_key`（= 聚合器 sha256-16）与 pin 提交
+digest：漂移 → 开 issue（只报告；升 pin 须矩阵 §3 六步证据）。本地等
+价命令：`python scripts/model_catalog_drift_check.py`（exit 0 无漂移 /
+2 漂移 / 3 无法判定）。上游事实（2026-12-12）：v1.9.x 聚合器 digest
+`843110b7616ae3bb` ≠ pin 的 `3f775249b6724b8b`；本仓 pin 内目录未变
+（NO DRIFT）。

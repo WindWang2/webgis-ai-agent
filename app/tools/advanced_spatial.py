@@ -2273,6 +2273,8 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
         return prediction_fc
 
     @tool(registry, name="overlay_analysis",
+           tier=2,
+           domains=["spatial_ops"],
            description="对两个几何图层进行空间叠加分析（如求交、合并、擦除等），返回结果及其统计信息",
            args_model=OverlayAnalysisArgs,
            side_effect="deterministic_compute",
@@ -2341,6 +2343,8 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
         return res.to_llm_response()
 
     @tool(registry, name="spatial_join",
+           tier=2,
+           domains=["spatial_ops"],
            description=(
                "空间连接：按拓扑关系 (intersects/within/contains 等) 将右图层属性附加到左图层要素。"
                "\n何时用：『把人口属性挂到行政区上』『把 POI 所属街道写回 POI』『判断每个建筑是否在保护区内』；"
@@ -2427,6 +2431,8 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
         return res.to_llm_response()
 
     @tool(registry, name="spatial_aggregate",
+           tier=2,
+           domains=["spatial_ops", "statistics"],
            description=(
                "空间聚合：统计落在每个多边形（如行政区）内的点位（如 POI）数量。"
                "✅ 用于：矢量点要素的计数聚合，返回带统计结果的多边形图层。"

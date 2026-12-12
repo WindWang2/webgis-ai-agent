@@ -104,7 +104,7 @@ def register_local_osm_tools(registry: ToolRegistry):
             "amenity": "可选：等价于 tag='amenity=<值>'，如 school / university / hospital",
             "limit": "返回上限（默认 200，最大 2000）",
         },
-        tier=1,
+        tier=2,
         domains=["osm", "dataset"],
         execution_policy=ToolExecutionPolicy.THREAD,
         timeout=120.0,
