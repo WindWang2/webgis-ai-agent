@@ -1318,6 +1318,138 @@
     "title": "AssetNewVersionRequest",
     "type": "object"
    },
+   "AtlasApprovalActionRequest": {
+    "description": "审批动作：驳回需 reason；发布可选 detail 备注。",
+    "properties": {
+     "detail": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Detail",
+      "type": "string"
+     },
+     "reason": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "title": "AtlasApprovalActionRequest",
+    "type": "object"
+   },
+   "AtlasApprovalResponse": {
+    "properties": {
+     "approval": {
+      "$ref": "#/components/schemas/AtlasApprovalView"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "approval"
+    ],
+    "title": "AtlasApprovalResponse",
+    "type": "object"
+   },
+   "AtlasApprovalView": {
+    "description": "审批态投影（含审计时间线）。",
+    "properties": {
+     "approval_status": {
+      "default": "draft",
+      "title": "Approval Status",
+      "type": "string"
+     },
+     "events": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Events",
+      "type": "array"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "published_at": {
+      "default": "",
+      "title": "Published At",
+      "type": "string"
+     },
+     "published_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Published By"
+     },
+     "reject_reason": {
+      "default": "",
+      "title": "Reject Reason",
+      "type": "string"
+     },
+     "rejected_at": {
+      "default": "",
+      "title": "Rejected At",
+      "type": "string"
+     },
+     "rejected_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rejected By"
+     },
+     "reviewed_at": {
+      "default": "",
+      "title": "Reviewed At",
+      "type": "string"
+     },
+     "reviewed_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reviewed By"
+     },
+     "submitted_at": {
+      "default": "",
+      "title": "Submitted At",
+      "type": "string"
+     },
+     "submitted_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Submitted By"
+     }
+    },
+    "required": [
+     "job_id"
+    ],
+    "title": "AtlasApprovalView",
+    "type": "object"
+   },
    "AtlasGridPreviewRequest": {
     "description": "网格分幅只读预览请求（ADR-0327：纯几何规划，无会话/无数据访问）。\n\n``grid_sheeting`` 形状 = ``GridSheetingRequest`` 的 dict 投影（与提交\n请求块同词表）；预算帽固定 ``MAX_ATLAS_PAGES``（预览面无 pageBudget\n语义 —— 表单级提前拒绝超预算，提交面再按 ``min(pageBudget, 20)`` 复判）。",
     "properties": {
@@ -1507,6 +1639,23 @@
      "ok"
     ],
     "title": "AtlasPreflightResponse",
+    "type": "object"
+   },
+   "AtlasQaReportDiffResponse": {
+    "description": "两版 QA 报告差异（门结果 / 预检 / 图幅集合三维）。",
+    "properties": {
+     "diff": {
+      "additionalProperties": true,
+      "title": "Diff",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "title": "AtlasQaReportDiffResponse",
     "type": "object"
    },
    "AtlasQaReportExportRequest": {
@@ -1775,7 +1924,7 @@
     "type": "object"
    },
    "AtlasTemplateApplyRequest": {
-    "description": "从模板产出计划草稿（不建 job）：参数校验 → 标记替换 → dry-run。",
+    "description": "从模板产出计划草稿（不建 job）：参数校验 → 标记替换 → dry-run。\n\nv5：``template_version`` 可选（ADR-0338 WP1）——族内指定版本实例化，\n缺省 = 最新版。",
     "properties": {
      "param_values": {
       "additionalProperties": true,
@@ -1787,6 +1936,17 @@
       "minLength": 1,
       "title": "Session Id",
       "type": "string"
+     },
+     "template_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Template Version"
      }
     },
     "required": [
@@ -1843,7 +2003,7 @@
     "type": "object"
    },
    "AtlasTemplateCreateRequest": {
-    "description": "保存模板：policy 投影（词表同提交请求块 + 提交级预设）+ 参数 schema。",
+    "description": "保存模板：policy 投影（词表同提交请求块 + 提交级预设）+ 参数 schema。\n\nv5：``project_id`` 可选（ADR-0338 WP2）——项目域模板（共享前提），\n缺省 NULL = legacy 个人模板。",
     "properties": {
      "description": {
       "default": "",
@@ -1873,6 +2033,18 @@
       "additionalProperties": true,
       "title": "Policy",
       "type": "object"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
      }
     },
     "required": [
@@ -1899,6 +2071,30 @@
     "title": "AtlasTemplateListResponse",
     "type": "object"
    },
+   "AtlasTemplateMarketListResponse": {
+    "description": "市场列表（published；project 域 + org 域并集，每族最新版）。",
+    "properties": {
+     "project_id": {
+      "default": "",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "templates": {
+      "items": {
+       "$ref": "#/components/schemas/AtlasTemplateView"
+      },
+      "title": "Templates",
+      "type": "array"
+     }
+    },
+    "title": "AtlasTemplateMarketListResponse",
+    "type": "object"
+   },
    "AtlasTemplateMutationResponse": {
     "properties": {
      "success": {
@@ -1916,8 +2112,158 @@
     "title": "AtlasTemplateMutationResponse",
     "type": "object"
    },
+   "AtlasTemplatePublishRequest": {
+    "description": "发布模板：可见域（project/org；private 不进市场 → 422）。",
+    "properties": {
+     "project_id": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
+     },
+     "visibility": {
+      "maxLength": 16,
+      "minLength": 1,
+      "title": "Visibility",
+      "type": "string"
+     }
+    },
+    "required": [
+     "visibility"
+    ],
+    "title": "AtlasTemplatePublishRequest",
+    "type": "object"
+   },
+   "AtlasTemplateSubscribeRequest": {
+    "description": "订阅（跨项目实例化）：目标项目 + 可选版本（缺省最新发布版）。",
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 160,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "target_project_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Target Project Id",
+      "type": "string"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     }
+    },
+    "required": [
+     "target_project_id"
+    ],
+    "title": "AtlasTemplateSubscribeRequest",
+    "type": "object"
+   },
+   "AtlasTemplateVersionRequest": {
+    "description": "新版本：policy 投影（词表同 create）+ 继承性元数据覆盖。",
+    "properties": {
+     "change_note": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Change Note",
+      "type": "string"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 160,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "param_schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Param Schema"
+     },
+     "policy": {
+      "additionalProperties": true,
+      "title": "Policy",
+      "type": "object"
+     }
+    },
+    "title": "AtlasTemplateVersionRequest",
+    "type": "object"
+   },
+   "AtlasTemplateVersionsResponse": {
+    "description": "版本族列表（version 升序；只读历史版与最新版同投影）。",
+    "properties": {
+     "lineage_id": {
+      "default": "",
+      "title": "Lineage Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "versions": {
+      "items": {
+       "$ref": "#/components/schemas/AtlasTemplateView"
+      },
+      "title": "Versions",
+      "type": "array"
+     }
+    },
+    "title": "AtlasTemplateVersionsResponse",
+    "type": "object"
+   },
    "AtlasTemplateView": {
     "properties": {
+     "change_note": {
+      "default": "",
+      "title": "Change Note",
+      "type": "string"
+     },
      "created_at": {
       "default": "",
       "title": "Created At",
@@ -1943,6 +2289,28 @@
       "title": "Id",
       "type": "string"
      },
+     "is_latest": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Is Latest"
+     },
+     "lineage_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Lineage Id"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -1964,9 +2332,41 @@
       "title": "Policy",
       "type": "object"
      },
+     "project_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
+     },
+     "status": {
+      "default": "draft",
+      "title": "Status",
+      "type": "string"
+     },
      "updated_at": {
       "default": "",
       "title": "Updated At",
+      "type": "string"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     },
+     "visibility": {
+      "default": "private",
+      "title": "Visibility",
       "type": "string"
      }
     },
@@ -3967,6 +4367,306 @@
      "expected_revision"
     ],
     "title": "BriefPatchRequest",
+    "type": "object"
+   },
+   "BudgetCreateRequest": {
+    "description": "创建成本预算：作用域 + micro-USD 阈值 + opt-in 调度暂停位。",
+    "properties": {
+     "pause_scheduling": {
+      "default": false,
+      "title": "Pause Scheduling",
+      "type": "boolean"
+     },
+     "scope": {
+      "maxLength": 16,
+      "minLength": 1,
+      "title": "Scope",
+      "type": "string"
+     },
+     "threshold_micro_usd": {
+      "minimum": 1.0,
+      "title": "Threshold Micro Usd",
+      "type": "integer"
+     },
+     "workflow_id": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow Id"
+     }
+    },
+    "required": [
+     "scope",
+     "threshold_micro_usd"
+    ],
+    "title": "BudgetCreateRequest",
+    "type": "object"
+   },
+   "BudgetEventListResponse": {
+    "properties": {
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/BudgetEventView"
+      },
+      "title": "Events",
+      "type": "array"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "BudgetEventListResponse",
+    "type": "object"
+   },
+   "BudgetEventView": {
+    "properties": {
+     "budget_id": {
+      "title": "Budget Id",
+      "type": "string"
+     },
+     "cost_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Micro Usd"
+     },
+     "cost_source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Source"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "event": {
+      "title": "Event",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scope"
+     },
+     "threshold_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Threshold Micro Usd"
+     }
+    },
+    "required": [
+     "id",
+     "budget_id",
+     "event"
+    ],
+    "title": "BudgetEventView",
+    "type": "object"
+   },
+   "BudgetListResponse": {
+    "properties": {
+     "budgets": {
+      "items": {
+       "$ref": "#/components/schemas/BudgetView"
+      },
+      "title": "Budgets",
+      "type": "array"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "BudgetListResponse",
+    "type": "object"
+   },
+   "BudgetMutationResponse": {
+    "properties": {
+     "budget": {
+      "$ref": "#/components/schemas/BudgetView"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "budget"
+    ],
+    "title": "BudgetMutationResponse",
+    "type": "object"
+   },
+   "BudgetUpdateRequest": {
+    "description": "更新预算：阈值 / 暂停位 / 停用（缺省不改）。",
+    "properties": {
+     "enabled": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Enabled"
+     },
+     "pause_scheduling": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pause Scheduling"
+     },
+     "threshold_micro_usd": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Threshold Micro Usd"
+     }
+    },
+    "title": "BudgetUpdateRequest",
+    "type": "object"
+   },
+   "BudgetView": {
+    "properties": {
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created By"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "pause_scheduling": {
+      "title": "Pause Scheduling",
+      "type": "boolean"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "scope": {
+      "title": "Scope",
+      "type": "string"
+     },
+     "threshold_micro_usd": {
+      "title": "Threshold Micro Usd",
+      "type": "integer"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "workflow_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow Id"
+     }
+    },
+    "required": [
+     "id",
+     "scope",
+     "project_id",
+     "threshold_micro_usd",
+     "pause_scheduling",
+     "enabled"
+    ],
+    "title": "BudgetView",
     "type": "object"
    },
    "BundleScheduleEntry": {
@@ -23957,6 +24657,28 @@
       "title": "Bucket Start",
       "type": "string"
      },
+     "cost_source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Source"
+     },
+     "cost_total_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Total Micro Usd"
+     },
      "p50_ms": {
       "anyOf": [
        {
@@ -34889,8 +35611,39 @@
     "type": "object"
    },
    "RunCompareResponse": {
-    "description": "两 run 步骤级差异投影。",
+    "description": "两 run 步骤级差异投影（v5 additive：``cost`` 成本差异块）。",
     "properties": {
+     "cost_a": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunCostProjection"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cost_b": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunCostProjection"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cost_delta_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Delta Micro Usd"
+     },
      "diff": {
       "$ref": "#/components/schemas/RunDiff"
      }
@@ -34962,6 +35715,57 @@
      "run_b_id"
     ],
     "title": "RunComparisonResponse",
+    "type": "object"
+   },
+   "RunCostProjection": {
+    "description": "单 run 的成本投影（ADR-0338 WP5；未物化 → None 诚实降级）。",
+    "properties": {
+     "cost_scope": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Scope"
+     },
+     "cost_source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Source"
+     },
+     "cost_total_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Total Micro Usd"
+     },
+     "tokens_total": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tokens Total"
+     }
+    },
+    "title": "RunCostProjection",
     "type": "object"
    },
    "RunDetailResponse": {
@@ -41961,6 +42765,43 @@
     "title": "TemplateListResponse",
     "type": "object"
    },
+   "TemplateMarketListResponse": {
+    "description": "市场列表（published；project 域 + org 域并集）。",
+    "properties": {
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "templates": {
+      "items": {
+       "$ref": "#/components/schemas/WorkflowTemplateView"
+      },
+      "title": "Templates",
+      "type": "array"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "TemplateMarketListResponse",
+    "type": "object"
+   },
+   "TemplatePublishRequest": {
+    "description": "发布模板：可见域（project/org；private 不进市场 → 422）。",
+    "properties": {
+     "visibility": {
+      "maxLength": 16,
+      "minLength": 1,
+      "title": "Visibility",
+      "type": "string"
+     }
+    },
+    "required": [
+     "visibility"
+    ],
+    "title": "TemplatePublishRequest",
+    "type": "object"
+   },
    "TemplateSaveRequest": {
     "properties": {
      "description": {
@@ -41998,6 +42839,34 @@
      "template"
     ],
     "title": "TemplateSaveResponse",
+    "type": "object"
+   },
+   "TemplateSubscribeRequest": {
+    "description": "订阅（跨项目复制为订阅项目私有模板行）。",
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "target_project_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Target Project Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "target_project_id"
+    ],
+    "title": "TemplateSubscribeRequest",
     "type": "object"
    },
    "TemplateView": {
@@ -45115,6 +45984,79 @@
     "title": "WorkflowCompileResponse",
     "type": "object"
    },
+   "WorkflowCostsResponse": {
+    "description": "运行成本面（ADR-0338 WP5）：窗口合计 + 时间序列 + 预算进度。",
+    "properties": {
+     "budgets": {
+      "items": {
+       "$ref": "#/components/schemas/BudgetView"
+      },
+      "title": "Budgets",
+      "type": "array"
+     },
+     "cost_source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Source"
+     },
+     "cost_total_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Total Micro Usd"
+     },
+     "runs_materialized": {
+      "default": 0,
+      "title": "Runs Materialized",
+      "type": "integer"
+     },
+     "series": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Series",
+      "type": "array"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "threshold_events": {
+      "items": {
+       "$ref": "#/components/schemas/BudgetEventView"
+      },
+      "title": "Threshold Events",
+      "type": "array"
+     },
+     "window_days": {
+      "title": "Window Days",
+      "type": "integer"
+     },
+     "workflow_id": {
+      "title": "Workflow Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "workflow_id",
+     "window_days"
+    ],
+    "title": "WorkflowCostsResponse",
+    "type": "object"
+   },
    "WorkflowCreate": {
     "additionalProperties": false,
     "properties": {
@@ -45744,6 +46686,28 @@
       ],
       "title": "Bucket"
      },
+     "cost_source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Source"
+     },
+     "cost_total_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Total Micro Usd"
+     },
      "failure_reasons": {
       "items": {
        "$ref": "#/components/schemas/FailureReasonCount"
@@ -46320,6 +47284,39 @@
      "step_count": {
       "title": "Step Count",
       "type": "integer"
+     },
+     "template_published_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Template Published At"
+     },
+     "template_source_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Template Source Id"
+     },
+     "template_status": {
+      "default": "draft",
+      "title": "Template Status",
+      "type": "string"
+     },
+     "template_visibility": {
+      "default": "private",
+      "title": "Template Visibility",
+      "type": "string"
      },
      "version": {
       "title": "Version",
@@ -48775,6 +49772,351 @@
     ]
    }
   },
+  "/api/v1/atlas/jobs/{job_id}/approvals": {
+   "get": {
+    "description": "审批态时间线（无审批行 = draft 空时间线诚实投影）。\n\n读面纯投影零写入（ADR-0338 review P2-3）：无审批行直接投影 draft\n空时间线，不惰性建行——建行只发生在首个写动作（submit）。",
+    "operationId": "get_atlas_approval_api_v1_atlas_jobs__job_id__approvals_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasApprovalResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Atlas Approval",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/{job_id}/approvals/approve": {
+   "post": {
+    "description": "批准（review→approved；评审面 = 认证用户；事件入账）。",
+    "operationId": "approve_atlas_job_api_v1_atlas_jobs__job_id__approvals_approve_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasApprovalResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Approve Atlas Job",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/{job_id}/approvals/publish": {
+   "post": {
+    "description": "发布（approved→published；**门禁** = QA 1–8 全过；证据入事件账）。\n\n门禁失败 422 ``atlas_approval_publish_gate_failed``（列缺席门）；\n非法转移 409。",
+    "operationId": "publish_atlas_job_api_v1_atlas_jobs__job_id__approvals_publish_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasApprovalActionRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasApprovalResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Publish Atlas Job",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/{job_id}/approvals/reject": {
+   "post": {
+    "description": "驳回（review→draft；reason 入事件账与审批行）。",
+    "operationId": "reject_atlas_job_api_v1_atlas_jobs__job_id__approvals_reject_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasApprovalActionRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasApprovalResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Reject Atlas Job",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/{job_id}/approvals/submit": {
+   "post": {
+    "description": "提交评审（draft→review；actor = 提交者；事件入账）。",
+    "operationId": "submit_atlas_approval_api_v1_atlas_jobs__job_id__approvals_submit_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasApprovalResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Submit Atlas Approval",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
   "/api/v1/atlas/jobs/{job_id}/index-map": {
    "post": {
     "description": "索引图独立导出（ADR-0330 WP4；PNG/SVG/PDF 经 publication_export 链）。\n\n渲染源 = job 完成时落定的 ``result_summary.index_map_source`` 计划\n快照（稳定历史；含禁用格灰显与走廊方位角）。血缘 ``record_export_lineage``\n进 ``ref:export`` 台账 + ``result_summary.artifacts[\"index_map\"]`` 回填\n（generated_files atlas 适配器成员行投影）。非属主 404；无快照 /\n光栅化失败 typed 409 / 400（``IndexMapExportError`` 码表）。",
@@ -48999,6 +50341,80 @@
     ]
    }
   },
+  "/api/v1/atlas/jobs/{job_id}/qa-report-diff": {
+   "get": {
+    "description": "两版图集 QA 报告 diff（ADR-0338 WP4，纯函数投影）。\n\n双侧属主 404；自比 422；任一侧无 QA 落账 409（与 plan-diff 同纪律）。",
+    "operationId": "diff_atlas_qa_reports_api_v1_atlas_jobs__job_id__qa_report_diff_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "peer_job_id",
+      "required": true,
+      "schema": {
+       "title": "Peer Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasQaReportDiffResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Diff Atlas Qa Reports",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
   "/api/v1/atlas/templates": {
    "get": {
     "description": "归属模板列表（created_at 倒序；无归属证明返回空列表）。",
@@ -49119,9 +50535,60 @@
     ]
    }
   },
+  "/api/v1/atlas/templates/marketplace": {
+   "get": {
+    "description": "模板市场（ADR-0338 WP2）：订阅方项目视角的 published 模板列表。\n\n两域并集：``visibility=project``（同项目）+ ``visibility=org``\n（同 org）；每族只陈列最新版（版本选择走\n``GET /atlas/templates/{id}/versions``）。订阅项目读权限守卫\n（404 不泄露存在性）。声明在 ``/{template_id}`` 之前（静态段优先）。",
+    "operationId": "list_atlas_marketplace_api_v1_atlas_templates_marketplace_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "maxLength": 255,
+       "minLength": 1,
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasTemplateMarketListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Atlas Marketplace",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
   "/api/v1/atlas/templates/{template_id}": {
    "delete": {
-    "description": "删除模板（非属主 404）。",
+    "description": "删除模板（非属主 404；v5 只读历史版本 409 不删证据；多版本族\n的最新版 = 族管理柄，删除即整族原子移除——ADR-0338 review P2-5）。",
     "operationId": "delete_atlas_template_api_v1_atlas_templates__template_id__delete",
     "parameters": [
      {
@@ -49249,7 +50716,7 @@
   },
   "/api/v1/atlas/templates/{template_id}/apply": {
    "post": {
-    "description": "从模板产出计划草稿（ADR-0336 WP1：纯规划无渲染、不建 job）。\n\n与提交面同纪律：会话归属校验 → committed spec 存在性 → dry-run\n（typed 400 同词表）；模板归属 404；参数字段级错误 422\n（``atlas_template_params_invalid`` + ``fields``）。",
+    "description": "从模板产出计划草稿（ADR-0336 WP1：纯规划无渲染、不建 job）。\n\n与提交面同纪律：会话归属校验 → committed spec 存在性 → dry-run\n（typed 400 同词表）；模板归属 404；参数字段级错误 422\n（``atlas_template_params_invalid`` + ``fields``）。\nv5（ADR-0338 WP1）：``template_version`` 指定族内版本（缺省最新；\n版本不存在 404 ``atlas_template_version_not_found``）。",
     "operationId": "apply_atlas_template_api_v1_atlas_templates__template_id__apply_post",
     "parameters": [
      {
@@ -49316,6 +50783,311 @@
      }
     ],
     "summary": "Apply Atlas Template",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/{template_id}/deprecate": {
+   "post": {
+    "description": "弃用模板（ADR-0338 WP2）：published→deprecated（整族生效）。",
+    "operationId": "deprecate_atlas_template_api_v1_atlas_templates__template_id__deprecate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasTemplateListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Deprecate Atlas Template",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/{template_id}/publish": {
+   "post": {
+    "description": "发布模板（ADR-0338 WP2）：draft→published，可见域 project/org。\n\nprivate 发布 typed 422（``atlas_template_visibility_invalid``）；\n域缺失 422（``atlas_template_scope_missing``）；deprecated 末态\n不可复活（``atlas_template_status_invalid``）。",
+    "operationId": "publish_atlas_template_api_v1_atlas_templates__template_id__publish_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasTemplatePublishRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasTemplateMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Publish Atlas Template",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/{template_id}/subscribe": {
+   "post": {
+    "description": "订阅市场模板（ADR-0338 WP2/D-8）：复制为订阅项目私有新族 v1。\n\n源必须 published 且对订阅方可见（project/org 域判定同市场列表）；\n不可见/未发布一律 404（不泄露存在性）；版本未发布 404\n（``atlas_template_version_not_found``）。",
+    "operationId": "subscribe_atlas_template_api_v1_atlas_templates__template_id__subscribe_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasTemplateSubscribeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasTemplateMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Subscribe Atlas Template",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/{template_id}/versions": {
+   "get": {
+    "description": "版本族列表（ADR-0338 WP1；version 升序；归属守卫下全族可见）。",
+    "operationId": "list_atlas_template_versions_api_v1_atlas_templates__template_id__versions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasTemplateVersionsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Atlas Template Versions",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   },
+   "post": {
+    "description": "追加版本（ADR-0338 WP1）：族内 version=max+1 新行，旧版只读保留。\n\n归属：owner OR 链或项目写权限；非属主 404。族上界 64 版\n（``atlas_template_version_limit`` 422）。",
+    "operationId": "create_atlas_template_version_api_v1_atlas_templates__template_id__versions_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasTemplateVersionRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasTemplateMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Atlas Template Version",
     "tags": [
      "地图制图",
      "地图制图"
@@ -96843,6 +98615,55 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/workflow-template-market": {
+   "get": {
+    "description": "模板市场（ADR-0338 WP8）：订阅方项目视角的 published 模板列表。\n\nproject 域（同项目）+ org 域（同 org）并集；updated_at 倒序；\n读权限守卫（404 不泄露存在性）。",
+    "operationId": "list_workflow_template_market_api_v1_projects__project_id__workflow_template_market_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateMarketListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Workflow Template Market",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/workflow-templates": {
    "get": {
     "description": "项目内模板列表（created_at 倒序，有界 100）。",
@@ -96886,6 +98707,64 @@
      }
     ],
     "summary": "List Workflow Templates",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-templates/{template_id}/deprecate": {
+   "post": {
+    "description": "弃用模板（ADR-0338 WP8）：published→deprecated（市场不可见）。",
+    "operationId": "deprecate_workflow_template_api_v1_projects__project_id__workflow_templates__template_id__deprecate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateSaveResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Deprecate Workflow Template",
     "tags": [
      "Workflow Templates",
      "Workflow Templates"
@@ -96954,6 +98833,142 @@
      }
     ],
     "summary": "Instantiate Workflow Template",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-templates/{template_id}/publish": {
+   "post": {
+    "description": "发布模板（ADR-0338 WP8）：draft→published，可见域 project/org。",
+    "operationId": "publish_workflow_template_api_v1_projects__project_id__workflow_templates__template_id__publish_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TemplatePublishRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateSaveResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Publish Workflow Template",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-templates/{template_id}/subscribe": {
+   "post": {
+    "description": "订阅市场模板（ADR-0338 WP8）：复制为订阅项目私有模板行。\n\n源必须 published 且对订阅方可见；不可见/未发布/已弃用一律 404\n（不泄露存在性）；订阅产物实例化走既有 instantiate 本地通路。",
+    "operationId": "subscribe_workflow_template_api_v1_projects__project_id__workflow_templates__template_id__subscribe_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TemplateSubscribeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateSaveResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Subscribe Workflow Template",
     "tags": [
      "Workflow Templates",
      "Workflow Templates"
@@ -97090,6 +99105,317 @@
     "tags": [
      "项目工作区",
      "Project Workspace"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/budget-events": {
+   "get": {
+    "description": "阈值事件列表（typed ``budget_threshold_exceeded`` 账本）。",
+    "operationId": "list_workflow_budget_events_api_v1_projects__project_id__workflows_budget_events_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "budget_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Budget Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BudgetEventListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Workflow Budget Events",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/budgets": {
+   "get": {
+    "description": "项目预算列表（读守卫；可选 workflow 过滤）。",
+    "operationId": "list_workflow_budgets_api_v1_projects__project_id__workflows_budgets_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "workflow_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Workflow Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BudgetListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Workflow Budgets",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   },
+   "post": {
+    "description": "创建成本预算（ADR-0338 WP6：project/workflow 作用域）。",
+    "operationId": "create_workflow_budget_api_v1_projects__project_id__workflows_budgets_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BudgetCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BudgetMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Workflow Budget",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/budgets/{budget_id}": {
+   "delete": {
+    "description": "删除预算（事件账保留——append-only 证据）。",
+    "operationId": "delete_workflow_budget_api_v1_projects__project_id__workflows_budgets__budget_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "budget_id",
+      "required": true,
+      "schema": {
+       "title": "Budget Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BudgetListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Workflow Budget",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   },
+   "put": {
+    "description": "更新预算（阈值/暂停位/停用；停用即实时解除调度暂停）。",
+    "operationId": "update_workflow_budget_api_v1_projects__project_id__workflows_budgets__budget_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "budget_id",
+      "required": true,
+      "schema": {
+       "title": "Budget Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BudgetUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BudgetMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Update Workflow Budget",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
     ]
    }
   },
@@ -97443,6 +99769,74 @@
     "tags": [
      "Workflow Compiler（会话轨迹 → 工作流草稿）",
      "workflow-compiler"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/{workflow_id}/costs": {
+   "get": {
+    "description": "运行成本面（ADR-0338 WP5）：窗口合计 + 成本时间序列 + 预算进度 +\n阈值事件（读路径幂等物化；无物化样本 → None 诚实降级）。",
+    "operationId": "get_workflow_costs_api_v1_projects__project_id__workflows__workflow_id__costs_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "workflow_id",
+      "required": true,
+      "schema": {
+       "title": "Workflow Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "window_days",
+      "required": false,
+      "schema": {
+       "default": 30,
+       "title": "Window Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkflowCostsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Workflow Costs",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
     ]
    }
   },
@@ -98065,7 +100459,7 @@
   },
   "/api/v1/projects/{project_id}/workflows/{workflow_id}/runs/compare": {
    "get": {
-    "description": "同一 workflow 两次运行的步骤级差异（新增/删除/重排、状态/耗时/\n产物指纹/参数/绑定逐项 + 摘要）。",
+    "description": "同一 workflow 两次运行的步骤级差异（新增/删除/重排、状态/耗时/\n产物指纹/参数/绑定逐项 + 摘要）+ v5 运行成本差异（ADR-0338 WP5，\n读路径幂等物化后投影）。",
     "operationId": "compare_workflow_runs_api_v1_projects__project_id__workflows__workflow_id__runs_compare_get",
     "parameters": [
      {

@@ -99,5 +99,25 @@
     "timezoneSuffix": "时区 {timezone}",
     "listAria": "下次运行时刻列表",
     "note": "预览为纯读面（不推进 next_run_at）；上限 10 次，服务端钳制 1..20。"
+  },
+  "costs": {
+    "title": "运行成本与预算",
+    "load": "加载成本",
+    "totalLine": "窗口成本合计 {total}（来源 {source}）",
+    "budgetLine": "预算：已用 {used} / 阈值 {threshold}",
+    "pauseOn": "超限暂停调度已启用",
+    "disabled": "已停用",
+    "progressAria": "预算用量进度",
+    "disableBudget": "停用预算（解除调度暂停）",
+    "eventsAria": "预算阈值事件",
+    "eventLine": "超限事件：成本 {cost} ≥ 阈值 {threshold}（{scope}）",
+    "seriesLine": "成本时间序列 {points} 点",
+    "thresholdLabel": "预算阈值（micro-USD）",
+    "pauseOptin": "超限暂停调度（opt-in）",
+    "createBudget": "创建预算",
+    "budgetCreated": "预算已创建",
+    "errors": {
+      "fallback": "成本面加载失败，请稍后重试"
+    }
   }
 }

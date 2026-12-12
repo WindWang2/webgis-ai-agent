@@ -9,6 +9,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
+from app.models.workflow_budget import WorkflowBudget, WorkflowBudgetEvent  # noqa: F401
 
 
 class Project(Base):
@@ -97,6 +98,13 @@ class Workflow(Base):
     # row itself stays mutable for editing, but every published graph creates an
     # append-only revision row that runs snapshot against.
     current_revision_id = Column(String(255), nullable=True)
+    # ── v5（ADR-0338 WP8）模板共享生命周期（仅模板哨兵行消费；普通工作流
+    # 行恒 private/draft 语义空转）。词表与图集模板同口径。
+    template_visibility = Column(String(16), nullable=True)
+    template_status = Column(String(16), nullable=True)
+    template_published_at = Column(DateTime, nullable=True)
+    #: 订阅溯源（marketplace 订阅实例化时指向源模板行；本域创建为 NULL）。
+    template_source_id = Column(String(255), nullable=True)
 
     __table_args__ = (
         Index("idx_workflow_project_id", "project_id"),
@@ -699,4 +707,6 @@ __all__ = [
     "ArtifactLineage",
     "CartoProjectFact",
     "MapProductVersion",
+    "WorkflowBudget",
+    "WorkflowBudgetEvent",
 ]

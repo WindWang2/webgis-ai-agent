@@ -45,6 +45,7 @@ def tpl_env(tmp_path, monkeypatch):
     from sqlalchemy.orm import sessionmaker
 
     from app.api.routes import atlas_jobs as atlas_routes
+    # D-1 守卫收敛（#2411 同 hunk）后 create/delete 面要求必选认证变体。
     from app.core.auth import (
         get_current_user,
         get_current_user_optional,

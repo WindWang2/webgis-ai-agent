@@ -218,5 +218,72 @@
       "atlas_qa_report_fmt_invalid": "Invalid export format",
       "atlas_owner_required": "Authenticated user required"
     }
+  },
+  "market": {
+    "title": "Template market (versioning & cross-project sharing)",
+    "projectLabel": "Subscriber project ID",
+    "visibilityLabel": "Publish visibility",
+    "visibility_project": "Project",
+    "visibility_org": "Org",
+    "visibility_private": "Private",
+    "load": "Load market",
+    "listAria": "Marketplace templates",
+    "versions": "Versions",
+    "versionPickLabel": "Subscribe version",
+    "versionLatest": "Latest",
+    "newVersion": "Save as new version",
+    "versionFrom": "Copied from v{version}",
+    "publish": "Publish",
+    "deprecate": "Deprecate",
+    "subscribe": "Subscribe",
+    "empty": "No visible templates in market (published & same project/org)",
+    "publishedNote": "Published (see visibility selector)",
+    "deprecatedNote": "Deprecated (whole lineage; hidden from market)",
+    "versionedNote": "Saved as new version (older versions read-only)",
+    "subscribedNote": "Subscribed as a private new lineage (apply locally)",
+    "errors": {
+      "fallback": "Template market action failed, please retry"
+    }
+  },
+  "approvals": {
+    "title": "Publication approval",
+    "load": "Refresh approval",
+    "status_draft": "Draft",
+    "status_review": "In review",
+    "status_approved": "Approved",
+    "status_published": "Published",
+    "submit": "Submit for review",
+    "approve": "Approve",
+    "reject": "Reject",
+    "publish": "Publish",
+    "done_submit": "Submitted for review",
+    "done_approve": "Approved",
+    "done_reject": "Rejected (back to draft)",
+    "done_publish": "Published (all QA gates passed)",
+    "timelineAria": "Approval event timeline",
+    "action_submit": "Submit",
+    "action_approve": "Approve",
+    "action_reject": "Reject",
+    "action_publish": "Publish",
+    "eventLine": "{action}: {from} → {to} ({actor})",
+    "errors": {
+      "fallback": "Approval action failed (illegal transition or gate failure will be detailed)"
+    }
+  },
+  "qaDiff": {
+    "title": "QA report diff (side-by-side)",
+    "peerLabel": "Peer job ID",
+    "run": "Diff",
+    "export": "Export JSON",
+    "done": "Diff ready",
+    "passedLine": "QA passed: old {old} → new {new}",
+    "gatesTitle": "Gate result changes",
+    "gateCol": "Gate",
+    "oldCol": "Old",
+    "newCol": "New",
+    "pagesLine": "Sheet set: +{added} / -{removed} / renumbered {renumbered}",
+    "errors": {
+      "fallback": "QA diff failed (not completed / not owner will be detailed)"
+    }
   }
 }

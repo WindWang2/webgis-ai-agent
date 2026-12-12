@@ -483,3 +483,246 @@ export async function applyAtlasTemplate(
     },
   );
 }
+
+
+// ── v5（ADR-0338 WP1/WP2/WP3/WP4）：版本化 / 市场 / 审批 / QA 对比 ──────
+
+
+export interface AtlasTemplateV5Wire extends AtlasTemplateWire {
+  lineage_id?: string | null;
+  version?: number | null;
+  is_latest?: boolean | null;
+  change_note?: string;
+  visibility?: string;
+  status?: string;
+  project_id?: string | null;
+}
+
+export interface AtlasTemplateVersionsResponse {
+  success: boolean;
+  lineage_id: string;
+  templates?: never;
+  versions: AtlasTemplateV5Wire[];
+}
+
+export interface AtlasTemplateMarketListResponse {
+  success: boolean;
+  project_id: string;
+  templates: AtlasTemplateV5Wire[];
+}
+
+export interface AtlasApprovalEventWire {
+  action: string;
+  actor: string | null;
+  from_status: string | null;
+  to_status: string | null;
+  detail: string;
+  created_at: string;
+}
+
+export interface AtlasApprovalWire {
+  job_id: string;
+  approval_status: string;
+  submitted_by?: string | null;
+  submitted_at?: string;
+  reviewed_by?: string | null;
+  reviewed_at?: string;
+  published_by?: string | null;
+  published_at?: string;
+  rejected_by?: string | null;
+  rejected_at?: string;
+  reject_reason?: string;
+  events: AtlasApprovalEventWire[];
+}
+
+export interface AtlasApprovalResponse {
+  success: boolean;
+  approval: AtlasApprovalWire;
+}
+
+export interface AtlasQaGateChangeWire {
+  field: string;
+  label: string;
+  value_old: boolean | null;
+  value_new: boolean | null;
+  applicable_old: boolean;
+  applicable_new: boolean;
+}
+
+export interface AtlasQaDiffWire {
+  report_version_old: string;
+  report_version_new: string;
+  passed_old: boolean | null;
+  passed_new: boolean | null;
+  violations_added: string[];
+  violations_removed: string[];
+  gates_changed: AtlasQaGateChangeWire[];
+  preflight_ok_old: boolean | null;
+  preflight_ok_new: boolean | null;
+  preflight_status_changed: Array<{
+    check_id: string;
+    status_old: string | null;
+    status_new: string | null;
+  }>;
+  pages_added: Array<{ page_id: string; page_number_new: number | null }>;
+  pages_removed: Array<{ page_id: string; page_number_old: number | null }>;
+  page_number_changed: Array<{
+    page_id: string;
+    page_number_old: number | null;
+    page_number_new: number | null;
+  }>;
+}
+
+const MARKET_LABEL = 'Atlas template market API error';
+
+/** 版本族列表（ADR-0338 WP1；version 升序）。 */
+export async function listAtlasTemplateVersions(
+  templateId: string,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasTemplateVersionsResponse> {
+  return apiFetch<AtlasTemplateVersionsResponse>(
+    `/api/v1/atlas/templates/${encodeURIComponent(templateId)}/versions`,
+    {
+      method: 'GET',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}
+
+/** 新版本（族内 version=max+1；旧版只读保留）。 */
+export async function createAtlasTemplateVersion(
+  templateId: string,
+  req: { policy: Record<string, unknown>; change_note?: string },
+  options: { signal?: AbortSignal } = {},
+): Promise<AtlasTemplateMutationResponse> {
+  return apiFetch<AtlasTemplateMutationResponse>(
+    `/api/v1/atlas/templates/${encodeURIComponent(templateId)}/versions`,
+    {
+      method: 'POST',
+      body: req,
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}
+
+/** 市场列表（订阅方项目视角；published；project/org 两域并集）。 */
+export async function listAtlasMarketplace(
+  projectId: string,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasTemplateMarketListResponse> {
+  const qs = `project_id=${encodeURIComponent(projectId)}`;
+  return apiFetch<AtlasTemplateMarketListResponse>(
+    `/api/v1/atlas/templates/marketplace?${qs}`,
+    {
+      method: 'GET',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}
+
+/** 发布模板（draft→published；visibility ∈ project|org）。 */
+export async function publishAtlasTemplate(
+  templateId: string,
+  req: { visibility: string; project_id?: string },
+  options: { signal?: AbortSignal } = {},
+): Promise<AtlasTemplateMutationResponse> {
+  return apiFetch<AtlasTemplateMutationResponse>(
+    `/api/v1/atlas/templates/${encodeURIComponent(templateId)}/publish`,
+    {
+      method: 'POST',
+      body: req,
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}
+
+/** 弃用模板（published→deprecated；整族）。 */
+export async function deprecateAtlasTemplate(
+  templateId: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<AtlasTemplateListResponse> {
+  return apiFetch<AtlasTemplateListResponse>(
+    `/api/v1/atlas/templates/${encodeURIComponent(templateId)}/deprecate`,
+    {
+      method: 'POST',
+      body: {},
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}
+
+/** 订阅（跨项目复制为私有新族 v1；可指定版本）。 */
+export async function subscribeAtlasTemplate(
+  templateId: string,
+  req: { target_project_id: string; version?: number; name?: string },
+  options: { signal?: AbortSignal } = {},
+): Promise<AtlasTemplateMutationResponse> {
+  return apiFetch<AtlasTemplateMutationResponse>(
+    `/api/v1/atlas/templates/${encodeURIComponent(templateId)}/subscribe`,
+    {
+      method: 'POST',
+      body: req,
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}
+
+/** 审批动作（submit/approve/reject/publish；非法转移 409 / 门禁 422）。 */
+export async function actAtlasApproval(
+  jobId: string,
+  action: 'submit' | 'approve' | 'reject' | 'publish',
+  req: { reason?: string; detail?: string } = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<AtlasApprovalResponse> {
+  return apiFetch<AtlasApprovalResponse>(
+    `/api/v1/atlas/jobs/${encodeURIComponent(jobId)}/approvals/${action}`,
+    {
+      method: 'POST',
+      body: req,
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}
+
+/** 审批时间线（无审批行 = draft 空时间线）。 */
+export async function getAtlasApproval(
+  jobId: string,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<AtlasApprovalResponse> {
+  return apiFetch<AtlasApprovalResponse>(
+    `/api/v1/atlas/jobs/${encodeURIComponent(jobId)}/approvals`,
+    {
+      method: 'GET',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}
+
+/** QA 报告对比（门结果 / 预检 / 图幅集合三维）。 */
+export async function diffAtlasQaReports(
+  jobId: string,
+  peerJobId: string,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<{ success: boolean; diff: AtlasQaDiffWire }> {
+  const qs = `peer_job_id=${encodeURIComponent(peerJobId)}`;
+  return apiFetch<{ success: boolean; diff: AtlasQaDiffWire }>(
+    `/api/v1/atlas/jobs/${encodeURIComponent(jobId)}/qa-report-diff?${qs}`,
+    {
+      method: 'GET',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}

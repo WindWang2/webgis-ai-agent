@@ -218,5 +218,72 @@
       "atlas_qa_report_fmt_invalid": "导出格式非法",
       "atlas_owner_required": "需要已认证用户"
     }
+  },
+  "market": {
+    "title": "模板市场（版本化与跨项目共享）",
+    "projectLabel": "订阅方项目 ID",
+    "visibilityLabel": "发布可见域",
+    "visibility_project": "项目内",
+    "visibility_org": "组织级",
+    "visibility_private": "私有",
+    "load": "加载市场",
+    "listAria": "市场模板列表",
+    "versions": "版本",
+    "versionPickLabel": "订阅版本",
+    "versionLatest": "最新版",
+    "newVersion": "存为新版本",
+    "versionFrom": "自 v{version} 复制",
+    "publish": "发布",
+    "deprecate": "弃用",
+    "subscribe": "订阅",
+    "empty": "市场暂无可见模板（published 且同项目/同组织）",
+    "publishedNote": "已发布（可见域见选择器）",
+    "deprecatedNote": "已弃用（整族，市场不可见）",
+    "versionedNote": "已存为新版本（旧版本只读保留）",
+    "subscribedNote": "已订阅为私有新版本（可本地应用）",
+    "errors": {
+      "fallback": "模板市场操作失败，请稍后重试"
+    }
+  },
+  "approvals": {
+    "title": "发布审批",
+    "load": "刷新审批态",
+    "status_draft": "草稿",
+    "status_review": "评审中",
+    "status_approved": "已批准",
+    "status_published": "已发布",
+    "submit": "提交评审",
+    "approve": "批准",
+    "reject": "驳回",
+    "publish": "发布",
+    "done_submit": "已提交评审",
+    "done_approve": "已批准",
+    "done_reject": "已驳回（回到草稿）",
+    "done_publish": "已发布（QA 门禁全过）",
+    "timelineAria": "审批事件时间线",
+    "action_submit": "提交评审",
+    "action_approve": "批准",
+    "action_reject": "驳回",
+    "action_publish": "发布",
+    "eventLine": "{action}：{from} → {to}（{actor}）",
+    "errors": {
+      "fallback": "审批操作失败（非法转移或门禁未过将给出具体原因）"
+    }
+  },
+  "qaDiff": {
+    "title": "QA 报告对比（并排）",
+    "peerLabel": "对照 job ID",
+    "run": "对比",
+    "export": "导出 JSON",
+    "done": "对比完成",
+    "passedLine": "QA 通过：旧 {old} → 新 {new}",
+    "gatesTitle": "门结果变化",
+    "gateCol": "门",
+    "oldCol": "旧",
+    "newCol": "新",
+    "pagesLine": "图幅集合：+{added} / -{removed} / 页码变化 {renumbered}",
+    "errors": {
+      "fallback": "QA 对比失败（未完成 / 非属主将给出具体原因）"
+    }
   }
 }

@@ -79,6 +79,31 @@ class WorkflowTemplateView(BaseModel):
     # 权威复验（TEMPLATE_PARAMS_INVALID）。additive，缺省 {}。
     inputs_schema: Dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
+    # ── v5（ADR-0338 WP8）additive 共享投影 ─────────────────────────
+    template_visibility: str = "private"
+    template_status: str = "draft"
+    template_source_id: Optional[str] = None
+    template_published_at: Optional[datetime] = None
+
+
+class TemplatePublishRequest(BaseModel):
+    """发布模板：可见域（project/org；private 不进市场 → 422）。"""
+
+    visibility: str = Field(min_length=1, max_length=16)
+
+
+class TemplateSubscribeRequest(BaseModel):
+    """订阅（跨项目复制为订阅项目私有模板行）。"""
+
+    target_project_id: str = Field(min_length=1, max_length=255)
+    name: Optional[str] = Field(default=None, max_length=255)
+
+
+class TemplateMarketListResponse(BaseModel):
+    """市场列表（published；project 域 + org 域并集）。"""
+
+    project_id: str
+    templates: List[WorkflowTemplateView] = Field(default_factory=list)
 
 
 class TemplateSaveResponse(BaseModel):
@@ -132,6 +157,11 @@ def _template_view(row: Workflow) -> WorkflowTemplateView:
         ],
         inputs_schema=row.inputs_schema if isinstance(row.inputs_schema, dict) else {},
         created_at=row.created_at,
+        # v5 additive（ADR-0338）：旧行 / 缺列时诚实缺省。
+        template_visibility=str(getattr(row, "template_visibility", None) or "private"),
+        template_status=str(getattr(row, "template_status", None) or "draft"),
+        template_source_id=getattr(row, "template_source_id", None) or None,
+        template_published_at=getattr(row, "template_published_at", None),
     )
 
 
@@ -204,6 +234,122 @@ def instantiate_workflow_template(
     except TemplateError as exc:
         _raise_template_error(exc)
     return TemplateInstantiateResponse(workflow=WorkflowResponse.model_validate(draft))
+
+
+# ── v5（ADR-0338 WP8）：跨项目模板共享（与图集模板同口径）────────────────
+
+
+@router.get("/workflow-template-market", response_model=TemplateMarketListResponse)
+def list_workflow_template_market(
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+):
+    """模板市场（ADR-0338 WP8）：订阅方项目视角的 published 模板列表。
+
+    project 域（同项目）+ org 域（同 org）并集；updated_at 倒序；
+    读权限守卫（404 不泄露存在性）。"""
+    from app.services.workflow_runtime.template_sharing import (
+        TemplateError,
+        workflow_template_market,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        rows = workflow_template_market(
+            db, project_id=project_id, user_id=user_id, org_id=org_id)
+    except TemplateError as exc:
+        _raise_template_error(exc)
+    return TemplateMarketListResponse(
+        project_id=project_id, templates=[_template_view(row) for row in rows])
+
+
+@router.post(
+    "/workflow-templates/{template_id}/publish",
+    response_model=TemplateSaveResponse,
+)
+def publish_workflow_template(
+    project_id: str,
+    template_id: str,
+    req: TemplatePublishRequest,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+):
+    """发布模板（ADR-0338 WP8）：draft→published，可见域 project/org。"""
+    from app.services.workflow_runtime.template_sharing import (
+        TemplateError,
+        publish_workflow_template as publish_template,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = publish_template(
+            db, project_id, template_id,
+            visibility=req.visibility, user_id=user_id, org_id=org_id)
+    except TemplateError as exc:
+        _raise_template_error(exc)
+    return TemplateSaveResponse(template=_template_view(row))
+
+
+@router.post(
+    "/workflow-templates/{template_id}/deprecate",
+    response_model=TemplateSaveResponse,
+)
+def deprecate_workflow_template(
+    project_id: str,
+    template_id: str,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+):
+    """弃用模板（ADR-0338 WP8）：published→deprecated（市场不可见）。"""
+    from app.services.workflow_runtime.template_sharing import (
+        TemplateError,
+        deprecate_workflow_template as deprecate_template,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = deprecate_template(
+            db, project_id, template_id, user_id=user_id, org_id=org_id)
+    except TemplateError as exc:
+        _raise_template_error(exc)
+    return TemplateSaveResponse(template=_template_view(row))
+
+
+@router.post(
+    "/workflow-templates/{template_id}/subscribe",
+    response_model=TemplateSaveResponse,
+    status_code=201,
+)
+def subscribe_workflow_template(
+    project_id: str,
+    template_id: str,
+    req: TemplateSubscribeRequest,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+):
+    """订阅市场模板（ADR-0338 WP8）：复制为订阅项目私有模板行。
+
+    源必须 published 且对订阅方可见；不可见/未发布/已弃用一律 404
+    （不泄露存在性）；订阅产物实例化走既有 instantiate 本地通路。"""
+    from app.services.workflow_runtime.template_sharing import (
+        TemplateError,
+        subscribe_workflow_template as subscribe_template,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = subscribe_template(
+            db,
+            template_id=template_id,
+            target_project_id=req.target_project_id,
+            name=req.name,
+            user_id=user_id,
+            org_id=org_id,
+        )
+    except TemplateError as exc:
+        _raise_template_error(exc)
+    return TemplateSaveResponse(template=_template_view(row))
 
 
 # ── 条件修订发布（评审债 P3-5；DECISIONS D3）────────────────────────────
