@@ -106,7 +106,7 @@ et-xmlfile==2.0.0
     # via openpyxl
 faiss-cpu==1.16.1
     # via -r requirements.txt
-fastapi==0.167.0
+fastapi==0.168.0
     # via -r requirements.txt
 filelock==4.5.1
     # via

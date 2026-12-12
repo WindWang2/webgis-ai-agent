@@ -9,7 +9,8 @@ Create Date: 2026-12-12
 
 1. ``atlas_templates`` 加列（WP1 版本化 + WP2 共享）：``lineage_id``/
    ``version``/``change_note``/``is_latest``（版本族；旧行回填
-   lineage_id=id, version=1, is_latest=1——单版语义无损升级）+
+   lineage_id=id, version=1, is_latest=true——单版语义无损升级；布尔列
+   回填必须用布尔字面量，PostgreSQL 不接受整数字面量）+
    ``visibility``/``status``/``published_at``/``deprecated_at``（共享
    生命周期；词表沿 CompositionTemplateAsset 先例，status 末态按
    ADR-0338 用 deprecated）+ 唯一索引 ``(lineage_id, version)``；
@@ -23,8 +24,10 @@ Create Date: 2026-12-12
    ``template_visibility``/``template_status``/``template_published_at``/
    ``template_source_id``（订阅溯源）。
 
-两方言（SQLite/PostgreSQL）等价；无数据回填（除 atlas_templates 的
-lineage_id 显式 UPDATE——server_default 无法按行回填 NULL）。
+两方言（SQLite/PostgreSQL）等价；存量行显式回填见下方各 UPDATE
+（atlas_templates 的 lineage_id/version/is_latest/visibility/status 与
+workflows 的 template_*——server_default 无法按行回填 NULL 或需跨方言
+字面量类型，显式 UPDATE 让回填承诺不依赖方言默认行为）。
 """
 from typing import Sequence, Union
 
@@ -79,8 +82,12 @@ def upgrade() -> None:
             "UPDATE atlas_templates SET lineage_id = id WHERE lineage_id IS NULL"))
         bind.execute(sa.text(
             "UPDATE atlas_templates SET version = 1 WHERE version IS NULL"))
+        # is_latest 是 sa.Boolean() 列：必须用布尔字面量（true/false）。
+        # PostgreSQL 上整数字面量报 DatatypeMismatch（column "is_latest" is
+        # of type boolean but expression is of type integer）——SQLite 无
+        # 严格类型所以本地链路暴露不了；两方言下 `true` 均可执行。
         bind.execute(sa.text(
-            "UPDATE atlas_templates SET is_latest = 1 WHERE is_latest IS NULL"))
+            "UPDATE atlas_templates SET is_latest = true WHERE is_latest IS NULL"))
         bind.execute(sa.text(
             "UPDATE atlas_templates SET visibility = 'private' WHERE visibility IS NULL"))
         bind.execute(sa.text(
