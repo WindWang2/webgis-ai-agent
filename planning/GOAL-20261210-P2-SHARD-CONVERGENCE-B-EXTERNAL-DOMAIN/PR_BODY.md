@@ -98,7 +98,14 @@ ruff：`ruff check app/ tests/ main.py manage.py` → **All checks passed!**（e
 
 分片 1/5/6 两遍运行摘要（CI 分片命令本地 `-n 2` 口径；与 CI 唯一差异 = `--no-cov` 代替 coverage 收集 —— 失败判定面相同，开销差异如实披露）：
 
-<!-- SHARD_RESULTS_TABLE -->
+| 分片 | 遍次 | 结果 | 失败归属 |
+|---|---|---|---|
+| 1 | a | **1 failed / 6536 passed / 20 skipped**（2070s） | import_commit_status（单跑两遍绿；同 worker 单例/to_thread 顺序面） |
+| 1 | b | **2 failed / 6535 passed / 20 skipped**（1388s） | closed_loop_via_real_dispatcher + delivery_loop_real_services（a 遍均绿）；与 a 失败集 **不相交** = 负载顺序 flaky（12-06 D 类定义） |
+| 5 | a/b | 见下（运行中/待填） | — |
+| 6 | a/b | 见下（运行中/待填） | — |
+
+说明：分片 1 两遍的失败集互不相交且每例单跑两遍绿 —— 12-06 D 类「负载型 flaky（单跑全绿，两遍归属不一致）」的严格定义；根因面 = dispatch/import 单例 + xdist 共享 to_thread 执行器在满载 worker 内的顺序交互（P3 的 harness 顺序独立性面）。本波已把 3 例从「稳定红」加固为「偶发」（有界轮询 + manifest refresh 纪律），单例隔离属 P3 专项。
 
 ## Review 意见与清偿（Independent Review）
 
