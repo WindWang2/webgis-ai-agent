@@ -708,6 +708,9 @@ KDE 连续密度面/等值线（定量密度表达）。
 - **`data.linked_exploration.preview`** 联动探索冻结源条件预览（`native`·成熟度 —）
   - 假设：同一冻结源（ref/revision/fingerprint）；ChartSpec 与 typed conditions 校验通过；类别/范围条件按 AND 求交；facet 排除本图条件，full 应用全部条件
   - 局限：只返回有界 JSON 统计、源锚点与可选 selection handle，不生成持久 stats_table 产物；不替代探索视图创建、应用、表格分页或导出工具；范围图仅支持 count
+  - 资源包络：96B/要素
+  - 取消：none
+  - 数值容差：rtol=1e-09，atol=1e-09
 
 ## `local_data_query` — 本地数据目录与查询
 
@@ -1669,6 +1672,9 @@ FCLS 全约束最小二乘线性光谱解混（Heinz & Chang 2001；逐像元 mi
 - **`network.temporal_accessibility`** 时段可达性与供需（`native`·成熟度 已验证，出处: `luo2009e2sfca`）
   - 假设：每窗口独立求解（departure/cutoff/mode 显式）；步行 OD 当日恒定跨窗口复用；服务覆盖只计开放且容量>0 的设施；可达机会只看地理可达；两者分离输出
   - 局限：供给压力是被达需求权重/容量（informational），不是容量分配（allocation 域 MILP）；transit 模式每需求点每窗口一次 CSA 全站扫描；规模闸先拒绝后物化
+  - 资源包络：96B/要素
+  - 取消：none
+  - 数值容差：rtol=1e-09，atol=1e-09
 
 ## `temporal_aggregate` — 时间聚合
 
@@ -1749,6 +1755,9 @@ webgis_temporal_media_* 六工具声明：时序地图动画（G35）的能力�
 - **`network.temporal_route`** 时变最早到达路径（`native`·成熟度 已验证，出处: `dijkstra1959`, `delling2009time`）
   - 假设：边到达函数满足 FIFO（分段常速窗口构造期成立；τ 曲线构造期已证 1+dτ/dt>=0）；封闭窗口按 FIFO-with-waiting：入口等待至窗口结束再通行；步行接驳沿步行网（静态 travel_time），不用直线距离冒充路网时间
   - 局限：步行速度当日恒定（显式边界）；无实时交通/晚点模型；transit 段为计划时刻表（CSA earliest arrival），错过班车如实反映
+  - 资源包络：64B/要素
+  - 取消：none
+  - 数值容差：rtol=1e-09，atol=1e-09
 
 ## `temporal_smoothing` — 时序平滑与缺口填补
 

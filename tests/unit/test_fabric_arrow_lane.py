@@ -36,11 +36,20 @@ class _Token:
 
 
 @pytest.fixture()
-def parquet_source(tmp_path):
-    """合成 GeoParquet：4 个 Point，属性 zone ∈ {A,B}；语义可证明。"""
+def parquet_source(tmp_path, monkeypatch):
+    """合成 GeoParquet：4 个 Point，属性 zone ∈ {A,B}；语义可证明。
+
+    Section 44 本地读根 fail-closed（conftest 预占
+    ``DATA_FABRIC_LOCAL_FILE_ROOTS=""``）—— 与同域 adapter 测试
+    （test_r1_data_p3_20261113 / test_ads_local_adapters）同款：把
+    允许根钉到 tmp_path，真实守卫语义（根内放行 / 根外拒绝）不变。
+    """
     import pyarrow.parquet as pq
 
+    from app.core.config import settings
     from app.services.data_fabric import vector_carrier
+
+    monkeypatch.setattr(settings, "DATA_FABRIC_LOCAL_FILE_ROOTS", str(tmp_path))
 
     feats = [
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": [100.0 + i, 30.0]},

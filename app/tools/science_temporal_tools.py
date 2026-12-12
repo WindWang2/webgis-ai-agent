@@ -19,6 +19,7 @@ from typing import Any, Optional
 from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
     NumArrayArg,
     NumListArg,
+    OptNumArrayArg,
     OptNumListArg,
 )
 from app.tools.registry import ToolRegistry, tool
@@ -86,7 +87,7 @@ def register_science_temporal_tools(registry: ToolRegistry):
         stack: NumArrayArg,
         times: NumListArg,
         nodata: Optional[float] = None,
-        cloud_mask: OptNumListArg = None,
+        cloud_mask: OptNumArrayArg = None,  # (T,H,W) 0/1——实现层 contract，见 temporal_cube.from_optical_stack
         source_type: str = "optical",
     ) -> dict:
 
@@ -140,7 +141,7 @@ def register_science_temporal_tools(registry: ToolRegistry):
         stack: NumArrayArg,
         times: NumListArg,
         nodata: Optional[float] = None,
-        cloud_mask: OptNumListArg = None,
+        cloud_mask: OptNumArrayArg = None,  # (T,H,W) 0/1——实现层 contract，见 temporal_cube.from_optical_stack
         window: int = 5,
         polyorder: int = 2,
         max_gap: int = 2,
@@ -190,7 +191,7 @@ def register_science_temporal_tools(registry: ToolRegistry):
         stack: NumArrayArg,
         times: NumListArg,
         nodata: Optional[float] = None,
-        cloud_mask: OptNumListArg = None,
+        cloud_mask: OptNumArrayArg = None,  # (T,H,W) 0/1——实现层 contract，见 temporal_cube.from_optical_stack
         baseline_slices: int = 0,
     ) -> dict:
         from app.lib.geo_analysis import temporal_cube as tc

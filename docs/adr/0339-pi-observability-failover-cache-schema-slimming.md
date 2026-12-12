@@ -1,4 +1,4 @@
-# 0339. Pi 可观测面板（provider 健康表/strict 回落/切换披露/cache 命中率/检查点四态聚合端点）、provider 故障切换 chaos 演练、context schema 瘦身（-41%~-52%）、决策摘要分页全量、模型目录刷新工作流、哨兵复跑与 v1.9.x 六步评估
+# ADR-0339：Pi 可观测面板（provider 健康表/strict 回落/切换披露/cache 命中率/检查点四态聚合端点）、provider 故障切换 chaos 演练、context schema 瘦身（-41%~-52%）、决策摘要分页全量、模型目录刷新工作流、哨兵复跑与 v1.9.x 六步评估
 
 **Date:** 2026-12-12（基线 2026-12-12）
 **Status:** 已实现

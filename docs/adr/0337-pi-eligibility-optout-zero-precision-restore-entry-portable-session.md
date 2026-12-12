@@ -1,4 +1,4 @@
-# 0337. Pi optout 工具安全化（52 全翻，资格 637/672）、回落信号精度 chaos 实测、fork/tree 恢复三入口接线、portable session 导出导入、totalFromProvider 三态实证、哨兵复跑
+# ADR-0337：Pi optout 工具安全化（52 全翻，资格 637/672）、回落信号精度 chaos 实测、fork/tree 恢复三入口接线、portable session 导出导入、totalFromProvider 三态实证、哨兵复跑
 
 **Date:** 2026-12-10（基线 2026-12-09）
 **Status:** 已实现

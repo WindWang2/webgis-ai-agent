@@ -1637,7 +1637,7 @@ class AtlasApprovalResponse(BaseModel):
     approval: AtlasApprovalView
 
 
-def _approval_view(row, events) -> AtlasApprovalView:
+def _approval_view(row: Any, events: Any) -> AtlasApprovalView:
     return AtlasApprovalView(
         job_id=str(row.job_id),
         approval_status=str(row.approval_status or "draft"),
@@ -1883,7 +1883,7 @@ async def diff_atlas_qa_reports(
         raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
     from app.services.atlas_batch.qa_report import build_qa_report
 
-    def _report(record) -> Dict[str, Any]:
+    def _report(record: Any) -> Dict[str, Any]:
         summary = record.result_summary if isinstance(record.result_summary, dict) else {}
         if not isinstance(summary.get("qa"), dict):
             raise HTTPException(

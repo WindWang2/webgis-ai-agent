@@ -30,6 +30,25 @@ TD = "data/tmp_v3_tests"
 
 # ── 工具 ─────────────────────────────────────────────────────────────
 
+@pytest.fixture(autouse=True)
+def _sandbox_repo_dir(tmp_path, monkeypatch):
+    """计算产物（``*_calc.tif`` 等）承载在测试内 tmp_path，仓库 ``data/``
+    目录零写入（分片 (2) CI 实测 FileNotFoundError 的根因面）。
+
+    #2391 纵深校验要求输入在 DATA_DIR（cwd 相对 ``./data``）内 ——
+    chdir 到 tmp_path 后模块级 TD（``data/tmp_v3_tests``）解析到
+    ``tmp_path/data/tmp_v3_tests``，两个契约同时满足。
+    """
+    (tmp_path / "data" / "tmp_v3_tests").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+
+
+def _calc_outputs(td):
+    """当前落盘的计算产物（``*_calc*.tif``）—— 命名含 #2132 参数短哈希。"""
+    return sorted(f for f in os.listdir(td)
+                  if f.endswith(".tif") and "_calc" in f)
+
+
 def _td():
     os.makedirs(TD, exist_ok=True)
     return TD
@@ -153,7 +172,7 @@ def test_g2_nodata_mask_preserved():
         assert r["pixel_count"] == 3
     finally:
         os.remove(pa)
-        os.remove(pa.replace(".tif", "_calc.tif"))
+        os.remove(r["output_path"])  # 工具自返路径为权威（#2132 参数短哈希命名）
 
 
 def test_unaligned_b_resamples_onto_a_grid(read_spy):
@@ -179,7 +198,7 @@ def test_unaligned_b_resamples_onto_a_grid(read_spy):
         # whole-read 守卫（§54）：源（A/B）任何 read 都带 window 或 out_shape
         assert read_spy.whole_reads_of(pa, pb) == []
     finally:
-        os.remove(pa); os.remove(pb); os.remove(pa.replace(".tif", "_calc.tif"))
+        os.remove(pa); os.remove(pb); os.remove(r["output_path"])
 
 
 def test_crs_mismatch_auto_aligns(read_spy):
@@ -204,7 +223,7 @@ def test_crs_mismatch_auto_aligns(read_spy):
             assert out.crs.to_string() == "EPSG:3857"  # A 的 CRS
         assert read_spy.whole_reads_of(pa, pb) == []
     finally:
-        os.remove(pa); os.remove(pb); os.remove(pa.replace(".tif", "_calc.tif"))
+        os.remove(pa); os.remove(pb); os.remove(r["output_path"])
 
 
 # ── 对抗（§52）──────────────────────────────────────────────────────
@@ -219,7 +238,7 @@ def test_adversarial_all_nodata_legitimate():
         assert r["pixel_count"] == 0
         assert r["quality_evidence"]["nodata_pixel_count"] == 16
     finally:
-        os.remove(pa); os.remove(pa.replace(".tif", "_calc.tif"))
+        os.remove(pa); os.remove(r["output_path"])
 
 
 def test_adversarial_uint8_overflow_no_wrap():
@@ -233,7 +252,7 @@ def test_adversarial_uint8_overflow_no_wrap():
         assert r["min"] == pytest.approx(300.0)
         assert r["max"] == pytest.approx(300.0)
     finally:
-        os.remove(pa); os.remove(pb); os.remove(pa.replace(".tif", "_calc.tif"))
+        os.remove(pa); os.remove(pb); os.remove(r["output_path"])
 
 
 def test_adversarial_divide_zero_no_inf():
@@ -245,10 +264,14 @@ def test_adversarial_divide_zero_no_inf():
         r = raster_calculator(pa, pb, expression="A / B")
         with rasterio.open(r["output_path"]) as out:
             arr = out.read(1)
-        assert np.isfinite(arr).all() or (arr == 0).all()
-        assert r["pixel_count"] == 0  # 全部无效（inf → nodata → 0）
+        # 除零 → 全部 nodata（#2133：源未声明 nodata 时缺省 NaN），
+        # 绝不落盘 inf —— 原断言（isfinite/全 0）钉的是 #2133 之前 nodata=0
+        # 的旧表示，0 是合法结果值不能作缺失标记。
+        assert not np.isinf(arr).any()
+        assert np.isnan(arr).all()
+        assert r["pixel_count"] == 0  # 全部无效（inf → nodata）
     finally:
-        os.remove(pa); os.remove(pb); os.remove(pa.replace(".tif", "_calc.tif"))
+        os.remove(pa); os.remove(pb); os.remove(r["output_path"])
 
 
 def test_adversarial_empty_overlap_structured_reject():
@@ -261,7 +284,7 @@ def test_adversarial_empty_overlap_structured_reject():
     try:
         with pytest.raises(RasterAlignmentError):
             raster_calculator(pa, pb, expression="A + B")
-        assert not os.path.exists(pa.replace(".tif", "_calc.tif"))
+        assert _calc_outputs(td) == []  # 无任何计算产物（含参数短哈希命名）
         # 变化检测同样拒绝
         with pytest.raises(RasterAlignmentError):
             detect_raster_change(pa, pb)
@@ -286,7 +309,6 @@ def test_adversarial_disk_failure_no_output(monkeypatch):
     """H：写失败 → 异常上抛，不留看似有效的产物。"""
     td = _td()
     pa = _write(f"disk_{uuid.uuid4().hex[:6]}.tif", np.ones((4, 4), dtype="float32"))
-    out = pa.replace(".tif", "_calc.tif")
 
     real_atomic = "app.lib.geo_analysis.raster_windowed.atomic_output"
 
@@ -303,7 +325,7 @@ def test_adversarial_disk_failure_no_output(monkeypatch):
     try:
         with pytest.raises(OSError):
             raster_calculator(pa, expression="A * B", constant=1.0)
-        assert not os.path.exists(out)  # 半文件绝不 finalize
+        assert _calc_outputs(td) == []  # 半文件绝不 finalize（含哈希命名产物）
     finally:
         monkeypatch.setattr(real_atomic, None)
         import app.lib.geo_analysis.raster_windowed as rw
@@ -317,7 +339,6 @@ def test_adversarial_cancellation_cleans_temp(monkeypatch):
     td = _td()
     pa = _write(f"cancel_{uuid.uuid4().hex[:6]}.tif",
                 np.ones((2048, 2048), dtype="float32"))
-    out = pa.replace(".tif", "_calc.tif")
     # 强制小窗口 → 多个窗口边界可触发取消
     # （Wave 17：保存真实原值恢复，而非硬编码 256 —— settings 可能因 env 不同）
     monkeypatch.setenv("RASTER_PROCESSING_MEMORY_MB", "1")
@@ -330,7 +351,7 @@ def test_adversarial_cancellation_cleans_temp(monkeypatch):
         with use_token(token):
             with pytest.raises(OperationCancelled):
                 raster_calculator(pa, expression="A * B", constant=1.0)
-        assert not os.path.exists(out)
+        assert _calc_outputs(td) == []  # 无最终产物（含哈希命名产物）
         parts = [f for f in os.listdir(td) if ".part-" in f]
         assert parts == [] or all(not f.startswith("cancel_") for f in parts)
     finally:
@@ -478,7 +499,7 @@ def test_writer_descriptor_no_reopen(read_spy):
         assert read_spy.whole_reads_of(pa) == []
         assert r["quality_evidence"]["output_crs"] == "EPSG:4326"
     finally:
-        os.remove(pa); os.remove(pa.replace(".tif", "_calc.tif"))
+        os.remove(pa); os.remove(r["output_path"])
 
 
 def test_content_fingerprint_stability():
@@ -516,9 +537,8 @@ def test_writer_digest_deterministic_and_content_sensitive():
         assert r1["content_fingerprint"] != r3["content_fingerprint"]
     finally:
         os.remove(pa)
-        for suffix in ("_calc.tif",):
-            p = pa.replace(".tif", suffix)
-            os.path.exists(p) and os.remove(p)
+        for r in (r1, r2, r3):
+            os.path.exists(r["output_path"]) and os.remove(r["output_path"])
 
 
 def test_analysis_reuse_miss_conditions():
@@ -821,7 +841,7 @@ def test_calculator_categorical_resampling_override():
         with pytest.raises(ValueError, match="resampling"):
             raster_calculator(pa, pb, expression="A + B", resampling="magic")
     finally:
-        os.remove(pa); os.remove(pb); os.remove(pa.replace(".tif", "_calc.tif"))
+        os.remove(pa); os.remove(pb); os.remove(r["output_path"])
 
 
 @pytest.fixture(autouse=True)

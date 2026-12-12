@@ -22,7 +22,7 @@ import logging
 import os
 import re
 import time
-from typing import Optional, Protocol
+from typing import Any, Optional, Protocol
 
 from app.tools.registry import ToolRegistry
 
@@ -248,7 +248,7 @@ _SUPPRESS_WHEN_LOCAL_OSM = frozenset({
 _STRIP_ANNOTATION_KEYS = frozenset({"title", "default"})
 
 
-def _strip_annotation_keys(node):
+def _strip_annotation_keys(node: Any) -> Any:
     """递归剥离 schema 注解键（title/default），返回同构新结构。"""
     if isinstance(node, dict):
         return {

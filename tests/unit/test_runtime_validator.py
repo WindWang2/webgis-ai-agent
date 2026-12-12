@@ -227,7 +227,19 @@ async def test_runtime_fixture(fixture_name: str, clean_session):
 
   For each fixture: compile via the Python service (mirroring the old full_flow),
   validate with --probes, assert per expect.
+
+  2026-12-12 随动（#532 契约补全）：文件头自述「heavy flow 仅 REQUIRE_BROWSER=1
+  的 nightly runtime-validator lane 执行」，但实现只在浏览器缺失时 skip ——
+  本地存在 playwright+chromium 缓存即会真跑，而 MapLibre CDN 需要公网
+  （Backend/本地口径 ADS_FORCE_OFFLINE=1 阻断），mapLoaded 恒 False。
+  按文档契约实现门槛：无 REQUIRE_BROWSER=1 一律自 skip（缺失浏览器时的
+  硬失败语义保留在其后的 _browser_guard）。
   """
+  if not REQUIRE_BROWSER:
+    pytest.skip(
+        "heavy runtime validation runs only in the nightly runtime-validator "
+        "lane (REQUIRE_BROWSER=1, #532) — local/PR contexts self-skip"
+    )
   import subprocess
   from app.services.mapspec_store import PROJECT_ROOT
 

@@ -21,19 +21,27 @@ def test_buffer_unit_m_ok():
 
 
 def test_buffer_unit_invalid_fails():
-    res = buffer_smart(_pt(), distance=100, unit="ft")
+    # 2026-12-12 随动：c087f94c0 把 unit 词表扩为 (m|km|ft|ft_us)（ft=国际
+    # 英尺 0.3048 / ft_us=US survey foot 1200/3937，见 Z_UNIT_VOCABULARY
+    # 同一词汇纪律）—— 原断言钉的是 ft 非法旧词表；真非法单位照旧拒绝。
+    res = buffer_smart(_pt(), distance=100, unit="furlong")
     assert not res.success
     assert "Unsupported" in res.summary or "unit" in res.summary.lower()
+    # ft/ft_us 合法且成功（词表演进的正面契约）
+    for u in ("ft", "ft_us"):
+        assert buffer_smart(_pt(), distance=100, unit=u).success
 
 
 def test_buffer_schema_rejects_invalid_unit():
     from app.tools.spatial import BufferAnalysisArgs
     import pydantic
     with pytest.raises(pydantic.ValidationError):
-        BufferAnalysisArgs(geojson={}, distance=100, unit="ft")
-    # allowed values pass
+        BufferAnalysisArgs(geojson={}, distance=100, unit="furlong")
+    # allowed values pass（词表演进：ft / ft_us 已入 pattern ^(m|km|ft|ft_us)$）
     BufferAnalysisArgs(geojson={}, distance=100, unit="km")
     BufferAnalysisArgs(geojson={}, distance=100, unit="m")
+    BufferAnalysisArgs(geojson={}, distance=100, unit="ft")
+    BufferAnalysisArgs(geojson={}, distance=100, unit="ft_us")
 
 
 @pytest.mark.parametrize("chinese", ["gcj02", "bd09"])

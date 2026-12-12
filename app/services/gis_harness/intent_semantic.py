@@ -583,7 +583,12 @@ def _build_rules() -> List[TaskRule]:
         r"route\s+planning|directions?\s+between)")
     add("administrative_statistic", "administrative_statistic", SPEC_SPECIFIC,
         r"(各|每个|按?分?)(?:个)?(?:区|县|市|街道|乡镇|镇|村|州|省)[^，。?？]*"
-        r"(数量|多少|几|统计|计数|汇总|排名|最多|最少|地区生产总值|生产总值|gdp|人均可支配收入|总产值|工业企业|经济指标|统计年鉴)|"
+        r"(数量|多少|几|统计|计数|汇总|排名|最多|最少|"
+        # 指标名词（#2409 加入）：显式分布制图短语在位时不算行政统计 ——
+        # C009 裁决「各区+分布图（无统计词）→ 分布族；行政统计需要数量/
+        # 统计词」，指标名本身不是统计动作词。
+        r"(?:地区生产总值|生产总值|gdp|人均可支配收入|总产值|工业企业|经济指标|统计年鉴)"
+        r"(?![^，。?？]{0,12}(?:分布图|比例符号|graduated|proportional)))|"
         r"(各|每个|按)(?:个)?(?:区县|区|县|市|街道|乡镇|镇|村|州|省)[^，。?？]{0,36}(?:分级设色|分层设色|自然断点)|"
         r"(数量|统计|汇总)按?(?:行政)?(?:区|县|市|街道|划分)|"
         r"(?:number|count|total)\s+of\s+[^，。?？]{1,40}?\s+"
@@ -641,6 +646,17 @@ def _build_rules() -> List[TaskRule]:
         r"(克里金|kriging|插值|interpolat)")
     add("distribution_generic", "distribution_overview", SPEC_DISTRIBUTION,
         r"(分布|散布|散落|态势|格局|疏密)")
+    # 显式分布**制图**短语（比例符号/分布图/graduated/proportional symbol）
+    # 是「指标的分布呈现」而非行政统计表 —— 特异性 29：压过指标名词
+    # （#2409 GDP 关键词曾把 F004「各区GDP用比例符号地图」/C009「各区GDP
+    # 分布图」吞成 administrative_statistic，与 ADR-0092 语义锁冲突），
+    # 但仍低于数量/统计/排名等统计动作词（#780：「行政统计需要数量/
+    # 统计词」）。ADJ：词表补充以「地图/图/symbols/map」收口防裸词过捕。
+    add("explicit_distribution_map", "distribution_overview",
+        SPEC_SPECIFIC - 1,
+        r"(比例符号(?:地图|图)?|气泡图|graduated\s+symbols?|"
+        r"proportional\s+symbols?|distribution\s+map|"
+        r"分布(?:地图|图)|分布图)")
     # 裸「密度/density」= 视觉密度概览（legacy G16/G17/C018 语义锁）：
     # 仅压过 fallback 兜底（特异性 11），保证此类查询有规则头标记、
     # 不落入「fallback+缺主体」的澄清触发面。

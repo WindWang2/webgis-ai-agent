@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from app.lib.runtime.context import bind_runtime_context
 from app.services import data_parser
 from app.services.data_ingest.pipeline import (
     get_ingest_pipeline,
@@ -248,7 +249,10 @@ class TestIngestDatasetTool:
     async def test_happy_path_registers_ref_with_bounded_output(self):
         ingest = _make_registry()
         sid = "tool-ingest-ok"
-        out = await ingest(data=_fc(4), declared_crs="EPSG:4326", name="工具摄入", session_id=sid)
+        # #2156 P3 fail-closed：session_id 不可信 —— 以已验证运行时上下文
+        # 扮演正常用户（绑定值与调用一致；test_upload_tools 同款）。
+        with bind_runtime_context(session_id=sid):
+            out = await ingest(data=_fc(4), declared_crs="EPSG:4326", name="工具摄入", session_id=sid)
         assert out["success"] is True
         assert out["ref_id"].startswith("ref:ingest-")
         assert out["duplicate"] is False
@@ -261,8 +265,9 @@ class TestIngestDatasetTool:
     async def test_dedup_reuses_ref(self):
         ingest = _make_registry()
         sid = "tool-ingest-dedup"
-        first = await ingest(data=_fc(2), session_id=sid)
-        second = await ingest(data=_fc(2), session_id=sid)
+        with bind_runtime_context(session_id=sid):
+            first = await ingest(data=_fc(2), session_id=sid)
+            second = await ingest(data=_fc(2), session_id=sid)
         assert first["success"] and second["success"]
         assert second["duplicate"] is True
         assert second["ref_id"] == first["ref_id"]
@@ -275,13 +280,18 @@ class TestIngestDatasetTool:
 
     async def test_non_fc_payload_rejected(self):
         ingest = _make_registry()
-        out = await ingest(data={"type": "chart_spec", "series": [1]}, session_id="tool-x")
+        sid = "tool-x"
+        # 载荷校验在会话归属校验之后 —— 需有效上下文才能命中本分支。
+        with bind_runtime_context(session_id=sid):
+            out = await ingest(data={"type": "chart_spec", "series": [1]}, session_id=sid)
         assert out["success"] is False
         assert out["code"] == "UNSUPPORTED_SHAPE"
 
     async def test_missing_crs_surfaces_repairable_count(self):
         ingest = _make_registry()
-        out = await ingest(data=_fc(2), session_id="tool-crs")  # 未声明 CRS
+        sid = "tool-crs"
+        with bind_runtime_context(session_id=sid):
+            out = await ingest(data=_fc(2), session_id=sid)  # 未声明 CRS
         assert out["success"] is True
         codes = [i["code"] for i in out["quality"]["issues"]]
         assert "crs_missing" in codes
@@ -289,7 +299,9 @@ class TestIngestDatasetTool:
 
     async def test_propose_repairs_flag_returns_plan_only(self):
         ingest = _make_registry()
-        out = await ingest(data=_fc(2), propose_repairs=True, session_id="tool-plan")
+        sid = "tool-plan"
+        with bind_runtime_context(session_id=sid):
+            out = await ingest(data=_fc(2), propose_repairs=True, session_id=sid)
         proposals = out.get("repair_proposals")
         assert isinstance(proposals, list)
         by_code = {p["reason_code"]: p for p in proposals}

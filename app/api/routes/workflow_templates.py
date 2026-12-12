@@ -182,7 +182,7 @@ def save_workflow_template(
     req: TemplateSaveRequest,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> TemplateSaveResponse:
     """把某 Workflow 当前图存为模板（参数须已命名化；``ref:`` 原样保留）。"""
     user_id, org_id = actor_ids(user)
     try:
@@ -201,7 +201,7 @@ def list_workflow_templates(
     project_id: str,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> TemplateListResponse:
     """项目内模板列表（created_at 倒序，有界 100）。"""
     user_id, org_id = actor_ids(user)
     try:
@@ -221,7 +221,7 @@ def instantiate_workflow_template(
     req: TemplateInstantiateRequest,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> TemplateInstantiateResponse:
     """模板 → 新草稿（version=1；图逐字节复制 → 步骤指纹一致）。"""
     user_id, org_id = actor_ids(user)
     try:
@@ -244,7 +244,7 @@ def list_workflow_template_market(
     project_id: str,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> Any:
     """模板市场（ADR-0338 WP8）：订阅方项目视角的 published 模板列表。
 
     project 域（同项目）+ org 域（同 org）并集；updated_at 倒序；
@@ -274,7 +274,7 @@ def publish_workflow_template(
     req: TemplatePublishRequest,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> Any:
     """发布模板（ADR-0338 WP8）：draft→published，可见域 project/org。"""
     from app.services.workflow_runtime.template_sharing import (
         TemplateError,
@@ -300,7 +300,7 @@ def deprecate_workflow_template(
     template_id: str,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> Any:
     """弃用模板（ADR-0338 WP8）：published→deprecated（市场不可见）。"""
     from app.services.workflow_runtime.template_sharing import (
         TemplateError,
@@ -327,7 +327,7 @@ def subscribe_workflow_template(
     req: TemplateSubscribeRequest,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> Any:
     """订阅市场模板（ADR-0338 WP8）：复制为订阅项目私有模板行。
 
     源必须 published 且对订阅方可见；不可见/未发布/已弃用一律 404
@@ -369,7 +369,7 @@ def save_workflow_revision_conditional(
     data: WorkflowRevisionSaveRequest,
     db: Session = Depends(get_db),
     user: Dict[str, Any] = Depends(get_current_user),
-):
+) -> Any:
     """编辑器条件保存：``base_revision`` 过期 → 409（提示「有更新版本」）。
 
     图变更照常发布新修订（INV-REV2）；字段缺省不修改（与既有 PUT 同语义）。

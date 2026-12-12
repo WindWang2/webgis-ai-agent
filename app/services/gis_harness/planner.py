@@ -612,8 +612,8 @@ _ELEMENT_ALIASES: Dict[str, str] = {
 def _capabilities_for_subject(intent: Any, capabilities: List[str]) -> List[str]:
     """路网/水系和年鉴指标不要按 POI 去取数。
 
-    「河流 要素获取 → query_local_poi」和「人均地区生产总值 → query_local_poi」
-    都是计划把主体类型用错了。
+    「河流 要素获取」和「人均地区生产总值」若都挂到 POI 查询前门，就是把
+    主体类型用错了（工具名由 AlgorithmRegistry 裁决 —— 本模块不硬编码）。
     """
     from app.lib.gis.normalized_indicators import query_without_named_rates
 

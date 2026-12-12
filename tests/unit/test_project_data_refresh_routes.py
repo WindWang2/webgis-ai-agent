@@ -34,8 +34,11 @@ REF = "ref-g10-route"
 def _token(sub: str) -> dict:
     from app.core.auth import create_access_token
 
+    # #2388 M6 scope 矩阵：data-refresh 编排面声明 projects:write —— 夹具升
+    # editor（F-06：token claim 与 DB User 行都要升；权限负例由 O01 未认证
+    # 与跨 owner 404 两条钉住，功能旅程不做弱鉴权替身）。
     return {"Authorization": "Bearer " + create_access_token(
-        {"sub": sub, "username": sub, "role": "viewer"})}
+        {"sub": sub, "username": sub, "role": "editor"})}
 
 
 def _feature(fid: str, n: int) -> dict:
@@ -83,7 +86,7 @@ def _setup(tmp_path, monkeypatch):
 
         for uid in (OWNER, INTRUDER):
             s.merge(User(id=uid, username=uid, email=f"{uid}@example.com",
-                         password_hash="x", role="viewer", is_active=True))
+                         password_hash="x", role="editor", is_active=True))
         s.merge(Project(id=PID, name="g10", owner_id=OWNER, status="active"))
         s.merge(ProjectDataset(id=DSID, project_id=PID, name="schools",
                                source_type="upload", source_ref=REF,
