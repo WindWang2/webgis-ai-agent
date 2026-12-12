@@ -16,3 +16,4 @@
 | R9 | 派生文件刷新（api-docs/scope-matrix/openapi 快照显式闸/field-contract/quality 链/strict manifest/账本 --update/RELEASE_READINESS）→ refresh --check 从 9 项漂移收敛到 1 项 | openapi 第二遍 15 passed（BREAKING=0）；refresh --check 剩 lockfile-freshness（master 既有、P1 PR #2416 根因修复对象；本波 diff 未触 requirements.txt/pyproject/lock —— 不越界代修） | 通过（唯一残余为 P1 占用项） | 独立 review |
 | R10 | 独立对抗 review（第 3 只读 subagent）：无 P0、P1×2、P2×12 | P1-1（fork resumed 证据门槛：核验改跑 source 世界状态 + verdict 从 map_verdict 派生）与 P1-2（other 越权真实数据用例）已清偿；P2 随修 3（scan 分型/节序/env 脆性）、follow-up 披露 9；fork 套件 14/14；ruff 复绿 | 通过 | 收尾 |
 | R11 | review 修正后复验：新增子集两遍 77/77×2（+portable 套件）；契约/派生面不变 | 两遍全绿；ruff All checks passed | 通过 | rebase + PR |
+| R12 | 完结：rebase（origin/master 无前移，up to date）→ auth 42/42 + 关键子集 31/31 复跑 → push → PR #2420 创建（未合并、未等 CI）；最终 pi_doctor 六域 PASS（fork_seam=supported + attributed_ratio 在列） | PR: https://github.com/WindWang2/webgis-ai-agent/pull/2420 | 完成 |
