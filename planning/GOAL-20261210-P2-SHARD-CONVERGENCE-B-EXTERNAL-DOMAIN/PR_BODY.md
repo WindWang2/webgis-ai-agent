@@ -53,6 +53,11 @@
 - `app/api/routes/{atlas_jobs,workflow_schedules,workflow_templates}.py`、`app/services/tool_catalog.py`、`app/services/gis_harness/map_operations/contracts.py`：14 个未注解 def 补类型注解（**纯注解、零行为**；Debt Ratchet 只减不增，不升基线）。
 - 派生物终态再生成（refresh_derived_artifacts.py 全步骤）：quality manifests / science catalogs / execution-catalog docs / component catalog / build info（config.schema / app-inventory）/ generated-artifacts 账本。RELEASE_READINESS 保持 P1 版（内容态受 P1 lock 门 fastapi 索引漂移驱动）。
 
+**首轮终验后追加（分片 5/6 交互面）**：
+- `tests/test_skills_tool_names_registered.py`：NON_TOOL_IDENTIFIERS 补 #2410 local-geodata.md 的 kwargs 名（parent_name/parent_level/child_level 是数据字段；扫描器按反引号标识符提取，参数名白名单是文件自身设计的机制）。
+- `migrations/.alloc.json`：P4 #2413 的 `0118_atlas_v5_workflow_v5.py` 未领号（guard 明文「先领号再写文件」）——补登记 `zcode/p4-atlas-v5-workflow-v5: ["0118"]`（3 行，段位格式不变）。
+- `tests/test_generated_files_journeys.py::test_j2_cancelled_delivery_never_mints_url`：按同库 slow_commit 先例阻塞 worker 至取消受理后再放行（消除「合法 completed」二义，把「晚到 success 不复活」路径变确定性）；残留竞态（cancel 受理后仍可能铸币）为交付面专项披露。
+
 **跨波披露（本波零触碰，证据精确）**：
 - P5 #2412：ADR-0339 WP6 声明 `scripts/model_catalog_drift_check.py` 与 `.github/workflows/model-catalog-refresh.yml`，但脚本未随 PR 落库（quality_v3 preflight/referenced_files 红；每周工作流将失败）。
 - P4/P5 合并债务：dict_str_any 全局 +46（`agent_pi_bridge.py`、`atlas_jobs.py` 等新增面；P5 的 chat/pi_* 明令禁改）→ debt_ratchet 红（P1 棘轮所有权；本波已补 14 个 def 注解）。
