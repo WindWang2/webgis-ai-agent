@@ -25,3 +25,20 @@ Reviewer 验证：定位实证 + 61 个目标单测本地全绿（未跑全分�
 ## Reviewer 覆盖面
 
 git diff 全量比对（15 文件与任务清单完全一致）+ DECISIONS.md 交叉核对 + d8c855a94/f1a53effb/c7d1feee8/c3a9cad47 逐 commit 对证 + DOMAIN_KEYWORDS/Settings 默认值逐行对照 + 61 单测亲跑。
+
+## rebase 增量自审（独立 review 之后新增，主 agent 自查 + 逐项验证）
+
+review subagent 的 ACCEPT 覆盖 rebase 前的 15 文件面。rebase 到 master ec60e6d24 后新增以下改动，逐项自查：
+
+1. **intent_semantic 规则**（指标名词 negative lookahead + explicit_distribution_map SPEC 29）：行为面仅影响含「分布图/比例符号」的查询分类；benchmark 全矩阵（≥300 例）+ test_intent 47 passed 两遍，无其它语义漂移。
+2. **14 个类型注解**（atlas_jobs/workflow_schedules/workflow_templates/tool_catalog/map_operations.contracts）：纯注解，py_compile + 相关路由测试 + ruff 全绿；`from __future__ import annotations` 在位。
+3. **local_yearbook 重复 title 键删除**：dict last-wins 语义不变（两键同值），test_yearbook_choropleth 1 passed。
+4. **ADR 0336/0337/0338/0339 首行标题**：仅首行，正文零改动；adr_numbering 9 passed 两遍；0339 未引入术语表 section（白名单只进位 0336/0338）。
+5. **meta 契约测试随 P5 enum 迁移**：断言改读 schema enum（机器消费面，强于字符串解析）；test_tool_meta_contract 5 passed 两遍。
+6. **planner 文档串去工具字面量**：docstring 改写，行为零变化；golden orchestration 20 passed 两遍。
+7. **strict-tool-manifest 再生**：`pi_strict_hygiene --dump-manifest` 后 7 passed 两遍。
+8. **派生物一键 refresh**：refresh_derived_artifacts.py 全步骤（quality/science/catalog/build-info/账本）；RELEASE_READINESS 保持 P1 版；requirements.lock 零改动。
+9. **import_commit 轮询窗 60s**：有界轮询纪律（同文件先例 30s 下限）；单跑两遍绿；分片内 a/b 翻转属负载顺序面（披露）。
+10. **ruff 两处**（F601/F821）：语义零变化。
+
+结论：增量面自审通过（无 P0/P1）；分片终验覆盖。
