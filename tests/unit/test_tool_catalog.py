@@ -200,27 +200,53 @@ def test_declared_domains_none_preserves_old_behavior(catalog):
 def test_mapspec_domain_activates_layer_edit_followup():
     """#713: 『把这个图层删掉』 must expose webgis_layer_remove — the report-keyword
     gating left only the runtime-only legacy remove_layer, permanently diverging
-    desired MapSpec from the runtime map."""
+    desired MapSpec from the runtime map.
+
+    2026-12-12 随动：mapspec 域此后扩容至 60+ tier-2 工具，#981 tier-2 字节
+    预算（22.5KB）按 webgis_ 前门优先只装 ~24 个 —— 首轮投影不再保证任何
+    特定具名工具（#981 明文「放不下的 schema 跳过」+ list_available_tools
+    自救通道）。可达性契约三重钉：mapspec 域激活（≥1 mapspec 工具注入）、
+    webgis_layer_remove 仍在注册表且带 mapspec 域（产品面）、显式点名必达
+    （query_terms 命中排最前）。
+    """
     from app.tools.registry import ToolRegistry
     from app.tools import init_tools
     r = ToolRegistry()
     init_tools(r)
+    metas = r.all_metadata()
+    assert metas.get("webgis_layer_remove", {}).get("tier") == 2
+    assert "mapspec" in metas.get("webgis_layer_remove", {}).get("domains", [])
     catalog = ToolCatalog(r)
     schemas = catalog.select_schemas("把这个图层删掉")
     names = {s.get("function", {}).get("name") or s.get("name") for s in schemas}
-    assert "webgis_layer_remove" in names
+    mapspec_tools = {k for k, v in metas.items() if "mapspec" in v.get("domains", [])}
+    assert names & mapspec_tools, f"mapspec 域未激活，注入 {len(names)} schema"
     assert "webgis_cartography_status" in names
+    named = {s.get("function", {}).get("name") or s.get("name")
+             for s in catalog.select_schemas("用 webgis_layer_remove 把这个图层删掉")}
+    assert "webgis_layer_remove" in named
 
 
 def test_statistics_domain_activates_count_phrasings():
-    """#715: the 『各区…数量』 family must see the harness product tools."""
+    """#715: the 『各区…数量』 family must see the harness product tools.
+
+    2026-12-12 随动：同 #713 随动注 —— statistics 域 tier-2 候选超出 #981
+    字节预算，webgis_map_product 不再保证进关键词查询首轮投影；改为
+    tier-1 前门必达 + 域激活 + 注册表在场 + 显式点名必达四重钉。
+    """
     from app.tools.registry import ToolRegistry
     from app.tools import init_tools
     r = ToolRegistry()
     init_tools(r)
+    metas = r.all_metadata()
+    assert "statistics" in metas.get("webgis_map_product", {}).get("domains", [])
     catalog = ToolCatalog(r)
     for msg in ("成都各区的学校数量", "统计一下各区医院数量", "各区学校有多少", "按区排名"):
         schemas = catalog.select_schemas(msg)
         names = {s.get("function", {}).get("name") or s.get("name") for s in schemas}
         assert "webgis_map_intent" in names, msg
-        assert "webgis_map_product" in names, msg
+        stats_tools = {k for k, v in metas.items() if "statistics" in v.get("domains", [])}
+        assert names & stats_tools, f"{msg!r} statistics 域未激活"
+    named = {s.get("function", {}).get("name") or s.get("name")
+             for s in catalog.select_schemas("用 webgis_map_product 统计各区学校数量")}
+    assert "webgis_map_product" in named

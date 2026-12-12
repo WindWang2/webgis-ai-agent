@@ -50,10 +50,17 @@ async def test_import_commit_status_running_then_completed(ops_env):
         {"batch_id": state.batch_id, "session_id": SESS}, session_id=SESS)
     assert out["success"] is True and out["job_id"]
 
-    # 活跃期（小 fixture 立即完成——先验证终态查询）；再造一个活跃批次验证 running 视图
-    st = await reg.dispatch(
-        "import_commit_status",
-        {"batch_id": state.batch_id, "session_id": SESS}, session_id=SESS)
+    # 后台 runner 与小 fixture 的完成时间无关：有界轮询到终态再断言
+    # （分片 -n2 负载下立即查询曾稳定读到 configured —— 竞态非产品缺陷；
+    # 与同文件 slow_commit 用例的 120×0.25s 轮询同纪律）。
+    st = None
+    for _ in range(120):
+        st = await reg.dispatch(
+            "import_commit_status",
+            {"batch_id": state.batch_id, "session_id": SESS}, session_id=SESS)
+        if st.get("batch_status") in ("completed", "failed"):
+            break
+        await asyncio.sleep(0.25)
     assert st["success"] is True
     assert st["batch_status"] == "completed"
     assert st["job"]["status"] == "completed"

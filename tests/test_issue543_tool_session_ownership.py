@@ -14,6 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import Base
+from app.core.runtime_context import bind_runtime_context
 
 import app.models.upload  # noqa: F401  (registers UploadRecord)
 
@@ -87,18 +88,27 @@ def upload_db(tmp_path, monkeypatch):
 
 
 def test_load_assets_cross_session_returns_empty(upload_db):
-    """跨会话：ALICE 请求 BOB 的资产必须返回空，而不是泄露元数据。"""
+    """跨会话：ALICE 请求 BOB 的资产必须返回空，而不是泄露元数据。
+
+    以已验证上下文绑定 ALICE（#2156 P3 fail-closed：生产 dispatch 总会绑定；
+    绑定后断言才真正命中 SQL 会话过滤，而非上下文缺失的空返回）。
+    """
     from app.tools.monitoring_report import _load_assets
 
-    assert _load_assets([1], session_id="session-ALICE") == []
-    assert _load_assets([2], session_id="session-BOB") == []
+    with bind_runtime_context(session_id="session-ALICE"):
+        assert _load_assets([1], session_id="session-ALICE") == []
+    with bind_runtime_context(session_id="session-BOB"):
+        assert _load_assets([2], session_id="session-BOB") == []
 
 
 def test_load_assets_owner_returns_record(upload_db):
     """拥有者：本会话资产可正常加载（报告引用合法资产仍要工作）。"""
     from app.tools.monitoring_report import _load_assets
 
-    assets = _load_assets([2], session_id="session-ALICE")
+    # #2156 P3 fail-closed：绑定值与调用一致的已验证上下文（同文件
+    # test_list_assets_null_upload_time_does_not_crash 先例）。
+    with bind_runtime_context(session_id="session-ALICE"):
+        assets = _load_assets([2], session_id="session-ALICE")
     assert len(assets) == 1
     assert assets[0]["id"] == 2
     assert assets[0]["name"] == "alice_ok.csv"
@@ -122,7 +132,8 @@ def test_load_assets_mixed_ids_only_returns_owned(upload_db):
     """混合 id 列表：只返回本会话的 raster_analysis 资产。"""
     from app.tools.monitoring_report import _load_assets
 
-    assets = _load_assets([1, 2, 3, 4], session_id="session-ALICE")
+    with bind_runtime_context(session_id="session-ALICE"):
+        assets = _load_assets([1, 2, 3, 4], session_id="session-ALICE")
     assert [a["id"] for a in assets] == [2]
 
 
@@ -195,7 +206,8 @@ def test_manage_asset_anonymous_owner_rename_refused(upload_db):
 def test_manage_asset_owner_rename_allowed(upload_db):
     """拥有者 + raster_analysis：rename 正常放行（合法同会话行为不被破坏）。"""
     fn = _nature_tool_fn()
-    result = fn(asset_id=2, action="rename", new_name="春季NDVI", session_id="session-ALICE")
+    with bind_runtime_context(session_id="session-ALICE"):
+        result = fn(asset_id=2, action="rename", new_name="春季NDVI", session_id="session-ALICE")
     assert result.get("success") is True
 
 
@@ -211,7 +223,8 @@ def test_manage_asset_owner_delete_removes_file_and_row(upload_db, tmp_path, mon
     monkeypatch.setattr(settings, "DATA_DIR", str(data_dir))
 
     fn = _nature_tool_fn()
-    result = fn(asset_id=2, action="delete", session_id="session-ALICE")
+    with bind_runtime_context(session_id="session-ALICE"):
+        result = fn(asset_id=2, action="delete", session_id="session-ALICE")
     assert result.get("success") is True
     assert not (data_dir / "b" / "2.geojson").exists(), "物理文件应被删除"
 
@@ -235,7 +248,8 @@ def test_list_assets_owner_returns_own_raster_only(upload_db):
     """拥有者会话：只返回本会话的 raster_analysis 资产（id=2），
     不包含非光栅上传（id=3）与 NULL-session 记录（id=4）。"""
     fn = _list_assets_tool_fn()
-    result = fn(session_id="session-ALICE")
+    with bind_runtime_context(session_id="session-ALICE"):
+        result = fn(session_id="session-ALICE")
     assert result["success"] is True
     assert [a["id"] for a in result["assets"]] == [2]
 
@@ -261,7 +275,8 @@ def test_list_assets_null_upload_time_does_not_crash(upload_db):
 def test_list_assets_cross_session_isolated(upload_db):
     """跨会话：BOB 只能看到自己的资产（id=1），看不到 ALICE 的资产（id=2）。"""
     fn = _list_assets_tool_fn()
-    result = fn(session_id="session-BOB")
+    with bind_runtime_context(session_id="session-BOB"):
+        result = fn(session_id="session-BOB")
     assert result["success"] is True
     assert [a["id"] for a in result["assets"]] == [1]
 

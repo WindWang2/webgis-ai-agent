@@ -20,7 +20,7 @@ from app.main import app
 client = TestClient(app)
 
 
-def _auth(user_id: str, role: str = "editor") -> dict[str, str]:
+def _auth(user_id: str, role: str = "editor", org_id: int | None = 1) -> dict[str, str]:
     # 12h TTL：模块级 token 在 collection 时铸造，CI Backend 套件跑到本文件
     # 已 >30min（默认 TTL 会过期 → 401），与 test_templates_api 同款纪律。
     from datetime import timedelta
@@ -28,13 +28,16 @@ def _auth(user_id: str, role: str = "editor") -> dict[str, str]:
     from app.core.auth import create_access_token
 
     return {
-        "Authorization": f"Bearer {create_access_token({'sub': user_id, 'role': role, 'org_id': 1}, expires_delta=timedelta(hours=12))}"
+        "Authorization": f"Bearer {create_access_token({'sub': user_id, 'role': role, 'org_id': org_id}, expires_delta=timedelta(hours=12))}"
     }
 
 
 _AUTH = _auth("gc-v7-user")
 _AUTH_OTHER = _auth("gc-v7-other")
-_AUTH_ADMIN = _auth("gc-v7-admin", role="admin")
+# c3a9cad47（11-14）：全局集群控制面拒绝组织管理员（_reject_org_scoped_
+# cluster_admin）—— 平台管理员必须无 org 域；组织管理员作为负例钉 403。
+_AUTH_ADMIN = _auth("gc-v7-admin", role="admin", org_id=None)
+_AUTH_ORG_ADMIN = _auth("gc-v7-orgadmin", role="admin", org_id=1)
 
 
 def _plan(nodes: int = 1, policy: str = "in_process") -> dict:
@@ -89,21 +92,22 @@ def v7_env(tmp_path, monkeypatch):
         if db.get(Organization, 1) is None:
             db.add(Organization(id=1, name="gc-v7", slug="gc-v7-org"))
         now = datetime.now(timezone.utc)
-        for uid, uname, role in (
-            ("gc-v7-user", "gc-v7-user", "editor"),
-            ("gc-v7-admin", "gc-v7-admin", "admin"),
-            ("gc-v7-other", "gc-v7-other", "editor"),
+        for uid, uname, role, org in (
+            ("gc-v7-user", "gc-v7-user", "editor", 1),
+            ("gc-v7-admin", "gc-v7-admin", "admin", None),
+            ("gc-v7-orgadmin", "gc-v7-orgadmin", "admin", 1),
+            ("gc-v7-other", "gc-v7-other", "editor", 1),
         ):
             u = db.get(User, uid)
             if u is None:
                 db.add(User(
                     id=uid, username=uname, email=f"{uname}@example.com",
                     password_hash="scrypt$16384$8$1$00$00", role=role,
-                    is_active=True, token_version=0, org_id=1,
+                    is_active=True, token_version=0, org_id=org,
                     created_at=now, updated_at=now,
                 ))
             else:
-                u.org_id = 1
+                u.org_id = org
                 u.role = role
                 u.is_active = True
                 u.updated_at = now
@@ -221,6 +225,9 @@ class TestAdminSurface:
         # 非 admin → 403
         r2 = client.get("/api/v1/geocompute/cluster/workers", headers=_AUTH)
         assert r2.status_code == 403
+        # 组织管理员（org 域）→ 全局拓扑 403（c3a9cad47）
+        r3 = client.get("/api/v1/geocompute/cluster/workers", headers=_AUTH_ORG_ADMIN)
+        assert r3.status_code == 403
 
     def test_stuck_and_reset_flow(self, v7_env):
         from app.services.geocompute.cluster.store import ClusterRunStore
@@ -258,6 +265,10 @@ class TestAdminSurface:
         r3 = client.post(f"/api/v1/geocompute/cluster/runs/{rid}/reset",
                          json={}, headers=_AUTH)
         assert r3.status_code == 403
+        # 组织管理员（org 域）→ 全局 reset 403（c3a9cad47）
+        r4 = client.post(f"/api/v1/geocompute/cluster/runs/{rid}/reset",
+                         json={}, headers=_AUTH_ORG_ADMIN)
+        assert r4.status_code == 403
         # attempt 耗尽 → failed[WORKER_LOSS]
         rid2 = store.create_run(plan_snapshot=_plan(),
                                 plan_fingerprint="fp2", owner_scope="u:x")
@@ -295,6 +306,9 @@ class TestAdminSurface:
                     "workers"):
             assert key in body
         assert "gpu_workers" in body["workers"]
+        # 组织管理员（org 域）→ 全局指标 403（c3a9cad47）
+        r2 = client.get("/api/v1/geocompute/cluster/metrics", headers=_AUTH_ORG_ADMIN)
+        assert r2.status_code == 403
 
 
 # ── scheduler 放置 gating ────────────────────────────────────────────────

@@ -121,6 +121,9 @@ _ENV_BASELINE = {
         "DATA_FABRIC_SYNC_CONCURRENCY": "4",
         "DATA_FABRIC_LOCAL_FILE_ROOTS": "",
         "DATA_FABRIC_LOCAL_FILE_MAX_BYTES": "1073741824",
+        # #2392 F-DATA-06：与 Settings 默认等价（``auto`` 在 development/test
+        # 保留 legacy 全局可见性 —— 沙箱不改变生产语义）。
+        "DATA_FABRIC_GLOBAL_OWNER_VISIBILITY": "auto",
         # Data Fabric V7（ADR-0115）：连接池与结果缓存
         "DATA_FABRIC_V7_CONNECTION_MAX_ENTRIES": "1024",
         "DATA_FABRIC_V7_CONNECTION_IDLE_TTL_S": "1800.0",
@@ -141,6 +144,11 @@ _ENV_BASELINE = {
         "TOOL_TIMEOUT_S": "300",
         "SESSION_CACHE_SIZE": "200",
         "SESSION_MESSAGE_CAP": "200",
+        # G37 会话模型运行配置：与 Settings 默认等价（0 = 不启用预算控制；
+        # 目录 extra 空 = 仅基础模型。测试套件不放开额外模型/预算面）。
+        "SESSION_MODEL_CATALOG_EXTRA": "",
+        "SESSION_MODEL_TOKEN_CAP_MAX": "0",
+        "SESSION_MODEL_TOKEN_CAP_DEFAULT": "0",
         # ADR-0119 ModelOps 旋钮（与 app/services/modelops/config.py 默认等价）
         "MODELOPS_REGISTRY_DIR": "",
         "MODELOPS_MAX_LOADED_MODELS": "4",
