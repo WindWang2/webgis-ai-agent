@@ -103,12 +103,15 @@ ruff：`ruff check app/ tests/ main.py manage.py` → **All checks passed!**（e
 
 分片 1/5/6 两遍运行摘要（CI 分片命令本地 `-n 2` 口径；与 CI 唯一差异 = `--no-cov` 代替 coverage 收集 —— 失败判定面相同，开销差异如实披露）：
 
-| 分片 | 遍次 | 结果 | 失败归属 |
+| 分片 | 遍次 | 结果 | 失败归属（逐案） |
 |---|---|---|---|
 | 1 | a | **1 failed / 6536 passed / 20 skipped**（2070s） | import_commit_status（单跑两遍绿；同 worker 单例/to_thread 顺序面） |
-| 1 | b | **2 failed / 6535 passed / 20 skipped**（1388s） | closed_loop_via_real_dispatcher + delivery_loop_real_services（a 遍均绿）；与 a 失败集 **不相交** = 负载顺序 flaky（12-06 D 类定义） |
-| 5 | a/b | 见下（运行中/待填） | — |
-| 6 | a/b | 见下（运行中/待填） | — |
+| 1 | b | **2 failed / 6535 passed / 20 skipped**（1388s） | closed_loop_via_real_dispatcher + delivery_loop_real_services（a 均绿）；与 a 失败集不相交 |
+| 5 | a | **9 failed / 7906 passed / 21 skipped**（1722s） | debt_ratchet（dict_str_any +46，P4/P5 债）、quality_v3 ×2（ADR-0339 悬空脚本，P5）、gc_process_recovery ×3（spawn-under-pytest，基线同集）、alembic alloc（0118 未领号，P4；**已修**）、skills kwargs（#2410；**已修**）、j2 cancelled delivery（交付面竞态；已确定化） |
+| 5 | b | **9 failed / 7906 passed**（1599s，与 a 完全同集） | 同上 |
+| 6 | a | **5 failed / 5913 passed / 35 skipped**（1374s） | gpu_worker_holds（单跑绿，顺序面）、p4_webhooks（P4 面/顺序面）、live_registry 255>254（**P1 合并点 dd8037ea4 实测同为 255 —— P1 棘轮账差**）、scale_300k（负载 RSS）、multi_pod（hostname 前缀，12-09 基线同集） |
+| 6 | b | **7 failed / 5911 passed / 35 skipped**（1381s） | 同上 + behavioral_execution ×3（a 遍全绿，顺序面）；p4_webhooks 翻绿 |
+| 5 | post-fix | <!-- POSTFIX --> | 三例修复（skills/alloc/j2 确定化）落地后复验 |
 
 说明：分片 1 两遍的失败集互不相交且每例单跑两遍绿 —— 12-06 D 类「负载型 flaky（单跑全绿，两遍归属不一致）」的严格定义；根因面 = dispatch/import 单例 + xdist 共享 to_thread 执行器在满载 worker 内的顺序交互（P3 的 harness 顺序独立性面）。本波已把 3 例从「稳定红」加固为「偶发」（有界轮询 + manifest refresh 纪律），单例隔离属 P3 专项。
 
