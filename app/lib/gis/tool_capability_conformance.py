@@ -179,7 +179,7 @@ class ToolConformanceReport:
                 return v
         raise KeyError(name)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> Dict[str, object]:
         return {
             "tool": self.tool,
             "tool_id": self.tool_id,
@@ -202,8 +202,8 @@ class RegistryConformanceSummary:
     #: 来源锚：runtime manifest fingerprint（缺席诚实空串）。
     registry_generation: str
 
-    def to_dict(self, *, include_reports: bool = True) -> Dict[str, Any]:
-        out: Dict[str, Any] = {
+    def to_dict(self, *, include_reports: bool = True) -> Dict[str, object]:
+        out: Dict[str, object] = {
             "tool_count": self.tool_count,
             "by_overall": dict(sorted(self.by_overall.items())),
             "top_reasons": [[r, n] for r, n in self.top_reasons],
@@ -261,7 +261,7 @@ def _verdict(face: str, status: str, reason: str = "", detail: str = "") -> Face
     )
 
 
-def _schema_for(registry: Any, name: str) -> Optional[Dict[str, Any]]:
+def _schema_for(registry: Any, name: str) -> Optional[Dict[str, object]]:
     """registry → 该工具的 OpenAI function parameters schema（无则 None）。"""
     try:
         subset = registry.get_schemas_subset({name})
@@ -671,7 +671,7 @@ def audit_tool_conformance(
     先做词表检查，缺席不是「不合格」是「不存在」，不虚构报告）。"""
     descriptor = facts.registry.descriptor(str(name))
     derived_capability_tools: Dict[str, set] = {}
-    algorithm_by_id: Dict[str, Any] = {}
+    algorithm_by_id: Dict[str, object] = {}
     contract_tools: Dict[str, set] = {}
     for algo in facts.algorithms:
         aid = str(getattr(algo, "id", "") or "")

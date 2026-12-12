@@ -215,3 +215,43 @@ feature 门控消费（扩展能力探测 + 宿主能力位），v1.7.0 checkout
 - **上游无 v1.9.0**（`git -C vendor/pi tag --sort=-creatordate` 最新仍
   `v1.8.0`，2026-12-10 实测）→ 本波无 §3 六步升级评估义务；下一步评估
   触发条件 = 上游发布正式 release tag。
+
+## 7. 前瞻扫描 + v1.9.0/v1.9.1 六步评估（2026-12-12，GOAL-20261210-P5 / ADR-0339 WP7）
+
+复跑命令（报告落 `planning/GOAL-20261210-P5-PI-OBSERVABILITY-CACHE-SCHEMA-SLIMMING/`）：
+`python scripts/pi_upstream_sentinel.py --from v1.8.0 --to main
+--output …/SENTINEL_REPORT.md`；
+`… --from v1.8.0 --to v1.9.0 --output …/SENTINEL_REPORT_V190.md`；
+`… --from v1.9.0 --to v1.9.1 --output …/SENTINEL_REPORT_V191.md`。
+**pin 与 floor 未动**：gitlink 保持 `867444aa6`（v1.8.0），`PI_MIN_VENDOR_TAG`
+保持 `v1.5.1`（本节为评估记录，不构成升级决议 —— 矩阵 §3 第 6 条）。
+
+- **触发条件成立**：§6 记录的「下一步评估触发条件 = 上游发布正式
+  release tag」已满足 —— 上游已发布 `v1.9.0`（`1a6ac0bd5`）与
+  `v1.9.1`（`85d8aa110`）；`main` = `ddae3d4d0`（`v1.9.1-177`，未发布
+  rev，禁止升 pin）。
+- **模型目录漂移信号（WP6 工作流的监视对象）**：上游聚合器
+  `packages/ai/src/models.generated.ts` 的 sha256-16 已从 pin 的
+  `3f775249b6724b8b` 变为 `843110b7616ae3bb`（v1.9.x 起）—— 即上游
+  模型目录已漂移；本仓 pin 内目录未变（本地
+  `scripts/model_catalog_drift_check.py` 实测 NO DRIFT）。
+- **六步评估（矩阵 §3，隔离执行，不切 gitlink）**：
+
+  | 步骤 | v1.9.0 | v1.9.1 |
+  |---|---|---|
+  | 1. 隔离 checkout + `build-vendor-pi.sh` | **FAIL**（rc=1：`generate-models` 在线拉 models.dev `UND_ERR_CONNECT_TIMEOUT` —— **网络超时**，非上游代码失败；新聚合器键 `843110b7616ae3bb` 无宿主缓存可播种） | **PASS**（rc=0，bundle ready，29.5s） |
+  | 2. `pi_doctor --json` | FAIL（build 域连坐；其余域 PASS） | PASS（六域 PASS） |
+  | 3. 两份契约测试（vendor_contract + coercion_golden） | blocked（build 失败连坐） | **23 passed / 137s** |
+  | 4. `PI_JOURNEY_E2E=1` stub 旅程 | 未执行（升 pin 前补跑义务） | 未执行（升 pin 前补跑义务） |
+  | 5. C 项对照 | 协议四文档（json/rpc/rpc-commands/rpc-extension-ui）**逐字节零 diff**，`modes/rpc` 零变更；宿主关注路径 `agent-session.ts` / `extensions/types.ts` 有变更（+1539 commits 规模），待升级 PR 逐项甄别 | 同左（v1.9.0→v1.9.1 又 131 commits，同两文件） |
+  | 6. 发布守卫 | v1.9.0 = 正式 release tag；本仓不消费未发布 API、不升 pin | 同左 |
+
+- **四栏裁决草稿**：已消费协议 = 零漂移（四文档逐字节一致）；新能力 =
+  待升级 PR 按 release notes 甄别（v1.9.x 变更集中在
+  agent-session/extensions 类型面，未触协议文档）；破坏性 = 未触发
+  （engines/typescript 无漂移）；项目策略 = **不升 pin（`867444aa6`）、
+  不动 floor（`v1.5.1`）**。
+- **升级建议（记录性，非决议）**：若未来升级，直接评估 **v1.9.1+**
+  （跳过 v1.9.0 单独验证义务不可免 —— 本次 v1.9.0 构建失败是评估环境
+  网络超时，不能据此断言 v1.9.0 不可构建；升级 PR 须在缓存播种
+  `843110b7616ae3bb` 后复跑第 1–4 步）。

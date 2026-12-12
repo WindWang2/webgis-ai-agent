@@ -57,9 +57,9 @@ def build_qa_report(
     job_id: int,
     parameters: Any,
     summary: Any,
-    preflight: Optional[Dict[str, Any]],
+    preflight: Optional[Dict[str, object]],
     preflight_unavailable_reason: str = "",
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """组装报告体（纯函数；typed dict，``atlas_qa_report.v1``）。
 
     ``parameters`` / ``summary`` = job 行的 ``parameters`` /
@@ -78,7 +78,7 @@ def build_qa_report(
         (expected == rendered) if isinstance(expected, int) and isinstance(rendered, int) else None
     )
 
-    gate_rows: List[Dict[str, Any]] = []
+    gate_rows: List[Dict[str, object]] = []
     for field, label in _QA_GATE_LABELS:
         value = page_count_match if field == "page_count_match" else qa.get(field)
         gate_rows.append({
@@ -89,7 +89,7 @@ def build_qa_report(
         })
 
     if preflight is not None:
-        preflight_block: Dict[str, Any] = {
+        preflight_block: Dict[str, object] = {
             "ok": bool(preflight.get("ok")),
             "checks": list(preflight.get("checks") or []),
             "unavailable": "",
@@ -131,7 +131,7 @@ def build_qa_report(
     }
 
 
-def _report_html(report: Dict[str, Any]) -> str:
+def _report_html(report: Dict[str, object]) -> str:
     """报告 HTML（全部文本经 html.escape；无外部资源引用）。"""
 
     def esc(value: Any) -> str:
@@ -214,10 +214,10 @@ h2 {{ font-size: 14px; margin-top: 20px; }}
 def export_qa_report(
     *,
     job_id: int,
-    report: Dict[str, Any],
+    report: Dict[str, object],
     fmt: str,
     owner_id: str,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """报告落盘（同步；to_thread 内调用）→ ``{"filename", "url", "fmt", "bytes"}``。
 
     血缘与 artifacts 回填由调用方（async 路由）执行（index_map 同款纪律）。

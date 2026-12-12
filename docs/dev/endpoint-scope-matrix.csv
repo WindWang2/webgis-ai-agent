@@ -179,6 +179,7 @@ GET,/api/v1/chat/sessions/{session_id}/model,session:read,N,N
 PUT,/api/v1/chat/sessions/{session_id}/model,session:write,N,N
 GET,/api/v1/chat/sessions/{session_id}/paper-scale,session:read,N,N
 POST,/api/v1/chat/sessions/{session_id}/paper-scale,session:write,N,N
+GET,/api/v1/chat/sessions/{session_id}/pi-observability,session:read,N,N
 GET,/api/v1/chat/sessions/{session_id}/plan,session:read,N,N
 POST,/api/v1/chat/sessions/{session_id}/plans/{plan_id}/confirm,session:write,N,N
 GET,/api/v1/chat/sessions/{session_id}/query-views,session:read,N,N

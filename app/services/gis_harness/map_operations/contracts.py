@@ -28,7 +28,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SCHEMA_VERSION = "map_operation.v1"
 
@@ -175,6 +175,17 @@ class MapOperationEffect(BaseModel):
     component_patch: Optional[Dict[str, Any]] = Field(
         None, description="组件补丁（position/placement/enabled/variant 有界）",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _lift_parameter(cls, data):
+        """模型常把效果字段包在 parameter 里。展开后再按闭合词表校验。"""
+        if isinstance(data, dict) and isinstance(data.get("parameter"), dict):
+            lifted = {key: value for key, value in data.items() if key != "parameter"}
+            for key, value in data["parameter"].items():
+                lifted.setdefault(key, value)
+            return lifted
+        return data
 
     @field_validator("kind")
     @classmethod

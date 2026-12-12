@@ -1,0 +1,87 @@
+# model-catalog-refresh — weekly model catalog drift watch (report-only; ADR-0339 WP6)
+#
+# 在隔离 checkout（pin gitlink 永不改动）上运行 `bash scripts/build-vendor-pi.sh
+# --refresh-models`：在线 refresh 会按 live models.dev 目录重写 vendor 内的
+# `packages/ai/src/models.generated.ts`，而 model-data 缓存键 = 该聚合器的
+# sha256-16 —— 键变化 == 上游模型目录漂移信号。本 lane 只开 issue 报告：
+# 不升 pin、不改 floor、不 commit、不 push（矩阵 §3 第 6 条：升级须六步证据）。
+#
+# 与 quality-e2e（02:30 UTC）/ production（02:00 UTC）错峰；Monday 03:17 UTC。
+name: model-catalog-refresh
+
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: model-catalog-refresh
+  cancel-in-progress: false
+
+jobs:
+  catalog-drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Init vendor submodule at pin (never bumped here)
+        run: git submodule update --init vendor/pi
+
+      - name: Record baseline cache key (committed aggregator digest)
+        id: baseline
+        run: |
+          key="$(git -C vendor/pi show HEAD:packages/ai/src/models.generated.ts | sha256sum | cut -c1-16)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "baseline aggregator digest: $key"
+
+      - name: Refresh model data (online; pin untouched)
+        run: bash scripts/build-vendor-pi.sh --refresh-models
+
+      - name: Drift check (report-only)
+        id: drift
+        run: |
+          python scripts/model_catalog_drift_check.py \
+            --manifest vendor/pi/.build-manifest.json \
+            --baseline-key "${{ steps.baseline.outputs.key }}" \
+            --github-output \
+            --body-file model-catalog-drift-body.md | tee drift-check.log
+          # exit 2 = drift（继续开 issue）；exit 3 = 构建失效，直接红
+          code="${PIPESTATUS[0]}"
+          if [ "$code" = "2" ]; then
+            echo "drifted=true" >> "$GITHUB_OUTPUT"
+          elif [ "$code" != "0" ]; then
+            exit "$code"
+          fi
+
+      - name: Open drift issue (only when drifted, deduped)
+        if: steps.drift.outputs.drifted == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # label 兜底（review P2-7）：仓库无 pi-upstream label 时先建，避免红 job。
+          gh label create pi-upstream --color "0E8A16" \
+            --description "Pi upstream / vendor catalog watch" 2>/dev/null || true
+          # 去重：已有同题开放 issue 时跳过（drift 持续期间每周不重复开）。
+          existing="$(gh issue list --state open --search \
+            "model catalog drift in:title" --json number --jq 'length')"
+          if [ "${existing}" != "0" ]; then
+            echo "open drift issue already exists (${existing}) — skip create"
+            exit 0
+          fi
+          gh issue create \
+            --title "model catalog drift: pinned v1.8.0 aggregator no longer matches live models.dev（只报告）" \
+            --body-file model-catalog-drift-body.md \
+            --label "pi-upstream"

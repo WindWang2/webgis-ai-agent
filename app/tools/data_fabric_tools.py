@@ -599,6 +599,7 @@ def register_data_fabric_tools(registry: ToolRegistry):
         output_semantic_type="ref",
         result_size_policy="ref_offload",
         failure_modes=["network_error", "timeout", "missing_data"],
+        capabilities=['dataset_materialization'],
     )
     async def materialize_dataset(
         dataset_id: str,

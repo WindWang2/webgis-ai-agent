@@ -10,6 +10,31 @@ from typing import List
 from app.lib.gis.capability_registry import CapabilityDescriptor
 
 CAPABILITIES: List[CapabilityDescriptor] = [
+# 12-12 P1 WP8：planned 工具面能力（声明见各 register；无算法链 producer → 治理面 legal/metadata 通道）。
+    CapabilityDescriptor(
+        id="raster_display_expression", name="栅格显示表达", category="analysis",
+        domain="raster",
+        description=("webgis_raster_expression_* 四工具声明：数值栅格波段清单/单位的权威检视、像元探针、显示表达（组合/拉伸/色带）提交与单幅导出（与 UI 面板同一 CAS 语义）。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="raster_sampling_workbench", name="栅格采样工作台", category="analysis",
+        domain="raster",
+        description=("webgis_raster_sampling_* 五工具声明：点/线采样计划创建、有界预览、durable 幂等执行（长表 ref + 站点层 + 收据）、成果分页读取与作业状态。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="georeferencing", name="影像地理配准", category="analysis",
+        domain="raster",
+        description=("webgis_georef_* 六工具声明：上传源检视、GCP 草稿计划 CAS、仿射诊断与降采样预览、GCP 残差/检查点报告、durable warp/COG 执行与作业状态。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
 
         CapabilityDescriptor(
             id="raster_source", name="栅格数据源", category="raster",

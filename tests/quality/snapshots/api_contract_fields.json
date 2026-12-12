@@ -642,6 +642,16 @@
   "target": "object",
   "thinking_controllable": "boolean"
  },
+ "GET /api/v1/chat/sessions/{session_id}/pi-observability": {
+  "__model__": "PiObservabilityResponse",
+  "cache_hit_rate": "object",
+  "continuation_checkpoint": "object",
+  "provider_health": "object",
+  "provider_switch": "object",
+  "session_id": "string",
+  "strict_fallback": "object",
+  "usage_summary": "object"
+ },
  "GET /api/v1/chat/sessions/{session_id}/plan": {
   "__model__": "SessionPlanViewResponse",
   "envelope_id": "string",

@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { Mock } from 'vitest';
+import type { Map } from 'maplibre-gl';
 import { API_BASE } from '@/lib/api/config';
 import type { GeoJSONFeatureCollection } from '@/lib/types';
 import { 
@@ -13,8 +15,12 @@ import {
   resolveHeatmapRadiusPx,
 } from './renderer';
 
+// WP7 债务棘轮：显式 any 类型化收敛——mock 以 Map & Record<string, Mock>
+// 交叉面表达：调用点直接当 Map 传，断言点保留 .mock* 可访问性。
+type MapMock = Map & Record<string, Mock>;
+
 describe('renderer', () => {
-  let mapMock: any;
+  let mapMock: MapMock;
 
   beforeEach(() => {
     mapMock = {
@@ -27,7 +33,7 @@ describe('renderer', () => {
       setLayoutProperty: vi.fn(),
       setPaintProperty: vi.fn(),
       getStyle: vi.fn(() => ({ layers: [] })),
-    };
+    } as unknown as MapMock;
   });
 
   describe('addThematicLayer', () => {
@@ -613,10 +619,10 @@ describe('addImageSource', () => {
   ];
 
   it('resolves relative /api/ raster URLs against API_BASE when adding source', () => {
-    const mapMock: any = {
+    const mapMock = {
       getSource: vi.fn().mockReturnValue(undefined),
       addSource: vi.fn(),
-    };
+    } as unknown as MapMock;
     const relUrl = '/api/v1/sessions/s1/raster/r1.png?sig=abc';
     const expectedUrl = API_BASE ? `${API_BASE.replace(/\/$/, '')}${relUrl}` : relUrl;
 
@@ -631,10 +637,10 @@ describe('addImageSource', () => {
 
   it('passes resolved /api/ URL to updateImage when source already exists', () => {
     const updateImage = vi.fn();
-    const mapMock: any = {
+    const mapMock = {
       getSource: vi.fn().mockReturnValue({ updateImage }),
       addSource: vi.fn(),
-    };
+    } as unknown as MapMock;
     const relUrl = '/api/v1/sessions/s1/raster/r2.png?sig=xyz';
     const expectedUrl = API_BASE ? `${API_BASE.replace(/\/$/, '')}${relUrl}` : relUrl;
 
@@ -648,10 +654,10 @@ describe('addImageSource', () => {
   });
 
   it('leaves absolute https and data URLs unchanged', () => {
-    const mapMock: any = {
+    const mapMock = {
       getSource: vi.fn().mockReturnValue(undefined),
       addSource: vi.fn(),
-    };
+    } as unknown as MapMock;
     const httpsUrl = 'https://example.com/a.png';
     const dataUrl = 'data:image/png;base64,AAA';
 

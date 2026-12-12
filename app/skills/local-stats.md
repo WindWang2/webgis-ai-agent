@@ -39,9 +39,11 @@ description: 本地统计与 POI 数据库——县域/乡镇年鉴指标 + 高�
    （total_matched 字段为真实命中数，空间覆盖整个查询范围）。
    名称类检索 `name_like='海底捞'`；跨省同名乡镇中心点用
    `get_township_center(name, adcode)`。
-4. 制图：POI 结果是 WGS84 FeatureCollection，直接 `webgis_layer_upsert`；
-   年鉴行用 district_adcode 调 `get_local_admin_boundary(adcode=..., to_wgs84=true)`
-   挂边界，或 `get_township_center` 挂点。
+4. 制图：POI 结果是 WGS84 FeatureCollection，直接 `webgis_layer_upsert`。
+   **年鉴分级统计图必须调用 `map_local_yearbook_choropleth`**
+   （`region='四川省', indicator='人均地区生产总值', year=2020`）。
+   不要只用 `get_local_child_districts` 画边界线——那只会得到一条蓝色县界，没有分级填色。
+   乡镇点位用 `get_township_center`。
 
 ## 注意
 

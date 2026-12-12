@@ -19,8 +19,10 @@
 from __future__ import annotations
 
 import logging
+import threading
+from collections import deque
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Deque, Dict, List, Optional, Tuple
 
 from app.services.chat.llm_client import LLMConfig
 from app.services.chat.model_config import ModelRole, resolve_llm_config
@@ -33,6 +35,121 @@ from app.services.chat.model_runtime.provider import FailureKind
 from app.services.chat.model_runtime.roles import ModelRoleProfile, get_role_profile
 
 logger = logging.getLogger(__name__)
+
+
+# ── ADR-0339 WP2：provider 故障切换披露（不静默降级）────────────────────────
+# 披露点在 route() 选择定稿后（变更检测）：覆盖 resolve_config 与
+# turn_strategy 等一切 route() 直调方。方向词表闭合：fallback（离开主模型）
+# / failback（恢复后回切）；trigger 词表：cooldown | capability |
+# rate_limit | recovery | health。状态仅被**已记录事件**驱动（operator
+# prefer_model 等不披露换型不进状态机）；持续故障期间的重复选择不刷屏
+# （review P2-1）；failback 的 from_model 取该角色自己的 fallback 落点
+# （review P1-1b），且要求本次理由码无健康降级痕迹（no_capable_fallback
+# 回落主模型不是恢复，review P1-1c）。
+_SWITCH_RECENT_MAX = 64
+_switch_lock = threading.Lock()
+_provider_switch_recent: Deque[Dict[str, Any]] = deque(maxlen=_SWITCH_RECENT_MAX)
+_provider_switch_total = 0
+_last_event_direction_by_role: Dict[str, str] = {}
+_last_fallback_model_by_role: Dict[str, str] = {}
+
+_HEALTH_TRIGGER_PATTERNS = (
+    "health_skip:", "capability_skip:", "health_deprioritize:",
+    "primary_cooldown:", "fallback_first_capable", "no_capable_fallback",
+)
+
+
+def _switch_trigger(reason_codes: Tuple[str, ...]) -> str:
+    """从 reason codes 推断切换动因（闭合词表，未知 → health）。"""
+    for r in reason_codes:
+        if r.startswith("health_skip:") or r.startswith("primary_cooldown:"):
+            return "cooldown"
+        if r.startswith("capability_skip:"):
+            return "capability"
+        if r.startswith("health_deprioritize:"):
+            return "rate_limit" if r.endswith(":rate_limit") else "capability"
+    return "health"
+
+
+def record_provider_switch(
+    *,
+    role: str,
+    from_model: str,
+    to_model: str,
+    direction: str,
+    trigger: str,
+    reason_codes: Tuple[str, ...] = (),
+    session_id: str = "",
+    attribute_session: bool = True,
+) -> Dict[str, Any]:
+    """provider 切换的单一披露入口：台账 + decision_log（绝不静默）。
+
+    session_id 缺席时从 runtime context 补（chat_stream 已绑定）；两者皆
+    无 → 空串（不编造归属）。``attribute_session=False`` 用于 failback：
+    恢复是进程级健康事实（cooldown 由任意会话的 record_success 清除），
+    首个观察到恢复的请求不为它背书（review P1-1a）。decision_log 写失败
+    只 debug —— 披露绝不反压路由（JSONL 面为 best-effort：有界后台队列
+    满时丢弃并 warning，见 decision_log；台账面不受影响）。
+    """
+    global _provider_switch_total
+    if attribute_session and not session_id:
+        try:
+            from app.lib.runtime.context import current_runtime_context
+
+            _rt = current_runtime_context()
+            session_id = str(getattr(_rt, "session_id", "") or "") if _rt else ""
+        except Exception:  # noqa: BLE001 — 上下文缺席不阻断披露
+            session_id = ""
+    with _switch_lock:
+        _provider_switch_total += 1
+        event = {
+            "seq": _provider_switch_total,
+            "role": str(role),
+            "session_id": str(session_id),
+            "from_model": str(from_model),
+            "to_model": str(to_model),
+            "direction": str(direction),
+            "trigger": str(trigger),
+            "reason_codes": [str(r) for r in reason_codes][:8],
+        }
+        _provider_switch_recent.append(event)
+    try:
+        from app.services.chat.decision_log import (
+            ToolDecisionRecord,
+            log_tool_decision,
+        )
+
+        log_tool_decision(ToolDecisionRecord(
+            session_id=session_id, round=0, user_message="(provider failover)",
+            active_domains=[], from_plan=False, subset_size=0, total_tools=0,
+            tool_chosen=f"model:{event['to_model']}",
+            tool_args={"provider_switch": event},
+            result_quality="ok", plan_step_matched=None,
+            failure_class=None, recovery_action="provider_switched",
+        ), background=True)
+    except Exception:  # noqa: BLE001 — 披露绝不反压路由
+        logger.debug("[routing] provider_switch decision_log write failed",
+                     exc_info=True)
+    return event
+
+
+def provider_switch_stats() -> Dict[str, Any]:
+    """进程内切换台账（pi-observability 面板/端点数据源；只读）。"""
+    with _switch_lock:
+        return {
+            "total": _provider_switch_total,
+            "recent": list(_provider_switch_recent),
+        }
+
+
+def reset_provider_switch_stats_for_tests() -> None:
+    """测试隔离（与 strict_compat.reset_strict_compat_for_tests 同口径）。"""
+    global _provider_switch_total
+    with _switch_lock:
+        _provider_switch_total = 0
+        _provider_switch_recent.clear()
+        _last_event_direction_by_role.clear()
+        _last_fallback_model_by_role.clear()
 
 
 @dataclass(frozen=True)
@@ -179,6 +296,14 @@ class ModelRouter:
             if value
         ]
         max_output = min(_max_output_values) if _max_output_values else None
+        # ADR-0339 WP2：切换/回切披露（变更检测，覆盖一切 route() 直调方——
+        # 含 turn_strategy 的 Pi inherit 路径，review P1-3）。比较基准 =
+        # prefer 调整后的 primary_model（operator 偏好语义内的换型不算
+        # 故障切换，review P1-1b 复核）。绝不抛出。
+        self._disclose_if_changed(
+            req, selected=selected, primary_model=primary_model,
+            reason_codes=tuple(reasons),
+        )
         return RouteDecision(
             role=req.role,
             provider_id=self._provider_id,
@@ -191,9 +316,71 @@ class ModelRouter:
         )
 
     # ------------------------------------------------------------------
+    def _disclose_if_changed(
+        self,
+        req: RouteRequest,
+        *,
+        selected: str,
+        primary_model: str,
+        reason_codes: Tuple[str, ...],
+    ) -> None:
+        """角色有效模型相对**上次已记录事件**发生变化 → 披露。
+
+        状态机（进程级、按角色、仅被已记录事件驱动）：
+        - selected ≠ 主模型 且上次非 fallback 态 且理由码含健康降级痕迹
+          → fallback（operator prefer_model 等常规换型不披露、不进状态）；
+          已处于 fallback 态的重复选择不刷屏（P2-1）；
+        - selected == 主模型 且上次为 fallback 态 且本次理由码**无**健康
+          降级痕迹 → failback（no_capable_fallback 回落主模型不是恢复，
+          P1-1c）；from_model = 该角色自己的 fallback 落点（P1-1b）；
+          session 不归属（恢复是进程级健康事实，P1-1a）。
+        """
+        role = req.role
+        with _switch_lock:
+            prev_direction = _last_event_direction_by_role.get(role)
+            if selected != primary_model:
+                if prev_direction == "fallback":
+                    return  # 持续故障期间重复选择：不刷屏
+                if not any(code.startswith(_HEALTH_TRIGGER_PATTERNS)
+                           for code in reason_codes):
+                    return  # operator 偏好换型，非故障切换
+                _last_event_direction_by_role[role] = "fallback"
+                _last_fallback_model_by_role[role] = selected
+                payload = {
+                    "role": role, "from_model": primary_model,
+                    "to_model": selected, "direction": "fallback",
+                    "trigger": _switch_trigger(reason_codes),
+                    "reason_codes": reason_codes,
+                }
+            elif prev_direction == "fallback":
+                if any(code.startswith(("primary_cooldown:", "no_capable_fallback"))
+                       for code in reason_codes):
+                    return  # 主模型自身仍降级/整链不可用回落 —— 不是恢复
+                _last_event_direction_by_role[role] = "failback"
+                from_model = _last_fallback_model_by_role.pop(role, primary_model)
+                payload = {
+                    "role": role,
+                    "from_model": str(from_model or primary_model),
+                    "to_model": primary_model, "direction": "failback",
+                    "trigger": "recovery",
+                    "reason_codes": reason_codes,
+                    "attribute_session": False,
+                }
+            else:
+                return
+        try:
+            record_provider_switch(**payload)
+        except Exception:  # noqa: BLE001 — 披露绝不反压路由
+            logger.debug("[routing] switch disclosure failed", exc_info=True)
+
+    # ------------------------------------------------------------------
     def resolve_config(self, req: RouteRequest) -> Tuple[LLMConfig, RouteDecision]:
         """路由 + 组装 LLMConfig（与 resolve_llm_config 输出同构，叠加
-        角色 profile 的超时/采样/输出预算）。"""
+        角色 profile 的超时/采样/输出预算）。
+
+        切换/回切披露已下沉到 route()（变更检测）——本方法与 turn_strategy
+        等 route() 直调方同面覆盖，不再单独挂钩。
+        """
         decision = self.route(req)
         role_enum = _legacy_role_enum(req.role)
         cfg = resolve_llm_config(role_enum)

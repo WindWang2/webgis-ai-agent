@@ -19,10 +19,11 @@
 from __future__ import annotations
 
 import re
+from contextlib import suppress
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import or_, select
+from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.atlas_template import AtlasTemplate
@@ -60,7 +61,9 @@ class AtlasTemplateError(Exception):
 # ── 归属（jobs/store.py 同款：任一证明命中即拥有；无证明恒假）────────
 
 
-def owner_predicate(user_id: Optional[str], owner_token: Optional[str]):
+def owner_predicate(
+    user_id: Optional[str], owner_token: Optional[str]
+) -> "ColumnElement[bool]":
     """归属谓词（jobs/store.py 同款 OR 证明链；无证明恒假）。
 
     公开导出：apply 路由在 AsyncSession 面复用同一谓词（同步 CRUD 走
@@ -99,7 +102,7 @@ def _markers_in(value: Any) -> set:
     return found
 
 
-def _schema_properties(param_schema: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _schema_properties(param_schema: Optional[Dict[str, object]]) -> Dict[str, object]:
     if not isinstance(param_schema, dict):
         return {}
     props = param_schema.get("properties")
@@ -107,8 +110,8 @@ def _schema_properties(param_schema: Optional[Dict[str, Any]]) -> Dict[str, Any]
 
 
 def validate_template_policy(
-    policy: Any, param_schema: Optional[Dict[str, Any]]
-) -> Dict[str, Any]:
+    policy: Any, param_schema: Optional[Dict[str, object]]
+) -> Dict[str, object]:
     """保存期校验：policy 形状 + 词表 + 标记 ⊆ schema properties。
 
     返回规范化后的 policy dict；非法抛 ``AtlasTemplateError``。
@@ -138,8 +141,8 @@ def validate_template_policy(
 
 
 def substitute_params(
-    policy: Dict[str, Any], values: Dict[str, Any], param_schema: Optional[Dict[str, Any]]
-) -> Dict[str, Any]:
+    policy: Dict[str, object], values: Dict[str, object], param_schema: Optional[Dict[str, object]]
+) -> Dict[str, object]:
     """类型化参数替换（apply 期）。
 
     - 整值标记 ``"{{x}}"``：按 schema 类型替换为原始值（number/integer/
@@ -149,7 +152,7 @@ def substitute_params(
     - 替换后残余标记（无值无缺省）→ typed 错误，绝不把字面标记写进 spec。
     """
     props = _schema_properties(param_schema)
-    resolved: Dict[str, Any] = {}
+    resolved: Dict[str, object] = {}
     missing: List[str] = []
 
     def value_for(name: str) -> Optional[Any]:
@@ -177,11 +180,10 @@ def substitute_params(
                     return node
                 ptype = (props.get(name) or {}).get("type")
                 if ptype in ("number", "integer") and isinstance(val, str):
-                    # REST 面数值参数常以字符串到达：按 schema 类型转换。
-                    try:
+                    # REST 面数值参数常以字符串到达：按 schema 类型转换；
+                    # 转不动（非数字字符串）保留原字符串值。
+                    with suppress(TypeError, ValueError):
                         val = int(val) if ptype == "integer" else float(val)
-                    except (TypeError, ValueError):
-                        pass
                 return val
             def _sub(m: "re.Match[str]") -> str:
                 val = value_for(m.group(1))
@@ -213,9 +215,9 @@ def save_template(
     db: Session,
     *,
     name: str,
-    policy: Dict[str, Any],
+    policy: Dict[str, object],
     description: str = "",
-    param_schema: Optional[Dict[str, Any]] = None,
+    param_schema: Optional[Dict[str, object]] = None,
     user_id: Optional[str] = None,
     owner_token: Optional[str] = None,
     project_id: Optional[str] = None,
@@ -321,8 +323,8 @@ def delete_template(db: Session, row: AtlasTemplate) -> None:
 
 def resolve_template(
     template: AtlasTemplate,
-    param_values: Optional[Dict[str, Any]],
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    param_values: Optional[Dict[str, object]],
+) -> Tuple[Dict[str, object], Dict[str, object]]:
     """参数校验 → 标记替换 → (resolved_policy, spec_kwargs)。
 
     spec_kwargs = apply 路由组装 ``build_atlas_job_spec`` 的提交级参数

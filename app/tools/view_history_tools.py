@@ -188,6 +188,7 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
                        "view_history_unavailable",
                        "no_verified_extent", "data_version_unavailable",
                        "invalid_data_mode"),
+                       capabilities=['map_viewport_control'],
     )
     async def webgis_view_scope(
         view_ref: str,
@@ -400,6 +401,7 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
                        "no_older_view", "no_newer_view", "no_cursor",
                        "unknown_anchor", "anchor_ambiguous",
                        "invalid_mode", "content_checkpoint_unavailable"),
+                       capabilities=['map_viewport_control'],
     )
     async def webgis_view_restore(
         view_ref: str,
@@ -522,6 +524,7 @@ def register_view_history_tools(registry: ToolRegistry) -> None:
         failure_modes=("empty_history", "unknown_ref", "epoch_unavailable",
                        "unknown_anchor", "invalid_action", "label_required",
                        "view_anchor_limit"),
+                       capabilities=['map_viewport_control'],
     )
     async def webgis_view_anchor(
         action: str,

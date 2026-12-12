@@ -53,6 +53,7 @@ def register_data_delivery_tools(registry: ToolRegistry) -> None:
         scale_class="small",
         tags=["数据交付", "delivery", "导出", "格式能力"],
         failure_modes=[],
+        capabilities=['data_delivery'],
     )
     async def delivery_capabilities_tool() -> dict:
         from app.services.data_delivery.contracts import (
@@ -91,6 +92,7 @@ def register_data_delivery_tools(registry: ToolRegistry) -> None:
         scale_class="medium",
         tags=["数据交付", "delivery", "预览", "保真", "损失"],
         failure_modes=["source_not_found", "source_expired", "invalid_args"],
+        capabilities=['data_delivery'],
     )
     async def preview_data_delivery_tool(spec: DictArg) -> dict:
         from app.services.data_delivery import preview_delivery
@@ -139,6 +141,7 @@ def register_data_delivery_tools(registry: ToolRegistry) -> None:
         failure_modes=["loss_ack_required", "format_unavailable",
                        "source_expired", "source_revision_changed",
                        "row_limit_exceeded", "write_failed", "verify_failed"],
+                       capabilities=['data_delivery'],
     )
     async def submit_data_delivery_tool(
         spec: DictArg,
@@ -186,6 +189,7 @@ def register_data_delivery_tools(registry: ToolRegistry) -> None:
         scale_class="small",
         tags=["数据交付", "delivery", "回执", "下载"],
         failure_modes=["not_found", "unauthorized"],
+        capabilities=['data_delivery'],
     )
     async def get_data_delivery_tool(job_id: str) -> dict:
         from app.services.data_delivery import get_delivery_job

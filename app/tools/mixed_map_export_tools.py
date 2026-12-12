@@ -99,6 +99,7 @@ def register_mixed_map_export_tools(registry: ToolRegistry) -> None:
             "invalid_args", "superseded", "unsupported_format",
             "blocked_incomplete", "engine_unavailable",
         ),
+        capabilities=['mixed_map_export'],
     )
     async def webgis_map_export(
         format: str = "pdf",

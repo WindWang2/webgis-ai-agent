@@ -100,11 +100,11 @@ def test_gate_report_contract(manifest):
     report = manifest.gate_report
     assert report["total"] >= 200
     assert set(report["fields"]) == set(GATE_FIELDS)
-    # 2026-12-10 重钉（同 test_legacy_descriptor_gate_script_import_face）：
-    # capabilities 79%<95% 为入库披露债务（P1 派生文件波清偿），gate 与
-    # 披露一致为 1；非 capabilities 字段必须全部 pass（其余维度回退即红）。
-    assert gate(report) == 1
-    assert [f for f, d in report["fields"].items() if not d["pass"]] == ["capabilities"]
+    # 2026-12-12 P1 WP8 清偿回钉：capabilities 富化缺口 143 项已按
+    # execution-catalog 能力登记规则补齐（22 个 planned 能力 + 143 处
+    # register 声明），capabilities 100% → gate 回到历史绿态 0。
+    assert gate(report) == 0
+    assert [f for f, d in report["fields"].items() if not d["pass"]] == []
     assert collect()["total"] == report["total"]
 
 
@@ -167,16 +167,12 @@ def test_legacy_descriptor_gate_script_import_face():
     assert legacy_thresholds is not None
     report = legacy_collect()
     assert report["total"] >= 200
-    # 2026-12-10 重钉（基线需重钉 · 已披露债务）：注册表扩容至 685 工具，
-    # capabilities 覆盖 79% < 95%（缺 143）—— 该 FAIL 已由入库派生文件
-    # docs/quality/QUALITY_MANIFEST.md「gate: FAIL（total=685）」钉档，
-    # 清偿（补 capabilities 声明 + 生成器再生成派生文件）归 P1 派生文件波。
-    # 本测不再钉历史绿态 gate==0（与入库披露自相矛盾），改钉「与入库披露
-    # 一致」：gate==1 且仅 capabilities 单字段未达阈 —— 其余富化维度零回退
-    #（非 capabilities 字段低于 95% 即红，牙齿保留）。
-    assert legacy_gate(report) == 1
+    # 2026-12-12 P1 WP8 清偿回钉：143 项 capabilities 缺口补齐（22 planned
+    # 能力 + register 声明），legacy 薄壳 gate 回到历史绿态 0；其余富化
+    # 维度保持 ≥95%（任一低于阈值即红，牙齿保留）。
+    assert legacy_gate(report) == 0
     failing = [f for f, d in report["fields"].items() if not d["pass"]]
-    assert failing == ["capabilities"], (
+    assert failing == [], (
         f"富化回退扩散到非 capabilities 字段: {failing}")
 
 

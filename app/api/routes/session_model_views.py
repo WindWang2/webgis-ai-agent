@@ -38,6 +38,7 @@ from app.services.auth_history_bridge import (
     verify_session_owner,
 )
 from app.schemas.session_context_views_schema import (
+    PiObservabilityResponse,
     PortableSessionExportResponse,
     PortableSessionImportRequest,
     PortableSessionImportResponse,
@@ -519,6 +520,125 @@ async def get_session_runtime(
         vendor_diagnostics=vendor_diagnostics,
         capability_epoch=capability_epoch,
         continuation=continuation,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/pi-observability",
+    response_model=PiObservabilityResponse,
+)
+async def get_session_pi_observability(
+    session_id: str,
+    _conv: Conversation = Depends(require_owned_session),
+    db: AsyncSession = Depends(get_async_db),
+) -> PiObservabilityResponse:
+    """Pi 运行时可观测聚合（ADR-0339 WP1，只读）：provider 健康表、strict
+    回落计数、provider 切换披露、用量与 cache 命中率、续作检查点状态。
+
+    全部块为既有权威的有界投影（与 runtime/usage 端点同源，非第二事实源）；
+    只读——零写入。进程级块（provider_health / strict_fallback /
+    provider_switch 全局计数）是运营元数据，无用户内容；会话专属块
+    （usage_summary / provider_switch 会话事件 / continuation_checkpoint）
+    已由 ``require_owned_session`` owner 门控。
+    """
+    # 1) provider 健康表（进程级，白名单投影与 runtime 端点同一字段集）。
+    health_view: dict = {}
+    try:
+        from app.services.chat.model_runtime.health import get_llm_provider_health
+
+        for key, state in get_llm_provider_health().snapshot().items():
+            health_view[key] = {f: state.get(f) for f in _HEALTH_SNAPSHOT_FIELDS}
+    except Exception:  # noqa: BLE001 — 投影绝不阻断
+        logger.debug("[pi-observability] health snapshot unavailable", exc_info=True)
+
+    # 2) strict 回落计数（strict_compat 进程台账 + 信号统计，不产假值）。
+    strict_fallback: dict = {"available": False, "reason": "ledger_unavailable"}
+    try:
+        from app.services.chat.model_runtime.strict_compat import (
+            fallback_signal_stats,
+            strict_fallbacks_observed,
+        )
+
+        strict_fallback = {
+            "available": True,
+            "fallbacks_observed": strict_fallbacks_observed(),
+            "signal": fallback_signal_stats(),
+        }
+    except Exception as exc:  # noqa: BLE001 — typed 降级
+        strict_fallback = {"available": False, "reason": type(exc).__name__[:40]}
+        logger.debug("[pi-observability] strict fallback stats unavailable",
+                     exc_info=True)
+
+    # 3) provider 切换披露（ADR-0339 WP2）：会话过滤事件 + 全局计数。
+    provider_switch: dict = {"available": False, "reason": "stats_unavailable"}
+    try:
+        from app.services.chat.model_runtime.routing import provider_switch_stats
+
+        stats = provider_switch_stats()
+        # 严格会话过滤（review P1-2）：session_events 只含**本会话归属**的
+        # 事件；无归属事件（session_id=""，如 failback 进程级事件）不进任何
+        # 会话的明细 —— 只计入全局 total（运营面如实分列）。
+        recent = [e for e in stats.get("recent", [])
+                  if isinstance(e, dict)
+                  and e.get("session_id") == session_id]
+        provider_switch = {
+            "available": True,
+            "session_count": len(recent),
+            "session_events": recent[:16],
+            "total": stats.get("total", 0),
+        }
+    except Exception as exc:  # noqa: BLE001 — typed 降级
+        provider_switch = {"available": False, "reason": type(exc).__name__[:40]}
+        logger.debug("[pi-observability] provider switch stats unavailable",
+                     exc_info=True)
+
+    # 4) 用量与 cache 命中率（WP3：cache_hit_rate 加性视图随 summary 走）。
+    usage_block: dict = {"available": False, "reason": "summary_unavailable"}
+    cache_hit_rate: dict = {"state": "unknown", "rate": None}
+    try:
+        summary = await session_usage_summary(db, session_id)
+    except Exception:  # noqa: BLE001 — 诚实降级（不伪造空值）
+        logger.debug("[pi-observability] usage summary unavailable", exc_info=True)
+    else:
+        usage_block = {
+            "available": True,
+            "totals": summary.get("totals", {}),
+            "cost_total_micro_usd": summary.get("cost_total_micro_usd"),
+            "cost_source": summary.get("cost_source"),
+            "turns_recorded": summary.get("turns_recorded"),
+            "turns_incomplete": summary.get("turns_incomplete"),
+            "budget": summary.get("budget", {}),
+        }
+        cache_view = summary.get("cache_hit_rate")
+        if isinstance(cache_view, dict):
+            cache_hit_rate = cache_view
+
+    # 5) 续作检查点四态（absent/blocked/ok；只读零副作用）。
+    checkpoint_view: dict = {"available": False, "status": "absent"}
+    try:
+        from app.services.chat.continuation_checkpoint import inspect_continuation
+
+        inspection = await inspect_continuation(session_id)
+        checkpoint_view = {
+            "available": inspection.get("status") == "ok",
+            **inspection,
+        }
+    except Exception as exc:  # noqa: BLE001 — typed 降级
+        checkpoint_view = {
+            "available": False, "status": "blocked",
+            "reason_code": type(exc).__name__[:40],
+        }
+        logger.debug("[pi-observability] continuation inspect unavailable",
+                     exc_info=True)
+
+    return PiObservabilityResponse(
+        session_id=session_id,
+        provider_health=health_view,
+        strict_fallback=strict_fallback,
+        provider_switch=provider_switch,
+        usage_summary=usage_block,
+        cache_hit_rate=cache_hit_rate,
+        continuation_checkpoint=checkpoint_view,
     )
 
 

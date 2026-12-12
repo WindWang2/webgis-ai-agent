@@ -37,6 +37,7 @@ import { CitationSourcesProvider, CitationSourceList, splitCitationBlocks, type 
 import { ChatAnnouncer } from '@/components/chat/chat-announcer';
 import { RecoveryBanner } from '@/components/chat/recovery-banner';
 import { ContinuationPanel } from '@/components/chat/continuation-panel';
+import { PiObservabilityPanel } from '@/components/chat/pi-observability-panel';
 import { SessionModelSelector } from '@/components/chat/session-model-selector';
 import { TurnContextPanel } from '@/components/chat/turn-context-panel';
 import { TurnContextSources } from '@/components/chat/turn-context-sources';
@@ -691,6 +692,9 @@ export function ChatTab({ messages, aiStatus, onSend, onCancel, onPlanAction, on
         {/* GOAL-20261129-01 WP5（续作位置）：四态任务位置 + 再验证操作 ——
             只读投影，检查点缺席/失败整卡隐藏（同 RecoveryBanner 降级约定）。 */}
         <ContinuationPanel sessionId={sessionId} ownerToken={ownerToken} />
+        {/* ADR-0339 WP1（Pi 运行时可观测）：健康表/cache 命中率/切换披露 ——
+            只读聚合，拉取失败整卡隐藏（同上降级约定）。 */}
+        <PiObservabilityPanel sessionId={sessionId} ownerToken={ownerToken} />
       </div>
       {/* Messages scroll area */}
       <div ref={scrollRef} className="min-h-[140px] flex-1 overflow-y-auto">

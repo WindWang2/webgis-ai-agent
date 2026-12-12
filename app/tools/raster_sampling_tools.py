@@ -132,6 +132,7 @@ def register_raster_sampling_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="crs_aware",
         failure_modes=("invalid_args", "missing_data", "budget"),
+        capabilities=['raster_sampling_workbench'],
     )
     async def plan(
         mode: str,
@@ -215,6 +216,7 @@ def register_raster_sampling_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="crs_aware",
         failure_modes=("invalid_args", "missing_data", "budget"),
+        capabilities=['raster_sampling_workbench'],
     )
     async def preview(
         plan_id: str,
@@ -280,6 +282,7 @@ def register_raster_sampling_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="crs_aware",
         failure_modes=("invalid_args", "missing_data", "budget", "cancelled"),
+        capabilities=['raster_sampling_workbench'],
     )
     async def execute(
         plan_id: str,
@@ -360,6 +363,7 @@ def register_raster_sampling_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="none",
         failure_modes=("invalid_args", "missing_data"),
+        capabilities=['raster_sampling_workbench'],
     )
     async def status(
         plan_id: str,
@@ -404,6 +408,7 @@ def register_raster_sampling_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="crs_aware",
         failure_modes=("invalid_args", "missing_data"),
+        capabilities=['raster_sampling_workbench'],
     )
     async def results(
         plan_id: str = "",

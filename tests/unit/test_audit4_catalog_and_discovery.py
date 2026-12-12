@@ -231,9 +231,18 @@ def test_list_available_tools_unknown_domain_returns_vocab():
     assert res.get("message")
 
 
-def test_budget_keeps_explicit_crs_identifiers_ahead_of_generic_front_doors():
+def test_budget_keeps_explicit_crs_identifiers_ahead_of_generic_front_doors(
+    monkeypatch,
+):
     """A domain's growing webgis_* surface must not bury explicit CRS requests."""
     from types import SimpleNamespace
+
+    import app.services.tool_catalog as _tc
+
+    # 本用例测的是预算内的**排序语义**，不是默认预算值：合成 schema_size
+    # =20000B 按旧 22KB 默认标定（ADR-0339 WP4 下调默认至 18KB 后零装入
+    # 会得到空选集）。显式钉住预算，排序断言与默认值解耦。
+    monkeypatch.setattr(_tc, "_TIER2_SCHEMA_BUDGET_BYTES", 24 * 1024)
 
     names = ["webgis_generic", "reproject_coordinates"]
     metadata = {name: {"tier": 2, "domains": ["dataset"]} for name in names}

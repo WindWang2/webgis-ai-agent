@@ -89,6 +89,7 @@ def register_visual_context_tools(registry: ToolRegistry) -> None:
             "not_found", "stale", "model_not_vision", "evidence_revoked",
             "evidence_blob_unavailable", "disabled",
         ),
+        capabilities=['cartography_acceptance_qa'],
     )
     async def webgis_visual_evidence_read(
         evidence_id: str = "",

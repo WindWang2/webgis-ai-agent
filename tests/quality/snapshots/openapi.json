@@ -27495,6 +27495,51 @@
     "title": "PdfExportResponse",
     "type": "object"
    },
+   "PiObservabilityResponse": {
+    "additionalProperties": true,
+    "description": "GET /sessions/{id}/pi-observability（ADR-0339 WP1，只读聚合）。\n\nPi 运行时状态的统一可观测面（「看得见、测得准、省得下」）：全部块为\n既有权威的**有界投影**，非第二事实源；任何块不可用 → ``available=false\n+ reason``（typed 降级，不伪造空值）。\n\n- ``provider_health``：路由健康表白名单投影（进程级运营元数据，与\n  runtime 端点同源同字段）；\n- ``strict_fallback``：strict 上送回落事件计数与信号统计（strict_compat\n  进程台账）；\n- ``provider_switch``：provider 故障切换披露（ADR-0339 WP2：会话过滤的\n  切换/回切事件 + 全局计数；decision_log 结构化事件的同源投影）；\n- ``usage_summary``：会话用量合流摘要（含 ADR-0339 WP3 的\n  ``cache_hit_rate`` 加性视图；分母 0 = unknown，不写假值）；\n- ``continuation_checkpoint``：续作检查点四态位置（absent/blocked/ok）。",
+    "properties": {
+     "cache_hit_rate": {
+      "additionalProperties": true,
+      "title": "Cache Hit Rate",
+      "type": "object"
+     },
+     "continuation_checkpoint": {
+      "additionalProperties": true,
+      "title": "Continuation Checkpoint",
+      "type": "object"
+     },
+     "provider_health": {
+      "additionalProperties": true,
+      "title": "Provider Health",
+      "type": "object"
+     },
+     "provider_switch": {
+      "additionalProperties": true,
+      "title": "Provider Switch",
+      "type": "object"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     },
+     "strict_fallback": {
+      "additionalProperties": true,
+      "title": "Strict Fallback",
+      "type": "object"
+     },
+     "usage_summary": {
+      "additionalProperties": true,
+      "title": "Usage Summary",
+      "type": "object"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "PiObservabilityResponse",
+    "type": "object"
+   },
    "PiToolRequest": {
     "description": "Request from Pi extension to execute a GIS tool.",
     "properties": {
@@ -62415,6 +62460,71 @@
      }
     ],
     "summary": "Apply Paper Scale Generalization Route",
+    "tags": [
+     "AI对话",
+     "对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/pi-observability": {
+   "get": {
+    "description": "Pi 运行时可观测聚合（ADR-0339 WP1，只读）：provider 健康表、strict\n回落计数、provider 切换披露、用量与 cache 命中率、续作检查点状态。\n\n全部块为既有权威的有界投影（与 runtime/usage 端点同源，非第二事实源）；\n只读——零写入。进程级块（provider_health / strict_fallback /\nprovider_switch 全局计数）是运营元数据，无用户内容；会话专属块\n（usage_summary / provider_switch 会话事件 / continuation_checkpoint）\n已由 ``require_owned_session`` owner 门控。",
+    "operationId": "get_session_pi_observability_api_v1_chat_sessions__session_id__pi_observability_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PiObservabilityResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Session Pi Observability",
     "tags": [
      "AI对话",
      "对话"

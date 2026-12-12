@@ -3,15 +3,15 @@
 > 本文件由 `python scripts/gen_quality_manifest.py` 从各 registry 与测试引用索引派生，请勿手改。唯一事实源：ToolRegistry / AlgorithmRegistry / CapabilityRegistry / ArtifactTypeRegistry / RecipeRegistry 与 tests/ 源码本身。
 
 - Manifest 版本：**2**
-- 内容指纹：`46d52da1664c2481…`
+- 内容指纹：`b2c9a47a4c9c366d…`
 
 ## 总览
 
 | section | total | 静态测试引用 | findings |
 |---|---|---|---|
-| tools | 685 | 658 | 170 |
+| tools | 686 | 659 | 38 |
 | algorithms | 274 | 198 | 4 |
-| capabilities | 215 | 142 | 0 |
+| capabilities | 237 | 147 | 0 |
 | artifact_types | 24 | 23 | 1 |
 | recipes | 166 | 166（conformance 由 workflow 闸保护） | 0 |
 
@@ -23,17 +23,17 @@
 | tags | 98% | 95% | PASS（缺 11） |
 | latency_class | 100% | 95% | PASS（缺 0） |
 | memory_class | 100% | 95% | PASS（缺 0） |
-| capabilities | 79% | 95% | FAIL（缺 143） |
+| capabilities | 100% | 95% | PASS（缺 0） |
 
-**gate: FAIL**（`total=685`）
+**gate: PASS**（`total=686`）
 
 ## 行为化覆盖与 findings 棘轮（Quality V2）
 
-- 工具行为证据：dispatch **320** / mention 338 / none 27（dispatch 覆盖率 47%）
+- 工具行为证据：dispatch **320** / mention 339 / none 27（dispatch 覆盖率 47%）
 - findings 棘轮：**FAIL**（dispatch 下限 163，当前 320；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
   - 违规：`ALGO_HEAVY_NO_VARIANTS` 当前 4 > 基线 1
   - 违规：`ARTIFACT_TYPE_UNTESTED` 当前 1 > 基线 0
-  - 违规：`TOOL_DESCRIPTOR_INCOMPLETE` 当前 143 > 基线 0
+  - 违规：`TOOL_DESCRIPTOR_INCOMPLETE` 当前 11 > 基线 0
   - 违规：`TOOL_UNTESTED` 当前 27 > 基线 8
 
 ## Findings（派生线索，非缺陷判定）
@@ -74,59 +74,19 @@
 
 （无）
 
-### TOOL_DESCRIPTOR_INCOMPLETE（143）
+### TOOL_DESCRIPTOR_INCOMPLETE（11）
 
-- `check_batch_collection`（low）— missing descriptor fields: capabilities
-- `cluster_stability`（low）— missing descriptor fields: capabilities
-- `delivery_capabilities`（low）— missing descriptor fields: capabilities
-- `density_edge_diagnostic`（low）— missing descriptor fields: capabilities
-- `geoai_prompt_artifact_inspect`（low）— missing descriptor fields: capabilities
-- `geoai_semantic_zero_shot`（low）— missing descriptor fields: capabilities
-- `get_data_delivery`（low）— missing descriptor fields: capabilities
-- `get_generated_file`（low）— missing descriptor fields: capabilities
-- `get_impact`（low）— missing descriptor fields: capabilities
-- `inspect_edit_constraints`（low）— missing descriptor fields: capabilities
-- `interpolation_block_cv`（low）— missing descriptor fields: capabilities
-- `list_generated_files`（low）— missing descriptor fields: capabilities
-- `materialize_dataset`（low）— missing descriptor fields: capabilities
-- `materialize_remote_raster_asset`（low）— missing descriptor fields: capabilities
-- `modelops_cancel_inference`（low）— missing descriptor fields: capabilities
-- `modelops_check_compatibility`（low）— missing descriptor fields: capabilities
-- `modelops_compare_results`（low）— missing descriptor fields: capabilities
-- `modelops_estimate_resources`（low）— missing descriptor fields: capabilities
-- `modelops_evaluate_model`（low）— missing descriptor fields: capabilities
-- `modelops_inspect_model`（low）— missing descriptor fields: capabilities
-- `modelops_inspect_provenance`（low）— missing descriptor fields: capabilities
-- `modelops_list_models`（low）— missing descriptor fields: capabilities
-- `modelops_model_history`（low）— missing descriptor fields: capabilities
-- `modelops_publish_layers`（low）— missing descriptor fields: capabilities
-- `modelops_record_metrics`（low）— missing descriptor fields: capabilities
-- `nearest_facility`（low）— missing descriptor fields: capabilities
-- `preview_data_delivery`（low）— missing descriptor fields: capabilities
-- `project_exchange_export`（low）— missing descriptor fields: capabilities
-- `project_exchange_export_plan`（low）— missing descriptor fields: capabilities
-- `project_exchange_import`（low）— missing descriptor fields: capabilities
-- `project_exchange_import_inspect`（low）— missing descriptor fields: capabilities
-- `project_exchange_import_plan`（low）— missing descriptor fields: capabilities
-- `project_exchange_inspect`（low）— missing descriptor fields: capabilities
-- `read_coverage_subset`（low）— missing descriptor fields: capabilities
-- `revalidate`（low）— missing descriptor fields: capabilities
-- `submit_data_delivery`（low）— missing descriptor fields: capabilities
-- `topology_check_run`（low）— missing descriptor fields: capabilities
-- `topology_check_status`（low）— missing descriptor fields: capabilities
-- `topology_finding_detail`（low）— missing descriptor fields: capabilities
-- `topology_findings_list`（low）— missing descriptor fields: capabilities
-- `topology_repair_preview`（low）— missing descriptor fields: capabilities
-- `topology_ruleset_configure`（low）— missing descriptor fields: capabilities
-- `trajectory_query`（low）— missing descriptor fields: capabilities
-- `vector_change_proposal_create`（low）— missing descriptor fields: tags,capabilities
-- `vector_change_proposal_diff`（low）— missing descriptor fields: tags,capabilities
-- `vector_change_proposal_list`（low）— missing descriptor fields: tags,capabilities
-- `vector_change_proposal_rebase_preview`（low）— missing descriptor fields: tags,capabilities
-- `vector_dataset_provision`（low）— missing descriptor fields: capabilities
-- `vector_feature_edit_commit`（low）— missing descriptor fields: capabilities
-- `vector_feature_edit_history`（low）— missing descriptor fields: capabilities
-- …另有 93 条，见 quality-manifest.json
+- `vector_change_proposal_create`（low）— missing descriptor fields: tags
+- `vector_change_proposal_diff`（low）— missing descriptor fields: tags
+- `vector_change_proposal_list`（low）— missing descriptor fields: tags
+- `vector_change_proposal_rebase_preview`（low）— missing descriptor fields: tags
+- `webgis_map_acceptance_inspect`（low）— missing descriptor fields: side_effect,tags
+- `webgis_map_remediation_apply`（low）— missing descriptor fields: tags
+- `webgis_map_remediation_plan`（low）— missing descriptor fields: side_effect,tags
+- `webgis_model_catalog`（low）— missing descriptor fields: tags
+- `webgis_session_budget_status`（low）— missing descriptor fields: tags
+- `webgis_session_model_status`（low）— missing descriptor fields: tags
+- `webgis_turn_context_receipt`（low）— missing descriptor fields: tags
 
 ### CAPABILITY_NO_PRODUCER（0）
 

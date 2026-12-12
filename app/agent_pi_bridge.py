@@ -367,18 +367,15 @@ def _evict_cache_protect_active(
     # ``_active_turns``. Soft path stops here when still over soft cap.
     if hard_max is None or len(cache) <= hard_max:
         return
-    # Hard secondary cap: FIFO force-evict oldest (dict insertion order).
+    # Hard secondary cap: FIFO force-evict oldest (dict insertion order);
+    # loop condition guarantees non-empty cache → next(iter()) can't raise.
     while len(cache) > hard_max:
-        try:
-            oldest = next(iter(cache))
-        except StopIteration:
-            break
+        oldest = next(iter(cache))
         cache.pop(oldest, None)
         _dispatch_cache_hard_evictions += 1
     logger.warning(
-        "[PiBridge] cache hard-cap eviction applied size=%s soft_max=%s hard_max=%s",
-        len(cache), max_cap, hard_max,
-    )
+        "[PiBridge] cache hard-cap eviction applied size=%s soft_max=%s"
+        " hard_max=%s", len(cache), max_cap, hard_max)
 
 
 def _evict_dispatch_result_cache() -> None:

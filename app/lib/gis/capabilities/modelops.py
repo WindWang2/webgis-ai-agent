@@ -14,6 +14,15 @@ from typing import List
 from app.lib.gis.capability_registry import CapabilityDescriptor
 
 CAPABILITIES: List[CapabilityDescriptor] = [
+# 12-12 P1 WP8：planned 工具面能力（声明见各 register；无算法链 producer → 治理面 legal/metadata 通道）。
+    CapabilityDescriptor(
+        id="modelops_governance", name="GeoAI 模型治理面", category="platform",
+        domain="modelops",
+        description=("modelops_list/inspect/compatibility/estimate/evaluate/compare/provenance/metrics/history/publish/cancel 十一工具声明：模型目录与描述符检视、资源估算、评估与空间泄漏审计、manifest 对比与出处、lineage 指标登记、图层发布与推理取消。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
     CapabilityDescriptor(
         id="model_image_segmentation", name="模型影像分割", category="analysis",
         domain="raster",
