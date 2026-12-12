@@ -884,7 +884,6 @@ def build_yearbook_choropleth(
         "palette": "Blues",
         "palette_colors": colors,
         "method": "quantile",
-        "title": indicator,
         "nodata": {"color": "#e5e7eb", "label": "无数据"},
     } if len(breaks) >= 2 else None
     return {

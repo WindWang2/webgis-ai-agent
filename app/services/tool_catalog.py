@@ -22,7 +22,7 @@ import logging
 import os
 import re
 import time
-from typing import Optional, Protocol
+from typing import Any, Optional, Protocol
 
 from app.tools.registry import ToolRegistry
 
