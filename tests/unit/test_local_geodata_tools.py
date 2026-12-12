@@ -110,6 +110,17 @@ async def test_admin_boundary_by_adcode_exact(registry):
 
 
 @pytest.mark.asyncio
+async def test_admin_boundary_county_alias_uses_district_layer(registry):
+    res = await registry.dispatch(
+        "get_local_admin_boundary",
+        {"name": "锦江区", "level": "county"},
+    )
+    assert res["count"] == 1
+    assert res["features"][0]["properties"]["dt_name"] == "锦江区"
+    assert res["metadata"]["admin_level"] == "district"
+
+
+@pytest.mark.asyncio
 async def test_admin_boundary_validation_errors(registry):
     res = await registry.dispatch(
         "get_local_admin_boundary", {"name": "x", "level": "continent"})
@@ -150,6 +161,21 @@ async def test_admin_children_by_city(registry):
     assert res["count"] == 2
     names = {f["properties"]["dt_name"] for f in res["features"]}
     assert names == {"锦江区", "武侯区"}
+
+
+@pytest.mark.asyncio
+async def test_admin_children_prefecture_cities(registry):
+    res = await registry.dispatch(
+        "get_local_child_districts",
+        {
+            "parent_name": "四川省",
+            "parent_level": "province",
+            "child_level": "city",
+        },
+    )
+    assert res["metadata"]["admin_level"] == "city"
+    names = {f["properties"]["ct_name"] for f in res["features"]}
+    assert names == {"成都市", "绵阳市"}
 
 
 @pytest.mark.asyncio

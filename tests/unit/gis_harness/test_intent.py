@@ -24,6 +24,57 @@ class TestGoldenCaseIntent:
         assert it.confidence >= 0.8
         assert it.matched_rules  # 可审计
 
+    def test_distribution_dot_map_is_not_site_selection(self):
+        """「分布点图」里的「布点」不是选址。"""
+        it = resolve_map_request_intent("用本地高德 POI，绘制成都市医院的分布点图。")
+        assert it.task != "site_selection"
+        placed = resolve_map_request_intent("在成都做医院布点")
+        assert placed.task == "site_selection"
+
+    def test_named_per_capita_indicator_does_not_demand_another_denominator(self):
+        query = "用本地县域统计年鉴，绘制2020年四川省各县人均地区生产总值分级设色图。"
+        from app.lib.gis.pattern_projection import project_patterns
+        from app.services.gis_harness.recipes import get_recipe_registry
+
+        hits = [r.id for r in get_recipe_registry().keyword_hits(query)]
+        assert "rate_aggregation_choropleth" not in hits
+        matched = [
+            m.pattern_id for m in project_patterns(query).matches
+            if any(v.startswith("keyword:人均") for v in m.matched_via)
+        ]
+        assert matched == []
+
+    def test_network_and_yearbook_plans_do_not_fetch_poi(self):
+        from app.services.gis_harness.planner import _capabilities_for_subject
+
+        rivers = resolve_map_request_intent("用本地 OSM 水系，按成都市的范围画出河流线。")
+        gdp = resolve_map_request_intent(
+            "用本地县域统计年鉴，绘制2020年四川省各县人均地区生产总值分级设色图。"
+        )
+        caps = ["poi_query", "admin_boundary_query", "point_profile", "kde_density"]
+        assert "poi_query" not in _capabilities_for_subject(rivers, caps)
+        planned = _capabilities_for_subject(gdp, caps)
+        assert "poi_query" not in planned
+        assert "kde_density" not in planned
+
+    def test_yearbook_per_capita_gdp_is_choropleth_not_equity(self):
+        """年鉴指标「人均地区生产总值」已是人均口径，不能再当成缺分母的公平性评价。"""
+        query = "用本地县域统计年鉴，绘制2020年四川省各县人均地区生产总值分级统计图"
+        it = resolve_map_request_intent(query)
+        assert it.task == "administrative_statistic"
+        from app.services.gis_harness.requirement_ir.normalize import (
+            normalize_normalization,
+        )
+        assert normalize_normalization(query) == "none"
+
+    def test_per_capita_beds_still_equity(self):
+        it = resolve_map_request_intent("各区人均床位是否均衡")
+        assert it.task == "spatial_equity"
+        from app.services.gis_harness.requirement_ir.normalize import (
+            normalize_normalization,
+        )
+        assert normalize_normalization("按人均统计各区学校数量") == "per_capita"
+
     def test_case_d_administrative_statistic(self):
         """Case D『成都各区小学数量』→ 行政聚合统计，而非热力。"""
         it = resolve_map_request_intent("成都各区小学数量")
