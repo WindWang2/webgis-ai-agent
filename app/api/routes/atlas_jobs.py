@@ -15,13 +15,13 @@ import asyncio
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_current_user_optional, get_owner_token
+from app.core.auth import actor_ids, get_current_user, get_current_user_optional, get_owner_token
 from app.core.database import get_async_db, get_db
 from app.core.scopes import exempt_from_declared_write_scopes
 from app.lib.cartography.mapspec_schema import MapSpecSchemaError
@@ -829,12 +829,16 @@ async def get_atlas_export_job(
 
 
 class AtlasTemplateCreateRequest(BaseModel):
-    """保存模板：policy 投影（词表同提交请求块 + 提交级预设）+ 参数 schema。"""
+    """保存模板：policy 投影（词表同提交请求块 + 提交级预设）+ 参数 schema。
+
+    v5：``project_id`` 可选（ADR-0338 WP2）——项目域模板（共享前提），
+    缺省 NULL = legacy 个人模板。"""
 
     name: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=2000)
     policy: Dict[str, Any] = Field(default_factory=dict)
     param_schema: Optional[Dict[str, Any]] = None
+    project_id: Optional[str] = Field(default=None, max_length=255)
 
 
 class AtlasTemplateView(BaseModel):
@@ -846,6 +850,45 @@ class AtlasTemplateView(BaseModel):
     created_by: Optional[str] = None
     created_at: str = ""
     updated_at: str = ""
+    # ── v5（ADR-0338 WP1/WP2）additive 版本化与共享投影 ──────────────
+    lineage_id: Optional[str] = None
+    version: Optional[int] = None
+    is_latest: Optional[bool] = None
+    change_note: str = ""
+    visibility: str = "private"
+    status: str = "draft"
+    project_id: Optional[str] = None
+
+
+class AtlasTemplateVersionsResponse(BaseModel):
+    """版本族列表（version 升序；只读历史版与最新版同投影）。"""
+
+    success: bool = True
+    lineage_id: str = ""
+    versions: List[AtlasTemplateView] = Field(default_factory=list)
+
+
+class AtlasTemplatePublishRequest(BaseModel):
+    """发布模板：可见域（project/org；private 不进市场 → 422）。"""
+
+    visibility: str = Field(min_length=1, max_length=16)
+    project_id: Optional[str] = Field(default=None, max_length=255)
+
+
+class AtlasTemplateSubscribeRequest(BaseModel):
+    """订阅（跨项目实例化）：目标项目 + 可选版本（缺省最新发布版）。"""
+
+    target_project_id: str = Field(min_length=1, max_length=255)
+    version: Optional[int] = None
+    name: Optional[str] = Field(default=None, max_length=160)
+
+
+class AtlasTemplateMarketListResponse(BaseModel):
+    """市场列表（published；project 域 + org 域并集，每族最新版）。"""
+
+    success: bool = True
+    project_id: str = ""
+    templates: List[AtlasTemplateView] = Field(default_factory=list)
 
 
 class AtlasTemplateMutationResponse(BaseModel):
@@ -859,10 +902,14 @@ class AtlasTemplateListResponse(BaseModel):
 
 
 class AtlasTemplateApplyRequest(BaseModel):
-    """从模板产出计划草稿（不建 job）：参数校验 → 标记替换 → dry-run。"""
+    """从模板产出计划草稿（不建 job）：参数校验 → 标记替换 → dry-run。
+
+    v5：``template_version`` 可选（ADR-0338 WP1）——族内指定版本实例化，
+    缺省 = 最新版。"""
 
     session_id: str = Field(min_length=1, max_length=255)
     param_values: Dict[str, Any] = Field(default_factory=dict)
+    template_version: Optional[int] = None
 
 
 class AtlasTemplateApplyResponse(BaseModel):
@@ -883,6 +930,15 @@ def _template_view(row) -> AtlasTemplateView:
         created_by=row.created_by,
         created_at=str(row.created_at or ""),
         updated_at=str(row.updated_at or ""),
+        # v5 additive（ADR-0338）：旧行 / create_all 缺列时诚实缺省。
+        lineage_id=str(row.lineage_id) if getattr(row, "lineage_id", None) else None,
+        version=int(row.version) if getattr(row, "version", None) is not None else None,
+        is_latest=(
+            bool(row.is_latest) if getattr(row, "is_latest", None) is not None else None),
+        change_note=str(getattr(row, "change_note", None) or ""),
+        visibility=str(getattr(row, "visibility", None) or "private"),
+        status=str(getattr(row, "status", None) or "draft"),
+        project_id=getattr(row, "project_id", None) or None,
     )
 
 
@@ -899,10 +955,12 @@ def _template_owner(
 def create_atlas_template(
     body: AtlasTemplateCreateRequest,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user_optional),
+    # 守卫回归修复（12-12 P1 WP1）：模板落库是 mutating 面，与 apply 同纪律
+    # 要求已认证用户（归属谓词仍按 #2406 的 user_id/owner_token OR 链）。
+    user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> AtlasTemplateMutationResponse:
-    """保存图集模板（保存期校验 typed 422；归属需要认证用户或 owner_token）。
+    """保存图集模板（保存期校验 typed 422；创建者归属 = 调用者）。
 
     同步端点（workflow_schedules.py 同款：FastAPI 线程池承载 Session）。
     """
@@ -912,13 +970,25 @@ def create_atlas_template(
     )
 
     user_id, token = _template_owner(user, owner_token)
-    if user_id is None and token is None:
-        # review P3：与 apply 同语义——匿名无任何归属证明 → 401（服务层
-        # 的 owner_required 词表保留给内部守卫面）。
+    if user_id is None:
+        # review P3：与 apply 同语义——get_current_user 已在依赖层拒绝匿名；
+        # 此分支是 bypass/兜底面的 fail-closed 双保险（正常流不可达）。
         raise HTTPException(
             status_code=401,
             detail={"code": "atlas_owner_required",
                     "message": "模板保存需要认证用户或 owner_token"})
+    project_org_id = None
+    if body.project_id:
+        # v5：项目域模板——需要该项目写权限（域守卫，404 不泄露存在性）。
+        from app.services.project_service import ProjectService
+
+        proj_user_id, proj_org_id = actor_ids(user)
+        project = ProjectService.get_project_for_write(
+            db, body.project_id, proj_user_id, proj_org_id)
+        if project is None:
+            raise HTTPException(
+                status_code=404, detail=f"Project {body.project_id} not found")
+        project_org_id = getattr(project, "org_id", None)
     try:
         row = save_template(
             db,
@@ -928,6 +998,8 @@ def create_atlas_template(
             param_schema=body.param_schema,
             user_id=user_id,
             owner_token=token,
+            project_id=body.project_id,
+            org_id=project_org_id,
         )
     except AtlasTemplateError as ex:
         raise HTTPException(
@@ -948,6 +1020,53 @@ def list_atlas_templates(
     user_id, token = _template_owner(user, owner_token)
     rows = list_templates(db, user_id=user_id, owner_token=token)
     return AtlasTemplateListResponse(templates=[_template_view(r) for r in rows])
+
+
+@templates_router.get("/marketplace", response_model=AtlasTemplateMarketListResponse)
+def list_atlas_marketplace(
+    project_id: str = Query(..., min_length=1, max_length=255),
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user_optional),
+) -> AtlasTemplateMarketListResponse:
+    """模板市场（ADR-0338 WP2）：订阅方项目视角的 published 模板列表。
+
+    两域并集：``visibility=project``（同项目）+ ``visibility=org``
+    （同 org）；每族只陈列最新版（版本选择走
+    ``GET /atlas/templates/{id}/versions``）。订阅项目读权限守卫
+    （404 不泄露存在性）。声明在 ``/{template_id}`` 之前（静态段优先）。"""
+    from app.services.atlas_batch.template_market import (
+        AtlasTemplateError,
+        marketplace_list,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        rows = marketplace_list(db, project_id=project_id, user_id=user_id, org_id=org_id)
+    except AtlasTemplateError as ex:
+        raise HTTPException(
+            status_code=404, detail=f"Project {project_id} not found") from ex
+    return AtlasTemplateMarketListResponse(
+        project_id=project_id, templates=[_template_view(r) for r in rows])
+
+
+@templates_router.get("/{template_id}/versions", response_model=AtlasTemplateVersionsResponse)
+def list_atlas_template_versions(
+    template_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasTemplateVersionsResponse:
+    """版本族列表（ADR-0338 WP1；version 升序；归属守卫下全族可见）。"""
+    from app.services.atlas_batch.template_market import lineage_versions
+
+    user_id, token = _template_owner(user, owner_token)
+    rows = lineage_versions(
+        db, template_id, user_id=user_id, owner_token=token)
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"Template {template_id} not found")
+    lineage_id = str(rows[0].lineage_id or rows[0].id)
+    return AtlasTemplateVersionsResponse(
+        lineage_id=lineage_id, versions=[_template_view(r) for r in rows])
 
 
 @templates_router.get("/{template_id}", response_model=AtlasTemplateMutationResponse)
@@ -971,19 +1090,179 @@ def get_atlas_template(
 def delete_atlas_template(
     template_id: str,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user_optional),
+    # 守卫回归修复（12-12 P1 WP1）：删除是 mutating 面，要求已认证用户；
+    # 非属主仍走 owner-scoped 404（存在性不泄漏）。
+    user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> AtlasTemplateMutationResponse:
-    """删除模板（非属主 404）。"""
-    from app.services.atlas_batch.atlas_templates import delete_template, get_template
+    """删除模板（非属主 404；v5 只读历史版本 409 不删证据；多版本族
+    的最新版 = 族管理柄，删除即整族原子移除——ADR-0338 review P2-5）。"""
+    from app.services.atlas_batch.atlas_templates import (
+        AtlasTemplateError,
+        delete_template,
+        get_template,
+    )
 
     user_id, token = _template_owner(user, owner_token)
     row = get_template(db, template_id, user_id=user_id, owner_token=token)
     if row is None:
         raise HTTPException(status_code=404, detail=f"Template {template_id} not found")
     view = _template_view(row)
-    delete_template(db, row)
+    try:
+        delete_template(db, row)
+    except AtlasTemplateError as ex:
+        # v5：非 is_latest 历史版本只读（atlas_template_version_read_only）。
+        raise HTTPException(
+            status_code=409, detail={"code": ex.code, "message": ex.detail})
     return AtlasTemplateMutationResponse(template=view)
+
+
+# ── v5（ADR-0338 WP1/WP2）：版本化 / 发布 / 弃用 / 订阅 ─────────────────
+
+
+class AtlasTemplateVersionRequest(BaseModel):
+    """新版本：policy 投影（词表同 create）+ 继承性元数据覆盖。"""
+
+    policy: Dict[str, Any] = Field(default_factory=dict)
+    name: Optional[str] = Field(default=None, max_length=160)
+    description: Optional[str] = Field(default=None, max_length=2000)
+    param_schema: Optional[Dict[str, Any]] = None
+    change_note: str = Field(default="", max_length=2000)
+
+
+@templates_router.post("/{template_id}/versions", response_model=AtlasTemplateMutationResponse, status_code=201)
+def create_atlas_template_version(
+    template_id: str,
+    body: AtlasTemplateVersionRequest,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasTemplateMutationResponse:
+    """追加版本（ADR-0338 WP1）：族内 version=max+1 新行，旧版只读保留。
+
+    归属：owner OR 链或项目写权限；非属主 404。族上界 64 版
+    （``atlas_template_version_limit`` 422）。"""
+    from app.services.atlas_batch.template_market import (
+        AtlasTemplateError,
+        create_template_version,
+    )
+
+    user_id, token = _template_owner(user, owner_token)
+    _, org_id = actor_ids(user)
+    try:
+        row = create_template_version(
+            db,
+            base_template_id=template_id,
+            policy=body.policy,
+            name=body.name,
+            description=body.description,
+            param_schema=body.param_schema,
+            change_note=body.change_note,
+            user_id=user_id,
+            owner_token=token,
+            org_id=org_id if isinstance(org_id, int) else None,
+        )
+    except AtlasTemplateError as ex:
+        status = 404 if ex.code == "atlas_template_not_found" else 422
+        raise HTTPException(
+            status_code=status, detail={"code": ex.code, "message": ex.detail})
+    return AtlasTemplateMutationResponse(template=_template_view(row))
+
+
+@templates_router.post("/{template_id}/publish", response_model=AtlasTemplateMutationResponse)
+def publish_atlas_template(
+    template_id: str,
+    body: AtlasTemplatePublishRequest,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> AtlasTemplateMutationResponse:
+    """发布模板（ADR-0338 WP2）：draft→published，可见域 project/org。
+
+    private 发布 typed 422（``atlas_template_visibility_invalid``）；
+    域缺失 422（``atlas_template_scope_missing``）；deprecated 末态
+    不可复活（``atlas_template_status_invalid``）。"""
+    from app.services.atlas_batch.template_market import (
+        AtlasTemplateError,
+        publish_template,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = publish_template(
+            db, template_id,
+            visibility=body.visibility,
+            user_id=user_id,
+            org_id=org_id if isinstance(org_id, int) else None,
+            project_id=body.project_id,
+        )
+    except AtlasTemplateError as ex:
+        status = 404 if ex.code == "atlas_template_not_found" else 422
+        raise HTTPException(
+            status_code=status, detail={"code": ex.code, "message": ex.detail})
+    return AtlasTemplateMutationResponse(template=_template_view(row))
+
+
+@templates_router.post("/{template_id}/deprecate", response_model=AtlasTemplateListResponse)
+def deprecate_atlas_template(
+    template_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> AtlasTemplateListResponse:
+    """弃用模板（ADR-0338 WP2）：published→deprecated（整族生效）。"""
+    from app.services.atlas_batch.template_market import (
+        AtlasTemplateError,
+        deprecate_template,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        rows = deprecate_template(
+            db, template_id,
+            user_id=user_id,
+            org_id=org_id if isinstance(org_id, int) else None,
+        )
+    except AtlasTemplateError as ex:
+        status = 404 if ex.code == "atlas_template_not_found" else 422
+        raise HTTPException(
+            status_code=status, detail={"code": ex.code, "message": ex.detail})
+    return AtlasTemplateListResponse(templates=[_template_view(r) for r in rows])
+
+
+@templates_router.post("/{template_id}/subscribe", response_model=AtlasTemplateMutationResponse, status_code=201)
+def subscribe_atlas_template(
+    template_id: str,
+    body: AtlasTemplateSubscribeRequest,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> AtlasTemplateMutationResponse:
+    """订阅市场模板（ADR-0338 WP2/D-8）：复制为订阅项目私有新族 v1。
+
+    源必须 published 且对订阅方可见（project/org 域判定同市场列表）；
+    不可见/未发布一律 404（不泄露存在性）；版本未发布 404
+    （``atlas_template_version_not_found``）。"""
+    from app.services.atlas_batch.template_market import (
+        AtlasTemplateError,
+        subscribe_template,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = subscribe_template(
+            db,
+            template_id=template_id,
+            target_project_id=body.target_project_id,
+            version=body.version,
+            name=body.name,
+            user_id=user_id,
+            org_id=org_id if isinstance(org_id, int) else None,
+        )
+    except AtlasTemplateError as ex:
+        status = 404 if ex.code in (
+            "atlas_template_not_found", "atlas_template_version_not_found",
+            "atlas_market_project_forbidden") else 422
+        raise HTTPException(
+            status_code=status, detail={"code": ex.code, "message": ex.detail})
+    return AtlasTemplateMutationResponse(template=_template_view(row))
 
 
 @templates_router.post("/{template_id}/apply", response_model=AtlasTemplateApplyResponse)
@@ -999,6 +1278,8 @@ async def apply_atlas_template(
     与提交面同纪律：会话归属校验 → committed spec 存在性 → dry-run
     （typed 400 同词表）；模板归属 404；参数字段级错误 422
     （``atlas_template_params_invalid`` + ``fields``）。
+    v5（ADR-0338 WP1）：``template_version`` 指定族内版本（缺省最新；
+    版本不存在 404 ``atlas_template_version_not_found``）。
     """
     from app.models.atlas_template import AtlasTemplate
     from app.services.atlas_batch.atlas_templates import (
@@ -1014,7 +1295,8 @@ async def apply_atlas_template(
             status_code=401,
             detail={"code": "atlas_owner_required",
                     "message": "模板应用需要已认证用户（数据访问走会话归属通道）"})
-    row = (
+    # 归属判定恒以「族内任一可及行」为准（AsyncSession 面复用同一谓词）。
+    base = (
         (await db.execute(
             select(AtlasTemplate).where(
                 AtlasTemplate.id == template_id,
@@ -1022,6 +1304,31 @@ async def apply_atlas_template(
             )
         )).scalars().one_or_none()
     )
+    if base is None:
+        raise HTTPException(status_code=404, detail=f"Template {template_id} not found")
+    if body.template_version is None:
+        row = base
+    else:
+        if not isinstance(body.template_version, int) or body.template_version < 1:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "atlas_template_version_invalid",
+                        "message": f"template_version 非法: {body.template_version!r}"})
+        lineage_id = base.lineage_id or base.id
+        row = (
+            (await db.execute(
+                select(AtlasTemplate).where(
+                    AtlasTemplate.lineage_id == lineage_id,
+                    AtlasTemplate.version == body.template_version,
+                )
+            )).scalars().one_or_none()
+        )
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "atlas_template_version_not_found",
+                        "message": f"版本 {body.template_version} 不在族 "
+                                   f"{lineage_id} 中"})
     if row is None:
         raise HTTPException(status_code=404, detail=f"Template {template_id} not found")
 
@@ -1303,3 +1610,295 @@ async def export_atlas_qa_report(
         preflight_ok=preflight_dump.get("ok") if preflight_dump else None,
         lineage_recorded=lineage_recorded,
     )
+
+
+# ── v5（ADR-0338 WP3）：审批状态机（draft→review→approved→published）────
+
+
+class AtlasApprovalView(BaseModel):
+    """审批态投影（含审计时间线）。"""
+
+    job_id: str
+    approval_status: str = "draft"
+    submitted_by: Optional[str] = None
+    submitted_at: str = ""
+    reviewed_by: Optional[str] = None
+    reviewed_at: str = ""
+    published_by: Optional[str] = None
+    published_at: str = ""
+    rejected_by: Optional[str] = None
+    rejected_at: str = ""
+    reject_reason: str = ""
+    events: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class AtlasApprovalResponse(BaseModel):
+    success: bool = True
+    approval: AtlasApprovalView
+
+
+def _approval_view(row, events) -> AtlasApprovalView:
+    return AtlasApprovalView(
+        job_id=str(row.job_id),
+        approval_status=str(row.approval_status or "draft"),
+        submitted_by=row.submitted_by,
+        submitted_at=str(row.submitted_at or ""),
+        reviewed_by=row.reviewed_by,
+        reviewed_at=str(row.reviewed_at or ""),
+        published_by=row.published_by,
+        published_at=str(row.published_at or ""),
+        rejected_by=row.rejected_by,
+        rejected_at=str(row.rejected_at or ""),
+        reject_reason=str(row.reject_reason or ""),
+        events=[
+            {
+                "action": str(e.action),
+                "actor": e.actor,
+                "from_status": e.from_status,
+                "to_status": e.to_status,
+                "detail": str(e.detail or ""),
+                "created_at": str(e.created_at or ""),
+            }
+            for e in events
+        ],
+    )
+
+
+async def _approval_target(
+    db: AsyncSession,
+    sdb: Session,
+    job_id: str,
+    user: Optional[dict],
+    owner_token: Optional[str],
+) -> tuple[Any, Any]:
+    """job 归属解析（get_for_owner 同源；非属主 404 不泄露存在性）。
+
+    双会话（ADR-0338 review D-2）：job 归属走 async 会话（get_for_owner
+    同源），审批行读写走 sync 会话（approvals 服务为 sync Session 面）。
+
+    返回 (record, approval_row_or_None)。"""
+    user = user or {}
+    owner_id = user.get("user_id") if user.get("user_id") not in (None, "anonymous") else None
+    try:
+        record = await DurableJobStore.get_for_owner(
+            db, job_id, owner_id=owner_id, owner_token=owner_token)
+    except JobNotFound:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+    from app.services.atlas_batch.approvals import get_approval
+
+    approval = get_approval(sdb, int(record.id))
+    return record, approval
+
+
+class AtlasApprovalActionRequest(BaseModel):
+    """审批动作：驳回需 reason；发布可选 detail 备注。"""
+
+    reason: str = Field(default="", max_length=2000)
+    detail: str = Field(default="", max_length=2000)
+
+
+@router.post("/{job_id}/approvals/submit", response_model=AtlasApprovalResponse, status_code=201)
+async def submit_atlas_approval(
+    job_id: str,
+    db: AsyncSession = Depends(get_async_db),
+    sdb: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasApprovalResponse:
+    """提交评审（draft→review；actor = 提交者；事件入账）。"""
+    from app.services.atlas_batch.approvals import (
+        AtlasApprovalError,
+        list_events,
+        submit_for_review,
+    )
+
+    record, approval = await _approval_target(db, sdb, job_id, user, owner_token)
+    actor = (user or {}).get("user_id") or ""
+    try:
+        approval = submit_for_review(
+            sdb, job_id=int(record.id), actor=str(actor),
+            project_id=getattr(record, "project_id", None),
+            session_id=getattr(record, "session_id", None),
+            owner_token=getattr(record, "owner_token", None),
+            detail="",
+        )
+    except AtlasApprovalError as ex:
+        status = 409 if ex.code == "atlas_approval_invalid_transition" else 422
+        raise HTTPException(
+            status_code=status, detail={"code": ex.code, "message": ex.detail})
+    return AtlasApprovalResponse(
+        approval=_approval_view(approval, list_events(sdb, approval.id)))
+
+
+@router.post("/{job_id}/approvals/approve", response_model=AtlasApprovalResponse)
+async def approve_atlas_job(
+    job_id: str,
+    db: AsyncSession = Depends(get_async_db),
+    sdb: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasApprovalResponse:
+    """批准（review→approved；评审面 = 认证用户；事件入账）。"""
+    from app.services.atlas_batch.approvals import (
+        AtlasApprovalError,
+        approve as do_approve,
+        list_events,
+    )
+
+    record, _ = await _approval_target(db, sdb, job_id, user, owner_token)
+    actor = (user or {}).get("user_id") or ""
+    try:
+        approval = do_approve(sdb, job_id=int(record.id), actor=str(actor))
+    except AtlasApprovalError as ex:
+        status = 404 if ex.code == "atlas_approval_not_found" else (
+            409 if ex.code == "atlas_approval_invalid_transition" else 422)
+        raise HTTPException(
+            status_code=status, detail={"code": ex.code, "message": ex.detail})
+    return AtlasApprovalResponse(
+        approval=_approval_view(approval, list_events(sdb, approval.id)))
+
+
+@router.post("/{job_id}/approvals/reject", response_model=AtlasApprovalResponse)
+async def reject_atlas_job(
+    job_id: str,
+    body: AtlasApprovalActionRequest,
+    db: AsyncSession = Depends(get_async_db),
+    sdb: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasApprovalResponse:
+    """驳回（review→draft；reason 入事件账与审批行）。"""
+    from app.services.atlas_batch.approvals import (
+        AtlasApprovalError,
+        list_events,
+        reject as do_reject,
+    )
+
+    record, _ = await _approval_target(db, sdb, job_id, user, owner_token)
+    actor = (user or {}).get("user_id") or ""
+    try:
+        approval = do_reject(sdb, job_id=int(record.id), actor=str(actor),
+                             reason=body.reason)
+    except AtlasApprovalError as ex:
+        status = 404 if ex.code == "atlas_approval_not_found" else (
+            409 if ex.code == "atlas_approval_invalid_transition" else 422)
+        raise HTTPException(
+            status_code=status, detail={"code": ex.code, "message": ex.detail})
+    return AtlasApprovalResponse(
+        approval=_approval_view(approval, list_events(sdb, approval.id)))
+
+
+@router.post("/{job_id}/approvals/publish", response_model=AtlasApprovalResponse)
+async def publish_atlas_job(
+    job_id: str,
+    body: AtlasApprovalActionRequest,
+    db: AsyncSession = Depends(get_async_db),
+    sdb: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasApprovalResponse:
+    """发布（approved→published；**门禁** = QA 1–8 全过；证据入事件账）。
+
+    门禁失败 422 ``atlas_approval_publish_gate_failed``（列缺席门）；
+    非法转移 409。"""
+    from app.services.atlas_batch.approvals import (
+        AtlasApprovalError,
+        list_events,
+        publish as do_publish,
+    )
+
+    record, _ = await _approval_target(db, sdb, job_id, user, owner_token)
+    actor = (user or {}).get("user_id") or ""
+    try:
+        approval = do_publish(
+            sdb, job_id=int(record.id), actor=str(actor),
+            result_summary=record.result_summary, detail=body.detail)
+    except AtlasApprovalError as ex:
+        status = 404 if ex.code == "atlas_approval_not_found" else (
+            409 if ex.code == "atlas_approval_invalid_transition" else 422)
+        raise HTTPException(
+            status_code=status, detail={"code": ex.code, "message": ex.detail})
+    return AtlasApprovalResponse(
+        approval=_approval_view(approval, list_events(sdb, approval.id)))
+
+
+@router.get("/{job_id}/approvals", response_model=AtlasApprovalResponse)
+async def get_atlas_approval(
+    job_id: str,
+    db: AsyncSession = Depends(get_async_db),
+    sdb: Session = Depends(get_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasApprovalResponse:
+    """审批态时间线（无审批行 = draft 空时间线诚实投影）。
+
+    读面纯投影零写入（ADR-0338 review P2-3）：无审批行直接投影 draft
+    空时间线，不惰性建行——建行只发生在首个写动作（submit）。"""
+    from app.services.atlas_batch.approvals import list_events
+
+    record, approval = await _approval_target(db, sdb, job_id, user, owner_token)
+    if approval is None:
+        return AtlasApprovalResponse(
+            approval=AtlasApprovalView(
+                job_id=str(record.id), approval_status="draft", events=[]))
+    return AtlasApprovalResponse(
+        approval=_approval_view(approval, list_events(sdb, approval.id)))
+
+
+# ── v5（ADR-0338 WP4）：QA 报告对比 ─────────────────────────────────────
+
+
+class AtlasQaReportDiffResponse(BaseModel):
+    """两版 QA 报告差异（门结果 / 预检 / 图幅集合三维）。"""
+
+    success: bool = True
+    diff: Dict[str, Any] = Field(default_factory=dict)
+
+
+@router.get("/{job_id}/qa-report-diff", response_model=AtlasQaReportDiffResponse)
+async def diff_atlas_qa_reports(
+    job_id: str,
+    peer_job_id: str,
+    db: AsyncSession = Depends(get_async_db),
+    user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasQaReportDiffResponse:
+    """两版图集 QA 报告 diff（ADR-0338 WP4，纯函数投影）。
+
+    双侧属主 404；自比 422；任一侧无 QA 落账 409（与 plan-diff 同纪律）。
+    """
+    if peer_job_id == job_id:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "atlas_qa_diff_same_job",
+                    "message": "peer_job_id 不能与 job_id 相同（自比无差异语义）"})
+    user = user or {}
+    owner_id = user.get("user_id") if user.get("user_id") not in (None, "anonymous") else None
+    try:
+        record_a = await DurableJobStore.get_for_owner(
+            db, job_id, owner_id=owner_id, owner_token=owner_token)
+        record_b = await DurableJobStore.get_for_owner(
+            db, peer_job_id, owner_id=owner_id, owner_token=owner_token)
+    except JobNotFound:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+    from app.services.atlas_batch.qa_report import build_qa_report
+
+    def _report(record) -> Dict[str, Any]:
+        summary = record.result_summary if isinstance(record.result_summary, dict) else {}
+        if not isinstance(summary.get("qa"), dict):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "ATLAS_JOB_NOT_COMPLETED",
+                        "message": f"Job {record.id} 尚无 QA 结果（仅已完成图册可对比）"})
+        return build_qa_report(
+            job_id=int(record.id),
+            parameters=record.parameters,
+            summary=summary,
+            preflight=None,
+            preflight_unavailable_reason="qa-report-diff 不重跑预检（用落账门证据）",
+        )
+
+    from app.services.atlas_batch.qa_report_diff import qa_report_diff
+
+    diff = qa_report_diff(_report(record_a), _report(record_b))
+    return AtlasQaReportDiffResponse(diff=diff.model_dump())

@@ -45,7 +45,12 @@ def tpl_env(tmp_path, monkeypatch):
     from sqlalchemy.orm import sessionmaker
 
     from app.api.routes import atlas_jobs as atlas_routes
-    from app.core.auth import get_current_user_optional, get_owner_token
+    # D-1 守卫收敛（#2411 同 hunk）后 create/delete 面要求必选认证变体。
+    from app.core.auth import (
+        get_current_user,
+        get_current_user_optional,
+        get_owner_token,
+    )
     from app.core.database import get_async_db, get_db
     from app.models.db_model import Base, Conversation
 
@@ -100,6 +105,7 @@ def tpl_env(tmp_path, monkeypatch):
         return {"user_id": holder["user_id"]}
 
     app.dependency_overrides[get_current_user_optional] = current_user
+    app.dependency_overrides[get_current_user] = current_user
     app.dependency_overrides[get_owner_token] = lambda: None
     app.dependency_overrides[get_async_db] = override_async_db
     app.dependency_overrides[get_db] = override_sync_db

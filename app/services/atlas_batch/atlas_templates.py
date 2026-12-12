@@ -218,9 +218,15 @@ def save_template(
     param_schema: Optional[Dict[str, Any]] = None,
     user_id: Optional[str] = None,
     owner_token: Optional[str] = None,
+    project_id: Optional[str] = None,
+    org_id: Optional[int] = None,
 ) -> AtlasTemplate:
     """保存模板（保存期校验：policy 词表 + 标记 ⊆ schema + schema 可选参数
-    与词表自洽）。归属列由调用方传入（user_id / owner_token 至少其一）。"""
+    与词表自洽）。归属列由调用方传入（user_id / owner_token 至少其一）。
+
+    v5（ADR-0338）：新行即版本族首版（``lineage_id=id``、``version=1``、
+    ``is_latest=True``）；``project_id``/``org_id`` 为可选项目域（共享面
+    前提，缺省 NULL = legacy 个人模板）。"""
     if not user_id and not owner_token:
         raise AtlasTemplateError(
             "atlas_template_owner_required", "模板归属需要认证用户或 owner_token")
@@ -240,10 +246,18 @@ def save_template(
         param_schema=param_schema,
         created_by=user_id or None,
         owner_token=owner_token or None,
+        project_id=project_id or None,
+        org_id=org_id,
         created_at=_utcnow(),
         updated_at=_utcnow(),
     )
     db.add(row)
+    db.flush()
+    # 版本族首版标识（lineage_id = 自身 id；DB 落定后再回填）。
+    if not row.lineage_id:
+        row.lineage_id = row.id
+    row.version = 1
+    row.is_latest = True
     db.commit()
     db.refresh(row)
     return row
@@ -282,7 +296,26 @@ def get_template(
 
 
 def delete_template(db: Session, row: AtlasTemplate) -> None:
-    db.delete(row)
+    """删除模板（v5 家族语义，ADR-0338 review P2-5）。
+
+    - 非 ``is_latest`` 历史版本：只读证据，typed 409 拒绝（词表与
+      template_market.guard_read_only_version 同码；内联判定避免环导入）；
+    - 多版本族的最新版 = 族管理柄：**整族原子删除**（一次 commit）。
+      单纯拒删最新版（409）会让族不可清退——历史版本只读 + 最新版
+      拒删 = 族悬空且永远无法删除；整族删除同时消除悬空与死锁。"""
+    if row.is_latest is False:
+        raise AtlasTemplateError(
+            "atlas_template_version_read_only",
+            f"v{row.version} 为只读历史版本（仅族内最新版可删除）")
+    lineage_id = row.lineage_id or row.id
+    family = list(
+        db.execute(
+            select(AtlasTemplate).where(
+                AtlasTemplate.lineage_id == lineage_id)
+        ).scalars().all()
+    )
+    for member in family:
+        db.delete(member)
     db.commit()
 
 
