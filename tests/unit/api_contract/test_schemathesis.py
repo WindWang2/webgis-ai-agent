@@ -42,7 +42,17 @@ ALLOWED_PATHS = (
 #: status_code_conformance 约束（不允许未声明状态码）。
 NO_5XX_CHECK_EXCLUDED = ("/api/v1/auth/register",)
 
-schema = schemathesis.openapi.from_asgi("/openapi.json", app=fastapi_app).include(
+# OpenAPI 生成预热 + transport 超时放大（12-12 contract lane 红）：
+# schemathesis 4.x 的 ASGI transport 硬编码 10s 读超时，而 /openapi.json
+# 的生成已随 API 面（863 paths / 996 schemas）涨到秒级——3.12 runner 上
+# 冷生成越过 10s 线，LoaderError 在模块收集期直接炸掉整个文件（run
+# 48934269141 / 48978349469 双证，端点本身零失败）。FastAPI 首次
+# app.openapi() 后缓存 openapi_schema，此处收集期预热一次，之后
+# from_asgi 的 GET 命中缓存毫秒级返回；timeout=60 同时兜住缓存未命中
+# 的极端波动（kwargs 透传到 ASGI adapter，覆盖 DEFAULT_RESPONSE_TIMEOUT）。
+fastapi_app.openapi()
+
+schema = schemathesis.openapi.from_asgi("/openapi.json", app=fastapi_app, timeout=60).include(
     path=list(ALLOWED_PATHS),
     method=["post", "get"],
 )
