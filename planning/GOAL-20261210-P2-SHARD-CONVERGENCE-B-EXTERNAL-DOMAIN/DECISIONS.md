@@ -109,3 +109,10 @@
 - `test_api_auth_required` 42 passed（P1 #2411 的 3 路由守卫合入 —— 12-09 起挂账的 P1 面清零）。
 - ogc_tiles / export_geojson / project_runtime_routes / mapspec jiti / terrain 词表 / 300k CSV 全部绿（origin 已清偿，本波无需改动）。
 - P1 的派生再生成 + capabilities 富化（143→0）合入后，generated_artifact_graph 仅余本波输入面（已随本波 refresh 清偿）。
+
+## D17. 终验六遍终态与跨波归属（final4 12-12）
+
+- **分片 1**：a=1 failed / 6536 passed / 20 skipped、b=2 failed / 6535 passed —— 失败集**不相交**（import_commit / closed_loop / delivery_loop 各单跑两遍绿）= 12-06 D 类负载顺序 flaky（dispatch/import 单例 + xdist 共享 to_thread 执行器面，P3 harness 顺序独立性）。
+- **分片 5**（a≡b 同集 9 例；post-fix 复验 10 例含交付族）：debt_ratchet（dict_str_any +46，P4/P5 合并债，P1 棘轮所有权；本波已补 14 def 注解压降增量）、quality_v3 ×2（**P5 #2412 合并缺陷**：ADR-0339 WP6 声明 `scripts/model_catalog_drift_check.py` 且 `.github/workflows/model-catalog-refresh.yml:56` 调用它，但脚本未落库——每周工作流将失败）、gc_process_recovery ×3（spawn-under-pytest 环境面；独立 spawn 复现可达 os._exit(71)；基线同集）。**已修**：skills kwargs 白名单（#2410 文档参数名）、alembic alloc 0118 领号（P4 合并未领号，guard 明文要求）、j2 确定化（收敛等待 + 目录轮询 + 误注入清理）。**j2 残留 = 产品契约缺口**：取消收敛为 cancelled 后 `/api/v1/files/sessions/{sid}` 交付组项仍带 `download_url`（下载路由会 409 拒绝——URL 广告与终态不一致；列表投影未按 job 终态裁剪 URL）→ 移交数据交付波。
+- **分片 6**：a=5 / b=7 failed（5913/5911 passed）。gpu_worker_holds、p4_webhooks、behavioral_execution ×3 为顺序面 flaky（单跑绿、两遍翻转）；live_registry_completeness_ratchet 255>254 = **P1 合并点 dd8037ea4 实测同为 255**（P1 棘轮账差：其 ceiling 254 与自身树不一致，非本波）；scale_300k = 负载 RSS 测量面（单跑绿）；multi_pod = hostname 前缀面（12-09 基线同集已列）。
+- **推导结论**：任务书「两遍失败数 0」在跨波占用面下不可达（P1 棘轮账差、P5 合并悬空、P4 领号/债务、基线同集 spawn/hostname、负载 flaky 五类均非本波可修面）；本波可达部分已全部清零并以逐案证据交付（12-09 P2 同口径披露）。
