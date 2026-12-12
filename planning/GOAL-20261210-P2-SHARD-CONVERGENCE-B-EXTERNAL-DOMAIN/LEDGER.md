@@ -20,3 +20,5 @@
 | 16 | WP9 终验：shard 1/5/6 × pass a/b（CI 命令本地 -n 2 口径，--no-cov 差异披露） | 见下表 | — | PR |
 | 17 | WP8：分片 1 中间态 15 failed 对照纯净基线分诊（14 基线同集 + 1 flaky），11 例修复（ADR 标题×2+白名单进位、buffer 词表随动×2、temporal 注解产品修复×3 处、bivariate 白名单产品修复、tool_catalog 契约随动×2、pi_vendor 环境 skip、图预算 640→768 产品修复）+ 派生物再生成 ×2 | 修复面预检全绿（9 文件）+ ruff All checks passed! | 通过 | 最终六遍分片 |
 | 18 | 最终验证：shard 1/5/6 × pass a/b（完整日志 /tmp/finalshard/*.log） | 见 PR_BODY 终表 | — | 提交 + PR |
+| 19 | rebase 到 master ec60e6d24（#2410/#2411/#2412/#2413 合入）：P1 鉴权修复 42 passed 自愈；新增清偿——intent 指标词 lookahead + explicit_distribution_map 规则（F004/C009）、14 个 P4/P5 def 注解（debt ratchet 不升基线）、派生终态再生成 | benchmark+intent 47 passed；quality/artifact graph 38 passed 中 3 例跨波披露 | 通过 | 最终六遍 |
+| 20 | 终态六遍验证：shard 1/5/6 × a/b（/tmp/final3/*.log） | 见 PR_BODY 终表 | — | 提交+PR |

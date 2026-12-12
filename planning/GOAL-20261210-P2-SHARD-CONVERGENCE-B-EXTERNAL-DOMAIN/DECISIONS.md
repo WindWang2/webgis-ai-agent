@@ -89,3 +89,23 @@
 - **generated_artifact_graph ×1**：**P1 占用面披露**（quality manifest 族 8 文件 stale——12-06 红名单 B 类明文「manifest 再生成属 P1 的派生文件波次」；纯净基线即红）。本波零触碰，rebase 后由 P1 再生清偿；本波 product 输入变化面（execution-catalog docs）已随本波再生成。
 - **test_capability_map_covers_plan_capabilities ×1**：负载序 flaky（单跑绿；基线对照亦绿）——pass-b/终验观察。
 - **派生物再生成 ×2**：`python -m app.lib.gis.execution_catalog_docs`（本波 tier/注解/图预算输入变化）+ `python -m app.lib.cartography.export_component_catalog`（12-03 合并漂移的孤儿产物——非 quality manifest 族，非任何占用面；差异为 2 个 hillshade 告警码，additive）。drift/parity 测试 7 passed。
+
+## D15. 分片 5/6 首轮终验（12-10 冻结树）19+ 例分诊与修复
+
+- **runtime_validator ×9**：环境假设（#532 文档契约「heavy 流仅 REQUIRE_BROWSER=1 nightly lane 执行」，实现只在浏览器缺失时 skip；本地 playwright+chromium 在位 → 真跑 → ADS_FORCE_OFFLINE 阻断 MapLibre CDN → mapLoaded False）。**处置**：按文档契约实现门槛（无 REQUIRE_BROWSER → 自 skip；缺失浏览器硬失败语义保留在后）。15 passed + 9 skipped。
+- **jwt_legacy_sunset ×1**：测试过期（#2388 M3/F-07：曾出示 Bearer 但校验失败默认硬 401，不再软降级匿名）。**处置**：双面钉死（默认 401 + 显式 `OPTIONAL_AUTH_REJECT_INVALID_BEARER=False` 时降级）。13 passed。
+- **platform_build_info ×2**：合并漂移派生（Settings 新字段/依赖集合变化 vs `docs/platform-v4/generated/`）。**处置**：按生成器命令再生成（gen_config_schema/gen_app_inventory）。8 passed。
+- **mixed_map PNG ×1**：测试过期（种子值域 100..235 / stretch 0..400 → viridis t≈0.25–0.59 段，R+B 通道补偿和差仅 ~19 —— 原 R+B≥40 阈值对本数据+色带不可能满足，旧测量靠采样白边侥幸；且固定比例点受渲染版面影响）。**处置**：改逐通道分位跨度（对版面鲁棒、度量该渐变段真实跨度 ~159；白底排除 + 中心非白断言保留）。14 passed。
+- **science_contract_v4_ratchet ×1**：产品回归（linked_exploration.preview / temporal_route / temporal_accessibility 三个 heavy 新算法缺 V4 三声明）。**处置**：按实现事实补声明（resource_envelope + cancellation_profile="none" 如实 + tolerance；实现层无取消检查点）。43 passed（含 allowlist 洗白检测）。
+- **geocompute_execution reuse ×1**：测试过期（f1a53effb 匿名域零缓存 —— 无 caller 的复用断言永不成立）。**处置**：带真实 caller 的复用三态（completed/reused/completed）原样钉。1 passed。
+- **benchmark golden F004/C009 ×1**：产品回归（#2409 把 GDP/生产总值等**指标名词**加入 administrative_statistic 触发词，吞掉显式「比例符号地图/分布图」的分布制图请求；C009 矩阵裁决明文「各区+分布图（无统计词）→ 分布族；行政统计需要数量/统计词」与 #780 一致）。**处置**：①指标名词加 negative lookahead（同句 12 字内有 分布图/比例符号/graduated/proportional 则不算行政统计）；②新增 `explicit_distribution_map` 规则（SPEC 29，压过指标名但低于数量/统计动作词）。benchmark+intent 47 passed。
+- **debt_ratchet ×1**：跨波债务（P4 #2413 新增 12 个未注解 def —— atlas_jobs×2/workflow_schedules×2/workflow_templates×8；P5 新增 2 个（tool_catalog._strip_annotation_keys、map_operations.contracts._lift_parameter）；dict_str_any 全局 +46 集中于 P4/P5 面（agent_pi_bridge/atlas_jobs 等，P5 的 chat/pi_* 明令禁改））。**处置**：14 个 def 全部补类型注解（行为中性；**不升基线**——棘轮只减不增）；dict_str_any +46 披露（P4/P5 债、P1 棘轮所有权；精确 locate 证据在 PR body）。
+- **gc_process_recovery ×3**：spawn-under-pytest 环境面（子进程在 pytest 运行下 exitcode 0 而未达 staging 缝；同逻辑独立 spawn 复现可达 os._exit(71)；纯净基线同集红）。**处置**：披露移交 lifecycle 波（本波零触碰产品；测试为真实崩溃安全回归锁，不 skip 掩盖）。
+- **quality_v3 ×2 + lockfile**：P5 #2412 的 ADR-0339 WP6 声明 `scripts/model_catalog_drift_check.py` 与 `model-catalog-refresh.yml` 工作流，但脚本未随 PR 落库（工作流将失败）；lockfile 仅 fastapi 0.167→0.168 索引时间漂移。**处置**：双披露（P5/P1 面，本波零触碰）。
+- **RELEASE_READINESS**：内容态受 P1 lock 门（fastapi 漂移）驱动 → 保持 P1 提交版（手改检测已过）。
+
+## D16. rebase 后 origin 清偿核对（master ec60e6d24）
+
+- `test_api_auth_required` 42 passed（P1 #2411 的 3 路由守卫合入 —— 12-09 起挂账的 P1 面清零）。
+- ogc_tiles / export_geojson / project_runtime_routes / mapspec jiti / terrain 词表 / 300k CSV 全部绿（origin 已清偿，本波无需改动）。
+- P1 的派生再生成 + capabilities 富化（143→0）合入后，generated_artifact_graph 仅余本波输入面（已随本波 refresh 清偿）。

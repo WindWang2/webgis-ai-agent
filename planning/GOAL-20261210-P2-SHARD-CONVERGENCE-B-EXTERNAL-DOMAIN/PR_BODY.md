@@ -48,6 +48,17 @@
 - 派生物再生成：`docs/catalog/execution-catalog/{summary.md,execution-catalog.manifest.json}`（本波 tier/注解/图预算输入变化）+ `frontend/lib/map-components/component-catalog.generated.json`（12-03 合并漂移孤儿产物，非 quality manifest 族、非任何占用面；差异 = 2 个 hillshade 告警码，additive）。
 - 新增：无新文件。
 
+**rebase（master ec60e6d24：含 #2410/#2411 P1/#2412 P5/#2413 P4）后追加清偿**：
+- `app/services/gis_harness/intent_semantic.py`：指标名词（GDP/生产总值等 #2409 加入）加 negative lookahead（同句 12 字内有 分布图/比例符号/graduated/proportional 则不算行政统计）+ 新增 `explicit_distribution_map` 规则（SPEC 29，低于数量/统计动作词）——修复 F004/C009 ADR-0092 语义锁回归（C009 矩阵裁决明文「各区+分布图（无统计词）→ 分布族」）。
+- `app/api/routes/{atlas_jobs,workflow_schedules,workflow_templates}.py`、`app/services/tool_catalog.py`、`app/services/gis_harness/map_operations/contracts.py`：14 个未注解 def 补类型注解（**纯注解、零行为**；Debt Ratchet 只减不增，不升基线）。
+- 派生物终态再生成（refresh_derived_artifacts.py 全步骤）：quality manifests / science catalogs / execution-catalog docs / component catalog / build info（config.schema / app-inventory）/ generated-artifacts 账本。RELEASE_READINESS 保持 P1 版（内容态受 P1 lock 门 fastapi 索引漂移驱动）。
+
+**跨波披露（本波零触碰，证据精确）**：
+- P5 #2412：ADR-0339 WP6 声明 `scripts/model_catalog_drift_check.py` 与 `.github/workflows/model-catalog-refresh.yml`，但脚本未随 PR 落库（quality_v3 preflight/referenced_files 红；每周工作流将失败）。
+- P4/P5 合并债务：dict_str_any 全局 +46（`agent_pi_bridge.py`、`atlas_jobs.py` 等新增面；P5 的 chat/pi_* 明令禁改）→ debt_ratchet 红（P1 棘轮所有权；本波已补 14 个 def 注解）。
+- P1：requirements.lock 仅 fastapi 0.167→0.168 索引时间漂移（lock 属 P1 面，本波恢复原版不改）。
+- 遗留：`test_gc_process_recovery_review` ×3（spawn-under-pytest 环境面；独立 spawn 复现可达 os._exit(71)，纯净基线同集红）→ 移交 lifecycle 波。
+
 ## 验证命令与输出摘要（Test Evidence）
 
 逐文件修复表（分诊类别 / 改动 / 证据）：
