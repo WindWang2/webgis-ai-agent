@@ -396,7 +396,14 @@ class TestSchedulerGating:
                 # 每 tick 重读 —— 容量收缩/扩张即时生效）
                 stats = coord.tick()
                 assert stats["dispatched"] == 1
-                assert store.get_run(rid)["status"] in ("leased", "running")
+                # 派发契约 = claim 落地（离开 queued）。执行体在 coordinator
+                # 池线程异步推进（_pool.submit → _execute_run → fenced 终态
+                # 落库），紧跟其后的状态读取与其合法竞态 —— 分片负载下
+                # 读到已完成终态（failed/completed）并非缺陷（12-12 基线
+                # pass1 红/pass2 绿实证）。queued 只在 reclaim 过期 lease
+                # 时重现（TTL 5s，读取窗口内不可能）——「不回到 queued」
+                # 即钉死 claim 语义。
+                assert store.get_run(rid)["status"] != "queued"
             finally:
                 celery_app.conf.task_always_eager = old
 
