@@ -48,7 +48,13 @@ async def test_multi_pod_active_turn_redis_coordination():
         tid = "turn-pod-a"
         await register_active_pi_turn(sid, tid)
 
-        assert fake_redis_store.get(f"webgis:pi:active_turn:{sid}") == tid
+        # 6777ad508 起登记值带实例前缀（owner-checked 多 Pod 语义，
+        # unregister 的 Lua 同时接受 {instance}:{turn} 与裸 turn 双格式，
+        # is_active 经 _parse_stored_turn 解析）—— 钉新契约格式。
+        from app.services.chat.pi_turn_context import pi_turn_registry
+
+        stored = fake_redis_store.get(f"webgis:pi:active_turn:{sid}")
+        assert stored == f"{pi_turn_registry._instance_id()}:{tid}"
 
         # 2. Local check (Pod A) is True
         assert await is_active_pi_turn(sid, tid) is True
