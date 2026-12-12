@@ -97,7 +97,11 @@ def patched_server(monkeypatch):
             endpoint_url=fake_url, connection_profile={}, capabilities_json=[],
         ))
         db.add(CatalogItemModel(
-            id=_ITEM_ID, source_id=_SOURCE_ID, name="admin tiles",
+            # #2231 契约：adapter 的 dataset_id = 目录条目 name（源内数据集
+            # id，`cid:tms` 形状）。此前种展示标题 "admin tiles" 使 tileset
+            # URL 解析错位（404 → SourceBadResponseError → 502「认证/网络
+            # 不可达」表面）；name 现与源内 tileset id 对齐。
+            id=_ITEM_ID, source_id=_SOURCE_ID, name=_ITEM_ID,
             title="admin tiles", geometry_type="tile_vector",
             feature_type="tile", crs="EPSG:3857", bbox_json=None, tags_json=[],
             descriptor_json={}, meta_profile_json={},

@@ -15,9 +15,18 @@ import {
   resolveHeatmapRadiusPx,
 } from './renderer';
 
-// WP7 债务棘轮：显式 any 类型化收敛——mock 以 Map & Record<string, Mock>
-// 交叉面表达：调用点直接当 Map 传，断言点保留 .mock* 可访问性。
-type MapMock = Map & Record<string, Mock>;
+// WP7 债务棘轮：显式 any 类型化收敛——mock 以交叉面表达：调用点可直接
+// 当 Map 传递，被断言的方法显式声明为 Map 成员 & Mock。此前 `Map &
+// Record<string, Mock>` 交叉下已知键被 Map 成员遮蔽，完全不可 mocking
+// 的 .mock* 全部 TS2339（#2410 合并带入的 typecheck 基线红，本波跨波
+// 维护修复）。
+type MapMock = Map & Record<string, Mock> & {
+  getLayer: Map['getLayer'] & Mock;
+  getSource: Map['getSource'] & Mock;
+  getStyle: Map['getStyle'] & Mock;
+  addLayer: Map['addLayer'] & Mock;
+  addSource: Map['addSource'] & Mock;
+};
 
 describe('renderer', () => {
   let mapMock: MapMock;

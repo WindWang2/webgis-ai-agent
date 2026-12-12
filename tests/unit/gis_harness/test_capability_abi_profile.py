@@ -22,6 +22,21 @@ from app.services.gis_harness.candidate_planner_v8 import plan_candidates_v8
 from app.services.gis_harness.qualification_v8 import QualificationContext
 
 
+@pytest.fixture(autouse=True)
+def _fresh_runtime_manifest_cache():
+    """registry 派生的 runtime manifest 是进程级缓存：同 worker 更早的文件把
+    全局 registry 换绑到夹具（pi_surface_abi_route / pi_integration 等）时，
+    manifest 缓存可能由夹具 registry 构建并残留——本文件读 manifest 前必须
+    重置，否则多 provider/派生视图断言随配对漂移（GOAL-20261210-P3 D7）。
+    """
+    from app.lib.gis.runtime_manifest import invalidate_runtime_manifest_cache
+
+    invalidate_runtime_manifest_cache()
+    yield
+    invalidate_runtime_manifest_cache()
+
+
+
 def _live_capabilities_with_multiple_tool_providers(min_providers: int = 2):
     """真实 registry 上有 ≥N 个 tool provider 的 capability ids（确定性序）。"""
     from app.lib.gis.runtime_manifest import get_runtime_manifest
