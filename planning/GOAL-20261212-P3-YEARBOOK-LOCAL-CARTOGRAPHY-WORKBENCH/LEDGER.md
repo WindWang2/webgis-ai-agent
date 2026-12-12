@@ -20,3 +20,4 @@
 | R14 | review 登记(0 P0/2 P1/6 P2)+P1-1 三层清:staleness --update(手改旗)→ownership 高水位 118→119→ADR-0339 悬空链棘轮登记(5→6 条);readiness 自指指纹不动点收敛(regen→update×2 轮) | preflight exit 0;readiness --check ok;refresh --check 仅剩 D11 预存项 | 通过 | P2 修复 |
 | R15 | P2 全修:发布文案三元反转/IntegrityError→typed 409(-publish+rollback,过期读竞态测试)/kind mismatch 409(GET+publish)/qa_batch 空集=False/单项长度帽 64·120 typed 400/index download_url 置 None;P3:sidecar 原子写+tasks docstring;share 帽改名不采纳(词表契约稳定) | local_cartography 46 passed(+4);ruff 0 | 通过 | 路由回归 |
 | R16 | 路由回归(test_yearbook_routes+auth_required)+REVIEW/LEDGER 登记 | **60 passed**(+2 kind-mismatch/超长帽);禁改文件面全净(committed+working tree 双查) | 通过 | 提交+PR |
+| R17 | 提交 `6aae3716a`(review 跟进 21 文件)+`17948c56d`(PR_BODY 终态);origin/master 无漂移(仍 55aff956c,零 rebase);push;PR #2418 标题/body 按任务书更新(外部提交所建 PR 沿用,不合并不 watch CI);: any=0 | PR OPEN MERGEABLE;分支 3 提交(检查点+review 跟进+docs) | 通过 | 收尾汇报 |
