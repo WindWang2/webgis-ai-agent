@@ -27,7 +27,11 @@ from sqlalchemy.engine import Engine
 #: atlas_templates 旧行的 lineage_id 常量回填）——不上抬则 fresh SQLite 的
 #: workflows/atlas_templates 停在 0116/0117 形态，init_db 的 create_all
 #: 见表已存在即跳过 → 缺列（no such column: workflows.template_visibility）。
-_MANAGED_WATERMARK = "0118_atlas_v5_workflow_v5"
+#:
+#: ADR-0341（12-13 P4）：0118→0119。0119 纯加性新表（notifications/
+#: subscriptions/slas/role_grants）+ workflow_budgets(+events) 加列——
+#: create_all 建出的 fresh 库需 0119 新表在册，故水位随之上抬。
+_MANAGED_WATERMARK = "0119_workflow_v6_governance"
 
 
 def upgrade_sqlite_schema(engine: Engine) -> None:

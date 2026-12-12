@@ -16,6 +16,9 @@ const apiMock = vi.hoisted(() => ({
   publishAtlasTemplate: vi.fn(),
   deprecateAtlasTemplate: vi.fn(),
   subscribeAtlasTemplate: vi.fn(),
+  listTemplateSubscriptions: vi.fn(),
+  updateTemplateSubscription: vi.fn(),
+  upgradeTemplateSubscription: vi.fn(),
 }));
 
 vi.mock('@/lib/api/atlas-jobs', () => ({
@@ -25,6 +28,11 @@ vi.mock('@/lib/api/atlas-jobs', () => ({
   publishAtlasTemplate: apiMock.publishAtlasTemplate,
   deprecateAtlasTemplate: apiMock.deprecateAtlasTemplate,
   subscribeAtlasTemplate: apiMock.subscribeAtlasTemplate,
+}));
+vi.mock('@/lib/workflow/governance', () => ({
+  listTemplateSubscriptions: apiMock.listTemplateSubscriptions,
+  updateTemplateSubscription: apiMock.updateTemplateSubscription,
+  upgradeTemplateSubscription: apiMock.upgradeTemplateSubscription,
 }));
 vi.mock('@/lib/store/session-identity', () => ({
   getSessionIdentity: () => ({ sessionId: 'sess-x', ownerToken: 'tok' }),
@@ -174,6 +182,81 @@ describe('AtlasMarketPanel', () => {
     await waitFor(() => {
       // describeApiError 对普通 Error 透传 message（回退文案路径已覆盖）。
       expect(screen.getByTestId('atlas-market-status')).toHaveTextContent('boom');
+    });
+  });
+
+  // ── ADR-0341 WP1/WP6：订阅跟踪 / 固定开关 + 可用新版本提示 ──
+  const SUB_PINNED = {
+    id: 'sub-1', domain: 'atlas', source_template_id: 'tpl-src',
+    source_lineage_id: 'lineage-src', subscriber_project_id: 'p1',
+    subscriber_template_id: 'copy-1', tracking: 'pinned',
+    auto_upgrade: false, last_seen_version: 1, upstream_version: 1,
+    version_available: false, created_by: 'u-1',
+    created_at: '2026-12-13T00:00:00', updated_at: '2026-12-13T00:00:00',
+  };
+
+  it('跟踪清单：pinned 状态渲染 + 切换为跟踪最新版', async () => {
+    const user = userEvent.setup();
+    apiMock.listTemplateSubscriptions.mockResolvedValue({
+      success: true, project_id: 'p1', subscriptions: [SUB_PINNED],
+    });
+    apiMock.updateTemplateSubscription.mockResolvedValue({
+      ...SUB_PINNED, tracking: 'latest',
+    });
+    render(<AtlasMarketPanel />);
+    await user.type(screen.getByLabelText('订阅方项目 ID'), 'p1');
+    await user.click(screen.getByTestId('atlas-market-subs-load'));
+    await screen.findByTestId('atlas-market-subs');
+    expect(screen.getByTestId('atlas-market-sub-state-sub-1')).toHaveTextContent('固定版本');
+    await user.click(screen.getByTestId('atlas-market-sub-toggle-sub-1'));
+    await waitFor(() => {
+      expect(apiMock.updateTemplateSubscription).toHaveBeenCalledWith('p1', 'sub-1', {
+        tracking: 'latest',
+        auto_upgrade: false,
+      });
+    });
+    expect(await screen.findByTestId('atlas-market-status')).toHaveTextContent('已开启跟踪最新版');
+  });
+
+  it('可用新版本：徽标 + 升级按钮调用升级端点', async () => {
+    const user = userEvent.setup();
+    apiMock.listTemplateSubscriptions.mockResolvedValue({
+      success: true, project_id: 'p1',
+      subscriptions: [{ ...SUB_PINNED, tracking: 'latest', upstream_version: 3, version_available: true }],
+    });
+    apiMock.upgradeTemplateSubscription.mockResolvedValue({
+      success: true, domain: 'atlas', status: 'upgraded', version: 4, copy_id: 'copy-2',
+    });
+    render(<AtlasMarketPanel />);
+    await user.type(screen.getByLabelText('订阅方项目 ID'), 'p1');
+    await user.click(screen.getByTestId('atlas-market-subs-load'));
+    await screen.findByTestId('atlas-market-subs');
+    expect(screen.getByTestId('atlas-market-sub-available-sub-1')).toHaveTextContent('v3');
+    await user.click(screen.getByTestId('atlas-market-sub-upgrade-sub-1'));
+    await waitFor(() => {
+      expect(apiMock.upgradeTemplateSubscription).toHaveBeenCalledWith('p1', 'sub-1');
+    });
+    expect(await screen.findByTestId('atlas-market-status')).toHaveTextContent('升级完成');
+  });
+
+  it('自动升级 opt-in 开关', async () => {
+    const user = userEvent.setup();
+    apiMock.listTemplateSubscriptions.mockResolvedValue({
+      success: true, project_id: 'p1',
+      subscriptions: [{ ...SUB_PINNED, tracking: 'latest' }],
+    });
+    apiMock.updateTemplateSubscription.mockResolvedValue({
+      ...SUB_PINNED, tracking: 'latest', auto_upgrade: true,
+    });
+    render(<AtlasMarketPanel />);
+    await user.type(screen.getByLabelText('订阅方项目 ID'), 'p1');
+    await user.click(screen.getByTestId('atlas-market-subs-load'));
+    await screen.findByTestId('atlas-market-subs');
+    await user.click(screen.getByTestId('atlas-market-sub-auto-sub-1'));
+    await waitFor(() => {
+      expect(apiMock.updateTemplateSubscription).toHaveBeenCalledWith('p1', 'sub-1', {
+        auto_upgrade: true,
+      });
     });
   });
 });

@@ -17,7 +17,7 @@ budget 对同一 run 至多触发一次事件（重导入/重物化幂等）。
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Index, Integer, String
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Index, Integer, JSON, String
 from sqlalchemy import CheckConstraint
 
 from app.core.database import Base
@@ -44,6 +44,10 @@ class WorkflowBudget(Base):
     workflow_id = Column(String(255), nullable=True)
     #: 阈值（micro-USD 整数；> 0）。
     threshold_micro_usd = Column(BigInteger, nullable=False)
+    #: 统一预算口径维度（ADR-0341 WP2）：workflow_runs = 仅已物化精确
+    #: 归属运行成本（v5 基数）；chat_sessions = 仅会话聊天合流口径；
+    #: all = 两者合计（来源拆分披露）。默认 workflow_runs = v5 语义不变。
+    usage_scope = Column(String(16), nullable=False, default="workflow_runs")
     #: opt-in：超阈值后暂停该作用域调度（tick 侧读取）。
     pause_scheduling = Column(Boolean, nullable=False, default=False)
     enabled = Column(Boolean, nullable=False, default=True)
@@ -78,6 +82,10 @@ class WorkflowBudgetEvent(Base):
     #: 触发时的 cost_source 投影（ADR-0329 四态）。
     cost_source = Column(String(16), nullable=True)
     scope = Column(String(16), nullable=True)
+    #: 触发时的预算口径维度（ADR-0341 WP2；workflow_runs/chat_sessions/all）。
+    usage_scope = Column(String(16), nullable=True)
+    #: 口径来源拆分（scope=all 时：{"workflow_runs": n, "chat_sessions": m}）。
+    usage_breakdown_json = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=_utcnow)
 
     __table_args__ = (

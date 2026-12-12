@@ -155,6 +155,12 @@
   "project_id": "string",
   "success": "boolean"
  },
+ "DELETE /api/v1/projects/{project_id}/workflows/workflow-slas/{sla_id}": {
+  "__model__": "SlaListResponse",
+  "project_id": "string",
+  "slas": "array<SlaView>",
+  "success": "boolean"
+ },
  "DELETE /api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id}": {
   "__model__": "HookActionResponse",
   "id": "string",
@@ -247,6 +253,12 @@
   "project_id": "string",
   "success": "boolean",
   "templates": "array<AtlasTemplateView>"
+ },
+ "GET /api/v1/atlas/templates/subscriptions": {
+  "__model__": "AtlasSubscriptionListResponse",
+  "project_id": "string",
+  "subscriptions": "array<AtlasSubscriptionView>",
+  "success": "boolean"
  },
  "GET /api/v1/atlas/templates/{template_id}": {
   "__model__": "AtlasTemplateMutationResponse",
@@ -1606,6 +1618,12 @@
   "status": "string",
   "updated_at": "string"
  },
+ "GET /api/v1/projects/{project_id}/approval-roles": {
+  "__model__": "ApprovalRoleListResponse",
+  "grants": "array<ApprovalRoleGrantView>",
+  "project_id": "string",
+  "success": "boolean"
+ },
  "GET /api/v1/projects/{project_id}/artifacts": {
   "__model__": "Page_ArtifactSummary_",
   "has_more": "boolean",
@@ -1774,6 +1792,12 @@
   "snapshot_id": "string",
   "status": "string"
  },
+ "GET /api/v1/projects/{project_id}/template-subscriptions": {
+  "__model__": "SubscriptionListResponse",
+  "project_id": "string",
+  "subscriptions": "array<SubscriptionView>",
+  "success": "boolean"
+ },
  "GET /api/v1/projects/{project_id}/usage-summary": {
   "__model__": "ProjectUsageSummaryResponse",
   "calls": "integer",
@@ -1789,6 +1813,14 @@
   "totals": "UsageTotals",
   "unattributed_calls": "integer",
   "window_days": "integer"
+ },
+ "GET /api/v1/projects/{project_id}/workflow-notifications": {
+  "__model__": "NotificationListResponse",
+  "items": "array<NotificationView>",
+  "limit": "integer",
+  "offset": "integer",
+  "project_id": "string",
+  "success": "boolean"
  },
  "GET /api/v1/projects/{project_id}/workflow-template-market": {
   "__model__": "TemplateMarketListResponse",
@@ -1822,6 +1854,23 @@
  "GET /api/v1/projects/{project_id}/workflows/export": {
   "__model__": "WorkflowExportResponse",
   "bundle": "WorkflowBundle",
+  "success": "boolean"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/workflow-sla-compliance": {
+  "__model__": "SlaComplianceResponse",
+  "breach_reasons": "object",
+  "compliant_runs": "integer",
+  "evaluated_runs": "integer",
+  "project_id": "string",
+  "rate": "null|number",
+  "sla_count": "integer",
+  "success": "boolean",
+  "window_days": "integer"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/workflow-slas": {
+  "__model__": "SlaListResponse",
+  "project_id": "string",
+  "slas": "array<SlaView>",
   "success": "boolean"
  },
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}": {
@@ -1866,6 +1915,10 @@
   "reuse_hit_rate": "null|number",
   "run_count": "integer",
   "series": "array<MetricSeriesPoint>",
+  "sla_breach_reasons": "object",
+  "sla_compliance_rate": "null|number",
+  "sla_count": "integer",
+  "sla_evaluated_runs": "integer",
   "success_rate": "null|number",
   "window_days": "integer",
   "workflow_id": "string"
@@ -2607,6 +2660,14 @@
   "__model__": "AtlasTemplateMutationResponse",
   "success": "boolean",
   "template": "AtlasTemplateView"
+ },
+ "POST /api/v1/atlas/templates/subscriptions/{subscription_id}/upgrade": {
+  "__model__": "AtlasSubscriptionUpgradeResponse",
+  "copy_id": "null|string",
+  "domain": "string",
+  "status": "string",
+  "success": "boolean",
+  "version": "integer|null"
  },
  "POST /api/v1/atlas/templates/{template_id}/apply": {
   "__model__": "AtlasTemplateApplyResponse",
@@ -4635,6 +4696,19 @@
   "source_session_id": "string",
   "status": "string"
  },
+ "POST /api/v1/projects/{project_id}/template-subscriptions/{subscription_id}/upgrade": {
+  "__model__": "SubscriptionUpgradeResponse",
+  "copy_id": "null|string",
+  "domain": "string",
+  "status": "string",
+  "success": "boolean",
+  "version": "integer|null"
+ },
+ "POST /api/v1/projects/{project_id}/workflow-notifications/{notification_id}/read": {
+  "__model__": "NotificationReadResponse",
+  "notification": "NotificationView",
+  "success": "boolean"
+ },
  "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/deprecate": {
   "__model__": "TemplateSaveResponse",
   "template": "WorkflowTemplateView"
@@ -4684,6 +4758,11 @@
   "schedules": "object",
   "success": "boolean",
   "webhooks": "object"
+ },
+ "POST /api/v1/projects/{project_id}/workflows/workflow-slas [201]": {
+  "__model__": "SlaMutationResponse",
+  "sla": "SlaView",
+  "success": "boolean"
  },
  "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/hooks [201]": {
   "__model__": "HookCreateResponse",
@@ -5263,6 +5342,23 @@
   "isError": "boolean",
   "toolCallId": "string"
  },
+ "PUT /api/v1/atlas/templates/subscriptions/{subscription_id}": {
+  "__model__": "AtlasSubscriptionView",
+  "auto_upgrade": "boolean",
+  "created_at": "string",
+  "created_by": "null|string",
+  "domain": "string",
+  "id": "string",
+  "last_seen_version": "integer",
+  "source_lineage_id": "string",
+  "source_template_id": "string",
+  "subscriber_project_id": "string",
+  "subscriber_template_id": "string",
+  "tracking": "string",
+  "updated_at": "string",
+  "upstream_version": "integer|null",
+  "version_available": "boolean"
+ },
  "PUT /api/v1/chat/sessions/{session_id}/context-policy": {
   "__model__": "ContextPolicyResponse",
   "effective_when": "null|string",
@@ -5307,9 +5403,37 @@
   "status": "string",
   "updated_at": "string"
  },
+ "PUT /api/v1/projects/{project_id}/approval-roles": {
+  "__model__": "ApprovalRoleSetResponse",
+  "grant": "ApprovalRoleGrantView",
+  "project_id": "string",
+  "success": "boolean"
+ },
+ "PUT /api/v1/projects/{project_id}/template-subscriptions/{subscription_id}": {
+  "__model__": "SubscriptionView",
+  "auto_upgrade": "boolean",
+  "created_at": "string",
+  "created_by": "null|string",
+  "domain": "string",
+  "id": "string",
+  "last_seen_version": "integer",
+  "source_lineage_id": "string",
+  "source_template_id": "string",
+  "subscriber_project_id": "string",
+  "subscriber_template_id": "string",
+  "tracking": "string",
+  "updated_at": "string",
+  "upstream_version": "integer|null",
+  "version_available": "boolean"
+ },
  "PUT /api/v1/projects/{project_id}/workflows/budgets/{budget_id}": {
   "__model__": "BudgetMutationResponse",
   "budget": "BudgetView",
+  "success": "boolean"
+ },
+ "PUT /api/v1/projects/{project_id}/workflows/workflow-slas/{sla_id}": {
+  "__model__": "SlaMutationResponse",
+  "sla": "SlaView",
   "success": "boolean"
  },
  "PUT /api/v1/projects/{project_id}/workflows/{workflow_id}": {

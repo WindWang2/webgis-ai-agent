@@ -118,6 +118,58 @@
     "budgetCreated": "预算已创建",
     "errors": {
       "fallback": "成本面加载失败，请稍后重试"
+    },
+    "usageScopeAria": "预算口径",
+    "usageScope_workflow_runs": "仅运行成本",
+    "usageScope_chat_sessions": "仅会话聊天",
+    "usageScope_all": "运行 + 会话合计",
+    "pauseNABasis": "聊天口径不可暂停调度"
+  },
+  "sla": {
+    "title": "运行 SLA",
+    "load": "加载 SLA",
+    "create": "创建 SLA",
+    "delete": "删除",
+    "created": "SLA 已创建（终态 run 读路径自动评估）",
+    "complianceAria": "SLA 达成率 {rate}%",
+    "noSamples": "无 SLA 或无终态样本 → 达成率 —（不产假数）",
+    "evaluatedLine": "窗口终态 run × {runs}",
+    "listAria": "SLA 声明清单",
+    "stateBreached": "违约",
+    "stateOk": "达成",
+    "stateUnevaluated": "未评估",
+    "durationLine": "最大时长 {ms}ms",
+    "rateLine": "成功率 ≥ {rate}%",
+    "queueLine": "排队 ≤ {minutes}min",
+    "durationPlaceholder": "最大时长(ms)",
+    "ratePlaceholder": "成功率(0-1]",
+    "queuePlaceholder": "排队(分)",
+    "reason_max_duration_ms": "超时长",
+    "reason_min_success_rate": "成功率低",
+    "reason_max_queue_minutes": "排队超时",
+    "errors": {
+      "fallback": "SLA 面板请求失败"
+    }
+  },
+  "notifications": {
+    "title": "工作流通知",
+    "load": "加载通知",
+    "empty": "暂无通知",
+    "listAria": "项目通知清单",
+    "filterAria": "按类型过滤",
+    "unreadOnly": "仅未读",
+    "markRead": "标记已读",
+    "filter_all": "全部类型",
+    "type_budget_threshold_exceeded": "预算超阈值",
+    "type_sla_breached": "SLA 违约",
+    "type_sla_recovered": "SLA 恢复",
+    "type_template_version_available": "模板新版本",
+    "lineBudget": "成本 {cost} ≥ 阈值 {threshold}",
+    "lineSlaBreached": "违约判据：{violations}",
+    "lineSlaRecovered": "已恢复达标",
+    "lineVersion": "上游可用新版本 v{version}",
+    "errors": {
+      "fallback": "通知清单请求失败"
     }
   }
 }

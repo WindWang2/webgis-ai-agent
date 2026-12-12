@@ -50,6 +50,25 @@ def _utcnow() -> datetime:
     return datetime.now(dt_timezone.utc).replace(tzinfo=None)
 
 
+def _publish_ownership(
+    db: Session,
+    project_id: str,
+    *,
+    user_id: Optional[str],
+    org_id: Optional[int],
+) -> bool:
+    """发布域归属证明（ADR-0341 WP3，review P1-1）：v5 写权限（owner ∨
+    同 org editor/admin）∨ **publisher 授权行**——授权行成员凭角色获得
+    发布能力（owner/写权限超集语义零变化）。"""
+    if ProjectService.get_project_for_write(db, project_id, user_id, org_id):
+        return True
+    if not ProjectService.get_project_with_auth(db, project_id, user_id, org_id):
+        return False
+    from app.services.workflow_runtime.approval_rbac import ROLE_PUBLISHER, granted_roles
+
+    return ROLE_PUBLISHER in granted_roles(db, project_id, user_id)
+
+
 def _template_or_none(db: Session, project_id: str, template_id: str) -> Optional[Workflow]:
     row = db.execute(
         select(Workflow).where(
@@ -74,7 +93,7 @@ def publish_workflow_template(
         raise TemplateError(
             "TEMPLATE_VISIBILITY_INVALID",
             "发布可见域必须是 project 或 org（private 模板不进市场）")
-    if not ProjectService.get_project_for_write(db, project_id, user_id, org_id):
+    if not _publish_ownership(db, project_id, user_id=user_id, org_id=org_id):
         raise TemplateError("PROJECT_NOT_WRITABLE", "Project not found")
     row = _template_or_none(db, project_id, template_id)
     if row is None:
@@ -96,6 +115,13 @@ def publish_workflow_template(
         row.template_published_at = _utcnow()
     db.commit()
     db.refresh(row)
+    # ADR-0341 WP1：上游发布 → tracking=latest 订阅方 typed 通知
+    # （+ opt-in 自动升级草稿；旁路面，失败不阻断发布主路径）。
+    from app.services.workflow_runtime.template_subscriptions import fire_version_available
+
+    fire_version_available(
+        db, domain="workflow", source_template_id=row.id,
+        source_lineage_id=row.id, new_version=int(row.version or 1))
     return row
 
 
@@ -108,7 +134,7 @@ def deprecate_workflow_template(
     org_id: Optional[int] = None,
 ) -> Workflow:
     """published→deprecated（市场即不可见/不可订阅；已订阅副本不受影响）。"""
-    if not ProjectService.get_project_for_write(db, project_id, user_id, org_id):
+    if not _publish_ownership(db, project_id, user_id=user_id, org_id=org_id):
         raise TemplateError("PROJECT_NOT_WRITABLE", "Project not found")
     row = _template_or_none(db, project_id, template_id)
     if row is None:
@@ -241,6 +267,15 @@ def subscribe_workflow_template(
         raise
     db.commit()
     db.refresh(copy_row)
+    # ADR-0341 WP1：跟踪登记（默认 tracking=pinned = 手动固定版本；
+    # opt-in 开关走 PUT /template-subscriptions/{id}；旁路面）。
+    from app.services.workflow_runtime.template_subscriptions import register_subscription
+
+    register_subscription(
+        db, domain="workflow", source_template_id=source.id,
+        source_lineage_id=source.id, subscriber_project_id=target_project_id,
+        subscriber_template_id=copy_row.id, source_version=int(source.version or 1),
+        tracking="pinned", auto_upgrade=False, user_id=user_id)
     return copy_row
 
 

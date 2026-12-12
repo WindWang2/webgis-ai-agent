@@ -1169,6 +1169,198 @@ def create_atlas_template_version(
     return AtlasTemplateMutationResponse(template=_template_view(row))
 
 
+def _ensure_atlas_template_publish_role(
+    db: Session,
+    template_id: str,
+    *,
+    user_id: Optional[str],
+    org_id: Optional[int] = None,
+    action: str,
+) -> None:
+    """图集模板发布域动作角色闸（ADR-0341 WP3；仅项目域行）。
+
+    超集 = **v5 归属面不变**（creator ∨ 项目写权限，_owned_row 同源
+    语义）；v5 无权者中「有授权行的项目读成员」进入角色判定（缺角色
+    → typed 403 ``approval_role_required``）；仍无关者保持 404（不泄露
+    存在性）。个人域行（无 project_id）语义零变化。"""
+    from app.models.atlas_template import AtlasTemplate
+    from app.services.project_service import ProjectService
+    from app.services.workflow_runtime.approval_rbac import (
+        ApprovalRbacError,
+        ensure_approval_role,
+        granted_roles,
+    )
+
+    row = db.execute(
+        select(AtlasTemplate).where(AtlasTemplate.id == template_id)
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Template {template_id} not found")
+    project_id = str(getattr(row, "project_id", "") or "")
+    if not project_id:
+        return
+    is_creator = str(getattr(row, "created_by", "") or "") == str(user_id or "")
+    if is_creator or ProjectService.get_project_for_write(
+            db, project_id, user_id, org_id):
+        return
+    # v5 不泄露纪律：无任何授权的无关者保持 404（不区分存在性与权限）；
+    # 有授权行的项目成员进入角色判定（缺角色 → 403）。
+    if not granted_roles(db, project_id, user_id):
+        raise HTTPException(status_code=404, detail=f"Template {template_id} not found")
+    try:
+        ensure_approval_role(db, project_id=project_id, user_id=user_id,
+                             action=action, is_owner=False)
+    except ApprovalRbacError as exc:
+        if exc.code == "approval_role_required":
+            raise HTTPException(
+                status_code=403,
+                detail={"code": exc.code, "message": exc.detail}) from exc
+        raise HTTPException(
+            status_code=422,
+            detail={"code": exc.code, "message": exc.detail}) from exc
+    # review P1-1：授权 publisher 但无 v5 归属（_owned_row = creator ∨ 项目
+    # 写权限，服务层非本波所有权）——放行必是服务层 404 死路，此处直接按
+    # v5 不泄露面给 404（ADR-0341 披露：图集模板行的授权发布不在本波）。
+    raise HTTPException(status_code=404, detail=f"Template {template_id} not found")
+
+
+def _raise_subscription_error(exc: Exception) -> None:
+    """订阅面错误映射（ADR-0341 WP1：NOT_FOUND→404；其余 422；兼容性
+    typed 拒绝 = 422 ``template_upgrade_incompatible``）。"""
+    from app.services.atlas_batch.template_market import AtlasTemplateError
+    from app.services.workflow_runtime.template_subscriptions import SubscriptionError
+    from app.services.workflow_runtime.templates import TemplateError
+
+    if isinstance(exc, SubscriptionError):
+        status = 404 if exc.code in (
+            "PROJECT_NOT_WRITABLE", "SUBSCRIPTION_NOT_FOUND") else 422
+        raise HTTPException(
+            status_code=status, detail={"code": exc.code, "message": exc.detail}) from exc
+    if isinstance(exc, (TemplateError, AtlasTemplateError)):
+        if exc.code in ("TEMPLATE_NOT_FOUND", "SUBSCRIPTION_NOT_FOUND",
+                        "atlas_template_not_found"):
+            raise HTTPException(
+                status_code=404, detail={"code": exc.code, "message": exc.detail}) from exc
+        raise HTTPException(
+            status_code=422, detail={"code": exc.code, "message": exc.detail}) from exc
+    raise exc
+
+
+class AtlasSubscriptionUpdateRequest(BaseModel):
+    tracking: Optional[str] = Field(default=None, max_length=16)
+    auto_upgrade: Optional[bool] = None
+
+
+class AtlasSubscriptionView(BaseModel):
+    id: str
+    domain: str
+    source_template_id: str
+    source_lineage_id: str
+    subscriber_project_id: str
+    subscriber_template_id: str
+    tracking: str
+    auto_upgrade: bool
+    last_seen_version: int
+    upstream_version: Optional[int] = None
+    version_available: bool = False
+    created_by: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class AtlasSubscriptionListResponse(BaseModel):
+    success: bool = True
+    project_id: str
+    subscriptions: List[AtlasSubscriptionView] = Field(default_factory=list)
+
+
+class AtlasSubscriptionUpgradeResponse(BaseModel):
+    success: bool = True
+    domain: str = "atlas"
+    status: str
+    version: Optional[int] = None
+    copy_id: Optional[str] = None
+
+
+@templates_router.get("/subscriptions", response_model=AtlasSubscriptionListResponse)
+def list_atlas_template_subscriptions(
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> AtlasSubscriptionListResponse:
+    """图集订阅清单（ADR-0341 WP1；含上游版本快照与可用新版判定）。"""
+    from app.services.workflow_runtime.template_subscriptions import (
+        list_subscriptions,
+        subscription_view,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        rows = list_subscriptions(
+            db, project_id=project_id, domain="atlas",
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except Exception as exc:
+        _raise_subscription_error(exc)
+    return AtlasSubscriptionListResponse(
+        project_id=project_id,
+        subscriptions=[AtlasSubscriptionView(**subscription_view(db, r)) for r in rows],
+    )
+
+
+@templates_router.put("/subscriptions/{subscription_id}", response_model=AtlasSubscriptionView)
+def update_atlas_template_subscription(
+    subscription_id: str,
+    body: AtlasSubscriptionUpdateRequest,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> AtlasSubscriptionView:
+    """图集订阅跟踪开关（ADR-0341 WP1）：tracking latest/pinned +
+    opt-in 自动升级草稿。"""
+    from app.services.workflow_runtime.template_subscriptions import (
+        subscription_view,
+        update_subscription,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = update_subscription(
+            db, subscription_id, tracking=body.tracking,
+            auto_upgrade=body.auto_upgrade,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except Exception as exc:
+        _raise_subscription_error(exc)
+    return AtlasSubscriptionView(**subscription_view(db, row))
+
+
+@templates_router.post("/subscriptions/{subscription_id}/upgrade",
+                       response_model=AtlasSubscriptionUpgradeResponse)
+def upgrade_atlas_template_subscription(
+    subscription_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> AtlasSubscriptionUpgradeResponse:
+    """图集订阅手动升级（ADR-0341 WP1）：不兼容 typed 422
+    ``template_upgrade_incompatible``（字段级原因）。"""
+    from app.services.workflow_runtime.template_subscriptions import (
+        upgrade_subscription,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        result = upgrade_subscription(
+            db, subscription_id,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except Exception as exc:
+        from app.services.workflow_runtime.templates import TemplateError
+        if isinstance(exc, TemplateError)                 and exc.code == "TEMPLATE_UPGRADE_INCOMPATIBLE":
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "template_upgrade_incompatible",
+                        "message": exc.detail}) from exc
+        _raise_subscription_error(exc)
+    return AtlasSubscriptionUpgradeResponse(domain="atlas", **result)
+
+
 @templates_router.post("/{template_id}/publish", response_model=AtlasTemplateMutationResponse)
 def publish_atlas_template(
     template_id: str,
@@ -1187,6 +1379,9 @@ def publish_atlas_template(
     )
 
     user_id, org_id = actor_ids(user)
+    _ensure_atlas_template_publish_role(db, template_id, user_id=user_id,
+                                        org_id=org_id if isinstance(org_id, int) else None,
+                                        action="publish")
     try:
         row = publish_template(
             db, template_id,
@@ -1215,6 +1410,9 @@ def deprecate_atlas_template(
     )
 
     user_id, org_id = actor_ids(user)
+    _ensure_atlas_template_publish_role(db, template_id, user_id=user_id,
+                                        org_id=org_id if isinstance(org_id, int) else None,
+                                        action="deprecate")
     try:
         rows = deprecate_template(
             db, template_id,
@@ -1670,24 +1868,79 @@ async def _approval_target(
     job_id: str,
     user: Optional[dict],
     owner_token: Optional[str],
-) -> tuple[Any, Any]:
-    """job 归属解析（get_for_owner 同源；非属主 404 不泄露存在性）。
+) -> tuple[Any, Any, bool]:
+    """job 归属解析（owner ∨ 授权成员；无关者 404 不泄露存在性）。
 
     双会话（ADR-0338 review D-2）：job 归属走 async 会话（get_for_owner
     同源），审批行读写走 sync 会话（approvals 服务为 sync Session 面）。
 
-    返回 (record, approval_row_or_None)。"""
+    ADR-0341 WP3：非属主经**审批角色授权**可达（job.project_id 上有
+    任一授权行）；无授权非属主仍 404（不泄露存在性）。owner 判定 =
+    creator_id 命中（get_for_owner 同源语义）。
+
+    返回 (record, approval_row_or_None, is_owner)。"""
     user = user or {}
     owner_id = user.get("user_id") if user.get("user_id") not in (None, "anonymous") else None
+    is_owner = False
     try:
         record = await DurableJobStore.get_for_owner(
             db, job_id, owner_id=owner_id, owner_token=owner_token)
+        # 归属证明成功（creator_id 或 owner_token 任一命中，_ownership_predicate
+        # 同源）= v5 owner 语义恒真——review P1-2：creator_id 可为 NULL
+        # （FK ondelete=SET NULL）而 token 证明仍有效，不得只认 creator。
+        is_owner = True
     except JobNotFound:
-        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+        # 非属主但有授权行的项目成员可达（WP3 RBAC 面）。
+        if owner_id:
+            from app.services.workflow_runtime.approval_rbac import granted_roles
+
+            record = DurableJobStore.get_sync(sdb, job_id)
+            if record is not None and getattr(record, "project_id", None):
+                if granted_roles(sdb, str(record.project_id), owner_id):
+                    is_owner = False
+                else:
+                    raise HTTPException(
+                        status_code=404, detail=f"Job {job_id} not found") from None
+            else:
+                raise HTTPException(
+                    status_code=404, detail=f"Job {job_id} not found") from None
+        else:
+            raise HTTPException(status_code=404, detail=f"Job {job_id} not found") from None
     from app.services.atlas_batch.approvals import get_approval
 
     approval = get_approval(sdb, int(record.id))
-    return record, approval
+    return record, approval, is_owner
+
+
+def _ensure_approval_rbac(
+    sdb: Session,
+    record: Any,
+    user: Optional[dict],
+    is_owner: bool,
+    action: str,
+) -> None:
+    """审批动作角色闸（ADR-0341 WP3）：owner 恒超集；非 owner 按授权行。
+
+    非法角色动作 typed 403 ``approval_role_required``；job 无项目域时
+    非属主已在 _approval_target 被 404 拦截（无授权面可判）。"""
+    from app.services.workflow_runtime.approval_rbac import (
+        ApprovalRbacError,
+        ensure_approval_role,
+    )
+
+    project_id = str(getattr(record, "project_id", "") or "")
+    user_id = (user or {}).get("user_id")         if (user or {}).get("user_id") not in (None, "anonymous") else None
+    try:
+        ensure_approval_role(sdb, project_id=project_id, user_id=user_id,
+                             action=action, is_owner=is_owner)
+    except ApprovalRbacError as exc:
+        if exc.code == "approval_role_required":
+            raise HTTPException(
+                status_code=403,
+                detail={"code": exc.code, "message": exc.detail}) from exc
+        raise HTTPException(
+            status_code=422,
+            detail={"code": exc.code, "message": exc.detail}) from exc
 
 
 class AtlasApprovalActionRequest(BaseModel):
@@ -1712,7 +1965,8 @@ async def submit_atlas_approval(
         submit_for_review,
     )
 
-    record, approval = await _approval_target(db, sdb, job_id, user, owner_token)
+    record, approval, is_owner = await _approval_target(db, sdb, job_id, user, owner_token)
+    _ensure_approval_rbac(sdb, record, user, is_owner, "submit")
     actor = (user or {}).get("user_id") or ""
     try:
         approval = submit_for_review(
@@ -1745,7 +1999,8 @@ async def approve_atlas_job(
         list_events,
     )
 
-    record, _ = await _approval_target(db, sdb, job_id, user, owner_token)
+    record, _, is_owner = await _approval_target(db, sdb, job_id, user, owner_token)
+    _ensure_approval_rbac(sdb, record, user, is_owner, "approve")
     actor = (user or {}).get("user_id") or ""
     try:
         approval = do_approve(sdb, job_id=int(record.id), actor=str(actor))
@@ -1774,7 +2029,8 @@ async def reject_atlas_job(
         reject as do_reject,
     )
 
-    record, _ = await _approval_target(db, sdb, job_id, user, owner_token)
+    record, _, is_owner = await _approval_target(db, sdb, job_id, user, owner_token)
+    _ensure_approval_rbac(sdb, record, user, is_owner, "reject")
     actor = (user or {}).get("user_id") or ""
     try:
         approval = do_reject(sdb, job_id=int(record.id), actor=str(actor),
@@ -1807,7 +2063,8 @@ async def publish_atlas_job(
         publish as do_publish,
     )
 
-    record, _ = await _approval_target(db, sdb, job_id, user, owner_token)
+    record, _, is_owner = await _approval_target(db, sdb, job_id, user, owner_token)
+    _ensure_approval_rbac(sdb, record, user, is_owner, "publish")
     actor = (user or {}).get("user_id") or ""
     try:
         approval = do_publish(
@@ -1836,7 +2093,7 @@ async def get_atlas_approval(
     空时间线，不惰性建行——建行只发生在首个写动作（submit）。"""
     from app.services.atlas_batch.approvals import list_events
 
-    record, approval = await _approval_target(db, sdb, job_id, user, owner_token)
+    record, approval, _is_owner = await _approval_target(db, sdb, job_id, user, owner_token)
     if approval is None:
         return AtlasApprovalResponse(
             approval=AtlasApprovalView(

@@ -243,7 +243,22 @@
     "subscribedNote": "Subscribed as a private new lineage (apply locally)",
     "errors": {
       "fallback": "Template market action failed, please retry"
-    }
+    },
+    "trackingTitle": "Subscription tracking",
+    "trackingEmpty": "No subscriptions (subscribe to a market template to enable tracking)",
+    "trackingListAria": "Subscription tracking list",
+    "trackingLatest": "Track latest",
+    "trackingPinned": "Pinned",
+    "trackingAuto": "auto-upgrade",
+    "newVersionBadge": "v{version} available",
+    "trackingToPinned": "Pin version",
+    "trackingToLatest": "Track latest",
+    "trackingAutoOn": "Enable auto-upgrade",
+    "trackingAutoOff": "Disable auto-upgrade",
+    "upgrade": "Upgrade draft",
+    "trackingLatestNote": "Tracking latest: you will be notified on upstream releases",
+    "trackingPinnedNote": "Pinned: upstream releases will not notify",
+    "upgradedNote": "Upgraded (draft v{version})"
   },
   "approvals": {
     "title": "Publication approval",
