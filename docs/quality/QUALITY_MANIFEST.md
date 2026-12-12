@@ -3,15 +3,15 @@
 > 本文件由 `python scripts/gen_quality_manifest.py` 从各 registry 与测试引用索引派生，请勿手改。唯一事实源：ToolRegistry / AlgorithmRegistry / CapabilityRegistry / ArtifactTypeRegistry / RecipeRegistry 与 tests/ 源码本身。
 
 - Manifest 版本：**2**
-- 内容指纹：`bca89bafa515855d…`
+- 内容指纹：`b89b1cc8eecca974…`
 
 ## 总览
 
 | section | total | 静态测试引用 | findings |
 |---|---|---|---|
-| tools | 686 | 659 | 38 |
+| tools | 688 | 661 | 38 |
 | algorithms | 274 | 198 | 4 |
-| capabilities | 237 | 147 | 0 |
+| capabilities | 238 | 149 | 0 |
 | artifact_types | 24 | 23 | 1 |
 | recipes | 166 | 166（conformance 由 workflow 闸保护） | 0 |
 
@@ -25,12 +25,12 @@
 | memory_class | 100% | 95% | PASS（缺 0） |
 | capabilities | 100% | 95% | PASS（缺 0） |
 
-**gate: PASS**（`total=686`）
+**gate: PASS**（`total=688`）
 
 ## 行为化覆盖与 findings 棘轮（Quality V2）
 
-- 工具行为证据：dispatch **320** / mention 339 / none 27（dispatch 覆盖率 47%）
-- findings 棘轮：**FAIL**（dispatch 下限 163，当前 320；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
+- 工具行为证据：dispatch **322** / mention 339 / none 27（dispatch 覆盖率 47%）
+- findings 棘轮：**FAIL**（dispatch 下限 163，当前 322；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
   - 违规：`ALGO_HEAVY_NO_VARIANTS` 当前 4 > 基线 1
   - 违规：`ARTIFACT_TYPE_UNTESTED` 当前 1 > 基线 0
   - 违规：`TOOL_DESCRIPTOR_INCOMPLETE` 当前 11 > 基线 0

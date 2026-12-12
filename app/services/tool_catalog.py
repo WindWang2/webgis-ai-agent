@@ -206,6 +206,14 @@ DOMAIN_KEYWORDS: dict[str, list[str]] = {
         "运行时", "模型目录", "会话预算", "预算状态", "模型状态",
         "runtime", "budget status", "model catalog",
     ],
+    # 会话隔离 Python 编程、脚本运行与统计/表格数据处理
+    "python": [
+        "python", "py脚本", "python脚本", "代码执行", "运行代码", "运行脚本", "执行脚本",
+        "写一段python", "编写脚本", "编程", "pandas", "numpy", "scipy", "geopandas",
+        "matplotlib", "scikit-learn", "sklearn", "数据分析", "数据处理", "数据清洗",
+        "数据透视", "统计建模", "回归分析", "相关性分析", "特征工程", "脚本计算",
+        "dataframe", "csv分析", "json处理",
+    ],
 }
 
 # 命中后保持载入的轮次（衰减式 sticky，避免每轮重复探测）
