@@ -180,6 +180,7 @@ async def test_j1_j2_delivery_generation_to_verified_download(journey_env):
     )
     assert submit.status_code in (200, 202), submit.text
     job_id = submit.json()["job_id"]
+    assert await asyncio.to_thread(entered.wait, 5), "交付 worker 未进入执行体"
 
     # 目录即时可见（pending 或已完成，取决于 runner 调度；关键不变量 =
     # 该作业已在目录投影中，不隐身）。
@@ -228,9 +229,28 @@ async def test_j1_j2_delivery_generation_to_verified_download(journey_env):
     assert ranged.content == redeem.content[:4]
 
 
-async def test_j2_cancelled_delivery_never_mints_url(journey_env):
+async def test_j2_cancelled_delivery_never_mints_url(journey_env, monkeypatch):
     """真实取消路径：提交合法作业 → 服务级 request_cancel → 目录
-    cancelled 且无下载 URL（晚到 success 不复活，无假 ready）。"""
+    cancelled 且无下载 URL（晚到 success 不复活，无假 ready）。
+
+    2026-12-12 随动：小 fixture 的 worker 有时在取消落地前已完成（合法的
+    completed 竞态会让断言二义）——按同库 slow_commit 先例把执行体阻塞到
+    取消受理之后再放行，使「晚到 success 不复活」路径确定性被执行。
+    """
+    import threading
+
+    from app.services.data_delivery import service as dl_service
+
+    entered = threading.Event()
+    release = threading.Event()
+    real_exec = dl_service._execute_delivery_sync
+
+    def slow_exec(*a, **k):
+        entered.set()
+        release.wait(15)
+        return real_exec(*a, **k)
+
+    monkeypatch.setattr(dl_service, "_execute_delivery_sync", slow_exec)
     client = journey_env["client"]
     ref = await _seed_fc("sess-1")
     submit = await client.post(
@@ -244,6 +264,7 @@ async def test_j2_cancelled_delivery_never_mints_url(journey_env):
     )
     assert submit.status_code in (200, 202), submit.text
     job_id = submit.json()["job_id"]
+    assert await asyncio.to_thread(entered.wait, 5), "交付 worker 未进入执行体"
 
     from app.core.database import SessionLocal
     from app.services.jobs.store import DurableJobStore
@@ -257,6 +278,7 @@ async def test_j2_cancelled_delivery_never_mints_url(journey_env):
             break
         await asyncio.sleep(0.05)
     assert cancelled, "运行中作业必须可取消"
+    release.set()  # 取消已受理 → 放行 worker 走晚到 success 收敛路径
 
     catalog = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
     items = catalog.json()["items"]
@@ -278,6 +300,7 @@ async def test_j2_ticket_expiry_reauth(journey_env):
         headers={"X-Test-User": "user-1"})
     assert submit.status_code in (200, 202), submit.text
     job_id = submit.json()["job_id"]
+    assert await asyncio.to_thread(entered.wait, 5), "交付 worker 未进入执行体"
     await _wait_job(job_id)
     catalog = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
     member = next(i for i in catalog.json()["items"]
@@ -444,6 +467,7 @@ async def test_j3_project_scope_membership_gate(journey_env):
     )
     assert submit.status_code in (200, 202), submit.text
     job_id = submit.json()["job_id"]
+    assert await asyncio.to_thread(entered.wait, 5), "交付 worker 未进入执行体"
     await _wait_job(job_id)
 
     ok = await client.get(

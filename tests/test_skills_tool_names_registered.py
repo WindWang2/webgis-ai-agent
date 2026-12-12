@@ -73,6 +73,11 @@ NON_TOOL_IDENTIFIERS = {
     # 是 create_new_skill（app/tools/skills.py 注册），README.md 无
     # frontmatter 不会注入 LLM，不存在 UNKNOWN_TOOL 风险。
     "skill_creator",
+    # #2410 local-geodata.md 的 get_local_child_districts 关键字参数名
+    # （parent_name/parent_level/child_level 是数据字段，不是工具）。
+    "parent_name",
+    "parent_level",
+    "child_level",
 }
 
 
