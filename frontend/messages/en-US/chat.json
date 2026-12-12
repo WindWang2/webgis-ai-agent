@@ -552,7 +552,12 @@
     "restoreResumed": "Restore verified: checkpoint matches current world state; resume via the plan",
     "restoreRequiresReplan": "Replan required: world state drifted from the checkpoint (see revalidation)",
     "restoreAbsent": "The source session has no continuation checkpoint",
-    "restoreBlocked": "Restore unavailable: {reason}"
+    "restoreBlocked": "Restore unavailable: {reason}",
+    "fork": "Fork from this checkpoint",
+    "forking": "Forking…",
+    "forkAria": "Fork a new session from the turn located by this checkpoint",
+    "forkedResult": "Forked new session {session} (checkpoint inherit: {restore})",
+    "forkIdempotent": "existing fork returned, no duplicate created"
   },
   "piObservability": {
     "title": "Pi runtime · cache {cache} · switches {switches}",
@@ -573,7 +578,9 @@
     "refresh": "Refresh",
     "refreshing": "Refreshing…",
     "refreshAria": "Refresh Pi runtime observability",
-    "detailAria": "Pi runtime observability details"
+    "detailAria": "Pi runtime observability details",
+    "providerSwitchAttribution": "Switch attribution {percent}% (attributed {attributed} · unattributed {unattributed})",
+    "providerSwitchAttributionUnknown": "Switch attribution unknown (no event samples)"
   },
   "sources": {
     "label": "Session materials",

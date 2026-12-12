@@ -297,3 +297,9 @@ async def test_pi_observability_provider_switch_session_filtering(
     assert session_events[0]["reason_codes"] == [
         "primary_cooldown:30s", "fallback_first_capable",
     ]
+    # ADR-0342 WP1：归属三桶 + 归属率（加性键；failback 设计性不归属
+    # 单列 unattributed_by_design，不进分母 → ratio = 2/2 = 1.0）
+    assert ps["attributed"] == 2
+    assert ps["unattributed"] == 0
+    assert ps["unattributed_by_design"] == 1
+    assert ps["attributed_ratio"] == 1.0

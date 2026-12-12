@@ -349,3 +349,83 @@ describe('ContinuationPanel — restore 动作（ADR-0337 WP3）', () => {
     );
   });
 });
+
+// ── ADR-0342 WP3：「从此检查点分叉」动作与结果 ─────────────────────────────
+describe('ContinuationPanel — fork 动作（ADR-0342 WP3）', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+  });
+
+  function mountWithFork(view: ContinuationView | undefined, turnId: string | null) {
+    apiFetch.mockImplementationOnce(() =>
+      view instanceof Error ? Promise.reject(view) : Promise.resolve({ continuation: view }),
+    );
+    return render(
+      <I18nProvider>
+        <ContinuationPanel sessionId="s1" ownerToken="tok-1" forkTurnId={turnId} />
+      </I18nProvider>,
+    );
+  }
+
+  it('无 forkTurnId 时诚实缺省：不渲染分叉入口（面板不发明 turn）', async () => {
+    mountWithFork(FULL, null);
+    await screen.findByTestId('continuation-panel');
+    expect(screen.queryByTestId('continuation-fork')).toBeNull();
+  });
+
+  it('点击分叉走 POST /fork {turn_id} 契约并呈现新会话与 restore 结果', async () => {
+    const { userEvent } = await import('@testing-library/user-event');
+    mountWithFork(FULL, 'turn-abc-1');
+    await screen.findByTestId('continuation-panel');
+    const user = userEvent.setup();
+    apiFetch.mockImplementationOnce(() =>
+      Promise.resolve({
+        forked: true,
+        idempotent: false,
+        session_id: 'fork-9c8b7a65',
+        source_session_id: 's1',
+        turn_id: 'turn-abc-1',
+        continuation: { restore: 'resumed', checkpoint_found: true },
+      }),
+    );
+    await user.click(screen.getByTestId('continuation-fork'));
+    await waitFor(() => {
+      expect(screen.getByTestId('continuation-fork-result')).toHaveTextContent(
+        /fork-9c8b7a65/,
+      );
+      expect(screen.getByTestId('continuation-fork-result')).toHaveTextContent(
+        /resumed/,
+      );
+    });
+    // URL + method + body 契约
+    const forkCall = apiFetch.mock.calls.find(([path]) =>
+      String(path).includes('/fork'),
+    );
+    expect(forkCall?.[0]).toBe('/api/v1/chat/sessions/s1/fork');
+    expect(forkCall?.[1]?.method).toBe('POST');
+    expect(forkCall?.[1]?.body).toEqual({ turn_id: 'turn-abc-1' });
+  });
+
+  it('幂等分叉返回既有会话时如实标注（不冒充新建）', async () => {
+    const { userEvent } = await import('@testing-library/user-event');
+    mountWithFork(FULL, 'turn-abc-1');
+    await screen.findByTestId('continuation-panel');
+    const user = userEvent.setup();
+    apiFetch.mockImplementationOnce(() =>
+      Promise.resolve({
+        forked: true,
+        idempotent: true,
+        session_id: 'fork-9c8b7a65',
+        source_session_id: 's1',
+        turn_id: 'turn-abc-1',
+        continuation: { restore: 'absent', checkpoint_found: false },
+      }),
+    );
+    await user.click(screen.getByTestId('continuation-fork'));
+    const result = await screen.findByTestId('continuation-fork-result');
+    await waitFor(() => {
+      expect(result).toHaveTextContent(/既有分叉/);
+      expect(result).toHaveTextContent(/absent/);
+    });
+  });
+});

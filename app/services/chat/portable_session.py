@@ -17,7 +17,9 @@
   同款词表 + ``sanitize_error_msg``）；**内网地址**：绝对路径 → ``<path>``
   （``redact_paths``）+ 私网 host/DSN → ``<intranet>``（``_INTRANET_RE``）。
 - bundle 级有界：checkpoint 受检查点构造纪律约束（goal≤480 / steps≤16 /
-  refs≤16 / receipts≤16 / jobs≤8），决策摘要分页全量（≤4096 条截断如实披露）、自由文本零携带。
+  refs≤16 / receipts≤16 / jobs≤8），决策摘要**分页全量**（ADR-0342 WP2：
+  去截断 —— 页面结构 + 游标链完整携带，导入侧按游标校验完整性；
+  ``truncated`` 仅在调用方显式限制时出现并带原因），自由文本零携带。
 
 往返指纹：``bundle_fingerprint`` = checkpoint payload（去挥发键）的内容
 指纹（``content_fingerprint`` 单一来源）—— export → import → 再 export
@@ -45,11 +47,14 @@ logger = logging.getLogger(__name__)
 BUNDLE_FORMAT = "webgis.portable_session"
 BUNDLE_VERSION = 1
 
-#: 决策摘要分页边界（ADR-0339 WP5：摘要从尾窗改为**分页全量**——扫描恒
-#: 全量（总数与日志一致），内容按页携带；页面上界如实披露 truncated，
-#: 绝不让超长日志把导出包撑爆 2 MiB import 闸）。
+#: 决策摘要分页边界（ADR-0339 WP5 引入；ADR-0342 WP2 改语义：页面大小
+#: 保留 —— 摘要恒**分页全量**（页数不限），超长日志不再截断；
+#: ``truncated`` 仅在显式 ``max_entries`` 限制时出现并带原因）。
 DECISION_SUMMARY_PAGE_SIZE = 256
-DECISION_SUMMARY_MAX_PAGES = 16
+
+#: ADR-0342 WP2：显式限制的截断原因词（封闭词表；``truncated=true`` 时
+#: 必带 ``truncation_reason``）。
+DECISION_SUMMARY_TRUNCATION_EXPLICIT_LIMIT = "explicit_limit"
 
 #: 既有尾窗兼容面（bundle v1 读面保留：recent = 最后 ≤16 条）。
 DECISION_SUMMARY_WINDOW = 16
@@ -206,15 +211,25 @@ async def _usage_summary_projection(session_id: str, *, db: Any = None) -> Dict[
     })
 
 
-def _decision_summary_projection(session_id: str) -> Dict[str, Any]:
-    """决策日志摘要（ADR-0339 WP5）：JSONL 按 session 过滤的**分页全量**
-    扫描（自由文本零携带）。
+def _decision_summary_projection(
+    session_id: str, *, max_entries: Optional[int] = None,
+) -> Dict[str, Any]:
+    """决策日志摘要（ADR-0339 WP5 → ADR-0342 WP2 去截断）：JSONL 按
+    session 过滤的**分页全量**扫描（自由文本零携带）。
 
     - 扫描恒全量（流式逐行，不整读进内存）→ ``total_decisions`` 与决策
       日志条数一致（导出包摘要 = 日志事实，不再只是尾窗）；
-    - 内容分页携带（``page_size``×``page_count``），超长日志在
-      ``DECISION_SUMMARY_MAX_PAGES`` 处截断并 ``truncated=true`` 如实披露；
-    - ``recent``（最后 ≤16 条）保留 —— bundle v1 读面兼容（只增不改）。
+    - **分页全量（ADR-0342 WP2）**：``pages`` 携带完整决策日志引用 ——
+      每页 ``{cursor, offset, count, next_cursor}``（页大小
+      ``DECISION_SUMMARY_PAGE_SIZE``，页数不限，最后一页
+      ``next_cursor=null`` 收口）；``decisions`` 平面列表 = 全量条目
+      （bundle v1 读面兼容，只是不再截断）。导入侧
+      （:func:`validate_bundle`）按游标链校验完整性：页游标连续、
+      ``sum(count)==len(decisions)==total_decisions``、尾页收口；
+    - ``truncated`` **仅在显式 ``max_entries`` 限制时出现**，带
+      ``truncation_reason=explicit_limit``（保尾：携带最新 max_entries
+      条 —— recent 在任何日志长度下都是日志真实的最后 16 条）；默认
+      无限制 → 键缺席（零截断语义的事实面）。
     """
     from app.services.chat.decision_log import _LOG_PATH
 
@@ -248,20 +263,39 @@ def _decision_summary_projection(session_id: str) -> Dict[str, Any]:
         matched = []
     total = len(matched)
     page_size = DECISION_SUMMARY_PAGE_SIZE
-    max_entries = page_size * DECISION_SUMMARY_MAX_PAGES
-    # 保尾截断（review P1-4）：携带**最新** max_entries 条 —— recent（最后
-    # ≤16 条）在任何日志长度下都是日志真实的最后 16 条；超长日志被截掉的
-    # 是最旧段（truncated=true 如实披露），最新事实不丢。
-    carried = matched[-max_entries:] if total > max_entries else matched
+    # 显式限制（默认无）：保尾携带最新 max_entries 条（review P1-4 语义
+    # 保留 —— 被截掉的是最旧段，最新事实不丢），truncated + 原因如实。
+    if max_entries is not None and max_entries >= 0 and total > max_entries:
+        carried = matched[-max_entries:] if max_entries else []
+        truncated = True
+        truncation_reason = DECISION_SUMMARY_TRUNCATION_EXPLICIT_LIMIT
+    else:
+        carried = matched
+        truncated = False
+        truncation_reason = None
     page_count = (len(carried) + page_size - 1) // page_size
+    pages: list[Dict[str, Any]] = []
+    for idx in range(page_count):
+        offset = idx * page_size
+        count = min(page_size, len(carried) - offset)
+        pages.append({
+            "cursor": f"p{idx}",
+            "offset": offset,
+            "count": count,
+            "next_cursor": None if idx == page_count - 1 else f"p{idx + 1}",
+        })
     summary: Dict[str, Any] = {
         "available": True,
         "total_decisions": total,
         "page_size": page_size,
         "page_count": page_count,
-        "truncated": total > len(carried),
+        # ADR-0342 WP2：完整决策日志引用（游标链；页数不限零截断）。
+        "pages": pages,
         "decisions": sanitize_bundle_node(carried),
     }
+    if truncated:
+        summary["truncated"] = True
+        summary["truncation_reason"] = truncation_reason
     # bundle v1 兼容面：recent = 最后 ≤16 条（语义不变，只是不再是唯一内容）。
     summary["recent"] = summary["decisions"][-DECISION_SUMMARY_WINDOW:]
     return summary
@@ -296,7 +330,58 @@ async def validate_bundle(bundle: Any) -> Dict[str, Any]:
         if checkpoint.get("schema") != CHECKPOINT_SCHEMA or \
                 checkpoint.get("v") != CHECKPOINT_VERSION:
             raise ValueError("continuation_checkpoint schema/version mismatch")
+    _validate_decision_summary_cursors(bundle.get("decision_log_summary"))
     return bundle
+
+
+def _validate_decision_summary_cursors(summary: Any) -> None:
+    """导入侧游标完整性校验（ADR-0342 WP2）：缺页/断链/计数矛盾 typed 拒绝。
+
+    bundle 携带 ``pages``（分页游标链）时：
+    - 页游标从 ``p0`` 连续递增、尾页 ``next_cursor=null``；
+    - ``sum(page.count) == len(decisions) == total_decisions``；
+    任一不满足 → ``ValueError``（端点层 422）—— 不产假完整性。
+    无 ``pages`` 键（旧 bundle v1 形状）→ 跳过（向后兼容）。
+    """
+    if not isinstance(summary, dict) or "pages" not in summary:
+        return
+    pages = summary.get("pages")
+    decisions = summary.get("decisions")
+    total = summary.get("total_decisions")
+    if not isinstance(pages, list):
+        raise ValueError("decision_log_summary.pages must be a list")
+    if not isinstance(decisions, list) or not isinstance(total, int):
+        raise ValueError(
+            "decision_log_summary must carry decisions list and total count")
+    expected_total = len(decisions)
+    carried = 0
+    for idx, page in enumerate(pages):
+        if not isinstance(page, dict):
+            raise ValueError(f"decision_log_summary page {idx} must be an object")
+        cursor = str(page.get("cursor") or "")
+        if cursor != f"p{idx}":
+            raise ValueError(
+                "decision_log_summary cursor chain broken at page "
+                f"{idx}: got {cursor!r}, expected {'p' + str(idx)!r}")
+        count = page.get("count")
+        if not isinstance(count, int) or count < 0:
+            raise ValueError(f"decision_log_summary page {idx} count invalid")
+        carried += count
+        next_cursor = page.get("next_cursor")
+        is_last = idx == len(pages) - 1
+        if is_last and next_cursor is not None:
+            raise ValueError(
+                "decision_log_summary cursor chain does not terminate: "
+                f"last page {cursor!r} must carry next_cursor=null")
+        if not is_last and next_cursor != f"p{idx + 1}":
+            raise ValueError(
+                "decision_log_summary cursor chain broken after page "
+                f"{idx}: expected next_cursor={'p' + str(idx + 1)!r}")
+    if carried != expected_total or expected_total != total:
+        raise ValueError(
+            "decision_log_summary incomplete: pages carry "
+            f"{carried} entries, decisions={expected_total}, "
+            f"total_decisions={total}")
 
 
 async def import_session(

@@ -156,6 +156,8 @@ POST,/api/v1/chat/sessions/{session_id}/field-contracts/{contract_id}/retire,ses
 POST,/api/v1/chat/sessions/{session_id}/flow-product/inspect,session:write,N,N
 POST,/api/v1/chat/sessions/{session_id}/flow-product/preview,session:write,N,N
 POST,/api/v1/chat/sessions/{session_id}/flow-product/query,session:write,N,N
+POST,/api/v1/chat/sessions/{session_id}/fork,session:write,N,Y
+GET,/api/v1/chat/sessions/{session_id}/fork-compare,session:read,N,Y
 GET,/api/v1/chat/sessions/{session_id}/generated-files,session:read,N,Y
 POST,/api/v1/chat/sessions/{session_id}/interaction-events,session:write,N,N
 GET,/api/v1/chat/sessions/{session_id}/interaction-events/projection,session:read,N,N

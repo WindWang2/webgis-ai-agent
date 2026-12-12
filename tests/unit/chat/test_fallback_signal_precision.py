@@ -2,7 +2,7 @@
 
 pi_doctor ``fallback_signal_precision`` 从「无线上数据 → unavailable」推进
 到**合成事件流实测**：五类真实上游 400 形态（strict / json_schema /
-tool_schema / context_length / other）各 ≥3 例经宿主单源分类器
+tool_schema / context_length / other）各 ≥10 例经宿主单源分类器（ADR-0342 WP6 扩容）
 :class:`provider.classify_status_failure` 得混淆矩阵，precision = 命中数 /
 400 总数；``sample_source=chaos`` 显式披露（线上样本缺席不伪造、不混装）。
 """
@@ -32,14 +32,14 @@ _CATEGORIES = ("strict", "json_schema", "tool_schema",
 
 
 def test_corpus_has_five_categories_with_at_least_three_samples_each():
-    """语料形状：五类各 ≥3 例；期望码与词表一致（声明性自检）。"""
+    """语料形状：五类各 ≥10 例（ADR-0342 WP6：3→10）；期望码与词表一致。"""
     counts: dict[str, int] = {}
     for category, _text, expected in FALLBACK_SIGNAL_CORPUS:
         counts[category] = counts.get(category, 0) + 1
         assert expected == _EXPECTED_BY_CATEGORY[category]
     assert sorted(counts) == sorted(_CATEGORIES)
     for category, n in counts.items():
-        assert n >= 3, f"category {category} needs >=3 samples, got {n}"
+        assert n >= 10, f"category {category} needs >=10 samples, got {n}"
 
 
 @pytest.mark.parametrize("category", list(_CATEGORIES))
@@ -55,7 +55,7 @@ def test_category_samples_classify_to_expected_code(category):
 
 
 def test_measure_precision_full_hit_and_confusion_matrix():
-    """precision = 命中数 / 400 总数；混淆矩阵形状（5 类 × ≥3，逐类 hits）。"""
+    """precision = 命中数 / 400 总数；混淆矩阵形状（5 类 × ≥10，逐类 hits）。"""
     result = measure_fallback_signal_precision()
     assert result["sample_source"] == "chaos"
     assert result["total"] == len(FALLBACK_SIGNAL_CORPUS)
@@ -65,7 +65,7 @@ def test_measure_precision_full_hit_and_confusion_matrix():
     per = result["per_category"]
     assert set(per) == set(_CATEGORIES)
     for category, bucket in per.items():
-        assert bucket["samples"] >= 3
+        assert bucket["samples"] >= 10
         assert bucket["hits"] == bucket["samples"]
         predicted = bucket["predicted"]
         assert set(predicted) == {_EXPECTED_BY_CATEGORY[category]}

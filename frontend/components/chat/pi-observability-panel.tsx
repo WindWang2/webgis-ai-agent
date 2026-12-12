@@ -54,6 +54,11 @@ export interface PiObservabilityView {
     total?: number;
     session_events?: ProviderSwitchEvent[];
     reason?: string;
+    /** ADR-0342 WP1：归属三桶 + 归属率（分母不含设计性不归属）。 */
+    attributed?: number;
+    unattributed?: number;
+    unattributed_by_design?: number;
+    attributed_ratio?: number | null;
   };
   usage_summary?: {
     available?: boolean;
@@ -283,6 +288,21 @@ export function PiObservabilityPanel({ sessionId, ownerToken }: Props) {
               total: switches.total ?? 0,
             })}
           </p>
+          {typeof switches.attributed_ratio === 'number' && (
+            <p className="text-meta text-ink-muted" role="status">
+              {t('chat.piObservability.providerSwitchAttribution', {
+                percent: Math.round((switches.attributed_ratio as number) * 100),
+                attributed: switches.attributed ?? 0,
+                unattributed: switches.unattributed ?? 0,
+              })}
+            </p>
+          )}
+          {switches.available !== false &&
+            typeof switches.attributed_ratio !== 'number' && (
+            <p className="text-meta text-ink-muted" role="status">
+              {t('chat.piObservability.providerSwitchAttributionUnknown')}
+            </p>
+          )}
           {healthEntries.length > 0 && (
             <ul
               className="list-none space-y-0.5"

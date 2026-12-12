@@ -604,6 +604,15 @@
   "receipt": "null|object",
   "verdict": "string"
  },
+ "GET /api/v1/chat/sessions/{session_id}/fork-compare": {
+  "__model__": "SessionForkCompareResponse",
+  "cost_delta_micro_usd": "integer|null",
+  "decision_delta": "integer|null",
+  "family_root": "string",
+  "other_session_id": "string",
+  "session_id": "string",
+  "sessions": "object"
+ },
  "GET /api/v1/chat/sessions/{session_id}/generated-files": {
   "__model__": "SessionGeneratedFilesResponse",
   "items": "array<GeneratedFileItem>"
@@ -3035,6 +3044,16 @@
   "proposal": "FeatureProposalSummaryResponse",
   "rebased_to": "null|object",
   "recovered_to": "null|string"
+ },
+ "POST /api/v1/chat/sessions/{session_id}/fork": {
+  "__model__": "SessionForkResponse",
+  "continuation": "object",
+  "forked": "boolean",
+  "idempotent": "boolean",
+  "session_id": "string",
+  "source_session_id": "string",
+  "turn_id": "string",
+  "usage_baseline": "object"
  },
  "POST /api/v1/chat/sessions/{session_id}/interaction-events": {
   "__model__": "InteractionIngestResponse",
