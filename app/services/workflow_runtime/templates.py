@@ -110,6 +110,54 @@ def validate_param_values(
     return errors
 
 
+def parameter_schema_compatibility(
+    old_schema: Optional[Dict[str, Any]],
+    new_schema: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """两版模板参数 schema 的**升级兼容性判定**（ADR-0341 WP1）。
+
+    breaking 词表（升级拒绝面）：``field_removed``（新 schema 删了旧
+    字段）/ ``type_changed``（字段类型变化）/ ``enum_narrowed``（枚举
+    收窄，旧合法值不再合法）/ ``required_added``（新增必填——既有调用
+    方不供给即断）。新增可选字段兼容（不拒）。返回
+    ``{compatible, reasons: [{field, code}]}``（compat 借 api_compat
+    diff 思路；非 HTTP 层错误形状）。
+    """
+    old_props = (old_schema or {}).get("properties") \
+        if isinstance((old_schema or {}).get("properties"), dict) else {}
+    new_props = (new_schema or {}).get("properties") \
+        if isinstance((new_schema or {}).get("properties"), dict) else {}
+    old_required = (old_schema or {}).get("required") \
+        if isinstance((old_schema or {}).get("required"), list) else []
+    new_required = (new_schema or {}).get("required") \
+        if isinstance((new_schema or {}).get("required"), list) else []
+    reasons: List[Dict[str, str]] = []
+    for key, old_spec in old_props.items():
+        if not isinstance(key, str):
+            continue
+        if key not in new_props:
+            reasons.append({"field": key, "code": "field_removed"})
+            continue
+        new_spec = new_props.get(key)
+        old_type = old_spec.get("type") if isinstance(old_spec, dict) else None
+        new_type = new_spec.get("type") if isinstance(new_spec, dict) else None
+        if old_type and new_type and old_type != new_type:
+            reasons.append({"field": key, "code": "type_changed"})
+            continue
+        old_enum = old_spec.get("enum") \
+            if isinstance(old_spec, dict) and isinstance(old_spec.get("enum"), list) else None
+        new_enum = new_spec.get("enum") \
+            if isinstance(new_spec, dict) and isinstance(new_spec.get("enum"), list) else None
+        if old_enum and new_enum:
+            narrowed = [v for v in old_enum if v not in new_enum]
+            if narrowed:
+                reasons.append({"field": key, "code": "enum_narrowed"})
+    for key in new_required:
+        if isinstance(key, str) and key not in old_required and key in new_props:
+            reasons.append({"field": key, "code": "required_added"})
+    return {"compatible": not reasons, "reasons": reasons}
+
+
 def instantiate_template(
     db: Session,
     project_id: str,
@@ -322,6 +370,7 @@ __all__ = [
     "WORKFLOW_TEMPLATE_SENTINEL",
     "TemplateError",
     "is_template",
+    "parameter_schema_compatibility",
     "scan_ref_bindings",
     "save_template",
     "list_templates",

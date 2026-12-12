@@ -317,36 +317,55 @@ def get_workflow_run_metrics(
         raise HTTPException(status_code=404, detail="Workflow not found")
     window = min(max(window_days, 1), 365)
     if not bucket:
-        return WF_METRICS.workflow_run_metrics(db, workflow_id=workflow_id, window_days=window)
+        result = WF_METRICS.workflow_run_metrics(db, workflow_id=workflow_id, window_days=window)
+    else:
+        try:
+            result = WF_METRICS.workflow_run_metrics_series(
+                db, workflow_id=workflow_id, window_days=window, bucket=bucket
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "INVALID_BUCKET", "reason": str(exc)},
+            ) from exc
+    # ADR-0341 WP4：SLA 达成率 additive 面（旁路面，失败不阻断指标读取）。
     try:
-        return WF_METRICS.workflow_run_metrics_series(
-            db, workflow_id=workflow_id, window_days=window, bucket=bucket
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail={"code": "INVALID_BUCKET", "reason": str(exc)},
-        ) from exc
+        from app.services.workflow_runtime.sla import sla_compliance
+        compliance = sla_compliance(
+            db, project_id=project_id, workflow_id=workflow_id,
+            window_days=window, user_id=user_id,
+            org_id=org_id if isinstance(org_id, int) else None)
+        result.sla_compliance_rate = compliance.get("rate")
+        result.sla_evaluated_runs = int(compliance.get("evaluated_runs") or 0)
+        result.sla_count = int(compliance.get("sla_count") or 0)
+        result.sla_breach_reasons = dict(compliance.get("breach_reasons") or {})
+    except Exception:  # noqa: BLE001 — SLA additive 面不炸指标读取
+        db.rollback()
+    return result
 
 
 # ── v5（ADR-0338 WP5/WP6）：运行成本与预算阈值 ───────────────────────────
 
 
 class BudgetCreateRequest(BaseModel):
-    """创建成本预算：作用域 + micro-USD 阈值 + opt-in 调度暂停位。"""
+    """创建成本预算：作用域 + micro-USD 阈值 + 口径维度 + opt-in 暂停位。"""
 
     scope: str = Field(min_length=1, max_length=16)
     threshold_micro_usd: int = Field(ge=1)
     workflow_id: Optional[str] = Field(default=None, max_length=255)
     pause_scheduling: bool = False
+    #: 统一预算口径（ADR-0341 WP2）：workflow_runs（默认= v5 基数）/
+    #: chat_sessions / all（后两者仅 scope=project）。
+    usage_scope: str = Field(default="workflow_runs", max_length=16)
 
 
 class BudgetUpdateRequest(BaseModel):
-    """更新预算：阈值 / 暂停位 / 停用（缺省不改）。"""
+    """更新预算：阈值 / 暂停位 / 停用 / 口径（缺省不改）。"""
 
     threshold_micro_usd: Optional[int] = Field(default=None, ge=1)
     pause_scheduling: Optional[bool] = None
     enabled: Optional[bool] = None
+    usage_scope: Optional[str] = Field(default=None, max_length=16)
 
 
 class BudgetView(BaseModel):
@@ -355,6 +374,7 @@ class BudgetView(BaseModel):
     project_id: str
     workflow_id: Optional[str] = None
     threshold_micro_usd: int
+    usage_scope: str = "workflow_runs"
     pause_scheduling: bool
     enabled: bool
     created_by: Optional[str] = None
@@ -382,6 +402,8 @@ class BudgetEventView(BaseModel):
     threshold_micro_usd: Optional[int] = None
     cost_source: Optional[str] = None
     scope: Optional[str] = None
+    usage_scope: Optional[str] = None
+    usage_breakdown: Optional[Dict[str, int]] = None
     created_at: str = ""
 
 
@@ -421,6 +443,8 @@ def _event_view(row: Any) -> BudgetEventView:
         threshold_micro_usd=row.threshold_micro_usd,
         cost_source=row.cost_source,
         scope=row.scope,
+        usage_scope=getattr(row, "usage_scope", None),
+        usage_breakdown=getattr(row, "usage_breakdown_json", None),
         created_at=str(row.created_at or ""),
     )
 
@@ -442,6 +466,7 @@ def create_workflow_budget(
             threshold_micro_usd=body.threshold_micro_usd,
             workflow_id=body.workflow_id,
             pause_scheduling=body.pause_scheduling,
+            usage_scope=body.usage_scope,
             user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
     except BudgetError as exc:
         status = 404 if exc.code in (
@@ -491,6 +516,7 @@ def update_workflow_budget(
             threshold_micro_usd=body.threshold_micro_usd,
             pause_scheduling=body.pause_scheduling,
             enabled=body.enabled,
+            usage_scope=body.usage_scope,
             user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
     except BudgetError as exc:
         status = 404 if exc.code in (
@@ -591,6 +617,15 @@ def get_workflow_costs(
         ).scalars().all()
     )
     materialized = materialize_run_costs(db, rows)
+    # ADR-0341 WP2：chat_sessions/all 口径预算的读路径重评估（旁路面，
+    # 失败不阻断成本读取——聊天用量在 run 物化链之外累积）。
+    try:
+        from app.services.workflow_runtime.budgets import evaluate_usage_budgets
+        evaluate_usage_budgets(
+            db, project_id=project_id, user_id=user_id,
+            org_id=org_id if isinstance(org_id, int) else None)
+    except Exception:  # noqa: BLE001 — 口径旁路面不炸读路径
+        db.rollback()
     blocks = [b for b in (run_cost_block(r) for r in rows) if b is not None]
     series = cost_time_series(blocks)
     total = sum(
@@ -618,4 +653,205 @@ def get_workflow_costs(
         series=series,
         budgets=[_budget_view(r) for r in budget_rows],
         threshold_events=[_event_view(r) for r in event_rows],
+    )
+
+
+# ── v6（ADR-0341 WP4）：运行 SLA 监控 ───────────────────────────────────
+
+
+class SlaCreateRequest(BaseModel):
+    """创建 SLA：作用域 + 判据（至少一项；可空 = 不判）。"""
+
+    scope: str = Field(min_length=1, max_length=16)
+    workflow_id: Optional[str] = Field(default=None, max_length=255)
+    max_duration_ms: Optional[int] = Field(default=None, ge=1)
+    min_success_rate: Optional[float] = Field(default=None, gt=0.0, le=1.0)
+    max_queue_minutes: Optional[int] = Field(default=None, ge=1)
+
+
+class SlaUpdateRequest(BaseModel):
+    """更新 SLA：判据 / 启停（缺省不改）。"""
+
+    enabled: Optional[bool] = None
+    max_duration_ms: Optional[int] = Field(default=None, ge=1)
+    min_success_rate: Optional[float] = Field(default=None, gt=0.0, le=1.0)
+    max_queue_minutes: Optional[int] = Field(default=None, ge=1)
+
+
+class SlaView(BaseModel):
+    id: str
+    scope: str
+    project_id: str
+    workflow_id: Optional[str] = None
+    max_duration_ms: Optional[int] = None
+    min_success_rate: Optional[float] = None
+    max_queue_minutes: Optional[int] = None
+    enabled: bool
+    last_state: Optional[str] = None
+    last_evaluated_run_id: Optional[str] = None
+    last_evaluated_at: str = ""
+    created_by: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class SlaMutationResponse(BaseModel):
+    success: bool = True
+    sla: SlaView
+
+
+class SlaListResponse(BaseModel):
+    success: bool = True
+    project_id: str
+    slas: List[SlaView] = Field(default_factory=list)
+
+
+class SlaComplianceResponse(BaseModel):
+    """SLA 达成率（窗口聚合；无 SLA/无样本 → rate=None 诚实降级）。"""
+
+    success: bool = True
+    project_id: str
+    window_days: int
+    sla_count: int
+    evaluated_runs: int
+    compliant_runs: int
+    rate: Optional[float] = None
+    breach_reasons: Dict[str, int] = Field(default_factory=dict)
+
+
+def _sla_view(row: Any) -> SlaView:
+    from app.services.workflow_runtime.sla import sla_view
+
+    return SlaView(**sla_view(row))
+
+
+def _raise_sla_error(exc: Exception) -> None:
+    from app.services.workflow_runtime.sla import SlaError
+
+    if isinstance(exc, SlaError):
+        status = 404 if exc.code in (
+            "PROJECT_NOT_WRITABLE", "SLA_NOT_FOUND", "WORKFLOW_NOT_FOUND") else 422
+        raise HTTPException(
+            status_code=status, detail={"code": exc.code, "reason": exc.detail})
+    raise exc
+
+
+@router.post("/workflow-slas", response_model=SlaMutationResponse, status_code=201)
+def create_workflow_sla(
+    project_id: str,
+    body: SlaCreateRequest,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> SlaMutationResponse:
+    """创建运行 SLA（ADR-0341 WP4：project/workflow 作用域 × 三项判据）。"""
+    from app.services.workflow_runtime.sla import create_sla
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = create_sla(
+            db, project_id=project_id, scope=body.scope,
+            workflow_id=body.workflow_id,
+            max_duration_ms=body.max_duration_ms,
+            min_success_rate=body.min_success_rate,
+            max_queue_minutes=body.max_queue_minutes,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except Exception as exc:
+        _raise_sla_error(exc)
+    return SlaMutationResponse(sla=_sla_view(row))
+
+
+@router.get("/workflow-slas", response_model=SlaListResponse)
+def list_workflow_slas(
+    project_id: str,
+    workflow_id: Optional[str] = None,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> SlaListResponse:
+    """项目 SLA 清单（读守卫；可选 workflow 过滤）。"""
+    from app.services.workflow_runtime.sla import list_slas
+
+    user_id, org_id = actor_ids(user)
+    try:
+        rows = list_slas(
+            db, project_id=project_id, workflow_id=workflow_id,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except Exception as exc:
+        _raise_sla_error(exc)
+    return SlaListResponse(project_id=project_id, slas=[_sla_view(r) for r in rows])
+
+
+@router.put("/workflow-slas/{sla_id}", response_model=SlaMutationResponse)
+def update_workflow_sla(
+    project_id: str,
+    sla_id: str,
+    body: SlaUpdateRequest,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> SlaMutationResponse:
+    """更新 SLA（判据 / 启停）。"""
+    from app.services.workflow_runtime.sla import update_sla
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = update_sla(
+            db, sla_id,
+            enabled=body.enabled,
+            max_duration_ms=body.max_duration_ms,
+            min_success_rate=body.min_success_rate,
+            max_queue_minutes=body.max_queue_minutes,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except Exception as exc:
+        _raise_sla_error(exc)
+    return SlaMutationResponse(sla=_sla_view(row))
+
+
+@router.delete("/workflow-slas/{sla_id}", response_model=SlaListResponse)
+def delete_workflow_sla(
+    project_id: str,
+    sla_id: str,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> SlaListResponse:
+    """删除 SLA（通知账保留——append-only 证据）。"""
+    from app.services.workflow_runtime.sla import delete_sla, list_slas
+
+    user_id, org_id = actor_ids(user)
+    try:
+        delete_sla(db, sla_id, user_id=user_id,
+                   org_id=org_id if isinstance(org_id, int) else None)
+        rows = list_slas(db, project_id=project_id, user_id=user_id,
+                         org_id=org_id if isinstance(org_id, int) else None)
+    except Exception as exc:
+        _raise_sla_error(exc)
+    return SlaListResponse(project_id=project_id, slas=[_sla_view(r) for r in rows])
+
+
+@router.get("/workflow-sla-compliance", response_model=SlaComplianceResponse)
+def get_workflow_sla_compliance(
+    project_id: str,
+    workflow_id: Optional[str] = None,
+    window_days: int = 30,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> SlaComplianceResponse:
+    """SLA 达成率（窗口内终态 run 判据重放；诚实降级 rate=None）。"""
+    from app.services.workflow_runtime.sla import sla_compliance
+
+    user_id, org_id = actor_ids(user)
+    window = min(max(window_days, 1), 365)
+    try:
+        compliance = sla_compliance(
+            db, project_id=project_id, workflow_id=workflow_id,
+            window_days=window, user_id=user_id,
+            org_id=org_id if isinstance(org_id, int) else None)
+    except Exception as exc:
+        _raise_sla_error(exc)
+    return SlaComplianceResponse(
+        project_id=project_id,
+        window_days=window,
+        sla_count=int(compliance.get("sla_count") or 0),
+        evaluated_runs=int(compliance.get("evaluated_runs") or 0),
+        compliant_runs=int(compliance.get("compliant_runs") or 0),
+        rate=compliance.get("rate"),
+        breach_reasons=dict(compliance.get("breach_reasons") or {}),
     )
