@@ -149,6 +149,12 @@
   "project_id": "string",
   "snapshot_id": "string"
  },
+ "DELETE /api/v1/projects/{project_id}/workflows/budgets/{budget_id}": {
+  "__model__": "BudgetListResponse",
+  "budgets": "array<BudgetView>",
+  "project_id": "string",
+  "success": "boolean"
+ },
  "DELETE /api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id}": {
   "__model__": "HookActionResponse",
   "id": "string",
@@ -216,8 +222,18 @@
   "job": "object",
   "pages": "array<unknown>"
  },
+ "GET /api/v1/atlas/jobs/{job_id}/approvals": {
+  "__model__": "AtlasApprovalResponse",
+  "approval": "AtlasApprovalView",
+  "success": "boolean"
+ },
  "GET /api/v1/atlas/jobs/{job_id}/plan-diff": {
   "__model__": "AtlasPlanDiffResponse",
+  "diff": "object",
+  "success": "boolean"
+ },
+ "GET /api/v1/atlas/jobs/{job_id}/qa-report-diff": {
+  "__model__": "AtlasQaReportDiffResponse",
   "diff": "object",
   "success": "boolean"
  },
@@ -226,10 +242,22 @@
   "success": "boolean",
   "templates": "array<AtlasTemplateView>"
  },
+ "GET /api/v1/atlas/templates/marketplace": {
+  "__model__": "AtlasTemplateMarketListResponse",
+  "project_id": "string",
+  "success": "boolean",
+  "templates": "array<AtlasTemplateView>"
+ },
  "GET /api/v1/atlas/templates/{template_id}": {
   "__model__": "AtlasTemplateMutationResponse",
   "success": "boolean",
   "template": "AtlasTemplateView"
+ },
+ "GET /api/v1/atlas/templates/{template_id}/versions": {
+  "__model__": "AtlasTemplateVersionsResponse",
+  "lineage_id": "string",
+  "success": "boolean",
+  "versions": "array<AtlasTemplateView>"
  },
  "GET /api/v1/auth/me": {
   "__model__": "MeResponse",
@@ -1752,6 +1780,11 @@
   "unattributed_calls": "integer",
   "window_days": "integer"
  },
+ "GET /api/v1/projects/{project_id}/workflow-template-market": {
+  "__model__": "TemplateMarketListResponse",
+  "project_id": "string",
+  "templates": "array<WorkflowTemplateView>"
+ },
  "GET /api/v1/projects/{project_id}/workflow-templates": {
   "__model__": "TemplateListResponse",
   "templates": "array<WorkflowTemplateView>"
@@ -1763,6 +1796,18 @@
   "limit": "integer",
   "offset": "integer",
   "total": "integer"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/budget-events": {
+  "__model__": "BudgetEventListResponse",
+  "events": "array<BudgetEventView>",
+  "project_id": "string",
+  "success": "boolean"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/budgets": {
+  "__model__": "BudgetListResponse",
+  "budgets": "array<BudgetView>",
+  "project_id": "string",
+  "success": "boolean"
  },
  "GET /api/v1/projects/{project_id}/workflows/export": {
   "__model__": "WorkflowExportResponse",
@@ -1783,6 +1828,18 @@
   "updated_at": "string",
   "version": "integer"
  },
+ "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/costs": {
+  "__model__": "WorkflowCostsResponse",
+  "budgets": "array<BudgetView>",
+  "cost_source": "null|string",
+  "cost_total_micro_usd": "integer|null",
+  "runs_materialized": "integer",
+  "series": "array<object>",
+  "success": "boolean",
+  "threshold_events": "array<BudgetEventView>",
+  "window_days": "integer",
+  "workflow_id": "string"
+ },
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/hooks": {
   "__model__": "HookListResponse",
   "items": "array<HookView>",
@@ -1791,6 +1848,8 @@
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/metrics": {
   "__model__": "WorkflowRunMetricsResponse",
   "bucket": "null|string",
+  "cost_source": "null|string",
+  "cost_total_micro_usd": "integer|null",
   "failure_reasons": "array<FailureReasonCount>",
   "p50_ms": "integer|null",
   "p95_ms": "integer|null",
@@ -1821,6 +1880,9 @@
  },
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/runs/compare": {
   "__model__": "RunCompareResponse",
+  "cost_a": "RunCostProjection|null",
+  "cost_b": "RunCostProjection|null",
+  "cost_delta_micro_usd": "integer|null",
   "diff": "RunDiff"
  },
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}/schedules": {
@@ -2492,6 +2554,26 @@
   "sheet_count": "integer",
   "sheets": "array<unknown>"
  },
+ "POST /api/v1/atlas/jobs/{job_id}/approvals/approve": {
+  "__model__": "AtlasApprovalResponse",
+  "approval": "AtlasApprovalView",
+  "success": "boolean"
+ },
+ "POST /api/v1/atlas/jobs/{job_id}/approvals/publish": {
+  "__model__": "AtlasApprovalResponse",
+  "approval": "AtlasApprovalView",
+  "success": "boolean"
+ },
+ "POST /api/v1/atlas/jobs/{job_id}/approvals/reject": {
+  "__model__": "AtlasApprovalResponse",
+  "approval": "AtlasApprovalView",
+  "success": "boolean"
+ },
+ "POST /api/v1/atlas/jobs/{job_id}/approvals/submit [201]": {
+  "__model__": "AtlasApprovalResponse",
+  "approval": "AtlasApprovalView",
+  "success": "boolean"
+ },
  "POST /api/v1/atlas/jobs/{job_id}/index-map": {
   "__model__": "AtlasIndexMapResponse",
   "filename": "string",
@@ -2523,6 +2605,26 @@
   "policy_resolved": "object",
   "success": "boolean",
   "template_id": "string"
+ },
+ "POST /api/v1/atlas/templates/{template_id}/deprecate": {
+  "__model__": "AtlasTemplateListResponse",
+  "success": "boolean",
+  "templates": "array<AtlasTemplateView>"
+ },
+ "POST /api/v1/atlas/templates/{template_id}/publish": {
+  "__model__": "AtlasTemplateMutationResponse",
+  "success": "boolean",
+  "template": "AtlasTemplateView"
+ },
+ "POST /api/v1/atlas/templates/{template_id}/subscribe [201]": {
+  "__model__": "AtlasTemplateMutationResponse",
+  "success": "boolean",
+  "template": "AtlasTemplateView"
+ },
+ "POST /api/v1/atlas/templates/{template_id}/versions [201]": {
+  "__model__": "AtlasTemplateMutationResponse",
+  "success": "boolean",
+  "template": "AtlasTemplateView"
  },
  "POST /api/v1/auth/login": {
   "__model__": "TokenResponse",
@@ -4523,9 +4625,21 @@
   "source_session_id": "string",
   "status": "string"
  },
+ "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/deprecate": {
+  "__model__": "TemplateSaveResponse",
+  "template": "WorkflowTemplateView"
+ },
  "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/instantiate": {
   "__model__": "TemplateInstantiateResponse",
   "workflow": "WorkflowResponse"
+ },
+ "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/publish": {
+  "__model__": "TemplateSaveResponse",
+  "template": "WorkflowTemplateView"
+ },
+ "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/subscribe [201]": {
+  "__model__": "TemplateSaveResponse",
+  "template": "WorkflowTemplateView"
  },
  "POST /api/v1/projects/{project_id}/workflows": {
   "__model__": "WorkflowResponse",
@@ -4540,6 +4654,11 @@
   "project_id": "string",
   "updated_at": "string",
   "version": "integer"
+ },
+ "POST /api/v1/projects/{project_id}/workflows/budgets [201]": {
+  "__model__": "BudgetMutationResponse",
+  "budget": "BudgetView",
+  "success": "boolean"
  },
  "POST /api/v1/projects/{project_id}/workflows/from-session": {
   "__model__": "WorkflowCompileResponse",
@@ -5177,6 +5296,11 @@
   "owner_id": "null|string",
   "status": "string",
   "updated_at": "string"
+ },
+ "PUT /api/v1/projects/{project_id}/workflows/budgets/{budget_id}": {
+  "__model__": "BudgetMutationResponse",
+  "budget": "BudgetView",
+  "success": "boolean"
  },
  "PUT /api/v1/projects/{project_id}/workflows/{workflow_id}": {
   "__model__": "WorkflowResponse",
