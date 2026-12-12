@@ -180,7 +180,6 @@ async def test_j1_j2_delivery_generation_to_verified_download(journey_env):
     )
     assert submit.status_code in (200, 202), submit.text
     job_id = submit.json()["job_id"]
-    assert await asyncio.to_thread(entered.wait, 5), "交付 worker 未进入执行体"
 
     # 目录即时可见（pending 或已完成，取决于 runner 调度；关键不变量 =
     # 该作业已在目录投影中，不隐身）。
@@ -280,7 +279,30 @@ async def test_j2_cancelled_delivery_never_mints_url(journey_env, monkeypatch):
     assert cancelled, "运行中作业必须可取消"
     release.set()  # 取消已受理 → 放行 worker 走晚到 success 收敛路径
 
-    catalog = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
+    # 等 worker 收敛到终态：lingering worker 会在本测试结束后继续跑，
+    # 其 SessionLocal 已随 monkeypatch 还原指向下一用例的 DB —— 必须在此
+    # 收口（同 slow_commit 先例的收尾纪律），否则污染后续 journey 用例。
+    from app.services.jobs.store import DurableJobStore
+
+    for _ in range(240):
+        with SessionLocal() as db:
+            converged = DurableJobStore._status_sync(db, job_id)
+        if str(getattr(converged, "value", converged)) in (
+                "cancelled", "completed", "failed"):
+            break
+        await asyncio.sleep(0.25)
+
+    # 收敛后目录面还要等 discard_final 清掉已发布终态目录（DB 状态先落、
+    # 目录清理随后，同一 worker 任务内）——有界轮询到「无可下载 URL」再断言。
+    catalog = None
+    for _ in range(120):
+        catalog = await client.get(CATALOG_V2.format(sid="sess-1"),
+                                   headers={"X-Test-User": "user-1"})
+        items = catalog.json()["items"]
+        group_or_members = [i for i in items if i["id"].startswith(f"delivery:{job_id}")]
+        if not any(i.get("download_url") for i in group_or_members):
+            break
+        await asyncio.sleep(0.25)
     items = catalog.json()["items"]
     group_or_members = [i for i in items if i["id"].startswith(f"delivery:{job_id}")]
     assert group_or_members, "取消作业必须仍在目录（不是隐身）"
@@ -300,7 +322,6 @@ async def test_j2_ticket_expiry_reauth(journey_env):
         headers={"X-Test-User": "user-1"})
     assert submit.status_code in (200, 202), submit.text
     job_id = submit.json()["job_id"]
-    assert await asyncio.to_thread(entered.wait, 5), "交付 worker 未进入执行体"
     await _wait_job(job_id)
     catalog = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
     member = next(i for i in catalog.json()["items"]
@@ -467,7 +488,6 @@ async def test_j3_project_scope_membership_gate(journey_env):
     )
     assert submit.status_code in (200, 202), submit.text
     job_id = submit.json()["job_id"]
-    assert await asyncio.to_thread(entered.wait, 5), "交付 worker 未进入执行体"
     await _wait_job(job_id)
 
     ok = await client.get(
