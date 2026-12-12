@@ -12,6 +12,8 @@
 from __future__ import annotations
 
 import pytest
+
+from app.services.chat.continuation_checkpoint import HOST_FORK_ENTRIES
 import pytest_asyncio
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -32,11 +34,7 @@ def _service_result(outcome: str, **extra) -> dict:
         "vendor_tree": {"supported": False, "reason_code": "tree_restore_unsupported"},
         "host_fork_entry": {
             "wired": True,
-            "entries": [
-                "tool_action:webgis_continuation_inspect:action=restore",
-                "runtime:GET /chat/sessions/{id}/runtime?restore=1&source=",
-                "panel:ContinuationPanel restore action",
-            ],
+            "entries": list(HOST_FORK_ENTRIES),
             "note": "wired",
         },
         "alias_inherited": False,
@@ -109,7 +107,7 @@ async def test_tool_restore_same_owner_passthrough_resumed(monkeypatch):
     assert payload["status"] == "resumed"
     assert payload["alias_inherited"] is False
     assert payload["host_fork_entry"]["wired"] is True
-    assert len(payload["host_fork_entry"]["entries"]) == 3
+    assert len(payload["host_fork_entry"]["entries"]) == 4
 
 
 async def test_tool_restore_same_owner_absent(monkeypatch):

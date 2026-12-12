@@ -71,11 +71,12 @@ TREE_RESTORE_UNSUPPORTED = "tree_restore_unsupported"
 HOST_FORK_UNWIRED = "host_fork_unwired"
 #: ADR-0337 WP3：宿主恢复入口已接线（产品入口清单——事实披露，单一来源：
 #: residual 快照与 restore_continuation 返回块共用，doctor/工具/HTTP 各面
-#: 不各说各话）。
+#: 不各说各话）；ADR-0342 WP3：会话分叉 HTTP 产品入口入列（第 4 入口）。
 HOST_FORK_ENTRIES = (
     "tool_action:webgis_continuation_inspect:action=restore",
     "runtime:GET /chat/sessions/{id}/runtime?restore=1&source=",
     "panel:ContinuationPanel restore action",
+    "http:POST /chat/sessions/{id}/fork",
 )
 _HOST_FORK_WIRED_NOTE = (
     "host restore entries wired (tool action / runtime param / panel); "
@@ -560,6 +561,9 @@ async def inspect_continuation(
         "checkpoint_id": checkpoint.get("checkpoint_id") or "",
         "fingerprint": checkpoint.get("fingerprint") or "",
         "sequence": checkpoint.get("sequence"),
+        # ADR-0342 WP3：检查点定位的 turn（分叉动作的事实源；加性可选键，
+        # 检查点 payload 的 task.turn_id 同源投影）。
+        "turn_id": str((checkpoint.get("task") or {}).get("turn_id") or ""),
         "compaction": checkpoint.get("compaction") or {},
         # ADR-0326（goal P5 WP3）：最近一次带外用量事实（无记录 → 空字典，
         # runtime 投影层按能力快照区分 unavailable/no_usage_observed）。
@@ -820,6 +824,66 @@ async def continue_plan(
             "session_id": session_id,
         }
     return {"status": "ok", **out["plan"]}
+
+
+async def load_continuation_checkpoint_at_turn(
+    session_id: str,
+    turn_id: str,
+    *,
+    store: Any = None,
+) -> Optional[dict[str, object]]:
+    """按 turn 定位续作检查点（ADR-0342 WP3 分叉产品化）。
+
+    alias 只指 latest（``load_continuation_checkpoint``），且
+    ``save_continuation_checkpoint`` 对已解析 ref 是**原地覆写** —— 历史
+    turn 的检查点序列不保留。因此本函数只在「latest 检查点的
+    ``task.turn_id`` 与请求 turn 一致」时返回该检查点；否则 typed 缺席
+    （``None``，不伪造历史恢复点）。``_unavailable`` / ``_unknown_version``
+    三态原样上抛（消费方按 blocked 分型）。
+    """
+    checkpoint = await load_continuation_checkpoint(session_id, store=store)
+    if checkpoint is None or checkpoint.get("_unavailable") \
+            or checkpoint.get("_unknown_version"):
+        return checkpoint
+    task = checkpoint.get("task") or {}
+    if str(task.get("turn_id") or "") != str(turn_id or ""):
+        return None
+    return checkpoint
+
+
+def _fork_inherited_payload(
+    source_checkpoint: dict[str, object],
+    target_session_id: str,
+    *,
+    source_session_id: str,
+    turn_id: str,
+) -> dict[str, object]:
+    """把 source 检查点改写为 target 的初始检查点（ADR-0342 WP3）。
+
+    - ``session_id`` → target；``sequence`` → 1（恢复不继承 alias 的既有
+      纪律：首次 settle 由 ``refresh_after_settle`` 以 sequence=1 重建，
+      分叉继承同样不抬序列）；
+    - ``checkpoint_id`` / ``fingerprint`` 按 target 身份重算（指纹只覆盖
+      非挥发键，构造纪律与 ``_build_payload`` 同源）；
+    - 加性 ``fork`` 事实键（来源会话 + 分叉 turn + 继承标记）—— 决策日志
+      「分叉点与来源会话」的检查点面载体。
+    """
+    payload = {k: v for k, v in source_checkpoint.items()
+               if k not in _VOLATILE_KEYS}
+    payload["session_id"] = str(target_session_id)
+    payload["sequence"] = 1
+    revision = (payload.get("mapspec") or {}).get("revision") \
+        if isinstance(payload.get("mapspec"), dict) else None
+    payload["checkpoint_id"] = (
+        f"cc-{target_session_id[:12]}-c1-r{revision if revision is not None else 0}"
+    )
+    payload["fork"] = {
+        "source_session_id": str(source_session_id),
+        "forked_from_turn": str(turn_id or ""),
+        "inherited": True,
+    }
+    payload["fingerprint"] = content_fingerprint(payload)
+    return payload
 
 
 async def restore_continuation(

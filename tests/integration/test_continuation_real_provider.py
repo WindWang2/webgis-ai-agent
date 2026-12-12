@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import shutil
 import uuid
 
@@ -234,3 +235,121 @@ async def test_real_provider_usage_strict_fallback_and_compaction_faces(monkeypa
                 # 结构化事实面：事件计数或事实键可读（类型化，非自由文本）。
                 assert any(k in compaction for k in (
                     "events", "count", "facts", "latest", "summary"))
+
+
+# ── ADR-0342 WP6：线上 fallback_signal_precision 样本落盘（armed 即生效）────
+# nightly real-provider lane（production.yml secret-gated）在 armed 时运行
+# 本文件 → 本测试自动执行：线上台账（strict_compat 进程观测）非空时把
+# ``fallback_signal_precision`` 的**线上样本**落盘为 planning 产物
+# （``planning/PI_FALLBACK_SIGNAL_LIVE_SAMPLES/latest.md``，附读取说明）；
+# 台账为空（本轮无 400 观测）→ 产物如实记录空态（不写假值），docs/
+# PI_UPSTREAM_SENTINEL.md §9 说明读取方式。未 armed → 整文件 skip 门
+# 诚实 not_run（与旅程测试同门，绝不伪造）。
+
+_LIVE_SAMPLES_DIR = (
+    pathlib.Path(__file__).resolve().parents[2]
+    / "planning" / "PI_FALLBACK_SIGNAL_LIVE_SAMPLES"
+)
+
+
+@pytest.mark.heavy
+@pytest.mark.timeout(300)
+async def test_fallback_signal_live_sample_capture(monkeypatch):
+    """armed 时捕获线上回落信号样本 → planning 产物落盘（附读取说明）。
+
+    - 真实 provider 一轮（可能触发 strict 400 观测，也可能不触发 ——
+      两种都是事实）；
+    - ``strict_compat.fallback_signal_stats()`` 非空 → 线上样本
+      ``sample_source=live`` 落盘 + 读取说明；
+    - 台账为空 → 产物记录 ``sample_source=none_observed`` 空态
+      （chaos 兜底口径由 pi_doctor 承担，不混装）。
+    """
+    if not _vendor_built():
+        pytest.skip("vendored Pi RPC entry not built — run `bash scripts/build-vendor-pi.sh`")
+
+    monkeypatch.setenv("PI_AUTOSTART", "true")
+
+    from asgi_lifespan import LifespanManager
+    from httpx import ASGITransport, AsyncClient
+
+    from app.main import app
+
+    session_id = f"real-provider-fb-signal-{uuid.uuid4().hex[:8]}"
+    completed = False
+
+    async with LifespanManager(app):
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            async with client.stream(
+                "POST",
+                "/api/v1/chat/stream",
+                json={"message": "请用一句话说明什么是地图投影。",
+                      "session_id": session_id},
+                headers={},
+                timeout=180.0,
+            ) as resp:
+                assert resp.status_code == 200
+                async for line in resp.aiter_lines():
+                    if not line.strip() or not line.startswith("data: "):
+                        continue
+                    raw = line[6:].strip()
+                    if raw == "[DONE]":
+                        break
+                    try:
+                        payload = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if isinstance(payload, dict) and payload.get("event") == "task_complete":
+                        completed = True
+            assert completed, f"task_complete not observed for session {session_id}"
+
+    from datetime import datetime, timezone
+
+    from app.services.chat.model_runtime.strict_compat import (
+        fallback_signal_stats,
+        strict_fallbacks_observed,
+    )
+
+    observed = strict_fallbacks_observed()
+    stats = fallback_signal_stats()
+    precision = stats.get("precision")
+    sample_source = "live" if observed else "none_observed"
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    lines = [
+        "# 线上 fallback_signal_precision 样本（armed nightly 自动落盘）",
+        "",
+        f"- captured_at: {now}",
+        f"- sample_source: {sample_source}",
+        f"- fallbacks_observed: {observed}",
+        f"- precision: {precision if precision is not None else 'unavailable（本轮无 400 观测，不写假值）'}",
+        "",
+        "## 读取说明",
+        "",
+        "- 本产物由 `tests/integration/test_continuation_real_provider.py::"
+        "test_fallback_signal_live_sample_capture` 在 nightly real-provider",
+        "  lane armed（PI_REAL_PROVIDER_JOURNEY=1 + 真实 LLM_API_KEY）时写入，",
+        "  每次运行覆盖 `latest.md`。",
+        "- `docs/PI_UPSTREAM_SENTINEL.md` §8 说明读取方式：`sample_source=live`",
+        "  时本文件的 precision 即线上精度（pi_doctor 同指标线上口径）；",
+        "  `none_observed` 表示本轮无 400 观测（非失败），chaos 兜底口径",
+        "  （`sample_source=chaos`）由 pi_doctor surface 域承担，不混装。",
+        "",
+        "## 台账事实（bounded 投影）",
+        "",
+        "```json",
+        json.dumps(stats, ensure_ascii=False, indent=1, default=str)[:4000],
+        "```",
+        "",
+    ]
+    _LIVE_SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
+    (_LIVE_SAMPLES_DIR / "latest.md").write_text(
+        "\n".join(lines), encoding="utf-8")
+
+    # 诚实性断言：落盘内容与进程台账一致（不产假值）。
+    text = (_LIVE_SAMPLES_DIR / "latest.md").read_text(encoding="utf-8")
+    assert f"fallbacks_observed: {observed}" in text
+    if not observed:
+        assert "none_observed" in text

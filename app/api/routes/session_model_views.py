@@ -42,6 +42,9 @@ from app.schemas.session_context_views_schema import (
     PortableSessionExportResponse,
     PortableSessionImportRequest,
     PortableSessionImportResponse,
+    SessionForkCompareResponse,
+    SessionForkRequest,
+    SessionForkResponse,
     SessionModelPutResponse,
     SessionModelViewResponse,
     SessionUsageResponse,
@@ -375,6 +378,104 @@ async def import_session_endpoint(
     return PortableSessionImportResponse(**result)
 
 
+#: ADR-0342 WP3：会话分叉 —— 检查点继承 absent 时的 typed 语义透传给
+#: 服务层（本端点只做守卫 + 状态码映射，不复制服务逻辑）。
+_FORK_REFUSAL_STATUS = {
+    "turn_not_found": 404,        # 存在性不泄漏（与 owner 守卫同方向）
+    "fork_family_mismatch": 422,  # 结构化原因（workflow compare 同款）
+}
+
+
+@router.post("/sessions/{session_id}/fork", response_model=SessionForkResponse)
+async def fork_session_endpoint(
+    session_id: str,
+    req: SessionForkRequest,
+    _conv: Conversation = Depends(require_owned_session),
+    # mutating 面（检查点/元数据/Conversation 行写入）：强制登录（import
+    # 端点同款守卫纪律 —— 匿名在依赖层 401）。
+    user: dict = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+    db: AsyncSession = Depends(get_async_db),
+) -> SessionForkResponse:
+    """会话分叉（ADR-0342 WP3）：从某一 turn 创建新会话并继承该时刻的
+    续作检查点（revalidate：unchanged → resumed / 漂移 → requires_replan
+    披露 / 缺席 → absent 如实空位）；用量起点清零（成本不继承，分叉时刻
+    source 用量仅作披露）；决策日志记分叉点与来源会话；同 (source, turn)
+    重复分叉幂等返回既有分叉。分叉后的两个会话独立演进。"""
+    from app.services.chat.session_fork import (
+        FORK_REFUSAL_TURN_NOT_FOUND,
+        SessionForkRefused,
+        fork_session_from_turn,
+    )
+
+    try:
+        result = await fork_session_from_turn(
+            db,
+            source_session_id=session_id,
+            turn_id=req.turn_id,
+            user_id=user.get("user_id") if isinstance(user, dict) else None,
+            owner_token=owner_token,
+        )
+    except SessionForkRefused as exc:
+        status_code = _FORK_REFUSAL_STATUS.get(
+            exc.code, 422 if exc.code != FORK_REFUSAL_TURN_NOT_FOUND else 404)
+        raise HTTPException(
+            status_code=status_code,
+            detail={"code": exc.code, "message": str(exc)[:200]},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "fork_invalid", "message": str(exc)[:200]},
+        ) from exc
+    return SessionForkResponse(**result)
+
+
+@router.get(
+    "/sessions/{session_id}/fork-compare",
+    response_model=SessionForkCompareResponse,
+)
+async def fork_compare_endpoint(
+    session_id: str,
+    other: str = Query(default="", max_length=255),
+    _conv: Conversation = Depends(require_owned_session),
+    _user: dict = Depends(get_current_user_optional),
+    owner_token: Optional[str] = Depends(get_owner_token),
+    db: AsyncSession = Depends(get_async_db),
+) -> SessionForkCompareResponse:
+    """分叉对比（ADR-0342 WP4，只读）：同族会话的决策日志（分叉后新增
+    条目）、用量与成本（含 cost delta）、检查点状态。``other`` 归属校验
+    走生产谓词（verify_session_owner）：越权/缺席统一 404（存在性不泄漏）；
+    族判定失败 → 422 结构化原因（workflow compare 的 RUN_WORKFLOW_MISMATCH
+    同款）。"""
+    from app.services.auth_history_bridge import verify_session_owner
+    from app.services.chat.session_fork import (
+        SessionForkRefused,
+        compare_fork_sessions,
+    )
+
+    if not other:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "other_context_missing",
+                    "message": "provide ?other= of the same fork family"},
+        )
+    await verify_session_owner(
+        db=db, session_id=other,
+        user_id=(_user.get("user_id") if isinstance(_user, dict) else None),
+        owner_token=owner_token,
+    )
+    try:
+        result = await compare_fork_sessions(
+            db, session_id=session_id, other_session_id=other)
+    except SessionForkRefused as exc:
+        raise HTTPException(
+            status_code=_FORK_REFUSAL_STATUS.get(exc.code, 422),
+            detail={"code": exc.code, "message": str(exc)[:200]},
+        ) from exc
+    return SessionForkCompareResponse(**result)
+
+
 @router.get(
     "/sessions/{session_id}/runtime",
     response_model=SessionRuntimeResponse,
@@ -586,6 +687,12 @@ async def get_session_pi_observability(
             "session_count": len(recent),
             "session_events": recent[:16],
             "total": stats.get("total", 0),
+            # ADR-0342 WP1：归属三桶 + 归属率（加性键；分母 0 → None 不写
+            # 假值；unattributed_by_design=failback 进程级事实，单列不进分母）。
+            "attributed": stats.get("attributed", 0),
+            "unattributed": stats.get("unattributed", 0),
+            "unattributed_by_design": stats.get("unattributed_by_design", 0),
+            "attributed_ratio": stats.get("attributed_ratio"),
         }
     except Exception as exc:  # noqa: BLE001 — typed 降级
         provider_switch = {"available": False, "reason": type(exc).__name__[:40]}
@@ -699,6 +806,8 @@ async def _continuation_view(
                 "checkpoint_id": inspection.get("checkpoint_id") or "",
                 "fingerprint": inspection.get("fingerprint") or "",
                 "sequence": inspection.get("sequence"),
+                # ADR-0342 WP3：检查点定位的 turn（分叉动作事实源；加性键）。
+                "turn_id": inspection.get("turn_id") or "",
                 "compaction": inspection.get("compaction") or {},
                 "task_position": inspection.get("task_position") or {},
                 "next_step_candidates": inspection.get("next_step_candidates") or [],

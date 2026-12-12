@@ -327,3 +327,53 @@ class PortableSessionImportResponse(BaseModel):
     identity_preserved: bool = False
     source_session_id: str = ""
     bundle_fingerprint: str = ""
+
+
+# ── ADR-0342 WP3/WP4：会话分叉 / 分叉对比契约 ──────────────────────────────
+
+
+class SessionForkRequest(BaseModel):
+    """``POST /chat/sessions/{id}/fork`` 请求体（turn 定位分叉点）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    turn_id: str = Field(
+        ..., min_length=1, max_length=64,
+        description="source 会话中作为分叉点的 turn id",
+    )
+
+
+class SessionForkResponse(BaseModel):
+    """分叉结果（typed：新会话 + 检查点继承四态 + 用量起点披露）。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    forked: bool = False
+    idempotent: bool = False
+    session_id: str = ""
+    source_session_id: str = ""
+    turn_id: str = ""
+    #: restore typed 四态（resumed / requires_replan / absent / blocked）
+    #: —— 与 restore_continuation 同词表（检查点继承 + revalidate 结果）。
+    continuation: Dict[str, Any] = Field(default_factory=dict)
+    #: 用量起点：inherited=False / cost_not_inherited=True +
+    #: source_at_fork（分叉时刻 source 用量，informational）。
+    usage_baseline: Dict[str, Any] = Field(default_factory=dict)
+
+
+class SessionForkCompareResponse(BaseModel):
+    """``GET /chat/sessions/{id}/fork-compare?other=``（只读对比）。
+
+    同族判定（family root 相等）在服务层；差异模型风格对齐 workflow
+    compare：各侧决策日志（分叉后新增）/ 用量与成本（含 cost delta）/
+    检查点状态，全部为既有权威的有界投影。
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    session_id: str = ""
+    other_session_id: str = ""
+    family_root: str = ""
+    sessions: Dict[str, Any] = Field(default_factory=dict)
+    decision_delta: Optional[int] = None
+    cost_delta_micro_usd: Optional[int] = None

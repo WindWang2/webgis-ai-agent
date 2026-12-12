@@ -849,6 +849,8 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/chat/sessions/{session_id}/usage` | Get Session Usage | SessionUsageResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/export` | Export Session Endpoint | PortableSessionExportResponse |
 | `POST` | `/api/v1/chat/sessions/import` | Import Session Endpoint | PortableSessionImportResponse |
+| `POST` | `/api/v1/chat/sessions/{session_id}/fork` | Fork Session Endpoint | SessionForkResponse |
+| `GET` | `/api/v1/chat/sessions/{session_id}/fork-compare` | Fork Compare Endpoint | SessionForkCompareResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/runtime` | Get Session Runtime | SessionRuntimeResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/pi-observability` | Get Session Pi Observability | PiObservabilityResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/context-sources` | Get Context Sources | ContextSourcesResponse |
@@ -1924,6 +1926,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：967（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：969（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

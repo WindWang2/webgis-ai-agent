@@ -50,6 +50,10 @@ _SWITCH_RECENT_MAX = 64
 _switch_lock = threading.Lock()
 _provider_switch_recent: Deque[Dict[str, Any]] = deque(maxlen=_SWITCH_RECENT_MAX)
 _provider_switch_total = 0
+# ADR-0342 WP1：归属计数（三桶分列 —— 归属率分母不含设计性不归属）。
+_provider_switch_attributed_total = 0
+_provider_switch_unattributed_total = 0
+_provider_switch_unattributed_by_design_total = 0
 _last_event_direction_by_role: Dict[str, str] = {}
 _last_fallback_model_by_role: Dict[str, str] = {}
 
@@ -71,6 +75,35 @@ def _switch_trigger(reason_codes: Tuple[str, ...]) -> str:
     return "health"
 
 
+def _resolve_switch_session(explicit: str) -> str:
+    """provider 切换事件的会话归属链（ADR-0342 WP1，闭合且不编造）：
+
+    显式参数 > RuntimeContext（chat_stream / HTTP 入口已绑）>
+    ``bind_out_of_band_scope`` 带外作用域（工具直调 / runtime / 调度等
+    非 HTTP 通道的会话归属通道，读取器与用量台账同一单一实现）> 空串
+    （无法归属 —— 计 ``unattributed``，绝不猜）。
+    """
+    if explicit:
+        return str(explicit)
+    try:
+        from app.lib.runtime.context import current_runtime_context
+
+        _rt = current_runtime_context()
+        sid = str(getattr(_rt, "session_id", "") or "") if _rt else ""
+        if sid:
+            return sid
+    except Exception:  # noqa: BLE001 — 上下文缺席不阻断披露
+        pass
+    try:
+        from app.services.chat.model_runtime.usage_ledger import (
+            current_out_of_band_session,
+        )
+
+        return str(current_out_of_band_session() or "")
+    except Exception:  # noqa: BLE001 — 归属解析失败按无主处理
+        return ""
+
+
 def record_provider_switch(
     *,
     role: str,
@@ -84,24 +117,31 @@ def record_provider_switch(
 ) -> Dict[str, Any]:
     """provider 切换的单一披露入口：台账 + decision_log（绝不静默）。
 
-    session_id 缺席时从 runtime context 补（chat_stream 已绑定）；两者皆
-    无 → 空串（不编造归属）。``attribute_session=False`` 用于 failback：
-    恢复是进程级健康事实（cooldown 由任意会话的 record_success 清除），
-    首个观察到恢复的请求不为它背书（review P1-1a）。decision_log 写失败
-    只 debug —— 披露绝不反压路由（JSONL 面为 best-effort：有界后台队列
-    满时丢弃并 warning，见 decision_log；台账面不受影响）。
+    session_id 缺席时按归属链补（显式参数 > runtime context > 带外作用域，
+    ADR-0342 WP1）；两者皆无 → 空串（不编造归属，计 ``unattributed``）。
+    ``attribute_session=False`` 用于 failback：恢复是进程级健康事实
+    （cooldown 由任意会话的 record_success 清除），首个观察到恢复的请求
+    不为它背书（review P1-1a）—— 该类事件单列 ``unattributed_by_design``，
+    不进归属率分母（归属率度量的是归属通道覆盖率，设计性不归属不是通道
+    失灵）。decision_log 写失败只 debug —— 披露绝不反压路由（JSONL 面为
+    best-effort：有界后台队列满时丢弃并 warning，见 decision_log；台账面
+    不受影响）。
     """
-    global _provider_switch_total
-    if attribute_session and not session_id:
-        try:
-            from app.lib.runtime.context import current_runtime_context
-
-            _rt = current_runtime_context()
-            session_id = str(getattr(_rt, "session_id", "") or "") if _rt else ""
-        except Exception:  # noqa: BLE001 — 上下文缺席不阻断披露
-            session_id = ""
+    global _provider_switch_total, _provider_switch_attributed_total
+    global _provider_switch_unattributed_total
+    global _provider_switch_unattributed_by_design_total
+    if attribute_session:
+        session_id = _resolve_switch_session(session_id)
+    else:
+        session_id = ""
     with _switch_lock:
         _provider_switch_total += 1
+        if not attribute_session:
+            _provider_switch_unattributed_by_design_total += 1
+        elif session_id:
+            _provider_switch_attributed_total += 1
+        else:
+            _provider_switch_unattributed_total += 1
         event = {
             "seq": _provider_switch_total,
             "role": str(role),
@@ -134,19 +174,40 @@ def record_provider_switch(
 
 
 def provider_switch_stats() -> Dict[str, Any]:
-    """进程内切换台账（pi-observability 面板/端点数据源；只读）。"""
+    """进程内切换台账（pi-observability 面板/端点数据源；只读）。
+
+    ADR-0342 WP1 加性键：``attributed`` / ``unattributed`` /
+    ``unattributed_by_design``（failback 进程级恢复事实，不进分母）与
+    ``attributed_ratio``（= attributed / (attributed+unattributed)；
+    分母 0 → None，不写假值）。
+    """
     with _switch_lock:
+        denom = _provider_switch_attributed_total + _provider_switch_unattributed_total
         return {
             "total": _provider_switch_total,
+            "attributed": _provider_switch_attributed_total,
+            "unattributed": _provider_switch_unattributed_total,
+            "unattributed_by_design": (
+                _provider_switch_unattributed_by_design_total
+            ),
+            "attributed_ratio": (
+                round(_provider_switch_attributed_total / denom, 4)
+                if denom else None
+            ),
             "recent": list(_provider_switch_recent),
         }
 
 
 def reset_provider_switch_stats_for_tests() -> None:
     """测试隔离（与 strict_compat.reset_strict_compat_for_tests 同口径）。"""
-    global _provider_switch_total
+    global _provider_switch_total, _provider_switch_attributed_total
+    global _provider_switch_unattributed_total
+    global _provider_switch_unattributed_by_design_total
     with _switch_lock:
         _provider_switch_total = 0
+        _provider_switch_attributed_total = 0
+        _provider_switch_unattributed_total = 0
+        _provider_switch_unattributed_by_design_total = 0
         _provider_switch_recent.clear()
         _last_event_direction_by_role.clear()
         _last_fallback_model_by_role.clear()

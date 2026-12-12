@@ -15,8 +15,8 @@
 ## 总览
 
 - capability 词表：237 条（图内 237 节点）
-- 图节点 1456 / 边 3714 / graph fingerprint `0d6811929a6e1a14`
-- provider 面：algorithm 274，component 24，model 10，provider(adapters) 18，template 8，tool 686，workflow(recipes) 166
+- 图节点 1437 / 边 3694 / graph fingerprint `b3c029f14e1342d4`
+- provider 面：algorithm 274，component 24，model 0，provider(adapters) 18，template 8，tool 686，workflow(recipes) 166
 - 域分布：`cartography` 6，`data_access` 4，`general` 106，`geometry` 3，`modelops` 1，`network` 17，`platform` 34，`raster` 61，`statistics` 2，`temporal` 3
 
 ## Capability 词表
@@ -265,9 +265,9 @@
 
 | orphan_capability | cycle_detected | unreachable_tool | artifact_no_consumer | exposes_deprecated_tool |
 | --- | --- | --- | --- | --- |
-| 68 | 1 | 350 | 12 | 0 |
+| 69 | 1 | 350 | 12 | 0 |
 
-### orphan_capability（68）
+### orphan_capability（69）
 
 - capability accessibility has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability areal_interpolation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -301,6 +301,7 @@
 - capability local_join_count has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mantel_test has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mnf_transform has no algorithm/tool provider and is not referenced by any workflow/template/fallback
+- capability model_temporal_classification has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability nearest_neighbor_functions has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability network_centrality has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability pair_correlation_function has no algorithm/tool provider and is not referenced by any workflow/template/fallback
