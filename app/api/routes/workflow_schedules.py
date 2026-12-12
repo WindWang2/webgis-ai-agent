@@ -14,6 +14,8 @@
 """
 from __future__ import annotations
 
+from typing import Dict, List, Optional
+
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -325,3 +327,295 @@ def get_workflow_run_metrics(
             status_code=422,
             detail={"code": "INVALID_BUCKET", "reason": str(exc)},
         ) from exc
+
+
+# ── v5（ADR-0338 WP5/WP6）：运行成本与预算阈值 ───────────────────────────
+
+
+class BudgetCreateRequest(BaseModel):
+    """创建成本预算：作用域 + micro-USD 阈值 + opt-in 调度暂停位。"""
+
+    scope: str = Field(min_length=1, max_length=16)
+    threshold_micro_usd: int = Field(ge=1)
+    workflow_id: Optional[str] = Field(default=None, max_length=255)
+    pause_scheduling: bool = False
+
+
+class BudgetUpdateRequest(BaseModel):
+    """更新预算：阈值 / 暂停位 / 停用（缺省不改）。"""
+
+    threshold_micro_usd: Optional[int] = Field(default=None, ge=1)
+    pause_scheduling: Optional[bool] = None
+    enabled: Optional[bool] = None
+
+
+class BudgetView(BaseModel):
+    id: str
+    scope: str
+    project_id: str
+    workflow_id: Optional[str] = None
+    threshold_micro_usd: int
+    pause_scheduling: bool
+    enabled: bool
+    created_by: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class BudgetMutationResponse(BaseModel):
+    success: bool = True
+    budget: BudgetView
+
+
+class BudgetListResponse(BaseModel):
+    success: bool = True
+    project_id: str
+    budgets: List[BudgetView] = Field(default_factory=list)
+
+
+class BudgetEventView(BaseModel):
+    id: int
+    budget_id: str
+    event: str
+    run_id: Optional[str] = None
+    cost_micro_usd: Optional[int] = None
+    threshold_micro_usd: Optional[int] = None
+    cost_source: Optional[str] = None
+    scope: Optional[str] = None
+    created_at: str = ""
+
+
+class BudgetEventListResponse(BaseModel):
+    success: bool = True
+    project_id: str
+    events: List[BudgetEventView] = Field(default_factory=list)
+
+
+class WorkflowCostsResponse(BaseModel):
+    """运行成本面（ADR-0338 WP5）：窗口合计 + 时间序列 + 预算进度。"""
+
+    success: bool = True
+    workflow_id: str
+    window_days: int
+    cost_total_micro_usd: Optional[int] = None
+    cost_source: Optional[str] = None
+    runs_materialized: int = 0
+    series: List[Dict[str, object]] = Field(default_factory=list)
+    budgets: List[BudgetView] = Field(default_factory=list)
+    threshold_events: List[BudgetEventView] = Field(default_factory=list)
+
+
+def _budget_view(row) -> BudgetView:
+    from app.services.workflow_runtime.budgets import budget_view
+
+    return BudgetView(**budget_view(row))
+
+
+def _event_view(row) -> BudgetEventView:
+    return BudgetEventView(
+        id=int(row.id),
+        budget_id=str(row.budget_id),
+        event=str(row.event),
+        run_id=row.run_id,
+        cost_micro_usd=row.cost_micro_usd,
+        threshold_micro_usd=row.threshold_micro_usd,
+        cost_source=row.cost_source,
+        scope=row.scope,
+        created_at=str(row.created_at or ""),
+    )
+
+
+@router.post("/budgets", response_model=BudgetMutationResponse, status_code=201)
+def create_workflow_budget(
+    project_id: str,
+    body: BudgetCreateRequest,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> BudgetMutationResponse:
+    """创建成本预算（ADR-0338 WP6：project/workflow 作用域）。"""
+    from app.services.workflow_runtime.budgets import BudgetError, create_budget
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = create_budget(
+            db, project_id=project_id, scope=body.scope,
+            threshold_micro_usd=body.threshold_micro_usd,
+            workflow_id=body.workflow_id,
+            pause_scheduling=body.pause_scheduling,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except BudgetError as exc:
+        status = 404 if exc.code in (
+            "PROJECT_NOT_WRITABLE", "WORKFLOW_NOT_FOUND") else 422
+        raise HTTPException(
+            status_code=status, detail={"code": exc.code, "reason": exc.detail})
+    return BudgetMutationResponse(budget=_budget_view(row))
+
+
+@router.get("/budgets", response_model=BudgetListResponse)
+def list_workflow_budgets(
+    project_id: str,
+    workflow_id: Optional[str] = None,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> BudgetListResponse:
+    """项目预算列表（读守卫；可选 workflow 过滤）。"""
+    from app.services.workflow_runtime.budgets import BudgetError, list_budgets
+
+    user_id, org_id = actor_ids(user)
+    try:
+        rows = list_budgets(
+            db, project_id=project_id, workflow_id=workflow_id,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except BudgetError as exc:
+        raise HTTPException(
+            status_code=404, detail={"code": exc.code, "reason": exc.detail})
+    return BudgetListResponse(
+        project_id=project_id, budgets=[_budget_view(r) for r in rows])
+
+
+@router.put("/budgets/{budget_id}", response_model=BudgetMutationResponse)
+def update_workflow_budget(
+    project_id: str,
+    budget_id: str,
+    body: BudgetUpdateRequest,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> BudgetMutationResponse:
+    """更新预算（阈值/暂停位/停用；停用即实时解除调度暂停）。"""
+    from app.services.workflow_runtime.budgets import BudgetError, update_budget
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = update_budget(
+            db, budget_id,
+            threshold_micro_usd=body.threshold_micro_usd,
+            pause_scheduling=body.pause_scheduling,
+            enabled=body.enabled,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except BudgetError as exc:
+        status = 404 if exc.code in (
+            "PROJECT_NOT_WRITABLE", "BUDGET_NOT_FOUND") else 422
+        raise HTTPException(
+            status_code=status, detail={"code": exc.code, "reason": exc.detail})
+    return BudgetMutationResponse(budget=_budget_view(row))
+
+
+@router.delete("/budgets/{budget_id}", response_model=BudgetListResponse)
+def delete_workflow_budget(
+    project_id: str,
+    budget_id: str,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> BudgetListResponse:
+    """删除预算（事件账保留——append-only 证据）。"""
+    from app.services.workflow_runtime.budgets import (
+        BudgetError,
+        delete_budget,
+        list_budgets,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        delete_budget(db, budget_id, user_id=user_id,
+                      org_id=org_id if isinstance(org_id, int) else None)
+        rows = list_budgets(db, project_id=project_id, user_id=user_id,
+                            org_id=org_id if isinstance(org_id, int) else None)
+    except BudgetError as exc:
+        raise HTTPException(
+            status_code=404, detail={"code": exc.code, "reason": exc.detail})
+    return BudgetListResponse(
+        project_id=project_id, budgets=[_budget_view(r) for r in rows])
+
+
+@router.get("/budget-events", response_model=BudgetEventListResponse)
+def list_workflow_budget_events(
+    project_id: str,
+    budget_id: Optional[str] = None,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> BudgetEventListResponse:
+    """阈值事件列表（typed ``budget_threshold_exceeded`` 账本）。"""
+    from app.services.workflow_runtime.budgets import BudgetError, list_events
+
+    user_id, org_id = actor_ids(user)
+    try:
+        rows = list_events(
+            db, project_id=project_id, budget_id=budget_id,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except BudgetError as exc:
+        raise HTTPException(
+            status_code=404, detail={"code": exc.code, "reason": exc.detail})
+    return BudgetEventListResponse(
+        project_id=project_id, events=[_event_view(r) for r in rows])
+
+
+@router.get("/{workflow_id}/costs", response_model=WorkflowCostsResponse)
+def get_workflow_costs(
+    project_id: str,
+    workflow_id: str,
+    window_days: int = 30,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> WorkflowCostsResponse:
+    """运行成本面（ADR-0338 WP5）：窗口合计 + 成本时间序列 + 预算进度 +
+    阈值事件（读路径幂等物化；无物化样本 → None 诚实降级）。"""
+    from app.models.project import Workflow, WorkflowRun
+    from app.services.project_service import ProjectService
+    from app.services.workflow_runtime.budgets import BudgetError, list_budgets, list_events
+    from app.services.workflow_runtime.run_costs import (
+        cost_time_series,
+        materialize_run_costs,
+        run_cost_block,
+    )
+
+    user_id, org_id = actor_ids(user)
+    if not ProjectService.get_project_with_auth(db, project_id, user_id, org_id):
+        raise HTTPException(status_code=404, detail="Project not found")
+    workflow = db.execute(
+        select(Workflow).where(
+            Workflow.id == workflow_id, Workflow.project_id == project_id)
+    ).scalar_one_or_none()
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    window = min(max(window_days, 1), 365)
+    from datetime import datetime, timedelta, timezone as dt_timezone
+
+    now = datetime.now(dt_timezone.utc).replace(tzinfo=None)
+    rows = list(
+        db.execute(
+            select(WorkflowRun).where(
+                WorkflowRun.workflow_id == workflow_id,
+                WorkflowRun.created_at >= now - timedelta(days=window),
+                WorkflowRun.created_at <= now,
+            ).order_by(WorkflowRun.created_at.asc())
+        ).scalars().all()
+    )
+    materialized = materialize_run_costs(db, rows)
+    blocks = [b for b in (run_cost_block(r) for r in rows) if b is not None]
+    series = cost_time_series(blocks)
+    total = sum(
+        b["cost_total_micro_usd"] for b in blocks
+        if isinstance(b.get("cost_total_micro_usd"), int))
+    sources = {str(b.get("cost_source") or "unknown") for b in blocks}
+    from app.services.workflow_runtime.run_costs import closure_cost
+
+    cost_total, cost_source = closure_cost(sources, total) if blocks else (None, None)
+    try:
+        budget_rows = list_budgets(
+            db, project_id=project_id, workflow_id=workflow_id,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+        event_rows = list_events(
+            db, project_id=project_id,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except BudgetError:
+        budget_rows, event_rows = [], []
+    return WorkflowCostsResponse(
+        workflow_id=workflow_id,
+        window_days=window,
+        cost_total_micro_usd=cost_total,
+        cost_source=cost_source,
+        runs_materialized=materialized,
+        series=series,
+        budgets=[_budget_view(r) for r in budget_rows],
+        threshold_events=[_event_view(r) for r in event_rows],
+    )

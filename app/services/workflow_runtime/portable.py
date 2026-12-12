@@ -10,7 +10,12 @@
 - 调度的运行时状态（next_run_at / last_run_at / last_run_id）不导出；
   导入侧按导入时刻重算首次到期时刻；
 - 冲突策略三选一（``skip`` / ``rename`` / ``overwrite``），冲突键 =
-  目标项目内同名工作流；overwrite 原位改写（保留 id 与既有调度/钩子）；
+  目标项目内同名工作流；overwrite 原位改写（保留 id）；
+- **WP7 幂等（ADR-0338）**：overwrite 下调度 / 钩子按稳定身份 upsert
+  （调度 = (workflow, kind, expr, timezone, misfire)；钩子 =
+  (workflow, algo)）——命中原位更新（调度 inputs/enabled；钩子仅
+  enabled，**凭证摘要保留不迁移**），未命中新建；同一 bundle 连续两次
+  overwrite 导入结果一致（往返测试钉扎）；skip/rename 语义不变；
 - 往返一致性：graph_fingerprint = ``compute_graph_fingerprint(graph_spec)``
   （canonical-JSON sha256）——导出→导入→重算逐字节相等（测试钉扎）。
 - 事务性（诚实披露）：导入全程**单事务一次 commit**——钩子段不走
@@ -329,8 +334,18 @@ def import_bundle(
     # P1-1（review）：目标为模板哨兵行时拒绝挂调度（与直连 create_schedule
     # 的 template_requires_instantiation 守卫同口径）——否则 schedule fire
     # 通路每个到期 tick 都会对模板行发起 run，绕过 POST run 的模板门。
+    #
+    # WP7（ADR-0338）：overwrite 策略下调度按**稳定身份** upsert——
+    # 身份 = (workflow_id, kind, expr, timezone, misfire)（定义身份）。
+    # 命中 → 原位更新 inputs/enabled（**不动 next_run_at/last_run_*/**
+    # last_run_id 运行时状态**）；未命中 → 新建。同一导入内认领式匹配
+    # （claimed 集合防重复认领同一行——bundle 内重复条目各自认领各自行）。
+    # 往返语义：同一 bundle 连续两次 overwrite 导入，第二次零新增零改写
+    # （除定义等值回写）。skip/rename 语义不变（rename 建新行，天然新建）。
     schedules_created: List[Dict[str, Any]] = []
+    schedules_updated: List[Dict[str, Any]] = []
     schedules_skipped: List[Dict[str, Any]] = []
+    claimed_schedule_ids: set = set()
     now = _utcnow()
     # 目标行中的模板哨兵集合（P1-1：模板行不可挂调度/钩子）。
     template_ids: set = set()
@@ -369,7 +384,31 @@ def import_bundle(
         if misfire not in ("skip", "run_once"):
             schedules_skipped.append({"key": key, "reason": f"misfire 非法: {misfire!r}"})
             continue
-        db.add(WorkflowSchedule(
+        inputs = dict(entry.get("inputs") or {})
+        enabled = bool(entry.get("enabled", True))
+        matched: Optional[WorkflowSchedule] = None
+        if conflict_policy == "overwrite":
+            # WP7 upsert：按稳定身份找既有一行（created_at 升序认领）。
+            for row in db.execute(
+                select(WorkflowSchedule).where(
+                    WorkflowSchedule.workflow_id == target_id,
+                    WorkflowSchedule.kind == norm_kind,
+                    WorkflowSchedule.expr == norm_expr,
+                    WorkflowSchedule.timezone == tz.key,
+                    WorkflowSchedule.misfire == misfire,
+                ).order_by(WorkflowSchedule.created_at.asc(), WorkflowSchedule.id.asc())
+            ).scalars().all():
+                if row.id not in claimed_schedule_ids:
+                    matched = row
+                    break
+        if matched is not None:
+            matched.inputs_json = inputs
+            matched.enabled = enabled
+            claimed_schedule_ids.add(matched.id)
+            schedules_updated.append({
+                "key": key, "workflow_id": target_id, "schedule_id": matched.id})
+            continue
+        row = WorkflowSchedule(
             id=f"wsched_{uuid.uuid4().hex[:16]}",
             project_id=project_id,
             workflow_id=target_id,
@@ -377,19 +416,29 @@ def import_bundle(
             expr=norm_expr,
             timezone=tz.key,
             misfire=misfire,
-            inputs_json=dict(entry.get("inputs") or {}),
-            enabled=bool(entry.get("enabled", True)),
+            inputs_json=inputs,
+            enabled=enabled,
             next_run_at=compute_next_run(norm_kind, norm_expr, tz.key, now),
             created_by=user_id,
             created_at=now,
-        ))
+        )
+        db.add(row)
+        db.flush()  # 取 id（同导入内重复条目的认领集合需要可见 id）
+        claimed_schedule_ids.add(row.id)
         schedules_created.append({"key": key, "workflow_id": target_id})
 
     # 钩子段：重建全新凭证（明文一次性随响应返回）。P1-2（review）：不用
     # create_hook（其自带 commit——中途提交 + 失败 rollback 会让回执与库态
     # 背离）；本段 no-commit 内联创建（凭证生成/摘要 helper 单源复用），
     # 全程与工作流/调度段共用一次 commit（见模块 docstring 事务性）。
+    #
+    # WP7（ADR-0338）：overwrite 策略下钩子按稳定身份 (workflow_id, algo)
+    # upsert——命中 → **保留既有 token/secret 摘要（凭证不迁移红线）**，
+    # 仅对齐 enabled；未命中 → 重建全新凭证（创建语义同款）。认领式匹配
+    # 与调度段同款；往返两次导入钩子数量与凭证逐字节稳定。
     hooks_created: List[Dict[str, Any]] = []
+    hooks_updated: List[Dict[str, Any]] = []
+    claimed_hook_ids: set = set()
     credentials: List[Dict[str, Any]] = []
     for entry in bundle.get("webhooks") or []:
         key = entry["workflow_key"]
@@ -402,18 +451,41 @@ def import_bundle(
                 "reason": "template_requires_instantiation: 模板行不可挂钩子",
             })
             continue
+        algo = str(entry.get("algo") or _HOOK_ALGO)
+        enabled = bool(entry.get("enabled", True))
+        matched: Optional[WorkflowWebhookHook] = None
+        if conflict_policy == "overwrite":
+            for row in db.execute(
+                select(WorkflowWebhookHook).where(
+                    WorkflowWebhookHook.workflow_id == target_id,
+                    WorkflowWebhookHook.algo == algo,
+                ).order_by(WorkflowWebhookHook.created_at.asc(),
+                           WorkflowWebhookHook.id.asc())
+            ).scalars().all():
+                if row.id not in claimed_hook_ids:
+                    matched = row
+                    break
+        if matched is not None:
+            matched.enabled = enabled
+            claimed_hook_ids.add(matched.id)
+            hooks_updated.append({
+                "key": key, "workflow_id": target_id, "hook_id": matched.id})
+            continue
         token, secret = generate_hook_credentials()
-        db.add(WorkflowWebhookHook(
+        row = WorkflowWebhookHook(
             id=f"whook_{uuid.uuid4().hex[:16]}",
             project_id=project_id,
             workflow_id=target_id,
             token_sha256=_hook_sha256_hex(token),
             secret_sha256=_hook_sha256_hex(secret),
-            algo=_HOOK_ALGO,
-            enabled=True,
+            algo=algo,
+            enabled=enabled,
             created_by=user_id,
             created_at=now,
-        ))
+        )
+        db.add(row)
+        db.flush()
+        claimed_hook_ids.add(row.id)
         hooks_created.append({"key": key, "workflow_id": target_id})
         credentials.append({"key": key, "token": token, "secret": secret})
 
@@ -424,10 +496,12 @@ def import_bundle(
         "imported": imported,
         "schedules": {
             "created": schedules_created,
+            "updated": schedules_updated,
             "skipped": schedules_skipped,
         },
         "webhooks": {
             "created": hooks_created,
+            "updated": hooks_updated,
             # 明文凭证只出现在本次响应（创建语义同款）；分发明文走安全通道。
             "credentials": credentials,
         },

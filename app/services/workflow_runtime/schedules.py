@@ -749,6 +749,17 @@ def tick(
         )
         # 认领账目 = 纯数据快照（提交后会话关闭，ORM 行属性不可再读）。
         claims: List[Tuple[ScheduleTriggerClaim, bool, str]] = []
+        # WP6（ADR-0338）：预算阈值超限 + opt-in 暂停位的实时判定集合
+        # （暂停判据 = 事件在账；禁用/删除预算或关掉暂停位即实时解除；
+        # 调高阈值不解除——事件是 append-only 证据，ADR-0338 review P2-1）。
+        from app.services.workflow_runtime.budgets import (
+            BUDGET_PAUSE_ERROR_CODE,
+            scheduling_paused_project_ids,
+            scheduling_paused_workflow_ids,
+        )
+
+        paused_projects = scheduling_paused_project_ids(db)
+        paused_workflows = scheduling_paused_workflow_ids(db)
         for row in rows:
             try:
                 keeping_up = _is_latest_due(row, now)
@@ -758,7 +769,11 @@ def tick(
                 logger.warning("[workflow-schedule] %s unparsable (%s); disabling", row.id, exc)
                 row.enabled = False
                 continue
-            if keeping_up:
+            if (row.workflow_id in paused_workflows
+                    or row.project_id in paused_projects):
+                # 预算暂停（opt-in）：到期时刻如实落账收敛，不触发。
+                will_run, applied = False, BUDGET_PAUSE_ERROR_CODE
+            elif keeping_up:
                 will_run, applied = True, ""
             elif row.misfire == "run_once":
                 will_run, applied = True, "run_once"
@@ -771,9 +786,12 @@ def tick(
             else:
                 # ADR-0336 WP6：misfire-skip 落账（诚实披露被丢弃的到期
                 # 时刻；slot 唯一约束使同一次收敛只可能存在一行）。
+                # ADR-0338 WP6：预算暂停同面落账（error_code=budget_paused）。
                 _ledger_insert(
                     db, row.id, slot, now,
-                    status="skipped", error_code="misfire_skipped")
+                    status="skipped",
+                    error_code=BUDGET_PAUSE_ERROR_CODE
+                    if applied == BUDGET_PAUSE_ERROR_CODE else "misfire_skipped")
             row.next_run_at = nxt
             row.last_run_at = now
             claims.append((

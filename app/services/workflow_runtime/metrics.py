@@ -23,6 +23,10 @@ from app.schemas.workflow_schedule_schema import (
     MetricSeriesPoint,
     WorkflowRunMetricsResponse,
 )
+from app.services.workflow_runtime.run_costs import (
+    materialize_run_costs,
+    run_cost_block,
+)
 
 DISPATCH_ACTIVE = Gauge(
     "workflow_dispatch_slots_in_use",
@@ -61,6 +65,36 @@ def _normalize_reason(message: Optional[str]) -> str:
     return text[:_REASON_MAX]
 
 
+def _cost_aggregate(rows: List[WorkflowRun]) -> tuple[Optional[int], Optional[str]]:
+    """窗口/桶成本聚合（v5 WP5）：已物化成本块求和 + cost_source 闭合。
+
+    只认已物化块（调用方先 materialize_run_costs）；无任何块 → (None, None)
+    （诚实降级——不编造零成本）。
+    """
+    total = 0
+    sources: set = set()
+    counted = 0
+    for r in rows:
+        block = run_cost_block(r)
+        if block is None:
+            continue
+        cost = block.get("cost_total_micro_usd")
+        if isinstance(cost, int):
+            total += cost
+        sources.add(str(block.get("cost_source") or "unknown"))
+        counted += 1
+    if counted == 0:
+        return None, None
+    known = sources - {"unknown"}
+    if not known:
+        return total, "unknown" if sources else None
+    if known == {"provider"}:
+        return total, "provider"
+    if known == {"estimated"}:
+        return total, "estimated"
+    return total, "mixed"
+
+
 def workflow_run_metrics(
     db: Session,
     *,
@@ -84,6 +118,8 @@ def workflow_run_metrics(
             .order_by(WorkflowRun.created_at.asc(), WorkflowRun.id.asc())
         ).scalars().all()
     )
+    # v5（WP5）：读路径物化（幂等）后成本列可见。
+    materialize_run_costs(db, rows)
     run_count = len(rows)
 
     completed = sum(1 for r in rows if r.status == "completed")
@@ -139,6 +175,8 @@ def workflow_run_metrics(
         reuse_hit_rate=reuse_hit_rate,
         failure_reasons=failure_reasons,
         window_days=window,
+        **dict(zip(("cost_total_micro_usd", "cost_source"),
+                   _cost_aggregate(rows))),
     )
 
 
@@ -251,6 +289,8 @@ def workflow_run_metrics_series(
         ).scalars().all()
     )
     run_count, success_rate, p50, p95, reuse_hit_rate = _aggregate_rows(rows)
+    # v5（WP5）：读路径物化（幂等）后成本列/成本序列可见。
+    materialize_run_costs(db, rows)
     grouped = _bucket_window(rows, since=since, now=now, bucket=bucket)
     # 与无 bucket 路径同口径：窗口级失败原因分布照常返回（review P2）。
     counter: Counter[str] = Counter()
@@ -261,17 +301,21 @@ def workflow_run_metrics_series(
         FailureReasonCount(reason=reason, count=count)
         for reason, count in sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))[:_FAILURE_TOP]
     ]
-    series = [
-        MetricSeriesPoint(
+    series = []
+    for key, items in sorted(grouped.items()):
+        run_count_b, success_rate_b, p50_b, p95_b, reuse_b = _aggregate_rows(items)
+        cost_total_b, cost_source_b = _cost_aggregate(items)
+        series.append(MetricSeriesPoint(
             bucket_start=key,
-            run_count=len(items),
-            **dict(zip(
-                ("success_rate", "p50_ms", "p95_ms", "reuse_hit_rate"),
-                _aggregate_rows(items)[1:],
-            )),
-        )
-        for key, items in sorted(grouped.items())
-    ]
+            run_count=run_count_b,
+            success_rate=success_rate_b,
+            p50_ms=p50_b,
+            p95_ms=p95_b,
+            reuse_hit_rate=reuse_b,
+            cost_total_micro_usd=cost_total_b,
+            cost_source=cost_source_b,
+        ))
+    cost_total, cost_source = _cost_aggregate(rows)
     return WorkflowRunMetricsResponse(
         workflow_id=workflow_id,
         run_count=run_count,
@@ -283,6 +327,8 @@ def workflow_run_metrics_series(
         window_days=window,
         bucket=bucket,
         series=series,
+        cost_total_micro_usd=cost_total,
+        cost_source=cost_source,
     )
 
 

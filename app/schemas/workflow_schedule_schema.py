@@ -195,6 +195,11 @@ class MetricSeriesPoint(BaseModel):
     p50_ms: Optional[int] = None
     p95_ms: Optional[int] = None
     reuse_hit_rate: Optional[float] = None
+    # ── v5（ADR-0338 WP5）additive 成本列 ──────────────────────────
+    #: 桶内已物化运行成本合计（micro-USD；无物化样本 → None）。
+    cost_total_micro_usd: Optional[int] = None
+    #: 桶内成本来源闭合（ADR-0329 四态；无样本 → None）。
+    cost_source: Optional[str] = None
 
 
 class WorkflowRunMetricsResponse(BaseModel):
@@ -220,6 +225,11 @@ class WorkflowRunMetricsResponse(BaseModel):
     bucket: Optional[str] = None
     #: 时间桶序列（bucket_start 升序、含空桶——空桶 run_count=0 其余 null）。
     series: List[MetricSeriesPoint] = Field(default_factory=list)
+    # ── v5（ADR-0338 WP5）additive 成本列 ──────────────────────────
+    #: 窗口内已物化运行成本合计（micro-USD；无物化样本 → None）。
+    cost_total_micro_usd: Optional[int] = None
+    #: 窗口成本来源闭合（provider/estimated/mixed/unknown；无样本 → None）。
+    cost_source: Optional[str] = None
 
 
 __all__ = [

@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -24,6 +24,7 @@ from app.core.database import get_db
 from app.models.project import Workflow, WorkflowRun
 from app.services.project_service import ProjectService
 from app.services.workflow_runtime.compare import RunDiff, diff_runs
+from app.services.workflow_runtime.run_costs import run_cost_block
 
 logger = logging.getLogger(__name__)
 
@@ -33,10 +34,41 @@ router = APIRouter(
 )
 
 
+class RunCostProjection(BaseModel):
+    """单 run 的成本投影（ADR-0338 WP5；未物化 → None 诚实降级）。"""
+
+    cost_total_micro_usd: Optional[int] = None
+    cost_source: Optional[str] = None
+    cost_scope: Optional[str] = None
+    tokens_total: Optional[int] = None
+
+
 class RunCompareResponse(BaseModel):
-    """两 run 步骤级差异投影。"""
+    """两 run 步骤级差异投影（v5 additive：``cost`` 成本差异块）。"""
 
     diff: RunDiff
+    cost_a: Optional[RunCostProjection] = None
+    cost_b: Optional[RunCostProjection] = None
+    #: cost_b - cost_a（双侧均有整数值时；否则 None）。
+    cost_delta_micro_usd: Optional[int] = None
+
+
+def _cost_projection(row: WorkflowRun) -> RunCostProjection:
+    block = run_cost_block(row)
+    if block is None:
+        return RunCostProjection()
+    return RunCostProjection(
+        cost_total_micro_usd=(
+            int(block["cost_total_micro_usd"])
+            if isinstance(block.get("cost_total_micro_usd"), int) else None),
+        cost_source=(
+            str(block["cost_source"]) if block.get("cost_source") else None),
+        cost_scope=(
+            str(block["cost_scope"]) if block.get("cost_scope") else None),
+        tokens_total=(
+            int(block["tokens_total"])
+            if isinstance(block.get("tokens_total"), int) else None),
+    )
 
 
 @router.get("/{workflow_id}/runs/compare", response_model=RunCompareResponse)
@@ -49,7 +81,8 @@ def compare_workflow_runs(
     user: Dict[str, Any] = Depends(get_current_user),
 ):
     """同一 workflow 两次运行的步骤级差异（新增/删除/重排、状态/耗时/
-    产物指纹/参数/绑定逐项 + 摘要）。"""
+    产物指纹/参数/绑定逐项 + 摘要）+ v5 运行成本差异（ADR-0338 WP5，
+    读路径幂等物化后投影）。"""
     user_id, org_id = actor_ids(user)
     if not ProjectService.get_project_with_auth(db, project_id, user_id, org_id):
         raise HTTPException(status_code=404, detail="Project not found")
@@ -91,4 +124,16 @@ def compare_workflow_runs(
         )
 
     diff = diff_runs(row_a, row_b)
-    return RunCompareResponse(diff=diff)
+    # v5（WP5）：读路径幂等物化 → 成本投影 + 差值（双侧整数值时）。
+    from app.services.workflow_runtime.run_costs import materialize_run_costs
+
+    materialize_run_costs(db, (row_a, row_b))
+    cost_a = _cost_projection(row_a)
+    cost_b = _cost_projection(row_b)
+    delta: Optional[int] = None
+    if isinstance(cost_a.cost_total_micro_usd, int) \
+            and isinstance(cost_b.cost_total_micro_usd, int):
+        delta = cost_b.cost_total_micro_usd - cost_a.cost_total_micro_usd
+    return RunCompareResponse(
+        diff=diff, cost_a=cost_a, cost_b=cost_b,
+        cost_delta_micro_usd=delta)
