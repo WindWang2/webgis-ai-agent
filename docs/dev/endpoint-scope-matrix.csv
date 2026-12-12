@@ -901,6 +901,14 @@ GET,/api/v1/workflow-runtime/packages,workflow:read,N,Y
 POST,/api/v1/workflow-runtime/packages/register,workflow:write,N,Y
 POST,/api/v1/workflow-runtime/packages/{package_id}/publish,workflow:write,N,Y
 GET,/api/v1/workflow-runtime/packages/{package_id}/versions,workflow:read,N,Y
+POST,/api/v1/yearbook/batch,gis:write,N,Y
+GET,/api/v1/yearbook/batch/{job_id},gis:read,N,Y
+POST,/api/v1/yearbook/batch/{job_id}/publish,gis:write,N,Y
+GET,/api/v1/yearbook/indicators,gis:read,N,Y
+GET,/api/v1/yearbook/publications/{publication_id},gis:read,N,Y
+POST,/api/v1/yearbook/publications/{publication_id}/rollback,gis:write,N,Y
+GET,/api/v1/yearbook/query,gis:read,N,Y
+GET,/api/v1/yearbook/regions,gis:read,N,Y
 POST,/api/v2/geocompute/cluster/ledger/limits,admin:write,Y,N
 GET,/api/v2/geocompute/cluster/metrics,admin:read,Y,N
 GET,/api/v2/geocompute/cluster/runs/stuck,admin:read,Y,N
