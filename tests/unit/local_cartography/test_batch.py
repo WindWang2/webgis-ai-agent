@@ -142,6 +142,24 @@ def test_normalize_rejects_bad_region_level_and_year():
     assert excinfo.value.code == "yearbook_batch_invalid"
 
 
+def test_normalize_rejects_oversized_items():
+    """单项长度帽（review P2-8：防注入超长字面量 → typed 400）。"""
+    with pytest.raises(YearbookBatchError) as excinfo:
+        normalize_batch_request({
+            "regions": ["成" * 65], "indicators": [_IND], "template": "share"})
+    assert excinfo.value.code == "yearbook_region_too_long"
+    with pytest.raises(YearbookBatchError) as excinfo:
+        normalize_batch_request({
+            "regions": ["成都市"], "indicators": ["指" * 121],
+            "template": "share"})
+    assert excinfo.value.code == "yearbook_indicator_too_long"
+    # 帽内边界值通过。
+    ok = normalize_batch_request({
+        "regions": ["成" * 64], "indicators": ["指" * 120],
+        "template": "share"})
+    assert ok["items"][0]["region"] == "成" * 64
+
+
 def test_share_batch_happy_path_full_chain(job_env):
     spec = normalize_batch_request({
         "regions": ["成都市"], "indicators": [_IND],

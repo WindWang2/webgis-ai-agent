@@ -193,6 +193,7 @@ test.describe('journey-74 年鉴批量→审批→发布→回滚 @smoke', () =>
     const section = page.getByRole('button', { name: /年鉴制图工作台/ });
     await expect(section).toBeVisible({ timeout: 30_000 });
     await section.click();
+    const panel = page.getByTestId('yearbook-batch-panel');
     await page.getByTestId('yearbook-indicator-county_panel').first().click();
 
     // ① 批量出图（2 地区 × 1 指标）→ QA 报告（warning 披露码展示）。
@@ -201,33 +202,33 @@ test.describe('journey-74 年鉴批量→审批→发布→回滚 @smoke', () =>
     await page.getByTestId('yearbook-batch-submit').click();
     await expect(page.getByTestId('yearbook-batch-status')).toContainText('已完成', { timeout: 30_000 });
     await expect(page.getByTestId('yearbook-qa-report')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId('yearbook-qa-passed')).toHaveTextContent('通过');
+    await expect(page.getByTestId('yearbook-qa-passed')).toContainText('通过');
     await expect(page.getByTestId('yearbook-qa-code-choropleth_outlier_dominant')).toBeVisible();
 
     // ② 审批流：draft → 提交评审 → 批准 → 发布（图集审批流复用）。
     await page.getByTestId('yearbook-approval-load').click();
-    await expect(page.getByTestId('yearbook-approval-status')).toHaveTextContent('草稿', { timeout: 15_000 });
+    await expect(page.getByTestId('yearbook-approval-status')).toContainText('草稿', { timeout: 15_000 });
     await page.getByTestId('yearbook-approval-submit').click();
-    await expect(page.getByTestId('yearbook-approval-status')).toHaveTextContent('评审中', { timeout: 15_000 });
+    await expect(page.getByTestId('yearbook-approval-status')).toContainText('评审中', { timeout: 15_000 });
     await page.getByTestId('yearbook-approval-approve').click();
-    await expect(page.getByTestId('yearbook-approval-status')).toHaveTextContent('已批准', { timeout: 15_000 });
+    await expect(page.getByTestId('yearbook-approval-status')).toContainText('已批准', { timeout: 15_000 });
     await page.getByTestId('yearbook-approval-publish').click();
-    await expect(page.getByTestId('yearbook-approval-status')).toHaveTextContent('已发布', { timeout: 15_000 });
+    await expect(page.getByTestId('yearbook-approval-status')).toContainText('已发布', { timeout: 15_000 });
 
     // ③ 发布版本 v1 → 首版回滚 typed 409（诚实拒绝）。
     await page.getByTestId('yearbook-publish').click();
-    await expect(page.getByRole('status')).toContainText('v1', { timeout: 15_000 });
+    await expect(panel.getByRole('status')).toContainText('v1', { timeout: 15_000 });
     expect(publishCount).toBe(1);
     const rollbackV1 = page.getByTestId('yearbook-rollback-1');
     await expect(rollbackV1).toBeVisible({ timeout: 15_000 });
     await rollbackV1.click();
-    await expect(page.getByRole('status')).toContainText('首版不可回滚', { timeout: 15_000 });
+    await expect(panel.getByRole('status')).toContainText('首版不可回滚', { timeout: 15_000 });
 
     // ④ 再发布 v2 → 回滚 → v3（revert 血缘）。
     await page.getByTestId('yearbook-publish').click();
-    await expect(page.getByRole('status')).toContainText('v2', { timeout: 15_000 });
+    await expect(panel.getByRole('status')).toContainText('v2', { timeout: 15_000 });
     await page.getByTestId('yearbook-rollback-2').click();
-    await expect(page.getByRole('status')).toContainText('v3', { timeout: 15_000 });
+    await expect(panel.getByRole('status')).toContainText('v3', { timeout: 15_000 });
 
     expect(pageErrors).toEqual([]);
   });

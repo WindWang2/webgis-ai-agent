@@ -200,3 +200,71 @@ def test_double_rollback_walks_version_chain(pub_db):
         assert v4.version == 4 and v4.rollback_of == v2.id
         assert len(v4.snapshot["maps"]) == 3  # v2 内容
         assert event.from_version == 3 and event.to_version == 4
+
+
+def test_publish_concurrent_version_conflict_typed_409(pub_db, monkeypatch):
+    """并发同产品发布撞 (product_id, version) 唯一键 → typed conflict
+    （review P2-4：不再让 IntegrityError 裸奔 500）。
+
+    竞态窗口用「过期读」模拟：并发赢家在版本计算（family 读）之后、
+    flush 之前落行 —— 单会话里等价于 list_versions 返回不含赢家的
+    陈旧快照，flush 照样撞真实唯一键。
+    """
+    from datetime import datetime, timezone
+
+    import app.services.local_cartography.publications as pub_mod
+
+    with pub_db() as db:
+        row, _ = publish_from_batch(
+            db, job_id=1, result_summary=_good_result(),
+            actor="u1", approval_status="published")
+        assert row.version == 1
+        # 并发赢家抢先落 version=2（publish 将计算出的下一版本）。
+        now = datetime.now(timezone.utc)
+        db.add(YearbookPublication(
+            id="pub-ghost", product_id="yb-1", version=2,
+            is_current=False, batch_job_id=1, title="并发赢家",
+            status="published", snapshot={}, rollback_of=None,
+            published_by="u2", published_at=now,
+            created_at=now, updated_at=now))
+        db.commit()
+        # 过期读：版本计算只看到 v1（并发赢家尚不可见）。
+        monkeypatch.setattr(
+            pub_mod, "list_versions",
+            lambda db, *, product_id: [row])
+        with pytest.raises(YearbookPublicationError) as ei:
+            publish_from_batch(
+                db, job_id=1, result_summary=_good_result(),
+                actor="u1", approval_status="published")
+        assert ei.value.code == "yearbook_publication_version_conflict"
+        # 会话已回滚干净：家族仍是两行，is_current 未被破坏。
+        family = list_versions(db, product_id="yb-1")
+        assert sorted(v.version for v in family) == [1, 2]
+
+
+def test_rollback_concurrent_version_conflict_typed_409(pub_db):
+    """回滚建新行撞并发同版本 → typed conflict（同 P2-4 语义）。"""
+    from datetime import datetime, timezone
+
+    with pub_db() as db:
+        row1, _ = publish_from_batch(
+            db, job_id=1, result_summary=_good_result(),
+            actor="u1", approval_status="published")
+        row2, _ = publish_from_batch(
+            db, job_id=1, result_summary=_good_result(),
+            actor="u1", approval_status="published", title="v2")
+        assert (row1.version, row2.version) == (1, 2)
+        # 并发赢家抢注 version=3（rollback 将计算 2+1=3）。
+        now = datetime.now(timezone.utc)
+        db.add(YearbookPublication(
+            id="pub-ghost3", product_id="yb-1", version=3,
+            is_current=False, batch_job_id=1, title="并发赢家",
+            status="published", snapshot={}, rollback_of=None,
+            published_by="u2", published_at=now,
+            created_at=now, updated_at=now))
+        db.commit()
+        with pytest.raises(YearbookPublicationError) as ei:
+            rollback_publication(
+                db, publication_id=row2.id, actor="u1",
+                detail="回滚到 v1")
+        assert ei.value.code == "yearbook_publication_version_conflict"

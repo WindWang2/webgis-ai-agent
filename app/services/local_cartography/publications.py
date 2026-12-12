@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.yearbook_publication import (
@@ -41,7 +42,7 @@ _MAX_DETAIL = 2000
 
 
 class YearbookPublicationError(Exception):
-    """typed 发布/回滚错误（路由映射：NOT_FOUND→404，非法→409，证据→422）。"""
+    """typed 发布/回滚错误（路由映射：NOT_FOUND→404，非法/并发→409，证据→422）。"""
 
     def __init__(self, code: str, detail: str = "") -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
@@ -170,7 +171,7 @@ def publish_from_batch(
             "yearbook_publish_qa_failed",
             "发布门禁未全通过: "
             + ", ".join(failed[:8])
-            + ("" if yearbook_qa.get("passed") is not True else "; yearbook_qa 未全过"))
+            + ("; yearbook_qa 未全过" if yearbook_qa.get("passed") is not True else ""))
     product_id = product_key_for_job(job_id)
     family = list_versions(db, product_id=product_id)
     version = (family[-1].version + 1) if family else 1
@@ -196,7 +197,14 @@ def publish_from_batch(
         for old in family:
             old.is_current = False
     db.add(row)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as ex:  # 并发同产品同版本撞 uq：typed 409
+        db.rollback()
+        raise YearbookPublicationError(
+            "yearbook_publication_version_conflict",
+            f"product {product_id} version {version} 并发冲突"
+            "（另一请求已发布同版本）") from ex
     event = YearbookPublicationEvent(
         product_id=product_id,
         publication_id=row.id,
@@ -270,7 +278,14 @@ def rollback_publication(
     )
     row.is_current = False
     db.add(new_row)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as ex:  # 并发回滚撞同版本：typed 409
+        db.rollback()
+        raise YearbookPublicationError(
+            "yearbook_publication_version_conflict",
+            f"product {row.product_id} version {row.version + 1} 并发冲突"
+            "（另一请求已回滚产生同版本）") from ex
     event = YearbookPublicationEvent(
         product_id=row.product_id,
         publication_id=new_row.id,

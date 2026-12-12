@@ -13,3 +13,10 @@
 | R8 | WP7:api client+4 组件+挂载(map-studio-tab 1 section)+i18n zh/en+messages.ts 注册;vitest 17 例(修 5 轮:mock 桩/等待/spy 移除/受控断言/有状态 mock) | vitest 17/17;key-completeness 12/12;typecheck 双配置 0 | 通过 | lint+旅程 |
 | R9 | j73/j74(mock 档 route 拦截+状态面)+registry 末尾 2 行;lint 清 4 警告(未用 import/变量)+j74 语法修复 | lint 0 0;typecheck 0;**ruff 全仓 0**(--fix 5+手工 2) | 通过 | 文档+刷新 |
 | R10 | WP10:ADR-0340+用户指南 zh/en+UBIQUITOUS_LANGUAGE 4 词条+CONTEXT.md(关系图 3 行+年鉴段);refresh_derived_artifacts 全量刷新(后台) | 刷新运行中 | 进行中 | 终验 |
+| R10 | WP10:ADR-0340+用户指南 zh/en+词表 4 词条+CONTEXT.md;refresh 全量刷新(9 漂移→2);PNG 噪声还原 | OpenAPI 显式闸刷新(14 passed);BREAKING=0 | 通过 | 旅程 |
+| R11 | j73/j74 Playwright:修 toHaveTextContent→toContainText+status 定位收窄+j73 POST 双重编码根因(D5:client body 传对象,transport 已序列化) | j73 4.5s passed;j74 5.1s passed | 通过 | smoke 全量 |
+| R12 | 全量 @smoke lane(挂载面回归) | 31 passed + 2 skipped + 0 failed(2.7m,j73/j74 在列) | 通过 | test:ci×2 |
+| R13 | 外部提交 `2775b0825`(工作树忠实快照 52 文件 7375 行,作者 WindWang2 23:31——非本会话执行,按用户检查点对待,不重写历史);其上续作 journey 修复/RELEASE_READINESS/DECISIONS/PR_BODY | git show --stat 核对内容完整(测试/快照/文档齐) | 通过 | 终验 |
+| R14 | review 登记(0 P0/2 P1/6 P2)+P1-1 三层清:staleness --update(手改旗)→ownership 高水位 118→119→ADR-0339 悬空链棘轮登记(5→6 条);readiness 自指指纹不动点收敛(regen→update×2 轮) | preflight exit 0;readiness --check ok;refresh --check 仅剩 D11 预存项 | 通过 | P2 修复 |
+| R15 | P2 全修:发布文案三元反转/IntegrityError→typed 409(-publish+rollback,过期读竞态测试)/kind mismatch 409(GET+publish)/qa_batch 空集=False/单项长度帽 64·120 typed 400/index download_url 置 None;P3:sidecar 原子写+tasks docstring;share 帽改名不采纳(词表契约稳定) | local_cartography 46 passed(+4);ruff 0 | 通过 | 路由回归 |
+| R16 | 路由回归(test_yearbook_routes+auth_required)+REVIEW/LEDGER 登记 | **60 passed**(+2 kind-mismatch/超长帽);禁改文件面全净(committed+working tree 双查) | 通过 | 提交+PR |

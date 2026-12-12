@@ -175,11 +175,12 @@ def qa_map(template_result: Dict[str, Any], *, map_id: str = "") -> MapQaResult:
 def qa_batch(map_results: List[MapQaResult]) -> Dict[str, Any]:
     """逐图结果 → 批量 QA 报告（report_version + passed + summary）。
 
-    ``passed`` = 全部图 passed（failure 级零存在）；警告不阻断但逐条
+    ``passed`` = 存在图且全部图 passed（failure 级零存在；空集 = 没有任何
+    图被验证 → **不**通过，诚实语义非 ``all([])`` 空真）；警告不阻断但逐条
     披露在 maps[].issues 里（诚实降级不吞码）。
     """
     maps = [r.to_dict() for r in map_results]
-    passed = all(m["passed"] for m in maps)
+    passed = bool(maps) and all(m["passed"] for m in maps)
     failure_count = sum(
         1 for m in maps for i in m["issues"] if i["severity"] == "failure")
     warning_count = sum(

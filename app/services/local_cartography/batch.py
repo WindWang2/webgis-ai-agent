@@ -47,6 +47,8 @@ YEARBOOK_DISPLAY_NAME = "年鉴批量出图"
 MAX_REGIONS = 50
 MAX_INDICATORS = 20
 MAX_MAPS = 200
+MAX_REGION_LEN = 64
+MAX_INDICATOR_LEN = 120
 QUERY_LIMIT_PER_MAP = 2000
 
 #: 8 门字段 = approval.QA_GATE_FIELDS（单一事实源直 import，零漂移）；
@@ -97,6 +99,14 @@ def normalize_batch_request(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not regions or not indicators:
         raise YearbookBatchError(
             "yearbook_batch_invalid", "regions/indicators 含空白项")
+    if any(len(r) > MAX_REGION_LEN for r in regions):
+        raise YearbookBatchError(
+            "yearbook_region_too_long",
+            f"region 单项长度 > {MAX_REGION_LEN}（防注入超长字面量）")
+    if any(len(i) > MAX_INDICATOR_LEN for i in indicators):
+        raise YearbookBatchError(
+            "yearbook_indicator_too_long",
+            f"indicator 单项长度 > {MAX_INDICATOR_LEN}（防注入超长字面量）")
     if len(regions) * len(indicators) > MAX_MAPS:
         raise YearbookBatchError(
             "yearbook_batch_too_large",
@@ -151,9 +161,12 @@ def _atomic_write(path: str, data: bytes) -> None:
 def _write_owner_sidecar(exports_dir: str, filename: str, owner_id: str) -> None:
     """属主 sidecar（与 map._set_export_owner / atlas executor 同格式）。"""
     try:
-        with open(os.path.join(exports_dir, f"{filename}.owner"), "w",
-                  encoding="utf-8") as f:
+        # 原子写（tmpfile + os.replace，与产物同纪律：半写 sidecar 会让
+        # 下载侧把无人认领的文件判 fail-closed）。
+        tmp_path = os.path.join(exports_dir, f"{filename}.owner.tmp")
+        with open(tmp_path, "w", encoding="utf-8") as f:
             f.write(owner_id)
+        os.replace(tmp_path, os.path.join(exports_dir, f"{filename}.owner"))
     except OSError as ex:  # noqa: BLE001 — sidecar 失败：下载侧 fail-closed 兜底
         logger.warning("[yearbook] owner sidecar write failed file=%s: %s",
                        filename, ex)
@@ -336,11 +349,13 @@ def execute_yearbook_job(job_id: int, job: Any = None) -> Dict[str, Any]:
         "yearbook_qa": yearbook_qa,
         "index": {
             "artifact": index_filename,
-            "download_url": f"/api/v1/export/download/{index_filename}",
+            "download_url": (
+                f"/api/v1/export/download/{index_filename}"
+                if index_written else None),
             "written": index_written,
         },
         "artifacts": {
-            "index": index_filename,
+            "index": index_filename if index_written else None,
             "svg_count": len(rendered),
         },
         "download_urls": [m["download_url"] for m in rendered if m.get("download_url")],

@@ -2,8 +2,9 @@
 
 与 ``atlas_batch.tasks.run_atlas_export`` 同模式：``job_id`` 由
 ``submit_durable_job`` 注入 kwargs；``durable_job`` 上下文负责认领/取消
-看门狗/进度节流/终态收敛；任务体只做编排（executor typed 失败 = job
-failed，图级证据已先行直写 result_summary）。
+看门狗/进度节流/终态收敛；任务体只做编排（图级失败已记录在
+``result.maps[]`` 不炸 job；executor 顶层异常 = job failed，进度行留
+最后 checkpoint 作证据）。
 """
 from __future__ import annotations
 

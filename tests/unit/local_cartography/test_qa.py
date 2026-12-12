@@ -127,3 +127,11 @@ def test_mapqa_passed_property_is_failure_only():
         YearbookQaIssue(code="label_collision", severity="failure",
                         detail="", map_id="c")])
     assert fail.passed is False
+
+
+def test_qa_batch_empty_set_is_not_passed_honest():
+    """空集 = 没有任何图被验证 → 不通过（非 all([]) 空真；review P2-6）。"""
+    report = qa_batch([])
+    assert report["passed"] is False
+    assert report["summary"]["total_maps"] == 0
+    assert report["maps"] == []

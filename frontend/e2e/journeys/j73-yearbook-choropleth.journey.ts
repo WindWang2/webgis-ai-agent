@@ -92,10 +92,7 @@ test.describe('journey-73 年鉴选指标→查询→分级图→出图→QA @sm
         return route.fulfill({ status: 405, contentType: 'application/json', body: '{}' });
       }
       submitCount += 1;
-      const raw = route.request().postData();
-      console.log('[j73] POST /yearbook/batch raw body:', raw);
-      const body = JSON.parse(raw ?? '{}') as Record<string, unknown>;
-      console.log('[j73] guard:', body.template, JSON.stringify(body.indicators), submitCount);
+      const body = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>;
       if (body.template !== 'choropleth' || JSON.stringify(body.indicators) !== JSON.stringify(['地区生产总值(亿元)'])) {
         return route.fulfill({
           status: 400, contentType: 'application/json',
@@ -151,8 +148,8 @@ test.describe('journey-73 年鉴选指标→查询→分级图→出图→QA @sm
     // ④ 完成态：作业行 + QA 报告（无问题 = 通过）。
     await expect(page.getByTestId('yearbook-batch-status')).toContainText('已完成', { timeout: 30_000 });
     await expect(page.getByTestId('yearbook-qa-report')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId('yearbook-qa-passed')).toHaveTextContent('通过');
-    await expect(page.getByTestId('yearbook-approval-status')).toHaveTextContent('草稿');
+    await expect(page.getByTestId('yearbook-qa-passed')).toContainText('通过');
+    await expect(page.getByTestId('yearbook-approval-status')).toContainText('草稿');
 
     expect(pageErrors).toEqual([]);
   });

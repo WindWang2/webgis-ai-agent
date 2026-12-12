@@ -24,7 +24,7 @@
     " ]",
     "}"
    ],
-   "status": "fail"
+   "status": "pass"
   },
   "quality_manifest": {
    "command": "python scripts/gen_quality_manifest.py --check",
@@ -34,7 +34,7 @@
    "status": "pass"
   }
  },
- "git_commit_generation_time": "55aff956c1bc03ef75fbcb1a3354db8cf2133cac",
+ "git_commit_generation_time": "2775b0825eb6927b42c66140d3702f6966147a39",
  "known_gaps": [
   {
    "detail": "real-services 车道为 opt-in 资源纪律；未运行时本报告以 not-run 显式标注，不构成 pass",
@@ -62,7 +62,6 @@
  "runner_evidence": null,
  "verdict": "NOT-READY",
  "violations": [
-  "gate integration_preflight 未通过",
   "lane backend 状态 not-run（需 pass 证据或显式 waiver）",
   "lane quick 状态 not-run（需 pass 证据或显式 waiver）"
  ],

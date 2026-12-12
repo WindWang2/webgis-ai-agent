@@ -280,6 +280,38 @@ def test_batch_submit_out_of_vocab_template_400(api_env):
     assert _typed_code(resp) == "yearbook_template_invalid"
 
 
+def test_batch_submit_oversized_items_400(api_env):
+    """单项长度帽 HTTP 面（review P2-8）：超长 region/indicator → typed 400。"""
+    resp = api_env["client"].post("/api/v1/yearbook/batch", json={
+        "regions": ["成" * 65], "indicators": [_IND], "template": "share"})
+    assert resp.status_code == 400
+    assert _typed_code(resp) == "yearbook_region_too_long"
+    resp = api_env["client"].post("/api/v1/yearbook/batch", json={
+        "regions": ["成都市"], "indicators": ["指" * 121], "template": "share"})
+    assert resp.status_code == 400
+    assert _typed_code(resp) == "yearbook_indicator_too_long"
+
+
+def test_batch_status_kind_mismatch_409(api_env):
+    """GET/PUBLISH 只对 yearbook_batch kind 生效（review P2-5）：
+    同属主但 task_type 非年鉴的 job → 409 typed，不投影错面。"""
+    from app.models.db_model import AnalysisTask
+
+    data = _submit_batch(api_env)
+    with api_env["sync_sess"]() as db:
+        row = db.get(AnalysisTask, int(data["job_id"]))
+        row.task_type = "atlas_export"
+        row.job_kind = "atlas_export"
+        db.commit()
+    resp = api_env["client"].get(f"/api/v1/yearbook/batch/{data['job_id']}")
+    assert resp.status_code == 409
+    assert _typed_code(resp) == "yearbook_job_kind_mismatch"
+    resp = api_env["client"].post(
+        f"/api/v1/yearbook/batch/{data['job_id']}/publish", json={})
+    assert resp.status_code == 409
+    assert _typed_code(resp) == "yearbook_job_kind_mismatch"
+
+
 def test_batch_status_foreign_job_404(api_env):
     data = _submit_batch(api_env)
     # 换一个未认证/不同 user 上下文 → 404 不泄露存在性

@@ -1357,8 +1357,7 @@ app.include_router(atlas_jobs_routes.templates_router, prefix="/api/v1", tags=["
 # GOAL-20261130-05（ADR-0313）：有界参数批次生产（plan 零写/submit 幂等/child 分页）
 from app.api.routes import batch_runs as batch_runs_routes  # noqa: E402
 app.include_router(batch_runs_routes.router, prefix="/api/v1", tags=["批量生产"])
-# GOAL-20261212-P3（ADR-0340）：年鉴与本地制图工作台（目录/查询/批量出图/发布回滚）
-from app.api.routes import local_yearbook as local_yearbook_routes  # noqa: E402
+from app.api.routes import local_yearbook as local_yearbook_routes  # noqa: E402  # GOAL-20261212-P3 年鉴工作台（ADR-0340）
 app.include_router(local_yearbook_routes.router, prefix="/api/v1", tags=["年鉴工作台"])
 # 04 线（GOAL-20261127-04）：交互式只读地图发布（作者面 UI/Pi 共用 service；
 # 读者面匿名 + share_code + 限流 —— 本产品唯一新增只读读者入口）

@@ -382,6 +382,11 @@ async def get_yearbook_batch(
             db, job_id, owner_id=actor, owner_token=owner_token)
     except JobNotFound:
         raise HTTPException(status_code=404, detail="任务不存在") from None
+    if record.task_type != "yearbook_batch":
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "yearbook_job_kind_mismatch",
+                    "message": f"任务 {job_id} 类型 {record.task_type!r} 非年鉴批量出图"})
     result = record.result_summary if isinstance(record.result_summary, dict) else {}
     job_view = {
         "job_id": str(record.id),
@@ -449,6 +454,11 @@ async def publish_yearbook_batch(
             db, job_id, owner_id=actor, owner_token=owner_token)
     except JobNotFound:
         raise HTTPException(status_code=404, detail="任务不存在") from None
+    if record.task_type != "yearbook_batch":
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "yearbook_job_kind_mismatch",
+                    "message": f"任务 {job_id} 类型 {record.task_type!r} 非年鉴批量出图"})
     approval = get_approval(sdb, int(record.id))
     try:
         row, event = publish_from_batch(
@@ -464,7 +474,10 @@ async def publish_yearbook_batch(
             detail=body.detail,
         )
     except YearbookPublicationError as ex:
-        status = 409 if ex.code == "yearbook_publish_not_approved" else 422
+        status = 409 if ex.code in (
+            "yearbook_publish_not_approved",
+            "yearbook_publication_version_conflict",
+        ) else 422
         raise HTTPException(
             status_code=status,
             detail={"code": ex.code, "message": ex.detail}) from ex
@@ -538,7 +551,8 @@ async def rollback_yearbook_publication(
     except YearbookPublicationError as ex:
         status = 404 if ex.code == "yearbook_publication_not_found" else (
             409 if ex.code in ("yearbook_rollback_not_current",
-                               "yearbook_rollback_no_previous") else 422)
+                               "yearbook_rollback_no_previous",
+                               "yearbook_publication_version_conflict") else 422)
         raise HTTPException(
             status_code=status,
             detail={"code": ex.code, "message": ex.detail}) from ex
