@@ -45,10 +45,15 @@
 
 ## Review 意见与清偿（Independent Review）
 
-- Reviewer：独立对抗 review subagent（只读，独立于实现者）；结论：见下（成文时回填）
-- 计数：P0 ×0 / P1 ×<n> / P2 ×<n> / P3 ×<n>
-- 逐条清偿：<见 REVIEW.md 最终版>
-- 未清偿项：<如有，如实列出 + 归属>
+- Reviewer：独立对抗 review subagent（只读，86 次工具调用实测，独立于实现者）；结论：**ACCEPT——无未处理 P0/P1**。
+- 计数：P0 ×0 / P1 ×0 / P2 ×1（观察项，已有归属）/ P3 ×4（2 项已清偿、2 项接受/归属）
+- 逐条清偿：
+  - `P3-1 CHANGELOG #2411/#2415 条目非标题逐字` → 两条改为标题逐字引用 + 复验 `--check` fresh / 迁移链 0
+  - `P3-2 0118 docstring「无数据回填」低估回填面` → 改为如实列举全部回填列 + 复验 `alembic upgrade head` 0
+  - `P3-3 .venv* 不被 .gitignore 覆盖` → 本波物理删除 `.venv-mypy`；`.gitignore` 模式留后续基础设施波（非本波所有权）
+  - `P3-4 median-of-5 样本量小于 median-of-50` → 接受（中位数抗 2 个离群、天花板语义未变）
+- 未清偿项：无（P2 观察项 ADR-0339 dangling 引用归属 P5 面，已在残余风险 (e) 披露）
+- Review 全文：`planning/GOAL-20261212-P1-BOOT-BLOCKER-NEW-REDS/REVIEW.md`
 
 ## 风险与回滚（Compatibility & Rollback）
 

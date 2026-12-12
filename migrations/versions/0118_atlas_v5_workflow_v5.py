@@ -24,8 +24,10 @@ Create Date: 2026-12-12
    ``template_visibility``/``template_status``/``template_published_at``/
    ``template_source_id``（订阅溯源）。
 
-两方言（SQLite/PostgreSQL）等价；无数据回填（除 atlas_templates 的
-lineage_id 显式 UPDATE——server_default 无法按行回填 NULL）。
+两方言（SQLite/PostgreSQL）等价；存量行显式回填见下方各 UPDATE
+（atlas_templates 的 lineage_id/version/is_latest/visibility/status 与
+workflows 的 template_*——server_default 无法按行回填 NULL 或需跨方言
+字面量类型，显式 UPDATE 让回填承诺不依赖方言默认行为）。
 """
 from typing import Sequence, Union
 

@@ -12,7 +12,7 @@
 
 ### 基线与质量（1 条）
 
-- PR #2411 p1: 门禁与安全回归清零（3 个无鉴权路由补守卫 + scope 矩阵 + 刷新工具覆盖 contract 全步骤 --lock/mypy/lockfile/auth-flags + Lockfile 新鲜度根因 + Mypy 棘轮 3→0 + Debt Ratchet 基线回调 + capabilities 富化缺口 143→0）+ CHANGELOG 0.1.11 + 台账补账
+- PR #2411 p1: 门禁与安全回归清零（3 个无鉴权路由补守卫 + scope 矩阵 + 刷新工具覆盖 contract 全步骤 + Lockfile 新鲜度根因 + Mypy 棘轮 + Debt Ratchet 回调 + capabilities 富化缺口 143→0）+ CHANGELOG 0.1.11
 
 ### Pi 原生运行时（1 条）
 
@@ -28,7 +28,7 @@
 
 ### 测试稳定性与红灯清单（1 条）
 
-- PR #2415 fix(GOAL-20261210-P3): 分片 4 负载型失败根治 + harness 顺序独立性 + g48 预算闭环 + 红灯清单三阶段总账
+- PR #2415 fix(GOAL-20261210-P3): 分片 4 负载型失败根治 + harness 顺序独立性 + g48 预算闭环 + 红灯清单三阶段总账（P0×0 已 review，不合并）
 
 ## [0.1.11] - 2026-12-12
 
