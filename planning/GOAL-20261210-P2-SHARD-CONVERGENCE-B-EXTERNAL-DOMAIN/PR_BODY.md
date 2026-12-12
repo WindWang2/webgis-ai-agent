@@ -111,6 +111,20 @@ ruff：`ruff check app/ tests/ main.py manage.py` → **All checks passed!**（e
   - `P3-3 kill() 持锁 wait ≤5s` → 与回归前行为相同，仅记录
   - `P3-4 data/tmp_v3_tests 旧产物残留（gitignored，沙箱化之前所写）` → 分片运行结束后清理确认
 
+**边界偏差披露（任务书「不改 P1 派生/P4 新功能」的执行口径说明）**：
+- 派生文件（quality manifests / science catalogs / execution-catalog docs / component catalog / build info / generated-artifacts 账本）：任务书同批 pr-body-template（2026-12-10 P1 起惯例）明文「合并前先跑 `python scripts/refresh_derived_artifacts.py` 一键再生成」——本波 app/tools 改动改变了这些产物的输入指纹，按惯例由 PR 作者再生成；P1 #2411 已合入，其再生结果为基线。RELEASE_READINESS 保持 P1 版（其内容态受 P1 lock 门 fastapi 索引漂移驱动，锁与内容归 P1）。`requirements.lock` 零改动（已恢复原版）。
+- P4/P5 新代码的 14 个类型注解（atlas_jobs/workflow_schedules/workflow_templates/tool_catalog/map_operations.contracts）：**纯注解、零行为**；其合并使 Debt Ratchet 变红，棘轮只减不增 → 补注解而非升基线。P5 的 chat/model_runtime/pi_* 面零触碰（dict_str_any +46 披露）。
+- `app/services/local_yearbook.py` 重复 `title` 键一行删除（#2410 合入面；dict last-wins 语义零变化）——ruff 门要求。
+- `index.mjs` / `.github/workflows/**` / `frontend/e2e/**` / `SHARD_RED_LIST.md` / `CHANGELOG.md` / `.goal-loop-ledger.md`：零改动。
+
+**验收映射（任务书 Oracle）**：
+- WP1–WP7 逐文件绿/skip：见下表与终验分片表。
+- 计算.tif tmp_path 承载：`rg -n "tmp_v3_tests" tests/ app/` → test_raster_runtime_v3.py 相对路径经 autouse chdir 夹具解析进 tmp_path；`_calc_outputs` 全域扫描钉哈希命名；无仓库 data/ 写入（`data/tmp_v3_tests` 仅为前史遗留，gitignored）。
+- tier_guardrail 棘轮：tier-1 43→**40**（上限 40 只减不增，见 D3）。
+- api_auth_required + issue543：42 passed + 16 passed（鉴权/所有权零弱化）。
+- ruff：All checks passed!（exit 0）。
+- 独立 review：ACCEPT（P0×0/P1×0/P2×0/P3×4 全披露）。
+
 ## 风险与回滚（Compatibility & Rollback）
 
 - 兼容性：无 schema/API/DB 变更。tier-2 降级改变首轮 schema 注入面（三个工具改经域关键词/list_available_tools 可达；map_command_manifest/audit4/rationalization/structural_perf_gates 本地全绿）；worker kill() 的 proc.wait 恢复使 kill 调用方至多阻塞 5s（SIGKILL 后通常毫秒级返回；与 12-07 前行为一致）。
