@@ -134,4 +134,5 @@ def register_component_catalog(registry: ToolRegistry) -> None:
         tags=("组件目录", "只读", "revision", "组件状态", "variant 清单"),
         output_semantic_type="list",
         result_size_policy="bounded",
+    capabilities=["workspace_state_inspection"],
     )(webgis_component_catalog)

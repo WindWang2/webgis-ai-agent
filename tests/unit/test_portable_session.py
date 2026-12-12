@@ -306,7 +306,11 @@ def _client(monkeypatch):
         return {}
 
     monkeypatch.setattr(smv, "session_usage_summary", _usage)
-    from app.core.auth import get_current_user_optional, get_owner_token
+    from app.core.auth import (
+        get_current_user,
+        get_current_user_optional,
+        get_owner_token,
+    )
     from app.core.database import get_async_db
 
     async def _db():
@@ -315,8 +319,11 @@ def _client(monkeypatch):
     app = FastAPI()
     app.include_router(smv.router)
     app.dependency_overrides[get_async_db] = _db
+    # 12-12 P1 WP1：import 路由改走 get_current_user（强制认证），
+    # override 同一身份保持端点行为测试焦点不变（413 / 422）。
     app.dependency_overrides[get_current_user_optional] = lambda: {
         "user_id": "u-1"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "u-1"}
     app.dependency_overrides[get_owner_token] = lambda: None
     return TestClient(app)
 

@@ -14,10 +14,10 @@
 
 ## 总览
 
-- capability 词表：215 条（图内 215 节点）
-- 图节点 1369 / 边 3528 / graph fingerprint `d3985f67554d86a6`
+- capability 词表：237 条（图内 237 节点）
+- 图节点 1391 / 边 3646 / graph fingerprint `f3533cf8ae885c92`
 - provider 面：algorithm 274，component 24，model 0，provider(adapters) 18，template 8，tool 640，workflow(recipes) 166
-- 域分布：`cartography` 6，`general` 106，`network` 17，`platform` 26，`raster` 57，`statistics` 1，`temporal` 2
+- 域分布：`cartography` 6，`data_access` 4，`general` 106，`geometry` 3，`modelops` 1，`network` 17，`platform` 34，`raster` 61，`statistics` 2，`temporal` 3
 
 ## Capability 词表
 
@@ -26,6 +26,7 @@
 | `accessibility` | network | network | native | — | yes | — | — |
 | `admin_aggregation` | general | analysis | native | — | yes | — | — |
 | `admin_boundary_query` | general | data_access | native | — | yes | — | — |
+| `analysis_diagnostics` | statistics | analysis | planned | — | no | — | — |
 | `analytical_density` | general | density | native | — | no | — | — |
 | `areal_interpolation` | general | analysis | native | — | yes | — | — |
 | `band_math` | raster | raster | native | — | yes | — | — |
@@ -33,6 +34,7 @@
 | `bivariate_local_moran` | general | statistics | native | — | yes | — | — |
 | `bivariate_morans_i` | general | statistics | native | — | yes | — | — |
 | `block_kriging` | general | analysis | native | — | yes | — | — |
+| `cartography_acceptance_qa` | platform | platform | planned | — | no | — | — |
 | `cartography_paper_scale_apply` | platform | platform | planned | — | yes | — | — |
 | `cartography_paper_scale_inspect` | platform | platform | planned | — | yes | — | — |
 | `cartography_paper_scale_preview` | platform | platform | planned | — | yes | — | — |
@@ -52,12 +54,14 @@
 | `cross_k_function` | general | density | native | — | yes | — | — |
 | `cross_pair_correlation` | general | density | native | — | yes | — | — |
 | `crs_transformation` | platform | platform | planned | — | yes | — | — |
+| `data_delivery` | data_access | data_access | planned | — | no | — | — |
 | `data_fusion_authoring` | general | data_access | planned | — | yes | — | — |
 | `data_join_authoring` | general | data_access | native | — | yes | — | — |
 | `data_preparation` | general | data_access | native | — | no | — | — |
 | `data_source_pipeline` | platform | platform | planned | — | yes | — | — |
 | `dataset_ingest` | general | data_access | native | — | yes | — | — |
 | `dataset_ingestion` | general | platform | planned | — | yes | — | — |
+| `dataset_materialization` | data_access | data_access | planned | — | no | — | — |
 | `dataset_preparation` | general | platform | planned | — | yes | — | — |
 | `dataset_profiling_quality` | platform | platform | planned | — | yes | — | — |
 | `density_surface` | general | density | native | — | no | grid_binning | — |
@@ -68,12 +72,14 @@
 | `external_route_planning` | network | network | native | — | no | — | — |
 | `federated_dataset_query` | general | data_access | native | — | yes | — | — |
 | `field_compute` | general | platform | planned | — | yes | — | — |
+| `field_contract_authoring` | data_access | data_access | planned | — | no | — | — |
 | `frame_product_bind` | general | platform | planned | — | yes | — | — |
 | `frame_product_plan` | general | platform | planned | — | yes | — | — |
 | `frame_product_status` | general | platform | planned | — | yes | — | — |
 | `frame_product_unbind` | general | platform | planned | — | yes | — | — |
 | `frame_product_update` | general | platform | planned | — | yes | — | — |
 | `general_g` | general | statistics | native | — | yes | — | — |
+| `generated_files_registry` | data_access | data_access | planned | — | no | — | — |
 | `geocoding` | platform | platform | planned | — | no | — | — |
 | `geographical_detector` | general | statistics | native | — | yes | — | — |
 | `geometry_buffer` | general | analysis | native | — | yes | — | — |
@@ -81,6 +87,7 @@
 | `geometry_clip` | general | analysis | native | — | yes | — | — |
 | `geometry_dissolve` | general | analysis | native | — | yes | — | — |
 | `geometry_overlay` | general | analysis | native | — | yes | — | — |
+| `georeferencing` | raster | analysis | planned | — | no | — | — |
 | `geostatistical_simulation` | general | analysis | native | — | yes | — | — |
 | `getis_ord_gi_star` | general | statistics | native | — | yes | — | — |
 | `gis_context_revalidation` | platform | platform | planned | — | yes | — | — |
@@ -114,9 +121,14 @@
 | `map_design` | platform | platform | planned | — | yes | — | — |
 | `map_export_publishing` | platform | platform | planned | — | yes | — | — |
 | `map_label_authoring` | general | platform | planned | — | yes | — | — |
+| `map_print_layout` | platform | platform | planned | — | no | — | — |
+| `map_selection_introspection` | platform | platform | planned | — | no | — | — |
+| `map_series_authoring` | platform | platform | planned | — | no | — | — |
+| `map_symbol_library` | platform | platform | planned | — | no | — | — |
 | `map_viewport_control` | platform | platform | planned | — | yes | — | — |
 | `mcda_evaluation` | general | analysis | native | — | yes | — | — |
 | `meta_tool_surface` | platform | platform | planned | — | no | — | — |
+| `mixed_map_export` | platform | platform | planned | — | no | — | — |
 | `mnf_transform` | raster | raster | native | — | yes | — | — |
 | `model_change_detection` | raster | analysis | native | — | yes | — | — |
 | `model_embedding` | raster | analysis | native | — | yes | — | — |
@@ -127,6 +139,7 @@
 | `model_super_resolution` | raster | analysis | native | — | yes | — | — |
 | `model_temporal_classification` | temporal | analysis | native | — | yes | — | — |
 | `model_temporal_forecast` | temporal | analysis | native | — | yes | — | — |
+| `modelops_governance` | modelops | platform | planned | — | no | — | — |
 | `multi_ring_buffer` | general | analysis | native | — | yes | — | — |
 | `ndvi` | raster | raster | native | — | yes | — | — |
 | `nearest_neighbor_functions` | general | density | native | — | yes | — | — |
@@ -138,14 +151,17 @@
 | `poi_query` | general | data_access | native | — | yes | — | — |
 | `point_pattern_analysis` | general | density | native | — | yes | — | — |
 | `point_profile` | general | statistics | native | — | yes | — | — |
+| `project_exchange` | platform | platform | planned | — | no | — | — |
 | `project_source_version_inventory` | general | platform | planned | — | yes | — | — |
 | `proximity_buffer` | general | analysis | native | — | yes | — | — |
 | `radiometric_normalization` | raster | raster | native | — | yes | — | — |
 | `raster_change_detection` | raster | raster | native | — | yes | — | — |
 | `raster_cog_conversion` | raster | raster | native | — | yes | — | — |
 | `raster_dimensionality_reduction` | raster | raster | native | — | yes | — | — |
+| `raster_display_expression` | raster | analysis | planned | — | no | — | — |
 | `raster_reclassify` | raster | raster | native | — | yes | — | — |
 | `raster_resample` | raster | raster | native | — | yes | — | — |
+| `raster_sampling_workbench` | raster | analysis | planned | — | no | — | — |
 | `raster_source` | raster | raster | native | — | yes | — | — |
 | `rate_aggregation` | general | analysis | native | — | yes | — | — |
 | `rate_smoothing` | general | statistics | native | — | yes | — | — |
@@ -162,6 +178,7 @@
 | `route_optimization` | network | network | native | — | yes | — | — |
 | `rs_cube_alignment` | raster | raster | native | — | yes | — | — |
 | `rs_cube_describe` | raster | raster | native | — | yes | — | — |
+| `rs_cube_window` | raster | analysis | planned | — | no | — | — |
 | `rs_joint_fusion` | raster | raster | native | — | yes | — | — |
 | `rs_sample_split` | raster | raster | native | — | yes | — | — |
 | `rs_temporal_feature_pack` | raster | raster | native | — | yes | — | — |
@@ -176,6 +193,7 @@
 | `scene_camera_action` | cartography | presentation | planned | — | yes | — | — |
 | `scene_representation` | cartography | presentation | planned | — | yes | — | — |
 | `service_area` | network | network | native | — | yes | — | — |
+| `session_governance` | platform | platform | planned | — | no | — | — |
 | `shortest_path` | network | network | native | — | yes | — | — |
 | `space_time_interaction` | general | density | native | — | yes | — | — |
 | `space_time_k_function` | general | density | native | — | yes | — | — |
@@ -204,6 +222,7 @@
 | `temporal_control` | general | platform | planned | — | yes | — | — |
 | `temporal_feature_extraction` | raster | raster | native | — | yes | — | — |
 | `temporal_filtering` | platform | platform | planned | — | yes | — | — |
+| `temporal_media_delivery` | temporal | platform | planned | — | no | — | — |
 | `temporal_network_inspection` | network | network | native | — | yes | — | — |
 | `temporal_profile` | general | statistics | native | — | yes | — | — |
 | `temporal_route` | network | network | native | — | yes | — | — |
@@ -223,6 +242,7 @@
 | `terrain_viewshed` | raster | raster | native | — | yes | — | — |
 | `terrain_wetness_indices` | raster | raster | native | — | yes | — | — |
 | `thematic_cartography` | platform | platform | planned | — | yes | — | — |
+| `topology_workbench` | geometry | analysis | planned | — | no | — | — |
 | `traffic_status` | network | network | native | — | no | — | — |
 | `trajectory_apply` | general | platform | planned | — | yes | — | — |
 | `trajectory_build` | general | analysis | native | — | yes | — | — |
@@ -232,6 +252,8 @@
 | `trend_surface` | general | analysis | native | — | yes | — | — |
 | `triangulation_interpolation` | general | analysis | native | — | yes | — | — |
 | `variogram_analysis` | general | analysis | native | — | yes | — | — |
+| `vector_change_proposal` | geometry | analysis | planned | — | no | — | — |
+| `vector_feature_editing` | geometry | analysis | planned | — | no | — | — |
 | `volume_estimation` | raster | raster | native | — | yes | — | — |
 | `voronoi_tessellation` | general | analysis | native | — | yes | — | — |
 | `weights_sensitivity` | general | statistics | native | — | yes | — | — |
@@ -243,9 +265,9 @@
 
 | orphan_capability | cycle_detected | unreachable_tool | artifact_no_consumer | exposes_deprecated_tool |
 | --- | --- | --- | --- | --- |
-| 71 | 1 | 313 | 10 | 0 |
+| 73 | 1 | 313 | 10 | 0 |
 
-### orphan_capability（71）
+### orphan_capability（73）
 
 - capability accessibility has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability areal_interpolation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -279,6 +301,8 @@
 - capability local_gearys_c has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability local_join_count has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mantel_test has no algorithm/tool provider and is not referenced by any workflow/template/fallback
+- capability map_selection_introspection has no algorithm/tool provider and is not referenced by any workflow/template/fallback
+- capability map_symbol_library has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mnf_transform has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability model_temporal_classification has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability nearest_neighbor_functions has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -306,13 +330,13 @@
 - capability tasseled_cap_transformation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability temporal_composite has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability temporal_feature_extraction has no algorithm/tool provider and is not referenced by any workflow/template/fallback
+- capability temporal_media_delivery has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability temporal_smoothing has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability terrain_geomorphometry has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability terrain_hydrology_advanced has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability terrain_measurement has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability terrain_sky_view has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability terrain_wetness_indices has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability trajectory_quality has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability trend_surface has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability triangulation_interpolation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability variogram_analysis has no algorithm/tool provider and is not referenced by any workflow/template/fallback

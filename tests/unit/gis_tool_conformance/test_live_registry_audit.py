@@ -61,7 +61,10 @@ _CEILINGS = {
     #   webgis_exploration ×2：drill/plan_preview
     #   webgis_continuation_inspect ×1（d69aed9be）
     #   trajectory_apply ×1
-    "binding_unbacked": 111,
+    # 2026-12-12 P1 WP8：capabilities 富化清偿 +143 声明（22 个 planned
+    # 能力，全部声明型、无算法链 producer）→ 111+143=254。沿用 12-10
+    # 74→111 的披露进位先例；新增算法链后应由各自波次回推。
+    "binding_unbacked": 254,
 }
 
 

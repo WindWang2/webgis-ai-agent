@@ -10,6 +10,39 @@ from typing import List
 from app.lib.gis.capability_registry import CapabilityDescriptor
 
 CAPABILITIES: List[CapabilityDescriptor] = [
+# 12-12 P1 WP8：planned 工具面能力（声明见各 register；无算法链 producer → 治理面 legal/metadata 通道）。
+    CapabilityDescriptor(
+        id="data_delivery", name="数据交付通道", category="data_access",
+        domain="data_access",
+        description=("delivery_capabilities / preview_data_delivery / submit_data_delivery / get_data_delivery / check_batch_collection 声明：交付格式能力真实探测、提交前有界预览（损失清单 requires_ack）、多格式交付提交与任务回执/批量收取资格校验。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="generated_files_registry", name="生成文件登记面", category="data_access",
+        domain="data_access",
+        description=("get_generated_file / list_generated_files 声明：会话已生成文件（地图/报告/交付/配准/简报）的目录与单文件权威详情（refs-only，不含下载票据）。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="dataset_materialization", name="远程数据受控物化", category="data_access",
+        domain="data_access",
+        description=("materialize_dataset / materialize_remote_raster_asset / read_coverage_subset 声明：远程查询/COG 资产/OGC Coverage 的显式预算窗口读取与本地 ref 物化（SSRF 门 + 可取消 + 请求记账）。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
+    CapabilityDescriptor(
+        id="field_contract_authoring", name="业务字段合同", category="data_access",
+        domain="data_access",
+        description=("webgis_field_contract_* 四工具声明：数据集业务字段合同（类型/必填/取值域/唯一性/条件规则）的草稿、检视、幂等评估作业与激活证据收据。"),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
 
         CapabilityDescriptor(
             id="poi_query", name="POI 要素获取", category="data_access",

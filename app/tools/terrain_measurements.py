@@ -113,7 +113,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
         vertical_datum: str = "unknown",
         z_units: str = "m",
     ) -> dict:
-        contract_params: Dict[str, Any] = {
+        contract_params: Dict[str, object] = {
             "nodata_policy": nodata_policy,
             "vertical_datum": vertical_datum,
             "z_units": z_units,
@@ -163,7 +163,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
                 }
             ],
         }
-        payload: Dict[str, Any] = {
+        payload: Dict[str, object] = {
             "success": True,
             **prof["statistics"],
             "sample_count": meta["sample_count"],
@@ -294,7 +294,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
         vertical_datum: str = "unknown",
         z_units: str = "m",
     ) -> dict:
-        contract_params: Dict[str, Any] = {
+        contract_params: Dict[str, object] = {
             "observer_x": observer_x,
             "observer_y": observer_y,
             "target_x": target_x,
@@ -349,7 +349,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
             vertical_datum=str(params["vertical_datum"]),
         )
         stats = los["statistics"]
-        features: List[Dict[str, Any]] = []
+        features: List[Dict[str, object]] = []
         sight_coords = [
             [p["x"], p["y"], p["z_m"]]
             for p in los["sight_profile"]
@@ -398,7 +398,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
                 }
             )
         fc = {"type": "FeatureCollection", "features": features}
-        payload: Dict[str, Any] = {
+        payload: Dict[str, object] = {
             "success": True,
             **{k: v for k, v in stats.items() if k != "obstruction"},
             "obstruction": stats["obstruction"],
@@ -488,7 +488,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
         vertical_datum: str = "unknown",
         z_units: str = "m",
     ) -> dict:
-        contract_params: Dict[str, Any] = {
+        contract_params: Dict[str, object] = {
             "nodata_policy": nodata_policy,
             "vertical_datum": vertical_datum,
             "z_units": z_units,
@@ -567,7 +567,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
         # sample_points 只服务 FC 装配（几何由 geojson/ref 承载），
         # 不随 meta 进 payload —— 防止数千点膨胀 LLM 载荷。
         meta_public = {k: v for k, v in meta.items() if k != "sample_points"}
-        payload: Dict[str, Any] = {
+        payload: Dict[str, object] = {
             "success": True,
             **stats,
             "geodesic_horizontal_m": geodesic_horizontal_m,
@@ -698,7 +698,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
                 }
             ],
         }
-        payload: Dict[str, Any] = {
+        payload: Dict[str, object] = {
             "success": True,
             **stats,
             "quality_flags": meta["quality_flags"],
@@ -780,7 +780,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
         z_units: str = "m",
         include_geometry: bool = True,
     ) -> dict:
-        contract_params: Dict[str, Any] = {
+        contract_params: Dict[str, object] = {
             "reference": reference,
             "max_invalid_fraction": max_invalid_fraction,
             "vertical_datum": vertical_datum,
@@ -824,7 +824,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
             vertical_datum=str(params["vertical_datum"]),
             override_vertical_datum=params.get("override_vertical_datum"),
         )
-        features: List[Dict[str, Any]] = [
+        features: List[Dict[str, object]] = [
             {
                 "type": "Feature",
                 "properties": {
@@ -865,7 +865,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
                     if k in ("polygon_count", "attributed_cells", "dropped_polygon_count")
                 }
         fc = {"type": "FeatureCollection", "features": features}
-        payload: Dict[str, Any] = {
+        payload: Dict[str, object] = {
             "success": True,
             **stats,
             "quality_flags": meta["quality_flags"],

@@ -6524,6 +6524,16 @@
    ]
   },
   {
+   "category": "analysis",
+   "deterministic": false,
+   "domain": "statistics",
+   "id": "analysis_diagnostics",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
+  },
+  {
    "category": "density",
    "deterministic": false,
    "domain": "general",
@@ -6661,6 +6671,16 @@
     "tests/unit/gis_harness/test_workflow_v4_semantics.py",
     "tests/unit/lib/test_geostat_v3.py"
    ]
+  },
+  {
+   "category": "platform",
+   "deterministic": false,
+   "domain": "platform",
+   "id": "cartography_acceptance_qa",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
   },
   {
    "category": "platform",
@@ -6866,7 +6886,8 @@
     "tests/unit/gis/test_g02_contract_semantics.py",
     "tests/unit/lib/test_cokriging_lmc_v4.py",
     "tests/unit/lib/test_geo_analysis_p3_review_fixes.py",
-    "tests/unit/lib/test_geostat_v3.py"
+    "tests/unit/lib/test_geostat_v3.py",
+    "tests/unit/test_retrieval_eval_v6.py"
    ]
   },
   {
@@ -6965,6 +6986,43 @@
    "tests": [
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/gis_harness/test_resource_aware_selection.py"
+   ]
+  },
+  {
+   "category": "data_access",
+   "deterministic": false,
+   "domain": "data_access",
+   "id": "data_delivery",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": [
+    "tests/coordinate_operations/test_g18_delivery.py",
+    "tests/delivery/conftest.py",
+    "tests/delivery/test_p2_review_regressions.py",
+    "tests/delivery/test_p3_review_delivery_regressions.py",
+    "tests/delivery/test_project_authorization_2196.py",
+    "tests/delivery/test_recovery_faults.py",
+    "tests/delivery/test_review_fixes.py",
+    "tests/delivery/test_routes_tools.py",
+    "tests/delivery/test_service_flow.py",
+    "tests/delivery/test_writers_roundtrip.py",
+    "tests/integration/test_pi_g42_goal_repair_journey.py",
+    "tests/raster_sampling/test_api_routes.py",
+    "tests/test_generated_files_journeys.py",
+    "tests/test_generated_files_producers.py",
+    "tests/test_session_generated_files.py",
+    "tests/test_tools_residual_2152_2204_2156.py",
+    "tests/unit/gis_harness/goal_repair_execution/test_runner_loop.py",
+    "tests/unit/gis_harness/goal_repair_execution/test_service_semantics.py",
+    "tests/unit/project_exchange/test_perf_baseline.py",
+    "tests/unit/project_exchange/test_r1_fixes.py",
+    "tests/unit/project_exchange/test_requirement_contract.py",
+    "tests/unit/project_exchange/test_roundtrip.py",
+    "tests/unit/project_exchange/test_security.py",
+    "tests/unit/test_issues_2141_2143_2201_2208_20261119.py",
+    "tests/unit/test_quality_cleanup_regressions.py",
+    "tests/unit/test_review_p3_api_routes_00.py"
    ]
   },
   {
@@ -7077,6 +7135,16 @@
    "deterministic": true,
    "domain": "general",
    "id": "dataset_ingestion",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
+  },
+  {
+   "category": "data_access",
+   "deterministic": false,
+   "domain": "data_access",
+   "id": "dataset_materialization",
    "producer_algorithms": [],
    "status": "planned",
    "supports_large_data": true,
@@ -7252,6 +7320,16 @@
    ]
   },
   {
+   "category": "data_access",
+   "deterministic": false,
+   "domain": "data_access",
+   "id": "field_contract_authoring",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
+  },
+  {
    "category": "platform",
    "deterministic": true,
    "domain": "general",
@@ -7328,6 +7406,16 @@
     "tests/unit/lib/test_spatial_stats_v3.py",
     "tests/unit/test_spatial_stats.py"
    ]
+  },
+  {
+   "category": "data_access",
+   "deterministic": false,
+   "domain": "data_access",
+   "id": "generated_files_registry",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
   },
   {
    "category": "platform",
@@ -7430,6 +7518,37 @@
    "status": "native",
    "supports_large_data": true,
    "tests": []
+  },
+  {
+   "category": "analysis",
+   "deterministic": false,
+   "domain": "raster",
+   "id": "georeferencing",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": [
+    "frontend/tests/e2e-lanes/changed-lanes.test.ts",
+    "tests/data/test_quota_retention_v5.py",
+    "tests/integration/test_g48_browser_journey.py",
+    "tests/integration/test_georeferencing_api.py",
+    "tests/integration/test_georeferencing_gc.py",
+    "tests/integration/test_georeferencing_jobs.py",
+    "tests/integration/test_georeferencing_render_pub.py",
+    "tests/integration/test_pi_g48_georeferencing_journey.py",
+    "tests/test_adr_numbering.py",
+    "tests/test_generated_files_journeys.py",
+    "tests/unit/api_contract/_contract_util.py",
+    "tests/unit/georeferencing/test_audit_round2_fixes.py",
+    "tests/unit/georeferencing/test_crs.py",
+    "tests/unit/georeferencing/test_intake.py",
+    "tests/unit/georeferencing/test_solver_oracle.py",
+    "tests/unit/georeferencing/test_store_state_corruption.py",
+    "tests/unit/georeferencing/test_warp_oracle.py",
+    "tests/unit/lib/test_geo_raster_v4.py",
+    "tests/unit/lib/test_geo_raster_zarr_v6.py",
+    "tests/unit/test_review_p3_api_routes_00.py"
+   ]
   },
   {
    "category": "analysis",
@@ -7992,6 +8111,46 @@
   },
   {
    "category": "platform",
+   "deterministic": false,
+   "domain": "platform",
+   "id": "map_print_layout",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
+  },
+  {
+   "category": "platform",
+   "deterministic": false,
+   "domain": "platform",
+   "id": "map_selection_introspection",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
+  },
+  {
+   "category": "platform",
+   "deterministic": false,
+   "domain": "platform",
+   "id": "map_series_authoring",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
+  },
+  {
+   "category": "platform",
+   "deterministic": false,
+   "domain": "platform",
+   "id": "map_symbol_library",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
+  },
+  {
+   "category": "platform",
    "deterministic": true,
    "domain": "platform",
    "id": "map_viewport_control",
@@ -8032,6 +8191,25 @@
    "supports_large_data": true,
    "tests": [
     "tests/unit/gis/test_platform_capabilities.py"
+   ]
+  },
+  {
+   "category": "platform",
+   "deterministic": false,
+   "domain": "platform",
+   "id": "mixed_map_export",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": [
+    "tests/cartography/test_g34_print_layout_authoring.py",
+    "tests/cartography/test_publication_hillshade_embed.py",
+    "tests/integration/test_georeferencing_render_pub.py",
+    "tests/integration/test_pi_g26_mixed_export_journey.py",
+    "tests/unit/raster_authoring/test_mixed_export_route_and_tool.py",
+    "tests/unit/raster_authoring/test_mixed_map_export_service.py",
+    "tests/unit/test_export_storage_boundary.py",
+    "tests/unit/test_review_p3_api_routes_00.py"
    ]
   },
   {
@@ -8161,6 +8339,16 @@
     "model.inference.temporal_forecast"
    ],
    "status": "native",
+   "supports_large_data": true,
+   "tests": []
+  },
+  {
+   "category": "platform",
+   "deterministic": false,
+   "domain": "modelops",
+   "id": "modelops_governance",
+   "producer_algorithms": [],
+   "status": "planned",
    "supports_large_data": true,
    "tests": []
   },
@@ -8491,6 +8679,29 @@
   },
   {
    "category": "platform",
+   "deterministic": false,
+   "domain": "platform",
+   "id": "project_exchange",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": [
+    "tests/unit/project_exchange/__init__.py",
+    "tests/unit/project_exchange/test_closure.py",
+    "tests/unit/project_exchange/test_contracts.py",
+    "tests/unit/project_exchange/test_perf_baseline.py",
+    "tests/unit/project_exchange/test_r1_fixes.py",
+    "tests/unit/project_exchange/test_requirement_contract.py",
+    "tests/unit/project_exchange/test_roundtrip.py",
+    "tests/unit/project_exchange/test_routes.py",
+    "tests/unit/project_exchange/test_security.py",
+    "tests/unit/project_exchange/test_untrusted_zip.py",
+    "tests/unit/project_exchange/test_verify.py",
+    "tests/unit/project_exchange/test_writer.py"
+   ]
+  },
+  {
+   "category": "platform",
    "deterministic": true,
    "domain": "general",
    "id": "project_source_version_inventory",
@@ -8575,6 +8786,16 @@
    ]
   },
   {
+   "category": "analysis",
+   "deterministic": false,
+   "domain": "raster",
+   "id": "raster_display_expression",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
+  },
+  {
    "category": "raster",
    "deterministic": true,
    "domain": "raster",
@@ -8608,6 +8829,16 @@
     "tests/unit/test_raster_tools.py",
     "tests/unit/test_spatial_analyzer_deepening.py"
    ]
+  },
+  {
+   "category": "analysis",
+   "deterministic": false,
+   "domain": "raster",
+   "id": "raster_sampling_workbench",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
   },
   {
    "category": "raster",
@@ -8822,6 +9053,16 @@
    "tests": [
     "tests/unit/lib/test_rs_cube_wiring_v1.py"
    ]
+  },
+  {
+   "category": "analysis",
+   "deterministic": false,
+   "domain": "raster",
+   "id": "rs_cube_window",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
   },
   {
    "category": "raster",
@@ -9058,6 +9299,16 @@
     "tests/unit/test_service_area_correctness.py",
     "tests/unit/test_service_area_unit.py"
    ]
+  },
+  {
+   "category": "platform",
+   "deterministic": false,
+   "domain": "platform",
+   "id": "session_governance",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
   },
   {
    "category": "network",
@@ -9388,6 +9639,7 @@
     "tests/survey_sampling/test_reference_loop.py",
     "tests/survey_sampling/test_service_journeys.py",
     "tests/survey_sampling/test_survey_perf.py",
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/survey_sampling/test_coverage_simulation.py",
     "tests/unit/survey_sampling/test_design.py",
     "tests/unit/survey_sampling/test_estimation_oracle.py",
@@ -9523,6 +9775,16 @@
    "tests": [
     "tests/unit/gis/test_platform_capabilities.py"
    ]
+  },
+  {
+   "category": "platform",
+   "deterministic": false,
+   "domain": "temporal",
+   "id": "temporal_media_delivery",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
   },
   {
    "category": "network",
@@ -9821,6 +10083,23 @@
    ]
   },
   {
+   "category": "analysis",
+   "deterministic": false,
+   "domain": "geometry",
+   "id": "topology_workbench",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": [
+    "tests/integration/test_pi_g31_topology_journey.py",
+    "tests/topology_workbench/test_api_g31.py",
+    "tests/topology_workbench/test_evaluators_g31.py",
+    "tests/topology_workbench/test_perf_curve_g31.py",
+    "tests/topology_workbench/test_ruleset_repair_g31.py",
+    "tests/topology_workbench/test_tools_g31.py"
+   ]
+  },
+  {
    "category": "network",
    "deterministic": false,
    "domain": "network",
@@ -9841,6 +10120,7 @@
    "status": "planned",
    "supports_large_data": true,
    "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/moving_object/test_tools.py"
    ]
   },
@@ -9946,6 +10226,26 @@
    "tests": []
   },
   {
+   "category": "analysis",
+   "deterministic": false,
+   "domain": "geometry",
+   "id": "vector_change_proposal",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
+  },
+  {
+   "category": "analysis",
+   "deterministic": false,
+   "domain": "geometry",
+   "id": "vector_feature_editing",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": []
+  },
+  {
    "category": "raster",
    "deterministic": true,
    "domain": "raster",
@@ -10042,8 +10342,8 @@
  "counts": {
   "algorithms": 274,
   "artifact_types": 24,
-  "capabilities": 215,
-  "findings": 175,
+  "capabilities": 237,
+  "findings": 43,
   "recipes": 166,
   "tools": 685
  },
@@ -10090,351 +10390,7 @@
   },
   {
    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "check_batch_collection",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "cluster_stability",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "delivery_capabilities",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "density_edge_diagnostic",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "geoai_prompt_artifact_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "geoai_semantic_zero_shot",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "get_data_delivery",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "get_generated_file",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "get_impact",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "inspect_edit_constraints",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "interpolation_block_cv",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "list_generated_files",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "materialize_dataset",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "materialize_remote_raster_asset",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "modelops_cancel_inference",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "modelops_check_compatibility",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "modelops_compare_results",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "modelops_estimate_resources",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "modelops_evaluate_model",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "modelops_inspect_model",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "modelops_inspect_provenance",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "modelops_list_models",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "modelops_model_history",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "modelops_publish_layers",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "modelops_record_metrics",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "nearest_facility",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "preview_data_delivery",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "project_exchange_export",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "project_exchange_export_plan",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "project_exchange_import",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "project_exchange_import_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "project_exchange_import_plan",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "project_exchange_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "read_coverage_subset",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "revalidate",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "submit_data_delivery",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "topology_check_run",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "topology_check_status",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "topology_finding_detail",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "topology_findings_list",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "topology_repair_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "topology_ruleset_configure",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "trajectory_query",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags,capabilities",
+   "detail": "missing descriptor fields: tags",
    "domain": "tools",
    "severity": "low",
    "subject": "vector_change_proposal_create",
@@ -10442,7 +10398,7 @@
   },
   {
    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags,capabilities",
+   "detail": "missing descriptor fields: tags",
    "domain": "tools",
    "severity": "low",
    "subject": "vector_change_proposal_diff",
@@ -10450,7 +10406,7 @@
   },
   {
    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags,capabilities",
+   "detail": "missing descriptor fields: tags",
    "domain": "tools",
    "severity": "low",
    "subject": "vector_change_proposal_list",
@@ -10458,7 +10414,7 @@
   },
   {
    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags,capabilities",
+   "detail": "missing descriptor fields: tags",
    "domain": "tools",
    "severity": "low",
    "subject": "vector_change_proposal_rebase_preview",
@@ -10466,311 +10422,7 @@
   },
   {
    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "vector_dataset_provision",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "vector_feature_edit_commit",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "vector_feature_edit_history",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "vector_feature_edit_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "vector_feature_lineage",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_component_catalog",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_coordop_cancel",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_coordop_crs_lookup",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_coordop_describe_source",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_coordop_list_operations",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_coordop_lock",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_coordop_plan_upsert",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_coordop_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_coordop_result",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_coordop_status",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_cube_window_compare",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_cube_window_describe",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_cube_window_freeze",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_cube_window_open",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_cube_window_series",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_design_spec_create",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_design_spec_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_design_spec_list",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_design_spec_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_design_spec_version",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_field_contract_assess",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_field_contract_draft",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_field_contract_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_field_contract_result",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_georef_execute",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_georef_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_georef_plan",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_georef_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_georef_report",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_georef_status",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_goal_repair_cancel",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_goal_repair_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_goal_repair_status",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: side_effect,tags,capabilities",
+   "detail": "missing descriptor fields: side_effect,tags",
    "domain": "tools",
    "severity": "low",
    "subject": "webgis_map_acceptance_inspect",
@@ -10778,47 +10430,7 @@
   },
   {
    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_design_apply",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_design_check_bindings",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_design_extract",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_design_recommend",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_export",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags,capabilities",
+   "detail": "missing descriptor fields: tags",
    "domain": "tools",
    "severity": "low",
    "subject": "webgis_map_remediation_apply",
@@ -10826,7 +10438,7 @@
   },
   {
    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: side_effect,tags,capabilities",
+   "detail": "missing descriptor fields: side_effect,tags",
    "domain": "tools",
    "severity": "low",
    "subject": "webgis_map_remediation_plan",
@@ -10834,63 +10446,7 @@
   },
   {
    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_series_add_member",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_series_consistency",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_series_create",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_series_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_series_list",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_series_propagation_apply",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_series_propagation_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags,capabilities",
+   "detail": "missing descriptor fields: tags",
    "domain": "tools",
    "severity": "low",
    "subject": "webgis_model_catalog",
@@ -10898,167 +10454,7 @@
   },
   {
    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_pick_detail",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_print_layout_apply",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_print_layout_capabilities",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_print_layout_export",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_print_layout_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_print_layout_pages",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_print_layout_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_print_layout_propose",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_raster_expression_apply",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_raster_expression_describe",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_raster_expression_export",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_raster_expression_probe",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_raster_sampling_execute",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_raster_sampling_plan",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_raster_sampling_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_raster_sampling_results",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_raster_sampling_status",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_selection_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_selection_scope",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_series_production_submit",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags,capabilities",
+   "detail": "missing descriptor fields: tags",
    "domain": "tools",
    "severity": "low",
    "subject": "webgis_session_budget_status",
@@ -11066,7 +10462,7 @@
   },
   {
    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags,capabilities",
+   "detail": "missing descriptor fields: tags",
    "domain": "tools",
    "severity": "low",
    "subject": "webgis_session_model_status",
@@ -11074,162 +10470,10 @@
   },
   {
    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_state_get",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_symbol_asset_create",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_symbol_asset_list",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_symbol_layer_apply",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_symbol_layer_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_symbol_layer_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_symbol_layer_unbind",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_temporal_media_cancel",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_temporal_media_capabilities",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_temporal_media_plan",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_temporal_media_result",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_temporal_media_status",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_temporal_media_submit",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags,capabilities",
+   "detail": "missing descriptor fields: tags",
    "domain": "tools",
    "severity": "low",
    "subject": "webgis_turn_context_receipt",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_user_decision",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_view_anchor",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_view_restore",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_view_scope",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_visual_evidence_read",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_world_state",
    "surface": "tools"
   },
   {
@@ -11468,7 +10712,7 @@
    {
     "baseline": 0,
     "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-    "current": 143
+    "current": 11
    },
    {
     "baseline": 8,
@@ -11479,35 +10723,14 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "72871990e01b975d31fad8325c6d721bdc2e184d5b367d6219646275acb65e4e",
+ "fingerprint": "307d9c1b6f7f0dd92261b2444f3cd35fd780f0bbb5539481cd6d41cc7959bdc0",
  "gate": {
   "fields": {
    "capabilities": {
-    "coverage": 79,
-    "missing": [
-     "check_batch_collection",
-     "cluster_stability",
-     "delivery_capabilities",
-     "density_edge_diagnostic",
-     "geoai_prompt_artifact_inspect",
-     "geoai_semantic_zero_shot",
-     "get_data_delivery",
-     "get_generated_file",
-     "get_impact",
-     "inspect_edit_constraints",
-     "interpolation_block_cv",
-     "list_generated_files",
-     "materialize_dataset",
-     "materialize_remote_raster_asset",
-     "modelops_cancel_inference",
-     "modelops_check_compatibility",
-     "modelops_compare_results",
-     "modelops_estimate_resources",
-     "modelops_evaluate_model",
-     "modelops_inspect_model"
-    ],
-    "missing_count": 143,
-    "pass": false,
+    "coverage": 100,
+    "missing": [],
+    "missing_count": 0,
+    "pass": true,
     "threshold": 95
    },
    "latency_class": {
@@ -11554,7 +10777,7 @@
     "threshold": 95
    }
   },
-  "pass": false,
+  "pass": true,
   "total": 685
  },
  "manifest_version": 2,
@@ -12546,12 +11769,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "data_delivery"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "check_batch_collection",
@@ -12660,12 +11882,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "analysis_diagnostics"
+   ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "cluster_stability",
@@ -13387,12 +12608,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "data_delivery"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "delivery_capabilities",
@@ -13413,12 +12633,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "analysis_diagnostics"
+   ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "density_edge_diagnostic",
@@ -14876,12 +14095,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "model_promptable_segmentation"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "geoai_prompt_artifact_inspect",
@@ -14946,12 +14164,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "model_promptable_segmentation"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "medium",
    "name": "geoai_semantic_zero_shot",
@@ -15266,12 +14483,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "data_delivery"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "get_data_delivery",
@@ -15350,12 +14566,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "generated_files_registry"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "get_generated_file",
@@ -15376,12 +14591,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "vector_feature_editing"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "get_impact",
@@ -15463,7 +14677,8 @@
     "tests/unit/test_pi_extension_hardening.py",
     "tests/unit/test_pi_surface_metrics.py",
     "tests/unit/test_pi_tool_spec.py",
-    "tests/unit/test_session_plan.py"
+    "tests/unit/test_session_plan.py",
+    "tests/unit/test_spatial_guardrails.py"
    ],
    "tier": 2
   },
@@ -16772,12 +15987,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "topology_workbench"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "medium",
    "name": "inspect_edit_constraints",
@@ -16829,12 +16043,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "analysis_diagnostics"
+   ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "heavy",
    "name": "interpolation_block_cv",
@@ -17406,12 +16619,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "generated_files_registry"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "list_generated_files",
@@ -17770,12 +16982,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "dataset_materialization"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "materialize_dataset",
@@ -17806,12 +17017,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "dataset_materialization"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "medium",
    "name": "materialize_remote_raster_asset",
@@ -17974,12 +17184,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "modelops_governance"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "modelops_cancel_inference",
@@ -17998,12 +17207,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "modelops_governance"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "modelops_check_compatibility",
@@ -18022,12 +17230,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "modelops_governance"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "modelops_compare_results",
@@ -18046,12 +17253,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "modelops_governance"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "modelops_estimate_resources",
@@ -18070,12 +17276,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "modelops_governance"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "modelops_evaluate_model",
@@ -18094,12 +17299,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "modelops_governance"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "modelops_inspect_model",
@@ -18118,12 +17322,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "modelops_governance"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "modelops_inspect_provenance",
@@ -18142,12 +17345,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "modelops_governance"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "modelops_list_models",
@@ -18166,12 +17368,13 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "modelops_governance"
+   ],
    "deterministic": null,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "fast",
    "memory_class": "light",
@@ -18189,12 +17392,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "modelops_governance"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "modelops_publish_layers",
@@ -18214,12 +17416,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "modelops_governance"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "modelops_record_metrics",
@@ -18418,12 +17619,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "closest_facility"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "medium",
    "name": "nearest_facility",
@@ -19263,12 +18463,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "data_delivery"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "preview_data_delivery",
@@ -19345,12 +18544,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "project_exchange"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "medium",
    "name": "project_exchange_export",
@@ -19372,12 +18570,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "project_exchange"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "project_exchange_export_plan",
@@ -19398,12 +18595,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "project_exchange"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "medium",
    "name": "project_exchange_import",
@@ -19426,12 +18622,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "project_exchange"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "project_exchange_import_inspect",
@@ -19453,12 +18648,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "project_exchange"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "project_exchange_import_plan",
@@ -19479,12 +18673,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "project_exchange"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "project_exchange_inspect",
@@ -19860,6 +19053,7 @@
     "tests/unit/test_pi_tool_spec.py",
     "tests/unit/test_reproducible_gis_runtime.py",
     "tests/unit/test_session_plan.py",
+    "tests/unit/test_spatial_guardrails.py",
     "tests/unit/test_tool_architecture_fixes.py",
     "tests/unit/test_tool_retrieval_v4.py",
     "tests/unit/test_tool_surface_v2.py",
@@ -19893,6 +19087,7 @@
    "tests": [
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_local_stats_data.py",
+    "tests/unit/test_spatial_guardrails.py",
     "tests/unit/test_tool_architecture_fixes.py"
    ],
    "tier": 2
@@ -20264,12 +19459,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "dataset_materialization"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "read_coverage_subset",
@@ -20670,12 +19864,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "topology_workbench"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "medium",
    "name": "revalidate",
@@ -22662,12 +21855,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "data_delivery"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "medium",
    "name": "submit_data_delivery",
@@ -23725,12 +22917,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "topology_workbench"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "topology_check_run",
@@ -23753,12 +22944,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "topology_workbench"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "topology_check_status",
@@ -23779,12 +22969,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "topology_workbench"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "topology_finding_detail",
@@ -23805,12 +22994,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "topology_workbench"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "topology_findings_list",
@@ -23832,12 +23020,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "topology_workbench"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "topology_repair_preview",
@@ -23859,12 +23046,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "topology_workbench"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "topology_ruleset_configure",
@@ -23907,6 +23093,7 @@
     "CAS"
    ],
    "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/moving_object/test_tools.py"
    ],
    "tier": 2
@@ -23970,12 +23157,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "trajectory_quality"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "trajectory_query",
@@ -24174,7 +23360,9 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "vector_change_proposal"
+   ],
    "deterministic": false,
    "execution_policy": "async",
    "flags": [
@@ -24196,7 +23384,9 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "vector_change_proposal"
+   ],
    "deterministic": false,
    "execution_policy": "async",
    "flags": [
@@ -24217,7 +23407,9 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "vector_change_proposal"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
@@ -24238,7 +23430,9 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "vector_change_proposal"
+   ],
    "deterministic": false,
    "execution_policy": "async",
    "flags": [
@@ -24258,12 +23452,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "vector_feature_editing"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "vector_dataset_provision",
@@ -24284,12 +23477,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "vector_feature_editing"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "vector_feature_edit_commit",
@@ -24315,12 +23507,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "vector_feature_editing"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "vector_feature_edit_history",
@@ -24342,12 +23533,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "vector_feature_editing"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "vector_feature_edit_preview",
@@ -24374,12 +23564,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "vector_feature_editing"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "vector_feature_lineage",
@@ -25319,12 +24508,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "workspace_state_inspection"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_component_catalog",
@@ -25471,18 +24659,21 @@
     "continuation"
    ],
    "tests": [
-    "tests/unit/test_pi_continuation_tools.py"
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/test_pi_continuation_tools.py",
+    "tests/unit/test_pi_restore_entry_points.py"
    ],
    "tier": 2
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "coordinate_operations"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "fast",
    "memory_class": "light",
@@ -25500,12 +24691,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "coordinate_operations"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_coordop_crs_lookup",
@@ -25527,12 +24717,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "coordinate_operations"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_coordop_describe_source",
@@ -25578,12 +24767,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "coordinate_operations"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_coordop_list_operations",
@@ -25605,12 +24793,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "coordinate_operations"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_coordop_lock",
@@ -25631,12 +24818,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "coordinate_operations"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_coordop_plan_upsert",
@@ -25657,12 +24843,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "coordinate_operations"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_coordop_preview",
@@ -25683,12 +24868,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "coordinate_operations"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_coordop_result",
@@ -25708,12 +24892,13 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "coordinate_operations"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "fast",
    "memory_class": "light",
@@ -25732,12 +24917,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "rs_cube_window"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "webgis_cube_window_compare",
@@ -25758,12 +24942,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "rs_cube_window"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_cube_window_describe",
@@ -25784,12 +24967,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "rs_cube_window"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "webgis_cube_window_freeze",
@@ -25810,12 +24992,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "rs_cube_window"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "webgis_cube_window_open",
@@ -25836,12 +25017,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "rs_cube_window"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_cube_window_series",
@@ -26315,12 +25495,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_design"
+   ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_design_spec_create",
@@ -26333,19 +25512,17 @@
     "创建"
    ],
    "tests": [
-    "tests/unit/design_specs/test_design_spec_tools.py",
-    "tests/unit/test_strict_tool_manifest.py"
+    "tests/unit/design_specs/test_design_spec_tools.py"
    ],
    "tier": 2
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_design"
+   ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_design_spec_inspect",
@@ -26364,12 +25541,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_design"
+   ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_design_spec_list",
@@ -26389,12 +25565,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_design"
+   ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_design_spec_preview",
@@ -26413,12 +25588,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_design"
+   ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_design_spec_version",
@@ -27013,12 +26187,13 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "field_contract_authoring"
+   ],
    "deterministic": false,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "medium",
    "memory_class": "medium",
@@ -27038,12 +26213,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "field_contract_authoring"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_field_contract_draft",
@@ -27064,12 +26238,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "field_contract_authoring"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_field_contract_inspect",
@@ -27090,12 +26263,13 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "field_contract_authoring"
+   ],
    "deterministic": false,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "fast",
    "memory_class": "light",
@@ -27115,12 +26289,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "georeferencing"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "medium",
    "name": "webgis_georef_execute",
@@ -27141,12 +26314,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "georeferencing"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_georef_inspect",
@@ -27167,12 +26339,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "georeferencing"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_georef_plan",
@@ -27194,12 +26365,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "georeferencing"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "webgis_georef_preview",
@@ -27220,12 +26390,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "georeferencing"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_georef_report",
@@ -27246,12 +26415,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "georeferencing"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_georef_status",
@@ -27272,12 +26440,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "session_governance"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_goal_repair_cancel",
@@ -27298,12 +26465,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "session_governance"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_goal_repair_preview",
@@ -27352,12 +26518,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "session_governance"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_goal_repair_status",
@@ -27754,7 +26919,9 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "cartography_acceptance_qa"
+   ],
    "deterministic": null,
    "execution_policy": "async",
    "flags": [
@@ -27804,12 +26971,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_design"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "webgis_map_design_apply",
@@ -27829,12 +26995,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "map_design"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_map_design_check_bindings",
@@ -27854,12 +27019,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "map_design"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_map_design_extract",
@@ -27879,12 +27043,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_design"
+   ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_map_design_recommend",
@@ -27932,12 +27095,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "mixed_map_export"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "medium",
    "name": "webgis_map_export",
@@ -28147,7 +27309,9 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "cartography_acceptance_qa"
+   ],
    "deterministic": false,
    "execution_policy": "async",
    "flags": [
@@ -28168,7 +27332,9 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "cartography_acceptance_qa"
+   ],
    "deterministic": null,
    "execution_policy": "async",
    "flags": [
@@ -28190,12 +27356,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "map_series_authoring"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_map_series_add_member",
@@ -28214,12 +27379,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_series_authoring"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_map_series_consistency",
@@ -28238,12 +27402,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_series_authoring"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_map_series_create",
@@ -28262,12 +27425,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_series_authoring"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_map_series_inspect",
@@ -28286,12 +27448,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_series_authoring"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_map_series_list",
@@ -28311,12 +27472,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "map_series_authoring"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_map_series_propagation_apply",
@@ -28336,12 +27496,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_series_authoring"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_map_series_propagation_preview",
@@ -28976,7 +28135,9 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "session_governance"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
@@ -28996,12 +28157,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "workspace_state_inspection"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_pick_detail",
@@ -29128,12 +28288,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "map_print_layout"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_print_layout_apply",
@@ -29154,12 +28313,13 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "map_print_layout"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "fast",
    "memory_class": "light",
@@ -29178,12 +28338,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "map_print_layout"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "medium",
    "name": "webgis_print_layout_export",
@@ -29203,12 +28362,13 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "map_print_layout"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "fast",
    "memory_class": "light",
@@ -29226,12 +28386,13 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "map_print_layout"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "medium",
    "memory_class": "light",
@@ -29249,12 +28410,13 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "map_print_layout"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "medium",
    "memory_class": "medium",
@@ -29272,12 +28434,13 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "map_print_layout"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "medium",
    "memory_class": "light",
@@ -29617,12 +28780,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "raster_display_expression"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "medium",
    "name": "webgis_raster_expression_apply",
@@ -29643,12 +28805,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "raster_display_expression"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "webgis_raster_expression_describe",
@@ -29669,12 +28830,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "raster_display_expression"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "medium",
    "name": "webgis_raster_expression_export",
@@ -29695,12 +28855,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "raster_display_expression"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_raster_expression_probe",
@@ -29721,12 +28880,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "raster_sampling_workbench"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "heavy",
    "name": "webgis_raster_sampling_execute",
@@ -29747,12 +28905,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "raster_sampling_workbench"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "webgis_raster_sampling_plan",
@@ -29774,12 +28931,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "raster_sampling_workbench"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "medium",
    "name": "webgis_raster_sampling_preview",
@@ -29799,12 +28955,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "raster_sampling_workbench"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "medium",
    "name": "webgis_raster_sampling_results",
@@ -29825,12 +28980,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "raster_sampling_workbench"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_raster_sampling_status",
@@ -30199,12 +29353,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_selection_introspection"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_selection_inspect",
@@ -30227,12 +29380,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_selection_introspection"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_selection_scope",
@@ -30256,12 +29408,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_series_authoring"
+   ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "heavy",
    "name": "webgis_series_production_submit",
@@ -30282,7 +29433,9 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "session_governance"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
@@ -30302,7 +29455,9 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "session_governance"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
@@ -30352,12 +29507,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "workspace_state_inspection"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_state_get",
@@ -30385,12 +29539,13 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "map_symbol_library"
+   ],
    "deterministic": null,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "unknown",
    "memory_class": "unknown",
@@ -30409,12 +29564,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "map_symbol_library"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_symbol_asset_list",
@@ -30434,12 +29588,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "map_symbol_library"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_symbol_layer_apply",
@@ -30459,12 +29612,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_symbol_library"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_symbol_layer_inspect",
@@ -30484,12 +29636,13 @@
   },
   {
    "behavior": "none",
-   "capabilities": [],
+   "capabilities": [
+    "map_symbol_library"
+   ],
    "deterministic": null,
    "execution_policy": "async",
    "flags": [
-    "untested",
-    "descriptor_incomplete"
+    "untested"
    ],
    "latency_class": "unknown",
    "memory_class": "unknown",
@@ -30508,12 +29661,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "map_symbol_library"
+   ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_symbol_layer_unbind",
@@ -30533,12 +29685,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "temporal_media_delivery"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_temporal_media_cancel",
@@ -30558,12 +29709,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "temporal_media_delivery"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_temporal_media_capabilities",
@@ -30585,12 +29735,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "temporal_media_delivery"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_temporal_media_plan",
@@ -30612,12 +29761,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "temporal_media_delivery"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_temporal_media_result",
@@ -30639,12 +29787,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "temporal_media_delivery"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_temporal_media_status",
@@ -30666,12 +29813,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "temporal_media_delivery"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_temporal_media_submit",
@@ -30778,7 +29924,9 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "session_governance"
+   ],
    "deterministic": true,
    "execution_policy": "async",
    "flags": [
@@ -30800,12 +29948,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "session_governance"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "slow",
    "memory_class": "light",
    "name": "webgis_user_decision",
@@ -30861,12 +30008,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "map_viewport_control"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_view_anchor",
@@ -30887,12 +30033,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_viewport_control"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_view_restore",
@@ -30915,12 +30060,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "map_viewport_control"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_view_scope",
@@ -30982,12 +30126,11 @@
   },
   {
    "behavior": "mention",
-   "capabilities": [],
+   "capabilities": [
+    "cartography_acceptance_qa"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_visual_evidence_read",
@@ -31008,12 +30151,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "workspace_state_inspection"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_world_state",

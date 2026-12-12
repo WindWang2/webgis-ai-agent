@@ -382,6 +382,7 @@ def register_moving_object_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         tags=("轨迹查询", "事件表", "trajectory_query", "钻取"),
         failure_modes=("ref_not_found", "invalid_args"),
+        capabilities=['trajectory_quality'],
     )
     async def trajectory_query(
         product_ref: str,

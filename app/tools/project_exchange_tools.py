@@ -64,6 +64,7 @@ def register_project_exchange_tools(registry: ToolRegistry) -> None:
         scale_class="medium",
         tags=["工程包", "交换", "导出", "检视", "依赖"],
         failure_modes=["project_not_found", "unauthorized"],
+        capabilities=['project_exchange'],
     )
     async def project_exchange_inspect_tool(
         project_id: str, selection: OptDictArg = None,
@@ -113,6 +114,7 @@ def register_project_exchange_tools(registry: ToolRegistry) -> None:
         scale_class="medium",
         tags=["工程包", "交换", "导出", "计划"],
         failure_modes=["project_not_found", "unauthorized"],
+        capabilities=['project_exchange'],
     )
     async def project_exchange_export_plan_tool(
         project_id: str, selection: OptDictArg = None,
@@ -168,6 +170,7 @@ def register_project_exchange_tools(registry: ToolRegistry) -> None:
         result_size_policy="ref_offload",
         failure_modes=["empty_selection", "size_budget_exceeded",
                        "write_failed", "unauthorized"],
+                       capabilities=['project_exchange'],
     )
     async def project_exchange_export_tool(
         project_id: str,
@@ -213,6 +216,7 @@ def register_project_exchange_tools(registry: ToolRegistry) -> None:
         tags=["工程包", "交换", "导入", "预检", "许可"],
         failure_modes=["import_source_invalid", "unauthorized",
                        "package_format_unsupported", "manifest_invalid"],
+                       capabilities=['project_exchange'],
     )
     async def project_exchange_import_inspect_tool(package_upload_id: str) -> dict:
         from app.services.project_exchange.importer import (
@@ -251,6 +255,7 @@ def register_project_exchange_tools(registry: ToolRegistry) -> None:
         scale_class="small",
         tags=["工程包", "交换", "导入", "计划"],
         failure_modes=["import_source_invalid", "unauthorized"],
+        capabilities=['project_exchange'],
     )
     async def project_exchange_import_plan_tool(
         package_upload_id: str, target_name: str = "",
@@ -296,6 +301,7 @@ def register_project_exchange_tools(registry: ToolRegistry) -> None:
         result_size_policy="ref_offload",
         failure_modes=["conflict_unresolved", "hash_mismatch",
                        "path_unsafe", "write_failed", "unauthorized"],
+                       capabilities=['project_exchange'],
     )
     async def project_exchange_import_tool(
         package_upload_id: str,

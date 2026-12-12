@@ -126,6 +126,7 @@ def register_turn_context_tools(registry: ToolRegistry):
         network=False,
         deterministic=True,
         result_size_policy="bounded",
+        capabilities=['session_governance'],
     )
     async def turn_context_receipt_tool(
         session_id: str = "", turn_id: str = "", limit: int = 48

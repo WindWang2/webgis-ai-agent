@@ -119,6 +119,7 @@ def register_selection_tools(registry: ToolRegistry) -> None:
             "ref_id": "图层 ref（ref:…，服务端校验会话归属）",
             "feature_id": "稳定要素 id（拾取回传的字符串 id）",
         },
+        capabilities=['workspace_state_inspection'],
     )
     async def webgis_pick_detail(
         ref_id: str,
@@ -193,6 +194,7 @@ def register_selection_tools(registry: ToolRegistry) -> None:
             "page_size": "id 枚举页大小（≤200，缺省 50；只报 id 不报几何）",
             "cursor": "续页游标（首页缺省）",
         },
+        capabilities=['map_selection_introspection'],
     )
     async def webgis_selection_inspect(
         ref_id: str,

@@ -23,6 +23,10 @@
 - algorithm `admin.boundary.local`（priority=10）→ tools: get_local_admin_boundary
 - algorithm `admin.boundary_lookup`（priority=10；scientific=EXPERIMENTAL）→ tools: get_admin_division
 
+## analysis_diagnostics（分析质量诊断原语）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
 ## analytical_density（分析密度）
 - status: native；version: 1.0
 - input: poi_feature_set, point_feature_set
@@ -67,6 +71,10 @@
 - input: poi_feature_set, point_feature_set
 - output: terrain_surface
 - algorithm `interpolation.block_kriging`（priority=25；scientific=VALIDATED）→ tools: block_kriging_surface
+
+## cartography_acceptance_qa（成图验收与修复证据链）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## cartography_paper_scale_apply（纸面比例尺综合受控落笔）
 - status: planned；version: 1.0
@@ -166,6 +174,10 @@
 - status: planned；version: 1.0
 - algorithm `platform.crs_transformation`（priority=50）→ tools: reproject_coordinates, transform_coordinates
 
+## data_delivery（数据交付通道）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
 ## data_fusion_authoring（多源实体融合）
 - status: planned；version: 1.0
 - output: feature_collection
@@ -190,6 +202,10 @@
 - algorithm `data.ingest.pipeline`（priority=10）→ tools: ingest_dataset
 
 ## dataset_ingestion（导入批次提交）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
+## dataset_materialization（远程数据受控物化）
 - status: planned；version: 1.0
 - （无 native 算法实现）
 
@@ -244,6 +260,10 @@
 - status: planned；version: 1.0
 - （无 native 算法实现）
 
+## field_contract_authoring（业务字段合同）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
 ## frame_product_bind（多画幅产品绑定）
 - status: planned；version: 1.0
 - （无 native 算法实现）
@@ -269,6 +289,10 @@
 - input: admin_aggregate_table, poi_feature_set, point_feature_set
 - output: stats_table
 - algorithm `stats.general_g`（priority=10；scientific=VALIDATED）→ tools: general_g
+
+## generated_files_registry（生成文件登记面）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## geocoding（地理编码）
 - status: planned；version: 1.0
@@ -311,6 +335,10 @@
 - input: line_feature_set, poi_feature_set, point_feature_set, polygon_feature_set
 - output: line_feature_set, point_feature_set, polygon_feature_set
 - algorithm `geometry.overlay`（priority=10；scientific=VALIDATED）→ tools: overlay_analysis
+
+## georeferencing（影像地理配准）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## geostatistical_simulation（地统计模拟）
 - status: native；version: 1.0
@@ -504,6 +532,22 @@
 - status: planned；version: 1.0
 - （无 native 算法实现）
 
+## map_print_layout（纸面版式工作台）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
+## map_selection_introspection（地图选择集检视）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
+## map_series_authoring（系列地图计划与出版生产）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
+## map_symbol_library（制图符号资产库）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
 ## map_viewport_control（地图视口控制）
 - status: planned；version: 1.0
 - algorithm `platform.map_viewport_control`（priority=50）→ tools: fly_to_location, set_map_view, reset_map_view, zoom_to_bbox, zoom_to_layer, webgis_view_set
@@ -517,6 +561,10 @@
 ## meta_tool_surface（元工具面）
 - status: planned；version: 1.0
 - algorithm `platform.meta_tool_surface`（priority=50）→ tools: create_new_skill, deep_explore, list_available_tools, refresh_skill_surface, spawn_subagent, web_search
+
+## mixed_map_export（混合地图导出）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## mnf_transform（MNF 变换）
 - status: native；version: 1.0
@@ -577,6 +625,10 @@
 - input: raster_surface
 - output: raster_surface
 - algorithm `model.inference.temporal_forecast`（priority=30；scientific=VALIDATED）→ tools: modelops_run_inference, modelops_run_promptable
+
+## modelops_governance（GeoAI 模型治理面）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## multi_ring_buffer（多环缓冲）
 - status: native；version: 1.0
@@ -651,6 +703,10 @@
 - geometry: point
 - algorithm `profile.spatial.stats`（priority=10；scientific=VALIDATED）→ tools: spatial_stats, webgis_source_profile
 
+## project_exchange（工程包交换）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
 ## project_source_version_inventory（项目源版本盘点）
 - status: planned；version: 1.0
 - （无 native 算法实现）
@@ -688,6 +744,10 @@
 - output: raster_surface
 - algorithm `remote.pca`（priority=15；scientific=VALIDATED）→ tools: raster_pca
 
+## raster_display_expression（栅格显示表达）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
 ## raster_reclassify（栅格重分类）
 - status: native；version: 1.0
 - input: raster_surface
@@ -699,6 +759,10 @@
 - input: raster_surface
 - output: raster_surface
 - algorithm `raster.resample.grid`（priority=10；scientific=VALIDATED）→ tools: raster_resample
+
+## raster_sampling_workbench（栅格采样工作台）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## raster_source（栅格数据源）
 - status: native；version: 1.0
@@ -782,6 +846,10 @@
 - output: rs_cube_descriptor
 - geometry: raster
 - algorithm `remote.cube.describe`（priority=15；scientific=VALIDATED）→ tools: rs_cube_describe
+
+## rs_cube_window（多维 cube 活窗口）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## rs_joint_fusion（SAR×光学联合特征融合）
 - status: native；version: 1.0
@@ -878,6 +946,10 @@
 - algorithm `network.service_area.multi`（priority=25；scientific=VALIDATED）→ tools: network_service_area
 - algorithm `network.service_area.simple`（priority=20；scientific=EXPERIMENTAL）→ tools: service_area_simple
 - algorithm `network.service_coverage.consistency`（priority=35；scientific=VALIDATED）→ tools: network_service_coverage_consistency
+
+## session_governance（会话运行治理面）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## shortest_path（最短路径）
 - status: native；version: 1.0
@@ -1056,6 +1128,10 @@
 - status: planned；version: 1.0
 - algorithm `platform.temporal_filtering`（priority=50）→ tools: temporal_filter
 
+## temporal_media_delivery（时序媒体交付）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
 ## temporal_network_inspection（时变网络体检）
 - status: native；version: 1.0
 - input: line_feature_set
@@ -1200,6 +1276,10 @@
 - status: planned；version: 1.0
 - algorithm `platform.thematic_cartography`（priority=50）→ tools: apply_layer_style, apply_template, combine_map_theme, control_floating_chart, create_3d_extrusion_map, create_thematic_map, list_templates, webgis_component_update, webgis_layout_set, webgis_map_combine, webgis_layer_upsert, webgis_layer_remove, webgis_map_intent, webgis_map_product, webgis_apply_composition, webgis_discover_components, webgis_plan_component_replace, gis_template_plan, plan_map_scene, set_map_scene, gis_component_query, add_tile_service_layer, set_scene_assets, webgis_compile_map_plan, webgis_map_design_select, webgis_product_edit, webgis_list_composition_template_assets, webgis_save_composition_template, webgis_thematic_style_inspect, webgis_thematic_style_preview, webgis_thematic_style_apply, webgis_bivariate_reliability_inspect, webgis_bivariate_reliability_preview, webgis_bivariate_reliability_apply, webgis_dorling_cartogram_inspect, webgis_dorling_cartogram_plan, webgis_dorling_cartogram_run, webgis_dorling_cartogram_status, webgis_dorling_cartogram_apply, webgis_dorling_cartogram_export
 
+## topology_workbench（拓扑规则工作台）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
 ## traffic_status（实时路况）
 - status: native；version: 1.0
 - output: stats_table
@@ -1252,6 +1332,14 @@
 - output: stats_table
 - algorithm `interpolation.directional_variogram`（priority=50；scientific=VALIDATED）→ tools: directional_variogram_analysis
 - algorithm `interpolation.variogram_selection`（priority=50；scientific=VALIDATED）→ tools: variogram_model_selection
+
+## vector_change_proposal（要素变更提案）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
+## vector_feature_editing（矢量要素受控编辑）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## volume_estimation（基准面土方量）
 - status: native；version: 1.0

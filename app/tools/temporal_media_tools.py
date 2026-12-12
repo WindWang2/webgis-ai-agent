@@ -69,6 +69,7 @@ def register_temporal_media_tools(registry: ToolRegistry) -> None:
         latency_class="fast", memory_class="light", scale_class="small",
         output_semantic_type="json", produced_refs=(),
         tags=("时序", "动画", "媒体", "能力"),
+        capabilities=['temporal_media_delivery'],
     )
     async def webgis_temporal_media_capabilities(**kwargs: Any) -> Dict[str, Any]:
         return await _invoke(media_service.capabilities, C.CapabilitiesArgs, kwargs)
@@ -91,6 +92,7 @@ def register_temporal_media_tools(registry: ToolRegistry) -> None:
         latency_class="medium", memory_class="light", scale_class="medium",
         output_semantic_type="json", produced_refs=("plan_ref",),
         tags=("时序", "动画", "计划", "缺期"),
+        capabilities=['temporal_media_delivery'],
     )
     async def webgis_temporal_media_plan(**kwargs: Any) -> Dict[str, Any]:
         return await _invoke(media_service.preview, C.MediaPlanArgs, kwargs)
@@ -118,6 +120,7 @@ def register_temporal_media_tools(registry: ToolRegistry) -> None:
         tags=("时序", "动画", "提交", "后台任务"),
         failure_modes=("plan_version_mismatch", "blocked_incomplete",
                        "resource_budget_exceeded", "renderer_unavailable"),
+                       capabilities=['temporal_media_delivery'],
     )
     async def webgis_temporal_media_submit(**kwargs: Any) -> Dict[str, Any]:
         return await _invoke(media_service.submit, C.SubmitArgs, kwargs)
@@ -139,6 +142,7 @@ def register_temporal_media_tools(registry: ToolRegistry) -> None:
         latency_class="fast", memory_class="light", scale_class="small",
         output_semantic_type="json", produced_refs=(),
         tags=("时序", "动画", "状态", "恢复"),
+        capabilities=['temporal_media_delivery'],
     )
     async def webgis_temporal_media_status(**kwargs: Any) -> Dict[str, Any]:
         return await _invoke(media_service.status, C.JobRefArgs, kwargs)
@@ -158,6 +162,7 @@ def register_temporal_media_tools(registry: ToolRegistry) -> None:
         latency_class="fast", memory_class="light", scale_class="small",
         output_semantic_type="json", produced_refs=(),
         tags=("时序", "动画", "取消"),
+        capabilities=['temporal_media_delivery'],
     )
     async def webgis_temporal_media_cancel(**kwargs: Any) -> Dict[str, Any]:
         return await _invoke(media_service.cancel, C.JobRefArgs, kwargs)
@@ -178,6 +183,7 @@ def register_temporal_media_tools(registry: ToolRegistry) -> None:
         output_semantic_type="reference", result_size_policy="ref_offload",
         produced_refs=("artifact", "manifest"),
         tags=("时序", "动画", "下载", "证据"),
+        capabilities=['temporal_media_delivery'],
     )
     async def webgis_temporal_media_result(**kwargs: Any) -> Dict[str, Any]:
         return await _invoke(media_service.result, C.ResultArgs, kwargs)

@@ -103,7 +103,10 @@ def make_ssrf_safe_resolver(*, allow_private: bool = False) -> Any:
 
     blocked = _is_metadata_ip if allow_private else _is_blocked_ip
 
-    class SafeResolver(aiohttp.resolver.DefaultResolver):
+    # 惰性 import 使 mypy 把 aiohttp 视为运行时变量而非类型来源
+    # （DefaultResolver 不可作基类/类型）——运行时类定义与解析语义不受
+    # 影响，按行内精确码放行（WP6 棘轮：app/core 白名单必须干净）。
+    class SafeResolver(aiohttp.resolver.DefaultResolver):  # type: ignore[valid-type,misc]
         async def resolve(self, host: str, port: int = 0, family: int = socket.AF_INET) -> list[dict[str, Any]]:
             addresses = await super().resolve(host, port, family)
             if not addresses or any(blocked(item["host"]) for item in addresses):

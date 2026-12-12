@@ -94,6 +94,7 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="auto_project",
         failure_modes=("invalid_args", "missing_data", "memory"),
+        capabilities=['analysis_diagnostics'],
     )
     def interpolation_block_cv(
         geojson: GeoJSONArg,
@@ -356,6 +357,7 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="auto_project",
         failure_modes=("invalid_args", "missing_data"),
+        capabilities=['analysis_diagnostics'],
     )
     def density_edge_diagnostic(
         geojson: GeoJSONArg,
@@ -578,6 +580,7 @@ def register_science_eval_primitive_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         crs_semantics="auto_project",
         failure_modes=("invalid_args", "missing_data"),
+        capabilities=['analysis_diagnostics'],
     )
     def cluster_stability(
         geojson: GeoJSONArg,

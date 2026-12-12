@@ -45,6 +45,7 @@ def register_series_production_tools(registry: ToolRegistry) -> None:
         tags=("系列地图", "出版", "生产", "批量导出"),
         failure_modes=("invalid_args", "not_found", "busy", "member_failed"),
         required_context=("map_state",),
+        capabilities=['map_series_authoring'],
     )
     @_guard
     def webgis_series_production_submit(

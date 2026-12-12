@@ -113,6 +113,7 @@ def register_raster_expression_tools(registry: ToolRegistry) -> None:
         output_semantic_type="text",
         result_size_policy="bounded",
         failure_modes=("invalid_args", "missing_data", "permission_denied"),
+        capabilities=['raster_display_expression'],
     )
     async def webgis_raster_expression_describe(
         ref_id: str,
@@ -176,6 +177,7 @@ def register_raster_expression_tools(registry: ToolRegistry) -> None:
         required_context=("map_state",),
         map_mutations=("style_layer",),
         failure_modes=("invalid_args", "superseded", "missing_data", "validation_error"),
+        capabilities=['raster_display_expression'],
     )
     async def webgis_raster_expression_apply(
         ref_id: str,
@@ -253,6 +255,7 @@ def register_raster_expression_tools(registry: ToolRegistry) -> None:
         output_semantic_type="text",
         result_size_policy="bounded",
         failure_modes=("invalid_args", "no_crs", "outside_extent", "masked_pixel"),
+        capabilities=['raster_display_expression'],
     )
     async def webgis_raster_expression_probe(
         ref_id: str,
@@ -318,6 +321,7 @@ def register_raster_expression_tools(registry: ToolRegistry) -> None:
         produced_refs=("artifact",),
         required_context=("map_state",),
         failure_modes=("invalid_args", "superseded", "unsupported_format"),
+        capabilities=['raster_display_expression'],
     )
     async def webgis_raster_expression_export(
         expected_revision: Optional[int] = None,

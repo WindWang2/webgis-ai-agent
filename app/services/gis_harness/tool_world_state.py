@@ -50,4 +50,5 @@ def register_world_state(registry: ToolRegistry) -> None:
         tags=("世界状态", "快照", "图层清单", "视口", "底图", "用户隐藏", "只读"),
         output_semantic_type="text",
         result_size_policy="bounded",
+    capabilities=["workspace_state_inspection"],
     )(webgis_world_state)

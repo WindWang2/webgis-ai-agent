@@ -361,7 +361,7 @@ def match_scope(
     query: str,
     *,
     entity_service=None,
-) -> Tuple[ScopeResult, Dict[str, Any]]:
+) -> Tuple[ScopeResult, Dict[str, object]]:
     """双语 scope 解析：快路径词表 → 正则 → 行政区服务校验（P2）。
 
     ``entity_service`` 注入 ``resolve_local_admin``-形态的可调用；缺省时
@@ -369,7 +369,7 @@ def match_scope(
     **校验词表外**的正则命中（回填 ``entity_resolved`` 证据）；服务不可用
     **不阻塞、不改判定**，记 ``degraded_reason``（零静默降级）。
     """
-    trace: Dict[str, Any] = {"source": "none", "degraded_reason": ""}
+    trace: Dict[str, object] = {"source": "none", "degraded_reason": ""}
 
     def _validate_with_service(name: str) -> None:
         nonlocal entity_service
@@ -1118,7 +1118,7 @@ def compute_confidence(
 # ─── 本体对齐（ontology_link） ───────────────────────────────────────────
 
 
-def ontology_link_for(task: str) -> Optional[Dict[str, Any]]:
+def ontology_link_for(task: str) -> Optional[Dict[str, object]]:
     """task → gis_ontology TaskDescriptor 的对齐信息（懒加载、可失败）。"""
     try:
         from app.services.gis_harness import gis_ontology as onto
@@ -1167,7 +1167,7 @@ def llm_available() -> bool:
         return False
 
 
-def _parse_llm_json(content: str) -> Optional[Dict[str, Any]]:
+def _parse_llm_json(content: str) -> Optional[Dict[str, object]]:
     """剥 markdown fence → json.loads（spatial_reasoning 同款最小修复）。"""
     text = (content or "").strip()
     if text.startswith("```"):

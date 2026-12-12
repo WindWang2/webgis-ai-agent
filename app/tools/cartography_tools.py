@@ -395,6 +395,7 @@ def register_mapspec_cartography_tools(registry: ToolRegistry) -> None:
       anti_examples=(
           "把视图中心设为北京——那是视角写入，用 webgis_view_set",
       ),
+      capabilities=['workspace_state_inspection'],
   )
   async def webgis_state_get(session_id: Optional[str] = None) -> dict:
     if not session_id:

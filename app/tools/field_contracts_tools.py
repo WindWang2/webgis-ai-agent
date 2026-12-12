@@ -43,6 +43,7 @@ def register_field_contracts_tools(registry: ToolRegistry) -> None:
             "ref_id": "数据集 ref（ref:…）",
             "session_id": "会话 id（运行时注入，无需传）",
         },
+        capabilities=['field_contract_authoring'],
     )
     async def webgis_field_contract_inspect(
         ref_id: str,
@@ -126,6 +127,7 @@ def register_field_contracts_tools(registry: ToolRegistry) -> None:
             "expected_revision": "修订草稿的 CAS 修订号（新建省略）",
             "session_id": "会话 id（运行时注入，无需传）",
         },
+        capabilities=['field_contract_authoring'],
     )
     async def webgis_field_contract_draft(
         ref_id: str,
@@ -204,6 +206,7 @@ def register_field_contracts_tools(registry: ToolRegistry) -> None:
             "contract_id": "合同 id（草稿或 active）",
             "session_id": "会话 id（运行时注入，无需传）",
         },
+        capabilities=['field_contract_authoring'],
     )
     async def webgis_field_contract_assess(
         contract_id: str,
@@ -258,6 +261,7 @@ def register_field_contracts_tools(registry: ToolRegistry) -> None:
             "limit": "页大小（≤100，默认 20）",
             "session_id": "会话 id（运行时注入，无需传）",
         },
+        capabilities=['field_contract_authoring'],
     )
     async def webgis_field_contract_result(
         assessment_id: str,
