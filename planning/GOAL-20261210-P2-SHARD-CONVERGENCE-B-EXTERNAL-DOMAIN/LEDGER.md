@@ -28,3 +28,4 @@
 | 24 | 终验 final4 shard-6 pass-a：**5 failed / 5913 passed / 35 skipped**（从 18 降至 5）：gpu_worker 保持（flaky）、p4 webhooks（P4 面）、live_registry 棘轮 255>254（P1 合并点 dd8037ea4 实测同为 255 —— P1 账差）、scale_300k（负载 RSS）、multi_pod（flaky） | pass-b 运行中 | 分诊 | 终表 |
 | 25 | 终验 final4 shard-6 pass-b：7 failed / 5911 passed（gpu/live_registry/behavioral×3/scale/multi_pod）；两遍并集 = 2 顺序面 flaky + P1 棘轮账差 + 负载 RSS + 12-09 基线同集 | 六遍终态锁定 | 披露矩阵定稿 | post-fix shard-5 复验 |
 | 26 | push 分支 origin/zcode/p2-shard-convergence-b-...（25 提交） | push OK | 通过 | PR 创建 |
+| 27 | **PR #2414 已创建（不合并）**：https://github.com/WindWang2/webgis-ai-agent/pull/2414 | OPEN | **完成** | — |
