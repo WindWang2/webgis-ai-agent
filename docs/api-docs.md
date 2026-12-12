@@ -1089,6 +1089,19 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/batch-runs/{job_id}/children` | List Batch Run Children | BatchChildrenPageResponse |
 | `POST` | `/api/v1/batch-runs/{job_id}/children/{child_key}/retry` | Retry Batch Child | BatchChildRetryResponse |
 
+### 年鉴工作台
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `GET` | `/api/v1/yearbook/indicators` | List Yearbook Indicators | YearbookIndicatorsResponse |
+| `GET` | `/api/v1/yearbook/query` | Query Yearbook | YearbookQueryResponse |
+| `GET` | `/api/v1/yearbook/regions` | Search Yearbook Regions | YearbookRegionsResponse |
+| `POST` | `/api/v1/yearbook/batch` | Submit Yearbook Batch Route | YearbookBatchSubmitResponse |
+| `GET` | `/api/v1/yearbook/batch/{job_id}` | Get Yearbook Batch | YearbookBatchStatusResponse |
+| `POST` | `/api/v1/yearbook/batch/{job_id}/publish` | Publish Yearbook Batch | YearbookPublicationView |
+| `GET` | `/api/v1/yearbook/publications/{publication_id}` | Get Yearbook Publication | YearbookPublicationView |
+| `POST` | `/api/v1/yearbook/publications/{publication_id}/rollback` | Rollback Yearbook Publication | YearbookPublicationView |
+
 ### 只读地图发布
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1924,6 +1937,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：967（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：975（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

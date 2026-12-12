@@ -47669,6 +47669,332 @@
     "title": "WorkspaceSnapshotSummary",
     "type": "object"
    },
+   "YearbookBatchRequest": {
+    "description": "批量出图提交（regions × indicators × 模板；有界帽在服务层）。",
+    "properties": {
+     "indicators": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Indicators",
+      "type": "array"
+     },
+     "region_level": {
+      "default": "province",
+      "maxLength": 16,
+      "title": "Region Level",
+      "type": "string"
+     },
+     "regions": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "title": "Regions",
+      "type": "array"
+     },
+     "template": {
+      "maxLength": 32,
+      "title": "Template",
+      "type": "string"
+     },
+     "title": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Title",
+      "type": "string"
+     },
+     "year": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Year"
+     }
+    },
+    "required": [
+     "regions",
+     "indicators",
+     "template"
+    ],
+    "title": "YearbookBatchRequest",
+    "type": "object"
+   },
+   "YearbookBatchStatusResponse": {
+    "properties": {
+     "approval": {
+      "additionalProperties": true,
+      "title": "Approval",
+      "type": "object"
+     },
+     "cancel_url": {
+      "default": "",
+      "title": "Cancel Url",
+      "type": "string"
+     },
+     "job": {
+      "additionalProperties": true,
+      "title": "Job",
+      "type": "object"
+     },
+     "poll_url": {
+      "default": "",
+      "title": "Poll Url",
+      "type": "string"
+     },
+     "publications": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Publications",
+      "type": "array"
+     },
+     "result": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Result"
+     }
+    },
+    "required": [
+     "job"
+    ],
+    "title": "YearbookBatchStatusResponse",
+    "type": "object"
+   },
+   "YearbookBatchSubmitResponse": {
+    "properties": {
+     "idempotent_reuse": {
+      "default": false,
+      "title": "Idempotent Reuse",
+      "type": "boolean"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+     },
+     "plan": {
+      "additionalProperties": true,
+      "title": "Plan",
+      "type": "object"
+     },
+     "poll_url": {
+      "default": "",
+      "title": "Poll Url",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "job_id",
+     "status"
+    ],
+    "title": "YearbookBatchSubmitResponse",
+    "type": "object"
+   },
+   "YearbookIndicatorsResponse": {
+    "properties": {
+     "available": {
+      "title": "Available",
+      "type": "boolean"
+     },
+     "correction_hint": {
+      "default": "",
+      "title": "Correction Hint",
+      "type": "string"
+     },
+     "datasets": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Datasets",
+      "type": "array"
+     },
+     "error": {
+      "default": "",
+      "title": "Error",
+      "type": "string"
+     },
+     "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+     },
+     "q": {
+      "default": "",
+      "title": "Q",
+      "type": "string"
+     },
+     "total": {
+      "default": 0,
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "available"
+    ],
+    "title": "YearbookIndicatorsResponse",
+    "type": "object"
+   },
+   "YearbookPublicationView": {
+    "properties": {
+     "events": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Events",
+      "type": "array"
+     },
+     "publication": {
+      "additionalProperties": true,
+      "title": "Publication",
+      "type": "object"
+     }
+    },
+    "required": [
+     "publication"
+    ],
+    "title": "YearbookPublicationView",
+    "type": "object"
+   },
+   "YearbookPublishRequest": {
+    "description": "发布请求（标题可选；审批流本身走 /atlas/jobs/{id}/approvals/*）。",
+    "properties": {
+     "detail": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Detail",
+      "type": "string"
+     },
+     "title": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "title": "YearbookPublishRequest",
+    "type": "object"
+   },
+   "YearbookQueryResponse": {
+    "properties": {
+     "count": {
+      "default": 0,
+      "title": "Count",
+      "type": "integer"
+     },
+     "dataset": {
+      "title": "Dataset",
+      "type": "string"
+     },
+     "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+     },
+     "rows": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "dataset"
+    ],
+    "title": "YearbookQueryResponse",
+    "type": "object"
+   },
+   "YearbookRegionsResponse": {
+    "properties": {
+     "available": {
+      "title": "Available",
+      "type": "boolean"
+     },
+     "count": {
+      "default": 0,
+      "title": "Count",
+      "type": "integer"
+     },
+     "dataset": {
+      "title": "Dataset",
+      "type": "string"
+     },
+     "error": {
+      "default": "",
+      "title": "Error",
+      "type": "string"
+     },
+     "regions": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Regions",
+      "type": "array"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "available",
+     "dataset"
+    ],
+    "title": "YearbookRegionsResponse",
+    "type": "object"
+   },
+   "YearbookRollbackRequest": {
+    "properties": {
+     "detail": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Detail",
+      "type": "string"
+     }
+    },
+    "title": "YearbookRollbackRequest",
+    "type": "object"
+   },
    "_DataSlot": {
     "description": "数据面载荷：内联 FC dict 或本会话 ref 串（二者择一）。",
     "properties": {
@@ -113034,6 +113360,635 @@
     "tags": [
      "Workflow Runtime V5",
      "Workflow Runtime V5"
+    ]
+   }
+  },
+  "/api/v1/yearbook/batch": {
+   "post": {
+    "description": "批量出图提交（durable job；幂等键 = 规范化 spec，双击/重连复用）。",
+    "operationId": "submit_yearbook_batch_route_api_v1_yearbook_batch_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/YearbookBatchRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookBatchSubmitResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Submit Yearbook Batch Route",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/batch/{job_id}": {
+   "get": {
+    "description": "批量出图状态与结果（每图产物引用 + QA + 审批态投影 + 版本族）。",
+    "operationId": "get_yearbook_batch_api_v1_yearbook_batch__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookBatchStatusResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Yearbook Batch",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/batch/{job_id}/publish": {
+   "post": {
+    "description": "发布版本指针（**双门禁**：审批 published + 年鉴 QA 全过；WP5）。",
+    "operationId": "publish_yearbook_batch_api_v1_yearbook_batch__job_id__publish_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/YearbookPublishRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookPublicationView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Publish Yearbook Batch",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/indicators": {
+   "get": {
+    "description": "指标目录（乡镇卷 15 指标内置词表 + 县域面板动态词表 + 年份范围）。",
+    "operationId": "list_yearbook_indicators_api_v1_yearbook_indicators_get",
+    "parameters": [
+     {
+      "description": "指标名过滤（大小写不敏感子串）",
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "指标名过滤（大小写不敏感子串）",
+       "maxLength": 120,
+       "title": "Q",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookIndicatorsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Yearbook Indicators",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/publications/{publication_id}": {
+   "get": {
+    "description": "发布版本详情 + 审计事件时间线（经源 job 归属验证）。",
+    "operationId": "get_yearbook_publication_api_v1_yearbook_publications__publication_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "publication_id",
+      "required": true,
+      "schema": {
+       "title": "Publication Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookPublicationView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Yearbook Publication",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/publications/{publication_id}/rollback": {
+   "post": {
+    "description": "回滚到上一发布版本（revert 建新版本行；审计入账；无上一版 409）。",
+    "operationId": "rollback_yearbook_publication_api_v1_yearbook_publications__publication_id__rollback_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "publication_id",
+      "required": true,
+      "schema": {
+       "title": "Publication Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/YearbookRollbackRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookPublicationView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Rollback Yearbook Publication",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/query": {
+   "get": {
+    "description": "批量查询（空过滤按既有语义 typed 400：region/name/year 至少其一）。",
+    "operationId": "query_yearbook_api_v1_yearbook_query_get",
+    "parameters": [
+     {
+      "description": "county_panel|township",
+      "in": "query",
+      "name": "dataset",
+      "required": false,
+      "schema": {
+       "default": "county_panel",
+       "description": "county_panel|township",
+       "title": "Dataset",
+       "type": "string"
+      }
+     },
+     {
+      "description": "行政区名或 adcode",
+      "in": "query",
+      "name": "region",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "行政区名或 adcode",
+       "maxLength": 64,
+       "title": "Region",
+       "type": "string"
+      }
+     },
+     {
+      "description": "区域名模糊过滤",
+      "in": "query",
+      "name": "name",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "区域名模糊过滤",
+       "maxLength": 64,
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "description": "单年（panel: year_from=year_to；township: pub_year）",
+      "in": "query",
+      "name": "year",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "单年（panel: year_from=year_to；township: pub_year）",
+       "title": "Year"
+      }
+     },
+     {
+      "in": "query",
+      "name": "year_from",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Year From"
+      }
+     },
+     {
+      "in": "query",
+      "name": "year_to",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Year To"
+      }
+     },
+     {
+      "description": "逗号分隔指标名",
+      "in": "query",
+      "name": "indicators",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "逗号分隔指标名",
+       "maxLength": 2000,
+       "title": "Indicators",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 200,
+       "maximum": 2000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookQueryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Query Yearbook",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/regions": {
+   "get": {
+    "description": "地区目录搜索（DISTINCT 去重 + adcode 序；库未生成诚实降级）。",
+    "operationId": "search_yearbook_regions_api_v1_yearbook_regions_get",
+    "parameters": [
+     {
+      "description": "地区名/adcode 前缀（空 = 全量目录）",
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "地区名/adcode 前缀（空 = 全量目录）",
+       "maxLength": 64,
+       "title": "Q",
+       "type": "string"
+      }
+     },
+     {
+      "description": "county_panel|township",
+      "in": "query",
+      "name": "dataset",
+      "required": false,
+      "schema": {
+       "default": "county_panel",
+       "description": "county_panel|township",
+       "title": "Dataset",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookRegionsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Search Yearbook Regions",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
     ]
    }
   },

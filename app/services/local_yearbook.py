@@ -927,3 +927,85 @@ def lookup_township_center(name: str, adcode: str = "") -> Optional[Dict[str, ob
         return None
     finally:
         conn.close()
+
+
+_REGION_COLS = ("adcode", "province", "city", "county")
+
+
+def search_regions(
+    q: str = "",
+    *,
+    dataset: str = "county_panel",
+    limit: int = 50,
+) -> Dict[str, object]:
+    """地区目录搜索（REST ``GET /yearbook/regions`` 的服务面）。
+
+    county_panel：省/市/县名或 adcode 前缀 LIKE 匹配，DISTINCT 去重后按
+    adcode 排序（确定性）；q 为空 = 全量目录（仍 LIMIT 有界）。township：
+    乡镇卷的县级行（district_adcode 连接面）。返回形状与其余查询面同构：
+    ``{"available", "dataset", "count", "regions", "truncated"?}``，库未
+    生成 = ``{"available": False, "error": ...}``（诚实降级，不假空目录）。
+    """
+    limit = max(1, min(int(limit or 50), 500))
+    if not yearbook_available():
+        return {
+            "available": False,
+            "error": "年鉴库未生成（python manage.py yearbook-ingest）",
+        }
+    if dataset not in ("county_panel", "township"):
+        return {"available": True, "error": f"dataset 词表外: {dataset!r}（county_panel|township）"}
+    conn = _ro_conn()
+    try:
+        needle = f"%{_literal_like(str(q or "").strip())}%"
+        if dataset == "county_panel":
+            rows = conn.execute(
+                "SELECT DISTINCT adcode, province, city, county FROM county_panel "
+                "WHERE (? = '' OR county LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\' "
+                "OR province LIKE ? ESCAPE '\\' OR adcode LIKE ? ESCAPE '\\') "
+                "ORDER BY adcode LIMIT ?",
+                (
+                    str(q or "").strip(),
+                    needle,
+                    needle,
+                    needle,
+                    needle,
+                    limit + 1,
+                ),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT DISTINCT district_adcode, province, city, district FROM township_yearbook "
+                "WHERE (? = '' OR district LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\' "
+                "OR province LIKE ? ESCAPE '\\' OR district_adcode LIKE ? ESCAPE '\\') "
+                "ORDER BY district_adcode LIMIT ?",
+                (
+                    str(q or "").strip(),
+                    needle,
+                    needle,
+                    needle,
+                    needle,
+                    limit + 1,
+                ),
+            ).fetchall()
+        truncated = len(rows) > limit
+        regions = []
+        for adcode, province, city, name in rows[:limit]:
+            regions.append({
+                "adcode": str(adcode or ""),
+                "province": province or "",
+                "city": city or "",
+                "name": name or "",
+            })
+        out: Dict[str, object] = {
+            "available": True,
+            "dataset": dataset,
+            "count": len(regions),
+            "regions": regions,
+        }
+        if truncated:
+            out["truncated"] = True
+        return out
+    except sqlite3.OperationalError as ex:
+        return {"available": True, "error": f"年鉴库查询失败: {ex}"}
+    finally:
+        conn.close()

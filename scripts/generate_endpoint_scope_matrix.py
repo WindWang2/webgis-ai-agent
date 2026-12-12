@@ -188,6 +188,9 @@ DOMAIN_RULES: dict[str, tuple[str, str] | str] = {
     "linked-exploration": ("gis:read", "gis:write"),
     "bivariate-reliability": ("gis:read", "gis:write"),
     "print-layout": ("gis:read", "gis:write"),
+    # GOAL-20261212-P3（ADR-0340）年鉴与本地制图工作台：目录/查询/批量出图
+    # （durable job 读/提交）/发布回滚 —— 数据面读写，与 atlas 同域语义。
+    "yearbook": ("gis:read", "gis:write"),
     "goal-repair": ("gis:read", "gis:write"),
     "cartographic-assets": ("gis:read", "gis:write"),
     "coord-ops": ("gis:read", "gis:write"),

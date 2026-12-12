@@ -704,6 +704,9 @@ NetworkDataset 1 ── * Node / Edge (Spatial & Graph Topology)
 NetworkGraphEngine ── 1 LRU GraphCache (Fingerprint + Profile)
 TemporalDatasetProfile ◄── TemporalEngine (Time Analysis & Raster Sequences)
 MapSpec 1 ── 0..1 MapSpec Time Dimension (Timeline UI & Temporal Rendering)
+YearbookPublication * ── 1 product_id (yb-{batch_job_id} 版本族; is_current 单列指针)
+YearbookPublicationEvent (append-only) ── * YearbookPublication.product_id
+AnalysisTask (job_kind=yearbook_batch) 1 ── * YearbookPublication.batch_job_id
 ```
 
 ## Request Correlation (#691)
@@ -720,3 +723,24 @@ marketplace/sdk/worker）；`app/extensions/webgis-tools/index.mjs` 是部署面
 `examples/extensions/`，经 `EXTENSIONS_DIRS` 显式选择加载。新示例一律放
 `examples/extensions/`，不要在仓库根新建 `extensions/`。
 
+## Yearbook & local cartography workbench (ADR-0340)
+
+年鉴能力的产品面（REST + 前端 + 发布语义），服务层三件套在
+`app/services/local_cartography/`：`templates.py`（三模板构造器：
+choropleth/share/ranked → MapSpec 草稿，**确定性红线** = 同输入两次输出
+逐字节相同；零方差/空值/极值以披露码返回而非假分级）、`qa.py`
+（`yearbook_qa_report.v1`，原因码闭词表 `DISCLOSURE_CODES`，failure 阻断
+发布 / warning 披露不阻断）、`batch.py` + `tasks.py`（durable job
+`JobKind.yearbook_batch`，逐图产物 + `.owner` 侧车 + 批次索引清单）。
+REST = `app/api/routes/local_yearbook.py`（8 端点，全部
+`Depends(get_current_user)`；`app/main.py` 仅 +1 行挂载；scope 域规则
+`"yearbook": ("gis:read","gis:write")`）。发布 = `YearbookPublication`
+（迁移 `0119`，`(product_id, version)` 唯一 + `is_current` 指针 + snapshot
+冻结；product = `yb-{job_id}`），审批复用 ADR-0338 的
+`/atlas/jobs/{id}/approvals/*` 与 `qa_gates_ok`（8 门字段单一事实源直
+import），发布端点**双门禁**（审批 published + 年鉴 QA 同源复核）；
+回滚 = revert 新版本行（`rollback_of` 血缘，历史只增不减）。审批/事件
+服务函数只读复用，`atlas_batch/**` 与 `atlas_approval` 模型零接触。
+前端 `frontend/components/yearbook/**`（零新依赖，挂载于 map-studio-tab
+一处 StudioSection；i18n ns=yearbook zh/en 同键集）；旅程 j73/j74。
+边界：不做自定义色带编辑器 / 服务端 headless MapLibre / 跨组织共享。

@@ -34,7 +34,7 @@
    "status": "pass"
   }
  },
- "git_commit_generation_time": "69fded76bdde8f7286fd7538cb62e16ae6dcc32c",
+ "git_commit_generation_time": "2775b0825eb6927b42c66140d3702f6966147a39",
  "known_gaps": [
   {
    "detail": "real-services 车道为 opt-in 资源纪律；未运行时本报告以 not-run 显式标注，不构成 pass",

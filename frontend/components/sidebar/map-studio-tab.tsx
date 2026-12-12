@@ -33,6 +33,7 @@ import {
 import { FlowProductPanel } from '@/components/flow/flow-product-panel';
 import { TrajectoryPanel } from '@/components/moving-object/trajectory-panel';
 import { GridSheetingForm } from '@/components/atlas/grid-sheeting-form';
+import { YearbookWorkbench } from '@/components/yearbook/yearbook-workbench';
 
 const iconForType: Record<string, string> = {
   png: '🖼',
@@ -625,6 +626,12 @@ export function MapStudioTab() {
                 （独立提交路径，不改上方既有图集批次表单行为；ADR-0327） */}
             <StudioSection title={t('atlasGrid.panel.title')} summary={t('atlasGrid.panel.summary')}>
               <GridSheetingForm />
+            </StudioSection>
+
+            {/* GOAL-20261212-P3 年鉴制图工作台：REST /yearbook 的 UI 入口
+                （目录/查询/批量出图/审批发布/回滚；ADR-0340） */}
+            <StudioSection title={t('yearbook.panel.title')} summary={t('yearbook.panel.summary')}>
+              <YearbookWorkbench />
             </StudioSection>
 
             {/* 页面与输出：纸张 / 方向 / DPI / 格式 */}

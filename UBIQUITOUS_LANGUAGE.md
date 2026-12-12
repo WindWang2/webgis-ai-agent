@@ -330,3 +330,12 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **预算阈值 (Budget threshold)** | project/workflow 作用域的成本预算（WP6）：`threshold_micro_usd>0` + opt-in `pause_scheduling`；超阈产生 typed 事件 `budget_threshold_exceeded`（`(budget_id, run_id)` 唯一 = 每 run 至多一次；`project_id` 反规范化——预算删除事件仍在账）。基数 = **已物化运行成本合计**（不含未物化 run 与非 run 消耗）。 | 配额（quota admission 是会话 token 面 g37）、硬限流（超阈不拒绝运行，只事件+可选暂停调度） |
 | **预算暂停 (Budget scheduling pause)** | tick 认领阶段的实时判定（WP6）：启用 + opt-in + 事件在账的作用域，到期调度落账 `status=skipped, error_code=budget_paused` 不触发；禁用/删除/调高阈值即实时解除（事件是历史证据，暂停是实时判定）。 | 暂停调度（pause_schedule 是手动单行操作）、misfire（那是丢失到期时刻的收敛披露） |
 | **重导入幂等 (Idempotent re-import)** | portable overwrite 策略的 upsert 语义（WP7，ADR-0336 P2-1 后续项实装）：调度身份 = `(workflow, kind, expr, timezone, misfire)`、钩子身份 = `(workflow, algo)`；命中原位更新（运行时状态与**凭证摘要**不动——secret 不迁移红线），未命中新建；同一 bundle 连续两次导入结果一致（行身份/定义/运行时状态逐字节稳定）。定义变化（如 expr 改）= 新行。 | 覆盖导入（v4 旧语义：无条件复制调度/钩子）、同步（无双向语义） |
+
+## Yearbook & Local Cartography Workbench (ADR-0340)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **年鉴指标 (Yearbook indicator)** | 年鉴库的查询 key（ADR-0340 WP1）：乡镇卷 15 个内置指标（`INDICATOR_UNITS`，带单位）+ 县域面板动态词表（入库时从 xlsx 列名生成，`meta.panel_indicators`）。指标名即查询 key，REST 目录 / LLM 工具 / 工作台三面同源；匹配 = 精确 key 优先 + 大小写不敏感子串回退。 | 字段名（那是数据集 schema 层）、统计项（无口径元数据） |
+| **专题制图模板 (Thematic map template)** | 查询结果 + 制图规范 → MapSpec 草稿的三构造器（`local_cartography/templates.py`，闭词表 `choropleth / share / ranked`）：分级图复用既有 quantile class breaks 与 join；占比图 = 区域占总量的 donut；排名图 = 值降序有界 12 类 bar。**确定性红线**：同输入两次输出逐字节相同；**编译复用既有 mapspec_to_svg 链，零新渲染器**。 | 图表类型（chart kind 是 chart_panel 词表）、配色方案（palette 是规范入参非模板） |
+| **年鉴质量门 (Yearbook QA gate)** | 批量出图的结构化 QA（`yearbook_qa_report.v1`）：分级有效性（零方差 / 空值主导 / 极值主导）、标注遮挡、色带可辨性（WCAG 相对亮度）；原因码闭词表（`DISCLOSURE_CODES`），severity ∈ (failure, warning)——**failure 阻断发布，warning 披露不阻断**；失败项逐条披露原因码，不假成功。 | 图集 QA 8 门（那是 atlas_batch 的出版预检面，本波复用不改）、数据校验（那是入库面） |
+| **发布回滚 (Publication rollback)** | 年鉴发布版本的 **revert 语义**（WP6，照 lakehouse rollback_branch 先例）：回滚 = 以上一发布版本的快照内容建**新版本行**（append-only，历史不删），`rollback_of` 血缘留痕，`is_current` 单列指针翻转；无上一发布版本 typed 409（首版不可回滚）。每步入 `yearbook_publication_events` 审计账（publish/rollback 闭词表，actor/from/to 入账）。 | 撤销发布（历史版本不被显式撤销）、版本降级（是新建行不是指针回拨） |

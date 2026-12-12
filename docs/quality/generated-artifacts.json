@@ -1,7 +1,7 @@
 {
  "artifacts": {
   "app/extensions/webgis-tools/strict-tool-manifest.json": {
-   "content_fingerprint": "3f56ec2b26436f782ac2e72e9ed08f20764132d873a8b1f6af2e228b5b5fb24c",
+   "content_fingerprint": "b65aff10207528ee140d279267d01aa8b85541d515d6f4a44271d64dfdb4a16a",
    "generator": "app/services/chat/pi_strict_hygiene.py",
    "generator_version": 1,
    "input_fingerprint": "8719cdb0a7b4897b496df763fb2dd9de905d504c9428d1c8744077f1b31b43fe",
@@ -12,7 +12,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.json": {
-   "content_fingerprint": "6756f62efc96df525e427133af09bd4ca1ca561a5a71fa42c55099409b60582a",
+   "content_fingerprint": "e6747c46ac503a548f91cd21e50cba344f0610060e92aef61bf33ed828a46ca6",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -22,7 +22,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.md": {
-   "content_fingerprint": "64c9fe9a6b2e4e802f2912e096959c777bea1cdfac0adda59ce0da86ed937f4a",
+   "content_fingerprint": "bccaf1c5e70cedc9a46336df4b700d1fb192bf5a071f34e08e92493c82ceb42d",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -45,7 +45,7 @@
    "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "e009d3bf79594a73e8826a126b7eb422c9acb1174c40cc71f32a9b031aa1d263",
+   "input_fingerprint": "5531dc40a022351045a94e52cb71ce2d0408be26e546b13603e9d91613d7742a",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -53,10 +53,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_MANIFEST.md": {
-   "content_fingerprint": "300f9e982ad74a82a31dcd1c76b570a21a42e322677256f5970b8d0098eff1cc",
+   "content_fingerprint": "2816a9fe5480ac6e528639cea7f176678cd85d3ad6b5a96d1b2466b8578e314f",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "315d215c1ae90926dadab4c36521eb362b57e9afe9a0cd893c3ddbebc0ef9bd2",
+   "input_fingerprint": "f555e1b5d5adad59d1cca3987f4006731ade75e0a60ee3efd409245379237db3",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -71,7 +71,7 @@
    "content_fingerprint": "41b0f9aab899a0e645c8d7ebd85f09fc63c5cc184d91ae3f2e300dbf29c267d5",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "0b53dd70e85991d7e9883a9b8770ba3e77c15bbe7e6ea6e0d30e2e7392b2b36b",
+   "input_fingerprint": "1cffc95c1e938b6724af43648c66c35486a6625cfcc80b7e8d4ece53fd824050",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -135,7 +135,7 @@
    "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "e009d3bf79594a73e8826a126b7eb422c9acb1174c40cc71f32a9b031aa1d263",
+   "input_fingerprint": "5531dc40a022351045a94e52cb71ce2d0408be26e546b13603e9d91613d7742a",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -143,10 +143,10 @@
    "scope": "global"
   },
   "docs/quality/quality-manifest.json": {
-   "content_fingerprint": "9384eb9fef185b274d20bb854f317bec8d18454dba776780044ebc4e98ae3633",
+   "content_fingerprint": "ced62f7a54f551ca73a48161bd81617fcaaf952e6270394d787e7c25b98d9d66",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "315d215c1ae90926dadab4c36521eb362b57e9afe9a0cd893c3ddbebc0ef9bd2",
+   "input_fingerprint": "f555e1b5d5adad59d1cca3987f4006731ade75e0a60ee3efd409245379237db3",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -158,10 +158,10 @@
    "scope": "global"
   },
   "docs/quality/quality-report.json": {
-   "content_fingerprint": "60a2f1028bc6554b073b3b9e8125106dd845b14bbf46e35dc63b348dabe6495e",
+   "content_fingerprint": "b8645e3b16d8383929ae159fda48d90280aeda9bce87ebfb06efae62f9a86ec5",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "0b53dd70e85991d7e9883a9b8770ba3e77c15bbe7e6ea6e0d30e2e7392b2b36b",
+   "input_fingerprint": "1cffc95c1e938b6724af43648c66c35486a6625cfcc80b7e8d4ece53fd824050",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",

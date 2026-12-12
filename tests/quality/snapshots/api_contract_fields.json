@@ -2388,6 +2388,47 @@
   "success": "boolean|null",
   "versions": "array<object>"
  },
+ "GET /api/v1/yearbook/batch/{job_id}": {
+  "__model__": "YearbookBatchStatusResponse",
+  "approval": "object",
+  "cancel_url": "string",
+  "job": "object",
+  "poll_url": "string",
+  "publications": "array<object>",
+  "result": "null|object"
+ },
+ "GET /api/v1/yearbook/indicators": {
+  "__model__": "YearbookIndicatorsResponse",
+  "available": "boolean",
+  "correction_hint": "string",
+  "datasets": "array<object>",
+  "error": "string",
+  "note": "string",
+  "q": "string",
+  "total": "integer"
+ },
+ "GET /api/v1/yearbook/publications/{publication_id}": {
+  "__model__": "YearbookPublicationView",
+  "events": "array<object>",
+  "publication": "object"
+ },
+ "GET /api/v1/yearbook/query": {
+  "__model__": "YearbookQueryResponse",
+  "count": "integer",
+  "dataset": "string",
+  "note": "string",
+  "rows": "array<object>",
+  "truncated": "boolean"
+ },
+ "GET /api/v1/yearbook/regions": {
+  "__model__": "YearbookRegionsResponse",
+  "available": "boolean",
+  "count": "integer",
+  "dataset": "string",
+  "error": "string",
+  "regions": "array<object>",
+  "truncated": "boolean"
+ },
  "GET /api/v2/geocompute/cluster/metrics": {
   "__model__": "ClusterMetricsResponse"
  },
@@ -5194,6 +5235,26 @@
  "POST /api/v1/workflow-runtime/packages/{package_id}/publish": {
   "__model__": "PackagePublishResponse",
   "success": "boolean|null"
+ },
+ "POST /api/v1/yearbook/batch [201]": {
+  "__model__": "YearbookBatchSubmitResponse",
+  "idempotent_reuse": "boolean",
+  "job_id": "string",
+  "message": "string",
+  "plan": "object",
+  "poll_url": "string",
+  "status": "string",
+  "success": "boolean"
+ },
+ "POST /api/v1/yearbook/batch/{job_id}/publish [201]": {
+  "__model__": "YearbookPublicationView",
+  "events": "array<object>",
+  "publication": "object"
+ },
+ "POST /api/v1/yearbook/publications/{publication_id}/rollback [201]": {
+  "__model__": "YearbookPublicationView",
+  "events": "array<object>",
+  "publication": "object"
  },
  "POST /api/v2/geocompute/cluster/ledger/limits": {
   "__model__": "LedgerLimitsResponse"
