@@ -849,3 +849,100 @@ digest：漂移 → 开 issue（只报告；升 pin 须矩阵 §3 六步证据�
 2 漂移 / 3 无法判定）。上游事实（2026-12-12）：v1.9.x 聚合器 digest
 `843110b7616ae3bb` ≠ pin 的 `3f775249b6724b8b`；本仓 pin 内目录未变
 （NO DRIFT）。
+
+## 21. 会话分叉 / 分叉对比 / 切换归属 / 自适应 tier2（ADR-0342，pin 不变 v1.8.0）
+
+> 12-12 ADR-0339 之后的宿主语义扩展。pin/gitlink `867444aa6` 不变；本节
+> 全部为宿主编排面（上游无对应协议面），扩展纪律与 §19/§20 同：闭合词
+> 表、typed 降级、不建第二事实源、不产假值。
+
+### 21.1 provider 切换事件会话归属（WP1）
+
+`record_provider_switch` 的 session 归属链（闭合，逐级回退）：
+**显式参数 > RuntimeContext（HTTP 入口/chat_stream 已绑）>
+`bind_out_of_band_scope` 带外作用域（工具直调 / runtime / 调度等非
+HTTP 通道；读取器 = 用量台账 `current_out_of_band_session` 单一实现）>
+空串（无法归属 —— 绝不编造）**。台账三桶计数：`attributed` /
+`unattributed` / `unattributed_by_design`（failback 进程级恢复事实，
+`attribute_session=False` 既有语义，**不进归属率分母**）；
+`attributed_ratio = attributed/(attributed+unattributed)`，分母 0 →
+`None`（不写假值）。消费面：pi-observability 端点 provider_switch 块
+加性键、前端面板（unknown 态明示）、pi_doctor surface 域
+`provider_switch_attributed_ratio`（decision_log JSONL 跨进程同口径三
+桶扫描；无事件 → `unavailable`）。
+
+### 21.2 决策摘要分页全量 / 去截断（WP2）
+
+`export_session` 的 `decision_log_summary`：`pages` 游标链（页
+`DECISION_SUMMARY_PAGE_SIZE=256` 条，页数不限；页游标 `p0` 连续递增；
+尾页 `next_cursor=null` 收口；`sum(page.count) == len(decisions) ==
+total_decisions`）+ `decisions` 平面全量（v1 兼容面）+ `recent`（尾窗
+≤16，语义不变）。**`truncated` 仅在显式 `max_entries` 限制时出现**并带
+`truncation_reason=explicit_limit`（保尾携带最新段）。导入侧
+`validate_bundle` 游标完整性校验：缺页/断链/尾页未收口/计数矛盾 →
+`ValueError`（端点 422）；旧 v1 包（无 `pages` 键）向后兼容。
+
+### 21.3 会话分叉（WP3）
+
+`POST /chat/sessions/{id}/fork {turn_id}`（`require_owned_session` +
+`get_current_user`；匿名在依赖层 401）。语义：
+
+- **新会话**：`fork-<uuid12>`，Conversation 行立即落库、归属调用者
+  （匿名 caller 必须带 owner_token —— SEC-08，与 portable import
+  同款）；
+- **检查点继承**：latest 检查点 `task.turn_id` 匹配（历史序列被
+  `save_continuation_checkpoint` 原地覆写不保留 —— 非 latest turn 分叉
+  → `restore=absent + checkpoint_absent_for_turn` 如实空位，不伪造恢复
+  点）；继承载荷按 target 身份重算（sequence=1 / checkpoint_id /
+  fingerprint）+ 加性 `fork` 事实键（source/turn/inherited）；
+- **revalidate**（对 **source** 世界状态核验 —— fork target 是全新
+  会话，对 target 核验的 unchanged 是无证据断言，review P1-1）：恢复接
+  缝词表（`resumed`（计划可续作）/ `requires_replan`（漂移，逐项
+  verdict 披露）/ `absent` / `blocked` 透传）；`verdict` 从证据派生：
+  `unchanged` 仅在 map_verdict 证据在场且相等时成立，证据缺席 →
+  `unknown` 如实披露（restore 仍可 resumed），漂移 → `rebind_required`
+  —— alias 不继承（首次 settle 以 sequence=1 重建，既有纪律）；
+- **用量起点清零**：新 session_id 三本账（turn runtime / 带外行 / Pi
+  台账）天然无行；source 分叉时刻用量仅作 `usage_baseline.source_at_fork`
+  披露，`cost_not_inherited: true`；
+- **决策日志**：`recovery_action=session_forked`，`tool_args.fork` 携带
+  source/turn/fork_session_id/restore（分叉点与来源会话单一事实）；
+- **幂等**：同 (source, turn) 重复分叉 → 返回既有分叉会话
+  （`idempotent=true`），零重复行；元数据 `session-fork:meta`
+  （fork 侧）/ `session-fork:index`（source 侧，≤16 条有界）；
+- **typed 拒绝**：`turn_not_found` → 404（存在性不泄漏）；匿名无凭证
+  → 422。分叉后两会话独立演进（各自治账、各自检查点 alias）。
+
+### 21.4 分叉对比（WP4）
+
+`GET /chat/sessions/{id}/fork-compare?other=`（只读）。守卫：路径会话
+`require_owned_session`；`other` 经 `verify_session_owner`（越权/缺席
+统一 404，存在性不泄漏）。族判定：`fork_family_root`（有 fork meta →
+其 source；否则自身）相等才可比，否则 422 `fork_family_mismatch`
+（workflow compare RUN_WORKFLOW_MISMATCH 同款）。差异投影（有界、确
+定、不建第二事实源）：各侧 `total_decisions` / `decisions_after_fork`
+/ `recent_after_fork`（≤64 尾窗；fork 侧自身全部条目 —— 诞生即分叉点；
+族根侧取 ts ≥ 对侧 fork created_at 的秒截断下界）、`usage`（totals +
+cost）+ `cost_delta_micro_usd`（other − self；双侧整数才计）、
+`checkpoint` 状态（inspect 四态压缩投影）。
+
+### 21.5 tier2 饱和轮自适应（WP5）
+
+`tool_catalog._tier2_schema_budget_bytes(n_relevant) = base +
+min(max(n_relevant-1, 0) × 2KB, +6KB)`（base = `_TIER2_SCHEMA_BUDGET_
+BYTES` 18KB；n_relevant = 本轮 fresh ∪ declared 域数）。装入次序与
+tie-break 不变（显式标识符 → 域 → 前门 → 名字）；tier1 + surface
+preferred 必发不截。**canonical 单相关域轮预算 = base（逐字节零漂移）**
+；multi_domain 结构基线显式重锚（36210→39459 chars；count 55 在旧
+基线 +3 slack 内）。回退开关：`TOOL_SCHEMA_TIER2_ADAPTIVE=0` → 固定
+预算；显式 `TOOL_SCHEMA_TIER2_BUDGET_KB` → 固定预算（语义不变）。
+
+### 21.6 线上精度采样管道（WP6）
+
+armed（`PI_REAL_PROVIDER_JOURNEY=1` + 真实 `LLM_API_KEY`）nightly 经
+`test_fallback_signal_live_sample_capture` 把线上台账
+（`strict_compat.fallback_signal_stats`）的 `fallback_signal_precision`
+样本落盘 `planning/PI_FALLBACK_SIGNAL_LIVE_SAMPLES/latest.md`（附读取
+说明；台账空 → `none_observed` 空态，不写假值）。读取方式见
+`PI_UPSTREAM_SENTINEL.md` §9；chaos 兜底口径（`sample_source=chaos`，
+五类 ×≥10）由 pi_doctor 承担，不与线上样本混装。

@@ -181,7 +181,7 @@
    "scope": "global"
   },
   "docs/science/CAPABILITY_CATALOG.md": {
-   "content_fingerprint": "1ac4a860a029710733529d73b41bce74a6ff7e774461306d79724700165aa460",
+   "content_fingerprint": "efe5e1a5d75bbeba112b71c96f2cb03e10c724c2c8e895c0335e4b158859f3a2",
    "generator": "scripts/gen_capability_catalog.py",
    "generator_version": 1,
    "input_fingerprint": "b04820bf8e73565516c7708ad6573577a986393544b11676908095425beff445",

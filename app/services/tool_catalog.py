@@ -233,6 +233,42 @@ _TIER2_SCHEMA_BUDGET_BYTES = int(
     os.getenv("TOOL_SCHEMA_TIER2_BUDGET_KB") or 18
 ) * 1024
 
+# ── ADR-0342 WP5：tier2 饱和轮按域相关性自适应（12-10 P5 残余清偿）─────────
+# 12-10 P5 记录「饱和轮默认少 2-3 件 tier2（设计意图，线上路由质量如回退
+# 先查此项）」。本波把**固定预算**改为按相关域数量伸缩的自适应预算：
+# ``base + (n_relevant-1) × step``（封顶 +6KB）。相关域（本轮 fresh ∪
+# declared）越多，饱和轮给相关域工具的装入空间越大（低相关粘性域经既有
+# 确定性 rank 自然让位）；单相关域轮（canonical network_turn 等）预算与
+# 12-10 逐字节一致（零漂移）。回滚开关：``TOOL_SCHEMA_TIER2_ADAPTIVE=0``
+# → 固定预算（等价 12-10 行为）；显式 ``TOOL_SCHEMA_TIER2_BUDGET_KB``
+# 覆盖语义不变（显式值即固定预算，不叠加自适应分量）。
+_TIER2_ADAPTIVE_ENV = "TOOL_SCHEMA_TIER2_ADAPTIVE"
+_TIER2_BUDGET_ENV_KB = "TOOL_SCHEMA_TIER2_BUDGET_KB"
+#: 每多一个相关域扩出的字节步长（≈1-2 件 tier2 尾部工具）。
+_TIER2_ADAPTIVE_STEP_BYTES = 2 * 1024
+#: 自适应分量封顶（预算上界 = base + 6KB = 24KB）。
+_TIER2_ADAPTIVE_MAX_BONUS_BYTES = 6 * 1024
+#: base 是否来自显式 env（显式覆盖 = 固定预算，语义与 12-10 一致）。
+_TIER2_BUDGET_ENV_EXPLICIT = bool(os.getenv(_TIER2_BUDGET_ENV_KB))
+
+
+def _tier2_schema_budget_bytes(relevant_domain_count: int) -> int:
+    """tier2 装入预算（纯函数，确定性；ADR-0342 WP5）。
+
+    - 显式 ``TOOL_SCHEMA_TIER2_BUDGET_KB`` 或 ``TOOL_SCHEMA_TIER2_ADAPTIVE=0``
+      → 固定 ``_TIER2_SCHEMA_BUDGET_BYTES``（既有语义，零行为变化）；
+    - 否则 ``base + min(max(n_relevant-1, 0) × step, cap)``：单相关域轮
+      恒等于 base（canonical 零漂移），多相关域饱和轮按需扩容。
+    """
+    base = _TIER2_SCHEMA_BUDGET_BYTES
+    if _TIER2_BUDGET_ENV_EXPLICIT or os.getenv(_TIER2_ADAPTIVE_ENV, "1") == "0":
+        return base
+    bonus = min(
+        max(int(relevant_domain_count) - 1, 0) * _TIER2_ADAPTIVE_STEP_BYTES,
+        _TIER2_ADAPTIVE_MAX_BONUS_BYTES,
+    )
+    return base + bonus
+
 # 本地 OSM GPKG 可用时，不要再把高德/百度 POI 工具塞给模型。
 _SUPPRESS_WHEN_LOCAL_OSM = frozenset({
     "search_poi",
@@ -367,12 +403,18 @@ class ToolCatalog:
 
         Runtime V4：surface.preferred_tools（阶段前门）与 tier-1 同列必发
         —— assembly 阶段的 webgis_map_product 不再被同域字母序挤出预算。
+
+        ADR-0342 WP5：tier-2 预算按域相关性自适应（``_tier2_schema_budget_
+        bytes``）—— 相关域（本轮 fresh ∪ declared）越多，饱和轮装入空间
+        越大；sticky-only 域经既有确定性 rank 自然让位。显式 env 覆盖或
+        ``TOOL_SCHEMA_TIER2_ADAPTIVE=0`` → 固定预算（既有语义）。
         """
         if not schemas:
             return schemas
-        budget = _TIER2_SCHEMA_BUDGET_BYTES
         fresh = fresh_domains if fresh_domains is not None else self.detect_domains(user_message or "")
-        priority_domains: list[str] = sorted(fresh | set(declared_domains or ()))
+        relevant_priority = sorted(fresh | set(declared_domains or ()))
+        budget = _tier2_schema_budget_bytes(len(relevant_priority))
+        priority_domains: list[str] = list(relevant_priority)
         priority_domains += [d for d in sorted(active_domains) if d not in priority_domains]
         domain_rank = {d: i for i, d in enumerate(priority_domains)}
         all_meta = self.registry.all_metadata()
@@ -436,9 +478,11 @@ class ToolCatalog:
         if dropped > 0:
             logger.info(
                 "[ToolCatalog] schema budget: dropped %d/%d tier-2 tools "
-                "(tier2=%dKB > budget=%dKB); list_available_tools remains the fallback",
+                "(tier2=%dKB > budget=%dKB; relevant_domains=%d); "
+                "list_available_tools remains the fallback",
                 dropped, len(tier2),
                 sum(sizes[name] for name, _ in tier2) // 1024, budget // 1024,
+                len(relevant_priority),
             )
             keep = set(kept_names)
             return [s for s in schemas if s.get("function", {}).get("name", "") in keep]
