@@ -283,12 +283,19 @@ def test_session_factory_dependency_shape():
         session.close()
 
 
-def _post(client, token, secret, body, delivery_id):
+def _post(client, token, sig, body, delivery_id):
+    """携带**给定的**签名头投递。
+
+    同一用例内的多次请求必须共用同一份已签名材料：签名覆盖时间戳 ``t``
+    （``signature_message(ts, body)``），逐次重签一旦跨秒就是两笔合法的不同
+    投递（202），不再是重放——重放判定绑定 ``(hook_id, sig_sha256)``。
+    所以这里不提供「就地重签」的缺省路径。
+    """
     return client.post(
         f"/api/v1/hooks/workflows/{token}",
         content=body,
         headers={
-            "X-Webhook-Signature": _sig_header(secret, body),
+            "X-Webhook-Signature": sig,
             **({"X-Webhook-Delivery-Id": delivery_id} if delivery_id else {}),
         },
     )
@@ -300,9 +307,10 @@ def test_replay_with_swapped_delivery_id_still_409(api):
     client, _, _ = api
     _, token, secret = _mk_hook(api)
     body = b"{}"
-    first = _post(client, token, secret, body, "d-swap-1")
+    sig = _sig_header(secret, body)
+    first = _post(client, token, sig, body, "d-swap-1")
     assert first.status_code == 202
-    second = _post(client, token, secret, body, "d-swap-2")
+    second = _post(client, token, sig, body, "d-swap-2")
     assert second.status_code == 409
     assert second.json()["data"]["code"] == "DUPLICATE_DELIVERY"
 
@@ -313,8 +321,26 @@ def test_replay_without_delivery_id_server_derived_409(api):
     client, _, _ = api
     _, token, secret = _mk_hook(api)
     body = b'{"inputs": {}}'
-    first = _post(client, token, secret, body, None)
+    sig = _sig_header(secret, body)
+    first = _post(client, token, sig, body, None)
     assert first.status_code == 202
     assert first.json()["delivery_id"].startswith("auto-")
-    second = _post(client, token, secret, body, None)
+    second = _post(client, token, sig, body, None)
     assert second.status_code == 409
+
+
+def test_same_body_re_signed_at_new_timestamp_is_new_delivery_202(api):
+    """与上面两例互补的契约边界：签名覆盖时间戳——同一 body 换时间戳重签是
+    一笔新的合法投递（202），不构成重放；此后重放第一份签名头才是 409。"""
+    client, _, _ = api
+    _, token, secret = _mk_hook(api)
+    body = b"{}"
+    now = int(time.time())
+    first_sig = _sig_header(secret, body, ts=now)
+    first = _post(client, token, first_sig, body, "d-resign-1")
+    assert first.status_code == 202
+    re_signed = _post(
+        client, token, _sig_header(secret, body, ts=now + 1), body, "d-resign-2")
+    assert re_signed.status_code == 202
+    replay = _post(client, token, first_sig, body, "d-resign-3")
+    assert replay.status_code == 409
