@@ -1093,3 +1093,143 @@ rebase 后在闸门面先做一次「上游既有 / 本分支引入」对照。*
 - 该命令块跑完之后文档又有一轮改动（第五轮 review 的清偿）。文档门因此在定稿内容上
   再跑两遍，文档提交之后对着提交本身再跑一遍；这两次的读数写在回合报告里，不写在本
   文件里（本文件属于被测内容）。
+
+## D54. 收尾：网络恢复、master 第二次前移、第二次 rebase 与派生物再生成（12-13 深夜）
+
+**网络**：22:55 恢复（后台重试第 98 次成功）。D53 里「master 是否再次前移无法确认」随即
+有了答案：`origin/master` = `029fc4c79`，比 `d018321bb` 多一个合并 #2437（12-12 波合并后
+重新生成派生文件），只改 7 个派生物，没有代码 / 测试改动。
+
+**处理**：`git rebase origin/master`（rebase 前的顶端 `944c51969` 留在本地备份分支
+`p2-backup-pre-rebase2-20261213`）。7 个重叠文件里 6 个冲突，一律取上游版本，其余自动
+合并。上游版本是在没有本分支改动的 master 上生成的，在 rebase 后的树上有 4 项陈旧
+（QUALITY_MANIFEST / QUALITY_REPORT / generated-artifacts 账本 / RELEASE_READINESS）→
+用同一套刷新链再生成（剔除 P1 所有的 lockfile-freshness 步），提交 `afb730091`。
+
+**rebase 前后的提交对应**（本文与红灯清单里凡称「取数提交」均指左列）：
+
+| rebase 前（取数 / 记账所用） | rebase 后（PR 历史） | 内容 |
+|---|---|---|
+| `dddcdc4df` | `412f62cbf` | 基线期 42 例 + findings + 工具面 + harness + 派生物 |
+| `095d2ff61` | `fcd1b8883` | 终验第一轮 3 类 |
+| `9d8a41803` | `cf5cc40b1` | 第一次 rebase 后派生物 + #2436 |
+| `a28a7a3cf` | `dc58fbb07` | 合并后 9 类 |
+| `db12b2f58` | `4a9b082d1` | webhook 跨秒竞态（测试侧） |
+| `944c51969` | `43d4f3f72` | 文档收尾 |
+
+**取数树 → 再生成后的树**：与 rebase 前的 `944c51969` 相比，QUALITY_MANIFEST.md /
+quality-manifest.json / quality-report.json **逐字节相同**；RELEASE_READINESS.{json,md} 与
+generated-artifacts.json 各差一行（RELEASE_READINESS 里「生成时的提交号」及账本里对应的
+两个 content_fingerprint）。所以在 D55 的修复之前，最终提交相对取数树的差异 = 分片 1 的
+一个测试文件 + 本波文档 + 这 3 个派生物各一行。
+
+**读取这 3 个派生物的测试**：机械排查（点名文件名，或经派生脚本 / 账本模块间接读取）共
+5 个文件——`tests/integration/test_quality_v3_coordination.py`、
+`tests/integration/test_quality_v3_release.py`、`tests/quality/test_generated_artifact_graph.py`、
+`tests/quality/test_integration_platform_gate.py`、
+`tests/unit/test_integration_preflight_snapshot.py`——全部含于复跑组。其中
+`test_quality_v3_release.py` 是守卫拦下来才补进清单的（它加载 RELEASE_READINESS 的生成
+脚本）；守卫最初还报了两个误报（数据生命周期域里同名的 `build_artifact_graph`），已从
+判定里排除。
+
+**`lockfile-freshness`（联网步，已实测）**：FAIL，且与网络无关——按 CI 同款命令重新解析
+`requirements.txt`（`uv 0.13.1`、`--python-version 3.12`）得到 `filelock==4.5.3`、
+`soupsieve==4.1.5`，仓库里的 `requirements.lock` 钉的是 4.5.1 / 4.1.4（上游 PyPI 新发版）。
+本分支未触碰 lock / requirements / pyproject，master 上同样红；P1 所有，需重钉。
+
+**`afb730091` 上的验收命令块**（23:11–23:20）：复跑组（40 个文件）×2 —— 第一遍 4 failed
+（三例残余 + D55 的间歇红），第二遍 3 failed（仅残余）；文档门 7 passed ×2；鉴权 + 边界
+59 passed ×2；import boundaries OK；ruff 全过；preflight PASS；alloc OK（111）；
+`refresh --check` 18 PASS / 1 FAIL（仅 lockfile-freshness）；`diff --check` 干净。
+
+## D55. 收尾复跑抓到的间歇红：会话目录对交付作业的两次并发读（12-13 深夜；产品侧）
+
+**现象**：`afb730091` 上的验收复跑组第一遍多出一例 ——
+`tests/test_generated_files_journeys.py::test_j1_j2_delivery_generation_to_verified_download`：
+`assert any(item.startswith(f"delivery:{job_id}") for item in early_ids)` 失败（:189）。
+第二遍通过。此前的记录：分片 1 的 12 遍取数（V2 ×3、A ×3、B 逆序、C ×2、D ×3）与验收组
+4 遍均未出现；在未修复的干净检出上单跑 40 遍 + CPU 争用下 40 遍也未复现。合计约 100 次
+运行里 1 次。当时机器上另有 P1 / P3 两个会话在各自的 worktree 里跑测试。
+
+**根因**（`app/services/generated_files/catalog.py::list_session_files`）：
+
+- 目录对交付作业的投影由两个独立查询拼成：「已完成交付」（`status == "completed"`，
+  再从磁盘读回执取成员）与「未完成作业行」（`status != "completed"`）。
+- 两者经 `asyncio.gather` 在两个线程里各自执行，不是同一快照。
+- 写入侧（`app/services/data_delivery/service.py::_finalize_delivery`）的顺序是
+  回执落盘 → `mark_succeeded_sync` 提交。若「已完成」读在该提交之前执行、「未完成」读
+  在之后执行，作业在两侧都不出现。端点文档写着「单请求内聚合一致」，测试断言的是
+  「不隐身」——按契约为准，这是产品缺陷，测试没有问题。本波此前没有碰过这个文件。
+
+**确定性复现**（临时探针，不入库）：把 runner 卡在执行体内（状态 running）→
+「已完成」读先执行（读不到）→ 放行 runner 至 completed →「未完成」读才执行（也读不到）。
+原用例在同一处断言失败，3/3。对照组只换读序（「未完成」读先于放行）：全程通过。
+
+**修复**（`331d22e5d`）：
+
+- 先读未完成行、再读已完成交付（顺序 await）。此后才完成的作业已在未完成读里；此前
+  已完成的作业，其回执先于状态提交落盘，已完成读必然读到。
+- 两次读之间完成的作业两侧都有：以带回执的已完成视图为准，去掉过期的未完成行
+  （`_drop_completed`）。回执缺失的已完成作业在已完成侧本就不可见，其未完成行保留。
+- 两条查询本身一字未改（过滤、限额、授权语义不变）。
+- 回归测试 3 例：`tests/test_session_generated_files.py`（钉住读序；钉住去重）、
+  `tests/test_generated_files_journeys.py`（端到端：作业恰在两次读之间完成时，目录
+  仍可见且不留过期的未完成行）。
+
+**检验**：
+
+- 未修复的代码上 3 例全部失败，失败原因即修复点：读序 `['completed', 'pending']`；
+  未完成行 `['job-1', 'job-2']` 未去重；端到端只看到过期的 `delivery:1`。
+  第一次做这个检验时 3 例也「失败」，但原因是我的测试桩写错了（`temporal_list_items`
+  返回二元组而被桩成列表）——那一轮作废，修桩后两边重跑，端到端那例还修了一处
+  自己的笔误（`sessionmaker` 少了一对括号）。
+- 修复后：3 例通过；两个测试文件整跑 31 passed ×2。
+- 可达范围：`list_session_files` 的入口有三处（`/files/sessions/` 路由、工具
+  `list_generated_files`、chat session views 的 `generated-files` 路由）。按文本可达判定，
+  tests/ 下点名任一入口的文件共 7 个，分布在分片 1–5；已核对仓内没有「遍历注册表并
+  逐个执行工具」的测试，所以不存在不点名入口的执行路径。取 R = 这 7 个 + 2 个点名
+  generated_files 的非制图测试，在 `331d22e5d` 的干净检出上跑三遍（两遍正向 + 一遍
+  逆序）：每遍 73 passed，顺序独立性裁决 OK。六份分片清单在 `331d22e5d` 上逐字节不变。
+- `331d22e5d` 干净检出上的验收命令块（23:55–00:05，日志在执行机
+  `/tmp/p2zero/scratch/verify-fix-chain.out`）：复跑组 49 个文件 3 failed / 623 passed /
+  1 skipped ×2（失败即三例残余）；文档门 7 passed ×2；鉴权 + 边界 59 passed ×2；import
+  boundaries OK；ruff 全过；preflight PASS；alloc OK（111）；`refresh --check` 18 PASS /
+  1 FAIL（仅 lockfile-freshness）；`diff --check` 干净。修复后派生物没有变陈旧
+  （没有哪个登记的输入覆盖到 `catalog.py`）。
+- 没有做的事：六分片没有在 `331d22e5d` 上整体重跑；修复后没有再做自然抽样的发生率
+  对比（修前约 100 次里 1 次，样本量不足以在统计上显示差异——证据是确定性复现与
+  回归测试）。
+
+**范围说明**：这是数据交付 / 生成文件域（GOAL-20261130-02）的既有代码，不在任务书的
+禁触清单内；修复是单独的提交，便于该域 owner 复核或拆出。
+
+## D56. 第六轮 review：D55 回归测试的加固（12-14 凌晨；仅测试）
+
+第六轮独立 review 只审 D55 修复引入的 3 个回归测试，发现三处「测试对被审模式不敏感」：
+
+- **P2-1**：读序用例的 `_pending` 桩无让出点——「先入 gather、仍并发」的写法记录到的
+  调用序与顺序 await 相同，断言失效。清偿：读中间 `await asyncio.sleep(0)`，断言序
+  `pending:start → pending:end → completed`（`tests/test_session_generated_files.py`）。
+- **P2-2**：去重用例两侧都给字符串，`_drop_completed` 里的 `str(row.id)` 被删也通过。
+  清偿：作业行主键用 `int`（101 / 202）、视图 `job_id` 用字符串（"101" / "202"），
+  与真实类型一致，钉住字符串化对齐。
+- **P3**：端到端门控用例断言提前失败时 runner 卡在执行体、占用模块级
+  `_WRITER_SEMAPHORE` 留给后续用例；docstring 夸大未修复代码的失败形态。清偿：
+  `finally` 放行 + `_ACTIVE_RUNNERS` 有界等待（15s）；docstring 改如实。
+
+三项均为仅测试改动，提交 `1c0dabae2`（与 `331d22e5d` 分开，保持修复提交单一职责）。
+
+**`1c0dabae2` 干净检出上的验证链**（`/tmp/wt-final-1c0dabae2`，00:41–00:52，日志
+`/tmp/p2zero/scratch/verify-fix-chain2.out` 与 `/tmp/p2zero/final7/`）：
+
+- R（点名 `list_session_files` 任一入口的 7 个文件 + 2 个相关测试）×3：每遍
+  73 passed，`ORDER-INDEPENDENCE OK: failure sets identical`。
+- 复跑组 49 文件 ×2（CI 同款命令 `-n 2 --dist loadfile`）：各 3 failed / 623 passed /
+  1 skipped，失败集逐遍一致且恰为三例残余。
+- 文档门 7 passed ×2；鉴权 + 边界 59 passed ×2；`check_import_boundaries.py` OK；
+  ruff 全过；preflight PASS；`alloc_migration --check` OK（111）；`refresh --check`
+  18 PASS / 1 FAIL（仅 `lockfile-freshness`，上游 PyPI 发版，P1 所有）；`diff --check`
+  干净；`git diff --name-only origin/master...HEAD | wc -l` = 89。
+
+至此 PR_BODY 的「验证命令均在修复提交干净检出上执行」的表述按实际执行树回填为
+`331d22e5d` 与 `1c0dabae2` 各一遍（其间只有测试加固与文档，无产品代码改动）。

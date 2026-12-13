@@ -15,12 +15,24 @@
 > 下表是每个分片在**最终读数**上的三遍（两遍正向 + 一遍逆序）及其取数提交；
 > A 轮读数降为表后的「修复前对照」。
 >
-> **为什么分片 2–6 的读数取自 `a28a7a3cf`**：`a28a7a3cf` → `db12b2f58` 的差异只有
-> 分片 1 清单内的一个测试文件（`tests/unit/workflow_runtime/test_p4_webhooks.py`）——
-> 六分片清单逐字节不变、该文件没有被任何模块 import——分片 2–6 的被测集合没有变化。
-> `db12b2f58` 之后只改 Markdown（本清单与规划文档），读取 `docs/**` 与 `planning/**`
-> 的文档门在包含这些改动的最终内容上复跑两遍。以上三点可以用 DECISIONS D51 列出的命令
-> 独立复核；生成本清单的脚本是执行机上的临时件，不入库。
+>
+> **取数提交与最终提交的关系**（读数沿用到了最终提交，六分片没有整体重跑）：
+>
+> - 取数提交是终验实际执行时分支上的提交（当时基于 `d018321bb`）。之后 master 前移到
+>   `029fc4c79`（#2437，只改 7 个派生物），分支 rebase 并重新生成派生物；rebase 前的
+>   提交保留在执行机的本地备份分支，不随 PR 推送。
+> - `a28a7a3cf` → `db12b2f58` 的差异只有分片 1 清单内的一个测试文件
+>   （`tests/unit/workflow_runtime/test_p4_webhooks.py`）——六分片清单逐字节不变、
+>   该文件没有被任何模块 import——分片 2–6 的被测集合没有变化。
+> - rebase 带来的差异：在本分支重新生成派生物后，质量清单 / 质量报告及其账本与终验时
+>   **逐字节相同**；`RELEASE_READINESS.{json,md}` 与 `generated-artifacts.json` 各差
+>   一行（「生成时的提交号」及账本里对应的两个指纹）。
+> - 收尾复跑还抓到一处**产品侧的读竞态**（会话目录对交付作业的两次并发读，§三 末行），
+>   修复只动 `app/services/generated_files/catalog.py` 与两个测试文件（其一即上面那个
+>   分片 1 的测试文件）。
+> - 最终提交相对取数树的全部差异、读取派生物的测试与可达目录聚合的测试在最终提交上的
+>   复跑结果，见 §一 表后。复核命令见 DECISIONS D51 / D54 / D55；生成本清单的脚本是
+>   执行机上的临时件，不入库。
 > 清单按新头部重生成：六分片各 494 模块（`55aff956c` 时为 491/490）。
 > 失败集按 junitxml 逐案比对；原始日志在执行机 `/tmp/p2zero/final2`、`final3`、
 > `final4`、`final5`（临时文件，供复核，不入库）。
@@ -36,11 +48,24 @@
 | 5 | 494 | pass1：1 failed / 5846 passed / 25 skipped / 1 xfailed<br>pass2：1 failed / 5846 passed / 25 skipped / 1 xfailed<br>逆序：1 failed / 5846 passed / 25 skipped / 1 xfailed | `test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]` | ORDER-INDEPENDENCE OK: failure sets identical | B（三遍） | `a28a7a3cf` |
 | 6 | 494 | pass1：5929 passed / 54 skipped<br>pass2：5929 passed / 54 skipped<br>逆序：5929 passed / 54 skipped | 无 | ORDER-INDEPENDENCE OK: failure sets identical | B（三遍） | `a28a7a3cf` |
 
-**结论**：六分片在最终读数上各三遍（两遍正向 + 一遍逆序）合计 113286 个用例·趟，**失败并集 3 例，全部是其他波次所有的基线 / 上限**（`test_debt_ratchet` → P1；`test_live_registry_completeness_ratchet` 与结构性能闸 → #2421）。任务书基线（55aff956c）的 42 例既有红全部清偿；终验过程中又抓到 16 类红、清偿 15 类（§三 共 16 行：harness 既有的顺序泄漏 / 量具 4 类、本波派生物账本盲区 1 类、并行波次批量合并后的交叉缺陷 10 类——其中结构性能闸只清偿了本波自己的那一半，剩余部分计入残余——补跑时抓到的测试侧跨秒竞态 1 类）。六分片逐遍失败集一致，无间歇型；顺序独立性裁决全部 OK（分片 1 / 2 / 3 / 5 / 6 为同一轮内正向 vs 逆序；分片 4 为 C 轮正向 vs B 轮逆序，同一提交）。
+**结论**：六分片在最终读数上各三遍（两遍正向 + 一遍逆序）合计 113286 个用例·趟，**失败并集 3 例，全部是其他波次所有的基线 / 上限**（`test_debt_ratchet` → P1；`test_live_registry_completeness_ratchet` 与结构性能闸 → #2421）。任务书基线（55aff956c）的 42 例既有红全部清偿；终验过程中又抓到 17 类红、清偿 16 类（§三 共 17 行：harness 既有的顺序泄漏 / 量具 4 类、本波派生物账本盲区 1 类、并行波次批量合并后的交叉缺陷 10 类——其中结构性能闸只清偿了本波自己的那一半，剩余部分计入残余——收尾补跑才暴露的竞态 2 类：测试侧的跨秒重签、产品侧的目录并发读）。六分片逐遍失败集一致；顺序独立性裁决全部 OK（分片 1 / 2 / 3 / 5 / 6 为同一轮内正向 vs 逆序；分片 4 为 C 轮正向 vs B 轮逆序，同一提交）。
 
-`a28a7a3cf` 之后的全部改动（脚本核对时的工作树快照，共 7 个文件；
-其中非 Markdown 的只有分片 1 清单内的那一个测试文件）：
-`docs/quality/SHARD_RED_LIST.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/DECISIONS.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/DEDUP_MATRIX.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/LEDGER.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/PR_BODY.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/REVIEW.md`、`tests/unit/workflow_runtime/test_p4_webhooks.py`
+取数树到最终提交的全部差异（脚本核对时的工作树快照，共 13 个文件）：
+分片 1 清单内的测试文件 1 个、本波文档 6 个、派生物 3 个、
+目录读竞态修复 3 个文件（产品 1 + 测试 1；另一个测试文件就是分片 1 清单内的
+那个）。派生物的差异经脚本核对只有「生成时的提交号」及其指纹两类行——质量清单 /
+质量报告及其账本与终验时逐字节相同：
+`app/services/generated_files/catalog.py`、`docs/integration/RELEASE_READINESS.json`、`docs/integration/RELEASE_READINESS.md`、`docs/quality/SHARD_RED_LIST.md`、`docs/quality/generated-artifacts.json`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/DECISIONS.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/DEDUP_MATRIX.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/LEDGER.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/PR_BODY.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/REVIEW.md`、`tests/test_generated_files_journeys.py`、`tests/test_session_generated_files.py`、`tests/unit/workflow_runtime/test_p4_webhooks.py`
+
+读取这些派生物的测试（直接读取、或经派生脚本与账本模块间接读取）共 5
+个文件，全部含于 49 个文件的复跑组；复跑组已在修复提交上跑两遍：
+3 failed / 623 passed / 1 skipped；3 failed / 623 passed / 1 skipped，失败集即三例残余。
+
+目录聚合的入口有三处（路由、工具、chat session views）。按文本可达判定，点名了任一
+入口的测试共 7 个文件，全部含于 9 个文件的集合 R；R 已在修复提交
+`331d22e5d` 与第六轮 review 的测试加固提交 `1c0dabae2` 上各跑三遍（两遍正向 +
+一遍逆序）：每遍 73 passed，顺序独立性裁决 OK。
+仓内没有「遍历注册表并逐个执行工具」的测试，所以不存在不点名入口的执行路径。
 
 **修复前对照：A 轮（`9d8a41803`，批量修复前）同一套清单的读数**（红的原因与处置见 §三；
 分片 3 的两例只出现在逆序遍）：
@@ -100,9 +125,10 @@ master，不在本 PR 的 diff 里；那次上限重钉是误诊，本 PR 撤回
 
 ## 三、终验过程中新增的红（历轮终验抓出来的；除标注者外全部清偿）
 
-表的最后一行是补跑才抓到的间歇型：分片 1 在修掉之前的 6 遍（A ×3、B 逆序、C ×2）里
-只红过 1 遍——如果按「分片 1 / 4 沿用上一棵提交的读数」收尾，它会带着「已终验」的
-名义留在库里。
+表的最后两行是补跑才抓到的间歇型（都不是测试间的顺序泄漏）。倒数第二行：分片 1 在
+修掉之前的 6 遍（A ×3、B 逆序、C ×2）里只红过 1 遍——如果按「分片 1 / 4 沿用上一棵
+提交的读数」收尾，它会带着「已终验」的名义留在库里。末行：六分片的 18 遍取数里一次
+都没出现，是在收尾的验收复跑组里红了一次（约 100 次运行 1 次）。
 
 | 来源 | 失败项 | 分类 | 处置 | 决策 |
 |---|---|---|---|---|
@@ -122,6 +148,7 @@ master，不在本 PR 的 diff 里；那次上限重钉是误诊，本 PR 撤回
 | A 轮 | `test_model_metadata_registration::test_alembic_env_imports_every_table_module`（分片 5） | 他波合并缺陷 | `migrations/env.py` 补 3 个模型模块的显式 import | D46 |
 | A 轮 | `test_structural_perf_gates::test_context_schema_bytes_gate[multi_domain_turn]`（分片 5） | 两笔叠加 | 本波的 +10 已在同一工具的参数描述里抵消（净 −2）；剩余 +10 为 #2421 所有，**未清偿**，见 §四 | D47 |
 | C 轮 | `test_p4_webhooks::test_replay_with_swapped_delivery_id_still_409`（分片 1，修掉之前的 6 遍里只红过 1 遍） | 测试缺陷（跨秒竞态） | `_post()` 必须携带给定的签名头；两个重放用例各签名一次；补一条契约边界用例（仅测试文件，产品代码零改动） | D50 |
+| 收尾复跑（第二次 rebase 后） | `test_generated_files_journeys::test_j1_j2_delivery_generation_to_verified_download`（分片 1；约 100 次运行 1 次） | 产品读竞态 | 会话目录对交付作业的两次读改为先读未完成行、再读已完成交付，并以带回执的已完成视图为准去掉过期的未完成行；两条查询本身未改；回归测试 3 例 | D55 |
 
 一次性事件（未复现、不声称已修）：V2 终验分片 2 首趟 worker 段错误（约 96% 处，
 线程池线程之下的 C 可调用），该遍判 VOID；尾部 45 文件单跑与之后分片 2 的九遍
@@ -235,6 +262,8 @@ huggingface.co 的 TLS 信任链是否被本机网络劫持（#1011），命中�
   字节守卫把 1.3 万条 DEBUG 记录计成 26MB。夹具还原。
 - **RSS 量具 ×2**（D17 / D29）：`ru_maxrss` 是 worker 生命期高水位，不是本测试的内存。
   改为进入时基线的增量，阈值不动（1200MB / 2GiB）。
+- **补跑才暴露的竞态 ×2**（不是测试间的顺序泄漏，各自有确定性复现）：webhook 重放
+  用例的跨秒重签（D50，测试侧）；会话目录对交付作业的两次并发读（D55，产品侧）。
 
 ## 八、纪律与证据文件
 
@@ -242,8 +271,15 @@ huggingface.co 的 TLS 信任链是否被本机网络劫持（#1011），命中�
 - 终验 A：`/tmp/p2zero/final2/`、终验 B：`/tmp/p2zero/final3/`、终验 C：
   `/tmp/p2zero/final4/`、终验 D：`/tmp/p2zero/final5/`（各分片逐遍
   `.log/.xml/-fails.txt` + 裁决日志 + `driver.log`）。
+- 收尾阶段在最终提交上的复跑（验收命令块）：执行机 `/tmp/p2zero/scratch/` 下的
+  `final-accept.log`（第一次收尾）、`final2-accept.log`（第二次 rebase 后的 `afb730091`，
+  复跑组第一遍抓到目录读竞态）、`verify-fix-chain.out`（修复提交 `331d22e5d` 的验收命令块）、
+  `verify-fix-chain2.out`（第六轮 review 的测试加固提交 `1c0dabae2` 的验收命令块，读数与
+  `331d22e5d` 一致）；复跑组日志 `final3-rerun41-x1.log` / `final3-rerun41-x2.log`。
+- 目录读竞态修复的 R ×3：`/tmp/p2zero/final6/`（`331d22e5d`）与 `/tmp/p2zero/final7/`
+  （`1c0dabae2`，读数相同）（`driver.log` + 逐遍 `.log/.xml/-fails.txt` + 裁决日志）。
 - 逐例分诊与证据：`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/`
-  的 `DECISIONS.md`（D1–D53）、`BASELINE.md`、`DEDUP_MATRIX.md`、`LEDGER.md`、
+  的 `DECISIONS.md`（D1–D56）、`BASELINE.md`、`DEDUP_MATRIX.md`、`LEDGER.md`、
   `REVIEW.md`、`PR_BODY.md`。
 - 新增回归测试（各两遍一致）：`tests/unit/tools/` 下四个 dispatch 文件
   （22 / 17 / 21 / 28）、`tests/unit/gis/test_event_table_artifact_contract.py`（7）、

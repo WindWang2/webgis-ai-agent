@@ -188,3 +188,35 @@
 - 探针实测数、最终工作树上的文档门与 `refresh --check` 结果、各闸绝对实测值、
   新增测试的参数化展开数 —— 均以本波实测为准（D50 / D51 / D52）。其中展开数已用
   `pytest --collect-only` 补测：22 / 17 / 21 / 28 / 7 / 10。
+
+# 第六轮（12-14 凌晨；范围 = D55 目录读竞态修复 `331d22e5d` 的 3 个回归测试）
+
+**结论：ACCEPT-AFTER-FIXES**（P2 ×2 / P3 ×1，全部以仅测试提交 `1c0dabae2` 清偿）。
+对 `tests/test_session_generated_files.py` 的两个单元回归与
+`tests/test_generated_files_journeys.py` 的端到端回归逐例审查后的发现：
+
+- **P2-1（读序用例挡不住并发的等价写法）**：`test_catalog_reads_pending_rows_before_completed_deliveries`
+  的桩 `_pending` 原样没有让出点——「先入 gather、仍与已完成读并发」的错误写法也会记录出
+  相同的调用序，断言对被审代码模式不敏感。清偿：桩在读的中间 `await asyncio.sleep(0)`
+  让出一次事件循环，断言序 `pending:start → pending:end → completed` 从此能区分
+  「顺序 await」与「先入 gather 仍并发」。
+- **P2-2（去重用例未钉住真实类型）**：`test_catalog_drops_stale_pending_row_of_job_completed_between_reads`
+  原来两侧都给字符串（`id="101"` / `job_id="101"`），删掉 `_drop_completed` 里的
+  `str(row.id)` 也照样通过——测试对实现里的字符串化不敏感。清偿：按真实类型构造
+  （作业行主键 `int` 101/202、视图 `job_id` 字符串 "101"/"202"），钉住两侧的字符串化对齐。
+- **P3（端到端用例的夹具遗留与如实性）**：门控 writer 的端到端用例若断言提前失败，
+  runner 仍卡在 `_execute_delivery_sync` 里、占着模块级 `_WRITER_SEMAPHORE`，泄漏给
+  后续用例；docstring 也不该夸大该桩下未修复代码的失败形态。清偿：`finally` 里
+  `release.set()` 放行并对 `_ACTIVE_RUNNERS` 有界等待（timeout=15）；docstring 改为
+  如实描述（该桩下未修复代码只剩过期的未完成行）。
+
+**清偿验证**（`1c0dabae2` 干净检出 `/tmp/wt-final-1c0dabae2`，00:41–00:52，日志
+`verify-fix-chain2.out` / `final7/`）：三处改动逐条落实（接续会话在源码上复核）；
+R ×3 各 73 passed + `ORDER-INDEPENDENCE OK`；复跑组 49 文件 ×2 各 3 failed（三例
+残余，失败集逐遍一致）/ 623 passed / 1 skipped；文档门 7 ×2；鉴权 + 边界 59 ×2；
+import boundaries OK；ruff 全过；preflight PASS；alloc OK（111）；`refresh --check`
+18 PASS / 1 FAIL（仅 lockfile-freshness）；`diff --check` 干净。
+
+**reviewer 声明无法核实（只读约束）**：探针 3/3 复现数（D55 留痕于
+`evidence-probe-unfixed.log` / `evidence-probe-fixed.log`）；D55 的「未修复代码上
+3 例全部失败」的第一轮作废记录（桩写错）——按本波实测为准。
