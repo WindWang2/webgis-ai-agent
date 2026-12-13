@@ -174,7 +174,7 @@ async def test_restore_without_checkpoint_is_honest_absent(monkeypatch):
     assert out["vendor_tree"]["reason_code"] == TREE_RESTORE_UNSUPPORTED
     # ADR-0337 WP3：三入口接线后 wired 翻转（entries 单一事实源披露）。
     assert out["host_fork_entry"]["wired"] is True
-    assert len(out["host_fork_entry"]["entries"]) == 3
+    assert len(out["host_fork_entry"]["entries"]) == 4
     assert out["restore"] in RESTORE_OUTCOMES
 
 
@@ -307,7 +307,7 @@ def test_continuation_restore_residuals_disclose_wired_entries():
     assert snap["restore_continuation_defined"] is True
     assert snap["host_fork_entry_wired"] is True
     assert snap["host_fork_residual"] is None
-    assert len(snap["host_fork_entries"]) == 3
+    assert len(snap["host_fork_entries"]) == 4
     assert snap["vendor_tree_supported"] is False
     assert snap["vendor_tree_reason_code"] == TREE_RESTORE_UNSUPPORTED
     assert "note" in snap and snap["note"]

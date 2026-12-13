@@ -849,6 +849,8 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/chat/sessions/{session_id}/usage` | Get Session Usage | SessionUsageResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/export` | Export Session Endpoint | PortableSessionExportResponse |
 | `POST` | `/api/v1/chat/sessions/import` | Import Session Endpoint | PortableSessionImportResponse |
+| `POST` | `/api/v1/chat/sessions/{session_id}/fork` | Fork Session Endpoint | SessionForkResponse |
+| `GET` | `/api/v1/chat/sessions/{session_id}/fork-compare` | Fork Compare Endpoint | SessionForkCompareResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/runtime` | Get Session Runtime | SessionRuntimeResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/pi-observability` | Get Session Pi Observability | PiObservabilityResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/context-sources` | Get Context Sources | ContextSourcesResponse |
@@ -1074,6 +1076,9 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/atlas/templates/{template_id}/versions` | Create Atlas Template Version | AtlasTemplateMutationResponse |
 | `GET` | `/api/v1/atlas/templates/{template_id}` | Get Atlas Template | AtlasTemplateMutationResponse |
 | `DELETE` | `/api/v1/atlas/templates/{template_id}` | Delete Atlas Template | AtlasTemplateMutationResponse |
+| `GET` | `/api/v1/atlas/templates/subscriptions` | List Atlas Template Subscriptions | AtlasSubscriptionListResponse |
+| `PUT` | `/api/v1/atlas/templates/subscriptions/{subscription_id}` | Update Atlas Template Subscription | AtlasSubscriptionView |
+| `POST` | `/api/v1/atlas/templates/subscriptions/{subscription_id}/upgrade` | Upgrade Atlas Template Subscription | AtlasSubscriptionUpgradeResponse |
 | `POST` | `/api/v1/atlas/templates/{template_id}/publish` | Publish Atlas Template | AtlasTemplateMutationResponse |
 | `POST` | `/api/v1/atlas/templates/{template_id}/deprecate` | Deprecate Atlas Template | AtlasTemplateListResponse |
 | `POST` | `/api/v1/atlas/templates/{template_id}/subscribe` | Subscribe Atlas Template | AtlasTemplateMutationResponse |
@@ -1327,6 +1332,11 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/publish` | Publish Workflow Template | TemplateSaveResponse |
 | `POST` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/deprecate` | Deprecate Workflow Template | TemplateSaveResponse |
 | `POST` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/subscribe` | Subscribe Workflow Template | TemplateSaveResponse |
+| `GET` | `/api/v1/projects/{project_id}/template-subscriptions` | List Template Subscriptions | SubscriptionListResponse |
+| `PUT` | `/api/v1/projects/{project_id}/template-subscriptions/{subscription_id}` | Update Template Subscription | SubscriptionView |
+| `POST` | `/api/v1/projects/{project_id}/template-subscriptions/{subscription_id}/upgrade` | Upgrade Template Subscription | SubscriptionUpgradeResponse |
+| `GET` | `/api/v1/projects/{project_id}/approval-roles` | List Approval Roles | ApprovalRoleListResponse |
+| `PUT` | `/api/v1/projects/{project_id}/approval-roles` | Set Approval Roles | ApprovalRoleSetResponse |
 
 ### 数据质量 V9
 
@@ -1587,6 +1597,18 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/projects/{project_id}/workflows/budgets/{budget_id}` | Delete Workflow Budget | BudgetListResponse |
 | `GET` | `/api/v1/projects/{project_id}/workflows/budget-events` | List Workflow Budget Events | BudgetEventListResponse |
 | `GET` | `/api/v1/projects/{project_id}/workflows/{workflow_id}/costs` | Get Workflow Costs | WorkflowCostsResponse |
+| `POST` | `/api/v1/projects/{project_id}/workflows/workflow-slas` | Create Workflow Sla | SlaMutationResponse |
+| `GET` | `/api/v1/projects/{project_id}/workflows/workflow-slas` | List Workflow Slas | SlaListResponse |
+| `PUT` | `/api/v1/projects/{project_id}/workflows/workflow-slas/{sla_id}` | Update Workflow Sla | SlaMutationResponse |
+| `DELETE` | `/api/v1/projects/{project_id}/workflows/workflow-slas/{sla_id}` | Delete Workflow Sla | SlaListResponse |
+| `GET` | `/api/v1/projects/{project_id}/workflows/workflow-sla-compliance` | Get Workflow Sla Compliance | SlaComplianceResponse |
+
+### Workflow Notifications
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `GET` | `/api/v1/projects/{project_id}/workflow-notifications` | List Workflow Notifications | NotificationListResponse |
+| `POST` | `/api/v1/projects/{project_id}/workflow-notifications/{notification_id}/read` | Mark Workflow Notification Read | NotificationReadResponse |
 
 ### Workflow Webhooks
 
@@ -1924,6 +1946,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：967（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：984（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

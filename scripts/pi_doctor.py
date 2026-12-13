@@ -676,6 +676,23 @@ def check_surface() -> Report:
     # 值风险由防御性解析规避，读不了文件才 0）。
     facts["provider_switch_count"] = _count_provider_switch_events()
     switch_note = f"provider_switch_count={facts['provider_switch_count']} (decision_log)"
+    # ADR-0342 WP8：provider_switch_attributed_ratio —— 同源 JSONL 的归属
+    # 统计（三桶口径；无事件 → unavailable，不写假 0/假 1）。
+    attribution = _provider_switch_attribution()
+    facts["provider_switch_attributed_ratio"] = (
+        attribution["ratio"] if attribution["ratio"] is not None
+        else "unavailable"
+    )
+    facts["provider_switch_attribution"] = attribution
+    if attribution["ratio"] is not None:
+        switch_note += (
+            f"; provider_switch_attributed_ratio={attribution['ratio']} "
+            f"(attributed={attribution['attributed']}/"
+            f"{attribution['attributed'] + attribution['unattributed']}, "
+            f"by_design={attribution['unattributed_by_design']})"
+        )
+    else:
+        switch_note += "; provider_switch_attributed_ratio=unavailable"
     return Report(
         "surface", status,
         f"{len(tools)} tools; native 7/7; proxy={EXECUTE_PROXY_NAME}; "
@@ -722,6 +739,65 @@ def _count_provider_switch_events() -> int:
         return count
     except Exception:  # noqa: BLE001 — 诊断恒可产出
         return 0
+
+
+def _provider_switch_attribution() -> dict:
+    """decision_log JSONL 的 provider_switched 归属统计（ADR-0342 WP8）。
+
+    与 routing.provider_switch_stats 三桶同口径（跨进程面）：
+    - ``attributed``：session_id 非空的事件；
+    - ``unattributed_by_design``：direction=failback（进程级恢复事实，
+      设计性不归属）；
+    - ``unattributed``：其余无归属事件（通道未覆盖）；
+    - ``ratio`` = attributed / (attributed + unattributed)（分母不含
+      设计性不归属；0 事件 → None，不写假值）。
+    """
+    attributed = unattributed = by_design = 0
+    try:
+        from app.services.chat.decision_log import _LOG_PATH
+
+        if _LOG_PATH.exists():
+            with _LOG_PATH.open("r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if '"provider_switch"' not in line \
+                            and "provider_switched" not in line:
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(record, dict):
+                        continue
+                    is_switch = (
+                        record.get("recovery_action") == "provider_switched"
+                        or (isinstance(record.get("tool_args"), dict)
+                            and "provider_switch" in record["tool_args"])
+                    )
+                    if not is_switch:
+                        continue
+                    payload = {}
+                    if isinstance(record.get("tool_args"), dict):
+                        payload = record["tool_args"].get("provider_switch") \
+                            or {}
+                    direction = str(payload.get("direction") or "")
+                    session_id = str(record.get("session_id") or "")
+                    if direction == "failback":
+                        by_design += 1
+                    elif session_id:
+                        attributed += 1
+                    else:
+                        unattributed += 1
+    except Exception:  # noqa: BLE001 — 诊断恒可产出
+        return {"total": 0, "attributed": 0, "unattributed": 0,
+                "unattributed_by_design": 0, "ratio": None}
+    denom = attributed + unattributed
+    return {
+        "total": attributed + unattributed + by_design,
+        "attributed": attributed,
+        "unattributed": unattributed,
+        "unattributed_by_design": by_design,
+        "ratio": round(attributed / denom, 4) if denom else None,
+    }
 
 
 def _probe_constrained_sampling(extension_path: Path) -> bool:
@@ -1127,10 +1203,57 @@ def check_continuation_restore() -> Report:
             "",
             facts=facts,
         )
+    # ADR-0342 WP8：fork_seam —— 会话分叉产品化接缝（supported/unavailable）：
+    # 服务层 fork/compare 函数 + fork 双路由在表 → supported；任一缺席 →
+    # unavailable + WARN（探针漂移，诚实披露不产假 ok）。
+    try:
+        from app.services.chat.session_fork import (
+            compare_fork_sessions,
+            fork_session_from_turn,
+        )
+        from app.api.routes import session_model_views as _smv
+
+        paths = [getattr(r, "path", "") for r in _smv.router.routes]
+        checks = {
+            "fork_service": callable(fork_session_from_turn),
+            "fork_compare_service": callable(compare_fork_sessions),
+            "fork_route": any(p.endswith("/fork") for p in paths),
+            "fork_compare_route": any(
+                p.endswith("/fork-compare") for p in paths),
+        }
+        if all(checks.values()):
+            facts["fork_seam"] = "supported"
+        else:
+            facts["fork_seam"] = "unavailable"
+            facts["fork_seam_checks"] = checks
+            return Report(
+                "continuation", WARN,
+                "fork seam probe mismatch: "
+                + ",".join(k for k, v in checks.items() if not v),
+                "check app/services/chat/session_fork.py + session_model_views routes",
+                facts=facts,
+            )
+    except ImportError as exc:
+        facts["fork_seam"] = "unavailable"
+        facts["fork_seam_checks"] = {"import": str(exc)[:80]}
+        return Report(
+            "continuation", WARN,
+            f"session fork seam unavailable: {exc}",
+            "restore app/services/chat/session_fork.py",
+            facts=facts,
+        )
+    except Exception as exc:  # noqa: BLE001 — 探针绝不崩 doctor
+        facts["fork_seam"] = "unavailable"
+        return Report(
+            "continuation", WARN,
+            f"fork seam probe crashed: {type(exc).__name__}",
+            "",
+            facts=facts,
+        )
     return Report(
         "continuation", PASS,
         "restore seam supported (entries: "
-        f"{len(entries)}); export_import_check=ok",
+        f"{len(entries)}); export_import_check=ok; fork_seam=supported",
         "",
         facts=facts,
     )

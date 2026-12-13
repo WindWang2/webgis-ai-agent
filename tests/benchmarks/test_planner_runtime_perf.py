@@ -8,6 +8,8 @@
 - build_plan_graph（Phase D/E）在真实 recipe 规模与放大规模（60 节点）
   下评估耗时受 ceiling 约束，无 O(N²) 状态传播爆炸。
 """
+import gc
+
 import pytest
 
 import statistics
@@ -168,7 +170,14 @@ class TestPlanGraphPerf:
         assert len(text.splitlines()) <= 10
 
     def test_graph_evaluate_scaled_60_nodes(self):
-        """放大规模（60 节点链式图）：评估传播无 O(N²) 爆炸。"""
+        """放大规模（60 节点链式图）：评估传播无 O(N²) 爆炸。
+
+        测量口径（12-12 CI 离群修正，run 48934269115）：单发冷计时在共享
+        runner 上被 GC/调度尖峰打穿（571ms，本地同 commit 暖态中位
+        1–2ms，被测路径绿→红零改动）——预热一次（冷启动不进测量）+
+        gc.collect() 后取 5 次中位数，天花板 200ms 不变，真实退化仍被
+        中位数拦下（对齐本文件 real_plan 的 median-of-50 范式）。
+        """
         rows = []
         steps = []
         for i in range(60):
@@ -182,9 +191,14 @@ class TestPlanGraphPerf:
             "analysis_steps": steps,
             "algorithm_selections": [],
         }
-        t0 = time.perf_counter()
-        graph = build_plan_graph(chapter)
-        elapsed_ms = (time.perf_counter() - t0) * 1000
+        build_plan_graph(chapter)  # 预热：冷启动（惰性导入/首次分配）不进测量
+        gc.collect()
+        samples = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            graph = build_plan_graph(chapter)
+            samples.append((time.perf_counter() - t0) * 1000)
+        elapsed_ms = statistics.median(samples)
         assert elapsed_ms < 200.0, f"60 节点建图+评估过慢: {elapsed_ms:.3f}ms"
         # 链式依赖：只有头节点 ready
         assert graph.ready_nodes() == ["cap_000"]
@@ -211,9 +225,14 @@ class TestPlanGraphPerf:
             "analysis_steps": steps,
             "algorithm_selections": [],
         }
-        t0 = time.perf_counter()
-        graph = build_plan_graph(chapter)
-        elapsed_ms = (time.perf_counter() - t0) * 1000
+        build_plan_graph(chapter)  # 预热：冷启动不进测量（口径同 60 节点链式图）
+        gc.collect()
+        samples = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            graph = build_plan_graph(chapter)
+            samples.append((time.perf_counter() - t0) * 1000)
+        elapsed_ms = statistics.median(samples)
         assert elapsed_ms < 400.0, f"60 节点级联传播过慢: {elapsed_ms:.3f}ms"
         # 全链被头节点的不可用阻塞，且 blocked_by 指向直接前驱
         assert graph.node("cc_001").status.value == "unavailable"
@@ -238,9 +257,14 @@ class TestPlanGraphPerf:
             "analysis_steps": steps,
             "algorithm_selections": [],
         }
-        t0 = time.perf_counter()
-        graph = build_plan_graph(chapter)
-        elapsed_ms = (time.perf_counter() - t0) * 1000
+        build_plan_graph(chapter)  # 预热：冷启动不进测量（口径同 60 节点链式图）
+        gc.collect()
+        samples = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            graph = build_plan_graph(chapter)
+            samples.append((time.perf_counter() - t0) * 1000)
+        elapsed_ms = statistics.median(samples)
         assert elapsed_ms < 400.0, f"60 节点宽扇入评估过慢: {elapsed_ms:.3f}ms"
         sink = graph.node("sink")
         assert sink.status.value == "unavailable"

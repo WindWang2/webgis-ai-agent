@@ -552,7 +552,12 @@
     "restoreResumed": "恢复核验通过：检查点与当前世界状态一致，可按计划续作",
     "restoreRequiresReplan": "需重新规划：世界状态相对检查点已漂移（详见再验证）",
     "restoreAbsent": "来源会话没有续作检查点",
-    "restoreBlocked": "恢复不可用：{reason}"
+    "restoreBlocked": "恢复不可用：{reason}",
+    "fork": "从此检查点分叉",
+    "forking": "分叉中…",
+    "forkAria": "从该检查点定位的 turn 分叉出新会话",
+    "forkedResult": "已分叉出新会话 {session}（检查点继承：{restore}）",
+    "forkIdempotent": "既有分叉，未重复创建"
   },
   "piObservability": {
     "title": "Pi 运行时 · cache {cache} · 切换 {switches}",
@@ -573,7 +578,9 @@
     "refresh": "刷新",
     "refreshing": "刷新中…",
     "refreshAria": "刷新 Pi 运行时可观测",
-    "detailAria": "Pi 运行时可观测明细"
+    "detailAria": "Pi 运行时可观测明细",
+    "providerSwitchAttribution": "切换归属率 {percent}%（已归属 {attributed} · 无法归属 {unattributed}）",
+    "providerSwitchAttributionUnknown": "切换归属率 unknown（无事件样本）"
   },
   "sources": {
     "label": "会话资料选择",

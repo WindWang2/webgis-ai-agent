@@ -20,6 +20,8 @@ export interface BudgetWire {
   project_id: string;
   workflow_id: string | null;
   threshold_micro_usd: number;
+  /** 统一预算口径（ADR-0341 WP2）：workflow_runs（默认）/chat_sessions/all。 */
+  usage_scope: string;
   pause_scheduling: boolean;
   enabled: boolean;
   created_by?: string | null;
@@ -99,6 +101,7 @@ export async function createWorkflowBudget(
     threshold_micro_usd: number;
     workflow_id?: string | null;
     pause_scheduling?: boolean;
+    usage_scope?: string;
   },
   options: { signal?: AbortSignal } = {},
 ): Promise<BudgetMutationResponse> {
@@ -128,6 +131,7 @@ export async function updateWorkflowBudget(
     threshold_micro_usd?: number;
     pause_scheduling?: boolean;
     enabled?: boolean;
+    usage_scope?: string;
   },
   options: { signal?: AbortSignal } = {},
 ): Promise<BudgetMutationResponse> {
