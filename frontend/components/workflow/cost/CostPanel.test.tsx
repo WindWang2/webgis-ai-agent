@@ -102,11 +102,13 @@ describe('CostPanel', () => {
     await user.click(screen.getByTestId('wf-cost-pause-optin'));
     await user.click(screen.getByTestId('wf-cost-budget-create'));
     await waitFor(() => {
+      // ADR-0341 WP2：payload additive usage_scope（缺省 workflow_runs = v5 基数）。
       expect(apiMock.createWorkflowBudget).toHaveBeenCalledWith('p1', {
         scope: 'workflow',
         threshold_micro_usd: 10_000_000,
         workflow_id: 'wf-a',
         pause_scheduling: true,
+        usage_scope: 'workflow_runs',
       });
     });
     expect(screen.getByTestId('wf-cost-note')).toHaveTextContent('预算已创建');
@@ -148,6 +150,47 @@ describe('CostPanel', () => {
     await user.click(screen.getByTestId('wf-cost-load'));
     await waitFor(() => {
       expect(screen.getByTestId('wf-cost-note')).toHaveTextContent('成本面加载失败');
+    });
+  });
+
+  it('口径切换：chat_sessions → 项目级预算 payload（scope=project，无 workflow_id）', async () => {
+    const user = userEvent.setup();
+    apiMock.getWorkflowCosts.mockResolvedValue(COSTS);
+    apiMock.createWorkflowBudget.mockResolvedValue({ success: true, budget: COSTS.budgets[0] });
+    render(<CostPanel projectId="p1" workflowId="wf-a" />);
+    await user.click(screen.getByTestId('wf-cost-load'));
+    await user.selectOptions(screen.getByTestId('wf-cost-usage-scope'), 'chat_sessions');
+    await user.type(screen.getByLabelText('预算阈值（micro-USD）'), '16000000');
+    await user.click(screen.getByTestId('wf-cost-budget-create'));
+    await waitFor(() => {
+      expect(apiMock.createWorkflowBudget).toHaveBeenCalledWith('p1', {
+        scope: 'project',
+        threshold_micro_usd: 16_000_000,
+        workflow_id: null,
+        pause_scheduling: false,
+        usage_scope: 'chat_sessions',
+      });
+    });
+  });
+
+  it('口径切换回 workflow_runs：恢复 workflow 作用域 payload', async () => {
+    const user = userEvent.setup();
+    apiMock.getWorkflowCosts.mockResolvedValue(COSTS);
+    apiMock.createWorkflowBudget.mockResolvedValue({ success: true, budget: COSTS.budgets[0] });
+    render(<CostPanel projectId="p1" workflowId="wf-a" />);
+    await user.click(screen.getByTestId('wf-cost-load'));
+    await user.selectOptions(screen.getByTestId('wf-cost-usage-scope'), 'chat_sessions');
+    await user.selectOptions(screen.getByTestId('wf-cost-usage-scope'), 'workflow_runs');
+    await user.type(screen.getByLabelText('预算阈值（micro-USD）'), '10000000');
+    await user.click(screen.getByTestId('wf-cost-budget-create'));
+    await waitFor(() => {
+      expect(apiMock.createWorkflowBudget).toHaveBeenCalledWith('p1', {
+        scope: 'workflow',
+        threshold_micro_usd: 10_000_000,
+        workflow_id: 'wf-a',
+        pause_scheduling: false,
+        usage_scope: 'workflow_runs',
+      });
     });
   });
 });

@@ -17,6 +17,7 @@ import time
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.models.db_model import Base
 from app.services.jobs import (
@@ -39,9 +40,16 @@ pytestmark = pytest.mark.perf
 
 @pytest_asyncio.fixture
 async def session_factory(tmp_path):
+    # NullPool（app/core/async_runner.py #1437 跨 loop 纪律）：QueuePool 把
+    # 连接与其 aiosqlite worker 线程滞留到 dispose——pytest-asyncio 关闭
+    # function 级 loop 后线程再 call_soon_threadsafe 即报
+    # "RuntimeError: Event loop is closed"（perf lane 每文件累积 200+ 线程，
+    # 泄漏警告被归因到当刻在跑的无关测试）。NullPool 下连接随会话关闭
+    # 即时回收，跨 loop 不复用。
     engine = create_async_engine(
         f"sqlite+aiosqlite:///{tmp_path / 'perf.db'}",
         connect_args={"check_same_thread": False},
+        poolclass=NullPool,
     )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
