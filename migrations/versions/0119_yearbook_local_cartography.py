@@ -1,7 +1,9 @@
 """0119: yearbook local cartography workbench — 年鉴发布版本指针 + 审计事件（ADR-0340）。
 
 Revision ID: 0119_yearbook_local_cartography
-Revises: 0118_atlas_v5_workflow_v5
+Revises: 0119_workflow_v6_governance
+Re-parented 2026-12-13: #2418 (this revision) landed after #2419, whose 0119_workflow_v6_governance
+also descends from 0118 -- keeping 0118 as the parent would leave two alembic heads.
 Create Date: 2026-12-12
 
 全部 additive 幂等 DDL（0110/0117/0118 同款 ``_table_exists`` 守卫，可在
@@ -24,7 +26,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "0119_yearbook_local_cartography"
-down_revision: Union[str, Sequence[str], None] = "0118_atlas_v5_workflow_v5"
+down_revision: Union[str, Sequence[str], None] = "0119_workflow_v6_governance"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

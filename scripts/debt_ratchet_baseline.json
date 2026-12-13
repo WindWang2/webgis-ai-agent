@@ -64,7 +64,7 @@
     "frontend/lib/map-kit/renderer-m4.test.ts": 9,
     "frontend/lib/map-kit/renderer-style.test.ts": 4,
     "frontend/lib/map-kit/renderer.mvt-culling.test.ts": 1,
-    "frontend/lib/map-kit/renderer.test.ts": 1,
+    "frontend/lib/map-kit/renderer.test.ts": 0,
     "frontend/lib/map-kit/runtime-layer-registry.test.ts": 3,
     "frontend/lib/map-kit/runtime-layer-registry.ts": 6,
     "frontend/lib/map-kit/types.ts": 1,
@@ -143,7 +143,7 @@
     "app/lib/cartography/thematic_spec.py": 1,
     "app/lib/gis/availability_rerank.py": 1,
     "app/lib/gis/capability_schema_parity.py": 2,
-    "app/lib/gis/runtime_manifest.py": 1,
+    "app/lib/gis/runtime_manifest.py": 0,
     "app/lib/harness/replay/drift.py": 1,
     "app/lib/harness/replay/recorder.py": 1,
     "app/lib/harness/replay/schema.py": 2,
@@ -184,7 +184,7 @@
     "app/services/data_delivery/contracts.py": 3,
     "app/services/data_delivery/writers.py": 2,
     "app/services/data_fabric/adapters/flatgeobuf_adapter.py": 1,
-    "app/services/data_fabric/adapters/geoparquet_adapter.py": 6,
+    "app/services/data_fabric/adapters/geoparquet_adapter.py": 0,
     "app/services/data_fabric/adapters/ogc_api_adapter.py": 2,
     "app/services/data_fabric/adapters/postgis_adapter.py": 5,
     "app/services/data_fabric/adapters/s3_storage_seam.py": 1,
@@ -467,7 +467,7 @@
     "app/api/routes/workflow_compiler.py": 3,
     "app/api/routes/workflow_resume.py": 1,
     "app/api/routes/workflow_runtime.py": 18,
-    "app/api/routes/workflow_templates.py": 4,
+    "app/api/routes/workflow_templates.py": 0,
     "app/api/routes/ws.py": 1,
     "app/api/routes/ws_collab.py": 1,
     "app/api/v2.py": 1,
@@ -483,7 +483,7 @@
     "app/core/network.py": 4,
     "app/core/network_dependency.py": 1,
     "app/core/rate_limiter.py": 3,
-    "app/core/scopes.py": 13,
+    "app/core/scopes.py": 0,
     "app/core/tenancy.py": 4,
     "app/evaluation/fixtures.py": 1,
     "app/evaluation/goal_satisfaction_corpus.py": 3,
@@ -1158,6 +1158,6 @@
     "scripts/situation_inspect.py": 1,
     "scripts/symbology_audit.py": 1
   },
-  "unannotated_defs_pct": 7.25,
-  "dict_str_any": 9484
+  "unannotated_defs_pct": 7.2,
+  "dict_str_any": 9530
 }

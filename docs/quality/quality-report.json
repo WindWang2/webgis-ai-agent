@@ -21,10 +21,10 @@
    "counts": {
     "algorithms": 274,
     "artifact_types": 24,
-    "capabilities": 237,
+    "capabilities": 238,
     "findings": 43,
     "recipes": 166,
-    "tools": 686
+    "tools": 688
    },
    "findings_by_code": {
     "ALGO_HEAVY_NO_VARIANTS": 4,
@@ -35,7 +35,7 @@
    "fingerprint": "ffce17341cd416976b2b0b9dd61ec314f983605871ebe093e9a52cc81d6b064e",
    "gate": {
     "pass": true,
-    "total": 686
+    "total": 688
    }
   },
   "scenario_corpus": {

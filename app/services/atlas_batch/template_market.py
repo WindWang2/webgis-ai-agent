@@ -174,6 +174,16 @@ def create_template_version(
     db.add(row)
     db.commit()
     db.refresh(row)
+    # ADR-0341 WP1（仅订阅跟踪挂点）：族内新版本**已发布态**才发 tracking=
+    # latest 订阅方 typed 通知（review P2-7：draft/deprecated 继承版本不发；
+    # 发布面由 publish_template 挂点覆盖——last_seen_version 只在真实可得
+    # 版本上推进）。旁路面，失败不阻断建版主路径。
+    if (row.status or "draft") == "published":
+        from app.services.workflow_runtime.template_subscriptions import fire_version_available
+
+        fire_version_available(
+            db, domain="atlas", source_template_id=row.id,
+            source_lineage_id=lineage_id, new_version=int(row.version or 1))
     return row
 
 
@@ -320,6 +330,14 @@ def publish_template(
         row.published_at = _utcnow()
     db.commit()
     db.refresh(row)
+    # ADR-0341 WP1（仅订阅跟踪挂点）：上游发布 → tracking=latest 订阅方
+    # typed 通知（旁路面，失败不阻断发布主路径）。
+    from app.services.workflow_runtime.template_subscriptions import fire_version_available
+
+    fire_version_available(
+        db, domain="atlas", source_template_id=row.id,
+        source_lineage_id=row.lineage_id or row.id,
+        new_version=int(row.version or 1))
     return row
 
 
@@ -486,6 +504,17 @@ def subscribe_template(
         copy_row.lineage_id = copy_row.id
         db.commit()
         db.refresh(copy_row)
+    # ADR-0341 WP1（仅订阅跟踪挂点）：跟踪登记（默认 tracking=pinned =
+    # 手动固定版本；opt-in 开关走订阅清单端点；旁路面）。
+    from app.services.workflow_runtime.template_subscriptions import register_subscription
+
+    register_subscription(
+        db, domain="atlas", source_template_id=source.id,
+        source_lineage_id=source.lineage_id or source.id,
+        subscriber_project_id=target_project_id,
+        subscriber_template_id=copy_row.id,
+        source_version=int(source.version or 1),
+        tracking="pinned", auto_upgrade=False, user_id=user_id)
     return copy_row
 
 

@@ -244,6 +244,8 @@ _MODULE_DEFAULTS: Dict[str, str] = {
     # 视图历史（GOAL-20261128-04 WP2/WP3）：锚定/范围只读；restore 恢复
     # 地图状态名字覆盖
     "app.tools.view_history_tools": "inspection",
+    # 会话隔离 Python 代码与数据处理执行面（execute_python / python_workspace）
+    "app.tools.python_tools": "analysis",
 }
 
 # 工具名覆盖（模块默认之外的精确归类）

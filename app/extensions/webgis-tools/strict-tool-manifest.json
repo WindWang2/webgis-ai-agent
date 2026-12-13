@@ -384,6 +384,11 @@
     "strict_clean": true,
     "strict_upload": true
   },
+  "execute_python": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
   "execute_supply_plan": {
     "bucket": "clean",
     "strict_clean": true,
@@ -1335,6 +1340,11 @@
     "strict_upload": false
   },
   "publication_validate": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
+  "python_workspace": {
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true

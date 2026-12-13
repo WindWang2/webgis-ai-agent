@@ -30,6 +30,9 @@ export function CostPanel({
   const [busy, setBusy] = useState(false);
   const [threshold, setThreshold] = useState('');
   const [pause, setPause] = useState(false);
+  const [usageScope, setUsageScope] = useState<'workflow_runs' | 'chat_sessions' | 'all'>('workflow_runs');
+  // ADR-0341 WP2：口径切换——chat_sessions/all 仅项目级预算承载。
+  const projectBasis = usageScope !== 'workflow_runs';
   const [note, setNote] = useState('');
 
   const load = async () => {
@@ -51,11 +54,15 @@ export function CostPanel({
     setBusy(true);
     setNote('');
     try {
+      // ADR-0341 WP2：口径切换 —— chat_sessions/all 仅项目级预算承载
+      // （聊天用量无 workflow 归属面）；workflow_runs 保持 workflow 作用域。
+      const projectBasis = usageScope !== 'workflow_runs';
       await createWorkflowBudget(projectId, {
-        scope: 'workflow',
+        scope: projectBasis ? 'project' : 'workflow',
         threshold_micro_usd: micro,
-        workflow_id: workflowId,
-        pause_scheduling: pause,
+        workflow_id: projectBasis ? null : workflowId,
+        pause_scheduling: projectBasis ? false : pause,
+        usage_scope: usageScope,
       });
       setThreshold('');
       await load();
@@ -189,12 +196,27 @@ export function CostPanel({
         <label className="flex items-center gap-1 text-xs">
           <input
             type="checkbox"
-            checked={pause}
+            checked={projectBasis ? false : pause}
+            disabled={projectBasis}
             onChange={(e) => setPause(e.target.checked)}
             data-testid="wf-cost-pause-optin"
+            aria-disabled={projectBasis}
           />
-          <span className="opacity-70">{t('costs.pauseOptin')}</span>
+          <span className="opacity-70">
+            {projectBasis ? t('costs.pauseNABasis') : t('costs.pauseOptin')}
+          </span>
         </label>
+        <select
+          aria-label={t('costs.usageScopeAria')}
+          data-testid="wf-cost-usage-scope"
+          value={usageScope}
+          onChange={(e) => setUsageScope(e.target.value as 'workflow_runs' | 'chat_sessions' | 'all')}
+          className="rounded-sm border border-[var(--theme-border)] bg-[var(--theme-surface-raised)] px-1 py-0.5 text-xs"
+        >
+          <option value="workflow_runs">{t('costs.usageScope_workflow_runs')}</option>
+          <option value="chat_sessions">{t('costs.usageScope_chat_sessions')}</option>
+          <option value="all">{t('costs.usageScope_all')}</option>
+        </select>
         <button
           type="button"
           data-testid="wf-cost-budget-create"

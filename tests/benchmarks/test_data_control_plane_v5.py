@@ -748,8 +748,15 @@ def test_worker_loss_stale_job_typed_failure(tmp_path, monkeypatch):
 
         async def _sweep() -> int:
             from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+            from sqlalchemy.pool import NullPool
 
-            eng = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'v5-jobs.db'}")
+            # NullPool：asyncio.run 的临时 loop + aiosqlite worker 线程跨
+            # loop 不复用（app/core/async_runner.py #1437 纪律，防
+            # "Event loop is closed" 线程泄漏）。
+            eng = create_async_engine(
+                f"sqlite+aiosqlite:///{tmp_path / 'v5-jobs.db'}",
+                poolclass=NullPool,
+            )
             SF = async_sessionmaker(bind=eng, expire_on_commit=False)
             try:
                 async with SF() as s:

@@ -172,6 +172,47 @@ def _raise_template_error(exc: TemplateError) -> None:
     raise HTTPException(status_code=422, detail={"code": exc.code, "reason": exc.detail}) from exc
 
 
+def _ensure_template_publish_role(
+    db: Session,
+    *,
+    project_id: str,
+    user_id: Optional[str],
+    org_id: Optional[int],
+    action: str,
+) -> None:
+    """发布域动作的角色闸（ADR-0341 WP3）：owner 恒超集；非 owner 需要
+    publisher 授权（typed 403 ``approval_role_required``）。
+
+    超集 = **v5 写权限面不变**（``get_project_for_write``：owner ∨ 同
+    org editor/admin）；v5 只读成员中「有授权行」者进入角色判定（缺
+    角色 → typed 403）；仍无关者 404（不泄漏，与姊妹路由同纪律）。"""
+    from app.services.workflow_runtime.approval_rbac import (
+        ApprovalRbacError,
+        ensure_approval_role,
+        granted_roles,
+    )
+
+    project = ProjectService.get_project_with_auth(db, project_id, user_id, org_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if ProjectService.get_project_for_write(db, project_id, user_id, org_id):
+        return
+    # v5 只读成员：有授权行 → 角色判定；无授权 → 404（不泄漏）。
+    if not granted_roles(db, project_id, user_id):
+        raise HTTPException(status_code=404, detail="Project not found")
+    try:
+        ensure_approval_role(db, project_id=project_id, user_id=user_id,
+                             action=action, is_owner=False)
+    except ApprovalRbacError as exc:
+        if exc.code == "approval_role_required":
+            raise HTTPException(
+                status_code=403,
+                detail={"code": exc.code, "reason": exc.detail}) from exc
+        raise HTTPException(
+            status_code=422,
+            detail={"code": exc.code, "reason": exc.detail}) from exc
+
+
 # ── 模板库 ──────────────────────────────────────────────────────────────
 
 
@@ -282,6 +323,9 @@ def publish_workflow_template(
     )
 
     user_id, org_id = actor_ids(user)
+    _ensure_template_publish_role(db, project_id=project_id, user_id=user_id,
+                                  org_id=org_id if isinstance(org_id, int) else None,
+                                  action="publish")
     try:
         row = publish_template(
             db, project_id, template_id,
@@ -308,6 +352,9 @@ def deprecate_workflow_template(
     )
 
     user_id, org_id = actor_ids(user)
+    _ensure_template_publish_role(db, project_id=project_id, user_id=user_id,
+                                  org_id=org_id if isinstance(org_id, int) else None,
+                                  action="deprecate")
     try:
         row = deprecate_template(
             db, project_id, template_id, user_id=user_id, org_id=org_id)
@@ -418,3 +465,234 @@ def save_workflow_revision_conditional(
     if updated is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
     return updated
+
+
+# ── v6（ADR-0341）：订阅跟踪 + 审批角色授权 ─────────────────────────────
+
+
+class SubscriptionUpdateRequest(BaseModel):
+    """跟踪开关（tracking / auto_upgrade；auto_upgrade=on 隐含 latest）。"""
+
+    tracking: Optional[str] = Field(default=None, max_length=16)
+    auto_upgrade: Optional[bool] = None
+
+
+class SubscriptionView(BaseModel):
+    id: str
+    domain: str
+    source_template_id: str
+    source_lineage_id: str
+    subscriber_project_id: str
+    subscriber_template_id: str
+    tracking: str
+    auto_upgrade: bool
+    last_seen_version: int
+    upstream_version: Optional[int] = None
+    version_available: bool = False
+    created_by: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class SubscriptionListResponse(BaseModel):
+    success: bool = True
+    project_id: str
+    subscriptions: List[SubscriptionView] = Field(default_factory=list)
+
+
+class SubscriptionUpgradeResponse(BaseModel):
+    success: bool = True
+    domain: str = "workflow"
+    status: str
+    version: Optional[int] = None
+    copy_id: Optional[str] = None
+
+
+class ApprovalRoleGrantView(BaseModel):
+    id: Optional[str] = None
+    project_id: str
+    user_id: str
+    roles: List[str] = Field(default_factory=list)
+    granted_by: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class ApprovalRoleListResponse(BaseModel):
+    success: bool = True
+    project_id: str
+    grants: List[ApprovalRoleGrantView] = Field(default_factory=list)
+
+
+class ApprovalRoleSetRequest(BaseModel):
+    """授予/覆写/收回（roles=[] = 收回；词表 submitter/reviewer/publisher）。"""
+
+    user_id: str = Field(min_length=1, max_length=255)
+    roles: List[str] = Field(default_factory=list, max_length=8)
+
+
+class ApprovalRoleSetResponse(BaseModel):
+    success: bool = True
+    project_id: str
+    grant: ApprovalRoleGrantView
+
+
+def _raise_subscription_error(exc: Exception) -> None:
+    from app.services.workflow_runtime.template_subscriptions import SubscriptionError
+
+    if isinstance(exc, SubscriptionError):
+        status = 404 if exc.code in (
+            "PROJECT_NOT_WRITABLE", "SUBSCRIPTION_NOT_FOUND") else 422
+        raise HTTPException(
+            status_code=status, detail={"code": exc.code, "reason": exc.detail}) from exc
+    if isinstance(exc, TemplateError):
+        if exc.code in ("PROJECT_NOT_WRITABLE", "TEMPLATE_NOT_FOUND",
+                        "SUBSCRIPTION_NOT_FOUND"):
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=422, detail={"code": exc.code, "reason": exc.detail}) from exc
+    raise exc
+
+
+@router.get("/template-subscriptions", response_model=SubscriptionListResponse)
+def list_template_subscriptions(
+    project_id: str,
+    domain: Optional[str] = None,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """订阅清单（ADR-0341 WP1；含上游版本快照与可用新版判定）。"""
+    from app.services.workflow_runtime.template_subscriptions import (
+        list_subscriptions,
+        subscription_view,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        rows = list_subscriptions(
+            db, project_id=project_id, domain=domain,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except Exception as exc:
+        _raise_subscription_error(exc)
+    return SubscriptionListResponse(
+        project_id=project_id,
+        subscriptions=[SubscriptionView(**subscription_view(db, r)) for r in rows],
+    )
+
+
+@router.put("/template-subscriptions/{subscription_id}", response_model=SubscriptionView)
+def update_template_subscription(
+    project_id: str,
+    subscription_id: str,
+    body: SubscriptionUpdateRequest,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """跟踪开关（ADR-0341 WP1）：tracking latest/pinned + opt-in 自动升级。"""
+    from app.services.workflow_runtime.template_subscriptions import (
+        subscription_view,
+        update_subscription,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = update_subscription(
+            db, subscription_id, tracking=body.tracking,
+            auto_upgrade=body.auto_upgrade,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except Exception as exc:
+        _raise_subscription_error(exc)
+    return SubscriptionView(**subscription_view(db, row))
+
+
+@router.post("/template-subscriptions/{subscription_id}/upgrade",
+             response_model=SubscriptionUpgradeResponse)
+def upgrade_template_subscription(
+    project_id: str,
+    subscription_id: str,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """手动升级（ADR-0341 WP1）：不兼容 typed 422
+    ``template_upgrade_incompatible``（字段级原因）。"""
+    from app.services.workflow_runtime.template_subscriptions import (
+        TemplateError as SubscriptionTemplateError,
+        upgrade_subscription,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        result = upgrade_subscription(
+            db, subscription_id,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except Exception as exc:
+        # 兼容性 typed 拒绝先于订阅错误映射（422 细节原因）。
+        if isinstance(exc, SubscriptionTemplateError) \
+                and exc.code == "TEMPLATE_UPGRADE_INCOMPATIBLE":
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "template_upgrade_incompatible",
+                        "reason": exc.detail}) from exc
+        _raise_subscription_error(exc)
+    return SubscriptionUpgradeResponse(domain="workflow", **result)
+
+
+@router.get("/approval-roles", response_model=ApprovalRoleListResponse)
+def list_approval_roles(
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """审批角色授权清单（ADR-0341 WP3；项目读权限即可见——角色是审批
+    面板的可见性依据）。"""
+    from app.services.workflow_runtime.approval_rbac import (
+        ApprovalRbacError,
+        grant_view,
+        list_grants,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        rows = list_grants(
+            db, project_id=project_id,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except ApprovalRbacError as exc:
+        raise HTTPException(
+            status_code=404, detail={"code": exc.code, "reason": exc.detail}) from exc
+    return ApprovalRoleListResponse(
+        project_id=project_id,
+        grants=[ApprovalRoleGrantView(**grant_view(r)) for r in rows],
+    )
+
+
+@router.put("/approval-roles", response_model=ApprovalRoleSetResponse)
+def set_approval_roles(
+    project_id: str,
+    body: ApprovalRoleSetRequest,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """授予/覆写/收回审批角色（ADR-0341 WP3；写守卫 = 项目写权限）。"""
+    from app.services.workflow_runtime.approval_rbac import (
+        ApprovalRbacError,
+        grant_view,
+        set_grant,
+    )
+
+    user_id, org_id = actor_ids(user)
+    try:
+        row = set_grant(
+            db, project_id=project_id, target_user_id=body.user_id,
+            roles=body.roles, granted_by=user_id,
+            user_id=user_id, org_id=org_id if isinstance(org_id, int) else None)
+    except ApprovalRbacError as exc:
+        status = 404 if exc.code == "PROJECT_NOT_WRITABLE" else 422
+        raise HTTPException(
+            status_code=status, detail={"code": exc.code, "reason": exc.detail}) from exc
+    if row is None:  # 收回（幂等）
+        return ApprovalRoleSetResponse(
+            project_id=project_id,
+            grant=ApprovalRoleGrantView(
+                project_id=project_id, user_id=body.user_id, roles=[]))
+    return ApprovalRoleSetResponse(
+        project_id=project_id, grant=ApprovalRoleGrantView(**grant_view(row)))

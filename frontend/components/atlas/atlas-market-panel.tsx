@@ -11,6 +11,12 @@ import {
   subscribeAtlasTemplate,
   type AtlasTemplateV5Wire,
 } from '@/lib/api/atlas-jobs';
+import {
+  listTemplateSubscriptions,
+  updateTemplateSubscription,
+  upgradeTemplateSubscription,
+  type TemplateSubscriptionWire,
+} from '@/lib/workflow/governance';
 import { describeApiError } from '@/lib/api/transport';
 import { getSessionIdentity } from '@/lib/store/session-identity';
 
@@ -41,6 +47,7 @@ export function AtlasMarketPanel() {
   const [visibility, setVisibility] = useState<string>('org');
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
+  const [subscriptions, setSubscriptions] = useState<TemplateSubscriptionWire[]>([]);
 
   const loadMarket = async () => {
     const pid = projectId.trim();
@@ -130,6 +137,74 @@ export function AtlasMarketPanel() {
         ...(version ? { version } : {}),
       });
       setNote(t('market.subscribedNote'));
+    } catch (err) {
+      setNote(describeApiError(err, t('market.errors.fallback')));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  // ── ADR-0341 WP1/WP6：订阅跟踪（latest/pinned × opt-in 自动升级）──
+  const loadSubscriptions = async () => {
+    const pid = projectId.trim();
+    if (!pid) return;
+    setBusy('subs');
+    setNote('');
+    try {
+      const resp = await listTemplateSubscriptions(pid, { domain: 'atlas' });
+      setSubscriptions(resp.subscriptions);
+      if (resp.subscriptions.length === 0) setNote(t('market.trackingEmpty'));
+    } catch (err) {
+      setNote(describeApiError(err, t('market.errors.fallback')));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const toggleTracking = async (sub: TemplateSubscriptionWire) => {
+    if (busy) return;
+    setBusy(`tracking-${sub.id}`);
+    setNote('');
+    try {
+      const next = sub.tracking === 'latest' ? 'pinned' : 'latest';
+      const updated = await updateTemplateSubscription(projectId.trim(), sub.id, {
+        tracking: next,
+        ...(next === 'latest' ? { auto_upgrade: sub.auto_upgrade } : {}),
+      });
+      setSubscriptions((prev) => prev.map((r) => (r.id === sub.id ? { ...r, ...updated } : r)));
+      setNote(next === 'latest' ? t('market.trackingLatestNote') : t('market.trackingPinnedNote'));
+    } catch (err) {
+      setNote(describeApiError(err, t('market.errors.fallback')));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const toggleAutoUpgrade = async (sub: TemplateSubscriptionWire) => {
+    if (busy) return;
+    setBusy(`auto-${sub.id}`);
+    setNote('');
+    try {
+      const updated = await updateTemplateSubscription(projectId.trim(), sub.id, {
+        auto_upgrade: !sub.auto_upgrade,
+      });
+      setSubscriptions((prev) => prev.map((r) => (r.id === sub.id ? { ...r, ...updated } : r)));
+    } catch (err) {
+      setNote(describeApiError(err, t('market.errors.fallback')));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const upgrade = async (sub: TemplateSubscriptionWire) => {
+    if (busy) return;
+    setBusy(`upgrade-${sub.id}`);
+    setNote('');
+    try {
+      const result = await upgradeTemplateSubscription(projectId.trim(), sub.id);
+      await loadSubscriptions();
+      // 先重载后播报（loadSubscriptions 会清 note）。
+      setNote(t('market.upgradedNote', { version: result.version ?? '' }));
     } catch (err) {
       setNote(describeApiError(err, t('market.errors.fallback')));
     } finally {
@@ -268,6 +343,69 @@ export function AtlasMarketPanel() {
           })}
         </ul>
       )}
+
+      {/* ADR-0341 WP1/WP6：跟踪 / 固定 开关 + 可用新版本提示 + 升级 */}
+      <div className="space-y-1 border-t border-edge-subtle pt-1.5">
+        <div className="flex items-center gap-1.5">
+          <p className="text-micro font-semibold text-ink">{t('market.trackingTitle')}</p>
+          <button
+            type="button"
+            data-testid="atlas-market-subs-load"
+            disabled={Boolean(busy) || !projectId.trim()}
+            onClick={() => void loadSubscriptions()}
+            className="rounded-pill border border-edge-subtle px-1.5 py-0.5 text-micro text-ink-muted hover:bg-surface-raised disabled:opacity-40"
+          >
+            {t('market.load')}
+          </button>
+        </div>
+        {subscriptions.length > 0 && (
+          <ul aria-label={t('market.trackingListAria')} className="space-y-1" data-testid="atlas-market-subs">
+            {subscriptions.map((sub) => (
+              <li key={sub.id} className="flex flex-wrap items-center gap-1.5 rounded-sm bg-surface-overlay px-2 py-1 text-micro text-ink-secondary">
+                <span className="font-mono" data-testid={`atlas-market-sub-state-${sub.id}`}>
+                  {sub.tracking === 'latest' ? t('market.trackingLatest') : t('market.trackingPinned')}
+                  {sub.auto_upgrade ? ` · ${t('market.trackingAuto')}` : ''}
+                </span>
+                {sub.version_available && (
+                  <span className="rounded-pill bg-[var(--theme-accent)] px-1.5 py-0.5 font-medium text-[var(--theme-bg)]"
+                    data-testid={`atlas-market-sub-available-${sub.id}`}>
+                    {t('market.newVersionBadge', { version: sub.upstream_version ?? '' })}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  data-testid={`atlas-market-sub-toggle-${sub.id}`}
+                  disabled={Boolean(busy)}
+                  onClick={() => void toggleTracking(sub)}
+                  className="rounded-pill border border-edge-subtle px-1.5 py-0.5 text-micro text-ink hover:bg-surface-raised disabled:opacity-40"
+                >
+                  {sub.tracking === 'latest' ? t('market.trackingToPinned') : t('market.trackingToLatest')}
+                </button>
+                <button
+                  type="button"
+                  data-testid={`atlas-market-sub-auto-${sub.id}`}
+                  disabled={Boolean(busy)}
+                  onClick={() => void toggleAutoUpgrade(sub)}
+                  className="rounded-pill border border-edge-subtle px-1.5 py-0.5 text-micro text-ink-muted hover:bg-surface-raised disabled:opacity-40"
+                >
+                  {sub.auto_upgrade ? t('market.trackingAutoOff') : t('market.trackingAutoOn')}
+                </button>
+                {sub.version_available && (
+                  <button
+                    type="button"
+                    data-testid={`atlas-market-sub-upgrade-${sub.id}`}
+                    disabled={Boolean(busy)}
+                    onClick={() => void upgrade(sub)}
+                    className="rounded-pill border border-edge-subtle px-1.5 py-0.5 text-micro text-ink hover:bg-surface-raised disabled:opacity-40"
+                  >
+                    {t('market.upgrade')}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <p id={statusId} aria-live="polite" data-testid="atlas-market-status"
         className="text-caption text-ink-muted">

@@ -230,6 +230,15 @@ class WorkflowRunMetricsResponse(BaseModel):
     cost_total_micro_usd: Optional[int] = None
     #: 窗口成本来源闭合（provider/estimated/mixed/unknown；无样本 → None）。
     cost_source: Optional[str] = None
+    # ── v6（ADR-0341 WP4）additive SLA 列 ──────────────────────────
+    #: SLA 达成率（窗口内终态 run 判据重放；无 SLA/无样本 → None）。
+    sla_compliance_rate: Optional[float] = None
+    #: 纳入达成率重放的终态 run 数（诚实披露分母）。
+    sla_evaluated_runs: int = 0
+    #: 目标域启用的 SLA 数。
+    sla_count: int = 0
+    #: 违约判据分布（max_duration_ms / min_success_rate / max_queue_minutes）。
+    sla_breach_reasons: Dict[str, int] = Field(default_factory=dict)
 
 
 __all__ = [

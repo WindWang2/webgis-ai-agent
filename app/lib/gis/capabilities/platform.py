@@ -241,4 +241,15 @@ CAPABILITIES: List[CapabilityDescriptor] = [
         "webgis_comparison_inspect/open/configure/close 四工具声明：有身份窗格绑定、"
         "候选/历史只读审阅、五维相机/时相联动、选择归属、CAS 场景同步与命名现场恢复。",
     ),
+    CapabilityDescriptor(
+        id="python_code_execution", name="会话隔离 Python 代码执行与工作区",
+        category="platform", domain="platform",
+        description=(
+            "execute_python / python_workspace 两工具声明：会话隔离沙箱中的 Python "
+            "脚本执行、数据处理与统计分析、图表/文件导出及工作区文件管理。"
+        ),
+        status="planned",
+        deterministic=False,
+        version="1.0",
+    ),
 ]
