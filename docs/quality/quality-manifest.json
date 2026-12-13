@@ -10726,7 +10726,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "bca89bafa515855db3cb4acbbe72fe26c49ced3ad72e8045513aa416a50fd167",
+ "fingerprint": "ffce17341cd416976b2b0b9dd61ec314f983605871ebe093e9a52cc81d6b064e",
  "gate": {
   "fields": {
    "capabilities": {
@@ -14708,6 +14708,7 @@
     "边界"
    ],
    "tests": [
+    "tests/test_skills_tool_names_registered.py",
     "tests/unit/test_analysis_cartography_converter.py",
     "tests/unit/test_local_geodata_tools.py"
    ],
