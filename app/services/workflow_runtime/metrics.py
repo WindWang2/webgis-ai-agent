@@ -23,6 +23,7 @@ from app.schemas.workflow_schedule_schema import (
     MetricSeriesPoint,
     WorkflowRunMetricsResponse,
 )
+from app.services.workflow_runtime import sla
 from app.services.workflow_runtime.run_costs import (
     materialize_run_costs,
     run_cost_block,
@@ -120,6 +121,9 @@ def workflow_run_metrics(
     )
     # v5（WP5）：读路径物化（幂等）后成本列可见。
     materialize_run_costs(db, rows)
+    # ADR-0341 WP4：终态 run 的 SLA 旁路评估（幂等位 + 状态机事件）。
+    for _run in rows:
+        sla.evaluate_slas_safely(db, _run)
     run_count = len(rows)
 
     completed = sum(1 for r in rows if r.status == "completed")
@@ -291,6 +295,9 @@ def workflow_run_metrics_series(
     run_count, success_rate, p50, p95, reuse_hit_rate = _aggregate_rows(rows)
     # v5（WP5）：读路径物化（幂等）后成本列/成本序列可见。
     materialize_run_costs(db, rows)
+    # ADR-0341 WP4：终态 run 的 SLA 旁路评估（幂等位 + 状态机事件）。
+    for _run in rows:
+        sla.evaluate_slas_safely(db, _run)
     grouped = _bucket_window(rows, since=since, now=now, bucket=bucket)
     # 与无 bucket 路径同口径：窗口级失败原因分布照常返回（review P2）。
     counter: Counter[str] = Counter()

@@ -118,6 +118,58 @@
     "budgetCreated": "Budget created",
     "errors": {
       "fallback": "Failed to load costs, please retry"
+    },
+    "usageScopeAria": "Budget basis",
+    "usageScope_workflow_runs": "Run costs only",
+    "usageScope_chat_sessions": "Chat sessions only",
+    "usageScope_all": "Runs + sessions",
+    "pauseNABasis": "Chat basis can't pause scheduling"
+  },
+  "sla": {
+    "title": "Run SLA",
+    "load": "Load SLA",
+    "create": "Create SLA",
+    "delete": "Delete",
+    "created": "SLA created (terminal runs evaluated on read path)",
+    "complianceAria": "SLA compliance {rate}%",
+    "noSamples": "No SLA or no terminal runs — compliance —",
+    "evaluatedLine": "window terminal runs × {runs}",
+    "listAria": "SLA declarations",
+    "stateBreached": "breached",
+    "stateOk": "ok",
+    "stateUnevaluated": "unevaluated",
+    "durationLine": "max duration {ms}ms",
+    "rateLine": "success ≥ {rate}%",
+    "queueLine": "queue ≤ {minutes}min",
+    "durationPlaceholder": "Max duration (ms)",
+    "ratePlaceholder": "Rate (0-1]",
+    "queuePlaceholder": "Queue (min)",
+    "reason_max_duration_ms": "duration",
+    "reason_min_success_rate": "success rate",
+    "reason_max_queue_minutes": "queue time",
+    "errors": {
+      "fallback": "SLA panel request failed"
+    }
+  },
+  "notifications": {
+    "title": "Workflow notifications",
+    "load": "Load notifications",
+    "empty": "No notifications",
+    "listAria": "Project notifications",
+    "filterAria": "Filter by type",
+    "unreadOnly": "Unread only",
+    "markRead": "Mark read",
+    "filter_all": "All types",
+    "type_budget_threshold_exceeded": "Budget threshold",
+    "type_sla_breached": "SLA breached",
+    "type_sla_recovered": "SLA recovered",
+    "type_template_version_available": "Template new version",
+    "lineBudget": "cost {cost} ≥ threshold {threshold}",
+    "lineSlaBreached": "violations: {violations}",
+    "lineSlaRecovered": "back within SLO",
+    "lineVersion": "upstream version v{version} available",
+    "errors": {
+      "fallback": "Notification list request failed"
     }
   }
 }

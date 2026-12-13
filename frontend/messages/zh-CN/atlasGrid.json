@@ -243,7 +243,22 @@
     "subscribedNote": "已订阅为私有新版本（可本地应用）",
     "errors": {
       "fallback": "模板市场操作失败，请稍后重试"
-    }
+    },
+    "trackingTitle": "订阅跟踪",
+    "trackingEmpty": "无订阅（订阅市场模板后可开启跟踪）",
+    "trackingListAria": "订阅跟踪清单",
+    "trackingLatest": "跟踪最新版",
+    "trackingPinned": "固定版本",
+    "trackingAuto": "自动升级",
+    "newVersionBadge": "新版本 v{version} 可用",
+    "trackingToPinned": "改为固定版本",
+    "trackingToLatest": "跟踪最新版",
+    "trackingAutoOn": "开启自动升级",
+    "trackingAutoOff": "关闭自动升级",
+    "upgrade": "升级草稿",
+    "trackingLatestNote": "已开启跟踪最新版：上游发布新版本将收到通知",
+    "trackingPinnedNote": "已固定版本：上游发布不再通知",
+    "upgradedNote": "升级完成（草稿 v{version}）"
   },
   "approvals": {
     "title": "发布审批",

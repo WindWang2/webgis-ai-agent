@@ -848,6 +848,134 @@
     "title": "ApplyTrajectoryProductBody",
     "type": "object"
    },
+   "ApprovalRoleGrantView": {
+    "properties": {
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "granted_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Granted By"
+     },
+     "id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Id"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "roles": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Roles",
+      "type": "array"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "user_id": {
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "project_id",
+     "user_id"
+    ],
+    "title": "ApprovalRoleGrantView",
+    "type": "object"
+   },
+   "ApprovalRoleListResponse": {
+    "properties": {
+     "grants": {
+      "items": {
+       "$ref": "#/components/schemas/ApprovalRoleGrantView"
+      },
+      "title": "Grants",
+      "type": "array"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "ApprovalRoleListResponse",
+    "type": "object"
+   },
+   "ApprovalRoleSetRequest": {
+    "description": "授予/覆写/收回（roles=[] = 收回；词表 submitter/reviewer/publisher）。",
+    "properties": {
+     "roles": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Roles",
+      "type": "array"
+     },
+     "user_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id"
+    ],
+    "title": "ApprovalRoleSetRequest",
+    "type": "object"
+   },
+   "ApprovalRoleSetResponse": {
+    "properties": {
+     "grant": {
+      "$ref": "#/components/schemas/ApprovalRoleGrantView"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id",
+     "grant"
+    ],
+    "title": "ApprovalRoleSetResponse",
+    "type": "object"
+   },
    "ArtifactCloneResponse": {
     "description": "Clone-as-pointer：新行指向同一 content_location（零字节复制）。",
     "properties": {
@@ -1921,6 +2049,195 @@
      "status"
     ],
     "title": "AtlasSubmitResponse",
+    "type": "object"
+   },
+   "AtlasSubscriptionListResponse": {
+    "properties": {
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "subscriptions": {
+      "items": {
+       "$ref": "#/components/schemas/AtlasSubscriptionView"
+      },
+      "title": "Subscriptions",
+      "type": "array"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "AtlasSubscriptionListResponse",
+    "type": "object"
+   },
+   "AtlasSubscriptionUpdateRequest": {
+    "properties": {
+     "auto_upgrade": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Auto Upgrade"
+     },
+     "tracking": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tracking"
+     }
+    },
+    "title": "AtlasSubscriptionUpdateRequest",
+    "type": "object"
+   },
+   "AtlasSubscriptionUpgradeResponse": {
+    "properties": {
+     "copy_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Copy Id"
+     },
+     "domain": {
+      "default": "atlas",
+      "title": "Domain",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "AtlasSubscriptionUpgradeResponse",
+    "type": "object"
+   },
+   "AtlasSubscriptionView": {
+    "properties": {
+     "auto_upgrade": {
+      "title": "Auto Upgrade",
+      "type": "boolean"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created By"
+     },
+     "domain": {
+      "title": "Domain",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "last_seen_version": {
+      "title": "Last Seen Version",
+      "type": "integer"
+     },
+     "source_lineage_id": {
+      "title": "Source Lineage Id",
+      "type": "string"
+     },
+     "source_template_id": {
+      "title": "Source Template Id",
+      "type": "string"
+     },
+     "subscriber_project_id": {
+      "title": "Subscriber Project Id",
+      "type": "string"
+     },
+     "subscriber_template_id": {
+      "title": "Subscriber Template Id",
+      "type": "string"
+     },
+     "tracking": {
+      "title": "Tracking",
+      "type": "string"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "upstream_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Upstream Version"
+     },
+     "version_available": {
+      "default": false,
+      "title": "Version Available",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "domain",
+     "source_template_id",
+     "source_lineage_id",
+     "subscriber_project_id",
+     "subscriber_template_id",
+     "tracking",
+     "auto_upgrade",
+     "last_seen_version"
+    ],
+    "title": "AtlasSubscriptionView",
     "type": "object"
    },
    "AtlasTemplateApplyRequest": {
@@ -4370,7 +4687,7 @@
     "type": "object"
    },
    "BudgetCreateRequest": {
-    "description": "创建成本预算：作用域 + micro-USD 阈值 + opt-in 调度暂停位。",
+    "description": "创建成本预算：作用域 + micro-USD 阈值 + 口径维度 + opt-in 暂停位。",
     "properties": {
      "pause_scheduling": {
       "default": false,
@@ -4387,6 +4704,12 @@
       "minimum": 1.0,
       "title": "Threshold Micro Usd",
       "type": "integer"
+     },
+     "usage_scope": {
+      "default": "workflow_runs",
+      "maxLength": 16,
+      "title": "Usage Scope",
+      "type": "string"
      },
      "workflow_id": {
       "anyOf": [
@@ -4506,6 +4829,31 @@
        }
       ],
       "title": "Threshold Micro Usd"
+     },
+     "usage_breakdown": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Usage Breakdown"
+     },
+     "usage_scope": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Usage Scope"
      }
     },
     "required": [
@@ -4559,7 +4907,7 @@
     "type": "object"
    },
    "BudgetUpdateRequest": {
-    "description": "更新预算：阈值 / 暂停位 / 停用（缺省不改）。",
+    "description": "更新预算：阈值 / 暂停位 / 停用 / 口径（缺省不改）。",
     "properties": {
      "enabled": {
       "anyOf": [
@@ -4594,6 +4942,18 @@
        }
       ],
       "title": "Threshold Micro Usd"
+     },
+     "usage_scope": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Usage Scope"
      }
     },
     "title": "BudgetUpdateRequest",
@@ -4644,6 +5004,11 @@
      "updated_at": {
       "default": "",
       "title": "Updated At",
+      "type": "string"
+     },
+     "usage_scope": {
+      "default": "workflow_runs",
+      "title": "Usage Scope",
       "type": "string"
      },
      "workflow_id": {
@@ -25876,6 +26241,108 @@
     "title": "NodesCancelResponse",
     "type": "object"
    },
+   "NotificationListResponse": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/NotificationView"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "limit": {
+      "default": 20,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "NotificationListResponse",
+    "type": "object"
+   },
+   "NotificationReadResponse": {
+    "properties": {
+     "notification": {
+      "$ref": "#/components/schemas/NotificationView"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "notification"
+    ],
+    "title": "NotificationReadResponse",
+    "type": "object"
+   },
+   "NotificationView": {
+    "description": "单条通知（payload 引用式证据指针）。",
+    "properties": {
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "payload": {
+      "additionalProperties": true,
+      "title": "Payload",
+      "type": "object"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "read_at": {
+      "default": "",
+      "title": "Read At",
+      "type": "string"
+     },
+     "read_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Read By"
+     },
+     "type": {
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "project_id",
+     "type"
+    ],
+    "title": "NotificationView",
+    "type": "object"
+   },
    "ObjectScrubRequest": {
     "properties": {
      "etag_check": {
@@ -40283,6 +40750,345 @@
     "title": "SkillUploadResponse",
     "type": "object"
    },
+   "SlaComplianceResponse": {
+    "description": "SLA 达成率（窗口聚合；无 SLA/无样本 → rate=None 诚实降级）。",
+    "properties": {
+     "breach_reasons": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Breach Reasons",
+      "type": "object"
+     },
+     "compliant_runs": {
+      "title": "Compliant Runs",
+      "type": "integer"
+     },
+     "evaluated_runs": {
+      "title": "Evaluated Runs",
+      "type": "integer"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rate"
+     },
+     "sla_count": {
+      "title": "Sla Count",
+      "type": "integer"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "window_days": {
+      "title": "Window Days",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "project_id",
+     "window_days",
+     "sla_count",
+     "evaluated_runs",
+     "compliant_runs"
+    ],
+    "title": "SlaComplianceResponse",
+    "type": "object"
+   },
+   "SlaCreateRequest": {
+    "description": "创建 SLA：作用域 + 判据（至少一项；可空 = 不判）。",
+    "properties": {
+     "max_duration_ms": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Duration Ms"
+     },
+     "max_queue_minutes": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Queue Minutes"
+     },
+     "min_success_rate": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "maximum": 1.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Min Success Rate"
+     },
+     "scope": {
+      "maxLength": 16,
+      "minLength": 1,
+      "title": "Scope",
+      "type": "string"
+     },
+     "workflow_id": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow Id"
+     }
+    },
+    "required": [
+     "scope"
+    ],
+    "title": "SlaCreateRequest",
+    "type": "object"
+   },
+   "SlaListResponse": {
+    "properties": {
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "slas": {
+      "items": {
+       "$ref": "#/components/schemas/SlaView"
+      },
+      "title": "Slas",
+      "type": "array"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "SlaListResponse",
+    "type": "object"
+   },
+   "SlaMutationResponse": {
+    "properties": {
+     "sla": {
+      "$ref": "#/components/schemas/SlaView"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "sla"
+    ],
+    "title": "SlaMutationResponse",
+    "type": "object"
+   },
+   "SlaUpdateRequest": {
+    "description": "更新 SLA：判据 / 启停（缺省不改）。",
+    "properties": {
+     "enabled": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Enabled"
+     },
+     "max_duration_ms": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Duration Ms"
+     },
+     "max_queue_minutes": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Queue Minutes"
+     },
+     "min_success_rate": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "maximum": 1.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Min Success Rate"
+     }
+    },
+    "title": "SlaUpdateRequest",
+    "type": "object"
+   },
+   "SlaView": {
+    "properties": {
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created By"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "last_evaluated_at": {
+      "default": "",
+      "title": "Last Evaluated At",
+      "type": "string"
+     },
+     "last_evaluated_run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Evaluated Run Id"
+     },
+     "last_state": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last State"
+     },
+     "max_duration_ms": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Duration Ms"
+     },
+     "max_queue_minutes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Queue Minutes"
+     },
+     "min_success_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Min Success Rate"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "scope": {
+      "title": "Scope",
+      "type": "string"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "workflow_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow Id"
+     }
+    },
+    "required": [
+     "id",
+     "scope",
+     "project_id",
+     "enabled"
+    ],
+    "title": "SlaView",
+    "type": "object"
+   },
    "SourceCreateResponse": {
     "additionalProperties": true,
     "description": "POST /data-fabric/sources 响应。",
@@ -41960,6 +42766,196 @@
      }
     },
     "title": "SubmitArgs",
+    "type": "object"
+   },
+   "SubscriptionListResponse": {
+    "properties": {
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "subscriptions": {
+      "items": {
+       "$ref": "#/components/schemas/SubscriptionView"
+      },
+      "title": "Subscriptions",
+      "type": "array"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "SubscriptionListResponse",
+    "type": "object"
+   },
+   "SubscriptionUpdateRequest": {
+    "description": "跟踪开关（tracking / auto_upgrade；auto_upgrade=on 隐含 latest）。",
+    "properties": {
+     "auto_upgrade": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Auto Upgrade"
+     },
+     "tracking": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tracking"
+     }
+    },
+    "title": "SubscriptionUpdateRequest",
+    "type": "object"
+   },
+   "SubscriptionUpgradeResponse": {
+    "properties": {
+     "copy_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Copy Id"
+     },
+     "domain": {
+      "default": "workflow",
+      "title": "Domain",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "SubscriptionUpgradeResponse",
+    "type": "object"
+   },
+   "SubscriptionView": {
+    "properties": {
+     "auto_upgrade": {
+      "title": "Auto Upgrade",
+      "type": "boolean"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created By"
+     },
+     "domain": {
+      "title": "Domain",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "last_seen_version": {
+      "title": "Last Seen Version",
+      "type": "integer"
+     },
+     "source_lineage_id": {
+      "title": "Source Lineage Id",
+      "type": "string"
+     },
+     "source_template_id": {
+      "title": "Source Template Id",
+      "type": "string"
+     },
+     "subscriber_project_id": {
+      "title": "Subscriber Project Id",
+      "type": "string"
+     },
+     "subscriber_template_id": {
+      "title": "Subscriber Template Id",
+      "type": "string"
+     },
+     "tracking": {
+      "title": "Tracking",
+      "type": "string"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "upstream_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Upstream Version"
+     },
+     "version_available": {
+      "default": false,
+      "title": "Version Available",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "domain",
+     "source_template_id",
+     "source_lineage_id",
+     "subscriber_project_id",
+     "subscriber_template_id",
+     "tracking",
+     "auto_upgrade",
+     "last_seen_version"
+    ],
+    "title": "SubscriptionView",
     "type": "object"
    },
    "SurveyCreateIn": {
@@ -46759,6 +47755,34 @@
       "title": "Series",
       "type": "array"
      },
+     "sla_breach_reasons": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Sla Breach Reasons",
+      "type": "object"
+     },
+     "sla_compliance_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sla Compliance Rate"
+     },
+     "sla_count": {
+      "default": 0,
+      "title": "Sla Count",
+      "type": "integer"
+     },
+     "sla_evaluated_runs": {
+      "default": 0,
+      "title": "Sla Evaluated Runs",
+      "type": "integer"
+     },
      "success_rate": {
       "anyOf": [
        {
@@ -50580,6 +51604,163 @@
      }
     ],
     "summary": "List Atlas Marketplace",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/subscriptions": {
+   "get": {
+    "description": "图集订阅清单（ADR-0341 WP1；含上游版本快照与可用新版判定）。",
+    "operationId": "list_atlas_template_subscriptions_api_v1_atlas_templates_subscriptions_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasSubscriptionListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Atlas Template Subscriptions",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/subscriptions/{subscription_id}": {
+   "put": {
+    "description": "图集订阅跟踪开关（ADR-0341 WP1）：tracking latest/pinned +\nopt-in 自动升级草稿。",
+    "operationId": "update_atlas_template_subscription_api_v1_atlas_templates_subscriptions__subscription_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasSubscriptionUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasSubscriptionView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Update Atlas Template Subscription",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/subscriptions/{subscription_id}/upgrade": {
+   "post": {
+    "description": "图集订阅手动升级（ADR-0341 WP1）：不兼容 typed 422\n``template_upgrade_incompatible``（字段级原因）。",
+    "operationId": "upgrade_atlas_template_subscription_api_v1_atlas_templates_subscriptions__subscription_id__upgrade_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasSubscriptionUpgradeResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Upgrade Atlas Template Subscription",
     "tags": [
      "地图制图",
      "地图制图"
@@ -94918,6 +96099,112 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/approval-roles": {
+   "get": {
+    "description": "审批角色授权清单（ADR-0341 WP3；项目读权限即可见——角色是审批\n面板的可见性依据）。",
+    "operationId": "list_approval_roles_api_v1_projects__project_id__approval_roles_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApprovalRoleListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Approval Roles",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   },
+   "put": {
+    "description": "授予/覆写/收回审批角色（ADR-0341 WP3；写守卫 = 项目写权限）。",
+    "operationId": "set_approval_roles_api_v1_projects__project_id__approval_roles_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApprovalRoleSetRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApprovalRoleSetResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Set Approval Roles",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/artifacts": {
    "get": {
     "operationId": "list_artifacts_api_v1_projects__project_id__artifacts_get",
@@ -98543,6 +99830,197 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/template-subscriptions": {
+   "get": {
+    "description": "订阅清单（ADR-0341 WP1；含上游版本快照与可用新版判定）。",
+    "operationId": "list_template_subscriptions_api_v1_projects__project_id__template_subscriptions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "domain",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Domain"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SubscriptionListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Template Subscriptions",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/template-subscriptions/{subscription_id}": {
+   "put": {
+    "description": "跟踪开关（ADR-0341 WP1）：tracking latest/pinned + opt-in 自动升级。",
+    "operationId": "update_template_subscription_api_v1_projects__project_id__template_subscriptions__subscription_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SubscriptionUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SubscriptionView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Update Template Subscription",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/template-subscriptions/{subscription_id}/upgrade": {
+   "post": {
+    "description": "手动升级（ADR-0341 WP1）：不兼容 typed 422\n``template_upgrade_incompatible``（字段级原因）。",
+    "operationId": "upgrade_template_subscription_api_v1_projects__project_id__template_subscriptions__subscription_id__upgrade_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SubscriptionUpgradeResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Upgrade Template Subscription",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/usage-summary": {
    "get": {
     "description": "项目维度用量聚合（宿主 turn + 带外 + Pi 投影合流口径；只读投影）。",
@@ -98612,6 +100090,159 @@
     "tags": [
      "项目工作区",
      "Project Workspace"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-notifications": {
+   "get": {
+    "description": "项目通知清单（分页 clamp + 类型过滤 + 未读过滤；倒序）。",
+    "operationId": "list_workflow_notifications_api_v1_projects__project_id__workflow_notifications_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "type",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Type"
+      }
+     },
+     {
+      "in": "query",
+      "name": "unread_only",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Unread Only",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Workflow Notifications",
+    "tags": [
+     "Workflow Notifications",
+     "Workflow Notifications"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-notifications/{notification_id}/read": {
+   "post": {
+    "description": "已读标记（幂等；跨项目 id 一律 404 不泄露）。",
+    "operationId": "mark_workflow_notification_read_api_v1_projects__project_id__workflow_notifications__notification_id__read_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "notification_id",
+      "required": true,
+      "schema": {
+       "title": "Notification Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationReadResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Mark Workflow Notification Read",
+    "tags": [
+     "Workflow Notifications",
+     "Workflow Notifications"
     ]
    }
   },
@@ -99645,6 +101276,327 @@
     "tags": [
      "Workflow Portable",
      "Workflow Portable"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/workflow-sla-compliance": {
+   "get": {
+    "description": "SLA 达成率（窗口内终态 run 判据重放；诚实降级 rate=None）。",
+    "operationId": "get_workflow_sla_compliance_api_v1_projects__project_id__workflows_workflow_sla_compliance_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "workflow_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Workflow Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "window_days",
+      "required": false,
+      "schema": {
+       "default": 30,
+       "title": "Window Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SlaComplianceResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Workflow Sla Compliance",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/workflow-slas": {
+   "get": {
+    "description": "项目 SLA 清单（读守卫；可选 workflow 过滤）。",
+    "operationId": "list_workflow_slas_api_v1_projects__project_id__workflows_workflow_slas_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "workflow_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Workflow Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SlaListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Workflow Slas",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   },
+   "post": {
+    "description": "创建运行 SLA（ADR-0341 WP4：project/workflow 作用域 × 三项判据）。",
+    "operationId": "create_workflow_sla_api_v1_projects__project_id__workflows_workflow_slas_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SlaCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SlaMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Workflow Sla",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/workflow-slas/{sla_id}": {
+   "delete": {
+    "description": "删除 SLA（通知账保留——append-only 证据）。",
+    "operationId": "delete_workflow_sla_api_v1_projects__project_id__workflows_workflow_slas__sla_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "sla_id",
+      "required": true,
+      "schema": {
+       "title": "Sla Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SlaListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Workflow Sla",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   },
+   "put": {
+    "description": "更新 SLA（判据 / 启停）。",
+    "operationId": "update_workflow_sla_api_v1_projects__project_id__workflows_workflow_slas__sla_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "sla_id",
+      "required": true,
+      "schema": {
+       "title": "Sla Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SlaUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SlaMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Update Workflow Sla",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
     ]
    }
   },

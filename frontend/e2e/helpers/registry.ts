@@ -357,6 +357,8 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j70', file: 'journeys/j70-workflow-resume-calendar-export.journey.ts', title: '工作流运行时 v4：失败 run→从此节点续跑（UI）→调度日历预览→导出包 JSON（mock 档；ADR-0336）', smoke: true, modes: ['mock'], owner: 'p4-atlas-v4-workflow-v4-frontend-guards' },
   { id: 'j71', file: 'journeys/j71-atlas-market-approval.journey.ts', title: '图集工作台 v5：发布模板到组织→另一项目订阅（版本选择）→提交评审→批准→发布→QA 对比导出（mock 档；ADR-0338）', smoke: true, modes: ['mock'], owner: 'p4-atlas-v5-workflow-v5-sharing-approval-cost' },
   { id: 'j72', file: 'journeys/j72-workflow-cost-budget-reimport.journey.ts', title: '工作流运行时 v5：成本归集视图→预算阈值事件→重导入幂等（两次导入零新增）（mock 档；ADR-0338）', smoke: true, modes: ['mock'], owner: 'p4-atlas-v5-workflow-v5-sharing-approval-cost' },
+  { id: 'j75', file: 'journeys/j75-template-subscription-upgrade.journey.ts', title: '工作流运行时 v6：订阅跟踪开关→上游发新版→可用徽标→升级草稿→不兼容 typed 拒绝（mock 档；ADR-0341）', smoke: true, modes: ['mock'], owner: 'p4-workflow-v6-subscription-budget-rbac-sla' },
+  { id: 'j76', file: 'journeys/j76-sla-notifications.journey.ts', title: '工作流运行时 v6：创建 SLA→达成率环→sla_breached 通知→已读→recovered 在账→预算口径切换（mock 档；ADR-0341）', smoke: true, modes: ['mock'], owner: 'p4-workflow-v6-subscription-budget-rbac-sla' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

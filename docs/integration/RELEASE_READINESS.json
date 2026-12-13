@@ -17,9 +17,9 @@
   "integration_preflight": {
    "command": "python scripts/check_integration_preflight.py --report",
    "detail": [
-    "   \"check\": \"generated_hand_edits\",",
-    "   \"ok\": true,",
-    "   \"errors\": []",
+    "    \"docs/integration/RELEASE_READINESS.json 输入未变但内容被改（手改将在下次再生成时静默丢失）\",",
+    "    \"docs/integration/RELEASE_READINESS.md 输入未变但内容被改（手改将在下次再生成时静默丢失）\"",
+    "   ]",
     "  }",
     " ]",
     "}"
