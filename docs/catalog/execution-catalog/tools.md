@@ -564,7 +564,7 @@
 | webgis_layer_upsert | 1.0#cv1 | stable | state_mutation | medium | medium | medium | thematic_cartography |
 | webgis_layout_set | 1.0#cv1 | stable | state_mutation | fast | light | small | thematic_cartography |
 | webgis_list_composition_template_assets | 1.0#cv1 | stable | pure | fast | light | small | thematic_cartography |
-| webgis_map_acceptance_inspect | 1.0#cv1 | stable | unclassified | unknown | unknown | unknown | cartography_acceptance_qa |
+| webgis_map_acceptance_inspect | 1.0#cv1 | stable | pure | unknown | unknown | unknown | cartography_acceptance_qa |
 | webgis_map_combine | 1.0#cv1 | stable | state_mutation | medium | medium | medium | thematic_cartography |
 | webgis_map_design_apply | 1.0#cv1 | stable | state_mutation | medium | medium | medium | map_design |
 | webgis_map_design_check_bindings | 1.0#cv1 | stable | pure | fast | light | small | map_design |
@@ -576,7 +576,7 @@
 | webgis_map_operation | 1.0#cv1 | stable | state_mutation | medium | medium | medium | layer_display_control, map_viewport_control |
 | webgis_map_product | 1.0#cv2 | stable | state_mutation | medium | medium | medium | thematic_cartography |
 | webgis_map_remediation_apply | 1.0#cv1 | stable | state_mutation | unknown | unknown | unknown | cartography_acceptance_qa |
-| webgis_map_remediation_plan | 1.0#cv1 | stable | unclassified | unknown | unknown | unknown | cartography_acceptance_qa |
+| webgis_map_remediation_plan | 1.0#cv1 | stable | state_mutation | unknown | unknown | unknown | cartography_acceptance_qa |
 | webgis_map_series_add_member | 1.0#cv1 | stable | state_mutation | fast | light | small | map_series_authoring |
 | webgis_map_series_consistency | 1.0#cv1 | stable | pure | medium | light | medium | map_series_authoring |
 | webgis_map_series_create | 1.0#cv1 | stable | state_mutation | fast | light | small | map_series_authoring |

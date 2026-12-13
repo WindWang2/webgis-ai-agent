@@ -29,11 +29,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: derived-artifacts-refresh
-  cancel-in-progress: false
+  # cancel-in-progress 必须按 pr/push 区分（仅取消 PR；dispatch 不取消）。本 lane
+  # 只手动触发，表达式恒为 false —— 与原先的字面量 false 行为一致。
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PYTHON_VERSION: '3.12'
@@ -42,6 +44,9 @@ env:
 jobs:
   refresh:
     name: Regenerate derived artifacts and push a branch
+    # 推分支需要写权限：顶层保持最小权限 read，写权限只给本 job 显式声明。
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

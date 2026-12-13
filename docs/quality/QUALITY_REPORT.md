@@ -11,10 +11,6 @@
 
 | finding code | count |
 |---|---|
-| ALGO_HEAVY_NO_VARIANTS | 4 |
-| ARTIFACT_TYPE_UNTESTED | 1 |
-| TOOL_DESCRIPTOR_INCOMPLETE | 11 |
-| TOOL_UNTESTED | 27 |
 
 ## Contract Drift
 
