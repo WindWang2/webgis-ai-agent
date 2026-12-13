@@ -373,6 +373,7 @@
    "runtime_status": "native",
    "scientific_status": "VALIDATED",
    "tests": [
+    "tests/integration/test_python_code_execution_e2e.py",
     "tests/unit/gis_harness/test_component_composition.py",
     "tests/unit/lib/test_geometry_science_vnext.py",
     "tests/unit/test_geocompute_estimate_hints.py"
@@ -6379,7 +6380,7 @@
   }
  ],
  "behavioral": {
-  "dispatch": 320,
+  "dispatch": 322,
   "mention": 339,
   "none": 27
  },
@@ -8731,6 +8732,18 @@
    ]
   },
   {
+   "category": "platform",
+   "deterministic": false,
+   "domain": "platform",
+   "id": "python_code_execution",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": [
+    "tests/unit/test_python_tools_contract.py"
+   ]
+  },
+  {
    "category": "raster",
    "deterministic": true,
    "domain": "raster",
@@ -10296,7 +10309,10 @@
    ],
    "status": "native",
    "supports_large_data": true,
-   "tests": []
+   "tests": [
+    "tests/unit/test_python_exec_adversarial.py",
+    "tests/unit/test_python_exec_sandbox.py"
+   ]
   },
   {
    "category": "data_access",
@@ -10345,10 +10361,10 @@
  "counts": {
   "algorithms": 274,
   "artifact_types": 24,
-  "capabilities": 237,
+  "capabilities": 238,
   "findings": 43,
   "recipes": 166,
-  "tools": 686
+  "tools": 688
  },
  "findings": [
   {
@@ -10697,7 +10713,7 @@
   }
  ],
  "findings_ratchet": {
-  "behavioral_dispatch": 320,
+  "behavioral_dispatch": 322,
   "expired_waivers": [],
   "min_behavioral_dispatch": 163,
   "pass": false,
@@ -10781,7 +10797,7 @@
    }
   },
   "pass": true,
-  "total": 686
+  "total": 688
  },
  "manifest_version": 2,
  "recipes": {
@@ -13188,6 +13204,38 @@
     "tests/unit/workflow_runtime/test_v6_cluster_dispatch.py"
    ],
    "tier": 1
+  },
+  {
+   "behavior": "dispatch",
+   "capabilities": [
+    "python_code_execution"
+   ],
+   "deterministic": false,
+   "execution_policy": "async",
+   "latency_class": "medium",
+   "memory_class": "medium",
+   "name": "execute_python",
+   "requires_confirmation": false,
+   "scale_class": "medium",
+   "side_effect": "artifact_creation",
+   "status": "stable",
+   "tags": [
+    "python",
+    "script",
+    "code",
+    "pandas",
+    "numpy",
+    "scipy",
+    "data_analysis",
+    "statistics",
+    "workspace"
+   ],
+   "tests": [
+    "tests/integration/test_python_code_execution_e2e.py",
+    "tests/unit/test_python_exec_sandbox.py",
+    "tests/unit/test_python_tools_contract.py"
+   ],
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -16562,6 +16610,7 @@
     "tests/unit/test_pi_extension_hardening.py",
     "tests/unit/test_pi_h01_surface_disclosure.py",
     "tests/unit/test_pi_native_surface.py",
+    "tests/unit/test_python_tools_contract.py",
     "tests/unit/test_tool_catalog.py",
     "tests/unit/test_tool_surface_v2.py",
     "tests/unit/test_tooling_audit824_831.py"
@@ -18863,6 +18912,32 @@
    "tests": [
     "tests/unit/publication/test_publication_pi_journey.py",
     "tests/unit/publication/test_publication_tools.py"
+   ],
+   "tier": 2
+  },
+  {
+   "behavior": "dispatch",
+   "capabilities": [
+    "python_code_execution"
+   ],
+   "deterministic": false,
+   "execution_policy": "async",
+   "latency_class": "fast",
+   "memory_class": "light",
+   "name": "python_workspace",
+   "requires_confirmation": false,
+   "scale_class": "small",
+   "side_effect": "state_mutation",
+   "status": "stable",
+   "tags": [
+    "python",
+    "workspace",
+    "script",
+    "file"
+   ],
+   "tests": [
+    "tests/integration/test_python_code_execution_e2e.py",
+    "tests/unit/test_python_tools_contract.py"
    ],
    "tier": 2
   },

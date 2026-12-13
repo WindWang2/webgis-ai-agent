@@ -68,7 +68,7 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_REPORT.md": {
-   "content_fingerprint": "41b0f9aab899a0e645c8d7ebd85f09fc63c5cc184d91ae3f2e300dbf29c267d5",
+   "content_fingerprint": "2d265bf8e920bb89d4be4eba11b4e628d269e23d1568938094684354ab507bf4",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
    "input_fingerprint": "1cffc95c1e938b6724af43648c66c35486a6625cfcc80b7e8d4ece53fd824050",
@@ -184,7 +184,7 @@
    "content_fingerprint": "efe5e1a5d75bbeba112b71c96f2cb03e10c724c2c8e895c0335e4b158859f3a2",
    "generator": "scripts/gen_capability_catalog.py",
    "generator_version": 1,
-   "input_fingerprint": "b04820bf8e73565516c7708ad6573577a986393544b11676908095425beff445",
+   "input_fingerprint": "3565c3bfa86bd609a9eb5b1017e66eea81b18d3e725f54c316bd5ec71f52fe7d",
    "inputs": [
     "app/lib/gis/capability_registry.py",
     "app/lib/gis/capabilities",

@@ -717,6 +717,10 @@
 - output: proximity_zone
 - algorithm `spatial.buffer.proximity`（priority=10；scientific=VALIDATED）→ tools: buffer_analysis
 
+## python_code_execution（会话隔离 Python 代码执行与工作区）
+- status: planned；version: 1.0
+- （无 native 算法实现）
+
 ## radiometric_normalization（辐射归一化）
 - status: native；version: 1.0
 - input: raster_surface

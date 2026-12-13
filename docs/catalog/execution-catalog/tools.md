@@ -82,6 +82,7 @@
 | emerging_hotspot_analysis | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | emerging_hotspot_analysis |
 | execute_execution_plan | 1.0#cv1 | stable | artifact_creation | slow | heavy | large | plan_workflow_orchestration |
 | execute_plan | 1.0#cv1 | stable | state_mutation | slow | medium | large | plan_workflow_orchestration |
+| execute_python | 1.0#cv1 | stable | artifact_creation | medium | medium | medium | python_code_execution |
 | execute_supply_plan | 1.0#cv1 | stable | artifact_creation | slow | medium | medium | data_source_pipeline, dataset_ingest |
 | export_atlas | 1.0#cv1 | stable | artifact_creation | slow | heavy | large | map_export_publishing |
 | export_batch_maps | 1.0#cv1 | stable | artifact_creation | fast | light | medium | map_export_publishing |
@@ -276,6 +277,7 @@
 | publication_inspect | 1.0#cv1 | stable | pure | fast | light | small | map_export_publishing |
 | publication_prepare | 1.0#cv1 | stable | pure | fast | light | small | map_export_publishing |
 | publication_validate | 1.0#cv1 | stable | pure | fast | light | small | map_export_publishing |
+| python_workspace | 1.0#cv1 | stable | state_mutation | fast | light | small | python_code_execution |
 | quadrat_analysis | 1.0#cv1 | stable | deterministic_compute | fast | medium | medium | point_pattern_analysis |
 | query_dataset | 1.0#cv1 | stable | cacheable_read | medium | light | large | data_source_pipeline |
 | query_federated_chain | 1.0#cv1 | stable | cacheable_read | slow | heavy | large | federated_dataset_query |
