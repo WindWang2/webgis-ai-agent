@@ -1,0 +1,107 @@
+{
+  "panel": {
+    "title": "年鉴制图工作台",
+    "summary": "指标目录 → 批量查询 → 专题制图（分级 / 占比 / 排名）→ 批量出图 → QA → 审批发布 → 回滚"
+  },
+  "catalog": {
+    "title": "指标目录",
+    "search_label": "搜索指标",
+    "search_placeholder": "指标名（子串匹配）",
+    "search": "搜索",
+    "searching": "搜索中…",
+    "empty": "没有命中的指标",
+    "dataset_township": "乡镇卷（乡镇级年鉴指标）",
+    "dataset_panel": "县域面板（县级年度指标）",
+    "years": "年份范围"
+  },
+  "query": {
+    "title": "批量查询",
+    "region_label": "地区",
+    "region_placeholder": "省 / 市名或 adcode",
+    "year_label": "年份",
+    "run": "查询",
+    "running": "查询中…",
+    "count": "{count} 行",
+    "truncated": "结果截断",
+    "empty": "没有命中的数据行",
+    "no_indicator": "请先在目录中选择指标",
+    "caption": "年鉴批量查询结果",
+    "columns": {
+      "region": "地区",
+      "adcode": "行政区划代码"
+    }
+  },
+  "chart": {
+    "title": "指标预览（值降序，前 12）",
+    "no_data": "无可绘制数值"
+  },
+  "form": {
+    "title": "专题制图与批量出图",
+    "template_label": "制图模板",
+    "template_choropleth": "分级图",
+    "template_share": "占比图",
+    "template_ranked": "排名图",
+    "regions_label": "地区列表",
+    "year_label": "年份",
+    "submit": "出图",
+    "submitting": "提交中…",
+    "submit_done": "批量出图完成",
+    "no_indicator": "请先选择指标"
+  },
+  "progress": {
+    "job": "作业",
+    "pending": "等待中",
+    "queued": "排队中",
+    "running": "出图中",
+    "cancelling": "取消中",
+    "cancelled": "已取消",
+    "completed": "已完成",
+    "failed": "失败",
+    "stale": "已过期",
+    "maps": "{count} 张图",
+    "map_ok": "已出图",
+    "map_failed": "出图失败"
+  },
+  "qa": {
+    "title": "质量门报告",
+    "passed": "通过",
+    "failed": "未通过",
+    "summary": "共 {total} 图 · {passed} 图通过 · {failure} 失败项 · {warning} 披露项",
+    "caption": "逐图质量门报告",
+    "col_map": "图（地区 · 指标）",
+    "col_status": "状态",
+    "col_codes": "原因码 / 披露码",
+    "clean": "无问题"
+  },
+  "approval": {
+    "title": "发布审批（图集审批流）",
+    "load": "加载审批态",
+    "status_draft": "草稿",
+    "status_review": "评审中",
+    "status_approved": "已批准",
+    "status_published": "已发布",
+    "action_submit": "提交评审",
+    "action_approve": "批准",
+    "action_publish": "发布",
+    "done_submit": "已提交评审",
+    "done_approve": "已批准",
+    "done_publish": "已发布（图集审批流）"
+  },
+  "publish": {
+    "action": "发布版本",
+    "done": "已发布版本 v{version}",
+    "need_approval": "需先完成图集审批流",
+    "blocked": "质量门未全通过，发布被拒绝",
+    "versions_title": "发布版本",
+    "current": "当前",
+    "rolled_back": "回滚恢复"
+  },
+  "rollback": {
+    "action": "回滚到上一版本",
+    "done": "已回滚为新版本 v{version}",
+    "none": "没有上一发布版本（首版不可回滚）"
+  },
+  "error": {
+    "generic": "操作失败，请稍后重试"
+  }
+}

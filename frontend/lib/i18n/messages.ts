@@ -140,6 +140,8 @@ import enDataReadiness from '@/messages/en-US/dataReadiness.json'
 import enMapComparison from '@/messages/en-US/mapComparison.json'
 import enWorkflowEditor from '@/messages/en-US/workflowEditor.json'
 import enWorkflowSchedule from '@/messages/en-US/workflowSchedule.json'
+import zhYearbook from '@/messages/zh-CN/yearbook.json'
+import enYearbook from '@/messages/en-US/yearbook.json'
 import type { AppLocale } from './config'
 
 export interface AppMessages {
@@ -209,6 +211,7 @@ export interface AppMessages {
   mapComparison: typeof zhMapComparison
   workflowEditor: typeof zhWorkflowEditor
   workflowSchedule: typeof zhWorkflowSchedule
+  yearbook: typeof zhYearbook
 }
 
 export const messages: Record<AppLocale, AppMessages> = {
@@ -279,6 +282,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     mapComparison: zhMapComparison,
     workflowEditor: zhWorkflowEditor,
     workflowSchedule: zhWorkflowSchedule,
+    yearbook: zhYearbook,
   },
   'en-US': {
     // en 与 zh 的 catalog 结构由 test/i18n/key-completeness.test.ts 强制一致。
@@ -348,5 +352,6 @@ export const messages: Record<AppLocale, AppMessages> = {
     mapComparison: enMapComparison as unknown as AppMessages['mapComparison'],
     workflowEditor: enWorkflowEditor as unknown as AppMessages['workflowEditor'],
     workflowSchedule: enWorkflowSchedule as unknown as AppMessages['workflowSchedule'],
+    yearbook: enYearbook as unknown as AppMessages['yearbook'],
   },
 }

@@ -1,0 +1,107 @@
+{
+  "panel": {
+    "title": "Yearbook mapping workbench",
+    "summary": "Indicator catalog → batch query → thematic maps (choropleth / share / ranked) → batch rendering → QA → approval & publish → rollback"
+  },
+  "catalog": {
+    "title": "Indicator catalog",
+    "search_label": "Search indicator",
+    "search_placeholder": "indicator name (substring)",
+    "search": "Search",
+    "searching": "Searching…",
+    "empty": "No matching indicators",
+    "dataset_township": "Township volumes (township-level indicators)",
+    "dataset_panel": "County panel (county-level yearly indicators)",
+    "years": "Year range"
+  },
+  "query": {
+    "title": "Batch query",
+    "region_label": "Region",
+    "region_placeholder": "province / city name or adcode",
+    "year_label": "Year",
+    "run": "Query",
+    "running": "Querying…",
+    "count": "{count} rows",
+    "truncated": "truncated",
+    "empty": "No matching data rows",
+    "no_indicator": "Pick an indicator from the catalog first",
+    "caption": "Yearbook batch query results",
+    "columns": {
+      "region": "Region",
+      "adcode": "Admin code"
+    }
+  },
+  "chart": {
+    "title": "Indicator preview (desc, top 12)",
+    "no_data": "No plottable values"
+  },
+  "form": {
+    "title": "Thematic mapping & batch rendering",
+    "template_label": "Map template",
+    "template_choropleth": "Choropleth",
+    "template_share": "Share (donut)",
+    "template_ranked": "Ranked (bar)",
+    "regions_label": "Regions",
+    "year_label": "Year",
+    "submit": "Render maps",
+    "submitting": "Submitting…",
+    "submit_done": "Batch rendering completed",
+    "no_indicator": "Pick an indicator first"
+  },
+  "progress": {
+    "job": "Job",
+    "pending": "Pending",
+    "queued": "Queued",
+    "running": "Rendering",
+    "cancelling": "Cancelling",
+    "cancelled": "Cancelled",
+    "completed": "Completed",
+    "failed": "Failed",
+    "stale": "Stale",
+    "maps": "{count} maps",
+    "map_ok": "Rendered",
+    "map_failed": "Render failed"
+  },
+  "qa": {
+    "title": "Quality gate report",
+    "passed": "Passed",
+    "failed": "Failed",
+    "summary": "{total} maps · {passed} passed · {failure} failure items · {warning} disclosure items",
+    "caption": "Per-map quality gate report",
+    "col_map": "Map (region · indicator)",
+    "col_status": "Status",
+    "col_codes": "Reason / disclosure codes",
+    "clean": "Clean"
+  },
+  "approval": {
+    "title": "Publication approval (atlas approval flow)",
+    "load": "Load approval status",
+    "status_draft": "Draft",
+    "status_review": "In review",
+    "status_approved": "Approved",
+    "status_published": "Published",
+    "action_submit": "Submit for review",
+    "action_approve": "Approve",
+    "action_publish": "Publish",
+    "done_submit": "Submitted for review",
+    "done_approve": "Approved",
+    "done_publish": "Published (atlas approval flow)"
+  },
+  "publish": {
+    "action": "Publish version",
+    "done": "Published version v{version}",
+    "need_approval": "Complete the atlas approval flow first",
+    "blocked": "Quality gates not fully passed; publish rejected",
+    "versions_title": "Publication versions",
+    "current": "current",
+    "rolled_back": "rollback restored"
+  },
+  "rollback": {
+    "action": "Roll back to previous version",
+    "done": "Rolled back as new version v{version}",
+    "none": "No previous published version (first version cannot be rolled back)"
+  },
+  "error": {
+    "generic": "Operation failed; please retry"
+  }
+}
