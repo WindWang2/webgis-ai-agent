@@ -163,6 +163,17 @@ async def _wait_job(job_id: str) -> None:
         await runner
 
 
+async def _until(predicate, what: str, timeout: float = 15.0) -> None:
+    """让出事件循环轮询到条件成立（阻塞等待会把 runner 一起卡死）。"""
+    import time
+
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timeout waiting for {what}")
+        await asyncio.sleep(0.002)
+
+
 async def test_j1_j2_delivery_generation_to_verified_download(journey_env):
     """真实交付：pending 可见 → ready 成员（大小/sha）→ 票据原生下载 →
     独立 sha256 对账 → Range 206。"""
@@ -226,6 +237,68 @@ async def test_j1_j2_delivery_generation_to_verified_download(journey_env):
     ranged = await client.get(url, headers={"Range": "bytes=0-3"})
     assert ranged.status_code == 206
     assert ranged.content == redeem.content[:4]
+
+
+async def test_catalog_visible_when_delivery_completes_between_its_two_reads(
+        journey_env, monkeypatch):
+    """目录读序回归：作业恰在「未完成行」读之后、「已完成交付」读之前完成
+    —— 目录仍可见（已完成成员），且不留过期的未完成行。
+
+    两次读若恢复并发，「已完成」读会赶在状态提交之前、而「未完成」读在其后，
+    作业两侧都不出现（上一条用例因此偶发红）。"""
+    import threading
+
+    from app.models.db_model import AnalysisTask
+    from app.services.data_delivery import service as dl_service
+    from app.services.generated_files import catalog
+
+    entered, release = threading.Event(), threading.Event()
+    real_exec = dl_service._execute_delivery_sync
+
+    def gated_exec(*a, **k):
+        entered.set()
+        release.wait(15)
+        return real_exec(*a, **k)
+
+    monkeypatch.setattr(dl_service, "_execute_delivery_sync", gated_exec)
+
+    def completed() -> bool:
+        with journey_env["sync_factory"]() as db:
+            statuses = [r.status for r in db.query(AnalysisTask).filter(
+                AnalysisTask.session_id == "sess-1").all()]
+        return statuses == ["completed"]
+
+    real_pending = catalog._pending_delivery_rows
+
+    async def pending_then_finish(session_id):
+        rows = await real_pending(session_id)      # 此刻作业尚未 completed
+        await _until(entered.is_set, "the writer")
+        release.set()                              # 写盘 → 回执 → completed
+        await _until(completed, "completion")
+        return rows
+
+    monkeypatch.setattr(catalog, "_pending_delivery_rows", pending_then_finish)
+
+    client = journey_env["client"]
+    ref = await _seed_fc("sess-1")
+    submit = await client.post(
+        "/api/v1/data-delivery/jobs",
+        json={"spec": {"source": {"kind": "session_ref", "session_id": "sess-1",
+                                  "ref": ref},
+                       "format": "csv", "filename": "读序回归",
+                       "crs": {"allow_unknown_source_crs": True}},
+              "acknowledged_losses": ["crs_label_unknown"]},
+        headers={"X-Test-User": "user-1"},
+    )
+    assert submit.status_code in (200, 202), submit.text
+    job_id = submit.json()["job_id"]
+
+    page = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
+    assert page.status_code == 200
+    ids = [i["id"] for i in page.json()["items"]]
+    assert any(i.startswith(f"delivery:{job_id}:") for i in ids), ids   # 已完成成员可见
+    assert f"delivery:{job_id}" not in ids                               # 未完成行已过期
+    await _wait_job(job_id)
 
 
 async def test_j2_cancelled_delivery_never_mints_url(journey_env, monkeypatch):
