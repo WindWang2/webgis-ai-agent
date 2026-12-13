@@ -5,7 +5,7 @@
 > 各域包 `PARAMETER_CONTRACTS`（参数契约）。
 > 再生成：`python scripts/gen_science_catalog.py`。
 
-统计：237 能力 · 274 算法 · 131 参数契约。
+统计：238 能力 · 274 算法 · 131 参数契约。
 
 ## `accessibility` — 网络可达性
 
@@ -1079,6 +1079,10 @@ project_exchange_* 六工具声明：.wgproject 工程包的闭包检视、导�
 - **`spatial.buffer.proximity`** 距离缓冲区（`native`·成熟度 已验证）
   - 假设：距离单位为米：实现经 to_utm_gdf 自动投影到局部 UTM
   - 局限：跨带 UTM 投影失真记入 transformations 披露；缓冲段数固定惯例（圆滑度有限）
+
+## `python_code_execution` — 会话隔离 Python 代码执行与工作区
+
+execute_python / python_workspace 两工具声明：会话隔离沙箱中的 Python 脚本执行、数据处理与统计分析、图表/文件导出及工作区文件管理。
 
 ## `radiometric_normalization` — 辐射归一化
 

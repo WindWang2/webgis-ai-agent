@@ -17,14 +17,14 @@
   "integration_preflight": {
    "command": "python scripts/check_integration_preflight.py --report",
    "detail": [
-    "    \"docs/integration/RELEASE_READINESS.json 输入未变但内容被改（手改将在下次再生成时静默丢失）\",",
-    "    \"docs/integration/RELEASE_READINESS.md 输入未变但内容被改（手改将在下次再生成时静默丢失）\"",
-    "   ]",
+    "   \"check\": \"generated_hand_edits\",",
+    "   \"ok\": true,",
+    "   \"errors\": []",
     "  }",
     " ]",
     "}"
    ],
-   "status": "fail"
+   "status": "pass"
   },
   "quality_manifest": {
    "command": "python scripts/gen_quality_manifest.py --check",
@@ -34,7 +34,7 @@
    "status": "pass"
   }
  },
- "git_commit_generation_time": "55aff956c1bc03ef75fbcb1a3354db8cf2133cac",
+ "git_commit_generation_time": "d018321bbbca6520db4c35994b34dcffb6b52bc5",
  "known_gaps": [
   {
    "detail": "real-services 车道为 opt-in 资源纪律；未运行时本报告以 not-run 显式标注，不构成 pass",
@@ -62,7 +62,6 @@
  "runner_evidence": null,
  "verdict": "NOT-READY",
  "violations": [
-  "gate integration_preflight 未通过",
   "lane backend 状态 not-run（需 pass 证据或显式 waiver）",
   "lane quick 状态 not-run（需 pass 证据或显式 waiver）"
  ],
