@@ -1061,6 +1061,13 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/atlas/jobs/{job_id}/index-map` | Export Atlas Index Map | AtlasIndexMapResponse |
 | `POST` | `/api/v1/atlas/jobs/preflight` | Preflight Atlas Export Job | AtlasPreflightResponse |
 | `GET` | `/api/v1/atlas/jobs/{job_id}` | Get Atlas Export Job | AtlasJobDetailResponse |
+| `POST` | `/api/v1/atlas/templates` | Create Atlas Template | AtlasTemplateMutationResponse |
+| `GET` | `/api/v1/atlas/templates` | List Atlas Templates | AtlasTemplateListResponse |
+| `GET` | `/api/v1/atlas/templates/marketplace` | List Atlas Marketplace | AtlasTemplateMarketListResponse |
+| `GET` | `/api/v1/atlas/templates/{template_id}/versions` | List Atlas Template Versions | AtlasTemplateVersionsResponse |
+| `POST` | `/api/v1/atlas/templates/{template_id}/versions` | Create Atlas Template Version | AtlasTemplateMutationResponse |
+| `GET` | `/api/v1/atlas/templates/{template_id}` | Get Atlas Template | AtlasTemplateMutationResponse |
+| `DELETE` | `/api/v1/atlas/templates/{template_id}` | Delete Atlas Template | AtlasTemplateMutationResponse |
 | `GET` | `/api/v1/atlas/jobs/{job_id}/plan-diff` | Diff Atlas Job Plans | AtlasPlanDiffResponse |
 | `POST` | `/api/v1/atlas/jobs/{job_id}/qa-report` | Export Atlas Qa Report | AtlasQaReportExportResponse |
 | `POST` | `/api/v1/atlas/jobs/{job_id}/approvals/submit` | Submit Atlas Approval | AtlasApprovalResponse |
@@ -1069,13 +1076,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/atlas/jobs/{job_id}/approvals/publish` | Publish Atlas Job | AtlasApprovalResponse |
 | `GET` | `/api/v1/atlas/jobs/{job_id}/approvals` | Get Atlas Approval | AtlasApprovalResponse |
 | `GET` | `/api/v1/atlas/jobs/{job_id}/qa-report-diff` | Diff Atlas Qa Reports | AtlasQaReportDiffResponse |
-| `POST` | `/api/v1/atlas/templates` | Create Atlas Template | AtlasTemplateMutationResponse |
-| `GET` | `/api/v1/atlas/templates` | List Atlas Templates | AtlasTemplateListResponse |
-| `GET` | `/api/v1/atlas/templates/marketplace` | List Atlas Marketplace | AtlasTemplateMarketListResponse |
-| `GET` | `/api/v1/atlas/templates/{template_id}/versions` | List Atlas Template Versions | AtlasTemplateVersionsResponse |
-| `POST` | `/api/v1/atlas/templates/{template_id}/versions` | Create Atlas Template Version | AtlasTemplateMutationResponse |
-| `GET` | `/api/v1/atlas/templates/{template_id}` | Get Atlas Template | AtlasTemplateMutationResponse |
-| `DELETE` | `/api/v1/atlas/templates/{template_id}` | Delete Atlas Template | AtlasTemplateMutationResponse |
 | `GET` | `/api/v1/atlas/templates/subscriptions` | List Atlas Template Subscriptions | AtlasSubscriptionListResponse |
 | `PUT` | `/api/v1/atlas/templates/subscriptions/{subscription_id}` | Update Atlas Template Subscription | AtlasSubscriptionView |
 | `POST` | `/api/v1/atlas/templates/subscriptions/{subscription_id}/upgrade` | Upgrade Atlas Template Subscription | AtlasSubscriptionUpgradeResponse |

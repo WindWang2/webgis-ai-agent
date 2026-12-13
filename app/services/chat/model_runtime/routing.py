@@ -93,7 +93,8 @@ def _resolve_switch_session(explicit: str) -> str:
         if sid:
             return sid
     except Exception:  # noqa: BLE001 — 上下文缺席不阻断披露
-        pass
+        logger.debug("[routing] runtime context session disclosure unavailable",
+                     exc_info=True)
     try:
         from app.services.chat.model_runtime.usage_ledger import (
             current_out_of_band_session,
@@ -101,6 +102,8 @@ def _resolve_switch_session(explicit: str) -> str:
 
         return str(current_out_of_band_session() or "")
     except Exception:  # noqa: BLE001 — 归属解析失败按无主处理
+        logger.debug("[routing] out-of-band session attribution unavailable",
+                     exc_info=True)
         return ""
 
 
@@ -495,8 +498,9 @@ class ModelRouter:
                         model=decision.model_id, failure=failure.value,
                         role=decision.role,
                     )
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception:  # noqa: BLE001 — trace 面缺席不阻断健康台账
+                logger.debug("[routing] fallback trace emit unavailable",
+                             exc_info=True)
         if failure is None:
             self._health.record_success(
                 decision.provider_id, decision.model_id, latency_s=latency_s

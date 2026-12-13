@@ -74,6 +74,10 @@ GLOSSARY_SECTION_ADRS = {
     # 0338 首行标题补写后进位（12-09 D2 / 本波 D14 同款；标题已核验）。
     # 0339 未引入术语表 section —— 不入白名单。
     "Atlas Workbench v5 / Workflow Runtime v5": "0338",
+    # 12-12 波新增 section 进位（标题已按 docs/adr/0340、0341 核验：
+    # 年鉴出版与本地制图工作台 / 工作流运行时 v6 治理面）。
+    "Yearbook & Local Cartography Workbench": "0340",
+    "Workflow Runtime v6": "0341",
 }
 
 #: 存量豁免（冻结于 2026-12-04，实测 305 篇中 108 篇首行无标准标题）。

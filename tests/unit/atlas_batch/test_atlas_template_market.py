@@ -112,6 +112,10 @@ def market_env(tmp_path, monkeypatch):
                               unified_validation_exception_handler)
     app.include_router(atlas_routes.router, prefix="/api/v1")
     app.include_router(atlas_routes.templates_router, prefix="/api/v1")
+    from app.api.routes import atlas_jobs_v5 as atlas_routes_v5  # noqa: E402
+
+    app.include_router(atlas_routes_v5.router, prefix="/api/v1")
+    app.include_router(atlas_routes_v5.templates_router, prefix="/api/v1")
 
     holder = {"user_id": OWNER, "org_id": ORG_A}
 

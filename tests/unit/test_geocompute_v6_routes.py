@@ -31,6 +31,7 @@ def _auth(user_id: str, role: str = "editor") -> dict[str, str]:
 
 _AUTH = _auth("gc-v6-user")
 _AUTH_ADMIN = _auth("gc-v6-admin", role="admin")
+_AUTH_SUPERADMIN = _auth("gc-v6-superadmin", role="admin")
 
 
 @pytest.fixture(autouse=True)
@@ -95,6 +96,22 @@ def v6_env(tmp_path, monkeypatch):
                 u.role = role
                 u.is_active = True
                 u.updated_at = now
+        # 全局 admin（org_id=NULL，c3a9cad47 后唯一可读全局集群控制面的
+        # 角色）：Postgres 侧 org_id 可空（FK 仅在非 NULL 时强制）。
+        su = db.get(User, "gc-v6-superadmin")
+        if su is None:
+            db.add(User(
+                id="gc-v6-superadmin", username="gc-v6-superadmin",
+                email="gc-v6-superadmin@example.com",
+                password_hash="scrypt$16384$8$1$00$00", role="admin",
+                is_active=True, token_version=0, org_id=None,
+                created_at=now, updated_at=now,
+            ))
+        else:
+            su.org_id = None
+            su.role = "admin"
+            su.is_active = True
+            su.updated_at = now
         db.commit()
     finally:
         db.close()
@@ -255,8 +272,19 @@ class TestCancelUpgrade:
 
 class TestClusterMetrics:
     def test_metrics_admin_only_shape(self, v6_env):
+        # 三段鉴权契约（c3a9cad47：org admin 不读全局集群控制面）：
+        # 匿名 401 → 非管理员/org admin 403 → 全局 admin 200。
+        anon = client.get("/api/v1/geocompute/cluster/metrics")
+        assert anon.status_code == 401
+        editor = client.get("/api/v1/geocompute/cluster/metrics",
+                            headers=_AUTH)
+        assert editor.status_code == 403
+        org_admin = client.get("/api/v1/geocompute/cluster/metrics",
+                               headers=_AUTH_ADMIN)
+        assert org_admin.status_code == 403
+        assert "org admins cannot read" in org_admin.text
         resp = client.get("/api/v1/geocompute/cluster/metrics",
-                          headers=_AUTH_ADMIN)
+                          headers=_AUTH_SUPERADMIN)
         assert resp.status_code == 200
         data = resp.json()
         # 有界基数：封闭词表 + 有界投影
