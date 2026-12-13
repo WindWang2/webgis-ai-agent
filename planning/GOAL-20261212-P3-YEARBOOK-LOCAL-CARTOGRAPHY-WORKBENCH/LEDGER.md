@@ -21,3 +21,14 @@
 | R15 | P2 全修:发布文案三元反转/IntegrityError→typed 409(-publish+rollback,过期读竞态测试)/kind mismatch 409(GET+publish)/qa_batch 空集=False/单项长度帽 64·120 typed 400/index download_url 置 None;P3:sidecar 原子写+tasks docstring;share 帽改名不采纳(词表契约稳定) | local_cartography 46 passed(+4);ruff 0 | 通过 | 路由回归 |
 | R16 | 路由回归(test_yearbook_routes+auth_required)+REVIEW/LEDGER 登记 | **60 passed**(+2 kind-mismatch/超长帽);禁改文件面全净(committed+working tree 双查) | 通过 | 提交+PR |
 | R17 | 提交 `6aae3716a`(review 跟进 21 文件)+`17948c56d`(PR_BODY 终态);origin/master 无漂移(仍 55aff956c,零 rebase);push;PR #2418 标题/body 按任务书更新(外部提交所建 PR 沿用,不合并不 watch CI);: any=0 | PR OPEN MERGEABLE;分支 3 提交(检查点+review 跟进+docs) | 通过 | 收尾汇报 |
+
+---
+
+## 2026-12-13/14 复验波（新会话：master 已前移至 029fc4c79，#2418 已合并）
+
+| 轮 | 改动 | 验证 | 结果 | 下一步 |
+|---|---|---|---|---|
+| R18 | 基线重核：origin/master 前移（338a9ee3c P1 / 1b0983a8a P2 / 0eca955c9 P4 / 2baa38e58 P5 / e9ae2289b / **33e39fa09=本目标 PR #2418 已合并** / 2a80fc8f2 / d018321bb / 029fc4c79）；任务书事实「无路由/无前端/无文档」已失效 → 改道为「复验已合并实现 vs Oracle + 差距修复」；新 worktree `wt-20261213-p3`（分支 `zcode/p3-yearbook-workbench-verify-20261213-029fc4c79`）；开局三读（无 open PR；13 个 open issue 均范围外历史残留） | `git log origin/master -25`；`gh pr/issue list`；首次目录测试 64 过 1 挂（test_submit_yearbook_batch_returns_durable_job 顺序依赖） | 通过（发现 1 差距） | R19 flake 根因 |
+| R19 | flake 根因定位：`app/services/jobs/submit.py:28` import 期绑定 `from app.tools._utils import db_session`；`test_yearbook_routes.py` api_env 先补丁 `_utils` 再补丁 `submit.db_session` → 若 submit.py 首次 import 落在补丁窗口内，monkeypatch 把 fake 当「原值」保存并在 teardown「恢复」→ fake 永久泄漏进 submit.py → 后续 batch 测试 submit 写入已销毁 tmp 库、worker 侧查不到 → `AlreadyFinished(job 1 not found)`（最小复现：routes→batch 必挂 ×3；单跑/cartography 先跑必过） | `--tb=long` 全链 traceback；`data/webgis.db` 空库排除真实库写入；2 次最小复现对 | 通过（根因确证） | R20 修复 |
+| R20 | 修复（仅 2 个自有测试文件，零共享基建改动）：`test_batch.py` job_env 补 `submit.db_session` 补丁（对任何先序免疫）；`test_yearbook_routes.py` 模块级预 import `app.services.jobs.submit`（collection 期无补丁活动，绑定必为真实工厂） | 两目录顺序 ×2 = **4 遍全绿（64 passed ×4）**；ruff 双文件 0 | 通过 | 终验链 |
+| R21 | 终验链：auth_required 42 passed（allowlist 零 yearbook 条目、文件对 55aff956c 零 diff）；vitest 17/17；key-completeness 12/12；`: any` 0 命中；lint 0；typecheck 双配置 0；ruff 全仓 0；derived --check 唯一 FAIL=lockfile-freshness（filelock 4.5.1→4.5.3、soupsieve 4.1.4→4.1.5 纯上游补丁版漂移）→ **A/B 证明**：stash 本分支改动后 pristine master 同样仅此一项 FAIL → 预存于 master、非本分支引入、requirements.lock 属 P1 占用面 → 按边界不动、如实登记；其余派生项全 PASS（含 OpenAPI 快照门）→ BREAKING=0 | 全部命令实测；A/B stash 对比 | 通过 | test:ci ×2 / build / Playwright |
