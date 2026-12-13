@@ -77,7 +77,16 @@ def job_env(tmp_path, monkeypatch):
         finally:
             db.close()
 
+    # submit.py 在模块导入期就把 db_session 绑进自己的命名空间（worker.py 是
+    # 函数内惰性 import）：只打源头模块对提交侧不生效 —— 单跑时 submit 尚未
+    # 导入、首次导入落在打桩之后才碰巧取到桩；分片里该模块早被别的测试导入，
+    # 提交侧写全局库、任务侧读临时库 → `job N not found`（12-13 P2 D45）。
     monkeypatch.setattr("app.tools._utils.db_session", fake_db_session)
+    import app.services.jobs.submit as submit_mod
+    import app.services.jobs.worker as worker_mod
+
+    monkeypatch.setattr(submit_mod, "db_session", fake_db_session)
+    monkeypatch.setattr(worker_mod, "db_session", fake_db_session, raising=False)
     yield {"factory": factory, "exports": tmp_path}
     if db_file.exists():
         db_file.unlink()

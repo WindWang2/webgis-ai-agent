@@ -105,7 +105,8 @@
   },
   "legacy_merged": {
     "0034": "四 epic 并行撞号 → c0d8322aa2cb merge（勿再新增 0034_ 前缀）",
-    "0035": "三 epic 并行撞号 → c1e2f3a4b5c6 merge（勿再新增 0035_ 前缀）"
+    "0035": "三 epic 并行撞号 → c1e2f3a4b5c6 merge（勿再新增 0035_ 前缀）",
+    "0119": "P3 #2418 与 P4 #2419 并行撞号 → P3 的 0119_yearbook_local_cartography 线性挂在 0119_workflow_v6_governance 之后（单头；勿再新增 0119_ 前缀）"
   },
   "reservations": {
     "0046": {

@@ -88,6 +88,9 @@ import app.models.spatial_query_view  # noqa: F401, E402  (G37: spatial_query_vi
 import app.models.topology_workbench  # noqa: F401, E402  (G31: topology_*)
 import app.models.atlas_approval  # noqa: F401, E402  (ADR-0338: atlas_approvals / atlas_approval_events)
 import app.models.workflow_budget  # noqa: F401, E402  (ADR-0338: workflow_budgets / workflow_budget_events)
+import app.models.yearbook_publication  # noqa: F401, E402  (ADR-0340: yearbook_publications / yearbook_publication_events)
+import app.models.workflow_governance  # noqa: F401, E402  (ADR-0341: workflow_slas / template_subscriptions / approval_role_grants)
+import app.models.workflow_notifications  # noqa: F401, E402  (ADR-0341: workflow_notifications)
 # 注意：漏 import 任何一个 model 模块，autogenerate 都会把该模块的表当作
 # 「metadata 里不存在」→ 对已迁移库生成 drop_table（数据丢失风险）。
 # security F-09：手工清单已漏掉 ads_fabric / gis_context / harness_journal

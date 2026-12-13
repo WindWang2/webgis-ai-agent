@@ -598,6 +598,10 @@ ARTIFACT_TYPE_UNTESTED 1，均超基线上限；自 11-18 起即红）
   2. 再生成：rebase 后跑完整刷新链，阶段 2 按账本再生两张表，阶段 3 记账。
 - **复验**：补全声明后，未再生前 `test_ledger_is_current` 与 preflight
   `generated_staleness` 立刻把两张表判 stale（盲区已消除）；再生后转绿。
+- **声明里的一个保守多余项**（第三轮 review P3-2）：`app/lib/cancellation.py`
+  并不是生成器的真实读取面（seam 字符串硬编码在 `certification.py`），属沿袭旧声明
+  保留的「seam 契约源」语义声明。保留不改：去掉它要再动已进入终验的 app 文件，
+  而它只会让表多再生一次，不产生错误内容。
 - **教训**：验收命令必须有完整的 `python scripts/refresh_derived_artifacts.py
   --check`（逐生成器字节闸），不能只看 preflight；账本输入面漏声明 =
   闸失明，发现一处要按「生成器真实读取面」补全。
@@ -622,8 +626,9 @@ ARTIFACT_TYPE_UNTESTED 1，均超基线上限；自 11-18 起即红）
     在飞 turn 表的只有 `test_runtime_chaos_pi.py`。
 - **处置**（只改 harness）：`test_runtime_chaos_pi.py` 的 autouse 夹具对
   `_active_turns` 快照 / 还原。产品侧行为正确（后来的 owner 必须扛住旧 turn 的
-  清理，见同文件 `test_route_turn_fixture_cleanup_preserves_other_owners`），
-  `app/` 零改动。
+  清理 —— 受害测试所在文件里的
+  `tests/unit/test_pi_bridge_concurrency.py::test_route_turn_fixture_cleanup_preserves_other_owners`
+  钉住了这一点），`app/` 零改动。
 - **未加全局护栏的理由**：逐文件核对 `register_active_pi_turn` / `_active_turns`
   的全部写入点，均在测试体内或函数级夹具里成对注销，全仓无跨测试共享在飞 turn
   的宽作用域夹具；把 P5 域模块引进 `tests/conftest.py` 的耦合代价大于收益。
@@ -674,3 +679,234 @@ ARTIFACT_TYPE_UNTESTED 1，均超基线上限；自 11-18 起即红）
   以新 PR 交付。基线表仍是 55aff956c（任务书钉死）；终验表改为新头部。
 - P1 的 debt 基线已随 #2416 重钉（`scripts/debt_ratchet_baseline.json` 在新
   master 上有改动）→ 唯一残余 `test_debt_ratchet` 预期 rebase 后消失，以实测为准。
+
+## D32. rebase 后新头部：上游既有红对照（纯净 `d018321bb` 实测）
+
+rebase 后在闸门面先做一次「上游既有 / 本分支引入」对照。**纯净 origin/master
+`d018321bb`**（独立干净检出）实测：`test_debt_ratchet` + `test_live_registry_audit` +
+`test_ci_workflow_governance_contract` 合计 **5 failed / 74 passed**；
+`gen_release_readiness.py --check` exit 1；`gen_resource_certification.py --check` 当前。
+即批量合并后的 master 自身带红，与本分支无关。逐项处置见 D33–D36。
+
+| 项 | 纯净 master | 本分支 rebase 后 | 处置 |
+|---|---|---|---|
+| `test_ci_workflow_governance_contract` ×3 | 红 | 绿 | 本分支修（D33） |
+| `RELEASE_READINESS` 陈旧 | 陈旧 | 当前 | 本分支再生（D36） |
+| `test_live_registry_completeness_ratchet` | 257 > 255 | 256 > 254 | 残余，#2421 所有（D34） |
+| `test_debt_ratchet` | 3 条违规 | 同 | 残余，P1 基线所有（D35） |
+
+## D33. 他波合并缺陷：`.github/workflows/derived-artifacts-refresh.yml`（#2436）治理契约 ×3
+
+- **分类**：他波合并缺陷（与 D24 `model-catalog-refresh.yml` 同类）。
+- **现象**：`concurrency.cancel-in-progress: false` 未含 PR 条件式；顶层
+  `permissions.contents: write`（治理契约：顶层最小权限 read，写权限只给显式 job）。
+- **处置**：顶层 `contents: read` + 推分支的 job 显式 `contents: write`；
+  `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`。该 lane 只
+  `workflow_dispatch`，表达式恒为 false —— 行为与原字面量一致。
+- **复验**：`test_ci_workflow_governance_contract` 10 passed ×2；yaml 解析：顶层
+  read / job write / 条件式。
+
+## D34. rebase 后 `binding_unbacked` 256 > 254（#2421 所有，残余）
+
+- **数值链**：基线 255（上限 254，基线红）→ V2 254（本波真实绑定 −1）→ 批量合并后
+  master 257（上限被早期快照 `8dfa2f8df` 误钉成 255 —— 那是本波后来在 D11 撤回的
+  误诊重钉，但快照已随 #2417 合入）→ rebase 后本分支 256 / 上限 254（撤回误钉）。
+- **+2 的来源**：#2421 的 `execute_python` / `python_workspace`
+  （`capabilities=["python_code_execution"]`，无算法链）。`_audit_planner` 的
+  docstring 自述「声明无算法链支撑 = warning（合法态：交互/编排/巡检工具）」，先例是
+  由所属波次披露进位。#2421 合并时该测试已是基线红，未被拦住。
+- **不上调的理由**：任务书「棘轮上限只降不升」。
+- **对冲扫描（未采纳）**：256 个未绑定工具里，自身源码引用算法 id 的只有
+  `cluster_stability` / `density_edge_diagnostic` —— 均为科学评测原语（读描述符做
+  诊断，不是执行入口；真正的候选是 `spatial_cluster` / `kde_surface`）。把它们登记成
+  候选 = 向规划器谎报能力，且 `tool_candidates` 顺序参与运行时清单指纹。
+- **处置**：残余，如实列入红灯清单；跨波请求见 PR 正文（由 #2421 owner 披露进位
+  254 → 256，或经明确授权后由本 PR 代改一行）。
+
+## D35. rebase 后 `test_debt_ratchet`（P1 基线所有，残余）
+
+- 纯净 master：`unannotated_defs 1878 > 1870 (+8)`、`dict_str_any 9629 > 9530
+  (+99)`、`god_modules NEW app/api/routes/atlas_jobs.py (2161)`。P1 #2416 重钉的基线
+  被其后合并的 P3 / P4 / P5 / #2421 顶破。
+- 本分支未触碰 `scripts/debt_ratchet_baseline.json`（边界）；本波 diff 中
+  `dict[str, Any]` 行 +3 / −3（签名重排带来的位移），零净增。
+- **处置**：残余；基线归 P1。
+
+## D36. rebase 后 `RELEASE_READINESS` 陈旧（上游既有）
+
+- 纯净 master 上 `gen_release_readiness.py --check` exit 1；刷新链阶段 4 只校验不重写。
+- **处置**：显式再生（入库语义：无车道证据快照 —— gates 全绿 + 车道 not-run +
+  verdict NOT-READY）+ 账本 `--update`。diff 仅 preflight 的 `generated_hand_edits`
+  由 fail 转 pass 与生成时 commit 标识（`--check` 比对时剔除该字段）。
+- **复验**：干净检出上 `--check` → ok；账本复核 fresh。
+
+## D37. 终验 A（新头部 `9d8a41803` 干净检出）暴露的批量合并后红：总览
+
+并行波次全部合入后的 master 自带一批交叉缺陷（纯净 `d018321bb` 逐例同红）。
+终验 A 六分片 × 三遍逐例分诊如下；除两条残余（D34 / D35）外均已修。
+
+| 分片 | 失败项 | 分类 | 处置 |
+|---|---|---|---|
+| 2（三遍稳定） | `test_adr_numbering::test_ubiquitous_language_adr_section_attribution` | 测试过期（他波合并缺陷） | D38 |
+| 3（仅逆序遍） | `test_pi_bridge_leak::test_no_retained_objects_or_memory_growth` ×2 | harness 顺序泄漏 | D39 |
+| 6（pass1 / pass2 稳定） | `test_quality_v3_coordination::test_referenced_files_ratchet_no_new_dangling_on_master` | 基线只降（两波修复的汇合） | D42 |
+| 6 | `test_alembic_metadata::test_alloc_check_passes_on_current_tree` | 跨波合并面（领号登记） | D41 |
+| 6 | `test_prompt_tool_name_integrity_438::test_backticked_tool_references_resolve` | 测试过期（白名单未随动） | D43 |
+| 6 | `test_audit4_catalog_and_discovery::test_schema_budget_bounds_tier2_bytes` | 测试过期（预算契约已变） | D40 |
+
+## D38. 术语表 ADR 归属矩阵未随动（P3 #2418 / P4 #2419）
+
+- **现象**：`术语表 ADR section 归属漂移`，actual 比 expected 多 2 项。
+- **根因**：两波各自在 `UBIQUITOUS_LANGUAGE.md` 新增了带 ADR 归属的 section
+  （`Yearbook & Local Cartography Workbench (ADR-0340)`、`Workflow Runtime v6
+  (ADR-0341)`），测试里的「人工复核矩阵」`GLOSSARY_SECTION_ADRS` 要求新增 section
+  必须显式登记，未随动。
+- **处置**：补两项，归属按 `docs/adr` 标题核验（0340「年鉴与本地制图工作台」、
+  0341「工作流运行时 v6」）。纯净 master 同红。
+- **复验**：该文件 9 passed ×2。
+
+## D39. 终验 A 分片 3 逆序遍：`tests/unit/test_pi_bridge_leak.py::test_no_retained_objects_or_memory_growth` ×2
+
+- **分类**：harness 顺序泄漏（与 D18 / D25 / D28 同族；D28 的另一处受害面）。
+- **现象**：正向两遍全绿，逆序遍 `tracemalloc current=26454838` > 4.5MB。真正的
+  泄漏守卫（dispatch 结果 retained ≤5）通过，红的只是「字节足迹量级」这道次级断言。
+- **根因**：`tests/test_logging_config.py::TestSetupLoggingFromEnv` 调
+  `setup_logging_from_env()`，非 production 环境下直接把**根日志器**设为 DEBUG，
+  三个用例调完不还原。同 worker 后续的 `test_pi_bridge_leak` 在测量窗口内被捕获
+  13,781 条 aiosqlite DEBUG 记录（+1,057 条 INFO），这些 LogRecord 在用例结束前
+  一直被捕获器持有，全被计成「保留内存」。
+- **证据**：两模块同进程串行 —— `test_logging_config.py → test_pi_bridge_leak.py`
+  **确定性失败**（`current=26441462`，与分片内同量级）；逆序 14 passed。
+  按 worker 重建逆序遍执行序：gw1 上 174 个前序模块里触及全局日志配置的只有它。
+- **处置**（只改 harness）：`tests/test_logging_config.py` 加 autouse 夹具，还原根
+  日志器级别。受害测试不动（它的量具没有错，错的是被泄漏的输入）。
+- **复验**：两种顺序各两遍，4/4 全绿（14 passed）。
+
+## D40. tier-2 schema 预算断言只钉固定常量（P5 ADR-0342 WP5）
+
+- **现象**：`tier-2 schema 增量 20779 字节超过硬预算 18432`。
+- **根因**：P5 #2420 把 tier-2 预算改为按相关域数自适应
+  （`_tier2_schema_budget_bytes`：基础 18KB + 每多一个相关域 2KB，封顶 +6KB）。
+  该查询命中 4 个域（chinese / osm / raster / statistics），产品实际预算 24,576；
+  20,779 在预算内。测试仍钉固定常量，对新契约误红。
+- **归因**：基线同一查询 18 件 / 15,755 字节；新头部 27 件 / 20,779（多出的是
+  chinese 域 9 件工具）。纯净 master 20,785（本分支反而小 6 字节）—— 超出不是
+  本波引入。
+- **处置**：断言拆成两条，**原断言强度保留** —— ① 默认口径 ≤ 自适应预算且预算
+  不超过封顶；② `TOOL_SCHEMA_TIER2_ADAPTIVE=0`（P5 自己的回滚开关）固定预算口径
+  下 ≤ 基础预算 18KB（原断言原样）。tier-1 必发不截断断言不动。
+- **复验**：1 passed ×2。
+
+## D41. alembic 0119 并行撞号未登记（P3 #2418 / P4 #2419）
+
+- **现象**：`alloc_migration.py --check`：`0119_workflow_v6_governance.py` 与
+  `0119_yearbook_local_cartography.py` 均报「前缀 0119 未在任何段位/legacy 登记」。
+- **事实**：两波各自落了 0119 前缀的迁移；P3 的 `down_revision` 已线性挂在 P4 的
+  `0119_workflow_v6_governance` 之后 —— revision id 全局唯一、`alembic heads` 单头，
+  不需要 merge revision。缺的只是登记。
+- **处置**：`migrations/.alloc.json` 的 `legacy_merged`（登记簿自带的「历史撞号块」
+  位，0034 / 0035 两次撞号即如此收敛）登记 0119 并写明来由。沿上一个 P2 波
+  `9709eae29`「alembic 0118 补领号（P4 合并面）」的先例。不重编号：重编号要改
+  P3 迁移的 revision id，属 P3 owner 的决定（见 PR 正文跨波请求）。
+- **复验**：`--check` → `OK: 111 个迁移通过领号/唯一性/单头检查`。
+
+## D42. 悬空引用基线第 6 条已可解析
+
+- **现象**：`存量悬空应恰为 5 条，实际 6`。
+- **根因**：P3 在其分支给 `docs/integration/adr-link-baseline.json` 加了第 6 条
+  （ADR-0339 → `scripts/model_catalog_drift_check.py`），因为该脚本当时被
+  `.gitignore` 吞掉未入库。本波已把脚本入库（WP6），这条登记变成多余的。
+- **处置**：删除该条（基线 6 → 5，只降不升；当前树实际悬空 0 条）。
+- **复验**：`test_quality_v3_coordination` 整文件绿（两遍）。
+
+## D43. 系统提示词反引号 `input_refs` 未入非工具术语白名单（#2421）
+
+- **现象**：`SYSTEM_PROMPT: input_refs` 被判为「解析不到已注册工具」。
+- **根因**：#2421 的 Python 编程提示段以反引引用了 `execute_python` 的参数名
+  `input_refs`；该测试的白名单 `NON_TOOL_BACKTICKED_TERMS` 正是为此而设
+  （既有先例 `show_refs`），未随动。
+- **处置**：白名单补一项并注明来由。
+- **复验**：该文件绿（两遍）。
+
+## D44. 第三轮独立 review 清偿（12-13；范围 = 第二轮之后的增量 `095d2ff61` + `9d8a41803`；结论 ACCEPT，P0 0 / P1 0 / P2 0 / P3 3）
+
+| 条目 | 意见 | 处置 |
+|---|---|---|
+| P3-1 | `_RssGrowth` 50ms 采样间隙的理论盲区；「与 test_scale 同一量具」措辞略夸大（多一项高水位抬升） | 措辞采纳（改为「同族量具」；AST 除 docstring 外与已验提交逐字等价）；采样间隔不改（reviewer 自认现实不可达，且改间隔是行为改动） |
+| P3-2 | `app/lib/cancellation.py` 不是认证表生成器的真实读取面 | **保留**并记录（D27）：去掉要再动已进入终验的 app 文件，而它只让表多再生一次 |
+| P3-3 | D28「见同文件」指代易误读 | 采纳：改为明确路径 |
+
+- reviewer 明确声明**无法只读复核**的两项：逐生成器 `--check` 18/18（运行时声明）、
+  未绑定工具的全量对冲扫描 —— 以本波实测为准（`refresh-post-rebase-check.log`；
+  D34 的扫描输出）。
+
+## D45. 终验 A 分片 5：`tests/unit/local_cartography/test_batch.py::test_submit_yearbook_batch_returns_durable_job`（三遍稳定红）
+
+- **分类**：测试缺陷 —— 夹具打桩点与代码绑定不符，依赖 import 顺序（P3 #2418 的测试）。
+- **现象**：eager 任务里 `AlreadyFinished: job N not found`，N 逐遍不同（21 / 10 / 1）。
+  连全新库的第一条（N=1）都「查不到」→ 不是 id 问题，是提交侧与任务侧读写的不是
+  同一个库。
+- **根因**：夹具只打桩源头 `app.tools._utils.db_session`。`app/services/jobs/submit.py`
+  在**模块导入期**就把 `db_session` 绑进自己的命名空间（`from app.tools._utils
+  import db_session`），打桩对提交侧不生效 → 提交写全局库（id 是全局库的自增）；
+  `worker.py` 是函数内惰性 import，拿到的是桩 → 任务读临时库。
+  **单跑能过纯属巧合**：那时 submit 模块尚未导入，首次导入落在打桩之后，
+  绑定到的恰好是桩；分片里该模块早被别的测试导入 → 必红。
+- **证据**：在测试之前先 `import app.services.jobs.submit` 再跑该用例 →
+  **确定性复现** `job 1 not found`；纯净 master 单跑通过（同样靠巧合）。
+- **处置**（只改该测试的夹具）：按同类 `job_env` 夹具的既有写法，显式打桩
+  `submit_mod.db_session` 与 `worker_mod.db_session`。产品代码零改动。
+- **复验**：整文件 9 passed ×2；「先导入再跑」的复现用例 1 passed。
+
+## D46. 终验 A 分片 5：`test_model_metadata_registration::test_alembic_env_imports_every_table_module`（三遍稳定红）
+
+- **分类**：他波合并缺陷（与 V2 里 P4 #2413 的那例同类，换了一批模块）。
+- **现象**：`migrations/env.py 缺少模型模块 import: ['workflow_governance',
+  'workflow_notifications', 'yearbook_publication']`。
+- **根因**：P3 #2418（`yearbook_publication`）与 P4 #2419（`workflow_governance`、
+  `workflow_notifications`）新增模型模块未接入 `migrations/env.py` 的显式清单 ——
+  autogenerate 会把这些表当作 metadata 不存在并生成 `drop_table`。纯净 master 上
+  缺 5 个（另 2 个 `atlas_approval` / `workflow_budget` 本分支在 V2 已补）。
+- **处置**：`migrations/env.py` 补 3 行 import（不触碰 `migrations/versions/0118_*`）。
+- **复验**：`test_model_metadata_registration` + `test_alembic_metadata` 绿（两遍）。
+
+## D47. 终验 A 分片 5：`test_structural_perf_gates::test_context_schema_bytes_gate[multi_domain_turn]`（三遍稳定红）
+
+- **分类**：两笔叠加 —— 他波 +10（残余，#2421 所有）+ 本波 +10（有意的能力变更，
+  已在本波内抵消）。
+- **基线机制**：`tests/quality/structural_baselines.json` 的
+  `context_chars_multi_domain_turn = 39459`，由 P5 `a3c388714`（ADR-0342）在其分支上
+  钉定；闸的语义是「上下文膨胀必须显式抬基线」。
+- **逐工具归因**（与闸同口径的测量，逐棵树对照）：
+
+  | 树 | 总字符 | 与前一列的差异 |
+  |---|---|---|
+  | 55aff956c | 34,698（51 件） | — |
+  | 纯净 master `d018321bb` | 39,469（55 件） | 新增 5 件工具、`list_available_tools` 692 → 702 |
+  | 本分支（修前） | 39,479 | `ts_smooth_gapfill` 807 → 817 |
+  | 本分支（修后） | **39,467** | `ts_smooth_gapfill` 805 |
+
+- **本波的 +10**：D19 把 `ts_smooth_gapfill.values` 放宽为可空（让文档承诺的
+  「null = 缺口」在 dispatch 面可达），wire schema 的 `items.type` 由 `"number"` 变为
+  `["number", "null"]`。
+- **处置**：任务书禁止抬基线，所以在本波自己的改动范围内抵消 —— 该参数的描述
+  `数值序列（JSON 数组；NaN/null 视为缺口）` 精简为 `数值数组（null 视为缺口）`
+  （−12）：「JSON 数组」与 schema 的 `type: array` 重复，「NaN」在 JSON 线上本就
+  无法表达（这正是 D19 那个缺陷的成因）。语义更准确，本波对该闸净 **−2**。
+  派生面：质量链四个文件随之再生。
+- **残余（#2421 所有）**：`list_available_tools` 的域枚举因 #2421 新增 `python` 域
+  多了 10 字符（定义文件 `app/tools/meta_tools.py` 在基线之后未变），而 P5 的基线
+  钉在 #2421 合并之前 → 任何树上都 39,467~39,469 > 39,459。
+  **需 P5 / #2421 显式抬基线**（`STRUCTURAL_UPDATE_BASELINES=1` + PR 说明）。
+
+## D48. 终验 A 收尾：残余汇总更新为 3 例
+
+| 残余 | 分片 | 归属 | 需要的动作 |
+|---|---|---|---|
+| `test_debt_ratchet::test_checked_in_baseline_passes` | 1 | P1 基线 | 在新头部重钉（3 条违规来自其后合入的波次） |
+| `test_live_registry_audit::test_live_registry_completeness_ratchet` | 4 | #2421 | `binding_unbacked` 披露进位 254 → 256 |
+| `test_structural_perf_gates::test_context_schema_bytes_gate[multi_domain_turn]` | 5 | #2421 / P5 | 结构闸基线 39,459 → ≥ 39,469 |
+
+三例的共同点：清偿方式都是「抬一个基线 / 上限」，而任务书约束本波只降不升。
+本波自身对三者的贡献分别是：零净增（`dict[str, Any]` +3/−3）、−1（255 → 254）、
+−2（结构闸）。
