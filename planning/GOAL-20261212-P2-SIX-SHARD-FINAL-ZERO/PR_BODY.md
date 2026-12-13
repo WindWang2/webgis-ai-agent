@@ -52,6 +52,12 @@
    同号 job 在派发前被判取消——基线里分片 2 `test_delivery_loop_real_services` 与
    分片 3 `test_malicious_names…` 两例「只在其中一遍红」的共同根因（纯净树确定性
    复现 2/2；探针：修前 544 条残留 / 386 条含已取消令牌）。
+   - **同族第二处**（终验第一遍才显形）：`test_api_g31::test_review2_session_only_tool_journey`
+     在同步测试体里绑定 `ToolExecutionContext` 不复位，contextvar 写入落在 pytest
+     主线程活动上下文上并被后续测试继承 → `execute_execution_plan` 的会话隔离门
+     （#1708）读到别人的 session 而 fail-closed 误拒（`test_partition_entries` ×2）。
+     基线清单下二者分属不同分片故不显形；新增 6 个测试模块使轮转清单位移后同
+     worker 相邻即触发（纯净树确定性复现 2/2）。
 5. **派生物**：`scripts/model_catalog_drift_check.py` 被 ADR-0339 与工作流引用，但
    `.gitignore` 的 `/scripts/*` 把它吞掉从未入库（#2412 合并缺陷；本地有文件时
    preflight 照样绿）；workflow-catalog 指纹漂移；quality 清单陈旧。
@@ -70,7 +76,7 @@
 | 工具面缺陷 | `app/tools/print_layout_tools.py` | `plan` 形参 → `service.preview(plan_override=…)`（与 REST 同契约） |
 | 他波合并缺陷 | `migrations/env.py`、`app/services/chat/sse_contracts.py`、`.github/workflows/model-catalog-refresh.yml` | 两行模型 import；词表登记 3 个事件类型；`concurrency.group` |
 | 描述符/变体 | `app/tools/{acceptance,session_model,turn_context,feature_proposal}_tools.py`、`app/lib/gis/algorithms/{data_access,network,terrain}.py` | `tags` ×11、`side_effect` ×2（见 Review 节的风险说明）；4 个重算法按实现活守卫声明规模窗口 |
-| harness | `tests/conftest.py`、`tests/data_operations/test_scale.py` | 取消令牌表 autouse 复位；RSS 量具改真实增量（阈值 1200 不动） |
+| harness | `tests/conftest.py`、`tests/topology_workbench/test_api_g31.py`、`tests/data_operations/test_scale.py` | 两个 autouse 复位夹具（取消令牌表 / 工具执行上下文）；泄漏源测试加复位器；RSS 量具改真实增量（阈值 1200 不动） |
 | 派生物 | `scripts/model_catalog_drift_check.py`（新增）、`.gitignore`、`docs/quality/*`、`docs/catalog/execution-catalog/*`、`docs/workflows/workflow-catalog.md`、`docs/science/BENCHMARK_MANIFEST.md` | 脚本入库 + 白名单一行；全部再生成（quality 链 4 轮级联 + 账本 `--update`） |
 | 棘轮 | `docs/quality/findings-baseline.json` | 上限下调（见验证节） |
 | 门与文档 | `scripts/check_import_boundaries.py`、`docs/architecture.md`、`docs/quality/SHARD_RED_LIST.md`、12-06 波 PR_BODY | h01 错误信息/文档引用同步登记表；红灯清单重写；一处 file-URL 字面量改述 |
@@ -96,6 +102,12 @@
 - **P3（年鉴/本地制图）** `app/tools/local_stats.py` + `platform.py`：#2410 回归的
   最小修复（装饰器归位 + 一条候选登记），未触碰 `app/services/local_yearbook.py`。
 - **P4** `migrations/env.py`：#2413 新模型模块漏接显式清单，补两行。
+- **已合并的 12-06 波**（`GOAL-20261205-P2-FRONTEND-CARTOGRAPHY-CI-ENV-GATES`）
+  `PR_BODY.md` 一处：历史文档里记录的 grep 命令含三斜杠 file-URL 字面量，触发
+  `test_planning_markdown_has_no_absolute_file_links`（该门对 `planning/**` 整体
+  fail-closed）。处置为就地改述并注明（证据内容「命令意图 + 0 命中」保留），
+  **没有**为历史文档给门开豁免。该波已合并、非 open PR；独立 review 复核认定
+  「保留 + 披露」优于豁免。
 
 ## 验证命令与输出摘要（Test Evidence）
 
@@ -134,7 +146,22 @@
 
 ## Review 意见与清偿（Independent Review）
 
-{{REVIEW_SECTION}}
+- Reviewer：只读 subagent（独立于实现者，不改文件、不跑重负载）；两轮。
+- 结论：第一轮（`96e2b4aba`）**ACCEPT-AFTER-FIXES** → 第二轮（清偿增量）**ACCEPT**。
+- 计数：第一轮 P0 ×0 / P1 ×0 / P2 ×1 / P3 ×6；第二轮 P0 ×0 / P1 ×0 / P2 ×0 /
+  P3 ×2（均为 PR 正文文字，已回填）。**未清偿的 P0 / P1：无。**
+- 逐条清偿：
+  - `P2-1 「42 例全部修复」言过其实（debt_ratchet 留红）` → 提交说明与本正文改为
+    「41/42 清偿 + 1 例 P1 所有权残余」并写明合并顺序依赖。
+  - `P3-1 terrain.py 注释声称的等式不成立` → 注释更正（硬顶只在实现常量上）。
+  - `P3-2 expected_revision 注释机理不准` → 改为 schema 层面的准确表述。
+  - `P3-3 改写他波历史文档以过文档门` → 保留 + 显眼披露（见跨波节）。
+  - `P3-4 test_skill_api 夹具污染全局库` → 只删自己建的行。
+  - `P3-5 gpu 派发断言调整` → 认定合理，无动作。
+  - `P3-6 findings-baseline note4 少列一处` → 补齐。
+  - 第二轮对执行上下文泄漏修复做了探针实证（pytest-asyncio 1.5.0 / auto 模式下
+    同步夹具复位先于任务上下文拷贝；无合法夹具用法被破坏）。
+- 未清偿项：无 P0 / P1。全文见 `planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/REVIEW.md`。
 
 ## 风险与回滚（Compatibility & Rollback）
 

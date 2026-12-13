@@ -98,9 +98,15 @@ def _rpc_commands(rpc: MagicMock) -> list[str]:
 
 @pytest.fixture(autouse=True)
 def _clean_bridge_state():
+    # 在飞 turn 表是进程级状态：本模块有测试往里栽「后来的 owner」条目
+    # （G22-P1 身份契约下，旧 turn 的注销按 turn_id 不匹配必须弹不掉它），
+    # 所以每个测试结束后把表还原成进入时的样子，而不是只清缓存。
+    active_turns_before = dict(bridge_mod._active_turns)
     bridge_mod._session_executed_sets.clear()
     bridge_mod._dispatch_result_cache.clear()
     yield
+    bridge_mod._active_turns.clear()
+    bridge_mod._active_turns.update(active_turns_before)
     bridge_mod._session_executed_sets.clear()
     bridge_mod._dispatch_result_cache.clear()
 

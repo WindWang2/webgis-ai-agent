@@ -573,3 +573,104 @@ ARTIFACT_TYPE_UNTESTED 1，均超基线上限；自 11-18 起即红）
 | P3-4 | `test_skill_api` 夹具向全局库写入且不清理 | 采纳：改 yield 夹具，只删自己建的行 |
 | P3-5 | gpu 派发断言由相位改为事件+离开 queued（认定合理，仅记录） | 无动作 |
 | P3-6 | `findings-baseline.json` note4 只列 4/5 处工具面缺陷 | 采纳：补齐 |
+
+## D27. 终验新增（分片 6，三遍稳定红）：`test_cancellation_resource_certification::test_certification_tables_current`
+
+- **分类**：派生物 staleness（本波自己造成；WP6 的盲区）。
+- **现象**：`docs/quality/certifications/RESOURCE_SAFETY.md` 与 `generate()` 字节不一致。
+- **根因**：该表由算法注册表内省而来；本波为 4 个重算法补 `backend_variants`（清
+  `ALGO_HEAVY_NO_VARIANTS`）后 `algorithm_backend_variants` 由 42/274 变 46/274。
+  `artifact_graph.DECLARED` 里两张认证表的输入只声明了 `cancellation` +
+  `geo_analysis`，不含算法注册表 / 域包 / `json_size` / 其余扫描根 —— 账本报
+  fresh，刷新链阶段 2「按账本 stale 再生成」直接跳过，preflight 的
+  `generated_staleness` 同盲（V2 检出上 preflight 6/6 PASS 而表是陈旧的）。
+- **证据**：`generate()` 对检出文件的 unified diff 仅 1 行（42 → 46）；
+  `CANCELLATION_COVERAGE.md` 字节一致。逐生成器字节闸
+  `python scripts/gen_resource_certification.py --check` 在 V2 检出上 exit 1
+  （`stale: …/RESOURCE_SAFETY.md`）—— 它抓得住，但不在本波此前的验收命令里。
+- **处置**：
+  1. 根因：`app/lib/quality/artifact_graph.py` 新增 `_CERTIFICATION_INPUTS`
+     （取消扫描根 ×6 + 内省代码 + `json_size` + 算法注册表 + `app/lib/gis/algorithms`），
+     两张认证表共用；`tests/quality/test_generated_artifact_graph.py` 加守卫
+     `test_certification_tables_declare_their_real_inputs`（与
+     `certification.HEAVY_SCAN_ROOTS` 同步，漏声明即红）。写法沿用同文件 R1-M3
+     对 `BENCHMARK_MANIFEST.md` 的同类修复。
+  2. 再生成：rebase 后跑完整刷新链，阶段 2 按账本再生两张表，阶段 3 记账。
+- **复验**：补全声明后，未再生前 `test_ledger_is_current` 与 preflight
+  `generated_staleness` 立刻把两张表判 stale（盲区已消除）；再生后转绿。
+- **教训**：验收命令必须有完整的 `python scripts/refresh_derived_artifacts.py
+  --check`（逐生成器字节闸），不能只看 preflight；账本输入面漏声明 =
+  闸失明，发现一处要按「生成器真实读取面」补全。
+
+## D28. 终验新增（分片 2，三遍里两遍红）：`tests/unit/test_pi_bridge_concurrency.py::test_concurrent_pi_bridge_turns_isolation_and_no_crosstalk`
+
+- **分类**：harness 顺序泄漏（基线既有；D18 / D25 同族）。
+- **现象**：`AssertionError: assert None == 'sess-concurrency-B'`（第 139 行：
+  单一在飞 turn 时 `active_turn_correlation(session_id=None)` 应回 B）。
+- **根因**：`tests/test_runtime_chaos_pi.py::test_abort_toctou_sid_flip_logs_warning`
+  在 abort RPC 期间往进程级 `_active_turns["sess-A"]` 栽了一条别的会话的条目
+  （模拟交接）；按 G22-P1 身份契约，旧 turn 的注销因 turn_id 不匹配弹不掉它，
+  测试结束也不还原 —— 该模块 autouse 夹具只清 `_session_executed_sets` /
+  `_dispatch_result_cache`。受害测试断言过「A 已清、B 仍在」，表里实际 2 条 →
+  返回 None。
+- **为何基线不见**：轮转清单位移（D25 教训再次应验）。三遍里 pass2 绿不是测试
+  时序而是 xdist 动态分派把两模块拆到了不同 worker。
+- **证据**：
+  - 纯净树（55aff956c）单进程 `test_runtime_chaos_pi.py → test_pi_bridge_concurrency.py`
+    **确定性 1 failed**（同一断言）；逆序 23 passed。
+  - 按 worker 重建三份 `-v` 日志的执行序：两遍红的共同前序模块 24 个，其中触及
+    在飞 turn 表的只有 `test_runtime_chaos_pi.py`。
+- **处置**（只改 harness）：`test_runtime_chaos_pi.py` 的 autouse 夹具对
+  `_active_turns` 快照 / 还原。产品侧行为正确（后来的 owner 必须扛住旧 turn 的
+  清理，见同文件 `test_route_turn_fixture_cleanup_preserves_other_owners`），
+  `app/` 零改动。
+- **未加全局护栏的理由**：逐文件核对 `register_active_pi_turn` / `_active_turns`
+  的全部写入点，均在测试体内或函数级夹具里成对注销，全仓无跨测试共享在飞 turn
+  的宽作用域夹具；把 P5 域模块引进 `tests/conftest.py` 的耦合代价大于收益。
+- **复验**：两种顺序各两遍，4/4 全绿（23 passed）。
+
+## D29. 终验新增（分片 3，三遍里一遍红）：`tests/unit/temporal_media/test_faults.py::test_resource_measurement_unique_frames_vs_encoded_frames`
+
+- **分类**：harness 量具缺陷（D17 `test_scale` 同族）。
+- **现象**：`assert 2280892 < 2 * 1024 * 1024`。
+- **根因**：`resource.getrusage(RUSAGE_SELF).ru_maxrss` 是 worker 进程**生命期**
+  高水位，不是本测试管线的内存；同 worker 先序重测试的堆被整笔记到本测试头上。
+- **证据**（真实复现：仓库外临时件占 2.4 GiB 后释放，把进程高水位抬上去）：
+
+  | 场景 | 旧量具（生命期峰值） | 新量具（管线自身增量） |
+  |---|---|---|
+  | 单跑 | 411,936 KB | 3,384 KB |
+  | 前面有重测试 | 2,526,640 KB → **同一断言红** | 3,400 KB |
+
+- **处置**（只改 harness）：量具改为「进入时 RSS 为基线的增量峰值」（采样线程
+  50ms + 末次采样 + 高水位抬升，三者取大），阈值 2 GiB 不变；证据 JSON 改记
+  `pipeline_rss_growth_kb` 与 `process_lifetime_peak_rss_kb` 两个显式键（原
+  `peak_rss_kb` 无消费方）。
+- **为何不是放宽**：旧断言在单跑时量的是「解释器 + 导入 + 管线」，在分片里量的
+  是「同 worker 历史」，两者都不是注释所称的「管线预算」；新量具量的才是管线
+  自身。阈值数值未动。
+
+## D30. 终验一次性事件（分片 2 首趟作废）：worker 段错误
+
+- 12-13 13:00–13:40，V2 检出分片 2 pass1 跑到约 96% 时 gw1 `Segmentation fault`
+  （线程池线程、`concurrent/futures/thread.py:59 run` 之下的 C 可调用），随后
+  控制器挂死 → 驱动 `timeout` 收口，该遍判 VOID（日志留存
+  `sh2-pass1.log.segv-void`）。
+- 复现尝试：尾部 45 个文件单跑 670 passed 无崩溃；带 `-v` 重跑分片 2 三遍未再现。
+- 嫌疑点（未证实）：`app/services/chat/pi_rpc_client.py:1385` 的
+  `run_in_executor(None, proc.stderr.readline)`（P5 域）。
+- 处置：**不声称已修**。驱动加固（异常 rc 重试一次、CRASH 行入 driver.log）；
+  后续复跑带 `PYTHONFAULTHANDLER=1`，再现时留 Python 栈。
+
+## D31. 交付形态变更：#2417 已按早期快照合并，剩余工作 rebase 后另开 PR
+
+- 12-13 13:16（本地）#2417 被合并，head = `8dfa2f8df`（12-12 23:31 的快照：
+  3 个测试文件的断言对齐 + 早期规划文档，1 提交 10 文件）。本波主体 V2
+  （`1363af3c4`，71 文件）当时未推送，**不在 master 里**。
+- 同批合并：P1 #2416 / P3 #2418 / P4 #2419 / P5 #2420 / #2421 / #2435 / #2436，
+  origin/master → `d018321bb`。
+- 处置：`git rebase origin/master`（派生物冲突取上游后重生成；规划文档取本波
+  新版；`portable_session.py` 两侧改不同区域），rebase 后重跑 WP6 与六分片终验，
+  以新 PR 交付。基线表仍是 55aff956c（任务书钉死）；终验表改为新头部。
+- P1 的 debt 基线已随 #2416 重钉（`scripts/debt_ratchet_baseline.json` 在新
+  master 上有改动）→ 唯一残余 `test_debt_ratchet` 预期 rebase 后消失，以实测为准。
