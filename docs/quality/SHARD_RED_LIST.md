@@ -25,14 +25,16 @@
 >   （`tests/unit/workflow_runtime/test_p4_webhooks.py`）——六分片清单逐字节不变、
 >   该文件没有被任何模块 import——分片 2–6 的被测集合没有变化。
 > - rebase 带来的差异：在本分支重新生成派生物后，质量清单 / 质量报告及其账本与终验时
->   **逐字节相同**；`RELEASE_READINESS.{json,md}` 与 `generated-artifacts.json` 各差
->   一行（「生成时的提交号」及账本里对应的两个指纹）。
+>   **逐字节相同**；`RELEASE_READINESS.{json,md}` 各差一行（「生成时的提交号」），
+>   `generated-artifacts.json` 差两行（账本里对应的两个指纹）。
 > - 收尾复跑还抓到一处**产品侧的读竞态**（会话目录对交付作业的两次并发读，§三 末行），
->   修复只动 `app/services/generated_files/catalog.py` 与两个测试文件（其一即上面那个
->   分片 1 的测试文件）。
+>   修复只动 `app/services/generated_files/catalog.py` 与两个测试文件（分别在分片 1 与
+>   分片 4 的清单内，都不是上面那个 webhook 测试文件）；其后有一个只动这两个测试文件的
+>   加固提交。
 > - 最终提交相对取数树的全部差异、读取派生物的测试与可达目录聚合的测试在最终提交上的
->   复跑结果，见 §一 表后。复核命令见 DECISIONS D51 / D54 / D55；生成本清单的脚本是
->   执行机上的临时件，不入库。
+>   复跑结果，见 §一 表后。
+> - 本清单由脚本生成，差异分类、派生物「只差提交号」、读取方与可达集合的判定也是同一个
+>   脚本做的——它是执行机上的临时件，不入库；逐项的复核命令列在 DECISIONS D51 / D54 / D55。
 > 清单按新头部重生成：六分片各 494 模块（`55aff956c` 时为 491/490）。
 > 失败集按 junitxml 逐案比对；原始日志在执行机 `/tmp/p2zero/final2`、`final3`、
 > `final4`、`final5`（临时文件，供复核，不入库）。
@@ -51,21 +53,23 @@
 **结论**：六分片在最终读数上各三遍（两遍正向 + 一遍逆序）合计 113286 个用例·趟，**失败并集 3 例，全部是其他波次所有的基线 / 上限**（`test_debt_ratchet` → P1；`test_live_registry_completeness_ratchet` 与结构性能闸 → #2421）。任务书基线（55aff956c）的 42 例既有红全部清偿；终验过程中又抓到 17 类红、清偿 16 类（§三 共 17 行：harness 既有的顺序泄漏 / 量具 4 类、本波派生物账本盲区 1 类、并行波次批量合并后的交叉缺陷 10 类——其中结构性能闸只清偿了本波自己的那一半，剩余部分计入残余——收尾补跑才暴露的竞态 2 类：测试侧的跨秒重签、产品侧的目录并发读）。六分片逐遍失败集一致；顺序独立性裁决全部 OK（分片 1 / 2 / 3 / 5 / 6 为同一轮内正向 vs 逆序；分片 4 为 C 轮正向 vs B 轮逆序，同一提交）。
 
 取数树到最终提交的全部差异（脚本核对时的工作树快照，共 13 个文件）：
-分片 1 清单内的测试文件 1 个、本波文档 6 个、派生物 3 个、
-目录读竞态修复 3 个文件（产品 1 + 测试 1；另一个测试文件就是分片 1 清单内的
-那个）。派生物的差异经脚本核对只有「生成时的提交号」及其指纹两类行——质量清单 /
-质量报告及其账本与终验时逐字节相同：
+分片 1 清单内的测试文件 1 个（webhook 跨秒竞态）、本波文档 6 个、派生物
+3 个、目录读竞态修复 3 个文件（产品 1 + 测试 2；测试文件
+自修复提交之后又有一次加固，产品代码未变）。派生物的差异只有「生成时的提交号」及其
+指纹两类行——质量清单 / 质量报告及其账本与终验时逐字节相同：
 `app/services/generated_files/catalog.py`、`docs/integration/RELEASE_READINESS.json`、`docs/integration/RELEASE_READINESS.md`、`docs/quality/SHARD_RED_LIST.md`、`docs/quality/generated-artifacts.json`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/DECISIONS.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/DEDUP_MATRIX.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/LEDGER.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/PR_BODY.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/REVIEW.md`、`tests/test_generated_files_journeys.py`、`tests/test_session_generated_files.py`、`tests/unit/workflow_runtime/test_p4_webhooks.py`
 
 读取这些派生物的测试（直接读取、或经派生脚本与账本模块间接读取）共 5
 个文件，全部含于 49 个文件的复跑组；复跑组已在修复提交上跑两遍：
 3 failed / 623 passed / 1 skipped；3 failed / 623 passed / 1 skipped，失败集即三例残余。
 
-目录聚合的入口有三处（路由、工具、chat session views）。按文本可达判定，点名了任一
-入口的测试共 7 个文件，全部含于 9 个文件的集合 R；R 已在修复提交
-`331d22e5d` 与第六轮 review 的测试加固提交 `1c0dabae2` 上各跑三遍（两遍正向 +
-一遍逆序）：每遍 73 passed，顺序独立性裁决 OK。
-仓内没有「遍历注册表并逐个执行工具」的测试，所以不存在不点名入口的执行路径。
+目录聚合的入口有三处（路由、工具、chat session views）。点名了任一入口的测试共
+6 个文件，全部含于 9 个文件的集合 R；R 的其余 3
+个是：`tests/test_generated_files_scale.py`（只用到目录模块的分页 / 过滤）与两个
+cartography 标记的 atlas_batch 测试（CI 的 marker 过滤下 0 例）。R 已在最终代码提交
+`1c0dabae2` 上跑三遍（两遍正向 + 一遍逆序）：每遍 73 passed（来自 7 个文件），
+顺序独立性裁决 OK。仓内没有「遍历注册表并逐个执行工具」的测试，所以不存在不点名
+入口的执行路径。
 
 **修复前对照：A 轮（`9d8a41803`，批量修复前）同一套清单的读数**（红的原因与处置见 §三；
 分片 3 的两例只出现在逆序遍）：
@@ -274,10 +278,12 @@ huggingface.co 的 TLS 信任链是否被本机网络劫持（#1011），命中�
 - 收尾阶段在最终提交上的复跑（验收命令块）：执行机 `/tmp/p2zero/scratch/` 下的
   `final-accept.log`（第一次收尾）、`final2-accept.log`（第二次 rebase 后的 `afb730091`，
   复跑组第一遍抓到目录读竞态）、`verify-fix-chain.out`（修复提交 `331d22e5d` 的验收命令块）、
-  `verify-fix-chain2.out`（第六轮 review 的测试加固提交 `1c0dabae2` 的验收命令块，读数与
-  `331d22e5d` 一致）；复跑组日志 `final3-rerun41-x1.log` / `final3-rerun41-x2.log`。
-- 目录读竞态修复的 R ×3：`/tmp/p2zero/final6/`（`331d22e5d`）与 `/tmp/p2zero/final7/`
-  （`1c0dabae2`，读数相同）（`driver.log` + 逐遍 `.log/.xml/-fails.txt` + 裁决日志）。
+  `verify-fix-chain2.out`（最终代码提交 `1c0dabae2` 的验收命令块）；复跑组日志
+  `final4-rerun41-x1.log` / `final4-rerun41-x2.log`。
+- 目录读竞态：R ×3（`/tmp/p2zero/final6/` 是修复提交上的那一轮，`/tmp/p2zero/final7/` 是
+  最终代码提交上的那一轮）；确定性探针在未修复 / 已修复检出上的留痕
+  `evidence-probe-unfixed.log`、`evidence-probe-fixed.log`；回归测试对未修复产品代码的
+  失败输出 `evidence-mutation.log`。
 - 逐例分诊与证据：`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/`
   的 `DECISIONS.md`（D1–D56）、`BASELINE.md`、`DEDUP_MATRIX.md`、`LEDGER.md`、
   `REVIEW.md`、`PR_BODY.md`。

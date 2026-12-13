@@ -220,3 +220,53 @@ import boundaries OK；ruff 全过；preflight PASS；alloc OK（111）；`refre
 **reviewer 声明无法核实（只读约束）**：探针 3/3 复现数（D55 留痕于
 `evidence-probe-unfixed.log` / `evidence-probe-fixed.log`）；D55 的「未修复代码上
 3 例全部失败」的第一轮作废记录（桩写错）——按本波实测为准。
+
+---
+
+# 第六轮补充（文档层面；范围 = 与上一节同一时段的未提交文档增量）
+
+- 同一轮复核的另一段：审 `afb730091` / `331d22e5d` / `1c0dabae2` 与未提交文档增量
+  （`SHARD_RED_LIST.md`、`PR_BODY.md`、`LEDGER.md`、`DECISIONS.md`）。产品修复本身被
+  独立核实为无缺陷；问题集中在文档陈述与证据留痕。
+- **结论：ACCEPT-AFTER-FIXES。计数：P0 ×4 / P1 ×2 / P2 ×1 / P3 ×10。** 全部已清偿或
+  记录（D57）。
+
+## 逐条清偿
+
+要点（全文见 D57）：
+
+- **P0-1**：红灯清单把修复涉及的两个测试文件写成了分片 1 的 webhook 文件 → 改为「分片 1
+  与分片 4 的清单内各一个」。
+- **P0-2**：R 的构成不实（点名入口实为 6 个文件；另 2 个是 cartography 标记、0 例）→
+  如实描述 6 + 1 + 2，守卫逐项断言这三个例外。
+- **P0-3**：逐文件表与 diff 成员不一致（`ALGORITHM_CATALOG.md` 已被 #2437 吸收；
+  `tests/test_import_boundaries.py` 漏进表）→ 表内改正，计数仍 89。
+- **P0-4**：LEDGER 完结行提交数多算 → 8 个非文档提交 + 2 个文档提交。
+- **P1-1 / P1-2**：文档门留痕与复核命令 → 定稿内容与提交之后各跑两遍并留日志；D54 / D55
+  补上可独立复核的命令。
+- **P2-3**：兼容性一节补目录读序的可见变化。
+- P3 ×10：措辞与计数（账本差两行、根因 7 条、回滚补第一个文档提交、D55 的「12 遍」
+  标签）、中止运行披露（23:27 一次来源无法确认的运行）——逐处改正；另三条（去重判据
+  注释、`_MAX_PENDING_DELIVERIES` 边角、既有授权不对称）保留并记录理由：产品修复已进入
+  「取数树 → 最终提交」的等价论证，改产品文件会让该论证失效。
+
+## reviewer 独立核实为真的主张
+
+- 根因逐环成立；**找不到反例**（completed 只有两处写入口，都在 `atomic_publish` 之后；
+  取消不落 completed；幂等复用不改状态）。
+- 去重语义安全（两侧都是十进制整数字符串；主键无跨租户同 id；回执缺失时行保留）。
+- 两条查询一字未改；工具 / chat session views 走同一函数；项目列表不受影响。
+- 可达集合 6 个文件确实都在 R 里；仓内没有不点名入口的执行路径（注册表遍历类测试只读
+  元数据；schemathesis 只对 allowlist 路径；conftest 无引用）。
+- 复跑组两遍 3 failed / 623 passed / 1 skipped、失败集恰为三例残余；R ×3 各 73 passed、
+  裁决 OK；六份清单三处副本 sha256 相同。
+- 「约 100 次里 1 次」站得住（12 遍分片 + 验收组 4 遍 + 单跑 80 遍）。
+- lockfile 差异只有 `filelock` / `soupsieve` 两处；本分支对 lock / requirements / pyproject
+  零改动；「master 上同样红」是可靠推断。
+- 「17 类红、清偿 16 类」与红灯清单 §三 的 17 行一致；P1 所有权文件零触碰。
+
+## reviewer 声明无法核实（只读约束）
+
+- 探针与未修复代码上的失败输出（现已留痕：`evidence-probe-unfixed.log` /
+  `evidence-probe-fixed.log` / `evidence-mutation.log`）；定稿内容上的文档门与
+  `refresh --check`（定稿后与提交后各实跑两遍，日志见 LEDGER 第 24 轮）。

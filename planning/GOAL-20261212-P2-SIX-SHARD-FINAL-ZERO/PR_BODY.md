@@ -130,9 +130,9 @@
 | 他波测试随动 | `tests/unit/local_cartography/test_batch.py`、`tests/test_adr_numbering.py`、`tests/test_prompt_tool_name_integrity_438.py`、`tests/unit/test_audit4_catalog_and_discovery.py` | 夹具打桩点修正；矩阵 / 白名单 / 预算契约改钉现行事实 |
 | 基线期既有测试随动（逐名） | `tests/integration/test_skill_api.py`、`tests/test_critical_auth_hardening.py`、`tests/test_pdf_export_auth.py`、`tests/test_generated_files_journeys.py`、`tests/unit/gis_context/test_revalidation_scenarios.py`、`tests/unit/gis/test_g02_science_oracles.py`、`tests/unit/gis/test_platform_capabilities.py`、`tests/unit/test_gc_process_recovery_review.py`、`tests/unit/test_geocompute_v6_routes.py`、`tests/unit/test_geocompute_v7_cluster.py`、`tests/unit/test_pi_abi_adversarial.py`、`tests/unit/test_planning_v3_scenarios.py`、`tests/unit/test_review_export_harness_5f.py`、`tests/unit/test_simulation_runtime.py` | 基线红的测试侧清偿：断言对齐现行契约 / 夹具隔离，逐例见红灯清单 §二 与 DECISIONS D1–D26 |
 | 本波文档 | `planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/{BASELINE,DECISIONS,DEDUP_MATRIX,LEDGER,REVIEW,PR_BODY}.md` | 基线表、分诊、去重矩阵、记账、review、PR 正文：早期快照已随 #2417 入库，这里是 rebase 后的全量版本 |
-| 派生物 | `scripts/model_catalog_drift_check.py`（新增）、`.gitignore`、`docs/quality/{QUALITY_MANIFEST,QUALITY_REPORT}.md`、`docs/quality/{generated-artifacts,quality-manifest,quality-report}.json`、`docs/quality/certifications/RESOURCE_SAFETY.md`、`docs/catalog/execution-catalog/{capability-chains,summary,tools}.md`、`docs/catalog/execution-catalog/execution-catalog.manifest.json`、`docs/workflows/workflow-catalog.md`、`docs/science/{ALGORITHM_CATALOG,BENCHMARK_MANIFEST}.md`、`docs/integration/RELEASE_READINESS.{json,md}` | 脚本入库 + 白名单一行；在新头部整体再生成 |
+| 派生物 | `scripts/model_catalog_drift_check.py`（新增）、`.gitignore`、`docs/quality/{QUALITY_MANIFEST,QUALITY_REPORT}.md`、`docs/quality/{generated-artifacts,quality-manifest,quality-report}.json`、`docs/quality/certifications/RESOURCE_SAFETY.md`、`docs/catalog/execution-catalog/{capability-chains,summary,tools}.md`、`docs/catalog/execution-catalog/execution-catalog.manifest.json`、`docs/workflows/workflow-catalog.md`、`docs/science/BENCHMARK_MANIFEST.md`、`docs/integration/RELEASE_READINESS.{json,md}` | 脚本入库 + 白名单一行；在新头部整体再生成（`docs/science/ALGORITHM_CATALOG.md` 已被 master 的 #2437 再生成，本分支与其逐字节相同、不在 diff 内） |
 | 棘轮 | `docs/quality/findings-baseline.json`、`tests/unit/gis_tool_conformance/test_live_registry_audit.py` | 上限下调；撤回误钉的 255 → 254 |
-| 门与文档 | `scripts/check_import_boundaries.py`、`docs/architecture.md`、`docs/quality/SHARD_RED_LIST.md`、`planning/GOAL-20261205-P2-FRONTEND-CARTOGRAPHY-CI-ENV-GATES/PR_BODY.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/DEDUP_MATRIX.md` | h01 错误信息 / 文档同步；红灯清单重写；一处 file-URL 字面量改述；去重矩阵计数更正 |
+| 门与文档 | `scripts/check_import_boundaries.py`、`tests/test_import_boundaries.py`、`docs/architecture.md`、`docs/quality/SHARD_RED_LIST.md`、`planning/GOAL-20261205-P2-FRONTEND-CARTOGRAPHY-CI-ENV-GATES/PR_BODY.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/DEDUP_MATRIX.md` | h01 错误信息 / 文档同步；红灯清单重写；一处 file-URL 字面量改述；去重矩阵计数更正 |
 | 回归测试 | `tests/test_session_generated_files.py` | 目录读序 ×2（单元）；端到端的那一例在 `tests/test_generated_files_journeys.py` 里（见「基线期既有测试随动」行） |
 | 测试 | 6 个新测试文件 + 31 个既有测试文件（基线期 21 / 终验期 10；逐个列在上面的各行、下面的「新增测试」与「跨波同步请求」里） | 见下 |
 
@@ -205,8 +205,9 @@
   残余所在文件与全部新增回归测试的并集；CI 同款命令 `-n 2 --dist loadfile`）→
   3 failed / 623 passed / 1 skipped，两遍一致；3 例失败即三例残余
   （`test_debt_ratchet`、`binding_unbacked`、结构闸），其余全绿。
-- R（点名了 `list_session_files` 任一入口的 7 个文件 + 2 个相关测试）在 `331d22e5d` 与
-  `1c0dabae2` 上各三遍（两遍正向 + 一遍逆序）→ 每遍 73 passed；
+- R（点名了 `list_session_files` 任一入口的 6 个文件 + 1 个只用到目录模块分页 / 过滤的
+  测试 + 2 个 cartography 标记的测试（CI 的 marker 过滤下 0 例），实际执行 7 个文件）
+  在 `331d22e5d` 与 `1c0dabae2` 上各三遍（两遍正向 + 一遍逆序）→ 每遍 73 passed；
   `python scripts/check_shard_order_independence.py --compare-only … --expected-modules 9`
   → `ORDER-INDEPENDENCE OK: failure sets identical`。
 - 工具面 / 词表 / ABI / 一致性 41 个文件（在 `a28a7a3cf` 上实测）→ 500 passed / 1 failed
@@ -264,6 +265,7 @@
   | 4 | `a28a7a3cf` | ACCEPT | P0 0 / P1 0 / P2 1 / P3 4 |
   | 5 | `db12b2f58` + 文档增量 | ACCEPT-AFTER-FIXES | P0 1 / P1 3 / P2 2 / P3 4 |
   | 6 | `331d22e5d` 的 3 个回归测试 | ACCEPT-AFTER-FIXES | P0 0 / P1 0 / P2 2 / P3 1 |
+| 6b | 未提交文档增量（文档层面复核） | ACCEPT-AFTER-FIXES | P0 4 / P1 2 / P2 1 / P3 10 |
 
 - **未清偿的 P0 / P1 / P2：无。** 逐条清偿：
   - 第一轮 P2-1「42 例全部修复」言过其实 → 改为如实披露残余与合并顺序依赖。
@@ -284,13 +286,27 @@
     桩在读中间 `await asyncio.sleep(0)`，断言序能区分顺序 await 与并发（`1c0dabae2`）。
   - 第六轮 P2-2：去重用例两侧都用字符串，删 `str(row.id)` 也通过 → 按真实类型构造
     （行主键 int / 视图 job_id str），钉住字符串化对齐（`1c0dabae2`）。
-- P3 共 20 条：采纳 13 条（第一、二轮 7 条，第三轮 2 条，第五轮 3 条，第六轮 1 条：
+  - 第六轮补充 P0-1：红灯清单把修复涉及的两个测试文件写成了分片 1 的 webhook 文件 →
+    改为「分片 1 与分片 4 的清单内各一个」。
+  - 第六轮补充 P0-2：R 的构成被写成「7 个 + 2 个相关测试」→ 点名入口 6 个、另 1 个只用
+    到目录模块分页 / 过滤、2 个 cartography 标记（0 例）。
+  - 第六轮补充 P0-3：逐文件表与 diff 成员不一致（`ALGORITHM_CATALOG.md` 已被 #2437
+    吸收，`tests/test_import_boundaries.py` 漏进表）→ 改正，计数仍 89。
+  - 第六轮补充 P0-4：LEDGER 完结行的提交数多算 → 改为 8 个非文档提交 + 2 个文档提交。
+  - 第六轮补充 P1-1 / P1-2：文档门留痕与复核命令 → 定稿内容与提交之后各跑两遍并留日志；
+    D54 / D55 补上可独立复核的命令。
+  - 第六轮补充 P2-3：兼容性一节补目录读序带来的可见变化。
+  - 第六轮补充其余 P3：措辞与计数（账本差两行、根因 7 条、回滚清单、D55 的「12 遍」标签）、
+    中止运行披露（23:27 一次来源无法确认的运行，见 D57）。
+- P3 共 30 条：采纳 20 条（第一、二轮 7 条，第三轮 2 条，第五轮 3 条，第六轮 1 条：
   端到端门控用例 `finally` 放行 runner 并有界等待、不把模块级 `_WRITER_SEMAPHORE`
-  占用留给后续用例）；保留并记录理由
-  5 条（第三轮 1 条、第四轮 3 条：与仓内既有写法一致、备选方案被规则挡死、wire 是
-  JSON；第五轮 1 条：PR 标题沿用任务书原文）；无动作 1 条（第一轮 P3-5，reviewer 自认
-  处置合理）；1 条记为后续建议（tier-2 预算测试补 `assert relevant >= 2` —— 加固成立，
-  但本 PR 不再改动已进入终验的测试文件）。
+  占用留给后续用例；第六轮补充 7 条：措辞与计数、回滚清单、D55 的「12 遍」标签、中止
+  运行披露）；保留并记录理由 8 条（第三轮 1 条、第四轮 3 条：与仓内既有写法一致、
+  备选方案被规则挡死、wire 是 JSON；第五轮 1 条：PR 标题沿用任务书原文；第六轮补充
+  3 条：去重判据的注释、`_MAX_PENDING_DELIVERIES` 边角、既有的授权不对称——三者都不改，
+  修复至此已验证，改产品文件会让「取数树 → 最终提交」的等价论证失效）；无动作 1 条
+  （第一轮 P3-5，reviewer 自认处置合理）；1 条记为后续建议（tier-2 预算测试补
+  `assert relevant >= 2` —— 加固成立，但本 PR 不再改动已进入终验的测试文件）。
 - 第五轮 reviewer 独立复算为真的部分：竞态诊断与「断言删 0 / 增 3」；终验表 18 个
   junitxml 逐格一致、合计 113,286、失败并集恰为 3 例；沿用论证的三条事实（并独立重算
   六份清单逐字节相同）；88 个文件的计数与 P1 所有权文件零触碰；13 处 `file:line` 引用。
@@ -307,9 +323,12 @@
 - 两个 `side_effect` 补全：`webgis_map_acceptance_inspect` → `pure`（inspect / preview /
   diff 三模式零写路径）；`webgis_map_remediation_plan` → `state_mutation`（plan 模式把
   提案持久化进会话数据）。
+- 目录读序修复的可见变化（`app/services/generated_files/catalog.py`）：①窗口内「一条
+  未完成行 + 多条已完成成员」的瞬时重复条目不再出现；②窗口内过期的 running 行不再
+  出现在已完成作业的目录里；③单次目录请求多一次串行的小查询（未完成行先读）。
 - 回滚方式：按提交 revert —— `412f62cbf`（基线期 42 例 + 派生物）、`fcd1b8883`
   （终验第一轮 3 类）、`cf5cc40b1`（第一次 rebase 后派生物 + 工作流）、`dc58fbb07`（合并后
-  9 类）、`4a9b082d1`（测试侧跨秒竞态）、`afb730091`（第二次 rebase 后派生物再生成）、
+  9 类）、`4a9b082d1`（测试侧跨秒竞态）、`43d4f3f72`（第一次收尾的文档提交）、`afb730091`（第二次 rebase 后派生物再生成）、
   `331d22e5d`（目录读竞态修复）、`1c0dabae2`（其回归测试加固，仅测试）、其后的文档提交。
   回滚派生物再生成会同时回退红灯清单。
 - 残余风险：上面 3 例未清偿则分片 1 / 4 / 5 各有 1 红；#2417 已把早期快照合入 master，
@@ -333,9 +352,9 @@
 
 - [x] 标题含 `p2(GOAL-…)`；本波不新增 ADR
 - [x] 来源：任务书可追溯；baseline sha 与前移后的处理方式；Dedup 结论（#2417 早期快照已合并）
-- [x] 根因与证据：6 条，含 `file:line` 级引用
+- [x] 根因与证据：7 条，含 `file:line` 级引用
 - [x] 改动清单：89 个文件按面归类；关键契约成文；新增测试列全
 - [x] 验证命令：可原样复跑；含输出摘要与两遍一致结论
-- [x] Review：六轮，P0 / P1 / P2 全清偿；逐条可追溯
+- [x] Review：六轮 + 一次文档层面的补充复核；P0 / P1 / P2 全清偿；逐条可追溯
 - [x] 风险与回滚：兼容性结论 + 按提交 revert 的方式
 - [x] Out of Scope：边界成文

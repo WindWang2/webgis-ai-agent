@@ -1118,9 +1118,9 @@ rebase 后在闸门面先做一次「上游既有 / 本分支引入」对照。*
 | `944c51969` | `43d4f3f72` | 文档收尾 |
 
 **取数树 → 再生成后的树**：与 rebase 前的 `944c51969` 相比，QUALITY_MANIFEST.md /
-quality-manifest.json / quality-report.json **逐字节相同**；RELEASE_READINESS.{json,md} 与
-generated-artifacts.json 各差一行（RELEASE_READINESS 里「生成时的提交号」及账本里对应的
-两个 content_fingerprint）。所以在 D55 的修复之前，最终提交相对取数树的差异 = 分片 1 的
+quality-manifest.json / quality-report.json **逐字节相同**；RELEASE_READINESS.{json,md}
+各差一行（「生成时的提交号」），generated-artifacts.json 差两行（账本里对应的两个
+content_fingerprint）。所以在 D55 的修复之前，最终提交相对取数树的差异 = 分片 1 的
 一个测试文件 + 本波文档 + 这 3 个派生物各一行。
 
 **读取这 3 个派生物的测试**：机械排查（点名文件名，或经派生脚本 / 账本模块间接读取）共
@@ -1131,6 +1131,15 @@ generated-artifacts.json 各差一行（RELEASE_READINESS 里「生成时的提�
 `test_quality_v3_release.py` 是守卫拦下来才补进清单的（它加载 RELEASE_READINESS 的生成
 脚本）；守卫最初还报了两个误报（数据生命周期域里同名的 `build_artifact_graph`），已从
 判定里排除。
+
+**复核命令**（取数提交只在执行机本地，先确认 `p2-backup-pre-rebase2-20261213` 存在）：
+
+```
+git diff --name-only a28a7a3cf 331d22e5d            # 13 个文件（含本波文档与 3 个派生物）
+git diff --stat 944c51969 331d22e5d -- docs/integration docs/quality/generated-artifacts.json
+for f in docs/quality/QUALITY_MANIFEST.md docs/quality/quality-manifest.json \
+         docs/quality/quality-report.json; do git rev-parse 944c51969:$f 331d22e5d:$f; done
+```
 
 **`lockfile-freshness`（联网步，已实测）**：FAIL，且与网络无关——按 CI 同款命令重新解析
 `requirements.txt`（`uv 0.13.1`、`--python-version 3.12`）得到 `filelock==4.5.3`、
@@ -1147,8 +1156,8 @@ generated-artifacts.json 各差一行（RELEASE_READINESS 里「生成时的提�
 **现象**：`afb730091` 上的验收复跑组第一遍多出一例 ——
 `tests/test_generated_files_journeys.py::test_j1_j2_delivery_generation_to_verified_download`：
 `assert any(item.startswith(f"delivery:{job_id}") for item in early_ids)` 失败（:189）。
-第二遍通过。此前的记录：分片 1 的 12 遍取数（V2 ×3、A ×3、B 逆序、C ×2、D ×3）与验收组
-4 遍均未出现；在未修复的干净检出上单跑 40 遍 + CPU 争用下 40 遍也未复现。合计约 100 次
+第二遍通过。此前的记录：12 遍取数（V2 轮 ×3 时该文件还在分片 6 的清单里，其后 A ×3、
+B 逆序、C ×2、D ×3 在分片 1 的清单里）与验收组 4 遍均未出现；在未修复的干净检出上单跑 40 遍 + CPU 争用下 40 遍也未复现。合计约 100 次
 运行里 1 次。当时机器上另有 P1 / P3 两个会话在各自的 worktree 里跑测试。
 
 **根因**（`app/services/generated_files/catalog.py::list_session_files`）：
@@ -1158,7 +1167,11 @@ generated-artifacts.json 各差一行（RELEASE_READINESS 里「生成时的提�
 - 两者经 `asyncio.gather` 在两个线程里各自执行，不是同一快照。
 - 写入侧（`app/services/data_delivery/service.py::_finalize_delivery`）的顺序是
   回执落盘 → `mark_succeeded_sync` 提交。若「已完成」读在该提交之前执行、「未完成」读
-  在之后执行，作业在两侧都不出现。端点文档写着「单请求内聚合一致」，测试断言的是
+  在之后执行，作业在两侧都不出现。更精确地说：回执在阶段 B 就写进 staging 目录并随
+  `atomic_publish` 的目录改名一起可见（`service.py` 的 `write_receipt(staging, …)` →
+  `atomic_publish(delivery_id)`），阶段 C 只是重写它以补 durable / artifact_ref 字段，
+  之后才提交状态。所以凡是走到 completed 的写路径（正常 finalize 与收尾降级的
+  `_converge_completed_after_publish`），回执都先于状态提交在盘上。端点文档写着「单请求内聚合一致」，测试断言的是
   「不隐身」——按契约为准，这是产品缺陷，测试没有问题。本波此前没有碰过这个文件。
 
 **确定性复现**（临时探针，不入库）：把 runner 卡在执行体内（状态 running）→
@@ -1186,19 +1199,44 @@ generated-artifacts.json 各差一行（RELEASE_READINESS 里「生成时的提�
 - 修复后：3 例通过；两个测试文件整跑 31 passed ×2。
 - 可达范围：`list_session_files` 的入口有三处（`/files/sessions/` 路由、工具
   `list_generated_files`、chat session views 的 `generated-files` 路由）。按文本可达判定，
-  tests/ 下点名任一入口的文件共 7 个，分布在分片 1–5；已核对仓内没有「遍历注册表并
-  逐个执行工具」的测试，所以不存在不点名入口的执行路径。取 R = 这 7 个 + 2 个点名
-  generated_files 的非制图测试，在 `331d22e5d` 的干净检出上跑三遍（两遍正向 + 一遍
-  逆序）：每遍 73 passed，顺序独立性裁决 OK。六份分片清单在 `331d22e5d` 上逐字节不变。
+  tests/ 下点名任一入口的文件共 6 个（分片 1 / 2 各 1，分片 4 / 5 各 2）；
+  已核对仓内没有「遍历注册表并逐个执行工具」的测试，所以不存在不点名入口的执行路径。
+  R = 这 6 个 + 1 个只用到目录模块分页 / 过滤的 `tests/test_generated_files_scale.py`
+  + 2 个 cartography 标记的 atlas_batch 测试（CI 的 marker 过滤下 0 例）——R 实际执行
+  7 个文件。在 `331d22e5d` 与最终代码提交 `1c0dabae2` 的干净检出上各跑三遍（两遍
+  正向 + 一遍逆序）：每遍 73 passed，顺序独立性裁决 OK。六份分片清单在 `1c0dabae2` 上
+  逐字节不变。
 - `331d22e5d` 干净检出上的验收命令块（23:55–00:05，日志在执行机
   `/tmp/p2zero/scratch/verify-fix-chain.out`）：复跑组 49 个文件 3 failed / 623 passed /
   1 skipped ×2（失败即三例残余）；文档门 7 passed ×2；鉴权 + 边界 59 passed ×2；import
   boundaries OK；ruff 全过；preflight PASS；alloc OK（111）；`refresh --check` 18 PASS /
   1 FAIL（仅 lockfile-freshness）；`diff --check` 干净。修复后派生物没有变陈旧
   （没有哪个登记的输入覆盖到 `catalog.py`）。
-- 没有做的事：六分片没有在 `331d22e5d` 上整体重跑；修复后没有再做自然抽样的发生率
+- `1c0dabae2`（只动两个测试文件的加固提交）干净检出上的验收命令块（00:41–00:52，日志
+  `/tmp/p2zero/scratch/verify-fix-chain2.out`）：复跑组 49 个文件 3 failed / 623 passed /
+  1 skipped ×2；R ×3 每遍 73 passed、裁决 OK；文档门 7 ×2；鉴权 + 边界 59 ×2；其余同
+  上一条。产品代码自 `331d22e5d` 起未变（`git diff --quiet 331d22e5d 1c0dabae2 -- app/`）。
+- 没有做的事：六分片没有在最终代码提交上整体重跑；修复后没有再做自然抽样的发生率
   对比（修前约 100 次里 1 次，样本量不足以在统计上显示差异——证据是确定性复现与
   回归测试）。
+- **中止运行披露**：23:27–23:29 有一次 41 文件复跑组的运行在主工作树（当时带着未提交
+  的修复）上启动，63% 处中止、无汇总行，只有一个 F；它不是本记录里的步骤（同目录下
+  23:21 新建了三个 shell 快照，即有三个会话在那时启动，来源无法确认），未计入发生率。
+- **复核命令**：
+
+```
+git diff --name-only afb730091 331d22e5d            # 修复提交改动的 3 个文件
+git diff afb730091 331d22e5d -- app/services/generated_files/catalog.py
+grep -rlE "/files/sessions/|list_generated_files|generated-files|list_session_files|list_session_generated_files|get_session_generated_files" tests --include='*.py'   # 6 个
+grep -rnE "pytestmark" tests/unit/atlas_batch/test_atlas_jobs_index_map.py tests/unit/atlas_batch/test_qa_report.py
+```
+
+- **证据留痕**（本波执行机 `/tmp/p2zero/scratch/`）：确定性探针在未修复 / 已修复检出上
+  各有日志（`evidence-probe-unfixed.log`、`evidence-probe-fixed.log`）——未修复检出上
+  3/3 复现（抛错行逐字核对到上面那条断言），已修复检出上该读序构造不出来（未完成读
+  先执行并等到超时）；加固后的回归测试对未修复产品代码的失败输出在
+  `evidence-mutation.log`（读序、去重、端到端三例都因预期断言失败）；两个测试文件
+  整跑 `31 passed ×2` 的日志 `tests-hardened-x1.log` / `tests-hardened-x2.log`。
 
 **范围说明**：这是数据交付 / 生成文件域（GOAL-20261130-02）的既有代码，不在任务书的
 禁触清单内；修复是单独的提交，便于该域 owner 复核或拆出。
@@ -1233,3 +1271,30 @@ generated-artifacts.json 各差一行（RELEASE_READINESS 里「生成时的提�
 
 至此 PR_BODY 的「验证命令均在修复提交干净检出上执行」的表述按实际执行树回填为
 `331d22e5d` 与 `1c0dabae2` 各一遍（其间只有测试加固与文档，无产品代码改动）。
+
+## D57. 第六轮补充：文档层面的复核与清偿（12-14 清晨；仅文档）
+
+第六轮的独立复核分两段：接续会话审了 3 个回归测试（D56），另一段审未提交的文档增量，
+在文档里发现 4 条错误陈述与 2 条证据缺口（它们随文档一起进了推送，是本次补记的直接原因）：
+
+| 条目 | 意见 | 处置 |
+|---|---|---|
+| P0-1 | 红灯清单把修复涉及的两个测试文件写成了分片 1 的 webhook 文件（「其一即上面那个」），与同段「13 个文件」自相矛盾 | 采纳：改为「分片 1 与分片 4 的清单内各一个」；差异段改为「产品 1 + 测试 2」 |
+| P0-2 | R 的构成描述不实：点名入口只有 6 个文件（`test_generated_files_scale.py` 只用分页 / 过滤），另 2 个是 cartography 标记、0 例 | 采纳：如实描述 6 + 1 + 2；守卫改为逐项断言这三个例外 |
+| P0-3 | 逐文件表与 diff 成员不一致：`ALGORITHM_CATALOG.md` 已被 #2437 吸收（不在 diff 内），`tests/test_import_boundaries.py` 漏进表 | 采纳：表内改正（计数仍 89），并注明 #2437 |
+| P0-4 | LEDGER 完结行提交数多算（「9 个 + 文档提交」） | 采纳：改为 8 个非文档提交 + 2 个文档提交，共 10 个 |
+| P1-1 | 文档门的证据早于文档定稿 | 采纳：定稿内容上 ×2、提交之后 ×2，日志见 LEDGER 第 24 轮 |
+| P1-2 | 「复核命令见 D54 / D55」悬空，且「经脚本核对」指向不入库的脚本 | 采纳：D54 / D55 补上可独立复核的命令；红灯清单头部说明脚本是执行机临时件 |
+| P2-3 | 兼容性一节没提目录读序带来的可见变化 | 采纳：补三点（瞬时重复消失、过期 running 行消失、多一次串行查询） |
+| P3 | 措辞与计数（「各差一行」实为账本差两行、根因 6 条实为 7 条、回滚漏第一个文档提交、D55 的「12 遍」标签、中止运行未披露） | 采纳：逐处改正；中止运行见 D55 |
+
+- 未改的三条 P3（保留并记录理由）：去重判据 `receipt is not None` 比渲染条件宽（不可达
+  组合）；`_MAX_PENDING_DELIVERIES` 帽下恰有作业完成时可见行少 1 条的边角；未完成行读
+  与已完成读之间既有的授权不对称（不是本修复引入）。三条都不改——产品修复已进入
+  「取数树 → 最终提交」的等价论证，改产品文件会让该论证失效。
+- 复核为真的关键项：竞态诊断逐环成立；**没有找到反例**（能把 data_delivery 作业写成
+  completed 的只有 `_finalize_delivery` 与 `_converge_completed_after_publish` 两处，
+  都在 `atomic_publish` 之后；取消落的不是 completed；幂等复用不改状态）；去重语义安全
+  （`str(row.id)` 与 `job_id` 都是十进制整数字符串，主键无跨租户同 id）；两条查询本身
+  一字未改；可达集合 6 个文件确实都在 R 里；不越界（数据交付域不在禁触清单内）。
+- 本补充的清偿随文档提交落入 PR #2438；产品代码未动。
