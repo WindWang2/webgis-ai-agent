@@ -1,0 +1,154 @@
+# derived-artifacts-refresh — 派生文件一键刷新（手动触发；只推分支，不开 PR、不直推 master）
+#
+# 背景：并行波次的多个 PR 依次合并后，派生文件（OpenAPI 快照 / 字段契约 / api-docs /
+# scope 矩阵 / 质量账本 / CAPABILITY_CATALOG / RELEASE_READINESS 等）是各分支各自再生成
+# 结果的文本并集，与「合并后代码重新生成」的字节不一致（12-09、12-12、12-13 三波均如此），
+# 以往要等下一波基线人工重刷。本 lane 在与 contract-gate 同款的 Linux + Python 3.12 环境
+# 里，用仓库自带工具完成同一件事：
+#
+#   1. OpenAPI 字节一致快照：scripts/refresh_derived_artifacts.py 把它列为「显式闸」
+#      （工具自身永不改写），这里显式执行 API_SNAPSHOT_UPDATE=1。该轮测试写完快照即
+#      skip、不判破坏性变更，所以紧接一步用 app.lib.quality.api_compat.diff_openapi 比对
+#      「HEAD 已提交快照」与「新快照」：出现 breaking 变更即失败、不推分支（additive 只计数）。
+#   2. python scripts/refresh_derived_artifacts.py：契约面 / 账本面 / 生成物账本，迭代到
+#      不动点。只读闸（mypy 棘轮、lockfile 新鲜度）失败不中断，结果见最终 --check 输出。
+#   3. RELEASE_READINESS：工具只跑 --check；按其脚本注释的口径，在账本 fresh 之后显式
+#      重新生成（无车道证据时 verdict=NOT-READY 并以非零退出，产物照常写出——入库快照
+#      的预期结果），再 check_generated_staleness.py --update 记账。
+#   4. requirements.lock 不随本 lane 变更：refresh 的 lockfile 步骤会先删旧 lock 再用 uv
+#      重编译（环境缺 uv 时锁文件即被删掉——12-12 P5 误删即此因），因此先装钉版 uv；
+#      重编译结果无论仅注释行不同还是解析出上游新版本，都还原为已提交版本（依赖升级
+#      走 dependabot / 基线 prompt，不混入派生文件刷新），差异写入步骤摘要。
+#   5. 最后跑 refresh_derived_artifacts.py --check 留证；仅当已跟踪文件有差异时推送分支
+#      chore/derived-artifacts-refresh-<run_number>。PR 由人创建与合并。
+#
+# 用法：gh workflow run derived-artifacts-refresh.yml --ref master
+name: derived-artifacts-refresh
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: derived-artifacts-refresh
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: '3.12'
+  JWT_SECRET_KEY: ci-contract-lane-secret
+
+jobs:
+  refresh:
+    name: Regenerate derived artifacts and push a branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install Dependencies
+        # 与 contract-gate 同款安装面（requirements-dev 已含 requirements.txt 与 mypy）；
+        # uv 与 production.yml「Lockfile Freshness (Backend)」同版 pin。
+        run: |
+          pip install -c requirements.lock -r requirements-dev.txt httpx
+          pip install uv==0.13.1
+
+      - name: OpenAPI snapshot refresh (explicit gate)
+        run: API_SNAPSHOT_UPDATE=1 python -m pytest tests/quality/test_api_compatibility.py -q --no-cov -p no:cacheprovider
+
+      - name: OpenAPI breaking-change guard (committed snapshot vs refreshed)
+        run: |
+          python - <<'PY'
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          from app.lib.quality.api_compat import diff_openapi
+
+          committed = json.loads(
+              subprocess.run(
+                  ["git", "show", "HEAD:tests/quality/snapshots/openapi.json"],
+                  check=True,
+                  capture_output=True,
+              ).stdout
+          )
+          refreshed = json.loads(
+              Path("tests/quality/snapshots/openapi.json").read_text(encoding="utf-8")
+          )
+          changes = list(diff_openapi(committed, refreshed))
+          breaking = [c for c in changes if c.breaking]
+          additive = [c for c in changes if not c.breaking]
+          print(f"OpenAPI snapshot: {len(additive)} additive, {len(breaking)} breaking")
+          for c in additive[:40]:
+              print(f"  - [{c.kind}] {c.subject}: {c.detail}")
+          for c in breaking[:40]:
+              print(f"  - BREAKING [{c.kind}] {c.subject}: {c.detail}")
+          sys.exit(1 if breaking else 0)
+          PY
+
+      - name: Refresh derived artifacts (fixpoint)
+        run: python scripts/refresh_derived_artifacts.py || echo "::warning title=refresh_derived_artifacts::部分只读闸未通过，详见日志与最终 --check 输出"
+
+      - name: Regenerate RELEASE_READINESS (explicit, after the ledger is fresh)
+        run: python scripts/gen_release_readiness.py || echo "::notice title=RELEASE_READINESS::verdict 非 READY（无车道证据，属入库快照的预期结果）"
+
+      - name: Keep the committed requirements.lock
+        run: |
+          if git diff --quiet -- requirements.lock; then
+            echo "- requirements.lock：重编译结果与已提交版本一致" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if diff -I '^#' -q <(git show HEAD:requirements.lock) requirements.lock > /dev/null; then
+            note="重编译结果与已提交版本仅注释行不同"
+          else
+            note="uv 解析结果与已提交版本不一致（上游依赖漂移，Lockfile Freshness 闸仍会红）"
+          fi
+          echo "::warning title=requirements.lock::$note；已还原为已提交版本，不并入刷新分支"
+          git checkout -- requirements.lock
+          echo "- requirements.lock：$note；已还原为已提交版本" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record ledger and run the final --check
+        run: |
+          python scripts/check_generated_staleness.py --update || echo "::warning title=生成物账本::--update 未通过（仍有输入已变但未再生成的产物），见下方 --check 输出"
+          set +e
+          python scripts/refresh_derived_artifacts.py --check 2>&1 | tail -n 80 | tee refresh-check.log
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "## refresh_derived_artifacts.py --check（exit $code）"
+            echo '```'
+            cat refresh-check.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" != "0" ]; then
+            echo "::warning title=最终 --check::仍有未收敛项（exit $code），见步骤摘要；分支照常推送供人工判断"
+          fi
+
+      - name: Commit and push branch (only when tracked files changed)
+        run: |
+          if git diff --quiet; then
+            echo "派生文件已全部 fresh，无需推送。" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="chore/derived-artifacts-refresh-${GITHUB_RUN_NUMBER}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add -u
+          git commit -m "chore(derived): refresh derived artifacts (derived-artifacts-refresh run ${GITHUB_RUN_NUMBER})"
+          git push origin "$branch"
+          {
+            echo "## 已推送分支 \`$branch\`"
+            echo '```'
+            git show --stat --format='%h %s' HEAD
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
