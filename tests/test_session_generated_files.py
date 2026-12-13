@@ -1,3 +1,4 @@
+import asyncio
 from collections import OrderedDict
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
@@ -744,7 +745,11 @@ def _isolate_session_catalog(monkeypatch, *, pending, completed):
     order, captured = [], {}
 
     async def _pending(session_id):
-        order.append("pending")
+        # 读的中间让出一次事件循环：未完成读若只是先入 gather、仍与已完成读并发，
+        # 已完成读会插在 start 与 end 之间 —— 调用序断言因此能挡住这种写法。
+        order.append("pending:start")
+        await asyncio.sleep(0)
+        order.append("pending:end")
         return pending
 
     async def _completed(actor, session_id):
@@ -783,7 +788,7 @@ async def test_catalog_reads_pending_rows_before_completed_deliveries(monkeypatc
 
     order, _ = _isolate_session_catalog(monkeypatch, pending=[], completed=[])
     await catalog.list_session_files(None, "sess-1", {"user_id": "alice"}, None)
-    assert order == ["pending", "completed"]
+    assert order == ["pending:start", "pending:end", "completed"]
 
 
 async def test_catalog_drops_stale_pending_row_of_job_completed_between_reads(monkeypatch):
@@ -795,12 +800,13 @@ async def test_catalog_drops_stale_pending_row_of_job_completed_between_reads(mo
 
     from app.services.generated_files import catalog
 
-    running = SimpleNamespace(id="job-1", status="running")
-    unreceipted = SimpleNamespace(id="job-2", status="running")
-    done = SimpleNamespace(job_id="job-1", receipt=object())
-    no_receipt = SimpleNamespace(job_id="job-2", receipt=None)
+    # 作业行主键是整数、视图 job_id 是字符串：按真实类型构造，钉住两侧的字符串化对齐。
+    running = SimpleNamespace(id=101, status="running")
+    unreceipted = SimpleNamespace(id=202, status="running")
+    done = SimpleNamespace(job_id="101", receipt=object())
+    no_receipt = SimpleNamespace(job_id="202", receipt=None)
     _, captured = _isolate_session_catalog(
         monkeypatch, pending=[running, unreceipted], completed=[done, no_receipt])
     await catalog.list_session_files(None, "sess-1", {"user_id": "alice"}, None)
-    assert [row.id for row in captured["pending_rows"]] == ["job-2"]
-    assert [view.job_id for view in captured["deliveries"]] == ["job-1", "job-2"]
+    assert [row.id for row in captured["pending_rows"]] == [202]
+    assert [view.job_id for view in captured["deliveries"]] == ["101", "202"]

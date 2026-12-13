@@ -242,10 +242,11 @@ async def test_j1_j2_delivery_generation_to_verified_download(journey_env):
 async def test_catalog_visible_when_delivery_completes_between_its_two_reads(
         journey_env, monkeypatch):
     """目录读序回归：作业恰在「未完成行」读之后、「已完成交付」读之前完成
-    —— 目录仍可见（已完成成员），且不留过期的未完成行。
+    —— 目录可见的是已完成成员，且不留过期的未完成行。
 
     两次读若恢复并发，「已完成」读会赶在状态提交之前、而「未完成」读在其后，
-    作业两侧都不出现（上一条用例因此偶发红）。"""
+    作业两侧都不出现（上一条用例因此偶发红）；在本例的桩下，未修复的代码
+    表现为只剩过期的未完成行。"""
     import threading
 
     from app.models.db_model import AnalysisTask
@@ -279,6 +280,20 @@ async def test_catalog_visible_when_delivery_completes_between_its_two_reads(
 
     monkeypatch.setattr(catalog, "_pending_delivery_rows", pending_then_finish)
 
+    try:
+        await _assert_job_completed_between_reads(journey_env)
+    finally:
+        # 断言提前失败时 runner 可能仍在飞：放行并等它收尾，不把对模块级
+        # _WRITER_SEMAPHORE 的占用和在飞任务留给后面的用例。
+        release.set()
+        from app.services.data_delivery.service import _ACTIVE_RUNNERS
+
+        in_flight = list(_ACTIVE_RUNNERS.values())
+        if in_flight:
+            await asyncio.wait(in_flight, timeout=15)
+
+
+async def _assert_job_completed_between_reads(journey_env) -> None:
     client = journey_env["client"]
     ref = await _seed_fc("sess-1")
     submit = await client.post(
