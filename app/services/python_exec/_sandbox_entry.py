@@ -270,7 +270,7 @@ def main(argv: list[str]) -> int:
             "__builtins__": __builtins__,
         }
         compiled = compile(source, display_filename, "exec")
-        exec(compiled, module_globals)
+        exec(compiled, module_globals)  # nosec B102 — 沙箱入口在 runner.py 启动的隔离子进程内执行用户代码（-I -B、环境白名单、目标脚本限定在工作区内、POSIX rlimit / Win32 Job Object）；exec 即本功能本体，不在请求处理进程内
     except SystemExit as exc:
         if exc.code is None:
             exit_code = 0
