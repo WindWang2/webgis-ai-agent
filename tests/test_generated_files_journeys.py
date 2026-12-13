@@ -272,6 +272,11 @@ async def test_j2_cancelled_delivery_never_mints_url(journey_env, monkeypatch):
     for _ in range(20):
         with SessionLocal() as db:
             _ok, status = DurableJobStore.request_cancel_sync(db, job_id)
+            # request_cancel_sync 只在调用方事务内 UPDATE（不内部 commit）：
+            # 缺 commit 则会话退出即回滚、取消从未落库 —— 作业合法跑完
+            # completed 并铸币，被误读成「产品契约缺口」。与
+            # test_georeferencing_jobs / test_execute_flow 的调用纪律一致。
+            db.commit()
         if _ok:
             cancelled = True
             break

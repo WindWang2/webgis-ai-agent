@@ -113,6 +113,14 @@ def register_cartographic_asset_tools(registry: ToolRegistry) -> None:
             "layer_id": result.get("layer_id"),
             "committed": bool(result.get("committed")),
         }
+        if not out["success"]:
+            # ``_guard_binding`` 已把 SymbolBindingError / 意外异常收敛成
+            # typed 错误回执（code/message/correction_hint）—— 投影时必须
+            # 原样带出，否则调用方只拿到 ``success=False`` 而无从得知原因
+            # （"typed 拒绝" 的工具面承诺失效）。
+            for key in ("code", "message", "correction_hint"):
+                if result.get(key) is not None:
+                    out[key] = result[key]
         if result.get("asset"):
             out["asset"] = result["asset"]
         if result.get("params"):

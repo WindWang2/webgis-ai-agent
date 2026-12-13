@@ -815,6 +815,16 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         id="network.temporal_route", name="时变最早到达路径", category="network_analysis",
         capabilities=["temporal_route"],
         output_artifact_type="line_feature_set", tool_candidates=["network_temporal_route"],
+        # heavy（memory_cost=high）的规模窗口：取工具面活守卫
+        # temporal_network_tools.TOOL_MAX_STOPS_ROUTE（先拒绝后求解）。
+        backend_variants=[
+            BackendVariant(
+                id="nx_walk_td_dijkstra_csa", backend="networkx",
+                tool="network_temporal_route",
+                min_features=1, max_features=400,
+                notes="max_features 按步行图节点数：工具面 ≤400（TOOL_MAX_STOPS_ROUTE），超限 typed 拒绝；TD-Dijkstra + CSA",
+            ),
+        ],
         cpu_cost="medium", memory_cost="high", io_cost="medium",
         preferred_execution_policy="ASYNC", priority=10,
         algorithm_family="time_dependent_shortest_path",
@@ -849,6 +859,18 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         id="network.temporal_accessibility", name="时段可达性与供需", category="network_analysis",
         capabilities=["temporal_accessibility"],
         output_artifact_type="stats_table", tool_candidates=["network_temporal_accessibility"],
+        # heavy（cpu/memory=high）的规模窗口：取工具面活守卫
+        # TOOL_MAX_DEMANDS/TOOL_MAX_FACILITIES/TOOL_MAX_WINDOWS；窗格
+        # （demands×facilities×windows）超 INLINE_MAX_CELL 转 durable 任务，
+        # 同一算法、同一 conformance 套件。
+        backend_variants=[
+            BackendVariant(
+                id="nx_e2sfca_windowed", backend="networkx",
+                tool="network_temporal_accessibility",
+                min_features=1, max_features=200,
+                notes="max_features 按需求点数；另有设施≤100、窗口≤6 工具面闸；窗格>2000 转 durable 任务（同一算法）",
+            ),
+        ],
         cpu_cost="high", memory_cost="high", io_cost="medium",
         preferred_execution_policy="ASYNC", priority=10,
         algorithm_family="time_windowed_accessibility",

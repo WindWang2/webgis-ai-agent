@@ -58,6 +58,27 @@ harness 顺序泄漏, 跨波同步请求}。每例先分诊后动手；证据附
   `rc1.stale_fields == 0` 抓住，测试反而更强）。
 - **行为面**：零产品改动。
 
+### D2 附录：`test_tool_shaped_entries_resolve_scope_server_side` 背后的产品回归（已修）
+
+AOI 通道修正后该例仍红，继续取证发现两层叠加：
+
+- **契约加固（保留）**：`0122fd956`（#2062）起 scope 门不再用 mission 自身记录
+  代填 project —— 省略 project 对 project 域 mission 恒 `scope_mismatch`
+  （"Missing owner ids fail closed"）。测试改钉加固后的契约：省略 →
+  `(False, "scope_mismatch")`，外来 project → `scope_mismatch`，显式
+  `project_id="prj-1"` → `(True, "")`。
+- **产品回归（修复）**：`app/tools/context_revalidation_tools.py` 的
+  `webgis_context_bind_mission` / `webgis_context_revalidate` 自加固后**从未把
+  服务端绑定的调用方 project 传给服务**（两个服务调用都没有 `project_id=`）
+  —— 对所有 project 域 mission，两个工具自 0122fd956 起永久返回
+  `scope_mismatch`。修复：新增 `_caller_project_id()`（`best_effort` 包裹，
+  优先级 `ToolExecutionContext.project_id` → `RuntimeContext.project_id` → `""`），
+  两处服务调用透传 `project_id=_caller_project_id()`。模型传入值永不参与。
+- **回归守卫**：`tests/test_context_revalidation_tools.py::
+  test_context_tools_thread_server_bound_project`（无上下文 → `""`；
+  `ToolExecutionContext` → `"prj-ctx"`；`RuntimeContext` 回退 → `"prj-rt"`；
+  scope 退出后无残留）。16 passed（两遍）。
+
 ## D3. `tests/unit/gis_harness/representation_binding/test_binding_taxonomy.py` ×2
 （分片 4 稳定核 binding_taxonomy×2；本机单跑 2 failed 实测）
 
@@ -92,6 +113,13 @@ harness 顺序泄漏, 跨波同步请求}。每例先分诊后动手；证据附
   非任何波所有权文件（迁移基础设施，P1 占的 0118_* 迁移文件不涉及）。
 - **行为面**：env.py metadata import 面补齐，零迁移文件改动、零行为变化；
   防真实数据丢失（autogenerate drop_table）。
+
+### D4 补注（风险口径更正）
+
+初稿把风险写成「autogenerate 会 drop_table」。复核实现：`migrations/env.py` 另有
+F-09 兜底遍历（对未被显式 import 的表模块做发现），**真实丢表风险低于初稿**；
+显式清单是该守卫测试钉住的契约（"every table module is imported explicitly"），
+本例性质为「P4 #2413 新模型模块漏接显式清单」的接线缺口。处置不变（补两行 import）。
 
 ## D5. `tests/unit/gis_harness/test_workflow_guards.py::test_catalog_matches_registry`
 （分片 4 稳定核 workflow_guards×1；本机单跑 1 failed 实测）
@@ -205,6 +233,16 @@ harness 顺序泄漏, 跨波同步请求}。每例先分诊后动手；证据附
   「P1 并行波所有权面，本波实测 +46 在案」——不以任何形式伪装归零）。
 - **行为面**：零改动。
 
+### D9 终态（12-13 复核）
+
+- 工作树实测 `debt_ratchet.py check`：`dict_str_any: 9530 > baseline 9484 (+46)`，
+  本波改动**零新增** `dict[str, Any]`（新增测试与产品改动均用具体类型）。
+- origin/master 截至 12-13 12:10 仍为 `55aff956c`；P1 并行 PR #2416 仍 OPEN 且其
+  改动面含 `scripts/debt_ratchet_baseline.json`（即 P1 正在重钉该基线）。
+- 结论：本波边界内不可清偿（基线文件归 P1、+46 所在文件归 P4/P5/#2410），
+  分片 6 终验如实保留该格为 **1 例 P1 所有权残余**，不以任何形式伪装归零；
+  #2416 合入后 rebase 即自绿。
+
 ## D10. `tests/unit/test_multi_pod_turn_ownership.py::test_multi_pod_active_turn_redis_coordination`
 （分片 1 基线 pass1 实测；本机单跑同红 = 确定性）
 
@@ -220,21 +258,22 @@ harness 顺序泄漏, 跨波同步请求}。每例先分诊后动手；证据附
 - **行为面**：零产品改动。
 
 ## D11. `tests/unit/gis_tool_conformance/test_live_registry_audit.py::test_live_registry_completeness_ratchet`
-（分片 1 基线 pass1 实测；本机单跑同红 = 确定性；`binding_unbacked` 255 > ceiling 254）
+（分片 1 基线两遍同红；本机单跑同红 = 确定性；`binding_unbacked` 255 > ceiling 254）
 
-- **分类**：基线需重钉（P1 棘轮账差；#2414 D17 在案「P1 合并点 dd8037ea4 实测
-  同为 255」）。
-- **证据**：本机 live audit（bootstrap 完整引导面，tool_count=686）：
-  `binding_unbacked = 255`，其余两上限（metadata_incomplete 152≤158、
-  result_size_unknown 39≤76）全 ok。P1 PR_BODY P0-1 自述「111→254（…）实测
-  通过」与 dd8037ea4 实测 255 矛盾 —— 111+143=254 的算术对不上 live 注册面。
-- **处置**（只改测试账本注释与上限）：`_CEILINGS["binding_unbacked"]` 254→**255**，
-  注释钉：① dd8037ea4（P1 合并点）起 live 面即 255（#2414 D17 记录在案），
-  P1 WP8 的 +143 算术差 1，非本波/后续波新增（本波 diff 零新增工具）；
-  ② 沿用本文件 74→111→254 的披露进位先例；③ 新增算法链后由各自波次回推。
-  **棘轮纪律披露**：此为对 P1 遗留账差的对齐重钉（不是为本波改动放水——本波
-  零新增工具）；PR body 单列，P1 所有者可复核后回推。
-- **行为面**：零产品改动；上限对齐实测披露集。
+> **本节结论已被实测推翻并更正**：初稿判定为「基线需重钉 254→255」并落过该改动，
+> 后续取证证明是误诊，改动已撤回（文件恢复为 origin/master 原文）。以下为终稿。
+
+- **分类**：产品回归（#2410 合并带入的注册缺陷，见 D21）—— **不是**基线账差。
+- **证据**：对 255 个 binding_unbacked 逐名对账，与 P1 合并点相比只多出一个名字：
+  `map_local_yearbook_choropleth`（#2410 `3fc7a342b` 新注册的工具），其算法
+  `local_data_query` 的 `_platform_binding` 候选表未登记该工具 → 计数 +1。
+  初稿的「P1 WP8 +143 算术差 1」推断不成立。
+- **处置**：修产品（`platform.py` 候选表补登记 + 孪生测试表同步，见 D21），
+  `binding_unbacked` 回到 **254**；`_CEILINGS` 上限 **保持 254 不动**。
+- **撤回说明**：254→255 的重钉是「棘轮上限只增不减」的违例，且建立在错误诊断上；
+  已 `git restore` 回 origin/master 内容。实测前后值：修前 255 > 254（红）→
+  修后 254 ≤ 254（绿），上限零变化。
+- **行为面**：上限未放宽；多登记一条真实存在的平台绑定。
 
 ## D12. `tests/quality/test_generated_artifact_graph.py::test_ledger_is_current`
 （分片 1 基线 pass1 实测；本机单跑同红 = 确定性）
@@ -254,11 +293,15 @@ harness 顺序泄漏, 跨波同步请求}。每例先分诊后动手；证据附
   机理：`stats["dispatched"] == 1` 后紧跟的状态读取与 coordinator 池线程的
   `_execute_run`（`_pool.submit` → fenced 终态落库）合法竞态 —— 分片负载的
   线程调度差使读取落在终态落库之后（旧断言意外钉了执行体相位）。
-- **处置**（已落，只改测试）：断言改 `store.get_run(rid)["status"] != "queued"`
-  —— 派发契约 = claim 落地；`stats["dispatched"] == 1` + `waiting_resource == 1`
-  保留原强度；queued 只在 5s lease 过期 reclaim 重现，读取窗口内不可能
-  （注释钉死论证）。单跑复验：v7 cluster 全文件 16 passed；多_pod/live_registry
-  修复同步落盘并复验 4 passed。
+- **处置**（终稿，只改测试）：原断言 `status in ("leased", "running")` 把执行体
+  相位（coordinator 池线程尚未落终态）当成了契约。改为两条与相位无关的断言：
+  ① `run_started` 事件已在 `RunEventStore().window(rid)` 中（派发确实发生）；
+  ② `store.get_run(rid)["status"] != "queued"`（claim 已落地；queued 只在 5s
+  lease 过期 reclaim 后重现，读取窗口内不可能）。`stats["dispatched"] == 1`
+  与 `waiting_resource == 1` 保留原强度。该例在确定性执行体下恒为
+  `NODE_FAILED`（`_plan()` 的 FILTER 节点缺谓词），旧断言只在「终态尚未落库」
+  的调度窗口内才碰巧成立。
+- **复验**：v7 cluster 全文件 + simulation + v6_routes 81 passed / 1 skipped（两遍）。
 - **行为面**：零产品改动。
 
 ## D14. `tests/unit/test_gc_process_recovery_review.py` ×3
@@ -281,3 +324,252 @@ harness 顺序泄漏, 跨波同步请求}。每例先分诊后动手；证据附
   recovery_never_overwrites_new_bytes_at_original_path）修复后复跑核对是否
   同根因。
 - **行为面**：零产品改动。
+
+## D15. `tests/integration/test_skill_api.py::TestSkillListAPI` ×2
+（分片 2 基线 pass2 实测（该分片首次覆盖）；本机单跑 2 failed / 1 passed 复现）
+
+- **分类**：测试过期（#2388 M3 optional-auth 严格化 + security F-07 实时身份
+  复核后的夹具缺口）。
+- **证据**：`test_list_skills_empty` / `test_list_skills_returns_loaded_skills`
+  对 `/api/v1/chat/skills` 带 Bearer 请求得 401（匿名同路由 200 正常）。夹具
+  `auth_headers` 给 **不存在的 DB 用户** `skill-user` 直接铸 token —— 旧软降级
+  （失败 Bearer → 匿名 → 200）掩盖了这一点；`OPTIONAL_AUTH_REJECT_INVALID_BEARER=true`
+  （.env.example 默认 + conftest 钉扎）+ `_live_identity` 复核 DB
+  token_version/is_active 后，未知用户 → 401（get_current_user_optional
+  fail-closed 契约，`app/core/auth.py:566-…`）。路由本身
+  （`app/api/routes/chat.py:2545`，`get_current_user_optional` + metadata-only）
+  无任何问题。
+- **处置**（只改测试夹具）：`auth_headers` 先在全局库 seed 真实 User 行再铸
+  token（与 `tests/unit/test_geocompute_v6_routes.py` 的全局库
+  `create_all + Organization(1) + User` 惯例同款）；正/负断言零变化
+  （metadata-only、SECRET BODY 不泄漏、匿名 200 全保留）。
+- **行为面**：零产品改动。
+
+## D16. 分片 3 基线 pass1 12 例分诊（本机单跑逐案取证）
+
+1. **`tests/test_docs_no_absolute_file_links.py::test_planning_markdown_has_no_absolute_file_links`**
+   —— 测试过期（旧波 planning 文档债）：offender =
+   `planning/GOAL-20261205-P2-FRONTEND-CARTOGRAPHY-CI-ENV-GATES/PR_BODY.md:69`
+   的 file 三斜杠绝对链接字面（12-05 波遗留，非本波文件；该字面不在本文档
+   复写，以免自触同一门禁）。处置：该行改仓库相对路径表述。
+2. **`tests/test_ci_workflow_governance_contract.py` ×2** —— 产品回归（他波
+   合并缺陷）：P5 #2412 的 `model-catalog-refresh.yml` concurrency 块缺
+   PR_CANCEL_MARK 区分（governance 契约明文）。处置：concurrency 块改为
+   production.yml 同款契约形式（group 带 event_name + cancel-in-progress
+   按 pull_request 判）；YAML 解析复验。
+3. **`tests/test_pdf_export_auth.py::test_pdf_export_auth_before_rendering` ×2**
+   —— 测试过期：vector mock 的 SimpleNamespace 缺 `constraint_layout` 字段
+   （G34 出版面新增；`app/api/routes/map.py:738` 消费）→ AttributeError。
+   处置：mock 补 `constraint_layout={"constraint_layout": "not_evaluated"}`
+   （与 publication_export 的 default_factory 同形状）。
+4. **`tests/unit/test_sse_contracts.py::TestVocabulary::test_vocabulary_covers_every_emitted_event`**
+   —— 产品回归（他波合并缺陷）：3 个真实在 wire 上的事件
+   （`attachment_receipt`（agent_pi_bridge.py:4294）、`model_status`
+   （agent_pi_bridge.py:4256/4398）、`turn_context_receipt`
+   （turn_receipt_lifecycle.py:154））未登记 `CHAT_EVENT_TYPES`；前端
+   （chat.ts / useModelRuntimeStore / turnContext.ts / message-reducer.ts）
+   已先行处理。处置：按 #1684 补登记先例在词表加 3 名 + 出处注释
+   （sse_contracts.py 为单一事实源，行为面=契约登记加性）。
+5. **`tests/unit/test_review_export_harness_5f.py::test_pdf_legend_and_scale_text_receive_cjk_font`**
+   —— 测试过期：F2（#2128）给 `_draw_scale_bar` 加 `metersPerPixel>0` 门，
+   测试的 scale_bar fixture 缺该键 → 早退 → 只有 legend 1 个 text 调用。
+   处置：fixture 补 `"metersPerPixel": 1.0`（bar 100/1000 不触发截断改写，
+   标签断言保持）。
+6. **`tests/quality/test_findings_ratchet_gate.py::test_ratchet_passes_against_committed_baseline`**
+   —— 跨波所有权依赖（P1 findings 棘轮面）：ALGO_HEAVY_NO_VARIANTS 1→4、
+   ARTIFACT_TYPE_UNTESTED 0→1、TOOL_DESCRIPTOR_INCOMPLETE 0→11、
+   TOOL_UNTESTED 8→27 —— P4/P5 新工具缺测试/descriptor/capability，
+   修面在 P4/P5 新功能文件（本波禁改）+ 棘轮基线属 P1（禁改）。处置：
+   同 D9 —— 在案披露、依赖 P1 并行波；rebase 复核；不伪装归零。
+7. **`tests/test_critical_auth_hardening.py::test_s30_tier3_tool_requires_confirm`**
+   —— 测试过期：ARCH-16 后 `get_registry()` 优先读 services 层 holder
+   （engine_instance），模块全局 `chat_mod.registry` 只是 fallback；测试注入
+   的 tier-3 registry 进了 fallback → 路由读到全局 registry →
+   dangerous_op 未知 → authorize 400 ≠ 403。处置：测试改经
+   `engine_instance.set_app_registry(registry)` 注入并在 finally 恢复原值。
+8. **`tests/unit/data_fusion_authoring/test_security.py::test_malicious_names_stored_raw_and_bounded_in_preview`**
+   —— 顺序面（单跑 1 passed；分片 pass1 红）：待 pass2 对证毒源后按 WP7
+   机制处理（harness 泄漏或同 worker 会话态碰撞）。
+
+---
+
+# 终验前增补（12-13）
+
+## D17. `tests/data_operations/test_scale.py::test_scale_300k_csv_bounded_memory_honest_counts`
+（分片 6 稳定核；纯净两遍同红；功能断言全过，仅 RSS 断言红：`RSS delta 2679.8MB 超档`）
+
+- **分类**：harness 量具缺陷（顺序面：单跑绿、长驻 worker 必红）。
+- **证据**：`_RSS.__enter__` 里 `_start_kb = self.peak_kb`，而 `peak_kb` 初值 0、
+  采样线程此时尚未启动 —— 所谓「增量」实为 worker 的**进程绝对 RSS 峰值**。
+  xdist worker 是长驻进程，同 worker 先序测试常驻的堆全被记到本测试头上
+  （分片实测 2679.8MB = 进入前约 2.4GB 常驻 + 本次导入）。该量具自 e4bcb4dbb
+  诞生即如此。受控复现（纯净树，同进程先占 1.5GB 再跑本测试）：**2/2 失败**
+  （2149.6 / 2149.7MB）；单跑则把约 416MB 解释器基线也算进「增量」报 632.5MB。
+- **处置**（只改量具，阈值不动）：`__enter__` 同步读一次 `VmRSS` 作基线并
+  以其为峰值起点；`__exit__` 末次补采样。`assert rss.delta_mb < 1200` 原样保留。
+- **复验**：修后单跑真实增量 216.8 / 215.3MB；同进程先占 1.5GB 时 220.9 /
+  215.4MB —— 4 次全过（两遍×两种进程状态）。增量与进程常驻堆无关，
+  与阈值语义（「峰值增量 < 1.2GB」）一致。
+
+## D18. 顺序型 2 例：`test_runner_loop::test_delivery_loop_real_services`（分片 2 pass1）、`data_fusion_authoring/test_security::test_malicious_names…`（分片 3 pass1）
+（各只在其中一遍红；单跑绿）
+
+- **分类**：harness 顺序泄漏（进程全局状态 + 每测试全新库的 id 撞号）。
+- **证据**：两例失败签名一致 —— 期望 `completed`/阻断，实得 `cancelled` /
+  `skipped_cancelled`。`CancellationRegistry` 是进程内 `job_id → token` 长驻表，
+  `register(key)` 对已有 key **复用原令牌**；多数测试各用全新 sqlite 库，自增
+  `AnalysisTask.id` 从 1 重来。先序测试取消过 job 1 且令牌未丢弃（「启动前取消」
+  路径只 cancel 不 discard）时，后序测试在全新库里拿到同一个 job 1，runner 在
+  派发前的 `handle.checkpoint()` 即抛 `OperationCancelled`。
+  探针（48 个涉取消文件串行，每个测试结束后读全局表）：**修前 544 条残留、
+  386 条含已取消令牌**，键 `'1'` 一路跨越数百个测试。
+  确定性复现（纯净树）：
+  `test_prediction_jobs.py::test_cancel_before_start_leaves_no_ready_product` +
+  `test_runner_loop.py::test_delivery_loop_real_services` 同进程串行 → **2/2 失败**，
+  断言与分片基线逐字相同。
+- **处置**（只改 harness）：`tests/conftest.py` 新增 autouse
+  `_reset_process_global_cancellation_registry`（每个测试前后 `clear()`），与既有
+  `_reset_chat_engine_singletons` / `_reset_celery_join_will_block` 同族同风格。
+  全仓无跨测试共享令牌的用法（仅 `tests/delivery/test_recovery_faults.py` 在
+  单个测试内读写并自行 clear）。产品面不动：生产 job id 库内唯一不复用，残留
+  令牌只占 LRU 有界条目。
+- **复验**：复现对修后 2/2 通过；探针复跑 **689 passed / 0 failed**（修前
+  688/1），残留 25 条且全部是测试自身的在飞令牌，无一跨测试存活。
+
+## D19. findings 棘轮（分片 3 `test_findings_ratchet_gate`）：43 条清账
+（纯净实测 TOOL_UNTESTED 27 / TOOL_DESCRIPTOR_INCOMPLETE 11 / ALGO_HEAVY_NO_VARIANTS 4 /
+ARTIFACT_TYPE_UNTESTED 1，均超基线上限；自 11-18 起即红）
+
+- **分类**：存量债清偿（上限只许降 → 唯一正路是真补）。
+- **补测（27 个零测试引用的工具）**：4 个新测试文件、101 例真实
+  `registry.dispatch` 测试 —— 纯计算类走真实算法（抽样 ×3、HSI、时序、支撑变换、
+  字段语义、模型目录），依赖会话/DB 的在服务接缝打桩、断言工具层契约（参数
+  透传、回执投影/截断、typed 错误映射、缺会话拒绝）。行为化 dispatch 覆盖
+  320 → **347**，`none` 27 → **0**。
+- **补测暴露并修复的 5 处产品缺陷**（均无 dispatch 测试盖住）：
+  1. `ts_smooth_gapfill`：参数描述写明「NaN/null 视为缺口」，但 ADR-0325 严格
+     注解（`9518b0fbe`）把 `values: Any` 收成 `List[float]`，JSON 又表达不了
+     NaN → **缺口填补在 dispatch 面不可达**。新增 `NullableNumListArg`
+     （元素 `type: ["number","null"]`，数组单节点、不经 anyOf，strict 谓词仍 clean）。
+  2. `webgis_diagram_symbol_{inspect,plan,apply}`：函数签名是单个 `args: XxxArgs`
+     形参，而 registry 是「参数模型校验后把字段展开成关键字调用」→ 自
+     `2d51d663d`（11-27）起**三件在 dispatch 面全死**。签名逐字对齐参数模型字段。
+  3. `DiagramSymbolApplyArgs.expected_revision: int = Field(None)`：可省略参数
+     省略即校验失败 → `Optional[int]`。
+  4. `webgis_symbol_layer_{preview,apply,unbind}`：`_guard_binding` 已把
+     `SymbolBindingError` 收敛成 typed 回执，却被 `_bound_receipt` 投影掉
+     `code/message/correction_hint`，调用方只拿到裸 `success=False` → 失败路径
+     透传这三个键。
+  5. `webgis_print_layout_preview`：`PreviewArgs.plan`（WP3 只读草稿预览）进了
+     参数模型，函数从未收这个字段 → 每次调用 `unexpected keyword argument
+     'plan'`，**工具面不可达**。补 `plan` 形参并经 `plan_override` 透传
+     （与 REST /print-layout/preview 同一契约）。
+- **描述符 11 条**：补 `tags`；另 `webgis_map_acceptance_inspect`（三模式零写
+  路径）→ `pure`，`webgis_map_remediation_plan`（plan 模式把提案持久化进会话
+  数据，≤4 FIFO）→ `state_mutation`。tier 不变；后者对只读子代理面仍是不可见。
+- **重算法变体 4 条**：按实现里的**活守卫**如实声明规模窗口（非为过门而编）：
+  `data.linked_exploration.preview` ≤250k（冻结硬帽 + 统计/指标扫描帽）、
+  `network.temporal_route` 步行图 ≤400 节点、`network.temporal_accessibility`
+  需求点 ≤200（另设施 ≤100、窗口 ≤6）、`terrain.cost_distance` 像元 ≤50M
+  （`_MAX_CELLS`）。`backend_variants` 在运行时只是诊断/披露面
+  （`select_backend` 纯函数，越窗只降级披露不拒绝），不改变工具行为；
+  `registry.validate()` 零 issue。
+- **`event_table`**：`tests/unit/gis/test_event_table_artifact_contract.py` 钉整条
+  声明链（词表 ← capability ← 算法 ← 工具）+ 方法学图
+  `region_events --produces_artifact--> event_table` 边（登记缺席时建图即抛）。
+- **基线收紧**：`findings-baseline.json` TOOL_UNTESTED 8→**0**、
+  ALGO_HEAVY_NO_VARIANTS 1→**0**、min_behavioral_dispatch 163→**347**；
+  `compile_quality_manifest().findings == []`，棘轮通过。
+
+## D20. `scripts/model_catalog_drift_check.py` 悬空（preflight adr_watermark）
+- **分类**：他波合并缺陷（P5 #2412 的 ADR-0339 与工作流 `model-catalog-refresh.yml`
+  都引用它，文件在任何提交里都不存在）。
+- **根因**：`.gitignore` 的 `/scripts/*` 整目录忽略、逐个白名单放行 —— 该脚本没加
+  白名单，写出来也被忽略规则吞掉未入提交面。本地磁盘有文件时 preflight 照样绿，
+  只有干净检出才暴露。
+- **处置**：按 ADR-0339 WP6 / 工作流调用面落的脚本入库（退出码 0 无漂移 / 2 漂移
+  只报告 / 3 无法判定；只报告绝不升 pin）+ `.gitignore` 白名单一行 +
+  `tests/unit/test_model_catalog_drift_check.py`（退出码契约 9 例 + 「必须被 git
+  跟踪」守卫 1 例，10 passed 两遍）。
+
+## D21. `tests/unit/test_local_stats_data.py::test_local_stats_tools_registered`（分片 5）
+（纯净两遍同红：`get_township_center` 按文档传参即 `VALIDATION_ERROR`）
+
+- **分类**：产品回归（#2410 `3fc7a342b` 插入位置错误）。
+- **证据**：新工具 `map_local_yearbook_choropleth` 的「decorator + def」整段被插进
+  `get_township_center` 的 `@tool(...)` 与其 `def` 之间。`@tool` 原样返回函数、
+  装饰器自下而上套用 → `get_township_center` 名字注册到分级图函数上（参数模型随
+  函数走），真函数成未注册死代码；同时该新工具未进 `local_data_query` 的
+  `_platform_binding` 候选表 → `binding_unbacked` 255（即 D11）。
+- **处置**（产品）：把错位的装饰器块移回 `def get_township_center` 正上方
+  （`app/tools/local_stats.py`，年鉴/本地制图域的最小修复）；`platform.py`
+  候选表补登记该工具（孪生测试表同步）。
+- **回归守卫**：`tests/test_tool_registry.py` 两例 ——
+  `test_stacked_tool_decorators_bind_outer_metadata_to_wrong_callable`（可执行
+  前提）+ `test_no_function_carries_stacked_tool_decorators`（`app/` 全量 AST：
+  任一 def 至多一个 `@tool` 装饰器）。
+
+## D22. 分片 5 其余 2 例
+- `test_planning_v3_scenarios::test_p1a_real_registry_metadata_check`：测试过期
+  （P5 #2412 `8a0f492d1` 给 `buffer_analysis` 加了 domains 标注）→ 断言改钉
+  `["spatial_ops"]`。
+- `quality_v3_coordination` ×2：派生物 staleness → D8/WP6 再生成后自绿。
+
+## D23. 既有披露项的复核结论（不改）
+- `pi_surface_metrics::test_golden_surface_quality_gate`：本基线两遍 + 多组配对
+  均不复现（见 BASELINE §三）。
+- 诊断性串行跑里出现过 1 次的
+  `test_geocompute_v6_review_fixes.py::…test_env_started_coordinator_executes_submitted_run`
+  （当时后台并行跑着再生成与多路测试）：单跑 2/2 通过；加 conftest 复位后的
+  探针复跑亦通过；不在任何基线失败集中。归负载型，交终验三遍裁定。
+
+## D24. 范围内顺带修正（不改行为）
+- `app/lib/gis/algorithms/platform.py`：见 D21。
+- `.github/workflows/model-catalog-refresh.yml`：`concurrency` 缺 `group`，违反
+  governance 契约（分片 3 `ci_workflow_governance_contract` ×2）→ 按 P5 #2412 的
+  事件驱动本意补 `group: model-catalog-refresh-${{ github.event_name }}` 与
+  `cancel-in-progress`（仅 PR 事件取消在飞）。
+- `app/services/chat/sse_contracts.py`：`CHAT_EVENT_TYPES` 缺 `attachment_receipt` /
+  `model_status` / `turn_context_receipt`（P5 两个功能的发射面已存在、词表未随动）
+  → 词表登记 3 项（`test_sse_contracts` 词表门自绿）。
+- `tests/test_ci_workflow_governance_contract.py` 之外的 12-06 波 PR_BODY 里一处三斜杠
+  file-URL 字面量：触发 `test_docs_no_absolute_file_links` → 改为非字面量描述。
+
+## D25. 终验新增 2 例：`test_partition_entries::TestJ9PiToolJourney` ×2（分片 1 pass1）
+（基线无此失败；终验树 `96e2b4aba` 干净检出第一遍才显形，第二遍不复现）
+
+- **分类**：harness 顺序泄漏（与 D18 同族：进程/线程级状态 + 测试间不复位）。
+- **现象**：`AuthorizationError: session_id does not match the caller's execution context`
+  （`app/tools/geocompute_tools.py` 的 #1708 会话隔离门：上下文里已有别的 session
+  即 fail-closed 拒绝）。
+- **根因**：`tests/topology_workbench/test_api_g31.py::test_review2_session_only_tool_journey`
+  是**同步测试**，在测试体里 `set_tool_execution_context(ToolExecutionContext(session_id=
+  "twb-sess"))` 后从不复位。contextvar 的写入落在 pytest 主线程的活动上下文上，
+  测试结束后仍在；后续每个测试任务都从这份上下文拷贝起步。
+  **为何基线不见**：基线清单下受害者 `test_partition_entries` 在分片 5、泄漏源在
+  别的分片；本波新增 6 个测试模块使轮转清单位移，两者同落分片 1，`--dist loadfile`
+  的动态分派让它们进了同一 worker。（`test_pi_g31_topology_journey` 里的同类绑定
+  在子进程驱动脚本中执行并 `os._exit`，不构成进程内泄漏。）
+- **证据**：纯净树（55aff956c）确定性复现 —— 泄漏测试 + 受害测试同进程串行
+  → **2/2 失败**，断言与终验逐字相同。
+- **处置**（只改 harness）：① 泄漏源本尊改为 `request.addfinalizer(reset…)`；
+  ② `tests/conftest.py` 新增 autouse `_reset_tool_execution_context`（每个测试前后
+  把主线程上下文复位为未绑定）。全仓无「跨测试共享执行上下文」的夹具用法
+  （绑定位均在测试体内并各自 try/finally 复位）。
+- **复验**：复现对修后 2/2 通过；连同 skill_api / 图符 dispatch / cost_distance /
+  findings 闸 / 文档门共 58 passed（两遍）。
+- **教训**：轮转清单随新增测试模块整体位移，「某两例是否同 worker 相邻」在基线
+  与终验之间并不保持 —— 任何进程级/线程级不复位的状态都要在 harness 层兜底，
+  不能依赖清单巧合。
+
+## D26. 独立 review 清偿（12-13；结论 ACCEPT-AFTER-FIXES，P0 0 / P1 0 / P2 1 / P3 6）
+
+| 条目 | 意见 | 处置 |
+|---|---|---|
+| P2-1 | 「42 例全部修复」言过其实：debt_ratchet 1 例留红，合并顺序依赖须进 PR 正文 | 采纳：PR 正文/提交说明改为「41/42 修复，1 例 P1 所有权残余」，并写明需 #2416 先合入后 rebase |
+| P3-1 | `terrain.py` 注释声称 `= ResourceEnvelope.hard_max_cells`，该描述符并未声明 | 采纳：注释改为「硬顶只在实现常量上」 |
+| P3-2 | `expected_revision` 注释机理不准（pydantic 不校验缺省值） | 采纳：改为线上 schema 层面的准确表述 |
+| P3-3 | 改写了 12-06 波（已合并、非 open PR）的历史文档以过文档门 | **保留原处置**：门契约要求 `planning/**` 不含该字面量，不愿为历史文档给门开豁免；改述时就地注明，PR 正文单列披露 |
+| P3-4 | `test_skill_api` 夹具向全局库写入且不清理 | 采纳：改 yield 夹具，只删自己建的行 |
+| P3-5 | gpu 派发断言由相位改为事件+离开 queued（认定合理，仅记录） | 无动作 |
+| P3-6 | `findings-baseline.json` note4 只列 4/5 处工具面缺陷 | 采纳：补齐 |

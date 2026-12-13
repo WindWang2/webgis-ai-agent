@@ -19,8 +19,11 @@ permissions:
   issues: write
 
 concurrency:
-  group: model-catalog-refresh
-  cancel-in-progress: false
+  # CI workflow governance 契约（tests/test_ci_workflow_governance_contract.py）：
+  # cancel-in-progress 必须按 pr/push 区分（仅取消 PR；schedule/dispatch 不取消，
+  # 周报 lane 不因重叠 dispatch 丢运行）。
+  group: model-catalog-refresh-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   catalog-drift:

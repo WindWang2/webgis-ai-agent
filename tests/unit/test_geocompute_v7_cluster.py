@@ -396,13 +396,17 @@ class TestSchedulerGating:
                 # 每 tick 重读 —— 容量收缩/扩张即时生效）
                 stats = coord.tick()
                 assert stats["dispatched"] == 1
-                # 派发契约 = claim 落地（离开 queued）。执行体在 coordinator
-                # 池线程异步推进（_pool.submit → _execute_run → fenced 终态
-                # 落库），紧跟其后的状态读取与其合法竞态 —— 分片负载下
-                # 读到已完成终态（failed/completed）并非缺陷（12-12 基线
-                # pass1 红/pass2 绿实证）。queued 只在 reclaim 过期 lease
-                # 时重现（TTL 5s，读取窗口内不可能）——「不回到 queued」
-                # 即钉死 claim 语义。
+                # 派发契约 = claim 落地。``run_started`` 事件在 ``_pool.submit``
+                # **之前**同步落账（scheduler._dispatch）、``mark_running`` 亦在
+                # tick 内同步完成 —— 对执行体时序零敏感。其后的执行体在
+                # coordinator 池线程异步推进（同进程执行玩具计划 → 类型化终态
+                # NODE_FAILED：_plan() 的 FILTER 节点无 predicate），紧跟派发的
+                # 状态读取与之合法竞态：分片负载下读到已落终态（12-12 基线
+                # pass1 红 / pass2 绿实证），并非 lease/claim 缺陷。原断言
+                # ``in ("leased", "running")`` 钉的是「仍在执行中」这一时序
+                # 性质；这里改钉「确曾认领 + 已离开队列」。
+                assert "run_started" in [
+                    e["event"] for e in RunEventStore().window(rid)]
                 assert store.get_run(rid)["status"] != "queued"
             finally:
                 celery_app.conf.task_always_eager = old

@@ -499,7 +499,11 @@ def export_import_probe() -> Dict[str, object]:
         "bundle_version": BUNDLE_VERSION == 1,
     }
     try:
-        from app.api.routes import session_model_views as _smv
+        # ADR-0216 h01 逃生口（登记于 tests/test_import_boundaries.py 的清单）：
+        # doctor 探针函数级惰性 introspect 路由表的 path 在场性（零写副作用）。
+        # 路由表是 api 层事实，改由上层注入需调整本模块的调用契约 —— 暂按
+        # 门文档登记，待模块所有者裁决是否改为上层注入路由表。
+        from app.api.routes import session_model_views as _smv  # h01:allow 见上
 
         paths = [getattr(r, "path", "") for r in _smv.router.routes]
         checks["export_route"] = any(p.endswith("/export") for p in paths)

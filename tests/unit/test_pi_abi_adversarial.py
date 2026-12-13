@@ -763,9 +763,28 @@ def test_kill_switch_dump_and_surface_match_master(full_registry, monkeypatch):
     assert v3["registry_generation"]
     assert v3["surface_fingerprint"]
     assert all("spec" in t for t in v3["tools"])
-    # Superset membership must be identical on the current registry: the
-    # destructive/over-budget exclusions only bite when such tools exist.
-    assert {t["name"] for t in v2["tools"]} == {t["name"] for t in v3["tools"]}
+    # Membership is one-directional: the ABI-on spawn surface is the master
+    # (v2) selection minus the policy exclusions, which only bite when such
+    # tools exist — e.g. the destructive webgis_query_view_delete (spatial-
+    # query WP4a): DROP_DESTRUCTIVE evicts it from the native surface on any
+    # tier while the kill-switch dump keeps the full registered superset.
+    # Every name missing from v4 must therefore be a safety-prior drop
+    # (tier-3 / destructive — qualify_surface 的前两条先验)，never an
+    # arbitrary shrink of the master selection.
+    from app.services.chat.pi_tool_spec import compile_tool_spec
+
+    v2_names = {t["name"] for t in v2["tools"]}
+    v4_names = {t["name"] for t in v3["tools"]}
+    assert v4_names <= v2_names, (
+        f"ABI-on surface invented tools outside the master selection: "
+        f"{sorted(v4_names - v2_names)}")
+    for name in sorted(v2_names - v4_names):
+        spec = compile_tool_spec(
+            registry, name, registry_generation=v3["registry_generation"])
+        assert (
+            spec.side_effect == "destructive"
+            or spec.tier >= 3 or spec.effective_security_tier >= 3
+        ), f"{name}: dropped from the ABI-on surface without a safety-prior reason"
 
 
 # ---------------------------------------------------------------------------

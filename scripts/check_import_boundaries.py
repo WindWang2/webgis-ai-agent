@@ -13,8 +13,9 @@
 
 豁免仅两种（ADR-0216 D3）：
   1. ``if TYPE_CHECKING:`` 块内的 import（类型面，非运行时边）；
-  2. 行内 ``# h01:allow`` 注释（逃生口；tests/test_import_boundaries.py 锁定
-     全仓 0 使用，用了必须在 PR 说明并同步该测试）。
+  2. 行内 ``# h01:allow`` 注释（逃生口；tests/test_import_boundaries.py 的
+     ``REGISTERED_H01_ALLOWS`` 以文件 + 次数全等锁定使用，用了必须在 PR
+     说明并同步该清单，清单外使用即红）。
 
 退出码：0 = 无违规（stdout 带 ``[import-boundaries] OK``）；1 = 有违规
 （stderr 逐条列出：违规文件、import 目标、规则依据）。
@@ -152,7 +153,8 @@ def main(argv: List[str]) -> int:
         print(
             "修复：把共享形状下沉 app/contracts（kernel），或改由上层调用方注入；"
             "确属遗留无法即刻修复的，行内 `# h01:allow <理由>` 并在 PR 说明"
-            "（tests/test_import_boundaries.py 锁定全仓 0 使用）。",
+            "（tests/test_import_boundaries.py 的 REGISTERED_H01_ALLOWS 清单"
+            "文件 + 次数全等锁定，清单外使用即红）。",
             file=sys.stderr,
         )
         return 1

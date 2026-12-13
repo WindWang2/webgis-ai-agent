@@ -25,10 +25,55 @@ def client():
 
 @pytest.fixture
 def auth_headers():
-    """Authenticated callers use the same metadata endpoint."""
+    """Authenticated callers use the same metadata endpoint.
+
+    #2388 M3 / security F-07：出示 Bearer 即复核 DB 实时身份（未知用户 →
+    401，不再软降级匿名）—— 夹具先在全局库 seed 真实用户再铸 token（与
+    test_geocompute_v6_routes 的全局库 seed 惯例同款）。夹具只删**自己建的**
+    行：既有的 org 1 / 用户不动，不把残留留给同库的后续测试。"""
+    from datetime import datetime, timezone
+
     from app.core.auth import create_access_token
+    from app.core.database import Engine as GlobalEngine, SessionLocal
+    from app.models.db_model import Base, Organization, User
+
+    # 全局 Engine 可能是空 sqlite 文件（本地）或已 migrate 的 Postgres（CI）。
+    Base.metadata.create_all(bind=GlobalEngine, checkfirst=True)
+    now = datetime.now(timezone.utc)
+    created = {"org": False, "user": False}
+    db = SessionLocal()
+    try:
+        # Postgres（CI）强制 users.org_id → organizations.id 外键：先落 org 1。
+        if db.get(Organization, 1) is None:
+            db.add(Organization(id=1, name="skill-api", slug="skill-api-org"))
+            created["org"] = True
+        if db.get(User, "skill-user") is None:
+            created["user"] = True
+            db.add(User(
+                id="skill-user", username="s", email="skill-user@example.com",
+                password_hash="scrypt$16384$8$1$00$00", role="viewer",
+                is_active=True, token_version=0, org_id=1,
+                created_at=now, updated_at=now,
+            ))
+        db.commit()
+    finally:
+        db.close()
     token = create_access_token({"sub": "skill-user", "username": "s", "role": "viewer"})
-    return {"Authorization": f"Bearer {token}"}
+    yield {"Authorization": f"Bearer {token}"}
+    db = SessionLocal()
+    try:
+        if created["user"]:
+            row = db.get(User, "skill-user")
+            if row is not None:
+                db.delete(row)
+        if created["org"]:
+            # 仅当 org 1 确由本夹具建且已无用户挂靠时才回收（外键安全）。
+            row = db.get(Organization, 1)
+            if row is not None and not db.query(User).filter(User.org_id == 1).count():
+                db.delete(row)
+        db.commit()
+    finally:
+        db.close()
 
 
 class TestSkillListAPI:

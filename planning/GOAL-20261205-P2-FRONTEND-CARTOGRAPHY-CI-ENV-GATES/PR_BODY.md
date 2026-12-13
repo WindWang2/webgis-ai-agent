@@ -66,7 +66,7 @@
 | `pnpm run test:ci -- --maxWorkers=2` | **第一遍**：765 files / 7132 passed + 1 expected fail（7133），退出码 0；**第二遍**：同数（连续两遍一致） |
 | `pnpm exec vitest run components/data-delivery/delivery-dialog.test.tsx` ×6 | 12 passed ×6（修复前 flake ~1/6） |
 | `pytest tests/test_docs_no_absolute_file_links.py -q` | 2 passed |
-| `git grep -n "file:///" -- docs planning` | 0 命中（exit 1） |
+| `git grep -n "file:…三斜杠链接字面" -- docs planning` | 0 命中（exit 1；模式含三斜杠 URL 字面，行内不复写以过本门禁） |
 | `pytest tests/cartography/test_catalog_docs.py tests/cartography/test_component_variants_v3.py tests/cartography/test_component_variants_v4.py tests/cartography/test_carto_ir_corpus_v1.py tests/cartography/test_scale_portrayal_corpus_parity.py -q` | 40 passed |
 | `pytest tests/cartography/golden_corpus/test_golden_corpus.py -q` | 605 passed（入库 3 个新 golden 后） |
 | `pytest tests/cartography -q`（全目录，替代不存在的 test_cartographic_regression.py，更强口径） | **4429 passed / 3 failed / 6 skipped / 2 xfailed**；3 failed = test_label_authoring_model::test_authoring_spec_parses_valid + test_memory_governance×2，**净基线（git stash）同口径复跑同样 3 failed** → 既有基线红，与本单无关，不新增失败 |

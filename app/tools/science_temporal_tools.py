@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    NullableNumListArg,
     NumArrayArg,
     NumListArg,
     OptNumArrayArg,
@@ -242,7 +243,7 @@ def register_science_temporal_tools(registry: ToolRegistry):
           result_size_policy="inline_small",
           crs_semantics="crs_agnostic",
           failure_modes=("invalid_args", "missing_data"))
-    def ts_smooth_gapfill(values: NumListArg, method: str = "savgol",
+    def ts_smooth_gapfill(values: NullableNumListArg, method: str = "savgol",
                           window_length: int = 5, polyorder: int = 2,
                           fill: str = "linear") -> dict:
         import numpy as np
