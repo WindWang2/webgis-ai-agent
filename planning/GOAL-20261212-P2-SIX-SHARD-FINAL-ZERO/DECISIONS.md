@@ -864,9 +864,16 @@ rebase 后在闸门面先做一次「上游既有 / 本分支引入」对照。*
 - **现象**：`migrations/env.py 缺少模型模块 import: ['workflow_governance',
   'workflow_notifications', 'yearbook_publication']`。
 - **根因**：P3 #2418（`yearbook_publication`）与 P4 #2419（`workflow_governance`、
-  `workflow_notifications`）新增模型模块未接入 `migrations/env.py` 的显式清单 ——
-  autogenerate 会把这些表当作 metadata 不存在并生成 `drop_table`。纯净 master 上
-  缺 5 个（另 2 个 `atlas_approval` / `workflow_budget` 本分支在 V2 已补）。
+  `workflow_notifications`）新增模型模块未接入 `migrations/env.py` 的显式清单。
+  纯净 master 上缺 5 个（另 2 个 `atlas_approval` / `workflow_budget` 本分支在 V2 已补）。
+- **风险口径**（第四轮 review P2-1 更正）：初稿照抄了测试的报错文案「autogenerate
+  会生成 drop_table（数据丢失）」，这在当前树上**不成立** —— `migrations/env.py`
+  另有 `pkgutil.walk_packages(app.models.__path__)` 兜底循环，在设 `target_metadata`
+  之前把全部模型子模块导入，metadata 实际恒完整。显式清单是
+  `test_model_metadata_registration` 静态检查强制的**防御纵深契约**，不是真实的
+  丢表防线（测试文案与 env.py 的注释都沿用了兜底循环出现之前的旧前提）。
+  本例性质是「新模型模块漏接显式清单」的契约缺口；处置不变。提交 `a28a7a3cf`
+  的说明里沿用了同一句夸大表述，以本条为准。同 D4 补注。
 - **处置**：`migrations/env.py` 补 3 行 import（不触碰 `migrations/versions/0118_*`）。
 - **复验**：`test_model_metadata_registration` + `test_alembic_metadata` 绿（两遍）。
 
@@ -910,3 +917,179 @@ rebase 后在闸门面先做一次「上游既有 / 本分支引入」对照。*
 三例的共同点：清偿方式都是「抬一个基线 / 上限」，而任务书约束本波只降不升。
 本波自身对三者的贡献分别是：零净增（`dict[str, Any]` +3/−3）、−1（255 → 254）、
 −2（结构闸）。
+
+## D49. 第四轮独立 review 清偿（12-13；范围 = `a28a7a3cf` 的九处修复；结论 ACCEPT，P0 0 / P1 0 / P2 1 / P3 4）
+
+| 条目 | 意见 | 处置 |
+|---|---|---|
+| P2-1 | D46 的风险陈述夸大：`migrations/env.py` 有 `pkgutil.walk_packages` 兜底循环，metadata 恒完整；显式清单只是静态测试强制的防御纵深契约 | 采纳：D46 改写（见上）。env.py 里那段沿用旧前提的注释是仓内既有文字，本波不改已进入终验的 app 文件，记为后续建议 |
+| P3-1 | 年鉴夹具里对 `worker_mod.db_session` 的打桩是冗余的（`worker.py` 只在函数内惰性 import 源模块） | **保留**：与仓内 8 个同类 `job_env` 夹具的既有写法一致，纯防御、无害 |
+| P3-2 | tier-2 预算测试的第一条断言接近同义反复；建议补 `assert relevant >= 2` 钉住夹具确实走自适应路径 | **未在本 PR 落地**（加固建议成立，但本 PR 不再改动已进入终验的测试文件）；记为后续建议。reviewer 同时确认：该断言即使漂移也只会向假红方向出错，且真正的约束在固定口径那条 |
+| P3-3 | 把线性收敛的 0119 撞号放进「历史撞号块」对脚本文档的语义有轻微拉伸 | **保留**：`--check` 对 legacy 条目只做未知前缀豁免与同号重复文件豁免；备选的「两波各登记一个 segment」被跨段位同号规则结构性挡死。建议在脚本文档补一句，记为后续建议 |
+| P3-4 | `ts_smooth_gapfill` 的新描述丢掉了实现内部仍有的 NaN 语义 | **保留**：wire 是 JSON，NaN 本就不可表达，新描述更贴近线上文档；reviewer 对「用描述精简抵消增长」的定性是「正当工程而非做账」 |
+
+- reviewer 独立核实为真的关键项：年鉴夹具的诊断成立且不是掩盖产品缺陷（生产两侧
+  用的是同一个工厂）；结构闸剩余 +10 的归因（`list_available_tools` 的域枚举从活
+  registry 派生，#2421 新增 `python` 域恰为 10 字符；基线由 P5 `a3c388714` 钉定且
+  该提交不是 #2421 的祖先）；三例残余「没有能在不违反约束的前提下修掉的」——
+  结构闸理论上可以继续裁他波工具的描述凑 10 个字节变绿，但那会把 #2421 的增长从
+  闸上摘掉，违背该闸自身的语义。
+- reviewer 声明**无法只读复核**的项：各闸与审计的绝对实测值（结构闸
+  39,469 / 39,467、`binding_unbacked` 256、debt 3 条违规、tier-2 20,779 / 24,576、
+  各项复验的 passed 计数）—— 以本波实测为准。
+
+## D50. 收尾复核：分片 1 / 4 的口径缺口 → 终验 C → 抓到测试侧跨秒竞态（12-13 晚）
+
+**缺口**：回填红灯清单时发现，提交 `a28a7a3cf` 上分片 2 / 3 / 5 / 6 各有三遍，而分片 1 / 4
+只补了一遍逆序——另外三遍读数来自上一棵提交 `9d8a41803`。`9d8a41803 → a28a7a3cf` 没有
+触及这两个分片清单里的任何模块（交集为空），但改了两个任何分片都可能读到的代码文件
+（`migrations/env.py`、`app/tools/science_temporal_tools.py`）与 `migrations/.alloc.json`。
+按任务书「每分片两遍 + 逆序」的口径这不算齐 → 终验 C：同一提交上给分片 1 / 4 各补两遍
+正向（21:29–21:57）。
+
+**结果**：
+
+- 分片 4：`1 failed / 5576 passed / 31 skipped` ×2（仅 `binding_unbacked` 残余）。
+- 分片 1 pass1：`1 failed / 5438 passed / 12 skipped`（仅 `test_debt_ratchet` 残余）。
+- 分片 1 **pass2：`2 failed`** —— 多出
+  `tests/unit/workflow_runtime/test_p4_webhooks.py::test_replay_with_swapped_delivery_id_still_409`：
+  `assert 202 == 409`。
+
+**分诊**（测试缺陷，产品行为正确）：
+
+- 签名格式 `t=<epoch>,v1=HMAC(key, signature_message(ts, body))`，签名覆盖时间戳；重放
+  判定绑定 `(hook_id, sig_sha256)`（`app/api/routes/workflow_hooks.py` 里
+  `sig_hash = sha256_hex(f"{hook.id}.{v1}")`，`record_delivery` 的唯一约束兜底）。
+- 测试辅助函数 `_post()` 每次调用都用 `int(time.time())` 就地重签。两次请求落在同一秒 →
+  同一签名 → 409；跨过秒边界 → 两份不同的合法签名 → 两笔不同投递 → 202。同文件的
+  `test_trigger_replay_409` 复用同一个 `headers` 字典，所以稳定。
+- 受影响：`test_replay_with_swapped_delivery_id_still_409` 与
+  `test_replay_without_delivery_id_server_derived_409`（同一辅助函数、同样两次请求）。
+
+**复现与证据**：
+
+- 确定性复现：临时探针（不入库）把 `_sig_header` 换成「每次调用时间戳 +1 秒」的时钟
+  （显式传入的 `ts` 照旧尊重）。探针有三部分：对两个重放用例的直接调用；一条不经辅助
+  函数的机理对照（同一 body 换时间戳 → 202，再重放原签名头 → 409）；对全文件每个只
+  依赖 `api` 夹具的用例的逐例扫描。原文件：16 个探针用例里 **4 failed / 12 passed**，
+  失败的恰好是这两个重放用例（直接调用与扫描各红一次）；修后 **17 passed**（多出新增
+  的契约用例，全部通过）。提交 `db12b2f58` 的说明里只写了这两个合计数，口径以此处为准。
+- 原文件单跑 4 次：3 次 `14 passed`、1 次 `1 failed`（那次只留了汇总行，没记下是哪一例；
+  按机理应是这两例之一）。
+- 这是 P4 #2419 的测试文件（12-13 批量合并后才进入 master），基线 `55aff956c` 不含它；
+- 分片 1 在修掉之前的 6 遍（终验 A ×3、B 逆序、C ×2）里只红过 1 遍。
+
+**修复**（`db12b2f58`，只动这一个测试文件；产品代码零改动）：
+
+- `_post()` 改为必须携带给定的签名头，去掉「就地重签」的缺省路径——日后漏传也无法
+  悄悄回到竞态；
+- 两个重放用例各签名一次，两次请求共用同一份已签名材料；原有断言一条未动
+  （删 0 / 增 3）；
+- 新增 `test_same_body_re_signed_at_new_timestamp_is_new_delivery_202`：把「换时间戳重签
+  是新投递」这条此前只隐含在实现里的契约边界写成用例。
+- 验证：文件单跑 `15 passed` ×2；ruff 通过。
+
+**流程失误（如实记录）**：终验 C 的第一个驱动脚本在 `passes=2` 分支只跑了 pass1 就进入
+下一个分片，pass2 没跑；由补写的第二个驱动接续完成。没有作废、重试或降串行任何一遍，
+`driver.log` 原样保留（其中 `[shN forward-only: pass1+pass2]` 两行是第一个驱动的
+误导性标注）。
+
+**后果**：`a28a7a3cf` 不再是分片 1 的取数提交——分片 1 在 `db12b2f58` 上重跑三遍
+（终验 D），读数见红灯清单 §一。分片 2–6 的读数为何可以沿用，见 D51。
+
+## D51. 分片 2–6 的读数沿用 `a28a7a3cf`：判定与机械核对
+
+`db12b2f58` 相对 `a28a7a3cf` 只有一个文件的改动。沿用分片 2–6 的三遍读数，依据三条可
+机械核对的事实（每条后面附复核命令；生成本波红灯清单的脚本是执行机上的临时件，对
+这三条逐项断言，不入库）：
+
+1. **改动面**：`git diff --name-only a28a7a3cf db12b2f58` =
+   `tests/unit/workflow_runtime/test_p4_webhooks.py`，仅此一个文件；它只出现在分片 1 的
+   清单里（六分片清单命中数 1 / 0 / 0 / 0 / 0 / 0）。
+   复核：跑上面这条 `git diff`；再对六份清单 `grep -c test_p4_webhooks`。
+2. **无 import 方**：全仓（py / toml / ini / cfg / yml / yaml / json）没有任何文件引用
+   `test_p4_webhooks`。复核：`git grep -n test_p4_webhooks`（除该文件自身与 Markdown
+   文档外应无命中）。
+3. **清单不变**：在 `db12b2f58` 的干净检出上重跑 `scripts/backend_test_shards.py --shard N`，
+   六份清单与 B / C 轮实际使用的清单逐字节相同（各 494 模块）。
+   复核：在两棵提交的干净检出上各生成六份清单（`--output`），逐份 `cmp`。
+
+分片的执行由「仓库树 + 该分片清单」决定（按清单收集、`--dist loadfile`）。对分片 2–6
+而言，两者相对 B / C 轮都没有变化——多出的那个文件既不被收集，也不被 import。
+
+`db12b2f58` 之后只有 Markdown 改动（本清单与规划文档）。读取 `docs/**` 与
+`planning/**/*.md` 的测试只有文档门 `tests/test_docs_no_absolute_file_links.py`（另两处
+`rglob` / `glob` 是 ADR 目录与 skills 目录，不在改动面内）。派生账本里没有任何制品以
+这两棵目录树为输入（`generated-artifacts.json` 零命中）。
+
+这两点的实测（在包含全部未提交文档的最终内容上，22:33–22:42，日志在执行机
+`/tmp/p2zero/scratch/final-accept.log`）：
+
+- 文档门 `7 passed` ×2。文档定稿之后与文档提交之后各再跑一遍，留痕见 D53。
+- `refresh_derived_artifacts.py --check`：**18 PASS / 1 FAIL**。唯一的 FAIL 是
+  `lockfile-freshness`——这一步要联网重新解析 `requirements.txt`（`uv pip compile … -o
+  /tmp/requirements.lock.fresh && diff`），收尾时网络不通，报
+  `Failed to fetch: https://pypi.org/simple/scikit-learn/`。本分支没有触碰
+  `requirements.lock` / `requirements.txt` / `pyproject.toml`，这一项的状态与 master 相同；
+  **网络恢复后需要复跑一次**。
+- 更正一处此前的表述：LEDGER 第 12 / 16 轮与 PR 正文旧稿里的「`refresh --check` 18/18」
+  是用剔除 `lockfile-freshness` 步的同一套逻辑跑的（该步 P1 所有）。派生物 18 项 PASS 的
+  结论不变，但「完整脚本 exit 0」在收尾时并没有测到，PR 正文已改为如实表述。
+
+**没有做的事**：没有在 `db12b2f58` 上把六个分片整体重跑（约 2.3 小时）。如果 owner
+要求字面意义上的「六个分片都在最终提交上跑过」，驱动脚本与清单都在，一条命令即可
+补跑；在此之前，红灯清单的终验表逐分片标明取数提交，不把沿用说成重跑。
+
+## D52. 第五轮独立 review 清偿（12-13；范围 = `db12b2f58` + 文档增量；结论 ACCEPT-AFTER-FIXES，P0 1 / P1 3 / P2 2 / P3 4）
+
+| 条目 | 意见 | 处置 |
+|---|---|---|
+| P0-1 | PR 正文「终验树 `a28a7a3cf` 之后的提交只含文档」是错误陈述——其后还有 `db12b2f58` 这个测试文件提交 | **已改正**（复核进行期间已改，reviewer 读到的是旧稿）：纪律一段不再有这句，并加粗声明「分片 2–6 的读数取自 `a28a7a3cf`，没有在 `db12b2f58` 上整体重跑」 |
+| P1-1 | 产品文件 `app/services/gis_harness/representation_binding/taxonomy.py` 在逐文件修复表里零覆盖 | 采纳：补「产品词表」一行（分类表补登记 3 个 intent kind，D3） |
+| P1-2 | 「文档门 / refresh 在最终提交上复跑两遍」当时没有留痕，而且文档增量尚未提交，字面上测不到 | 采纳：在含全部未提交文档的最终内容上实跑并留日志（文档门 7 passed ×2；`refresh --check` 18 PASS / 1 FAIL，FAIL 是联网的 `lockfile-freshness`）；红灯清单与 D51 的措辞改为「在包含这些改动的最终内容上」。顺带更正了此前「`refresh --check` 18/18」的不实表述（见 D51） |
+| P1-3 | 「本清单由脚本生成…不成立即拒绝生成」指向不在库里的工件 | 采纳：红灯清单头部与 D51 改为列出可独立复核的命令，并写明生成脚本是不入库的临时件 |
+| P2-1 | 探针计数按单次运行读不通（4 + 12 = 16 ≠ 14；17 ≠ 15） | 采纳：D50 写明探针三部分与算术；LEDGER 第 18 轮同步。提交 `db12b2f58` 的说明不改——改写会换掉终验 D 取数提交的哈希，口径以 D50 为准 |
+| P2-2 | 「及基线期 18 个文件」把 14 个未点名的测试文件与本波 6 个 planning 文档藏在聚合短语后面，且「18」对不上任何清点口径 | 采纳：逐文件修复表补「基线期既有测试随动（逐名）」14 个文件与「本波文档」一行；聚合行只留点名的 4 个；派生物一行由通配改为逐名。改后用脚本核对：88 个改动文件逐个按完整路径出现在正文里 |
+| P3-1 | 红灯清单 §五 未注明口径不含 xfail | 采纳：补一句 |
+| P3-2 | §二 multi_pod 行把产品侧提交 `6777ad508` 写成了断言改钉的提交（实际在 `8dfa2f8df`，已随 #2417 入 master） | 采纳：改写该行，并在 §二 引语里说明三处早期快照已入 master |
+| P3-3 | PR 标题后缀是 12-12 旧基线叙事残留 | **保留**：标题是任务书逐字指定的；正文首段写明「归零尚差 3 例」 |
+| P3-4 | 「15 类红」的类别拆分有重叠嫌疑 | 采纳：改为「抓到 16 类、清偿 15 类」并按红灯清单 §三 的行数拆分（4 + 1 + 10 + 1，结构闸一类只清偿一半）。原拆分把 rebase 后的两类漏在了三类之外 |
+
+- reviewer 独立复算为真的主张：竞态诊断逐环成立（签名覆盖时间戳；`(hook_id,
+  sig_sha256)` 唯一索引与路由实现）；修复只动测试文件、断言删 0 / 增 3；新增契约用例与
+  路由实现逐行对得上；全仓没有残留的「逐次重签却期望 409」写法。终验表逐格与 18 个
+  取数 junitxml 一致，四个 `driver.log` 的启动行对应各自提交，合计 113,286，失败并集
+  恰为 3 例；A 轮对照表与 `final2` 一致；§五 202 条 skip 逐条一致；基线列与
+  `baseline/` 的 12 个 XML 一致。沿用论证的三条事实为真，并独立重算六份清单逐字节
+  相同，间接依赖排查未发现依赖。88 个文件的计数与 P1 所有权文件零触碰。13 处
+  `file:line` 引用全部命中。
+- reviewer 声明**无法只读复核**的项与处置：探针实测数（见 D50）；最终工作树上的文档门
+  与 `refresh --check`（见 D51 / D53）；各闸绝对实测值（以本波实测为准，见 D53）；
+  新增测试的参数化展开数（已用 `pytest --collect-only` 补测：22 / 17 / 21 / 28 / 7 / 10，
+  共 105 例）。
+
+## D53. 收尾留痕：网络阻断、lockfile 步与最终内容上的复跑（12-13 晚）
+
+**网络**：约 21:20 起本机到 GitHub 不通。现象：`github.com` / `api.github.com` 被解析到
+`2001:2::9x`（TUN 设备 `Meta` 的 fake-IP 段），TLS 握手直接 EOF；`pypi.org` 同样不通，
+国内站点正常；直连真实地址也经由同一个 TUN 设备转发，同样失败。这是本机代理上游的
+问题，本波无法修复，只能持续重试（后台每 20 秒一次）。后果：
+
+- `git fetch origin` 失败 → **master 是否在 `d018321bb` 之后再次前移，收尾时无法确认**。
+  网络恢复后的第一步是重新 fetch；若 master 又前移，需要 rebase，并按 D51 的口径重新
+  核对取数提交。
+- 推送与新开 PR 被阻塞。分支上的提交完整保存在本地工作树。
+
+**`lockfile-freshness`**：联网步，收尾时无法测量；本分支未触碰 `requirements.lock` /
+`requirements.txt` / `pyproject.toml`。详见 D51。
+
+**最终内容上的复跑**（`db12b2f58` + 本次文档提交；文档提交不涉代码）：
+
+- 验收命令块（22:33–22:42，日志在执行机 `/tmp/p2zero/scratch/final-accept.log`）：
+  文档门 7 passed ×2；鉴权 + 边界 59 passed ×2；闸门组 36 个文件 3 failed / 465 passed /
+  1 skipped ×2（3 例即三例残余）；`check_import_boundaries.py` OK；ruff 全过；
+  preflight PASS；`alloc_migration --check` OK（111）；`refresh --check` 18 PASS / 1 FAIL
+  （`lockfile-freshness`）；`git diff --check` 干净。
+- 该命令块跑完之后文档又有一轮改动（第五轮 review 的清偿）。文档门因此在定稿内容上
+  再跑两遍，文档提交之后对着提交本身再跑一遍；这两次的读数写在回合报告里，不写在本
+  文件里（本文件属于被测内容）。

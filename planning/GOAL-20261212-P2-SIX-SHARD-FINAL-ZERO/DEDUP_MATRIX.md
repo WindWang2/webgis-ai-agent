@@ -56,4 +56,4 @@ origin/master 仍为 `55aff956c`。并行波 PR：#2416（P1 启动阻断）、#
 `app/tools/context_revalidation_tools.py`（0122fd956 后的回归）、
 `tests/conftest.py`（取消令牌表复位）、`.gitignore`（漂移脚本白名单）、
 `docs/quality/findings-baseline.json`（findings 棘轮收紧；非 P1 的 Mypy/Debt 基线）、
-派生物与 7 个新测试文件。
+派生物与 6 个新测试文件。
