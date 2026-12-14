@@ -4,7 +4,7 @@ Intent diff only drops plan rows. ``webgis_map_product`` still authors whatever
 ``primary_ref`` the caller passes. This guard compares explicit place tokens
 on the ref (descriptor metadata and a bounded feature sample) with
 ``intent.scope.name``. Missing place evidence is not a mismatch: we do not
-invent geography. A city-level token that does not match is.
+invent geography. A same-level token that does not match is.
 """
 from __future__ import annotations
 
@@ -12,6 +12,17 @@ from typing import Any, Iterable, Literal, Mapping, Optional, TypedDict
 
 _CITY_KEYS = ("cityname", "city", "place", "scope", "district", "pname", "query")
 _FEATURE_KEYS = ("cityname", "city", "district", "adname", "pname")
+
+_PROVINCE_SUFFIXES = ("特别行政区", "自治区", "省")
+_COUNTY_SUFFIXES = ("区", "县", "旗")
+# 高德式地址链字段的层级语义：pname 省 / cityname 地级市 / adname 区县
+# （含地级市代管的县级市，如成都市代管的简阳市、都江堰市）。
+_LEVEL_BY_KEY = {
+    "pname": "province",
+    "cityname": "city",
+    "city": "city",
+    "adname": "county",
+}
 
 
 class ScopeGeographyVerdict(TypedDict):
@@ -47,6 +58,42 @@ def _city_level(token: str, key: str) -> bool:
     if key in ("cityname", "city", "pname", "place", "scope", "query"):
         return True
     return token.endswith(("市", "省"))
+
+
+def admin_level(name: str, key: str = "") -> str:
+    """``province`` / ``city`` / ``county`` / ``""``（无法判定）。
+
+    字段语义优先（高德 pname/cityname/adname），其次看通名后缀。
+    ``key`` 为 ``district`` 时仅看后缀：描述符级的 ``district`` 是查询范围戳
+    （查询实际要求的行政区，层级不定），要素级的才是区县字段。
+    """
+    text = _norm(name)
+    level = _LEVEL_BY_KEY.get(key)
+    if level:
+        return level
+    if text.endswith(_PROVINCE_SUFFIXES):
+        return "province"
+    if text.endswith(_COUNTY_SUFFIXES):
+        return "county"
+    if text.endswith("市"):
+        return "city"
+    return ""
+
+
+def _cross_scope(scope_level: str, token: str, key: str) -> bool:
+    """一个不兼容的 token 是否指向**另一个**范围。
+
+    不同行政层级是包含关系而非另一个范围：四川省 ⊃ 成都市 ⊃ 简阳市。
+    成都市的小学必然带 ``pname="四川省"``，代管县级市的 ``adname`` 以
+    "市"结尾——二者都不是"旧城市数据"。只有与范围同级的 token 才构成
+    地名冲突；范围层级未知时，对城市级 token 保持历史严格判定。
+    """
+    token_level = admin_level(token, key)
+    if not token_level:
+        return True
+    if token_level == scope_level:
+        return True
+    return not scope_level and token_level == "city"
 
 
 def _push(found: list[tuple[str, str]], key: str, value: object) -> None:
@@ -134,11 +181,14 @@ def scope_ref_mismatch(
     city_tokens = [(key, text) for key, text in tokens if _city_level(text, key)]
     if not city_tokens:
         return None
-    if all(places_compatible(scope, text) for _, text in city_tokens):
-        return None
-    sample = next(text for _, text in city_tokens
-                  if not places_compatible(scope, text))
-    return f"scope_ref_mismatch:{scope}!={sample}"
+    scope_level = admin_level(scope)
+    for key, text in city_tokens:
+        if places_compatible(scope, text):
+            continue
+        if not _cross_scope(scope_level, text, key):
+            continue
+        return f"scope_ref_mismatch:{scope}!={text}"
+    return None
 
 
 _CONTAIN_PAD_DEG = 0.05

@@ -12,6 +12,7 @@ from app.lib.cartography.publication_constraint_layout import (
     resolve_cartographer_layout,
 )
 from app.services.gis_harness.scope_ref_guard import (
+    admin_level,
     product_scope_geography,
     scope_geography_verdict,
     scope_ref_mismatch,
@@ -198,6 +199,89 @@ def test_admin_lookup_failure_is_unverified_not_a_mismatch():
         scope_bbox_lookup=boom,
     )
     assert verdict["verdict"] == "unverified"
+
+
+# 视觉闭环 QA Case 1 实测：成都市小学 POI（982 点）作 primary_ref 被
+# "scope_ref_mismatch:成都市!=四川省" 误拒。高德地址链 pname/cityname/adname 是
+# 包含关系，不同层级的地名不是"旧城市数据"。
+CHENGDU_POI_SAMPLE = [
+    {"type": "Feature", "properties": {
+        "cityname": "成都市", "pname": "四川省", "adname": "新都区", "name": "谕亭小学"}},
+    {"type": "Feature", "properties": {
+        "cityname": "成都市", "pname": "四川省", "adname": "简阳市", "name": "贾家小学"}},
+    {"type": "Feature", "properties": {
+        "cityname": "成都市", "pname": "四川省", "adname": "都江堰市", "name": "北街小学"}},
+]
+
+
+def test_own_province_and_county_level_cities_are_not_a_scope_conflict():
+    def lookup(name: str):
+        assert name.startswith("成都")
+        return CHENGDU
+
+    for scope in ("成都市", "成都"):
+        assert scope_ref_mismatch(scope, features=CHENGDU_POI_SAMPLE) is None
+        verdict = product_scope_geography(
+            scope,
+            descriptor={"bbox": CHENGDU},
+            features=CHENGDU_POI_SAMPLE,
+            scope_bbox_lookup=lookup,
+        )
+        assert verdict["verdict"] == "matched"
+
+
+def test_another_prefecture_city_still_conflicts_by_name():
+    other_city = [{
+        "type": "Feature",
+        "properties": {"cityname": "德阳市", "pname": "四川省", "adname": "旌阳区"},
+    }]
+    assert scope_ref_mismatch("成都市", features=other_city) == (
+        "scope_ref_mismatch:成都市!=德阳市"
+    )
+
+
+def test_chengdu_points_still_rejected_for_beijing_scope():
+    assert scope_ref_mismatch("北京市", features=CHENGDU_POI_SAMPLE) == (
+        "scope_ref_mismatch:北京市!=成都市"
+    )
+
+
+def test_province_scope_rejects_another_province_not_its_cities():
+    sichuan = [{
+        "type": "Feature",
+        "properties": {"cityname": "成都市", "pname": "四川省"},
+    }]
+    assert scope_ref_mismatch("四川省", features=sichuan) is None
+    zhejiang = [{
+        "type": "Feature",
+        "properties": {"cityname": "杭州市", "pname": "浙江省"},
+    }]
+    assert scope_ref_mismatch("四川省", features=zhejiang) == (
+        "scope_ref_mismatch:四川省!=浙江省"
+    )
+
+
+def test_county_scope_accepts_its_prefecture_label():
+    wuhou = [{
+        "type": "Feature",
+        "properties": {"cityname": "成都市", "adname": "武侯区"},
+    }]
+    assert scope_ref_mismatch("武侯区", features=wuhou) is None
+
+
+def test_unknown_scope_level_keeps_city_tokens_strict():
+    reason = scope_ref_mismatch("Beijing", features=CHENGDU_POI_SAMPLE)
+    assert reason == "scope_ref_mismatch:Beijing!=成都市"
+
+
+def test_admin_level_reads_field_semantics_before_suffix():
+    assert admin_level("简阳市", "adname") == "county"
+    assert admin_level("简阳市", "cityname") == "city"
+    assert admin_level("成都市", "pname") == "province"
+    assert admin_level("成都市", "district") == "city"
+    assert admin_level("武侯区") == "county"
+    assert admin_level("广西壮族自治区") == "province"
+    assert admin_level("Chengdu") == ""
 
 
 def test_default_publication_document_is_not_rewritten():
