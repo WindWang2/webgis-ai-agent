@@ -182,7 +182,10 @@ BASEMAP_PROVIDER_PROFILES: tuple[BasemapProviderProfile, ...] = (
             offline_bulk_download="restricted",
             offline_note="同 openfreemap-libre（公共实例下载限额）",
         ),
-        keywords=["openfreemap", "positron", "开源浅色", "浅色矢量", "学术"],
+        # 「极简灰白」类同义请求（Case 3 实测：此前解析不到任何画像）—— 只加
+        # 专名同义词，不动 "浅色"（仍归 Carto 浅色，受 Key 门禁的既有归属不变）。
+        keywords=["openfreemap", "positron", "开源浅色", "浅色矢量", "学术",
+                  "极简", "灰白", "简约", "minimal", "grey", "gray"],
     ),
     BasemapProviderProfile(
         provider_id="openfreemap-bright",

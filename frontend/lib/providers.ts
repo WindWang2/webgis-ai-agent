@@ -74,7 +74,7 @@ const _REMOTE_PROVIDERS: TileProvider[] = [
     attribution: "© OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
     url: "https://tiles.openfreemap.org/styles/positron",
     type: "vector",
-    keywords: ["openfreemap", "positron", "开源浅色", "浅色矢量", "学术"],
+    keywords: ["openfreemap", "positron", "开源浅色", "浅色矢量", "学术", "极简", "灰白", "简约", "minimal", "grey", "gray"],
   },
   {
     id: "openfreemap-bright",

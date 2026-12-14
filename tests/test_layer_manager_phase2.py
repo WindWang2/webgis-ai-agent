@@ -530,3 +530,19 @@ def test_switch_base_layer_joins_mapspec_domain(registry):
     desc = registry.descriptor("switch_base_layer")
     assert "mapspec" in (getattr(desc, "domains", None) or ())
     assert "mapspec" in DOMAIN_KEYWORDS
+
+
+def test_minimal_light_grey_basemap_synonyms_resolve_to_keyless_positron():
+    """[NEW_FEATURE]「极简灰白底图」（Case 3 原话）此前解析不到任何画像：
+    Positron 的关键字里没有这类说法。只加专名同义词 —— "浅色/light" 仍归
+    Carto 浅色（受 Key 门禁的既有归属不变）。"""
+    from app.core.base_layers import get_base_layer_names, resolve_base_layer_name
+
+    keyless = [n for n in get_base_layer_names() if not n.startswith("Carto")]
+    assert "OpenFreeMap Positron" in keyless
+    for query in ("极简灰白底图", "极简灰白", "灰白底图", "简约底图", "minimal grey basemap"):
+        assert resolve_base_layer_name(query, available=keyless) == "OpenFreeMap Positron", query
+        # 全量目录下同样落在免 Key 的 Positron 上（不越过 CARTO 门禁）
+        assert resolve_base_layer_name(query) == "OpenFreeMap Positron", query
+    # 既有归属不变
+    assert resolve_base_layer_name("浅色底图", available=get_base_layer_names()) == "Carto 浅色"

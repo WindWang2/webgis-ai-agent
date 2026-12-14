@@ -131,7 +131,13 @@ export const BASEMAP_PROVIDER_PROFILES: readonly BasemapProviderProfile[] = [
       "positron",
       "开源浅色",
       "浅色矢量",
-      "学术"
+      "学术",
+      "极简",
+      "灰白",
+      "简约",
+      "minimal",
+      "grey",
+      "gray"
     ],
     "llmVisible": true,
     "licenseUrl": "https://github.com/hyperknot/openfreemap-styles",
