@@ -24,9 +24,10 @@ describe('labelOverlayLayers（视觉闭环 QA Case 2 缺口 G：镜像停靠不
     expect(clone.id).toBe(`L1${LABEL_OVERLAY_SUFFIX}`);
     expect(clone.layout?.visibility).toBe('visible');
     expect((clone as unknown as { label: { field: string } }).label.field).toBe('label_text');
-    // 几何 alpha 全清零，标注通道不动
+    // 几何 alpha 按类型清零，标注通道不动；fill 层绝不写 fill-extrusion 键
     expect(clone.paint?.['fill-opacity']).toBe(0);
-    expect(clone.paint?.['line-opacity']).toBe(0);
+    expect(clone.paint?.['fill-extrusion-opacity']).toBeUndefined();
+    expect(clone.paint?.['line-opacity']).toBe(0.8); // 非本类型词表的原样保留
     expect(clone.paint?.['fill-color']).toBe('#ff0000');
     // 源层不被修改
     expect(out[0]).not.toBeNull();
@@ -134,5 +135,20 @@ describe('composeLiveMapSpec 集成（真实场景）：committed 源 ref-only�
     const overlay = result.layers[result.layers.length - 1];
     expect(overlay.layout?.visibility).toBe('visible');
     expect(overlay.paint?.['fill-opacity']).toBe(0);
+  });
+});
+
+describe('labelsOnlyClone 的逐类型词表（Case 2 r4：unknown property 复盘）', () => {
+  it('line 层只清 line-opacity，不写 fill 系键', () => {
+    const out = labelOverlayLayers([specLayer({ id: 'L1', type: 'line', paint: { 'line-color': '#00f' } })], MOUNT_VISIBLE, SOURCES);
+    expect(out.length).toBe(1);
+    expect(out[0].paint?.['line-opacity']).toBe(0);
+    expect(out[0].paint?.['fill-opacity']).toBeUndefined();
+    expect(out[0].paint?.['fill-extrusion-opacity']).toBeUndefined();
+  });
+
+  it('symbol 层不克隆（其本身就是标注）', () => {
+    const out = labelOverlayLayers([specLayer({ id: 'L1', type: 'symbol' })], MOUNT_VISIBLE, SOURCES);
+    expect(out).toEqual([]);
   });
 });

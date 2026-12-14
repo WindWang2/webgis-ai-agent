@@ -16,22 +16,27 @@ import { isRefOnlySource } from '@/lib/mapspec/ref-source-resolver';
  * 图例的有效可见性语义完全同源。
  */
 
-/** 面/线/点/热力等几何通道的 alpha 全部清零，标注通道不受影响。 */
-const GEOMETRY_ALPHA_KEYS = [
-  'fill-opacity',
-  'line-opacity',
-  'circle-opacity',
-  'heatmap-opacity',
-  'fill-extrusion-opacity',
-  'raster-opacity',
-  'icon-opacity',
-] as const;
+/** 各层类型自己的几何 alpha 键（MapLibre 逐类型词表）。
+ *  视觉闭环 QA Case 2 r4 实测：superset 清零把 `fill-extrusion-opacity`
+ *  写进 fill 层 → `unknown property` 校验错误、层被拒（label 一并消失）。
+ *  必须只写该类型支持的键。 */
+const GEOMETRY_ALPHA_BY_TYPE: Record<string, string[]> = {
+  fill: ['fill-opacity'],
+  line: ['line-opacity'],
+  circle: ['circle-opacity'],
+  heatmap: ['heatmap-opacity'],
+  'fill-extrusion': ['fill-extrusion-opacity'],
+  raster: ['raster-opacity'],
+};
 
 export const LABEL_OVERLAY_SUFFIX = '__label_overlay';
 
-function labelsOnlyClone(layer: MapSpecLayer): MapSpecLayer {
+function labelsOnlyClone(layer: MapSpecLayer): MapSpecLayer | null {
+  const alphaKeys = GEOMETRY_ALPHA_BY_TYPE[String(layer.type)];
+  // symbol（文字/图标本身就是标注）与未知类型不克隆 —— 不产生非法层。
+  if (!alphaKeys) return null;
   const paint: MapSpecLayerPaint = { ...(layer.paint || {}) };
-  for (const key of GEOMETRY_ALPHA_KEYS) {
+  for (const key of alphaKeys) {
     (paint as Record<string, unknown>)[key] = 0;
   }
   return {
@@ -74,7 +79,8 @@ export function labelOverlayLayers(
     // 数据未到位的 ref-only 源：覆盖层也画不出标注，不克隆（数据到达后
     // 下一次 compose 自然补上）。
     if (layer.source && specSources && isRefOnlySource(specSources[layer.source])) continue;
-    out.push(labelsOnlyClone(layer));
+    const clone = labelsOnlyClone(layer);
+    if (clone) out.push(clone);
   }
   return out;
 }
