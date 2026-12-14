@@ -6,6 +6,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  compiledSpecLayerFor,
+  compiledSpecStyle,
   errorEventDecision,
   mapFinalizationDecision,
   planReadyDecision,
@@ -246,5 +248,102 @@ describe('stepResultDecision', () => {
     } as never, baseCtx);
     expect(d.layerMount!.addLayerArg).toMatchObject({ type: 'heatmap' });
     expect(d.chart).toEqual({ series: [] });
+  });
+});
+
+// 视觉闭环 QA Case 1 实测形态：工具经 codemode 嵌套调用时 step_result 是
+// **已编译**结果（is_compiled + mapspec + runtime_patch），不携带
+// command / metadata 提示。此前热力结果因此被挂成 vector 画成点、行政区
+// 边界（MapSpec "line"）被补成半透明填充 —— 权威呈现是 MapSpec 层。
+describe('stepResultDecision — compiled result projects the bound MapSpec layer', () => {
+  const adminLayer = { id: 'result-b-2', type: 'line', source: 's0', paint: { color: '#2563eb', width: 3 } };
+  const poiLayer = { id: 'result-p-1', type: 'circle', source: 's1', paint: { color: '#3b82f6', radius: 5 } };
+  const heatLayer = {
+    id: 'result-h-1', type: 'heatmap', source: 's2',
+    paint: { 'heatmap-weight': 1, 'heatmap-opacity': 0.9 },
+    provenance: { result_ref: 'ref:heat' },
+  };
+  const mapspec = { version: '1.0', sources: {}, layers: [adminLayer, poiLayer, heatLayer] };
+
+  it('compiled heatmap result mounts as heatmap (no command/metadata hint needed)', () => {
+    const d = stepResultDecision({
+      tool: 'heatmap_data',
+      geojson_ref: 'ref:heat',
+      ref_descriptor: { ref_id: 'ref:heat', mvt_capable: true, feature_count: 982 },
+      result: {
+        success: true,
+        is_compiled: true,
+        runtime_patch: {
+          visible: true, opacity: 1, layer_id: 'result-h-1', style: { radius_px: 28 },
+          legend_spec: { type: 'continuous', min: 0, max: 1, palette_colors: ['#341058', '#ffffd9'] },
+        },
+        mapspec,
+      },
+    } as never, baseCtx);
+    const mount = d.layerMount!;
+    expect(mount.layerId).toBe('ref:heat');
+    expect(mount.addLayerArg).toMatchObject({ type: 'heatmap', _mapspecLayerId: 'result-h-1' });
+    expect(mount.addLayerArg.style).toEqual({ radius_px: 28 });
+    expect(mount.updateLayerArg?.arg).toMatchObject({ style: { radius_px: 28 } });
+  });
+
+  it('compiled line layer stays outline-only: no fill, stroke width/colour from the spec', () => {
+    const d = stepResultDecision({
+      tool: 'get_local_admin_boundary',
+      geojson_ref: 'ref:admin',
+      result: {
+        success: true,
+        runtime_patch: { visible: true, layer_id: 'result-b-2', style: { color: '#2563eb' } },
+        mapspec,
+      },
+    } as never, baseCtx);
+    expect(d.layerMount!.addLayerArg).toMatchObject({
+      type: 'vector',
+      style: { color: '#2563eb', fill: false, strokeWidth: 3, strokeColor: '#2563eb' },
+    });
+  });
+
+  it('compiled circle layer takes its radius from the spec', () => {
+    const d = stepResultDecision({
+      tool: 'query_local_poi',
+      geojson_ref: 'ref:poi',
+      result: {
+        success: true,
+        runtime_patch: { visible: true, layer_id: 'result-p-1', style: { color: '#3b82f6' } },
+        mapspec,
+      },
+    } as never, baseCtx);
+    expect(d.layerMount!.addLayerArg).toMatchObject({
+      type: 'vector',
+      style: { color: '#3b82f6', pointSize: 5 },
+    });
+    expect(d.layerMount!.addLayerArg.style).not.toHaveProperty('fill');
+  });
+
+  it('uncompiled results keep the legacy shape (no fill/stroke keys invented)', () => {
+    const d = stepResultDecision({
+      tool: 'buffer',
+      geojson_ref: 'ref:g',
+      result: { success: true, runtime_patch: { visible: true, layer_id: 'l1' } },
+    } as never, baseCtx);
+    expect(d.layerMount!.addLayerArg.type).toBe('vector');
+    expect(d.layerMount!.addLayerArg.style).toEqual({ color: baseCtx.accentColor });
+  });
+
+  it('compiledSpecLayerFor binds THIS result, never the first layer of the shared mapspec', () => {
+    expect(compiledSpecLayerFor({ mapspec }, 'result-p-1', 'ref:other')).toEqual(poiLayer);
+    // 无 layer_id（旧补丁）→ 按 provenance.result_ref 回退
+    expect(compiledSpecLayerFor({ mapspec }, undefined, 'ref:heat')).toEqual(heatLayer);
+    // 都对不上 / 非编译结果 → null（调用方回落历史行为）
+    expect(compiledSpecLayerFor({ mapspec }, 'result-missing', 'ref:other')).toBeNull();
+    expect(compiledSpecLayerFor({ success: true }, 'result-p-1', 'ref:poi')).toBeNull();
+    expect(compiledSpecLayerFor(null, 'x', 'y')).toBeNull();
+  });
+
+  it('compiledSpecStyle is a no-op for types it does not own', () => {
+    expect(compiledSpecStyle(null, { width: 3 })).toEqual({});
+    expect(compiledSpecStyle('fill', { color: '#fff' })).toEqual({});
+    expect(compiledSpecStyle('circle', { radius: Number.NaN })).toEqual({});
+    expect(compiledSpecStyle('line', { width: '3' })).toEqual({ fill: false });
   });
 });
