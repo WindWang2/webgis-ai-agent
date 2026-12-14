@@ -335,11 +335,18 @@ def register_print_layout_tools(registry: ToolRegistry) -> None:
                        capabilities=['map_print_layout'],
     )
     async def webgis_print_layout_preview(
-        page_id: str = "", dpi: int = 300, session_id: str = "",
+        page_id: str = "", dpi: int = 300, plan: OptDictArg = None,
+        session_id: str = "",
     ) -> dict:
+        # ``plan`` 与 PreviewArgs.plan 对齐：registry 用参数模型校验后把全部
+        # 字段（含缺省 None）展开成关键字调用 —— 函数不收这个字段时每次
+        # 调用都是 ``unexpected keyword argument 'plan'``（工具面不可达）。
+        # 草稿计划经 ``plan_override`` 走服务的只读编译预览（零持久化），
+        # 与 REST /print-layout/preview 同一契约。
         try:
             return _bounded(await service.preview(
-                session_id, page_id=page_id, dpi=dpi, include_svg=False))
+                session_id, page_id=page_id, dpi=dpi, include_svg=False,
+                plan_override=plan))
         except Exception as exc:  # noqa: BLE001
             return _err(exc)
 

@@ -621,7 +621,7 @@ def test_p1_foreign_session_stamp_rejected(client: TestClient):
         "session_id": "twb-sess"})
     assert r.status_code in (400, 404)
 
-def test_review2_session_only_tool_journey(client: TestClient):
+def test_review2_session_only_tool_journey(client: TestClient, request):
     """复审 P2-4 回归：无用户身份、仅会话锚定的 agent 旅程 ——
     configure → check_run → findings_list 全链不 not_owned。"""
     from app.tools import init_tools
@@ -630,10 +630,14 @@ def test_review2_session_only_tool_journey(client: TestClient):
     registry = ToolRegistry()
     init_tools(registry)
     from app.services.provenance.context import (
-        ToolExecutionContext, set_tool_execution_context,
+        ToolExecutionContext, reset_tool_execution_context, set_tool_execution_context,
     )
     # 会话-only 上下文（bridge 验证 turn 后的形态：无 user_id）
-    set_tool_execution_context(ToolExecutionContext(session_id="twb-sess"))
+    ctx_token = set_tool_execution_context(ToolExecutionContext(session_id="twb-sess"))
+    # 同步测试体里的 contextvar 写入落在 pytest 主线程的活动上下文上，测试
+    # 结束后仍在 —— 不复位会被同 worker 的后续测试继承，#1708 会话隔离门因此
+    # 对带显式 session_id 的调用 fail-closed 误拒（SESSION_MISMATCH）。
+    request.addfinalizer(lambda: reset_tool_execution_context(ctx_token))
 
     aoi_ref = _store("p4aoi", aoi_source())
     parcels_ref = _store("p4parcels", parcels_with_hole())

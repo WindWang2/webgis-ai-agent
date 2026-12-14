@@ -118,7 +118,12 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         "local_data_query", "本地数据目录与查询（工具面绑定契约）",
         ["get_local_osm_catalog", "get_local_stats_catalog",
          "query_local_osm", "query_local_yearbook",
-         "query_osm_buildings", "query_osm_roads"],
+         "query_osm_buildings", "query_osm_roads",
+         # #2410（3fc7a342b）：县域年鉴分级图声明 local_data_query，但候选
+         # 清单未随合并同步 → live registry 审计 binding_unbacked 255 > 254
+         # （声明了有 producer 的能力却无算法链绑定）。补候选消除登记
+         # 分歧；capability 保持 planned，不授予算法派发资格。
+         "map_local_yearbook_choropleth"],
     ),
     _platform_binding(
         "data_source_pipeline", "数据源管道（工具面绑定契约）",

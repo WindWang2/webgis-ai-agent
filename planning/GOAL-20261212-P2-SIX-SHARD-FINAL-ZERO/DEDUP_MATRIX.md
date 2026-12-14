@@ -32,3 +32,28 @@
   `workflow_runtime/run_costs.py` 等的 dict_str_any 面）；**P5**：Pi 新功能
   （`app/services/chat/**` 行为面、`app/tools/**` lexicon 语料——golden 漂移
   仅测试隔离处置）。
+
+## 12-13 复核（并行波实际开出的 PR 与本波最终 diff 的文件重叠）
+
+origin/master 仍为 `55aff956c`。并行波 PR：#2416（P1 启动阻断）、#2418（P3 年鉴
+工作台）、#2419（P4 工作流 v6）、#2420（P5 Pi 会话分叉）、#2421（agent 代码执行）；
+本波分支的 PR 为已存在的 **#2417**。
+
+| 重叠文件 | 重叠 PR | 性质与处置 |
+|---|---|---|
+| `docs/quality/QUALITY_MANIFEST.md`、`quality-manifest.json`、`quality-report.json`、`generated-artifacts.json` | #2416 / #2418 / #2419 / #2420 / #2421 | 各波都会再生成的派生物；**后合者需再跑一次** `refresh_derived_artifacts.py` 的 quality 链 + 账本 `--update` |
+| `docs/quality/QUALITY_REPORT.md`、`docs/catalog/execution-catalog/*` | #2421 | 同上（派生物） |
+| `app/services/chat/portable_session.py` | #2420（P5） | 本波只在该惰性 import 行尾加 `# h01:allow` 标记 + 上方一段注释（零行为）；若冲突由 P5 保留其函数体改动、保留行内标记即可（去掉标记 = h01 门回红） |
+| `scripts/debt_ratchet_baseline.json` | #2416（P1） | 本波**未触碰**；分片 6 的 `test_debt_ratchet` 残余依赖 #2416 合入 |
+
+本波新增触碰面（终稿 diff 相对开局矩阵的增量，均不在任何并行 PR 的改动面内）：
+`app/tools/{acceptance,session_model,turn_context,feature_proposal}_tools.py`（描述符补全）、
+`app/tools/strict_schema_types.py` + `science_temporal_tools.py`、
+`app/tools/diagram_symbol_tools.py`、`app/tools/print_layout_tools.py`、
+`app/tools/cartographic_asset_tools.py`（补测暴露的工具面缺陷修复）、
+`app/lib/gis/algorithms/{data_access,network,terrain}.py`（变体声明）、
+`app/tools/local_stats.py` + `platform.py`（#2410 回归）、
+`app/tools/context_revalidation_tools.py`（0122fd956 后的回归）、
+`tests/conftest.py`（取消令牌表复位）、`.gitignore`（漂移脚本白名单）、
+`docs/quality/findings-baseline.json`（findings 棘轮收紧；非 P1 的 Mypy/Debt 基线）、
+派生物与 6 个新测试文件。

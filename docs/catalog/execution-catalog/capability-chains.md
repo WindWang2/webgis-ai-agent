@@ -479,7 +479,7 @@
 
 ## local_data_query（本地数据目录与查询）
 - status: planned；version: 1.0
-- algorithm `platform.local_data_query`（priority=50）→ tools: get_local_osm_catalog, get_local_stats_catalog, query_local_osm, query_local_yearbook, query_osm_buildings, query_osm_roads
+- algorithm `platform.local_data_query`（priority=50）→ tools: get_local_osm_catalog, get_local_stats_catalog, query_local_osm, query_local_yearbook, query_osm_buildings, query_osm_roads, map_local_yearbook_choropleth
 
 ## local_gearys_c（局部 Geary's C）
 - status: native；version: 1.0

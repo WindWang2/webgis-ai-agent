@@ -738,7 +738,27 @@ class TestTemporalProducts:
             geoparquet_to_features,
         )
 
-        assert len(geoparquet_to_features(prod.uri)) == 4
+        # 末帧发射面 = 末态中「队列 > 0」的边（product_threshold=0.0；零值边
+        # 不输出是 layer 契约而非丢车）。e1 是供 < 容的入口边（1200 < 1800
+        # veh/h）：每 tick 注入量当 tick 即被服务放行，tick 末队列恒为 0 ——
+        # 原 `== 4` 自创建提交起从未成立（45393a075 同步服务语义前只有 e4
+        # 一个非零边）。守恒对账证明注入车辆全部在账。
+        assert res.conservation_report.passed
+        queue = res.final_state.variables["queue_veh"]
+        expected = {
+            eid: float(queue[i])
+            for i, eid in enumerate(res.final_state.topology.edge_ids)
+            if float(queue[i]) > 0.0
+        }
+        assert set(expected) == {"e2", "e3", "e4"}
+        feats = geoparquet_to_features(prod.uri)
+        assert prod.feature_count == len(feats) == len(expected)
+        got = {f["properties"]["edge_id"]: f["properties"]["cell_value"]
+               for f in feats}
+        # sink 忠实往返每一个被发射的 feature（集合 + 数值逐边一致）。
+        assert set(got) == set(expected)
+        for eid, value in expected.items():
+            assert got[eid] == pytest.approx(value, rel=1e-12)
 
     def test_geoparquet_sink_honest_degradation_without_pyarrow(
         self, tmp_path,

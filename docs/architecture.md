@@ -204,7 +204,7 @@ MapRequestIntent ──► Recipe/Template 选择 ──► MapProductPlanner（
 1. **contracts kernel**（`app/contracts/`）：跨层稳定契约（Protocol/Literal 词表/Pydantic & dataclass 形状/纯函数），只依赖 stdlib/pydantic/app.models；禁止 import 任何上层包。
 2. **core**：只依赖 contracts/models；跨层行为依赖不进 core——会话属主守卫住 `app/services/auth_history_bridge`（#1566），DB 会话上下文住 `app/core/database`。
 3. **lib/cartography**：不 import services/api——跨层共享对象从 `app.contracts` 取；services → lib 单向。
-4. 门禁：`python scripts/check_import_boundaries.py`（AST 级，含函数级懒导入；`TYPE_CHECKING`/`# h01:allow` 两种豁免，后者当前 0 使用）。CI lint job 与 `scripts/ci-local.sh` contract tier 均已挂载。
+4. 门禁：`python scripts/check_import_boundaries.py`（AST 级，含函数级懒导入；`TYPE_CHECKING`/`# h01:allow` 两种豁免，后者以 `tests/test_import_boundaries.py` 的 `REGISTERED_H01_ALLOWS` 清单锁定——文件 + 次数全等，清单外使用即红）。CI lint job 与 `scripts/ci-local.sh` contract tier 均已挂载。
 
 ## 7. 扩展纪律
 

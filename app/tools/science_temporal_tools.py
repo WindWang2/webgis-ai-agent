@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影（ADR-0325 WP2）
+    NullableNumListArg,
     NumArrayArg,
     NumListArg,
     OptNumArrayArg,
@@ -228,7 +229,10 @@ def register_science_temporal_tools(registry: ToolRegistry):
               "phenology_analysis（其内嵌 SG 平滑各有用途）。"),
           tier=2, domains=["temporal"], cost="light",
           param_descriptions={
-              "values": "数值序列（JSON 数组；NaN/null 视为缺口）",
+              # 线上是 JSON：数组类型已由 schema 表达、NaN 无法表达 —— 缺口标记
+              # 只有 null。措辞同时守住结构性能闸（ADR-0245）的上下文字节基线：
+              # values 放宽为可空使本工具 wire schema +10 字符，此处精简 -12 抵消。
+              "values": "数值数组（null 视为缺口）",
               "method": "平滑方法：savgol(默认) / moving_average / none(只填补)",
               "window_length": "滑动窗口（默认 5；savgol 自动取奇）",
               "polyorder": "savgol 多项式阶（默认 2，须 < 窗口）",
@@ -242,7 +246,7 @@ def register_science_temporal_tools(registry: ToolRegistry):
           result_size_policy="inline_small",
           crs_semantics="crs_agnostic",
           failure_modes=("invalid_args", "missing_data"))
-    def ts_smooth_gapfill(values: NumListArg, method: str = "savgol",
+    def ts_smooth_gapfill(values: NullableNumListArg, method: str = "savgol",
                           window_length: int = 5, polyorder: int = 2,
                           fill: str = "linear") -> dict:
         import numpy as np

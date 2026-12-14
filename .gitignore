@@ -46,6 +46,10 @@ scripts/
 !/scripts/pi_doctor.py
 # Pi 上游版本哨兵 CLI（ADR-0319 / WP4）：未加白名单将被 /scripts/* 忽略
 !/scripts/pi_upstream_sentinel.py
+# 模型目录漂移检查（ADR-0339 WP6，只报告不升 pin）：model-catalog-refresh.yml
+# 与 ADR-0339 引用它，但 #2412 合并时被 /scripts/* 吞掉未入库（adr_waterfall
+# 悬空引用）——不加白名单，写出来也不会进提交面
+!/scripts/model_catalog_drift_check.py
 !/scripts/gen_science_oracles.py
 # Oracle corpus 文件级漂移 pin manifest 再生成器（#1552）：
 # test_corpus_drift_pin 失败时给出的再生成入口，必须入库

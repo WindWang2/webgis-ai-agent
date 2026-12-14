@@ -140,3 +140,20 @@ def test_no_github_output_flag_touches_nothing(tmp_path):
     )
     assert done.returncode == 0, done.stderr
     assert out_file.read_text(encoding="utf-8") == "keep"
+
+
+def test_drift_script_is_tracked_not_swallowed_by_scripts_ignore():
+    """/scripts/* 整目录忽略、逐个白名单放行 —— #2412 的漂移检查脚本就是这样
+    被吞掉未入库的：本地磁盘有文件，adr_waterfall / preflight 照样绿，只有
+    干净检出（CI）才暴露工作流引用了一个不存在的脚本。"""
+    import subprocess
+
+    tracked = subprocess.run(
+        ["git", "ls-files", "--error-unmatch", "scripts/model_catalog_drift_check.py"],
+        cwd=REPO, capture_output=True, text=True, check=False)
+    assert tracked.returncode == 0, (
+        "scripts/model_catalog_drift_check.py 未被 git 跟踪："
+        "需在 .gitignore 加 !/scripts/model_catalog_drift_check.py 白名单")
+    workflow = (REPO_ROOT / ".github" / "workflows" / "model-catalog-refresh.yml").read_text(
+        encoding="utf-8")
+    assert "python scripts/model_catalog_drift_check.py" in workflow

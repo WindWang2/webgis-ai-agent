@@ -100,6 +100,26 @@ class GeneratedEntry:
         return _hash_paths(entries)
 
 
+#: 认证表（gen_resource_certification.py）的语义输入：取消扫描根
+#: （certification.HEAVY_SCAN_ROOTS）+ 资源上限来源（json_size / 算法注册表
+#: 及其域包）+ 内省代码自身。12-13（GOAL-20261212-P2 D27）：此前只声明
+#: cancellation + geo_analysis —— 算法描述符补了 backend_variants，账本仍报
+#: fresh，刷新链按账本跳过再生成，表直到全量分片才红（preflight 同盲）。
+#: tests/quality/test_generated_artifact_graph.py 守卫与扫描根同步。
+_CERTIFICATION_INPUTS: Tuple[str, ...] = (
+    "app/lib/cancellation.py",
+    "app/lib/quality/certification.py",
+    "app/lib/json_size.py",
+    "app/lib/gis/algorithm_registry.py",
+    "app/lib/gis/algorithms",
+    "app/lib/geo_analysis",
+    "app/lib/geo_raster",
+    "app/services/data_ingest",
+    "app/services/mapspec_layer_pipeline.py",
+    "app/services/mapspec_to_svg.py",
+    "app/services/mixed_map_export.py",
+)
+
 #: 依赖声明（单一事实源：新增生成物必须在此登记，否则闸红）
 DECLARED: Tuple[GeneratedEntry, ...] = (
     GeneratedEntry(
@@ -162,12 +182,12 @@ DECLARED: Tuple[GeneratedEntry, ...] = (
     GeneratedEntry(
         artifact="docs/quality/certifications/CANCELLATION_COVERAGE.md",
         generator="scripts/gen_resource_certification.py",
-        inputs=("app/lib/cancellation.py", "app/lib/geo_analysis"),
+        inputs=_CERTIFICATION_INPUTS,
     ),
     GeneratedEntry(
         artifact="docs/quality/certifications/RESOURCE_SAFETY.md",
         generator="scripts/gen_resource_certification.py",
-        inputs=("app/lib/cancellation.py", "app/lib/geo_analysis"),
+        inputs=_CERTIFICATION_INPUTS,
     ),
     GeneratedEntry(
         artifact="docs/quality/certifications/CHAOS_FAULT_REGISTRY.md",
