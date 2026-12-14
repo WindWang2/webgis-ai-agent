@@ -403,7 +403,11 @@ const t = useT();
             {msg.agentPlan && (
               <PlanCard plan={msg.agentPlan} />
             )}
-            {msg.content && <MiniMd text={msg.content} />}
+            {msg.content && (
+              <div data-chat-answer>
+                <MiniMd text={msg.content} />
+              </div>
+            )}
             {msg.toolCalls && msg.toolCalls.length > 0 && (
               <ToolCallChain calls={msg.toolCalls} />
             )}
@@ -542,6 +546,14 @@ export function ChatTab({ messages, aiStatus, onSend, onCancel, onPlanAction, on
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const isBusy = aiStatus === 'thinking' || aiStatus === 'acting';
 
+  // 视觉闭环 QA Case 1 实测：自动跟随此前在内容变高**之后**测量「是否贴底」——
+  // 工具链一次增长超过 80px（消息视口只有 200px 出头时很常见）即被判成
+  // 「用户往上翻了」，此后再也不跟随；模型给出的答复在折叠线以下，用户只
+  // 看到图层芯片。改为显式的「贴底」意图：只由滚动事件改写（内容增长本身
+  // 不触发 scroll 事件；自己滚到底触发的事件测得贴底、意图保持），用户主动
+  // 上翻即停止跟随，回到底部即恢复 —— #689「不劫持上翻阅读」语义不变。
+  const pinnedToBottomRef = useRef(true);
+
   const scrollToBottom = useCallback(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -550,17 +562,41 @@ export function ChatTab({ messages, aiStatus, onSend, onCancel, onPlanAction, on
 
   const NEAR_BOTTOM_PX = 80;
 
-  const isNearBottom = useCallback(() => {
+  const onListScroll = useCallback(() => {
     const el = scrollRef.current;
-    if (!el) return true;
-    return el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+    if (!el) return;
+    pinnedToBottomRef.current =
+      el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
   }, []);
 
   useEffect(() => {
-    if (messages.length > 0 && isNearBottom()) {
+    if (messages.length > 0 && pinnedToBottomRef.current) {
       scrollToBottom();
     }
-  }, [messages, aiStatus, scrollToBottom, isNearBottom]);
+  }, [messages, aiStatus, scrollToBottom]);
+
+  // 回合收尾：气泡里答复正文排在工具链之前，而工具链在有失败行时自动展开、
+  // 往往比消息视口还高 —— 贴底时看到的只是链尾。回合结束且用户仍贴底时，
+  // 把最后一条答复正文滚到视口顶部（用户主动上翻阅读时不打扰）。
+  const wasBusyRef = useRef(false);
+  useEffect(() => {
+    const finished = wasBusyRef.current && !isBusy;
+    wasBusyRef.current = isBusy;
+    if (!finished || !pinnedToBottomRef.current) return;
+    const el = scrollRef.current;
+    const answers = el?.querySelectorAll<HTMLElement>('[data-chat-answer]');
+    const last = answers?.length ? answers[answers.length - 1] : null;
+    if (!el || !last) return;
+    const reveal = () => {
+      if (!pinnedToBottomRef.current) return;
+      const top = last.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      if (top < 0 || top > el.clientHeight - 24) {
+        el.scrollTop += top - 8;
+      }
+    };
+    const raf = requestAnimationFrame(reveal);
+    return () => cancelAnimationFrame(raf);
+  }, [isBusy]);
 
   // ADR-0147（P4）：跨会话搜索「定位到消息」—— 会话恢复装载完成后，消费
   // pendingLocate 滚动到目标消息并短暂高亮。会话不匹配/超时由 locate 模块
@@ -697,7 +733,7 @@ export function ChatTab({ messages, aiStatus, onSend, onCancel, onPlanAction, on
         <PiObservabilityPanel sessionId={sessionId} ownerToken={ownerToken} />
       </div>
       {/* Messages scroll area */}
-      <div ref={scrollRef} className="min-h-[140px] flex-1 overflow-y-auto">
+      <div ref={scrollRef} onScroll={onListScroll} className="min-h-[140px] flex-1 overflow-y-auto">
 
         {/*
           a11y：流式回复此前完全没有播报 —— 助手 token、工具调用状态、
