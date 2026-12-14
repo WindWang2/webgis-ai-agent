@@ -364,7 +364,7 @@ export class MapSpecRuntime {
     // styledata 上探测哨兵层「我以为挂着的层还在不在」；不在 = 后至抹除 →
     // 失效重挂。自身 apply 在飞、样式未就绪、或已有错误时不动（防重入/自旋）。
     this.styleWipeHandler = () => {
-      if (this.disposed || this.currentApplyResolve || this.lastError) return;
+      if (this.disposed || this.directApplyDepth > 0 || this.currentApplyResolve || this.lastError) return;
       const spec = this.appliedSpec;
       if (!spec || !Array.isArray(spec.layers) || spec.layers.length === 0) return;
       if (!this.styleSpecReady()) return;
@@ -655,6 +655,18 @@ export class MapSpecRuntime {
   }
 
   private applyPatchDirect(patch: SpecPatch, nextSpec: MapSpec): void {
+    // 看门狗重入护栏：MapLibre 的 addLayer/addSource 同步派 styledata，同步
+    // apply 期间哨兵层尚未全部就位 —— 没有深度计数，styledata 看门狗会在
+    // 自己的重挂里递归失效重挂直至栈溢出（QA Case 3 r3 实测 Target crashed）。
+    this.directApplyDepth += 1;
+    try {
+      this.applyPatchDirectInner(patch, nextSpec);
+    } finally {
+      this.directApplyDepth -= 1;
+    }
+  }
+
+  private applyPatchDirectInner(patch: SpecPatch, nextSpec: MapSpec): void {
     this.refreshRepresentationClusterMap(nextSpec);
     // #459（#1220 C-9）：与 applyPatchDebounced 同款 ref-only 源跳过 ——
     // 同步 reconcile（style 恢复窗口）此前对 {ref_id} 占位源直接
@@ -1149,6 +1161,8 @@ export class MapSpecRuntime {
 
   /** setStyle 后至抹除看门狗（styledata 常驻监听）。 */
   private styleWipeHandler: (() => void) | null = null;
+  /** 同步 apply 深度（看门狗重入护栏，见 applyPatchDirect）。 */
+  private directApplyDepth = 0;
 
   dispose(): void {
     // G40：释放本实例的资产图像引用（末位引用才 removeImage，S16）。
