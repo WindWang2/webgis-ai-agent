@@ -126,6 +126,7 @@ import { MapHarnessCards } from "./map-harness-cards"
 import { useHudStore, type HudState } from "@/lib/store/useHudStore"
 import * as renderer from "@/lib/map-kit/renderer"
 import { remountCustomOverlays } from "@/lib/map-kit/custom-overlay-registry"
+import { installQaMapProbe } from "@/lib/map-kit/qa-map-probe"
 import {
   fitBounds as navFitBounds,
   calculateBBox,
@@ -835,6 +836,14 @@ export function MapPanel({
     const onErr = (e: { error?: Error }) => push(e)
     map.on("error", onErr as never)
     return () => { map.off("error", onErr as never) }
+  }, [mapReady])
+  // QA 视觉闭环：dev-only 只读地图探针（经纬度投影 + 样式/HUD 快照）。
+  // `__mapErrors` 同款纪律：生产零暴露；只读无 setter，测试仍走真实 UI。
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development") return
+    const map = mapRef.current?.getMap()
+    if (!map || !mapReady) return
+    return installQaMapProbe(map, () => useHudStore.getState().layers)
   }, [mapReady])
 
   // Lazily create the runtime once the map instance is available.
