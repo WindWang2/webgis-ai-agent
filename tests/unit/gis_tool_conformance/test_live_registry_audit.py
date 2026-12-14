@@ -64,7 +64,14 @@ _CEILINGS = {
     # 2026-12-12 P1 WP8：capabilities 富化清偿 +143 声明（22 个 planned
     # 能力，全部声明型、无算法链 producer）→ 111+143=254。沿用 12-10
     # 74→111 的披露进位先例；新增算法链后应由各自波次回推。
-    "binding_unbacked": 254,
+    # 254→256（2026-12-14 P2-tail）：#2421（execute_python / python_workspace，
+    # feat/agent-python-code-execution）晚于 69fded76b 的 254 定钉树合入；
+    # 两工具声明 platform 能力 python_code_execution（capabilities/
+    # platform.py，声明型、无算法链 producer，与既有交互/编排面同型）——
+    # 69fded76b 定钉树与本树 unbacked 集合逐名比对 +2/-0（新增仅此两
+    # 工具，无移除、无漂移），254+2=256。沿用披露进位先例；新增算法链
+    # 后应由各自波次回推。
+    "binding_unbacked": 256,
 }
 
 
