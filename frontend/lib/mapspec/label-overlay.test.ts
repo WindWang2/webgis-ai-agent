@@ -13,8 +13,11 @@ function specLayer(overrides: Partial<MapSpecLayer> & { id: string }): MapSpecLa
   } as unknown as MapSpecLayer;
 }
 
-const MOUNT_VISIBLE = [{ visible: true, _mapspecLayerId: 'L1' }];
-const SOURCES = { S: { type: 'geojson', inlineData: { type: 'FeatureCollection', features: [] } } } as MapSpec['sources'];
+const MOUNT_VISIBLE = [{ id: 'ref:geojson-x', visible: true, _mapspecLayerId: 'L1' }];
+const SOURCES = {
+  S: { type: 'geojson', inlineData: { type: 'FeatureCollection', features: [] } },
+  'ref:geojson-x': { type: 'geojson', inlineData: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { label_text: '甲区：90 所' }, geometry: { type: 'Point', coordinates: [104, 30] } }] } },
+} as MapSpec['sources'];
 
 describe('labelOverlayLayers（视觉闭环 QA Case 2 缺口 G：镜像停靠不丢标注）', () => {
   it('被停靠 + 有可见挂载行 + 声明 label → 追加仅标注克隆层', () => {
@@ -39,7 +42,7 @@ describe('labelOverlayLayers（视觉闭环 QA Case 2 缺口 G：镜像停靠不
   });
 
   it('挂载行也隐藏（轮次聚焦真收起）→ 不克隆', () => {
-    const out = labelOverlayLayers([specLayer({ id: 'L1' })], [{ visible: false, _mapspecLayerId: 'L1' }], SOURCES);
+    const out = labelOverlayLayers([specLayer({ id: 'L1' })], [{ id: 'ref:geojson-x', visible: false, _mapspecLayerId: 'L1' }], SOURCES);
     expect(out).toEqual([]);
   });
 
@@ -50,12 +53,12 @@ describe('labelOverlayLayers（视觉闭环 QA Case 2 缺口 G：镜像停靠不
   });
 
   it('ref-only（数据未到位）源 → 不克隆', () => {
-    const sources = { S: { type: 'geojson', ref_id: 'ref:geojson-pending' } } as MapSpec['sources'];
+    const sources = { 'ref:geojson-x': { type: 'geojson', ref_id: 'ref:geojson-pending' } } as MapSpec['sources'];
     expect(labelOverlayLayers([specLayer({ id: 'L1' })], MOUNT_VISIBLE, sources)).toEqual([]);
   });
 
   it('其他层的可见挂载行不会误触发本层克隆', () => {
-    const out = labelOverlayLayers([specLayer({ id: 'L1' })], [{ visible: true, _mapspecLayerId: 'OTHER' }], SOURCES);
+    const out = labelOverlayLayers([specLayer({ id: 'L1' })], [{ id: 'ref:geojson-other', visible: true, _mapspecLayerId: 'OTHER' }], SOURCES);
     expect(out).toEqual([]);
   });
 });
@@ -96,6 +99,7 @@ describe('composeLiveMapSpec 集成：覆盖层位于图层栈末尾', () => {
     const overlay = result.layers[result.layers.length - 1];
     expect(overlay.layout?.visibility).toBe('visible');
     expect(overlay.paint?.['fill-opacity']).toBe(0);
+    expect(overlay.source).toBe('ref:geojson-x');
   });
 });
 
@@ -135,6 +139,7 @@ describe('composeLiveMapSpec 集成（真实场景）：committed 源 ref-only�
     const overlay = result.layers[result.layers.length - 1];
     expect(overlay.layout?.visibility).toBe('visible');
     expect(overlay.paint?.['fill-opacity']).toBe(0);
+    expect(overlay.source).toBe('ref:geojson-x');
   });
 });
 

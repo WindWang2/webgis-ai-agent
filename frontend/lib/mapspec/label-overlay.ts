@@ -53,6 +53,7 @@ function labelsOnlyClone(layer: MapSpecLayer): MapSpecLayer | null {
 }
 
 export interface LabelOverlayHudRow {
+  id: string;
   visible?: boolean;
   _mapspecLayerId?: string;
 }
@@ -66,26 +67,32 @@ export function labelOverlayLayers(
   hudLayers: ReadonlyArray<LabelOverlayHudRow> | undefined,
   specSources?: MapSpec['sources'],
 ): MapSpecLayer[] {
-  const visibleMounts = new Set<string>();
+  const mountSourceBySpecId = new Map<string, string>();
   for (const row of hudLayers ?? []) {
     if (row.visible === false) continue;
     if (typeof row._mapspecLayerId === 'string' && row._mapspecLayerId) {
-      visibleMounts.add(row._mapspecLayerId);
+      mountSourceBySpecId.set(row._mapspecLayerId, row.id);
     }
   }
-  if (visibleMounts.size === 0) return [];
+  if (mountSourceBySpecId.size === 0) return [];
   const out: MapSpecLayer[] = [];
   for (const layer of committedLayers) {
     const id = String(layer.id || '');
-    if (!visibleMounts.has(id)) continue;
+    const mountSource = mountSourceBySpecId.get(id);
+    if (!mountSource) continue;
     if ((layer.layout as { visibility?: string } | undefined)?.visibility !== 'none') continue;
     const label = (layer as unknown as { label?: { field?: string } }).label;
     if (!label || typeof label !== 'object' || !label.field) continue;
-    // 数据未到位的 ref-only 源：覆盖层也画不出标注，不克隆（数据到达后
-    // 下一次 compose 自然补上）。
-    if (layer.source && specSources && isRefOnlySource(specSources[layer.source])) continue;
+    // 覆盖层的源必须是**挂载行的源**（committed spec 源在 Agent 挂载路径下
+    // 是空壳 —— QA Case 2 r4 实测 featureCount=0，文本自然一个字也没有）。
+    // 源不在合成源表、或数据未到位（ref-only）时不克隆。
+    const mountSpec = specSources?.[mountSource];
+    if (!mountSpec || isRefOnlySource(mountSpec)) continue;
     const clone = labelsOnlyClone(layer);
-    if (clone) out.push(clone);
+    if (clone) {
+      clone.source = mountSource;
+      out.push(clone);
+    }
   }
   return out;
 }
