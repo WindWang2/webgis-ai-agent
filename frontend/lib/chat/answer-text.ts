@@ -14,7 +14,7 @@
  * - 幂等：清洗过的文本再清洗结果不变。
  */
 
-const PROTOCOL_TAG = /<\/?(?:tool_call_[\w-]+|parameter|function)(?:\s[^<>]*|=[^<>]*)?>/g;
+const PROTOCOL_TAG = /<\/?(?:tool_call_[\w-]+|parameter|function)(?:\s[^<>]*|=[^<>]*)?>=?/g;
 const FENCED_BLOCK = /(```[\s\S]*?```)/g;
 
 function stripTags(segment: string): string {

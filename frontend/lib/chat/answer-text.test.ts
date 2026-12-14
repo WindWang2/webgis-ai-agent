@@ -30,6 +30,10 @@ describe('sanitizeAnswerText（视觉闭环 QA Case 1/3：协议标记不进气�
     expect(sanitizeAnswerText(once)).toBe(once);
   });
 
+  it('闭合标记后悬挂的 = 一并剥掉（提供方 </tool_call_id>= 形态）', () => {
+    expect(sanitizeAnswerText('</tool_call_24b82c79>=\n已完成。')).toBe('已完成。');
+  });
+
   it('空串与无标记文本零开销直返', () => {
     expect(sanitizeAnswerText('')).toBe('');
     expect(sanitizeAnswerText('没有尖括号的普通答复。')).toBe('没有尖括号的普通答复。');
