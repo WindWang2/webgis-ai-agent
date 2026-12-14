@@ -1,3 +1,4 @@
+import json
 import logging
 from typing import Any, Literal
 
@@ -122,6 +123,58 @@ def generate_fishnet(bounds: tuple[float, float, float, float], cell_size: float
         summary=f"Generated {len(metric_polys)} {type} cells. {warning}".strip()
     )
 
+def _unique_left(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """sjoin 的左表：连接诊断按「每个输入要素」数命中面数，索引标签须逐要素唯一。"""
+    return gdf if gdf.index.is_unique else gdf.reset_index(drop=True)
+
+
+def _hit_diagnostics(joined: gpd.GeoDataFrame, n_features: int) -> tuple[int, int]:
+    """(落在 ≥2 个面内的要素数, 未落入任何面的要素数)。
+
+    intersects 逐面计数：一个要素落在多个面内就在每个面各计一次。嵌套面
+    （多环缓冲）这是预期语义；互斥分区（行政区）则说明面层有重叠，各区
+    计数之和会大于输入要素数 —— 此前静默，无从察觉。
+    """
+    hits = joined.groupby(level=0).size()
+    return int((hits > 1).sum()), int(n_features - len(hits))
+
+
+def _declared_simplification(geojson: Any) -> dict | None:
+    """面载荷自述的简化信息（``simplification`` 成员，local_admin 边界产品随载荷下发）。"""
+    if isinstance(geojson, str):
+        try:
+            geojson = json.loads(geojson)
+        except (TypeError, ValueError):
+            return None
+    info = geojson.get("simplification") if isinstance(geojson, dict) else None
+    return info if isinstance(info, dict) and info.get("tolerance_deg") is not None else None
+
+
+def _join_disclosure(
+    multi_hit_points: int, unmatched_points: int, n_points: int, simplification: dict | None,
+) -> str:
+    """连接口径披露：进 summary 给调用方（Agent）看，不静默。"""
+    text = ""
+    if multi_hit_points:
+        text += (
+            f" ⚠ {multi_hit_points} 个要素同时落在多个面内，已按 intersects 逐面计数"
+            f"（各面计数之和大于输入要素数 {n_points}）。"
+            "面应为互斥分区（如行政区）时说明面层存在重叠，请检查边界数据。"
+        )
+    if unmatched_points:
+        text += f" {unmatched_points} 个要素未落入任何面（未计入）。"
+    if simplification:
+        tolerance = simplification.get("tolerance_deg")
+        approx_m = ""
+        if isinstance(tolerance, (int, float)):
+            approx_m = f"，约 {int(round(float(tolerance) * 111_000))} 米"
+        text += (
+            f" ⚠ 面为简化几何（容差 {tolerance}°{approx_m}），边界附近的要素归属可能与"
+            "原始边界不同；需要逐要素精确归属时请用未简化的边界重新统计。"
+        )
+    return text
+
+
 def spatial_aggregate(
     points_geojson: dict | str,
     polygons_geojson: dict | str,
@@ -156,7 +209,8 @@ def spatial_aggregate(
             polygons = polygons.to_crs(utm_crs)
 
         # Spatial Join (aggregate convention: intersects, not strict within)
-        joined = gpd.sjoin(points, polygons, how='inner', predicate='intersects')
+        joined = gpd.sjoin(_unique_left(points), polygons, how='inner', predicate='intersects')
+        multi_hit_points, unmatched_points = _hit_diagnostics(joined, len(points))
         
         results = []
         for stat in stats:
@@ -213,6 +267,10 @@ def spatial_aggregate(
                     f" ⚠ value_field '{value_field}' not found in point attributes; "
                     f"stats fell back to count."
                 )
+        summary += _join_disclosure(
+            multi_hit_points, unmatched_points, len(points),
+            _declared_simplification(polygons_geojson),
+        )
 
         return GeoAnalysisResult(
             success=True,
@@ -223,7 +281,11 @@ def spatial_aggregate(
                 output_count=len(final_gdf),
                 working_crs=str(utm_crs),
                 empty_count=int((final_gdf['count'] == 0).sum()) if 'count' in final_gdf.columns else 0,
-                extra={"stats": [str(s) for s in stats][:8]},
+                extra={
+                    "stats": [str(s) for s in stats][:8],
+                    "multi_hit_points": multi_hit_points,
+                    "unmatched_points": unmatched_points,
+                },
             ),
         )
     except Exception as e:
@@ -465,7 +527,8 @@ def aggregate_with_denominator(
 
     # Aggregate convention (same as spatial_aggregate): intersects, so a
     # boundary point is counted for the zone it lies on the edge of.
-    joined = gpd.sjoin(feats, zones, how="inner", predicate="intersects")
+    joined = gpd.sjoin(_unique_left(feats), zones, how="inner", predicate="intersects")
+    multi_hit_points, unmatched_points = _hit_diagnostics(joined, len(feats))
 
     nan_numerator_excluded = 0
     support_counts = joined.groupby("index_right").size()
@@ -555,6 +618,9 @@ def aggregate_with_denominator(
         "nan_numerator_excluded": nan_numerator_excluded,
         "numerator_aggregation": "sum" if numerator_field else "feature_count",
         "join_predicate": "intersects",
+        # 连接口径诊断：逐面计数下落在重叠面内的要素会被重复计入分子。
+        "multi_hit_points": multi_hit_points,
+        "unmatched_points": unmatched_points,
         "crs_aligned": crs_aligned,
         "area_crs": area_crs,
         "area_crs_class": area_crs_class,
