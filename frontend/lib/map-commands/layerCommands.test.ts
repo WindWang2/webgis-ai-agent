@@ -660,7 +660,7 @@ describe('layer_style_update 落到整个 HUD 表示族（视觉闭环 QA Case 3
       style: { color: '#ff3b00', strokeColor: '#ff3b00', strokeWidth: 4, fill: false },
     };
 
-    const result = layerCommands.layer_style_update.run(ctx);
+    const result = layerCommands.layer_style_update.run(ctx) as any;
 
     expect(result.status).toBe('succeeded');
     const patched = new Map(updateLayer.mock.calls.map((c) => [c[0], c[1].style]));
@@ -678,7 +678,7 @@ describe('layer_style_update 落到整个 HUD 表示族（视觉闭环 QA Case 3
     const { ctx, updateLayer } = styleCtx(map, [mirror, mount]);
     ctx.params = { layer_id: 'ref:geojson-top3', style: { strokeColor: '#ff3b00', strokeWidth: 4 } };
 
-    const result = layerCommands.layer_style_update.run(ctx);
+    const result = layerCommands.layer_style_update.run(ctx) as any;
 
     expect(result.status).toBe('succeeded');
     const patched = new Map(updateLayer.mock.calls.map((c) => [c[0], c[1].style]));
