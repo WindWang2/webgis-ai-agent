@@ -11,7 +11,7 @@
         json_schema_extra={"ref_cursor": True} 即跳过解引用（旧硬编码名单保留）
 """
 import copy
-from typing import Any
+from typing import Any, Dict
 
 import pytest
 from pydantic import BaseModel, Field
@@ -346,8 +346,63 @@ async def test_ref_cursor_field_skips_dereference_normal_ref_resolves():
     # 游标字段：原样 ref 字符串（未被解引用为 FeatureCollection）
     assert res["cursor_ref"] == ref
     assert isinstance(res["cursor_ref"], str)
-    # 普通字段：透明解引用为完整载荷
+    # 普通 ref 字段：透明解引用为完整载荷
     assert res["inline_data"] == payload
+
+
+class _NestedCursorProbeArgs(BaseModel):
+    """ref 游标字典（值是 ref 身份声明）—— 视觉闭环 QA Case 1 的
+    webgis_compile_map_plan.layer_bindings 形态。"""
+    bindings: Dict[str, str] = Field(
+        ..., json_schema_extra={"ref_cursor": True},
+        description="计划图层 → ref 游标",
+    )
+
+
+async def test_ref_cursor_dict_field_keeps_nested_ref_strings():
+    """声明 ref_cursor 的 dict 字段：嵌套的 ref 字符串原样直传工具。
+
+    未声明时 registry 把嵌套 ref 解引用成整份 FeatureCollection，随后
+    str 校验必然失败（"Input should be a valid string"）。"""
+    from app.services.session_data import session_data_manager
+
+    reg = ToolRegistry()
+
+    @reg.tool(name="nested_cursor_probe", description="probe",
+              args_model=_NestedCursorProbeArgs)
+    async def _nested_cursor_probe(bindings: Dict[str, str]) -> dict:
+        return {"bindings": bindings}
+
+    sid = "audit4-1004-ref-cursor-dict"
+    payload = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {}, "geometry": {
+            "type": "Point", "coordinates": [104.0, 30.6]}}
+    ]}
+    ref = await session_data_manager.store(sid, payload)
+
+    res = await reg.dispatch(
+        "nested_cursor_probe",
+        {"bindings": {"pl-li-01-primary": ref, "1": ref}},
+        session_id=sid,
+    )
+
+    assert res["bindings"] == {"pl-li-01-primary": ref, "1": ref}
+
+
+def test_compile_map_plan_layer_bindings_is_a_declared_ref_cursor():
+    """视觉闭环 QA Case 1 实测：webgis_compile_map_plan 的 layer_bindings 未声明
+    ref_cursor → ref 被内联成载荷 → "参数校验失败: Input should be a valid
+    string"，Agent 重试两次也无法通过。"""
+    from typing import get_args
+
+    from app.lib.cartography.plan_ir import AmendmentKind
+    from app.tools.map_plan_tools import CompileMapPlanArgs
+
+    assert "layer_bindings" in ToolRegistry._declared_ref_cursor_keys(CompileMapPlanArgs)
+    # amendments 的 kind 闭集进工具描述（Agent 不必猜词表）
+    description = CompileMapPlanArgs.model_fields["amendments"].description
+    for kind in get_args(AmendmentKind):
+        assert kind in description
 
 
 async def test_legacy_hardcoded_skip_keys_still_honored():

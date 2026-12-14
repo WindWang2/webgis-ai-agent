@@ -12,10 +12,11 @@ LLM 只提供 query 与（可选的）多轮 amendment 选择；低层 MapSpec �
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, get_args
 
 from pydantic import BaseModel, Field
 
+from app.lib.cartography.plan_ir import AmendmentKind
 from app.tools.registry import ToolRegistry, tool, ToolExecutionPolicy
 
 logger = logging.getLogger(__name__)
@@ -32,9 +33,17 @@ class CompileMapPlanArgs(BaseModel):
                            description="compile_and_apply | finalize")
     amendments: Optional[List[Dict[str, Any]]] = Field(
         None, max_length=_MAX_AMENDMENTS,
-        description="多轮小修改（如 [{kind:'add_chart',chart_type:'chart_panel',title:'人口结构'}]）")
+        description="多轮小修改，kind 取值："
+                    + " | ".join(sorted(get_args(AmendmentKind)))
+                    + "（如 [{kind:'add_chart',chart_type:'chart_panel',title:'人口结构'}]）；"
+                    "切换底图请用专用工具 switch_base_layer，不在 amendments 内")
+    # 视觉闭环 QA Case 1：值是 ref 游标（「计划图层 → 会话内 source ref」的
+    # 身份声明，工具按 ref id 对账）。未声明时 registry 把嵌套的 ref 字符串
+    # 透明解引用成整份 FeatureCollection，随后 str 校验必然失败
+    # （"Input should be a valid string"），Agent 重试两次也无法通过。
     layer_bindings: Optional[Dict[str, str]] = Field(
         None, max_length=32,
+        json_schema_extra={"ref_cursor": True},
         description="数据绑定选择：计划图层（'pl-li-01-primary' 或序号 '1'）→ 已在会话内的 source ref；"
                     "缺绑定的新建层会被 obligations 阻塞（DATA_REF_UNRESOLVED）")
 
