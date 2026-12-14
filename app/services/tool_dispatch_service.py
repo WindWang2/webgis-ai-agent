@@ -1925,18 +1925,24 @@ class ToolDispatchService:
             if isinstance(result.get("metadata"), dict) else None,
         }
         try:
+            # [NEW_FEATURE]（QA Case 2 缺口 G）：工具产出的层 label（如
+            # create_thematic_map 的 label_template 派生 label_text）随基础层
+            # 进入 converter —— converter 原样保留 dict 形态的 label 契约。
+            base_layer: Dict[str, Any] = {
+                "id": layer_id,
+                "source": source_id,
+                "provenance": {
+                    "tool_call_id": tool_call_id,
+                    "result_ref": result_ref,
+                },
+            }
+            if isinstance(result.get("label"), dict):
+                base_layer["label"] = result["label"]
             converted_layer, _, conversion_warnings = await asyncio.to_thread(
                 convert_analysis_to_mapspec_layer,
                 analysis_payload,
                 _base_layer_with_explicit_paint(
-                    {
-                        "id": layer_id,
-                        "source": source_id,
-                        "provenance": {
-                            "tool_call_id": tool_call_id,
-                            "result_ref": result_ref,
-                        },
-                    },
+                    base_layer,
                     result.get("style_applied"),
                 ),
             )
