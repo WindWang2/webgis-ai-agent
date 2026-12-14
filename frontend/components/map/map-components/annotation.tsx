@@ -177,7 +177,7 @@ function AnnotationRenderer(component: MapSpecComponent, ctx: RendererContext) {
             <div
               data-testid="spec-chrome-annotation"
               className={`absolute z-30 max-w-[min(40ch,60%)] ${floating ? '' : positionClass(component)}`}
-              style={floating ? placementStyle(component) : stackedTopStyle(component, ctx.topSlotIndexes)}
+              style={floating ? placementStyle(component) : stackedTopStyle(component, ctx.topSlotIndexes, ctx.topSlotOffsets)}
             >
               <AnnotationCard lines={plain.map((p) => p.text)} />
             </div>
@@ -201,7 +201,7 @@ function AnnotationRenderer(component: MapSpecComponent, ctx: RendererContext) {
     <div
       data-testid="spec-chrome-annotation"
       className={`map-chrome absolute z-30 max-w-[min(40ch,60%)] ${floating ? '' : positionClass(component)}`}
-      style={floating ? placementStyle(component) : stackedTopStyle(component, ctx.topSlotIndexes)}
+      style={floating ? placementStyle(component) : stackedTopStyle(component, ctx.topSlotIndexes, ctx.topSlotOffsets)}
     >
       <AnnotationCard lines={lines} />
     </div>

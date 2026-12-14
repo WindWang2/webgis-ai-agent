@@ -12,6 +12,8 @@ export interface RendererContext {
   bottomSlotIndexes?: Map<MapSpecComponent, number>;
   /** v2(Phase 9, #1079)：顶部同槽堆叠索引（chart/statistics/annotation） */
   topSlotIndexes?: Map<MapSpecComponent, number>;
+  /** 顶槽实测堆叠偏移（px；同槽上方面板高度之和）——缺席时渲染器回落固定步长。 */
+  topSlotOffsets?: Map<MapSpecComponent, number>;
 }
 
 export type ComponentRenderer = (component: MapSpecComponent, ctx: RendererContext) => React.ReactNode;

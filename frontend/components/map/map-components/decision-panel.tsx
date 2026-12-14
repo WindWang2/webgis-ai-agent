@@ -74,6 +74,7 @@ const t = useT();
       component={patched}
       title={title}
       topSlotIndexes={ctx?.topSlotIndexes}
+      topSlotOffsets={ctx?.topSlotOffsets}
       testId="spec-chrome-decision-panel"
       dataVariant={variant}
       bodyClassName={variant === 'compact' ? 'p-1.5' : 'p-2'}

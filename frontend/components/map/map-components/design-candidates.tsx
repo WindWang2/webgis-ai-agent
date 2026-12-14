@@ -91,6 +91,7 @@ function DesignCandidatesView({
       component={patched}
       title={t('map.designCandidates.title')}
       topSlotIndexes={ctx?.topSlotIndexes}
+      topSlotOffsets={ctx?.topSlotOffsets}
       bottomSlotIndexes={ctx?.bottomSlotIndexes}
       testId="spec-chrome-design-candidates"
       dataVariant={variant}

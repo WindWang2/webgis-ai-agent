@@ -144,7 +144,7 @@ function InsetMapView({ component, ctx }: { component: MapSpecComponent; ctx: Re
       data-testid="spec-chrome-inset-map"
       data-variant={variant}
       className={`map-chrome absolute z-30 rounded-chrome px-2 py-1.5 ${floating ? '' : positionClass(component)}`}
-      style={floating ? placementStyle(component) : stackedTopStyle(component, ctx.topSlotIndexes)}
+      style={floating ? placementStyle(component) : stackedTopStyle(component, ctx.topSlotIndexes, ctx.topSlotOffsets)}
       aria-label={t('inset.ariaLabel', { label })}
     >
       <div className="mb-0.5 text-micro font-medium text-map-chrome-ink">{label}</div>

@@ -48,6 +48,7 @@ const t = useT();
       component={patched}
       title={t('map.methodology.title')}
       topSlotIndexes={ctx?.topSlotIndexes}
+      topSlotOffsets={ctx?.topSlotOffsets}
       bottomSlotIndexes={ctx?.bottomSlotIndexes}
       testId="spec-chrome-methodology-note"
       dataVariant={variant}

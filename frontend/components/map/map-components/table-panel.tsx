@@ -695,6 +695,7 @@ function TablePanelView({ component, ctx }: { component: MapSpecComponent; ctx?:
       component={patched}
       title={title}
       topSlotIndexes={ctx?.topSlotIndexes}
+      topSlotOffsets={ctx?.topSlotOffsets}
       testId="spec-chrome-table-panel"
       dataVariant={variant}
       bodyClassName={variant === 'compact' ? 'p-1.5' : 'p-2'}

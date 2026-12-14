@@ -63,6 +63,7 @@ const t = useT();
       component={patched}
       title={title}
       topSlotIndexes={ctx?.topSlotIndexes}
+      topSlotOffsets={ctx?.topSlotOffsets}
       testId="spec-chrome-statistics-panel"
       dataVariant={variant}
       bodyClassName={variant === 'compact' ? 'p-1.5' : variant === 'kpi' ? 'p-2' : 'p-2'}
