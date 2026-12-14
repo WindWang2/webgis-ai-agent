@@ -440,8 +440,9 @@ def register_local_admin_tools(registry: ToolRegistry):
               "level": "级别: country / province / city / district。县、区县在 district 层，传 county 会自动按 district 查",
               "adcode": "六位行政编码精确查询（与 name 二选一），如 '510100'",
               "to_wgs84": "true 时将 GCJ-02 转为 WGS84（默认 false 保持原生坐标系）",
-              "simplified": "true 时简化几何（~100m 容差；相邻政区共享边保持重合）。"
-                            "仅作底图/概览时可开启；做 spatial_aggregate 等归属统计时用 false（逐点精确归属）",
+              # schema 预算很紧（选址场景 context schema 9KB 门）：措辞改动请先跑
+              # tests/quality/test_quality_scenario_corpus.py。
+              "simplified": "true 时简化几何（~100m 容差）；归属统计请用 false",
           },
           side_effect="pure",
           network=True,
@@ -492,8 +493,7 @@ def register_local_admin_tools(registry: ToolRegistry):
               "parent_level": "上级级别: 'province', 'city'",
               "child_level": "子级: district=区县（默认），city=地级市",
               "to_wgs84": "true 时将 GCJ-02 转为 WGS84（默认 false）",
-              "simplified": "true 时简化几何以减小载荷（~100m 容差；相邻政区共享边保持重合）。"
-                            "仅作底图/概览时可开启；做 spatial_aggregate 等归属统计时用 false（逐点精确归属）",
+              "simplified": "true 时简化几何（推荐，~100m 容差）；归属统计请用 false",
           })
     def get_local_child_districts(
         parent_name: str,

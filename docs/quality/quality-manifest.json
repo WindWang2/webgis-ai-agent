@@ -10726,7 +10726,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "b2c9a47a4c9c366d611d6b3b95a898cc8e071b52b76894ad258f9d7f8391b0bb",
+ "fingerprint": "515ed2abd2ea9d1591811a3ff94956e300b1226ce433f58f6248d6066411294d",
  "gate": {
   "fields": {
    "capabilities": {
@@ -12447,6 +12447,7 @@
     "tests/cartography/test_carto_ir_corpus_v1.py",
     "tests/cartography/test_grammar_entry_wiring_v1.py",
     "tests/cartography/test_grammar_production_wiring_v1.py",
+    "tests/cartography/test_label_template.py",
     "tests/cartography/test_presentation_consistency_entries.py",
     "tests/test_cartography_tools.py",
     "tests/test_tool_argument_aliases.py",
@@ -16546,6 +16547,7 @@
     "元工具"
    ],
    "tests": [
+    "tests/test_layer_manager_phase2.py",
     "tests/test_pi_composition_adversarial.py",
     "tests/test_pi_status_fail_closed.py",
     "tests/test_tool_meta_contract.py",
@@ -21406,6 +21408,7 @@
     "tests/unit/lib/test_aggregation_semantics_vnext.py",
     "tests/unit/lib/test_geo_analysis.py",
     "tests/unit/lib/test_spatial_aggregate_693.py",
+    "tests/unit/lib/test_spatial_aggregate_multi_hit.py",
     "tests/unit/model_authoring/test_trace_promotion.py",
     "tests/unit/support_transform/test_contracts_eligibility.py",
     "tests/unit/support_transform/test_tools_e2e.py",
@@ -24502,7 +24505,8 @@
    ],
    "tests": [
     "tests/cartography/test_map_plan_tools_v1.py",
-    "tests/unit/gis/test_platform_capabilities.py"
+    "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_audit4_tools_meta.py"
    ],
    "tier": 2
   },
