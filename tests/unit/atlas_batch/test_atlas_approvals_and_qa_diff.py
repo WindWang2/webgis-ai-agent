@@ -389,6 +389,9 @@ def appr_api_env(tmp_path):
     app.add_exception_handler(RequestValidationError,
                               unified_validation_exception_handler)
     app.include_router(atlas_routes.router, prefix="/api/v1")
+    from app.api.routes import atlas_jobs_v5 as atlas_routes_v5  # noqa: E402
+
+    app.include_router(atlas_routes_v5.router, prefix="/api/v1")
     app.dependency_overrides[get_current_user] = lambda: {"user_id": ROUTE_USER}
     app.dependency_overrides[get_current_user_optional] = lambda: {"user_id": ROUTE_USER}
     app.dependency_overrides[get_owner_token] = lambda: None

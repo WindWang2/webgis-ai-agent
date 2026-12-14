@@ -65,6 +65,9 @@ scripts/
 # GIS Situation inspector（ADR-0252 S9：观测面 + 契约 schema 唯一改动口；
 # 契约漂移测试 import 的 schema 由它生成，必须入库）
 !/scripts/situation_inspect.py
+# 模型目录漂移检查（ADR-0339 WP6 / model-catalog-refresh.yml 调用 + 单测
+# subprocess 引用；未加白名单将被 /scripts/* 忽略）
+!/scripts/model_catalog_drift_check.py
 # Turn Journal 诊断 CLI（H04 / ADR-0268：运维只读面；PR body 引用，
 # 与 /api/v1/harness/turn-journal 同一读模型，必须入库）
 !/scripts/turn_journal_inspect.py

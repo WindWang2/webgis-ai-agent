@@ -28,12 +28,16 @@ name: derived-artifacts-refresh
 on:
   workflow_dispatch:
 
+# 治理不变量（tests/test_ci_workflow_governance_contract.py / ISSUE-035 姿态）：
+# 顶层最小权限 contents: read，写权限只给显式声明的 job；cancel-in-progress
+# 仅对 pull_request 取值（本 workflow 只有 workflow_dispatch 触发，表达式恒
+# false —— 与原先 false 等价，master dispatch run 绝不被并发组杀掉）。
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: derived-artifacts-refresh
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PYTHON_VERSION: '3.12'
@@ -44,6 +48,10 @@ jobs:
     name: Regenerate derived artifacts and push a branch
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # 推送 chore/derived-artifacts-refresh-* 分支需要写权限（job 级显式声明，
+    # 顶层保持 contents: read）。
+    permissions:
+      contents: write
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

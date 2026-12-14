@@ -86,6 +86,11 @@ import app.models.map_series  # noqa: F401, E402  (G30: cartography_map_series(_
 import app.models.model_authoring  # noqa: F401, E402  (模型构建器域)
 import app.models.spatial_query_view  # noqa: F401, E402  (G37: spatial_query_views)
 import app.models.topology_workbench  # noqa: F401, E402  (G31: topology_*)
+import app.models.atlas_approval  # noqa: F401, E402  (ADR-0338 WP3: 审批状态机)
+import app.models.workflow_budget  # noqa: F401, E402  (ADR-0338 WP2/0341: workflow_budgets/events)
+import app.models.workflow_governance  # noqa: F401, E402  (ADR-0338: workflow SLA/包治理)
+import app.models.workflow_notifications  # noqa: F401, E402  (ADR-0341 WP5: workflow_notifications/template_subscriptions)
+import app.models.yearbook_publication  # noqa: F401, E402  (ADR-0340: yearbook_publications/events)
 # 注意：漏 import 任何一个 model 模块，autogenerate 都会把该模块的表当作
 # 「metadata 里不存在」→ 对已迁移库生成 drop_table（数据丢失风险）。
 # security F-09：手工清单已漏掉 ads_fabric / gis_context / harness_journal
