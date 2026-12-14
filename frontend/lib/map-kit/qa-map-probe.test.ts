@@ -124,7 +124,7 @@ describe("installQaMapProbe — 只读契约", () => {
     const uninstall = installQaMapProbe(fakeMap(), () => [hudLayer("heat")]);
     const w = window as unknown as Record<string, unknown>;
     const probe = w.__webgisQa as Record<string, unknown>;
-    expect(Object.keys(probe).sort()).toEqual(["project", "snapshot", "specDebug"].sort());
+    expect(Object.keys(probe).sort()).toEqual(["project", "snapshot", "specDebug", "sourceDebug"].sort());
     expect(Object.isFrozen(probe)).toBe(true);
     expect(probe.project).toBeTypeOf("function");
     expect((probe.snapshot as () => { hudLayerCount: number })().hudLayerCount).toBe(1);

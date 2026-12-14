@@ -43,6 +43,11 @@ function labelsOnlyClone(layer: MapSpecLayer): MapSpecLayer | null {
     ...layer,
     id: `${layer.id}${LABEL_OVERLAY_SUFFIX}`,
     layout: { ...(layer.layout || {}), visibility: 'visible' },
+    // layer.opacity 是 paint 之外的第二 alpha 通道（runtime_patch 授权的
+    // 0.4 会被渲染方言换算回 fill-opacity）—— 必须一并清零，否则克隆层
+    // 以 0.4 重新铺一遍分级色（QA Case 2 r4 实测）。标注子层的 paint 只有
+    // text-color/halo，不受 layer.opacity 影响，文字照常显示。
+    opacity: 0,
     paint,
   };
 }

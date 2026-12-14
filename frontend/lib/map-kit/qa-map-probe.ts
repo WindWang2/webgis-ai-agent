@@ -32,13 +32,15 @@ export interface QaProbeMap {
     sources?: Record<string, { type?: string } | undefined>;
   } | undefined;
   getCanvas(): { getBoundingClientRect(): DOMRect } | undefined;
+  getSource?(id: string): { type?: string; data?: unknown } | undefined;
+  querySourceFeatures?(sourceId: string): Array<{ properties?: Record<string, unknown> }>;
 }
 
 export interface QaProbeStyleLayer {
   id: string;
   type?: string;
   source?: string;
-  layout?: { visibility?: unknown };
+  layout?: { visibility?: unknown } & Record<string, unknown>;
   paint?: Record<string, unknown>;
   /** zoom 门（representation/visibility 折算而来；缺省 = 无门）。 */
   minzoom?: number;
@@ -63,6 +65,8 @@ export interface QaMapProbe {
   snapshot(): ReturnType<typeof snapshotMap>;
   /** MapSpec 合成面的只读诊断：committed/pending/挂载行载荷是否可用。 */
   specDebug(): ReturnType<typeof specDebug>;
+  /** 指定 source 的只读数据摘要（geojson `.data` 内联要素）。 */
+  sourceDebug(sourceId: string): ReturnType<typeof sourceDebug>;
 }
 
 function round(value: number): number {
@@ -157,6 +161,15 @@ export function snapshotMap(map: QaProbeMap, hudLayers: ReadonlyArray<Layer>) {
       ...(layer.minzoom !== undefined ? { minzoom: layer.minzoom } : {}),
       ...(layer.maxzoom !== undefined ? { maxzoom: layer.maxzoom } : {}),
       paint: summarizePaint(layer.paint),
+      // symbol 层补充 layout 摘要（text-field/text-size/filter）——标注不出字
+      // 时，paint 摘要无法区分「文本表达式为空」与「被 filter 滤光」。
+      ...(layer.type === "symbol" ? {
+        labelLayout: {
+          textField: summarizePaintValue(layer.layout?.["text-field"]),
+          textSize: summarizePaintValue(layer.layout?.["text-size"]),
+          filter: summarizePaintValue((layer as unknown as { filter?: unknown }).filter),
+        },
+      } : {}),
     })),
     sources: Object.fromEntries(
       Object.entries(sources).map(([id, source]) => [id, source?.type ?? null]),
@@ -203,18 +216,59 @@ export function specDebug(hudLayers: ReadonlyArray<Layer>, runtime?: unknown) {
     })),
     pending: getPendingPresentation(),
     pendingRemoved: getPendingRemoved(),
+    committedSources: Object.entries(committed?.sources ?? {}).slice(0, 40).map(([id, src]) => {
+      const source = src as { ref_id?: string; inlineData?: { features?: Array<{ properties?: Record<string, unknown> }> } };
+      const features = source.inlineData?.features ?? [];
+      return {
+        id,
+        refId: source.ref_id ?? null,
+        inlineFeatureCount: features.length,
+        labelTextSamples: features.slice(0, 2).map((f) => f?.properties?.label_text ?? null),
+      };
+    }),
     hud: hudLayers.slice(0, MAX_HUD_LAYERS).map((layer) => ({
       id: layer.id,
       visible: layer.visible,
       specLayerId: layer._mapspecLayerId ?? null,
       refId: layer._refId ?? null,
       usablePayload: hasUsableHudRefPayload(layer as never),
+      style: layer.style && typeof layer.style === "object"
+        ? Object.fromEntries(Object.entries(layer.style as Record<string, unknown>).slice(0, 10).map(([k, v]) => [k, summarizePaintValue(v)]))
+        : null,
       sourceKeys: layer.source && typeof layer.source === "object" ? Object.keys(layer.source as object).slice(0, 8) : [],
       featureCount: (() => {
         const src = layer.source as { features?: unknown[]; inlineData?: { features?: unknown[] } } | undefined;
         return src?.features?.length ?? src?.inlineData?.features?.length ?? 0;
       })(),
     })),
+  };
+}
+
+/** geojson source 的只读数据摘要：回答「标注的文本在不在源里」。
+ *  优先 `querySourceFeatures`（瓦片里真实的要素，`.data` 可能是 Promise/
+ *  URL/占位空 FC）；不可用时回落 `.data.features`。 */
+export function sourceDebug(map: QaProbeMap, sourceId: string) {
+  const source = map.getSource?.(sourceId);
+  let features: Array<{ properties?: Record<string, unknown> }> = [];
+  let channel = "none";
+  if (typeof map.querySourceFeatures === "function") {
+    try {
+      features = map.querySourceFeatures(sourceId).slice(0, 50);
+      channel = "querySourceFeatures";
+    } catch { /* 源未就绪时按空处理 */ }
+  }
+  if (features.length === 0) {
+    const data = source?.data as { features?: Array<{ properties?: Record<string, unknown> }> } | undefined;
+    features = (data?.features ?? []).slice(0, 50);
+    channel = "source.data";
+  }
+  return {
+    sourceId,
+    type: source?.type ?? null,
+    channel,
+    featureCount: features.length,
+    labelTextSamples: features.slice(0, 3).map((f) => f?.properties?.label_text ?? null),
+    propertyKeys: features.length ? Object.keys(features[0]?.properties ?? {}).slice(0, 24) : [],
   };
 }
 
@@ -228,6 +282,7 @@ export function installQaMapProbe(
     project: (lng: number, lat: number) => projectToPage(map, lng, lat),
     snapshot: () => snapshotMap(map, getHudLayers()),
     specDebug: () => specDebug(getHudLayers(), getRuntime?.()),
+    sourceDebug: (sourceId: string) => sourceDebug(map, sourceId),
   });
   (window as unknown as Record<string, unknown>)[PROBE_KEY] = probe;
   return () => {
