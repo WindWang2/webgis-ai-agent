@@ -324,3 +324,45 @@ fallback_signal_live_sample_capture` 在 armed 运行时写入，每次覆盖）
 `fallback_signal_precision=1.0 (chaos 55/55; sample_source=chaos)`；
 逐类 ≥10 的钉子测试在 `tests/unit/chat/test_fallback_signal_precision.py`。
 
+
+## 10. 哨兵复跑：`v1.8.0` → `main` 与 `v1.8.0` → `v1.10.0`（2026-12-15，GOAL-20261214-P5 / ADR-0344 WP6）
+
+> 工具：`scripts/pi_upstream_sentinel.py`（隔离克隆，串行；报告原文见
+> `planning/GOAL-20261214-P5-PI-FORK-FAMILY-V2/sentinel-v1.8.0-to-main-20261215.md`
+> 与 `sentinel-v1.8.0-to-v1.10.0-20261215.md`）。pin（`867444aa6` /
+> v1.8.0）与 floor（`v1.5.1`）**均不变**。工具顺带修正：报告的四栏裁决
+> 版本标签此前硬编码 `v1.7.0`（未随 v1.8.0 pin 上移漂移）—— 改为从
+> gitlink 实测派生（SHA 为准，tag 为披露）。
+
+### 10.1 上游事实（2026-12-15 实测）
+
+- 已发布 tag 仍为 v1.9.0 / v1.9.1 / v1.10.0；`main` = `036562183`
+  （`v1.10.0-1040-g036562183`，**无正式 release tag —— 未发布 rev，禁止
+  升 pin**）；v1.8.0 → main 领先 **2919 commits** / 4939 files，
+  v1.8.0 → v1.10.0 领先 **1879 commits** / 4248 files；
+- **协议四文档（json/rpc/rpc-commands/rpc-extension-ui）逐字节零 diff**
+  （两向实测一致）；`modes/rpc` 源码无变更 —— 已消费协议面
+  （C1–C26/C33/C34）零漂移；
+- `coding-agent` 元数据 `1.8.0` → `1.10.0`；`engines.node >=22.19.0` 与
+  `typescript 7.0.2` 均无漂移（本机 node v24.21.0 满足）。
+
+### 10.2 隔离验证实测
+
+| 步骤 | v1.8.0 → main | v1.8.0 → v1.10.0 |
+|---|---|---|
+| 1. 隔离构建 | PASS（rc=0, bundle=ready, 40.95s） | PASS（rc=0, bundle=ready, 41s 级） |
+| 2. pi_doctor | vendor=WARN（隔离 checkout 与主仓 pin 不一致的预期口径）+ build/extension/surface/rpc/env/continuation 全 PASS | 同左（全 PASS） |
+| 3. 契约测试 | 23 passed / 140.33s | 23 passed / 139.14s |
+| 4. PI_JOURNEY_E2E | 未在哨兵默认路径执行（进入升级 PR 前补跑） | 同左 |
+| 5. C 项逐条复核 | 四文档 0-byte diff=true；宿主关注路径 `agent-session.ts`（+28/−4）、`agent-session-runtime.ts`（+17/−4）、`extensions/types.ts`（+44/−59）、`session-manager.ts`（+18/−7）、`package.json`（+7/−7）等待 release notes 甄别（保留 `[ ]`） | 同左（v1.10.0 为正式 tag；`agent-session.ts`（+28/−4）/ `extensions/types.ts` 等核心路径变更待升级 PR 甄别） |
+| 6. 发布守卫 | main 无正式 tag → 禁止升 pin | 已具正式 tag，**本波裁决：不升 pin**（无消费需求 + 零协议 diff） |
+
+### 10.3 四栏裁决（矩阵 §4 口径）
+
+- **已消费协议**：零 diff —— v1.8.0 消费面（C1–C26、C33/C34 用量通道）
+  在 v1.9.x/v1.10.0/main 全部保持；
+- **新能力**：无已确认的宿主必接能力（`coding_agent_core_ext` 变更无
+  协议文档佐证破坏；release notes 甄别义务挂在升级 PR）；
+- **破坏性变化**：无（协议面）；`engines.node>=22.19.0` 是构建环境事实；
+- **项目策略**：**不升 pin、不改 floor**。升级到 v1.10.0+ 的前置 = 矩阵
+  §3 六步全绿 + 升级 PR（当前第 4 步未完成，义务未清）。

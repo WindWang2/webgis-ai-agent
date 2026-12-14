@@ -120,6 +120,8 @@ export interface ContextPanelProps {
   agentRuntime?: AgentRuntime | null;
   /** #1048：SessionPlan 流式实时状态（useSessionPlan.view）→ ChatTab → 面板。 */
   sessionPlan?: SessionPlanViewState;
+  /** ADR-0344 WP3：分叉族树节点跳转（page 的 selectSession 链路）→ ChatTab → 面板。 */
+  onOpenSession?: (sessionId: string) => void;
   /**
    * 布局档（ADR-0144 / P5）：desktop = 现状 dock + 拖拽调宽；
    * thin = 覆盖模式（不推挤地图、拖拽禁用）；mobile = bottom-sheet。
@@ -195,6 +197,7 @@ export function ContextPanel({
   onClarificationRefresh,
   agentRuntime,
   sessionPlan,
+  onOpenSession,
   layoutMode = 'desktop',
 }: ContextPanelProps) {
   const t = useT('layout');
@@ -452,6 +455,7 @@ export function ContextPanel({
                 agentRuntime={agentRuntime}
                 ownerToken={ownerToken}
                 sessionPlan={sessionPlan}
+                onOpenSession={onOpenSession}
               />
             </PanelErrorBoundary>
           )}
@@ -611,6 +615,7 @@ export function ContextPanel({
               agentRuntime={agentRuntime}
               ownerToken={ownerToken}
               sessionPlan={sessionPlan}
+              onOpenSession={onOpenSession}
             />
           </PanelErrorBoundary>
         )}

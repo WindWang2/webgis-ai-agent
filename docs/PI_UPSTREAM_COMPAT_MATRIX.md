@@ -348,6 +348,19 @@ C25 之外的 stderr 新行形态。
 | H27 | **线上精度采样管道** | nightly real-provider 未 armed（仓库 secret 无 LLM_API_KEY，12-09 记录仍未变） | armed 即生效：test_continuation_real_provider.py 新增 armed 用例把线上 `fallback_signal_precision` 样本落盘 planning 产物（PI_UPSTREAM_SENTINEL.md §9 读取说明）；chaos 语料 ×3→×11（precision 1.0, 55/55）；未 armed 时 nightly 诚实 not_run |
 | H28 | **哨兵复跑 + v1.10.0 六步评估** | main（cd45ff1aa）领先 v1.8.0 2004 commits；v1.10.0 已发布；协议四文档逐字节零 diff；v1.8.0→main 隔离构建 PASS + 契约 23 passed | 不升 pin（`867444aa6`）、不动 floor（`v1.5.1`）；评估报告 = PI_UPSTREAM_SENTINEL.md §8 |
 
+## 4.12 宿主分叉族 v2 语义更新（pin 不变 v1.8.0；ADR-0344，2026-12-15）
+
+> 延续 §4.7–§4.11 体例（gitlink `867444aa6` 不动；上游 main 领先 2919
+> commits —— §3 六步评估与哨兵复跑见 PI_UPSTREAM_SENTINEL.md §10，本波
+> 不升 pin），ADR-0344 的宿主语义更新补记。
+
+| # | 项 | 上游事实（v1.8.0 实读） | 宿主裁决 |
+|---|---|---|---|
+| H29 | **逐 turn 检查点保留 + 任意 turn 真实恢复点** | 无上游依赖（续作检查点是宿主投影，§4.8 接缝事实不变） | latest 指针语义不变；逐 turn 别名 `continuation-checkpoint:<turn_id>`（独立 ref，写入点 = turn 结算），保留索引按写入顺序记账、每会话最近 8 个（`delete_ref` 清理最旧）；`load_continuation_checkpoint_at_turn` 先查逐 turn 别名再回落 latest 匹配；分叉 revalidate 改核验分叉点时刻的检查点（`revalidate_continuation` 加性 `checkpoint` 参数）；恢复词表/拒绝词表/响应形状不变 |
+| H30 | **分叉族树读面** | RPC 协议有 `get_tree` 命令面；vendor `--no-session` 部署无可恢复会话态（事实披露不变） | `GET /chat/sessions/{id}/fork-tree`（只读，独立路由文件；require_owned_session + get_current_user）：meta 链上行定族根 + fork index BFS 下行，创建时快照披露 restore/turn/created_at/深度；成员可见性 = 存在且归属调用者；触界 64 truncated=true；前端 fork-tree-panel（零新依赖）+ 节点跳转走宿主 selectSession |
+| H31 | **#2428/#2429 清偿** | 无上游依赖（宿主取消接缝 / harness settle 编排面） | 桥接三类跳过路径返回 `{"skipped": true, "reason_code": ...}`（空字典不再冒充 aborted=True，取消 RPC 确认口径收口）；`_pending_end_turns` 硬顶 256（超限拒绝新挂起 + `pending_end_turns_saturated` 失败收据，已挂起 Future 不驱逐） |
+| H32 | **哨兵复跑（main + v1.10.0）** | main（036562183，v1.10.0-1040，无正式 tag）领先 2919 commits；v1.10.0（23b38e60d）领先 1879 commits；协议四文档逐字节零 diff、modes/rpc 零变更；隔离构建 + pi_doctor + 双契约测试（23 passed）全 PASS | 不升 pin（`867444aa6`）、不动 floor（`v1.5.1`）；评估报告 = PI_UPSTREAM_SENTINEL.md §10；哨兵报告生成器的硬编码版本标签改为 gitlink 实测派生 |
+
 ## 5. 版本历史
 
 | pin | 引入 | 备注 |

@@ -89,6 +89,15 @@ class _FakeSessionStore:
     async def set_alias(self, session_id: str, ref_id: str, alias: str) -> None:
         self._aliases.setdefault(session_id, {})[alias] = ref_id
 
+    async def delete_ref(self, session_id: str, ref_id: str) -> bool:
+        """生产 delete_ref 同款语义（protocol 声明面）：删载荷 + 指向它的全部别名。"""
+        existed = ref_id in self._store.get(session_id, {})
+        self._store.get(session_id, {}).pop(ref_id, None)
+        aliases = self._aliases.get(session_id, {})
+        for alias in [a for a, r in aliases.items() if r == ref_id]:
+            aliases.pop(alias)
+        return existed
+
     async def get(self, session_id: str, ref_id_or_alias: str) -> object:
         ref = await self.resolve_alias(session_id, ref_id_or_alias)
         return self._store.get(session_id, {}).get(ref)
@@ -229,6 +238,104 @@ async def test_fork_inherits_checkpoint_unchanged_resumed(db_factory, fake_store
     assert saved.get("checkpoint_id", "").startswith(f"cc-{fork_sid[:12]}")
     assert saved.get("fork", {}).get("source_session_id") == SRC
     assert saved.get("fork", {}).get("forked_from_turn") == TURN
+
+
+async def _seed_extra_turns(db_factory, turn_ids) -> None:
+    """为历史 turn 分叉用例补 ChatTurnRuntime 行（fork 的 turn 存在性前置）。"""
+    async with db_factory() as db:
+        for tid in turn_ids:
+            db.add(ChatTurnRuntime(
+                session_id=SRC, turn_id=tid,
+                requested_model="glm-5.3", effective_model="glm-5.3",
+                tokens_input=1, tokens_output=1, tokens_cache_read=0,
+                tokens_cache_write=0, tokens_total=2, cost_total=None,
+                cost_source="unknown", status="applied", created_at=_NOW,
+            ))
+        await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_fork_from_retained_history_turn_resumed(db_factory, fake_store,
+                                                       monkeypatch):
+    """ADR-0344 WP2：保留期内的**历史** turn 分叉拿到真实恢复点。
+
+    turn-hist 结算后又结算 turn-latest —— 历史 turn 的检查点不再被
+    latest 覆写抹掉（ADR-0344 WP1 逐 turn 别名），分叉按恢复口径返回
+    ``resumed``（latest fallback 无法解释该结果：latest 属于 turn-latest，
+    只有逐 turn 别名能命中 turn-hist）。"""
+    hist_turn = "turn-fork-hist"
+    latest_turn = "turn-fork-latest"
+    await _seed_source(db_factory)
+    await _seed_extra_turns(db_factory, [hist_turn])
+    from app.services.chat import continuation_checkpoint as cc
+
+    await cc.save_continuation_checkpoint(SRC, _checkpoint_payload(hist_turn))
+    await cc.save_continuation_checkpoint(SRC, _checkpoint_payload(latest_turn))
+
+    async def _same_revision(session_id: str) -> dict:
+        return {"revision": 4, "user_locks": {"locked_layers": []}}
+
+    monkeypatch.setattr(cc, "_mapspec_facts", _same_revision)
+    from app.services.chat.session_fork import fork_session_from_turn
+
+    async with db_factory() as db:
+        result = await fork_session_from_turn(
+            db, source_session_id=SRC, turn_id=hist_turn,
+            user_id=USER, owner_token=None,
+        )
+    cont = result["continuation"]
+    assert result["turn_id"] == hist_turn
+    assert cont["restore"] == "resumed"
+    assert cont["checkpoint_found"] is True
+    assert cont["map_verdict"] == "unchanged"
+    fork_sid = result["session_id"]
+    saved = await cc.load_continuation_checkpoint(fork_sid)
+    assert saved is not None and saved.get("sequence") == 1
+    assert saved.get("fork", {}).get("forked_from_turn") == hist_turn
+    assert saved.get("fork", {}).get("source_session_id") == SRC
+    # 继承自历史 turn 的恢复点（非 latest 覆写面）
+    assert cont["checkpoint_id"].startswith(f"cc-{fork_sid[:12]}")
+
+
+@pytest.mark.asyncio
+async def test_fork_beyond_retention_turn_absent(db_factory, fake_store):
+    """ADR-0344 WP1/WP2：第 9 个逐 turn 检查点写入后最早的 turn 被清理
+    —— 分叉该 turn 如实 ``absent``（checkpoint_absent_for_turn），分叉
+    照常成立，不伪造恢复点；保留索引收敛到上限且 latest 不受影响。"""
+    await _seed_source(db_factory)
+    await _seed_extra_turns(db_factory, ["turn-ret-01"])
+    from app.services.chat import continuation_checkpoint as cc
+    from app.services.chat.continuation_checkpoint import (
+        MAX_RETAINED_TURN_CHECKPOINTS,
+        _load_turn_checkpoint_index,
+        turn_checkpoint_alias,
+    )
+
+    for i in range(1, 10):
+        await cc.save_continuation_checkpoint(
+            SRC, _checkpoint_payload(f"turn-ret-{i:02d}"))
+    # 保留上限收敛：索引只剩最近 8 个，最早的别名与 ref 已清理
+    index = await _load_turn_checkpoint_index(SRC)
+    assert len(index) == MAX_RETAINED_TURN_CHECKPOINTS
+    assert "turn-ret-01" not in index
+    assert await fake_store.resolve_alias(
+        SRC, turn_checkpoint_alias("turn-ret-01")) \
+        == turn_checkpoint_alias("turn-ret-01")
+    latest = await cc.load_continuation_checkpoint(SRC)
+    assert (latest.get("task") or {}).get("turn_id") == "turn-ret-09"
+
+    from app.services.chat.session_fork import fork_session_from_turn
+
+    async with db_factory() as db:
+        result = await fork_session_from_turn(
+            db, source_session_id=SRC, turn_id="turn-ret-01",
+            user_id=USER, owner_token=None,
+        )
+    cont = result["continuation"]
+    assert cont["restore"] == "absent"
+    assert cont["checkpoint_found"] is False
+    assert cont["reason_code"] == "checkpoint_absent_for_turn"
+    assert result["forked"] is True
 
 
 @pytest.mark.asyncio

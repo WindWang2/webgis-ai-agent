@@ -946,3 +946,71 @@ armed（`PI_REAL_PROVIDER_JOURNEY=1` + 真实 `LLM_API_KEY`）nightly 经
 说明；台账空 → `none_observed` 空态，不写假值）。读取方式见
 `PI_UPSTREAM_SENTINEL.md` §9；chaos 兜底口径（`sample_source=chaos`，
 五类 ×≥10）由 pi_doctor 承担，不与线上样本混装。
+
+## 22. 会话分叉族 v2（ADR-0344，pin 不变 v1.8.0）
+
+> §21 之后的宿主语义扩展。pin/gitlink `867444aa6` 不变；本节全部为宿主
+> 编排面（上游无对应协议面），闭合词表、typed 降级、不建第二事实源、
+> 不产假值的纪律与 §19–§21 同。
+
+### 22.1 逐 turn 检查点保留（WP1）
+
+§21.3 的「历史序列被原地覆写不保留」残余清偿：`continuation-checkpoint:latest`
+最新指针语义**不变**（现有恢复路径零影响）；turn 结算写入点
+（`save_continuation_checkpoint`，生产 seam = `refresh_after_settle`）
+把同一载荷另落**独立新 ref** + 逐 turn 别名
+**`continuation-checkpoint:<turn_id>`**。保留索引
+`continuation-checkpoint:index` 按写入顺序记账，每会话保留最近 **8** 个
+（`MAX_RETAINED_TURN_CHECKPOINTS`）；写入第 9 个时从最旧端清理（
+`delete_ref`：删 ref 连带删指向它的全部别名）。别名保留字守卫：turn_id
+为空或命中 `latest` / `index` 不落逐 turn 别名。存储既有事实（LRU 淘汰 /
+Redis TTL / 悬空 alias 自愈）下保留数 < 8 时如实降级（读面 typed
+absent，不冒充）；全链 never-raise（增值投影，绝不阻断结算）。已披露的
+有界降级（review P3-9）：保留索引为读-改-写无锁 —— 并发结算不同 turn
+可丢索引条目（只朝超量保留方向，读路径走别名不受影响）；同 turn 重存
+会遗留孤儿 ref（无别名指向，由既有 LRU/TTL 兜底）；后端缺 `delete_ref`
+（旧替身）时保留数可超 8（方向是超量保留非假缺席）。
+
+### 22.2 任意 turn 分叉的真实恢复点（WP2）
+
+`load_continuation_checkpoint_at_turn`：先查逐 turn 别名 → 命中返回该
+turn 结算时刻的真实恢复点；缺席回落「latest `task.turn_id` 匹配」（功能
+上线前既有会话兼容面）；两路缺席 → `None`。分叉响应恢复结果词表不变
+（`RESTORE_OUTCOMES = resumed / requires_replan / absent / blocked`）：
+保留期内 turn → `resumed`（计划可续作）或 `requires_replan`（漂移）；
+超出保留窗口 / 早于功能上线 → `absent + checkpoint_absent_for_turn`；
+unavailable / unknown_version → `blocked`（两态不变）。
+**revalidate 语义修正**：`revalidate_continuation` 新增可选
+`checkpoint` 参数 —— 分叉核验**分叉点时刻的检查点**（§21.3 核验的是
+source 的 latest；source 在分叉 turn 后继续演进时 latest 与分叉点漂移）。
+分叉响应形状不变（本节为语义修正 + 加性，无 breaking）。
+
+### 22.3 分叉族树读面（WP3）
+
+`GET /api/v1/chat/sessions/{id}/fork-tree`（只读；独立路由文件
+`app/api/routes/session_fork_views.py`，`require_owned_session` +
+`get_current_user` auth-enforcing 守卫）。族判定沿 fork meta 链上行到
+无 meta 的会话（环防护 + 链深上限 32），自族根向下按 fork index BFS；
+响应：`{family_root, members: [{session_id, parent_session_id,
+forked_from_turn, created_at, restore, checkpoint_found, depth}],
+truncated}`。恢复结果为**创建时快照**披露（fork meta 单一事实源，不重算
+revalidate）；成员可见性 = 行存在且归属调用者（缺席/越权如实跳过，
+存在性不泄漏）；成员触界 64 → `truncated=true`（不静默丢）。前端
+`fork-tree-panel.tsx`（零新依赖）：非分叉族（单族根）/拉取失败整卡
+隐藏；节点点击走宿主注入 `onOpenSession`（page `selectSession` 链路）；
+分叉入口补全 —— ContinuationPanel 在宿主未传 `forkTurnId` 时从同一
+runtime 投影的 `turn_id` 派生（服务器事实，面板不发明 turn），分叉成功
+广播 `webgis:fork-tree-changed` 驱动族树即时重拉。
+
+### 22.4 #2428 / #2429 清偿（WP4）
+
+**#2428**：桥接三类跳过路径（错会话 / 控制门超时 / 目标 turn 已交接）
+返回显式 `{"skipped": True, "reason_code": abort_skip_wrong_session |
+abort_skip_gate_timeout | abort_skip_turn_handed_over}`（空字典不再
+冒充 aborted）；取消接缝区分「已发送取消 RPC 并确认」（非 skipped →
+`aborted=True`）与「桥接跳过」（→ `aborted=False` + `skipped=True` +
+`reason_code`），调用方据此重试或上报。**#2429**：
+`_pending_end_turns` 硬顶 `_PENDING_END_TURNS_MAX = 256`（与收据缓存 /
+turn 锁同量级）；超限拒绝新的挂起（取消本次 end_turn 任务 + 失败收据
+`pending_end_turns_saturated`），已挂起的 Future 一律不驱逐
+（`complete_settlement` 仍等待）；同键重试不触发拒绝。

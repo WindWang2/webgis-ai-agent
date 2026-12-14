@@ -866,6 +866,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/chat/sessions/{session_id}/scale-portrayal` | Apply Scale Portrayal Route | object |
 | `GET` | `/api/v1/chat/sessions/{session_id}/paper-scale` | Get Paper Scale Generalization | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/paper-scale` | Apply Paper Scale Generalization Route | object |
+| `GET` | `/api/v1/chat/sessions/{session_id}/fork-tree` | Fork Tree Endpoint | SessionForkTreeResponse |
 | `POST` | `/api/v1/chat/sessions/{session_id}/flow-product/inspect` | Inspect Flow | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/flow-product/preview` | Preview Flow | object |
 | `POST` | `/api/v1/chat/sessions/{session_id}/flow-product/query` | Query Flow | object |
@@ -1959,6 +1960,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：992（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：993（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->
