@@ -578,6 +578,23 @@ export function clearThinkingFlag(
 }
 
 /**
+ * done/task_complete：终态到达而消息没有任何可见文字（模型只调了工具、
+ * 零文本 token）→ 追加系统披露（与 appendTurnNotice 同款「追加不替换」，
+ * 明示是系统说明而非模型输出）。已有文字 / 已有其它终止标记 → 原样不动。
+ */
+export function discloseMissingAnswer(
+  prev: ChatStreamMessage[],
+  args: { messageId: string; stepCount?: number },
+): ChatStreamMessage[] {
+  const marker = t('chat.turnNoAnswer', { steps: String(args.stepCount ?? 0) });
+  return mapMessages(prev, (m) => {
+    if (m.id !== args.messageId) return m;
+    const content = (m.content ?? '').trim();
+    return content ? m : { ...m, content: marker, isThinking: false };
+  });
+}
+
+/**
  * handleSend 收尾兜底（连接正常关闭但终态事件未翻转时）：
  * isThinking 仍在才补「完成。」。
  */

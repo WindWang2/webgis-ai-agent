@@ -23,6 +23,7 @@ import {
   attachPlanProposal,
   capMessages,
   clearThinkingFlag,
+  discloseMissingAnswer,
   finalizeAgentPlan,
   finalizeRunningToolCalls,
   groupedChildCount,
@@ -229,6 +230,29 @@ describe('token snapshot / thinking lifecycle', () => {
     msgs = clearThinkingFlag(msgs, { messageId: 'think-1' });
     expect(msgs[0].content).toBe('done text');
     expect(msgs[0].isThinking).toBe(false);
+  });
+
+  // 视觉闭环 QA Case 1 实测：step-5 一轮 2369 个 token 全是 reasoning、零文本
+  // token —— 用户只看到工具卡片。终态到达而没有任何可见文字时给出系统披露。
+  it('discloseMissingAnswer: terminal state with no visible text → system disclosure', () => {
+    let msgs: ChatStreamMessage[] = [thinking()];
+    msgs = clearThinkingFlag(msgs, { messageId: 'think-1' });
+    msgs = discloseMissingAnswer(msgs, { messageId: 'think-1', stepCount: 39 });
+    expect(msgs[0].isThinking).toBe(false);
+    expect(msgs[0].content).toContain('未给出文字答复');
+    expect(msgs[0].content).toContain('39');
+    // 幂等：done 与 task_complete 双到达不重复追加
+    const again = discloseMissingAnswer(msgs, { messageId: 'think-1', stepCount: 39 });
+    expect(again[0].content).toBe(msgs[0].content);
+  });
+
+  it('discloseMissingAnswer: a real streamed answer is left untouched', () => {
+    const msgs: ChatStreamMessage[] = [{ ...thinking(), content: '已绘制热力图', isThinking: false }];
+    expect(discloseMissingAnswer(msgs, { messageId: 'think-1', stepCount: 3 })[0].content)
+      .toBe('已绘制热力图');
+    // 未知消息 id → 原样
+    const untouched = discloseMissingAnswer(msgs, { messageId: 'missing', stepCount: 3 });
+    expect(untouched[0].content).toBe('已绘制热力图');
   });
 
   it('settleThinkingMessage fills fallback only when still thinking with empty content', () => {

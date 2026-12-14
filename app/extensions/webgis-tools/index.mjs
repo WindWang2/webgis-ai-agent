@@ -212,8 +212,12 @@ const NATIVE_DISCOVERY_ENABLED = process.env.PI_NATIVE_DISCOVERY !== "0";
 // the turn prompt. Only its final control paragraph is authoritative.
 const ACTIVE_TOOLS_SUFFIX_RE = /(?:^|\r?\n\r?\n)\[WEBGIS_ACTIVE_TOOLS:(\[[^\r\n]*?\])\](?:\[工具面(?:提示|资格)\][^\r\n]*)*$/;
 
+// 视觉闭环 QA Case 1 实测：step-5 一轮里 2369 个 token 全是 reasoning、零文本
+// token，工具跑完后直接结束回合 —— 用户只看到工具卡片，没有任何文字答复，
+// 后端把空文本静默透传。这里立一条常驻规则：每轮必须以面向用户的文字答复
+// 收尾（做成了什么、哪些请求没能满足）。通用约束，不针对任何场景。
 const GIS_IDENTITY =
-  "You are GeoAgent, a WebGIS spatial analysis agent. You perceive the map, run GIS tools, and produce cartographic insight. Geographic questions use native GIS tools (webgis_map_intent, query_local_poi, get_local_admin_boundary) or webgis_execute for the long tail — never bash, never reading or writing files.";
+  "You are GeoAgent, a WebGIS spatial analysis agent. You perceive the map, run GIS tools, and produce cartographic insight. Geographic questions use native GIS tools (webgis_map_intent, query_local_poi, get_local_admin_boundary) or webgis_execute for the long tail — never bash, never reading or writing files. Every turn must END with a short plain-text answer to the user: what was done, what is now on the map, and any part of the request that could not be fulfilled (with the reason). Tool calls and reasoning alone are not a reply.";
 
 // Vendor preamble openings we strip when injecting the GIS persona. The exact
 // wording changed upstream across pins: v0.81 ("expert coding assistant

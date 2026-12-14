@@ -60,6 +60,7 @@ import {
   markAgentPlanStepDone,
   markToolCallsStatus,
   appendTurnNotice,
+  discloseMissingAnswer,
   settleThinkingMessage,
   setClarificationStatus,
   setPlanStatus,
@@ -995,6 +996,13 @@ export function useSSEStream(options: UseSSEStreamOptions) {
         finalizeToolCalls('failed', '未收到执行结果');
         if (thinkingId) {
           setMessages((prev) => clearThinkingFlag(prev, { messageId: thinkingId }));
+          // 终态兜底：模型只调工具、零文本 token → 至少给出一条系统说明
+          // （已有文字则原样不动；幂等 —— done 与 task_complete 双到达不重复）。
+          const stepCount = Number((data as { step_count?: unknown } | null)?.step_count ?? 0);
+          setMessages((prev) => discloseMissingAnswer(prev, {
+            messageId: thinkingId,
+            stepCount: Number.isFinite(stepCount) ? stepCount : 0,
+          }));
         }
         // G28（A24）：task_complete.goal_satisfaction → GoalSatisfactionCard。
         // 与 SSE/最终文本消费同一持久化裁决（bounded_payload 投影）；载荷
