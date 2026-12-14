@@ -97,3 +97,42 @@ describe('composeLiveMapSpec 集成：覆盖层位于图层栈末尾', () => {
     expect(overlay.paint?.['fill-opacity']).toBe(0);
   });
 });
+
+describe('composeLiveMapSpec 集成（真实场景）：committed 源 ref-only、数据由挂载行提供', () => {
+  it('覆盖层按合并后的源判数据就绪（不再被 ref-only 误判吞掉）', async () => {
+    const { composeLiveMapSpec } = await import('./live-spec');
+    const committed = {
+      version: '1.0',
+      sources: { S: { type: 'geojson', ref_id: 'ref:geojson-x' } },
+      layers: [specLayer({ id: 'L1' })],
+    } as MapSpec;
+    const hudRow = {
+      id: 'ref:geojson-x',
+      name: 'mount',
+      type: 'vector',
+      visible: true,
+      opacity: 0.4,
+      group: 'analysis',
+      _mapspecLayerId: 'L1',
+      _refId: 'ref:geojson-x',
+      source: {
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature',
+          properties: { label_text: '甲区：90 所' },
+          geometry: { type: 'Polygon', coordinates: [[[104, 30], [104.1, 30], [104.1, 30.1], [104, 30.1], [104, 30]]] },
+        }],
+      },
+    } as never;
+    const result = composeLiveMapSpec(
+      committed,
+      { layers: [hudRow], processLayers: {}, activeFilters: {}, is3D: false },
+      { L1: { visible: false } },
+    );
+    const ids = result.layers.map((l) => l.id);
+    expect(ids).toContain(`L1${LABEL_OVERLAY_SUFFIX}`);
+    const overlay = result.layers[result.layers.length - 1];
+    expect(overlay.layout?.visibility).toBe('visible');
+    expect(overlay.paint?.['fill-opacity']).toBe(0);
+  });
+});
