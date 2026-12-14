@@ -34,6 +34,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.lib.cartography.component_graph import LEGEND_FAMILY_TYPES
+
 #: 契约版本（additive 演进）。
 ACCEPTANCE_SCHEMA_VERSION = "cartography_acceptance.v1"
 
@@ -684,6 +686,14 @@ def _required_component_items(
     缺席）；专题图例门按 closed-loop 权威 —— ``legend_spec`` 是专题分类
     的唯一权威（docs/cartographic-closed-loop.md），visible 的分类层
     在场而无启用 legend 组件时不得 verified 冒充已成图。
+
+    图例通道按**图例族**判定（component_graph.LEGEND_FAMILY_TYPES：
+    legend / categorical_legend / continuous_colorbar）—— 连续色带就是
+    连续分类的图例，只认字面 ``legend`` 会把已成图的连续色带误判为
+    「缺图例」并给 Agent 派一条重复图例的修复候选（视觉闭环 QA Case 1
+    实测：热力图版面已有 colorbar-main，仍报 thematic_legend_missing
+    blocking）。族内语义相容（离散 vs 连续）由 composition_validation
+    的 binding 级冲突裁决，本门只管在场。
     """
     items: List[AcceptanceItem] = []
     layers = _spec_layers(mapspec)
@@ -716,7 +726,7 @@ def _required_component_items(
         isinstance(layer.get("legend_spec"), dict) and _desired_visible(layer)
         for layer in layers
     )
-    if legend_wanted and "legend" not in present:
+    if legend_wanted and not (present & LEGEND_FAMILY_TYPES):
         items.append(AcceptanceItem(
             id="layout:required_component:legend",
             check="layout_required_component_present",

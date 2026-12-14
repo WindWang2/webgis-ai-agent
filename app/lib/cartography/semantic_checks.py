@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 import math
 import os
 import re
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from app.lib.cartography.palettes import (
     min_adjacent_delta_e,
@@ -634,6 +634,109 @@ def _review_profile(
     return "general_analysis"
 
 
+def _heatmap_density_ramp(paint: dict[str, object]) -> Optional[List[Tuple[float, str]]]:
+    """原生热力层的颜色通道：``heatmap-color`` = ``["interpolate", ["linear"],
+    ["heatmap-density"], t0, c0, t1, c1, …]`` → ``[(t, color), …]``。"""
+    expr = (paint or {}).get("heatmap-color")
+    if not (
+        isinstance(expr, (list, tuple))
+        and len(expr) >= 5
+        and expr[0] == "interpolate"
+        and isinstance(expr[2], (list, tuple))
+        and list(expr[2])[:1] == ["heatmap-density"]
+    ):
+        return None
+    rest = list(expr[3:])
+    stops: List[Tuple[float, str]] = []
+    for i in range(0, len(rest) - 1, 2):
+        if _is_num(rest[i]) and isinstance(rest[i + 1], str):
+            stops.append((float(rest[i]), rest[i + 1]))
+    return stops or None
+
+
+def _is_transparent_css_color(color: str) -> bool:
+    """alpha 为 0 的 CSS 颜色（色带首段的透明过渡不属于可见色）。"""
+    c = color.strip().lower()
+    if c == "transparent":
+        return True
+    if len(c) == 9 and c.startswith("#") and c.endswith("00"):
+        return True
+    m = re.match(r"^(rgba?|hsla?)\((.*)\)$", c)
+    if not m:
+        return False
+    parts = [p for p in re.split(r"[\s,/]+", m.group(2).strip()) if p]
+    if len(parts) != 4:
+        return False
+    try:
+        return float(parts[3]) == 0.0
+    except ValueError:
+        return False
+
+
+def _check_native_heatmap_legend(
+    report: "CartographyReport",
+    lid: Optional[str],
+    sid: Optional[str],
+    layer: dict[str, object],
+    legend_spec: Any,
+) -> None:
+    """原生热力层的图例等价（视觉闭环 QA Case 1 实测误报）。
+
+    热力层没有要素级颜色通道：颜色由核密度驱动 —— ``heatmap-color`` 是基于
+    ``heatmap-density`` 的 interpolate，连续 legend_spec 声明的正是这条色带
+    （首段为透明过渡，不属于可见色）。此前按要素级 data-driven paint 找颜色
+    通道恒为 None → 判「continuous legend requires a 'interpolate' data-driven
+    paint」→ 评审 failed_unrepairable，Agent 被带进无谓的修复回路。
+    """
+    if not isinstance(legend_spec, dict):
+        return
+    legend_type = legend_spec.get("type")
+    ramp = _heatmap_density_ramp(layer.get("paint") or {})
+    if legend_type not in ("continuous", "divergent"):
+        report.findings.append(CartographyFinding(
+            check="LEGEND_STYLE_EQUIVALENCE",
+            severity="error",
+            message=(
+                f"Layer '{lid}' is a native heatmap (density ramp): "
+                f"{legend_type!r} legend is not a valid encoding for it"
+            ),
+            layer_id=lid,
+            source_id=sid,
+            evidence={
+                "legend_type": legend_type,
+                "expected_style_method": "interpolate",
+                "actual_style_method": "heatmap-density",
+            },
+        ))
+        return
+    if ramp is None:
+        report.findings.append(CartographyFinding(
+            check="LEGEND_STYLE_EQUIVALENCE",
+            severity="error",
+            message=(
+                f"Layer '{lid}' {legend_type!r} legend requires a density-driven "
+                f"'heatmap-color' ramp, found none"
+            ),
+            layer_id=lid,
+            source_id=sid,
+            evidence={
+                "legend_type": legend_type,
+                "expected_style_method": "interpolate",
+                "actual_style_method": None,
+            },
+        ))
+        return
+    legend_colors = _legend_colors(legend_spec)
+    paint_colors = [c for _t, c in ramp if not _is_transparent_css_color(c)]
+    if legend_colors and paint_colors and legend_colors != paint_colors:
+        report.findings.append(CartographyFinding(
+            check="LEGEND_STYLE_EQUIVALENCE", severity="error",
+            message=(f"Layer '{lid}' legend colors {legend_colors} differ "
+                     f"from heatmap ramp colors {paint_colors}"),
+            layer_id=lid, source_id=sid,
+        ))
+
+
 def _check_thematic_consistency(
     report: "CartographyReport",
     lid: Optional[str],
@@ -654,6 +757,10 @@ def _check_thematic_consistency(
         return  # nothing thematic to check on this layer
     if layer.get("type") == "raster":
         return  # raster colormap lives in RGBA PNG pixels, not vector paint expressions
+    if layer.get("type") == "heatmap":
+        # 原生热力：颜色通道是 heatmap-color（核密度驱动），不走要素级 paint。
+        _check_native_heatmap_legend(report, lid, sid, layer, legend_spec)
+        return
 
     # A legend is a claim about the active data-driven encoding.  Its mere
     # presence cannot certify a constant paint or a different classification
