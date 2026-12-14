@@ -400,8 +400,28 @@ def register_layer_management_tools(registry: ToolRegistry):
         }
 
     @tool(registry, name="switch_base_layer",
-    capabilities=['layer_display_control'],
-           description="切换当前地图的底图图源。支持：'Carto 深色'、'OSM 地图'、'ESRI 影像'、'OpenTopoMap'、'高德影像'。",
+          capabilities=['layer_display_control'],
+           # audit4（视觉闭环 QA Case 1 实测）：Agent 用 tool_search 找底图工具
+           # （"dark basemap …"/"set basemap style …"）零命中 → 把回合耗在工具
+           # 发现上。Pi 的 tool_search 是 BM25，只索引 name/description/参数
+           # schema（tags 不参与），此前描述是纯中文、"basemap" 只在 tags 里。
+           # 可检索词写进描述与参数说明；并入 mapspec 域（底图是版面呈现的
+           # 一部分），list_available_tools({domain}) 也能查到。
+           domains=["mapspec"],
+           description=(
+               "切换底图（switch basemap / base map）：更换当前地图的背景底图样式 "
+               "background map style —— 深色 dark、浅色 light、极简灰白 minimal grey、"
+               "卫星影像 satellite imagery、街道 streets、地形 terrain 等。"
+               "\n何时用：用户要求『换成深色/暗色底图』『换成卫星影像』『换个底图风格/背景』"
+               "『dark / night / light mode map』。"
+               "\n可切换的底图取决于部署与凭据，以工具返回的 available 清单为准"
+               "（如 'ESRI 深灰'、'Carto 深色'、'ESRI 影像'、'OSM 地图'、'高德影像'）；"
+               "名称无法识别或当前地图端不可渲染时如实返回 available，不谎报成功。"
+           ),
+           param_descriptions={
+               "name": "目标底图名称 basemap name，支持中英文关键词（如 'ESRI 深灰'、'Carto 深色'、"
+                       "'ESRI 影像'、dark、satellite、streets）",
+           },
            side_effect="state_mutation",
            network=False,
            deterministic=False,

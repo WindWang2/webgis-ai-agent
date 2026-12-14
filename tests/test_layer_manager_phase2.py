@@ -1,4 +1,6 @@
 """Phase 2: reorder_layer / remove_layer 工具测试"""
+import re
+
 import pytest
 
 from app.tools.registry import ToolRegistry
@@ -487,3 +489,44 @@ def test_dark_basemap_resolution_prefers_carto_when_credentialed():
     for query in ("深色底图", "深色", "dark", "暗色底图"):
         assert resolve_base_layer_name(query, available=keyless) == "ESRI 深灰", query
         assert resolve_base_layer_name(query).startswith("Carto"), query
+
+
+# ── tool_search 可发现性（视觉闭环 QA Case 1 r5 实测）────────────────────
+
+_BASEMAP_QUERIES = [
+    ("dark basemap map style background", ["dark", "basemap", "map", "style", "background"]),
+    ("set basemap style background carto dark mapspec", ["basemap", "style", "background", "carto", "dark"]),
+    ("satellite imagery basemap", ["satellite", "imagery", "basemap"]),
+    ("light minimal grey basemap", ["light", "minimal", "grey", "basemap"]),
+]
+
+
+def _tool_search_text(registry) -> str:
+    """Pi tool_search 的索引域（vendor createToolSearchDocument）：description
+    + 参数 schema 的 description 与属性名。tags **不**在其中。"""
+    function = registry.get_schemas_subset({"switch_base_layer"})[0]["function"]
+    parts = [function.get("description") or ""]
+    for name, prop in ((function.get("parameters") or {}).get("properties") or {}).items():
+        parts.append(name)
+        parts.append(str((prop or {}).get("description") or ""))
+    return " ".join(parts).lower()
+
+
+@pytest.mark.parametrize("query,terms", _BASEMAP_QUERIES)
+def test_switch_base_layer_is_searchable_for_basemap_queries(registry, query, terms):
+    """r5 实测：Agent 用英文查底图工具（"dark basemap map style background"）
+    零命中 —— 回合耗在工具发现上、被 no-progress 守卫终止，深色底图没切。
+    此前描述是纯中文、"basemap" 只在 tags 里，而排序器不读 tags。"""
+    text = _tool_search_text(registry)
+    for term in terms:
+        assert re.search(rf"\b{re.escape(term)}\b", text), f"{term!r} 不在可检索文本里（{query!r}）"
+
+
+def test_switch_base_layer_joins_mapspec_domain(registry):
+    """list_available_tools({domain}) 按域列工具 —— Agent 逐域清单里按
+    basemap/底图 筛选此前全空。并入 mapspec 域（底图是版面呈现的一部分）。"""
+    from app.services.tool_catalog import DOMAIN_KEYWORDS
+
+    desc = registry.descriptor("switch_base_layer")
+    assert "mapspec" in (getattr(desc, "domains", None) or ())
+    assert "mapspec" in DOMAIN_KEYWORDS
