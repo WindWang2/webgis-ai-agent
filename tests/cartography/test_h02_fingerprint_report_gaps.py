@@ -117,14 +117,32 @@ def test_representation_report_absent_when_no_declaration():
     )
 
 
-def test_projection_and_fingerprint_include_label():
-    """缺口 G（QA Case 2）：label 曾被投影丢弃 → 前端 hasLabel 恒 false。"""
-    from app.lib.cartography.quality_loop import cartographic_projection
+def test_step_summary_carries_label_without_touching_fingerprint():
+    """缺口 G（QA Case 2）：label 曾随指纹投影一起被丢 → 摘要到前端恒为「无标注」。
+
+    label 只补在 step 结果摘要上；指纹键集保持不变 —— 指纹是地图状态的身份，
+    变更语料黄金 / 修订门都以它为准。
+    """
+    from app.services.llm_result_formatter import slim_event_result
 
     base = _spec()
     with_label = _spec()
     with_label["layers"][0]["label"] = {"field": "label_text"}
-    projected = cartographic_projection(with_label)
-    assert projected["layers"][0]["label"] == {"field": "label_text"}
-    # label-only 变更必须是指纹可观察的 spec 变更
-    assert cartographic_fingerprint(base) != cartographic_fingerprint(with_label)
+    slim = slim_event_result({"mapspec": with_label})
+    assert slim["mapspec"]["layers"][0]["label"] == {"field": "label_text"}
+    # 无标注的层不被凭空补上 label
+    assert "label" not in slim_event_result({"mapspec": base})["mapspec"]["layers"][0]
+    # 指纹键集不受影响：label-only 变更不改变地图状态身份（既有契约）
+    assert cartographic_fingerprint(base) == cartographic_fingerprint(with_label)
+
+
+def test_step_summary_label_keeps_scalar_members_only():
+    """label 只取标量成员 —— 不把嵌套对象/要素体带上 SSE 摘要通道。"""
+    from app.services.llm_result_formatter import slim_event_result
+
+    spec = _spec()
+    spec["layers"][0]["label"] = {
+        "field": "label_text", "size": 12, "offset": [0, 1], "nested": {"a": 1},
+    }
+    slim = slim_event_result({"mapspec": spec})
+    assert slim["mapspec"]["layers"][0]["label"] == {"field": "label_text", "size": 12}
