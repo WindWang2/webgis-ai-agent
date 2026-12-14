@@ -51,6 +51,11 @@ _LAYER_METADATA_KEYS = (
     "paint",
     "filter",
     "legend_spec",
+    # [NEW_FEATURE]（视觉闭环 QA Case 2 缺口 G）：label 是层的一等契约
+    # （label_template 派生 label_text 的挂载面）。此前投影把 label 丢掉 ——
+    # step_result 的 mapspec 摘要到前端后 hasLabel 恒为 false，标注永远不出。
+    # 同时 label-only 变更（换字段/模板）必须是指纹可观察的 spec 变更。
+    "label",
     # v1.5/v1.6 语义缩放字段：表达窗口计划与结构 zoom 门参与身份推导
     # （RenderWork work_id / C13 截图 revision 门 / superseded 代守卫都从
     # 该指纹派生——representation-only 变异不能是"隐身代"）。

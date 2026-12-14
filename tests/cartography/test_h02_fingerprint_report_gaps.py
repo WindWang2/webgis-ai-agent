@@ -115,3 +115,16 @@ def test_representation_report_absent_when_no_declaration():
     assert result.to_dict().get("representation_report") is None, (
         "无表达声明的 spec 应诚实缺席（None），不造空报告"
     )
+
+
+def test_projection_and_fingerprint_include_label():
+    """缺口 G（QA Case 2）：label 曾被投影丢弃 → 前端 hasLabel 恒 false。"""
+    from app.lib.cartography.quality_loop import cartographic_projection
+
+    base = _spec()
+    with_label = _spec()
+    with_label["layers"][0]["label"] = {"field": "label_text"}
+    projected = cartographic_projection(with_label)
+    assert projected["layers"][0]["label"] == {"field": "label_text"}
+    # label-only 变更必须是指纹可观察的 spec 变更
+    assert cartographic_fingerprint(base) != cartographic_fingerprint(with_label)
