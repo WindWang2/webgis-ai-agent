@@ -262,7 +262,12 @@ export const createUiSlice: StateCreator<HudState, [], [], Partial<HudState>> = 
   cartographyTitle: null,
   setCartographyTitle: (title) => set({ cartographyTitle: title }),
   focusLayerId: null,
-  focusLayer: (layerId) => set({ focusLayerId: layerId }),
+  focusLayerOrigin: null,
+  focusLayer: (layerId, options) => set(
+    layerId
+      ? { focusLayerId: layerId, focusLayerOrigin: options?.source ?? 'user' }
+      : { focusLayerId: null, focusLayerOrigin: null },
+  ),
 
   /* ─── Export Layout ─── */
   exportSettings: {

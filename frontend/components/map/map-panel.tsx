@@ -1,5 +1,6 @@
 "use client"
 import { useT } from '@/lib/i18n/useT';
+import { focusCommitsUserView } from '@/lib/map/focus-origin';
 // G20：像元检视的地图点击广播（局部接线，不改既有交互）
 import { publishMapClick } from '@/lib/raster-authoring/map-click';
 import { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react"
@@ -537,6 +538,7 @@ export function MapPanel({
   const processLayers = useHudStore((s: HudState) => s.processLayers)
   const cartographyTitle = useHudStore((s: HudState) => s.cartographyTitle)
   const focusLayerId = useHudStore((s: HudState) => s.focusLayerId)
+  const focusLayerOrigin = useHudStore((s: HudState) => s.focusLayerOrigin)
   const focusLayerSetter = useHudStore((s: HudState) => s.focusLayer)
 
   const currentMapStyle = useMemo(
@@ -648,15 +650,21 @@ export function MapPanel({
       if (!cancelled && bbox) {
         try {
           navFitBounds(map, bbox, 80)
-          const center = map.getCenter?.()
-          const zoom = map.getZoom?.()
-          if (center && typeof zoom === 'number') {
-            void commitExplicitView({
-              center: [center.lng, center.lat],
-              zoom,
-              bearing: map.getBearing?.(),
-              pitch: map.getPitch?.(),
-            })
+          // 用户点击聚焦 → 视口作为用户意图提交（user-wins）；Agent 图层挂载后的
+          // 自动取景只动相机（服务端 desired view 已由同一批 step 结果携带，
+          // 浏览器侧的 set_view 只会与 layer_upsert 做 CAS 竞争 —— 见
+          // focus-origin）。
+          if (focusCommitsUserView(focusLayerOrigin)) {
+            const center = map.getCenter?.()
+            const zoom = map.getZoom?.()
+            if (center && typeof zoom === 'number') {
+              void commitExplicitView({
+                center: [center.lng, center.lat],
+                zoom,
+                bearing: map.getBearing?.(),
+                pitch: map.getPitch?.(),
+              })
+            }
           }
         } catch (err) {
           devOnly.warn("[map-panel] focusLayer fitBounds failed:", err)
@@ -689,7 +697,7 @@ export function MapPanel({
       // 标记的清理归 focusLayerId→null 路径（effect 顶部）与 800ms 复位
       // 定时器；取消的 continuation 仍会调度复位定时器（#843/#852）。
     }
-  }, [focusLayerId, mapReady, layers, focusLayerSetter, t])
+  }, [focusLayerId, focusLayerOrigin, mapReady, layers, focusLayerSetter, t])
 
   // 3D Terrain Toggle Effect — 走 map-kit/renderer 的 enable3DTerrain helper。
   // ADR-0199：spec 驱动 —— committed spec 声明了 scene.terrain 时用其

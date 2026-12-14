@@ -225,7 +225,7 @@ describe('DEMO re-exports', () => {
 
 describe('cartography slice', () => {
   beforeEach(() => {
-    useHudStore.setState({ cartographyTitle: null, focusLayerId: null });
+    useHudStore.setState({ cartographyTitle: null, focusLayerId: null, focusLayerOrigin: null });
   });
 
   it('setCartographyTitle updates title', () => {
@@ -238,9 +238,20 @@ describe('cartography slice', () => {
     expect(useHudStore.getState().focusLayerId).toBe('layer-1');
   });
 
-  it('focusLayer(null) clears focusLayerId', () => {
+  // 不带来源的调用（图层面板/工具卡片的点击）是用户意图 —— 地图面板据此把
+  // 视口作为 set_view 提交；Agent 图层挂载后的自动取景显式标 source='agent'。
+  it('focusLayer defaults the origin to user and records an explicit agent source', () => {
     useHudStore.getState().focusLayer('layer-1');
+    expect(useHudStore.getState().focusLayerOrigin).toBe('user');
+    useHudStore.getState().focusLayer('ref:geojson-abc', { source: 'agent' });
+    expect(useHudStore.getState().focusLayerId).toBe('ref:geojson-abc');
+    expect(useHudStore.getState().focusLayerOrigin).toBe('agent');
+  });
+
+  it('focusLayer(null) clears focusLayerId and its origin', () => {
+    useHudStore.getState().focusLayer('layer-1', { source: 'agent' });
     useHudStore.getState().focusLayer(null);
     expect(useHudStore.getState().focusLayerId).toBeNull();
+    expect(useHudStore.getState().focusLayerOrigin).toBeNull();
   });
 });

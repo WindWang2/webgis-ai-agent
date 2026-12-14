@@ -862,8 +862,10 @@ export function useSSEStream(options: UseSSEStreamOptions) {
                     useHudStore.getState().updateLayer(fetchRef, { source: geojson as unknown as GeoJSONFeatureCollection });
                     // Store-mounted add_layer never reaches the handler flyTo.
                     // Frame the fetched features so POIs are not a 1px spec
-                    // on the default China view.
-                    useHudStore.getState().focusLayer(fetchRef);
+                    // on the default China view. source='agent'：这是 Agent
+                    // 图层挂载后的自动取景，地图面板只动相机、不以用户通道
+                    // 提交 set_view（服务端 desired view 由 Agent 的 MapSpec 携带）。
+                    useHudStore.getState().focusLayer(fetchRef, { source: 'agent' });
                   }
                 }
               })

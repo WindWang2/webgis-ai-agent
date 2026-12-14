@@ -382,7 +382,12 @@ export interface HudState extends WorkbenchSlice {
   cartographyTitle: string | null;
   setCartographyTitle: (title: string | null) => void;
   focusLayerId: string | null;
-  focusLayer: (layerId: string | null) => void;
+  /**
+   * 聚焦请求的来源：`'user'` = 用户点击（缺省）；`'agent'` = Agent 图层挂载后
+   * 的自动取景。地图面板据此决定取景后是否以用户通道提交 `set_view`。
+   */
+  focusLayerOrigin: 'user' | 'agent' | null;
+  focusLayer: (layerId: string | null, options?: { source?: 'user' | 'agent' }) => void;
 
   /* --- Explorer Tasks --- */
   explorerTasks: ExplorerTask[];
