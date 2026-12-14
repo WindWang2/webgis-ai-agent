@@ -120,6 +120,80 @@ describe("MapSpec Runtime Adapter — hudStateToMapSpec (ADR-0036)", () => {
     });
   });
 
+  // 视觉闭环 QA Case 2 实测：5 级黄→红分层设色在地图上读不出色带 ——
+  // 填充不透明度被普通面的 0.3 衰减冲成 0.12，界线又借用分级同色。
+  describe("thematic polygons (legend_spec classified fill)", () => {
+    const graduated = {
+      type: "graduated" as const,
+      field: "count",
+      breaks: [20, 29.6, 41.6, 49.4, 74.6, 90],
+      palette_colors: ["#ffffb2", "#fed976", "#feb24c", "#fd8d3c", "#bd0026"],
+      palette: "YlOrRd",
+      method: "quantiles",
+      labels: [],
+    };
+    const thematicLayer = (overrides: Partial<Layer> = {}) => baseLayer({
+      style: { color: "#ff0000" },
+      opacity: 0.4,
+      legend_spec: graduated as never,
+      source: fc(polygonFeature()),
+      ...overrides,
+    });
+    const adapt = (layer: Layer) =>
+      hudStateToMapSpec({ layers: [layer], processLayers: {}, activeFilters: {}, is3D: false });
+
+    it("spec-bound: the authored opacity is the final fill alpha (no 0.3 damp)", () => {
+      const spec = adapt(thematicLayer({ _mapspecLayerId: "result-call-1" }));
+      const fill = spec.layers.find((l) => l.type === "fill")!;
+      expect(fill.paint!["fill-opacity"]).toBe(0.4);
+    });
+
+    it("HUD-only thematic layer keeps the legacy overlay damp", () => {
+      const spec = adapt(thematicLayer());
+      const fill = spec.layers.find((l) => l.type === "fill")!;
+      expect(fill.paint!["fill-opacity"]).toBeCloseTo(0.4 * 0.3, 10);
+    });
+
+    it("style.fillOpacity still wins over the layer opacity", () => {
+      const spec = adapt(thematicLayer({
+        _mapspecLayerId: "result-call-1",
+        style: { color: "#ff0000", fillOpacity: 0.85 },
+      }));
+      expect(spec.layers.find((l) => l.type === "fill")!.paint!["fill-opacity"]).toBe(0.85);
+    });
+
+    it("boundary is a neutral contrast colour, not the class colour, and does not fade with the fill", () => {
+      const spec = adapt(thematicLayer({ _mapspecLayerId: "result-call-1" }));
+      const outline = spec.layers.find((l) => l.type === "line")!;
+      expect(outline.paint!["line-color"]).toBe("rgba(38, 50, 66, 0.75)");
+      expect(outline.paint!["line-opacity"]).toBe(1);
+      expect(outline.paint!["line-width"]).toBe(2);
+    });
+
+    it("a dark palette gets a light boundary", () => {
+      const spec = adapt(thematicLayer({
+        _mapspecLayerId: "result-call-1",
+        legend_spec: {
+          ...graduated,
+          palette: "Blues",
+          palette_colors: ["#f7fbff", "#c6dbef", "#6baed6", "#2171b5", "#08306b"],
+        } as never,
+      }));
+      expect(spec.layers.find((l) => l.type === "line")!.paint!["line-color"])
+        .toBe("rgba(255, 255, 255, 0.85)");
+    });
+
+    it("an explicit style.strokeColor wins over the neutral boundary", () => {
+      const spec = adapt(thematicLayer({
+        _mapspecLayerId: "result-call-1",
+        style: { color: "#ff0000", strokeColor: "#00ff00", strokeWidth: 3 },
+      }));
+      const outline = spec.layers.find((l) => l.type === "line")!;
+      expect(outline.paint!["line-color"]).toBe("#00ff00");
+      expect(outline.paint!["line-width"]).toBe(3);
+    });
+  });
+
   describe("polygon features (normal mode)", () => {
     const layer = baseLayer({
       style: { color: "#ff0000", strokeColor: "#00ff00", strokeWidth: 2 },

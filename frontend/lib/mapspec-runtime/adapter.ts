@@ -2,6 +2,7 @@ import type { Layer } from "@/lib/types/layer";
 import type { GeoJSONFeatureCollection, HeatmapRasterSource } from "@/lib/types";
 import type { MapSpec, MapSpecSource, MapSpecLayer } from "@/lib/mapspec-compiler/types";
 import { legendSpecToColorExpression, thematicField } from "@/lib/mapspec-runtime/thematic-paint";
+import { polygonFillOpacity, thematicBoundaryColor } from "@/lib/mapspec-runtime/thematic-fill";
 import { heatmapRadiusExpression, recordSymbolLawEvidence } from "@/lib/map-kit/symbol-law";
 // C11：Renderer ABI 类型边界（唯一 audited cast 集）。
 import { asExpression, type MapLibrePaint } from "@/lib/carto-ir/style-abi";
@@ -557,8 +558,14 @@ export function hudStateToMapSpec(input: HudToSpecInput): MapSpec {
           "fill-color": asHeatValue(fillEnabled
             ? (thematicColor ?? ["coalesce", ["get", "fill_color"], color])
             : "rgba(0,0,0,0)"),
+          // 分级专题面的不透明度是后端授权的最终 alpha，不做普通面的 0.3 衰减
+          //（否则任何分层设色都被冲没，与图例对不上 —— 见 thematic-fill）。
           "fill-opacity": fillEnabled
-            ? asHeatValue(layer.style?.fillOpacity ?? (layer.opacity ?? 1) * 0.3)
+            ? asHeatValue(layer.style?.fillOpacity ?? polygonFillOpacity({
+              thematic: thematicColor !== null,
+              specBound: typeof layer._mapspecLayerId === "string" && layer._mapspecLayerId.length > 0,
+              opacity: layer.opacity,
+            }))
             : 0,
         }, buildLayerFilter("Polygon"));
 
@@ -580,11 +587,28 @@ export function hudStateToMapSpec(input: HudToSpecInput): MapSpec {
         }
 
         // Outline line (map-panel.tsx:318-328)
-        const outlinePaint: MapLibrePaint = {
-          "line-color": asHeatValue(thematicColor ?? ["coalesce", ["get", "stroke_color"], ["get", "fill_color"], strokeColor]),
-          "line-width": layer.style?.strokeWidth ?? 2,
-          "line-opacity": layer.opacity ?? 1,
-        };
+        // 分级专题面的界线是制图常量：取与色带对比的中性色，而不是分级同色
+        //（同级相邻政区否则没有分界）；界线可见性不随填充 alpha 一起变淡。
+        // 显式 style.strokeColor（spec 的 fill-outline-color / 用户选择）恒胜。
+        const explicitStroke = layer.style?.strokeColor;
+        const thematicBoundary = thematicColor !== null && !explicitStroke
+          ? thematicBoundaryColor(layer.legend_spec)
+          : null;
+        const outlinePaint: MapLibrePaint = thematicBoundary
+          ? {
+            "line-color": thematicBoundary,
+            "line-width": layer.style?.strokeWidth ?? 2,
+            "line-opacity": 1,
+          }
+          : {
+            "line-color": asHeatValue(
+              thematicColor !== null && explicitStroke
+                ? explicitStroke
+                : thematicColor ?? ["coalesce", ["get", "stroke_color"], ["get", "fill_color"], strokeColor],
+            ),
+            "line-width": layer.style?.strokeWidth ?? 2,
+            "line-opacity": layer.opacity ?? 1,
+          };
         if (layer.style?.dashArray && layer.style.dashArray !== "solid") {
           // line-dasharray 是裸数值数组（非表达式）—— MapLibrePaintValue 值域。
           outlinePaint["line-dasharray"] = parseDashArray(layer.style.dashArray);
