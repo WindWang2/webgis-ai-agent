@@ -357,27 +357,15 @@ export class MapSpecRuntime {
     try {
       (this.map as any)?.on?.("error", this.terrainErrorHandler);
     } catch { /* 事件面不可用 = 无披露通道（record-only 降级） */ }
-    // 后至 setStyle 抹除看门狗（视觉闭环 QA Case 3 链式回放实测）：业务图层的
-    // apply 若在底图 setStyle 抹除**之前**完成，appliedSpec 与 memoized
-    // nextSpec 是同一对象 → 之后每次 reconcile 都恒等早退，被抹掉的业务图层
-    // 永久丢失（live 偶发、回放必现：appliedSpec 14 层 / 实际样式 0 层）。
-    // styledata 上探测哨兵层「我以为挂着的层还在不在」；不在 = 后至抹除 →
-    // 失效重挂。自身 apply 在飞、样式未就绪、或已有错误时不动（防重入/自旋）。
-    this.styleWipeHandler = () => {
-      if (this.disposed || this.directApplyDepth > 0 || this.currentApplyResolve || this.lastError) return;
-      const spec = this.appliedSpec;
-      if (!spec || !Array.isArray(spec.layers) || spec.layers.length === 0) return;
-      if (!this.styleSpecReady()) return;
-      if (this.anyAppliedLayerPresent(spec)) return;
-      this.invalidateStyle();
-      this.reconcile(spec);
-    };
-    try {
-      (this.map as any)?.on?.("styledata", this.styleWipeHandler);
-    } catch { /* 事件面不可用时无看门狗（与既有 styledata 面同纪律） */ }
   }
 
-  /** appliedSpec 里至少一个层（或其子层）仍存在于当前样式 —— O(1) 早退。 */
+  /**
+   * 后至抹除探测（视觉闭环 QA Case 3 链式回放实测）：业务图层的 apply 若先于
+   * 底图 setStyle 抹除完成，appliedSpec 与 memoized nextSpec 同对象，恒等早退
+   * 会让被抹掉的图层永久丢失（appliedSpec 14 层 / 实际样式 0 层）。
+   * 在**调用方发起 reconcile 时**探测哨兵层（而非监听 styledata —— 监听会
+   * 在 addLayer 同步派事件时重入递归，r3 实测 Target crashed）。
+   */
   private anyAppliedLayerPresent(spec: MapSpec): boolean {
     if (typeof this.map?.getLayer !== "function") return true; // 无查询面不猜抹除
     for (const layer of spec.layers) {
@@ -488,7 +476,12 @@ export class MapSpecRuntime {
    */
   reconcile(nextSpec: MapSpec, retryAttempt = 0): void {
     if (this.disposed || !this.map) return;
-    if (this.appliedSpec === nextSpec) return;
+    if (this.appliedSpec === nextSpec) {
+      if (this.anyAppliedLayerPresent(nextSpec)) return;
+      // 同一 spec 对象但样式里一个业务层都不在了 = 后至 setStyle 抹除。
+      // 失效基准后按全新 diff 重挂（而非恒等早退）。
+      this.invalidateStyle();
+    }
     const gated = this.gateSpecVersion(nextSpec);
     if (gated === null) return; // 版本协商失败：保 last-good，等新 spec
 
@@ -536,8 +529,12 @@ export class MapSpecRuntime {
     if (this.disposed || !this.map) return Promise.resolve();
     // #1078(G-5): 等价门 —— composeLiveMapSpec 对输入未变的重复 compose
     // 返回同一对象（调用方 memo），对象身份即可判等（与同步路径同款），
-    // 主线程不付内容哈希。
-    if (this.appliedSpec === nextSpec) return Promise.resolve();
+    // 主线程不付内容哈希。但「同对象 + 样式里业务层全没」是后至抹除，
+    // 必须失效基准重挂，不能按等价门早退（与同步 reconcile 同语义）。
+    if (this.appliedSpec === nextSpec) {
+      if (this.anyAppliedLayerPresent(nextSpec)) return Promise.resolve();
+      this.invalidateStyle();
+    }
     // C11：渲染 ABI 版本协商门与同步 reconcile 同款（fail-safe，
     // 保 last-good；证据环 + lastError 落定后直接返回）。
     if (this.gateSpecVersion(nextSpec) === null) return Promise.resolve();
@@ -655,18 +652,6 @@ export class MapSpecRuntime {
   }
 
   private applyPatchDirect(patch: SpecPatch, nextSpec: MapSpec): void {
-    // 看门狗重入护栏：MapLibre 的 addLayer/addSource 同步派 styledata，同步
-    // apply 期间哨兵层尚未全部就位 —— 没有深度计数，styledata 看门狗会在
-    // 自己的重挂里递归失效重挂直至栈溢出（QA Case 3 r3 实测 Target crashed）。
-    this.directApplyDepth += 1;
-    try {
-      this.applyPatchDirectInner(patch, nextSpec);
-    } finally {
-      this.directApplyDepth -= 1;
-    }
-  }
-
-  private applyPatchDirectInner(patch: SpecPatch, nextSpec: MapSpec): void {
     this.refreshRepresentationClusterMap(nextSpec);
     // #459（#1220 C-9）：与 applyPatchDebounced 同款 ref-only 源跳过 ——
     // 同步 reconcile（style 恢复窗口）此前对 {ref_id} 占位源直接
@@ -1159,11 +1144,6 @@ export class MapSpecRuntime {
     return this.currentApplyResolve !== null;
   }
 
-  /** setStyle 后至抹除看门狗（styledata 常驻监听）。 */
-  private styleWipeHandler: (() => void) | null = null;
-  /** 同步 apply 深度（看门狗重入护栏，见 applyPatchDirect）。 */
-  private directApplyDepth = 0;
-
   dispose(): void {
     // G40：释放本实例的资产图像引用（末位引用才 removeImage，S16）。
     if (this.map) { try { releaseMap(this.map); } catch { /* map 可能已销毁 */ } }
@@ -1174,12 +1154,6 @@ export class MapSpecRuntime {
       this.pendingTimer = null;
     }
     this.clearStyleRecovery();
-    if (this.styleWipeHandler) {
-      try {
-        (this.map as any)?.off?.("styledata", this.styleWipeHandler);
-      } catch { /* map 已半销毁时忽略 */ }
-      this.styleWipeHandler = null;
-    }
     // #1309：对称解绑 zoomend，避免同 map 重建 runtime 时滞留已 dispose 实例
     if (this.zoomEndHandler) {
       try {

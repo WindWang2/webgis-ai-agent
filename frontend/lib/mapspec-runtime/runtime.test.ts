@@ -873,8 +873,8 @@ describe("MapSpecRuntime — pending ref-only sources", () => {
   });
 });
 
-describe("MapSpecRuntime 后至 setStyle 抹除看门狗（视觉闭环 QA Case 3）", () => {
-  it("apply 先于抹除完成时，styledata 触发失效重挂（不再恒等早退）", () => {
+describe("MapSpecRuntime 后至 setStyle 抹除（视觉闭环 QA Case 3，reconcile 哨兵）", () => {
+  it("同一 spec 对象但样式被抹除 → 失效基准重挂，不再恒等早退", () => {
     const map = makeMockMap();
     const rt = new MapSpecRuntime(map);
     const spec = pointSpec();
@@ -884,52 +884,31 @@ describe("MapSpecRuntime 后至 setStyle 抹除看门狗（视觉闭环 QA Case 
     const style = map.getStyle();
     style.layers.splice(0, style.layers.length);
     expect(map.getLayer("L1__point")).toBeUndefined();
-    map._emit("styledata");
+    rt.reconcile(spec);
     expect(map.getLayer("L1__point")).toBeTruthy();
     rt.dispose();
   });
 
-  it("图层健在时 styledata 不触发重复挂载", () => {
+  it("样式健在时同对象 reconcile 仍是零操作", () => {
     const map = makeMockMap();
     const rt = new MapSpecRuntime(map);
     rt.reconcile(pointSpec());
     map._calls.addLayer.length = 0;
-    map._emit("styledata");
+    rt.reconcile(pointSpec());
     expect(map._calls.addLayer).toEqual([]);
     rt.dispose();
   });
 
-  it("dispose 后看门狗解绑且不再重挂", () => {
+  it("reconcileAsync 同对象被抹除 → 同样重挂", async () => {
     const map = makeMockMap();
-    const rt = new MapSpecRuntime(map);
-    rt.reconcile(pointSpec());
-    rt.dispose();
-    const style = map.getStyle();
-    style.layers.splice(0, style.layers.length);
-    expect(() => map._emit("styledata")).not.toThrow();
-    expect(map.getLayer("L1__point")).toBeUndefined();
-  });
-});
-
-describe("MapSpecRuntime 看门狗重入护栏（r3 Target crashed 复盘）", () => {
-  it("addLayer 同步派 styledata 时，重挂不递归、不栈溢出", () => {
-    const map = makeMockMap();
-    // 真实 MapLibre：addLayer 同步派 styledata —— 桩也这么做，放大重入面
-    const originalAdd = map.addLayer;
-    map.addLayer = (def: any) => {
-      originalAdd(def);
-      map._emit("styledata");
-    };
     const rt = new MapSpecRuntime(map);
     const spec = pointSpec();
-    expect(() => rt.reconcile(spec)).not.toThrow();
-    expect(map._calls.addLayer.length).toBe(1);
-    // 后至抹除 → 看门狗重挂一次（每次 addLayer 都同步派 styledata 也不递归）
+    await rt.reconcileAsync(spec);
+    expect(map.getLayer("L1__point")).toBeTruthy();
     const style = map.getStyle();
     style.layers.splice(0, style.layers.length);
-    expect(() => map._emit("styledata")).not.toThrow();
+    await rt.reconcileAsync(spec);
     expect(map.getLayer("L1__point")).toBeTruthy();
-    expect(map._calls.addLayer.length).toBe(2);
     rt.dispose();
   });
 });
