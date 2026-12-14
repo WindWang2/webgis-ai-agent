@@ -126,6 +126,59 @@ class TestValidDem:
         assert native_zoom_for_gsd(1.0, (100.0, 0.0, 100.1, 0.1)) == 17  # 1m ≈ z17
 
 
+class TestWebMercatorGsd:
+    """#2432：EPSG:3857 的线性单位是投影米，只在赤道附近近似地面距离。
+
+    摄入收据 ground_sample_distance_m 必须按中心纬度 cos 校正（与地形
+    工具 _metric_cell_sizes 同口径），其他投影坐标系保持线性单位。"""
+
+    @staticmethod
+    def _write_projected_dem(path, crs, window_4326, cell_target=10.0):
+        from rasterio.warp import transform_bounds
+
+        bbox = transform_bounds("EPSG:4326", crs, *window_4326, densify_pts=21)
+        width = max(2, int(round((bbox[2] - bbox[0]) / cell_target)))
+        height = max(2, int(round((bbox[3] - bbox[1]) / cell_target)))
+        shape = (height, width)
+        transform = from_bounds(*bbox, width=width, height=height)
+        elevation = np.linspace(500.0, 1500.0, shape[0] * shape[1]).reshape(shape)
+        profile = {
+            "driver": "GTiff", "width": width, "height": height, "count": 1,
+            "dtype": "float32", "crs": crs, "transform": transform, "nodata": None,
+        }
+        with rasterio.open(path, "w", **profile) as dst:
+            dst.write(np.asarray(elevation, dtype="float32"), 1)
+        return path
+
+    def test_3857_gsd_is_ground_meters_at_mid_latitude(self, tmp_path):
+        """45°N、10 投影米像元：ground_sample_distance_m ≈ 10·cos(45°)≈7.07，
+        不是投影米 10.0。"""
+        from math import cos, radians
+
+        p = self._write_projected_dem(
+            tmp_path / "dem_3857.tif", "EPSG:3857",
+            (10.0, 44.9, 10.05, 45.0), cell_target=10.0,
+        )
+        receipt, _ = validate_dem(p, declared_vertical_datum="EGM96", declared_vertical_unit="m")
+        assert receipt.ground_sample_distance_m is not None
+        assert receipt.ground_sample_distance_m == pytest.approx(
+            10.0 * cos(radians(45.0)), rel=0.02
+        ), (
+            f"#2432: 3857 projection metres must not masquerade as ground metres; "
+            f"got {receipt.ground_sample_distance_m}"
+        )
+
+    def test_non_mercator_projected_crs_keeps_linear_units(self, tmp_path):
+        """对照：UTM（非 Mercator）保持线性单位 —— 校正只作用于 Web Mercator。"""
+        p = self._write_projected_dem(
+            tmp_path / "dem_utm.tif", "EPSG:32648",
+            (103.9, 30.5, 104.0, 30.6), cell_target=10.0,
+        )
+        receipt, _ = validate_dem(p, declared_vertical_datum="EGM96", declared_vertical_unit="m")
+        assert receipt.ground_sample_distance_m is not None
+        assert receipt.ground_sample_distance_m == pytest.approx(10.0, rel=0.02)
+
+
 class TestVerticalGovernance:
     def test_unknown_datum_is_display_only_with_reason(self, tmp_path):
         p = _write_dem(tmp_path / "dem.tif")

@@ -560,3 +560,56 @@ def test_in_place_overwrite_serves_new_tiles(tmp_path):
     mask = first_px[:, :, 3] > 0
     assert mask.any()
     assert not np.array_equal(first_px[mask], second_px[mask])
+
+
+def test_in_place_overwrite_serves_new_terrarium_tiles(tmp_path):
+    """#2431：terrarium 缓存键含文件指纹 —— DEM 被原地覆盖后必须返回新
+    编码（与彩色路径 test_in_place_overwrite_serves_new_tiles 对等）。"""
+    from app.services import raster_tile_service as svc
+    from app.services.raster_tile_service import render_terrarium_tile
+
+    path = str(tmp_path / "dem.tif")
+    width = height = 100
+    transform = from_bounds(116.0, 39.0, 117.0, 40.0, width, height)
+    # 9/210/97 覆盖 (116–117E, 39–40N) 一带的可见瓦片。
+    z, x, y = 8, 210, 97
+
+    def _write(elevation: float) -> None:
+        data = np.full((1, height, width), elevation, dtype=np.float32)
+        with rasterio.open(
+            path,
+            "w",
+            driver="GTiff",
+            height=height,
+            width=width,
+            count=1,
+            dtype="float32",
+            crs="EPSG:4326",
+            transform=transform,
+            nodata=-9999.0,
+        ) as dst:
+            dst.write(data)
+        # 粗时间戳文件系统上也保证 mtime 前移（指纹两条轴之一）。
+        st = os.stat(path)
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+
+    with svc._RASTER_CACHE_LOCK:
+        svc._RASTER_TILE_CACHE.clear()
+        svc._raster_tile_total_bytes = 0
+
+    _write(100.0)
+    first = render_terrarium_tile(path, z=z, x=x, y=y, tile_size=256)
+
+    _write(2000.0)
+    second = render_terrarium_tile(path, z=z, x=x, y=y, tile_size=256)
+
+    assert first.startswith(b"\x89PNG") and second.startswith(b"\x89PNG")
+    assert first != second, (
+        "in-place DEM overwrite must not serve the stale terrarium tile"
+    )
+    first_px = np.asarray(open_image_bytes(first))
+    second_px = np.asarray(open_image_bytes(second))
+    mask = first_px[:, :, 3] > 0
+    assert mask.any()
+    # 高程差 1900 m → terrarium R/G 通道必然位移（8 m/单位 → 237 个色阶）。
+    assert not np.array_equal(first_px[mask, :3], second_px[mask, :3])

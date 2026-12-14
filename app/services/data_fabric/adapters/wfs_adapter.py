@@ -599,7 +599,11 @@ class WFSAdapter(GeospatialDataSourceAdapter):
         # the page-full check so local remainder cannot hide has_more.
         truncated = remote_window >= limit
         if total_matched is not None:
-            truncated = truncated or total_matched > offset + returned
+            # #2425：与远端 numberMatched 比较必须用**本地过滤前**定格的
+            # 远端窗口（remote_window），不是过滤后的 returned —— 末页被
+            # 本地余项/temporal 过滤丢行时，returned 短于窗口会让 has_more
+            # 误报真、客户端多翻一个空页（与 STAC 适配器同一口径）。
+            truncated = truncated or total_matched > offset + remote_window
         truncated = truncated or bool(next_link)
 
         # m1（审计 round1）：拆分活跃（存在本地余项）时 numberMatched 只是

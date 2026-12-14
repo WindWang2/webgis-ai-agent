@@ -182,8 +182,27 @@ def _north_up(transform: Any) -> bool:
     )
 
 
+def _is_web_mercator_crs(crs: Any) -> bool:
+    """EPSG:3857/900913 或非横轴 Mercator（投影米 ≠ 地面米）。
+
+    与地形工具侧 ``_terrain_support._is_web_mercator`` 同口径（入参是
+    rasterio/pyproj CRS 对象而非字符串）。"""
+    if crs is None:
+        return False
+    try:
+        epsg = crs.to_epsg()
+        if epsg in (3857, 900913):
+            return True
+        name = (getattr(crs, "name", "") or "").lower()
+        return "mercator" in name and "transverse" not in name
+    except Exception:  # noqa: BLE001 — 不可解析则不校正（保持线性单位）
+        return False
+
+
 def _gsd_meters(src: rasterio.DatasetReader, bbox_4326: tuple[float, float, float, float]) -> Optional[float]:
-    """源网格 GSD（米）。地理 CRS 按中心纬度近似（111320 m/deg，cos 修正）。"""
+    """源网格 GSD（米）。地理 CRS 按中心纬度近似（111320 m/deg，cos 修正）；
+    Web Mercator 的线性单位是投影米，同样按中心纬度 cos 校正（#2432，
+    与地形工具 ``_metric_cell_sizes`` 同口径）—— 否则中高纬坡度/晕渲偏平。"""
     try:
         xres_crs_units = abs(float(src.transform.a))
         if src.crs is not None and src.crs.is_geographic:
@@ -194,7 +213,17 @@ def _gsd_meters(src: rasterio.DatasetReader, bbox_4326: tuple[float, float, floa
             _, factor = src.crs.linear_units_factor  # type: ignore[union-attr]
         except Exception:  # noqa: BLE001 — 无单位信息按米（投影 CRS 惯例）
             factor = 1.0
-        return xres_crs_units * float(factor)
+        gsd = xres_crs_units * float(factor)
+        if _is_web_mercator_crs(src.crs):
+            center_lat = math.radians((bbox_4326[1] + bbox_4326[3]) / 2.0)
+            scale = math.cos(center_lat)
+            if math.isfinite(scale) and scale > 1e-6:
+                return gsd * scale
+            # 评审 F-3 口径：本函数是纯换算（无披露通道），中点纬度退化
+            # （|lat|<0.005°，cos≤1e-6）时保持投影米原样返回——中点在赤道
+            # 附近时 cos≈1 恰为真值；跨大纬度包络的中点近似误差由调用侧
+            # （_metric_cell_sizes 同口径）承担，不在此冒充已校正。
+        return gsd
     except Exception:  # noqa: BLE001
         return None
 
