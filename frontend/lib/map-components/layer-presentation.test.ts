@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLayerEffectivelyVisible } from './layer-presentation';
+import { collectVisibleMountSpecIds, isLayerEffectivelyVisible } from './layer-presentation';
 import type { MapSpecLayer } from '@/lib/mapspec-compiler/types';
 
 function layer(id: string, visibility?: string): MapSpecLayer {
@@ -44,5 +44,22 @@ describe('isLayerEffectivelyVisible（视觉闭环 QA Case 3：图例跟随真�
 
   it('图层缺席 → false', () => {
     expect(isLayerEffectivelyVisible(undefined)).toBe(false);
+  });
+
+  it('有可见挂载行的 spec 层：镜像 pending 隐藏不算图层隐藏（双表示）', () => {
+    const mounts = new Set(['a']);
+    expect(isLayerEffectivelyVisible(layer('a'), { a: { visible: false } }, [], mounts)).toBe(true);
+    // 挂载行也被隐藏时（集合不含它）才回落 pending → 不可见
+    expect(isLayerEffectivelyVisible(layer('a'), { a: { visible: false } }, [], new Set())).toBe(false);
+  });
+
+  it('collectVisibleMountSpecIds：只收可见且绑定 spec 的行', () => {
+    const ids = collectVisibleMountSpecIds([
+      { id: 'ref:1', visible: true, _mapspecLayerId: 'spec-a' },
+      { id: 'ref:2', visible: false, _mapspecLayerId: 'spec-b' },
+      { id: 'spec-c', visible: true },
+      { id: 'ref:3', _mapspecLayerId: 'spec-d' },
+    ]);
+    expect([...ids].sort()).toEqual(['spec-a', 'spec-d']);
   });
 });

@@ -21,6 +21,8 @@ export interface RendererContext {
   pendingPresentation?: PendingPresentation;
   /** 在途移除的图层 id（同 pendingPresentation 通道）。 */
   pendingRemoved?: string[];
+  /** 有可见 ref 挂载行的 spec 层 id（双表示：镜像停靠 ≠ 图层被隐藏）。 */
+  visibleMountSpecIds?: ReadonlySet<string>;
 }
 
 export type ComponentRenderer = (component: MapSpecComponent, ctx: RendererContext) => React.ReactNode;

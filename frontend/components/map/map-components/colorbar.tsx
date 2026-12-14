@@ -27,7 +27,7 @@ function legendForComponent(component: MapSpecComponent, ctx: RendererContext): 
     // 不得回退到按类型搜索别层图例（会以另一图层的 min/max/unit 冒充本层）。
     const layer = spec?.layers.find((l) => l.id === layerId) as unknown as { legend_spec?: LegendSpec } | undefined;
     // 绑定层被收起时色条自弃（与图例卡同一可见性语义，不做幽灵色条）。
-    if (layer && !isLayerEffectivelyVisible(layer as never, ctx.pendingPresentation, ctx.pendingRemoved)) {
+    if (layer && !isLayerEffectivelyVisible(layer as never, ctx.pendingPresentation, ctx.pendingRemoved, ctx.visibleMountSpecIds)) {
       return undefined;
     }
     return layer?.legend_spec;
@@ -35,7 +35,7 @@ function legendForComponent(component: MapSpecComponent, ctx: RendererContext): 
   const wanted = LEGEND_TYPE_BY_COMPONENT[component.type] ?? [];
   const layers = spec?.layers ?? [];
   const withLegend = layers.find((l) => {
-    if (!isLayerEffectivelyVisible(l as never, ctx.pendingPresentation, ctx.pendingRemoved)) return false;
+    if (!isLayerEffectivelyVisible(l as never, ctx.pendingPresentation, ctx.pendingRemoved, ctx.visibleMountSpecIds)) return false;
     const ls = (l as unknown as { legend_spec?: { type?: string } }).legend_spec;
     return ls != null && (wanted.length === 0 || wanted.includes(String(ls.type ?? '')));
   }) as unknown as { legend_spec?: LegendSpec } | undefined;

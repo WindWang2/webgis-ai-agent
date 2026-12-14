@@ -41,7 +41,7 @@ function v2NodataSwapped(legend: LegendSpec, entries: { color: string; label: st
 function legendForComponent(component: MapSpecComponent, ctx: RendererContext): LegendSpec | undefined {
   const spec = ctx.spec;
   const visible = (l: unknown) => isLayerEffectivelyVisible(
-    l as never, ctx.pendingPresentation, ctx.pendingRemoved,
+    l as never, ctx.pendingPresentation, ctx.pendingRemoved, ctx.visibleMountSpecIds,
   );
   const layerId = (component as unknown as { options?: Record<string, unknown> }).options?.['layerId'];
   if (typeof layerId === 'string' && layerId && spec) {
@@ -343,7 +343,7 @@ function renderComposite(component: MapSpecComponent, ctx: RendererContext, vari
   const allGroups = (ctx.spec?.layers ?? [])
     .map((l) => l as unknown as { id: string; legend_spec?: LegendSpec & { title?: string } })
     .filter((l) => l.legend_spec != null
-      && isLayerEffectivelyVisible(l as never, ctx.pendingPresentation, ctx.pendingRemoved));
+      && isLayerEffectivelyVisible(l as never, ctx.pendingPresentation, ctx.pendingRemoved, ctx.visibleMountSpecIds));
   const groups = allGroups.slice(0, 3);
   return (
     <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)} className={`map-chrome absolute z-30 rounded-chrome px-2 py-1.5 ${positionClass(component)}`} aria-label={tNow('map.legends.compositeAria')}>

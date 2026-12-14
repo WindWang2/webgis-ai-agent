@@ -7,6 +7,7 @@ import { buildBottomSlotIndexes, buildBottomSlotOffsets, stackedBottomStyle } fr
 import { buildTopSlotIndexes, buildTopSlotOffsets } from './map-components/helpers';
 export { computeScale } from './map-decorations';
 import { resolveMapComponents } from '@/lib/map-components/resolve-components';
+import { collectVisibleMountSpecIds } from '@/lib/map-components/layer-presentation';
 import { composeMapLayout } from '@/lib/layout/compose';
 import { useHudStore } from '@/lib/store/useHudStore';
 import {
@@ -39,6 +40,10 @@ export const MapSpecChrome = React.memo(function MapSpecChrome({ components, zoo
   // chrome 面跳过（同一实例不双渲染）。dock 归属是工作区状态 —— 语义
   // 组件真相（placement/enabled）不受影响。
   const dockPlacements = useHudStore((s) => s.dockPlacements);
+  // 双表示：可见 ref 挂载行替被停靠的镜像层渲染几何时，该层在地图上就是
+  // 可见的 —— 图例/色条以这个集合为准，不随镜像行的 pending 隐藏而消失。
+  const hudLayers = useHudStore((s) => s.layers);
+  const visibleMountSpecIds = collectVisibleMountSpecIds(hudLayers);
   // 面板高度变化（折叠 / 内容增减 / 折行）→ 重算同槽堆叠偏移。
   useSyncExternalStore(subscribeChromeHeights, getChromeHeightsGeneration);
   // 在途呈现（轮次聚焦收起 / 可见性开关 / 移除）变化 → 数据承载件（图例/
@@ -80,6 +85,7 @@ export const MapSpecChrome = React.memo(function MapSpecChrome({ components, zoo
     bottomSlotOffsets,
     pendingPresentation: getPendingPresentation(),
     pendingRemoved: getPendingRemoved(),
+    visibleMountSpecIds,
   };
 
   return (

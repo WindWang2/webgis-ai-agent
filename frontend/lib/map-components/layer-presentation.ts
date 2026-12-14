@@ -18,14 +18,34 @@ export function isLayerEffectivelyVisible(
   layer: MapSpecLayer | undefined,
   pending: PendingPresentation = {},
   removed: string[] = [],
+  visibleMountSpecIds?: ReadonlySet<string>,
 ): boolean {
   if (!layer) return false;
-  const aliases = layerAliases(String(layer.id || ''));
+  const id = String(layer.id || '');
+  const aliases = layerAliases(id);
   if (removed.length > 0 && aliases.some((alias) => removed.includes(alias))) return false;
+  // 双表示：spec 镜像行被停靠（pending visible:false）但存在**可见的 ref
+  // 挂载行**替它渲染几何时，这个逻辑图层就是在地图上可见的 —— 停靠只表示
+  // 「由挂载行渲染」，不表示「用户/轮次把它隐藏了」。图例必须跟着亮。
+  if (visibleMountSpecIds?.has(id)) return true;
   for (const alias of aliases) {
     const patch = pending[alias];
     if (patch?.visible !== undefined) return patch.visible;
   }
   const visibility = (layer.layout as { visibility?: string } | undefined)?.visibility;
   return visibility !== 'none';
+}
+
+/** 有可见 HUD 挂载行的 spec 层 id 集合（行 visible!==false 且绑定了 _mapspecLayerId）。 */
+export function collectVisibleMountSpecIds(
+  layers: ReadonlyArray<{ id: string; visible?: boolean; _mapspecLayerId?: string }> | undefined,
+): Set<string> {
+  const out = new Set<string>();
+  for (const layer of layers ?? []) {
+    if (layer.visible === false) continue;
+    if (typeof layer._mapspecLayerId === 'string' && layer._mapspecLayerId) {
+      out.add(layer._mapspecLayerId);
+    }
+  }
+  return out;
 }

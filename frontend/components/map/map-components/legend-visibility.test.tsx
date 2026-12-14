@@ -74,4 +74,13 @@ describe('图例有效可见性（pending presentation 同源）', () => {
     </>);
     expect(container.querySelector('[data-testid="spec-chrome-legend"]')).toBeNull();
   });
+
+  it('镜像行 pending 隐藏但有可见挂载行（双表示）→ 图例保持可见', () => {
+    const ctx = {
+      ...ctxFor(makeSpec(), { districts: { visible: false } }),
+      visibleMountSpecIds: new Set(['districts']),
+    };
+    render(<>{renderComponent(legendComponent(), ctx)}</>);
+    expect(screen.getByTestId('spec-chrome-legend')).toBeTruthy();
+  });
 });
