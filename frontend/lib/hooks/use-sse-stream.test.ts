@@ -843,9 +843,41 @@ describe('useSSEStream — isThinking flips on done/task_complete, not on stream
     });
     expect(thinkingMsg().isThinking).toBe(false);
   });
+
+  // 视觉闭环 QA Case 1 r4/r5 实测：step_error 通告先写进消息，回合随后终止、
+  // 模型零文字 —— 通告不是答复，终态必须补系统披露（真实页面回放验证同一链路）。
+  it('discloses a missing answer when only a step-error notice sits in the message', () => {
+    const { result } = renderStream();
+    act(() => {
+      void result.current.handleSend('画热力图');
+    });
+    const thinkingMsg = () => result.current.messages[result.current.messages.length - 1];
+    act(() => {
+      bridgeMock.onEventCallback?.({
+        event: 'step_error',
+        data: {
+          session_id: 'sid-fe4',
+          tool: 'codemode',
+          step_id: 'call-1',
+          error: 'Script failed\nWall time 0.2 seconds\nOutput:',
+        },
+      });
+    });
+    expect(thinkingMsg().content).toContain('Script failed');
+    expect(thinkingMsg().content).not.toContain('未给出文字答复');
+
+    act(() => {
+      bridgeMock.onEventCallback?.({
+        event: 'task_complete',
+        data: { session_id: 'sid-fe4', task_id: 't-1', step_count: 25 },
+      });
+    });
+    expect(thinkingMsg().isThinking).toBe(false);
+    expect(thinkingMsg().content).toContain('Script failed');
+    expect(thinkingMsg().content).toContain('未给出文字答复');
+    expect(thinkingMsg().content).toContain('25');
+  });
 });
-
-
 
 describe('useSSEStream — turn-scoped tool-arg evidence (#466)', () => {
   beforeEach(() => {

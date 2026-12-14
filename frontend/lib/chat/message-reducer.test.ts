@@ -255,6 +255,38 @@ describe('token snapshot / thinking lifecycle', () => {
     expect(untouched[0].content).toBe('已绘制热力图');
   });
 
+  // 视觉闭环 QA Case 1 r4/r5 实测：step_error 通告先写进 content（「⚠️ Script
+  // failed…」），回合随后被 no-progress 守卫终止 —— 通告不是答复，用户只看到
+  // 一行报错、状态却显示「完成」。此前「content 非空」把披露挡掉。
+  it('discloseMissingAnswer: a step-error notice is not an answer → disclosure still appended', () => {
+    let msgs: ChatStreamMessage[] = [thinking()];
+    const detail = 'Script failed\nWall time 0.2 seconds\nOutput:';
+    msgs = appendTurnNotice(msgs, { messageId: 'think-1', kind: 'error', detail });
+    msgs = discloseMissingAnswer(msgs, { messageId: 'think-1', stepCount: 25 });
+    // 追加不替换：通告（含 detail 自带的换行）原样保留在前
+    expect(msgs[0].content.startsWith('⚠️')).toBe(true);
+    expect(msgs[0].content).toContain(detail);
+    expect(msgs[0].content).toContain('未给出文字答复');
+    expect(msgs[0].content).toContain('25');
+    // done 紧随 task_complete（done 不带 step_count）→ 不重复、不改写已有披露
+    const again = discloseMissingAnswer(msgs, { messageId: 'think-1', stepCount: 0 });
+    expect(again[0].content).toBe(msgs[0].content);
+  });
+
+  it('discloseMissingAnswer: model text next to a notice is a real answer', () => {
+    let msgs: ChatStreamMessage[] = [{ ...thinking(), content: '已切换底图', isThinking: false }];
+    msgs = appendTurnNotice(msgs, { messageId: 'think-1', kind: 'error', detail: 'Script failed' });
+    expect(discloseMissingAnswer(msgs, { messageId: 'think-1', stepCount: 3 })[0].content)
+      .toBe('已切换底图\n\n⚠️ Script failed');
+  });
+
+  it('discloseMissingAnswer: a user-cancelled turn is already explained', () => {
+    let msgs: ChatStreamMessage[] = [thinking()];
+    msgs = appendTurnNotice(msgs, { messageId: 'think-1', kind: 'cancelled' });
+    expect(discloseMissingAnswer(msgs, { messageId: 'think-1', stepCount: 3 })[0].content)
+      .toBe(msgs[0].content);
+  });
+
   it('settleThinkingMessage fills fallback only when still thinking with empty content', () => {
     let msgs = [thinking()];
     msgs = settleThinkingMessage(msgs, { messageId: 'think-1' });
