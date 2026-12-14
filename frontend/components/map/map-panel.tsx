@@ -3,6 +3,7 @@ import { useT } from '@/lib/i18n/useT';
 import { focusCommitsUserView } from '@/lib/map/focus-origin';
 // G20：像元检视的地图点击广播（局部接线，不改既有交互）
 import { publishMapClick } from '@/lib/raster-authoring/map-click';
+import { rankClickFeatures } from '@/lib/map/click-ranking';
 import { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react"
 import { AlertTriangle, RefreshCw } from "lucide-react"
 import { MAP_STYLES, MapStyleOption } from "@/lib/constants"
@@ -1509,6 +1510,11 @@ export function MapPanel({
         const byWeight = Number(pb.weight ?? 0) - Number(pa.weight ?? 0)
         return byWeight || String(a.id ?? pa.id ?? '').localeCompare(String(b.id ?? pb.id ?? ''))
       })
+    } else {
+      // QA Case 4：点击落在缓冲区/分析面与原始 POI 点的重叠区时，面（顶层）
+      // 会抢走主选中 —— 学校名称与所属区县被拦截。点状几何是更具体的指向
+      // 目标：点 > 线 > 面，同优先级保持 MapLibre 原返回序。
+      features = rankClickFeatures(features)
     }
     commitSelection(features[0], point, { additive })
     const comparison = useHudStore.getState().comparison
