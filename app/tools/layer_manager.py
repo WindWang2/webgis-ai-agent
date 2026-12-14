@@ -97,6 +97,20 @@ async def resolve_layer_ref(
     return resolved, None
 
 
+async def _frontend_base_layer_catalog(session_id: str) -> Optional[List[str]]:
+    """前端本轮上报的**可渲染**底图规范名；未上报（旧前端 / 测试）返回 None。"""
+    state = await session_data_manager.get_map_state(session_id) or {}
+    observation = state.get("_cartographic_context_observation")
+    catalog = (
+        observation.get("base_layer_catalog")
+        if isinstance(observation, dict)
+        else None
+    )
+    if isinstance(catalog, list) and catalog:
+        return [str(item) for item in catalog]
+    return None
+
+
 def register_layer_management_tools(registry: ToolRegistry):
     """注册会话图层管理工具"""
 
@@ -405,62 +419,42 @@ def register_layer_management_tools(registry: ToolRegistry):
             return {"error": "Missing session_id context"}
         
         # 汉化/规范化名称映射，确保 AI 即使说“卫星”或“satellite”，我们也存入标准的“ESRI 影像”
-        from app.core.base_layers import BASE_LAYER_CATALOG, get_base_layer_names
+        from app.core.base_layers import get_base_layer_names, resolve_base_layer_name
         CANONICAL_NAMES = get_base_layer_names()
+        # 前端注册表受 env / 部署 profile 门控（CARTO key、天地图 token、
+        # air_gapped），可渲染集合可能只是本目录的一部分。以前端本轮上报的
+        # 清单为准，避免「后端记成功 + LLM 以为切了，前端 target_not_found」。
+        available = await _frontend_base_layer_catalog(session_id)
         
         search_name = str(name).lower()
         # P3: 空串会让 `search_name in c_low` 恒真 → 静默切到首个规范名。
         if not search_name:
             return {
                 "error": "底图名称不能为空",
-                "available": list(CANONICAL_NAMES),
+                "available": list(available or CANONICAL_NAMES),
             }
-        resolved_name = name # Default to original if no match
+        resolved_name = resolve_base_layer_name(name, available=available)
         
-        # 1. 精确匹配
-        matched = False
-        for cname in CANONICAL_NAMES:
-            if cname.lower() == search_name:
-                resolved_name = cname
-                matched = True
-                break
-        
-        # 2. 模糊包含匹配
-        if not matched:
-            for cname in CANONICAL_NAMES:
-                c_low = cname.lower()
-                if search_name in c_low or c_low in search_name:
-                    resolved_name = cname
-                    matched = True
-                    break
-        
-        # 3. 关键字兜底
-        if not matched:
-            if any(k in search_name for k in ["卫星", "影像", "satellite"]):
-                resolved_name = "ESRI 影像"
-                matched = True
-            elif any(k in search_name for k in ["深色", "dark"]):
-                resolved_name = "Carto 深色"
-                matched = True
-            elif any(k in search_name for k in ["地图", "osm", "street"]):
-                resolved_name = "OSM 地图"
-                matched = True
-
-        # 4. 目录关键字兜底（与前端 TILE_PROVIDERS 同源画像词表；仅在前三步
-        # 未命中时生效，不改变既有命中优先级）——避免误拒前端本可解析的名称。
-        if not matched:
-            for info in BASE_LAYER_CATALOG:
-                if any(str(k).lower() in search_name for k in info["keywords"]):
-                    resolved_name = info["name"]
-                    matched = True
-                    break
-
         # P3: 未识别名称此前原样写入 map_state 并回 success（前端只会
         # target_not_found）—— 显式失败并给出可用名称。
-        if not matched:
+        if resolved_name is None:
+            catalog_name = resolve_base_layer_name(name)
+            if catalog_name is not None:
+                # 目录里有、前端渲染不了：不写 map_state，让 Agent 据实改口。
+                return {
+                    "success": False,
+                    "code": "basemap_unavailable",
+                    "error": (
+                        f"底图『{catalog_name}』在当前地图端不可用（未配置凭据或部署未启用），"
+                        "未切换。请从 available 中选择，或如实告知用户该底图不可用。"
+                    ),
+                    "requested": name,
+                    "resolved": catalog_name,
+                    "available": list(available or []),
+                }
             return {
                 "error": f"无法识别的底图名称：{name!r}",
-                "available": list(CANONICAL_NAMES),
+                "available": list(available or CANONICAL_NAMES),
             }
 
         await session_data_manager.set_map_state(session_id, "base_layer", resolved_name)

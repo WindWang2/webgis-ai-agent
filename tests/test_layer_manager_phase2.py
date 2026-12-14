@@ -401,3 +401,58 @@ async def test_switch_base_layer_rejects_unknown_name(registry, session_with_lay
     assert "error" in out, f"expected reject, got {out}"
     state = await session_data_manager.get_map_state(sid) or {}
     assert "base_layer" not in state, "unrecognized name must not be persisted"
+
+
+# ─── 前端可渲染清单：目录里有、前端渲染不了的底图不得记成功 ────────────────
+
+
+async def _report_renderable_basemaps(sid, names):
+    await session_data_manager.set_map_state(sid, "_cartographic_context_observation", {
+        "base_layer_catalog": names,
+    })
+
+
+@pytest.mark.asyncio
+async def test_switch_base_layer_refuses_basemap_the_frontend_cannot_render(
+    registry, session_with_layer
+):
+    """视觉闭环 QA Case 1：无 NEXT_PUBLIC_CARTO_BASEMAP_KEY 时前端剔除 Carto，
+    此前后端仍写 map_state 并回 success，前端只会 target_not_found。"""
+    sid, _ref = session_with_layer
+    await session_data_manager.set_map_state(sid, "base_layer", "OpenFreeMap Libre")
+    keyless = ["OpenFreeMap Libre", "OSM 地图", "高德影像", "高德矢量"]
+    await _report_renderable_basemaps(sid, keyless)
+
+    out = await registry.dispatch("switch_base_layer", {"name": "Carto 深色"}, session_id=sid)
+    assert out["success"] is False
+    assert out["code"] == "basemap_unavailable"
+    assert out["resolved"] == "Carto 深色"
+    assert out["available"] == keyless
+    state = await session_data_manager.get_map_state(sid) or {}
+    assert state.get("base_layer") == "OpenFreeMap Libre", "unrenderable basemap must not be persisted"
+
+
+@pytest.mark.asyncio
+async def test_switch_base_layer_resolves_within_renderable_catalog(
+    registry, session_with_layer
+):
+    sid, _ref = session_with_layer
+    await _report_renderable_basemaps(sid, ["OSM 地图", "高德影像"])
+
+    out = await registry.dispatch("switch_base_layer", {"name": "卫星"}, session_id=sid)
+    assert out["success"] is True
+    assert out["command"] == "BASE_LAYER_CHANGE"
+    assert out["params"]["name"] == "高德影像"
+    state = await session_data_manager.get_map_state(sid) or {}
+    assert state.get("base_layer") == "高德影像"
+
+
+@pytest.mark.asyncio
+async def test_switch_base_layer_without_reported_catalog_keeps_legacy_target(
+    registry, session_with_layer
+):
+    """旧前端未上报清单：静态目录解析结果照旧生效。"""
+    sid, _ref = session_with_layer
+    out = await registry.dispatch("switch_base_layer", {"name": "深色"}, session_id=sid)
+    assert out["success"] is True
+    assert out["params"]["name"] == "Carto 深色"

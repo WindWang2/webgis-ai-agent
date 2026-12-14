@@ -9,6 +9,7 @@ import { useHudStore } from '@/lib/store/useHudStore';
 import { useChatStore, type ChatMessage } from '@/lib/store/useChatStore';
 import { useVisualAttachStore } from '@/lib/visual-context/attach-store';
 import { markRefSourceFailed } from '@/lib/mapspec/ref-source-resolver';
+import { TILE_PROVIDERS } from '@/lib/providers';
 import { requestRefFC } from '@/lib/data-plane/ref-service';
 import type { GeoJSONFeatureCollection } from '@/lib/types';
 import type { SSEEvent } from '@/lib/api/chat';
@@ -1537,6 +1538,10 @@ export function useSSEStream(options: UseSSEStreamOptions) {
           bounds: liveSnapshot?.bounds ?? viewport.bounds ?? undefined,
         },
         base_layer: baseLayer,
+        // 前端注册表受 env / 部署 profile 门控（CARTO key、天地图 token、
+        // air_gapped），可能只是后端目录的一部分。上报可渲染清单，后端
+        // switch_base_layer 才不会"记成功"一个前端只会 target_not_found 的底图。
+        base_layer_catalog: TILE_PROVIDERS.map((provider) => provider.name),
         is_3d: is3D,
         layers: hudLayers.map((l: any) => ({
           id: l.id,

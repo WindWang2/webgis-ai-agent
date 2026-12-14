@@ -267,6 +267,25 @@ def _project_frontend_layers(raw_layers: Any) -> list[dict[str, Any]]:
     return layers
 
 
+#: 前端底图注册表上限（providers.ts 约 15 个画像；留余量）。
+_FRONTEND_BASE_LAYER_CATALOG_MAX = 48
+
+
+def _project_base_layer_catalog(raw: Any) -> Optional[list[str]]:
+    """前端**实际能渲染**的底图规范名（有界短字符串；未上报 → None）。
+
+    前端注册表受 env / 部署 profile 门控，可能只是后端目录的一部分。
+    只保留短字符串；消费方（base_layers）只把它当过滤条件，不回显原文。
+    """
+    if not isinstance(raw, list):
+        return None
+    names: list[str] = []
+    for item in raw[:_FRONTEND_BASE_LAYER_CATALOG_MAX]:
+        if isinstance(item, str) and item and len(item) <= 64:
+            names.append(item)
+    return names or None
+
+
 def _bounded_selection(raw: Any) -> dict[str, Any] | None:
     """Brush/click selection the next turn can name without waiting on ingest."""
     if not isinstance(raw, dict):
@@ -337,6 +356,9 @@ async def _record_frontend_cartographic_observation(
     base_layer = _bounded_observation_fragment(
         map_state.get("base_layer"), _budget=node_budget
     )
+    base_layer_catalog = _project_base_layer_catalog(
+        map_state.get("base_layer_catalog")
+    )
     # Pi 兼容审查：legacy 把用户环境感知（选中要素/聚焦图层/定位/3D）并入
     # map_state 供系统摘要消费；Pi 路径此前只存 layers/viewport/base_layer，
     # 四类信号整块丢失（「这个/这里」追问无从解析）。有界片段同门收存。
@@ -401,6 +423,8 @@ async def _record_frontend_cartographic_observation(
                 "focus_layer_id": focus_layer_id,
                 **({"is_3d": bool(is_3d_raw)}
                    if is_3d_raw is not None else {}),
+                **({"base_layer_catalog": base_layer_catalog}
+                   if base_layer_catalog else {}),
             },
         )
 
@@ -503,6 +527,18 @@ def _build_environment_turn_context(map_state: Optional[dict]) -> str:
         base_layer = map_state.get("base_layer")
         if isinstance(base_layer, str) and base_layer:
             lines.append(f"- 底图: {_xml_fence(TAG_UNTRUSTED_BASE_LAYER, base_layer)}")
+        # 可切换底图只列前端**实际能渲染**的条目（名称取自后端目录，上报
+        # 的任意字符串不回显）—— 否则 Agent 会去切一个前端 target_not_found
+        # 的底图。未上报时回落静态全集（旧前端）。
+        from app.core.base_layers import format_base_layer_catalog
+
+        reported_catalog = map_state.get("base_layer_catalog")
+        lines.append(
+            "- 可切换底图: "
+            + format_base_layer_catalog(
+                reported_catalog if isinstance(reported_catalog, list) else None
+            )
+        )
         user_location = map_state.get("user_location")
         if isinstance(user_location, dict):
             # review #2145：逐字段数值强制 —— 非数值字段丢弃（整个位置行
