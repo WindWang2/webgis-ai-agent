@@ -98,13 +98,54 @@ export function buildBottomSlotIndexes(
 export function stackedBottomStyle(
   component: MapSpecComponent,
   slotIndexes?: Map<MapSpecComponent, number>,
+  bottomSlotOffsets?: Map<MapSpecComponent, number>,
 ): React.CSSProperties | undefined {
   const pos = resolvePosition(component);
   const base = BOTTOM_STACK_BASE[pos];
   if (base === undefined) return BOTTOM_OFFSET_STYLE[pos];
-  const idx = slotIndexes?.get(component) ?? 0;
   const readout = pos === 'bottom-right' ? ' + var(--map-readout-height, 22px)' : '';
+  // 实测堆叠偏移优先（同槽更贴边组件的真实高度之和）——缺席时回落固定步长。
+  const measured = bottomSlotOffsets?.get(component);
+  if (measured !== undefined) {
+    return { bottom: `calc(var(--map-chrome-bottom, 10px)${readout} + ${base + Math.round(measured)}px)` };
+  }
+  const idx = slotIndexes?.get(component) ?? 0;
   return { bottom: `calc(var(--map-chrome-bottom, 10px)${readout} + ${base + idx * BOTTOM_STACK_STEP_PX}px)` };
+}
+
+/**
+ * 底槽实测堆叠偏移：槽内按求解器序（index 小者贴边/贴底）排列，每个组件的
+ * 偏移 = 其下方组件的高度之和 + 间隙。高度取 ResizeObserver 实测值，未测得
+ * （首帧 / jsdom）回落类型估算高度。与 buildTopSlotOffsets 对称 —— 固定
+ * 36px 步长对插图（168px）这类高组件必然互压（视觉闭环 QA Case 3：区位
+ * 插图锚 bottom-right 时压住比例尺刻度与文字）。
+ */
+export function buildBottomSlotOffsets(
+  renderable: MapSpecComponent[],
+  bottomSlotIndexes: Map<MapSpecComponent, number>,
+): Map<MapSpecComponent, number> {
+  const bySlot = new Map<string, MapSpecComponent[]>();
+  for (const c of renderable) {
+    if (isFloating(c)) continue;
+    const pos = resolvePosition(c);
+    if (!pos.startsWith('bottom-')) continue;
+    const bucket = bySlot.get(pos);
+    if (bucket) bucket.push(c);
+    else bySlot.set(pos, [c]);
+  }
+  const offsets = new Map<MapSpecComponent, number>();
+  for (const members of bySlot.values()) {
+    if (members.length < 2) continue;
+    const ordered = members
+      .map((c, order) => ({ c, order, index: bottomSlotIndexes.get(c) ?? 0 }))
+      .sort((a, b) => a.index - b.index || a.order - b.order);
+    let cumulative = 0;
+    for (const { c } of ordered) {
+      if (cumulative > 0) offsets.set(c, cumulative);
+      cumulative += (getChromeHeight(c.id) ?? estimatedComponentHeight(String(c.type))) + STACK_GAP_PX;
+    }
+  }
+  return offsets;
 }
 
 // ── D1/D4：placement 自由布局原语 ────────────────────────────────────────

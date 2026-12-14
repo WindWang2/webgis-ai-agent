@@ -3,7 +3,7 @@
 import React, { useSyncExternalStore } from 'react';
 import type { MapSpec, MapSpecComponent } from '@/lib/mapspec-compiler/types';
 import { renderComponent } from './map-components';
-import { buildBottomSlotIndexes, stackedBottomStyle } from './map-components/helpers';
+import { buildBottomSlotIndexes, buildBottomSlotOffsets, stackedBottomStyle } from './map-components/helpers';
 import { buildTopSlotIndexes, buildTopSlotOffsets } from './map-components/helpers';
 export { computeScale } from './map-decorations';
 import { resolveMapComponents } from '@/lib/map-components/resolve-components';
@@ -13,6 +13,12 @@ import {
   getChromeHeightsGeneration,
   subscribeChromeHeights,
 } from '@/lib/map-components/stack-heights';
+import {
+  getMapSpecLiveGeneration,
+  getPendingPresentation,
+  getPendingRemoved,
+  subscribeMapSpecLive,
+} from '@/lib/mapspec/session-cursor';
 
 // U-2（#884）同槽堆叠原语经 helpers 供渲染器与测试复用
 export { buildBottomSlotIndexes, stackedBottomStyle };
@@ -35,6 +41,9 @@ export const MapSpecChrome = React.memo(function MapSpecChrome({ components, zoo
   const dockPlacements = useHudStore((s) => s.dockPlacements);
   // 面板高度变化（折叠 / 内容增减 / 折行）→ 重算同槽堆叠偏移。
   useSyncExternalStore(subscribeChromeHeights, getChromeHeightsGeneration);
+  // 在途呈现（轮次聚焦收起 / 可见性开关 / 移除）变化 → 数据承载件（图例/
+  // 色条）跟随图层真实可见性重渲，不留幽灵图例。
+  useSyncExternalStore(subscribeMapSpecLive, getMapSpecLiveGeneration);
   const undocked = components.filter((c) => dockPlacements[c.id] === undefined);
   // ADR-0081：anchor/floating/enabled 的解析经共享 resolveMapComponents
   // （live 与 export 同一语义源 —— 渲染器内部经 helpers 消费同一解析结果）。
@@ -63,7 +72,15 @@ export const MapSpecChrome = React.memo(function MapSpecChrome({ components, zoo
   // 偏移按同槽上方面板的真实高度之和（未测得时用类型估算），固定步长
   // 只作回落 —— 展开的面板高度远大于 36px 步长，按步长必然互压。
   const topSlotOffsets = buildTopSlotOffsets(renderableRaw, topSlotIndexes);
-  const ctx = { spec, zoom, centerLat, bearing, bottomSlotIndexes, topSlotIndexes, topSlotOffsets, bounds };
+  // 底槽对称：插图等组件被显式锚到 bottom-right 时，按同槽更贴边组件的
+  // 真实高度上移，不再用固定 36px 步长压住比例尺（视觉闭环 QA Case 3）。
+  const bottomSlotOffsets = buildBottomSlotOffsets(renderableRaw, bottomSlotIndexes);
+  const ctx = {
+    spec, zoom, centerLat, bearing, bottomSlotIndexes, topSlotIndexes, topSlotOffsets, bounds,
+    bottomSlotOffsets,
+    pendingPresentation: getPendingPresentation(),
+    pendingRemoved: getPendingRemoved(),
+  };
 
   return (
     <>

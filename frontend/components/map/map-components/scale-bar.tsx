@@ -85,7 +85,7 @@ function ScaleBarView({ component, ctx }: { component: MapSpecComponent; ctx: Re
       data-testid="spec-chrome-scale-bar"
       data-variant={variant}
       data-scale-display={displayMode}
-      style={stackedBottomStyle(component, ctx.bottomSlotIndexes)}
+      style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)}
       className={`map-chrome absolute z-30 flex items-center gap-2 text-caption font-medium tabular-nums ${positionClass(component)} ${
         variant === 'boxed' ? 'rounded-chrome px-2.5 py-1.5' : variant === 'academic' ? 'rounded-chrome px-2 py-1' : 'px-2 py-1'
       }`}
