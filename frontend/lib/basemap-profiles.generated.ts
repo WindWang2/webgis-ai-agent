@@ -373,6 +373,36 @@ export const BASEMAP_PROVIDER_PROFILES: readonly BasemapProviderProfile[] = [
     "licenseUrl": "https://www.esri.com/en-us/legal/terms"
   },
   {
+    "providerId": "esri-dark",
+    "name": "ESRI 深灰",
+    "kind": "raster_xyz",
+    "mapStyleType": "raster",
+    "url": "https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    "attribution": "Esri, HERE, Garmin, © OpenStreetMap contributors, GIS user community",
+    "license": "Esri Terms of Service (attribution required)",
+    "maxZoom": 19,
+    "crs": "EPSG:3857",
+    "coverage": "global",
+    "requiresCredentials": false,
+    "deployment": "cloud",
+    "cachePolicy": {
+      "browserCacheAllowed": true,
+      "serverProxyCacheAllowed": false,
+      "offlineBulkDownload": "forbidden"
+    },
+    "keywords": [
+      "深色",
+      "深灰",
+      "暗色",
+      "夜间",
+      "dark",
+      "dark-gray"
+    ],
+    "llmVisible": true,
+    "licenseUrl": "https://www.esri.com/en-us/legal/terms",
+    "notes": "World Dark Gray Canvas Base：中性深灰画布、无标注，用于突出专题内容（热力/分级统计）。公共瓦片服务免 Key，治理口径同 esri-img。"
+  },
+  {
     "providerId": "opentopomap",
     "name": "OpenTopoMap",
     "kind": "raster_xyz",

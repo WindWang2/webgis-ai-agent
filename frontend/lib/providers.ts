@@ -16,6 +16,7 @@ export type ProviderId =
   | "osm"
   | "esri-img"
   | "esri-topo"
+  | "esri-dark"
   | "opentopomap"
   | "amap-vec"
   | "amap-img"
@@ -138,6 +139,17 @@ const _REMOTE_PROVIDERS: TileProvider[] = [
     url: "https://services.arcgisonline.com/arcgis/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
     type: "raster",
     keywords: ["地形", "topo", "晕渲", "terrain"],
+  },
+  // [NEW_FEATURE] 免 Key 的深色底图（World Dark Gray Canvas Base）：未配置
+  // CARTO Key 的部署里「切换为深色底图」此前无任何可渲染目标。与 esri-img /
+  // esri-topo 同一公共瓦片主机与治理口径（署名必现，见 basemap-profiles）。
+  {
+    id: "esri-dark",
+    name: "ESRI 深灰",
+    attribution: "Esri, HERE, Garmin, © OpenStreetMap contributors, GIS user community",
+    url: "https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    type: "raster",
+    keywords: ["深色", "深灰", "暗色", "夜间", "dark", "dark-gray"],
   },
   {
     id: "opentopomap",

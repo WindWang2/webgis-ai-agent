@@ -456,3 +456,34 @@ async def test_switch_base_layer_without_reported_catalog_keeps_legacy_target(
     out = await registry.dispatch("switch_base_layer", {"name": "深色"}, session_id=sid)
     assert out["success"] is True
     assert out["params"]["name"] == "Carto 深色"
+
+
+@pytest.mark.asyncio
+async def test_switch_base_layer_dark_without_credential_falls_to_esri_dark(
+    registry, session_with_layer
+):
+    """[NEW_FEATURE] 免 Key 深色底图：未配置 CARTO Key 的部署里「深色底图」
+    此前只能 basemap_unavailable 回绝；现在解析到 ESRI 深灰（与 esri-img
+    同一免 Key 治理口径），仍只在前端上报的可渲染清单内解析。"""
+    sid, _ref = session_with_layer
+    keyless = ["OpenFreeMap Libre", "OSM 地图", "ESRI 影像", "ESRI 深灰", "高德矢量"]
+    await _report_renderable_basemaps(sid, keyless)
+
+    out = await registry.dispatch("switch_base_layer", {"name": "深色底图"}, session_id=sid)
+    assert out["success"] is True
+    assert out["command"] == "BASE_LAYER_CHANGE"
+    assert out["params"]["name"] == "ESRI 深灰"
+    state = await session_data_manager.get_map_state(sid) or {}
+    assert state.get("base_layer") == "ESRI 深灰"
+
+
+def test_dark_basemap_resolution_prefers_carto_when_credentialed():
+    """[NEW_FEATURE] 有 CARTO Key 的部署行为不变：全量目录下「深色」类请求
+    仍解析到 Carto；凭据缺席时才落到 ESRI 深灰。"""
+    from app.core.base_layers import get_base_layer_names, resolve_base_layer_name
+
+    keyless = [n for n in get_base_layer_names() if not n.startswith("Carto")]
+    assert "ESRI 深灰" in keyless
+    for query in ("深色底图", "深色", "dark", "暗色底图"):
+        assert resolve_base_layer_name(query, available=keyless) == "ESRI 深灰", query
+        assert resolve_base_layer_name(query).startswith("Carto"), query
