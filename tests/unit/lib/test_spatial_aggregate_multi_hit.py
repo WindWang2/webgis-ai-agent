@@ -48,6 +48,25 @@ def test_overlapping_zones_keep_per_zone_counts_and_disclose_multi_hit():
     assert "1 个要素未落入任何面" in res.summary
     assert res.evidence["multi_hit_points"] == 1
     assert res.evidence["unmatched_points"] == 1
+    # 重复 +1、未匹配 −1：各面之和恰好等于输入数 —— 文案不得写成「大于」
+    assert res.evidence["attributed_total"] == 2
+    assert "各面计数之和 2，输入要素数 2" in res.summary
+    assert "大于输入要素数" not in res.summary
+
+
+def test_multi_hit_without_unmatched_reports_total_above_input():
+    zones = {"type": "FeatureCollection", "features": [
+        _square(0, 0, 1.2, 1, "甲"), _square(1.0, 0, 2, 1, "乙"),
+    ]}
+    points = {"type": "FeatureCollection", "features": [_pt(1.1, 0.5), _pt(1.1, 0.6)]}
+
+    res = spatial_aggregate(points, zones, stats=["count"])
+
+    assert _counts(res) == {"甲": 2, "乙": 2}
+    assert res.evidence["multi_hit_points"] == 2
+    assert res.evidence["unmatched_points"] == 0
+    assert res.evidence["attributed_total"] == 4
+    assert "各面计数之和 4 大于输入要素数 2" in res.summary
 
 
 def test_point_in_thin_overlap_sliver_is_disclosed():
@@ -64,6 +83,7 @@ def test_point_in_thin_overlap_sliver_is_disclosed():
     assert _counts(res) == {"甲": 1, "乙": 1}
     assert res.evidence["multi_hit_points"] == 1
     assert res.evidence["unmatched_points"] == 0
+    assert res.evidence["attributed_total"] == 2
 
 
 def test_clean_join_has_no_disclosure():
@@ -77,6 +97,7 @@ def test_clean_join_has_no_disclosure():
     assert _counts(res) == {"甲": 1, "乙": 1}
     assert res.evidence["multi_hit_points"] == 0
     assert res.evidence["unmatched_points"] == 0
+    assert res.evidence["attributed_total"] == 2
     assert "⚠" not in res.summary
     assert "1 个要素" not in res.summary
 
@@ -101,6 +122,7 @@ def test_diagnostics_count_points_not_rows_when_index_duplicates():
     assert res.success
     assert res.evidence["multi_hit_points"] == 2
     assert res.evidence["unmatched_points"] == 0
+    assert res.evidence["attributed_total"] == 4
     assert _counts(res) == {"甲": 2, "乙": 2}
 
 
@@ -150,5 +172,6 @@ def test_denominator_channel_reports_multi_hit_in_evidence():
 
     assert evidence["multi_hit_points"] == 1
     assert evidence["unmatched_points"] == 0
+    assert evidence["attributed_total"] == 2
     # 分子同样逐面计数（语义不变），只是不再静默
     assert out["numerator"].tolist() == [1.0, 1.0]
