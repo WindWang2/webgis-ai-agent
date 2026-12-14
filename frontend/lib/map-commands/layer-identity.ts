@@ -103,6 +103,24 @@ export function specLayerIdOf(layer: HudLayerLike | undefined, fallbackId: strin
   return String((layer as { _mapspecLayerId?: string } | undefined)?._mapspecLayerId ?? fallbackId);
 }
 
+/**
+ * 展示目标的渲染落点。同一逻辑图层有两套 HUD 表示：spec 镜像行（id 即
+ * spec 层 id）与经 `_mapspecLayerId` 绑定它的 ref 挂载行；挂载行被展示时
+ * 轮次聚焦会把镜像行停靠（镜像行不可见、挂载行在渲染）。此时「展示该层」
+ * 必须点名挂载行 —— 两行共享同一个 pending presentation 键（spec 层 id），
+ * 先展示镜像行再隐藏挂载行会把同一键写回隐藏，终态两套表示都不显示
+ * （视觉闭环 QA Case 1 实测：finalize_display 回执 shown=3 而地图全灭）。
+ * 镜像行可见、或没有挂载行 → 目标自身。
+ */
+export function displayTargetsFor(layerId: string, layers: HudLayerLike[] | undefined): string[] {
+  const row = layers?.find((l) => l.id === layerId);
+  if (!row || row.visible !== false) return [layerId];
+  const mounts = (layers ?? [])
+    .filter((l) => l.id !== layerId && l._mapspecLayerId === layerId)
+    .map((l) => l.id);
+  return mounts.length > 0 ? mounts : [layerId];
+}
+
 export interface ResolvedLayerTargets {
   /** 逻辑目标（store id / spec id）——store 更新与 pending presentation 的键。 */
   targetIds: string[];

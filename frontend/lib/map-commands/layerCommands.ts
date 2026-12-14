@@ -15,6 +15,7 @@ import type { ThematicStyleDef } from '@/lib/map-kit/types';
 /** addVectorLayer 接受的渲染通道词表（超出词表的 type 命令保持原样透传语义）。 */
 type VectorLayerType = renderer.VectorLayerOptions['type'];
 import {
+  displayTargetsFor,
   isCustomSchemeMatch,
   isStoreSchemeMatch,
   matchMapLayers,
@@ -641,7 +642,11 @@ export const layerCommands: Record<string, CommandEntry> = {
       for (const id of raw) {
         const resolved = resolveLayerTargetsByRef(id, getHudState);
         if (resolved.length === 0) unresolvedShowIds.push(id);
-        for (const target of resolved) show.add(target);
+        // 被停靠的 spec 镜像行由其 ref 挂载行（实际渲染者）承接展示 ——
+        // 两行是同一逻辑图层，见 displayTargetsFor。
+        for (const target of resolved) {
+          for (const renderTarget of displayTargetsFor(target, layers)) show.add(renderTarget);
+        }
       }
       if (show.size === 0) return { status: 'failed', error: 'target_not_found' };
       // v2(review R2-P1-1)：服务端守卫拒绝集（用户手动设定的层）—— 本地
@@ -716,6 +721,16 @@ export const layerCommands: Record<string, CommandEntry> = {
           hiddenLayerIds.push(id);
           if (res.result?.store_updated) storePendingRepair.push({ layerId: id, visible: false });
         }
+      }
+      // 轮次聚焦复停：可见性事务按别名把挂载行的 spec 镜像行一并置为可见
+      // （两行是同一逻辑层），而镜像行可见 = committed 层与挂载层同时渲染
+      // （画两遍）。与 step_result 挂载路径同机制 —— 展示挂载行后停靠其
+      // 镜像行（noteAgentDisplayed = 标记当前轮 + parkStaleLayers）。
+      for (const id of show) {
+        const shownRow = layers.find(
+          (l: { id: string; _mapspecLayerId?: string }) => l.id === id,
+        );
+        if (shownRow?._mapspecLayerId) noteAgentDisplayed(id);
       }
 
       // 证据契约：confirmed = 展示集全部验证通过（读回一致）；store-owned

@@ -959,6 +959,69 @@ describe('finalize_display（最终展示集收口）', () => {
     expect(result.result.unresolved_layer_ids).toEqual(['ghost-show']);
     expect(result.result.confirmed).toBe(false);
   });
+
+  // 视觉闭环 QA Case 1 实测 r3：同一逻辑图层的 spec 镜像行被轮次聚焦停靠，
+  // 由 ref 挂载行渲染。Agent 的 finalize_display 点名 spec 层 id —— 此前解析
+  // 只命中镜像行：先「展示」不可见的镜像行，再把渲染中的挂载行当「其余分析
+  // 层」隐藏；两行共享同一 pending presentation 键，后写的隐藏覆盖先写的展示
+  // → 回执 shown=3 / confirmed=true 而地图全灭（图层 0/7）。
+  it('spec 镜像行被停靠时，展示由其 ref 挂载行承接，挂载行不进收口集', () => {
+    commitMapSpecDocument({
+      version: '1.0',
+      sources: { s1: { type: 'geojson', ref_id: 'ref:geojson-heat' } },
+      layers: [{ id: 'heat-1', source: 's1', type: 'heatmap' }],
+    } as any);
+    const layers = [
+      // 镜像行（id 即 spec 层 id）——已被停靠
+      { id: 'heat-1', visible: false, group: 'analysis' },
+      // 挂载行（实际渲染者），经 _mapspecLayerId 绑定同一 spec 层
+      { id: 'ref:geojson-heat', visible: true, group: 'analysis', _refId: 'ref:geojson-heat', _mapspecLayerId: 'heat-1' },
+      { id: 'poi-points', visible: true, group: 'analysis', _refId: 'ref:geojson-poi' },
+      { id: 'basemap-x', visible: true, group: 'base' },
+    ];
+    const updateLayer = vi.fn();
+    const map = makeMockMaplibreMap();
+    const ctx = {
+      map, popAction: () => {}, setDeferredPop: () => {}, safePop: () => {},
+      getHudState: () => ({ layers, updateLayer }),
+      setSelectedBaseLayer: () => {},
+      command: 'finalize_display',
+      params: { show_layer_ids: ['heat-1'] },
+    } as unknown as MapCommandContext;
+
+    const result = layerCommands.finalize_display.run(ctx) as any;
+
+    expect(result.status).toBe('succeeded');
+    // 展示集落在实际渲染的挂载行上；挂载行不再被当作「其余分析层」
+    expect(result.result.visible_layer_ids).toEqual(['ref:geojson-heat']);
+    expect(result.result.hidden_layer_ids).toEqual(['poi-points']);
+    const showCalls = updateLayer.mock.calls.filter((c: any[]) => c[1]?.visible === true).map((c: any[]) => c[0]);
+    const hideCalls = updateLayer.mock.calls.filter((c: any[]) => c[1]?.visible === false).map((c: any[]) => c[0]);
+    expect(showCalls).toEqual(['ref:geojson-heat']);
+    expect(hideCalls).toEqual(['poi-points']);
+    // 同一 pending presentation 键只留下「展示」——不再被挂载行的隐藏写回
+    expect(getPendingPresentation()['heat-1']).toEqual({ visible: true });
+  });
+
+  it('镜像行自己在渲染（可见、或没有挂载行）时仍点名镜像行', () => {
+    const visibleMirror = [
+      { id: 'heat-1', visible: true, group: 'analysis' },
+      { id: 'ref:geojson-heat', visible: false, group: 'analysis', _refId: 'ref:geojson-heat', _mapspecLayerId: 'heat-1' },
+    ];
+    const updateLayer = vi.fn();
+    const map = makeMockMaplibreMap();
+    const ctx = {
+      map, popAction: () => {}, setDeferredPop: () => {}, safePop: () => {},
+      getHudState: () => ({ layers: visibleMirror, updateLayer }),
+      setSelectedBaseLayer: () => {},
+      command: 'finalize_display',
+      params: { show_layer_ids: ['heat-1'] },
+    } as unknown as MapCommandContext;
+    const result = layerCommands.finalize_display.run(ctx) as any;
+    expect(result.result.visible_layer_ids).toEqual(['heat-1']);
+    // 挂载行本就不可见 → 不进收口集（收口只处理当前可见的分析层）
+    expect(result.result.hidden_layer_ids).toEqual([]);
+  });
 });
 
 describe('finalize_display 边界层豁免（context_role=boundary 常显）', () => {
