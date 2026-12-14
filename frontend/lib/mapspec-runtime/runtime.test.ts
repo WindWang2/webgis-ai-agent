@@ -872,3 +872,41 @@ describe("MapSpecRuntime — pending ref-only sources", () => {
     expect(map._calls.addLayer.map((c: any) => c.def.id)).toEqual(["product-a-heatmap"]);
   });
 });
+
+describe("MapSpecRuntime 后至 setStyle 抹除看门狗（视觉闭环 QA Case 3）", () => {
+  it("apply 先于抹除完成时，styledata 触发失效重挂（不再恒等早退）", () => {
+    const map = makeMockMap();
+    const rt = new MapSpecRuntime(map);
+    const spec = pointSpec();
+    rt.reconcile(spec);
+    expect(map.getLayer("L1__point")).toBeTruthy();
+    // 底图 setStyle 后至抹除：样式层全没了，appliedSpec 却仍持有同一对象
+    const style = map.getStyle();
+    style.layers.splice(0, style.layers.length);
+    expect(map.getLayer("L1__point")).toBeUndefined();
+    map._emit("styledata");
+    expect(map.getLayer("L1__point")).toBeTruthy();
+    rt.dispose();
+  });
+
+  it("图层健在时 styledata 不触发重复挂载", () => {
+    const map = makeMockMap();
+    const rt = new MapSpecRuntime(map);
+    rt.reconcile(pointSpec());
+    map._calls.addLayer.length = 0;
+    map._emit("styledata");
+    expect(map._calls.addLayer).toEqual([]);
+    rt.dispose();
+  });
+
+  it("dispose 后看门狗解绑且不再重挂", () => {
+    const map = makeMockMap();
+    const rt = new MapSpecRuntime(map);
+    rt.reconcile(pointSpec());
+    rt.dispose();
+    const style = map.getStyle();
+    style.layers.splice(0, style.layers.length);
+    expect(() => map._emit("styledata")).not.toThrow();
+    expect(map.getLayer("L1__point")).toBeUndefined();
+  });
+});

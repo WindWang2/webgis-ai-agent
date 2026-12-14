@@ -357,6 +357,40 @@ export class MapSpecRuntime {
     try {
       (this.map as any)?.on?.("error", this.terrainErrorHandler);
     } catch { /* 事件面不可用 = 无披露通道（record-only 降级） */ }
+    // 后至 setStyle 抹除看门狗（视觉闭环 QA Case 3 链式回放实测）：业务图层的
+    // apply 若在底图 setStyle 抹除**之前**完成，appliedSpec 与 memoized
+    // nextSpec 是同一对象 → 之后每次 reconcile 都恒等早退，被抹掉的业务图层
+    // 永久丢失（live 偶发、回放必现：appliedSpec 14 层 / 实际样式 0 层）。
+    // styledata 上探测哨兵层「我以为挂着的层还在不在」；不在 = 后至抹除 →
+    // 失效重挂。自身 apply 在飞、样式未就绪、或已有错误时不动（防重入/自旋）。
+    this.styleWipeHandler = () => {
+      if (this.disposed || this.currentApplyResolve || this.lastError) return;
+      const spec = this.appliedSpec;
+      if (!spec || !Array.isArray(spec.layers) || spec.layers.length === 0) return;
+      if (!this.styleSpecReady()) return;
+      if (this.anyAppliedLayerPresent(spec)) return;
+      this.invalidateStyle();
+      this.reconcile(spec);
+    };
+    try {
+      (this.map as any)?.on?.("styledata", this.styleWipeHandler);
+    } catch { /* 事件面不可用时无看门狗（与既有 styledata 面同纪律） */ }
+  }
+
+  /** appliedSpec 里至少一个层（或其子层）仍存在于当前样式 —— O(1) 早退。 */
+  private anyAppliedLayerPresent(spec: MapSpec): boolean {
+    if (typeof this.map?.getLayer !== "function") return true; // 无查询面不猜抹除
+    for (const layer of spec.layers) {
+      const id = String(layer.id || "");
+      if (!id) continue;
+      const candidates = [id, `${id}__fill`, `${id}__outline`, `${id}__point`, `${id}__line`, `${id}__circle`, `${id}-label`];
+      for (const candidate of candidates) {
+        try {
+          if (this.map.getLayer(candidate)) return true;
+        } catch { /* 半销毁 map：按不可判定处理，继续探测 */ }
+      }
+    }
+    return false;
   }
 
   /**
@@ -1113,6 +1147,9 @@ export class MapSpecRuntime {
     return this.currentApplyResolve !== null;
   }
 
+  /** setStyle 后至抹除看门狗（styledata 常驻监听）。 */
+  private styleWipeHandler: (() => void) | null = null;
+
   dispose(): void {
     // G40：释放本实例的资产图像引用（末位引用才 removeImage，S16）。
     if (this.map) { try { releaseMap(this.map); } catch { /* map 可能已销毁 */ } }
@@ -1123,6 +1160,12 @@ export class MapSpecRuntime {
       this.pendingTimer = null;
     }
     this.clearStyleRecovery();
+    if (this.styleWipeHandler) {
+      try {
+        (this.map as any)?.off?.("styledata", this.styleWipeHandler);
+      } catch { /* map 已半销毁时忽略 */ }
+      this.styleWipeHandler = null;
+    }
     // #1309：对称解绑 zoomend，避免同 map 重建 runtime 时滞留已 dispose 实例
     if (this.zoomEndHandler) {
       try {
