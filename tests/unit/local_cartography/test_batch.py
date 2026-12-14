@@ -78,6 +78,12 @@ def job_env(tmp_path, monkeypatch):
             db.close()
 
     monkeypatch.setattr("app.tools._utils.db_session", fake_db_session)
+    # submit.py 以「from … import db_session」在 import 期绑定会话工厂；
+    # 不补丁这一绑定的话，若本模块首次 import 发生在其他测试的补丁窗口内
+    # （如先跑 yearbook 路由测试），submit 会把 job 写进另一测试的孤立
+    # tmp 库，worker 侧查不到 → AlreadyFinished（顺序依赖 flake，
+    # 根因与修复见 planning/GOAL-20261212-P3-YEARBOOK-LOCAL-CARTOGRAPHY-WORKBENCH/DECISIONS.md D15）。
+    monkeypatch.setattr("app.services.jobs.submit.db_session", fake_db_session)
     yield {"factory": factory, "exports": tmp_path}
     if db_file.exists():
         db_file.unlink()

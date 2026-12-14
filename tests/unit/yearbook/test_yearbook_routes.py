@@ -17,6 +17,15 @@ import pytest
 
 fastapi_testclient = pytest.importorskip("fastapi.testclient")
 
+# 必须在「任何测试补丁 app.tools._utils.db_session」之前完成首次 import：
+# submit.py 以「from … import db_session」在 import 期绑定会话工厂，若首次
+# import 落在补丁窗口内，monkeypatch 会把当时的 fake 当作「原值」保存并在
+# teardown「恢复」，导致 fake 永久泄漏进 submit.py、污染后续不补丁该绑定的
+# 测试（顺序依赖 flake，根因与修复见
+# planning/GOAL-20261212-P3-YEARBOOK-LOCAL-CARTOGRAPHY-WORKBENCH/DECISIONS.md D15）。
+# collection 期 import 时无任何补丁活动，绑定的必然是真实工厂。
+import app.services.jobs.submit  # noqa: F401
+
 EXPECT_USER = "yb-api-user"
 
 _IND = "地区生产总值(亿元)"
