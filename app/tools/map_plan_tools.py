@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional, get_args
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.lib.cartography.plan_ir import AmendmentKind
 from app.tools.registry import ToolRegistry, tool, ToolExecutionPolicy
@@ -33,10 +33,11 @@ class CompileMapPlanArgs(BaseModel):
                            description="compile_and_apply | finalize")
     amendments: Optional[List[Dict[str, Any]]] = Field(
         None, max_length=_MAX_AMENDMENTS,
-        description="多轮小修改，kind 取值："
-                    + " | ".join(sorted(get_args(AmendmentKind)))
-                    + "（如 [{kind:'add_chart',chart_type:'chart_panel',title:'人口结构'}]）；"
-                    "切换底图请用专用工具 switch_base_layer，不在 amendments 内")
+        # kind 是闭集（AmendmentKind），但闭集**不写在这里**：tier-2 schema 预算
+        # （18KB）按域内字母序贪心装入，本工具每多一字节都在挤字母序靠后的同域
+        # 工具（webgis_layer_remove 的基线余量只有 18 字符）。闭集改在报错里给出
+        # （见 _reject_amendments），示例保持最短。
+        description="多轮小修改（如 [{kind:'add_chart',chart_type:'chart_panel'}]）")
     # 视觉闭环 QA Case 1：值是 ref 游标（「计划图层 → 会话内 source ref」的
     # 身份声明，工具按 ref id 对账）。未声明时 registry 把嵌套的 ref 字符串
     # 透明解引用成整份 FeatureCollection，随后 str 校验必然失败
@@ -75,6 +76,28 @@ def _bounded_summary(result: Any, finalization: Any) -> Dict[str, Any]:
         },
         "decision_id": (receipt.decision or {}).get("decision_id", ""),
     }
+
+
+def _reject_amendments(exc: Exception) -> Dict[str, Any]:
+    """非法 amendment 的 typed 拒绝（参数面 4xx 语义，可自救）。
+
+    kind 闭集经报错通道给出：词表（AmendmentKind）是单一真相，这里从它生成；
+    模型自造 kind（视觉闭环 QA Case 1 实测的 ``set_basemap``）时一次往返即可
+    纠正，不占常驻 schema 预算。非 kind 类错误保持原样（不夹带无关提示）。
+    """
+    message = f"amendments 非法: {exc}"
+    bad_kind = isinstance(exc, ValidationError) and any(
+        err.get("type") == "literal_error"
+        and tuple(err.get("loc") or ())[:1] == ("kind",)
+        for err in exc.errors()
+    )
+    if bad_kind:
+        message += (
+            "；kind 只能是: " + " / ".join(sorted(get_args(AmendmentKind)))
+            + "。切换底图请用 switch_base_layer，相机/视角请用 fly_to_location"
+            " —— 都不是 amendment"
+        )
+    return {"success": False, "error": message}
 
 
 def register_map_plan_tools(registry: ToolRegistry):
@@ -215,7 +238,7 @@ def register_map_plan_tools(registry: ToolRegistry):
                 try:
                     parsed = [PlanAmendment(**a) for a in amendments[:_MAX_AMENDMENTS]]
                 except Exception as exc:  # noqa: BLE001 — 非法 amendment 参数面 4xx 语义
-                    return {"success": False, "error": f"amendments 非法: {exc}"}
+                    return _reject_amendments(exc)
                 ir = map_plan_compiler_service.amend(ir, parsed)
 
             # ── 编译（含 obligations 闸）→ 提交 → 终态对账 ──────────────────

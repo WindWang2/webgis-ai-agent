@@ -132,11 +132,13 @@ def register_layer_management_tools(registry: ToolRegistry):
                "由你判断哪些图层与最终成图直接相关，一次性收口显示状态。"
                "\n关键约束：show_refs 只包含最终成图需要的图层；宁可少列不要多列，"
                "中间过程层（点云、边界、缓冲、裁剪残料）不要出现在最终地图上。"
-               # schema 字节预算（tier-2 18KB）很紧：这段必须短 —— 措辞改动请先跑
-               # tests/unit/test_tool_catalog.py（预算截断会把 webgis_layer_remove 挤掉）。
-               "\n多轮保留：展示新图层会自动收起上一轮未重新点名的可见分析图层。"
-               "用户说『保持数据不变/保留某图层/在现有图基础上』时，show_refs 必须一并列入"
-               "要保留的图层（含以往轮次成果层）；只切底图或只改样式也要收尾。"
+               # 这段描述不许再长：两处 schema 预算都卡在临界 —— tier-2 18KB（预算截断
+               # 会把 webgis_layer_remove 挤掉，见 tests/unit/test_tool_catalog.py）与 Pi
+               # 动态面 32KB（finalize_display 排在导出类 query 的预算序尾部，基线余量
+               # 仅 25 字符，见 tests/unit/test_pi_surface_metrics.py 的 golden 表面门）。
+               # 多轮保留语义（保持数据不变 / 在现有图基础上时 show_refs 须列入往轮成果层、
+               # 只切底图或只改样式也要收尾）写在 SYSTEM_PROMPT「收尾显示管理」里，不在这里
+               # 重复 —— prompt 不占 schema 预算，且每轮必达。
            ),
            args_model=FinalizeDisplayArgs,
            side_effect="state_mutation",

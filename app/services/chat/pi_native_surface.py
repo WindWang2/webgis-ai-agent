@@ -33,6 +33,13 @@ NATIVE_TOOL_NAME_SET = frozenset(NATIVE_TOOL_NAMES)
 EXECUTE_PROXY_NAME = "webgis_execute"
 STATUS_TOOL = "webgis_cartography_status"
 
+#: 每轮都必须可调的收尾钩子（与分布工具同一「预算后重钉」机制）。SYSTEM_PROMPT
+#: 规定每轮以 finalize_display 收口，多轮「地图随对话」的保留语义靠它的
+#: show_refs 重新点名往轮成果层。V2 ToolCatalog._rank 早已把它与前门同级豁免
+#: （#978）；Pi 动态面此前只靠检索名次进面 —— 多轮改底图/改样式这类 query 上
+#: 它排在 top-30 之外或被字节预算裁掉，「每轮必调」的钩子根本调不到。
+FINALIZE_HOOK_TOOLS: tuple[str, ...] = ("finalize_display",)
+
 _PASSTHROUGH_KEYS = frozenset({"session_id"})
 
 _LABELS = {
@@ -864,7 +871,8 @@ def compute_turn_active_tools(
                 registry,
                 _pin_registered_tools(
                     registry, NATIVE_TOOL_NAMES,
-                    (*distribution_cartography_tools(message), *od_flow_tools(message)),
+                    (*distribution_cartography_tools(message), *od_flow_tools(message),
+                     *FINALIZE_HOOK_TOOLS),
                 ),
                 situation=situation,
             )
@@ -934,9 +942,11 @@ def compute_turn_active_tools(
             budget_info = None
         # Distribution tools are a product path, not optional retrieval.
         # Re-pin after the byte budget so a Chengdu heatmap call stays legal.
+        # The finalize hook is every-turn, not query-triggered — same mechanism.
         safe = _pin_registered_tools(
             registry, safe,
-            (*distribution_cartography_tools(message), *od_flow_tools(message)),
+            (*distribution_cartography_tools(message), *od_flow_tools(message),
+             *FINALIZE_HOOK_TOOLS),
             skip=qual_dropped | avail_suppressed,
         )
         # 重钉回激活面的工具实际可调用 —— 不得同时声称被字节预算逐出
