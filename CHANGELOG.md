@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.14] - 2026-12-14
+
+统计：收录 2026-12-14 合入 master 的全部 **3 个合并提交**（范围 `029fc4c79..origin/master`，即 `git log --merges --first-parent 029fc4c79..origin/master` 的全部输出；PR #2438–#2440：12-13 波次 2 条（P1 门禁合规 + P3 年鉴复验）+ 12-12 P2 六分片终验的迟到交付 1 条）。按主题分组，组内按合并顺序。
+
+### 门禁与流程合规（1 条）
+
+- PR #2440 p1: 门禁与流程合规清零（迁移领号与重编号 + CI 工作流治理与缺失脚本 + 债务棘轮 + 锁文件新鲜度 + 术语表矩阵 + 迁移环境注册 + 鉴权期望对齐 + 派生文件复核）+ CHANGELOG 0.1.13
+
+### 年鉴与测试稳定性（2 条）
+
+- PR #2439 p3(复验波): 年鉴工作台复验——修复 test_yearbook_routes→test_batch 顺序依赖 flake（monkeypatch 首次 import 投毒 submit.db_session）
+- PR #2438 p2: 六分片终验归零——分片 4 稳定核 24 例 + 分片 1/3 残余 + 分片 2 首测 + 分片 5 golden 漂移 + 派生物 staleness + harness 顺序独立性 + 红灯清单重写
+
 ## [0.1.13] - 2026-12-13
 
 统计：收录 2026-12-12 至 2026-12-13 合入 master 的全部 **9 个合并提交**（范围 `55aff956c..origin/master`，即 `git log --merges --first-parent 55aff956c..origin/master` 的全部输出；PR #2416–#2421 + #2435–#2437：12-12 波次 5 条（P1–P5）+ 智能体 Python 执行工具 1 条 + Bandit 豁免/派生刷新工作流/派生文件重生成 3 条）。按主题分组，组内按合并顺序。
