@@ -912,3 +912,56 @@ describe("MapSpecRuntime 后至 setStyle 抹除（视觉闭环 QA Case 3，recon
     rt.dispose();
   });
 });
+
+describe("MapSpecRuntime idle 后至抹除哨兵（无 React 触发时的自愈）", () => {
+  it("抹除后没有任何 reconcile 触发时，idle 兜底重挂", () => {
+    const map = makeMockMap();
+    const rt = new MapSpecRuntime(map);
+    const spec = pointSpec();
+    rt.reconcile(spec);
+    expect(map.getLayer("L1__point")).toBeTruthy();
+    const style = map.getStyle();
+    style.layers.splice(0, style.layers.length);
+    map._emit("idle");
+    expect(map.getLayer("L1__point")).toBeTruthy();
+    rt.dispose();
+  });
+
+  it("图层健在时 idle 不做任何挂载", () => {
+    const map = makeMockMap();
+    const rt = new MapSpecRuntime(map);
+    rt.reconcile(pointSpec());
+    map._calls.addLayer.length = 0;
+    map._emit("idle");
+    expect(map._calls.addLayer).toEqual([]);
+    rt.dispose();
+  });
+
+  it("ref-only（数据未到位）的层缺席不算抹除，不自旋重挂", () => {
+    const map = makeMockMap();
+    const rt = new MapSpecRuntime(map);
+    const spec: MapSpec = {
+      version: "1.0",
+      sources: { S: { type: "geojson", ref_id: "ref:geojson-pending" } as any },
+      layers: [{ id: "S__point", source: "S", type: "circle" } as any],
+    };
+    rt.reconcile(spec); // ref-only 源本就跳过挂载
+    map._calls.addLayer.length = 0;
+    map._emit("idle");
+    map._emit("idle");
+    expect(map._calls.addLayer).toEqual([]);
+    expect(rt.getAppliedSpec()).toEqual(spec);
+    rt.dispose();
+  });
+
+  it("dispose 解绑 idle 哨兵", () => {
+    const map = makeMockMap();
+    const rt = new MapSpecRuntime(map);
+    rt.reconcile(pointSpec());
+    rt.dispose();
+    const style = map.getStyle();
+    style.layers.splice(0, style.layers.length);
+    expect(() => map._emit("idle")).not.toThrow();
+    expect(map.getLayer("L1__point")).toBeUndefined();
+  });
+});
