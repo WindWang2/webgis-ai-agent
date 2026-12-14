@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { hudStateToMapSpec, _resetSceneEvidenceForTests, sceneEvidenceSnapshot } from "./adapter";
+import { hudStateToMapSpec, _resetSceneEvidenceForTests, sceneEvidenceSnapshot, nativeHeatIntensityExpression, HEAT_LONE_POINT_DENSITY } from "./adapter";
 import { getSymbolLawEvidence, resetSymbolLawEvidence } from "@/lib/map-kit/symbol-law";
 import { toMapLibrePaint } from "./paint-bridge";
 import type { Layer } from "@/lib/types/layer";
@@ -578,6 +578,25 @@ describe("native heatmap mode — #679 single color source", () => {
     // weight 死 ramp（要素从不携带 weight）按后端 paint 语义改常量 1
     expect(heat.paint!["heatmap-weight"]).toBe(1);
     expect(heat.paint!["heatmap-opacity"]).toBe(0.9);
+  });
+
+  it("lone point never saturates at overview zooms (intensity mirrors backend heatmap_paint)", () => {
+    const layer = baseLayer({
+      type: "heatmap",
+      source: fc(pointFeature({ weight: 0.7 })),
+      legend_spec: legendSpec,
+    });
+    const spec = hudStateToMapSpec({ layers: [layer], processLayers: {}, activeFilters: {}, is3D: false });
+    const heat = spec.layers.find((l) => l.type === "heatmap")!;
+    expect(heat.paint!["heatmap-intensity"]).toEqual(nativeHeatIntensityExpression());
+    // 与后端 app/lib/cartography/palettes.py:heatmap_paint 逐项一致
+    expect(nativeHeatIntensityExpression()).toEqual(
+      ["interpolate", ["linear"], ["zoom"], 0, 0.3, 9, 0.3, 13, 2.2],
+    );
+    // 孤立单点核密度 = intensity × weight(1)：z ≤ 9 必须留在色带中低段，
+    // 顶格只属于核真正重叠的集聚区（Case 1 实测：此前 z9=1.4 让任何孤点都顶格）
+    expect(HEAT_LONE_POINT_DENSITY).toBeGreaterThan(0);
+    expect(HEAT_LONE_POINT_DENSITY).toBeLessThanOrEqual(0.5);
   });
 
   it("legacy fallback without legend_spec keeps the hardcoded cyan→red band and constant weight 1", () => {

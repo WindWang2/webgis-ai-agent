@@ -30,6 +30,26 @@ export const SUBLAYER_SEP = "__";
 export const VECTOR_TILE_THRESHOLD = 5000;
 
 /**
+ * 孤立单点的核密度（= heatmap-intensity × weight(1)）：概览/工作视角
+ * （z ≤ 9）恒为此值 —— 孤立点落在色带中低段，顶格只属于核真正重叠的
+ * 集聚区，色带图例的 0→1 才有意义。此前 z9 强度 1.4 让**任何**孤点都顶格
+ * （视觉闭环 QA Case 1 实测：982 点的热力面 54% 像素在顶格、中段不足 7%，
+ * 孤立学校与最密市中心同色，读不出集聚层次）。z9→13 的放大补偿保留
+ * （放大后点间距拉开，孤点回暖）。与后端 palettes.heatmap_paint 镜像。
+ */
+export const HEAT_LONE_POINT_DENSITY = 0.3;
+
+/** 原生热力强度的 zoom 插值（后端 heatmap_paint 的前端镜像）。 */
+export function nativeHeatIntensityExpression(): unknown[] {
+  return [
+    "interpolate", ["linear"], ["zoom"],
+    0, HEAT_LONE_POINT_DENSITY,
+    9, HEAT_LONE_POINT_DENSITY,
+    13, 2.2,
+  ];
+}
+
+/**
  * #679 单一色源辅助：legend_spec 的首个可见色 → 同色 0 透明度停靠点。
  * 后端 heatmap_paint 的首停靠是 NATIVE_HEATMAP_COLORS[palette][0]（首色的
  * 透明变体）；从 legend_spec（可见段 6 色）重建时用它近似，避免低密度段
@@ -443,7 +463,7 @@ export function hudStateToMapSpec(input: HudToSpecInput): MapSpec {
           r = 30;
         }
         heatPaint["heatmap-weight"] = 1;
-        heatPaint["heatmap-intensity"] = ["interpolate", ["linear"], ["zoom"], 0, 0.6, 9, 1.4, 13, 2.2];
+        heatPaint["heatmap-intensity"] = nativeHeatIntensityExpression();
         heatPaint["heatmap-radius"] = ["interpolate", ["linear"], ["zoom"], 0, 2, 9, r, 13, Math.min(80, Math.floor(r * 1.7))];
         heatPaint["heatmap-opacity"] = 0.9;
       }
