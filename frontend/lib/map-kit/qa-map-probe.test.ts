@@ -120,14 +120,18 @@ describe("summarizePaintValue — 字面量原样，表达式截断", () => {
 });
 
 describe("installQaMapProbe — 只读契约", () => {
-  it("exposes exactly project + snapshot, frozen, and uninstalls cleanly", () => {
+  it("exposes exactly project + snapshot + specDebug, frozen, and uninstalls cleanly", () => {
     const uninstall = installQaMapProbe(fakeMap(), () => [hudLayer("heat")]);
     const w = window as unknown as Record<string, unknown>;
     const probe = w.__webgisQa as Record<string, unknown>;
-    expect(Object.keys(probe).sort()).toEqual(["project", "snapshot"]);
+    expect(Object.keys(probe).sort()).toEqual(["project", "snapshot", "specDebug"].sort());
     expect(Object.isFrozen(probe)).toBe(true);
     expect(probe.project).toBeTypeOf("function");
     expect((probe.snapshot as () => { hudLayerCount: number })().hudLayerCount).toBe(1);
+    // specDebug 只读：committed/pending/挂载行载荷可用性，不含 setter。
+    const debug = (probe.specDebug as () => { committedLayerCount: number; hud: unknown[] })();
+    expect(debug.committedLayerCount).toBe(0);
+    expect(debug.hud.length).toBe(1);
     uninstall();
     expect(w.__webgisQa).toBeUndefined();
   });

@@ -851,7 +851,11 @@ export function MapPanel({
     if (process.env.NODE_ENV !== "development") return
     const map = mapRef.current?.getMap()
     if (!map || !mapReady) return
-    return installQaMapProbe(map, () => useHudStore.getState().layers)
+    return installQaMapProbe(
+      map,
+      () => useHudStore.getState().layers,
+      () => runtimeRef.current,
+    )
   }, [mapReady])
 
   // Lazily create the runtime once the map instance is available.

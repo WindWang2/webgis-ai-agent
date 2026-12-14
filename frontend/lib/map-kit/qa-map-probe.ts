@@ -1,4 +1,11 @@
 import type { Layer } from "@/lib/types/layer";
+import {
+  getCommittedMapSpec,
+  getMapSpecSessionCursor,
+  getPendingPresentation,
+  getPendingRemoved,
+} from "@/lib/mapspec/session-cursor";
+import { hasUsableHudRefPayload } from "@/lib/mapspec/live-spec";
 
 /**
  * 只读地图探针（浏览器驱动 QA 用；dev-only，`window.__mapErrors` 同款纪律）。
@@ -54,6 +61,8 @@ export interface QaMapProbe {
   project(lng: number, lat: number): QaProjection;
   /** 相机 + 样式图层栈 + HUD 图层的有界只读快照。 */
   snapshot(): ReturnType<typeof snapshotMap>;
+  /** MapSpec 合成面的只读诊断：committed/pending/挂载行载荷是否可用。 */
+  specDebug(): ReturnType<typeof specDebug>;
 }
 
 function round(value: number): number {
@@ -166,14 +175,59 @@ export function snapshotMap(map: QaProbeMap, hudLayers: ReadonlyArray<Layer>) {
   };
 }
 
+/** MapSpec 合成面诊断（只读）：回答「为什么业务图层不在 style 里」。 */
+export function specDebug(hudLayers: ReadonlyArray<Layer>, runtime?: unknown) {
+  const committed = getCommittedMapSpec();
+  const rt = runtime as {
+    appliedSpec?: { layers?: unknown[] } | null;
+    lastError?: string | null;
+    disposed?: boolean;
+    styleEpoch?: number;
+  } | null | undefined;
+  return {
+    cursor: getMapSpecSessionCursor(),
+    runtime: rt ? {
+      appliedLayerCount: rt.appliedSpec?.layers?.length ?? 0,
+      appliedSpecNull: rt.appliedSpec === null,
+      lastError: rt.lastError ?? null,
+      disposed: rt.disposed === true,
+      styleEpoch: rt.styleEpoch ?? null,
+    } : null,
+    committedLayerCount: committed?.layers?.length ?? 0,
+    committedLayers: (committed?.layers ?? []).slice(0, MAX_LAYERS).map((l) => ({
+      id: l.id,
+      type: l.type,
+      visibility: (l.layout as { visibility?: string } | undefined)?.visibility ?? null,
+      hasLabel: !!(l as unknown as { label?: { field?: string } }).label?.field,
+      legendType: (l as unknown as { legend_spec?: { type?: string } }).legend_spec?.type ?? null,
+    })),
+    pending: getPendingPresentation(),
+    pendingRemoved: getPendingRemoved(),
+    hud: hudLayers.slice(0, MAX_HUD_LAYERS).map((layer) => ({
+      id: layer.id,
+      visible: layer.visible,
+      specLayerId: layer._mapspecLayerId ?? null,
+      refId: layer._refId ?? null,
+      usablePayload: hasUsableHudRefPayload(layer as never),
+      sourceKeys: layer.source && typeof layer.source === "object" ? Object.keys(layer.source as object).slice(0, 8) : [],
+      featureCount: (() => {
+        const src = layer.source as { features?: unknown[]; inlineData?: { features?: unknown[] } } | undefined;
+        return src?.features?.length ?? src?.inlineData?.features?.length ?? 0;
+      })(),
+    })),
+  };
+}
+
 /** 挂载只读探针；返回卸载函数（组件卸载时必须调用，避免陈旧地图泄漏）。 */
 export function installQaMapProbe(
   map: QaProbeMap,
   getHudLayers: () => ReadonlyArray<Layer>,
+  getRuntime?: () => unknown,
 ): () => void {
   const probe: QaMapProbe = Object.freeze({
     project: (lng: number, lat: number) => projectToPage(map, lng, lat),
     snapshot: () => snapshotMap(map, getHudLayers()),
+    specDebug: () => specDebug(getHudLayers(), getRuntime?.()),
   });
   (window as unknown as Record<string, unknown>)[PROBE_KEY] = probe;
   return () => {
