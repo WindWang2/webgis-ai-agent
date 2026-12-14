@@ -14,6 +14,7 @@ import { CodeBlock } from '@/components/code-highlight/code-block';
 // 与 story-markdown 共用同一 CitationArea 组合件（单一实现，避免双路径漂移）。
 // 无引用定义块的消息：正文逐字节不变、组件表行为不变（零回归）。
 import { CitationAnchor, CitationArea, isCitationHref, citationRemark } from './citation';
+import { sanitizeAnswerText } from '@/lib/chat/answer-text';
 
 export interface MiniMdProps {
   text: string;
@@ -37,7 +38,9 @@ export const safeUrlTransform: UrlTransform = (url) => {
 export default function MiniMd({ text }: MiniMdProps) {
   return (
     <CitationArea
-      text={text}
+      // 展示面纵深防御：reducer 已清洗 token 快照；恢复的历史消息/终态
+      // 摘要等其它来源同样不显示工具调用协议标记（见 answer-text）。
+      text={sanitizeAnswerText(text)}
       renderMarkdown={(body, sources) => (
         <div className="prose-agent text-body leading-[1.7] text-ink-secondary max-w-none break-words">
         <ReactMarkdown

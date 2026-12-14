@@ -17,6 +17,7 @@ import type { ToolCallEntry, PlanProposalPayload } from '@/lib/store/hud-types';
 import { t } from '@/lib/i18n/t';
 import type { AgentPlanState } from '@/lib/types/agent-plan';
 import type { ClarificationCardState, ClarificationStatus } from '@/lib/types/clarification';
+import { sanitizeAnswerText } from '@/lib/chat/answer-text';
 
 export interface ChatStreamMessage {
   id: string;
@@ -112,7 +113,9 @@ export function applyTokenSnapshot(
   const updated = [...prev];
   updated[idx] = {
     ...target,
-    content: args.content,
+    // 模型偶尔把工具调用协议标记（</tool_call_…> 等）当正文吐出 ——
+    // 入消息存储前先过通用清洗（见 answer-text），气泡不显示协议产物。
+    content: sanitizeAnswerText(args.content),
     think: args.thinking || target.think,
     isThinking: false,
   };
