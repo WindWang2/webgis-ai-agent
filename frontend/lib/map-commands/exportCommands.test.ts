@@ -124,3 +124,33 @@ describe('exportCommands export_map (V3 Promise<MapCommandResult> contract)', ()
     expect(deps.idleTimeoutMs).toBe(20_000);
   });
 });
+
+describe('export_map 当帧冻结画布（Case 5 导出全黑复盘）', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('先把 GL 画布冻结成 2D 副本，再把副本交给异步引擎', async () => {
+    const { MapExporterEngine } = await import('@/lib/map-kit/exporter');
+    const exportFn = MapExporterEngine.export as ReturnType<typeof vi.fn>;
+    const drawImage = vi.fn();
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ drawImage } as never);
+
+    const map = makeMockMaplibreMap();
+    const glCanvas = map.getCanvas();
+    const promise = exportCommands.export_map.run(makeCtx(map, { format: 'png' }));
+    map._fire('render');
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(promise).resolves.toEqual({ status: 'succeeded' });
+
+    expect(drawImage).toHaveBeenCalledTimes(1);
+    expect(drawImage.mock.calls[0][0].width).toBe(glCanvas.width);
+    expect(drawImage.mock.calls[0].slice(1)).toEqual([0, 0]);
+    const engineMap = exportFn.mock.calls[0][0].map;
+    // 引擎拿到的是冻结副本（真实 2D canvas）而非原始 canvas-like 对象
+    expect(engineMap.getCanvas()).toBeInstanceOf(HTMLCanvasElement);
+    // 原型链保留地图其余方法（getZoom 等仍可用）
+    expect(typeof engineMap.getZoom).toBe('function');
+    getContextSpy.mockRestore();
+  });
+});

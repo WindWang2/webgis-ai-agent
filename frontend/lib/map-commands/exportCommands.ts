@@ -111,13 +111,33 @@ export const exportCommands: Record<string, CommandEntry> = {
         // export pipeline (upload + success system message after a failure ack).
         handles.onRender = async () => {
           if (settled) return;
+          // 视觉闭环 QA Case 5 导出探针实测：onRender 里先 await import()，
+          // 等引擎就绪时 GL 帧缓冲已失效（未开 preserveDrawingBuffer），
+          // 导出的地图区全黑。先在当帧**同步**把地图画布冻结成 2D 副本，
+          // 后续异步合成只读冻结副本（原型链 shim 保留地图其余方法）。
+          let exportMap = map;
+          try {
+            const glCanvas = map.getCanvas();
+            const frozen = document.createElement('canvas');
+            frozen.width = glCanvas.width;
+            frozen.height = glCanvas.height;
+            const frozenCtx = frozen.getContext('2d');
+            if (frozenCtx) {
+              frozenCtx.drawImage(glCanvas, 0, 0);
+              exportMap = Object.create(map);
+              exportMap.getCanvas = () => frozen;
+            }
+          } catch {
+            // 冻结失败（2D 上下文不可用等）→ 回退既有行为，不阻断导出。
+            exportMap = map;
+          }
           try {
             // Dynamic import: the exporter engine is heavy (canvas composition,
             // DPI/oversample, vector SVG/PDF generation, layout). Load on demand.
             const { MapExporterEngine } = await import('@/lib/map-kit/exporter');
             if (settled) return;
             const outcome = await MapExporterEngine.export(
-              { map, getHudState, idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS },
+              { map: exportMap, getHudState, idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS },
               (params || {}) as ExportRequest,
             );
             if (settled) return;
