@@ -31,7 +31,7 @@ const GEOMETRY_ALPHA_BY_TYPE: Record<string, string[]> = {
 
 export const LABEL_OVERLAY_SUFFIX = '__label_overlay';
 
-function labelsOnlyClone(layer: MapSpecLayer): MapSpecLayer | null {
+function labelsOnlyClone(layer: MapSpecLayer): (MapSpecLayer & { opacity?: number }) | null {
   const alphaKeys = GEOMETRY_ALPHA_BY_TYPE[String(layer.type)];
   // symbol（文字/图标本身就是标注）与未知类型不克隆 —— 不产生非法层。
   if (!alphaKeys) return null;
@@ -39,7 +39,7 @@ function labelsOnlyClone(layer: MapSpecLayer): MapSpecLayer | null {
   for (const key of alphaKeys) {
     (paint as Record<string, unknown>)[key] = 0;
   }
-  return {
+  const clone: MapSpecLayer & { opacity?: number } = {
     ...layer,
     id: `${layer.id}${LABEL_OVERLAY_SUFFIX}`,
     layout: { ...(layer.layout || {}), visibility: 'visible' },
@@ -50,6 +50,7 @@ function labelsOnlyClone(layer: MapSpecLayer): MapSpecLayer | null {
     opacity: 0,
     paint,
   };
+  return clone;
 }
 
 export interface LabelOverlayHudRow {
