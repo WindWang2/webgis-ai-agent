@@ -1320,6 +1320,14 @@ export interface ExportDeps {
   getHudState: () => any;
   /** #527：高 DPI 分支的 idle 等待截止毫秒（测试注入用），默认 EXPORT_IDLE_TIMEOUT_MS。 */
   idleTimeoutMs?: number;
+  /**
+   * 命令层在 `render` 回调当帧同步冻结的地图画布副本。未开
+   * `preserveDrawingBuffer` 时 GL 帧缓冲只在当帧有效，引擎经由动态 import
+   * 启动后再读 `map.getCanvas()` 得到的是已清空的缓冲（导出图地图区全黑）。
+   * 仅当引擎未触发重渲染（dpi ≤ 96 且相机未 fit）时它才代表当前帧；
+   * 高 DPI / 纸张档重渲染后在 idle 回调链内读新帧，不读旧帧。
+   */
+  frozenCanvas?: HTMLCanvasElement;
 }
 
 /** committed/live-composed MapSpec 的最小形状（layout 组件 + layers）。 */
@@ -2143,14 +2151,27 @@ async function runExportInternal(
       deps.idleTimeoutMs,
     );
 
-    const baseCanvas = map.getCanvas();
+    const liveCanvas = map.getCanvas();
+    // 重渲染分支（高 DPI / 纸张档 fit）在 idle 回调链内读新帧 —— 命令层
+    // 冻结的副本是重渲染之前的旧帧，不能用。未重渲染时冻结副本才是当前帧
+    // （此刻 live 画布的缓冲已因跨 await 失效）。
+    const rerendered = highDpi.mode !== 'skipped' || wysiwyg.fitted;
+    const frozen = deps.frozenCanvas;
+    const baseCanvas =
+      frozen &&
+      !rerendered &&
+      frozen.width === liveCanvas.width &&
+      frozen.height === liveCanvas.height
+        ? frozen
+        : liveCanvas;
     // #802: 默认 dpi=96 路径不调用 setPixelRatio，导出画布就是浏览器原生
     // backing store（css·devicePixelRatio）—— 比例尺/经纬网换算需要真实的
-    // 设备像素比，而非 dpi/96（HiDPI 上此前恰好错 dpr 倍）。clientWidth
-    // 不可得（测试环境）时回退到有效 pixelRatio。
+    // 设备像素比，而非 dpi/96（HiDPI 上此前恰好错 dpr 倍）。尺寸恒取实时
+    // 画布（冻结副本是游离元素，clientWidth 恒为 0）；clientWidth 不可得
+    // （测试环境）时回退到有效 pixelRatio。
     const canvasDpr =
-      baseCanvas.clientWidth > 0
-        ? baseCanvas.width / baseCanvas.clientWidth
+      liveCanvas.clientWidth > 0
+        ? liveCanvas.width / liveCanvas.clientWidth
         : targetPixelRatio > 1
           ? targetPixelRatio
           : 1;

@@ -120,7 +120,7 @@ describe('exportCommands export_map (V3 Promise<MapCommandResult> contract)', ()
     // 30s 看门狗 − 3s 降级重绘 − 5s fit − 2s 余量 = 20s：idle 超时后的降级链路
     // （重绘 3s + fit 5s）必须仍在看门狗之内完成，否则队列先 settle 'timeout'。
     expect(exportFn).toHaveBeenCalledTimes(1);
-    const deps = exportFn.mock.calls[0][0] as { idleTimeoutMs?: number };
+    const deps = exportFn.mock.calls.at(-1)![0] as { idleTimeoutMs?: number };
     expect(deps.idleTimeoutMs).toBe(20_000);
   });
 });
@@ -138,19 +138,43 @@ describe('export_map 当帧冻结画布（Case 5 导出全黑复盘）', () => {
 
     const map = makeMockMaplibreMap();
     const glCanvas = map.getCanvas();
+    map.getCanvas.mockReturnValue(glCanvas);
     const promise = exportCommands.export_map.run(makeCtx(map, { format: 'png' }));
     map._fire('render');
     await vi.advanceTimersByTimeAsync(0);
     await expect(promise).resolves.toEqual({ status: 'succeeded' });
 
     expect(drawImage).toHaveBeenCalledTimes(1);
-    expect(drawImage.mock.calls[0][0].width).toBe(glCanvas.width);
+    expect(drawImage.mock.calls[0][0]).toBe(glCanvas);
     expect(drawImage.mock.calls[0].slice(1)).toEqual([0, 0]);
-    const engineMap = exportFn.mock.calls[0][0].map;
-    // 引擎拿到的是冻结副本（真实 2D canvas）而非原始 canvas-like 对象
-    expect(engineMap.getCanvas()).toBeInstanceOf(HTMLCanvasElement);
-    // 原型链保留地图其余方法（getZoom 等仍可用）
-    expect(typeof engineMap.getZoom).toBe('function');
+    const deps = exportFn.mock.calls.at(-1)![0] as {
+      map: unknown;
+      frozenCanvas?: HTMLCanvasElement;
+    };
+    // 冻结副本经 deps.frozenCanvas 显式交给引擎，由引擎决定是否采用
+    expect(deps.frozenCanvas).toBeInstanceOf(HTMLCanvasElement);
+    expect(deps.frozenCanvas!.width).toBe(glCanvas.width);
+    expect(deps.frozenCanvas!.height).toBe(glCanvas.height);
+    // map 原样传递（身份不变）—— 高 DPI / 纸张档重渲染后引擎仍从真实地图读新帧
+    expect(deps.map).toBe(map);
+    getContextSpy.mockRestore();
+  });
+
+  it('2D 上下文不可用时冻结失败 → 不传副本、不阻断导出', async () => {
+    const { MapExporterEngine } = await import('@/lib/map-kit/exporter');
+    const exportFn = MapExporterEngine.export as ReturnType<typeof vi.fn>;
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(null);
+
+    const map = makeMockMaplibreMap();
+    const promise = exportCommands.export_map.run(makeCtx(map, { format: 'png' }));
+    map._fire('render');
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(promise).resolves.toEqual({ status: 'succeeded' });
+
+    const deps = exportFn.mock.calls.at(-1)![0] as { map: unknown; frozenCanvas?: HTMLCanvasElement };
+    expect(deps.frozenCanvas).toBeUndefined();
+    expect(deps.map).toBe(map);
     getContextSpy.mockRestore();
   });
 });
