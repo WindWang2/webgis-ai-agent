@@ -52,7 +52,11 @@ _SNIPPETS = {
     "webgis_cartography_status": "Zero-argument verdict pull AFTER the map changed. Call with {}.",
     "query_local_poi": "China POI. district + subtype, e.g. 成都市 + 小学.",
     "get_local_admin_boundary": "China admin boundary. name e.g. 成都市.",
-    "list_available_tools": "Discover long-tail GIS names by domain, then call them via webgis_execute.",
+    # 旧文案「then call them via webgis_execute」引导模型把原生工具包进
+    # proxy —— 正是守卫拒绝的用法（do not wrap native tool …），在 QA 实测中
+    # 反复触发 exact_repeat_failure 并导致回合被 no-progress 守卫收尾。
+    # 原生工具是一等公民：发现后直接点名调用。
+    "list_available_tools": "Discover long-tail GIS names by domain, then call them DIRECTLY (native tools are first-class — never wrap them inside webgis_execute).",
 }
 
 ResolvedKind = Literal["native", "execute", "reject", "passthrough"]
