@@ -25,55 +25,10 @@ def client():
 
 @pytest.fixture
 def auth_headers():
-    """Authenticated callers use the same metadata endpoint.
-
-    #2388 M3 / security F-07：出示 Bearer 即复核 DB 实时身份（未知用户 →
-    401，不再软降级匿名）—— 夹具先在全局库 seed 真实用户再铸 token（与
-    test_geocompute_v6_routes 的全局库 seed 惯例同款）。夹具只删**自己建的**
-    行：既有的 org 1 / 用户不动，不把残留留给同库的后续测试。"""
-    from datetime import datetime, timezone
-
+    """Authenticated callers use the same metadata endpoint."""
     from app.core.auth import create_access_token
-    from app.core.database import Engine as GlobalEngine, SessionLocal
-    from app.models.db_model import Base, Organization, User
-
-    # 全局 Engine 可能是空 sqlite 文件（本地）或已 migrate 的 Postgres（CI）。
-    Base.metadata.create_all(bind=GlobalEngine, checkfirst=True)
-    now = datetime.now(timezone.utc)
-    created = {"org": False, "user": False}
-    db = SessionLocal()
-    try:
-        # Postgres（CI）强制 users.org_id → organizations.id 外键：先落 org 1。
-        if db.get(Organization, 1) is None:
-            db.add(Organization(id=1, name="skill-api", slug="skill-api-org"))
-            created["org"] = True
-        if db.get(User, "skill-user") is None:
-            created["user"] = True
-            db.add(User(
-                id="skill-user", username="s", email="skill-user@example.com",
-                password_hash="scrypt$16384$8$1$00$00", role="viewer",
-                is_active=True, token_version=0, org_id=1,
-                created_at=now, updated_at=now,
-            ))
-        db.commit()
-    finally:
-        db.close()
     token = create_access_token({"sub": "skill-user", "username": "s", "role": "viewer"})
-    yield {"Authorization": f"Bearer {token}"}
-    db = SessionLocal()
-    try:
-        if created["user"]:
-            row = db.get(User, "skill-user")
-            if row is not None:
-                db.delete(row)
-        if created["org"]:
-            # 仅当 org 1 确由本夹具建且已无用户挂靠时才回收（外键安全）。
-            row = db.get(Organization, 1)
-            if row is not None and not db.query(User).filter(User.org_id == 1).count():
-                db.delete(row)
-        db.commit()
-    finally:
-        db.close()
+    return {"Authorization": f"Bearer {token}"}
 
 
 class TestSkillListAPI:
@@ -99,19 +54,50 @@ class TestSkillListAPI:
         finally:
             _md_skills.pop("urban_planning_x", None)
 
-    def test_list_skills_empty(self, client, auth_headers):
-        resp = client.get("/api/v1/chat/skills", headers=auth_headers)
+    def test_list_skills_empty(self, client):
+        """匿名空目录 = 200 {"skills": []}（端点 optional-auth 匿名优先）。"""
+        resp = client.get("/api/v1/chat/skills")
         assert resp.status_code == 200
         assert resp.json() == {"skills": []}
 
-    def test_list_skills_returns_loaded_skills(self, client, auth_headers):
+    def test_list_skills_invalid_bearer_rejected_not_soft_degraded(self, client, auth_headers):
+        """#2388 M3 契约：出示 Bearer 但校验失败（合成 token 的用户不在
+        DB 实时身份面）→ 401，**不软降级为匿名**（与 with_version 强一致；
+        docs/dev/endpoint-scope-matrix.csv 该行 auth_user=Y）。401 响应
+        也不泄露技能元数据。"""
         _md_skills["urban_planning"] = {
             "description": "城市规划设计",
             "body": "分析城市布局...",
             "filename": "urban_planning.md",
         }
-        resp = client.get("/api/v1/chat/skills", headers=auth_headers)
-        assert resp.status_code == 200
-        data = resp.json()
-        assert len(data["skills"]) == 1
-        assert data["skills"][0]["name"] == "urban_planning"
+        try:
+            resp = client.get("/api/v1/chat/skills", headers=auth_headers)
+            assert resp.status_code == 401
+            assert "urban_planning" not in resp.text
+        finally:
+            _md_skills.pop("urban_planning", None)
+
+    def test_list_skills_authenticated_user_sees_catalog(self, client, auth_headers):
+        """有效已认证用户 → 200 且能看到目录（正向覆盖保留：DB 实时身份
+        面经 dependency_overrides 提供——最小 app 无 DB，#2388 M3 语义下
+        只有通过实时复核的 Bearer 才到得了 200）。"""
+        from app.core.auth import get_current_user_optional
+
+        _md_skills["urban_planning"] = {
+            "description": "城市规划设计",
+            "body": "分析城市布局...",
+            "filename": "urban_planning.md",
+        }
+        client.app.dependency_overrides[get_current_user_optional] = lambda: {
+            "user_id": "skill-user", "role": "viewer", "scopes": set(),
+        }
+        try:
+            resp = client.get("/api/v1/chat/skills", headers=auth_headers)
+            assert resp.status_code == 200
+            data = resp.json()
+            assert len(data["skills"]) == 1
+            assert data["skills"][0]["name"] == "urban_planning"
+            assert "分析城市布局" not in resp.text
+        finally:
+            client.app.dependency_overrides.pop(get_current_user_optional, None)
+            _md_skills.pop("urban_planning", None)

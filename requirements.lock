@@ -108,7 +108,7 @@ faiss-cpu==1.16.1
     # via -r requirements.txt
 fastapi==0.168.0
     # via -r requirements.txt
-filelock==4.5.1
+filelock==4.5.3
     # via
     #   huggingface-hub
     #   torch
@@ -512,7 +512,7 @@ simplejson==4.3.0
     # via rasterstats
 six==1.17.0
     # via python-dateutil
-soupsieve==4.1.4
+soupsieve==4.1.5
     # via beautifulsoup4
 sqlalchemy==2.0.59
     # via

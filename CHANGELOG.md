@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.1.13] - 2026-12-13
+
+统计：收录 2026-12-12 至 2026-12-13 合入 master 的全部 **9 个合并提交**（范围 `55aff956c..origin/master`，即 `git log --merges --first-parent 55aff956c..origin/master` 的全部输出；PR #2416–#2421 + #2435–#2437：12-12 波次 5 条（P1–P5）+ 智能体 Python 执行工具 1 条 + Bandit 豁免/派生刷新工作流/派生文件重生成 3 条）。按主题分组，组内按合并顺序。
+
+**迁移修订号变更提示（本波 12-13 P1 重编号）**：年鉴迁移已从 `0119_yearbook_local_cartography` 改号为 `0120_yearbook_local_cartography`（alloc 制度要求文件名/revision/预登记三者一致；0119 归 workflow v6 治理迁移）。本地数据库若已应用旧修订号，先执行 `alembic stamp 0120_yearbook_local_cartography` 再 `alembic upgrade head`。
+
+### 12-12 基线波次（5 条）
+
+- PR #2416 p1: 启动阻断与新增红灯清零（P0：0118 迁移 Boolean 字面量 + Schemathesis loader 超时 + 性能门测量加固/Event loop 泄漏 + Lockfile 新鲜度根因 fastapi 0.168 + Mypy/Debt 棘轮复核 + 派生文件复核 + CHANGELOG 0.1.12 + 台账补账）
+- PR #2417 p2: 六分片终零（final zero）——全量 pytest 分片 6/6 绿（GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO）
+- PR #2418 feat: 加上年鉴出版与本地制图工作台（年鉴发布版本指针/审计事件 + 专题制图三模板 + 批量出图 + QA 门，ADR-0340）
+- PR #2419 p4: 工作流运行时 v6——模板订阅自动跟踪 + 统一预算口径 + 审批 RBAC + 运行 SLA 监控与通知事件（ADR-0341）
+- PR #2420 p5: Pi 会话分叉/分叉对比 + provider 切换事件会话归属 + 决策摘要分页全量 + 自适应 tier2（ADR-0342）
+
+### 智能体工具（1 条）
+
+- PR #2421 feat: agent 隔离 Python 代码执行工具（`execute_python` / `python_workspace` 沙箱面）
+
+### 安全与 CI（2 条）
+
+- PR #2435 fix: Bandit B102 行级豁免（Python 执行沙箱入口）
+- PR #2436 ci: `derived-artifacts-refresh` 工作流（派生文件一键刷新车道：OpenAPI 快照显式闸 + 迭代刷新 + 分支推送，不直推 master）
+
+### 派生文件（1 条）
+
+- PR #2437 chore: 派生文件重新生成（7 个 docs 文件与合并后代码重新生成结果对齐）
+
 ## [0.1.12] - 2026-12-12
 
 统计：收录 2026-12-10 至 2026-12-12 合入 master 的全部 **8 个合并提交**（范围 `19c9039c5..55aff956c`，即 `git log --merges --first-parent 19c9039c5..origin/master` 的全部输出；PR #2408–#2415：12-10 波次 5 条（P1/P5/P4/P2/P3）+ 本地制图与年鉴修复 3 条）。其中 #2408/#2409 已在 0.1.11 节先行收录，本节按「条目数 = 范围合并命令输出数（8）」的对账口径重复列出，非新内容。按主题分组，组内按合并顺序。

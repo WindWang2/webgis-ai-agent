@@ -133,8 +133,9 @@ batch job 行即统一 durable 表 `analysis_tasks` 行）。yearbook 增量：
 
 ### WP6 发布回滚（revert 语义）
 
-**版本指针**：`yearbook_publications` 表（迁移 `0119_yearbook_local_cartography`，
-additive 幂等）——`(product_id, version)` 唯一、`is_current` 单列当前
+**版本指针**：`yearbook_publications` 表（迁移 `0120_yearbook_local_cartography`，
+原领 `0119_yearbook_local_cartography` 后按 alloc 制度改号，见 CHANGELOG 0.1.13
+stamp 指引；additive 幂等）——`(product_id, version)` 唯一、`is_current` 单列当前
 指针（`AtlasTemplate.is_latest` 同款）、`snapshot` 冻结发布快照
 （`yearbook_publication_snapshot.v1`：地图清单 + QA 摘要 + 门证据）。
 

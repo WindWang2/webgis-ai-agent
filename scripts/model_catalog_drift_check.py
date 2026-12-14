@@ -1,27 +1,28 @@
 #!/usr/bin/env python
-"""模型目录漂移检查（ADR-0339 WP6；只报告，绝不升 pin）。
+"""模型目录漂移检查（只报告；ADR-0339 WP6 / model-catalog-refresh.yml）。
 
-比较 `.build-manifest.json` 的 ``model_data_cache_key``（最近一次在线重建
-实际采用的聚合器输出 sha256-16）与 pin 提交内 ``models.generated.ts`` 的
-digest（基线键）。上游聚合器前进 → 两键不一致 = DRIFT → 只开 issue 报告；
-升 pin 须按 PI_UPSTREAM_COMPAT_MATRIX §3 的六步证据链，本脚本不代做。
+被 ``.github/workflows/model-catalog-refresh.yml``（周一 03:17 UTC +
+workflow_dispatch）调用：隔离 checkout 上 ``build-vendor-pi.sh
+--refresh-models`` 在线刷新后，比较 ``vendor/pi/.build-manifest.json`` 的
+``model_data_cache_key``（= 聚合器 ``packages/ai/src/models.generated.ts``
+sha256-16，算法见 build-vendor-pi.sh）与 ``--baseline-key``（pin 提交的
+聚合器 digest）。口径见 ``docs/PI_RUNTIME_CONTRACT.md`` §20.4 与
+``docs/PI_UPSTREAM_COMPAT_MATRIX.md`` H20。
 
-退出码契约（docs/PI_RUNTIME_CONTRACT.md §20.4）：
-  0 = NO DRIFT（键一致）
-  2 = DRIFT（键不一致 —— CI 侧继续开 issue，本退出码被工作流按
-      ``PIPESTATUS[0]`` 消费，不视为步骤失败）
-  3 = 无法判定（manifest 缺失/损坏、vendor/pi 子模块缺席或读取失败 ——
-      工作流按非 0/2 退出码直接红）
+退出码：
+    0  无漂移（键相等）
+    2  漂移（键不等 → workflow 据此继续开 issue，只报告）
+    3  构建失效（manifest 缺失 / 不可解析 / 缺 ``model_data_cache_key``，
+        或 ``--baseline-key`` 非 16 位十六进制 —— 无法判定，直接红）
 
-用法：
-    python scripts/model_catalog_drift_check.py                # 本地等价命令
-    python scripts/model_catalog_drift_check.py \
-        --manifest vendor/pi/.build-manifest.json \
-        --baseline-key <sha256-16> \
-        --github-output --body-file model-catalog-drift-body.md
+只报告：不升 pin、不改 floor、不改写仓库内任何文件；唯一的输出面是
+``--github-output``（向 ``$GITHUB_OUTPUT`` 追加 ``drifted=true|false`` 行）
+与 ``--body-file``（issue 正文 markdown）。全程只读 vendor。
 
-``--github-output``（flag）把 ``drifted=true|false`` 追加到 ``$GITHUB_OUTPUT``；
-也可 ``--github-output <path>`` 显式指定文件。
+本地等价命令（无参可跑；manifest 回退默认路径，baseline-key 回退从
+vendor/pi pin 提交自算，算法同 workflow 的 baseline 步骤）::
+
+    python scripts/model_catalog_drift_check.py
 """
 from __future__ import annotations
 
@@ -29,119 +30,178 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional
 
-REPO = Path(__file__).resolve().parents[1]
-DEFAULT_MANIFEST = REPO / "vendor" / "pi" / ".build-manifest.json"
-PIN_MODEL_DATA = "packages/ai/src/models.generated.ts"
-KEY_LENGTH = 16
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_MANIFEST = REPO_ROOT / "vendor" / "pi" / ".build-manifest.json"
+VENDOR_DIR = REPO_ROOT / "vendor" / "pi"
+AGGREGATOR_PATH = "packages/ai/src/models.generated.ts"
+
+_HEX16_RE = re.compile(r"^[0-9a-f]{16}$")
+
+EXIT_OK = 0
+EXIT_DRIFT = 2
+EXIT_INVALID = 3
 
 
-def _sha16(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()[:KEY_LENGTH]
-
-
-def _read_manifest(path: Path) -> tuple[str | None, dict]:
-    """读 manifest 的 model_data_cache_key 与元数据；缺失/损坏 → (None, {})。"""
+def _compute_baseline_key() -> Optional[str]:
+    """从 vendor/pi pin 提交读取聚合器内容的 sha256-16（workflow baseline 步骤同款）。"""
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None, {}
-    if not isinstance(payload, dict):
-        return None, {}
-    key = payload.get("model_data_cache_key")
-    if not isinstance(key, str) or len(key) != KEY_LENGTH:
-        return None, {}
-    return key, payload
-
-
-def _pin_baseline_key() -> str | None:
-    """从 vendor/pi 子模块 pin 提交读 models.generated.ts 的 sha256-16。
-
-    子模块未 init / 非 git 仓 / 路径缺席 → None（exit 3 —— 无法判定）。
-    """
-    vendor = REPO / "vendor" / "pi"
-    if not (vendor / ".git").exists():
-        return None
-    try:
-        raw = subprocess.run(
-            ["git", "-C", str(vendor), "show", f"HEAD:{PIN_MODEL_DATA}"],
-            capture_output=True, check=True, timeout=60,
+        blob = subprocess.run(
+            ["git", "-C", str(VENDOR_DIR), "show", f"HEAD:{AGGREGATOR_PATH}"],
+            check=True,
+            capture_output=True,
+            timeout=30,
         ).stdout
     except (subprocess.SubprocessError, OSError):
         return None
-    return _sha16(raw)
+    return hashlib.sha256(blob).hexdigest()[:16]
 
 
-def _append_github_output(target: Path, drifted: bool) -> None:
-    with target.open("a", encoding="utf-8") as fh:
-        fh.write(f"drifted={'true' if drifted else 'false'}\n")
+def _load_cache_key(manifest_path: Path) -> Optional[str]:
+    """读 manifest 的 model_data_cache_key；缺失/损坏/缺字段 → None（调用方 exit 3）。"""
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    key = data.get("model_data_cache_key")
+    if not isinstance(key, str) or not _HEX16_RE.match(key):
+        return None
+    return key
 
 
-def _body(manifest_path: Path, baseline: str, current: str, meta: dict) -> str:
-    return "\n".join([
-        "## PI vendor 模型目录漂移（只报告）",
+def _write_github_output(enabled: bool, drifted: Optional[bool]) -> None:
+    """--github-output：向 $GITHUB_OUTPUT 追加 drifted=<bool> 行（append 语义）。
+
+    ``drifted=None``（构建失效、结果无法判定）不写 —— workflow 只在 exit 2
+    时消费 ``drifted``，exit 3 直接红；未启用 flag 或写失败均不改变退出码。
+    """
+    if not enabled or drifted is None:
+        return
+    value = os.environ.get("GITHUB_OUTPUT")
+    if not value:
+        return
+    try:
+        with Path(value).open("a", encoding="utf-8") as f:
+            f.write(f"drifted={'true' if drifted else 'false'}\n")
+    except OSError as exc:
+        # 写 output 失败不改变退出码，但要留痕（债务棘轮：静默 except 零容忍）。
+        print(f"WARN: GITHUB_OUTPUT 写入失败: {exc}", file=sys.stderr)
+
+
+def _read_manifest_pin(manifest_path: Path) -> Optional[str]:
+    """读 manifest 的 ``pin`` 字段（body 披露用；失败诚实 unknown，不阻断）。"""
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if isinstance(data, dict):
+        got = data.get("pin")
+        if isinstance(got, str):
+            return got
+    return None
+
+
+def _render_body(
+    manifest_path: Path,
+    cache_key: str,
+    baseline_key: str,
+    pin: Optional[str],
+) -> str:
+    lines = [
+        "## model catalog drift（只报告）",
         "",
-        f"- pin：`{meta.get('pin', 'unknown')}`（{meta.get('describe', 'unknown')}）",
-        f"- 基线键（pin 提交 models.generated.ts sha256-16）：`{baseline}`",
-        f"- 当前键（{manifest_path} model_data_cache_key，"
-        f"mode={meta.get('model_data_mode', 'unknown')}）：`{current}`",
+        f"- manifest: `{manifest_path}`",
+        f"- pin: `{pin or 'unknown'}`",
+        f"- manifest `model_data_cache_key`: `{cache_key}`",
+        f"- baseline（pin 提交聚合器 digest）: `{baseline_key}`",
         "",
-        "上游聚合器输出已与 pin 内目录不一致。**本 issue 只报告；升 pin 必须",
-        "按 docs/PI_UPSTREAM_COMPAT_MATRIX.md §3 的六步证据链**，禁止由本",
-        "工作流自动改写隔离 pin（ADR-0339 WP6 契约）。",
+        "在线刷新后的聚合器 digest 与 pin 提交不一致 —— 上游 models.dev",
+        "目录已漂移。本 issue 只报告：**绝不升 pin、不改 floor**；升级",
+        "须按 PI_UPSTREAM_COMPAT_MATRIX §3 的六步证据流程评估。",
         "",
-        "复核：`python scripts/model_catalog_drift_check.py`（exit 0/2/3）。",
-    ])
+        f"baseline key 来源：`git -C vendor/pi show HEAD:{AGGREGATOR_PATH}`",
+        "的 sha256 前 16 位（见 `scripts/build-vendor-pi.sh`）。",
+    ]
+    return "\n".join(lines) + "\n"
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST,
-                        help="build manifest 路径（默认 vendor/pi/.build-manifest.json）")
-    parser.add_argument("--baseline-key", default=None,
-                        help="pin 提交聚合器 sha256-16（缺省由 vendor/pi 子模块现算）")
-    parser.add_argument("--github-output", nargs="?", const="ENV", default=None,
-                        metavar="PATH",
-                        help="追加 drifted=true|false（flag 形态写 $GITHUB_OUTPUT）")
-    parser.add_argument("--body-file", type=Path, default=None,
-                        help="issue 正文 markdown 输出路径")
+def main(argv: Optional[list] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="模型目录漂移检查（只报告；ADR-0339 WP6）",
+    )
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=DEFAULT_MANIFEST,
+        help=f"构建 manifest 路径（默认 {DEFAULT_MANIFEST}）",
+    )
+    parser.add_argument(
+        "--baseline-key",
+        default=None,
+        help="pin 提交聚合器 digest（sha256-16）；缺省时从 vendor/pi pin 自算",
+    )
+    parser.add_argument(
+        "--github-output",
+        action="store_true",
+        help="向 $GITHUB_OUTPUT 追加 drifted=true|false（供 workflow gate 判定）",
+    )
+    parser.add_argument(
+        "--body-file",
+        type=Path,
+        default=None,
+        help="漂移时写出 issue 正文 markdown（无漂移时不写）",
+    )
     args = parser.parse_args(argv)
 
-    current, meta = _read_manifest(args.manifest)
-    baseline = args.baseline_key or _pin_baseline_key()
-    if current is None or baseline is None:
+    manifest_path = (
+        args.manifest if args.manifest.is_absolute()
+        else (Path.cwd() / args.manifest)
+    ).resolve()
+    cache_key = _load_cache_key(manifest_path)
+    if cache_key is None:
         print(
-            f"[model-catalog-drift] INDETERMINATE (exit 3)："
-            f"manifest 可读={current is not None}，"
-            f"基线键可导出={baseline is not None}",
-            file=sys.stderr,
+            f"INVALID: manifest 不可判定（缺失/不可解析/缺 model_data_cache_key）: "
+            f"{manifest_path}",
         )
-        return 3
+        _write_github_output(args.github_output, None)
+        return EXIT_INVALID
 
-    drifted = current != baseline
-    if drifted:
-        print(f"[model-catalog-drift] DRIFT：baseline={baseline} current={current}")
-        if args.body_file is not None:
-            args.body_file.write_text(
-                _body(args.manifest, baseline, current, meta), encoding="utf-8")
-    else:
-        print(f"[model-catalog-drift] NO DRIFT（{baseline}）")
+    baseline_key = args.baseline_key
+    if baseline_key is None:
+        baseline_key = _compute_baseline_key()
+        if baseline_key is None:
+            print("INVALID: 无法从 vendor/pi pin 自算 baseline key（submodule 未检出？）")
+            _write_github_output(args.github_output, None)
+            return EXIT_INVALID
+    if not _HEX16_RE.match(baseline_key):
+        print(f"INVALID: --baseline-key 须为 16 位十六进制，实际 {baseline_key!r}")
+        _write_github_output(args.github_output, None)
+        return EXIT_INVALID
 
-    if args.github_output is not None:
-        if args.github_output == "ENV":
-            env_value = os.environ.get("GITHUB_OUTPUT")
-            if env_value:
-                _append_github_output(Path(env_value), drifted)
-            else:
-                print("[model-catalog-drift] --github-output 但 GITHUB_OUTPUT 未设，跳过",
-                      file=sys.stderr)
-        else:
-            _append_github_output(Path(args.github_output), drifted)
-    return 2 if drifted else 0
+    if cache_key == baseline_key:
+        print(f"NO DRIFT: model_data_cache_key == baseline == {cache_key}")
+        _write_github_output(args.github_output, False)
+        return EXIT_OK
+
+    pin = _read_manifest_pin(manifest_path)
+    body = _render_body(manifest_path, cache_key, baseline_key, pin)
+    if args.body_file is not None:
+        args.body_file.parent.mkdir(parents=True, exist_ok=True)
+        args.body_file.write_text(body, encoding="utf-8")
+    print(
+        f"DRIFT: manifest model_data_cache_key={cache_key} != "
+        f"baseline={baseline_key}（只报告；升 pin 须六步证据）",
+    )
+    _write_github_output(args.github_output, True)
+    return EXIT_DRIFT
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())

@@ -101,12 +101,17 @@
     ],
     "zcode/p4-atlas-v5-workflow-v5": [
       "0118"
+    ],
+    "zcode/p4-workflow-v6-governance": [
+      "0119"
+    ],
+    "zcode/p3-yearbook-local-cartography": [
+      "0120"
     ]
   },
   "legacy_merged": {
     "0034": "四 epic 并行撞号 → c0d8322aa2cb merge（勿再新增 0034_ 前缀）",
-    "0035": "三 epic 并行撞号 → c1e2f3a4b5c6 merge（勿再新增 0035_ 前缀）",
-    "0119": "P3 #2418 与 P4 #2419 并行撞号 → P3 的 0119_yearbook_local_cartography 线性挂在 0119_workflow_v6_governance 之后（单头；勿再新增 0119_ 前缀）"
+    "0035": "三 epic 并行撞号 → c1e2f3a4b5c6 merge（勿再新增 0035_ 前缀）"
   },
   "reservations": {
     "0046": {
@@ -209,6 +214,18 @@
       "revision": "0109_data_join_runs_job_id_bigint",
       "down_revision": "0108_layers_org_fk_ondelete",
       "file": "0109_data_join_runs_job_id_bigint.py"
+    },
+    "0119": {
+      "branch": "zcode/p4-workflow-v6-governance",
+      "revision": "0119_workflow_v6_governance",
+      "down_revision": "0118_atlas_v5_workflow_v5",
+      "file": "0119_workflow_v6_governance.py"
+    },
+    "0120": {
+      "branch": "zcode/p3-yearbook-local-cartography",
+      "revision": "0120_yearbook_local_cartography",
+      "down_revision": "0119_workflow_v6_governance",
+      "file": "0120_yearbook_local_cartography.py"
     }
   }
 }

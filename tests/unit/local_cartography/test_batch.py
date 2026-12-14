@@ -77,16 +77,13 @@ def job_env(tmp_path, monkeypatch):
         finally:
             db.close()
 
-    # submit.py 在模块导入期就把 db_session 绑进自己的命名空间（worker.py 是
-    # 函数内惰性 import）：只打源头模块对提交侧不生效 —— 单跑时 submit 尚未
-    # 导入、首次导入落在打桩之后才碰巧取到桩；分片里该模块早被别的测试导入，
-    # 提交侧写全局库、任务侧读临时库 → `job N not found`（12-13 P2 D45）。
     monkeypatch.setattr("app.tools._utils.db_session", fake_db_session)
-    import app.services.jobs.submit as submit_mod
-    import app.services.jobs.worker as worker_mod
-
-    monkeypatch.setattr(submit_mod, "db_session", fake_db_session)
-    monkeypatch.setattr(worker_mod, "db_session", fake_db_session, raising=False)
+    # submit.py 以「from … import db_session」在 import 期绑定会话工厂；
+    # 不补丁这一绑定的话，若本模块首次 import 发生在其他测试的补丁窗口内
+    # （如先跑 yearbook 路由测试），submit 会把 job 写进另一测试的孤立
+    # tmp 库，worker 侧查不到 → AlreadyFinished（顺序依赖 flake，
+    # 根因与修复见 planning/GOAL-20261212-P3-YEARBOOK-LOCAL-CARTOGRAPHY-WORKBENCH/DECISIONS.md D15）。
+    monkeypatch.setattr("app.services.jobs.submit.db_session", fake_db_session)
     yield {"factory": factory, "exports": tmp_path}
     if db_file.exists():
         db_file.unlink()

@@ -16,19 +16,22 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
-  # CI workflow governance 契约（tests/test_ci_workflow_governance_contract.py）：
-  # cancel-in-progress 必须按 pr/push 区分（仅取消 PR；schedule/dispatch 不取消，
-  # 周报 lane 不因重叠 dispatch 丢运行）。
-  group: model-catalog-refresh-${{ github.event_name }}
+  group: model-catalog-refresh
+  # 治理不变量（G15）：cancel-in-progress 仅对 pull_request 取值；本 workflow
+  # 只有 schedule / workflow_dispatch 触发，表达式恒 false —— 语义与原先
+  # false 等价（调度 run 绝不被并发组取消）。
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   catalog-drift:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # 开漂移 issue 需要 issues: write（job 级显式声明；顶层保持最小权限）。
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

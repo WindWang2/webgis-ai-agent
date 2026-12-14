@@ -16,8 +16,8 @@ from app.main import app
 
 client = TestClient(app)
 
-def _auth(user_id: str, role: str = "editor", org_id: int | None = 1) -> dict[str, str]:
-    # org_id 进 JWT claim（get_current_user 以 DB 实时 org 为准 —— claim 仅兜底）。
+def _auth(user_id: str, role: str = "editor") -> dict[str, str]:
+    # org_id 进 JWT claim（get_current_user 从 token 读 org —— 不查 DB）。
     # 12h TTL：模块级 token 在 collection 时铸造，CI Backend 套件跑到本文件
     # 已 >30min（默认 TTL 会过期 → 401），与 test_templates_api 同款纪律。
     from datetime import timedelta
@@ -25,16 +25,13 @@ def _auth(user_id: str, role: str = "editor", org_id: int | None = 1) -> dict[st
     from app.core.auth import create_access_token
 
     return {
-        "Authorization": f"Bearer {create_access_token({'sub': user_id, 'role': role, 'org_id': org_id}, expires_delta=timedelta(hours=12))}"
+        "Authorization": f"Bearer {create_access_token({'sub': user_id, 'role': role, 'org_id': 1}, expires_delta=timedelta(hours=12))}"
     }
 
 
 _AUTH = _auth("gc-v6-user")
-# c3a9cad47（11-14）：全局集群控制面拒绝组织管理员（_reject_org_scoped_
-# cluster_admin）—— 平台管理员必须无 org 域；组织管理员作为负例钉 403
-# （与 test_geocompute_v7_cluster 同款）。
-_AUTH_ADMIN = _auth("gc-v6-platformadmin", role="admin", org_id=None)
-_AUTH_ORG_ADMIN = _auth("gc-v6-admin", role="admin", org_id=1)
+_AUTH_ADMIN = _auth("gc-v6-admin", role="admin")
+_AUTH_SUPERADMIN = _auth("gc-v6-superadmin", role="admin")
 
 
 @pytest.fixture(autouse=True)
@@ -79,29 +76,42 @@ def v6_env(tmp_path, monkeypatch):
         if db.get(Organization, 1) is None:
             db.add(Organization(id=1, name="gc-v6", slug="gc-v6-org"))
         now = datetime.now(timezone.utc)
-        for uid, uname, role, org in (
-            ("gc-v6-user", "gc-v6-user", "editor", 1),
-            ("gc-v6-admin", "gc-v6-admin", "admin", 1),
-            # 平台管理员（无 org 域）：全局集群控制面 /cluster/metrics 的
-            # 正例身份（c3a9cad47 起组织管理员被该面 403）。
-            ("gc-v6-platformadmin", "gc-v6-platformadmin", "admin", None),
-            ("gc-v6-other", "gc-v6-other", "editor", 1),
+        for uid, uname, role in (
+            ("gc-v6-user", "gc-v6-user", "editor"),
+            ("gc-v6-admin", "gc-v6-admin", "admin"),
+            ("gc-v6-other", "gc-v6-other", "editor"),
         ):
             u = db.get(User, uid)
             if u is None:
                 db.add(User(
                     id=uid, username=uname, email=f"{uname}@example.com",
                     password_hash="scrypt$16384$8$1$00$00", role=role,
-                    is_active=True, token_version=0, org_id=org,
+                    is_active=True, token_version=0, org_id=1,
                     created_at=now, updated_at=now,
                 ))
             else:
-                # dev 库残留的同名用户可能是旧 seed（org 域与本文件不符）——
-                # 本文件背压/隔离/集群 metrics 用例依赖 org 域的确定性
-                u.org_id = org
+                # dev 库残留的同名用户可能是旧 seed（无 org_id）——
+                # 本文件背压/隔离用例依赖 org_id=1 的确定性
+                u.org_id = 1
                 u.role = role
                 u.is_active = True
                 u.updated_at = now
+        # 全局 admin（org_id=NULL，c3a9cad47 后唯一可读全局集群控制面的
+        # 角色）：Postgres 侧 org_id 可空（FK 仅在非 NULL 时强制）。
+        su = db.get(User, "gc-v6-superadmin")
+        if su is None:
+            db.add(User(
+                id="gc-v6-superadmin", username="gc-v6-superadmin",
+                email="gc-v6-superadmin@example.com",
+                password_hash="scrypt$16384$8$1$00$00", role="admin",
+                is_active=True, token_version=0, org_id=None,
+                created_at=now, updated_at=now,
+            ))
+        else:
+            su.org_id = None
+            su.role = "admin"
+            su.is_active = True
+            su.updated_at = now
         db.commit()
     finally:
         db.close()
@@ -262,12 +272,19 @@ class TestCancelUpgrade:
 
 class TestClusterMetrics:
     def test_metrics_admin_only_shape(self, v6_env):
-        # 组织管理员拿不到全局集群视图（c3a9cad47 拒绝语义从隐式变钉死）。
-        denied = client.get("/api/v1/geocompute/cluster/metrics",
-                            headers=_AUTH_ORG_ADMIN)
-        assert denied.status_code == 403
+        # 三段鉴权契约（c3a9cad47：org admin 不读全局集群控制面）：
+        # 匿名 401 → 非管理员/org admin 403 → 全局 admin 200。
+        anon = client.get("/api/v1/geocompute/cluster/metrics")
+        assert anon.status_code == 401
+        editor = client.get("/api/v1/geocompute/cluster/metrics",
+                            headers=_AUTH)
+        assert editor.status_code == 403
+        org_admin = client.get("/api/v1/geocompute/cluster/metrics",
+                               headers=_AUTH_ADMIN)
+        assert org_admin.status_code == 403
+        assert "org admins cannot read" in org_admin.text
         resp = client.get("/api/v1/geocompute/cluster/metrics",
-                          headers=_AUTH_ADMIN)
+                          headers=_AUTH_SUPERADMIN)
         assert resp.status_code == 200
         data = resp.json()
         # 有界基数：封闭词表 + 有界投影

@@ -61,3 +61,16 @@
 - D10 map-studio-tab 挂载接触面（1 StudioSection + 1 import，journeys 可达性要求，最小 diff）。
 - D13 车道证据（backend/quick）为 runner opt-in 面：RELEASE_READINESS verdict=NOT-READY 仅因
   未提供 `--runner-report`（任务书未要求跑 runner 车道；4 现场闸 + preflight 全 pass，快照字节自洽）。
+
+## 2026-12-13 复验波 · 独立对抗 review 登记
+
+- **对象**：本波唯一代码 diff（test_batch.py +5 / test_yearbook_routes.py +8，顺序依赖 flake 修复）。
+- **Reviewer**：独立只读对抗 subagent（与实现者无会话共享）；结论：**ACCEPT**；根因判定 **CONFIRMED**（import 期名字绑定 × monkeypatch setattr 时刻快照恢复 × pytest 先收集后执行，三者叠加的跨文件状态泄漏；worker.py:366 报错原文与两侧 DB 分叉闭环印证）。
+- **计数**：P0 ×0 / P1 ×0 / P2 ×3 / P3 ×3。
+- **逐条清偿**：
+  - P3-1/P3-2（本波新注释措辞）：已修——「已销毁的 tmp 库」→「另一测试的孤立 tmp 库」（api_env teardown 只 dispose 引擎不删文件）；「见 GOAL-20261213 复盘」→ 指向 DECISIONS.md D15 实际路径。修正后 ruff 0 + 风险顺序复跑 64 passed（88s）。
+  - P2-1（披露）：修复覆盖面隐式依赖「会话收集了含模块级预 import 的文件」；不含 routes 文件的子集会话中 job_env 的 setattr 自身会在窗口内完成首 import（残留形态修复前即存在，本 diff 未引入未加重，现无活体受害者）。建议后续以 conftest 级 import 收口（不属本波所有权，不动）。
+  - P2-2（披露）：tests/unit/batch_production/test_r1_regressions.py 是全仓唯一「补 _utils 不补 submit 绑定」文件，现行路径被 succeeded 守卫短路未触 submit，非现行 leaker/victim；同上建议后续收口。
+  - P2-3（披露）：仓库级同模式残留 5 处模块级 `_utils.db_session` 绑定（nature_resources/upload_tools/report/monitoring_report/spatial_tasks；仅 spatial_tasks 有正确四点补丁范例），当前无活体组合，非本 diff 引入。
+  - P3-3（正面确认）：routes 注释技术叙述与本仓实际逐条吻合；模块级 import 依赖链无 celery 注册/env 写入，无行为漂移。
+- **xdist / 随机序**：QUALITY_ORDER_SEED shuffle 发生在 collection 后，不影响模块 import 时序；xdist 每 worker 独立 collection，修复对两者成立。
