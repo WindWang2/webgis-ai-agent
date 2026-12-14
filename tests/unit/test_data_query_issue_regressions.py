@@ -45,7 +45,18 @@ def test_large_ring_self_intersection_is_not_skipped_and_batch_is_fast():
         })
     started = time.perf_counter()
     result = rule_geometry_validity(RuleEvalContext(features=features))
-    assert time.perf_counter() - started < 5.0
+    batch_elapsed = time.perf_counter() - started
+    # 负载噪声鲁棒的比值口径：同进程 500 件参考批（理想比值 = 5000/500 = 10）。
+    # 超过 max(5.0, 15×参考) 才判算法退化（特性数二次化 / 逐环复杂化）；
+    # 环数超帽退化由上方 rings_skipped_over_cap == 0 单独守卫。慢 runner 的
+    # 均匀变慢同时抬高两个实测 → 比值稳定。本机三次实测：比值 7.23 /
+    # 10.14 / 10.17（0.254/0.186/0.187s vs 1.840/1.887/1.900s）；CI 2 核
+    # runner 单次 16.6s（run 49074182547，同提交纯净树）——绝对 5.0s 阈值
+    # 在负载下误报，算法面三次实测与理想比值一致（无退化）。
+    small_started = time.perf_counter()
+    rule_geometry_validity(RuleEvalContext(features=features[:500]))
+    small_elapsed = time.perf_counter() - small_started
+    assert batch_elapsed < max(5.0, 15.0 * small_elapsed)
     assert result.status == "pass"
     assert result.metric["rings_skipped_over_cap"] == 0
 
