@@ -11,3 +11,5 @@
 | D7 | 总账补行采用「补账」节格式（表头 `| 完结 | 目标 | PR | 明细账 | merge 日期 |`），merge 日期写 2026-12-14 | 沿文件内 1469 行「补账 — 12-09 波…」节先例；#2440 mergedAt 2026-12-14T00:40:56Z；只追加不改写 | .goal-loop-ledger.md 尾部格式 |
 | D8 | WP3-4 失败（`test_drift_script_is_tracked_not_swallowed_by_scripts_ignore`：`NameError: name 'REPO' is not defined` @ tests/unit/test_model_catalog_drift_check.py:153）原样记录不修 | 任务书明确「不通过的原样记入 LEDGER，不在本目标内扩大修复面」；该文件属 #2440 交付物，修复归属后续波次（无并行占用者，记为下一波候选） | R6 记录 |
 | D9 | 本地命令统一 `--no-cov -p no:cacheprovider`（验收命令保留 CI 同款裸跑口径的两遍记录） | pytest.ini addopts 全局注入 `--cov=app`（39.6 万语句），定向复核用 --no-cov 缩短墙钟；schemathesis 验收两遍均按裸命令（仅 --no-cov -p no:cacheprovider 去噪）通过 | R2-R5 |
+| D10 | 对抗 review P2 清偿：删除 `_NoOpRateLimiter.denials` 字段与 `denials==0` 断言，「限流器未被触发」语义由 `consults>0`（非豁免路径）承载 | reviewer 实证：桩无拒绝路径、`denials` 无递增点，断言结构性恒真——死断言制造虚假守护感；`consults>0` 才是「生产限流器零参与」的证据力所在。D3/R4 中「denials==0」表述随之作废（历史提交不改写，以 REVIEW.md 为准） | REVIEW.md 缺陷表 P2 行 + LEDGER 第 15 轮 |
+| D11 | 总账补账节按任务书验收「新增 1 行」约束，不记本波自身完结行（偏离 12-10/12-12 P1「本波自身完结行随本 PR 记入」惯例） | 验收清单逐条可验证要求 `.goal-loop-ledger.md` 新增恰好 1 行；偏离在「补账核验」行内显式成文，自身完结行待合并后下一波补记 | REVIEW.md P3-2 清偿 + 总账核验行 |

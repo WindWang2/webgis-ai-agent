@@ -76,11 +76,17 @@ ST = settings(
 # 同名入口。生产默认限流值（240/60s）与 OpenAPI 文档零改动；中间件
 # 本身不摘除（tests/test_main.py 契约断言要求 RateLimitMiddleware 仍注册）。
 class _NoOpRateLimiter:
-    """恒放行限流桩（接口同 RateLimiter Protocol，附触发探针计数）。"""
+    """恒放行限流桩（接口同 RateLimiter Protocol）。
+
+    「模糊测试期间限流器未被触发」由 consults 计数承载语义：全部限流
+    咨询（中间件 + 路由）都落在本桩且恒放行——生产限流器逻辑（Redis/
+    内存计数与拒绝路径）零参与。桩不提供拒绝路径，属结构性不变量而
+    非运行时计数（2026-12-14 对抗 review P2 清理：删除恒真的 denials
+    计数与断言）。
+    """
 
     def __init__(self) -> None:
         self.consults = 0  # 中间件/路由咨询次数
-        self.denials = 0  # 拒绝次数（恒 0——本桩不提供拒绝路径）
 
     async def is_allowed(self, key: str, max_requests: int, window_seconds: int) -> bool:
         self.consults += 1
@@ -137,12 +143,12 @@ def test_contract_fuzz_no_5xx_and_conformance(case):
                 schemathesis.checks.status_code_conformance,
             )
         )
-    # 限流探针（2026-12-14 WP1）：模糊测试期间限流器未被触发（denials==0）。
-    # 豁免路径（/api/v1/health/live，见 RateLimitMiddleware.
-    # RATE_LIMIT_EXEMPT_PATHS）在限流入口前短路、不产生咨询；其余路径必须
-    # 途经恒放行桩（consults>0，替换生效的证据）。
+    # 「模糊测试期间限流器未被触发」的断言形态（2026-12-14 对抗 review P2
+    # 清理后）：非豁免路径的请求必须途经恒放行桩（consults>0）——生产限流
+    # 器单例零参与、桩无拒绝路径（结构性不变量，见类注释）。豁免路径
+    # （/healthz、/api/v1/health/live，见 RateLimitMiddleware.
+    # RATE_LIMIT_EXEMPT_PATHS）在限流入口前短路、不产生咨询。
     assert rate_limit_probe is not None, "限流探针未挂载（autouse 夹具失效）"
-    assert rate_limit_probe.denials == 0, "模糊测试期间限流器被触发（出现拒绝）"
     if case.operation.path not in ("/healthz", "/api/v1/health/live"):
         assert rate_limit_probe.consults > 0, "请求未途经限流入口（替换桩未生效）"
 
