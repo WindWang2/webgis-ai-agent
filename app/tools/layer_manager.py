@@ -132,6 +132,13 @@ def register_layer_management_tools(registry: ToolRegistry):
                "由你判断哪些图层与最终成图直接相关，一次性收口显示状态。"
                "\n关键约束：show_refs 只包含最终成图需要的图层；宁可少列不要多列，"
                "中间过程层（点云、边界、缓冲、裁剪残料）不要出现在最终地图上。"
+               "\n多轮会话的保留语义（地图随对话）：前端在你本轮每展示一个图层时，"
+               "会自动收起上一轮遗留下来、未被你重新点名展示的可见分析图层"
+               "（用户手动 pin/锁定的层与行政边界语境层除外）。因此当用户说"
+               "『保持当前数据不变』『保留某图层』『在现有图基础上……』时，你必须在"
+               "本轮收尾把需要保留的图层（包括以往轮次产出的成果层）一并列入 show_refs "
+               "重新展示；只切底图、只改样式或只新增图层而不做收尾，旧成果层会被收起，"
+               "图面与用户的保留要求就不一致。"
            ),
            args_model=FinalizeDisplayArgs,
            side_effect="state_mutation",
@@ -530,7 +537,12 @@ def register_layer_management_tools(registry: ToolRegistry):
 
     @tool(registry, name="update_layer_appearance",
     capabilities=['layer_display_control'],
-           description="修改图层的视觉样式（如颜色、线宽、描边色、点大小、虚线样式等）。可以通过 ID (ref:xxx)、别名或图层名称引用图层。",
+           description=(
+               "修改图层的视觉样式（如颜色、线宽、描边色、点大小、虚线样式等）。"
+               "可以通过 ID (ref:xxx)、别名或图层名称引用图层。"
+               "注意：改样式不等于展示——若目标层是上一轮产出、已被本轮的轮次聚焦收起，"
+               "改完样式后需用 finalize_display 把它（与本轮要保留的其他成果层）一起重新展示。"
+           ),
            side_effect="state_mutation",
            network=False,
            deterministic=False,
