@@ -639,6 +639,54 @@ describe('layer_style_update (#557 contract)', () => {
   });
 });
 
+describe('layer_style_update 落到整个 HUD 表示族（视觉闭环 QA Case 3）', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  // 双表示：spec 镜像行（被轮次聚焦停靠）+ 经 _mapspecLayerId 绑定它的 ref 挂载行（实际渲染）。
+  const mirror = { id: 'result-top3', visible: false, group: 'analysis', style: { color: '#3b82f6' } };
+  const mount = {
+    id: 'ref:geojson-top3', visible: true, group: 'analysis',
+    _refId: 'ref:geojson-top3', _mapspecLayerId: 'result-top3', style: { color: '#3b82f6' },
+  };
+
+  it('点名 spec 镜像行时，正在渲染的 ref 挂载行同步拿到样式', () => {
+    const map = makeMockMaplibreMap();
+    map.addLayer({ id: 'result-top3', type: 'fill' });
+    map.addLayer({ id: 'ref:geojson-top3__fill', type: 'fill' });
+    map.addLayer({ id: 'ref:geojson-top3__outline', type: 'line' });
+    const { ctx, updateLayer } = styleCtx(map, [mirror, mount]);
+    ctx.params = {
+      layer_id: 'result-top3',
+      style: { color: '#ff3b00', strokeColor: '#ff3b00', strokeWidth: 4, fill: false },
+    };
+
+    const result = layerCommands.layer_style_update.run(ctx);
+
+    expect(result.status).toBe('succeeded');
+    const patched = new Map(updateLayer.mock.calls.map((c) => [c[0], c[1].style]));
+    expect(patched.get('ref:geojson-top3')).toEqual(
+      { color: '#ff3b00', strokeColor: '#ff3b00', strokeWidth: 4, fill: false },
+    );
+    expect(patched.get('result-top3')).toEqual(
+      { color: '#ff3b00', strokeColor: '#ff3b00', strokeWidth: 4, fill: false },
+    );
+  });
+
+  it('点名 ref 挂载行时，镜像行同样同步（两套表示的样式不再分叉）', () => {
+    const map = makeMockMaplibreMap();
+    map.addLayer({ id: 'ref:geojson-top3__outline', type: 'line' });
+    const { ctx, updateLayer } = styleCtx(map, [mirror, mount]);
+    ctx.params = { layer_id: 'ref:geojson-top3', style: { strokeColor: '#ff3b00', strokeWidth: 4 } };
+
+    const result = layerCommands.layer_style_update.run(ctx);
+
+    expect(result.status).toBe('succeeded');
+    const patched = new Map(updateLayer.mock.calls.map((c) => [c[0], c[1].style]));
+    expect(patched.get('ref:geojson-top3')).toEqual({ color: '#3b82f6', strokeColor: '#ff3b00', strokeWidth: 4 });
+    expect(patched.get('result-top3')).toEqual({ color: '#3b82f6', strokeColor: '#ff3b00', strokeWidth: 4 });
+  });
+});
+
 // ─── #609: layer_visibility_update null 语义 ───
 // 后端 set_layer_status 的 Optional 参数未传时可能以 JSON null 到达（旧版
 // layer_manager 直接序列化 None）。null 在 JS 里 `!== undefined` 为真、

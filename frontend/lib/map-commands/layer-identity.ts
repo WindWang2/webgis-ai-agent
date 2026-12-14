@@ -121,6 +121,24 @@ export function displayTargetsFor(layerId: string, layers: HudLayerLike[] | unde
   return mounts.length > 0 ? mounts : [layerId];
 }
 
+/**
+ * 样式落点的 HUD 表示族：目标自身 + 经 `_mapspecLayerId` 绑定它的 ref 挂载行
+ *（目标本身是挂载行时，补上它绑定的 spec 镜像行）。两套表示各持一份独立的
+ * `style`，谁在渲染取决于停靠状态 —— 样式命令只写被停靠的镜像行时，正在
+ * 渲染的挂载行保持旧样式（视觉闭环 QA Case 3 实测：update_layer_appearance
+ * 回执 store_updated=true，地图仍是默认蓝 2px 描边）。目标自身恒在首位。
+ */
+export function styleTargetsFor(layerId: string, layers: HudLayerLike[] | undefined): string[] {
+  const rows = layers ?? [];
+  const family = [layerId];
+  const boundSpecId = rows.find((l) => l.id === layerId)?._mapspecLayerId;
+  if (boundSpecId && !family.includes(boundSpecId)) family.push(boundSpecId);
+  for (const l of rows) {
+    if (l.id !== layerId && l._mapspecLayerId === layerId && !family.includes(l.id)) family.push(l.id);
+  }
+  return family;
+}
+
 export interface ResolvedLayerTargets {
   /** 逻辑目标（store id / spec id）——store 更新与 pending presentation 的键。 */
   targetIds: string[];

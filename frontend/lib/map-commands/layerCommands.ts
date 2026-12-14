@@ -20,6 +20,7 @@ import {
   isStoreSchemeMatch,
   matchMapLayers,
   resolveLayerTargetsByRef,
+  styleTargetsFor,
 } from './layer-identity';
 import {
   applyLayerVisibilityTransaction,
@@ -790,7 +791,13 @@ export const layerCommands: Record<string, CommandEntry> = {
       if (!layer_id) return { status: 'failed', error: 'target_not_found' };
 
       // 跨 id 体系解析（同 layer_visibility_update：ref → 恢复层 id）。
-      const targetIds = resolveLayerTargetsByRef(layer_id, getHudState);
+      // 同一逻辑图层的两套 HUD 表示（spec 镜像行 / ref 挂载行）各持一份
+      // style，样式必须落到整个表示族 —— 只写被停靠的镜像行时，正在
+      // 渲染的挂载行保持旧样式（见 styleTargetsFor）。
+      const hudRows = (getHudState().layers ?? []) as Parameters<typeof styleTargetsFor>[1];
+      const targetIds = Array.from(new Set(
+        resolveLayerTargetsByRef(layer_id, getHudState).flatMap((id) => styleTargetsFor(id, hudRows)),
+      ));
       const locked = partitionByLock(targetIds.length ? targetIds : [layer_id]).locked;
       if (locked.length) return { status: 'failed', error: LOCK_CONFLICT_ERROR, result: { locked_layer_ids: locked } };
       const effectiveId = targetIds[0] ?? layer_id;
