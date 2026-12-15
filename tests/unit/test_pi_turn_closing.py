@@ -14,8 +14,10 @@ from app import agent_pi_bridge
 from app.services.chat import pi_post_dispatch, pi_turn_closing
 from app.services.chat.pi_turn_closing import (
     CLOSING_STATE_KEY,
+    pending_export_formats,
     record_turn_map_activity,
     settle_display_closing,
+    settle_export_delivery,
 )
 from app.services.mapspec.lifecycle_engine import (
     InitProjectIntent,
@@ -25,7 +27,9 @@ from app.services.mapspec.lifecycle_engine import (
 )
 from app.services.mapspec.store import BASE_STORAGE_DIR, mapspec_store_instance
 from app.services.session_data import session_data_manager
+from app.services.session_plan import SessionPlan, save_session_plan
 from app.services.tool_dispatch_service import ToolDispatchService
+from app.tools.cartography import register_cartography_tools
 from app.tools.layer_manager import register_layer_management_tools
 from app.tools.registry import ToolRegistry
 
@@ -41,6 +45,7 @@ POLYGON_FC = {"type": "FeatureCollection", "features": [
 def registry():
     reg = ToolRegistry()
     register_layer_management_tools(reg)
+    register_cartography_tools(reg)
     agent_pi_bridge.set_tool_registry(reg)
     yield reg
     agent_pi_bridge.set_tool_registry(ToolRegistry())
@@ -82,6 +87,31 @@ async def _layer_state(sid: str, layer_id: str) -> dict:
         "expected_visible": intent.get("expected_visible"),
         "visibility": (layer.get("layout") or {}).get("visibility", "visible"),
     }
+
+
+async def _seed_contract(sid: str, formats, receipts=()) -> None:
+    """章节交付契约：intent.export_intents（resolver 对显式导出立的约）+ 回执。"""
+    chapter = {
+        "intent": {"query": "生成专题分布图，然后导出当前地图为图片",
+                   "scope": {"name": "成都市"},
+                   "subject": {"category": "小学"},
+                   "export_intents": list(formats)},
+        "export_receipts": [{"format": fmt} for fmt in receipts],
+    }
+    await save_session_plan(SessionPlan(
+        envelope_id=f"env-{TURN}", session_id=sid,
+        user_goal="生成专题分布图，然后导出当前地图为图片", gis_chapter=chapter))
+
+
+def _export_results(sse: str) -> list:
+    out = []
+    for line in sse.splitlines():
+        if not line.startswith("data: "):
+            continue
+        payload = json.loads(line[len("data: "):])
+        if (payload.get("result") or {}).get("command") == "export_map":
+            out.append(payload)
+    return out
 
 
 @pytest.fixture
@@ -282,5 +312,158 @@ async def test_closing_runs_the_real_disclosure_pipeline(session):
 
         assert sse and "FINALIZE_DISPLAY" in sse
         assert (await _layer_state(sid, "fresh-b"))["expected_visible"] is False
+    finally:
+        await _cleanup(sid)
+
+
+# ── 显式交付兜底：用户点名导出而回合结束时仍未交付 ───────────────────────
+
+@pytest.mark.asyncio
+async def test_activity_marker_records_export_task(session):
+    sid, _ = session
+    try:
+        await record_turn_map_activity(sid, TURN, "export_thematic_map", {"success": True})
+        assert (await session_data_manager.get_map_state(sid)).get(CLOSING_STATE_KEY) is None
+
+        await record_turn_map_activity(
+            sid, TURN, "export_thematic_map", {"command": "export_map", "params": {"format": "PNG"}})
+        assert (await session_data_manager.get_map_state(sid))[CLOSING_STATE_KEY] == {
+            "turn_id": TURN, "export_issued": ["png"]}
+    finally:
+        await _cleanup(sid)
+
+
+@pytest.mark.asyncio
+async def test_settle_issues_export_for_unfulfilled_contract(session, disclosure_spy):
+    sid, engine = session
+    try:
+        now = datetime.now(timezone.utc)
+        await engine.apply_mutation(sid, UpsertLayerIntent(
+            layer=_layer("fresh-c", now + timedelta(seconds=1)), source_data=POLYGON_FC))
+        await _seed_contract(sid, ["png", "pdf"])
+        await session_data_manager.set_map_state(sid, CLOSING_STATE_KEY, {
+            "turn_id": TURN, "product_bound": ["fresh-c"]})
+
+        assert await pending_export_formats(sid, TURN) == ["png", "pdf"]
+        sse = await settle_export_delivery(sid, TURN)
+
+        results = _export_results(sse)
+        assert [r["result"]["params"]["format"] for r in results] == ["png", "pdf"]
+        assert all(r["host_issued"] == "export_delivery" for r in results)
+        assert all(r["tool"] == "export_thematic_map" for r in results)
+        # 没有已提交的标题组件 → 按计划默认题式兜底（范围+主体+分布）
+        assert results[0]["result"]["params"]["title"] == "成都市小学分布"
+        [first, second] = disclosure_spy
+        assert first.tool_name == second.tool_name == "export_thematic_map"
+        assert first.status == "ok" and second.status == "ok"
+        # 经真实 export_thematic_map 派发：结果就是前端执行的 export_map 任务
+        assert first.raw_result["command"] == "export_map"
+
+        # 幂等：本回合已签发的格式不再签发
+        marker = (await session_data_manager.get_map_state(sid))[CLOSING_STATE_KEY]
+        assert marker["export_issued"] == ["png", "pdf"]
+        assert await pending_export_formats(sid, TURN) == []
+        assert await settle_export_delivery(sid, TURN) is None
+    finally:
+        await _cleanup(sid)
+
+
+@pytest.mark.asyncio
+async def test_export_delivery_skips_delivered_and_model_issued(session, disclosure_spy):
+    sid, engine = session
+    try:
+        now = datetime.now(timezone.utc)
+        await engine.apply_mutation(sid, UpsertLayerIntent(
+            layer=_layer("fresh-c", now + timedelta(seconds=1)), source_data=POLYGON_FC))
+        # 回执已在章（往轮导出过 png）：只剩 pdf 待交付
+        await _seed_contract(sid, ["png", "pdf"], receipts=["png"])
+        await session_data_manager.set_map_state(sid, CLOSING_STATE_KEY, {
+            "turn_id": TURN, "product_bound": ["fresh-c"]})
+        assert await pending_export_formats(sid, TURN) == ["pdf"]
+
+        # 模型已自行签发 pdf 导出任务（前端合成期间回执尚未入章）→ 宿主不介入
+        await record_turn_map_activity(
+            sid, TURN, "export_thematic_map",
+            {"command": "export_map", "params": {"format": "pdf"}})
+        assert await settle_export_delivery(sid, TURN) is None
+        assert disclosure_spy == []
+    finally:
+        await _cleanup(sid)
+
+
+@pytest.mark.asyncio
+async def test_export_delivery_needs_a_finalized_product_this_turn(session, disclosure_spy):
+    sid, _ = session
+    try:
+        await _seed_contract(sid, ["png"])
+        # 契约在但本轮没有产品定稿（只改样式/只导出的追问回合）→ 不签发
+        await session_data_manager.set_map_state(sid, CLOSING_STATE_KEY, {
+            "turn_id": TURN, "finalized": True})
+        assert await settle_export_delivery(sid, TURN) is None
+        # 产品属于别的回合
+        await session_data_manager.set_map_state(sid, CLOSING_STATE_KEY, {
+            "turn_id": "turn-other", "product_bound": ["c"]})
+        assert await settle_export_delivery(sid, TURN) is None
+        assert disclosure_spy == []
+    finally:
+        await _cleanup(sid)
+
+
+@pytest.mark.asyncio
+async def test_export_delivery_honors_kill_switch_and_never_raises(
+    session, disclosure_spy, monkeypatch,
+):
+    sid, _ = session
+    try:
+        await _seed_contract(sid, ["png"])
+        await session_data_manager.set_map_state(sid, CLOSING_STATE_KEY, {
+            "turn_id": TURN, "product_bound": ["c"]})
+
+        monkeypatch.setenv("PI_TURN_EXPORT_DELIVERY", "0")
+        assert await settle_export_delivery(sid, TURN) is None
+        assert disclosure_spy == []
+
+        monkeypatch.setenv("PI_TURN_EXPORT_DELIVERY", "1")
+
+        async def _boom(*args, **kwargs):
+            raise RuntimeError("store down")
+
+        monkeypatch.setattr(session_data_manager, "get_map_state", _boom)
+        assert await settle_export_delivery(sid, TURN) is None
+    finally:
+        await _cleanup(sid)
+
+
+@pytest.mark.asyncio
+async def test_finalize_result_points_to_pending_export(session):
+    """收口之后的下一步 = 尚未交付的显式导出；无契约 / 已交付 → 不给指引。"""
+    sid, engine = session
+    try:
+        now = datetime.now(timezone.utc)
+        await engine.apply_mutation(sid, UpsertLayerIntent(
+            layer=_layer("fresh-c", now + timedelta(seconds=1)), source_data=POLYGON_FC))
+        await session_data_manager.set_map_state(sid, "layers", [{"id": "fresh-c"}])
+        service = agent_pi_bridge._get_shared_dispatch_service()
+
+        async def _finalize():
+            return await service.dispatch(
+                {"id": "finalize-1", "function": {
+                    "name": "finalize_display", "arguments": {"show_refs": ["fresh-c"]}}},
+                sid, set(),
+            )
+
+        assert "next_action" not in (await _finalize()).raw_result
+
+        await _seed_contract(sid, ["png"])
+        action = (await _finalize()).raw_result["next_action"]
+        assert action["tool"] == "export_thematic_map"
+        assert action["arguments"]["format"] == "png"
+        assert "export_thematic_map" in action["instruction"]
+
+        # 模型已签发导出任务：合成期间不再重复催
+        await record_turn_map_activity(
+            sid, TURN, "export_thematic_map",
+            {"command": "export_map", "params": {"format": "png"}})
+        assert "next_action" not in (await _finalize()).raw_result
     finally:
         await _cleanup(sid)

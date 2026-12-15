@@ -18,6 +18,14 @@
 并以一条宿主签发的 ``step_result`` 下发 —— 前端走与模型调用完全相同的命令
 通道（展示集 / 收口集 / ack / 终态确认）。
 
+同一类残留的交付面（视觉闭环 QA Case 5 r6）：用户点名「然后导出当前地图为
+图片」，章节交付契约（``intent.export_intents`` → 目标 ``export:<fmt>``）已
+立，模型却在整饰后直接结束回合，导出从未发生。宿主同样在回合落定时兜底：
+本轮有定稿产品、契约里仍有未交付的地图出版格式、且本回合没有签发过该格式
+的导出任务时，由宿主按契约格式签发 ``export_thematic_map``（经同一派发服务，
+前端走与模型调用相同的 ``export_map`` 命令通道）。模型已导出（任务已签发 /
+回执已入章）→ 不介入。
+
 纪律（与 pi_turn_clarification / pi_post_dispatch 一致）：
 
 - never-raise：收口面绝不阻断 turn 结算（store 故障 / 派发失败均吞掉并留痕）；
@@ -33,21 +41,33 @@ from typing import Any, Optional
 logger = logging.getLogger(__name__)
 
 #: 会话 map_state 里的回合活动标记键：{turn_id, product_bound, product_revision,
-#: finalized}。只在本回合的 map_product 成功 / finalize_display 成功时写入
-#: （每回合至多两次状态写），跨回合的旧标记按 turn_id 不匹配自然失效。
+#: finalized, export_issued}。只在本回合的 map_product 成功 / finalize_display
+#: 成功 / 导出任务签发时写入（每回合至多三次状态写），跨回合的旧标记按
+#: turn_id 不匹配自然失效。
 CLOSING_STATE_KEY = "_cartographic_turn_closing"
 
 _CLOSING_FLAG = "PI_TURN_DISPLAY_CLOSING"
+_EXPORT_FLAG = "PI_TURN_EXPORT_DELIVERY"
 PRODUCT_TOOL = "webgis_map_product"
 FINALIZE_TOOL = "finalize_display"
+EXPORT_TOOL = "export_thematic_map"
+#: 地图出版格式（与 export_thematic_map 支持集、goal_repair_execution.bindings
+#: .MAP_EXPORT_FORMATS 一致）；章节契约里的数据交付格式不走这条兜底。
+MAP_EXPORT_FORMATS = ("png", "pdf", "svg")
 #: 宿主签发的步骤 id 后缀（与模型 tool call id 空间不重叠；前端把子步骤挂在
 #: 同一工具行下）。
 HOST_CLOSING_SUFFIX = "/host-closing"
+HOST_EXPORT_SUFFIX = "/host-export"
 
 
 def display_closing_enabled() -> bool:
     """Kill switch：``PI_TURN_DISPLAY_CLOSING=0`` 关闭（默认开）。"""
     return os.getenv(_CLOSING_FLAG, "1") not in ("0", "false", "False")
+
+
+def export_delivery_enabled() -> bool:
+    """Kill switch：``PI_TURN_EXPORT_DELIVERY=0`` 关闭（默认开）。"""
+    return os.getenv(_EXPORT_FLAG, "1") not in ("0", "false", "False")
 
 
 def product_bound_layers(raw_result: Any) -> list[str]:
@@ -61,24 +81,35 @@ def product_bound_layers(raw_result: Any) -> list[str]:
     return out
 
 
+def export_task_format(raw_result: Any) -> str:
+    """导出工具结果里已签发的地图出版格式（未签发 → 空串）。"""
+    if not isinstance(raw_result, dict) or raw_result.get("command") != "export_map":
+        return ""
+    params = raw_result.get("params")
+    return str(params.get("format") or "").strip().lower() if isinstance(params, dict) else ""
+
+
 async def record_turn_map_activity(
     session_id: str,
     turn_id: str,
     tool_name: str,
     raw_result: Any,
 ) -> None:
-    """记录本回合与收口裁决有关的两类事实（never-raise）。
+    """记录本回合与收口裁决有关的事实（never-raise）。
 
     - ``webgis_map_product`` 成功且 ``status == "finalized"`` → 绑定层 id；
-    - ``finalize_display`` 成功 → 模型已自行收口，宿主不再介入。
+    - ``finalize_display`` 成功 → 模型已自行收口，宿主不再介入；
+    - ``export_thematic_map`` 签发导出任务 → 该格式本回合已交付，宿主不再
+      签发（前端合成上传前回执尚未入章，去重只能靠回合标记）。
     """
     if not session_id or not turn_id or not isinstance(raw_result, dict):
         return
     try:
         from app.services.session_data import session_data_manager as sdm
 
+        patch: dict[str, Any]
         if tool_name == FINALIZE_TOOL and raw_result.get("success") is not False:
-            patch: dict[str, Any] = {"turn_id": turn_id, "finalized": True}
+            patch = {"turn_id": turn_id, "finalized": True}
         elif (
             tool_name == PRODUCT_TOOL
             and raw_result.get("status") == "finalized"
@@ -92,12 +123,19 @@ async def record_turn_map_activity(
                 "product_bound": bound,
                 "product_revision": raw_result.get("mutation_revision"),
             }
+        elif tool_name == EXPORT_TOOL and export_task_format(raw_result):
+            patch = {"turn_id": turn_id,
+                     "export_issued": [export_task_format(raw_result)]}
         else:
             return
         state = await sdm.get_map_state(session_id) or {}
         current = state.get(CLOSING_STATE_KEY)
         if not isinstance(current, dict) or current.get("turn_id") != turn_id:
             current = {"turn_id": turn_id}
+        if "export_issued" in patch:
+            patch["export_issued"] = list(dict.fromkeys(
+                [str(f) for f in (current.get("export_issued") or [])]
+                + patch["export_issued"]))
         current.update(patch)
         await sdm.set_map_state(session_id, CLOSING_STATE_KEY, current)
     except Exception:  # noqa: BLE001 — 记录面绝不阻断披露
@@ -105,6 +143,89 @@ async def record_turn_map_activity(
             "[PiBridge][turn-closing] activity record skipped session=%s tool=%s",
             session_id, tool_name, exc_info=True,
         )
+
+
+async def pending_export_formats(session_id: str, turn_id: str = "") -> list[str]:
+    """章节交付契约里尚未交付的地图出版格式（无契约 / 读失败 → []）。
+
+    契约 = 章节 ``intent.export_intents``（resolver 对显式「导出…为图片/png」
+    立的交付契约）；已交付 = 章节 ``export_receipts`` 有同格式回执，或回合
+    标记里已签发过该格式的导出任务（``turn_id`` 为空时不限回合 —— 宁可
+    少一次重复导出，不在前端合成期间再催一次）。
+    """
+    try:
+        from app.services.session_data import session_data_manager as sdm
+        from app.services.session_plan import load_session_plan
+
+        plan = await load_session_plan(session_id)
+        chapter = getattr(plan, "gis_chapter", None) if plan is not None else None
+        if not isinstance(chapter, dict):
+            return []
+        intent = chapter.get("intent") if isinstance(chapter.get("intent"), dict) else {}
+        wanted = [
+            fmt for fmt in dict.fromkeys(
+                str(f).strip().lower() for f in (intent.get("export_intents") or []))
+            if fmt in MAP_EXPORT_FORMATS
+        ]
+        if not wanted:
+            return []
+        delivered = {
+            str(row.get("format") or "").strip().lower()
+            for row in chapter.get("export_receipts") or [] if isinstance(row, dict)
+        }
+        state = await sdm.get_map_state(session_id) or {}
+        marker = state.get(CLOSING_STATE_KEY)
+        if isinstance(marker, dict) and (
+                not turn_id or marker.get("turn_id") == turn_id):
+            delivered.update(
+                str(f) for f in (marker.get("export_issued") or []))
+        return [fmt for fmt in wanted if fmt not in delivered]
+    except Exception:  # noqa: BLE001 — 交付指引/兜底是加法：读不到契约就缺席
+        logger.debug(
+            "[PiBridge][turn-closing] export contract read skipped session=%s",
+            session_id, exc_info=True,
+        )
+        return []
+
+
+def export_delivery_action(formats: list[str]) -> Optional[dict]:
+    """未交付格式 → 可直接执行的导出下一步（无未交付格式 → None）。"""
+    if not formats:
+        return None
+    fmt = formats[0]
+    return {
+        "tool": EXPORT_TOOL,
+        "arguments": {"format": fmt, "title": "<地图标题>"},
+        "instruction": (
+            f"用户显式要求导出 {fmt}，尚未交付：标题/副标题/图例等整饰完成后，"
+            f"顶层调用 export_thematic_map（title 用地图标题，format={fmt}）。"
+            + ("其余格式依次导出。" if len(formats) > 1 else "")
+        ),
+    }
+
+
+def _export_header(spec: dict, chapter: dict) -> tuple[str, str]:
+    """导出任务的标题/副标题：取会话已提交的 title/subtitle 组件；没有标题
+    组件时按计划默认题式（范围+主体+分布）兜底，不编造描述。"""
+    from app.lib.cartography.accessibility_manifest import _spec_title
+
+    layout = spec.get("layout") if isinstance(spec.get("layout"), dict) else {}
+    subtitle = ""
+    for comp in layout.get("components") or []:
+        if not isinstance(comp, dict) or comp.get("type") != "subtitle" \
+                or comp.get("enabled") is False:
+            continue
+        text = (comp.get("options") or {}).get("text") if isinstance(comp.get("options"), dict) else None
+        if text:
+            subtitle = str(text)
+            break
+    title = _spec_title(spec)
+    if not title:
+        intent = chapter.get("intent") if isinstance(chapter.get("intent"), dict) else {}
+        scope = str((intent.get("scope") or {}).get("name") or "") if isinstance(intent.get("scope"), dict) else ""
+        subject = str(((intent.get("subject") or {}).get("category")) or "") if isinstance(intent.get("subject"), dict) else ""
+        title = f"{scope}{subject}分布" if (scope or subject) else ""
+    return title, subtitle
 
 
 def _is_visible(layer: dict) -> bool:
@@ -277,6 +398,116 @@ async def _settle_display_closing(
     if outcome.finalization_payload:
         sse += sse_event("map_finalization", outcome.finalization_payload)
     return sse
+
+
+async def _settle_export_delivery(
+    session_id: str,
+    turn_id: str,
+) -> Optional[str]:
+    from app import agent_pi_bridge as bridge
+    from app.services.chat.pi_post_dispatch import (
+        DispatchDisclosure,
+        apply_post_dispatch_disclosure,
+    )
+    from app.services.mapspec.store import mapspec_store_instance
+    from app.services.session_data import session_data_manager as sdm
+    from app.services.session_plan import load_session_plan
+    from app.utils.sse import sse_event
+
+    state = await sdm.get_map_state(session_id) or {}
+    marker = state.get(CLOSING_STATE_KEY)
+    # 只兜底「本轮产出并定稿了地图产品」的回合：长链路收尾丢步骤是缺席的
+    # 形态；只改样式 / 只导出的追问回合没有产品定稿，不在此签发。
+    if not isinstance(marker, dict) or marker.get("turn_id") != turn_id \
+            or not marker.get("product_bound"):
+        return None
+    pending = await pending_export_formats(session_id, turn_id)
+    if not pending:
+        return None
+
+    spec = await mapspec_store_instance.get_mapspec(session_id) or {}
+    plan = await load_session_plan(session_id)
+    chapter = getattr(plan, "gis_chapter", None) if plan is not None else {}
+    title, subtitle = _export_header(spec if isinstance(spec, dict) else {},
+                                     chapter if isinstance(chapter, dict) else {})
+
+    service = bridge._get_shared_dispatch_service()
+    sse = ""
+    issued: list[str] = []
+    for fmt in pending[: len(MAP_EXPORT_FORMATS)]:
+        tool_call_id = f"{turn_id}{HOST_EXPORT_SUFFIX}-{fmt}"
+        arguments = {"title": title, "subtitle": subtitle, "format": fmt,
+                     "session_id": session_id}
+        result = await service.dispatch(
+            {"id": tool_call_id,
+             "function": {"name": EXPORT_TOOL, "arguments": arguments}},
+            session_id,
+            set(),
+        )
+        raw = result.raw_result if isinstance(result.raw_result, dict) else {}
+        # 幂等：只在任务确实签发时记账（失败不重试 —— 留给下一回合或用户）。
+        if result.status != "ok" or raw.get("command") != "export_map":
+            logger.warning(
+                "[PiBridge][turn-closing] host export delivery not issued "
+                "session=%s turn=%s format=%s status=%s",
+                session_id, turn_id, fmt, result.status,
+            )
+            break
+        issued.append(fmt)
+        logger.info(
+            "[PiBridge][turn-closing] host export delivery session=%s turn=%s format=%s",
+            session_id, turn_id, fmt,
+        )
+        outcome = await apply_post_dispatch_disclosure(DispatchDisclosure(
+            session_id=session_id,
+            tool_call_id=tool_call_id,
+            tool_name=EXPORT_TOOL,
+            arguments=arguments,
+            status=result.status,
+            raw_result=raw,
+            llm_payload=result.llm_payload or "",
+            geojson_ref=result.geojson_ref or "",
+            map_actions=tuple(result.map_actions or ()),
+            turn_id=turn_id,
+            active_turn_id=turn_id,
+        ))
+        sse += sse_event("step_result", {
+            "task_id": session_id,
+            "step_id": tool_call_id,
+            "session_id": session_id,
+            "tool": EXPORT_TOOL,
+            "result": result.slim_event,
+            # 加性标记：这条 step_result 由宿主签发（工具链里没有对应的 tool_call）。
+            "host_issued": "export_delivery",
+        })
+        if outcome.plan_sse:
+            sse += outcome.plan_sse
+    if issued:
+        try:
+            marker["export_issued"] = list(dict.fromkeys(
+                [str(f) for f in (marker.get("export_issued") or [])] + issued))
+            await sdm.set_map_state(session_id, CLOSING_STATE_KEY, marker)
+        except Exception:  # noqa: BLE001 — 标记失败最多让幂等门失效一次
+            logger.debug("turn-closing export marker update skipped", exc_info=True)
+    return sse or None
+
+
+async def settle_export_delivery(session_id: str, turn_id: str) -> Optional[str]:
+    """回合落定时的显式交付兜底（never-raise）。
+
+    需要介入时返回待下发的 SSE 文本（宿主签发的 export_thematic_map
+    step_result），否则 None。须在显示收口之后调用 —— 导出的是收口后的画面。
+    """
+    if not export_delivery_enabled() or not session_id or not turn_id:
+        return None
+    try:
+        return await _settle_export_delivery(session_id, turn_id)
+    except Exception:  # noqa: BLE001 — 交付兜底绝不阻断 turn 结算
+        logger.warning(
+            "[PiBridge][turn-closing] host export delivery failed session=%s turn=%s",
+            session_id, turn_id, exc_info=True,
+        )
+        return None
 
 
 async def settle_display_closing(

@@ -385,6 +385,18 @@ def register_layer_management_tools(registry: ToolRegistry):
             },
             "message": message,
         }
+        # 显式交付指引：章节契约里仍有未交付的地图出版格式（用户点名
+        # 「导出…为图片」）时，把导出作为收口之后的下一步 —— 收尾丢步骤的
+        # 主要形态是整饰做完直接结束，导出从未发生。
+        if not batch.is_error and session_id:
+            from app.services.chat.pi_turn_closing import (
+                export_delivery_action,
+                pending_export_formats,
+            )
+
+            action = export_delivery_action(await pending_export_formats(session_id))
+            if action:
+                result["next_action"] = action
         if batch.is_error:
             result["error"] = batch.error_msg or "finalize batch failed"
             result["correction_hint"] = batch.correction_hint

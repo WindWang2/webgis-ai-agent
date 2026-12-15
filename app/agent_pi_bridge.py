@@ -3858,6 +3858,8 @@ class PiBridge:
                         try:
                             # 宿主收口安全网与流式路径同一实现（parity）：非流式
                             # 调用方不经 SSE 拿步骤，显示态以 map-state 为准。
+                            # （显式交付兜底只挂在流式路径：export_map 命令
+                            # 必须经 SSE 才能到达前端，这里签发不会产生导出。）
                             from app.services.chat.pi_turn_closing import (
                                 settle_display_closing,
                             )
@@ -4814,6 +4816,17 @@ class PiBridge:
                                                 turn_sid, turn_id,
                                                 turn_started_at=_turn_started_utc,
                                             )
+                                            or ""
+                                        )
+                                        # 显式交付兜底：用户点名导出而本回合未签发
+                                        # 导出任务时，按章节契约格式签发（收口之后
+                                        # —— 导出的是收口后的画面）。never-raise。
+                                        from app.services.chat.pi_turn_closing import (
+                                            settle_export_delivery,
+                                        )
+
+                                        _turn_host_closing_sse += (
+                                            await settle_export_delivery(turn_sid, turn_id)
                                             or ""
                                         )
                                         # 方向 3（ADR-0222）：澄清 envelope 先于
