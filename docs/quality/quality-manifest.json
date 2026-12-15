@@ -8759,6 +8759,7 @@
    "status": "planned",
    "supports_large_data": true,
    "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/test_python_tools_contract.py"
    ]
   },
@@ -10401,7 +10402,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "e005046f78ba55dee1f22fb11ecc1d386c0cda16fc9098bc2db297d2d2fe4e0a",
+ "fingerprint": "5b70f81ff347f7d1a1571b05e75115093131ccebe595589ce8813b26f4481c9e",
  "gate": {
   "fields": {
    "capabilities": {
@@ -12878,6 +12879,7 @@
    "tests": [
     "tests/integration/test_python_code_execution_e2e.py",
     "tests/test_prompt_tool_name_integrity_438.py",
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/test_python_exec_sandbox.py",
     "tests/unit/test_python_tools_contract.py"
    ],
@@ -18584,6 +18586,7 @@
    ],
    "tests": [
     "tests/integration/test_python_code_execution_e2e.py",
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/test_python_tools_contract.py"
    ],
    "tier": 2
