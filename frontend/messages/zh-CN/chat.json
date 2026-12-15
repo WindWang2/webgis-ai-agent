@@ -456,6 +456,7 @@
   "turnFailed": "⚠️ {detail}",
   "turnFailedDefault": "请求失败，请重试。",
   "turnComplete": "完成。",
+  "turnNoAnswer": "ℹ️ 模型本轮未给出文字答复（已执行 {steps} 个工具步骤，结果见上方工具卡片与地图）。可追问或换个说法再试。",
   "sessionRestored": "已恢复历史会话「{title}」——共 {count} 条记录。可继续提问。",
   "model": {
     "label": "模型",

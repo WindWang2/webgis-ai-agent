@@ -242,7 +242,20 @@ async def build_map_state_summary(
         lines.append(f"- 可视范围: W{west:.3f} S{south:.3f} E{east:.3f} N{north:.3f}")
 
     lines.append(f"- 底图: {_xml_fence(TAG_UNTRUSTED_BASE_LAYER, base_layer)}")
-    lines.append(f"- 可切换底图: {format_base_layer_catalog()}")
+    # 可切换底图只列前端**实际能渲染**的条目（名称取自后端目录，上报的
+    # 任意字符串不回显）；未上报时回落静态全集（旧前端）。
+    observation = state.get("_cartographic_context_observation")
+    reported_catalog = (
+        observation.get("base_layer_catalog")
+        if isinstance(observation, dict)
+        else None
+    )
+    lines.append(
+        "- 可切换底图: "
+        + format_base_layer_catalog(
+            reported_catalog if isinstance(reported_catalog, list) else None
+        )
+    )
 
     selected = state.get("selected_feature")
     sel_line = format_selected_feature(selected)

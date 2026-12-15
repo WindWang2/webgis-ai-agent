@@ -639,6 +639,54 @@ describe('layer_style_update (#557 contract)', () => {
   });
 });
 
+describe('layer_style_update 落到整个 HUD 表示族（视觉闭环 QA Case 3）', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  // 双表示：spec 镜像行（被轮次聚焦停靠）+ 经 _mapspecLayerId 绑定它的 ref 挂载行（实际渲染）。
+  const mirror = { id: 'result-top3', visible: false, group: 'analysis', style: { color: '#3b82f6' } };
+  const mount = {
+    id: 'ref:geojson-top3', visible: true, group: 'analysis',
+    _refId: 'ref:geojson-top3', _mapspecLayerId: 'result-top3', style: { color: '#3b82f6' },
+  };
+
+  it('点名 spec 镜像行时，正在渲染的 ref 挂载行同步拿到样式', () => {
+    const map = makeMockMaplibreMap();
+    map.addLayer({ id: 'result-top3', type: 'fill' });
+    map.addLayer({ id: 'ref:geojson-top3__fill', type: 'fill' });
+    map.addLayer({ id: 'ref:geojson-top3__outline', type: 'line' });
+    const { ctx, updateLayer } = styleCtx(map, [mirror, mount]);
+    ctx.params = {
+      layer_id: 'result-top3',
+      style: { color: '#ff3b00', strokeColor: '#ff3b00', strokeWidth: 4, fill: false },
+    };
+
+    const result = layerCommands.layer_style_update.run(ctx) as any;
+
+    expect(result.status).toBe('succeeded');
+    const patched = new Map(updateLayer.mock.calls.map((c) => [c[0], c[1].style]));
+    expect(patched.get('ref:geojson-top3')).toEqual(
+      { color: '#ff3b00', strokeColor: '#ff3b00', strokeWidth: 4, fill: false },
+    );
+    expect(patched.get('result-top3')).toEqual(
+      { color: '#ff3b00', strokeColor: '#ff3b00', strokeWidth: 4, fill: false },
+    );
+  });
+
+  it('点名 ref 挂载行时，镜像行同样同步（两套表示的样式不再分叉）', () => {
+    const map = makeMockMaplibreMap();
+    map.addLayer({ id: 'ref:geojson-top3__outline', type: 'line' });
+    const { ctx, updateLayer } = styleCtx(map, [mirror, mount]);
+    ctx.params = { layer_id: 'ref:geojson-top3', style: { strokeColor: '#ff3b00', strokeWidth: 4 } };
+
+    const result = layerCommands.layer_style_update.run(ctx) as any;
+
+    expect(result.status).toBe('succeeded');
+    const patched = new Map(updateLayer.mock.calls.map((c) => [c[0], c[1].style]));
+    expect(patched.get('ref:geojson-top3')).toEqual({ color: '#3b82f6', strokeColor: '#ff3b00', strokeWidth: 4 });
+    expect(patched.get('result-top3')).toEqual({ color: '#3b82f6', strokeColor: '#ff3b00', strokeWidth: 4 });
+  });
+});
+
 // ─── #609: layer_visibility_update null 语义 ───
 // 后端 set_layer_status 的 Optional 参数未传时可能以 JSON null 到达（旧版
 // layer_manager 直接序列化 None）。null 在 JS 里 `!== undefined` 为真、
@@ -958,6 +1006,69 @@ describe('finalize_display（最终展示集收口）', () => {
     // 解析为空的 id 不得消失：ack 必须让 agent 看到展示集不完整
     expect(result.result.unresolved_layer_ids).toEqual(['ghost-show']);
     expect(result.result.confirmed).toBe(false);
+  });
+
+  // 视觉闭环 QA Case 1 实测 r3：同一逻辑图层的 spec 镜像行被轮次聚焦停靠，
+  // 由 ref 挂载行渲染。Agent 的 finalize_display 点名 spec 层 id —— 此前解析
+  // 只命中镜像行：先「展示」不可见的镜像行，再把渲染中的挂载行当「其余分析
+  // 层」隐藏；两行共享同一 pending presentation 键，后写的隐藏覆盖先写的展示
+  // → 回执 shown=3 / confirmed=true 而地图全灭（图层 0/7）。
+  it('spec 镜像行被停靠时，展示由其 ref 挂载行承接，挂载行不进收口集', () => {
+    commitMapSpecDocument({
+      version: '1.0',
+      sources: { s1: { type: 'geojson', ref_id: 'ref:geojson-heat' } },
+      layers: [{ id: 'heat-1', source: 's1', type: 'heatmap' }],
+    } as any);
+    const layers = [
+      // 镜像行（id 即 spec 层 id）——已被停靠
+      { id: 'heat-1', visible: false, group: 'analysis' },
+      // 挂载行（实际渲染者），经 _mapspecLayerId 绑定同一 spec 层
+      { id: 'ref:geojson-heat', visible: true, group: 'analysis', _refId: 'ref:geojson-heat', _mapspecLayerId: 'heat-1' },
+      { id: 'poi-points', visible: true, group: 'analysis', _refId: 'ref:geojson-poi' },
+      { id: 'basemap-x', visible: true, group: 'base' },
+    ];
+    const updateLayer = vi.fn();
+    const map = makeMockMaplibreMap();
+    const ctx = {
+      map, popAction: () => {}, setDeferredPop: () => {}, safePop: () => {},
+      getHudState: () => ({ layers, updateLayer }),
+      setSelectedBaseLayer: () => {},
+      command: 'finalize_display',
+      params: { show_layer_ids: ['heat-1'] },
+    } as unknown as MapCommandContext;
+
+    const result = layerCommands.finalize_display.run(ctx) as any;
+
+    expect(result.status).toBe('succeeded');
+    // 展示集落在实际渲染的挂载行上；挂载行不再被当作「其余分析层」
+    expect(result.result.visible_layer_ids).toEqual(['ref:geojson-heat']);
+    expect(result.result.hidden_layer_ids).toEqual(['poi-points']);
+    const showCalls = updateLayer.mock.calls.filter((c: any[]) => c[1]?.visible === true).map((c: any[]) => c[0]);
+    const hideCalls = updateLayer.mock.calls.filter((c: any[]) => c[1]?.visible === false).map((c: any[]) => c[0]);
+    expect(showCalls).toEqual(['ref:geojson-heat']);
+    expect(hideCalls).toEqual(['poi-points']);
+    // 同一 pending presentation 键只留下「展示」——不再被挂载行的隐藏写回
+    expect(getPendingPresentation()['heat-1']).toEqual({ visible: true });
+  });
+
+  it('镜像行自己在渲染（可见、或没有挂载行）时仍点名镜像行', () => {
+    const visibleMirror = [
+      { id: 'heat-1', visible: true, group: 'analysis' },
+      { id: 'ref:geojson-heat', visible: false, group: 'analysis', _refId: 'ref:geojson-heat', _mapspecLayerId: 'heat-1' },
+    ];
+    const updateLayer = vi.fn();
+    const map = makeMockMaplibreMap();
+    const ctx = {
+      map, popAction: () => {}, setDeferredPop: () => {}, safePop: () => {},
+      getHudState: () => ({ layers: visibleMirror, updateLayer }),
+      setSelectedBaseLayer: () => {},
+      command: 'finalize_display',
+      params: { show_layer_ids: ['heat-1'] },
+    } as unknown as MapCommandContext;
+    const result = layerCommands.finalize_display.run(ctx) as any;
+    expect(result.result.visible_layer_ids).toEqual(['heat-1']);
+    // 挂载行本就不可见 → 不进收口集（收口只处理当前可见的分析层）
+    expect(result.result.hidden_layer_ids).toEqual([]);
   });
 });
 

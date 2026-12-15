@@ -103,6 +103,42 @@ export function specLayerIdOf(layer: HudLayerLike | undefined, fallbackId: strin
   return String((layer as { _mapspecLayerId?: string } | undefined)?._mapspecLayerId ?? fallbackId);
 }
 
+/**
+ * 展示目标的渲染落点。同一逻辑图层有两套 HUD 表示：spec 镜像行（id 即
+ * spec 层 id）与经 `_mapspecLayerId` 绑定它的 ref 挂载行；挂载行被展示时
+ * 轮次聚焦会把镜像行停靠（镜像行不可见、挂载行在渲染）。此时「展示该层」
+ * 必须点名挂载行 —— 两行共享同一个 pending presentation 键（spec 层 id），
+ * 先展示镜像行再隐藏挂载行会把同一键写回隐藏，终态两套表示都不显示
+ * （视觉闭环 QA Case 1 实测：finalize_display 回执 shown=3 而地图全灭）。
+ * 镜像行可见、或没有挂载行 → 目标自身。
+ */
+export function displayTargetsFor(layerId: string, layers: HudLayerLike[] | undefined): string[] {
+  const row = layers?.find((l) => l.id === layerId);
+  if (!row || row.visible !== false) return [layerId];
+  const mounts = (layers ?? [])
+    .filter((l) => l.id !== layerId && l._mapspecLayerId === layerId)
+    .map((l) => l.id);
+  return mounts.length > 0 ? mounts : [layerId];
+}
+
+/**
+ * 样式落点的 HUD 表示族：目标自身 + 经 `_mapspecLayerId` 绑定它的 ref 挂载行
+ *（目标本身是挂载行时，补上它绑定的 spec 镜像行）。两套表示各持一份独立的
+ * `style`，谁在渲染取决于停靠状态 —— 样式命令只写被停靠的镜像行时，正在
+ * 渲染的挂载行保持旧样式（视觉闭环 QA Case 3 实测：update_layer_appearance
+ * 回执 store_updated=true，地图仍是默认蓝 2px 描边）。目标自身恒在首位。
+ */
+export function styleTargetsFor(layerId: string, layers: HudLayerLike[] | undefined): string[] {
+  const rows = layers ?? [];
+  const family = [layerId];
+  const boundSpecId = rows.find((l) => l.id === layerId)?._mapspecLayerId;
+  if (boundSpecId && !family.includes(boundSpecId)) family.push(boundSpecId);
+  for (const l of rows) {
+    if (l.id !== layerId && l._mapspecLayerId === layerId && !family.includes(l.id)) family.push(l.id);
+  }
+  return family;
+}
+
 export interface ResolvedLayerTargets {
   /** 逻辑目标（store id / spec id）——store 更新与 pending presentation 的键。 */
   targetIds: string[];

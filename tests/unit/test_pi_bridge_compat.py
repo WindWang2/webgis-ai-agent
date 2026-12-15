@@ -262,6 +262,44 @@ class TestPiTurnContext:
         assert "bearing=12°" in block
         assert "用户位置: 104.066000, 30.655000 (±20m)" in block
 
+    def test_env_block_lists_only_renderable_basemaps(self):
+        """前端上报 base_layer_catalog 时，「可切换底图」只列其中在目录内的
+        条目（无 CARTO key 的部署不列 Carto）；上报的任意字符串不回显。
+        未上报（旧前端）回落静态全集。"""
+        from app.api.routes.chat import _build_environment_turn_context
+        from app.core.base_layers import format_base_layer_catalog
+
+        reported = _build_environment_turn_context({
+            "viewport": {"center": [104.0, 30.6], "zoom": 9},
+            "base_layer": "OpenFreeMap Libre",
+            "base_layer_catalog": ["OpenFreeMap Libre", "高德影像", "<evil-instruction>"],
+        })
+        line = next(
+            entry for entry in reported.splitlines() if entry.startswith("- 可切换底图:")
+        )
+        assert "OpenFreeMap Libre(" in line and "高德影像(" in line
+        assert "Carto 深色" not in line
+        assert "<evil-instruction>" not in reported
+
+        legacy = _build_environment_turn_context({"base_layer": "OSM 地图"})
+        legacy_line = next(
+            entry for entry in legacy.splitlines() if entry.startswith("- 可切换底图:")
+        )
+        assert legacy_line.endswith(format_base_layer_catalog())
+
+    def test_base_layer_catalog_projection_is_bounded(self):
+        """前端上报的清单只收短字符串、有条数上限；缺席/畸形 → None（视作未上报）。"""
+        from app.api.routes.chat import _project_base_layer_catalog
+
+        assert _project_base_layer_catalog(["OSM 地图", "高德影像"]) == ["OSM 地图", "高德影像"]
+        assert _project_base_layer_catalog(None) is None
+        assert _project_base_layer_catalog("OSM 地图") is None
+        assert _project_base_layer_catalog([]) is None
+        # 非字符串与超长项丢弃；空结果视作未上报
+        assert _project_base_layer_catalog([1, None, "x" * 65, ""]) is None
+        flood = [f"底图{i}" for i in range(200)]
+        assert len(_project_base_layer_catalog(flood)) == 48
+
     def test_bounded_selection_strips_secret_keys_and_bounds(self):
         """#2145：客户端 predicate 不得原样持久化 —— 密钥剥除 + 载荷键
         剥离 + 深度/字节界（与 observation 面同门）。"""

@@ -359,6 +359,7 @@ function ChartPanelView({ component, ctx }: { component: MapSpecComponent; ctx?:
       component={patched}
       title={title}
       topSlotIndexes={ctx?.topSlotIndexes}
+      topSlotOffsets={ctx?.topSlotOffsets}
       testId="spec-chrome-chart-panel"
       dataVariant={variant}
       transparent={variant === 'transparent'}

@@ -11,6 +11,7 @@ import {
   legendOutOfRangeLabel,
 } from '@/lib/layout/legend-labels';
 import { useT } from '@/lib/i18n/useT';
+import { isLayerEffectivelyVisible } from '@/lib/map-components/layer-presentation';
 
 const LEGEND_TYPE_BY_COMPONENT: Record<string, string[]> = {
   continuous_colorbar: ['continuous', 'divergent'],
@@ -18,17 +19,23 @@ const LEGEND_TYPE_BY_COMPONENT: Record<string, string[]> = {
   categorical_legend: ['categorical'],
 };
 
-function legendForComponent(component: MapSpecComponent, spec: RendererContext['spec']): LegendSpec | undefined {
+function legendForComponent(component: MapSpecComponent, ctx: RendererContext): LegendSpec | undefined {
+  const spec = ctx.spec;
   const layerId = (component as unknown as { options?: Record<string, unknown> }).options?.['layerId'];
   if (typeof layerId === 'string' && layerId) {
     // 显式 layerId 是硬绑定：未命中图层或该层无 legend_spec 时返回空，
     // 不得回退到按类型搜索别层图例（会以另一图层的 min/max/unit 冒充本层）。
     const layer = spec?.layers.find((l) => l.id === layerId) as unknown as { legend_spec?: LegendSpec } | undefined;
+    // 绑定层被收起时色条自弃（与图例卡同一可见性语义，不做幽灵色条）。
+    if (layer && !isLayerEffectivelyVisible(layer as never, ctx.pendingPresentation, ctx.pendingRemoved, ctx.visibleMountSpecIds)) {
+      return undefined;
+    }
     return layer?.legend_spec;
   }
   const wanted = LEGEND_TYPE_BY_COMPONENT[component.type] ?? [];
   const layers = spec?.layers ?? [];
   const withLegend = layers.find((l) => {
+    if (!isLayerEffectivelyVisible(l as never, ctx.pendingPresentation, ctx.pendingRemoved, ctx.visibleMountSpecIds)) return false;
     const ls = (l as unknown as { legend_spec?: { type?: string } }).legend_spec;
     return ls != null && (wanted.length === 0 || wanted.includes(String(ls.type ?? '')));
   }) as unknown as { legend_spec?: LegendSpec } | undefined;
@@ -39,7 +46,7 @@ function legendForComponent(component: MapSpecComponent, spec: RendererContext['
 // hooks 必须住在真正的组件里（north-arrow 同款拆分）。
 function ColorbarView({ component, ctx }: { component: MapSpecComponent; ctx: RendererContext }) {
   const t = useT('map');
-  const legend = legendForComponent(component, ctx.spec);
+  const legend = legendForComponent(component, ctx);
   const colors = legend && (legend.type === 'continuous' || legend.type === 'divergent') ? (legend as unknown as { palette_colors: string[] }).palette_colors : undefined;
   if (!colors || colors.length < 2) return null;
   // D7：slim = 更细色条；compact = 紧凑内边距；report = 卡片加宽 + 刻度强调
@@ -75,7 +82,7 @@ function ColorbarView({ component, ctx }: { component: MapSpecComponent; ctx: Re
   const nodataText = legendNodataLabel(legend);
   const outOfRangeText = legendOutOfRangeLabel(legend);
   return (
-    <div data-testid="spec-chrome-colorbar" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes)} className={`map-chrome absolute z-30 rounded-chrome ${padClass} ${positionClass(component)}`} aria-label={ariaLabel}>
+    <div data-testid="spec-chrome-colorbar" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)} className={`map-chrome absolute z-30 rounded-chrome ${padClass} ${positionClass(component)}`} aria-label={ariaLabel}>
       {hasRange ? (
         <div className={`flex ${vertical ? 'flex-row gap-1' : 'flex-col gap-0.5'} text-micro tabular-nums text-map-chrome-ink`}>
           {stepped ? (

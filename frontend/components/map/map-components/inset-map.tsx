@@ -2,10 +2,11 @@
 import React from 'react';
 import type { MapSpecComponent } from '@/lib/mapspec-compiler/types';
 import { registerComponentRenderer } from './registry';
-import { isFloating, placementStyle, positionClass, resolveVariant, stackedTopStyle } from './helpers';
+import { isFloating, placementStyle, positionClass, resolvePosition, resolveVariant, stackedBottomStyle, stackedTopStyle } from './helpers';
 import type { RendererContext } from './types';
 import { bboxToBounds, validBounds, unwrapLongitude, alignWrappedBounds, type GeoBounds } from '@/lib/map-components/geo-anchor';
 import { useT } from '@/lib/i18n/useT';
+import { clearChromeHeight, reportChromeHeight } from '@/lib/map-components/stack-heights';
 
 /**
  * inset_map 渲染器（v2 P1）：轻量区位插图。
@@ -97,6 +98,21 @@ function parseOptions(component: MapSpecComponent): InsetOptions | null {
 // hooks 必须住在真正的组件里（north-arrow 同款拆分）。
 function InsetMapView({ component, ctx }: { component: MapSpecComponent; ctx: RendererContext }) {
   const t = useT('map');
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+  // 登记自身真实高度：插图是 168px 级高组件，同槽（如 bottom-right 比例尺）
+  // 的堆叠偏移必须按实测/估算高度求解，而不是固定 36px 步长（否则压比例尺）。
+  React.useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const report = () => reportChromeHeight(component.id, el.getBoundingClientRect().height);
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      clearChromeHeight(component.id);
+    };
+  }, [component.id]);
   const parsed = parseOptions(component);
   if (!parsed) return null;
 
@@ -138,13 +154,21 @@ function InsetMapView({ component, ctx }: { component: MapSpecComponent; ctx: Re
   const variant = resolveVariant(component, 'overview');
   const floating = isFloating(component);
   const label = parsed.label ?? (variant === 'location' ? t('inset.location') : t('inset.overview'));
+  // 槽位堆叠按实际锚点分派：顶部槽走顶槽偏移，底部槽走底槽实测偏移 ——
+  // 此前一律走 stackedTopStyle，被显式锚到 bottom-right 的插图拿不到任何
+  // 堆叠偏移，直接压在比例尺上（视觉闭环 QA Case 3 实测）。
+  const anchor = resolvePosition(component);
+  const stackStyle = anchor.startsWith('bottom-')
+    ? stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)
+    : stackedTopStyle(component, ctx.topSlotIndexes, ctx.topSlotOffsets);
 
   return (
     <div
+      ref={containerRef}
       data-testid="spec-chrome-inset-map"
       data-variant={variant}
       className={`map-chrome absolute z-30 rounded-chrome px-2 py-1.5 ${floating ? '' : positionClass(component)}`}
-      style={floating ? placementStyle(component) : stackedTopStyle(component, ctx.topSlotIndexes)}
+      style={floating ? placementStyle(component) : stackStyle}
       aria-label={t('inset.ariaLabel', { label })}
     >
       <div className="mb-0.5 text-micro font-medium text-map-chrome-ink">{label}</div>

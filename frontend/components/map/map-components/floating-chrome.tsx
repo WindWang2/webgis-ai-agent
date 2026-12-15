@@ -15,6 +15,10 @@ import { DEFAULT_POSITION, isFloating, placementStyle, positionClass, resolvePos
 import { devOnly } from '@/lib/utils/logger';
 import { keyboardMoveDelta } from '@/lib/map-components/layout-runtime';
 import { COLLAPSIBLE_PANEL_TYPES } from '@/lib/map-components/resolve-layout';
+import {
+  clearChromeHeight,
+  reportChromeHeight,
+} from '@/lib/map-components/stack-heights';
 import { useT } from '@/lib/i18n/useT';
 
 
@@ -122,6 +126,8 @@ export interface FloatingChromeProps {
   testId?: string;
   /** v2(#1079)：顶槽堆叠索引（锚定态同槽避让）；floating 态忽略。 */
   topSlotIndexes?: Map<MapSpecComponent, number>;
+  /** 顶槽实测堆叠偏移（px）；缺席时回落索引 × 固定步长。 */
+  topSlotOffsets?: Map<MapSpecComponent, number>;
   /** VNext：底槽堆叠索引（methodology/uncertainty 等底部面板用）。 */
   bottomSlotIndexes?: Map<MapSpecComponent, number>;
   children: React.ReactNode;
@@ -142,6 +148,7 @@ export function FloatingChrome({
   className,
   testId,
   topSlotIndexes,
+  topSlotOffsets,
   bottomSlotIndexes,
   children,
 }: FloatingChromeProps) {
@@ -165,6 +172,24 @@ export function FloatingChrome({
   const [transient, setTransient] = useState<Geometry | null>(null);
   // 吸附提示（拖拽中面板中心接近锚槽 → data-snap 高亮；落点转 anchor）。
   const [snapAnchor, setSnapAnchor] = useState<string | null>(null);
+
+  // 登记自身真实高度：同槽下方面板据此求堆叠偏移（折叠后只剩标题条，
+  // 内容增减 / 折行同理）。高度与 top 偏移无关，不构成反馈环。
+  useEffect(() => {
+    if (docked) return;
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const report = () => {
+      reportChromeHeight(merged.id, el.getBoundingClientRect().height);
+    };
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      clearChromeHeight(merged.id);
+    };
+  }, [docked, merged.id]);
 
   useEffect(() => () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -444,7 +469,7 @@ export function FloatingChrome({
       ? placementStyle(merged)
       : resolvePosition(merged).startsWith('bottom-')
         ? stackedBottomStyle(merged, bottomSlotIndexes)
-        : stackedTopStyle(merged, topSlotIndexes);
+        : stackedTopStyle(merged, topSlotIndexes, topSlotOffsets);
 
   // v2(#1079)：键盘移动 —— 方向键 8px、Shift/Alt+方向键 24px；以当前
   // 几何为原点换算 delta 后走与指针手势相同的提交通道（乐观 override +

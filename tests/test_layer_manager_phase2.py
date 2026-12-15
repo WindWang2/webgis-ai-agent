@@ -1,4 +1,6 @@
 """Phase 2: reorder_layer / remove_layer 工具测试"""
+import re
+
 import pytest
 
 from app.tools.registry import ToolRegistry
@@ -401,3 +403,146 @@ async def test_switch_base_layer_rejects_unknown_name(registry, session_with_lay
     assert "error" in out, f"expected reject, got {out}"
     state = await session_data_manager.get_map_state(sid) or {}
     assert "base_layer" not in state, "unrecognized name must not be persisted"
+
+
+# ─── 前端可渲染清单：目录里有、前端渲染不了的底图不得记成功 ────────────────
+
+
+async def _report_renderable_basemaps(sid, names):
+    await session_data_manager.set_map_state(sid, "_cartographic_context_observation", {
+        "base_layer_catalog": names,
+    })
+
+
+@pytest.mark.asyncio
+async def test_switch_base_layer_refuses_basemap_the_frontend_cannot_render(
+    registry, session_with_layer
+):
+    """视觉闭环 QA Case 1：无 NEXT_PUBLIC_CARTO_BASEMAP_KEY 时前端剔除 Carto，
+    此前后端仍写 map_state 并回 success，前端只会 target_not_found。"""
+    sid, _ref = session_with_layer
+    await session_data_manager.set_map_state(sid, "base_layer", "OpenFreeMap Libre")
+    keyless = ["OpenFreeMap Libre", "OSM 地图", "高德影像", "高德矢量"]
+    await _report_renderable_basemaps(sid, keyless)
+
+    out = await registry.dispatch("switch_base_layer", {"name": "Carto 深色"}, session_id=sid)
+    assert out["success"] is False
+    assert out["code"] == "basemap_unavailable"
+    assert out["resolved"] == "Carto 深色"
+    assert out["available"] == keyless
+    state = await session_data_manager.get_map_state(sid) or {}
+    assert state.get("base_layer") == "OpenFreeMap Libre", "unrenderable basemap must not be persisted"
+
+
+@pytest.mark.asyncio
+async def test_switch_base_layer_resolves_within_renderable_catalog(
+    registry, session_with_layer
+):
+    sid, _ref = session_with_layer
+    await _report_renderable_basemaps(sid, ["OSM 地图", "高德影像"])
+
+    out = await registry.dispatch("switch_base_layer", {"name": "卫星"}, session_id=sid)
+    assert out["success"] is True
+    assert out["command"] == "BASE_LAYER_CHANGE"
+    assert out["params"]["name"] == "高德影像"
+    state = await session_data_manager.get_map_state(sid) or {}
+    assert state.get("base_layer") == "高德影像"
+
+
+@pytest.mark.asyncio
+async def test_switch_base_layer_without_reported_catalog_keeps_legacy_target(
+    registry, session_with_layer
+):
+    """旧前端未上报清单：静态目录解析结果照旧生效。"""
+    sid, _ref = session_with_layer
+    out = await registry.dispatch("switch_base_layer", {"name": "深色"}, session_id=sid)
+    assert out["success"] is True
+    assert out["params"]["name"] == "Carto 深色"
+
+
+@pytest.mark.asyncio
+async def test_switch_base_layer_dark_without_credential_falls_to_esri_dark(
+    registry, session_with_layer
+):
+    """[NEW_FEATURE] 免 Key 深色底图：未配置 CARTO Key 的部署里「深色底图」
+    此前只能 basemap_unavailable 回绝；现在解析到 ESRI 深灰（与 esri-img
+    同一免 Key 治理口径），仍只在前端上报的可渲染清单内解析。"""
+    sid, _ref = session_with_layer
+    keyless = ["OpenFreeMap Libre", "OSM 地图", "ESRI 影像", "ESRI 深灰", "高德矢量"]
+    await _report_renderable_basemaps(sid, keyless)
+
+    out = await registry.dispatch("switch_base_layer", {"name": "深色底图"}, session_id=sid)
+    assert out["success"] is True
+    assert out["command"] == "BASE_LAYER_CHANGE"
+    assert out["params"]["name"] == "ESRI 深灰"
+    state = await session_data_manager.get_map_state(sid) or {}
+    assert state.get("base_layer") == "ESRI 深灰"
+
+
+def test_dark_basemap_resolution_prefers_carto_when_credentialed():
+    """[NEW_FEATURE] 有 CARTO Key 的部署行为不变：全量目录下「深色」类请求
+    仍解析到 Carto；凭据缺席时才落到 ESRI 深灰。"""
+    from app.core.base_layers import get_base_layer_names, resolve_base_layer_name
+
+    keyless = [n for n in get_base_layer_names() if not n.startswith("Carto")]
+    assert "ESRI 深灰" in keyless
+    for query in ("深色底图", "深色", "dark", "暗色底图"):
+        assert resolve_base_layer_name(query, available=keyless) == "ESRI 深灰", query
+        assert resolve_base_layer_name(query).startswith("Carto"), query
+
+
+# ── tool_search 可发现性（视觉闭环 QA Case 1 r5 实测）────────────────────
+
+_BASEMAP_QUERIES = [
+    ("dark basemap map style background", ["dark", "basemap", "map", "style", "background"]),
+    ("set basemap style background carto dark mapspec", ["basemap", "style", "background", "carto", "dark"]),
+    ("satellite imagery basemap", ["satellite", "imagery", "basemap"]),
+    ("light minimal grey basemap", ["light", "minimal", "grey", "basemap"]),
+]
+
+
+def _tool_search_text(registry) -> str:
+    """Pi tool_search 的索引域（vendor createToolSearchDocument）：description
+    + 参数 schema 的 description 与属性名。tags **不**在其中。"""
+    function = registry.get_schemas_subset({"switch_base_layer"})[0]["function"]
+    parts = [function.get("description") or ""]
+    for name, prop in ((function.get("parameters") or {}).get("properties") or {}).items():
+        parts.append(name)
+        parts.append(str((prop or {}).get("description") or ""))
+    return " ".join(parts).lower()
+
+
+@pytest.mark.parametrize("query,terms", _BASEMAP_QUERIES)
+def test_switch_base_layer_is_searchable_for_basemap_queries(registry, query, terms):
+    """r5 实测：Agent 用英文查底图工具（"dark basemap map style background"）
+    零命中 —— 回合耗在工具发现上、被 no-progress 守卫终止，深色底图没切。
+    此前描述是纯中文、"basemap" 只在 tags 里，而排序器不读 tags。"""
+    text = _tool_search_text(registry)
+    for term in terms:
+        assert re.search(rf"\b{re.escape(term)}\b", text), f"{term!r} 不在可检索文本里（{query!r}）"
+
+
+def test_switch_base_layer_joins_mapspec_domain(registry):
+    """list_available_tools({domain}) 按域列工具 —— Agent 逐域清单里按
+    basemap/底图 筛选此前全空。并入 mapspec 域（底图是版面呈现的一部分）。"""
+    from app.services.tool_catalog import DOMAIN_KEYWORDS
+
+    desc = registry.descriptor("switch_base_layer")
+    assert "mapspec" in (getattr(desc, "domains", None) or ())
+    assert "mapspec" in DOMAIN_KEYWORDS
+
+
+def test_minimal_light_grey_basemap_synonyms_resolve_to_keyless_positron():
+    """[NEW_FEATURE]「极简灰白底图」（Case 3 原话）此前解析不到任何画像：
+    Positron 的关键字里没有这类说法。只加专名同义词 —— "浅色/light" 仍归
+    Carto 浅色（受 Key 门禁的既有归属不变）。"""
+    from app.core.base_layers import get_base_layer_names, resolve_base_layer_name
+
+    keyless = [n for n in get_base_layer_names() if not n.startswith("Carto")]
+    assert "OpenFreeMap Positron" in keyless
+    for query in ("极简灰白底图", "极简灰白", "灰白底图", "简约底图", "minimal grey basemap"):
+        assert resolve_base_layer_name(query, available=keyless) == "OpenFreeMap Positron", query
+        # 全量目录下同样落在免 Key 的 Positron 上（不越过 CARTO 门禁）
+        assert resolve_base_layer_name(query) == "OpenFreeMap Positron", query
+    # 既有归属不变
+    assert resolve_base_layer_name("浅色底图", available=get_base_layer_names()) == "Carto 浅色"

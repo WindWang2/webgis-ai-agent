@@ -6,6 +6,7 @@ import { positionClass, resolveVariant, stackedBottomStyle } from './helpers';
 import type { RendererContext } from './types';
 import type { LegendSpec } from '@/lib/map-kit/types';
 import { deriveLegendModel } from '@/lib/map-kit/legend-model';
+import { isLayerEffectivelyVisible } from '@/lib/map-components/layer-presentation';
 import { t as tNow } from '@/lib/i18n/t';
 import {
   legendClassCount,
@@ -37,10 +38,16 @@ function v2NodataSwapped(legend: LegendSpec, entries: { color: string; label: st
   return swapped;
 }
 
-function legendForComponent(component: MapSpecComponent, spec: RendererContext['spec']): LegendSpec | undefined {
+function legendForComponent(component: MapSpecComponent, ctx: RendererContext): LegendSpec | undefined {
+  const spec = ctx.spec;
+  const visible = (l: unknown) => isLayerEffectivelyVisible(
+    l as never, ctx.pendingPresentation, ctx.pendingRemoved, ctx.visibleMountSpecIds,
+  );
   const layerId = (component as unknown as { options?: Record<string, unknown> }).options?.['layerId'];
   if (typeof layerId === 'string' && layerId && spec) {
     const layer = spec.layers.find((l) => l.id === layerId) as unknown as { legend_spec?: LegendSpec } | undefined;
+    // 绑定层已被收起（轮次聚焦/用户隐藏）→ 图例自弃，不做幽灵图例。
+    if (layer && !visible(layer)) return undefined;
     if (layer?.legend_spec) return layer.legend_spec;
   }
   // V4：legend 类型自动发现扩展 —— bivariate/continuous 色阵与连续色带
@@ -54,6 +61,7 @@ function legendForComponent(component: MapSpecComponent, spec: RendererContext['
   };
   const types = wanted[component.type] ?? [];
   const found = spec?.layers.find((l) => {
+    if (!visible(l)) return false;
     const ls = (l as unknown as { legend_spec?: { type?: string } }).legend_spec;
     return ls != null && (types.length === 0 || types.includes(String(ls.type ?? '')));
   }) as unknown as { legend_spec?: LegendSpec } | undefined;
@@ -222,7 +230,7 @@ function ReliabilityLegend({ legend, title }: { legend: LegendSpec; title?: stri
 }
 
 function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
-  const legend = legendForComponent(component, ctx.spec);
+  const legend = legendForComponent(component, ctx);
   if (!legend) return null;
   const variant = resolveVariant(component, 'academic');
   // V4：composite 变体显式要求多图层复合（优先于单图层类型分派）
@@ -246,7 +254,7 @@ function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
   if (variant === 'size') {
     const sizes = [6, 10, 15];
     return (
-      <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes)} className={`map-chrome absolute z-30 rounded-chrome ${classes.root} ${positionClass(component)}`} aria-label={tNow('map.legends.sizeAria')}>
+      <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)} className={`map-chrome absolute z-30 rounded-chrome ${classes.root} ${positionClass(component)}`} aria-label={tNow('map.legends.sizeAria')}>
         <div className="text-micro font-medium text-map-chrome-ink">{tNow('map.legends.sizeTitle')}</div>
         <div className="mt-1 flex items-end gap-2">
           {sizes.map((r, i) => (
@@ -259,7 +267,7 @@ function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
   // V4：line 变体 —— 线宽分级图例（graduated_line/network_flow 同契约）
   if (variant === 'line') {
     return (
-      <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes)} className={`map-chrome absolute z-30 rounded-chrome ${classes.root} ${positionClass(component)}`} aria-label={tNow('map.legends.widthAria')}>
+      <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)} className={`map-chrome absolute z-30 rounded-chrome ${classes.root} ${positionClass(component)}`} aria-label={tNow('map.legends.widthAria')}>
         <div className="text-micro font-medium text-map-chrome-ink">{tNow('map.legends.widthTitle')}</div>
         <div className="mt-1 flex flex-col gap-1">
           {[1, 2.5, 4.5].map((w, i) => (
@@ -288,7 +296,7 @@ function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
   const outOfRange = legendOutOfRangeLabel(legend);
   const classCount = legendClassCount(legend);
   return (
-    <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes)} className={`map-chrome absolute z-30 rounded-chrome ${classes.root} ${positionClass(component)}`} aria-label={`${tNow('map.legends.graduatedAria')}${variant === 'horizontal' ? tNow('map.legends.horizontalSuffix') : ''}${variant === 'uncertainty' ? tNow('map.legends.uncertaintySuffix') : ''}`}>
+    <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)} className={`map-chrome absolute z-30 rounded-chrome ${classes.root} ${positionClass(component)}`} aria-label={`${tNow('map.legends.graduatedAria')}${variant === 'horizontal' ? tNow('map.legends.horizontalSuffix') : ''}${variant === 'uncertainty' ? tNow('map.legends.uncertaintySuffix') : ''}`}>
       {(legend as unknown as { title?: string }).title && (
         <div className={`text-map-chrome-ink ${classes.title}`}>
           {(legend as unknown as { title: string }).title}
@@ -334,10 +342,11 @@ function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
 function renderComposite(component: MapSpecComponent, ctx: RendererContext, variant: string) {
   const allGroups = (ctx.spec?.layers ?? [])
     .map((l) => l as unknown as { id: string; legend_spec?: LegendSpec & { title?: string } })
-    .filter((l) => l.legend_spec != null);
+    .filter((l) => l.legend_spec != null
+      && isLayerEffectivelyVisible(l as never, ctx.pendingPresentation, ctx.pendingRemoved, ctx.visibleMountSpecIds));
   const groups = allGroups.slice(0, 3);
   return (
-    <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes)} className={`map-chrome absolute z-30 rounded-chrome px-2 py-1.5 ${positionClass(component)}`} aria-label={tNow('map.legends.compositeAria')}>
+    <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)} className={`map-chrome absolute z-30 rounded-chrome px-2 py-1.5 ${positionClass(component)}`} aria-label={tNow('map.legends.compositeAria')}>
       {groups.map((g) => {
         const gEntries = legendEntries(g.legend_spec).slice(0, 6);
         if (!gEntries.length) return null;
@@ -363,7 +372,7 @@ function renderComposite(component: MapSpecComponent, ctx: RendererContext, vari
 }
 
 function CategoricalLegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
-  const legend = legendForComponent(component, ctx.spec);
+  const legend = legendForComponent(component, ctx);
   if (!legend || legend.type !== 'categorical') return null;
   const entries = legendEntries(legend);
   if (!entries.length) return null;
@@ -378,7 +387,7 @@ function CategoricalLegendRenderer(component: MapSpecComponent, ctx: RendererCon
   const unitSuffix = legendUnitSuffix(legend);
   const classCount = legendClassCount(legend);
   return (
-    <div data-testid="spec-chrome-categorical-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes)} className={`map-chrome absolute z-30 rounded-chrome ${classes.root} ${positionClass(component)}`} aria-label={`${tNow('map.legends.categoricalAria')}${variant === 'horizontal' ? tNow('map.legends.horizontalSuffix') : ''}`}>
+    <div data-testid="spec-chrome-categorical-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)} className={`map-chrome absolute z-30 rounded-chrome ${classes.root} ${positionClass(component)}`} aria-label={`${tNow('map.legends.categoricalAria')}${variant === 'horizontal' ? tNow('map.legends.horizontalSuffix') : ''}`}>
       {(legend as unknown as { title?: string }).title && <div className={`text-map-chrome-ink ${classes.title}`}>{(legend as unknown as { title: string }).title}</div>}
       <div className={layoutClass}>
         {v2Entries.slice(0, 8).map((e, j) => (

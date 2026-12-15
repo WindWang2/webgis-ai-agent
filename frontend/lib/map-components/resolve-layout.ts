@@ -46,6 +46,31 @@ export const DEFAULT_STACK_STEP_PX = 36;
  */
 const SLOT_HEIGHT_BUDGET_RATIO = 0.7;
 
+/** 未知类型 / 无元数据组件的兜底估算高度。 */
+export const DEFAULT_ESTIMATED_COMPONENT_HEIGHT_PX = 90;
+
+/**
+ * 组件类型估算高度（px）：槽高预算裁决与「未测得高度时的顶槽堆叠偏移」
+ * 共用。容量裁决只看量级；堆叠偏移在 live 首帧用它起步，ResizeObserver
+ * 测得真实高度后即被实测值取代（见 stack-heights）。
+ */
+export const ESTIMATED_COMPONENT_HEIGHT_PX: Readonly<Record<string, number>> = {
+  title: 48, subtitle: 28, north_arrow: 56, scale_bar: 26,
+  attribution: 18, continuous_colorbar: 120, legend: 140,
+  categorical_legend: 140, annotation: 90, statistics_panel: 160,
+  chart_panel: 200, inset_map: 168,
+  // VNext 大盘面板族：缺省 90px 会让 user 浮动盒压中真实大面板时漏判
+  // 碰撞（既不侧让也不披露 floating-anchor），按典型内容高度估算。
+  exploration_chart_panel: 200, methodology_note: 120,
+  uncertainty_panel: 160, design_candidates: 180,
+  decision_panel: 180, table_panel: 240,
+  scene_disclosure: 120, elevation_profile: 200,
+};
+
+export function estimatedComponentHeight(type: string): number {
+  return ESTIMATED_COMPONENT_HEIGHT_PX[type] ?? DEFAULT_ESTIMATED_COMPONENT_HEIGHT_PX;
+}
+
 /** 组件类型布局元数据（与 component-catalog defaultPosition 对齐，测试锁定）。 */
 export const COMPONENT_LAYOUT_META: Record<string, ComponentLayoutMeta> = {
   title: { defaultSlot: 'top-center', priority: 0, exclusive: true },
@@ -211,18 +236,6 @@ export function resolveComponentLayout(
     .filter((p) => p.origin === 'user')
     .map((p) => ({ x: p.rect!.x, y: p.rect!.y, w: p.rect!.width ?? 0, h: p.rect!.height ?? 0 }));
 
-  const estHeight: Record<string, number> = {
-    title: 48, subtitle: 28, north_arrow: 56, scale_bar: 26,
-    attribution: 18, continuous_colorbar: 120, legend: 140,
-    categorical_legend: 140, annotation: 90, statistics_panel: 160,
-    chart_panel: 200, inset_map: 168,
-    // VNext 大盘面板族：缺省 90px 会让 user 浮动盒压中真实大面板时漏判
-    // 碰撞（既不侧让也不披露 floating-anchor），按典型内容高度估算。
-    exploration_chart_panel: 200, methodology_note: 120,
-    uncertainty_panel: 160, design_candidates: 180,
-    decision_panel: 180, table_panel: 240,
-    scene_disclosure: 120, elevation_profile: 200,
-  };
   const slotBox = (slot: LayoutSlot, h: number): Box => {
     const W = canvas?.width ?? 1200;
     const H = canvas?.height ?? 800;
@@ -242,7 +255,7 @@ export function resolveComponentLayout(
     const wantsFallback =
       userBoxes.length > 0 && p.origin !== 'user';
     if (wantsFallback) {
-      const h = estHeight[p.type] ?? 90;
+      const h = estimatedComponentHeight(p.type);
       const box = slotBox(slot, h);
       if (userBoxes.some((ub) => _aabb(box, ub))) {
         const fb = ANCHOR_FALLBACK[slot];
@@ -291,7 +304,7 @@ export function resolveComponentLayout(
     let cumulative = 0;
     let first = true;
     for (const p of bucket) {
-      const h = estHeight[p.type] ?? 90;
+      const h = estimatedComponentHeight(p.type);
       if (first || cumulative + h <= budget) {
         kept.push(p);
         cumulative += h;
@@ -343,7 +356,7 @@ export function resolveComponentLayout(
     const overflow: LayoutParticipant[] = [];
     let cumulative = 0;
     for (const p of merged) {
-      const h = estHeight[p.type] ?? 90;
+      const h = estimatedComponentHeight(p.type);
       if (protectedOwn.has(p) || cumulative + h <= budget) {
         kept.push(p);
         cumulative += h;
@@ -383,7 +396,7 @@ export function resolveComponentLayout(
     });
     // 槽区（含侧让后）与 user 浮动盒仍重叠 → 披露（不强制挪动）
     if (userBoxes.length > 0) {
-      const h = estHeight[p.type] ?? 90;
+      const h = estimatedComponentHeight(p.type);
       const box = slotBox(effectiveSlot, h);
       if (userBoxes.some((ub) => _aabb(box, ub))) {
         collisions.push({ kind: 'floating-anchor', a: p.id, b: 'user-floating' });

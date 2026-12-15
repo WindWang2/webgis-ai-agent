@@ -357,6 +357,53 @@ export class MapSpecRuntime {
     try {
       (this.map as any)?.on?.("error", this.terrainErrorHandler);
     } catch { /* 事件面不可用 = 无披露通道（record-only 降级） */ }
+    // 后至抹除的异步哨兵（idle 事件，非 styledata —— idle 在渲染批次结束后
+    // 异步派发，addLayer 不会同步派 idle，因此没有重入递归面；r3 的 styledata
+    // 监听崩溃即因同步重入）。reconcile 入口的哨兵只在有 React 触发时有效，
+    // 而「apply 先于抹除完成」之后往往再没有触发 —— idle 是兜底自愈点：
+    // 我以为挂着的业务层一个都不在 = 后至抹除 → 失效基准重挂一次。
+    // 数据未到位的 ref-only 层不算抹除证据；自身 apply/排队/错误时不动作。
+    this.idleWipeHandler = () => {
+      if (this.disposed || this.currentApplyResolve || this.queuedPromise || this.pendingTimer) return;
+      if (this.lastError) return;
+      const spec = this.appliedSpec;
+      if (!spec || !Array.isArray(spec.layers) || spec.layers.length === 0) return;
+      if (!this.styleSpecReady()) return;
+      if (this.anyAppliedLayerPresent(spec)) return;
+      this.invalidateStyle();
+      this.reconcile(spec);
+    };
+    try {
+      (this.map as any)?.on?.("idle", this.idleWipeHandler);
+    } catch { /* 事件面不可用时无兜底（reconcile 入口哨兵仍在） */ }
+  }
+
+  /**
+   * 后至抹除探测（视觉闭环 QA Case 3 链式回放实测）：业务图层的 apply 若先于
+   * 底图 setStyle 抹除完成，appliedSpec 与 memoized nextSpec 同对象，恒等早退
+   * 会让被抹掉的图层永久丢失（appliedSpec 14 层 / 实际样式 0 层）。
+   * 在**调用方发起 reconcile 时**探测哨兵层（而非监听 styledata —— 监听会
+   * 在 addLayer 同步派事件时重入递归，r3 实测 Target crashed）。
+   */
+  /** appliedSpec 里至少一个层（或其子层）仍存在于当前样式 —— O(1) 早退。
+   *  ref-only（数据未到位）的层不作抹除证据；全部不可判定时按「未抹除」
+   *  处理（不猜、不自旋）。 */
+  private anyAppliedLayerPresent(spec: MapSpec): boolean {
+    if (typeof this.map?.getLayer !== "function") return true; // 无查询面不猜抹除
+    let checkable = false;
+    for (const layer of spec.layers) {
+      const id = String(layer.id || "");
+      if (!id) continue;
+      if (layer.source && isRefOnlySource(spec.sources?.[layer.source])) continue;
+      checkable = true;
+      const candidates = [id, `${id}__fill`, `${id}__outline`, `${id}__point`, `${id}__line`, `${id}__circle`, `${id}-label`];
+      for (const candidate of candidates) {
+        try {
+          if (this.map.getLayer(candidate)) return true;
+        } catch { /* 半销毁 map：按不可判定处理，继续探测 */ }
+      }
+    }
+    return !checkable;
   }
 
   /**
@@ -454,7 +501,12 @@ export class MapSpecRuntime {
    */
   reconcile(nextSpec: MapSpec, retryAttempt = 0): void {
     if (this.disposed || !this.map) return;
-    if (this.appliedSpec === nextSpec) return;
+    if (this.appliedSpec === nextSpec) {
+      if (this.anyAppliedLayerPresent(nextSpec)) return;
+      // 同一 spec 对象但样式里一个业务层都不在了 = 后至 setStyle 抹除。
+      // 失效基准后按全新 diff 重挂（而非恒等早退）。
+      this.invalidateStyle();
+    }
     const gated = this.gateSpecVersion(nextSpec);
     if (gated === null) return; // 版本协商失败：保 last-good，等新 spec
 
@@ -502,8 +554,12 @@ export class MapSpecRuntime {
     if (this.disposed || !this.map) return Promise.resolve();
     // #1078(G-5): 等价门 —— composeLiveMapSpec 对输入未变的重复 compose
     // 返回同一对象（调用方 memo），对象身份即可判等（与同步路径同款），
-    // 主线程不付内容哈希。
-    if (this.appliedSpec === nextSpec) return Promise.resolve();
+    // 主线程不付内容哈希。但「同对象 + 样式里业务层全没」是后至抹除，
+    // 必须失效基准重挂，不能按等价门早退（与同步 reconcile 同语义）。
+    if (this.appliedSpec === nextSpec) {
+      if (this.anyAppliedLayerPresent(nextSpec)) return Promise.resolve();
+      this.invalidateStyle();
+    }
     // C11：渲染 ABI 版本协商门与同步 reconcile 同款（fail-safe，
     // 保 last-good；证据环 + lastError 落定后直接返回）。
     if (this.gateSpecVersion(nextSpec) === null) return Promise.resolve();
@@ -1113,6 +1169,9 @@ export class MapSpecRuntime {
     return this.currentApplyResolve !== null;
   }
 
+  /** idle 事件的后至抹除哨兵（异步派发，无重入面）。 */
+  private idleWipeHandler: (() => void) | null = null;
+
   dispose(): void {
     // G40：释放本实例的资产图像引用（末位引用才 removeImage，S16）。
     if (this.map) { try { releaseMap(this.map); } catch { /* map 可能已销毁 */ } }
@@ -1123,6 +1182,12 @@ export class MapSpecRuntime {
       this.pendingTimer = null;
     }
     this.clearStyleRecovery();
+    if (this.idleWipeHandler) {
+      try {
+        (this.map as any)?.off?.("idle", this.idleWipeHandler);
+      } catch { /* map 已半销毁时忽略 */ }
+      this.idleWipeHandler = null;
+    }
     // #1309：对称解绑 zoomend，避免同 map 重建 runtime 时滞留已 dispose 实例
     if (this.zoomEndHandler) {
       try {

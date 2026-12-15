@@ -61,6 +61,7 @@ const t = useT();
       component={patched}
       title={t('map.uncertainty.title')}
       topSlotIndexes={ctx?.topSlotIndexes}
+      topSlotOffsets={ctx?.topSlotOffsets}
       bottomSlotIndexes={ctx?.bottomSlotIndexes}
       testId="spec-chrome-uncertainty-panel"
       dataVariant={variant}

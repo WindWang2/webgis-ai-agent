@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional, Union
 
 import numpy as np
 import geopandas as gpd
+import shapely
 from shapely.ops import transform as _shapely_transform
 
 from app.core.config import settings
@@ -142,11 +143,48 @@ def _gcj02_to_wgs84_geometry(geom: Any) -> Any:
     return _shapely_transform(_fn, geom)
 
 
+_SIMPLIFY_TOLERANCE_DEG = 0.001
+
+
+def _simplify_layer(geometry: gpd.GeoSeries, tolerance: float) -> tuple[gpd.GeoSeries, str]:
+    """按容差简化一层多边形，返回 (简化后几何, 模式)。
+
+    层内要素构成有效覆盖（互不重叠、共享边节点一致）时走覆盖感知简化：
+    共享边两侧同步简化，结果仍是覆盖。逐面 ``simplify`` 只保单个多边形
+    自身的拓扑，相邻政区的共享边两侧各自简化后不再重合 —— 实测 20 个区县
+    产生 41 处两两重叠，点面连接把落在重叠缝里的点计了两次（各区计数之和
+    大于输入点数）。输入不是有效覆盖（源数据本身重叠/含空几何）或
+    shapely 过旧时退回逐面简化（模式 ``per_polygon``）。
+    """
+    coverage_simplify = getattr(shapely, "coverage_simplify", None)
+    coverage_is_valid = getattr(shapely, "coverage_is_valid", None)
+    geoms = list(geometry)
+    if (
+        coverage_simplify is not None
+        and coverage_is_valid is not None
+        and len(geoms) >= 2
+        and not any(
+            g is None or g.is_empty or g.geom_type not in ("Polygon", "MultiPolygon")
+            for g in geoms
+        )
+    ):
+        try:
+            if coverage_is_valid(geoms):
+                simplified = list(coverage_simplify(geoms, tolerance, simplify_boundary=True))
+                return gpd.GeoSeries(simplified, index=geometry.index, crs=geometry.crs), "coverage"
+        except Exception as exc:  # noqa: BLE001 - 简化失败按既有逐面结果降级
+            logger.warning("[local_admin] coverage simplification failed, falling back to per-polygon: %s", exc)
+    return geometry.simplify(tolerance, preserve_topology=True), "per_polygon"
+
+
 def _project_result(gdf: gpd.GeoDataFrame, *, to_wgs84: bool, simplified: bool) -> gpd.GeoDataFrame:
     if simplified:
         # ~0.001° ≈ 100m：保留政区轮廓形态，抑制全国/省级边界的 MB 级 payload。
         gdf = gdf.copy()
-        gdf["geometry"] = gdf.geometry.simplify(0.001, preserve_topology=True)
+        gdf["geometry"], mode = _simplify_layer(gdf.geometry, _SIMPLIFY_TOLERANCE_DEG)
+        gdf.attrs["simplification"] = {
+            "tolerance_deg": _SIMPLIFY_TOLERANCE_DEG, "mode": mode,
+        }
     if to_wgs84:
         gdf = gdf.copy()
         gdf["geometry"] = gdf.geometry.apply(_gcj02_to_wgs84_geometry)
@@ -165,6 +203,10 @@ def _to_feature_collection(
         "crs_note": note,
         "total_bounds": [minx, miny, maxx, maxy],
     }
+    # 简化披露：几何是 ~100m 容差的近似，下游做归属统计时据此提示精度边界。
+    simplification = gdf.attrs.get("simplification")
+    if simplification:
+        out["simplification"] = dict(simplification)
     # G-2（#866）：机器可读的 crs 成员——下游 gdf_from_features/to_utm_gdf
     # 只认 crs 成员（#599/#813 契约），此前坐标系语义只停留在 crs_note 字符串
     # 里，GCJ-02 边界与 WGS84 POI 叠加时 ~100-600m 偏移无法被自动归一。
@@ -398,7 +440,9 @@ def register_local_admin_tools(registry: ToolRegistry):
               "level": "级别: country / province / city / district。县、区县在 district 层，传 county 会自动按 district 查",
               "adcode": "六位行政编码精确查询（与 name 二选一），如 '510100'",
               "to_wgs84": "true 时将 GCJ-02 转为 WGS84（默认 false 保持原生坐标系）",
-              "simplified": "true 时简化几何（~100m 容差），省级以上大边界建议开启",
+              # schema 预算很紧（选址场景 context schema 9KB 门）：措辞改动请先跑
+              # tests/quality/test_quality_scenario_corpus.py。
+              "simplified": "true 时简化几何（~100m 容差）；归属统计请用 false",
           },
           side_effect="pure",
           network=True,
@@ -449,7 +493,7 @@ def register_local_admin_tools(registry: ToolRegistry):
               "parent_level": "上级级别: 'province', 'city'",
               "child_level": "子级: district=区县（默认），city=地级市",
               "to_wgs84": "true 时将 GCJ-02 转为 WGS84（默认 false）",
-              "simplified": "true 时简化几何（推荐，区县数量多）",
+              "simplified": "true 时简化几何（推荐，~100m 容差）；归属统计请用 false",
           })
     def get_local_child_districts(
         parent_name: str,

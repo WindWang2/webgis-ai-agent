@@ -11,6 +11,7 @@ import { useToastStore } from '@/components/ui/toast';
 import type { SelectedFeatureInfo, ToolCallEntry } from '@/lib/store/hud-types';
 import { getCommittedMapSpec, getMapSpecSessionCursor, setMapSpecSessionCursor } from '@/lib/mapspec/session-cursor';
 import { MAX_CHAT_MESSAGES } from '@/lib/chat/message-reducer';
+import { TILE_PROVIDERS } from '@/lib/providers';
 
 // ── Mocks ────────────────────────────────────────────────────────────────
 // use-sse-stream consumes the bridge for aiStatus + send; we spy on send to
@@ -244,6 +245,15 @@ describe('useSSEStream mapState snapshot (FE-4 design §7)', () => {
     const mapState = await sendAndGetMapState();
     expect(mapState.selected_feature).toBeNull();
     expect(mapState.focus_layer_id).toBeNull();
+  });
+
+  it('reports the renderable basemap registry so the backend never targets a gated provider', async () => {
+    const mapState = await sendAndGetMapState();
+    // 名单就是前端真实注册表（env 门控后的结果），后端 switch_base_layer 据此
+    // 拒绝它渲染不了的底图，而不是记成功后在前端 target_not_found。
+    expect(mapState.base_layer_catalog).toEqual(TILE_PROVIDERS.map((p) => p.name));
+    expect((mapState.base_layer_catalog as string[]).length).toBeGreaterThan(0);
+    expect((mapState.base_layer_catalog as string[]).every((n) => typeof n === 'string' && n.length > 0)).toBe(true);
   });
 
   it('includes style and legend metadata for cartographic convergence evidence', async () => {
@@ -833,9 +843,41 @@ describe('useSSEStream — isThinking flips on done/task_complete, not on stream
     });
     expect(thinkingMsg().isThinking).toBe(false);
   });
+
+  // 视觉闭环 QA Case 1 r4/r5 实测：step_error 通告先写进消息，回合随后终止、
+  // 模型零文字 —— 通告不是答复，终态必须补系统披露（真实页面回放验证同一链路）。
+  it('discloses a missing answer when only a step-error notice sits in the message', () => {
+    const { result } = renderStream();
+    act(() => {
+      void result.current.handleSend('画热力图');
+    });
+    const thinkingMsg = () => result.current.messages[result.current.messages.length - 1];
+    act(() => {
+      bridgeMock.onEventCallback?.({
+        event: 'step_error',
+        data: {
+          session_id: 'sid-fe4',
+          tool: 'codemode',
+          step_id: 'call-1',
+          error: 'Script failed\nWall time 0.2 seconds\nOutput:',
+        },
+      });
+    });
+    expect(thinkingMsg().content).toContain('Script failed');
+    expect(thinkingMsg().content).not.toContain('未给出文字答复');
+
+    act(() => {
+      bridgeMock.onEventCallback?.({
+        event: 'task_complete',
+        data: { session_id: 'sid-fe4', task_id: 't-1', step_count: 25 },
+      });
+    });
+    expect(thinkingMsg().isThinking).toBe(false);
+    expect(thinkingMsg().content).toContain('Script failed');
+    expect(thinkingMsg().content).toContain('未给出文字答复');
+    expect(thinkingMsg().content).toContain('25');
+  });
 });
-
-
 
 describe('useSSEStream — turn-scoped tool-arg evidence (#466)', () => {
   beforeEach(() => {

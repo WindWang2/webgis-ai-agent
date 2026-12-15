@@ -10,6 +10,7 @@ import uuid
 
 import pytest
 
+from app.lib.cartography.palettes import build_heatmap_legend_spec, heatmap_paint
 from app.lib.cartography.semantic_checks import evaluate_cartography_semantics
 from app.lib.cartography.quality_loop import (
     cartographic_projection,
@@ -2174,6 +2175,85 @@ def test_raster_heatmap_continuous_legend_passes_thematic_check():
         f["check"] == "LEGEND_STYLE_EQUIVALENCE" and f["severity"] == "error"
         for f in report["findings"]
     )
+
+
+def _native_heatmap_review(paint, legend_spec):
+    """原生热力层（type='heatmap'）的语义评审 —— 视觉闭环 QA Case 1 的层形态。"""
+    mapspec = {
+        "sources": {
+            "heat-src": {
+                "type": "geojson",
+                "ref": "ref:geojson-heat-src",
+                "ref_id": "ref:geojson-heat-src",
+                "profile": {
+                    "featureCount": 982,
+                    "geometryTypes": ["Point"],
+                    "bbox": [103.15, 30.12, 104.85, 31.2],
+                    "fields": {"name": {"type": "string", "null_count": 0,
+                                        "sampleValues": ["三圣小学"]}},
+                },
+            }
+        },
+        "layers": [{
+            "id": "heat", "source": "heat-src", "type": "heatmap",
+            "paint": paint, "legend_spec": legend_spec,
+        }],
+    }
+    report = evaluate_cartography_semantics(mapspec, {}).to_dict()
+    findings = [f for f in report["findings"]
+                if f["check"] == "LEGEND_STYLE_EQUIVALENCE"]
+    return findings, report
+
+
+def test_native_heatmap_continuous_legend_matching_density_ramp_passes_thematic_check():
+    """原生热力图（type='heatmap'）的颜色通道是核密度驱动的 heatmap-color。
+
+    此前按要素级 data-driven paint 找颜色通道恒为 None → 判「continuous
+    legend requires a 'interpolate' data-driven paint, found None」→
+    cartographic_review failed_unrepairable，Agent 被带进无谓的修复回路
+    （视觉闭环 QA Case 1 实测）。产品路径的 heatmap_paint 与
+    build_heatmap_legend_spec 同源，评审必须放行。
+    """
+    findings, report = _native_heatmap_review(
+        heatmap_paint("magma", 28), build_heatmap_legend_spec("magma"))
+    assert findings == []
+    assert report["error_count"] == 0
+    assert report["no_deterministic_failures"] is True
+
+
+def test_native_heatmap_legend_colors_drifting_from_ramp_are_reported():
+    """图例色与密度色带不一致仍是确定性漂移 —— 放行不等于免检。"""
+    legend = build_heatmap_legend_spec("magma")
+    legend["palette_colors"] = list(reversed(legend["palette_colors"]))
+    findings, report = _native_heatmap_review(heatmap_paint("magma", 28), legend)
+    assert len(findings) == 1
+    assert findings[0]["severity"] == "error"
+    assert "differ from heatmap ramp colors" in findings[0]["message"]
+    assert report["error_count"] == 1
+
+
+def test_native_heatmap_graduated_legend_is_reported():
+    """热力层没有分级分类：graduated 图例声称的 step 编码在层上不存在。"""
+    legend = build_heatmap_legend_spec("magma")
+    legend["type"] = "graduated"
+    legend["breaks"] = [0.0, 0.33, 0.66, 1.0]
+    findings, _ = _native_heatmap_review(heatmap_paint("magma", 28), legend)
+    assert len(findings) == 1
+    assert "'graduated' legend is not a valid encoding" in findings[0]["message"]
+
+
+def test_native_heatmap_continuous_legend_without_density_ramp_is_reported():
+    """连续图例声称一条色带，层上却没有 heatmap-color 色带可对账。"""
+    paint = heatmap_paint("magma", 28)
+    del paint["heatmap-color"]
+    findings, _ = _native_heatmap_review(paint, build_heatmap_legend_spec("magma"))
+    assert len(findings) == 1
+    assert "requires a density-driven 'heatmap-color' ramp" in findings[0]["message"]
+
+
+def test_native_heatmap_without_legend_has_no_legend_equivalence_finding():
+    findings, _ = _native_heatmap_review(heatmap_paint("magma", 28), None)
+    assert findings == []
 
 
 def test_projection_budgets_are_per_domain_not_shared():

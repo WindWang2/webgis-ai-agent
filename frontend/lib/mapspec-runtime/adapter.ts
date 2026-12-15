@@ -2,6 +2,7 @@ import type { Layer } from "@/lib/types/layer";
 import type { GeoJSONFeatureCollection, HeatmapRasterSource } from "@/lib/types";
 import type { MapSpec, MapSpecSource, MapSpecLayer } from "@/lib/mapspec-compiler/types";
 import { legendSpecToColorExpression, thematicField } from "@/lib/mapspec-runtime/thematic-paint";
+import { polygonFillOpacity, thematicBoundaryColor } from "@/lib/mapspec-runtime/thematic-fill";
 import { heatmapRadiusExpression, recordSymbolLawEvidence } from "@/lib/map-kit/symbol-law";
 // C11：Renderer ABI 类型边界（唯一 audited cast 集）。
 import { asExpression, type MapLibrePaint } from "@/lib/carto-ir/style-abi";
@@ -28,6 +29,26 @@ export const SUBLAYER_SEP = "__";
 
 /** Data Plane: 超过该要素数的 ref 图层改用 MVT 矢量瓦片显示。 */
 export const VECTOR_TILE_THRESHOLD = 5000;
+
+/**
+ * 孤立单点的核密度（= heatmap-intensity × weight(1)）：概览/工作视角
+ * （z ≤ 9）恒为此值 —— 孤立点落在色带中低段，顶格只属于核真正重叠的
+ * 集聚区，色带图例的 0→1 才有意义。此前 z9 强度 1.4 让**任何**孤点都顶格
+ * （视觉闭环 QA Case 1 实测：982 点的热力面 54% 像素在顶格、中段不足 7%，
+ * 孤立学校与最密市中心同色，读不出集聚层次）。z9→13 的放大补偿保留
+ * （放大后点间距拉开，孤点回暖）。与后端 palettes.heatmap_paint 镜像。
+ */
+export const HEAT_LONE_POINT_DENSITY = 0.3;
+
+/** 原生热力强度的 zoom 插值（后端 heatmap_paint 的前端镜像）。 */
+export function nativeHeatIntensityExpression(): unknown[] {
+  return [
+    "interpolate", ["linear"], ["zoom"],
+    0, HEAT_LONE_POINT_DENSITY,
+    9, HEAT_LONE_POINT_DENSITY,
+    13, 2.2,
+  ];
+}
 
 /**
  * #679 单一色源辅助：legend_spec 的首个可见色 → 同色 0 透明度停靠点。
@@ -443,7 +464,7 @@ export function hudStateToMapSpec(input: HudToSpecInput): MapSpec {
           r = 30;
         }
         heatPaint["heatmap-weight"] = 1;
-        heatPaint["heatmap-intensity"] = ["interpolate", ["linear"], ["zoom"], 0, 0.6, 9, 1.4, 13, 2.2];
+        heatPaint["heatmap-intensity"] = nativeHeatIntensityExpression();
         heatPaint["heatmap-radius"] = ["interpolate", ["linear"], ["zoom"], 0, 2, 9, r, 13, Math.min(80, Math.floor(r * 1.7))];
         heatPaint["heatmap-opacity"] = 0.9;
       }
@@ -537,8 +558,14 @@ export function hudStateToMapSpec(input: HudToSpecInput): MapSpec {
           "fill-color": asHeatValue(fillEnabled
             ? (thematicColor ?? ["coalesce", ["get", "fill_color"], color])
             : "rgba(0,0,0,0)"),
+          // 分级专题面的不透明度是后端授权的最终 alpha，不做普通面的 0.3 衰减
+          //（否则任何分层设色都被冲没，与图例对不上 —— 见 thematic-fill）。
           "fill-opacity": fillEnabled
-            ? asHeatValue(layer.style?.fillOpacity ?? (layer.opacity ?? 1) * 0.3)
+            ? asHeatValue(layer.style?.fillOpacity ?? polygonFillOpacity({
+              thematic: thematicColor !== null,
+              specBound: typeof layer._mapspecLayerId === "string" && layer._mapspecLayerId.length > 0,
+              opacity: layer.opacity,
+            }))
             : 0,
         }, buildLayerFilter("Polygon"));
 
@@ -560,11 +587,28 @@ export function hudStateToMapSpec(input: HudToSpecInput): MapSpec {
         }
 
         // Outline line (map-panel.tsx:318-328)
-        const outlinePaint: MapLibrePaint = {
-          "line-color": asHeatValue(thematicColor ?? ["coalesce", ["get", "stroke_color"], ["get", "fill_color"], strokeColor]),
-          "line-width": layer.style?.strokeWidth ?? 2,
-          "line-opacity": layer.opacity ?? 1,
-        };
+        // 分级专题面的界线是制图常量：取与色带对比的中性色，而不是分级同色
+        //（同级相邻政区否则没有分界）；界线可见性不随填充 alpha 一起变淡。
+        // 显式 style.strokeColor（spec 的 fill-outline-color / 用户选择）恒胜。
+        const explicitStroke = layer.style?.strokeColor;
+        const thematicBoundary = thematicColor !== null && !explicitStroke
+          ? thematicBoundaryColor(layer.legend_spec)
+          : null;
+        const outlinePaint: MapLibrePaint = thematicBoundary
+          ? {
+            "line-color": thematicBoundary,
+            "line-width": layer.style?.strokeWidth ?? 2,
+            "line-opacity": 1,
+          }
+          : {
+            "line-color": asHeatValue(
+              thematicColor !== null && explicitStroke
+                ? explicitStroke
+                : thematicColor ?? ["coalesce", ["get", "stroke_color"], ["get", "fill_color"], strokeColor],
+            ),
+            "line-width": layer.style?.strokeWidth ?? 2,
+            "line-opacity": layer.opacity ?? 1,
+          };
         if (layer.style?.dashArray && layer.style.dashArray !== "solid") {
           // line-dasharray 是裸数值数组（非表达式）—— MapLibrePaintValue 值域。
           outlinePaint["line-dasharray"] = parseDashArray(layer.style.dashArray);

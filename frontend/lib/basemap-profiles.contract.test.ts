@@ -85,6 +85,23 @@ describe('TILE_PROVIDERS ≡ 治理画像契约（G3D01）', () => {
       expect(provider!.type).toBe('vector');
     }
   });
+
+  it('免 Key 的深色底图（esri-dark）：未配置 CARTO Key 时前端仍可渲染，且免凭据', async () => {
+    const mod = await loadProvidersWithEnv({
+      NEXT_PUBLIC_CARTO_BASEMAP_KEY: undefined,
+      NEXT_PUBLIC_TIANDITU_TOKEN: 'TEST-TOKEN',
+      NEXT_PUBLIC_LOCAL_BASEMAP_URL: 'http://tiles.intranet/{z}/{x}/{y}.png',
+    });
+    expect(mod.TILE_PROVIDERS.some((p) => p.id.startsWith('carto-'))).toBe(false);
+    const profile = BASEMAP_PROVIDER_PROFILES.find((p) => p.providerId === 'esri-dark');
+    expect(profile).toBeTruthy();
+    expect(profile!.requiresCredentials).toBe(false);
+    const provider = mod.TILE_PROVIDERS.find((p) => p.id === 'esri-dark');
+    expect(provider).toBeTruthy();
+    expect(provider!.type).toBe('raster');
+    expect(provider!.keywords).toContain('深色');
+    expect(provider!.attribution).toContain('OpenStreetMap contributors');
+  });
 });
 
 describe('高程源画像契约（G3D01 D5/D6）', () => {

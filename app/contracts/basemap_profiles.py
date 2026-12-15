@@ -182,7 +182,10 @@ BASEMAP_PROVIDER_PROFILES: tuple[BasemapProviderProfile, ...] = (
             offline_bulk_download="restricted",
             offline_note="同 openfreemap-libre（公共实例下载限额）",
         ),
-        keywords=["openfreemap", "positron", "开源浅色", "浅色矢量", "学术"],
+        # 「极简灰白」类同义请求（Case 3 实测：此前解析不到任何画像）—— 只加
+        # 专名同义词，不动 "浅色"（仍归 Carto 浅色，受 Key 门禁的既有归属不变）。
+        keywords=["openfreemap", "positron", "开源浅色", "浅色矢量", "学术",
+                  "极简", "灰白", "简约", "minimal", "grey", "gray"],
     ),
     BasemapProviderProfile(
         provider_id="openfreemap-bright",
@@ -347,6 +350,39 @@ BASEMAP_PROVIDER_PROFILES: tuple[BasemapProviderProfile, ...] = (
             offline_bulk_download="forbidden",
         ),
         keywords=["地形", "topo", "晕渲", "terrain"],
+    ),
+    # [NEW_FEATURE] 视觉闭环 QA Case 1：免 Key 的深色底图。此前全部深色画像
+    # 都受 CARTO Key 门禁 —— 未配置凭据的部署里「切换为深色底图」只能如实
+    # 回绝。World Dark Gray Canvas Base 是 Esri 的中性深灰画布（官方描述：
+    # "neutral background with minimal colors … draws attention to your
+    # thematic content"），不含标注（标注在配套 Reference 服务，未引入）。
+    # 与 esri-img / esri-topo 同一公共瓦片主机、同一免 Key + 署名的治理口径。
+    # 许可事实 2026-12-14 核验：MapServer 元数据 copyrightText =
+    # "Esri, HERE, Garmin, (c) OpenStreetMap contributors, and the GIS user
+    # community"，maxLOD 23（世界范围铺贴按 19 保守声明，同 esri-img）。
+    BasemapProviderProfile(
+        provider_id="esri-dark",
+        name="ESRI 深灰",
+        kind="raster_xyz",
+        map_style_type="raster",
+        url=(
+            "https://services.arcgisonline.com/arcgis/rest/services/"
+            "Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+        ),
+        attribution="Esri, HERE, Garmin, © OpenStreetMap contributors, GIS user community",
+        license="Esri Terms of Service (attribution required)",
+        license_url="https://www.esri.com/en-us/legal/terms",
+        max_zoom=19,
+        cache_policy=CachePolicy(
+            browser_cache_allowed=True,
+            server_proxy_cache_allowed=False,
+            offline_bulk_download="forbidden",
+        ),
+        keywords=["深色", "深灰", "暗色", "夜间", "dark", "dark-gray"],
+        notes=(
+            "World Dark Gray Canvas Base：中性深灰画布、无标注，用于突出专题"
+            "内容（热力/分级统计）。公共瓦片服务免 Key，治理口径同 esri-img。"
+        ),
     ),
     BasemapProviderProfile(
         provider_id="opentopomap",

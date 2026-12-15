@@ -4,7 +4,7 @@
    "content_fingerprint": "6c418ac4872fdbecc4d5e8ccd416114f672fb68879c3678994695e98ab4454d9",
    "generator": "app/services/chat/pi_strict_hygiene.py",
    "generator_version": 1,
-   "input_fingerprint": "8719cdb0a7b4897b496df763fb2dd9de905d504c9428d1c8744077f1b31b43fe",
+   "input_fingerprint": "ec6d80a7d95bb2bb22a55aebfc66b9e86a6320ebcc9743c2fb7d6b88d80368b8",
    "inputs": [
     "app/services/chat/pi_strict_hygiene.py",
     "app/services/chat/pi_native_surface.py"
@@ -45,7 +45,7 @@
    "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "dc4436d133520e52527b5f7dd9bdd456ebaf73ac8d7004a472ad9c7013124023",
+   "input_fingerprint": "76a18ae72299f6bff78d81fa43b5fd16bb7ea3bf8b964bf8988f1b3c584e358b",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -56,7 +56,7 @@
    "content_fingerprint": "c5d55f1c3f4a83be9a4b756bf1fe4ba8e6b6a5cd34c1fc42267ed3b099e74625",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "d3b1b00324598ab4804d2f7e9e3e093466d1b1558111f2705fb7a225f6488b68",
+   "input_fingerprint": "f4b8074dd11d674b71ba03e2b8615aa9f8c48918e9f0c4f6cb419e41e21076b7",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -83,7 +83,7 @@
    "content_fingerprint": "e3f00764c12520eb8ec84d159d81a45747405f0e617d8a6ed8312c8d557cc571",
    "generator": "scripts/gen_resource_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "74123649ef7f7a54fb5608ad657784c870e33f3e750388e52dbe4bf26ed29fb4",
+   "input_fingerprint": "835106c98615e49dc9ae46c25822ae9cd0415f180e2f5509c1ce24295d384493",
    "inputs": [
     "app/lib/cancellation.py",
     "app/lib/quality/certification.py",
@@ -123,7 +123,7 @@
    "content_fingerprint": "70078e74b7712cbe07ad9440c6d7c12ef55e42cabe0ae52695a023f8034db52e",
    "generator": "scripts/gen_resource_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "74123649ef7f7a54fb5608ad657784c870e33f3e750388e52dbe4bf26ed29fb4",
+   "input_fingerprint": "835106c98615e49dc9ae46c25822ae9cd0415f180e2f5509c1ce24295d384493",
    "inputs": [
     "app/lib/cancellation.py",
     "app/lib/quality/certification.py",
@@ -153,7 +153,7 @@
    "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "dc4436d133520e52527b5f7dd9bdd456ebaf73ac8d7004a472ad9c7013124023",
+   "input_fingerprint": "76a18ae72299f6bff78d81fa43b5fd16bb7ea3bf8b964bf8988f1b3c584e358b",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -164,7 +164,7 @@
    "content_fingerprint": "00791a4d74ee80954d079c7f579b30ddeb423c5778cbbc44e572934ae333a696",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "d3b1b00324598ab4804d2f7e9e3e093466d1b1558111f2705fb7a225f6488b68",
+   "input_fingerprint": "f4b8074dd11d674b71ba03e2b8615aa9f8c48918e9f0c4f6cb419e41e21076b7",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",

@@ -12,7 +12,7 @@ from app.lib.cartography.heatmap_contract import (
     normalize_heatmap_radius,
     resolve_paint_radius_px,
 )
-from app.lib.cartography.palettes import heatmap_paint
+from app.lib.cartography.palettes import HEAT_LONE_POINT_DENSITY, heatmap_paint
 
 
 class TestNormalize:
@@ -78,6 +78,15 @@ class TestHeatmapPaint:
 
     def test_paint_invalid_falls_to_default(self):
         assert heatmap_paint("classic", None)["heatmap-radius"][6] == DEFAULT_RADIUS_PX
+
+    def test_lone_point_never_saturates_at_overview_zooms(self):
+        """视觉闭环 QA Case 1：孤立单点的核密度 = intensity × weight(1)。
+        z ≤ 9 恒为 HEAT_LONE_POINT_DENSITY（落在色带中低段）—— 此前 z9 强度
+        1.4 让任何孤点都顶格；z9→13 的放大补偿保留。前端 adapter 镜像同值。"""
+        expr = heatmap_paint("magma", 28)["heatmap-intensity"]
+        assert expr[3:7] == [0, HEAT_LONE_POINT_DENSITY, 9, HEAT_LONE_POINT_DENSITY]
+        assert expr[7:9] == [13, 2.2]
+        assert 0 < HEAT_LONE_POINT_DENSITY <= 0.5
 
 
 class TestToolContract:

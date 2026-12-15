@@ -8,7 +8,11 @@ from app.services.chat.context_builder import (
     format_style_summary,
     build_map_state_summary,
 )
-from app.core.base_layers import get_base_layer_names, format_base_layer_catalog
+from app.core.base_layers import (
+    format_base_layer_catalog,
+    get_base_layer_names,
+    resolve_base_layer_name,
+)
 
 
 @pytest.fixture
@@ -123,6 +127,41 @@ def test_format_base_layer_catalog_compact():
     text = format_base_layer_catalog()
     assert "|" in text  # multiple providers separated by pipe
     assert "(" in text and ")" in text  # keywords in parens
+
+
+def test_format_base_layer_catalog_filters_to_renderable_providers():
+    """前端上报的可渲染清单只当过滤条件：名称/关键字仍取自目录，任意字符串不回显。"""
+    text = format_base_layer_catalog(["OSM 地图", "高德影像", "<evil-instruction>"])
+    assert "OSM 地图(" in text and "高德影像(" in text
+    assert "Carto 深色" not in text
+    assert "<evil-instruction>" not in text
+    # 全部不在目录内 → 回落全量（不把空清单当成"没有任何底图"）
+    assert format_base_layer_catalog(["<evil-instruction>"]) == format_base_layer_catalog()
+
+
+# ─── 前端可渲染清单约束下的底图名解析（视觉闭环 QA Case 1：无 CARTO key 时
+#     switch_base_layer("Carto 深色") 记成功、前端 target_not_found）──────────
+
+
+def test_resolve_base_layer_name_without_availability_keeps_legacy_behaviour():
+    assert resolve_base_layer_name("Carto 深色") == "Carto 深色"
+    assert resolve_base_layer_name("卫星") == "ESRI 影像"
+    assert resolve_base_layer_name("深色底图") == "Carto 深色"
+    assert resolve_base_layer_name("osm") == "OSM 地图"
+    assert resolve_base_layer_name("火星底图XYZ") is None
+    assert resolve_base_layer_name("") is None
+
+
+def test_resolve_never_returns_a_name_the_frontend_cannot_render():
+    keyless = ["OpenFreeMap Libre", "OSM 地图", "高德影像", "高德矢量"]
+    # 静态解析给 "Carto 深色"，但该前端渲染不了 → 不返回子集之外的名字
+    assert resolve_base_layer_name("Carto 深色", keyless) is None
+    assert resolve_base_layer_name("深色", keyless) is None
+    # 同义关键字类别内退而求其次：无 ESRI 时「卫星」落到「高德影像」
+    assert resolve_base_layer_name("卫星", keyless) == "高德影像"
+    # 目标本就可渲染 → 原样
+    assert resolve_base_layer_name("OSM 地图", keyless) == "OSM 地图"
+    assert resolve_base_layer_name("高德矢量", keyless) == "高德矢量"
 
 
 # ─── /review P2-1 regression: schema cache ──────────────────────────────

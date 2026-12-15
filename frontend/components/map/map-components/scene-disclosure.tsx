@@ -125,6 +125,7 @@ function SceneDisclosureView({ component, ctx }: { component: MapSpecComponent; 
       component={patched}
       title={COPY.panelTitle}
       topSlotIndexes={ctx?.topSlotIndexes}
+      topSlotOffsets={ctx?.topSlotOffsets}
       bottomSlotIndexes={ctx?.bottomSlotIndexes}
       testId="spec-chrome-scene-disclosure"
       dataVariant={variant}

@@ -4,8 +4,10 @@ import type { MapSpecComponent } from '@/lib/mapspec-compiler/types';
 import {
   COMPONENT_LAYOUT_META,
   DEFAULT_STACK_STEP_PX,
+  estimatedComponentHeight,
   resolveSlotLayout,
 } from '@/lib/map-components/layout-runtime';
+import { getChromeHeight, STACK_GAP_PX } from '@/lib/map-components/stack-heights';
 
 export const POSITION_CLASS: Record<string, string> = {
   'top-left': 'top-3 left-3',
@@ -96,13 +98,54 @@ export function buildBottomSlotIndexes(
 export function stackedBottomStyle(
   component: MapSpecComponent,
   slotIndexes?: Map<MapSpecComponent, number>,
+  bottomSlotOffsets?: Map<MapSpecComponent, number>,
 ): React.CSSProperties | undefined {
   const pos = resolvePosition(component);
   const base = BOTTOM_STACK_BASE[pos];
   if (base === undefined) return BOTTOM_OFFSET_STYLE[pos];
-  const idx = slotIndexes?.get(component) ?? 0;
   const readout = pos === 'bottom-right' ? ' + var(--map-readout-height, 22px)' : '';
+  // 实测堆叠偏移优先（同槽更贴边组件的真实高度之和）——缺席时回落固定步长。
+  const measured = bottomSlotOffsets?.get(component);
+  if (measured !== undefined) {
+    return { bottom: `calc(var(--map-chrome-bottom, 10px)${readout} + ${base + Math.round(measured)}px)` };
+  }
+  const idx = slotIndexes?.get(component) ?? 0;
   return { bottom: `calc(var(--map-chrome-bottom, 10px)${readout} + ${base + idx * BOTTOM_STACK_STEP_PX}px)` };
+}
+
+/**
+ * 底槽实测堆叠偏移：槽内按求解器序（index 小者贴边/贴底）排列，每个组件的
+ * 偏移 = 其下方组件的高度之和 + 间隙。高度取 ResizeObserver 实测值，未测得
+ * （首帧 / jsdom）回落类型估算高度。与 buildTopSlotOffsets 对称 —— 固定
+ * 36px 步长对插图（168px）这类高组件必然互压（视觉闭环 QA Case 3：区位
+ * 插图锚 bottom-right 时压住比例尺刻度与文字）。
+ */
+export function buildBottomSlotOffsets(
+  renderable: MapSpecComponent[],
+  bottomSlotIndexes: Map<MapSpecComponent, number>,
+): Map<MapSpecComponent, number> {
+  const bySlot = new Map<string, MapSpecComponent[]>();
+  for (const c of renderable) {
+    if (isFloating(c)) continue;
+    const pos = resolvePosition(c);
+    if (!pos.startsWith('bottom-')) continue;
+    const bucket = bySlot.get(pos);
+    if (bucket) bucket.push(c);
+    else bySlot.set(pos, [c]);
+  }
+  const offsets = new Map<MapSpecComponent, number>();
+  for (const members of bySlot.values()) {
+    if (members.length < 2) continue;
+    const ordered = members
+      .map((c, order) => ({ c, order, index: bottomSlotIndexes.get(c) ?? 0 }))
+      .sort((a, b) => a.index - b.index || a.order - b.order);
+    let cumulative = 0;
+    for (const { c } of ordered) {
+      if (cumulative > 0) offsets.set(c, cumulative);
+      cumulative += (getChromeHeight(c.id) ?? estimatedComponentHeight(String(c.type))) + STACK_GAP_PX;
+    }
+  }
+  return offsets;
 }
 
 // ── D1/D4：placement 自由布局原语 ────────────────────────────────────────
@@ -169,11 +212,50 @@ export function buildTopSlotIndexes(
 export function stackedTopStyle(
   component: MapSpecComponent,
   topSlotIndexes?: Map<MapSpecComponent, number>,
+  topSlotOffsets?: Map<MapSpecComponent, number>,
 ): React.CSSProperties | undefined {
   const pos = resolvePosition(component);
   if (!pos.startsWith('top-')) return undefined;
+  // 实测堆叠偏移（同槽上方面板高度之和）优先；未提供时回落固定步长。
+  const stacked = topSlotOffsets?.get(component);
+  if (stacked !== undefined) {
+    return stacked > 0 ? { top: `calc(0.75rem + ${Math.round(stacked)}px)` } : undefined;
+  }
   const idx = topSlotIndexes?.get(component) ?? 0;
   if (idx === 0) return undefined;
   const step = COMPONENT_LAYOUT_META[component.type]?.stackStepPx ?? DEFAULT_STACK_STEP_PX;
   return { top: `calc(0.75rem + ${idx * step}px)` };
+}
+
+/**
+ * 顶槽实测堆叠偏移：槽内按求解器序（index 小者贴边）排列，每个面板的
+ * 偏移 = 其上方面板的高度之和 + 间隙。高度取 ResizeObserver 实测值，
+ * 未测得（首帧 / jsdom）回落类型估算高度。单成员槽不产生偏移。
+ */
+export function buildTopSlotOffsets(
+  renderable: MapSpecComponent[],
+  topSlotIndexes: Map<MapSpecComponent, number>,
+): Map<MapSpecComponent, number> {
+  const bySlot = new Map<string, MapSpecComponent[]>();
+  for (const c of renderable) {
+    if (isFloating(c)) continue;
+    const pos = resolvePosition(c);
+    if (!pos.startsWith('top-')) continue;
+    const bucket = bySlot.get(pos);
+    if (bucket) bucket.push(c);
+    else bySlot.set(pos, [c]);
+  }
+  const offsets = new Map<MapSpecComponent, number>();
+  for (const members of bySlot.values()) {
+    if (members.length < 2) continue;
+    const ordered = members
+      .map((c, order) => ({ c, order, index: topSlotIndexes.get(c) ?? 0 }))
+      .sort((a, b) => a.index - b.index || a.order - b.order);
+    let cumulative = 0;
+    for (const { c } of ordered) {
+      if (cumulative > 0) offsets.set(c, cumulative);
+      cumulative += (getChromeHeight(c.id) ?? estimatedComponentHeight(String(c.type))) + STACK_GAP_PX;
+    }
+  }
+  return offsets;
 }

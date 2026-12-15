@@ -27,6 +27,10 @@ export type LayoutSlot =
 export type { ComponentLayoutMeta };
 export const COMPONENT_LAYOUT_META: Record<string, ComponentLayoutMeta> = _SOLVER_META;
 export const DEFAULT_STACK_STEP_PX = _SOLVER_STEP;
+export {
+  estimatedComponentHeight,
+  ESTIMATED_COMPONENT_HEIGHT_PX,
+} from './resolve-layout';
 
 export interface SlotLayoutEntry {
   slot: LayoutSlot;

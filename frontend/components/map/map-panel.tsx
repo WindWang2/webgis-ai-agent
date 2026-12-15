@@ -1,7 +1,9 @@
 "use client"
 import { useT } from '@/lib/i18n/useT';
+import { focusCommitsUserView } from '@/lib/map/focus-origin';
 // G20：像元检视的地图点击广播（局部接线，不改既有交互）
 import { publishMapClick } from '@/lib/raster-authoring/map-click';
+import { rankClickFeatures } from '@/lib/map/click-ranking';
 import { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react"
 import { AlertTriangle, RefreshCw } from "lucide-react"
 import { MAP_STYLES, MapStyleOption } from "@/lib/constants"
@@ -126,6 +128,7 @@ import { MapHarnessCards } from "./map-harness-cards"
 import { useHudStore, type HudState } from "@/lib/store/useHudStore"
 import * as renderer from "@/lib/map-kit/renderer"
 import { remountCustomOverlays } from "@/lib/map-kit/custom-overlay-registry"
+import { installQaMapProbe } from "@/lib/map-kit/qa-map-probe"
 import {
   fitBounds as navFitBounds,
   calculateBBox,
@@ -536,6 +539,7 @@ export function MapPanel({
   const processLayers = useHudStore((s: HudState) => s.processLayers)
   const cartographyTitle = useHudStore((s: HudState) => s.cartographyTitle)
   const focusLayerId = useHudStore((s: HudState) => s.focusLayerId)
+  const focusLayerOrigin = useHudStore((s: HudState) => s.focusLayerOrigin)
   const focusLayerSetter = useHudStore((s: HudState) => s.focusLayer)
 
   const currentMapStyle = useMemo(
@@ -647,15 +651,21 @@ export function MapPanel({
       if (!cancelled && bbox) {
         try {
           navFitBounds(map, bbox, 80)
-          const center = map.getCenter?.()
-          const zoom = map.getZoom?.()
-          if (center && typeof zoom === 'number') {
-            void commitExplicitView({
-              center: [center.lng, center.lat],
-              zoom,
-              bearing: map.getBearing?.(),
-              pitch: map.getPitch?.(),
-            })
+          // 用户点击聚焦 → 视口作为用户意图提交（user-wins）；Agent 图层挂载后的
+          // 自动取景只动相机（服务端 desired view 已由同一批 step 结果携带，
+          // 浏览器侧的 set_view 只会与 layer_upsert 做 CAS 竞争 —— 见
+          // focus-origin）。
+          if (focusCommitsUserView(focusLayerOrigin)) {
+            const center = map.getCenter?.()
+            const zoom = map.getZoom?.()
+            if (center && typeof zoom === 'number') {
+              void commitExplicitView({
+                center: [center.lng, center.lat],
+                zoom,
+                bearing: map.getBearing?.(),
+                pitch: map.getPitch?.(),
+              })
+            }
           }
         } catch (err) {
           devOnly.warn("[map-panel] focusLayer fitBounds failed:", err)
@@ -688,7 +698,7 @@ export function MapPanel({
       // 标记的清理归 focusLayerId→null 路径（effect 顶部）与 800ms 复位
       // 定时器；取消的 continuation 仍会调度复位定时器（#843/#852）。
     }
-  }, [focusLayerId, mapReady, layers, focusLayerSetter, t])
+  }, [focusLayerId, focusLayerOrigin, mapReady, layers, focusLayerSetter, t])
 
   // 3D Terrain Toggle Effect — 走 map-kit/renderer 的 enable3DTerrain helper。
   // ADR-0199：spec 驱动 —— committed spec 声明了 scene.terrain 时用其
@@ -835,6 +845,18 @@ export function MapPanel({
     const onErr = (e: { error?: Error }) => push(e)
     map.on("error", onErr as never)
     return () => { map.off("error", onErr as never) }
+  }, [mapReady])
+  // QA 视觉闭环：dev-only 只读地图探针（经纬度投影 + 样式/HUD 快照）。
+  // `__mapErrors` 同款纪律：生产零暴露；只读无 setter，测试仍走真实 UI。
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development") return
+    const map = mapRef.current?.getMap()
+    if (!map || !mapReady) return
+    return installQaMapProbe(
+      map,
+      () => useHudStore.getState().layers,
+      () => runtimeRef.current,
+    )
   }, [mapReady])
 
   // Lazily create the runtime once the map instance is available.
@@ -1488,6 +1510,11 @@ export function MapPanel({
         const byWeight = Number(pb.weight ?? 0) - Number(pa.weight ?? 0)
         return byWeight || String(a.id ?? pa.id ?? '').localeCompare(String(b.id ?? pb.id ?? ''))
       })
+    } else {
+      // QA Case 4：点击落在缓冲区/分析面与原始 POI 点的重叠区时，面（顶层）
+      // 会抢走主选中 —— 学校名称与所属区县被拦截。点状几何是更具体的指向
+      // 目标：点 > 线 > 面，同优先级保持 MapLibre 原返回序。
+      features = rankClickFeatures(features)
     }
     commitSelection(features[0], point, { additive })
     const comparison = useHudStore.getState().comparison

@@ -97,6 +97,20 @@ async def resolve_layer_ref(
     return resolved, None
 
 
+async def _frontend_base_layer_catalog(session_id: str) -> Optional[List[str]]:
+    """前端本轮上报的**可渲染**底图规范名；未上报（旧前端 / 测试）返回 None。"""
+    state = await session_data_manager.get_map_state(session_id) or {}
+    observation = state.get("_cartographic_context_observation")
+    catalog = (
+        observation.get("base_layer_catalog")
+        if isinstance(observation, dict)
+        else None
+    )
+    if isinstance(catalog, list) and catalog:
+        return [str(item) for item in catalog]
+    return None
+
+
 def register_layer_management_tools(registry: ToolRegistry):
     """注册会话图层管理工具"""
 
@@ -118,6 +132,13 @@ def register_layer_management_tools(registry: ToolRegistry):
                "由你判断哪些图层与最终成图直接相关，一次性收口显示状态。"
                "\n关键约束：show_refs 只包含最终成图需要的图层；宁可少列不要多列，"
                "中间过程层（点云、边界、缓冲、裁剪残料）不要出现在最终地图上。"
+               # 这段描述不许再长：两处 schema 预算都卡在临界 —— tier-2 18KB（预算截断
+               # 会把 webgis_layer_remove 挤掉，见 tests/unit/test_tool_catalog.py）与 Pi
+               # 动态面 32KB（finalize_display 排在导出类 query 的预算序尾部，基线余量
+               # 仅 25 字符，见 tests/unit/test_pi_surface_metrics.py 的 golden 表面门）。
+               # 多轮保留语义（保持数据不变 / 在现有图基础上时 show_refs 须列入往轮成果层、
+               # 只切底图或只改样式也要收尾）写在 SYSTEM_PROMPT「收尾显示管理」里，不在这里
+               # 重复 —— prompt 不占 schema 预算，且每轮必达。
            ),
            args_model=FinalizeDisplayArgs,
            side_effect="state_mutation",
@@ -386,8 +407,28 @@ def register_layer_management_tools(registry: ToolRegistry):
         }
 
     @tool(registry, name="switch_base_layer",
-    capabilities=['layer_display_control'],
-           description="切换当前地图的底图图源。支持：'Carto 深色'、'OSM 地图'、'ESRI 影像'、'OpenTopoMap'、'高德影像'。",
+          capabilities=['layer_display_control'],
+           # audit4（视觉闭环 QA Case 1 实测）：Agent 用 tool_search 找底图工具
+           # （"dark basemap …"/"set basemap style …"）零命中 → 把回合耗在工具
+           # 发现上。Pi 的 tool_search 是 BM25，只索引 name/description/参数
+           # schema（tags 不参与），此前描述是纯中文、"basemap" 只在 tags 里。
+           # 可检索词写进描述与参数说明；并入 mapspec 域（底图是版面呈现的
+           # 一部分），list_available_tools({domain}) 也能查到。
+           domains=["mapspec"],
+           description=(
+               "切换底图（switch basemap / base map）：更换当前地图的背景底图样式 "
+               "background map style —— 深色 dark、浅色 light、极简灰白 minimal grey、"
+               "卫星影像 satellite imagery、街道 streets、地形 terrain 等。"
+               "\n何时用：用户要求『换成深色/暗色底图』『换成卫星影像』『换个底图风格/背景』"
+               "『dark / night / light mode map』。"
+               "\n可切换的底图取决于部署与凭据，以工具返回的 available 清单为准"
+               "（如 'ESRI 深灰'、'Carto 深色'、'ESRI 影像'、'OSM 地图'、'高德影像'）；"
+               "名称无法识别或当前地图端不可渲染时如实返回 available，不谎报成功。"
+           ),
+           param_descriptions={
+               "name": "目标底图名称 basemap name，支持中英文关键词（如 'ESRI 深灰'、'Carto 深色'、"
+                       "'ESRI 影像'、dark、satellite、streets）",
+           },
            side_effect="state_mutation",
            network=False,
            deterministic=False,
@@ -405,62 +446,42 @@ def register_layer_management_tools(registry: ToolRegistry):
             return {"error": "Missing session_id context"}
         
         # 汉化/规范化名称映射，确保 AI 即使说“卫星”或“satellite”，我们也存入标准的“ESRI 影像”
-        from app.core.base_layers import BASE_LAYER_CATALOG, get_base_layer_names
+        from app.core.base_layers import get_base_layer_names, resolve_base_layer_name
         CANONICAL_NAMES = get_base_layer_names()
+        # 前端注册表受 env / 部署 profile 门控（CARTO key、天地图 token、
+        # air_gapped），可渲染集合可能只是本目录的一部分。以前端本轮上报的
+        # 清单为准，避免「后端记成功 + LLM 以为切了，前端 target_not_found」。
+        available = await _frontend_base_layer_catalog(session_id)
         
         search_name = str(name).lower()
         # P3: 空串会让 `search_name in c_low` 恒真 → 静默切到首个规范名。
         if not search_name:
             return {
                 "error": "底图名称不能为空",
-                "available": list(CANONICAL_NAMES),
+                "available": list(available or CANONICAL_NAMES),
             }
-        resolved_name = name # Default to original if no match
+        resolved_name = resolve_base_layer_name(name, available=available)
         
-        # 1. 精确匹配
-        matched = False
-        for cname in CANONICAL_NAMES:
-            if cname.lower() == search_name:
-                resolved_name = cname
-                matched = True
-                break
-        
-        # 2. 模糊包含匹配
-        if not matched:
-            for cname in CANONICAL_NAMES:
-                c_low = cname.lower()
-                if search_name in c_low or c_low in search_name:
-                    resolved_name = cname
-                    matched = True
-                    break
-        
-        # 3. 关键字兜底
-        if not matched:
-            if any(k in search_name for k in ["卫星", "影像", "satellite"]):
-                resolved_name = "ESRI 影像"
-                matched = True
-            elif any(k in search_name for k in ["深色", "dark"]):
-                resolved_name = "Carto 深色"
-                matched = True
-            elif any(k in search_name for k in ["地图", "osm", "street"]):
-                resolved_name = "OSM 地图"
-                matched = True
-
-        # 4. 目录关键字兜底（与前端 TILE_PROVIDERS 同源画像词表；仅在前三步
-        # 未命中时生效，不改变既有命中优先级）——避免误拒前端本可解析的名称。
-        if not matched:
-            for info in BASE_LAYER_CATALOG:
-                if any(str(k).lower() in search_name for k in info["keywords"]):
-                    resolved_name = info["name"]
-                    matched = True
-                    break
-
         # P3: 未识别名称此前原样写入 map_state 并回 success（前端只会
         # target_not_found）—— 显式失败并给出可用名称。
-        if not matched:
+        if resolved_name is None:
+            catalog_name = resolve_base_layer_name(name)
+            if catalog_name is not None:
+                # 目录里有、前端渲染不了：不写 map_state，让 Agent 据实改口。
+                return {
+                    "success": False,
+                    "code": "basemap_unavailable",
+                    "error": (
+                        f"底图『{catalog_name}』在当前地图端不可用（未配置凭据或部署未启用），"
+                        "未切换。请从 available 中选择，或如实告知用户该底图不可用。"
+                    ),
+                    "requested": name,
+                    "resolved": catalog_name,
+                    "available": list(available or []),
+                }
             return {
                 "error": f"无法识别的底图名称：{name!r}",
-                "available": list(CANONICAL_NAMES),
+                "available": list(available or CANONICAL_NAMES),
             }
 
         await session_data_manager.set_map_state(session_id, "base_layer", resolved_name)
@@ -516,7 +537,12 @@ def register_layer_management_tools(registry: ToolRegistry):
 
     @tool(registry, name="update_layer_appearance",
     capabilities=['layer_display_control'],
-           description="修改图层的视觉样式（如颜色、线宽、描边色、点大小、虚线样式等）。可以通过 ID (ref:xxx)、别名或图层名称引用图层。",
+           description=(
+               "修改图层的视觉样式（如颜色、线宽、描边色、点大小、虚线样式等）。"
+               "可以通过 ID (ref:xxx)、别名或图层名称引用图层。"
+               "注意：改样式不等于展示——若目标层是上一轮产出、已被本轮的轮次聚焦收起，"
+               "改完样式后需用 finalize_display 把它（与本轮要保留的其他成果层）一起重新展示。"
+           ),
            side_effect="state_mutation",
            network=False,
            deterministic=False,

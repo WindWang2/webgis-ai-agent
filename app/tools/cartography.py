@@ -211,6 +211,12 @@ class ThematicMapArgs(BaseModel):
                     "量纲判定（category→定性色带、signed_change→diverging、"
                     "unit 自动填充）；缺省时从有界值样本+字段名弱证据推导")
     group: str = Field("analysis", description="图层组: analysis(分析), base(底图), reference(参考)")
+    label_template: Optional[str] = Field(
+        None, max_length=200,
+        description="可选：在各要素中心标注组合文本（[NEW_FEATURE] 名称+数值注记）。"
+                    "形如 '{dt_name}：{school_count} 所' —— {字段名} 占位引用要素属性，"
+                    "必须真实存在（缺失即拒绝并列出可用字段）。文本派生为 label_text 属性，"
+                    "随层 label 下发到地图/导出；不需要标注时留空")
 
 class ExportMapArgs(BaseModel):
     title: str = Field(..., description="制图主标题 (如: '2026年朝阳区绿地分布监测图')")
@@ -346,7 +352,11 @@ def register_cartography_tools(registry: ToolRegistry):
            tier=2,
            domains=["cartography", "mapspec"],
     capabilities=['thematic_cartography'],
-           description="根据指定字段制作分层设色专题图 (Choropleth Map)，自动计算颜色级别。",
+           description=(
+               "根据指定字段制作分层设色专题图 (Choropleth Map)，自动计算颜色级别。"
+               "需要在各区/要素中心标注名称与数值（如区县名+数量）时，用 label_template "
+               "参数（如 '{dt_name}：{school_count} 所'）—— 占位字段必须是要素属性里真实存在的字段。"
+           ),
            args_model=ThematicMapArgs,
            side_effect="state_mutation",
            network=False,
@@ -360,11 +370,21 @@ def register_cartography_tools(registry: ToolRegistry):
            required_context=("map_state",),
            map_mutations=("add_layer", "style_layer"),
            failure_modes=("invalid_args", "missing_data"))
-    def create_thematic_map(geojson: StrDictArg, field: str, method: Optional[str] = None, k: Optional[int] = None, palette: Optional[str] = None, unit: Optional[str] = None, semantic_profile: OptDictArg = None, group: str = "analysis") -> dict:
+    def create_thematic_map(geojson: StrDictArg, field: str, method: Optional[str] = None, k: Optional[int] = None, palette: Optional[str] = None, unit: Optional[str] = None, semantic_profile: OptDictArg = None, group: str = "analysis", label_template: Optional[str] = None) -> dict:
         try:
             data = _safe_parse_geojson(geojson)
             if not data:
                 return {"error": "Invalid GeoJSON input"}
+
+            # [NEW_FEATURE]（视觉闭环 QA Case 2 缺口 G）：组合文本注记 ——
+            # 先派生 label_text 再出图；非法模板在改动任何状态之前结构化拒绝。
+            label_spec = None
+            if label_template is not None:
+                from app.lib.cartography.label_template import apply_label_template
+
+                label_spec, label_error = apply_label_template(data, label_template)
+                if label_error is not None:
+                    return label_error
 
             from app.services.cartography_service import CartographyService
             from app.lib.cartography.thematic_spec import build_graduated_spec
@@ -725,10 +745,12 @@ def register_cartography_tools(registry: ToolRegistry):
                     }
 
             return_dict = {
-                "geojson": data,  # return unmodified geojson
+                "geojson": data,  # 原始要素不变；仅 label_template 派生 label_text 属性
                 "group": group,
                 "style": style_def,
             }
+            if label_spec is not None:
+                return_dict["label"] = label_spec
             if classification_plan is not None:
                 if legend_spec is not None and legend_spec.get("type") == "divergent":
                     # 证据一致性（review P2）：实图走 divergent 表达时在

@@ -162,3 +162,69 @@ def test_default_budget_keeps_typical_turn_unchanged(monkeypatch, registry):
     monkeypatch.setenv("PI_SURFACE_BYTE_BUDGET", "196608")  # 192KB：全量必装
     expanded = _compute(monkeypatch, message, {})
     assert set(baseline) <= set(expanded), "更大预算不减少任何工具"
+
+
+def _select_without_finalize(monkeypatch, *, abstained=False, suppressed=()):
+    """让检索「看不见」收尾钩子：选择结果里没有它（名次不影响可达性）。"""
+    from app.services.chat import tool_surface_v3 as v3
+
+    def _select(self, ctx):
+        return v3.SurfaceSelection(
+            names=[n for n in NATIVE_TOOL_NAMES if n != "list_available_tools"]
+            + ["heatmap_data", "spatial_aggregate"],
+            retriever="lexical", confidence=0.5, abstained=abstained,
+            abstain_reason="low_confidence" if abstained else "",
+            availability_suppressed=list(suppressed),
+        )
+
+    monkeypatch.setattr(v3.DynamicToolSurface, "select", _select)
+
+
+def test_finalize_hook_stays_callable_regardless_of_rank_or_budget(
+    monkeypatch, registry
+):
+    """收尾钩子每轮必达：不靠检索名次进面，也不被字节预算裁掉（预算后重钉）。
+
+    视觉闭环 QA Case 3 实测：多轮改底图/改样式的 query 上 finalize_display
+    排在 top-30 之外（基线即如此）或被 32KB 预算裁掉，而 SYSTEM_PROMPT 要求
+    每轮以它收口 —— 钩子调不到，往轮成果层的保留语义就无从执行。
+    """
+    from app.agent_pi_bridge import set_tool_registry
+
+    from app.services.chat.pi_native_surface import FINALIZE_HOOK_TOOLS
+
+    set_tool_registry(registry)
+    hook = "finalize_display"
+    assert hook in FINALIZE_HOOK_TOOLS
+
+    _select_without_finalize(monkeypatch)
+    disclosure = {}
+    names = _compute(monkeypatch, "保持当前数据不变，把底图换成深色", disclosure)
+    assert hook in names, "检索名次落选不得让每轮必调的收尾钩子失联"
+    assert "finalize_display" not in disclosure.get("budget_dropped", ())
+
+    # 预算耗尽：钩子仍在面上，且披露不得同时声称它被预算逐出
+    monkeypatch.setenv("PI_SURFACE_BYTE_BUDGET", "1")
+    disclosure = {}
+    names = _compute(monkeypatch, "保持当前数据不变，把底图换成深色", disclosure)
+    assert disclosure.get("budget_dropped"), "极小预算应实际裁剪动态候选"
+    assert hook in names
+    assert hook not in set(disclosure["budget_dropped"])
+
+
+def test_finalize_hook_survives_abstain_but_not_availability_suppression(
+    monkeypatch, registry
+):
+    """弃权回合只留前门 + 必达钉 → 钩子在；可用性投影抑制的钩子不得被钉回。"""
+    from app.agent_pi_bridge import set_tool_registry
+
+    set_tool_registry(registry)
+    _select_without_finalize(monkeypatch, abstained=True)
+    disclosure = {}
+    names = _compute(monkeypatch, "随便看看", disclosure)
+    assert disclosure.get("abstained") is True
+    assert "finalize_display" in names
+
+    _select_without_finalize(monkeypatch, suppressed=["finalize_display"])
+    names = _compute(monkeypatch, "保持当前数据不变，把底图换成深色", {})
+    assert "finalize_display" not in names

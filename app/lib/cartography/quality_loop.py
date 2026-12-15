@@ -51,6 +51,9 @@ _LAYER_METADATA_KEYS = (
     "paint",
     "filter",
     "legend_spec",
+    # label 刻意不进指纹键集：指纹是地图状态的身份（修订门 / 撤销 / 取代
+    # 守卫 / 黄金语料都以它为准），键集一变全部漂移。step 结果摘要需要的
+    # label 由 llm_result_formatter._with_layer_labels 另行补带。
     # v1.5/v1.6 语义缩放字段：表达窗口计划与结构 zoom 门参与身份推导
     # （RenderWork work_id / C13 截图 revision 门 / superseded 代守卫都从
     # 该指纹派生——representation-only 变异不能是"隐身代"）。

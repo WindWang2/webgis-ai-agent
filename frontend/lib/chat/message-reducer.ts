@@ -17,6 +17,7 @@ import type { ToolCallEntry, PlanProposalPayload } from '@/lib/store/hud-types';
 import { t } from '@/lib/i18n/t';
 import type { AgentPlanState } from '@/lib/types/agent-plan';
 import type { ClarificationCardState, ClarificationStatus } from '@/lib/types/clarification';
+import { sanitizeAnswerText } from '@/lib/chat/answer-text';
 
 export interface ChatStreamMessage {
   id: string;
@@ -112,7 +113,9 @@ export function applyTokenSnapshot(
   const updated = [...prev];
   updated[idx] = {
     ...target,
-    content: args.content,
+    // 模型偶尔把工具调用协议标记（</tool_call_…> 等）当正文吐出 ——
+    // 入消息存储前先过通用清洗（见 answer-text），气泡不显示协议产物。
+    content: sanitizeAnswerText(args.content),
     think: args.thinking || target.think,
     isThinking: false,
   };
@@ -575,6 +578,62 @@ export function clearThinkingFlag(
   return mapMessages(prev, (m) =>
     m.id === args.messageId && m.isThinking ? { ...m, isThinking: false } : m,
   );
+}
+
+/** 系统通告段的段首标记（appendTurnNotice 写进 content 的那两种，取自 i18n 模板）。 */
+function turnNoticeMarkers(): { failed: string; cancelled: string } {
+  return {
+    failed: t('chat.turnFailed', { detail: '' }).trim(),
+    cancelled: t('chat.turnCancelled').trim(),
+  };
+}
+
+/**
+ * 消息里是否有模型自己的文字。系统通告（appendTurnNotice）与模型文字同住
+ * content：通告段 = 以通告标记开头、到空行为止的段落（通告 detail 自带的
+ * 单个换行仍属同一段）。去掉通告段后不剩任何段落 = 模型零文字。
+ */
+function hasModelText(content: string, markers: { failed: string; cancelled: string }): boolean {
+  return content
+    .split(/\n\s*\n/)
+    .some((paragraph) => {
+      const text = paragraph.trim();
+      if (!text) return false;
+      return ![markers.failed, markers.cancelled].some((marker) => marker && text.startsWith(marker));
+    });
+}
+
+/**
+ * done/task_complete：终态到达而消息没有模型的文字（模型只调了工具、
+ * 零文本 token）→ 追加系统披露（与 appendTurnNotice 同款「追加不替换」，
+ * 明示是系统说明而非模型输出）。
+ *
+ * 「没有文字」按段落判定而非按 content 是否为空：step_error / task_error
+ * 通告先一步写进 content（视觉闭环 QA Case 1 实测：回合被 no-progress 守卫
+ * 终止，用户只看到一行「⚠️ Script failed…」、状态却是「完成」），此前通告
+ * 的存在把披露挡掉。有模型文字 / 已披露 / 用户主动取消 → 原样不动。
+ */
+export function discloseMissingAnswer(
+  prev: ChatStreamMessage[],
+  args: { messageId: string; stepCount?: number },
+): ChatStreamMessage[] {
+  const marker = t('chat.turnNoAnswer', { steps: String(args.stepCount ?? 0) });
+  // 幂等键取模板里不随 steps 变化的段首（done 与 task_complete 双到达时
+  // step_count 可能不同，逐字比对整条披露会漏判）。
+  const markerHead = t('chat.turnNoAnswer', { steps: '{steps}' }).split('{steps}')[0];
+  const markers = turnNoticeMarkers();
+  return mapMessages(prev, (m) => {
+    if (m.id !== args.messageId) return m;
+    const content = (m.content ?? '').trim();
+    if (content.includes(markerHead)) return m;
+    if (markers.cancelled && content.includes(markers.cancelled)) return m;
+    if (hasModelText(content, markers)) return m;
+    return {
+      ...m,
+      content: content ? `${content}\n\n${marker}` : marker,
+      isThinking: false,
+    };
+  });
 }
 
 /**

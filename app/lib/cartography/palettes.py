@@ -186,10 +186,20 @@ def build_heatmap_legend_spec(
     }
 
 
+#: 孤立单点的核密度（= heatmap-intensity × weight(1)）：概览/工作视角
+#: （z ≤ 9）恒为此值 —— 孤立点落在色带中低段，顶格只属于核真正重叠的
+#: 集聚区，色带图例的 0→1 才有意义。此前 z9 强度 1.4 让**任何**孤点都顶格
+#: （视觉闭环 QA Case 1 实测：982 点的热力面里孤立学校与最密市中心同为
+#: 顶格色，读不出集聚层次）。z9→13 的放大补偿保留（放大后点间距拉开，
+#: 孤点回暖）。与前端 mapspec-runtime/adapter.nativeHeatIntensityExpression 镜像。
+HEAT_LONE_POINT_DENSITY = 0.3
+
+
 def heatmap_paint(palette: str = "classic", radius_px: int = 30) -> Dict[str, object]:
     """原生热力图层的 MapLibre paint 表达式（官方 create-a-heatmap-layer 范式）。
 
-    - heatmap-radius/intensity 随 zoom 插值：远视图半径小、放大后补偿强度，
+    - heatmap-radius/intensity 随 zoom 插值：远视图半径小；强度在 z ≤ 9 保持
+      孤立单点不顶格（见 HEAT_LONE_POINT_DENSITY），z9→13 放大补偿强度，
       避免「缩小全是红核 / 放大整片冷色」；
     - heatmap-color 多停靠点密度色带（首段透明）；
     - ``radius_px`` 语义是**屏幕像素**。单位归一化（legacy 米制 radius 的
@@ -213,7 +223,8 @@ def heatmap_paint(palette: str = "classic", radius_px: int = 30) -> Dict[str, ob
     return {
         "heatmap-weight": 1,
         "heatmap-intensity": ["interpolate", ["linear"], ["zoom"],
-                              0, 0.6, 9, 1.4, 13, 2.2],
+                              0, HEAT_LONE_POINT_DENSITY, 9, HEAT_LONE_POINT_DENSITY,
+                              13, 2.2],
         "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], *stops],
         "heatmap-radius": ["interpolate", ["linear"], ["zoom"],
                            0, 2, 9, radius, 13, min(80, int(radius * 1.7))],

@@ -9,6 +9,7 @@ import { useHudStore } from '@/lib/store/useHudStore';
 import { useChatStore, type ChatMessage } from '@/lib/store/useChatStore';
 import { useVisualAttachStore } from '@/lib/visual-context/attach-store';
 import { markRefSourceFailed } from '@/lib/mapspec/ref-source-resolver';
+import { TILE_PROVIDERS } from '@/lib/providers';
 import { requestRefFC } from '@/lib/data-plane/ref-service';
 import type { GeoJSONFeatureCollection } from '@/lib/types';
 import type { SSEEvent } from '@/lib/api/chat';
@@ -59,6 +60,7 @@ import {
   markAgentPlanStepDone,
   markToolCallsStatus,
   appendTurnNotice,
+  discloseMissingAnswer,
   settleThinkingMessage,
   setClarificationStatus,
   setPlanStatus,
@@ -860,8 +862,10 @@ export function useSSEStream(options: UseSSEStreamOptions) {
                     useHudStore.getState().updateLayer(fetchRef, { source: geojson as unknown as GeoJSONFeatureCollection });
                     // Store-mounted add_layer never reaches the handler flyTo.
                     // Frame the fetched features so POIs are not a 1px spec
-                    // on the default China view.
-                    useHudStore.getState().focusLayer(fetchRef);
+                    // on the default China view. source='agent'：这是 Agent
+                    // 图层挂载后的自动取景，地图面板只动相机、不以用户通道
+                    // 提交 set_view（服务端 desired view 由 Agent 的 MapSpec 携带）。
+                    useHudStore.getState().focusLayer(fetchRef, { source: 'agent' });
                   }
                 }
               })
@@ -994,6 +998,13 @@ export function useSSEStream(options: UseSSEStreamOptions) {
         finalizeToolCalls('failed', '未收到执行结果');
         if (thinkingId) {
           setMessages((prev) => clearThinkingFlag(prev, { messageId: thinkingId }));
+          // 终态兜底：模型只调工具、零文本 token → 至少给出一条系统说明
+          // （已有文字则原样不动；幂等 —— done 与 task_complete 双到达不重复）。
+          const stepCount = Number((data as { step_count?: unknown } | null)?.step_count ?? 0);
+          setMessages((prev) => discloseMissingAnswer(prev, {
+            messageId: thinkingId,
+            stepCount: Number.isFinite(stepCount) ? stepCount : 0,
+          }));
         }
         // G28（A24）：task_complete.goal_satisfaction → GoalSatisfactionCard。
         // 与 SSE/最终文本消费同一持久化裁决（bounded_payload 投影）；载荷
@@ -1537,6 +1548,10 @@ export function useSSEStream(options: UseSSEStreamOptions) {
           bounds: liveSnapshot?.bounds ?? viewport.bounds ?? undefined,
         },
         base_layer: baseLayer,
+        // 前端注册表受 env / 部署 profile 门控（CARTO key、天地图 token、
+        // air_gapped），可能只是后端目录的一部分。上报可渲染清单，后端
+        // switch_base_layer 才不会"记成功"一个前端只会 target_not_found 的底图。
+        base_layer_catalog: TILE_PROVIDERS.map((provider) => provider.name),
         is_3d: is3D,
         layers: hudLayers.map((l: any) => ({
           id: l.id,

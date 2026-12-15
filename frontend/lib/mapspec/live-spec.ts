@@ -1,5 +1,6 @@
 import type { MapSpec, MapSpecLayer, MapSpecLayerPaint } from '@/lib/mapspec-compiler/types';
 import { hudStateToMapSpec, type HudToSpecInput } from '@/lib/mapspec-runtime/adapter';
+import { labelOverlayLayers } from '@/lib/mapspec/label-overlay';
 
 export type PendingPresentation = Record<string, { visible?: boolean; opacity?: number }>;
 
@@ -235,10 +236,17 @@ export function composeLiveMapSpec(
     }
   }
 
+  const mergedSources = mergeHudSources(committed, hud, hudSpec);
   const result: MapSpec = {
     ...committed,
-    sources: mergeHudSources(committed, hud, hudSpec),
-    layers: [...committedLayers, ...hudOnlyLayers],
+    sources: mergedSources,
+    // 仅标注覆盖层追加在最末（标注压所有几何）：被停靠的镜像层有几何
+    // 挂载行替它渲染时，其 label 不再随镜像隐藏而消失（QA Case 2 缺口 G）。
+    layers: [
+      ...committedLayers,
+      ...hudOnlyLayers,
+      ...labelOverlayLayers(committedLayers, hud.layers, mergedSources),
+    ],
   };
   composeMemo.result = result;
   composeMemo.committed = committed;

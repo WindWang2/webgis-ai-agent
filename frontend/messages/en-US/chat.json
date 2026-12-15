@@ -456,6 +456,7 @@
   "turnFailed": "⚠️ {detail}",
   "turnFailedDefault": "Request failed. Please retry.",
   "turnComplete": "Done.",
+  "turnNoAnswer": "ℹ️ The model ended this turn without a text answer ({steps} tool steps run — see the tool cards above and the map). Ask again or rephrase.",
   "sessionRestored": "Restored session “{title}” — {count} messages. You can continue.",
   "model": {
     "label": "Model",

@@ -276,6 +276,60 @@ export interface StepResultDecision {
 // 大要素 ref 图层内联 GeoJSON 的阈值（V3 Performance，与 hook 旧值一致）。
 export const VECTOR_TILE_THRESHOLD = 5000;
 
+type CompiledSpecLayer = { type?: unknown; paint?: unknown };
+
+/**
+ * 已编译结果（`is_compiled` + `mapspec`）里绑定到**本**结果的 MapSpec 层。
+ * 优先 `runtime_patch.layer_id`（同一份 mapspec 累积了此前各步的层，不能取
+ * 首层），回退到 `provenance.result_ref` 等于本结果 ref 的那一层。
+ */
+export function compiledSpecLayerFor(
+  result: unknown,
+  layerId: unknown,
+  resultRef: unknown,
+): CompiledSpecLayer | null {
+  const mapspec = (result as { mapspec?: unknown } | null)?.mapspec;
+  if (!mapspec || typeof mapspec !== 'object') return null;
+  const layers = (mapspec as { layers?: unknown }).layers;
+  if (!Array.isArray(layers)) return null;
+  const candidates = layers.filter(
+    (layer): layer is CompiledSpecLayer => !!layer && typeof layer === 'object',
+  );
+  const byId = typeof layerId === 'string'
+    ? candidates.find((layer) => (layer as { id?: unknown }).id === layerId)
+    : undefined;
+  const byRef = byId ?? (typeof resultRef === 'string'
+    ? candidates.find(
+        (layer) =>
+          (layer as { provenance?: { result_ref?: unknown } }).provenance?.result_ref === resultRef,
+      )
+    : undefined);
+  return byRef ?? null;
+}
+
+/**
+ * MapSpec 层型 → HUD 挂载行的呈现开关。HUD 的 vector 行按几何混排补子层
+ * （面几何 → 填充 + 描边），而 MapSpec 层型才是权威呈现：`line` = 仅描边
+ * （行政区边界不得被补成半透明填充）、`circle` 半径取 Spec。颜色仍走
+ * runtime_patch.style（服务端审核过的呈现），不在此覆盖。
+ */
+export function compiledSpecStyle(
+  type: string | null,
+  paint: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  const style: Record<string, unknown> = {};
+  const finite = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value);
+  if (type === 'line') {
+    style.fill = false;
+    if (finite(paint?.width)) style.strokeWidth = paint.width;
+    if (typeof paint?.color === 'string') style.strokeColor = paint.color;
+  } else if (type === 'circle' && finite(paint?.radius)) {
+    style.pointSize = paint.radius;
+  }
+  return style;
+}
+
 export function stepResultDecision(
   data: StepResultPayload,
   ctx: StepResultAdapterContext,
@@ -386,14 +440,23 @@ export function stepResultDecision(
         ? runtimePatch.opacity
         : 1;
     const patchLegend = runtimePatch?.legend_spec ?? legendSpec;
-    const patchStyle =
-      runtimePatch?.style && typeof runtimePatch.style === 'object'
+    // 已编译结果不再携带 command / metadata 提示，runtime_patch.style 也只有
+    // 审核过的颜色/半径：呈现以绑定到本结果的 MapSpec 层为准 —— 否则原生
+    // 热力被当普通矢量层画成点、"line" 层被补成半透明填充。
+    const compiledLayer = compiledSpecLayerFor(result, runtimePatch?.layer_id, data.geojson_ref);
+    const compiledType = typeof compiledLayer?.type === 'string' ? compiledLayer.type : null;
+    const compiledPaint = (compiledLayer?.paint ?? null) as Record<string, unknown> | null;
+    const patchStyle: Record<string, unknown> = {
+      ...(runtimePatch?.style && typeof runtimePatch.style === 'object'
         ? runtimePatch.style
-        : { color: accentColor };
+        : { color: accentColor }),
+      ...compiledSpecStyle(compiledType, compiledPaint),
+    };
     const layerMetaTitle: string | null = result?.layer_meta?.title ?? null;
     const isNativeHeatmap =
-      tool === 'heatmap_data'
-      && (result?.command === 'add_native_heatmap' || result?.metadata?.render_type === 'native');
+      (tool === 'heatmap_data'
+        && (result?.command === 'add_native_heatmap' || result?.metadata?.render_type === 'native'))
+      || compiledType === 'heatmap';
     const descriptor = data.ref_descriptor;
 
     const addLayerArg = {

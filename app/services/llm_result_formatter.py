@@ -550,6 +550,40 @@ def slim_tool_result(result: Any, result_str: str, session_geojson_ref: Optional
     return _serialize_under_budget(result)
 
 
+def _with_layer_labels(projected: Any, spec: Any) -> Any:
+    """step 结果摘要补带层的 ``label`` 契约（视觉闭环 QA Case 2 缺口 G）。
+
+    指纹投影（``cartographic_projection``）是地图状态的身份，键集保持稳定，
+    不含 label；但标注子层 / 仅标注覆盖层要靠摘要里的 label 才知道该层有
+    标注 —— 此前摘要到前端后恒为「无标注」。只取标量成员，体量有界。
+    """
+    src_layers = spec.get("layers") if isinstance(spec, dict) else None
+    out_layers = projected.get("layers") if isinstance(projected, dict) else None
+    if not isinstance(src_layers, list) or not isinstance(out_layers, list):
+        return projected
+    labels: dict[Any, dict[str, Any]] = {}
+    for layer in src_layers:
+        label = layer.get("label") if isinstance(layer, dict) else None
+        if isinstance(label, dict) and layer.get("id") is not None:
+            scalar = {
+                str(k): v for k, v in label.items()
+                if isinstance(k, str) and isinstance(v, (str, int, float, bool))
+            }
+            if scalar:
+                labels[layer["id"]] = scalar
+    if not labels:
+        return projected
+    return {
+        **projected,
+        "layers": [
+            {**layer, "label": labels[layer["id"]]}
+            if isinstance(layer, dict) and layer.get("id") in labels
+            else layer
+            for layer in out_layers
+        ],
+    }
+
+
 def slim_event_result(result: Any) -> Any:
     if not isinstance(result, dict):
         return result
@@ -585,7 +619,9 @@ def slim_event_result(result: Any) -> Any:
         # Preserve only the same metadata projection used for deterministic
         # review; feature bodies never ride the SSE evidence path.
         from app.lib.cartography.quality_loop import cartographic_projection
-        slim["mapspec"] = cartographic_projection(result["mapspec"])
+        slim["mapspec"] = _with_layer_labels(
+            cartographic_projection(result["mapspec"]), result["mapspec"]
+        )
     review = _slim_cartographic_review(result.get("cartographic_review"))
     if review is not None:
         slim["cartographic_review"] = review

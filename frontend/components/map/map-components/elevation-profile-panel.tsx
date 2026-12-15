@@ -170,6 +170,7 @@ function ElevationProfilePanelView({ component, ctx }: { component: MapSpecCompo
       component={patched}
       title={title}
       topSlotIndexes={ctx?.topSlotIndexes}
+      topSlotOffsets={ctx?.topSlotOffsets}
       bottomSlotIndexes={ctx?.bottomSlotIndexes}
       testId="spec-chrome-elevation-profile"
       dataVariant={variant}
