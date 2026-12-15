@@ -90,6 +90,38 @@ async def test_preview_apply_query_restore_and_cross_session_denial():
 
 
 @pytest.mark.asyncio
+async def test_stale_apply_is_correctable_and_empty_object_id_names_what_is_missing():
+    sid, _ = await _session_with_source()
+    result = await preview(sid, _config())
+    stale = await apply_flow_product_preview(
+        sid, result["product_ref"], expected_revision=result["mapspec_revision"] + 5,
+    )
+    # 未做任何修改；回执给出当前修订号与可直接重试的参数码。
+    assert stale["success"] is False
+    assert stale["status"] == "superseded"
+    assert stale["code"] == "VALIDATION_ERROR"
+    assert f"expected_revision={result['mapspec_revision'] + 5}" in stale["message"]
+    assert f"Retry with expected_revision={result['mapspec_revision']}" in stale["message"]
+    assert "current mutation_revision" in stale["correction_hint"]
+
+    applied = await apply_flow_product_preview(
+        sid, result["product_ref"], expected_revision=result["mapspec_revision"],
+    )
+    assert applied["success"], applied.get("message")
+
+    # 空 object_id：说明缺什么并给出产品内真实 id 样例，而不是"节点不在产品里"。
+    with pytest.raises(FlowServiceError, match="requires a non-empty object_id") as exc_info:
+        await query_flow_product(sid, result["product_ref"], kind="node", object_id="")
+    assert exc_info.value.code == "FLOW_OBJECT_ID_REQUIRED"
+    assert "e.g." in str(exc_info.value) and "A" in str(exc_info.value)
+    with pytest.raises(FlowServiceError, match="requires a non-empty object_id"):
+        await query_flow_product(sid, result["product_ref"], kind="members", object_id="")
+    with pytest.raises(FlowServiceError, match="OD node ZZZ is not in the displayed product"):
+        await query_flow_product(sid, result["product_ref"], kind="node", object_id="ZZZ")
+    await session_data_manager.clear_session(sid)
+
+
+@pytest.mark.asyncio
 async def test_production_cache_hit_style_reuse_and_source_invalidation():
     sid, source_ref = await _session_with_source()
     first = await preview(sid, _config())

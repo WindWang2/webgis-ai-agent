@@ -274,6 +274,37 @@ def _page(items: list[Any], offset: int, limit: int) -> Dict[str, Any]:
     }
 
 
+def _object_id_hint(kind: str, index: Dict[str, Any]) -> str:
+    """空 object_id 的查询拒绝语：说明缺什么，并给出产品内真实 id 样例。
+
+    此前空 id 直落 "OD node  is not in the displayed product" —— 模型不知道
+    该传什么、从哪拿（视觉闭环 QA Case 9：同一空 id 连撞两次后改道）。
+    节点按业务 id（名称）给样例（render id 也可）；边只认 render id。
+    """
+    if kind == "node":
+        nodes = index.get("nodes") if isinstance(index.get("nodes"), dict) else {}
+        ranked = sorted(
+            (n for n in nodes.values() if isinstance(n, dict)),
+            key=lambda n: -float(n.get("total") or 0.0),
+        )
+        sample = ", ".join(
+            str(n.get("name") or n.get("legacy_id") or n.get("node_id") or "") for n in ranked[:5]
+        ).strip(", ")
+        accepted = "a node business id or render id of the displayed product"
+    else:
+        edges = index.get("edges") if isinstance(index.get("edges"), dict) else {}
+        ranked = sorted(
+            (e for e in edges.values() if isinstance(e, dict)),
+            key=lambda e: -float(e.get("weight") or 0.0),
+        )
+        sample = ", ".join(str(e.get("id") or "") for e in ranked[:5]).strip(", ")
+        accepted = "an edge render id of the displayed product"
+    return (
+        f"query_kind={kind} requires a non-empty object_id ({accepted})"
+        + (f"; e.g. {sample}" if sample else "")
+    )
+
+
 async def query_flow_product(
     session_id: str,
     product_ref: str,
@@ -301,6 +332,8 @@ async def query_flow_product(
             "mode_availability": product["mode_availability"],
         }
     if kind == "node":
+        if not object_id:
+            raise FlowServiceError("FLOW_OBJECT_ID_REQUIRED", _object_id_hint("node", index))
         render_id = product.get("id_mapping", {}).get("legacy_to_render", {}).get(object_id, object_id)
         node = (index.get("nodes") or {}).get(render_id)
         if node is None:
@@ -323,6 +356,8 @@ async def query_flow_product(
             "edges": _page(edges, offset, limit),
         }
     if kind in ("edge", "members"):
+        if not object_id:
+            raise FlowServiceError("FLOW_OBJECT_ID_REQUIRED", _object_id_hint("edge", index))
         edge = (index.get("edges") or {}).get(object_id)
         if edge is None:
             raise FlowServiceError("FLOW_EDGE_NOT_FOUND", f"OD edge {object_id} is not in the displayed product")
