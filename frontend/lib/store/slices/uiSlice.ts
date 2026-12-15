@@ -97,6 +97,8 @@ export const createUiSlice: StateCreator<HudState, [], [], Partial<HudState>> = 
     }),
   baseLayer: TILE_PROVIDERS[0]?.name ?? '',
   setBaseLayer: (name) => set({ baseLayer: name }),
+  baseLayerMute: 0,
+  setBaseLayerMute: (mute) => set({ baseLayerMute: Math.min(1, Math.max(0, mute)) }),
   is3D: false,
   setIs3D: (v: boolean) => set({ is3D: v }),
 

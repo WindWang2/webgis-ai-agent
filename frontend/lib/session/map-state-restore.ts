@@ -106,6 +106,7 @@ export type RestoredMapSpec = {
 /** 持久化 map-state 中 restore 消费的形状。 */
 export interface SessionMapState {
   base_layer?: string | null;
+  base_layer_mute?: number | null;
   viewport?: {
     center?: [number, number];
     zoom?: number;
@@ -551,6 +552,11 @@ export async function applyStoryMapState(
 ): Promise<void> {
   const store = useHudStore.getState();
   if (state.base_layer) store.setBaseLayer(state.base_layer);
+  // 会话级底图压饱和（switch_base_layer(mute=…) 写入 map_state）：随会话恢复，
+  // 不进 localStorage —— 它属于这张图，不属于这台设备。
+  if (typeof state.base_layer_mute === "number" && Number.isFinite(state.base_layer_mute)) {
+    store.setBaseLayerMute(state.base_layer_mute);
+  }
   const framed = selectCameraToRestore(state);
   if (framed) {
     dispatchAction({

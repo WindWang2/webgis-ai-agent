@@ -127,6 +127,7 @@ import { VisualRepairCard } from "./visual-repair-card"
 import { MapHarnessCards } from "./map-harness-cards"
 import { useHudStore, type HudState } from "@/lib/store/useHudStore"
 import * as renderer from "@/lib/map-kit/renderer"
+import { applyBasemapMute, noteBasemapStyleLoaded } from "@/lib/map-kit/basemap-mute"
 import { remountCustomOverlays } from "@/lib/map-kit/custom-overlay-registry"
 import { installQaMapProbe } from "@/lib/map-kit/qa-map-probe"
 import {
@@ -546,6 +547,30 @@ export function MapPanel({
     () => getMapStyle(MAP_STYLES[selectedBaseLayer], selectedBaseLayer),
     [selectedBaseLayer]
   )
+
+  // 底图压饱和（switch_base_layer(mute=…)）：style 加载完成时快照底图带并重放
+  // 薄纱（setStyle 会把它连同底图一起抹掉）；薄纱随 mute 数值即时应用，层序
+  // 恢复在 reconcile 落定钩子里做（raiseCustomOverlayLayers 之后）。
+  const baseLayerMute = useHudStore((s: HudState) => s.baseLayerMute)
+  useEffect(() => {
+    if (!mapReady) return
+    const map = mapRef.current?.getMap()
+    if (!map) return
+    const onStyleLoad = () => {
+      noteBasemapStyleLoaded(map)
+      applyBasemapMute(map, useHudStore.getState().baseLayerMute)
+    }
+    map.on('style.load', onStyleLoad)
+    noteBasemapStyleLoaded(map)
+    applyBasemapMute(map, useHudStore.getState().baseLayerMute)
+    return () => {
+      map.off('style.load', onStyleLoad)
+    }
+  }, [mapReady])
+  useEffect(() => {
+    if (!mapReady) return
+    applyBasemapMute(mapRef.current?.getMap(), baseLayerMute)
+  }, [baseLayerMute, mapReady])
 
   // #514: MapLibre tile/image fetches are browser-native and cannot carry
   // headers on their own — inject the same credentials apiFetch sends
@@ -1079,6 +1104,8 @@ export function MapPanel({
           // 盖住注记（半透明专题面 + 不透明原始点层会把文字压灰）。
           renderer.raiseLabelOverlayLayers(map);
           renderer.raiseCustomOverlayLayers(map);
+          // 底图压饱和薄纱：专题层重挂后校验它仍在「底图带之上、第一个非底层之下」。
+          applyBasemapMute(map, useHudStore.getState().baseLayerMute);
         }
         // FIX-3-9 (#401): the imperative annotation stack (markers /
         // measurements / labels) suffers the same burying — syncLayerZOrder

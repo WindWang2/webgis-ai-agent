@@ -76,6 +76,34 @@ describe('layerCommands #935 id alias', () => {
     expect(resName.status).toBe('succeeded');
   });
 
+  it('base_layer_change carries mute (basemap desaturation) without a name switch', async () => {
+    // QA Case 7：switch_base_layer(mute=…) —— 只压饱和度时 name 省略
+    expect(layerCommands.base_layer_change.requiredParams({ mute: 0.6 })).toBe(true);
+    const hud = { baseLayer: 'OSM 地图', setBaseLayer: vi.fn(), setBaseLayerMute: vi.fn() };
+    const res = (await layerCommands.base_layer_change.run({
+      map: { on: vi.fn(), off: vi.fn(), once: vi.fn() },
+      params: { mute: 0.6 },
+      setSelectedBaseLayer: vi.fn(),
+      getHudState: () => hud,
+    } as any)) as any;
+    expect(res.status).toBe('succeeded');
+    expect(hud.setBaseLayerMute).toHaveBeenCalledWith(0.6);
+    expect(hud.setBaseLayer).not.toHaveBeenCalled();
+  });
+
+  it('base_layer_change still fails without name and without mute', async () => {
+    expect(layerCommands.base_layer_change.requiredParams({})).toBe(false);
+    const hud = { baseLayer: 'OSM 地图', setBaseLayer: vi.fn(), setBaseLayerMute: vi.fn() };
+    const res = (await layerCommands.base_layer_change.run({
+      map: { on: vi.fn(), off: vi.fn(), once: vi.fn() },
+      params: {},
+      setSelectedBaseLayer: vi.fn(),
+      getHudState: () => hud,
+    } as any)) as any;
+    expect(res.status).toBe('failed');
+    expect(res.error).toBe('invalid_params');
+  });
+
   it('layer_visibility_update accepts canonical id and legacy layer_id', () => {
     expect(layerCommands.layer_visibility_update.requiredParams({ id: 'target-layer-1' })).toBe(true);
     expect(layerCommands.layer_visibility_update.requiredParams({ layer_id: 'target-layer-1' })).toBe(true);

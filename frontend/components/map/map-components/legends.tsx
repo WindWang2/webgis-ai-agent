@@ -1,6 +1,7 @@
 'use client';
 import React from 'react';
-import type { MapSpecComponent } from '@/lib/mapspec-compiler/types';
+import type { MapSpecComponent, StyleMethod } from '@/lib/mapspec-compiler/types';
+import { sizeForValue } from '@/lib/thematic-authoring/contracts';
 import { registerComponentRenderer } from './registry';
 import { positionClass, resolveVariant, stackedBottomStyle } from './helpers';
 import type { RendererContext } from './types';
@@ -84,15 +85,28 @@ export function legendEntries(legend: LegendSpec | undefined): { color: string; 
 }
 
 // D7：legend 族 variant —— compact（紧凑内边距/行距）| academic（缺省现状）
-// | report（卡片 + 标题强调条）。未知 variant 确定性回退 academic。
-function legendVariantClasses(variant: string): { root: string; title: string } {
+// | report（卡片 + 标题强调条）| presentation（大字演示）。未知 variant 确定性
+// 回退 academic。
+// presentation（视觉闭环 QA Case 8：面向老年 / 低视力观众）：与 title 的
+// presentation 同一变体名 —— 文字升到工作台最大字号档、条目用全对比墨色、
+// 色样同比放大；仍是同一份 legend_spec，只是整饰变大。
+function legendVariantClasses(variant: string): { root: string; title: string; text: string; ink: string; swatch: string } {
+  if (variant === 'presentation') {
+    return {
+      root: 'px-3 py-2',
+      title: 'text-heading font-semibold',
+      text: 'text-body font-medium',
+      ink: 'text-map-chrome-ink',
+      swatch: 'h-4 w-7',
+    };
+  }
   if (variant === 'compact') {
-    return { root: 'px-1.5 py-1', title: 'text-micro font-medium' };
+    return { root: 'px-1.5 py-1', title: 'text-micro font-medium', text: 'text-micro', ink: 'text-map-chrome-ink-muted', swatch: 'h-2.5 w-4' };
   }
   if (variant === 'report') {
-    return { root: 'px-3 py-2', title: 'border-b border-map-chrome-border pb-1 text-caption font-semibold' };
+    return { root: 'px-3 py-2', title: 'border-b border-map-chrome-border pb-1 text-caption font-semibold', text: 'text-micro', ink: 'text-map-chrome-ink-muted', swatch: 'h-2.5 w-4' };
   }
-  return { root: 'px-2 py-1.5', title: 'text-micro font-medium' };
+  return { root: 'px-2 py-1.5', title: 'text-micro font-medium', text: 'text-micro', ink: 'text-map-chrome-ink-muted', swatch: 'h-2.5 w-4' };
 }
 
 /** G41 canonical 格子（屏幕序）与旧 legend.colors 行主序兼容读取。 */
@@ -229,6 +243,57 @@ function ReliabilityLegend({ legend, title }: { legend: LegendSpec; title?: stri
   );
 }
 
+/** 比例符号 / 线宽图例的数值样本（视觉闭环 QA Case 6 / 10）。
+ *
+ *  直接读绑定层的 `paint.radius` / `paint.width` StyleMethod —— 与地图上的
+ * 表达式同源；min / mid / max 三档经同一尺寸函数求值（面积线性走 sqrt
+ * 变换），所以图例圆和地图圆逐点一致。此前尺寸图例是写死的三个定值圆、
+ * 没有任何数值，读者无从知道「多大代表多少」。非数据驱动的定值 → null
+ * （维持定值圆）。 */
+function sizeLegendSamples(
+  component: MapSpecComponent,
+  ctx: RendererContext,
+  channel: 'radius' | 'width',
+): { field: string; maxSize: number; items: { value: number; size: number }[] } | null {
+  const spec = ctx.spec;
+  const layerId = (component as unknown as { options?: Record<string, unknown> }).options?.['layerId'];
+  if (typeof layerId !== 'string' || !layerId || !spec) return null;
+  const layer = spec.layers.find((l) => l.id === layerId) as unknown as {
+    paint?: { radius?: StyleMethod; width?: StyleMethod };
+  } | undefined;
+  // 尺寸图例：优先圆半径，其次是线宽（同一「按字段定大小」契约）
+  const method = channel === 'radius' ? (layer?.paint?.radius ?? layer?.paint?.width) : layer?.paint?.width;
+  if (!method || typeof method !== 'object' || method.method !== 'interpolate') return null;
+  const stops = method.stops.filter(
+    (s): s is [number, number] => Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]),
+  );
+  if (stops.length < 2) return null;
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  const areaSqrt = method.output_transform === 'sqrt';
+  const ch = {
+    min_value: first[0],
+    max_value: last[0],
+    min_size: areaSqrt ? Math.sqrt(first[1]) : first[1],
+    max_size: areaSqrt ? Math.sqrt(last[1]) : last[1],
+    scaling: areaSqrt ? 'area_sqrt' : 'linear',
+  };
+  if (!(ch.max_size > 0) || ch.max_value === ch.min_value) return null;
+  const mid = (ch.min_value + ch.max_value) / 2;
+  const items = [ch.min_value, mid, ch.max_value]
+    .map((value) => ({ value, size: sizeForValue(value, ch) }))
+    .filter((i): i is { value: number; size: number } => i.size !== null && i.size > 0);
+  return items.length ? { field: method.field, maxSize: ch.max_size, items } : null;
+}
+
+/** 千分位；非整数保留 3 位有效数字。 */
+function formatLegendValue(v: number): string {
+  if (!Number.isFinite(v)) return '';
+  return Number.isInteger(v)
+    ? v.toLocaleString('en-US')
+    : v.toLocaleString('en-US', { maximumSignificantDigits: 3 });
+}
+
 function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
   const legend = legendForComponent(component, ctx);
   if (!legend) return null;
@@ -252,28 +317,45 @@ function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
   const classes = legendVariantClasses(variant);
   // V4：size 变体 —— 比例符号尺寸图例（半径 ∝ sqrt(value) 契约的可视化）
   if (variant === 'size') {
-    const sizes = [6, 10, 15];
+    const samples = sizeLegendSamples(component, ctx, 'radius');
+    const title = `${tNow('map.legends.sizeTitle')}${samples?.field ? ` · ${samples.field}` : ''}`;
     return (
       <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)} className={`map-chrome absolute z-30 rounded-chrome ${classes.root} ${positionClass(component)}`} aria-label={tNow('map.legends.sizeAria')}>
-        <div className="text-micro font-medium text-map-chrome-ink">{tNow('map.legends.sizeTitle')}</div>
-        <div className="mt-1 flex items-end gap-2">
-          {sizes.map((r, i) => (
-            <span key={i} aria-hidden className="rounded-full border border-map-chrome-border bg-map-chrome-ink/20" style={{ width: r * 2, height: r * 2 }} />
-          ))}
-        </div>
+        <div className={`${classes.title} text-map-chrome-ink`}>{title}</div>
+        {samples ? (
+          // 数值样本：小 → 大自上而下（最大的在最下），每个圆旁标它代表的数值
+          <div data-testid="spec-chrome-legend-size-samples" className="mt-1 flex flex-col gap-1">
+            {samples.items.map((s, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <span aria-hidden className="flex shrink-0 items-center justify-center" style={{ width: samples.maxSize * 2 + 4 }}>
+                  <span className="rounded-full border border-map-chrome-border bg-map-chrome-ink/20" style={{ width: s.size * 2, height: s.size * 2 }} />
+                </span>
+                <span className={`${classes.text} tabular-nums ${classes.ink}`}>{formatLegendValue(s.value)}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-1 flex items-end gap-2">
+            {[6, 10, 15].map((r, i) => (
+              <span key={i} aria-hidden className="rounded-full border border-map-chrome-border bg-map-chrome-ink/20" style={{ width: r * 2, height: r * 2 }} />
+            ))}
+          </div>
+        )}
       </div>
     );
   }
   // V4：line 变体 —— 线宽分级图例（graduated_line/network_flow 同契约）
   if (variant === 'line') {
+    // 线宽数值样本：绑定层 paint.width 是数据驱动时，用真实线宽 + 数值
+    const widthSamples = sizeLegendSamples(component, ctx, 'width');
     return (
       <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)} className={`map-chrome absolute z-30 rounded-chrome ${classes.root} ${positionClass(component)}`} aria-label={tNow('map.legends.widthAria')}>
-        <div className="text-micro font-medium text-map-chrome-ink">{tNow('map.legends.widthTitle')}</div>
+        <div className={`${classes.title} text-map-chrome-ink`}>{tNow('map.legends.widthTitle')}{widthSamples?.field ? ` · ${widthSamples.field}` : ''}</div>
         <div className="mt-1 flex flex-col gap-1">
-          {[1, 2.5, 4.5].map((w, i) => (
+          {(widthSamples?.items.map((s) => ({ width: s.size, label: formatLegendValue(s.value) })) ?? [1, 2.5, 4.5].map((w, i) => ({ width: w, label: entries[i]?.label ?? '' }))).map((row, i) => (
             <div key={i} className="flex items-center gap-1.5">
-              <span aria-hidden className="inline-block w-5 rounded-sm bg-map-chrome-ink" style={{ height: w }} />
-              <span className="text-micro tabular-nums text-map-chrome-ink-muted">{entries[i]?.label ?? ''}</span>
+              <span aria-hidden className="inline-block w-5 shrink-0 rounded-sm bg-map-chrome-ink" style={{ height: Math.max(1, row.width) }} />
+              <span className={`${classes.text} tabular-nums ${classes.ink}`}>{row.label}</span>
             </div>
           ))}
         </div>
@@ -303,36 +385,36 @@ function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
         </div>
       )}
       {methodLabel && (
-        <div data-testid="spec-chrome-legend-method" className="text-micro text-map-chrome-ink-muted">{methodLabel}</div>
+        <div data-testid="spec-chrome-legend-method" className={`${classes.text} ${classes.ink}`}>{methodLabel}</div>
       )}
       <div className={layoutClass}>
         {v2Entries.slice(0, 8).map((e, j) => (
           <div key={j} className="flex items-center gap-1.5">
-            <span aria-hidden className={`h-2.5 w-4 rounded-sm ${e.color ? '' : 'border border-dashed border-map-chrome-border'}`} style={{ background: e.color || undefined, opacity: opacityFor(j) }} />
-            <span className="text-micro tabular-nums text-map-chrome-ink-muted">{e.label}</span>
+            <span aria-hidden className={`${classes.swatch} rounded-sm ${e.color ? '' : 'border border-dashed border-map-chrome-border'}`} style={{ background: e.color || undefined, opacity: opacityFor(j) }} />
+            <span className={`${classes.text} tabular-nums ${classes.ink}`}>{e.label}</span>
           </div>
         ))}
         {outOfRange && (
           <div data-testid="spec-chrome-legend-out-of-range" className="flex items-center gap-1.5">
-            <span aria-hidden className="h-2.5 w-4 rounded-sm border border-dashed border-map-chrome-border" />
-            <span className="text-micro text-map-chrome-ink-muted">{outOfRange}</span>
+            <span aria-hidden className={`${classes.swatch} rounded-sm border border-dashed border-map-chrome-border`} />
+            <span className={`${classes.text} ${classes.ink}`}>{outOfRange}</span>
           </div>
         )}
         {v2Entries.length > 8 && (
           // W7：溢出指示（导出件为全集 —— 差异由导出侧 legend_entries_truncated
           // 诊断披露，live 侧如实告知还有 N 条未示）。
-          <div className="text-micro text-map-chrome-ink-muted" aria-label={tNow('map.legends.moreHidden', { count: v2Entries.length - 8 })}>…+{v2Entries.length - 8}</div>
+          <div className={`${classes.text} ${classes.ink}`} aria-label={tNow('map.legends.moreHidden', { count: v2Entries.length - 8 })}>…+{v2Entries.length - 8}</div>
         )}
       </div>
       {(unitSuffix || classCount > 0) && (
-        <div data-testid="spec-chrome-legend-unit" className="mt-0.5 text-micro text-map-chrome-ink-muted">
+        <div data-testid="spec-chrome-legend-unit" className={`mt-0.5 ${classes.text} ${classes.ink}`}>
           {unitSuffix}
           {unitSuffix && classCount > 0 ? ' · ' : ''}
           {classCount > 0 ? tNow('map.legends.classCount', { count: classCount }) : ''}
         </div>
       )}
       {variant === 'uncertainty' && (
-        <div className="mt-1 border-t border-map-chrome-border pt-0.5 text-micro text-map-chrome-ink-muted">{tNow('map.legends.opacityHint')}</div>
+        <div className={`mt-1 border-t border-map-chrome-border pt-0.5 ${classes.text} ${classes.ink}`}>{tNow('map.legends.opacityHint')}</div>
       )}
     </div>
   );
@@ -392,13 +474,13 @@ function CategoricalLegendRenderer(component: MapSpecComponent, ctx: RendererCon
       <div className={layoutClass}>
         {v2Entries.slice(0, 8).map((e, j) => (
           <div key={j} className="flex items-center gap-1.5">
-            <span aria-hidden className={`h-2.5 w-4 rounded-sm ${e.color ? '' : 'border border-dashed border-map-chrome-border'}`} style={{ background: e.color || undefined }} />
-            <span className="text-micro text-map-chrome-ink-muted">{e.label}</span>
+            <span aria-hidden className={`${classes.swatch} rounded-sm ${e.color ? '' : 'border border-dashed border-map-chrome-border'}`} style={{ background: e.color || undefined }} />
+            <span className={`${classes.text} ${classes.ink}`}>{e.label}</span>
           </div>
         ))}
       </div>
       {(unitSuffix || classCount > 0) && (
-        <div data-testid="spec-chrome-categorical-legend-unit" className="mt-0.5 text-micro text-map-chrome-ink-muted">
+        <div data-testid="spec-chrome-categorical-legend-unit" className={`mt-0.5 ${classes.text} ${classes.ink}`}>
           {unitSuffix}
           {unitSuffix && classCount > 0 ? ' · ' : ''}
           {classCount > 0 ? tNow('map.legends.classCount', { count: classCount }) : ''}

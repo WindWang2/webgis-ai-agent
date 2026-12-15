@@ -528,12 +528,20 @@ export const layerCommands: Record<string, CommandEntry> = {
   },
 
   base_layer_change: {
-    requiredParams: (p) => typeof p.name === 'string' || typeof p.id === 'string',
+    requiredParams: (p) => typeof p.name === 'string' || typeof p.id === 'string' || typeof p.mute === 'number',
     run(ctx) {
       const { map, params, setSelectedBaseLayer, getHudState } = ctx;
       const name = resolveTargetId(params, ['name']);
+      // 底图压饱和（switch_base_layer(mute=…)）：先落到 HUD 状态 —— 不换底图
+      // 时（name 省略）这一步就是全部；换底图时薄纱随新 style.load 重放。
+      const mute = typeof params.mute === 'number' && Number.isFinite(params.mute)
+        ? Math.min(1, Math.max(0, params.mute))
+        : null;
+      if (mute !== null) getHudState().setBaseLayerMute(mute);
       // V3: a missing name is a param failure, not a target miss.
-      if (!name) return { status: 'failed', error: 'invalid_params' };
+      if (!name) {
+        return mute !== null ? { status: 'succeeded' } : { status: 'failed', error: 'invalid_params' };
+      }
       const search = name.toLowerCase();
 
       // 1. Exact name match (case-insensitive)
