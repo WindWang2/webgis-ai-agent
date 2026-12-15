@@ -5,6 +5,8 @@ denial, explicit caller-input wins exactly once, honest omission under a
 known window, receipt integrity, and the byte-equivalence of the typed
 path against the legacy path on the empty-session retirement boundary.
 """
+import asyncio
+
 import pytest
 
 from app.services.chat.pi_turn_context import (
@@ -147,6 +149,42 @@ async def test_explicit_legacy_cartography_block_wins_once(monkeypatch):
     assert "DERIVED-VERDICT" not in message
     assert receipt.skipped_providers.get("cartography_derived") == \
         "caller_injected_block"
+
+
+class SlowProvider(FakeProvider):
+    def __init__(self, provider_id, domain, *, delay, control_plane=False):
+        super().__init__(provider_id, domain, [bounded_item(
+            item_id=f"{provider_id}-i", provider_id=provider_id,
+            domain=domain, content=f"{provider_id}-BODY", scope_id="s1",
+        )])
+        self._delay = delay
+        self.carries_control_plane = control_plane
+
+    async def build(self, req, facts):
+        await asyncio.sleep(self._delay)
+        return list(self._items)
+
+
+@pytest.mark.asyncio
+async def test_control_plane_provider_outlives_the_optional_budget(monkeypatch):
+    """携带控制面的 provider 超过可选资料预算仍被等待；普通 provider 照旧省略。
+
+    视觉闭环 QA Case 2 实测：动态工具面的 embedding 检索器进程内首次调用
+    ~8.5s，超过 2.5s 的可选资料预算 —— ACTIVE_TOOLS 标记被当作「可选资料」
+    省掉，启动后第一个回合模型只剩默认工具面。
+    """
+    monkeypatch.setenv("GIS_CONTEXT_PROVIDER_BUDGET_S", "0.2")
+    monkeypatch.setenv("GIS_CONTEXT_CONTROL_PLANE_BUDGET_S", "5")
+    providers = [
+        SlowProvider("opt", ContextDomain.ENVIRONMENT, delay=0.45),
+        SlowProvider("cp", ContextDomain.ENVIRONMENT, delay=0.45, control_plane=True),
+    ]
+    _patch_pipeline(monkeypatch, providers)
+    message, receipt = await assemble_turn_context(_req())
+    assert "cp-BODY" in message
+    assert "opt-BODY" not in message
+    assert (receipt.skipped_providers.get("opt") or "").startswith("timeout_or_cancel")
+    assert "cp" not in receipt.skipped_providers
 
 
 @pytest.mark.asyncio

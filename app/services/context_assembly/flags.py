@@ -62,6 +62,21 @@ def provider_latency_budget_s() -> float:
         return 2.5
 
 
+def control_plane_latency_budget_s() -> float:
+    """携带控制面条目（ACTIVE_TOOLS 标记）的 provider 的墙钟预算。
+
+    可选资料超预算可以「如实省略」；控制面不行 —— 省掉它模型就只剩默认
+    工具面（视觉闭环 QA Case 2 实测：内置 embedding 检索器进程内首次调用
+    ~8.5s，超过 2.5s 的可选资料预算，启动后第一个回合整块丢失，模型逐个
+    搜工具直到 no-progress 中止）。缺省 15s 覆盖冷启动；上限防挂死。
+    """
+    raw = os.getenv("GIS_CONTEXT_CONTROL_PLANE_BUDGET_S", "15")
+    try:
+        return max(0.2, min(120.0, float(raw)))
+    except ValueError:
+        return 15.0
+
+
 def max_total_context_chars() -> Optional[int]:
     """Absolute char ceiling on the rendered context blocks (safety net)."""
     raw = os.getenv("GIS_CONTEXT_MAX_CHARS", "")

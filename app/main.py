@@ -446,6 +446,24 @@ async def lifespan(app: FastAPI):
         )
     except Exception as e:  # noqa: BLE001 — 预热失败不阻断启动
         logger.warning(f"[lifespan] capability graph warmup skipped: {e}")
+    # 工具面语义检索预热（视觉闭环 QA Case 2 实测）：内置 embedding 检索器
+    # 懒加载，进程内首次动态面选择要 ~8.5s。不预热则启动后的第一个回合
+    # 必然在 turn 上下文装配里超预算，[工具面提示] 与 ACTIVE_TOOLS 控制面
+    # 标记整块丢失 —— 模型只剩默认工具面，只能逐个搜工具直到 no-progress
+    # 中止。工作线程预热，不阻塞启动；与首个回合并发时由检索器自己的
+    # 互斥锁串行（该回合由控制面预算兜住）。
+    if os.getenv("GIS_TOOL_SURFACE_WARMUP", "1").strip().lower() not in (
+        "0", "false", "no", "off",
+    ):
+        try:
+            from app.services.chat.semantic_retrieval import warm_embedding_retriever
+
+            _lifespan_state["tool_surface_warmup"] = asyncio.get_running_loop().run_in_executor(
+                None, warm_embedding_retriever, registry,
+            )
+            logger.info("[lifespan] tool-surface semantic retriever warmup scheduled")
+        except Exception as e:  # noqa: BLE001 — 预热失败不阻断启动
+            logger.warning(f"[lifespan] tool-surface warmup skipped: {e}")
     # E-2（#893）：单例注入下沉 services 层（路由模块全局保留赋值兼容旧引用）
     from app.services.chat.engine_instance import set_app_registry
     set_app_registry(registry)

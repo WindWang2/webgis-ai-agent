@@ -840,6 +840,26 @@ def embedding_retriever(registry: Any, query: str, top_k: int = 30) -> Sequence[
         return _embedding_retriever_locked(registry, query, top_k)
 
 
+def warm_embedding_retriever(registry: Any) -> bool:
+    """进程内预热：加载 embedding 模型并按 registry 建好 descriptor 索引。
+
+    模型懒加载 + 建索引在进程内首次调用要 ~8.5s（实测）；动态工具面的
+    首个回合若撞上冷启动，turn 上下文里的 ACTIVE_TOOLS 标记就会超预算
+    丢失（视觉闭环 QA Case 2：启动后第一轮模型拿不到动态面，逐个搜工具
+    直到 no-progress 中止）。供 lifespan 在工作线程里调用；永不抛错 ——
+    关闭 embedding / 失败都只返回 False，首次调用照旧走懒加载降级词法。
+    """
+    if not (default_semantic_spec() or "").strip():
+        return False
+    if os.getenv("GIS_TOOL_SEMANTIC", "").strip() == "0":
+        return False
+    try:
+        embedding_retriever(registry, "warmup", top_k=1)
+        return True
+    except Exception:  # noqa: BLE001 — 预热失败不阻断启动，也不记忆为失败
+        return False
+
+
 def _embedding_retriever_locked(
     registry: Any, query: str, top_k: int = 30,
 ) -> Sequence[Any]:
@@ -930,6 +950,7 @@ __all__ = [
     "compute_confidence",
     "ABSTAIN_THRESHOLD",
     "embedding_retriever",
+    "warm_embedding_retriever",
     "default_semantic_spec",
     "_EXPANSION_FUSION",
 ]

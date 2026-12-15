@@ -50,6 +50,7 @@ from app.services.context_assembly.flags import (
     max_total_context_chars,
     provider_latency_budget_s,
     provider_parallelism,
+    control_plane_latency_budget_s,
 )
 from app.services.context_assembly.providers import build_default_providers
 from app.services.context_assembly.receipt import (
@@ -257,10 +258,19 @@ async def _collect_wave(
             if p.domain not in INLINE_JOIN_DOMAINS
         ]
 
+    control_budget_s = control_plane_latency_budget_s()
+
     async def _one(provider):
         async with sem:
+            # 控制面 provider（ACTIVE_TOOLS 标记）用独立预算：它超时不是
+            # 「如实省略一段资料」，而是模型整轮拿不到动态工具面。
+            timeout = (
+                control_budget_s
+                if getattr(provider, "carries_control_plane", False)
+                else budget_s
+            )
             return await asyncio.wait_for(
-                provider.collect(req, facts), timeout=budget_s
+                provider.collect(req, facts), timeout=timeout
             )
 
     reports = await asyncio.gather(
