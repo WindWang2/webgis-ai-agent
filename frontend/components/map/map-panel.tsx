@@ -817,14 +817,16 @@ export function MapPanel({
   const syncInteractiveIds = useCallback(() => {
     const rt = runtimeRef.current
     const applied = rt?.getAppliedSpec() ?? null
-    let ids: string[]
-    if (rt && applied && !rt.isPatchInFlight()) {
-      ids = computeInteractiveIds(applied, [])
-    } else {
-      const map = mapRef.current?.getMap()
-      const styleLayers = ((map?.getStyle()?.layers as Array<{ id: string }>) || [])
-      ids = computeInteractiveIds(null, styleLayers)
-    }
+    const map = mapRef.current?.getMap()
+    const styleLayers = ((map?.getStyle()?.layers as Array<{ id: string }>) || [])
+    // applied spec 是权威登记表；runtime 缺席或首个补丁在飞时退回 live style 扫描
+    const authoritative = rt && applied && !rt.isPatchInFlight() ? applied : null
+    // 扁平挂载的业务层（id 不带子层后缀）按 HUD 图层登记表补入：从 store 读
+    // 最新层表（props 在同一提交里可能还没落到 ref）。
+    const projectLayerIds = useHudStore
+      .getState()
+      .layers.map((l: { id: unknown }) => String(l.id))
+    const ids = computeInteractiveIds(authoritative, styleLayers, projectLayerIds)
     const key = ids.join(',')
     if (key !== lastInteractiveIdsKeyRef.current) {
       lastInteractiveIdsKeyRef.current = key

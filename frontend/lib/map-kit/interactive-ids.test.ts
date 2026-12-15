@@ -38,6 +38,21 @@ describe("computeInteractiveIds — applied-spec registry vs style-scan fallback
     expect(computeInteractiveIds(null, [])).toEqual([]);
     expect(computeInteractiveIds(specOf([]), [])).toEqual([]);
   });
+
+  it("adds flat mounts of project layers (styled layers without a sublayer suffix)", () => {
+    // 视觉闭环 QA Case 4：finalize_display 收口后图上只剩带后端 paint 的扁平挂载
+    // 层（id = 图层 id，无 `__`），`__` 过滤永远不含它们 —— 点学校没有弹窗。
+    const spec = specOf(["schools__point", "buffer__fill"]);
+    const styleLayers = [
+      { id: "schools__point" }, { id: "schools" }, { id: "buffer" },
+      { id: "water" }, { id: "road" },   // 底图：不在登记表，不得参与点选
+    ];
+    expect(computeInteractiveIds(spec, styleLayers, ["schools", "buffer", "roads", "buffer__fill"])).toEqual([
+      "schools__point", "buffer__fill", "schools", "buffer",
+    ]);
+    // style-scan 回退分支同样补入
+    expect(computeInteractiveIds(null, styleLayers, ["schools"])).toEqual(["schools__point", "schools"]);
+  });
 });
 
 describe("resolveParentLayerId — longest-prefix parent attribution", () => {

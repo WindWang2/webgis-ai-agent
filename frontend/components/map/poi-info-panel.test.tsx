@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import '@testing-library/jest-dom'
-import { PoiInfoPanel, featureDisplayName } from './poi-info-panel'
+import { PoiInfoPanel, featureDisplayName, featureRegion } from './poi-info-panel'
 
 const layerIds = new Set(['ref:geojson-abc'])
 const layersMap = { 'ref:geojson-abc': { id: 'ref:geojson-abc', name: '成都市小学' } }
@@ -47,6 +47,24 @@ describe('PoiInfoPanel（纯 DOM 悬浮窗）', () => {
     expect(screen.getByText(/选择要素（2）/)).toBeInTheDocument()
   })
 
+  it('多要素候选列表直接显示所属区县（点学校即可见「属于哪个区」）', () => {
+    // 视觉闭环 QA Case 4：缓冲面与学校点重叠时先列候选 —— 区县要在列表里
+    // 就能看到，不能要求用户再点一次进详情。
+    render(
+      <PoiInfoPanel
+        x={100} y={300}
+        features={[
+          makeFeature({ name: '三圣小学', adname: '锦江区' }),
+          makeFeature({ name: '三圣小学', adname: '锦江区' }, 'ref:geojson-abc__fill'),
+        ]}
+        layerIds={layerIds}
+        layersMap={layersMap}
+        onClose={() => {}}
+      />,
+    )
+    expect(screen.getAllByText('锦江区 · 成都市小学').length).toBe(2)
+  })
+
   it('关闭按钮触发 onClose；点击不冒泡到地图', () => {
     const onClose = vi.fn()
     const { container } = render(
@@ -87,5 +105,14 @@ describe('featureDisplayName', () => {
     expect(featureDisplayName({ properties: { 名称: '华西医院' } }, 'F')).toBe('华西医院')
     expect(featureDisplayName({ properties: { k: 'v' } }, '要素 1')).toBe('v')
     expect(featureDisplayName({ properties: {} }, '要素 1')).toBe('要素 1')
+  })
+})
+
+describe('featureRegion', () => {
+  it('取首个非空的区县/城市类属性；都没有时为空串', () => {
+    expect(featureRegion({ properties: { name: 'x', adname: '锦江区' } })).toBe('锦江区')
+    expect(featureRegion({ properties: { district: ' 武侯区 ' } })).toBe('武侯区')
+    expect(featureRegion({ properties: { adname: '', cityname: '成都市' } })).toBe('成都市')
+    expect(featureRegion({ properties: { name: 'x', adcode: 510104 } })).toBe('')
   })
 })
