@@ -216,3 +216,42 @@ async def test_repeated_preview_after_style_variant_hits_preview_cache():
     assert repeat["product_ref"] == base["product_ref"]
     assert repeat["product_fingerprint"] == base["product_fingerprint"]
     await session_data_manager.clear_session(sid)
+
+
+def _ingest_envelope():
+    """IngestPipeline 存上传矢量的标准封套 {"geojson": FeatureCollection}
+    （OD 表行几何取 origin，另一端坐标保留为属性列）。"""
+    return {"geojson": {"type": "FeatureCollection", "features": [
+        {"type": "Feature",
+         "geometry": {"type": "Point", "coordinates": [r["origin_lng"], r["origin_lat"]]},
+         "properties": dict(r)}
+        for r in _rows()["rows"]
+    ]}}
+
+
+@pytest.mark.asyncio
+async def test_uploaded_ingest_envelope_works_for_inspect_preview_and_apply():
+    """视觉闭环 QA Case 9：上传的 OD 表以 {"geojson": fc} 入库；get_upload_info 的
+    next_action 指向 preview，preview/apply 与 inspect 必须认得同一封套
+    （此前仅工具层旧 build 解包，产品构建器另有一份提取器未解包 → 必报输入不识别）。"""
+    sid = f"flow-service-{uuid.uuid4().hex[:8]}"
+    source_ref = await session_data_manager.store(sid, _ingest_envelope(), prefix="upload")
+    await session_data_manager.set_alias(sid, source_ref, "odt")
+
+    inspected = await inspect_flow_source(sid, _config())
+    assert inspected["row_count"] == 2
+    assert inspected["source_kind"] == "feature_collection"
+
+    result = await preview(sid, _config())
+    assert result["cache_hit"] == "miss"
+    assert result["stats"]["gross"]["displayed"] == 11
+    assert result["can_apply"]
+    assert result["next_action"]["arguments"]["product_ref"] == result["product_ref"]
+
+    applied = await apply_flow_product_preview(
+        sid, result["product_ref"], expected_revision=result["mapspec_revision"],
+        mutation_id="flow-service-envelope-apply",
+    )
+    assert applied["success"], applied.get("error_msg")
+    assert len(applied["mapspec"]["layers"]) == 3
+    await session_data_manager.clear_session(sid)

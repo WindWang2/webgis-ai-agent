@@ -79,23 +79,39 @@ def _haversine_km(lng1: float, lat1: float, lng2: float, lat2: float) -> float:
 # ── input extraction ─────────────────────────────────────────────────────
 
 
-def _extract_rows(payload: Any) -> List[Dict[str, object]]:
-    """Accept od_table docs, plain row lists, or FCs with OD properties."""
+def extract_od_rows(payload: Any) -> Tuple[List[Dict[str, object]], str]:
+    """OD rows from od_table docs, plain row lists, or FCs with OD properties.
+
+    The one extractor for every entry point (inspect / preview / apply / legacy
+    build). IngestPipeline stores uploaded vectors as ``{"geojson": FC}``
+    (app/services/data_ingest/pipeline.py); that envelope is unwrapped first —
+    a second copy that skipped it made every uploaded OD table preview as
+    "unrecognized" while inspect accepted the same ref. Returns (rows, kind).
+    """
     if isinstance(payload, list):
-        return [r for r in payload if isinstance(r, dict)]
+        return [r for r in payload if isinstance(r, dict)], "rows"
     if not isinstance(payload, dict):
-        return []
+        return [], ""
+    wrapped_geojson = payload.get("geojson")
+    if isinstance(wrapped_geojson, dict):
+        return extract_od_rows(wrapped_geojson)
     rows = payload.get("rows")
     if isinstance(rows, list):
-        return [r for r in rows if isinstance(r, dict)]
+        return [r for r in rows if isinstance(r, dict)], "od_table"
     features = payload.get("features")
     if isinstance(features, list) and payload.get("type") == "FeatureCollection":
+        # Zero-copy: rows are only read (never mutated) downstream — the
+        # per-feature properties dict() copy doubled peak memory at 500k rows.
         return [
             f["properties"]
             for f in features
             if isinstance(f, dict) and isinstance(f.get("properties"), dict)
-        ]
-    return []
+        ], "feature_collection"
+    return [], ""
+
+
+def _extract_rows(payload: Any) -> List[Dict[str, object]]:
+    return extract_od_rows(payload)[0]
 
 
 def _check_crs(payload: Any, config: FlowProductConfig) -> None:

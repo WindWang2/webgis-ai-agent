@@ -87,30 +87,10 @@ def _haversine_km(lng1: float, lat1: float, lng2: float, lat2: float) -> float:
 
 
 def _extract_rows(payload: Any) -> Tuple[List[Dict[str, Any]], str]:
-    """Accept od_table docs, plain row lists, or FCs with OD properties."""
-    if isinstance(payload, list):
-        return [r for r in payload if isinstance(r, dict)], "rows"
-    if not isinstance(payload, dict):
-        return [], ""
-    # IngestPipeline stores vector refs as {"geojson": FeatureCollection}
-    # (app/services/data_ingest/pipeline.py). Unwrap the standard envelope
-    # before inspecting rows; uploaded OD tables must work directly by ref.
-    wrapped_geojson = payload.get("geojson")
-    if isinstance(wrapped_geojson, dict):
-        return _extract_rows(wrapped_geojson)
-    rows = payload.get("rows")
-    if isinstance(rows, list):
-        return [r for r in rows if isinstance(r, dict)], "od_table"
-    features = payload.get("features")
-    if isinstance(features, list) and payload.get("type") == "FeatureCollection":
-        # Zero-copy: rows are only read (never mutated) downstream — the
-        # per-feature properties dict() copy doubled peak memory at 500k rows.
-        return [
-            f["properties"]
-            for f in features
-            if isinstance(f, dict) and isinstance(f.get("properties"), dict)
-        ], "feature_collection"
-    return [], ""
+    """Legacy-build view of the one OD row extractor (builder.extract_od_rows)."""
+    from app.services.flow_product.builder import extract_od_rows
+
+    return extract_od_rows(payload)
 
 
 def _plasma_colors() -> List[str]:

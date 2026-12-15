@@ -94,9 +94,9 @@ async def _store_product(
 
 async def inspect_flow_source(session_id: str, config: FlowProductConfig) -> Dict[str, Any]:
     source_ref, payload, descriptor = await _resolve_source(session_id, config.od_table_ref)
-    from app.tools.flow_tools import _extract_rows
+    from app.services.flow_product.builder import extract_od_rows
 
-    rows, source_kind = _extract_rows(payload)
+    rows, source_kind = extract_od_rows(payload)
     fields: Dict[str, str] = {}
     for row in rows[:20]:
         for key, value in row.items():

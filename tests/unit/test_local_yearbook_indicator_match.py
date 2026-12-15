@@ -1,0 +1,78 @@
+"""县域年鉴指标匹配：由数据决定「年鉴是否覆盖该主体」（视觉闭环 QA Case 10）。
+
+意图层据此决定行政区统计任务的第一步是否直接走年鉴专题图工具；年鉴没有的
+主体（咖啡馆等）必须返回空，沿用 POI 计划。
+"""
+import pytest
+
+from app.services import local_yearbook
+from app.services.local_yearbook import (
+    indicator_supply_role,
+    match_panel_indicators,
+    order_supply_demand,
+)
+
+_PANEL = [
+    "户籍人口数(万人)",
+    "普通小学专任教师数(人)",
+    "普通小学在校生数(人)",
+    "普通小学学校数(个)",
+    "普通中学学校数(个)",
+    "规模以上工业企业数(个)",
+    "医院、卫生院数(个)",
+    "粮食总产量(吨)",
+]
+
+
+@pytest.fixture
+def panel(monkeypatch):
+    monkeypatch.setattr(local_yearbook, "panel_indicators", lambda: list(_PANEL))
+
+
+def test_full_term_match_orders_demand_before_supply(panel):
+    assert indicator_supply_role("普通小学在校生数(人)") == "demand"
+    assert indicator_supply_role("普通小学学校数(个)") == "supply"
+    assert indicator_supply_role("医院、卫生院数(个)") == "supply"
+    assert indicator_supply_role("粮食总产量(吨)") == ""
+    # sorted 稳定：同类与未分类指标保持目录序
+    assert order_supply_demand(["普通小学学校数(个)", "粮食总产量(吨)",
+                                "普通小学在校生数(人)", "户籍人口数(万人)"]) == [
+        "普通小学在校生数(人)", "户籍人口数(万人)", "普通小学学校数(个)", "粮食总产量(吨)"]
+    assert match_panel_indicators("小学") == [
+        "普通小学在校生数(人)", "普通小学学校数(个)", "普通小学专任教师数(人)"]
+
+
+def test_free_text_hint_falls_back_to_cjk_bigrams(panel):
+    # 模型常把整句当 subject_hint 传进来：去掉填充词后按二元组命中
+    matched = match_panel_indicators("各区县小学资源供需")
+    assert matched[:2] == ["普通小学在校生数(人)", "普通小学学校数(个)"]
+    assert all("小学" in name for name in matched)
+
+
+@pytest.mark.parametrize("term", ["咖啡馆", "地铁站", "空气质量", "", "   "])
+def test_uncovered_subject_returns_empty(panel, term):
+    assert match_panel_indicators(term) == []
+
+
+def test_unavailable_yearbook_means_no_coverage(monkeypatch):
+    monkeypatch.setattr(local_yearbook, "panel_indicators", lambda: [])
+    assert match_panel_indicators("小学") == []
+
+
+def test_match_is_bounded(panel):
+    assert len(match_panel_indicators("数", cap=3)) == 3
+
+
+def test_ratio_pair_follows_roles_not_caller_order(panel):
+    from app.services.local_yearbook import demand_supply_pair
+
+    # 供给写在前面、人口夹在中间：分子仍是在校生，分母仍是学校数
+    assert demand_supply_pair(["普通小学学校数(个)", "年末总人口(万人)",
+                               "普通小学在校生数(人)"]) == (
+        "普通小学在校生数(人)", "普通小学学校数(个)")
+    # 没有设施数时退而取人员数；角色完全不明时沿用调用方顺序
+    assert demand_supply_pair(["普通小学在校生数(人)", "普通小学专任教师数(人)"]) == (
+        "普通小学在校生数(人)", "普通小学专任教师数(人)")
+    assert demand_supply_pair(["粮食总产量(吨)", "棉花产量(吨)"]) == (
+        "粮食总产量(吨)", "棉花产量(吨)")
+    assert demand_supply_pair(["粮食总产量(吨)"]) == ("", "")
