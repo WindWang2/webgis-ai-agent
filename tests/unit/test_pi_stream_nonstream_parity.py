@@ -137,6 +137,52 @@ async def _feed_settled(rpc):
 
 
 @pytest.mark.asyncio
+async def test_host_closing_step_result_precedes_task_complete_with_ascending_ids(
+    _turn_env, monkeypatch,
+):
+    """宿主签发的收口 / 交付 step_result 先于 task_complete 下发，事件号单调递增。
+
+    宿主事件在落定时创建（事件号小于 task_complete）；排在其后会让线上事件号
+    倒序，前端桥的 DUP-1 去重把它当成重放旧事件丢弃（视觉闭环 QA Case 5 r8：
+    宿主签发的导出命令到了前端却没被执行）。
+    """
+    from app.utils.sse import sse_event, sse_event_id, sse_event_type
+    import app.services.chat.pi_turn_closing as closing
+
+    async def _host_closing(session_id, turn_id, *, turn_started_at=None):
+        return sse_event("step_result", {
+            "task_id": session_id, "step_id": f"{turn_id}/host-closing",
+            "session_id": session_id, "tool": "finalize_display",
+            "result": {"command": "FINALIZE_DISPLAY"},
+            "host_issued": "display_closing",
+        })
+
+    async def _no_export(session_id, turn_id):
+        return None
+
+    monkeypatch.setattr(closing, "settle_display_closing", _host_closing)
+    monkeypatch.setattr(closing, "settle_export_delivery", _no_export)
+
+    rpc = _make_rpc()
+
+    async def fake_request(cmd, data=None):
+        if cmd == "prompt":
+            await _feed_settled(rpc)
+    rpc.request = AsyncMock(side_effect=fake_request)
+    bridge = PiBridge(rpc=rpc)
+    events = [ev async for ev in bridge.stream_prompt("hi", session_id="sess-h")]
+
+    typed = [(sse_event_type(ev), sse_event_id(ev), ev) for ev in events]
+    host_idx = next(i for i, (name, _, ev) in enumerate(typed)
+                    if name == "step_result" and "host-closing" in ev)
+    complete_idx = next(i for i, (name, _, _) in enumerate(typed)
+                        if name == "task_complete")
+    assert host_idx < complete_idx
+    ids = [event_id for _, event_id, _ in typed if event_id is not None]
+    assert ids == sorted(ids), ids
+
+
+@pytest.mark.asyncio
 async def test_clean_settle_runs_shared_pipeline_on_both_paths(_turn_env):
     """D2：清洁收口时双路径调用同一 settle 管线（reason=turn_settled）。"""
     rpc = _make_rpc()

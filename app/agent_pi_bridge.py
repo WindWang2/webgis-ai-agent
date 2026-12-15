@@ -4266,6 +4266,7 @@ class PiBridge:
                 # 宿主收口安全网（turn 落定时确定性地收口显示）待下发的 SSE；
                 # 在 agent_settled 的 map_finalization 之前下发。
                 _turn_host_closing_sse: str = ""
+                _turn_host_closing_yielded: bool = False
                 # #1108: initialize BEFORE register — a register failure must
                 # not leave the finally referencing an unbound local.
                 tracker_task_id = None
@@ -4883,6 +4884,15 @@ class PiBridge:
                                         sse = (sse or "") + extra_plan
                                 if sse:
                                     rt_ev.inc_sse_event()
+                                    if event.get("type") == "agent_settled" and _turn_host_closing_sse:
+                                        # 宿主签发的收口 / 交付 step_result 必须先于
+                                        # task_complete 下发：它们在落定时创建，DUP-1
+                                        # 事件号小于 task_complete —— 排在其后会让
+                                        # 线上事件号倒序，被前端的断线重连去重当作
+                                        # 重放旧事件丢弃（视觉闭环 QA Case 5 r8 实测：
+                                        # 宿主签发的导出命令到了前端却没被执行）。
+                                        _turn_host_closing_yielded = True
+                                        yield _inject_turn_id(_turn_host_closing_sse, turn_id)
                                     # V3: step_result 负载加 additive turn_id 字段（前端 ack 时
                                     # 通过 correlation 回传，闭环才完整）。
                                     yield _inject_turn_id(sse, turn_id)
@@ -4901,9 +4911,8 @@ class PiBridge:
                                         if _end_text:
                                             _turn_final_text = _end_text
                                 elif event.get("type") == "agent_settled":
-                                    if _turn_host_closing_sse:
-                                        # 宿主签发的 finalize_display step_result（+披露）
-                                        # —— 与模型调用的命令通道一致。
+                                    if _turn_host_closing_sse and not _turn_host_closing_yielded:
+                                        # 映射器没有产出 task_complete 时的兜底下发。
                                         yield _inject_turn_id(_turn_host_closing_sse, turn_id)
                                     if _turn_map_product is not None:
                                         yield sse_event(
