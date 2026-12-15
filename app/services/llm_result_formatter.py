@@ -382,6 +382,29 @@ def _zone_value_projection(result: dict) -> Optional[dict]:
     return projected
 
 
+_FEATURE_ROW_CAP = 16
+_FEATURE_ROW_KEYS_MAX = 6
+
+
+def _feature_rows_projection(features: list) -> tuple[list[dict], int]:
+    """要素列表的属性行投影（几何不复制）—— 超预算降级用。
+
+    返回 (行列表, 未列出的要素数)。每行 = 要素 id + 截断后的属性。
+    """
+    rows: list[dict] = []
+    for feature in features[:_FEATURE_ROW_CAP]:
+        if not isinstance(feature, dict):
+            continue
+        row: dict = {}
+        if feature.get("id") not in (None, ""):
+            row["id"] = feature.get("id")
+        props = feature.get("properties")
+        if isinstance(props, dict):
+            row.update(_truncate_properties(props, max_keys=_FEATURE_ROW_KEYS_MAX))
+        rows.append(row)
+    return rows, max(0, len(features) - _FEATURE_ROW_CAP)
+
+
 def slim_tool_result(result: Any, result_str: str, session_geojson_ref: Optional[str]) -> str:
     required = scope_disclosure_metadata(result)
     if isinstance(result, dict) and "summary" in result:
@@ -453,6 +476,24 @@ def slim_tool_result(result: Any, result_str: str, session_geojson_ref: Optional
             }
         elif result.get("type") == "heatmap_raster":
             slim["note"] = "栅格热力图已推送至前端，bbox=" + str(result.get("bbox"))
+
+        features_list = result.get("features")
+        if (
+            isinstance(features_list, list) and features_list
+            and not is_direct_fc and not isinstance(geojson, dict)
+        ):
+            # 要素页 / 要素列表（features 与分页等元数据并列，不是
+            # FeatureCollection 载体）：体积超限时几何是大头 —— 先降级成
+            # 「只留属性」的有界行，而不是把要素整段丢掉。此前这里静默丢弃
+            # features，top-N 分页只剩分页元数据，模型拿不到「前 N 是谁」
+            # （视觉闭环 QA Case 3 r12 / r14：转而给整层描边）。
+            rows, omitted = _feature_rows_projection(features_list)
+            if rows:
+                slim["feature_rows"] = rows
+                slim["feature_rows_note"] = (
+                    f"结果体积超限，几何已省略；以上为前 {len(rows)} 个要素的属性"
+                    + (f"（另有 {omitted} 个未列出）" if omitted else "")
+                )
 
         # #439：非 geojson 键（data/rows/chart/untrusted blocks…）不再全量放行，
         # 统一过总量闸；geojson 摘要路径行为不变（正常大小不触发钳制）。

@@ -141,3 +141,44 @@ def test_slim_tool_result_keeps_a_bounded_next_action_in_the_summary_branch():
     assert "next_action" not in json.loads(slim_tool_result(without_tool, "{}", None))
     plain = {"summary": "s"}
     assert "next_action" not in json.loads(slim_tool_result(plain, "{}", None))
+
+
+def test_oversized_feature_page_keeps_property_rows_instead_of_dropping_features():
+    """视觉闭环 QA Case 3 r12 / r14：按字段排序取 top-N 的要素页，区县级多边形
+    顶点多、体积超预算 —— 此前整个 features 被丢掉，只剩分页元数据，模型拿不到
+    「前 3 是谁」。超预算时先降级成只留属性的有界行（几何不复制）。"""
+    from app.services.llm_result_formatter import MSG_MAX_BYTES
+
+    def ring(i):
+        return [[104.0 + i * 0.01 + 0.0001 * k, 30.6 + 0.00005 * k] for k in range(2400)]
+
+    page = {
+        "features": [
+            {"type": "Feature", "id": 9,
+             "geometry": {"type": "Polygon", "coordinates": [ring(i)]},
+             "properties": {"dt_name": name, "school_count": count}}
+            for i, (name, count) in enumerate(
+                (("武侯区", 79), ("新都区", 77), ("金牛区", 80)))
+        ],
+        "pagination": {"returned": 3, "has_more": True},
+        "feature_count": 20,
+        "revision": 1,
+        "reason_codes": ["sorted:school_count"],
+    }
+    raw = json.dumps(page, ensure_ascii=False)
+    assert len(raw.encode("utf-8")) > MSG_MAX_BYTES
+
+    slim = json.loads(slim_tool_result(page, raw, None))
+
+    assert [(r["dt_name"], r["school_count"]) for r in slim["feature_rows"]] == [
+        ("武侯区", 79), ("新都区", 77), ("金牛区", 80)]
+    assert all("coordinates" not in json.dumps(r) for r in slim["feature_rows"])
+    assert "几何已省略" in slim["feature_rows_note"]
+    assert slim["pagination"]["returned"] == 3
+    # 总量闸不变
+    assert len(json.dumps(slim, ensure_ascii=False).encode("utf-8")) <= MSG_MAX_BYTES
+
+
+def test_small_feature_page_is_untouched():
+    page = {"features": [{"type": "Feature", "properties": {"a": 1}}], "pagination": {"returned": 1}}
+    assert slim_tool_result(page, json.dumps(page), None) == json.dumps(page)
