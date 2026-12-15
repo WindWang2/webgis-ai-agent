@@ -389,6 +389,9 @@ class ToolDispatchService:
         raw_tool_name = tc["function"]["name"]
         tool_name = normalize_tool_name(raw_tool_name)
         tool_args_raw = tc["function"]["arguments"]
+        # 受控写工具的修订基线只在真正执行工具的分支里读取（复用产物 / 早退
+        # 路径恒 None = 不回带）。
+        _revision_before: Optional[int] = None
 
         # V4 Wave 8（ADR-0104）：证据链阶段 9/10（TOOL_CALLS / ARGUMENTS）
         # —— 引擎无关的调度面发射（Pi bridge 侧同阶段经 emit-once 去重）。
@@ -1057,6 +1060,9 @@ class ToolDispatchService:
                         },
                         error_msg=PROVIDER_UNAVAILABLE_CODE,
                     )
+                # 受控写工具（声明 map_mutations）的修订基线：调用后若会话修订
+                # 前进而结果未自带权威 mapspec，由 _echo_committed_revision 回带。
+                _revision_before = await self._map_revision_before(session_id, tool_name)
                 try:
                     # #1062: 消费 ToolCost 元数据（#996 承诺的「wave 并发可按档分桶」
                     # 的最小落地）—— heavy 工具占 2 个并发槽，避免同波多个 heavy
@@ -1781,6 +1787,8 @@ class ToolDispatchService:
                 result=result,
             )
 
+        result = await self._echo_committed_revision(session_id, result, _revision_before)
+
         # Map actions are minted only after automatic MapSpec authoring has
         # attached its canonical runtime commands.
         map_actions = self._mint_map_action_ids(result)
@@ -1889,6 +1897,81 @@ class ToolDispatchService:
             data_qualification=_data_qualification,
             result_images=_extract_result_images(result),
         )
+
+    async def _map_revision_before(
+        self,
+        session_id: Optional[str],
+        tool_name: str,
+    ) -> Optional[int]:
+        """受控写工具调用前的会话修订基线；非 ``map_mutations`` 工具恒 None。"""
+        if not session_id:
+            return None
+        descriptor_fn = getattr(self._registry, "descriptor", None)
+        if not callable(descriptor_fn):
+            return None
+        try:
+            declared = tuple(getattr(descriptor_fn(tool_name), "map_mutations", ()) or ())
+        except Exception:  # noqa: BLE001 — 描述符缺席按「不声明」
+            return None
+        if not declared:
+            return None
+        return await self._current_mutation_revision(session_id)
+
+    @staticmethod
+    async def _current_mutation_revision(session_id: str) -> Optional[int]:
+        from app.services.session_data import session_data_manager
+
+        get_field = getattr(session_data_manager, "get_state_field", None)
+        try:
+            if callable(get_field):
+                raw = await get_field(session_id, "_cartographic_mutation_revision")
+            else:
+                state = await session_data_manager.get_map_state(session_id)
+                raw = (state or {}).get("_cartographic_mutation_revision")
+        except Exception:  # noqa: BLE001 — 读取异常 = 未知（不回带，既有行为）
+            logger.debug("mutation revision read skipped", exc_info=True)
+            return None
+        try:
+            # 字段尚未落过 = 修订 0（新会话的第一次受控写同样要回带）。
+            return int(raw) if raw is not None else 0
+        except (TypeError, ValueError):
+            return None
+
+    async def _echo_committed_revision(
+        self,
+        session_id: Optional[str],
+        result: Any,
+        revision_before: Optional[int],
+    ) -> Any:
+        """经领域服务提交 MapSpec 修订的受控写工具（专题表达、多尺度表达、
+        栅格表达式……）只返回回执：``reconcile_via: mapspec_event`` 没有对应的
+        推送通道，前端只从 ``result.mapspec`` 提交修订。视觉闭环 QA Case 6
+        r11：多尺度表达已在服务端提交为 revision 8，前端停在 revision 7 ——
+        聚合 / 分级圆不显示，直到后续工具恰好带回文档。
+
+        调用期间修订前进、且结果未自带权威文档时，把文档 + 修订号随结果回带；
+        结果形状与本管线制图授权缝（#735）一致。preview / 被拒 / 幂等重放
+        （修订未前进）保持纯回执。
+        """
+        if revision_before is None or not isinstance(result, dict):
+            return result
+        if result.get("success") is not True or isinstance(result.get("mapspec"), dict):
+            return result
+        revision_after = await self._current_mutation_revision(session_id or "")
+        if revision_after is None or revision_after <= revision_before:
+            return result
+        from app.lib.cartography.quality_loop import cartographic_fingerprint
+        from app.services.mapspec.store import mapspec_store_instance
+
+        mapspec = await mapspec_store_instance.get_mapspec(session_id or "")
+        if not isinstance(mapspec, dict) or not mapspec:
+            return result
+        return {
+            **result,
+            "mapspec": mapspec,
+            "mapspec_fingerprint": cartographic_fingerprint(mapspec),
+            "mutation_revision": revision_after,
+        }
 
     async def _author_display_result(
         self,
