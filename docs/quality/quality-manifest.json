@@ -120,7 +120,9 @@
    "random_seed_policy": "deterministic",
    "runtime_status": "native",
    "scientific_status": "",
-   "tests": [],
+   "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py"
+   ],
    "uncertainty_outputs": []
   },
   {
@@ -182,11 +184,13 @@
    "random_seed_policy": "deterministic",
    "runtime_status": "native",
    "scientific_status": "",
-   "tests": [],
+   "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py"
+   ],
    "uncertainty_outputs": []
   },
   {
-   "backend_variants": 0,
+   "backend_variants": 1,
    "capabilities": [
     "linked_exploration"
    ],
@@ -201,7 +205,9 @@
    "random_seed_policy": "deterministic",
    "runtime_status": "native",
    "scientific_status": "",
-   "tests": [],
+   "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py"
+   ],
    "uncertainty_outputs": []
   },
   {
@@ -373,6 +379,7 @@
    "runtime_status": "native",
    "scientific_status": "VALIDATED",
    "tests": [
+    "tests/integration/test_python_code_execution_e2e.py",
     "tests/unit/gis_harness/test_component_composition.py",
     "tests/unit/lib/test_geometry_science_vnext.py",
     "tests/unit/test_geocompute_estimate_hints.py"
@@ -1029,6 +1036,7 @@
    "runtime_status": "native",
    "scientific_status": "VALIDATED",
    "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py",
     "tests/unit/support_transform/test_tools_e2e.py"
    ],
    "uncertainty_outputs": []
@@ -1394,7 +1402,9 @@
    "random_seed_policy": "deterministic",
    "runtime_status": "native",
    "scientific_status": "VALIDATED",
-   "tests": [],
+   "tests": [
+    "tests/unit/gis/test_event_table_artifact_contract.py"
+   ],
    "uncertainty_outputs": []
   },
   {
@@ -1944,7 +1954,7 @@
    "uncertainty_outputs": []
   },
   {
-   "backend_variants": 0,
+   "backend_variants": 1,
    "capabilities": [
     "temporal_accessibility"
    ],
@@ -1980,7 +1990,7 @@
    "uncertainty_outputs": []
   },
   {
-   "backend_variants": 0,
+   "backend_variants": 1,
    "capabilities": [
     "temporal_route"
    ],
@@ -2128,7 +2138,9 @@
    "random_seed_policy": "deterministic",
    "runtime_status": "native",
    "scientific_status": "",
-   "tests": [],
+   "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py"
+   ],
    "uncertainty_outputs": []
   },
   {
@@ -5191,7 +5203,7 @@
    "uncertainty_outputs": []
   },
   {
-   "backend_variants": 0,
+   "backend_variants": 1,
    "capabilities": [
     "cost_distance_analysis"
    ],
@@ -6092,7 +6104,9 @@
   },
   {
    "id": "event_table",
-   "tests": []
+   "tests": [
+    "tests/unit/gis/test_event_table_artifact_contract.py"
+   ]
   },
   {
    "id": "feature_collection",
@@ -6157,6 +6171,7 @@
    "id": "line_feature_set",
    "tests": [
     "tests/cartography/test_template_intelligence.py",
+    "tests/unit/gis/test_event_table_artifact_contract.py",
     "tests/unit/gis/test_gis_lib_registries.py",
     "tests/unit/test_knowledge_registries_audit_fixes.py"
    ]
@@ -6352,6 +6367,7 @@
     "tests/data/test_vocabulary.py",
     "tests/unit/gis/test_data_access_capability_pack.py",
     "tests/unit/gis/test_data_contracts_v2.py",
+    "tests/unit/gis/test_event_table_artifact_contract.py",
     "tests/unit/gis/test_execution_catalog.py",
     "tests/unit/gis_harness/test_evidence_claim_graph_v1.py",
     "tests/unit/gis_harness/test_hotpath_convergence_v1.py",
@@ -6379,9 +6395,9 @@
   }
  ],
  "behavioral": {
-  "dispatch": 320,
+  "dispatch": 349,
   "mention": 339,
-  "none": 27
+  "none": 0
  },
  "capabilities": [
   {
@@ -6928,7 +6944,8 @@
     "tests/test_p2_migration_idempotency.py",
     "tests/unit/dataset_semantics/test_wp10_scenarios_v1.py",
     "tests/unit/gis/test_data_access_capability_pack.py",
-    "tests/unit/test_model_naive_utc_defaults.py"
+    "tests/unit/test_model_naive_utc_defaults.py",
+    "tests/unit/tools/test_dataset_authoring_tools_dispatch.py"
    ]
   },
   {
@@ -7272,6 +7289,7 @@
    "status": "planned",
    "supports_large_data": true,
    "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py",
     "tests/unit/gis/test_platform_capabilities.py"
    ]
   },
@@ -7950,13 +7968,15 @@
     "tests/integration/test_ms_service_journey.py",
     "tests/integration/test_pi_g46_linked_exploration_journey.py",
     "tests/unit/gis/test_data_access_capability_pack.py",
+    "tests/unit/gis/test_g02_science_oracles.py",
     "tests/unit/gis/test_registry_residuals_2123.py",
     "tests/unit/test_g46_buckets.py",
     "tests/unit/test_g46_contract.py",
     "tests/unit/test_g46_export.py",
     "tests/unit/test_g46_filter_semantics.py",
     "tests/unit/test_ms_contract.py",
-    "tests/unit/test_ms_metrics.py"
+    "tests/unit/test_ms_metrics.py",
+    "tests/unit/tools/test_dataset_authoring_tools_dispatch.py"
    ]
   },
   {
@@ -8731,6 +8751,19 @@
    ]
   },
   {
+   "category": "platform",
+   "deterministic": false,
+   "domain": "platform",
+   "id": "python_code_execution",
+   "producer_algorithms": [],
+   "status": "planned",
+   "supports_large_data": true,
+   "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/test_python_tools_contract.py"
+   ]
+  },
+  {
    "category": "raster",
    "deterministic": true,
    "domain": "raster",
@@ -8979,7 +9012,9 @@
    ],
    "status": "native",
    "supports_large_data": true,
-   "tests": []
+   "tests": [
+    "tests/unit/gis/test_event_table_artifact_contract.py"
+   ]
   },
   {
    "category": "analysis",
@@ -10094,6 +10129,7 @@
    "status": "planned",
    "supports_large_data": true,
    "tests": [
+    "tests/conftest.py",
     "tests/integration/test_pi_g31_topology_journey.py",
     "tests/topology_workbench/test_api_g31.py",
     "tests/topology_workbench/test_evaluators_g31.py",
@@ -10138,6 +10174,7 @@
    "status": "native",
    "supports_large_data": true,
    "tests": [
+    "tests/unit/gis/test_event_table_artifact_contract.py",
     "tests/unit/moving_object/test_journeys.py",
     "tests/unit/moving_object/test_tools.py"
    ]
@@ -10152,7 +10189,9 @@
    ],
    "status": "native",
    "supports_large_data": true,
-   "tests": []
+   "tests": [
+    "tests/unit/gis/test_event_table_artifact_contract.py"
+   ]
   },
   {
    "category": "statistics",
@@ -10296,7 +10335,10 @@
    ],
    "status": "native",
    "supports_large_data": true,
-   "tests": []
+   "tests": [
+    "tests/unit/test_python_exec_adversarial.py",
+    "tests/unit/test_python_exec_sandbox.py"
+   ]
   },
   {
    "category": "data_access",
@@ -10345,388 +10387,22 @@
  "counts": {
   "algorithms": 274,
   "artifact_types": 24,
-  "capabilities": 237,
-  "findings": 43,
+  "capabilities": 238,
+  "findings": 0,
   "recipes": 166,
-  "tools": 686
+  "tools": 688
  },
- "findings": [
-  {
-   "code": "ALGO_HEAVY_NO_VARIANTS",
-   "detail": "memory_cost=high but no backend_variants scale windows",
-   "domain": "data",
-   "severity": "medium",
-   "subject": "data.linked_exploration.preview",
-   "surface": "algorithms"
-  },
-  {
-   "code": "ALGO_HEAVY_NO_VARIANTS",
-   "detail": "memory_cost=high but no backend_variants scale windows",
-   "domain": "network",
-   "severity": "medium",
-   "subject": "network.temporal_accessibility",
-   "surface": "algorithms"
-  },
-  {
-   "code": "ALGO_HEAVY_NO_VARIANTS",
-   "detail": "memory_cost=high but no backend_variants scale windows",
-   "domain": "network",
-   "severity": "medium",
-   "subject": "network.temporal_route",
-   "surface": "algorithms"
-  },
-  {
-   "code": "ALGO_HEAVY_NO_VARIANTS",
-   "detail": "memory_cost=high but no backend_variants scale windows",
-   "domain": "terrain",
-   "severity": "medium",
-   "subject": "terrain.cost_distance",
-   "surface": "algorithms"
-  },
-  {
-   "code": "ARTIFACT_TYPE_UNTESTED",
-   "detail": "artifact type without any static test reference",
-   "domain": "artifacts",
-   "severity": "medium",
-   "subject": "event_table",
-   "surface": "artifact_types"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "vector_change_proposal_create",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "vector_change_proposal_diff",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "vector_change_proposal_list",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "vector_change_proposal_rebase_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: side_effect,tags",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_acceptance_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_remediation_apply",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: side_effect,tags",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_map_remediation_plan",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_model_catalog",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_session_budget_status",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_session_model_status",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: tags",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "webgis_turn_context_receipt",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "habitat_suitability_analysis",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "modelops_model_history",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "resolve_field_semantics",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "sample_random_points",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "sample_stratified_points",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "sample_systematic_grid",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "support_transform_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "ts_smooth_gapfill",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "vector_change_proposal_rebase_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_coordop_cancel",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_coordop_status",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_diagram_symbol_apply",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_diagram_symbol_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_diagram_symbol_plan",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_exploration_view_update",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_field_contract_assess",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_field_contract_result",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_model_catalog",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_print_layout_capabilities",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_print_layout_inspect",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_print_layout_pages",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_print_layout_preview",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_print_layout_propose",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_session_budget_status",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_session_model_status",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_symbol_asset_create",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_UNTESTED",
-   "detail": "registered tool without any static test reference",
-   "domain": "tools",
-   "severity": "medium",
-   "subject": "webgis_symbol_layer_preview",
-   "surface": "tools"
-  }
- ],
+ "findings": [],
  "findings_ratchet": {
-  "behavioral_dispatch": 320,
+  "behavioral_dispatch": 349,
   "expired_waivers": [],
-  "min_behavioral_dispatch": 163,
-  "pass": false,
-  "violations": [
-   {
-    "baseline": 1,
-    "code": "ALGO_HEAVY_NO_VARIANTS",
-    "current": 4
-   },
-   {
-    "baseline": 0,
-    "code": "ARTIFACT_TYPE_UNTESTED",
-    "current": 1
-   },
-   {
-    "baseline": 0,
-    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-    "current": 11
-   },
-   {
-    "baseline": 8,
-    "code": "TOOL_UNTESTED",
-    "current": 27
-   }
-  ],
+  "min_behavioral_dispatch": 347,
+  "pass": true,
+  "violations": [],
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "7b54d8c82f57e7f4180f3587620126b9c98eba523217d7c3b2f5e7fabba21970",
+ "fingerprint": "5b70f81ff347f7d1a1571b05e75115093131ccebe595589ce8813b26f4481c9e",
  "gate": {
   "fields": {
    "capabilities": {
@@ -10752,36 +10428,21 @@
    },
    "side_effect": {
     "coverage": 100,
-    "missing": [
-     "webgis_map_acceptance_inspect",
-     "webgis_map_remediation_plan"
-    ],
-    "missing_count": 2,
+    "missing": [],
+    "missing_count": 0,
     "pass": true,
     "threshold": 95
    },
    "tags": {
-    "coverage": 98,
-    "missing": [
-     "vector_change_proposal_create",
-     "vector_change_proposal_diff",
-     "vector_change_proposal_list",
-     "vector_change_proposal_rebase_preview",
-     "webgis_map_acceptance_inspect",
-     "webgis_map_remediation_apply",
-     "webgis_map_remediation_plan",
-     "webgis_model_catalog",
-     "webgis_session_budget_status",
-     "webgis_session_model_status",
-     "webgis_turn_context_receipt"
-    ],
-    "missing_count": 11,
+    "coverage": 100,
+    "missing": [],
+    "missing_count": 0,
     "pass": true,
     "threshold": 95
    }
   },
   "pass": true,
-  "total": 686
+  "total": 688
  },
  "manifest_version": 2,
  "recipes": {
@@ -12447,7 +12108,6 @@
     "tests/cartography/test_carto_ir_corpus_v1.py",
     "tests/cartography/test_grammar_entry_wiring_v1.py",
     "tests/cartography/test_grammar_production_wiring_v1.py",
-    "tests/cartography/test_label_template.py",
     "tests/cartography/test_presentation_consistency_entries.py",
     "tests/test_cartography_tools.py",
     "tests/test_tool_argument_aliases.py",
@@ -13102,6 +12762,7 @@
     "execute"
    ],
    "tests": [
+    "tests/conftest.py",
     "tests/unit/agent_swarm/test_geocompute.py",
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_geocompute_sync_reservation.py",
@@ -13189,6 +12850,40 @@
     "tests/unit/workflow_runtime/test_v6_cluster_dispatch.py"
    ],
    "tier": 1
+  },
+  {
+   "behavior": "dispatch",
+   "capabilities": [
+    "python_code_execution"
+   ],
+   "deterministic": false,
+   "execution_policy": "async",
+   "latency_class": "medium",
+   "memory_class": "medium",
+   "name": "execute_python",
+   "requires_confirmation": false,
+   "scale_class": "medium",
+   "side_effect": "artifact_creation",
+   "status": "stable",
+   "tags": [
+    "python",
+    "script",
+    "code",
+    "pandas",
+    "numpy",
+    "scipy",
+    "data_analysis",
+    "statistics",
+    "workspace"
+   ],
+   "tests": [
+    "tests/integration/test_python_code_execution_e2e.py",
+    "tests/test_prompt_tool_name_integrity_438.py",
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/test_python_exec_sandbox.py",
+    "tests/unit/test_python_tools_contract.py"
+   ],
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -13586,7 +13281,6 @@
     "tests/unit/test_gis_world_state.py",
     "tests/unit/test_issue_701_correctness.py",
     "tests/unit/test_map_product_runtime_v3_e2e.py",
-    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_pi_surface_metrics.py",
     "tests/unit/test_runtime_v2_mutation_batch.py"
    ],
@@ -14710,6 +14404,7 @@
     "边界"
    ],
    "tests": [
+    "tests/test_skills_tool_names_registered.py",
     "tests/unit/test_analysis_cartography_converter.py",
     "tests/unit/test_local_geodata_tools.py"
    ],
@@ -14873,6 +14568,7 @@
     "街道"
    ],
    "tests": [
+    "tests/test_tool_registry.py",
     "tests/unit/test_local_stats_data.py"
    ],
    "tier": 2
@@ -15410,15 +15106,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "habitat_suitability"
    ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "habitat_suitability_analysis",
@@ -15433,7 +15126,9 @@
     "生态",
     "保护区选址"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_science_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -15498,7 +15193,6 @@
     "tests/unit/test_pi_harness.py",
     "tests/unit/test_pi_input_gate.py",
     "tests/unit/test_pi_native_surface.py",
-    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_pi_surface_metrics.py",
     "tests/unit/test_pi_surface_parity.py",
     "tests/unit/test_session_plan.py",
@@ -15989,7 +15683,7 @@
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_dataset_readiness_route.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -16549,7 +16243,6 @@
     "元工具"
    ],
    "tests": [
-    "tests/test_layer_manager_phase2.py",
     "tests/test_pi_composition_adversarial.py",
     "tests/test_pi_status_fail_closed.py",
     "tests/test_tool_meta_contract.py",
@@ -16565,7 +16258,8 @@
     "tests/unit/test_pi_extension_hardening.py",
     "tests/unit/test_pi_h01_surface_disclosure.py",
     "tests/unit/test_pi_native_surface.py",
-    "tests/unit/test_pi_surface_budget.py",
+    "tests/unit/test_python_tools_contract.py",
+    "tests/unit/test_tool_catalog.py",
     "tests/unit/test_tool_surface_v2.py",
     "tests/unit/test_tooling_audit824_831.py"
    ],
@@ -16986,6 +16680,8 @@
     "专题图"
    ],
    "tests": [
+    "tests/test_tool_registry.py",
+    "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_yearbook_choropleth.py"
    ],
    "tier": 1
@@ -17402,15 +17098,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "modelops_governance"
    ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "modelops_model_history",
@@ -17422,7 +17115,9 @@
     "modelops",
     "geoai"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_science_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -18872,6 +18567,33 @@
   {
    "behavior": "dispatch",
    "capabilities": [
+    "python_code_execution"
+   ],
+   "deterministic": false,
+   "execution_policy": "async",
+   "latency_class": "fast",
+   "memory_class": "light",
+   "name": "python_workspace",
+   "requires_confirmation": false,
+   "scale_class": "small",
+   "side_effect": "state_mutation",
+   "status": "stable",
+   "tags": [
+    "python",
+    "workspace",
+    "script",
+    "file"
+   ],
+   "tests": [
+    "tests/integration/test_python_code_execution_e2e.py",
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/test_python_tools_contract.py"
+   ],
+   "tier": 2
+  },
+  {
+   "behavior": "dispatch",
+   "capabilities": [
     "point_pattern_analysis"
    ],
    "deterministic": true,
@@ -19818,15 +19540,12 @@
    "tier": 1
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "dataset_profiling_quality"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "resolve_field_semantics",
@@ -19842,7 +19561,9 @@
     "量纲",
     "消歧"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_science_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -19923,8 +19644,8 @@
     "tests/integration/test_continuation_cross_process.py",
     "tests/integration/test_continuation_real_provider.py",
     "tests/integration/test_pi_continuation_journeys.py",
+    "tests/test_context_revalidation_tools.py",
     "tests/unit/feature_edit/test_shared_edit_flow.py",
-    "tests/unit/gis_context/test_revalidation_scenarios.py",
     "tests/unit/test_pi_continuation_restore.py",
     "tests/unit/test_pi_continuation_tools.py"
    ],
@@ -20289,15 +20010,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "spatial_sampling"
    ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "sample_random_points",
@@ -20312,19 +20030,18 @@
     "核查点",
     "精度评估"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_science_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "spatial_sampling"
    ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "sample_stratified_points",
@@ -20338,19 +20055,18 @@
     "stratified",
     "样地布点"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_science_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "spatial_sampling"
    ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "sample_systematic_grid",
@@ -20364,7 +20080,9 @@
     "网格采样",
     "样方"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_science_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -21411,7 +21129,6 @@
     "tests/unit/lib/test_aggregation_semantics_vnext.py",
     "tests/unit/lib/test_geo_analysis.py",
     "tests/unit/lib/test_spatial_aggregate_693.py",
-    "tests/unit/lib/test_spatial_aggregate_multi_hit.py",
     "tests/unit/model_authoring/test_trace_promotion.py",
     "tests/unit/support_transform/test_contracts_eligibility.py",
     "tests/unit/support_transform/test_tools_e2e.py",
@@ -21423,7 +21140,6 @@
     "tests/unit/test_gis_crash_bugs.py",
     "tests/unit/test_gis_trace_v3.py",
     "tests/unit/test_pi_dynamic_surface.py",
-    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_runtime_metrics.py",
     "tests/unit/test_strict_annotation_dispatch_probes.py",
     "tests/unit/test_tool_descriptor_v3.py"
@@ -22000,15 +21716,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "areal_interpolation"
    ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "support_transform_inspect",
@@ -22023,7 +21736,9 @@
     "体检",
     "真分区"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_science_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -22334,8 +22049,7 @@
     "tests/test_context_builder_round1.py",
     "tests/test_layer_manager_phase2.py",
     "tests/unit/gis/test_platform_capabilities.py",
-    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
-    "tests/unit/test_audit4_tools_meta.py"
+    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py"
    ],
    "tier": 1
   },
@@ -23162,6 +22876,7 @@
     "enter_exit"
    ],
    "tests": [
+    "tests/unit/gis/test_event_table_artifact_contract.py",
     "tests/unit/moving_object/test_journeys.py",
     "tests/unit/moving_object/test_tools.py"
    ],
@@ -23283,15 +22998,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "temporal_smoothing"
    ],
    "deterministic": true,
    "execution_policy": "thread",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "ts_smooth_gapfill",
@@ -23307,7 +23019,9 @@
     "预处理",
     "ndvi"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_science_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -23403,9 +23117,6 @@
    ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "unknown",
    "name": "vector_change_proposal_create",
@@ -23413,7 +23124,13 @@
    "scale_class": "unknown",
    "side_effect": "state_mutation",
    "status": "stable",
-   "tags": [],
+   "tags": [
+    "要素变更提案",
+    "feature change proposal",
+    "起草",
+    "draft",
+    "矢量编辑"
+   ],
    "tests": [
     "tests/integration/test_pi_g32_feature_proposal_journey.py",
     "tests/unit/feature_proposals/test_g14_adapter_and_tools.py"
@@ -23427,9 +23144,6 @@
    ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "unknown",
    "name": "vector_change_proposal_diff",
@@ -23437,7 +23151,13 @@
    "scale_class": "unknown",
    "side_effect": "cacheable_read",
    "status": "stable",
-   "tags": [],
+   "tags": [
+    "要素变更提案",
+    "proposal diff",
+    "候选差异",
+    "冲突报告",
+    "conflict"
+   ],
    "tests": [
     "tests/unit/feature_proposals/test_g14_adapter_and_tools.py"
    ],
@@ -23450,9 +23170,6 @@
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "unknown",
    "name": "vector_change_proposal_list",
@@ -23460,23 +23177,25 @@
    "scale_class": "unknown",
    "side_effect": "cacheable_read",
    "status": "stable",
-   "tags": [],
+   "tags": [
+    "要素变更提案",
+    "feature proposals",
+    "提案列表",
+    "list",
+    "按状态查询"
+   ],
    "tests": [
     "tests/unit/feature_proposals/test_g14_adapter_and_tools.py"
    ],
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "vector_change_proposal"
    ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "untested",
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "unknown",
    "name": "vector_change_proposal_rebase_preview",
@@ -23484,8 +23203,16 @@
    "scale_class": "unknown",
    "side_effect": "cacheable_read",
    "status": "stable",
-   "tags": [],
-   "tests": [],
+   "tags": [
+    "要素变更提案",
+    "rebase",
+    "重定基底",
+    "冲突预览",
+    "preview"
+   ],
+   "tests": [
+    "tests/unit/tools/test_dataset_authoring_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -24510,8 +24237,7 @@
    ],
    "tests": [
     "tests/cartography/test_map_plan_tools_v1.py",
-    "tests/unit/gis/test_platform_capabilities.py",
-    "tests/unit/test_audit4_tools_meta.py"
+    "tests/unit/gis/test_platform_capabilities.py"
    ],
    "tier": 2
   },
@@ -24705,15 +24431,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "coordinate_operations"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_coordop_cancel",
@@ -24725,7 +24448,9 @@
     "坐标操作",
     "取消"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_dataset_authoring_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -24930,15 +24655,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "coordinate_operations"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_coordop_status",
@@ -24951,7 +24673,9 @@
     "状态",
     "收据"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_dataset_authoring_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -25649,15 +25373,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "map_design"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "webgis_diagram_symbol_apply",
@@ -25672,19 +25393,18 @@
     "提交",
     "apply"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_cartography_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "map_design"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_diagram_symbol_inspect",
@@ -25699,19 +25419,18 @@
     "资格",
     "inspect"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_cartography_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "map_design"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "webgis_diagram_symbol_plan",
@@ -25726,7 +25445,9 @@
     "图例",
     "plan"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_cartography_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -26176,15 +25897,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "linked_exploration"
    ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_exploration_view_update",
@@ -26197,7 +25915,9 @@
     "视图管理",
     "linked exploration"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_dataset_authoring_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -26225,15 +25945,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "field_contract_authoring"
    ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "webgis_field_contract_assess",
@@ -26247,7 +25964,9 @@
     "完整评估",
     "数据质量"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_dataset_authoring_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -26301,15 +26020,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "field_contract_authoring"
    ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_field_contract_result",
@@ -26323,7 +26039,9 @@
     "评估结果",
     "违规"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_dataset_authoring_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -26963,17 +26681,20 @@
    ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_map_acceptance_inspect",
    "requires_confirmation": false,
    "scale_class": "unknown",
-   "side_effect": "unclassified",
+   "side_effect": "pure",
    "status": "stable",
-   "tags": [],
+   "tags": [
+    "成图验收",
+    "acceptance",
+    "验收状态",
+    "inspect",
+    "格式支持矩阵"
+   ],
    "tests": [
     "tests/unit/tools/test_acceptance_tools.py"
    ],
@@ -27353,9 +27074,6 @@
    ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_map_remediation_apply",
@@ -27363,7 +27081,13 @@
    "scale_class": "unknown",
    "side_effect": "state_mutation",
    "status": "stable",
-   "tags": [],
+   "tags": [
+    "成图验收",
+    "执行修复",
+    "remediation apply",
+    "apply",
+    "CAS 提交"
+   ],
    "tests": [
     "tests/unit/tools/test_acceptance_tools.py"
    ],
@@ -27376,17 +27100,20 @@
    ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_map_remediation_plan",
    "requires_confirmation": false,
    "scale_class": "unknown",
-   "side_effect": "unclassified",
+   "side_effect": "state_mutation",
    "status": "stable",
-   "tags": [],
+   "tags": [
+    "成图验收",
+    "修复计划",
+    "remediation plan",
+    "修复候选",
+    "preview"
+   ],
    "tests": [
     "tests/cartography/test_remediation_journeys_chengdu.py",
     "tests/unit/tools/test_acceptance_tools.py"
@@ -28173,16 +27900,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "session_governance"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested",
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_model_catalog",
@@ -28190,8 +27913,16 @@
    "scale_class": "unknown",
    "side_effect": "pure",
    "status": "stable",
-   "tags": [],
-   "tests": [],
+   "tags": [
+    "会话模型",
+    "model catalog",
+    "模型目录",
+    "可选模型",
+    "不可用原因"
+   ],
+   "tests": [
+    "tests/unit/tools/test_session_runtime_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -28351,15 +28082,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "map_print_layout"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_print_layout_capabilities",
@@ -28372,7 +28100,9 @@
     "能力",
     "字体"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_cartography_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -28400,15 +28130,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "map_print_layout"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "webgis_print_layout_inspect",
@@ -28420,19 +28147,18 @@
     "纸面版式",
     "检查"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_cartography_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "map_print_layout"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_print_layout_pages",
@@ -28444,19 +28170,18 @@
     "图册",
     "页清单"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_cartography_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "map_print_layout"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "medium",
    "memory_class": "medium",
    "name": "webgis_print_layout_preview",
@@ -28468,19 +28193,18 @@
     "纸面版式",
     "预览"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_cartography_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "map_print_layout"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "webgis_print_layout_propose",
@@ -28492,7 +28216,9 @@
     "纸面版式",
     "预览变更"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_cartography_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -28629,6 +28355,7 @@
     "delete"
    ],
    "tests": [
+    "tests/unit/test_pi_abi_adversarial.py",
     "tests/unit/test_spatial_query_view_tools.py"
    ],
    "tier": 2
@@ -29471,16 +29198,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "session_governance"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested",
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_session_budget_status",
@@ -29488,21 +29211,25 @@
    "scale_class": "unknown",
    "side_effect": "pure",
    "status": "stable",
-   "tags": [],
-   "tests": [],
+   "tags": [
+    "会话预算",
+    "session budget",
+    "token 用量",
+    "预算剩余",
+    "usage"
+   ],
+   "tests": [
+    "tests/unit/tools/test_session_runtime_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "session_governance"
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "untested",
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_session_model_status",
@@ -29510,8 +29237,16 @@
    "scale_class": "unknown",
    "side_effect": "pure",
    "status": "stable",
-   "tags": [],
-   "tests": [],
+   "tags": [
+    "会话模型",
+    "session model status",
+    "模型选择",
+    "生效模型",
+    "回执"
+   ],
+   "tests": [
+    "tests/unit/tools/test_session_runtime_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -29577,15 +29312,12 @@
    "tier": 1
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "map_symbol_library"
    ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_symbol_asset_create",
@@ -29598,7 +29330,9 @@
     "SVG 导入",
     "symbol assets"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_cartography_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -29674,15 +29408,12 @@
    "tier": 2
   },
   {
-   "behavior": "none",
+   "behavior": "dispatch",
    "capabilities": [
     "map_symbol_library"
    ],
    "deterministic": null,
    "execution_policy": "async",
-   "flags": [
-    "untested"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_symbol_layer_preview",
@@ -29695,7 +29426,9 @@
     "预览",
     "symbol assets"
    ],
-   "tests": [],
+   "tests": [
+    "tests/unit/tools/test_cartography_tools_dispatch.py"
+   ],
    "tier": 2
   },
   {
@@ -29968,9 +29701,6 @@
    ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "unknown",
    "memory_class": "unknown",
    "name": "webgis_turn_context_receipt",
@@ -29978,10 +29708,17 @@
    "scale_class": "unknown",
    "side_effect": "pure",
    "status": "stable",
-   "tags": [],
+   "tags": [
+    "上下文回执",
+    "turn context receipt",
+    "资料清单",
+    "装配",
+    "本轮资料"
+   ],
    "tests": [
     "tests/integration/test_pi_g43_turn_context_journey.py",
-    "tests/test_g43_turn_context_tool.py"
+    "tests/test_g43_turn_context_tool.py",
+    "tests/unit/tools/test_session_runtime_tools_dispatch.py"
    ],
    "tier": 2
   },
@@ -30012,7 +29749,7 @@
     "tests/unit/test_pi_composition_tracker.py",
     "tests/unit/test_pi_extension_hardening.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -30186,7 +29923,7 @@
     "tests/integration/test_pi_g36_visual_context_journey.py",
     "tests/unit/test_pi_issue2212.py"
    ],
-   "tier": 1
+   "tier": 2
   },
   {
    "behavior": "dispatch",

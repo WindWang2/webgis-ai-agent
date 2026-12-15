@@ -72,13 +72,26 @@ def test_schema_count_and_token_bound_for_typical_query():
 def test_dataset_domain_activatable_for_data_queries():
     """#678 复核补丁：dataset 域（data_fabric/upload 9 工具）从 tier-1 降级后，
     DOMAIN_KEYWORDS 必须含 dataset 激活词——否则降级即永久不可见（可达性回归）。
-    数据相关查询应注入 connect_data_source/query_dataset 等。"""
+
+    2026-12-12 随动：dataset 域此后扩容至 120+ 工具（data_join/data_fusion/
+    coordop/query_view/field_contract…），#981 tier-2 字节预算按「webgis_ 前门
+    优先」填充 —— 早期 6 个核心接入工具不再保证进首轮投影（显式点名仍可达：
+    query_terms 命中排最前）。可达性契约按注册表元数据钉整域交集：数据查询
+    必须注入至少一个 dataset 域工具；原 6 核心工具必须仍在注册表（产品面
+    未删除）。
+    """
     r = _prod_registry()
     catalog = ToolCatalog(r, sticky_ttl=0)
+    metas = r.all_metadata()
+    core = {
+        "connect_data_source", "query_dataset", "list_uploaded_data",
+        "describe_dataset", "materialize_dataset", "get_upload_info",
+    }
+    missing = core - set(metas)
+    assert not missing, f"dataset 核心接入工具从注册表消失: {sorted(missing)}"
+    dataset_tools = {k for k, v in metas.items() if "dataset" in v.get("domains", [])}
+    assert dataset_tools, "dataset 域无工具（域词表/标注断裂）"
     for q in ("连接上传的数据集做分析", "查询数据源里的表"):
         names = {s["function"]["name"] for s in catalog.select_schemas(q, session_id="t-ds")}
-        hit = names & {
-            "connect_data_source", "query_dataset", "list_uploaded_data",
-            "describe_dataset", "materialize_dataset", "get_upload_info",
-        }
+        hit = names & dataset_tools
         assert hit, f"数据查询 {q!r} 未激活任何 dataset 工具，当前注入 {len(names)} 个 schema"

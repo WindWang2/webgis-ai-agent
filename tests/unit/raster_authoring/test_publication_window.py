@@ -162,6 +162,20 @@ class TestExoticCrs:
             )
         assert ei.value.code in ("INVALID_CRS", "RENDER_FAILED"), ei.value.code
 
+    def test_crs_less_source_typed_reject_not_3857_assumed(self, owner_root):
+        """#2433：无 CRS 栅格不再假定 EPSG:3857 —— typed NO_CRS 拒绝
+        （与瓦片服务 MISSING_CRS 同语义），而不是把 4326 度坐标当 3857 米、
+        与视图不相交时导出透明图假成功。"""
+        path = _regional_tif(owner_root, name="nocrs.tif", crs=None)
+        with pytest.raises(RasterExpressionError) as ei:
+            render_publication_window(
+                str(path), _stat_key(path), _spec_payload(),
+                [10.0, 15.0, 20.0, 25.0], 8, 8,
+            )
+        assert ei.value.code == "NO_CRS", ei.value.code
+        # 带说明的拒绝：旧假定路径（no_crs_assumed_3857）必须被点名。
+        assert "3857" in ei.value.message
+
 
 class TestRotatedAffine:
     def test_rotated_hot_pixel_lands_at_projected_position(self, owner_root):

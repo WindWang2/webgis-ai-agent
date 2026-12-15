@@ -50,6 +50,16 @@ def _mapspec(aoi_shift: float = 0.0):
     }
 
 
+def _analysis_aoi(aoi_shift: float = 0.0):
+    """显式分析范围（``state.analysis_aoi``，``{"bounds": [w, s, e, n]}``）。
+
+    24655bf3a 起 AOI 漂移的**唯一**信号通道：视口 pan（MapSpec ``view``）
+    不再失效分析范围（``observe_session`` 的 ``aoi_is_viewport`` 派生 bbox
+    不参与漂移判定）。本文件的漂移场景一律经此通道驱动。
+    """
+    return {"bounds": [104.06 + aoi_shift, 30.40, 104.56 + aoi_shift, 30.80]}
+
+
 def _run(coro):
     return asyncio.run(coro)
 
@@ -107,7 +117,9 @@ def test_closed_loop_through_hotpath(wc_store, monkeypatch, session_mapspec_stor
     wc = _wc_with_finding()
     wc_store.save(wc)
 
-    state = {"_mission_binding": {"mission_id": wc.mission_id, "org_id": "org-1"}}
+    # Turn 1 的分析范围（建立 basis.aoi）。
+    state = {"_mission_binding": {"mission_id": wc.mission_id, "org_id": "org-1"},
+             "analysis_aoi": _analysis_aoi()}
 
     # Turn 1 — same world: no changes, finding renders.
     text1, rc1 = _run(hp.assemble_gis_context_card(
@@ -118,9 +130,11 @@ def test_closed_loop_through_hotpath(wc_store, monkeypatch, session_mapspec_stor
 
     # Turn 2 — AOI drifts: finding + assumption staled (attributed), card
     # filters the stale finding and surfaces the failure reason.
+    # 漂移经显式分析范围通道（视口 pan 按契约不是漂移）。
+    drifted = {**state, "analysis_aoi": _analysis_aoi(0.35)}
     text2, rc2 = _run(hp.assemble_gis_context_card(
         "sess-1", org_id="org-1", project_id="prj-1",
-        state=state, mapspec=_mapspec(aoi_shift=0.35)))
+        state=drifted, mapspec=_mapspec(aoi_shift=0.35)))
     assert rc2.stale_fields >= 1
     assert "AOI_CHANGED" in rc2.stale_reason_kinds
     assert "已核实" not in _plain(text2)
@@ -159,7 +173,7 @@ def test_closed_loop_through_hotpath(wc_store, monkeypatch, session_mapspec_stor
     assert reaffirmed["restored"] == 1
     text3, rc3 = _run(hp.assemble_gis_context_card(
         "sess-1", org_id="org-1", project_id="prj-1",
-        state=state, mapspec=_mapspec(aoi_shift=0.35)))
+        state=drifted, mapspec=_mapspec(aoi_shift=0.35)))
     persisted3 = wc_store.load(wc.mission_id, org_id="org-1")
     assert "basis.aoi" not in persisted3.stale
     assert rc3.rtv_restored >= 1
@@ -238,7 +252,9 @@ def test_revalidation_flag_off_restores_prior_behavior(wc_store, monkeypatch):
     wc = _wc_with_finding()
     wc.basis.time_period = "2024"
     wc_store.save(wc)
-    state = {"_mission_binding": {"mission_id": wc.mission_id, "org_id": "org-1"}}
+    state = {"_mission_binding": {"mission_id": wc.mission_id, "org_id": "org-1"},
+             "analysis_aoi": _analysis_aoi()}
+    drifted = {**state, "analysis_aoi": _analysis_aoi(0.35)}
 
     # Turn 1 — establish basis; Turn 2 — AOI drift stales the finding.
     _run(hp.assemble_gis_context_card(
@@ -246,7 +262,7 @@ def test_revalidation_flag_off_restores_prior_behavior(wc_store, monkeypatch):
         state=state, mapspec=_mapspec()))
     text, rc = _run(hp.assemble_gis_context_card(
         "sess-4", org_id="org-1", project_id="prj-1",
-        state=state, mapspec=_mapspec(aoi_shift=0.35)))
+        state=drifted, mapspec=_mapspec(aoi_shift=0.35)))
     assert "AOI_CHANGED" in rc.stale_reason_kinds
     stored = wc_store.load(wc.mission_id, org_id="org-1")
     assert stored.findings[0].status == "stale"
@@ -261,7 +277,7 @@ def test_revalidation_flag_off_restores_prior_behavior(wc_store, monkeypatch):
     # reconcile fingerprints.
     _run(hp.assemble_gis_context_card(
         "sess-4", org_id="org-1", project_id="prj-1",
-        state=state, mapspec=_mapspec(aoi_shift=0.35)))
+        state=drifted, mapspec=_mapspec(aoi_shift=0.35)))
     still = wc_store.load(wc.mission_id, org_id="org-1")
     assert still.findings[0].status == "stale"
     assert still.revision == revision_after_drift
@@ -302,6 +318,8 @@ def test_cross_session_continuation(wc_store, monkeypatch):
     assert ok is True and reason == ""
     durable = _run(session_data_manager.get_map_state("sess-b"))
     assert durable[hp.MISSION_BINDING_KEY]["mission_id"] == wc.mission_id
+    # 会话 B 的显式分析范围（建立共享 context 的 basis.aoi；见 _analysis_aoi）。
+    durable = {**durable, "analysis_aoi": _analysis_aoi()}
 
     # Session B's first turn renders the shared context (stale facts
     # filtered) — same world, nothing stale yet.
@@ -311,11 +329,12 @@ def test_cross_session_continuation(wc_store, monkeypatch):
     assert text
     assert rc.stale_fields == 0
 
-    # AOI drift (from session B's own viewport) → the shared finding is
-    # stale for BOTH sessions; B's card filters it.
+    # AOI drift (from session B's own analysis extent) → the shared finding
+    # is stale for BOTH sessions; B's card filters it.
     text2, rc2 = _run(hp.assemble_gis_context_card(
         "sess-b", org_id="org-1", project_id="prj-1",
-        state=durable, mapspec=_mapspec(aoi_shift=0.35)))
+        state={**durable, "analysis_aoi": _analysis_aoi(0.35)},
+        mapspec=_mapspec(aoi_shift=0.35)))
     assert rc2.stale_fields >= 1
     assert "已核实" not in _plain(text2)
 
@@ -341,10 +360,14 @@ def test_terminal_mission_refused_and_purged(wc_store, mission_runtime, monkeypa
     assert wc_store.load(rec.mission_id, org_id="org-1") is None  # purged
 
 def test_tool_shaped_entries_resolve_scope_server_side(wc_store, monkeypatch):
-    """Production tool shape passes ONLY session_id (review P1-1/P1-2
-    regression): org resolves from the server-side session turn-context
-    tenant, project from the mission's own record — never from the model;
-    sessions with no resolvable org are refused outright."""
+    """Tool-shaped entries (review P1-1/P1-2 regression): org resolves from
+    the server-side session turn-context tenant — never from the model;
+    sessions with no resolvable org are refused outright.
+
+    Project is a **required scope-gate input** since 0122fd956 (#2062): an
+    omitted project must not pass a cross-project mission gate (no mission
+    self-substitution); the caller's server-side project is what the tool
+    layer threads through (ToolExecutionContext / RuntimeContext)."""
     from app.services.gis_harness.hotpath_convergence.session_ctx import (
         get_turn_context,
     )
@@ -353,7 +376,8 @@ def test_tool_shaped_entries_resolve_scope_server_side(wc_store, monkeypatch):
     wc = _wc_with_finding()
     wc.basis.time_period = "2024"
     wc_store.save(wc)
-    state = {"_mission_binding": {"mission_id": wc.mission_id, "org_id": "org-1"}}
+    state = {"_mission_binding": {"mission_id": wc.mission_id, "org_id": "org-1"},
+             "analysis_aoi": _analysis_aoi()}
 
     # Establish basis, then drift so the finding is stale.
     _run(hp.assemble_gis_context_card(
@@ -361,24 +385,41 @@ def test_tool_shaped_entries_resolve_scope_server_side(wc_store, monkeypatch):
         state=state, mapspec=_mapspec()))
     _run(hp.assemble_gis_context_card(
         "sess-tool", org_id="org-1", project_id="prj-1",
-        state=state, mapspec=_mapspec(aoi_shift=0.35)))
+        state={**state, "analysis_aoi": _analysis_aoi(0.35)},
+        mapspec=_mapspec(aoi_shift=0.35)))
 
     # A brand-new session with NO server-side tenant: refused, no leak.
     ok, reason = _run(hp.bind_session_mission("sess-anon", wc.mission_id))
     assert ok is False and reason == "no_org_context"
 
-    # Tool-shaped bind (session_id only): tenant scan + mission record.
+    # Tool-shaped bind: org via tenant scan; an omitted project cannot pass
+    # the project-scoped mission gate (0122fd956 — fail-closed), and neither
+    # can a foreign project.
     get_turn_context("sess-tool2", tenant_id="org-1")
     ok, reason = _run(hp.bind_session_mission("sess-tool2", wc.mission_id))
+    assert ok is False and reason == "scope_mismatch"
+    ok, reason = _run(hp.bind_session_mission(
+        "sess-tool2", wc.mission_id, project_id="prj-other"))
+    assert ok is False and reason == "scope_mismatch"
+
+    # Caller's server-side project (what the tool layer threads through):
+    # tenant scan + mission record resolve and the bind succeeds.
+    ok, reason = _run(hp.bind_session_mission(
+        "sess-tool2", wc.mission_id, project_id="prj-1"))
     assert ok is True and reason == ""
 
-    # Tool-shaped revalidate (session_id only): restores through the same
-    # server-side resolution.
+    # Revalidate through the same server-side resolution: without a project
+    # the scope gate refuses (no state change); with it the stale finding
+    # restores.
     reset_turn_context()
     store = get_or_create_claim_store("sess-tool2", tenant_id="org-1")
     _supported_claim(store)
     _run(hp._persist_binding("sess-tool2", wc.mission_id, "org-1"))
-    summary = _run(hp.request_revalidation("sess-tool2", claim_ids=["claim-1"]))
+    refused = _run(hp.request_revalidation("sess-tool2", claim_ids=["claim-1"]))
+    assert refused["ok"] is False and refused["reason"] == "scope_mismatch"
+    assert refused["restored"] == 0
+    summary = _run(hp.request_revalidation(
+        "sess-tool2", claim_ids=["claim-1"], project_id="prj-1"))
     assert summary["ok"] is True
     assert summary["restored"] == 1
 

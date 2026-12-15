@@ -207,6 +207,16 @@ NumListArg = Annotated[
     WithJsonSchema({"type": "array", "items": {"type": "number"}}),
 ]
 
+#: 含缺口的一维数值序列（``ts_smooth_gapfill.values``：元素级 null = 缺口）。
+#: JSON 无法表达 NaN/±Inf，而算法库以 NaN/None/±Inf 识别缺口 —— 收紧成
+#: ``List[float]`` 会让「缺口填补」在 dispatch 面不可达（null 被参数模型
+#: 拒绝）。元素 ``type`` 用数组单节点 ``["number","null"]``（ADR-0325：
+#: 不经 anyOf；typed 节点，strict 卫生谓词不判 bare）。
+NullableNumListArg = Annotated[
+    List[Optional[float]],
+    WithJsonSchema({"type": "array", "items": {"type": ["number", "null"]}}),
+]
+
 #: 任意深度数值数组声明（``np.asarray(x, dtype=float)`` 合同；T×H×W 立方
 #: 等）。**运行时仍是 Any**（schema 只声明 array 形状）—— 深度/元素类型由
 #: engine 的 ``_as_array`` 以 typed 错误通道裁决，pydantic 不重复收紧。

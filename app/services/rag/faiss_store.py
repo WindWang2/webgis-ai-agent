@@ -346,10 +346,16 @@ class FaissVectorStore:
                 logger.warning(
                     f"[RAG] recovery: failed to truncate metadata to match index: {e}"
                 )
-            logger.warning(
-                f"[RAG] recovery: index ntotal={ntotal} < metadata chunks={len(chunks)}; "
-                f"truncated {dropped} orphaned metadata entries"
-            )
+            else:
+                # #2434：修复已落盘 —— load_metadata 只看 st_mtime_ns，
+                # 同一时间刻度内的替换（inode 已变、mtime 未变）会继续命中
+                # 修复前的缓存，同 tick 的 add_vectors 会以 ntotal != chunks
+                # 误拒。成功语义的日志也只在写盘成功后打。
+                self._metadata_cache = None
+                logger.warning(
+                    f"[RAG] recovery: index ntotal={ntotal} < metadata chunks={len(chunks)}; "
+                    f"truncated {dropped} orphaned metadata entries"
+                )
         else:
             # Index ahead of metadata: vectors exist whose metadata entry
             # is missing — a crash in add_vectors between its index.faiss
@@ -379,10 +385,14 @@ class FaissVectorStore:
                     logger.warning(
                         f"[RAG] recovery: failed to pad metadata to match index: {e}"
                     )
-            logger.warning(
-                f"[RAG] recovery: index ntotal={ntotal} > metadata chunks={len(chunks)}; "
-                f"padded {orphan_count} orphan slot(s) with unavailable placeholders"
-            )
+                else:
+                    # #2434：同 truncate 分支 —— 写盘成功才失效缓存、才打
+                    # 成功语义日志（失败时不让运维误以为已修好）。
+                    self._metadata_cache = None
+                    logger.warning(
+                        f"[RAG] recovery: index ntotal={ntotal} > metadata chunks={len(chunks)}; "
+                        f"padded {orphan_count} orphan slot(s) with unavailable placeholders"
+                    )
 
     def save_index(self) -> None:
         """Persist FAISS index to disk. Public; preserved for tests; the

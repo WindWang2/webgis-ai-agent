@@ -51,6 +51,10 @@ _TAXONOMY_TABLE: Dict[str, tuple] = {
     # presentation_ephemeral（持久但不跨轮）。
     "PatchLayerPresentationIntent": ("requirement_significant", "layer_visibility"),
     "PatchLayerStyleIntent": ("requirement_significant", "layer_style"),
+    # G16（v2.1）：要素级标注 authoring —— 模块 docstring 类 1 明文的「标注
+    # 策略」面，跨轮应保持；与逐层 paint 同层（MapSpec 权威、requirement
+    # 不镜像）。
+    "PatchLayerLabelAuthoringIntent": ("requirement_significant", "layer_style"),
     "PatchComponentIntent": ("requirement_significant", "components"),
     "RemoveComponentIntent": ("requirement_significant", "components"),
     "DuplicateComponentIntent": ("requirement_significant", "components"),
@@ -84,6 +88,11 @@ _TAXONOMY_TABLE: Dict[str, tuple] = {
     # representation binding 正交（与 SetTemporalViewIntent 同判；激活
     # 画幅/同步组是组织态，不是用户表达偏好）。
     "SetFrameProductIntent": ("data_science", "none"),
+    # G21 / GOAL-20261127-02：session-owned OD 流 / 轨迹预览产品整笔上图 ——
+    # 分析产品上图的取数/产品面，与 SetFrameProductIntent 同判（产品语义
+    # 契约与 representation binding 正交，不进 C4 投影）。
+    "ApplyFlowProductIntent": ("data_science", "none"),
+    "ApplyTrajectoryProductIntent": ("data_science", "none"),
     "SetBasemapIntent": ("data_science", "none"),
     # ── unbound（组织面；undo 经 undo_rebaseline 特判见下） ─────────────
     "InitProjectIntent": ("unbound", "none"),

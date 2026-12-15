@@ -384,6 +384,11 @@
     "strict_clean": true,
     "strict_upload": true
   },
+  "execute_python": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
   "execute_supply_plan": {
     "bucket": "clean",
     "strict_clean": true,
@@ -1014,6 +1019,11 @@
     "strict_clean": true,
     "strict_upload": true
   },
+  "map_local_yearbook_choropleth": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
   "matched_filter": {
     "bucket": "typed_non_strict",
     "strict_clean": false,
@@ -1334,6 +1344,11 @@
     "strict_clean": true,
     "strict_upload": true
   },
+  "python_workspace": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
   "quadrat_analysis": {
     "bucket": "clean",
     "strict_clean": true,
@@ -1355,9 +1370,9 @@
     "strict_upload": true
   },
   "query_local_osm": {
-    "bucket": "clean",
-    "strict_clean": true,
-    "strict_upload": true
+    "bucket": "typed_non_strict",
+    "strict_clean": false,
+    "strict_upload": false
   },
   "query_local_poi": {
     "bucket": "typed_non_strict",
@@ -2050,9 +2065,9 @@
     "strict_upload": true
   },
   "update_layer_appearance": {
-    "bucket": "clean",
-    "strict_clean": true,
-    "strict_upload": true
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
   },
   "validate_execution_plan": {
     "bucket": "clean",

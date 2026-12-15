@@ -28,7 +28,10 @@ def _crash_after_staging(root: str, plan_id: str) -> None:
     from app.services.data_lifecycle import gc_revalidation
     root_path = Path(root)
     _configure_roots(root_path)
-    gc_revalidation.candidate_still_cold = lambda *args: (True, 'cold')
+    # candidate_still_cold 自 d3695d42a 起带 org_id= 关键字（租户授权收口）：
+    # stub 不收 kwargs 会 TypeError，被 _execute_plan_locked 的逐对象
+    # except 吞成 errors —— 计划「正常」跑完、子进程 exit 0 ≠ 71。
+    gc_revalidation.candidate_still_cold = lambda *args, **kwargs: (True, 'cold')
     original = gp._stage_file
     def stage_and_die(*args, **kwargs):
         original(*args, **kwargs)
@@ -48,7 +51,8 @@ def factory(tmp_path, monkeypatch):
         path = tmp_path / folder
         path.mkdir()
         monkeypatch.setattr(adapters, name, lambda path=path: path)
-    monkeypatch.setattr('app.services.data_lifecycle.gc_revalidation.candidate_still_cold', lambda *args: (True, 'cold'))
+    # 同 _crash_after_staging：stub 须收 org_id= 关键字（同文件两处同根因）。
+    monkeypatch.setattr('app.services.data_lifecycle.gc_revalidation.candidate_still_cold', lambda *args, **kwargs: (True, 'cold'))
     engine = create_engine(f'sqlite:///{tmp_path / "gc.db"}', connect_args={'check_same_thread': False})
     Base.metadata.create_all(engine)
     maker = sessionmaker(bind=engine, expire_on_commit=False)

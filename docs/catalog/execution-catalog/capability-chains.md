@@ -479,7 +479,7 @@
 
 ## local_data_query（本地数据目录与查询）
 - status: planned；version: 1.0
-- algorithm `platform.local_data_query`（priority=50）→ tools: get_local_osm_catalog, get_local_stats_catalog, query_local_osm, query_local_yearbook, query_osm_buildings, query_osm_roads
+- algorithm `platform.local_data_query`（priority=50）→ tools: get_local_osm_catalog, get_local_stats_catalog, query_local_osm, query_local_yearbook, query_osm_buildings, query_osm_roads, map_local_yearbook_choropleth
 
 ## local_gearys_c（局部 Geary's C）
 - status: native；version: 1.0
@@ -716,6 +716,10 @@
 - input: line_feature_set, poi_feature_set, point_feature_set, polygon_feature_set
 - output: proximity_zone
 - algorithm `spatial.buffer.proximity`（priority=10；scientific=VALIDATED）→ tools: buffer_analysis
+
+## python_code_execution（会话隔离 Python 代码执行与工作区）
+- status: planned；version: 1.0
+- （无 native 算法实现）
 
 ## radiometric_normalization（辐射归一化）
 - status: native；version: 1.0

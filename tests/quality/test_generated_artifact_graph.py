@@ -68,6 +68,29 @@ def test_every_generator_script_exists():
         assert entry.inputs, f"{entry.artifact} 必须声明至少一个语义输入"
 
 
+def test_certification_tables_declare_their_real_inputs():
+    """认证表的账本输入面必须覆盖内省代码的真实读取面（12-13 P2 D27）。
+
+    漏声明 = 账本报 fresh、刷新链按账本跳过再生成、表只在全量分片才红：
+    算法描述符补 backend_variants 时正是这样漏过去的。
+    """
+    from app.lib.quality.certification import HEAVY_SCAN_ROOTS
+
+    entries = [e for e in DECLARED if e.generator == "scripts/gen_resource_certification.py"]
+    assert {e.artifact.rsplit("/", 1)[1] for e in entries} == {
+        "CANCELLATION_COVERAGE.md", "RESOURCE_SAFETY.md"}
+    for entry in entries:
+        declared = set(entry.inputs)
+        assert set(HEAVY_SCAN_ROOTS) <= declared, (entry.artifact, "取消扫描根")
+        for source in (
+            "app/lib/quality/certification.py",   # 内省与渲染代码自身
+            "app/lib/json_size.py",                # args 预算门上限
+            "app/lib/gis/algorithm_registry.py",   # min / max / variants 三行
+            "app/lib/gis/algorithms",              # 描述符域包（事实源）
+        ):
+            assert source in declared, (entry.artifact, source)
+
+
 def test_generator_scripts_not_gitignored():
     """回归闸（quality-v1 教训：check_tool_descriptor_coverage.py 漏入库
     曾使 master 全量收集红）：依赖图里的生成脚本与 runner 不得被

@@ -14,10 +14,10 @@
 
 ## 总览
 
-- capability 词表：237 条（图内 237 节点）
-- 图节点 1391 / 边 3646 / graph fingerprint `f3533cf8ae885c92`
-- provider 面：algorithm 274，component 24，model 0，provider(adapters) 18，template 8，tool 640，workflow(recipes) 166
-- 域分布：`cartography` 6，`data_access` 4，`general` 106，`geometry` 3，`modelops` 1，`network` 17，`platform` 34，`raster` 61，`statistics` 2，`temporal` 3
+- capability 词表：238 条（图内 238 节点）
+- 图节点 1440 / 边 3700 / graph fingerprint `7c87b3a610ca75d8`
+- provider 面：algorithm 274，component 24，model 0，provider(adapters) 18，template 8，tool 688，workflow(recipes) 166
+- 域分布：`cartography` 6，`data_access` 4，`general` 106，`geometry` 3，`modelops` 1，`network` 17，`platform` 35，`raster` 61，`statistics` 2，`temporal` 3
 
 ## Capability 词表
 
@@ -154,6 +154,7 @@
 | `project_exchange` | platform | platform | planned | — | no | — | — |
 | `project_source_version_inventory` | general | platform | planned | — | yes | — | — |
 | `proximity_buffer` | general | analysis | native | — | yes | — | — |
+| `python_code_execution` | platform | platform | planned | — | no | — | — |
 | `radiometric_normalization` | raster | raster | native | — | yes | — | — |
 | `raster_change_detection` | raster | raster | native | — | yes | — | — |
 | `raster_cog_conversion` | raster | raster | native | — | yes | — | — |
@@ -265,9 +266,9 @@
 
 | orphan_capability | cycle_detected | unreachable_tool | artifact_no_consumer | exposes_deprecated_tool |
 | --- | --- | --- | --- | --- |
-| 73 | 1 | 313 | 10 | 0 |
+| 69 | 1 | 352 | 11 | 0 |
 
-### orphan_capability（73）
+### orphan_capability（69）
 
 - capability accessibility has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability areal_interpolation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -287,7 +288,6 @@
 - capability geometry_centroid has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability geometry_dissolve has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability geostatistical_simulation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability gis_scenario_harness has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability gravity_accessibility has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability gwr has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability habitat_suitability has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -301,8 +301,6 @@
 - capability local_gearys_c has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability local_join_count has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mantel_test has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability map_selection_introspection has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability map_symbol_library has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mnf_transform has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability model_temporal_classification has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability nearest_neighbor_functions has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -330,7 +328,6 @@
 - capability tasseled_cap_transformation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability temporal_composite has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability temporal_feature_extraction has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability temporal_media_delivery has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability temporal_smoothing has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability terrain_geomorphometry has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability terrain_hydrology_advanced has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -345,7 +342,7 @@
 ### cycle_detected（1）
 
 - capability:density_surface -> capability:grid_binning -> capability:density_surface (via capability)
-### unreachable_tool（313）
+### unreachable_tool（352）
 
 - tool add_tile_service_layer is not exposed by any algorithm and has no capability/deprecation link
 - tool analyze_vegetation_index is not exposed by any algorithm and has no capability/deprecation link
@@ -362,6 +359,7 @@
 - tool density_edge_diagnostic is not exposed by any algorithm and has no capability/deprecation link
 - tool detect_vegetation_change is not exposed by any algorithm and has no capability/deprecation link
 - tool discover_task_data is not exposed by any algorithm and has no capability/deprecation link
+- tool execute_python is not exposed by any algorithm and has no capability/deprecation link
 - tool execute_supply_plan is not exposed by any algorithm and has no capability/deprecation link
 - tool export_atlas is not exposed by any algorithm and has no capability/deprecation link
 - tool fetch_sentinel is not exposed by any algorithm and has no capability/deprecation link
@@ -413,6 +411,7 @@
 - tool inventory_layers is not exposed by any algorithm and has no capability/deprecation link
 - tool list_generated_files is not exposed by any algorithm and has no capability/deprecation link
 - tool list_uploaded_data is not exposed by any algorithm and has no capability/deprecation link
+- tool map_local_yearbook_choropleth is not exposed by any algorithm and has no capability/deprecation link
 - tool materialize_dataset is not exposed by any algorithm and has no capability/deprecation link
 - tool materialize_remote_raster_asset is not exposed by any algorithm and has no capability/deprecation link
 - tool modelops_cancel_inference is not exposed by any algorithm and has no capability/deprecation link
@@ -440,6 +439,7 @@
 - tool publication_inspect is not exposed by any algorithm and has no capability/deprecation link
 - tool publication_prepare is not exposed by any algorithm and has no capability/deprecation link
 - tool publication_validate is not exposed by any algorithm and has no capability/deprecation link
+- tool python_workspace is not exposed by any algorithm and has no capability/deprecation link
 - tool query_federated_data is not exposed by any algorithm and has no capability/deprecation link
 - tool query_osm_boundary is not exposed by any algorithm and has no capability/deprecation link
 - tool read_coverage_subset is not exposed by any algorithm and has no capability/deprecation link
@@ -660,26 +660,63 @@
 - tool webgis_rollback is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_rollback_project_data_refresh is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_save_composition_template is not exposed by any algorithm and has no capability/deprecation link
-### artifact_no_consumer（10）
+- tool webgis_scenario_abandon is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_adopt is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_compare is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_execute is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_lock is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_propose is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_scenario_revert is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_selection_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_selection_scope is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_series_production_submit is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_session_budget_status is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_session_model_status is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_state_get is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_symbol_asset_create is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_symbol_asset_list is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_symbol_layer_apply is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_symbol_layer_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_symbol_layer_preview is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_symbol_layer_unbind is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_temporal_media_cancel is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_temporal_media_capabilities is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_temporal_media_plan is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_temporal_media_result is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_temporal_media_status is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_temporal_media_submit is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_thematic_style_apply is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_thematic_style_inspect is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_thematic_style_preview is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_turn_context_receipt is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_user_decision is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_view_anchor is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_view_restore is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_view_scope is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_visual_evidence_read is not exposed by any algorithm and has no capability/deprecation link
+- tool webgis_world_state is not exposed by any algorithm and has no capability/deprecation link
+### artifact_no_consumer（11）
 
 - artifact type artifact is produced but never accepted/bound/consumed by any node
 - artifact type change_set is produced but never accepted/bound/consumed by any node
-- artifact type data is produced but never accepted/bound/consumed by any node
 - artifact type event_table is produced but never accepted/bound/consumed by any node
 - artifact type hotspot_result is produced but never accepted/bound/consumed by any node
+- artifact type job is produced but never accepted/bound/consumed by any node
 - artifact type manifest is produced but never accepted/bound/consumed by any node
 - artifact type od_matrix is produced but never accepted/bound/consumed by any node
+- artifact type plan_ref is produced but never accepted/bound/consumed by any node
 - artifact type proximity_zone is produced but never accepted/bound/consumed by any node
 - artifact type service_area is produced but never accepted/bound/consumed by any node
 - artifact type sqv is produced but never accepted/bound/consumed by any node
-### 其他 warning（27）
+### 其他 warning（26）
 
-- **dangling_endpoint**: algorithm:platform.map_export_publishing -exposed_by-> tool:webgis_validate: endpoint tool:webgis_validate not a node
-- **dangling_endpoint**: algorithm:platform.map_viewport_control -exposed_by-> tool:zoom_to_bbox: endpoint tool:zoom_to_bbox not a node
-- **dangling_endpoint**: algorithm:platform.map_viewport_control -exposed_by-> tool:zoom_to_layer: endpoint tool:zoom_to_layer not a node
-- **dangling_endpoint**: algorithm:platform.map_viewport_control -exposed_by-> tool:webgis_view_set: endpoint tool:webgis_view_set not a node
-- **dangling_endpoint**: algorithm:platform.scenario_simulation -exposed_by-> tool:what_if_simulate: endpoint tool:what_if_simulate not a node
-- **dangling_endpoint**: algorithm:profile.spatial.stats -exposed_by-> tool:webgis_source_profile: endpoint tool:webgis_source_profile not a node
-- **dangling_endpoint**: algorithm:remote.zonal_stats -exposed_by-> tool:zonal_stats: endpoint tool:zonal_stats not a node
-- **dangling_endpoint**: algorithm:stats.weights_diagnostics -exposed_by-> tool:weights_diagnostics: endpoint tool:weights_diagnostics not a node
+- **dangling_endpoint**: tool:conditional_quantile_zonal_stats -produces-> artifact_type:artifact: endpoint artifact_type:artifact not a node
+- **dangling_endpoint**: tool:execute_python -consumes-> artifact_type:data: endpoint artifact_type:data not a node
+- **dangling_endpoint**: tool:execute_python -consumes-> artifact_type:upload: endpoint artifact_type:upload not a node
+- **dangling_endpoint**: tool:execute_python -produces-> artifact_type:artifact: endpoint artifact_type:artifact not a node
+- **dangling_endpoint**: tool:execute_python -produces-> artifact_type:data: endpoint artifact_type:data not a node
+- **dangling_endpoint**: tool:field_compute_apply -produces-> artifact_type:data: endpoint artifact_type:data not a node
+- **dangling_endpoint**: tool:import_batch_commit -produces-> artifact_type:data: endpoint artifact_type:data not a node
+- **dangling_endpoint**: tool:materialize_dataset -produces-> artifact_type:data: endpoint artifact_type:data not a node
 

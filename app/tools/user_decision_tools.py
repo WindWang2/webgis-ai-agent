@@ -63,7 +63,10 @@ def register_user_decision_tools(registry: ToolRegistry) -> None:
             "结果原样回到本任务——不要同时在文本里臆测答案。"
         ),
         args_model=UserDecisionArgs,
-        tier=1,
+        # #678 棘轮（40 上限只减不增）：运行中决策是任务内条件触发面，降
+        # tier-2 mapspec/dataset 域 —— 域关键词 + list_available_tools 自救
+        # 可达；G29 交互协议/路由/工作台面（pi_*）零改动。
+        tier=2,
         domains=["mapspec", "dataset"],
         side_effect="pure",
         deterministic=False,

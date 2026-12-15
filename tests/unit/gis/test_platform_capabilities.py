@@ -66,7 +66,9 @@ PLATFORM_BINDINGS = {
     "local_data_query": [
         "get_local_osm_catalog", "get_local_stats_catalog",
         "query_local_osm", "query_local_yearbook",
-        "query_osm_buildings", "query_osm_roads"],
+        "query_osm_buildings", "query_osm_roads",
+        # #2410 年鉴分级图的候选同步（与 algorithms/platform.py 孪生清单一致）
+        "map_local_yearbook_choropleth"],
     "data_source_pipeline": [
         "aggregate_dataset", "attribute_filter", "connect_data_source",
         "describe_dataset", "inspect_data_source", "manage_analysis_asset",

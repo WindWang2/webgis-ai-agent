@@ -1,3 +1,4 @@
+import asyncio
 from collections import OrderedDict
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
@@ -732,3 +733,80 @@ async def test_preview_bounded_text_geojson_and_unknown(catalog, tmp_path):
         "/api/v1/files/preview", params={"file_id": "ref:export/guest.png"},
         headers=OWNER)
     assert deny.status_code == 404
+
+
+def _isolate_session_catalog(monkeypatch, *, pending, completed):
+    """只保留「未完成行 → 已完成交付」两次读，其余权威与渲染全部置空。
+
+    返回调用顺序与聚合入口收到的 payload。
+    """
+    from app.services.generated_files import catalog, producers
+
+    order, captured = [], {}
+
+    async def _pending(session_id):
+        # 读的中间让出一次事件循环：未完成读若只是先入 gather、仍与已完成读并发，
+        # 已完成读会插在 start 与 end 之间 —— 调用序断言因此能挡住这种写法。
+        order.append("pending:start")
+        await asyncio.sleep(0)
+        order.append("pending:end")
+        return pending
+
+    async def _completed(actor, session_id):
+        order.append("completed")
+        return completed
+
+    async def _rows(*_a, **_k):
+        return []
+
+    async def _capped(*_a, **_k):
+        return [], False
+
+    def _aggregate(payload):
+        captured["deliveries"], captured["pending_rows"] = payload[0], payload[1]
+        return []
+
+    monkeypatch.setattr(catalog, "_pending_delivery_rows", _pending)
+    monkeypatch.setattr(catalog, "list_completed_session_deliveries", _completed)
+    monkeypatch.setattr(catalog.artifact_registry, "list_artifacts", _rows)
+    monkeypatch.setattr(catalog, "_session_reports", _rows)
+    monkeypatch.setattr(catalog, "_brief_rows", _rows)
+    monkeypatch.setattr(catalog, "_aggregate_items", _aggregate)
+    monkeypatch.setattr(producers, "atlas_rows", _capped)
+    monkeypatch.setattr(producers, "batch_rows", _capped)
+    monkeypatch.setattr(producers, "temporal_list_items", lambda _sid: ([], False))
+    return order, captured
+
+
+async def test_catalog_reads_pending_rows_before_completed_deliveries(monkeypatch):
+    """交付作业的两次读不可并发：先「未完成作业行」，后「已完成交付」。
+
+    写入侧 回执落盘 → 状态改 completed；「已完成」读在该提交之前、
+    「未完成」读在之后时，作业两侧都不出现（目录瞬时不隐身被打破）。
+    """
+    from app.services.generated_files import catalog
+
+    order, _ = _isolate_session_catalog(monkeypatch, pending=[], completed=[])
+    await catalog.list_session_files(None, "sess-1", {"user_id": "alice"}, None)
+    assert order == ["pending:start", "pending:end", "completed"]
+
+
+async def test_catalog_drops_stale_pending_row_of_job_completed_between_reads(monkeypatch):
+    """作业恰在两次读之间完成：未完成行过期，以已完成视图为准。
+
+    回执缺失的已完成视图在已完成侧不可见，其未完成行保留（不去重）。
+    """
+    from types import SimpleNamespace
+
+    from app.services.generated_files import catalog
+
+    # 作业行主键是整数、视图 job_id 是字符串：按真实类型构造，钉住两侧的字符串化对齐。
+    running = SimpleNamespace(id=101, status="running")
+    unreceipted = SimpleNamespace(id=202, status="running")
+    done = SimpleNamespace(job_id="101", receipt=object())
+    no_receipt = SimpleNamespace(job_id="202", receipt=None)
+    _, captured = _isolate_session_catalog(
+        monkeypatch, pending=[running, unreceipted], completed=[done, no_receipt])
+    await catalog.list_session_files(None, "sess-1", {"user_id": "alice"}, None)
+    assert [row.id for row in captured["pending_rows"]] == [202]
+    assert [view.job_id for view in captured["deliveries"]] == ["101", "202"]

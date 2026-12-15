@@ -90,8 +90,15 @@ def cmd_create_admin(username: str, email: str, password: str):
     if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", email):
         console.print("[red]非法 email 格式[/red]")
         sys.exit(2)
-    if len(password) < 8:
-        console.print("[red]password 至少 8 位[/red]")
+    # #2422：与注册路径同一策略（app/core/password_policy.py）—— 公开注册
+    # 关闭后这条 CLI 是首个管理员的唯一入口，注册会拒绝的常见弱口令
+    # （password123 等）不得从这里绕过策略成为生产凭证。
+    from app.core.password_policy import PasswordPolicyError, validate_password_strength
+
+    try:
+        validate_password_strength(password)
+    except PasswordPolicyError as e:
+        console.print(f"[red]password 不满足策略：{e}[/red]")
         sys.exit(2)
 
     from app.core.database import init_db, SessionLocal

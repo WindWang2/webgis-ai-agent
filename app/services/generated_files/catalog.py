@@ -484,11 +484,17 @@ async def list_session_files(
     # R1-A P1：同一 AsyncSession 严禁并发使用（asyncpg 下第二查询在途
     # 即失败；aiosqlite 串行化会掩盖）——db 系查询串行 await，其余
     # （内存 runner / Redis 台账）可并行。
-    deliveries, pending_rows, records = await asyncio.gather(
+    # 读序敏感：交付作业的投影由「未完成作业行」与「已完成交付」两次查询拼成，
+    # 各自成快照，二者不可并发。写入侧是 回执落盘 → 状态改 completed；若
+    # 「已完成」读在该提交之前、「未完成」读在之后，作业两侧都不出现（目录
+    # 瞬时不隐身被打破）。先读未完成行、再读已完成交付：此后才完成的作业已在
+    # 未完成读里，此前已完成的作业其回执先于状态提交落盘、已完成读必然读到。
+    pending_rows = await _pending_delivery_rows(session_id)
+    deliveries, records = await asyncio.gather(
         list_completed_session_deliveries(actor, session_id),
-        _pending_delivery_rows(session_id),
         artifact_registry.list_artifacts(session_id),
     )
+    pending_rows = _drop_completed(pending_rows, deliveries)
     reports = await _session_reports(db, session_id, actor)
     brief_rows = await _brief_rows(db, session_id)
     # GOAL-20261201-04：新 producer 权威（job 行走 sync 引擎线程查询，
@@ -548,6 +554,20 @@ async def _pending_delivery_rows(session_id: str) -> list[AnalysisTask]:
             return list(rows)
 
     return await asyncio.to_thread(_query)
+
+
+def _drop_completed(
+    pending_rows: Sequence[AnalysisTask], deliveries: Sequence[DeliveryJobView],
+) -> list[AnalysisTask]:
+    """两次读之间完成的作业：已完成视图已含其成员，去掉过期的未完成行。
+
+    只对「视图带回执」的作业去重——回执缺失的已完成作业在已完成侧本就
+    不可见，保留其未完成行（与去重前的行为一致）。
+    """
+    completed = {view.job_id for view in deliveries if view.receipt is not None}
+    if not completed:
+        return list(pending_rows)
+    return [row for row in pending_rows if str(row.id) not in completed]
 
 
 async def _session_reports(

@@ -43,13 +43,23 @@ def _run_probe(argv: List[str]) -> tuple[int, str]:
 
 
 def probe_video_codecs() -> Dict[str, Any]:
-    """真实 codec probe：只读 ``ffmpeg -encoders``，不编码任何数据。"""
+    """真实 codec probe：只读 ``ffmpeg -encoders``，不编码任何数据。
+
+    所有返回（含 ffmpeg 缺席 / probe 失败的早退路径）都带同一组合同键：
+    ``deployment_enabled`` 消费方要能无条件读取——部署面未落实时视频格式
+    即使宿主有 ffmpeg 也不开放。
+    """
+    deployment = os.environ.get(VIDEO_DEPLOYMENT_FLAG, "").strip() in ("1", "true", "yes")
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        return {"ffmpeg": None, "codecs": [], "error": "ffmpeg_not_installed"}
+        return {"ffmpeg": None, "deployment_enabled": False,
+                "deployment_flag": VIDEO_DEPLOYMENT_FLAG,
+                "formats": {}, "error": "ffmpeg_not_installed"}
     code, text = _run_probe([ffmpeg, "-hide_banner", "-encoders"])
     if code != 0:
-        return {"ffmpeg": ffmpeg, "codecs": [], "error": "ffmpeg_encoder_probe_failed"}
+        return {"ffmpeg": "present", "deployment_enabled": False,
+                "deployment_flag": VIDEO_DEPLOYMENT_FLAG,
+                "formats": {}, "error": "ffmpeg_encoder_probe_failed"}
     wanted = {
         "mp4": ("libx264", "h264"),
         "webm": ("libvpx-vp9", "vp9"),
@@ -61,9 +71,8 @@ def probe_video_codecs() -> Dict[str, Any]:
             "codec": codec,
             "available": encoder in text,
         }
-    deployment = os.environ.get(VIDEO_DEPLOYMENT_FLAG, "").strip() in ("1", "true", "yes")
     return {
-        "ffmpeg": "present" if ffmpeg else None,
+        "ffmpeg": "present",
         "probe": "ffmpeg -hide_banner -encoders (read-only)",
         "deployment_flag": VIDEO_DEPLOYMENT_FLAG,
         "deployment_enabled": deployment,

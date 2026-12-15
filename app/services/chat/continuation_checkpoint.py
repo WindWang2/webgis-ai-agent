@@ -11,8 +11,10 @@
   ``FORBIDDEN_PROJECTION_KEYS`` 泄漏面断言）。
 - 确定性排序、每数组有界、内容指纹（复用 ``content_fingerprint`` 单一实现，
   挥发键不参与）、schema 版本兼容（未来版本 typed 呈现，绝不按 v1 猜）。
-- 存储：``session_data_manager`` alias（``continuation-checkpoint:latest``，
-  prefix ``continuation``）——kernel checkpoint ring 同款既有持久资源；
+- 存储：``session_data_manager`` alias（``continuation-checkpoint:latest``
+  最新指针 + ADR-0344 起逐 turn 别名 ``continuation-checkpoint:<turn_id>``
+  （每会话保留最近 8 个），prefix ``continuation``）——kernel checkpoint
+  ring 同款既有持久资源；
   存储不可用 → typed ``blocked``（fail closed），inspect 绝不抛出冒充。
 - inspect 是**只读**投影：已完成 / 待执行 / 需重新验证 / 无法恢复 +
   候选下一步；歧义呈有限选项，绝不自动执行副作用操作（工具执行唯一
@@ -37,6 +39,18 @@ CHECKPOINT_SCHEMA = "gis.continuation_checkpoint.v1"
 CHECKPOINT_VERSION = 1
 CHECKPOINT_PREFIX = "continuation"
 CHECKPOINT_ALIAS = "continuation-checkpoint:latest"
+
+# ── ADR-0344 WP1：逐 turn 检查点保留 ────────────────────────────────────────
+#: 逐 turn 别名 = ``continuation-checkpoint:<turn_id>``（latest 指针语义
+#: 不变；分叉因此能拿到任意保留期内 turn 的真实恢复点）。
+CHECKPOINT_TURN_ALIAS_PREFIX = "continuation-checkpoint:"
+#: 逐 turn 保留索引（记录写入顺序，承载「保留最近 N 个」的清理判定）。
+CHECKPOINT_INDEX_ALIAS = "continuation-checkpoint:index"
+#: 每会话保留最近 8 个逐 turn 检查点（写入第 9 个时清理最早的别名与 ref）。
+MAX_RETAINED_TURN_CHECKPOINTS = 8
+#: 别名空间保留字：turn_id 命中时不落逐 turn 别名（避免与 latest/index
+#: 别名碰撞；生产 turn_id 形如 ``turn-<hex12>``，此守卫只对异常输入生效）。
+_TURN_ALIAS_RESERVED = ("latest", "index")
 
 #: 有界纪律（goal §6 WP2：确定性排序、大小上限）。
 MAX_GOAL_TEXT = 480
@@ -71,11 +85,12 @@ TREE_RESTORE_UNSUPPORTED = "tree_restore_unsupported"
 HOST_FORK_UNWIRED = "host_fork_unwired"
 #: ADR-0337 WP3：宿主恢复入口已接线（产品入口清单——事实披露，单一来源：
 #: residual 快照与 restore_continuation 返回块共用，doctor/工具/HTTP 各面
-#: 不各说各话）。
+#: 不各说各话）；ADR-0342 WP3：会话分叉 HTTP 产品入口入列（第 4 入口）。
 HOST_FORK_ENTRIES = (
     "tool_action:webgis_continuation_inspect:action=restore",
     "runtime:GET /chat/sessions/{id}/runtime?restore=1&source=",
     "panel:ContinuationPanel restore action",
+    "http:POST /chat/sessions/{id}/fork",
 )
 _HOST_FORK_WIRED_NOTE = (
     "host restore entries wired (tool action / runtime param / panel); "
@@ -444,6 +459,125 @@ async def build_continuation_checkpoint(
     )
 
 
+def turn_checkpoint_alias(turn_id: str) -> str:
+    """逐 turn 检查点别名（ADR-0344 WP1）：``continuation-checkpoint:<turn_id>``。"""
+    return f"{CHECKPOINT_TURN_ALIAS_PREFIX}{turn_id or ''}"
+
+
+async def _load_turn_checkpoint_index(
+    session_id: str,
+    *,
+    store: Any = None,
+) -> List[str]:
+    """逐 turn 保留索引读取（写入顺序；缺席/损坏 → []，never-raise）。"""
+    alias = CHECKPOINT_INDEX_ALIAS
+    try:
+        backend = store if store is not None else _default_store()
+        ref_id = await backend.resolve_alias(session_id, alias)
+        if ref_id == alias:
+            return []
+        data = await backend.get(session_id, ref_id)
+    except Exception:  # noqa: BLE001 — 索引是清理判定的增值面，读失败不阻断
+        return []
+    entries = data.get("turn_ids") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        return []
+    seen: List[str] = []
+    for e in entries:
+        t = str(e or "")
+        if t and t not in seen:
+            seen.append(t)
+    return seen
+
+
+async def _save_turn_checkpoint_index(
+    session_id: str,
+    turn_ids: List[str],
+    *,
+    store: Any = None,
+) -> None:
+    """逐 turn 保留索引写入（新 ref + alias 覆盖；增值面，never-raise）。"""
+    try:
+        backend = store if store is not None else _default_store()
+        ref_id = await backend.store(
+            session_id,
+            {"turn_ids": [str(t) for t in turn_ids[:MAX_RETAINED_TURN_CHECKPOINTS]]},
+            prefix=CHECKPOINT_PREFIX,
+        )
+        await backend.set_alias(session_id, ref_id, CHECKPOINT_INDEX_ALIAS)
+    except Exception:  # noqa: BLE001 — 索引写失败只留日志（下轮写入重建）
+        logger.warning(
+            "[continuation-checkpoint] turn index save failed session=%s",
+            session_id, exc_info=True,
+        )
+
+
+async def _evict_turn_checkpoint(
+    session_id: str,
+    turn_id: str,
+    *,
+    store: Any = None,
+) -> None:
+    """清理超限的逐 turn 检查点：删 ref（生产后端同款 delete_ref 纪律会
+    连带删除指向它的全部别名）。后端缺 delete_ref（旧替身）→ 降级为仅
+    从索引摘除（别名残留由 LRU/悬空自愈兜底）。never-raise。"""
+    try:
+        backend = store if store is not None else _default_store()
+        alias = turn_checkpoint_alias(turn_id)
+        ref_id = await backend.resolve_alias(session_id, alias)
+        if ref_id == alias:
+            return
+        delete = getattr(backend, "delete_ref", None)
+        if callable(delete):
+            await delete(session_id, ref_id)
+    except Exception:  # noqa: BLE001 — 清理是增值面，绝不阻断写入主路径
+        logger.debug(
+            "[continuation-checkpoint] turn checkpoint evict failed "
+            "session=%s turn=%s", session_id, turn_id, exc_info=True,
+        )
+
+
+async def save_turn_checkpoint_alias(
+    session_id: str,
+    checkpoint: dict[str, object],
+    *,
+    store: Any = None,
+) -> bool:
+    """逐 turn 别名写入 + 保留上限清理（ADR-0344 WP1；增值绝不阻断）。
+
+    - ``task.turn_id`` 为空或命中别名保留字（latest/index）→ 不落逐 turn
+      别名（返回 False，latest 写入不受影响）；
+    - 载荷以**独立新 ref** 存储（latest 别名走原地覆写，共享 ref 会让
+      覆写抹掉历史序列 —— 保留语义的物理前提）；
+    - 保留索引按写入顺序记账（同 turn 重存不改顺序，只重指别名）；
+      超过 ``MAX_RETAINED_TURN_CHECKPOINTS`` 时从最旧端清理别名与 ref。
+    """
+    turn_id = str((checkpoint.get("task") or {}).get("turn_id") or "") \
+        if isinstance(checkpoint, dict) else ""
+    if not turn_id or turn_id in _TURN_ALIAS_RESERVED:
+        return False
+    try:
+        backend = store if store is not None else _default_store()
+        ref_id = await backend.store(
+            session_id, checkpoint, prefix=CHECKPOINT_PREFIX)
+        await backend.set_alias(
+            session_id, ref_id, turn_checkpoint_alias(turn_id))
+        index = await _load_turn_checkpoint_index(session_id, store=backend)
+        if turn_id not in index:
+            index.append(turn_id)
+        while len(index) > MAX_RETAINED_TURN_CHECKPOINTS:
+            evicted = index.pop(0)
+            await _evict_turn_checkpoint(session_id, evicted, store=backend)
+        await _save_turn_checkpoint_index(session_id, index, store=backend)
+        return True
+    except Exception:  # noqa: BLE001 — 检查点是增值，绝不阻断 turn
+        logger.warning(
+            "[continuation-checkpoint] turn alias save failed session=%s "
+            "turn=%s", session_id, turn_id, exc_info=True,
+        )
+        return False
+
+
 async def save_continuation_checkpoint(
     session_id: str,
     checkpoint: dict[str, object],
@@ -466,6 +600,9 @@ async def save_continuation_checkpoint(
             new_ref = await backend.store(
                 session_id, checkpoint, prefix=CHECKPOINT_PREFIX)
             await backend.set_alias(session_id, new_ref, CHECKPOINT_ALIAS)
+        # ADR-0344 WP1：latest 指针语义不变；同载荷另落逐 turn 别名
+        # （独立 ref，保留最近 8 个；失败只留日志，不影响 latest 写入）。
+        await save_turn_checkpoint_alias(session_id, checkpoint, store=backend)
         return True
     except Exception:  # noqa: BLE001 — 检查点是增值，绝不阻断 turn
         logger.warning(
@@ -560,6 +697,9 @@ async def inspect_continuation(
         "checkpoint_id": checkpoint.get("checkpoint_id") or "",
         "fingerprint": checkpoint.get("fingerprint") or "",
         "sequence": checkpoint.get("sequence"),
+        # ADR-0342 WP3：检查点定位的 turn（分叉动作的事实源；加性可选键，
+        # 检查点 payload 的 task.turn_id 同源投影）。
+        "turn_id": str((checkpoint.get("task") or {}).get("turn_id") or ""),
         "compaction": checkpoint.get("compaction") or {},
         # ADR-0326（goal P5 WP3）：最近一次带外用量事实（无记录 → 空字典，
         # runtime 投影层按能力快照区分 unavailable/no_usage_observed）。
@@ -699,6 +839,7 @@ async def revalidate_continuation(
     session_id: str,
     *,
     store: Any = None,
+    checkpoint: Optional[dict[str, object]] = None,
 ) -> dict[str, object]:
     """全量再验证（只读；verify-not-assume）。
 
@@ -710,8 +851,13 @@ async def revalidate_continuation(
     - 用户锁：锁定层从 workbench 消失 → ``lost_layers`` 如实。
     词表 ``revoked`` 为**保留词**：当前无权威生产者（ref 撤销信号源
     未接入），不发明判定；接入后在此收口。
+
+    ADR-0344 WP2：``checkpoint`` 显式传入时核验**该**检查点（任意 turn
+    分叉核验分叉点时刻的恢复点，而非 source 的 latest）——缺席时仍读
+    latest（既有行为不变）。
     """
-    checkpoint = await load_continuation_checkpoint(session_id, store=store)
+    if checkpoint is None:
+        checkpoint = await load_continuation_checkpoint(session_id, store=store)
     if checkpoint is None:
         return {"status": "absent", "session_id": session_id}
     if checkpoint.get("_unavailable"):
@@ -820,6 +966,91 @@ async def continue_plan(
             "session_id": session_id,
         }
     return {"status": "ok", **out["plan"]}
+
+
+async def load_continuation_checkpoint_at_turn(
+    session_id: str,
+    turn_id: str,
+    *,
+    store: Any = None,
+) -> Optional[dict[str, object]]:
+    """按 turn 定位续作检查点（ADR-0342 WP3 分叉产品化；ADR-0344 WP1 逐 turn 保留）。
+
+    先查逐 turn 别名 ``continuation-checkpoint:<turn_id>``（每会话保留
+    最近 ``MAX_RETAINED_TURN_CHECKPOINTS`` 个，写入点在 turn 结算处）——
+    命中即返回该 turn 结算时刻的真实恢复点；缺席再回落「latest 检查点的
+    ``task.turn_id`` 与请求 turn 一致」（功能上线前既有会话的兼容面）。
+    ``_unavailable`` / ``_unknown_version`` 三态原样上抛（消费方按
+    blocked 分型）；两路都缺席 → ``None``（typed 缺席，不伪造历史恢复点）。
+    """
+    turn_id = str(turn_id or "")
+    if turn_id and turn_id not in _TURN_ALIAS_RESERVED:
+        alias = turn_checkpoint_alias(turn_id)
+        try:
+            backend = store if store is not None else _default_store()
+            ref_id = await backend.resolve_alias(session_id, alias)
+            if ref_id != alias:
+                data = await backend.get(session_id, ref_id)
+                if isinstance(data, dict):
+                    if data.get("schema") == CHECKPOINT_SCHEMA \
+                            and data.get("v") == CHECKPOINT_VERSION:
+                        return data
+                    return {
+                        "_unknown_version": True,
+                        "schema": data.get("schema"),
+                        "v": data.get("v"),
+                    }
+                # 别名解析成功但载荷缺席（悬空 alias 的防御性兜底）→
+                # 落到 latest 回落路径，不冒充 unavailable。
+        except Exception:  # noqa: BLE001 — fail closed（typed），不冒充缺席
+            logger.warning(
+                "[continuation-checkpoint] turn load failed session=%s "
+                "turn=%s", session_id, turn_id, exc_info=True,
+            )
+            return {"_unavailable": True, "reason_code": "store_unavailable"}
+    checkpoint = await load_continuation_checkpoint(session_id, store=store)
+    if checkpoint is None or checkpoint.get("_unavailable") \
+            or checkpoint.get("_unknown_version"):
+        return checkpoint
+    task = checkpoint.get("task") or {}
+    if str(task.get("turn_id") or "") != str(turn_id or ""):
+        return None
+    return checkpoint
+
+
+def _fork_inherited_payload(
+    source_checkpoint: dict[str, object],
+    target_session_id: str,
+    *,
+    source_session_id: str,
+    turn_id: str,
+) -> dict[str, object]:
+    """把 source 检查点改写为 target 的初始检查点（ADR-0342 WP3）。
+
+    - ``session_id`` → target；``sequence`` → 1（恢复不继承 alias 的既有
+      纪律：首次 settle 由 ``refresh_after_settle`` 以 sequence=1 重建，
+      分叉继承同样不抬序列）；
+    - ``checkpoint_id`` / ``fingerprint`` 按 target 身份重算（指纹只覆盖
+      非挥发键，构造纪律与 ``_build_payload`` 同源）；
+    - 加性 ``fork`` 事实键（来源会话 + 分叉 turn + 继承标记）—— 决策日志
+      「分叉点与来源会话」的检查点面载体。
+    """
+    payload = {k: v for k, v in source_checkpoint.items()
+               if k not in _VOLATILE_KEYS}
+    payload["session_id"] = str(target_session_id)
+    payload["sequence"] = 1
+    revision = (payload.get("mapspec") or {}).get("revision") \
+        if isinstance(payload.get("mapspec"), dict) else None
+    payload["checkpoint_id"] = (
+        f"cc-{target_session_id[:12]}-c1-r{revision if revision is not None else 0}"
+    )
+    payload["fork"] = {
+        "source_session_id": str(source_session_id),
+        "forked_from_turn": str(turn_id or ""),
+        "inherited": True,
+    }
+    payload["fingerprint"] = content_fingerprint(payload)
+    return payload
 
 
 async def restore_continuation(

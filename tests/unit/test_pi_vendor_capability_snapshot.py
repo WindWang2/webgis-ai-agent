@@ -377,6 +377,13 @@ def test_vendor_root_ignores_invalid_override(tmp_path, monkeypatch):
     shutil.which("node") is None,
     reason="entry --version probe needs node on PATH (lane contract: self-skip)",
 )
+@pytest.mark.skipif(
+    not (pi_compat.VENDOR_PI_DIR / "package.json").exists(),
+    reason="vendor/pi gitlink tree not checked out (CI Backend lane checks out "
+           "submodules: recursive; a local worktree without "
+           "`git submodule update --init vendor/pi` self-skips — the gitlink "
+           "metadata assertions above still ran)",
+)
 def test_this_checkout_is_gitlink_at_v180():
     """本仓库 checkout 自身：vendor/pi 必须已是 gitlink 且 describe=v1.8.0。
 

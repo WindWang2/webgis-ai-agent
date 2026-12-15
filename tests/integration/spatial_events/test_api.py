@@ -73,7 +73,13 @@ def api(se_factory, monkeypatch):
     from app.core import tenancy
 
     monkeypatch.setattr(tenancy, "effective_org_in_thread", _fake_org)
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "org_id": "org-a", "role": "editor"}
+    # #2388 M6 起声明式写 scope 中间件在路由层兜底：/drain 按矩阵标
+    # admin:write（仅 admin 默认持有）。中间件经 _resolve_request_user 读
+    # 本 override（优先级在 with_version 之上）——默认用户须持 admin 角色，
+    # 否则 drain 在到达路由体（503 语义/任务处理断言）前被 403
+    # INSUFFICIENT_SCOPE 拦截。角色阶梯负例（viewer/editor）在各自用例内
+    # 显式覆写，不受此默认影响。
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "org_id": "org-a", "role": "admin"}
     from app.core.auth import require_admin
 
     app.dependency_overrides[require_admin] = lambda: {"user_id": "alice", "org_id": "org-a", "role": "admin"}
@@ -500,10 +506,13 @@ class TestReplayAPI:
         assert rep["skipped_processed"] == 1
         # Force is an org-admin operation. Elevate only this explicit request,
         # not the shared actor fixture used by the ordinary-user auth tests.
-        monkeypatch.setitem(
-            app.dependency_overrides, get_current_user,
-            lambda: {"user_id": "alice", "org_id": "org-a", "role": "admin"},
-        )
+        # 直接赋值（不用 monkeypatch.setitem）：setitem 的 undo 会在 api 夹具
+        # 的 pop 之后执行，把键重新插回 dependency_overrides —— 跨测试泄漏
+        # （曾使后续用例的 actor 变 alice/org-a，project 响应 org 校验炸红）。
+        # 直接赋值无 undo，由根 conftest TC-09 快照恢复兜底（同 ：156 同款先例）。
+        app.dependency_overrides[get_current_user] = lambda: {
+            "user_id": "alice", "org_id": "org-a", "role": "admin",
+        }
         # force 重放：幂等（fire/mission 不重复）
         force_response = api.client.post(
             "/api/v1/spatial-events/replay",
@@ -533,7 +542,9 @@ class TestReplayAPI:
         actor = {"user_id": "alice", "org_id": "org-a"}
         if role is not None:
             actor["role"] = role
-        monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: actor)
+        # 同 ：509 注记：直接赋值 + TC-09 快照恢复，不用 monkeypatch.setitem
+        # （undo 晚于夹具 pop，会跨测试回插键）。
+        app.dependency_overrides[get_current_user] = lambda: actor
         before = api.client.get("/api/v1/spatial-events/events")
         assert before.status_code == 200
         rejected = api.client.post(

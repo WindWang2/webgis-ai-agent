@@ -743,7 +743,7 @@ def test_p1a_presentation_tool_normalized_legacy_name_still_excluded(env):
 def test_p1a_real_registry_metadata_check():
     """对真实注册表（init_tools）做聚焦元数据检查，防止 fixture/排除集与生产漂移：
     - 没有任何工具声明 domain "core"（0/149）；
-    - tier-1 分析工具（buffer_analysis）已注册且 domains=[]；
+    - 分析工具（buffer_analysis）已注册且域标注与生产一致；
     - PRESENTATION_TOOLS 里每个名字都是真实注册工具（防打字错误）；"""
     from app.tools import init_tools as _init_tools
     from app.services.chat.plan_orchestrator import PRESENTATION_TOOLS
@@ -753,7 +753,9 @@ def test_p1a_real_registry_metadata_check():
     metas = r.all_metadata()
     registered = set(r.list_tools())
     assert "buffer_analysis" in registered
-    assert metas["buffer_analysis"]["domains"] == []
+    # #2412（8a0f492d1，工具描述瘦身）：分析工具补域标注保证域关键词可达
+    # —— buffer_analysis 自此声明 spatial_ops（此前 domains=[]）。
+    assert metas["buffer_analysis"]["domains"] == ["spatial_ops"]
     # 生产无任何工具声明 core domain（core 通配必须靠 qualified 规则）
     assert not any("core" in m.get("domains", []) for m in metas.values())
     unknown = PRESENTATION_TOOLS - registered

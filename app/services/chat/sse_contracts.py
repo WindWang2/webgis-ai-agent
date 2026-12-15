@@ -85,6 +85,11 @@ CHAT_EVENT_TYPES: frozenset[str] = frozenset({
     "pi_interaction_update",  # 卡片状态更新（answered/cancelled/timed_out/invalidated/resolved）
     "pi_ui",                  # fire-and-forget 只读投影（notify/status/widget/title/editor 建议）
     "pi_turn_message",        # 运行中追加指令的真实 disposition（steer/follow_up 接纳回执）
+    # ── Pi runtime 观测面补登记（#1684 同款纪律：真实在 wire 上但词表外）──
+    "attachment_receipt",    # 附件落盘回执（agent_pi_bridge.py:4294，逐帧有界载荷）
+    "model_status",          # 模型运行状态投影（agent_pi_bridge.py:4256/4398；
+                             #  session_model_service.sse_payload 有界投影）
+    "turn_context_receipt",  # turn 资料回执（turn_receipt_lifecycle.py:154 additive 事件）
 })
 
 # 终态词表：单一来源是 app.utils.sse（SSEBatcher 的 immediate-flush 判定

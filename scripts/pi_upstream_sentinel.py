@@ -552,6 +552,7 @@ def _render_markdown(
     to_describe: str,
     to_tags: list[str],
     pin_sha: str,
+    pin_label: str,
     floor_tag: str,
     from_meta: dict[str, str],
     to_meta: dict[str, str],
@@ -650,7 +651,7 @@ def _render_markdown(
         col_protocol = f"协议文档发生变更：{', '.join(changed_docs)}，须逐条复核 C1–C26 契约。"
 
     if is_self_compare:
-        col_new = "无（同版本自比对 `v1.7.0 → v1.7.0` 基线核验）。"
+        col_new = f"无（同版本自比对 `{from_ref} → {from_ref}` 基线核验）。"
         col_breaking = "无（同版本自比对）。"
         if any_skipped:
             col_policy = f"**未完成隔离验证**：存在 skipped 步骤（`--skip-build`），无法确认基线一致（pin=`{pin_sha[:9]}`，floor=`{floor_tag}`）。"
@@ -678,7 +679,7 @@ def _render_markdown(
         )
         if not is_released_tag:
             col_policy = (
-                f"**禁止升 pin（保持 `{pin_sha[:9]}` / `v1.7.0`，floor 保持 `{floor_tag}`）**："
+                f"**禁止升 pin（保持 `{pin_sha[:9]}` / `{pin_label}`，floor 保持 `{floor_tag}`）**："
                 f"`{to_ref}`（`{to_sha[:9]}`）无正式 release tag，遵守矩阵 §3 第 6 条「未发布前不升 pin / 不消费未发布 API」。"
             )
         elif any_skipped:
@@ -712,7 +713,7 @@ def _render_markdown(
         f"- [{'x' if contract_res.ok else ' '}] 3. `pytest tests/integration/test_pi_vendor_contract.py tests/integration/test_pi_schema_coercion_golden.py`（{contract_res.summary}）",
         "- [ ] 4. `PI_JOURNEY_E2E=1 ... test_pi_stub_llm_journeys.py`（未在哨兵默认路径执行；进入升级 PR 前补跑）",
         f"- [{'x' if step5_checked else ' '}] 5. 对照 C1–C26 协议文档与源码 diff 复核（{step5_note}）",
-        f"- [{'x' if (is_self_compare and all_checks_passed) or (not is_self_compare and not is_released_tag) else ' '}] 6. 发布守卫：{'自比对基线已确认，pin/floor 未变' if (is_self_compare and all_checks_passed) else ('跳过隔离验证，自比对基线未确认' if is_self_compare else ('未发布 rev 禁止升 pin，已保持 v1.7.0 与 floor v1.5.1' if not is_released_tag else '已具正式 tag，待完整门禁后由升级 PR 决策'))}",
+        f"- [{'x' if (is_self_compare and all_checks_passed) or (not is_self_compare and not is_released_tag) else ' '}] 6. 发布守卫：{'自比对基线已确认，pin/floor 未变' if (is_self_compare and all_checks_passed) else ('跳过隔离验证，自比对基线未确认' if is_self_compare else ('未发布 rev 禁止升 pin，已保持当前 pin 与 floor' if not is_released_tag else '已具正式 tag，待完整门禁后由升级 PR 决策'))}",
         "",
     ])
     return "\n".join(lines)
@@ -734,6 +735,10 @@ def main(argv: list[str] | None = None) -> int:
     to_sha = _resolve_rev(vendor_dir, args.to_ref)
     to_describe, to_tags = _describe_rev(vendor_dir, to_sha)
     pin_sha, floor_tag = _superproject_pin_and_floor(vendor_dir)
+    # pin 的人类可读 tag 从 gitlink 实测派生（ADR-0344 WP6：硬编码文案会随
+    # pin 上移漂移 —— SHA 为准，tag 为披露，不再写死版本号）。
+    pin_describe, pin_tags = _describe_rev(vendor_dir, pin_sha)
+    pin_label = pin_tags[0] if pin_tags else pin_describe
 
     doc_diffs = _diff_protocol_docs(vendor_dir, from_sha, to_sha)
     git_stats = _collect_git_diff_stats(vendor_dir, from_sha, to_sha)
@@ -756,6 +761,7 @@ def main(argv: list[str] | None = None) -> int:
         to_describe=to_describe,
         to_tags=to_tags,
         pin_sha=pin_sha,
+        pin_label=pin_label,
         floor_tag=floor_tag,
         from_meta=from_meta,
         to_meta=to_meta,

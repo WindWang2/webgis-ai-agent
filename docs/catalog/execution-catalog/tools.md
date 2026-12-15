@@ -82,6 +82,7 @@
 | emerging_hotspot_analysis | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | emerging_hotspot_analysis |
 | execute_execution_plan | 1.0#cv1 | stable | artifact_creation | slow | heavy | large | plan_workflow_orchestration |
 | execute_plan | 1.0#cv1 | stable | state_mutation | slow | medium | large | plan_workflow_orchestration |
+| execute_python | 1.0#cv1 | stable | artifact_creation | medium | medium | medium | python_code_execution |
 | execute_supply_plan | 1.0#cv1 | stable | artifact_creation | slow | medium | medium | data_source_pipeline, dataset_ingest |
 | export_atlas | 1.0#cv1 | stable | artifact_creation | slow | heavy | large | map_export_publishing |
 | export_batch_maps | 1.0#cv1 | stable | artifact_creation | fast | light | medium | map_export_publishing |
@@ -276,6 +277,7 @@
 | publication_inspect | 1.0#cv1 | stable | pure | fast | light | small | map_export_publishing |
 | publication_prepare | 1.0#cv1 | stable | pure | fast | light | small | map_export_publishing |
 | publication_validate | 1.0#cv1 | stable | pure | fast | light | small | map_export_publishing |
+| python_workspace | 1.0#cv1 | stable | state_mutation | fast | light | small | python_code_execution |
 | quadrat_analysis | 1.0#cv1 | stable | deterministic_compute | fast | medium | medium | point_pattern_analysis |
 | query_dataset | 1.0#cv1 | stable | cacheable_read | medium | light | large | data_source_pipeline |
 | query_federated_chain | 1.0#cv1 | stable | cacheable_read | slow | heavy | large | federated_dataset_query |
@@ -562,7 +564,7 @@
 | webgis_layer_upsert | 1.0#cv1 | stable | state_mutation | medium | medium | medium | thematic_cartography |
 | webgis_layout_set | 1.0#cv1 | stable | state_mutation | fast | light | small | thematic_cartography |
 | webgis_list_composition_template_assets | 1.0#cv1 | stable | pure | fast | light | small | thematic_cartography |
-| webgis_map_acceptance_inspect | 1.0#cv1 | stable | unclassified | unknown | unknown | unknown | cartography_acceptance_qa |
+| webgis_map_acceptance_inspect | 1.0#cv1 | stable | pure | unknown | unknown | unknown | cartography_acceptance_qa |
 | webgis_map_combine | 1.0#cv1 | stable | state_mutation | medium | medium | medium | thematic_cartography |
 | webgis_map_design_apply | 1.0#cv1 | stable | state_mutation | medium | medium | medium | map_design |
 | webgis_map_design_check_bindings | 1.0#cv1 | stable | pure | fast | light | small | map_design |
@@ -574,7 +576,7 @@
 | webgis_map_operation | 1.0#cv1 | stable | state_mutation | medium | medium | medium | layer_display_control, map_viewport_control |
 | webgis_map_product | 1.0#cv2 | stable | state_mutation | medium | medium | medium | thematic_cartography |
 | webgis_map_remediation_apply | 1.0#cv1 | stable | state_mutation | unknown | unknown | unknown | cartography_acceptance_qa |
-| webgis_map_remediation_plan | 1.0#cv1 | stable | unclassified | unknown | unknown | unknown | cartography_acceptance_qa |
+| webgis_map_remediation_plan | 1.0#cv1 | stable | state_mutation | unknown | unknown | unknown | cartography_acceptance_qa |
 | webgis_map_series_add_member | 1.0#cv1 | stable | state_mutation | fast | light | small | map_series_authoring |
 | webgis_map_series_consistency | 1.0#cv1 | stable | pure | medium | light | medium | map_series_authoring |
 | webgis_map_series_create | 1.0#cv1 | stable | state_mutation | fast | light | small | map_series_authoring |

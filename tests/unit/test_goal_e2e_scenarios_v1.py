@@ -191,7 +191,10 @@ class TestScenario1TilesOverlay:
                 connection_profile={}, capabilities_json=[],
             ))
             db.add(CatalogItemModel(
-                id=item_id, source_id="ds-e2e-tiles", name="admin tiles",
+                # #2231 契约：adapter 的 dataset_id = 目录条目 name（`cid:tms`
+                # 形状，须与 add_ogc_tiles 声明的 collection 对齐）。展示文案
+                # 由 title 承载；种展示标题会让 tileset URL 解析错位 → 502。
+                id=item_id, source_id="ds-e2e-tiles", name=item_id,
                 title="admin tiles", geometry_type="tile_vector", feature_type="tile",
                 crs="EPSG:3857", bbox_json=None, tags_json=[],
                 descriptor_json={}, meta_profile_json={}, fingerprint="fp-e2e",

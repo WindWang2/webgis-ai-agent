@@ -29,6 +29,7 @@ from app.services.tool_dispatch_service import LEGACY_TOOL_NAME_MAP
 NON_TOOL_BACKTICKED_TERMS = {
     "ref_id",
     "show_refs",       # finalize_display 的参数名（prompt 以签名形式反引引用）
+    "input_refs",      # execute_python 的参数名（#2421 的 Python 编程提示段同样以反引引用）
     "render_type",
     "return_geometry",
     "untrusted_layer_name",

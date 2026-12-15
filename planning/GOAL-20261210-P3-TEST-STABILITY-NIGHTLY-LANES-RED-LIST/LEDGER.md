@@ -1,0 +1,25 @@
+# LEDGER — GOAL-20261210-P3 测试稳定性与 nightly 车道
+
+| 轮 | 改动 | 验证 | 判定 | 下一步 |
+|---|---|---|---|---|
+| 1 | worktree `../wt-20261210-p3`（基线 6c8d87af5）+ uv venv + pnpm install + 开局三读 + 前移核对（gate 已上游/j30j7 已根治）+ 规划文件落盘 + WP6 YAML 解析验证 | pip/pnpm 装机 exit 0；docker 探测失败（走回退口径）；quality-e2e.yml 解析 OK、gate 接线核对（real needs gate + available==true） | 通过 | WP1 基线 pass1 运行中 |
+| 2 | WP2 校验脚本 `scripts/check_shard_order_independence.py` 落盘（ruff 绿）；WP4 分诊回报：g48 缺 `test.setTimeout`（90s COG 分档被全局 60s 截断）→ 补 real 腿 setTimeout(150_000)；j30/j7 缺键 0 | ruff All checks passed；g48:125-131 补录；key-completeness `pnpm exec vitest run test/i18n/key-completeness.test.ts` 12 passed（3.08s）；test_georeferencing_api 归分片 1（510%6==0）、401 未修归 P2 域 | 通过 | 等 pass1/审计，落 WP1 修复 |
+| 3 | 基线三遍取证（19/16/19 failed）+ 单跑复测：稳定核 12 例单跑即红（确定性），翻转集为配对耦合；锁 ogc 种子（#2231）+ coverage 异常序（产品）+ scope 中间件角色 三根因 | pass1/2/3 junitxml + alone-core 12 failed 复现；探针 traceback 坐实 dataset_id 404 链与 INSUFFICIENT_SCOPE admin:write | 通过 | 落稳定核修复 |
+| 4 | 稳定核修复 5 文件：ogc/goal_e2e 种子 name=cid:tms；`ogc_service_tools.py` CoverageReadError 分支前置（产品 typed 契约修复）；spatial 夹具默认 admin；dataset_semantics patch 目标迁 store.record_memory + fake begin_nested；data_plane 扫描器只钉 import-time 层 | ogc 8 passed；goal_e2e 4 passed；spatial 29 passed；dataset_semantics 16 passed；data_plane 2 passed；ruff 绿 | 通过 | 二分翻转集毒源 |
+| 5 | 翻转集根因坐实：spatial `monkeypatch.setitem(app.dependency_overrides,…)` undo 晚于夹具 pop → 跨测试回插 get_current_user（writer/TC-09 探针实证）→ 两处改直接赋值（TC-09 兜底） | spatial→envelope→cockpit 56 passed；全翻转集链 81 passed；全仓该模式仅 2 处 | 通过 | 修复后分片 4 三遍验收 |
+| 6 | WP3 flaky 10 例达标验证（零改码）：单跑 + `-n 2`×2 全绿（12-09 波修复 + D6 泄漏根治覆盖）；golden 语料漂移（分片 5/P5 域）如实披露 | pi_issue2210/workflow_transactions/chaos/template_v9/georef_render_pub/round2A4/pi_surface/quality_engine 全绿；pi_surface -n 2 两遍 6 passed×2 | 通过 | WP1 三遍绿 + WP4/WP5 车道 |
+| 7 | 修复后分片 4 pass 1（CI 命令本地 `-n 2` 口径）：**0 failed**；三遍总数恒等核对（5707+19=5710+16=5707+19=5726） | `5726 passed, 21 skipped, 0 failed`（26:42，junitxml /tmp/p3-shard4-passpost1b.xml）；注：首次 post1 被 SIGTERM 杀于 40%（exit 143，环境瞬时事件，非测试面），重跑即绿 | 通过 | pass 2/3 链跑中 |
+| 8 | 修复后 pass 2 / pass 3 链跑 + 逆序一遍（tac 清单）+ `--compare-only` 裁定 | pass2 `5726 passed, 0 failed`（29:04）；pass3 `5726 passed, 0 failed`（30:07）；逆序 `5726 passed, 0 failed`（23:23）；`ORDER-INDEPENDENCE OK: failure sets identical`（正向 0 vs 逆序 0） | 通过 | WP4/WP5 车道 |
+| 13 | 独立 review（ACCEPT-AFTER-FIXES，P0×0/P1×1/P2×6/P3×7）全部清偿：脚本拒裁/扫描器 allowlist/守卫 setattr/factory 复位/文档四列总账/措辞与引号修正；提交 `fd5ae3c25` | 各修复文件复核：data_plane 2 passed、dataset_semantics 16 passed、spatial+2 文件 47 passed ×2、守卫 7 passed ×2；`git diff --check` OK | 通过 | 最终树三遍终验 |
+| 14 | **最终树（提交 fd5ae3c25）分片 4 三遍终验** + 最终树逆序一遍（review 清偿后重跑，证据严格对应提交内容） | final1 `5726 passed, 21 skipped, 0 failed`（29:23）；final2 `5726 passed, 0 failed`（28:53）；final3 `5726 passed, 0 failed`（28:26）；最终树逆序见轮 15 | 通过 | 逆序裁定 + push/PR |
+| 15 | 最终树逆序（tac 清单）整分片 + `--compare-only` 裁定 | 逆序 `5726 passed, 21 skipped, 0 failed`（21:50）；`testcases=5747/5747`、`ORDER-INDEPENDENCE OK: failure sets identical`（正向 final1 0 vs 逆序 0） | 通过 | push + PR |
+
+| 9 | WP5 full mock 车道实跑（goal 口径）：主套件 grep-invert journey-61 `--workers=1`；j61 单跑；axe | 主套件 **51 passed / 24 skipped**（3.9m）；j61 **3 passed**（39.3s）；a11y **5 passed**（16.1s） | 通过 | WP4 取证 |
+| 10 | WP4 取证（无 docker → 修复单逐项证据 + mock 同路径）：j1 mock 专项；g48 后端回归网；test_georeferencing_api 现状 | j1 `1 passed / 1 skipped`（8.7s，real 腿 mock 模式正确 skip）；`pytest -k georeferencing` **63 passed / 19 skipped**；`test_georeferencing_api.py` **4 passed**（12-07 的 3 例 401 红已在 master 清偿）；real 车道 not_run（无 docker，如实披露） | 通过 | 红清单+终验+review |
+| 11 | WP7 重写 `docs/quality/SHARD_RED_LIST.md`（三阶段总账 + 分片 4 证据 + 归属分类）；WP8 `docs/quality/README.md` 旅程车道节已落 | 文档落盘；分片 5 golden 语料漂移（P2/P4/P5 域）登记披露；环境型 skip 口径保留 | 通过 | 终验 |
+| 12 | 防回归守卫：`tests/test_pytest_module_name_uniqueness.py` 追加 dependency_overrides 清理纪律测试（负向 fixture 带牙齿；落分片 1 既有文件，分片 4 清单不变）；终验套件 | 守卫文件 7 passed ×2（新用例 2 passed ×2）；`ruff check app/ tests/ main.py manage.py` All checks passed；`pnpm run lint` exit 0；`pnpm run typecheck` exit 0；`git diff --check` OK；key-completeness 12 passed | 通过 | 独立 review + PR |
+| 16 | 提交前发现 origin/master 两度前移（#2410–#2413，210 文件 +19k 行）→ 零冲突 rebase 到 ec60e6d24；分片 4 清单 488→490（轮转位移） | rebase 无冲突；diff 19 文件不变；新清单生成 490 模块 | 通过 | 新清单四轮取证 |
+| 17 | 新清单四轮（p1/p2/p3/逆序）：24/26/25/29 failed；稳定核 24 + 翻转 7；纯净 ec60e6d24 同文件集单跑 25 failed（稳定核 ⊆ 基线同集，非本波引入） | 逐案 comm 比对：mine-union 31 = baseline 25 + 翻转 6（ABI×5/parity×1）；翻转 7 含 workflow_guards stale E2E | 通过 | 翻转根因修复 |
+| 18 | 翻转根因（D7）：runtime manifest 缓存跨文件残留 → 三受害文件加 autouse invalidate 夹具；探针与毒源配对验证 | 探针全绿 23 passed；受害组 standalone 17×2；毒源配对 23/49 passed；workflow_guards stale 2 passed | 通过 | 前端复验 |
+| 19 | rebase 树前端复验（D8）：renderer.test.ts typecheck 基线红（#2410，纯净基线同样 52 错）跨波维护修复；lint/typecheck/key-completeness/full 车道/j61/axe/j1 | typecheck exit 0（修复前 52 错）；renderer 45 passed；lint 0；key-completeness 12；full **53 passed/24 skipped**（3.9m）；j61 3 passed；axe 5 passed；j1 mock 1 passed/1 skipped | 通过 | 新树四轮终验 |
+| 20 | 最终树 f1/f2/f3/逆序：24/25/25/25；差异唯一例 = `test_p4_metrics`（#2413 时间炸弹，D9；f1 在 UTC 12:00 前通过）→ 测试改用真实相对时刻 | p4_metrics 5 passed ×2；基线复现同样红（非本波引入） | 通过 | 确认链 g1/g2/grev |

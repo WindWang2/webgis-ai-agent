@@ -28,8 +28,21 @@ from app.services.print_layout_authoring.units import mm_to_pt, pt_to_mm
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 _VENDORED_TTF = REPO_ROOT / "app" / "lib" / "cartography" / "fonts" / "NotoSansSC-Regular-subset.ttf"
-_NOTO_DIR = Path("/usr/share/fonts/noto-cjk")
 _TTF_DIR = Path("/usr/share/fonts/TTF")
+
+#: 同名 TTC 的多布局候选（首个存在的生效）：手工布局在前，发行版包布局
+#: （Debian/Ubuntu ``fonts-noto-cjk`` 装在 opentype/truetype/noto）在后——
+#: 只认单一布局会让 CI/其它发行版把可用字体误报为不可用。
+_NOTO_CJK_DIRS = (
+    Path("/usr/share/fonts/noto-cjk"),
+    Path("/usr/share/fonts/opentype/noto"),
+    Path("/usr/share/fonts/truetype/noto"),
+)
+
+
+def _cjk_candidates(filename: str) -> List[Tuple[str, str]]:
+    return [(str(directory / filename), "SC") for directory in _NOTO_CJK_DIRS]
+
 
 #: (weight, style) → 候选文件 + TTC 中期望的 family 名（用于选 SC 字体）。
 FONT_RESOURCES: Dict[str, Dict[str, Any]] = {
@@ -44,16 +57,16 @@ FONT_RESOURCES: Dict[str, Dict[str, Any]] = {
         "family": "Noto Sans CJK SC",
         "embedded": False,
         "variants": {
-            ("normal", "normal"): [(str(_NOTO_DIR / "NotoSansCJK-Regular.ttc"), "SC")],
-            ("bold", "normal"): [(str(_NOTO_DIR / "NotoSansCJK-Bold.ttc"), "SC")],
+            ("normal", "normal"): _cjk_candidates("NotoSansCJK-Regular.ttc"),
+            ("bold", "normal"): _cjk_candidates("NotoSansCJK-Bold.ttc"),
         },
     },
     "noto-serif-cjk-sc": {
         "family": "Noto Serif CJK SC",
         "embedded": False,
         "variants": {
-            ("normal", "normal"): [(str(_NOTO_DIR / "NotoSerifCJK-Regular.ttc"), "SC")],
-            ("bold", "normal"): [(str(_NOTO_DIR / "NotoSerifCJK-Bold.ttc"), "SC")],
+            ("normal", "normal"): _cjk_candidates("NotoSerifCJK-Regular.ttc"),
+            ("bold", "normal"): _cjk_candidates("NotoSerifCJK-Bold.ttc"),
         },
     },
     "dejavu-sans": {
@@ -306,6 +319,22 @@ def _fallback_metrics(style: str = "normal") -> Optional[Tuple[Any, Any, int]]:
         return None
 
 
+def _missing_advance_pt(ch: str, size_pt: float,
+                        fallback: Any = None) -> float:
+    """缺字码位的宽度：优先借兜底族真实 advance（渲染时正是它接手）；
+    仍缺则按东亚宽字符 1.0em / 其它 0.6em 估计，并如实报告缺字。"""
+    if fallback is not None:
+        fcmap, fhmtx, fupem = fallback
+        fgid = fcmap.get(ord(ch))
+        if fgid is not None:
+            try:
+                fadv = fhmtx[fgid][0]
+            except (KeyError, IndexError, TypeError):
+                fadv = fupem
+            return float(fadv) / float(fupem) * size_pt
+    return size_pt * (1.0 if _is_wide(ch) else 0.6)
+
+
 def _advance_pt(ch: str, cmap: Any, hmtx: Any, upem: int,
                 size_pt: float,
                 fallback: Any = None) -> float:
@@ -317,18 +346,7 @@ def _advance_pt(ch: str, cmap: Any, hmtx: Any, upem: int,
         )
     gid = cmap.get(ord(ch))
     if gid is None:
-        # 缺字：优先用兜底族真实 advance（渲染时正是它接手）；仍缺则按
-        # 东亚宽字符 1.0em / 其它 0.6em 估计，并如实报告缺字。
-        if fallback is not None:
-            fcmap, fhmtx, fupem = fallback
-            fgid = fcmap.get(ord(ch))
-            if fgid is not None:
-                try:
-                    fadv = fhmtx[fgid][0]
-                except (KeyError, IndexError, TypeError):
-                    fadv = fupem
-                return float(fadv) / float(fupem) * size_pt
-        return size_pt * (1.0 if _is_wide(ch) else 0.6)
+        return _missing_advance_pt(ch, size_pt, fallback)
     try:
         adv = hmtx[gid][0]
     except (KeyError, IndexError, TypeError):
@@ -336,11 +354,35 @@ def _advance_pt(ch: str, cmap: Any, hmtx: Any, upem: int,
     return float(adv) / float(upem) * size_pt
 
 
+def _grapheme_advance_pt(grapheme: str, cmap: Any, hmtx: Any, upem: int,
+                         size_pt: float, fallback: Any) -> float:
+    """一个字素簇的宽度（pt），与打包量测同一口径。
+
+    逐码位真实 advance；缺字码位借兜底族真实 advance（渲染时正是兜底族
+    接手），仍缺按 EAW 宽度估。含缺字的**多码位簇**按一个兜底字形（1.0em）
+    计——emoji / RI / 修饰簇是一个兜底字形，不是逐码位各估一次。
+    """
+    width = 0.0
+    has_missing = False
+    for ch in grapheme:
+        if unicodedata.category(ch) in {"Mn", "Me", "Cf", "Cc"}:
+            continue
+        if cmap.get(ord(ch)) is None:
+            has_missing = True
+        width += _advance_pt(ch, cmap, hmtx, upem, size_pt, fallback)
+    if has_missing and len(grapheme) > 1:
+        width = size_pt
+    return width
+
+
 def measure_text_pt(text: str, font_id: str, size_pt: float,
                     letter_spacing_pt: float = 0.0,
                     weight: str = "normal", style: str = "normal") -> float:
     """真实字体度量（pt）。不用 len(text)。"""
-    if font_id == DEFAULT_FONT_ID:
+    if font_id == DEFAULT_FONT_ID and not check_glyphs(text, font_id, weight, style):
+        # 仅当内嵌子集**完整覆盖**文本时才走打包量测快路径；有缺字必须落到
+        # 下方 fontTools 路径——在那里缺字按受控兜底族的真实 advance 度量
+        # （渲染时正是兜底族接手），而不是快路径里的 .notdef/估宽。
         try:
             return get_bundled_font_profile(weight=weight, style=style).measure(
                 text, font_size=size_pt, letter_spacing=letter_spacing_pt,
@@ -355,11 +397,11 @@ def measure_text_pt(text: str, font_id: str, size_pt: float,
     except Exception:
         return len(text) * size_pt * 0.6
     fallback = _fallback_metrics(style)
-    width = sum(_advance_pt(ch, cmap, hmtx, upem, size_pt, fallback)
-                for ch in text)
-    grapheme_count = sum(1 for _ in iter_graphemes(text))
-    if grapheme_count > 1:
-        width += letter_spacing_pt * (grapheme_count - 1)
+    graphemes = list(iter_graphemes(text))
+    width = sum(_grapheme_advance_pt(g, cmap, hmtx, upem, size_pt, fallback)
+                for g in graphemes)
+    if len(graphemes) > 1:
+        width += letter_spacing_pt * (len(graphemes) - 1)
     return width
 
 

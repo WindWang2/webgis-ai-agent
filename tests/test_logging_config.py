@@ -1,12 +1,25 @@
 """日志配置模块测试"""
 import logging
 
+import pytest
 
 from app.core.logging_config import (
     get_logger,
     setup_logging_from_env,
     _get_shared_file_handler,
 )
+
+
+@pytest.fixture(autouse=True)
+def _restore_root_log_level():
+    # setup_logging_from_env() 直接改根日志器级别，没有还原面。不还原会把
+    # DEBUG 留给同 worker 的后续所有测试（12-13 P2 D38）：下游
+    # test_pi_bridge_leak 的 tracemalloc 字节守卫因此把 1.3 万条 DEBUG 记录
+    # 计成 26MB「保留内存」—— 逆序分片稳定红。
+    root = logging.getLogger()
+    level = root.level
+    yield
+    root.setLevel(level)
 
 
 class TestGetLogger:

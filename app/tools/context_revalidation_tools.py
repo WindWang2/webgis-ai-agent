@@ -14,8 +14,36 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolExecutionPolicy, ToolRegistry
+from app.utils.best_effort import best_effort
 
 logger = logging.getLogger(__name__)
+
+
+def _caller_project_id() -> str:
+    """当前 turn 调用方的**服务端** project —— scope 门的输入，绝不取模型值。
+
+    0122fd956（#2062）起 scope 门不再用 mission 自身记录代填 project：省略
+    project 的调用对 project 域 mission 恒 ``scope_mismatch``（防跨项目
+    mission 门绕过）。工具面因此必须透传调用方 project —— 身份源与 chat
+    路径同源：``ToolExecutionContext``（已验证 turn 入口的 caller 身份）优先，
+    回落 ``RuntimeContext.project_id``（HTTP 入口解析的活动项目）。两者皆
+    缺席 → ``""``（下游 scope 门 fail-closed）。
+    """
+    # #1549：身份源不可用 → 无 project（下游拒绝），经 best_effort 可见降级。
+    with best_effort(
+        "caller-project-resolve",
+        "tools-context-revalidation-caller-project-best-effort",
+    ):
+        from app.core.runtime_context import current_runtime_context
+        from app.services.provenance.context import get_tool_execution_context
+
+        ctx = get_tool_execution_context()
+        if ctx is not None and ctx.project_id:
+            return str(ctx.project_id)[:64]
+        runtime = current_runtime_context()
+        if runtime is not None and runtime.project_id:
+            return str(runtime.project_id)[:64]
+    return ""
 
 
 class ContextRevalidationArgs(BaseModel):
@@ -91,6 +119,7 @@ def register_context_revalidation_tools(registry: ToolRegistry):
                 session_id,
                 claim_ids=claim_ids or [],
                 reaffirm_texts=reaffirm_texts or [],
+                project_id=_caller_project_id(),
             )
         except Exception as exc:  # noqa: BLE001 — 工具面失败不外溢堆栈
             logger.warning("[gis_context] revalidate tool failed: %s", type(exc).__name__)
@@ -137,6 +166,7 @@ def register_context_revalidation_tools(registry: ToolRegistry):
 
             ok, reason = await bind_session_mission(
                 session_id, mission_id,
+                project_id=_caller_project_id(),
             )
             return {"ok": ok, "reason": reason}
         except Exception as exc:  # noqa: BLE001 — 工具面失败不外溢堆栈

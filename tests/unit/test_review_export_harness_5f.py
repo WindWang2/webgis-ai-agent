@@ -136,7 +136,12 @@ def test_pdf_legend_and_scale_text_receive_cjk_font(monkeypatch):
     monkeypatch.setattr(figure, "text", lambda *args, **kwargs: texts.append(kwargs))
     font = FontProperties(family=["sans-serif"])
     _draw_legend_box(figure, [{"color": "red", "label": "耕地"}], font)
-    _draw_scale_bar(figure, None, {"nice": {"px": 100}, "label": "10公里"}, {"width": 1000}, font)
+    # F2（#2128）起 _draw_scale_bar 经 ax_map.images 取影像真实显示宽（None
+    # 不再是合法输入）—— fixture 随动给真 Axes（无 images → 走轴盒回退）；
+    # 并补 metersPerPixel 键（>0 门；bar 100px / frame 1000px 不触发截断改写）。
+    ax = figure.add_subplot()
+    _draw_scale_bar(figure, ax, {"nice": {"px": 100}, "label": "10公里",
+                                 "metersPerPixel": 1.0}, {"width": 1000}, font)
     assert len(texts) == 2
     assert all(text["fontproperties"] is font for text in texts)
 

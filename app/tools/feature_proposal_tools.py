@@ -59,6 +59,7 @@ def register_feature_proposal_tools(registry: ToolRegistry) -> None:
             "title": "optional human-readable title",
             "submit": "true to submit for review immediately (default false = draft)",
         },
+        tags=["要素变更提案", "feature change proposal", "起草", "draft", "矢量编辑"],
         capabilities=['vector_change_proposal'],
     )
     async def vector_change_proposal_create(
@@ -133,6 +134,7 @@ def register_feature_proposal_tools(registry: ToolRegistry) -> None:
             "status": "optional status filter (draft/submitted/approved/merging/merged/...)",
             "proposal_id": "optional — return this proposal's detail instead of a list",
         },
+        tags=["要素变更提案", "feature proposals", "提案列表", "list", "按状态查询"],
         capabilities=['vector_change_proposal'],
     )
     async def vector_change_proposal_list(
@@ -186,6 +188,7 @@ def register_feature_proposal_tools(registry: ToolRegistry) -> None:
             "proposal_id": "proposal to inspect",
             "page": "delta page (1-based, default 1)",
         },
+        tags=["要素变更提案", "proposal diff", "候选差异", "冲突报告", "conflict"],
         capabilities=['vector_change_proposal'],
     )
     async def vector_change_proposal_diff(
@@ -249,6 +252,7 @@ def register_feature_proposal_tools(registry: ToolRegistry) -> None:
         param_descriptions={
             "proposal_id": "proposal to preview a rebase for",
         },
+        tags=["要素变更提案", "rebase", "重定基底", "冲突预览", "preview"],
         capabilities=['vector_change_proposal'],
     )
     async def vector_change_proposal_rebase_preview(

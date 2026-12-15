@@ -53,6 +53,10 @@ async def export_client(tmp_path, monkeypatch):
                 frames_skipped=0, target_dpi=300, diagnostics=[], disclosures=[],
                 component_coverage={}, layout_version=None, spec_fingerprint=None,
                 atlas=False, atlas_pages=None,
+                # G34 出版面起 route/map.py 消费 render 回执的 constraint_layout
+                # 投影 —— mock 缺字段 = AttributeError（测试过期随动；
+                # 形状与 publication_export 的 default_factory 同款）。
+                constraint_layout={"constraint_layout": "not_evaluated"},
             ))
             monkeypatch.setattr(route, "_render_pdf_to_file", raster)
             monkeypatch.setattr(

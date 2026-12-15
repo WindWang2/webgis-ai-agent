@@ -63,7 +63,10 @@ def register_visual_context_tools(registry: ToolRegistry) -> None:
         registry,
         name="webgis_visual_evidence_read",
         domains=["cartography"],
-        tier=1,
+        # #678 棘轮（40 上限只减不增）：图片证据读取是条件触发面（仅当用户
+        # 附图/点名看图），降 tier-2 cartography 域 —— 制图关键词 +
+        # list_available_tools 自救可达；g36 证据存储/工作台 API 面不变。
+        tier=2,
         args_model=VisualEvidenceReadArgs,
         description=(
             "读取当前会话已授权的视觉证据（用户附的当前地图截图/框选局部/参考图），"

@@ -3,90 +3,50 @@
 > 本文件由 `python scripts/gen_quality_manifest.py` 从各 registry 与测试引用索引派生，请勿手改。唯一事实源：ToolRegistry / AlgorithmRegistry / CapabilityRegistry / ArtifactTypeRegistry / RecipeRegistry 与 tests/ 源码本身。
 
 - Manifest 版本：**2**
-- 内容指纹：`7b54d8c82f57e7f4…`
+- 内容指纹：`5b70f81ff347f7d1…`
 
 ## 总览
 
 | section | total | 静态测试引用 | findings |
 |---|---|---|---|
-| tools | 686 | 659 | 38 |
-| algorithms | 274 | 198 | 4 |
-| capabilities | 237 | 147 | 0 |
-| artifact_types | 24 | 23 | 1 |
+| tools | 688 | 688 | 0 |
+| algorithms | 274 | 203 | 0 |
+| capabilities | 238 | 151 | 0 |
+| artifact_types | 24 | 24 | 0 |
 | recipes | 166 | 166（conformance 由 workflow 闸保护） | 0 |
 
 ## 描述符富化闸（ADR-0103，可执行工具）
 
 | field | coverage | threshold | status |
 |---|---|---|---|
-| side_effect | 100% | 95% | PASS（缺 2） |
-| tags | 98% | 95% | PASS（缺 11） |
+| side_effect | 100% | 95% | PASS（缺 0） |
+| tags | 100% | 95% | PASS（缺 0） |
 | latency_class | 100% | 95% | PASS（缺 0） |
 | memory_class | 100% | 95% | PASS（缺 0） |
 | capabilities | 100% | 95% | PASS（缺 0） |
 
-**gate: PASS**（`total=686`）
+**gate: PASS**（`total=688`）
 
 ## 行为化覆盖与 findings 棘轮（Quality V2）
 
-- 工具行为证据：dispatch **320** / mention 339 / none 27（dispatch 覆盖率 47%）
-- findings 棘轮：**FAIL**（dispatch 下限 163，当前 320；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
-  - 违规：`ALGO_HEAVY_NO_VARIANTS` 当前 4 > 基线 1
-  - 违规：`ARTIFACT_TYPE_UNTESTED` 当前 1 > 基线 0
-  - 违规：`TOOL_DESCRIPTOR_INCOMPLETE` 当前 11 > 基线 0
-  - 违规：`TOOL_UNTESTED` 当前 27 > 基线 8
+- 工具行为证据：dispatch **349** / mention 339 / none 0（dispatch 覆盖率 51%）
+- findings 棘轮：**PASS**（dispatch 下限 347，当前 349；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
 
 ## Findings（派生线索，非缺陷判定）
 
 > 静态引用 ≠ 行为覆盖。findings 只回答"哪里没有任何测试证据"，修复优先级需结合 02-coverage-risk-map 的风险分级。
 
-### TOOL_UNTESTED（27）
+### TOOL_UNTESTED（0）
 
-- `habitat_suitability_analysis`（medium）— registered tool without any static test reference
-- `modelops_model_history`（medium）— registered tool without any static test reference
-- `resolve_field_semantics`（medium）— registered tool without any static test reference
-- `sample_random_points`（medium）— registered tool without any static test reference
-- `sample_stratified_points`（medium）— registered tool without any static test reference
-- `sample_systematic_grid`（medium）— registered tool without any static test reference
-- `support_transform_inspect`（medium）— registered tool without any static test reference
-- `ts_smooth_gapfill`（medium）— registered tool without any static test reference
-- `vector_change_proposal_rebase_preview`（medium）— registered tool without any static test reference
-- `webgis_coordop_cancel`（medium）— registered tool without any static test reference
-- `webgis_coordop_status`（medium）— registered tool without any static test reference
-- `webgis_diagram_symbol_apply`（medium）— registered tool without any static test reference
-- `webgis_diagram_symbol_inspect`（medium）— registered tool without any static test reference
-- `webgis_diagram_symbol_plan`（medium）— registered tool without any static test reference
-- `webgis_exploration_view_update`（medium）— registered tool without any static test reference
-- `webgis_field_contract_assess`（medium）— registered tool without any static test reference
-- `webgis_field_contract_result`（medium）— registered tool without any static test reference
-- `webgis_model_catalog`（medium）— registered tool without any static test reference
-- `webgis_print_layout_capabilities`（medium）— registered tool without any static test reference
-- `webgis_print_layout_inspect`（medium）— registered tool without any static test reference
-- `webgis_print_layout_pages`（medium）— registered tool without any static test reference
-- `webgis_print_layout_preview`（medium）— registered tool without any static test reference
-- `webgis_print_layout_propose`（medium）— registered tool without any static test reference
-- `webgis_session_budget_status`（medium）— registered tool without any static test reference
-- `webgis_session_model_status`（medium）— registered tool without any static test reference
-- `webgis_symbol_asset_create`（medium）— registered tool without any static test reference
-- `webgis_symbol_layer_preview`（medium）— registered tool without any static test reference
+（无）
 
 ### TOOL_DESTRUCTIVE_UNTESTED（0）
 
 （无）
 
-### TOOL_DESCRIPTOR_INCOMPLETE（11）
+### TOOL_DESCRIPTOR_INCOMPLETE（0）
 
-- `vector_change_proposal_create`（low）— missing descriptor fields: tags
-- `vector_change_proposal_diff`（low）— missing descriptor fields: tags
-- `vector_change_proposal_list`（low）— missing descriptor fields: tags
-- `vector_change_proposal_rebase_preview`（low）— missing descriptor fields: tags
-- `webgis_map_acceptance_inspect`（low）— missing descriptor fields: side_effect,tags
-- `webgis_map_remediation_apply`（low）— missing descriptor fields: tags
-- `webgis_map_remediation_plan`（low）— missing descriptor fields: side_effect,tags
-- `webgis_model_catalog`（low）— missing descriptor fields: tags
-- `webgis_session_budget_status`（low）— missing descriptor fields: tags
-- `webgis_session_model_status`（low）— missing descriptor fields: tags
-- `webgis_turn_context_receipt`（low）— missing descriptor fields: tags
+（无）
 
 ### CAPABILITY_NO_PRODUCER（0）
 
@@ -100,12 +60,9 @@
 
 （无）
 
-### ALGO_HEAVY_NO_VARIANTS（4）
+### ALGO_HEAVY_NO_VARIANTS（0）
 
-- `data.linked_exploration.preview`（medium）— memory_cost=high but no backend_variants scale windows
-- `network.temporal_accessibility`（medium）— memory_cost=high but no backend_variants scale windows
-- `network.temporal_route`（medium）— memory_cost=high but no backend_variants scale windows
-- `terrain.cost_distance`（medium）— memory_cost=high but no backend_variants scale windows
+（无）
 
 ### ALGO_SEED_POLICY_CONFLICT（0）
 
@@ -115,9 +72,9 @@
 
 （无）
 
-### ARTIFACT_TYPE_UNTESTED（1）
+### ARTIFACT_TYPE_UNTESTED（0）
 
-- `event_table`（medium）— artifact type without any static test reference
+（无）
 
 ## 已知边界
 

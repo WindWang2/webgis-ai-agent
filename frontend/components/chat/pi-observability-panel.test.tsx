@@ -201,3 +201,53 @@ describe('PiObservabilityPanel — Pi 运行时可观测（ADR-0339 WP1）', () 
     );
   });
 });
+
+// ── ADR-0342 WP1：provider 切换归属率 ─────────────────────────────────────
+describe('PiObservabilityPanel — provider_switch 归属率（ADR-0342 WP1）', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+  });
+
+  it('attributed_ratio 在场：呈现归属率与三桶计数', async () => {
+    mount({
+      ...FULL,
+      provider_switch: {
+        ...FULL.provider_switch,
+        attributed: 3,
+        unattributed: 1,
+        unattributed_by_design: 2,
+        attributed_ratio: 0.75,
+      },
+    } as PiObservabilityView);
+    await screen.findByTestId('pi-observability-panel');
+    const toggle = screen.getByTestId('pi-observability-toggle');
+    const { userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup();
+    await user.click(toggle);
+    const line = await screen.findByText(
+      /切换归属率 75%（已归属 3 · 无法归属 1）/,
+    );
+    expect(line).toBeTruthy();
+    // 设计性不归属（failback）不进分母 —— 不在行内编造展示
+    expect(screen.queryByText(/by_design: 2/)).toBeNull();
+  });
+
+  it('无事件样本时诚实 unknown（不写 0%/100% 假值）', async () => {
+    mount({
+      ...FULL,
+      provider_switch: {
+        ...FULL.provider_switch,
+        attributed: 0,
+        unattributed: 0,
+        attributed_ratio: null,
+      },
+    } as PiObservabilityView);
+    await screen.findByTestId('pi-observability-panel');
+    const { userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('pi-observability-toggle'));
+    expect(
+      await screen.findByText(/切换归属率 unknown/),
+    ).toBeTruthy();
+  });
+});

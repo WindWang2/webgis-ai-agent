@@ -366,7 +366,12 @@ def _bounded_receipt(
             "estimate": {
                 k: legend.get("estimate", {}).get(k)
                 for k in ("field", "label", "unit", "unit_declared", "method",
-                          "actual_k", "breaks", "intervals")
+                          "actual_k", "breaks", "intervals",
+                          # legend_spec：paint 可预览的图例（6c32260d7 白名单
+                          # 遗漏——预览回执缺它则 UI/测试无法核对 paint stops
+                          # 与图例同源；与提交态 estimate_legend 同一 dict，
+                          # 有界面（palette+breaks+labels，无要素载荷）。
+                          "legend_spec")
             } if isinstance(legend.get("estimate"), dict) else None,
             "counts": legend.get("counts"),
             "missing": legend.get("missing"),

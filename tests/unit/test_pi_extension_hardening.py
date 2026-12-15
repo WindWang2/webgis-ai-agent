@@ -505,8 +505,10 @@ def test_before_agent_start_prefixes_unknown_opening(tmp_path: Path):
     """未识别的 preamble（未来上游再改写）仍走前缀兜底 —— 行为与原 shim 一致。"""
     dump = tmp_path / "native-tools.json"
     dump.write_text(json.dumps(_MINIMAL_DUMP), encoding="utf-8")
+    prompt_out = tmp_path / "rewritten-prompt.txt"
     unknown = "You are a harness of a different vendor entirely."
     script = f"""
+      import fs from "node:fs";
       import webgisExt from {json.dumps(EXTENSION_PATH.as_uri())};
       process.env.WEBGIS_NATIVE_TOOLS_PATH = {json.dumps(str(dump))};
       const pi = {{
@@ -516,10 +518,14 @@ def test_before_agent_start_prefixes_unknown_opening(tmp_path: Path):
       }};
       webgisExt(pi);
       const out = await pi._h({{ systemPrompt: {json.dumps(unknown)}, prompt: "q" }});
-      process.stderr.write(out.systemPrompt);
+      fs.writeFileSync({json.dumps(str(prompt_out))}, out.systemPrompt);
     """
     res = _run_node_script(script)
-    text = res.stderr.strip()
+    assert res.returncode == 0
+    # usage_recorder（vendor <1.8.0 能力探测）在扩展装载时打一行有界 stderr
+    # 诊断（usage_recorder.mjs 契约）—— 断言改读落盘的改写后 prompt，
+    # 不与诊断行耦合；断言强度不变（身份必须领起 + 原 preamble 保留）。
+    text = prompt_out.read_text(encoding="utf-8")
     assert text.splitlines()[0].startswith("You are GeoAgent")
     assert unknown in text
 

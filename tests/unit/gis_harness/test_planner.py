@@ -166,6 +166,14 @@ class TestGoldenPlan:
 
 class TestCapabilityResolution:
     def test_capability_map_covers_plan_capabilities(self):
+        # CAPABILITY_TOOLS 是 runtime_manifest 进程缓存的惰性派生视图：
+        # 同 worker 前序测试可能留下带 scratch/空 registry 的编译快照
+        # （顺序污染 —— 12-06 D 类「harness 顺序独立性」面归 P3）。本测试
+        # 断言的是**当前真实注册表**的视图 —— 按 runtime_manifest 文档纪律
+        # 「测试/模板注册后传 refresh=True」先强制重编译，消除顺序依赖。
+        from app.lib.gis.runtime_manifest import get_runtime_manifest
+
+        get_runtime_manifest(refresh=True)
         from app.services.gis_harness.planner import CAPABILITY_TOOLS
 
         for recipe_caps in ("poi_query", "admin_aggregation", "kde_density"):

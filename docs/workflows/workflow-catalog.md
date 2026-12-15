@@ -6,7 +6,7 @@
 
 - Registry 总量：**166**（V1 seeds 17 + 领域包 149）
 - 领域包：**24** 个
-- Registry 内容指纹：`55218fdbd910fb5b…`
+- Registry 内容指纹：`f7ba9ec0e68def97…`
 
 ## V3 分层组合总览
 
@@ -14,7 +14,7 @@
 - Composite Recipe（跨族组合）：**12**
 - Scenario Template（场景模板）：**7**
 - 分层实体合计：**339**（覆盖靠组合生成，不是平铺复制）
-- 分层指纹：`4c30d3cf9195451c…`
+- 分层指纹：`edc9b6de2f218426…`
 
 ## Workflow Families（派生投影）
 
@@ -898,11 +898,11 @@ H3 六边形格网聚合密度：格网计数 choropleth（聚合表达，非核
 - 任务族：`watershed_analysis`, `administrative_statistic`
 - 主制图：`administrative_choropleth`；辅：`proximity_overlay`
 - 核心能力：`raster_source`, `terrain_hydrology`, `admin_boundary_query`, `admin_aggregation`, `rate_aggregation`
-- 数据角色：`elevation`*（block）, `boundary`*（block）（`*` = 必选）
+- 数据角色：`elevation`*（block）, `boundary`*（block）, `denominator`*（block）（`*` = 必选）
 - 科学义务：`hydro_dem_band_required`（precondition → TERRAIN_DEM_BAND_REQUIRED）；`hydro_dem_conditioned`（transformation → HYDRO_DEM_CONDITIONING_REQUIRED）；`hydro_metric_crs`（precondition → HYDRO_METRIC_CRS_REQUIRED）；`drainage_density_denominator`（denominator → DRAINAGE_DENSITY_MISSING_AREA）
 - 语义回退：`HYDRO_METRIC_CRS_REQUIRED` → dem_view（degraded）; `TERRAIN_DEM_BAND_REQUIRED` → summary（not_allowed）; `DATA_ROLE_MISSING_DENOMINATOR` → stream_length_stats（degraded）
 - 路由关键词：排水密度、河网密度、水系密度、drainage density
-- 内容指纹：`ce1f9ac5924db1e9…`
+- 内容指纹：`f5efdd3cf5606331…`
 
 ### `flood_extent_screening` — 淹没范围初筛
 
@@ -1670,7 +1670,7 @@ SAR 洪水范围制图（水体镜面反射低后向散射）：阈值敏感性�
 - 核心能力：`admin_boundary_query`, `admin_aggregation`, `category_breakdown`
 - 数据角色：`subject`*（block）, `boundary`*（block）, `measure`*（block）（`*` = 必选）
 - 路由关键词：排名、top、最多最少、统计排名、ranking by district、top n
-- 内容指纹：`83156d7b48f22ad8…`
+- 内容指纹：`945ea39826ab9650…`
 
 ### `categorical_composition_stats` — 类别构成统计
 
@@ -1693,7 +1693,7 @@ Geary's C 全局自相关（对局部差异更敏感），与 Moran's I 互为�
 - 数据角色：`subject`*（block）, `boundary`*（block）, `measure`*（block）（`*` = 必选）
 - 科学义务：`geary_numeric_field`（precondition → GEARY_NUMERIC_FIELD_REQUIRED）
 - 路由关键词：geary、geary c、geary检验、geary
-- 内容指纹：`e2bc8ce1e539b9a4…`
+- 内容指纹：`25d8c4183a1be573…`
 
 ### `general_g_cluster_analysis` — General G 聚集度分析
 
@@ -1705,7 +1705,7 @@ General G 全局聚集度检验：高值聚集 vs 低值聚集的全局判断。
 - 数据角色：`subject`*（block）, `boundary`*（block）, `measure`*（block）（`*` = 必选）
 - 科学义务：`general_g_numeric_field`（precondition → GENERAL_G_NUMERIC_FIELD_REQUIRED）
 - 路由关键词：general g、聚集度检验、高低值聚集、general g
-- 内容指纹：`55c98837f9ba660a…`
+- 内容指纹：`5d34c80db78e0a53…`
 
 ### `getis_ord_hotspot_significance` — Getis-Ord Gi* 显著性热点
 
@@ -1718,7 +1718,7 @@ Gi* 统计显著性热点/冷点图：只有检验条件满足才出显著结论
 - 科学义务：`gi_star_numeric_field`（precondition → GI_STAR_NUMERIC_FIELD_REQUIRED）；`gi_star_min_units`（precondition → GI_STAR_INSUFFICIENT_UNITS）
 - 语义回退：`GI_STAR_INSUFFICIENT_UNITS` → visual_density（degraded）; `HOTSPOT_SIGNIFICANCE_UNAVAILABLE` → visual_density（degraded）
 - 路由关键词：显著性热点、gi星、getis、热点检验、统计热点、getis-ord、gi star、statistically significant hotspot
-- 内容指纹：`137f79d106ffd306…`
+- 内容指纹：`ee3c81c151d9a0f2…`
 
 ### `global_moran_autocorrelation` — 全局空间自相关（Moran's I）
 
@@ -1731,7 +1731,7 @@ Gi* 统计显著性热点/冷点图：只有检验条件满足才出显著结论
 - 科学义务：`autocorr_numeric_field`（precondition → AUTOCORR_NUMERIC_FIELD_REQUIRED）；`autocorr_min_units`（precondition → AUTOCORR_INSUFFICIENT_UNITS）；`autocorr_multiple_testing_note`（disclosure → AUTOCORR_MULTIPLE_TESTING）
 - 语义回退：`AUTOCORR_INSUFFICIENT_UNITS` → descriptive_summary（degraded）
 - 路由关键词：全局自相关、莫兰指数、moran、空间自相关、global moran、spatial autocorrelation
-- 内容指纹：`548bc03ef5b43bbc…`
+- 内容指纹：`009f4fd73d3c698b…`
 
 ### `local_moran_lisa` — 局部自相关聚类图（LISA）
 
@@ -1744,7 +1744,7 @@ Local Moran's I 聚类图（HH/LL/HL/LH 四象限）：多重比较校正与聚�
 - 科学义务：`lisa_numeric_field`（precondition → LISA_NUMERIC_FIELD_REQUIRED）；`lisa_min_units`（precondition → LISA_INSUFFICIENT_UNITS）；`lisa_multiple_testing`（disclosure → LISA_MULTIPLE_TESTING）
 - 语义回退：`LISA_INSUFFICIENT_UNITS` → descriptive_summary（degraded）
 - 路由关键词：局部自相关、lisa、聚集图、冷点热点区、lisa、local moran、cluster map
-- 内容指纹：`ab6c388974a1d0a9…`
+- 内容指纹：`8d05f4c45273fa1c…`
 
 ### `rate_aggregation_choropleth` — 比率归一化专题图
 
@@ -1977,10 +1977,10 @@ DEM 坡度衍生 + 分级制图：米制 CRS 义务 + 单位（度/百分比）�
 - 主制图：`raster_surface`；辅：`isoline_contour`
 - 核心能力：`raster_source`, `terrain_slope`, `terrain_derivatives`, `zonal_statistics`
 - 数据角色：`elevation`*（block）（`*` = 必选）
-- 科学义务：`terrain_dem_required`（precondition → TERRAIN_DEM_BAND_REQUIRED）；`terrain_crs_metric`（precondition → TERRAIN_METRIC_CRS_REQUIRED）
+- 科学义务：`terrain_dem_required`（precondition → TERRAIN_DEM_BAND_REQUIRED）；`terrain_crs_metric`（precondition → TERRAIN_METRIC_CRS_REQUIRED）；`terrain_slope_units`（disclosure → TERRAIN_SLOPE_UNITS）
 - 语义回退：`TERRAIN_METRIC_CRS_REQUIRED` → dem_view（degraded）; `TERRAIN_DEM_BAND_REQUIRED` → summary（not_allowed）
 - 路由关键词：坡度、坡度分析、陡坡、slope analysis、steepness
-- 内容指纹：`2eeae5920edc6154…`
+- 内容指纹：`08269775ff2fb697…`
 
 ### `slope_zoning_constraint` — 坡度分区约束
 

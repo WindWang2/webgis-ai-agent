@@ -21,6 +21,8 @@ export interface StreamingChatHostProps {
   getSessionTokenFor: (sid: string) => string | null;
   activeSessionToken: string | null;
   sessionPlanView: SessionPlanViewState;
+  /** ADR-0344 WP3：分叉族树节点跳转（page 的 selectSession 链路）。 */
+  onOpenSession?: (sessionId: string) => void;
   applySessionPlanEvent: (eventName: string, data: unknown) => void;
   onRegisterViewportChange?: (fn: (center: [number, number], zoom: number, bearing: number, pitch: number) => void) => void;
   onMessagesChange?: (messages: any[]) => void;
@@ -44,6 +46,7 @@ export function StreamingChatHost({
   getSessionTokenFor,
   activeSessionToken,
   sessionPlanView,
+  onOpenSession,
   applySessionPlanEvent,
   onRegisterViewportChange,
   onMessagesChange,
@@ -102,6 +105,7 @@ export function StreamingChatHost({
       onClarificationRefresh={refreshPendingClarification}
       agentRuntime={agentRuntime}
       sessionPlan={sessionPlanView}
+      onOpenSession={onOpenSession}
       layoutMode={layoutMode}
     />
   );

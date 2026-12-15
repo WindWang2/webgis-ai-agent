@@ -848,6 +848,134 @@
     "title": "ApplyTrajectoryProductBody",
     "type": "object"
    },
+   "ApprovalRoleGrantView": {
+    "properties": {
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "granted_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Granted By"
+     },
+     "id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Id"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "roles": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Roles",
+      "type": "array"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "user_id": {
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "project_id",
+     "user_id"
+    ],
+    "title": "ApprovalRoleGrantView",
+    "type": "object"
+   },
+   "ApprovalRoleListResponse": {
+    "properties": {
+     "grants": {
+      "items": {
+       "$ref": "#/components/schemas/ApprovalRoleGrantView"
+      },
+      "title": "Grants",
+      "type": "array"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "ApprovalRoleListResponse",
+    "type": "object"
+   },
+   "ApprovalRoleSetRequest": {
+    "description": "授予/覆写/收回（roles=[] = 收回；词表 submitter/reviewer/publisher）。",
+    "properties": {
+     "roles": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Roles",
+      "type": "array"
+     },
+     "user_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id"
+    ],
+    "title": "ApprovalRoleSetRequest",
+    "type": "object"
+   },
+   "ApprovalRoleSetResponse": {
+    "properties": {
+     "grant": {
+      "$ref": "#/components/schemas/ApprovalRoleGrantView"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id",
+     "grant"
+    ],
+    "title": "ApprovalRoleSetResponse",
+    "type": "object"
+   },
    "ArtifactCloneResponse": {
     "description": "Clone-as-pointer：新行指向同一 content_location（零字节复制）。",
     "properties": {
@@ -1921,6 +2049,195 @@
      "status"
     ],
     "title": "AtlasSubmitResponse",
+    "type": "object"
+   },
+   "AtlasSubscriptionListResponse": {
+    "properties": {
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "subscriptions": {
+      "items": {
+       "$ref": "#/components/schemas/AtlasSubscriptionView"
+      },
+      "title": "Subscriptions",
+      "type": "array"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "AtlasSubscriptionListResponse",
+    "type": "object"
+   },
+   "AtlasSubscriptionUpdateRequest": {
+    "properties": {
+     "auto_upgrade": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Auto Upgrade"
+     },
+     "tracking": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tracking"
+     }
+    },
+    "title": "AtlasSubscriptionUpdateRequest",
+    "type": "object"
+   },
+   "AtlasSubscriptionUpgradeResponse": {
+    "properties": {
+     "copy_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Copy Id"
+     },
+     "domain": {
+      "default": "atlas",
+      "title": "Domain",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "AtlasSubscriptionUpgradeResponse",
+    "type": "object"
+   },
+   "AtlasSubscriptionView": {
+    "properties": {
+     "auto_upgrade": {
+      "title": "Auto Upgrade",
+      "type": "boolean"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created By"
+     },
+     "domain": {
+      "title": "Domain",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "last_seen_version": {
+      "title": "Last Seen Version",
+      "type": "integer"
+     },
+     "source_lineage_id": {
+      "title": "Source Lineage Id",
+      "type": "string"
+     },
+     "source_template_id": {
+      "title": "Source Template Id",
+      "type": "string"
+     },
+     "subscriber_project_id": {
+      "title": "Subscriber Project Id",
+      "type": "string"
+     },
+     "subscriber_template_id": {
+      "title": "Subscriber Template Id",
+      "type": "string"
+     },
+     "tracking": {
+      "title": "Tracking",
+      "type": "string"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "upstream_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Upstream Version"
+     },
+     "version_available": {
+      "default": false,
+      "title": "Version Available",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "domain",
+     "source_template_id",
+     "source_lineage_id",
+     "subscriber_project_id",
+     "subscriber_template_id",
+     "tracking",
+     "auto_upgrade",
+     "last_seen_version"
+    ],
+    "title": "AtlasSubscriptionView",
     "type": "object"
    },
    "AtlasTemplateApplyRequest": {
@@ -4370,7 +4687,7 @@
     "type": "object"
    },
    "BudgetCreateRequest": {
-    "description": "创建成本预算：作用域 + micro-USD 阈值 + opt-in 调度暂停位。",
+    "description": "创建成本预算：作用域 + micro-USD 阈值 + 口径维度 + opt-in 暂停位。",
     "properties": {
      "pause_scheduling": {
       "default": false,
@@ -4387,6 +4704,12 @@
       "minimum": 1.0,
       "title": "Threshold Micro Usd",
       "type": "integer"
+     },
+     "usage_scope": {
+      "default": "workflow_runs",
+      "maxLength": 16,
+      "title": "Usage Scope",
+      "type": "string"
      },
      "workflow_id": {
       "anyOf": [
@@ -4506,6 +4829,31 @@
        }
       ],
       "title": "Threshold Micro Usd"
+     },
+     "usage_breakdown": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Usage Breakdown"
+     },
+     "usage_scope": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Usage Scope"
      }
     },
     "required": [
@@ -4559,7 +4907,7 @@
     "type": "object"
    },
    "BudgetUpdateRequest": {
-    "description": "更新预算：阈值 / 暂停位 / 停用（缺省不改）。",
+    "description": "更新预算：阈值 / 暂停位 / 停用 / 口径（缺省不改）。",
     "properties": {
      "enabled": {
       "anyOf": [
@@ -4594,6 +4942,18 @@
        }
       ],
       "title": "Threshold Micro Usd"
+     },
+     "usage_scope": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Usage Scope"
      }
     },
     "title": "BudgetUpdateRequest",
@@ -4644,6 +5004,11 @@
      "updated_at": {
       "default": "",
       "title": "Updated At",
+      "type": "string"
+     },
+     "usage_scope": {
+      "default": "workflow_runs",
+      "title": "Usage Scope",
       "type": "string"
      },
      "workflow_id": {
@@ -17448,6 +17813,55 @@
     "title": "FlowQueryRequest",
     "type": "object"
    },
+   "ForkTreeNodeView": {
+    "additionalProperties": true,
+    "description": "分叉族树节点（只读投影；族根的 fork 字段为空值）。",
+    "properties": {
+     "checkpoint_found": {
+      "default": false,
+      "title": "Checkpoint Found",
+      "type": "boolean"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "depth": {
+      "default": 0,
+      "title": "Depth",
+      "type": "integer"
+     },
+     "forked_from_turn": {
+      "default": "",
+      "title": "Forked From Turn",
+      "type": "string"
+     },
+     "parent_session_id": {
+      "default": "",
+      "title": "Parent Session Id",
+      "type": "string"
+     },
+     "restore": {
+      "default": "",
+      "title": "Restore",
+      "type": "string"
+     },
+     "session_id": {
+      "default": "",
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "title": "ForkTreeNodeView",
+    "type": "object"
+   },
    "FormatCapability": {
     "description": "格式能力投影（来自真实驱动探测，非扩展名声明）。",
     "properties": {
@@ -25874,6 +26288,108 @@
      }
     },
     "title": "NodesCancelResponse",
+    "type": "object"
+   },
+   "NotificationListResponse": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/NotificationView"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "limit": {
+      "default": 20,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "NotificationListResponse",
+    "type": "object"
+   },
+   "NotificationReadResponse": {
+    "properties": {
+     "notification": {
+      "$ref": "#/components/schemas/NotificationView"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "notification"
+    ],
+    "title": "NotificationReadResponse",
+    "type": "object"
+   },
+   "NotificationView": {
+    "description": "单条通知（payload 引用式证据指针）。",
+    "properties": {
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "payload": {
+      "additionalProperties": true,
+      "title": "Payload",
+      "type": "object"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "read_at": {
+      "default": "",
+      "title": "Read At",
+      "type": "string"
+     },
+     "read_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Read By"
+     },
+     "type": {
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "project_id",
+     "type"
+    ],
+    "title": "NotificationView",
     "type": "object"
    },
    "ObjectScrubRequest": {
@@ -38115,6 +38631,142 @@
     "title": "SessionFeaturePageResponse",
     "type": "object"
    },
+   "SessionForkCompareResponse": {
+    "additionalProperties": true,
+    "description": "``GET /chat/sessions/{id}/fork-compare?other=``（只读对比）。\n\n同族判定（family root 相等）在服务层；差异模型风格对齐 workflow\ncompare：各侧决策日志（分叉后新增）/ 用量与成本（含 cost delta）/\n检查点状态，全部为既有权威的有界投影。",
+    "properties": {
+     "cost_delta_micro_usd": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Delta Micro Usd"
+     },
+     "decision_delta": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decision Delta"
+     },
+     "family_root": {
+      "default": "",
+      "title": "Family Root",
+      "type": "string"
+     },
+     "other_session_id": {
+      "default": "",
+      "title": "Other Session Id",
+      "type": "string"
+     },
+     "session_id": {
+      "default": "",
+      "title": "Session Id",
+      "type": "string"
+     },
+     "sessions": {
+      "additionalProperties": true,
+      "title": "Sessions",
+      "type": "object"
+     }
+    },
+    "title": "SessionForkCompareResponse",
+    "type": "object"
+   },
+   "SessionForkRequest": {
+    "additionalProperties": false,
+    "description": "``POST /chat/sessions/{id}/fork`` 请求体（turn 定位分叉点）。",
+    "properties": {
+     "turn_id": {
+      "description": "source 会话中作为分叉点的 turn id",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Turn Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "turn_id"
+    ],
+    "title": "SessionForkRequest",
+    "type": "object"
+   },
+   "SessionForkResponse": {
+    "additionalProperties": true,
+    "description": "分叉结果（typed：新会话 + 检查点继承四态 + 用量起点披露）。",
+    "properties": {
+     "continuation": {
+      "additionalProperties": true,
+      "title": "Continuation",
+      "type": "object"
+     },
+     "forked": {
+      "default": false,
+      "title": "Forked",
+      "type": "boolean"
+     },
+     "idempotent": {
+      "default": false,
+      "title": "Idempotent",
+      "type": "boolean"
+     },
+     "session_id": {
+      "default": "",
+      "title": "Session Id",
+      "type": "string"
+     },
+     "source_session_id": {
+      "default": "",
+      "title": "Source Session Id",
+      "type": "string"
+     },
+     "turn_id": {
+      "default": "",
+      "title": "Turn Id",
+      "type": "string"
+     },
+     "usage_baseline": {
+      "additionalProperties": true,
+      "title": "Usage Baseline",
+      "type": "object"
+     }
+    },
+    "title": "SessionForkResponse",
+    "type": "object"
+   },
+   "SessionForkTreeResponse": {
+    "additionalProperties": true,
+    "description": "``GET /chat/sessions/{id}/fork-tree`` 响应（只读族树投影）。",
+    "properties": {
+     "family_root": {
+      "default": "",
+      "title": "Family Root",
+      "type": "string"
+     },
+     "members": {
+      "items": {
+       "$ref": "#/components/schemas/ForkTreeNodeView"
+      },
+      "title": "Members",
+      "type": "array"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "title": "SessionForkTreeResponse",
+    "type": "object"
+   },
    "SessionGeneratedFilesPageResponse": {
     "description": "扩展目录端点响应（items 与旧契约同形，meta additive）。",
     "properties": {
@@ -40283,6 +40935,345 @@
     "title": "SkillUploadResponse",
     "type": "object"
    },
+   "SlaComplianceResponse": {
+    "description": "SLA 达成率（窗口聚合；无 SLA/无样本 → rate=None 诚实降级）。",
+    "properties": {
+     "breach_reasons": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Breach Reasons",
+      "type": "object"
+     },
+     "compliant_runs": {
+      "title": "Compliant Runs",
+      "type": "integer"
+     },
+     "evaluated_runs": {
+      "title": "Evaluated Runs",
+      "type": "integer"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rate"
+     },
+     "sla_count": {
+      "title": "Sla Count",
+      "type": "integer"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "window_days": {
+      "title": "Window Days",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "project_id",
+     "window_days",
+     "sla_count",
+     "evaluated_runs",
+     "compliant_runs"
+    ],
+    "title": "SlaComplianceResponse",
+    "type": "object"
+   },
+   "SlaCreateRequest": {
+    "description": "创建 SLA：作用域 + 判据（至少一项；可空 = 不判）。",
+    "properties": {
+     "max_duration_ms": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Duration Ms"
+     },
+     "max_queue_minutes": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Queue Minutes"
+     },
+     "min_success_rate": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "maximum": 1.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Min Success Rate"
+     },
+     "scope": {
+      "maxLength": 16,
+      "minLength": 1,
+      "title": "Scope",
+      "type": "string"
+     },
+     "workflow_id": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow Id"
+     }
+    },
+    "required": [
+     "scope"
+    ],
+    "title": "SlaCreateRequest",
+    "type": "object"
+   },
+   "SlaListResponse": {
+    "properties": {
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "slas": {
+      "items": {
+       "$ref": "#/components/schemas/SlaView"
+      },
+      "title": "Slas",
+      "type": "array"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "SlaListResponse",
+    "type": "object"
+   },
+   "SlaMutationResponse": {
+    "properties": {
+     "sla": {
+      "$ref": "#/components/schemas/SlaView"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "sla"
+    ],
+    "title": "SlaMutationResponse",
+    "type": "object"
+   },
+   "SlaUpdateRequest": {
+    "description": "更新 SLA：判据 / 启停（缺省不改）。",
+    "properties": {
+     "enabled": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Enabled"
+     },
+     "max_duration_ms": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Duration Ms"
+     },
+     "max_queue_minutes": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Queue Minutes"
+     },
+     "min_success_rate": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "maximum": 1.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Min Success Rate"
+     }
+    },
+    "title": "SlaUpdateRequest",
+    "type": "object"
+   },
+   "SlaView": {
+    "properties": {
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created By"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "last_evaluated_at": {
+      "default": "",
+      "title": "Last Evaluated At",
+      "type": "string"
+     },
+     "last_evaluated_run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Evaluated Run Id"
+     },
+     "last_state": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last State"
+     },
+     "max_duration_ms": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Duration Ms"
+     },
+     "max_queue_minutes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Queue Minutes"
+     },
+     "min_success_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Min Success Rate"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "scope": {
+      "title": "Scope",
+      "type": "string"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "workflow_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow Id"
+     }
+    },
+    "required": [
+     "id",
+     "scope",
+     "project_id",
+     "enabled"
+    ],
+    "title": "SlaView",
+    "type": "object"
+   },
    "SourceCreateResponse": {
     "additionalProperties": true,
     "description": "POST /data-fabric/sources 响应。",
@@ -41960,6 +42951,196 @@
      }
     },
     "title": "SubmitArgs",
+    "type": "object"
+   },
+   "SubscriptionListResponse": {
+    "properties": {
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "subscriptions": {
+      "items": {
+       "$ref": "#/components/schemas/SubscriptionView"
+      },
+      "title": "Subscriptions",
+      "type": "array"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "SubscriptionListResponse",
+    "type": "object"
+   },
+   "SubscriptionUpdateRequest": {
+    "description": "跟踪开关（tracking / auto_upgrade；auto_upgrade=on 隐含 latest）。",
+    "properties": {
+     "auto_upgrade": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Auto Upgrade"
+     },
+     "tracking": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tracking"
+     }
+    },
+    "title": "SubscriptionUpdateRequest",
+    "type": "object"
+   },
+   "SubscriptionUpgradeResponse": {
+    "properties": {
+     "copy_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Copy Id"
+     },
+     "domain": {
+      "default": "workflow",
+      "title": "Domain",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "SubscriptionUpgradeResponse",
+    "type": "object"
+   },
+   "SubscriptionView": {
+    "properties": {
+     "auto_upgrade": {
+      "title": "Auto Upgrade",
+      "type": "boolean"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created By"
+     },
+     "domain": {
+      "title": "Domain",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "last_seen_version": {
+      "title": "Last Seen Version",
+      "type": "integer"
+     },
+     "source_lineage_id": {
+      "title": "Source Lineage Id",
+      "type": "string"
+     },
+     "source_template_id": {
+      "title": "Source Template Id",
+      "type": "string"
+     },
+     "subscriber_project_id": {
+      "title": "Subscriber Project Id",
+      "type": "string"
+     },
+     "subscriber_template_id": {
+      "title": "Subscriber Template Id",
+      "type": "string"
+     },
+     "tracking": {
+      "title": "Tracking",
+      "type": "string"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "upstream_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Upstream Version"
+     },
+     "version_available": {
+      "default": false,
+      "title": "Version Available",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "domain",
+     "source_template_id",
+     "source_lineage_id",
+     "subscriber_project_id",
+     "subscriber_template_id",
+     "tracking",
+     "auto_upgrade",
+     "last_seen_version"
+    ],
+    "title": "SubscriptionView",
     "type": "object"
    },
    "SurveyCreateIn": {
@@ -46759,6 +47940,34 @@
       "title": "Series",
       "type": "array"
      },
+     "sla_breach_reasons": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Sla Breach Reasons",
+      "type": "object"
+     },
+     "sla_compliance_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sla Compliance Rate"
+     },
+     "sla_count": {
+      "default": 0,
+      "title": "Sla Count",
+      "type": "integer"
+     },
+     "sla_evaluated_runs": {
+      "default": 0,
+      "title": "Sla Evaluated Runs",
+      "type": "integer"
+     },
      "success_rate": {
       "anyOf": [
        {
@@ -47667,6 +48876,655 @@
      "snapshot_id"
     ],
     "title": "WorkspaceSnapshotSummary",
+    "type": "object"
+   },
+   "YearbookApprovalView": {
+    "description": "审批态投影（events 与发布事件同形）。",
+    "properties": {
+     "approval_status": {
+      "default": "",
+      "title": "Approval Status",
+      "type": "string"
+     },
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/YearbookEventView"
+      },
+      "title": "Events",
+      "type": "array"
+     }
+    },
+    "title": "YearbookApprovalView",
+    "type": "object"
+   },
+   "YearbookBatchPlanView": {
+    "description": "批量出图提交回执的 plan 摘要。",
+    "properties": {
+     "indicators": {
+      "default": 0,
+      "title": "Indicators",
+      "type": "integer"
+     },
+     "map_count": {
+      "default": 0,
+      "title": "Map Count",
+      "type": "integer"
+     },
+     "region_level": {
+      "default": "",
+      "title": "Region Level",
+      "type": "string"
+     },
+     "regions": {
+      "default": 0,
+      "title": "Regions",
+      "type": "integer"
+     },
+     "template": {
+      "default": "",
+      "title": "Template",
+      "type": "string"
+     },
+     "year": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Year"
+     }
+    },
+    "title": "YearbookBatchPlanView",
+    "type": "object"
+   },
+   "YearbookBatchRequest": {
+    "description": "批量出图提交（regions × indicators × 模板；有界帽在服务层）。",
+    "properties": {
+     "indicators": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Indicators",
+      "type": "array"
+     },
+     "region_level": {
+      "default": "province",
+      "maxLength": 16,
+      "title": "Region Level",
+      "type": "string"
+     },
+     "regions": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "title": "Regions",
+      "type": "array"
+     },
+     "template": {
+      "maxLength": 32,
+      "title": "Template",
+      "type": "string"
+     },
+     "title": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Title",
+      "type": "string"
+     },
+     "year": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Year"
+     }
+    },
+    "required": [
+     "regions",
+     "indicators",
+     "template"
+    ],
+    "title": "YearbookBatchRequest",
+    "type": "object"
+   },
+   "YearbookBatchStatusResponse": {
+    "properties": {
+     "approval": {
+      "$ref": "#/components/schemas/YearbookApprovalView"
+     },
+     "cancel_url": {
+      "default": "",
+      "title": "Cancel Url",
+      "type": "string"
+     },
+     "job": {
+      "$ref": "#/components/schemas/YearbookJobView"
+     },
+     "poll_url": {
+      "default": "",
+      "title": "Poll Url",
+      "type": "string"
+     },
+     "publications": {
+      "items": {
+       "$ref": "#/components/schemas/YearbookPublicationSummary"
+      },
+      "title": "Publications",
+      "type": "array"
+     },
+     "result": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Result"
+     }
+    },
+    "required": [
+     "job"
+    ],
+    "title": "YearbookBatchStatusResponse",
+    "type": "object"
+   },
+   "YearbookBatchSubmitResponse": {
+    "properties": {
+     "idempotent_reuse": {
+      "default": false,
+      "title": "Idempotent Reuse",
+      "type": "boolean"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/YearbookBatchPlanView"
+     },
+     "poll_url": {
+      "default": "",
+      "title": "Poll Url",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "job_id",
+     "status"
+    ],
+    "title": "YearbookBatchSubmitResponse",
+    "type": "object"
+   },
+   "YearbookDatasetCatalog": {
+    "description": "指标目录单数据集（动态词表来自 yearbook_catalog）。",
+    "properties": {
+     "dataset": {
+      "title": "Dataset",
+      "type": "string"
+     },
+     "indicators": {
+      "items": {
+       "$ref": "#/components/schemas/YearbookIndicator"
+      },
+      "title": "Indicators",
+      "type": "array"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "rows": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rows"
+     },
+     "years": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Years",
+      "type": "array"
+     }
+    },
+    "required": [
+     "dataset",
+     "label"
+    ],
+    "title": "YearbookDatasetCatalog",
+    "type": "object"
+   },
+   "YearbookEventView": {
+    "description": "发布审计事件投影（approval 事件与发布事件同形字段）。",
+    "properties": {
+     "action": {
+      "title": "Action",
+      "type": "string"
+     },
+     "actor": {
+      "default": "",
+      "title": "Actor",
+      "type": "string"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "detail": {
+      "title": "Detail"
+     },
+     "from_version": {
+      "title": "From Version"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "product_id": {
+      "title": "Product Id",
+      "type": "string"
+     },
+     "publication_id": {
+      "title": "Publication Id"
+     },
+     "to_version": {
+      "title": "To Version"
+     }
+    },
+    "required": [
+     "id",
+     "product_id",
+     "action"
+    ],
+    "title": "YearbookEventView",
+    "type": "object"
+   },
+   "YearbookIndicator": {
+    "description": "指标目录条目（名称即查询 key；unit 仅乡镇卷声明）。",
+    "properties": {
+     "dataset": {
+      "title": "Dataset",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "unit": {
+      "default": "",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "dataset"
+    ],
+    "title": "YearbookIndicator",
+    "type": "object"
+   },
+   "YearbookIndicatorsResponse": {
+    "properties": {
+     "available": {
+      "title": "Available",
+      "type": "boolean"
+     },
+     "correction_hint": {
+      "default": "",
+      "title": "Correction Hint",
+      "type": "string"
+     },
+     "datasets": {
+      "items": {
+       "$ref": "#/components/schemas/YearbookDatasetCatalog"
+      },
+      "title": "Datasets",
+      "type": "array"
+     },
+     "error": {
+      "default": "",
+      "title": "Error",
+      "type": "string"
+     },
+     "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+     },
+     "q": {
+      "default": "",
+      "title": "Q",
+      "type": "string"
+     },
+     "total": {
+      "default": 0,
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "available"
+    ],
+    "title": "YearbookIndicatorsResponse",
+    "type": "object"
+   },
+   "YearbookJobView": {
+    "description": "durable job 状态投影（progress 由任务体上报，int/float/None）。",
+    "properties": {
+     "completed_at": {
+      "default": "",
+      "title": "Completed At",
+      "type": "string"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "display_name": {
+      "title": "Display Name"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "progress": {
+      "title": "Progress"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "task_type": {
+      "title": "Task Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "job_id",
+     "status",
+     "task_type"
+    ],
+    "title": "YearbookJobView",
+    "type": "object"
+   },
+   "YearbookPublicationDetailView": {
+    "description": "发布版本详情（冻结快照 + 审计事件时间线；领域表 String(36) PK）。",
+    "properties": {
+     "batch_job_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Batch Job Id"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/YearbookEventView"
+      },
+      "title": "Events",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "is_current": {
+      "title": "Is Current",
+      "type": "boolean"
+     },
+     "product_id": {
+      "title": "Product Id",
+      "type": "string"
+     },
+     "published_at": {
+      "default": "",
+      "title": "Published At",
+      "type": "string"
+     },
+     "published_by": {
+      "title": "Published By"
+     },
+     "rollback_of": {
+      "title": "Rollback Of"
+     },
+     "snapshot": {
+      "title": "Snapshot"
+     },
+     "status": {
+      "default": "",
+      "title": "Status",
+      "type": "string"
+     },
+     "title": {
+      "default": "",
+      "title": "Title",
+      "type": "string"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "product_id",
+     "version",
+     "is_current"
+    ],
+    "title": "YearbookPublicationDetailView",
+    "type": "object"
+   },
+   "YearbookPublicationSummary": {
+    "description": "版本族单行摘要（状态列表用）。",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "is_current": {
+      "title": "Is Current",
+      "type": "boolean"
+     },
+     "published_at": {
+      "default": "",
+      "title": "Published At",
+      "type": "string"
+     },
+     "rollback_of": {
+      "title": "Rollback Of"
+     },
+     "status": {
+      "default": "",
+      "title": "Status",
+      "type": "string"
+     },
+     "title": {
+      "default": "",
+      "title": "Title",
+      "type": "string"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "version",
+     "is_current"
+    ],
+    "title": "YearbookPublicationSummary",
+    "type": "object"
+   },
+   "YearbookPublicationView": {
+    "properties": {
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/YearbookEventView"
+      },
+      "title": "Events",
+      "type": "array"
+     },
+     "publication": {
+      "$ref": "#/components/schemas/YearbookPublicationDetailView"
+     }
+    },
+    "required": [
+     "publication"
+    ],
+    "title": "YearbookPublicationView",
+    "type": "object"
+   },
+   "YearbookPublishRequest": {
+    "description": "发布请求（标题可选；审批流本身走 /atlas/jobs/{id}/approvals/*）。",
+    "properties": {
+     "detail": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Detail",
+      "type": "string"
+     },
+     "title": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "title": "YearbookPublishRequest",
+    "type": "object"
+   },
+   "YearbookQueryResponse": {
+    "properties": {
+     "count": {
+      "default": 0,
+      "title": "Count",
+      "type": "integer"
+     },
+     "dataset": {
+      "title": "Dataset",
+      "type": "string"
+     },
+     "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+     },
+     "rows": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "dataset"
+    ],
+    "title": "YearbookQueryResponse",
+    "type": "object"
+   },
+   "YearbookRegionsResponse": {
+    "properties": {
+     "available": {
+      "title": "Available",
+      "type": "boolean"
+     },
+     "count": {
+      "default": 0,
+      "title": "Count",
+      "type": "integer"
+     },
+     "dataset": {
+      "title": "Dataset",
+      "type": "string"
+     },
+     "error": {
+      "default": "",
+      "title": "Error",
+      "type": "string"
+     },
+     "regions": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Regions",
+      "type": "array"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "available",
+     "dataset"
+    ],
+    "title": "YearbookRegionsResponse",
+    "type": "object"
+   },
+   "YearbookRollbackRequest": {
+    "properties": {
+     "detail": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Detail",
+      "type": "string"
+     }
+    },
+    "title": "YearbookRollbackRequest",
     "type": "object"
    },
    "_DataSlot": {
@@ -50580,6 +52438,163 @@
      }
     ],
     "summary": "List Atlas Marketplace",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/subscriptions": {
+   "get": {
+    "description": "图集订阅清单（ADR-0341 WP1；含上游版本快照与可用新版判定）。",
+    "operationId": "list_atlas_template_subscriptions_api_v1_atlas_templates_subscriptions_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasSubscriptionListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Atlas Template Subscriptions",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/subscriptions/{subscription_id}": {
+   "put": {
+    "description": "图集订阅跟踪开关（ADR-0341 WP1）：tracking latest/pinned +\nopt-in 自动升级草稿。",
+    "operationId": "update_atlas_template_subscription_api_v1_atlas_templates_subscriptions__subscription_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasSubscriptionUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasSubscriptionView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Update Atlas Template Subscription",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/templates/subscriptions/{subscription_id}/upgrade": {
+   "post": {
+    "description": "图集订阅手动升级（ADR-0341 WP1）：不兼容 typed 422\n``template_upgrade_incompatible``（字段级原因）。",
+    "operationId": "upgrade_atlas_template_subscription_api_v1_atlas_templates_subscriptions__subscription_id__upgrade_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasSubscriptionUpgradeResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Upgrade Atlas Template Subscription",
     "tags": [
      "地图制图",
      "地图制图"
@@ -60601,6 +62616,221 @@
     "tags": [
      "AI对话",
      "对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/fork": {
+   "post": {
+    "description": "会话分叉（ADR-0342 WP3）：从某一 turn 创建新会话并继承该时刻的\n续作检查点（revalidate：unchanged → resumed / 漂移 → requires_replan\n披露 / 缺席 → absent 如实空位）；用量起点清零（成本不继承，分叉时刻\nsource 用量仅作披露）；决策日志记分叉点与来源会话；同 (source, turn)\n重复分叉幂等返回既有分叉。分叉后的两个会话独立演进。",
+    "operationId": "fork_session_endpoint_api_v1_chat_sessions__session_id__fork_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SessionForkRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionForkResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Fork Session Endpoint",
+    "tags": [
+     "AI对话",
+     "对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/fork-compare": {
+   "get": {
+    "description": "分叉对比（ADR-0342 WP4，只读）：同族会话的决策日志（分叉后新增\n条目）、用量与成本（含 cost delta）、检查点状态。``other`` 归属校验\n走生产谓词（verify_session_owner）：越权/缺席统一 404（存在性不泄漏）；\n族判定失败 → 422 结构化原因（workflow compare 的 RUN_WORKFLOW_MISMATCH\n同款）。",
+    "operationId": "fork_compare_endpoint_api_v1_chat_sessions__session_id__fork_compare_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "other",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 255,
+       "title": "Other",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionForkCompareResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Fork Compare Endpoint",
+    "tags": [
+     "AI对话",
+     "对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/fork-tree": {
+   "get": {
+    "description": "分叉族树（ADR-0344 WP3，只读）：族根 + 各成员的来源 turn、创建\n时间、创建时恢复结果（resumed / requires_replan / absent / blocked\n快照披露）与深度；支持前端面板跳转到任一分叉会话。成员可见性 =\n行存在且归属调用者（缺席/越权如实跳过，存在性不泄漏）。\n\n口径披露（review P3-6）：``get_current_user`` 为强制守卫 —— 匿名 +\nX-Session-Token 的会话恒 401（与只读兄弟端点 fork-compare 的\noptional 守卫不同）；这是有意的：分叉族成员经 ``POST .../fork``\n创建，而分叉本身强制登录（匿名 caller 必须携带 owner_token 且归属\n调用者），族树消费面因此不存在匿名分叉族。",
+    "operationId": "fork_tree_endpoint_api_v1_chat_sessions__session_id__fork_tree_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionForkTreeResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Fork Tree Endpoint",
+    "tags": [
+     "AI对话"
     ]
    }
   },
@@ -94918,6 +97148,112 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/approval-roles": {
+   "get": {
+    "description": "审批角色授权清单（ADR-0341 WP3；项目读权限即可见——角色是审批\n面板的可见性依据）。",
+    "operationId": "list_approval_roles_api_v1_projects__project_id__approval_roles_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApprovalRoleListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Approval Roles",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   },
+   "put": {
+    "description": "授予/覆写/收回审批角色（ADR-0341 WP3；写守卫 = 项目写权限）。",
+    "operationId": "set_approval_roles_api_v1_projects__project_id__approval_roles_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApprovalRoleSetRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApprovalRoleSetResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Set Approval Roles",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/artifacts": {
    "get": {
     "operationId": "list_artifacts_api_v1_projects__project_id__artifacts_get",
@@ -98543,6 +100879,197 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/template-subscriptions": {
+   "get": {
+    "description": "订阅清单（ADR-0341 WP1；含上游版本快照与可用新版判定）。",
+    "operationId": "list_template_subscriptions_api_v1_projects__project_id__template_subscriptions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "domain",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Domain"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SubscriptionListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Template Subscriptions",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/template-subscriptions/{subscription_id}": {
+   "put": {
+    "description": "跟踪开关（ADR-0341 WP1）：tracking latest/pinned + opt-in 自动升级。",
+    "operationId": "update_template_subscription_api_v1_projects__project_id__template_subscriptions__subscription_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SubscriptionUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SubscriptionView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Update Template Subscription",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/template-subscriptions/{subscription_id}/upgrade": {
+   "post": {
+    "description": "手动升级（ADR-0341 WP1）：不兼容 typed 422\n``template_upgrade_incompatible``（字段级原因）。",
+    "operationId": "upgrade_template_subscription_api_v1_projects__project_id__template_subscriptions__subscription_id__upgrade_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SubscriptionUpgradeResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Upgrade Template Subscription",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/usage-summary": {
    "get": {
     "description": "项目维度用量聚合（宿主 turn + 带外 + Pi 投影合流口径；只读投影）。",
@@ -98612,6 +101139,159 @@
     "tags": [
      "项目工作区",
      "Project Workspace"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-notifications": {
+   "get": {
+    "description": "项目通知清单（分页 clamp + 类型过滤 + 未读过滤；倒序）。",
+    "operationId": "list_workflow_notifications_api_v1_projects__project_id__workflow_notifications_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "type",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Type"
+      }
+     },
+     {
+      "in": "query",
+      "name": "unread_only",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Unread Only",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Workflow Notifications",
+    "tags": [
+     "Workflow Notifications",
+     "Workflow Notifications"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-notifications/{notification_id}/read": {
+   "post": {
+    "description": "已读标记（幂等；跨项目 id 一律 404 不泄露）。",
+    "operationId": "mark_workflow_notification_read_api_v1_projects__project_id__workflow_notifications__notification_id__read_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "notification_id",
+      "required": true,
+      "schema": {
+       "title": "Notification Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationReadResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Mark Workflow Notification Read",
+    "tags": [
+     "Workflow Notifications",
+     "Workflow Notifications"
     ]
    }
   },
@@ -99645,6 +102325,327 @@
     "tags": [
      "Workflow Portable",
      "Workflow Portable"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/workflow-sla-compliance": {
+   "get": {
+    "description": "SLA 达成率（窗口内终态 run 判据重放；诚实降级 rate=None）。",
+    "operationId": "get_workflow_sla_compliance_api_v1_projects__project_id__workflows_workflow_sla_compliance_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "workflow_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Workflow Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "window_days",
+      "required": false,
+      "schema": {
+       "default": 30,
+       "title": "Window Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SlaComplianceResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Workflow Sla Compliance",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/workflow-slas": {
+   "get": {
+    "description": "项目 SLA 清单（读守卫；可选 workflow 过滤）。",
+    "operationId": "list_workflow_slas_api_v1_projects__project_id__workflows_workflow_slas_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "workflow_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Workflow Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SlaListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Workflow Slas",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   },
+   "post": {
+    "description": "创建运行 SLA（ADR-0341 WP4：project/workflow 作用域 × 三项判据）。",
+    "operationId": "create_workflow_sla_api_v1_projects__project_id__workflows_workflow_slas_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SlaCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SlaMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Workflow Sla",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflows/workflow-slas/{sla_id}": {
+   "delete": {
+    "description": "删除 SLA（通知账保留——append-only 证据）。",
+    "operationId": "delete_workflow_sla_api_v1_projects__project_id__workflows_workflow_slas__sla_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "sla_id",
+      "required": true,
+      "schema": {
+       "title": "Sla Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SlaListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Workflow Sla",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
+    ]
+   },
+   "put": {
+    "description": "更新 SLA（判据 / 启停）。",
+    "operationId": "update_workflow_sla_api_v1_projects__project_id__workflows_workflow_slas__sla_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "sla_id",
+      "required": true,
+      "schema": {
+       "title": "Sla Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SlaUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SlaMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Update Workflow Sla",
+    "tags": [
+     "Workflow Schedules",
+     "Workflow Schedules"
     ]
    }
   },
@@ -113034,6 +116035,635 @@
     "tags": [
      "Workflow Runtime V5",
      "Workflow Runtime V5"
+    ]
+   }
+  },
+  "/api/v1/yearbook/batch": {
+   "post": {
+    "description": "批量出图提交（durable job；幂等键 = 规范化 spec，双击/重连复用）。",
+    "operationId": "submit_yearbook_batch_route_api_v1_yearbook_batch_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/YearbookBatchRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookBatchSubmitResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Submit Yearbook Batch Route",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/batch/{job_id}": {
+   "get": {
+    "description": "批量出图状态与结果（每图产物引用 + QA + 审批态投影 + 版本族）。",
+    "operationId": "get_yearbook_batch_api_v1_yearbook_batch__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookBatchStatusResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Yearbook Batch",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/batch/{job_id}/publish": {
+   "post": {
+    "description": "发布版本指针（**双门禁**：审批 published + 年鉴 QA 全过；WP5）。",
+    "operationId": "publish_yearbook_batch_api_v1_yearbook_batch__job_id__publish_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/YearbookPublishRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookPublicationView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Publish Yearbook Batch",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/indicators": {
+   "get": {
+    "description": "指标目录（乡镇卷 15 指标内置词表 + 县域面板动态词表 + 年份范围）。",
+    "operationId": "list_yearbook_indicators_api_v1_yearbook_indicators_get",
+    "parameters": [
+     {
+      "description": "指标名过滤（大小写不敏感子串）",
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "指标名过滤（大小写不敏感子串）",
+       "maxLength": 120,
+       "title": "Q",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookIndicatorsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Yearbook Indicators",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/publications/{publication_id}": {
+   "get": {
+    "description": "发布版本详情 + 审计事件时间线（经源 job 归属验证）。",
+    "operationId": "get_yearbook_publication_api_v1_yearbook_publications__publication_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "publication_id",
+      "required": true,
+      "schema": {
+       "title": "Publication Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookPublicationView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Yearbook Publication",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/publications/{publication_id}/rollback": {
+   "post": {
+    "description": "回滚到上一发布版本（revert 建新版本行；审计入账；无上一版 409）。",
+    "operationId": "rollback_yearbook_publication_api_v1_yearbook_publications__publication_id__rollback_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "publication_id",
+      "required": true,
+      "schema": {
+       "title": "Publication Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/YearbookRollbackRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookPublicationView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Rollback Yearbook Publication",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/query": {
+   "get": {
+    "description": "批量查询（空过滤按既有语义 typed 400：region/name/year 至少其一）。",
+    "operationId": "query_yearbook_api_v1_yearbook_query_get",
+    "parameters": [
+     {
+      "description": "county_panel|township",
+      "in": "query",
+      "name": "dataset",
+      "required": false,
+      "schema": {
+       "default": "county_panel",
+       "description": "county_panel|township",
+       "title": "Dataset",
+       "type": "string"
+      }
+     },
+     {
+      "description": "行政区名或 adcode",
+      "in": "query",
+      "name": "region",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "行政区名或 adcode",
+       "maxLength": 64,
+       "title": "Region",
+       "type": "string"
+      }
+     },
+     {
+      "description": "区域名模糊过滤",
+      "in": "query",
+      "name": "name",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "区域名模糊过滤",
+       "maxLength": 64,
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "description": "单年（panel: year_from=year_to；township: pub_year）",
+      "in": "query",
+      "name": "year",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "单年（panel: year_from=year_to；township: pub_year）",
+       "title": "Year"
+      }
+     },
+     {
+      "in": "query",
+      "name": "year_from",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Year From"
+      }
+     },
+     {
+      "in": "query",
+      "name": "year_to",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Year To"
+      }
+     },
+     {
+      "description": "逗号分隔指标名",
+      "in": "query",
+      "name": "indicators",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "逗号分隔指标名",
+       "maxLength": 2000,
+       "title": "Indicators",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 200,
+       "maximum": 2000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookQueryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Query Yearbook",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
+    ]
+   }
+  },
+  "/api/v1/yearbook/regions": {
+   "get": {
+    "description": "地区目录搜索（DISTINCT 去重 + adcode 序；库未生成诚实降级）。",
+    "operationId": "search_yearbook_regions_api_v1_yearbook_regions_get",
+    "parameters": [
+     {
+      "description": "地区名/adcode 前缀（空 = 全量目录）",
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "地区名/adcode 前缀（空 = 全量目录）",
+       "maxLength": 64,
+       "title": "Q",
+       "type": "string"
+      }
+     },
+     {
+      "description": "county_panel|township",
+      "in": "query",
+      "name": "dataset",
+      "required": false,
+      "schema": {
+       "default": "county_panel",
+       "description": "county_panel|township",
+       "title": "Dataset",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/YearbookRegionsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Search Yearbook Regions",
+    "tags": [
+     "年鉴工作台",
+     "年鉴工作台"
     ]
    }
   },

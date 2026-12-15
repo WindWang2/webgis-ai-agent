@@ -116,6 +116,7 @@ def register_turn_context_tools(registry: ToolRegistry):
             "\n⚠ 语义：清单是宿主本轮新装配的范围，不是模型完整读过的全"
             "部上下文；早期/legacy turn 显示 coverage limited/unknown。"
         ),
+        tags=["上下文回执", "turn context receipt", "资料清单", "装配", "本轮资料"],
         param_descriptions={
             "turn_id": (
                 "要查询的 turn id（缺省 = 当前/最近一个有回执的 turn）"

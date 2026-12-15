@@ -2994,7 +2994,8 @@ class PiBridge:
                 "kill the wrong session's turn",
                 session_id, active,
             )
-            return {}
+            # #2428：显式 skipped 标记（未发送取消 RPC；接缝据此如实报告）。
+            return {"skipped": True, "reason_code": "abort_skip_wrong_session"}
         # CONC-F1: snapshot the turn identity + pending futures BEFORE the
         # (potentially slow) abort RPC. The same-session successor case —
         # page close → immediate resend is the most common disconnect pattern —
@@ -3053,7 +3054,7 @@ class PiBridge:
                 "hitting a successor turn",
                 session_id,
             )
-            return {}
+            return {"skipped": True, "reason_code": "abort_skip_gate_timeout"}
         try:
             if _resolve_current_entry() is not target_entry:
                 logger.info(
@@ -3062,7 +3063,7 @@ class PiBridge:
                     "clearing/aborting a successor turn's run or queue",
                     session_id,
                 )
-                return {}
+                return {"skipped": True, "reason_code": "abort_skip_turn_handed_over"}
             try:
                 clear_issued = await self._rpc.issue("clear_queue", {})
                 inflight.add(clear_issued.future)

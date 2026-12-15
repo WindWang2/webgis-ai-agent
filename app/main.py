@@ -36,6 +36,7 @@ from app.api.v2 import V1_SUNSET_DATE, build_v2_router
 from app.core.rate_limiter import get_rate_limiter
 from app.api.routes import health, map, chat, layer, report, task, upload, knowledge, ws, config, explorer, auth as auth_routes, static as static_routes, pi_tools, templates, raster as raster_routes, metrics, project as project_routes, data_fabric, jobs as jobs_routes, local_data, mapspec_mutations, interaction_events as interaction_events_routes, analysis_graph as analysis_graph_routes, geocompute as geocompute_routes, workflow_resume as workflow_resume_routes, lakehouse as lakehouse_routes, workflow_runtime as workflow_runtime_routes, feature_edits as feature_edits_routes, model_authoring as model_authoring_routes, workflow_compiler as workflow_compiler_routes  # noqa: E501
 from app.api.routes import atlas_jobs as atlas_jobs_routes  # noqa: E402  # 批量图册发布
+from app.api.routes import atlas_jobs_v5 as atlas_jobs_v5_routes  # noqa: E402  # ADR-0338/0341 v5 治理面（自 atlas_jobs 拆出）
 from app.api.routes import skill_jobs as skill_job_routes  # noqa: E402  # G30 技能作业工作台
 from app.api.routes import mission_runtime as mission_runtime_routes  # noqa: E402  # ADR-0197
 from app.api.routes import map_operations as map_operations_routes  # noqa: E402  # ADR-0278
@@ -1306,6 +1307,8 @@ app.include_router(series_production_routes.router, prefix="/api/v1", tags=["系
 app.include_router(report.router, prefix="/api/v1", tags=["报告生成"])
 app.include_router(chat.router, prefix="/api/v1", tags=["AI对话"])
 app.include_router(mapspec_mutations.router, prefix="/api/v1", tags=["AI对话"])
+from app.api.routes import session_fork_views  # noqa: E402  # ADR-0344 分叉族树读面
+app.include_router(session_fork_views.router, prefix="/api/v1", tags=["AI对话"])
 from app.api.routes import flow_product as flow_product_routes  # noqa: E402
 app.include_router(flow_product_routes.router, prefix="/api/v1", tags=["AI对话"])
 # GOAL-20261127-02：移动对象轨迹/时空事件 UI 入口（与 Pi 工具同链）
@@ -1354,9 +1357,15 @@ app.include_router(jobs_routes.router, prefix="/api/v1", tags=["任务管理"])
 app.include_router(skill_job_routes.router, prefix="/api/v1", tags=["技能作业"])
 app.include_router(atlas_jobs_routes.router, prefix="/api/v1", tags=["地图制图"])
 app.include_router(atlas_jobs_routes.templates_router, prefix="/api/v1", tags=["地图制图"])  # ADR-0336 WP1 图集模板
+# v5 治理面（ADR-0338/0341，自 atlas_jobs 拆出）：同前缀独立 include 行；
+# 顺序保持 atlas_jobs → atlas_jobs_v5（路由匹配次序与拆分前一致）。
+app.include_router(atlas_jobs_v5_routes.router, prefix="/api/v1", tags=["地图制图"])
+app.include_router(atlas_jobs_v5_routes.templates_router, prefix="/api/v1", tags=["地图制图"])
 # GOAL-20261130-05（ADR-0313）：有界参数批次生产（plan 零写/submit 幂等/child 分页）
 from app.api.routes import batch_runs as batch_runs_routes  # noqa: E402
 app.include_router(batch_runs_routes.router, prefix="/api/v1", tags=["批量生产"])
+from app.api.routes import local_yearbook as local_yearbook_routes  # noqa: E402  # GOAL-20261212-P3 年鉴工作台（ADR-0340）
+app.include_router(local_yearbook_routes.router, prefix="/api/v1", tags=["年鉴工作台"])
 # 04 线（GOAL-20261127-04）：交互式只读地图发布（作者面 UI/Pi 共用 service；
 # 读者面匿名 + share_code + 限流 —— 本产品唯一新增只读读者入口）
 from app.api.routes import publications as publication_routes  # noqa: E402
@@ -1409,6 +1418,8 @@ from app.api.routes import workflow_run_recovery as workflow_run_recovery_routes
 app.include_router(workflow_compare_routes.router, prefix="/api/v1", tags=["Workflow Run Compare"])  # ADR-0324
 app.include_router(workflow_templates_routes.router, prefix="/api/v1", tags=["Workflow Templates"])  # ADR-0324
 app.include_router(workflow_schedules_routes.router, prefix="/api/v1", tags=["Workflow Schedules"])  # ADR-0331
+from app.api.routes import workflow_notifications as workflow_notifications_routes  # noqa: E402  # ADR-0341 WP5 通知事件总线
+app.include_router(workflow_notifications_routes.router, prefix="/api/v1", tags=["Workflow Notifications"])  # ADR-0341
 app.include_router(workflow_hooks_routes.router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（管理面）
 app.include_router(workflow_hooks_routes.public_router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（免登录触发面）
 app.include_router(workflow_portable_routes.router, prefix="/api/v1", tags=["Workflow Portable"])  # ADR-0336 WP8 工作流包导入导出

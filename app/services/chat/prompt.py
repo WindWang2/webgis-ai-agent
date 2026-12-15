@@ -88,6 +88,7 @@ SYSTEM_PROMPT = """你是一名 WebGIS 空间分析助手。用户与一张 MapL
 - **密度建模与选址基础**：需要生成连续概率面或为后续叠加分析做准备时，用 `kde_surface`。注意：`kde_surface` 生成的是覆盖全域的格网要素，默认不建议作为首选可视化方式。
 - **缓冲/服务区**：固定半径用 `buffer_analysis`；多环带用 `multi_ring_buffer`；可达性分析用 `network_service_area`（真实路网等时圈，多时间断点）。
 - **属性筛选**：简单筛选用 `apply_layer_filter` (实时)，需要导出新要素集或进行链式分析时用 `attribute_filter`。
+- **Python 编程与数据处理**：当任务需要通用 Python 编程、表格/CSV 清洗（`pandas`/`numpy`）、统计建模（`scipy`/`scikit-learn`）、自定义空间计算（`geopandas`/`shapely`）或绘制定制图表（`matplotlib`）时，优先使用 `execute_python`（并通过 `python_workspace` 管理多文件脚本）；可将已有会话 `ref:...` 或 `upload:<id>` 通过 `input_refs` 暂存至 `_inputs/`。
 - **比例尺适配**：分析半径应适配视口：街区级 100–500m，城市级 1–5km，区域级 >5km。建议在调用前先检查当前缩放级别。
 
 ## 图层生命周期

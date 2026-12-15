@@ -9,6 +9,7 @@ from app.lib.tool_result_errors import is_error_like_result
 
 import json
 import logging
+import math
 from typing import Any, Optional
 
 from app.utils.geojson import geojson_bbox
@@ -93,14 +94,30 @@ def bound_llm_text(text: str, *, max_chars: int = MSG_MAX_CHARS) -> str:
     return text[:max_chars - len(marker)] + marker
 
 
+def _has_nonfinite_float(value: Any, depth: int = 0) -> bool:
+    if depth > _SLIM_MAX_DEPTH:
+        return False
+    if isinstance(value, float):
+        return math.isnan(value) or math.isinf(value)
+    if isinstance(value, dict):
+        return any(_has_nonfinite_float(v, depth + 1) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_has_nonfinite_float(v, depth + 1) for v in value)
+    return False
+
+
 def _clamp_sized_value(v: Any, str_limit: int, list_limit: int, depth: int = 0) -> Any:
     """递归钳制一个 JSON-ish 值：字符串→str_limit，列表→list_limit 条
-    （省略数打标），dict→前 list 个键（省略数打标）。数值/布尔/None 原样。
+    （省略数打标），dict→前 list 个键（省略数打标）。非有限浮点转 None；
     正常大小的元数据（bbox 四元组、feature_count、短 message 等）在任何
     轮次都不会被触碰。
     """
     if depth > _SLIM_MAX_DEPTH:
         return _SLIM_TRUNCATION_SUFFIX
+    if isinstance(v, float):
+        if math.isnan(v) or math.isinf(v):
+            return None
+        return v
     if isinstance(v, str):
         if len(v) > str_limit:
             return v[: str_limit - 1] + "…"
@@ -179,10 +196,10 @@ def _serialize_under_budget(value: Any, *, required: Optional[dict] = None) -> s
                     projected["warnings"] = required["warnings"] + [
                         warning for warning in warnings if warning not in required["warnings"]
                     ]
-            payload = json.dumps(projected, ensure_ascii=False)
+            payload = json.dumps(projected, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError):
             if required:
-                return json.dumps({**required, "truncated": True}, ensure_ascii=False)
+                return json.dumps({**required, "truncated": True}, ensure_ascii=False, allow_nan=False)
             return _bound_utf8_text(str(value))
         if len(payload.encode("utf-8")) <= MSG_MAX_BYTES:
             return payload
@@ -190,7 +207,7 @@ def _serialize_under_budget(value: Any, *, required: Optional[dict] = None) -> s
             if required:
                 # A pathological wide object must not chop off mandatory
                 # scope evidence, or turn its JSON into an incomplete string.
-                return json.dumps({**required, "truncated": True}, ensure_ascii=False)
+                return json.dumps({**required, "truncated": True}, ensure_ascii=False, allow_nan=False)
             return _bound_utf8_text(payload)
         str_limit = max(_SLIM_HARD_FLOOR, str_limit // 2)
         list_limit = max(1, list_limit // 2)
@@ -350,6 +367,111 @@ def _zone_value_projection(result: dict) -> Optional[dict]:
     return projected
 
 
+_PYTHON_STDOUT_MAX_CHARS = 800
+_PYTHON_STDERR_MAX_CHARS = 600
+_PYTHON_WORKSPACE_CONTENT_MAX_CHARS = 1200
+
+
+def _bound_str_preserve(text: str, limit: int) -> tuple[str, bool]:
+    if len(text) <= limit:
+        return text, False
+    return text[: max(0, limit - 1)] + "…", True
+
+
+def _preserve_python_result_fields(result: dict, slim: dict) -> None:
+    """Explicit bounded projection for execute_python / python_workspace results.
+
+    Keeps stdout/stderr outside the 80-char _PRESERVED_META_KEYS loop so the
+    LLM retains real script output, tracebacks, result_data, artifacts, and
+    workspace file contents while still passing through _serialize_under_budget.
+    """
+    is_python_exec = (
+        isinstance(result.get("exit_code"), int)
+        or isinstance(result.get("timed_out"), bool)
+    )
+    if is_python_exec:
+        if "exit_code" in result:
+            slim["exit_code"] = result["exit_code"]
+        if "timed_out" in result:
+            slim["timed_out"] = bool(result["timed_out"])
+        if isinstance(result.get("script"), str) and result["script"]:
+            slim["script"] = result["script"][:120]
+
+        stdout = result.get("stdout")
+        if isinstance(stdout, str) and stdout:
+            bounded_out, out_trunc = _bound_str_preserve(stdout, _PYTHON_STDOUT_MAX_CHARS)
+            slim["stdout"] = bounded_out
+            if out_trunc or result.get("stdout_truncated"):
+                slim["stdout_truncated"] = True
+        elif result.get("stdout_truncated"):
+            slim["stdout_truncated"] = True
+
+        stderr = result.get("stderr")
+        if isinstance(stderr, str) and stderr:
+            bounded_err, err_trunc = _bound_str_preserve(stderr, _PYTHON_STDERR_MAX_CHARS)
+            slim["stderr"] = bounded_err
+            if err_trunc or result.get("stderr_truncated"):
+                slim["stderr_truncated"] = True
+        elif result.get("stderr_truncated"):
+            slim["stderr_truncated"] = True
+
+        if "result_data" in result and result["result_data"] is not None:
+            slim["result_data"] = _clamp_sized_value(result["result_data"], 300, 12)
+
+        for list_key, cap in (("created_files", 16), ("modified_files", 16), ("geojson_refs", 8)):
+            raw_list = result.get(list_key)
+            if isinstance(raw_list, list) and raw_list:
+                slim[list_key] = [str(item)[:160] for item in raw_list[:cap]]
+
+        artifacts = result.get("artifacts")
+        if isinstance(artifacts, list) and artifacts:
+            brief_artifacts = []
+            for item in artifacts[:8]:
+                if not isinstance(item, dict):
+                    continue
+                entry: dict[str, object] = {}
+                for ak in ("workspace_path", "ref_id", "download_url", "media_type", "bytes", "geojson_ref"):
+                    if item.get(ak) is not None:
+                        entry[ak] = item[ak]
+                if entry:
+                    brief_artifacts.append(entry)
+            if brief_artifacts:
+                slim["artifacts"] = brief_artifacts
+        return
+
+    action = result.get("action")
+    if (
+        action in ("list", "read", "write", "delete")
+        and "success" in result
+        and ("files" in result or "content" in result or "path" in result)
+    ):
+        slim["action"] = action
+        if result.get("path") is not None:
+            slim["path"] = str(result["path"])[:160]
+        if isinstance(result.get("bytes"), int):
+            slim["bytes"] = result["bytes"]
+        if result.get("truncated") is True:
+            slim["truncated"] = True
+        files = result.get("files")
+        if isinstance(files, list):
+            brief_files = []
+            for entry in files[:30]:
+                if isinstance(entry, dict) and entry.get("path") is not None:
+                    brief_files.append({
+                        "path": str(entry["path"])[:160],
+                        "bytes": entry.get("bytes", 0),
+                    })
+            slim["files"] = brief_files
+        content = result.get("content")
+        if isinstance(content, str):
+            bounded_content, content_trunc = _bound_str_preserve(
+                content, _PYTHON_WORKSPACE_CONTENT_MAX_CHARS
+            )
+            slim["content"] = bounded_content
+            if content_trunc:
+                slim["truncated"] = True
+
+
 def slim_tool_result(result: Any, result_str: str, session_geojson_ref: Optional[str]) -> str:
     required = scope_disclosure_metadata(result)
     if isinstance(result, dict) and "summary" in result:
@@ -367,6 +489,7 @@ def slim_tool_result(result: Any, result_str: str, session_geojson_ref: Optional
             v = result.get(k)
             if v is not None and k not in slim:
                 slim[k] = _truncate_value(v) if isinstance(v, str) else v
+        _preserve_python_result_fields(result, slim)
         if "error_type" in result and result["error_type"]:
             slim["error_type"] = result["error_type"]
         if "correction_hint" in result and result["correction_hint"]:
@@ -378,7 +501,7 @@ def slim_tool_result(result: Any, result_str: str, session_geojson_ref: Optional
         # 突破上下文预算。
         return _serialize_under_budget(slim, required=required)
 
-    if not required and len(result_str.encode("utf-8")) <= MSG_MAX_BYTES:
+    if not required and len(result_str.encode("utf-8")) <= MSG_MAX_BYTES and not _has_nonfinite_float(result):
         return result_str
 
     if isinstance(result, dict):

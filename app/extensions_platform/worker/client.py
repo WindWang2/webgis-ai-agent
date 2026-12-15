@@ -894,7 +894,10 @@ class WorkerProcess:
             except (ProcessLookupError, PermissionError, OSError):
                 logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         try:
-                logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
+            # d8c855a94（12-07 Debt Ratchet 机械改写）曾把 wait 整行换成 debug
+            # 日志 —— SIGKILL 后不回收，调用方紧接着的 poll() 永远 None，
+            # 「违规即杀」的后置条件失去确定性（#2071 回归锁实测）。恢复等待。
+            proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
         self._release()
