@@ -112,6 +112,19 @@ def _categorical_legend_for_layer(layer: Dict[str, Any]) -> Optional[Dict[str, A
     return None
 
 
+
+def _declared_cartography(layer: Dict[str, Any]) -> set:
+    """图层自带的制图声明（与产品 mapspec 片段同源约定）。
+
+    flow 产品：边层携带 ``flow``（schema od_flow.v1）→ ``flow_od_arc``。
+    """
+    declared = set()
+    if isinstance(layer.get("flow"), dict):
+        declared.add("flow_od_arc")
+    if isinstance(layer.get("heatmap"), dict):
+        declared.add("visual_heatmap")
+    return declared
+
 def _has_point_cluster_window(layer: Dict[str, Any]) -> bool:
     return any(
         isinstance(w, dict) and w.get("mode") == "point_cluster"
@@ -280,20 +293,29 @@ async def webgis_map_product(
         same_type.sort(key=lambda p: _role_order.get(p.role, 3))
     _consumed_planned: set = set()
 
-    def _resolve_binding(layer_type: str) -> tuple:
+    def _resolve_binding(layer_type: str, layer: Dict[str, Any]) -> tuple:
         """(role, cartography, layer_type)：计划标签优先，类型映射兜底。
 
         #784: evidence 同时携带实际图层类型（converter 可能按真实几何
         换型，如面数据上的 circle→fill），不再只记计划的 cartography 串。
+
+        同类型多层先按图层自带的制图声明对号：flow 产品的边层自带 flow_od_arc
+        语义，应拿到计划里的流向主角色；普通参考层（如边界线）靠后。此前按
+        出现顺序，边界线抢走主角色，图例描述的是边界（视觉闭环 QA Case 9）。
         """
-        for planned in planned_by_type.get(layer_type, []):
+        declared = _declared_cartography(layer)
+        planned_layers = sorted(
+            planned_by_type.get(layer_type, []),
+            key=lambda p: 0 if p.cartography in declared else 1,
+        )
+        for planned in planned_layers:
             if id(planned) not in _consumed_planned:
                 _consumed_planned.add(id(planned))
                 return planned.role, planned.cartography, layer_type
         role, carto = type_role_map.get(layer_type, ("secondary", "point_overlay"))
         return role, carto, layer_type
 
-    bound_layers: List[Dict[str, str]] = []
+    actual_layers: List[tuple] = []
     for layer_id in layer_ids:
         layer = next(
             (ly for ly in spec.get("layers", [])
@@ -302,12 +324,28 @@ async def webgis_map_product(
         )
         if layer is None:
             continue
+        actual_layers.append((layer_id, layer))
+
+    def _declares_planned(item: tuple) -> int:
+        _, layer = item
+        planned_cartos = {
+            p.cartography for p in planned_by_type.get(str(layer.get("type") or ""), [])
+        }
+        return 0 if _declared_cartography(layer) & planned_cartos else 1
+
+    # 绑定顺序：自带制图声明且与计划对号的层先取角色（稳定排序）；输出仍按
+    # layer_ids 的顺序。
+    bound_by_id: Dict[str, Dict[str, str]] = {}
+    for layer_id, layer in sorted(actual_layers, key=_declares_planned):
         actual_type = str(layer.get("type") or "")
-        role, carto, _ = _resolve_binding(actual_type)
-        bound_layers.append({
+        role, carto, _ = _resolve_binding(actual_type, layer)
+        bound_by_id[layer_id] = {
             "layer_id": layer_id, "role": role, "cartography": carto,
             "layer_type": actual_type,
-        })
+        }
+    bound_layers: List[Dict[str, str]] = [
+        bound_by_id[layer_id] for layer_id, _ in actual_layers
+    ]
 
     # 缺失图层补齐：热力层被禁时不补；点叠加缺 → 从 primary_ref 授权
     out: Dict[str, Any] = {"success": True, "plan_id": plan.plan_id}
@@ -532,7 +570,7 @@ async def webgis_map_product(
                 # #784: 记录 converter 的实际图层类型 + 从终稿计划解析
                 # 角色/标签（converter 可能按真实几何换型）。
                 h_role, h_carto, h_type = _resolve_binding(
-                    str(converted.get("type") or "heatmap"))
+                    str(converted.get("type") or "heatmap"), converted)
                 bound_layers.append({
                     "layer_id": converted["id"], "role": h_role,
                     "cartography": h_carto, "layer_type": h_type,
@@ -563,7 +601,7 @@ async def webgis_map_product(
             if res.get("success"):
                 committed_layer_ids.append(converted["id"])
                 p_role, p_carto, p_type = _resolve_binding(
-                    str(converted.get("type") or "circle"))
+                    str(converted.get("type") or "circle"), converted)
                 bound_layers.append({
                     "layer_id": converted["id"], "role": p_role,
                     "cartography": p_carto, "layer_type": p_type,
@@ -580,6 +618,14 @@ async def webgis_map_product(
     # 多图层产品：match/单色样式 → 各层分类图例，composite 分组展示。
     # 只补缺失的 legend_spec，既有专题表达与用户编辑恒优先。
     inferred_legend_layer_ids: set[str] = set()
+    # 多变量产品：各绑定层自带专题 legend_spec（如 分级设色面 + 分级圆点）时
+    # 图例同样走 composite —— 此前只在“补推分类图例”时才切复合，模型自建的
+    # 两套专题表达只显示主层那一套（视觉闭环 QA Case 10：供给圆无图例）。
+    _spec_layers = [ly for ly in spec.get("layers", []) if isinstance(ly, dict)]
+    legend_layer_ids: set[str] = {
+        b["layer_id"] for b in bound_layers
+        if any(ly.get("id") == b["layer_id"] and ly.get("legend_spec") for ly in _spec_layers)
+    }
     if len(bound_layers) > 1:
         for bound in bound_layers:
             layer = next(
@@ -619,7 +665,8 @@ async def webgis_map_product(
             opts = dict(getattr(comp, "options", {}) or {})
             if not opts.get("layerId"):
                 opts["layerId"] = _thematic_bound["layer_id"]
-            if _comp_type == "legend" and inferred_legend_layer_ids and getattr(comp, "variant", "") in ("", "default", "academic"):
+            _multi_variable = bool(inferred_legend_layer_ids) or len(legend_layer_ids) > 1
+            if _comp_type == "legend" and _multi_variable and getattr(comp, "variant", "") in ("", "default", "academic"):
                 comp.variant = "composite"
                 comp.templateId = "legend/composite"
                 opts["variant"] = "composite"

@@ -782,3 +782,99 @@ def test_candidate_why_handles_blank_condition_reason():
     assert _candidate_why(blank) == ""
     fallback = SimpleNamespace(condition_reasons_zh=[], reasons_zh=["core reason"])
     assert _candidate_why(fallback) == "core reason"
+
+
+def _line_fc(n: int = 3) -> dict:
+    return {"type": "FeatureCollection", "features": [
+        {"type": "Feature",
+         "geometry": {"type": "LineString", "coordinates": [[104.0 + i * 0.01, 30.6], [104.05, 30.65]]},
+         "properties": {"weight": 10 + i}}
+        for i in range(n)
+    ]}
+
+
+@pytest.mark.asyncio
+async def test_map_product_binds_flow_role_to_layer_declaring_flow(registry, clean_session):
+    """视觉闭环 QA Case 9：同类型的边界线与流向边层一起进产品时，流向主角色
+    此前按出现顺序给了边界线，图例描述的是边界。带 flow 声明的层优先对号。"""
+    from app.services.mapspec.lifecycle_engine import (
+        InitProjectIntent,
+        MapSpecLifecycleEngine,
+        UpsertLayerIntent,
+    )
+
+    engine = MapSpecLifecycleEngine()
+    await engine.apply_mutation(clean_session, InitProjectIntent())
+    for layer_id, extra in (
+        ("boundary-line", {}),
+        ("flow-fam-edges", {"flow": {"schema_version": "od_flow.v1"}, "type": "line"}),
+    ):
+        await engine.apply_mutation(
+            clean_session,
+            UpsertLayerIntent(
+                layer={"id": layer_id, "source": f"s-{layer_id}", "type": "line",
+                       "paint": {"line-color": "#123456"}, **extra},
+                source_data=_line_fc(),
+            ),
+        )
+    res = await registry.dispatch(
+        "webgis_map_product",
+        {"query": "绘制跨区域通勤流向图：用弧线连接起点与终点，线宽映射流向强度",
+         "session_id": clean_session,
+         "layer_ids": ["boundary-line", "flow-fam-edges"],
+         "task_hint": "mobility_flow"},
+        session_id=clean_session,
+    )
+    assert res["success"] is True, res.get("message")
+    roles = {b["layer_id"]: (b["role"], b["cartography"]) for b in res["layers"]}
+    assert roles["flow-fam-edges"] == ("primary", "flow_od_arc")
+    assert roles["boundary-line"][1] != "flow_od_arc"
+
+
+@pytest.mark.asyncio
+async def test_map_product_multi_variable_product_uses_composite_legend(registry, clean_session):
+    """视觉闭环 QA Case 10：分级设色面 + 分级圆点两套自带 legend_spec 的专题层
+    进同一产品时，图例应是 composite（两套都展示），而不是只显示主层那一套。"""
+    from app.services.mapspec.lifecycle_engine import (
+        InitProjectIntent,
+        MapSpecLifecycleEngine,
+        UpsertLayerIntent,
+    )
+    from app.services.mapspec_store import mapspec_store
+
+    engine = MapSpecLifecycleEngine()
+    await engine.apply_mutation(clean_session, InitProjectIntent())
+    polygon_fc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [
+            [[104.0 + i * 0.1, 30.6], [104.08 + i * 0.1, 30.6], [104.08 + i * 0.1, 30.68], [104.0 + i * 0.1, 30.6]]]},
+         "properties": {"ratio": 10 + i, "supply": 3 + i}} for i in range(3)
+    ]}
+    for layer_id, layer_type, field in (
+        ("result-ratio-fill", "fill", "ratio"),
+        ("result-supply-points", "circle", "supply"),
+    ):
+        await engine.apply_mutation(
+            clean_session,
+            UpsertLayerIntent(
+                layer={"id": layer_id, "source": f"s-{layer_id}", "type": layer_type,
+                       "paint": {"fill-color": "#fed976"} if layer_type == "fill" else {"circle-color": "#4292c6"},
+                       "legend_spec": {"type": "graduated", "field": field, "title": field,
+                                       "breaks": [11, 12], "labels": ["10 - 11", "11 - 12"],
+                                       "palette_colors": ["#fed976", "#fd8d3c"]}},
+                source_data=polygon_fc,
+            ),
+        )
+    res = await registry.dispatch(
+        "webgis_map_product",
+        {"query": "在一张图上同时展示各区需求规模与供给数量，并突出优先补建区域",
+         "session_id": clean_session,
+         "layer_ids": ["result-ratio-fill", "result-supply-points"],
+         "task_hint": "spatial_equity"},
+        session_id=clean_session,
+    )
+    assert res["success"] is True, res.get("message")
+    spec = await mapspec_store.get_mapspec(clean_session)
+    legends = [c for c in (spec.get("layout", {}).get("components") or [])
+               if c.get("type") == "legend"]
+    assert legends, "产品应带图例组件"
+    assert legends[0].get("variant") == "composite"
