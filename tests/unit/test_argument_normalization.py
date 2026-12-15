@@ -8,6 +8,8 @@
 - 结果契约视图对既有 dict 约定的适配正确。
 """
 import pytest
+from typing import Literal
+
 from pydantic import BaseModel, Field
 from typing import Any, List, Optional
 
@@ -481,6 +483,36 @@ def test_none_string_coercion_without_model_is_noop():
     args, repairs = normalize_tool_arguments("x", {"requested_density_unit": "None"})
     assert args["requested_density_unit"] == "None"
     assert repairs == ()
+
+
+# --- 词汇字段上的 None 样字符串 → 声明默认值（视觉闭环 QA Case 4：palette="None"） ---
+
+class MockPaletteModel(BaseModel):
+    palette: Literal["classic", "magma", "viridis"] = "classic"
+    required_choice: Literal["a", "b"]
+    free_text: str = "untitled"
+
+
+def test_none_string_on_vocab_field_falls_back_to_declared_default():
+    args, repairs = normalize_tool_arguments(
+        "x", {"palette": "None", "required_choice": "a", "free_text": "None"}, MockPaletteModel,
+    )
+    # 丢键即默认：下游拿到的是声明的 "classic"，而不是名为 "None" 的配色
+    assert "palette" not in args
+    assert MockPaletteModel(**args).palette == "classic"
+    pairs = {(r.kind, r.source, r.detail) for r in repairs}
+    assert ("value_coercion", "palette", "none-string -> default") in pairs
+    # 自由文本字段不动（"None" 可能是真值）；必填词汇字段没有默认值可退，原样留给校验
+    assert args["free_text"] == "None"
+    assert args["required_choice"] == "a"
+
+
+def test_none_string_on_required_vocab_field_is_left_for_validation():
+    args, repairs = normalize_tool_arguments(
+        "x", {"required_choice": "None", "palette": "magma"}, MockPaletteModel,
+    )
+    assert args["required_choice"] == "None"
+    assert not any(r.detail == "none-string -> default" for r in repairs)
 
 
 # --- 裸 id 折叠（视觉闭环 QA Case 9：列表回 `id`、详情却要 `upload_id`） ---

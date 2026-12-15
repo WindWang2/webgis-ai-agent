@@ -29,7 +29,8 @@ import contextvars
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple, Type
+from enum import Enum
+from typing import Any, Dict, List, Literal, Optional, Tuple, Type, get_origin
 
 from pydantic import BaseModel
 
@@ -371,24 +372,42 @@ def _is_optional_field(field: Any) -> bool:
     return type(None) in getattr(annotation, "__args__", ())
 
 
+def _is_vocab_field_with_default(field: Any) -> bool:
+    """Literal/Enum 约束且有默认值的字段：None 样字符串不可能是合法值。"""
+    if field.is_required() or (field.default is None and field.default_factory is None):  # type: ignore[misc]
+        return False
+    annotation = getattr(field, "annotation", None)
+    if get_origin(annotation) is Literal:
+        return True
+    return isinstance(annotation, type) and issubclass(annotation, Enum)
+
+
 def coerce_none_strings(
     args: Dict[str, Any], model: Optional[Type[BaseModel]]
 ) -> List[ArgRepair]:
-    """Optional 字段上的 None 样字符串 → None；返回修复证据。"""
+    """Optional 字段上的 None 样字符串 → None；返回修复证据。
+
+    Literal/Enum 词汇字段上的 None 样字符串则回落到声明默认值（丢键即默认）
+    ——"none" 不在受限词表里，原样放行只会把 "None" 当配色名/枚举值传下去。
+    """
     repairs: List[ArgRepair] = []
     if model is None:
         return repairs
     for fname, field in model.model_fields.items():
         val = args.get(fname)
-        if (
-            isinstance(val, str)
-            and val.strip().lower() in _NONE_STRINGS
-            and _is_optional_field(field)
-        ):
+        if not (isinstance(val, str) and val.strip().lower() in _NONE_STRINGS):
+            continue
+        if _is_optional_field(field):
             args[fname] = None
             repairs.append(ArgRepair(
                 kind="value_coercion", source=fname, target=fname,
                 detail="none-string -> null",
+            ))
+        elif _is_vocab_field_with_default(field):
+            args.pop(fname, None)
+            repairs.append(ArgRepair(
+                kind="value_coercion", source=fname, target=fname,
+                detail="none-string -> default",
             ))
     return repairs
 
