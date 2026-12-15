@@ -45,7 +45,7 @@
    "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "778698b8d315f95ccc039bfdbf8c673112ac5bcc0d2d46941e2a895115627264",
+   "input_fingerprint": "71197ea1a815101c6a0f0ae9d699dc246d5dbc9b2604d332edb94d3e8572bcc9",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -56,7 +56,7 @@
    "content_fingerprint": "3444e847427d9a6d820c3c902524ee3606fab64592b04c702964ce905efe75ac",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "2c951f894a209866cfea0ebb38b5985197716eb45d87598eaf2483003bf59615",
+   "input_fingerprint": "61214decebfaa4794867b18fce3b882ffc34a0f61b838f818f5fde47c4744fd2",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -135,7 +135,7 @@
    "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "778698b8d315f95ccc039bfdbf8c673112ac5bcc0d2d46941e2a895115627264",
+   "input_fingerprint": "71197ea1a815101c6a0f0ae9d699dc246d5dbc9b2604d332edb94d3e8572bcc9",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -146,7 +146,7 @@
    "content_fingerprint": "7f752b9d6e58e98ecb5af77b4e549a81048418cea302f3e675e4c8395c48b064",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "2c951f894a209866cfea0ebb38b5985197716eb45d87598eaf2483003bf59615",
+   "input_fingerprint": "61214decebfaa4794867b18fce3b882ffc34a0f61b838f818f5fde47c4744fd2",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",

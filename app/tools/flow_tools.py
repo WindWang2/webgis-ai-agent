@@ -92,6 +92,12 @@ def _extract_rows(payload: Any) -> Tuple[List[Dict[str, Any]], str]:
         return [r for r in payload if isinstance(r, dict)], "rows"
     if not isinstance(payload, dict):
         return [], ""
+    # IngestPipeline stores vector refs as {"geojson": FeatureCollection}
+    # (app/services/data_ingest/pipeline.py). Unwrap the standard envelope
+    # before inspecting rows; uploaded OD tables must work directly by ref.
+    wrapped_geojson = payload.get("geojson")
+    if isinstance(wrapped_geojson, dict):
+        return _extract_rows(wrapped_geojson)
     rows = payload.get("rows")
     if isinstance(rows, list):
         return [r for r in rows if isinstance(r, dict)], "od_table"

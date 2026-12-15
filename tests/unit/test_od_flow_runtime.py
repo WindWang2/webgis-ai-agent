@@ -363,3 +363,29 @@ async def test_od_flow_edges_out_of_range_limit_is_a_validation_error(registry):
         "od_flow_edges", {"offset": -1}, session_id="flow-bounds-probe",
     )
     assert under.get("code") == "VALIDATION_ERROR"
+
+
+async def test_od_flow_edges_reads_ingest_pipeline_geojson_envelope(registry, flow_session):
+    """上传管线的 {"geojson": fc} ref 直接构建 OD（QA Case 9 r3）。"""
+    doc = {
+        "geojson": {
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [104.0, 30.6]},
+                "properties": {
+                    "origin_id": "a", "origin_lng": 104.0, "origin_lat": 30.6,
+                    "destination_id": "b", "destination_lng": 104.1,
+                    "destination_lat": 30.7, "weight": 42,
+                },
+            }],
+        },
+    }
+    alias = await _store_od(flow_session, doc, "upload-od")
+    res = await registry.dispatch(
+        "od_flow_edges", {"od_table_ref": alias, "top_n": 10},
+        session_id=flow_session,
+    )
+    assert res["type"] == "FeatureCollection"
+    assert len(res["features"]) == 1
+    assert res["features"][0]["properties"]["weight"] == 42

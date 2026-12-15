@@ -51,6 +51,26 @@ def _candidate_why(candidate: Any) -> str:
     return (condition or reason)[:60]
 
 
+def _size_legend_variant(layer: Optional[Dict[str, Any]]) -> str:
+    """数据驱动的圆半径/线宽 → 对应带数值样本的图例变体。
+
+    没有尺寸通道时返回空串，保留 recipe 选择的原图例。这样分级圆/流向图
+    不必再依赖模型手工修组件（QA Case 6 r3 的 academic 图例缺口）。
+    """
+    paint = (layer or {}).get("paint")
+    if not isinstance(paint, dict):
+        return ""
+    for key, variant in (("radius", "size"), ("width", "line")):
+        method = paint.get(key)
+        if (
+            isinstance(method, dict)
+            and method.get("field")
+            and method.get("method") in ("interpolate", "step")
+        ):
+            return variant
+    return ""
+
+
 async def webgis_map_product(
     registry: ToolRegistry,
     query: str,
@@ -520,6 +540,17 @@ async def webgis_map_product(
             opts = dict(getattr(comp, "options", {}) or {})
             if not opts.get("layerId"):
                 opts["layerId"] = _thematic_bound["layer_id"]
+            if _comp_type == "legend" and getattr(comp, "variant", "") in ("", "default", "academic"):
+                bound_layer = next(
+                    (ly for ly in spec.get("layers", [])
+                     if isinstance(ly, dict) and ly.get("id") == opts.get("layerId")),
+                    None,
+                )
+                size_variant = _size_legend_variant(bound_layer)
+                if size_variant:
+                    comp.variant = size_variant
+                    comp.templateId = f"legend/{size_variant}"
+                    opts["variant"] = size_variant
             if _comp_type == "continuous_colorbar" and (need_heatmap or any(
                 b.get("layer_type") == "heatmap"
                 or b.get("cartography") == "visual_heatmap"
