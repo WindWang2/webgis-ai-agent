@@ -1270,6 +1270,25 @@ async def webgis_map_product(
             + (f"；{scope_warning}" if scope_warning else "")
         ),
     })
+    _bound_show_refs = [
+        bound_id for bound_id in (
+            str(_item_field(b, "layer_id") or "") for b in bound_layers
+        ) if bound_id
+    ]
+    if _bound_show_refs and out.get("success") is not False:
+        # 视觉闭环 QA Case 10 r11：产品已绑定 2 层，模型随即结束回合（未收口）——
+        # 同一几何的早期专题面与 polygons_to_points 中间点层仍叠在图上（两层
+        # 半透明面混成紫褐）。收口指引直接给出绑定层 id：模型照抄即可只保留
+        # 产品层；往轮成果层的保留语义仍由模型按 SYSTEM_PROMPT 补列。
+        out["next_action"] = {
+            "tool": "finalize_display",
+            "arguments": {"show_refs": _bound_show_refs},
+            "instruction": (
+                "直接以 finalize_display 为工具名调用（不要包进 codemode / "
+                "webgis_execute）：只保留产品绑定层，隐藏其余中间层；"
+                "需要保留的往轮成果层，把它的 ref 一并加入 show_refs。"
+            ),
+        }
     # ADR-0258：语义产品层 additive 键（product_spec/product_views/
     # product_compile/product_completeness 或 product_compile_fallback）。
     out.update(product_layer)

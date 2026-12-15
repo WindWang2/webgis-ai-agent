@@ -878,3 +878,64 @@ async def test_map_product_multi_variable_product_uses_composite_legend(registry
                if c.get("type") == "legend"]
     assert legends, "产品应带图例组件"
     assert legends[0].get("variant") == "composite"
+
+
+@pytest.mark.asyncio
+async def test_map_product_next_action_closes_display_on_bound_layers(registry, clean_session):
+    """视觉闭环 QA Case 10 r11：产品绑定 2 层后模型直接结束回合，同一几何的
+    早期专题面与中间点层仍叠在图上。产品结果须给出可直接照抄的收口指引，
+    且照抄调用确实只保留绑定层。"""
+    from app.services.mapspec.lifecycle_engine import (
+        InitProjectIntent,
+        MapSpecLifecycleEngine,
+        UpsertLayerIntent,
+    )
+    from app.tools.layer_manager import register_layer_management_tools
+
+    register_layer_management_tools(registry)
+    engine = MapSpecLifecycleEngine()
+    await engine.apply_mutation(clean_session, InitProjectIntent())
+    polygon_fc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [
+            [[104.0 + i * 0.1, 30.6], [104.08 + i * 0.1, 30.6], [104.08 + i * 0.1, 30.68], [104.0 + i * 0.1, 30.6]]]},
+         "properties": {"ratio": 10 + i, "supply": 3 + i}} for i in range(3)
+    ]}
+    layer_ids = ("result-ratio-fill", "result-supply-points", "result-early-fill")
+    for layer_id in layer_ids:
+        await engine.apply_mutation(
+            clean_session,
+            UpsertLayerIntent(
+                layer={"id": layer_id, "source": f"s-{layer_id}",
+                       "type": "fill" if layer_id.endswith("fill") else "circle",
+                       "paint": {"color": "#fed976"}},
+                source_data=polygon_fc,
+            ),
+        )
+    # 前端图层面板回显的活动层 —— finalize 的存在性闸门据此解析层 id。
+    await session_data_manager.set_map_state(
+        clean_session, "layers", [{"id": layer_id} for layer_id in layer_ids])
+
+    res = await registry.dispatch(
+        "webgis_map_product",
+        {"query": "在一张图上同时展示各区需求规模与供给数量，并突出优先补建区域",
+         "session_id": clean_session,
+         "layer_ids": ["result-ratio-fill", "result-supply-points"],
+         "task_hint": "spatial_equity"},
+        session_id=clean_session,
+    )
+    assert res["success"] is True, res.get("message")
+    next_action = res["next_action"]
+    assert next_action["tool"] == "finalize_display"
+    assert next_action["arguments"]["show_refs"] == [
+        "result-ratio-fill", "result-supply-points"]
+
+    # 模型照抄指引调用：绑定层保留，未绑定的早期专题面收起。
+    closed = await registry.dispatch(
+        "finalize_display",
+        {**next_action["arguments"], "session_id": clean_session},
+        session_id=clean_session,
+    )
+    assert "error" not in closed, closed
+    assert set(closed["final_display"]["desired_state_patched"]) == {
+        "result-ratio-fill", "result-supply-points"}
+    assert "result-early-fill" in closed["final_display"]["hidden_patched"]
