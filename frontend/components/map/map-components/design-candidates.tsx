@@ -93,6 +93,7 @@ function DesignCandidatesView({
       topSlotIndexes={ctx?.topSlotIndexes}
       topSlotOffsets={ctx?.topSlotOffsets}
       bottomSlotIndexes={ctx?.bottomSlotIndexes}
+      bottomSlotOffsets={ctx?.bottomSlotOffsets}
       testId="spec-chrome-design-candidates"
       dataVariant={variant}
       bodyClassName={variant === 'compact' ? 'p-1.5' : 'p-2'}
