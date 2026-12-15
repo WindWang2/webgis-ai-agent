@@ -609,7 +609,13 @@ def _build_rules() -> List[TaskRule]:
         r"(?:周边|附近)[^，。?？]{0,8}\d+\s*(?:m\b|米|km|公里|千米)|"
         r"within\s+\d+\s*(?:m\b|meters?|km|kilometers?)|"
         r"within\s+(?:walking|cycling|short)\s+distance|"
-        r"(周边|附近|旁边|[^区县市旗]范围内)[^，。?？]{0,32}的)")
+        r"(周边|附近|旁边|[^区县市旗]范围内)[^，。?？]{0,32}的|"
+        # 缓冲术语本身即是邻近分析（视觉闭环 QA Case 4：「500 米和 1000 米两级服务
+        # 覆盖缓冲区」未命中任何任务规则，回退分布概览后产品层强行补热力图）。
+        # 「服务覆盖盲区/缺口」仍归可达性；地物覆盖（植被/绿地…）不是服务覆盖。
+        r"缓冲区?|缓冲带|缓冲分析|(?<!植被|绿地|森林|云层|冰雪)覆盖区|"
+        r"辐射范围|影响范围|服务半径|\d+\s*(?:m|米|km|公里|千米)\s*(?:半径|服务圈|两级|三级|多级)|"
+        r"\d+\s*(?:m\b|km)\s+(?:radius|buffer|ring)s?|buffer\s*(?:zone|analysis|distance|ring)s?\b)")
     add("change_detection", "change_detection", SPEC_SPECIFIC,
         r"(变化|变迁|前后对比|对比[^，。?？]*(年|期)|历年对比|两期|城市扩张|城镇扩展|扩张监测|扩展监测|"
         r"urban\s+expansion|"

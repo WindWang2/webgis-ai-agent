@@ -97,6 +97,27 @@ async def test_map_product_golden_flow(registry, clean_session):
 
 
 @pytest.mark.asyncio
+async def test_map_product_buffer_task_does_not_author_density_heatmap(registry, clean_session):
+    """视觉闭环 QA Case 4：「两级服务覆盖缓冲区」+ task_hint=buffer 曾落到
+    poi_distribution_overview，产品层给缓冲叠加图强行补一张热力图和 0–1 色条。
+    缓冲任务的成品是缓冲面 + 点叠加：不授权热力，图例是分类图例。"""
+    ref = await session_data_manager.store(clean_session, _point_fc(60), prefix="geojson")
+    res = await registry.dispatch(
+        "webgis_map_product",
+        {"query": "以中心城区小学点位为中心，生成 500 米和 1000 米两级服务覆盖缓冲区，"
+                  "叠加原始学校点位，用半透明色区分两级覆盖区",
+         "session_id": clean_session, "primary_ref": ref, "task_hint": "buffer"},
+        session_id=clean_session,
+    )
+    assert res["success"] is True, res.get("message")
+    assert res["recipe_id"] == "proximity_analysis"
+    assert "visual_heatmap" not in {b["cartography"] for b in res["layers"]}
+    from app.services.mapspec_store import mapspec_store
+    spec = await mapspec_store.get_mapspec(clean_session)
+    assert not any(ly["type"] == "heatmap" for ly in spec["layers"])
+
+
+@pytest.mark.asyncio
 async def test_map_product_7_points_fallback_evidence(registry, clean_session):
     """Case B 工具级：7 点 → 热力禁用 + fallback 证据 + 点图补齐。"""
     ref = await session_data_manager.store(clean_session, _point_fc(7), prefix="geojson")

@@ -463,6 +463,30 @@ _HINT_PROTECTED_TASKS = (
 )
 
 
+# LLM 给任务 hint 时的常见同义词 → 词汇表值。只收无歧义的一对一映射
+# （缓冲族）：视觉闭环 QA Case 4 里模型两次正确给出 ``buffer``，却因不在
+# 词汇表被拒，确定性规则又没听懂「服务覆盖缓冲区」，任务一路滑到分布概览。
+_TASK_HINT_ALIASES = {
+    "buffer": "proximity_analysis",
+    "buffers": "proximity_analysis",
+    "buffering": "proximity_analysis",
+    "buffer_analysis": "proximity_analysis",
+    "proximity": "proximity_analysis",
+    "proximity_buffer": "proximity_analysis",
+    "缓冲": "proximity_analysis",
+    "缓冲区": "proximity_analysis",
+    "缓冲分析": "proximity_analysis",
+    "邻近分析": "proximity_analysis",
+    "周边分析": "proximity_analysis",
+}
+
+
+def _canonical_task_hint(value: Any) -> Any:
+    if isinstance(value, str):
+        return _TASK_HINT_ALIASES.get(value.strip().lower(), value)
+    return value
+
+
 def merge_intent_hints(
     base: MapRequestIntent,
     hints: Optional[Dict[str, Any]],
@@ -486,6 +510,7 @@ def merge_intent_hints(
             continue
         try:
             if key == "task":
+                value = _canonical_task_hint(value)
                 if base.task in _HINT_PROTECTED_TASKS and value != base.task:
                     merged.hint_applied.append(
                         f"task:{value} rejected — {base.task} 不可降级为视觉任务"

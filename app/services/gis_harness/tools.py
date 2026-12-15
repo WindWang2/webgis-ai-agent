@@ -12,9 +12,11 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, get_args
 
 from pydantic import BaseModel, Field
+
+from app.services.gis_harness.intent import TaskType
 
 from app.services.gis_harness.tools_component import (  # noqa: F401 — re-export（导入方兼容）
     _component_lifecycle_action,
@@ -32,7 +34,7 @@ logger = logging.getLogger(__name__)
 class MapIntentArgs(BaseModel):
     query: str = Field(..., max_length=2000, description="用户原始 GIS 请求文本（如『成都小学的分布情况』）")
     task_hint: Optional[str] = Field(
-        None, description="[可选] LLM 语义提示：任务类型。合法值见返回 intent.task 的类型族")
+        None, description=f"[可选] LLM 语义提示：任务类型，只能取：{'/'.join(get_args(TaskType))}")
     scope_hint: Optional[str] = Field(None, description="[可选] 范围提示（如 成都市）")
     subject_hint: Optional[str] = Field(None, description="[可选] 主体提示（如 小学）")
     geometry_hint: Optional[str] = Field(
@@ -61,7 +63,9 @@ class MapProductArgs(BaseModel):
         None, description="沿用 webgis_map_intent 推荐的 recipe id（计划连续性："
                           "两阶段共用同一份计划，避免 hint 纠偏被丢失）")
     task_hint: Optional[str] = Field(
-        None, description="[可选] 与 webgis_map_intent 相同的任务 hint（重放合并）")
+        None,
+        description="[可选] 与 webgis_map_intent 相同的任务 hint（重放合并），只能取："
+                    f"{'/'.join(get_args(TaskType))}")
 
 
 from app.services.gis_harness.tools_component_update import (

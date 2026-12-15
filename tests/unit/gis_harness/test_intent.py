@@ -263,6 +263,30 @@ class TestIssue780HintMergeGuardrails:
         assert merged.task == "concentration_analysis"
         assert "aggregate_grid" in merged.cartography_intents
 
+    def test_buffer_wording_resolves_to_proximity(self):
+        """缓冲/服务覆盖本身即是邻近分析（视觉闭环 QA Case 4：「两级服务覆盖
+        缓冲区」曾未命中任何任务规则 → 分布概览 → 产品层补热力图）。"""
+        for query in (
+            "以中心城区小学点位为中心，生成 500 米和 1000 米两级服务覆盖缓冲区，"
+            "叠加原始学校点位，用半透明色区分两级覆盖区",
+            "给医院做 800 米服务半径缓冲带",
+            "生成 1 km radius buffer around the stations",
+        ):
+            intent = resolve_map_request_intent(query)
+            assert intent.task == "proximity_analysis", query
+            assert "proximity_overlay" in intent.cartography_intents, query
+        # 地物覆盖不是服务覆盖
+        assert resolve_map_request_intent("计算植被覆盖区的 NDVI 均值").task == "vegetation_index"
+
+    def test_buffer_task_hint_synonym_is_canonicalized(self):
+        """模型给的 ``buffer`` 不在词汇表：按同义词表落到 proximity_analysis，
+        不再整键拒绝。"""
+        base = resolve_map_request_intent("成都小学的分布情况")
+        merged = merge_intent_hints(base, {"task": "buffer"})
+        assert merged.task == "proximity_analysis"
+        assert any("distribution_overview->proximity_analysis" in h for h in merged.hint_applied)
+        assert "proximity_overlay" in merged.cartography_intents
+
     def test_invalid_task_hint_rejected_not_raised(self):
         """越词汇表的 task hint 只拒绝该键，不再让整个 intent 调用抛
         ValidationError。"""
