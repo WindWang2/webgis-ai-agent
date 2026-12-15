@@ -82,6 +82,15 @@ class _FakeStore:
         self.checkpoints[(sid, ref)] = payload
         return True
 
+    async def delete_ref(self, sid, ref):
+        """生产 delete_ref 同款语义（protocol 声明面）：删载荷 + 指向它的全部别名。"""
+        existed = (sid, ref) in self.checkpoints
+        self.checkpoints.pop((sid, ref), None)
+        for key in [k for k, v in self.aliases.items()
+                    if k[0] == sid and v == ref]:
+            self.aliases.pop(key)
+        return existed
+
     def has(self, sid, ref):
         return ref in self.content
 
@@ -311,3 +320,124 @@ def test_continuation_restore_residuals_disclose_wired_entries():
     assert snap["vendor_tree_supported"] is False
     assert snap["vendor_tree_reason_code"] == TREE_RESTORE_UNSUPPORTED
     assert "note" in snap and snap["note"]
+
+
+# ── ADR-0344 WP1：逐 turn 检查点保留（最近 8 个；任意 turn 真实恢复点） ─────
+
+
+async def _seed_turn_checkpoint(
+    monkeypatch, store, turn_id: str, *, mapspec=MAPSPEC_REV_12,
+):
+    """带 turn_id 的检查点写入（build+save 生产同款路径）。"""
+    from app.services.session_plan import SessionPlan
+
+    plan = SessionPlan(envelope_id=f"env-{SOURCE}", session_id=SOURCE,
+                       user_goal="密度图", steps=())
+    _patch_plan(monkeypatch, plan)
+    _patch_mapspec(monkeypatch, mapspec)
+    _patch_facts(monkeypatch)
+    cp = await build_continuation_checkpoint(
+        SOURCE, turn_id=turn_id, store=store)
+    await save_continuation_checkpoint(SOURCE, cp, store=store)
+    return cp
+
+
+@pytest.mark.asyncio
+async def test_turn_checkpoint_latest_turn_restorable(monkeypatch):
+    """情形 1（最新 turn）：结算写入后 latest 与逐 turn 别名双双在场，
+    ``load_continuation_checkpoint_at_turn`` 返回该 turn 的真实恢复点。"""
+    from app.services.chat.continuation_checkpoint import (
+        CHECKPOINT_INDEX_ALIAS,
+        load_continuation_checkpoint_at_turn,
+        turn_checkpoint_alias,
+    )
+
+    store = _FakeStore()
+    await _seed_turn_checkpoint(monkeypatch, store, "turn-aaa")
+    got = await load_continuation_checkpoint_at_turn(SOURCE, "turn-aaa",
+                                                     store=store)
+    assert got is not None and got.get("_unavailable") is None
+    assert (got.get("task") or {}).get("turn_id") == "turn-aaa"
+    assert got.get("sequence") == 1
+    # latest 指针语义不变（现有恢复路径不受影响）
+    latest = await load_continuation_checkpoint(SOURCE, store=store)
+    assert latest is not None and latest.get("sequence") == 1
+    # 保留索引在账（1 条）
+    idx_ref = await store.resolve_alias(SOURCE, CHECKPOINT_INDEX_ALIAS)
+    assert idx_ref != CHECKPOINT_INDEX_ALIAS
+    assert (await store.get(SOURCE, idx_ref))["turn_ids"] == ["turn-aaa"]
+
+
+@pytest.mark.asyncio
+async def test_turn_checkpoint_history_turn_restorable(monkeypatch):
+    """情形 2（历史 turn）：turn-1 结算后又结算 turn-2 —— turn-1 的检查
+    点不再被原地覆写抹掉，逐 turn 别名仍指其真实恢复点（sequence=1）。"""
+    from app.services.chat.continuation_checkpoint import (
+        load_continuation_checkpoint_at_turn,
+    )
+
+    store = _FakeStore()
+    await _seed_turn_checkpoint(monkeypatch, store, "turn-h1")
+    await _seed_turn_checkpoint(monkeypatch, store, "turn-h2")
+    hist = await load_continuation_checkpoint_at_turn(SOURCE, "turn-h1",
+                                                      store=store)
+    assert hist is not None
+    assert (hist.get("task") or {}).get("turn_id") == "turn-h1"
+    assert hist.get("sequence") == 1  # 历史 turn 的真实序列，非 latest 覆写
+    newest = await load_continuation_checkpoint_at_turn(SOURCE, "turn-h2",
+                                                        store=store)
+    assert newest is not None and newest.get("sequence") == 2
+    # latest 只指 turn-h2
+    latest = await load_continuation_checkpoint(SOURCE, store=store)
+    assert (latest.get("task") or {}).get("turn_id") == "turn-h2"
+
+
+@pytest.mark.asyncio
+async def test_turn_checkpoint_retention_evicts_oldest(monkeypatch):
+    """情形 3（保留上限）：写入第 9 个逐 turn 检查点 → 最早的别名与 ref
+    被清理（load 如实 absent），最近 8 个仍可恢复，latest 不受影响。"""
+    from app.services.chat.continuation_checkpoint import (
+        MAX_RETAINED_TURN_CHECKPOINTS,
+        load_continuation_checkpoint_at_turn,
+        turn_checkpoint_alias,
+    )
+
+    store = _FakeStore()
+    for i in range(1, 10):
+        await _seed_turn_checkpoint(monkeypatch, store, f"turn-{i:02d}")
+    # 最早的 turn-01 已被清理：别名缺席 → load 如实 None
+    assert await store.resolve_alias(
+        SOURCE, turn_checkpoint_alias("turn-01")) == turn_checkpoint_alias("turn-01")
+    assert await load_continuation_checkpoint_at_turn(
+        SOURCE, "turn-01", store=store) is None
+    # 其 ref 被真实删除（delete_ref 生产同款语义）
+    assert store.checkpoints.get((SOURCE, "ref:cp:2")) is None  # turn-01 的逐 turn ref
+    # 最近 8 个（turn-02..turn-09）全部可恢复
+    for i in range(2, 10):
+        got = await load_continuation_checkpoint_at_turn(
+            SOURCE, f"turn-{i:02d}", store=store)
+        assert got is not None and (got.get("task") or {}).get("turn_id") == f"turn-{i:02d}"
+    # latest 不受保留清理影响
+    latest = await load_continuation_checkpoint(SOURCE, store=store)
+    assert (latest.get("task") or {}).get("turn_id") == "turn-09"
+    assert latest.get("sequence") == 9
+
+
+@pytest.mark.asyncio
+async def test_turn_checkpoint_skipped_without_turn_id(monkeypatch):
+    """回归守卫：无 turn_id 的检查点（legacy 路径 / 兼容面）不落逐 turn
+    别名，latest 写入与既有恢复路径完全不受影响。"""
+    from app.services.chat.continuation_checkpoint import (
+        load_continuation_checkpoint_at_turn,
+        turn_checkpoint_alias,
+    )
+
+    store = _FakeStore()
+    await _seed_checkpoint(monkeypatch, store)  # turn_id 缺省为空串
+    assert await store.resolve_alias(
+        SOURCE, turn_checkpoint_alias("")) == turn_checkpoint_alias("")
+    # 空 turn_id 命中既有 legacy 口径：latest 回落且 task.turn_id 同为空 → 匹配
+    legacy = await load_continuation_checkpoint_at_turn(SOURCE, "", store=store)
+    assert legacy is not None and legacy.get("sequence") == 1
+    latest = await load_continuation_checkpoint(SOURCE, store=store)
+    assert latest is not None and latest.get("sequence") == 1

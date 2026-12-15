@@ -625,6 +625,12 @@
   "session_id": "string",
   "sessions": "object"
  },
+ "GET /api/v1/chat/sessions/{session_id}/fork-tree": {
+  "__model__": "SessionForkTreeResponse",
+  "family_root": "string",
+  "members": "array<ForkTreeNodeView>",
+  "truncated": "boolean"
+ },
  "GET /api/v1/chat/sessions/{session_id}/generated-files": {
   "__model__": "SessionGeneratedFilesResponse",
   "items": "array<GeneratedFileItem>"

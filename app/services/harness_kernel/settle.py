@@ -143,6 +143,10 @@ _TURN_LOCKS_MAX = 256
 _END_TURN_BUDGET_S = 5.0
 #: end_turn tasks that outlived the 5s budget. complete_settlement waits on them.
 _pending_end_turns: Dict[Tuple[str, str], asyncio.Future] = {}
+#: #2429（ADR-0344 WP4）：挂起 end_turn 的硬顶（与收据缓存 / turn 锁同
+#: 量级 256）—— 超限时**拒绝新的挂起**（如实失败收据 + 日志），绝不驱逐
+#: 已挂起的 Future（complete_settlement 仍会等待它们）。
+_PENDING_END_TURNS_MAX = 256
 
 _FAILURE_DETAIL_BOUND = 200
 _FAILURE_CLASS_BOUND = 64
@@ -538,6 +542,25 @@ async def _end_turn_leg(
             # end_turn keeps running. complete_settlement must wait for it —
             # calling it now sees status still "running" and never writes
             # settle_finished_at.
+            # #2429：硬顶 —— 满载（且非同键重试）时拒绝新的挂起：取消本次
+            # end_turn 任务并如实失败收据（不静默丢弃；已挂起的 Future 一律
+            # 不驱逐，complete_settlement 仍会等待）。
+            if (
+                len(_pending_end_turns) >= _PENDING_END_TURNS_MAX
+                and (inp.session_id, inp.turn_id) not in _pending_end_turns
+            ):
+                end_task.cancel()
+                logger.warning(
+                    "[HarnessSettle] pending end_turns saturated (%d): "
+                    "refusing to retain session=%s turn=%s",
+                    len(_pending_end_turns), inp.session_id, inp.turn_id,
+                )
+                return SettleEffectReceipt(
+                    EFFECT_KERNEL_END_TURN, "failed",
+                    "pending_end_turns_saturated",
+                )
+            # 同键重试覆盖自身条目是既有语义（旧 Future 由
+            # _background_cleanup_tasks 保活并自然完成——review P3-5 披露）。
             _pending_end_turns[(inp.session_id, inp.turn_id)] = end_task
             return SettleEffectReceipt(
                 EFFECT_KERNEL_END_TURN, "failed", "shielded settle timed out",

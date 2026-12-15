@@ -540,6 +540,7 @@ export default function Home() {
           getSessionTokenFor={getSessionTokenFor}
           activeSessionToken={activeSessionToken}
           sessionPlanView={sessionPlan.view}
+          onOpenSession={handleSelectSession}
           applySessionPlanEvent={sessionPlan.applySessionPlanEvent}
           onRegisterViewportChange={handleRegisterViewportChange}
           onMessagesChange={handleMessagesChange}

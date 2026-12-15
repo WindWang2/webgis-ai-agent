@@ -17813,6 +17813,55 @@
     "title": "FlowQueryRequest",
     "type": "object"
    },
+   "ForkTreeNodeView": {
+    "additionalProperties": true,
+    "description": "分叉族树节点（只读投影；族根的 fork 字段为空值）。",
+    "properties": {
+     "checkpoint_found": {
+      "default": false,
+      "title": "Checkpoint Found",
+      "type": "boolean"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "depth": {
+      "default": 0,
+      "title": "Depth",
+      "type": "integer"
+     },
+     "forked_from_turn": {
+      "default": "",
+      "title": "Forked From Turn",
+      "type": "string"
+     },
+     "parent_session_id": {
+      "default": "",
+      "title": "Parent Session Id",
+      "type": "string"
+     },
+     "restore": {
+      "default": "",
+      "title": "Restore",
+      "type": "string"
+     },
+     "session_id": {
+      "default": "",
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "title": "ForkTreeNodeView",
+    "type": "object"
+   },
    "FormatCapability": {
     "description": "格式能力投影（来自真实驱动探测，非扩展名声明）。",
     "properties": {
@@ -38691,6 +38740,31 @@
      }
     },
     "title": "SessionForkResponse",
+    "type": "object"
+   },
+   "SessionForkTreeResponse": {
+    "additionalProperties": true,
+    "description": "``GET /chat/sessions/{id}/fork-tree`` 响应（只读族树投影）。",
+    "properties": {
+     "family_root": {
+      "default": "",
+      "title": "Family Root",
+      "type": "string"
+     },
+     "members": {
+      "items": {
+       "$ref": "#/components/schemas/ForkTreeNodeView"
+      },
+      "title": "Members",
+      "type": "array"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "title": "SessionForkTreeResponse",
     "type": "object"
    },
    "SessionGeneratedFilesPageResponse": {
@@ -62693,6 +62767,70 @@
     "tags": [
      "AI对话",
      "对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/fork-tree": {
+   "get": {
+    "description": "分叉族树（ADR-0344 WP3，只读）：族根 + 各成员的来源 turn、创建\n时间、创建时恢复结果（resumed / requires_replan / absent / blocked\n快照披露）与深度；支持前端面板跳转到任一分叉会话。成员可见性 =\n行存在且归属调用者（缺席/越权如实跳过，存在性不泄漏）。\n\n口径披露（review P3-6）：``get_current_user`` 为强制守卫 —— 匿名 +\nX-Session-Token 的会话恒 401（与只读兄弟端点 fork-compare 的\noptional 守卫不同）；这是有意的：分叉族成员经 ``POST .../fork``\n创建，而分叉本身强制登录（匿名 caller 必须携带 owner_token 且归属\n调用者），族树消费面因此不存在匿名分叉族。",
+    "operationId": "fork_tree_endpoint_api_v1_chat_sessions__session_id__fork_tree_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionForkTreeResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Fork Tree Endpoint",
+    "tags": [
+     "AI对话"
     ]
    }
   },

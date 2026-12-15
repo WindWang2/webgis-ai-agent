@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Compass, GitFork, History, RefreshCw } from 'lucide-react';
 import { apiFetch } from '@/lib/api/transport';
 import { useT } from '@/lib/i18n/useT';
+import { FORK_TREE_CHANGED_EVENT } from './fork-tree-panel';
 
 /**
  * GOAL-20261129-01 WP5 —— 续作位置面板（可操作的继续工作界面）。
@@ -69,6 +70,8 @@ export interface ContinuationView {
   checkpoint_id?: string;
   fingerprint?: string;
   sequence?: number | null;
+  /** ADR-0344 WP3：检查点定位的 turn（分叉动作事实源；runtime 加性键）。 */
+  turn_id?: string;
   compaction?: Record<string, unknown>;
   task_position?: ContinuationTaskPosition;
   next_step_candidates?: Array<{
@@ -203,24 +206,33 @@ export function ContinuationPanel({
   }, [sessionId, restoreSourceSessionId, ownerToken, revalidatingRestore]);
 
   // ADR-0342 WP3：分叉（服务器创建新会话并继承该 turn 的检查点）。
+  // ADR-0344 WP3：宿主未显式传 forkTurnId 时，从同一视图的 turn_id
+  // （检查点 task.turn_id 的服务端投影）派生 —— 仍是服务器事实，面板
+  // 不发明 turn；分叉成功广播 fork-tree-changed（族树面板即时重拉）。
+  const forkTurn = forkTurnId || view?.turn_id || '';
   const fork = useCallback(async () => {
-    if (!sessionId || !forkTurnId || forking) return;
+    if (!sessionId || !forkTurn || forking) return;
     setForking(true);
     try {
       const data = await apiFetch<SessionForkResult>(
         `/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/fork`,
-        { ownerToken, method: 'POST', body: { turn_id: forkTurnId } },
+        { ownerToken, method: 'POST', body: { turn_id: forkTurn } },
       );
       if (data) {
         setForkResult(data);
         setExpanded(true);
+        try {
+          window.dispatchEvent(new CustomEvent(FORK_TREE_CHANGED_EVENT));
+        } catch {
+          // 广播尽力而为：分叉主结果不受影响
+        }
       }
     } catch {
       // 降级：保留既有视图，不弹错误阻断聊天面。
     } finally {
       setForking(false);
     }
-  }, [sessionId, forkTurnId, ownerToken, forking]);
+  }, [sessionId, forkTurn, ownerToken, forking]);
 
   // 诚实缺席：检查点不存在 / 存储不可用 / 拉取失败 → 整卡隐藏。
   if (!sessionId || !view || view.available !== true) return null;
@@ -286,7 +298,7 @@ export function ContinuationPanel({
               : t('chat.continuation.restore')}
           </button>
         )}
-        {forkTurnId && (
+        {forkTurn && (
           <button
             type="button"
             className={`${restoreSourceSessionId ? '' : 'ml-auto '}flex items-center gap-1 text-meta text-ink-muted underline-offset-2 hover:underline disabled:opacity-50`}

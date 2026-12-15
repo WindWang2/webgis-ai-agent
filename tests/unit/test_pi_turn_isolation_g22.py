@@ -383,9 +383,48 @@ async def test_abort_gate_wedged_skips_failsafe():
     result = await bridge.abort("s-wedge", source="user")
     elapsed = time.monotonic() - t0
 
-    assert result == {}
+    # #2428：跳过路径返回显式 skipped 标记 + 原因码（接缝据此如实报告
+    # 未中止；空字典不再冒充 aborted=True）。
+    assert result == {"skipped": True, "reason_code": "abort_skip_gate_timeout"}
     assert elapsed < 10.0, "abort 不得在 wedged 门上无限挂起"
     assert rpc.control_writes == [], "fail-safe 跳过——零控制写出"
     assert bridge_mod._TURN_ABORT_SOURCES == {}
 
     bridge._control_gate.release()
+
+
+@pytest.mark.asyncio
+async def test_abort_skip_paths_return_typed_markers(monkeypatch):
+    """#2428：错会话 / 目标 turn 已交接两类跳过路径返回显式 skipped 标记
+    + 原因码（门超时路径由 test_abort_gate_wedged_skips_failsafe 覆盖）；
+    三个跳过路径都不发送任何取消 RPC。"""
+    # ① 错会话：在飞 turn 属于另一会话 —— 全局 abort 会被拒（V5-B）。
+    rpc_wrong = ProbeRpcClient("s-wrong")
+    bridge_wrong = PiBridge(rpc=rpc_wrong)
+    bridge_wrong._active_turn_sid = "s-active"
+    out = await bridge_wrong.abort("s-other", source="user")
+    assert out == {"skipped": True, "reason_code": "abort_skip_wrong_session"}
+    assert rpc_wrong.control_writes == []
+    assert bridge_mod._TURN_ABORT_SOURCES == {}
+
+    # ③ 目标 turn 已交接：target 解析到 E1；门内再解析已翻转 → skipped。
+    rpc_hand = ProbeRpcClient("s-hand")
+    bridge_hand = PiBridge(rpc=rpc_hand)
+    entry1 = bridge_mod._ActiveTurnEntry(
+        "s-hand", "t1", None, bridge=bridge_hand)
+    entry2 = bridge_mod._ActiveTurnEntry(
+        "s-hand", "t2", None, bridge=bridge_hand)
+    holder = {"entry": entry1}
+    monkeypatch.setattr(
+        bridge_mod, "get_active_turn_entry", lambda sid: holder["entry"])
+    assert bridge_hand._control_gate is not None
+    await bridge_hand._control_gate.acquire()  # 冻结在门外：target 已解析为 E1
+    abort_task = asyncio.create_task(bridge_hand.abort("s-hand", source="user"))
+    await asyncio.sleep(0.02)
+    assert not abort_task.done(), "abort 应阻塞在交接门上（target 已冻结为 E1）"
+    holder["entry"] = entry2  # 门持有期间后继 turn 已交接
+    bridge_hand._control_gate.release()
+    out = await asyncio.wait_for(abort_task, timeout=5.0)
+    assert out == {"skipped": True,
+                   "reason_code": "abort_skip_turn_handed_over"}
+    assert rpc_hand.control_writes == []

@@ -559,6 +559,17 @@
     "forkedResult": "Forked new session {session} (checkpoint inherit: {restore})",
     "forkIdempotent": "existing fork returned, no duplicate created"
   },
+  "forkTree": {
+    "title": "Fork family · {n} sessions",
+    "rootLabel": "Family root",
+    "forkAria": "Fork family tree: view forks and jump to a session",
+    "nodeAria": "Open forked session (from turn {turn}, restore: {restore})",
+    "restoreResumed": "resumable",
+    "restoreRequiresReplan": "replan required",
+    "restoreAbsent": "no checkpoint",
+    "restoreBlocked": "restore unavailable",
+    "truncated": "member cap reached — partial view"
+  },
   "piObservability": {
     "title": "Pi runtime · cache {cache} · switches {switches}",
     "unknown": "unknown",

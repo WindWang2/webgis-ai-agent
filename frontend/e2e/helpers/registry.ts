@@ -361,6 +361,7 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j74', file: 'journeys/j74-yearbook-batch-approve-rollback.journey.ts', title: '年鉴批量→审批流→发布 v1→首版回滚 409→再发布→回滚 revert（mock 档；ADR-0340 + ADR-0338）', smoke: true, modes: ['mock'], owner: 'p3-yearbook-local-cartography-workbench' },
   { id: 'j75', file: 'journeys/j75-template-subscription-upgrade.journey.ts', title: '工作流运行时 v6：订阅跟踪开关→上游发新版→可用徽标→升级草稿→不兼容 typed 拒绝（mock 档；ADR-0341）', smoke: true, modes: ['mock'], owner: 'p4-workflow-v6-subscription-budget-rbac-sla' },
   { id: 'j76', file: 'journeys/j76-sla-notifications.journey.ts', title: '工作流运行时 v6：创建 SLA→达成率环→sla_breached 通知→已读→recovered 在账→预算口径切换（mock 档；ADR-0341）', smoke: true, modes: ['mock'], owner: 'p4-workflow-v6-subscription-budget-rbac-sla' },
+  { id: 'j77', file: 'journeys/j77-pi-session-fork-tree.journey.ts', title: 'Pi 会话分叉族 v2：检查点定位 turn 分叉→恢复 resumed→分叉族树 2 节点→跳转分叉会话（mock 档；ADR-0344）', smoke: true, modes: ['mock'], owner: 'p5-pi-fork-family-v2' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

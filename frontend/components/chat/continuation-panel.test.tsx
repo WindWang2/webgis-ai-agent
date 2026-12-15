@@ -367,10 +367,41 @@ describe('ContinuationPanel — fork 动作（ADR-0342 WP3）', () => {
     );
   }
 
-  it('无 forkTurnId 时诚实缺省：不渲染分叉入口（面板不发明 turn）', async () => {
+  it('无 forkTurnId 且视图无 turn_id 时诚实缺省：不渲染分叉入口（面板不发明 turn）', async () => {
+    // FULL 夹具刻意无 turn_id —— 无服务器事实即无分叉入口。
     mountWithFork(FULL, null);
     await screen.findByTestId('continuation-panel');
     expect(screen.queryByTestId('continuation-fork')).toBeNull();
+  });
+
+  it('ADR-0344 WP3：宿主未传 forkTurnId 时从视图 turn_id（服务器投影）派生分叉入口', async () => {
+    const { userEvent } = await import('@testing-library/user-event');
+    const viewWithTurn: ContinuationView = { ...FULL, turn_id: 'turn-from-view-7' };
+    mountWithFork(viewWithTurn, null);
+    await screen.findByTestId('continuation-panel');
+    const forkBtn = screen.getByTestId('continuation-fork');
+    const user = userEvent.setup();
+    apiFetch.mockImplementationOnce(() =>
+      Promise.resolve({
+        forked: true,
+        idempotent: false,
+        session_id: 'fork-derived-1',
+        source_session_id: 's1',
+        turn_id: 'turn-from-view-7',
+        continuation: { restore: 'resumed', checkpoint_found: true },
+      }),
+    );
+    await user.click(forkBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId('continuation-fork-result')).toHaveTextContent(
+        /fork-derived-1/,
+      );
+    });
+    // 派生 turn 进入请求体（不发明 —— 仍是服务器投影事实）
+    const bodies = apiFetch.mock.calls.filter(
+      ([url]) => String(url).includes('/fork'),
+    );
+    expect(bodies.length).toBeGreaterThan(0);
   });
 
   it('点击分叉走 POST /fork {turn_id} 契约并呈现新会话与 restore 结果', async () => {

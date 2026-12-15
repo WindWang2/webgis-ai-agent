@@ -559,6 +559,17 @@
     "forkedResult": "已分叉出新会话 {session}（检查点继承：{restore}）",
     "forkIdempotent": "既有分叉，未重复创建"
   },
+  "forkTree": {
+    "title": "分叉族 · {n} 个会话",
+    "rootLabel": "族根",
+    "forkAria": "分叉族树：查看分叉族并跳转到对应会话",
+    "nodeAria": "打开分叉会话（来源 turn {turn}，恢复：{restore}）",
+    "restoreResumed": "可续作",
+    "restoreRequiresReplan": "需重规划",
+    "restoreAbsent": "无检查点",
+    "restoreBlocked": "恢复不可用",
+    "truncated": "成员超上限，仅显示部分"
+  },
   "piObservability": {
     "title": "Pi 运行时 · cache {cache} · 切换 {switches}",
     "unknown": "未知",

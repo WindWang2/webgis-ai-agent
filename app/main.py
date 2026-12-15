@@ -1307,6 +1307,8 @@ app.include_router(series_production_routes.router, prefix="/api/v1", tags=["系
 app.include_router(report.router, prefix="/api/v1", tags=["报告生成"])
 app.include_router(chat.router, prefix="/api/v1", tags=["AI对话"])
 app.include_router(mapspec_mutations.router, prefix="/api/v1", tags=["AI对话"])
+from app.api.routes import session_fork_views  # noqa: E402  # ADR-0344 分叉族树读面
+app.include_router(session_fork_views.router, prefix="/api/v1", tags=["AI对话"])
 from app.api.routes import flow_product as flow_product_routes  # noqa: E402
 app.include_router(flow_product_routes.router, prefix="/api/v1", tags=["AI对话"])
 # GOAL-20261127-02：移动对象轨迹/时空事件 UI 入口（与 Pi 工具同链）
