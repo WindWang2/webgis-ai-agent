@@ -324,3 +324,21 @@ describe('syncLayerZOrder', () => {
     expect(new Set(finalOrder).size).toBe(finalOrder.length);
   });
 });
+
+describe('cluster z-order', () => {
+  it('cluster-count stays above cluster circles even when the incoming order is reversed', () => {
+    const m = makeMockMap({
+      layers: [
+        { id: 'ref:schools__cluster-count' },
+        { id: 'ref:schools__clusters' },
+        { id: 'ref:schools' },
+      ],
+    });
+    syncLayerZOrder(m as any, '', ['ref:schools']);
+    expect(m.state.layers.map((l: any) => l.id)).toEqual([
+      'ref:schools',
+      'ref:schools__clusters',
+      'ref:schools__cluster-count',
+    ]);
+  });
+});

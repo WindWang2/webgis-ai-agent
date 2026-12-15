@@ -172,3 +172,24 @@ describe('docked spec layer projection onto its ref mount', () => {
     expect((overlay as any)?.label?.size).toBe(18);
   });
 });
+
+describe('visible mount without a pending mirror hide', () => {
+  it('still projects the committed geometry onto the mount and parks the mirror', () => {
+    const committed = committedSpec();
+    // 镜像仍是 visible（某些 finalize/ref 路径 pending 尚未标 none）。
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'ref:geojson-abc', _mapspecLayerId: 'L1' })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      {},
+    );
+    const mirror = spec.layers.find((layer) => layer.id === 'L1');
+    const mount = spec.layers.find((layer) => layer.id === 'ref:geojson-abc');
+    expect(mirror?.layout?.visibility).toBe('none');
+    expect(mount?.layout?.visibility).toBe('visible');
+    expect(mount?.source).toBe('ref:geojson-abc');
+    expect(spec.layers.some((layer) => layer.id === 'ref:geojson-abc__point')).toBe(false);
+  });
+});

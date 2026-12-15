@@ -1246,7 +1246,11 @@ const SUBLAYER_RANK: Record<string, number> = {
   line: 40,
   outline: 50,
   point: 60,
+  // 簇圆与未聚类点同级；簇心计数必须在簇圆之上（此前两者同 rank，
+  // 重排后 count 可能被 clusters 覆盖，QA Case 6 r3）。
+  clusters: 60,
   label: 70,
+  'cluster-count': 75,
 };
 
 /**

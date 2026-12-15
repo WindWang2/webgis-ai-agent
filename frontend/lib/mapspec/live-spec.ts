@@ -228,11 +228,11 @@ export function composeLiveMapSpec(
   }
   const mountedGeometryLayers: MapSpecLayer[] = [];
   const mountedGeometryRowIds = new Set<string>();
+  const mountedSpecIds = new Set<string>();
   for (const layer of committedLayers) {
     const specId = String(layer.id || '');
     const mountId = mountRowBySpecId.get(specId);
     if (!mountId) continue;
-    if ((layer.layout as { visibility?: string } | undefined)?.visibility !== 'none') continue;
     // 数据尚未由 ref resolver 拉回时不提前挂空层；下一次 compose 会补上。
     const mountSource = hudSpec.sources?.[mountId];
     if (!mountSource) continue;
@@ -244,6 +244,13 @@ export function composeLiveMapSpec(
       layout: { ...(layer.layout || {}), visibility: 'visible' },
     });
     mountedGeometryRowIds.add(mountId);
+    mountedSpecIds.add(specId);
+  }
+  // 绑定可见挂载行时，无论 pending 是否已把镜像标成 none，都只让挂载
+  // 投影渲染；否则镜像与挂载行会同画两份（QA Case 8 的填色漏挂边界）。
+  for (const layer of committedLayers) {
+    if (!mountedSpecIds.has(String(layer.id || ''))) continue;
+    layer.layout = { ...(layer.layout || {}), visibility: 'none' };
   }
 
   // Build a set of layer IDs already covered in committed
