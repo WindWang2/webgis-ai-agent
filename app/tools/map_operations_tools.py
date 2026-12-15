@@ -70,7 +70,7 @@ def register_map_operation_tools(registry: ToolRegistry) -> None:
             "含 remove_layer 时 commit 只会停在待用户确认，不会直接删。"
             "效果 kind 词表：set_layer_visibility/set_layer_opacity/set_layer_paint/"
             "set_layer_symbol(symbol_property=point_size|line_width|label_size|icon_size，"
-            "symbol_value 绝对值或 symbol_scale 相对缩放)/"
+            "symbol_value|symbol_scale)/"
             "move_layer(position=top|bottom|up|down)/set_viewport(center+zoom 或 bbox)/"
             "set_component/remove_layer(需用户确认)。"
             "目标指代 target_kind：layer_ref（默认，传别名/名称/id）、"

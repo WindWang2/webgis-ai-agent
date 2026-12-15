@@ -34,19 +34,14 @@ class PlanArgs(BaseModel):
     plan: DictArg = Field(
         ...,
         description=(
-            "typed 作者计划（schema_version=1；未列出的键一律拒绝）：mode ∈ "
-            "graduated_auto|graduated_manual|categorical|continuous|divergent|"
-            "revert_auto；field 要表达的字段；method ∈ quantiles|equal_interval|"
-            "natural_breaks|std_dev|head_tail 与 k（graduated_auto）；breaks 必须"
-            "严格递增（graduated_manual，服务端不自动排序）；palette / "
-            "invert_palette；divergent_center；labels / class_colors（长度=类数）；"
-            "类别表 categories [{key,color,label}] 顺序即呈现顺序，key=源值不改"
-            "数据；unit / title；size_channel={channel:radius|width, field, "
-            "min_value, max_value, min_size, max_size, scaling:linear|area_sqrt}"
-            "（比例符号 / 分级圆用 radius，线宽用 width；min_value/max_value 取 "
-            "inspect 给出的字段真实值域端点；半径 0.5–80px、线宽 0.1–25px）。"
-            "没有 color / opacity 这类键。流程：inspect 取 revision 与分布 → "
-            "preview 看效果 → apply 提交"))
+            "typed 作者计划（schema_version=1；多余键拒绝）：mode ∈ graduated_auto|"
+            "graduated_manual|categorical|continuous|divergent|revert_auto；"
+            "断点 breaks 必须严格递增（服务端不自动排序）；类别表 categories "
+            "[{key,color,label}] 顺序即呈现顺序，key=源值不改数据；method ∈ "
+            "quantiles|equal_interval|natural_breaks|std_dev|head_tail；"
+            "size_channel={channel:radius|width,field,min_value,max_value,"
+            "min_size,max_size,scaling:linear|area_sqrt}（inspect 取真实值域；"
+            "radius 0.5–80px、width 0.1–25px）。流程 inspect→preview→apply"))
 
 
 class ApplyArgs(PlanArgs):

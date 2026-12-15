@@ -280,7 +280,7 @@ class WebgisSourceProfileArgs(BaseModel):
 
 
 class WebgisLayerUpsertArgs(BaseModel):
-  layer: DictArg = Field(..., description="图层规范对象 (id/source/type/paint/layout/label)；名称标注用 label={field:'name'}，label 字符串仅作显示名")
+  layer: DictArg = Field(..., description="图层规范（id/source/type/paint/layout/label；label={field:'name'} 标注）")
   source_data: OptStrDictArg = Field(default=None, description="可选的 GeoJSON 数据对象或引用 ref:xxx，供自动分析与视图计算")
 
 
