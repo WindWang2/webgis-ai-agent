@@ -228,3 +228,50 @@ def test_finalize_hook_survives_abstain_but_not_availability_suppression(
     _select_without_finalize(monkeypatch, suppressed=["finalize_display"])
     names = _compute(monkeypatch, "保持当前数据不变，把底图换成深色", {})
     assert "finalize_display" not in names
+
+
+def test_view_navigation_followup_keeps_camera_tools_callable(
+    monkeypatch, registry
+):
+    """视图/取景类追问必须能直接调到相机工具（视觉闭环 QA Case 3 R3）。
+
+    实测：「聚焦放大到高新区和武侯区…」带着上一轮会话计划的能力锚
+    （poi_query / admin_aggregation…），检索面被数据工具占满，
+    webgis_view_set / fly_to_location 全部落选 —— 模型在推理里反复写
+    「要用 webgis_view_set」，实际能发出的函数里没有它，只能误发
+    webgis_map_intent 直到被判空转，相机一步没动。
+    """
+    from app.agent_pi_bridge import set_tool_registry
+
+    set_tool_registry(registry)
+    # 检索「看不见」任何相机工具（选择结果只有前门 + 两个数据工具）。
+    _select_without_finalize(monkeypatch)
+    message = "聚焦放大到高新区和武侯区，同时保留全局缩略视角或清晰的比例尺与图例。"
+    names = _compute(monkeypatch, message, {})
+    for tool in ("webgis_view_set", "fly_to_location", "zoom_to_layer"):
+        assert tool in names, tool
+
+    # 非取景消息不钉（除非检索自己选中）
+    plain = _compute(monkeypatch, "保持当前数据不变，把底图换成深色", {})
+    assert "fly_to_location" not in plain
+    assert "zoom_to_layer" not in plain
+
+    # 极小预算：相机工具仍在面上，披露不得同时声称它被预算逐出
+    monkeypatch.setenv("PI_SURFACE_BYTE_BUDGET", "1")
+    disclosure = {}
+    names = _compute(monkeypatch, message, disclosure)
+    assert disclosure.get("budget_dropped"), "极小预算应实际裁剪动态候选"
+    assert "webgis_view_set" in names
+    assert "webgis_view_set" not in set(disclosure["budget_dropped"])
+
+    # 弃权回合：前门 + 必达钉，取景钉同样在
+    monkeypatch.delenv("PI_SURFACE_BYTE_BUDGET")
+    _select_without_finalize(monkeypatch, abstained=True)
+    names = _compute(monkeypatch, message, {})
+    assert "webgis_view_set" in names
+
+    # 可用性投影抑制的相机工具不得被钉回
+    _select_without_finalize(monkeypatch, suppressed=["fly_to_location"])
+    names = _compute(monkeypatch, message, {})
+    assert "fly_to_location" not in names
+    assert "webgis_view_set" in names

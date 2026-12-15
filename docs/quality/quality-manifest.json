@@ -6488,6 +6488,7 @@
     "tests/unit/test_capability_registry_parity.py",
     "tests/unit/test_catalog_discovery_tools.py",
     "tests/unit/test_map_product_finalization_scenarios.py",
+    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_reproducible_gis_runtime.py",
     "tests/unit/test_runtime_metrics.py",
     "tests/unit/test_tool_descriptor_v3.py",
@@ -8630,6 +8631,7 @@
     "tests/unit/test_map_product_version_workspace.py",
     "tests/unit/test_pi_h01_result_contract.py",
     "tests/unit/test_pi_h01_surface_disclosure.py",
+    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_pi_turn_context.py",
     "tests/unit/test_reproducible_gis_runtime.py",
     "tests/unit/test_runtime_v2_manifest.py",
@@ -10726,7 +10728,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "62fb74f82d6f18932cb5ca1fd351e8799af01ec1acb14d41fabbbf3aeac86045",
+ "fingerprint": "1aeb50dc80fb962d1477f56822e2e808527b8a00a4382953a96f9487f3c2d635",
  "gate": {
   "fields": {
    "capabilities": {
@@ -13759,6 +13761,7 @@
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/gis_harness/test_chaos_invariants_v6.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
+    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_planning_v3_scenarios.py",
     "tests/unit/test_recovery_ledger_v6.py"
    ],
@@ -27238,6 +27241,7 @@
     "tests/unit/test_pi_extension_hardening.py",
     "tests/unit/test_pi_native_surface.py",
     "tests/unit/test_pi_rpc_client.py",
+    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_pi_surface_metrics.py",
     "tests/unit/test_reproducible_gis_runtime.py",
     "tests/unit/test_runtime_v2_atomic_state.py",
@@ -30159,6 +30163,7 @@
     "tests/unit/test_harness_interaction_v3.py",
     "tests/unit/test_history_store.py",
     "tests/unit/test_pi_harness.py",
+    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_planning_v3_scenarios.py",
     "tests/unit/test_tool_dispatch_service.py"
    ],
@@ -30404,6 +30409,7 @@
     "tests/test_map_view_tools.py",
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
+    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_tool_dispatch_service.py"
    ],
    "tier": 1
