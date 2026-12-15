@@ -287,6 +287,26 @@ async def fork_family_root(session_id: str) -> str:
     return source or str(session_id or "")
 
 
+async def _family_root_deep(session_id: str) -> str:
+    """真族根：沿 fork meta 链上行到无 meta 的会话（fork-tree 同语义，
+    环防护 + 链深上限 32）。
+
+    ``fork_family_root`` 是单跳口径（fork-compare 的既有事实）；合并的
+    族判定对齐**树读面**的链上行口径（ADR-0344 WP3）—— depth ≥2 的
+    分叉（F2 的 meta.source=F1、F1 的 meta.source=R）合并回 R 需要链根
+    相等的判定（review P2-6：单跳口径会把孙子分叉恒判 422）。
+    """
+    current = str(session_id or "")
+    walker = current
+    for _ in range(_FORK_TREE_MAX_CHAIN):
+        meta = await _load_fork_meta(walker)
+        source = str((meta or {}).get("source_session_id") or "")
+        if not source or source == walker:
+            return walker
+        walker = source
+    return walker
+
+
 # ── WP3：分叉 ──────────────────────────────────────────────────────────────
 
 
@@ -925,4 +945,509 @@ async def fork_family_tree(
         "family_root": root,
         "members": members,
         "truncated": truncated,
+    }
+
+
+# ── ADR-0347 WP5：分叉族合并（fork-merge） ────────────────────────────────
+
+#: 合并状态 alias（存 target 侧；幂等判重的事实源 —— 三面里唯一没有
+#: 既有唯一键的面是决策日志 JSONL，用量行有 DB 唯一键、产物有 registry
+#: 幂等 upsert）。
+FORK_MERGE_INDEX_ALIAS = "session-fork:merge-index"
+
+#: 合并的有界纪律：单次来源数 / 每来源 digest 记账上限。
+_MERGE_MAX_SOURCES = 8
+_MERGE_INDEX_MAX_DIGESTS = 512
+
+
+class MergeSourceReport(TypedDict, total=False):
+    """单来源合并报告（有界、typed、不产假值）。"""
+
+    source_session_id: str
+    #: 本次调用是否有新条目落地（False = 纯幂等命中）。
+    idempotent: bool
+    decisions_merged: int
+    usage_turns_merged: int
+    usage_records_merged: int
+    #: 合并行携带的成本合计（micro-USD；来源侧无成本事实 → None）。
+    usage_cost_micro_usd_merged: Optional[int]
+    artifacts_merged: int
+    artifacts_skipped_existing: int
+    #: 检查点不合并 —— 对来源检查点的 revalidate 披露（只读，typed 四态）。
+    checkpoint_revalidate: dict[str, object]
+    #: decision_log 扫描 IO 失败分型（与事实 0 区分，review P2-5 同纪律）。
+    decision_log_scan: dict[str, object]
+
+
+class ForkMergeResult(TypedDict):
+    """``POST /chat/sessions/{id}/fork-merge`` 的服务层返回形状。"""
+
+    merged: bool
+    session_id: str
+    family_root: str
+    sources: List[MergeSourceReport]
+    totals: dict[str, object]
+
+
+async def _load_merge_index(target_session_id: str) -> List[dict]:
+    """target 侧合并状态（per-source 记账）；缺席/损坏 → []。"""
+    try:
+        from app.services.session_data import session_data_manager
+
+        ref_id = await session_data_manager.resolve_alias(
+            target_session_id, FORK_MERGE_INDEX_ALIAS)
+        if ref_id == FORK_MERGE_INDEX_ALIAS:
+            return []
+        data = await session_data_manager.get(target_session_id, ref_id)
+        entries = data.get("merges") if isinstance(data, dict) else None
+        return [e for e in entries if isinstance(e, dict)] \
+            if isinstance(entries, list) else []
+    except Exception:  # noqa: BLE001 — 读面 never-raise
+        return []
+
+
+async def _record_merge_entry(target_session_id: str, entry: dict) -> None:
+    """合并状态追加/覆写（per-source 去重 + 裁界；fork index 同款纪律）。
+
+    写路径持 target 的 ``mutation_session_lock``（review P2-10：读-改-写
+    与 artifact 账本同一把锁，并发合并不丢 index 条目）。
+    """
+    from app.services.distributed_lock import mutation_session_lock
+
+    async with mutation_session_lock(
+            target_session_id, fail_on_degraded=False):
+        entries = await _load_merge_index(target_session_id)
+        sid = str(entry.get("source_session_id") or "")
+        entries = [e for e in entries
+                   if str(e.get("source_session_id") or "") != sid]
+        entries.append(entry)
+        entries = entries[-_FORK_INDEX_MAX_ENTRIES:]
+        ref_id = await _store_put(
+            target_session_id, {"merges": entries}, prefix=FORK_REF_PREFIX)
+        if ref_id:
+            await _alias_set(target_session_id, ref_id, FORK_MERGE_INDEX_ALIAS)
+
+
+def _decision_digest(entry: DecisionEntry, position: int) -> str:
+    """来源决策条目的稳定指纹 =（内容白名单投影， 自身扫描序位置）。
+
+    JSONL append-only → 同一来源的扫描序稳定；位置入指纹使「同秒同工具
+    同结果」的真实重复条目不会被幂等误吞（不吞事实）。
+    """
+    import hashlib
+
+    basis = json.dumps([
+        int(position),
+        str(entry.get("ts") or ""),
+        str(entry.get("tool_chosen") or ""),
+        str(entry.get("result_quality") or ""),
+        str(entry.get("recovery_action") or ""),
+    ], ensure_ascii=False)
+    return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:24]
+
+
+def _target_side_source_keys(
+    target_session_id: str, source_session_id: str, *, cap: int = 2048,
+) -> set[tuple[str, str, str, str]]:
+    """target 决策日志里已并入该来源条目的**二级判重键**集（P2-8）。
+
+    一级幂等键是 merge-index 的「内容+位置」指纹；本集是它的裁界兜底：
+    index 按 FIFO 裁界（16 来源 / 512 指纹）或读失败（never-raise → []）
+    丢掉老指纹时，二级键（原始 ts + 工具 + 结果 + 恢复动作，从 target
+    日志里 ``tool_args.fork_merge.source_session_id == source`` 的已并条
+    目现场重建）保证重复合并不重复追加。流式扫描、有界 cap。
+    """
+    from app.services.chat.decision_log import _LOG_PATH
+
+    keys: set[tuple[str, str, str, str]] = set()
+    try:
+        if not _LOG_PATH.exists():
+            return keys
+        with _LOG_PATH.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict) \
+                        or record.get("session_id") != target_session_id:
+                    continue
+                fm = (record.get("tool_args") or {}).get("fork_merge") \
+                    if isinstance(record.get("tool_args"), dict) else None
+                if not isinstance(fm, dict) \
+                        or str(fm.get("source_session_id") or "") \
+                        != source_session_id:
+                    continue
+                keys.add((
+                    str(fm.get("original_ts") or ""),
+                    str(record.get("tool_chosen") or "")[:96],
+                    str(record.get("result_quality") or "")[:24],
+                    str(record.get("recovery_action") or "")[:48],
+                ))
+                if len(keys) >= cap:
+                    break
+    except OSError:
+        return keys
+    return keys
+
+
+def _merged_turn_id(target_session_id: str, turn_id: str) -> str:
+    """合并行的确定性派生 turn id（``mg-<sha256(target|turn)[:16]>``）。
+
+    ``ChatTurnRuntime.turn_id`` 是**全局唯一**列（跨会话不可重复）——
+    来源行的 id 归来源会话所有，target 侧复制必须改写。派生**掺入
+    target**：同一来源行合并进不同 target 得到不同派生 id（review
+    P1-3：全局唯一约束下二次合并不再 IntegrityError）；同一 (target,
+    来源行) 重复合并得到同一派生 id（幂等）。真实 id 空间（
+    ``turn-<hex>`` / ``oob:`` / ``<uuid>``）不带 ``mg-`` 前缀，反向碰撞
+    概率可忽略。
+    """
+    import hashlib
+
+    basis = f"{target_session_id}|{turn_id}"
+    return "mg-" + hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
+
+
+async def _merge_usage_rows(
+    db: Any, target_session_id: str, source_session_id: str,
+) -> tuple[int, int, Optional[int]]:
+    """用量与成本台账合并（ChatTurnRuntime + ChatUsageRecord 行复制）。
+
+    幂等键 = 既有 DB 唯一约束：来源行复制时 turn_id 改写为确定性派生
+    id（``_merged_turn_id`` —— 全局唯一列约束 + 跨 target 隔离所需），
+    target 侧先查已存在的派生 id，只复制缺席行 —— 重复合并不重复计入。
+    **``mg-`` 前缀行不再传播**（review P2-7）：来源账本里此前合并进来的
+    副本（mg- 行）跳过 —— 链式合并（S→F→T）不会把同一用量事实逐级
+    复制多份；事实的原始行仍在原会话，跨分支需要就显式合并那个分支。
+    明细行（``(turn_id, call_seq)`` 唯一）随其 turn 同批复制、id 同步
+    改写。source 行只读不删（来源会话自己的台账不动）。返回
+    (turns_merged, records_merged, cost_micro_usd_merged)。
+    """
+    from sqlalchemy import select
+
+    from app.models.db_model import ChatTurnRuntime, ChatUsageRecord
+
+    src_turns = (await db.execute(
+        select(ChatTurnRuntime)
+        .where(ChatTurnRuntime.session_id == source_session_id)
+        .order_by(ChatTurnRuntime.created_at.asc(), ChatTurnRuntime.id.asc())
+    )).scalars().all()
+    # mg- 行是既往合并的副本，不作为「来源事实」再传播（P2-7）。
+    src_turns = [r for r in src_turns
+                 if not str(r.turn_id or "").startswith("mg-")]
+    if not src_turns:
+        return 0, 0, None
+
+    derived = {row.turn_id: _merged_turn_id(target_session_id, row.turn_id)
+               for row in src_turns}
+    existing = set((await db.execute(
+        select(ChatTurnRuntime.turn_id)
+        .where(ChatTurnRuntime.session_id == target_session_id)
+        .where(ChatTurnRuntime.turn_id.in_(list(derived.values())))
+    )).scalars().all())
+
+    turns_merged = 0
+    cost_merged = 0
+    cost_seen = False
+    merged_source_ids: List[str] = []
+    for row in src_turns:
+        new_tid = derived[row.turn_id]
+        if new_tid in existing:
+            continue
+        db.add(ChatTurnRuntime(**{
+            c.name: getattr(row, c.name)
+            for c in ChatTurnRuntime.__table__.columns
+            if c.name not in ("id", "session_id", "turn_id")
+        } | {"session_id": target_session_id, "turn_id": new_tid}))
+        turns_merged += 1
+        merged_source_ids.append(row.turn_id)
+        if isinstance(row.cost_total, int):
+            cost_merged += int(row.cost_total)
+            cost_seen = True
+
+    records_merged = 0
+    if merged_source_ids:
+        src_records = (await db.execute(
+            select(ChatUsageRecord)
+            .where(ChatUsageRecord.turn_id.in_(merged_source_ids))
+            .order_by(ChatUsageRecord.turn_id.asc(),
+                      ChatUsageRecord.call_seq.asc())
+        )).scalars().all()
+        for row in src_records:
+            db.add(ChatUsageRecord(**{
+                c.name: getattr(row, c.name)
+                for c in ChatUsageRecord.__table__.columns
+                if c.name not in ("id", "session_id", "turn_id")
+            } | {"session_id": target_session_id,
+                 "turn_id": derived[row.turn_id]}))
+            records_merged += 1
+    await db.flush()
+    return (turns_merged, records_merged,
+            cost_merged if cost_seen else None)
+
+
+async def merge_fork_sessions(
+    db: Any,
+    *,
+    session_id: str,
+    source_session_ids: List[str],
+    user_id: Optional[str],
+    owner_token: Optional[str],
+) -> ForkMergeResult:
+    """分叉族合并（ADR-0347 WP5；typed；幂等）。
+
+    把一个或多个分叉会话在分叉点之后产生的（a）决策日志条目、（b）用量
+    与成本台账、（c）登记的产物血缘合并回 target 会话。分叉会话的账自
+    诞生即分叉点（fork 会话无分叉前历史），故三面均以来源会话自身账为
+    「分叉后」全量。
+
+    冲突策略：
+    - **决策日志按时间追加并标注来源**：来源条目按 ts 升序跨来源归并
+      追加，``tool_args.fork_merge`` 携带来源会话与原始 ts；幂等 =
+      per-source「内容+位置」指纹记账（``session-fork:merge-index``）；
+    - **产物以来源登记为准**：条目原样落入 target 账本（status/replaces/
+      created_at/inputs 保留），血缘边随落地在 target 图中重建
+      （``artifact_registry.merge_session_artifacts``，同 id 幂等跳过）；
+    - **续作检查点不合并**：target 保持自己的检查点（契约禁止静默继承
+      外部检查点，PI_RUNTIME_CONTRACT §18.2/§21.3 —— 每会话单一 latest
+      别名 + 单调 sequence，写入会覆盖 target 自己的续作位置）；对来源
+      检查点给出 revalidate 披露（``revalidate_continuation``，只读
+      typed 四态，``checkpoint_merged=false`` 显式在场）。
+
+    **两阶段纪律（review P1-2）**：阶段一完成全部来源的存在性/归属/
+    分叉/族根校验后才进入阶段二（任何 mutation 与指纹记账）—— 中途
+    拒绝不留下「已记账未落账」的指纹，重试不会静默丢决策条目。
+
+    族判定用**真族根**（``_family_root_deep``，meta 链上行，fork-tree
+    同口径）—— depth ≥2 的分叉也能合并回族根（review P2-6；fork-compare
+    的单跳口径不变）。
+
+    typed 拒绝：来源不存在 / 非本人 → ``verify_session_owner`` 统一 404
+    （存在性不泄漏）；非同族（来源无 fork meta 或真族根不等）、来源=
+    自身、剥离空白后为空 → ``SessionForkRefused(fork_family_mismatch)``
+    → 422。
+    """
+    target = str(session_id or "")
+    # 输入规整：保序去重 + 有界（单次 ≤ 8 来源）；剥离空白后为空 →
+    # typed 422（review P3-19：全空白输入不得伪装成空合并 200）。
+    seen: set[str] = set()
+    ordered: List[str] = []
+    for sid in source_session_ids or []:
+        sid = str(sid or "").strip()
+        if sid and sid not in seen:
+            seen.add(sid)
+            ordered.append(sid)
+    ordered = ordered[:_MERGE_MAX_SOURCES]
+    if not ordered:
+        raise SessionForkRefused(
+            FORK_REFUSAL_FAMILY_MISMATCH,
+            "source_session_ids must contain at least one session id")
+
+    from app.services.auth_history_bridge import verify_session_owner
+
+    # ── 阶段一：全部来源校验前置（review P1-2：任何 mutation/指纹记账
+    # 都不得先于全部校验 —— 否则中途 404 回滚后，已记账的指纹会让先前
+    # 来源的决策条目在重试时被误判「已合并」而静默丢失）。──
+    target_root_deep = await _family_root_deep(target)
+    validated: List[tuple[str, ForkMeta]] = []
+    for src in ordered:
+        if src == target:
+            raise SessionForkRefused(
+                FORK_REFUSAL_FAMILY_MISMATCH,
+                "merge source must be a different session")
+        # 来源存在性 + 归属（不存在/非本人统一 404，存在性不泄漏）。
+        await verify_session_owner(
+            db=db, session_id=src,
+            user_id=user_id, owner_token=owner_token,
+        )
+        # 非同族分叉拒绝：来源必须是真实分叉（有 fork meta）且真族根
+        # （meta 链上行，fork-tree 同口径）相等。
+        meta = await _load_fork_meta(src)
+        if not meta:
+            raise SessionForkRefused(
+                FORK_REFUSAL_FAMILY_MISMATCH,
+                f"source {src[:24]!r} is not a fork session")
+        if await _family_root_deep(src) != target_root_deep:
+            raise SessionForkRefused(
+                FORK_REFUSAL_FAMILY_MISMATCH,
+                f"source {src[:24]!r} is not in the same fork family")
+        validated.append((src, meta))
+
+    target_root = target_root_deep
+    reports: List[MergeSourceReport] = []
+    totals: dict[str, object] = {
+        "decisions": 0, "usage_turns": 0, "usage_records": 0,
+        "artifacts": 0,
+    }
+
+    pending_decisions: List[tuple[str, DecisionEntry]] = []
+    merge_index = {str(e.get("source_session_id") or ""): e
+                   for e in await _load_merge_index(target)}
+
+    # ── 阶段二：逐来源合并（校验已全部通过，失败只剩 IO 类可重试面）。──
+    for src, _meta in validated:
+        state = merge_index.get(src) or {}
+        seen_digests = {str(d) for d in (state.get("decision_digests") or [])}
+        # 二级判重键（P2-8）：index 裁界/读失败丢老指纹时，target 日志里
+        # 已并条目的现场键兜底「重复合并不重复追加」。
+        source_keys = _target_side_source_keys(target, src)
+
+        report = MergeSourceReport(source_session_id=src)
+
+        # (b) 用量与成本（DB 唯一键幂等）。
+        turns_n, records_n, cost_n = await _merge_usage_rows(db, target, src)
+        report["usage_turns_merged"] = turns_n
+        report["usage_records_merged"] = records_n
+        report["usage_cost_micro_usd_merged"] = cost_n
+
+        # (c) 产物血缘（registry 幂等 upsert，来源登记为准）。
+        from app.services.artifact_registry import merge_session_artifacts
+
+        artifact_report = await merge_session_artifacts(target, src)
+        report["artifacts_merged"] = int(artifact_report.get("merged") or 0)
+        report["artifacts_skipped_existing"] = int(
+            artifact_report.get("skipped_existing") or 0)
+
+        # (a) 决策日志：全量扫描（append-only → 扫描序稳定），按 ts 升序
+        # 归并追加；新条目以「内容+位置」指纹判重。
+        matched, scan_ok = _scan_session_decisions(src)
+        report["decision_log_scan"] = {
+            "available": scan_ok,
+            **({} if scan_ok else {"reason_code": "decision_log_unreadable"}),
+        }
+        new_digests: List[str] = []
+        appended = 0
+        for pos, entry in enumerate(matched):
+            digest = _decision_digest(entry, pos)
+            if digest in seen_digests:
+                continue
+            # 二级键（P2-8）：内容已在 target 日志（一级指纹被裁界/读失败
+            # 丢失）→ 只补记账，不重追加 —— 幂等不重复计入。
+            secondary = (
+                str(entry.get("ts") or ""),
+                str(entry.get("tool_chosen") or "")[:96],
+                str(entry.get("result_quality") or "")[:24],
+                str(entry.get("recovery_action") or "")[:48],
+            )
+            new_digests.append(digest)
+            if secondary in source_keys:
+                continue
+            pending_decisions.append((src, entry))
+            appended += 1
+        report["decisions_merged"] = appended
+
+        # 检查点披露（只读 revalidate；绝不写入 target）。
+        try:
+            from app.services.chat.continuation_checkpoint import (
+                revalidate_continuation,
+            )
+
+            reval = await revalidate_continuation(src)
+            report["checkpoint_revalidate"] = {
+                "status": str(reval.get("status") or "absent"),
+                **({"map_verdict": str(reval["map_verdict"])}
+                   if reval.get("map_verdict") else {}),
+                **({"reason_code": str(reval["reason_code"])}
+                   if reval.get("reason_code") else {}),
+                "checkpoint_merged": False,
+            }
+        except Exception as exc:  # noqa: BLE001 — typed 降级，不产假值
+            report["checkpoint_revalidate"] = {
+                "status": "blocked",
+                "reason_code": type(exc).__name__[:40],
+                "checkpoint_merged": False,
+            }
+
+        report["idempotent"] = bool(
+            turns_n == 0
+            and report["artifacts_merged"] == 0
+            and not appended
+        )
+
+        # 合并状态记账（幂等事实源 = 决策指纹集；其余两面的幂等键在
+        # DB 唯一约束 / registry 同 id 跳过，状态里的计数只作披露）。
+        await _record_merge_entry(target, {
+            "source_session_id": src,
+            "merged_at": time.time(),
+            "decision_digests": (
+                list(seen_digests) + new_digests
+            )[-_MERGE_INDEX_MAX_DIGESTS:],
+            "last_usage_turns_merged": turns_n,
+            "last_artifacts_merged": report["artifacts_merged"],
+        })
+
+        totals["decisions"] = int(totals["decisions"]) + appended
+        totals["usage_turns"] = int(totals["usage_turns"]) + turns_n
+        totals["usage_records"] = (
+            int(totals["usage_records"]) + records_n)
+        totals["artifacts"] = (
+            int(totals["artifacts"]) + report["artifacts_merged"])
+        reports.append(report)
+
+    # 决策日志按 ts 升序跨来源归并追加（标注来源会话与原始 ts）。
+    pending_decisions.sort(key=lambda item: _parse_ts(item[1].get("ts")))
+    if pending_decisions:
+        from app.services.chat.decision_log import (
+            ToolDecisionRecord,
+            log_tool_decision,
+        )
+
+        for src, entry in pending_decisions:
+            log_tool_decision(ToolDecisionRecord(
+                session_id=target, round=0,
+                user_message="",  # 自由文本零携带（投影纪律）
+                active_domains=[], from_plan=False, subset_size=0,
+                total_tools=0,
+                tool_chosen=str(entry.get("tool_chosen") or "")[:96],
+                tool_args={"fork_merge": {
+                    "source_session_id": src,
+                    "original_ts": str(entry.get("ts") or ""),
+                }},
+                result_quality=str(entry.get("result_quality") or "ok")[:24],
+                plan_step_matched=None,
+                failure_class=None,
+                recovery_action=(
+                    str(entry.get("recovery_action"))[:48]
+                    if entry.get("recovery_action") else None),
+            ))
+
+    # 合并事件本身进 target 决策日志（session_forked 同款先例）。
+    if any(not r.get("idempotent", True) for r in reports):
+        try:
+            from app.services.chat.decision_log import (
+                ToolDecisionRecord,
+                log_tool_decision,
+            )
+
+            log_tool_decision(ToolDecisionRecord(
+                session_id=target, round=0,
+                user_message="(fork family merge)",
+                active_domains=[], from_plan=False, subset_size=0,
+                total_tools=0,
+                tool_chosen="fork-merge",
+                tool_args={"fork_merge": {
+                    "sources": [r["source_session_id"] for r in reports],
+                    "decisions": totals["decisions"],
+                    "usage_turns": totals["usage_turns"],
+                    "artifacts": totals["artifacts"],
+                    "checkpoints_merged": False,
+                }},
+                result_quality="ok", plan_step_matched=None,
+                failure_class=None, recovery_action="session_merged",
+            ))
+        except Exception:  # noqa: BLE001 — 披露绝不反压合并主流程
+            logger.warning("[session-fork] merge decision_log write failed",
+                           exc_info=True)
+
+    # 用量行复制在此提交（fork_session_from_turn 同款：mutating 服务层
+    # 显式 commit —— get_async_db 不代提交）。
+    await db.commit()
+    return {
+        "merged": True,
+        "session_id": target,
+        "family_root": target_root,
+        "sources": reports,
+        "totals": totals,
     }

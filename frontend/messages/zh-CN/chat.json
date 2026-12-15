@@ -569,7 +569,14 @@
     "restoreRequiresReplan": "需重规划",
     "restoreAbsent": "无检查点",
     "restoreBlocked": "恢复不可用",
-    "truncated": "成员超上限，仅显示部分"
+    "truncated": "成员超上限，仅显示部分",
+    "mergeAction": "合并回主会话",
+    "mergeActionAria": "把这个分叉（来自 turn {turn}）的决策、用量与产物合并回主会话",
+    "mergeBusy": "合并中…",
+    "mergeDone": "已合并：决策 {decisions} 条 · 用量 {turns} 轮 · 产物 {artifacts} 件",
+    "mergeIdempotent": "该分叉已合并过，无新增（幂等）",
+    "mergeCheckpointNote": "检查点未合并（主会话保持自己的检查点；来源状态：{status}）",
+    "mergeFail": "合并失败：{code}"
   },
   "piObservability": {
     "title": "Pi 运行时 · cache {cache} · 切换 {switches}",
@@ -592,7 +599,13 @@
     "refreshAria": "刷新 Pi 运行时可观测",
     "detailAria": "Pi 运行时可观测明细",
     "providerSwitchAttribution": "切换归属率 {percent}%（已归属 {attributed} · 无法归属 {unattributed}）",
-    "providerSwitchAttributionUnknown": "切换归属率 unknown（无事件样本）"
+    "providerSwitchAttributionUnknown": "切换归属率 unknown（无事件样本）",
+    "budgetAria": "工具面预算：tier-2 装入与每轮动态面占用",
+    "budgetTier2": "Tier-2 预算：{used} / {budget} 字符（余量 {headroom}）",
+    "budgetDynamic": "动态面：{used} / {budget} 字符（余量 {headroom}）",
+    "budgetEvicted": "Tier-2 被挤出：{n} 件（如 {names}）",
+    "budgetDropped": "动态面被挤出：{n} 件（如 {names}）",
+    "budgetUnavailable": "工具预算：不可用（registry 未注入）"
   },
   "sources": {
     "label": "会话资料选择",

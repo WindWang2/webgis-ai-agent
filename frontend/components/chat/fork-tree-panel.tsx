@@ -40,6 +40,30 @@ export interface ForkTreeView {
   truncated?: boolean;
 }
 
+/** ADR-0347 WP5：fork-merge 端点的单来源报告形状（面板摘要消费子集）。 */
+export interface ForkMergeSourceReport {
+  source_session_id?: string;
+  idempotent?: boolean;
+  decisions_merged?: number;
+  usage_turns_merged?: number;
+  artifacts_merged?: number;
+  checkpoint_revalidate?: {
+    status?: string;
+    checkpoint_merged?: boolean;
+  };
+}
+
+export interface ForkMergeResponse {
+  merged?: boolean;
+  session_id?: string;
+  sources?: ForkMergeSourceReport[];
+  totals?: {
+    decisions?: number;
+    usage_turns?: number;
+    artifacts?: number;
+  };
+}
+
 /** ContinuationPanel 分叉成功后的广播事件名（面板间无 props 依赖的刷新缝）。 */
 export const FORK_TREE_CHANGED_EVENT = 'webgis:fork-tree-changed';
 
@@ -50,6 +74,21 @@ function fetchForkTree(
   return apiFetch<ForkTreeView>(
     `/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/fork-tree`,
     { ownerToken },
+  );
+}
+
+function mergeForkIntoSession(
+  sessionId: string,
+  sourceSessionId: string,
+  ownerToken: string | null | undefined,
+): Promise<ForkMergeResponse | null> {
+  return apiFetch<ForkMergeResponse>(
+    `/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/fork-merge`,
+    {
+      method: 'POST',
+      body: { source_session_ids: [sourceSessionId] },
+      ownerToken,
+    },
   );
 }
 
@@ -64,6 +103,18 @@ interface Props {
 export function ForkTreePanel({ sessionId, ownerToken, onOpenSession }: Props) {
   const t = useT();
   const [view, setView] = useState<ForkTreeView | null>(null);
+  // ADR-0347 WP6：合并动作状态（仅当前会话 = 族根时呈现 —— 合并方向是
+  // 分叉 → 主会话，方向由数据面决定，面板不发明反向语义）。
+  const [mergingSid, setMergingSid] = useState<string | null>(null);
+  const [mergeSummary, setMergeSummary] = useState<{
+    source: string;
+    idempotent: boolean;
+    decisions: number;
+    turns: number;
+    artifacts: number;
+    checkpointStatus: string;
+  } | null>(null);
+  const [mergeError, setMergeError] = useState<string | null>(null);
 
   const load = useCallback(
     (sid: string) => {
@@ -108,6 +159,41 @@ export function ForkTreePanel({ sessionId, ownerToken, onOpenSession }: Props) {
   if (!sessionId || !view || members.length <= 1) return null;
 
   const rootId = view.family_root ?? '';
+  const isCurrentRoot = sessionId === rootId;
+
+  const mergeFork = async (sid: string) => {
+    if (!sessionId || mergingSid) return;
+    setMergingSid(sid);
+    setMergeError(null);
+    setMergeSummary(null);
+    try {
+      const data = await mergeForkIntoSession(sessionId, sid, ownerToken);
+      const report = data?.sources?.[0];
+      if (report && report.source_session_id === sid) {
+        setMergeSummary({
+          source: sid,
+          idempotent: report.idempotent ?? false,
+          decisions: report.decisions_merged ?? 0,
+          turns: report.usage_turns_merged ?? 0,
+          artifacts: report.artifacts_merged ?? 0,
+          checkpointStatus: report.checkpoint_revalidate?.status ?? 'absent',
+        });
+      } else {
+        setMergeError('empty_report');
+      }
+    } catch (err) {
+      // typed 拒绝（404/422）与网络失败都如实成一行 —— 不阻断族树。
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : err instanceof Error
+            ? err.message
+            : 'unknown';
+      setMergeError(code.slice(0, 48));
+    } finally {
+      setMergingSid(null);
+    }
+  };
 
   return (
     <div
@@ -178,10 +264,57 @@ export function ForkTreePanel({ sessionId, ownerToken, onOpenSession }: Props) {
                   <span className="ml-auto shrink-0">{t(restoreKey)}</span>
                 )}
               </button>
+              {/* ADR-0347 WP6：合并回主会话（仅当前会话 = 族根时分叉节点呈现；
+                  真实 button，键盘可达；幂等由端点保证，重复点击只读摘要）。 */}
+              {!isRoot && isCurrentRoot && sid && (
+                <button
+                  type="button"
+                  className="ml-2 shrink-0 text-meta text-ink-muted underline-offset-2 hover:underline disabled:opacity-50"
+                  disabled={mergingSid === sid || mergingSid !== null}
+                  onClick={() => {
+                    void mergeFork(sid);
+                  }}
+                  aria-label={t('chat.forkTree.mergeActionAria', {
+                    turn: m.forked_from_turn ?? '',
+                  })}
+                  data-testid={`fork-tree-merge-${sid}`}
+                >
+                  {mergingSid === sid
+                    ? t('chat.forkTree.mergeBusy')
+                    : t('chat.forkTree.mergeAction')}
+                </button>
+              )}
             </li>
           );
         })}
       </ul>
+      {(mergeSummary || mergeError) && (
+        <div
+          className="mt-1 space-y-0.5"
+          role="status"
+          data-testid="fork-tree-merge-summary"
+        >
+          {mergeSummary && (
+            <p className="text-meta text-ink-muted">
+              {mergeSummary.idempotent
+                ? t('chat.forkTree.mergeIdempotent')
+                : t('chat.forkTree.mergeDone', {
+                    decisions: mergeSummary.decisions,
+                    turns: mergeSummary.turns,
+                    artifacts: mergeSummary.artifacts,
+                  })}{' '}
+              {t('chat.forkTree.mergeCheckpointNote', {
+                status: mergeSummary.checkpointStatus,
+              })}
+            </p>
+          )}
+          {mergeError && (
+            <p className="text-meta text-ink-muted">
+              {t('chat.forkTree.mergeFail', { code: mergeError })}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

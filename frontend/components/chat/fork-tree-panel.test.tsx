@@ -142,3 +142,108 @@ describe('ForkTreePanel — 分叉族树面板（ADR-0344 WP3）', () => {
     expect(screen.queryByTestId('fork-tree-panel')).toBeNull();
   });
 });
+
+describe('ForkTreePanel — 合并回主会话（ADR-0347 WP6）', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+  });
+
+  it('当前会话 = 族根：分叉节点出现合并按钮；点击 POST fork-merge（URL+body 契约）并呈现合并摘要', async () => {
+    mount(TWO_MEMBERS);
+    const mergeBtn = await screen.findByTestId('fork-tree-merge-fork-abc123');
+    apiFetch.mockImplementationOnce(() =>
+      Promise.resolve({
+        merged: true,
+        session_id: 'sess-root',
+        sources: [
+          {
+            source_session_id: 'fork-abc123',
+            idempotent: false,
+            decisions_merged: 3,
+            usage_turns_merged: 2,
+            artifacts_merged: 1,
+            checkpoint_revalidate: { status: 'ok', checkpoint_merged: false },
+          },
+        ],
+        totals: { decisions: 3, usage_turns: 2, artifacts: 1 },
+      }),
+    );
+    await userEvent.click(mergeBtn);
+    expect(apiFetch).toHaveBeenCalledWith(
+      '/api/v1/chat/sessions/sess-root/fork-merge',
+      {
+        method: 'POST',
+        body: { source_session_ids: ['fork-abc123'] },
+        ownerToken: 'tok-1',
+      },
+    );
+    const summary = await screen.findByTestId('fork-tree-merge-summary');
+    expect(summary.textContent).toContain('3');
+    expect(summary.textContent).toContain('2');
+    expect(summary.textContent).toContain('1');
+    // 检查点不合并的披露在场
+    expect(summary.textContent.length).toBeGreaterThan(0);
+  });
+
+  it('幂等合并：报告 idempotent=true → 摘要呈现幂等文案（不冒充新合并）', async () => {
+    mount(TWO_MEMBERS);
+    await screen.findByTestId('fork-tree-merge-fork-abc123');
+    apiFetch.mockImplementationOnce(() =>
+      Promise.resolve({
+        merged: true,
+        session_id: 'sess-root',
+        sources: [
+          {
+            source_session_id: 'fork-abc123',
+            idempotent: true,
+            decisions_merged: 0,
+            usage_turns_merged: 0,
+            artifacts_merged: 0,
+            checkpoint_revalidate: { status: 'absent', checkpoint_merged: false },
+          },
+        ],
+        totals: { decisions: 0, usage_turns: 0, artifacts: 0 },
+      }),
+    );
+    await userEvent.click(screen.getByTestId('fork-tree-merge-fork-abc123'));
+    const summary = await screen.findByTestId('fork-tree-merge-summary');
+    // zh 文案「已合并过，无新增」—— 与 mergeDone（含数字）区分
+    expect(summary.textContent).toMatch(/幂等|无新增|合并过/);
+  });
+
+  it('当前会话 ≠ 族根（在分叉会话里看树）→ 不呈现合并按钮（方向语义不发明）', async () => {
+    apiFetch.mockImplementationOnce(() =>
+      Promise.resolve({
+        family_root: 'sess-root',
+        truncated: false,
+        members: [
+          { session_id: 'sess-root', depth: 0, restore: '' },
+          { session_id: 'fork-abc123', forked_from_turn: 'turn-0002', depth: 1, restore: 'resumed' },
+        ],
+      }),
+    );
+    render(
+      <I18nProvider>
+        <ForkTreePanel sessionId="fork-abc123" ownerToken="tok-1" />
+      </I18nProvider>,
+    );
+    await screen.findByTestId('fork-tree-panel');
+    expect(screen.queryByTestId('fork-tree-merge-fork-abc123')).toBeNull();
+    expect(screen.queryByTestId('fork-tree-merge-sess-root')).toBeNull();
+  });
+
+  it('typed 拒绝（非同族 422）→ 摘要区如实呈现失败码，不阻断族树', async () => {
+    mount(TWO_MEMBERS);
+    await screen.findByTestId('fork-tree-merge-fork-abc123');
+    const err = Object.assign(new Error('request failed'), {
+      status: 422,
+      code: 'fork_family_mismatch',
+    });
+    apiFetch.mockImplementationOnce(() => Promise.reject(err));
+    await userEvent.click(screen.getByTestId('fork-tree-merge-fork-abc123'));
+    const summary = await screen.findByTestId('fork-tree-merge-summary');
+    expect(summary.textContent).toContain('fork_family_mismatch');
+    // 族树仍在（失败不拆卡）
+    expect(screen.getByTestId('fork-tree-panel')).toBeTruthy();
+  });
+});

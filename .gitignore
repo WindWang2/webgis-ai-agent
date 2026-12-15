@@ -17,6 +17,10 @@ scripts/
 !/scripts/combine_backend_coverage.py
 # G05：任务级验收本地入口（run/compare/report/pin；planning/g05 契约）
 !/scripts/g05_task_acceptance.py
+
+# ADR-0347 WP2：工具面预算护栏 CLI（--check | --report；测量单一来源
+# pi_surface_budget_report 的 CLI 面，质量闸/doctor/端点同源）。
+!/scripts/pi_tool_description_budget.py
 # G06：能力生态 5 分钟本地验收入口（CLI/检查器/离线演示/Oracle pytest/catalog 漂移门）
 !/scripts/verify_capability_ecosystem.py
 # P3 2026-12-12：分片顺序独立性校验（默认序 vs 逆序 junitxml 失败集比对）

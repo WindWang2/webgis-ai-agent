@@ -693,6 +693,55 @@ def check_surface() -> Report:
         )
     else:
         switch_note += "; provider_switch_attributed_ratio=unavailable"
+    # ADR-0347 WP3：两道 schema 预算的占用/余量/被挤出名单（单一测量源
+    # pi_surface_budget_report；--json facts 可直接被前端读取）。观测查询
+    # = canonical 单域代表（structural gate 同源）。报告面不设 FAIL/WARN
+    # 闸 —— 余量治理由保留带按构造保证（RESERVE=0 的回滚态如实披露）。
+    budget_note = "budget=unavailable"
+    try:
+        from app.services.chat.pi_surface_budget_report import (
+            CANONICAL_QUERY,
+            dynamic_surface_budget_report,
+            tier2_budget_report,
+        )
+        from app.services.tool_catalog import ToolCatalog
+
+        budget_catalog = ToolCatalog(registry)
+        t2 = tier2_budget_report(
+            budget_catalog, CANONICAL_QUERY,
+            session_id="pi-doctor", turn_id="t-doctor-budget")
+        dyn = dynamic_surface_budget_report(
+            CANONICAL_QUERY, session_id="pi-doctor",
+            turn_id="t-doctor-budget", registry=registry)
+        if t2.get("available"):
+            facts["tier2_budget_chars"] = t2["budget_chars"]
+            facts["tier2_used_chars"] = t2["used_chars"]
+            facts["tier2_headroom_chars"] = t2["headroom_chars"]
+            facts["tier2_reserve_chars"] = _tier2_reserve_disclosure()
+            facts["tier2_evicted"] = t2["evicted"][:16]
+            facts["tier2_packed_count"] = t2["packed_count"]
+            facts["tier2_evicted_count"] = t2["evicted_count"]
+        if dyn.get("available"):
+            facts["surface_budget_chars"] = dyn["budget_chars"]
+            facts["surface_used_chars"] = dyn["used_chars"]
+            facts["surface_headroom_chars"] = dyn["headroom_chars"]
+            facts["surface_reserve_chars"] = _surface_reserve_disclosure()
+            facts["surface_dropped"] = dyn["dropped"][:16]
+            facts["surface_active_count"] = dyn["active_count"]
+            facts["surface_dropped_count"] = dyn["dropped_count"]
+        if t2.get("available") and dyn.get("available"):
+            budget_note = (
+                f"tier2_budget={t2['used_chars']}/{t2['budget_chars']} "
+                f"(headroom={t2['headroom_chars']}, "
+                f"evicted={t2['evicted_count']}); "
+                f"surface_budget={dyn['used_chars']}/{dyn['budget_chars']} "
+                f"(headroom={dyn['headroom_chars']}, "
+                f"dropped={dyn['dropped_count']})"
+            )
+        else:
+            facts["budget"] = "unavailable"
+    except Exception as exc:  # noqa: BLE001 — 诊断恒可产出，不产假值
+        facts["budget"] = f"unavailable ({type(exc).__name__})"
     return Report(
         "surface", status,
         f"{len(tools)} tools; native 7/7; proxy={EXECUTE_PROXY_NAME}; "
@@ -701,10 +750,32 @@ def check_surface() -> Report:
         f"deferred={exposure_counts['deferred']}; {strict_note}; "
         f"{constrained_note}; {provider_strict_note}; "
         f"strict_fallbacks_observed={facts.get('strict_fallbacks_observed', 0)}; "
-        f"{precision_note}; {cache_note}; {switch_note}",
+        f"{precision_note}; {cache_note}; {switch_note}; {budget_note}",
         remediation,
         facts,
     )
+
+
+def _tier2_reserve_disclosure() -> int:
+    """tier-2 保留带配置值（char；诊断披露，不重算预算）。"""
+    try:
+        from app.services.tool_catalog import _tier2_headroom_reserve_chars
+
+        return int(_tier2_headroom_reserve_chars())
+    except Exception:  # noqa: BLE001 — 诊断恒可产出
+        return 0
+
+
+def _surface_reserve_disclosure() -> int:
+    """动态面保留带配置值（char；诊断披露）。"""
+    try:
+        from app.services.chat.pi_native_surface import (
+            _surface_headroom_reserve_chars,
+        )
+
+        return int(_surface_headroom_reserve_chars())
+    except Exception:  # noqa: BLE001 — 诊断恒可产出
+        return 0
 
 
 def _count_provider_switch_events() -> int:

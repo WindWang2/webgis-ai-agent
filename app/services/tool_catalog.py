@@ -241,6 +241,28 @@ _TIER2_SCHEMA_BUDGET_BYTES = int(
     os.getenv("TOOL_SCHEMA_TIER2_BUDGET_KB") or 18
 ) * 1024
 
+# ── ADR-0347 WP2：装入保留带（把临界余量变成可维护预算） ──────────────────
+# 两道 schema 预算自 #2446 起贴边运行（tier-2 余量 11 字符、动态面 24 字符
+# 的历史口径）：按序贪心装入会把预算填到「最小未装入候选 schema」以内 ——
+# 单纯压缩工具说明释放的空间立刻被贪心回填吃掉（变短也会放进新的，#2446
+# 已知行为），临界状态不可通过压缩本身解除。
+# 保留带 = 预算内显式预留的装入禁区：贪心在 ``预算 − reserve`` 收口，
+# 装入结果按构造满足 ``预算 − 实际占用 ≥ reserve`` —— 任何单件说明变长
+# ≤ reserve 不会挤掉任何已装入工具（「变长挤掉后面的工具」的保护语义），
+# 后续说明漂移在保留带内被吸收，不再需要逐波重锚基线。
+# 代价如实披露：密集候选面的装入天花板下移 reserve，尾部 1-2 件 tier-2
+# 不再进首轮投影（list_available_tools 自救通道与 tool_search 发现通道
+# 不变）；ADR-0339 WP4 的「预算下调落到 face」为同方向先例。
+# 回滚：``TOOL_SCHEMA_TIER2_HEADROOM_RESERVE_KB=0`` → 精确既有行为。
+_TIER2_HEADROOM_RESERVE_ENV = "TOOL_SCHEMA_TIER2_HEADROOM_RESERVE_KB"
+
+
+def _tier2_headroom_reserve_chars() -> int:
+    try:
+        return max(0, int(os.getenv(_TIER2_HEADROOM_RESERVE_ENV, "1"))) * 1024
+    except ValueError:
+        return 1024
+
 # ── ADR-0342 WP5：tier2 饱和轮按域相关性自适应（12-10 P5 残余清偿）─────────
 # 12-10 P5 记录「饱和轮默认少 2-3 件 tier2（设计意图，线上路由质量如回退
 # 先查此项）」。本波把**固定预算**改为按相关域数量伸缩的自适应预算：
@@ -416,12 +438,21 @@ class ToolCatalog:
         bytes``）—— 相关域（本轮 fresh ∪ declared）越多，饱和轮装入空间
         越大；sticky-only 域经既有确定性 rank 自然让位。显式 env 覆盖或
         ``TOOL_SCHEMA_TIER2_ADAPTIVE=0`` → 固定预算（既有语义）。
+
+        ADR-0347 WP2：装入保留带（``_tier2_headroom_reserve_chars``）——
+        贪心在 ``预算 − reserve`` 收口，装入结果按构造满足
+        ``预算 − 占用 ≥ reserve``：任何单件说明变长 ≤ reserve 不挤掉已
+        装入工具。``...RESERVE_KB=0`` → 精确既有行为。
         """
         if not schemas:
             return schemas
         fresh = fresh_domains if fresh_domains is not None else self.detect_domains(user_message or "")
         relevant_priority = sorted(fresh | set(declared_domains or ()))
         budget = _tier2_schema_budget_bytes(len(relevant_priority))
+        # ADR-0347 WP2：装入保留带 —— 贪心在 budget − reserve 收口（装入
+        # 结果按构造满足 预算 − 占用 ≥ reserve）；reserve=0 → 精确既有行为。
+        pack_ceiling = max(
+            budget - _tier2_headroom_reserve_chars(), 0)
         priority_domains: list[str] = list(relevant_priority)
         priority_domains += [d for d in sorted(active_domains) if d not in priority_domains]
         domain_rank = {d: i for i, d in enumerate(priority_domains)}
@@ -478,7 +509,7 @@ class ToolCatalog:
         kept_names = [name for name, _ in tier1]
         used = 0
         for name, _ in tier2:
-            if used + sizes[name] > budget:
+            if used + sizes[name] > pack_ceiling:
                 continue
             kept_names.append(name)
             used += sizes[name]
@@ -486,10 +517,13 @@ class ToolCatalog:
         if dropped > 0:
             logger.info(
                 "[ToolCatalog] schema budget: dropped %d/%d tier-2 tools "
-                "(tier2=%dKB > budget=%dKB; relevant_domains=%d); "
+                "(tier2=%dKB > ceiling=%dKB budget=%dKB reserve=%dKB; "
+                "relevant_domains=%d); "
                 "list_available_tools remains the fallback",
                 dropped, len(tier2),
-                sum(sizes[name] for name, _ in tier2) // 1024, budget // 1024,
+                sum(sizes[name] for name, _ in tier2) // 1024,
+                pack_ceiling // 1024, budget // 1024,
+                _tier2_headroom_reserve_chars() // 1024,
                 len(relevant_priority),
             )
             keep = set(kept_names)
