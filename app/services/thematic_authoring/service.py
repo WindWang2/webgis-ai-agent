@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -128,6 +128,31 @@ async def resolve_layer(session_id: str, layer_id: str) -> LayerContext:
         session_id=session_id, mapspec=mapspec, layer=layer,
         source_id=source_id, source_entry=entry,
     )
+
+
+#: 编码尺寸通道的真实值域声明（流向 weight_encoded / radius_value 等）——同一
+#: 通道重设表达时随新 legend_spec 保留的键。
+_ENCODED_CHANNEL_KEYS = ("source_field", "source_domain", "transform", "title", "note")
+
+
+def _carry_encoded_channel(candidate: Dict[str, Any], previous: Any) -> Dict[str, Any]:
+    """同一编码通道重设表达时保留真实值域声明。
+
+    流向图等产品的尺寸通道是编码字段，其 legend_spec 以 source_field /
+    source_domain / transform 声明真实值域，图例据此标真实值。作者计划只改
+    色带 / 断点而字段不变时，新 legend_spec 若丢掉这组声明，图例只能退回编码
+    值与内部字段名（视觉闭环 QA Case 9 r12：节点组标题变成 radius_value）。
+    换字段 = 换通道，不保留。
+    """
+    if not isinstance(previous, dict) or not isinstance(candidate, dict):
+        return candidate
+    if not previous.get("source_field") or previous.get("field") != candidate.get("field"):
+        return candidate
+    carried = dict(candidate)
+    for key in _ENCODED_CHANNEL_KEYS:
+        if previous.get(key) and not carried.get(key):
+            carried[key] = previous[key]
+    return carried
 
 
 def _candidate_for(
@@ -570,6 +595,11 @@ async def commit_expression(
         # 上没有描边几乎不可见（视觉闭环 QA Case 6 r7 街道级）。显式描边恒优先。
         paint.setdefault("strokeColor", _POINT_OUTLINE_COLOR)
         paint.setdefault("strokeWidth", _POINT_OUTLINE_WIDTH)
+    # 同一编码通道重设表达：真实值域声明并入候选本身（回执指纹、类成员
+    # 摘要与落库表达读同一份 legend_spec）。
+    carried_legend = _carry_encoded_channel(candidate.legend_spec, current_spec)
+    if carried_legend is not candidate.legend_spec:
+        candidate = replace(candidate, legend_spec=carried_legend)
     updated_layer["legend_spec"] = candidate.legend_spec
     if isinstance(ctx.layer.get("data_binding"), dict):
         binding = dict(ctx.layer["data_binding"])

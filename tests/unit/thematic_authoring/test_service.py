@@ -333,3 +333,57 @@ async def test_commit_fill_layer_gets_no_outline_default(session_id, store_root,
         expected_revision=rev0, origin="user", actor="test")
     layer = await read_layer(session_id, "result-seed")
     assert "strokeColor" not in layer["paint"] and "strokeWidth" not in layer["paint"]
+
+
+# ─── 编码尺寸通道的真实值域声明（视觉闭环 QA Case 9 r12）────────────────────
+
+
+@pytest.mark.asyncio
+async def test_commit_keeps_encoded_channel_domain_while_field_unchanged(session_id, store_root):
+    """流向图节点层的尺寸通道是编码字段（radius_value），legend_spec 以
+    source_field / source_domain / transform 声明真实值域。作者计划只改断点 /
+    色带而字段不变时，这组声明必须随新表达保留 —— 否则图例退回内部字段名与
+    编码值（r12 实测节点组标题变成 radius_value）。"""
+    from app.services.gis_world_state.mutation import apply_gis_mutation
+    from app.services.mapspec.intents import UpsertLayerIntent
+
+    fc = make_fc([{"pop": v, "ratio": v / 2} for v in range(0, 40, 4)], geom="Point")
+    await seed_thematic_layer(
+        session_id, fc, layer_id="result-nodes", field="pop", layer_type="circle")
+    layer = await read_layer(session_id, "result-nodes")
+    layer["legend_spec"].update({
+        "source_field": "trips", "source_domain": [0, 37792], "transform": "sqrt",
+        "title": "节点：流入+流出合计（trips）", "note": "圆面积 ∝ 合计",
+    })
+    seeded = await apply_gis_mutation(
+        session_id, UpsertLayerIntent(layer=layer, source_data=None),  # type: ignore[arg-type]
+        origin="agent", actor="test:seed",
+    )
+    assert not seeded.is_error
+
+    receipt = await commit_expression(
+        session_id, "result-nodes",
+        _plan(layer_id="result-nodes", mode="graduated_manual",
+              breaks=[0, 10, 20, 40], palette="Viridis"),
+        expected_revision=await current_revision(session_id),
+        origin="agent", actor="pi:thematic_style_apply", trusted_dispatch=True,
+    )
+    assert receipt["committed"] is True
+    stored = (await read_layer(session_id, "result-nodes"))["legend_spec"]
+    assert stored["source_field"] == "trips"
+    assert stored["source_domain"] == [0, 37792]
+    assert stored["transform"] == "sqrt"
+    assert stored["title"] == "节点：流入+流出合计（trips）"
+    # 回执指纹与库内表达同源
+    assert expression_fingerprint(stored) == receipt["candidate_fingerprint"]
+
+    # 换字段 = 换通道：不保留旧通道的值域声明
+    await commit_expression(
+        session_id, "result-nodes",
+        _plan(layer_id="result-nodes", mode="graduated_manual", field="ratio",
+              breaks=[0, 5, 10, 20], palette="Blues"),
+        expected_revision=await current_revision(session_id),
+        origin="agent", actor="pi:thematic_style_apply", trusted_dispatch=True,
+    )
+    switched = (await read_layer(session_id, "result-nodes"))["legend_spec"]
+    assert "source_field" not in switched and "source_domain" not in switched
