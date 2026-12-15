@@ -5,6 +5,12 @@ import { ApiError } from '@/lib/api/transport';
 import { devOnly } from '@/lib/utils/logger';
 import { getCommittedMapSpec, setMapSpecSessionCursor } from '@/lib/mapspec/session-cursor';
 import {
+  currentTurn,
+  nextTurn,
+  noteAgentDisplayed,
+  resetTurnFocusForTests,
+} from '@/lib/chat/turn-focus';
+import {
   getLatestRenderWork,
   resetRenderWorkStore,
 } from '@/lib/render-protocol/render-work';
@@ -183,6 +189,44 @@ describe('syncSpecLayersToStore（product-* 直写图层镜像）', () => {
       visible: true,
     });
     expect(rows[0]._tileUrl).toContain('/tiles/{z}/{x}/{y}.mvt?session_id=sid-1');
+  });
+
+  it('Agent 轮内新落 committed 层的镜像行标记当前轮，不被同轮后续展示收起', () => {
+    resetTurnFocusForTests();
+    // 旧轮层：上一轮落下的 committed 层（标第 1 轮）。
+    nextTurn();
+    syncSpecLayersToStore({
+      version: '1.0',
+      sources: { s2: { type: 'geojson', ref_id: 'ref:old' } },
+      layers: [{ id: 'stale-b', source: 's2', type: 'circle', name: '旧轮层' }],
+    } as any, 'sid-1', { displayTurn: currentTurn() });
+    // 本轮：新落 committed 层（标第 2 轮）。
+    nextTurn();
+    syncSpecLayersToStore({
+      version: '1.0',
+      sources: {
+        s1: { type: 'geojson', ref_id: 'ref:edges' },
+        s2: { type: 'geojson', ref_id: 'ref:old' },
+      },
+      layers: [
+        { id: 'flow-a-edges', source: 's1', type: 'line', name: '流向' },
+        { id: 'stale-b', source: 's2', type: 'circle', name: '旧轮层' },
+      ],
+    } as any, 'sid-1', { displayTurn: currentTurn() });
+    // 既有行不被重标（仍是第 1 轮）。
+    expect(useHudStore.getState().layers.find((l) => l.id === 'stale-b')?._displayTurn).toBe(1);
+    const rows = useHudStore.getState().layers;
+    expect(rows.find((l) => l.id === 'flow-a-edges')?._displayTurn).toBe(currentTurn());
+    // 同轮稍后展示 flow-a-edges：未标记的旧轮层让位，同轮层保持可见。
+    noteAgentDisplayed('flow-a-edges');
+    const after = useHudStore.getState().layers;
+    expect(after.find((l) => l.id === 'flow-a-edges')?.visible).toBe(true);
+    expect(after.find((l) => l.id === 'stale-b')?.visible).toBe(false);
+  });
+
+  it('会话恢复路径不标轮次：镜像行保持无标记（视为第 0 轮）', () => {
+    syncSpecLayersToStore(productSpec as any, 'sid-1');
+    expect(useHudStore.getState().layers[0]._displayTurn).toBeUndefined();
   });
 
   it('无 spec 名时按 命名链 兜底（legend 标题 → 算法语义名）', () => {

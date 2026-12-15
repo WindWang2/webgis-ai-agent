@@ -265,6 +265,7 @@ export interface RestoreMapLayersOptions {
 export function syncSpecLayersToStore(
   mapspec: RestoredMapSpec | null | undefined,
   sessionId: string | undefined,
+  options: { displayTurn?: number } = {},
 ): void {
   const specLayers = mapspec?.layers;
   if (!Array.isArray(specLayers)) return;
@@ -348,6 +349,12 @@ export function syncSpecLayersToStore(
       _refId: refId,
       legend_spec: layer?.legend_spec,
       _mapspecLayerId: id,
+      // Agent 轮内经 step_result 新落 committed spec 的层（flow 产品、无
+      // geojson_ref 的直写层）只走镜像行、不经 addLayer 的展示标记。不标当前
+      // 轮，同轮稍后任何图层一展示（noteAgentDisplayed → parkStaleLayers）
+      // 就把它当旧轮层收起（视觉闭环 QA Case 9：流向边层在专题层挂载后
+      // 整层消失）。会话恢复路径不传，保持“存量层视为第 0 轮”的让位语义。
+      ...(options.displayTurn !== undefined ? { _displayTurn: options.displayTurn } : {}),
       _tileUrl: refId && sessionId
         ? buildMvtTileUrl(refId, sessionId,
             // P3-1: spec-restore has no HUD descriptor — read the revision the
