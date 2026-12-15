@@ -939,3 +939,34 @@ async def test_map_product_next_action_closes_display_on_bound_layers(registry, 
     assert set(closed["final_display"]["desired_state_patched"]) == {
         "result-ratio-fill", "result-supply-points"}
     assert "result-early-fill" in closed["final_display"]["hidden_patched"]
+
+
+def test_inferred_single_colour_legend_needs_a_display_name():
+    """视觉闭环 QA Case 3 / 9 r12：无名边界层被补了单项图例，标题与标签都是
+    图层 id（result-call_*），在复合图例里成了噪声。单色层只在有显示名且不是
+    边界语境层时才进图例；match 表达式的分类图例照常。"""
+    from app.services.gis_harness.tool_map_product import _categorical_legend_for_layer
+
+    nameless = {"id": "result-call_3de0f2e1", "type": "line", "paint": {"color": "#2563eb"}}
+    assert _categorical_legend_for_layer(nameless) is None
+    named = {
+        "id": "product-9c1e0a72-heatmap", "name": "供需压力·密度热力图",
+        "type": "heatmap", "paint": {"color": "#ff3b00"},
+    }
+    assert _categorical_legend_for_layer(named) == {
+        "type": "categorical", "field": "", "title": "供需压力·密度热力图",
+        "categories": [{"key": "供需压力·密度热力图", "label": "供需压力·密度热力图",
+                        "color": "#ff3b00"}],
+    }
+    boundary = {
+        "id": "result-call_412955fd-1", "name": "成都市边界", "type": "line",
+        "paint": {"color": "#2563eb"}, "cartographic_intent": {"role": "boundary"},
+    }
+    assert _categorical_legend_for_layer(boundary) is None
+    matched = {
+        "id": "result-call_9c1e", "type": "fill",
+        "paint": {"color": ["match", ["get", "risk"], "high", "#bd0026", "low", "#fed976", "#cccccc"]},
+    }
+    legend = _categorical_legend_for_layer(matched)
+    assert legend["title"] == "risk" and legend["field"] == "risk"
+    assert [c["label"] for c in legend["categories"]] == ["high", "low"]

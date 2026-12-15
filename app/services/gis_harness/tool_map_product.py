@@ -86,9 +86,13 @@ def _categorical_legend_for_layer(layer: Dict[str, Any]) -> Optional[Dict[str, A
     if expression is None:
         expression = paint.get("color")
     label = layer.get("label")
+    metadata = layer.get("metadata") if isinstance(layer.get("metadata"), dict) else {}
+    # 显示名：标注配置名 / 图层名 / 元数据标题。**不回退图层 id** —— 单色层
+    # 没有显示名就不进图例（此前 id 兜底让无名边界层顶着 result-call_* 进
+    # 复合图例，视觉闭环 QA Case 3 / 9 r12）。
     title = (
         label if isinstance(label, str) and label
-        else str(layer.get("title") or layer.get("name") or layer.get("id") or "")
+        else str(layer.get("title") or layer.get("name") or metadata.get("title") or "")
     )
     if isinstance(expression, list) and len(expression) >= 5 and expression[0] == "match":
         getter = expression[1]
@@ -104,7 +108,11 @@ def _categorical_legend_for_layer(layer: Dict[str, Any]) -> Optional[Dict[str, A
                     "type": "categorical", "field": field,
                     "title": title or field, "categories": categories,
                 }
-    if isinstance(expression, str) and title:
+    is_boundary = (
+        (layer.get("cartographic_intent") or {}).get("role") == "boundary"
+        or layer.get("context_role") == "boundary"
+    )
+    if isinstance(expression, str) and title and not is_boundary:
         return {
             "type": "categorical", "field": "", "title": title,
             "categories": [{"key": title, "label": title, "color": expression}],
