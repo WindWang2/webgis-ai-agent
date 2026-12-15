@@ -38,7 +38,7 @@ describe('retypeLayer', () => {
     });
     map.addLayer({ id: 'choro', type: 'fill', source: 'districts' });
 
-    const done = renderer.retypeLayer(map, 'top3', 'line', { strokeColor: '#ff2d55', strokeWidth: 5 });
+    const done = renderer.retypeLayer(map as any, 'top3', 'line', { strokeColor: '#ff2d55', strokeWidth: 5 });
 
     expect(done).toBe(true);
     // 共享 mock 的 addLayer 不重排（只 push）—— 位置意图以锚点参数断言：
@@ -60,16 +60,16 @@ describe('retypeLayer', () => {
   it('线色缺省回退到 color；圆层半径取 pointSize', () => {
     const map = makeMockMaplibreMap();
     map.addLayer({ id: 'pts', type: 'line', source: 's' });
-    renderer.retypeLayer(map, 'pts', 'circle', { color: '#00ff00', pointSize: 9 });
+    renderer.retypeLayer(map as any, 'pts', 'circle', { color: '#00ff00', pointSize: 9 });
     expect(map.getStyle().layers[0].paint).toEqual({ 'circle-color': '#00ff00', 'circle-radius': 9 });
   });
 
   it('层不存在 / 类型不受支持 / 类型未变 → false 且不动地图', () => {
     const map = makeMockMaplibreMap();
     map.addLayer({ id: 'poly', type: 'fill', source: 's', paint: { 'fill-color': '#abc' } });
-    expect(renderer.retypeLayer(map, 'missing', 'line', {})).toBe(false);
-    expect(renderer.retypeLayer(map, 'poly', 'hexbin', {})).toBe(false);
-    expect(renderer.retypeLayer(map, 'poly', 'fill', { color: '#fff' })).toBe(false);
+    expect(renderer.retypeLayer(map as any, 'missing', 'line', {})).toBe(false);
+    expect(renderer.retypeLayer(map as any, 'poly', 'hexbin', {})).toBe(false);
+    expect(renderer.retypeLayer(map as any, 'poly', 'fill', { color: '#fff' })).toBe(false);
     expect(map._calls.removeLayer).toEqual([]);
     expect(map._calls.addLayer).toHaveLength(1);
     expect(map.getStyle().layers[0].paint).toEqual({ 'fill-color': '#abc' });
@@ -99,8 +99,8 @@ describe('layer_style_update 识别 renderType（面层改画边界）', () => {
     expect(result.result.confirmed).toBe(true);
     // 重建锚定在原后继（labels）之前 —— 位置意图见 addLayer 的 beforeId。
     expect((map._calls.addLayer.at(-1) as any).beforeId).toBe('labels');
-    expect(map.getLayer('ref:geojson-top3').type).toBe('line');
-    expect(map.getLayer('ref:geojson-top3').paint).toEqual({ 'line-color': '#ff2d55', 'line-width': 5 });
+    expect(map.getLayer('ref:geojson-top3')?.type).toBe('line');
+    expect(map.getLayer('ref:geojson-top3')?.paint).toEqual({ 'line-color': '#ff2d55', 'line-width': 5 });
     // 重建之后再走属性级更新（dash / 后续颜色等）。
     expect(renderer.updateLayerStyle).toHaveBeenCalledWith(map, 'ref:geojson-top3', expect.objectContaining({ strokeWidth: 5 }));
   });
