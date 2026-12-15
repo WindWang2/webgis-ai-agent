@@ -640,7 +640,7 @@ export function useSSEStream(options: UseSSEStreamOptions) {
           // product-* 等后端直写图层只落 MapSpec 不走 addLayer 路径——镜像
           // 成 HUD 行，图层面板可见、ref 定向显隐可解析（幂等，见注释）。
           syncSpecLayersToStore(incomingMapSpec, sessionIdRef.current, {
-            displayTurn: currentTurn(),
+            committedTurn: currentTurn(),
           });
           agentSpecAccepted = true;
         }
