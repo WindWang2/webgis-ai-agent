@@ -744,3 +744,41 @@ import），发布端点**双门禁**（审批 published + 年鉴 QA 同源复�
 前端 `frontend/components/yearbook/**`（零新依赖，挂载于 map-studio-tab
 一处 StudioSection；i18n ns=yearbook zh/en 同键集）；旅程 j73/j74。
 边界：不做自定义色带编辑器 / 服务端 headless MapLibre / 跨组织共享。
+
+## Ramp editor & approval countersign (ADR-0346)
+
+色带与分级编辑器 + 审批会签/委派的产品面（ADR-0346，基线 `314a441fa`，
+迁移 **0122**）。分级/色带服务层两件套在 `app/services/cartography_ramp_editor/`：
+`classify.py`（五法闭词表 quantiles/equal_interval/natural_breaks/std_dev/manual
+——自动四法直接复用 `app/lib/cartography/classify.py::classify_values` 权威
+实现零重写，manual = 服务端校验断点后采纳；k∈[2,16]，breaks=k+1≤17；空级/
+越界/去重披露；确定性红线 = 同输入两次输出逐项相等）、`ramps.py`（目录 =
+`COLOR_PALETTES`+`PALETTE_KINDS` 只读投影；自定义 `#rrggbb` 校验；可辨性
+ΔE00 告警**不阻断**）。REST = `app/api/routes/ramp_editor.py`
+（classify/validate/catalog/preview/templates 六端点，全部
+`Depends(get_current_user)`，PUBLIC_MUTATING_ALLOWLIST 零新增；preview
+**零突变** = 候选 MapSpec 只进既有 `compile_mapspec_to_svg_detailed` 编译链、
+产物写 exports、不触会话存储；`app/main.py` 仅 +1 行挂载）。前端
+`frontend/components/cartography/ramp-editor/**`（原生 SVG 色带条零新依赖；
+断点 ↑↓ 键盘步进；i18n ns=rampEditor zh/en 同键集）——「应用写回」只写回
+thematic-authoring-panel **草稿态**，MapSpec 落库仍走面板既有单笔提交链
+（preview→commit CAS+undo），编辑器自身零直接提交；写回前经 WP2 校验。
+
+审批会签/委派引擎 `app/services/workflow_runtime/approvals_countersign.py`
+（跨域共享：domain ∈ atlas/workflow）：会签 = active 配置
+（`approval_countersign_configs`，`(domain,target_id)` **部分唯一索引
+WHERE status='active'**——cancelled 行留账不占位）是唯一事实源；approve =
+记账式（每评审者一行 `(config_id,reviewer)` 唯一，重复 typed 409），达
+`required_approvals` 才翻转 approved；publish 前置门禁 typed 409
+（`atlas_approval_countersign_insufficient` / `workflow_template_countersign_insufficient`，
+进度 n/N 披露）；单审批语义零变化（无 active 配置 = ADR-0338 原行为）。
+委派 = 批准权**转移**（`approval_delegations`：理由必填 ≤2000、活跃唯一、
+原评审者自批 409、被委派者批准计入会签 delegated_by 入账、撤回 =
+active→withdrawn 行态翻转**行不删**——不扩 atlas_approval_events 闭词表
+CHECK）。图集接线 = `approvals.py`（submit 加 `countersign_required`、
+approve/publish/reject 会签分支）+ `atlas_jobs_v5.py` 3 端点（countersign
+进度/委派/撤回）；工作流域 = `workflow_templates.py` 5 端点 + publish 门禁
+钩子（≤5 行）。RBAC 零变化（复用 `approval_rbac.ensure_approval_role`）。
+迁移 0122 = 4 新表 + atlas_approvals 加列（可空 = 存量不变），
+`_MANAGED_WATERMARK` 0119→0122。旅程 j80/j81。
+边界：不做协作实时编辑 / 服务端 headless MapLibre 预览 / 跨组织评审。

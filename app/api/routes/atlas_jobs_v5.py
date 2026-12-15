@@ -889,15 +889,47 @@ class AtlasApprovalActionRequest(BaseModel):
     detail: str = Field(default="", max_length=2000)
 
 
+class AtlasApprovalSubmitRequest(BaseModel):
+    """提交评审：可选会签门槛（ADR-0346 WP6，≥2 = N 人不同评审者会签）。"""
+
+    detail: str = Field(default="", max_length=2000)
+    countersign_required: int = Field(default=0, ge=0, le=20)
+
+
+class AtlasCountersignProgressResponse(BaseModel):
+    """会签进度（批准明细 + 委派台账 + 缺口；ADR-0346 WP6 可查询面）。"""
+
+    success: bool = True
+    progress: Dict[str, object] = Field(default_factory=dict)
+
+
+class AtlasDelegationRequest(BaseModel):
+    """委派评审：被委派方需同项目 reviewer 授权（或 owner）；理由必填。"""
+
+    delegatee: str = Field(min_length=1, max_length=255)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class AtlasDelegationResponse(BaseModel):
+    """委派台账行（撤回 = status=withdrawn 留账）。"""
+
+    success: bool = True
+    delegation: Dict[str, object] = Field(default_factory=dict)
+
+
 @router.post("/{job_id}/approvals/submit", response_model=AtlasApprovalResponse, status_code=201)
 async def submit_atlas_approval(
     job_id: str,
+    body: AtlasApprovalSubmitRequest | None = None,
     db: AsyncSession = Depends(get_async_db),
     sdb: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> AtlasApprovalResponse:
-    """提交评审（draft→review；actor = 提交者；事件入账）。"""
+    """提交评审（draft→review；actor = 提交者；事件入账）。
+
+    ``countersign_required ≥ 2``（ADR-0346 WP6）= 会签模式：N 个不同
+    评审者批准才可进入 approved。"""
     from app.services.atlas_batch.approvals import (
         AtlasApprovalError,
         list_events,
@@ -913,7 +945,8 @@ async def submit_atlas_approval(
             project_id=getattr(record, "project_id", None),
             session_id=getattr(record, "session_id", None),
             owner_token=getattr(record, "owner_token", None),
-            detail="",
+            detail=str(getattr(body, "detail", "") or ""),
+            countersign_required=int(getattr(body, "countersign_required", 0) or 0),
         )
     except AtlasApprovalError as ex:
         status = 409 if ex.code == "atlas_approval_invalid_transition" else 422
@@ -923,15 +956,43 @@ async def submit_atlas_approval(
         approval=_approval_view(approval, list_events(sdb, approval.id)))
 
 
+#: ADR-0346 会签/委派 typed 错误码 → HTTP 状态（409 冲突 / 404 不泄露）。
+_COUNTERSIGN_409 = {
+    "approval_countersign_duplicate",
+    "atlas_approval_countersign_insufficient",
+    "approval_delegation_transferred",
+    "approval_delegation_active_exists",
+    "approval_delegation_already_withdrawn",
+}
+_COUNTERSIGN_404 = {
+    "atlas_approval_not_found",
+    "approval_countersign_not_found",
+    "approval_delegation_not_found",
+}
+
+
+def _approval_error_status(code: str) -> int:
+    """审批错误码 → HTTP 状态（含 ADR-0346 会签/委派码）。"""
+    if code in _COUNTERSIGN_404:
+        return 404
+    if code in _COUNTERSIGN_409 or code == "atlas_approval_invalid_transition":
+        return 409
+    return 422
+
+
 @router.post("/{job_id}/approvals/approve", response_model=AtlasApprovalResponse)
 async def approve_atlas_job(
     job_id: str,
+    body: AtlasApprovalActionRequest | None = None,
     db: AsyncSession = Depends(get_async_db),
     sdb: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> AtlasApprovalResponse:
-    """批准（review→approved；评审面 = 认证用户；事件入账）。"""
+    """批准（review→approved；评审面 = 认证用户；事件入账）。
+
+    会签模式（ADR-0346 WP6）：批准 = 记账；达到 N 个不同评审者才翻转
+    approved（重复批准 typed 409 ``approval_countersign_duplicate``）。"""
     from app.services.atlas_batch.approvals import (
         AtlasApprovalError,
         approve as do_approve,
@@ -942,12 +1003,12 @@ async def approve_atlas_job(
     _ensure_approval_rbac(sdb, record, user, is_owner, "approve")
     actor = (user or {}).get("user_id") or ""
     try:
-        approval = do_approve(sdb, job_id=int(record.id), actor=str(actor))
+        approval = do_approve(sdb, job_id=int(record.id), actor=str(actor),
+                              detail=str(getattr(body, "detail", "") or ""))
     except AtlasApprovalError as ex:
-        status = 404 if ex.code == "atlas_approval_not_found" else (
-            409 if ex.code == "atlas_approval_invalid_transition" else 422)
         raise HTTPException(
-            status_code=status, detail={"code": ex.code, "message": ex.detail})
+            status_code=_approval_error_status(ex.code),
+            detail={"code": ex.code, "message": ex.detail})
     return AtlasApprovalResponse(
         approval=_approval_view(approval, list_events(sdb, approval.id)))
 
@@ -975,10 +1036,9 @@ async def reject_atlas_job(
         approval = do_reject(sdb, job_id=int(record.id), actor=str(actor),
                              reason=body.reason)
     except AtlasApprovalError as ex:
-        status = 404 if ex.code == "atlas_approval_not_found" else (
-            409 if ex.code == "atlas_approval_invalid_transition" else 422)
         raise HTTPException(
-            status_code=status, detail={"code": ex.code, "message": ex.detail})
+            status_code=_approval_error_status(ex.code),
+            detail={"code": ex.code, "message": ex.detail})
     return AtlasApprovalResponse(
         approval=_approval_view(approval, list_events(sdb, approval.id)))
 
@@ -1010,10 +1070,9 @@ async def publish_atlas_job(
             sdb, job_id=int(record.id), actor=str(actor),
             result_summary=record.result_summary, detail=body.detail)
     except AtlasApprovalError as ex:
-        status = 404 if ex.code == "atlas_approval_not_found" else (
-            409 if ex.code == "atlas_approval_invalid_transition" else 422)
         raise HTTPException(
-            status_code=status, detail={"code": ex.code, "message": ex.detail})
+            status_code=_approval_error_status(ex.code),
+            detail={"code": ex.code, "message": ex.detail})
     return AtlasApprovalResponse(
         approval=_approval_view(approval, list_events(sdb, approval.id)))
 
@@ -1039,6 +1098,136 @@ async def get_atlas_approval(
                 job_id=str(record.id), approval_status="draft", events=[]))
     return AtlasApprovalResponse(
         approval=_approval_view(approval, list_events(sdb, approval.id)))
+
+
+# ── v6（ADR-0346 WP6/WP7）：会签进度 / 委派 ────────────────────────────
+
+
+@router.get("/{job_id}/approvals/countersign", response_model=AtlasCountersignProgressResponse)
+async def get_atlas_countersign_progress(
+    job_id: str,
+    db: AsyncSession = Depends(get_async_db),
+    sdb: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasCountersignProgressResponse:
+    """会签进度（ADR-0346 WP6 可查询面）：required / 已批 n / 缺口 /
+    批准明细（含 delegated_by 委派链）/ 委派台账。
+
+    无 active 会签配置 = 单审批模式诚实投影（progress.countersign_mode
+    = false 面：空 required 0）。"""
+    from app.services.workflow_runtime.approvals_countersign import (
+        get_active_config,
+        progress as countersign_progress,
+    )
+
+    record, approval, _is_owner = await _approval_target(db, sdb, job_id, user, owner_token)
+    target = str(approval.id) if approval is not None else ""
+    config = (
+        get_active_config(sdb, domain="atlas", target_id=target)
+        if target else None)
+    if config is None:
+        return AtlasCountersignProgressResponse(progress={
+            "countersign_mode": False,
+            "domain": "atlas",
+            "target_id": target,
+            "required_approvals": 0,
+            "approval_count": 0,
+            "outstanding": 0,
+            "threshold_reached": False,
+            "approvals": [],
+            "delegations": [],
+        })
+    data = countersign_progress(sdb, config=config)
+    data["countersign_mode"] = True
+    return AtlasCountersignProgressResponse(progress=data)
+
+
+@router.post("/{job_id}/approvals/delegations", response_model=AtlasDelegationResponse,
+             status_code=201)
+async def create_atlas_delegation(
+    job_id: str,
+    body: AtlasDelegationRequest,
+    db: AsyncSession = Depends(get_async_db),
+    sdb: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasDelegationResponse:
+    """委派评审（ADR-0346 WP7）：把本评审周期的批准权转移给同项目
+    reviewer 授权成员（或项目 owner）——理由必填、审计入账、可撤回。
+
+    仅会签模式的 review 态可委派；活跃委派期间原评审者自批 typed 409。"""
+    from app.services.workflow_runtime.approvals_countersign import (
+        CountersignError,
+        create_delegation,
+        get_active_config,
+    )
+
+    record, approval, is_owner = await _approval_target(db, sdb, job_id, user, owner_token)
+    _ensure_approval_rbac(sdb, record, user, is_owner, "approve")
+    if approval is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "atlas_approval_not_found",
+                    "message": f"job {job_id} 无审批行"})
+    config = get_active_config(sdb, domain="atlas", target_id=str(approval.id))
+    if config is None:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "approval_countersign_config_invalid",
+                    "message": "非会签模式无委派语义（单审批直接批准即可）"})
+    if (approval.approval_status or "draft") != "review":
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "atlas_approval_invalid_transition",
+                    "message": "委派仅在 review 态可用"})
+    actor = (user or {}).get("user_id") or ""
+    try:
+        row = create_delegation(
+            sdb, config=config, delegator=str(actor),
+            delegatee=str(body.delegatee), reason=body.reason)
+    except CountersignError as exc:
+        raise HTTPException(
+            status_code=_approval_error_status(exc.code),
+            detail={"code": exc.code, "message": exc.detail})
+    from app.services.workflow_runtime.approvals_countersign import (
+        delegation_view,
+    )
+
+    return AtlasDelegationResponse(delegation=delegation_view(row))
+
+
+@router.delete("/{job_id}/approvals/delegations/{delegation_id}",
+               response_model=AtlasDelegationResponse)
+async def withdraw_atlas_delegation(
+    job_id: str,
+    delegation_id: str,
+    db: AsyncSession = Depends(get_async_db),
+    sdb: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> AtlasDelegationResponse:
+    """撤回委派（ADR-0346 WP7）：delegator 本人（owner 亦可）；行留账
+    active→withdrawn（审计只增不减）；撤回后批准权回到原评审者。"""
+    from app.services.workflow_runtime.approvals_countersign import (
+        CountersignError,
+        delegation_view,
+        withdraw_delegation,
+    )
+
+    record, _approval, is_owner = await _approval_target(
+        db, sdb, job_id, user, owner_token)
+    _ensure_approval_rbac(sdb, record, user, is_owner, "approve")
+    actor = (user or {}).get("user_id") or ""
+    try:
+        row = withdraw_delegation(
+            sdb, delegation_id=delegation_id, actor=str(actor),
+            is_owner=bool(is_owner))
+    except CountersignError as exc:
+        raise HTTPException(
+            status_code=_approval_error_status(exc.code),
+            detail={"code": exc.code, "message": exc.detail})
+    return AtlasDelegationResponse(delegation=delegation_view(row))
 
 
 # ── v5（ADR-0338 WP4）：QA 报告对比 ─────────────────────────────────────

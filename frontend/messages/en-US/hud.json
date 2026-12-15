@@ -231,7 +231,8 @@
       "continuous": "Continuous ramp",
       "divergent": "Divergent",
       "revert": "Revert to auto"
-    }
+    },
+    "openRampEditor": "Ramp editor…"
   },
   "bivariateReliability": {
     "title": "Bivariate & reliability authoring",

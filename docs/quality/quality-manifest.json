@@ -10402,7 +10402,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "5b70f81ff347f7d1a1571b05e75115093131ccebe595589ce8813b26f4481c9e",
+ "fingerprint": "3b7401f8ac3705ad70fea11c5d6d3d6cb1cd20635203e72bf61ee4e1e1b842fa",
  "gate": {
   "fields": {
    "capabilities": {
@@ -12108,6 +12108,7 @@
     "tests/cartography/test_carto_ir_corpus_v1.py",
     "tests/cartography/test_grammar_entry_wiring_v1.py",
     "tests/cartography/test_grammar_production_wiring_v1.py",
+    "tests/cartography/test_label_template.py",
     "tests/cartography/test_presentation_consistency_entries.py",
     "tests/test_cartography_tools.py",
     "tests/test_tool_argument_aliases.py",
@@ -13281,6 +13282,7 @@
     "tests/unit/test_gis_world_state.py",
     "tests/unit/test_issue_701_correctness.py",
     "tests/unit/test_map_product_runtime_v3_e2e.py",
+    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_pi_surface_metrics.py",
     "tests/unit/test_runtime_v2_mutation_batch.py"
    ],
@@ -15193,6 +15195,7 @@
     "tests/unit/test_pi_harness.py",
     "tests/unit/test_pi_input_gate.py",
     "tests/unit/test_pi_native_surface.py",
+    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_pi_surface_metrics.py",
     "tests/unit/test_pi_surface_parity.py",
     "tests/unit/test_session_plan.py",
@@ -16243,6 +16246,7 @@
     "元工具"
    ],
    "tests": [
+    "tests/test_layer_manager_phase2.py",
     "tests/test_pi_composition_adversarial.py",
     "tests/test_pi_status_fail_closed.py",
     "tests/test_tool_meta_contract.py",
@@ -16258,6 +16262,7 @@
     "tests/unit/test_pi_extension_hardening.py",
     "tests/unit/test_pi_h01_surface_disclosure.py",
     "tests/unit/test_pi_native_surface.py",
+    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_python_tools_contract.py",
     "tests/unit/test_tool_catalog.py",
     "tests/unit/test_tool_surface_v2.py",
@@ -21129,6 +21134,7 @@
     "tests/unit/lib/test_aggregation_semantics_vnext.py",
     "tests/unit/lib/test_geo_analysis.py",
     "tests/unit/lib/test_spatial_aggregate_693.py",
+    "tests/unit/lib/test_spatial_aggregate_multi_hit.py",
     "tests/unit/model_authoring/test_trace_promotion.py",
     "tests/unit/support_transform/test_contracts_eligibility.py",
     "tests/unit/support_transform/test_tools_e2e.py",
@@ -21140,6 +21146,7 @@
     "tests/unit/test_gis_crash_bugs.py",
     "tests/unit/test_gis_trace_v3.py",
     "tests/unit/test_pi_dynamic_surface.py",
+    "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_runtime_metrics.py",
     "tests/unit/test_strict_annotation_dispatch_probes.py",
     "tests/unit/test_tool_descriptor_v3.py"
@@ -22049,7 +22056,8 @@
     "tests/test_context_builder_round1.py",
     "tests/test_layer_manager_phase2.py",
     "tests/unit/gis/test_platform_capabilities.py",
-    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py"
+    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
+    "tests/unit/test_audit4_tools_meta.py"
    ],
    "tier": 1
   },
@@ -24237,7 +24245,8 @@
    ],
    "tests": [
     "tests/cartography/test_map_plan_tools_v1.py",
-    "tests/unit/gis/test_platform_capabilities.py"
+    "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_audit4_tools_meta.py"
    ],
    "tier": 2
   },
