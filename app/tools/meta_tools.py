@@ -4,7 +4,7 @@
 「自救」——查询某个领域下当前未推送到 schema 子集里的工具（含 tier 3）。
 """
 import logging
-from typing import Type
+from typing import Optional, Type
 
 from pydantic import BaseModel, Field, create_model
 
@@ -47,7 +47,23 @@ def _build_list_available_tools_args_model(registry: ToolRegistry) -> Type[BaseM
                 json_schema_extra={"enum": domains},
             ),
         ),
+        # 运行时注入（registry 从 dispatch 上下文补入，schema 面剔除）：只为
+        # 把会话计划的下一步随发现结果带回，LLM 不需要也不应填写。
+        session_id=(Optional[str], Field(default=None, description="会话 id（运行时注入）")),
     )
+
+
+async def _session_plan_next_action(session_id: Optional[str]) -> Optional[dict]:
+    """会话计划的下一调用（无计划 / 读失败 → None；绝不阻断发现）。"""
+    try:
+        from app.services.gis_harness.tool_map_intent import (
+            session_plan_next_action,
+        )
+
+        return await session_plan_next_action(session_id)
+    except Exception as exc:  # noqa: BLE001 — 引导是加法：缺席不影响发现语义
+        logger.debug("[list_available_tools] plan next action skipped: %s", exc)
+        return None
 
 
 def register_meta_tools(registry: ToolRegistry) -> None:
@@ -78,7 +94,7 @@ def register_meta_tools(registry: ToolRegistry) -> None:
         summary="按领域列出当前注册表中全部可用工具（含默认未推送的 tier-2/tier-3 重型工具），用于 schema 子集外的工具自救发现。",
         examples=["列出 network 域下有哪些工具", "查一下 chinese 域的全部可用工具"],
     )
-    async def list_available_tools(domain: str) -> dict:
+    async def list_available_tools(domain: str, session_id: Optional[str] = None) -> dict:
         # audit4 #983: 运行时兜底 —— json_schema_extra 的 enum 只是文档层提示，
         # 拼错域名时返回 available_domains 纠错信息而非静默 count=0 死胡同。
         # 保持非错误形状（success≠False）：#556 契约测试在部分注册表场景下
@@ -143,7 +159,15 @@ def register_meta_tools(registry: ToolRegistry) -> None:
                     row["unavailable_reasons"] = list(
                         rec.unverified_reasons[:2])
             matched.append(row)
-        out = {"domain": domain, "count": len(matched), "tools": matched}
+        out: dict = {"domain": domain, "count": len(matched)}
+        # 计划里的下一步随发现结果一起返回，且放在工具清单之前：发现是为了
+        # 执行计划，不是替代它（视觉闭环 QA Case 9 r7：next_action 已给出
+        # 上传入口，模型仍连做 7 次发现后空手结束回合）；大清单会被截断，
+        # 放在尾部等于没给。
+        steer = await _session_plan_next_action(session_id)
+        if steer:
+            out["next_action"] = steer
+        out["tools"] = matched
         if unavailable_count:
             out["unavailable_count"] = unavailable_count
             note = (

@@ -42,6 +42,28 @@ def _recommended_next_action(plan_payload: Dict[str, Any]) -> Optional[Dict[str,
     return None
 
 
+async def session_plan_next_action(session_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    """会话计划里第一个未完成步骤的下一调用（无计划 / 无待办 / 读失败 → None）。
+
+    工具发现与重复拦截之后用它把模型带回计划：Case 9 r7 实测 next_action 已
+    给出 list_uploaded_data，模型仍连做 7 次发现、把同一发现调用重复到被
+    拦截后空手结束回合。只投影计划里已解析的工具，不按能力名编造。
+    """
+    if not session_id:
+        return None
+    try:
+        from app.services.session_plan import load_session_plan
+
+        plan = await load_session_plan(session_id)
+    except Exception as exc:  # noqa: BLE001 — 引导是加法：读不到计划就缺席
+        logger.warning("[map_intent] session plan read skipped: %s", exc)
+        return None
+    chapter = getattr(plan, "gis_chapter", None) if plan is not None else None
+    if not isinstance(chapter, dict):
+        return None
+    return _recommended_next_action(chapter)
+
+
 #: 按行政区汇总「某主体的量」的任务族——面板指标天然就是这个口径。
 _PANEL_ELIGIBLE_TASKS = ("administrative_statistic", "spatial_equity")
 #: 县域面板的下钻层级：市 → 区县，省 → 县；区级以下没有面板行。
@@ -55,7 +77,10 @@ def _yearbook_panel_first_action(intent: Any) -> Optional[Dict[str, Any]]:
     携带全部指标列。资格由数据决定（指标目录里确有该主体），不按主体点名；
     年鉴未覆盖的主体沿用原计划。目录读取失败按未覆盖处理，绝不阻断意图解析。
     """
-    from app.services.local_yearbook import latest_panel_year, match_panel_indicators
+    from app.services.local_yearbook import (
+        latest_complete_panel_year,
+        match_panel_indicators,
+    )
 
     if (getattr(intent, "task", "") or "") not in _PANEL_ELIGIBLE_TASKS:
         return None
@@ -70,20 +95,23 @@ def _yearbook_panel_first_action(intent: Any) -> Optional[Dict[str, Any]]:
         return None
     try:
         indicators = match_panel_indicators(category)
+        # 默认年份取「数据基本完整的最近一年」：最新年份常未收齐（实测 2024 年
+        # 成都仅 13/20 个区县有小学指标），按它出图会有一片 No data。
+        year = latest_complete_panel_year(name, level, indicators) if indicators else None
     except Exception as exc:  # noqa: BLE001 — 年鉴路径是加法建议，失败即不插队
         logger.warning("[map_intent] yearbook panel match skipped: %s", exc)
         return None
     if not indicators:
         return None
     arguments: Dict[str, Any] = {"region": name, "region_level": level, "indicator": indicators}
-    year = latest_panel_year()
     if year:
         arguments["year"] = year
     return {
         "tool": "map_local_yearbook_choropleth",
         "arguments": arguments,
         "instruction": (
-            "县域年鉴已覆盖该主体并自动连接区县边界：用本工具一次成图"
+            "县域年鉴已覆盖该主体并自动连接区县边界：参数已按年鉴目录解析，原样传入"
+            "（不要改成自拟的指标名或年份，也不要 tool_search）；用本工具一次成图"
             "（indicator 首个为需求侧、次个为供给侧），再对其 result_ref 调 "
             "field_compute_preview → field_compute_apply 派生比率并 create_thematic_map；"
             "不要 query_local_poi + spatial_aggregate 再手工连接。"

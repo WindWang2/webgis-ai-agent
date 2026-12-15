@@ -1,4 +1,8 @@
 """map_intent 的 next_action 必须让模型直接执行计划，而非继续找工具。"""
+from types import SimpleNamespace
+
+import pytest
+
 from app.services.gis_harness.tool_map_intent import _recommended_next_action
 
 
@@ -42,7 +46,7 @@ def _intent(task="administrative_statistic", scope=("成都市", "city"), catego
 def _panel(monkeypatch, coverage):
     import app.services.local_yearbook as yb
     monkeypatch.setattr(yb, "match_panel_indicators", lambda term, cap=4: coverage.get(term, []))
-    monkeypatch.setattr(yb, "latest_panel_year", lambda: 2023)
+    monkeypatch.setattr(yb, "latest_complete_panel_year", lambda region, level, indicators: 2023)
 
 
 def test_admin_statistic_covered_by_yearbook_starts_with_panel(monkeypatch):
@@ -59,6 +63,8 @@ def test_admin_statistic_covered_by_yearbook_starts_with_panel(monkeypatch):
     }
     assert "field_compute_preview" in action["instruction"]
     assert "不要 query_local_poi" in action["instruction"]
+    # 参数已按年鉴目录解析：明确要求原样传入（r7 实测模型自拟指标名失败）
+    assert "原样" in action["instruction"]
 
 
 def test_yearbook_first_action_requires_data_backed_eligibility(monkeypatch):
@@ -87,3 +93,104 @@ def test_yearbook_first_action_survives_missing_catalogue(monkeypatch):
     monkeypatch.setattr(yb, "match_panel_indicators", _boom)
     # 目录读取失败按「未覆盖」处理：意图解析绝不因此阻断
     assert _yearbook_panel_first_action(_intent()) is None
+
+
+# --- 会话计划的下一调用：工具发现与重复拦截后把模型带回计划（QA Case 9 r7） ---
+
+def _plan(chapter, progress=()):
+    from types import SimpleNamespace
+    return SimpleNamespace(gis_chapter=chapter, progress=list(progress))
+
+
+@pytest.mark.asyncio
+async def test_session_plan_next_action_reads_first_pending_chapter_step(monkeypatch):
+    from app.services.gis_harness.tool_map_intent import session_plan_next_action
+    import app.services.session_plan as sp
+
+    plan = _plan({"analysis_steps": [
+        {"capability": "od_flow_mapping", "resolved_tool": "od_flow_edges",
+         "status": "pending", "bound_ref": "", "optional": False},
+    ]})
+    monkeypatch.setattr(sp, "load_session_plan", lambda sid, store=None: _coro(plan))
+    action = await session_plan_next_action("sess-1")
+    assert action["tool"] == "list_uploaded_data"
+
+
+@pytest.mark.asyncio
+async def test_session_plan_next_action_never_invents_a_tool(monkeypatch):
+    """章节行没带 resolved_tool 时如实返回 None，不按能力名编造工具。"""
+    from app.services.gis_harness.tool_map_intent import session_plan_next_action
+    import app.services.session_plan as sp
+
+    plan = _plan(
+        {"data_requirements": [
+            {"capability": "poi_query", "status": "done"},
+            {"capability": "admin_boundary_query", "status": "pending"},
+        ]},
+        progress=[SimpleNamespace(capability="admin_boundary_query", status="pending",
+                                  bound_ref="")],
+    )
+    monkeypatch.setattr(sp, "load_session_plan", lambda sid, store=None: _coro(plan))
+    # 没有任何行可解析出工具：如实返回 None，不编造
+    assert await session_plan_next_action("sess-1") is None
+
+
+@pytest.mark.asyncio
+async def test_session_plan_next_action_is_absent_without_plan(monkeypatch):
+    from app.services.gis_harness.tool_map_intent import session_plan_next_action
+    import app.services.session_plan as sp
+
+    monkeypatch.setattr(sp, "load_session_plan", lambda sid, store=None: _coro(None))
+    assert await session_plan_next_action("sess-1") is None
+    assert await session_plan_next_action("") is None
+
+
+async def _coro(value):
+    return value
+
+
+@pytest.mark.asyncio
+async def test_repeat_block_and_discovery_carry_the_plan_step(monkeypatch):
+    """重复拦截与工具发现都把计划的下一步带回模型（QA Case 9 r7）。"""
+    import app.services.session_plan as sp
+    from app.services.gis_harness import tool_map_intent as tmi
+    from app.services.tool_dispatch_service import _plan_steer_hint
+
+    plan = _plan({"analysis_steps": [
+        {"capability": "admin_boundary_query", "resolved_tool": "get_local_admin_boundary",
+         "status": "pending", "bound_ref": "", "optional": False},
+    ]})
+    monkeypatch.setattr(sp, "load_session_plan", lambda sid, store=None: _coro(plan))
+    hint = await _plan_steer_hint("sess-1")
+    assert "get_local_admin_boundary" in hint
+    assert await _plan_steer_hint("") == ""
+    monkeypatch.setattr(sp, "load_session_plan", lambda sid, store=None: _coro(None))
+    assert await _plan_steer_hint("sess-1") == ""
+
+
+@pytest.mark.asyncio
+async def test_list_available_tools_puts_next_action_before_the_listing(monkeypatch):
+    from app.tools.meta_tools import register_meta_tools, refresh_list_available_tools_args
+    from app.tools.registry import ToolRegistry, tool
+    import app.services.session_plan as sp
+
+    registry = ToolRegistry()
+    register_meta_tools(registry)
+
+    @tool(registry, name="probe_query", description="probe", domains=["probe"], tier=1)
+    def _probe() -> dict:
+        return {}
+
+    refresh_list_available_tools_args(registry)
+    plan = _plan({"analysis_steps": [
+        {"capability": "poi_query", "resolved_tool": "query_local_poi",
+         "status": "pending", "bound_ref": "", "optional": False},
+    ]})
+    monkeypatch.setattr(sp, "load_session_plan", lambda sid, store=None: _coro(plan))
+    fn = registry._tools["list_available_tools"]
+    out = await fn("probe", "sess-1")
+    assert list(out.keys())[:3] == ["domain", "count", "next_action"]
+    assert out["next_action"]["tool"] == "query_local_poi"
+    assert [t["name"] for t in out["tools"]] == ["probe_query"]
+    # 无会话（或无计划）：不编造
+    assert "next_action" not in await fn("probe")
