@@ -898,9 +898,9 @@ async def _dispatch_tool_bound(
     # typed 裁决（超限拒新调用，不打断已运行分支）。仅经 HTTP 回调验证的
     # turn 入 tracker（直连调用无 turn 边界 —— 不冒认、零行为变化）。
     _comp_tracker = None
+    _comp_admission = None
     _comp_verified_turn = str(getattr(request, "verifiedTurnId", "") or "")
     if _comp_verified_turn:
-        _comp_admission = None
         try:
             from app.services.chat.pi_composition import tracker_for
 
@@ -1373,9 +1373,15 @@ async def _dispatch_tool_bound(
     # 以 no_progress_hints 附进 details（模型可读的诚实诊断）。
     # H03 (#1384)：hints 达 ChatEngine 同款连续阈值时 HARD STOP 本轮，
     # 而不是只把诊断塞进 details 让 tool→LLM 自旋烧满 PI_TURN_TOTAL_TIMEOUT。
+    # 视觉闭环 QA Case 4 实测：一段 codemode 组合脚本里并行的 5 个只读子调用
+    # （给 5 个图层做坐标系体检）被当成 5 次「地图没变」的连续调用 —— 停滞
+    # 计数一步跳过阈值、紧接着连击 3 次达标，整轮在脚本中途被硬停，缓冲区
+    # 一步没做。嵌套子调用不是独立的模型决策：组合脚本的进展/停滞由它的
+    # 顶层调用统一记账，子调用不推进停滞计数、不参与硬停连击。
+    _nested_depth = int(getattr(_comp_admission, "depth", 0) or 0)
     _hints: list[str] = []
     try:
-        if not _late_for_plan:
+        if not _late_for_plan and _nested_depth == 0:
             _hints = await _record_gis_progress(
                 session_id, tool_name, arguments,
                 outcome=("ok" if result.status == "ok" else "error"),
@@ -1390,7 +1396,7 @@ async def _dispatch_tool_bound(
         pi_no_progress_should_stop,
         pi_no_progress_streak,
     )
-    if not _late_for_plan and pi_no_progress_should_stop(session_id, _hints):
+    if not _late_for_plan and _nested_depth == 0 and pi_no_progress_should_stop(session_id, _hints):
         details_payload = dict(details_payload or {})
         details_payload["failure_class"] = "no_progress"
         details_payload.setdefault("no_progress_hints", _hints)
