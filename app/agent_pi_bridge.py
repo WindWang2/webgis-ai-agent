@@ -31,6 +31,7 @@ import time
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Optional
 
@@ -3623,6 +3624,8 @@ class PiBridge:
                     # the vendor RpcClient.waitForIdle contract.
                     final_text = ""
                     _drained_complete = False
+                    # 宿主收口安全网的「本回合」判据（与 stream_prompt 同款）。
+                    _turn_started_utc = datetime.now(timezone.utc)
                     drain_started = time.monotonic()
                     last_event_at = drain_started
                     # #1069(A-5): 与 stream_prompt 同款 MagicMock 容错 —— 测试桩的
@@ -3853,6 +3856,16 @@ class PiBridge:
                     # 单结算 seam 会以 reduced outcome 收口。
                     if turn_sid and not _TURN_ABORT_SOURCES.get(turn_id):
                         try:
+                            # 宿主收口安全网与流式路径同一实现（parity）：非流式
+                            # 调用方不经 SSE 拿步骤，显示态以 map-state 为准。
+                            from app.services.chat.pi_turn_closing import (
+                                settle_display_closing,
+                            )
+
+                            await settle_display_closing(
+                                turn_sid, turn_id,
+                                turn_started_at=_turn_started_utc,
+                            )
                             from app.services.harness_kernel import run_settle_effects
 
                             _, _turn_map_product = await run_settle_effects(
@@ -4248,6 +4261,9 @@ class PiBridge:
                 # F03（单结算 seam）：clean agent_settled 的投影管线在事件循环
                 # 内已跑过时置位，seam 不再重复（幂等去重）。
                 _projections_settled = False
+                # 宿主收口安全网（turn 落定时确定性地收口显示）待下发的 SSE；
+                # 在 agent_settled 的 map_finalization 之前下发。
+                _turn_host_closing_sse: str = ""
                 # #1108: initialize BEFORE register — a register failure must
                 # not leave the finally referencing an unbound local.
                 tracker_task_id = None
@@ -4538,6 +4554,9 @@ class PiBridge:
                     # could previously keep a dead-looped turn alive forever. Same
                     # env constant as the non-streaming drain (PI_TURN_TOTAL_TIMEOUT).
                     turn_started = time.monotonic()
+                    # 宿主收口安全网的「本回合」判据：provenance.computed_at（UTC）
+                    # 不早于此刻的层是本回合新建的。
+                    _turn_started_utc = datetime.now(timezone.utc)
                     # "" | "stall" | "total" — distinguishes the two timeout budgets
                     # in the error payload and the failure classification.
                     timeout_reason = ""
@@ -4782,6 +4801,21 @@ class PiBridge:
                                     # F03：已 abort 的 turn 不在此预跑 clean
                                     # 投影（完成度奖励不属于被中止的 turn）。
                                     if not _TURN_ABORT_SOURCES.get(turn_id):
+                                        # 宿主收口安全网：产品已定稿而模型没有调用
+                                        # finalize_display 时，按产品绑定层收口（往轮
+                                        # 可见层保留）。先于结算投影 —— 完成度终验读到的
+                                        # 是收口后的显示态。never-raise。
+                                        from app.services.chat.pi_turn_closing import (
+                                            settle_display_closing,
+                                        )
+
+                                        _turn_host_closing_sse = (
+                                            await settle_display_closing(
+                                                turn_sid, turn_id,
+                                                turn_started_at=_turn_started_utc,
+                                            )
+                                            or ""
+                                        )
                                         # 方向 3（ADR-0222）：澄清 envelope 先于
                                         # settle 投影计算 + 章节 pending 章——goal
                                         # evaluator / refusal 谓词读到的是同一份
@@ -4854,6 +4888,10 @@ class PiBridge:
                                         if _end_text:
                                             _turn_final_text = _end_text
                                 elif event.get("type") == "agent_settled":
+                                    if _turn_host_closing_sse:
+                                        # 宿主签发的 finalize_display step_result（+披露）
+                                        # —— 与模型调用的命令通道一致。
+                                        yield _inject_turn_id(_turn_host_closing_sse, turn_id)
                                     if _turn_map_product is not None:
                                         yield sse_event(
                                             "map_finalization", _turn_map_product
