@@ -69,3 +69,19 @@ def test_empty_indicator_list_is_a_self_correcting_error(_tool):
     assert out["error"]
     assert "indicator" in out["correction_hint"]
     assert "query" not in _tool
+
+
+def test_ratio_next_action_is_role_aware_when_supply_comes_first(_tool, monkeypatch):
+    """视觉闭环 QA Case 10：意图层按「需求在前、供给在后」给指标，但模型可能
+    反序书写——比率的分子/分母按角色识别，不能跟着书写顺序算反。"""
+    monkeypatch.setattr(
+        "app.services.local_yearbook.build_yearbook_choropleth",
+        lambda *args, **kwargs: {"count": 1, "result_ref": "ref:yearbook-test"},
+    )
+    out = _tool["fn"](
+        "成都市", ["普通小学学校数(个)", "年末总人口(万人)", "普通小学在校生数(人)"],
+        year=2023, region_level="city",
+    )
+    column = out["next_action"]["arguments"]["columns"][0]
+    assert column["expression"] == "{普通小学在校生数(人)} / {普通小学学校数(个)}"
+    assert "YlOrRd" in out["next_action"]["instruction"]

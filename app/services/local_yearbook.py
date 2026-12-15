@@ -621,6 +621,129 @@ def _indicator_filter(
     }
 
 
+# ── 指标目录的主体覆盖判定 ────────────────────────────────────────────────
+# 指标名里的供需语义（县域面板词汇）：需求侧 = 需要服务的人，供给侧 = 提供
+# 服务的设施/人员。只用于给匹配结果排序与派生比率的分子/分母识别，不改指标。
+_DEMAND_MARKERS = ("在校生", "学生", "人口", "户数", "从业人员")
+_SUPPLY_MARKERS = ("学校数", "教师数", "医院", "卫生院", "床位", "机构数", "站点")
+#: free-text 主体里的填充词：去掉后按 CJK 二元组匹配（"各区县小学资源供需" → 小学）
+_SUBJECT_FILLERS = re.compile(
+    r"各区县|各乡镇|各街道|各区|各县|各市|各|的|与|和|及|、|，|,|\s+|"
+    r"资源|情况|数据|分布|统计|数量|供需|规模|现状|评价|评估|分析|是否|不均"
+)
+_CJK = re.compile(r"[\u4e00-\u9fff]{2}")
+
+
+def panel_indicators() -> List[str]:
+    """县域面板指标名（年鉴库不可用时为空 —— 调用方据此放弃年鉴路径）。"""
+    try:
+        catalog = yearbook_catalog()
+    except Exception as e:  # noqa: BLE001 — 目录读取失败按「未覆盖」披露，不阻断调用方
+        logger.warning("[local_yearbook] panel indicators unavailable: %s", e)
+        return []
+    indicators = catalog.get("panel_indicators")
+    if not isinstance(indicators, list):
+        return []
+    return [name for name in indicators if isinstance(name, str) and name]
+
+
+def latest_panel_year() -> Optional[int]:
+    """县域面板最新数据年（目录不可用返回 None，由调用方决定缺省）。"""
+    try:
+        years = yearbook_catalog().get("panel_years") or []
+    except Exception:  # noqa: BLE001 — 同 panel_indicators：披露式降级
+        return None
+    numeric = [int(y) for y in years if isinstance(y, (int, float)) and not isinstance(y, bool)]
+    return max(numeric) if numeric else None
+
+
+def indicator_supply_role(name: str) -> str:
+    """指标名 → "demand" / "supply" / ""（词汇表判定，未知不猜）。"""
+    lowered = (name or "").lower()
+    if any(marker in lowered for marker in _DEMAND_MARKERS):
+        return "demand"
+    if any(marker in lowered for marker in _SUPPLY_MARKERS):
+        return "supply"
+    return ""
+
+
+def order_supply_demand(names: Sequence[str]) -> List[str]:
+    """需求侧在前、供给侧次之，其余保持目录序（稳定排序）。
+
+    供给侧里计量单位为 ``(个)`` 的设施数优先于 ``(人)`` 的人员数——
+    「每所学校的在校生」比「每位教师的在校生」更接近供需缺口的口径。
+    """
+    def rank(name: str) -> int:
+        role = indicator_supply_role(name)
+        if role == "demand":
+            return 0
+        if role == "supply":
+            return 1 if "(个)" in name else 2
+        return 3
+
+    return sorted(names, key=rank)
+
+
+def _longest_common_run(a: str, b: str) -> int:
+    """两个指标名共享的最长连续词干长度（同族判定的证据）。"""
+    best = 0
+    for i in range(len(a)):
+        for j in range(len(b)):
+            run = 0
+            while i + run < len(a) and j + run < len(b) and a[i + run] == b[j + run]:
+                run += 1
+            best = max(best, run)
+    return best
+
+
+def demand_supply_pair(names: Sequence[str]) -> Tuple[str, str]:
+    """比率的（分子=需求，分母=供给），按角色识别，不依赖调用方的书写顺序。
+
+    分母优先取计量单位为 ``(个)`` 的设施数；分子在与分母同族（共享词干最长，
+    如「普通小学学校数」对「普通小学在校生数」）的需求指标里取——设施的
+    服务人口比总人口更贴合该设施的供需口径。角色不明时退回「首个 / 次个」。
+    """
+    roles = [indicator_supply_role(name) for name in names]
+    supply = next((n for n, r in zip(names, roles) if r == "supply" and "(个)" in n), "")
+    if not supply:
+        supply = next((n for n, r in zip(names, roles) if r == "supply"), "")
+    demands = [n for n, r in zip(names, roles) if r == "demand"]
+    if supply and demands:
+        # max 保持首个出现者胜出（并列时沿用调用方顺序）
+        demand = max(
+            range(len(demands)),
+            key=lambda i: (_longest_common_run(demands[i], supply), -i),
+        )
+        return demands[demand], supply
+    if len(names) >= 2:
+        return names[0], names[1]
+    return "", ""
+
+
+def match_panel_indicators(term: str, cap: int = 4) -> List[str]:
+    """名称覆盖该主体的面板指标；无命中返回空（= 年鉴不覆盖，调用方走原计划）。
+
+    整词子串命中优先；模型常把整句当主体传进来（"各区县小学资源供需"），
+    此时去掉填充词后按 CJK 二元组匹配，按命中二元组数降序、同分保持目录序。
+    """
+    needle = (term or "").strip().lower()
+    if not needle:
+        return []
+    indicators = panel_indicators()
+    matched = [name for name in indicators if needle in name.lower()]
+    if not matched:
+        folded = _SUBJECT_FILLERS.sub("", needle)
+        grams = sorted(set(_CJK.findall(folded)))
+        if grams:
+            scored = [
+                (sum(1 for g in grams if g in name.lower()), index, name)
+                for index, name in enumerate(indicators)
+            ]
+            matched = [name for score, _i, name in sorted(scored, key=lambda t: (-t[0], t[1]))
+                       if score]
+    return order_supply_demand(matched)[: max(0, int(cap))]
+
+
 def _append_adcode_clause(
     sql: str, args: List[Any], col: str, code_raw: str
 ) -> str:

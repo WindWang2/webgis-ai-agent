@@ -459,8 +459,11 @@ def register_local_stats_tools(registry: ToolRegistry):
                 "没有把年鉴指标接到行政区面上。检查 region/year/indicator 是否与县域面板一致。"
             )
         elif extra_indicators and result.get("result_ref"):
-            demand = main_indicator
-            supply = extra_indicators[0]
+            from app.services.local_yearbook import demand_supply_pair
+
+            # 分子/分母按指标的供需角色识别：调用方把供给写在前面也不会
+            # 把比率算反。
+            demand, supply = demand_supply_pair(wanted)
             result["next_action"] = {
                 "tool": "field_compute_preview",
                 "arguments": {
@@ -470,7 +473,12 @@ def register_local_stats_tools(registry: ToolRegistry):
                         "expression": f"{{{demand}}} / {{{supply}}}",
                     }],
                 },
-                "instruction": "preview 后 field_compute_apply；用 demand_per_supply 画 OrRd 压力面，同 ref polygons_to_points 后以供给字段 size_channel 画中心圆。不要重复查询年鉴。",
+                "instruction": (
+                    "preview 后 field_compute_apply；用 demand_per_supply 调 create_thematic_map"
+                    "（palette=YlOrRd，最高类即最缺供给的区县），再把 result_ref 经 "
+                    "polygons_to_points 后以供给侧指标作 size_channel 画中心圆；"
+                    "最后 webgis_map_product 组合图例。不要重复查询年鉴。"
+                ),
             }
         return result
 

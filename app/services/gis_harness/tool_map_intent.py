@@ -42,6 +42,55 @@ def _recommended_next_action(plan_payload: Dict[str, Any]) -> Optional[Dict[str,
     return None
 
 
+#: 按行政区汇总「某主体的量」的任务族——面板指标天然就是这个口径。
+_PANEL_ELIGIBLE_TASKS = ("administrative_statistic", "spatial_equity")
+#: 县域面板的下钻层级：市 → 区县，省 → 县；区级以下没有面板行。
+_PANEL_ELIGIBLE_LEVELS = ("city", "province")
+
+
+def _yearbook_panel_first_action(intent: Any) -> Optional[Dict[str, Any]]:
+    """行政区统计类任务且县域年鉴覆盖该主体 → 第一步直接给年鉴专题图工具。
+
+    POI → 聚合 → 手工连接的长路径要十几次调用；年鉴面板已按区县连好边界并
+    携带全部指标列。资格由数据决定（指标目录里确有该主体），不按主体点名；
+    年鉴未覆盖的主体沿用原计划。目录读取失败按未覆盖处理，绝不阻断意图解析。
+    """
+    from app.services.local_yearbook import latest_panel_year, match_panel_indicators
+
+    if (getattr(intent, "task", "") or "") not in _PANEL_ELIGIBLE_TASKS:
+        return None
+    scope = getattr(intent, "scope", None)
+    name = (getattr(scope, "name", "") or "").strip()
+    level = getattr(scope, "level", "") or ""
+    # 范围未解析时不替用户猜 region
+    if not name or level not in _PANEL_ELIGIBLE_LEVELS:
+        return None
+    category = (getattr(getattr(intent, "subject", None), "category", "") or "").strip()
+    if not category:
+        return None
+    try:
+        indicators = match_panel_indicators(category)
+    except Exception as exc:  # noqa: BLE001 — 年鉴路径是加法建议，失败即不插队
+        logger.warning("[map_intent] yearbook panel match skipped: %s", exc)
+        return None
+    if not indicators:
+        return None
+    arguments: Dict[str, Any] = {"region": name, "region_level": level, "indicator": indicators}
+    year = latest_panel_year()
+    if year:
+        arguments["year"] = year
+    return {
+        "tool": "map_local_yearbook_choropleth",
+        "arguments": arguments,
+        "instruction": (
+            "县域年鉴已覆盖该主体并自动连接区县边界：用本工具一次成图"
+            "（indicator 首个为需求侧、次个为供给侧），再对其 result_ref 调 "
+            "field_compute_preview → field_compute_apply 派生比率并 create_thematic_map；"
+            "不要 query_local_poi + spatial_aggregate 再手工连接。"
+        ),
+    }
+
+
 async def webgis_map_intent(
     registry: ToolRegistry,
     query: str,
@@ -417,7 +466,7 @@ async def webgis_map_intent(
     }
     if skill_guidance:
         out["skill_guidance"] = skill_guidance
-    next_action = _recommended_next_action(plan_payload)
+    next_action = _yearbook_panel_first_action(intent) or _recommended_next_action(plan_payload)
     if next_action:
         out["next_action"] = next_action
     if hotpath_pi:
