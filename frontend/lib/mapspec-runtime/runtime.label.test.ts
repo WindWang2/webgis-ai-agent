@@ -168,6 +168,15 @@ describe("MapSpecRuntime × label sublayers (ADR-0154)", () => {
     expect(def.layout["symbol-sort-key"]).toBeUndefined(); // 无优先级声明
   });
 
+  it("map_operation label_size writes layout.text-size and reaches the label sublayer", () => {
+    const rt = new MapSpecRuntime(map);
+    const spec = specWith({ field: "name" }, 12);
+    spec.layers[0].layout = { "text-size": 18 };
+    rt.reconcile(spec);
+    const def = map._calls.addLayer.find((c: any) => c.def.id === "pois-label")?.def;
+    expect(def.layout["text-size"]).toBe(18);
+  });
+
   it("degrade ladder: extreme ink disables the label layer entirely", () => {
     // 3200 × 8em+ CJK × 12px → ink > 1.5 → L4
     const rt = new MapSpecRuntime(map);

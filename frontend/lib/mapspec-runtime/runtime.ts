@@ -660,8 +660,14 @@ export class MapSpecRuntime {
     this.repClusterBySource.clear();
     if (!spec?.layers) return;
     const consumers = new Map<string, number>();
-    for (const l of spec.layers) consumers.set(l.source, (consumers.get(l.source) ?? 0) + 1);
     for (const l of spec.layers) {
+      // 仅标注覆盖层是几何层的投影，不是独立数据消费者；计入共享源会把
+      // ref 挂载层的 point_cluster 误判成 shared-source 而降级。
+      if (l.id.endsWith("__label_overlay")) continue;
+      consumers.set(l.source, (consumers.get(l.source) ?? 0) + 1);
+    }
+    for (const l of spec.layers) {
+      if (l.id.endsWith("__label_overlay")) continue;
       if (l.type !== "circle") continue;
       const src = spec.sources?.[l.source];
       if (src?.type !== "geojson") continue;
@@ -1682,7 +1688,8 @@ export class MapSpecRuntime {
     const visibilityNone = vis.visibility === "none";
     const featureCount = this.sourceFeatureCounts.get(layer.source);
     const clusterEligible =
-      plan.hasCluster && layer.type === "circle" && this.repClusterBySource.has(layer.source);
+      plan.hasCluster && layer.type === "circle" && this.repClusterBySource.has(layer.source)
+      && !layer.id.endsWith("__label_overlay");
     if (clusterEligible) {
       const win = plan.windows.find((w) => w.mode === "point_cluster")!;
       const cMin = Math.max(win.minZoom, vis.gate.minzoom ?? -Infinity);
@@ -1996,7 +2003,9 @@ export class MapSpecRuntime {
     const proj = projectAuthoring(authoringRaw?.overrides, features as never);
     // 字号绝对基准（06 线符号律落地后由其给出；本线只乘比例系数）。
     const baseSize = Number(
-      typeof labelSpec.size === "number" ? labelSpec.size : (layout.labelSize as number) ?? 12,
+      typeof labelSpec.size === "number"
+        ? labelSpec.size
+        : (layout.labelSize as number) ?? (layout["text-size"] as number) ?? 12,
     );
     const effFeatures: Array<{ properties: Record<string, unknown> | null }> = (features ?? []).map((f) => ({
       properties: (f.properties ?? null) as Record<string, unknown> | null,

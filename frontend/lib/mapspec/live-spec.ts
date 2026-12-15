@@ -215,6 +215,37 @@ export function composeLiveMapSpec(
       pending,
     ));
 
+  // Agent 挂载路径下 spec 镜像层会被 pending 停靠，实际数据由绑定的 ref
+  // 行承载。此前只保留镜像层（含全部样式/多尺度窗口）并额外追加 HUD 默认
+  // 点层：可见的是默认原始点，point_cluster 簇层却随镜像一起隐藏。
+  // 将镜像层的权威表达投影到可见挂载行，且不再追加其默认 HUD 克隆。
+  const mountRowBySpecId = new Map<string, string>();
+  for (const row of hud.layers || []) {
+    if (row.visible === false) continue;
+    if (typeof row._mapspecLayerId === 'string' && row._mapspecLayerId) {
+      mountRowBySpecId.set(row._mapspecLayerId, String(row.id));
+    }
+  }
+  const mountedGeometryLayers: MapSpecLayer[] = [];
+  const mountedGeometryRowIds = new Set<string>();
+  for (const layer of committedLayers) {
+    const specId = String(layer.id || '');
+    const mountId = mountRowBySpecId.get(specId);
+    if (!mountId) continue;
+    if ((layer.layout as { visibility?: string } | undefined)?.visibility !== 'none') continue;
+    // 数据尚未由 ref resolver 拉回时不提前挂空层；下一次 compose 会补上。
+    const mountSource = hudSpec.sources?.[mountId];
+    if (!mountSource) continue;
+    const { label: _label, ...geometryLayer } = layer as MapSpecLayer & { label?: unknown };
+    mountedGeometryLayers.push({
+      ...geometryLayer,
+      id: mountId,
+      source: mountId,
+      layout: { ...(layer.layout || {}), visibility: 'visible' },
+    });
+    mountedGeometryRowIds.add(mountId);
+  }
+
   // Build a set of layer IDs already covered in committed
   const committedIdSet = new Set<string>();
   for (const l of committedLayers) {
@@ -231,6 +262,7 @@ export function composeLiveMapSpec(
   const hudOnlyLayers: MapSpecLayer[] = [];
   for (const hl of hudSpec.layers || []) {
     if (!hl.id || isPendingRemoved(hl, removed)) continue;
+    if ([...mountedGeometryRowIds].some((id) => hl.id === id || String(hl.id).startsWith(`${id}__`))) continue;
     if (!layerAliases(hl.id).some((alias) => committedIdSet.has(alias))) {
       hudOnlyLayers.push(applyPending(hl, pending));
     }
@@ -244,6 +276,7 @@ export function composeLiveMapSpec(
     // 挂载行替它渲染时，其 label 不再随镜像隐藏而消失（QA Case 2 缺口 G）。
     layers: [
       ...committedLayers,
+      ...mountedGeometryLayers,
       ...hudOnlyLayers,
       ...labelOverlayLayers(committedLayers, hud.layers, mergedSources),
     ],

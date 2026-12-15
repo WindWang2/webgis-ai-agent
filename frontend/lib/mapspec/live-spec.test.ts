@@ -131,3 +131,44 @@ describe('hasUsableHudRefPayload', () => {
     expect(hasUsableHudRefPayload(hudLayer({ type: 'tile', source: { tiles: ['https://tiles.invalid/{z}/{x}/{y}.mvt'] } as unknown as Layer['source'] }))).toBe(true);
   });
 });
+
+describe('docked spec layer projection onto its ref mount', () => {
+  it('keeps authoritative paint and representation on the visible mount, without a raw HUD duplicate', () => {
+    const committed = committedSpec();
+    committed.layers[0].layout = { visibility: 'none' };
+    Object.assign(committed.layers[0], {
+      representation: {
+        windows: [
+          { min_zoom: 0, max_zoom: 14, mode: 'point_cluster' },
+          { min_zoom: 14, max_zoom: 24, mode: 'raw' },
+        ],
+      },
+      label: { field: 'label_text', size: 18 },
+    });
+    committed.layers[0].paint = {
+      color: '#440154',
+      radius: { method: 'interpolate', field: 'nearby_count', stops: [[1, 16], [12, 576]] },
+    } as any;
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'ref:geojson-abc', _mapspecLayerId: 'L1' })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      { L1: { visible: false } },
+    );
+
+    const mount = spec.layers.find((layer) => layer.id === 'ref:geojson-abc');
+    expect(mount).toBeDefined();
+    expect(mount?.source).toBe('ref:geojson-abc');
+    expect(mount?.layout?.visibility).toBe('visible');
+    expect(mount?.paint?.radius).toEqual(committed.layers[0].paint?.radius);
+    expect((mount as any)?.representation?.windows?.[0]?.mode).toBe('point_cluster');
+    expect((mount as any)?.label).toBeUndefined();
+    // 原始 HUD 点层不再复制；标注仍由既有覆盖层单独承载。
+    expect(spec.layers.some((layer) => layer.id === 'ref:geojson-abc__point')).toBe(false);
+    const overlay = spec.layers.find((layer) => layer.id === 'L1__label_overlay');
+    expect(overlay).toBeDefined();
+    expect((overlay as any)?.label?.size).toBe(18);
+  });
+});
