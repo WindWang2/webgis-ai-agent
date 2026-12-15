@@ -107,6 +107,9 @@
     ],
     "zcode/p3-yearbook-local-cartography": [
       "0120"
+    ],
+    "zcode/p3-python-execution-workbench-20261215-314a441f": [
+      "0121"
     ]
   },
   "legacy_merged": {
@@ -226,6 +229,11 @@
       "revision": "0120_yearbook_local_cartography",
       "down_revision": "0119_workflow_v6_governance",
       "file": "0120_yearbook_local_cartography.py"
+    },
+    "0121": {
+      "branch": "zcode/p3-python-execution-workbench-20261215-314a441f",
+      "revision": "0121_python_exec_runs",
+      "down_revision": "0120_yearbook_local_cartography"
     }
   }
 }

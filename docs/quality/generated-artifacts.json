@@ -12,7 +12,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.json": {
-   "content_fingerprint": "9b52fa14710aaf0a616348ec6e565c0c30844791cba3664ddbcf17b0fbc718f7",
+   "content_fingerprint": "729d7fc1d3fad7b7c41270998617913443320c2a80a14319bdfedec1a4f63e87",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -22,7 +22,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.md": {
-   "content_fingerprint": "c7648afeed26f543c1719a23593713ec1b1d74107b937b434f2d41810e4ff06d",
+   "content_fingerprint": "a9b61926757f0139d310bfa1419dec87d965b0c543531cb6f76552913b0c6bf8",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -32,7 +32,7 @@
    "scope": "global"
   },
   "docs/integration/frontend-behavior.json": {
-   "content_fingerprint": "e98b39f593f4d4f09eeebc9f59a5b98f75bf931007828598bc894592727c0de1",
+   "content_fingerprint": "9e4f2384027f788120ca89c6c2aec21c12681bf2d6d4cda81b105be6f9dba33e",
    "generator": "scripts/gen_frontend_behavior.py",
    "generator_version": 1,
    "input_fingerprint": "94ad23f1ff7baf9fad8ce25fcb358b1551a7e724c13213bd90228bc9bd7b29db",
@@ -45,7 +45,7 @@
    "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "76a18ae72299f6bff78d81fa43b5fd16bb7ea3bf8b964bf8988f1b3c584e358b",
+   "input_fingerprint": "bb3c724709e380cf08380e42765a1b1dd559d8f765ae36b673884e918869c948",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -53,7 +53,7 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_MANIFEST.md": {
-   "content_fingerprint": "c5d55f1c3f4a83be9a4b756bf1fe4ba8e6b6a5cd34c1fc42267ed3b099e74625",
+   "content_fingerprint": "05b28af229bec41109749e4891d8d6fcf12056260921ca0a2fcb3ee1e12075d2",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
    "input_fingerprint": "f4b8074dd11d674b71ba03e2b8615aa9f8c48918e9f0c4f6cb419e41e21076b7",
@@ -71,7 +71,7 @@
    "content_fingerprint": "821b6d56e8f2bc7b558882373040aafb546f43c1f6c20290c3e6a5dca93ef1c6",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "a14365d89d46cc2c248de8f540b965fd77a34918965d750f37ec3a3838c4b497",
+   "input_fingerprint": "ad97239ec4ee917f41419bdfe31ace6c777fe955eb3f8aa1d796823abfe3ca05",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -153,7 +153,7 @@
    "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "76a18ae72299f6bff78d81fa43b5fd16bb7ea3bf8b964bf8988f1b3c584e358b",
+   "input_fingerprint": "bb3c724709e380cf08380e42765a1b1dd559d8f765ae36b673884e918869c948",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -161,7 +161,7 @@
    "scope": "global"
   },
   "docs/quality/quality-manifest.json": {
-   "content_fingerprint": "00791a4d74ee80954d079c7f579b30ddeb423c5778cbbc44e572934ae333a696",
+   "content_fingerprint": "9ee815ddd49f7196c6513016d660d8b1d65dee03cf8f05ba8e481eb93c4fc8da",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
    "input_fingerprint": "f4b8074dd11d674b71ba03e2b8615aa9f8c48918e9f0c4f6cb419e41e21076b7",
@@ -179,7 +179,7 @@
    "content_fingerprint": "4a14b67ef28e3606cccdda5ebbc2442f81842d13e800356cc81ebc23e43dbb83",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "a14365d89d46cc2c248de8f540b965fd77a34918965d750f37ec3a3838c4b497",
+   "input_fingerprint": "ad97239ec4ee917f41419bdfe31ace6c777fe955eb3f8aa1d796823abfe3ca05",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",

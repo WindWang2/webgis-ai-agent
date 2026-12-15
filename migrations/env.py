@@ -91,6 +91,7 @@ import app.models.workflow_budget  # noqa: F401, E402  (ADR-0338 WP2/0341: workf
 import app.models.workflow_governance  # noqa: F401, E402  (ADR-0338: workflow SLA/包治理)
 import app.models.workflow_notifications  # noqa: F401, E402  (ADR-0341 WP5: workflow_notifications/template_subscriptions)
 import app.models.yearbook_publication  # noqa: F401, E402  (ADR-0340: yearbook_publications/events)
+import app.models.python_exec_run  # noqa: F401, E402  (ADR-0345: python_exec_runs)
 # 注意：漏 import 任何一个 model 模块，autogenerate 都会把该模块的表当作
 # 「metadata 里不存在」→ 对已迁移库生成 drop_table（数据丢失风险）。
 # security F-09：手工清单已漏掉 ads_fabric / gis_context / harness_journal
