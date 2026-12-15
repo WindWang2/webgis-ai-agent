@@ -2,13 +2,13 @@
 
 > 由 registry 生成；真值：`component_registry.py` + `component_templates.py`。
 
-共 24 个组件类型 / 113 个变体模板。
+共 24 个组件类型 / 115 个变体模板。
 
 | type | 类目 | variants | 默认 | 卡数 | 位置 | 绑定 | 状态 |
 |---|---|---|---|---|---|---|---|
 | annotation | annotation.text | text, callout, group, footer, timestamp, projection_note, data_source, highlight | text | multiple | top-left | — | native |
 | attribution | annotation.attribution | default, compact | default | single | bottom-left | — | native |
-| categorical_legend | legend.categorical | academic, compact, report, horizontal, nested | academic | multiple | bottom-left | layerId | native |
+| categorical_legend | legend.categorical | academic, compact, report, horizontal, nested, presentation | academic | multiple | bottom-left | layerId | native |
 | chart_panel | analysis.chart_panel | default, compact, transparent, report, bar, horizontal_bar, grouped_bar, stacked_bar, line, area, scatter, histogram, box_plot, pie, donut, radar, rose, timeseries, cumulative, heat_matrix, kpi_card, ranking_list | default | multiple | top-left | — | native |
 | continuous_colorbar | legend.continuous_colorbar | horizontal, vertical, slim, scientific, stepped | horizontal | multiple | bottom-right | layerId | native |
 | decision_panel | disclosure.decision_panel | default, compact | default | zero_or_one | top-left | — | native |
@@ -19,7 +19,7 @@
 | graticule | navigation.graticule | light, geographic, projected | light | single | none | — | native |
 | inset_map | inset.map | overview, location, hierarchy | overview | zero_or_one | top-right | — | native |
 | label_layer | content.label_layer | auto_field, explicit_field, top_n, hover_only | auto_field | multiple | none | layerId | native |
-| legend | legend.graduated | academic, compact, report, horizontal, bivariate, uncertainty, size, line, composite | academic | multiple | bottom-left | layerId | native |
+| legend | legend.graduated | academic, compact, report, horizontal, bivariate, uncertainty, size, line, composite, presentation | academic | multiple | bottom-left | layerId | native |
 | map_border | frame.map_border | minimal, academic, report, neatline | minimal | single | none | — | native |
 | methodology_note | disclosure.methodology_note | default, compact, data_quality | default | zero_or_one | bottom-left | — | native |
 | north_arrow | navigation.north_arrow | compass_minimal_black, compass_needle, compass_rose, arrow_simple, monochrome, dual_convention | compass_minimal_black | single | top-right | — | native |
@@ -53,6 +53,7 @@
 - `categorical-legend/horizontal`（variant=horizontal）
 - `categorical-legend/nested`（variant=nested）
 - `categorical-legend/report`（variant=report）
+- `categorical-legend/presentation`（variant=presentation）
 
 ### chart_panel
 - `chart-panel/default`（variant=default）
@@ -134,6 +135,7 @@
 - `legend/size`（variant=size）
 - `legend/line`（variant=line）
 - `legend/composite`（variant=composite）
+- `legend/presentation`（variant=presentation）
 
 ### map_border
 - `frame/minimal`（variant=minimal）
