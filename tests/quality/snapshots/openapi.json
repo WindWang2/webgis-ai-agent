@@ -48878,6 +48878,68 @@
     "title": "WorkspaceSnapshotSummary",
     "type": "object"
    },
+   "YearbookApprovalView": {
+    "description": "审批态投影（events 与发布事件同形）。",
+    "properties": {
+     "approval_status": {
+      "default": "",
+      "title": "Approval Status",
+      "type": "string"
+     },
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/YearbookEventView"
+      },
+      "title": "Events",
+      "type": "array"
+     }
+    },
+    "title": "YearbookApprovalView",
+    "type": "object"
+   },
+   "YearbookBatchPlanView": {
+    "description": "批量出图提交回执的 plan 摘要。",
+    "properties": {
+     "indicators": {
+      "default": 0,
+      "title": "Indicators",
+      "type": "integer"
+     },
+     "map_count": {
+      "default": 0,
+      "title": "Map Count",
+      "type": "integer"
+     },
+     "region_level": {
+      "default": "",
+      "title": "Region Level",
+      "type": "string"
+     },
+     "regions": {
+      "default": 0,
+      "title": "Regions",
+      "type": "integer"
+     },
+     "template": {
+      "default": "",
+      "title": "Template",
+      "type": "string"
+     },
+     "year": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Year"
+     }
+    },
+    "title": "YearbookBatchPlanView",
+    "type": "object"
+   },
    "YearbookBatchRequest": {
     "description": "批量出图提交（regions × indicators × 模板；有界帽在服务层）。",
     "properties": {
@@ -48939,9 +49001,7 @@
    "YearbookBatchStatusResponse": {
     "properties": {
      "approval": {
-      "additionalProperties": true,
-      "title": "Approval",
-      "type": "object"
+      "$ref": "#/components/schemas/YearbookApprovalView"
      },
      "cancel_url": {
       "default": "",
@@ -48949,9 +49009,7 @@
       "type": "string"
      },
      "job": {
-      "additionalProperties": true,
-      "title": "Job",
-      "type": "object"
+      "$ref": "#/components/schemas/YearbookJobView"
      },
      "poll_url": {
       "default": "",
@@ -48960,8 +49018,7 @@
      },
      "publications": {
       "items": {
-       "additionalProperties": true,
-       "type": "object"
+       "$ref": "#/components/schemas/YearbookPublicationSummary"
       },
       "title": "Publications",
       "type": "array"
@@ -49002,9 +49059,7 @@
       "type": "string"
      },
      "plan": {
-      "additionalProperties": true,
-      "title": "Plan",
-      "type": "object"
+      "$ref": "#/components/schemas/YearbookBatchPlanView"
      },
      "poll_url": {
       "default": "",
@@ -49028,6 +49083,120 @@
     "title": "YearbookBatchSubmitResponse",
     "type": "object"
    },
+   "YearbookDatasetCatalog": {
+    "description": "指标目录单数据集（动态词表来自 yearbook_catalog）。",
+    "properties": {
+     "dataset": {
+      "title": "Dataset",
+      "type": "string"
+     },
+     "indicators": {
+      "items": {
+       "$ref": "#/components/schemas/YearbookIndicator"
+      },
+      "title": "Indicators",
+      "type": "array"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "rows": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rows"
+     },
+     "years": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Years",
+      "type": "array"
+     }
+    },
+    "required": [
+     "dataset",
+     "label"
+    ],
+    "title": "YearbookDatasetCatalog",
+    "type": "object"
+   },
+   "YearbookEventView": {
+    "description": "发布审计事件投影（approval 事件与发布事件同形字段）。",
+    "properties": {
+     "action": {
+      "title": "Action",
+      "type": "string"
+     },
+     "actor": {
+      "default": "",
+      "title": "Actor",
+      "type": "string"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "detail": {
+      "title": "Detail"
+     },
+     "from_version": {
+      "title": "From Version"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "product_id": {
+      "title": "Product Id",
+      "type": "string"
+     },
+     "publication_id": {
+      "title": "Publication Id"
+     },
+     "to_version": {
+      "title": "To Version"
+     }
+    },
+    "required": [
+     "id",
+     "product_id",
+     "action"
+    ],
+    "title": "YearbookEventView",
+    "type": "object"
+   },
+   "YearbookIndicator": {
+    "description": "指标目录条目（名称即查询 key；unit 仅乡镇卷声明）。",
+    "properties": {
+     "dataset": {
+      "title": "Dataset",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "unit": {
+      "default": "",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "dataset"
+    ],
+    "title": "YearbookIndicator",
+    "type": "object"
+   },
    "YearbookIndicatorsResponse": {
     "properties": {
      "available": {
@@ -49041,8 +49210,7 @@
      },
      "datasets": {
       "items": {
-       "additionalProperties": true,
-       "type": "object"
+       "$ref": "#/components/schemas/YearbookDatasetCatalog"
       },
       "title": "Datasets",
       "type": "array"
@@ -49074,20 +49242,175 @@
     "title": "YearbookIndicatorsResponse",
     "type": "object"
    },
+   "YearbookJobView": {
+    "description": "durable job 状态投影（progress 由任务体上报，int/float/None）。",
+    "properties": {
+     "completed_at": {
+      "default": "",
+      "title": "Completed At",
+      "type": "string"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "display_name": {
+      "title": "Display Name"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "string"
+     },
+     "progress": {
+      "title": "Progress"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "task_type": {
+      "title": "Task Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "job_id",
+     "status",
+     "task_type"
+    ],
+    "title": "YearbookJobView",
+    "type": "object"
+   },
+   "YearbookPublicationDetailView": {
+    "description": "发布版本详情（冻结快照 + 审计事件时间线；领域表 String(36) PK）。",
+    "properties": {
+     "batch_job_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Batch Job Id"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/YearbookEventView"
+      },
+      "title": "Events",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "is_current": {
+      "title": "Is Current",
+      "type": "boolean"
+     },
+     "product_id": {
+      "title": "Product Id",
+      "type": "string"
+     },
+     "published_at": {
+      "default": "",
+      "title": "Published At",
+      "type": "string"
+     },
+     "published_by": {
+      "title": "Published By"
+     },
+     "rollback_of": {
+      "title": "Rollback Of"
+     },
+     "snapshot": {
+      "title": "Snapshot"
+     },
+     "status": {
+      "default": "",
+      "title": "Status",
+      "type": "string"
+     },
+     "title": {
+      "default": "",
+      "title": "Title",
+      "type": "string"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "product_id",
+     "version",
+     "is_current"
+    ],
+    "title": "YearbookPublicationDetailView",
+    "type": "object"
+   },
+   "YearbookPublicationSummary": {
+    "description": "版本族单行摘要（状态列表用）。",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "is_current": {
+      "title": "Is Current",
+      "type": "boolean"
+     },
+     "published_at": {
+      "default": "",
+      "title": "Published At",
+      "type": "string"
+     },
+     "rollback_of": {
+      "title": "Rollback Of"
+     },
+     "status": {
+      "default": "",
+      "title": "Status",
+      "type": "string"
+     },
+     "title": {
+      "default": "",
+      "title": "Title",
+      "type": "string"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "version",
+     "is_current"
+    ],
+    "title": "YearbookPublicationSummary",
+    "type": "object"
+   },
    "YearbookPublicationView": {
     "properties": {
      "events": {
       "items": {
-       "additionalProperties": true,
-       "type": "object"
+       "$ref": "#/components/schemas/YearbookEventView"
       },
       "title": "Events",
       "type": "array"
      },
      "publication": {
-      "additionalProperties": true,
-      "title": "Publication",
-      "type": "object"
+      "$ref": "#/components/schemas/YearbookPublicationDetailView"
      }
     },
     "required": [

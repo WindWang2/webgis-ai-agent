@@ -39,7 +39,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Mapping, Optional, TypedDict, Union
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,96 @@ _INTRANET_RE = re.compile(
 
 _REDACTED = "[REDACTED]"
 _INTRANET_MARK = "<intranet>"
+
+
+# ── bundle 形状（TypedDict：仅静态类型面，运行时 JSON 形状逐字节不变） ──────
+
+
+class UsageSummaryAvailable(TypedDict):
+    """usage_summary 白名单投影（available=true；usage_ledger 聚合子集，
+    无 recent_turns——运营诊断不出包）。嵌套聚合保持不透明 object 形。"""
+
+    available: Literal[True]
+    totals: Dict[str, object]
+    turns_recorded: Optional[int]
+    turns_incomplete: Optional[int]
+    cost_total_micro_usd: Optional[int]
+    cost_source: Optional[str]
+    budget: Dict[str, object]
+    coverage: Dict[str, object]
+    pi_side: Dict[str, object]
+    out_of_band: Dict[str, object]
+
+
+class UsageSummaryUnavailable(TypedDict):
+    """usage_summary 缺席降级形状（如实 unavailable，不产假零值）。"""
+
+    available: Literal[False]
+    reason: str
+
+
+UsageSummary = Union[UsageSummaryAvailable, UsageSummaryUnavailable]
+
+
+class DecisionSummaryEntry(TypedDict):
+    """决策日志引用条目（自由文本零携带的白名单投影；防御性读取 →
+    数值字段可能缺席为 None，与 JSONL 行的写入面 ToolDecisionRecord 对齐）。"""
+
+    ts: str
+    round: Optional[int]
+    tool_chosen: str
+    result_quality: str
+    failure_class: Optional[str]
+    subset_size: Optional[int]
+    total_tools: Optional[int]
+
+
+class DecisionSummaryPage(TypedDict):
+    """分页游标链页（ADR-0342 WP2：页大小固定，尾页 next_cursor=null 收口）。"""
+
+    cursor: str
+    offset: int
+    count: int
+    next_cursor: Optional[str]
+
+
+class _DecisionLogSummaryBase(TypedDict):
+    """decision_log_summary 必备键（分页全量语义）。"""
+
+    available: bool
+    total_decisions: int
+    page_size: int
+    page_count: int
+    pages: list[DecisionSummaryPage]
+    decisions: list[DecisionSummaryEntry]
+
+
+class DecisionLogSummary(_DecisionLogSummaryBase, total=False):
+    """decision_log_summary 顶层形状。
+
+    - ``recent``：bundle v1 兼容面，导出恒在（最后 ≤16 条），仅构造时序上
+      晚于必备键，故列可选；
+    - ``truncated`` / ``truncation_reason``：仅在显式 ``max_entries`` 限制
+      时出现（零截断语义下键缺席）。
+    """
+
+    recent: list[DecisionSummaryEntry]
+    truncated: bool
+    truncation_reason: Optional[str]
+
+
+class PortableSessionBundle(TypedDict):
+    """export_session 产出的 bundle 顶层形状（format/version 校验闸 + 三
+    投影 + 往返指纹）。导入侧 ``validate_bundle`` 的成功返回类型。"""
+
+    format: str
+    version: int
+    exported_at: str
+    source_session_id: str
+    continuation_checkpoint: Optional[Dict[str, object]]
+    usage_summary: UsageSummary
+    decision_log_summary: DecisionLogSummary
+    bundle_fingerprint: str
 
 
 # ── 净化（确定性、幂等——往返指纹的稳定性前提） ────────────────────────────
@@ -125,7 +215,7 @@ def sanitize_bundle_node(value: Any) -> Any:
 # ── 指纹（往返一致性的唯一度量；content_fingerprint 单一来源） ───────────────
 
 
-def bundle_fingerprint(bundle: Dict[str, object]) -> str:
+def bundle_fingerprint(bundle: Mapping[str, object]) -> str:
     """包指纹 = checkpoint payload（去挥发键）内容指纹；缺席 → 空串。"""
     from app.services.chat.continuation_checkpoint import (
         _VOLATILE_KEYS,
@@ -142,14 +232,14 @@ def bundle_fingerprint(bundle: Dict[str, object]) -> str:
 # ── 导出 ────────────────────────────────────────────────────────────────────
 
 
-async def export_session(session_id: str, *, db: Any = None) -> Dict[str, Any]:
+async def export_session(session_id: str, *, db: Any = None) -> PortableSessionBundle:
     """会话 → portable bundle（脱敏 + 有界；只读——零写入）。"""
     from app.services.chat.continuation_checkpoint import (
         load_continuation_checkpoint,
     )
 
     checkpoint = await load_continuation_checkpoint(session_id)
-    checkpoint_clean: Optional[Dict[str, Any]] = None
+    checkpoint_clean: Optional[Dict[str, object]] = None
     if isinstance(checkpoint, dict) and not checkpoint.get("_unavailable") \
             and not checkpoint.get("_unknown_version"):
         checkpoint_clean = sanitize_bundle_node(checkpoint)
@@ -157,7 +247,7 @@ async def export_session(session_id: str, *, db: Any = None) -> Dict[str, Any]:
     usage = await _usage_summary_projection(session_id, db=db)
     decisions = _decision_summary_projection(session_id)
 
-    bundle: Dict[str, Any] = {
+    bundle: PortableSessionBundle = {
         "format": BUNDLE_FORMAT,
         "version": BUNDLE_VERSION,
         "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -165,12 +255,16 @@ async def export_session(session_id: str, *, db: Any = None) -> Dict[str, Any]:
         "continuation_checkpoint": checkpoint_clean,
         "usage_summary": usage,
         "decision_log_summary": decisions,
+        # 指纹按全 bundle 内容计算，先占位再覆写（对外形状不变）。
+        "bundle_fingerprint": "",
     }
     bundle["bundle_fingerprint"] = bundle_fingerprint(bundle)
     return bundle
 
 
-async def _usage_summary_projection(session_id: str, *, db: Any = None) -> Dict[str, Any]:
+async def _usage_summary_projection(
+    session_id: str, *, db: Any = None,
+) -> UsageSummary:
     """用量聚合的有界白名单投影（无 recent_turns——运营诊断不出包）。"""
     gen = None
     try:
@@ -186,7 +280,10 @@ async def _usage_summary_projection(session_id: str, *, db: Any = None) -> Dict[
         summary = await session_usage_summary(db, session_id)
     except Exception as exc:  # noqa: BLE001 — 用量缺席如实 unavailable
         logger.debug("[portable] usage summary unavailable", exc_info=True)
-        return {"available": False, "reason": type(exc).__name__[:40]}
+        unavailable: UsageSummaryUnavailable = {
+            "available": False, "reason": type(exc).__name__[:40],
+        }
+        return unavailable
     finally:
         if gen is not None:
             # brief_tools 同款：驱动 get_async_db 生成器走清理分支（归还
@@ -197,7 +294,7 @@ async def _usage_summary_projection(session_id: str, *, db: Any = None) -> Dict[
                     await gen.__anext__()
             except Exception:  # noqa: BLE001 — 归还失败不掩盖主流程
                 logger.debug("[portable] db release failed", exc_info=True)
-    return sanitize_bundle_node({
+    projected: UsageSummaryAvailable = {
         "available": True,
         "totals": summary.get("totals", {}),
         "turns_recorded": summary.get("turns_recorded"),
@@ -208,12 +305,13 @@ async def _usage_summary_projection(session_id: str, *, db: Any = None) -> Dict[
         "coverage": summary.get("coverage", {}),
         "pi_side": summary.get("pi_side", {}),
         "out_of_band": summary.get("out_of_band", {}),
-    })
+    }
+    return sanitize_bundle_node(projected)
 
 
 def _decision_summary_projection(
     session_id: str, *, max_entries: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> DecisionLogSummary:
     """决策日志摘要（ADR-0339 WP5 → ADR-0342 WP2 去截断）：JSONL 按
     session 过滤的**分页全量**扫描（自由文本零携带）。
 
@@ -233,7 +331,7 @@ def _decision_summary_projection(
     """
     from app.services.chat.decision_log import _LOG_PATH
 
-    matched: list[Dict[str, Any]] = []
+    matched: list[DecisionSummaryEntry] = []
     try:
         if _LOG_PATH.exists():
             with _LOG_PATH.open("r", encoding="utf-8", errors="replace") as fh:
@@ -274,7 +372,7 @@ def _decision_summary_projection(
         truncated = False
         truncation_reason = None
     page_count = (len(carried) + page_size - 1) // page_size
-    pages: list[Dict[str, Any]] = []
+    pages: list[DecisionSummaryPage] = []
     for idx in range(page_count):
         offset = idx * page_size
         count = min(page_size, len(carried) - offset)
@@ -284,7 +382,7 @@ def _decision_summary_projection(
             "count": count,
             "next_cursor": None if idx == page_count - 1 else f"p{idx + 1}",
         })
-    summary: Dict[str, Any] = {
+    summary: DecisionLogSummary = {
         "available": True,
         "total_decisions": total,
         "page_size": page_size,
@@ -304,7 +402,7 @@ def _decision_summary_projection(
 # ── 导入 ────────────────────────────────────────────────────────────────────
 
 
-async def validate_bundle(bundle: Any) -> Dict[str, Any]:
+async def validate_bundle(bundle: Any) -> PortableSessionBundle:
     """导入校验：format/version/schema 三闸；返回（可能为空的）规范化视图。
 
     校验失败 raise ``ValueError``（端点层转 typed 422）——不产假值、不
@@ -385,13 +483,13 @@ def _validate_decision_summary_cursors(summary: Any) -> None:
 
 
 async def import_session(
-    bundle: Dict[str, Any],
+    bundle: PortableSessionBundle,
     *,
     conflict_policy: str = "rename",
     user_id: Optional[str] = None,
     owner_token: Optional[str] = None,
     db: Any = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """bundle → 会话（冲突策略 skip/rename/overwrite；ADR-0337 WP4）。
 
     - 校验（:func:`validate_bundle`）→ ``ValueError``；

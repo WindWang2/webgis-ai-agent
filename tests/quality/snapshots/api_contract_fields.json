@@ -2458,18 +2458,18 @@
  },
  "GET /api/v1/yearbook/batch/{job_id}": {
   "__model__": "YearbookBatchStatusResponse",
-  "approval": "object",
+  "approval": "YearbookApprovalView",
   "cancel_url": "string",
-  "job": "object",
+  "job": "YearbookJobView",
   "poll_url": "string",
-  "publications": "array<object>",
+  "publications": "array<YearbookPublicationSummary>",
   "result": "null|object"
  },
  "GET /api/v1/yearbook/indicators": {
   "__model__": "YearbookIndicatorsResponse",
   "available": "boolean",
   "correction_hint": "string",
-  "datasets": "array<object>",
+  "datasets": "array<YearbookDatasetCatalog>",
   "error": "string",
   "note": "string",
   "q": "string",
@@ -2477,8 +2477,8 @@
  },
  "GET /api/v1/yearbook/publications/{publication_id}": {
   "__model__": "YearbookPublicationView",
-  "events": "array<object>",
-  "publication": "object"
+  "events": "array<YearbookEventView>",
+  "publication": "YearbookPublicationDetailView"
  },
  "GET /api/v1/yearbook/query": {
   "__model__": "YearbookQueryResponse",
@@ -5345,20 +5345,20 @@
   "idempotent_reuse": "boolean",
   "job_id": "string",
   "message": "string",
-  "plan": "object",
+  "plan": "YearbookBatchPlanView",
   "poll_url": "string",
   "status": "string",
   "success": "boolean"
  },
  "POST /api/v1/yearbook/batch/{job_id}/publish [201]": {
   "__model__": "YearbookPublicationView",
-  "events": "array<object>",
-  "publication": "object"
+  "events": "array<YearbookEventView>",
+  "publication": "YearbookPublicationDetailView"
  },
  "POST /api/v1/yearbook/publications/{publication_id}/rollback [201]": {
   "__model__": "YearbookPublicationView",
-  "events": "array<object>",
-  "publication": "object"
+  "events": "array<YearbookEventView>",
+  "publication": "YearbookPublicationDetailView"
  },
  "POST /api/v2/geocompute/cluster/ledger/limits": {
   "__model__": "LedgerLimitsResponse"

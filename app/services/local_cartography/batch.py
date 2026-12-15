@@ -23,7 +23,7 @@ import json
 import logging
 import os
 import tempfile
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TypedDict
 
 from app.services.jobs.lifecycle import JobKind
 from app.services.local_cartography.qa import MapQaResult, qa_batch, qa_map
@@ -39,6 +39,83 @@ from app.services.local_yearbook import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class YearbookBatchItem(TypedDict):
+    """单图作业项（regions × indicators 笛卡尔积的一格）。"""
+
+    region: str
+    indicator: str
+
+
+class YearbookBatchSpec(TypedDict):
+    """``normalize_batch_request`` 的规范化 spec（幂等键载体）。"""
+
+    spec_version: str
+    regions: List[str]
+    indicators: List[str]
+    template: str
+    year: Optional[int]
+    region_level: str
+    title: str
+    items: List[YearbookBatchItem]
+
+
+class YearbookMapRecord(TypedDict, total=False):
+    """逐图结果记录（失败图只有 error_code/error_detail，无 artifact/qa）。"""
+
+    map_id: str
+    region: str
+    indicator: str
+    template: str
+    status: str
+    artifact: Optional[str]
+    qa: Optional[Dict[str, object]]
+    shared_breaks: bool
+    download_url: str
+    error_code: str
+    error_detail: str
+
+
+class YearbookIndexEntry(TypedDict):
+    """批次索引清单单条。"""
+
+    map_id: str
+    region: str
+    indicator: str
+    template: str
+    artifact: str
+    passed: bool
+    disclosure_codes: List[str]
+
+
+class YearbookGateVerdict(TypedDict):
+    """8 门年鉴语义判定（字段 = approval.QA_GATE_FIELDS 权威词表）。"""
+
+    ordering_ok: bool
+    classification_consistent: bool
+    comparability_disclosed: bool
+    index_page_present: bool
+    sheet_grid_complete: bool
+    label_overrides_consistent: bool
+    preflight_passed: bool
+    page_count_match: bool
+    page_count_expected: int
+    page_count_rendered: int
+    passed: bool
+
+
+class YearbookJobResult(TypedDict):
+    """``execute_yearbook_job`` 返回（与任务体 finish_job(result=…) 同形状）。"""
+
+    status: str
+    template: str
+    maps: List[YearbookMapRecord]
+    qa: YearbookGateVerdict
+    yearbook_qa: Dict[str, object]
+    index: Dict[str, object]
+    artifacts: Dict[str, object]
+    download_urls: List[str]
 
 YEARBOOK_TASK_TYPE = "yearbook_batch"
 YEARBOOK_DISPLAY_NAME = "年鉴批量出图"
@@ -65,7 +142,7 @@ class YearbookBatchError(Exception):
         self.detail = detail
 
 
-def normalize_batch_request(payload: Dict[str, Any]) -> Dict[str, Any]:
+def normalize_batch_request(payload: Any) -> YearbookBatchSpec:
     """提交 payload → 规范化 spec（词表/帽校验；typed 400）。
 
     形状：``{regions: [str], indicators: [str], template: str,
@@ -153,8 +230,9 @@ def _atomic_write(path: str, data: bytes) -> None:
         if tmp_name is not None:
             try:
                 os.unlink(tmp_name)
-            except OSError:
-                pass
+            except OSError as unlink_ex:  # noqa: BLE001 — 清理失败只披露，不吞主异常
+                logger.warning("[yearbook] temp cleanup failed file=%s: %s",
+                               tmp_name, unlink_ex)
         raise
 
 
@@ -173,12 +251,12 @@ def _write_owner_sidecar(exports_dir: str, filename: str, owner_id: str) -> None
 
 
 def _shared_breaks_by_indicator(
-    spec: Dict[str, Any],
+    spec: YearbookBatchSpec,
 ) -> Dict[str, List[float]]:
     """同指标全体区域值集 → 统一 quantile 断点（choropleth 可比性基座）。"""
     out: Dict[str, List[float]] = {}
     for indicator in spec["indicators"]:
-        rows: List[Dict[str, Any]] = []
+        rows: List[Dict[str, object]] = []
         for region in spec["regions"]:
             result = _query_rows(spec, region)
             if isinstance(result, dict) and not result.get("error"):
@@ -193,7 +271,7 @@ def _shared_breaks_by_indicator(
     return out
 
 
-def _query_rows(spec: Dict[str, Any], region: str) -> Dict[str, Any]:
+def _query_rows(spec: YearbookBatchSpec, region: str) -> Dict[str, object]:
     """单区域查询（province/city 按 region_level；年份定界）。"""
     level = spec["region_level"]
     year = spec.get("year")
@@ -207,14 +285,14 @@ def _query_rows(spec: Dict[str, Any], region: str) -> Dict[str, Any]:
     )
 
 
-def _boundaries_for(region: str, level: str) -> Dict[str, Any]:
+def _boundaries_for(region: str, level: str) -> Dict[str, object]:
     """行政区边界（本地 admin 库；不可用 = dict error → 图级失败记录）。"""
     from app.tools.local_admin import query_child_districts
 
     return query_child_districts(region, level, to_wgs84=True, simplified=True)
 
 
-def execute_yearbook_job(job_id: int, job: Any = None) -> Dict[str, Any]:
+def execute_yearbook_job(job_id: int, job: Any = None) -> YearbookJobResult:
     """durable job 执行体（typed 失败上抛 → 任务体落 failed 终态）。
 
     返回 result dict（与任务体 ``finish_job(result=...)`` 同形状）：
@@ -246,9 +324,9 @@ def execute_yearbook_job(job_id: int, job: Any = None) -> Dict[str, Any]:
     shared = (_shared_breaks_by_indicator(spec)
               if spec["template"] == "choropleth" else {})
 
-    maps: List[Dict[str, Any]] = []
+    maps: List[YearbookMapRecord] = []
     qa_results: List[MapQaResult] = []
-    index_entries: List[Dict[str, Any]] = []
+    index_entries: List[YearbookIndexEntry] = []
     for index, item in enumerate(spec["items"]):
         if job is not None and job.cancelled:
             raise YearbookBatchError(
@@ -257,7 +335,7 @@ def execute_yearbook_job(job_id: int, job: Any = None) -> Dict[str, Any]:
         region, indicator = item["region"], item["indicator"]
         _progress(3 + int(90 * index / max(1, len(spec["items"]))),
                   f"出图 {map_id}（{region}·{indicator}）")
-        record_map: Dict[str, Any] = {
+        record_map: YearbookMapRecord = {
             "map_id": map_id,
             "region": region,
             "indicator": indicator,
@@ -363,11 +441,11 @@ def execute_yearbook_job(job_id: int, job: Any = None) -> Dict[str, Any]:
 
 
 def _gate_verdict(
-    spec: Dict[str, Any],
-    maps: List[Dict[str, Any]],
-    yearbook_qa: Dict[str, Any],
+    spec: YearbookBatchSpec,
+    maps: List[YearbookMapRecord],
+    yearbook_qa: Dict[str, object],
     index_written: bool,
-) -> Dict[str, Any]:
+) -> YearbookGateVerdict:
     """8 门年鉴语义判定（字段 = approval.QA_GATE_FIELDS 权威词表）。
 
     - ordering_ok：落图顺序 == 提交 items 序（确定性执行证据）；
@@ -420,10 +498,10 @@ def _gate_verdict(
 
 
 def submit_yearbook_batch(
-    spec: Dict[str, Any],
+    spec: YearbookBatchSpec,
     *,
     session_id: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """提交 durable job（幂等键 = 规范化 spec；返回 submit_durable_job dict）。"""
     from app.services.jobs.submit import submit_durable_job
     from app.services.local_cartography.tasks import run_yearbook_batch
