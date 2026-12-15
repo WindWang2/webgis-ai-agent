@@ -183,6 +183,43 @@ class TestToolJourney:
             session_id=sid)
         assert out["success"] is False and out["code"] == "STALE_PLAN"
 
+    async def test_typed_compile_error_is_self_correcting(self, registry):
+        """类型化编译错误必须带 error 文本与纠正提示（视觉闭环 QA Case 10 r6：
+        未注册的复合单位 "人/所" 只返回 code/detail → 回合管线读到空 error，
+        被判 internal_error/replan_remaining，模型只能盲改参数）。"""
+        from app.services.planning.recovery import (
+            FailureClass,
+            RecoveryAction,
+            classify_error,
+            recovery_action_for,
+        )
+
+        sid = "sess-fc-tools-unit"
+        ref = await _seed(sid)
+        out = await registry.dispatch(
+            "field_compute_preview",
+            {"source_ref": ref,
+             "columns": [{"name": "每单位人口", "expression": "{人口} / {面积 平方千米}",
+                          "declared_unit": "人/所"}],
+             "session_id": sid},
+            session_id=sid)
+        assert out["success"] is False and out["code"] == "UNKNOWN_UNIT"
+        assert "人/所" in out["error"]
+        assert "declared_unit" in out["correction_hint"]
+        failure = classify_error(
+            code=out["code"], error_type=out["error_type"], message=out["error"])
+        assert failure == FailureClass.validation
+        assert recovery_action_for(failure) == RecoveryAction.correct_args
+        # 去掉声明单位即可通过
+        ok = await registry.dispatch(
+            "field_compute_preview",
+            {"source_ref": ref,
+             "columns": [{"name": "每单位人口",
+                          "expression": "{人口} / {面积 平方千米}"}],
+             "session_id": sid},
+            session_id=sid)
+        assert ok["success"] is True
+
 
 class TestWaitMaxSContract:
     """wait_max_s 的 schema 上界必须与运行时钳制一致（P3 api-contract：

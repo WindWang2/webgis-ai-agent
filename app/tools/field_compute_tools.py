@@ -86,12 +86,28 @@ def _persistence_note(receipt) -> str:
 
 
 def _typed_error(exc: Exception) -> Dict[str, Any]:
+    """类型化编译/执行错误 → 标准工具错误体。
+
+    code/detail/position/hint 原样保留（调用方按 code 分支）；同时给出回合
+    管线与模型可读的 error 文本、error_type 与 correction_hint。此前只有
+    detail：派发层按 error 取文本得到空串，参数级编译错误被归为
+    internal / replan_remaining，模型拿不到任何可自纠的信息。
+    """
     if isinstance(exc, CompileError):
+        message = f"{exc.code}: {exc.detail}" if exc.detail else exc.code
         return {"success": False, "code": exc.code, "detail": exc.detail,
-                "position": exc.position, "hint": exc.hint}
+                "error": message, "error_type": "ValidationError",
+                "position": exc.position, "hint": exc.hint,
+                "correction_hint": exc.hint or (
+                    "检查表达式引用的字段名（须与 source_ref 的属性一致）与单位声明后重试。")}
     if isinstance(exc, ExecError):
-        return {"success": False, "code": exc.code, "detail": exc.detail}
-    return {"success": False, "code": "UNEXPECTED", "detail": str(exc)[:200]}
+        message = f"{exc.code}: {exc.detail}" if exc.detail else exc.code
+        return {"success": False, "code": exc.code, "detail": exc.detail,
+                "error": message, "error_type": "ExecError",
+                "correction_hint": "查看 error_samples 的逐行错误；必要时收紧 scope 或调整表达式。"}
+    return {"success": False, "code": "UNEXPECTED", "detail": str(exc)[:200],
+            "error": str(exc)[:200], "error_type": "ValueError",
+            "correction_hint": "检查参数取值后重试。"}
 
 
 def _receipt_payload(receipt: Any) -> dict:
@@ -272,7 +288,7 @@ def register_field_compute_tools(registry: ToolRegistry) -> None:
         ),
         param_descriptions={
             "source_ref": "会话内数据 ref（ref:…），原件不可变",
-            "columns": "[{name, expression, declared_unit?}]（≤8 列，声明顺序即计算顺序，只允许引用之前的列）",
+            "columns": "[{name, expression, declared_unit?}]（≤8 列，声明顺序即计算顺序，只允许引用之前的列；declared_unit 只能是已注册规范单位如 persons/count/percent，比率等复合单位不要声明）",
             "field_units": "{字段名: canonical unit}（user-declared，字段名不是单位证据）",
             "scope": "all_rows / predicate / selection（selection 必须完整且有稳定 ID + revision）",
             "timezone": "显式时区（UTC / +08:00 等；不猜本地时区）",
