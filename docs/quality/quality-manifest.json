@@ -6519,6 +6519,7 @@
     "tests/unit/gis_harness/test_data_qualification.py",
     "tests/unit/gis_harness/test_goal_graph.py",
     "tests/unit/gis_harness/test_intent.py",
+    "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/gis_harness/test_plan_graph.py",
     "tests/unit/gis_harness/test_resource_aware_selection.py",
     "tests/unit/gis_harness/test_skill_replay_benchmark_v1.py",
@@ -8603,6 +8604,7 @@
     "tests/unit/gis_harness/test_harness_tools.py",
     "tests/unit/gis_harness/test_intent.py",
     "tests/unit/gis_harness/test_map_completion.py",
+    "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/gis_harness/test_map_product_unified_completeness.py",
     "tests/unit/gis_harness/test_multiturn_scenarios.py",
     "tests/unit/gis_harness/test_plan_graph.py",
@@ -10732,7 +10734,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "fa6a64e20e7c6bb2f232a9989f3d8c481b5e6966f647bf4b6f326bdfbe441a16",
+ "fingerprint": "51a7e399b4d74600301527802dd238ba7593b83fba8e315c55cc42d03de5e82b",
  "gate": {
   "fields": {
    "capabilities": {
@@ -13506,6 +13508,8 @@
    "tests": [
     "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/test_field_compute_tools_v1.py",
+    "tests/unit/test_next_action_binding.py",
+    "tests/unit/test_tool_dispatch_service.py",
     "tests/unit/test_yearbook_choropleth_tool_multi.py"
    ],
    "tier": 2
@@ -16573,6 +16577,7 @@
     "tests/test_tool_meta_contract.py",
     "tests/unit/gis/test_g13_capability_execution.py",
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/gis_harness/test_skill_job_tools_v1.py",
     "tests/unit/gis_harness/test_tool_surface.py",
     "tests/unit/test_audit4_catalog_and_discovery.py",
@@ -27394,6 +27399,7 @@
     "tests/unit/test_audit4_tools_meta.py",
     "tests/unit/test_harness_kernel_lifecycle.py",
     "tests/unit/test_harness_round_856_864.py",
+    "tests/unit/test_llm_result_formatter.py",
     "tests/unit/test_map_design_select_v1.py",
     "tests/unit/test_map_product_authoring_failure.py",
     "tests/unit/test_map_product_design_trace_v1.py",

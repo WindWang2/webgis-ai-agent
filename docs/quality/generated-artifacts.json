@@ -53,10 +53,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_MANIFEST.md": {
-   "content_fingerprint": "032c70fb64790bf6a922dbc00699db88ddad4df4363334e6eedbb357dc504d32",
+   "content_fingerprint": "9a74688c7b56aafe4dae1d8839bd05ef11a26ac2ffc7c0435bbf7c853ade6348",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "37be4d41e0932a8a309ad831da1bd020a111977885f86929178729fac079309c",
+   "input_fingerprint": "9915bc7c0cb49224d3f84062cf418e38c836341423330b853c5d320bfb9e6e50",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -71,7 +71,7 @@
    "content_fingerprint": "03c74d0a547cf856ad35f8d04f7c824906e4d3119a28c6fe21d02cc6d119be46",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "0ca57356bbc4579b7fe84e57b528f26cfb6220d6e17a6005fb44a949cba01090",
+   "input_fingerprint": "c9d5834958befa4363475a6acb7eae0470bc022e12f4245c105ecc1a44b90e29",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -143,10 +143,10 @@
    "scope": "global"
   },
   "docs/quality/quality-manifest.json": {
-   "content_fingerprint": "6eaa03ed1c60584b34d418e6b2f3baf45172daa72e08ad65e4b8bc0de35f22aa",
+   "content_fingerprint": "6a5c7468d75537c329819a9d9074e9af9d52dfabcaf5f1131dd8ff2e83c5a9f0",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "37be4d41e0932a8a309ad831da1bd020a111977885f86929178729fac079309c",
+   "input_fingerprint": "9915bc7c0cb49224d3f84062cf418e38c836341423330b853c5d320bfb9e6e50",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -158,10 +158,10 @@
    "scope": "global"
   },
   "docs/quality/quality-report.json": {
-   "content_fingerprint": "01ab166daa60d57c67d70c380a17facac6daa3154588e45dfc42e8229979d661",
+   "content_fingerprint": "f4ccd11baa4c3205f69f0fa4519758194032bba32598eedc23c5873c583a6cb3",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "0ca57356bbc4579b7fe84e57b528f26cfb6220d6e17a6005fb44a949cba01090",
+   "input_fingerprint": "c9d5834958befa4363475a6acb7eae0470bc022e12f4245c105ecc1a44b90e29",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
