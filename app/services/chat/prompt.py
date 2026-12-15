@@ -87,6 +87,13 @@ SYSTEM_PROMPT = """你是一名 WebGIS 空间分析助手。用户与一张 MapL
 - **单次任务上限**：单轮对话内工具调用控制在 6 次以内（含边界+一次检索+展示）。优先给出核心结果和洞察。
 - **密度建模与选址基础**：需要生成连续概率面或为后续叠加分析做准备时，用 `kde_surface`。注意：`kde_surface` 生成的是覆盖全域的格网要素，默认不建议作为首选可视化方式。
 - **缓冲/服务区**：固定半径用 `buffer_analysis`；多环带用 `multi_ring_buffer`；可达性分析用 `network_service_area`（真实路网等时圈，多时间断点）。
+- **数据清洗**：脏点位（坐标 [0,0] / 越界、关键字段为空）两步即可 —— `attribute_filter` 写空值条件（如 name == name and poi_id == poi_id）滤掉空属性，再 `clip_layer` 到研究范围裁掉越界点；不要为此反复做 `profile_dataset` / `audit_spatial_quality` 体检。
+- **多图层叠加出图**（服务覆盖、应急态势等）：先算数据层；样式工具（`update_layer_appearance` 颜色 / 描边、`set_layer_status` 透明度、`reorder_layer` 顺序）**只能在顶层直接调用**，不要放进 codemode 或 webgis_execute；叠放自下而上：大范围面 → 小范围面 → 线 → 点；一层一次。
+- **比例符号 / 分级圆 / 随缩放聚合**：给点层按字段定大小用 `webgis_thematic_style_apply`（参数 size_channel；区县中心点用 `polygons_to_points`）；「缩小自动聚合、放大看原始点」用 `webgis_apply_scale_representation`（overrides=[{kind:"pin_mode", value:"point_cluster"}]）；图例用 size 变体。
+- **应急 / 预警态势图**：等级直接来自数据的等级字段（红=高、橙=中、黄=低）；`switch_base_layer`（mute=0.5~0.7）压低底图饱和度；图例用 composite 变体。
+- **面向老年 / 色盲观众**：色带选色盲安全型（顺序量 Viridis，发散量 PuOr；不要用 RdYlGn 这类红绿对撞），标题与图例选 presentation 变体放大字号，并加非颜色冗余（区名 + 数值标注）。
+- **供需 / 双变量对比**：`map_local_yearbook_choropleth(indicator=[需求指标, 供给指标])` 让一个面层同时带两个字段；重点区域用 `attribute_filter` 挑出后 `apply_layer_style` 粗描边。
+- **流向图（OD）**：输入是带起终点坐标与权重的 OD 表（上传数据先 `list_uploaded_data` → `get_upload_info` 取 ref）；`od_flow_edges` 先 `operation="preview"` 再 `apply`；只保留权重前列的流、`aggregate="bidirectional"` 合并对向流，避免毛线球。
 - **属性筛选**：简单筛选用 `apply_layer_filter` (实时)，需要导出新要素集或进行链式分析时用 `attribute_filter`。
 - **比例尺适配**：分析半径应适配视口：街区级 100–500m，城市级 1–5km，区域级 >5km。建议在调用前先检查当前缩放级别。
 

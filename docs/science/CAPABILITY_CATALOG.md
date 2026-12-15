@@ -15,8 +15,8 @@
 ## 总览
 
 - capability 词表：237 条（图内 237 节点）
-- 图节点 1391 / 边 3646 / graph fingerprint `f3533cf8ae885c92`
-- provider 面：algorithm 274，component 24，model 0，provider(adapters) 18，template 8，tool 640，workflow(recipes) 166
+- 图节点 1410 / 边 3667 / graph fingerprint `90274714b80d80e5`
+- provider 面：algorithm 274，component 24，model 10，provider(adapters) 18，template 8，tool 640，workflow(recipes) 166
 - 域分布：`cartography` 6，`data_access` 4，`general` 106，`geometry` 3，`modelops` 1，`network` 17，`platform` 34，`raster` 61，`statistics` 2，`temporal` 3
 
 ## Capability 词表
@@ -265,9 +265,9 @@
 
 | orphan_capability | cycle_detected | unreachable_tool | artifact_no_consumer | exposes_deprecated_tool |
 | --- | --- | --- | --- | --- |
-| 73 | 1 | 313 | 10 | 0 |
+| 71 | 1 | 314 | 10 | 0 |
 
-### orphan_capability（73）
+### orphan_capability（71）
 
 - capability accessibility has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability areal_interpolation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -284,7 +284,6 @@
 - capability emerging_hotspot_analysis has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability endmember_extraction has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability geographical_detector has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability geometry_centroid has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability geometry_dissolve has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability geostatistical_simulation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability gis_scenario_harness has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -304,7 +303,6 @@
 - capability map_selection_introspection has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability map_symbol_library has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mnf_transform has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability model_temporal_classification has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability nearest_neighbor_functions has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability network_centrality has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability pair_correlation_function has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -345,7 +343,7 @@
 ### cycle_detected（1）
 
 - capability:density_surface -> capability:grid_binning -> capability:density_surface (via capability)
-### unreachable_tool（313）
+### unreachable_tool（314）
 
 - tool add_tile_service_layer is not exposed by any algorithm and has no capability/deprecation link
 - tool analyze_vegetation_index is not exposed by any algorithm and has no capability/deprecation link
@@ -413,6 +411,7 @@
 - tool inventory_layers is not exposed by any algorithm and has no capability/deprecation link
 - tool list_generated_files is not exposed by any algorithm and has no capability/deprecation link
 - tool list_uploaded_data is not exposed by any algorithm and has no capability/deprecation link
+- tool map_local_yearbook_choropleth is not exposed by any algorithm and has no capability/deprecation link
 - tool materialize_dataset is not exposed by any algorithm and has no capability/deprecation link
 - tool materialize_remote_raster_asset is not exposed by any algorithm and has no capability/deprecation link
 - tool modelops_cancel_inference is not exposed by any algorithm and has no capability/deprecation link
@@ -429,6 +428,7 @@
 - tool nearest_facility is not exposed by any algorithm and has no capability/deprecation link
 - tool plan_map_scene is not exposed by any algorithm and has no capability/deprecation link
 - tool plan_task_supply is not exposed by any algorithm and has no capability/deprecation link
+- tool polygons_to_points is not exposed by any algorithm and has no capability/deprecation link
 - tool preview_data_delivery is not exposed by any algorithm and has no capability/deprecation link
 - tool project_exchange_export is not exposed by any algorithm and has no capability/deprecation link
 - tool project_exchange_export_plan is not exposed by any algorithm and has no capability/deprecation link
@@ -659,7 +659,6 @@
 - tool webgis_requirement_compile is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_rollback is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_rollback_project_data_refresh is not exposed by any algorithm and has no capability/deprecation link
-- tool webgis_save_composition_template is not exposed by any algorithm and has no capability/deprecation link
 ### artifact_no_consumer（10）
 
 - artifact type artifact is produced but never accepted/bound/consumed by any node
@@ -672,8 +671,9 @@
 - artifact type proximity_zone is produced but never accepted/bound/consumed by any node
 - artifact type service_area is produced but never accepted/bound/consumed by any node
 - artifact type sqv is produced but never accepted/bound/consumed by any node
-### 其他 warning（27）
+### 其他 warning（28）
 
+- **dangling_endpoint**: algorithm:platform.map_export_publishing -exposed_by-> tool:webgis_runtime_validate: endpoint tool:webgis_runtime_validate not a node
 - **dangling_endpoint**: algorithm:platform.map_export_publishing -exposed_by-> tool:webgis_validate: endpoint tool:webgis_validate not a node
 - **dangling_endpoint**: algorithm:platform.map_viewport_control -exposed_by-> tool:zoom_to_bbox: endpoint tool:zoom_to_bbox not a node
 - **dangling_endpoint**: algorithm:platform.map_viewport_control -exposed_by-> tool:zoom_to_layer: endpoint tool:zoom_to_layer not a node
@@ -681,5 +681,4 @@
 - **dangling_endpoint**: algorithm:platform.scenario_simulation -exposed_by-> tool:what_if_simulate: endpoint tool:what_if_simulate not a node
 - **dangling_endpoint**: algorithm:profile.spatial.stats -exposed_by-> tool:webgis_source_profile: endpoint tool:webgis_source_profile not a node
 - **dangling_endpoint**: algorithm:remote.zonal_stats -exposed_by-> tool:zonal_stats: endpoint tool:zonal_stats not a node
-- **dangling_endpoint**: algorithm:stats.weights_diagnostics -exposed_by-> tool:weights_diagnostics: endpoint tool:weights_diagnostics not a node
 

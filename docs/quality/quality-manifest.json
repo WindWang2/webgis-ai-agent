@@ -10728,7 +10728,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "d4709fe546fe2bfeb2c087b4d322ba3e3fa629fefc530be269066172081962dc",
+ "fingerprint": "1f2fece2b3ce92a6c9fcc9bd11be47ecd5017cee9a3648899046b025b0d941ff",
  "gate": {
   "fields": {
    "capabilities": {
@@ -11123,6 +11123,7 @@
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_advanced_spatial_crs_1110.py",
     "tests/unit/test_gis_audit813_814_815.py",
+    "tests/unit/test_pi_extension_playbook.py",
     "tests/unit/test_spatial_tools_crs_passthrough_review.py",
     "tests/unit/test_v5_acceptance_scenarios.py"
    ],
@@ -11853,6 +11854,7 @@
     "tests/unit/model_authoring/test_trace_promotion.py",
     "tests/unit/test_advanced_spatial_audit_764_765.py",
     "tests/unit/test_audit_1401_retry_replan_fail_closed.py",
+    "tests/unit/test_pi_extension_playbook.py",
     "tests/unit/test_recovery_ledger_v6.py",
     "tests/unit/test_strict_annotation_dispatch_probes.py"
    ],
@@ -13309,7 +13311,8 @@
     "tests/test_export_phase3.py",
     "tests/test_session_overview.py",
     "tests/unit/gis/test_platform_capabilities.py",
-    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py"
+    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
+    "tests/unit/test_pi_extension_playbook.py"
    ],
    "tier": 2
   },
@@ -16566,6 +16569,7 @@
     "tests/unit/test_pi_capability_epoch_lifecycle.py",
     "tests/unit/test_pi_dynamic_surface.py",
     "tests/unit/test_pi_extension_hardening.py",
+    "tests/unit/test_pi_extension_playbook.py",
     "tests/unit/test_pi_h01_surface_disclosure.py",
     "tests/unit/test_pi_native_surface.py",
     "tests/unit/test_pi_surface_budget.py",
@@ -16989,6 +16993,7 @@
     "专题图"
    ],
    "tests": [
+    "tests/unit/test_pi_extension_playbook.py",
     "tests/unit/test_yearbook_choropleth.py",
     "tests/unit/test_yearbook_choropleth_tool_multi.py"
    ],
@@ -18197,7 +18202,8 @@
     "tests/unit/gis_harness/test_od_flow_planner.py",
     "tests/unit/gis_tool_conformance/test_local_tool_metadata.py",
     "tests/unit/test_flow_product_surface.py",
-    "tests/unit/test_od_flow_runtime.py"
+    "tests/unit/test_od_flow_runtime.py",
+    "tests/unit/test_pi_extension_playbook.py"
    ],
    "tier": 2
   },
@@ -19724,7 +19730,8 @@
     "tests/cartography/test_visual_judge_selfheal.py",
     "tests/test_layer_manager_phase2.py",
     "tests/unit/gis/test_platform_capabilities.py",
-    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py"
+    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
+    "tests/unit/test_pi_extension_playbook.py"
    ],
    "tier": 1
   },
@@ -22360,14 +22367,17 @@
     "卫星影像",
     "basemap",
     "深色",
-    "影像"
+    "影像",
+    "去饱和",
+    "压饱和"
    ],
    "tests": [
     "tests/test_context_builder_round1.py",
     "tests/test_layer_manager_phase2.py",
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
-    "tests/unit/test_audit4_tools_meta.py"
+    "tests/unit/test_audit4_tools_meta.py",
+    "tests/unit/test_pi_extension_playbook.py"
    ],
    "tier": 1
   },
@@ -23369,7 +23379,8 @@
     "tests/test_layer_style_enhancement.py",
     "tests/unit/gis/test_action_legacy_adapter.py",
     "tests/unit/gis/test_platform_capabilities.py",
-    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py"
+    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
+    "tests/unit/test_pi_extension_playbook.py"
    ],
    "tier": 1
   },
@@ -27267,6 +27278,7 @@
     "tests/unit/test_pi_dynamic_surface.py",
     "tests/unit/test_pi_event_mapper.py",
     "tests/unit/test_pi_extension_hardening.py",
+    "tests/unit/test_pi_extension_playbook.py",
     "tests/unit/test_pi_native_surface.py",
     "tests/unit/test_pi_rpc_client.py",
     "tests/unit/test_pi_surface_budget.py",

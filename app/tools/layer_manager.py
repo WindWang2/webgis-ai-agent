@@ -1,5 +1,6 @@
 """图层管理工具 (Session Context Management)"""
 import logging
+import math
 from typing import Any, List, Optional, Union
 from pydantic import BaseModel, Field
 
@@ -421,13 +422,16 @@ def register_layer_management_tools(registry: ToolRegistry):
                "卫星影像 satellite imagery、街道 streets、地形 terrain 等。"
                "\n何时用：用户要求『换成深色/暗色底图』『换成卫星影像』『换个底图风格/背景』"
                "『dark / night / light mode map』。"
+               "\n压低底图饱和度（mute / desaturate basemap）：应急 / 预警 / 风险态势图"
+               "『压低底图饱和度』『弱化底图』时传 mute=0~1；只调饱和度时 name 可省略。"
                "\n可切换的底图取决于部署与凭据，以工具返回的 available 清单为准"
                "（如 'ESRI 深灰'、'Carto 深色'、'ESRI 影像'、'OSM 地图'、'高德影像'）；"
                "名称无法识别或当前地图端不可渲染时如实返回 available，不谎报成功。"
            ),
            param_descriptions={
                "name": "目标底图名称 basemap name，支持中英文关键词（如 'ESRI 深灰'、'Carto 深色'、"
-                       "'ESRI 影像'、dark、satellite、streets）",
+                       "'ESRI 影像'、dark、satellite、streets）；只调 mute 时可省略",
+               "mute": "底图压饱和强度 0~1（0 原样，0.5 中度，0.8 以上接近灰白）；省略=不变",
            },
            side_effect="state_mutation",
            network=False,
@@ -435,16 +439,20 @@ def register_layer_management_tools(registry: ToolRegistry):
            latency_class="fast",
            memory_class="light",
            scale_class="small",
-           tags=("底图", "切换底图", "卫星影像", "basemap", "深色", "影像"),
+           tags=("底图", "切换底图", "卫星影像", "basemap", "深色", "影像", "去饱和", "压饱和"),
            output_semantic_type="text",
            result_size_policy="inline_small",
            required_context=("map_state",),
            map_mutations=("theme",))
-    async def switch_base_layer(name: str, session_id: Optional[str] = None) -> dict:
-        """切换底图"""
+    async def switch_base_layer(
+        name: str = "",
+        mute: Optional[float] = None,
+        session_id: Optional[str] = None,
+    ) -> dict:
+        """切换底图 / 压低底图饱和度"""
         if not session_id:
             return {"error": "Missing session_id context"}
-        
+
         # 汉化/规范化名称映射，确保 AI 即使说“卫星”或“satellite”，我们也存入标准的“ESRI 影像”
         from app.core.base_layers import get_base_layer_names, resolve_base_layer_name
         CANONICAL_NAMES = get_base_layer_names()
@@ -452,46 +460,71 @@ def register_layer_management_tools(registry: ToolRegistry):
         # air_gapped），可渲染集合可能只是本目录的一部分。以前端本轮上报的
         # 清单为准，避免「后端记成功 + LLM 以为切了，前端 target_not_found」。
         available = await _frontend_base_layer_catalog(session_id)
-        
+
+        # mute：数值串也接受；越界 / 非数值显式报错（不静默钳制 —— 「压到 0.6」
+        # 被写成 6 是单位理解错误，应让调用方知道）。
+        mute_value: Optional[float] = None
+        if mute is not None and str(mute).strip() != "":
+            try:
+                mute_value = float(mute)
+            except (TypeError, ValueError):
+                return {
+                    "error": f"mute 需是 0~1 的数字，收到 {mute!r}",
+                    "correction_hint": "mute=0 原样、0.5 中度、0.8 以上接近灰白；只换底图时省略 mute。",
+                }
+            if not (math.isfinite(mute_value) and 0.0 <= mute_value <= 1.0):
+                return {
+                    "error": f"mute={mute_value} 越界（0~1）",
+                    "correction_hint": "mute 是 0~1 的比例：0 原样、0.5 中度、0.8 以上接近灰白。",
+                }
+
         search_name = str(name).lower()
         # P3: 空串会让 `search_name in c_low` 恒真 → 静默切到首个规范名。
-        if not search_name:
+        if not search_name and mute_value is None:
             return {
                 "error": "底图名称不能为空",
+                "correction_hint": "换底图请传 name；只压低底图饱和度请传 mute=0~1。",
                 "available": list(available or CANONICAL_NAMES),
             }
-        resolved_name = resolve_base_layer_name(name, available=available)
-        
-        # P3: 未识别名称此前原样写入 map_state 并回 success（前端只会
-        # target_not_found）—— 显式失败并给出可用名称。
-        if resolved_name is None:
-            catalog_name = resolve_base_layer_name(name)
-            if catalog_name is not None:
-                # 目录里有、前端渲染不了：不写 map_state，让 Agent 据实改口。
-                return {
-                    "success": False,
-                    "code": "basemap_unavailable",
-                    "error": (
-                        f"底图『{catalog_name}』在当前地图端不可用（未配置凭据或部署未启用），"
-                        "未切换。请从 available 中选择，或如实告知用户该底图不可用。"
-                    ),
-                    "requested": name,
-                    "resolved": catalog_name,
-                    "available": list(available or []),
-                }
-            return {
-                "error": f"无法识别的底图名称：{name!r}",
-                "available": list(available or CANONICAL_NAMES),
-            }
+        params: dict = {}
+        if search_name:
+            resolved_name = resolve_base_layer_name(name, available=available)
 
-        await session_data_manager.set_map_state(session_id, "base_layer", resolved_name)
+            # P3: 未识别名称此前原样写入 map_state 并回 success（前端只会
+            # target_not_found）—— 显式失败并给出可用名称。
+            if resolved_name is None:
+                catalog_name = resolve_base_layer_name(name)
+                if catalog_name is not None:
+                    # 目录里有、前端渲染不了：不写 map_state，让 Agent 据实改口。
+                    return {
+                        "success": False,
+                        "code": "basemap_unavailable",
+                        "error": (
+                            f"底图『{catalog_name}』在当前地图端不可用（未配置凭据或部署未启用），"
+                            "未切换。请从 available 中选择，或如实告知用户该底图不可用。"
+                        ),
+                        "requested": name,
+                        "resolved": catalog_name,
+                        "available": list(available or []),
+                    }
+                return {
+                    "error": f"无法识别的底图名称：{name!r}",
+                    "available": list(available or CANONICAL_NAMES),
+                }
+            await session_data_manager.set_map_state(session_id, "base_layer", resolved_name)
+            params["name"] = resolved_name
+        notes = []
+        if params.get("name"):
+            notes.append(f"底图已切换为：{params['name']}")
+        if mute_value is not None:
+            await session_data_manager.set_map_state(session_id, "base_layer_mute", mute_value)
+            params["mute"] = mute_value
+            notes.append(f"底图饱和度已压低（mute={mute_value:g}）")
         return {
             "success": True,
             "command": "BASE_LAYER_CHANGE",
-            "params": {
-                "name": resolved_name
-            },
-            "message": f"底图已成功切换为：{resolved_name}"
+            "params": params,
+            "message": "；".join(notes),
         }
 
     @tool(registry, name="set_layer_status",

@@ -44,3 +44,46 @@ def test_grayscale_ramp_separation_uses_parsed_rgb_for_functional_colors():
 
     sep = grayscale_ramp_separation(["#000000", "rgba(0, 0, 0, 0.5)"])
     assert sep is not None and sep > 0.0
+
+
+# ── 色盲友好的语义别名（[NEW_FEATURE] 视觉闭环 QA Case 8）────────────────
+
+
+def test_colour_blind_requests_resolve_to_cvd_safe_ramps():
+    """「色盲友好」这类要求被直接当色带名传进来时，不再静默回落 YlOrRd：
+    顺序需求 → Viridis（感知均匀、红绿色盲可辨），发散需求 → PuOr。"""
+    from app.lib.cartography.palettes import canonical_palette_name
+
+    for alias in ("色盲友好", "色盲安全", "红绿色盲友好", "colorblind", "Color-Blind-Safe",
+                  "cvd_safe", "CVD-SAFE", " cb safe "):
+        assert canonical_palette_name(alias) == "Viridis", alias
+    for alias in ("红绿替代", "色盲安全发散", "diverging colorblind-safe", "Diverging_CVD_Safe"):
+        assert canonical_palette_name(alias) == "PuOr", alias
+    assert resolve_palette_colors("色盲友好") == list(COLOR_PALETTES["Viridis"])
+
+
+def test_canonical_palette_name_is_case_insensitive_but_keeps_fallback():
+    from app.lib.cartography.palettes import (
+        canonical_palette_name,
+        get_color_from_palette,
+    )
+
+    assert canonical_palette_name("viridis") == "Viridis"
+    assert canonical_palette_name("YlOrRd") == "YlOrRd"
+    assert canonical_palette_name("does-not-exist") == "YlOrRd"
+    assert canonical_palette_name("does-not-exist", fallback="Blues") == "Blues"
+    # 非字符串 / 空串：与历史行为一致，回落且不抛错
+    assert canonical_palette_name(None) == "YlOrRd"
+    assert canonical_palette_name("") == "YlOrRd"
+    assert canonical_palette_name("   ") == "YlOrRd"
+    # 分级取色与整条色带走同一个解析
+    assert get_color_from_palette("色盲友好", 0.0) == COLOR_PALETTES["Viridis"][0]
+    assert get_color_from_palette("does-not-exist", 0.0) == COLOR_PALETTES["YlOrRd"][0]
+
+
+def test_every_alias_target_is_a_registered_palette():
+    from app.lib.cartography.palettes import PALETTE_NAME_ALIASES
+
+    for alias, target in PALETTE_NAME_ALIASES.items():
+        assert target in COLOR_PALETTES, f"{alias} → {target} 不在 COLOR_PALETTES"
+        assert alias not in COLOR_PALETTES, "别名不得与规范名撞车"

@@ -219,6 +219,20 @@ const ACTIVE_TOOLS_SUFFIX_RE = /(?:^|\r?\n\r?\n)\[WEBGIS_ACTIVE_TOOLS:(\[[^\r\n]
 const GIS_IDENTITY =
   "You are GeoAgent, a WebGIS spatial analysis agent. You perceive the map, run GIS tools, and produce cartographic insight. Geographic questions use native GIS tools (webgis_map_intent, query_local_poi, get_local_admin_boundary) or webgis_execute for the long tail — never bash, never reading or writing files. Every turn must END with a short plain-text answer to the user: what was done, what is now on the map, and any part of the request that could not be fulfilled (with the reason). Tool calls and reasoning alone are not a reply.";
 
+// 视觉闭环 QA 实测：回合超时的第一原因是找工具空转（单轮 47 次调用里 22 次
+// 是 list_available_tools / tool_search）。这里按任务类型给出「用哪几个工具、
+// 按什么顺序」的配方 —— 只是任务类型，不针对任何具体用例或地名。
+const CARTOGRAPHY_PLAYBOOK =
+  "\n\nCartography playbook — follow it instead of searching for tools:\n" +
+  "- Dirty points (null island, out of range, null key attribute): attribute_filter with a null-check query (e.g. name == name and poi_id == poi_id), then clip_layer to the study boundary. Do not run profile/audit tools repeatedly.\n" +
+  "- Multi-layer overlay (service coverage, emergency situation): compute the layers first; then style them with TOP-LEVEL update_layer_appearance / set_layer_status / reorder_layer — never inside codemode or webgis_execute — stacking bottom-up large polygons, small polygons, lines, points; one layer per styling call.\n" +
+  "- Proportional or graduated symbols: webgis_thematic_style_apply(size_channel=...) on a point layer (polygons_to_points gives district centres); zoom-dependent clustering via webgis_apply_scale_representation overrides pin_mode=point_cluster; legend variant size.\n" +
+  "- Emergency or warning map: classes come from the data (red=high, orange=medium, yellow=low); switch_base_layer(mute=0.5..0.7) mutes the basemap; legend variant composite.\n" +
+  "- Accessibility (elderly or colour-blind audience): colour-blind-safe ramp (sequential Viridis, diverging PuOr — never RdYlGn), title and legend variant presentation, non-colour redundancy (labels with values).\n" +
+  "- Supply versus demand: map_local_yearbook_choropleth(indicator=[demand, supply]) carries both fields on one layer; highlight priority areas with attribute_filter + apply_layer_style outline.\n" +
+  "- OD flows: od_flow_edges(operation=preview, then apply) on an OD table ref (uploads: list_uploaded_data -> get_upload_info); top_n and aggregate=bidirectional avoid a hairball.\n" +
+  "- Finish every map with webgis_map_product, then export_thematic_map when a picture is asked for.";
+
 // Vendor preamble openings we strip when injecting the GIS persona. The exact
 // wording changed upstream across pins: v0.81 ("expert coding assistant
 // operating inside pi…") → v1.5.0 ("a coding assistant running inside pi…").
@@ -942,10 +956,11 @@ export default function webgisToolsExtension(pi) {
       // #2390 M5：TTL 到期的 suppressedStrict 重试挂回 strict 底稿。
       retryExpiredSuppressedStrict();
       const current = event.systemPrompt || "";
-      let rewritten = `${GIS_IDENTITY}\n\n${current}`;
+      const identity = GIS_IDENTITY + CARTOGRAPHY_PLAYBOOK;
+      let rewritten = `${identity}\n\n${current}`;
       for (const opening of CODING_ASSISTANT_OPENINGS) {
         if (current.includes(opening)) {
-          rewritten = current.replace(opening, GIS_IDENTITY);
+          rewritten = current.replace(opening, identity);
           break;
         }
       }
