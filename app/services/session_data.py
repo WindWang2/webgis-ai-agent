@@ -375,11 +375,40 @@ class MemorySessionStore(BaseSessionStore):
             include_payload_cache=False,  # in-process store IS the payload truth
         )
 
+    @staticmethod
+    def _measure_payload_bytes(data: Any, control_size: Optional[int], max_bytes: int) -> int:
+        """入库尺寸：控制面引用精确量，其余走有界估算。
+
+        估算声称超限时再做一次精确序列化确认：拒收对代理很贵（丢掉一个
+        工具结果、逼模型绕路），而超限路径本身罕见，多一次 dumps 可接受。
+        视觉闭环 QA Case 4 r6：286 所学校的合并环带实测 2.1MB，旧估算给出
+        63.4MB，被 50MB 上限误杀。
+        """
+        if control_size is not None:
+            return control_size
+        try:
+            from app.lib.json_size import estimate_json_bytes as _est_bytes
+            size = _est_bytes(data) if isinstance(data, (dict, list)) else len(str(data).encode())
+        except Exception:
+            return 0
+        if size > max_bytes and isinstance(data, (dict, list)):
+            from app.services.session_control_budget import encoded_size
+            try:
+                return encoded_size(data)
+            except Exception:
+                return size
+        return size
+
     async def store(self, session_id: str, data: Any, prefix: str = "data") -> str:
         """存储数据并返回生成的游标 ID"""
         from app.services.session_control_refs import is_control_ref
         from app.services.session_control_budget import encoded_size
         control_size = await asyncio.to_thread(encoded_size, data) if is_control_ref(f"ref:{prefix}-") else None
+        # #912 byte cap: each entry can be 5k FC (~5MB). 200 × 5MB = 1GB per session.
+        # SESSION_STORE_MAX_BYTES (env, default 50MB) bounds memory before OOM.
+        _max_bytes = int(os.getenv("SESSION_STORE_MAX_BYTES", "52428800"))
+        # 尺寸是纯计算，放在全 store 锁之外（超限确认可能要一次完整序列化）。
+        _new_size = await asyncio.to_thread(self._measure_payload_bytes, data, control_size, _max_bytes)
         spills = []
         async with self._lock:
             if session_id not in self._store:
@@ -392,18 +421,7 @@ class MemorySessionStore(BaseSessionStore):
             ref_id = f"ref:{prefix}-{uuid.uuid4().hex[:16]}"
 
             # 维护容量：按 LRU 淘汰最久未访问的项（entry 计数 + 字节预算）
-            # #912 byte cap: each entry can be 5k FC (~5MB). 200 × 5MB = 1GB per session.
-            # SESSION_STORE_MAX_BYTES (env, default 50MB) bounds memory before OOM.
-            _max_bytes = int(os.getenv("SESSION_STORE_MAX_BYTES", "52428800"))
             session_cache = self._store[session_id]
-            try:
-                from app.lib.json_size import estimate_json_bytes as _est_bytes
-                _new_size = _est_bytes(data) if isinstance(data, (dict, list)) else len(str(data).encode())
-            except Exception:
-                _new_size = 0
-
-            if control_size is not None:
-                _new_size = control_size
             if _new_size > _max_bytes:
                 raise SessionPayloadBudgetExceeded(
                     "session payload exceeds the per-session byte budget",
