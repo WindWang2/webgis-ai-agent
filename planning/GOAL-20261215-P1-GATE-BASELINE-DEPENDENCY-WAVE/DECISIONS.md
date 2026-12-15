@@ -19,11 +19,14 @@
 - 决策：`_MAX_TEST_FILES` 800→1200，保留「不静默截断」告警语义。
 - 理由：派生文件对齐（WP5）的前提是生成器能产出正确产物；一行常量修复、方向是恢复信息而非放宽闸。该脚本不在任何并行波占用面。下一次触顶仍是显式告警面。
 
-## DEC-4 结构性能门单键显式抬基线（multi_domain_turn 39467→39940）
+## DEC-4 结构性能门基线补做显式刷新（review P3-1 更正：实际重写 6 键）
 
-- 背景：#2446 新增 qa 视觉闭环工具带来 schema 增长 +473 chars，属新增能力；其 Pipeline 被取消，门禁协议要求的「显式抬基线并在 PR 说明」从未发生。
-- 决策：`STRUCTURAL_UPDATE_BASELINES=1` 单键刷新；另两键（network_turn / no_domain_first_turn）因上游工具描述瘦身同步**下调**（棘轮收紧方向）。
-- 理由：`tool_catalog.py` 为 P5 占用面，本波不碰工具本体；基线文件不在任何占用面，按门禁自述协议补做漏掉的显式刷新。
+- 背景：#2446 新增 qa 视觉闭环工具带来 schema 增长，属新增能力；其 Pipeline 被取消，门禁协议要求的「显式抬基线并在 PR 说明」从未发生。
+- 决策：`STRUCTURAL_UPDATE_BASELINES=1` 刷新（bless 工具按当前实测整体重写所列键）。
+- **6 键实况（review 独立核实后的完整披露，更正初版「单键抬/两键降」口径）**：
+  - 抬升 2 键，同一来源（#2446 的 +3 个 qa 工具）：`context_chars_multi_domain_turn` 39467→39940（+473 chars）、`schema_count_multi_domain_turn` 52→55（+3 工具，初版漏披露）。
+  - 下调 4 键，同一来源（#2446 自身 `finalize_display` 描述收紧 bcdd7ff37）：`context_chars_network_turn` −1029、`context_chars_no_domain_first_turn` −1029、两处对应 count 各 −1。全部为棘轮收紧方向。
+- 理由：`tool_catalog.py` 为 P5 占用面，本波不碰工具本体；基线文件不在任何占用面，按门禁自述协议补做漏掉的显式刷新；抬升对象均为已合入 master 的既成内容。
 
 ## DEC-5 Debt 棘轮清偿取向：修债不抬闸
 

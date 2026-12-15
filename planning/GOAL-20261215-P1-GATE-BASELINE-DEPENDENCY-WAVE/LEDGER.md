@@ -33,7 +33,11 @@
 | 27 | BASELINE/PLAN/DECISIONS/DEDUP_MATRIX 落盘 | — | 通过 | WP3 |
 | 28 | lint job 补测 4 脚本门：bounds **exit 1**（pyproject pandas<4.0 击穿 #1512 政策）→ pyproject 同步收紧 `<3.0`/`<3` | bounds OK、consistency 复跑 0 | 通过 | WP3 |
 | 29 | WP3-a `pnpm run typecheck` **第 1 次 exit 2**：本波 L392 改动引入隐式 any（诚实化失败）→ 改结构类型 `{ id: string }`；**第 2 次 exit 0**（双 tsconfig） | exit 0 | 通过 | WP3-b |
-| 30 | WP3-b `pnpm run lint`（1 次） | 待验证 | — | test:ci |
-| 31 | WP3-c `pnpm run test:ci --maxWorkers=2`（1 次） | 待验证 | — | build |
-| 32 | WP3-d `pnpm run build`（1 次） | 待验证 | — | 收尾 |
-| 33 | 收尾终验 + 独立 review + PR | 待验证 | — | — |
+| 30 | WP3-b `pnpm run lint`（--max-warnings 0） | exit 0 | 通过 | test:ci |
+| 31 | 修改 pytest 子集第二遍（drift/envelope/pagination/journeys/api_compat 合跑） | 49 passed（58.09s） | 通过 | test:ci |
+| 32 | WP3-c `pnpm run test:ci --maxWorkers=2`（1 次） | **809 文件全 passed / 7494 passed + 1 expected fail**，exit 0 | 通过 | build |
+| 33 | WP3-d `NEXT_TELEMETRY_DISABLED=1 pnpm run build`（1 次） | exit 0（零 error；optimizePackageImports 含 framer-motion 通过） | 通过 | 终验 |
+| 34 | 终验：ruff 全量（uvx 0.16.8）+ mypy（CI pins venv） | 双 exit 0（41 files） | 通过 | review |
+| 35 | 占用面终验：`git diff --check` 通过；diff 文件清单 × P2–P5 占用 glob 零交集 | 通过 | 通过 | review subagent |
+| 36 | 独立对抗 review（69 工具调用，全闸独立复跑） | **ACCEPT**：P0×0/P1×0/P2×0/P3×3 | 通过 | P3 清偿 |
+| 37 | P3-1/P3-2 清偿（DEC-4 六键实况披露 + BASELINE #15 更正 + DEDUP_MATRIX 补行）；P3-3 记录不清偿（CORS expose_headers，归属后续波次） | 文档级更正 | 通过 | 提交+PR |
