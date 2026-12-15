@@ -657,6 +657,86 @@ def latest_panel_year() -> Optional[int]:
     return max(numeric) if numeric else None
 
 
+def latest_complete_panel_year(
+    region: str, level: str, indicators: Sequence[str], *, lookback: int = 6,
+) -> Optional[int]:
+    """范围内这些指标「最近一个数据基本完整的年份」。
+
+    最新年份常未收齐（实测县域面板 2024 年成都仅 13/20 个区县有小学指标），
+    按它出图会有一片 No data。取最近若干年里、有值的行政区数达到峰值九成
+    的最新一年；没有数据 / 查询失败返回 None（调用方决定缺省）。
+    """
+    if not region or not indicators:
+        return None
+    try:
+        years = sorted(
+            int(y) for y in (yearbook_catalog().get("panel_years") or [])
+            if isinstance(y, (int, float)) and not isinstance(y, bool)
+        )[-max(1, int(lookback)):]
+        if not years:
+            return None
+        rows = query_county_panel(
+            province=region if level == "province" else "",
+            city=region if level == "city" else "",
+            year_from=years[0], year_to=years[-1],
+            indicators=list(indicators), limit=2000,
+        )
+    except Exception as e:  # noqa: BLE001 — 目录/面板不可用按「无数据」披露
+        logger.warning("[local_yearbook] complete-year probe failed: %s", e)
+        return None
+    if not isinstance(rows, dict) or rows.get("error"):
+        return None
+    per_year: Dict[int, set] = {}
+    for row in rows.get("rows") or []:
+        if _pick_indicator_value(row.get("indicators") or {}, indicators[0]) is None:
+            continue
+        key = str(row.get("adcode") or row.get("county") or "")
+        per_year.setdefault(int(row.get("year") or 0), set()).add(key)
+    if not per_year:
+        return None
+    peak = max(len(keys) for keys in per_year.values())
+    for year in sorted(per_year, reverse=True):
+        if len(per_year[year]) >= 0.9 * peak:
+            return year
+    return None
+
+
+def disclose_panel_coverage(
+    result: Dict[str, Any], region: str, level: str, main_indicator: str, year: int,
+) -> Dict[str, Any]:
+    """出图结果的面板覆盖披露：年份未收齐 → 说明并给出数据完整的年份；一个值
+    都没有 → 区分「指标名不在目录」（给相近指标）与「该年无值」（给有数据的
+    年份）。只加披露键，不改成图数据。"""
+    metadata = result.get("metadata") if isinstance(result.get("metadata"), dict) else {}
+    features = int(metadata.get("features") or 0)
+    matched = int(result.get("count") or 0)
+    if matched and features and matched < features:
+        complete_year = latest_complete_panel_year(region, level, [main_indicator])
+        result.setdefault("degraded", []).append(
+            f"PANEL_YEAR_INCOMPLETE: {year} 年仅 {matched}/{features} 个行政区有 "
+            f"{main_indicator} 的值（其余按无数据渲染）")
+        hint = f"{year} 年面板未收齐（{matched}/{features}）"
+        if complete_year and complete_year != year:
+            hint += f"；{complete_year} 年数据完整，改用 year={complete_year} 重新出图"
+        result["correction_hint"] = hint + "。"
+        return result
+    if not matched:
+        if not any(main_indicator.lower() in name.lower() for name in panel_indicators()):
+            candidates = match_panel_indicators(main_indicator)
+            result["code"] = "UNKNOWN_INDICATOR"
+            result["correction_hint"] = (
+                f"县域面板没有指标 {main_indicator!r}；indicator 传目录内的完整指标名或其子串"
+                + (f"，相近指标：{'、'.join(candidates)}" if candidates else "")
+                + "（get_local_stats_catalog 可查全部指标）。")
+            return result
+        data_year = latest_complete_panel_year(region, level, [main_indicator])
+        result["correction_hint"] = (
+            f"{year} 年没有 {main_indicator} 的值"
+            + (f"；最近有数据的年份是 {data_year}，改用 year={data_year}" if data_year else "")
+            + "；并检查 region 与 region_level（city=下辖区县，province=下辖县）。")
+    return result
+
+
 def indicator_supply_role(name: str) -> str:
     """指标名 → "demand" / "supply" / ""（词汇表判定，未知不猜）。"""
     lowered = (name or "").lower()

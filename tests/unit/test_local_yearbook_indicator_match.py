@@ -76,3 +76,29 @@ def test_ratio_pair_follows_roles_not_caller_order(panel):
     assert demand_supply_pair(["粮食总产量(吨)", "棉花产量(吨)"]) == (
         "粮食总产量(吨)", "棉花产量(吨)")
     assert demand_supply_pair(["粮食总产量(吨)"]) == ("", "")
+
+
+def _panel_with_sparse_latest_year(**kwargs):
+    return {"rows": [
+        {"year": y, "adcode": f"5101{i:02d}", "county": f"区{i}",
+         "indicators": {"普通小学学校数(个)": (None if (y == 2024 and i >= 13) else 5 + i)}}
+        for y in (2022, 2023, 2024) for i in range(20)
+    ]}
+
+
+def test_latest_complete_panel_year_skips_unfinished_latest_year(monkeypatch):
+    """最新年份常未收齐（实测 2024 年成都仅 13/20 个区县有小学指标）：默认年份
+    取最近达到峰值九成的那一年，否则图上会有 7 个区县显示 No data。"""
+    monkeypatch.setattr(local_yearbook, "query_county_panel", _panel_with_sparse_latest_year)
+    monkeypatch.setattr(local_yearbook, "yearbook_catalog",
+                        lambda: {"panel_years": [2000, 2022, 2023, 2024]})
+    assert local_yearbook.latest_complete_panel_year(
+        "成都市", "city", ["普通小学学校数(个)"]) == 2023
+
+
+def test_latest_complete_panel_year_without_data_is_none(monkeypatch):
+    monkeypatch.setattr(local_yearbook, "query_county_panel", lambda **kwargs: {"rows": []})
+    monkeypatch.setattr(local_yearbook, "yearbook_catalog", lambda: {"panel_years": [2024]})
+    assert local_yearbook.latest_complete_panel_year("成都市", "city", ["x"]) is None
+    assert local_yearbook.latest_complete_panel_year("", "city", ["x"]) is None
+    assert local_yearbook.latest_complete_panel_year("成都市", "city", []) is None

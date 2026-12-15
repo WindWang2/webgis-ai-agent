@@ -454,11 +454,14 @@ def register_local_stats_tools(registry: ToolRegistry):
             rows.get("rows") or [], boundaries, main_indicator, year=year_i,
             carry_indicators=extra_indicators,
         )
-        if not result.get("count"):
-            result["correction_hint"] = (
-                "没有把年鉴指标接到行政区面上。检查 region/year/indicator 是否与县域面板一致。"
-            )
-        elif extra_indicators and result.get("result_ref"):
+        from app.services.local_yearbook import disclose_panel_coverage
+
+        # 面板未收齐 / 指标名不在目录：如实披露并给出可执行的下一步
+        # （视觉闭环 QA Case 10 r7：最新年份只有 13/20 个区县有值，图上一片
+        # No data 却没有任何说明）。
+        result = disclose_panel_coverage(result, region, level, main_indicator, year_i)
+        if result.get("count") and extra_indicators:
+            from app.lib.runtime.next_action import PENDING_RESULT_REF
             from app.services.local_yearbook import demand_supply_pair
 
             # 分子/分母按指标的供需角色识别：调用方把供给写在前面也不会
@@ -467,7 +470,8 @@ def register_local_stats_tools(registry: ToolRegistry):
             result["next_action"] = {
                 "tool": "field_compute_preview",
                 "arguments": {
-                    "source_ref": result["result_ref"],
+                    # 哨兵：dispatch 缝在铸造本次结果的 ref 后绑定
+                    "source_ref": PENDING_RESULT_REF,
                     "columns": [{
                         "name": "demand_per_supply",
                         "expression": f"{{{demand}}} / {{{supply}}}",
