@@ -220,8 +220,12 @@ export function composeLiveMapSpec(
   // 点层：可见的是默认原始点，point_cluster 簇层却随镜像一起隐藏。
   // 将镜像层的权威表达投影到可见挂载行，且不再追加其默认 HUD 克隆。
   const mountRowBySpecId = new Map<string, string>();
+  const mountRowByRef = new Map<string, string>();
   for (const row of hud.layers || []) {
     if (row.visible === false) continue;
+    if (typeof row._refId === 'string' && row._refId) {
+      mountRowByRef.set(row._refId, String(row.id));
+    }
     if (typeof row._mapspecLayerId === 'string' && row._mapspecLayerId) {
       mountRowBySpecId.set(row._mapspecLayerId, String(row.id));
     }
@@ -229,17 +233,34 @@ export function composeLiveMapSpec(
   const mountedGeometryLayers: MapSpecLayer[] = [];
   const mountedGeometryRowIds = new Set<string>();
   const mountedSpecIds = new Set<string>();
+  const usedMountLayerIds = new Set<string>();
   for (const layer of committedLayers) {
     const specId = String(layer.id || '');
-    const mountId = mountRowBySpecId.get(specId);
+    const specSource = committed.sources?.[layer.source] as unknown as { ref_id?: string; ref?: string } | undefined;
+    const provenanceRef = (layer as unknown as { provenance?: { result_ref?: string } }).provenance?.result_ref;
+    const dataRef = specSource?.ref_id ?? specSource?.ref ?? provenanceRef;
+    // 一个 ref 可背多个 spec 层（风险面/道路线/避难所点及各自标注）；
+    // HUD 挂载行的单一 specLayerId 只是绑定锚，不限制同 ref 的其它层。
+    const mountId = mountRowBySpecId.get(specId) ?? (dataRef ? mountRowByRef.get(dataRef) : undefined);
     if (!mountId) continue;
+    // 绑定行不再走 HUD 默认几何；只有 spec 仍要求可见时才投权威表达。
+    // expected_visible=false 是 finalize 的明确隐藏，不能因挂载行滞后
+    // visible 而把缓冲区/原始点等中间结果复活（QA Case 6 街道残留）。
+    mountedGeometryRowIds.add(mountId);
+    const intent = (layer as unknown as { cartographic_intent?: { expected_visible?: boolean } }).cartographic_intent;
+    if (intent?.expected_visible === false) {
+      mountedSpecIds.add(specId);
+      continue;
+    }
     // 数据尚未由 ref resolver 拉回时不提前挂空层；下一次 compose 会补上。
     const mountSource = hudSpec.sources?.[mountId];
     if (!mountSource) continue;
     const { label: _label, ...geometryLayer } = layer as MapSpecLayer & { label?: unknown };
+    const renderLayerId = usedMountLayerIds.has(mountId) ? `${mountId}__spec_${specId}` : mountId;
+    usedMountLayerIds.add(renderLayerId);
     mountedGeometryLayers.push({
       ...geometryLayer,
-      id: mountId,
+      id: renderLayerId,
       source: mountId,
       layout: { ...(layer.layout || {}), visibility: 'visible' },
     });

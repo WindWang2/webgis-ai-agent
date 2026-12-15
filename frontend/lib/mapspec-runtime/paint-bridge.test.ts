@@ -225,3 +225,21 @@ describe("sanitizeMapLibreExpression — MapLibre arity", () => {
     ]);
   });
 });
+
+describe('unsupported native paint properties', () => {
+  it('drops fill-outline-width but preserves the rest of the fill style', () => {
+    const paint = toMapLibrePaint({
+      id: 'risk', type: 'fill', source: 's',
+      paint: {
+        'fill-color': ['match', ['get', 'risk_level'], '高', '#d7191c', '#cccccc'],
+        'fill-opacity': 0.48,
+        'fill-outline-color': '#a50f15',
+        'fill-outline-width': 1.2,
+      },
+    } as any, { featureCount: 7 });
+    expect(paint['fill-outline-width']).toBeUndefined();
+    expect(paint['fill-color']).toEqual(['match', ['get', 'risk_level'], '高', '#d7191c', '#cccccc']);
+    expect(paint['fill-opacity']).toBe(0.48);
+    expect(paint['fill-outline-color']).toBe('#a50f15');
+  });
+});

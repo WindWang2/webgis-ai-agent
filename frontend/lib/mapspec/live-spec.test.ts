@@ -193,3 +193,67 @@ describe('visible mount without a pending mirror hide', () => {
     expect(spec.layers.some((layer) => layer.id === 'ref:geojson-abc__point')).toBe(false);
   });
 });
+
+describe('finalize-hidden mount rows', () => {
+  it('does not resurrect intermediate analysis layers with expected_visible=false', () => {
+    const committed = committedSpec();
+    Object.assign(committed.layers[0], { cartographic_intent: { expected_visible: false } });
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'ref:geojson-abc', _mapspecLayerId: 'L1', visible: true })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      {},
+    );
+    expect(spec.layers.find((layer) => layer.id === 'L1')?.layout?.visibility).toBe('none');
+    expect(spec.layers.some((layer) => layer.id === 'ref:geojson-abc')).toBe(false);
+    expect(spec.layers.some((layer) => layer.id === 'ref:geojson-abc__point')).toBe(false);
+  });
+});
+
+describe('multiple spec layers sharing one ref mount', () => {
+  it('expands the ref group without duplicate layer ids or raw HUD geometry', () => {
+    const committed = committedSpec();
+    committed.sources.L1 = { type: 'geojson', ref_id: 'ref:geojson-abc' } as any;
+    committed.layers.push({
+      id: 'L2', source: 'L1', type: 'line',
+      layout: { visibility: 'visible' }, paint: { color: '#ff0033', width: 6 },
+    } as any);
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'ref:geojson-abc', _refId: 'ref:geojson-abc', _mapspecLayerId: 'L1', visible: true })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      {},
+    );
+    const mounted = spec.layers.filter((layer) => layer.source === 'ref:geojson-abc' && layer.layout?.visibility === 'visible');
+    expect(mounted.map((layer) => layer.id)).toEqual(['ref:geojson-abc', 'ref:geojson-abc__spec_L2']);
+    expect(new Set(mounted.map((layer) => layer.id)).size).toBe(2);
+    expect(spec.layers.some((layer) => layer.id === 'ref:geojson-abc__point')).toBe(false);
+  });
+});
+
+describe('six business and label layers on three ref mounts', () => {
+  it('projects all six layers, including native symbol layers', () => {
+    const committed = committedSpec();
+    committed.sources.L1 = { type: 'geojson', ref_id: 'ref:geojson-abc' } as any;
+    committed.layers = [
+      { id: 'risk', source: 'L1', type: 'fill', layout: { visibility: 'visible' }, paint: { color: '#f00' } },
+      { id: 'roads', source: 'L1', type: 'line', layout: { visibility: 'visible' }, paint: { color: '#f00' } },
+      { id: 'shelters', source: 'L1', type: 'circle', layout: { visibility: 'visible' }, paint: { color: '#00a' } },
+      { id: 'risk-labels', source: 'L1', type: 'symbol', layout: { visibility: 'visible', 'text-field': ['get', 'name'] }, paint: {} },
+      { id: 'road-labels', source: 'L1', type: 'symbol', layout: { visibility: 'visible', 'text-field': ['get', 'name'] }, paint: {} },
+      { id: 'shelter-labels', source: 'L1', type: 'symbol', layout: { visibility: 'visible', 'text-field': ['get', 'name'] }, paint: {} },
+    ] as any;
+    const spec = composeLiveMapSpec(
+      committed,
+      { layers: [hudLayer({ id: 'ref:geojson-abc', _refId: 'ref:geojson-abc', _mapspecLayerId: 'shelter-labels', visible: true })], processLayers: {}, activeFilters: {}, is3D: false },
+      {},
+    );
+    const mounted = spec.layers.filter((layer) => layer.source === 'ref:geojson-abc' && layer.layout?.visibility === 'visible');
+    expect(mounted).toHaveLength(6);
+    expect(mounted.filter((layer) => layer.type === 'symbol')).toHaveLength(3);
+  });
+});

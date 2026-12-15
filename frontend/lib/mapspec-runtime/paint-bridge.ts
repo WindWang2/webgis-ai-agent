@@ -140,8 +140,14 @@ function heatmapColorRamp(hotColor: string): unknown[] {
   ];
 }
 
+/** 前缀像合法原生键、但 MapLibre style spec 实际不存在的属性。 */
+const UNSUPPORTED_NATIVE_PAINT_KEYS: Record<string, string> = {
+  "fill-outline-width": "MapLibre style spec has no fill-outline-width property",
+};
+
 /** 键是否是该图层类型的合法 MapLibre 原生 paint 键(按命名空间前缀判定)。 */
 function isNativePaintKey(layerType: string, key: string): boolean {
+  if (key in UNSUPPORTED_NATIVE_PAINT_KEYS) return false;
   if (key.startsWith(`${layerType}-`)) return true;
   // symbol 的 paint 命名空间是 icon-*/text-*,没有 symbol-* 前缀。
   if (layerType === "symbol") {
@@ -202,7 +208,8 @@ export function toMapLibrePaint(
       recordSymbolLawEvidence("unmapped-paint-key", {
         key,
         layerType: layer.type,
-        reason: "neither a canonical key nor a native paint key for this layer type",
+        reason: UNSUPPORTED_NATIVE_PAINT_KEYS[key]
+          ?? "neither a canonical key nor a native paint key for this layer type",
       }, layer.id);
       continue;
     }

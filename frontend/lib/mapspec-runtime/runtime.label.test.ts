@@ -410,3 +410,34 @@ describe("MapSpecRuntime × label sublayers (ADR-0154)", () => {
   });
 
 });
+
+describe('native symbol layout/paint boundary', () => {
+  it('moves misplaced halo properties from layout to paint instead of dropping the layer', () => {
+    const map = makeMockMap();
+    const rt = new MapSpecRuntime(map);
+    const spec: MapSpec = {
+      version: '1.0',
+      sources: {
+        shelters: { type: 'geojson', inlineData: {
+          type: 'FeatureCollection',
+          features: [{ type: 'Feature', properties: { name: '避难所 A' }, geometry: { type: 'Point', coordinates: [104, 30] } }],
+        } },
+      },
+      layers: [{
+        id: 'shelter-labels', source: 'shelters', type: 'symbol',
+        layout: {
+          visibility: 'visible', 'text-field': ['get', 'name'], 'text-size': 11,
+          'text-halo-color': '#ffffff', 'text-halo-width': 2,
+        },
+        paint: { 'text-color': '#004c4c' },
+      } as any],
+    };
+    rt.reconcile(spec);
+    const def = map._calls.addLayer.find((c: any) => c.def.id === 'shelter-labels')?.def;
+    expect(def).toBeTruthy();
+    expect(def.layout['text-halo-color']).toBeUndefined();
+    expect(def.layout['text-halo-width']).toBeUndefined();
+    expect(def.paint['text-halo-color']).toBe('#ffffff');
+    expect(def.paint['text-halo-width']).toBe(2);
+  });
+});

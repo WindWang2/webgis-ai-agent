@@ -1488,12 +1488,22 @@ export class MapSpecRuntime {
     if (g40TypeOverride) baseType = g40TypeOverride;
     if (g40PaintExtra) Object.assign(basePaint, g40PaintExtra);
     for (const key of g40PaintRemove) delete basePaint[key];
+    // Agent 常把 symbol 的 halo paint 键误放进 layout；MapLibre 会因
+    // unknown layout property 拒绝整层。按契约归位并保留证据，不让一个
+    // 错位键吞掉全部名称标注（QA Case 7 r4）。
+    const normalizedLayout: Record<string, unknown> = { ...(layer.layout || {}) };
+    for (const key of ["text-halo-color", "text-halo-width", "icon-halo-color", "icon-halo-width"]) {
+      if (!(key in normalizedLayout)) continue;
+      if (basePaint[key] === undefined) basePaint[key] = normalizedLayout[key];
+      delete normalizedLayout[key];
+      recordSymbolLawEvidence("misplaced-layout-paint-key", { key, movedTo: "paint" }, layer.id);
+    }
     const def: any = {
       id: layer.id,
       type: baseType,
       ...(layer.type === "background" ? {} : { source: layer.source }),
       paint: basePaint,
-      layout: { ...(layer.layout || {}), ...(g40LayoutExtra ?? {}), visibility: vis.visibility },
+      layout: { ...normalizedLayout, ...(g40LayoutExtra ?? {}), visibility: vis.visibility },
     };
     if (g40MainFilterExtra !== undefined) {
       def.filter = def.filter
