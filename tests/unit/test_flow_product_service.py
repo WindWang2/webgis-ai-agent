@@ -287,3 +287,24 @@ async def test_uploaded_ingest_envelope_works_for_inspect_preview_and_apply():
     assert applied["success"], applied.get("error_msg")
     assert len(applied["mapspec"]["layers"]) == 3
     await session_data_manager.clear_session(sid)
+
+
+@pytest.mark.asyncio
+async def test_node_layer_carries_size_legend_with_real_domain():
+    """视觉闭环 QA Case 9：节点层此前没有 legend_spec —— 复合图例只列出携带
+    legend_spec 的层，「节点大小区分核心汇入区」无从读起。尺寸通道是编码字段
+    radius_value（= sqrt(流入+流出合计)），真实值域须随 source_domain 给出。"""
+    sid, _ = await _session_with_source()
+    result = await preview(sid, _config())
+    nodes = next(
+        layer for layer in result["mapspec_fragment"]["layers"]
+        if layer["id"].endswith("-nodes"))
+    legend = nodes["legend_spec"]
+    assert legend["type"] == "continuous"
+    assert legend["field"] == "radius_value" and legend["transform"] == "sqrt"
+    assert legend["source_field"] == "trips"
+    # A→B 8、B→A 3：A、B 的流入+流出合计都是 11
+    assert legend["source_domain"] == [0.0, 11.0]
+    assert legend["max"] == pytest.approx(11 ** 0.5, abs=1e-5)
+    radius_stops = nodes["paint"]["circle-radius"]["stops"]
+    assert radius_stops[1][0] == pytest.approx(11 ** 0.5, abs=1e-5)
