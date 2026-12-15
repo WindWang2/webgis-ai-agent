@@ -6197,6 +6197,7 @@
     "tests/cartography/design_series/test_design_series_cases.py",
     "tests/cartography/test_flow_publication_formats.py",
     "tests/integration/test_pi_od_flow_journey.py",
+    "tests/test_upload_tools.py",
     "tests/unit/test_csv_od_table_fallback.py",
     "tests/unit/test_flow_product.py",
     "tests/unit/test_flow_product_geometry.py",
@@ -10730,7 +10731,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "6eec67d015eb287ab905c8c581bf2b7a468dcc3c925c64cfd1bb1fc9df7d0954",
+ "fingerprint": "657b4705fa8c0c40650aa6e705cd307d870a663bf44d09e30e8a4ed82d5c18ee",
  "gate": {
   "fields": {
    "capabilities": {
@@ -13502,7 +13503,8 @@
     "preview"
    ],
    "tests": [
-    "tests/unit/test_field_compute_tools_v1.py"
+    "tests/unit/test_field_compute_tools_v1.py",
+    "tests/unit/test_yearbook_choropleth_tool_multi.py"
    ],
    "tier": 2
   },
@@ -18205,6 +18207,7 @@
    "tests": [
     "tests/cartography/design_series/test_design_series_cases.py",
     "tests/integration/test_pi_od_flow_journey.py",
+    "tests/test_upload_tools.py",
     "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/gis_harness/test_od_flow_planner.py",
     "tests/unit/gis_tool_conformance/test_local_tool_metadata.py",

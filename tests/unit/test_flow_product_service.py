@@ -50,6 +50,11 @@ async def test_preview_apply_query_restore_and_cross_session_denial():
     assert result["stats"]["gross"]["displayed"] == 11
     assert result["stats"]["gross"]["retained"] == 1.0
     assert result["can_apply"]
+    assert result["next_action"]["arguments"] == {
+        "operation": "apply",
+        "product_ref": result["product_ref"],
+        "expected_revision": result["mapspec_revision"],
+    }
     assert len(result["mapspec_fragment"]["layers"]) == 3
 
     applied = await apply_flow_product_preview(

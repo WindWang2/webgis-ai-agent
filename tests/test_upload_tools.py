@@ -216,6 +216,7 @@ class TestUploadToolsDetachedInstances:
             '{"type":"FeatureCollection","features":[]}', encoding="utf-8")
         (upload_dir / "meta.json").write_text(json.dumps({
             "attributes": ["origin_lng", "destination_lng"],
+            "od_table": {"geometry_role": "origin"},
             "registered_session_ref": {
                 "session_id": "sess-detached", "ref_id": "ref:upload-flow",
             },
@@ -228,3 +229,6 @@ class TestUploadToolsDetachedInstances:
                 upload_id=1, session_id="sess-detached")
         assert result["success"] is True
         assert result["session_ref"] == "ref:upload-flow"
+        assert result["next_action"]["tool"] == "od_flow_edges"
+        assert result["next_action"]["arguments"]["operation"] == "preview"
+        assert result["next_action"]["arguments"]["od_table_ref"] == "ref:upload-flow"

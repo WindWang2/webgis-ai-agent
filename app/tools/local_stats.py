@@ -458,6 +458,20 @@ def register_local_stats_tools(registry: ToolRegistry):
             result["correction_hint"] = (
                 "没有把年鉴指标接到行政区面上。检查 region/year/indicator 是否与县域面板一致。"
             )
+        elif extra_indicators and result.get("result_ref"):
+            demand = main_indicator
+            supply = extra_indicators[0]
+            result["next_action"] = {
+                "tool": "field_compute_preview",
+                "arguments": {
+                    "source_ref": result["result_ref"],
+                    "columns": [{
+                        "name": "demand_per_supply",
+                        "expression": f"{{{demand}}} / {{{supply}}}",
+                    }],
+                },
+                "instruction": "preview 后 field_compute_apply；用 demand_per_supply 画 OrRd 压力面，同 ref polygons_to_points 后以供给字段 size_channel 画中心圆。不要重复查询年鉴。",
+            }
         return result
 
     def get_township_center(name: str, adcode: Union[str, int] = "") -> dict:

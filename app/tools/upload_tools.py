@@ -166,6 +166,8 @@ def register_upload_tools(registry: ToolRegistry):
                 with open(meta_path, "r", encoding="utf-8") as f:
                     meta = json.load(f)
                 info["attributes"] = meta.get("attributes", [])
+                if isinstance(meta.get("od_table"), dict):
+                    info["od_table"] = meta["od_table"]
                 # register_ref=true 的上传会把会话 ref 绑定写回 meta；工具链
                 # 需要它直接把上传表喂给空间/OD/制图工具（此前只能拿到
                 # 数字 upload_id，拿不到 session_ref —— QA Case 9 r2）。
@@ -207,5 +209,17 @@ def register_upload_tools(registry: ToolRegistry):
                 info["width"] = meta.get("width")
                 info["height"] = meta.get("height")
                 info["dtype"] = meta.get("dtype")
+
+        if info.get("session_ref") and isinstance(info.get("od_table"), dict):
+            info["next_action"] = {
+                "tool": "od_flow_edges",
+                "arguments": {
+                    "od_table_ref": info["session_ref"],
+                    "operation": "preview",
+                    "top_n": 50,
+                    "aggregate": "bidirectional",
+                },
+                "instruction": "用返回 product_ref 与 mapspec_revision 直接 operation=apply；不要 legacy build、prepare_dataset 或重复检索。",
+            }
 
         return {"success": True, **info}

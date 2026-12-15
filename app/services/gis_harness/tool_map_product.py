@@ -88,7 +88,7 @@ def _categorical_legend_for_layer(layer: Dict[str, Any]) -> Optional[Dict[str, A
     label = layer.get("label")
     title = (
         label if isinstance(label, str) and label
-        else str(layer.get("title") or layer.get("name") or "")
+        else str(layer.get("title") or layer.get("name") or layer.get("id") or "")
     )
     if isinstance(expression, list) and len(expression) >= 5 and expression[0] == "match":
         getter = expression[1]
@@ -110,6 +110,13 @@ def _categorical_legend_for_layer(layer: Dict[str, Any]) -> Optional[Dict[str, A
             "categories": [{"key": title, "label": title, "color": expression}],
         }
     return None
+
+
+def _has_point_cluster_window(layer: Dict[str, Any]) -> bool:
+    return any(
+        isinstance(w, dict) and w.get("mode") == "point_cluster"
+        for w in (layer.get("representation") or {}).get("windows", [])
+    )
 
 
 async def webgis_map_product(
@@ -325,9 +332,15 @@ async def webgis_map_product(
     primary_layer = next(
         (ly for ly in plan.map_layers if ly.role == "primary" and ly.enabled), None
     )
+    has_cluster_plan = any(
+        _has_point_cluster_window(ly)
+        for ly in spec.get("layers", [])
+        if isinstance(ly.get("id"), str) and ly["id"] in committed_layer_ids
+    )
     need_heatmap = (
         primary_layer is not None
         and primary_layer.layer_type == "heatmap"
+        and not has_cluster_plan
         and not any(
             b.get("layer_type") == "heatmap" or b["cartography"] == "visual_heatmap"
             for b in bound_layers

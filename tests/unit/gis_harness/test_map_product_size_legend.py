@@ -44,16 +44,27 @@ def test_match_paint_infers_categorical_legend_without_changing_style():
     ]
 
 
-def test_constant_paint_needs_display_name_and_existing_legend_wins():
+def test_constant_paint_uses_layer_id_fallback_and_existing_legend_wins():
     from app.services.gis_harness.tool_map_product import _categorical_legend_for_layer
 
-    assert _categorical_legend_for_layer({
-        "type": "circle", "paint": {"circle-color": "#0072b2"},
-    }) is None
     shelters = _categorical_legend_for_layer({
-        "type": "circle", "label": "应急避难所",
+        "id": "emergency-shelters", "type": "circle",
         "paint": {"circle-color": "#0072b2"},
     })
+    assert shelters["title"] == "emergency-shelters"
     assert shelters["categories"][0]["color"] == "#0072b2"
     existing = {"legend_spec": {"type": "graduated"}, "type": "circle"}
     assert _categorical_legend_for_layer(existing) is None
+
+
+def test_cluster_window_is_detected_for_heatmap_suppression():
+    from app.services.gis_harness.tool_map_product import _has_point_cluster_window
+
+    assert _has_point_cluster_window({"representation": {"windows": [
+        {"min_zoom": 0, "max_zoom": 14, "mode": "point_cluster"},
+        {"min_zoom": 14, "max_zoom": 24, "mode": "raw"},
+    ]}}) is True
+    assert _has_point_cluster_window({"representation": {"windows": [
+        {"min_zoom": 0, "max_zoom": 24, "mode": "raw"},
+    ]}}) is False
+    assert _has_point_cluster_window({}) is False

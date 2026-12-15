@@ -206,4 +206,10 @@ def register_scale_profile_tools(registry: ToolRegistry) -> None:
         result["success"] = receipt.get("status") in ("preview", "committed")
         if not result["success"]:
             result["error"] = receipt.get("error") or str(receipt.get("status"))
+        elif receipt.get("status") == "committed":
+            result["next_action"] = {
+                "tool": "webgis_thematic_style_inspect",
+                "arguments": {"layer_id": layer},
+                "instruction": "读取 revision 与真实值域后顶层 webgis_thematic_style_apply(size_channel)，不要重新取数。",
+            }
         return result

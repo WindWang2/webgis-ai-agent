@@ -217,6 +217,15 @@ async def _preview_envelope(session_id: str, product: Dict[str, Any], *, cache_h
         "blocking_reasons": [] if edge_count else ["empty_display_set"],
         "mapspec_fragment": product["mapspec"],
         "mapspec_revision": int(state.get("_cartographic_mutation_revision") or 0),
+        "next_action": {
+            "tool": "od_flow_edges",
+            "arguments": {
+                "operation": "apply",
+                "product_ref": product["product_ref"],
+                "expected_revision": int(state.get("_cartographic_mutation_revision") or 0),
+            },
+            "instruction": "直接 apply 这个 preview 的 product_ref 与 revision，不要重新 build 或修改 flow 配置。",
+        } if edge_count > 0 else None,
     }
 
 

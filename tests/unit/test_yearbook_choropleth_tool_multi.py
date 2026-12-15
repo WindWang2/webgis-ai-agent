@@ -47,6 +47,23 @@ def test_list_indicator_first_classifies_rest_carry(_tool):
     assert _tool["build"] == ("普通小学学校数", ("普通小学在校生数",), 2023)
 
 
+def test_multi_indicator_result_points_to_ratio_compute(_tool, monkeypatch):
+    monkeypatch.setattr(
+        "app.services.local_yearbook.build_yearbook_choropleth",
+        lambda *args, **kwargs: {"count": 1, "result_ref": "ref:yearbook-test"},
+    )
+    out = _tool["fn"](
+        "成都市", ["普通小学在校生数(人)", "普通小学学校数(个)"],
+        year=2023, region_level="city",
+    )
+    action = out["next_action"]
+    assert action["tool"] == "field_compute_preview"
+    assert action["arguments"]["source_ref"] == "ref:yearbook-test"
+    assert action["arguments"]["columns"][0]["expression"] == (
+        "{普通小学在校生数(人)} / {普通小学学校数(个)}"
+    )
+
+
 def test_empty_indicator_list_is_a_self_correcting_error(_tool):
     out = _tool["fn"]("成都市", ["", "  "], year=2023)
     assert out["error"]

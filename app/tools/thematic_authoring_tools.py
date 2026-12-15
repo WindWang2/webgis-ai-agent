@@ -98,6 +98,11 @@ def register_thematic_authoring_tools(registry: ToolRegistry) -> None:
             out["can_undo"] = result.get("can_undo")
             out["mutations"] = result.get("mutations")
             out["reconcile_via"] = "mapspec_event"
+            out["next_action"] = {
+                "tool": "webgis_map_product",
+                "arguments": {"layer_ids": [result.get("layer_id")], "query": "专题地图"},
+                "instruction": "只调用一次 map_product，自动选择 size/line/composite 图例；不要再手工修补组件或追加热力产品。",
+            }
         else:
             out["current_fingerprint"] = result.get("current_fingerprint")
             out["candidate_fingerprint"] = result.get("candidate_fingerprint")
