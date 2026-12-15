@@ -24,15 +24,19 @@ typed 400 走 ``detail={"code","message"}``。审批四动作不在此重复建�
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user, get_owner_token
 from app.core.database import get_async_db, get_db
 from app.services.jobs.store import DurableJobStore, JobNotFound
+
+if TYPE_CHECKING:
+    from app.models.yearbook_publication import YearbookPublication
 
 logger = logging.getLogger(__name__)
 
@@ -50,9 +54,93 @@ class YearbookIndicator(BaseModel):
     dataset: str
 
 
+class YearbookEventView(BaseModel):
+    """发布审计事件投影（approval 事件与发布事件同形字段）。"""
+
+    id: int
+    product_id: str
+    publication_id: object = None
+    action: str
+    actor: str = ""
+    from_version: object = None
+    to_version: object = None
+    detail: object = None
+    created_at: str = ""
+
+
+class YearbookDatasetCatalog(BaseModel):
+    """指标目录单数据集（动态词表来自 yearbook_catalog）。"""
+
+    dataset: str
+    label: str
+    years: List[int] = Field(default_factory=list)
+    rows: Optional[int] = None
+    indicators: List[YearbookIndicator] = Field(default_factory=list)
+
+
+class YearbookBatchPlanView(BaseModel):
+    """批量出图提交回执的 plan 摘要。"""
+
+    map_count: int = 0
+    template: str = ""
+    regions: int = 0
+    indicators: int = 0
+    year: Optional[int] = None
+    region_level: str = ""
+
+
+class YearbookJobView(BaseModel):
+    """durable job 状态投影（progress 由任务体上报，int/float/None）。"""
+
+    job_id: str
+    status: str
+    task_type: str
+    display_name: object = None
+    progress: object = None
+    created_at: str = ""
+    completed_at: str = ""
+
+
+class YearbookApprovalView(BaseModel):
+    """审批态投影（events 与发布事件同形）。"""
+
+    approval_status: str = ""
+    events: List[YearbookEventView] = Field(default_factory=list)
+
+
+class YearbookPublicationSummary(BaseModel):
+    """版本族单行摘要（状态列表用）。"""
+
+    id: str
+    version: int
+    is_current: bool
+    title: str = ""
+    status: str = ""
+    rollback_of: object = None
+    published_at: str = ""
+
+
+class YearbookPublicationDetailView(BaseModel):
+    """发布版本详情（冻结快照 + 审计事件时间线；领域表 String(36) PK）。"""
+
+    id: str
+    product_id: str
+    version: int
+    is_current: bool
+    batch_job_id: Optional[int] = None
+    title: str = ""
+    status: str = ""
+    snapshot: object = None
+    rollback_of: object = None
+    published_by: object = None
+    published_at: str = ""
+    created_at: str = ""
+    events: List[YearbookEventView] = Field(default_factory=list)
+
+
 class YearbookIndicatorsResponse(BaseModel):
     available: bool
-    datasets: List[Dict[str, Any]] = Field(default_factory=list)
+    datasets: List[YearbookDatasetCatalog] = Field(default_factory=list)
     total: int = 0
     q: str = ""
     note: str = ""
@@ -63,7 +151,7 @@ class YearbookIndicatorsResponse(BaseModel):
 class YearbookQueryResponse(BaseModel):
     dataset: str
     count: int = 0
-    rows: List[Dict[str, Any]] = Field(default_factory=list)
+    rows: List[Dict[str, object]] = Field(default_factory=list)
     truncated: bool = False
     note: str = ""
 
@@ -72,7 +160,7 @@ class YearbookRegionsResponse(BaseModel):
     available: bool
     dataset: str
     count: int = 0
-    regions: List[Dict[str, Any]] = Field(default_factory=list)
+    regions: List[Dict[str, object]] = Field(default_factory=list)
     truncated: bool = False
     error: str = ""
 
@@ -82,16 +170,16 @@ class YearbookBatchSubmitResponse(BaseModel):
     job_id: str
     status: str
     idempotent_reuse: bool = False
-    plan: Dict[str, Any] = Field(default_factory=dict)
+    plan: YearbookBatchPlanView = Field(default_factory=YearbookBatchPlanView)
     message: str = ""
     poll_url: str = ""
 
 
 class YearbookBatchStatusResponse(BaseModel):
-    job: Dict[str, Any]
-    result: Optional[Dict[str, Any]] = None
-    approval: Dict[str, Any] = Field(default_factory=dict)
-    publications: List[Dict[str, Any]] = Field(default_factory=list)
+    job: YearbookJobView
+    result: Optional[Dict[str, object]] = None
+    approval: YearbookApprovalView = Field(default_factory=YearbookApprovalView)
+    publications: List[YearbookPublicationSummary] = Field(default_factory=list)
     poll_url: str = ""
     cancel_url: str = ""
 
@@ -104,8 +192,8 @@ class YearbookPublishRequest(BaseModel):
 
 
 class YearbookPublicationView(BaseModel):
-    publication: Dict[str, Any]
-    events: List[Dict[str, Any]] = Field(default_factory=list)
+    publication: YearbookPublicationDetailView
+    events: List[YearbookEventView] = Field(default_factory=list)
 
 
 class YearbookRollbackRequest(BaseModel):
@@ -125,36 +213,38 @@ def _typed_400(code: str, message: str) -> HTTPException:
     return HTTPException(status_code=400, detail={"code": code, "message": message})
 
 
-def _publication_view(row, events) -> Dict[str, Any]:
-    return {
-        "id": row.id,
-        "product_id": row.product_id,
-        "version": row.version,
-        "is_current": bool(row.is_current),
-        "batch_job_id": row.batch_job_id,
-        "title": row.title,
-        "status": row.status,
-        "snapshot": row.snapshot,
-        "rollback_of": row.rollback_of,
-        "published_by": row.published_by,
-        "published_at": str(row.published_at or ""),
-        "created_at": str(row.created_at or ""),
-        "events": [_event_view(e) for e in events],
-    }
+def _publication_view(
+    row: "YearbookPublication", events: Sequence[Any],
+) -> YearbookPublicationDetailView:
+    return YearbookPublicationDetailView(
+        id=row.id,
+        product_id=row.product_id,
+        version=row.version,
+        is_current=bool(row.is_current),
+        batch_job_id=row.batch_job_id,
+        title=row.title,
+        status=row.status,
+        snapshot=row.snapshot,
+        rollback_of=row.rollback_of,
+        published_by=row.published_by,
+        published_at=str(row.published_at or ""),
+        created_at=str(row.created_at or ""),
+        events=[_event_view(e) for e in events],
+    )
 
 
-def _event_view(e) -> Dict[str, Any]:
-    return {
-        "id": e.id,
-        "product_id": e.product_id,
-        "publication_id": e.publication_id,
-        "action": e.action,
-        "actor": e.actor,
-        "from_version": e.from_version,
-        "to_version": e.to_version,
-        "detail": e.detail,
-        "created_at": str(e.created_at or ""),
-    }
+def _event_view(e: Any) -> YearbookEventView:
+    return YearbookEventView(
+        id=e.id,
+        product_id=e.product_id,
+        publication_id=e.publication_id,
+        action=e.action,
+        actor=e.actor,
+        from_version=e.from_version,
+        to_version=e.to_version,
+        detail=e.detail,
+        created_at=str(e.created_at or ""),
+    )
 
 
 # ── WP1：目录 / 查询 / 地区 ──────────────────────────────────────────────
@@ -173,7 +263,7 @@ async def list_yearbook_indicators(
 
     catalog = yearbook_catalog()
     needle = q.strip().lower()
-    datasets: List[Dict[str, Any]] = []
+    datasets: List[Dict[str, object]] = []
     if catalog.get("available"):
         datasets.append({
             "dataset": "township",
@@ -240,7 +330,8 @@ async def query_yearbook(
     adcode = region_s if is_code else ""
     name_s = name.strip()
 
-    def _panel(adcode_: str, name_: str, province_: str, city_: str):
+    def _panel(adcode_: str, name_: str, province_: str,
+               city_: str) -> Dict[str, object]:
         return query_county_panel(
             name=name_,
             adcode=adcode_,
@@ -365,7 +456,7 @@ async def submit_yearbook_batch_route(
 @router.get("/batch/{job_id}", response_model=YearbookBatchStatusResponse)
 async def get_yearbook_batch(
     job_id: str,
-    db=Depends(get_async_db),
+    db: AsyncSession = Depends(get_async_db),
     sdb: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
@@ -435,7 +526,7 @@ async def get_yearbook_batch(
 async def publish_yearbook_batch(
     job_id: str,
     body: YearbookPublishRequest,
-    db=Depends(get_async_db),
+    db: AsyncSession = Depends(get_async_db),
     sdb: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
@@ -490,9 +581,9 @@ async def publish_yearbook_batch(
 
 
 async def _publication_for_owner(
-    db, sdb: Session, publication_id: str,
+    db: AsyncSession, sdb: Session, publication_id: str,
     user: dict, owner_token: Optional[str],
-):
+) -> "YearbookPublication":
     """版本行 + 归属验证（经源 batch job 的 owner 三元组；404 不泄露）。"""
     from app.services.local_cartography.publications import get_publication
 
@@ -511,7 +602,7 @@ async def _publication_for_owner(
 @router.get("/publications/{publication_id}", response_model=YearbookPublicationView)
 async def get_yearbook_publication(
     publication_id: str,
-    db=Depends(get_async_db),
+    db: AsyncSession = Depends(get_async_db),
     sdb: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
@@ -530,7 +621,7 @@ async def get_yearbook_publication(
 async def rollback_yearbook_publication(
     publication_id: str,
     body: YearbookRollbackRequest,
-    db=Depends(get_async_db),
+    db: AsyncSession = Depends(get_async_db),
     sdb: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),

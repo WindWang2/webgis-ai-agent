@@ -22,13 +22,50 @@
 from __future__ import annotations
 
 import statistics
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, TypedDict
 
 from app.services.local_yearbook import (
     _CHOROPLETH_BLUES,
     build_yearbook_choropleth,
     _pick_indicator_value,
 )
+
+
+class YearbookChartPoint(TypedDict):
+    """chart_panel 载荷单点（donut/bar 共用）。"""
+
+    name: str
+    value: float
+
+
+class YearbookDisclosure(TypedDict):
+    """模板层披露条目（code 闭词表 = DISCLOSURE_CODES）。"""
+
+    code: str
+    detail: str
+
+
+class TemplateSummary(TypedDict, total=False):
+    """逐模板 summary（键集随模板不同，total=False 允许子集）。"""
+
+    indicator: str
+    year: Optional[int]
+    matched: int
+    features: int
+    classes: int
+    regions: int
+    total: float
+    ranked_total: int
+
+
+class TemplateBuildResult(TypedDict):
+    """``build_map`` 结果包络（mapspec 内部形状归 MapSpec 编译器所有）。"""
+
+    template: str
+    mapspec: Dict[str, object]
+    legend_spec: Optional[Dict[str, object]]
+    disclosures: List[YearbookDisclosure]
+    summary: TemplateSummary
 
 #: 模板词表（路由与前端同源）。
 TEMPLATES: Tuple[str, ...] = ("choropleth", "share", "ranked")
@@ -89,7 +126,7 @@ def _as_float(value: Any) -> Optional[float]:
 
 
 def extract_series(
-    rows: Sequence[Dict[str, Any]],
+    rows: Sequence[Dict[str, object]],
     indicator: str,
     *,
     region_key: str = "county",
@@ -127,9 +164,9 @@ def value_disclosures(
     *,
     matched: int,
     total: int,
-) -> List[Dict[str, str]]:
+) -> List[YearbookDisclosure]:
     """值集 → 披露码列表（零方差 / 空值主导 / 极值主导；detail 可读）。"""
-    disclosures: List[Dict[str, str]] = []
+    disclosures: List[YearbookDisclosure] = []
     if total > 0 and matched < total * NULL_DOMINANT_RATIO:
         disclosures.append({
             "code": "choropleth_null_dominant",
@@ -155,7 +192,7 @@ def value_disclosures(
     return disclosures
 
 
-def _fc_values(fc: Dict[str, Any], field: str) -> Tuple[List[float], int, int]:
+def _fc_values(fc: Dict[str, object], field: str) -> Tuple[List[float], int, int]:
     """join 后 FeatureCollection → (非空值集, matched, total)。"""
     features = fc.get("features") if isinstance(fc.get("features"), list) else []
     values: List[float] = []
@@ -176,7 +213,7 @@ def _step_paint(
     field: str,
     breaks: List[float],
     colors: List[str],
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """breaks + 色带 → step paint 表达式（仓内约定，SVG 编译器直读）。
 
     图例第 j 档 = ``[breaks[j], breaks[j+1])`` 用 ``colors[j]``；step 语义
@@ -198,8 +235,8 @@ def _step_paint(
 
 
 def build_choropleth(
-    rows: Sequence[Dict[str, Any]],
-    boundaries: Dict[str, Any],
+    rows: Sequence[Dict[str, object]],
+    boundaries: Dict[str, object],
     indicator: str,
     *,
     year: Optional[int] = None,
@@ -208,7 +245,7 @@ def build_choropleth(
     title: str = "",
     label_field: str = "dt_name",
     shared_breaks: Optional[Sequence[float]] = None,
-) -> Dict[str, Any]:
+) -> TemplateBuildResult:
     """分级统计图模板 → {template, mapspec, legend_spec, disclosures, summary}。
 
     连接与分级复用 ``build_yearbook_choropleth``（quantile class breaks
@@ -252,7 +289,7 @@ def build_choropleth(
     has_legend = isinstance(legend, dict)
     colors = list((legend or {}).get("palette_colors") or [])
     breaks = list((legend or {}).get("breaks") or [])
-    layer: Dict[str, Any] = {
+    layer: Dict[str, object] = {
         "id": "yearbook-choropleth",
         "source": "yearbook",
         "type": "fill",
@@ -277,7 +314,7 @@ def build_choropleth(
         },
         "visible": True,
     }
-    draft: Dict[str, Any] = {
+    draft: Dict[str, object] = {
         "version": "1.0",
         "sources": {"yearbook": {"type": "geojson", "inlineData": joined.get("data")}},
         "layers": [layer],
@@ -302,10 +339,10 @@ def _chart_points(
     *,
     max_categories: int,
     cap_code: Optional[str],
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+) -> Tuple[List[YearbookChartPoint], List[YearbookDisclosure]]:
     """排序序列 → chart 载荷点集（截断在模板层显式披露，不静默丢类目）。"""
-    disclosures: List[Dict[str, str]] = []
-    points: List[Dict[str, Any]] = []
+    disclosures: List[YearbookDisclosure] = []
+    points: List[YearbookChartPoint] = []
     for name, value in series:
         if value is None:
             continue
@@ -320,12 +357,12 @@ def _chart_points(
 
 
 def build_share(
-    rows: Sequence[Dict[str, Any]],
+    rows: Sequence[Dict[str, object]],
     indicator: str,
     *,
     region_key: str = "county",
     title: str = "",
-) -> Dict[str, Any]:
+) -> TemplateBuildResult:
     """占比图模板（donut）→ 各区域指标占总量的百分比。
 
     总量 ≤ 0 → typed ``share_total_nonpositive``（占比无定义，不假绿）。
@@ -340,8 +377,8 @@ def build_share(
         raise TemplateError(
             "share_total_nonpositive",
             f"指标 {needle!r} 非正值合计 {total:g}——占比无定义")
-    disclosures: List[Dict[str, str]] = []
-    points: List[Dict[str, Any]] = []
+    disclosures: List[YearbookDisclosure] = []
+    points: List[YearbookChartPoint] = []
     for name, value in series:
         if value is None or value <= 0:
             continue
@@ -358,7 +395,7 @@ def build_share(
         "title": title or f"{needle} 占比（%）",
         "data": points,
     }
-    draft: Dict[str, Any] = {
+    draft: Dict[str, object] = {
         "version": "1.0",
         "sources": {},
         "layers": [],
@@ -385,12 +422,12 @@ def build_share(
 
 
 def build_ranked(
-    rows: Sequence[Dict[str, Any]],
+    rows: Sequence[Dict[str, object]],
     indicator: str,
     *,
     region_key: str = "county",
     title: str = "",
-) -> Dict[str, Any]:
+) -> TemplateBuildResult:
     """排名图模板（bar，值降序）→ 有界 12 类（超额显式披露）。"""
     needle = str(indicator or "").strip()
     if not needle:
@@ -406,7 +443,7 @@ def build_ranked(
         "title": title or f"{needle} 排名",
         "data": points,
     }
-    draft: Dict[str, Any] = {
+    draft: Dict[str, object] = {
         "version": "1.0",
         "sources": {},
         "layers": [],
@@ -434,9 +471,9 @@ def build_ranked(
 
 def build_map(
     template: str,
-    rows: Sequence[Dict[str, Any]],
+    rows: Sequence[Dict[str, object]],
     indicator: str,
-    boundaries: Optional[Dict[str, Any]] = None,
+    boundaries: Optional[Dict[str, object]] = None,
     *,
     year: Optional[int] = None,
     classes: int = 5,
@@ -444,7 +481,7 @@ def build_map(
     region_key: str = "county",
     title: str = "",
     shared_breaks: Optional[Sequence[float]] = None,
-) -> Dict[str, Any]:
+) -> TemplateBuildResult:
     """分派入口（template 词表闭集合；词表外 typed 拒绝）。"""
     if template not in TEMPLATES:
         raise TemplateError(
