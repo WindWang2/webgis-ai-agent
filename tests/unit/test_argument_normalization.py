@@ -481,3 +481,59 @@ def test_none_string_coercion_without_model_is_noop():
     args, repairs = normalize_tool_arguments("x", {"requested_density_unit": "None"})
     assert args["requested_density_unit"] == "None"
     assert repairs == ()
+
+
+# --- 裸 id 折叠（视觉闭环 QA Case 9：列表回 `id`、详情却要 `upload_id`） ---
+# 由 args model 推导，不按工具点名：模型未声明 `id`、唯一的 `<实体>_id` 为必填
+# 且缺席时，裸 `id` 只可能指它 —— 原样放行必然校验失败，折叠只把必败调用变可用。
+
+class MockUploadInfoModel(BaseModel):
+    upload_id: int
+    session_id: Optional[str] = None
+
+
+class MockOptionalIdModel(BaseModel):
+    operations: List[Any] = Field(default_factory=list)
+    client_mutation_id: Optional[str] = None
+    session_id: Optional[str] = None
+
+
+class MockTwoIdModel(BaseModel):
+    dataset_id: str
+    profile_id: str
+
+
+class MockDeclaresIdModel(BaseModel):
+    id: int
+
+
+def test_bare_id_folds_to_sole_required_entity_id_with_evidence():
+    args, repairs = normalize_tool_arguments(
+        "get_upload_info", {"id": 18, "session_id": "sess-1"}, MockUploadInfoModel)
+    assert args == {"upload_id": 18, "session_id": "sess-1"}
+    assert [(r.kind, r.source, r.target) for r in repairs] == [
+        ("field_alias", "id", "upload_id")]
+
+
+def test_bare_id_stays_untouched_when_target_is_optional_or_ambiguous():
+    # 可选的幂等键不是裸 id 的显然所指 —— 留给校验错误报出正名
+    args, repairs = normalize_tool_arguments(
+        "x", {"id": 7, "session_id": "s"}, MockOptionalIdModel)
+    assert args == {"id": 7, "session_id": "s"}
+    assert repairs == ()
+    # 两个实体 id：所指不明，不猜
+    args, repairs = normalize_tool_arguments("y", {"id": 7}, MockTwoIdModel)
+    assert args == {"id": 7}
+    assert repairs == ()
+
+
+def test_bare_id_never_shadows_declared_or_present_target():
+    # 模型自己声明了 id：那是正名字段，原样保留
+    args, repairs = normalize_tool_arguments("z", {"id": 7}, MockDeclaresIdModel)
+    assert args == {"id": 7}
+    assert repairs == ()
+    # 正名已在场：声明字段永远优先（多出的 id 交给校验报 unknown field）
+    args, repairs = normalize_tool_arguments(
+        "get_upload_info", {"id": 18, "upload_id": 4}, MockUploadInfoModel)
+    assert args == {"id": 18, "upload_id": 4}
+    assert repairs == ()

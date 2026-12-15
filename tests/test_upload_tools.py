@@ -232,3 +232,19 @@ class TestUploadToolsDetachedInstances:
         assert result["next_action"]["tool"] == "od_flow_edges"
         assert result["next_action"]["arguments"]["operation"] == "preview"
         assert result["next_action"]["arguments"]["od_table_ref"] == "ref:upload-flow"
+
+    @pytest.mark.asyncio
+    async def test_info_accepts_bare_id_from_list_payload(self, registry, sqlite_session):
+        """list_uploaded_data 回 uploads[].id；详情若以裸 id 调用，不得白耗一次纠偏
+        回合（QA Case 9 r6：模型先传 id 被拒再改 upload_id）。折叠由 args model
+        推导（唯一的必填 <实体>_id），不是对工具点名。"""
+        from app.lib.runtime.context import bind_runtime_context
+        with patch("app.core.database.SessionLocal", sqlite_session), \
+                patch("pathlib.Path.exists", return_value=False), \
+                bind_runtime_context(session_id="sess-detached"):
+            register_upload_tools(registry)
+            result = await registry.dispatch(
+                "get_upload_info", {"id": 1}, session_id="sess-detached")
+        assert result["success"] is True
+        assert result["id"] == 1
+        assert result["original_name"] == "flow.geojson"

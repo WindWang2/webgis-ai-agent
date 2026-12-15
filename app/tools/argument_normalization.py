@@ -393,6 +393,33 @@ def coerce_none_strings(
     return repairs
 
 
+# 列表类工具回 ``id``，详情类工具却以实体命名入参（uploads[].id →
+# get_upload_info(upload_id)）。裸 ``id`` 在「模型未声明 id、唯一的 <实体>_id
+# 为必填且缺席」时所指唯一：原样放行必然校验失败（unknown field + missing），
+# 折叠只把必败调用变可用。可选 id（幂等键等）与多个实体 id 不猜 —— 留给
+# 校验错误报出正名。session_id 是 dispatch 注入的上下文键，不是实体 id。
+_INJECTED_CONTEXT_FIELDS = frozenset({"session_id"})
+
+
+def fold_bare_id_to_entity_id(
+    args: Dict[str, Any], model: Optional[Type[BaseModel]]
+) -> List[ArgRepair]:
+    """裸 ``id`` → 模型唯一的必填 ``<实体>_id``；返回修复证据。"""
+    if model is None or "id" not in args or "id" in model.model_fields:
+        return []
+    entity_ids = [
+        name for name, field in model.model_fields.items()
+        if name.endswith("_id") and name not in _INJECTED_CONTEXT_FIELDS
+        and field.is_required()
+    ]
+    if len(entity_ids) != 1 or entity_ids[0] in args:
+        return []
+    target = entity_ids[0]
+    args[target] = args.pop("id")
+    return [ArgRepair(kind="field_alias", source="id", target=target,
+                      detail="bare id -> sole required entity id")]
+
+
 def normalize_tool_arguments(
     name: str,
     arguments: dict,
@@ -478,7 +505,8 @@ def normalize_tool_arguments(
                 ))
                 break
 
-    # 末位：Optional 字段上的 None 样字符串 → null（折叠后的值一并覆盖）
+    # 末位：裸 id → 唯一必填实体 id；随后 Optional 字段上的 None 样字符串 → null
+    repairs.extend(fold_bare_id_to_entity_id(args, model))
     repairs.extend(coerce_none_strings(args, model))
 
     return args, tuple(repairs)
