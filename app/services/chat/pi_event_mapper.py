@@ -40,15 +40,25 @@ def _sanitize_for_client(text: str) -> str:
 
 
 def _extract_error_text(result: Any) -> str:
-    """Extract error text from a tool result, sanitized for SSE output."""
+    """Extract error text from a tool result, sanitized for SSE output.
+
+    多文本块结果按序拼接。组合脚本（codemode）失败时首个文本块只是
+    「Script failed … Output:」表头，真正的 ``Script error:`` 在后续块里 ——
+    只取首块会让前端步骤报错与轨迹只剩表头，用户与排查都看不到原因
+    （视觉闭环 QA：Case 3/4/5 的 Agent 空转都带着这种「无原因」的脚本失败）。
+    """
     if isinstance(result, dict):
         content = result.get("content", [])
         if isinstance(content, list) and content:
-            first = content[0]
-            if isinstance(first, dict):
-                raw = first.get("text", str(result))
-            else:
-                raw = str(first)
+            texts: list[str] = []
+            for block in content:
+                if isinstance(block, dict):
+                    text = block.get("text")
+                    if isinstance(text, str) and text.strip():
+                        texts.append(text)
+                else:
+                    texts.append(str(block))
+            raw = "\n".join(texts) if texts else str(result)
         else:
             raw = result.get("message", str(result))
     else:
