@@ -395,7 +395,8 @@ def register_local_stats_tools(registry: ToolRegistry):
         param_descriptions={
             "region": "统计范围，如 '四川省'、'成都市'",
             "region_level": "province（下辖县）或 city（下辖区县）",
-            "indicator": "年鉴指标名或子串，如 '人均地区生产总值'",
+            "indicator": "年鉴指标名或子串，如 '人均地区生产总值'；可传列表："
+                         "首个指标分级填色，其余只作属性挂到面上（供需/双变量对比）",
             "year": "数据年（县域面板年份，不是出版年）",
         },
         execution_policy=ToolExecutionPolicy.THREAD,
@@ -415,7 +416,7 @@ def register_local_stats_tools(registry: ToolRegistry):
     )
     def map_local_yearbook_choropleth(
         region: str,
-        indicator: str,
+        indicator: Union[str, List[str]],
         year: Union[int, str] = 2020,
         region_level: str = "province",
     ) -> dict:
@@ -424,12 +425,22 @@ def register_local_stats_tools(registry: ToolRegistry):
 
         year_i = _to_int(year, 2020)
         level = "city" if str(region_level).strip().lower() == "city" else "province"
+        # 指标可为列表：首个用于分级填色，其余只作为属性接到面上。
+        wanted = [indicator] if isinstance(indicator, str) else [
+            str(item).strip() for item in indicator if str(item).strip()]
+        wanted = list(dict.fromkeys(item for item in wanted if item))
+        if not wanted:
+            return {
+                "error": "indicator 不能为空",
+                "correction_hint": "indicator 需传年鉴指标名或子串（可传列表，首个用于分级填色）。",
+            }
+        main_indicator, extra_indicators = wanted[0], wanted[1:]
         rows = query_county_panel(
             province=region if level == "province" else "",
             city=region if level == "city" else "",
             year_from=year_i,
             year_to=year_i,
-            indicators=[indicator],
+            indicators=wanted,
             limit=2000,
         )
         if rows.get("error"):
@@ -440,7 +451,8 @@ def register_local_stats_tools(registry: ToolRegistry):
         if isinstance(boundaries, dict) and boundaries.get("error"):
             return boundaries
         result = build_yearbook_choropleth(
-            rows.get("rows") or [], boundaries, indicator, year=year_i,
+            rows.get("rows") or [], boundaries, main_indicator, year=year_i,
+            carry_indicators=extra_indicators,
         )
         if not result.get("count"):
             result["correction_hint"] = (

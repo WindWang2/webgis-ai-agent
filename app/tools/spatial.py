@@ -266,6 +266,70 @@ def _buffer_scientific_evidence(distance: float, unit: str, res: Any) -> Optiona
         return None
 
 
+class PolygonsToPointsArgs(BaseModel):
+    geojson: GeoJSONArg = Field(..., description="输入面要素 GeoJSON FeatureCollection 或数据引用(ref:xxx)")
+
+
+def polygons_to_representative_points(data: dict) -> tuple[dict, dict]:
+    """面要素 → 一要素一个面内代表点（不可入极点；退化面回落到代表点）。
+
+    纯函数、确定性。属性与 id 原样保留 —— 下游的比例符号 / 分级圆 / 标注
+    只认属性字段。MultiPolygon 取面积最大的部分。
+    """
+    import shapely
+    from shapely.ops import polylabel
+
+    features_in = data.get("features") if isinstance(data, dict) else None
+    if not isinstance(features_in, list):
+        raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
+    out: List[Any] = []
+    skipped = 0
+    fallback = 0
+    for feature in features_in:
+        if not isinstance(feature, dict):
+            skipped += 1
+            continue
+        geom = feature.get("geometry")
+        props = feature.get("properties")
+        try:
+            shape = shapely.geometry.shape(geom) if isinstance(geom, dict) else None
+        except Exception:  # noqa: BLE001 —— 畸形几何按跳过计，不中断整层
+            shape = None
+        if shape is None or shape.is_empty or shape.geom_type not in (
+                "Polygon", "MultiPolygon"):
+            skipped += 1
+            continue
+        if shape.geom_type == "MultiPolygon":
+            shape = max(shape.geoms, key=lambda g: g.area)
+        point = None
+        if shape.area > 0:
+            minx, miny, maxx, maxy = shape.bounds
+            tolerance = max(min(maxx - minx, maxy - miny) * 1e-4, 1e-6)
+            try:
+                candidate = polylabel(shape, tolerance=tolerance)
+                if candidate.is_valid and shape.covers(candidate):
+                    point = candidate
+            except Exception:  # noqa: BLE001 —— 极点求解失败回落代表点
+                point = None
+        if point is None:
+            point = shape.representative_point()
+            fallback += 1
+        out.append({
+            "type": "Feature",
+            **({"id": feature["id"]} if "id" in feature else {}),
+            "properties": dict(props) if isinstance(props, dict) else {},
+            "geometry": {"type": "Point", "coordinates": [point.x, point.y]},
+        })
+    meta = {
+        "input_count": len(features_in),
+        "point_count": len(out),
+        "skipped_non_polygon": skipped,
+        "centroid_fallback": fallback,
+        "anchor": "pole_of_inaccessibility",
+    }
+    return {"type": "FeatureCollection", "features": out}, meta
+
+
 class BufferAnalysisArgs(BaseModel):
     geojson: GeoJSONArg = Field(..., description="输入 GeoJSON FeatureCollection 或数据引用(ref:xxx)")
     distance: float = Field(
@@ -383,6 +447,54 @@ def register_spatial_tools(registry: ToolRegistry):
             resp["scientific_evidence"] = evidence
         return attach_semantics_evidence(
             resp, pf, distance_m=distance_m, distance_unit=unit)
+
+    @tool(registry, name="polygons_to_points",
+           tier=2,
+           domains=["spatial_ops", "cartography"],
+           args_model=PolygonsToPointsArgs,
+           description=(
+               "面要素 → 代表点：每个面要素输出一个落在面内的点（不可入极点），属性原样保留。"
+               "\n何时用：要在区县/网格等多边形的中心画比例圆、分级圆、符号或标注"
+               "（『各区按人口画大小不同的圆』『需求规模用圆的大小表示』）。"
+               "\n何时不用：只要整层的中心坐标 — 用 spatial_stats；点汇总到面 — 用 spatial_aggregate。"
+           ),
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="fast",
+           memory_class="light",
+           scale_class="medium",
+           capabilities=["geometry_centroid"],
+           tags=("中心点", "代表点", "质心", "比例圆", "centroid", "representative point"),
+           output_semantic_type="geojson_fc",
+           result_size_policy="ref_offload",
+           crs_semantics="crs_agnostic",
+           failure_modes=("invalid_args", "missing_data"),
+           examples=("各区中心画比例圆", "按人口给每个区县画大小不同的圆"),
+           anti_examples=("整层只要一个中心 — spatial_stats",),
+           summary=("面要素一要素一个面内代表点（不可入极点，属性保留）。用于在多边形"
+                    "中心画比例圆/符号/标注；整层中心用 spatial_stats。"))
+    def polygons_to_points(geojson: GeoJSONArg) -> dict:
+        data = safe_parse_geojson(geojson)
+        if not isinstance(data, dict):
+            raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
+        fc, meta = polygons_to_representative_points(data)
+        if meta["point_count"] == 0:
+            return std_error_response(
+                "输入里没有可用的面要素（需要 Polygon / MultiPolygon）",
+                correction_hint="先确认 ref 指向面图层；点图层不需要转换。",
+            )
+        payload = {
+            **fc,
+            "success": True,
+            "summary": (
+                f"面 → 代表点：{meta['point_count']} 个点"
+                f"（输入 {meta['input_count']} 个要素，跳过非面 {meta['skipped_non_polygon']}"
+                + (f"，退化面回落代表点 {meta['centroid_fallback']}" if meta["centroid_fallback"] else "")
+                + "）；锚点 = 面的不可入极点，属性原样保留。"),
+            "to_points_metadata": meta,
+        }
+        return payload
 
     @tool(registry, name="spatial_stats",
            tier=2,

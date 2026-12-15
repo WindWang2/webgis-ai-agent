@@ -27,7 +27,7 @@ import sqlite3
 import zipfile
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -816,23 +816,42 @@ def build_yearbook_choropleth(
     indicator: str,
     *,
     year: Optional[int] = None,
+    carry_indicators: Sequence[str] = (),
 ) -> Dict[str, Any]:
     """Join county-panel rows onto admin polygons and emit a fill choropleth.
 
     Boundary tools render as outlines. A graded yearbook map needs the value
     on the polygon plus a legend, or the canvas stays a single blue stroke.
+
+    ``carry_indicators``：同一张县域面板里的其它指标，按同一套 adcode /
+    名称匹配一并接到面上（只挂属性、不参与分级）—— 供需 / 双变量对比图
+    需要一个面层同时带需求与供给两个字段（视觉闭环 QA Case 10）。
     """
     by_code: Dict[str, float] = {}
     by_name: Dict[str, float] = {}
+    extra_code: Dict[str, Dict[str, float]] = {}
+    extra_name: Dict[str, Dict[str, float]] = {}
+    carry = tuple(dict.fromkeys(i for i in carry_indicators if i and i != indicator))
     for row in rows:
         indicators = row.get("indicators") if isinstance(row.get("indicators"), dict) else {}
+        code = str(row.get("adcode") or "").strip()
+        if code.isdigit():
+            code = code.zfill(6)
+        name = str(row.get("county") or row.get("name") or "").strip()
+        if carry:
+            for extra_ind in carry:
+                extra_value = _pick_indicator_value(indicators, extra_ind)
+                if extra_value is None:
+                    continue
+                if code:
+                    extra_code.setdefault(code, {})[extra_ind] = extra_value
+                if name:
+                    extra_name.setdefault(name, {})[extra_ind] = extra_value
         value = _pick_indicator_value(indicators, indicator)
         if value is None:
             continue
-        code = str(row.get("adcode") or "").strip()
         if code.isdigit():
             by_code[code.zfill(6)] = value
-        name = str(row.get("county") or row.get("name") or "").strip()
         if name:
             by_name[name] = value
     features_in = boundaries.get("features") if isinstance(boundaries, dict) else None
@@ -858,6 +877,11 @@ def build_yearbook_choropleth(
             value = by_name.get(name)
         field_name = indicator.strip() or "value"
         props[field_name] = value
+        extra = extra_code.get(code)
+        if not extra and name:
+            extra = extra_name.get(name)
+        for extra_ind, extra_value in (extra or {}).items():
+            props.setdefault(extra_ind, extra_value)
         props["indicator"] = indicator
         if year is not None:
             props["year"] = year
@@ -897,6 +921,7 @@ def build_yearbook_choropleth(
             "year": year,
             "matched": matched,
             "features": len(features),
+            **({"carried_indicators": list(carry)} if carry else {}),
         },
         "count": matched,
     }

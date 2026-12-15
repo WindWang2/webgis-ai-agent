@@ -6379,7 +6379,7 @@
   }
  ],
  "behavioral": {
-  "dispatch": 320,
+  "dispatch": 321,
   "mention": 339,
   "none": 27
  },
@@ -10350,7 +10350,7 @@
   "capabilities": 237,
   "findings": 43,
   "recipes": 166,
-  "tools": 686
+  "tools": 687
  },
  "findings": [
   {
@@ -10699,7 +10699,7 @@
   }
  ],
  "findings_ratchet": {
-  "behavioral_dispatch": 320,
+  "behavioral_dispatch": 321,
   "expired_waivers": [],
   "min_behavioral_dispatch": 163,
   "pass": false,
@@ -10728,7 +10728,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "1aeb50dc80fb962d1477f56822e2e808527b8a00a4382953a96f9487f3c2d635",
+ "fingerprint": "d4709fe546fe2bfeb2c087b4d322ba3e3fa629fefc530be269066172081962dc",
  "gate": {
   "fields": {
    "capabilities": {
@@ -10783,7 +10783,7 @@
    }
   },
   "pass": true,
-  "total": 686
+  "total": 687
  },
  "manifest_version": 2,
  "recipes": {
@@ -16989,7 +16989,8 @@
     "专题图"
    ],
    "tests": [
-    "tests/unit/test_yearbook_choropleth.py"
+    "tests/unit/test_yearbook_choropleth.py",
+    "tests/unit/test_yearbook_choropleth_tool_multi.py"
    ],
    "tier": 1
   },
@@ -18469,6 +18470,33 @@
     "tests/integration/test_pi_task_supply_journey.py",
     "tests/unit/task_data_supply/test_journeys.py",
     "tests/unit/task_data_supply/test_supply_tools.py"
+   ],
+   "tier": 2
+  },
+  {
+   "behavior": "dispatch",
+   "capabilities": [
+    "geometry_centroid"
+   ],
+   "deterministic": true,
+   "execution_policy": "thread",
+   "latency_class": "fast",
+   "memory_class": "light",
+   "name": "polygons_to_points",
+   "requires_confirmation": false,
+   "scale_class": "medium",
+   "side_effect": "deterministic_compute",
+   "status": "stable",
+   "tags": [
+    "中心点",
+    "代表点",
+    "质心",
+    "比例圆",
+    "centroid",
+    "representative point"
+   ],
+   "tests": [
+    "tests/unit/test_polygons_to_points.py"
    ],
    "tier": 2
   },
@@ -29906,6 +29934,7 @@
     "tests/integration/test_pi_g33_thematic_authoring_journey.py",
     "tests/integration/test_pi_g36_visual_context_journey.py",
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_polygons_to_points.py",
     "tests/unit/thematic_authoring/test_tools_and_routes.py"
    ],
    "tier": 2
