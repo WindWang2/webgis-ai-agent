@@ -194,6 +194,22 @@ _REPEAT_LLMPAYLOAD = (
     "（如调整范围、更换引用）后重新调用；否则可直接引用既有结果。"
 )
 
+
+async def _plan_steer_hint(session_id: Optional[str]) -> str:
+    """重复拦截时附带的「回到计划」提示：会话计划里第一个未完成步骤的下一
+    调用。无计划 / 读失败返回空串（拦截语义不因引导缺席而改变）。"""
+    try:
+        from app.services.gis_harness.tool_map_intent import (
+            session_plan_next_action,
+        )
+
+        action = await session_plan_next_action(session_id)
+    except Exception:  # noqa: BLE001 — 引导是加法
+        return ""
+    if not action:
+        return ""
+    return "\n[回到计划] 计划中的下一步：" + json.dumps(action, ensure_ascii=False)[:400]
+
 # 并发在飞去重（adversarial P2-9 / recovery P2）：同一波次出现两条相同调用时，
 # 原调用可能仍在执行中——此时**绝不谎报"已成功执行"**。软化措辞：告知原调用
 # 已发起，让 LLM 以原调用的结果为准。原调用完成后（_completed_keys 命中）仍走
@@ -412,6 +428,10 @@ class ToolDispatchService:
                     note = _REPEAT_LLMPAYLOAD.format(tool=tool_name)
                 else:
                     note = _REPEAT_INFLIGHT_LLMPAYLOAD.format(tool=tool_name)
+                # 重复拦截只说「不会再执行」不够：把会话计划里的下一步一并
+                # 递回去（视觉闭环 QA Case 9 r7：模型把同一发现调用重复到被
+                # 拦截 4 次后空手结束回合）。
+                note += await _plan_steer_hint(session_id)
                 # OBSERVABILITY (F5): deduped/repeated calls bypass registry.dispatch
                 # and emit no tool_metrics row, so wasted-work from repeats was
                 # invisible. Count them on the live turn's evidence accumulator.
@@ -1455,6 +1475,10 @@ class ToolDispatchService:
                 target_data = result["data"]
             if target_data is not None:
                 geojson_ref = await _store_ref("geojson", target_data)
+            # 工具内读不到自己刚铸的 ref：next_action 里的哨兵在此绑定
+            # （建议指向的正是本次结果；没铸出引用时整条建议撤掉）。
+            from app.lib.runtime.next_action import bind_pending_result_ref
+            bind_pending_result_ref(result, geojson_ref)
             # Kriging vertical slice: the tool returns a SECOND first-class
             # surface (kriging stddev) under ``uncertainty`` — mint it as its
             # own ref so ArtifactRegistry tracks prediction and uncertainty
@@ -1999,11 +2023,15 @@ class ToolDispatchService:
                 # SSE's slim_event_result already excludes "data".
                 result = {k: v for k, v in result.items() if k != "data"}
             elif result is target_data:
+                bare = result
                 result = {
-                    key: result[key]
+                    key: bare[key]
                     for key in _DISPLAY_RESULT_METADATA_KEYS
-                    if key in result
+                    if key in bare
                 }
+                # 裸 FC 也能带下一步建议（工具在 FC 顶层挂 next_action）
+                if isinstance(bare.get("next_action"), dict):
+                    result["next_action"] = bare["next_action"]
                 result["type"] = "FeatureCollection"
                 result["feature_count"] = profile.get("featureCount")
             result.update({

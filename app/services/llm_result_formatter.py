@@ -230,6 +230,38 @@ def _slim_cartographic_review(value: Any) -> Optional[dict]:
     }
 
 
+_ACTION_INSTRUCTION_MAX_CHARS = 600
+_ACTION_MAX_ITEMS = 24
+
+
+def _bound_action_value(v: Any, depth: int = 0) -> Any:
+    """next_action.arguments 的有界投影：字符串截断、容器限长、深度 ≤ 3。"""
+    if isinstance(v, str):
+        return _truncate_value(v)
+    if not isinstance(v, (dict, list)) or depth >= 3:
+        return v if isinstance(v, (int, float, bool)) or v is None else _truncate_value(str(v))
+    if isinstance(v, dict):
+        items = list(v.items())
+        out = {str(k): _bound_action_value(val, depth + 1) for k, val in items[:_ACTION_MAX_ITEMS]}
+        if len(items) > _ACTION_MAX_ITEMS:
+            out["__more_keys__"] = len(items) - _ACTION_MAX_ITEMS
+        return out
+    out_list = [_bound_action_value(item, depth + 1) for item in v[:_ACTION_MAX_ITEMS]]
+    if len(v) > _ACTION_MAX_ITEMS:
+        out_list.append(f"…(+{len(v) - _ACTION_MAX_ITEMS})")
+    return out_list
+
+
+def _slim_next_action(action: Any) -> Optional[dict]:
+    if not isinstance(action, dict) or not isinstance(action.get("tool"), str):
+        return None
+    return {
+        "tool": action["tool"][:64],
+        "arguments": _bound_action_value(action.get("arguments")),
+        "instruction": _truncate_value(action.get("instruction"), _ACTION_INSTRUCTION_MAX_CHARS),
+    }
+
+
 def _truncate_value(v: Any, limit: int = VALUE_MAX_CHARS) -> Any:
     if isinstance(v, str) and len(v) > limit:
         return v[: limit - 1] + "…"
@@ -367,6 +399,11 @@ def slim_tool_result(result: Any, result_str: str, session_geojson_ref: Optional
             v = result.get(k)
             if v is not None and k not in slim:
                 slim[k] = _truncate_value(v) if isinstance(v, str) else v
+        # next_action 是协议的引导通道：带 summary 的结果（计划类工具等）
+        # 此前在 summary 分支被整包丢弃，工具给了下一步模型也看不到。
+        action = _slim_next_action(result.get("next_action"))
+        if action is not None:
+            slim["next_action"] = action
         if "error_type" in result and result["error_type"]:
             slim["error_type"] = result["error_type"]
         if "correction_hint" in result and result["correction_hint"]:

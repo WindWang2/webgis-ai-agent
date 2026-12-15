@@ -113,3 +113,31 @@ def test_truncate_helpers():
     assert len(truncated_props) == 21
     assert "__more_keys__" in truncated_props
     assert truncated_props["__more_keys__"] == 10
+
+
+def test_slim_tool_result_keeps_a_bounded_next_action_in_the_summary_branch():
+    """next_action 是协议的引导通道：带 summary 的结果（计划类工具等）此前在
+    summary 分支把它整包丢弃，工具给了下一步模型也看不到。"""
+    from app.services.llm_result_formatter import VALUE_MAX_CHARS
+
+    res = {
+        "summary": "plan updated",
+        "next_action": {
+            "tool": "webgis_map_product",
+            "arguments": {"layer_ids": [f"layer-{i}" for i in range(40)], "query": "x" * 5000},
+            "instruction": "只调用一次" + "。" * 2000,
+        },
+    }
+    action = json.loads(slim_tool_result(res, json.dumps(res), session_geojson_ref=None))["next_action"]
+    assert action["tool"] == "webgis_map_product"
+    assert action["arguments"]["layer_ids"][:2] == ["layer-0", "layer-1"]
+    # 列表先按 24 项截断（尾部标记省略数），再过总量闸（可能再省略若干项）
+    assert len(action["arguments"]["layer_ids"]) <= 25
+    assert any(isinstance(item, str) and "省略" in item or "…" in str(item) for item in action["arguments"]["layer_ids"])
+    assert len(action["arguments"]["query"]) <= VALUE_MAX_CHARS
+    assert len(action["instruction"]) <= 600
+    # 没有 tool 名的「建议」不算建议；普通结果照旧不带该键
+    without_tool = {"summary": "s", "next_action": {"instruction": "x"}}
+    assert "next_action" not in json.loads(slim_tool_result(without_tool, "{}", None))
+    plain = {"summary": "s"}
+    assert "next_action" not in json.loads(slim_tool_result(plain, "{}", None))

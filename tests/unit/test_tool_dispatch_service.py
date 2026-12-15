@@ -133,6 +133,36 @@ async def test_geojson_result_produces_ref(service, fake_registry, clean_session
     assert persisted["layers"][0]["provenance"]["result_ref"] == result.geojson_ref
 
 
+@pytest.mark.asyncio
+async def test_next_action_pending_ref_is_bound_to_the_minted_ref(service, fake_registry, clean_session):
+    """工具内读不到自己的 result_ref（缝在工具返回后才铸造）：
+    next_action 参数里的哨兵由缝在铸造后绑定成真实引用（视觉闭环 QA Case 10：
+    年鉴分级图工具的供需比率建议因此从未发出过）。"""
+    fake_registry.dispatch.return_value = {
+        "type": "FeatureCollection",
+        "features": [{"geometry": {"type": "Point", "coordinates": [116.4, 39.9]}, "properties": {}}],
+        "summary": "1 point",
+        "next_action": {"tool": "field_compute_preview",
+                        "arguments": {"source_ref": "ref:pending-result"}, "instruction": "算比率"},
+    }
+    result = await service.dispatch(_tc("search_poi", {"q": "school"}, tc_id="call_43"), clean_session, set())
+    assert result.status == "ok"
+    action = result.raw_result["next_action"]
+    assert action["arguments"]["source_ref"] == result.geojson_ref
+    assert "ref:pending-result" not in json.dumps(result.raw_result, ensure_ascii=False)
+
+
+@pytest.mark.asyncio
+async def test_next_action_needing_a_ref_is_dropped_when_none_is_minted(service, fake_registry, clean_session):
+    fake_registry.dispatch.return_value = {
+        "summary": "ok",
+        "next_action": {"tool": "x", "arguments": {"source_ref": "ref:pending-result"}},
+    }
+    result = await service.dispatch(_tc("plain_tool", {}), clean_session, set())
+    assert result.status == "ok"
+    assert "next_action" not in result.raw_result
+
+
 # ─── #517 回归锁定：to_llm_response() 的 data 包裹 FC 形状 ──────────
 
 
