@@ -61,6 +61,27 @@ async def test_map_intent_tool_merges_hints_explicitly(registry):
 
 
 @pytest.mark.asyncio
+async def test_map_intent_discloses_explicit_export_delivery(registry):
+    """显式「导出…为图片」：交付契约随意图结果 upfront 披露（Case 5 r6 实测
+    export_intents 为空 → 计划无导出交付物，收尾丢步骤时导出从未发生）。"""
+    res = await registry.dispatch(
+        "webgis_map_intent",
+        {"query": "生成成都市小学专题分布图，然后导出当前地图为图片"},
+        session_id=None,
+    )
+    assert res["intent"]["export_intents"] == ["png"]
+    assert res["deliverables"]["tool"] == "export_thematic_map"
+    assert res["deliverables"]["formats"] == ["png"]
+    assert "导出交付: png" in res["summary"]
+    # 计划交付物并集（模板缺省导出 ∪ 意图显式格式）
+    assert "png" in res["plan"]["exports"]
+
+    plain = await registry.dispatch(
+        "webgis_map_intent", {"query": "成都小学的分布情况"}, session_id=None)
+    assert "deliverables" not in plain and "导出交付" not in plain["summary"]
+
+
+@pytest.mark.asyncio
 async def test_map_product_golden_flow(registry, clean_session):
     """Golden：充足点数 POI ref → 热力+点授权 + 组件 + evidence。"""
     ref = await session_data_manager.store(clean_session, _point_fc(60), prefix="geojson")

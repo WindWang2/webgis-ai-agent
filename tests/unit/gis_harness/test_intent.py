@@ -114,6 +114,45 @@ class TestGoldenCaseIntent:
         assert "png" in it.export_intents and "pdf" in it.export_intents
         assert "export" in it.output_intents
 
+    def test_case_i_explicit_export_image(self):
+        """Case I『…然后导出当前地图为图片』→ png 交付契约（非报告产品也立约）。"""
+        it = resolve_map_request_intent(
+            "生成成都市小学专题分布图，包含主副标题与图例，然后导出当前地图为图片。")
+        assert it.report_product is False
+        assert it.export_intents == ["png"]
+        assert "export:png" in it.matched_rules
+        assert any("默认 png" in a for a in it.assumptions)
+
+    def test_case_j_named_export_formats_keep_speaking_order(self):
+        it = resolve_map_request_intent("成都学校分布图导出为 PDF 和 PNG")
+        assert it.export_intents == ["pdf", "png"]
+        assert not any("导出" in a for a in it.assumptions)
+        # 报告产品之上点名 svg：既有 png/pdf 不丢，追加显式格式
+        report = resolve_map_request_intent("制作一张成都小学分布图用于报告，另存为svg")
+        assert report.export_intents == ["png", "pdf", "svg"]
+
+    def test_export_words_without_map_target_do_not_contract_delivery(self):
+        """数据导出 / 成图话语（出图）/ 快照存档不立地图出版交付。"""
+        for q in (
+            "分析两期土地利用变化并出图",
+            "各区学校数量统计导出csv",
+            "方案存成工作流以后复用",
+            "下载二环里面的OSM道路网",
+            "把当前局面导出成快照存档",
+            "把地图导出成带动画的PPT自动播放",
+        ):
+            assert resolve_map_request_intent(q).export_intents == [], q
+
+    def test_export_map_object_without_format_defaults_to_tool_default(self):
+        """英文与「导出…地图」对象面：未点名格式取 png；数据对象不算。"""
+        assert resolve_map_request_intent(
+            "export map as SVG").export_intents == ["svg"]
+        assert resolve_map_request_intent(
+            "export the map as an image").export_intents == ["png"]
+        assert resolve_map_request_intent("导出当前地图").export_intents == ["png"]
+        assert resolve_map_request_intent(
+            "导出成geojson图层").export_intents == []
+
     def test_case_h_simple_view(self):
         """Case H『给我看看成都小学』→ 轻量查看，不过度分析。"""
         it = resolve_map_request_intent("给我看看成都小学")

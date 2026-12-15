@@ -323,7 +323,16 @@ def resolve_map_request_intent(
             and task not in ("analytical_density",):
         assumptions.append("请求含「密度」但非定量表述，按视觉密度处理")
 
-    export_intents = ["png", "pdf"] if report_product else []
+    # 交付契约（计划 exports / export_layout 槽位 / 目标 export:<fmt>）只挂在
+    # export_intents 上：显式「导出…为图片/png/pdf」不是报告产品，也必须立约。
+    export_signal = semantic.explicit_export_formats(query)
+    export_intents = list(dict.fromkeys(
+        (["png", "pdf"] if report_product else []) + export_signal.formats))
+    if export_signal.formats:
+        for fmt in export_signal.formats:
+            _matched_once(matched, f"export:{fmt}")
+        if export_signal.defaulted and not report_product:
+            assumptions.append("导出请求未指明格式，按导出工具默认 png")
 
     # V3（GIS Task Ontology）：保守本体任务升级（源任务为通用族 + 命中
     # 本体专业关键词 + 目标族无 V1 seed 保护）。升级记录可审计（legacy 语义）。

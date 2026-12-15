@@ -492,6 +492,20 @@ async def webgis_map_intent(
             f"主体:{intent.subject.category or '未识别'} → 推荐 recipe:{plan.recipe_id}"
         ),
     }
+    # 显式导出交付随意图结果 upfront 披露：交付契约只挂在 export_intents 上，
+    # 模型在第一步就该看到「本回合最后要导出什么」（否则收尾丢步骤时导出
+    # 从未发生）。
+    _exports = [str(fmt) for fmt in intent.export_intents if str(fmt) in ("png", "pdf", "svg")]
+    if _exports:
+        out["deliverables"] = {
+            "tool": "export_thematic_map",
+            "formats": _exports,
+            "note": (
+                "用户显式要求的导出交付：标题/图例等整饰完成并 finalize_display "
+                "收口后，顶层调用 export_thematic_map 依次导出上述格式。"
+            ),
+        }
+        out["summary"] += f" | 导出交付: {', '.join(_exports)}"
     if skill_guidance:
         out["skill_guidance"] = skill_guidance
     next_action = _yearbook_panel_first_action(intent) or _recommended_next_action(plan_payload)
