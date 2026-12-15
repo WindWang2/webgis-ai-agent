@@ -95,10 +95,15 @@ def test_identity_and_playbook_replace_the_vendor_preamble(tmp_path):
         "scaling:area_sqrt",
         "switch_base_layer(mute=",                             # 底图去饱和
         "Viridis", "presentation",                             # 无障碍
-        "map_local_yearbook_choropleth(indicator=[",           # 供需
+        # 供需（Case 10 实测）：按意图层给出的年鉴指标一次成图；色带名必须是
+        # 目录内的名字（OrRd 不在目录 → 被整条替换）；上传详情参数是 upload_id
+        "map_local_yearbook_choropleth with exactly those arguments",
+        "palette=YlOrRd", "get_upload_info(upload_id)",
         "od_flow_edges", "export_thematic_map",
     ):
         assert needle in sp, needle
+    assert "palette=OrRd" not in sp, "OrRd 不在色带目录：会被静默换成 Viridis"
+    assert "get_upload_info(id)" not in sp, "get_upload_info 的参数名是 upload_id"
 
 
 @requires_node
@@ -120,9 +125,10 @@ def test_legacy_engine_prompt_carries_the_same_playbook():
     for needle in (
         "attribute_filter", "clip_layer", "update_layer_appearance", "reorder_layer",
         "size_channel", "point_cluster", "switch_base_layer", "mute=0.5", "Viridis", "PuOr",
-        "presentation", "composite", "map_local_yearbook_choropleth(indicator=[",
+        "presentation", "composite", "按其参数只调一次", "YlOrRd",
         "od_flow_edges", "export",
         "webgis_apply_scale_representation", "expected_revision", "scaling:\"area_sqrt\"",
         "get_local_child_districts", "不要以进度说明结束回合",
     ):
         assert needle in prompt.SYSTEM_PROMPT, needle
+    assert "（OrRd，" not in prompt.SYSTEM_PROMPT, "OrRd 不在色带目录：会被静默换成 Viridis"

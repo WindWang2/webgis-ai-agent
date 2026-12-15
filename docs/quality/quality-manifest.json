@@ -6130,6 +6130,7 @@
     "tests/unit/test_adversarial_v4_stress.py",
     "tests/unit/test_artifact_registry.py",
     "tests/unit/test_execution_wire_contracts.py",
+    "tests/unit/test_flow_product_service.py",
     "tests/unit/test_map_comparison_scene_routes.py",
     "tests/unit/test_tool_dispatch_service.py",
     "tests/unit/workflow_runtime/test_fingerprints_binding.py",
@@ -10731,7 +10732,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "657b4705fa8c0c40650aa6e705cd307d870a663bf44d09e30e8a4ed82d5c18ee",
+ "fingerprint": "fa6a64e20e7c6bb2f232a9989f3d8c481b5e6966f647bf4b6f326bdfbe441a16",
  "gate": {
   "fields": {
    "capabilities": {
@@ -13503,6 +13504,7 @@
     "preview"
    ],
    "tests": [
+    "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/test_field_compute_tools_v1.py",
     "tests/unit/test_yearbook_choropleth_tool_multi.py"
    ],
@@ -14943,6 +14945,9 @@
     "tests/test_path_traversal_security.py",
     "tests/test_upload_tools.py",
     "tests/unit/gis_harness/test_map_intent_next_action.py",
+    "tests/unit/test_argument_normalization.py",
+    "tests/unit/test_flow_product_service.py",
+    "tests/unit/test_pi_extension_playbook.py",
     "tests/unit/test_tier_guardrail_678.py",
     "tests/unit/test_tool_error_standardization.py"
    ],
@@ -17001,6 +17006,7 @@
     "专题图"
    ],
    "tests": [
+    "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/test_pi_extension_playbook.py",
     "tests/unit/test_yearbook_choropleth.py",
     "tests/unit/test_yearbook_choropleth_tool_multi.py"
