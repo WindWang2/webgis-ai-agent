@@ -83,22 +83,68 @@ import {
 // ./oversample (shared with the MapSpec-to-SVG compiler).
 export { getOversampledZoom, computeOversampleBoost } from './oversample';
 
+/** 等待渲染帧的上限：`render` 不触发（画布隐藏 / GL 上下文丢失）时按现状采集。 */
+const CAPTURE_RENDER_FRAME_TIMEOUT_MS = 2000;
+
+/** 把 GL 画布当帧冻结成 2D 副本；拿不到 2D 上下文时返回 null（调用方回落原画布）。 */
+function freezeCanvasInRenderFrame(canvas: HTMLCanvasElement): HTMLCanvasElement | null {
+  try {
+    const frozen = document.createElement('canvas');
+    frozen.width = canvas.width;
+    frozen.height = canvas.height;
+    const ctx = frozen.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(canvas, 0, 0);
+    return frozen;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Captures the current map canvas and returns it as a Blob.
- * @param map The MapLibre map instance.
+ *
+ * GL 帧缓冲只在渲染帧内有效（MapLibre 未开 preserveDrawingBuffer）：帧外读
+ * 画布得到全透明图 —— 视觉闭环 QA 实测视觉快照上传的全是空白 PNG（服务端
+ * 按 reference_commit_unavailable 拒收）。与 exportCommands 同一手法：在
+ * `render` 回调里**当帧同步**冻结成 2D 副本，再异步编码；`render` 在上限
+ * 内不来则按原画布采集（不伪造、不阻断）。
+ *
+ * @param map The MapLibre map instance (or a stub exposing only `getCanvas`,
+ *   e.g. an already-composed 2D export canvas — captured directly).
  * @returns A promise resolving to a PNG Blob.
  */
-export async function captureMapCanvas(map: Map): Promise<Blob> {
+export function captureMapCanvas(map: Map): Promise<Blob> {
+  const canvas = map.getCanvas();
   return new Promise((resolve, reject) => {
-    const canvas = map.getCanvas();
-    // Using image/png by default for better quality
-    canvas.toBlob((blob) => {
-      if (blob) {
-        resolve(blob);
-      } else {
-        reject(new Error('Failed to capture map canvas'));
-      }
-    }, 'image/png');
+    const encode = (source: HTMLCanvasElement) => {
+      // Using image/png by default for better quality
+      source.toBlob((blob) => {
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error('Failed to capture map canvas'));
+        }
+      }, 'image/png');
+    };
+    const live = map as unknown as {
+      once?: (type: string, listener: () => void) => unknown;
+      triggerRepaint?: () => void;
+    };
+    if (typeof live.once !== 'function' || typeof live.triggerRepaint !== 'function') {
+      encode(canvas);
+      return;
+    }
+    let settled = false;
+    function capture(): void {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      encode(freezeCanvasInRenderFrame(canvas) ?? canvas);
+    }
+    const timer = setTimeout(capture, CAPTURE_RENDER_FRAME_TIMEOUT_MS);
+    live.once('render', capture);
+    live.triggerRepaint();
   });
 }
 

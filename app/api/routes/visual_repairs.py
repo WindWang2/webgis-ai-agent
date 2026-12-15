@@ -605,6 +605,13 @@ async def upload_visual_snapshot(
             mapspec_fingerprint=mapspec_fingerprint,
             width=width, height=height)
     except ScreenshotRejected as exc:
+        # 拒收原因只在此处可知（响应只带 error 码）：视觉闭环 QA 实测前端帧外
+        # 读 GL 画布得到空白 PNG，跨会话内容同 sha 触顶 blob 会话引用上限，
+        # 每次 revision 都被 reference_commit_unavailable 拒收而无人知晓。
+        logger.info(
+            "[VisualSnapshot] rejected reason=%s size=%d revision=%s session=%s",
+            exc.reason, len(data), mapspec_revision, session_id,
+        )
         raise HTTPException(
             status_code=400,
             detail={"error": exc.reason, "message": "截图未通过确定性初筛。"},
