@@ -53,10 +53,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_MANIFEST.md": {
-   "content_fingerprint": "7b9453f7c97a74c509888a4864ac54e8b0138cf4dc5bd27f4ad2d398c984f990",
+   "content_fingerprint": "500e928b8d78c08ae54bb3f0fd6c2d081a2600fc9cd29aefe62f6ac2a6a10591",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "8a1568b4f3e73ebe81b7fd8c729761eb1d9650ea1e6bab1a64b49286e3d54a7c",
+   "input_fingerprint": "d3b1b00324598ab4804d2f7e9e3e093466d1b1558111f2705fb7a225f6488b68",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -68,10 +68,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_REPORT.md": {
-   "content_fingerprint": "2d265bf8e920bb89d4be4eba11b4e628d269e23d1568938094684354ab507bf4",
+   "content_fingerprint": "821b6d56e8f2bc7b558882373040aafb546f43c1f6c20290c3e6a5dca93ef1c6",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "d02096cfc51c2725fbfa2be062729e23fcbd8004223c3d8f7c2942e8118723b3",
+   "input_fingerprint": "132e451ed9fc94b908cdef71b5eedf87c42c0acd2314424e5cab2f40d875d29d",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -83,10 +83,19 @@
    "content_fingerprint": "e3f00764c12520eb8ec84d159d81a45747405f0e617d8a6ed8312c8d557cc571",
    "generator": "scripts/gen_resource_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "ef13a72cfed51123ad35a6a4029542955203a93d97e64e8936466c84628793a8",
+   "input_fingerprint": "74123649ef7f7a54fb5608ad657784c870e33f3e750388e52dbe4bf26ed29fb4",
    "inputs": [
     "app/lib/cancellation.py",
-    "app/lib/geo_analysis"
+    "app/lib/quality/certification.py",
+    "app/lib/json_size.py",
+    "app/lib/gis/algorithm_registry.py",
+    "app/lib/gis/algorithms",
+    "app/lib/geo_analysis",
+    "app/lib/geo_raster",
+    "app/services/data_ingest",
+    "app/services/mapspec_layer_pipeline.py",
+    "app/services/mapspec_to_svg.py",
+    "app/services/mixed_map_export.py"
    ],
    "scope": "global"
   },
@@ -104,20 +113,29 @@
    "content_fingerprint": "e25c1d1695942b575c006abdfd877b8bd725a6722de6399ed6aba83b6cbfb519",
    "generator": "scripts/gen_determinism_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "0a7b8049112a5c61c1341e69acd61fb40ab45294c145f377246d02b50b167ad5",
+   "input_fingerprint": "bbb7578849a5ec407bf69f5894b8a85228d10b049c6b97b30a1d2113107742b6",
    "inputs": [
     "app/lib/gis/algorithms"
    ],
    "scope": "global"
   },
   "docs/quality/certifications/RESOURCE_SAFETY.md": {
-   "content_fingerprint": "d05558e6a1272c2ce82afa303d4e9f056ef256a8f385aedb6a0e1ebb21f96e95",
+   "content_fingerprint": "70078e74b7712cbe07ad9440c6d7c12ef55e42cabe0ae52695a023f8034db52e",
    "generator": "scripts/gen_resource_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "ef13a72cfed51123ad35a6a4029542955203a93d97e64e8936466c84628793a8",
+   "input_fingerprint": "74123649ef7f7a54fb5608ad657784c870e33f3e750388e52dbe4bf26ed29fb4",
    "inputs": [
     "app/lib/cancellation.py",
-    "app/lib/geo_analysis"
+    "app/lib/quality/certification.py",
+    "app/lib/json_size.py",
+    "app/lib/gis/algorithm_registry.py",
+    "app/lib/gis/algorithms",
+    "app/lib/geo_analysis",
+    "app/lib/geo_raster",
+    "app/services/data_ingest",
+    "app/services/mapspec_layer_pipeline.py",
+    "app/services/mapspec_to_svg.py",
+    "app/services/mixed_map_export.py"
    ],
    "scope": "global"
   },
@@ -143,10 +161,10 @@
    "scope": "global"
   },
   "docs/quality/quality-manifest.json": {
-   "content_fingerprint": "aa27180b6b7114146d22d1f7f9f636097295921a5f6d1f99bf67f74344adfba7",
+   "content_fingerprint": "797e97a72ebc96739ea089a4cb7356293270bc0bd486cdadf5791b86e082b57f",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "8a1568b4f3e73ebe81b7fd8c729761eb1d9650ea1e6bab1a64b49286e3d54a7c",
+   "input_fingerprint": "d3b1b00324598ab4804d2f7e9e3e093466d1b1558111f2705fb7a225f6488b68",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -158,10 +176,10 @@
    "scope": "global"
   },
   "docs/quality/quality-report.json": {
-   "content_fingerprint": "e4ad5387751482ec1fed80272638edf6baa14208843ba9c63974eaf758d2afb9",
+   "content_fingerprint": "8ada866f6b26094a212c10d25e3f62f6ca58f775e3d006ec2a646da3fb96a751",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "d02096cfc51c2725fbfa2be062729e23fcbd8004223c3d8f7c2942e8118723b3",
+   "input_fingerprint": "132e451ed9fc94b908cdef71b5eedf87c42c0acd2314424e5cab2f40d875d29d",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -170,10 +188,10 @@
    "scope": "global"
   },
   "docs/science/BENCHMARK_MANIFEST.md": {
-   "content_fingerprint": "17bc6d72c2509b32d8d311b38601516b72116a661db787327a65eb832ab0f9e4",
+   "content_fingerprint": "ceeba6a47bfe6e54fd631f63425b0b651a9504ea537e380d056f8ac1187e1694",
    "generator": "scripts/gen_science_benchmark_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "38325d865488aface87062dbb9348c588f4400bd2d6bd14b841c8a4acb4edd93",
+   "input_fingerprint": "2c5ac514c8d5b63d76d67255aff4b3264d57f6d1bf3df5ec4d9ddec4bfb9a236",
    "inputs": [
     "app/lib/gis/algorithm_registry.py",
     "app/lib/gis/algorithms"
