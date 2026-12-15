@@ -494,6 +494,26 @@ def _find_nonfinite_numbers(obj: Any, max_nodes: int = _NONFINITE_SCAN_MAX_NODES
     return found, incomplete[0]
 
 
+#: ref 游标参数的命名约定：``ref`` / ``*_ref`` / ``*_refs`` / ``ref_id`` /
+#: ``ref_ids``。与既有硬编码豁免名单（ref_id / layer_ref / before_ref …）
+#: 同一套语义，这里按名字通用识别，新工具不必再改 registry 核心。
+_CURSOR_NAME_RE = re.compile(r"^(ref|.*_refs?|ref_ids?)$")
+
+
+def _is_cursor_typed(annotation: Any) -> bool:
+    """注解是否只能承载引用 ID（str / List[str]，允许 Optional）——
+    ``Union[str, Dict]`` 等联合载体类型不算。"""
+    if annotation is str:
+        return True
+    origin = get_origin(annotation)
+    if origin is list:
+        return get_args(annotation) == (str,)
+    if origin is Union:
+        rest = [a for a in get_args(annotation) if a is not type(None)]
+        return len(rest) == 1 and _is_cursor_typed(rest[0])
+    return False
+
+
 class ToolRegistry:
     def __init__(self):
         self._tools: dict[str, Callable] = {}
@@ -829,6 +849,25 @@ class ToolRegistry:
         for fname, finfo in model.model_fields.items():
             extra = finfo.json_schema_extra
             if isinstance(extra, dict) and extra.get("ref_cursor"):
+                keys.add(fname)
+        return keys
+
+    @staticmethod
+    def _cursor_named_string_keys(model: Optional[Type[BaseModel]]) -> set[str]:
+        """按「游标命名 + 字符串类型」约定识别 ref 游标参数（硬编码名单的通用化）。
+
+        参数名声明 ref 游标语义（``ref`` / ``*_ref`` / ``*_refs`` / ``ref_id`` /
+        ``ref_ids``）且类型只能承载引用 ID（str / List[str]）时，值是引用而
+        不是数据：透明解引用只会把整份载荷塞进 str 字段（校验必然失败），
+        工具永远收不到它文档里写的 ref（全量扫描 15 个工具同病）。联合类型
+        （``Union[str, Dict]`` 等既收 ref 又收内联载荷的载体字段）不在此列
+        —— 它们正是解引用的目标。
+        """
+        if model is None:
+            return set()
+        keys: set[str] = set()
+        for fname, finfo in model.model_fields.items():
+            if _CURSOR_NAME_RE.match(fname) and _is_cursor_typed(finfo.annotation):
                 keys.add(fname)
         return keys
 
@@ -1536,6 +1575,9 @@ class ToolRegistry:
                 # 加「工具名+字段名」硬编码；下方既有硬编码名单保留兼容
                 # （存量不迁移）。
                 skip_keys |= self._declared_ref_cursor_keys(model)
+                # 游标命名约定（上述硬编码名单的通用化）：str / List[str] 类型的
+                # ref / *_ref(s) / ref_id(s) 参数按引用 ID 直传，不透明解引用。
+                skip_keys |= self._cursor_named_string_keys(model)
                 # MapSpec ingestion preserves the source ref as provenance and
                 # resolves it inside the session-aware tool. Generic transparent
                 # resolution would erase that identity before the tool sees it.
@@ -1660,9 +1702,12 @@ class ToolRegistry:
                 except ValidationError as e:
                     error_msgs = []
                     for error in e.errors():
+                        # 裸 TypeAdapter 的错误 loc 为空 —— 字段名只能来自循环变量
+                        # （丢了名字模型无从改参：Case 5 r7 连错 3 次「参数 '' 校验失败」）。
                         loc = ".".join(str(i) for i in error["loc"])
                         msg = error["msg"]
-                        error_msgs.append(f"参数 '{loc}' 校验失败: {msg}")
+                        error_msgs.append(
+                            f"参数 '{fname}{('.' + loc) if loc else ''}' 校验失败: {msg}")
                     message = "\n".join(error_msgs)
                     return std_error_response(
                         message,
