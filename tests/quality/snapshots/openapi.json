@@ -84090,7 +84090,7 @@
   },
   "/api/v1/goal-repair/sessions/{session_id}/preview": {
    "get": {
-    "description": "版本化补全预览（零副作用；无计划/satisfied → typed 语义错误）。",
+    "description": "版本化补全预览（零副作用）。\n\n完成卡 verdict 非 satisfied 时面板会挂载，但会话可能根本没有计划；\n这是「无预览」而不是请求错误，返回 204（前端解析为 unavailable），\n避免正常 UI 轮询制造自有 API 404。其它 typed 拒绝语义不变。",
     "operationId": "preview_goal_repair_api_v1_goal_repair_sessions__session_id__preview_get",
     "parameters": [
      {
