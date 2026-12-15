@@ -8,7 +8,7 @@ import hashlib
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.services.mapspec import (
     mapspec_lifecycle_engine,
@@ -92,6 +92,157 @@ def _with_evidence(res, base: dict[str, object]) -> dict[str, object]:
         if res.correction_hint:
             base["correction_hint"] = res.correction_hint
     return base
+
+
+# ── 外观参数 → MapSpec 层表达（update_layer_appearance 的持久翻译面）──────
+# 纯函数：规范里同时存在抽象 paint 键（converter 写的 color/width/radius/
+# opacity）与 MapLibre 原生键（composite_builder 写的 fill-color/line-width…），
+# 翻译时沿用该层既有的键词汇表，避免同一属性两套键并存。
+
+_RENDER_TYPES: Tuple[str, ...] = ("fill", "line", "circle")
+#: 渲染类型能画出的几何（源 profile 缺失时不校验）。
+_GEOMETRY_FOR_RENDER_TYPE: Dict[str, Tuple[str, ...]] = {
+    "fill": ("Polygon", "MultiPolygon"),
+    "line": ("LineString", "MultiLineString", "Polygon", "MultiPolygon"),
+    "circle": ("Point", "MultiPoint"),
+}
+
+
+def _parse_dash_array(raw: Any) -> List[float]:
+    parts: Any = raw
+    if isinstance(raw, str):
+        parts = raw.replace(",", " ").split()
+    if not isinstance(parts, (list, tuple)):
+        return []
+    values: List[float] = []
+    for part in parts:
+        try:
+            value = float(part)
+        except (TypeError, ValueError):
+            return []
+        if value < 0:
+            return []
+        values.append(value)
+    return values
+
+
+def _paint_key(previous: Dict[str, Any], abstract: str, native: str) -> str:
+    """沿用该层既有词汇表：已有抽象键用抽象键，已有原生键用原生键，否则抽象键。"""
+    if abstract in previous:
+        return abstract
+    if native in previous:
+        return native
+    return abstract or native
+
+
+def _source_geometry_types(spec: dict[str, object], layer: dict[str, Any]) -> List[str]:
+    sources = spec.get("sources")
+    source = sources.get(layer.get("source")) if isinstance(sources, dict) else None
+    profile = source.get("profile") if isinstance(source, dict) else None
+    types = (
+        profile.get("geometryTypes") or profile.get("geometry_types")
+        if isinstance(profile, dict) else None
+    )
+    return [str(t) for t in types] if isinstance(types, (list, tuple)) else []
+
+
+def _appearance_target_layers(spec: dict[str, object], layer_id: str) -> List[dict[str, Any]]:
+    """layer_id → 规范层：先按层 id 精确命中，再按该层数据 ref 命中（一个 ref
+    可背多层 —— 同 resolveLayerTargetsByRef 的 group 语义）。"""
+    layers = [
+        layer for layer in (spec.get("layers") or [])
+        if isinstance(layer, dict)
+    ]
+    exact = [layer for layer in layers if str(layer.get("id") or "") == layer_id]
+    if exact:
+        return exact
+    sources = spec.get("sources") if isinstance(spec.get("sources"), dict) else {}
+
+    def _carries_ref(layer: dict[str, Any]) -> bool:
+        provenance = (
+            layer.get("provenance") if isinstance(layer.get("provenance"), dict) else {}
+        )
+        if provenance.get("result_ref") == layer_id:
+            return True
+        source = sources.get(layer.get("source"))
+        return isinstance(source, dict) and layer_id in (
+            source.get("ref_id"), source.get("ref"),
+        )
+
+    return [layer for layer in layers if _carries_ref(layer)]
+
+
+def layer_appearance_patch(
+    layer: dict[str, Any],
+    style: dict[str, object],
+    geometry_types: Sequence[str] = (),
+) -> Optional[dict[str, Any]]:
+    """把外观参数翻译成规范层的表达。
+
+    返回 ``{"type": 渲染类型或 None, "paint": {...}}``：``type`` 为 None 表示
+    类型不变，``paint`` 是待合并的键；类型变化（面层改画边界等）时 ``paint``
+    是该类型的完整表达（旧类型的键不再适用）。无可持久化内容 → None。
+    渲染类型与数据几何冲突 → ValueError。
+    """
+    current_type = str(layer.get("type") or "")
+    previous = dict(layer.get("paint") or {}) if isinstance(layer.get("paint"), dict) else {}
+    requested = str(style.get("renderType") or "")
+    target_type = current_type
+    if requested:
+        if requested not in _RENDER_TYPES:
+            raise ValueError(
+                f"不支持的渲染类型 {requested!r}（可选 {' / '.join(_RENDER_TYPES)}）"
+            )
+        target_type = requested
+    elif current_type == "fill" and style.get("fill") is False:
+        # 面层关闭填充 = 只画边界 → 线层（与前端 HUD 行 fill:false 的语义一致）。
+        target_type = "line"
+    retype = bool(target_type) and target_type != current_type
+    if retype and geometry_types:
+        renderable = _GEOMETRY_FOR_RENDER_TYPE[target_type]
+        if not any(geom in renderable for geom in geometry_types):
+            raise ValueError(
+                f"图层 {layer.get('id')!r} 的数据几何为 {', '.join(geometry_types)}，"
+                f"不能按 {target_type} 渲染"
+            )
+    # 类型变化：只有颜色可跨类型携带；透明度/线宽/半径都是类型专属。
+    paint: Dict[str, Any] = {}
+    if retype:
+        if "color" in previous:
+            paint["color"] = previous["color"]
+    else:
+        paint.update(previous)
+
+    delta: Dict[str, Any] = {}
+    color = style.get("color")
+    stroke_color = style.get("strokeColor")
+    stroke_width = style.get("strokeWidth")
+    point_size = style.get("pointSize")
+    if color is not None:
+        delta[_paint_key(paint, "color", f"{target_type}-color")] = color
+    if target_type == "fill":
+        if stroke_color is not None:
+            delta["fill-outline-color"] = stroke_color
+    elif target_type == "line":
+        # 线层的「描边色」就是线色。
+        if stroke_color is not None:
+            delta[_paint_key(paint, "color", "line-color")] = stroke_color
+        if stroke_width is not None:
+            delta[_paint_key(paint, "width", "line-width")] = float(stroke_width)
+        dash = _parse_dash_array(style.get("dashArray")) if "dashArray" in style else []
+        if dash:
+            delta["line-dasharray"] = dash
+    elif target_type == "circle":
+        if stroke_color is not None:
+            delta["circle-stroke-color"] = stroke_color
+        if stroke_width is not None:
+            delta["circle-stroke-width"] = float(stroke_width)
+        if point_size is not None:
+            delta[_paint_key(paint, "radius", "circle-radius")] = float(point_size)
+    if not delta and not retype:
+        return None
+    paint.update(delta)
+    return {"type": target_type if retype else None, "paint": paint}
 
 
 class MapSpecStore:
@@ -590,6 +741,72 @@ class MapSpecStore:
             "success": not res.is_error,
             "basemap": {"providerId": provider_id},
         })
+
+    async def layer_appearance(
+        self,
+        session_id: str,
+        layer_id: str,
+        style: dict[str, object],
+        *,
+        origin: str = "agent",
+        actor: str = "mapspec_adapter",
+    ) -> dict[str, object]:
+        """外观工具（update_layer_appearance）的持久落点（与 set_basemap 的 #722
+        同一纪律）：MapSpec 承载的层只改运行时 paint 会在下一次同层重编译
+        （finalize_display / webgis_map_product）回滚成规范里的旧样式。把
+        外观参数翻译成规范层的 paint / 渲染类型一并提交，desired 与运行时
+        不再分叉；结果形状与其它受控写工具一致（mapspec + revision 随结果
+        回带由 dispatcher 的 _echo_committed_revision 负责）。
+
+        目标不在会话 MapSpec 里（纯运行时图层）→ 空字典，调用方保持运行时
+        指令路径。参数与该层数据几何冲突（如点层按 fill 渲染）→ 拒绝并
+        带修正提示，不静默降级。
+        """
+        from app.services.mapspec.intents import PatchLayerStyleIntent
+
+        spec = await self.get_mapspec(session_id)
+        if not isinstance(spec, dict) or not spec:
+            return {}
+        targets = _appearance_target_layers(spec, layer_id)
+        if not targets:
+            return {}
+        patches: List[tuple[str, dict[str, Any]]] = []
+        for layer in targets:
+            try:
+                patch = layer_appearance_patch(
+                    layer, style, _source_geometry_types(spec, layer),
+                )
+            except ValueError as exc:
+                return {
+                    "success": False,
+                    "code": "VALIDATION_ERROR",
+                    "message": str(exc),
+                    "correction_hint": "按该层支持的方式改样式，或改用 webgis_layer_upsert 重新 authoring 该层。",
+                }
+            if patch:
+                patches.append((str(layer.get("id") or ""), patch))
+        if not patches:
+            return {}
+        out: dict[str, object] = {}
+        for target_id, patch in patches:
+            res = await self._apply(
+                session_id,
+                PatchLayerStyleIntent(
+                    layer_id=target_id,
+                    paint=dict(patch.get("paint") or {}),
+                    layer_type=patch.get("type"),
+                ),
+                origin=origin, actor=actor,
+            )
+            out = _with_evidence(res, {
+                "success": not res.is_error,
+                "mapspec": res.mapspec,
+                "layer_id": target_id,
+            })
+            if res.is_error:
+                return out
+        out["layer_ids"] = [target_id for target_id, _ in patches]
+        return out
 
     async def layout_set(
         self,

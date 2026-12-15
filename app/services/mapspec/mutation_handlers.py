@@ -249,12 +249,39 @@ async def _handle_patchlayerstyle(ctx: MutationContext) -> HandlerOut:
     mapspec["layers"] = list(loaded.get("layers", []) if loaded else [])
     styled_layers: List[Any] = []
     style_matched = False
+    requested_type = str(intent.layer_type or "") or None
+    # 渲染类型只针对基层本身（标签/扇出子层各有类型证据，不随基层改写）；
+    # 类型实际变化时旧类型的 paint 键不再适用 → 基层 paint 整包替换，子层
+    # 不吃这份类型专属的 paint。类型未变则维持既有「整族合并」语义。
+    base_id = str(intent.layer_id)
+    base_type = next(
+        (
+            str(layer.get("type") or "")
+            for layer in mapspec["layers"]
+            if isinstance(layer, dict) and str(layer.get("id") or "") == base_id
+        ),
+        None,
+    )
+    retype = (
+        requested_type is not None
+        and base_type is not None
+        and requested_type != base_type
+    )
     for layer in mapspec["layers"]:
         if not isinstance(layer, dict):
             styled_layers.append(layer)
             continue
         if _should_remove_layer(layer, intent.layer_id):
             style_matched = True
+            if retype:
+                if str(layer.get("id") or "") == base_id:
+                    patched_style = dict(layer)
+                    patched_style["type"] = requested_type
+                    patched_style["paint"] = dict(intent.paint or {})
+                    styled_layers.append(patched_style)
+                else:
+                    styled_layers.append(layer)
+                continue
             merged_paint = dict(layer.get("paint") or {})
             merged_paint.update(intent.paint or {})
             patched_style = dict(layer)

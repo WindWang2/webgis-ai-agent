@@ -286,6 +286,10 @@ class PatchLayerStyleIntent:
     layer_id: str
     # #1550：paint 补丁具名化（MapSpecPaintPayload —— 后端写面键集）。
     paint: MapSpecPaintPayload = field(default_factory=_empty_paint)
+    # 渲染类型（fill / line / circle）。None = 不改类型，paint 顶层键合并；
+    # 给出且不同于现类型时（面层改画边界等），旧类型的 paint 键不再适用 ——
+    # ``paint`` 视为该类型的完整表达，整包替换（调用方须给出完整 paint）。
+    layer_type: Optional[str] = None
 
 
 @dataclass

@@ -71,12 +71,31 @@ def _size_legend_variant(layer: Optional[Dict[str, Any]]) -> str:
     return ""
 
 
-def _categorical_legend_for_layer(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _is_outline_only(layer: Dict[str, Any], spec: Optional[Dict[str, Any]]) -> bool:
+    """面数据只画边界（线层）= 边界/描边强调，不是数据主题。"""
+    if layer.get("type") != "line" or not isinstance(spec, dict):
+        return False
+    sources = spec.get("sources")
+    source = sources.get(layer.get("source")) if isinstance(sources, dict) else None
+    profile = source.get("profile") if isinstance(source, dict) else None
+    types = (
+        profile.get("geometryTypes") or profile.get("geometry_types")
+        if isinstance(profile, dict) else None
+    )
+    return isinstance(types, (list, tuple)) and all(
+        str(t) in ("Polygon", "MultiPolygon") for t in types
+    ) and bool(types)
+
+
+def _categorical_legend_for_layer(
+    layer: Dict[str, Any],
+    spec: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
     """从实际 paint 反推多图层产品的分类图例（不改数据与样式）。
 
     match 表达式的字段、类别值和颜色逐项保留；单色层生成单项图例（标题取
     显示名，最后回退图层 id —— 既有契约），边界语境层除外：单色边界不是
-    数据主题，不进图例。
+    数据主题，不进图例。面数据改画边界（描边高亮）的线层同理。
     """
     if layer.get("legend_spec"):
         return None
@@ -110,6 +129,7 @@ def _categorical_legend_for_layer(layer: Dict[str, Any]) -> Optional[Dict[str, A
     is_boundary = (
         (layer.get("cartographic_intent") or {}).get("role") == "boundary"
         or layer.get("context_role") == "boundary"
+        or _is_outline_only(layer, spec)
     )
     if isinstance(expression, str) and not is_boundary:
         # 单色层以显示名 → 图层 id 兜底进单项图例（既有契约，见
@@ -647,7 +667,7 @@ async def webgis_map_product(
             )
             if layer is None:
                 continue
-            legend_spec = _categorical_legend_for_layer(layer)
+            legend_spec = _categorical_legend_for_layer(layer, spec)
             if legend_spec is None:
                 continue
             upserted = await mapspec_store.layer_upsert(

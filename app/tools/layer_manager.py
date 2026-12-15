@@ -634,6 +634,8 @@ def register_layer_management_tools(registry: ToolRegistry):
            description=(
                "修改图层的视觉样式（如颜色、线宽、描边色、点大小、虚线样式等）。"
                "可以通过 ID (ref:xxx)、别名或图层名称引用图层。"
+               "面层传 render_type='line'（或 fill=false）= 关闭填充、只画边界（描边高亮），"
+               "此时描边色/线宽即边界样式。样式会同步写入会话 MapSpec，重编译不回滚。"
                "注意：改样式不等于展示——若目标层是上一轮产出、已被本轮的轮次聚焦收起，"
                "改完样式后需用 finalize_display 把它（与本轮要保留的其他成果层）一起重新展示。"
            ),
@@ -686,15 +688,44 @@ def register_layer_management_tools(registry: ToolRegistry):
         if render_type is not None:
             style["renderType"] = render_type
 
-        return {
+        message = f"已向地图发送指令：更新图层 {layer_ref} (目标 ID: {id_to_use}) 的外观样式。"
+        # MapSpec 承载的层：运行时 paint 会在下一次同层重编译（finalize_display /
+        # webgis_map_product）回滚成规范里的旧样式 —— 同步写进规范才是持久变更。
+        # 纯运行时图层（不在会话 MapSpec 内）保持只发指令的既有路径。规范拒绝
+        # （用户锁定 / 与数据几何冲突）时如实失败，不报一个随后会复原的成功。
+        from app.services.mapspec_store import mapspec_store
+
+        persisted = await mapspec_store.layer_appearance(session_id, id_to_use, style)
+        if persisted.get("success") is False:
+            rejected: dict = {
+                "success": False,
+                "code": persisted.get("error_code") or persisted.get("code") or "MAPSPEC_REJECTED",
+                "error": persisted.get("message") or "会话 MapSpec 拒绝了这次外观变更",
+                "layer_id": id_to_use,
+            }
+            if persisted.get("correction_hint"):
+                rejected["correction_hint"] = persisted["correction_hint"]
+            if persisted.get("locked_layer_ids"):
+                rejected["locked_layer_ids"] = list(persisted["locked_layer_ids"])
+            return rejected
+
+        result: dict = {
             "success": True,
             "command": "LAYER_STYLE_UPDATE",
             "params": {
                 "layer_id": id_to_use,
                 "style": style,
+                # 已写进规范时声明 durable：前端据此回 confirmed（规范与运行时
+                # 一致，没有随后回滚），而非 #1077 的 store_updated 上限。
+                **({"durable": True} if persisted.get("mapspec") is not None else {}),
             },
-            "message": f"已向地图发送指令：更新图层 {layer_ref} (目标 ID: {id_to_use}) 的外观样式。"
+            "message": message,
         }
+        if persisted.get("mapspec") is not None:
+            result["spec_layer_ids"] = persisted.get("layer_ids") or [persisted.get("layer_id")]
+            result["durable"] = True
+            result["message"] = f"{message} 已同步写入会话 MapSpec，后续重编译保持该样式。"
+        return result
 
     @tool(registry, name="reorder_layer",
     capabilities=['layer_display_control'],
