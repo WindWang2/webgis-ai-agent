@@ -179,3 +179,39 @@ async def test_finalize_display_data_ref_selects_bound_spec_layer(registry, clea
     spec = await mapspec_store_instance.get_mapspec(clean_session)
     layer = next(ly for ly in spec["layers"] if ly["id"] == layer_id)
     assert layer["layout"]["visibility"] == "visible"
+
+
+@pytest.mark.asyncio
+async def test_finalize_display_keeps_same_source_annotation_layers_of_shown_layers(registry, clean_session):
+    """伴随标注层随所属几何层：同数据源的 symbol 层（标注 / 流向箭头）不随收口被隐藏。"""
+    engine = MapSpecLifecycleEngine()
+    await engine.apply_mutation(clean_session, InitProjectIntent())
+    shared = {"id": "flow-fam-edges-source", "type": "geojson", "data": _geojson()}
+    for layer_id, layer_type in (
+        ("flow-fam-edges", "line"),
+        ("flow-fam-direction", "symbol"),
+        ("other-analysis", "circle"),
+    ):
+        await engine.apply_mutation(
+            clean_session,
+            UpsertLayerIntent(
+                layer={"id": layer_id, "type": layer_type,
+                       "source": shared["id"] if layer_id != "other-analysis" else "s-other",
+                       "paint": {}, "layout": {"visibility": "visible"}},
+                source_data=None,
+            ),
+        )
+    res = await registry.dispatch(
+        "finalize_display",
+        {"show_refs": ["flow-fam-edges"]},
+        session_id=clean_session,
+    )
+    assert res.get("success") is True, res
+    assert res["final_display"]["companion_layer_ids"] == ["flow-fam-direction"]
+    assert res["params"]["show_layer_ids"] == ["flow-fam-edges", "flow-fam-direction"]
+    assert "flow-fam-direction" not in res["final_display"]["hidden_patched"]
+    assert "other-analysis" in res["final_display"]["hidden_patched"]
+    spec = await mapspec_store_instance.get_mapspec(clean_session)
+    visibility = {lyr["id"]: lyr["layout"].get("visibility") for lyr in spec["layers"]}
+    assert visibility["flow-fam-direction"] == "visible"
+    assert visibility["other-analysis"] == "none"

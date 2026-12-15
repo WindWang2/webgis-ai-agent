@@ -224,6 +224,26 @@ def register_layer_management_tools(registry: ToolRegistry):
             spec_layer_refs[layer_id] = refs
             if refs & show_set:
                 show_set.add(layer_id)
+        # 伴随标注层随所属几何层：与所示层同数据源的 symbol 层（标注 / 流向
+        # 箭头）是所示层的注记，不是独立的中间层。此前逐 id 裁决，模型只列
+        # 几何时注记层被一并隐藏（视觉闭环 QA Case 9：流向箭头随收口消失）。
+        companion_ids: List[str] = []
+        shown_sources = {
+            str(lyr.get("source") or "")
+            for lyr in spec.get("layers", []) or []
+            if isinstance(lyr, dict)
+            and str(lyr.get("id") or "") in show_set
+            and lyr.get("type") != "symbol"
+        } - {""}
+        for lyr in spec.get("layers", []) or []:
+            if not isinstance(lyr, dict):
+                continue
+            companion_id = str(lyr.get("id") or "")
+            if not companion_id or companion_id in show_set or lyr.get("type") != "symbol":
+                continue
+            if str(lyr.get("source") or "") in shown_sources:
+                companion_ids.append(companion_id)
+                show_set.add(companion_id)
         show_intents = []
         hide_intents = []
         for layer in spec.get("layers", []) or []:
@@ -336,11 +356,14 @@ def register_layer_management_tools(registry: ToolRegistry):
                 f"隐藏 {len(patched_hide)} 个分析图层"
                 + (f"；{len(respect_ids)} 个层保留用户手动设定" if respect_ids else "")
             )
+        command_show_ids = resolved + [
+            cid for cid in companion_ids if cid not in resolved
+        ]
         result = {
             "success": not batch.is_error,
             "command": "FINALIZE_DISPLAY",
             "params": {
-                "show_layer_ids": resolved,
+                "show_layer_ids": command_show_ids,
                 # 服务端守卫拒绝集（用户手动设定，前端不得本地翻转）
                 "respect_layer_ids": respect_ids,
             },
@@ -351,7 +374,8 @@ def register_layer_management_tools(registry: ToolRegistry):
             "mutation_revision": _revision,
             "mapspec": final_spec or None,
             "final_display": {
-                "show_layer_ids": resolved,
+                "show_layer_ids": command_show_ids,
+                "companion_layer_ids": companion_ids,
                 "desired_state_patched": patched_show,
                 "hidden_patched": patched_hide,
                 "user_hidden_respected": user_guard_refusals,
