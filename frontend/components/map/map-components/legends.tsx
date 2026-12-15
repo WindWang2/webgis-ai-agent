@@ -1,6 +1,6 @@
 'use client';
 import React from 'react';
-import type { MapSpecComponent, StyleMethod } from '@/lib/mapspec-compiler/types';
+import type { InterpolateStyleMethod, MapSpecComponent } from '@/lib/mapspec-compiler/types';
 import { sizeForValue } from '@/lib/thematic-authoring/contracts';
 import { registerComponentRenderer } from './registry';
 import { positionClass, resolveVariant, stackedBottomStyle } from './helpers';
@@ -39,7 +39,11 @@ function v2NodataSwapped(legend: LegendSpec, entries: { color: string; label: st
   return swapped;
 }
 
-function legendForComponent(component: MapSpecComponent, ctx: RendererContext): LegendSpec | undefined {
+function legendForComponent(
+  component: MapSpecComponent,
+  ctx: RendererContext,
+  variant: string = 'academic',
+): LegendSpec | undefined {
   const spec = ctx.spec;
   const visible = (l: unknown) => isLayerEffectivelyVisible(
     l as never, ctx.pendingPresentation, ctx.pendingRemoved, ctx.visibleMountSpecIds,
@@ -54,13 +58,17 @@ function legendForComponent(component: MapSpecComponent, ctx: RendererContext): 
   // V4：legend 类型自动发现扩展 —— bivariate/continuous 色阵与连续色带
   // 也参与兜底发现（显式 layerId 绑定仍优先）。
   // 注：'continuous' 不进发现词表 —— legendEntries 无 continuous 分支
-  //（连续色带由 colorbar 组件承接，图例卡兜底会渲染空卡）
+  //（连续色带由 colorbar 组件承接，图例卡兜底会渲染空卡）。
+  // 例外：composite 变体自带连续色带与尺寸刻度分支，全类型参与发现 ——
+  // 否则产品只有连续型图层（如流向图）时复合图例整卡自弃。
   const wanted: Record<string, string[]> = {
     // G41：canonical 可靠性双通道图例也参与兜底发现（专用渲染器分支消费）。
     legend: ['graduated', 'bivariate', 'reliability_dual_channel'],
     categorical_legend: ['categorical'],
   };
-  const types = wanted[component.type] ?? [];
+  const types = variant === 'composite' && component.type === 'legend'
+    ? []
+    : wanted[component.type] ?? [];
   const found = spec?.layers.find((l) => {
     if (!visible(l)) return false;
     const ls = (l as unknown as { legend_spec?: { type?: string } }).legend_spec;
@@ -243,47 +251,186 @@ function ReliabilityLegend({ legend, title }: { legend: LegendSpec; title?: stri
   );
 }
 
-/** 比例符号 / 线宽图例的数值样本（视觉闭环 QA Case 6 / 10）。
+type SizeChannel = 'radius' | 'width';
+
+interface SizeLegendRow {
+  value: number;
+  size: number;
+}
+
+interface SizeLegendSample {
+  channel: SizeChannel;
+  /** 实际使用的 paint 键（线宽图例变体只认 width / line-width）。 */
+  key: string;
+  /** 刻度标注的字段：编码通道标真实字段（legend_spec.source_field）。 */
+  field: string;
+  maxSize: number;
+  items: SizeLegendRow[];
+}
+
+/** 尺寸通道的 paint 键优先序：圆半径（含编译器原生键 circle-radius）在前，
+ *  线宽在后 —— 同一「按字段定大小」契约；线宽键归 width 通道。 */
+const SIZE_PAINT_KEYS: ReadonlyArray<{ key: string; channel: SizeChannel }> = [
+  { key: 'radius', channel: 'radius' },
+  { key: 'circle-radius', channel: 'radius' },
+  { key: 'width', channel: 'width' },
+  { key: 'line-width', channel: 'width' },
+];
+
+function numericStops(method: InterpolateStyleMethod | null | undefined): Array<[number, number]> {
+  if (!method) return [];
+  return method.stops.filter(
+    (s): s is [number, number] => Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]),
+  );
+}
+
+function isInterpolateMethod(method: unknown): method is InterpolateStyleMethod {
+  return Boolean(method) && typeof method === 'object'
+    && (method as { method?: unknown }).method === 'interpolate';
+}
+
+/** 图层第一个数据驱动的尺寸通道（interpolate）。 */
+function sizeChannelMethod(
+  layer: { paint?: { [key: string]: unknown } } | undefined,
+): { key: string; channel: SizeChannel; method: InterpolateStyleMethod } | null {
+  for (const { key, channel } of SIZE_PAINT_KEYS) {
+    const method = layer?.paint?.[key];
+    if (isInterpolateMethod(method)) return { key, channel, method };
+  }
+  return null;
+}
+
+interface EncodedSource {
+  domain: [number, number];
+  transform: string;
+}
+
+/** 编码尺寸通道的真实值域：legend_spec 以 source_field / source_domain 声明
+ *  「通道值 = T(真实值) 在值域上归一化」（与后端 encode_weight 同式）时，
+ *  图例刻度标真实值，而不是 0 / 0.5 / 1 的编码值。 */
+function encodedSource(legend: LegendSpec | undefined, method: InterpolateStyleMethod): EncodedSource | null {
+  const raw = legend as unknown as {
+    field?: unknown;
+    source_field?: unknown;
+    source_domain?: unknown;
+    transform?: unknown;
+  } | undefined;
+  if (!raw || typeof raw.source_field !== 'string' || !raw.source_field) return null;
+  if (raw.field !== method.field) return null;
+  const domain = raw.source_domain;
+  if (
+    !Array.isArray(domain)
+    || domain.length < 2
+    || !Number.isFinite(domain[0])
+    || !Number.isFinite(domain[1])
+    || !(domain[1] > domain[0])
+  ) {
+    return null;
+  }
+  return {
+    domain: [domain[0], domain[1]],
+    transform: typeof raw.transform === 'string' ? raw.transform : 'linear',
+  };
+}
+
+function encodedChannelValue(
+  real: number,
+  source: EncodedSource,
+  channel: [number, number],
+): number {
+  const t = (v: number): number => (source.transform === 'sqrt'
+    ? Math.sqrt(Math.max(0, v))
+    : source.transform === 'log1p' ? Math.log1p(Math.max(0, v)) : v);
+  const lo = t(source.domain[0]);
+  const hi = t(source.domain[1]);
+  const encoded = hi > lo ? (t(real) - lo) / (hi - lo) : 0;
+  return channel[0] + Math.min(1, Math.max(0, encoded)) * (channel[1] - channel[0]);
+}
+
+function linearSizeAt(stops: Array<[number, number]>, value: number): number {
+  if (value <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) {
+    if (value <= stops[i][0]) {
+      const [x0, y0] = stops[i - 1];
+      const [x1, y1] = stops[i];
+      return x1 > x0 ? y0 + ((value - x0) * (y1 - y0)) / (x1 - x0) : y1;
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+/** 比例符号 / 线宽图例的数值样本（视觉闭环 QA Case 6 / 9 / 10）。
  *
- *  直接读绑定层的 `paint.radius` / `paint.width` StyleMethod —— 与地图上的
- * 表达式同源；min / mid / max 三档经同一尺寸函数求值（面积线性走 sqrt
- * 变换），所以图例圆和地图圆逐点一致。此前尺寸图例是写死的三个定值圆、
- * 没有任何数值，读者无从知道「多大代表多少」。非数据驱动的定值 → null
- * （维持定值圆）。 */
+ *  直接读图层的 `paint.radius` / `paint.width` StyleMethod —— 与地图上的
+ *  表达式同源。min / mid / max 三档经同一尺寸函数求值：面积线性走 sqrt
+ *  变换，图例圆和地图圆逐点一致；编码通道（流向 weight_encoded /
+ *  radius_value）按 legend_spec 的真实值域反变换标值。非数据驱动的定值
+ *  → null（维持定值圆）。 */
+function sizeChannelSamples(
+  layer: { paint?: { [key: string]: unknown } } | undefined,
+  legend: LegendSpec | undefined,
+): SizeLegendSample | null {
+  const found = sizeChannelMethod(layer);
+  if (!found) return null;
+  const { channel, key, method } = found;
+  const stops = numericStops(method);
+  if (stops.length < 2) return null;
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  if (!(last[0] > first[0])) return null;
+  let field = method.field;
+  let maxSize: number;
+  let items: SizeLegendRow[];
+  const encoded = encodedSource(legend, method);
+  if (encoded) {
+    const sourceField = (legend as unknown as { source_field: string }).source_field;
+    const channelDomain: [number, number] = [first[0], last[0]];
+    const samples = [encoded.domain[0], (encoded.domain[0] + encoded.domain[1]) / 2, encoded.domain[1]];
+    field = sourceField;
+    maxSize = Math.max(...stops.map((stop) => stop[1]));
+    items = samples.map((value) => ({
+      value,
+      size: linearSizeAt(stops, encodedChannelValue(value, encoded, channelDomain)),
+    }));
+  } else {
+    const areaSqrt = method.output_transform === 'sqrt';
+    const ch = {
+      min_value: first[0],
+      max_value: last[0],
+      min_size: areaSqrt ? Math.sqrt(first[1]) : first[1],
+      max_size: areaSqrt ? Math.sqrt(last[1]) : last[1],
+      scaling: areaSqrt ? 'area_sqrt' : 'linear',
+    };
+    if (!(ch.max_size > 0)) return null;
+    field = method.field;
+    maxSize = ch.max_size;
+    const mid = (ch.min_value + ch.max_value) / 2;
+    items = [ch.min_value, mid, ch.max_value].map((value) => ({
+      value,
+      size: sizeForValue(value, ch) ?? 0,
+    }));
+  }
+  const rows = items.filter((row) => Number.isFinite(row.size) && row.size > 0);
+  return rows.length ? { channel, key, field, maxSize, items: rows } : null;
+}
+
 function sizeLegendSamples(
   component: MapSpecComponent,
   ctx: RendererContext,
   channel: 'radius' | 'width',
-): { field: string; maxSize: number; items: { value: number; size: number }[] } | null {
+): SizeLegendSample | null {
   const spec = ctx.spec;
   const layerId = (component as unknown as { options?: Record<string, unknown> }).options?.['layerId'];
   if (typeof layerId !== 'string' || !layerId || !spec) return null;
   const layer = spec.layers.find((l) => l.id === layerId) as unknown as {
-    paint?: { radius?: StyleMethod; width?: StyleMethod };
+    paint?: { [key: string]: unknown };
+    legend_spec?: LegendSpec;
   } | undefined;
-  // 尺寸图例：优先圆半径，其次是线宽（同一「按字段定大小」契约）
-  const method = channel === 'radius' ? (layer?.paint?.radius ?? layer?.paint?.width) : layer?.paint?.width;
-  if (!method || typeof method !== 'object' || method.method !== 'interpolate') return null;
-  const stops = method.stops.filter(
-    (s): s is [number, number] => Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]),
-  );
-  if (stops.length < 2) return null;
-  const first = stops[0];
-  const last = stops[stops.length - 1];
-  const areaSqrt = method.output_transform === 'sqrt';
-  const ch = {
-    min_value: first[0],
-    max_value: last[0],
-    min_size: areaSqrt ? Math.sqrt(first[1]) : first[1],
-    max_size: areaSqrt ? Math.sqrt(last[1]) : last[1],
-    scaling: areaSqrt ? 'area_sqrt' : 'linear',
-  };
-  if (!(ch.max_size > 0) || ch.max_value === ch.min_value) return null;
-  const mid = (ch.min_value + ch.max_value) / 2;
-  const items = [ch.min_value, mid, ch.max_value]
-    .map((value) => ({ value, size: sizeForValue(value, ch) }))
-    .filter((i): i is { value: number; size: number } => i.size !== null && i.size > 0);
-  return items.length ? { field: method.field, maxSize: ch.max_size, items } : null;
+  if (!layer) return null;
+  const sample = sizeChannelSamples(layer, layer.legend_spec);
+  // 尺寸图例：优先圆半径，其次是线宽；线宽图例只认线宽通道。
+  if (!sample || (channel === 'width' && sample.channel !== 'width')) return null;
+  return sample;
 }
 
 /** 千分位；非整数保留 3 位有效数字。 */
@@ -295,9 +442,9 @@ function formatLegendValue(v: number): string {
 }
 
 function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
-  const legend = legendForComponent(component, ctx);
-  if (!legend) return null;
   const variant = resolveVariant(component, 'academic');
+  const legend = legendForComponent(component, ctx, variant);
+  if (!legend) return null;
   // V4：composite 变体显式要求多图层复合（优先于单图层类型分派）
   if (variant === 'composite') {
     return renderComposite(component, ctx, variant);
@@ -420,34 +567,152 @@ function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
   );
 }
 
-// V4：composite 变体 —— 多层复合图例（所有携带 legend_spec 的图层分组）
+// V4：composite 变体 —— 多层复合图例（所有携带 legend_spec 的图层分组）。
+// 视觉闭环 QA Case 9 / 10：分组标题不再回退到图层 id（title → 图层名 →
+// 字段 + 单位）；数据驱动的圆半径 / 线宽按尺寸刻度呈现（此前一律画色块，
+// 比例圆读者无从知道「多大代表多少」）；连续型图例给出色带与端值（此前
+// 无条目即整组消失）；同一字段既定尺寸又定配色时不重复色阶。
+interface CompositeLegendLayer {
+  id: string;
+  name?: string;
+  type?: string;
+  paint?: { [key: string]: unknown };
+  legend_spec?: LegendSpec & { title?: string };
+}
+
+interface CompositeLegendGroup {
+  id: string;
+  title: string;
+  /** 方法 / 单位尾注（如「quantiles · 单位：人/所」）。 */
+  detail: string;
+  note: string;
+  size: SizeLegendSample | null;
+  /** 尺寸圆的填充色：单色图层用图层自身的颜色，否则中性墨色。 */
+  sizeFill: string | null;
+  swatches: { color: string; label: string; round: boolean }[];
+  ramp: { colors: string[]; min: string; mid: string; max: string } | null;
+}
+
+function compositeLegendGroup(layer: CompositeLegendLayer): CompositeLegendGroup | null {
+  const legend = layer.legend_spec;
+  if (!legend) return null;
+  const extra = legend as LegendSpec & {
+    title?: string;
+    unit?: string;
+    note?: string;
+    source_field?: string;
+    source_domain?: unknown;
+  };
+  const size = sizeChannelSamples(layer, legend);
+  const field = String(extra.source_field || legend.field || '');
+  const unit = legendUnitSuffix(legend);
+  const title = extra.title
+    || layer.name
+    || (field ? `${field}${extra.unit ? `（${extra.unit}）` : ''}` : layer.id);
+  const detail = [legendMethodLabel(legend), unit].filter(Boolean).join(' · ');
+  const note = typeof extra.note === 'string' ? extra.note : '';
+  const palette = (legend as unknown as { palette_colors?: string[] }).palette_colors ?? [];
+  const round = layer.type === 'circle';
+  // 同一字段既驱动尺寸又驱动分级配色 → 尺寸刻度已表达完整，不再重复色阶。
+  const sizeCoversField = Boolean(size && field && (size.field === field || size.field === legend.field));
+
+  let ramp: CompositeLegendGroup['ramp'] = null;
+  let swatches: CompositeLegendGroup['swatches'] = [];
+  let sizeFill: string | null = null;
+  if (legend.type === 'continuous' || legend.type === 'divergent') {
+    const raw = legend as unknown as { min?: unknown; max?: unknown };
+    const sizeMethod = sizeChannelMethod(layer)?.method ?? null;
+    const domain = (sizeMethod ? encodedSource(legend, sizeMethod)?.domain : null)
+      ?? (typeof raw.min === 'number' && typeof raw.max === 'number' && raw.max > raw.min
+        ? [raw.min, raw.max] : null);
+    if (palette.length >= 2 && domain) {
+      ramp = {
+        colors: [palette[0], palette[palette.length - 1]],
+        min: formatLegendValue(domain[0]),
+        mid: formatLegendValue((domain[0] + domain[1]) / 2),
+        max: formatLegendValue(domain[1]),
+      };
+    } else if (palette.length === 1) {
+      if (size && size.channel === 'radius') sizeFill = palette[0];
+      else swatches = [{ color: palette[0], label: '', round }];
+    }
+  } else if (!sizeCoversField) {
+    swatches = v2NodataSwapped(legend, legendEntries(legend)).slice(0, 6).map((e) => ({ ...e, round }));
+  }
+  if (!size && !ramp && swatches.length === 0) return null;
+  return { id: layer.id, title, detail, note, size, sizeFill, swatches, ramp };
+}
+
+function CompositeLegendGroupView({ group }: { group: CompositeLegendGroup }) {
+  const size = group.size;
+  return (
+    <div data-testid="spec-chrome-legend-group" className="mb-1.5 last:mb-0">
+      <div className="break-words text-micro font-medium text-map-chrome-ink">{group.title}</div>
+      {size && (
+        <div data-testid="spec-chrome-legend-size-samples" className="mt-0.5 flex flex-col gap-1">
+          {size.items.map((s, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <span aria-hidden className="flex shrink-0 items-center justify-center" style={{ width: size.maxSize * 2 + 4 }}>
+                {size.channel === 'width' ? (
+                  <span className="inline-block w-5 rounded-sm bg-map-chrome-ink" style={{ height: Math.max(1, s.size) }} />
+                ) : group.sizeFill ? (
+                  <span className="rounded-full border border-white" style={{ width: s.size * 2, height: s.size * 2, background: group.sizeFill, opacity: 0.78 }} />
+                ) : (
+                  <span className="rounded-full border border-map-chrome-border bg-map-chrome-ink/20" style={{ width: s.size * 2, height: s.size * 2 }} />
+                )}
+              </span>
+              <span className="text-micro tabular-nums text-map-chrome-ink-muted">{formatLegendValue(s.value)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {group.ramp && (
+        <div data-testid="spec-chrome-legend-ramp" className="mt-1">
+          <div aria-hidden className="h-2 w-full rounded-sm" style={{ background: `linear-gradient(to right, ${group.ramp.colors.join(', ')})` }} />
+          <div className="mt-0.5 flex justify-between text-micro tabular-nums text-map-chrome-ink-muted">
+            <span>{group.ramp.min}</span>
+            <span>{group.ramp.mid}</span>
+            <span>{group.ramp.max}</span>
+          </div>
+        </div>
+      )}
+      {group.swatches.length > 0 && (
+        <div className="mt-0.5 flex flex-col gap-0.5">
+          {group.swatches.map((e, j) => (
+            <div key={j} className="flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className={`${e.round ? 'h-2.5 w-2.5 rounded-full' : 'h-2.5 w-4 rounded-sm'} ${e.color ? '' : 'border border-dashed border-map-chrome-border'}`}
+                style={{ background: e.color || undefined }}
+              />
+              <span className="text-micro tabular-nums text-map-chrome-ink-muted">{e.label}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {(group.detail || group.note) && (
+        <div className="mt-0.5 break-words text-micro text-map-chrome-ink-muted">
+          {[group.detail, group.note].filter(Boolean).join(' · ')}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function renderComposite(component: MapSpecComponent, ctx: RendererContext, variant: string) {
   const allGroups = (ctx.spec?.layers ?? [])
-    .map((l) => l as unknown as { id: string; legend_spec?: LegendSpec & { title?: string } })
+    .map((l) => l as unknown as CompositeLegendLayer)
     .filter((l) => l.legend_spec != null
       && isLayerEffectivelyVisible(l as never, ctx.pendingPresentation, ctx.pendingRemoved, ctx.visibleMountSpecIds));
-  const groups = allGroups.slice(0, 3);
+  const shown = allGroups.slice(0, 3);
+  const groups = shown.map(compositeLegendGroup).filter((g): g is CompositeLegendGroup => g != null);
   return (
-    <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)} className={`map-chrome absolute z-30 rounded-chrome px-2 py-1.5 ${positionClass(component)}`} aria-label={tNow('map.legends.compositeAria')}>
-      {groups.map((g) => {
-        const gEntries = legendEntries(g.legend_spec).slice(0, 6);
-        if (!gEntries.length) return null;
-        return (
-          <div key={g.id} className="mb-1 last:mb-0">
-            <div className="text-micro font-medium text-map-chrome-ink">{g.legend_spec?.title || g.id}</div>
-            <div className="mt-0.5 flex flex-col gap-0.5">
-              {gEntries.map((e, j) => (
-                <div key={j} className="flex items-center gap-1.5">
-                  <span aria-hidden className="h-2.5 w-4 rounded-sm" style={{ background: e.color }} />
-                  <span className="text-micro tabular-nums text-map-chrome-ink-muted">{e.label}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        );
-      })}
-      {allGroups.length > groups.length && (
-        <div className="text-micro text-map-chrome-ink-muted" aria-label={tNow('map.legends.moreHidden', { count: allGroups.length - groups.length })}>…+{allGroups.length - groups.length}</div>
+    <div data-testid="spec-chrome-legend" data-variant={variant} style={stackedBottomStyle(component, ctx.bottomSlotIndexes, ctx.bottomSlotOffsets)} className={`map-chrome absolute z-30 max-w-[260px] rounded-chrome px-2 py-1.5 ${positionClass(component)}`} aria-label={tNow('map.legends.compositeAria')}>
+      {groups.map((g) => (
+        <CompositeLegendGroupView key={g.id} group={g} />
+      ))}
+      {allGroups.length > shown.length && (
+        <div className="text-micro text-map-chrome-ink-muted" aria-label={tNow('map.legends.moreHidden', { count: allGroups.length - shown.length })}>…+{allGroups.length - shown.length}</div>
       )}
     </div>
   );
