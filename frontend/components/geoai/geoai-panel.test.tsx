@@ -410,6 +410,36 @@ describe('GeoAiPanel 可访问性（#2157/#2159/#2163）', () => {
     expect(screen.queryByTestId('drag-box')).toBeNull();
   });
 
+  it('pointercancel 时 releasePointerCapture 抛 NotFoundError，预览框仍被清除（#2430）', async () => {
+    await bootPanel();
+    await userEvent.click(screen.getByTestId('mode-box'));
+    const overlay = screen.getByTestId('prompt-overlay');
+    await userEvent.pointer([{ target: overlay, keys: '[MouseLeft>]', coords: { x: 10, y: 10 } }]);
+    fireEvent.pointerMove(overlay, { clientX: 60, clientY: 40 });
+    expect(screen.getByTestId('drag-box')).toBeTruthy();
+    // pointercancel 时浏览器常常已释放 capture：再次释放抛 NotFoundError。
+    const releaseSpy = vi.fn(() => {
+      throw new DOMException('No active pointer with the given id.', 'NotFoundError');
+    });
+    const orig = (overlay as unknown as Record<string, unknown>).releasePointerCapture;
+    Object.defineProperty(overlay, 'releasePointerCapture', {
+      value: releaseSpy, configurable: true,
+    });
+    try {
+      // 异常必须被吞掉：不得阻断清理，也不得逃逸成未处理异常。
+      expect(() => fireEvent.pointerCancel(overlay)).not.toThrow();
+      expect(screen.queryByTestId('drag-box')).toBeNull();
+      // 清理之后仍尝试过释放（顺序：先取消拖拽、再释放）。
+      expect(releaseSpy).toHaveBeenCalledTimes(1);
+      fireEvent.pointerMove(overlay, { clientX: 90, clientY: 60 });
+      expect(screen.queryByTestId('drag-box')).toBeNull();
+    } finally {
+      Object.defineProperty(overlay, 'releasePointerCapture', {
+        value: orig, configurable: true,
+      });
+    }
+  });
+
   it('#2163：提交 pending 时切源，旧请求返回后队列仍落终态、结果不渲染', async () => {
     let resolveSeg: ((v: unknown) => void) | undefined;
     const segPending = new Promise((resolve) => {

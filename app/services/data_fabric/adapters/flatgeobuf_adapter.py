@@ -47,10 +47,16 @@ def _cached_remote_flatgeobuf(session, url: str) -> str:
             )
     except Exception:  # noqa: BLE001 — missing validator just skips the hit
         validator = ""
-    with _FGB_CACHE_LOCK:
-        hit = _FGB_CACHE.get(url)
-        if hit and hit[0] == validator and validator and os.path.isfile(hit[1]):
-            return hit[1]
+    def _fgb_cache_hit() -> Optional[str]:
+        with _FGB_CACHE_LOCK:
+            hit = _FGB_CACHE.get(url)
+            if hit and hit[0] == validator and validator and os.path.isfile(hit[1]):
+                return hit[1]
+        return None
+
+    hit = _fgb_cache_hit()
+    if hit:
+        return hit
     cap = min(_local_file_max_bytes_from_settings(), 64 * 1024 * 1024)
     directory = os.path.join(tempfile.gettempdir(), "webgis-fgb-cache")
     os.makedirs(directory, exist_ok=True)
@@ -68,6 +74,11 @@ def _cached_remote_flatgeobuf(session, url: str) -> str:
     dl_lock = entry[0]
     try:
         with dl_lock:
+            # #2427：拿到下载锁后重查缓存 —— 锁外检查发生在前一个下载者
+            # 完成之前，并发等待者必须在这里命中直接返回，不再完整重下。
+            hit = _fgb_cache_hit()
+            if hit:
+                return hit
             # 唯一 .partial 名（非确定性共享路径）+ 失败清理：并发下载不再
             # 互踩，预算中断/网络异常也不留半成品文件。
             response = session.get(url, stream=True, timeout=(5, 30))
@@ -572,6 +583,52 @@ class FlatGeobufAdapter(GeospatialDataSourceAdapter):
         # 精确 bbox 兜底（引擎 bbox 过滤即包围盒级；无几何读取时跳过）
         if query_bbox is not None and read_geometry:
             features = _filter_features_by_bbox(features, query_bbox)
+        if (
+            query_bbox is not None and read_geometry
+            and v2.filter is None and v2.temporal is None
+            and mode != ResultMode.SAMPLE
+        ):
+            # #2426：分页窗口按**过滤后**的匹配行计（本不变量与 ADR-0343
+            # §2 一致）。「盒相交但几何不相交」的要素在窗口内被丢掉后，
+            # 定长读取（offset+limit+1）会让本页短行、后续页漏行、
+            # truncated 提前判完。扩展读前缀（倍增，封顶 max_rows+1）直到
+            # 凑满 offset+limit+1（哨兵）或包络命中读完；常见情况首轮即
+            # 凑满，与定长读取同成本。诚实注记（review F-2）：本地兜底
+            # _filter_features_by_bbox 与引擎 bbox 同为包络级——当前栈
+            # （pyogrio 引擎精确相交且回填窗口）上循环首轮即止；它防的是
+            # 「本地过滤升级为精确几何 + 引擎为包络级」的组合，包络级
+            # 引擎 + 包络级本地过滤不产生差异信号（语义=包络，不漏行）。
+            need = offset + page.limit + 1
+            requested = max_features
+            while len(features) < need and len(gdf) >= requested:
+                if requested >= v2.execution.max_rows + 1:
+                    raise QueryBudgetExceededError(
+                        "FlatGeobuf bbox pagination scan exceeds max_rows; narrow bbox"
+                    )
+                requested = min(v2.execution.max_rows + 1, max(requested * 2, need * 2))
+                if pyogrio is not None:
+                    gdf = pyogrio.read_dataframe(
+                        path,
+                        bbox=tuple(query_bbox),
+                        columns=columns_arg,
+                        max_features=requested,
+                        read_geometry=read_geometry,
+                    )
+                else:
+                    import geopandas as gpd
+
+                    grow_kwargs: Dict[str, Any] = {}
+                    if columns_arg:
+                        grow_kwargs["columns"] = columns_arg
+                    grow_kwargs["bbox"] = tuple(query_bbox)
+                    grow_kwargs["rows"] = slice(0, requested)
+                    try:
+                        gdf = gpd.read_file(path, **grow_kwargs)
+                    except TypeError:
+                        grow_kwargs.pop("rows", None)
+                        gdf = gpd.read_file(path, **grow_kwargs).iloc[:requested]
+                grown, _ = self._gdf_to_features(gdf, None)
+                features = _filter_features_by_bbox(grown, query_bbox)
         if select is not None:
             for feature in features:
                 feature["properties"] = {key: value for key, value in feature["properties"].items() if key in select}

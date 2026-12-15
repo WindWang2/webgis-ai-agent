@@ -314,6 +314,60 @@ def test_flatgeobuf_sample_mode_honest_truncation(monkeypatch, tmp_path):
     assert res.total_matching is None, "must not report the bounded read-prefix as total_matching"
 
 
+def test_flatgeobuf_bbox_paging_complete_with_envelope_trap_features(monkeypatch, tmp_path):
+    """#2426：bbox 分页窗口必须按**精确过滤后**的匹配行计 —— 「盒相交但
+    几何不相交」的陷阱要素在场时，首页/后续页/总数仍必须正确（读窗口
+    凑满 offset+limit+1 或读完才停，ADR-0343）。
+
+    实测注记（基线 8e78987a1，pyogrio 0.13.0 自带 GDAL）：引擎级 bbox 过滤
+    已是精确相交并回填定长窗口，本用例在修复前同样通过 —— 扩展读循环
+    把「窗口按过滤后匹配行计」固化为不变量（本地兜底过滤与引擎同为
+    包络级，包络级组合语义一致不漏行；循环防的是本地过滤升级为精确
+    几何 + 引擎包络级的组合），用例钉契约而非复现历史缺陷。
+    """
+    import geopandas as gpd
+    from shapely.geometry import Point, Polygon
+
+    from app.services.data_fabric.adapters import flatgeobuf_adapter as fgb_mod
+    from app.services.data_fabric.adapters.flatgeobuf_adapter import FlatGeobufAdapter
+    from app.schemas.data_fabric_schema import ConnectionProfile, QuerySpec
+
+    monkeypatch.setattr(fgb_mod, "_local_file_roots_from_settings", lambda: [str(tmp_path)])
+    fgb = tmp_path / "traps.fgb"
+    # 陷阱：包络与 bbox [0,0,1,1] 相交，几何整体在 bbox 外（y<0，升到
+    # y=0 时 x 已 >1）。
+    trap = Polygon([(0.9, -2.0), (1.2, 0.3), (0.5, -1.5)])
+    gdf = gpd.GeoDataFrame(
+        {"id": ["trap1", "trap2", "m1", "m2", "m3"]},
+        geometry=[trap, trap, Point(0.5, 0.5), Point(0.5, 0.6), Point(0.5, 0.7)],
+        crs="EPSG:4326",
+    )
+    gdf.to_file(str(fgb), driver="FlatGeobuf")
+
+    adapter = FlatGeobufAdapter(ConnectionProfile(
+        source_type="flatgeobuf", endpoint_url=str(fgb), name="fgb",
+    ))
+    bbox = [0.0, 0.0, 1.0, 1.0]
+    page1 = adapter.query("traps", QuerySpec(bbox=bbox, limit=2))
+    ids1 = [f["properties"]["id"] for f in page1.features]
+    assert len(ids1) == 2 and not any(i.startswith("trap") for i in ids1), (
+        f"#2426: exact-match page must not leak envelope-only traps; got {ids1}"
+    )
+    assert page1.has_more is True and page1.truncated is True
+    page2 = adapter.query("traps", QuerySpec(bbox=bbox, limit=2, offset=2))
+    ids2 = [f["properties"]["id"] for f in page2.features]
+    assert len(ids2) == 1 and not any(i.startswith("trap") for i in ids2), (
+        f"#2426: last page must hold the remaining exact match; got {ids2}"
+    )
+    assert page2.has_more is False
+    assert page2.total_matching == 3, (
+        f"#2426: exhaustive window must report the exact total; got {page2.total_matching}"
+    )
+    # 页间不相交、并集覆盖全部精确匹配（不漏行、不重复）。
+    assert set(ids1).isdisjoint(set(ids2))
+    assert set(ids1) | set(ids2) == {"m1", "m2", "m3"}
+
+
 # ── federated/executor.py: hop_estimates follow hops after tail reorder ──────
 
 
