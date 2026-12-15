@@ -839,19 +839,19 @@ export default function webgisToolsExtension(pi) {
     // 代理可派发读写混合的长尾 —— readOnlyHint 未知即缺席（保守语义）。
     exposure: "direct",
     promptSnippet:
-      "Long-tail GIS via webgis_execute(toolName, arguments). First for 分布/密度: webgis_map_intent {query}. After map changes only: webgis_cartography_status {}.",
+      "Long-tail GIS via webgis_execute(toolName, arguments) — only for tool names absent from your tool list. First for 分布/密度: webgis_map_intent {query}. After map changes only: webgis_cartography_status {}.",
     promptGuidelines: [
       "Geographic questions: call native GIS tools or webgis_execute. Do not use bash, read, write, or edit.",
       "Distribution/density first step is webgis_map_intent {query: <user text>}, then query_local_poi / get_local_admin_boundary.",
       "webgis_cartography_status takes no arguments. Call webgis_cartography_status {} only after display-producing map changes. Never pass city, topic, scope, or query to it.",
-      "Do not wrap a native tool name inside webgis_execute.",
+      "Do not wrap a tool that is in your tool list inside webgis_execute — call that tool by its own name.",
     ],
     parameters: {
       type: "object",
       properties: {
         toolName: {
           type: "string",
-          description: "Name of a GIS tool that is not already registered (e.g., finalize_display). Do not pass heatmap_data or a native tool.",
+          description: "Name of a GIS tool that is absent from your tool list — only legacy aliases resolve here (e.g., set_view). A tool that appears in your tool list must be called by its own name; passing it here is rejected.",
         },
         arguments: {
           type: "object",
@@ -865,10 +865,13 @@ export default function webgisToolsExtension(pi) {
       const toolName = params?.toolName;
       const args = params?.arguments || {};
       if (toolName && nativeNames.has(toolName)) {
+        // 文案必须给出确切的替换调用形状：视觉闭环 QA Case 6 r11 实测，模型把
+        // “call it directly”理解成“再发一次 webgis_execute”，同一被拒调用连发
+        // 10 次直到回合撞上时间预算。
         return {
           content: [{
             type: "text",
-            text: `do not wrap native tool ${toolName} inside webgis_execute; call it directly`,
+            text: `do not wrap native tool ${toolName} inside webgis_execute; call ${toolName} itself as the tool-call name with its own arguments (webgis_execute cannot invoke it)`,
           }],
           details: { error: "native_wrap_rejected", toolName },
           isError: true,

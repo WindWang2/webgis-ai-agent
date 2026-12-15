@@ -123,13 +123,16 @@ def resolve_pi_tool_call(
                 error="webgis_execute requires toolName",
             )
         if inner in NATIVE_TOOL_NAME_SET:
+            # 与扩展侧 webgis_execute 的拒绝文案同义：给出确切的替换调用形状
+            # （“call it directly”会被模型理解成“再发一次 webgis_execute”）。
             return ResolvedPiCall(
                 kind="reject",
                 name=name,
                 arguments=args,
                 error=(
                     f"do not wrap native tool {inner} inside webgis_execute; "
-                    "call it directly"
+                    f"call {inner} itself as the tool-call name with its own "
+                    "arguments (webgis_execute cannot invoke it)"
                 ),
             )
         return ResolvedPiCall(kind="execute", name=inner, arguments=dict(inner_args))
