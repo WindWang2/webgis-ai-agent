@@ -203,6 +203,27 @@ def register_layer_management_tools(registry: ToolRegistry):
         engine = mapspec_lifecycle_engine
         spec = await mapspec_store_instance.get_mapspec(session_id) or {}
         show_set = set(resolved)
+        # show_refs 常是数据 ref（ref:geojson-* / ref:upload-*），而 MapSpec
+        # 的展示目标是 spec layer id。与前端 resolveLayerTargetsByRef 同源：
+        # ref → source(ref_id/ref) 或 provenance.result_ref → 引用它的 spec 层。
+        # 只按 id 比较会把目标专题层也隐藏（QA Case 8 r4）。
+        spec_layer_refs: dict[str, set[str]] = {}
+        for layer in spec.get("layers", []) or []:
+            if not isinstance(layer, dict):
+                continue
+            layer_id = str(layer.get("id") or "")
+            if not layer_id:
+                continue
+            source = (spec.get("sources") or {}).get(layer.get("source"), {})
+            refs = {
+                str(v) for v in (
+                    source.get("ref_id"), source.get("ref"),
+                    (layer.get("provenance") or {}).get("result_ref"),
+                ) if isinstance(v, str) and v
+            }
+            spec_layer_refs[layer_id] = refs
+            if refs & show_set:
+                show_set.add(layer_id)
         show_intents = []
         hide_intents = []
         for layer in spec.get("layers", []) or []:
@@ -231,7 +252,11 @@ def register_layer_management_tools(registry: ToolRegistry):
         known_spec_ids = {
             str(lyr.get("id")) for lyr in spec.get("layers", []) or [] if isinstance(lyr, dict)
         }
-        for missing_id in [i for i in resolved if i not in known_spec_ids]:
+        known_ref_aliases = set().union(*spec_layer_refs.values()) if spec_layer_refs else set()
+        for missing_id in [
+            i for i in resolved
+            if i not in known_spec_ids and i not in known_ref_aliases
+        ]:
             show_intents.append(
                 PatchLayerPresentationIntent(layer_id=missing_id, visible=True)
             )

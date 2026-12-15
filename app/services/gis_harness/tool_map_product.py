@@ -71,6 +71,47 @@ def _size_legend_variant(layer: Optional[Dict[str, Any]]) -> str:
     return ""
 
 
+def _categorical_legend_for_layer(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """从实际 paint 反推多图层产品的分类图例（不改数据与样式）。
+
+    match 表达式的字段、类别值和颜色逐项保留；单色层只在该层有明确
+    显示名时生成单项图例，避免给无名底图/边界制造噪声。
+    """
+    if layer.get("legend_spec"):
+        return None
+    paint = layer.get("paint") if isinstance(layer.get("paint"), dict) else {}
+    layer_type = str(layer.get("type") or "")
+    color_key = {"fill": "fill-color", "line": "line-color", "circle": "circle-color"}.get(layer_type)
+    expression = paint.get(color_key) if color_key else None
+    if expression is None:
+        expression = paint.get("color")
+    label = layer.get("label")
+    title = (
+        label if isinstance(label, str) and label
+        else str(layer.get("title") or layer.get("name") or "")
+    )
+    if isinstance(expression, list) and len(expression) >= 5 and expression[0] == "match":
+        getter = expression[1]
+        if isinstance(getter, list) and len(getter) == 2 and getter[0] == "get":
+            field = str(getter[1])
+            categories = []
+            for i in range(2, len(expression) - 1, 2):
+                value, color = expression[i], expression[i + 1]
+                if isinstance(color, str):
+                    categories.append({"key": value, "label": str(value), "color": color})
+            if categories:
+                return {
+                    "type": "categorical", "field": field,
+                    "title": title or field, "categories": categories,
+                }
+    if isinstance(expression, str) and title:
+        return {
+            "type": "categorical", "field": "", "title": title,
+            "categories": [{"key": title, "label": title, "color": expression}],
+        }
+    return None
+
+
 async def webgis_map_product(
     registry: ToolRegistry,
     query: str,
@@ -523,6 +564,31 @@ async def webgis_map_product(
                 out.setdefault("warnings", []).append(msg)
                 authoring_failures.append(msg)
 
+    # 多图层产品：match/单色样式 → 各层分类图例，composite 分组展示。
+    # 只补缺失的 legend_spec，既有专题表达与用户编辑恒优先。
+    inferred_legend_layer_ids: set[str] = set()
+    if len(bound_layers) > 1:
+        for bound in bound_layers:
+            layer = next(
+                (ly for ly in spec.get("layers", [])
+                 if isinstance(ly, dict) and ly.get("id") == bound["layer_id"]),
+                None,
+            )
+            if layer is None:
+                continue
+            legend_spec = _categorical_legend_for_layer(layer)
+            if legend_spec is None:
+                continue
+            upserted = await mapspec_store.layer_upsert(
+                session_id, {**layer, "legend_spec": legend_spec})
+            if upserted.get("success"):
+                inferred_legend_layer_ids.add(bound["layer_id"])
+                if isinstance(upserted.get("mapspec"), dict):
+                    spec = upserted["mapspec"]
+            else:
+                msg = f"legend metadata upsert failed for {bound['layer_id']}: {upserted.get('message')}"
+                out.setdefault("warnings", []).append(msg)
+
     # 组件 + 标题落 MapSpec layout.components
     components = list(plan.components)
     # #718: colorbar must reference the actual authored heatmap layer and
@@ -540,7 +606,11 @@ async def webgis_map_product(
             opts = dict(getattr(comp, "options", {}) or {})
             if not opts.get("layerId"):
                 opts["layerId"] = _thematic_bound["layer_id"]
-            if _comp_type == "legend" and getattr(comp, "variant", "") in ("", "default", "academic"):
+            if _comp_type == "legend" and inferred_legend_layer_ids and getattr(comp, "variant", "") in ("", "default", "academic"):
+                comp.variant = "composite"
+                comp.templateId = "legend/composite"
+                opts["variant"] = "composite"
+            elif _comp_type == "legend" and getattr(comp, "variant", "") in ("", "default", "academic"):
                 bound_layer = next(
                     (ly for ly in spec.get("layers", [])
                      if isinstance(ly, dict) and ly.get("id") == opts.get("layerId")),

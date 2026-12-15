@@ -15,6 +15,33 @@ from app.services.gis_harness.tools import (
 )
 
 
+def _recommended_next_action(plan_payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """把计划的首个必需步骤投影为可直接执行的下一调用。
+
+    工具发现不应替代计划执行。OD 的第一步还需要先把上传记录换成
+    session_ref，因此显式返回上传列表入口；其余步骤直接返回已解析工具。
+    """
+    steps = plan_payload.get("analysis_steps") or plan_payload.get("data_requirements") or []
+    for step in steps:
+        if not isinstance(step, dict) or step.get("optional"):
+            continue
+        if step.get("status") not in (None, "", "pending"):
+            continue
+        tool_name = str(step.get("resolved_tool") or "")
+        if not tool_name:
+            continue
+        if tool_name == "od_flow_edges" and not step.get("bound_ref"):
+            return {
+                "tool": "list_uploaded_data", "arguments": {},
+                "instruction": "直接调用此工具取得 upload_id，再用 get_upload_info(upload_id) 取 session_ref 调用 od_flow_edges；不要重复检索工具面。",
+            }
+        return {
+            "tool": tool_name, "arguments": {},
+            "instruction": "按计划直接调用此工具，不要重复检索工具面。",
+        }
+    return None
+
+
 async def webgis_map_intent(
     registry: ToolRegistry,
     query: str,
@@ -390,6 +417,9 @@ async def webgis_map_intent(
     }
     if skill_guidance:
         out["skill_guidance"] = skill_guidance
+    next_action = _recommended_next_action(plan_payload)
+    if next_action:
+        out["next_action"] = next_action
     if hotpath_pi:
         out["hotpath_pi_context"] = hotpath_pi
     # F02（ADR-0266）：requirement IR 面——omittable 加法键（仿

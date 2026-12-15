@@ -8496,6 +8496,7 @@
    "status": "native",
    "supports_large_data": true,
    "tests": [
+    "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/gis_harness/test_od_flow_planner.py"
    ]
   },
@@ -10729,7 +10730,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "d2b1e44fe629ef1a3b8bfea8ca6b057cddbb4c377621bf23601a885b79e0e654",
+ "fingerprint": "6eec67d015eb287ab905c8c581bf2b7a468dcc3c925c64cfd1bb1fc9df7d0954",
  "gate": {
   "fields": {
    "capabilities": {
@@ -14682,6 +14683,7 @@
     "tests/test_tool_meta_contract.py",
     "tests/unit/gis/test_gis_lib_registries.py",
     "tests/unit/gis_harness/test_graph_replan_corpus.py",
+    "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/gis_harness/test_v2_runner_tiers.py",
     "tests/unit/test_analysis_cartography_converter.py",
     "tests/unit/test_local_geodata_tools.py",
@@ -14938,6 +14940,7 @@
    "tests": [
     "tests/test_path_traversal_security.py",
     "tests/test_upload_tools.py",
+    "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/test_tier_guardrail_678.py",
     "tests/unit/test_tool_error_standardization.py"
    ],
@@ -16718,6 +16721,7 @@
     "tests/test_issue543_tool_session_ownership.py",
     "tests/test_round2_review_findings.py",
     "tests/test_upload_tools.py",
+    "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/test_tier_guardrail_678.py"
    ],
    "tier": 2
@@ -18201,6 +18205,7 @@
    "tests": [
     "tests/cartography/design_series/test_design_series_cases.py",
     "tests/integration/test_pi_od_flow_journey.py",
+    "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/gis_harness/test_od_flow_planner.py",
     "tests/unit/gis_tool_conformance/test_local_tool_metadata.py",
     "tests/unit/test_csv_od_table_fallback.py",
@@ -19105,6 +19110,7 @@
     "tests/unit/gis_harness/test_golden_cases_orchestration.py",
     "tests/unit/gis_harness/test_graph_replan_corpus.py",
     "tests/unit/gis_harness/test_harness_tools.py",
+    "tests/unit/gis_harness/test_map_intent_next_action.py",
     "tests/unit/gis_harness/test_multiturn_scenarios.py",
     "tests/unit/gis_harness/test_planner.py",
     "tests/unit/gis_harness/test_procedure_seam_v1.py",

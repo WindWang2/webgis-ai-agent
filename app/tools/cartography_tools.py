@@ -280,7 +280,7 @@ class WebgisSourceProfileArgs(BaseModel):
 
 
 class WebgisLayerUpsertArgs(BaseModel):
-  layer: DictArg = Field(..., description="图层规范对象 (包含 id, source, type, paint, layout, label)")
+  layer: DictArg = Field(..., description="图层规范对象 (id/source/type/paint/layout/label)；名称标注用 label={field:'name'}，label 字符串仅作显示名")
   source_data: OptStrDictArg = Field(default=None, description="可选的 GeoJSON 数据对象或引用 ref:xxx，供自动分析与视图计算")
 
 
@@ -673,6 +673,10 @@ def register_mapspec_cartography_tools(registry: ToolRegistry) -> None:
     }
     if res.get("success"):
       out["summary"] = f"Layer '{layer.get('id')}' upserted into MapSpec"
+      out["next_action"] = {
+          "tool": "webgis_map_product",
+          "instruction": "若这是本次最后一个数据层，请带全部 layer_ids 调用 webgis_map_product 完成整饰与 composite 图例，再 finalize_display 收口；不要重复检索工具面。",
+      }
       mapspec = res.get("mapspec") if isinstance(res.get("mapspec"), dict) else {}
       reviewed_layer = next(
           (
