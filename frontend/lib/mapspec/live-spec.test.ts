@@ -257,3 +257,46 @@ describe('six business and label layers on three ref mounts', () => {
     expect(mounted.filter((layer) => layer.type === 'symbol')).toHaveLength(3);
   });
 });
+
+describe('placeholder panel mirror row (id === _mapspecLayerId, empty payload)', () => {
+  it('is not a data host: the spec layer keeps its own ref-only source renderable', () => {
+    const committed = committedSpec();
+    committed.sources = { L1: { type: 'geojson', ref_id: 'ref:geojson-abc' } as any };
+    // syncSpecLayersToStore 给 committed 层补的面板行：载荷是空占位，没有取数通道。
+    const placeholder = {
+      type: 'FeatureCollection',
+      features: [],
+      metadata: { ref_id: 'ref:geojson-abc' },
+    } as any;
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'L1', _mapspecLayerId: 'L1', _refId: 'ref:geojson-abc', source: placeholder })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      {},
+    );
+    const mirror = spec.layers.find((layer) => layer.id === 'L1');
+    expect(mirror?.layout?.visibility).toBe('visible');
+    expect(mirror?.source).toBe('L1');
+    // committed 源保持 ref-only —— ref-source-resolver 才会拉取并注入。
+    const source = spec.sources.L1 as { type: string; ref_id?: string; inlineData?: unknown };
+    expect(source.ref_id).toBe('ref:geojson-abc');
+    expect(source.inlineData).toBeUndefined();
+    expect(spec.layers.filter((layer) => layer.source === 'L1')).toHaveLength(1);
+  });
+
+  it('mounts as usual once the mirror row carries a real payload', () => {
+    const committed = committedSpec();
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'L1', _mapspecLayerId: 'L1', _refId: 'ref:geojson-abc' })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      {},
+    );
+    const source = spec.sources.L1 as { inlineData?: { features?: unknown[] } };
+    expect(source.inlineData?.features).toHaveLength(1);
+  });
+});

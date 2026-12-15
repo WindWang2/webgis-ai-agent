@@ -52,6 +52,22 @@ function applyPending(layer: MapSpecLayer, pending: PendingPresentation): MapSpe
   return next;
 }
 
+/**
+ * 面板镜像行且载荷仍为空占位：syncSpecLayersToStore 为 committed spec 层补的
+ * 图层面板行（id === _mapspecLayerId），自身没有取数通道——不是数据宿主。
+ * 它的数据只能由 ref-source-resolver 回填到 spec 层自己的源上。
+ */
+function isPlaceholderMirrorRow(
+  row: NonNullable<HudToSpecInput['layers']>[number],
+): boolean {
+  const specId = row._mapspecLayerId;
+  return Boolean(
+    specId
+    && String(row.id) === String(specId)
+    && !hasUsableHudRefPayload(row),
+  );
+}
+
 /** 图层别名族（id / `__` 前缀剥离 / `custom-` 剥离）。F13：apply-ack
  *  builder 消费同一别名真相做 pending 匹配 —— 不复制第二份别名逻辑。 */
 export function layerAliases(id: string): string[] {
@@ -94,6 +110,14 @@ function exclusiveGeojsonPayload(
   return merged as unknown as MapSpec['sources'][string];
 }
 
+function placeholderMirrorRowIds(hud: HudToSpecInput): Set<string> {
+  const ids = new Set<string>();
+  for (const row of hud.layers || []) {
+    if (isPlaceholderMirrorRow(row)) ids.add(String(row.id));
+  }
+  return ids;
+}
+
 function mergeHudSources(
   committed: MapSpec,
   hud: HudToSpecInput,
@@ -105,13 +129,20 @@ function mergeHudSources(
     sources[id] = exclusiveGeojsonPayload(sources[id], source);
   };
 
+  // 面板镜像行的空占位不并入任何源（含同名 committed 源）：并入后源带
+  // inlineData，ref-source-resolver 判定"非 ref-only"而永不拉取，spec 层
+  // 只得到一份空载荷。
+  const placeholderMirrors = placeholderMirrorRowIds(hud);
+
   for (const [id, source] of Object.entries(hudSpec.sources || {})) {
+    if (placeholderMirrors.has(id)) continue;
     mergeInto(id, source);
   }
 
   for (const layer of hud.layers || []) {
     const hudSource = hudSpec.sources?.[layer.id];
     if (!hudSource) continue;
+    if (placeholderMirrors.has(String(layer.id))) continue;
     const specId = layer._mapspecLayerId;
     mergeInto(specId, hudSource);
     for (const specLayer of committed.layers || []) {
@@ -230,6 +261,7 @@ export function composeLiveMapSpec(
       mountRowBySpecId.set(row._mapspecLayerId, String(row.id));
     }
   }
+  const placeholderMirrors = placeholderMirrorRowIds(hud);
   const mountedGeometryLayers: MapSpecLayer[] = [];
   const mountedGeometryRowIds = new Set<string>();
   const mountedSpecIds = new Set<string>();
@@ -243,6 +275,11 @@ export function composeLiveMapSpec(
     // HUD 挂载行的单一 specLayerId 只是绑定锚，不限制同 ref 的其它层。
     const mountId = mountRowBySpecId.get(specId) ?? (dataRef ? mountRowByRef.get(dataRef) : undefined);
     if (!mountId) continue;
+    // 空占位的面板镜像行不当挂载行：此前 spec 表达被投到它的空占位源上，
+    // 整层不显示（视觉闭环 QA Case 9：流向弧线缺失）。spec 层改用自己的源
+    // 渲染，ref-only 源由 ref-source-resolver 拉取；载荷回填后下一次 compose
+    // 照常挂载。
+    if (placeholderMirrors.has(mountId)) continue;
     // 绑定行不再走 HUD 默认几何；只有 spec 仍要求可见时才投权威表达。
     // expected_visible=false 是 finalize 的明确隐藏，不能因挂载行滞后
     // visible 而把缓冲区/原始点等中间结果复活（QA Case 6 街道残留）。
