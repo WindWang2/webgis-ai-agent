@@ -52,6 +52,25 @@ class TestRenderLabelTemplate:
     def test_whitespace_collapsed(self):
         assert render_label_template("{a}\n{b}", {"a": "x", "b": "y"}) == "x y"
 
+    def test_cjk_and_unit_suffixed_fields_are_placeholders(self):
+        # 年鉴列名常是中文并带单位括注（QA Case 10 r7：{年末总人口(万人)} 没被
+        # 识别为占位符，花括号原样留在了地图标签里）
+        assert template_fields("{dt_name}：{年末总人口(万人)}万人｜{school_count}") == [
+            "dt_name", "年末总人口(万人)", "school_count"]
+        assert render_label_template(
+            "{年末总人口(万人)}万人", {"年末总人口(万人)": 90.5}) == "90.5万人"
+
+    def test_floats_are_rounded_for_legibility(self):
+        # str(value) 把 3.95123654173213 整串写上地图，标签互相压盖
+        props = {"ratio": 3.95123654173213, "pop": 119024.90043504, "whole": 49.0,
+                 "tiny": 0.004, "bad": float("nan"), "n": 49, "inf": float("inf")}
+        assert render_label_template("{ratio}", props) == "3.95"
+        assert render_label_template("{pop}", props) == "119024.9"
+        assert render_label_template("{whole}", props) == "49"
+        assert render_label_template("{tiny}", props) == "0.004"
+        assert render_label_template("{n}", props) == "49"
+        assert render_label_template("x{bad}{inf}", props) == "x"
+
 
 class TestApplyLabelTemplate:
     def test_derives_label_text_on_every_feature(self):
@@ -70,6 +89,12 @@ class TestApplyLabelTemplate:
         assert "count" in err["correction_hint"]
         # 拒绝时不改动数据
         assert all("label_text" not in f["properties"] for f in data["features"])
+
+    def test_cjk_placeholder_for_missing_field_is_rejected(self):
+        spec, err = apply_label_template(_fc(), "{县名}：{count}")
+        assert spec is None
+        assert "县名" in err["error"]
+        assert "name" in err["correction_hint"]
 
     def test_empty_and_placeholderless_rejected(self):
         assert apply_label_template(_fc(), "")[1] is not None
