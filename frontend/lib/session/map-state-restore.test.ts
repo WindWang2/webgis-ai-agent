@@ -251,6 +251,29 @@ describe('syncSpecLayersToStore（product-* 直写图层镜像）', () => {
     expect(rows.find((l) => l.id === 'result-thematic')?.visible).toBe(false);
   });
 
+  it('挂载行尚未拉回载荷（空占位）时，镜像行同样被收起', () => {
+    resetTurnFocusForTests();
+    nextTurn();
+    syncSpecLayersToStore({
+      version: '1.0',
+      sources: { s1: { type: 'geojson', ref_id: 'ref:geojson-thematic' } },
+      layers: [{ id: 'result-thematic', source: 's1', type: 'circle', name: '专题层' }],
+    } as any, 'sid-1', { committedTurn: currentTurn() });
+    useHudStore.getState().addLayer({
+      id: 'ref:geojson-thematic',
+      name: '专题层',
+      type: 'vector',
+      visible: true,
+      opacity: 1,
+      group: 'analysis',
+      source: { type: 'FeatureCollection', features: [], metadata: { ref_id: 'ref:geojson-thematic' } } as any,
+      _refId: 'ref:geojson-thematic',
+      _mapspecLayerId: 'result-thematic',
+    } as any);
+    noteAgentDisplayed('ref:geojson-thematic');
+    expect(useHudStore.getState().layers.find((l) => l.id === 'result-thematic')?.visible).toBe(false);
+  });
+
   it('会话恢复路径不标轮次：镜像行保持无标记（视为第 0 轮）', () => {
     syncSpecLayersToStore(productSpec as any, 'sid-1');
     const row = useHudStore.getState().layers[0];
