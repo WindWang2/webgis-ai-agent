@@ -305,14 +305,24 @@ def query_admin_boundary(
             return {"error": f"数据缺少行政编码列（尝试过 {_LEVEL_ADCODE_COL[level]}）"}
         result = gdf[gdf[col].astype(str).str.zfill(6) == str(adcode).zfill(6)]
         if result.empty:
-            return {"error": f"未找到 adcode={adcode} 的行政区（level={level}）"}
+            return {
+                "error": f"未找到 adcode={adcode} 的行政区（level={level}）",
+                "correction_hint": "adcode 须与 level 同级（地级市 510100 → level=city）；"
+                                   "要取某市/省下属的全部区县，用 "
+                                   "get_local_child_districts(parent_name=上级名, parent_level=city|province)。",
+            }
     else:
         name_col = _name_column(gdf, level)
         if name_col is None:
             return {"error": f"数据缺少名称列（尝试过 {_LEVEL_NAME_COL[level]}）"}
         result = gdf[gdf[name_col].astype(str).str.contains(str(name), na=False, regex=False)]
         if result.empty:
-            return {"error": f"未找到名为 '{name}' 的行政区（level={level}）"}
+            return {
+                "error": f"未找到名为 '{name}' 的行政区（level={level}）",
+                "correction_hint": "名称与级别要对应（『成都市』是 level=city）；要取某市/省"
+                                   "下属的全部区县，用 get_local_child_districts(parent_name="
+                                   "上级名, parent_level=city|province) 一次取回，不要逐个取边界。",
+            }
 
     result = _project_result(result, to_wgs84=to_wgs84, simplified=simplified)
     out = _to_feature_collection(
@@ -437,9 +447,9 @@ def register_local_admin_tools(registry: ToolRegistry):
           ),
           param_descriptions={
               "name": "行政区名称（包含匹配），如'成都市'、'锦江区'",
-              "level": "级别: country / province / city / district。县、区县在 district 层，传 county 会自动按 district 查",
+              "level": "级别: country/province/city/district。区县在 district 层，county 按 district 查；区县用 get_local_child_districts",
               "adcode": "六位行政编码精确查询（与 name 二选一），如 '510100'",
-              "to_wgs84": "true 时将 GCJ-02 转为 WGS84（默认 false 保持原生坐标系）",
+              "to_wgs84": "true 时将 GCJ-02 转为 WGS84（默认 false）",
               # schema 预算很紧（选址场景 context schema 9KB 门）：措辞改动请先跑
               # tests/quality/test_quality_scenario_corpus.py。
               "simplified": "true 时简化几何（~100m 容差）；归属统计请用 false",

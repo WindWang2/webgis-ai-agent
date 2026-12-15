@@ -438,3 +438,46 @@ def test_inspect_never_raises_on_hostile_payload():
     # estimate walk 有预算上限，不会栈溢出/死循环
     view2 = inspect_tool_result({"data": recursive})
     assert view2 is not None
+
+
+# --- None 样字符串归一（视觉闭环 QA Case 10：模型照抄签名默认值写法） ---
+
+class MockAggregateOptsModel(BaseModel):
+    points: Any
+    polygons: Any
+    numerator_field: Optional[str] = None
+    denominator_kind: str = "count"
+    requested_density_unit: Optional[str] = None
+    label: str = ""
+
+
+def test_none_strings_on_optional_fields_become_null_with_evidence():
+    args, repairs = normalize_tool_arguments(
+        "spatial_aggregate",
+        {"points": "ref:a", "polygons": "ref:b", "numerator_field": "None",
+         "requested_density_unit": " null ", "denominator_kind": "count"},
+        MockAggregateOptsModel,
+    )
+    assert args["numerator_field"] is None
+    assert args["requested_density_unit"] is None
+    # 非 Optional 字段不动（"count" 是真实的枚举值）
+    assert args["denominator_kind"] == "count"
+    pairs = {(r.kind, r.source, r.target) for r in repairs}
+    assert ("value_coercion", "numerator_field", "numerator_field") in pairs
+    assert ("value_coercion", "requested_density_unit", "requested_density_unit") in pairs
+
+
+def test_none_string_kept_on_non_optional_or_unknown_fields():
+    """非 Optional 的 str 字段 / 模型未声明的字段：一字不动（"None" 可能是真值）。"""
+    args, repairs = normalize_tool_arguments(
+        "x", {"label": "None", "unknown_opt": "None"}, MockAggregateOptsModel,
+    )
+    assert args["label"] == "None"
+    assert args["unknown_opt"] == "None"
+    assert not any(r.detail == "none-string -> null" for r in repairs)
+
+
+def test_none_string_coercion_without_model_is_noop():
+    args, repairs = normalize_tool_arguments("x", {"requested_density_unit": "None"})
+    assert args["requested_density_unit"] == "None"
+    assert repairs == ()

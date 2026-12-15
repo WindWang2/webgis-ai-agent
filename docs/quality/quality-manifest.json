@@ -6197,6 +6197,7 @@
     "tests/cartography/design_series/test_design_series_cases.py",
     "tests/cartography/test_flow_publication_formats.py",
     "tests/integration/test_pi_od_flow_journey.py",
+    "tests/unit/test_csv_od_table_fallback.py",
     "tests/unit/test_flow_product.py",
     "tests/unit/test_flow_product_geometry.py",
     "tests/unit/test_flow_product_mapspec.py",
@@ -10728,7 +10729,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "1f2fece2b3ce92a6c9fcc9bd11be47ecd5017cee9a3648899046b025b0d941ff",
+ "fingerprint": "d2b1e44fe629ef1a3b8bfea8ca6b057cddbb4c377621bf23601a885b79e0e654",
  "gate": {
   "fields": {
    "capabilities": {
@@ -14717,7 +14718,8 @@
    ],
    "tests": [
     "tests/unit/test_analysis_cartography_converter.py",
-    "tests/unit/test_local_geodata_tools.py"
+    "tests/unit/test_local_geodata_tools.py",
+    "tests/unit/test_pi_extension_playbook.py"
    ],
    "tier": 2
   },
@@ -18201,6 +18203,7 @@
     "tests/integration/test_pi_od_flow_journey.py",
     "tests/unit/gis_harness/test_od_flow_planner.py",
     "tests/unit/gis_tool_conformance/test_local_tool_metadata.py",
+    "tests/unit/test_csv_od_table_fallback.py",
     "tests/unit/test_flow_product_surface.py",
     "tests/unit/test_od_flow_runtime.py",
     "tests/unit/test_pi_extension_playbook.py"
@@ -21456,6 +21459,7 @@
     "tests/unit/support_transform/test_tools_e2e.py",
     "tests/unit/test_advanced_spatial_audit_764_765.py",
     "tests/unit/test_analysis_cartography_converter.py",
+    "tests/unit/test_argument_normalization.py",
     "tests/unit/test_catalog_discovery_tools.py",
     "tests/unit/test_execution_catalog_docs_drift.py",
     "tests/unit/test_execution_stability_v3.py",
@@ -21464,6 +21468,7 @@
     "tests/unit/test_pi_dynamic_surface.py",
     "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_runtime_metrics.py",
+    "tests/unit/test_spatial_aggregate_none_strings.py",
     "tests/unit/test_strict_annotation_dispatch_probes.py",
     "tests/unit/test_tool_descriptor_v3.py"
    ],
@@ -24091,7 +24096,8 @@
    "tests": [
     "tests/unit/gis/test_native_surface_bindings.py",
     "tests/unit/gis_harness/scale_profile/test_tool.py",
-    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py"
+    "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
+    "tests/unit/test_pi_extension_playbook.py"
    ],
    "tier": 2
   },
@@ -29946,6 +29952,7 @@
     "tests/integration/test_pi_g33_thematic_authoring_journey.py",
     "tests/integration/test_pi_g36_visual_context_journey.py",
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_pi_extension_playbook.py",
     "tests/unit/test_polygons_to_points.py",
     "tests/unit/thematic_authoring/test_tools_and_routes.py"
    ],
@@ -29976,6 +29983,7 @@
    "tests": [
     "tests/integration/test_pi_g33_thematic_authoring_journey.py",
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_pi_extension_playbook.py",
     "tests/unit/thematic_authoring/test_tools_and_routes.py"
    ],
    "tier": 2

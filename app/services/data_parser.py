@@ -4,6 +4,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import tempfile
 import zipfile
@@ -27,6 +28,21 @@ MAX_RASTER_SIZE = 200 * 1024 * 1024  # 200MB
 # CSV 经纬度列名候选
 LNG_COLUMNS = {"lng", "lon", "long", "longitude", "x", "经度"}
 LAT_COLUMNS = {"lat", "latitude", "y", "纬度"}
+
+# OD 表（起 / 终点各带经纬度）没有单一的经纬度列对：列名按「角色前缀 +
+# 经纬度词」识别（origin_lng / start_lat / fromLongitude / 起点经度 …）。
+_OD_ROLE_ALIASES = {
+    "origin": frozenset(
+        {"origin", "start", "from", "source", "o", "起点", "出发", "出发点"}
+    ),
+    "destination": frozenset(
+        {"destination", "dest", "end", "to", "target", "d", "终点", "到达", "到达点", "目的"}
+    ),
+}
+# 中文列名没有分隔符：按已知词切分（长词在前，免得「出发点」被切成 出+起点）
+_OD_CJK_TOKENS = (
+    "出发点", "到达点", "起点", "终点", "出发", "到达", "目的", "经度", "纬度",
+)
 
 # 编码回退链（审计 R3，有界：只认解码错误，不做 chardet 猜测）：
 # 请求编码解码失败 → 尝试链上下一个；链尾仍失败 → ParseError（400 + 修复建议）。
@@ -238,6 +254,71 @@ def _detect_csv_columns(df) -> Tuple[Optional[str], Optional[str]]:
         if low in LAT_COLUMNS:
             lat_col = c
     return lng_col, lat_col
+
+
+def _column_tokens(name: str) -> List[str]:
+    """列名 → 小写词元：按分隔符 / 驼峰边界 / 中西文边界切分，中文按已知词切分。"""
+    s = name.strip()
+    s = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", s)
+    s = re.sub(r"(?<=[A-Za-z0-9])(?=[\u4e00-\u9fff])", " ", s)
+    s = re.sub(r"(?<=[\u4e00-\u9fff])(?=[A-Za-z0-9])", " ", s)
+    s = s.lower()
+    # 单趟正则按长词优先切分（逐词 replace 会把「出发点」再切成 出+起点）
+    s = re.sub("|".join(_OD_CJK_TOKENS), lambda m: f" {m.group(0)} ", s)
+    return [t for t in re.split(r"[\s_\-.]+", s) if t]
+
+
+def _detect_od_columns(df) -> Dict[str, Tuple[str, str]]:
+    """OD 表的起 / 终点坐标列：``{role: (lng_col, lat_col)}``。
+
+    末词是经纬度词、首词（或去分隔符后的前缀）是角色词才算候选；同一角色
+    出现多个候选即歧义 —— 不猜，抛 ParseError 让上传者收窄列名。
+    """
+    found: Dict[str, Dict[str, List[str]]] = {}
+    for c in df.columns:
+        tokens = _column_tokens(str(c))
+        if len(tokens) < 2 or tokens[-1] not in LNG_COLUMNS and tokens[-1] not in LAT_COLUMNS:
+            continue
+        prefix = "".join(tokens[:-1])
+        role = next(
+            (
+                r
+                for r, aliases in _OD_ROLE_ALIASES.items()
+                if tokens[0] in aliases or prefix in aliases
+            ),
+            None,
+        )
+        if role is None:
+            continue
+        axis = "lng" if tokens[-1] in LNG_COLUMNS else "lat"
+        found.setdefault(role, {"lng": [], "lat": []})[axis].append(str(c))
+    pairs: Dict[str, Tuple[str, str]] = {}
+    ambiguous: List[str] = []
+    for role, axes in found.items():
+        if not axes["lng"] or not axes["lat"]:
+            continue
+        if len(axes["lng"]) > 1 or len(axes["lat"]) > 1:
+            ambiguous.extend(axes["lng"] + axes["lat"])
+            continue
+        pairs[role] = (axes["lng"][0], axes["lat"][0])
+    if ambiguous:
+        raise ParseError(
+            f"OD 表坐标列存在歧义，无法判定起 / 终点：{', '.join(ambiguous)}"
+            "；请保留唯一的起点、终点经纬度列"
+        )
+    return pairs
+
+
+def _od_table_warning(od_meta: Dict[str, Any]) -> str:
+    role = od_meta["geometry_role"]
+    ends = "; ".join(
+        f"{r}: {p['lng']}/{p['lat']}" for r, p in od_meta.items() if isinstance(p, dict)
+    )
+    return (
+        f"OD_TABLE: 检测到起终点 OD 表（{ends}）；行几何取 {role} 坐标"
+        f"（落图 / bbox 仅代表 {role}），另一端坐标保留为属性列，"
+        "流向分析请用 od_flow_edges"
+    )
 
 
 def _get_format(ext: str) -> Tuple[str, str]:
@@ -496,12 +577,22 @@ def _parse_csv(
         raise ParseError("CSV 文件中没有数据行")
 
     lng_col, lat_col = _detect_csv_columns(df)
+    od_meta: Optional[Dict[str, Any]] = None
     if not lng_col or not lat_col:
-        available = ", ".join(df.columns.tolist())
-        raise ParseError(
-            f"无法自动检测经纬度列。可用列: {available}\n"
-            f"支持的列名: 经度({', '.join(LNG_COLUMNS)}), 纬度({', '.join(LAT_COLUMNS)})"
-        )
+        # 单一经纬度列对缺失 → 看是不是起 / 终点各带坐标的 OD 表：行几何取
+        # 起点（只有终点时取终点），另一端留作属性，meta 披露 od_table。
+        od_pairs = _detect_od_columns(df)
+        if od_pairs:
+            role = "origin" if "origin" in od_pairs else "destination"
+            lng_col, lat_col = od_pairs[role]
+            od_meta = {"geometry_role": role}
+            od_meta.update({r: {"lng": p[0], "lat": p[1]} for r, p in od_pairs.items()})
+        else:
+            available = ", ".join(df.columns.tolist())
+            raise ParseError(
+                f"无法自动检测经纬度列。可用列: {available}\n"
+                f"支持的列名: 经度({', '.join(LNG_COLUMNS)}), 纬度({', '.join(LAT_COLUMNS)})"
+            )
 
     # 转为 GeoDataFrame. Coerce non-numeric / blank cells to NaN (instead of a
     # raw ValueError -> HTTP 500), then drop every row whose coordinates are not
@@ -582,6 +673,9 @@ def _parse_csv(
         "attributes": attr_cols,
         "output_path": str(output_path),
     }
+    if od_meta:
+        meta["od_table"] = od_meta
+        warnings.append(_od_table_warning(od_meta))
     if warnings:
         meta["warnings"] = warnings
     meta.update(encoding_meta)

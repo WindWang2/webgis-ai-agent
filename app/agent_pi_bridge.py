@@ -597,6 +597,20 @@ def _record_failed_tracker_step(request, tool_name: str, arguments: dict, error:
         logger.debug("[PiBridge] failed tracker step record failed", exc_info=True)
 
 
+def _nested_repeat_payload(note: str) -> str:
+    """嵌套（codemode）路径的重复拦截提示 → 可 JSON.parse 的对象字符串。
+
+    嵌套结果是给脚本消费的字符串：裸文本提示会让脚本的 JSON.parse 先抛错，
+    模型读不到「同参不再执行」而原样重试（视觉闭环 QA Case 10：同一调用连撞
+    4 次）。顶层提示保持人读文本不变。
+    """
+    return json.dumps({
+        "success": True, "repeated": True, "note": "Loop blocked",
+        "message": note,
+        "correction_hint": "同参调用不会再执行：复用上一次的结果（已 store 的用 load 取回），或改变参数后再调用",
+    }, ensure_ascii=False)
+
+
 def _composition_reject_response(
     request: "PiToolRequest", tool_name: str, admission: Any
 ) -> PiToolResponse:
@@ -645,8 +659,10 @@ def _composition_reject_response(
         )
     elif reason == "COMPOSITION_WALL_BUDGET_EXCEEDED":
         text = (
-            "Composition wall-clock budget exceeded. Finish the composition "
-            "and issue further tools at the top level."
+            "Composition wall-clock budget exceeded for this turn: nested "
+            "calls (codemode, webgis_execute) are now rejected until the turn "
+            "ends. Do not retry them — issue every further tool call directly "
+            "at the top level."
         )
     else:
         text = f"Composition budget exceeded ({reason}). Call this tool at the top level."
@@ -1493,8 +1509,12 @@ async def _dispatch_tool_bound(
             request.toolCallId, text, details_payload, result, is_error=True,
             extra_warnings=[f"no_progress hard stop: streak={streak}"]))
 
+    payload = result.llm_payload
+    if _nested_depth > 0 and result.status == "repeated" and isinstance(payload, str):
+        payload = _nested_repeat_payload(payload)
+
     return _comp_attach(abi_tool_response(
-        request.toolCallId, result.llm_payload, details_payload, result))
+        request.toolCallId, payload, details_payload, result))
 
 
 # 每个 session 的已执行工具集合，供重复调用拦截（service 接受外部 set）。

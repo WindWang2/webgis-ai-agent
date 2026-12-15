@@ -74,32 +74,33 @@ def register_upload_tools(registry: ToolRegistry):
             # 区分「正好 50 条」与「还有更多」，回 truncated 标志（同
             # inventory_layers 的 count/total/truncated 契约）。
             records = query.limit(51).all()
+            truncated = len(records) > 50
+            records = records[:50]
+            # ORM 实例会在离开 with 时 detach 且 commit 后过期。属性必须在
+            # 会话内投影为纯 Python 值；此前在会话外读取直接抛
+            # DetachedInstanceError（QA Case 9 r2）。
+            items = [
+                {
+                    "id": r.id,
+                    "original_name": r.original_name,
+                    "file_type": r.file_type,
+                    "format": r.format,
+                    "crs": r.crs,
+                    "geometry_type": r.geometry_type,
+                    "feature_count": r.feature_count,
+                    "bbox": r.bbox,
+                    "file_size_mb": round(r.file_size / 1024 / 1024, 2),
+                }
+                for r in records
+            ]
 
-        truncated = len(records) > 50
-        records = records[:50]
-
-        if not records:
+        if not items:
             return {
                 "success": True,
                 "uploads": [],
                 "count": 0,
                 "message": "当前没有上传的数据文件。您可以在左侧面板上传 GeoJSON、Shapefile、GeoTIFF、CSV 等格式的 GIS 数据。"
             }
-
-        items = []
-        for r in records:
-            item = {
-                "id": r.id,
-                "original_name": r.original_name,
-                "file_type": r.file_type,
-                "format": r.format,
-                "crs": r.crs,
-                "geometry_type": r.geometry_type,
-                "feature_count": r.feature_count,
-                "bbox": r.bbox,
-                "file_size_mb": round(r.file_size / 1024 / 1024, 2),
-            }
-            items.append(item)
 
         return {
             "success": True,
@@ -132,29 +133,30 @@ def register_upload_tools(registry: ToolRegistry):
         session_id = _resolve_session_id(session_id)
         with db_session() as db:
             record = db.query(UploadRecord).filter(UploadRecord.id == upload_id).first()
+            if not record or not session_id or record.session_id != session_id:
+                # 抛 KeyError — registry.dispatch 会将其包成
+                # {"success": False, "code": "NOT_FOUND", ...} 标准错误格式（V3.x 不变式）
+                raise KeyError(f"未找到 ID 为 {upload_id} 的上传记录")
 
-        if not record or not session_id or record.session_id != session_id:
-            # 抛 KeyError — registry.dispatch 会将其包成
-            # {"success": False, "code": "NOT_FOUND", ...} 标准错误格式（V3.x 不变式）
-            raise KeyError(f"未找到 ID 为 {upload_id} 的上传记录")
-
-        info = {
-            "id": record.id,
-            "original_name": record.original_name,
-            "file_type": record.file_type,
-            "format": record.format,
-            "crs": record.crs,
-            "geometry_type": record.geometry_type,
-            "feature_count": record.feature_count,
-            "bbox": record.bbox,
-            "file_size_mb": round(record.file_size / 1024 / 1024, 2),
-            "upload_time": record.upload_time.isoformat() if record.upload_time else None,
-        }
+            # 会话关闭前投影全部需要的 ORM 属性（包括后续路径读取用到的字段）。
+            info = {
+                "id": record.id,
+                "original_name": record.original_name,
+                "file_type": record.file_type,
+                "format": record.format,
+                "crs": record.crs,
+                "geometry_type": record.geometry_type,
+                "feature_count": record.feature_count,
+                "bbox": record.bbox,
+                "file_size_mb": round(record.file_size / 1024 / 1024, 2),
+                "upload_time": record.upload_time.isoformat() if record.upload_time else None,
+            }
+            filename = record.filename
 
         # 矢量数据：读取属性字段和 meta.json
-        if record.file_type == "vector":
+        if info["file_type"] == "vector":
             try:
-                safe_path = validate_data_path(record.filename, settings.DATA_DIR)
+                safe_path = validate_data_path(filename, settings.DATA_DIR)
             except ValueError as e:
                 raise KeyError(f"文件路径校验失败: {e}")
             geojson_path = Path(safe_path)
@@ -164,6 +166,16 @@ def register_upload_tools(registry: ToolRegistry):
                 with open(meta_path, "r", encoding="utf-8") as f:
                     meta = json.load(f)
                 info["attributes"] = meta.get("attributes", [])
+                # register_ref=true 的上传会把会话 ref 绑定写回 meta；工具链
+                # 需要它直接把上传表喂给空间/OD/制图工具（此前只能拿到
+                # 数字 upload_id，拿不到 session_ref —— QA Case 9 r2）。
+                binding = meta.get("registered_session_ref")
+                if (
+                    isinstance(binding, dict)
+                    and binding.get("session_id") == session_id
+                    and isinstance(binding.get("ref_id"), str)
+                ):
+                    info["session_ref"] = binding["ref_id"]
 
             # 读取 GeoJSON 前几条特征的属性作为示例
             # PERF-F9: never full-parse the file just to sample 3 features —
@@ -182,9 +194,9 @@ def register_upload_tools(registry: ToolRegistry):
                     logger.warning(f"读取 GeoJSON 示例失败: {e}")
 
         # 栅格数据：读取 meta.json
-        elif record.file_type == "raster":
+        elif info["file_type"] == "raster":
             try:
-                safe_path = validate_data_path(record.filename, settings.DATA_DIR)
+                safe_path = validate_data_path(filename, settings.DATA_DIR)
             except ValueError as e:
                 raise KeyError(f"文件路径校验失败: {e}")
             meta_path = Path(safe_path).parent / "meta.json"

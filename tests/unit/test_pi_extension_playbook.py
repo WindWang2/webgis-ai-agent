@@ -81,7 +81,18 @@ def test_identity_and_playbook_replace_the_vendor_preamble(tmp_path):
     for needle in (
         "attribute_filter", "clip_layer",                      # 清洗
         "update_layer_appearance", "reorder_layer",            # 叠加出图（顶层调用）
+        # 分级设色基础配方（Case 8 实测：按市名查 district 层失败后逐个取 20 个
+        # 区边界，再为合并而空转检索）
+        "get_local_child_districts(parent_name=<unit>",
+        # 不以进度说明结束回合（Case 8 实测：检索完就回一句"我会同时准备…"）
+        "Never end a turn on a progress note",
         "size_channel", "point_cluster",                       # 比例符号 / 聚合
+        # 多尺度点图配方是固定顺序（Case 6 实测：先 apply 后 inspect / 嵌套
+        # 调 mutation 都会被拒）：聚类提交 → inspect 取 revision → 顶层 apply
+        "webgis_apply_scale_representation(layer, mode=commit",
+        "webgis_thematic_style_inspect(layer)",
+        "webgis_thematic_style_apply(layer, expected_revision",
+        "scaling:area_sqrt",
         "switch_base_layer(mute=",                             # 底图去饱和
         "Viridis", "presentation",                             # 无障碍
         "map_local_yearbook_choropleth(indicator=[",           # 供需
@@ -111,5 +122,7 @@ def test_legacy_engine_prompt_carries_the_same_playbook():
         "size_channel", "point_cluster", "switch_base_layer", "mute=0.5", "Viridis", "PuOr",
         "presentation", "composite", "map_local_yearbook_choropleth(indicator=[",
         "od_flow_edges", "export",
+        "webgis_apply_scale_representation", "expected_revision", "scaling:\"area_sqrt\"",
+        "get_local_child_districts", "不要以进度说明结束回合",
     ):
         assert needle in prompt.SYSTEM_PROMPT, needle

@@ -219,3 +219,24 @@ def test_tracker_node_cap_bounded():
             assert adm.reason_code in (REJECT_NODE_CAP, REJECT_CHILDREN)
     assert rejected >= 50
     assert len(tracker._nodes) <= tracker_mod._MAX_NODES
+
+
+def test_wall_budget_rejection_tells_the_model_to_stop_composing():
+    """墙钟预算耗尽后的拒绝要明说「本轮不能再嵌套」（视觉闭环 QA Case 6：
+    旧文案只说 finish the composition，模型接着用 codemode / webgis_execute
+    原样重试，三轮空转把回合预算耗尽）。"""
+    from types import SimpleNamespace
+
+    from app.agent_pi_bridge import _composition_reject_response
+
+    resp = _composition_reject_response(
+        _req("call_w/1", READ, "adv-s1"),
+        READ,
+        SimpleNamespace(reason_code="COMPOSITION_WALL_BUDGET_EXCEEDED", depth=1, reasons=()),
+    )
+    text = "".join(part.get("text", "") for part in resp.content)
+    assert "until the turn ends" in text
+    assert "codemode" in text and "webgis_execute" in text
+    assert "top level" in text
+    assert resp.isError is True
+    assert resp.details["error"] == "COMPOSITION_WALL_BUDGET_EXCEEDED"

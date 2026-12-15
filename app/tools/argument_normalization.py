@@ -358,6 +358,41 @@ def coerce_json_string_lists(
     return out, tuple(repairs)
 
 
+# LLM 常把「没有值」写成字符串（照抄签名默认值的写法："None" / "null"）。
+# 对声明为 Optional 的字段归一为真正的 None —— 形态归一，不改语义；
+# 非 Optional 字段与未知字段不动（"none" 可能是真实的类别值）。
+_NONE_STRINGS = frozenset({"none", "null", "nan"})
+
+
+def _is_optional_field(field: Any) -> bool:
+    annotation = getattr(field, "annotation", None)
+    if annotation is None or annotation is type(None):
+        return True
+    return type(None) in getattr(annotation, "__args__", ())
+
+
+def coerce_none_strings(
+    args: Dict[str, Any], model: Optional[Type[BaseModel]]
+) -> List[ArgRepair]:
+    """Optional 字段上的 None 样字符串 → None；返回修复证据。"""
+    repairs: List[ArgRepair] = []
+    if model is None:
+        return repairs
+    for fname, field in model.model_fields.items():
+        val = args.get(fname)
+        if (
+            isinstance(val, str)
+            and val.strip().lower() in _NONE_STRINGS
+            and _is_optional_field(field)
+        ):
+            args[fname] = None
+            repairs.append(ArgRepair(
+                kind="value_coercion", source=fname, target=fname,
+                detail="none-string -> null",
+            ))
+    return repairs
+
+
 def normalize_tool_arguments(
     name: str,
     arguments: dict,
@@ -442,6 +477,9 @@ def normalize_tool_arguments(
                     detail="list_wrapped" if rule.list_wrap else "",
                 ))
                 break
+
+    # 末位：Optional 字段上的 None 样字符串 → null（折叠后的值一并覆盖）
+    repairs.extend(coerce_none_strings(args, model))
 
     return args, tuple(repairs)
 
