@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.1.15] - 2026-12-15
+
+统计：收录 `5459babcd..origin/master` 的全部 **9 个合并提交**（即 `git log --merges --first-parent 5459babcd..origin/master | wc -l` = 9 的全部输出；依赖更新 8 条 + 锁文件热修 1 条。12-14 波次 5 条与 #2446 的补记在 0.1.14 节）。按主题分组，组内按合并顺序。
+
+**锁文件新鲜度提示（12-15 P1 波实测）**：#2449/#2451 把 dateutil 上界放宽到 `<5`、pandas 放宽到 `<4.0`，与仓内既有兼容性结论（`requirements.txt` 内注释：pandas 3 StringDtype 回归 ~60 例、dateutil 3/4 tzfile AttributeError 实测复现、celery 5.7.0 精确钉 `python-dateutil==2.9.0.post0`）冲突——Lockfile Freshness 从零重编译随即选中 pandas 3.1.2 / dateutil 4.0.0 / celery 降回 5.6.3。约束已在后续 PR 恢复 `<3` 口径并重编译 lock（仅 patch/minor 级前移 7 项），依赖大版本前移仍须走显式升级评审。
+
+### 依赖更新（8 条）
+
+- PR #2447 chore(deps): bump node from `6bd9ab4` to `86e5f87`（Docker 基础镜像）
+- PR #2452 chore(deps-dev): pytest-xdist `>=3.8.0` → `>=3.9.0`
+- PR #2448 chore(deps): osmium `>=4.3.2` → `>=4.4.0`
+- PR #2449 chore(deps): python-dateutil 上界 `<3` → `<5`
+- PR #2450 chore(deps): pypdf `<7.3,>=7.2.0` → `>=7.3.1,<7.4`
+- PR #2451 chore(deps): pandas 上界 `<3.0` → `<4.0`
+- PR #2454 chore(deps): framer-motion `14.14.0` → `15.0.2`（大版本；API 无移除/改名，`layout`/`drag` 改按需异步加载）
+- PR #2453 chore(deps): npm-minor 组 11 项（frontend）
+
+### 热修（1 条）
+
+- PR #2455 fix(deps): dependabot 波后锁文件同步——恢复 `frontend/pnpm-lock.yaml` 顶部 `overrides:` 块、`pypdf` 钉到 7.3.1（`corepack pnpm@10 install --frozen-lockfile --lockfile-only` exit 0）
+
 ## [0.1.14] - 2026-12-14
 
 统计：收录 2026-12-14 合入 master 的全部 **3 个合并提交**（范围 `029fc4c79..origin/master`，即 `git log --merges --first-parent 029fc4c79..origin/master` 的全部输出；PR #2438–#2440：12-13 波次 2 条（P1 门禁合规 + P3 年鉴复验）+ 12-12 P2 六分片终验的迟到交付 1 条）。按主题分组，组内按合并顺序。
@@ -12,6 +33,19 @@
 
 - PR #2439 p3(复验波): 年鉴工作台复验——修复 test_yearbook_routes→test_batch 顺序依赖 flake（monkeypatch 首次 import 投毒 submit.db_session）
 - PR #2438 p2: 六分片终验归零——分片 4 稳定核 24 例 + 分片 1/3 残余 + 分片 2 首测 + 分片 5 golden 漂移 + 派生物 staleness + harness 顺序独立性 + 红灯清单重写
+
+### 补记（2026-12-15 补账）：12-14 波次 5 条 + QA 视觉闭环 1 条
+
+> 六条合并提交（#2441–#2446，UTC 2026-12-15 00:33–00:38 合入，属 12-14 规划波次）在 0.1.14
+> 节建立时未入账，2026-12-15 由 P1 门禁基线波按仓库惯例补记。补记后本节覆盖
+> `029fc4c79..5459babcd` 全部 **9 个合并提交**（3 条原录 + 6 条补记）。组内按合并顺序。
+
+- PR #2441 p1: 门禁收尾（Schemathesis 限流红灯测试侧修复 + 派生文件刷新 + 已修项定向复核）+ CHANGELOG 0.1.14
+- PR #2443 p2: 契约与注册表收口（findings 棘轮复核 + 结构基线 + binding_unbacked 披露进位 + portable_session 类型化）
+- PR #2442 p3: 分片剩余红灯按域归零（制图字形 + temporal_media 与几何性能 + 文档与质量 + 年鉴债务 + 桥接内存测试）+ 红灯清单重写
+- PR #2445 p5: Pi 会话分叉族 v2（逐 turn 检查点 + 任意 turn 真实恢复点 + 分叉族树）+ #2428 #2429 清偿 + 哨兵复跑 + j77（ADR-0344）
+- PR #2444 p4: issue 清偿——数据访问分页与缓存一致性（#2422–#2427、#2430–#2434，ADR-0343）
+- PR #2446 qa(视觉闭环): 五大制图场景真机自修复——热力 / 分层设色 / 多轮对话 / 缓冲弹窗 / 导出（47 提交；未达成项见验收表）
 
 ## [0.1.13] - 2026-12-13
 
