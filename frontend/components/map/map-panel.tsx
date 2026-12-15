@@ -1075,6 +1075,9 @@ export function MapPanel({
           if (remounted > 0) {
             devOnly.warn('[map] remounted custom overlays after style reload:', remounted);
           }
+          // QA Case 2：仅标注覆盖层先于临时 UX 栈置顶 —— 挂载行几何不得
+          // 盖住注记（半透明专题面 + 不透明原始点层会把文字压灰）。
+          renderer.raiseLabelOverlayLayers(map);
           renderer.raiseCustomOverlayLayers(map);
         }
         // FIX-3-9 (#401): the imperative annotation stack (markers /

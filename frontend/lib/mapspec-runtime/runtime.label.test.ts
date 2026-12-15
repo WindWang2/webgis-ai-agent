@@ -336,4 +336,68 @@ describe("MapSpecRuntime × label sublayers (ADR-0154)", () => {
     expect(local._listenerCount("zoomend")).toBe(0);
   });
 
+  describe("polygon label anchors (QA Case 2: duplicate / misplaced labels)", () => {
+    function districtSquare(cx: number, cy: number, half: number) {
+      return [[cx - half, cy - half], [cx + half, cy - half], [cx + half, cy + half], [cx - half, cy + half], [cx - half, cy - half]];
+    }
+    const districtData = {
+      type: "FeatureCollection",
+      features: [
+        { type: "Feature", id: 1, geometry: { type: "Polygon", coordinates: [districtSquare(104, 30.5, 0.5)] }, properties: { name: "甲区", label_text: "甲区 : 42 所" } },
+        { type: "Feature", id: 2, geometry: { type: "Polygon", coordinates: [districtSquare(106, 31, 0.3)] }, properties: { name: "乙区", label_text: "乙区 : 9 所" } },
+      ],
+    };
+    const fillSpec = (label: Record<string, unknown> | undefined): MapSpec => ({
+      version: "1.0",
+      sources: { s1: { type: "geojson", inlineData: districtData } },
+      layers: [
+        { id: "districts", source: "s1", type: "fill", paint: { color: "#fed976" }, ...(label ? { label } : {}) } as any,
+      ],
+    });
+    const anchorDef = (m: any) => m._calls.addSource.find((c: any) => c.id === "districts-label-anchor-src")?.def;
+
+    it("a labelled fill layer reads its labels from a one-point-per-feature anchor source", () => {
+      const rt = new MapSpecRuntime(map);
+      rt.reconcile(fillSpec({ field: "label_text" }));
+      const def = map._calls.addLayer.find((c: any) => c.def.id === "districts-label")?.def;
+      expect(def.source).toBe("districts-label-anchor-src");
+      expect(map._layers.find((l: any) => l.id === "districts").source).toBe("s1");
+      const anchors = anchorDef(map).data.features;
+      expect(anchors).toHaveLength(2);
+      for (const f of anchors) expect(f.geometry.type).toBe("Point");
+      expect(anchors[0].geometry.coordinates[0]).toBeCloseTo(104, 6);
+      expect(anchors[0].properties.label_text).toBe("甲区 : 42 所");
+    });
+
+    it("re-applies refresh the anchor data in place instead of stacking sources", () => {
+      const rt = new MapSpecRuntime(map);
+      rt.reconcile(fillSpec({ field: "label_text" }));
+      rt.reconcile(fillSpec({ field: "label_text", size: 14 }));
+      expect(map._calls.addSource.filter((c: any) => c.id === "districts-label-anchor-src")).toHaveLength(1);
+      expect(map._sources["districts-label-anchor-src"].setData).toHaveBeenCalled();
+    });
+
+    it("removing the label (or the layer) recycles the anchor source", () => {
+      const rt = new MapSpecRuntime(map);
+      rt.reconcile(fillSpec({ field: "label_text" }));
+      rt.reconcile(fillSpec(undefined));
+      expect(map._sources["districts-label-anchor-src"]).toBeUndefined();
+
+      rt.reconcile(fillSpec({ field: "label_text" }));
+      expect(map._sources["districts-label-anchor-src"]).toBeTruthy();
+      rt.reconcile({ ...fillSpec({ field: "label_text" }), layers: [] });
+      rt.flush();
+      expect(map._sources["districts-label-anchor-src"]).toBeUndefined();
+      expect(map._layers.find((l: any) => l.id === "districts-label")).toBeUndefined();
+    });
+
+    it("point layers keep reading labels from their own source", () => {
+      const rt = new MapSpecRuntime(map);
+      rt.reconcile(specWith({ field: "name" }, 10));
+      const def = map._calls.addLayer.find((c: any) => c.def.id === "pois-label")?.def;
+      expect(def.source).toBe("s1");
+      expect(map._calls.addSource.filter((c: any) => c.id.endsWith("-anchor-src"))).toHaveLength(0);
+    });
+  });
+
 });

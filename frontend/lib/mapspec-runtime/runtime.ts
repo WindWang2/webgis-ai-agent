@@ -83,6 +83,7 @@ import {
   type LabelStrategySpec,
   type TopLabelSelection,
 } from "@/lib/mapspec-runtime/label-layout";
+import { polygonLabelAnchors } from "@/lib/mapspec-runtime/label-anchor";
 
 /**
  * MapSpecRuntime — the deep module that reconciles a declarative MapSpec
@@ -1829,6 +1830,7 @@ export class MapSpecRuntime {
     // 一并删除，否则留下无 source 消费者的 ghost 文本层。
     const labelId = `${id}-label`;
     this.labelRegistrations.delete(labelId);
+    this.removeLabelAnchorSource(labelId);
     if (this.map.getLayer(labelId)) {
       try { this.map.removeLayer(labelId); } catch { /* already gone */ }
       renderer.noteStyleLayerRemoved(this.map, labelId);
@@ -1967,6 +1969,7 @@ export class MapSpecRuntime {
       // 标注被移除：只删子层。
       const labelId = `${layer.id}-label`;
       this.labelRegistrations.delete(labelId);
+      this.removeLabelAnchorSource(labelId);
       // G16（R1-P2）：authoring 子层（pinned/callout）同卸载 —— 否则
       // 移除 label.field 后留下 allow-overlap ghost 文本层。
       this.removeLabelAuthoringSublayers(layer.id);
@@ -2014,6 +2017,7 @@ export class MapSpecRuntime {
         renderer.noteStyleLayerRemoved(this.map, labelId);
       }
       this.labelRegistrations.delete(labelId);
+      this.removeLabelAnchorSource(labelId);
       this.removeLabelAuthoringSublayers(layer.id);
       this.pushLabelEvent({
         layerId: layer.id, kind: "disabled",
@@ -2040,6 +2044,7 @@ export class MapSpecRuntime {
         renderer.noteStyleLayerRemoved(this.map, labelId);
       }
       this.labelRegistrations.delete(labelId);
+      this.removeLabelAnchorSource(labelId);
       this.removeLabelAuthoringSublayers(layer.id);
         this.pushLabelEvent({
           layerId: layer.id, kind: "disabled",
@@ -2131,6 +2136,15 @@ export class MapSpecRuntime {
     if (src && (src as any).type === "vector") def["source-layer"] = "data";
     try {
       if (this.map.getLayer(labelId)) this.removeLayerSafe(labelId);
+      // 面层标注挂「一要素一锚点」的点源（label-anchor.ts）：面源直出时
+      // MapLibre 按瓦片裁剪片段逐个求锚点，跨瓦片的大面每个片段各出一条
+      // 同名注记、且落在片段中心而非面中心（QA Case 2：新都区 / 双流区各
+      // 两条注记，双流区第二条落在区界之外）。矢量瓦片源 / 取不到要素 /
+      // 非面层维持原源。须在卸旧子层之后 —— 卸载会连同锚点源一并回收。
+      if (!(src && (src as any).type === "vector") && layer.type === "fill" && features) {
+        const anchorSrc = this.ensureLabelAnchorSource(labelId, features);
+        if (anchorSrc) def.source = anchorSrc;
+      }
       this.map.addLayer(def);
       this.layerSourceIndex.set(labelId, layer.source);
       renderer.noteStyleLayerAdded(this.map, labelId);
@@ -2177,6 +2191,43 @@ export class MapSpecRuntime {
           hint: "identity keys exceeded 3 groups or unsafe match literal",
         },
       });
+    }
+  }
+
+  /**
+   * 面层标注的锚点源（`${labelId}-anchor-src`，与 label 子层同生命周期）：
+   * 一要素一个不可入极点（label-anchor.ts）。合成不出点集 → 回收旧源并
+   * 返回 null（调用方维持面源直出）。
+   */
+  private ensureLabelAnchorSource(
+    labelId: string,
+    features: ReadonlyArray<Record<string, unknown>>,
+  ): string | null {
+    const srcId = `${labelId}-anchor-src`;
+    const data = polygonLabelAnchors(features);
+    if (!data) {
+      this.removeLabelAnchorSource(labelId);
+      return null;
+    }
+    try {
+      const existing = this.map.getSource(srcId) as { setData?: (d: unknown) => void } | undefined;
+      if (existing && typeof existing.setData === "function") {
+        existing.setData(data);
+      } else {
+        if (existing) this.removeLabelAnchorSource(labelId);
+        (this.map as any).addSource(srcId, { type: "geojson", data });
+      }
+      return srcId;
+    } catch (err) {
+      devOnly.warn(`[MapSpecRuntime] label anchor source failed for ${labelId}:`, err);
+      return null;
+    }
+  }
+
+  private removeLabelAnchorSource(labelId: string): void {
+    const srcId = `${labelId}-anchor-src`;
+    if (this.map.getSource(srcId)) {
+      try { this.map.removeSource(srcId); } catch { /* already gone */ }
     }
   }
 

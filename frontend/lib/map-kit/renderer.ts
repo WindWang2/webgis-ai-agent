@@ -7,6 +7,7 @@ import type { FeatureCollectionLike as DiffFeatureCollection } from '@/lib/mapsp
 import type { GeoJSONFeatureCollection } from '@/lib/types';
 import { applySourcePatch } from '@/lib/data-plane/patch';
 import type { GeoJsonSourcePatchTarget } from '@/lib/data-plane/patch';
+import { LABEL_OVERLAY_SUFFIX } from '@/lib/mapspec/label-overlay';
 import { computeFilterThinAsync, VIEWPORT_WORKER_MIN_FEATURES } from '@/lib/data-plane/async-viewport-compute';
 import { useHudStore } from '@/lib/store/useHudStore';
 // G3D01 D6：DEM 兜底源从硬编码 URL 收编为治理画像（terrarium 编码、
@@ -1410,6 +1411,27 @@ export function raiseCustomOverlayLayers(map: Map): void {
     id.startsWith(CUSTOM_OVERLAY_PREFIX),
   );
   for (const id of customIds) {
+    if (!map.getLayer(id)) continue;
+    try {
+      map.moveLayer(id);
+      noteStyleLayerMovedToTop(map, id);
+    } catch { /* silent */ }
+  }
+}
+
+/**
+ * 「仅标注覆盖层」置顶（视觉闭环 QA Case 2）。
+ *
+ * live-spec 把覆盖层排在合成 spec 的最末，但 Agent 挂载路径下几何由 HUD
+ * 挂载行渲染，挂载行落在覆盖层之上：注记被半透明专题面和不透明的原始
+ * 点层盖住 —— 文字发灰、被点压住。与 raiseCustomOverlayLayers 同一治理位：
+ * 每次 reconcile 落定后先恢复到全部 spec / 挂载几何之上，再由调用方抬
+ * 临时 UX 栈。按 style 序迭代保持覆盖层内部的相对 z（与 custom 带同法）。
+ */
+export function raiseLabelOverlayLayers(map: Map): void {
+  const suffix = `${LABEL_OVERLAY_SUFFIX}-label`;
+  const ids = getStyleLayerIds(map).filter((id) => id.includes(suffix));
+  for (const id of ids) {
     if (!map.getLayer(id)) continue;
     try {
       map.moveLayer(id);

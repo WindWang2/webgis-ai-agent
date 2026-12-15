@@ -13,7 +13,7 @@ function createMockMap(layerType: string = 'fill') {
 }
 
 // We'll import after the mock is ready
-import { updateLayerStyle, raiseCustomOverlayLayers, CUSTOM_OVERLAY_PREFIX } from './renderer';
+import { updateLayerStyle, raiseCustomOverlayLayers, raiseLabelOverlayLayers, CUSTOM_OVERLAY_PREFIX } from './renderer';
 import { makeMockMaplibreMap } from '../../test/__mocks__/maplibre-map';
 
 describe('updateLayerStyle expanded properties', () => {
@@ -99,6 +99,51 @@ describe('raiseCustomOverlayLayers — post-reconcile z-band (#461)', () => {
     map.addLayer({ id: 'poi__point', type: 'circle', source: 'poi' });
     map.addLayer({ id: 'claude-annotations-fill', type: 'fill', source: 'claude-annotations' });
     raiseCustomOverlayLayers(map as any);
+    expect(map._calls.moveLayer).toEqual([]);
+  });
+});
+
+describe('raiseLabelOverlayLayers — label-only overlay above mount geometry (QA Case 2)', () => {
+  const overlayLabel = 'districts__label_overlay-label';
+
+  it('lifts the label-only overlay back above mount-row geometry that landed on top of it', () => {
+    const map = makeMockMaplibreMap();
+    map.addSource('s', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'districts__label_overlay', type: 'fill', source: 's' });
+    map.addLayer({ id: overlayLabel, type: 'symbol', source: 's' });
+    // HUD mount rows applied after the spec stack: choropleth fill + raw points.
+    map.addLayer({ id: 'ref:geojson-x__fill', type: 'fill', source: 's' });
+    map.addLayer({ id: 'ref:geojson-x__outline', type: 'line', source: 's' });
+    map.addLayer({ id: 'ref:geojson-p__point', type: 'circle', source: 's' });
+
+    raiseLabelOverlayLayers(map as any);
+
+    const order = map._layers.map((l: any) => l.id);
+    for (const geometryLayer of ['ref:geojson-x__fill', 'ref:geojson-x__outline', 'ref:geojson-p__point']) {
+      expect(order.indexOf(overlayLabel)).toBeGreaterThan(order.indexOf(geometryLayer));
+    }
+    // 只抬标注文字层：透明克隆面本身不动（它本来就不出几何）。
+    expect(order.indexOf('districts__label_overlay')).toBeLessThan(order.indexOf('ref:geojson-x__fill'));
+  });
+
+  it('keeps the relative order of label / pinned / callout sublayers of the overlay', () => {
+    const map = makeMockMaplibreMap();
+    map.addLayer({ id: overlayLabel, type: 'symbol', source: 's' });
+    map.addLayer({ id: `${overlayLabel}-pinned`, type: 'symbol', source: 's' });
+    map.addLayer({ id: `${overlayLabel}-callout`, type: 'line', source: 's' });
+    map.addLayer({ id: 'ref:geojson-x__fill', type: 'fill', source: 's' });
+
+    raiseLabelOverlayLayers(map as any);
+
+    const order = map._layers.map((l: any) => l.id);
+    expect(order.slice(-3)).toEqual([overlayLabel, `${overlayLabel}-pinned`, `${overlayLabel}-callout`]);
+  });
+
+  it('is a no-op without label overlays (ordinary -label sublayers stay put)', () => {
+    const map = makeMockMaplibreMap();
+    map.addLayer({ id: 'districts-label', type: 'symbol', source: 's' });
+    map.addLayer({ id: 'districts-label-pinned', type: 'symbol', source: 's' });
+    raiseLabelOverlayLayers(map as any);
     expect(map._calls.moveLayer).toEqual([]);
   });
 });
