@@ -27,6 +27,23 @@ logger = logging.getLogger(__name__)
 MAX_MAP_ACTION_EVENTS = 200
 
 
+class SessionPayloadBudgetExceeded(ValueError):
+    """单个产物超过会话字节上限（``SESSION_STORE_MAX_BYTES``）。
+
+    仍是 ``ValueError``：既有按 ``ValueError`` 捕获的调用方行为不变。单独成
+    类型是为了让宿主把「工具结果太大」（结果规模问题，应回给模型一份可执行
+    的缩小建议）与真正的服务故障（应 500 + 告警）区分开 —— 视觉闭环 QA
+    Case 4 实测：982 所学校的双环缓冲一个结果就超限，此前冒泡成
+    ``/pi-tools/execute`` 500，codemode 脚本随之中止。
+    """
+
+    def __init__(self, message: str = "session payload exceeds the per-session byte budget",
+                 *, payload_bytes: Optional[int] = None, max_bytes: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.payload_bytes = payload_bytes
+        self.max_bytes = max_bytes
+
+
 # ── ADR-0104 决策 #6(f)：RELOAD_REF 持久化（durable session-side spill）──────
 # 既有 LRU/字节预算淘汰（store() 内 while 循环）会把 payload+alias+descriptor
 # 永久删除 —— 之后模型再引用该 ref 只能得到"引用的 ref/alias 不存在"。淘汰时
@@ -388,7 +405,10 @@ class MemorySessionStore(BaseSessionStore):
             if control_size is not None:
                 _new_size = control_size
             if _new_size > _max_bytes:
-                raise ValueError("session payload exceeds the per-session byte budget")
+                raise SessionPayloadBudgetExceeded(
+                    "session payload exceeds the per-session byte budget",
+                    payload_bytes=int(_new_size), max_bytes=int(_max_bytes),
+                )
 
             # DA-P2-1: O(1) incremental accounting (sizes maintained at each write
             # point: store/overwrite/delete/evict/clear). A lazy one-off sync only

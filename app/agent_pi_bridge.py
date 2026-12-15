@@ -572,6 +572,31 @@ def _record_cancelled_tracker_step(request, tool_name: str, arguments: dict) -> 
         logger.debug("[PiBridge] cancelled tracker step record failed", exc_info=True)
 
 
+def _record_failed_tracker_step(request, tool_name: str, arguments: dict, error: str) -> None:
+    """结构化失败返回（如结果过大）也记 tracker 步骤（failed）。
+
+    与 _record_cancelled_tracker_step 同款迟到回调守卫（#993）：否则 /tasks
+    对该工具完全无显示。
+    """
+    try:
+        from app.services.chat.engine_instance import try_get_chat_engine
+        engine = try_get_chat_engine()
+        if engine is None:
+            return
+        callback_turn = request.verifiedTurnId
+        active_turn, _run, _sid = active_turn_correlation(request.sessionId or "")
+        if callback_turn is not None and callback_turn != active_turn:
+            return
+        tasks = engine.tracker.list_by_session(request.sessionId or "")
+        if tasks:
+            latest_task = tasks[-1]
+            if latest_task.status.value == "running":
+                step = engine.tracker.start_step(latest_task.id, tool_name, arguments)
+                engine.tracker.fail_step(latest_task.id, step.id, error[:200])
+    except Exception:  # noqa: BLE001
+        logger.debug("[PiBridge] failed tracker step record failed", exc_info=True)
+
+
 def _composition_reject_response(
     request: "PiToolRequest", tool_name: str, admission: Any
 ) -> PiToolResponse:
@@ -1114,6 +1139,9 @@ async def _dispatch_tool_bound(
         if rt_ev is not None:
             _rt_stack.enter_context(bind_turn_evidence(rt_ev))
         t0 = time.monotonic()
+        # 结果规模超限（会话单产物字节上限）要与服务故障区分开 —— 见下方
+        # except 分支；延迟导入与本文件其它 session_data 引用同纪律。
+        from app.services.session_data import SessionPayloadBudgetExceeded as _BudgetExceeded
 
         try:
             # V5-B: resolve the turn's cancellation token by SESSION from the
@@ -1209,6 +1237,59 @@ async def _dispatch_tool_bound(
                 )
             except Exception:  # noqa: BLE001 — 投影绝不阻断取消返回
                 return _cancel_resp
+        except _BudgetExceeded as exc:
+            # 视觉闭环 QA Case 4 实测：982 所学校的双环缓冲一个结果就超过会话
+            # 单产物字节上限，此前冒泡成 /pi-tools/execute 500 —— codemode 脚本
+            # 随之中止，模型只看到 "HTTP 500: Internal Server Error"，既不知道
+            # 是结果太大，也不知道怎么缩小。这是结果规模问题而非服务故障：
+            # 回结构化错误 + 可执行的缩小建议（isError=True，与取消分支同一
+            # 纪律），脚本里的后续子调用照常进行。
+            duration_ms = int((time.monotonic() - t0) * 1000)
+            harness = _get_session_harness(session_id)
+            if harness is not None:
+                harness.record_event(ToolCallEvent(
+                    tool_call_id=request.toolCallId,
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    duration_ms=duration_ms,
+                    is_error=True,
+                    error_msg=str(exc)[:200],
+                    result={"code": "RESULT_TOO_LARGE"},
+                    session_id=session_id,
+                ))
+            _comp_complete(ok=False, error_code="RESULT_TOO_LARGE")
+
+            def _fmt_bytes(n: Optional[int]) -> str:
+                mb = (n or 0) / (1024 * 1024)
+                return f"{mb:.1f}MB" if mb >= 1 else f"{(n or 0) / 1024:.0f}KB"
+
+            _scale = (
+                f"{_fmt_bytes(exc.payload_bytes)} 超过会话单产物上限 {_fmt_bytes(exc.max_bytes)}"
+                if exc.max_bytes and exc.payload_bytes else "超过会话单产物字节上限"
+            )
+            _budget_text = f"工具结果过大（{_scale}），未能保存为地图可用的数据引用。"
+            _budget_hint = (
+                "缩小这次输出后重试：缓冲区 / 环带用 merge_rings=true，"
+                "只对研究区内的要素做，降低几何分辨率（如 quad_segs），或按区县分批。"
+            )
+            _record_failed_tracker_step(request, tool_name, arguments, _budget_text)
+            _budget_resp = abi_tool_response(
+                # 正文带上缩小建议：脚本的 console / 模型首先读的是 text
+                request.toolCallId, _budget_text + _budget_hint,
+                {"success": False, "code": "RESULT_TOO_LARGE",
+                 "error": _budget_text, "correction_hint": _budget_hint},
+                None, is_error=True,
+            )
+            try:
+                from app.services.chat.pi_composition import (
+                    attach_composition_to_response,
+                )
+
+                return attach_composition_to_response(
+                    _budget_resp, _comp_tracker, request.toolCallId
+                )
+            except Exception:  # noqa: BLE001 — 投影绝不阻断错误返回
+                return _budget_resp
         except Exception as exc:
             duration_ms = int((time.monotonic() - t0) * 1000)
             harness = _get_session_harness(session_id)
