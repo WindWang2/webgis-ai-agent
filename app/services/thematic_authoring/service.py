@@ -36,6 +36,10 @@ _VECTOR_LAYER_TYPES = {"fill", "circle", "line", "symbol"}
 #: G33 证据块键（层上兄弟键；upsert 整层替换时由本服务维护）。
 AUTHORING_KEY = "thematic_authoring"
 
+#: 点符号描边缺省（语义 paint 键 strokeColor/strokeWidth；作者显式给出时不动）。
+_POINT_OUTLINE_COLOR = "rgba(38, 50, 56, 0.55)"
+_POINT_OUTLINE_WIDTH = 1
+
 
 def expression_fingerprint(legend_spec: Any) -> Optional[str]:
     """表达指纹：legend_spec 规范 JSON 的内容寻址摘要（v2 溯源字段参与）。"""
@@ -459,11 +463,14 @@ async def preview_expression(
         if ref_id is not None
         else stats_mod.field_distribution(scan)
     )
-    return _receipt(
+    receipt = _receipt(
         ctx, plan, candidate, committed=False,
         ref_id=ref_id, live_rev=live_rev,
         distribution=dist, target_field=target_field,
     )
+    # 类成员摘要：最高一档是谁，不必画完图再回来读表
+    receipt["class_summary"] = stats_mod.class_members(features, target_field, candidate.legend_spec)
+    return receipt
 
 
 def _receipt(
@@ -558,6 +565,11 @@ async def commit_expression(
             paint.pop(k, None)
         size_keys = []
     updated_layer["paint"] = paint
+    if ctx.layer.get("type") == "circle":
+        # 点符号描边缺省：顺序色带首色近白（如 YlOrBr 的 #ffffb2），在浅色底图
+        # 上没有描边几乎不可见（视觉闭环 QA Case 6 r7 街道级）。显式描边恒优先。
+        paint.setdefault("strokeColor", _POINT_OUTLINE_COLOR)
+        paint.setdefault("strokeWidth", _POINT_OUTLINE_WIDTH)
     updated_layer["legend_spec"] = candidate.legend_spec
     if isinstance(ctx.layer.get("data_binding"), dict):
         binding = dict(ctx.layer["data_binding"])
@@ -628,6 +640,8 @@ async def commit_expression(
         mapspec_fingerprint=result.mapspec_fingerprint,
         can_undo=True, mutations=1,
     )
+    # 类成员摘要：最高一档是谁，不必画完图再回来读表
+    receipt["class_summary"] = stats_mod.class_members(features, target_field, candidate.legend_spec)
     if getattr(result, "duplicate", False):
         # 复审 P3（新发现3）：mutation_id 幂等命中（超时重放）——回执描述
         # **库内已提交**的表达，不描述按当前数据现算、从未落库的候选。

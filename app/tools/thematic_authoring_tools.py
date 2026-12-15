@@ -110,6 +110,8 @@ def register_thematic_authoring_tools(registry: ToolRegistry) -> None:
         out["class_count"] = len(table)
         out["class_table"] = table[:_MAX_TOOL_CLASSES]
         out["class_table_truncated"] = len(table) > _MAX_TOOL_CLASSES
+        # 类成员（每类计数 + 按值靠前的要素名）：成图即知「最高一档是谁」
+        out["class_summary"] = result.get("class_summary")
         return out
 
     @tool(

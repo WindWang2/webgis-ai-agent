@@ -289,3 +289,47 @@ async def test_integrity_oracle_detects_legend_only_or_paint_only_divergence(
         expected_revision=rev2, origin="user", actor="test")
     clean = await read_layer(session_id, "result-seed")
     assert assert_expression_consistent(clean) == []
+
+
+# ─── 类成员摘要 / 点符号描边（视觉闭环 QA） ────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_preview_class_summary_names_top_features_per_class(session_id, store_root, seeded):
+    """视觉闭环 QA Case 10 r7：成图后模型连读 11 次表只为知道「最高一档是
+    谁」。回执直接给每类计数与按值靠前的要素名。"""
+    r = await preview_expression(
+        session_id, "result-seed",
+        _plan(mode="graduated_manual", breaks=[0, 10, 20, 50], palette="Blues"))
+    summary = r["class_summary"]
+    assert [c["count"] for c in summary] == [3, 2, 5]
+    assert [t["name"] for t in summary[-1]["top"]] == ["z9", "z8", "z7"]
+    assert summary[-1]["top"][0]["value"] == 88
+
+
+@pytest.mark.asyncio
+async def test_commit_point_layer_gets_outline_unless_authored(session_id, store_root):
+    """视觉闭环 QA Case 6 r7 街道级：顺序色带首色近白的点符号在浅色底图上
+    没有描边几乎不可见 —— 点层缺省描边，作者显式描边恒优先。"""
+    fc = make_fc([{"pop": v} for v in (1, 5, 9)])
+    await seed_thematic_layer(session_id, fc, layer_id="result-pts", field="pop", layer_type="circle")
+    rev0 = await current_revision(session_id)
+    r = await commit_expression(
+        session_id, "result-pts",
+        _plan(layer_id="result-pts", mode="graduated_manual", breaks=[0, 5, 10], palette="YlOrBr"),
+        expected_revision=rev0, origin="user", actor="test")
+    assert r["committed"] is True
+    layer = await read_layer(session_id, "result-pts")
+    assert layer["paint"]["strokeWidth"] == 1
+    assert layer["paint"]["strokeColor"]
+
+
+@pytest.mark.asyncio
+async def test_commit_fill_layer_gets_no_outline_default(session_id, store_root, seeded):
+    rev0 = await current_revision(session_id)
+    await commit_expression(
+        session_id, "result-seed",
+        _plan(mode="graduated_manual", breaks=[0, 10, 20, 50], palette="Blues"),
+        expected_revision=rev0, origin="user", actor="test")
+    layer = await read_layer(session_id, "result-seed")
+    assert "strokeColor" not in layer["paint"] and "strokeWidth" not in layer["paint"]
