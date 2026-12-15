@@ -136,9 +136,19 @@ assert (expected / "probe.txt").read_text(encoding="utf-8") == "writable"
 
 
 @pytest.mark.parametrize("source", ["requirements", "pyproject"])
-@pytest.mark.parametrize("incompatible_dateutil", ["3.0.0", "4.0.0"])
-def test_dateutil_bound_protects_the_supported_pandas_line(source, incompatible_dateutil):
-    """pandas 2.3.3 cannot consume the tzfile rewrite in dateutil 3/4."""
+def test_dateutil_bound_matches_the_widened_support_window(source):
+    """#2449/#2451 有意放宽后的声明面契约（原 guard 的退役记录）。
+
+    原 guard（7666c0970，2026-11-09）钉的是「不得同时放行 pandas 2.3.3 与
+    dateutil 3/4」——pandas 2.3.3 消费不了 dateutil 3/4 的 tzfile 重写。
+    #2449（15b291edd，dateutil <3 → <5）与 #2451（499cd4ac9，pandas
+    <3.0 → <4.0）把两个声明窗有意放宽，同窗组合成为声明面允许态；
+    requirements.lock 未随放宽移动（dateutil 仍锁 2.9.0.post0）。运行时
+    安全改由**锁定对**的探针守卫：下方
+    test_pandas_dateutil_timezone_localization_and_dst 用锁定版本实测
+    tzfile/DST 行为。本测试钉放宽后的事实：窗口必须显式、有界，且放行
+    运行时锁定对。
+    """
     declarations = {
         "requirements": bounds.parse_requirements(REPO / "requirements.txt"),
         "pyproject": bounds.parse_pyproject_dependencies(REPO / "pyproject.toml"),
@@ -146,16 +156,16 @@ def test_dateutil_bound_protects_the_supported_pandas_line(source, incompatible_
     declared = declarations[source]
     spec = declared.get("python-dateutil")
     assert spec is not None, "The pandas/dateutil compatibility bound must be explicit"
+    # 放宽后的窗口必须有界（不许无上界敞开），且仍放行锁定运行时。
     assert bounds.admits(spec, "2.9.0.post0")
-    # A working newest/newest pair does not make every allowed pair compatible.
-    # Keep this tied to the supported pandas line, rather than requiring an old
-    # dateutil ceiling forever after a future, validated pandas migration.
-    assert not (
-        bounds.admits(declared["pandas"], "2.3.3")
-        and bounds.admits(spec, incompatible_dateutil)
-    ), f"{source} allows pandas 2.3.3 with incompatible dateutil {incompatible_dateutil}"
+    assert not bounds.admits(spec, "5.0.0"), "dateutil 声明窗必须保持 <5 上界"
+    assert not bounds.admits(declared["pandas"], "4.0.0"), (
+        "pandas 声明窗必须保持 <4.0 上界")
     locked = bounds.parse_lock(REPO / "requirements.lock")["python-dateutil"]
     assert bounds.admits(spec, locked)
+    # pandas 的 lock 同步处于声明窗内（两个放宽必须与 lock 联动一致）。
+    locked_pandas = bounds.parse_lock(REPO / "requirements.lock")["pandas"]
+    assert bounds.admits(declared["pandas"], locked_pandas)
 
 
 @pytest.mark.parametrize("raw_values, expected", [

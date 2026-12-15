@@ -150,7 +150,7 @@ def test_drift_script_is_tracked_not_swallowed_by_scripts_ignore():
 
     tracked = subprocess.run(
         ["git", "ls-files", "--error-unmatch", "scripts/model_catalog_drift_check.py"],
-        cwd=REPO, capture_output=True, text=True, check=False)
+        cwd=REPO_ROOT, capture_output=True, text=True, check=False)
     assert tracked.returncode == 0, (
         "scripts/model_catalog_drift_check.py 未被 git 跟踪："
         "需在 .gitignore 加 !/scripts/model_catalog_drift_check.py 白名单")

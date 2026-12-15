@@ -20,6 +20,32 @@ def _reset_metrics():
     psm.reset_for_tests()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_availability_snapshot():
+    """同 worker 隔离：每例前后失效可用性快照进程级缓存。
+
+    根因（CI run 49074182547 shard6 gw3 间歇红的确定性复现）：
+    `capability_availability_cache` 的结构键只盖 reg 指纹（name+schema）、
+    目录代与 caps/algos 摘要，**不含 descriptor 的 status/lifecycle**。
+    同 worker 先序文件把某工具 descriptor 改成 EXTERNAL_UNAVAILABLE（如
+    lifecycle/扩展停用类测试）并触发过面计算时，毒快照按同键入缓存；
+    本文件随后用全新干净 registry 计算面 → 同键命中旧代 →
+    finalize_display 被 availability 投影抑制（scores.pop +
+    availability_suppressed）→ compute_turn_active_tools 的「预算后重钉」
+    被 skip=avail_suppressed 拦下 → golden 门「把地图导出成图片」必达
+    工具不可达。复现探针两例（毒编译 → 干净 registry 命中 → 不可达）
+    与 CI 失败形状逐位一致；与 12-12 D7（runtime manifest 缓存残留）
+    同族，按同款先例在受害文件加失效夹具。
+    """
+    from app.lib.gis.capability_availability_cache import (
+        invalidate_availability_snapshot,
+    )
+
+    invalidate_availability_snapshot()
+    yield
+    invalidate_availability_snapshot()
+
+
 @pytest.fixture(scope="module")
 def registry():
     from app.tools import init_tools
@@ -146,3 +172,57 @@ def test_gate_accept_latency_bounded_small_args(registry):
         ) is None  # 通过路径
     elapsed_ms = (time.perf_counter() - t0) * 1000
     assert elapsed_ms < 2000, f"100 次 gate 共 {elapsed_ms:.0f}ms — 单次应亚毫秒级"
+
+
+# ---------------------------------------------------------------------------
+# 同 worker 快照残留隔离守卫（_fresh_availability_snapshot 的回归证明）
+# ---------------------------------------------------------------------------
+
+def _golden_export_reachable(registry) -> bool:
+    from app.agent_pi_bridge import set_tool_registry
+    from app.services.chat.pi_native_surface import compute_turn_active_tools
+
+    set_tool_registry(registry)
+    names = set(compute_turn_active_tools("把地图导出成图片", disclosure={}))
+    return "finalize_display" in names
+
+
+def test_snapshot_poison_is_isolated_from_next_test(registry, monkeypatch):
+    """先序文件形状：status 突变期间编译的可用性快照按同结构键入缓存。
+
+    registry_fingerprint 只盖 (name, schema)，status 突变不改键 —— 毒快照
+    与干净 registry 同键。本例断言：毒化后同进程内**不带夹具保护**的面计算
+    确实不可达（缺陷真实存在，不是空守卫）。
+    """
+    from app.lib.gis.capability_availability_cache import get_availability_snapshot
+    from app.tools.descriptor import ToolStatus
+
+    cached_descriptor = registry._descriptor_cache.get("finalize_display")
+    monkeypatch.setitem(
+        registry._metadata["finalize_display"], "status",
+        ToolStatus.EXTERNAL_UNAVAILABLE.value)
+    registry._descriptor_cache.pop("finalize_display", None)
+    assert registry.descriptor("finalize_display").status is ToolStatus.EXTERNAL_UNAVAILABLE
+    # 触发毒快照编译（select 内部 get_availability_snapshot 同一路径）
+    assert not _golden_export_reachable(registry), (
+        "前提失效：毒状态下 finalize_display 仍可达，缺陷无法复现")
+    get_availability_snapshot(registry=registry)  # 确保毒快照已入缓存
+    # 自愈：毒状态下 descriptor() 会把毒描述符写回 _descriptor_cache，
+    # monkeypatch 只还原 _metadata —— 这里把原缓存条目放回（毒状态期间
+    # 执行，undo 后 registry 与进例时逐位一致）。
+    if cached_descriptor is not None:
+        registry._descriptor_cache["finalize_display"] = cached_descriptor
+    else:
+        registry._descriptor_cache.pop("finalize_display", None)
+
+
+def test_golden_gate_survives_same_worker_snapshot_residue(registry):
+    """受害文件形状：全新干净 registry 命中同键毒快照时夹具兜底必达。
+
+    若移除 autouse 的 `_fresh_availability_snapshot`，上一例入缓存的毒快照
+    会在本例按同结构键命中 → finalize_display 被 availability 投影抑制且
+    预算后重钉被 skip 拦下 → 本例红（CI run 49074182547 gw3 的失败形状）。
+    """
+    assert _golden_export_reachable(registry), (
+        "同 worker 可用性快照残留未被隔离：finalize_display 不可达"
+        "（见 _fresh_availability_snapshot docstring 的根因链）")
