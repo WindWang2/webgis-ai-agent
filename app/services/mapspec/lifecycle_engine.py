@@ -205,6 +205,20 @@ def _prior_spec_snapshot(
     return snapshot
 
 
+def _superseded_message(expected: Optional[int], current: int) -> str:
+    """CAS 落后的自愈消息：带期望值与当前值。
+
+    此前只有一句 ``MapSpec revision has changed.`` —— 模型不知道当前修订号，
+    只能连环探测（视觉闭环 QA Case 9：两次 CAS 冲突后 8 次状态查询、约 76 s）。
+    保留原句作前缀（既有匹配/前端提示依赖），后缀给出可直接重试的数字。
+    """
+    return (
+        "MapSpec revision has changed: "
+        f"expected_revision={expected} but the current mutation_revision={current}; "
+        f"nothing was modified. Retry with expected_revision={current}."
+    )
+
+
 
 
 class MapSpecLifecycleEngine:
@@ -516,9 +530,10 @@ class MapSpecLifecycleEngine:
                     origin=origin,
                     mapspec=loaded,
                     mutation_revision=prior_mutation_revision,
-                    error_msg="MapSpec revision has changed.",
+                    error_msg=_superseded_message(expected_revision, prior_mutation_revision),
                     correction_hint=(
-                        "Re-read MapSpec and retry with the current mutation_revision."
+                        "Re-read MapSpec and retry with the current mutation_revision "
+                        f"({prior_mutation_revision})."
                     ),
                 )
             # #1074(F-14): except 处理器引用 checkpoint_id_created —— 初始化
@@ -1149,9 +1164,10 @@ class MapSpecLifecycleEngine:
                 return MapSpecBatchResult(
                     superseded=True, origin=origin, mapspec=loaded,
                     mutation_revision=prior_mutation_revision,
-                    error_msg="MapSpec revision has changed.",
+                    error_msg=_superseded_message(expected_revision, prior_mutation_revision),
                     correction_hint=(
-                        "Re-read MapSpec and retry with the current mutation_revision."
+                        "Re-read MapSpec and retry with the current mutation_revision "
+                        f"({prior_mutation_revision})."
                     ),
                 )
             session_was_fresh = loaded is None

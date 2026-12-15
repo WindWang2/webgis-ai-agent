@@ -80,6 +80,8 @@ def _with_evidence(res, base: dict[str, object]) -> dict[str, object]:
         base["success"] = False
         base["status"] = "superseded"
         base["mapspec"] = res.mapspec
+        # 与 MapSpecResult.to_dict 同义：CAS 落后 = 参数级确定性错误（validation）。
+        base["code"] = "VALIDATION_ERROR"
         if res.error_msg:
             base["message"] = res.error_msg
         if res.correction_hint:

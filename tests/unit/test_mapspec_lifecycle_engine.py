@@ -372,6 +372,12 @@ async def test_workbench_state_requires_matching_revision():
     )
     assert stale.superseded is True
     assert stale.mutation_revision == 1
+    # 自愈回执：带期望值与当前值，派发码让失败分类落到 validation（correct_args）。
+    assert "expected_revision=0" in stale.error_msg
+    assert "current mutation_revision=1" in stale.error_msg
+    assert "Retry with expected_revision=1" in stale.error_msg
+    assert "mutation_revision (1)" in stale.correction_hint
+    assert stale.to_dict()["code"] == "VALIDATION_ERROR"
 
 
 @pytest.mark.asyncio

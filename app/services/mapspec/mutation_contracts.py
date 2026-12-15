@@ -78,6 +78,11 @@ class MapSpecResult:
             res = {
                 "success": False,
                 "status": "superseded",
+                # CAS 落后是参数级确定性错误（expected_revision 过期，未做任何
+                # 修改，改参数即可重试）：派发码让失败分类落到 validation →
+                # correct_args。此前无码 → internal / replan_remaining，模型把
+                # 一次可修正的冲突当成需要重规划（视觉闭环 QA Case 9）。
+                "code": "VALIDATION_ERROR",
                 "message": self.error_msg,
                 "mutation_revision": self.mutation_revision,
                 "mapspec": self.mapspec,
@@ -196,6 +201,9 @@ class MapSpecBatchResult:
             "superseded": self.superseded,
             "committed": self.committed,
         }
+        if self.superseded:
+            # 与 MapSpecResult 同一派发码语义（见其 to_dict 的 superseded 分支）。
+            res["code"] = "VALIDATION_ERROR"
         if self.mutation_id:
             res["mutation_id"] = self.mutation_id
         if self.producer_class:
