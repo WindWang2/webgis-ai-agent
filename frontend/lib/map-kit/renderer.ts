@@ -868,6 +868,54 @@ export interface StyleUpdateOptions {
     fillOpacity?: number;
     strokeWidth?: number;
   };
+  /** 目标渲染类型（fill / line / circle）：与层现类型不同时先按 retypeLayer 重建。 */
+  renderType?: string;
+}
+
+const VECTOR_RENDER_TYPES: ReadonlySet<string> = new Set(['fill', 'line', 'circle']);
+
+/**
+ * 改变矢量图层的渲染类型（面层关闭填充改画边界等）。MapLibre 没有
+ * setLayerType：按同 id / source / filter / layout 在原位置重建该层并带上
+ * 新类型的初始 paint，source 与数据不动。层不存在、类型不受支持或类型未变
+ * → false（调用方照常走 updateLayerStyle）。
+ */
+export function retypeLayer(map: Map, id: string, renderType: string, style: StyleUpdateOptions): boolean {
+  const existing = map.getLayer(id) as { type?: string } | undefined;
+  if (!existing || !VECTOR_RENDER_TYPES.has(renderType) || existing.type === renderType) return false;
+  const layers = (map.getStyle()?.layers ?? []) as Array<Record<string, any>>;
+  const index = layers.findIndex((l) => l.id === id);
+  if (index < 0) return false;
+  const def = layers[index];
+  const beforeId = layers[index + 1]?.id;
+  const color = style.strokeColor ?? style.color;
+  const width = style.strokeWidth;
+  const radius = style.pointSize;
+  const paint: Record<string, unknown> = {};
+  if (renderType === 'line') {
+    if (color !== undefined) paint['line-color'] = color;
+    if (width !== undefined) paint['line-width'] = width;
+  } else if (renderType === 'circle') {
+    if (color !== undefined) paint['circle-color'] = color;
+    if (radius !== undefined) paint['circle-radius'] = radius;
+  } else if (color !== undefined) {
+    paint['fill-color'] = color;
+  }
+  map.removeLayer(id);
+  noteStyleLayerRemoved(map, id);
+  map.addLayer({
+    id,
+    type: renderType,
+    source: def.source,
+    ...(def['source-layer'] !== undefined && { 'source-layer': def['source-layer'] }),
+    ...(def.filter !== undefined && { filter: def.filter }),
+    layout: def.layout ?? {},
+    ...(def.minzoom !== undefined && { minzoom: def.minzoom }),
+    ...(def.maxzoom !== undefined && { maxzoom: def.maxzoom }),
+    paint,
+  } as any, beforeId);
+  noteStyleLayerAdded(map, id);
+  return true;
 }
 
 /**
