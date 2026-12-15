@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any, Callable, Optional
 
 from app.utils.sse import sse_event
@@ -182,6 +183,42 @@ def _text_from_content_blocks(content: Any) -> str:
     return ""
 
 
+#: 泄漏进文本通道的工具调用标记。模型偶尔把调用语法的收尾标签当文字吐出来
+#: （视觉闭环 QA Case 3 r16 T2 / T3：整段终答只有 "\n</parameter>\n</function>
+#: \n</tool_call_<id>"，没有一句给用户看的话）。这类标记不是答复内容：只含
+#: 标记与空白的增量不进流式投影；夹在文字里的标记在权威文本里剔除。按整
+#: 标签匹配 —— 被切分到两个增量里的标签不在本过滤范围。
+_TOOL_MARKUP_TAG_RE = re.compile(
+    r"</?(?:parameter|function|argparse|tool_call_[0-9A-Za-z_-]+)>"
+)
+_PURE_TOOL_MARKUP_RE = re.compile(
+    r"^(?:\s|" + _TOOL_MARKUP_TAG_RE.pattern + r")+$"
+)
+
+
+def strip_tool_call_markup(text: str) -> str:
+    """剔除混进助手文本的工具调用标记；其余文字原样保留。"""
+    if not text or "<" not in text:
+        return text or ""
+    return _TOOL_MARKUP_TAG_RE.sub("", text)
+
+
+def is_pure_tool_markup(delta: str) -> bool:
+    """增量里除空白外只有工具调用标记 → True（流式投影整段丢弃）。"""
+    if not delta or not _TOOL_MARKUP_TAG_RE.search(delta):
+        return False
+    return _PURE_TOOL_MARKUP_RE.match(delta) is not None
+
+
+def _authoritative_text(content: Any) -> str:
+    """助手文本的权威值：剔除工具调用标记；只剩空白视作「没有文字」。
+
+    调用方以真值判断「本轮有没有答复」，``"\n\n"`` 不能算一句答复。
+    """
+    clean = strip_tool_call_markup(_text_from_content_blocks(content))
+    return clean if clean.strip() else ""
+
+
 def _extract_text_from_event(event: dict) -> str:
     """Extract the AUTHORITATIVE latest assistant text for a turn (audit #816).
 
@@ -197,7 +234,7 @@ def _extract_text_from_event(event: dict) -> str:
     if event_type == "message_update":
         msg = event.get("message", {})
         if isinstance(msg, dict):
-            return _text_from_content_blocks(msg.get("content", ""))
+            return _authoritative_text(msg.get("content", ""))
         return ""
 
     if event_type == "agent_end":
@@ -206,14 +243,14 @@ def _extract_text_from_event(event: dict) -> str:
             # Final answer = last assistant message carrying text.
             for m in reversed(messages):
                 if isinstance(m, dict) and m.get("role") == "assistant":
-                    text = _text_from_content_blocks(m.get("content", ""))
+                    text = _authoritative_text(m.get("content", ""))
                     if text:
                         return text
             return ""
         # Legacy/no-messages shape: fall back to a single message member.
         msg = event.get("message", {})
         if isinstance(msg, dict):
-            return _text_from_content_blocks(msg.get("content", ""))
+            return _authoritative_text(msg.get("content", ""))
 
     return ""
 
@@ -257,6 +294,14 @@ def _handle_message_update(event: dict, session_id: str, cache_lookup: Optional[
 
     if event_kind in ("text_delta", "thinking_delta"):
         delta = assistant_event.get("delta", "")
+        # 推理通道原样透传（调试/审计需要看模型到底写了什么）；文本通道里
+        # 整段都是工具调用标记的增量不投影（见 _TOOL_MARKUP_TAG_RE）。
+        if event_kind == "text_delta" and is_pure_tool_markup(delta):
+            logger.debug(
+                "[PiEventMapper] dropped leaked tool-call markup delta session=%s: %r",
+                session_id, delta,
+            )
+            return None
         if delta:
             return sse_event("token", {
                 "content": delta,
