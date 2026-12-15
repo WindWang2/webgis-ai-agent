@@ -8,7 +8,7 @@
  *   如实披露（不静默）。
  */
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
-import { runExport, type ExportDeps, type ExportRequest } from './exporter';
+import { freezeFreshRenderFrame, runExport, type ExportDeps, type ExportRequest } from './exporter';
 
 vi.mock('@/lib/api/config', () => ({ API_BASE: 'http://localhost:8001' }));
 vi.mock('@/lib/utils/logger', () => ({
@@ -37,9 +37,11 @@ function makeDeps(opts: { bounds?: { getWest: () => number; getSouth: () => numb
     getPitch: vi.fn(() => 0),
     fitBounds: vi.fn(),
     jumpTo: vi.fn(),
-    once: vi.fn((_e: string, cb: () => void) => {
-      if (!opts.failIdle) cb();
+    once: vi.fn((e: string, cb: () => void) => {
+      // 渲染帧照常到来（与 idle 是否触发无关）；failIdle 只压掉 idle 等事件。
+      if (e === 'render' || !opts.failIdle) cb();
     }),
+    triggerRepaint: vi.fn(),
   };
   if (opts.bounds) map.getBounds = vi.fn(() => opts.bounds);
   return {
@@ -88,6 +90,11 @@ describe('WYSIWYG 出图范围（ADR-0157 P4）', () => {
     expect(fitOpts['padding']).toBe(0);
     // 相机恢复（WYSIWYG 不留相机残迹）
     expect(map.jumpTo).toHaveBeenCalled();
+    // 重渲染后必须当帧读：重新触发一帧并挂 render 回调冻结
+    // （await 之后帧外读 live 画布 = 地图区全黑，视觉闭环 QA Case 5 r9）
+    const hooks = deps.map as unknown as { once: Mock; triggerRepaint: Mock };
+    expect(hooks.triggerRepaint).toHaveBeenCalledTimes(1);
+    expect(hooks.once.mock.calls.some(([eventName]) => eventName === 'render')).toBe(true);
   });
 
   it('screen 档 → 不干预相机', async () => {
@@ -97,8 +104,11 @@ describe('WYSIWYG 出图范围（ADR-0157 P4）', () => {
     stubUpload();
     const outcome = await runExport(deps, { title: 'T' } as ExportRequest);
     expect(outcome.ok).toBe(true);
-    const map = deps.map as unknown as { fitBounds: Mock };
+    const map = deps.map as unknown as { fitBounds: Mock; triggerRepaint: Mock; once: Mock };
     expect(map.fitBounds).not.toHaveBeenCalled();
+    // 未重渲染（screen 档 + 默认 dpi）→ 用命令层冻结的副本，不另起渲染帧
+    expect(map.triggerRepaint).not.toHaveBeenCalled();
+    expect(map.once.mock.calls.some(([eventName]) => eventName === 'render')).toBe(false);
   });
 
   it('fit idle 超时 → 回退裁切语义 + extent_fit_timeout_degraded 披露，导出仍成功', async () => {
@@ -115,5 +125,48 @@ describe('WYSIWYG 出图范围（ADR-0157 P4）', () => {
     // 回退后相机恢复
     const map = deps.map as unknown as { jumpTo: Mock };
     expect(map.jumpTo).toHaveBeenCalled();
+  });
+});
+
+describe('重渲染后的当帧冻结（freezeFreshRenderFrame）', () => {
+  function hookable(onceFires: boolean) {
+    const live = document.createElement('canvas');
+    live.width = 320;
+    live.height = 200;
+    const map = {
+      getCanvas: () => live,
+      once: vi.fn((_e: string, cb: () => void) => {
+        if (onceFires) cb();
+      }),
+      triggerRepaint: vi.fn(),
+    };
+    return map;
+  }
+
+  it('render 回调到来 → 返回当帧冻结的 2D 副本（不是 live 画布本体），并主动触发重绘', async () => {
+    const map = hookable(true);
+    const frozen = await freezeFreshRenderFrame(map as unknown as Map);
+    expect(frozen).not.toBe(map.getCanvas());
+    expect(frozen.width).toBe(320);
+    expect(frozen.height).toBe(200);
+    expect(map.once.mock.calls.some(([eventName]) => eventName === 'render')).toBe(true);
+    expect(map.triggerRepaint).toHaveBeenCalledTimes(1);
+  });
+
+  it('渲染帧在截止内不来 → 超时后回落 live 画布（不伪造、不阻断）', async () => {
+    vi.useFakeTimers();
+    try {
+      const map = hookable(false);
+      const pending = freezeFreshRenderFrame(map as unknown as Map);
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(await pending).toBe(map.getCanvas());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('地图不暴露 once / triggerRepaint（已合成的 2D 画布）→ 直接返回 live 画布', async () => {
+    const live = document.createElement('canvas');
+    expect(await freezeFreshRenderFrame({ getCanvas: () => live } as unknown as Map)).toBe(live);
   });
 });

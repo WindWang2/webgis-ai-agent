@@ -148,6 +148,46 @@ export function captureMapCanvas(map: Map): Promise<Blob> {
   });
 }
 
+/**
+ * 重渲染分支（高 DPI / 纸张档 fit）之后取当帧冻结的 2D 副本。
+ *
+ * 相机与像素比刚变过（fit 超时回退时还 jumpTo 过），而 live 画布的 GL 帧
+ * 缓冲只在渲染帧内有效（未开 preserveDrawingBuffer）：等 idle 的 await 一旦
+ * 经由定时器超时返回，帧外读到的就是已清空的缓冲 —— 视觉闭环 QA Case 5 r9
+ * 实测 A3 / 300DPI 导出整饰齐全、地图区整块全黑。这里与 captureMapCanvas /
+ * exportCommands 同一手法：`render` 回调里当帧同步冻结；`render` 在上限内
+ * 不来则退回 live 画布本体（不伪造、不阻断）。
+ */
+export async function freezeFreshRenderFrame(map: Map): Promise<HTMLCanvasElement> {
+  const canvas = map.getCanvas();
+  const live = map as unknown as {
+    once?: (type: string, listener: () => void) => unknown;
+    triggerRepaint?: () => void;
+  };
+  const once = live.once;
+  const triggerRepaint = live.triggerRepaint;
+  if (typeof once !== 'function' || typeof triggerRepaint !== 'function') {
+    return Promise.resolve(canvas);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: HTMLCanvasElement): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    // 超时回落 live 画布本体：此刻帧外冻结得到的只是已清空缓冲的副本，而
+    // 非 WebGL / 开了 preserveDrawingBuffer 的地图本体仍可能是有效帧。
+    const timer = setTimeout(
+      () => finish(canvas),
+      CAPTURE_RENDER_FRAME_TIMEOUT_MS,
+    );
+    once('render', () => finish(freezeCanvasInRenderFrame(canvas) ?? canvas));
+    triggerRepaint();
+  });
+}
+
 export interface ExportOptions {
   paperSize?: 'screen' | 'A4' | 'A3';
   orientation?: 'landscape' | 'portrait';
@@ -2203,11 +2243,13 @@ async function runExportInternal(
     // （此刻 live 画布的缓冲已因跨 await 失效）。
     const rerendered = highDpi.mode !== 'skipped' || wysiwyg.fitted;
     const frozen = deps.frozenCanvas;
-    const baseCanvas =
-      frozen &&
-      !rerendered &&
-      frozen.width === liveCanvas.width &&
-      frozen.height === liveCanvas.height
+    // 重渲染后同样必须当帧读：await 经定时器超时返回时 live 缓冲已失效
+    // （帧外读 = 地图区全黑），重新触发一帧并同步冻结。
+    const baseCanvas = rerendered
+      ? await freezeFreshRenderFrame(map)
+      : frozen &&
+          frozen.width === liveCanvas.width &&
+          frozen.height === liveCanvas.height
         ? frozen
         : liveCanvas;
     // #802: 默认 dpi=96 路径不调用 setPixelRatio，导出画布就是浏览器原生
