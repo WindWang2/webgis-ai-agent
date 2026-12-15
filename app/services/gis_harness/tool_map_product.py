@@ -74,8 +74,9 @@ def _size_legend_variant(layer: Optional[Dict[str, Any]]) -> str:
 def _categorical_legend_for_layer(layer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """从实际 paint 反推多图层产品的分类图例（不改数据与样式）。
 
-    match 表达式的字段、类别值和颜色逐项保留；单色层只在该层有明确
-    显示名时生成单项图例，避免给无名底图/边界制造噪声。
+    match 表达式的字段、类别值和颜色逐项保留；单色层生成单项图例（标题取
+    显示名，最后回退图层 id —— 既有契约），边界语境层除外：单色边界不是
+    数据主题，不进图例。
     """
     if layer.get("legend_spec"):
         return None
@@ -87,10 +88,8 @@ def _categorical_legend_for_layer(layer: Dict[str, Any]) -> Optional[Dict[str, A
         expression = paint.get("color")
     label = layer.get("label")
     metadata = layer.get("metadata") if isinstance(layer.get("metadata"), dict) else {}
-    # 显示名：标注配置名 / 图层名 / 元数据标题。**不回退图层 id** —— 单色层
-    # 没有显示名就不进图例（此前 id 兜底让无名边界层顶着 result-call_* 进
-    # 复合图例，视觉闭环 QA Case 3 / 9 r12）。
-    title = (
+    # 显示名：标注配置名 / 图层名 / 元数据标题。
+    display_name = (
         label if isinstance(label, str) and label
         else str(layer.get("title") or layer.get("name") or metadata.get("title") or "")
     )
@@ -106,17 +105,22 @@ def _categorical_legend_for_layer(layer: Dict[str, Any]) -> Optional[Dict[str, A
             if categories:
                 return {
                     "type": "categorical", "field": field,
-                    "title": title or field, "categories": categories,
+                    "title": display_name or field, "categories": categories,
                 }
     is_boundary = (
         (layer.get("cartographic_intent") or {}).get("role") == "boundary"
         or layer.get("context_role") == "boundary"
     )
-    if isinstance(expression, str) and title and not is_boundary:
-        return {
-            "type": "categorical", "field": "", "title": title,
-            "categories": [{"key": title, "label": title, "color": expression}],
-        }
+    if isinstance(expression, str) and not is_boundary:
+        # 单色层以显示名 → 图层 id 兜底进单项图例（既有契约，见
+        # test_map_product_size_legend）；边界语境层例外 —— 此前无名边界层
+        # 顶着 result-call_* 进了复合图例（视觉闭环 QA Case 3 r12）。
+        title = display_name or str(layer.get("id") or "")
+        if title:
+            return {
+                "type": "categorical", "field": "", "title": title,
+                "categories": [{"key": title, "label": title, "color": expression}],
+            }
     return None
 
 
