@@ -639,7 +639,9 @@ def _composition_reject_response(
             f"Tool '{tool_name}' mutates state and cannot be called inside a "
             "nested composition (codemode script / nested tool call). Let the "
             "composition finish, then call this tool directly at the top level, "
-            "where the normal confirmation gates apply."
+            "where the normal confirmation gates apply. Do not wrap it in "
+            f"webgis_execute either — call `{tool_name}` itself as the tool name "
+            "with its own arguments."
         )
     elif reason == "COMPOSITION_DEPTH_EXCEEDED":
         text = (

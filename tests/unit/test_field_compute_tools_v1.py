@@ -85,6 +85,11 @@ class TestToolJourney:
         assert len(pv["before_after"]) <= 5
         assert "features" not in pv and "geojson" not in pv
         fp = pv["confirmation"]["params_fingerprint"]
+        # next_action 给出 apply 的确切参数形状（模型照抄即可，不再猜键名）。
+        assert pv["next_action"]["tool"] == "field_compute_apply"
+        assert pv["next_action"]["arguments"] == {
+            "plan_id": pv["plan_id"], "expected_fingerprint": fp,
+        }
 
         applied = await registry.dispatch(
             "field_compute_apply",

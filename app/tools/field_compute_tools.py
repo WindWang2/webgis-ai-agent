@@ -350,6 +350,20 @@ def register_field_compute_tools(registry: ToolRegistry) -> None:
             "degraded": pv["degraded"],
             "precision_policy": pv["precision_policy"],
             "confirmation": pv["confirmation"],
+            # 下一步建议走 next_action 协议：给出 apply 的确切参数形状。此前只有
+            # 散文字 guidance，模型把 compute_fingerprint / confirmation 当成
+            # apply 的参数名传入而被校验拒绝（视觉闭环 QA Case 10）。
+            "next_action": {
+                "tool": "field_compute_apply",
+                "arguments": {
+                    "plan_id": plan.plan_id,
+                    "expected_fingerprint": plan.compute_fingerprint,
+                },
+                "instruction": (
+                    "确认后按此参数执行；apply 只收 plan_id 与 expected_fingerprint"
+                    "（不要传 compute_fingerprint 或 confirmation 键）。"
+                ),
+            },
             "guidance": (
                 "这是采样预览（sample/estimate），不是全量结果。请向用户展示"
                 "单位/范围/错误摘要并确认；确认后以 field_compute_apply 执行，"
